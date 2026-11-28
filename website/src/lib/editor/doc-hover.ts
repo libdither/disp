@@ -1,5 +1,5 @@
-// Hover a name defined in the buffer → its `::` doc annotation (the item's
-// docType) and the `//` comment block right above its definition.
+// Hover a name defined in the buffer → its `:` or `::` signature and the `//`
+// comment block right above its definition.
 import { hoverTooltip, showTooltip, EditorView, type Tooltip } from '@codemirror/view'
 import { StateEffect, StateField, type Text } from '@codemirror/state'
 
@@ -18,7 +18,7 @@ export function findDef(doc: Text, name: string): DefDoc | null {
     const m = head.exec(text)
     if (!m) continue
     let sig: string | null = null
-    if (m[1] === '::') {
+    if (m[1] !== ':=') {
       const rest = text.slice(m.index + m[0].length)
       const end = rest.search(/:=>?/)
       sig = (end >= 0 ? rest.slice(0, end) : rest).trim()
@@ -56,7 +56,7 @@ function docTipAt(doc: Text, pos: number): Tooltip | null {
         dom.className = 'disp-doc-hover'
         const sig = document.createElement('div')
         sig.className = 'disp-doc-sig'
-        sig.textContent = def.sig ? `${name} :: ${def.sig}` : name
+        sig.textContent = def.sig ? `${name} : ${def.sig}` : name
         dom.appendChild(sig)
         if (def.comment.length) {
           const body = document.createElement('div')
