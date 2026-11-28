@@ -1,0 +1,433 @@
+// Core composable type formers & stratified universes (`Type_0 : Type_1 : ...`).
+// Every type is a callable `mk_type_at(lvl, check, assume)`; zero `if (is_refute)` and zero `tok_sig`!
+open use raw "../prelude.disp" {}
+open use raw "../core/list.disp" {}
+open use raw "../core/machine.disp" {}
+open use raw "engine.disp" {}
+
+AnyT :: Tree := mk_type(
+	{E, fuel, next, v, k} => k(E, fuel, next, v),
+	{_u, _backing, E} => E)
+
+TreeT :: Tree := mk_type(
+	{E, fuel, next, v, k} => k(E, fuel, next, v),
+	{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
+
+EmptyT :: Tree := mk_type(
+	{E, _fuel, _next, v, _k} => pair("Fault", E.kit.deep_res(E, v)),
+	{_u, _backing, E} => prune_ev(E))
+
+data_t :: {p : Tree} -> Tree :=> mk_type(
+	{E, fuel, next, v, k} => {
+		let rv := E.kit.deep_res(E, v)
+		let fast :=
+			if ((not(E.kit.has_tok(p))) && (not(E.kit.has_tok(rv)))) {
+				let r1 := try_call(p, rv, fast_data_fuel)
+				if (is_found(r1)) { r1 } else { try_call(p, rv, twice(twice(fuel))) }
+			}
+			else { nothing }
+		if ((is_found(fast)) && (fast.snd == true)) { k(E, fuel, next, v) }
+		else {
+			E.kit.run(E, fuel, next, m_start(p, v), {E1, fl, nx, ans} =>
+				if (ans == true) { k(E1, fl, nx, v) } else { pair("Fault", E1.kit.deep_res(E1, v)) })
+		}
+	},
+	{u, backing, E} =>
+		if (backing == "None") { with_data(p, u, E) }
+		else {
+			let c := backing.snd
+			let r := try_call(p, c, refute_pred_fuel)
+			if ((is_found(r)) && (r.snd == true)) { with_subst(u, c, E) } else { prune_ev(E) }
+		})
+
+UnitT :: Tree := data_t(is_leaf)
+
+/// Dependent function type builder (`rec_tag`: `"Rec"` = total lexicographic, `"PartialRec"` = partial)
+rec mk_pi :: {rec_tag : Tree, A : Tree, fam : Tree} -> Tree :=> {
+	let check_tail := {T, E, fl, nx, r, k} => {
+		let ans := check_of(T)(E, fl, nx, r, k)
+		if (is_yes(ans)) { ans }
+		else {
+			let ht := E.kit.head_tok(r)
+			if ((is_fork(ht)) && ((ht.fst == "C") && (is_fix_fn(ht.snd.fst)))) {
+				let a_opt := lookup(ev_arg_tys(E), ht.snd.snd)
+				if (is_found(a_opt)) {
+					check_of(mk_pi(rec_tag, a_opt.snd, {_x} => T))(ev_set_rec(E, "None"), fl, nx, ht.snd.fst, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r))
+				}
+				else { ans }
+			}
+			else { ans }
+		}
+	}
+	let pi_lvl := if (k_shaped(fam)) { nat_max(type_level(A), type_level(fam.snd)) } else { type_level(A) }
+	let pi_tag := pair("Pi", pair(rec_tag, pair(A, fam)))
+	let mk := fix({T, _u} => mk_type_at(pi_lvl,
+		{E, fuel, next, f, k} =>
+			if ((rec_tag == "PartialRec") && (E.has_tag(E, pair("PartialRec", T), f))) { k(E, fuel, next, f) }
+			else if ((rec_tag == "Rec") && (E.has_tag(E, pair("TotalRecArmed", T), f))) { "Non-decreasing recursive call" }
+			else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
+			else {
+				E.kit.quantify(E, fuel, next, A, pair(rec_tag, T), f, {E1, fl0, nx0, arg, _b, k_in} =>
+					E1.kit.run(E1, fl0, nx0, m_start(f, arg), {E2, fl1, nx1, r} =>
+						E2.kit.run(E2, fl1, nx1, m_start(fam, arg), {E3, fl2, nx2, B} =>
+							check_tail(B, E3, fl2, nx2, r, k_in))), k)
+			},
+		{g, backing, E} => {
+			let finish_call := {self, E_arg, fl1, nx1, x, stack, k} =>
+				E_arg.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(E_arg, true), t), "None"), fl1, nx1, m_start(fam, x), {E2, fl2, nx2, B} => {
+					let E_s := if (is_leaf(ev_ext(E2))) { ev_set_meta(E2, E_arg.meta) } else { ev_set_ext(ev_set_meta(E2, E_arg.meta), ev_ext(E2)) }
+					if (backing == "None") {
+						let r := E_s.kit.fresh(pair("Call", pair(g, E_s.kit.deep_res(E_s, x))))
+						let E3 := ev_add_arg_ty(assume_of(B)(r, "None", E_s), r, B)
+						E3.kit.run(E3, fl2, nx2, m_ret(r, stack), k)
+					}
+					else {
+						let c := backing.snd
+						let saved_cap := ev_cap(E_s)
+						let E_call := ev_set_cap(E_s, t)
+						E_call.kit.run(E_call, fl2, nx2, m_start(c, x), {E3, fl3, nx3, raw_r} => {
+							let rh := E3.kit.fresh(pair("ret", nx3))
+							let E4 := assume_of(B)(rh, pair("Some", raw_r), ev_set_cap(E3, saved_cap))
+							E4.kit.run(E4, fl3, succ(nx3), m_ret(rh, stack), k)
+						})
+					}
+				})
+			ev_on_tag({prev_tag} => {self, t0, v} =>
+				if ((backing == "None") && ((self.kit.res(self, v) == g) && (t0 == pi_tag))) { true }
+				else { prev_tag(self, t0, v) },
+			ev_on_eq({prev_eq} => {self, a, b} =>
+				if (is_leaf(self.resolve)) {
+					if ((a == g) || (b == g)) {
+						if (backing == "None") { pair("Err", "Compares callback") }
+						else {
+							let ra := if (a == g) { backing.snd } else { a }
+							let rb := if (b == g) { backing.snd } else { b }
+							prev_eq(self, ra, rb)
+						}
+					}
+					else { prev_eq(self, a, b) }
+				}
+				else if ((self.kit.res(self, a) == g) || (self.kit.res(self, b) == g)) {
+					if (backing == "None") { pair("Err", "Compares callback") }
+					else {
+						let ra := if (self.kit.res(self, a) == g) { backing.snd } else { a }
+						let rb := if (self.kit.res(self, b) == g) { backing.snd } else { b }
+						prev_eq(self, ra, rb)
+					}
+				}
+				else { prev_eq(self, a, b) },
+			ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+				if (f == g) {
+					if (is_leaf(ev_ext(self))) {
+						and_then(check_tail(A, ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+							finish_call(self, self, fl1, next, x, stack, k))
+					}
+					else {
+						check_tail(A, ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {E0, fl1, nx1, _ok} =>
+							finish_call(self, ev_set_ext(self, ev_ext(E0)), fl1, nx1, x, stack, k))
+					}
+				}
+				else { prev_tok(self, fuel, next, f, x, stack, k) },
+			ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
+				if (x == g) {
+					if (backing == "None") { pair("Fault", "Inspects callback") }
+					else { self.kit.run(self, fuel, next, machine_run(f, backing.snd, stack), k) }
+				}
+				else { prev_tri(self, fuel, next, f, x, stack, k) }, E))))
+		}))
+	mk(t)
+}
+pi_t :: {A : Tree, fam : Tree} -> Tree :=> mk_pi("Rec", A, fam)
+fn_t :: {A : Tree, B : Tree} -> Tree :=> pi_t(A, {_x} => B)
+partial_pi :: {A : Tree, fam : Tree} -> Tree :=> mk_pi("PartialRec", A, fam)
+partial_fn :: {A : Tree, B : Tree} -> Tree :=> partial_pi(A, {_x} => B)
+
+/// K-skip-preserving function type: checks K-shaped constants eagerly at `B`
+fn_lazy_t :: {A : Tree, B : Tree} -> Tree :=> {
+	let base := as_type(fn_t(A, B))
+	mk_type_at(nat_max(type_level(A), type_level(B)),
+		{E, fuel, next, f, k} =>
+			if (k_shaped(f)) { check_of(B)(E, fuel, next, f.snd, k) }
+			else { base.fst(E, fuel, next, f, k) },
+		base.snd)
+}
+
+/// Dependent pair type `sigma_t(A, fam)`
+sigma_t :: {A : Tree, fam : Tree} -> Tree :=> {
+	let sig_lvl := if (k_shaped(fam)) { nat_max(type_level(A), type_level(fam.snd)) } else { type_level(A) }
+	mk_type_at(sig_lvl,
+		{E0_in, fuel, next, p, k} => {
+			let E := ev_set_rec(E0_in, "None")
+			if (E.has_tag(E, pair("Sigma", pair(A, fam)), p)) { k(E, fuel, next, p) }
+			else {
+				E.kit.run(E, fuel, next, m_start(is_fork, p), {E0, fl0, nx0, isf} =>
+					if (isf == true) {
+						E0.kit.run(E0, fl0, nx0, m_start(pair_fst, p), {E1, fl1, nx1, a} =>
+							check_of(A)(E1, fl1, nx1, a, {E2, fl2, nx2, a1} =>
+								E2.kit.run(E2, fl2, nx2, m_start(pair_snd, p), {E3, fl3, nx3, b} =>
+									E3.kit.run(E3, fl3, nx3, m_start(fam, a1), {E4, fl4, nx4, B} =>
+										check_of(B)(E4, fl4, nx4, b, {E5, fl5, nx5, _b1} => k(E5, fl5, nx5, p))))))
+					}
+					else { pair("Fault", E0.kit.deep_res(E0, p)) })
+			}
+		},
+		{p, backing, E} =>
+			if (backing == "None") { with_sigma_sym(A, fam, p, E) }
+			else {
+				let c := backing.snd
+				if (is_fork(c)) {
+					let rB := try_call(fam, c.fst, refute_pred_fuel)
+					if (is_found(rB)) {
+						let h1 := E.kit.fresh(pair("sf", c))
+						let h2 := E.kit.fresh(pair("ss", c))
+						let E1 := assume_of(A)(h1, pair("Some", c.fst), with_subst(p, pair(h1, h2), E))
+						assume_of(rB.snd)(h2, pair("Some", c.snd), E1)
+					}
+					else { prune_ev(E) }
+				}
+				else { prune_ev(E) }
+			})
+}
+
+/// Refinement type `refine_t(A, p)`
+refine_t :: {A : Tree, p : Tree} -> Tree :=> mk_type_at(type_level(A),
+	{E, fuel, next, v, k} => check_of(A)(E, fuel, next, v, {E1, fl1, nx1, v1} =>
+		E1.kit.run(E1, fl1, nx1, m_start(p, v1), {E2, fl2, nx2, ans} =>
+			if (ans == true) { k(E2, fl2, nx2, v1) } else { pair("Fault", E2.kit.deep_res(E2, v1)) })),
+	{u, backing, E} =>
+		if (backing == "None") { with_fact(p, u, true, assume_of(A)(u, "None", E)) }
+		else {
+			let r := try_call(p, backing.snd, refute_pred_fuel)
+			if ((is_found(r)) && (r.snd == true)) { assume_of(A)(u, backing, E) } else { prune_ev(E) }
+		})
+
+/// Singleton type `the_t(A, target)`
+the_t :: {A : Tree, target : Tree} -> Tree :=> mk_type_at(type_level(A),
+	{E, fuel, next, v, k} => check_of(A)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
+		let r := E1.eq(E1, v1, target)
+		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair(E1.kit.deep_res(E1, v1), E1.kit.deep_res(E1, target))) }
+	}),
+	{u, backing, E} =>
+		if (backing == "None") { with_eq(u, target, assume_of(A)(u, "None", E)) }
+		else { if (backing.snd == target) { assume_of(A)(u, backing, E) } else { prune_ev(E) } })
+
+/// Propositional equality type `eq_t(a, b)` (inhabited by `t` when `a == b`)
+eq_t :: {a : Tree, b : Tree} -> Tree :=> mk_type(
+	{E, fuel, next, v, k} => check_of(UnitT)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
+		let r := E1.eq(E1, a, b)
+		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair(E1.kit.deep_res(E1, a), E1.kit.deep_res(E1, b))) }
+	}),
+	{u, backing, E} =>
+		if (backing == "None") { with_eq(a, b, with_subst(u, t, E)) }
+		else { if ((is_leaf(backing.snd)) && (a == b)) { with_subst(u, t, E) } else { prune_ev(E) } })
+
+/// Container list type `ListT(A)` (works on lists of functions like `ListT(NN)`)
+ListT :: {A : Tree} -> Tree :=> {
+	let mk := fix({L, _u} => mk_type_at(type_level(A),
+		{E_in, fuel, next, xs, k} => {
+			let E := ev_set_rec(E_in, "None")
+			if (E.has_tag(E, pair("List", A), xs)) { k(E, fuel, next, xs) }
+			else {
+				let ht := E.kit.head_tok(xs)
+				if ((is_fork(ht)) && (ht.fst == "C")) {
+					if (is_fix_fn(ht.snd.fst)) {
+						let a_opt := lookup(ev_arg_tys(E), ht.snd.snd)
+						if (is_found(a_opt)) {
+							check_of(fn_t(a_opt.snd, L(xs)))(E, fuel, next, ht.snd.fst, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, xs))
+						}
+						else { "Stuck checking list call" }
+					}
+					else {
+						let ht1 := E.kit.head_tok(ht.snd.fst)
+						if ((is_fork(ht1)) && ((ht1.fst == "C") && (is_fix_fn(ht1.snd.fst)))) {
+							let a1_opt := lookup(ev_arg_tys(E), ht1.snd.snd)
+							if (is_found(a1_opt)) {
+								check_of(L(ht.snd.snd))(E, fuel, next, ht.snd.snd, {E3, fl3, nx3, _ok1} =>
+									check_of(fn_t(a1_opt.snd, fn_t(L(xs), L(xs))))(E3, fl3, nx3, ht1.snd.fst, {_E4, fl4, nx4, _ok2} => k(E, fl4, nx4, xs)))
+							}
+							else { "Stuck checking list call" }
+						}
+						else { "Stuck checking list call" }
+					}
+				}
+				else {
+					E.kit.run(E, fuel, next, m_start(is_leaf, xs), {E0, fl0, nx0, isl} =>
+						if (isl == true) { k(E0, fl0, nx0, xs) }
+						else {
+							E0.kit.run(E0, fl0, nx0, m_start(is_fork, xs), {E1, fl1, nx1, isf} =>
+								if (isf == true) {
+									E1.kit.run(E1, fl1, nx1, m_start(pair_fst, xs), {E2, fl2, nx2, hd} =>
+										check_of(A)(E2, fl2, nx2, hd, {E3, fl3, nx3, _ok} =>
+											E3.kit.run(E3, fl3, nx3, m_start(pair_snd, xs), {E4, fl4, nx4, tl} =>
+												check_of(L(tl))(E4, fl4, nx4, tl, k))))
+								}
+								else { pair("Fault", E1.kit.deep_res(E1, xs)) })
+						})
+				}
+			}
+		},
+		{xs, backing, E} =>
+			if (backing == "None") { with_list_sym(A, L, xs, E) }
+			else {
+				let c := backing.snd
+				if (is_leaf(c)) { with_subst(xs, t, E) }
+				else if (is_fork(c)) {
+					let h1 := E.kit.fresh(pair("lh", c))
+					let h2 := E.kit.fresh(pair("lt", c))
+					assume_of(L(h2))(h2, pair("Some", c.snd), assume_of(A)(h1, pair("Some", c.fst), with_subst(xs, pair(h1, h2), E)))
+				}
+				else { prune_ev(E) }
+			}))
+	mk(t)
+}
+
+/// Abstract type `abs_t(tag)` & arbitrary-arity / level-indexed polymorphism (`forall_k`, `forall_at`)
+abs_t_at :: {lvl : Nat, tag : Tree} -> Tree :=> mk_type_at(lvl,
+	{E, fuel, next, v, k} => if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", tag)) },
+	{u, _backing, E} => with_abstract(tag, u, E))
+abs_t :: {tag : Tree} -> Tree :=> abs_t_at(0, tag)
+
+rec mk_abs_op_at :: {lvl : Nat, arity : Nat, key : Tree} -> Tree :=>
+	if (is_zero(arity)) { abs_t_at(lvl, key) }
+	else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
+
+/// Cumulative universe tag for abstract type parameter `X_unk : Type_lvl` (answers `type_level(X_unk) = lvl` on `E.on_tri`)
+with_univ_tag :: {lvl : Nat, u : Tree, E : Eval} -> Eval :=>
+	ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
+		if ((x == u) && (f == type_level)) { self.kit.run(self, fuel, next, m_ret(lvl, stack), k) }
+		else { prev_tri(self, fuel, next, f, x, stack, k) },
+	ev_on_tag({prev_tag} => {self, t0, v} =>
+		if ((self.kit.res(self, v) == u) && ((is_fork(t0)) && ((t0.fst == "Univ") && (nat_le(lvl, t0.snd))))) { true }
+		else { prev_tag(self, t0, v) }, E))
+
+/// Stratified universal quantification over `arity`-ary type operators at universe level `lvl` (lives in `Type_{lvl+1}`)
+forall_k_at :: {lvl : Nat, arity : Nat, F : Tree} -> Tree :=> mk_type_at(succ(lvl),
+	{E, fuel, next, f, k} => {
+		let X_real := mk_abs_op_at(lvl, arity, pair("Abs", next))
+		let X_unk := E.kit.fresh(pair("TyAbs", next))
+		let E0 := with_univ_tag(lvl, X_unk, with_abs_type(X_unk, X_real, E))
+		E0.kit.run(E0, fuel, succ(next), m_start(f, X_unk), {E1, fl1, nx1, body} =>
+			check_of(F(X_real))(E1, fl1, nx1, body, k))
+	},
+	{g, _backing, E} =>
+		ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+			if (f == g) {
+				let r := self.kit.fresh(pair("inst", pair(g, next)))
+				let ux := unbox_tree(ev_unbox(self), x)
+				let E1 := assume_of(F(ux))(r, "None", self)
+				E1.kit.run(E1, fuel, succ(next), m_ret(r, stack), k)
+			}
+			else { prev_tok(self, fuel, next, f, x, stack, k) }, E))
+
+forall_k :: {arity : Nat, F : Tree} -> Tree :=> forall_k_at(0, arity, F)
+forall_at :: {lvl : Nat, F : Tree} -> Tree :=> forall_k_at(lvl, 0, F)
+forall_t :: {F : Tree} -> Tree :=> forall_k_at(0, 0, F)
+forall_fam_t :: {F : Tree} -> Tree :=> forall_k_at(0, 1, F)
+
+/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`):
+/// Accepts any well-formed `mk_type` at level `<= lvl` (and any abstract type tagged `Univ(j)` with `j <= lvl`);
+/// rejects non-types and `Type_lvl : Type_lvl` (preventing Girard's paradox).
+universe_t :: {lvl : Nat} -> Tree :=> mk_type_at(succ(lvl),
+	{E, fuel, next, v, k} =>
+		if (E.has_tag(E, pair("Univ", lvl), v)) { k(E, fuel, next, v) }
+		else {
+			let rv := E.kit.deep_res(E, v)
+			if (is_type_val(rv)) {
+				if (nat_le(type_level(rv), lvl)) { k(E, fuel, next, v) }
+				else { pair("Fault", pair("Universe level too high", pair(type_level(rv), lvl))) }
+			}
+			else { pair("Fault", pair("Not a type", rv)) }
+		},
+	{u, backing, E} =>
+		if (backing == "None") {
+			let X_real := abs_t_at(lvl, pair("Abs", u))
+			with_univ_tag(lvl, u, with_abs_type(u, X_real, E))
+		}
+		else {
+			let c := backing.snd
+			if ((is_type_val(c)) && (nat_le(type_level(c), lvl))) { with_subst(u, c, E) }
+			else { prune_ev(E) }
+		})
+
+/// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
+univ_fam_t :: {lvl : Nat} -> Tree :=> mk_type_at(succ(lvl),
+	{E, fuel, next, f, k} => check_of(forall_at(lvl, {_A} => universe_t(lvl)))(E, fuel, next, f, k),
+	{u, _backing, E} => with_univ_tag(lvl, u, with_abs_type(u, mk_abs_op_at(lvl, 1, pair("Abs", u)), E)))
+
+/// Recognize `universe_t(lvl)` by exact tree identity against its level `type_level(T) - 1`
+is_univ_val :: Tree -> Bool := {T} =>
+	if ((is_type_val(T)) && (is_succ(type_level(T)))) { T == universe_t(nat_pred(type_level(T))) }
+	else { false }
+is_univ_fam_val :: Tree -> Bool := {T} =>
+	if ((is_type_val(T)) && (is_succ(type_level(T)))) { T == univ_fam_t(nat_pred(type_level(T))) }
+	else { false }
+
+/// Quotient type `quot_t(A, norm)`: members of `A` modulo `norm`, eliminating only via `norm`
+quot_t :: {A : Tree, norm : Tree} -> Tree :=> mk_type_at(type_level(A),
+	check_of(A),
+	{q, backing, E} =>
+		if (backing == "None") { with_quot_sym(A, norm, q, E) }
+		else { assume_of(A)(q, backing, E) })
+
+quot_pi :: {A : Tree, norm : Tree, fam : Tree} -> Tree :=> mk_type_at(type_level(A),
+	{E, fuel, next, f, k} =>
+		E.kit.quantify(E, fuel, next, quot_t(A, norm), "NoRec", f, {E1, fl0, nx0, q, backing, k_in} =>
+			E1.kit.run(E1, fl0, nx0, m_start(f, q), {E2, fl1, nx1, r1} =>
+				E2.kit.run(E2, fl1, nx1, m_start(fam, q), {E3, fl2, nx2, B} =>
+					check_of(B)(E3, fl2, nx2, r1, {E4, fl3, nx3, _ok} =>
+						if (backing == "None") { k_in(E4, fl3, nx3, r1) }
+						else {
+							E4.kit.run(E4, fl3, nx3, m_start(norm, q), {E5, fl4, nx4, nc} =>
+								E5.kit.run(E5, fl4, nx4, m_start(norm, nc), {E6, fl5, nx5, nnc} =>
+									if (E6.eq(E6, nc, nnc) == "True") {
+										E6.kit.run(E6, fl5, nx5, m_start(f, nc), {E7, fl6, nx6, r2} =>
+											if (E7.eq(E7, r1, r2) == "True") { k_in(E7, fl6, nx6, r1) }
+											else { pair("Fault", pair("Quotient violation", pair(E7.kit.deep_res(E7, r1), E7.kit.deep_res(E7, r2)))) })
+									}
+									else {
+										E6.kit.quantify(E6, fl5, nx5, A, "NoRec", f, {E7, fl6, nx6, q2, _b2, k2} =>
+											E7.kit.run(E7, fl6, nx6, m_start(norm, q2), {E8, fl7, nx7, nc2} =>
+												if (E8.eq(E8, nc, nc2) == "True") {
+													E8.kit.run(E8, fl7, nx7, m_start(f, q2), {E9, fl8, nx8, r2} =>
+														if (E9.eq(E9, r1, r2) == "True") { k2(E9, fl8, nx8, r1) }
+														else { pair("Fault", pair("Quotient violation", pair(E9.kit.deep_res(E9, r1), E9.kit.deep_res(E9, r2)))) })
+												}
+												else { k2(E8, fl7, nx7, r1) }), k_in)
+									}))
+						}))), k),
+	assume_of(pi_t(quot_t(A, norm), fam)))
+
+quot_fn :: {A : Tree, norm : Tree, B : Tree} -> Tree :=> quot_pi(A, norm, {_q} => B)
+
+/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
+opaque_with_elim :: {A : Tree, elim_fn : Tree, R : Tree} -> Tree :=> mk_type_at(type_level(A),
+	check_of(A),
+	{u, backing, E} =>
+		if (backing == "None") { with_elim(elim_fn, fn_t(A, R), R, u, with_abstract(pair("Opaque", elim_fn), u, E)) }
+		else { assume_of(A)(u, backing, E) })
+
+/// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so looping proofs fail!)
+bounded_pi :: {A : Tree, fam : Tree, bound : Tree} -> Tree :=> mk_type_at(type_level(A),
+	{E, fuel, next, f, k} =>
+		E.kit.quantify(E, fuel, next, A, "NoRec", f, {E1, fl0, nx0, arg, _b, k_in} =>
+			E1.kit.run(E1, fl0, nx0, m_start(bound, arg), {E_b, fl_b, nx_b, lim} =>
+				if (E_b.kit.has_tok(lim)) { "Step bound not concrete" }
+				else {
+					let E_bnd := ev_set_cap(E_b, pair("Cap", lim))
+					E_bnd.kit.run(E_bnd, fl_b, nx_b, m_start(f, arg), {E2, fl1, nx1, r} => {
+						let E_uncap := ev_set_cap(E2, ev_cap(E_b))
+						E_uncap.kit.run(E_uncap, fl1, nx1, m_start(fam, arg), {E3, fl2, nx2, B} =>
+							check_of(B)(E3, fl2, nx2, r, k_in))
+					})
+				}), k),
+	assume_of(pi_t(A, fam)))
+
+bounded_t :: {A : Tree, B : Tree, bound : Tree} -> Tree :=> bounded_pi(A, {_x} => B, bound)
+
+/// Non-dependent pair type `pair_t(A, B)`
+pair_t :: {A : Tree, B : Tree} -> Tree :=> sigma_t(A, {_x} => B)
+
+/// Implicitly polymorphic (erased type variable) former: checks `f` at `F(X)` without passing `X` at runtime
+erased_forall :: {F : Tree} -> Tree :=> mk_type_at(1,
+	{E, fuel, next, f, k} => check_of(F(abs_t(pair("Abs", next))))(E, fuel, succ(next), f, k),
+	{_g, _backing, E} => E)

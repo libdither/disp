@@ -4,6 +4,7 @@ Retired kernels, superseded type-system prototypes, design proposals, and UI stu
 
 ## Directories
 
+- [`judge/`](judge/) — The retired symbolic `judge` / `confirm.disp` checker, `rules.disp`, `theories/`, `TYPES.html`, `JUDGE.html`, and its companion tests. Superseded by [`lib/kernel/`](../lib/kernel/) (with all theory suites migrated to `lib/kernel/{pts,resources,soundness,theories}.test.disp`).
 - [`live-kernel/`](live-kernel/) — The earlier two-op trusted-core kernel (`kernel/`, `std/`, `tests/`, `TYPE_THEORY.typ`, `KERNEL_DESIGN.md`, `NEGATIVE_TYPES.md`, `BUGS.md`). Kept loadable because host driver tests (`test/guards.test.ts`, `test/modules.test.ts`), website playground examples, and CI still exercise its protocol.
 - [`provenance-kernel/`](provenance-kernel/) — The provenance-ledger kernel that preceded the evaluator-map kernel (`kernel.disp`, `types.disp`, `decision.disp`, `prelude.disp`, and its test pins). Superseded by [`lib/kernel/`](../lib/kernel/).
 - [`type-system-goals/`](type-system-goals/) — Five iterative prototypes built against [`TYPE_SYSTEM_GOALS.md`](../TYPE_SYSTEM_GOALS.md) (`type_system.disp`, `type_kit.disp`, `supply.test.disp`, `wrapper.test.disp`, `sealed.disp`) leading up to the promoted evaluator-map kernel in [`lib/kernel/`](../lib/kernel/).

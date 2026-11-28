@@ -30,13 +30,25 @@ This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/
 <!-- example: imports -->
 ```rust
 open use raw "../prelude.disp" {}
-open use raw "../list.disp" {}
-open use raw "../verdict.disp" {}
-open use raw "../stream.disp" {}
-open use raw "../claim.disp" {}
+open use raw "../core/list.disp" {}
+open use raw "../core/verdict.disp" {}
+open use raw "../core/stream.disp" {}
+open use raw "../core/claim.disp" {}
 open use raw "fixtures.disp" {}
 open use raw "../../IDEAS.disp" {}
-open use raw "../confirm.disp" {}
+open use raw "../kernel/engine.disp" {}
+open use raw "../kernel/formers.disp" {}
+open use raw "../kernel/kernel.disp" {}
+
+eq_by_induction :: {step_f : Tree, step_g : Tree} -> Verdict :=> {
+	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { (is_leaf(v.fst)) && (P(v.snd)) } else { false }))
+	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))
+	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
+	else {
+		let r := refute_at(pi_t(N, {n} => eq_t(fix(step_f)(n), fix(step_g)(n))), {_n} => t, 64)
+		if (is_found(r)) { refuted(r.snd.fst) } else { "Open" }
+	}
+}
 ```
 
 ### Everything is a tree
@@ -214,22 +226,15 @@ src/                        -- the host implementation (TypeScript; an accelerat
 
 lib/                        -- the language, written in itself
   prelude.disp              --   the raw substrate: booleans, pairs, wait/fix, triage, tree_eq
-  list.disp, machine.disp   --   lists; the evaluator's loop as a resumable value
-  stream.disp, verdict.disp --   coalgebra streams, budgets and endings; Proved / Refuted / Open
-  growth.disp               --   step counts on the machine, fitted exactly to polynomials, as checkable step bounds
-  claim.disp                --   claims (witness vs. challenge), the honest search, lenses between claims
-  confirm.disp              --   the symbolic confirmer: the machine run on unknown pieces, and one loop that runs each case, splits it by cases derived from a type's recognizer, and cites the hypothesis or a lemma; a function inside a value is judged the same way
-  rules.disp                --   the rule lenses the floor stands on (three atoms, lemmas, two combinators), `judge`, which decides a value at a type with them alone, and its work list read back as data and as a lens
-  trees.disp                --   every tree as a stream (a search source), and the Bool recognizer
-  theories/                 --   the lens/`judge` theory ladder (affine, graded, cost, cube, MLTT, System T, classical, dialectica, finite, grammar) plus the older `judge`-based `checked.disp` hook
-  kernel/                   --   the promoted evaluator-map kernel (`kernel.disp`, `surface.disp`, `prelude.disp`), checked stdlib (`std_*.disp`), verified rewrites (`verified_opt*.disp`), and test suites
-  tests/                    --   substrate-level tests, the refuter, the confirmer's tests, the certified rewrites (claim.test.disp)
+  core/                     --   core data structures: lists, resumable machine, streams, verdicts, claims, trees, growth
+  kernel/                   --   the promoted evaluator-map kernel (`engine.disp`, `formers.disp`, `resources.disp`, `stream_refute.disp`, `kernel.disp`, `surface.disp`, `prelude.disp`), checked stdlib (`std_*.disp`), verified rewrites (`verified_opt*.disp`), and test suites
+  tests/                    --   substrate-level tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
 evaluators/                 -- alternative reduction backends (Rust: rust-eager, rust-ic-net; lambada peers), and the strand lattice (rust-ic-strands, on tree-net)
 test/                       -- vitest harness + host unit tests
 bench/                      -- evaluator benchmarks
 research/                   -- research notes and unbuilt designs (OPTIMIZER.typ, CLAIMS_OVER_TREES.md, NATIVE_BOOTSTRAP_PLAN.typ)
-archive/                    -- retired work kept for reference: live-kernel/, provenance-kernel/, type-system-goals/, superseded proposals (see archive/README.md)
+archive/                    -- retired work kept for reference: judge/, live-kernel/, provenance-kernel/, type-system-goals/, superseded proposals (see archive/README.md)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
 ```

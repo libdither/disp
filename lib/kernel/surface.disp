@@ -1,6 +1,10 @@
 // Surface vocabulary and `check_module` hook for Disp's evaluator-map kernel.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
+open use raw "engine.disp" {}
+open use raw "formers.disp" {}
+open use raw "resources.disp" {}
+open use raw "stream_refute.disp" {}
 open use raw "kernel.disp" {}
 
 // ---------------------------------------------------------------- standard base types
@@ -21,15 +25,19 @@ Unit := UnitT
 Empty := EmptyT
 Any := AnyT
 
-// Shallow universe for `:` annotations: a type is a `(check, assume)` fork
-Type := pair(data_t(is_fork).fst, {_u, _backing, E} => E)
-TypeFam := pair({E, fl, nx, v, k} => k(E, fl, nx, v), {_u, _backing, E} => if (is_leaf("TypeFam")) { E } else { E })
+// Stratified cumulative universes: `Type_0 : Type_1 : Type_2 : ...` (`Type := Type_0`)
+Universe := universe_t
+Type_0 := universe_t(0)
+Type_1 := universe_t(1)
+Type_2 := universe_t(2)
+Type := Type_0
+TypeFam := univ_fam_t(0)
 
 // ---------------------------------------------------------------- composable type formers
-/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type)` folds at compile time
+/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)` folds at compile time
 Pi := {A} =>
-	if (A == Type) { forall_t }
-	else if (A == TypeFam) { forall_fam_t }
+	if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
+	else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }
 	else { {fam} => pi_t(A, fam) }
 Fn := fn_t
 FnLazy := fn_lazy_t
@@ -52,6 +60,16 @@ ForallFam := forall_fam_t
 ForallK := forall_k
 Implicit := erased_forall
 Data := data_t
+AffinePi := affine_pi
+AffineFn := affine_fn
+LinearPi := linear_pi
+LinearFn := linear_fn
+GradedPi := graded_pi
+GradedFn := graded_fn
+EffectPi := effect_pi
+EffectFn := effect_fn
+SensitiveNat := {r, add_fn} => sensitive_nat(r, Nat, add_fn)
+Cost := {A, B} => cost_t(Nat, A, B)
 
 // ---------------------------------------------------------------- proof sequencing
 /// Strict sequencing for proof/equality witnesses (prevents K-dropping unused `let _e := ...`)
