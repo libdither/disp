@@ -6,7 +6,7 @@
 //   - Parametricity walls are never bypassed by calling `T(x)` on an abstract value
 open use "prelude.disp"
 
-rec dbl_n :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
+rec dbl_n : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
 dup_fn := {n} => pair(n, n)
 NN := Nat -> Nat
 H := NN -> Nat

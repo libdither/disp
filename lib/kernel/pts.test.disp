@@ -8,33 +8,33 @@ open use raw "resources.disp" {}
 open use raw "stream_refute.disp" {}
 open use raw "kernel.disp" {}
 
-rec NatP :: {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }
-BitP :: {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
+rec NatP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }
+BitP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
 
 Nat := data_t(NatP)
 Bit := data_t(BitP)
 NN := fn_t(Nat, Nat)
 NNN := fn_t(Nat, NN)
 
-rec args_pred :: {kinds : List(Tree)} -> Tree :=>
+rec args_pred : {kinds : List(Tree)} -> Tree :=>
 	if (kinds.is_nil) { {_self, v} => is_leaf(v) }
 	else {
 		let here := if (kinds.head == "Rec") { {self} => self } else { {_self} => kinds.head }
 		let rest := args_pred(kinds.tail)
 		{self, v} => if (is_fork(v)) { if (here(self)(v.fst)) { rest(self, v.snd) } else { false } } else { false }
 	}
-rec ctor_pred :: {shapes : List(List(Tree))} -> Tree :=>
+rec ctor_pred : {shapes : List(List(Tree))} -> Tree :=>
 	if (shapes.is_nil) { {_self, _tag, _args} => false }
 	else {
 		let here := args_pred(shapes.head)
 		let rest := ctor_pred(shapes.tail)
 		{self, tag, args} => if (is_leaf(tag)) { here(self, args) } else if (is_fork(tag)) { if (is_leaf(tag.fst)) { rest(self, tag.snd, args) } else { false } } else { false }
 	}
-data_pred :: {shapes : List(List(Tree))} -> Tree :=> {
+data_pred : {shapes : List(List(Tree))} -> Tree :=> {
 	let check := ctor_pred(shapes)
 	fix({self, v} => if (is_fork(v)) { check(self, v.fst, v.snd) } else { false })
 }
-data_desc :: {shapes : List(List(Tree))} -> Tree :=> data_t(data_pred(shapes))
+data_desc : {shapes : List(List(Tree))} -> Tree :=> data_t(data_pred(shapes))
 
 // ================================================================ 1. Lambda Cube (cube.test.disp)
 Base := Nat
@@ -163,7 +163,7 @@ transport_nat := {P, _x, _y, _eq, d} => d
 TransportNatT := forall_fam_t({P} => pi_t(Nat, {x} => pi_t(Nat, {y} => fn_t(eq_t(x, y), fn_t(P(x), P(y))))))
 test accepts(TransportNatT, transport_nat) = true
 
-rec plus_n :: {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(plus_n(nat_pred(a), b)) }
+rec plus_n : {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(plus_n(nat_pred(a), b)) }
 test accepts(NNN, plus_n) = true
 
 test accepts(pi_t(Nat, {n} => eq_t(plus_n(0, n), n)), {_n} => t) = true
@@ -210,18 +210,18 @@ test accepts(ListD, pair(1, [l_empty, t])) = false
 test accepts(ListD, pair(1, [0])) = false
 test accepts(ListD, pair(5, [])) = false
 
-rec len_d :: {xs : Tree} -> Tree :=> if (is_zero(xs.fst)) { 0 } else { succ(len_d(xs.snd.tail.head)) }
+rec len_d : {xs : Tree} -> Tree :=> if (is_zero(xs.fst)) { 0 } else { succ(len_d(xs.snd.tail.head)) }
 test accepts(fn_t(ListD, Nat), len_d) = true
 test len_d(pair_list) = 2
 test accepts(eq_t(len_d(pair_list), 2), t) = true
 
-rec append_d :: {xs : Tree, ys : Tree} -> Tree :=>
+rec append_d : {xs : Tree, ys : Tree} -> Tree :=>
 	if (is_zero(xs.fst)) { ys } else { l_push(xs.snd.head, append_d(xs.snd.tail.head, ys)) }
 test accepts(fn_t(ListD, fn_t(ListD, ListD)), append_d) = true
 
 append_empty_ty := pi_t(ListD, {xs} => eq_t(append_d(xs, l_empty), xs))
 test accepts(append_empty_ty, {_xs} => t) = false
-rec append_empty :: {xs : Tree} -> Tree :=>
+rec append_empty : {xs : Tree} -> Tree :=>
 	if (is_zero(xs.fst)) { t } else { append_empty(xs.snd.tail.head) }
 test accepts(append_empty_ty, append_empty) = true
 
@@ -230,7 +230,7 @@ tree_d := [[], ["Rec", "Rec"]]
 TreeD := data_desc(tree_d)
 t_tip := pair(0, [])
 t_fork := {l, r} => pair(1, [l, r])
-rec size_d :: {tr : Tree} -> Tree :=>
+rec size_d : {tr : Tree} -> Tree :=>
 	if (is_zero(tr.fst)) { 1 } else { succ(plus_n(size_d(tr.snd.head), size_d(tr.snd.tail.head))) }
 test why([pair(plus_n, NNN)], fn_t(TreeD, Nat), size_d) = yes
 test size_d(t_fork(t_tip, t_fork(t_tip, t_tip))) = 5
