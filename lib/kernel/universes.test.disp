@@ -1,0 +1,83 @@
+// Stratified cumulative universe hierarchy (`Type_0 : Type_1 : Type_2 : ...`):
+//   - Prevents Girard-style self-membership (`Type_i : Type_i` is rejected!)
+//   - Cumulativity: every `T : Type_i` also inhabits `Type_{i+1}`
+//   - Predicative polymorphism: `{A : Type_0} -> A -> A` lives in `Type_1`, not `Type_0`
+//   - Callable universe checks reject non-type forks like `42` (`Type_0(42) == false`)
+open use "prelude.disp"
+
+// ---- 1. Universe levels of base, compound, polymorphic, and universe types
+test type_level(Nat) = 0
+test type_level(Bool) = 0
+test type_level(Nat -> Nat) = 0
+test type_level(List(Nat)) = 0
+test type_level(Pair(Nat, Bool)) = 0
+test type_level(Type_0) = 1
+test type_level(Type_1) = 2
+test type_level(Type_2) = 3
+test type_level({A : Type_0} -> A -> A) = 1
+test type_level({A : Type_1} -> A -> A) = 2
+test type_level(Type_0 -> Type_0) = 1
+test type_level(Type_1 -> Type_1) = 2
+
+// ---- 2. Universe membership & cumulativity (`Type_0 ⊆ Type_1 ⊆ Type_2`)
+test accepts(Type_0, Nat) = true
+test accepts(Type_0, Bool) = true
+test accepts(Type_0, Nat -> Nat) = true
+test accepts(Type_0, List(Nat)) = true
+test accepts(Type_1, Nat) = true
+test accepts(Type_2, Nat) = true
+test accepts(Type_1, Type_0) = true
+test accepts(Type_2, Type_0) = true
+test accepts(Type_2, Type_1) = true
+
+// ---- 3. Girard's paradox & non-types rejected!
+test accepts(Type_0, Type_0) = false
+test accepts(Type_1, Type_1) = false
+test accepts(Type_2, Type_2) = false
+test accepts(Type_0, Type_1) = false
+test accepts(Type_1, Type_2) = false
+// Non-types (even fork-shaped Nats like `42` and pairs!) are rejected
+test accepts(Type_0, 0) = false
+test accepts(Type_0, 42) = false
+test accepts(Type_0, pair(1, 2)) = false
+test accepts(Type_0, "hello") = false
+
+// ---- 4. Predicative polymorphism: `{A : Type_0} -> A -> A` lives in `Type_1`, NOT `Type_0`
+PolyId0 := {A : Type_0} -> A -> A
+PolyId1 := {A : Type_1} -> A -> A
+test accepts(Type_0, PolyId0) = false
+test accepts(Type_1, PolyId0) = true
+test accepts(Type_1, PolyId1) = false
+test accepts(Type_2, PolyId1) = true
+test accepts(PolyId0, {_A, x} => x) = true
+test accepts(PolyId0, {_A, _x} => 0) = false
+test accepts(PolyId1, {_A, x} => x) = true
+
+// ---- 5. Type-level functions & cumulativity across universe binders
+test accepts({A : Type_0} -> Type_0, {A} => A) = true
+test accepts({A : Type_0} -> Type_1, {A} => A) = true
+test accepts({A : Type_1} -> Type_0, {A} => A) = false
+test accepts({A : Type_1} -> Type_1, {A} => A) = true
+test accepts(Type_0 -> Type_0, {A} => Pair(A, A)) = true
+test accepts(Type_0 -> Type_0, {A} => List(A)) = true
+test accepts(Type_1 -> Type_1, {A} => List(A)) = true
+test accepts(Type_1 -> Type_0, {A} => List(A)) = false
+test accepts(Type_0 -> Type_0, {_A} => Type_0) = false
+test accepts(Type_0 -> Type_1, {_A} => Type_0) = true
+test accepts(Type_0 -> Type_0, {_A} => 42) = false
+
+// ---- 6. Callable universes (`T(v) -> Bool`) & token-free invariant
+test Type_0(Nat) = true
+test Type_0(Nat -> Nat) = true
+test Type_0(Type_0) = false
+test Type_0(42) = false
+test Type_1(Type_0) = true
+test Type_1(PolyId0) = true
+test Type_1(Type_1) = false
+test Type_2(Type_1) = true
+test is_univ_val(Type_0) = true
+test is_univ_val(Type_1) = true
+test is_univ_val(Nat) = false
+test has_tok(Type_0) = false
+test has_tok(Type_1) = false
+test has_tok(TypeFam) = false
