@@ -10,10 +10,10 @@ open use raw "resources.disp" {}
 open use raw "stream_refute.disp" {}
 open use raw "kernel.disp" {}
 
-rec NatP :: {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }
-BitP :: {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
-OneP :: {v : Tree} -> Bool :=> v == t(t)
-rec ListNP :: {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (NatP(v.fst)) { ListNP(v.snd) } else { false } } else { false }
+rec NatP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }
+BitP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
+OneP : {v : Tree} -> Bool :=> v == t(t)
+rec ListNP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (NatP(v.fst)) { ListNP(v.snd) } else { false } } else { false }
 
 Nat := data_t(NatP)
 Bit := data_t(BitP)
@@ -24,17 +24,17 @@ H := fn_t(NN, Nat)
 ListN := data_t(ListNP)
 ListNN := ListT(NN)
 
-rec dbl_n :: {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
-rec add_n :: {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }
-rec len_n :: {xs : Tree} -> Tree :=> if (is_leaf(xs)) { zero } else { succ(len_n(xs.snd)) }
-rec map_n :: {xs : Tree, f : Tree} -> Tree :=> if (is_leaf(xs)) { [] } else { cons(f(xs.head), map_n(xs.tail, f)) }
-rec copy_n :: {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(copy_n(nat_pred(n))) }
-rec is_even :: {n : Tree} -> Tree :=> if (is_zero(n)) { true } else { not(is_even(nat_pred(n))) }
-rec spin :: {n : Tree} -> Tree :=> spin(n)
-rec bad_base :: {n : Tree} -> Tree :=> if (is_zero(n)) { t(t) } else { bad_base(nat_pred(n)) }
-rec bad_later :: {n : Tree, k : Tree} -> Tree :=> if (is_zero(k)) { t(t) } else { bad_later(k, nat_pred(k)) }
-rec fold_n :: {xs : Tree, f : Tree, z : Tree} -> Tree :=> if (is_leaf(xs)) { z } else { f(xs.head, fold_n(xs.tail, f, z)) }
-rec bot :: {x : Tree} -> Tree :=> bot(x)
+rec dbl_n : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
+rec add_n : {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }
+rec len_n : {xs : Tree} -> Tree :=> if (is_leaf(xs)) { zero } else { succ(len_n(xs.snd)) }
+rec map_n : {xs : Tree, f : Tree} -> Tree :=> if (is_leaf(xs)) { [] } else { cons(f(xs.head), map_n(xs.tail, f)) }
+rec copy_n : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(copy_n(nat_pred(n))) }
+rec is_even : {n : Tree} -> Tree :=> if (is_zero(n)) { true } else { not(is_even(nat_pred(n))) }
+rec spin : {n : Tree} -> Tree :=> spin(n)
+rec bad_base : {n : Tree} -> Tree :=> if (is_zero(n)) { t(t) } else { bad_base(nat_pred(n)) }
+rec bad_later : {n : Tree, k : Tree} -> Tree :=> if (is_zero(k)) { t(t) } else { bad_later(k, nat_pred(k)) }
+rec fold_n : {xs : Tree, f : Tree, z : Tree} -> Tree :=> if (is_leaf(xs)) { z } else { f(xs.head, fold_n(xs.tail, f, z)) }
+rec bot : {x : Tree} -> Tree :=> bot(x)
 dup := {n} => pair(n, n)
 quad := {n} => dbl_n(dbl_n(n))
 
@@ -181,14 +181,14 @@ test is_found(refute_at(bounded_pi(Nat, false_prop, {_a} => 50), spin, 16)) = tr
 
 // ---- 7b. Structural & lexicographic termination (`pi_t` / `fn_t`)
 // Direct recursive Ackermann: lexicographic decrease on `(m, n)` passes total `fn_t(Nat, NN)`!
-rec ack_rec :: {m : Tree, n : Tree} -> Tree :=>
+rec ack_rec : {m : Tree, n : Tree} -> Tree :=>
 	if (is_zero(m)) { succ(n) }
 	else if (is_zero(n)) { ack_rec(nat_pred(m), 1) }
 	else { ack_rec(nat_pred(m), ack_rec(m, nat_pred(n))) }
 test accepts(fn_t(Nat, NN), ack_rec) = true
 test ack_rec(2, 2) = 7
 // Second-argument structural decrease (arg 1 stays equal, arg 2 shrinks)
-rec add_right :: {a : Tree, b : Tree} -> Tree :=> if (is_zero(b)) { a } else { succ(add_right(a, nat_pred(b))) }
+rec add_right : {a : Tree, b : Tree} -> Tree :=> if (is_zero(b)) { a } else { succ(add_right(a, nat_pred(b))) }
 test accepts(fn_t(Nat, NN), add_right) = true
 // Rejects growing recursion, same-size recursion, oscillating recursion, escaping partial recursive calls, and tok_call spoofing!
 test accepts(NN, fix({r, n} => if (is_zero(n)) { 0 } else { r(succ(n)) })) = false
@@ -200,7 +200,7 @@ test accepts(fn_t(Nat, fn_t(Nat, NN)), fix({r, a} => {b} => r(a))) = false
 test accepts(pi_t(Nat, {n} => fn_t(eq_t(n, dbl_n(n)), Empty)), fix({r, n} => {_e} => r(n, t))) = false
 
 // ---- 8. NEW: quotients (`quot_t` / `quot_fn`), custom approved eliminators, eq transitivity + congruence
-rec parity :: {n : Tree} -> Tree :=> if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { parity(nat_pred(nat_pred(n))) }
+rec parity : {n : Tree} -> Tree :=> if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { parity(nat_pred(nat_pred(n))) }
 test accepts(NN, parity) = true
 // Respects parity: eliminates only through `parity(q)`!
 test accepts(quot_fn(Nat, parity, Bit), {q} => is_zero(parity(q))) = true
@@ -236,10 +236,10 @@ bad_fam := fix({r, n} => r(n))
 test accepts(pi_t(Nat, bad_fam), {_n} => 0) = false
 
 // 9c. Non-idempotent quotient normalizers (`inc2`, `mod2_plus1`): checker and refuter agree!
-inc2 :: {n : Tree} -> Tree :=> succ(succ(n))
+inc2 : {n : Tree} -> Tree :=> succ(succ(n))
 test accepts(quot_fn(Nat, inc2, Nat), {q} => inc2(q)) = true
 test refute_at(quot_fn(Nat, inc2, Nat), {q} => inc2(q), 32) = nothing
-mod2_plus1 :: {n : Tree} -> Tree :=> succ(parity(n))
+mod2_plus1 : {n : Tree} -> Tree :=> succ(parity(n))
 test accepts(quot_fn(Nat, mod2_plus1, Bit), {q} => is_zero(mod2_plus1(q))) = true
 test refute_at(quot_fn(Nat, mod2_plus1, Bit), {q} => is_zero(mod2_plus1(q)), 32) = nothing
 test accepts(quot_fn(Nat, mod2_plus1, Bit), {q} => is_zero(q)) = false

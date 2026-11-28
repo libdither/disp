@@ -30,7 +30,7 @@ sq := {n} => times_self(n, n)
 sq_fit := fit(sq, 6, cap)
 test degree(sq_fit) = 2
 // exponential growth has no polynomial fit on six points
-rec fib :: {n : Nat} -> Nat :=> if (nat_lt(n, 2)) { n } else { add(fib(nat_pred(n)), fib(nat_pred(nat_pred(n)))) }
+rec fib : {n : Nat} -> Nat :=> if (nat_lt(n, 2)) { n } else { add(fib(nat_pred(n)), fib(nat_pred(nat_pred(n)))) }
 test fit(fib, 6, cap) = "None"
 
 // the fit is a claim: on sizes past the six it was fitted on, the program finishes within it, exactly
