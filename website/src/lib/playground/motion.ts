@@ -199,14 +199,14 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       const c = byKey.get(prev.nodes[src[par]].key + v.key.slice(next.nodes[par].key.length))
       if (c !== undefined && prev.nodes[c].id === v.id) from = c
     }
+    // an old node the step explicitly carries to a new place (binder split/eta, K kept payload, F winning branch & unwrapped children)
+    const moved = guide?.moves?.get(v.key)
+    if (from < 0 && moved !== undefined) from = byKey.get(moved) ?? -1
     // the same spot holding the same thing (the spine above a step changes ids, not looks)
     if (from < 0 && k !== undefined) {
       const p = prev.nodes[k]
       if (p.id === v.id || (p.kind === v.kind && p.text === v.text && p.comb === v.comb)) from = k
     }
-    // an old node the step carries to a new place, as a binder S copies keeps going as one of the copies
-    const moved = guide?.moves?.get(v.key)
-    if (from < 0 && moved !== undefined) from = byKey.get(moved) ?? -1
     if (from < 0) {
       const o = guide?.origin.get(v.key)?.flatMap((key) => byKey.get(key) ?? [])
       if (o?.length) {
@@ -324,9 +324,14 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
   // waiting to be knocked off; from the knock on it falls on its own clock (see knockedOff and fallAt)
   if (g.hit >= 0) return { x: g.x, y: g.y, a: 0.9, scale: 1 }
   if (g.drop && g.to < 0) {
-    // K drops its unused argument: accelerate downward and slightly outward so the severed branch clearly falls away
+    // Dropped branch (K unused arg or F unpicked branches): detach and fall downward + outward away from the trunk,
+    // keeping every child in the same dropped subtree moving rigidly in its root's direction
+    let top = j
+    while (ghosts[top].parent >= 0 && ghosts[ghosts[top].parent].drop) top = ghosts[top].parent
+    const trunkX = tw.root >= 0 ? curX[tw.root] : 0
+    const dir = ghosts[top].x < trunkX - 4 ? -1 : 1
     const a = p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45)
-    return { x: g.x + 24 * p, y: g.y + 130 * p * p, a: a * 0.9, scale: 1 - 0.14 * p }
+    return { x: g.x + dir * 28 * p, y: g.y + 135 * p * p, a: a * 0.9, scale: 1 - 0.14 * p }
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y

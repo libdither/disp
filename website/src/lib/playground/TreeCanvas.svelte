@@ -1007,6 +1007,15 @@
   }
 
   type Landing = 'gets' | 'drop' | 'returns' | 'looks'
+  type TriageShape = 'leaf' | 'stem' | 'fork'
+  type TriageFlow = {
+    branches: { idx: number; kind: TriageShape; won: boolean }[]
+    matched?: TriageShape
+    argIdx?: number
+    winNode?: number
+    winRoute: Set<number>
+    payload: number[]
+  }
   /// Where an argument goes once the combinator at `root` is called on it: S hands it to both
   /// operands, K drops it, I gives it back, anything else is applied to it.
   function argFlow(nodes: VNode[], at: number): {
@@ -1017,6 +1026,7 @@
     dropArm?: Set<number>
     dropRoot?: number
     keepRoot?: number
+    triage?: TriageFlow
   } | null {
     const kids: number[][] = nodes.map(() => [])
     for (let i = 0; i < nodes.length; i++) if (nodes[i].parent >= 0) kids[nodes[i].parent].push(i)
@@ -1039,6 +1049,14 @@
         if (p >= 0 && nodes[i].group !== g && nodes[p].group === g) out.push(i)
       }
       return out.sort((a, b) => (nodes[a].key < nodes[b].key ? -1 : 1))
+    }
+    const collectSubtree = (start: number, out: Set<number>) => {
+      const stack = [start]
+      while (stack.length) {
+        const cur = stack.pop()!
+        out.add(cur)
+        for (const c of kids[cur]) stack.push(c)
+      }
     }
     const land = new Map<number, Landing>()
     const visit = (i: number, depth: number) => {
@@ -1065,15 +1083,48 @@
         dropRoot = argNode
         keepRoot = ops[0]
         dropArm = new Set<number>()
-        const stack = [argNode]
-        while (stack.length) {
-          const cur = stack.pop()!
-          dropArm.add(cur)
-          for (const c of kids[cur]) stack.push(c)
-        }
+        collectSubtree(argNode, dropArm)
       }
     }
-    return { root, land, route, label, dropArm, dropRoot, keepRoot }
+    // Triage `F(on_leaf, on_stem, on_fork)` (applied or unapplied): show the 3-way switchboard,
+    // which branch matches the argument's shape, which 2 branches are pruned, and where stem/fork children fly
+    let triage: TriageFlow | undefined
+    if (nodes[root].comb === 'F') {
+      const ops = operands(root)
+      if (ops.length === 3) {
+        let matched: TriageShape | undefined
+        let winSlot = -1
+        let payload: number[] = []
+        if (n.kind === K_APP && argNode >= 0) {
+          const ak = nodes[argNode].kind
+          const sh = ak === K_LEAF ? 'leaf' : ak === K_STEM ? 'stem' : ak === K_FORK ? 'fork' : ak === K_POD ? nodes[argNode].shape : undefined
+          if (sh === 'leaf') {
+            matched = 'leaf'
+            winSlot = 0
+          } else if (sh === 'stem') {
+            matched = 'stem'
+            winSlot = 1
+            if (ak === K_STEM) payload = kids[argNode]
+          } else if (sh === 'fork') {
+            matched = 'fork'
+            winSlot = 2
+            if (ak === K_FORK) payload = kids[argNode]
+          }
+        }
+        const kinds: TriageShape[] = ['leaf', 'stem', 'fork']
+        const branches = ops.map((idx, bi) => ({ idx, kind: kinds[bi], won: bi === winSlot }))
+        const winRoute = new Set<number>()
+        let winNode: number | undefined
+        if (winSlot >= 0) {
+          winNode = ops[winSlot]
+          for (let cur = winNode; cur !== root && cur >= 0; cur = nodes[cur].parent) winRoute.add(cur)
+          dropArm = new Set<number>()
+          for (let bi = 0; bi < 3; bi++) if (bi !== winSlot) collectSubtree(ops[bi], dropArm)
+        }
+        triage = { branches, matched, argIdx: matched ? argNode : undefined, winNode, winRoute, payload }
+      }
+    }
+    return { root, land, route, label, dropArm, dropRoot, keepRoot, triage }
   }
 
   function draw() {
@@ -1380,8 +1431,8 @@
       for (const i of flow.route) curve(nodes[i].parent, i)
       ctx.stroke()
       ctx.setLineDash([])
-      if (flow.dropArm && flow.dropRoot != null) {
-        // Highlight the arm K is about to discard in dashed red
+      if (flow.dropArm) {
+        // Highlight discarded arm(s) (K's dropped arg or F's unpicked branches) in dashed red
         ctx.strokeStyle = C.err
         ctx.lineWidth = lw * 2.6
         ctx.setLineDash([5, 4])
@@ -1393,6 +1444,18 @@
         }
         ctx.stroke()
         ctx.setLineDash([])
+      }
+      if (flow.triage && flow.triage.winRoute.size > 0) {
+        // Highlight F's winning branch path in solid green
+        ctx.strokeStyle = C.ok
+        ctx.lineWidth = lw * 3
+        ctx.globalAlpha = fade * 0.9
+        ctx.beginPath()
+        for (const i of flow.triage.winRoute) {
+          const p = nodes[i].parent
+          if (p >= 0) curve(p, i)
+        }
+        ctx.stroke()
       }
       ctx.globalAlpha = fade
     }
@@ -1546,7 +1609,80 @@
       ctx.globalAlpha = 1
     }
     if (flow) {
-      if (flow.dropRoot != null && flow.keepRoot != null) {
+      const drawMiniPill = (cx: number, cy: number, text: string, bg: string, fg = '#fff') => {
+        ctx.font = "700 10.5px 'JetBrains Mono Variable', monospace"
+        const tw = ctx.measureText(text).width + 10
+        ctx.fillStyle = bg
+        ctx.beginPath()
+        ctx.roundRect(cx - tw / 2, cy - 8, tw, 16, 8)
+        ctx.fill()
+        ctx.fillStyle = fg
+        ctx.fillText(text, cx, cy + 0.5)
+      }
+      const drawArcArrow = (x0: number, y0: number, x1: number, y1: number, col: string) => {
+        const mx = (x0 + x1) / 2
+        const my = Math.min(y0, y1) - 24
+        ctx.strokeStyle = col
+        ctx.lineWidth = 2
+        ctx.setLineDash([4, 3])
+        ctx.beginPath()
+        ctx.moveTo(x0, y0)
+        ctx.quadraticCurveTo(mx, my, x1, y1)
+        ctx.stroke()
+        ctx.setLineDash([])
+        // arrowhead along tangent at t = 1: (x1 - mx, y1 - my)
+        const ang = Math.atan2(y1 - my, x1 - mx)
+        ctx.fillStyle = col
+        ctx.beginPath()
+        ctx.moveTo(x1, y1)
+        ctx.lineTo(x1 - 7 * Math.cos(ang - 0.45), y1 - 7 * Math.sin(ang - 0.45))
+        ctx.lineTo(x1 - 7 * Math.cos(ang + 0.45), y1 - 7 * Math.sin(ang + 0.45))
+        ctx.closePath()
+        ctx.fill()
+      }
+
+      if (flow.triage) {
+        const tr = flow.triage
+        for (const b of tr.branches) {
+          const bx = curX[b.idx]
+          const by = curY[b.idx]
+          if (tr.matched) {
+            if (b.won) {
+              ctx.strokeStyle = C.ok
+              ctx.lineWidth = 2.4
+              ctx.beginPath()
+              ctx.arc(bx, by, 16, 0, Math.PI * 2)
+              ctx.stroke()
+              drawMiniPill(bx, by - 22, `${b.kind} ✓`, C.ok)
+            } else {
+              drawMiniPill(bx, by - 20, `${b.kind} ✕`, C.err)
+            }
+          } else {
+            drawMiniPill(bx, by - 20, b.kind, flowCol)
+          }
+        }
+        if (tr.matched && tr.argIdx != null && tr.winNode != null) {
+          const ax = curX[tr.argIdx]
+          const ay = curY[tr.argIdx]
+          drawMiniPill(ax + 16, ay + 14, tr.matched, C.ok)
+          const wx = curX[tr.winNode]
+          const wy = curY[tr.winNode]
+          if (tr.payload.length > 0) {
+            for (const pIdx of tr.payload) {
+              const px = curX[pIdx]
+              const py = curY[pIdx]
+              ctx.strokeStyle = C.ok
+              ctx.lineWidth = 2
+              ctx.beginPath()
+              ctx.arc(px, py, 12, 0, Math.PI * 2)
+              ctx.stroke()
+              drawArcArrow(px, py - 10, wx + 12, wy - 6, C.ok)
+            }
+          } else {
+            drawArcArrow(ax, ay - 10, wx + 12, wy - 6, C.ok)
+          }
+        }
+      } else if (flow.dropRoot != null && flow.keepRoot != null) {
         // Direct K redex hover: mark the dropped right arm with a red ✕ badge and ring the kept payload
         const dx = curX[flow.dropRoot]
         const dy = curY[flow.dropRoot]

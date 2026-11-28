@@ -2,7 +2,7 @@
 // instead of jumping: the binder copied down both sides of an S, a binder
 // knocking its variable off the tree, the argument K drops.
 
-import { R_K, R_F, type Store } from './store.ts'
+import { LEAF, STEM, FORK, R_K, R_F, type Store } from './store.ts'
 import type { Trace } from './trace.ts'
 import type { Guide } from './layout.ts'
 
@@ -12,6 +12,9 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
   if (root === undefined || frame >= trace.last) return undefined
   const next = trace.mode === 'parallel' ? trace.readyPaths(root) : [trace.nextPath(root)]
   const guide: Guide = { origin: new Map(), sinks: [] }
+  const move = (to: string, from: string) => {
+    ;(guide.moves ??= new Map()).set(to, from)
+  }
   for (const path of next) {
     if (!path) continue
     const key = 'r0' + path.join('')
@@ -19,7 +22,8 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
     switch (store.bindKind(site)) {
       case 'split':
         // the binder goes down both sides: both copies are it, starting as one and coming apart
-        guide.moves = new Map([...(guide.moves ?? []), [key + '00', key], [key + '1', key]])
+        move(key + '00', key)
+        move(key + '1', key)
         guide.sinks.push([key, 'stay'])
         ;(guide.stage ??= []).push(key)
         break
@@ -38,15 +42,41 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
       case 'eta':
         // the binder knocks the variable it was handed off the tree, the application holding them fades,
         // and the function moves into the binder's place, staying itself on the way
-        guide.moves = new Map([...(guide.moves ?? []), [key, key + '00']])
+        move(key, key + '00')
         guide.sinks.push([key + '01', 'stay'], [key + '0', 'fade'], [key, 'stay'])
         ;(guide.knock ??= []).push([key, key + '01'])
         ;(guide.stage ??= []).push(key)
         break
       case null:
-        if (store.rule[site] === R_K) guide.sinks.push([key + '1', 'drop'])
-        // triage keeps one branch where it is; the branches it didn't pick fade where they stand
-        guide.sinks.push([key, store.rule[site] === R_F ? 'fade' : key])
+        if (store.rule[site] === R_K) {
+          move(key, key + '01')
+          guide.sinks.push([key + '1', 'drop'], [key, key])
+        } else if (store.rule[site] === R_F) {
+          const x = store.b[site]
+          const xt = store.tt(x)
+          if (xt === LEAF) {
+            // leaf: on_leaf glides into place, stem & fork branches detach and fall, leaf x glides into the match
+            move(key, key + '000')
+            guide.sinks.push([key + '001', 'drop'], [key + '01', 'drop'], [key + '1', key], [key, 'fade'])
+          } else if (xt === STEM) {
+            // stem t(u): on_stem + unwrapped u glide into on_stem(u); leaf & fork branches fall away
+            move(key + '0', key + '001')
+            move(key + '1', key + '10')
+            guide.sinks.push([key + '000', 'drop'], [key + '01', 'drop'], [key + '1', key], [key, 'fade'])
+          } else if (xt === FORK) {
+            // fork t(u, v): on_fork + u + v glide into on_fork(u)(v); leaf & stem branches fall away
+            move(key + '00', key + '01')
+            move(key + '01', key + '10')
+            move(key + '1', key + '11')
+            guide.sinks.push([key + '000', 'drop'], [key + '001', 'drop'], [key + '1', key], [key, 'fade'])
+          } else {
+            // I on a symbol or stuck application: x glides straight into place
+            move(key, key + '1')
+            guide.sinks.push([key + '0', 'fade'], [key, 'fade'])
+          }
+        } else {
+          guide.sinks.push([key, key])
+        }
         break
       default:
         guide.sinks.push([key, key])
