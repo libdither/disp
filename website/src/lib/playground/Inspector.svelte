@@ -626,7 +626,7 @@
     // a binder that knocks its variable off has further to fly
     const path = r === R_BIND ? trace.nextPath(trace.frames[frame]) : null
     const knocks = path ? ['id', 'eta'].includes(store.bindKind(trace.subterm(trace.frames[frame], path)) ?? '') : false
-    goto(f, ms > 0 && (knocks || (!playing && r === R_K)) ? Math.max(ms, 460) : ms > 0 && r === R_BIND ? Math.max(ms, 340) : ms > 0 && !playing && (r === R_S || r === R_F) ? Math.max(ms, 300) : ms)
+    goto(f, ms > 0 && !playing && r === R_F ? Math.max(ms, 560) : ms > 0 && (knocks || (!playing && r === R_K)) ? Math.max(ms, 460) : ms > 0 && r === R_BIND ? Math.max(ms, 340) : ms > 0 && !playing && r === R_S ? Math.max(ms, 320) : ms)
     return true
   }
   function stepBack() {
@@ -835,7 +835,7 @@
       if (end - from <= 1) {
         stopAt = null
         at = lead + end
-        draw(store.rule[n.id] === R_K ? 460 : 320)
+        draw(store.rule[n.id] === R_F ? 560 : store.rule[n.id] === R_K ? 460 : 320)
       } else {
         // what it waits on fires first, one step at a time, then it does
         stopAt = lead + end
