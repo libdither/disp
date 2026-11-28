@@ -98,6 +98,8 @@ jobs:
           path: evaluators/
       - name: Typecheck
         run: npx tsc --noEmit
+      - name: Doc annotations in checked modules
+        run: npx tsx scripts/lint-doc-annotations.ts --strict --only checked
       - name: Test
         run: npm test -- --exclude 'test/disp.test.ts'
 

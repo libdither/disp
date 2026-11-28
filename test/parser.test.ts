@@ -518,6 +518,25 @@ describe("parse: items", () => {
     expect(() => parseItems("record pt :: P")).toThrow(/needs an annotation/)
   })
 
+  it("record keeps its annotation's flavor on the constructor and every accessor", () => {
+    const sig = (body: Expr): Expr => ({ tag: "binder", fat: false, params: [{ name: null, type: v("Pt") }], body })
+    const checked = parseItems("record pt : {x : Nat, y : Nat} -> Pt")
+    const doc = parseItems("record pt :: {x : Nat, y : Nat} -> Pt")
+    for (const items of [checked, doc]) expect(items.map(d => d.tag === "field" ? d.name : "?")).toEqual(["pt", "Pt.x", "Pt.y"])
+    const [cc, cx, cy] = checked, [dc, dx, dy] = doc
+    if ([cc, cx, cy, dc, dx, dy].some(d => d.tag !== "field")) throw new Error("shape")
+    const f = (d: (typeof checked)[number]) => d as Extract<typeof d, { tag: "field" }>
+    expect(f(cc).type).toEqual(f(dc).docType)
+    expect(f(cc).docType).toBeUndefined()
+    expect(f(cx).type).toEqual(sig(v("Nat")))
+    expect(f(cy).type).toEqual(sig(v("Nat")))
+    expect([f(cx).docType, f(cy).docType]).toEqual([undefined, undefined])
+    expect(f(dc).type).toBeNull()
+    expect(f(dx).docType).toEqual(sig(v("Nat")))
+    expect(f(dy).docType).toEqual(sig(v("Nat")))
+    expect([f(dx).type, f(dy).type]).toEqual([null, null])
+  })
+
   it("glued call parens feed the postfix chain; spaced parens stay application", () => {
     const d = parseItems("x := s.f(a, b).g(c)")[0]
     if (d.tag !== "field") throw new Error("shape")

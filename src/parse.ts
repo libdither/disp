@@ -1699,13 +1699,14 @@ const headFieldP: P<RecMember | RecMember[]> = (ts, i) => {
   return ok({ tag: "field" as const, name: declName, type, docType, value, head, recordField, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
 }
 
-// `record NAME :: {f1 : T1, …, fn : Tn} -> R` — a positional record: the
+// `record NAME : {f1 : T1, …, fn : Tn} -> R` (or `::`) — a positional record: the
 // constructor NAME := {f1, …, fn} => pair(f1, pair(f2, … fn)) plus one accessor
 // per field, bound under its qualified name `R.fk := {r} => r.snd….fst`. `x.fk`
 // and a bare `fk` find it by x's type or as the only `fk` in scope
 // (src/elab/fields.ts), so records may share field names. The names live only in
 // scope, never in the tree: the trees are exactly the hand-written ones. One field
-// is the value itself. The constructor keeps the declaration's annotation.
+// is the value itself. The constructor keeps the declaration's annotation, and each
+// accessor gets `R -> Tk` in the same flavor (checked under `:`, doc under `::`).
 const recordItems = (name: string, ann: Expr | null | undefined, doc: boolean, line: number | undefined, endLine: number | undefined): RecMember[] => {
   const where = `parse: line ${line}: record '${name}'`
   if (!ann || ann.tag !== "binder" || ann.fat)
@@ -1726,8 +1727,8 @@ const recordItems = (name: string, ann: Expr | null | undefined, doc: boolean, l
     let read: Expr = v("r")
     for (let j = 0; j < k; j++) read = { tag: "proj", target: read, field: "snd" }
     if (k < names.length - 1) read = { tag: "proj", target: read, field: "fst" }
-    const docType: Expr = { tag: "binder", fat: false, params: [{ name: null, type: ann.body }], body: fields[k].type ?? v("Tree") }
-    return { tag: "field", name: `${typeName}.${names[k]}`, type: null, docType, line, endLine,
+    const sig: Expr = { tag: "binder", fat: false, params: [{ name: null, type: ann.body }], body: fields[k].type ?? v("Tree") }
+    return { tag: "field", name: `${typeName}.${names[k]}`, type: doc ? null : sig, docType: doc ? sig : undefined, line, endLine,
       value: { tag: "binder", fat: true, params: [{ name: "r", type: null }], body: read },
       recordField: { type: typeName, field: names[k], fieldType: fields[k].type } }
   }

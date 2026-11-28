@@ -13,7 +13,8 @@
     "bench:eval": "tsx bench/eval-steps.ts",
     "bench:evaluators": "tsx bench/bench-evaluators.ts",
     "bench:ic-net": "tsx bench/ic-net-bench.ts",
-    "disp": "tsx src/run.ts"
+    "disp": "tsx src/run.ts",
+    "lint:docs": "tsx scripts/lint-doc-annotations.ts"
   },
   "devDependencies": {
     "@types/node": "^25.7.0",
