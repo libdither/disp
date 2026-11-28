@@ -36,22 +36,24 @@
 #v(1em)
 
 #note[
-  *Status.* Specification of Disp's promoted evaluator-map kernel implemented in
-  #raw("lib/kernel/kernel.disp") and #raw("lib/kernel/surface.disp") (opened via
-  #raw("lib/kernel/prelude.disp")), validated across #raw("lib/kernel/kernel.test.disp"),
-  #raw("lib/kernel/pts.test.disp"), #raw("lib/kernel/guards.test.disp"), the checked
-  standard library (#raw("lib/kernel/std_*.disp")), verified rewrites
-  (#raw("lib/kernel/verified_opt.disp") / #raw("lib/kernel/verified_opt.opt.disp")), and
-  #raw("test/guards.test.ts"). Supersedes #raw("archive/live-kernel/TYPE_THEORY.typ"),
-  #raw("archive/provenance-kernel/"), and #raw("archive/type-system-goals/"). Remaining
-  milestones (extensible `meta` state for linearity/effects/cost, HoTT paths, stratified
-  universes, and stream-type soundness) are tracked in #raw("FINAL_TYPE_SYSTEM_NEXT_STEPS.md").
+  *Status.* Specification of Disp's promoted evaluator-map kernel modularized across
+  #raw("lib/kernel/engine.disp"), #raw("lib/kernel/formers.disp"),
+  #raw("lib/kernel/resources.disp"), #raw("lib/kernel/stream_refute.disp"),
+  #raw("lib/kernel/kernel.disp"), and #raw("lib/kernel/surface.disp") (opened via
+  #raw("lib/kernel/prelude.disp")), validated across
+  #raw("lib/kernel/{kernel,pts,resources,callable,universes,soundness,theories,guards,std}.test.disp"),
+  the checked standard & domain libraries (#raw("lib/std.disp"), #raw("lib/domain.test.disp"),
+  and verified #raw("lib/*.opt.disp") overlays), #raw("test/checked.test.ts"), and
+  #raw("test/guards.test.ts"). Supersedes #raw("archive/live-kernel/"),
+  #raw("archive/provenance-kernel/"), #raw("archive/type-system-goals/"), and
+  #raw("archive/judge/"). Remaining milestones (HoTT computational paths and full
+  step-indexed soundness simulation) are tracked in #raw("FINAL_TYPE_SYSTEM_NEXT_STEPS.md").
 ]
 
 = Overview & Design Principles
 
 Disp programs are pure binary trees evaluated by a deterministic, Turing-complete tree
-calculus (`lib/prelude.disp`, `lib/machine.disp`). Following `TYPE_SYSTEM_GOALS.md`, the
+calculus (`lib/prelude.disp`, `lib/core/machine.disp`). Following `TYPE_SYSTEM_GOALS.md`, the
 type system adheres to five principles:
 
 1. *Meaning is operational refutation.* A type's semantic meaning is defined by running a
@@ -67,7 +69,7 @@ type system adheres to five principles:
 4. *One former serves both checking and refuting.* Type formers (`data_t`, `pi_t`,
    `sigma_t`, `eq_t`, `forall_k`, `quot_pi`, `bounded_pi`, `opaque_with_elim`) are written
    once with zero `if (is_refute)` branching. Checking and refuting are simply two base
-   evaluators implementing the same 7-field `Kit`.
+   evaluators implementing the same 16-field `Kit`.
 5. *First-class types are token-free.* Internal symbolic handle tags (`tok_sig`) stay
    strictly private to the base evaluators, so type values (`Nat`, `NN`, `IdT`) contain
    zero internal handles and can be passed as ordinary runtime values without triggering
@@ -76,7 +78,7 @@ type system adheres to five principles:
 = Substrate & Private Handle Discipline
 
 All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (written
-`pair(x, y)`). Execution is modeled explicitly in `lib/machine.disp` via small-step
+`pair(x, y)`). Execution is modeled explicitly in `lib/core/machine.disp` via small-step
 machine states `machine_run(f, x, stack)` and `machine_done(v)` with continuation frames
 `fr_to`, `fr_s`, and `fr_res`, accelerated natively by `m_advance`.
 
@@ -101,55 +103,46 @@ tag `tok_sig := "EvalHandle"`:
 
 = The Layered Evaluator Architecture
 
-An evaluator `Eval` separates *composable semantic rules* (stacked by `assume` maps),
-*engine capabilities* (`Kit`), and *threaded per-run state* (`meta`):
+An evaluator `Eval` separates *composable head-dispatched semantic rules* (stacked by
+`assume` maps via `ev_on_*` combinators), *engine capabilities* (`Kit`), and *threaded
+per-run state* (`meta`, including extensible keyed state `ext`):
 
 ```disp
 record ev :: {
-  step    : Tree,  // (self, fuel, next, f, x, stack, k) -> Res
-  lazy    : Tree,  // (self, fuel, next, v, b, x, rest, k) -> Res
+  on_s    : Tree,  // S-combinator hook (includes callable `drive_type` + `tree_eq`)
+  on_k    : Tree,  // K-combinator hook
   resolve : Tree,  // (v) -> Tree
+  meta    : Tree,  // (cap, (depth, (sure, (unbox, (rec_ctx, (arg_tys, ext))))))
+  kit     : Kit,   // 16 base-engine capabilities
+  on_tri  : Tree,  // triage-on-token hook
+  on_tok  : Tree,  // token-head application hook
+  on_tf   : Tree,  // triage-on-concrete hook
+  lazy    : Tree,  // (self, fuel, next, v, b, x, rest, k) -> Res
   eq      : Tree,  // (self, a, b) -> "True" | "False" | "Stuck" | Err | Refuse
-  has_tag : Tree,  // (self, tag, v) -> Bool
-  kit     : Kit,   // 7 base-engine capabilities
-  meta    : Tree   // (depth, (sure, (cap, (unbox, (rec_ctx, arg_tys)))))
+  has_tag : Tree   // (self, tag, v) -> Bool
 } -> Eval
 ```
 
-== Why `meta` Is Separate from Stacked Rules
+== Why `meta` and `meta.ext` Are Separate from Stacked Rules
 
-Most assumptions are *monotonic rule extensions*: once installed on `E`, `E.step`,
+Most assumptions are *monotonic rule extensions*: once installed on `E`, `E.on_*`,
 `E.resolve`, `E.eq`, and `E.has_tag` delegate downward via open recursion (`self` always
-points to the outermost evaluator). However, state that *changes on every step* (such as
-remaining split `depth`, whether we are inside a trusted type family `sure`, a countdown
-step `cap`, active type-unboxing bindings `unbox`, the active recursive-call argument list
-`rec_ctx`, or quantified argument types `arg_tys`) cannot be decremented by rebuilding
+points to the outermost evaluator). However, state that *changes on every step* — the
+hot built-in slots (`cap`, `depth`, `sure`, `unbox`, `rec_ctx`, `arg_tys`) plus the
+extensible keyed map `ext` (`ev_get` / `ev_put` / `ev_upd`, used by usage ledgers,
+sensitivity grades, and stateful effect capabilities) — cannot be mutated by rebuilding
 an inner layer without discarding newer layers stacked above it. Keeping `meta` on the
-outermost `Eval` lets `run_ev` update `cap` or `depth` in place while preserving every
-installed assumption layer.
+outermost `Eval` lets layers update counters or protocol states in place while preserving
+every installed assumption layer, and branching (`each`) gives each branch an independent
+snapshot.
 
-== The Minimal 7-Field `Kit`
+== The `Kit` Capability Bundle
 
 Type formers and `Eval -> Eval` combinators interact with the base machine exclusively
-through `E.kit`:
-
-#figure(
-  table(
-    columns: 3,
-    stroke: 0.4pt + gray,
-    align: left,
-    inset: 6pt,
-    [*Field*], [*Signature / Purpose*], [*Mode-Specific?*],
-    [`run`], [`(E, fuel, next, m, k) -> Res` (accepts `machine_run` or `m_ret`)], [Yes (`refute_run` adds native `m_advance` fast-path)],
-    [`quantify`], [`(E, fuel, next, A, rec_T, f, body, k) -> Res`], [Yes (`check`: 1 symbolic unknown + `with_rec`; `refute`: enumerate `tried(n)`)],
-    [`fresh`], [`(label) -> handle` (`"Call"` mints `tok_call`, else `tok_unk`)], [Shared (hides `tok_sig`)],
-    [`deep_res`], [`(E, v) -> Tree` (recursively resolves handles & `tok_call`)], [Shared (hides `tok_sig`)],
-    [`head_tok`], [`(v) -> "U" | "T" | "N"` (O(1) head handle classifier)], [Shared (hides `tok_sig`)],
-    [`has_tok`], [`(v) -> Bool` (checks if any handle occurs inside `v`)], [Shared (hides `tok_sig`)],
-    [`cases`], [`(pred, u) -> Maybe(List((shape, subpreds)))` (constructor derivation)], [Shared (hides `tok_sig`)],
-  ),
-  caption: [The 7-field `Kit` interface. Only 2 fields (`run`, `quantify`) differ between checking and refuting.],
-)
+through `E.kit` (16 fields: `run` and `quantify` are mode-specific; `base_s`, `base_k`,
+`base_tok`, `base_tri`, `base_tf`, `res`, `deep_res`, `head_tok`, `fresh`, `has_tok`,
+`cases`, `count_occ`, `as_type`, and `mk_type` are shared and keep `tok_sig` and
+`drive_type` strictly private to the base evaluators).
 
 == Core Execution Loop (`run_ev`)
 
@@ -162,7 +155,8 @@ through `E.kit`:
    argument if K-shaped), delegate to `E.lazy` (allowing `with_data` to split before
    forcing).
 5. Otherwise, if `ev_cap(E)` is `pair("Cap", n)`, abort with `pair("Fault", "slow")` at
-   `n == 0` or decrement `n` in `meta`, and dispatch to `E.step`.
+   `n == 0` or decrement `n` in `meta`, and dispatch by head shape (`E.on_k`, `E.on_s`,
+   `E.on_tok`, `E.on_tri`, or `E.on_tf`).
 
 In `refute_kit`, `refute_run` accelerates any top-level concrete call (`m_stack.is_nil`
 and neither resolved function nor argument has tokens) directly through Rust-native
@@ -179,13 +173,30 @@ A crucial distinction makes checking conservative without causing false refutati
   — rejected by `why`/`accepts`, treated as *inconclusive* (`nothing`) by `refute_at` so
   a valid member is never falsely refuted.
 
-= Types as `(check, assume)` Pairs
+= Callable Types & Stratified Universes
 
-Every type `T` is a plain pair `pair(check, assume)`:
-- `T.fst` (`check`): `(E, fuel, next, v, k) -> Res` — verifies `v : T` in `E`, calling
-  `k(E', fuel', next', v')` on success.
-- `T.snd` (`assume`): `(u, backing, E) -> Eval` — installs the approved eliminators for
-  handle `u : T` on top of `E`.
+Every built-in type is a self-contained callable tree (Goal 4 of `TYPE_SYSTEM_GOALS.md`)
+carrying its universe level `lvl` and `(check, assume)` payload via tree calculus's
+S-combinator rule:
+```disp
+mk_type_at(lvl, chk, asm) := t(drive_stem, t(t, pair(lvl, pair(chk, asm))))
+```
+- *Direct invocation `T(v) -> Bool`:* Applying `T` to any value `v` reduces in two steps to
+  `drive_type(v, pair(lvl, pair(chk, asm)))`, running `T`'s checker on `v` and returning
+  `true` or `false` (`Nat(3) = true`, `(Nat -> Nat)(succ) = true`). Inside `run_ev`,
+  `mk_base_s_step` intercepts `drive_type` (matching `tree_eq`) to prevent nested token
+  collisions while enforcing parametricity walls (`wall_check`) and enabling path-sensitive
+  `if (T(x))` narrowing in `mk_base_tri_tok_step`.
+- *O(1) shortcut & unrecognized predicate fallback (`check_of` / `assume_of`):* Enclosing
+  formers recognize `T.fst == drive_stem && k_shaped(T.snd)` in O(1) to extract
+  `(check, assume)`. Any unrecognized plain predicate `P` (such as raw `NatP`, `is_leaf`,
+  or a tree-grammar recognizer) still works automatically by calling `P(v)` and deriving
+  cases via `with_data` (falling back to `with_fact`).
+- *Stratified cumulative universes (`universe_t(i)` / `Type_0 : Type_1 : Type_2`):*
+  `Type_i` lives at level `i + 1`, accepts any well-formed `mk_type` at level `<= i`
+  (cumulativity), and rejects `Type_i : Type_i` and non-type values (`Type_0(42) = false`).
+  `Pi` routes `{A : Type_i} -> ...` to `forall_at(i, ...)` (level `i + 1`), tagging `A`
+  with cumulative `Univ(i)` and answering `type_level(A) = i` cleanly.
 
 The `backing` parameter unifies checking and refuting without mode flags:
 - `backing == "None"` (*symbolic mode*): `u` stands for an arbitrary member of `T`.
@@ -204,7 +215,7 @@ Every assumption layer is a standalone, token-free `Eval -> Eval` combinator:
 
 - *`with_subst(u, val, E)`* — extends `E.resolve` to map `u -> E.resolve(val)`.
 - *`with_fact(cf, cx, ans, E)`* — intercepts `cf(cx)` and delivers `ans` (used by
-  `refine_t` and `if`-branch path sensitivity in `base_fork_step`).
+  `refine_t` and `if`-branch path sensitivity in `mk_base_tri_tok_step`).
 - *`with_eq(a, b, E)`* — extends `E.eq` with symmetric, acyclic downward transitivity for
   `a == b`; when either resolved side is a bare unknown `"U"` passing the occurs check,
   also installs `with_subst` so downstream evaluation rewrites it automatically. Together
@@ -264,8 +275,13 @@ All type formers compose purely from their sub-types' `(check, assume)` pairs:
     [`quot_t`, `quot_pi`, `quot_fn`], [Check: `with_quot_sym` barrier; Refute: `f(q) == f(norm(q))` if idempotent else searches `q2` with `norm(q2) == norm(q)`], [Quotients modulo arbitrary (even non-idempotent) normalizers],
     [`opaque_with_elim(A, fn, R)`], [Verifies `fn : fn_t(A, R)` before approving `fn(u)` on opaque `A`], [Abstract data types with verified eliminators],
     [`bounded_pi(A, fam, bound)`], [Disables `with_rec`; runs `f(arg)` under `Cap(lim)` with oracle-step accounting], [Step-bounded totality & complexity bounds],
+    [`usage_pi` (`affine_fn`, `linear_fn`, `graded_fn`)], [Tracks eliminations + stack/result occurrences via `meta.ext` (`min..max`)], [Substructural, affine, linear & graded types],
+    [`effect_pi` / `effect_fn`], [Runs protocol transitions & postconditions in `meta.ext` in both checking & refuting], [Stateful capabilities, linear protocols, effect budgets],
+    [`sensitive_nat(r, Nat, add)`], [Tracks per-value sensitivity grades in `meta.ext`; refutes concrete `(x, y)` pairs], [Reed & Pierce Fuzz sensitivity types],
+    [`cost_t(Nat, A, B)`], [Pairs `bound : A -> Nat` with `f : bounded_t(A, B, bound)`], [Self-carrying step-bounded functions],
+    [`universe_t(i)` (`Type_0`, `Type_1`, ...)], [Validates `is_type_val` with `type_level <= i`; cumulative `Univ(i)` tags], [Stratified predicative universe hierarchy],
   ),
-  caption: [Complete set of composable type formers in `lib/kernel/kernel.disp`.],
+  caption: [Complete set of composable type formers in `lib/kernel/{formers,resources}.disp`.],
 )
 
 From these formers alone, `lib/kernel/pts.test.disp` reconstructs without extra primitives:
@@ -389,24 +405,25 @@ to a missing invariant in one of these five laws.
 Disp's stream layer (`lib/stream.disp`, `lib/claim.disp`, `archive/STREAM_TYPES_PLAN.md`,
 `research/STREAM_TYPES_ONTOLOGY.md`) is the dual half of this architecture:
 
-- *Honest refutation as an `Items` stream:* Replacing `first_found(tried(n), ...)` in
-  `refute_kit.quantify` with a coalgebraic `Items(Tree)` counterexample stream separates
-  `exhausted` (truly `"Proved"` on finite domains such as `Bit -> Bit`) from `spent`
-  (`"Open"` — ran out of budget) from a yielded counterexample (`"Refuted"`).
+- *Honest refutation as an `Items` stream (`lib/kernel/stream_refute.disp`):* `refute_fn_items`
+  and `refute_stream` connect refutation to `lib/core/stream.disp` and `lib/core/verdict.disp`,
+  separating `exhausted` (`"Proved"` on finite domains such as `Bool -> Bool` or `finite_fn`)
+  from `spent` (`"Open"` — ran out of budget on infinite domains) from a yielded counterexample
+  (`"Refuted"`).
 - *`Eval` fills `archive/STREAM_TYPES_PLAN.md` Part 3:* The layered `Eval` machine is the
-  modular symbolic machine over `lib/machine.disp` that Part 3 left open, and
-  `sound_refuter` is an instance of `lens_holds` (`lib/claim.disp`).
+  modular symbolic machine over `lib/core/machine.disp` that Part 3 left open, and
+  `sound_refuter` is an instance of `lens_holds` (`lib/core/claim.disp`).
 - *What streams prove vs. what requires induction:* Base dispatch rules (`K`, `S`, `triage`,
-  `tree_eq`) over finite rule shapes can be *proved by exhaustion* inside disp via `over`.
-  Because symbolic checking branches (`with_data`) and takes multi-step shortcuts
-  (`with_rec`, `pi_t`), lifting per-step soundness to all infinite trees and arbitrary run
-  lengths requires a *branching, multi-step, step-indexed simulation* rather than 1-to-1
-  lockstep trace equality.
+  `tree_eq`) and finite-domain covering laws are *proved by exhaustion* inside disp via `over`
+  in `lib/kernel/soundness.test.disp`. Because symbolic checking branches (`with_data`) and
+  takes multi-step shortcuts (`with_rec`, `pi_t`), lifting per-step soundness to all infinite
+  trees and arbitrary run lengths requires a *branching, multi-step, step-indexed simulation*
+  rather than 1-to-1 lockstep trace equality.
 
 = Open Extensions
 
-The four remaining architectural milestones toward a universal type-theory generator are
-detailed in `FINAL_TYPE_SYSTEM_NEXT_STEPS.md`: (1) extensible `meta` state for
-linear/affine/effect/cost systems, (2) computational path witnesses for HoTT,
-(3) stratified universes `Type_i` and Goal-4 callable types, and (4) `lib/stream.disp`
-refuter integration, mechanized soundness, and retiring `lib/theories/checked.disp`.
+Two remaining architectural milestones toward a universal type-theory generator are
+detailed in `FINAL_TYPE_SYSTEM_NEXT_STEPS.md`: (1) computational path witnesses & higher
+inductive types for HoTT, and (2) full mechanized step-indexed soundness simulation over
+all infinite trees (building on the exhaustive base-dispatch and finite-domain soundness
+proofs in `lib/kernel/soundness.test.disp`).

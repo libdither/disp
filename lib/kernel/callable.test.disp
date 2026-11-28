@@ -1,0 +1,95 @@
+// Goal 4 callable types test suite:
+//   - Every type is a self-contained callable program `T(v) -> Bool`
+//   - Types remain 100% token-free (`has_tok(T) == false`)
+//   - Unrecognized plain predicates work directly as types by being called
+//   - Calling `T(x)` inside typechecked code works (including `if (T(x))` narrowing!)
+//   - Parametricity walls are never bypassed by calling `T(x)` on an abstract value
+open use "prelude.disp"
+
+rec dbl_n :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
+dup_fn := {n} => pair(n, n)
+NN := Nat -> Nat
+H := NN -> Nat
+
+// ---- 1. Direct calling `T(v) -> Bool` across base, higher-order, polymorphic, container, and resource types
+test Nat(0) = true
+test Nat(3) = true
+test Nat(t(t)) = false
+test Nat("hi") = false
+test Bool(true) = true
+test Bool(false) = true
+test Bool(3) = false
+test Unit(t) = true
+test Unit(1) = false
+test Empty(t) = false
+
+test NN(succ) = true
+test NN(dbl_n) = true
+test NN(dup_fn) = false
+test H({g} => g(2)) = true
+test H({g} => g(t(t))) = false
+
+PolyId := {A : Type} -> A -> A
+test PolyId({_A, x} => x) = true
+test PolyId({_A, _x} => 0) = false
+
+test List(Nat)([1, 2, 3]) = true
+test List(Nat)([1, t(t)]) = false
+test Pair(Nat, Bool)(pair(2, true)) = true
+test Pair(Nat, Bool)(pair(2, 3)) = false
+test AffineFn(NN, NN)({g, x} => g(x)) = true
+test AffineFn(NN, NN)({g, x} => g(g(x))) = false
+test Type(Nat) = true
+test Type(NN) = true
+test Type(t) = false
+
+// ---- 2. First-class callable types are 100% token-free (`tok_sig` never leaks)
+test has_tok(E_check_base) = false
+test has_tok(Nat) = false
+test has_tok(NN) = false
+test has_tok(H) = false
+test has_tok(PolyId) = false
+test has_tok(Type) = false
+test is_type_val(Nat) = true
+test is_type_val(NN) = true
+test is_type_val(NatP) = false
+
+// ---- 3. Unrecognized plain predicates work directly as types (Goal 4 fallback!)
+// Raw `NatP` (not wrapped in `data_t`) gets automatic case derivation + refutation
+test Fn(NatP, NatP)(succ) = true
+test Fn(NatP, NatP)(dbl_n) = true
+test Fn(NatP, NatP)(dup_fn) = false
+test is_found(refute_at(Fn(NatP, NatP), dup_fn, 64)) = true
+test Fn(is_leaf, is_leaf)({x} => x) = true
+test Fn(is_leaf, is_leaf)({_x} => 1) = false
+
+// Custom composite predicate calling `Nat(n)` works both standalone and inside formers
+my_pos := {n} => (Nat(n)) && (not(is_zero(n)))
+test my_pos(3) = true
+test my_pos(0) = false
+test my_pos(t(t)) = false
+test accepts(Fn(my_pos, Bool), {n} => my_pos(n)) = true
+test accepts(Fn(Nat, my_pos), succ) = true
+test accepts(Fn(Nat, my_pos), {_n} => 0) = false
+test is_found(refute_at(Fn(Nat, my_pos), {_n} => 0, 64)) = true
+
+// ---- 4. Calling types *inside* typechecked code + `if (T(x))` runtime narrowing
+test accepts(Nat -> Bool, {n} => Nat(n)) = true
+test accepts(Nat -> Bool, {_n} => Nat(3)) = true
+test accepts(Nat -> Bool, {_n} => Nat(t(t))) = true
+test accepts(Tree -> Bool, {x} => Nat(x)) = true
+
+safe_succ := {x} => if (Nat(x)) { succ(x) } else { 0 }
+bad_narrow := {x} => if (Nat(x)) { t(t) } else { 0 }
+test accepts(Tree -> Nat, safe_succ) = true
+test refute_at(Tree -> Nat, safe_succ, 64) = nothing
+test safe_succ(3) = 4
+test safe_succ(t(t)) = 0
+test accepts(Tree -> Nat, bad_narrow) = false
+test is_found(refute_at(Tree -> Nat, bad_narrow, 64)) = true
+
+// ---- 5. Parametricity wall preserved: calling `Nat(x)` on an abstract `x : X` MUST fail!
+bad_abs := {_X, x} => Nat(x)
+bad_abs_nested := {_X, x} => Nat(pair(t, x))
+test accepts({X : Type} -> X -> Bool, bad_abs) = false
+test accepts({X : Type} -> X -> Bool, bad_abs_nested) = false
