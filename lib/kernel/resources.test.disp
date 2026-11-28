@@ -1,0 +1,163 @@
+// Resource, substructural, graded sensitivity, effect protocol, and cost type suites
+// built directly on `lib/kernel/kernel.disp`'s extensible `meta.ext` state.
+open use "prelude.disp"
+open use raw "../core/growth.disp" {}
+
+NN := Nat -> Nat
+rec add_n :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }
+rec dbl_n :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
+rec spin :: {n : Nat} -> Nat :=> spin(n)
+
+// ================================================================ 1. Extensible `meta.ext` state
+let E_ext1 := ev_put(E_check_base, "k1", 1)
+let E_ext2 := ev_put(E_ext1, "k2", 2)
+let E_ext3 := ev_upd(E_ext2, "k1", 0, succ)
+test ev_get(E_check_base, "k1", 99) = 99
+test ev_get(E_ext1, "k1", 99) = 1
+test ev_get(E_ext2, "k2", 99) = 2
+test ev_get(E_ext3, "k1", 99) = 2
+test ev_get(E_ext3, "k2", 99) = 2
+
+// ================================================================ 2. Affine & Linear types (real disp trees!)
+id_fn := {x} => x
+drop_fn := {x, y} => y
+dup_fn := {x} => pair(x, x)
+apply_once := {g, x} => g(x)
+two_a := {g, x} => g(g(x))
+pair_call_and_ret := {g} => pair(g(0), g)
+branch_use := {b, g} => if (b) { g(0) } else { g(1) }
+
+// Identity & drop: affine allows drop, linear requires exactly 1 use
+test accepts(AffineFn(Nat, Nat), id_fn) = true
+test accepts(LinearFn(Nat, Nat), id_fn) = true
+test accepts(AffineFn(Nat, AffineFn(Nat, Nat)), drop_fn) = true
+test accepts(LinearFn(Nat, LinearFn(Nat, Nat)), drop_fn) = false
+test why([], LinearFn(Nat, LinearFn(Nat, Nat)), drop_fn) = "Linear variable unused"
+test accepts(AffineFn(Nat, Pair(Nat, Nat)), dup_fn) = false
+test accepts(LinearFn(Nat, Pair(Nat, Nat)), dup_fn) = false
+test accepts(GradedFn(2, Nat, Pair(Nat, Nat)), dup_fn) = true
+
+// Higher-order callbacks (mirroring `lib/theories/affine.test.disp`)
+test accepts(AffineFn(NN, AffineFn(Nat, Nat)), apply_once) = true
+test accepts(LinearFn(NN, LinearFn(Nat, Nat)), apply_once) = true
+test accepts(NN -> NN, two_a) = true
+test accepts(AffineFn(NN, NN), two_a) = false
+test is_found(refute_at(AffineFn(NN, NN), two_a, 64)) = true
+test accepts(AffineFn(NN, Pair(Nat, NN)), pair_call_and_ret) = false
+test accepts(Bool -> LinearFn(NN, Nat), branch_use) = true
+
+// Linear/affine data splitting, equality, and stack-duplication detection
+pred_triage := {x} => triage(0, {_} => 0, {_z, n1} => n1, x)
+is_zero_const := {x} => if (is_zero(x)) { 0 } else { 1 }
+if_and_ret := {x} => if (is_zero(x)) { 0 } else { x }
+self_add := {x} => add_n(x, x)
+add_one := {x} => add_n(x, 1)
+self_eq := {x} => x == x
+eq_zero_l := {x} => x == 0
+eq_param_r := {a, x} => a == x
+neq_param_r := {a, x} => not(a == x)
+
+test accepts(AffineFn(Nat, Nat), pred_triage) = true
+test accepts(LinearFn(Nat, Nat), pred_triage) = true
+test accepts(AffineFn(Nat, Nat), is_zero_const) = true
+test accepts(LinearFn(Nat, Nat), is_zero_const) = true
+test accepts(AffineFn(Nat, Nat), if_and_ret) = false
+let add_lem := [pair(add_n, Nat -> NN)]
+test why(add_lem, AffineFn(Nat, Nat), self_add) = "Usage limit exceeded"
+test why(add_lem, GradedFn(2, Nat, Nat), self_add) = yes
+test why(add_lem, AffineFn(Nat, Nat), add_one) = yes
+test why(add_lem, LinearFn(Nat, Nat), add_one) = yes
+test accepts(AffineFn(Nat, Bool), self_eq) = false
+test accepts(GradedFn(2, Nat, Bool), self_eq) = true
+test accepts(AffineFn(Nat, Bool), eq_zero_l) = true
+test accepts(LinearFn(Nat, Bool), eq_zero_l) = true
+test accepts(Nat -> AffineFn(Nat, Bool), eq_param_r) = true
+test accepts(Nat -> LinearFn(Nat, Bool), eq_param_r) = true
+test accepts(Nat -> AffineFn(Nat, Bool), neq_param_r) = true
+test accepts(Nat -> LinearFn(Nat, Bool), neq_param_r) = true
+
+// ================================================================ 3. Graded callbacks & Fuzz sensitivity (`graded.test.disp`)
+three_a := {g, x} => g(g(g(x)))
+test accepts(GradedFn(2, NN, NN), two_a) = true
+test accepts(GradedFn(1, NN, NN), two_a) = false
+test accepts(GradedFn(3, NN, NN), three_a) = true
+test accepts(GradedFn(2, NN, NN), three_a) = false
+test is_found(refute_at(GradedFn(2, NN, NN), three_a, 256)) = true
+
+const_5 := {_x} => 5
+shifted := {x} => add_n(x, 3)
+double_x := {x} => add_n(x, x)
+quad_x := {x} => double_x(double_x(x))
+square_x := {x} => nat_mul(x, x)
+succ_pred := {x} => succ(nat_pred(x))
+
+test accepts(SensitiveNat(0, add_n), const_5) = true
+test accepts(SensitiveNat(1, add_n), shifted) = true
+test accepts(SensitiveNat(0, add_n), shifted) = false
+test is_found(refute_at(SensitiveNat(0, add_n), shifted, 256)) = true
+test accepts(SensitiveNat(1, add_n), succ_pred) = true
+test accepts(SensitiveNat(2, add_n), double_x) = true
+test accepts(SensitiveNat(1, add_n), double_x) = false
+test is_found(refute_at(SensitiveNat(1, add_n), double_x, 256)) = true
+test accepts(SensitiveNat(4, add_n), quad_x) = true
+test accepts(SensitiveNat(3, add_n), quad_x) = false
+test is_found(refute_at(SensitiveNat(3, add_n), quad_x, 256)) = true
+test refute_at(SensitiveNat(4, add_n), quad_x, 64) = nothing
+test accepts(SensitiveNat(100, add_n), square_x) = false
+test is_found(refute_at(SensitiveNat(2, add_n), square_x, 256)) = true
+
+// ================================================================ 4. Effect / capability protocols (`effect_fn`)
+file_step := {st, op} =>
+	if (st == "Closed") { pair("Err", "use after close") }
+	else if (op == "Close") { pair("Ok", "Closed") }
+	else { pair("Ok", "Open") }
+file_post := {st} => st == "Closed"
+FileProg := EffectFn("File", Tree, Unit, "Open", file_step, file_post, Unit)
+
+good_file := {h} => seq(h("Write"), h("Close"))
+leak_file := {h} => h("Write")
+uac_file := {h} => seq(h("Close"), h("Write"))
+branch_file_ok := {b, h} => if (b) { seq(h("Write"), h("Close")) } else { h("Close") }
+branch_file_bad := {b, h} => if (b) { h("Close") } else { h("Write") }
+
+test accepts(FileProg, good_file) = true
+test refute_at(FileProg, good_file, 64) = nothing
+test accepts(FileProg, leak_file) = false
+test is_found(refute_at(FileProg, leak_file, 64)) = true
+test accepts(FileProg, uac_file) = false
+test is_found(refute_at(FileProg, uac_file, 64)) = true
+test accepts(Bool -> FileProg, branch_file_ok) = true
+test accepts(Bool -> FileProg, branch_file_bad) = false
+test is_found(refute_at(Bool -> FileProg, branch_file_bad, 64)) = true
+
+// Effect call budget: at most 2 calls
+budget_step := {n, _op} => if (nat_lt(n, 2)) { pair("Ok", succ(n)) } else { pair("Err", "budget exceeded") }
+Budget2 := EffectFn("IO", Unit, Unit, 0, budget_step, {_n} => true, Unit)
+test accepts(Budget2, {h} => seq(h(t), h(t))) = true
+test accepts(Budget2, {h} => seq(h(t), seq(h(t), h(t)))) = false
+test is_found(refute_at(Budget2, {h} => seq(h(t), seq(h(t), h(t))), 64)) = true
+
+// ================================================================ 5. Cost types (`cost_t`, mirroring `cost.test.disp`)
+CostNN := Cost(Nat, Nat)
+flat_bound := {_x} => 400
+small_bound := {_x} => 10
+
+test accepts(CostNN, pair(flat_bound, succ)) = true
+test refute_at(CostNN, pair(flat_bound, succ), 64) = nothing
+test accepts(CostNN, pair(small_bound, dbl_n)) = false
+test is_found(refute_at(CostNN, pair(small_bound, dbl_n), 256)) = true
+test accepts(CostNN, pair(flat_bound, spin)) = false
+test is_found(refute_at(CostNN, pair(flat_bound, spin), 64)) = true
+// Forgetting the bound recovers an ordinary function
+test accepts(CostNN -> NN, {w} => w.snd) = true
+// Fitted polynomial bound from `lib/core/growth.disp`
+fitted_dbl := fit(dbl_n, 4, 20000)
+test refute_at(CostNN, pair(bound_of(fitted_dbl), dbl_n), 64) = nothing
+test is_found(refute_at(CostNN, pair({n} => nat_pred(bound_of(fitted_dbl, n)), dbl_n), 64)) = true
+
+// All new resource/effect/cost types remain 100% token-free!
+test has_tok(AffineFn(Nat, Nat)) = false
+test has_tok(LinearFn(NN, NN)) = false
+test has_tok(SensitiveNat(2, add_n)) = false
+test has_tok(FileProg) = false
+test has_tok(CostNN) = false
