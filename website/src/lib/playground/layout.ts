@@ -40,6 +40,8 @@ export interface VNode {
   tagKind?: LabelKind | 'comb' | 'anon'
   /// inside a fold someone opened: drawn with a soft halo, so it shows what they uncovered
   opened?: boolean
+  /// underlying tree shape for a folded pod so triage hover can still tell leaf / stem / fork apart
+  shape?: 'leaf' | 'stem' | 'fork'
 }
 
 /// Where a step sends things, so the drawing can show it instead of jumping.
@@ -170,8 +172,9 @@ function layoutOnce(store: Store, roots: Id[], folds: FoldState, opts: LayoutOpt
     return store.tag[cur] === ATOM ? store.a[cur] : cur
   }
 
-  // something being called is code, even when its shape spells a number
-  const isHead = (n: VNode) => !!opts.sk && n.side === 0 && n.parent >= 0 && nodes[n.parent].kind === K_APP
+  // something being called is code, even when its shape spells a number (including F's stem/fork handlers)
+  const fnSlots = new Set<string>()
+  const isHead = (n: VNode) => !!opts.sk && (fnSlots.has(n.key) || (n.side === 0 && n.parent >= 0 && nodes[n.parent].kind === K_APP))
   const operands = new Map<number, string[]>()
   /// inside a binder that hasn't come off: no application there can fire yet
   const held: boolean[] = []
@@ -248,6 +251,10 @@ function layoutOnce(store: Store, roots: Id[], folds: FoldState, opts: LayoutOpt
       }
       if (pod) {
         n.kind = K_POD
+        const tt = store.tt(id)
+        if (tt === LEAF) n.shape = 'leaf'
+        else if (tt === STEM) n.shape = 'stem'
+        else if (tt === FORK) n.shape = 'fork'
         const part = store.partOf(id)
         if (again) {
           n.podKind = 'same'
@@ -282,6 +289,10 @@ function layoutOnce(store: Store, roots: Id[], folds: FoldState, opts: LayoutOpt
         n.comb = comb.op
         n.group = i
         operands.set(i, comb.kids.map(([, suffix]) => n.key + suffix))
+        if (comb.op === 'F') {
+          fnSlots.add(n.key + '01')
+          fnSlots.add(n.key + '1')
+        }
       }
       if (t === HELD_K) {
         n.kind = K_FORK
