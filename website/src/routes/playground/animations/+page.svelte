@@ -3,12 +3,12 @@
   // with synchronized global Prev/Next/Ping-Pong/t-scrubbing across every reduction,
   // plus 1-click Single-View focus mode with full guide diagnostics.
   import { onDestroy } from 'svelte'
-  import AnimTile, { type GlobalCmd } from '$lib/playground/AnimTile.svelte'
+  import AnimTile, { type GlobalSignal } from '$lib/playground/AnimTile.svelte'
   import type { TreeLook } from '$lib/playground/TreeCanvas.svelte'
   import { ANIM_CASES, type CaseGroup } from '$lib/playground/anim-cases.ts'
 
   const LOOKS: TreeLook[] = ['tree', 'bold', 'moss', 'garden', 'quiet', 'ink']
-  const SPEEDS = [0.15, 0.35, 0.5, 1, 2]
+  const SPEEDS = [0.25, 0.5, 1, 1.5, 2]
   const GROUPS: CaseGroup[] = ['Tree rules', 'Triage (F)', 'Binders', 'Multi-step & modes']
 
   let viewMode = $state<'grid' | 'single'>('grid')
@@ -21,9 +21,9 @@
   let hideBuild = $state(true)
   let speed = $state(1)
 
-  let cmdSeq = 0
-  let globalCmd = $state.raw<GlobalCmd | null>(null)
-  let globalScrubT = $state<number | null>(null)
+  let sigSeq = 0
+  let globalSignal = $state.raw<GlobalSignal | null>(null)
+  let scrubbing = $state(false)
   let sliderVal = $state(0)
   let pingPong = $state(false)
   let pingDir: 'fwd' | 'rev' = 'fwd'
@@ -38,11 +38,11 @@
   }
   onDestroy(() => clearTimeout(loopTimer))
 
-  function fireGlobal(kind: GlobalCmd['kind']) {
-    globalScrubT = null
-    globalCmd = { seq: ++cmdSeq, kind }
-    if (kind === 'next' || kind === 'pingpong-fwd') sliderVal = 1
-    else if (kind === 'prev' || kind === 'reset' || kind === 'pingpong-rev') sliderVal = 0
+  function fireGlobal(cmd: 'next' | 'prev' | 'reset' | 'pingpong-fwd' | 'pingpong-rev') {
+    scrubbing = false
+    globalSignal = { seq: ++sigSeq, kind: 'cmd', cmd }
+    if (cmd === 'next' || cmd === 'pingpong-fwd') sliderVal = 1
+    else if (cmd === 'prev' || cmd === 'reset' || cmd === 'pingpong-rev') sliderVal = 0
   }
 
   function togglePingPong() {
@@ -56,15 +56,21 @@
       if (!pingPong) return
       fireGlobal(pingDir === 'fwd' ? 'pingpong-fwd' : 'pingpong-rev')
       pingDir = pingDir === 'fwd' ? 'rev' : 'fwd'
-      loopTimer = setTimeout(tick, Math.round(620 / speed) + 460)
+      loopTimer = setTimeout(tick, Math.round(420 / speed) + 260)
     }
     tick()
   }
 
   function onGlobalScrub(val: number) {
     stopPingPong()
+    scrubbing = true
     sliderVal = val
-    globalScrubT = val
+    globalSignal = { seq: ++sigSeq, kind: 'scrub', t: val }
+  }
+
+  function releaseScrub() {
+    scrubbing = false
+    globalSignal = { seq: ++sigSeq, kind: 'release-scrub' }
   }
 
   function onKey(e: KeyboardEvent) {
@@ -126,8 +132,8 @@
           oninput={(e) => onGlobalScrub(Number((e.target as HTMLInputElement).value))}
         />
         <code class="tnum">{sliderVal.toFixed(2)}</code>
-        {#if globalScrubT !== null}
-          <button class="mini" onclick={() => (globalScrubT = null)} title="Release scrub lock">Done</button>
+        {#if scrubbing}
+          <button class="mini" onclick={releaseScrub} title="Release scrub lock">Done</button>
         {/if}
       </div>
     </div>
@@ -172,8 +178,7 @@
           {labels}
           {hideBuild}
           {speed}
-          {globalCmd}
-          {globalScrubT}
+          {globalSignal}
           compact={true}
           onInspect={() => {
             caseId = c.id
@@ -205,8 +210,7 @@
           {labels}
           {hideBuild}
           {speed}
-          {globalCmd}
-          {globalScrubT}
+          {globalSignal}
           compact={false}
         />
       </main>
