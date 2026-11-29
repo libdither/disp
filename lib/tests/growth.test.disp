@@ -25,7 +25,7 @@ test degree(dbl_fit) = 1
 test bound_of(dbl_fit, 1) = steps_of(dbl, 1, cap)
 // the base case is cheaper than the line through the rest, so the bound at 0 holds with room
 test nat_le(steps_of(dbl, 0, cap), bound_of(dbl_fit, 0)) = true
-times_self := fix({self, a, b} => if (is_zero(a)) { zero } else { add(b, self(nat_pred(a), b)) })
+rec times_self := {a, b} => if (is_zero(a)) { zero } else { add(b, times_self(nat_pred(a), b)) }
 sq := {n} => times_self(n, n)
 sq_fit := fit(sq, 6, cap)
 test degree(sq_fit) = 2

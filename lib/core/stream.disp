@@ -6,7 +6,7 @@ open use raw "verdict.disp" {}
 c_new :: {fmap : (X -> Y) -> F(X) -> F(Y), stepper : St -> F(St), state : St} -> Coalgebra(F) :=> pair(fmap, pair(stepper, state))
 c_fmap :: Coalgebra(F) -> (X -> Y) -> F(X) -> F(Y) := pair_fst
 c_stepper :: Coalgebra(F) -> St -> F(St) := {c} => c.snd.fst
-c_state :: Coalgebra(F) -> St := {c} => c.snd.snd
+c_state :: Coalgebra(F) -> St := {c} => { let (_, _, state) := c; state }
 c_with :: {c : Coalgebra(F), state : St} -> Coalgebra(F) :=> c_new(c.c_fmap, c.c_stepper, state)
 c_out :: {c : Coalgebra(F)} -> F(Coalgebra(F)) :=> c.c_fmap(c_with(c), c.c_stepper(c.c_state))
 c_hoist :: {fmap : (X -> Y) -> G(X) -> G(Y), convert : F(X) -> G(X), c : Coalgebra(F)} -> Coalgebra(G) :=>
@@ -46,14 +46,14 @@ yielded_item :: Option(V) -> V := pair_snd
 option_map :: {transform : V -> W, option : Option(V)} -> Option(W) :=>
 	if (option.is_yield) { yield(transform(option.yielded_item)) } else { option }
 option_filter :: {keep : V -> Bool, option : Option(V)} -> Option(V) :=>
-	if ((option.is_yield) && (not(keep(option.yielded_item)))) { skip } else { option }
+	if (option.is_yield && not(keep(option.yielded_item))) { skip } else { option }
 
 exhausted :: Ending := "Exhausted"
 spent :: Ending := "Spent"
 is_exhausted :: Ending -> Bool := {ending} => ending == exhausted
 // spent, saying why
 spent_on :: {reason : Tree} -> Ending :=> pair("Spent", reason)
-is_spent :: Ending -> Bool := {ending} => (ending == spent) || (ending.fst == "Spent")
+is_spent :: Ending -> Bool := {ending} => ending == spent || ending.fst == "Spent"
 item_map :: {transform : X -> Y} -> Step(Ending, Emit(Option(V), X)) -> Step(Ending, Emit(Option(V), Y)) :=> halt_map(emit_map(transform))
 step_draw :: Step(Ending, Emit(Option(V), X)) -> Option(V) := {step} => step.running_next.emitted
 step_rest :: Step(Ending, Emit(Option(V), X)) -> X := {step} => step.running_next.emit_next
@@ -112,7 +112,7 @@ rec s_take :: {items : Bounded(Items(V)), count : Nat} -> Taken(V) :=>
 	}
 s_all :: {items : Bounded(Items(V)), holds : V -> Bool} -> Bool :=> c_fold({recurse, step} =>
 	if (step.is_finished) { true }
-	else if (step.step_draw.is_yield) { (holds(step.step_draw.yielded_item)) && (recurse(step.step_rest)) }
+	else if (step.step_draw.is_yield) { holds(step.step_draw.yielded_item) && recurse(step.step_rest) }
 	else { recurse(step.step_rest) }
 , items)
 s_ending :: {items : Bounded(Items(V))} -> Ending :=> c_fold({recurse, step} =>
@@ -145,7 +145,7 @@ task_then :: {first : Task(R), next : R -> Task(S)} -> Task(S) :=> task_new({pha
 round :: {found : List(V), survivors : List(Items(V)), dropped_spent : Bool} -> Round(V) :=> pair(found, pair(survivors, dropped_spent))
 round_found :: Round(V) -> List(V) := pair_fst
 round_survivors :: Round(V) -> List(Items(V)) := {played} => played.snd.fst
-round_dropped_spent :: Round(V) -> Bool := {played} => played.snd.snd
+round_dropped_spent :: Round(V) -> Bool := {played} => { let (_, _, dropped) := played; dropped }
 advance_head :: {live : List(Items(V))} -> Round(V) :=> {
 	let step := c_out(live.head)
 	if (step.is_finished) { round([], live.tail, step.finished_result.is_spent) }
@@ -166,9 +166,9 @@ merge_state :: {source : Items(Items(V)), live : List(Items(V)), buffer : List(V
 	pair(source, pair(live, pair(buffer, pair(tainted, ending))))
 merge_source :: MergeState(V) -> Items(Items(V)) := pair_fst
 merge_live :: MergeState(V) -> List(Items(V)) := {st} => st.snd.fst
-merge_buffer :: MergeState(V) -> List(V) := {st} => st.snd.snd.fst
-merge_tainted :: MergeState(V) -> Bool := {st} => st.snd.snd.snd.fst
-merge_ending :: MergeState(V) -> Step(Ending, Unit) := {st} => st.snd.snd.snd.snd
+merge_buffer :: MergeState(V) -> List(V) := {st} => { let (_, _, buf, _, _) := st; buf }
+merge_tainted :: MergeState(V) -> Bool := {st} => { let (_, _, _, tainted, _) := st; tainted }
+merge_ending :: MergeState(V) -> Step(Ending, Unit) := {st} => { let (_, _, _, _, ending) := st; ending }
 s_merge_with :: {source : Items(Items(V)), policy : List(Items(V)) -> Round(V)} -> Items(V) :=> c_until(stream_new({st} => {
 	let buffer := st.merge_buffer
 	if (not(buffer.is_nil)) { emit(yield(buffer.head), merge_state(st.merge_source, st.merge_live, buffer.tail, st.merge_tainted, keep_going)) }
@@ -202,8 +202,11 @@ s_steps :: {settle : I -> Outcome(V, I), start : List(I)} -> Items(Pair(I, Outco
 	if (todo.is_nil) { finished(if (notes.is_nil) { exhausted } else { spent_on(notes.head) }) }
 	else {
 		let out := settle(todo.head)
-		let rest := if (out.fst == "Split") { pair(out.snd.snd.append(todo.tail), notes) }
-			else if ((out.fst == "Noted") && (notes.is_nil)) { pair(todo.tail, [out.snd]) }
+		let rest := if (out.fst == "Split") {
+				let (_what, items) := out.snd
+				pair(items.append(todo.tail), notes)
+			}
+			else if (out.fst == "Noted" && notes.is_nil) { pair(todo.tail, [out.snd]) }
 			else { pair(todo.tail, notes) }
 		running(emit(yield(pair(todo.head, out)), rest))
 	}

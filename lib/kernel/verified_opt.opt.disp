@@ -7,12 +7,12 @@ open use "verified_opt.disp"
 // ---- Fast single-triage implementations
 let LT := List(Tree)
 let add_fast := {a, b} => fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(p)), n))(a)
-let dbl_fast := fix({go, n} => triage(zero, {_} => zero, {_z, p} => succ(succ(go(p))), n))
+let rec dbl_fast := {n} => triage(zero, {_} => zero, {_z, p} => succ(succ(dbl_fast(p))), n)
 let rec rev_acc := {xs, acc} => triage(acc, {_} => acc, {h, tl} => rev_acc(tl, cons(h, acc)), xs)
 let rev_fast := {xs} => rev_acc(xs, [])
 
 // ---- Arithmetic helper lemma: add_spec(a, succ(b)) == succ(add_spec(a, b))
-let keep := {x, body} => pair_snd(pair(x, body))
+let keep := {x, body} => pair(x, body).snd
 let pf_add_succ := {b} => keep(b, fix({go, a} => if (is_zero(a)) { t } else { go(nat_pred(a)) }))
 let T_add_succ := {b : Nat} -> {a : Nat} -> Eq(add_spec(a, succ(b)), succ(add_spec(a, b)))
 

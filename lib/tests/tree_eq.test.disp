@@ -1,3 +1,4 @@
+// lint-allow-file(prefer-eq-op): exercises tree_eq directly
 // tree_eq is now a normal recursive tree program in lib/prelude.disp.
 // The host runtime captures its compiled tree id at boot and fast-paths
 // two-arg applications to an O(1) hash-cons identity check; this file

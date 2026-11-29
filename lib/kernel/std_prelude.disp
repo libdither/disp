@@ -44,7 +44,7 @@ ck_wait : (Tree -> Tree -> Tree) -> Tree -> Tree -> Tree := wait
 ident : {A : Type} -> A -> A := {_A, x} => x
 Pred : Type := Nat -> Nat
 step : Pred := succ
-pick : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } := {n} => if (is_zero(n)) { t } else { n }
+pick : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } :=> if (is_zero(n)) { t } else { n }
 rec ack : {m : Nat, n : Nat} -> Nat :=>
 	if (is_zero(m)) { succ(n) }
 	else if (is_zero(n)) { ack(nat_pred(m), 1) }

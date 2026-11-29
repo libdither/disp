@@ -101,30 +101,30 @@ test accepts(poly_op_ty, poly_op) = true
 
 // lambda-P2
 eq_base := {x, y} => forall_fam_t({P} => fn_t(P(x), P(y)))
-refl_base := {x, P, px} => px
+refl_base := {_x, P, px} => px
 test accepts(pi_t(Base, {x} => eq_base(x, x)), refl_base) = true
-wrong_refl := {x, y, P, px} => px
+wrong_refl := {_x, _y, P, px} => px
 test accepts(pi_t(Base, {x} => pi_t(Base, {y} => eq_base(x, y))), wrong_refl) = false
 test is_found(refute_at(pi_t(Base, {x} => pi_t(Base, {y} => eq_base(x, y))), wrong_refl, 64)) = true
-trans_base := {x, y, z, xy, yz, P, px} => yz(P, xy(P, px))
+trans_base := {_x, _y, _z, xy, yz, P, px} => yz(P, xy(P, px))
 trans_ty := pi_t(Base, {x} => pi_t(Base, {y} => pi_t(Base, {z} => fn_t(eq_base(x, y), fn_t(eq_base(y, z), eq_base(x, z))))))
 test accepts(trans_ty, trans_base) = true
-poly_family := {P, x, px} => px
+poly_family := {P, _x, px} => px
 test accepts(forall_fam_t({P} => pi_t(Base, {x} => fn_t(P(x), P(x)))), poly_family) = true
 
 // lambda-P-omega-under
 imp_self := {P, x} => fn_t(P(x), P(x))
 built := {x} => imp_self(family, x)
-use_built := {x, f} => f
+use_built := {_x, f} => f
 test accepts(pi_t(Base, {x} => fn_t(built(x), fn_t(Other, Other))), use_built) = true
 test accepts(pi_t(Base, {x} => fn_t(built(x), fn_t(Other, Base))), use_built) = false
 
 // Calculus of Constructions
 leibniz := {A, x, y} => forall_fam_t({P} => fn_t(P(x), P(y)))
-refl_any := {A, x, P, px} => px
+refl_any := {A, _x, P, px} => px
 refl_any_ty := forall_t({A} => pi_t(A, {x} => leibniz(A, x, x)))
 test accepts(refl_any_ty, refl_any) = true
-sym_any := {A, x, y, xy} => xy({z} => leibniz(A, z, x), refl_any(A, x))
+sym_any := {A, x, _y, xy} => xy({z} => leibniz(A, z, x), refl_any(A, x))
 sym_any_ty := forall_t({A} => pi_t(A, {x} => pi_t(A, {y} => fn_t(leibniz(A, x, y), leibniz(A, y, x)))))
 test accepts(sym_any_ty, sym_any) = true
 bad_sym_ty := forall_t({A} => pi_t(A, {x} => pi_t(A, {y} => fn_t(leibniz(A, x, y), leibniz(A, x, x)))))

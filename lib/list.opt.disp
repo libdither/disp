@@ -15,8 +15,8 @@ let pf_is_empty := {xs} => if (xs.is_nil) { t } else { t }
 List.is_empty := { new := is_empty_fast; proof := pf_is_empty }
 
 // 2. `List.len`: single-triage 1-arg fix (4.5x fewer steps than `Foldable.len`)
-let len_fast : Implicit({A} => List(A) -> Nat) :=
-	fix({go, xs} => triage(zero, {_} => zero, {_h, tl} => succ(go(tl)), xs))
+let rec len_fast : Implicit({A} => List(A) -> Nat) :=
+	{xs} => triage(zero, {_} => zero, {_h, tl} => succ(len_fast(tl)), xs)
 let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }
 List.len := { new := len_fast; proof := pf_len }
 
@@ -68,8 +68,8 @@ let rec pf_contains := {xs, target} =>
 List.contains := { new := contains_fast; proof := pf_contains }
 
 // 8. `List.flatten`: single-triage using fast `app_fast`
-let flatten_fast : Implicit({A} => List(List(A)) -> List(A)) :=
-	fix({go, xss} => triage([], {_} => [], {h, tl} => app_fast(h, go(tl)), xss))
+let rec flatten_fast : Implicit({A} => List(List(A)) -> List(A)) :=
+	{xss} => triage([], {_} => [], {h, tl} => app_fast(h, flatten_fast(tl)), xss)
 let T_pf_app := {xs : LT} -> {ys : LT} -> Eq(app_fast(xs, ys), app_spec(xs, ys))
 let rec pf_flatten := {xss} =>
 	if (xss.is_nil) { t }
