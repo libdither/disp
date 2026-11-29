@@ -291,6 +291,20 @@ test check_all(check_depth, check_fuel, [pair("bad", pair(NN, {n} => as(NN, dup)
 // Concrete `data_t` fast-path handles large concrete Peano numerals instantly
 test accepts(fn_t(Nat, Nat), {_n} => 64) = true
 
+// Inline `(e : T)` ascription desugars to `as(T, e)`
+test (dbl_n : NN)(5) = 10
+test accepts(NN, {n} => (dbl_n : NN)((dbl_n : NN)(n))) = true
+test accepts(NN, {n} => (dup : NN)(n)) = false
+
+// First-class `adt_t` (pre-proved covering cases, zero `derive_cases`)
+ColorT := adt_t({_S} => [pair("Red", []), pair("Green", []), pair("Blue", [])])
+OptT := {A} => adt_t({_S} => [pair("None", []), pair("Some", [A])])
+test accepts(ColorT, pair("Red", t)) = true
+test accepts(ColorT, pair("Purple", t)) = false
+test accepts(fn_t(ColorT, Bit), {c} => if (c.fst == "Red") { true } else { false }) = true
+test accepts(fn_t(OptT(Nat), Nat), {o} => if (o.fst == "None") { 0 } else { o.snd }) = true
+test accepts(fn_t(OptT(Nat), Bit), {o} => if (o.fst == "None") { true } else { o.snd }) = false
+
 // ---- 10. soundness sweep (refuter checks checker over small programs)
 BB := fn_t(Bit, Bit)
 test sound_refuter(NN)(accepts(NN), 16) = nothing

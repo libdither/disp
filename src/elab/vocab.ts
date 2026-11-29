@@ -27,6 +27,9 @@ export type SugarName =
   | "pair_fst" | "pair_snd" // xs[k] constant-index unrolling & variant destructuring
   | "idx"           // xs[i] computed-index runtime accessor
   | "fst" | "snd"   // .fst/.snd pair accessors (settings-scoped)
+  | "ADT"           // `data` algebraic data type former
+  | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators
+  | "as"            // inline `(e : T)` verified type ascription combinator
 
 // Desugars that emit a var (binder->Pi, match's prod, the parser's eff_bind)
 // mark it with this prefix; exprToCir resolves the mark through sugarTree so
