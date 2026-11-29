@@ -173,10 +173,17 @@ function exprToCirInner(
         return inner
       }
       const asTree = sugarTree(lookupEntry, "as")
-      if (asTree) {
+      const twTree = sugarTree(lookupEntry, "type_world")
+      if (asTree || twTree) {
         const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type
         const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
-        return cap(cap({ tag: "lit", t: asTree }, tyCir), inner)
+        if (twTree && sinks?.recordAnn) {
+          const tfv: string[] = []
+          collectFreeVars(tyCir, new Set(), tfv, new Set())
+          if (tfv.length === 0)
+            sinks.recordAnn("ascription (type)", twTree, cirToTree(eliminateLams(tyCir)))
+        }
+        if (asTree) return cap(cap({ tag: "lit", t: asTree }, tyCir), inner)
       }
       return inner
     }

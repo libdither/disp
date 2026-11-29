@@ -30,6 +30,7 @@ export type SugarName =
   | "ADT"           // `data` algebraic data type former
   | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators
   | "as"            // inline `(e : T)` verified type ascription combinator
+  | "type_world"    // world sub-universe restricting legal type annotations in this scope
 
 // Desugars that emit a var (binder->Pi, match's prod, the parser's eff_bind)
 // mark it with this prefix; exprToCir resolves the mark through sugarTree so

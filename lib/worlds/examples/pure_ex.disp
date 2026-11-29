@@ -1,0 +1,8 @@
+// Example module verified in the Pure total type world (`PartialFn` and `EffectFn` forbidden).
+open use "../../kernel/prelude.disp"
+open use "../pure.disp"
+
+data Option(A : Type) := None | Some(val : A)
+
+unwrap_or : {o : Option(Nat), d : Nat} -> Nat :=> Option_elim(o, d, {v} => v)
+pure_to_total : {A : PureType_0} -> TotalType_0 := {A} => A
