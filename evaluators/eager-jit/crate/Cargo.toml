@@ -1,0 +1,48 @@
+[package]
+name = "eager-jit"
+version = "0.0.0"
+edition = "2021"
+description = "eager-jit: rust-eager's hash-consed tree-calculus reducer plus a combinator lifter, micro-IR and (Phase 2) a Cranelift tier"
+license = "MIT"
+
+[lib]
+# cdylib ⇒ the native N-API addon (feature `napi`); rlib ⇒ tests and benches link the lib.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Same hashing stack as rust-eager: SwissTable intern table (id-only slots) + FxHash maps.
+hashbrown = { version = "0.15", default-features = false }
+rustc-hash = "2"
+# Phase 2 native tier. Linked now so the toolchain is proven (see src/jit.rs's smoke test).
+cranelift-codegen = "0.138"
+cranelift-frontend = "0.138"
+cranelift-jit = "0.138"
+cranelift-module = "0.138"
+cranelift-native = "0.138"
+# The in-process Session addon (src/native.rs), off by default like rust-eager's.
+napi = { version = "2", optional = true, features = ["napi8"] }
+napi-derive = { version = "2", optional = true }
+
+[build-dependencies]
+napi-build = "2"
+
+[features]
+napi = ["dep:napi", "dep:napi-derive"]
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+
+# The N-API addon needs unwinding: napi-rs turns a Rust panic into a thrown JS Error.
+[profile.napi]
+inherits = "release"
+panic = "unwind"
+
+# Tests compile thousands of functions: an optimized Cranelift keeps them fast.
+[profile.dev.package."*"]
+opt-level = 2
+
+[dev-dependencies]
+# Differential oracle: the interpreter must match rust-eager step for step.
+rust-eager = { path = "../../rust-eager/crate" }
