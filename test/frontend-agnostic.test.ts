@@ -3,18 +3,24 @@
 // hash-cons-identical trees to `dispFrontend`, imports standard `.disp` modules,
 // runs `lib/kernel/` `check_module` verification, and supports declaration guards.
 
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "vitest"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { parseProgram, dispFrontend, sexpFrontend } from "../src/compile.js"
+import { parseProgram, collectSessionRoots, dispFrontend, sexpFrontend } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
 const LIB = join(process.cwd(), "lib")
-const session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
-  .createSession() as unknown as Session<Tree>
+
+type ScopedSession = Session<Tree> & {
+  beginScope?(): void
+  endScope?(keep: Tree[]): void
+  clearCaches?(): void
+  dispose?(): void
+}
 
 function defTree(decls: ReturnType<typeof parseProgram>, name: string): Tree {
   const d = decls.find(x => x.kind === "Def" && x.name === name)
@@ -23,6 +29,19 @@ function defTree(decls: ReturnType<typeof parseProgram>, name: string): Tree {
 }
 
 describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
+  let session!: ScopedSession
+
+  beforeAll(() => {
+    session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
+      .createSession() as unknown as ScopedSession
+    loadMemoCache(session)
+  })
+  beforeEach(() => { session.beginScope?.() })
+  afterEach(() => {
+    if (session.endScope) session.endScope(collectSessionRoots(session))
+    else session.clearCaches?.()
+  })
+  afterAll(() => { session.dispose?.() })
   it("produces hash-cons-identical trees across Disp and S-expression frontends", () => {
     const dispDecls = parseProgram(`
       open use raw "${LIB}/prelude.disp" {}

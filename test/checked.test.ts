@@ -2,28 +2,47 @@
 // an annotated export that the promoted evaluator-map kernel rejects fails module load
 // with the exact failing definition name and kernel diagnostic.
 
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "vitest"
 import { join } from "node:path"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { parseProgram } from "../src/compile.js"
+import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
 const LIB = join(process.cwd(), "lib")
-const session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
-  .createSession() as unknown as Session<Tree>
 
-// A checked module using the promoted kernel, loaded (and so auto-verified) from a root file.
-function load(body: string): () => unknown {
-  const dir = mkdtempSync(join(tmpdir(), "disp-checked-"))
-  const mod = join(dir, "mod.disp")
-  writeFileSync(mod, `open use "${LIB}/kernel/prelude.disp"\n${body}\n`)
-  return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), { session })
+type ScopedSession = Session<Tree> & {
+  beginScope?(): void
+  endScope?(keep: Tree[]): void
+  clearCaches?(): void
+  dispose?(): void
 }
 
 describe("kernel check_module rejections", () => {
+  let session!: ScopedSession
+
+  beforeAll(() => {
+    session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
+      .createSession() as unknown as ScopedSession
+    loadMemoCache(session)
+  })
+  beforeEach(() => { session.beginScope?.() })
+  afterEach(() => {
+    if (session.endScope) session.endScope(collectSessionRoots(session))
+    else session.clearCaches?.()
+  })
+  afterAll(() => { session.dispose?.() })
+
+  // A checked module using the promoted kernel, loaded (and so auto-verified) from a root file.
+  function load(body: string): () => unknown {
+    const dir = mkdtempSync(join(tmpdir(), "disp-checked-"))
+    const mod = join(dir, "mod.disp")
+    writeFileSync(mod, `open use "${LIB}/kernel/prelude.disp"\n${body}\n`)
+    return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), { session })
+  }
   it("a well-typed definition loads", () => {
     expect(load(`next : Nat -> Nat := {n} => succ(n)`)).not.toThrow()
   }, 120000)

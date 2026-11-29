@@ -1,13 +1,12 @@
 // Disp language tests: runs all *.test.disp files through the parser/driver.
 
 import { afterAll, describe, it, expect } from "vitest"
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs"
-import { createHash } from "node:crypto"
+import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import { runFile } from "../src/run.js"
 import { collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
-import { rustEagerNativeArtifactPath } from "../src/eval/rust-eager-native.js"
+import { loadMemoCache, memoCacheEnabled, memoCacheStamp, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
@@ -73,19 +72,16 @@ const testFiles = findTestFiles(testsDir).sort().filter((_, i) => i % shardCount
 // which the stamp encodes (a hash of the addon binary): a stale or foreign
 // snapshot is refused and the run proceeds cold. Per-shard snapshot files (the
 // shards run disjoint suites); DISP_MEMO_CACHE=0 disables.
-const MEMO_ON = process.env.DISP_MEMO_CACHE !== "0"
-const cacheDir = join(import.meta.dirname, "..", ".disp-test-cache")
-const memoPath = join(cacheDir, `memo-${shardIdx}of${shardCount}.bin`)
-const memoStamp = (() => {
-  if (!MEMO_ON || !sharedSession?.loadSnapshot) return null
-  try { return `v3:${createHash("sha256").update(readFileSync(rustEagerNativeArtifactPath())).digest("hex")}` } catch { return null }
-})()
-// This run will save a snapshot, which needs every memo entry's cost and parent.
-if (memoStamp) sharedSession!.recordCosts?.()
-if (memoStamp && existsSync(memoPath)) {
-  const t0 = Date.now()
-  const ok = sharedSession!.loadSnapshot!(memoPath, memoStamp)
-  console.log(`[disp] reduction cache ${ok ? `warm (${Date.now() - t0}ms load)` : "stale — running cold"}: ${memoPath}`)
+const shardName = `memo-${shardIdx}of${shardCount}.bin`
+const memoPath = join(primaryMemoCacheDir(), shardName)
+const memoStamp = memoCacheEnabled() && sharedSession?.loadSnapshot ? memoCacheStamp() : null
+const cacheLoad = memoStamp
+  ? loadMemoCache(sharedSession, { preferredName: shardName, recordCosts: true })
+  : { loaded: false, staleCandidates: 0 }
+if (cacheLoad.loaded) {
+  console.log(`[disp] reduction cache warm (${cacheLoad.ms}ms load): ${cacheLoad.path}`)
+} else if (cacheLoad.staleCandidates > 0) {
+  console.log(`[disp] reduction cache stale — running cold: ${memoPath}`)
 }
 
 describe("disp", () => {
@@ -143,14 +139,9 @@ describe("disp", () => {
       console.log(`[scope] peakLen=${peakNodes} finalLen=${len} finalLive=${len - free} finalHoles=${free} scoping=${USE_SCOPE} backend=${backendName}`)
     }
     if (memoStamp && sharedSession?.saveSnapshot) {
-      mkdirSync(cacheDir, { recursive: true })
       const hits = sharedSession.frozenHits?.() ?? 0
-      const t0 = Date.now()
-      // Persist only facts costing ≥ DISP_MEMO_MIN_COST reduction steps (default
-      // 1000): cheap facts are cheaper to recompute than to store and load.
-      const minCost = Number(process.env.DISP_MEMO_MIN_COST ?? 1000)
-      const outcome = sharedSession.saveSnapshot(memoPath, memoStamp, minCost)
-      const word = outcome === 1 ? `saved (${Date.now() - t0}ms)` : outcome === 0 ? "unchanged (save skipped)" : "SAVE FAILED"
+      const saved = saveMemoCache(sharedSession, memoPath)
+      const word = saved.outcome === 1 ? `saved (${saved.ms}ms)` : saved.outcome === 0 ? "unchanged (save skipped)" : "SAVE FAILED"
       const st = scoped?.stats?.()
       console.log(`[disp] reduction cache ${word}, ${hits.toLocaleString()} frozen hits this run (${(st?.firstHits ?? 0).toLocaleString()} distinct): ${memoPath}`)
     }

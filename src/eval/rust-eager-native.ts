@@ -15,14 +15,51 @@
 // artifact, so `npm test` and the default loop never need a native toolchain.
 
 import { createRequire } from "node:module"
-import { existsSync } from "node:fs"
-import { fileURLToPath } from "node:url"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Session, EvalBackend, SessionOpts, Budget, EvalStats, Classification } from "./types.js"
+import { repoRoot, resolveRepoArtifact } from "./worktree.js"
 
-/// RUST_EAGER_NATIVE_ARTIFACT points at another build (A/B runs without a second checkout).
-const ARTIFACT = process.env.RUST_EAGER_NATIVE_ARTIFACT
-  || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "evaluators", "rust-eager", "artifacts", "rust_eager.node")
+/// RUST_EAGER_NATIVE_ARTIFACT points at another build (A/B runs without a second checkout);
+/// in a git worktree without a local build, falls back to the main checkout's artifact.
+const ARTIFACT = resolveRepoArtifact(
+  join("evaluators", "rust-eager", "artifacts", "rust_eager.node"),
+  process.env.RUST_EAGER_NATIVE_ARTIFACT,
+)
+
+let warnedStale = false
+function warnIfArtifactStale(): void {
+  if (warnedStale || process.env.RUST_EAGER_NATIVE_ARTIFACT || process.env.DISP_SILENCE_STALE_ADDON === "1") return
+  warnedStale = true
+  try {
+    const artMtime = statSync(ARTIFACT).mtimeMs
+    const ownerCrate = join(dirname(ARTIFACT), "..", "crate")
+    const ownerSrc = join(ownerCrate, "src")
+    const localSrc = join(repoRoot(), "evaluators", "rust-eager", "crate", "src")
+    if (existsSync(ownerSrc)) {
+      const files = ["Cargo.toml", ...readdirSync(ownerSrc).filter(f => f.endsWith(".rs")).map(f => join("src", f))]
+      for (const rel of files) {
+        const p = join(ownerCrate, rel)
+        if (existsSync(p) && statSync(p).mtimeMs > artMtime) {
+          console.error(`[rust-eager-native] warning: ${ARTIFACT} is older than ${rel} — rebuild with ./evaluators/rust-eager/build-native.sh`)
+          return
+        }
+      }
+      // If using a main-checkout fallback from a worktree, warn if local Rust sources diverge.
+      if (localSrc !== ownerSrc && existsSync(localSrc)) {
+        for (const f of readdirSync(localSrc).filter(x => x.endsWith(".rs"))) {
+          const lp = join(localSrc, f), op = join(ownerSrc, f)
+          if (!existsSync(op) || !readFileSync(lp).equals(readFileSync(op))) {
+            console.error(`[rust-eager-native] warning: local evaluators/rust-eager/crate/src/${f} differs from ${ARTIFACT} — rebuild with ./evaluators/rust-eager/build-native.sh`)
+            return
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal diagnostic only.
+  }
+}
 
 export function rustEagerNativeArtifactPath(): string { return ARTIFACT }
 export function rustEagerNativeAvailable(): boolean { return existsSync(ARTIFACT) }
@@ -50,7 +87,7 @@ interface EagerSessionNative {
   recognizeTreeEq(handle: number): void
   recognizeMachine?(handle: number): void                  // absent in older addons
   setMemoLimit(n: number): void
-  recordCosts?(): void                                      // absent in older addons
+  recordCosts?(minCost?: number): void                      // absent in older addons
   clearCaches(): void
   loadSnapshot(path: string, stamp: string): boolean
   saveSnapshot(path: string, stamp: string, minCost: number): number  // 1 saved, 0 unchanged, -1 error
@@ -79,7 +116,10 @@ const RUST_EAGER_MIN_BUDGET = 4_000_000_000
 // session is actually created, so importing this module is free if the artifact is absent).
 let addon: RustEagerNativeAddon | undefined
 function loadAddon(): RustEagerNativeAddon {
-  if (!addon) addon = createRequire(import.meta.url)(ARTIFACT) as RustEagerNativeAddon
+  if (!addon) {
+    warnIfArtifactStale()
+    addon = createRequire(import.meta.url)(ARTIFACT) as RustEagerNativeAddon
+  }
   return addon
 }
 
@@ -113,7 +153,7 @@ class RustEagerNativeSession implements Session<number> {
   saveSnapshot(path: string, stamp: string, minCost = 0): number { return this.#s.saveSnapshot(path, stamp, minCost) }
   // A session that will saveSnapshot must call this before any reduction: by default the
   // memo keeps only results, not the costs and parents a snapshot stores.
-  recordCosts(): void { this.#s.recordCosts?.() }
+  recordCosts(minCost?: number): void { this.#s.recordCosts?.(minCost) }
   // Frozen-memo hits this session — the snapshot's realized value.
   frozenHits(): number { return this.#s.frozenHits() }
   // Predicted-cold step count: warm steps + the EXACT cold cost of this run's frozen hits

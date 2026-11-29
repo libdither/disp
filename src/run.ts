@@ -1,15 +1,13 @@
 // Driver: load a .disp file, parse + compile, run tests.
 // Tests pass iff lhs.id === rhs.id (hash-cons identity).
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { createHash } from "node:crypto"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { parseProgram, type Decl, type ParseItemStats } from "./compile.js"
+import { readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { parseProgram, collectSessionRoots, type Decl, type ParseItemStats } from "./compile.js"
 import { prettyTree, type Tree } from "./eval/eager.js"
 import type { Session, EvalStats } from "./eval/types.js"
 import { getBackend, defaultBackendName } from "./eval/registry.js"
-import { rustEagerNativeArtifactPath } from "./eval/rust-eager-native.js"
+import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-cache.js"
 import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
@@ -81,27 +79,29 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   // Conformance: run the standard natives (tree_eq, m_advance) in-language.
   const noNativeIntercept = args.includes("--no-native-intercept")
   const file = args.find((arg: string) => !arg.startsWith("--"))
-  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  // Files targeting the archived live kernel use its dedicated snapshot (`memo-archive.bin`).
+  let isArchiveKernel = false
+  try { isArchiveKernel = readFileSync(resolve(file), "utf-8").includes("archive/live-kernel/") } catch {}
+  const defaultCacheName = isArchiveKernel ? "memo-archive.bin" : "memo-1of1.bin"
+  // Opt-in snapshot write (`--save-cache[=<path>]` or `DISP_MEMO_SAVE=1`) for single-workload
+  // cold_equiv baselines; default stays read-only so probes never bloat the shared cache.
+  const saveCacheArg = args.find(a => a === "--save-cache" || a.startsWith("--save-cache="))
+  const saveCachePath = saveCacheArg?.includes("=")
+    ? resolve(saveCacheArg.slice("--save-cache=".length))
+    : (saveCacheArg || process.env.DISP_MEMO_SAVE === "1")
+      ? join(primaryMemoCacheDir(), defaultCacheName)
+      : undefined
   try {
     const session = getBackend(backendName).createSession({ noNativeIntercept }) as unknown as Session<Tree>
     // Warm start from the test harness's persistent reduction cache when present
     // (memo entries are calculus-level facts; the stamp pins the evaluator build).
-    // Read-only here — probes load warmth, only the harness writes it. Any shard's
-    // snapshot helps (each contains the kernel's facts); newest wins.
-    if (process.env.DISP_MEMO_CACHE !== "0" && session.loadSnapshot) {
-      const root = join(dirname(fileURLToPath(import.meta.url)), "..")
-      const cacheDir = join(root, ".disp-test-cache")
-      const artifact = rustEagerNativeArtifactPath()
-      const memoBin = existsSync(cacheDir)
-        ? readdirSync(cacheDir).filter(f => /^memo-\d+of\d+\.bin$/.test(f))
-            .map(f => join(cacheDir, f))
-            .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]
-        : undefined
-      if (memoBin && existsSync(artifact)) {
-        const stamp = `v3:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`
-        if (session.loadSnapshot(memoBin, stamp)) console.error(`[memo] warm: ${memoBin}`)
-      }
-    }
+    // Read-only by default — probes load warmth; pass --save-cache to persist.
+    const cacheLoad = loadMemoCache(session, {
+      ...(isArchiveKernel ? { exactName: "memo-archive.bin" } : {}),
+      recordCosts: Boolean(saveCachePath),
+    })
+    if (cacheLoad.loaded) console.error(`[memo] warm: ${cacheLoad.path}`)
     // --emit=<binding>: compile the file and print the binding's self-contained
     // ternary blob (definitions inline by construction; see EVALUATOR.md), then exit.
     if (emitName) {
@@ -169,6 +169,8 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       ? (item: ParseItemStats) => { if (showStatsDetail) itemStats.push(item); if (showStatsDefs && session.profileLabel) labelItem(item) }
       : undefined
     let decls: Decl[] = []
+    const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
+    if (saveCachePath) scoped.beginScope?.()
     const r = runFile(file, { session, exposeLocals, onDecls: ds => { decls = ds }, onParseItem })
     console.log(`defs: ${r.defs}, tests: ${r.tests}, passed: ${r.passed}, failed: ${r.failed.length} [${backendName}]`)
     if (showStats) {
@@ -240,6 +242,16 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       show("defs by self steps", "self")
     }
     for (const f of r.failed) console.error(`  [${f.line != null ? `${file}:${f.line}` : `test ${f.i}`}] ${f.msg}`)
+    if (saveCachePath) {
+      if (scoped.endScope) {
+        const keep = collectSessionRoots(session)
+        for (const d of decls) if (d.kind === "Def") { keep.push(d.tree); if (d.type != null) keep.push(d.type) }
+        scoped.endScope(keep)
+      }
+      const saved = saveMemoCache(session, saveCachePath)
+      const word = saved.outcome === 1 ? `saved (${saved.ms}ms)` : saved.outcome === 0 ? "unchanged" : "save failed"
+      console.error(`[memo] ${word}: ${saved.path}`)
+    }
     // The impure driver: a file exporting `main : Eff io_row X` runs after
     // its tests pass (the annotation itself was already kernel-verified at
     // load; the driver enforces the operational half — see src/driver.ts).

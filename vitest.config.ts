@@ -1,8 +1,18 @@
 import { defineConfig, configDefaults } from "vitest/config";
 
+// Cap parallel test workers so multi-GB Rust arenas across heavy test files
+// (disp.test.ts, std_traits.test.ts, guards.test.ts, modules.test.ts) don't
+// stampede host RAM on high-core machines. Override via VITEST_MAX_WORKERS.
+const envWorkers = Number(process.env.VITEST_MAX_WORKERS);
+const maxWorkers = Number.isFinite(envWorkers) && envWorkers > 0 ? envWorkers : 4;
+
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, "**/.claude/**", "**/archive/**"],
+    poolOptions: {
+      threads: { minThreads: 1, maxThreads: maxWorkers },
+      forks: { minForks: 1, maxForks: maxWorkers },
+    },
     // NOTE: the heap bump for the strict universe (Type := StrictType) lives in the
     // package.json "test" script as NODE_OPTIONS=--max-old-space-size=8192 — it propagates
     // to the worker processes, whereas poolOptions.execArgv did not take effect here.
