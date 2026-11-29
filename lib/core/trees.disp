@@ -5,13 +5,26 @@ open use raw "../prelude.disp" {}
 open use raw "list.disp" {}
 open use raw "stream.disp" {}
 
+// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	BoolT : Type
+	List : Type -> Type
+	Pair : Type -> Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
 next_level :: {levels : List(List(Tree))} -> List(Tree) :=> {
 	let stems := levels.head.map({v} => t(v))
 	let splits := levels.reverse.zip(levels.tail)
 	let forks := splits.map({p} => p.fst.cross(p.snd, pair)).concat
 	stems.append(forks)
 }
-trees_step :: {state : Pair(List(List(Tree)), List(Tree))} -> Emit(Tree, Pair(List(List(Tree)), List(Tree))) :=> {
+trees_step :: {state : Pair(List(List(Tree)), List(Tree))} -> Pair(Tree, Pair(List(List(Tree)), List(Tree))) :=> {
 	let levels := state.fst
 	let pending := state.snd
 	if (pending.is_nil) {
@@ -22,4 +35,4 @@ trees_step :: {state : Pair(List(List(Tree)), List(Tree))} -> Emit(Tree, Pair(Li
 	}
 }
 Trees :: Stream(Tree) := stream_new(trees_step, pair([[t]], [t]))
-Bool :: {tree : Tree} -> Bool :=> triage(true, is_leaf, {_l, _r} => false, tree)
+Bool : {tree : Tree} -> BoolT :=> triage(true, is_leaf, {_l, _r} => false, tree)

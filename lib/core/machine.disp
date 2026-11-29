@@ -12,31 +12,45 @@
 // is_finished (stream.disp) and Frame (kernel.disp) are taken.
 open use raw "../prelude.disp" {}
 open use raw "list.disp" {}
-// the state and its frames are plain trees; a checked consumer fills these
-open given { Machine : Tree, MFrame : Tree }
+// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Machine : Type
+	RunMachine : Type
+	MFrame : Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
 
-machine_done :: {v : Tree} -> Machine :=> pair("Done", v)
-machine_run :: {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Run", pair(pair(f, x), stack))
-m_finished :: Machine -> Bool := {m} => m.fst == "Done"
+machine_done : {v : Tree} -> Machine :=> pair("Done", v)
+machine_run : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Run", pair(pair(f, x), stack))
+m_finished : Machine -> Bool := {m} => m.fst == "Done"
 // read after m_finished: on a running machine it is the pending state
-m_result :: Machine -> Tree := pair_snd
-m_start :: {f : Tree, x : Tree} -> Machine :=> machine_run(f, x, [])
+m_result : Machine -> Tree := pair_snd
+m_start : {f : Tree, x : Tree} -> Machine :=> machine_run(f, x, [])
 // paused on an application a handler holds back; laid out as a running machine
-machine_held :: {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Held", pair(pair(f, x), stack))
-m_held :: Machine -> Bool := {m} => m.fst == "Held"
+machine_held : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Held", pair(pair(f, x), stack))
+m_held : Machine -> Bool := {m} => m.fst == "Held"
 // the pending application of a machine that is not done, and the frames waiting on it
-m_fn :: Machine -> Tree := {m} => m.snd.fst.fst
-m_arg :: Machine -> Tree := {m} => m.snd.fst.snd
-m_stack :: Machine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
+m_fn : RunMachine -> Tree := {m} => m.snd.fst.fst
+m_arg : RunMachine -> Tree := {m} => m.snd.fst.snd
+m_stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
 // a value r meets: fr_to arg -> r arg; fr_res func -> func r; fr_s b x -> the S tail, cx = r
-fr_to :: {arg : Tree} -> MFrame :=> pair("To", arg)
-fr_res :: {func : Tree} -> MFrame :=> pair("Res", func)
-fr_s :: {b : Tree, x : Tree} -> MFrame :=> pair("S", pair(b, x))
-k_shaped :: Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
+fr_to : {arg : Tree} -> MFrame :=> pair("To", arg)
+fr_res : {func : Tree} -> MFrame :=> pair("Res", func)
+fr_s : {b : Tree, x : Tree} -> MFrame :=> pair("S", pair(b, x))
+k_shaped : Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 
 // deliver a value through the stack, popping until an application is pending. The
 // S tail keeps the eager backends' discard: cx = K w answers w and b x is never run
 // (a looping b x is dropped, as natively); b = K u runs cx u without an application.
+// (5 nested tree splits across `stack`, `k_shaped(v)`, `k_shaped(b)` exceed `check_depth = 4`)
 rec m_deliver :: {v : Tree, stack : List(MFrame)} -> Machine :=>
 	if (stack.is_nil) { machine_done(v) }
 	else {
@@ -68,7 +82,8 @@ m_settle :: {m : Machine} -> Machine :=> m_settle_by({_f, _x} => false, m)
 // its delivery. S with c = K v resolves c x without an application and applies the tail's
 // discard before b x is scheduled, as the TypeScript loop does at its S rule. Only the
 // triage rule reads its argument's shape.
-m_rule :: {s : Machine} -> Machine :=> {
+// (nested combinator dispatch splits `f`, `a`, `c`, `v`, `b` > `check_depth = 4`)
+m_rule :: {s : RunMachine} -> Machine :=> {
 	let f := s.m_fn
 	let x := s.m_arg
 	let stack := s.m_stack

@@ -7,10 +7,28 @@ open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 open use raw "resources.disp" {}
 
+// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Type_1 : Tree
+	Type_2 : Tree
+	TypeVal : Type
+	Val : Type
+	Eval : Type
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
 let eff_bind := chk_bind
 
 /// Tag abstract type `u` as inhabiting `Univ(j)` and `SubUniv(t, j)` for all `j >= lvl` and `t in {tag} U supers`
-with_sub_univ_tag :: {tag : Tree, supers : List(Tree), lvl : Nat, u : Tree, E : Eval} -> Eval :=>
+with_sub_univ_tag : {tag : Tree, supers : List(Tree), lvl : Nat, u : Val, E : Eval} -> Eval :=>
 	ev_on_tag({prev_tag} => {self, t0, v} =>
 		if (self.kit.res(self, v) == u && is_fork(t0) && t0.fst == "SubUniv" && is_fork(t0.snd)) {
 			let (t_tag, t_lvl) := t0.snd
@@ -141,10 +159,10 @@ let sub_univ_asm := define_asm(
 		if (ok) { with_subst(u, c_v, E) } else { prune_ev(E) }
 	})
 sub_univ_chk_id := sub_univ_chk
-sub_universe_t :: {tag : Tree, supers : List(Tree), lvl : Nat, allow_fn : Tree} -> Tree :=>
+sub_universe_t : {tag : Tree, supers : List(Tree), lvl : Nat, allow_fn : Tree} -> TypeVal :=>
 	mk_type_v_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_chk, sub_univ_asm)
 
-is_sub_univ_val :: Tree -> Bool := {T} =>
+is_sub_univ_val : TypeVal -> Bool := {T} =>
 	if (is_succ(type_level(T)) && is_type_val(T)) {
 		let (_, _, _, _, fns) := T
 		is_fork(fns) && fns.fst == sub_univ_chk
@@ -185,7 +203,7 @@ let forall_in_asm := {payload, g, _backing, E} => {
 		}), E)
 }
 forall_in_chk_id := forall_in_chk
-forall_in :: {U : Tree, F : Tree} -> Tree :=>
+forall_in : {U : TypeVal, F : Tree} -> TypeVal :=>
 	mk_type_v_at(type_level(U), pair(U, F), forall_in_chk, forall_in_asm)
 
 // ---------------------------------------------------------------- Built-in type worlds (sub-universes)
@@ -274,32 +292,32 @@ let classify_world := {allow_unres_pi, allow_eff, allow_inf, allow_fn, cf, d_v, 
 	else { "Leaf" }
 
 /// Total sub-universe (`TotalType_i ⊆ Type_i`): forbids `PartialFn`/`PartialPi` everywhere.
-TotalType :: {lvl : Nat} -> Tree :=>
+TotalType : {lvl : Nat} -> TypeVal :=>
 	sub_universe_t("Total", [], lvl, classify_world(true, true, true, true))
-TotalType_0 := TotalType(0)
-TotalType_1 := TotalType(1)
-TotalType_2 := TotalType(2)
+TotalType_0 : Type_1 := TotalType(0)
+TotalType_1 : Type_2 := TotalType(1)
+TotalType_2 : TypeVal := TotalType(2)
 
 /// Pure sub-universe (`PureType_i ⊆ TotalType_i ⊆ Type_i`): forbids `PartialFn` and `EffectFn`.
-PureType :: {lvl : Nat} -> Tree :=>
+PureType : {lvl : Nat} -> TypeVal :=>
 	sub_universe_t("Pure", ["Total"], lvl, classify_world(true, false, true, true))
-PureType_0 := PureType(0)
-PureType_1 := PureType(1)
+PureType_0 : Type_1 := PureType(0)
+PureType_1 : Type_2 := PureType(1)
 
 /// Linear sub-universe (`LinearType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): requires substructural arrows (`UsagePi`).
-LinearType :: {lvl : Nat} -> Tree :=>
+LinearType : {lvl : Nat} -> TypeVal :=>
 	sub_universe_t("Linear", ["Pure", "Total"], lvl, classify_world(false, false, true, true))
-LinearType_0 := LinearType(0)
-LinearType_1 := LinearType(1)
+LinearType_0 : Type_1 := LinearType(0)
+LinearType_1 : Type_2 := LinearType(1)
 
 /// Finite-data sub-universe (`FinType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): only finite non-recursive data & pairs.
-FinType :: {lvl : Nat} -> Tree :=>
+FinType : {lvl : Nat} -> TypeVal :=>
 	sub_universe_t("Fin", ["Pure", "Total"], lvl, classify_world(false, false, false, false))
-FinType_0 := FinType(0)
-FinType_1 := FinType(1)
+FinType_0 : Type_1 := FinType(0)
+FinType_1 : Type_2 := FinType(1)
 
 /// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(linear_pi)`).
-mk_world_pi :: {fn_former : Tree} -> Tree :=> {A} =>
+mk_world_pi : {fn_former : Tree} -> Tree :=> {A} =>
 	if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
 	else if (is_sub_univ_val(A)) { forall_in(A) }
 	else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }

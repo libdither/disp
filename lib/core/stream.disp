@@ -3,102 +3,146 @@ open use raw "list.disp" {}
 open use raw "machine.disp" {}
 open use raw "verdict.disp" {}
 
-c_new :: {fmap : (X -> Y) -> F(X) -> F(Y), stepper : St -> F(St), state : St} -> Coalgebra(F) :=> pair(fmap, pair(stepper, state))
-c_fmap :: Coalgebra(F) -> (X -> Y) -> F(X) -> F(Y) := pair_fst
-c_stepper :: Coalgebra(F) -> St -> F(St) := {c} => c.snd.fst
-c_state :: Coalgebra(F) -> St := {c} => { let (_, _, state) := c; state }
-c_with :: {c : Coalgebra(F), state : St} -> Coalgebra(F) :=> c_new(c.c_fmap, c.c_stepper, state)
+// Loaded raw during kernel boot; `lib/kernel/selfcheck.test.disp` loads it again checked
+// (type parameters filled with distinct concrete types for a one-instance polymorphic check).
+open given {
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	Unit : Type
+	List : Type -> Type
+	Pair : Type -> Type -> Type
+	Machine : Type
+	Verdict : Type
+	Step : Type -> Type -> Type
+	FinishedStep : Type -> Type
+	RunningStep : Type -> Type
+	Emit : Type -> Type -> Type
+	Poll : Type -> Type
+	YieldPoll : Type -> Type
+	Ending : Type
+	ItemStep : Type -> Type -> Type
+	RunningItemStep : Type -> Type -> Type
+	Budget : Type -> Type
+	Outcome : Type -> Type -> Type
+	CoalgShape : Type
+	StoppingShape : Type
+	TakenShape : Type -> Type
+	PhaseShape : Type
+	RoundShape : Type -> Type
+	MergeStateShape : Type -> Type
+	St : Type
+	X : Type
+	Y : Type
+	R : Type
+	T : Type
+	U : Type
+	V : Type
+	W : Type
+	I : Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
+c_new : {fmap : Tree, stepper : Tree, state : Tree} -> CoalgShape :=> pair(fmap, pair(stepper, state))
+c_fmap : CoalgShape -> Tree := pair_fst
+c_stepper : CoalgShape -> Tree := {c} => c.snd.fst
+c_state : CoalgShape -> Tree := {c} => { let (_, _, state) := c; state }
+c_with : {c : CoalgShape, state : Tree} -> CoalgShape :=> c_new(c.c_fmap, c.c_stepper, state)
 c_out :: {c : Coalgebra(F)} -> F(Coalgebra(F)) :=> c.c_fmap(c_with(c), c.c_stepper(c.c_state))
-c_hoist :: {fmap : (X -> Y) -> G(X) -> G(Y), convert : F(X) -> G(X), c : Coalgebra(F)} -> Coalgebra(G) :=>
+c_hoist : {fmap : Tree, convert : Tree, c : CoalgShape} -> CoalgShape :=>
 	c_new(fmap, {state} => convert(c.c_stepper(state)), c.c_state)
 rec c_fold :: {alg : (Coalgebra(F) -> A) -> F(Coalgebra(F)) -> A} -> {c : Coalgebra(F)} -> A :=> alg(c_fold, c_out(c))
 
-finished :: {result : R} -> Step(R, X) :=> pair("Finished", result)
-running :: {next : X} -> Step(R, X) :=> pair("Running", next)
-is_finished :: Step(R, X) -> Bool := {step} => step.fst == "Finished"
-finished_result :: Step(R, X) -> R := pair_snd
-running_next :: Step(R, X) -> X := pair_snd
-halt_map :: {transform : X -> Y, step : Step(R, X)} -> Step(R, Y) :=>
+finished : {result : R} -> Step(R, X) :=> pair("Finished", result)
+running : {next : X} -> Step(R, X) :=> pair("Running", next)
+is_finished : Step(R, X) -> Bool := {step} => step.fst == "Finished"
+finished_result : FinishedStep(R) -> R := pair_snd
+running_next : RunningStep(X) -> X := pair_snd
+halt_map : {transform : X -> Y, step : Step(R, X)} -> Step(R, Y) :=>
 	if (step.is_finished) { step } else { running(transform(step.running_next)) }
-keep_going :: Step(R, Unit) := running(t)
-c_until :: {c : Coalgebra(F), rule : St -> Step(R, Unit)} -> Coalgebra({X} => Step(R, F(X))) :=>
+keep_going : Step(R, Unit) := running(t)
+c_until : {c : CoalgShape, rule : Tree} -> CoalgShape :=>
 	c_new({transform} => halt_map(c.c_fmap(transform)), {state} => {
 		let ruling := rule(state)
 		if (ruling.is_finished) { ruling } else { running(c.c_stepper(state)) }
 	}, c.c_state)
-c_after :: {c : Coalgebra(F), rule : F(St) -> Step(R, Unit)} -> Coalgebra({X} => Step(R, F(X))) :=>
+c_after : {c : CoalgShape, rule : Tree} -> CoalgShape :=>
 	c_new({transform} => halt_map(c.c_fmap(transform)), {state} => {
 		let stepped := c.c_stepper(state)
 		let ruling := rule(stepped)
 		if (ruling.is_finished) { ruling } else { running(stepped) }
 	}, c.c_state)
 
-emit :: {item : T, next : X} -> Emit(T, X) :=> pair(item, next)
-emitted :: Emit(T, X) -> T := pair_fst
-emit_next :: Emit(T, X) -> X := pair_snd
-emit_map :: {transform : X -> Y, emission : Emit(T, X)} -> Emit(T, Y) :=> emit(emission.emitted, transform(emission.emit_next))
-emit_item_map :: {transform : T -> U, emission : Emit(T, X)} -> Emit(U, X) :=> emit(transform(emission.emitted), emission.emit_next)
+emit : {item : T, next : X} -> Emit(T, X) :=> pair(item, next)
+emitted : Emit(T, X) -> T := pair_fst
+emit_next : Emit(T, X) -> X := pair_snd
+emit_map : {transform : X -> Y, emission : Emit(T, X)} -> Emit(T, Y) :=> emit(emission.emitted, transform(emission.emit_next))
+emit_item_map : {transform : T -> U, emission : Emit(T, X)} -> Emit(U, X) :=> emit(transform(emission.emitted), emission.emit_next)
 
-yield :: {item : V} -> Option(V) :=> pair("Yield", item)
-skip :: Option(V) := pair("Skip", t)
-is_yield :: Option(V) -> Bool := {option} => option.fst == "Yield"
-yielded_item :: Option(V) -> V := pair_snd
-option_map :: {transform : V -> W, option : Option(V)} -> Option(W) :=>
+yield : {item : V} -> Poll(V) :=> pair("Yield", item)
+skip : Poll(V) := pair("Skip", t)
+is_yield : Poll(V) -> Bool := {option} => option.fst == "Yield"
+yielded_item : YieldPoll(V) -> V := pair_snd
+option_map : {transform : V -> W, option : Poll(V)} -> Poll(W) :=>
 	if (option.is_yield) { yield(transform(option.yielded_item)) } else { option }
-option_filter :: {keep : V -> Bool, option : Option(V)} -> Option(V) :=>
+option_filter : {keep : V -> Bool, option : Poll(V)} -> Poll(V) :=>
 	if (option.is_yield && not(keep(option.yielded_item))) { skip } else { option }
 
-exhausted :: Ending := "Exhausted"
-spent :: Ending := "Spent"
-is_exhausted :: Ending -> Bool := {ending} => ending == exhausted
+exhausted : Ending := "Exhausted"
+spent : Ending := "Spent"
+is_exhausted : Ending -> Bool := {ending} => ending == exhausted
 // spent, saying why
-spent_on :: {reason : Tree} -> Ending :=> pair("Spent", reason)
-is_spent :: Ending -> Bool := {ending} => ending == spent || ending.fst == "Spent"
-item_map :: {transform : X -> Y} -> Step(Ending, Emit(Option(V), X)) -> Step(Ending, Emit(Option(V), Y)) :=> halt_map(emit_map(transform))
-step_draw :: Step(Ending, Emit(Option(V), X)) -> Option(V) := {step} => step.running_next.emitted
-step_rest :: Step(Ending, Emit(Option(V), X)) -> X := {step} => step.running_next.emit_next
+spent_on : {reason : Tree} -> Ending :=> pair("Spent", reason)
+is_spent : Ending -> Bool := {ending} => ending == spent || ending.fst == "Spent"
+item_map : {transform : X -> Y} -> ItemStep(V, X) -> ItemStep(V, Y) :=> halt_map(emit_map(transform))
+step_draw : RunningItemStep(V, X) -> Poll(V) := {step} => step.running_next.emitted
+step_rest : RunningItemStep(V, X) -> X := {step} => step.running_next.emit_next
 
-stream_new :: {stepper : St -> Emit(T, St), state : St} -> Stream(T) :=> c_new(emit_map, stepper, state)
-task_new :: {stepper : St -> Step(R, St), state : St} -> Task(R) :=> c_new(halt_map, stepper, state)
-s_new :: {stepper : St -> Step(Ending, Emit(Option(V), St)), state : St} -> Items(V) :=> c_new(item_map, stepper, state)
+stream_new : {stepper : Tree, state : Tree} -> CoalgShape :=> c_new(emit_map, stepper, state)
+task_new : {stepper : Tree, state : Tree} -> CoalgShape :=> c_new(halt_map, stepper, state)
+s_new : {stepper : Tree, state : Tree} -> CoalgShape :=> c_new(item_map, stepper, state)
 
-nats :: Stream(Nat) := stream_new({n} => emit(n, succ(n)), zero)
-as_items :: {stream : Stream(V)} -> Items(V) :=>
+nats : CoalgShape := stream_new({n} => emit(n, succ(n)), zero)
+as_items : {stream : CoalgShape} -> CoalgShape :=>
 	c_hoist(item_map, {emission} => running(emit(yield(emission.emitted), emission.emit_next)), stream)
-s_from_list :: {values : List(V)} -> Items(V) :=>
+s_from_list : {values : List(V)} -> CoalgShape :=>
 	c_until(stream_new({rest} => emit(yield(rest.head), rest.tail), values),
 		{rest} => if (rest.is_nil) { finished(exhausted) } else { keep_going })
 
-s_map :: {items : Items(V), transform : V -> W} -> Items(W) :=>
+s_map : {items : CoalgShape, transform : V -> W} -> CoalgShape :=>
 	c_hoist(item_map, halt_map(emit_item_map(option_map(transform))), items)
-s_filter :: {items : Items(V), keep : V -> Bool} -> Items(V) :=>
+s_filter : {items : CoalgShape, keep : V -> Bool} -> CoalgShape :=>
 	c_hoist(item_map, halt_map(emit_item_map(option_filter(keep))), items)
 
-budget :: {fuel : Nat, state : St} -> Budget(St) :=> pair(fuel, state)
-budget_fuel :: Budget(St) -> Nat := pair_fst
-budget_state :: Budget(St) -> St := pair_snd
-c_budgeted :: {c : Coalgebra(F), fuel : Nat} -> Coalgebra(F) :=>
+budget : {fuel : Nat, state : St} -> Budget(St) :=> pair(fuel, state)
+budget_fuel : Budget(St) -> Nat := pair_fst
+budget_state : Budget(St) -> St := pair_snd
+c_budgeted : {c : CoalgShape, fuel : Nat} -> CoalgShape :=>
 	c_new(c.c_fmap, {remaining} => c.c_fmap(budget(nat_pred(remaining.budget_fuel)), c.c_stepper(remaining.budget_state)), budget(fuel, c.c_state))
-out_of_fuel :: Budget(St) -> Step(Unit, Unit) := {remaining} => if (is_zero(remaining.budget_fuel)) { finished(t) } else { keep_going }
-c_bounded :: {c : Coalgebra(F), fuel : Nat} -> Coalgebra({X} => Step(Unit, F(X))) :=> c_until(c_budgeted(c, fuel), out_of_fuel)
-budget_ending :: Step(Unit, Step(Ending, Emit(Option(V), X))) -> Step(Ending, Emit(Option(V), X)) :=
+out_of_fuel : Budget(St) -> Step(Unit, Unit) := {remaining} => if (is_zero(remaining.budget_fuel)) { finished(t) } else { keep_going }
+c_bounded : {c : CoalgShape, fuel : Nat} -> CoalgShape :=> c_until(c_budgeted(c, fuel), out_of_fuel)
+budget_ending : Step(Unit, ItemStep(V, X)) -> ItemStep(V, X) :=
 	{step} => if (step.is_finished) { finished(spent) } else { step.running_next }
-bounded :: {items : Items(V), fuel : Nat} -> Bounded(Items(V)) :=> c_hoist(item_map, budget_ending, c_bounded(items, fuel))
+bounded : {items : CoalgShape, fuel : Nat} -> CoalgShape :=> c_hoist(item_map, budget_ending, c_bounded(items, fuel))
 
-stopping :: {items : Items(V), measure : St -> Nat} -> Stopping(V) :=> pair(measure, items)
-stopping_measure :: Stopping(V) -> St -> Nat := pair_fst
-stopping_items :: Stopping(V) -> Items(V) := pair_snd
-stopping_fuel :: Stopping(V) -> Nat := {claim} => succ(claim.stopping_measure(claim.stopping_items.c_state))
-settle :: {claim : Stopping(V)} -> Bounded(Items(V)) :=> claim.stopping_items.bounded(claim.stopping_fuel)
-stopping_map :: {claim : Stopping(V), transform : V -> W} -> Stopping(W) :=>
+stopping : {items : CoalgShape, measure : Tree -> Nat} -> StoppingShape :=> pair(measure, items)
+stopping_measure : StoppingShape -> Tree -> Nat := pair_fst
+stopping_items : StoppingShape -> CoalgShape := pair_snd
+stopping_fuel : StoppingShape -> Nat := {claim} => succ(claim.stopping_measure(claim.stopping_items.c_state))
+settle : {claim : StoppingShape} -> CoalgShape :=> claim.stopping_items.bounded(claim.stopping_fuel)
+stopping_map : {claim : StoppingShape, transform : V -> W} -> StoppingShape :=>
 	stopping(claim.stopping_items.s_map(transform), claim.stopping_measure)
-stopping_filter :: {claim : Stopping(V), keep : V -> Bool} -> Stopping(V) :=>
+stopping_filter : {claim : StoppingShape, keep : V -> Bool} -> StoppingShape :=>
 	stopping(claim.stopping_items.s_filter(keep), claim.stopping_measure)
 stopping_list :: {values : List(V)} -> Stopping(V) :=> stopping(s_from_list(values), length)
 
-taken :: {items : List(V), rest : Items(V)} -> Taken(V) :=> pair(items, rest)
-s_items :: Taken(V) -> List(V) := pair_fst
-s_rest :: Taken(V) -> Items(V) := pair_snd
+taken : {items : List(V), rest : CoalgShape} -> TakenShape(V) :=> pair(items, rest)
+s_items : TakenShape(V) -> List(V) := pair_fst
+s_rest : TakenShape(V) -> CoalgShape := pair_snd
 rec s_take :: {items : Bounded(Items(V)), count : Nat} -> Taken(V) :=>
 	if (is_zero(count)) { taken([], items) }
 	else {
@@ -119,33 +163,33 @@ s_ending :: {items : Bounded(Items(V))} -> Ending :=> c_fold({recurse, step} =>
 	if (step.is_finished) { step.finished_result } else { recurse(step.step_rest) }
 , items)
 
-m_trace :: {machine : Machine, quantum : Nat} -> Stream(Machine) :=> stream_new({paused} => {
+m_trace : {machine : Machine, quantum : Nat} -> CoalgShape :=> stream_new({paused} => {
 	let advanced := m_advance(paused, quantum)
 	emit(advanced, advanced)
 }, machine)
-task :: {f : Tree, x : Tree, quantum : Nat} -> Task(Tree) :=> c_hoist(halt_map, halt_map(emit_next),
+task : {f : Tree, x : Tree, quantum : Nat} -> CoalgShape :=> c_hoist(halt_map, halt_map(emit_next),
 	c_after(m_trace(m_start(f, x), quantum), {emission} => if (m_finished(emission.emitted)) { finished(m_result(emission.emitted)) } else { keep_going }))
-answers :: {task : Task(R)} -> Items(R) :=> c_until(stream_new({pending} => {
+answers : {task : CoalgShape} -> CoalgShape :=> c_until(stream_new({pending} => {
 	let step := c_out(pending.running_next)
 	if (step.is_finished) { emit(yield(step.finished_result), finished(t)) }
 	else { emit(skip, running(step.running_next)) }
 }, running(task)), {pending} => if (pending.is_finished) { finished(exhausted) } else { keep_going })
-task_return :: {result : R} -> Task(R) :=> task_new(finished, result)
-first_phase :: {task : Task(R)} -> Phase(R, S) :=> pair("First", task)
-second_phase :: {task : Task(S)} -> Phase(R, S) :=> pair("Second", task)
-in_second_phase :: Phase(R, S) -> Bool := {phase} => phase.fst == "Second"
-phase_task :: Phase(R, S) -> Tree := pair_snd
-task_then :: {first : Task(R), next : R -> Task(S)} -> Task(S) :=> task_new({phase} => {
+task_return : {result : R} -> CoalgShape :=> task_new(finished, result)
+first_phase : {task : CoalgShape} -> PhaseShape :=> pair("First", task)
+second_phase : {task : CoalgShape} -> PhaseShape :=> pair("Second", task)
+in_second_phase : PhaseShape -> Bool := {phase} => phase.fst == "Second"
+phase_task : PhaseShape -> CoalgShape := pair_snd
+task_then : {first : CoalgShape, next : Tree} -> CoalgShape :=> task_new({phase} => {
 	let step := c_out(phase.phase_task)
 	if (phase.in_second_phase) { halt_map(second_phase, step) }
 	else if (step.is_finished) { halt_map(second_phase, c_out(next(step.finished_result))) }
 	else { halt_map(first_phase, step) }
 }, first_phase(first))
 
-round :: {found : List(V), survivors : List(Items(V)), dropped_spent : Bool} -> Round(V) :=> pair(found, pair(survivors, dropped_spent))
-round_found :: Round(V) -> List(V) := pair_fst
-round_survivors :: Round(V) -> List(Items(V)) := {played} => played.snd.fst
-round_dropped_spent :: Round(V) -> Bool := {played} => { let (_, _, dropped) := played; dropped }
+round : {found : List(V), survivors : List(CoalgShape), dropped_spent : Bool} -> RoundShape(V) :=> pair(found, pair(survivors, dropped_spent))
+round_found : RoundShape(V) -> List(V) := pair_fst
+round_survivors : RoundShape(V) -> List(CoalgShape) := {played} => played.snd.fst
+round_dropped_spent : RoundShape(V) -> Bool := {played} => { let (_, _, dropped) := played; dropped }
 advance_head :: {live : List(Items(V))} -> Round(V) :=> {
 	let step := c_out(live.head)
 	if (step.is_finished) { round([], live.tail, step.finished_result.is_spent) }
@@ -162,14 +206,14 @@ rec advance_all :: {live : List(Items(V))} -> Round(V) :=>
 		round(one.round_found.append(others.round_found), one.round_survivors.append(others.round_survivors), one.round_dropped_spent || others.round_dropped_spent)
 	}
 
-merge_state :: {source : Items(Items(V)), live : List(Items(V)), buffer : List(V), tainted : Bool, ending : Step(Ending, Unit)} -> MergeState(V) :=>
+merge_state : {source : CoalgShape, live : List(CoalgShape), buffer : List(V), tainted : Bool, ending : Step(Ending, Unit)} -> MergeStateShape(V) :=>
 	pair(source, pair(live, pair(buffer, pair(tainted, ending))))
-merge_source :: MergeState(V) -> Items(Items(V)) := pair_fst
-merge_live :: MergeState(V) -> List(Items(V)) := {st} => st.snd.fst
-merge_buffer :: MergeState(V) -> List(V) := {st} => { let (_, _, buf, _, _) := st; buf }
-merge_tainted :: MergeState(V) -> Bool := {st} => { let (_, _, _, tainted, _) := st; tainted }
-merge_ending :: MergeState(V) -> Step(Ending, Unit) := {st} => { let (_, _, _, _, ending) := st; ending }
-s_merge_with :: {source : Items(Items(V)), policy : List(Items(V)) -> Round(V)} -> Items(V) :=> c_until(stream_new({st} => {
+merge_source : MergeStateShape(V) -> CoalgShape := pair_fst
+merge_live : MergeStateShape(V) -> List(CoalgShape) := {st} => st.snd.fst
+merge_buffer : MergeStateShape(V) -> List(V) := {st} => { let (_, _, buf, _, _) := st; buf }
+merge_tainted : MergeStateShape(V) -> Bool := {st} => { let (_, _, _, tainted, _) := st; tainted }
+merge_ending : MergeStateShape(V) -> Step(Ending, Unit) := {st} => { let (_, _, _, _, ending) := st; ending }
+s_merge_with : {source : CoalgShape, policy : Tree} -> CoalgShape :=> c_until(stream_new({st} => {
 	let buffer := st.merge_buffer
 	if (not(buffer.is_nil)) { emit(yield(buffer.head), merge_state(st.merge_source, st.merge_live, buffer.tail, st.merge_tainted, keep_going)) }
 	else {
@@ -192,11 +236,11 @@ s_merge_with :: {source : Items(Items(V)), policy : List(Items(V)) -> Round(V)} 
 // into items worked first. `s_steps` is the list at work: each item with what settling it
 // did. It ends exhausted when the list runs out with nothing noted, else spent on the first
 // note. `s_worklist` keeps only what was yielded.
-noted :: {reason : Tree} -> Outcome(V, I) :=> pair("Noted", reason)
+noted : {reason : Tree} -> Outcome(V, I) :=> pair("Noted", reason)
 // split, saying on what
-split_on :: {what : Tree, items : List(I)} -> Outcome(V, I) :=> pair("Split", pair(what, items))
-split_into :: {items : List(I)} -> Outcome(V, I) :=> split_on(t, items)
-s_steps :: {settle : I -> Outcome(V, I), start : List(I)} -> Items(Pair(I, Outcome(V, I))) :=> s_new({st} => {
+split_on : {what : Tree, items : List(I)} -> Outcome(V, I) :=> pair("Split", pair(what, items))
+split_into : {items : List(I)} -> Outcome(V, I) :=> split_on(t, items)
+s_steps : {settle : Tree, start : List(I)} -> CoalgShape :=> s_new({st} => {
 	let todo := st.fst
 	let notes := st.snd
 	if (todo.is_nil) { finished(if (notes.is_nil) { exhausted } else { spent_on(notes.head) }) }
@@ -212,8 +256,8 @@ s_steps :: {settle : I -> Outcome(V, I), start : List(I)} -> Items(Pair(I, Outco
 	}
 }, pair(start, []))
 // what a work list yielded
-s_yielded :: {steps : Items(Pair(I, Outcome(V, I)))} -> Items(V) :=> steps.s_filter({step} => step.snd.is_yield).s_map({step} => step.snd.yielded_item)
-s_worklist :: {settle : I -> Outcome(V, I), start : List(I)} -> Items(V) :=> s_yielded(s_steps(settle, start))
+s_yielded : {steps : CoalgShape} -> CoalgShape :=> steps.s_filter({step} => step.snd.is_yield).s_map({step} => step.snd.yielded_item)
+s_worklist : {settle : Tree, start : List(I)} -> CoalgShape :=> s_yielded(s_steps(settle, start))
 // the items of a stream that ends, up to the first that is `last`
 s_upto :: {items : Bounded(Items(V)), last : V -> Bool} -> List(V) :=> c_fold({recurse, step} =>
 	if (step.is_finished) { [] }
@@ -225,7 +269,7 @@ s_list :: {items : Bounded(Items(V))} -> List(V) :=> s_upto(items, {_} => false)
 
 // a stream of counterexamples decides a claim by how it goes: one appears (Refuted), the
 // source runs out (Proved), or the budget does (Open, with the reason when there is one)
-ending_verdict :: Ending -> Verdict := {e} => if (e.is_exhausted) { "Proved" } else if (e == spent) { "Open" } else { open_on(e.snd) }
+ending_verdict : Ending -> Verdict := {e} => if (e.is_exhausted) { "Proved" } else if (e == spent) { "Open" } else { open_on(e.snd) }
 verdict :: {witnesses : Bounded(Items(Tree))} -> Verdict :=> c_fold({recurse, step} =>
 	if (step.is_finished) { ending_verdict(step.finished_result) }
 	else if (step.step_draw.is_yield) { refuted(step.step_draw.yielded_item) }

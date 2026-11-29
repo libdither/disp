@@ -7,14 +7,20 @@ open use raw "../core/machine.disp" {}
 // by name: core/trees also exports a `Bool` recognizer, which would shadow the given type
 let core_trees := use raw "../core/trees.disp" {}
 let next_level := core_trees.next_level
-// Loaded raw to build the kernel; lib/kernel/bootstrap.test.disp loads it again checked.
-// Only plain first-order helpers carry checked `:` types. The rest stay `::` (named
-// arguments, no check): recursions the kernel cannot see shrink (log2, d_subst, rename_d,
-// count_occ_go), helpers that cost ~5 s cold (is_subterm, strict_subterm, lex_lt, is_wall_err),
-// and the Eval machine itself.
+// Loaded raw to build the kernel; `lib/kernel/bootstrap.test.disp` loads it again checked.
+// Non-meta-circular helpers, `EvMeta` accessors, `Eval -> Eval` combinators, `Kit`/`Eval` builders,
+// and `CheckM` combinators carry checked `:` types. The rest stay `::` (named arguments, no check):
+// recursions the kernel cannot see shrink (`log2`, `d_subst`, `rename_d`, `count_occ_go`),
+// deep structural helpers (`is_subterm`, `strict_subterm`, `lex_lt`, `is_wall_err`), and the `run_ev` loop itself.
 open given {
 	Tree : Tree
 	Type : Tree
+	Type_0 : Tree
+	TypeVal : Type
+	Val : Type
+	EvMetaT : Type
+	KitT : Type
+	EvalT : Type
 	Bool : Type
 	Nat : Type
 	List : Type -> Type
@@ -369,38 +375,38 @@ record mk_meta :: {
 	m_cap : Tree, m_depth : Nat, m_sure : Bool, m_unbox : Tree,
 	m_rec_ctx : Tree, m_arg_tys : Tree, m_ext : Tree
 } -> EvMeta
-ev_cap :: Eval -> Tree := {E} => EvMeta.m_cap(E.meta)
-ev_depth :: Eval -> Nat := {E} => EvMeta.m_depth(E.meta)
-ev_sure :: Eval -> Bool := {E} => EvMeta.m_sure(E.meta)
-ev_unbox :: Eval -> Tree := {E} => EvMeta.m_unbox(E.meta)
-ev_rec_ctx :: Eval -> Tree := {E} => EvMeta.m_rec_ctx(E.meta)
-ev_arg_tys :: Eval -> Tree := {E} => EvMeta.m_arg_tys(E.meta)
-ev_ext :: Eval -> Tree := {E} => EvMeta.m_ext(E.meta)
-ev_set_meta :: {E : Eval, m : Tree} -> Eval :=>
+ev_cap : EvalT -> Tree := {E} => EvMeta.m_cap(E.meta)
+ev_depth : EvalT -> Nat := {E} => EvMeta.m_depth(E.meta)
+ev_sure : EvalT -> Bool := {E} => EvMeta.m_sure(E.meta)
+ev_unbox : EvalT -> Tree := {E} => EvMeta.m_unbox(E.meta)
+ev_rec_ctx : EvalT -> Tree := {E} => EvMeta.m_rec_ctx(E.meta)
+ev_arg_tys : EvalT -> Tree := {E} => EvMeta.m_arg_tys(E.meta)
+ev_ext : EvalT -> Tree := {E} => EvMeta.m_ext(E.meta)
+ev_set_meta : {E : EvalT, m : EvMetaT} -> EvalT :=>
 	ev(E.on_s, E.on_k, E.resolve, m, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-ev_set_cap :: {E : Eval, c : Tree} -> Eval :=> ev_set_meta(E, pair(c, E.meta.snd))
-ev_set_depth :: {E : Eval, d : Nat} -> Eval :=> {
+ev_set_cap : {E : EvalT, c : Tree} -> EvalT :=> ev_set_meta(E, pair(c, E.meta.snd))
+ev_set_depth : {E : EvalT, d : Nat} -> EvalT :=> {
 	let (cap, _, rest) := E.meta
 	ev_set_meta(E, pair(cap, pair(d, rest)))
 }
-ev_deeper :: {E : Eval} -> Eval :=> ev_set_depth(E, nat_pred(ev_depth(E)))
-ev_set_sure :: {E : Eval, s : Bool} -> Eval :=> {
+ev_deeper : {E : EvalT} -> EvalT :=> ev_set_depth(E, nat_pred(ev_depth(E)))
+ev_set_sure : {E : EvalT, s : Bool} -> EvalT :=> {
 	let (cap, depth, _, rest) := E.meta
 	ev_set_meta(E, pair(cap, pair(depth, pair(s, rest))))
 }
-ev_set_unbox :: {E : Eval, u : Tree} -> Eval :=> {
+ev_set_unbox : {E : EvalT, u : Tree} -> EvalT :=> {
 	let (cap, depth, sure, _, rest) := E.meta
 	ev_set_meta(E, pair(cap, pair(depth, pair(sure, pair(u, rest)))))
 }
-ev_set_rec :: {E : Eval, rc : Tree} -> Eval :=> {
+ev_set_rec : {E : EvalT, rc : Tree} -> EvalT :=> {
 	let (cap, depth, sure, unbox, _, rest) := E.meta
 	ev_set_meta(E, pair(cap, pair(depth, pair(sure, pair(unbox, pair(rc, rest))))))
 }
-ev_add_arg_ty :: {E : Eval, u : Tree, A : Tree} -> Eval :=> {
+ev_add_arg_ty : {E : EvalT, u : Tree, A : Tree} -> EvalT :=> {
 	let (cap, depth, sure, unbox, rc, arg_tys, ext) := E.meta
 	ev_set_meta(E, mk_meta(cap, depth, sure, unbox, rc, cons(pair(u, A), arg_tys), ext))
 }
-ev_set_ext :: {E : Eval, ex : Tree} -> Eval :=> {
+ev_set_ext : {E : EvalT, ex : Tree} -> EvalT :=> {
 	let (cap, depth, sure, unbox, rc, arg_tys, _) := E.meta
 	ev_set_meta(E, mk_meta(cap, depth, sure, unbox, rc, arg_tys, ex))
 }
@@ -419,19 +425,19 @@ ev_put :: {E : Eval, key : Tree, val : Tree} -> Eval :=> ev_set_ext(E, ext_put(e
 ev_upd :: {E : Eval, key : Tree, dflt : Tree, f : Tree} -> Eval :=> ev_put(E, key, f(ev_get(E, key, dflt)))
 
 /// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
-ev_on_tri :: {wrap : Tree, E : Eval} -> Eval :=> {
+ev_on_tri : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
 	let prev := if (is_leaf(E.on_tri)) { E.kit.base_tri } else { E.on_tri }
 	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev), E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
 }
-ev_on_tok :: {wrap : Tree, E : Eval} -> Eval :=> {
+ev_on_tok : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
 	let prev := if (is_leaf(E.on_tok)) { E.kit.base_tok } else { E.on_tok }
 	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, wrap(prev), E.on_tf, E.lazy, E.eq, E.has_tag)
 }
-ev_on_eq :: {wrap : Tree, E : Eval} -> Eval :=>
+ev_on_eq : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
 	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, wrap(E.eq), E.has_tag)
-ev_on_tag :: {wrap : Tree, E : Eval} -> Eval :=>
+ev_on_tag : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
 	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, wrap(E.has_tag))
-ev_on_lazy :: {wrap : Tree, E : Eval} -> Eval :=> {
+ev_on_lazy : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
 	let prev :=
 		if (is_leaf(E.lazy)) { {self, fuel, next, v, b, x, rest, k} => self.kit.run(self, fuel, next, machine_run(b, x, cons(fr_res(v), rest)), k) }
 		else { E.lazy }
@@ -439,13 +445,13 @@ ev_on_lazy :: {wrap : Tree, E : Eval} -> Eval :=> {
 }
 
 /// High-level targeted `Eval` hooks for readable type formers (`with_tag`, `on_call`, `on_inspect`, `eval_pure`)
-with_tag :: {u : Tree, tag : Tree, E : Eval} -> Eval :=>
+with_tag : {u : Tree, tag : Tree, E : EvalT} -> EvalT :=>
 	ev_on_tag({prev} => {self, t0, v} => if (self.kit.res(self, v) == u && t0 == tag) { true } else { prev(self, t0, v) }, E)
-on_call :: {g : Tree, handler : Tree, E : Eval} -> Eval :=>
+on_call : {g : Tree, handler : Tree, E : EvalT} -> EvalT :=>
 	ev_on_tok({prev} => {self, fuel, next, f, x, stack, k} =>
 		if (f == g) { handler(self, fuel, next, x, stack, k, prev) }
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
-on_inspect :: {u : Tree, handler : Tree, E : Eval} -> Eval :=>
+on_inspect : {u : Tree, handler : Tree, E : EvalT} -> EvalT :=>
 	ev_on_tri({prev} => {self, fuel, next, f, x, stack, k} =>
 		if (x == u) { handler(self, fuel, next, f, stack, k, prev) }
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
@@ -456,8 +462,8 @@ eval_pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont 
 	})
 
 /// Unpack `Val`-boxed right-nested tuples for `let (a, b, ...) := unpack_vN(d_v)` destructuring
-unpack_v2 :: Tree -> Tree := {p} => pair(v_fst(p), v_snd(p))
-unpack_v3 :: Tree -> Tree := {p} => pair(v_fst(p), pair(v_fst(v_snd(p)), v_snd(v_snd(p))))
+unpack_v2 : Tree -> Tree := {p} => pair(v_fst(p), v_snd(p))
+unpack_v3 : Tree -> Tree := {p} => pair(v_fst(p), pair(v_fst(v_snd(p)), v_snd(v_snd(p))))
 unpack_v4 :: Tree -> Tree := {p} => pair(v_fst(p), unpack_v3(v_snd(p)))
 unpack_v5 :: Tree -> Tree := {p} => pair(v_fst(p), unpack_v4(v_snd(p)))
 
@@ -651,13 +657,13 @@ rec count_occ_go :: {needle : Tree, v : Tree} -> Nat :=>
 	}
 	else { 0 }
 
-prune_ev :: {E : Eval} -> Eval :=> {
+prune_ev : {E : EvalT} -> EvalT :=> {
 	let p := {self, fl, _nx, _f, _x, _st, _kk} => if (ev_sure(self)) { "Family may not finish" } else { done(fl) }
 	ev(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, E.has_tag)
 }
 
 // ================================================================ EVALUATOR MAPS (Eval -> Eval)
-with_subst :: {u : Tree, val : Tree, E : Eval} -> Eval :=> {
+with_subst : {u : Tree, val : Tree, E : EvalT} -> EvalT :=> {
 	let prev_res := E.resolve
 	let next_res :=
 		if (is_leaf(prev_res)) { {v} => if (v == u) { val } else { v } }
@@ -761,7 +767,7 @@ with_abstract :: {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))))
 
 /// Abstract type parameter layer for `forall_k` / `forall_at`: blocks inspecting/comparing `X` without false refutations
-with_abs_type :: {u : Tree, real_v : Tree, E : Eval} -> Eval :=> {
+with_abs_type : {u : Tree, real_v : Tree, E : EvalT} -> EvalT :=> {
 	let prev_ub := ev_unbox(E)
 	let E1 := ev_set_unbox(E, {v} => if (v == u) { real_v } else { prev_ub(v) })
 	ev_on_eq({prev_eq} => {self, a, b} =>
@@ -790,7 +796,7 @@ with_elim :: {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> E
 		}
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
 
-with_sigma_sym :: {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
+with_sigma_sym : {A : Tree, fam : Tree, p : Tree, E : EvalT} -> EvalT :=>
 	ev_on_tag({prev_tag} => {self, t0, v} =>
 		if (self.kit.res(self, v) == p && t0 == pair("Sigma", pair(A, fam))) { true } else { prev_tag(self, t0, v) },
 	ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
@@ -806,7 +812,7 @@ with_sigma_sym :: {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
 		}
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 
-with_list_sym :: {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
+with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : EvalT} -> EvalT :=>
 	ev_on_tag({prev_tag} => {self, t0, v} =>
 		if (self.kit.res(self, v) == xs && t0 == pair("List", A)) { true } else { prev_tag(self, t0, v) },
 	ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
@@ -827,7 +833,7 @@ with_list_sym :: {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 
 /// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
-rec with_tree_sym :: {u : Tree, E : Eval} -> Eval :=> {
+rec with_tree_sym : {u : Tree, E : EvalT} -> EvalT :=> {
 	let prev_tri := if (is_leaf(E.on_tri)) { E.kit.base_tri } else { E.on_tri }
 	let lz0 := E.lazy
 	let split_tree := {self, fuel, next, cont} =>
@@ -914,7 +920,7 @@ strict_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
 	else if (is_v_fork(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
 	else { false }
 
-rec with_lex_guard :: {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
+rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : EvalT} -> EvalT :=>
 	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 		if (f == h) {
 			let rx := deep_resolve(self, x)
@@ -934,7 +940,7 @@ rec lex_lt :: {xs : List(Tree), os : List(Tree)} -> Bool :=>
 	else if (xs.head == os.head) { lex_lt(xs.tail, os.tail) }
 	else { false }
 
-rec with_rtl_guard :: {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : Eval} -> Eval :=>
+rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : EvalT} -> EvalT :=>
 	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 		if (f == h) {
 			let rx := deep_resolve(self, x)
@@ -951,7 +957,7 @@ rec with_rtl_guard :: {h : Tree, origs : List(Tree), rev_got : List(Tree), rem :
 		}
 		else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
 
-with_rec :: {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
+with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : EvalT} -> EvalT :=> {
 	let prev_s := if (is_leaf(E.on_s)) { E.kit.base_s } else { E.on_s }
 	let prev_tag := E.has_tag
 	let armed := ev(
@@ -1067,7 +1073,7 @@ rec wall_check :: {self : Eval, next : Nat, v : Tree} -> Tree :=>
 	}
 	else { "Ok" }
 
-mk_base_s_step :: {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
+mk_base_s_step : {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
 	let c := v_child(v_fst(f))
 	let b := v_snd(f)
 	if (v_k_shaped(c)) {
@@ -1173,7 +1179,7 @@ base_tok_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack
 	}
 	else { "Stuck applying unknown" }
 
-mk_base_tri_tok_step :: {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} =>
+mk_base_tri_tok_step : {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} =>
 	if (is_v_call(x)) {
 		let cf := v_sym_val(x).fst
 		let cx := v_sym_val(x).snd
@@ -1216,7 +1222,7 @@ mk_fresh : {label : Tree} -> Tree :=>
 	if (is_fork(label) && label.fst == "Call") { let (cf, cx) := label.snd; v_call(cf, cx) }
 	else { v_unk(label) }
 
-pred_check :: {drv : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
+pred_check : {drv : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
 	let rv := E.kit.deep_res(E, v)
 	let fast :=
 		if (is_conc(T_v) && is_conc(rv) && not(raw_occurs(drv, conc_val(T_v)))) {
@@ -1230,7 +1236,7 @@ pred_check :: {drv : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
 			if (ans == v_true) { k(E1, fl, nx, v) } else { pair("Fault", val_to_raw(E1.kit.deep_res(E1, v))) })
 	}
 }
-pred_assume :: {drv : Tree, T_v : Tree} -> Tree :=> {u, backing, E} =>
+pred_assume : {drv : Tree, T_v : Tree} -> Tree :=> {u, backing, E} =>
 	if (backing == "None") {
 		if (is_conc(T_v) && raw_occurs(drv, conc_val(T_v))) { with_fact(T_v, u, v_true, E) }
 		else {
@@ -1248,9 +1254,9 @@ pred_assume :: {drv : Tree, T_v : Tree} -> Tree :=> {u, backing, E} =>
 		else { prune_ev(E) }
 	}
 
-mk_type_v_with :: {drv_stem : Tree} -> Tree :=> {lvl, data, chk_fn, asm_fn} =>
+mk_type_v_with : {drv_stem : Tree} -> Tree :=> {lvl, data, chk_fn, asm_fn} =>
 	t(drv_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
-as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
+as_type_with : {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
 	if (v_is_fork(T_v) && v_fst(T_v) == v_conc(drv_stem) && v_k_shaped(v_snd(T_v))) {
 		let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
 		if (is_conc(fns_v)) {
@@ -1264,7 +1270,7 @@ as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
 base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
 
 /// Shared `Kit` constructor backing both symbolic checking (`Meta`) and guarded refutation (`Guard`)
-mk_eval_kit :: {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree} -> Kit :=> {
+mk_eval_kit : {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree -> Tree} -> KitT :=> {
 	let d_stem := t(drv)
 	let unwrap := as_type_with(drv, d_stem)
 	let mk_t0 := {data_v, chk_fn, asm_fn} => v_fork(v_conc(d_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
@@ -1289,9 +1295,9 @@ mk_eval_kit :: {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree} -> 
 	}
 }
 
-mk_eval_base :: {k : Kit} -> Eval :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+mk_eval_base : {k : KitT} -> EvalT :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
 
-check_quantify :: {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
+check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
 	let u := v_unk(pair("arg", next))
 	let E1 := ev_add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
 	if (is_fork(rec_T) && rec_T.fst == "Rec" && v_is_fix_fn(f_v) && f_v != v_tree_eq) {
@@ -1317,8 +1323,8 @@ check_quantify :: {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, b
 	}
 }
 
-mk_check_kit :: {drv : Tree} -> Kit :=> mk_eval_kit(drv, true, run_ev, check_quantify)
-mk_check_base :: {drv : Tree} -> Eval :=> mk_eval_base(mk_check_kit(drv))
+mk_check_kit : {drv : Tree} -> KitT :=> mk_eval_kit(drv, true, run_ev, check_quantify)
+mk_check_base : {drv : Tree} -> EvalT :=> mk_eval_base(mk_check_kit(drv))
 
 /// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
 rec drive_type := {v, meta_p} => {
@@ -1327,16 +1333,16 @@ rec drive_type := {v, meta_p} => {
 }
 
 drive_stem := t(drive_type)
-check_kit :: Kit := mk_check_kit(drive_type)
+check_kit : KitT := mk_check_kit(drive_type)
 is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 is_type_v :: Tree -> Bool := {T_v} => v_is_fork(T_v) && v_fst(T_v) == v_conc(drive_stem) && v_k_shaped(v_snd(T_v))
-mk_type_v_at : {lvl : Nat, data : Tree, chk_fn : Tree, asm_fn : Tree} -> Tree :=>
+mk_type_v_at : {lvl : Nat, data : Tree, chk_fn : Tree, asm_fn : Tree} -> TypeVal :=>
 	t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
-mk_type_v : {data : Tree, chk_fn : Tree, asm_fn : Tree} -> Tree :=>
+mk_type_v : {data : Tree, chk_fn : Tree, asm_fn : Tree} -> Type_0 :=>
 	mk_type_v_at(0, data, chk_fn, asm_fn)
-mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> Tree :=>
+mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> TypeVal :=>
 	mk_type_v_at(lvl, t, {_d} => chk, {_d} => asm)
-mk_type : {chk : Tree, asm : Tree} -> Tree :=>
+mk_type : {chk : Tree, asm : Tree} -> Type_0 :=>
 	mk_type_at(0, chk, asm)
 
 /// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
@@ -1354,36 +1360,36 @@ assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
 as_type :: {T : Tree} -> Tree :=> as_type_v(v_conc(T))
 check_of :: {T : Tree} -> Tree :=> check_of_v(v_conc(T))
 assume_of :: {T : Tree} -> Tree :=> assume_of_v(v_conc(T))
-mk_type_val :: {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Tree :=>
+mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
 	v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
 type_data_v :: Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := unpack_v5(T_v); d_v }
 type_fns_v :: Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := unpack_v5(T_v); fns_v }
-define_asm :: {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
+define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
 	if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
 
 // ---------------------------------------------------------------- CheckM effect (`(E, fuel, next, k) -> Res`)
 /// CPS/Codensity checking effect powering `<-` (`eff_bind := chk_bind`) in type formers.
-chk_pure :: {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
-chk_bind :: {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
-chk_fail :: {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
-chk_fault :: {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", val_to_raw(E.kit.deep_res(E, v)))
-chk_guard :: {ok : Bool, err : Tree} -> Tree :=> if (ok) { chk_pure(t) } else { chk_fail(err) }
-chk_get_ev :: Tree := {E, fuel, next, k} => k(E, fuel, next, E)
-chk_put_ev :: {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
-chk_upd_ev :: {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
-chk_bump_next :: Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
-chk_eval :: {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, m_start(f, x), k)
-chk_run_ev :: {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => run_ev(E, fuel, next, m_start(f, x), k)
+chk_pure : {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
+chk_bind : {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
+chk_fail : {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
+chk_fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", val_to_raw(E.kit.deep_res(E, v)))
+chk_guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { chk_pure(t) } else { chk_fail(err) }
+chk_get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
+chk_put_ev : {E_new : EvalT} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
+chk_upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
+chk_bump_next : Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
+chk_eval : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, m_start(f, x), k)
+chk_run_ev : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => run_ev(E, fuel, next, m_start(f, x), k)
 chk_val :: {T_v : Tree, v : Tree} -> Tree :=> {E, fuel, next, k} => check_of_v(T_v)(E, fuel, next, v, k)
-chk_quant :: {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+chk_quant : {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
 	E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
-chk_from :: {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
-chk_if_tagged :: {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+chk_from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
+chk_if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
 	if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
-chk_apply_fam :: {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
+chk_apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
 	if (is_conc(fam_v) && is_conc(arg_v)) { k(E, fuel, next, v_conc(conc_val(fam_v)(conc_val(arg_v)))) }
 	else { E.kit.run(E, fuel, next, m_start(fam_v, arg_v), k) }
-chk_split_fork :: {v : Tree} -> Tree :=> {E, fuel, next, k} =>
+chk_split_fork : {v : Tree} -> Tree :=> {E, fuel, next, k} =>
 	E.kit.run(E, fuel, next, m_start(v_conc(is_fork), v), {E0, fl0, nx0, isf} =>
 		if (isf == v_true) {
 			E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), v), {E1, fl1, nx1, hd} =>
@@ -1416,7 +1422,7 @@ refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 	}
 	else { run_ev(E, fuel, next, m0, k) }
 
-refute_quantify :: {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
+refute_quantify : {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
 	let res := first_found(tried(n), {c} => {
 		let h := v_unk(pair("in", next))
 		let c_v := v_conc(c)
@@ -1427,14 +1433,14 @@ refute_quantify :: {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _re
 	if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
 }
 
-refute_kit :: {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
+refute_kit : {n : Nat} -> KitT :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
 
 /// Pure concrete tree-calculus machine packaged as a `Kit` / `Eval` over `raw_val_ops`
 concrete_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
 	let m := m_advance(m0, fuel)
 	if (m_finished(m)) { k(E, fuel, next, m_result(m)) } else { "Out of fuel" }
 }
-concrete_kit :: Kit := mk_kit{
+concrete_kit : KitT := mk_kit{
 	run := concrete_run,
 	res := {_E, v} => v,
 	base_s := mk_base_s_step(drive_type, false),
@@ -1454,6 +1460,6 @@ concrete_kit :: Kit := mk_kit{
 	val := raw_val_ops
 }
 
-E_check_base :: Eval := mk_check_base(drive_type)
-E_refute_base :: {n : Nat} -> Eval :=> mk_eval_base(refute_kit(n))
-E_concrete_base :: Eval := mk_eval_base(concrete_kit)
+E_check_base : EvalT := mk_check_base(drive_type)
+E_refute_base : {n : Nat} -> EvalT :=> mk_eval_base(refute_kit(n))
+E_concrete_base : EvalT := mk_eval_base(concrete_kit)
