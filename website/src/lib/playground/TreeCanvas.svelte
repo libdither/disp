@@ -1577,6 +1577,7 @@
       ctx.lineWidth = planty || up ? 2.6 : lw
       // Dissolving bridge edges connecting old scaffolding joints to surviving nodes (zero disappearing branches!)
       for (const be of tw.bridgeEdges) {
+        if (knocked && ghosts[be.ghost].hit >= 0) continue
         const ga = at[be.ghost].a
         if (ga <= 0.005) continue
         ctx.globalAlpha = fade * ga * 0.8
