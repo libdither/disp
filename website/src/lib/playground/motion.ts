@@ -54,14 +54,18 @@ export interface Ghost {
   launched?: boolean
 }
 
-/// A solid branch in `next` that morphs continuously from an old parent (optionally sliding along a V-fork through `slideIdx`) and/or unbends through an old joint.
+export const MORPH_N = 16
+
+/// A solid branch in `next` (or root trunk for `parent < 0`) that morphs continuously from an old parent
+/// (optionally sliding along a V-fork through `slideIdx`) and/or unbends from an exact ridged multi-segment `before` path (`dx`/`dy`).
 export interface MorphEdge {
   p0x?: number
   p0y?: number
   /// optional node index in `next` that the sliding base glides along (e.g. shared parent `r0` so a branch never detaches into mid-air)
   slideIdx?: number
-  mid0x?: number
-  mid0y?: number
+  /// exact 17-sample displacement (`beforeChain(s) - afterBase(s)`) so `Q_cur(s) + (1 - mk) * (dx, dy)` matches the ridged `before` branches at t=0 and the single curve at t=1 with zero snap
+  dx?: Float64Array
+  dy?: Float64Array
 }
 
 /// A step's motion: where each node of the new scene starts, and what fades out.
@@ -73,7 +77,7 @@ export interface Tween {
   ghosts: Ghost[]
   /// edges between a dissolving old joint (ghost) and a surviving node (next) so no branch vanishes mid-step
   bridgeEdges: { ghost: number; node: number }[]
-  /// solid edges in `next` (keyed by child node index) that morph/unbend continuously instead of cross-fading
+  /// solid edges in `next` (keyed by child node index; root index morphs the ground trunk) that morph/unbend continuously instead of cross-fading
   morphEdges: Map<number, MorphEdge>
   /// moved nodes whose visual appearance changes (e.g. S/F knot -> @ bud, redex badge -> waiting bud), cross-faded cleanly with zero snap
   morphNodes: Map<number, VNode>
@@ -81,6 +85,8 @@ export interface Tween {
   acts: Uint8Array | null
   /// for a node of that part, the nearest node above it that isn't: it moves relative to that one, so the change happens in place while the tree carries it
   anchor: Int32Array
+  /// -1 (left) or +1 (right) for binder-split nodes that climb straight up the trunk first and peel apart at the fork
+  climb: Int8Array | null
   /// the new scene's root when it has just one, which the camera holds still; -1 otherwise
   root: number
 }
@@ -191,7 +197,47 @@ export function reachOf(scenes: Iterable<Scene>): Scene['reach'] {
 /// No motion: every node starts where it ends.
 export function stillTween(next: Scene): Tween {
   const n = next.nodes.length
-  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), morphNodes: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
+  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), morphNodes: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), climb: null, root: soleRoot(next) }
+}
+
+const evalQuad = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, s: number): [number, number] => {
+  const t = 1 - s
+  return [t * t * x0 + 2 * t * s * cx + s * s * x1, t * t * y0 + 2 * t * s * cy + s * s * y1]
+}
+
+const evalSeg = (x0: number, y0: number, x1: number, y1: number, s: number, trunk: boolean): [number, number] =>
+  trunk ? evalQuad(x0, y0, x0, y1 + 14, x1, y1, s) : evalQuad(x0, y0, x0 + (x1 - x0) * 0.5, y0 + (y1 - y0) * 0.62, x1, y1, s)
+
+/// Precompute the exact 17-sample displacement between a multi-segment ridged `before` path and a single quadratic curve.
+function chainDelta(pts: { x: number; y: number }[], isTrunk: boolean): { dx: Float64Array; dy: Float64Array } | null {
+  const clean: { x: number; y: number }[] = [pts[0]]
+  for (let i = 1; i < pts.length; i++) {
+    const last = clean[clean.length - 1]
+    if (Math.hypot(pts[i].x - last.x, pts[i].y - last.y) > 0.5) clean.push(pts[i])
+  }
+  if (clean.length < 3) return null
+  const m = clean.length - 1
+  const cum = new Float64Array(m + 1)
+  for (let j = 0; j < m; j++) cum[j + 1] = cum[j] + Math.hypot(clean[j + 1].x - clean[j].x, clean[j + 1].y - clean[j].y)
+  const total = cum[m]
+  if (total < 0.5) return null
+  const dx = new Float64Array(MORPH_N + 1)
+  const dy = new Float64Array(MORPH_N + 1)
+  const p0 = clean[0]
+  const pm = clean[m]
+  for (let k = 1; k < MORPH_N; k++) {
+    const s = k / MORPH_N
+    const d = s * total
+    let seg = 0
+    while (seg < m - 1 && cum[seg + 1] < d) seg++
+    const segLen = cum[seg + 1] - cum[seg]
+    const tau = segLen > 1e-6 ? (d - cum[seg]) / segLen : 0
+    const [bx, by] = evalSeg(clean[seg].x, clean[seg].y, clean[seg + 1].x, clean[seg + 1].y, tau, isTrunk && seg === 0)
+    const [ax, ay] = evalSeg(p0.x, p0.y, pm.x, pm.y, s, isTrunk)
+    dx[k] = bx - ax
+    dy[k] = by - ay
+  }
+  return { dx, dy }
 }
 
 /// Where each node of `next` comes from in `prev`, whose nodes are now at (curX, curY), and what of `prev` is left to fade.
@@ -281,20 +327,38 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
   const nextKey = new Map<string, number>()
   next.nodes.forEach((v, i) => nextKey.set(v.key, i))
   const morphEdges = new Map<number, MorphEdge>()
+  const isUp = prev.nodes.some((p) => p.y < -1) || next.nodes.some((v) => v.y < -1)
+  const prevRootIdx = soleRoot(prev)
   if (guide?.morphs) {
     for (const [childKey, spec] of guide.morphs) {
       const ci = nextKey.get(childKey)
       if (ci === undefined) continue
+      const v = next.nodes[ci]
+      const isRoot = v.parent < 0
       const p0 = spec.fromParent !== undefined ? byKey.get(spec.fromParent) : undefined
       const sIdx = spec.slideVia !== undefined ? nextKey.get(spec.slideVia) : undefined
-      const m0 = spec.via !== undefined ? byKey.get(spec.via) : undefined
-      if (p0 !== undefined || m0 !== undefined) {
+      const viaList = spec.via === undefined ? [] : Array.isArray(spec.via) ? spec.via : [spec.via]
+      const viaPts: { x: number; y: number }[] = []
+      for (const vk of viaList) {
+        const vi = byKey.get(vk)
+        if (vi !== undefined) viaPts.push({ x: curX[vi], y: curY[vi] })
+      }
+      if (isRoot) {
+        if (!isUp || !viaPts.length) continue
+        const rx = prevRootIdx >= 0 ? curX[prevRootIdx] : 0
+        const delta = chainDelta([{ x: rx - 16, y: 34 }, ...viaPts, { x: nx[ci], y: ny[ci] }], true)
+        if (delta) morphEdges.set(ci, { dx: delta.dx, dy: delta.dy })
+        continue
+      }
+      if (p0 !== undefined || viaPts.length > 0 || spec.via !== undefined) {
+        const startPt = p0 !== undefined ? { x: curX[p0], y: curY[p0] } : { x: nx[v.parent], y: ny[v.parent] }
+        const delta = viaPts.length ? chainDelta([startPt, ...viaPts, { x: nx[ci], y: ny[ci] }], false) : null
         morphEdges.set(ci, {
           p0x: p0 !== undefined ? curX[p0] : undefined,
           p0y: p0 !== undefined ? curY[p0] : undefined,
           slideIdx: sIdx,
-          mid0x: m0 !== undefined ? curX[m0] : undefined,
-          mid0y: m0 !== undefined ? curY[m0] : undefined,
+          dx: delta?.dx,
+          dy: delta?.dy,
         })
       }
     }
@@ -370,36 +434,51 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       const p = v.parent
       if (acts[i] && p >= 0 && p < i) anchor[i] = acts[p] ? anchor[p] : p
     })
-  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, morphNodes, acts, anchor, root: soleRoot(next) }
+  const climb = guide?.climb?.size
+    ? Int8Array.from(next.nodes, (v) => {
+        const c = guide.climb!.get(v.key)
+        return c === 'left' ? -1 : c === 'right' ? 1 : 0
+      })
+    : null
+  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, morphNodes, acts, anchor, climb, root: soleRoot(next) }
+}
+
+const smoothWin = (t: number, t0: number, t1: number) => {
+  const q = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)))
+  return q * q * (3 - 2 * q)
 }
 
 /// Every node's place `t` (0 to 1) of the way through the step, into (curX, curY).
 export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, curY: Float64Array) {
-  const { fromX, fromY, acts, anchor, root } = tw
+  const { fromX, fromY, acts, anchor, climb, root } = tw
   const nodes = next.nodes
   // Brisk, time-symmetric S-curve: immediate response + soft landing in BOTH forward (0->1) and reverse (1->0)
   const k = stepEase(t)
-  const ka = stepEase(actT(t))
+  const pt = actT(t)
+  const ka = stepEase(pt)
   /// how far the anchor moves against the still trunk, and how far the node moves from its anchor
-  const along = (from: ArrayLike<number>, to: (j: number) => number, i: number, a: number) => {
+  const along = (from: ArrayLike<number>, to: (j: number) => number, i: number, a: number, ownK: number) => {
     const drift = to(a) - from[a] - (root >= 0 ? to(root) - from[root] : 0)
     const own = to(i) - to(a) - (from[i] - from[a])
     // both ways at once on different clocks could turn the node back, so then it keeps the tree's clock
-    return drift * own < 0 ? k : ka
+    return drift * own < 0 ? k : ownK
   }
   for (let i = 0; i < nodes.length; i++) {
+    const c = climb ? climb[i] : 0
+    const ct = acts?.[i] ? pt : t
+    const ownKx = c === -1 ? smoothWin(ct, 0.22, 0.95) : c === 1 ? smoothWin(ct, 0.24, 0.96) : acts?.[i] ? ka : k
+    const ownKy = c === -1 ? stepEase(ct) : c === 1 ? smoothWin(ct, 0.0, 0.72) : acts?.[i] ? ka : k
     const a = acts?.[i] ? anchor[i] : -1
     if (a >= 0) {
       // where it sits from its anchor goes from old to new early; the anchor brings it along as the tree settles
-      const kx = along(fromX, (j) => nodes[j].x, i, a)
-      const ky = along(fromY, (j) => nodes[j].y, i, a)
+      const kx = along(fromX, (j) => nodes[j].x, i, a, ownKx)
+      const ky = along(fromY, (j) => nodes[j].y, i, a, ownKy)
       curX[i] = curX[a] + fromX[i] - fromX[a] + (nodes[i].x - nodes[a].x - fromX[i] + fromX[a]) * kx
       curY[i] = curY[a] + fromY[i] - fromY[a] + (nodes[i].y - nodes[a].y - fromY[i] + fromY[a]) * ky
       continue
     }
-    const ki = acts?.[i] ? ka : k
-    curX[i] = fromX[i] + (nodes[i].x - fromX[i]) * ki
-    curY[i] = fromY[i] + (nodes[i].y - fromY[i]) * ki
+    curX[i] = fromX[i] + (nodes[i].x - fromX[i]) * ownKx
+    curY[i] = fromY[i] + (nodes[i].y - fromY[i]) * ownKy
   }
 }
 

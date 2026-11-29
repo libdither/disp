@@ -9,7 +9,7 @@
   import { K_LEAF, K_STEM, K_FORK, K_APP, K_VAR, K_POD, K_LAM, type Scene, type VNode } from './layout.ts'
   import { R_K, R_S, R_F, RULE_GLYPH, type Id } from './store.ts'
   import type { Roles, RoleHit } from './roles.ts'
-  import { planTween, stillTween, nodesAt, ghostAt, fitCam, reachCam, trunkCam, pinAt, camAt, stepEase, actT, orient, yRange as yRangeOf, knockedOff, knockTime, fallAt, fallAlpha, fallLife, type Fall, type Ghost, type Tween, type Pin, type View } from './motion.ts'
+  import { MORPH_N, planTween, stillTween, nodesAt, ghostAt, fitCam, reachCam, trunkCam, pinAt, camAt, stepEase, actT, orient, yRange as yRangeOf, knockedOff, knockTime, fallAt, fallAlpha, fallLife, type Fall, type Ghost, type Tween, type Pin, type View } from './motion.ts'
 
   /// how the tree is drawn: bold is the original, the rest are calmer
   export type TreeLook = 'tree' | 'bold' | 'quiet' | 'garden' | 'moss' | 'ink'
@@ -881,11 +881,30 @@
     ctx.arc(cx + rx * 0.92, 28, 2.3, 0, Math.PI * 2)
     ctx.fill()
     ctx.globalAlpha = fade
-    // each root grows out of the ground (never rubber-stretching into the sky when a canopy child descends)
+    // each root grows out of the ground (morphing seamlessly through absorbed joints when a canopy child becomes the root)
     ctx.strokeStyle = C.bark
     ctx.globalAlpha = fade * 0.8
     ctx.lineWidth = 5
-    if (tr?.rootDescends && roots === 1) {
+    const rootMorph = tr && roots === 1 ? tw.morphEdges.get(root) : undefined
+    if (rootMorph?.dx && rootMorph.dy) {
+      const mk = stepEase(tw.acts?.[root] ? actT(u) : u)
+      const w0 = 1 - mk
+      const x0 = groundX - 16
+      const y0 = 34
+      const x1 = curX[root]
+      const y1 = curY[root]
+      const cy = y1 + 14
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      for (let step = 1; step <= MORPH_N; step++) {
+        const t = step / MORPH_N
+        const omt = 1 - t
+        const qx = omt * omt * x0 + 2 * omt * t * x0 + t * t * x1
+        const qy = omt * omt * y0 + 2 * omt * t * cy + t * t * y1
+        ctx.lineTo(qx + w0 * rootMorph.dx[step], qy + w0 * rootMorph.dy[step])
+      }
+      ctx.stroke()
+    } else if (tr?.rootDescends && roots === 1) {
       const gx = groundX
       ctx.beginPath()
       ctx.moveTo(gx - 16, 34)
@@ -1396,25 +1415,31 @@
     for (let i = 0; i < nodes.length; i++) inStep[i] = isNext(nodes[i]) || (nodes[i].parent >= 0 && inStep[nodes[i].parent]) ? 1 : 0
     const pen = look === 'ink' ? C.fg : C.edge
     const wobble = look === 'ink' ? 5 : 0
-    /// one edge, as the same gentle curve everywhere (morphed edges slide their base along the V-fork and/or unbend smoothly through an old joint)
+    /// one edge, as the same gentle curve everywhere (morphed edges slide their base along a V-fork and/or unbend smoothly from exact ridged `before` branches)
     const curve = (p: number, i: number) => {
       const m = inMotion ? tw.morphEdges.get(i) : undefined
-      const mk = m ? stepEase(u) : 1
+      const mk = m ? stepEase(tw.acts?.[i] ? actT(u) : u) : 1
       let x1 = curX[p]
       let y1 = curY[p]
       if (m?.p0x !== undefined && m?.p0y !== undefined) {
         if (m.slideIdx !== undefined) {
-          // Slide cleanly down the old arm to the shared fork joint `slideIdx`, then up the new arm (never floating in mid-air)
+          // Slide cleanly down the old curved arm to the shared fork joint `slideIdx`, then up the new curved arm (glued to the branch)
           const sx = curX[m.slideIdx]
           const sy = curY[m.slideIdx]
           if (mk <= 0.5) {
-            const q = mk * 2
-            x1 = m.p0x + (sx - m.p0x) * q
-            y1 = m.p0y + (sy - m.p0y) * q
+            const s = 1 - mk * 2
+            const oms = 1 - s
+            const scx = sx + (m.p0x - sx) * 0.5
+            const scy = sy + (m.p0y - sy) * 0.62
+            x1 = oms * oms * sx + 2 * oms * s * scx + s * s * m.p0x
+            y1 = oms * oms * sy + 2 * oms * s * scy + s * s * m.p0y
           } else {
-            const q = (mk - 0.5) * 2
-            x1 = sx + (curX[p] - sx) * q
-            y1 = sy + (curY[p] - sy) * q
+            const s = (mk - 0.5) * 2
+            const oms = 1 - s
+            const scx = sx + (curX[p] - sx) * 0.5
+            const scy = sy + (curY[p] - sy) * 0.62
+            x1 = oms * oms * sx + 2 * oms * s * scx + s * s * curX[p]
+            y1 = oms * oms * sy + 2 * oms * s * scy + s * s * curY[p]
           }
         } else {
           x1 = m.p0x + (curX[p] - m.p0x) * mk
@@ -1424,19 +1449,21 @@
       const x2 = curX[i]
       const y2 = curY[i]
       const j = wobble ? (tiltOf(nodes[i].key) / 0.61) * wobble : 0
+      const cx = x1 + (x2 - x1) * 0.5 + j
+      const cy = y1 + (y2 - y1) * 0.62 - j * 0.4
       ctx.moveTo(x1, y1)
-      if (m?.mid0x !== undefined && m?.mid0y !== undefined) {
-        // Interpolate the curve midpoint from the old joint (mid0) to the normal curve's midpoint, then solve the exact quadratic Bézier control point
-        const mx1 = x1 + (x2 - x1) * 0.5
-        const my1 = y1 + (y2 - y1) * 0.56
-        const mx = m.mid0x + (mx1 - m.mid0x) * mk
-        const my = m.mid0y + (my1 - m.mid0y) * mk
-        const cx = 2 * mx - 0.5 * (x1 + x2)
-        const cy = 2 * my - 0.5 * (y1 + y2)
-        ctx.quadraticCurveTo(cx + j, cy - j * 0.4, x2, y2)
+      if (m?.dx && m.dy) {
+        const w0 = 1 - mk
+        for (let step = 1; step <= MORPH_N; step++) {
+          const t = step / MORPH_N
+          const omt = 1 - t
+          const qx = omt * omt * x1 + 2 * omt * t * cx + t * t * x2
+          const qy = omt * omt * y1 + 2 * omt * t * cy + t * t * y2
+          ctx.lineTo(qx + w0 * m.dx[step], qy + w0 * m.dy[step])
+        }
         return
       }
-      ctx.quadraticCurveTo(x1 + (x2 - x1) * 0.5 + j, y1 + (y2 - y1) * 0.62 - j * 0.4, x2, y2)
+      ctx.quadraticCurveTo(cx, cy, x2, y2)
     }
     // garden tapers like a plant; moss keeps one width so both phases read the same
     const branchW = (p: number) => (look === 'moss' ? Math.max(lw, 2.4) : Math.max(lw, 6.5 * Math.pow(0.8, curY[p] / 54)))
@@ -1639,7 +1666,12 @@
       else if (n.kind === K_VAR) drawPill(0, 0, n.text ?? '', varColor(n.text ?? ''), k)
       else if (n.kind === K_LEAF) drawLeafAs(0, 0, tiltOf(n.key), leafColor(n.key), k)
       else if (n.kind === K_STEM || n.kind === K_FORK) drawJoint(0, 0, n.kind === K_FORK)
-      else if (n.kind === K_APP) drawApp(0, 0, { ...n, next: false }, false)
+      else if (n.kind === K_APP) {
+        const prevBloom = bloom
+        bloom = 1
+        drawApp(0, 0, n, k >= 0.38)
+        bloom = prevBloom
+      }
       else if (n.kind === K_POD && up) drawNamePod(0, 0, n.text ?? '', true)
       else if (n.kind === K_POD) {
         const text = n.text ?? ''
@@ -1970,7 +2002,10 @@
           if (!vis(x, y)) continue
           const oldNode = inMotion ? tw.morphNodes.get(i) : undefined
           if (oldNode) {
+            const prevBloom = bloom
+            bloom = 1
             drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, 1 - morphK, 1)
+            bloom = prevBloom
             drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK, 1)
           } else if (fresh[i] && inMotion) {
             drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha, freshScale)
@@ -1990,7 +2025,10 @@
       if (!isDimNode(i) && !(hasFresh && fresh[i] && !oldNode)) {
         if (oldNode) {
           // Smoothly cross-fade old node appearance into new appearance (e.g. S/F knot -> @ bud, redex badge -> waiting bud)
+          const prevBloom = bloom
+          bloom = 1
           drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, 1 - morphK, 1)
+          bloom = prevBloom
           drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK, 1)
         } else if (fresh[i] && inMotion) {
           drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha, freshScale)
