@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>spacetime wiring — multi-scale self-reconfiguring substrate simulator &amp; disp evaluator</title>
+<style>
+  :root {
+    --bg:#0b0e14; --elev:#121a26; --card:#162030; --fg:#d7e1ef; --muted:#8899b4; --faint:#556580;
+    --lin:#56c8ff; --cls:#3fdc8f; --hot:#ffd866; --loop:#b39cff; --drop:#ff6b6b; --heat:#ff9e64;
+    --border:#1e2a3d; --border-strong:#2d3f5c;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+    --body:system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:12.5px/1.45 var(--body); overflow:hidden; }
+  #app { display:grid; grid-template-columns:1fr 330px; grid-template-rows:auto 1fr auto; height:100%; }
+  @media (max-width: 960px) {
+    html, body { overflow:auto; height:auto; }
+    #app { grid-template-columns:1fr; grid-template-rows:auto 440px auto auto; height:auto; }
+  }
+  header {
+    grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+    padding:8px 12px; background:var(--elev); border-bottom:1px solid var(--border);
+  }
+  .grp { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .brand { font:700 13.5px var(--mono); color:var(--lin); letter-spacing:.02em; margin-right:6px; }
+  button, select, input[type=text] {
+    background:var(--card); color:var(--fg); border:1px solid var(--border-strong); border-radius:6px;
+    padding:4px 9px; font:11.5px var(--mono); cursor:pointer;
+  }
+  input[type=text] { cursor:text; }
+  button:hover { border-color:var(--lin); }
+  button.active { background:var(--lin); color:#071018; border-color:var(--lin); font-weight:700; }
+  button.on { border-color:var(--cls); color:var(--cls); }
+  main { grid-column:1; grid-row:2; position:relative; display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .subbar {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+    padding:6px 12px; background:rgba(18,26,38,.75); border-bottom:1px solid var(--border); font-size:11.5px;
+  }
+  #breadcrumbs { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+  .crumb { padding:2px 7px; font-size:11px; }
+  .crumb.cur { border-color:var(--lin); color:var(--lin); }
+  .sep { color:var(--faint); font-family:var(--mono); }
+  #cv-wrap { position:relative; flex:1; min-height:260px; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; }
+  aside {
+    grid-column:2; grid-row:2 / 4; overflow-y:auto; padding:10px 12px; background:var(--elev);
+    border-left:1px solid var(--border); display:flex; flex-direction:column; gap:10px;
+  }
+  h3 { margin:0 0 5px; font:700 10.5px var(--mono); text-transform:uppercase; letter-spacing:.07em; color:var(--muted); }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:9px 10px; }
+  .metrics { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .m { background:var(--elev); border:1px solid var(--border); border-radius:6px; padding:5px 7px; }
+  .mk { font:10px var(--mono); color:var(--faint); text-transform:uppercase; }
+  .mv { font:600 12px var(--mono); color:var(--fg); margin-top:1px; }
+  .box { border-radius:6px; padding:7px 9px; font-size:11.5px; background:var(--elev); border:1px solid var(--border); }
+  .box.ok { border-left:3px solid var(--cls); }
+  .box.bad { border-left:3px solid var(--drop); }
+  .box code { font-family:var(--mono); color:var(--hot); }
+  .sub { font-size:11px; color:var(--muted); margin-top:3px; }
+  .viol { font-size:11px; color:var(--drop); margin-top:3px; }
+  .ok-txt { color:var(--cls); font-size:11px; }
+  .dim { color:var(--muted); font-size:11px; }
+  .knobs { display:flex; flex-direction:column; gap:7px; }
+  .krow { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; }
+  .krow input[type=range] { width:120px; accent-color:var(--lin); }
+  .kval { font:11px var(--mono); color:var(--lin); min-width:52px; text-align:right; }
+  #cand-btns { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px; }
+  .dec { padding:5px 7px; margin-top:5px; border-radius:5px; background:var(--elev); border:1px solid var(--border); font-size:11px; }
+  .tag { display:inline-block; padding:1px 5px; border-radius:4px; font:600 9.5px var(--mono); text-transform:uppercase; margin-right:4px; }
+  .tag.reconfig { background:rgba(63,220,143,.18); color:var(--cls); }
+  .tag.freeze { background:rgba(86,200,255,.18); color:var(--lin); }
+  footer {
+    grid-column:1; grid-row:3; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+    padding:7px 12px; background:var(--elev); border-top:1px solid var(--border); font-size:11.5px;
+  }
+  @media (max-width: 960px) {
+    main { grid-column:1; grid-row:2; }
+    footer { grid-column:1; grid-row:3; }
+    aside { grid-column:1; grid-row:4; border-left:none; border-top:1px solid var(--border); }
+  }
+  #story { color:var(--muted); }
+  #io-readout { font:600 12px var(--mono); color:var(--hot); background:var(--card); border:1px solid var(--border-strong); border-radius:6px; padding:3px 9px; }
+  #tip {
+    position:fixed; z-index:20; display:none; pointer-events:none; max-width:260px;
+    padding:7px 9px; border-radius:8px; background:rgba(18,26,38,.96); border:1px solid var(--border-strong);
+    font:11px/1.45 var(--mono); color:var(--fg); white-space:pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="grp">
+      <span class="brand">spacetime-wiring</span>
+      <select id="sel-prog" title="Select program or disp tree-calculus evaluator"></select>
+      <select id="sel-chip" title="Target chip type restriction"></select>
+    </div>
+    <div class="grp">
+      <button id="btn-mode-circuit" class="active">Spatial Grid</button>
+      <button id="btn-mode-l0">L0 Noisy Gate</button>
+      <button id="btn-mode-tree">Disp Tree</button>
+    </div>
+    <div class="grp">
+      <button id="btn-play">⏸ Pause</button>
+      <button id="btn-step">Step →</button>
+      <button id="btn-flip" title="Reverse execution († adjoint on drop-free regions)">⇄ Flip (†)</button>
+      <button id="btn-reset">Reset</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="subbar" id="circuit-bar">
+      <div id="breadcrumbs"></div>
+      <div class="grp">
+        <button id="btn-expand">Collapse Seals</button>
+        <button id="btn-fault-add">+ Fault ×</button>
+        <button id="btn-fault-heal">Heal All</button>
+        <button id="btn-freeze" title="Apply staging law: run(⌈M⌉_sta, a) ≡ (⌈M⌉_sta, M(a))">Freeze sta</button>
+      </div>
+    </div>
+
+    <div class="subbar" id="l0-bar" style="display:none">
+      <span class="dim">Zoomed into 1 physical gate: N noisy parallel lanes + coupling/restoration + Landauer drop heat vent.</span>
+      <div class="grp">
+        <span class="dim">Thickness N:</span>
+        <button data-thick="1">1</button>
+        <button data-thick="3" class="on">3</button>
+        <button data-thick="5">5</button>
+        <button data-thick="7">7</button>
+      </div>
+    </div>
+
+    <div class="subbar" id="tree-bar" style="display:none">
+      <div class="grp">
+        <select id="sel-tree-ex"></select>
+        <input id="inp-tree-terms" type="text" style="width:240px" placeholder="ternary terms (space-separated)" />
+        <button id="btn-tree-run">Eval</button>
+      </div>
+      <span class="dim">Memo-free disp tree calculus (same engine as --evaluator=spacetime)</span>
+    </div>
+
+    <div id="cv-wrap"><canvas id="cv"></canvas></div>
+  </main>
+
+  <aside>
+    <div class="panel">
+      <h3>Physical Cost Ledger</h3>
+      <div class="metrics">
+        <div class="m"><div class="mk">Tick</div><div class="mv" id="m-tick">0</div></div>
+        <div class="m"><div class="mk">Latency</div><div class="mv" id="m-lat">0 ns</div></div>
+        <div class="m"><div class="mk">Area</div><div class="mv" id="m-area">0</div></div>
+        <div class="m"><div class="mk">Wire Hops</div><div class="mv" id="m-hops">0</div></div>
+        <div class="m"><div class="mk">Logic + Wire</div><div class="mv" id="m-lw">0 fJ</div></div>
+        <div class="m"><div class="mk">Heat (drop)</div><div class="mv" id="m-heat">0 fJ</div></div>
+        <div class="m"><div class="mk">Reconfig</div><div class="mv" id="m-reconf">0 fJ</div></div>
+        <div class="m"><div class="mk">Logical Err</div><div class="mv" id="m-err">0/0</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Seal Calibration &amp; Reversibility</h3>
+      <div id="seal-verdict" class="box ok"></div>
+      <div id="rev-status" style="margin-top:6px"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Chip Type-Restriction Check</h3>
+      <div id="chip-verdict" class="box ok"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Config-Rail Auto-Optimizer</h3>
+      <div id="cand-btns"></div>
+      <div class="krow" style="margin-bottom:5px">
+        <button id="btn-autoopt" class="on">Auto-Opt ✓</button>
+        <select id="sel-workload" title="Workload regime hint">
+          <option value="add">mode: standard</option>
+          <option value="const-b">mode: const-B</option>
+          <option value="high-noise">mode: high-noise</option>
+        </select>
+      </div>
+      <div id="opt-log"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Bottom Physics Knobs</h3>
+      <div class="knobs">
+        <div class="krow"><span>Supply Vdd</span><input id="rng-vdd" type="range" min="0.25" max="1.0" step="0.01" value="0.45" /><span class="kval" id="val-vdd">0.45 V</span></div>
+        <div class="krow"><span>Noise p</span><input id="rng-noise" type="range" min="0" max="25" step="1" value="3" /><span class="kval" id="val-noise">3%</span></div>
+        <div class="krow"><span>Adiab. Ramp</span><input id="rng-ramp" type="range" min="0.4" max="10" step="0.2" value="2.0" /><span class="kval" id="val-ramp">2.0 ns</span></div>
+        <div class="krow"><span>Tick Delay</span><input id="rng-speed" type="range" min="35" max="350" step="15" value="115" /><span class="kval">ms</span></div>
+        <div class="grp">
+          <button id="btn-adia">Adiabatic</button>
+          <button id="btn-mismatch">Vdd Faults</button>
+          <button data-thick="1">N=1</button>
+          <button data-thick="3" class="on">N=3</button>
+          <button data-thick="5">N=5</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <footer>
+    <div id="story">Click any dashed seal box (⊕) to zoom inside · click empty cells to inject hardware faults (×) · press F to flip (†).</div>
+    <div id="io-readout">—</div>
+  </footer>
+</div>
+<div id="tip"></div>
+<script src="app.js"></script>
+</body>
+</html>
