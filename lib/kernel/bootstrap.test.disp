@@ -22,5 +22,5 @@ test V.is_proved("Proved") = true
 
 // only the engine's plain helpers carry `:`; see the note at the top of engine.disp
 let EN := use "engine.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, List := List, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
-test tree_eq(EN.mk_has_tok, mk_has_tok) = true
+test tree_eq(EN.v_fork, v_fork) = true
 test EN.nat_mul(3, 4) = 12

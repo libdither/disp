@@ -66,7 +66,7 @@ test accepts(Type_0 -> Type_0, {_A} => Type_0) = false
 test accepts(Type_0 -> Type_1, {_A} => Type_0) = true
 test accepts(Type_0 -> Type_0, {_A} => 42) = false
 
-// ---- 6. Callable universes (`T(v) -> Bool`) & token-free invariant
+// ---- 6. Callable universes (`T(v) -> Bool`) & first-class type values
 test Type_0(Nat) = true
 test Type_0(Nat -> Nat) = true
 test Type_0(Type_0) = false
@@ -78,6 +78,6 @@ test Type_2(Type_1) = true
 test is_univ_val(Type_0) = true
 test is_univ_val(Type_1) = true
 test is_univ_val(Nat) = false
-test has_tok(Type_0) = false
-test has_tok(Type_1) = false
-test has_tok(TypeFam) = false
+test is_type_val(Type_0) = true
+test is_type_val(Type_1) = true
+test is_type_val(TypeFam) = true

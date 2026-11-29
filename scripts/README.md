@@ -16,5 +16,5 @@ One line per script. Every disp run here is memory-capped and timed; see `CLAUDE
 
 ## Elsewhere
 
-- `npm test` — the vitest harness over the `.disp` suites (`test:watch` for the watcher); `npm run disp <file>` runs one file through `src/run.ts`.
+- `npm test` — the vitest harness over the `.disp` suites (`test:watch` for the watcher, `npm run cache:warm` to refresh `.disp-test-cache/`); `npm run disp <file>` runs one file through `src/run.ts` (pass `--save-cache` to write a single-workload snapshot).
 - `npm run bench`, `bench:eval`, `bench:evaluators`, `bench:ic-net` — evaluator step and timing benchmarks under `bench/`.

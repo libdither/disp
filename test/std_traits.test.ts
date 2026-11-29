@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from
 import { join } from "node:path"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
@@ -30,6 +31,7 @@ describe("std traits, Type.method dispatch, and verified overlays", () => {
   beforeAll(() => {
     session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
       .createSession() as unknown as ScopedSession
+    loadMemoCache(session)
   })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {

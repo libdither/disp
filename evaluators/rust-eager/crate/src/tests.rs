@@ -134,6 +134,62 @@ fn scoped_reclamation() {
     assert_eq!(a.reduce(i, s, &mut b).ok().unwrap(), s, "I s = s over a survivor");
 }
 
+// Reused interior holes allocated during a LATER scope must also be reclaimed when that
+// scope closes (previously `top <= base` returned early, leaking every reused node).
+#[test]
+fn scoped_reclamation_reclaims_reused_holes() {
+    let mut a = Arena::new();
+    let k = a.stem(LEAF_ID);
+
+    // Scope 1: allocate interior garbage + a high-id survivor so interior holes populate `free_list`.
+    a.begin_scope();
+    let mut g = k;
+    for _ in 0..8 {
+        g = a.stem(g);
+    }
+    let survivor = a.fork(k, LEAF_ID);
+    let _ = g;
+    a.end_scope(&[survivor]);
+    let holes_after_1 = a.free_count();
+    let nodes_after_1 = a.node_count();
+    assert!(holes_after_1 >= 8, "scope 1 produced reusable interior holes");
+
+    // Scope 2: allocate inside those reused holes (no new push), then drop all of them.
+    a.begin_scope();
+    let r1 = a.fork(survivor, k);
+    let r2 = a.fork(r1, survivor);
+    let _r3 = a.stem(r2);
+    assert_eq!(a.node_count(), nodes_after_1, "scope 2 reused existing holes");
+    assert!(a.free_count() < holes_after_1);
+    a.end_scope(&[survivor]);
+    assert_eq!(a.free_count(), holes_after_1, "all dead reused holes returned to free_list");
+
+    // Scope 3 (nested): outer keeps a reused node, inner drops another reused node.
+    a.begin_scope();
+    let kept_outer = a.fork(survivor, survivor);
+    a.begin_scope();
+    let _drop_inner = a.stem(kept_outer);
+    a.end_scope(&[survivor, kept_outer]);
+    assert_eq!(a.free_count(), holes_after_1 - 1, "inner dead hole reclaimed; outer kept");
+    a.end_scope(&[survivor, kept_outer]);
+    assert_eq!(a.free_count(), holes_after_1 - 1, "outer kept reused survivor intact");
+    assert_eq!(a.fork(survivor, survivor), kept_outer, "re-mint hits surviving reused id");
+}
+
+#[test]
+fn costed_memo_filters_below_min_cost() {
+    let mut a = Arena::new();
+    a.memo.record_costs(100);
+    let not = build_not(&mut a);
+    let mut budget = 1_000_000i64;
+    let r = a.reduce(not, LEAF_ID, &mut budget).ok().unwrap();
+    assert!(a.interactions > 0 && a.interactions < 100);
+    assert_eq!(a.memo.iter().count(), 0, "cheap fact omitted from durable map");
+    let before = a.interactions;
+    assert_eq!(a.reduce(not, LEAF_ID, &mut budget).ok().unwrap(), r);
+    assert_eq!(a.interactions, before, "cheap fact still hits bounded fast cache");
+}
+
 // Eager and lazy must agree on NF (confluence).
 #[test]
 fn eager_lazy_agree() {
@@ -163,7 +219,7 @@ fn snapshot_cold_equivalent_steps() {
     // cold: `S not not false` = (not false)(not false); `not false` is a nested fact,
     // computed fresh once inside the outer S fact, then live-hit.
     let mut a = Arena::new();
-    a.memo.record_costs();
+    a.memo.record_costs(0);
     let not = build_not(&mut a);
     let s_not_not = {
         let sn = a.stem(not);
