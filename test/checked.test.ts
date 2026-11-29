@@ -100,4 +100,46 @@ describe("kernel check_module rejections", () => {
 rec twice : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(twice(nat_pred(n)))) }`))
       .toThrow(/failing entry: twice \(/)
   }, 120000)
+
+  it("first-class data declarations check enums, parameterized, recursive, and higher-order ADTs", () => {
+    const good = `
+data Color := Red | Green | Blue
+data Option(A : Type) := None | Some(val : A)
+data BinTree(A : Type) := Tip | Branch(left : BinTree(A), val : A, right : BinTree(A))
+data Box := MkBox(fn : Nat -> Nat)
+
+is_red : Color -> Bool := {c} => Color_elim(c, true, false, false)
+unwrap_or : {o : Option(Nat), d : Nat} -> Nat :=> Option_elim(o, d, {v} => v)
+rec tree_size : {tr : BinTree(Nat)} -> Nat :=>
+  if let Branch l _v r = tr { succ((nat_add : Nat -> Nat -> Nat)(tree_size(l), tree_size(r))) }
+  else { 0 }
+rec tree_map : {f : Nat -> Nat, tr : BinTree(Nat)} -> BinTree(Nat) :=>
+  if let Branch l v r = tr { Branch(tree_map(f, l), f(v), tree_map(f, r)) }
+  else { Tip }
+apply_box : {b : Box, x : Nat} -> Nat :=> Box_elim(b, {fn} => fn(x))`
+    expect(load(good)).not.toThrow()
+
+    const badCtor = `
+data Color := Red | Green | Blue
+bad_c : Color := pair("Purple", t)`
+    expect(load(badCtor)).toThrow(/failing entry: bad_c \(unknown constructor "Purple"\)/)
+
+    const badPayload = `
+data Option(A : Type) := None | Some(val : A)
+bad_o : Option(Nat) := Some(false)`
+    expect(load(badPayload)).toThrow(/failing entry: bad_o \(/)
+  }, 120000)
+
+  it("inline (e : T) ascription compiles to as(T, e) and diagnostics format why trees human-readably", () => {
+    const dbl = `rec dbl : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }`
+    expect(load(`${dbl}\nquad : Nat -> Nat := {n} => (dbl : Nat -> Nat)((dbl : Nat -> Nat)(n))`)).not.toThrow()
+    expect(load(`bad : Nat -> Nat := {n} => ({m} => pair(m, m) : Nat -> Nat)(n)`))
+      .toThrow(/failing entry: bad \(value rejected: pair\(/)
+    expect(load(`bad_u : Type_0 := Type_0`))
+      .toThrow(/failing entry: bad_u \(universe level too high \(got Type_1, expected <= Type_0\)\)/)
+    expect(load(`bad_eq : Eq(1, 0) := t`))
+      .toThrow(/failing entry: bad_eq \(not equal: 1 != 0\)/)
+    expect(load(`bad_the : The(Nat, 3) := 2`))
+      .toThrow(/failing entry: bad_the \(value mismatch: got 2, expected 3\)/)
+  }, 120000)
 })

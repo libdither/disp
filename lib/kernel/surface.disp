@@ -60,6 +60,7 @@ ForallFam := forall_fam_t
 ForallK := forall_k
 Implicit := erased_forall
 Data := data_t
+ADT := adt_t
 AffinePi := affine_pi
 AffineFn := affine_fn
 LinearPi := linear_pi

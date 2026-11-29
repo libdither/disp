@@ -46,6 +46,163 @@ data_t :: {p : Tree} -> Tree :=> mk_type_v(p, data_chk, data_asm)
 
 UnitT :: Tree := data_t(is_leaf)
 
+/// First-class algebraic data type `adt_t(ctors_fn)` with pre-proved covering cases (zero `derive_cases`):
+/// `ctors_fn(Self)` returns `[pair("Ctor1", [T1, ...]), ...]` using `match`/`if let`'s `pair(tag, payload)` layout.
+let rec adt_each_v := {cs_v, fl, f} =>
+	if (v_is_leaf(cs_v)) { done(fl) }
+	else { and_then(f(v_fst(cs_v), fl), {fl2} => adt_each_v(v_snd(cs_v), fl2, f)) }
+let rec adt_has_fields := {cs_v} =>
+	if (v_is_leaf(cs_v)) { false }
+	else if (not(v_is_leaf(v_snd(v_fst(cs_v))))) { true }
+	else { adt_has_fields(v_snd(cs_v)) }
+let rec adt_check_fields := {tys_v, E, fuel, next, payload, k} =>
+	if (v_is_leaf(tys_v)) { check_of(UnitT)(E, fuel, next, payload, k) }
+	else {
+		let T1 := v_fst(tys_v)
+		let rest := v_snd(tys_v)
+		if (v_is_leaf(rest)) { check_of_v(T1)(E, fuel, next, payload, k) }
+		else {
+			E.kit.run(E, fuel, next, m_start(v_conc(is_fork), payload), {E0, fl0, nx0, isf} =>
+				if (isf == v_true) {
+					E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), payload), {E1, fl1, nx1, hd} =>
+						check_of_v(T1)(E1, fl1, nx1, hd, {E2, fl2, nx2, _ok1} =>
+							E2.kit.run(E2, fl2, nx2, m_start(v_conc(pair_snd), payload), {E3, fl3, nx3, tl} =>
+								adt_check_fields(rest, E3, fl3, nx3, tl, k))))
+				}
+				else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, payload))) })
+		}
+	}
+let rec adt_match_ctor := {cs_v, tag, payload, E, fuel, next, k} =>
+	if (v_is_leaf(cs_v)) { pair("Fault", pair("Unknown constructor", val_to_raw(E.kit.deep_res(E, tag)))) }
+	else {
+		let c := v_fst(cs_v)
+		if (E.eq(E, tag, v_fst(c)) == "True") { adt_check_fields(v_snd(c), E, fuel, next, payload, k) }
+		else { adt_match_ctor(v_snd(cs_v), tag, payload, E, fuel, next, k) }
+	}
+let rec adt_build_shape := {tys_v, next, E} =>
+	if (v_is_leaf(tys_v)) { pair(v_leaf, pair(next, E)) }
+	else {
+		let T1 := v_fst(tys_v)
+		let rest := v_snd(tys_v)
+		let h := E.kit.fresh(pair("af", next))
+		let E1 := ev_add_arg_ty(assume_of_v(T1)(h, "None", E), h, T1)
+		if (v_is_leaf(rest)) { pair(h, pair(succ(next), E1)) }
+		else {
+			let sub := adt_build_shape(rest, succ(next), E1)
+			pair(v_fork(h, sub.fst), sub.snd)
+		}
+	}
+let rec adt_find_ctor := {cs_v, tag_v} =>
+	if (v_is_leaf(cs_v)) { nothing }
+	else if (v_fst(v_fst(cs_v)) == tag_v) { found(v_snd(v_fst(cs_v))) }
+	else { adt_find_ctor(v_snd(cs_v), tag_v) }
+let rec adt_refute_fields := {tys_v, p_v, E} =>
+	if (v_is_leaf(tys_v)) { if (v_is_leaf(p_v)) { found(pair(v_leaf, E)) } else { nothing } }
+	else {
+		let T1 := v_fst(tys_v)
+		let rest := v_snd(tys_v)
+		if (v_is_leaf(rest)) {
+			let h := E.kit.fresh(pair("arf", p_v))
+			found(pair(h, assume_of_v(T1)(h, pair("Some", p_v), E)))
+		}
+		else if (v_is_fork(p_v)) {
+			let h := E.kit.fresh(pair("arf", v_fst(p_v)))
+			let E1 := assume_of_v(T1)(h, pair("Some", v_fst(p_v)), E)
+			let sub := adt_refute_fields(rest, v_snd(p_v), E1)
+			if (is_found(sub)) { found(pair(v_fork(h, sub.snd.fst), sub.snd.snd)) } else { nothing }
+		}
+		else { nothing }
+	}
+let rec adt_dispatch := {req} => {
+	let mode := req.fst
+	let ctors_fn_v := req.snd
+	let chk_fn := {d} => adt_dispatch(pair("chk", d))
+	let asm_fn := {d} => adt_dispatch(pair("asm", d))
+	let fns_v := v_conc(pair(chk_fn, asm_fn))
+	let self_v := v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(ctors_fn_v, fns_v))))
+	let get_ctors := {E, fuel, next, cont} =>
+		if (is_conc(ctors_fn_v)) {
+			let self_raw := mk_type_v(conc_val(ctors_fn_v), chk_fn, asm_fn)
+			cont(E, fuel, next, v_conc(conc_val(ctors_fn_v)(self_raw)))
+		}
+		else {
+			E.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(E, true), t), "None"), fuel, next, m_start(ctors_fn_v, self_v), {E1, fl1, nx1, cs_v} => {
+				let E_s := if (is_leaf(ev_ext(E1))) { ev_set_meta(E1, E.meta) } else { ev_set_ext(ev_set_meta(E1, E.meta), ev_ext(E1)) }
+				cont(E_s, fl1, nx1, cs_v)
+			})
+		}
+	if (mode == "chk") {
+		{E_in, fuel, next, v, k} => {
+			let E := ev_set_rec(E_in, "None")
+			if (E.has_tag(E, pair("ADT", ctors_fn_v), v)) { k(E, fuel, next, v) }
+			else {
+				E.kit.run(E, fuel, next, m_start(v_conc(is_fork), v), {E0, fl0, nx0, isf} =>
+					if (isf == v_true) {
+						E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), v), {E1, fl1, nx1, tag} =>
+							E1.kit.run(E1, fl1, nx1, m_start(v_conc(pair_snd), v), {E2, fl2, nx2, payload} =>
+								get_ctors(E2, fl2, nx2, {E3, fl3, nx3, cs_v} =>
+									adt_match_ctor(cs_v, tag, payload, E3, fl3, nx3, {E4, fl4, nx4, _ok} => k(E4, fl4, nx4, v)))))
+					}
+					else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, v))) })
+			}
+		}
+	}
+	else {
+		{u, backing, E} =>
+			if (backing == "None") {
+				let split_adt := {self, fuel, next, cont} =>
+					get_ctors(self, fuel, next, {E0, fl0, nx0, cs_v} => {
+						let rec_d := adt_has_fields(cs_v)
+						if (rec_d && (is_zero(ev_depth(E0)))) { "Out of depth" }
+						else {
+							let E_d := if (rec_d) { ev_deeper(E0) } else { E0 }
+							adt_each_v(cs_v, fl0, {c, fl} => {
+								let built := adt_build_shape(v_snd(c), nx0, E_d)
+								let shape := v_fork(v_fst(c), built.fst)
+								let nx1 := built.snd.fst
+								let E1 := with_subst(u, shape, built.snd.snd)
+								cont(E1, fl, nx1, shape)
+							})
+						}
+					})
+				let lz0 := E.lazy
+				let prev_tri := if (is_leaf(E.on_tri)) { E.kit.base_tri } else { E.on_tri }
+				let prev_tag := E.has_tag
+				ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit,
+					{self, fuel, next, f, x, stack, k} =>
+						if (x == u) { split_adt(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, machine_run(f, sh, stack), k)) }
+						else { prev_tri(self, fuel, next, f, x, stack, k) },
+					E.on_tok, E.on_tf,
+					{self, fuel, next, v, b, x, rest, k} =>
+						if (self.kit.res(self, v) == u) { split_adt(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, m_ret(sh, cons(fr_s(b, x), rest)), k)) }
+						else if (is_leaf(lz0)) { self.kit.run(self, fuel, next, machine_run(b, x, cons(fr_res(v), rest)), k) }
+						else { lz0(self, fuel, next, v, b, x, rest, k) },
+					E.eq,
+					{self, t0, v} =>
+						if ((self.kit.res(self, v) == u) && (t0 == pair("ADT", ctors_fn_v))) { true }
+						else { prev_tag(self, t0, v) })
+			}
+			else {
+				let c_v := backing.snd
+				if ((v_is_fork(c_v)) && (is_conc(ctors_fn_v))) {
+					let self_raw := mk_type_v(conc_val(ctors_fn_v), chk_fn, asm_fn)
+					let cs_v := v_conc(conc_val(ctors_fn_v)(self_raw))
+					let hit := adt_find_ctor(cs_v, v_fst(c_v))
+					if (is_found(hit)) {
+						let rf := adt_refute_fields(hit.snd, v_snd(c_v), E)
+						if (is_found(rf)) { with_subst(u, v_fork(v_fst(c_v), rf.snd.fst), rf.snd.snd) }
+						else { prune_ev(E) }
+					}
+					else { prune_ev(E) }
+				}
+				else { prune_ev(E) }
+			}
+	}
+}
+let adt_chk := {d} => adt_dispatch(pair("chk", d))
+let adt_asm := {d} => adt_dispatch(pair("asm", d))
+adt_t :: {ctors_fn : Tree} -> Tree :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
+
 let rec peel_call := {v, args} =>
 	if (is_v_call(v)) { peel_call(v.snd.fst, cons(v.snd.snd, args)) }
 	else { pair(v, args) }
@@ -283,16 +440,23 @@ let the_chk := {at_v, E, fuel, next, v, k} => {
 	let target_v := v_snd(at_v)
 	check_of_v(A_v)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
 		let r := E1.eq(E1, v1, target_v)
-		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair(val_to_raw(E1.kit.deep_res(E1, v1)), val_to_raw(E1.kit.deep_res(E1, target_v)))) }
+		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair("Value mismatch", pair(val_to_raw(E1.kit.deep_res(E1, v1)), val_to_raw(E1.kit.deep_res(E1, target_v))))) }
 	})
 }
 let the_asm := {at_v, u, backing, E} => {
 	let A_v := v_fst(at_v)
 	let target_v := v_snd(at_v)
-	if (backing == "None") { with_eq(u, target_v, assume_of_v(A_v)(u, "None", E)) }
+	if (backing == "None") {
+		let E0 := assume_of_v(A_v)(u, "None", E)
+		let rt := E0.kit.deep_res(E0, target_v)
+		if (not(v_occurs(u, rt))) { with_subst(u, rt, E0) }
+		else { with_eq(u, target_v, E0) }
+	}
 	else { if (backing.snd == target_v) { assume_of_v(A_v)(u, backing, E) } else { prune_ev(E) } }
 }
 the_t :: {A : Tree, target : Tree} -> Tree :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
+let the_t_v := {A_v, target_v} =>
+	v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(v_fork(A_v, target_v), v_conc(pair(the_chk, the_asm))))))
 
 /// Propositional equality type `eq_t(a, b)` (inhabited by `t` when `a == b`)
 let eq_chk := {ab_v, E, fuel, next, v, k} => {
@@ -300,7 +464,7 @@ let eq_chk := {ab_v, E, fuel, next, v, k} => {
 	let b_v := v_snd(ab_v)
 	check_of(UnitT)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
 		let r := E1.eq(E1, a_v, b_v)
-		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair(val_to_raw(E1.kit.deep_res(E1, a_v)), val_to_raw(E1.kit.deep_res(E1, b_v)))) }
+		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair("Not equal", pair(val_to_raw(E1.kit.deep_res(E1, a_v)), val_to_raw(E1.kit.deep_res(E1, b_v))))) }
 	})
 }
 let eq_asm := {ab_v, u, backing, E} => {
@@ -559,20 +723,48 @@ let bounded_pi_chk := {afb_v, E, fuel, next, f, k} => {
 	let A_v := v_fst(afb_v)
 	let fam_v := v_fst(v_snd(afb_v))
 	let bound_v := v_snd(v_snd(afb_v))
-	E.kit.quantify(E, fuel, next, A_v, "NoRec", f, {E1, fl0, nx0, arg, _b, k_in} =>
-		E1.kit.run(E1, fl0, nx0, m_start(bound_v, arg), {E_b, fl_b, nx_b, lim_v} =>
-			if (not(is_conc(lim_v))) { "Step bound not concrete" }
-			else {
-				let E_bnd := ev_set_cap(E_b, pair("Cap", conc_val(lim_v)))
-				E_bnd.kit.run(E_bnd, fl_b, nx_b, m_start(f, arg), {E2, fl1, nx1, r} => {
-					let E_uncap := ev_set_cap(E2, ev_cap(E_b))
-					E_uncap.kit.run(E_uncap, fl1, nx1, m_start(fam_v, arg), {E3, fl2, nx2, B_v} =>
-						check_of_v(B_v)(E3, fl2, nx2, r, k_in))
-				})
-			}), k)
+	if (E.has_tag(E, pair("BoundedPi", afb_v), f)) { k(E, fuel, next, f) }
+	else {
+		E.kit.quantify(E, fuel, next, A_v, "NoRec", f, {E1, fl0, nx0, arg, _b, k_in} =>
+			E1.kit.run(E1, fl0, nx0, m_start(bound_v, arg), {E_b, fl_b, nx_b, lim_v} =>
+				if (not(is_conc(lim_v))) { "Step bound not concrete" }
+				else {
+					let E_bnd := ev_set_cap(E_b, pair("Cap", conc_val(lim_v)))
+					E_bnd.kit.run(E_bnd, fl_b, nx_b, m_start(f, arg), {E2, fl1, nx1, r} => {
+						let E_uncap := ev_set_cap(E2, ev_cap(E_b))
+						E_uncap.kit.run(E_uncap, fl1, nx1, m_start(fam_v, arg), {E3, fl2, nx2, B_v} =>
+							check_of_v(B_v)(E3, fl2, nx2, r, k_in))
+					})
+				}), k)
+	}
 }
-let bounded_pi_asm := {afb_v, g, backing, E} =>
-	assume_of_v(pi_t_v(v_fst(afb_v), v_fst(v_snd(afb_v))))(g, backing, E)
+let bounded_pi_asm := {afb_v, g, backing, E} => {
+	let A_v := v_fst(afb_v)
+	let fam_v := v_fst(v_snd(afb_v))
+	let bound_v := v_snd(v_snd(afb_v))
+	let E0 := assume_of_v(pi_t_v(A_v, fam_v))(g, backing, E)
+	if (not(backing == "None")) { E0 }
+	else {
+		ev_on_tag({prev_tag} => {self, t0, v} =>
+			if ((self.kit.res(self, v) == g) && (t0 == pair("BoundedPi", afb_v))) { true }
+			else { prev_tag(self, t0, v) },
+		ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+			if ((f == g) && (is_fork(ev_cap(self)))) {
+				let cap := ev_cap(self)
+				self.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(self, true), t), "None"), fuel, next, m_start(bound_v, x), {E_b, fl_b, nx_b, lim_v} =>
+					if (not(is_conc(lim_v))) { "Step bound not concrete" }
+					else {
+						let need := conc_val(lim_v)
+						if (not(nat_le(need, cap.snd))) { "Step cap exceeded" }
+						else {
+							let E_deb := ev_set_cap(self, pair("Cap", nat_sub(cap.snd, need)))
+							prev_tok(E_deb, fl_b, nx_b, f, x, stack, k)
+						}
+					})
+			}
+			else { prev_tok(self, fuel, next, f, x, stack, k) }, E0))
+	}
+}
 bounded_pi :: {A : Tree, fam : Tree, bound : Tree} -> Tree :=>
 	mk_type_v_at(type_level(A), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
 bounded_t :: {A : Tree, B : Tree, bound : Tree} -> Tree :=> bounded_pi(A, {_x} => B, bound)
@@ -584,12 +776,60 @@ pair_t :: {A : Tree, B : Tree} -> Tree :=> sigma_t(A, {_x} => B)
 
 /// Implicitly polymorphic (erased type variable) former: checks `f` at `F(X)` without passing `X` at runtime
 let erased_chk := {F_v, E, fuel, next, f, k} => {
-	let X := abs_t(pair("Abs", next))
-	if (is_conc(F_v)) { check_of_v(v_conc(conc_val(F_v)(X)))(E, fuel, succ(next), f, k) }
+	if (E.has_tag(E, pair("Erased", F_v), f)) { k(E, fuel, next, f) }
 	else {
-		E.kit.run(E, fuel, succ(next), m_start(F_v, v_conc(X)), {E1, fl1, nx1, B_v} =>
-			check_of_v(B_v)(E1, fl1, nx1, f, k))
+		let X := abs_t(pair("Abs", next))
+		if (is_conc(F_v)) { check_of_v(v_conc(conc_val(F_v)(X)))(E, fuel, succ(next), f, k) }
+		else {
+			E.kit.run(E, fuel, succ(next), m_start(F_v, v_conc(X)), {E1, fl1, nx1, B_v} =>
+				check_of_v(B_v)(E1, fl1, nx1, f, k))
+		}
 	}
 }
-let erased_asm := {_F_v, _g, _backing, E} => E
+let erased_asm := {F_v, g, backing, E} =>
+	if (not(backing == "None")) {
+		let ok := is_yes(erased_chk(F_v, mk_check_base(drive_type), refute_pred_fuel, 0, backing.snd, {_E, fl, _nx, _r} => done(fl)))
+		if (ok) { with_subst(g, backing.snd, E) } else { prune_ev(E) }
+	}
+	else {
+		ev_on_tag({prev_tag} => {self, t0, v} =>
+			if ((self.kit.res(self, v) == g) && (t0 == pair("Erased", F_v))) { true }
+			else { prev_tag(self, t0, v) },
+		ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
+			if (x == g) { pair("Fault", "Inspects callback") }
+			else { prev_tri(self, fuel, next, f, x, stack, k) },
+		ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+			if (f == g) {
+				let try_inst := {T_v} => {
+					let gi := self.kit.fresh(pair("einst", pair(g, next)))
+					let run_inst := {E_s, fl_i, nx_i, B_v} => {
+						let E1 := assume_of_v(B_v)(gi, "None", E_s)
+						E1.kit.run(E1, fl_i, nx_i, machine_run(gi, x, stack), k)
+					}
+					if ((is_conc(F_v)) && (is_conc(T_v))) {
+						run_inst(self, fuel, succ(next), v_conc(conc_val(F_v)(conc_val(T_v))))
+					}
+					else {
+						self.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(self, true), t), "None"), fuel, succ(next), m_start(F_v, T_v), {E2, fl2, nx2, B_v} => {
+							let E_s := if (is_leaf(ev_ext(E2))) { ev_set_meta(E2, self.meta) } else { ev_set_ext(ev_set_meta(E2, self.meta), ev_ext(E2)) }
+							run_inst(E_s, fl2, nx2, B_v)
+						})
+					}
+				}
+				let rx := self.kit.res(self, x)
+				let a_opt := lookup(ev_arg_tys(self), rx)
+				if (is_found(a_opt)) {
+					let T_x := a_opt.snd
+					let ans1 := try_inst(T_x)
+					if (is_yes(ans1)) { ans1 }
+					else if ((is_type_v(T_x)) && ((is_conc(v_snd(v_snd(v_snd(v_snd(T_x)))))) && (conc_val(v_snd(v_snd(v_snd(v_snd(T_x))))).fst == list_chk))) {
+						try_inst(v_fst(v_snd(v_snd(v_snd(T_x)))))
+					}
+					else { ans1 }
+				}
+				else if (is_conc(x)) { try_inst(v_conc(the_t(AnyT, conc_val(x)))) }
+				else { try_inst(the_t_v(v_conc(AnyT), x)) }
+			}
+			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)))
+	}
 erased_forall :: {F : Tree} -> Tree :=> mk_type_v_at(1, F, erased_chk, erased_asm)
