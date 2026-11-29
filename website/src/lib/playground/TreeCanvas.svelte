@@ -26,10 +26,23 @@
     frameMs: () => number
   }
 
+  export interface ScrubState {
+    before: Scene
+    after: Scene
+    /// 0 = before, 1 = after
+    t: number
+    /// nominal duration in ms, used for knocked-off variable gravity timing
+    ms?: number
+  }
+
   interface Props {
     scene: Scene | null
     /// tween length for the next scene change; 0 snaps
     animMs?: number
+    /// play the step's forward guide in reverse (after -> before)
+    animReverse?: boolean
+    /// continuous scrub override for the animation dev viewer
+    scrub?: ScrubState | null
     /// labels the editor's cursor is on: their pods glow
     glow?: string | null
     /// removed nodes fade out between scenes instead of vanishing
@@ -50,7 +63,7 @@
     onRoleClick?: (r: RoleHit) => void
     api?: (a: CanvasApi) => void
   }
-  let { scene, animMs = 0, glow = null, falling = false, varColor = () => '#1971c2', look = 'bold', steady = false, onHover, onClick, roles = null, roleFocus = null, onRoleHover, onRoleClick, api }: Props = $props()
+  let { scene, animMs = 0, animReverse = false, scrub = null, glow = null, falling = false, varColor = () => '#1971c2', look = 'bold', steady = false, onHover, onClick, roles = null, roleFocus = null, onRoleHover, onRoleClick, api }: Props = $props()
 
   let host: HTMLDivElement
   let cv: HTMLCanvasElement
@@ -65,6 +78,10 @@
   let follow = true
 
   let shown: Scene | null = null
+  /// while reversing or scrubbing, the oriented `after` scene that `tw` interpolates; null at rest or forward
+  let tweenScene: Scene | null = null
+  let tweenReverse = false
+  let tweenU = 1
   let curX = new Float64Array(0)
   let curY = new Float64Array(0)
   /// the step being drawn: where each node starts, and what fades out (see motion.ts)
@@ -73,6 +90,10 @@
   let ghosts: Ghost[] = []
   /// knocked-off variables lying on the ground after their step, fading
   let falls: { n: VNode; f: Fall; t: number; scale: number; parent: number; turns: boolean }[] = []
+  /// deterministic knocked-off falls for reverse & scrub playback (evaluated from tweenU instead of wall clock)
+  let scrubKnocked: { n: VNode; f: Fall; parent: number; turns: boolean }[] = []
+  let scrubDurMs = 460
+  let scrubCache: { before: Scene; after: Scene; up: boolean; falling: boolean; beforeO: Scene; afterO: Scene; tw: Tween; knocked: typeof scrubKnocked } | null = null
   /// how far the fruit being drawn has rolled, in radians
   let spin = 0
   /// films slow every animation down by this, to look at it frame by frame
@@ -298,6 +319,32 @@
     target.y = py > h * 0.2 && py < h * 0.75 && target.k === cam.k ? cam.y : up ? h * 0.55 - cy * target.k : Math.min(pad, h * 0.45 - cy * target.k)
   }
 
+  function computeKnocked(tween: Tween, after: Scene): typeof scrubKnocked {
+    if (!tween.ghosts.some((g) => g.hit >= 0)) return []
+    const kx = new Float64Array(after.nodes.length)
+    const ky = new Float64Array(after.nodes.length)
+    nodesAt(tween, after, knockTime(tween), kx, ky)
+    const ko = knockedOff(tween, kx, ky, up)
+    const of = new Map<number, number>()
+    return ko.map(({ ghost, fall }, idx) => {
+      const g = tween.ghosts[ghost]
+      of.set(ghost, idx)
+      return { n: g.n, f: fall, parent: of.get(g.parent) ?? -1, turns: ko.length === 1 }
+    })
+  }
+
+  function settleTo(s: Scene) {
+    tweenScene = null
+    tweenReverse = false
+    scrubKnocked = []
+    ghosts = []
+    tw = stillTween(s)
+    fresh = tw.fresh
+    curX = Float64Array.from(s.nodes, (v) => v.x)
+    curY = Float64Array.from(s.nodes, (v) => v.y)
+    tweenU = 1
+  }
+
   function setScene(next: Scene | null) {
     if (next) next = orient(next, up)
     const prev = shown
@@ -307,6 +354,9 @@
     hover = null
     hoverId = -1
     if (!next) {
+      tweenScene = null
+      tweenReverse = false
+      scrubKnocked = []
       requestDraw()
       return
     }
@@ -315,12 +365,48 @@
     // a variable still falling when the next step starts lands where it was going
     launch()
     ghosts = []
+    scrubKnocked = []
+    tweenScene = null
+    tweenReverse = false
     if (!tween) falls = []
+    if (tween && prev && animReverse) {
+      // Play the exact forward transition (next=before -> prev=after) in reverse (u: 1 -> 0)
+      const fwdAfter: Scene = { ...prev, guide: next.guide }
+      const beforeX = Float64Array.from(next.nodes, (v) => v.x)
+      const beforeY = Float64Array.from(next.nodes, (v) => v.y)
+      tw = planTween(next, fwdAfter, beforeX, beforeY, falling)
+      tweenScene = fwdAfter
+      tweenReverse = true
+      fresh = tw.fresh
+      ghosts = tw.ghosts
+      scrubKnocked = computeKnocked(tw, fwdAfter)
+      scrubDurMs = animMs
+      dur = animMs * animScale()
+      t0 = performance.now()
+      tweenU = 1
+      curX = new Float64Array(fwdAfter.nodes.length)
+      curY = new Float64Array(fwdAfter.nodes.length)
+      nodesAt(tw, fwdAfter, 1, curX, curY)
+      pin = null
+      if (follow) {
+        const v = view()
+        const whole = reachCam(v, next)
+        const held = whole ? null : !steady ? trunkCam(v, target, prev, next) : null
+        if (whole || held) {
+          Object.assign(target, whole ?? held)
+          pin = pinAt(target, cam, fwdAfter)
+        } else if (steady) steadyTarget(next)
+        else fitTarget(next)
+      }
+      requestDraw()
+      return
+    }
     tw = tween && prev ? planTween(prev, next, curX, curY, falling) : stillTween(next)
     fresh = tw.fresh
     ghosts = tw.ghosts
     dur = tween ? animMs * animScale() : 0
     t0 = performance.now()
+    tweenU = tween ? 0 : 1
     curX = Float64Array.from(tw.fromX)
     curY = Float64Array.from(tw.fromY)
     pin = null
@@ -335,6 +421,60 @@
       } else if (steady && tween) steadyTarget(next)
       else fitTarget(next)
       if (!tween) Object.assign(cam, target)
+    }
+    requestDraw()
+  }
+
+  function applyScrub(sc: ScrubState) {
+    const t = Math.max(0, Math.min(1, sc.t))
+    const samePair =
+      scrubCache &&
+      scrubCache.before === sc.before &&
+      scrubCache.after === sc.after &&
+      scrubCache.up === up &&
+      scrubCache.falling === falling
+    if (!samePair) {
+      const beforeO = orient(sc.before, up)
+      const afterO = orient(sc.after, up)
+      const bx = Float64Array.from(beforeO.nodes, (v) => v.x)
+      const by = Float64Array.from(beforeO.nodes, (v) => v.y)
+      const planned = planTween(beforeO, afterO, bx, by, falling)
+      const knocked = computeKnocked(planned, afterO)
+      scrubCache = { before: sc.before, after: sc.after, up, falling, beforeO, afterO, tw: planned, knocked }
+      if (follow) {
+        const v = view()
+        const whole = reachCam(v, afterO)
+        if (whole) Object.assign(target, whole)
+        else fitTarget(afterO)
+        Object.assign(cam, target)
+      }
+    }
+    const c = scrubCache!
+    dur = 0
+    falls = []
+    pin = null
+    if (t <= 0) {
+      shown = c.beforeO
+      settleTo(c.beforeO)
+    } else if (t >= 1) {
+      shown = c.afterO
+      settleTo(c.afterO)
+    } else {
+      shown = c.afterO
+      tweenScene = c.afterO
+      tweenReverse = false
+      tw = c.tw
+      fresh = tw.fresh
+      ghosts = tw.ghosts
+      scrubKnocked = c.knocked
+      scrubDurMs = sc.ms ?? 460
+      tweenU = t
+      curX = new Float64Array(c.afterO.nodes.length)
+      curY = new Float64Array(c.afterO.nodes.length)
+      nodesAt(tw, c.afterO, t, curX, curY)
+      if (hover) onHover?.(null)
+      hover = null
+      hoverId = -1
     }
     requestDraw()
   }
@@ -384,13 +524,16 @@
     lastFrame = now
     let again = false
     if (shown) {
-      const nodes = shown.nodes
+      const active = tweenScene ?? shown
+      const nodes = active.nodes
       if (dur > 0) {
-        const t = Math.min(1, (now - t0) / dur)
-        nodesAt(tw, shown, t, curX, curY)
-        if (t >= knockTime(tw)) launch()
+        const rawT = Math.min(1, (now - t0) / dur)
+        const u = tweenReverse ? 1 - rawT : rawT
+        tweenU = u
+        nodesAt(tw, active, u, curX, curY)
+        if (!tweenReverse && u >= knockTime(tw)) launch()
         if (follow && pin) {
-          Object.assign(cam, camAt(pin, t, curX, curY))
+          Object.assign(cam, camAt(pin, rawT, curX, curY))
         } else if (follow && steady) again = glide(dt) || again
         else if (follow) {
           // the view fits where the nodes are right now, so nothing leaves it and it lands when they do;
@@ -413,18 +556,22 @@
             top1 = Math.min(top1, nodes[i].y)
             bottom1 = Math.max(bottom1, nodes[i].y)
           }
-          const [yt, yb] = yRange(shown)
-          fitTarget(shown, lo - (lo1 - shown.minX), hi + (shown.maxX - hi1), top + (yt - top1), bottom + (yb - bottom1))
+          const [yt, yb] = yRange(active)
+          fitTarget(active, lo - (lo1 - active.minX), hi + (active.maxX - hi1), top + (yt - top1), bottom + (yb - bottom1))
           Object.assign(cam, target)
-          if (t >= 1) fitTarget(shown)
+          if (rawT >= 1) fitTarget(shown)
         }
-        if (t < 1) again = true
-        else dur = 0
+        if (rawT < 1) again = true
+        else {
+          dur = 0
+          if (tweenReverse) settleTo(shown)
+          else tweenU = 1
+        }
       } else if (follow && reduced?.matches) Object.assign(cam, target)
       else if (follow) again = glide(dt) || again
     }
-    if (ghosts.length > 0 && dur === 0) {
-      launch()
+    if (ghosts.length > 0 && dur === 0 && !scrub) {
+      if (!tweenReverse) launch()
       ghosts = []
     }
     if (falls.length) {
@@ -1131,11 +1278,15 @@
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    if (!shown) return
+    const active = tweenScene ?? shown
+    if (!active) return
     const k = cam.k
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cam.x, dpr * cam.y)
-    const nodes = shown.nodes
-    bloom = dur > 0 ? Math.max(0, Math.min(1, ((performance.now() - t0) / dur - 0.55) / 0.45)) : 1
+    const nodes = active.nodes
+    const inMotion = dur > 0 || (scrub != null && scrub.t > 0 && scrub.t < 1)
+    const u = inMotion ? tweenU : 1
+    const detKnock = tweenReverse || scrub != null
+    bloom = inMotion ? Math.max(0, Math.min(1, (u - 0.55) / 0.45)) : 1
     const minWX = (-40 - cam.x) / k
     const maxWX = (w + 40 - cam.x) / k
     const minWY = (-40 - cam.y) / k
@@ -1193,14 +1344,14 @@
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     // an edge to a new node comes in late, once its ends are nearly in place, so it never cuts across the old picture
-    const late = dur > 0 ? Math.max(0, (ease(Math.min(1, (performance.now() - t0) / dur)) - 0.4) / 0.6) : 1
+    const late = inMotion ? Math.max(0, (ease(u) - 0.4) / 0.6) : 1
     const edgeA = (p: number, i: number) => (fresh[i] || fresh[p] ? late : 1)
     const keyAt = new Map<string, number>()
     if (roles) for (let i = 0; i < nodes.length; i++) keyAt.set(nodes[i].key, i)
     /// the drawn node for a key; a part folded to its name keeps what happens inside it to itself
     const nodeOf = (key: string) => keyAt.get(key) ?? -1
     const roleA = (input: string) => (roleFocus && roleFocus !== input ? 0.15 : 1)
-    if (up) drawGround(shown)
+    if (up) drawGround(active)
     // what someone opened by hand sits on a soft halo, so they can see what they uncovered (its tag folds it back)
     if (nodes.some((n) => n.opened)) {
       ctx.strokeStyle = C.g2
@@ -1350,9 +1501,10 @@
         ctx.fillText(text.length > 28 ? text.slice(0, 27) + '…' : text, 0, 0.5)
       }
     }
-    if (ghosts.length > 0 && dur > 0) {
-      const all = Math.min(1, (performance.now() - t0) / dur)
+    if (ghosts.length > 0 && inMotion) {
+      const all = u
       const p = tw.acts ? actT(all) : all
+      const knocked = detKnock && all >= knockTime(tw)
       const at = ghosts.map((_, j) => ghostAt(tw, j, all, curX, curY, up))
       ctx.strokeStyle = planty || up ? bark : pen
       ctx.lineWidth = planty || up ? 2.4 : lw
@@ -1360,7 +1512,7 @@
         if (g.parent < 0) return
         // what falls away lets go of its parent at once, so no line trails after it
         // an edge goes as soon as either end does
-        if (g.hit >= 0 && (g.launched || ghosts[g.parent].hit < 0)) return
+        if (g.hit >= 0 && (g.launched || knocked || ghosts[g.parent].hit < 0)) return
         const a = Math.min(at[j].a, at[g.parent].a)
         ctx.globalAlpha = fade * (g.drop && !ghosts[g.parent].drop ? Math.min(a, Math.max(0, 1 - p / 0.25)) : a) * 0.7
         ctx.beginPath()
@@ -1370,7 +1522,7 @@
       })
       ghosts.forEach((g, j) => {
         const { x, y, a, scale } = at[j]
-        if (g.launched || !vis(x, y)) return
+        if (g.launched || (knocked && g.hit >= 0) || !vis(x, y)) return
         ctx.save()
         fade = a
         ctx.globalAlpha = fade
@@ -1380,6 +1532,39 @@
         ctx.restore()
         fade = 1
       })
+      if (knocked && scrubKnocked.length) {
+        const secs = Math.max(0, (all - knockTime(tw)) * (scrubDurMs / 1000))
+        const root = nodes.findIndex((n) => n.parent < 0)
+        const ox = root >= 0 ? curX[root] : 0
+        const oy = root >= 0 ? curY[root] : 0
+        const kat = scrubKnocked.map((b) => {
+          const pos = fallAt(b.f, secs)
+          return { ...pos, x: pos.x + ox, y: pos.y + oy, a: fallAlpha(b.f, secs) }
+        })
+        ctx.strokeStyle = planty || up ? bark : pen
+        ctx.lineWidth = planty || up ? 2.4 : lw
+        scrubKnocked.forEach((b, j) => {
+          if (b.parent < 0 || kat[j].a <= 0) return
+          ctx.globalAlpha = kat[j].a * 0.7
+          ctx.beginPath()
+          ctx.moveTo(kat[b.parent].x, kat[b.parent].y)
+          ctx.lineTo(kat[j].x, kat[j].y)
+          ctx.stroke()
+        })
+        scrubKnocked.forEach((b, j) => {
+          const pos = kat[j]
+          if (pos.a <= 0 || !vis(pos.x, pos.y)) return
+          ctx.save()
+          fade = pos.a
+          ctx.globalAlpha = fade
+          ctx.translate(pos.x, pos.y)
+          spin = b.turns ? pos.angle : 0
+          shape(b.n)
+          spin = 0
+          ctx.restore()
+          fade = 1
+        })
+      }
       ctx.globalAlpha = 1
     }
     if (falls.length) {
@@ -1469,7 +1654,7 @@
       const y = curY[i]
       if (!vis(x, y)) continue
       const hot = n.id === hoverId
-      fade = fresh[i] && dur > 0 ? Math.max(0.15, ease(Math.min(1, (performance.now() - t0) / dur))) : 1
+      fade = fresh[i] && inMotion ? (detKnock ? ease(u) : Math.max(0.15, ease(u))) : 1
       if (flow?.dropArm?.has(i)) fade *= 0.48
       ctx.globalAlpha = fade
       if (n.diff && n.kind !== K_STEM && n.kind !== K_FORK) {
@@ -1743,12 +1928,12 @@
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i]
         if (!n.tag || !vis(curX[i], curY[i])) continue
-        fade = fresh[i] && dur > 0 ? Math.max(0.15, ease(Math.min(1, (performance.now() - t0) / dur))) : 1
+        fade = fresh[i] && inMotion ? (detKnock ? ease(u) : Math.max(0.15, ease(u))) : 1
         drawTag(i, curX[i], curY[i], n.tag, n === hover && hoverTag, n.tagKind)
       }
       fade = 1
     }
-    for (const t of shown.titles) {
+    for (const t of active.titles) {
       ctx.fillStyle = t.bad ? C.err : C.muted
       ctx.font = "600 12px 'Inter Variable', sans-serif"
       ctx.fillText(t.text, t.x, up ? 62 : -28)
@@ -1944,7 +2129,8 @@
         requestDraw()
       }
     })
-    setScene(scene)
+    if (scrub) applyScrub(scrub)
+    else setScene(scene)
     return () => {
       ro.disconnect()
       cancelAnimationFrame(raf)
@@ -1952,8 +2138,16 @@
   })
 
   $effect(() => {
+    const sc = scrub
     const next = scene
-    if (ctx) untrack(() => setScene(next))
+    if (!ctx) return
+    untrack(() => {
+      if (sc) applyScrub(sc)
+      else {
+        scrubCache = null
+        setScene(next)
+      }
+    })
   })
   $effect(() => {
     void glow
@@ -1974,8 +2168,10 @@
     untrack(() => {
       if (flip && ctx) {
         shown = null
+        scrubCache = null
         follow = true
-        setScene(scene)
+        if (scrub) applyScrub(scrub)
+        else setScene(scene)
       } else requestDraw()
     })
   })
