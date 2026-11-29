@@ -67,7 +67,7 @@ let x := t   // trailing comments work too
   [Identifier],  [`[A-Za-z_][A-Za-z0-9_']*`, excluding keywords and the bare leaf `t`], [`foo_bar`, `x'`, `_priv`],
   [Leaf],        [`t` (not followed by an identifier char) or `△`],       [`t`, `△`],
   [String],      [`"..."` (no escape sequences). A `use` argument, or a term: a string literal is the `List` of its codepoint `Nat`s (so `"A"` ≡ `[65]`), giving a deterministic, distinct tree per spelling — used as record/coproduct field-name tags.], [`"lib/foo.disp"`, `"respond"`],
-  [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `:`  `:=`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{x : A} -> B`],
+  [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `==`  `!=`  `&&`  `||`  `:`  `::`  `:=`  `:=>`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{x : A} -> B`],
 )
 
 A `t` adjacent to identifier characters is lexed as part of the identifier
@@ -253,7 +253,9 @@ sumVariant ::= IDENT (\":\" (slotList | expr))?
 slotList   ::= \"[\" (expr (COMMA expr)* COMMA?)? \"]\"
 typedField ::= IDENT (\":\" expr)? (\":=\" expr)?
 stmt       ::= let | bind | equation | \"open\" expr
-bind       ::= IDENT \"<-\" expr",
+let        ::= \"let\" (IDENT (\":\" expr)? | tuplePat) \":=\" expr
+bind       ::= (IDENT | tuplePat) \"<-\" expr
+tuplePat   ::= \"(\" IDENT \",\" IDENT (\",\" IDENT)* \")\"   // right-nested pair destructuring (\"_\" skips)",
   "(f(x) : Nat)                    // parenthesized ascription
 { x := t; y := t(t) }           // recValue (2 exported fields)
 { let h := t; x := h }         // recValue (1 exported field, 1 private let)
@@ -272,15 +274,19 @@ body that contains any `name := expr` field is a `recValue`; one with
 only `let`/`bind`/equation/`open` statements and a trailing expression
 is a `block`; one with only `let`/equation/`open` statements and no
 trailing expression is an empty `recValue`. (The braced classifier keys
-on structure: a leading `let` followed by an identifier, a depth-0 `:=`,
-a leading `IDENT <-`, or a depth-0 bare `=` each mark a recValue/block
-body — none of these can occur in binder or recType content.) The
-`bind` member `x <- e` is monadic sequencing: the block desugars it to
-`eff_bind e ({x} => rest)` (`eff_bind` resolves in the ambient scope,
-like `prod` for `match`), interleaving with lexical `let`s in member
-order; a block with a `bind` requires a trailing expression, and `bind`
-members are rejected in record literals and (for now) in blocks that
-also carry equation/`open` members. `let` keeps meaning naming — the
+on structure: a leading `let` followed by an identifier or tuple pattern,
+a depth-0 `:=`, a leading `IDENT <-` or `(a, b, ...) <-`, or a depth-0 bare
+`=` each mark a recValue/block body — none of these can occur in binder or
+recType content.) Both braced `let` and `bind` accept a right-nested pair
+pattern `(a, b, ...)`: `let (a, b, c) := e` binds a fresh temporary to `e`
+followed by `let a := tmp.fst`, `let b := tmp.snd.fst`, `let c := tmp.snd.snd`
+(and `_` skips a slot); `(a, b) <- e` binds the temporary via `eff_bind` and
+projects the slots the same way. The `bind` member `x <- e` is monadic
+sequencing: the block desugars it to `eff_bind e ({x} => rest)` (`eff_bind`
+resolves in the ambient scope, like `prod` for `match`), interleaving with
+lexical `let`s in member order; a block with a `bind` requires a trailing
+expression, and `bind` members are rejected in record literals and (for now)
+in blocks that also carry equation/`open` members. `let` keeps meaning naming — the
 arrow declares sequencing intent, so effects-as-values stays intact
 (the value-directed alternative has two pinned holes; see
 `archive/live-kernel/tests/effect_syntax_proto.test.disp`). A `braced` followed by an
@@ -421,14 +427,20 @@ parser accepts today.
 
 - `atom` projection `.`: highest, left-associative.
 - `app`: an atom with an optional brace call; calls `f(a)` are postfix, tight as `.`.
-- Infix tier (`==`, `&&`, `||`): looser than `app`, tighter than the `->`
-  suffix, NON-associative — chaining is a parse error, parenthesize. A fixed,
-  closed set of pure sugar: `a == b` desugars to the application `tree_eq a b`
-  (scope-bound name, identical tree to the spelled-out call); `a && b` /
-  `a || b` desugar through the `if` node — `if a { b } else { false }` /
-  `if a { true } else { b }` — so they short-circuit exactly as `if` does
-  (deferred when a branch mentions a local; the strict named forms remain
-  `and`/`or`). Not available in an unparenthesized `if` condition head.
+- Infix tiers (looser than `app`, tighter than the `->` suffix):
+  - Comparison (`==`, `!=`): tightest infix tier, NON-associative — chaining
+    `a == b == c` or `a != b == c` is a parse error, parenthesize. `a == b`
+    desugars to `tree_eq(a, b)`; `a != b` desugars to
+    `if (tree_eq(a, b)) { false } else { true }`.
+  - Conjunction (`&&`): looser than `==`/`!=`, right-associative
+    (`a && b && c` parses as `a && (b && c)`). Desugars through `if` —
+    `if a { b } else { false }` — so it short-circuits.
+  - Disjunction (`||`): looser than `&&`, right-associative
+    (`a || b || c` parses as `a || (b || c)`). Desugars through `if` —
+    `if a { true } else { b }` — so it short-circuits.
+  Together `a == b && c != d || e` parses as `((a == b) && (c != d)) || e`.
+  The strict named forms remain `and`/`or`. Infix operators are not available
+  in an unparenthesized `if` condition head (`if (a && b) { ... }`).
 - The `->` suffix in `expr` and the `binder` form: right-associative.
   `a -> b -> c` parses as `a -> (b -> c)`.
 - The binder body (after either arrow) is a full `expr`, so

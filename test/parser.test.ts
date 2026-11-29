@@ -565,9 +565,24 @@ describe("parse: items", () => {
     expect(or.value).toEqual({ tag: "if", cond: v("a"), thenBody: v("true"), elseBody: v("b") })
   })
 
-  it("infix operators are non-associative", () => {
+  it("comparison operators (==, !=) are non-associative, while && and || associate with ==/!= > && > ||", () => {
     expect(() => parseItems("x := a == b == c")).toThrow(/non-associative/)
-    expect(() => parseItems("x := a == b && c")).toThrow(/non-associative/)
+    expect(() => parseItems("x := a != b == c")).toThrow(/non-associative/)
+    const neq = parseItems("x := a != b")[0]
+    if (neq.tag !== "field") throw new Error("shape")
+    expect(neq.value).toEqual({ tag: "if", cond: ap(ap(v("@sugar:tree_eq"), v("a")), v("b")), thenBody: v("false"), elseBody: v("true") })
+    const chain = parseItems("x := a == b && c != d || e")[0]
+    if (chain.tag !== "field") throw new Error("shape")
+    expect((chain.value as any).tag).toBe("if")
+    expect((chain.value as any).elseBody).toEqual(v("e"))
+  })
+
+  it("tuple destructuring in let and <- blocks", () => {
+    const e1 = parseExpr(`{ let (a, b, c) := p; a }`)
+    expect(e1.tag).toBe("app")
+    const e2 = parseExpr(`{ (hd, tl) <- split(p); hd }`)
+    expect(e2.tag).toBe("app")
+    expect((e2 as any).f.f).toEqual(v("@sugar:eff_bind"))
   })
 
   it("infix in an equation lhs coexists with the bare = item separator", () => {
