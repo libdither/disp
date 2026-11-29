@@ -68,8 +68,8 @@ test accepts(NN, is_zero) = false
 test accepts(fn_t(Nat, NN), bad_later) = false
 test accepts(fn_t(Nat, Bit), is_zero) = true
 test accepts(NN, quad) = false
-test why([pair(dbl_n, NN)], NN, quad) = yes
-test why([pair(dup, NN)], NN, quad) = "A lemma does not check"
+test accepts(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))) = true
+test accepts(NN, {n} => as(NN, dup)(as(NN, dup)(n))) = false
 
 // ---- 3. order-2/3 safety WITHOUT Seal op + token forgery blocked
 test accepts(H, {g} => g(2)) = true
@@ -102,7 +102,7 @@ test accepts(fn_t(Nat, Empty), bot) = false
 test accepts(partial_fn(Nat, Empty), bot) = true
 skips := {n, g} => n(is_leaf(bot(g)))
 test accepts(fn_t(Nat, fn_t(Nat, Bit)), skips) = false
-test why([pair(bot, partial_fn(Nat, Empty))], fn_t(Nat, fn_t(Nat, Bit)), skips).fst = "Fault"
+test why(fn_t(Nat, fn_t(Nat, Bit)), {n, g} => n(is_leaf(as(partial_fn(Nat, Empty), bot)(g)))).fst = "Fault"
 test is_found(refute_at(fn_t(Nat, fn_t(Nat, Bit)), skips, 256)) = true
 test accepts(fn_lazy_t(Empty, Nat), pair(t, t(t))) = false
 test is_found(refute_at(fn_lazy_t(Empty, Nat), pair(t, t(t)), 64)) = true
@@ -262,7 +262,7 @@ test accepts(fn_t(LyingNat, Nat), {s} => dup(s)) = false
 test accepts(pi_t(Nat, {n} => fn_t(eq_t(n, succ(n)), eq_t(n, succ(n)))), {_n, _e} => t) = true
 bad_rec := fix({r, n} => if (is_zero(n)) { 0 } else { r(t(t)) })
 test accepts(NN, bad_rec) = false
-test why([pair(is_zero, fn_t(Nat, Bit))], quot_fn(Nat, parity, Bit), {q} => is_zero(q)) == yes = false
+test why(quot_fn(Nat, parity, Bit), {q} => as(fn_t(Nat, Bit), is_zero)(q)) == yes = false
 
 // 9g. Right-to-left lexicographic termination, Scott-induction for `PartialFn` only, unforgeable certs, concrete `Nat` fast-path
 rtl_step := fix({r, x, k} => if (is_zero(k)) { x } else { r(succ(x), nat_pred(k)) })
@@ -279,14 +279,14 @@ ho_self := {alg} => fix({r, x} => alg(r, x))
 test accepts(partial_fn(fn_t(partial_fn(Nat, Nat), fn_t(Nat, Nat)), partial_fn(Nat, Nat)), ho_self) = true
 test accepts(fn_t(fn_t(fn_t(Nat, Nat), fn_t(Nat, Nat)), fn_t(Nat, Nat)), ho_self) = false
 
-// Unforgeable certificates (`certify`, `cert_pick`, `check_certified`)
-good_cert := certify(check_depth, check_fuel, "all", [], [pair("dbl", pair(NN, dbl_n))])
-test is_cert(good_cert) = true
-test is_cert(pair("Cert", [])) = false
-test check_certified(check_depth, check_fuel, "fix", [good_cert], [pair("quad", pair(NN, {n} => dbl_n(dbl_n(n))))]) = true
-test check_certified(check_depth, check_fuel, "fix", [pair("Cert", [pair("fake", pair(dup, NN))])], [pair("bad", pair(NN, dup))]) == true = false
-test is_cert(cert_pick(good_cert, ["dbl"])) = true
-test is_cert(cert_pick(pair("Cert", []), ["dbl"])) = false
+// Soundness of `as`: runtime identity, rejects lying ascriptions, rejects self/mutual recursive `as` loops
+test as(NN, dbl_n)(5) = 10
+test accepts(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))) = true
+test accepts(NN, {n} => as(NN, dup)(n)) = false
+test accepts(fn_t(Nat, Empty), fix({r, n} => as(fn_t(Nat, Empty), r)(n))) = false
+test accepts(fn_t(Nat, fn_t(Nat, Empty)), fix({r, tag, n} => if (is_zero(tag)) { as(fn_t(Nat, Empty), r(1))(n) } else { as(fn_t(Nat, Empty), r(0))(n) })) = false
+test check_all(check_depth, check_fuel, [pair("dbl", pair(NN, dbl_n)), pair("quad", pair(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))))]) = true
+test check_all(check_depth, check_fuel, [pair("bad", pair(NN, {n} => as(NN, dup)(n)))]) == true = false
 
 // Concrete `data_t` fast-path handles large concrete Peano numerals instantly
 test accepts(fn_t(Nat, Nat), {_n} => 64) = true

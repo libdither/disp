@@ -176,14 +176,14 @@ dbl_g := { new := dbl_shift; proof := {n} => if (is_zero(n)) { t } else { t } }
 `)).toThrow(/rejected by its guard/)
   }, 120000)
 
-  it("fn_equiv_guard rejects forged (uncertified) certs and buggy list rewrites", () => {
+  it("fn_equiv_guard rejects lying `as` ascriptions and buggy list rewrites", () => {
     const setup = P + `guard(fn_equiv_guard(List(Tree))) my_rev : List(Tree) -> List(Tree) := reverse\n`
     expect(() => run(setup + `my_rev := { new := {xs} => xs; proof := {_xs} => t }\n`))
       .toThrow(/rejected by its guard/)
-    // Attempting to inject an uncertified lemma pair in `certs` is rejected by `unwrap_certs`.
+    // Attempting to inject an unproved lemma via `as(...)` is rejected because `as` checks its body.
     expect(() => run(setup + `
-fake_cert := [pair("lie", pair({xs} => t, {xs : List(Tree)} -> Eq(xs, reverse(xs))))]
-my_rev := { new := {xs} => xs; proof := {_xs} => t; certs := fake_cert }
+lie_pf := {xs} => as({xs : List(Tree)} -> Eq(xs, reverse(xs)), {_xs} => t)(xs)
+my_rev := { new := {xs} => xs; proof := lie_pf }
 `)).toThrow(/rejected by its guard/)
   }, 120000)
 

@@ -159,5 +159,5 @@ let FastOptMonad := use "traits/monad.disp" {
 }
 test FastOptMonad.map(Some(5), succ) = Some(6)
 test FastOptMonad.traverse([1, 2, 3], {n} => n.checked_sub(1)) = Some([0, 1, 2])
-test FastOptMonad.ap_verified = true
-test FastOptMonad.tr_verified = true
+test FastOptMonad.ap(Some(succ), Some(5)) = Some(6)
+test FastOptMonad.sequence([Some(1), Some(2)]) = Some([1, 2])

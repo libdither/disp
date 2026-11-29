@@ -17,13 +17,11 @@ Nat.add := { new := nat_add_fast; proof := pf_nat_add }
 let nat_dbl_fast : Nat -> Nat := fix({go, n} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k))), n))
 let rec pf_add_succ_r := {a, b} =>
 	if (is_zero(a)) { t } else { pf_add_succ_r(nat_pred(a), b) }
-let add_succ_r_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("add_succ_r", pair({a : Nat} -> {b : Nat} -> Eq(nat_add_old(a, succ(b)), succ(nat_add_old(a, b))), pf_add_succ_r))
-])
+let T_add_succ_r := {a : Nat} -> {b : Nat} -> Eq(nat_add_old(a, succ(b)), succ(nat_add_old(a, b)))
 let rec pf_nat_dbl := {n} =>
 	if (is_zero(n)) { t }
-	else { seq(pf_nat_dbl(nat_pred(n)), pf_add_succ_r(nat_pred(n), nat_pred(n))) }
-Nat.dbl := { new := nat_dbl_fast; proof := pf_nat_dbl; certs := [add_succ_r_cert] }
+	else { seq(pf_nat_dbl(nat_pred(n)), as(T_add_succ_r, pf_add_succ_r)(nat_pred(n), nat_pred(n))) }
+Nat.dbl := { new := nat_dbl_fast; proof := pf_nat_dbl }
 
 // Single-triage saturating subtraction (1 triage per arg per step instead of 3)
 let nat_sat_sub_fast : Nat -> Nat -> Nat := fix({go, a, b} =>
