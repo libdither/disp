@@ -87,6 +87,8 @@ export interface Tween {
   anchor: Int32Array
   /// -1 (left) or +1 (right) for binder-split nodes that climb straight up the trunk first and peel apart at the fork
   climb: Int8Array | null
+  /// true on binder-knock steps (`eta`, `id`): hold the tree still and intact until `{x}` impacts `x`, then unbend/settle
+  waitKnock: boolean
   /// the new scene's root when it has just one, which the camera holds still; -1 otherwise
   root: number
 }
@@ -197,7 +199,7 @@ export function reachOf(scenes: Iterable<Scene>): Scene['reach'] {
 /// No motion: every node starts where it ends.
 export function stillTween(next: Scene): Tween {
   const n = next.nodes.length
-  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), morphNodes: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), climb: null, root: soleRoot(next) }
+  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), morphNodes: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), climb: null, waitKnock: false, root: soleRoot(next) }
 }
 
 const evalQuad = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, s: number): [number, number] => {
@@ -440,7 +442,8 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
         return c === 'left' ? -1 : c === 'right' ? 1 : 0
       })
     : null
-  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, morphNodes, acts, anchor, climb, root: soleRoot(next) }
+  const waitKnock = ghosts.some((g) => g.aim >= 0)
+  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, morphNodes, acts, anchor, climb, waitKnock, root: soleRoot(next) }
 }
 
 const smoothWin = (t: number, t0: number, t1: number) => {
@@ -448,14 +451,27 @@ const smoothWin = (t: number, t0: number, t1: number) => {
   return q * q * (3 - 2 * q)
 }
 
+/// Normalized [0, 1] clock for node/branch motion (holds at 0 until impact on binder-knock steps).
+export const morphClock = (tw: Tween, i: number, u: number) => {
+  if (tw.waitKnock) {
+    if (tw.acts?.[i]) return Math.max(0, (actT(u) - HIT) / (1 - HIT))
+    const kt = knockTime(tw)
+    return Math.max(0, (u - kt) / (1 - kt))
+  }
+  return tw.acts?.[i] ? actT(u) : u
+}
+
 /// Every node's place `t` (0 to 1) of the way through the step, into (curX, curY).
 export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, curY: Float64Array) {
-  const { fromX, fromY, acts, anchor, climb, root } = tw
+  const { fromX, fromY, acts, anchor, climb, waitKnock, root } = tw
   const nodes = next.nodes
   // Brisk, time-symmetric S-curve: immediate response + soft landing in BOTH forward (0->1) and reverse (1->0)
-  const k = stepEase(t)
+  const kt = knockTime(tw)
+  const treeT = waitKnock ? Math.max(0, (t - kt) / (1 - kt)) : t
+  const k = stepEase(treeT)
   const pt = actT(t)
-  const ka = stepEase(pt)
+  const actClock = waitKnock ? Math.max(0, (pt - HIT) / (1 - HIT)) : pt
+  const ka = stepEase(actClock)
   /// how far the anchor moves against the still trunk, and how far the node moves from its anchor
   const along = (from: ArrayLike<number>, to: (j: number) => number, i: number, a: number, ownK: number) => {
     const drift = to(a) - from[a] - (root >= 0 ? to(root) - from[root] : 0)
@@ -465,7 +481,7 @@ export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, c
   }
   for (let i = 0; i < nodes.length; i++) {
     const c = climb ? climb[i] : 0
-    const ct = acts?.[i] ? pt : t
+    const ct = acts?.[i] ? actClock : treeT
     const ownKx = c === -1 ? smoothWin(ct, 0.22, 0.95) : c === 1 ? smoothWin(ct, 0.24, 0.96) : acts?.[i] ? ka : k
     const ownKy = c === -1 ? stepEase(ct) : c === 1 ? smoothWin(ct, 0.0, 0.72) : acts?.[i] ? ka : k
     const a = acts?.[i] ? anchor[i] : -1
@@ -535,8 +551,8 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y
-  // what merges into a new node stays visible until it gets there; absorbed joints dissolve gently along their unbending branch
-  const a = g.absorb ? Math.max(0, 1 - p / 0.28) : g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
+  // what merges into a new node stays visible until it gets there; absorbed joints hold solid until impact on knock steps, then dissolve smoothly
+  const a = g.absorb ? (tw.waitKnock ? Math.max(0, 1 - after / 0.35) : Math.max(0, 1 - p / 0.28)) : g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
   return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
 }
 

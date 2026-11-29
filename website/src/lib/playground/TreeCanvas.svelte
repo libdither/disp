@@ -9,7 +9,7 @@
   import { K_LEAF, K_STEM, K_FORK, K_APP, K_VAR, K_POD, K_LAM, type Scene, type VNode } from './layout.ts'
   import { R_K, R_S, R_F, RULE_GLYPH, type Id } from './store.ts'
   import type { Roles, RoleHit } from './roles.ts'
-  import { MORPH_N, planTween, stillTween, nodesAt, ghostAt, fitCam, reachCam, trunkCam, pinAt, camAt, stepEase, actT, orient, yRange as yRangeOf, knockedOff, knockTime, fallAt, fallAlpha, fallLife, type Fall, type Ghost, type Tween, type Pin, type View } from './motion.ts'
+  import { MORPH_N, morphClock, planTween, stillTween, nodesAt, ghostAt, fitCam, reachCam, trunkCam, pinAt, camAt, stepEase, actT, orient, yRange as yRangeOf, knockedOff, knockTime, fallAt, fallAlpha, fallLife, type Fall, type Ghost, type Tween, type Pin, type View } from './motion.ts'
 
   /// how the tree is drawn: bold is the original, the rest are calmer
   export type TreeLook = 'tree' | 'bold' | 'quiet' | 'garden' | 'moss' | 'ink'
@@ -847,7 +847,7 @@
       }
     }
     if (!(hi >= lo)) return
-    const groundX = tr?.rootDescends ? tr.groundX0 + (tr.groundX1 - tr.groundX0) * stepEase(u) : roots === 1 ? curX[root] : (lo + hi) / 2
+    const groundX = tr?.rootDescends ? tr.groundX0 + (tr.groundX1 - tr.groundX0) * stepEase(morphClock(tw, root, u)) : roots === 1 ? curX[root] : (lo + hi) / 2
     const cx = roots === 1 ? groundX - 8 : (lo + hi) / 2
     const rx = Math.max(120, (hi - lo) / 2 + 40)
     ctx.fillStyle = C.hillBack
@@ -887,7 +887,7 @@
     ctx.lineWidth = 5
     const rootMorph = tr && roots === 1 ? tw.morphEdges.get(root) : undefined
     if (rootMorph?.dx && rootMorph.dy) {
-      const mk = stepEase(tw.acts?.[root] ? actT(u) : u)
+      const mk = stepEase(morphClock(tw, root, u))
       const w0 = 1 - mk
       const x0 = groundX - 16
       const y0 = 34
@@ -1396,9 +1396,10 @@
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cam.x, dpr * cam.y)
     const nodes = active.nodes
     const inMotion = tr != null
-    const freshAlpha = inMotion ? Math.min(1, Math.max(0, (u - 0.04) / 0.44)) : 1
+    const freshStart = inMotion && tw.waitKnock ? knockTime(tw) : 0.04
+    const freshAlpha = inMotion ? Math.min(1, Math.max(0, (u - freshStart) / 0.44)) : 1
     const freshScale = inMotion ? 0.35 + 0.65 * stepEase(freshAlpha) : 1
-    const morphK = inMotion ? stepEase(u) : 1
+    const morphK = inMotion ? stepEase(tw.waitKnock ? Math.max(0, (u - knockTime(tw)) / (1 - knockTime(tw))) : u) : 1
     bloom = inMotion ? Math.max(0, Math.min(1, (u - 0.55) / 0.45)) : 1
     const minWX = (-40 - cam.x) / k
     const maxWX = (w + 40 - cam.x) / k
@@ -1418,7 +1419,7 @@
     /// one edge, as the same gentle curve everywhere (morphed edges slide their base along a V-fork and/or unbend smoothly from exact ridged `before` branches)
     const curve = (p: number, i: number) => {
       const m = inMotion ? tw.morphEdges.get(i) : undefined
-      const mk = m ? stepEase(tw.acts?.[i] ? actT(u) : u) : 1
+      const mk = m ? stepEase(morphClock(tw, i, u)) : 1
       let x1 = curX[p]
       let y1 = curY[p]
       if (m?.p0x !== undefined && m?.p0y !== undefined) {
@@ -1721,6 +1722,32 @@
         ctx.quadraticCurveTo(x1 + (x2 - x1) * 0.5, y1 + (y2 - y1) * 0.62, x2, y2)
         ctx.stroke()
       }
+      // Keep branches holding a variable (`g.hit >= 0`) solidly attached to its stem until the binder actually hits it
+      if (!knocked) {
+        const drawnHit = new Set<number>()
+        for (let j = 0; j < ghosts.length; j++) {
+          if (ghosts[j].hit < 0) continue
+          for (let cur = j; cur >= 0 && !drawnHit.has(cur); ) {
+            const par = ghosts[cur].parent
+            if (par < 0) break
+            drawnHit.add(cur)
+            const x1 = ghosts[par].x
+            const y1 = ghosts[par].y
+            const x2 = ghosts[cur].x
+            const y2 = ghosts[cur].y
+            ctx.strokeStyle = edgeStroke
+            ctx.lineWidth = up ? Math.max(lw, 1.6, 5.4 - (ghosts[cur].n.key.length - 2) * 0.85) : edgeWidth
+            ctx.globalAlpha = fade * (up ? 0.8 : 0.85)
+            ctx.beginPath()
+            ctx.moveTo(x1, y1)
+            ctx.quadraticCurveTo(x1 + (x2 - x1) * 0.5, y1 + (y2 - y1) * 0.62, x2, y2)
+            ctx.stroke()
+            if (!ghosts[par].absorb) break
+            cur = par
+          }
+        }
+        ctx.lineWidth = edgeWidth
+      }
       // Brief break-off connector between a fading parent and a detaching drop subtree
       ghosts.forEach((g, j) => {
         if (g.parent < 0 || g.absorb) return
@@ -1795,7 +1822,7 @@
         // Map u in [knockTime, 1] linearly across [0, fallLife] so forward (0->1) and reverse (1->0) are exact mirrors
         const frac = Math.min(1, Math.max(0, (all - knockTime(tw)) / (1 - knockTime(tw))))
         const root = nodes.findIndex((n) => n.parent < 0)
-        const ox = tr.rootDescends ? tr.groundX0 + (tr.groundX1 - tr.groundX0) * stepEase(all) : root >= 0 ? curX[root] : 0
+        const ox = tr.rootDescends ? tr.groundX0 + (tr.groundX1 - tr.groundX0) * stepEase(morphClock(tw, root, all)) : root >= 0 ? curX[root] : 0
         const oy = up ? 0 : root >= 0 ? curY[root] : 0
         const kat = knockedList.map((b) => {
           const secs = frac * fallLife(b.f)
