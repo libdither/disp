@@ -152,22 +152,31 @@ function exprToCirInner(
       }
     }
     case "ann": {
-      // Annotations erase — except a block-let's (`let x : T := v`, tagged with
-      // letName by the desugar): when value AND type both close (no enclosing
-      // binders), the pair is recorded for the module's deferred verify batch, so
-      // the annotation is a checked claim exactly like a field's. Open values
-      // stay documentation-only; raw loads provide no sink.
+      // Block-let annotations (`let x : T := v`, tagged with `letName`) record
+      // closed (type, value) claims for the module's deferred verify batch and
+      // erase at runtime. Inline parenthesized ascriptions `(e : T)` compile
+      // through the scope vocabulary (`as`) to `as(T, e)` whenever `as` is in
+      // scope, and erase otherwise (raw / kernel-less scopes).
       const inner = exprToCir(e.expr, lookupEntry, resolveUse, sinks)
-      if (e.letName && sinks?.recordAnn) {
-        const vfv: string[] = []
-        collectFreeVars(inner, new Set(), vfv, new Set())
-        if (vfv.length === 0) {
-          const tyCir = exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type, lookupEntry, resolveUse, sinks)
-          const tfv: string[] = []
-          collectFreeVars(tyCir, new Set(), tfv, new Set())
-          if (tfv.length === 0)
-            sinks.recordAnn(e.letName, cirToTree(eliminateLams(tyCir)), cirToTree(eliminateLams(inner)))
+      if (e.letName) {
+        if (sinks?.recordAnn) {
+          const vfv: string[] = []
+          collectFreeVars(inner, new Set(), vfv, new Set())
+          if (vfv.length === 0) {
+            const tyCir = exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type, lookupEntry, resolveUse, sinks)
+            const tfv: string[] = []
+            collectFreeVars(tyCir, new Set(), tfv, new Set())
+            if (tfv.length === 0)
+              sinks.recordAnn(e.letName, cirToTree(eliminateLams(tyCir)), cirToTree(eliminateLams(inner)))
+          }
         }
+        return inner
+      }
+      const asTree = sugarTree(lookupEntry, "as")
+      if (asTree) {
+        const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type
+        const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
+        return cap(cap({ tag: "lit", t: asTree }, tyCir), inner)
       }
       return inner
     }

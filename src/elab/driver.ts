@@ -15,7 +15,7 @@ import { dispFrontend } from "../frontend/disp.js"
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
-import { printValue } from "../format/print.js"
+import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
 
 // Parsed-module cache keyed by (frontend name, absolute path). File content is
@@ -257,7 +257,7 @@ function worldReport(v: Tree, entries: { name: string }[]): string[] | null {
     if (item.tag !== "fork") return null
     const e = entries.find(e => eq(stringToTree(e.name), item.left))
     if (!e) return null
-    out.push(`${e.name} (${printValue(elab.cs, item.right, { budget: 120 })})`)
+    out.push(`${e.name} (${formatWhy(elab.cs, item.right, { budget: 120 })})`)
     cur = cl(cur.right)
   }
   return cur.tag === "leaf" && out.length > 0 ? out : null
