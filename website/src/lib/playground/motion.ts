@@ -39,6 +39,8 @@ export interface Ghost {
   to: number
   drop: boolean
   quick: boolean
+  /// intermediate joint absorbed silently along an unbending morphed branch (no ghost edges)
+  absorb: boolean
   parent: number
   aim: number
   hit: number
@@ -52,6 +54,16 @@ export interface Ghost {
   launched?: boolean
 }
 
+/// A solid branch in `next` that morphs continuously from an old parent (optionally sliding along a V-fork through `slideIdx`) and/or unbends through an old joint.
+export interface MorphEdge {
+  p0x?: number
+  p0y?: number
+  /// optional node index in `next` that the sliding base glides along (e.g. shared parent `r0` so a branch never detaches into mid-air)
+  slideIdx?: number
+  mid0x?: number
+  mid0y?: number
+}
+
 /// A step's motion: where each node of the new scene starts, and what fades out.
 export interface Tween {
   fromX: Float64Array
@@ -61,6 +73,8 @@ export interface Tween {
   ghosts: Ghost[]
   /// edges between a dissolving old joint (ghost) and a surviving node (next) so no branch vanishes mid-step
   bridgeEdges: { ghost: number; node: number }[]
+  /// solid edges in `next` (keyed by child node index) that morph/unbend continuously instead of cross-fading
+  morphEdges: Map<number, MorphEdge>
   /// in a binder step, 1 for the nodes of the part that changes
   acts: Uint8Array | null
   /// for a node of that part, the nearest node above it that isn't: it moves relative to that one, so the change happens in place while the tree carries it
@@ -175,7 +189,7 @@ export function reachOf(scenes: Iterable<Scene>): Scene['reach'] {
 /// No motion: every node starts where it ends.
 export function stillTween(next: Scene): Tween {
   const n = next.nodes.length
-  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
+  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
 }
 
 /// Where each node of `next` comes from in `prev`, whose nodes are now at (curX, curY), and what of `prev` is left to fade.
@@ -208,14 +222,14 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
     const par = v.parent
     scope.push(par >= 0 && fresh[par] ? scope[par] : v.key)
     let from = -1
+    // an old node the step explicitly carries to a new place (binder split/eta, S/K/F moves)
+    const moved = guide?.moves?.get(v.key)
+    if (moved !== undefined) from = byKey.get(moved) ?? -1
     // a node of a subtree that moved comes along with it
-    if (par >= 0 && src[par] >= 0) {
+    if (from < 0 && par >= 0 && src[par] >= 0) {
       const c = byKey.get(prev.nodes[src[par]].key + v.key.slice(next.nodes[par].key.length))
       if (c !== undefined && prev.nodes[c].id === v.id) from = c
     }
-    // an old node the step explicitly carries to a new place (binder split/eta, K kept payload, F winning branch & unwrapped children)
-    const moved = guide?.moves?.get(v.key)
-    if (from < 0 && moved !== undefined) from = byKey.get(moved) ?? -1
     // the same spot holding the same thing (the spine above a step changes ids, not looks)
     if (from < 0 && k !== undefined) {
       const p = prev.nodes[k]
@@ -257,33 +271,53 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       ny[i] = v.y
     }
   }
+  const nextKey = new Map<string, number>()
+  next.nodes.forEach((v, i) => nextKey.set(v.key, i))
+  const morphEdges = new Map<number, MorphEdge>()
+  if (guide?.morphs) {
+    for (const [childKey, spec] of guide.morphs) {
+      const ci = nextKey.get(childKey)
+      if (ci === undefined) continue
+      const p0 = spec.fromParent !== undefined ? byKey.get(spec.fromParent) : undefined
+      const sIdx = spec.slideVia !== undefined ? nextKey.get(spec.slideVia) : undefined
+      const m0 = spec.via !== undefined ? byKey.get(spec.via) : undefined
+      if (p0 !== undefined || m0 !== undefined) {
+        morphEdges.set(ci, {
+          p0x: p0 !== undefined ? curX[p0] : undefined,
+          p0y: p0 !== undefined ? curY[p0] : undefined,
+          slideIdx: sIdx,
+          mid0x: m0 !== undefined ? curX[m0] : undefined,
+          mid0y: m0 !== undefined ? curY[m0] : undefined,
+        })
+      }
+    }
+  }
   const bridgeEdges: { ghost: number; node: number }[] = []
   if (falling && prev.nodes.length < 1500) {
-    const nextKey = new Map<string, number>()
-    next.nodes.forEach((v, i) => nextKey.set(v.key, i))
     const sinks = [...(guide?.sinks ?? [])].sort((a, b) => b[0].length - a[0].length)
     const ghostOf = new Map<number, number>()
     prev.nodes.forEach((p, j) => {
       if (used[j] || ghosts.length >= 400) return
       const sink = sinks.find(([pre]) => p.key.startsWith(pre))?.[1] ?? 'stay'
       let to = -1
-      if (sink !== 'stay' && sink !== 'drop' && sink !== 'fade') {
+      if (sink !== 'stay' && sink !== 'drop' && sink !== 'fade' && sink !== 'absorb') {
         // the spot it was sent to may have folded away: the nearest one above it
         for (let key = sink; key.length >= 2 && to < 0; key = key.slice(0, -1)) to = nextKey.get(key) ?? -1
       }
       ghostOf.set(j, ghosts.length)
-      ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1, dropTop: -1, dropDir: 1, dropMaxY: curY[j] })
+      ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', absorb: sink === 'absorb', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1, dropTop: -1, dropDir: 1, dropMaxY: curY[j] })
     })
-    // Keep edges between dissolving scaffolding joints and surviving nodes so branches never disappear mid-step
+    // Keep edges between dissolving scaffolding joints and surviving nodes (skipping absorbed joints & morphed branches)
     for (let j = 0; j < prev.nodes.length; j++) {
       const ni = usedBy[j]
       if (ni >= 0) {
+        if (morphEdges.has(ni)) continue
         const gp = ghostOf.get(prev.nodes[j].parent)
-        if (gp !== undefined && !ghosts[gp].drop) bridgeEdges.push({ ghost: gp, node: ni })
+        if (gp !== undefined && !ghosts[gp].drop && !ghosts[gp].absorb) bridgeEdges.push({ ghost: gp, node: ni })
       } else {
         const gj = ghostOf.get(j)
         const p = prev.nodes[j].parent
-        if (gj !== undefined && !ghosts[gj].drop && p >= 0 && usedBy[p] >= 0) {
+        if (gj !== undefined && !ghosts[gj].drop && !ghosts[gj].absorb && p >= 0 && usedBy[p] >= 0) {
           bridgeEdges.push({ ghost: gj, node: usedBy[p] })
         }
       }
@@ -329,7 +363,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       const p = v.parent
       if (acts[i] && p >= 0 && p < i) anchor[i] = acts[p] ? anchor[p] : p
     })
-  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, acts, anchor, root: soleRoot(next) }
+  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, acts, anchor, root: soleRoot(next) }
 }
 
 /// Every node's place `t` (0 to 1) of the way through the step, into (curX, curY).
@@ -415,8 +449,8 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y
-  // what merges into a new node stays visible until it gets there; scaffolding crossfades out smoothly over [0, 0.34]
-  const a = g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
+  // what merges into a new node stays visible until it gets there; absorbed joints dissolve gently along their unbending branch
+  const a = g.absorb ? Math.max(0, 1 - p / 0.28) : g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
   return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a: a * 0.9, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
 }
 
