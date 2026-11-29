@@ -1318,7 +1318,9 @@
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cam.x, dpr * cam.y)
     const nodes = active.nodes
     const inMotion = tr != null
-    const freshAlpha = inMotion ? Math.min(1, Math.max(0, (u - 0.02) / 0.28)) : 1
+    const freshAlpha = inMotion ? Math.min(1, Math.max(0, (u - 0.04) / 0.44)) : 1
+    const freshScale = inMotion ? 0.35 + 0.65 * stepEase(freshAlpha) : 1
+    const morphK = inMotion ? stepEase(u) : 1
     bloom = inMotion ? Math.max(0, Math.min(1, (u - 0.55) / 0.45)) : 1
     const minWX = (-40 - cam.x) / k
     const maxWX = (w + 40 - cam.x) / k
@@ -1697,30 +1699,31 @@
     const showText = k >= 0.38
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i]
-      const x = curX[i]
-      const y = curY[i]
-      if (!vis(x, y)) continue
-      const hot = n.id === hoverId
-      fade = fresh[i] && inMotion ? freshAlpha : 1
-      if (flow?.dropArm?.has(i)) fade *= 0.48
+    const drawNodeBody = (node: VNode, x: number, y: number, i: number, lit: boolean, isCalled: boolean, alpha: number, scale = 1) => {
+      if (alpha <= 0.005) return
+      fade = alpha
+      ctx.save()
       ctx.globalAlpha = fade
-      if (n.diff && n.kind !== K_STEM && n.kind !== K_FORK) {
+      if (scale !== 1) {
+        ctx.translate(x, y)
+        ctx.scale(scale, scale)
+        x = 0
+        y = 0
+      }
+      if (node.diff && node.kind !== K_STEM && node.kind !== K_FORK) {
         ctx.fillStyle = C.err
-        ctx.globalAlpha = fade * (0.22)
+        ctx.globalAlpha = fade * 0.22
         ctx.beginPath()
         ctx.arc(x, y, 16, 0, Math.PI * 2)
         ctx.fill()
         ctx.globalAlpha = fade
       }
-      if (isNext(n) && n.kind !== K_APP && (look === 'moss' || up)) {
-        // the same gold ring the next application gets, stretched round a name
-        const named = n.kind === K_LAM || n.kind === K_VAR
-        const text = n.kind === K_LAM ? `{${n.text ?? ''}}` : (n.text ?? '')
+      if (isNext(node) && node.kind !== K_APP && (look === 'moss' || up)) {
+        const named = node.kind === K_LAM || node.kind === K_VAR
+        const text = node.kind === K_LAM ? `{${node.text ?? ''}}` : (node.text ?? '')
         ctx.strokeStyle = flower().deep
         ctx.globalAlpha = fade * bloom
-        if (n.kind === K_LAM) pillRing(x, y, text, k, up ? 2.4 : 2.6)
+        if (node.kind === K_LAM) pillRing(x, y, text, k, up ? 2.4 : 2.6)
         else {
           const half = named ? (podWidth(text) * pillScale(k)) / 2 + 5 : 11
           ctx.lineWidth = up ? 2 : 2.2
@@ -1729,71 +1732,91 @@
           ctx.stroke()
         }
         ctx.globalAlpha = fade
-      }
-      else if (isNext(n) && n.kind !== K_APP) {
+      } else if (isNext(node) && node.kind !== K_APP) {
         ctx.fillStyle = C.accent
-        ctx.globalAlpha = fade * (0.22)
+        ctx.globalAlpha = fade * 0.22
         ctx.beginPath()
         ctx.arc(x, y, 19, 0, Math.PI * 2)
         ctx.fill()
         ctx.globalAlpha = fade
       }
-      if (n.comb) drawComb(x, y, n.comb, calledComb(i), showText, calledComb(i) || inStep[i] === 1)
-      else switch (n.kind) {
-        case K_LAM: {
-          if (n.rule && !isNext(n) && look !== 'ink') {
-            // a binder ready to come off is a reduction point like any other: a gold ring
-            ctx.strokeStyle = look === 'moss' || up ? flower().deep : C.accent
-            pillRing(x, y, `{${n.text ?? ''}}`, k, up ? 1.4 : 1.8)
-          }
-          drawPill(x, y, look === 'ink' ? `λ${n.text ?? ''}` : `{${n.text ?? ''}}`, varColor(n.text ?? ''), k, true, inStep[i] === 1)
-          break
-        }
-        case K_LEAF: {
-          const key = n.key
-          let hh = 7
-          for (let c = key.length - 1; c >= Math.max(0, key.length - 6); c--) hh = (hh * 31 + key.charCodeAt(c)) | 0
-          drawLeafAs(x, y, tiltOf(key), LEAF_TINTS[(hh >>> 0) % LEAF_TINTS.length], k, inStep[i] === 1)
-          break
-        }
-        case K_STEM:
-        case K_FORK:
-          drawJoint(x, y, n.kind === K_FORK)
-          break
-        case K_APP:
-          drawApp(x, y, n, showText)
-          break
-        case K_VAR:
-          drawPill(x, y, n.text ?? '', varColor(n.text ?? ''), k, false, inStep[i] === 1)
-          break
-        case K_POD: {
-          const text = n.text ?? ''
-          const col = look === 'ink' ? C.fg : planty && !inStep[i] ? garden().ink : podColor(n.podKind, text)
-          if (up) {
-            drawNamePod(x, y, text, showText, !!glow && glow === text, n.podKind === 'comb' ? col : C.g2)
+      if (node.comb) drawComb(x, y, node.comb, isCalled, showText, isCalled || lit)
+      else
+        switch (node.kind) {
+          case K_LAM: {
+            if (node.rule && !isNext(node) && look !== 'ink') {
+              ctx.strokeStyle = look === 'moss' || up ? flower().deep : C.accent
+              pillRing(x, y, `{${node.text ?? ''}}`, k, up ? 1.4 : 1.8)
+            }
+            drawPill(x, y, look === 'ink' ? `λ${node.text ?? ''}` : `{${node.text ?? ''}}`, varColor(node.text ?? ''), k, true, lit)
             break
           }
-          const pw = podWidth(text)
-          ctx.fillStyle = C.bg
-          ctx.strokeStyle = col
-          ctx.lineWidth = glow && glow === text ? 2.6 : look === 'ink' ? 1 : 1.3
-          ctx.beginPath()
-          ctx.roundRect(x - pw / 2, y - 10, pw, 20, look === 'ink' ? 3 : 9)
-          ctx.fill()
-          ctx.globalAlpha = fade * (glow && glow === text ? 0.3 : look === 'ink' ? 0 : 0.1)
-          ctx.fillStyle = col
-          ctx.fill()
-          ctx.globalAlpha = fade
-          ctx.stroke()
-          if (showText) {
-            ctx.fillStyle = col
-            ctx.font = "11px 'JetBrains Mono Variable', monospace"
-            ctx.fillText(text.length > 28 ? text.slice(0, 27) + '…' : text, x, y + 0.5)
+          case K_LEAF: {
+            const key = node.key
+            let hh = 7
+            for (let c = key.length - 1; c >= Math.max(0, key.length - 6); c--) hh = (hh * 31 + key.charCodeAt(c)) | 0
+            drawLeafAs(x, y, tiltOf(key), LEAF_TINTS[(hh >>> 0) % LEAF_TINTS.length], k, lit)
+            break
           }
-          break
+          case K_STEM:
+          case K_FORK:
+            drawJoint(x, y, node.kind === K_FORK)
+            break
+          case K_APP:
+            drawApp(x, y, node, showText)
+            break
+          case K_VAR:
+            drawPill(x, y, node.text ?? '', varColor(node.text ?? ''), k, false, lit)
+            break
+          case K_POD: {
+            const text = node.text ?? ''
+            const col = look === 'ink' ? C.fg : planty && !lit ? garden().ink : podColor(node.podKind, text)
+            if (up) {
+              drawNamePod(x, y, text, showText, !!glow && glow === text, node.podKind === 'comb' ? col : C.g2)
+              break
+            }
+            const pw = podWidth(text)
+            ctx.fillStyle = C.bg
+            ctx.strokeStyle = col
+            ctx.lineWidth = glow && glow === text ? 2.6 : look === 'ink' ? 1 : 1.3
+            ctx.beginPath()
+            ctx.roundRect(x - pw / 2, y - 10, pw, 20, look === 'ink' ? 3 : 9)
+            ctx.fill()
+            ctx.globalAlpha = fade * (glow && glow === text ? 0.3 : look === 'ink' ? 0 : 0.1)
+            ctx.fillStyle = col
+            ctx.fill()
+            ctx.globalAlpha = fade
+            ctx.stroke()
+            if (showText) {
+              ctx.fillStyle = col
+              ctx.font = "11px 'JetBrains Mono Variable', monospace"
+              ctx.fillText(text.length > 28 ? text.slice(0, 27) + '…' : text, x, y + 0.5)
+            }
+            break
+          }
         }
+      ctx.restore()
+    }
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]
+      const x = curX[i]
+      const y = curY[i]
+      if (!vis(x, y)) continue
+      const hot = n.id === hoverId
+      const dim = flow?.dropArm?.has(i) ? 0.48 : 1
+      const oldNode = inMotion ? tw.morphNodes.get(i) : undefined
+      if (oldNode) {
+        // Smoothly cross-fade old node appearance into new appearance (e.g. S/F knot -> @ bud, redex badge -> waiting bud)
+        drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, (1 - morphK) * dim, 1)
+        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK * dim, 1)
+      } else if (fresh[i] && inMotion) {
+        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha * dim, freshScale)
+      } else {
+        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), dim, 1)
       }
       if (hot) {
+        fade = 1
+        ctx.globalAlpha = 1
         ctx.strokeStyle = C.accent
         ctx.lineWidth = n === hover ? 2.2 : 1.2
         ctx.beginPath()
@@ -1976,9 +1999,15 @@
     if (showText) {
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i]
-        if (!n.tag || !vis(curX[i], curY[i])) continue
-        fade = fresh[i] && inMotion ? freshAlpha : 1
-        drawTag(i, curX[i], curY[i], n.tag, n === hover && hoverTag, n.tagKind)
+        if (!vis(curX[i], curY[i])) continue
+        const oldNode = inMotion ? tw.morphNodes.get(i) : undefined
+        if (oldNode && oldNode.tag && oldNode.tag !== n.tag) {
+          fade = 1 - morphK
+          if (fade > 0.01) drawTag(i, curX[i], curY[i], oldNode.tag, false, oldNode.tagKind)
+        }
+        if (!n.tag) continue
+        fade = oldNode && oldNode.tag !== n.tag ? morphK : fresh[i] && inMotion ? freshAlpha : 1
+        if (fade > 0.01) drawTag(i, curX[i], curY[i], n.tag, n === hover && hoverTag, n.tagKind)
       }
       fade = 1
     }
