@@ -210,16 +210,16 @@ my_rev := { new := {xs} => xs; proof := lie_pf }
       if (!d || d.kind !== "Def") throw new Error(`missing ${name}`)
       return d.tree
     }
-    const specRev = getBinding(`open use "../kernel/verified_opt.disp"\n`, "rev")
-    const optRev = getBinding(`open use "../kernel/verified_opt.opt.disp"\n`, "rev")
+    const specRev = getBinding(`open use "../kernel/tests/verified_opt.disp"\n`, "rev")
+    const optRev = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
     expect(session.equal!(specRev, optRev)).toBe(false)
 
     // Order 1: spec then opt -> opt wins
-    const order1 = getBinding(`open use "../kernel/verified_opt.disp"\nopen use "../kernel/verified_opt.opt.disp"\n`, "rev")
+    const order1 = getBinding(`open use "../kernel/tests/verified_opt.disp"\nopen use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
     expect(session.equal!(order1, optRev)).toBe(true)
 
     // Order 2: opt then spec -> opt STILL wins (late-arriving spec does not overwrite licensed upgrade)
-    const order2 = getBinding(`open use "../kernel/verified_opt.opt.disp"\nopen use "../kernel/verified_opt.disp"\n`, "rev")
+    const order2 = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\nopen use "../kernel/tests/verified_opt.disp"\n`, "rev")
     expect(session.equal!(order2, optRev)).toBe(true)
   }, 180000)
 })

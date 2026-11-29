@@ -1,7 +1,7 @@
 // Resource, substructural, graded sensitivity, effect protocol, and cost type suites
 // built directly on `lib/kernel/kernel.disp`'s extensible `meta.ext` state.
-open use "prelude.disp"
-open use raw "../core/growth.disp" {}
+open use "../prelude.disp"
+open use raw "../../core/growth.disp" {}
 
 NN := Nat -> Nat
 rec add_n : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }
@@ -88,7 +88,7 @@ const_5 := {_x} => 5
 shifted := {x} => add_n(x, 3)
 double_x := {x} => add_n(x, x)
 quad_x := {x} => double_x(double_x(x))
-square_x := {x} => nat_mul(x, x)
+square_x := {x} => x.mul(x)
 succ_pred := {x} => succ(nat_pred(x))
 
 test accepts(SensitiveNat(0, add_n), const_5) = true

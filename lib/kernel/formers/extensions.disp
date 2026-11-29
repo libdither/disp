@@ -1,0 +1,137 @@
+// Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
+open use raw "../../prelude.disp" {}
+open use raw "../../core/nat.disp" {}
+open use raw "../../core/list.disp" {}
+open use raw "../../core/machine.disp" {}
+open use raw "../engine.disp" {}
+open use raw "core.disp" {}
+
+// Loaded raw during kernel boot; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Type_0 : Tree
+	TypeVal : Type
+	Val : Type
+	Eval : Type
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
+let eff_bind := chk_bind
+
+// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
+
+/// Quotient type `quot_t(A, norm)`: members of `A` modulo `norm`, eliminating only through `norm`
+let quot_chk := {payload, E, fuel, next, v, k} => check_of_v(v_fst(payload))(E, fuel, next, v, k)
+let quot_asm := define_asm(
+	{payload, q, E} => {
+		let (domain, norm) := unpack_v2(payload)
+		with_quot_sym(domain, norm, q, E)
+	},
+	{payload, q, c_v, E} => assume_of_v(v_fst(payload))(q, pair("Some", c_v), E))
+quot_chk_id := quot_chk
+quot_t : {A : TypeVal, norm : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, norm), quot_chk, quot_asm)
+let quot_t_v := {A_v, norm_v} => mk_type_val(v_fork(A_v, norm_v), quot_chk, quot_asm)
+
+/// Quotient function type `quot_pi(A, norm, fam)`: must respect equivalence classes under `norm`
+let quot_pi_chk := chk_from({payload, f} => {
+	let (domain, norm, codomain) := unpack_v3(payload)
+	let assert_resp := {r1, r2} => {
+		E <- chk_get_ev
+		if (E.eq(E, r1, r2) == "True") { chk_pure(r1) }
+		else { chk_fail(pair("Fault", pair("Quotient violation", pair(val_to_raw(E.kit.deep_res(E, r1)), val_to_raw(E.kit.deep_res(E, r2)))))) }
+	}
+	chk_quant(quot_t_v(domain, norm), "NoRec", f, {q, backing} => {
+		r1  <- chk_eval(f, q)
+		B_v <- chk_eval(codomain, q)
+		_   <- chk_val(B_v, r1)
+		if (backing == "None") { chk_pure(r1) }
+		else {
+			nc  <- chk_eval(norm, q)
+			nnc <- chk_eval(norm, nc)
+			E6  <- chk_get_ev
+			if (E6.eq(E6, nc, nnc) == "True") {
+				r2 <- chk_eval(f, nc)
+				assert_resp(r1, r2)
+			}
+			else {
+				chk_quant(domain, "NoRec", f, {q2, _b2} => {
+					nc2 <- chk_eval(norm, q2)
+					E8  <- chk_get_ev
+					if (E8.eq(E8, nc, nc2) == "True") {
+						r2 <- chk_eval(f, q2)
+						assert_resp(r1, r2)
+					}
+					else { chk_pure(r1) }
+				})
+			}
+		}
+	})
+})
+let quot_pi_asm := {payload, g, backing, E} => {
+	let (domain, norm, codomain) := unpack_v3(payload)
+	assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, backing, E)
+}
+quot_pi_chk_id := quot_pi_chk
+quot_pi : {A : TypeVal, norm : Tree, fam : Tree} -> TypeVal :=>
+	mk_type_v_at(type_level(A), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
+quot_fn : {A : TypeVal, norm : Tree, B : Tree} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
+
+/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
+let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(v_fst(payload))(E, fuel, next, v, k)
+let opaque_asm := define_asm(
+	{payload, u, E} => {
+		let (domain, elim_v, res_v) := unpack_v3(payload)
+		with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(v_fork(v_conc("Opaque"), elim_v), u, E))
+	},
+	{payload, u, c_v, E} => assume_of_v(v_fst(payload))(u, pair("Some", c_v), E))
+opaque_chk_id := opaque_chk
+opaque_with_elim : {A : TypeVal, elim_fn : Tree, R : Tree} -> TypeVal :=>
+	mk_type_v_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_chk, opaque_asm)
+
+/// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so loops exceed cap!)
+/// Intro: compute concrete `bound(arg)`, run `f(arg)` under that step cap, check result at `fam(arg)`
+/// Elim: calling `g(x)` debits `bound(x)` from the caller's active step cap
+let bounded_pi_chk := chk_from({payload, f} => {
+	let (domain, codomain, bound) := unpack_v3(payload)
+	chk_if_tagged(pair("BoundedPi", payload), f,
+		chk_quant(domain, "NoRec", f, {arg, _b} => {
+			lim_v <- chk_eval(bound, arg)
+			_     <- chk_guard(is_conc(lim_v), "Step bound not concrete")
+			E_b   <- chk_get_ev
+			_     <- chk_put_ev(ev_set_cap(E_b, pair("Cap", conc_val(lim_v))))
+			r     <- chk_eval(f, arg)
+			_     <- chk_upd_ev({E2} => ev_set_cap(E2, ev_cap(E_b)))
+			B_v   <- chk_eval(codomain, arg)
+			chk_val(B_v, r)
+		}))
+})
+let bounded_pi_asm := {payload, g, backing, E} => {
+	let (domain, codomain, bound) := unpack_v3(payload)
+	let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
+	if (backing != "None") { E0 }
+	else {
+		with_tag(g, pair("BoundedPi", payload),
+		on_call(g, {self, fuel, next, x, stack, k, prev} =>
+			if (is_fork(ev_cap(self))) {
+				let cap := ev_cap(self)
+				self.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(self, true), t), "None"), fuel, next, m_start(bound, x), {_Eb, fl_b, nx_b, lim_v} =>
+					if (not(is_conc(lim_v))) { "Step bound not concrete" }
+					else if (not(nat_le(conc_val(lim_v), cap.snd))) { "Step cap exceeded" }
+					else { prev(ev_set_cap(self, pair("Cap", cap.snd.saturating_sub(conc_val(lim_v)))), fl_b, nx_b, g, x, stack, k) })
+			}
+			else { prev(self, fuel, next, g, x, stack, k) }, E0))
+	}
+}
+bounded_pi_chk_id := bounded_pi_chk
+bounded_pi : {A : TypeVal, fam : Tree, bound : Tree} -> TypeVal :=>
+	mk_type_v_at(type_level(A), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
+bounded_t : {A : TypeVal, B : Tree, bound : Tree} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
+bounded_t_v : {A_v : Val, B_v : Val, bound_v : Val} -> Val :=>
+	mk_type_val(v_fork(A_v, v_fork(v_fork(v_leaf, B_v), bound_v)), bounded_pi_chk, bounded_pi_asm)

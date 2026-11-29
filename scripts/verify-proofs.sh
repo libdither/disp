@@ -2,7 +2,7 @@
 # Verify Disp's evaluator-map soundness proofs across all three checkers:
 #   1. Lean 4  (proofs/lean/SoundEval.lean)
 #   2. Rocq 9  (proofs/rocq/SoundEval.v)
-#   3. Disp    (lib/kernel/soundness_laws.disp + lib/kernel/soundness.test.disp)
+#   3. Disp    (lib/kernel/tests/soundness_laws.disp + lib/kernel/tests/soundness.test.disp)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -35,12 +35,12 @@ run_rocq() {
 }
 
 run_disp() {
-  echo "=== [3/3] Verifying Disp proofs (lib/kernel/soundness.test.disp + soundness_laws.disp) ==="
+  echo "=== [3/3] Verifying Disp proofs (lib/kernel/tests/soundness.test.disp + soundness_laws.disp) ==="
   if command -v systemd-run >/dev/null 2>&1; then
     timeout 120 systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=2G \
-      npx tsx src/run.ts --stats lib/kernel/soundness.test.disp
+      npx tsx src/run.ts --stats lib/kernel/tests/soundness.test.disp
   else
-    timeout 120 npx tsx src/run.ts --stats lib/kernel/soundness.test.disp
+    timeout 120 npx tsx src/run.ts --stats lib/kernel/tests/soundness.test.disp
   fi
 }
 

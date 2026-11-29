@@ -1,6 +1,6 @@
 // End-to-end auto-verification tests for `std_prelude.disp` (checked substrate primitives,
 // dependent types, and Ackermann totality under `lib/kernel/prelude.disp`).
-open use "prelude.disp"
+open use "../prelude.disp"
 open use "std_prelude.disp"
 
 test ck_and(true, false) = false

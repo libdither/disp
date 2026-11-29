@@ -1,5 +1,5 @@
 // Verified domain types for double-importing and self-checking the kernel & core substrate.
-open use "prelude.disp"
+open use "../prelude.disp"
 
 /// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, payload)))`
 TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Tree)))

@@ -26,7 +26,7 @@ let eff_bind := chk_bind
 
 // ================================================================ 1. Substructural & Graded Usage (`usage_pi`)
 
-/// Count live occurrences of `u` in `stack`, skipping dead `x` inside `fr_s(K(v), x)` frames (calls raw `nat_add` on symbolic `Nat`)
+/// Count live occurrences of `u` in `stack`, skipping dead `x` inside `fr_s(K(v), x)` frames (calls raw `Nat.add` on symbolic `Nat`)
 rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 	if (st.is_nil) { 0 }
 	else {
@@ -35,10 +35,10 @@ rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 			if (fr.fst == "S") {
 				let (fb, fx) := fr.snd
 				if (v_k_shaped(fb)) { E.kit.count_occ(u, E.kit.deep_res(E, v_snd(fb))) }
-				else { nat_add(E.kit.count_occ(u, E.kit.deep_res(E, fb)), E.kit.count_occ(u, E.kit.deep_res(E, fx))) }
+				else { E.kit.count_occ(u, E.kit.deep_res(E, fb)).add(E.kit.count_occ(u, E.kit.deep_res(E, fx))) }
 			}
 			else { E.kit.count_occ(u, E.kit.deep_res(E, fr.snd)) }
-		nat_add(here, count_occ_stack(E, u, st.tail))
+		here.add(count_occ_stack(E, u, st.tail))
 	}
 
 /// Count live unconsumed occurrences of `needle` in `v`, skipping `Call(cf, needle)` already charged by `usage_asm`
@@ -48,13 +48,13 @@ rec count_live_usage :: {E : Eval, needle : Tree, v : Tree} -> Nat :=>
 	else if (is_v_stem(v)) { count_live_usage(E, needle, v.snd) }
 	else if (is_v_fork(v)) {
 		let (vl, vr) := v.snd
-		nat_add(count_live_usage(E, needle, vl), count_live_usage(E, needle, vr))
+		count_live_usage(E, needle, vl).add(count_live_usage(E, needle, vr))
 	}
 	else if (is_v_call(v)) {
 		let (cf, cx) := v.snd
 		let c_f := if (cf == needle) { 0 } else { count_live_usage(E, needle, cf) }
 		let c_x := if (cx == needle && ev_get(E, pair("UseArgCharged", pair(cf, needle)), false)) { 0 } else { count_live_usage(E, needle, cx) }
-		nat_add(c_f, c_x)
+		c_f.add(c_x)
 	}
 	else { 0 }
 
@@ -66,8 +66,8 @@ with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Tree, E : Eval} -> Eva
 	let fail_msg := if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", max_u)) }
 	let E0 := if (backing == "None") { ev_put(E_base, pair("UseMax", u), pair(max_u, fail_msg)) } else { E_base }
 	let charge := {self, min_add, max_add, ok_k} => {
-		let next_max := nat_add(ev_get(self, key, 0), max_add)
-		let next_min := nat_add(ev_get(self, min_key, 0), min_add)
+		let next_max := ev_get(self, key, 0).add(max_add)
+		let next_min := ev_get(self, min_key, 0).add(min_add)
 		if (not(nat_le(next_max, max_u))) { fail_msg }
 		else { ok_k(ev_put(ev_put(self, key, next_max), min_key, next_min)) }
 	}
@@ -81,9 +81,9 @@ with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Tree, E : Eval} -> Eva
 				else { prev_tok(self, fuel, next, f, x, stack, k) },
 			on_inspect(u, {self, fuel, next, f, stack, k, prev_tri} => {
 				let extra :=
-					if (backing == "None") { nat_add(count_occ_stack(self, u, stack), self.kit.count_occ(u, self.kit.deep_res(self, f))) }
+					if (backing == "None") { count_occ_stack(self, u, stack).add(self.kit.count_occ(u, self.kit.deep_res(self, f))) }
 					else { 0 }
-				charge(self, 1, nat_add(1, extra), {s1} => prev_tri(s1, fuel, next, f, u, stack, k))
+				charge(self, 1, 1.add(extra), {s1} => prev_tri(s1, fuel, next, f, u, stack, k))
 			}, E0))
 		let E2 :=
 			if (is_leaf(E0.lazy)) { E1 }
@@ -94,11 +94,11 @@ with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Tree, E : Eval} -> Eva
 							if (backing == "None") {
 								let b_occ :=
 									if (v_k_shaped(b)) { self.kit.count_occ(u, self.kit.deep_res(self, v_snd(b))) }
-									else { nat_add(self.kit.count_occ(u, self.kit.deep_res(self, b)), self.kit.count_occ(u, self.kit.deep_res(self, x))) }
-								nat_add(count_occ_stack(self, u, rest), b_occ)
+									else { self.kit.count_occ(u, self.kit.deep_res(self, b)).add(self.kit.count_occ(u, self.kit.deep_res(self, x))) }
+								count_occ_stack(self, u, rest).add(b_occ)
 							}
 							else { 0 }
-						charge(self, 1, nat_add(1, extra), {s1} => prev_lz(s1, fuel, next, v, b, x, rest, k))
+						charge(self, 1, 1.add(extra), {s1} => prev_lz(s1, fuel, next, v, b, x, rest, k))
 					}
 					else { prev_lz(self, fuel, next, v, b, x, rest, k) }, E1)
 			}
@@ -130,8 +130,8 @@ let usage_asm := {payload, g, backing, E} => {
 			if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
 			else {
 				let (u_max, f_msg) := um
-				let next_max := nat_add(ev_get(self, pair("Use", x), 0), max_u)
-				let next_min := nat_add(ev_get(self, pair("UseMin", x), 0), min_u)
+				let next_max := ev_get(self, pair("Use", x), 0).add(max_u)
+				let next_min := ev_get(self, pair("UseMin", x), 0).add(min_u)
 				if (not(nat_le(next_max, u_max))) { f_msg }
 				else {
 					let s1 := ev_put(ev_put(ev_put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
@@ -161,8 +161,8 @@ let rec usage_chk := {payload, E, fuel, next, f, k} => {
 				let used_max := ev_get(E4, pair("Use", arg), 0)
 				let used_min := ev_get(E4, pair("UseMin", arg), 0)
 				let live := if (used_max == used_before) { count_live_usage(E4, arg, E4.kit.deep_res(E4, r)) } else { 0 }
-				let total_max := nat_add(used_max, live)
-				let total_min := nat_add(used_min, live)
+				let total_max := used_max.add(live)
+				let total_min := used_min.add(live)
 				_ <- chk_guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
 				_ <- chk_guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
 				chk_pure(r_ok)
@@ -282,7 +282,7 @@ let with_sens_ops := {add_v, u, E} => {
 					let gb := sens_grade(s2, y)
 					if (is_found(gb)) {
 						let h := s2.kit.fresh(pair("sadd", nx2))
-						let E_n := ev_put(with_abstract(v_conc("SensNat"), h, s2), pair("Sens", h), nat_add(ga.snd, gb.snd))
+						let E_n := ev_put(with_abstract(v_conc("SensNat"), h, s2), pair("Sens", h), ga.snd.add(gb.snd))
 						E_n.kit.run(E_n, fl2, succ(nx2), m_ret(h, st2), k2)
 					}
 					else { "Untracked sensitivity operand" }
@@ -326,7 +326,7 @@ let sens_chk := chk_from({payload, f} => {
 					let cy := conc_val(E6.kit.deep_res(E6, y))
 					let crx := conc_val(E6.kit.deep_res(E6, rx_ok))
 					let cry := conc_val(E6.kit.deep_res(E6, ry_ok))
-					_ <- chk_guard(nat_le(nat_dist(crx, cry), nat_mul(r, nat_dist(cx, cy))), pair("Fault", pair("Sensitivity violated", pair(cx, cy))))
+					_ <- chk_guard(crx.dist(cry).le(r.mul(cx.dist(cy))), pair("Fault", pair("Sensitivity violated", pair(cx, cy))))
 					chk_pure(rx_ok)
 				})
 			}
@@ -350,7 +350,7 @@ let sens_asm := {payload, g, backing, E} => {
 			if (is_found(gx)) {
 				let finish_sens := {E_ok, fl1, nx1} => {
 					let h := E_ok.kit.fresh(pair("sg", nx1))
-					let E_n := ev_put(with_abstract(v_conc("SensNat"), h, assume_of_v(Nat_v)(h, "None", E_ok)), pair("Sens", h), nat_mul(r, gx.snd))
+					let E_n := ev_put(with_abstract(v_conc("SensNat"), h, assume_of_v(Nat_v)(h, "None", E_ok)), pair("Sens", h), r.mul(gx.snd))
 					E_n.kit.run(E_n, fl1, succ(nx1), m_ret(h, stack), k)
 				}
 				if (is_conc(x)) {

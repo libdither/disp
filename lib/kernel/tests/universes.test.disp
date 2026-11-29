@@ -3,7 +3,7 @@
 //   - Cumulativity: every `T : Type_i` also inhabits `Type_{i+1}`
 //   - Predicative polymorphism: `{A : Type_0} -> A -> A` lives in `Type_1`, not `Type_0`
 //   - Callable universe checks reject non-type forks like `42` (`Type_0(42) == false`)
-open use "prelude.disp"
+open use "../prelude.disp"
 
 // ---- 1. Universe levels of base, compound, polymorphic, and universe types
 test type_level(Nat) = 0

@@ -59,7 +59,7 @@ FILE="${1:-}"; NAME="${2:-}"
 [ -n "$FILE" ] && [ -f "$FILE" ] || { echo "usage: scripts/experiment.sh [opts] FILE [NAME] < replacement.disp" >&2; exit 2; }
 [ ${#OLDS[@]} -eq ${#NEWS[@]} ] || { echo "-s and -r must be paired" >&2; exit 2; }
 [ -n "$NAME" ] || [ ${#OLDS[@]} -gt 0 ] || { echo "nothing to patch: give NAME (stdin) and/or -s/-r pairs" >&2; exit 2; }
-[ ${#SUITES[@]} -gt 0 ] || SUITES=(lib/kernel/prelude.disp lib/kernel/kernel.test.disp)
+[ ${#SUITES[@]} -gt 0 ] || SUITES=(lib/kernel/prelude.disp lib/kernel/tests/kernel.test.disp)
 BAK="$(bak_for "$FILE")"
 if [ -f "$BAK" ]; then
   echo "a previous experiment left a backup for $FILE — the file may still be patched." >&2

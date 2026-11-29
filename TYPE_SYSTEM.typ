@@ -37,16 +37,20 @@
 
 #note[
   *Status.* Specification of Disp's evaluator-map kernel modularized across
-  #raw("lib/kernel/engine.disp"), #raw("lib/kernel/formers.disp"),
-  #raw("lib/kernel/resources.disp"), #raw("lib/kernel/stream_refute.disp"),
-  #raw("lib/kernel/kernel.disp"), and #raw("lib/kernel/surface.disp") (opened via
-  #raw("lib/kernel/prelude.disp")), validated across
-  #raw("lib/kernel/{bootstrap,callable,guards,kernel,pts,resources,soundness,std,theories,universes}.test.disp"),
-  checked base soundness laws (#raw("lib/kernel/soundness_laws.disp")), the checked standard
+  #raw("lib/kernel/engine/{val,cases,eval,layers,base_steps,protocol}.disp") (barrel #raw("lib/kernel/engine.disp")),
+  #raw("lib/kernel/formers/{core,data,universes,extensions}.disp") (barrel #raw("lib/kernel/formers.disp")),
+  #raw("lib/kernel/resources.disp"), #raw("lib/kernel/worlds.disp"),
+  #raw("lib/kernel/stream_refute.disp"), #raw("lib/kernel/kernel.disp"), and
+  #raw("lib/kernel/surface.disp") (opened via #raw("lib/kernel/prelude.disp")), plus
+  #raw("lib/worlds/{total,pure,linear,finite}.disp"). Validated across
+  #raw("lib/kernel/tests/{bootstrap,callable,guards,kernel,pts,resources,selfcheck,soundness,std,theories,universes,worlds}.test.disp"),
+  double-import self-checking (#raw("lib/kernel/tests/selfcheck_types.disp")),
+  checked base soundness laws (#raw("lib/kernel/tests/soundness_laws.disp")), the checked standard
   & domain libraries (#raw("lib/std.disp"), #raw("lib/domain.test.disp"), and verified
   #raw("lib/*.opt.disp") overlays), #raw("test/checked.test.ts"), and #raw("test/guards.test.ts").
-  Core evaluator-map soundness is independently machine-checked in Disp, Lean 4
-  (#raw("proofs/lean/SoundEval.lean")), and Rocq 9 (#raw("proofs/rocq/SoundEval.v")).
+  Core evaluator-map soundness (including `meta.ext` layers, cumulative universes, and `drive_type`)
+  is independently machine-checked in Disp, Lean 4 (#raw("proofs/lean/SoundEval.lean")), and
+  Rocq 9 (#raw("proofs/rocq/SoundEval.v")).
 ]
 
 = Overview & Design Principles
@@ -379,7 +383,7 @@ proved by induction on fuel `n` with a CPS grounding simulation relation (`Sound
 stack-composition theorem (`reaches_append_iff`). Run all three verifiers via
 `npm run verify:proofs` (`scripts/verify-proofs.sh`):
 
-1. *Disp (`lib/kernel/soundness_laws.disp` + `lib/kernel/soundness.test.disp`):*
+1. *Disp (`lib/kernel/tests/soundness_laws.disp` + `lib/kernel/tests/soundness.test.disp`):*
    35 checked `:` laws verified by Disp's own kernel (`ValOps` homomorphisms, `as_apply`
    identity, 1-step base dispatch, `with_subst`/`with_eq`/`with_abstract`/`with_quot_sym`
    walls) plus exhaustive `Claim.over = "Proved"` checks of 3-way base agreement
@@ -391,8 +395,10 @@ stack-composition theorem (`reaches_append_iff`). Run all three verifiers via
    `Val` unforgeability & grounding homomorphism, `strictSubterm_wf` / `lexLt_wf` /
    `lexLt_rtl_wf`, `derive_cases` covering preservation + Unit/Bool/Nat/List coverings,
    fuel-indexed `sound_eval_all`, validity of every core `Eval -> Eval` map & composition
-   (`valid_map_comp`), wall enforcement, total/partial `with_rec`, `valid_as_cut`, and
-   `global_soundness_pi`.
+   (`valid_map_comp`), wall enforcement, total/partial `with_rec`, `valid_as_cut`,
+   `global_soundness_pi`, `meta.ext` layers (`valid_usage_ho_comp`, `valid_effect_protocol`,
+   `lipschitz_comp`, `valid_bounded_comp`), `no_self_universe`, `drive_type_iff`, and
+   `check_implies_refute_sweep_none`.
 3. *Rocq 9 (`proofs/rocq/SoundEval.v`):* Corelib-only, 100% constructive
    (`Closed under the global context` — zero axioms, zero `Admitted`) parallel proof of the
    exact same theorem suite.
@@ -409,8 +415,8 @@ connect refutation to `lib/core/stream.disp` and `lib/core/verdict.disp`, separa
 
 Remaining milestones toward `GOALS.md`:
 1. *Higher-order `assume` for resource, cost, and implicit formers* (`usage_pi`,
-   `sensitive_nat`, `bounded_pi`, `cost_t`, `erased_forall`), plus extending the Lean/Rocq
-   proofs to cover `meta.ext` layers, cumulative universes, and `drive_type`.
+   `sensitive_nat`, `bounded_pi`, `cost_t`, `erased_forall`), plus first-class `CheckM`
+   effect handlers and composable world policies (`lib/kernel/worlds.disp`).
 2. *First-class algebraic data declarations (`data`)* generating constructors, predicates,
    eliminators, and pre-proved covering cases directly, plus inline ascription sugar and
    structured `why` failure diagnostics.

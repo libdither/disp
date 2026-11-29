@@ -1,7 +1,7 @@
 // Parallel verified-optimization overlay for `verified_opt.disp`.
 // Each rebind supplies `{ new; proof }` checked by the incumbent guard at load time;
 // the driver stamps each approved rebind so consumers opening spec and .opt in any order get the fast version.
-open use "prelude.disp"
+open use "../prelude.disp"
 open use "verified_opt.disp"
 
 // ---- Fast single-triage implementations
