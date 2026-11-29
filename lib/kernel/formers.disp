@@ -290,7 +290,7 @@ let rec pi_dispatch := {req} => {
 				else { prev_eq(self, a, b) }
 			},
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
-				let E_arg_chk := ev_set_rec(ev_set_cap(self, t), "None")
+				let E_arg_chk := ev_unchecked(self)
 				if (is_leaf(ev_ext(self))) {
 					and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
 						finish_call(self, fl1, next, x, stack, k))
@@ -521,14 +521,7 @@ let rec adt_dispatch := {req} => {
 							})
 						}
 					})
-				with_tag(u, pair("ADT", ctors_fn_v),
-				on_inspect(u, {self, fuel, next, f, stack, k, _prev} =>
-					split_adt(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, machine_run(f, sh, stack), k)),
-				ev_on_lazy({prev_lz} => {self, fuel, next, v, b, x, rest, k} =>
-					if (self.kit.res(self, v) == u) {
-						split_adt(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, m_ret(sh, cons(fr_s(b, x), rest)), k))
-					}
-					else { prev_lz(self, fuel, next, v, b, x, rest, k) }, E)))
+				with_tag(u, pair("ADT", ctors_fn_v), with_split(u, split_adt, E))
 			}
 			else {
 				let c_v := backing.snd
