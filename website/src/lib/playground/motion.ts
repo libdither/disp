@@ -25,6 +25,9 @@ export interface Pin {
   k0: number
   k: number
   root: number
+  /// when the new root descended from higher in the canopy (K, F(leaf), I, eta at root),
+  /// hold the ground line y=0 stationary and smoothly slide x from prevRoot -> nextRoot
+  fixedGround?: { x0: number; y0: number; x1: number; y1: number }
 }
 
 /// A node the step removed, fading on its way to `to` (a new node's index), in place, or dropping.
@@ -39,6 +42,12 @@ export interface Ghost {
   parent: number
   aim: number
   hit: number
+  /// root ghost index of this dropped subtree (-1 if not dropped)
+  dropTop: number
+  /// outward tilt/fall direction (-1 left, +1 right) for a dropped subtree
+  dropDir: number
+  /// lowest y (closest to ground in up mode) among all nodes in this dropped subtree
+  dropMaxY: number
   /// a knocked-off ghost that has been handed over to a Fall
   launched?: boolean
 }
@@ -256,8 +265,31 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
         for (let key = sink; key.length >= 2 && to < 0; key = key.slice(0, -1)) to = nextKey.get(key) ?? -1
       }
       ghostOf.set(j, ghosts.length)
-      ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1 })
+      ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1, dropTop: -1, dropDir: 1, dropMaxY: curY[j] })
     })
+    // Compute rigid drop-subtree root, outward direction, and bottom-most y once per drop group
+    const prevRoot = soleRoot(prev)
+    const trunkX = prevRoot >= 0 ? curX[prevRoot] : 0
+    for (let j = 0; j < ghosts.length; j++) {
+      const g = ghosts[j]
+      if (!g.drop || g.to >= 0) continue
+      let top = j
+      while (ghosts[top].parent >= 0 && ghosts[ghosts[top].parent].drop) top = ghosts[top].parent
+      g.dropTop = top
+      if (top === j) {
+        const refX = g.parent >= 0 ? ghosts[g.parent].x : trunkX
+        g.dropDir = g.x < refX - 1 ? -1 : g.x > refX + 1 ? 1 : g.n.side === 0 ? -1 : 1
+        g.dropMaxY = g.y
+      } else {
+        if (g.y > ghosts[top].dropMaxY) ghosts[top].dropMaxY = g.y
+      }
+    }
+    for (const g of ghosts) {
+      if (g.dropTop >= 0) {
+        g.dropDir = ghosts[g.dropTop].dropDir
+        g.dropMaxY = ghosts[g.dropTop].dropMaxY
+      }
+    }
     for (const [binder, apple] of guide?.knock ?? []) {
       const b = ghosts.findIndex((g) => g.n.key === binder)
       const a = ghosts.findIndex((g) => g.n.key === apple)
@@ -283,8 +315,9 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
 export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, curY: Float64Array) {
   const { fromX, fromY, acts, anchor, root } = tw
   const nodes = next.nodes
-  const k = ease(t)
-  const ka = ease(actT(t))
+  // Time-symmetric smoothstep: gentle start + soft landing in BOTH forward (0->1) and reverse (1->0)
+  const k = smooth(t)
+  const ka = smooth(actT(t))
   /// how far the anchor moves against the still trunk, and how far the node moves from its anchor
   const along = (from: ArrayLike<number>, to: (j: number) => number, i: number, a: number) => {
     const drift = to(a) - from[a] - (root >= 0 ? to(root) - from[root] : 0)
@@ -308,8 +341,8 @@ export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, c
   }
 }
 
-/// Where ghost `j` is `t` of the way through the step, how opaque, and how big.
-export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>, curY: ArrayLike<number>, up: boolean): { x: number; y: number; a: number; scale: number } {
+/// Where ghost `j` is `t` of the way through the step, how opaque, how big, and its rigid rotation angle.
+export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>, curY: ArrayLike<number>, up: boolean): { x: number; y: number; a: number; scale: number; angle: number } {
   const ghosts = tw.ghosts
   const g = ghosts[j]
   const p = tw.acts ? actT(t) : t
@@ -319,25 +352,51 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
     // a binder speeds up into the variable it cancels with, and is gone once it has knocked it off
     const q = Math.min(1, p / HIT)
     const top = ghosts[g.aim]
-    return { x: g.x + (top.x - g.x) * q * q, y: g.y + (top.y - g.y) * q * q, a: Math.max(0, 1 - after / 0.35) * 0.9, scale: 1 }
+    return { x: g.x + (top.x - g.x) * q * q, y: g.y + (top.y - g.y) * q * q, a: Math.max(0, 1 - after / 0.35) * 0.9, scale: 1, angle: 0 }
   }
   // waiting to be knocked off; from the knock on it falls on its own clock (see knockedOff and fallAt)
-  if (g.hit >= 0) return { x: g.x, y: g.y, a: 0.9, scale: 1 }
+  if (g.hit >= 0) return { x: g.x, y: g.y, a: 0.9, scale: 1, angle: 0 }
   if (g.drop && g.to < 0) {
-    // Dropped branch (K unused arg or F unpicked branches): detach and fall downward + outward away from the trunk,
-    // keeping every child in the same dropped subtree moving rigidly in its root's direction
-    let top = j
-    while (ghosts[top].parent >= 0 && ghosts[ghosts[top].parent].drop) top = ghosts[top].parent
-    const trunkX = tw.root >= 0 ? curX[tw.root] : 0
-    const dir = ghosts[top].x < trunkX - 4 ? -1 : 1
-    const a = p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45)
-    return { x: g.x + dir * 28 * p, y: g.y + 135 * p * p, a: a * 0.9, scale: 1 - 0.14 * p }
+    // Severed subtree physically tips outward and falls rigidly as one intact piece under gravity,
+    // landing softly on the ground in tree look — closed-form in `p` so reverse (1 -> 0) is exact.
+    const top = g.dropTop >= 0 ? ghosts[g.dropTop] : g
+    const dir = g.dropDir
+    let dx: number
+    let dy: number
+    let theta: number
+    if (up) {
+      const fallDist = Math.max(52, Math.min(220, GROUND - g.dropMaxY))
+      const tLand = 0.72
+      if (p <= tLand) {
+        const q = p / tLand
+        // Crisp initial detach velocity + gravity acceleration so the branch visibly breaks free right away
+        const dropFrac = 0.24 * q + 0.76 * q * q
+        dy = fallDist * dropFrac
+        theta = dir * 0.34 * dropFrac
+      } else {
+        const b = (p - tLand) / (1 - tLand)
+        dy = fallDist - fallDist * 0.075 * Math.sin(Math.min(1, b * 1.45) * Math.PI) * (1 - b)
+        theta = dir * (0.34 + 0.05 * Math.min(1, b * 1.5))
+      }
+      dx = dir * (18 * Math.min(1, p / tLand) + 6 * p)
+    } else {
+      const dropFrac = 0.24 * p + 0.76 * p * p
+      dy = 175 * dropFrac
+      dx = dir * 24 * p
+      theta = dir * 0.28 * dropFrac
+    }
+    const rx = g.x - top.x
+    const ry = g.y - top.y
+    const c = Math.cos(theta)
+    const sn = Math.sin(theta)
+    const a = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3)
+    return { x: top.x + dx + rx * c - ry * sn, y: top.y + dy + rx * sn + ry * c, a: a * 0.95, scale: 1, angle: theta }
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y
-  // what merges into a new node stays visible until it gets there; the rest just fades
-  const a = g.quick ? Math.max(0, 1 - p / 0.4) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
-  return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a: a * 0.9, scale: g.to >= 0 ? 1 - 0.3 * e : 1 }
+  // what merges into a new node stays visible until it gets there; scaffolding dissolves crisply
+  const a = g.quick ? Math.max(0, 1 - p / 0.22) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
+  return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a: a * 0.9, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
 }
 
 /// how far through the step the binder knocks its variable off, as the step's own time
@@ -380,11 +439,16 @@ export function reachCam(view: View, next: Scene): Cam | null {
 }
 
 /// The trunk of `next`, held where the view `cam` shows it.
-export function pinAt(cam: Cam, now: Cam, next: Scene): Pin | null {
+export function pinAt(cam: Cam, now: Cam, next: Scene, prev?: Scene, tw?: Tween): Pin | null {
   const rs = roots(next)
   if (rs.length !== 1) return null
   const r = next.nodes[rs[0]]
-  return { sx: cam.x + r.x * cam.k, sy: cam.y + r.y * cam.k, k0: now.k, k: cam.k, root: rs[0] }
+  let fixedGround: Pin['fixedGround']
+  if (prev && tw && tw.root >= 0 && Math.abs(tw.fromY[tw.root] - r.y) > 0.5) {
+    const pr = soleRoot(prev)
+    if (pr >= 0) fixedGround = { x0: prev.nodes[pr].x, y0: prev.nodes[pr].y, x1: r.x, y1: r.y }
+  }
+  return { sx: cam.x + r.x * cam.k, sy: cam.y + r.y * cam.k, k0: now.k, k: cam.k, root: rs[0], fixedGround }
 }
 
 /// Keep the base of the trunk where the settled view showed it for the step from `prev` to `next`, zooming about it only
@@ -409,8 +473,14 @@ export function trunkCam(view: View, settled: Cam, prev: Scene, next: Scene): Ca
   return { k, x: sx - r.x * k, y: sy - r.y * k }
 }
 
-/// The camera `t` of the way through a pinned step: the zoom eases in and out, and the trunk stays put.
+/// The camera `t` of the way through a pinned step: the zoom eases in and out, and the ground/trunk stays put.
 export function camAt(pin: Pin, t: number, curX: ArrayLike<number>, curY: ArrayLike<number>): Cam {
   const k = pin.k0 + (pin.k - pin.k0) * smooth(t)
+  if (pin.fixedGround) {
+    const e = smooth(t)
+    const ax = pin.fixedGround.x0 + (pin.fixedGround.x1 - pin.fixedGround.x0) * e
+    const ay = pin.fixedGround.y0 + (pin.fixedGround.y1 - pin.fixedGround.y0) * e
+    return { k, x: pin.sx - ax * k, y: pin.sy - ay * k }
+  }
   return { k, x: pin.sx - curX[pin.root] * k, y: pin.sy - curY[pin.root] * k }
 }
