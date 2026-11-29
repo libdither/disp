@@ -279,6 +279,49 @@ rec rename_d :: {u : Tree, v : Tree} -> Tree :=>
 	else { v }
 
 // ================================================================ LAYERED EVALUATOR CORE
+/// Value-representation algebra shared across concrete (`raw_val_ops`) and boxed symbolic (`boxed_val_ops`) evaluators
+record mk_val_ops :: {
+	conc : Tree,       // raw Tree -> Val
+	to_raw : Tree,     // Val -> raw Tree
+	is_conc : Tree,    // Val -> Bool
+	is_leaf : Tree,    // Val -> Bool
+	is_stem : Tree,    // Val -> Bool
+	is_fork : Tree,    // Val -> Bool
+	stem : Tree,       // Val -> Val
+	fork : Tree,       // (Val, Val) -> Val
+	fst : Tree,        // Val -> Val
+	snd : Tree,        // Val -> Val
+	child : Tree       // Val -> Val
+} -> ValOps
+
+boxed_val_ops :: ValOps := mk_val_ops{
+	conc := v_conc,
+	to_raw := val_to_raw,
+	is_conc := is_conc,
+	is_leaf := v_is_leaf,
+	is_stem := v_is_stem,
+	is_fork := v_is_fork,
+	stem := v_stem,
+	fork := v_fork,
+	fst := v_fst,
+	snd := v_snd,
+	child := v_child
+}
+
+raw_val_ops :: ValOps := mk_val_ops{
+	conc := {x} => x,
+	to_raw := {x} => x,
+	is_conc := {_x} => true,
+	is_leaf := is_leaf,
+	is_stem := is_stem,
+	is_fork := is_fork,
+	stem := {c} => t(c),
+	fork := pair,
+	fst := pair_fst,
+	snd := pair_snd,
+	child := stem_child
+}
+
 record mk_kit :: {
 	run : Tree,        // (E, fuel, next, m, k) -> Res  (all machine values are `Val`)
 	res : Tree,        // (E, v) -> Val (head-resolve `Sym` only)
@@ -295,7 +338,8 @@ record mk_kit :: {
 	cases : Tree,      // (pred_v, u) -> Maybe(List(pair(shape_v, List(pair(sub_pred_v, sub_u)))))
 	count_occ : Tree,  // (needle, v) -> Nat (O(1) on `Conc`)
 	as_type : Tree,    // (T_v) -> pair(check, assume)
-	mk_type : Tree     // (data_v, chk_fn, asm_fn) -> callable Type at level 0
+	mk_type : Tree,    // (data_v, chk_fn, asm_fn) -> callable Type at level 0
+	val : ValOps       // value-representation algebra (`boxed_val_ops` or `raw_val_ops`)
 } -> Kit
 
 // Flat `Eval` with hot fields (`on_s`, `on_k`, `resolve`, `meta`, `kit`) at depth 1-5
@@ -1156,14 +1200,15 @@ as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
 
 base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
 
-mk_check_kit :: {drv : Tree} -> Kit :=> {
+/// Shared `Kit` constructor backing both symbolic checking (`Meta`) and guarded refutation (`Guard`)
+mk_eval_kit :: {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree} -> Kit :=> {
 	let d_stem := t(drv)
 	let unwrap := as_type_with(drv, d_stem)
 	let mk_t0 := {data_v, chk_fn, asm_fn} => v_fork(v_conc(d_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
 	mk_kit{
-		run := run_ev,
+		run := run_fn,
 		res := res_val,
-		base_s := mk_base_s_step(drv, true),
+		base_s := mk_base_s_step(drv, is_check),
 		base_k := base_k_step,
 		base_tok := base_tok_step,
 		base_tri := mk_base_tri_tok_step(d_stem),
@@ -1171,40 +1216,46 @@ mk_check_kit :: {drv : Tree} -> Kit :=> {
 		deep_res := deep_resolve,
 		head_tok := head_tok_of,
 		fresh := mk_fresh,
-		quantify := {E, fuel, next, A_v, rec_T, f_v, body, k} => {
-			let u := v_unk(pair("arg", next))
-			let E1 := ev_add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
-			if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
-				let E_ltr := with_rec(f_v, rec_T.snd, u, "LTR", ev_set_rec(E1, pair(f_v, [u])))
-				let r1 := body(E_ltr, fuel, succ(next), u, "None", k)
-				if (r1 == "Non-decreasing recursive call") {
-					let E_rtl := with_rec(f_v, rec_T.snd, u, "RTL", ev_set_rec(E1, pair(f_v, [u])))
-					body(E_rtl, fuel, succ(next), u, "None", k)
-				}
-				else { r1 }
-			}
-			else {
-				let E2 :=
-					if ((is_fork(rec_T)) && ((rec_T.fst == "PartialRec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
-						with_rec(f_v, rec_T.snd, u, "Partial", ev_set_rec(E1, "None"))
-					}
-					else if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && (is_fork(ev_rec_ctx(E1))))) {
-						let ctx := ev_rec_ctx(E1)
-						ev_set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
-					}
-					else { ev_set_rec(E1, "None") }
-				body(E2, fuel, succ(next), u, "None", k)
-			}
-		},
+		quantify := quant_fn(unwrap),
 		is_conc := is_conc,
 		cases := derive_for,
 		count_occ := count_occ_go,
 		as_type := unwrap,
-		mk_type := mk_t0
+		mk_type := mk_t0,
+		val := boxed_val_ops
 	}
 }
 
-mk_check_base :: {drv : Tree} -> Eval :=> ev(t, t, t, base_meta, mk_check_kit(drv), t, t, t, t, base_eq, {_s, _t, _v} => false)
+mk_eval_base :: {k : Kit} -> Eval :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+
+check_quantify :: {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
+	let u := v_unk(pair("arg", next))
+	let E1 := ev_add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
+	if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
+		let E_ltr := with_rec(f_v, rec_T.snd, u, "LTR", ev_set_rec(E1, pair(f_v, [u])))
+		let r1 := body(E_ltr, fuel, succ(next), u, "None", k)
+		if (r1 == "Non-decreasing recursive call") {
+			let E_rtl := with_rec(f_v, rec_T.snd, u, "RTL", ev_set_rec(E1, pair(f_v, [u])))
+			body(E_rtl, fuel, succ(next), u, "None", k)
+		}
+		else { r1 }
+	}
+	else {
+		let E2 :=
+			if ((is_fork(rec_T)) && ((rec_T.fst == "PartialRec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
+				with_rec(f_v, rec_T.snd, u, "Partial", ev_set_rec(E1, "None"))
+			}
+			else if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && (is_fork(ev_rec_ctx(E1))))) {
+				let ctx := ev_rec_ctx(E1)
+				ev_set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
+			}
+			else { ev_set_rec(E1, "None") }
+		body(E2, fuel, succ(next), u, "None", k)
+	}
+}
+
+mk_check_kit :: {drv : Tree} -> Kit :=> mk_eval_kit(drv, true, run_ev, check_quantify)
+mk_check_base :: {drv : Tree} -> Eval :=> mk_eval_base(mk_check_kit(drv))
 
 /// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
 drive_type := fix({self_drv, v, meta_p} => {
@@ -1265,33 +1316,44 @@ refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 	}
 	else { run_ev(E, fuel, next, m0, k) }
 
-refute_kit :: {n : Nat} -> Kit :=> mk_kit{
-	run := refute_run,
-	res := res_val,
+refute_quantify :: {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
+	let res := first_found(tried(n), {c} => {
+		let h := v_unk(pair("in", next))
+		let c_v := v_conc(c)
+		let E1 := unwrap(A_v).snd(h, pair("Some", c_v), E)
+		let out := body(E1, fuel, succ(next), h, pair("Some", c_v), {_E, fl, _nx, _r} => done(fl))
+		if ((is_fork(out)) && (out.fst == "Fault")) { found(pair(c, out.snd)) } else { nothing }
+	})
+	if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
+}
+
+refute_kit :: {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
+
+/// Pure concrete tree-calculus machine packaged as a `Kit` / `Eval` over `raw_val_ops`
+concrete_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
+	let m := m_advance(m0, fuel)
+	if (m_finished(m)) { k(E, fuel, next, m_result(m)) } else { "Out of fuel" }
+}
+concrete_kit :: Kit := mk_kit{
+	run := concrete_run,
+	res := {_E, v} => v,
 	base_s := mk_base_s_step(drive_type, false),
 	base_k := base_k_step,
 	base_tok := base_tok_step,
 	base_tri := mk_base_tri_tok_step(drive_stem),
 	base_tf := base_tri_conc_step,
-	deep_res := deep_resolve,
-	head_tok := head_tok_of,
+	deep_res := {_E, v} => v,
+	head_tok := {_v} => "N",
 	fresh := mk_fresh,
-	quantify := {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
-		let res := first_found(tried(n), {c} => {
-			let h := v_unk(pair("in", next))
-			let c_v := v_conc(c)
-			let E1 := assume_of_v(A_v)(h, pair("Some", c_v), E)
-			let out := body(E1, fuel, succ(next), h, pair("Some", c_v), {_E, fl, _nx, _r} => done(fl))
-			if ((is_fork(out)) && (out.fst == "Fault")) { found(pair(c, out.snd)) } else { nothing }
-		})
-		if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
-	},
-	is_conc := is_conc,
+	quantify := refute_quantify(16, as_type_v),
+	is_conc := {_v} => true,
 	cases := derive_for,
-	count_occ := count_occ_go,
+	count_occ := {_n, _v} => 0,
 	as_type := as_type_v,
-	mk_type := {data_v, chk_fn, asm_fn} => v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
+	mk_type := {data_v, chk_fn, asm_fn} => v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn)))))),
+	val := raw_val_ops
 }
 
 E_check_base :: Eval := mk_check_base(drive_type)
-E_refute_base :: {n : Nat} -> Eval :=> ev(t, t, t, base_meta, refute_kit(n), t, t, t, t, base_eq, {_s, _t, _v} => false)
+E_refute_base :: {n : Nat} -> Eval :=> mk_eval_base(refute_kit(n))
+E_concrete_base :: Eval := mk_eval_base(concrete_kit)

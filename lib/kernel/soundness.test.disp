@@ -1,6 +1,8 @@
-// Stream-backed refutation (`refute_fn_verdict`, `refute_verdict`, `eq_finite_verdict`)
-// and mechanized soundness proofs inside disp via exhaustive `over` (`lib/core/claim.disp`).
+// Stream-backed refutation (`refute_fn_verdict`, `refute_verdict`, `eq_finite_verdict`),
+// checked 1-step soundness laws (`soundness_laws.disp`), unified `ValOps`/`Kit` laws,
+// and fuel-indexed `SoundEval(n)` / `ValidMap` mechanized verification via `Claim.over`.
 open use "prelude.disp"
+open use "soundness_laws.disp"
 open use raw "../core/machine.disp" {}
 open use raw "../core/verdict.disp" {}
 open use raw "../core/claim.disp" {}
@@ -49,14 +51,22 @@ test refute_verdict(Nat -> Nat, {n} => pair(n, n), 64).is_refuted = true
 test refute_verdict(Nat -> Nat, spin, 64) = "Open"
 
 // ================================================================ 2. Mechanized base dispatch soundness (`Claim.over` = "Proved")
-// Prove exhaustively that `run_ev` on `E_check_base` agrees identically with concrete `m_advance`
-// across all base combinator dispatch shapes: leaf build, stem build, K, S, triage (leaf/stem/fork), tree_eq.
-ev_concrete := {f, x} => run_ev(E_check_base, 1000, 0, m_start(v_conc(f), v_conc(x)), {_E, _fl, _nx, v} => found(val_to_raw(v)))
+// Prove exhaustively that `run_ev` on `E_check_base`, `E_refute_base`, and `E_concrete_base`
+// all agree identically with concrete `m_advance` across all base combinator shapes.
+ev_concrete := {f, x} => E_check_base.kit.run(E_check_base, 1000, 0, m_start(E_check_base.kit.val.conc(f), E_check_base.kit.val.conc(x)), {_E, _fl, _nx, v} => found(E_check_base.kit.val.to_raw(v)))
+ref_concrete := {f, x} => {
+	let E := E_refute_base(16)
+	E.kit.run(E, 1000, 0, m_start(E.kit.val.conc(f), E.kit.val.conc(x)), {_E, _fl, _nx, v} => found(E.kit.val.to_raw(v)))
+}
+raw_concrete := {f, x} => E_concrete_base.kit.run(E_concrete_base, 1000, 0, m_start(E_concrete_base.kit.val.conc(f), E_concrete_base.kit.val.conc(x)), {_E, _fl, _nx, v} => found(E_concrete_base.kit.val.to_raw(v)))
 m_concrete := {f, x} => {
 	let m := m_advance(m_start(f, x), 1000)
 	if (m_finished(m)) { found(m_result(m)) } else { nothing }
 }
-dispatch_agrees := {_w, fx} => ev_concrete(fx.fst, fx.snd) == m_concrete(fx.fst, fx.snd)
+dispatch_agrees := {_w, fx} => {
+	let expected := m_concrete(fx.fst, fx.snd)
+	(ev_concrete(fx.fst, fx.snd) == expected) && ((ref_concrete(fx.fst, fx.snd) == expected) && (raw_concrete(fx.fst, fx.snd) == expected))
+}
 
 sample_vals := [t, t(t), pair(t, t), pair(t(t), t), pair(t, t(t))]
 k_fns := sample_vals.map({y} => pair(t, y))
@@ -67,6 +77,11 @@ teq_cases := sample_vals.cross(sample_vals, {a, b} => pair(tree_eq(a), b))
 
 test over(dispatch_agrees, t, base_cases) = "Proved"
 test over(dispatch_agrees, t, teq_cases) = "Proved"
+
+// Cut combinator `as` concrete runtime identity across functions and inputs (`as(T, f)(x) == f(x)`)
+as_fns := [t, t(t), pair(t, 42), is_leaf, not, succ]
+as_runtime_law := {_w, fx} => m_concrete(as(Tree, fx.fst), fx.snd) == m_concrete(fx.fst, fx.snd)
+test over(as_runtime_law, t, as_fns.cross(sample_vals, pair)) = "Proved"
 
 // ================================================================ 3. Mechanized per-layer soundness covering laws (`Claim.over` = "Proved")
 // Law: for every candidate `v`, `accepts(T, v) ==> not(refuted)` AND `T(v) == accepts(T, v)`.
@@ -99,3 +114,95 @@ quot_sound := {_w, cand} =>
 	if (accepts(QuotFn(Nat, is_zero, Bool), cand)) { not(refute_verdict(QuotFn(Nat, is_zero, Bool), cand, 64).is_refuted) }
 	else { true }
 test over(quot_sound, t, quot_cands) = "Proved"
+
+// ================================================================ 4. Checked `:` laws from `soundness_laws.disp`
+// Importing `soundness_laws.disp` above runs `check_module` on all 35 `:` laws (ValOps homomorphisms,
+// `as_apply` identity, 1-step base dispatch, `with_subst`/`with_eq`/`with_abstract`/`with_quot_sym`).
+test conc_retract(42) = t
+test kit_val_ops_shared(4) = t
+test step_leaf_agrees(t) = t
+test with_abstract_blocks_tri("Tag", "u", is_leaf) = t
+test with_quot_blocks_tri("q") = t
+
+// ================================================================ 5. Fuel-indexed `SoundEval(n)` & `ValidMap` in Disp (`Claim.over` = "Proved")
+// Executable grounding of a `Val` under concrete valuation `rho : List(Pair(id, tree))`
+rec ground_val := {rho, v} =>
+	if (is_conc(v)) { conc_val(v) }
+	else if (is_v_stem(v)) { t(ground_val(rho, v.snd)) }
+	else if (is_v_fork(v)) { pair(ground_val(rho, v.snd.fst), ground_val(rho, v.snd.snd)) }
+	else if (is_v_unk(v)) {
+		let r := lookup(rho, v_sym_val(v))
+		if (is_found(r)) { r.snd } else { t }
+	}
+	else { t }
+
+// Fuel-indexed simulation check `sound_eval_at(E, fuel, f_v, x_v, pred, rho)`:
+// If `run_ev(E, fuel, 0, m_start(f_v, x_v), k_pred)` returns `Yes`, then concrete `m_advance`
+// on `ground_val(rho, f_v)` applied to `ground_val(rho, x_v)` terminates at a value satisfying `pred`.
+sound_eval_at := {E, fuel, f_v, x_v, pred, rho} => {
+	let r := run_ev(E, fuel, 0, m_start(f_v, x_v), {E1, fl1, _nx1, res_v} =>
+		run_ev(E1, fl1, 0, m_start(v_conc(pred), res_v), {_E2, fl2, _nx2, ans} =>
+			if (ans == v_true) { done(fl2) } else { pair("Fault", "pred") }))
+	if (is_yes(r)) {
+		let m := m_advance(m_start(ground_val(rho, f_v), ground_val(rho, x_v)), 1000)
+		if (m_finished(m)) {
+			let mp := m_advance(m_start(pred, m_result(m)), 1000)
+			(m_finished(mp)) && (m_result(mp) == true)
+		}
+		else { false }
+	}
+	else { true }
+}
+
+u0 := v_unk("u0")
+u1 := v_unk("u1")
+bool_vals := [true, false]
+nat_vals := [0, 1, 2, 3]
+
+// `valid_with_subst`: `with_subst(u0, val, E_check_base)` preserves `SoundEval(200)` when `rho("u0") == val`
+subst_sound_law := {_w, v} =>
+	sound_eval_at(with_subst(u0, v_conc(v), E_check_base), 200, v_conc(is_leaf), u0, BoolP, [pair("u0", v)])
+test over(subst_sound_law, t, sample_vals) = "Proved"
+
+// `valid_with_eq`: `with_eq(u0, u1, E_check_base)` preserves `SoundEval(200)` when `rho("u0") == rho("u1")`
+eq_sound_law := {_w, v} =>
+	sound_eval_at(with_eq(u0, u1, E_check_base), 200, v_conc({a} => a == v), u0, BoolP, [pair("u0", v), pair("u1", v)])
+test over(eq_sound_law, t, sample_vals) = "Proved"
+
+// `valid_with_fact`: `with_fact(not, u0, not(b), E_check_base)` preserves `SoundEval(200)`
+fact_sound_law := {_w, b} =>
+	sound_eval_at(with_fact(v_conc(not), u0, v_conc(not(b)), E_check_base), 200, v_conc(not), u0, BoolP, [pair("u0", b)])
+test over(fact_sound_law, t, bool_vals) = "Proved"
+
+// `valid_with_tree_sym`: 3-way split preserves `SoundEval(200)` across all tree shapes
+tree_sym_sound_law := {_w, fx} =>
+	sound_eval_at(with_tree_sym(u0, E_check_base), 200, v_conc(fx.fst), u0, BoolP, [pair("u0", fx.snd)])
+test over(tree_sym_sound_law, t, [is_leaf, is_stem, is_fork].cross(sample_vals, pair)) = "Proved"
+
+// `valid_with_data`: derived-cases split preserves `SoundEval(200)` for `BoolP` and `NatP`
+data_bool_sound_law := {_w, fx} =>
+	sound_eval_at(with_data(v_conc(BoolP), u0, E_check_base), 200, v_conc(fx.fst), u0, BoolP, [pair("u0", fx.snd)])
+test over(data_bool_sound_law, t, [not, {b} => b, is_leaf].cross(bool_vals, pair)) = "Proved"
+
+data_nat_sound_law := {_w, fx} =>
+	sound_eval_at(with_data(v_conc(NatP), u0, E_check_base), 200, v_conc(fx.fst), u0, NatP, [pair("u0", fx.snd)])
+test over(data_nat_sound_law, t, [succ, nat_pred, {n} => n].cross(nat_vals, pair)) = "Proved"
+
+// `valid_with_abstract` & `valid_with_quot_sym`: wall layers preserve `SoundEval(200)` (never falsely return `Yes`)
+abs_sound_law := {_w, fx} =>
+	sound_eval_at(with_abstract("Abs", u0, E_check_base), 200, v_conc(fx.fst), u0, BoolP, [pair("u0", fx.snd)])
+test over(abs_sound_law, t, [is_leaf, is_stem, {_x} => true].cross(sample_vals, pair)) = "Proved"
+
+quot_map_sound_law := {_w, fx} =>
+	sound_eval_at(with_quot_sym(v_conc(Bool), v_conc(is_zero), u0, E_check_base), 200, v_conc(fx.fst), u0, BoolP, [pair("u0", fx.snd)])
+test over(quot_map_sound_law, t, [is_zero, is_stem, {_x} => false].cross(nat_vals, pair)) = "Proved"
+
+// Termination measure monotonicity (`with_rec`): `raw_strict_subterm(a, b) ==> tree_size(a) < tree_size(b)`
+rec tree_size := {x} =>
+	if (is_leaf(x)) { 1 }
+	else if (is_stem(x)) { succ(tree_size(stem_child(x))) }
+	else { succ(nat_add(tree_size(x.fst), tree_size(x.snd))) }
+subterm_size_law := {_w, ab} =>
+	if (raw_strict_subterm(ab.fst, ab.snd)) { nat_le(succ(tree_size(ab.fst)), tree_size(ab.snd)) }
+	else { true }
+test over(subterm_size_law, t, sample_vals.cross(sample_vals, pair)) = "Proved"
