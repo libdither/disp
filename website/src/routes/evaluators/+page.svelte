@@ -92,6 +92,13 @@
       image: shot('two-way-compiled'),
       alt: 'Program nodes joined by lines to the runs going through them',
       href: `${base}/evaluators/two-way-compiled/`
+    },
+    {
+      name: 'Spacetime wiring',
+      kicker: 'Multi-scale chips & coarse-graining',
+      blurb: 'A compositional wiring calculus with zoomable seals, fault-routing 2D grids, reversible (†) execution, autonomous config-rail optimization, chip type-restrictions, and memo-free disp tree evaluation.',
+      href: repoPage('research/spacetime-wiring/index.html'),
+      reload: true
     }
   ]
 

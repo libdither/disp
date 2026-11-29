@@ -5,6 +5,7 @@
 import type { EvalBackend } from "./types.js"
 import { eagerBackend } from "./eager.js"
 import { naiveBackend } from "./naive.js"
+import { spacetimeBackend } from "./spacetime.js"
 import { rustEagerBackend, rustEagerAvailable } from "./rust-eager.js"
 import { rustEagerNativeBackend, rustEagerNativeAvailable } from "./rust-eager-native.js"
 import { icNetBackend, icNetAvailable } from "./ic-net.js"
@@ -14,6 +15,7 @@ import { icNetBackend, icNetAvailable } from "./ic-net.js"
 const backends = new Map<string, EvalBackend>([
   [eagerBackend.name, eagerBackend as unknown as EvalBackend],
   [naiveBackend.name, naiveBackend as unknown as EvalBackend],
+  [spacetimeBackend.name, spacetimeBackend as unknown as EvalBackend],
 ])
 
 // Foreign in-process backends register only if their build artifact exists, so
