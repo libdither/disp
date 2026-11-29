@@ -51,7 +51,7 @@ test refute_verdict(Nat -> Nat, spin, 64) = "Open"
 // ================================================================ 2. Mechanized base dispatch soundness (`Claim.over` = "Proved")
 // Prove exhaustively that `run_ev` on `E_check_base` agrees identically with concrete `m_advance`
 // across all base combinator dispatch shapes: leaf build, stem build, K, S, triage (leaf/stem/fork), tree_eq.
-ev_concrete := {f, x} => run_ev(E_check_base, 1000, 0, m_start(f, x), {_E, _fl, _nx, v} => found(v))
+ev_concrete := {f, x} => run_ev(E_check_base, 1000, 0, m_start(v_conc(f), v_conc(x)), {_E, _fl, _nx, v} => found(val_to_raw(v)))
 m_concrete := {f, x} => {
 	let m := m_advance(m_start(f, x), 1000)
 	if (m_finished(m)) { found(m_result(m)) } else { nothing }

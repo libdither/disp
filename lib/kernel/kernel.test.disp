@@ -38,10 +38,10 @@ rec bot : {x : Tree} -> Tree :=> bot(x)
 dup := {n} => pair(n, n)
 quad := {n} => dbl_n(dbl_n(n))
 
-// ---- 0. First-class types are 100% token-free (`tok_sig` never leaks into types!)
-test has_tok(Nat) = false
-test has_tok(NN) = false
-test has_tok(H) = false
+// ---- 0. First-class types & Val-boxed unforgeability (zero banned trees)
+test is_conc(v_conc(Nat)) = true
+test is_v_sym(v_conc(pair(pair(t, "U"), 0))) = false
+test accepts(fn_t(TreeT, TreeT), {n} => pair(pair(t, "U"), n)) = true
 
 // ---- 1. meaning refutes, checker accepts (first-order & partial correctness)
 test is_found(refute_at(Nat, t(t), 16)) = true
@@ -79,9 +79,11 @@ test is_found(refute_at(H, {g} => g(t(t)), 256)) = true
 spy_cb := {g} => if (g == succ) { t(t) } else { 0 }
 test accepts(H, spy_cb) = false
 test is_found(refute_with(NN, Nat, spy_cb, succ, 256)) = true
-forger := {n} => pair(append("EvalHandl", if (is_zero(n)) { [101] } else { [101] }), pair("U", n))
-test why([], NN, forger) = "Builds a token"
-test accepts(NN, {n} => tok_unk(n)) = false
+forger := {n} => pair(pair(t, "U"), pair("arg", 0))
+test accepts(fn_t(TreeT, TreeT), forger) = true
+test accepts(NN, forger) = false
+test accepts(pi_t(Nat, {n} => eq_t(pair(pair(t, "U"), pair("arg", 0)), n)), {_n} => t) = false
+test accepts(pi_t(NN, {f} => pi_t(Nat, {n} => eq_t(pair(pair(t, "C"), pair(f, n)), f(n)))), {_f, _n} => t) = false
 // order-3: steal_x cannot extract any Fault because Fault never exists as a tree!
 test accepts(fn_t(H, Nat), {h} => h(succ)) = true
 test accepts(fn_t(H, Nat), {h} => h(dup)) = false
@@ -190,7 +192,7 @@ test ack_rec(2, 2) = 7
 // Second-argument structural decrease (arg 1 stays equal, arg 2 shrinks)
 rec add_right : {a : Tree, b : Tree} -> Tree :=> if (is_zero(b)) { a } else { succ(add_right(a, nat_pred(b))) }
 test accepts(fn_t(Nat, NN), add_right) = true
-// Rejects growing recursion, same-size recursion, oscillating recursion, escaping partial recursive calls, and tok_call spoofing!
+// Rejects growing recursion, same-size recursion, oscillating recursion, escaping partial recursive calls, and symbolic-call spoofing!
 test accepts(NN, fix({r, n} => if (is_zero(n)) { 0 } else { r(succ(n)) })) = false
 test accepts(NN, fix({r, n} => if (is_zero(n)) { 0 } else { r(n) })) = false
 bad_osc := fix({r, m} => {n} => if (is_zero(m)) { if (is_zero(n)) { 0 } else { r(1, nat_pred(n)) } } else { r(nat_pred(m), succ(n)) })

@@ -50,10 +50,10 @@ finite_fn :: {F_dom : Tree, F_cod : Tree} -> Tree :=> {
 
 /// Derive exact finite members for a non-recursive predicate `pred` via `derive_cases` (or `nothing` if infinite)
 derive_finite :: {pred : Tree} -> Tree :=> {
-	let cs := derive_cases(pred)
+	let cs := derive_cases(v_conc(pred))
 	if (not(is_found(cs))) { nothing }
-	else if (cs.snd.any({c} => (not(c.snd.is_nil)) || (has_tok(c.fst)))) { nothing }
-	else { found(cs.snd.map(pair_fst)) }
+	else if (cs.snd.any({c} => (not(c.snd.is_nil)) || (not(is_conc(c.fst))))) { nothing }
+	else { found(cs.snd.map({c} => conc_val(c.fst))) }
 }
 
 // ---------------------------------------------------------------- honest stream-backed refutation
@@ -66,7 +66,7 @@ refute_fn_items :: {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Na
 		if (not(m_finished(m))) { pair("Open", pair(c, "Out of fuel")) }
 		else {
 			let res := m_result(m)
-			let r := check_of(cod_T)(E0, steps, 0, res, {_E, fl, _nx, _v} => done(fl))
+			let r := check_of(cod_T)(E0, steps, 0, v_conc(res), {_E, fl, _nx, _v} => done(fl))
 			if (is_yes(r)) { pair("Ok", t) }
 			else if ((is_fork(r)) && (r.fst == "Fault")) { pair("Bad", pair(c, r.snd)) }
 			else { pair("Open", pair(c, r)) }
@@ -83,13 +83,11 @@ refute_fn_items :: {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Na
 }
 
 /// Honest verdict for a function over a finite domain (`"Proved"` | `refuted(c)` | `"Open"` / `open_on(r)`)
-refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=>
-	if (has_tok(f)) { refuted("Contains a token") }
-	else {
-		let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
-		let cod := if (is_finite_desc(cod_T)) { finite_type_of(cod_T) } else { cod_T }
-		verdict(refute_fn_items(dom_ms, cod, f, steps))
-	}
+refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
+	let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
+	let cod := if (is_finite_desc(cod_T)) { finite_type_of(cod_T) } else { cod_T }
+	verdict(refute_fn_items(dom_ms, cod, f, steps))
+}
 
 /// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
 eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
@@ -113,9 +111,8 @@ refute_stream :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
 	let steps := twice(twice(twice(twice(n))))
 	s_new({done_flag} =>
 		if (done_flag) { finished(spent) }
-		else if (has_tok(v)) { running(emit(yield("Contains a token"), true)) }
 		else {
-			let r := check_of(T)(E_refute_base(n), steps, 0, v, {_E, fl, _nx, _res} => done(fl))
+			let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
 			if ((is_fork(r)) && (r.fst == "Fault")) { running(emit(yield(r.snd), true)) }
 			else { finished(spent) }
 		}, false)
