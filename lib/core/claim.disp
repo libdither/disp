@@ -11,6 +11,24 @@ open use raw "list.disp" {}
 open use raw "verdict.disp" {}
 open use raw "stream.disp" {}
 
+// Loaded raw during kernel boot; `lib/kernel/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Pair : Type -> Type -> Type
+	Verdict : Type
+	Claim : Type
+	LensT : Type
+	CallChallengeT : Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
 honest :: {source : Items(Tree), claim : Claim, w : Tree, budget : Nat} -> Verdict :=>
 	verdict(source.s_filter({c} => not(claim(w, c))).bounded(budget))
 over :: {claim : Claim, w : Tree, challenges : List(Tree)} -> Verdict :=>
@@ -18,13 +36,13 @@ over :: {claim : Claim, w : Tree, challenges : List(Tree)} -> Verdict :=>
 
 record lens :: {fwd : W -> V, back : W -> D -> C} -> Lens
 // the lens law at one point: a witness that passes the pulled-back challenge is carried to one that passes the challenge
-lens_holds :: {from : Claim, to : Claim, l : Lens} -> Claim :=> {w, d} => if (from(w, l.back(w, d))) { to(l.fwd(w), d) } else { true }
+lens_holds : {from : Claim, to : Claim, l : LensT} -> Claim :=> {w, d} => if (from(w, l.back(w, d))) { to(l.fwd(w), d) } else { true }
 // lenses compose: forward maps in order, backward maps in reverse
-lens_then :: {l : Lens, m : Lens} -> Lens :=> lens({w} => m.fwd(l.fwd(w)), {w, e} => l.back(w, m.back(l.fwd(w), e)))
+lens_then : {l : LensT, m : LensT} -> LensT :=> lens({w} => m.fwd(l.fwd(w)), {w, e} => l.back(w, m.back(l.fwd(w), e)))
 // a challenge to a function: an argument to call it on, and a challenge for what it returns
 record call_with :: {arg : Tree, on_result : Tree} -> CallChallenge
 // A => B between claims: a witness is a lens (f, F), a challenge calls it with a witness of A and challenges the result in B
-implies :: {A : Claim, B : Claim} -> Claim :=> {fF, c} => if (A(c.arg, fF.back(c.arg, c.on_result))) { B(fF.fwd(c.arg), c.on_result) } else { true }
+implies : {A : Claim, B : Claim} -> LensT -> CallChallengeT -> Bool :=> {fF, c} => if (A(c.arg, fF.back(c.arg, c.on_result))) { B(fF.fwd(c.arg), c.on_result) } else { true }
 
 // counterexample-guided search: challenges that refuted earlier candidates are tried first on later ones
 rec cegis :: {source : Items(Tree), claim : Claim, pool : List(Tree), kept : List(Tree), budget : Nat} -> Pair(Tree, List(Tree)) :=>

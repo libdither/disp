@@ -6,11 +6,27 @@ open use raw "../core/machine.disp" {}
 open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 
+// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Type_0 : Tree
+	Val : Type
+	Eval : Type
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
 let eff_bind := chk_bind
 
 // ================================================================ 1. Substructural & Graded Usage (`usage_pi`)
 
-/// Count live occurrences of `u` in `stack`, skipping dead `x` inside `fr_s(K(v), x)` frames
+/// Count live occurrences of `u` in `stack`, skipping dead `x` inside `fr_s(K(v), x)` frames (calls raw `nat_add` on symbolic `Nat`)
 rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 	if (st.is_nil) { 0 }
 	else {
@@ -42,8 +58,8 @@ rec count_live_usage :: {E : Eval, needle : Tree, v : Tree} -> Nat :=>
 	}
 	else { 0 }
 
-/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting
-with_usage :: {u : Tree, max_u : Nat, A_v : Tree, backing : Tree, E : Eval} -> Eval :=> {
+/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting (dispatches dynamic `assume_of_v(A_v)`)
+with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Tree, E : Eval} -> Eval :=> {
 	let E_base := assume_of_v(A_v)(u, backing, E)
 	let key := pair("Use", u)
 	let min_key := pair("UseMin", u)
@@ -155,14 +171,14 @@ let rec usage_chk := {payload, E, fuel, next, f, k} => {
 	})(E, fuel, next, k)
 }
 usage_chk_id := usage_chk
-usage_pi :: {min_u : Nat, max_u : Nat, A : Tree, fam : Tree} -> Tree :=>
+usage_pi : {min_u : Nat, max_u : Nat, A : Tree, fam : Tree} -> Type_0 :=>
 	mk_type_v(pair(min_u, pair(max_u, pair(A, fam))), usage_chk, usage_asm)
-affine_pi :: {A : Tree, fam : Tree} -> Tree :=> usage_pi(0, 1, A, fam)
-affine_fn :: {A : Tree, B : Tree} -> Tree :=> affine_pi(A, {_x} => B)
-linear_pi :: {A : Tree, fam : Tree} -> Tree :=> usage_pi(1, 1, A, fam)
-linear_fn :: {A : Tree, B : Tree} -> Tree :=> linear_pi(A, {_x} => B)
-graded_pi :: {max_u : Nat, A : Tree, fam : Tree} -> Tree :=> usage_pi(0, max_u, A, fam)
-graded_fn :: {max_u : Nat, A : Tree, B : Tree} -> Tree :=> graded_pi(max_u, A, {_x} => B)
+affine_pi : {A : Tree, fam : Tree} -> Type_0 :=> usage_pi(0, 1, A, fam)
+affine_fn : {A : Tree, B : Tree} -> Type_0 :=> affine_pi(A, {_x} => B)
+linear_pi : {A : Tree, fam : Tree} -> Type_0 :=> usage_pi(1, 1, A, fam)
+linear_fn : {A : Tree, B : Tree} -> Type_0 :=> linear_pi(A, {_x} => B)
+graded_pi : {max_u : Nat, A : Tree, fam : Tree} -> Type_0 :=> usage_pi(0, max_u, A, fam)
+graded_fn : {max_u : Nat, A : Tree, B : Tree} -> Type_0 :=> graded_pi(max_u, A, {_x} => B)
 
 // ================================================================ 2. Stateful Capability / Effect Protocols (`effect_pi`)
 
@@ -229,9 +245,9 @@ let eff_asm := {payload, g, backing, E} => {
 	assume_of_v(pi_t_v(cap_dom_v, codomain))(g, backing, E)
 }
 eff_chk_id := eff_chk
-effect_pi :: {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, fam : Tree} -> Tree :=>
+effect_pi : {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, fam : Tree} -> Type_0 :=>
 	mk_type_v(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_chk, eff_asm)
-effect_fn :: {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, R : Tree} -> Tree :=>
+effect_fn : {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, R : Tree} -> Type_0 :=>
 	effect_pi(tag, A, B, init, step_fn, post_fn, {_h} => R)
 
 // ================================================================ 3. Graded Lipschitz Sensitivity (`sensitive_nat`, Fuzz)
@@ -347,7 +363,7 @@ let sens_asm := {payload, g, backing, E} => {
 	}
 }
 sens_chk_id := sens_chk
-sensitive_nat :: {r : Nat, Nat_T : Tree, add_fn : Tree} -> Tree :=>
+sensitive_nat : {r : Nat, Nat_T : Tree, add_fn : Tree} -> Type_0 :=>
 	mk_type_v(pair(r, pair(Nat_T, add_fn)), sens_chk, sens_asm)
 
 // ================================================================ 4. Self-Carrying Cost Types (`cost_t`)
@@ -392,5 +408,5 @@ let cost_asm := define_asm(
 		else { prune_ev(E) }
 	})
 cost_chk_id := cost_chk
-cost_t :: {Nat_T : Tree, A : Tree, B : Tree} -> Tree :=>
+cost_t : {Nat_T : Tree, A : Tree, B : Tree} -> Type_0 :=>
 	mk_type_v(pair(Nat_T, pair(A, B)), cost_chk, cost_asm)
