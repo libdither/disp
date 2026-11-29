@@ -2,14 +2,16 @@
 // recognizer. IDEAS.disp builds the same two while explaining them; this copy
 // carries no tests, so opening it costs nothing.
 open use raw "../prelude.disp" {}
+open use raw "nat.disp" {}
 open use raw "list.disp" {}
 open use raw "stream.disp" {}
 
-// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+// Loaded raw to build the kernel; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
 open given {
 	Tree : Tree
 	Type : Tree
 	BoolT : Type
+	Nat : Type
 	List : Type -> Type
 	Pair : Type -> Type -> Type
 	Pi : Tree
@@ -35,4 +37,7 @@ trees_step :: {state : Pair(List(List(Tree)), List(Tree))} -> Pair(Tree, Pair(Li
 	}
 }
 Trees :: Stream(Tree) := stream_new(trees_step, pair([[t]], [t]))
+rec size_levels :: {k : Nat} -> List(List(Tree)) :=> if (is_zero(k)) { [[t]] } else { let ls := size_levels(nat_pred(k)); cons(next_level(ls), ls) }
+/// Trees of at most `log2(n) / 2 + 1` nodes, smallest first
+tried :: {n : Nat} -> List(Tree) :=> size_levels(n.log2.halve).reverse.concat
 Bool : {tree : Tree} -> BoolT :=> triage(true, is_leaf, {_l, _r} => false, tree)

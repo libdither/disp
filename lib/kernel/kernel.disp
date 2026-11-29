@@ -62,7 +62,7 @@ check_all : {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
 }
 
 refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
-	let steps := twice(twice(twice(twice(n))))
+	let steps := n.dbl.dbl.dbl.dbl
 	let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
 	if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
 }
@@ -77,7 +77,7 @@ refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=>
 
 rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {
 	let r := refute_at(T, m, n)
-	if (is_found(r)) { r.snd } else { search_from(T, m, twice(n)) }
+	if (is_found(r)) { r.snd } else { search_from(T, m, n.dbl) }
 }
 unoptimized : {T : Tree} -> Tree :=> {m} => search_from(T, m, 1)
 
