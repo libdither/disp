@@ -34,6 +34,8 @@ export class Trace {
   /// frames[i] is the term after i firings; rules[i] is the rule that produced it (rules[0] = 0)
   frames: Id[]
   rules: number[] = [R_NONE]
+  /// path(s) in frames[i - 1] that fired to produce frames[i] (stepPaths[0] = null)
+  stepPaths: (number[][] | null)[] = [null]
   /// how many redexes fired to reach this frame (parallel mode fires many)
   fired: number[] = [0]
   /// how many of those were binder rewrites
@@ -81,7 +83,10 @@ export class Trace {
   /// where the step from frame f happens, as a key path
   sitePath(f: number): string {
     let p = this.#paths.get(f)
-    if (p === undefined) this.#paths.set(f, (p = this.nextPath(this.frames[f])?.join('') ?? ''))
+    if (p === undefined) {
+      const recorded = this.stepPaths[f + 1]?.[0]
+      this.#paths.set(f, (p = (recorded ?? this.nextPath(this.frames[f]))?.join('') ?? ''))
+    }
     return p
   }
   /// With building skipped, the step from frame f is folded into the step before when it only builds, on the same line
@@ -230,9 +235,10 @@ export class Trace {
     }
   }
 
-  #push(root: Id, rule: number, fired: number, bound: number) {
+  #push(root: Id, rule: number, fired: number, bound: number, paths: number[][] | null = null) {
     this.frames.push(root)
     this.rules.push(rule)
+    this.stepPaths.push(paths)
     this.fired.push(this.fired[this.fired.length - 1] + fired)
     this.bound.push(this.bound[this.bound.length - 1] + bound)
     this.sizes.push(this.store.size[root])
@@ -249,15 +255,16 @@ export class Trace {
     }
     let next: Id
     if (this.mode === 'parallel') {
+      const paths = this.readyPaths(root)
       const out = this.#parallel(root)
       next = out.id
-      this.#push(next, out.rule, out.fired, out.bound)
+      this.#push(next, out.rule, out.fired, out.bound, paths)
     } else {
       const path = this.nextPath(root)!
       this.#noteCall(root, path, this.last)
       const site = this.subterm(root, path)
       next = this.#replaceAt(root, path, this.fireNode(site))
-      this.#push(next, s.rule[site], 1, s.rule[site] === R_BIND ? 1 : 0)
+      this.#push(next, s.rule[site], 1, s.rule[site] === R_BIND ? 1 : 0, [path])
       this.#closeCalls(next, this.last)
     }
     if (!s.hasRedex(next)) {
@@ -315,6 +322,7 @@ export class Trace {
     this.#paths.clear()
     this.frames.length = frame + 1
     this.rules.length = frame + 1
+    this.stepPaths.length = frame + 1
     this.fired.length = frame + 1
     this.bound.length = frame + 1
     this.sizes.length = frame + 1
@@ -351,7 +359,7 @@ export class Trace {
       const target = this.subterm(root, full)
       const rule = s.rule[target]
       const next = this.#replaceAt(root, full, this.fireNode(target))
-      this.#push(next, rule, 1, rule === R_BIND ? 1 : 0)
+      this.#push(next, rule, 1, rule === R_BIND ? 1 : 0, [full])
       if (inner.length === 0) break
     }
     const cur = this.frames[this.last]
