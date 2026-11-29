@@ -68,9 +68,63 @@
   let host: HTMLDivElement
   let cv: HTMLCanvasElement
   let ctx: CanvasRenderingContext2D
+  let layerCv: HTMLCanvasElement | null = null
+  let layerCtx: CanvasRenderingContext2D | null = null
   let w = 0
   let h = 0
   let dpr = 1
+
+  /// Composite a cohesive group at full opacity onto a reusable scratch canvas, then blit once at `alpha`
+  /// so branches never bleed through translucent leaves or double-blend at joints.
+  function withLayer(alpha: number, fn: () => void) {
+    if (alpha <= 0.005) return
+    if (alpha >= 0.995 || typeof document === 'undefined' || !cv.width || !cv.height) {
+      const prevFade = fade
+      fade = 1
+      ctx.globalAlpha = 1
+      try {
+        fn()
+      } finally {
+        fade = prevFade
+      }
+      return
+    }
+    if (!layerCv) {
+      layerCv = document.createElement('canvas')
+      layerCtx = layerCv.getContext('2d')
+    }
+    if (!layerCtx) {
+      fn()
+      return
+    }
+    if (layerCv.width !== cv.width || layerCv.height !== cv.height) {
+      layerCv.width = cv.width
+      layerCv.height = cv.height
+    }
+    const main = ctx
+    layerCtx.setTransform(1, 0, 0, 1, 0, 0)
+    layerCtx.clearRect(0, 0, layerCv.width, layerCv.height)
+    layerCtx.setTransform(main.getTransform())
+    layerCtx.lineCap = main.lineCap
+    layerCtx.lineJoin = main.lineJoin
+    layerCtx.textAlign = main.textAlign
+    layerCtx.textBaseline = main.textBaseline
+    layerCtx.globalAlpha = 1
+    ctx = layerCtx
+    const prevFade = fade
+    fade = 1
+    try {
+      fn()
+    } finally {
+      fade = prevFade
+      ctx = main
+    }
+    main.save()
+    main.setTransform(1, 0, 0, 1, 0, 0)
+    main.globalAlpha = alpha
+    main.drawImage(layerCv, 0, 0)
+    main.restore()
+  }
 
   // camera: screen = world * k + (x, y)
   const cam = { x: 0, y: 0, k: 1 }
@@ -187,6 +241,11 @@
   }
 
   const LEAF_TINTS = ['#6dbd7e', '#4aa96c', '#8fce9d', '#3d9b74', '#5cb787']
+  const leafColor = (key: string) => {
+    let hh = 7
+    for (let c = key.length - 1; c >= Math.max(0, key.length - 6); c--) hh = (hh * 31 + key.charCodeAt(c)) | 0
+    return LEAF_TINTS[(hh >>> 0) % LEAF_TINTS.length]
+  }
   const ruleColor = (r: number) => (look === 'moss' ? flower().deep : r === R_K ? C.warn : r === R_S ? C.kw : r === R_F ? C.err : C.accent)
   /// garden and its all-green twin
   const planty = $derived(look === 'garden' || look === 'moss')
@@ -1459,100 +1518,126 @@
       }
       ctx.globalAlpha = fade
     }
-    if (up) {
-      // every edge is a branch, thinning as it climbs
-      ctx.strokeStyle = C.bark
-      for (let i = 0; i < nodes.length; i++) {
-        const p = nodes[i].parent
-        if (p < 0) continue
-        if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
-        ctx.lineWidth = Math.max(lw, 1.6, 5.4 - (nodes[i].key.length - 2) * 0.85)
-        ctx.globalAlpha = fade * 0.8 * edgeA(p, i)
-        ctx.beginPath()
-        curve(p, i)
-        ctx.stroke()
-      }
-      ctx.globalAlpha = fade
-    } else if (planty) {
-      // branches taper with depth, so the eye reads the trunk first
-      for (let i = 0; i < nodes.length; i++) {
-        const p = nodes[i].parent
-        if (p < 0 || nodes[p].kind === K_APP) continue
-        if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
-        ctx.strokeStyle = bark
-        ctx.lineWidth = branchW(p)
-        ctx.globalAlpha = fade * edgeA(p, i)
-        ctx.beginPath()
-        curve(p, i)
-        ctx.stroke()
-      }
-    } else {
-      ctx.lineWidth = look === 'ink' ? 1.2 * lw : lw
-      ctx.strokeStyle = pen
-      const a = fade * (look === 'ink' ? 0.8 : look === 'quiet' ? 0.75 : 1)
-      for (const fresher of [false, true]) {
-        ctx.globalAlpha = fresher ? a * late : a
-        ctx.beginPath()
+    const hi = hover ? nodes.indexOf(hover) : -1
+    const flow = hi >= 0 && !hoverTag ? argFlow(nodes, hi) : null
+    const dimArm = flow?.dropArm
+    const hasDim = !!(dimArm && dimArm.size > 0)
+    const hasFresh = inMotion && freshAlpha < 0.995 && nodes.some((_, i) => fresh[i] && !tw.morphNodes.has(i))
+    const isDimNode = (i: number) => hasDim && dimArm!.has(i)
+    const isFreshEdge = (p: number, i: number) => hasFresh && !isDimNode(i) && !tw.morphEdges.has(i) && (fresh[i] === 1 || fresh[p] === 1)
+    const drawTreeEdges = (keep: (p: number, i: number) => boolean, opaque: boolean) => {
+      if (up) {
+        // every edge is a branch, thinning as it climbs
+        ctx.strokeStyle = C.bark
+        if (opaque) {
+          // Single-alpha pass on a group layer: uniform width or opaque so forks never double-blend
+          ctx.globalAlpha = 0.8
+          for (let i = 0; i < nodes.length; i++) {
+            const p = nodes[i].parent
+            if (p < 0 || !keep(p, i)) continue
+            if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
+            ctx.lineWidth = Math.max(lw, 1.6, 5.4 - (nodes[i].key.length - 2) * 0.85)
+            ctx.beginPath()
+            curve(p, i)
+            ctx.stroke()
+          }
+        } else {
+          for (let i = 0; i < nodes.length; i++) {
+            const p = nodes[i].parent
+            if (p < 0 || !keep(p, i)) continue
+            if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
+            ctx.lineWidth = Math.max(lw, 1.6, 5.4 - (nodes[i].key.length - 2) * 0.85)
+            ctx.globalAlpha = fade * 0.8 * edgeA(p, i)
+            ctx.beginPath()
+            curve(p, i)
+            ctx.stroke()
+          }
+        }
+        ctx.globalAlpha = fade
+      } else if (planty) {
+        // branches taper with depth, so the eye reads the trunk first
         for (let i = 0; i < nodes.length; i++) {
           const p = nodes[i].parent
-          if (p < 0 || nodes[p].kind === K_APP || (edgeA(p, i) < 1) !== fresher) continue
+          if (p < 0 || nodes[p].kind === K_APP || !keep(p, i)) continue
           if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
+          ctx.strokeStyle = bark
+          ctx.lineWidth = branchW(p)
+          ctx.globalAlpha = opaque ? 1 : fade * edgeA(p, i)
+          ctx.beginPath()
           curve(p, i)
+          ctx.stroke()
         }
-        ctx.stroke()
-      }
-    }
-    if (!up) {
-      ctx.strokeStyle = look === 'bold' ? C.kw : planty ? vine : look === 'ink' ? C.fg : C.muted
-      const appA = fade * (look === 'bold' ? 0.55 : look === 'quiet' ? 0.4 : look === 'moss' ? 0.55 : 0.7)
-      ctx.lineWidth = planty ? lw * 1.3 : lw
-      for (const side of [0, 1])
-        for (const fresher of [false, true]) {
-          ctx.setLineDash(side === 1 ? (planty ? [1, 4] : look === 'ink' ? [5, 3] : [3, 3]) : [])
-          ctx.globalAlpha = fresher ? appA * late : appA
+      } else {
+        ctx.lineWidth = look === 'ink' ? 1.2 * lw : lw
+        ctx.strokeStyle = pen
+        const a = (opaque ? 1 : fade) * (look === 'ink' ? 0.8 : look === 'quiet' ? 0.75 : 1)
+        for (const fresher of opaque ? [false] : [false, true]) {
+          ctx.globalAlpha = fresher ? a * late : a
           ctx.beginPath()
           for (let i = 0; i < nodes.length; i++) {
             const p = nodes[i].parent
-            if (p < 0 || nodes[p].kind !== K_APP || nodes[i].side !== side || (edgeA(p, i) < 1) !== fresher) continue
+            if (p < 0 || nodes[p].kind === K_APP || !keep(p, i) || (!opaque && (edgeA(p, i) < 1) !== fresher)) continue
             if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
             curve(p, i)
           }
           ctx.stroke()
         }
-      ctx.setLineDash([])
-      ctx.globalAlpha = fade
-      // the calmer looks mark a combinator by colouring its own edges instead of a band
-      if (look !== 'bold')
+      }
+      if (!up) {
+        ctx.strokeStyle = look === 'bold' ? C.kw : planty ? vine : look === 'ink' ? C.fg : C.muted
+        const appA = (opaque ? 1 : fade) * (look === 'bold' ? 0.55 : look === 'quiet' ? 0.4 : look === 'moss' ? 0.55 : 0.7)
+        ctx.lineWidth = planty ? lw * 1.3 : lw
+        for (const side of [0, 1])
+          for (const fresher of opaque ? [false] : [false, true]) {
+            ctx.setLineDash(side === 1 ? (planty ? [1, 4] : look === 'ink' ? [5, 3] : [3, 3]) : [])
+            ctx.globalAlpha = fresher ? appA * late : appA
+            ctx.beginPath()
+            for (let i = 0; i < nodes.length; i++) {
+              const p = nodes[i].parent
+              if (p < 0 || nodes[p].kind !== K_APP || nodes[i].side !== side || !keep(p, i) || (!opaque && (edgeA(p, i) < 1) !== fresher)) continue
+              if (!vis(curX[p], curY[p]) && !vis(curX[i], curY[i])) continue
+              curve(p, i)
+            }
+            ctx.stroke()
+          }
+        ctx.setLineDash([])
+        ctx.globalAlpha = fade
+        // the calmer looks mark a combinator by colouring its own edges instead of a band
+        if (look !== 'bold')
+          for (let i = 0; i < nodes.length; i++) {
+            const p = nodes[i].parent
+            if (p < 0 || !inComb(p, i) || !keep(p, i)) continue
+            const g = nodes[i].group
+            if (planty && !calledComb(g) && !inStep[g]) continue
+            ctx.strokeStyle = combColor(nodes[g].comb)
+            ctx.globalAlpha = (opaque ? 1 : fade * edgeA(p, i)) * (calledComb(g) ? 1 : planty ? 0.6 : 0.75)
+            ctx.lineWidth = planty ? branchW(p) : lw * (calledComb(g) ? 3 : 2.2)
+            ctx.beginPath()
+            curve(p, i)
+            ctx.stroke()
+          }
+        ctx.globalAlpha = fade
         for (let i = 0; i < nodes.length; i++) {
           const p = nodes[i].parent
-          if (p < 0 || !inComb(p, i)) continue
-          const g = nodes[i].group
-          if (planty && !calledComb(g) && !inStep[g]) continue
-          ctx.strokeStyle = combColor(nodes[g].comb)
-          ctx.globalAlpha = fade * edgeA(p, i) * (calledComb(g) ? 1 : planty ? 0.6 : 0.75)
-          ctx.lineWidth = planty ? branchW(p) : lw * (calledComb(g) ? 3 : 2.2)
+          if (p < 0 || !isNext(nodes[p]) || nodes[p].kind !== K_APP || !keep(p, i)) continue
+          ctx.strokeStyle = look === 'ink' ? INK_RED : ruleColor(nodes[p].rule)
+          ctx.lineWidth = lw * 2
           ctx.beginPath()
           curve(p, i)
           ctx.stroke()
         }
-      ctx.globalAlpha = fade
-      for (let i = 0; i < nodes.length; i++) {
-        const p = nodes[i].parent
-        if (p < 0 || !isNext(nodes[p]) || nodes[p].kind !== K_APP) continue
-        ctx.strokeStyle = look === 'ink' ? INK_RED : ruleColor(nodes[p].rule)
-        ctx.lineWidth = lw * 2
-        ctx.beginPath()
-        curve(p, i)
-        ctx.stroke()
       }
     }
+    drawTreeEdges((p, i) => !isDimNode(i) && !isFreshEdge(p, i), false)
 
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
     /// a ghost or a falling variable, drawn at the origin
     const shape = (n: VNode) => {
       if (n.comb) drawComb(0, 0, n.comb, false, true, false)
       else if (n.kind === K_LAM) drawPill(0, 0, look === 'ink' ? `λ${n.text ?? ''}` : `{${n.text ?? ''}}`, varColor(n.text ?? ''), k, true)
       else if (n.kind === K_VAR) drawPill(0, 0, n.text ?? '', varColor(n.text ?? ''), k)
-      else if (n.kind === K_LEAF) drawLeafAs(0, 0, tiltOf(n.key), LEAF_TINTS[1], k)
+      else if (n.kind === K_LEAF) drawLeafAs(0, 0, tiltOf(n.key), leafColor(n.key), k)
       else if (n.kind === K_STEM || n.kind === K_FORK) drawJoint(0, 0, n.kind === K_FORK)
       else if (n.kind === K_APP) drawApp(0, 0, { ...n, next: false }, false)
       else if (n.kind === K_POD && up) drawNamePod(0, 0, n.text ?? '', true)
@@ -1573,9 +1658,23 @@
       const p = tw.acts ? actT(all) : all
       const knocked = tr.knocked.length > 0 && all >= knockTime(tw)
       const at = ghosts.map((_, j) => ghostAt(tw, j, all, curX, curY, up))
-      ctx.strokeStyle = planty || up ? bark : pen
-      ctx.lineWidth = planty || up ? 2.6 : lw
-      // Dissolving bridge edges connecting old scaffolding joints to surviving nodes (zero disappearing branches!)
+      const edgeStroke = planty || up ? bark : pen
+      const edgeWidth = planty || up ? 2.6 : lw
+      const drawGhostNode = (j: number) => {
+        const g = ghosts[j]
+        const { x, y, a, scale, angle } = at[j]
+        if ((knocked && g.hit >= 0) || a <= 0.005 || !vis(x, y)) return
+        ctx.save()
+        ctx.globalAlpha = 1
+        ctx.translate(x, y)
+        if (angle) ctx.rotate(angle)
+        ctx.scale(scale, scale)
+        shape(g.n)
+        ctx.restore()
+      }
+      ctx.strokeStyle = edgeStroke
+      ctx.lineWidth = edgeWidth
+      // Dissolving bridge edges connecting old scaffolding joints to surviving nodes
       for (const be of tw.bridgeEdges) {
         if (knocked && ghosts[be.ghost].hit >= 0) continue
         const ga = at[be.ghost].a
@@ -1590,14 +1689,13 @@
         ctx.quadraticCurveTo(x1 + (x2 - x1) * 0.5, y1 + (y2 - y1) * 0.62, x2, y2)
         ctx.stroke()
       }
+      // Brief break-off connector between a fading parent and a detaching drop subtree
       ghosts.forEach((g, j) => {
-        if (g.parent < 0) return
-        if (g.absorb) return
+        if (g.parent < 0 || g.absorb) return
         if (g.hit >= 0 && (knocked || ghosts[g.parent].hit < 0)) return
+        if (!(g.drop && !ghosts[g.parent].drop)) return
         const a = Math.min(at[j].a, at[g.parent].a)
-        const breakOff = g.drop && !ghosts[g.parent].drop
-        if (!breakOff && ghosts[g.parent].absorb) return
-        const edgeAlpha = breakOff ? Math.min(a, Math.max(0, 1 - p / 0.14)) * 0.75 : g.drop ? a * 0.85 : a * 0.75
+        const edgeAlpha = Math.min(a, Math.max(0, 1 - p / 0.14)) * 0.75
         if (edgeAlpha <= 0.005) return
         ctx.globalAlpha = fade * edgeAlpha
         ctx.beginPath()
@@ -1605,59 +1703,112 @@
         ctx.lineTo(at[j].x, at[j].y)
         ctx.stroke()
       })
+      // Group dropped subtrees by dropTop so each falls and fades as one opaque composite layer
+      const dropGroups = new Map<number, number[]>()
+      const fadeBuckets = new Map<number, number[]>()
+      const bucketOf = new Int32Array(ghosts.length).fill(-1)
       ghosts.forEach((g, j) => {
-        const { x, y, a, scale, angle } = at[j]
-        if ((knocked && g.hit >= 0) || a <= 0.005 || !vis(x, y)) return
-        ctx.save()
-        fade = a
-        ctx.globalAlpha = fade
-        ctx.translate(x, y)
-        if (angle) ctx.rotate(angle)
-        ctx.scale(scale, scale)
-        shape(g.n)
-        ctx.restore()
-        fade = 1
+        if (knocked && g.hit >= 0) return
+        if (at[j].a <= 0.005) return
+        if (g.drop && g.dropTop >= 0) {
+          let list = dropGroups.get(g.dropTop)
+          if (!list) dropGroups.set(g.dropTop, (list = []))
+          list.push(j)
+        } else {
+          const b = Math.round(at[j].a * 64)
+          bucketOf[j] = b
+          let list = fadeBuckets.get(b)
+          if (!list) fadeBuckets.set(b, (list = []))
+          list.push(j)
+        }
       })
+      // Non-dropped dissolving scaffolding grouped by shared alpha
+      for (const [b, members] of fadeBuckets) {
+        withLayer(b / 64, () => {
+          ctx.strokeStyle = edgeStroke
+          ctx.lineWidth = edgeWidth
+          ctx.globalAlpha = up ? 0.8 : 0.85
+          ctx.beginPath()
+          for (const j of members) {
+            const g = ghosts[j]
+            if (g.parent < 0 || g.absorb || ghosts[g.parent].absorb) continue
+            if (g.hit >= 0 && (knocked || ghosts[g.parent].hit < 0)) continue
+            if (bucketOf[g.parent] !== b) continue
+            ctx.moveTo(at[g.parent].x, at[g.parent].y)
+            ctx.lineTo(at[j].x, at[j].y)
+          }
+          ctx.stroke()
+          for (const j of members) drawGhostNode(j)
+        })
+      }
+      // Dropped subtrees: one composite layer per subtree (leaves cleanly occlude stems, zero joint bullseyes)
+      for (const [top, members] of dropGroups) {
+        withLayer(at[top].a, () => {
+          ctx.strokeStyle = edgeStroke
+          ctx.lineWidth = edgeWidth
+          ctx.globalAlpha = up ? 0.8 : 0.85
+          ctx.beginPath()
+          for (const j of members) {
+            const g = ghosts[j]
+            if (g.parent < 0 || g.absorb || ghosts[g.parent].dropTop !== top) continue
+            ctx.moveTo(at[g.parent].x, at[g.parent].y)
+            ctx.lineTo(at[j].x, at[j].y)
+          }
+          ctx.stroke()
+          for (const j of members) drawGhostNode(j)
+        })
+      }
       if (knocked && tr.knocked.length) {
+        const knockedList = tr.knocked
         // Map u in [knockTime, 1] linearly across [0, fallLife] so forward (0->1) and reverse (1->0) are exact mirrors
         const frac = Math.min(1, Math.max(0, (all - knockTime(tw)) / (1 - knockTime(tw))))
         const root = nodes.findIndex((n) => n.parent < 0)
         const ox = tr.rootDescends ? tr.groundX0 + (tr.groundX1 - tr.groundX0) * stepEase(all) : root >= 0 ? curX[root] : 0
         const oy = up ? 0 : root >= 0 ? curY[root] : 0
-        const kat = tr.knocked.map((b) => {
+        const kat = knockedList.map((b) => {
           const secs = frac * fallLife(b.f)
           const pos = fallAt(b.f, secs)
           return { ...pos, x: pos.x + ox, y: pos.y + oy, a: fallAlpha(b.f, secs) }
         })
-        ctx.strokeStyle = planty || up ? bark : pen
-        ctx.lineWidth = planty || up ? 2.4 : lw
-        tr.knocked.forEach((b, j) => {
-          if (b.parent < 0 || kat[j].a <= 0) return
-          ctx.globalAlpha = kat[j].a * 0.75
-          ctx.beginPath()
-          ctx.moveTo(kat[b.parent].x, kat[b.parent].y)
-          ctx.lineTo(kat[j].x, kat[j].y)
-          ctx.stroke()
+        const kGroups = new Map<number, number[]>()
+        knockedList.forEach((_, j) => {
+          let top = j
+          while (knockedList[top].parent >= 0) top = knockedList[top].parent
+          let list = kGroups.get(top)
+          if (!list) kGroups.set(top, (list = []))
+          list.push(j)
         })
-        tr.knocked.forEach((b, j) => {
-          const pos = kat[j]
-          if (pos.a <= 0 || !vis(pos.x, pos.y)) return
-          ctx.save()
-          fade = pos.a
-          ctx.globalAlpha = fade
-          ctx.translate(pos.x, pos.y)
-          spin = b.turns ? pos.angle : 0
-          shape(b.n)
-          spin = 0
-          ctx.restore()
-          fade = 1
-        })
+        for (const [top, members] of kGroups) {
+          withLayer(kat[top].a, () => {
+            ctx.strokeStyle = edgeStroke
+            ctx.lineWidth = planty || up ? 2.4 : lw
+            ctx.globalAlpha = up ? 0.8 : 0.85
+            ctx.beginPath()
+            for (const j of members) {
+              const b = knockedList[j]
+              if (b.parent < 0) continue
+              ctx.moveTo(kat[b.parent].x, kat[b.parent].y)
+              ctx.lineTo(kat[j].x, kat[j].y)
+            }
+            ctx.stroke()
+            for (const j of members) {
+              const b = knockedList[j]
+              const pos = kat[j]
+              if (!vis(pos.x, pos.y)) continue
+              ctx.save()
+              ctx.globalAlpha = 1
+              ctx.translate(pos.x, pos.y)
+              spin = b.turns ? pos.angle : 0
+              shape(b.n)
+              spin = 0
+              ctx.restore()
+            }
+          })
+        }
       }
       ctx.globalAlpha = 1
     }
 
-    const hi = hover ? nodes.indexOf(hover) : -1
-    const flow = hi >= 0 && !hoverTag ? argFlow(nodes, hi) : null
     const flowCol = look === 'ink' ? INK_RED : planty ? flower().deep : C.accent
     if (flow) {
       ctx.strokeStyle = flowCol
@@ -1753,10 +1904,7 @@
             break
           }
           case K_LEAF: {
-            const key = node.key
-            let hh = 7
-            for (let c = key.length - 1; c >= Math.max(0, key.length - 6); c--) hh = (hh * 31 + key.charCodeAt(c)) | 0
-            drawLeafAs(x, y, tiltOf(key), LEAF_TINTS[(hh >>> 0) % LEAF_TINTS.length], k, lit)
+            drawLeafAs(x, y, tiltOf(node.key), leafColor(node.key), k, lit)
             break
           }
           case K_STEM:
@@ -1798,22 +1946,57 @@
         }
       ctx.restore()
     }
+    // Composite blooming fresh subtrees and hover-dimmed arms as cohesive layers (zero stem-through-leaf bleed)
+    if (hasFresh) {
+      withLayer(freshAlpha, () => {
+        drawTreeEdges(isFreshEdge, true)
+        for (let i = 0; i < nodes.length; i++) {
+          if (!fresh[i] || isDimNode(i) || tw.morphNodes.has(i)) continue
+          const x = curX[i]
+          const y = curY[i]
+          if (!vis(x, y)) continue
+          drawNodeBody(nodes[i], x, y, i, inStep[i] === 1, calledComb(i), 1, freshScale)
+        }
+      })
+    }
+    if (hasDim) {
+      withLayer(0.48, () => {
+        drawTreeEdges((_, i) => isDimNode(i), true)
+        for (let i = 0; i < nodes.length; i++) {
+          if (!isDimNode(i)) continue
+          const n = nodes[i]
+          const x = curX[i]
+          const y = curY[i]
+          if (!vis(x, y)) continue
+          const oldNode = inMotion ? tw.morphNodes.get(i) : undefined
+          if (oldNode) {
+            drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, 1 - morphK, 1)
+            drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK, 1)
+          } else if (fresh[i] && inMotion) {
+            drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha, freshScale)
+          } else {
+            drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), 1, 1)
+          }
+        }
+      })
+    }
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i]
       const x = curX[i]
       const y = curY[i]
       if (!vis(x, y)) continue
       const hot = n.id === hoverId
-      const dim = flow?.dropArm?.has(i) ? 0.48 : 1
       const oldNode = inMotion ? tw.morphNodes.get(i) : undefined
-      if (oldNode) {
-        // Smoothly cross-fade old node appearance into new appearance (e.g. S/F knot -> @ bud, redex badge -> waiting bud)
-        drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, (1 - morphK) * dim, 1)
-        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK * dim, 1)
-      } else if (fresh[i] && inMotion) {
-        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha * dim, freshScale)
-      } else {
-        drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), dim, 1)
+      if (!isDimNode(i) && !(hasFresh && fresh[i] && !oldNode)) {
+        if (oldNode) {
+          // Smoothly cross-fade old node appearance into new appearance (e.g. S/F knot -> @ bud, redex badge -> waiting bud)
+          drawNodeBody(oldNode, x, y, i, true, !!oldNode.comb, 1 - morphK, 1)
+          drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), morphK, 1)
+        } else if (fresh[i] && inMotion) {
+          drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), freshAlpha, freshScale)
+        } else {
+          drawNodeBody(n, x, y, i, inStep[i] === 1, calledComb(i), 1, 1)
+        }
       }
       if (hot) {
         fade = 1
@@ -2213,6 +2396,12 @@
     return () => {
       ro.disconnect()
       cancelAnimationFrame(raf)
+      if (layerCv) {
+        layerCv.width = 0
+        layerCv.height = 0
+        layerCv = null
+        layerCtx = null
+      }
     }
   })
 
