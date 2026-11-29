@@ -2,32 +2,52 @@
 // `Eval -> Eval` assumption combinators, private unforgeable handles, and callable `mk_type`.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
-open use raw "../core/trees.disp" {}
 open use raw "../core/machine.disp" {}
+// by name: core/trees also exports a `Bool` recognizer, which would shadow the given type
+let core_trees := use raw "../core/trees.disp" {}
+let next_level := core_trees.next_level
+// Loaded raw to build the kernel; lib/kernel/bootstrap.test.disp loads it again checked.
+// Only plain first-order helpers carry checked `:` types. The rest stay `::` (named
+// arguments, no check): token builders the kernel refuses to certify by design,
+// recursions it cannot see shrink (log2, d_subst, rename_d, count_occ_go), helpers
+// that check but cost the test ~5 s cold (is_subterm, strict_subterm, lex_lt,
+// is_wall_err), and the Eval machine, whose self-check runs out of depth or past 5 GB.
+open given {
+  Tree : Tree
+  Type : Tree
+  Bool : Type
+  Nat : Type
+  List : Type -> Type
+  Pi : Tree
+  check_module : Tree
+  make_record : Tree
+  list_const : Tree
+}
 
 // ---------------------------------------------------------------- answers & helpers
 yes := "Yes"
-is_yes :: Tree -> Bool := {r} => if (is_fork(r)) { r.fst == yes } else { false }
-done :: {fuel : Nat} -> Tree :=> pair(yes, fuel)
-found :: {x : Tree} -> Tree :=> pair("Found", x)
+is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == yes } else { false }
+done : {fuel : Nat} -> Tree :=> pair(yes, fuel)
+found : {x : Tree} -> Tree :=> pair("Found", x)
 nothing := "Nothing"
-is_found :: Tree -> Bool := {o} => not(o == nothing)
+is_found : Tree -> Bool := {o} => not(o == nothing)
 
 and_then :: {r : Tree, next : Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
 rec each :: {xs : List(Tree), fuel : Nat, f : Tree} -> Tree :=>
 	if (xs.is_nil) { done(fuel) } else { and_then(f(xs.head, fuel), {f2} => each(xs.tail, f2, f)) }
-rec first_found :: {xs : List(Tree), try : Tree -> Tree} -> Tree :=>
+rec first_found : {xs : List(Tree), try : Tree -> Tree} -> Tree :=>
 	if (xs.is_nil) { nothing } else { let r := try(xs.head); if (is_found(r)) { r } else { first_found(xs.tail, try) } }
-rec lookup :: {table : List(Tree), key : Tree} -> Tree :=>
+rec lookup : {table : List(Tree), key : Tree} -> Tree :=>
 	if (table.is_nil) { nothing } else if (table.head.fst == key) { found(table.head.snd) } else { lookup(table.tail, key) }
 
-rec twice :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(twice(nat_pred(n)))) }
-rec halve :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(halve(nat_pred(nat_pred(n)))) }
+rec twice : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(twice(nat_pred(n)))) }
+rec halve : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(halve(nat_pred(nat_pred(n)))) }
+/// `::`: recurses on halve(n), which the kernel cannot see is smaller
 rec log2 :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(log2(halve(n))) }
-rec nat_add :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
-rec nat_mul :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { zero } else { nat_add(b, nat_mul(nat_pred(a), b)) }
-rec nat_dist :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else if (is_zero(b)) { a } else { nat_dist(nat_pred(a), nat_pred(b)) }
-nat_max :: {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { b } else { a }
+rec nat_add : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+rec nat_mul : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { zero } else { nat_add(b, nat_mul(nat_pred(a), b)) }
+rec nat_dist : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else if (is_zero(b)) { a } else { nat_dist(nat_pred(a), nat_pred(b)) }
+nat_max : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { b } else { a }
 rec size_levels :: {k : Nat} -> List(List(Tree)) :=> if (is_zero(k)) { [[t]] } else { let ls := size_levels(nat_pred(k)); cons(next_level(ls), ls) }
 /// trees of at most log2(n) / 2 + 1 nodes, smallest first
 tried :: {n : Nat} -> List(Tree) :=> size_levels(halve(log2(n))).reverse.concat
@@ -38,26 +58,26 @@ tried :: {n : Nat} -> List(Tree) :=> size_levels(halve(log2(n))).reverse.concat
 // types (`Nat`, `NN`, `IdT`, ...) contain ZERO `tok_sig` nodes.
 tok_sig := "EvalHandle"
 mk_tok :: {kind : Tree, val : Tree} -> Tree :=> pair(tok_sig, pair(kind, val))
-is_tok :: Tree -> Bool := {v} => if (is_fork(v)) { v.fst == tok_sig } else { false }
-tok_kind :: Tree -> Tree := {v} => v.snd.fst
-tok_val :: Tree -> Tree := {v} => v.snd.snd
+is_tok : Tree -> Bool := {v} => if (is_fork(v)) { v.fst == tok_sig } else { false }
+tok_kind : Tree -> Tree := {v} => v.snd.fst
+tok_val : Tree -> Tree := {v} => v.snd.snd
 tok_unk :: {id : Tree} -> Tree :=> mk_tok("U", id)
 tok_call :: {f : Tree, x : Tree} -> Tree :=> mk_tok("C", pair(f, x))
-is_unk :: Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "U" } else { false }
-is_call :: Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "C" } else { false }
+is_unk : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "U" } else { false }
+is_call : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "C" } else { false }
 teq_tag := "TeqP"
 mk_teq :: {a : Tree} -> Tree :=> mk_tok(teq_tag, a)
-is_teq :: Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == teq_tag } else { false }
+is_teq : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == teq_tag } else { false }
 
 /// O(1)-skipping token scan that skips the known token-free `drive_type` subtree
-mk_has_tok :: {drv : Tree} -> Tree :=> fix({go, v} =>
+mk_has_tok : {drv : Tree} -> Tree :=> fix({go, v} =>
 	if (is_leaf(v)) { false } else if (is_stem(v)) { go(stem_child(v)) }
 	else if (v.fst == tok_sig) { true } else if (v == drv) { false }
 	else if (go(v.fst)) { true } else { go(v.snd) })
 
 fix_sig := (fix({s, x} => s(x))).fst
-is_fix_fn :: Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
-is_triage :: Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
+is_fix_fn : Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
+is_triage : Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
 shape_identity := t(t(t, t), t)
 is_if_triage :: Tree -> Bool := {f} =>
 	if (is_triage(f)) {
@@ -69,8 +89,8 @@ is_if_triage :: Tree -> Bool := {f} =>
 // ---------------------------------------------------------------- derived cases from predicates
 derive_root := "DR"
 d_unk :: {path : Tree} -> Tree :=> tok_unk(pair(derive_root, path))
-is_d_unk :: Tree -> Bool := {v} => if (is_unk(v)) { if (is_fork(tok_val(v))) { tok_val(v).fst == derive_root } else { false } } else { false }
-is_strict_d_unk :: Tree -> Bool := {v} => if (is_d_unk(v)) { not(tok_val(v).snd == t) } else { false }
+is_d_unk : Tree -> Bool := {v} => if (is_unk(v)) { if (is_fork(tok_val(v))) { tok_val(v).fst == derive_root } else { false } } else { false }
+is_strict_d_unk : Tree -> Bool := {v} => if (is_d_unk(v)) { not(tok_val(v).snd == t) } else { false }
 
 rec d_subst :: {u : Tree, val : Tree, tree : Tree} -> Tree :=>
 	if (tree == u) { val }
@@ -108,7 +128,7 @@ rec d_settle :: {m : Tree} -> Tree :=>
 		else { m }
 	} else { m }
 
-rec d_has_tok :: {v : Tree} -> Bool :=>
+rec d_has_tok : {v : Tree} -> Bool :=>
 	if (is_leaf(v)) { false } else if (is_stem(v)) { d_has_tok(stem_child(v)) }
 	else if (v.fst == tok_sig) { true } else if (d_has_tok(v.fst)) { true } else { d_has_tok(v.snd) }
 
@@ -228,7 +248,7 @@ record ev :: {
 	lazy : Tree, eq : Tree, has_tag : Tree
 } -> Eval
 
-m_ret :: {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
+m_ret : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
 
 /// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
 try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
@@ -259,11 +279,11 @@ ev_set_ext :: {E : Eval, ex : Tree} -> Eval :=>
 	ev_set_meta(E, pair(ev_cap(E), pair(ev_depth(E), pair(ev_sure(E), pair(ev_unbox(E), pair(ev_rec_ctx(E), pair(ev_arg_tys(E), ex)))))))
 
 /// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
-rec ext_get :: {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
+rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
 	if (xs.is_nil) { dflt }
 	else if (xs.head.fst == key) { xs.head.snd }
 	else { ext_get(xs.tail, key, dflt) }
-rec ext_put :: {xs : List(Tree), key : Tree, val : Tree} -> List(Tree) :=>
+rec ext_put : {xs : List(Tree), key : Tree, val : Tree} -> List(Tree) :=>
 	if (xs.is_nil) { [pair(key, val)] }
 	else if (xs.head.fst == key) { cons(pair(key, val), xs.tail) }
 	else { cons(xs.head, ext_put(xs.tail, key, val)) }
@@ -416,7 +436,7 @@ rec deep_resolve_go :: {E : Eval, v0 : Tree} -> Tree :=>
 	else { pair(deep_resolve_go(E, v0.fst), deep_resolve_go(E, v0.snd)) }
 deep_resolve :: {E : Eval, v0 : Tree} -> Tree :=>
 	if (is_leaf(E.resolve)) { v0 } else { deep_resolve_go(E, v0) }
-head_tok_of :: Tree -> Tree := {v} =>
+head_tok_of : Tree -> Tree := {v} =>
 	if (is_tok(v)) {
 		if (tok_kind(v) == "U") { "U" }
 		else if (tok_kind(v) == "C") { pair("C", tok_val(v)) }
@@ -429,7 +449,7 @@ derive_for :: {pred : Tree, u : Tree} -> Tree :=> {
 	} else { nothing }
 }
 
-rec occurs :: {u : Tree, v : Tree} -> Bool :=>
+rec occurs : {u : Tree, v : Tree} -> Bool :=>
 	if (v == u) { true }
 	else if (is_leaf(v)) { false }
 	else if (is_stem(v)) { occurs(u, stem_child(v)) }
@@ -1039,11 +1059,11 @@ drive_type := fix({self_drv, v, meta_p} =>
 	else { is_yes(meta_p.snd.fst(mk_check_base(self_drv), check_fuel, 0, v, {_E, fl, _nx, _res} => done(fl))) })
 
 drive_stem := t(drive_type)
-has_tok :: {v : Tree} -> Bool :=> mk_has_tok(drive_type, v)
+has_tok : {v : Tree} -> Bool :=> mk_has_tok(drive_type, v)
 check_kit :: Kit := mk_check_kit(drive_type)
-is_type_val :: Tree -> Bool := {T} => (is_fork(T)) && ((T.fst == drive_stem) && (k_shaped(T.snd)))
-mk_type_at :: {lvl : Nat, chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(lvl, pair(chk, asm))))
-mk_type :: {chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(0, pair(chk, asm))))
+is_type_val : Tree -> Bool := {T} => (is_fork(T)) && ((T.fst == drive_stem) && (k_shaped(T.snd)))
+mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(lvl, pair(chk, asm))))
+mk_type : {chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(0, pair(chk, asm))))
 /// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
 type_level :: Tree -> Nat := triage(0, {_c} => 0, {l, r} => if ((l == drive_stem) && (k_shaped(r))) { r.snd.fst } else { 0 })
 as_type :: {T : Tree} -> Tree :=> if (is_type_val(T)) { T.snd.snd.snd } else { pair(pred_check(drive_type, T), pred_assume(drive_type, T)) }
