@@ -1,13 +1,14 @@
-// Which `.disp` files the kernel checks: a file reached by a plain `use` has its
-// `:` annotations verified, one reached only by `use raw` is loaded unchecked,
-// and one nothing `use`s is a root (run directly, annotations never verified).
+// Which `.disp` files the kernel checks: a file reached only by plain `use` is
+// `checked`, one reached by both `use raw` and plain `use` is `bootstrap`
+// (double-imported), one reached only by `use raw` is `raw`, and one nothing
+// `use`s is a `root` (run directly, annotations never verified).
 
 import { execFileSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { tokenize } from "../parse.js"
 
-export type LoadCategory = "checked" | "raw" | "root"
+export type LoadCategory = "checked" | "bootstrap" | "raw" | "root"
 export type UseEdge = { from: string; to: string; raw: boolean; line?: number }
 
 /// Repo-relative `/`-separated path.
@@ -63,5 +64,11 @@ export function classifyDispFiles(repoRoot: string, files?: string[]): Map<strin
     try { edges = useEdges(root, f) } catch { continue }
     for (const e of edges) (e.raw ? raw : checked).add(e.to)
   }
-  return new Map(list.map(f => [f, checked.has(f) ? "checked" : raw.has(f) ? "raw" : "root"]))
+  return new Map(list.map(f => [
+    f,
+    checked.has(f) && raw.has(f) ? "bootstrap"
+      : checked.has(f) ? "checked"
+      : raw.has(f) ? "raw"
+      : "root",
+  ]))
 }
