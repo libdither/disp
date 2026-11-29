@@ -364,16 +364,26 @@
         return
       }
       if (sig.kind === 'release-scrub') {
-        if (scrub) {
-          const landed = scrub.t >= 0.5 ? scrubTarget : scrubBase
-          drawFrame(landed, 0)
+        if (scrub && scrubTarget > scrubBase) {
+          const toEnd = scrub.t >= 0.5
+          const ms = stepDuration(store, trace, scrubBase, scrubTarget, false)
+          drawnFrame = toEnd ? scrubBase : scrubTarget
+          drawFrame(toEnd ? scrubTarget : scrubBase, ms)
+          localScrubT = toEnd ? 1 : 0
         }
         return
       }
       const cmd = sig.cmd
       if (cmd === 'reset') {
-        drawFrame(0, 0)
-        syncScrubEndpoints(0)
+        if (frame === 1 || (scrub && scrubBase === 0)) {
+          const ms = stepDuration(store, trace, scrubTarget || 1, 0, false)
+          drawnFrame = scrubTarget || frame
+          drawFrame(0, ms)
+          localScrubT = 0
+        } else if (frame > 0) {
+          drawFrame(0, 220)
+          syncScrubEndpoints(0)
+        }
       } else if (cmd === 'next') {
         if (scrub && scrubTarget > scrubBase) {
           // Seamlessly finish from current scrub position to scrubTarget
@@ -394,7 +404,7 @@
         if (trace.last === 0) return
         const lo = scrubTarget > scrubBase ? scrubBase : 0
         const hi = scrubTarget > scrubBase ? scrubTarget : absorbForward(trace, lo + 1)
-        if (frame !== lo && !scrub) drawFrame(lo, 0)
+        if (frame === hi && !scrub) return
         const ms = stepDuration(store, trace, lo, hi, false)
         drawnFrame = lo
         drawFrame(hi, ms)
@@ -405,7 +415,7 @@
         if (trace.last === 0) return
         const lo = scrubTarget > scrubBase ? scrubBase : 0
         const hi = scrubTarget > scrubBase ? scrubTarget : absorbForward(trace, lo + 1)
-        if (frame !== hi && !scrub) drawFrame(hi, 0)
+        if (frame === lo && !scrub) return
         const ms = stepDuration(store, trace, hi, lo, false)
         drawnFrame = hi
         drawFrame(lo, ms)

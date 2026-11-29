@@ -75,6 +75,8 @@ export interface Tween {
   bridgeEdges: { ghost: number; node: number }[]
   /// solid edges in `next` (keyed by child node index) that morph/unbend continuously instead of cross-fading
   morphEdges: Map<number, MorphEdge>
+  /// moved nodes whose visual appearance changes (e.g. S/F knot -> @ bud, redex badge -> waiting bud), cross-faded cleanly with zero snap
+  morphNodes: Map<number, VNode>
   /// in a binder step, 1 for the nodes of the part that changes
   acts: Uint8Array | null
   /// for a node of that part, the nearest node above it that isn't: it moves relative to that one, so the change happens in place while the tree carries it
@@ -189,7 +191,7 @@ export function reachOf(scenes: Iterable<Scene>): Scene['reach'] {
 /// No motion: every node starts where it ends.
 export function stillTween(next: Scene): Tween {
   const n = next.nodes.length
-  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
+  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], morphEdges: new Map(), morphNodes: new Map(), acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
 }
 
 /// Where each node of `next` comes from in `prev`, whose nodes are now at (curX, curY), and what of `prev` is left to fade.
@@ -214,6 +216,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
   const used = new Uint8Array(prev.nodes.length)
   const usedBy = new Int32Array(prev.nodes.length).fill(-1)
   const src = new Int32Array(n).fill(-1)
+  const morphNodes = new Map<number, VNode>()
   /// where a node may have come from: under its own key, or under the top of the new part it sits in
   const scope: string[] = []
   for (let i = 0; i < n; i++) {
@@ -254,6 +257,10 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       src[i] = from
       used[from] = 1
       if (usedBy[from] < 0) usedBy[from] = i
+      const p = prev.nodes[from]
+      if (p.kind !== v.kind || p.comb !== v.comb || p.rule !== v.rule || p.next !== v.next || p.text !== v.text || p.tag !== v.tag) {
+        morphNodes.set(i, p)
+      }
       nx[i] = curX[from] ?? v.x
       ny[i] = curY[from] ?? v.y
       continue
@@ -363,7 +370,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       const p = v.parent
       if (acts[i] && p >= 0 && p < i) anchor[i] = acts[p] ? anchor[p] : p
     })
-  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, acts, anchor, root: soleRoot(next) }
+  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, morphEdges, morphNodes, acts, anchor, root: soleRoot(next) }
 }
 
 /// Every node's place `t` (0 to 1) of the way through the step, into (curX, curY).
@@ -407,10 +414,10 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
     // a binder speeds up into the variable it cancels with, and is gone once it has knocked it off
     const q = Math.min(1, p / HIT)
     const top = ghosts[g.aim]
-    return { x: g.x + (top.x - g.x) * q * q, y: g.y + (top.y - g.y) * q * q, a: Math.max(0, 1 - after / 0.35) * 0.9, scale: 1, angle: 0 }
+    return { x: g.x + (top.x - g.x) * q * q, y: g.y + (top.y - g.y) * q * q, a: Math.max(0, 1 - after / 0.35), scale: 1, angle: 0 }
   }
   // waiting to be knocked off; from the knock on it falls on its own clock (see knockedOff and fallAt)
-  if (g.hit >= 0) return { x: g.x, y: g.y, a: 0.9, scale: 1, angle: 0 }
+  if (g.hit >= 0) return { x: g.x, y: g.y, a: 1, scale: 1, angle: 0 }
   if (g.drop && g.to < 0) {
     // Severed subtree physically tips outward and falls rigidly as one intact piece under gravity,
     // landing softly on the ground in tree look — closed-form in `p` so reverse (1 -> 0) is exact.
@@ -445,13 +452,13 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
     const c = Math.cos(theta)
     const sn = Math.sin(theta)
     const a = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3)
-    return { x: top.x + dx + rx * c - ry * sn, y: top.y + dy + rx * sn + ry * c, a: a * 0.95, scale: 1, angle: theta }
+    return { x: top.x + dx + rx * c - ry * sn, y: top.y + dy + rx * sn + ry * c, a, scale: 1, angle: theta }
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y
   // what merges into a new node stays visible until it gets there; absorbed joints dissolve gently along their unbending branch
   const a = g.absorb ? Math.max(0, 1 - p / 0.28) : g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
-  return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a: a * 0.9, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
+  return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
 }
 
 /// how far through the step the binder knocks its variable off, as the step's own time

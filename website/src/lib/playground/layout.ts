@@ -371,6 +371,16 @@ function layoutOnce(store: Store, roots: Id[], folds: FoldState, opts: LayoutOpt
     const t = opts.titles?.[ri]
     if (t) titles.push({ x: nodes[rootStart[ri]].x, text: t, bad: opts.badTitles?.[ri] })
   })
+  // Anchor single-root trees at x = 0 so prev and next share one canonical trunk coordinate frame (zero camera drift!)
+  if (roots.length === 1 && rootStart.length === 1 && nodes.length > 0) {
+    const shift = nodes[rootStart[0]].x
+    if (shift !== 0) {
+      for (const n of nodes) n.x -= shift
+      minX -= shift
+      maxX -= shift
+      for (const t of titles) t.x -= shift
+    }
+  }
   return { nodes, minX, maxX, maxY, titles, cut, nearOpen }
 }
 
