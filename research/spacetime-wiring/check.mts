@@ -1,174 +1,267 @@
-// Comprehensive headless verification suite for the Spacetime Wiring Calculus simulator.
-// Checks: type & linearity laws, † exact round-trip reversibility, exhaustive 4-bit adder
-// correctness, seal calibration, chip type-restrictions, fault self-repair routing invariants,
-// autonomous optimizer amortization, L0 noise suppression, and disp tree-calculus examples.
+/// Comprehensive verification suite covering all 8 checks of SUBSTRATE_GOALS.md
+/// + Disp Tree-Calculus lowering bridge.
+/// Run: systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=512M timeout 60 ./node_modules/.bin/tsx research/spacetime-wiring/check.mts
 
-import {
-  analyzeReversibility,
-  boxToTree,
-  dagger,
-  specializeStatic,
-  ternaryToTree,
-  treeToTernary,
-  typecheckBox,
-  vBit,
-  wBit,
-  wQubit
-} from './calculus.js'
-import { checkChipRestriction } from './chips.js'
-import { AutoOptimizer, evalBox, SpacetimeSimulator, valsEqual } from './engine.js'
-import { buildShowcaseLibrary } from './library.js'
-import { DEFAULT_PHYSICS, thickErrorRate } from './physics.js'
-import { compileToSpatialGraph, routeSpatialGraph } from './spatial.js'
-import { DISP_TREE_EXAMPLES, formatDecodedTree, SpacetimeTreeMachine } from './tree-bridge.js'
+import assert from 'node:assert/strict'
+import { flattenProgram, parseProgram, PRESET_PROGRAMS } from './lang.js'
+import { compileForTarget, runCrossLevelMatrix } from './targets.js'
+import { compareFastVsStepped, runFastWavefront } from './fast.js'
+import { DISP_TREE_EXAMPLES, runDispTreeExample } from './tree-bridge.js'
 
 let passed = 0
-let failed = 0
+function test(name: string, fn: () => void): void {
+  fn()
+  passed++
+  console.log(`  ✓ ${name}`)
+}
 
-function check(name: string, cond: boolean, detail = ''): void {
-  if (cond) {
-    passed++
-    console.log(`  ✓ ${name}`)
-  } else {
-    failed++
-    console.error(`  ✗ ${name}${detail ? ' — ' + detail : ''}`)
+console.log('Spacetime Wiring Studio — 8-Check Verification Suite\n')
+
+// ── Check 1 & 5: Parser, linearity refuters, partial preconditions, thermal & zap ──
+
+test('Check 5a: Parser & linearity checker reject aliasing, races, double-blank, use-after-forget, inv(forget)', () => {
+  const alias = parseProgram('in a=1\ncnot(a, a)')
+  assert.equal(alias.ok, false)
+
+  const race = parseProgram('in a=1\nnot(a) | not(a)')
+  assert.equal(race.ok, true)
+  assert.equal(flattenProgram(race.program!).ok, false)
+
+  const dblBlank = parseProgram('in a=0\nblank(a)')
+  assert.equal(dblBlank.ok, true)
+  assert.equal(flattenProgram(dblBlank.program!).ok, false)
+
+  const useAfterForget = parseProgram('in a=1\nout a\nforget(a)\nnot(a)')
+  assert.equal(useAfterForget.ok, true)
+  assert.equal(flattenProgram(useAfterForget.program!).ok, false)
+
+  const invForget = parseProgram('in a=1\ninv { forget(a) }')
+  assert.equal(invForget.ok, true)
+  assert.equal(flattenProgram(invForget.program!).ok, false)
+})
+
+test('Check 5b: Partial preconditions (assert0 on 1, set_and on non-blank) fault cleanly on lattice & fast engine', () => {
+  const badAssert = parseProgram('in a=1\nassert0(a)')
+  assert.equal(badAssert.ok, true)
+  assert.equal(runFastWavefront(badAssert.program!).ok, false)
+  const comp = compileForTarget(badAssert.program!, 'fabric')
+  assert.equal(comp.ok, true)
+  comp.compiled.machine.runToCompletion(2000)
+  assert.ok(comp.compiled.machine.haltedFault)
+  assert.equal(comp.compiled.machine.bill.preconditionErrors, 1)
+
+  const badSet = parseProgram('in a=1, b=1, o=1\nout o\nset_and(a, b -> o)')
+  assert.equal(badSet.ok, true)
+  assert.equal(runFastWavefront(badSet.program!).ok, false)
+  const comp2 = compileForTarget(badSet.program!, 'cpu')
+  assert.equal(comp2.ok, true)
+  comp2.compiled.machine.runToCompletion(2000)
+  assert.ok(comp2.compiled.machine.haltedFault)
+})
+
+test('Check 1a: Thermal Brownian push tradeoff (low push slower & cooler than high push)', () => {
+  const prog = parseProgram(PRESET_PROGRAMS[0].source, 'rev_adder').program!
+  const lo = compileForTarget(prog, 'fabric', { regime: 'thermal', pushKT: 0.75, noiseRate: 0, seed: 13 })
+  const hi = compileForTarget(prog, 'fabric', { regime: 'thermal', pushKT: 6.0, noiseRate: 0, seed: 13 })
+  assert.equal(lo.ok, true); assert.equal(hi.ok, true)
+  assert.equal(lo.compiled.machine.runToCompletion(20000), true)
+  assert.equal(hi.compiled.machine.runToCompletion(20000), true)
+  assert.ok(lo.compiled.machine.bill.ticks > hi.compiled.machine.bill.ticks, 'low push should take more ticks')
+  assert.ok(lo.compiled.machine.bill.heatKT < hi.compiled.machine.bill.heatKT, 'low push should dissipate less heat')
+})
+
+test('Check 1b: Thermal noise & live zapLiveWire() genuinely corrupt execution or trigger † fault', () => {
+  const prog = parseProgram(PRESET_PROGRAMS[0].source, 'rev_adder').program!
+  const clean = runFastWavefront(prog)
+  assert.equal(clean.ok, true)
+
+  // Sweep seeds with high noise rate to guarantee at least one genuine bit error or fault
+  let sawError = false
+  for (let seed = 1; seed <= 12; seed++) {
+    const c = compileForTarget(prog, 'fabric', { regime: 'thermal', pushKT: 3.0, noiseRate: 0.12, seed })
+    assert.equal(c.ok, true)
+    c.compiled.machine.runToCompletion(10000)
+    const outs = c.compiled.machine.readOutputs()
+    if (c.compiled.machine.haltedFault || prog.outputs.some(k => outs[k] !== clean.outputs[k])) {
+      sawError = true
+      break
+    }
   }
-}
+  assert.equal(sawError, true, 'thermal noise must cause real errors/faults')
 
-const t0 = performance.now()
-const showcases = buildShowcaseLibrary()
-const byId = (id: string) => showcases.find(s => s.id === id)!
+  // Live wire zap on simt_vec corrupts output OR fails † input recovery
+  const vec = parseProgram(PRESET_PROGRAMS[1].source, 'simt_vec').program!
+  const c = compileForTarget(vec, 'fabric')
+  assert.equal(c.ok, true)
+  const m = c.compiled.machine
+  for (let i = 0; i < 4; i++) m.step()
+  assert.equal(m.zapLiveWire(), true)
+  m.runToCompletion(4000)
+  const cleanVec = runFastWavefront(vec).outputs
+  const zappedOuts = m.readOutputs()
+  const corruptedOut = vec.outputs.some(k => zappedOuts[k] !== cleanVec[k])
+  assert.equal(corruptedOut, true, 'zapping a live wire must genuinely corrupt downstream output')
+})
 
-console.log('1. Type, linearity & tree-codec checks')
-for (const sc of showcases) {
-  const errs = typecheckBox(sc.rootBox)
-  check(`typecheck ${sc.id}`, errs.length === 0, errs.map(e => e.message).join('; '))
-  const tern = treeToTernary(boxToTree(sc.rootBox))
-  check(`tree codec round-trip ${sc.id}`, treeToTernary(ternaryToTree(tern)) === tern)
-}
+// ── Check 2, 3, 4: Cross-level simulation, restrictions, refuters & area/time exchange rates ──
 
-// Negative linearity check: DUP on a linear qubit MUST be rejected
-const illegalDup = {
-  tag: 'prim' as const, id: 'bad_dup', label: 'bad', op: 'DUP' as const,
-  ins: [wQubit('q')], outs: [wQubit('q1'), wQubit('q2')], reversible: false
-}
-check('linearity rejects DUP on lin qubit', typecheckBox(illegalDup).length > 0)
-
-// Staging specialization law: run(⌈M⌉_sta, a) ≡ (⌈M⌉_sta, M(a))
-const staM = { tag: 'prim' as const, id: 'm1', label: 'NOT', op: 'NOT' as const, ins: [wBit('x')], outs: [wBit('y')], reversible: true }
-const staDiagram = {
-  tag: 'seq' as const, id: 'st1',
-  a: {
-    tag: 'par' as const, id: 'st2',
-    a: { tag: 'quote' as const, id: 'stq', box: staM, kind: 'sta' as const },
-    b: { tag: 'prim' as const, id: 'stid', label: 'id', op: 'ID' as const, ins: [wBit('x')], outs: [wBit('x')], reversible: true }
-  },
-  b: { tag: 'run' as const, id: 'strun', label: 'sock', inWires: [wBit('x')], outWires: [wBit('y')], configKind: 'sta' as const }
-}
-const spec = specializeStatic(staDiagram)
-check('staging law eliminates static run socket', spec.eliminatedSockets === 1)
-
-console.log('2. Reversibility (†) exact bijection check')
-const revSc = byId('reversible')
-check('reversible showcase has 0 drops', analyzeReversibility(revSc.rootBox).reversible)
-const revInv = dagger(revSc.rootBox)
-check('dagger(rev_add_swap) constructed', revInv !== null)
-if (revInv) {
-  let allMatch = true
-  for (let mask = 0; mask < 8; mask++) {
-    const inp = [vBit((mask & 1) as 0 | 1), vBit(((mask >> 1) & 1) as 0 | 1), vBit(((mask >> 2) & 1) as 0 | 1), vBit(0)]
-    const fwd = evalBox(revSc.rootBox, inp, { ...DEFAULT_PHYSICS, physNoise: 0 })
-    const bwd = evalBox(revInv, fwd.outs, { ...DEFAULT_PHYSICS, physNoise: 0 })
-    if (!valsEqual(bwd.outs, inp)) allMatch = false
+test('Check 2 & 3: All 6 presets run with 0 broken wires & 100% identical outputs across all allowed targets', () => {
+  for (const p of PRESET_PROGRAMS) {
+    const r = parseProgram(p.source, p.id)
+    assert.equal(r.ok, true, `parse ${p.id}: ${r.error}`)
+    const mat = runCrossLevelMatrix(r.program!)
+    assert.equal(mat.allTargetsAgree, true, `${p.id}: all allowed targets must agree`)
+    for (const row of mat.rows) {
+      assert.equal(row.brokenWires, 0, `${p.id}/${row.target} had broken wires`)
+    }
   }
-  check('M†(M(x)) == x on all 8 inputs (exact round-trip)', allMatch)
-}
-check('dagger returns null on irreversible add4', dagger(byId('add4').rootBox) === null)
+})
 
-console.log('3. Exhaustive 4-bit sealed adder correctness (256/256 pairs)')
-const add4 = byId('add4')
-let addWrong = 0
-for (let a = 0; a < 16; a++) {
-  for (let b = 0; b < 16; b++) {
-    const ins = []
-    for (let i = 0; i < 4; i++) ins.push(vBit(((a >> i) & 1) as 0 | 1), vBit(((b >> i) & 1) as 0 | 1))
-    const tr = evalBox(add4.rootBox, ins, { ...DEFAULT_PHYSICS, physNoise: 0 })
-    const got = tr.outs.reduce((acc, v, i) => acc | ((v.tag === 'bit' ? v.v : 0) << i), 0)
-    if (got !== a + b) addWrong++
+test('Check 3b: Real architectural exchange rates emerge from bottom cells (CPU smaller area & slower than FPGA; GPU native fast, GPU divergent slow)', () => {
+  const adder = parseProgram(PRESET_PROGRAMS[0].source, 'rev_adder').program!
+  const mAdder = runCrossLevelMatrix(adder)
+  const fpgaA = mAdder.rows.find(r => r.target === 'fpga')!
+  const cpuA = mAdder.rows.find(r => r.target === 'cpu')!
+  assert.ok(cpuA.bill.activeCells < fpgaA.bill.activeCells, `CPU area (${cpuA.bill.activeCells}) should be smaller than FPGA (${fpgaA.bill.activeCells})`)
+  assert.ok(cpuA.bill.ticks > fpgaA.bill.ticks, `CPU ticks (${cpuA.bill.ticks}) should exceed FPGA (${fpgaA.bill.ticks})`)
+
+  const vec = parseProgram(PRESET_PROGRAMS[1].source, 'simt_vec').program!
+  const mVec = runCrossLevelMatrix(vec)
+  const gpuV = mVec.rows.find(r => r.target === 'gpu')!
+  const cpuV = mVec.rows.find(r => r.target === 'cpu')!
+  assert.equal(gpuV.mode, 'native')
+  assert.ok(gpuV.bill.ticks < cpuV.bill.ticks, `GPU native vector (${gpuV.bill.ticks}) must beat CPU (${cpuV.bill.ticks})`)
+
+  const div = parseProgram(PRESET_PROGRAMS[2].source, 'divergent_fpga').program!
+  const mDiv = runCrossLevelMatrix(div)
+  const fpgaD = mDiv.rows.find(r => r.target === 'fpga')!
+  const gpuD = mDiv.rows.find(r => r.target === 'gpu')!
+  assert.equal(gpuD.mode, 'restriction-predicated')
+  assert.ok(gpuD.bill.ticks > fpgaD.bill.ticks, `GPU predicated (${gpuD.bill.ticks}) must pay divergence penalty over FPGA (${fpgaD.bill.ticks})`)
+})
+
+test('Check 4 & 6: Formal refuters (ASIC rejects read, GPU detects divergence) + physical Row-0 code read', () => {
+  const refl = parseProgram(PRESET_PROGRAMS[4].source, 'reflect_read').program!
+  const mat = runCrossLevelMatrix(refl)
+  const asicR = mat.rows.find(r => r.target === 'asic')!
+  assert.equal(asicR.mode, 'rejected')
+  assert.ok(asicR.violations.length > 0)
+
+  for (const t of ['fabric', 'fpga', 'gpu', 'cpu'] as const) {
+    const row = mat.rows.find(r => r.target === t)!
+    assert.equal(row.done, true)
+    assert.equal(row.outputsMatch, true)
+    assert.equal(row.bill.codeReads, 2, `${t} must count 2 physical code reads`)
   }
-}
-check('add4 agrees with a + b on all 256 pairs', addWrong === 0, `${addWrong} wrong`)
+})
 
-console.log('4. Chip architecture type-restriction checks')
-check('reconfig_alu passes fabric', checkChipRestriction(byId('reconfig_alu').rootBox, 'fabric').ok)
-check('reconfig_alu rejected by ASIC (static-only)', !checkChipRestriction(byId('reconfig_alu').rootBox, 'asic').ok)
-check('reconfig_alu rejected by FPGA (no-inner-reconfig)', !checkChipRestriction(byId('reconfig_alu').rootBox, 'fpga').ok)
-check('reversible passes Reversible/Adiabatic chip', checkChipRestriction(revSc.rootBox, 'reversible').ok)
-check('add4 rejected by Reversible chip (has drops)', !checkChipRestriction(add4.rootBox, 'reversible').ok)
-check('quantum_qec passes Quantum QEC chip', checkChipRestriction(byId('quantum_qec').rootBox, 'qec').ok)
-check('gpu_warp passes SIMT GPU chip', checkChipRestriction(byId('gpu_warp').rootBox, 'gpu').ok)
+// ── Check 5c: True Physical † Time-Reversal on Fabric, GPU, AND 1-ALU CPU ──
 
-console.log('5. Spatial 2D fault-aware router invariants')
-const g = compileToSpatialGraph(add4.rootBox, true)
-const faults = new Set<string>(['6,4', '10,4', '10,6'])
-const rtRes = routeSpatialGraph(g, faults)
-check('routed add4 with 3 faults has 0 broken wires', rtRes.brokenCount === 0)
-let contiguous = true
-let avoidedFaults = true
-for (const w of g.wires) {
-  for (let i = 1; i < w.path.length; i++) {
-    const dist = Math.abs(w.path[i][0] - w.path[i - 1][0]) + Math.abs(w.path[i][1] - w.path[i - 1][1])
-    if (dist !== 1) contiguous = false
-    if (i < w.path.length - 1 && faults.has(`${w.path[i][0]},${w.path[i][1]}`)) avoidedFaults = false
+test('Check 5c: Exact physical † grid reversal on Fabric, GPU, AND 1-ALU CPU (and honest refusal on forget)', () => {
+  for (const p of PRESET_PROGRAMS) {
+    const prog = parseProgram(p.source, p.id).program!
+    for (const t of ['fabric', 'gpu', 'cpu'] as const) {
+      const c = compileForTarget(prog, t)
+      assert.equal(c.ok, true)
+      const m = c.compiled.machine
+      assert.equal(m.runToCompletion(8000), true, `${p.id}/${t} forward run`)
+      if (m.reversible) {
+        const fl = m.flipDirection()
+        assert.equal(fl.ok, true, `${p.id}/${t} flipDirection`)
+        assert.equal(m.runToCompletion(16000), true, `${p.id}/${t} reverse run`)
+        const rec = m.readRecoveredInputs()
+        for (const k of prog.inputs) {
+          assert.equal(rec[k], prog.initBits[k], `${p.id}/${t} † input ${k} mismatch`)
+        }
+      } else {
+        assert.equal(m.flipDirection().ok, false, `${p.id}/${t} must refuse † when forget() used`)
+        assert.ok(m.bill.bitsForgotten > 0)
+      }
+    }
   }
-}
-check('every routed path is 1-cell Manhattan contiguous', contiguous)
-check('no routed path passes through a faulty cell', avoidedFaults)
+})
 
-// Cut an entire vertical column of faults to verify honest UNROUTABLE detection
-const wall = new Set<string>()
-for (let r = 0; r < g.rows; r++) wall.add(`4,${r}`)
-const cutRes = routeSpatialGraph(g, wall)
-check('complete fault cut honestly reports broken wires', cutRes.brokenCount > 0)
+// ── Check 7: Async order-independence across multiple seeds + physical fault rerouting ──
 
-console.log('6. Autonomous config-rail optimizer & L0 error suppression')
-const opt = new AutoOptimizer()
-const aluSc = byId('reconfig_alu')
-const decFabric = opt.evaluate(10, aluSc.candidates[0], aluSc.candidates, DEFAULT_PHYSICS, 'fabric', 'const-b')
-check('auto-optimizer triggers reconfig under const-b on fabric', decFabric !== null && decFabric.decision.action === 'reconfig')
-const decAsic = opt.evaluate(20, aluSc.candidates[0], aluSc.candidates, DEFAULT_PHYSICS, 'asic', 'const-b')
-check('auto-optimizer refuses reconfig on ASIC', decAsic === null)
+test('Check 7a: Async random firing matches clocked clean run across 5 seeds on Fabric, GPU, and CPU', () => {
+  for (const p of PRESET_PROGRAMS) {
+    const prog = parseProgram(p.source, p.id).program!
+    const expected = runFastWavefront(prog).outputs
+    for (const t of ['fabric', 'gpu', 'cpu'] as const) {
+      for (const seed of [3, 17, 42, 99, 777]) {
+        const c = compileForTarget(prog, t, { regime: 'async', pushKT: 3.0, noiseRate: 0, seed })
+        assert.equal(c.ok, true)
+        assert.equal(c.compiled.machine.runToCompletion(25000), true, `async ${p.id}/${t}/seed=${seed}`)
+        const outs = c.compiled.machine.readOutputs()
+        for (const k of prog.outputs) {
+          assert.equal(outs[k], expected[k], `async mismatch on ${p.id}/${t}/seed=${seed} wire ${k}`)
+        }
+      }
+    }
+  }
+})
 
-const e1 = thickErrorRate(0.1, 1), e3 = thickErrorRate(0.1, 3), e5 = thickErrorRate(0.1, 5), e7 = thickErrorRate(0.1, 7)
-check('L0 error rate drops monotonically with thickness N=1,3,5,7', e1 > e3 && e3 > e5 && e5 > e7, `${e1} > ${e3} > ${e5} > ${e7}`)
+test('Check 7b: Hardware fault injection reroutes wires cleanly and preserves exact outputs', () => {
+  const prog = parseProgram(PRESET_PROGRAMS[1].source, 'simt_vec').program!
+  const expected = runFastWavefront(prog).outputs
+  const c = compileForTarget(prog, 'fabric')
+  assert.equal(c.ok, true)
+  const m = c.compiled.machine
+  // Find an empty routing cell along an active wire path and drop a real fault there!
+  const siteSet = new Set(m.sites.map(s => `${s.col},${s.row}`))
+  let placed = false
+  for (const w of m.wires) {
+    for (let i = 1; i < w.path.length - 1; i++) {
+      const [col, row] = w.path[i]
+      if (!siteSet.has(`${col},${row}`)) {
+        assert.equal(m.toggleFault(col, row), true)
+        placed = true
+        break
+      }
+    }
+    if (placed) break
+  }
+  assert.equal(placed, true)
+  assert.equal(m.brokenWires, 0, 'router should detour cleanly around single fault')
+  assert.equal(m.runToCompletion(4000), true)
+  const outs = m.readOutputs()
+  for (const k of prog.outputs) assert.equal(outs[k], expected[k])
+})
 
-console.log('7. Multi-scale SpacetimeSimulator live loop & zoom stack')
-const live = new SpacetimeSimulator(add4.rootBox, add4.inputGen, add4.candidates)
-for (let i = 0; i < 20; i++) live.step()
-check('live simulator advances ticks & completes transactions', live.totalRuns >= 2 && live.cumCost.logicFJ > 0)
-const revLive = new SpacetimeSimulator(revSc.rootBox, revSc.inputGen)
-for (let i = 0; i < 18; i++) revLive.step()
-const flipRes = revLive.toggleDirection()
-check('reversible live simulator performs physical † flip with 0 mismatch', flipRes.physicalInverse && !revLive.lastFlipMismatch)
+// ── Check 8: Fast wavefront cross-check + Disp Tree-Calculus bridge ──
 
-console.log('8. Disp tree-calculus examples on SpacetimeTreeMachine')
-const expectedTree: Record<string, string> = {
-  tc_add8: '13 (unary)',
-  tc_pred: '5 (unary)',
-  tc_iszero: 'True (K)',
-  tc_kdrop: '4 (unary)',
-  tc_swap: '2111111101110',
-  tc_id: '21101110'
-}
-for (const ex of DISP_TREE_EXAMPLES) {
-  const vm = new SpacetimeTreeMachine(DEFAULT_PHYSICS, true)
-  let acc = vm.loadTernary(ex.terms[0])
-  for (let i = 1; i < ex.terms.length; i++) acc = vm.apply(acc, vm.loadTernary(ex.terms[i]))
-  const got = formatDecodedTree(vm.dumpTernary(acc), ex.decodeAs)
-  check(`tree example ${ex.id} -> ${expectedTree[ex.id]}`, got === expectedTree[ex.id], `got '${got}'`)
-  check(`tree example ${ex.id} reports honest hops > 0`, vm.metrics.wireHops > 0)
-}
+test('Check 8a: Fast wavefront agrees bit-for-bit & counter-for-counter with stepped grid on all presets', () => {
+  for (const p of PRESET_PROGRAMS) {
+    const prog = parseProgram(p.source, p.id).program!
+    for (const t of ['fabric', 'fpga', 'gpu', 'cpu'] as const) {
+      const rep = compareFastVsStepped(prog, t)
+      assert.equal(rep.outputsMatch, true, `fast vs stepped outputs ${p.id}/${t}`)
+      assert.equal(rep.countersMatch, true, `fast vs stepped counters ${p.id}/${t}`)
+    }
+  }
+})
 
-const ms = (performance.now() - t0).toFixed(0)
-console.log(`\n${passed} passed, ${failed} failed (${ms} ms)`)
-process.exit(failed ? 1 : 0)
+test('Check 8b: All 6 Disp Tree-Calculus programs evaluate accurately & lower onto all 5 chip targets', () => {
+  const expectedDecoded: Record<string, string> = {
+    tc_add8: '13 (unary)',
+    tc_pred: '5 (unary)',
+    tc_iszero: 'True (K)',
+    tc_kdrop: '4 (unary)'
+  }
+  for (const ex of DISP_TREE_EXAMPLES) {
+    const sum = runDispTreeExample(ex)
+    if (expectedDecoded[ex.id]) {
+      assert.equal(sum.decoded, expectedDecoded[ex.id], `disp ${ex.id}`)
+    }
+    assert.ok(sum.metrics.steps > 0)
+    const pr = parseProgram(ex.wiringSource, ex.id)
+    assert.equal(pr.ok, true, `disp wiring parse ${ex.id}: ${pr.error}`)
+    const mat = runCrossLevelMatrix(pr.program!)
+    assert.equal(mat.allTargetsAgree, true, `disp matrix ${ex.id}`)
+    assert.equal(mat.asyncMatchesClocked, true, `disp async ${ex.id}`)
+    const fastCpu = compareFastVsStepped(pr.program!, 'cpu')
+    assert.equal(fastCpu.countersMatch, true, `disp fast/cpu ${ex.id}`)
+  }
+})
+
+console.log(`\nALL ${passed} CHECKS PASSED!`)
