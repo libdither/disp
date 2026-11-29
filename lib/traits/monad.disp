@@ -32,7 +32,7 @@ let c_fm_ap := certify(check_depth, check_fuel, "all", [], [
 let c_map_ap := certify(check_depth, check_fuel, "all", [], [
 	pair("map_ap", pair(M(Tree) -> (Tree -> Tree) -> M(Tree), map_impl))
 ])
-let ap_cert := certify(check_depth, check_fuel, "fix", [c_fm_ap, c_map_ap], [
+ap_cert := certify(check_depth, check_fuel, "all", [c_fm_ap, c_map_ap], [
 	pair("ap", pair(M(Tree -> Tree) -> M(Tree) -> M(Tree), ap_impl))
 ])
 
@@ -42,13 +42,18 @@ let c_fm_tr := certify(check_depth, check_fuel, "all", [], [
 let c_map_tr := certify(check_depth, check_fuel, "all", [], [
 	pair("map_tr", pair(M(List(Tree)) -> (List(Tree) -> List(Tree)) -> M(List(Tree)), map_impl))
 ])
-let tr_cert := certify(check_depth, check_fuel, "fix", [c_fm_tr, c_map_tr], [
-	pair("traverse", pair(List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)), traverse_impl)),
+tr_cert := certify(check_depth, check_fuel, "all", [c_fm_tr, c_map_tr], [
+	pair("traverse", pair(List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)), traverse_impl))
+])
+seq_cert := certify(check_depth, check_fuel, "all", [c_fm_tr, c_map_tr], [
 	pair("sequence", pair(List(M(Tree)) -> M(List(Tree)), sequence_impl))
 ])
 
-guard(fn2_equiv_guard(M(Tree -> Tree), M(Tree))) ap :: M(Tree -> Tree) -> M(Tree) -> M(Tree) := ap_impl
-guard(fn2_equiv_guard(List(Tree), Tree -> M(Tree))) traverse :: List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)) := traverse_impl
-guard(fn_equiv_guard(List(M(Tree)))) sequence :: List(M(Tree)) -> M(List(Tree)) := sequence_impl
+let check_module := check_with(check_depth, check_fuel, "fix", [ap_cert, tr_cert, seq_cert])
+
+guard(fn2_equiv_guard(M(Tree -> Tree), M(Tree))) ap : M(Tree -> Tree) -> M(Tree) -> M(Tree) := ap_impl
+guard(fn2_equiv_guard(List(Tree), Tree -> M(Tree))) traverse : List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)) := traverse_impl
+guard(fn_equiv_guard(List(M(Tree)))) sequence : List(M(Tree)) -> M(List(Tree)) := sequence_impl
 ap_verified : The(Bool, true) := is_cert(ap_cert)
 tr_verified : The(Bool, true) := is_cert(tr_cert)
+seq_verified : The(Bool, true) := is_cert(seq_cert)

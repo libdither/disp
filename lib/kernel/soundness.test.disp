@@ -11,7 +11,7 @@ FBool := finite_t([true, false])
 FBool2 := finite_prod(FBool, FBool)
 FBB := finite_fn(FBool, FBool)
 FBBB := finite_fn(FBB, FBool)
-rec spin :: {x : Tree} -> Tree :=> spin(x)
+rec spin : {x : Tree} -> Tree :=> spin(x)
 
 // Derived finite member sets from predicates (`derive_finite`)
 test derive_finite(BoolP) = found([true, false])

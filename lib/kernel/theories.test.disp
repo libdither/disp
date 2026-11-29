@@ -16,7 +16,7 @@ alts_of := {g, name} => {
 	let hit := g.filter({r} => r.fst == name)
 	if (hit.is_nil) { [] } else { hit.head.snd }
 }
-rec is_in :: {g : Tree, name : Tree, x : Tree} -> Bool :=>
+rec is_in : {g : Tree, name : Tree, x : Tree} -> Bool :=>
 	(alts_of(g, name)).any({alt} =>
 		if (alt == a_leaf) { is_leaf(x) }
 		else if (alt.fst == "Stem") { if (is_stem(x)) { is_in(g, alt.snd, stem_child(x)) } else { false } }
@@ -24,7 +24,7 @@ rec is_in :: {g : Tree, name : Tree, x : Tree} -> Bool :=>
 find_stem := {alts} => alts.filter({a} => (not(a == a_leaf)) && (a.fst == "Stem"))
 find_fork := {alts} => alts.filter({a} => (not(a == a_leaf)) && (a.fst == "Fork"))
 
-rec inhabit :: {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
+rec inhabit : {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
 	if (seen.member(name)) { "Empty" }
 	else {
 		let alts := alts_of(g, name)
@@ -46,7 +46,7 @@ rec inhabit :: {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
 		}
 	}
 
-rec counter :: {g : Tree, a : Tree, b : Tree, seen : List(Tree)} -> Tree :=> {
+rec counter : {g : Tree, a : Tree, b : Tree, seen : List(Tree)} -> Tree :=> {
 	let here := pair(a, b)
 	if (seen.member(here)) { "None" }
 	else {
@@ -84,7 +84,7 @@ rec counter :: {g : Tree, a : Tree, b : Tree, seen : List(Tree)} -> Tree :=> {
 		}
 	}
 }
-included :: {g : Tree, a : Tree, b : Tree} -> Verdict :=> {
+included : {g : Tree, a : Tree, b : Tree} -> Tree :=> {
 	let w := counter(g, a, b, [])
 	if (w == "None") { "Proved" } else { refuted(w) }
 }
@@ -142,7 +142,7 @@ ask_first := {p, f} => {
 	if (stopped(p, m)) { pair(true, m) } else { pair(false, t) }
 }
 never_asks := {_p, _f} => pair(false, t)
-rec spin_t :: {x : Tree} -> Tree :=> spin_t(x)
+rec spin_t : {x : Tree} -> Tree :=> spin_t(x)
 strategies := [{_a} => 0, {_a} => 50, {a} => if (a.fst) { 0 } else { 200 }]
 programs := [{x} => x, succ, spin_t, {x} => pair(x, x)]
 grid := programs.cross(strategies, pair)

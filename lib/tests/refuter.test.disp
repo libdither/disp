@@ -18,28 +18,28 @@ test NatRel(t(t), t(t)) = false
 
 // Related pairs of a domain, smallest first. For a data type the pairs are the diagonal;
 // for a quotient they are (a, nf a). Both are bounded, so they finish spent, never exhausted.
-diag_pairs :: {recognize : Tree -> Bool, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
+diag_pairs : {recognize : Tree -> Bool, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
 	Trees.as_items.bounded(fuel).s_filter(recognize).s_map({a} => pair(a, a))
-quot_pairs :: {recognize : Tree -> Bool, nf : Tree -> Tree, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
+quot_pairs : {recognize : Tree -> Bool, nf : Tree -> Tree, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
 	Trees.as_items.bounded(fuel).s_filter(recognize).s_map({a} => pair(a, nf(a)))
 // A finite type's own generator finishes exhausted.
 bools := s_from_list([true, false])
 test bools.bounded(9).s_take(9).s_items = [true, false]
 
 // Open carries how many related pairs were checked: evidence, never a verdict
-open_after :: {probes : Nat} -> Verdict :=> open_on(probes)
+open_after : {probes : Nat} -> Verdict :=> open_on(probes)
 
 // refute: walk the related pairs; the first pair the function does not carry to a
 // related pair is a concrete witness. The ending says the rest: an exhausted
 // stream was the domain's own generator (Proved), a spent one was a budget (Open).
-refute :: {pairs : Bounded(Items(Pair(Tree, Tree))), cod_rel : Tree -> Tree -> Bool, fn : Tree, probes : Nat} -> Verdict :=> c_fold({recurse, step, checked} => {
+refute : {pairs : Bounded(Items(Pair(Tree, Tree))), cod_rel : Tree -> Tree -> Bool, fn : Tree, probes : Nat} -> Verdict :=> c_fold({recurse, step, checked} => {
 	let p := step.step_draw.yielded_item
 	if (step.is_finished) { if (step.finished_result.is_spent) { open_after(checked) } else { "Proved" } }
 	else if (not(step.step_draw.is_yield)) { recurse(step.step_rest, checked) }
 	else if (cod_rel(fn(p.fst), fn(p.snd))) { recurse(step.step_rest, succ(checked)) }
 	else { refuted(p) }
 }, pairs, probes)
-refute_arrow :: {dom : Tree -> Bool, cod_rel : Tree -> Tree -> Bool, fuel : Nat, fn : Tree} -> Verdict :=>
+refute_arrow : {dom : Tree -> Bool, cod_rel : Tree -> Tree -> Bool, fuel : Nat, fn : Tree} -> Verdict :=>
 	refute(diag_pairs(dom, fuel), cod_rel, fn, zero)
 
 // Nat -> Nat: succ passes every probe (evidence only); pair n n fails at 1

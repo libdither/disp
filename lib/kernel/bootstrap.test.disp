@@ -1,0 +1,26 @@
+// The kernel's bootstrap files, loaded a second time CHECKED: the kernel is built from
+// raw loads (annotations dropped), then each file here is loaded again with the finished
+// kernel filling its givens, so its `:` annotations are verified by the kernel it built.
+// The tree_eq tests pin that both loads give the same trees (an annotation never
+// changes a value), so the check covers what the kernel actually runs.
+open use "prelude.disp"
+
+let P := use "../prelude.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, Unit := Unit, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+test tree_eq(P.fix, fix) = true
+test tree_eq(P.tree_eq, tree_eq) = true
+test P.nat_le(2, 3) = true
+
+// type variables filled with distinct types: a one-instance check of the list substrate
+let L := use "../core/list.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, A := Nat, B := Bool, C := Unit, List := List, Pair := Pair, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+test tree_eq(L.reduce, reduce) = true
+test L.length([1, 2]) = 2
+
+// the shape lib/verdict.disp refines Tree to, inlined (loading that file costs ~10 s cold)
+let Verdict := Refine(Tree, {v} => if ((v == "Proved") || (v == "Open")) { true } else if (is_fork(v)) { (v.fst == "Refuted") || (v.fst == "Open") } else { false })
+let V := use "../core/verdict.disp" { Tree := Tree, Type := Type, Bool := Bool, Verdict := Verdict, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+test V.is_proved("Proved") = true
+
+// only the engine's plain helpers carry `:`; see the note at the top of engine.disp
+let EN := use "engine.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, List := List, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+test tree_eq(EN.mk_has_tok, mk_has_tok) = true
+test EN.nat_mul(3, 4) = 12
