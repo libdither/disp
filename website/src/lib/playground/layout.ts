@@ -53,8 +53,10 @@ export interface Guide {
   sinks: [string, string | 'stay' | 'drop' | 'fade' | 'absorb'][]
   /// a new node that is an old one moved, by key (several may be the same one, copied): it keeps being drawn rather than fading in
   moves?: Map<string, string>
-  /// a solid branch in `next` (keyed by child key) whose base slides from `fromParent` (optionally via a shared joint `slideVia`) and/or unbends through an old joint `via`
-  morphs?: Map<string, { fromParent?: string; slideVia?: string; via?: string }>
+  /// a solid branch in `next` (keyed by child key; `'r0'` morphs the root trunk) whose base slides from `fromParent` (optionally via `slideVia`) and/or unbends from an ordered ridged path of old joints `via`
+  morphs?: Map<string, { fromParent?: string; slideVia?: string; via?: string | string[] }>
+  /// nodes in a binder split that rise up the trunk first and peel cleanly left or right at the fork
+  climb?: Map<string, 'left' | 'right'>
   /// keys of the parts a binder step changes: they move first, and the rest of the tree settles after
   stage?: string[]
   /// a binder and the variable it cancels with: the binder flies into it and knocks it off the tree
