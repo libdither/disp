@@ -194,7 +194,7 @@ let eff_cap_asm := {cap_data, h, backing, E} => {
 	let st_key := pair("Eff", pair(tag_v, h))
 	let E0 := ev_put(if (backing == "None") { with_abstract(tag_v, h, E) } else { E }, st_key, init_v)
 	on_call(h, {self, fuel, next, x, stack, k, _prev} =>
-		check_of_v(domain)(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {E_a, fl1, nx1, _ok} => {
+		check_of_v(domain)(ev_unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
 			let E_arg := ev_set_ext(self, ev_ext(E_a))
 			let st := ev_get(E_arg, st_key, init_v)
 			run_ev(ev_set_rec(ev_set_cap(ev_set_sure(E_arg, true), t), "None"), fl1, nx1, m_start(step_v, st), {E_s1, fl2, nx2, sf1} =>
@@ -354,7 +354,7 @@ let sens_asm := {payload, g, backing, E} => {
 					E_n.kit.run(E_n, fl1, succ(nx1), m_ret(h, stack), k)
 				}
 				if (is_conc(x)) {
-					check_of_v(Nat_v)(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {_Ea, fl1, nx1, _ok} => finish_sens(self, fl1, nx1))
+					check_of_v(Nat_v)(ev_unchecked(self), fuel, next, x, {_Ea, fl1, nx1, _ok} => finish_sens(self, fl1, nx1))
 				}
 				else { finish_sens(self, fuel, next) }
 			}
