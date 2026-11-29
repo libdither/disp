@@ -2,7 +2,7 @@
 // instead of jumping: the binder copied down both sides of an S, a binder
 // knocking its variable off the tree, the argument K drops.
 
-import { LEAF, STEM, FORK, R_LEAF, R_STEM, R_K, R_S, R_F, R_BIND, type Store } from './store.ts'
+import { LEAF, STEM, FORK, HELD_K, R_LEAF, R_STEM, R_K, R_S, R_F, R_BIND, type Store } from './store.ts'
 import type { Trace } from './trace.ts'
 import type { Guide } from './layout.ts'
 
@@ -68,53 +68,102 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
   for (const path of next) {
     if (!path) continue
     const key = 'r0' + path.join('')
+    const nested = key.length > 2
+    const replaceWith = (from: string, via = key) => {
+      move(key, from)
+      if (nested) morph(key, { via })
+    }
+    const scaffoldSink: 'absorb' | 'fade' = nested ? 'absorb' : 'fade'
     const site = trace.subterm(root, path)
     switch (store.bindKind(site)) {
       case 'split':
-        // the binder goes down both sides: both copies are it, starting as one and coming apart
+        // the binder goes down both sides: both copies are it, starting as one and coming apart;
+        // both child branches unbend continuously from λ->@->(A,B) into (λ.A, λ.B) with no extra edges
         move(key + '00', key)
         move(key + '1', key)
-        guide.sinks.push([key, 'stay'])
+        morph(key + '000', { via: key + '0' })
+        morph(key + '10', { via: key + '0' })
+        if (nested) morph(key, { via: key })
+        guide.sinks.push([key + '0', 'absorb'], [key, 'stay'])
         ;(guide.stage ??= []).push(key)
         break
       case 'const':
-        // the binder shrinks into the leaf of the K that takes its place
-        guide.sinks.push([key, key + '0'])
+        // the binder morphs into K's leaf while the body stays solid on its branch
+        move(key + '0', key)
+        move(key + '1', key + '0')
+        guide.origin.set(key, [key])
+        morph(key + '0', { via: key })
+        morph(key + '1', { via: key })
+        if (nested) morph(key, { via: key })
         ;(guide.stage ??= []).push(key)
         break
       case 'id':
         // the binder knocks its variable off the tree, and I grows where the binder was
         guide.origin.set(key, [key])
+        if (nested) morph(key, { via: key })
         guide.sinks.push([key + '0', 'stay'], [key, 'stay'])
         ;(guide.knock ??= []).push([key, key + '0'])
         ;(guide.stage ??= []).push(key)
         break
-      case 'eta':
-        // the binder knocks the variable it was handed off the tree, the application holding them fades,
-        // and the function moves into the binder's place, staying itself on the way
-        move(key, key + '00')
-        guide.sinks.push([key + '01', 'stay'], [key + '0', 'fade'], [key, 'stay'])
-        ;(guide.knock ??= []).push([key, key + '01'])
+      case 'eta': {
+        // the binder knocks the variable it was handed off the tree, the wrapper dissolves,
+        // and the function moves into the binder's place (unbending smoothly when nested)
+        const bodyTag = store.tag[store.b[site]]
+        if (bodyTag === STEM) {
+          // λx. t(t(x)) -> S: knock x at key+'000', dissolve both stems, grow S at key
+          guide.origin.set(key, [key])
+          if (nested) morph(key, { via: key })
+          guide.sinks.push([key + '000', 'stay'], [key + '00', scaffoldSink], [key + '0', scaffoldSink], [key, 'stay'])
+          ;(guide.knock ??= []).push([key, key + '000'])
+        } else if (bodyTag === HELD_K || bodyTag === FORK) {
+          // λx. K(x) -> K or λx. fork(stem(u), x) -> stem(stem(u)): wrapper morphs into stem, left arm stays solid
+          replaceWith(key + '0', key)
+          move(key + '0', key + '00')
+          guide.sinks.push([key + '01', 'stay'], [key, 'stay'])
+          ;(guide.knock ??= []).push([key, key + '01'])
+        } else {
+          replaceWith(key + '00', key + '0')
+          guide.sinks.push([key + '01', 'stay'], [key + '0', scaffoldSink], [key, 'stay'])
+          ;(guide.knock ??= []).push([key, key + '01'])
+        }
         ;(guide.stage ??= []).push(key)
         break
+      }
       case 'eta-after':
         // S(K(p), I) -> p: p stays intact while K's leaf falls left and I falls right
-        move(key, key + '001')
-        guide.sinks.push([key + '000', 'drop'], [key + '1', 'drop'], [key, 'fade'])
+        replaceWith(key + '001', key + '00')
+        guide.sinks.push([key + '000', 'drop'], [key + '1', 'drop'], [key, scaffoldSink])
         break
       case 'k-comp':
-        // S(K(p), K(q)) -> K(p(q)): p and q stay put, extra K leaf falls off right
+        // S(K(p), K(q)) -> K(p(q)): morph existing branches solidly, extra K leaf falls off right
+        move(key, key)
         move(key + '0', key + '000')
         move(key + '10', key + '001')
         move(key + '11', key + '11')
-        guide.origin.set(key + '1', [key + '001', key + '11'])
-        guide.sinks.push([key + '10', 'drop'], [key, 'fade'])
+        guide.origin.set(key + '1', [key + '1'])
+        morph(key + '0', { via: key + '00' })
+        morph(key + '1', { fromParent: key })
+        morph(key + '10', { fromParent: key + '00', slideVia: key })
+        morph(key + '11', { fromParent: key + '1' })
+        guide.sinks.push([key + '10', 'drop'], [key, 'absorb'])
         break
       case null:
-        if (store.rule[site] === R_K) {
+        if (store.rule[site] === R_LEAF) {
+          // t(x) -> stem(x): @ morphs into stem knot, x glides cleanly to center, leaf t merges into the stem
+          move(key, key)
+          move(key + '0', key + '1')
+          guide.sinks.push([key + '0', key])
+        } else if (store.rule[site] === R_STEM) {
+          // t(a)(b) -> fork(a, b): @ morphs into fork knot, r0->b stays solid, r0->stem->a unbends smoothly into r0->a
+          move(key, key)
+          move(key + '0', key + '00')
+          move(key + '1', key + '1')
+          morph(key + '0', { via: key + '0' })
+          guide.sinks.push([key + '0', 'absorb'])
+        } else if (store.rule[site] === R_K) {
           // K(a)(b) -> a: K's leaf falls left, discarded b falls right, kept a settles smoothly into place
-          move(key, key + '01')
-          guide.sinks.push([key + '00', 'drop'], [key + '1', 'drop'], [key, 'fade'])
+          replaceWith(key + '01', key + '0')
+          guide.sinks.push([key + '00', 'drop'], [key + '1', 'drop'], [key, scaffoldSink])
         } else if (store.rule[site] === R_S) {
           // S(f, g)(x) -> f(x)(g(x)): morph existing solid branches continuously instead of cross-fading:
           // S fork becomes @(f,x); S->stem->f unbends into @(f,x)->f; S->g swings to @(g,x)->g;
@@ -136,8 +185,8 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
           const xt = store.tt(x)
           if (xt === LEAF) {
             // leaf: on_leaf settles in; stem, fork, and consumed leaf detach and fall off right
-            move(key, key + '000')
-            guide.sinks.push([key + '001', 'drop'], [key + '01', 'drop'], [key + '1', 'drop'], [key, 'fade'])
+            replaceWith(key + '000', key + '00')
+            guide.sinks.push([key + '001', 'drop'], [key + '01', 'drop'], [key + '1', 'drop'], [key, scaffoldSink])
           } else if (xt === STEM) {
             // stem t(u): left spine unbends into r0->d, right spine unbends into r0->u; leaf falls left, fork falls right
             move(key + '0', key + '001')
@@ -157,8 +206,8 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
             guide.sinks.push([key + '00', 'drop'], [key + '1', 'absorb'], [key, 'absorb'])
           } else {
             // I on a symbol or stuck application: I falls off left, x settles straight into place
-            move(key, key + '1')
-            guide.sinks.push([key + '0', 'drop'], [key, 'fade'])
+            replaceWith(key + '1', key)
+            guide.sinks.push([key + '0', 'drop'], [key, scaffoldSink])
           }
         } else {
           guide.sinks.push([key, key])
@@ -168,5 +217,5 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
         guide.sinks.push([key, key])
     }
   }
-  return guide.sinks.length ? guide : undefined
+  return guide.sinks.length || guide.moves?.size || guide.morphs?.size ? guide : undefined
 }

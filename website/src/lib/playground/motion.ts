@@ -314,17 +314,26 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       ghostOf.set(j, ghosts.length)
       ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', absorb: sink === 'absorb', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1, dropTop: -1, dropDir: 1, dropMaxY: curY[j] })
     })
-    // Keep edges between dissolving scaffolding joints and surviving nodes (skipping absorbed joints & morphed branches)
+    for (const [binder, apple] of guide?.knock ?? []) {
+      const b = ghosts.findIndex((g) => g.n.key === binder)
+      const a = ghosts.findIndex((g) => g.n.key === apple)
+      if (b < 0 || a < 0) continue
+      ghosts[b].aim = a
+      ghosts.forEach((g) => {
+        if (g.n.key.startsWith(apple)) g.hit = b
+      })
+    }
+    // Keep edges between dissolving scaffolding joints and surviving nodes (skipping absorbed joints, flying binders & morphed branches)
     for (let j = 0; j < prev.nodes.length; j++) {
       const ni = usedBy[j]
       if (ni >= 0) {
         if (morphEdges.has(ni)) continue
         const gp = ghostOf.get(prev.nodes[j].parent)
-        if (gp !== undefined && !ghosts[gp].drop && !ghosts[gp].absorb) bridgeEdges.push({ ghost: gp, node: ni })
+        if (gp !== undefined && !ghosts[gp].drop && !ghosts[gp].absorb && ghosts[gp].aim < 0) bridgeEdges.push({ ghost: gp, node: ni })
       } else {
         const gj = ghostOf.get(j)
         const p = prev.nodes[j].parent
-        if (gj !== undefined && !ghosts[gj].drop && !ghosts[gj].absorb && p >= 0 && usedBy[p] >= 0) {
+        if (gj !== undefined && !ghosts[gj].drop && !ghosts[gj].absorb && ghosts[gj].aim < 0 && p >= 0 && usedBy[p] >= 0) {
           bridgeEdges.push({ ghost: gj, node: usedBy[p] })
         }
       }
@@ -351,15 +360,6 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
         g.dropDir = ghosts[g.dropTop].dropDir
         g.dropMaxY = ghosts[g.dropTop].dropMaxY
       }
-    }
-    for (const [binder, apple] of guide?.knock ?? []) {
-      const b = ghosts.findIndex((g) => g.n.key === binder)
-      const a = ghosts.findIndex((g) => g.n.key === apple)
-      if (b < 0 || a < 0) continue
-      ghosts[b].aim = a
-      ghosts.forEach((g) => {
-        if (g.n.key.startsWith(apple)) g.hit = b
-      })
     }
   }
   const stage = guide?.stage
