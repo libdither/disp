@@ -14,7 +14,7 @@ let rec pf_nat_add := {a, b} =>
 Nat.add := { new := nat_add_fast; proof := pf_nat_add }
 
 // Direct single-triage doubling (4.23x fewer steps than `Nat.add(n, n)`)
-let nat_dbl_fast : Nat -> Nat := fix({go, n} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k))), n))
+let rec nat_dbl_fast : Nat -> Nat := {n} => triage(zero, {_} => zero, {_l, k} => succ(succ(nat_dbl_fast(k))), n)
 let rec pf_add_succ_r := {a, b} =>
 	if (is_zero(a)) { t } else { pf_add_succ_r(nat_pred(a), b) }
 let T_add_succ_r := {a : Nat} -> {b : Nat} -> Eq(nat_add_old(a, succ(b)), succ(nat_add_old(a, b)))
@@ -24,8 +24,8 @@ let rec pf_nat_dbl := {n} =>
 Nat.dbl := { new := nat_dbl_fast; proof := pf_nat_dbl }
 
 // Single-triage saturating subtraction (1 triage per arg per step instead of 3)
-let nat_sat_sub_fast : Nat -> Nat -> Nat := fix({go, a, b} =>
-	triage(a, {_} => a, {_l, bk} => triage(zero, {_} => zero, {_l2, ak} => go(ak, bk), a), b))
+let rec nat_sat_sub_fast : Nat -> Nat -> Nat := {a, b} =>
+	triage(a, {_} => a, {_l, bk} => triage(zero, {_} => zero, {_l2, ak} => nat_sat_sub_fast(ak, bk), a), b)
 let rec pf_nat_sat_sub := {a, b} =>
 	if (is_zero(a)) { if (is_zero(b)) { t } else { t } }
 	else if (is_zero(b)) { t }
@@ -33,8 +33,8 @@ let rec pf_nat_sat_sub := {a, b} =>
 Nat.saturating_sub := { new := nat_sat_sub_fast; proof := pf_nat_sat_sub }
 
 // Single-triage checked subtraction returning `Option(Nat)`
-let nat_chk_sub_fast : Nat -> Nat -> Option(Nat) := fix({go, a, b} =>
-	triage(Some(a), {_} => Some(a), {_l, bk} => triage(None, {_} => None, {_l2, ak} => go(ak, bk), a), b))
+let rec nat_chk_sub_fast : Nat -> Nat -> Option(Nat) := {a, b} =>
+	triage(Some(a), {_} => Some(a), {_l, bk} => triage(None, {_} => None, {_l2, ak} => nat_chk_sub_fast(ak, bk), a), b)
 let rec pf_nat_chk_sub := {a, b} =>
 	if (is_zero(a)) { if (is_zero(b)) { t } else { t } }
 	else if (is_zero(b)) { t }

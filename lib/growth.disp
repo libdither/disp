@@ -91,5 +91,5 @@ fit : PartialFn(Tree, PartialFn(Nat, PartialFn(Nat, Option(List(Nat))))) := {f, 
 bound_of : List(Nat) -> Nat -> Nat := {coeffs, n} => newton_at_as(coeffs, nat_pred(n))
 
 cheaper : List(Nat) -> List(Nat) -> Bool := {a, b} =>
-	if (not(len_n_as(a) == len_n_as(b))) { nat_lt_as(len_n_as(a), len_n_as(b)) }
+	if (len_n_as(a) != len_n_as(b)) { nat_lt_as(len_n_as(a), len_n_as(b)) }
 	else { nat_le_as(newton_at_as(a, 64), newton_at_as(b, 64)) }

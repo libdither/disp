@@ -79,7 +79,7 @@ Emit.map_item : Implicit({T} => Implicit({U} => Implicit({X} => Emit(T, X) -> (T
 Yield : Implicit({V} => V -> Poll(V)) := SMod.yield
 Skip : Implicit({V} => Poll(V)) := SMod.skip
 Poll.is_yield : Implicit({V} => Poll(V) -> Bool) := SMod.is_yield
-Poll.is_skip : Implicit({V} => Poll(V) -> Bool) := {p} => not(p.fst == "Yield")
+Poll.is_skip : Implicit({V} => Poll(V) -> Bool) := {p} => p.fst != "Yield"
 Poll.unwrap : Implicit({V} => YieldPoll(V) -> V) := SMod.yielded_item
 Poll.value : Implicit({V} => Poll(V) -> Option(V)) := {p} => if (p.fst == "Yield") { Some(p.snd) } else { None }
 Poll.map : Implicit({V} => Implicit({W} => Poll(V) -> (V -> W) -> Poll(W))) := {p, f} => SMod.option_map(f, p)
@@ -169,7 +169,7 @@ Items.steps : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List
 		else {
 			let out := settle(todo.head)
 			let rest := if (out.fst == "Split") { pair(append_t_as(out.snd.snd, todo.tail), notes) }
-				else if ((out.fst == "Noted") && (notes.is_nil)) { pair(todo.tail, [out.snd]) }
+				else if (out.fst == "Noted" && notes.is_nil) { pair(todo.tail, [out.snd]) }
 				else { pair(todo.tail, notes) }
 			SMod.running(SMod.emit(SMod.yield(pair(todo.head, out)), rest))
 		}

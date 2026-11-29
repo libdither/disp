@@ -18,7 +18,7 @@ open use raw "../core/list.disp" {}
 // Is this tree a Nat? A data type is a recognizer you can just run.
 rec NatR : {v : Tree} -> Bool :=>
 	if (is_zero(v)) { true }
-	else { (v == succ(nat_pred(v))) && NatR(nat_pred(v)) }
+	else { v == succ(nat_pred(v)) && NatR(nat_pred(v)) }
 test NatR(3) = true
 test NatR(false) = false
 // But "g maps Nat to Nat" means "for EVERY n, g n is a Nat". No run ever finishes that.
@@ -135,7 +135,7 @@ test check_on(NF, lens(twice, {g, _y} => if (NatR(g(0))) { g(0) } else { 0 }), g
 
 // Paired product A x B: one challenge for each side, checked together.
 prod : {A : Claim, B : Claim} -> {ab : Pair(Wit(A), Wit(B)), de : Pair(Chal(A), Chal(B))} -> Bool :=>
-	(A(ab.fst, de.fst)) && (B(ab.snd, de.snd))
+	A(ab.fst, de.fst) && B(ab.snd, de.snd)
 // Application, from ((f, F), a) to f a. A result challenge y pulls back to
 // the function's challenge (a, y) and the argument's challenge F a y.
 app : Lens(prod(NF, nat_fn), is_nat) := lens(
@@ -190,14 +190,14 @@ by_cert : {uses : List(Assumption)} -> Basis :=> pair("cert", uses)
 assume : {name : String, law : Claim, basis : Basis} -> Assumption :=> pair(name, pair(law, basis))
 name : {a : Assumption} -> String :=> a.fst
 law : {a : Assumption} -> Claim :=> a.snd.fst
-basis : {a : Assumption} -> Basis :=> a.snd.snd
+basis : {a : Assumption} -> Basis :=> { let (_, _, b) := a; b }
 
 // The weaker of two standings: a broken law, then circular, then sampled, then hand.
 weaker : {s : Standing, r : Standing} -> Standing :=>
 	if (s.fst == "Refuted") { s }
 	else if (r.fst == "Refuted") { r }
-	else if ((s == "circular") || (r == "circular")) { "circular" }
-	else if ((s == "sampled") || (r == "sampled")) { "sampled" }
+	else if (s == "circular" || r == "circular") { "circular" }
+	else if (s == "sampled" || r == "sampled") { "sampled" }
 	else { "hand" }
 // What an assumption is worth. `seen` holds the names already being justified on the
 // way here: meeting one again means a law is propping itself up.
@@ -218,7 +218,7 @@ rec trusted : {a : Assumption} -> List(String) :=>
 certify : {check : Verdict, uses : List(Assumption)} -> Verdict :=> {
 	let s := reduce(weaker, "hand", uses.map(standing([])))
 	let names := (uses.map(trusted).concat).dedup
-	if (not(check == "Proved")) { check }
+	if (check != "Proved") { check }
 	else if (s.fst == "Refuted") { pair("law broken", s.snd) }
 	else if (s == "circular") { pair("Open: circular", names) }
 	else if (s == "sampled") { pair("Plausible given", names) }

@@ -8,8 +8,8 @@ test point(1, 2, 3).y = 2
 test point(1, 2, 3).z = 3
 test point(1, 2, 3) = pair(1, pair(2, 3))
 test point{z := 3, x := 1, y := 2} = point(1, 2, 3)
-test tree_eq(y, {r} => r.snd.fst) = true
-test tree_eq(Point.z, {r} => r.snd.snd) = true
+test (y == {r} => r.snd.fst) = true
+test (Point.z == {r} => r.snd.snd) = true // lint-allow(no-deep-pair-chain): pins generated accessor tree shape
 test wrap(5) = 5
 test wrap(5).inner = 5
 

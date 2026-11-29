@@ -6,21 +6,21 @@
 open use "prelude.disp"
 
 let P := use "../prelude.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, Unit := Unit, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
-test tree_eq(P.fix, fix) = true
-test tree_eq(P.tree_eq, tree_eq) = true
+test (P.fix == fix) = true
+test (P.tree_eq == tree_eq) = true
 test P.nat_le(2, 3) = true
 
 // type variables filled with distinct types: a one-instance check of the list substrate
 let L := use "../core/list.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, A := Nat, B := Bool, C := Unit, List := List, Pair := Pair, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
-test tree_eq(L.reduce, reduce) = true
+test (L.reduce == reduce) = true
 test L.length([1, 2]) = 2
 
 // the shape lib/verdict.disp refines Tree to, inlined (loading that file costs ~10 s cold)
-let Verdict := Refine(Tree, {v} => if ((v == "Proved") || (v == "Open")) { true } else if (is_fork(v)) { (v.fst == "Refuted") || (v.fst == "Open") } else { false })
+let Verdict := Refine(Tree, {v} => if (v == "Proved" || v == "Open") { true } else if (is_fork(v)) { v.fst == "Refuted" || v.fst == "Open" } else { false })
 let V := use "../core/verdict.disp" { Tree := Tree, Type := Type, Bool := Bool, Verdict := Verdict, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
 test V.is_proved("Proved") = true
 
 // only the engine's plain helpers carry `:`; see the note at the top of engine.disp
 let EN := use "engine.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, List := List, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
-test tree_eq(EN.v_fork, v_fork) = true
+test (EN.v_fork == v_fork) = true
 test EN.nat_mul(3, 4) = 12
