@@ -14,7 +14,7 @@ open use raw "../kernel/engine.disp" {}
 open use raw "../kernel/formers.disp" {}
 open use raw "../kernel/kernel.disp" {}
 
-eq_by_induction :: {step_f : Tree, step_g : Tree} -> Verdict :=> {
+eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { (is_leaf(v.fst)) && (P(v.snd)) } else { false }))
 	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))
 	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
@@ -49,9 +49,9 @@ k := {x, y} => x
 test i(t) = t
 test k(t, t(t)) = t
 
-// `::` is a signature for the reader, never checked; `:=>` binds the named
-// parameters, and `rec` lets the body call itself
-rec count_down :: {n : Nat} -> List(Nat) :=> if (is_zero(n)) { [] } else { cons(n, count_down(nat_pred(n))) }
+// `:` is a type signature, checked only in a `use`d module (not raw); `:=>`
+// binds the named parameters, and `rec` lets the body call itself
+rec count_down : {n : Nat} -> List(Nat) :=> if (is_zero(n)) { [] } else { cons(n, count_down(nat_pred(n))) }
 test count_down(3) = [3, 2, 1]
 
 // a glued `.name(...)` calls a function with the value in front as its first argument

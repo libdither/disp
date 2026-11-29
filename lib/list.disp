@@ -38,11 +38,15 @@ guard(fn2_equiv_guard(LT, Tree -> LT)) List.flat_map : Implicit({A} => Implicit(
 
 // Derived from `Monad` (`map`, `flatten`, `ap`, `traverse`, `sequence`) — guarded for `.opt.disp`
 let ListMonad := use "traits/monad.disp" { M := List, pure := list_pure, flat_map := list_flat_map }
+list_ap_cert := ListMonad.ap_cert
+list_tr_cert := ListMonad.tr_cert
+list_seq_cert := ListMonad.seq_cert
+let check_module := check_with(check_depth, check_fuel, "fix", [list_ap_cert, list_tr_cert, list_seq_cert])
 guard(fn2_equiv_guard(LT, Tree -> Tree)) List.map : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := ListMonad.map
 guard(fn_equiv_guard(List(LT))) List.flatten : Implicit({A} => List(List(A)) -> List(A)) := ListMonad.flatten
-guard(fn2_equiv_guard(List(Tree -> Tree), LT)) List.ap :: List(Tree -> Tree) -> LT -> LT := ListMonad.ap
-guard(fn2_equiv_guard(LT, Tree -> LT)) List.traverse :: LT -> (Tree -> LT) -> List(LT) := ListMonad.traverse
-guard(fn_equiv_guard(List(LT))) List.sequence :: List(LT) -> List(LT) := ListMonad.sequence
+guard(fn2_equiv_guard(List(Tree -> Tree), LT)) List.ap : List(Tree -> Tree) -> LT -> LT := ListMonad.ap
+guard(fn2_equiv_guard(LT, Tree -> LT)) List.traverse : LT -> (Tree -> LT) -> List(LT) := ListMonad.traverse
+guard(fn_equiv_guard(List(LT))) List.sequence : List(LT) -> List(LT) := ListMonad.sequence
 
 // Safe Rust-style accessors (returning `Option`) plus total `NonEmpty` projections
 List.head : Implicit({A} => NonEmpty(A) -> A) := head
