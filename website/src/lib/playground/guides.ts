@@ -45,10 +45,11 @@ export function stepDuration(store: Store, trace: Trace, from: number, to: numbe
       }
     }
   }
+  if (!playing && knocks) return Math.max(baseMs, 580)
   if (!playing && r === R_F) return Math.max(baseMs, 560)
-  if (knocks || (!playing && r === R_K)) return Math.max(baseMs, 460)
-  if (r === R_BIND) return Math.max(baseMs, 340)
-  if (!playing && r === R_S) return Math.max(baseMs, 320)
+  if (knocks || (!playing && r === R_K)) return Math.max(baseMs, 520)
+  if (r === R_BIND) return Math.max(baseMs, 360)
+  if (!playing && r === R_S) return Math.max(baseMs, 380)
   return baseMs
 }
 
@@ -93,32 +94,56 @@ export function stepGuide(store: Store, trace: Trace, frame: number): Guide | un
         ;(guide.knock ??= []).push([key, key + '01'])
         ;(guide.stage ??= []).push(key)
         break
+      case 'eta-after':
+        // S(K(p), I) -> p: p stays intact while K's leaf falls left and I falls right
+        move(key, key + '001')
+        guide.sinks.push([key + '000', 'drop'], [key + '1', 'drop'], [key, 'fade'])
+        break
+      case 'k-comp':
+        // S(K(p), K(q)) -> K(p(q)): p and q stay put, extra K leaf falls off right
+        move(key + '0', key + '000')
+        move(key + '10', key + '001')
+        move(key + '11', key + '11')
+        guide.origin.set(key + '1', [key + '001', key + '11'])
+        guide.sinks.push([key + '10', 'drop'], [key, 'fade'])
+        break
       case null:
         if (store.rule[site] === R_K) {
+          // K(a)(b) -> a: K's leaf falls left, discarded b falls right, kept a settles smoothly into place
           move(key, key + '01')
-          guide.sinks.push([key + '1', 'drop'], [key, key])
+          guide.sinks.push([key + '00', 'drop'], [key + '1', 'drop'], [key, 'fade'])
+        } else if (store.rule[site] === R_S) {
+          // S(f, g)(x) -> f(x)(g(x)): f & g barely move, x copies to both arms, S scaffolding dissolves
+          move(key + '00', key + '000')
+          move(key + '10', key + '01')
+          move(key + '01', key + '1')
+          move(key + '11', key + '1')
+          guide.origin.set(key + '0', [key + '00'])
+          guide.origin.set(key + '1', [key + '01', key + '1'])
+          guide.sinks.push([key, 'fade'])
         } else if (store.rule[site] === R_F) {
           const x = store.b[site]
           const xt = store.tt(x)
           if (xt === LEAF) {
-            // leaf: on_leaf glides into place, stem & fork branches detach and fall, leaf x glides into the match
+            // leaf: on_leaf settles in; stem, fork, and consumed leaf detach and fall off right
             move(key, key + '000')
-            guide.sinks.push([key + '001', 'drop'], [key + '01', 'drop'], [key + '1', key], [key, 'fade'])
+            guide.sinks.push([key + '001', 'drop'], [key + '01', 'drop'], [key + '1', 'drop'], [key, 'fade'])
           } else if (xt === STEM) {
-            // stem t(u): on_stem + unwrapped u glide into on_stem(u); leaf & fork branches fall away
+            // stem t(u): on_stem + unwrapped u glide into on_stem(u); leaf falls left, fork falls right
             move(key + '0', key + '001')
             move(key + '1', key + '10')
-            guide.sinks.push([key + '000', 'drop'], [key + '01', 'drop'], [key + '1', key], [key, 'fade'])
+            guide.sinks.push([key + '000', 'drop'], [key + '01', 'drop'], [key, 'fade'])
           } else if (xt === FORK) {
-            // fork t(u, v): on_fork + u + v glide into on_fork(u)(v); leaf & stem branches fall away
+            // fork t(u, v): on_fork + u + v glide into on_fork(u)(v); entire left (leaf, stem) fork falls off left as one piece
             move(key + '00', key + '01')
             move(key + '01', key + '10')
             move(key + '1', key + '11')
-            guide.sinks.push([key + '000', 'drop'], [key + '001', 'drop'], [key + '1', key], [key, 'fade'])
+            guide.origin.set(key + '0', [key + '01', key + '10'])
+            guide.sinks.push([key + '00', 'drop'], [key, 'fade'])
           } else {
-            // I on a symbol or stuck application: x glides straight into place
+            // I on a symbol or stuck application: I falls off left, x settles straight into place
             move(key, key + '1')
-            guide.sinks.push([key + '0', 'fade'], [key, 'fade'])
+            guide.sinks.push([key + '0', 'drop'], [key, 'fade'])
           }
         } else {
           guide.sinks.push([key, key])

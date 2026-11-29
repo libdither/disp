@@ -324,6 +324,8 @@
     const kx = new Float64Array(after.nodes.length)
     const ky = new Float64Array(after.nodes.length)
     nodesAt(tween, after, knockTime(tween), kx, ky)
+    // In tree look, ground is always y = 0 regardless of whether the new root descended from the canopy
+    if (up && tween.root >= 0) ky[tween.root] = 0
     const ko = knockedOff(tween, kx, ky, up)
     const of = new Map<number, number>()
     return ko.map(({ ghost, fall }, idx) => {
@@ -394,7 +396,8 @@
         const held = whole ? null : !steady ? trunkCam(v, target, prev, next) : null
         if (whole || held) {
           Object.assign(target, whole ?? held)
-          pin = pinAt(target, cam, fwdAfter)
+          // Pin the forward pair (next=before -> fwdAfter=after) so camAt(pin, u) mirrors forward exactly
+          pin = pinAt(cam, target, fwdAfter, next, tw)
         } else if (steady) steadyTarget(next)
         else fitTarget(next)
       }
@@ -404,6 +407,8 @@
     tw = tween && prev ? planTween(prev, next, curX, curY, falling) : stillTween(next)
     fresh = tw.fresh
     ghosts = tw.ghosts
+    scrubKnocked = tween && prev ? computeKnocked(tw, next) : []
+    scrubDurMs = animMs
     dur = tween ? animMs * animScale() : 0
     t0 = performance.now()
     tweenU = tween ? 0 : 1
@@ -417,7 +422,7 @@
       const held = whole ? null : tween && prev && !steady ? trunkCam(v, target, prev, next) : null
       if (whole || held) {
         Object.assign(target, whole ?? held)
-        if (tween && prev) pin = pinAt(target, cam, next)
+        if (tween && prev) pin = pinAt(target, cam, next, prev, tw)
       } else if (steady && tween) steadyTarget(next)
       else fitTarget(next)
       if (!tween) Object.assign(cam, target)
@@ -441,24 +446,27 @@
       const planned = planTween(beforeO, afterO, bx, by, falling)
       const knocked = computeKnocked(planned, afterO)
       scrubCache = { before: sc.before, after: sc.after, up, falling, beforeO, afterO, tw: planned, knocked }
-      if (follow) {
-        const v = view()
-        const whole = reachCam(v, afterO)
-        if (whole) Object.assign(target, whole)
-        else fitTarget(afterO)
-        Object.assign(cam, target)
-      }
     }
     const c = scrubCache!
     dur = 0
     falls = []
     pin = null
+    const v = view()
+    const camFor = (s: Scene) => reachCam(v, s) ?? fitCam(v, s)
     if (t <= 0) {
       shown = c.beforeO
       settleTo(c.beforeO)
+      if (follow) {
+        Object.assign(target, camFor(c.beforeO))
+        Object.assign(cam, target)
+      }
     } else if (t >= 1) {
       shown = c.afterO
       settleTo(c.afterO)
+      if (follow) {
+        Object.assign(target, camFor(c.afterO))
+        Object.assign(cam, target)
+      }
     } else {
       shown = c.afterO
       tweenScene = c.afterO
@@ -472,6 +480,13 @@
       curX = new Float64Array(c.afterO.nodes.length)
       curY = new Float64Array(c.afterO.nodes.length)
       nodesAt(tw, c.afterO, t, curX, curY)
+      if (follow) {
+        const cb = camFor(c.beforeO)
+        const ca = camFor(c.afterO)
+        const sp = pinAt(ca, cb, c.afterO, c.beforeO, tw)
+        Object.assign(target, ca)
+        Object.assign(cam, sp ? camAt(sp, t, curX, curY) : ca)
+      }
       if (hover) onHover?.(null)
       hover = null
       hoverId = -1
@@ -531,9 +546,8 @@
         const u = tweenReverse ? 1 - rawT : rawT
         tweenU = u
         nodesAt(tw, active, u, curX, curY)
-        if (!tweenReverse && u >= knockTime(tw)) launch()
         if (follow && pin) {
-          Object.assign(cam, camAt(pin, rawT, curX, curY))
+          Object.assign(cam, camAt(pin, tweenReverse ? u : rawT, curX, curY))
         } else if (follow && steady) again = glide(dt) || again
         else if (follow) {
           // the view fits where the nodes are right now, so nothing leaves it and it lands when they do;
@@ -571,8 +585,8 @@
       else if (follow) again = glide(dt) || again
     }
     if (ghosts.length > 0 && dur === 0 && !scrub) {
-      if (!tweenReverse) launch()
       ghosts = []
+      scrubKnocked = []
     }
     if (falls.length) {
       falls = falls.filter((b) => (now - b.t) / 1000 / b.scale < fallLife(b.f))
@@ -1504,40 +1518,46 @@
     if (ghosts.length > 0 && inMotion) {
       const all = u
       const p = tw.acts ? actT(all) : all
-      const knocked = detKnock && all >= knockTime(tw)
+      const knocked = scrubKnocked.length > 0 && all >= knockTime(tw)
       const at = ghosts.map((_, j) => ghostAt(tw, j, all, curX, curY, up))
       ctx.strokeStyle = planty || up ? bark : pen
-      ctx.lineWidth = planty || up ? 2.4 : lw
+      ctx.lineWidth = planty || up ? 2.6 : lw
       ghosts.forEach((g, j) => {
         if (g.parent < 0) return
         // what falls away lets go of its parent at once, so no line trails after it
         // an edge goes as soon as either end does
         if (g.hit >= 0 && (g.launched || knocked || ghosts[g.parent].hit < 0)) return
         const a = Math.min(at[j].a, at[g.parent].a)
-        ctx.globalAlpha = fade * (g.drop && !ghosts[g.parent].drop ? Math.min(a, Math.max(0, 1 - p / 0.25)) : a) * 0.7
+        const breakOff = g.drop && !ghosts[g.parent].drop
+        const edgeAlpha = breakOff ? Math.min(a, Math.max(0, 1 - p / 0.14)) * 0.75 : g.drop ? a * 0.85 : a * 0.7
+        if (edgeAlpha <= 0.005) return
+        ctx.globalAlpha = fade * edgeAlpha
         ctx.beginPath()
         ctx.moveTo(at[g.parent].x, at[g.parent].y)
         ctx.lineTo(at[j].x, at[j].y)
         ctx.stroke()
       })
       ghosts.forEach((g, j) => {
-        const { x, y, a, scale } = at[j]
-        if (g.launched || (knocked && g.hit >= 0) || !vis(x, y)) return
+        const { x, y, a, scale, angle } = at[j]
+        if (g.launched || (knocked && g.hit >= 0) || a <= 0.005 || !vis(x, y)) return
         ctx.save()
         fade = a
         ctx.globalAlpha = fade
         ctx.translate(x, y)
+        if (angle) ctx.rotate(angle)
         ctx.scale(scale, scale)
         shape(g.n)
         ctx.restore()
         fade = 1
       })
       if (knocked && scrubKnocked.length) {
-        const secs = Math.max(0, (all - knockTime(tw)) * (scrubDurMs / 1000))
+        // Map u in [knockTime, 1] linearly across [0, fallLife] so forward (0->1) and reverse (1->0) are exact mirrors
+        const frac = Math.min(1, Math.max(0, (all - knockTime(tw)) / (1 - knockTime(tw))))
         const root = nodes.findIndex((n) => n.parent < 0)
         const ox = root >= 0 ? curX[root] : 0
-        const oy = root >= 0 ? curY[root] : 0
+        const oy = up ? 0 : root >= 0 ? curY[root] : 0
         const kat = scrubKnocked.map((b) => {
+          const secs = frac * fallLife(b.f)
           const pos = fallAt(b.f, secs)
           return { ...pos, x: pos.x + ox, y: pos.y + oy, a: fallAlpha(b.f, secs) }
         })
