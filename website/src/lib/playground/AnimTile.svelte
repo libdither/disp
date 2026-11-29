@@ -10,10 +10,10 @@
   import { stepGuide, stepDuration, firingFrame, firedPaths } from './guides.ts'
   import { reachOf } from './motion.ts'
 
-  export interface GlobalCmd {
-    seq: number
-    kind: 'next' | 'prev' | 'reset' | 'pingpong-fwd' | 'pingpong-rev'
-  }
+  export type GlobalSignal =
+    | { seq: number; kind: 'cmd'; cmd: 'next' | 'prev' | 'reset' | 'pingpong-fwd' | 'pingpong-rev' }
+    | { seq: number; kind: 'scrub'; t: number }
+    | { seq: number; kind: 'release-scrub' }
 
   interface Props {
     animCase: AnimCase
@@ -22,8 +22,7 @@
     labels: boolean
     hideBuild: boolean
     speed: number
-    globalCmd?: GlobalCmd | null
-    globalScrubT?: number | null
+    globalSignal?: GlobalSignal | null
     compact?: boolean
     onInspect?: () => void
   }
@@ -35,8 +34,7 @@
     labels,
     hideBuild,
     speed,
-    globalCmd = null,
-    globalScrubT = null,
+    globalSignal = null,
     compact = false,
     onInspect,
   }: Props = $props()
@@ -353,53 +351,67 @@
     prevHide = curHide
   })
 
-  // Respond to global transport commands from Multi-View
-  let lastCmdSeq = -1
+  // Single serialized handler for global transport commands & global scrub (zero racing effects)
+  let lastSigSeq = -1
   $effect(() => {
-    const cmd = globalCmd
-    if (!cmd || cmd.seq === lastCmdSeq) return
-    lastCmdSeq = cmd.seq
+    const sig = globalSignal
+    if (!sig || sig.seq === lastSigSeq) return
+    lastSigSeq = sig.seq
     untrack(() => {
       if (!trace) return
-      if (cmd.kind === 'reset') {
+      if (sig.kind === 'scrub') {
+        applyScrubT(sig.t)
+        return
+      }
+      if (sig.kind === 'release-scrub') {
+        if (scrub) {
+          const landed = scrub.t >= 0.5 ? scrubTarget : scrubBase
+          drawFrame(landed, 0)
+        }
+        return
+      }
+      const cmd = sig.cmd
+      if (cmd === 'reset') {
         drawFrame(0, 0)
         syncScrubEndpoints(0)
-      } else if (cmd.kind === 'next') {
-        if (frame < trace.last) stepForward('Next All')
-      } else if (cmd.kind === 'prev') {
-        if (frame > 0) stepBack('Prev All')
-      } else if (cmd.kind === 'pingpong-fwd') {
+      } else if (cmd === 'next') {
+        if (scrub && scrubTarget > scrubBase) {
+          // Seamlessly finish from current scrub position to scrubTarget
+          const ms = stepDuration(store, trace, scrubBase, scrubTarget, false)
+          drawnFrame = scrubBase
+          drawFrame(scrubTarget, ms)
+          localScrubT = 1
+        } else if (frame < trace.last) stepForward('Next All')
+      } else if (cmd === 'prev') {
+        if (scrub && scrubTarget > scrubBase) {
+          // Seamlessly reverse from current scrub position back to scrubBase
+          const ms = stepDuration(store, trace, scrubTarget, scrubBase, false)
+          drawnFrame = scrubTarget
+          drawFrame(scrubBase, ms)
+          localScrubT = 0
+        } else if (frame > 0) stepBack('Prev All')
+      } else if (cmd === 'pingpong-fwd') {
         if (trace.last === 0) return
         const lo = scrubTarget > scrubBase ? scrubBase : 0
         const hi = scrubTarget > scrubBase ? scrubTarget : absorbForward(trace, lo + 1)
-        if (frame !== lo) drawFrame(lo, 0)
+        if (frame !== lo && !scrub) drawFrame(lo, 0)
         const ms = stepDuration(store, trace, lo, hi, false)
+        drawnFrame = lo
         drawFrame(hi, ms)
         scrubBase = lo
         scrubTarget = hi
         localScrubT = 1
-      } else if (cmd.kind === 'pingpong-rev') {
+      } else if (cmd === 'pingpong-rev') {
         if (trace.last === 0) return
         const lo = scrubTarget > scrubBase ? scrubBase : 0
         const hi = scrubTarget > scrubBase ? scrubTarget : absorbForward(trace, lo + 1)
-        if (frame !== hi) drawFrame(hi, 0)
+        if (frame !== hi && !scrub) drawFrame(hi, 0)
         const ms = stepDuration(store, trace, hi, lo, false)
+        drawnFrame = hi
         drawFrame(lo, ms)
         scrubBase = lo
         scrubTarget = hi
         localScrubT = 0
-      }
-    })
-  })
-
-  // Respond to global t scrubber
-  $effect(() => {
-    const gt = globalScrubT
-    untrack(() => {
-      if (gt !== null) applyScrubT(gt)
-      else if (scrub) {
-        const landed = scrub.t >= 0.5 ? scrubTarget : scrubBase
-        drawFrame(landed, 0)
       }
     })
   })

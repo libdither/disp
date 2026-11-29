@@ -30,7 +30,7 @@ export function firedPaths(trace: Trace, frame: number): number[][] {
 }
 
 /// Canonical animation duration for a step between `from` and `to` (forward or backward).
-export function stepDuration(store: Store, trace: Trace, from: number, to: number, playing: boolean, baseMs = 210): number {
+export function stepDuration(store: Store, trace: Trace, from: number, to: number, playing: boolean, baseMs = 200): number {
   if (baseMs <= 0 || from === to) return 0
   const k = firingFrame(trace, from, to)
   const r = trace.rules[k + 1]
@@ -45,11 +45,11 @@ export function stepDuration(store: Store, trace: Trace, from: number, to: numbe
       }
     }
   }
-  if (!playing && knocks) return Math.max(baseMs, 580)
-  if (!playing && r === R_F) return Math.max(baseMs, 560)
-  if (knocks || (!playing && r === R_K)) return Math.max(baseMs, 520)
-  if (r === R_BIND) return Math.max(baseMs, 360)
-  if (!playing && r === R_S) return Math.max(baseMs, 380)
+  if (!playing && knocks) return Math.max(baseMs, 400)
+  if (!playing && r === R_F) return Math.max(baseMs, 360)
+  if (knocks || (!playing && r === R_K)) return Math.max(baseMs, 320)
+  if (r === R_BIND) return Math.max(baseMs, 280)
+  if (!playing && r === R_S) return Math.max(baseMs, 280)
   return baseMs
 }
 
