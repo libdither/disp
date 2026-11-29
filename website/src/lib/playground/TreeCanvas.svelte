@@ -1335,14 +1335,46 @@
     for (let i = 0; i < nodes.length; i++) inStep[i] = isNext(nodes[i]) || (nodes[i].parent >= 0 && inStep[nodes[i].parent]) ? 1 : 0
     const pen = look === 'ink' ? C.fg : C.edge
     const wobble = look === 'ink' ? 5 : 0
-    /// one edge, as the same gentle curve everywhere (ink wobbles it a little, steadily per node)
+    /// one edge, as the same gentle curve everywhere (morphed edges slide their base along the V-fork and/or unbend smoothly through an old joint)
     const curve = (p: number, i: number) => {
-      const x1 = curX[p]
-      const y1 = curY[p]
+      const m = inMotion ? tw.morphEdges.get(i) : undefined
+      const mk = m ? stepEase(u) : 1
+      let x1 = curX[p]
+      let y1 = curY[p]
+      if (m?.p0x !== undefined && m?.p0y !== undefined) {
+        if (m.slideIdx !== undefined) {
+          // Slide cleanly down the old arm to the shared fork joint `slideIdx`, then up the new arm (never floating in mid-air)
+          const sx = curX[m.slideIdx]
+          const sy = curY[m.slideIdx]
+          if (mk <= 0.5) {
+            const q = mk * 2
+            x1 = m.p0x + (sx - m.p0x) * q
+            y1 = m.p0y + (sy - m.p0y) * q
+          } else {
+            const q = (mk - 0.5) * 2
+            x1 = sx + (curX[p] - sx) * q
+            y1 = sy + (curY[p] - sy) * q
+          }
+        } else {
+          x1 = m.p0x + (curX[p] - m.p0x) * mk
+          y1 = m.p0y + (curY[p] - m.p0y) * mk
+        }
+      }
       const x2 = curX[i]
       const y2 = curY[i]
       const j = wobble ? (tiltOf(nodes[i].key) / 0.61) * wobble : 0
       ctx.moveTo(x1, y1)
+      if (m?.mid0x !== undefined && m?.mid0y !== undefined) {
+        // Interpolate the curve midpoint from the old joint (mid0) to the normal curve's midpoint, then solve the exact quadratic Bézier control point
+        const mx1 = x1 + (x2 - x1) * 0.5
+        const my1 = y1 + (y2 - y1) * 0.56
+        const mx = m.mid0x + (mx1 - m.mid0x) * mk
+        const my = m.mid0y + (my1 - m.mid0y) * mk
+        const cx = 2 * mx - 0.5 * (x1 + x2)
+        const cy = 2 * my - 0.5 * (y1 + y2)
+        ctx.quadraticCurveTo(cx + j, cy - j * 0.4, x2, y2)
+        return
+      }
       ctx.quadraticCurveTo(x1 + (x2 - x1) * 0.5 + j, y1 + (y2 - y1) * 0.62 - j * 0.4, x2, y2)
     }
     // garden tapers like a plant; moss keeps one width so both phases read the same
@@ -1376,9 +1408,9 @@
     // edges: the tree's own, then the applications' (function side solid, argument dotted)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    // new edges cross-fade in smoothly over [0.04, 0.36], overlapping dissolving bridge edges [0, 0.34] so branches never disappear
+    // new edges cross-fade in smoothly over [0.04, 0.36]; morphed branches stay 100% solid throughout
     const late = inMotion ? Math.min(1, Math.max(0, (u - 0.04) / 0.32)) : 1
-    const edgeA = (p: number, i: number) => (fresh[i] || fresh[p] ? late : 1)
+    const edgeA = (p: number, i: number) => (inMotion && tw.morphEdges.has(i) ? 1 : fresh[i] || fresh[p] ? late : 1)
     const keyAt = new Map<string, number>()
     if (roles) for (let i = 0; i < nodes.length; i++) keyAt.set(nodes[i].key, i)
     /// the drawn node for a key; a part folded to its name keeps what happens inside it to itself
@@ -1557,9 +1589,11 @@
       }
       ghosts.forEach((g, j) => {
         if (g.parent < 0) return
+        if (g.absorb) return
         if (g.hit >= 0 && (knocked || ghosts[g.parent].hit < 0)) return
         const a = Math.min(at[j].a, at[g.parent].a)
         const breakOff = g.drop && !ghosts[g.parent].drop
+        if (!breakOff && ghosts[g.parent].absorb) return
         const edgeAlpha = breakOff ? Math.min(a, Math.max(0, 1 - p / 0.14)) * 0.75 : g.drop ? a * 0.85 : a * 0.75
         if (edgeAlpha <= 0.005) return
         ctx.globalAlpha = fade * edgeAlpha

@@ -49,10 +49,12 @@ export interface Guide {
   /// a new node starts where these old nodes were (between them)
   origin: Map<string, string[]>
   /// old nodes under a key that are gone: they glide to a new key as they fade, stay put, drop away,
-  /// or fade quickly where they are so what replaces them has the stage
-  sinks: [string, string | 'stay' | 'drop' | 'fade'][]
+  /// fade quickly where they are, or are absorbed silently along an unbending morphed branch
+  sinks: [string, string | 'stay' | 'drop' | 'fade' | 'absorb'][]
   /// a new node that is an old one moved, by key (several may be the same one, copied): it keeps being drawn rather than fading in
   moves?: Map<string, string>
+  /// a solid branch in `next` (keyed by child key) whose base slides from `fromParent` (optionally via a shared joint `slideVia`) and/or unbends through an old joint `via`
+  morphs?: Map<string, { fromParent?: string; slideVia?: string; via?: string }>
   /// keys of the parts a binder step changes: they move first, and the rest of the tree settles after
   stage?: string[]
   /// a binder and the variable it cancels with: the binder flies into it and knocks it off the tree
