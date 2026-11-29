@@ -957,6 +957,11 @@ as_apply := {x, p} => p.snd(x)
 v_as_apply := v_conc(as_apply)
 as : {T : Tree, f : Tree} -> Tree :=> t(t(as_apply), t(t, pair(T, f)))
 
+/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W` in the current evaluator before `as(T, f)`.
+as_w_apply := {x, p} => p.snd.snd(x)
+v_as_w_apply := v_conc(as_w_apply)
+as_in_world : {W : Tree, T : Tree, f : Tree} -> Tree :=> t(t(as_w_apply), t(t, pair(W, pair(T, f))))
+
 // ---------------------------------------------------------------- base evaluator (`E_base`)
 /// O(1) concrete fast-path: two unequal `Conc` values immediately return `"False"` without walking
 base_eq :: {self : Eval, a0 : Tree, b0 : Tree} -> Tree :=>
@@ -1047,10 +1052,13 @@ mk_base_s_step :: {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f
 			}
 		}
 	}
-	else if ((c == v_as_apply) && (v_k_shaped(b))) {
+	else if (((c == v_as_apply) || (c == v_as_w_apply)) && (v_k_shaped(b))) {
+		let is_w := c == v_as_w_apply
 		let p_v := v_snd(b)
-		let T_v := v_fst(p_v)
-		let fn_v := v_snd(p_v)
+		let W_v := if (is_w) { v_fst(p_v) } else { v_leaf }
+		let T_v0 := if (is_w) { v_fst(v_snd(p_v)) } else { v_fst(p_v) }
+		let T_v := unbox_val(ev_unbox(self), T_v0)
+		let fn_v := if (is_w) { v_snd(v_snd(p_v)) } else { v_snd(p_v) }
 		if ((not(is_check)) || (ev_sure(self))) {
 			run_ev(self, fuel, next, machine_run(fn_v, x, stack), k)
 		}
@@ -1074,17 +1082,25 @@ mk_base_s_step :: {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f
 						run_abs(ev_set_ext(E_in, ev_ext(E1)), fl1, nx1))
 				}
 			}
-			let in_rec := (is_fork(ev_rec_ctx(self))) && (ev_rec_ctx(self).fst == fn_v)
-			if ((not(in_rec)) && ((is_conc(T_v)) && (is_conc(fn_v)))) {
-				let T_raw := conc_val(T_v)
-				let fn_raw := conc_val(fn_v)
-				if ((is_fork(T_raw)) && ((T_raw.fst == t(drv)) && (k_shaped(T_raw.snd)))) {
-					if (T_raw(fn_raw)) { run_abs(self, fuel, next) }
-					else { check_fb(self, fuel, next) }
+			let run_as_body := {E_in, fl_in, nx_in} => {
+				let in_rec := (is_fork(ev_rec_ctx(E_in))) && (ev_rec_ctx(E_in).fst == fn_v)
+				if ((not(in_rec)) && ((is_conc(T_v)) && (is_conc(fn_v)))) {
+					let T_raw := conc_val(T_v)
+					let fn_raw := conc_val(fn_v)
+					if ((is_fork(T_raw)) && ((T_raw.fst == t(drv)) && (k_shaped(T_raw.snd)))) {
+						if (T_raw(fn_raw)) { run_abs(E_in, fl_in, nx_in) }
+						else { check_fb(E_in, fl_in, nx_in) }
+					}
+					else { check_fb(E_in, fl_in, nx_in) }
 				}
-				else { check_fb(self, fuel, next) }
+				else { check_fb(E_in, fl_in, nx_in) }
 			}
-			else { check_fb(self, fuel, next) }
+			if (is_w) {
+				let E_w := ev_set_rec(ev_set_cap(self, t), "None")
+				self.kit.as_type(W_v).fst(E_w, fuel, next, T_v, {_Ew, fl_w, nx_w, _okw} =>
+					run_as_body(self, fl_w, nx_w))
+			}
+			else { run_as_body(self, fuel, next) }
 		}
 	}
 	else if ((v_is_fix_fn(f)) && ((is_v_sym(x)) && ((is_leaf(ev_cap(self))) && ((is_v_unk(x)) || ((is_v_call(x)) || (is_found(lookup(ev_arg_tys(self), x)))))))) {
@@ -1292,6 +1308,25 @@ assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
 as_type :: {T : Tree} -> Tree :=> as_type_v(v_conc(T))
 check_of :: {T : Tree} -> Tree :=> check_of_v(v_conc(T))
 assume_of :: {T : Tree} -> Tree :=> assume_of_v(v_conc(T))
+type_data_v :: Tree -> Tree := {T_v} => v_fst(v_snd(v_snd(v_snd(T_v))))
+type_fns_v :: Tree -> Tree := {T_v} => v_snd(v_snd(v_snd(v_snd(T_v))))
+
+// ---------------------------------------------------------------- CheckM effect (`(E, fuel, next, k) -> Res`)
+/// CPS/Codensity checking effect powering `<-` (`eff_bind := chk_bind`) in type formers.
+chk_pure :: {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
+chk_bind :: {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
+chk_fail :: {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
+chk_fault :: {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", val_to_raw(E.kit.deep_res(E, v)))
+chk_get_ev :: Tree := {E, fuel, next, k} => k(E, fuel, next, E)
+chk_put_ev :: {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
+chk_upd_ev :: {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
+chk_bump_next :: Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
+chk_eval :: {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, m_start(f, x), k)
+chk_run_ev :: {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => run_ev(E, fuel, next, m_start(f, x), k)
+chk_val :: {T_v : Tree, v : Tree} -> Tree :=> {E, fuel, next, k} => check_of_v(T_v)(E, fuel, next, v, k)
+chk_quant :: {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+	E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
+chk_from :: {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
 
 /// Native Rust fast-path for purely concrete top-level calls in `refute_kit`;
 /// falls back to `run_ev` only if an uncapped call embedding `drive_type` exceeds `m_advance` fuel.

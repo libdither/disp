@@ -4,6 +4,7 @@ open use raw "../core/list.disp" {}
 open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 open use raw "resources.disp" {}
+open use raw "worlds.disp" {}
 open use raw "stream_refute.disp" {}
 open use raw "kernel.disp" {}
 
@@ -34,11 +35,8 @@ Type := Type_0
 TypeFam := univ_fam_t(0)
 
 // ---------------------------------------------------------------- composable type formers
-/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)` folds at compile time
-Pi := {A} =>
-	if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
-	else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }
-	else { {fam} => pi_t(A, fam) }
+/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)`/`Pi(TotalType_i)` folds at compile time
+Pi := mk_world_pi(pi_t)
 Fn := fn_t
 FnLazy := fn_lazy_t
 PartialPi := partial_pi

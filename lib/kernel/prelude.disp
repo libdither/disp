@@ -4,6 +4,7 @@ open use raw "../core/list.disp" {}
 open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 open use raw "resources.disp" {}
+open use raw "worlds.disp" {}
 open use raw "stream_refute.disp" {}
 open use raw "kernel.disp" {}
 open use raw "surface.disp" {}

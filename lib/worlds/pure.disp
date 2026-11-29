@@ -1,0 +1,9 @@
+// Pure total type world overlay: forbids PartialFn/PartialPi and EffectFn/EffectPi.
+open use raw "../prelude.disp" {}
+open use raw "../kernel/engine.disp" {}
+open use raw "../kernel/worlds.disp" {}
+
+elab_settings := [
+	pair("type_world", PureType_1),
+	pair("as", as_in_world(PureType_1))
+]

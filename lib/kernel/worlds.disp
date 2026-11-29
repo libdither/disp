@@ -1,0 +1,332 @@
+// Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
+// bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
+open use raw "../prelude.disp" {}
+open use raw "../core/list.disp" {}
+open use raw "../core/machine.disp" {}
+open use raw "engine.disp" {}
+open use raw "formers.disp" {}
+open use raw "resources.disp" {}
+
+let eff_bind := chk_bind
+
+/// Tag abstract type `u` as inhabiting `Univ(j)` and `SubUniv(t, j)` for all `j >= lvl` and `t in {tag} U supers`
+with_sub_univ_tag :: {tag : Tree, supers : List(Tree), lvl : Nat, u : Tree, E : Eval} -> Eval :=>
+	ev_on_tag({prev_tag} => {self, t0, v} =>
+		if ((self.kit.res(self, v) == u) && ((is_fork(t0)) && ((t0.fst == "SubUniv") && ((is_fork(t0.snd)) && ((nat_le(lvl, t0.snd.snd)) && ((t0.snd.fst == tag) || (supers.any({s} => s == t0.snd.fst)))))))) { true }
+		else { prev_tag(self, t0, v) },
+	with_univ_tag(lvl, u, E))
+
+/// Check every element of a `Val`-encoded list of types with `chk_one`
+let rec chk_type_list_v := {chk_one, tys_v} =>
+	if (v_is_leaf(tys_v)) { chk_pure(t) }
+	else {
+		_ <- chk_one(v_fst(tys_v))
+		chk_type_list_v(chk_one, v_snd(tys_v))
+	}
+
+/// Check every constructor's field-type list in `cs_v = [pair(tag, [T1, ...]), ...]`
+let rec chk_adt_ctors_v := {chk_one, cs_v} =>
+	if (v_is_leaf(cs_v)) { chk_pure(t) }
+	else {
+		_ <- chk_type_list_v(chk_one, v_snd(v_fst(cs_v)))
+		chk_adt_ctors_v(chk_one, v_snd(cs_v))
+	}
+
+/// Check that a type value `v` inhabits the sub-universe `(tag, supers, lvl, allow_fn)`
+let rec world_check_v := {tag, supers, allow_fn, lvl, v} => {
+	E0 <- chk_get_ev
+	if (E0.has_tag(E0, pair("SubUniv", pair(tag, lvl)), v)) { chk_pure(v) }
+	else {
+		let rv := E0.kit.deep_res(E0, v)
+		if (not(is_type_v(rv))) { chk_fail(pair("Fault", pair("Not a type", val_to_raw(rv)))) }
+		else if (not(nat_le(type_level_v(rv), lvl))) {
+			chk_fail(pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
+		}
+		else {
+			let fns_v := type_fns_v(rv)
+			let d_v := type_data_v(rv)
+			if (not(is_conc(fns_v))) { chk_fail(pair("Fault", pair("Forbidden in type world", pair(tag, "dynamic type")))) }
+			else {
+				let cf := conc_val(fns_v).fst
+				let rule := allow_fn(cf, d_v, rv)
+				let sub := {T_v} => world_check_v(tag, supers, allow_fn, lvl, T_v)
+				if (rule == "Leaf") { chk_pure(v) }
+				else if ((is_fork(rule)) && (rule.fst == "Reject")) {
+					chk_fail(pair("Fault", pair("Forbidden in type world", pair(tag, rule.snd))))
+				}
+				else if ((is_fork(rule)) && (rule.fst == "Sub1")) {
+					_ <- sub(rule.snd)
+					chk_pure(v)
+				}
+				else if ((is_fork(rule)) && (rule.fst == "Sub2")) {
+					_ <- sub(rule.snd.fst)
+					_ <- sub(rule.snd.snd)
+					chk_pure(v)
+				}
+				else if ((is_fork(rule)) && (rule.fst == "Dep")) {
+					let A_v := rule.snd.fst
+					let fam_v := rule.snd.snd
+					_ <- sub(A_v)
+					if (v_k_shaped(fam_v)) {
+						_ <- sub(v_snd(fam_v))
+						chk_pure(v)
+					}
+					else {
+						nx <- chk_bump_next
+						E1 <- chk_get_ev
+						let u := E1.kit.fresh(pair("warg", nx))
+						let E2 := assume_of_v(A_v)(u, "None", E1)
+						_  <- chk_put_ev(E2)
+						B_v <- chk_eval(fam_v, u)
+						_  <- sub(B_v)
+						_  <- chk_put_ev(E1)
+						chk_pure(v)
+					}
+				}
+				else if ((is_fork(rule)) && (rule.fst == "Quant")) {
+					let q_lvl := conc_val(v_fst(rule.snd))
+					let q_arity := conc_val(v_fst(v_snd(rule.snd)))
+					let F_v := v_snd(v_snd(rule.snd))
+					nx <- chk_bump_next
+					E1 <- chk_get_ev
+					let X_real := mk_abs_op_at(q_lvl, q_arity, pair("WAbs", nx))
+					let E2 := with_sub_univ_tag(tag, supers, q_lvl, v_conc(X_real), E1)
+					_ <- chk_put_ev(E2)
+					B_v <- if (is_conc(F_v)) { chk_pure(v_conc(conc_val(F_v)(X_real))) } else { chk_eval(F_v, v_conc(X_real)) }
+					_ <- sub(B_v)
+					_ <- chk_put_ev(E1)
+					chk_pure(v)
+				}
+				else if ((is_fork(rule)) && (rule.fst == "QuantIn")) {
+					let U_v := v_fst(rule.snd)
+					let F_v := v_snd(rule.snd)
+					let ud_v := type_data_v(U_v)
+					let u_tag := conc_val(v_fst(ud_v))
+					let u_supers := conc_val(v_fst(v_snd(ud_v)))
+					let u_lvl := conc_val(v_fst(v_snd(v_snd(ud_v))))
+					nx <- chk_bump_next
+					E1 <- chk_get_ev
+					let X_real := abs_t_at(u_lvl, pair("WAbs", nx))
+					let E2 := with_sub_univ_tag(u_tag, u_supers, u_lvl, v_conc(X_real), E1)
+					_ <- chk_put_ev(E2)
+					B_v <- if (is_conc(F_v)) { chk_pure(v_conc(conc_val(F_v)(X_real))) } else { chk_eval(F_v, v_conc(X_real)) }
+					_ <- sub(B_v)
+					_ <- chk_put_ev(E1)
+					chk_pure(v)
+				}
+				else if ((is_fork(rule)) && ((rule.fst == "ADT") || (rule.fst == "ADTNoRec"))) {
+					let ctors_fn_v := rule.snd
+					nx <- chk_bump_next
+					E1 <- chk_get_ev
+					let S_tag := abs_t(pair("WADT", nx))
+					let E2 :=
+						if (rule.fst == "ADT") { with_sub_univ_tag(tag, supers, 0, v_conc(S_tag), E1) }
+						else { E1 }
+					_ <- chk_put_ev(E2)
+					cs_v <- if (is_conc(ctors_fn_v)) { chk_pure(v_conc(conc_val(ctors_fn_v)(S_tag))) } else { chk_eval(ctors_fn_v, v_conc(S_tag)) }
+					_ <- chk_adt_ctors_v({ft} =>
+						if ((rule.fst == "ADTNoRec") && (E2.kit.deep_res(E2, ft) == v_conc(S_tag))) {
+							chk_fail(pair("Fault", pair("Forbidden in type world", pair(tag, "recursive ADT"))))
+						}
+						else { sub(ft) }, cs_v)
+					_ <- chk_put_ev(E1)
+					chk_pure(v)
+				}
+				else { chk_fail(pair("Fault", pair("Forbidden in type world", pair(tag, "unknown type former")))) }
+			}
+		}
+	}
+}
+
+/// Stratified sub-universe former `sub_universe_t(tag, supers, lvl, allow_fn)` (lives in `Type_{lvl+1}`)
+let sub_univ_chk := chk_from({sd_v, v} => {
+	let tag := conc_val(v_fst(sd_v))
+	let supers := conc_val(v_fst(v_snd(sd_v)))
+	let lvl := conc_val(v_fst(v_snd(v_snd(sd_v))))
+	let allow_fn := conc_val(v_snd(v_snd(v_snd(sd_v))))
+	world_check_v(tag, supers, allow_fn, lvl, v)
+})
+let sub_univ_asm := {sd_v, u, backing, E} => {
+	let tag := conc_val(v_fst(sd_v))
+	let supers := conc_val(v_fst(v_snd(sd_v)))
+	let lvl := conc_val(v_fst(v_snd(v_snd(sd_v))))
+	let allow_fn := conc_val(v_snd(v_snd(v_snd(sd_v))))
+	if (backing == "None") {
+		let X_real := abs_t_at(lvl, pair("Abs", u))
+		with_sub_univ_tag(tag, supers, lvl, u, with_abs_type(u, v_conc(X_real), E))
+	}
+	else {
+		let c_v := backing.snd
+		let ok := is_yes(world_check_v(tag, supers, allow_fn, lvl, c_v)(mk_check_base(drive_type), refute_pred_fuel, 0, {_E, fl, _nx, _r} => done(fl)))
+		if (ok) { with_subst(u, c_v, E) } else { prune_ev(E) }
+	}
+}
+sub_univ_chk_id := sub_univ_chk
+sub_universe_t :: {tag : Tree, supers : List(Tree), lvl : Nat, allow_fn : Tree} -> Tree :=>
+	mk_type_v_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_chk, sub_univ_asm)
+
+is_sub_univ_val :: Tree -> Bool := {T} =>
+	if ((is_succ(type_level(T))) && (is_type_val(T))) {
+		let fns := T.snd.snd.snd.snd
+		(is_fork(fns)) && (fns.fst == sub_univ_chk)
+	}
+	else { false }
+
+/// Bounded universal quantification over a sub-universe `U`: `{A : U} -> F(A)` (lives at `type_level(U)`).
+let forall_in_chk := {d_v, E, fuel, next, f, k} => {
+	let U_v := v_fst(d_v)
+	let F_v := v_snd(d_v)
+	let ud_v := type_data_v(U_v)
+	let tag := conc_val(v_fst(ud_v))
+	let supers := conc_val(v_fst(v_snd(ud_v)))
+	let lvl := conc_val(v_fst(v_snd(v_snd(ud_v))))
+	let X_real := abs_t_at(lvl, pair("Abs", next))
+	let X_unk := E.kit.fresh(pair("TyAbs", next))
+	let E0 := with_sub_univ_tag(tag, supers, lvl, v_conc(X_real),
+		with_sub_univ_tag(tag, supers, lvl, X_unk, with_abs_type(X_unk, v_conc(X_real), E)))
+	E0.kit.run(E0, fuel, succ(next), m_start(f, X_unk), {E1, fl1, nx1, body} =>
+		if (is_conc(F_v)) { check_of_v(v_conc(conc_val(F_v)(X_real)))(E1, fl1, nx1, body, k) }
+		else {
+			E1.kit.run(E1, fl1, nx1, m_start(F_v, v_conc(X_real)), {E2, fl2, nx2, B_v} =>
+				check_of_v(B_v)(E2, fl2, nx2, body, k))
+		})
+}
+let forall_in_asm := {d_v, g, _backing, E} => {
+	let U_v := v_fst(d_v)
+	let F_v := v_snd(d_v)
+	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+		if (f == g) {
+			check_of_v(U_v)(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
+				let r := self.kit.fresh(pair("inst", pair(g, nx1)))
+				let ux_v := unbox_val(ev_unbox(self), x)
+				if ((is_conc(F_v)) && (is_conc(ux_v))) {
+					let E1 := assume_of_v(v_conc(conc_val(F_v)(conc_val(ux_v))))(r, "None", self)
+					E1.kit.run(E1, fl1, succ(nx1), m_ret(r, stack), k)
+				}
+				else {
+					self.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(self, true), t), "None"), fl1, succ(nx1), m_start(F_v, ux_v), {E2, fl2, nx2, B_v} => {
+						let E_s := if (is_leaf(ev_ext(E2))) { ev_set_meta(E2, self.meta) } else { ev_set_ext(ev_set_meta(E2, self.meta), ev_ext(E2)) }
+						let E1 := assume_of_v(B_v)(r, "None", E_s)
+						E1.kit.run(E1, fl2, nx2, m_ret(r, stack), k)
+					})
+				}
+			})
+		}
+		else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
+}
+forall_in_chk_id := forall_in_chk
+forall_in :: {U : Tree, F : Tree} -> Tree :=>
+	mk_type_v_at(type_level(U), pair(U, F), forall_in_chk, forall_in_asm)
+
+// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
+/// Shared former-structure classifier parameterized by world policy flags.
+let classify_world := {allow_unres_pi, allow_eff, allow_inf, allow_fn, cf, d_v, rv} =>
+	if (cf == pi_chk_id) {
+		if (conc_val(v_fst(d_v)) == "PartialRec") { pair("Reject", "PartialFn") }
+		else if (not(allow_fn)) { pair("Reject", "function type Pi") }
+		else if (not(allow_unres_pi)) { pair("Reject", "unrestricted Fn (use LinearFn/AffineFn/GradedFn)") }
+		else { pair("Dep", pair(v_fst(v_snd(d_v)), v_snd(v_snd(d_v)))) }
+	}
+	else if (cf == fn_lazy_chk_id) {
+		if (not(allow_fn)) { pair("Reject", "function type FnLazy") }
+		else if (not(allow_unres_pi)) { pair("Reject", "unrestricted FnLazy") }
+		else { pair("Sub2", d_v) }
+	}
+	else if (cf == usage_chk_id) {
+		if (not(allow_fn)) { pair("Reject", "function type UsagePi") }
+		else { pair("Dep", pair(v_fst(v_snd(v_snd(d_v))), v_snd(v_snd(v_snd(d_v))))) }
+	}
+	else if (cf == eff_chk_id) {
+		if (not(allow_eff)) { pair("Reject", "EffectFn") }
+		else {
+			let cd_v := v_fst(d_v)
+			let A_v := v_fst(v_snd(cd_v))
+			let B_v := v_fst(v_snd(v_snd(cd_v)))
+			pair("Sub2", pair(A_v, B_v))
+		}
+	}
+	else if (cf == sigma_chk_id) { pair("Dep", pair(v_fst(d_v), v_snd(d_v))) }
+	else if ((cf == refine_chk_id) || ((cf == the_chk_id) || ((cf == quot_chk_id) || (cf == opaque_chk_id)))) {
+		pair("Sub1", v_fst(d_v))
+	}
+	else if (cf == list_chk_id) {
+		if (not(allow_inf)) { pair("Reject", "unbounded List") }
+		else { pair("Sub1", d_v) }
+	}
+	else if (cf == adt_chk_id) {
+		if (allow_inf) { pair("ADT", d_v) } else { pair("ADTNoRec", d_v) }
+	}
+	else if (cf == data_chk_id) {
+		if (allow_inf) { "Leaf" }
+		else {
+			let cs := derive_cases(d_v)
+			if ((is_found(cs)) && (cs.snd.all({c} => c.snd.is_nil))) { "Leaf" }
+			else { pair("Reject", "infinite Data type") }
+		}
+	}
+	else if ((cf == eq_chk_id) || (cf == abs_chk_id)) { "Leaf" }
+	else if (cf == sens_chk_id) {
+		if ((allow_fn) && (allow_unres_pi)) { "Leaf" }
+		else { pair("Reject", "SensitiveNat") }
+	}
+	else if (cf == cost_chk_id) {
+		if ((allow_fn) && (allow_unres_pi)) { pair("Sub2", pair(v_fst(v_snd(d_v)), v_snd(v_snd(d_v)))) }
+		else { pair("Reject", "Cost") }
+	}
+	else if (cf == bounded_pi_chk_id) {
+		if ((allow_fn) && (allow_unres_pi)) { pair("Dep", pair(v_fst(d_v), v_fst(v_snd(d_v)))) }
+		else { pair("Reject", "BoundedPi") }
+	}
+	else if (cf == quot_pi_chk_id) {
+		if ((allow_fn) && (allow_unres_pi)) { pair("Dep", pair(v_fst(d_v), v_snd(v_snd(d_v)))) }
+		else { pair("Reject", "QuotPi") }
+	}
+	else if (cf == forall_chk_id) {
+		if (not(allow_fn)) { pair("Reject", "Forall") }
+		else { pair("Quant", d_v) }
+	}
+	else if (cf == forall_in_chk_id) {
+		if (not(allow_fn)) { pair("Reject", "Forall") }
+		else { pair("QuantIn", d_v) }
+	}
+	else if (cf == erased_chk_id) {
+		if (not(allow_fn)) { pair("Reject", "Implicit") }
+		else { pair("Quant", v_fork(v_conc(0), v_fork(v_conc(0), d_v))) }
+	}
+	else if ((cf == univ_chk_id) || ((cf == univ_fam_chk_id) || (cf == sub_univ_chk_id))) { "Leaf" }
+	else if (not(allow_inf)) {
+		if (rv == v_conc(EmptyT)) { "Leaf" } else { pair("Reject", "infinite base type") }
+	}
+	else { "Leaf" }
+
+/// Total sub-universe (`TotalType_i ⊆ Type_i`): forbids `PartialFn`/`PartialPi` everywhere.
+TotalType :: {lvl : Nat} -> Tree :=>
+	sub_universe_t("Total", [], lvl, classify_world(true, true, true, true))
+TotalType_0 := TotalType(0)
+TotalType_1 := TotalType(1)
+TotalType_2 := TotalType(2)
+
+/// Pure sub-universe (`PureType_i ⊆ TotalType_i ⊆ Type_i`): forbids `PartialFn` and `EffectFn`.
+PureType :: {lvl : Nat} -> Tree :=>
+	sub_universe_t("Pure", ["Total"], lvl, classify_world(true, false, true, true))
+PureType_0 := PureType(0)
+PureType_1 := PureType(1)
+
+/// Linear sub-universe (`LinearType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): requires substructural arrows (`UsagePi`).
+LinearType :: {lvl : Nat} -> Tree :=>
+	sub_universe_t("Linear", ["Pure", "Total"], lvl, classify_world(false, false, true, true))
+LinearType_0 := LinearType(0)
+LinearType_1 := LinearType(1)
+
+/// Finite-data sub-universe (`FinType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): only finite non-recursive data & pairs.
+FinType :: {lvl : Nat} -> Tree :=>
+	sub_universe_t("Fin", ["Pure", "Total"], lvl, classify_world(false, false, false, false))
+FinType_0 := FinType(0)
+FinType_1 := FinType(1)
+
+/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(linear_pi)`).
+mk_world_pi :: {fn_former : Tree} -> Tree :=> {A} =>
+	if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
+	else if (is_sub_univ_val(A)) { forall_in(A) }
+	else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }
+	else { {fam} => fn_former(A, fam) }
