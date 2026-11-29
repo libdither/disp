@@ -5,23 +5,45 @@
 // against the archived live kernel, whose protocol they grew up with; the
 // promoted kernel's own protocol is pinned in lib/kernel/*.test.disp.
 
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "vitest"
 import { join } from "node:path"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { parseProgram } from "../src/compile.js"
+import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
 const HERE = join(process.cwd(), "lib/tests/_modules_host.disp")
+const ARCHIVE_MEMO = "memo-archive.bin"
 const K = `open use "../../archive/live-kernel/kernel/prelude.disp"
 `
+type ScopedSession = Session<Tree> & {
+  beginScope?(): void
+  endScope?(keep: Tree[]): void
+  clearCaches?(): void
+  dispose?(): void
+}
 // One shared native-backend session (the guards.test.ts pattern): the kernel is
-// elaborated once for all cases.
-const session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
-  .createSession() as unknown as Session<Tree>
+// elaborated once for all cases, warmed from `memo-archive.bin`.
+let session!: ScopedSession
 const run = (src: string) => parseProgram(src, HERE, { session })
+
+beforeAll(() => {
+  session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
+    .createSession() as unknown as ScopedSession
+  loadMemoCache(session, { exactName: ARCHIVE_MEMO, recordCosts: true })
+})
+beforeEach(() => { session.beginScope?.() })
+afterEach(() => {
+  if (session.endScope) session.endScope(collectSessionRoots(session))
+  else session.clearCaches?.()
+})
+afterAll(() => {
+  saveMemoCache(session, join(primaryMemoCacheDir(), ARCHIVE_MEMO))
+  session.dispose?.()
+})
 
 // A tmp fixture next to nothing: it must open the kernel itself (hermetic-ready),
 // via absolute-ish paths back into the repo's lib/.
@@ -137,12 +159,17 @@ describe("module dependencies (given) rejections", () => {
     // A FRESH session, and the main kernel loads FIRST: the shared session above
     // has already loaded the archived kernel, which would hide the ordering.
     const fresh = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
-      .createSession() as unknown as Session<Tree>
+      .createSession() as unknown as ScopedSession
+    loadMemoCache(fresh, { exactName: ARCHIVE_MEMO })
     const runFresh = (src: string) => parseProgram(src, HERE, { session: fresh })
-    expect(() => runFresh(
-      `open use raw "${LIB}/prelude.disp" {}\nopen use "${LIB}/kernel/prelude.disp"\ncheck := Nat(2)\n`))
-      .not.toThrow()
-    expect(() => runFresh(K + `check := succ(zero)\n`)).not.toThrow()
+    try {
+      expect(() => runFresh(
+        `open use raw "${LIB}/prelude.disp" {}\nopen use "${LIB}/kernel/prelude.disp"\ncheck := Nat(2)\n`))
+        .not.toThrow()
+      expect(() => runFresh(K + `check := succ(zero)\n`)).not.toThrow()
+    } finally {
+      fresh.dispose?.()
+    }
   }, 180000)
 })
 

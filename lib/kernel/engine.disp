@@ -1,5 +1,6 @@
-// Disp evaluator-map kernel engine: case derivation, layered `Eval` machine,
-// `Eval -> Eval` assumption combinators, private unforgeable handles, and callable `mk_type`.
+// Disp evaluator-map kernel engine: Val-boxed symbolic evaluation (zero `tok_sig`, zero `has_tok`,
+// zero forge checks), case derivation, layered `Eval` machine, `Eval -> Eval` assumption combinators,
+// and callable `mk_type_v` / `mk_type`.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
 open use raw "../core/machine.disp" {}
@@ -8,10 +9,9 @@ let core_trees := use raw "../core/trees.disp" {}
 let next_level := core_trees.next_level
 // Loaded raw to build the kernel; lib/kernel/bootstrap.test.disp loads it again checked.
 // Only plain first-order helpers carry checked `:` types. The rest stay `::` (named
-// arguments, no check): token builders the kernel refuses to certify by design,
-// recursions it cannot see shrink (log2, d_subst, rename_d, count_occ_go), helpers
-// that check but cost the test ~5 s cold (is_subterm, strict_subterm, lex_lt,
-// is_wall_err), and the Eval machine, whose self-check runs out of depth or past 5 GB.
+// arguments, no check): recursions the kernel cannot see shrink (log2, d_subst, rename_d,
+// count_occ_go), helpers that cost ~5 s cold (is_subterm, strict_subterm, lex_lt, is_wall_err),
+// and the Eval machine itself.
 open given {
   Tree : Tree
   Type : Tree
@@ -52,59 +52,98 @@ rec size_levels :: {k : Nat} -> List(List(Tree)) :=> if (is_zero(k)) { [[t]] } e
 /// trees of at most log2(n) / 2 + 1 nodes, smallest first
 tried :: {n : Nat} -> List(Tree) :=> size_levels(halve(log2(n))).reverse.concat
 
-// ---------------------------------------------------------------- single unforgeable handle tag
-// Private to the base evaluators (`E_check_base` / `E_refute_base`). Type formers never touch
-// `tok_sig` directly; they access engine capabilities only through `E.kit`, so first-class
-// types (`Nat`, `NN`, `IdT`, ...) contain ZERO `tok_sig` nodes.
-tok_sig := "EvalHandle"
-mk_tok :: {kind : Tree, val : Tree} -> Tree :=> pair(tok_sig, pair(kind, val))
-is_tok : Tree -> Bool := {v} => if (is_fork(v)) { v.fst == tok_sig } else { false }
-tok_kind : Tree -> Tree := {v} => v.snd.fst
-tok_val : Tree -> Tree := {v} => v.snd.snd
-tok_unk :: {id : Tree} -> Tree :=> mk_tok("U", id)
-tok_call :: {f : Tree, x : Tree} -> Tree :=> mk_tok("C", pair(f, x))
-is_unk : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "U" } else { false }
-is_call : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == "C" } else { false }
+// ---------------------------------------------------------------- Val-boxed symbolic values
+// Every runtime value inside `run_ev` is a tagged `Val` (disjoint by 1-2 triages, zero strings):
+//   Conc(x)     = t(x)                     (stem -> guaranteed 100% concrete raw tree; O(1) check!)
+//   StemV(c)    = pair(t, c)               (fork with leaf fst -> symbolic stem)
+//   ForkV(l, r) = pair(t(t), pair(l, r))   (fork with stem fst -> symbolic fork)
+//   Sym(k, val) = pair(pair(t, k), val)    (fork with fork fst -> unforgeable symbolic handle)
+// User programs only execute through `run_ev` combinator rules, which build `Conc`/`StemV`/`ForkV`
+// and can NEVER construct `Sym(...)`, so `tok_sig`, `has_tok`, and `"Forge"` guards are unnecessary.
+v_conc : {x : Tree} -> Tree :=> t(x)
+is_conc : Tree -> Bool := {v} => is_stem(v)
+conc_val : Tree -> Tree := {v} => stem_child(v)
+v_stem : {c : Tree} -> Tree :=> if (is_stem(c)) { t(t(stem_child(c))) } else { pair(t, c) }
+is_v_stem : Tree -> Bool := {v} => if (is_fork(v)) { is_leaf(v.fst) } else { false }
+v_fork : {l : Tree, r : Tree} -> Tree :=>
+	if ((is_stem(l)) && (is_stem(r))) { t(pair(stem_child(l), stem_child(r))) }
+	else { pair(t(t), pair(l, r)) }
+is_v_fork : Tree -> Bool := {v} => if (is_fork(v)) { is_stem(v.fst) } else { false }
+v_sym :: {kind : Tree, val : Tree} -> Tree :=> pair(pair(t, kind), val)
+is_v_sym : Tree -> Bool := {v} => if (is_fork(v)) { is_fork(v.fst) } else { false }
+v_sym_kind : Tree -> Tree := {v} => v.fst.snd
+v_sym_val : Tree -> Tree := {v} => v.snd
+v_unk :: {id : Tree} -> Tree :=> v_sym("U", id)
+v_call :: {f : Tree, x : Tree} -> Tree :=> v_sym("C", pair(f, x))
+is_v_unk : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "U" } else { false }
+is_v_call : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "C" } else { false }
 teq_tag := "TeqP"
-mk_teq :: {a : Tree} -> Tree :=> mk_tok(teq_tag, a)
-is_teq : Tree -> Bool := {v} => if (is_tok(v)) { tok_kind(v) == teq_tag } else { false }
+v_teq :: {a : Tree} -> Tree :=> v_sym(teq_tag, a)
+is_v_teq : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == teq_tag } else { false }
 
-/// O(1)-skipping token scan that skips the known token-free `drive_type` subtree
-mk_has_tok : {drv : Tree} -> Tree :=> fix({go, v} =>
-	if (is_leaf(v)) { false } else if (is_stem(v)) { go(stem_child(v)) }
-	else if (v.fst == tok_sig) { true } else if (v == drv) { false }
-	else if (go(v.fst)) { true } else { go(v.snd) })
+/// Uniform `Val` inspectors working identically on `Conc` and `StemV`/`ForkV` (`false` on `Sym`)
+v_is_leaf : Tree -> Bool := {v} => if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
+v_is_stem : Tree -> Bool := {v} => if (is_stem(v)) { is_stem(stem_child(v)) } else { is_v_stem(v) }
+v_is_fork : Tree -> Bool := {v} => if (is_stem(v)) { is_fork(stem_child(v)) } else { is_v_fork(v) }
+v_fst : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).fst) } else { v.snd.fst }
+v_snd : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).snd) } else { v.snd.snd }
+v_child : Tree -> Tree := {v} => if (is_stem(v)) { t(stem_child(stem_child(v))) } else { v.snd }
+v_k_shaped :: Tree -> Bool := {v} =>
+	if (is_stem(v)) { k_shaped(stem_child(v)) }
+	else if (is_v_fork(v)) { v_is_leaf(v.snd.fst) }
+	else { false }
+/// Unwrap a `Conc` value to its raw tree for user-facing diagnostics/counterexamples
+val_to_raw : Tree -> Tree := {v} => if (is_stem(v)) { stem_child(v) } else { v }
+
+v_true := v_conc(true)
+v_false := v_conc(false)
+v_leaf := v_conc(t)
+v_tree_eq := v_conc(tree_eq)
 
 fix_sig := (fix({s, x} => s(x))).fst
 is_fix_fn : Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
+v_is_fix_fn : Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_fix_fn(stem_child(f)) }
+	else if (is_v_fork(f)) { f.snd.fst == v_conc(fix_sig) }
+	else { false }
 is_triage : Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
+v_is_triage :: Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_triage(stem_child(f)) }
+	else if (is_v_fork(f)) { v_is_fork(f.snd.fst) }
+	else { false }
 shape_identity := t(t(t, t), t)
+v_shape_id := v_conc(shape_identity)
 is_if_triage :: Tree -> Bool := {f} =>
 	if (is_triage(f)) {
 		let st := f.fst.snd
 		let fk := f.snd
 		(k_shaped(st)) && ((k_shaped(fk)) && ((k_shaped(fk.snd)) && (st.snd == fk.snd.snd)))
 	} else { false }
+v_is_if_triage :: Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_if_triage(stem_child(f)) }
+	else if (v_is_triage(f)) {
+		let st := v_snd(v_fst(f))
+		let fk := v_snd(f)
+		(v_k_shaped(st)) && ((v_k_shaped(fk)) && ((v_k_shaped(v_snd(fk))) && (v_snd(st) == v_snd(v_snd(fk)))))
+	} else { false }
 
-// ---------------------------------------------------------------- derived cases from predicates
+// ---------------------------------------------------------------- derived cases from predicates (in Val)
 derive_root := "DR"
-d_unk :: {path : Tree} -> Tree :=> tok_unk(pair(derive_root, path))
-is_d_unk : Tree -> Bool := {v} => if (is_unk(v)) { if (is_fork(tok_val(v))) { tok_val(v).fst == derive_root } else { false } } else { false }
-is_strict_d_unk : Tree -> Bool := {v} => if (is_d_unk(v)) { not(tok_val(v).snd == t) } else { false }
+d_unk :: {path : Tree} -> Tree :=> v_unk(pair(derive_root, path))
+is_d_unk : Tree -> Bool := {v} => if (is_v_unk(v)) { if (is_fork(v_sym_val(v))) { v_sym_val(v).fst == derive_root } else { false } } else { false }
+is_strict_d_unk : Tree -> Bool := {v} => if (is_d_unk(v)) { not(v_sym_val(v).snd == t) } else { false }
 
-rec d_subst :: {u : Tree, val : Tree, tree : Tree} -> Tree :=>
-	if (tree == u) { val }
-	else if (is_leaf(tree)) { tree }
-	else if (is_stem(tree)) { t(d_subst(u, val, stem_child(tree))) }
-	else if (tree.fst == tok_sig) {
-		if (tok_kind(tree) == "C") { tok_call(d_subst(u, val, tok_val(tree).fst), d_subst(u, val, tok_val(tree).snd)) }
-		else { tree }
-	}
-	else { pair(d_subst(u, val, tree.fst), d_subst(u, val, tree.snd)) }
+rec d_subst :: {u : Tree, val : Tree, v : Tree} -> Tree :=>
+	if (v == u) { val }
+	else if (is_conc(v)) { v }
+	else if (is_v_stem(v)) { v_stem(d_subst(u, val, v.snd)) }
+	else if (is_v_fork(v)) { v_fork(d_subst(u, val, v.snd.fst), d_subst(u, val, v.snd.snd)) }
+	else if (is_v_call(v)) { v_call(d_subst(u, val, v.snd.fst), d_subst(u, val, v.snd.snd)) }
+	else { v }
 
 d_alts :: {u : Tree} -> List(Tree) :=> {
-	let pth := tok_val(u).snd
-	[t, t(d_unk(pair("s", pth))), pair(d_unk(pair("l", pth)), d_unk(pair("r", pth)))]
+	let pth := v_sym_val(u).snd
+	[v_leaf, v_stem(d_unk(pair("s", pth))), v_fork(d_unk(pair("l", pth)), d_unk(pair("r", pth)))]
 }
 
 rec d_deliver :: {v : Tree, stack : List(Tree)} -> Tree :=>
@@ -114,61 +153,75 @@ rec d_deliver :: {v : Tree, stack : List(Tree)} -> Tree :=>
 		let rest := stack.tail
 		if (fr.fst == "To") { machine_run(v, fr.snd, rest) }
 		else if (fr.fst == "Res") { machine_run(fr.snd, v, rest) }
-		else if (k_shaped(fr.snd.fst)) { machine_run(v, fr.snd.fst.snd, rest) }
-		else if (not(is_fork(v))) { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
-		else if (is_leaf(v.fst)) { d_deliver(v.snd, rest) }
-		else if (v.fst == tok_sig) { pair("DNeed", pair(v, stack)) }
+		else if (v_k_shaped(fr.snd.fst)) { machine_run(v, v_snd(fr.snd.fst), rest) }
+		else if (v_is_fork(v)) {
+			if (v_is_leaf(v_fst(v))) { d_deliver(v_snd(v), rest) }
+			else { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
+		}
+		else if (is_v_sym(v)) { pair("DNeed", pair(v, stack)) }
 		else { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
 	}
 rec d_settle :: {m : Tree} -> Tree :=>
 	if (m.fst == "Run") {
 		let f := m.m_fn
-		if (is_leaf(f)) { d_settle(d_deliver(t(m.m_arg), m.m_stack)) }
-		else if (is_stem(f)) { d_settle(d_deliver(t(stem_child(f), m.m_arg), m.m_stack)) }
+		if (is_conc(f)) {
+			let fr := conc_val(f)
+			if (is_leaf(fr)) { d_settle(d_deliver(v_stem(m.m_arg), m.m_stack)) }
+			else if (is_stem(fr)) { d_settle(d_deliver(v_fork(v_conc(stem_child(fr)), m.m_arg), m.m_stack)) }
+			else { m }
+		}
+		else if (is_v_stem(f)) { d_settle(d_deliver(v_fork(f.snd, m.m_arg), m.m_stack)) }
 		else { m }
 	} else { m }
 
-rec d_has_tok : {v : Tree} -> Bool :=>
-	if (is_leaf(v)) { false } else if (is_stem(v)) { d_has_tok(stem_child(v)) }
-	else if (v.fst == tok_sig) { true } else if (d_has_tok(v.fst)) { true } else { d_has_tok(v.snd) }
+rec d_subst_stack :: {u : Tree, val : Tree, st : List(Tree)} -> List(Tree) :=>
+	if (st.is_nil) { [] }
+	else {
+		let fr := st.head
+		let h :=
+			if (fr.fst == "S") { fr_s(d_subst(u, val, fr.snd.fst), d_subst(u, val, fr.snd.snd)) }
+			else { pair(fr.fst, d_subst(u, val, fr.snd)) }
+		cons(h, d_subst_stack(u, val, st.tail))
+	}
 
 d_teq_step :: {go : Tree, shape : Tree, facts : List(Tree), a : Tree, x : Tree, stack : List(Tree), f2 : Nat, depth : Nat} -> Tree :=>
-	if ((not(d_has_tok(a))) && (not(d_has_tok(x)))) { go(shape, facts, d_deliver(tree_eq(a, x), stack), f2, depth) }
-	else if (a == x) { go(shape, facts, d_deliver(true, stack), f2, depth) }
+	if ((is_conc(a)) && (is_conc(x))) { go(shape, facts, d_deliver(v_conc(tree_eq(conc_val(a), conc_val(x))), stack), f2, depth) }
+	else if (a == x) { go(shape, facts, d_deliver(v_true, stack), f2, depth) }
 	else if (is_d_unk(a)) {
 		if (is_zero(depth)) { nothing }
 		else {
-			let rs := d_alts(a).map({alt} => go(d_subst(a, alt, shape), facts, machine_run(mk_teq(alt), d_subst(a, alt, x), d_subst(a, alt, stack)), f2, nat_pred(depth)))
+			let rs := d_alts(a).map({alt} => go(d_subst(a, alt, shape), facts, machine_run(v_teq(alt), d_subst(a, alt, x), d_subst_stack(a, alt, stack)), f2, nat_pred(depth)))
 			if (rs.all(is_found)) { found(rs.map(pair_snd).concat) } else { nothing }
 		}
 	}
 	else if (is_d_unk(x)) {
 		if (is_zero(depth)) { nothing }
 		else {
-			let rs := d_alts(x).map({alt} => go(d_subst(x, alt, shape), facts, machine_run(mk_teq(d_subst(x, alt, a)), alt, d_subst(x, alt, stack)), f2, nat_pred(depth)))
+			let rs := d_alts(x).map({alt} => go(d_subst(x, alt, shape), facts, machine_run(v_teq(d_subst(x, alt, a)), alt, d_subst_stack(x, alt, stack)), f2, nat_pred(depth)))
 			if (rs.all(is_found)) { found(rs.map(pair_snd).concat) } else { nothing }
 		}
 	}
-	else if (is_leaf(a)) { go(shape, facts, d_deliver(is_leaf(x), stack), f2, depth) }
-	else if (is_stem(a)) {
-		if (is_stem(x)) { go(shape, facts, machine_run(mk_teq(stem_child(a)), stem_child(x), stack), f2, depth) }
-		else { go(shape, facts, d_deliver(false, stack), f2, depth) }
+	else if (v_is_leaf(a)) { go(shape, facts, d_deliver(v_conc(v_is_leaf(x)), stack), f2, depth) }
+	else if (v_is_stem(a)) {
+		if (v_is_stem(x)) { go(shape, facts, machine_run(v_teq(v_child(a)), v_child(x), stack), f2, depth) }
+		else { go(shape, facts, d_deliver(v_false, stack), f2, depth) }
 	}
-	else if (is_fork(x)) {
-		go(shape, facts, machine_run(mk_teq(a.fst), x.fst, cons(fr_res(triage(mk_teq(a.snd), {_} => {_} => false, {_l, _r} => {_} => false)), cons(fr_to(x.snd), stack))), f2, depth)
+	else if ((v_is_fork(a)) && (v_is_fork(x))) {
+		let on_fst := v_fork(v_fork(v_teq(v_snd(a)), v_conc({_} => {_} => false)), v_conc({_l, _r} => {_} => false))
+		go(shape, facts, machine_run(v_teq(v_fst(a)), v_fst(x), cons(fr_res(on_fst), cons(fr_to(v_snd(x)), stack))), f2, depth)
 	}
-	else { go(shape, facts, d_deliver(false, stack), f2, depth) }
+	else { go(shape, facts, d_deliver(v_false, stack), f2, depth) }
 
-d_triage_tok :: {go : Tree, shape : Tree, facts : List(Tree), f : Tree, x : Tree, stack : List(Tree), f2 : Nat, depth : Nat} -> Tree :=>
-	if (f == shape_identity) { go(shape, facts, d_deliver(x, stack), f2, depth) }
+d_triage_sym :: {go : Tree, shape : Tree, facts : List(Tree), f : Tree, x : Tree, stack : List(Tree), f2 : Nat, depth : Nat} -> Tree :=>
+	if (f == v_shape_id) { go(shape, facts, d_deliver(x, stack), f2, depth) }
 	else if (is_zero(depth)) { nothing }
 	else if (is_d_unk(x)) {
-		let rs := d_alts(x).map({alt} => go(d_subst(x, alt, shape), facts, machine_run(d_subst(x, alt, f), alt, d_subst(x, alt, stack)), f2, nat_pred(depth)))
+		let rs := d_alts(x).map({alt} => go(d_subst(x, alt, shape), facts, machine_run(d_subst(x, alt, f), alt, d_subst_stack(x, alt, stack)), f2, nat_pred(depth)))
 		if (rs.all(is_found)) { found(rs.map(pair_snd).concat) } else { nothing }
 	}
-	else if (is_call(x)) {
-		let r_t := go(shape, cons(tok_val(x), facts), d_deliver(f.fst.fst, stack), f2, nat_pred(depth))
-		let r_f := go(shape, facts, machine_run(f.fst.snd, t, stack), f2, nat_pred(depth))
+	else if (is_v_call(x)) {
+		let r_t := go(shape, cons(v_sym_val(x), facts), d_deliver(v_fst(v_fst(f)), stack), f2, nat_pred(depth))
+		let r_f := go(shape, facts, machine_run(v_snd(v_fst(f)), v_leaf, stack), f2, nat_pred(depth))
 		if ((is_found(r_t)) && (is_found(r_f))) { found(r_t.snd.append(r_f.snd)) } else { nothing }
 	}
 	else { nothing }
@@ -177,8 +230,8 @@ rec d_go :: {shape : Tree, facts : List(Tree), mach0 : Tree, fuel : Nat, depth :
 	let mach := d_settle(mach0)
 	if (m_finished(mach)) {
 		let res := m_result(mach)
-		if (res == true) { found([pair(shape, facts)]) }
-		else if (is_call(res)) { found([pair(shape, cons(tok_val(res), facts))]) }
+		if (res == v_true) { found([pair(shape, facts)]) }
+		else if (is_v_call(res)) { found([pair(shape, cons(v_sym_val(res), facts))]) }
 		else { found([]) }
 	}
 	else if (is_zero(fuel)) { nothing }
@@ -187,58 +240,62 @@ rec d_go :: {shape : Tree, facts : List(Tree), mach0 : Tree, fuel : Nat, depth :
 		let x := mach.m_arg
 		let stack := mach.m_stack
 		let f2 := nat_pred(fuel)
-		if (is_leaf(f.fst)) { d_go(shape, facts, d_deliver(f.snd, stack), f2, depth) }
-		else if (is_stem(f.fst)) {
-			if ((f.fst == fix_sig) && (is_strict_d_unk(x))) {
-				let r := lookup(facts, pair(f, x))
-				if (is_found(r)) { d_go(shape, facts, d_deliver(r.snd, stack), f2, depth) }
-				else { d_go(shape, facts, d_deliver(tok_call(f, x), stack), f2, depth) }
+		if (is_v_teq(f)) { d_teq_step(d_go, shape, facts, v_sym_val(f), x, stack, f2, depth) }
+		else if (is_v_sym(f)) { nothing }
+		else {
+			let fl := v_fst(f)
+			if (v_is_leaf(fl)) { d_go(shape, facts, d_deliver(v_snd(f), stack), f2, depth) }
+			else if (v_is_stem(fl)) {
+				if ((v_is_fix_fn(f)) && (is_strict_d_unk(x))) {
+					let r := lookup(facts, pair(f, x))
+					if (is_found(r)) { d_go(shape, facts, d_deliver(r.snd, stack), f2, depth) }
+					else { d_go(shape, facts, d_deliver(v_call(f, x), stack), f2, depth) }
+				}
+				else if (f == v_tree_eq) { d_go(shape, facts, d_deliver(v_teq(x), stack), f2, depth) }
+				else {
+					let c := v_child(fl)
+					if (v_k_shaped(c)) { d_go(shape, facts, d_deliver(v_snd(c), cons(fr_s(v_snd(f), x), stack)), f2, depth) }
+					else { d_go(shape, facts, machine_run(c, x, cons(fr_s(v_snd(f), x), stack)), f2, depth) }
+				}
 			}
-			else if (f == tree_eq) { d_go(shape, facts, d_deliver(mk_teq(x), stack), f2, depth) }
-			else {
-				let c := stem_child(f.fst)
-				if (k_shaped(c)) { d_go(shape, facts, d_deliver(c.snd, cons(fr_s(f.snd, x), stack)), f2, depth) }
-				else { d_go(shape, facts, machine_run(c, x, cons(fr_s(f.snd, x), stack)), f2, depth) }
-			}
+			else if (is_v_sym(fl)) { nothing }
+			else if (v_is_leaf(x)) { d_go(shape, facts, d_deliver(v_fst(fl), stack), f2, depth) }
+			else if (v_is_stem(x)) { d_go(shape, facts, machine_run(v_snd(fl), v_child(x), stack), f2, depth) }
+			else if (is_v_sym(x)) { d_triage_sym(d_go, shape, facts, f, x, stack, f2, depth) }
+			else { d_go(shape, facts, machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack)), f2, depth) }
 		}
-		else if (is_teq(f)) { d_teq_step(d_go, shape, facts, tok_val(f), x, stack, f2, depth) }
-		else if ((f.fst == tok_sig) || ((is_fork(f.fst)) && (f.fst.fst == tok_sig))) { nothing }
-		else if (is_leaf(x)) { d_go(shape, facts, d_deliver(f.fst.fst, stack), f2, depth) }
-		else if (is_stem(x)) { d_go(shape, facts, machine_run(f.fst.snd, stem_child(x), stack), f2, depth) }
-		else if (x.fst == tok_sig) { d_triage_tok(d_go, shape, facts, f, x, stack, f2, depth) }
-		else { d_go(shape, facts, machine_run(f.snd, x.fst, cons(fr_to(x.snd), stack)), f2, depth) }
 	}
 	else { nothing }
 }
-/// Build root probe dynamically from `pred` so `derive_cases` never constant-folds a `tok_sig` fork
-derive_cases :: {pred : Tree} -> Tree :=> {
-	let u0 := d_unk(if (is_leaf(pred)) { t } else { t })
-	d_go(u0, [], m_start(pred, u0), 2000, 12)
+derive_cases :: {pred_v : Tree} -> Tree :=> {
+	let u0 := d_unk(t)
+	d_go(u0, [], m_start(pred_v, u0), 2000, 12)
 }
 rec rename_d :: {u : Tree, v : Tree} -> Tree :=>
-	if (is_d_unk(v)) { tok_unk(pair("p", pair(u, tok_val(v).snd))) }
-	else if (is_leaf(v)) { v }
-	else if (is_stem(v)) { t(rename_d(u, stem_child(v))) }
-	else { pair(rename_d(u, v.fst), rename_d(u, v.snd)) }
+	if (is_conc(v)) { v }
+	else if (is_d_unk(v)) { v_unk(pair("p", pair(u, v_sym_val(v).snd))) }
+	else if (is_v_stem(v)) { v_stem(rename_d(u, v.snd)) }
+	else if (is_v_fork(v)) { v_fork(rename_d(u, v.snd.fst), rename_d(u, v.snd.snd)) }
+	else { v }
 
 // ================================================================ LAYERED EVALUATOR CORE
 record mk_kit :: {
-	run : Tree,        // (E, fuel, next, m, k) -> Res  (accepts `m_start`, `machine_run`, `m_ret`)
-	res : Tree,        // (E, v) -> Tree (head-resolve tokens only)
+	run : Tree,        // (E, fuel, next, m, k) -> Res  (all machine values are `Val`)
+	res : Tree,        // (E, v) -> Val (head-resolve `Sym` only)
 	base_s : Tree,     // fallback for `on_s`
 	base_k : Tree,     // fallback for `on_k`
 	base_tok : Tree,   // fallback for `on_tok`
 	base_tri : Tree,   // fallback for `on_tri`
 	base_tf : Tree,    // fallback for `on_tf`
-	deep_res : Tree,   // (E, v) -> Tree
-	head_tok : Tree,   // (v) -> "U" (unk) | "T" (other handle) | "N" (plain tree)
-	fresh : Tree,      // (label) -> unk
-	quantify : Tree,   // (E, fuel, next, A, rec_T, f, body, k) -> Res
-	has_tok : Tree,    // (v) -> Bool
-	cases : Tree,      // (pred, u) -> Maybe(List(pair(shape, List(pair(sub_pred, sub_u)))))
-	count_occ : Tree,  // (needle, v) -> Nat (live unconsumed handle occurrences)
-	as_type : Tree,    // (T) -> pair(check, assume) (O(1) unwrap or callable predicate fallback)
-	mk_type : Tree     // (check, assume) -> callable Type at level 0
+	deep_res : Tree,   // (E, v) -> Val (O(1) on `Conc`)
+	head_tok : Tree,   // (v) -> "U" (unk) | pair("C", pair(f, x)) | "T" (other sym) | "N" (non-sym)
+	fresh : Tree,      // (label) -> Val (`Sym`)
+	quantify : Tree,   // (E, fuel, next, A_v, rec_T, f_v, body, k) -> Res
+	is_conc : Tree,    // (v) -> Bool (O(1) concrete check, replaces O(N) `has_tok`)
+	cases : Tree,      // (pred_v, u) -> Maybe(List(pair(shape_v, List(pair(sub_pred_v, sub_u)))))
+	count_occ : Tree,  // (needle, v) -> Nat (O(1) on `Conc`)
+	as_type : Tree,    // (T_v) -> pair(check, assume)
+	mk_type : Tree     // (data_v, chk_fn, asm_fn) -> callable Type at level 0
 } -> Kit
 
 // Flat `Eval` with hot fields (`on_s`, `on_k`, `resolve`, `meta`, `kit`) at depth 1-5
@@ -305,35 +362,42 @@ ev_on_eq :: {wrap : Tree, E : Eval} -> Eval :=>
 ev_on_tag :: {wrap : Tree, E : Eval} -> Eval :=>
 	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, wrap(E.has_tag))
 
-/// Head-resolve only when `E.resolve` is non-empty and `v` is a token
-res_tok :: {E : Eval, v : Tree} -> Tree :=>
+/// Head-resolve only when `E.resolve` is non-empty and `v` is a `Sym`
+res_val :: {E : Eval, v : Tree} -> Tree :=>
 	if (is_leaf(E.resolve)) { v }
-	else if ((is_fork(v)) && (v.fst == tok_sig)) { E.resolve(v) }
+	else if (is_v_sym(v)) { E.resolve(v) }
 	else { v }
 
-/// Install a function-keyed step hook on the exact dispatch channel matching `target`'s head shape
+/// Install a function-keyed step hook on the exact dispatch channel matching `target : Val`'s head shape
 ev_add_fn :: {target : Tree, wrap : Tree, E : Eval} -> Eval :=>
-	if (is_leaf(target.fst)) {
-		let prev := if (is_leaf(E.on_k)) { E.kit.base_k } else { E.on_k }
-		ev(E.on_s, wrap(prev), E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-	}
-	else if (is_stem(target.fst)) {
-		let prev := if (is_leaf(E.on_s)) { E.kit.base_s } else { E.on_s }
-		ev(wrap(prev), E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-	}
+	if (is_v_sym(target)) { ev_on_tok(wrap, E) }
+	else if (not(v_is_fork(target))) { E }
 	else {
-		let prev_tri := if (is_leaf(E.on_tri)) { E.kit.base_tri } else { E.on_tri }
-		let prev_tf := if (is_leaf(E.on_tf)) { E.kit.base_tf } else { E.on_tf }
-		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev_tri), E.on_tok, wrap(prev_tf), E.lazy, E.eq, E.has_tag)
+		let tl := v_fst(target)
+		if (v_is_leaf(tl)) {
+			let prev := if (is_leaf(E.on_k)) { E.kit.base_k } else { E.on_k }
+			ev(E.on_s, wrap(prev), E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+		}
+		else if (v_is_stem(tl)) {
+			let prev := if (is_leaf(E.on_s)) { E.kit.base_s } else { E.on_s }
+			ev(wrap(prev), E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+		}
+		else {
+			let prev_tri := if (is_leaf(E.on_tri)) { E.kit.base_tri } else { E.on_tri }
+			let prev_tf := if (is_leaf(E.on_tf)) { E.kit.base_tf } else { E.on_tf }
+			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev_tri), E.on_tok, wrap(prev_tf), E.lazy, E.eq, E.has_tag)
+		}
 	}
 
-rec unbox_tree :: {ub : Tree, v : Tree} -> Tree :=> {
-	let r := ub(v)
-	if (not(r == v)) { r }
-	else if (is_leaf(v)) { v }
-	else if (is_stem(v)) { t(unbox_tree(ub, stem_child(v))) }
-	else { pair(unbox_tree(ub, v.fst), unbox_tree(ub, v.snd)) }
-}
+rec unbox_val :: {ub : Tree, v : Tree} -> Tree :=>
+	if (is_conc(v)) { v }
+	else {
+		let r := ub(v)
+		if (not(r == v)) { r }
+		else if (is_v_stem(v)) { v_stem(unbox_val(ub, v.snd)) }
+		else if (is_v_fork(v)) { v_fork(unbox_val(ub, v.snd.fst), unbox_val(ub, v.snd.snd)) }
+		else { v }
+	}
 
 rec deliver_m :: {E : Eval, v0 : Tree, stack : List(Tree)} -> Tree :=>
 	if (stack.is_nil) { machine_done(v0) }
@@ -342,33 +406,37 @@ rec deliver_m :: {E : Eval, v0 : Tree, stack : List(Tree)} -> Tree :=>
 		let rest := stack.tail
 		if (fr.fst == "To") { machine_run(v0, fr.snd, rest) }
 		else if (fr.fst == "Res") { machine_run(fr.snd, v0, rest) }
-		else if (k_shaped(fr.snd.fst)) { machine_run(v0, fr.snd.fst.snd, rest) }
+		else if (v_k_shaped(fr.snd.fst)) { machine_run(v0, v_snd(fr.snd.fst), rest) }
 		else {
-			let v := res_tok(E, v0)
-			if (not(is_fork(v))) { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
-			else if (is_leaf(v.fst)) { deliver_m(E, v.snd, rest) }
-			else if (v.fst == tok_sig) { pair("Lazy", pair(v, stack)) }
+			let v := res_val(E, v0)
+			if (v_is_fork(v)) {
+				if (v_is_leaf(v_fst(v))) { deliver_m(E, v_snd(v), rest) }
+				else { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
+			}
+			else if (is_v_sym(v)) { pair("Lazy", pair(v, stack)) }
 			else { machine_run(fr.snd.fst, fr.snd.snd, cons(fr_res(v), rest)) }
 		}
 	}
 rec settle_m :: {E : Eval, m : Tree} -> Tree :=>
 	if (m.fst == "Run") {
 		let f0 := m.m_fn
-		let f := res_tok(E, f0)
-		if (is_leaf(f)) { settle_m(E, deliver_m(E, t(m.m_arg), m.m_stack)) }
-		else if (is_stem(f)) {
-			if (stem_child(f) == tok_sig) { pair("Forge", t) }
-			else { settle_m(E, deliver_m(E, t(stem_child(f), m.m_arg), m.m_stack)) }
+		let f := res_val(E, f0)
+		if (is_conc(f)) {
+			let fr := conc_val(f)
+			if (is_leaf(fr)) { settle_m(E, deliver_m(E, v_stem(m.m_arg), m.m_stack)) }
+			else if (is_stem(fr)) { settle_m(E, deliver_m(E, v_fork(v_conc(stem_child(fr)), m.m_arg), m.m_stack)) }
+			else if (f == f0) { m }
+			else { machine_run(f, m.m_arg, m.m_stack) }
 		}
+		else if (is_v_stem(f)) { settle_m(E, deliver_m(E, v_fork(f.snd, m.m_arg), m.m_stack)) }
 		else if (f == f0) { m }
 		else { machine_run(f, m.m_arg, m.m_stack) }
 	} else { m }
 
-/// Core loop: free builds, forge guard, step cap if active, dispatch by head shape with zero per-step closures
+/// Core Val-boxed loop: free builds, zero forge checks, step cap if active, dispatch by head shape
 rec run_ev :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
 	let m := if (m0.fst == "Deliver") { settle_m(E, deliver_m(E, m0.snd.fst, m0.snd.snd)) } else { settle_m(E, m0) }
 	if (m_finished(m)) { k(E, fuel, next, m_result(m)) }
-	else if (m.fst == "Forge") { "Builds a token" }
 	else if (is_zero(fuel)) { "Out of fuel" }
 	else if (m.fst == "Lazy") {
 		let v := m.snd.fst
@@ -386,37 +454,41 @@ rec run_ev :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 			let x0 := m.m_arg
 			let stack := m.m_stack
 			let fl1 := nat_pred(fuel)
-			if (is_leaf(f.fst)) {
-				if (is_leaf(E1.on_k)) { run_ev(E1, fl1, next, deliver_m(E1, f.snd, stack), k) }
-				else { E1.on_k(E1, fl1, next, f, res_tok(E1, x0), stack, k) }
-			}
-			else if (is_stem(f.fst)) {
-				let x := res_tok(E1, x0)
-				if (is_leaf(E1.on_s)) { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
-				else { E1.on_s(E1, fl1, next, f, x, stack, k) }
-			}
-			else if (f.fst == tok_sig) {
-				let x := res_tok(E1, x0)
+			if (is_v_sym(f)) {
+				let x := res_val(E1, x0)
 				if (is_leaf(E1.on_tok)) { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
 				else { E1.on_tok(E1, fl1, next, f, x, stack, k) }
 			}
-			else if (f == shape_identity) {
-				let x := res_tok(E1, x0)
-				if (is_leaf(E1.on_tf)) { run_ev(E1, fl1, next, deliver_m(E1, x, stack), k) }
-				else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
-			}
 			else {
-				let x := res_tok(E1, x0)
-				if ((is_fork(x)) && (x.fst == tok_sig)) {
-					if (is_leaf(E1.on_tri)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
-					else { E1.on_tri(E1, fl1, next, f, x, stack, k) }
+				let fl := v_fst(f)
+				if (v_is_leaf(fl)) {
+					if (is_leaf(E1.on_k)) { run_ev(E1, fl1, next, deliver_m(E1, v_snd(f), stack), k) }
+					else { E1.on_k(E1, fl1, next, f, res_val(E1, x0), stack, k) }
 				}
-				else if (is_leaf(E1.on_tf)) {
-					if (is_leaf(x)) { run_ev(E1, fl1, next, deliver_m(E1, f.fst.fst, stack), k) }
-					else if (is_stem(x)) { run_ev(E1, fl1, next, machine_run(f.fst.snd, stem_child(x), stack), k) }
-					else { run_ev(E1, fl1, next, machine_run(f.snd, x.fst, cons(fr_to(x.snd), stack)), k) }
+				else if (v_is_stem(fl)) {
+					let x := res_val(E1, x0)
+					if (is_leaf(E1.on_s)) { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
+					else { E1.on_s(E1, fl1, next, f, x, stack, k) }
 				}
-				else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+				else if (is_v_sym(fl)) { "Cannot apply symbolic fork head" }
+				else if (f == v_shape_id) {
+					let x := res_val(E1, x0)
+					if (is_leaf(E1.on_tf)) { run_ev(E1, fl1, next, deliver_m(E1, x, stack), k) }
+					else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+				}
+				else {
+					let x := res_val(E1, x0)
+					if (is_v_sym(x)) {
+						if (is_leaf(E1.on_tri)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
+						else { E1.on_tri(E1, fl1, next, f, x, stack, k) }
+					}
+					else if (is_leaf(E1.on_tf)) {
+						if (v_is_leaf(x)) { run_ev(E1, fl1, next, deliver_m(E1, v_fst(fl), stack), k) }
+						else if (v_is_stem(x)) { run_ev(E1, fl1, next, machine_run(v_snd(fl), v_child(x), stack), k) }
+						else { run_ev(E1, fl1, next, machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack)), k) }
+					}
+					else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+				}
 			}
 		}
 	}
@@ -424,50 +496,63 @@ rec run_ev :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 deliver_ev :: {E : Eval, fuel : Nat, next : Nat, v : Tree, stack : List(Tree), k : Tree} -> Tree :=>
 	run_ev(E, fuel, next, deliver_m(E, v, stack), k)
 
+/// O(1) on `Conc`: skips entire concrete subtrees without walking them
 rec deep_resolve_go :: {E : Eval, v0 : Tree} -> Tree :=>
-	if (is_leaf(v0)) { v0 }
-	else if (is_stem(v0)) { t(deep_resolve_go(E, stem_child(v0))) }
-	else if (v0.fst == tok_sig) {
+	if (is_conc(v0)) { v0 }
+	else if (is_v_stem(v0)) { v_stem(deep_resolve_go(E, v0.snd)) }
+	else if (is_v_fork(v0)) { v_fork(deep_resolve_go(E, v0.snd.fst), deep_resolve_go(E, v0.snd.snd)) }
+	else {
 		let v := E.resolve(v0)
 		if (not(v == v0)) { deep_resolve_go(E, v) }
-		else if (tok_kind(v) == "C") { tok_call(deep_resolve_go(E, tok_val(v).fst), deep_resolve_go(E, tok_val(v).snd)) }
+		else if (is_v_call(v)) { v_call(deep_resolve_go(E, v.snd.fst), deep_resolve_go(E, v.snd.snd)) }
 		else { v }
 	}
-	else { pair(deep_resolve_go(E, v0.fst), deep_resolve_go(E, v0.snd)) }
 deep_resolve :: {E : Eval, v0 : Tree} -> Tree :=>
-	if (is_leaf(E.resolve)) { v0 } else { deep_resolve_go(E, v0) }
+	if ((is_leaf(E.resolve)) || (is_conc(v0))) { v0 } else { deep_resolve_go(E, v0) }
+
 head_tok_of : Tree -> Tree := {v} =>
-	if (is_tok(v)) {
-		if (tok_kind(v) == "U") { "U" }
-		else if (tok_kind(v) == "C") { pair("C", tok_val(v)) }
+	if (is_v_sym(v)) {
+		if (v_sym_kind(v) == "U") { "U" }
+		else if (v_sym_kind(v) == "C") { pair("C", v_sym_val(v)) }
 		else { "T" }
 	} else { "N" }
-derive_for :: {pred : Tree, u : Tree} -> Tree :=> {
-	let cs := derive_cases(pred)
+
+derive_for :: {pred_v : Tree, u : Tree} -> Tree :=> {
+	let cs := derive_cases(pred_v)
 	if (is_found(cs)) {
 		found(cs.snd.map({c} => pair(rename_d(u, c.fst), c.snd.map({fp} => pair(fp.fst, rename_d(u, fp.snd))))))
 	} else { nothing }
 }
 
-rec occurs : {u : Tree, v : Tree} -> Bool :=>
+/// Raw-tree occurrence check (used only to test whether a raw predicate contains `drive_type`)
+rec raw_occurs : {u : Tree, v : Tree} -> Bool :=>
 	if (v == u) { true }
 	else if (is_leaf(v)) { false }
-	else if (is_stem(v)) { occurs(u, stem_child(v)) }
-	else { (occurs(u, v.fst)) || (occurs(u, v.snd)) }
+	else if (is_stem(v)) { raw_occurs(u, stem_child(v)) }
+	else { (raw_occurs(u, v.fst)) || (raw_occurs(u, v.snd)) }
 
-/// Count live unconsumed occurrences of handle `needle` in `v` (skips `cf == needle` in `tok_call(cf, cx)`)
+/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
+rec v_occurs : {u : Tree, v : Tree} -> Bool :=>
+	if (is_conc(v)) { false }
+	else if (v == u) { true }
+	else if (is_v_stem(v)) { v_occurs(u, v.snd) }
+	else if (is_v_fork(v)) { (v_occurs(u, v.snd.fst)) || (v_occurs(u, v.snd.snd)) }
+	else if (is_v_call(v)) { (v_occurs(u, v.snd.fst)) || (v_occurs(u, v.snd.snd)) }
+	else { false }
+
+/// Count live unconsumed occurrences of handle `needle` in `v : Val` (O(1) on `Conc`)
 rec count_occ_go :: {needle : Tree, v : Tree} -> Nat :=>
-	if (v == needle) { 1 }
-	else if (is_leaf(v)) { 0 }
-	else if (is_stem(v)) { count_occ_go(needle, stem_child(v)) }
-	else if (is_call(v)) {
-		let cf := tok_val(v).fst
-		let cx := tok_val(v).snd
+	if (is_conc(v)) { 0 }
+	else if (v == needle) { 1 }
+	else if (is_v_stem(v)) { count_occ_go(needle, v.snd) }
+	else if (is_v_fork(v)) { nat_add(count_occ_go(needle, v.snd.fst), count_occ_go(needle, v.snd.snd)) }
+	else if (is_v_call(v)) {
+		let cf := v.snd.fst
+		let cx := v.snd.snd
 		if (cf == needle) { count_occ_go(needle, cx) }
 		else { nat_add(count_occ_go(needle, cf), count_occ_go(needle, cx)) }
 	}
-	else if (v.fst == tok_sig) { 0 }
-	else { nat_add(count_occ_go(needle, v.fst), count_occ_go(needle, v.snd)) }
+	else { 0 }
 
 prune_ev :: {E : Eval} -> Eval :=> {
 	let p := {self, fl, _nx, _f, _x, _st, _kk} => if (ev_sure(self)) { "Family may not finish" } else { done(fl) }
@@ -475,8 +560,6 @@ prune_ev :: {E : Eval} -> Eval :=> {
 }
 
 // ================================================================ EVALUATOR MAPS (Eval -> Eval)
-// Every map below is 100% token-free (never touches `tok_sig` directly; uses only `E.kit`).
-
 with_subst :: {u : Tree, val : Tree, E : Eval} -> Eval :=> {
 	let prev_res := E.resolve
 	let next_res :=
@@ -490,7 +573,7 @@ with_fact :: {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
 		if ((f == cf) && (x == self.kit.res(self, cx))) { self.kit.run(self, fuel, next, m_ret(ans, stack), k) }
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
 
-/// Equality assumption map: `a == b` (symmetric + acyclic downward transitivity)
+/// Equality assumption map: `a == b` (`a`, `b` are `Val`s; symmetric + acyclic downward transitivity)
 with_eq :: {a : Tree, b : Tree, E : Eval} -> Eval :=> {
 	let E1 := ev_on_eq({prev_eq} => {self, x0, y0} =>
 		if (x0 == y0) { "True" }
@@ -511,14 +594,19 @@ with_eq :: {a : Tree, b : Tree, E : Eval} -> Eval :=> {
 		}, E)
 	let ra := E.kit.res(E, a)
 	let rb := E.kit.res(E, b)
-	if ((E.kit.head_tok(ra) == "U") && (not(occurs(ra, E1.kit.deep_res(E1, rb))))) { with_subst(ra, rb, E1) }
-	else if ((E.kit.head_tok(rb) == "U") && (not(occurs(rb, E1.kit.deep_res(E1, ra))))) { with_subst(rb, ra, E1) }
+	if ((E.kit.head_tok(ra) == "U") && (not(v_occurs(ra, E1.kit.deep_res(E1, rb))))) { with_subst(ra, rb, E1) }
+	else if ((E.kit.head_tok(rb) == "U") && (not(v_occurs(rb, E1.kit.deep_res(E1, ra))))) { with_subst(rb, ra, E1) }
 	else { E1 }
 }
 
-rec with_data :: {pred : Tree, u : Tree, E : Eval} -> Eval :=> {
+let sub_data_chk := {p_v, E0, fl0, nx0, v0, k0} =>
+	E0.kit.run(E0, fl0, nx0, m_start(p_v, v0), {E2, fl2, nx2, ans} =>
+		if (ans == v_true) { k0(E2, fl2, nx2, v0) } else { pair("Fault", val_to_raw(E2.kit.deep_res(E2, v0))) })
+
+rec with_data :: {pred_v : Tree, u : Tree, E : Eval} -> Eval :=> {
+	let sub_data_asm := {p_v, u0, _b0, E0} => with_data(p_v, u0, E0)
 	let split_it := {self, fuel, next, cont} => {
-		let cs := self.kit.cases(pred, u)
+		let cs := self.kit.cases(pred_v, u)
 		if (not(is_found(cs))) { "Cannot derive cases" }
 		else {
 			let is_rec_data := cs.snd.any({c} => not(c.snd.is_nil))
@@ -527,10 +615,7 @@ rec with_data :: {pred : Tree, u : Tree, E : Eval} -> Eval :=> {
 				let E_d := if (is_rec_data) { ev_deeper(self) } else { self }
 				each(cs.snd, fuel, {c, fl} => {
 					let shape := c.fst
-					let E1 := reduce({fp, acc} => ev_add_arg_ty(with_data(fp.fst, fp.snd, acc), fp.snd, acc.kit.mk_type(
-						{E0, fl0, nx0, v0, k0} => E0.kit.run(E0, fl0, nx0, m_start(fp.fst, v0), {E2, fl2, nx2, ans} =>
-							if (ans == true) { k0(E2, fl2, nx2, v0) } else { pair("Fault", E2.kit.deep_res(E2, v0)) }),
-						{u0, _b0, E0} => with_data(fp.fst, u0, E0))), with_subst(u, shape, E_d), c.snd)
+					let E1 := reduce({fp, acc} => ev_add_arg_ty(with_data(fp.fst, fp.snd, acc), fp.snd, acc.kit.mk_type(fp.fst, sub_data_chk, sub_data_asm)), with_subst(u, shape, E_d), c.snd)
 					cont(E1, fl, next, shape)
 				})
 			}
@@ -541,7 +626,7 @@ rec with_data :: {pred : Tree, u : Tree, E : Eval} -> Eval :=> {
 	let E_tri := ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit,
 		{self, fuel, next, f, x, stack, k} =>
 			if (x == u) {
-				if (f == pred) { self.kit.run(self, fuel, next, m_ret(true, stack), k) }
+				if (f == pred_v) { self.kit.run(self, fuel, next, m_ret(v_true, stack), k) }
 				else { split_it(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, machine_run(f, sh, stack), k)) }
 			}
 			else { prev_tri(self, fuel, next, f, x, stack, k) },
@@ -553,10 +638,10 @@ rec with_data :: {pred : Tree, u : Tree, E : Eval} -> Eval :=> {
 			else if (is_leaf(lz0)) { self.kit.run(self, fuel, next, machine_run(b, x, cons(fr_res(v), rest)), k) }
 			else { lz0(self, fuel, next, v, b, x, rest, k) },
 		E.eq, E.has_tag)
-	if (is_triage(pred)) { E_tri }
+	if (v_is_triage(pred_v)) { E_tri }
 	else {
-		ev_add_fn(pred, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if ((f == pred) && (x == u)) { self.kit.run(self, fuel, next, m_ret(true, stack), k) }
+		ev_add_fn(pred_v, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if ((f == pred_v) && (x == u)) { self.kit.run(self, fuel, next, m_ret(v_true, stack), k) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E_tri)
 	}
 }
@@ -579,9 +664,9 @@ with_abstract :: {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))))
 
 /// Abstract type parameter layer for `forall_k` / `forall_at`: blocks inspecting/comparing `X` without false refutations
-with_abs_type :: {u : Tree, real : Tree, E : Eval} -> Eval :=> {
+with_abs_type :: {u : Tree, real_v : Tree, E : Eval} -> Eval :=> {
 	let prev_ub := ev_unbox(E)
-	let E1 := ev_set_unbox(E, {v} => if (v == u) { real } else { prev_ub(v) })
+	let E1 := ev_set_unbox(E, {v} => if (v == u) { real_v } else { prev_ub(v) })
 	ev_on_eq({prev_eq} => {self, a, b} =>
 		if (is_leaf(self.resolve)) {
 			if ((a == u) || (b == u)) { pair("Refuse", "Compares abstract type") } else { prev_eq(self, a, b) }
@@ -615,15 +700,16 @@ with_sigma_sym :: {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
 		if (x == p) {
 			let a := self.kit.fresh(pair("fst", next))
 			let b := self.kit.fresh(pair("snd", next))
-			let E1 := ev_add_arg_ty(self.kit.as_type(A).snd(a, "None", with_subst(p, pair(a, b), self)), a, A)
+			let ab := v_fork(a, b)
+			let E1 := ev_add_arg_ty(self.kit.as_type(A).snd(a, "None", with_subst(p, ab, self)), a, A)
 			E1.kit.run(ev_set_sure(E1, true), fuel, succ(next), m_start(fam, a), {E2, fl2, nx2, B} => {
 				let E3 := ev_add_arg_ty(E2.kit.as_type(B).snd(b, "None", ev_set_sure(E2, ev_sure(E1))), b, B)
-				E3.kit.run(E3, fl2, nx2, machine_run(f, pair(a, b), stack), k)
+				E3.kit.run(E3, fl2, nx2, machine_run(f, ab, stack), k)
 			})
 		}
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 
-with_list_sym :: {A : Tree, L_thunk : Tree, xs : Tree, E : Eval} -> Eval :=>
+with_list_sym :: {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
 	ev_on_tag({prev_tag} => {self, t0, v} =>
 		if ((self.kit.res(self, v) == xs) && (t0 == pair("List", A))) { true } else { prev_tag(self, t0, v) },
 	ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
@@ -631,13 +717,13 @@ with_list_sym :: {A : Tree, L_thunk : Tree, xs : Tree, E : Eval} -> Eval :=>
 			if (is_zero(ev_depth(self))) { "Out of depth" }
 			else {
 				let E_d := ev_deeper(self)
-				let E_nil := with_subst(xs, t, E_d)
-				and_then(E_nil.kit.run(E_nil, fuel, next, machine_run(f, t, stack), k), {f2} => {
+				let E_nil := with_subst(xs, v_leaf, E_d)
+				and_then(E_nil.kit.run(E_nil, fuel, next, machine_run(f, v_leaf, stack), k), {f2} => {
 					let hd := self.kit.fresh(pair("hd", next))
 					let tl := self.kit.fresh(pair("tl", next))
-					let L_tl := L_thunk(tl)
-					let E_cons := ev_add_arg_ty(ev_add_arg_ty(self.kit.as_type(L_tl).snd(tl, "None", self.kit.as_type(A).snd(hd, "None", with_subst(xs, pair(hd, tl), E_d))), hd, A), tl, L_tl)
-					E_cons.kit.run(E_cons, f2, succ(next), machine_run(f, pair(hd, tl), stack), k)
+					let ht := v_fork(hd, tl)
+					let E_cons := ev_add_arg_ty(ev_add_arg_ty(self.kit.as_type(L_v).snd(tl, "None", self.kit.as_type(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
+					E_cons.kit.run(E_cons, f2, succ(next), machine_run(f, ht, stack), k)
 				})
 			}
 		}
@@ -651,15 +737,17 @@ rec with_tree_sym :: {u : Tree, E : Eval} -> Eval :=> {
 		if (is_zero(ev_depth(self))) { "Out of depth" }
 		else {
 			let E_d := ev_deeper(self)
-			let E_l := with_subst(u, t, E_d)
-			and_then(cont(E_l, fuel, next, t), {f1} => {
+			let E_l := with_subst(u, v_leaf, E_d)
+			and_then(cont(E_l, fuel, next, v_leaf), {f1} => {
 				let c := self.kit.fresh(pair("st", next))
-				let E_s := with_tree_sym(c, with_subst(u, t(c), E_d))
-				and_then(cont(E_s, f1, succ(next), t(c)), {f2} => {
+				let sc := v_stem(c)
+				let E_s := with_tree_sym(c, with_subst(u, sc, E_d))
+				and_then(cont(E_s, f1, succ(next), sc), {f2} => {
 					let l := self.kit.fresh(pair("fl", next))
 					let r := self.kit.fresh(pair("fr", next))
-					let E_f := with_tree_sym(r, with_tree_sym(l, with_subst(u, pair(l, r), E_d)))
-					cont(E_f, f2, succ(next), pair(l, r))
+					let lr := v_fork(l, r)
+					let E_f := with_tree_sym(r, with_tree_sym(l, with_subst(u, lr, E_d)))
+					cont(E_f, f2, succ(next), lr)
 				})
 			})
 		}
@@ -695,7 +783,7 @@ with_quot_sym :: {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
 			else { pair("Fault", "Breaks quotient abstraction") }
 		}
 		else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
-	if (is_triage(norm)) { E_tri }
+	if (v_is_triage(norm)) { E_tri }
 	else {
 		ev_add_fn(norm, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if ((f == norm) && (x == q)) { norm_hit(self, fuel, next, stack, k) }
@@ -704,19 +792,30 @@ with_quot_sym :: {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
 }
 
 // ---------------------------------------------------------------- termination & recursion (`with_rec`, `with_lemma`)
-/// Strict concrete subtree check: descends ONLY through real stem/fork constructors, never into `tok_sig`
-rec is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+/// Strict concrete subtree check in `Val`: descends ONLY through real stem/fork constructors, never into `Sym`
+rec raw_is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
 	if (needle == hay) { true }
 	else if (is_leaf(hay)) { false }
-	else if (is_stem(hay)) { is_subterm(needle, stem_child(hay)) }
-	else if (hay.fst == tok_sig) { false }
-	else { (is_subterm(needle, hay.fst)) || (is_subterm(needle, hay.snd)) }
+	else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
+	else { (raw_is_subterm(needle, hay.fst)) || (raw_is_subterm(needle, hay.snd)) }
+
+raw_strict_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (is_leaf(hay)) { false }
+	else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
+	else { (raw_is_subterm(needle, hay.fst)) || (raw_is_subterm(needle, hay.snd)) }
+
+rec is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (needle == hay) { true }
+	else if (is_conc(hay)) { if (is_conc(needle)) { raw_is_subterm(conc_val(needle), conc_val(hay)) } else { false } }
+	else if (is_v_stem(hay)) { is_subterm(needle, hay.snd) }
+	else if (is_v_fork(hay)) { (is_subterm(needle, hay.snd.fst)) || (is_subterm(needle, hay.snd.snd)) }
+	else { false }
 
 strict_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
-	if (is_leaf(hay)) { false }
-	else if (is_stem(hay)) { is_subterm(needle, stem_child(hay)) }
-	else if (hay.fst == tok_sig) { false }
-	else { (is_subterm(needle, hay.fst)) || (is_subterm(needle, hay.snd)) }
+	if (is_conc(hay)) { if (is_conc(needle)) { raw_strict_subterm(conc_val(needle), conc_val(hay)) } else { false } }
+	else if (is_v_stem(hay)) { is_subterm(needle, hay.snd) }
+	else if (is_v_fork(hay)) { (is_subterm(needle, hay.snd.fst)) || (is_subterm(needle, hay.snd.snd)) }
+	else { false }
 
 rec with_lex_guard :: {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
 	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
@@ -755,15 +854,15 @@ rec with_rtl_guard :: {h : Tree, origs : List(Tree), rev_got : List(Tree), rem :
 		}
 		else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
 
-with_rec :: {subj : Tree, T_thunk : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
+with_rec :: {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
 	let prev_s := if (is_leaf(E.on_s)) { E.kit.base_s } else { E.on_s }
 	let prev_tag := E.has_tag
 	let armed := ev(
 		{self, fuel, next, f, x, stack, k} =>
 			if ((f == subj) && (not(ev_sure(self)))) {
 				let rx := deep_resolve(self, x)
-				let u_r := tok_unk(pair("rec", pair(subj, rx)))
-				let E1 := self.kit.as_type(T_thunk(u_r)).snd(u_r, "None", self)
+				let u_r := v_unk(pair("rec", pair(subj, rx)))
+				let E1 := self.kit.as_type(T_v).snd(u_r, "None", self)
 				if (mode == "Partial") { run_ev(E1, fuel, next, machine_run(u_r, x, stack), k) }
 				else {
 					let ctx := ev_rec_ctx(self)
@@ -790,60 +889,77 @@ with_rec :: {subj : Tree, T_thunk : Tree, orig0 : Tree, mode : Tree, E : Eval} -
 			else { prev_s(self, fuel, next, f, x, stack, k) },
 		E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq,
 		{self, t0, v} =>
-			if ((res_tok(self, v) == subj) && (if (mode == "Partial") { t0 == pair("PartialRec", T_thunk) } else { t0 == pair("TotalRecArmed", T_thunk) })) { true }
+			if ((res_val(self, v) == subj) && (if (mode == "Partial") { t0 == pair("PartialRec", T_v) } else { t0 == pair("TotalRecArmed", T_v) })) { true }
 			else { prev_tag(self, t0, v) })
 	ev(
 		{self, fuel, next, f, x, stack, k} =>
 			if (f == subj) {
-				let c := stem_child(f.fst)
+				let c := v_child(v_fst(f))
 				let E_arm := ev_set_meta(armed, self.meta)
-				if (k_shaped(c)) { deliver_ev(E_arm, fuel, next, c.snd, cons(fr_s(f.snd, x), stack), k) }
-				else { run_ev(E_arm, fuel, next, machine_run(c, x, cons(fr_s(f.snd, x), stack)), k) }
+				if (v_k_shaped(c)) { deliver_ev(E_arm, fuel, next, v_snd(c), cons(fr_s(v_snd(f), x), stack), k) }
+				else { run_ev(E_arm, fuel, next, machine_run(c, x, cons(fr_s(v_snd(f), x), stack)), k) }
 			}
 			else { prev_s(self, fuel, next, f, x, stack, k) },
 		E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
 }
 
-with_lemma :: {lem_fn : Tree, T : Tree, E : Eval} -> Eval :=>
-	ev_add_fn(lem_fn, {prev} => {self, fuel, next, f, x, stack, k} =>
-		if ((f == lem_fn) && ((not(ev_sure(self))) && ((self.kit.has_tok(deep_resolve(self, x))) || ((is_fix_fn(lem_fn)) && (self.kit.has_tok(deep_resolve(self, stack))))))) {
-			let u_l := tok_unk(pair("lem", lem_fn))
-			let E1 := self.kit.as_type(T).snd(u_l, "None", self)
+rec stack_has_sym :: {E : Eval, st : List(Tree)} -> Bool :=>
+	if (st.is_nil) { false }
+	else {
+		let fr := st.head
+		let has_here :=
+			if (fr.fst == "S") { (not(is_conc(deep_resolve(E, fr.snd.fst)))) || (not(is_conc(deep_resolve(E, fr.snd.snd)))) }
+			else { not(is_conc(deep_resolve(E, fr.snd))) }
+		if (has_here) { true } else { stack_has_sym(E, st.tail) }
+	}
+
+with_lemma :: {lem_fn : Tree, T : Tree, E : Eval} -> Eval :=> {
+	let lem_v := v_conc(lem_fn)
+	let T_v := v_conc(T)
+	ev_add_fn(lem_v, {prev} => {self, fuel, next, f, x, stack, k} =>
+		if ((f == lem_v) && ((not(ev_sure(self))) && ((not(is_conc(deep_resolve(self, x)))) || ((is_fix_fn(lem_fn)) && (stack_has_sym(self, stack)))))) {
+			let u_l := v_unk(pair("lem", lem_v))
+			let E1 := self.kit.as_type(T_v).snd(u_l, "None", self)
 			if (E1.on_tok == self.on_tok) { prev(self, fuel, next, f, x, stack, k) }
 			else { run_ev(E1, fuel, next, machine_run(u_l, x, stack), k) }
 		}
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
+}
 
 // ---------------------------------------------------------------- base evaluator (`E_base`)
+/// O(1) concrete fast-path: two unequal `Conc` values immediately return `"False"` without walking
 base_eq :: {self : Eval, a0 : Tree, b0 : Tree} -> Tree :=>
 	if (a0 == b0) { "True" }
+	else if ((is_conc(a0)) && (is_conc(b0))) { "False" }
 	else {
-		let a := res_tok(self, a0)
-		let b := res_tok(self, b0)
+		let a := res_val(self, a0)
+		let b := res_val(self, b0)
 		if (a == b) { "True" }
+		else if ((is_conc(a)) && (is_conc(b))) { "False" }
 		else {
 			let ra := deep_resolve(self, a)
 			let rb := deep_resolve(self, b)
 			if (ra == rb) { "True" }
-			else if ((is_call(a)) && (is_call(b))) {
-				let fa := tok_val(a).fst
-				let fb := tok_val(b).fst
+			else if ((is_conc(ra)) && (is_conc(rb))) { "False" }
+			else if ((is_v_call(ra)) && (is_v_call(rb))) {
+				let fa := ra.snd.fst
+				let fb := rb.snd.fst
 				let lf := if (fa == fb) { "True" } else { self.eq(self, fa, fb) }
-				if (lf == "True") { self.eq(self, tok_val(a).snd, tok_val(b).snd) } else { "Stuck" }
+				if (lf == "True") { self.eq(self, ra.snd.snd, rb.snd.snd) } else { "Stuck" }
 			}
-			else if ((is_tok(a)) || (is_tok(b))) { "Stuck" }
-			else if (is_leaf(a)) { if (is_leaf(b)) { "True" } else { "False" } }
-			else if (is_stem(a)) { if (is_stem(b)) { self.eq(self, stem_child(a), stem_child(b)) } else { "False" } }
-			else if (is_fork(b)) {
-				let l := self.eq(self, a.fst, b.fst)
-				if (l == "True") { self.eq(self, a.snd, b.snd) } else { l }
+			else if ((is_v_sym(ra)) || (is_v_sym(rb))) { "Stuck" }
+			else if (v_is_leaf(ra)) { if (v_is_leaf(rb)) { "True" } else { "False" } }
+			else if (v_is_stem(ra)) { if (v_is_stem(rb)) { self.eq(self, v_child(ra), v_child(rb)) } else { "False" } }
+			else if (v_is_fork(rb)) {
+				let l := self.eq(self, v_fst(ra), v_fst(rb))
+				if (l == "True") { self.eq(self, v_snd(ra), v_snd(rb)) } else { l }
 			}
 			else { "False" }
 		}
 	}
 
 base_k_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, _x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-	deliver_ev(self, fuel, next, f.snd, stack, k)
+	deliver_ev(self, fuel, next, v_snd(f), stack, k)
 
 is_wall_err :: Tree -> Bool := {r} =>
 	if ((is_fork(r)) && (r.fst == "Fault")) {
@@ -853,100 +969,98 @@ is_wall_err :: Tree -> Bool := {r} =>
 	else { (r == "Inspects abstract type") || ((r == "Applies abstract type") || (r == "Compares abstract type")) }
 
 rec wall_check :: {self : Eval, next : Nat, v : Tree} -> Tree :=>
-	if (is_leaf(self.on_tri)) { "Ok" }
-	else if (is_leaf(v)) { "Ok" }
-	else if (is_stem(v)) { wall_check(self, next, stem_child(v)) }
-	else if (v.fst == tok_sig) {
-		if (tok_kind(v) == "U") {
-			let r := self.on_tri(self, 1, next, is_leaf, v, [], {_E, fl, _nx, _r} => done(fl))
-			if (is_wall_err(r)) { r } else { "Ok" }
-		}
-		else { "Ok" }
+	if ((is_leaf(self.on_tri)) || (is_conc(v))) { "Ok" }
+	else if (is_v_stem(v)) { wall_check(self, next, v.snd) }
+	else if (is_v_fork(v)) {
+		let l := wall_check(self, next, v.snd.fst)
+		if (not(l == "Ok")) { l } else { wall_check(self, next, v.snd.snd) }
 	}
-	else {
-		let l := wall_check(self, next, v.fst)
-		if (not(l == "Ok")) { l } else { wall_check(self, next, v.snd) }
+	else if (is_v_unk(v)) {
+		let r := self.on_tri(self, 1, next, v_conc(is_leaf), v, [], {_E, fl, _nx, _r} => done(fl))
+		if (is_wall_err(r)) { r } else { "Ok" }
 	}
+	else { "Ok" }
 
 mk_base_s_step :: {drv : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
-	let c := stem_child(f.fst)
-	if (k_shaped(c)) {
-		let b := f.snd
-		if (k_shaped(b)) { run_ev(self, fuel, next, machine_run(c.snd, b.snd, stack), k) }
+	let c := v_child(v_fst(f))
+	let b := v_snd(f)
+	if (v_k_shaped(c)) {
+		if (v_k_shaped(b)) { run_ev(self, fuel, next, machine_run(v_snd(c), v_snd(b), stack), k) }
 		else {
-			let v := res_tok(self, c.snd)
-			if (not(is_fork(v))) { run_ev(self, fuel, next, machine_run(b, x, cons(fr_res(v), stack)), k) }
-			else if (is_leaf(v.fst)) { deliver_ev(self, fuel, next, v.snd, stack, k) }
-			else if ((v.fst == tok_sig) && (not(is_leaf(self.lazy)))) {
+			let v := res_val(self, v_snd(c))
+			if (v_is_fork(v)) {
+				if (v_is_leaf(v_fst(v))) { deliver_ev(self, fuel, next, v_snd(v), stack, k) }
+				else { run_ev(self, fuel, next, machine_run(b, x, cons(fr_res(v), stack)), k) }
+			}
+			else if ((is_v_sym(v)) && (not(is_leaf(self.lazy)))) {
 				run_ev(self, fuel, next, pair("Lazy", pair(v, cons(fr_s(b, x), stack))), k)
 			}
 			else { run_ev(self, fuel, next, machine_run(b, x, cons(fr_res(v), stack)), k) }
 		}
 	}
-	else if (f == tree_eq) { deliver_ev(self, fuel, next, mk_teq(x), stack, k) }
-	else if ((c == drv) && (k_shaped(f.snd))) {
-		let meta_p := f.snd.snd
-		let payload := meta_p.snd
+	else if (f == v_tree_eq) { deliver_ev(self, fuel, next, v_teq(x), stack, k) }
+	else if ((c == v_conc(drv)) && (v_k_shaped(b))) {
+		let meta_v := v_snd(b)
 		let rx := deep_resolve(self, x)
-		if ((not(self.kit.has_tok(rx))) && (not(self.kit.has_tok(payload)))) {
-			deliver_ev(self, fuel, next, drv(rx, meta_p), stack, k)
+		if ((is_conc(rx)) && (is_conc(meta_v))) {
+			deliver_ev(self, fuel, next, v_conc(drv(conc_val(rx), conc_val(meta_v))), stack, k)
 		}
 		else {
-			let r := payload.fst(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
-			if (is_yes(r)) { deliver_ev(self, r.snd, next, true, stack, k) }
+			let r := self.kit.as_type(f).fst(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
+			if (is_yes(r)) { deliver_ev(self, r.snd, next, v_true, stack, k) }
 			else if (is_wall_err(r)) { r }
 			else {
 				let wc := wall_check(self, next, rx)
 				if (not(wc == "Ok")) { wc }
-				else { deliver_ev(self, fuel, next, tok_call(f, x), stack, k) }
+				else { deliver_ev(self, fuel, next, v_call(f, x), stack, k) }
 			}
 		}
 	}
-	else if ((is_fix_fn(f)) && ((is_tok(x)) && ((is_leaf(ev_cap(self))) && ((tok_kind(x) == "U") || ((tok_kind(x) == "C") || (is_found(lookup(ev_arg_tys(self), x)))))))) {
-		deliver_ev(self, fuel, next, tok_call(f, x), stack, k)
+	else if ((v_is_fix_fn(f)) && ((is_v_sym(x)) && ((is_leaf(ev_cap(self))) && ((is_v_unk(x)) || ((is_v_call(x)) || (is_found(lookup(ev_arg_tys(self), x)))))))) {
+		deliver_ev(self, fuel, next, v_call(f, x), stack, k)
 	}
-	else { run_ev(self, fuel, next, machine_run(c, x, cons(fr_s(f.snd, x), stack)), k) }
+	else { run_ev(self, fuel, next, machine_run(c, x, cons(fr_s(b, x), stack)), k) }
 }
 
 base_tok_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-	if (is_teq(f)) {
-		let r := self.eq(self, tok_val(f), x)
-		if (r == "True") { deliver_ev(self, fuel, next, true, stack, k) }
-		else if (r == "False") { deliver_ev(self, fuel, next, false, stack, k) }
+	if (is_v_teq(f)) {
+		let r := self.eq(self, v_sym_val(f), x)
+		if (r == "True") { deliver_ev(self, fuel, next, v_true, stack, k) }
+		else if (r == "False") { deliver_ev(self, fuel, next, v_false, stack, k) }
 		else if ((is_fork(r)) && (r.fst == "Err")) { pair("Fault", r.snd) }
 		else if ((is_fork(r)) && (r.fst == "Refuse")) { r.snd }
-		else { deliver_ev(self, fuel, next, tok_call(pair("Eq", tok_val(f)), x), stack, k) }
+		else { deliver_ev(self, fuel, next, v_call(pair("Eq", v_sym_val(f)), x), stack, k) }
 	}
-	else if (is_call(f)) {
-		let cf := tok_val(f).fst
-		if ((is_fix_fn(cf)) || (is_call(cf))) { deliver_ev(self, fuel, next, tok_call(f, x), stack, k) }
+	else if (is_v_call(f)) {
+		let cf := v_sym_val(f).fst
+		if ((v_is_fix_fn(cf)) || (is_v_call(cf))) { deliver_ev(self, fuel, next, v_call(f, x), stack, k) }
 		else { "Stuck applying unknown" }
 	}
 	else { "Stuck applying unknown" }
 
 mk_base_tri_tok_step :: {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} =>
-	if (is_call(x)) {
-		let cf := tok_val(x).fst
-		let cx := tok_val(x).snd
+	if (is_v_call(x)) {
+		let cf := v_sym_val(x).fst
+		let cx := v_sym_val(x).snd
 		if ((is_fork(cf)) && (cf.fst == "Eq")) {
-			let E_t := with_subst(x, true, with_eq(cf.snd, cx, self))
-			and_then(deliver_ev(E_t, fuel, next, f.fst.fst, stack, k), {f2} => {
-				let E_f := with_subst(x, false, with_fact(cf, cx, false, self))
-				run_ev(E_f, f2, next, machine_run(f.fst.snd, t, stack), k)
+			let E_t := with_subst(x, v_true, with_eq(cf.snd, cx, self))
+			and_then(deliver_ev(E_t, fuel, next, v_fst(v_fst(f)), stack, k), {f2} => {
+				let E_f := with_subst(x, v_false, with_fact(cf, cx, v_false, self))
+				run_ev(E_f, f2, next, machine_run(v_snd(v_fst(f)), v_leaf, stack), k)
 			})
 		}
-		else if ((is_fork(cf)) && ((cf.fst == drv_stem) && (k_shaped(cf.snd)))) {
-			let E_t := cf.snd.snd.snd.snd(cx, "None", with_subst(x, true, with_fact(cf, cx, true, self)))
-			and_then(deliver_ev(E_t, fuel, next, f.fst.fst, stack, k), {f2} => {
-				let E_f := with_subst(x, false, with_fact(cf, cx, false, self))
-				run_ev(E_f, f2, next, machine_run(f.fst.snd, t, stack), k)
+		else if ((v_is_fork(cf)) && ((v_fst(cf) == v_conc(drv_stem)) && (v_k_shaped(v_snd(cf))))) {
+			let E_t := self.kit.as_type(cf).snd(cx, "None", with_subst(x, v_true, with_fact(cf, cx, v_true, self)))
+			and_then(deliver_ev(E_t, fuel, next, v_fst(v_fst(f)), stack, k), {f2} => {
+				let E_f := with_subst(x, v_false, with_fact(cf, cx, v_false, self))
+				run_ev(E_f, f2, next, machine_run(v_snd(v_fst(f)), v_leaf, stack), k)
 			})
 		}
-		else if (is_if_triage(f)) {
-			let E_t := with_fact(cf, cx, true, self)
-			and_then(deliver_ev(E_t, fuel, next, f.fst.fst, stack, k), {f2} => {
-				let E_f := with_fact(cf, cx, false, self)
-				run_ev(E_f, f2, next, machine_run(f.fst.snd, t, stack), k)
+		else if (v_is_if_triage(f)) {
+			let E_t := with_fact(cf, cx, v_true, self)
+			and_then(deliver_ev(E_t, fuel, next, v_fst(v_fst(f)), stack, k), {f2} => {
+				let E_f := with_fact(cf, cx, v_false, self)
+				run_ev(E_f, f2, next, machine_run(v_snd(v_fst(f)), v_leaf, stack), k)
 			})
 		}
 		else { "Stuck triaging call" }
@@ -954,50 +1068,65 @@ mk_base_tri_tok_step :: {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, s
 	else { "Cannot inspect abstract unknown" }
 
 base_tri_conc_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-	if (f == shape_identity) { deliver_ev(self, fuel, next, x, stack, k) }
-	else if (is_leaf(x)) { deliver_ev(self, fuel, next, f.fst.fst, stack, k) }
-	else if (is_stem(x)) { run_ev(self, fuel, next, machine_run(f.fst.snd, stem_child(x), stack), k) }
-	else { run_ev(self, fuel, next, machine_run(f.snd, x.fst, cons(fr_to(x.snd), stack)), k) }
+	if (f == v_shape_id) { deliver_ev(self, fuel, next, x, stack, k) }
+	else if (v_is_leaf(x)) { deliver_ev(self, fuel, next, v_fst(v_fst(f)), stack, k) }
+	else if (v_is_stem(x)) { run_ev(self, fuel, next, machine_run(v_snd(v_fst(f)), v_child(x), stack), k) }
+	else { run_ev(self, fuel, next, machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack)), k) }
 
 // ---------------------------------------------------------------- callable stratified type protocol & kits
-// Every built-in type is `t(drive_stem, t(t, pair(level, pair(check, assume))))` (Goal 4 + stratified universes).
-// Any unrecognized plain predicate `P` still works via `pred_check` / `pred_assume` fallback (level 0).
+// Every built-in type is `t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))`.
+// `chk_fn` and `asm_fn` are closed concrete functions taking `data : Val`, so dependent families
+// evaluated in `Val` space keep `data` as a `Val` while `pair(chk_fn, asm_fn)` stays `Conc`.
 mk_fresh :: {label : Tree} -> Tree :=>
-	if ((is_fork(label)) && (label.fst == "Call")) { tok_call(label.snd.fst, label.snd.snd) }
-	else { tok_unk(label) }
+	if ((is_fork(label)) && (label.fst == "Call")) { v_call(label.snd.fst, label.snd.snd) }
+	else { v_unk(label) }
 
-pred_check :: {drv : Tree, T : Tree} -> Tree :=> {E, fuel, next, v, k} => {
+pred_check :: {drv : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
 	let rv := E.kit.deep_res(E, v)
 	let fast :=
-		if ((not(E.kit.has_tok(T))) && ((not(E.kit.has_tok(rv))) && (not(occurs(drv, T))))) {
-			let r1 := try_call(T, rv, fast_data_fuel)
-			if (is_found(r1)) { r1 } else { try_call(T, rv, twice(twice(fuel))) }
+		if ((is_conc(T_v)) && ((is_conc(rv)) && (not(raw_occurs(drv, conc_val(T_v)))))) {
+			let r1 := try_call(conc_val(T_v), conc_val(rv), fast_data_fuel)
+			if (is_found(r1)) { r1 } else { try_call(conc_val(T_v), conc_val(rv), twice(twice(fuel))) }
 		}
 		else { nothing }
 	if ((is_found(fast)) && (fast.snd == true)) { k(E, fuel, next, v) }
 	else {
-		E.kit.run(E, fuel, next, m_start(T, v), {E1, fl, nx, ans} =>
-			if (ans == true) { k(E1, fl, nx, v) } else { pair("Fault", E1.kit.deep_res(E1, v)) })
+		E.kit.run(E, fuel, next, m_start(T_v, v), {E1, fl, nx, ans} =>
+			if (ans == v_true) { k(E1, fl, nx, v) } else { pair("Fault", val_to_raw(E1.kit.deep_res(E1, v))) })
 	}
 }
-pred_assume :: {drv : Tree, T : Tree} -> Tree :=> {u, backing, E} =>
+pred_assume :: {drv : Tree, T_v : Tree} -> Tree :=> {u, backing, E} =>
 	if (backing == "None") {
-		if (occurs(drv, T)) { with_fact(T, u, true, E) }
+		if ((is_conc(T_v)) && (raw_occurs(drv, conc_val(T_v)))) { with_fact(T_v, u, v_true, E) }
 		else {
-			let cs := E.kit.cases(T, u)
-			if (is_found(cs)) { with_data(T, u, E) }
-			else { with_fact(T, u, true, E) }
+			let cs := E.kit.cases(T_v, u)
+			if (is_found(cs)) { with_data(T_v, u, E) }
+			else { with_fact(T_v, u, v_true, E) }
 		}
 	}
 	else {
-		let r := try_call(T, backing.snd, refute_pred_fuel)
-		if ((is_found(r)) && (r.snd == true)) { with_subst(u, backing.snd, E) } else { prune_ev(E) }
+		let c_v := backing.snd
+		if ((is_conc(T_v)) && (is_conc(c_v))) {
+			let r := try_call(conc_val(T_v), conc_val(c_v), refute_pred_fuel)
+			if ((is_found(r)) && (r.snd == true)) { with_subst(u, c_v, E) } else { prune_ev(E) }
+		}
+		else { prune_ev(E) }
 	}
 
-mk_type_at_with :: {drv_stem : Tree} -> Tree :=> {lvl, chk, asm} => t(drv_stem, t(t, pair(lvl, pair(chk, asm))))
-as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T} =>
-	if ((is_fork(T)) && ((T.fst == drv_stem) && (k_shaped(T.snd)))) { T.snd.snd.snd }
-	else { pair(pred_check(drv, T), pred_assume(drv, T)) }
+mk_type_v_with :: {drv_stem : Tree} -> Tree :=> {lvl, data, chk_fn, asm_fn} =>
+	t(drv_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
+as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
+	if ((v_is_fork(T_v)) && ((v_fst(T_v) == v_conc(drv_stem)) && (v_k_shaped(v_snd(T_v))))) {
+		let payload := v_snd(v_snd(v_snd(T_v)))
+		let d_v := v_fst(payload)
+		let fns_v := v_snd(payload)
+		if (is_conc(fns_v)) {
+			let fns := conc_val(fns_v)
+			pair(fns.fst(d_v), fns.snd(d_v))
+		}
+		else { pair(pred_check(drv, T_v), pred_assume(drv, T_v)) }
+	}
+	else { pair(pred_check(drv, T_v), pred_assume(drv, T_v)) }
 
 check_fuel := 15000
 check_depth := 4
@@ -1006,10 +1135,10 @@ base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", p
 mk_check_kit :: {drv : Tree} -> Kit :=> {
 	let d_stem := t(drv)
 	let unwrap := as_type_with(drv, d_stem)
-	let mk_t0 := mk_type_at_with(d_stem, 0)
+	let mk_t0 := {data_v, chk_fn, asm_fn} => v_fork(v_conc(d_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
 	mk_kit{
 		run := run_ev,
-		res := res_tok,
+		res := res_val,
 		base_s := mk_base_s_step(drv),
 		base_k := base_k_step,
 		base_tok := base_tok_step,
@@ -1018,22 +1147,22 @@ mk_check_kit :: {drv : Tree} -> Kit :=> {
 		deep_res := deep_resolve,
 		head_tok := head_tok_of,
 		fresh := mk_fresh,
-		quantify := {E, fuel, next, A, rec_T, f, body, k} => {
-			let u := tok_unk(pair("arg", next))
-			let E1 := ev_add_arg_ty(unwrap(A).snd(u, "None", E), u, A)
-			if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && ((is_fix_fn(f)) && (not(f == tree_eq))))) {
-				let E_ltr := with_rec(f, rec_T.snd, u, "LTR", ev_set_rec(E1, pair(f, [u])))
+		quantify := {E, fuel, next, A_v, rec_T, f_v, body, k} => {
+			let u := v_unk(pair("arg", next))
+			let E1 := ev_add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
+			if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
+				let E_ltr := with_rec(f_v, rec_T.snd, u, "LTR", ev_set_rec(E1, pair(f_v, [u])))
 				let r1 := body(E_ltr, fuel, succ(next), u, "None", k)
 				if (r1 == "Non-decreasing recursive call") {
-					let E_rtl := with_rec(f, rec_T.snd, u, "RTL", ev_set_rec(E1, pair(f, [u])))
+					let E_rtl := with_rec(f_v, rec_T.snd, u, "RTL", ev_set_rec(E1, pair(f_v, [u])))
 					body(E_rtl, fuel, succ(next), u, "None", k)
 				}
 				else { r1 }
 			}
 			else {
 				let E2 :=
-					if ((is_fork(rec_T)) && ((rec_T.fst == "PartialRec") && ((is_fix_fn(f)) && (not(f == tree_eq))))) {
-						with_rec(f, rec_T.snd, u, "Partial", ev_set_rec(E1, "None"))
+					if ((is_fork(rec_T)) && ((rec_T.fst == "PartialRec") && ((v_is_fix_fn(f_v)) && (not(f_v == v_tree_eq))))) {
+						with_rec(f_v, rec_T.snd, u, "Partial", ev_set_rec(E1, "None"))
 					}
 					else if ((is_fork(rec_T)) && ((rec_T.fst == "Rec") && (is_fork(ev_rec_ctx(E1))))) {
 						let ctx := ev_rec_ctx(E1)
@@ -1043,7 +1172,7 @@ mk_check_kit :: {drv : Tree} -> Kit :=> {
 				body(E2, fuel, succ(next), u, "None", k)
 			}
 		},
-		has_tok := mk_has_tok(drv),
+		is_conc := is_conc,
 		cases := derive_for,
 		count_occ := count_occ_go,
 		as_type := unwrap,
@@ -1053,22 +1182,40 @@ mk_check_kit :: {drv : Tree} -> Kit :=> {
 
 mk_check_base :: {drv : Tree} -> Eval :=> ev(t, t, t, base_meta, mk_check_kit(drv), t, t, t, t, base_eq, {_s, _t, _v} => false)
 
-/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v` and returns `Bool`
-drive_type := fix({self_drv, v, meta_p} =>
-	if (mk_has_tok(self_drv, v)) { false }
-	else { is_yes(meta_p.snd.fst(mk_check_base(self_drv), check_fuel, 0, v, {_E, fl, _nx, _res} => done(fl))) })
+/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
+drive_type := fix({self_drv, v, meta_p} => {
+	let payload := meta_p.snd
+	is_yes(payload.snd.fst(v_conc(payload.fst))(mk_check_base(self_drv), check_fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl)))
+})
 
 drive_stem := t(drive_type)
-has_tok : {v : Tree} -> Bool :=> mk_has_tok(drive_type, v)
 check_kit :: Kit := mk_check_kit(drive_type)
 is_type_val : Tree -> Bool := {T} => (is_fork(T)) && ((T.fst == drive_stem) && (k_shaped(T.snd)))
-mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(lvl, pair(chk, asm))))
-mk_type : {chk : Tree, asm : Tree} -> Tree :=> t(drive_stem, t(t, pair(0, pair(chk, asm))))
+is_type_v :: Tree -> Bool := {T_v} => (v_is_fork(T_v)) && ((v_fst(T_v) == v_conc(drive_stem)) && (v_k_shaped(v_snd(T_v))))
+mk_type_v_at : {lvl : Nat, data : Tree, chk_fn : Tree, asm_fn : Tree} -> Tree :=>
+	t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
+mk_type_v : {data : Tree, chk_fn : Tree, asm_fn : Tree} -> Tree :=>
+	mk_type_v_at(0, data, chk_fn, asm_fn)
+mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> Tree :=>
+	mk_type_v_at(lvl, t, {_d} => chk, {_d} => asm)
+mk_type : {chk : Tree, asm : Tree} -> Tree :=>
+	mk_type_at(0, chk, asm)
+
 /// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
 type_level :: Tree -> Nat := triage(0, {_c} => 0, {l, r} => if ((l == drive_stem) && (k_shaped(r))) { r.snd.fst } else { 0 })
-as_type :: {T : Tree} -> Tree :=> if (is_type_val(T)) { T.snd.snd.snd } else { pair(pred_check(drive_type, T), pred_assume(drive_type, T)) }
-check_of :: {T : Tree} -> Tree :=> if (is_type_val(T)) { T.snd.snd.snd.fst } else { pred_check(drive_type, T) }
-assume_of :: {T : Tree} -> Tree :=> if (is_type_val(T)) { T.snd.snd.snd.snd } else { pred_assume(drive_type, T) }
+type_level_v :: Tree -> Nat := {T_v} =>
+	if (is_type_v(T_v)) {
+		let lv := v_fst(v_snd(v_snd(T_v)))
+		if (is_conc(lv)) { conc_val(lv) } else { 0 }
+	}
+	else { 0 }
+
+as_type_v :: {T_v : Tree} -> Tree :=> as_type_with(drive_type, drive_stem, T_v)
+check_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).fst
+assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
+as_type :: {T : Tree} -> Tree :=> as_type_v(v_conc(T))
+check_of :: {T : Tree} -> Tree :=> check_of_v(v_conc(T))
+assume_of :: {T : Tree} -> Tree :=> assume_of_v(v_conc(T))
 
 /// Native Rust fast-path for purely concrete top-level calls in `refute_kit`;
 /// falls back to `run_ev` only if an uncapped call embedding `drive_type` exceeds `m_advance` fuel.
@@ -1076,17 +1223,17 @@ refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 	if ((m0.fst == "Run") && (m0.m_stack.is_nil)) {
 		let rf := deep_resolve(E, m0.m_fn)
 		let rx := deep_resolve(E, m0.m_arg)
-		if ((not(has_tok(rf))) && (not(has_tok(rx)))) {
+		if ((is_conc(rf)) && (is_conc(rx))) {
 			let cap := ev_cap(E)
 			if (not(is_leaf(cap))) {
-				let m_res := m_advance(m_start(rf, rx), cap.snd)
-				if (m_finished(m_res)) { k(E, fuel, next, m_result(m_res)) }
+				let m_res := m_advance(m_start(conc_val(rf), conc_val(rx)), cap.snd)
+				if (m_finished(m_res)) { k(E, fuel, next, v_conc(m_result(m_res))) }
 				else { pair("Fault", "slow") }
 			}
 			else {
-				let m_res := m_advance(m_start(rf, rx), fuel)
-				if (m_finished(m_res)) { k(E, fuel, next, m_result(m_res)) }
-				else if (occurs(drive_type, rf)) { run_ev(E, fuel, next, m0, k) }
+				let m_res := m_advance(m_start(conc_val(rf), conc_val(rx)), fuel)
+				if (m_finished(m_res)) { k(E, fuel, next, v_conc(m_result(m_res))) }
+				else if (raw_occurs(drive_type, conc_val(rf))) { run_ev(E, fuel, next, m0, k) }
 				else { "Out of fuel" }
 			}
 		}
@@ -1096,7 +1243,7 @@ refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 
 refute_kit :: {n : Nat} -> Kit :=> mk_kit{
 	run := refute_run,
-	res := res_tok,
+	res := res_val,
 	base_s := mk_base_s_step(drive_type),
 	base_k := base_k_step,
 	base_tok := base_tok_step,
@@ -1105,20 +1252,21 @@ refute_kit :: {n : Nat} -> Kit :=> mk_kit{
 	deep_res := deep_resolve,
 	head_tok := head_tok_of,
 	fresh := mk_fresh,
-	quantify := {E, fuel, next, A, _rec_T, f, body, k} => {
+	quantify := {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
 		let res := first_found(tried(n), {c} => {
-			let h := tok_unk(pair("in", next))
-			let E1 := assume_of(A)(h, pair("Some", c), E)
-			let out := body(E1, fuel, succ(next), h, pair("Some", c), {_E, fl, _nx, _r} => done(fl))
+			let h := v_unk(pair("in", next))
+			let c_v := v_conc(c)
+			let E1 := assume_of_v(A_v)(h, pair("Some", c_v), E)
+			let out := body(E1, fuel, succ(next), h, pair("Some", c_v), {_E, fl, _nx, _r} => done(fl))
 			if ((is_fork(out)) && (out.fst == "Fault")) { found(pair(c, out.snd)) } else { nothing }
 		})
-		if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f) }
+		if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
 	},
-	has_tok := has_tok,
+	is_conc := is_conc,
 	cases := derive_for,
 	count_occ := count_occ_go,
-	as_type := as_type,
-	mk_type := mk_type
+	as_type := as_type_v,
+	mk_type := {data_v, chk_fn, asm_fn} => v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(data_v, v_conc(pair(chk_fn, asm_fn))))))
 }
 
 E_check_base :: Eval := mk_check_base(drive_type)

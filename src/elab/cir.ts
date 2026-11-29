@@ -141,6 +141,11 @@ const lit = (t: Tree): Cir => ({ tag: "lit", t })
 // kernel's walker) evaluates `s t`, i.e. applies one env slot to the next.
 // Trees are session handles, so the projections are built once per session.
 const projBySession = new WeakMap<object, { fst: Tree; snd: Tree }>()
+/// Return the session-cached argument-collector projection trees so `endScope` keeps them live.
+export function projRoots(s: object): Tree[] {
+  const p = projBySession.get(s)
+  return p ? [p.fst, p.snd] : []
+}
 function projections(): { fst: Tree; snd: Tree } {
   let p = projBySession.get(elab.cs)
   if (!p) {

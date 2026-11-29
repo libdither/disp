@@ -1,5 +1,5 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
-// built purely on `engine.disp`'s extensible `meta.ext` state with zero changes to `run_ev`.
+// built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
 open use raw "../core/machine.disp" {}
@@ -13,7 +13,7 @@ rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 		let fr := st.head
 		let here :=
 			if (fr.fst == "S") {
-				if (k_shaped(fr.snd.fst)) { E.kit.count_occ(u, E.kit.deep_res(E, fr.snd.fst.snd)) }
+				if (v_k_shaped(fr.snd.fst)) { E.kit.count_occ(u, E.kit.deep_res(E, v_snd(fr.snd.fst))) }
 				else { nat_add(E.kit.count_occ(u, E.kit.deep_res(E, fr.snd.fst)), E.kit.count_occ(u, E.kit.deep_res(E, fr.snd.snd))) }
 			}
 			else { E.kit.count_occ(u, E.kit.deep_res(E, fr.snd)) }
@@ -21,8 +21,8 @@ rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 	}
 
 /// Usage-tracking assumption layer using `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting
-with_usage :: {u : Tree, max_u : Nat, A : Tree, backing : Tree, E : Eval} -> Eval :=> {
-	let E0 := assume_of(A)(u, backing, E)
+with_usage :: {u : Tree, max_u : Nat, A_v : Tree, backing : Tree, E : Eval} -> Eval :=> {
+	let E0 := assume_of_v(A_v)(u, backing, E)
 	let key := pair("Use", u)
 	let fail_msg := if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", max_u)) }
 	let charge := {self, extra, ok_k} => {
@@ -57,7 +57,7 @@ with_usage :: {u : Tree, max_u : Nat, A : Tree, backing : Tree, E : Eval} -> Eva
 						if (self.kit.res(self, v) == u) {
 							let extra :=
 								if (backing == "None") {
-									let b_occ := if (k_shaped(b)) { self.kit.count_occ(u, self.kit.deep_res(self, b.snd)) }
+									let b_occ := if (v_k_shaped(b)) { self.kit.count_occ(u, self.kit.deep_res(self, v_snd(b))) }
 										else { nat_add(self.kit.count_occ(u, self.kit.deep_res(self, b)), self.kit.count_occ(u, self.kit.deep_res(self, x))) }
 									nat_add(count_occ_stack(self, u, rest), b_occ)
 								}
@@ -67,39 +67,49 @@ with_usage :: {u : Tree, max_u : Nat, A : Tree, backing : Tree, E : Eval} -> Eva
 						else { prev_lz(self, fuel, next, v, b, x, rest, k) },
 					E1.eq, E1.has_tag)
 			}
-		ev_add_fn(tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if ((f == tree_eq) && (x == u)) { charge(self, 0, {s1} => prev(s1, fuel, next, f, x, stack, k)) }
+		ev_add_fn(v_tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if ((f == v_tree_eq) && (x == u)) { charge(self, 0, {s1} => prev(s1, fuel, next, f, x, stack, k)) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E2)
 	}
 }
 
 /// Substructural dependent function former: argument `x : A` must be used between `min_u` and `max_u` times
-usage_pi :: {min_u : Nat, max_u : Nat, A : Tree, fam : Tree} -> Tree :=> {
-	let dom := mk_type(check_of(A), {u, backing, E} => with_usage(u, max_u, A, backing, E))
-	let mk := fix({T, _u} => mk_type(
-		{E, fuel, next, f, k} =>
-			E.kit.quantify(E, fuel, next, dom, pair("Rec", T), f, {E1, fl0, nx0, arg, backing, k_in} =>
-				E1.kit.run(E1, fl0, nx0, m_start(f, arg), {E2, fl1, nx1, r} =>
-					E2.kit.run(E2, fl1, nx1, m_start(fam, arg), {E3, fl2, nx2, B} => {
-						let used_before := ev_get(E2, pair("Use", arg), 0)
-						check_of(B)(E3, fl2, nx2, r, {E4, fl3, nx3, r_ok} =>
-							if ((not(backing == "None")) && (not(E4.kit.res(E4, arg) == arg))) { k_in(E4, fl3, nx3, r_ok) }
-							else {
-								let used_after := ev_get(E4, pair("Use", arg), 0)
-								let live := if (used_after == used_before) { E4.kit.count_occ(arg, E4.kit.deep_res(E4, r)) } else { 0 }
-								let total := nat_add(used_after, live)
-								if (not(nat_le(total, max_u))) {
-									if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total)) }
-								}
-								else if (not(nat_le(min_u, total))) {
-									if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total)) }
-								}
-								else { k_in(E4, fl3, nx3, r_ok) }
-							})
-					})), k),
-		assume_of(pi_t(A, fam))))
-	mk(t)
+let usage_dom_chk := {d_v, E, fuel, next, v, k} => check_of_v(v_fst(d_v))(E, fuel, next, v, k)
+let usage_dom_asm := {d_v, u, backing, E} => with_usage(u, conc_val(v_snd(d_v)), v_fst(d_v), backing, E)
+let usage_asm := {d_v, g, backing, E} => {
+	let A_v := v_fst(v_snd(v_snd(d_v)))
+	let fam_v := v_snd(v_snd(v_snd(d_v)))
+	assume_of_v(pi_t_v(A_v, fam_v))(g, backing, E)
 }
+let rec usage_chk := {d_v, E, fuel, next, f, k} => {
+	let min_u := conc_val(v_fst(d_v))
+	let max_u := conc_val(v_fst(v_snd(d_v)))
+	let A_v := v_fst(v_snd(v_snd(d_v)))
+	let fam_v := v_snd(v_snd(v_snd(d_v)))
+	let dom_v := E.kit.mk_type(v_fork(A_v, v_conc(max_u)), usage_dom_chk, usage_dom_asm)
+	let self_v := E.kit.mk_type(d_v, usage_chk, usage_asm)
+	E.kit.quantify(E, fuel, next, dom_v, pair("Rec", self_v), f, {E1, fl0, nx0, arg, backing, k_in} =>
+		E1.kit.run(E1, fl0, nx0, m_start(f, arg), {E2, fl1, nx1, r} =>
+			E2.kit.run(E2, fl1, nx1, m_start(fam_v, arg), {E3, fl2, nx2, B_v} => {
+				let used_before := ev_get(E2, pair("Use", arg), 0)
+				check_of_v(B_v)(E3, fl2, nx2, r, {E4, fl3, nx3, r_ok} =>
+					if ((not(backing == "None")) && (not(E4.kit.res(E4, arg) == arg))) { k_in(E4, fl3, nx3, r_ok) }
+					else {
+						let used_after := ev_get(E4, pair("Use", arg), 0)
+						let live := if (used_after == used_before) { E4.kit.count_occ(arg, E4.kit.deep_res(E4, r)) } else { 0 }
+						let total := nat_add(used_after, live)
+						if (not(nat_le(total, max_u))) {
+							if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total)) }
+						}
+						else if (not(nat_le(min_u, total))) {
+							if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total)) }
+						}
+						else { k_in(E4, fl3, nx3, r_ok) }
+					})
+			})), k)
+}
+usage_pi :: {min_u : Nat, max_u : Nat, A : Tree, fam : Tree} -> Tree :=>
+	mk_type_v(pair(min_u, pair(max_u, pair(A, fam))), usage_chk, usage_asm)
 
 affine_pi :: {A : Tree, fam : Tree} -> Tree :=> usage_pi(0, 1, A, fam)
 affine_fn :: {A : Tree, B : Tree} -> Tree :=> affine_pi(A, {_x} => B)
@@ -110,153 +120,191 @@ graded_fn :: {max_u : Nat, A : Tree, B : Tree} -> Tree :=> graded_pi(max_u, A, {
 
 /// Stateful capability / effect protocol former using `meta.ext` in both checking and refuting.
 /// `step_fn(state, arg) -> pair("Ok", next_state) | pair("Err", msg)`; `post_fn(final_state) -> Bool`.
-effect_pi :: {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, fam : Tree} -> Tree :=> {
-	let cap_dom := mk_type(
-		check_of(fn_t(A, B)),
-		{h, backing, E} => {
-			let st_key := pair("Eff", pair(tag, h))
-			let E0 := ev_put(if (backing == "None") { with_abstract(tag, h, E) } else { E }, st_key, init)
-			ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-				if (f == h) {
-					check_of(A)(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {E_a, fl1, nx1, _ok} => {
-						let E_arg := ev_set_ext(self, ev_ext(E_a))
-						let st := ev_get(E_arg, st_key, init)
-						run_ev(ev_set_rec(ev_set_cap(ev_set_sure(E_arg, true), t), "None"), fl1, nx1, m_start(step_fn, st), {E_s1, fl2, nx2, sf1} =>
-							run_ev(E_s1, fl2, nx2, m_start(sf1, x), {E_s2, fl3, nx3, sres} => {
-								let E_s := ev_set_ext(ev_set_meta(E_s2, E_arg.meta), ev_ext(E_s2))
-								if ((is_fork(sres)) && (sres.fst == "Ok")) {
-									let E_next := ev_put(E_s, st_key, sres.snd)
-									if (backing == "None") {
-										let r := E_next.kit.fresh(pair("eff", pair(h, nx3)))
-										let E_r := assume_of(B)(r, "None", E_next)
-										E_r.kit.run(E_r, fl3, succ(nx3), m_ret(r, stack), k)
-									}
-									else {
-										let c := backing.snd
-										let saved_cap := ev_cap(E_next)
-										let E_call := ev_set_cap(E_next, t)
-										E_call.kit.run(E_call, fl3, nx3, m_start(c, x), {E_c, fl4, nx4, raw_r} => {
-											let rh := E_c.kit.fresh(pair("eret", nx4))
-											let E_r := assume_of(B)(rh, pair("Some", raw_r), ev_set_cap(E_c, saved_cap))
-											E_r.kit.run(E_r, fl4, succ(nx4), m_ret(rh, stack), k)
-										})
-									}
-								}
-								else if ((is_fork(sres)) && (sres.fst == "Err")) { pair("Fault", pair(tag, sres.snd)) }
-								else { "Effect transition did not return Ok/Err" }
-							}))
-					})
-				}
-				else { prev_tok(self, fuel, next, f, x, stack, k) }, E0)
-		})
-	mk_type(
-		{E, fuel, next, f, k} =>
-			E.kit.quantify(E, fuel, next, cap_dom, "NoRec", f, {E1, fl0, nx0, h, _b, k_in} => {
-				let st_key := pair("Eff", pair(tag, h))
-				E1.kit.run(E1, fl0, nx0, m_start(f, h), {E2, fl1, nx1, r} =>
-					E2.kit.run(E2, fl1, nx1, m_start(fam, h), {E3, fl2, nx2, R} =>
-						check_of(R)(E3, fl2, nx2, r, {E4, fl3, nx3, r_ok} => {
-							let fin := ev_get(E4, st_key, init)
-							run_ev(E4, fl3, nx3, m_start(post_fn, fin), {E5, fl4, nx4, ok} =>
-								if (ok == true) { k_in(E5, fl4, nx4, r_ok) }
-								else { pair("Fault", pair("Effect postcondition failed", fin)) })
-						})))
-			}, k),
-		assume_of(pi_t(cap_dom, fam)))
+let eff_cap_chk := {cd_v, E, fuel, next, v, k} => {
+	let A_v := v_fst(v_snd(cd_v))
+	let B_v := v_fst(v_snd(v_snd(cd_v)))
+	check_of_v(fn_t_v(A_v, B_v))(E, fuel, next, v, k)
 }
+let eff_cap_asm := {cd_v, h, backing, E} => {
+	let tag_v := v_fst(cd_v)
+	let A_v := v_fst(v_snd(cd_v))
+	let B_v := v_fst(v_snd(v_snd(cd_v)))
+	let init_v := v_fst(v_snd(v_snd(v_snd(cd_v))))
+	let step_v := v_snd(v_snd(v_snd(v_snd(cd_v))))
+	let st_key := pair("Eff", pair(tag_v, h))
+	let E0 := ev_put(if (backing == "None") { with_abstract(tag_v, h, E) } else { E }, st_key, init_v)
+	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+		if (f == h) {
+			check_of_v(A_v)(ev_set_rec(ev_set_cap(self, t), "None"), fuel, next, x, {E_a, fl1, nx1, _ok} => {
+				let E_arg := ev_set_ext(self, ev_ext(E_a))
+				let st := ev_get(E_arg, st_key, init_v)
+				run_ev(ev_set_rec(ev_set_cap(ev_set_sure(E_arg, true), t), "None"), fl1, nx1, m_start(step_v, st), {E_s1, fl2, nx2, sf1} =>
+					run_ev(E_s1, fl2, nx2, m_start(sf1, x), {E_s2, fl3, nx3, sres} => {
+						let E_s := ev_set_ext(ev_set_meta(E_s2, E_arg.meta), ev_ext(E_s2))
+						if ((v_is_fork(sres)) && (v_fst(sres) == v_conc("Ok"))) {
+							let E_next := ev_put(E_s, st_key, v_snd(sres))
+							if (backing == "None") {
+								let r := E_next.kit.fresh(pair("eff", pair(h, nx3)))
+								let E_r := assume_of_v(B_v)(r, "None", E_next)
+								E_r.kit.run(E_r, fl3, succ(nx3), m_ret(r, stack), k)
+							}
+							else {
+								let c_v := backing.snd
+								let saved_cap := ev_cap(E_next)
+								let E_call := ev_set_cap(E_next, t)
+								E_call.kit.run(E_call, fl3, nx3, m_start(c_v, x), {E_c, fl4, nx4, raw_r} => {
+									let rh := E_c.kit.fresh(pair("eret", nx4))
+									let E_r := assume_of_v(B_v)(rh, pair("Some", raw_r), ev_set_cap(E_c, saved_cap))
+									E_r.kit.run(E_r, fl4, succ(nx4), m_ret(rh, stack), k)
+								})
+							}
+						}
+						else if ((v_is_fork(sres)) && (v_fst(sres) == v_conc("Err"))) { pair("Fault", pair(val_to_raw(tag_v), val_to_raw(v_snd(sres)))) }
+						else { "Effect transition did not return Ok/Err" }
+					}))
+			})
+		}
+		else { prev_tok(self, fuel, next, f, x, stack, k) }, E0)
+}
+let eff_chk := {ed_v, E, fuel, next, f, k} => {
+	let cd_v := v_fst(ed_v)
+	let post_v := v_fst(v_snd(ed_v))
+	let fam_v := v_snd(v_snd(ed_v))
+	let tag_v := v_fst(cd_v)
+	let init_v := v_fst(v_snd(v_snd(v_snd(cd_v))))
+	let cap_dom_v := E.kit.mk_type(cd_v, eff_cap_chk, eff_cap_asm)
+	E.kit.quantify(E, fuel, next, cap_dom_v, "NoRec", f, {E1, fl0, nx0, h, _b, k_in} => {
+		let st_key := pair("Eff", pair(tag_v, h))
+		E1.kit.run(E1, fl0, nx0, m_start(f, h), {E2, fl1, nx1, r} =>
+			E2.kit.run(E2, fl1, nx1, m_start(fam_v, h), {E3, fl2, nx2, R_v} =>
+				check_of_v(R_v)(E3, fl2, nx2, r, {E4, fl3, nx3, r_ok} => {
+					let fin := ev_get(E4, st_key, init_v)
+					run_ev(E4, fl3, nx3, m_start(post_v, fin), {E5, fl4, nx4, ok} =>
+						if (ok == v_true) { k_in(E5, fl4, nx4, r_ok) }
+						else { pair("Fault", pair("Effect postcondition failed", val_to_raw(fin))) })
+				})))
+	}, k)
+}
+let eff_asm := {ed_v, g, backing, E} => {
+	let cd_v := v_fst(ed_v)
+	let fam_v := v_snd(v_snd(ed_v))
+	let cap_dom_v := E.kit.mk_type(cd_v, eff_cap_chk, eff_cap_asm)
+	assume_of_v(pi_t_v(cap_dom_v, fam_v))(g, backing, E)
+}
+effect_pi :: {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, fam : Tree} -> Tree :=>
+	mk_type_v(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_chk, eff_asm)
 effect_fn :: {tag : Tree, A : Tree, B : Tree, init : Tree, step_fn : Tree, post_fn : Tree, R : Tree} -> Tree :=>
 	effect_pi(tag, A, B, init, step_fn, post_fn, {_h} => R)
 
 /// Graded sensitivity type `sensitive_nat(r, Nat_T, add_fn)` (Reed & Pierce's Fuzz):
 /// Checks Lipschitz sensitivity `<= r` via `meta.ext` grades over `{succ, nat_pred, add_fn}`,
 /// and refutes concrete pairs `(x, y)` violating `|f(x) - f(y)| <= r * |x - y|`.
-sensitive_nat :: {r : Nat, Nat_T : Tree, add_fn : Tree} -> Tree :=> {
-	let sens_grade := fix({go, E, v} => {
-		let g := ev_get(E, pair("Sens", v), "None")
-		if (not(g == "None")) { found(g) }
-		else if ((is_fork(v)) && (is_leaf(v.fst))) { go(E, v.snd) }
-		else if (not(E.kit.has_tok(v))) { found(0) }
-		else { nothing }
-	})
-	let with_sens_ops := {u, E} => {
-		let E0 := ev_put(with_abstract("SensNat", u, E), pair("Sens", u), 1)
-		let E1 := ev_add_fn(nat_pred, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == nat_pred) {
-				let g := sens_grade(self, x)
-				if ((is_found(g)) && (self.kit.has_tok(x))) {
-					let h := self.kit.fresh(pair("spred", next))
-					let E_n := ev_put(with_abstract("SensNat", h, self), pair("Sens", h), g.snd)
-					E_n.kit.run(E_n, fuel, succ(next), m_ret(h, stack), k)
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E0)
-		ev_add_fn(add_fn, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == add_fn) {
-				let ga := sens_grade(self, x)
-				if (is_found(ga)) {
-					let pa := self.kit.fresh(pair("saddp", next))
-					let E_p := ev_on_tok({prev_tok} => {s2, fl2, nx2, f2, y, st2, k2} =>
-						if (f2 == pa) {
-							let gb := sens_grade(s2, y)
-							if (is_found(gb)) {
-								let h := s2.kit.fresh(pair("sadd", nx2))
-								let E_n := ev_put(with_abstract("SensNat", h, s2), pair("Sens", h), nat_add(ga.snd, gb.snd))
-								E_n.kit.run(E_n, fl2, succ(nx2), m_ret(h, st2), k2)
-							}
-							else { "Untracked sensitivity operand" }
-						}
-						else { prev_tok(s2, fl2, nx2, f2, y, st2, k2) }, self)
-					E_p.kit.run(E_p, fuel, succ(next), m_ret(pa, stack), k)
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E1)
-	}
-	let dom := mk_type(check_of(Nat_T), {u, backing, E} => if (backing == "None") { with_sens_ops(u, E) } else { assume_of(Nat_T)(u, backing, E) })
-	mk_type(
-		{E, fuel, next, f, k} =>
-			E.kit.quantify(E, fuel, next, dom, "NoRec", f, {E1, fl0, nx0, x, backing, k_in} =>
-				E1.kit.run(E1, fl0, nx0, m_start(f, x), {E2, fl1, nx1, rx} =>
-					if (backing == "None") {
-						let rv := E2.kit.deep_res(E2, rx)
-						let g := sens_grade(E2, rv)
-						if (is_found(g)) {
-							if (nat_le(g.snd, r)) {
-								if (not(E2.kit.has_tok(rv))) { check_of(Nat_T)(E2, fl1, nx1, rv, k_in) }
-								else { k_in(E2, fl1, nx1, rv) }
-							}
-							else { "Sensitivity exceeds grade" }
-						}
-						else { "Untracked sensitivity result" }
-					}
-					else {
-						check_of(Nat_T)(E2, fl1, nx1, rx, {E3, fl2, nx2, rx_ok} =>
-							E3.kit.quantify(E3, fl2, nx2, Nat_T, "NoRec", f, {E4, fl3, nx3, y, _b2, k2} =>
-								E4.kit.run(E4, fl3, nx3, m_start(f, y), {E5, fl4, nx4, ry} =>
-									check_of(Nat_T)(E5, fl4, nx4, ry, {E6, fl5, nx5, ry_ok} => {
-										let cx := E6.kit.deep_res(E6, x)
-										let cy := E6.kit.deep_res(E6, y)
-										let crx := E6.kit.deep_res(E6, rx_ok)
-										let cry := E6.kit.deep_res(E6, ry_ok)
-										if (nat_le(nat_dist(crx, cry), nat_mul(r, nat_dist(cx, cy)))) { k2(E6, fl5, nx5, rx_ok) }
-										else { pair("Fault", pair("Sensitivity violated", pair(cx, cy))) }
-									})), k_in))
-					}), k),
-		assume_of(fn_t(Nat_T, Nat_T)))
+let rec sens_grade := {E, v} => {
+	let g := ev_get(E, pair("Sens", v), "None")
+	if (not(g == "None")) { found(g) }
+	else if (is_conc(v)) { found(0) }
+	else if ((v_is_fork(v)) && (v_is_leaf(v_fst(v)))) { sens_grade(E, v_snd(v)) }
+	else { nothing }
 }
+let with_sens_ops := {add_v, u, E} => {
+	let E0 := ev_put(with_abstract(v_conc("SensNat"), u, E), pair("Sens", u), 1)
+	let E1 := ev_add_fn(v_conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
+		if (f == v_conc(nat_pred)) {
+			let g := sens_grade(self, x)
+			if ((is_found(g)) && (not(is_conc(x)))) {
+				let h := self.kit.fresh(pair("spred", next))
+				let E_n := ev_put(with_abstract(v_conc("SensNat"), h, self), pair("Sens", h), g.snd)
+				E_n.kit.run(E_n, fuel, succ(next), m_ret(h, stack), k)
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }
+		}
+		else { prev(self, fuel, next, f, x, stack, k) }, E0)
+	ev_add_fn(add_v, {prev} => {self, fuel, next, f, x, stack, k} =>
+		if (f == add_v) {
+			let ga := sens_grade(self, x)
+			if (is_found(ga)) {
+				let pa := self.kit.fresh(pair("saddp", next))
+				let E_p := ev_on_tok({prev_tok} => {s2, fl2, nx2, f2, y, st2, k2} =>
+					if (f2 == pa) {
+						let gb := sens_grade(s2, y)
+						if (is_found(gb)) {
+							let h := s2.kit.fresh(pair("sadd", nx2))
+							let E_n := ev_put(with_abstract(v_conc("SensNat"), h, s2), pair("Sens", h), nat_add(ga.snd, gb.snd))
+							E_n.kit.run(E_n, fl2, succ(nx2), m_ret(h, st2), k2)
+						}
+						else { "Untracked sensitivity operand" }
+					}
+					else { prev_tok(s2, fl2, nx2, f2, y, st2, k2) }, self)
+				E_p.kit.run(E_p, fuel, succ(next), m_ret(pa, stack), k)
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }
+		}
+		else { prev(self, fuel, next, f, x, stack, k) }, E1)
+}
+let sens_dom_chk := {na_v, E, fuel, next, v, k} => check_of_v(v_fst(na_v))(E, fuel, next, v, k)
+let sens_dom_asm := {na_v, u, backing, E} =>
+	if (backing == "None") { with_sens_ops(v_snd(na_v), u, E) }
+	else { assume_of_v(v_fst(na_v))(u, backing, E) }
+let sens_chk := {sd_v, E, fuel, next, f, k} => {
+	let r := conc_val(v_fst(sd_v))
+	let Nat_v := v_fst(v_snd(sd_v))
+	let add_v := v_snd(v_snd(sd_v))
+	let dom_v := E.kit.mk_type(v_fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm)
+	E.kit.quantify(E, fuel, next, dom_v, "NoRec", f, {E1, fl0, nx0, x, backing, k_in} =>
+		E1.kit.run(E1, fl0, nx0, m_start(f, x), {E2, fl1, nx1, rx} =>
+			if (backing == "None") {
+				let rv := E2.kit.deep_res(E2, rx)
+				let g := sens_grade(E2, rv)
+				if (is_found(g)) {
+					if (nat_le(g.snd, r)) {
+						if (is_conc(rv)) { check_of_v(Nat_v)(E2, fl1, nx1, rv, k_in) }
+						else { k_in(E2, fl1, nx1, rv) }
+					}
+					else { "Sensitivity exceeds grade" }
+				}
+				else { "Untracked sensitivity result" }
+			}
+			else {
+				check_of_v(Nat_v)(E2, fl1, nx1, rx, {E3, fl2, nx2, rx_ok} =>
+					E3.kit.quantify(E3, fl2, nx2, Nat_v, "NoRec", f, {E4, fl3, nx3, y, _b2, k2} =>
+						E4.kit.run(E4, fl3, nx3, m_start(f, y), {E5, fl4, nx4, ry} =>
+							check_of_v(Nat_v)(E5, fl4, nx4, ry, {E6, fl5, nx5, ry_ok} => {
+								let cx := conc_val(E6.kit.deep_res(E6, x))
+								let cy := conc_val(E6.kit.deep_res(E6, y))
+								let crx := conc_val(E6.kit.deep_res(E6, rx_ok))
+								let cry := conc_val(E6.kit.deep_res(E6, ry_ok))
+								if (nat_le(nat_dist(crx, cry), nat_mul(r, nat_dist(cx, cy)))) { k2(E6, fl5, nx5, rx_ok) }
+								else { pair("Fault", pair("Sensitivity violated", pair(cx, cy))) }
+							})), k_in))
+			}), k)
+}
+let sens_asm := {sd_v, g, backing, E} => {
+	let Nat_v := v_fst(v_snd(sd_v))
+	assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
+}
+sensitive_nat :: {r : Nat, Nat_T : Tree, add_fn : Tree} -> Tree :=>
+	mk_type_v(pair(r, pair(Nat_T, add_fn)), sens_chk, sens_asm)
 
 /// Self-carrying step-bounded function pair: `pair(bound, f)` where `bound : A -> Nat_T` and `f : bounded_t(A, B, bound)`
-cost_t :: {Nat_T : Tree, A : Tree, B : Tree} -> Tree :=> mk_type(
-	{E0_in, fuel, next, p, k} => {
-		let E := ev_set_rec(E0_in, "None")
-		E.kit.run(E, fuel, next, m_start(is_fork, p), {E0, fl0, nx0, isf} =>
-			if (isf == true) {
-				E0.kit.run(E0, fl0, nx0, m_start(pair_fst, p), {E1, fl1, nx1, bound} =>
-					check_of(fn_t(A, Nat_T))(E1, fl1, nx1, bound, {E2, fl2, nx2, b1} =>
-						E2.kit.run(E2, fl2, nx2, m_start(pair_snd, p), {E3, fl3, nx3, f} =>
-							check_of(bounded_t(A, B, b1))(E3, fl3, nx3, f, {E4, fl4, nx4, _f1} => k(E4, fl4, nx4, p)))))
-			}
-			else { pair("Fault", E0.kit.deep_res(E0, p)) })
-	},
-	assume_of(pair_t(fn_t(A, Nat_T), fn_t(A, B))))
+let cost_chk := {nab_v, E0_in, fuel, next, p, k} => {
+	let Nat_v := v_fst(nab_v)
+	let A_v := v_fst(v_snd(nab_v))
+	let B_v := v_snd(v_snd(nab_v))
+	let E := ev_set_rec(E0_in, "None")
+	E.kit.run(E, fuel, next, m_start(v_conc(is_fork), p), {E0, fl0, nx0, isf} =>
+		if (isf == v_true) {
+			E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), p), {E1, fl1, nx1, bound} =>
+				check_of_v(fn_t_v(A_v, Nat_v))(E1, fl1, nx1, bound, {E2, fl2, nx2, b1} =>
+					E2.kit.run(E2, fl2, nx2, m_start(v_conc(pair_snd), p), {E3, fl3, nx3, f} =>
+						check_of_v(bounded_t_v(A_v, B_v, b1))(E3, fl3, nx3, f, {E4, fl4, nx4, _f1} => k(E4, fl4, nx4, p)))))
+		}
+		else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, p))) })
+}
+let cost_asm := {nab_v, p, backing, E} => {
+	let Nat_v := v_fst(nab_v)
+	let A_v := v_fst(v_snd(nab_v))
+	let B_v := v_snd(v_snd(nab_v))
+	assume_of_v(pair_t_v(fn_t_v(A_v, Nat_v), fn_t_v(A_v, B_v)))(p, backing, E)
+}
+cost_t :: {Nat_T : Tree, A : Tree, B : Tree} -> Tree :=>
+	mk_type_v(pair(Nat_T, pair(A, B)), cost_chk, cost_asm)

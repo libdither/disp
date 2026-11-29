@@ -1,6 +1,6 @@
 // Goal 4 callable types test suite:
 //   - Every type is a self-contained callable program `T(v) -> Bool`
-//   - Types remain 100% token-free (`has_tok(T) == false`)
+//   - First-class types carry no reserved sentinels; `Tree` accepts every raw tree
 //   - Unrecognized plain predicates work directly as types by being called
 //   - Calling `T(x)` inside typechecked code works (including `if (T(x))` narrowing!)
 //   - Parametricity walls are never bypassed by calling `T(x)` on an abstract value
@@ -43,16 +43,14 @@ test Type(Nat) = true
 test Type(NN) = true
 test Type(t) = false
 
-// ---- 2. First-class callable types are 100% token-free (`tok_sig` never leaks)
-test has_tok(E_check_base) = false
-test has_tok(Nat) = false
-test has_tok(NN) = false
-test has_tok(H) = false
-test has_tok(PolyId) = false
-test has_tok(Type) = false
+// ---- 2. First-class callable types & unboxed full `Tree` (zero banned trees)
 test is_type_val(Nat) = true
 test is_type_val(NN) = true
+test is_type_val(H) = true
+test is_type_val(PolyId) = true
+test is_type_val(Type) = true
 test is_type_val(NatP) = false
+test accepts(Tree -> Tree, {x} => pair(pair(t, "U"), x)) = true
 
 // ---- 3. Unrecognized plain predicates work directly as types (Goal 4 fallback!)
 // Raw `NatP` (not wrapped in `data_t`) gets automatic case derivation + refutation

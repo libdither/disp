@@ -62,11 +62,14 @@ const CACHE_BITS: u32 = 23;
 #[cfg(target_arch = "wasm32")]
 const CACHE_BITS: u32 = 20;
 
-/// Lean (a bounded result cache) or costed (every fact, with cost and parent), chosen once
-/// per session — see the module doc.
+/// Lean (a bounded result cache) or costed (bounded fast cache + durable hash map of facts
+/// costing ≥ `min_cost` with cold cost and parent), chosen once per session.
+/// Because a parent's cold cost is always ≥ every child's cold cost (`reduce.rs`), filtering
+/// `durable` at insert time by `cost >= min_cost` preserves the exact same snapshot & parent
+/// forest as filtering at `save_snapshot`, without retaining millions of cheap facts in RAM.
 pub(crate) enum Entries {
     Lean(Cache),
-    Costed(Map<Costed>),
+    Costed { fast: Cache, durable: Map<Costed>, min_cost: u32 },
 }
 
 pub(crate) struct Memo {
@@ -81,23 +84,52 @@ impl Memo {
         Memo { entries: Entries::Lean(Cache::new(CACHE_BITS)), baseline: 0 }
     }
 
-    /// Keep every fact with its cold cost and parent from now on (needed to save a
-    /// snapshot). Entries already cached are dropped: their costs were never recorded.
-    pub(crate) fn record_costs(&mut self) {
-        if let Entries::Lean(_) = self.entries {
-            self.entries = Entries::Costed(Map::default());
+    /// Record cold cost and fresh-forest parent for every fact costing ≥ `min_cost`
+    /// (needed to save a snapshot). Cheap facts (`cost < min_cost`) stay in the bounded
+    /// direct-mapped cache so memory remains bounded during snapshot-generating suites.
+    pub(crate) fn record_costs(&mut self, min_cost: u32) {
+        match &mut self.entries {
+            Entries::Lean(c) => {
+                let bits = 64 - c.shift;
+                self.entries = Entries::Costed { fast: Cache::new(bits), durable: Map::default(), min_cost };
+            }
+            Entries::Costed { min_cost: mc, .. } => {
+                *mc = (*mc).min(min_cost);
+            }
         }
     }
 
     pub(crate) fn records_costs(&self) -> bool {
-        matches!(self.entries, Entries::Costed(_))
+        matches!(self.entries, Entries::Costed { .. })
+    }
+
+    /// Collect `(f, x, r)` node handles for top-level durable entries (`pf == 0 && px == 0`,
+    /// i.e. direct host `apply` calls like `check_module`, `certify`, `rel_guard`, and `test`
+    /// reductions costing ≥ `min_cost`) so `end_scope` in snapshot-recording sessions keeps
+    /// them alive for persistence without retaining millions of internal `run_ev` state frames.
+    pub(crate) fn durable_roots(&self, out: &mut Vec<u32>) {
+        if let Entries::Costed { durable, min_cost, .. } = &self.entries {
+            for (&(f, x), &(r, c, pf, px)) in durable.iter() {
+                if pf == 0 && px == 0 && c >= *min_cost {
+                    out.push(f);
+                    out.push(x);
+                    out.push(r);
+                }
+            }
+        }
     }
 
     #[inline]
     pub(crate) fn get(&mut self, f: u32, x: u32) -> Option<u32> {
         match &self.entries {
             Entries::Lean(c) => c.get(f, x),
-            Entries::Costed(m) => m.get(&(f, x)).map(|e| e.0),
+            Entries::Costed { fast, durable, min_cost } => {
+                if *min_cost > 0 {
+                    fast.get(f, x).or_else(|| durable.get(&(f, x)).map(|e| e.0))
+                } else {
+                    durable.get(&(f, x)).map(|e| e.0)
+                }
+            }
         }
     }
 
@@ -105,8 +137,13 @@ impl Memo {
     pub(crate) fn insert(&mut self, f: u32, x: u32, r: u32, cost: u32, pf: u32, px: u32) {
         match &mut self.entries {
             Entries::Lean(c) => c.put(f, x, r),
-            Entries::Costed(m) => {
-                m.insert((f, x), (r, cost, pf, px));
+            Entries::Costed { fast, durable, min_cost } => {
+                if *min_cost > 0 {
+                    fast.put(f, x, r);
+                }
+                if cost >= *min_cost {
+                    durable.insert((f, x), (r, cost, pf, px));
+                }
             }
         }
     }
@@ -120,24 +157,25 @@ impl Memo {
             return;
         }
         let b = self.baseline;
-        if let Entries::Costed(m) = &mut self.entries {
-            m.retain(|&(f, x), _| f < b && x < b);
+        if let Entries::Costed { durable, .. } = &mut self.entries {
+            durable.retain(|&(f, x), _| f < b && x < b);
         }
     }
 
     /// Size the lean cache to about `n` slots (rounded up to a power of two; 0 = default).
-    /// Its contents are dropped. A costed memo keeps every fact regardless.
+    /// Its contents are dropped. Durable costed entries are unaffected.
     pub(crate) fn set_limit(&mut self, n: usize) {
-        if let Entries::Lean(_) = self.entries {
-            let bits = if n == 0 { CACHE_BITS } else { n.next_power_of_two().trailing_zeros().clamp(10, 30) };
-            self.entries = Entries::Lean(Cache::new(bits));
+        let bits = if n == 0 { CACHE_BITS } else { n.next_power_of_two().trailing_zeros().clamp(10, 30) };
+        match &mut self.entries {
+            Entries::Lean(_) => self.entries = Entries::Lean(Cache::new(bits)),
+            Entries::Costed { fast, .. } => *fast = Cache::new(bits),
         }
     }
 
     pub(crate) fn len(&self) -> usize {
         match &self.entries {
             Entries::Lean(c) => c.len,
-            Entries::Costed(m) => m.len(),
+            Entries::Costed { fast, durable, min_cost } => if *min_cost > 0 { fast.len.max(durable.len()) } else { durable.len() },
         }
     }
 
@@ -146,7 +184,7 @@ impl Memo {
     pub(crate) fn iter(&self) -> Box<dyn Iterator<Item = (u32, u32, u32, u32, u32, u32)> + '_> {
         match &self.entries {
             Entries::Lean(c) => Box::new(c.slots.iter().filter(|s| s[0] != 0).map(|&[f, x, r]| (f, x, r, 0, 0, 0))),
-            Entries::Costed(m) => Box::new(m.iter().map(|(&(f, x), &(r, c, pf, px))| (f, x, r, c, pf, px))),
+            Entries::Costed { durable, .. } => Box::new(durable.iter().map(|(&(f, x), &(r, c, pf, px))| (f, x, r, c, pf, px))),
         }
     }
 
@@ -164,8 +202,16 @@ impl Memo {
                     }
                 }
             }
-            Entries::Costed(m) => {
-                m.retain(|&(f, x), e| {
+            Entries::Costed { fast, durable, min_cost } => {
+                if *min_cost > 0 {
+                    for s in fast.slots.iter_mut() {
+                        if s[0] != 0 && !(live(s[0]) && live(s[1]) && live(s[2])) {
+                            *s = [0; 3];
+                            fast.len -= 1;
+                        }
+                    }
+                }
+                durable.retain(|&(f, x), e| {
                     if !(live(f) && live(x) && live(e.0)) {
                         return false;
                     }
@@ -177,7 +223,7 @@ impl Memo {
                     }
                     true
                 });
-                m.shrink_to_fit();
+                durable.shrink_to_fit();
             }
         }
     }

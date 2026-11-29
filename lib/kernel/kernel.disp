@@ -14,30 +14,29 @@ open use raw "resources.disp" {}
 open use raw "stream_refute.disp" {}
 
 // ================================================================ ENTRYPOINTS
-/// Private checker accepting kernel-verified `lemmas` (never exported directly; go through `why` or `certify`/`check_certified`)
-let why_trusted := {depth, fuel, lemmas, T, v} =>
-	if (has_tok(v)) { "Contains a token" }
-	else {
-		let E_base := ev_set_meta(E_check_base, pair(ev_cap(E_check_base), pair(depth, E_check_base.meta.snd.snd)))
-		let E0 := reduce({l, acc} => with_lemma(l.fst, l.snd, acc), E_base, lemmas)
-		let r := check_of(T)(E0, fuel, 0, v, {_E, fl, _nx, _res} => done(fl))
-		if (is_yes(r)) { yes } else { r }
-	}
+/// Private checker accepting kernel-verified `lemmas` (no `has_tok` scan needed: `Val`-boxing seals all inputs!)
+let why_trusted := {depth, fuel, lemmas, T, v} => {
+	let E_base := ev_set_meta(E_check_base, pair(ev_cap(E_check_base), pair(depth, E_check_base.meta.snd.snd)))
+	let E0 := reduce({l, acc} => with_lemma(l.fst, l.snd, acc), E_base, lemmas)
+	let r := check_of(T)(E0, fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
+	if (is_yes(r)) { yes } else { r }
+}
 
-/// Unforgeable certified lemma bundles (minted only by `certify` inside `kernel.disp` via private `tok_sig`)
-let tok_cert := {named_lemmas} => pair(tok_sig, pair("Cert", named_lemmas))
-is_cert :: Tree -> Bool := {v} => (is_tok(v)) && (tok_kind(v) == "Cert")
+/// Certified lemma bundles (minted by `certify` inside `kernel.disp` via private `cert_sig`)
+let cert_sig := "CertBundle"
+let mk_cert := {named_lemmas} => pair(cert_sig, named_lemmas)
+is_cert :: Tree -> Bool := {v} => if (is_fork(v)) { v.fst == cert_sig } else { false }
 let rec unwrap_certs := {cs} =>
 	if (cs.is_nil) { found([]) }
 	else if (is_cert(cs.head)) {
 		let rest := unwrap_certs(cs.tail)
-		if (is_found(rest)) { found(tok_val(cs.head).map(pair_snd).append(rest.snd)) } else { nothing }
+		if (is_found(rest)) { found(cs.head.snd.map(pair_snd).append(rest.snd)) } else { nothing }
 	}
 	else { nothing }
 
 /// Narrow a certified lemma bundle to a subset of its verified names (keeps downstream `E.step` lean)
 cert_pick :: {cert : Tree, names : List(Tree)} -> Tree :=>
-	if (is_cert(cert)) { tok_cert(tok_val(cert).filter({e} => names.member(e.fst))) }
+	if (is_cert(cert)) { mk_cert(cert.snd.filter({e} => names.member(e.fst))) }
 	else { "Invalid certificate" }
 
 let is_core_prim := {v} =>
@@ -65,13 +64,13 @@ let rec check_entries_core := {depth, fuel, promote, lemmas, certified, entries}
 		}
 	}
 
-/// Verify a list of `pair(name, pair(T, v))` entries under `certs` and mint an unforgeable `Cert`
+/// Verify a list of `pair(name, pair(T, v))` entries under `certs` and mint a `Cert`
 certify :: {depth : Nat, fuel : Nat, promote : Tree, certs : List(Tree), entries : List(Tree)} -> Tree :=> {
 	let init := unwrap_certs(certs)
 	if (not(is_found(init))) { "Invalid certificate" }
 	else {
 		let res := check_entries_core(depth, fuel, promote, init.snd, [], entries)
-		if (res.fst.is_nil) { tok_cert(res.snd) } else { res.fst }
+		if (res.fst.is_nil) { mk_cert(res.snd) } else { res.fst }
 	}
 }
 
@@ -86,29 +85,23 @@ check_certified :: {depth : Nat, fuel : Nat, promote : Tree, certs : List(Tree),
 }
 
 why :: {lemmas : List(Tree), T : Tree, v : Tree} -> Tree :=>
-	if (has_tok(v)) { "Contains a token" }
-	else if (has_tok(lemmas)) { "Contains a token" }
-	else if (not(lemmas.all({l} => is_yes(check_of(l.snd)(E_check_base, check_fuel, 0, l.fst, {_E, fl, _nx, _r} => done(fl)))))) { "A lemma does not check" }
+	if (not(lemmas.all({l} => is_yes(check_of(l.snd)(E_check_base, check_fuel, 0, v_conc(l.fst), {_E, fl, _nx, _r} => done(fl)))))) { "A lemma does not check" }
 	else { why_trusted(check_depth, check_fuel, lemmas, T, v) }
 accepts :: {T : Tree, v : Tree} -> Bool :=> why([], T, v) == yes
 
-refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=>
-	if (has_tok(v)) { found("Contains a token") }
-	else {
-		let steps := twice(twice(twice(twice(n))))
-		let r := check_of(T)(E_refute_base(n), steps, 0, v, {_E, fl, _nx, _res} => done(fl))
-		if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
-	}
+refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
+	let steps := twice(twice(twice(twice(n))))
+	let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
+	if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
+}
 
-refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=>
-	if ((has_tok(f)) || (has_tok(x))) { found("Contains a token") }
-	else {
-		let E0 := E_refute_base(16)
-		let h := tok_unk("target")
-		let E1 := assume_of(A)(h, pair("Some", x), E0)
-		let r := run_ev(E1, steps, 0, m_start(f, h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
-		if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
-	}
+refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=> {
+	let E0 := E_refute_base(16)
+	let h := v_unk("target")
+	let E1 := assume_of(A)(h, pair("Some", v_conc(x)), E0)
+	let r := run_ev(E1, steps, 0, m_start(v_conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
+	if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
+}
 
 rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {
 	let r := refute_at(T, m, n)
