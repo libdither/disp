@@ -11,4 +11,4 @@ rec eval_expr : {e : Expr} -> Nat :=>
 	else if let Add l r = e { (nat_add : Nat -> Nat -> Nat)(eval_expr(l), eval_expr(r)) }
 	else { 0 }
 poly_total_id : {A : TotalType_0} -> A -> A := {_A, x} => x
-total_to_any : {A : TotalType_0} -> Type_0 := {A} => A
+total_to_any : {A : TotalType_0} -> Type_0 :=> A

@@ -8,7 +8,7 @@ Ok : Implicit({T} => Implicit({E} => T -> Result(T, E))) := Ok
 Err : Implicit({T} => Implicit({E} => E -> Result(T, E))) := Err
 
 Result.is_ok : Implicit({T} => Implicit({E} => Result(T, E) -> Bool)) := {res} => res.fst == "Ok"
-Result.is_err : Implicit({T} => Implicit({E} => Result(T, E) -> Bool)) := {res} => not(res.fst == "Ok")
+Result.is_err : Implicit({T} => Implicit({E} => Result(T, E) -> Bool)) := {res} => res.fst != "Ok"
 
 guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Tree)) Result.map : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> U) -> Result(U, E)))) := {res, f} =>
 	if (res.fst == "Ok") { Ok(f(res.snd)) } else { res }

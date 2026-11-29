@@ -9,7 +9,7 @@ Some : Implicit({A} => A -> Option(A)) := {x} => pair("Some", x)
 None : Implicit({A} => Option(A)) := pair("None", t)
 
 Option.is_some : Implicit({A} => Option(A) -> Bool) := {opt} => opt.fst == "Some"
-Option.is_none : Implicit({A} => Option(A) -> Bool) := {opt} => not(opt.fst == "Some")
+Option.is_none : Implicit({A} => Option(A) -> Bool) := {opt} => opt.fst != "Some"
 
 let opt_and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {opt, f} =>
 	if (opt.fst == "Some") { f(opt.snd) } else { None }

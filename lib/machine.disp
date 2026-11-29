@@ -4,7 +4,7 @@ open use "option.disp"
 open use raw "core/machine.disp" {}
 
 // Exact dependent machine & frame shapes
-MFrame : Type := Sigma(Tree, {tag} => if ((tag == "To") || (tag == "Res")) { Tree } else { Pair(Tree, Tree) })
+MFrame : Type := Sigma(Tree, {tag} => if (tag == "To" || tag == "Res") { Tree } else { Pair(Tree, Tree) })
 RunPayload : Type := Pair(Pair(Tree, Tree), List(MFrame))
 RunMachine : Type := Pair(Tree, RunPayload)
 Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { RunPayload })

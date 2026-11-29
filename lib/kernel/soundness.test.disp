@@ -29,8 +29,8 @@ test refute_fn_verdict(FBool, Bool, not, 200) = "Proved"
 test refute_fn_verdict(FBool, Bool, {b} => b, 200) = "Proved"
 test refute_fn_verdict(FBool, Bool, {b} => pair(b, b), 200).is_refuted = true
 test refute_fn_verdict(FBool, Bool, spin, 200).is_open = true
-test refute_fn_verdict(FBool2, Bool, {p} => and(p.fst, p.snd), 200) = "Proved"
-test refute_fn_verdict(FBool2, Bool, {p} => or(p.fst, p.snd), 200) = "Proved"
+test refute_fn_verdict(FBool2, Bool, {p} => p.fst && p.snd, 200) = "Proved"
+test refute_fn_verdict(FBool2, Bool, {p} => p.fst || p.snd, 200) = "Proved"
 test refute_fn_verdict(FUnit, Bool, {_u} => true, 200) = "Proved"
 
 // Higher-order finite refutation over all 4 Bool->Bool lookup tables!
@@ -65,7 +65,7 @@ m_concrete := {f, x} => {
 }
 dispatch_agrees := {_w, fx} => {
 	let expected := m_concrete(fx.fst, fx.snd)
-	(ev_concrete(fx.fst, fx.snd) == expected) && ((ref_concrete(fx.fst, fx.snd) == expected) && (raw_concrete(fx.fst, fx.snd) == expected))
+	ev_concrete(fx.fst, fx.snd) == expected && ref_concrete(fx.fst, fx.snd) == expected && raw_concrete(fx.fst, fx.snd) == expected
 }
 
 sample_vals := [t, t(t), pair(t, t), pair(t(t), t), pair(t, t(t))]
@@ -109,7 +109,7 @@ affine_ho_sound := {_w, cand} =>
 test over(affine_ho_sound, t, ho_cands) = "Proved"
 
 // Soundness of quotient checking vs. refutation over candidate programs modulo `norm = is_zero`
-quot_cands := [{n} => is_zero(n), {n} => not(is_zero(n)), {n} => n, {n} => if (n == 1) { true } else { false }]
+quot_cands := [{n} => is_zero(n), {n} => not(is_zero(n)), {n} => n, {n} => n == 1]
 quot_sound := {_w, cand} =>
 	if (accepts(QuotFn(Nat, is_zero, Bool), cand)) { not(refute_verdict(QuotFn(Nat, is_zero, Bool), cand, 64).is_refuted) }
 	else { true }
@@ -129,7 +129,7 @@ test with_quot_blocks_tri("q") = t
 rec ground_val := {rho, v} =>
 	if (is_conc(v)) { conc_val(v) }
 	else if (is_v_stem(v)) { t(ground_val(rho, v.snd)) }
-	else if (is_v_fork(v)) { pair(ground_val(rho, v.snd.fst), ground_val(rho, v.snd.snd)) }
+	else if (is_v_fork(v)) { let (vl, vr) := v.snd; pair(ground_val(rho, vl), ground_val(rho, vr)) }
 	else if (is_v_unk(v)) {
 		let r := lookup(rho, v_sym_val(v))
 		if (is_found(r)) { r.snd } else { t }
@@ -147,7 +147,7 @@ sound_eval_at := {E, fuel, f_v, x_v, pred, rho} => {
 		let m := m_advance(m_start(ground_val(rho, f_v), ground_val(rho, x_v)), 1000)
 		if (m_finished(m)) {
 			let mp := m_advance(m_start(pred, m_result(m)), 1000)
-			(m_finished(mp)) && (m_result(mp) == true)
+			m_finished(mp) && m_result(mp) == true
 		}
 		else { false }
 	}

@@ -6,11 +6,11 @@ open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
 open use raw "../core/stream.disp" {}
 
-rec NatR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { (v == succ(nat_pred(v))) && NatR(nat_pred(v)) }
+rec NatR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { v == succ(nat_pred(v)) && NatR(nat_pred(v)) }
 // accepts 0 and loops on everything else: membership there is never a verdict
 rec LoopR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { LoopR(v) }
 // a data type as a relation: both recognized and identical; its diagonal is the recognizer
-rel_of : {recognize : Tree -> Bool} -> Tree -> Tree -> Bool :=> {x, y} => ((recognize(x)) && (recognize(y))) && (x == y)
+rel_of : {recognize : Tree -> Bool} -> Tree -> Tree -> Bool :=> {x, y} => recognize(x) && recognize(y) && x == y
 
 // the quotient normalizers: parity (mod 2) and the one that identifies every Nat
 rec parity : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { succ(zero) } else { parity(nat_pred(nat_pred(n))) }
@@ -30,11 +30,11 @@ dbl_step_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n)
 // never descends: fix bad_step (succ zero) loops forever
 bad_step := {bad2, n} => if (is_zero(n)) { zero } else { succ(bad2(n)) }
 // two non-total steps: each wraps the hypothesis in a loop
-loop := fix({self, x} => self(x))
+rec loop := {x} => loop(x)
 loop_f_step := {self, n} => if (is_zero(n)) { zero } else { loop(self(nat_pred(n))) }
 loop_g_step := {self, n} => if (is_zero(n)) { zero } else { loop(id(self(nat_pred(n)))) }
 // looks at its function argument: true only on id
-sniff := {f} => tree_eq(f, id)
+sniff := {f} => f == id
 
 // streams: the naturals three ways
 naturals := nats.as_items

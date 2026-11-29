@@ -5,19 +5,19 @@
 // (a one-instance check: the kernel has no polymorphic lemmas for these yet).
 open use raw "../prelude.disp" {}
 open given {
-  Tree : Tree
-  Type : Tree
-  Bool : Type
-  Nat : Type
-  A : Type
-  B : Type
-  C : Type
-  List : Type -> Type
-  Pair : Type -> Type -> Type
-  Pi : Tree
-  check_module : Tree
-  make_record : Tree
-  list_const : Tree
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	A : Type
+	B : Type
+	C : Type
+	List : Type -> Type
+	Pair : Type -> Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
 }
 
 nil : List(A) := t
@@ -35,8 +35,8 @@ concat : List(List(A)) -> List(A) := reduce(append, [])
 reverse : List(A) -> List(A) := reduce({item, reversed} => reversed.append([item]), [])
 length : List(A) -> Nat := reduce({_item, count} => succ(count), zero)
 filter : {xs : List(A), keep : A -> Bool} -> List(A) :=> reduce({item, kept} => if (keep(item)) { cons(item, kept) } else { kept }, [], xs)
-all : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_ok} => (holds(item)) && rest_ok, true, xs)
-any : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_any} => (holds(item)) || rest_any, false, xs)
+all : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_ok} => holds(item) && rest_ok, true, xs)
+any : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_any} => holds(item) || rest_any, false, xs)
 member : {xs : List(A), target : A} -> Bool :=> xs.any(tree_eq(target))
 dedup : List(A) -> List(A) := reduce({item, deduped} => if (deduped.member(item)) { deduped } else { cons(item, deduped) }, [])
 let rec cross_row : {x : A, ys : List(B), combine : A -> B -> C, rest : List(C)} -> List(C) :=>

@@ -20,7 +20,7 @@ test ev_get(E_ext3, "k2", 99) = 2
 
 // ================================================================ 2. Affine & Linear types (real disp trees!)
 id_fn := {x} => x
-drop_fn := {x, y} => y
+drop_fn := {_x, y} => y
 dup_fn := {x} => pair(x, x)
 apply_once := {g, x} => g(x)
 two_a := {g, x} => g(g(x))
@@ -56,7 +56,7 @@ add_one := {x} => add_as(x, 1)
 self_eq := {x} => x == x
 eq_zero_l := {x} => x == 0
 eq_param_r := {a, x} => a == x
-neq_param_r := {a, x} => not(a == x)
+neq_param_r := {a, x} => a != x
 
 test accepts(AffineFn(Nat, Nat), pred_triage) = true
 test accepts(LinearFn(Nat, Nat), pred_triage) = true

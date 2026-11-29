@@ -23,7 +23,7 @@ rec diffs :: {xs : List(Tree)} -> Tree :=>
 	else {
 		let d := minus(xs.tail.head, xs.head)
 		let rest := diffs(xs.tail)
-		if ((d == "Negative") || (rest == "Negative")) { "Negative" } else { cons(d, rest) }
+		if (d == "Negative" || rest == "Negative") { "Negative" } else { cons(d, rest) }
 	}
 all_zero := {xs} => xs.all(is_zero)
 // Newton coefficients (each difference row's first entry) until a row is all zero; "None" when the samples run out first or a value is "Out"
@@ -46,6 +46,6 @@ fit :: {f : Tree, k : Nat, cap : Nat} -> Tree :=> newton(curve(f, k, cap))
 // the step bound a fit claims at a number input; the fit starts at 1, and size 0 takes the bound at 1
 bound_of :: {coeffs : List(Nat)} -> Nat -> Nat :=> {n} => newton_at(coeffs, nat_pred(n))
 // which of two fits grows slower: lower degree, then the smaller value at a size past both fits
-rec cheaper :: {a : List(Nat), b : List(Nat)} -> Bool :=>
-	if (not(a.length == b.length)) { nat_lt(a.length, b.length) }
+cheaper :: {a : List(Nat), b : List(Nat)} -> Bool :=>
+	if (a.length != b.length) { nat_lt(a.length, b.length) }
 	else { nat_le(newton_at(a, 64), newton_at(b, 64)) }

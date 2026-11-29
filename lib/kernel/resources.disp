@@ -17,8 +17,9 @@ rec count_occ_stack :: {E : Eval, u : Tree, st : List(Tree)} -> Nat :=>
 		let fr := st.head
 		let here :=
 			if (fr.fst == "S") {
-				if (v_k_shaped(fr.snd.fst)) { E.kit.count_occ(u, E.kit.deep_res(E, v_snd(fr.snd.fst))) }
-				else { nat_add(E.kit.count_occ(u, E.kit.deep_res(E, fr.snd.fst)), E.kit.count_occ(u, E.kit.deep_res(E, fr.snd.snd))) }
+				let (fb, fx) := fr.snd
+				if (v_k_shaped(fb)) { E.kit.count_occ(u, E.kit.deep_res(E, v_snd(fb))) }
+				else { nat_add(E.kit.count_occ(u, E.kit.deep_res(E, fb)), E.kit.count_occ(u, E.kit.deep_res(E, fx))) }
 			}
 			else { E.kit.count_occ(u, E.kit.deep_res(E, fr.snd)) }
 		nat_add(here, count_occ_stack(E, u, st.tail))
@@ -29,7 +30,10 @@ rec count_live_usage :: {E : Eval, needle : Tree, v : Tree} -> Nat :=>
 	if (is_conc(v)) { 0 }
 	else if (v == needle) { 1 }
 	else if (is_v_stem(v)) { count_live_usage(E, needle, v.snd) }
-	else if (is_v_fork(v)) { nat_add(count_live_usage(E, needle, v.snd.fst), count_live_usage(E, needle, v.snd.snd)) }
+	else if (is_v_fork(v)) {
+		let (vl, vr) := v.snd
+		nat_add(count_live_usage(E, needle, vl), count_live_usage(E, needle, vr))
+	}
 	else if (is_v_call(v)) {
 		let (cf, cx) := v.snd
 		let c_f := if (cf == needle) { 0 } else { count_live_usage(E, needle, cf) }
@@ -320,7 +324,10 @@ let sens_asm := {payload, g, backing, E} => {
 	if (backing != "None") { E0 }
 	else {
 		ev_on_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) == g && is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd) && t0.snd.snd == Nat_v && nat_le(r, t0.snd.fst)) { true }
+			if (self.kit.res(self, v) == g && is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
+				let (t_r, t_nat) := t0.snd
+				if (t_nat == Nat_v && nat_le(r, t_r)) { true } else { prev_tag(self, t0, v) }
+			}
 			else { prev_tag(self, t0, v) },
 		on_call(g, {self, fuel, next, x, stack, k, prev} => {
 			let gx := sens_grade(self, x)
