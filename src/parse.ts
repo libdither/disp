@@ -36,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "==", "&&", "||", "|", "=>", "->", "<-", "→", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", ":=>", ":=", "::", "==", "!=", "&&", "||", "|", "=>", "->", "<-", "→", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -606,38 +606,60 @@ const lineApp: P<Expr> = (ts, i) => {
   return makeApp(withProj(lineSimple))(ts, i)
 }
 
-// ── Infix tier: a fixed, CLOSED set (==, &&, ||), non-associative, binding
-// looser than application and tighter than the arrow suffix. Pure sugar:
-// `a == b` is the application `tree_eq a b` (a scope-bound name, exactly like
-// the `if`→`cond` desugar), so the tree is identical to the spelled-out call;
-// `&&`/`||` reuse the `if` node and therefore SHORT-CIRCUIT — the strict
-// named forms remain `and`/`or`. Chaining is a hard error: parenthesize.
+// ── Infix tier: closed set with standard boolean precedence:
+//   comparison (`==`, `!=`): non-associative, binds tighter than `&&`/`||`
+//   conjunction (`&&`):      right-associative, short-circuiting (`if a { b } else { false }`)
+//   disjunction (`||`):      right-associative, short-circuiting (`if a { true } else { b }`)
+// Pure sugar: `a == b` → `tree_eq a b`; `a != b` → `if (tree_eq a b) { false } else { true }`.
 const INFIX_DESUGAR: Record<string, (a: Expr, b: Expr) => Expr> = {
   "==": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: "@sugar:tree_eq" }, x: a }, x: b }),
+  "!=": (a, b) => ({
+    tag: "if",
+    cond: { tag: "app", f: { tag: "app", f: { tag: "var", name: "@sugar:tree_eq" }, x: a }, x: b },
+    thenBody: { tag: "var", name: "false" },
+    elseBody: { tag: "var", name: "true" },
+  }),
   "&&": (a, b) => ({ tag: "if", cond: a, thenBody: b, elseBody: { tag: "var", name: "false" } }),
   "||": (a, b) => ({ tag: "if", cond: a, thenBody: { tag: "var", name: "true" }, elseBody: b }),
 }
-const infixOpP: P<string> = alt<string>(
+const cmpOpP: P<string> = alt<string>(
   map(nl(punctP("==")), () => "=="),
-  map(nl(punctP("&&")), () => "&&"),
-  map(nl(punctP("||")), () => "||"),
+  map(nl(punctP("!=")), () => "!="),
 )
 
-// makeExpr: infix tier + arrow-suffix handler shared by expr and lineExpr.
+// makeExpr: infix tiers (`==`/`!=` > `&&` > `||`) + arrow-suffix handler shared by expr and lineExpr.
 const makeExpr = (appP: P<Expr>): P<Expr> => {
-  const operand: P<Expr> = (ts, i) => {
+  const cmpExpr: P<Expr> = (ts, i) => {
     const lhs = appP(ts, i)
     if (!lhs.ok) return lhs
-    const op = infixOpP(ts, lhs.pos)
+    const op = cmpOpP(ts, lhs.pos)
     if (!op.ok) return lhs
     const rhs = seq(skipNl, appP)(ts, op.pos)
     if (!rhs.ok) return rhs
-    const more = infixOpP(ts, rhs.pos)
-    if (more.ok) throw new Error(`parse: infix operators (==, &&, ||) are non-associative — parenthesize`)
+    const more = cmpOpP(ts, rhs.pos)
+    if (more.ok) throw new Error(`parse: comparison operators (==, !=) are non-associative — parenthesize`)
     return ok(attachSpan(INFIX_DESUGAR[op.v](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
   }
+  const andExpr: P<Expr> = (ts, i) => {
+    const lhs = cmpExpr(ts, i)
+    if (!lhs.ok) return lhs
+    const op = nl(punctP("&&"))(ts, lhs.pos)
+    if (!op.ok) return lhs
+    const rhs = seq(skipNl, andExpr)(ts, op.pos)
+    if (!rhs.ok) return rhs
+    return ok(attachSpan(INFIX_DESUGAR["&&"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
+  }
+  const orExpr: P<Expr> = (ts, i) => {
+    const lhs = andExpr(ts, i)
+    if (!lhs.ok) return lhs
+    const op = nl(punctP("||"))(ts, lhs.pos)
+    if (!op.ok) return lhs
+    const rhs = seq(skipNl, orExpr)(ts, op.pos)
+    if (!rhs.ok) return rhs
+    return ok(attachSpan(INFIX_DESUGAR["||"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
+  }
   const p: P<Expr> = (ts, i) => {
-    const lhs = operand(ts, i)
+    const lhs = orExpr(ts, i)
     if (!lhs.ok) return lhs
     const arr = arrowP(ts, lhs.pos)
     if (!arr.ok) return lhs
@@ -1108,17 +1130,43 @@ const topFieldP = makeFieldP(lazy(() => expr), true)
 // --- Braced member combinators (let/test/open/field inside { ... }) ---
 // Each parses one member + trailing SEMI, returning a RecMember.
 
+// Expand right-nested pair destructuring `(a, b, ...)` over temporary binding `tmp`.
+const expandPairDestruct = (names: string[], tmp: string, first: RecMember): RecMember[] => {
+  const out: RecMember[] = [first]
+  for (let k = 0; k < names.length; k++) {
+    if (names[k] === "_") continue
+    let cur: Expr = { tag: "var", name: tmp }
+    for (let j = 0; j < k; j++) cur = { tag: "proj", target: cur, field: "snd" }
+    if (k < names.length - 1) cur = { tag: "proj", target: cur, field: "fst" }
+    out.push({ tag: "let", name: names[k], type: null, body: cur })
+  }
+  return out
+}
+
+const tupleNamesP: P<string[]> = (ts, i) => {
+  const r = seq(nl(punctP("(")), skipNl, sepBy1(nl(idP), commaP), nl(punctP(")")))(ts, i)
+  if (!r.ok || r.v[2].length < 2) return err("expected tuple pattern '(a, b, ...)'", i)
+  return ok(r.v[2], r.pos)
+}
+
 // Braced `let` is the LEXICAL binding form (desugars to a lambda redex / a scoped
-// member); the parser recognizes the identifier `let` structurally. `:=` only —
-// the legacy `let x = e` spelling is gone (`=` is the equation form).
-const bracedLetP: P<RecMember> = map(
-  seq(idVarP("let"), nl(idP),
+// member); supports plain `let x [: T] := e` and right-nested pair destructuring
+// `let (a, b, ...) := e`.
+const bracedLetP: P<RecMember | RecMember[]> = (ts, i) => {
+  const kw = idVarP("let")(ts, i)
+  if (!kw.ok) return kw
+  const tup = seq(tupleNamesP, nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, kw.pos)
+  if (tup.ok) {
+    const tmp = `__tup_${i}`
+    return ok(expandPairDestruct(tup.v[0], tmp, { tag: "let", name: tmp, type: null, body: tup.v[3] }), tup.pos)
+  }
+  const plain = seq(nl(idP),
     optional(seq(nl(punctP(":")), skipNl, lazy(() => expr))),
-    nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP),
-  ([, name, ann, , , body]) => ({
-    tag: "let" as const, name, type: ann ? ann[2] : null, body,
-  }),
-)
+    nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, kw.pos)
+  if (!plain.ok) return plain
+  const [name, ann, , , body] = plain.v
+  return ok({ tag: "let" as const, name, type: ann ? ann[2] : null, body }, plain.pos)
+}
 
 // Shared post-parse checks for an equation's lhs. A bare-atom lhs is almost always
 // a typo for a `:=` declaration, and a `let`-headed equation is the retired legacy
@@ -1152,15 +1200,18 @@ const bracedOpenP: P<RecMember> = map(
   ([, , e]) => ({ tag: "open" as const, expr: e }),
 )
 
-// The arrow member `x <- e`: monadic bind inside a BLOCK. Desugars to
-// `eff_bind e ({x} -> rest-of-block)` — eff_bind resolves in the ambient
-// scope, like `prod` for match or `cond` for if. `let` keeps meaning naming;
-// the arrow declares sequencing intent, so effects-as-values stays intact
-// (no value-directed dispatch — the two pinned holes in effect_syntax_proto).
-const bracedBindP: P<RecMember> = map(
-  seq(idP, nl(punctP("<-")), skipNl, lazy(() => lineExpr), semiP),
-  ([name, , , e]) => ({ tag: "bind" as const, name, expr: e }),
-)
+// The arrow member `x <- e` or `(a, b, ...) <- e`: monadic bind inside a BLOCK.
+// Desugars to `eff_bind e ({x} -> rest-of-block)`.
+const bracedBindP: P<RecMember | RecMember[]> = (ts, i) => {
+  const tup = seq(tupleNamesP, nl(punctP("<-")), skipNl, lazy(() => lineExpr), semiP)(ts, i)
+  if (tup.ok) {
+    const tmp = `__tup_${i}`
+    return ok(expandPairDestruct(tup.v[0], tmp, { tag: "bind", name: tmp, expr: tup.v[3] }), tup.pos)
+  }
+  const plain = seq(idP, nl(punctP("<-")), skipNl, lazy(() => lineExpr), semiP)(ts, i)
+  if (!plain.ok) return plain
+  return ok({ tag: "bind" as const, name: plain.v[0], expr: plain.v[3] }, plain.pos)
+}
 
 // recValue field separator: ";" | "," | NEWLINE. recValues historically used
 // SEMI/newline; "," is also accepted so named-argument calls read naturally
@@ -1197,7 +1248,7 @@ const bracedPunP: P<RecMember> = (ts, i) => {
   return err("bare identifier is not a member (pun needs ';', ',', newline, or '}')", i)
 }
 
-const bracedMemberP: P<RecMember> = nl(alt<RecMember>(bracedLetP, bracedOpenP, bracedBindP, bracedFieldMemberP, bracedEquationP, bracedPunP))
+const bracedMemberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(bracedLetP, bracedOpenP, bracedBindP, bracedFieldMemberP, bracedEquationP, bracedPunP))
 
 // A lexical `let V := < Tag : T, … >` (possibly parameterized) also binds each
 // variant's constructor, as extra lets right after it: nullary `Tag := inj "Tag" t`,
@@ -1243,7 +1294,12 @@ const expandSumLetCtors = (members: RecMember[]): RecMember[] => {
 const unifiedBracedInner: P<Expr> = (ts, startPos) => {
   const membersR = many(bracedMemberP)(ts, startPos)
   if (!membersR.ok) return membersR
-  const members = expandSumLetCtors(membersR.v.slice())
+  const flatMembers: RecMember[] = []
+  for (const m of membersR.v) {
+    if (Array.isArray(m)) flatMembers.push(...m)
+    else flatMembers.push(m)
+  }
+  const members = expandSumLetCtors(flatMembers)
   let pos = membersR.pos
 
   // Field puns only make sense alongside a real `:=` field. In a field-less
@@ -1499,6 +1555,21 @@ function scanForBareEq(ts: Tok[], q: number): boolean {
   return false
 }
 
+function scanForBind(ts: Tok[], q: number): boolean {
+  let depth = 0
+  while (q < ts.length && ts[q].t !== "eof") {
+    if (ts[q].t === "punct") {
+      const v = (ts[q] as any).v
+      if (v === "(" || v === "call(" || v === "{") depth++
+      else if (v === ")" || v === "}") { if (depth === 0) return false; depth-- }
+      else if (depth === 0 && v === "<-") return true
+      else if (depth === 0 && v === ";") return false
+    }
+    q++
+  }
+  return false
+}
+
 // Peek at tokens after "{" to classify the braced content. Decision order:
 //   bare `lhs = rhs` member anywhere       → recValue (block carrying an equation/test)
 //   `_ :`                                  → recTypeOrBinder; any other `_ …` → binder
@@ -1514,8 +1585,8 @@ function classifyBracedContent(ts: Tok[], pos: number): "recValue" | "binder" | 
   while (ts[p].t === "nl") p++
   // `#name := v` — a face-marked field can only head a record value.
   if (ts[p].t === "punct" && (ts[p] as any).v === "#") return "recValue"
-  // `(K) := v` — a computed-key field likewise (`:=` after the balanced key).
-  if (ts[p].t === "punct" && (ts[p] as any).v === "(" && scanForFieldAssign(ts, p, false)) return "recValue"
+  // `(K) := v` or `(a, b) <- e` — computed-key field or destructuring bind.
+  if (ts[p].t === "punct" && (ts[p] as any).v === "(" && (scanForFieldAssign(ts, p, false) || scanForBind(ts, p))) return "recValue"
   if (ts[p].t === "id") {
     const name = (ts[p] as any).v as string
     p++
@@ -1527,9 +1598,9 @@ function classifyBracedContent(ts: Tok[], pos: number): "recValue" | "binder" | 
       return "binder"
     }
     if (ts[p].t === "punct" && ((ts[p] as any).v === "}" || (ts[p] as any).v === ",")) return "binder"
-    // `let x …` — a braced `let` member ({ let, x } binder commas and a lone
+    // `let x …` or `let (a, b) := …` — a braced `let` member ({ let, x } binder commas and a lone
     // `{let}` param are caught by the puncts above).
-    if (name === "let" && ts[p].t === "id") return "recValue"
+    if (name === "let" && (ts[p].t === "id" || (ts[p].t === "punct" && (ts[p] as any).v === "("))) return "recValue"
     if (ts[p].t === "punct" && (ts[p] as any).v === ":=") return "recValue"
     // `name <- e` — the arrow (bind) member opens a block body.
     if (ts[p].t === "punct" && (ts[p] as any).v === "<-") return "recValue"
