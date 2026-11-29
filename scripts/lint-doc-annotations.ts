@@ -1,7 +1,7 @@
 // Find doc annotations (`::`, never verified) in modules whose `:` annotations the
 // kernel would check, so a declaration that could be checked isn't left as a doc.
 //
-//   npx tsx scripts/lint-doc-annotations.ts [--all] [--only checked|raw|root]… [--strict] [--quiet] [files…]
+//   npx tsx scripts/lint-doc-annotations.ts [--all] [--only checked|bootstrap|raw|root]… [--strict] [--quiet] [files…]
 //
 // Default: every tracked `.disp` file outside archive/, warnings for checked modules
 // only, then a one-line count per load category; exits 0. `--strict` exits 1 when it
@@ -125,12 +125,12 @@ function main(argv: string[]): number {
     else if (a === "--quiet") quiet = true
     else if (a === "--only") {
       const c = argv[++i]
-      if (c !== "checked" && c !== "raw" && c !== "root") { console.error(`--only takes checked, raw or root (got ${c ?? "nothing"})`); return 2 }
+      if (c !== "checked" && c !== "bootstrap" && c !== "raw" && c !== "root") { console.error(`--only takes checked, bootstrap, raw or root (got ${c ?? "nothing"})`); return 2 }
       only.add(c)
     } else if (a.startsWith("--")) { console.error(`unknown option ${a}`); return 2 }
     else files.push(resolve(process.cwd(), a))
   }
-  const shown: Set<LoadCategory> = all ? new Set(["checked", "raw", "root"]) : only.size > 0 ? only : new Set(["checked"])
+  const shown: Set<LoadCategory> = all ? new Set(["checked", "bootstrap", "raw", "root"]) : only.size > 0 ? only : new Set(["checked"])
   const scanned = files.length > 0 ? files : listDispFiles(REPO_ROOT)
   let findings: Finding[]
   try {
@@ -143,7 +143,7 @@ function main(argv: string[]): number {
   for (const f of printed) console.log(format(f))
   if (!quiet) {
     const n = (c: LoadCategory) => findings.filter(f => f.load === c).length
-    console.log(`doc annotations: ${n("checked")} in checked modules, ${n("raw")} in raw modules, ${n("root")} in root files (${scanned.length} files)`)
+    console.log(`doc annotations: ${n("checked")} in checked modules, ${n("bootstrap")} in bootstrap modules, ${n("raw")} in raw modules, ${n("root")} in root files (${scanned.length} files)`)
   }
   return strict && printed.length > 0 ? 1 : 0
 }

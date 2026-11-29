@@ -19,7 +19,7 @@ function tree(files: Record<string, string>): string {
 }
 
 describe("classifyDispFiles", () => {
-  it("checked beats raw, raw-only is raw, never-used is root; comments and strings don't count", () => {
+  it("distinguishes checked, bootstrap (both raw and checked), raw-only, and root; comments and strings don't count", () => {
     const root = tree({
       "main.disp": [
         `open use "lib/a.disp"`,
@@ -42,7 +42,7 @@ describe("classifyDispFiles", () => {
       "dir with space/f g.disp": "root",
       "lib/a.disp": "checked",
       "lib/b.disp": "raw",
-      "lib/both.disp": "checked",
+      "lib/both.disp": "bootstrap",
       "lib/c.disp": "checked",
       "lib/d.disp": "root",
       "lib/e.disp": "root",
