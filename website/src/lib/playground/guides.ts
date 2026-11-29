@@ -2,15 +2,61 @@
 // instead of jumping: the binder copied down both sides of an S, a binder
 // knocking its variable off the tree, the argument K drops.
 
-import { LEAF, STEM, FORK, R_K, R_F, type Store } from './store.ts'
+import { LEAF, STEM, FORK, R_LEAF, R_STEM, R_K, R_S, R_F, R_BIND, type Store } from './store.ts'
 import type { Trace } from './trace.ts'
 import type { Guide } from './layout.ts'
+
+export const isBuildRule = (r: number) => r === R_LEAF || r === R_STEM
+
+/// The frame inside `[min(from,to), max(from,to))` where the real (non-build) reduction fired.
+export function firingFrame(trace: Trace, from: number, to: number): number {
+  const lo = Math.min(from, to)
+  const hi = Math.max(from, to)
+  for (let k = lo; k < hi; k++) {
+    if (!isBuildRule(trace.rules[k + 1])) return k
+  }
+  return lo
+}
+
+/// The path(s) in `trace.frames[frame]` that fired to reach `frame + 1`.
+export function firedPaths(trace: Trace, frame: number): number[][] {
+  const root = trace.frames[frame]
+  if (root === undefined) return []
+  const recorded = trace.stepPaths[frame + 1]
+  if (recorded && recorded.length) return recorded
+  if (trace.mode === 'parallel') return trace.readyPaths(root)
+  const p = trace.nextPath(root)
+  return p ? [p] : []
+}
+
+/// Canonical animation duration for a step between `from` and `to` (forward or backward).
+export function stepDuration(store: Store, trace: Trace, from: number, to: number, playing: boolean, baseMs = 210): number {
+  if (baseMs <= 0 || from === to) return 0
+  const k = firingFrame(trace, from, to)
+  const r = trace.rules[k + 1]
+  let knocks = false
+  if (r === R_BIND) {
+    const root = trace.frames[k]
+    for (const p of firedPaths(trace, k)) {
+      const bk = store.bindKind(trace.subterm(root, p))
+      if (bk === 'id' || bk === 'eta') {
+        knocks = true
+        break
+      }
+    }
+  }
+  if (!playing && r === R_F) return Math.max(baseMs, 560)
+  if (knocks || (!playing && r === R_K)) return Math.max(baseMs, 460)
+  if (r === R_BIND) return Math.max(baseMs, 340)
+  if (!playing && r === R_S) return Math.max(baseMs, 320)
+  return baseMs
+}
 
 /// The guide for going from `frame` to the next one.
 export function stepGuide(store: Store, trace: Trace, frame: number): Guide | undefined {
   const root = trace.frames[frame]
   if (root === undefined || frame >= trace.last) return undefined
-  const next = trace.mode === 'parallel' ? trace.readyPaths(root) : [trace.nextPath(root)]
+  const next = firedPaths(trace, frame)
   const guide: Guide = { origin: new Map(), sinks: [] }
   const move = (to: string, from: string) => {
     ;(guide.moves ??= new Map()).set(to, from)
