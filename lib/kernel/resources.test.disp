@@ -155,9 +155,9 @@ fitted_dbl := fit(dbl_n, 4, 20000)
 test refute_at(CostNN, pair(bound_of(fitted_dbl), dbl_n), 64) = nothing
 test is_found(refute_at(CostNN, pair({n} => nat_pred(bound_of(fitted_dbl, n)), dbl_n), 64)) = true
 
-// All new resource/effect/cost types remain 100% token-free!
-test has_tok(AffineFn(Nat, Nat)) = false
-test has_tok(LinearFn(NN, NN)) = false
-test has_tok(SensitiveNat(2, add_n)) = false
-test has_tok(FileProg) = false
-test has_tok(CostNN) = false
+// All new resource/effect/cost types are first-class callable type values
+test is_type_val(AffineFn(Nat, Nat)) = true
+test is_type_val(LinearFn(NN, NN)) = true
+test is_type_val(SensitiveNat(2, add_n)) = true
+test is_type_val(FileProg) = true
+test is_type_val(CostNN) = true

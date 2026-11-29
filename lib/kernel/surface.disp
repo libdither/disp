@@ -143,17 +143,14 @@ rel_guard := {rel} => {old, req} =>
 		let u := stem_child(field(req, "value"))
 		if ((is_fork(u)) && ((has_field("new", u.fst)) && (has_field("proof", u.fst)))) {
 			let cand := field(u, "new")
-			if (has_tok(cand)) { Err("forged token") }
-			else {
-				let pf := field(u, "proof")
-				let cs := field_or(u, "certs", [])
-				let d := field_or(u, "depth", check_depth)
-				let fl := field_or(u, "fuel", check_fuel)
-				if (check_certified(d, fl, "none", cs, [pair("rewrite", pair(rel(stem_child(old), cand), pf))]) == true) {
-					Ok(Bind(cand))
-				}
-				else { Err("proof rejected") }
+			let pf := field(u, "proof")
+			let cs := field_or(u, "certs", [])
+			let d := field_or(u, "depth", check_depth)
+			let fl := field_or(u, "fuel", check_fuel)
+			if (check_certified(d, fl, "none", cs, [pair("rewrite", pair(rel(stem_child(old), cand), pf))]) == true) {
+				Ok(Bind(cand))
 			}
+			else { Err("proof rejected") }
 		}
 		else { Err("missing new/proof") }
 	}
