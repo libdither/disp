@@ -52,9 +52,9 @@ export const ANIM_CASES: AnimCase[] = [
     note: 'Hover K to see the dropped arg dimmed in dashed red and the kept payload ringed green; click K or Next to drop.',
     build: (s) => {
       const one = nat(s, 1)
-      const two = nat(s, 2)
+      const three = nat(s, 3)
       const k1 = s.fork(s.leaf, one)
-      return { root: s.app(k1, two) }
+      return { root: s.app(k1, three) }
     },
   },
   {
@@ -205,6 +205,16 @@ export const ANIM_CASES: AnimCase[] = [
     note: 'The binder splits down both arms of S, then knocks off each x via eta.',
     build: (s) => ({
       root: s.lam('x', s.app(s.app(s.variable('f'), s.variable('x')), s.app(s.variable('g'), s.variable('x')))),
+    }),
+  },
+  {
+    id: 'bind-eta-after',
+    group: 'Binders',
+    title: 'Shorten S(K(p), I) → p',
+    badge: 'η·S',
+    note: 'S(K(p), I) shortens to p: K’s leaf falls left, I falls right, and p settles cleanly into place.',
+    build: (s) => ({
+      root: s.split(s.heldK(s.variable('p')), s.atom('I')),
     }),
   },
   {

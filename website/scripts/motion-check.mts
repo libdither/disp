@@ -109,6 +109,8 @@ interface StepPaths {
   cams: Cam[]
   /// what a binder knocks off, from the knock until it is gone: world positions, and the trunk's place
   falls: { key: string; f: Fall; x: number[]; y: number[]; trunk: number }[]
+  /// true when a higher canopy child descends to become the new root (ground stays fixed while child descends)
+  rootDescends: boolean
 }
 /// one step sampled the way TreeCanvas draws it, in screen coordinates
 function sampleStep(tr: Trace, stops: number[], i: number, reach: Scene['reach']): StepPaths {
@@ -119,7 +121,8 @@ function sampleStep(tr: Trace, stops: number[], i: number, reach: Scene['reach']
   const settled = reachCam(VIEW, prev)!
   const tw = planTween(prev, next, Float64Array.from(prev.nodes, (n) => n.x), Float64Array.from(prev.nodes, (n) => n.y), true)
   const target = reachCam(VIEW, next)!
-  const pin = pinAt(target, settled, next)!
+  const pin = pinAt(target, settled, next, prev, tw)!
+  const rootDescends = tw.root >= 0 && Math.abs(tw.fromY[tw.root] - next.nodes[tw.root].y) > 0.5
   const curX = Float64Array.from(tw.fromX)
   const curY = Float64Array.from(tw.fromY)
   const out: StepPaths = {
@@ -127,6 +130,7 @@ function sampleStep(tr: Trace, stops: number[], i: number, reach: Scene['reach']
     ghosts: tw.ghosts.map((g) => ({ x: [], y: [], hit: g.hit >= 0, key: g.n.key })),
     cams: [],
     falls: [],
+    rootDescends,
   }
   {
     const kx = Float64Array.from(tw.fromX)
@@ -219,8 +223,11 @@ for (const reel of reels) {
     const p = sampleStep(tr, stops, i, reach)
     const root = p.nodes.findIndex((n) => n.key === 'r0')
     for (const [k, cam] of p.cams.entries()) {
-      const at = { x: p.nodes[root].x[k], y: p.nodes[root].y[k], k: cam.k }
-      trunk ??= at
+      // When the root node itself descended from the canopy, check that the ground line (y = 0) and landing trunk stay put
+      const at = p.rootDescends
+        ? { x: k === SAMPLES ? p.nodes[root].x[k] : (trunk?.x ?? p.nodes[root].x[SAMPLES]), y: cam.y, k: cam.k }
+        : { x: p.nodes[root].x[k], y: p.nodes[root].y[k], k: cam.k }
+      trunk ??= { x: p.nodes[root].x[SAMPLES], y: p.nodes[root].y[SAMPLES], k: cam.k }
       if (Math.abs(at.x - trunk.x) > 0.5 || Math.abs(at.y - trunk.y) > 0.5) {
         rules.trunkMoves++
         problems.push(`step ${i}: the trunk moves to (${at.x.toFixed(1)}, ${at.y.toFixed(1)}) from (${trunk.x.toFixed(1)}, ${trunk.y.toFixed(1)})`)
