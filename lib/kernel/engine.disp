@@ -47,6 +47,7 @@ rec log2 :: {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else if (is_zero(nat_p
 rec nat_add : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
 rec nat_mul : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { zero } else { nat_add(b, nat_mul(nat_pred(a), b)) }
 rec nat_dist : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else if (is_zero(b)) { a } else { nat_dist(nat_pred(a), nat_pred(b)) }
+rec nat_sub : {a : Nat, b : Nat} -> Nat :=> if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { nat_sub(nat_pred(a), nat_pred(b)) }
 nat_max : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { b } else { a }
 rec size_levels :: {k : Nat} -> List(List(Tree)) :=> if (is_zero(k)) { [[t]] } else { let ls := size_levels(nat_pred(k)); cons(next_level(ls), ls) }
 /// trees of at most log2(n) / 2 + 1 nodes, smallest first

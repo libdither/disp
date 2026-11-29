@@ -8,6 +8,7 @@
 //   4. Grammar productions
 
 import { type Span, attachSpan, spanOf } from "./core/ir.js"
+import { sugarVarName } from "./elab/vocab.js"
 
 // ───────────────────────────── 1. Tokens ─────────────────────────────────
 
@@ -35,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "==", "&&", "||", "=>", "->", "<-", "→", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", ":=>", ":=", "::", "==", "&&", "||", "|", "=>", "->", "<-", "→", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -1735,7 +1736,212 @@ const recordItems = (name: string, ann: Expr | null | undefined, doc: boolean, l
   return [ctor, ...names.map((_, k) => accessor(k))]
 }
 
-const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, topFieldP, headFieldP, equationItem))
+// `data NAME[(P1 [: T1], ...)] := [|] C1[(f1 : T1, ...)] | C2(...)` — algebraic
+// data declaration. Desugars through the scope vocabulary (`ADT`, `Implicit`,
+// `pair`, `tree_eq`, `pair_fst`, `pair_snd`) into:
+//   - `NAME`: an `ADT` type (or type constructor `{P1, ...} => ADT(...)`) carrying
+//     pre-proved covering cases with zero `derive_cases` overhead;
+//   - `Ck`: each constructor building `pair("Ck", payload)` (exact `match`/`if let`
+//     layout), annotated with its checked type;
+//   - `NAME_elim`: a checked eliminator dispatching on constructor tags.
+type DataField = { name: string; type: Expr }
+type DataVariant = { ctor: string; fields: DataField[] }
+
+const rewriteSelfType = (e: Expr, typeName: string, paramNames: string[], selfName: string): Expr => {
+  const args: Expr[] = []
+  let head: Expr = e
+  while (head.tag === "app") { args.unshift(head.x); head = head.f }
+  if (
+    head.tag === "var" && head.name === typeName &&
+    args.length === paramNames.length &&
+    args.every((a, k) => a.tag === "var" && a.name === paramNames[k])
+  ) {
+    return { tag: "var", name: selfName }
+  }
+  switch (e.tag) {
+    case "app":
+      return { tag: "app", f: rewriteSelfType(e.f, typeName, paramNames, selfName), x: rewriteSelfType(e.x, typeName, paramNames, selfName) }
+    case "binder":
+      return {
+        ...e,
+        params: e.params.map(p => ({ ...p, type: p.type ? rewriteSelfType(p.type, typeName, paramNames, selfName) : null })),
+        body: rewriteSelfType(e.body, typeName, paramNames, selfName),
+      }
+    case "ann":
+      return { ...e, expr: rewriteSelfType(e.expr, typeName, paramNames, selfName), type: rewriteSelfType(e.type, typeName, paramNames, selfName) }
+    case "proj":
+      return { tag: "proj", target: rewriteSelfType(e.target, typeName, paramNames, selfName), field: e.field }
+    default:
+      return e
+  }
+}
+
+const dataItems = (
+  name: string,
+  paramNames: string[],
+  variants: DataVariant[],
+  line: number | undefined,
+  endLine: number | undefined,
+): RecMember[] => {
+  const v = (n: string): Expr => ({ tag: "var", name: n })
+  const sv = (n: Parameters<typeof sugarVarName>[0]): Expr => ({ tag: "var", name: sugarVarName(n) })
+  const app1 = (f: Expr, x: Expr): Expr => ({ tag: "app", f, x })
+  const app2 = (f: Expr, a: Expr, b: Expr): Expr => app1(app1(f, a), b)
+  const pairE = (a: Expr, b: Expr): Expr => app2(sv("pair"), a, b)
+  const leafE: Expr = { tag: "leaf" }
+  const listE = (xs: Expr[]): Expr => xs.reduceRight<Expr>((acc, h) => pairE(h, acc), leafE)
+  const strE = (s: string): Expr => ({ tag: "str", value: s })
+  const wrapImplicit = (names: string[], body: Expr): Expr =>
+    names.reduceRight<Expr>((acc, p) =>
+      app1(sv("Implicit"), { tag: "binder", fat: true, params: [{ name: p, type: null }], body: acc }), body)
+
+  const selfName = paramNames.length === 0 ? name : `__self_${name}`
+  const retTy: Expr = paramNames.reduce<Expr>((acc, p) => app1(acc, v(p)), v(name))
+
+  const ctorList: Expr = listE(
+    variants.map(vr =>
+      pairE(strE(vr.ctor), listE(vr.fields.map(f => rewriteSelfType(f.type, name, paramNames, selfName))))),
+  )
+  const adtExpr = app1(sv("ADT"), { tag: "binder", fat: true, params: [{ name: selfName, type: null }], body: ctorList })
+  const typeVal: Expr = paramNames.length === 0
+    ? adtExpr
+    : { tag: "binder", fat: true, params: paramNames.map(p => ({ name: p, type: null })), body: adtExpr }
+
+  const items: RecMember[] = [{ tag: "field", name, type: null, value: typeVal, line, endLine }]
+
+  for (const vr of variants) {
+    let payload: Expr
+    if (vr.fields.length === 0) payload = leafE
+    else if (vr.fields.length === 1) payload = v(vr.fields[0].name)
+    else payload = vr.fields.slice(0, -1).reduceRight<Expr>((rest, f) => pairE(v(f.name), rest), v(vr.fields[vr.fields.length - 1].name))
+    const tagged = pairE(strE(vr.ctor), payload)
+    const ctorVal: Expr = vr.fields.length === 0
+      ? tagged
+      : { tag: "binder", fat: true, params: vr.fields.map(f => ({ name: f.name, type: null })), body: tagged }
+    const innerTy: Expr = vr.fields.length === 0
+      ? retTy
+      : { tag: "binder", fat: false, params: vr.fields.map(f => ({ name: f.name, type: f.type })), body: retTy }
+    const ctorTy = wrapImplicit(paramNames, innerTy)
+    items.push({ tag: "field", name: vr.ctor, type: ctorTy, value: ctorVal, line, endLine })
+  }
+
+  // Eliminator `NAME_elim(x, on_C1, ..., on_Cm)`
+  const rVar = `__R_${name}`
+  const xVar = "__x"
+  const handlerNames = variants.map(vr => `on_${vr.ctor}`)
+  const callHandler = (vr: DataVariant, hName: string): Expr => {
+    const snd = app1(sv("pair_snd"), v(xVar))
+    if (vr.fields.length === 0) return v(hName)
+    if (vr.fields.length === 1) return app1(v(hName), snd)
+    let cur: Expr = snd
+    let call: Expr = v(hName)
+    for (let k = 0; k < vr.fields.length; k++) {
+      const arg = k < vr.fields.length - 1 ? app1(sv("pair_fst"), cur) : cur
+      call = app1(call, arg)
+      if (k < vr.fields.length - 1) cur = app1(sv("pair_snd"), cur)
+    }
+    return call
+  }
+  let elimBody = callHandler(variants[variants.length - 1], handlerNames[variants.length - 1])
+  for (let k = variants.length - 2; k >= 0; k--) {
+    const cond = app2(sv("tree_eq"), app1(sv("pair_fst"), v(xVar)), strE(variants[k].ctor))
+    elimBody = { tag: "if", cond, thenBody: callHandler(variants[k], handlerNames[k]), elseBody: elimBody }
+  }
+  const elimVal: Expr = {
+    tag: "binder",
+    fat: true,
+    params: [{ name: xVar, type: null }, ...handlerNames.map(n => ({ name: n, type: null }))],
+    body: elimBody,
+  }
+  const handlerTypes: { name: string; type: Expr }[] = variants.map((vr, k) => ({
+    name: handlerNames[k],
+    type: vr.fields.length === 0
+      ? v(rVar)
+      : { tag: "binder", fat: false, params: vr.fields.map(f => ({ name: f.name, type: f.type })), body: v(rVar) },
+  }))
+  const elimInnerTy: Expr = {
+    tag: "binder",
+    fat: false,
+    params: [{ name: xVar, type: retTy }, ...handlerTypes],
+    body: v(rVar),
+  }
+  const elimTy = wrapImplicit([...paramNames, rVar], elimInnerTy)
+  items.push({ tag: "field", name: `${name}_elim`, type: elimTy, value: elimVal, line, endLine })
+  return items
+}
+
+const dataParamP: P<string> = (ts, i) => {
+  const id = nl(idP)(ts, i)
+  if (!id.ok) return id
+  const ann = optional(seq(nl(punctP(":")), skipNl, lazy(() => expr)))(ts, id.pos)
+  return ok(id.v, ann.ok && ann.v ? ann.pos : id.pos)
+}
+
+const dataFieldP = (idx: number): P<DataField> => (ts, i) => {
+  const named = seq(nl(idP), nl(punctP(":")), skipNl, lazy(() => expr))(ts, i)
+  if (named.ok) return ok({ name: named.v[0], type: named.v[3] }, named.pos)
+  const posOnly = nl(lazy(() => expr))(ts, i)
+  if (!posOnly.ok) return posOnly
+  return ok({ name: `_${idx}`, type: posOnly.v }, posOnly.pos)
+}
+
+const dataVariantP: P<DataVariant> = (ts, i) => {
+  const ctor = nl(idP)(ts, i)
+  if (!ctor.ok) return ctor
+  let pos = ctor.pos
+  const fields: DataField[] = []
+  const open = punctP("call(")(ts, pos)
+  if (open.ok) {
+    pos = skipNl(ts, open.pos).pos
+    const close0 = punctP(")")(ts, pos)
+    if (close0.ok) {
+      pos = close0.pos
+    } else {
+      let idx = 0
+      while (true) {
+        const f = dataFieldP(idx++)(ts, pos)
+        if (!f.ok) return f
+        fields.push(f.v)
+        pos = f.pos
+        const sep = commaP(ts, pos)
+        if (!sep.ok) break
+        pos = sep.pos
+      }
+      const close = nl(punctP(")"))(ts, pos)
+      if (!close.ok) return close
+      pos = close.pos
+    }
+  }
+  return ok({ ctor: ctor.v, fields }, pos)
+}
+
+const dataItemP: P<RecMember[]> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "data")) return err("expected 'data'", i)
+  const nameR = idP(ts, i + 1)
+  if (!nameR.ok) return err("expected data type name", i)
+  let pos = nameR.pos
+  let paramNames: string[] = []
+  const openP = punctP("call(")(ts, pos)
+  if (openP.ok) {
+    const ps = seq(skipNl, sepBy1(dataParamP, commaP), nl(punctP(")")))(ts, openP.pos)
+    if (!ps.ok) return ps
+    paramNames = ps.v[1]
+    pos = ps.pos
+  }
+  const eq = seq(nl(punctP(":=")), skipNl)(ts, pos)
+  if (!eq.ok) return err("expected ':=' in data declaration", i)
+  pos = eq.pos
+  const leadBar = optional(seq(punctP("|"), skipNl))(ts, pos)
+  if (leadBar.ok && leadBar.v) pos = leadBar.pos
+  const vars = sepBy1(dataVariantP, seq(skipNl, punctP("|"), skipNl))(ts, pos)
+  if (!vars.ok) return vars
+  const ctors = vars.v.map(v => v.ctor)
+  const dup = ctors.find((c, k) => ctors.indexOf(c) !== k)
+  if (dup) throw new Error(`parse: line ${tokLine(ts, i)}: duplicate constructor '${dup}' in data '${nameR.v}'`)
+  return ok(dataItems(nameR.v, paramNames, vars.v, tokLine(ts, i), endTokLine(ts, vars.pos)), vars.pos)
+}
+
+const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, dataItemP, topFieldP, headFieldP, equationItem))
 
 // Parse source into items.
 export function parseItems(src: string, sourcePath?: string): RecMember[] {

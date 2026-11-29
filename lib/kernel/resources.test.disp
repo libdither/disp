@@ -161,3 +161,61 @@ test is_type_val(LinearFn(NN, NN)) = true
 test is_type_val(SensitiveNat(2, add_n)) = true
 test is_type_val(FileProg) = true
 test is_type_val(CostNN) = true
+
+// ================================================================ 6. Higher-order `assume` for resource/sensitivity/bounded/cost/implicit
+// 6a. Higher-order `usage_asm`: propagates min/max usage grades of callbacks
+test accepts(AffineFn(Nat, Nat) -> AffineFn(Nat, Nat), {g, x} => g(x)) = true
+test accepts(LinearFn(Nat, Nat) -> LinearFn(Nat, Nat), {g, x} => g(x)) = true
+test accepts(LinearFn(Nat, Nat) -> LinearFn(Nat, Nat), {g} => g) = true
+test accepts(AffineFn(Nat, Nat) -> LinearFn(Nat, Nat), {g, x} => g(x)) = false
+test accepts(GradedFn(2, Nat, Nat) -> AffineFn(Nat, Nat), {g, x} => g(x)) = false
+test accepts(GradedFn(2, Nat, Nat) -> GradedFn(2, Nat, Nat), {g, x} => g(x)) = true
+test accepts(GradedFn(2, Nat, Nat) -> GradedFn(4, Nat, Nat), {g, x} => add_as(g(x), g(x))) = true
+test accepts(GradedFn(2, Nat, Nat) -> GradedFn(3, Nat, Nat), {g, x} => add_as(g(x), g(x))) = false
+test accepts(GradedFn(0, Nat, Nat) -> GradedFn(0, Nat, Nat), {g, x} => g(x)) = true
+// Reversed argument order (`x` introduced before `g`) also enforces usage grades!
+test accepts(AffineFn(Nat, GradedFn(2, Nat, Nat) -> Nat), {x, g} => g(x)) = false
+test accepts(GradedFn(2, Nat, GradedFn(2, Nat, Nat) -> Nat), {x, g} => g(x)) = true
+test accepts(LinearFn(Nat, AffineFn(Nat, Nat) -> Nat), {x, g} => g(x)) = false
+test accepts(LinearFn(Nat, LinearFn(Nat, Nat) -> Nat), {x, g} => g(x)) = true
+
+// 6b. Higher-order `sens_asm`: multiplies Lipschitz sensitivity grades on callbacks
+Sens2 := SensitiveNat(2, add_n)
+Sens3 := SensitiveNat(3, add_n)
+Sens5 := SensitiveNat(5, add_n)
+Sens6 := SensitiveNat(6, add_n)
+test accepts(Sens2 -> Sens3 -> Sens6, {f, g, x} => f(g(x))) = true
+test accepts(Sens2 -> Sens3 -> Sens5, {f, g, x} => f(g(x))) = false
+test accepts(Sens2 -> SensitiveNat(4, add_n), {g, x} => add_n(g(x), g(x))) = true
+test accepts(Sens2 -> Sens3, {g, x} => add_n(g(x), g(x))) = false
+test accepts(Sens2 -> Sens3, {g} => g) = true
+test accepts(Sens3 -> Sens2, {g} => g) = false
+test accepts(Sens2 -> SensitiveNat(0, add_n), {g, _x} => g(3)) = true
+test accepts(Sens2 -> SensitiveNat(0, add_n), {g, _x} => g(false)) = false
+
+// 6c. Higher-order `bounded_pi_asm`: debits callee step bound from caller's active cap
+Bnd20 := Bounded(Nat, Nat, {_x} => 20)
+Bnd50 := Bounded(Nat, Nat, {_x} => 50)
+Bnd10 := Bounded(Nat, Nat, {_x} => 10)
+test accepts(Bnd20 -> Bnd20, {g} => g) = true
+test accepts(Bnd20 -> Bnd50, {g, x} => g(x)) = true
+test accepts(Bnd20 -> Bnd10, {g, x} => g(x)) = false
+test accepts(Bnd20 -> Bnd50, {g, x} => g(g(g(x)))) = false
+test accepts(Bnd20 -> Bounded(Nat, Nat, {_x} => 100), {g, x} => g(g(x))) = true
+
+// 6d. Higher-order `cost_asm`: preserves dependent `bounded_t(A, B, w.fst)` on `w.snd`
+test accepts(CostNN -> CostNN, {w} => w) = true
+test accepts(CostNN -> CostNN, {w} => pair(w.fst, w.snd)) = true
+
+// 6e. Higher-order `erased_asm` (`Implicit`): rank-2 polymorphic callbacks
+PolyId := Implicit({A} => A -> A)
+PolyChoose := Implicit({A} => A -> A -> A)
+PolyHead := Implicit({A} => List(A) -> A)
+test accepts(PolyId -> PolyId, {g} => g) = true
+test accepts(PolyId -> Pair(Nat, Bool), {g} => pair(g(3), g(true))) = true
+test accepts(PolyId -> Nat -> Nat, {g, x} => g(x)) = true
+test accepts(PolyId -> Forall({X} => X -> X), {g, _X, x} => g(x)) = true
+test accepts(PolyChoose -> Nat -> Nat -> Nat, {g, x, y} => g(x, y)) = true
+test accepts(PolyHead -> List(Nat) -> Nat, {g, xs} => g(xs)) = true
+test accepts(PolyId -> Nat -> Bool, {g, x} => g(x)) = false
+test refute_at(PolyId -> Nat -> Nat, {g, x} => g(x), 64) = nothing

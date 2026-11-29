@@ -117,3 +117,189 @@ export function printValue<H>(session: Session<H>, root: H, opts: PrintValueOpti
   }
   return go(root, true)
 }
+
+/// Human-readable formatter for kernel `why(T, v)` diagnostics (decodes string
+/// reasons, `Fault`/`Err` pairs, universe levels, equality mismatches, and
+/// boxed symbolic `Val` handles like `arg#0` / `f(x)` instead of raw `t(...)`).
+export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptions = {}): string {
+  const classify = session.classify?.bind(session)
+  if (!classify) return `<handle ${String(root)}>`
+  let budget = opts.budget ?? 80
+
+  const decodeNat = (h: H): number | null => {
+    let n = 0, cur = h
+    for (;;) {
+      const c = classify(cur)
+      if (c.tag === "leaf") return n
+      if (c.tag !== "fork" || classify(c.left).tag !== "leaf") return null
+      n++
+      cur = c.right
+      if (n > 100_000) return null
+    }
+  }
+  const decodeString = (h: H): string | null => {
+    const codes: number[] = []
+    let cur = h
+    for (;;) {
+      const c = classify(cur)
+      if (c.tag === "leaf") break
+      if (c.tag !== "fork") return null
+      const code = decodeNat(c.left)
+      if (code === null || code < 32 || code > 0x10ffff) return null
+      codes.push(code)
+      cur = c.right
+      if (codes.length > 4096) return null
+    }
+    return codes.length > 0 ? String.fromCodePoint(...codes) : null
+  }
+  const isLeaf = (h: H): boolean => classify(h).tag === "leaf"
+  const isStemLeaf = (h: H): boolean => {
+    const c = classify(h)
+    return c.tag === "stem" && isLeaf(c.child)
+  }
+  const symKind = (h: H): { kind: string; payload: H } | null => {
+    const c = classify(h)
+    if (c.tag !== "fork") return null
+    const lc = classify(c.left)
+    if (lc.tag !== "fork" || !isLeaf(lc.left)) return null
+    const kind = decodeString(lc.right)
+    return kind !== null ? { kind, payload: c.right } : null
+  }
+  const isBoxedRoot = (h: H): boolean => {
+    if (symKind(h) !== null) return true
+    const c = classify(h)
+    return c.tag === "fork" && isStemLeaf(c.left) && classify(c.right).tag === "fork"
+  }
+
+  // Format an unboxed raw Disp tree (`Conc` payload or concrete value).
+  const fmtRaw = (h: H, depth = 0): string => {
+    if (budget-- <= 0 || depth > 10) return "…"
+    const c = classify(h)
+    if (c.tag === "leaf") return "0"
+    const s = decodeString(h)
+    if (s !== null) return JSON.stringify(s)
+    const n = decodeNat(h)
+    if (n !== null) return String(n)
+    if (c.tag === "stem") {
+      if (isLeaf(c.child)) return "false"
+      return `t(${fmtRaw(c.child, depth + 1)})`
+    }
+    return `pair(${fmtRaw(c.left, depth + 1)}, ${fmtRaw(c.right, depth + 1)})`
+  }
+
+  // Format a `Val`-boxed symbolic tree (`Conc(x)=t(x)`, `StemV(c)=pair(t,c)`,
+  // `ForkV(l,r)=pair(t(t),pair(l,r))`, `Sym(k,v)=pair(pair(t,k),v)`).
+  const fmtBoxed = (h: H, depth = 0): string => {
+    if (budget-- <= 0 || depth > 10) return "…"
+    const c = classify(h)
+    if (c.tag === "stem") return fmtRaw(c.child, depth + 1)
+    if (c.tag === "leaf") return "0"
+    const sym = symKind(h)
+    if (sym !== null) {
+      if (sym.kind === "U") {
+        const pc = classify(sym.payload)
+        if (pc.tag === "fork") {
+          const pfx = decodeString(pc.left)
+          const idx = decodeNat(pc.right)
+          if (pfx !== null && idx !== null) return `${pfx}#${idx}`
+          if (pfx === "p") {
+            const inner = classify(pc.right)
+            if (inner.tag === "fork") return `sub(${fmtBoxed(inner.left, depth + 1)})`
+          }
+        }
+        return `var(${fmtRaw(sym.payload, depth + 1)})`
+      }
+      if (sym.kind === "C") {
+        const args: H[] = []
+        let cur: H = h
+        for (;;) {
+          const cs = symKind(cur)
+          if (!cs || cs.kind !== "C") break
+          const pc = classify(cs.payload)
+          if (pc.tag !== "fork") break
+          args.unshift(pc.right)
+          cur = pc.left
+          if (args.length > 16) break
+        }
+        const fnStr = fmtBoxed(cur, depth + 1)
+        const head = fnStr.length > 24 ? "<fn>" : fnStr
+        return `${head}(${args.map(a => fmtBoxed(a, depth + 1)).join(", ")})`
+      }
+      return `${sym.kind}(${fmtRaw(sym.payload, depth + 1)})`
+    }
+    if (isLeaf(c.left)) return `t(${fmtBoxed(c.right, depth + 1)})`
+    if (isStemLeaf(c.left)) {
+      const rc = classify(c.right)
+      if (rc.tag === "fork") {
+        if (isStemLeaf(rc.left)) return `succ(${fmtBoxed(rc.right, depth + 1)})`
+        return `pair(${fmtBoxed(rc.left, depth + 1)}, ${fmtBoxed(rc.right, depth + 1)})`
+      }
+    }
+    return fmtRaw(h, depth)
+  }
+
+  const fmtVal = (h: H): string => isBoxedRoot(h) ? fmtBoxed(h, 0) : fmtRaw(h, 0)
+
+  // 1. Plain string reason (e.g. "Non-decreasing recursive call", "Usage limit exceeded")
+  const plain = decodeString(root)
+  if (plain !== null) return plain
+
+  const rc = classify(root)
+  if (rc.tag === "fork") {
+    const tag = decodeString(rc.left)
+    if (tag === "Err") {
+      const msg = decodeString(rc.right)
+      return msg !== null ? msg : `error: ${fmtVal(rc.right)}`
+    }
+    if (tag === "Fault") {
+      const fStr = decodeString(rc.right)
+      if (fStr !== null) return fStr
+      const fc = classify(rc.right)
+      if (fc.tag === "fork") {
+        const sub = decodeString(fc.left)
+        if (sub === "Not abstract") return `value does not match abstract type ${fmtVal(fc.right)}`
+        if (sub === "Not a type") return `expected a type, got ${fmtVal(fc.right)}`
+        if (sub === "Unknown constructor") return `unknown constructor ${fmtVal(fc.right)}`
+        if (sub === "Usage exceeded") {
+          const n = decodeNat(fc.right)
+          return n !== null ? `usage limit exceeded (used ${n})` : `usage limit exceeded`
+        }
+        if (sub === "Linear resource unused") {
+          const n = decodeNat(fc.right)
+          return n !== null ? `linear resource unused (used ${n})` : `linear resource unused`
+        }
+        if (sub === "Effect postcondition failed") return `effect postcondition failed in state ${fmtVal(fc.right)}`
+        if (sub === "Universe level too high") {
+          const uc = classify(fc.right)
+          if (uc.tag === "fork") {
+            const got = decodeNat(uc.left), exp = decodeNat(uc.right)
+            if (got !== null && exp !== null) return `universe level too high (got Type_${got}, expected <= Type_${exp})`
+          }
+          return `universe level too high`
+        }
+        if (sub === "Not equal" || sub === "Quotient violation") {
+          const ec = classify(fc.right)
+          if (ec.tag === "fork") {
+            const prefix = sub === "Not equal" ? "not equal" : "quotient violation"
+            return `${prefix}: ${fmtVal(ec.left)} != ${fmtVal(ec.right)}`
+          }
+        }
+        if (sub === "Value mismatch") {
+          const vc = classify(fc.right)
+          if (vc.tag === "fork") return `value mismatch: got ${fmtVal(vc.left)}, expected ${fmtVal(vc.right)}`
+        }
+        if (sub === "Sensitivity violated") {
+          const sc = classify(fc.right)
+          if (sc.tag === "fork") return `sensitivity violated on inputs (${fmtVal(sc.left)}, ${fmtVal(sc.right)})`
+        }
+        // Effect error `pair(effectTag, errMsg)`
+        if (sub !== null) {
+          const em = decodeString(fc.right)
+          if (em !== null) return `${sub} error: ${em}`
+        }
+      }
+      return `value rejected: ${fmtVal(rc.right)}`
+    }
+  }
+  return printValue(session, root, { ...opts, budget: opts.budget ?? 120 })
+}

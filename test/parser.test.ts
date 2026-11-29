@@ -1122,3 +1122,28 @@ describe("keyword-first braced bodies", () => {
     expect(parseExpr(`{ x := t }`)).toEqual(recValue([{ name: "x", type: null, value: leaf }]))
   })
 })
+
+describe("first-class data declarations", () => {
+  it("parses simple enums, recursive ADTs, multi-line variants, and parameterized ADTs", () => {
+    const color = parseItems(`data Color := Red | Green | Blue`)
+    expect(color.map(m => (m as any).name)).toEqual(["Color", "Red", "Green", "Blue", "Color_elim"])
+
+    const exprItems = parseItems(`data Expr :=
+      | Lit(n : Nat)
+      | Add(lhs : Expr, rhs : Expr)`)
+    expect(exprItems.map(m => (m as any).name)).toEqual(["Expr", "Lit", "Add", "Expr_elim"])
+
+    const opt = parseItems(`data Option(A : Type) := None | Some(val : A)`)
+    expect(opt.map(m => (m as any).name)).toEqual(["Option", "None", "Some", "Option_elim"])
+
+    const tree = parseItems(`data BinTree(A : Type) := Tip | Branch(BinTree(A), A, BinTree(A))`)
+    expect(tree.map(m => (m as any).name)).toEqual(["BinTree", "Tip", "Branch", "BinTree_elim"])
+  })
+
+  it("rejects duplicate constructor names and keeps `data` usable as an ordinary identifier", () => {
+    expect(() => parseItems(`data Dup := A | A`)).toThrow(/duplicate constructor 'A'/)
+    const plain = parseItems(`data := 42`)
+    expect(plain.length).toBe(1)
+    expect((plain[0] as any).name).toBe("data")
+  })
+})
