@@ -8,31 +8,14 @@ Claim : Type := Tree -> Tree -> Bool
 Lens : Type := Pair(Tree -> Tree, Tree -> Tree -> Tree)
 CallChallenge : Type := Pair(Tree, Tree)
 
-let length_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("length_t", pair(List(Tree) -> Nat, length))
-])
-let stream_honest_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("items_filter", pair(AnyItemCoalg(Tree, Tree) -> (Tree -> Bool) -> ItemCoalg(Tree, Tree), Items.filter)),
-	pair("items_bounded", pair(ItemCoalg(Tree, Tree) -> Nat -> ItemCoalg(Budget(Tree), Tree), Items.bounded)),
-	pair("items_verdict", pair(PartialFn(ItemCoalg(Budget(Tree), Tree), Verdict), Items.verdict))
-])
-let stream_over_cert := certify(check_depth, check_fuel, "all", [length_cert], [
-	pair("stopping_list", pair(List(Tree) -> AnyStoppingOf(List(Tree), Tree), Stopping.from_list)),
-	pair("stopping_filter", pair(AnyStoppingOf(List(Tree), Tree) -> (Tree -> Bool) -> StoppingOf(List(Tree), Tree), Stopping.filter)),
-	pair("stopping_settle", pair(StoppingOf(List(Tree), Tree) -> ItemCoalg(Budget(List(Tree)), Tree), Stopping.settle)),
-	pair("items_verdict_l", pair(PartialFn(ItemCoalg(Budget(List(Tree)), Tree), Verdict), Items.verdict))
-])
-let verdict_lems := certify(check_depth, check_fuel, "all", [], [
-	pair("is_refuted", pair(Verdict -> Bool, Verdict.is_refuted)),
-	pair("counterexample", pair(Verdict -> Option(Tree), Verdict.counterexample))
-])
-honest_cert := certify(check_depth, check_fuel, "all", [stream_honest_cert], [
-	pair("Claim.honest", pair(PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))), CMod.honest))
-])
-over_cert := certify(check_depth, check_fuel, "all", [stream_over_cert], [
-	pair("Claim.over", pair(PartialFn(Claim, PartialFn(Tree, PartialFn(List(Tree), Verdict))), CMod.over))
-])
-let check_module := check_with(check_depth, check_fuel, "fix", [stream_honest_cert, honest_cert, verdict_lems])
+let items_filter_as := as(AnyItemCoalg(Tree, Tree) -> (Tree -> Bool) -> ItemCoalg(Tree, Tree), Items.filter)
+let items_bounded_as := as(ItemCoalg(Tree, Tree) -> Nat -> ItemCoalg(Budget(Tree), Tree), Items.bounded)
+let items_verdict_as := as(PartialFn(ItemCoalg(Budget(Tree), Tree), Verdict), Items.verdict)
+let stopping_list_as := as(List(Tree) -> AnyStoppingOf(List(Tree), Tree), Stopping.from_list)
+let stopping_filter_as := as(AnyStoppingOf(List(Tree), Tree) -> (Tree -> Bool) -> StoppingOf(List(Tree), Tree), Stopping.filter)
+let stopping_settle_as := as(StoppingOf(List(Tree), Tree) -> ItemCoalg(Budget(List(Tree)), Tree), Stopping.settle)
+let items_verdict_l_as := as(PartialFn(ItemCoalg(Budget(List(Tree)), Tree), Verdict), Items.verdict)
+let counterexample_as := as(Verdict -> Option(Tree), Verdict.counterexample)
 
 // Lenses & call challenges (all structurally total)
 Lens.new : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := CMod.lens
@@ -47,19 +30,21 @@ CallChallenge.on_result : CallChallenge -> Tree := {c} => c.snd
 
 Claim.implies : Claim -> Claim -> Lens -> CallChallenge -> Bool := CMod.implies
 
-// Bounded honest checking & finite-challenge checking (verified independently above)
-Claim.honest := CMod.honest
-Claim.over := CMod.over
-honest_verified : The(Bool, true) := is_cert(honest_cert)
-over_verified : The(Bool, true) := is_cert(over_cert)
+// Bounded honest checking & finite-challenge checking (directly typed with `as`, zero certs)
+Claim.honest : PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))) := {source, claim, w, budget} =>
+	items_verdict_as(items_bounded_as(items_filter_as(source, {c} => not(claim(w, c))), budget))
+let honest_as := as(PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))), Claim.honest)
+
+Claim.over : PartialFn(Claim, PartialFn(Tree, PartialFn(List(Tree), Verdict))) := {claim, w, challenges} =>
+	items_verdict_l_as(stopping_settle_as(stopping_filter_as(stopping_list_as(challenges), {c} => not(claim(w, c)))))
 
 // Counterexample-guided search returning `Pair(Option(Tree), List(Tree))` (`Some(cand)` or `None`)
 rec Claim.cegis : AnyItemCoalg(Tree, Tree) -> Claim -> List(Tree) -> List(Tree) -> Nat -> Pair(Option(Tree), List(Tree)) := {source, claim, pool, kept, budget} =>
 	if (pool.is_nil) { pair(None, kept) }
 	else if (not(List.all(kept, {c} => claim(pool.head, c)))) { Claim.cegis(source, claim, pool.tail, kept, budget) }
 	else {
-		let v := CMod.honest(source, claim, pool.head, budget)
-		let ce := Verdict.counterexample(v)
+		let v := honest_as(source, claim, pool.head, budget)
+		let ce := counterexample_as(v)
 		if (ce.fst == "Some") { Claim.cegis(source, claim, pool.tail, cons(ce.snd, kept), budget) }
 		else { pair(Some(pool.head), kept) }
 	}

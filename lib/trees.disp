@@ -2,16 +2,38 @@
 open use "kernel/prelude.disp"
 let TMod := use raw "core/trees.disp" {}
 
-let tree_lems := certify(check_depth, check_fuel, "all", [], [
-	pair("rev_ll", pair(List(List(Tree)) -> List(List(Tree)), reverse)),
-	pair("zip_ll", pair(List(List(Tree)) -> List(List(Tree)) -> List(Pair(List(Tree), List(Tree))), zip)),
-	pair("concat_t", pair(List(List(Tree)) -> List(Tree), concat)),
-	pair("cross_t", pair(List(Tree) -> List(Tree) -> (Tree -> Tree -> Tree) -> List(Tree), cross)),
-	pair("append_t", pair(List(Tree) -> List(Tree) -> List(Tree), append))
-])
-let check_module := check_with(check_depth, check_fuel, "all", [tree_lems])
+let rev_ll := as(List(List(Tree)) -> List(List(Tree)), reverse)
+let zip_ll := as(List(List(Tree)) -> List(List(Tree)) -> List(Pair(List(Tree), List(Tree))), zip)
+let concat_t := as(List(List(Tree)) -> List(Tree), concat)
+let append_t := as(List(Tree) -> List(Tree) -> List(Tree), append)
+let rec map_stems : List(Tree) -> List(Tree) := {xs} => if (xs.is_nil) { [] } else { cons(t(xs.head), map_stems(xs.tail)) }
+let map_stems_as := as(List(Tree) -> List(Tree), map_stems)
+let rec pair_with : Tree -> List(Tree) -> List(Tree) := {a, ys} =>
+	if (ys.is_nil) { [] } else { cons(pair(a, ys.head), pair_with(a, ys.tail)) }
+let pair_with_as := as(Tree -> List(Tree) -> List(Tree), pair_with)
+let rec cross_pair : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
+	if (xs.is_nil) { [] } else { append_t(pair_with_as(xs.head, ys), cross_pair(xs.tail, ys)) }
+let cross_pair_as := as(List(Tree) -> List(Tree) -> List(Tree), cross_pair)
+let rec map_pairs : List(Pair(List(Tree), List(Tree))) -> List(List(Tree)) := {xs} =>
+	if (xs.is_nil) { [] } else { cons(cross_pair_as(xs.head.fst, xs.head.snd), map_pairs(xs.tail)) }
+let map_pairs_as := as(List(Pair(List(Tree), List(Tree))) -> List(List(Tree)), map_pairs)
 
 Trees.is_bool : Tree -> Bool := TMod.Bool
-Trees.next_level : List(List(Tree)) -> List(Tree) := TMod.next_level
-Trees.step : Pair(List(List(Tree)), List(Tree)) -> Pair(Tree, Pair(List(List(Tree)), List(Tree))) := TMod.trees_step
+Trees.next_level : List(List(Tree)) -> List(Tree) := {levels} => {
+	let stems := map_stems_as(levels.head)
+	let splits := zip_ll(rev_ll(levels), levels.tail)
+	let forks := concat_t(map_pairs_as(splits))
+	append_t(stems, forks)
+}
+let next_lvl_as := as(List(List(Tree)) -> List(Tree), Trees.next_level)
+Trees.step : Pair(List(List(Tree)), List(Tree)) -> Pair(Tree, Pair(List(List(Tree)), List(Tree))) := {state} => {
+	let levels := state.fst
+	let pending := state.snd
+	if (pending.is_nil) {
+		let grown := next_lvl_as(levels)
+		pair(grown.head, pair(cons(grown, levels), grown.tail))
+	} else {
+		pair(pending.head, pair(levels, pending.tail))
+	}
+}
 Trees.all : Tree := TMod.Trees

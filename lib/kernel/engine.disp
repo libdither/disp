@@ -314,6 +314,8 @@ try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
 }
 refute_pred_fuel := 500
 fast_data_fuel := 1000
+check_fuel := 15000
+check_depth := 4
 
 // `meta = pair(cap, pair(depth, pair(sure, pair(unbox, pair(rec_ctx, pair(arg_tys, ext))))))`; `cap = t` means uncapped
 ev_cap :: Eval -> Tree := {E} => E.meta.fst
@@ -326,7 +328,8 @@ ev_ext :: Eval -> Tree := {E} => E.meta.snd.snd.snd.snd.snd.snd
 ev_set_meta :: {E : Eval, m : Tree} -> Eval :=>
 	ev(E.on_s, E.on_k, E.resolve, m, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
 ev_set_cap :: {E : Eval, c : Tree} -> Eval :=> ev_set_meta(E, pair(c, E.meta.snd))
-ev_deeper :: {E : Eval} -> Eval :=> ev_set_meta(E, pair(ev_cap(E), pair(nat_pred(ev_depth(E)), E.meta.snd.snd)))
+ev_set_depth :: {E : Eval, d : Nat} -> Eval :=> ev_set_meta(E, pair(ev_cap(E), pair(d, E.meta.snd.snd)))
+ev_deeper :: {E : Eval} -> Eval :=> ev_set_depth(E, nat_pred(ev_depth(E)))
 ev_set_sure :: {E : Eval, s : Bool} -> Eval :=> ev_set_meta(E, pair(ev_cap(E), pair(ev_depth(E), pair(s, E.meta.snd.snd.snd))))
 ev_set_unbox :: {E : Eval, u : Tree} -> Eval :=> ev_set_meta(E, pair(ev_cap(E), pair(ev_depth(E), pair(ev_sure(E), pair(u, E.meta.snd.snd.snd.snd)))))
 ev_set_rec :: {E : Eval, rc : Tree} -> Eval :=> ev_set_meta(E, pair(ev_cap(E), pair(ev_depth(E), pair(ev_sure(E), pair(ev_unbox(E), pair(rc, E.meta.snd.snd.snd.snd.snd))))))
@@ -791,7 +794,7 @@ with_quot_sym :: {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
 	}
 }
 
-// ---------------------------------------------------------------- termination & recursion (`with_rec`, `with_lemma`)
+// ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
 /// Strict concrete subtree check in `Val`: descends ONLY through real stem/fork constructors, never into `Sym`
 rec raw_is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
 	if (needle == hay) { true }
@@ -903,28 +906,11 @@ with_rec :: {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Ev
 		E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
 }
 
-rec stack_has_sym :: {E : Eval, st : List(Tree)} -> Bool :=>
-	if (st.is_nil) { false }
-	else {
-		let fr := st.head
-		let has_here :=
-			if (fr.fst == "S") { (not(is_conc(deep_resolve(E, fr.snd.fst)))) || (not(is_conc(deep_resolve(E, fr.snd.snd)))) }
-			else { not(is_conc(deep_resolve(E, fr.snd))) }
-		if (has_here) { true } else { stack_has_sym(E, st.tail) }
-	}
-
-with_lemma :: {lem_fn : Tree, T : Tree, E : Eval} -> Eval :=> {
-	let lem_v := v_conc(lem_fn)
-	let T_v := v_conc(T)
-	ev_add_fn(lem_v, {prev} => {self, fuel, next, f, x, stack, k} =>
-		if ((f == lem_v) && ((not(ev_sure(self))) && ((not(is_conc(deep_resolve(self, x)))) || ((is_fix_fn(lem_fn)) && (stack_has_sym(self, stack)))))) {
-			let u_l := v_unk(pair("lem", lem_v))
-			let E1 := self.kit.as_type(T_v).snd(u_l, "None", self)
-			if (E1.on_tok == self.on_tok) { prev(self, fuel, next, f, x, stack, k) }
-			else { run_ev(E1, fuel, next, machine_run(u_l, x, stack), k) }
-		}
-		else { prev(self, fuel, next, f, x, stack, k) }, E)
-}
+/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
+/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.
+as_apply := {x, p} => p.snd(x)
+v_as_apply := v_conc(as_apply)
+as : {T : Tree, f : Tree} -> Tree :=> t(t(as_apply), t(t, pair(T, f)))
 
 // ---------------------------------------------------------------- base evaluator (`E_base`)
 /// O(1) concrete fast-path: two unequal `Conc` values immediately return `"False"` without walking
@@ -981,7 +967,7 @@ rec wall_check :: {self : Eval, next : Nat, v : Tree} -> Tree :=>
 	}
 	else { "Ok" }
 
-mk_base_s_step :: {drv : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
+mk_base_s_step :: {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
 	let c := v_child(v_fst(f))
 	let b := v_snd(f)
 	if (v_k_shaped(c)) {
@@ -1014,6 +1000,46 @@ mk_base_s_step :: {drv : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} =>
 				if (not(wc == "Ok")) { wc }
 				else { deliver_ev(self, fuel, next, v_call(f, x), stack, k) }
 			}
+		}
+	}
+	else if ((c == v_as_apply) && (v_k_shaped(b))) {
+		let p_v := v_snd(b)
+		let T_v := v_fst(p_v)
+		let fn_v := v_snd(p_v)
+		if ((not(is_check)) || (ev_sure(self))) {
+			run_ev(self, fuel, next, machine_run(fn_v, x, stack), k)
+		}
+		else {
+			let run_abs := {E_ok, fl_ok, nx_ok} => {
+				let u := v_unk(pair("as", fn_v))
+				let E1 := self.kit.as_type(T_v).snd(u, "None", E_ok)
+				if (E1.on_tok == E_ok.on_tok) { run_ev(E_ok, fl_ok, nx_ok, machine_run(fn_v, x, stack), k) }
+				else { run_ev(E1, fl_ok, nx_ok, machine_run(u, x, stack), k) }
+			}
+			let check_fb := {E_in, fl_in, nx_in} => {
+				let E_sub :=
+					if ((is_conc(T_v)) && (is_conc(fn_v))) { ev_set_depth(ev_set_rec(ev_set_cap(E_in, t), "None"), check_depth) }
+					else { ev_set_rec(ev_set_cap(E_in, t), "None") }
+				if (is_leaf(ev_ext(E_in))) {
+					and_then(E_in.kit.as_type(T_v).fst(E_sub, fl_in, nx_in, fn_v, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+						run_abs(E_in, fl1, nx_in))
+				}
+				else {
+					E_in.kit.as_type(T_v).fst(E_sub, fl_in, nx_in, fn_v, {E1, fl1, nx1, _ok} =>
+						run_abs(ev_set_ext(E_in, ev_ext(E1)), fl1, nx1))
+				}
+			}
+			let in_rec := (is_fork(ev_rec_ctx(self))) && (ev_rec_ctx(self).fst == fn_v)
+			if ((not(in_rec)) && ((is_conc(T_v)) && (is_conc(fn_v)))) {
+				let T_raw := conc_val(T_v)
+				let fn_raw := conc_val(fn_v)
+				if ((is_fork(T_raw)) && ((T_raw.fst == t(drv)) && (k_shaped(T_raw.snd)))) {
+					if (T_raw(fn_raw)) { run_abs(self, fuel, next) }
+					else { check_fb(self, fuel, next) }
+				}
+				else { check_fb(self, fuel, next) }
+			}
+			else { check_fb(self, fuel, next) }
 		}
 	}
 	else if ((v_is_fix_fn(f)) && ((is_v_sym(x)) && ((is_leaf(ev_cap(self))) && ((is_v_unk(x)) || ((is_v_call(x)) || (is_found(lookup(ev_arg_tys(self), x)))))))) {
@@ -1128,8 +1154,6 @@ as_type_with :: {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
 	}
 	else { pair(pred_check(drv, T_v), pred_assume(drv, T_v)) }
 
-check_fuel := 15000
-check_depth := 4
 base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
 
 mk_check_kit :: {drv : Tree} -> Kit :=> {
@@ -1139,7 +1163,7 @@ mk_check_kit :: {drv : Tree} -> Kit :=> {
 	mk_kit{
 		run := run_ev,
 		res := res_val,
-		base_s := mk_base_s_step(drv),
+		base_s := mk_base_s_step(drv, true),
 		base_k := base_k_step,
 		base_tok := base_tok_step,
 		base_tri := mk_base_tri_tok_step(d_stem),
@@ -1244,7 +1268,7 @@ refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=
 refute_kit :: {n : Nat} -> Kit :=> mk_kit{
 	run := refute_run,
 	res := res_val,
-	base_s := mk_base_s_step(drive_type),
+	base_s := mk_base_s_step(drive_type, false),
 	base_k := base_k_step,
 	base_tok := base_tok_step,
 	base_tri := mk_base_tri_tok_step(drive_stem),

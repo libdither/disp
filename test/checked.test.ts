@@ -67,12 +67,14 @@ describe("kernel check_module rejections", () => {
       .toThrow(/failing entry: dup \(/)
   }, 120000)
 
-  it("a verified fix definition is promoted as a lemma for later exports; an unannotated one is not", () => {
+  it("as(T, f) abstracts verified helpers at call sites and rejects lying ascriptions", () => {
     const dbl = `rec dbl : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }`
-    const quad = `quad : Nat -> Nat := {n} => dbl(dbl(n))`
-    expect(load(`${dbl}\n${quad}`)).not.toThrow()
-    const unchecked = `rec dbl := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }`
-    expect(load(`${unchecked}\n${quad}`)).toThrow(/failing entry: quad \(/)
+    const quadAs = `quad : Nat -> Nat := {n} => as(Nat -> Nat, dbl)(as(Nat -> Nat, dbl)(n))`
+    expect(load(`${dbl}\n${quadAs}`)).not.toThrow()
+    const quadRaw = `quad : Nat -> Nat := {n} => dbl(dbl(n))`
+    expect(load(`${dbl}\n${quadRaw}`)).toThrow(/failing entry: quad \(/)
+    const badAs = `bad : Nat -> Nat := {n} => as(Nat -> Nat, {m} => pair(m, m))(n)`
+    expect(load(badAs)).toThrow(/failing entry: bad \(/)
   }, 120000)
 
   it("inductive equations load while false or non-inductive equations are rejected", () => {

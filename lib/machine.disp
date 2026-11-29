@@ -1,11 +1,7 @@
 // Checked small-step tree-calculus machine (`Machine`, `MFrame`).
-// Uses the exact canonical trees from `lib/core/machine.disp` so the native `m_advance`
-// fast path fires automatically on `Machine.advance`.
 open use "kernel/prelude.disp"
 open use "option.disp"
 open use raw "core/machine.disp" {}
-
-let check_module := check_with(check_depth, check_fuel, "all", [])
 
 // Exact dependent machine & frame shapes
 MFrame : Type := Sigma(Tree, {tag} => if ((tag == "To") || (tag == "Res")) { Tree } else { Pair(Tree, Tree) })
@@ -13,16 +9,85 @@ RunPayload : Type := Pair(Pair(Tree, Tree), List(MFrame))
 RunMachine : Type := Pair(Tree, RunPayload)
 Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { RunPayload })
 
-// Core stepping chain checked first (minimizes `with_lemma` stack depth)
+// Core stepping chain using `as(...)` at recursive helper boundaries (zero certs)
 Machine.k_shaped : Tree -> Bool := k_shaped
-Machine.deliver : Tree -> List(MFrame) -> Machine := m_deliver
-Machine.settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := m_settle_by
-Machine.settle : PartialFn(Machine, Machine) := m_settle
-Machine.rule : RunMachine -> Machine := m_rule
-Machine.step : PartialFn(Machine, Machine) := m_step
-Machine.advance : Machine -> Nat -> Machine := m_advance
+let k_sh := as(Tree -> Bool, Machine.k_shaped)
 
-// Constructors & accessors (checked after the stepping loop so accessors unfold cleanly inside it)
+rec Machine.deliver : Tree -> List(MFrame) -> Machine := {v, stack} =>
+	if (stack.is_nil) { machine_done(v) }
+	else {
+		let fr := stack.head
+		let rest := stack.tail
+		if (fr.fst == "To") { machine_run(v, fr.snd, rest) }
+		else if (fr.fst == "Res") { machine_run(fr.snd, v, rest) }
+		else {
+			let b := fr.snd.fst
+			let x := fr.snd.snd
+			if (k_sh(v)) { Machine.deliver(v.snd, rest) }
+			else if (k_sh(b)) { machine_run(v, b.snd, rest) }
+			else { machine_run(b, x, cons(fr_res(v), rest)) }
+		}
+	}
+let deliver_as := as(Tree -> List(MFrame) -> Machine, Machine.deliver)
+
+rec Machine.settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := {held, m} =>
+	if (m_finished(m)) { m }
+	else {
+		let f := m.m_fn
+		let x := m.m_arg
+		let stack := m.m_stack
+		if (held(f, x)) { machine_held(f, x, stack) }
+		else if (is_leaf(f)) { Machine.settle_by(held, deliver_as(t(x), stack)) }
+		else if (is_stem(f)) { Machine.settle_by(held, deliver_as(t(stem_child(f), x), stack)) }
+		else { m }
+	}
+rec Machine.settle : PartialFn(Machine, Machine) := {m} =>
+	if (m_finished(m)) { m }
+	else {
+		let f := m.m_fn
+		let x := m.m_arg
+		let stack := m.m_stack
+		if (is_leaf(f)) { Machine.settle(deliver_as(t(x), stack)) }
+		else if (is_stem(f)) { Machine.settle(deliver_as(t(stem_child(f), x), stack)) }
+		else { m }
+	}
+let settle_as := as(PartialFn(Machine, Machine), Machine.settle)
+
+Machine.rule : RunMachine -> Machine := {s} => {
+	let f := s.m_fn
+	let x := s.m_arg
+	let stack := s.m_stack
+	let a := f.fst
+	let b := f.snd
+	if (is_leaf(a)) { deliver_as(b, stack) }
+	else if (is_stem(a)) {
+		let c := stem_child(a)
+		if (k_sh(c)) {
+			let v := c.snd
+			if (k_sh(v)) { deliver_as(v.snd, stack) }
+			else if (k_sh(b)) { machine_run(v, b.snd, stack) }
+			else { machine_run(b, x, cons(fr_res(v), stack)) }
+		}
+		else { machine_run(c, x, cons(fr_s(b, x), stack)) }
+	}
+	else {
+		if (is_leaf(x)) { deliver_as(a.fst, stack) }
+		else if (is_stem(x)) { machine_run(a.snd, stem_child(x), stack) }
+		else { machine_run(b, x.fst, cons(fr_to(x.snd), stack)) }
+	}
+}
+let rule_as := as(RunMachine -> Machine, Machine.rule)
+
+Machine.step : PartialFn(Machine, Machine) := {m} => {
+	let s := settle_as(m)
+	if (m_finished(s)) { s } else { rule_as(s) }
+}
+let step_as := as(PartialFn(Machine, Machine), Machine.step)
+
+rec Machine.advance : Machine -> Nat -> Machine := {m, steps} =>
+	if (is_zero(steps)) { m } else if (m_finished(m)) { m } else { Machine.advance(step_as(m), nat_pred(steps)) }
+
+// Constructors & accessors
 Machine.start : Tree -> Tree -> Machine := m_start
 Machine.is_finished : Machine -> Bool := m_finished
 Machine.unwrap_result : Machine -> Tree := m_result
@@ -38,17 +103,3 @@ Machine.stack : RunMachine -> List(MFrame) := m_stack
 MFrame.to : Tree -> MFrame := fr_to
 MFrame.res : Tree -> MFrame := fr_res
 MFrame.s : Tree -> Tree -> MFrame := fr_s
-
-// Cross-module certificate for downstream libraries (`lib/growth.disp`, `lib/stream.disp`)
-machine_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("Machine.k_shaped", pair(Tree -> Bool, k_shaped)),
-	pair("Machine.deliver", pair(Tree -> List(MFrame) -> Machine, m_deliver)),
-	pair("Machine.settle_by", pair(PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)), m_settle_by)),
-	pair("Machine.settle", pair(PartialFn(Machine, Machine), m_settle)),
-	pair("Machine.rule", pair(RunMachine -> Machine, m_rule)),
-	pair("Machine.step", pair(PartialFn(Machine, Machine), m_step)),
-	pair("Machine.advance", pair(Machine -> Nat -> Machine, m_advance)),
-	pair("Machine.start", pair(Tree -> Tree -> Machine, m_start)),
-	pair("Machine.is_finished", pair(Machine -> Bool, m_finished)),
-	pair("Machine.unwrap_result", pair(Machine -> Tree, m_result))
-])

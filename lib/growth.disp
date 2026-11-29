@@ -3,89 +3,93 @@
 open use "std.disp"
 open use "machine.disp"
 
-let machine_lems := cert_pick(machine_cert, ["Machine.start", "Machine.is_finished", "Machine.advance"])
-let rec all_some_nat := {xs} =>
+let rec all_some_nat : List(Option(Nat)) -> Option(List(Nat)) := {xs} =>
 	if (xs.is_nil) { Some([]) }
 	else if (xs.head.fst == "Some") {
 		let rest := all_some_nat(xs.tail)
 		if (rest.fst == "Some") { Some(cons(xs.head.snd, rest.snd)) } else { None }
 	} else { None }
 
-let helper_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("nat_le", pair(Nat -> Nat -> Bool, nat_le)),
-	pair("nat_lt", pair(Nat -> Nat -> Bool, nat_lt)),
-	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
-	pair("nat_chk_sub", pair(Nat -> Nat -> Option(Nat), Nat.checked_sub)),
-	pair("append_n", pair(List(Nat) -> List(Nat) -> List(Nat), List.append)),
-	pair("length_n", pair(List(Nat) -> Nat, List.len)),
-	pair("all_n", pair(List(Nat) -> (Nat -> Bool) -> Bool, List.all)),
-	pair("all_some_nat", pair(List(Option(Nat)) -> Option(List(Nat)), all_some_nat))
-])
-let map_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("map_n", pair(List(Nat) -> (Nat -> Option(Nat)) -> List(Option(Nat)), List.map))
-])
-let check_module := check_with(check_depth, check_fuel, "all", [machine_lems, helper_cert, map_cert])
+let m_start_as := as(Tree -> Tree -> Machine, Machine.start)
+let m_fin_as := as(Machine -> Bool, Machine.is_finished)
+let m_adv_as := as(Machine -> Nat -> Machine, Machine.advance)
+let nat_le_as := as(Nat -> Nat -> Bool, nat_le)
+let nat_lt_as := as(Nat -> Nat -> Bool, nat_lt)
+let nat_add_as := as(Nat -> Nat -> Nat, Nat.add)
+let nat_chk_sub_as := as(Nat -> Nat -> Option(Nat), Nat.checked_sub)
+let len_n_as := as(List(Nat) -> Nat, List.len)
+let map_n_as := as(List(Nat) -> (Nat -> Option(Nat)) -> List(Option(Nat)), List.map)
+let all_some_as := as(List(Option(Nat)) -> Option(List(Nat)), all_some_nat)
 
 // Step counting returning `Option(Nat)` (`Some(n)` when finished within `cap`, `None` on timeout)
 rec count_steps : Machine -> Nat -> Nat -> Option(Nat) := {m, n, cap} =>
-	if (Machine.is_finished(m)) { Some(n) }
+	if (m_fin_as(m)) { Some(n) }
 	else if (is_zero(cap)) { None }
-	else { count_steps(Machine.advance(m, 1), succ(n), nat_pred(cap)) }
+	else { count_steps(m_adv_as(m, 1), succ(n), nat_pred(cap)) }
+let count_steps_as := as(Machine -> Nat -> Nat -> Option(Nat), count_steps)
 
 steps_of : Tree -> Tree -> Nat -> Option(Nat) := {f, x, cap} =>
-	count_steps(Machine.start(f, x), zero, cap)
+	count_steps_as(m_start_as(f, x), zero, cap)
+let steps_of_as := as(Tree -> Tree -> Nat -> Option(Nat), steps_of)
 
 // Sizes 1..k (readable O(k^2) spec, guarded for O(k) rewrite in `lib/growth.opt.disp`)
 let rec sizes_upto_spec := {k} =>
 	if (is_zero(k)) { [] } else { List.append(sizes_upto_spec(nat_pred(k)), [k]) }
 guard(fn_equiv_guard(Nat)) sizes_upto : Nat -> List(Nat) := sizes_upto_spec
+let sizes_upto_as := as(Nat -> List(Nat), sizes_upto)
 
 curve : Tree -> Nat -> Nat -> List(Option(Nat)) := {f, k, cap} =>
-	sizes_upto(k).map({n} => steps_of(f, n, cap))
+	map_n_as(sizes_upto_as(k), {n} => steps_of_as(f, n, cap))
+let curve_as := as(Tree -> Nat -> Nat -> List(Option(Nat)), curve)
 
 // Finite differences via `Nat.checked_sub`: returns `None` if the curve dips
 rec diffs : List(Nat) -> Option(List(Nat)) := {xs} =>
 	if (xs.is_nil || xs.tail.is_nil) { Some([]) }
 	else {
-		let d := Nat.checked_sub(xs.tail.head, xs.head)
+		let d := nat_chk_sub_as(xs.tail.head, xs.head)
 		if (d.fst == "Some") {
 			let rest := diffs(xs.tail)
 			if (rest.fst == "Some") { Some(cons(d.snd, rest.snd)) } else { None }
 		} else { None }
 	}
+let diffs_as := as(List(Nat) -> Option(List(Nat)), diffs)
 
 guard(fn_equiv_guard(List(Nat))) all_zero : List(Nat) -> Bool := {xs} => List.all(xs, is_zero)
+let all_zero_as := as(List(Nat) -> Bool, all_zero)
 
 // Newton polynomial coefficients until a difference row is all zero (`Option(List(Nat))`)
 rec newton : PartialFn(List(Nat), Option(List(Nat))) := {xs} =>
 	if (xs.is_nil) { None }
-	else if (all_zero(xs)) { Some([]) }
+	else if (all_zero_as(xs)) { Some([]) }
 	else if (xs.tail.is_nil) { None }
 	else {
-		let ds := diffs(xs)
+		let ds := diffs_as(xs)
 		if (ds.fst == "Some") {
 			let rest := newton(ds.snd)
 			if (rest.fst == "Some") { Some(cons(xs.head, rest.snd)) } else { None }
 		} else { None }
 	}
+let newton_as := as(PartialFn(List(Nat), Option(List(Nat))), newton)
 
-guard(fn_equiv_guard(List(Nat))) degree : List(Nat) -> Nat := {coeffs} => nat_pred(List.len(coeffs))
+guard(fn_equiv_guard(List(Nat))) degree : List(Nat) -> Nat := {coeffs} => if (coeffs.is_nil) { zero } else { List.len(coeffs.tail) }
 
 rec newton_step : List(Nat) -> List(Nat) := {row} =>
 	if (row.is_nil || row.tail.is_nil) { row }
-	else { cons(Nat.add(row.head, row.tail.head), newton_step(row.tail)) }
+	else { cons(nat_add_as(row.head, row.tail.head), newton_step(row.tail)) }
+let newton_step_as := as(List(Nat) -> List(Nat), newton_step)
 
 rec newton_at : List(Nat) -> Nat -> Nat := {row, n} =>
 	if (is_zero(n)) { if (row.is_nil) { zero } else { row.head } }
-	else { newton_at(newton_step(row), nat_pred(n)) }
+	else { newton_at(newton_step_as(row), nat_pred(n)) }
+let newton_at_as := as(List(Nat) -> Nat -> Nat, newton_at)
 
 fit : PartialFn(Tree, PartialFn(Nat, PartialFn(Nat, Option(List(Nat))))) := {f, k, cap} => {
-	let samples := all_some_nat(curve(f, k, cap))
-	if (samples.fst == "Some") { newton(samples.snd) } else { None }
+	let samples := all_some_as(curve_as(f, k, cap))
+	if (samples.fst == "Some") { newton_as(samples.snd) } else { None }
 }
 
-bound_of : List(Nat) -> Nat -> Nat := {coeffs, n} => newton_at(coeffs, nat_pred(n))
+bound_of : List(Nat) -> Nat -> Nat := {coeffs, n} => newton_at_as(coeffs, nat_pred(n))
 
 cheaper : List(Nat) -> List(Nat) -> Bool := {a, b} =>
-	if (not(List.len(a) == List.len(b))) { nat_lt(List.len(a), List.len(b)) }
-	else { nat_le(newton_at(a, 64), newton_at(b, 64)) }
+	if (not(len_n_as(a) == len_n_as(b))) { nat_lt_as(len_n_as(a), len_n_as(b)) }
+	else { nat_le_as(newton_at_as(a, 64), newton_at_as(b, 64)) }

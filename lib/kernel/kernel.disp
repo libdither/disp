@@ -1,6 +1,6 @@
-// Disp evaluator-map kernel barrel & public entrypoints (`why`, `accepts`, `certify`, `refute_at`).
+// Disp evaluator-map kernel barrel & public entrypoints (`why`, `accepts`, `check_all`, `refute_at`).
 // Implementation is modularized across:
-//   - `engine.disp`        : case derivation, layered `Eval` machine, assumption combinators, callable `mk_type`
+//   - `engine.disp`        : case derivation, layered `Eval` machine, assumption combinators, `as`, callable `mk_type`
 //   - `formers.disp`       : composable type formers & stratified cumulative universes (`universe_t`)
 //   - `resources.disp`     : `meta.ext`-based affine/linear/graded/sensitivity/effect/cost formers
 //   - `stream_refute.disp` : stream-backed refutation (`refute_stream`, `refute_verdict`, finite types)
@@ -14,80 +14,40 @@ open use raw "resources.disp" {}
 open use raw "stream_refute.disp" {}
 
 // ================================================================ ENTRYPOINTS
-/// Private checker accepting kernel-verified `lemmas` (no `has_tok` scan needed: `Val`-boxing seals all inputs!)
-let why_trusted := {depth, fuel, lemmas, T, v} => {
-	let E_base := ev_set_meta(E_check_base, pair(ev_cap(E_check_base), pair(depth, E_check_base.meta.snd.snd)))
-	let E0 := reduce({l, acc} => with_lemma(l.fst, l.snd, acc), E_base, lemmas)
+why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
+	let E0 :=
+		if ((depth == check_depth) && (fuel == check_fuel)) { E_check_base }
+		else { ev_set_depth(E_check_base, depth) }
 	let r := check_of(T)(E0, fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
 	if (is_yes(r)) { yes } else { r }
 }
+why :: {T : Tree, v : Tree} -> Tree :=> why_at(check_depth, check_fuel, T, v)
+accepts :: {T : Tree, v : Tree} -> Bool :=>
+	if (is_type_val(T)) { T(v) } else { why(T, v) == yes }
 
-/// Certified lemma bundles (minted by `certify` inside `kernel.disp` via private `cert_sig`)
-let cert_sig := "CertBundle"
-let mk_cert := {named_lemmas} => pair(cert_sig, named_lemmas)
-is_cert :: Tree -> Bool := {v} => if (is_fork(v)) { v.fst == cert_sig } else { false }
-let rec unwrap_certs := {cs} =>
-	if (cs.is_nil) { found([]) }
-	else if (is_cert(cs.head)) {
-		let rest := unwrap_certs(cs.tail)
-		if (is_found(rest)) { found(cs.head.snd.map(pair_snd).append(rest.snd)) } else { nothing }
-	}
-	else { nothing }
-
-/// Narrow a certified lemma bundle to a subset of its verified names (keeps downstream `E.step` lean)
-cert_pick :: {cert : Tree, names : List(Tree)} -> Tree :=>
-	if (is_cert(cert)) { mk_cert(cert.snd.filter({e} => names.member(e.fst))) }
-	else { "Invalid certificate" }
-
-let is_core_prim := {v} =>
-	(v == tree_eq) || ((v == pair) || ((v == pair_fst) || ((v == pair_snd) || ((v == is_leaf) || ((v == is_stem) || ((v == is_fork) || ((v == stem_child) || ((v == and) || ((v == or) || (v == not))))))))))
-
-let rec check_entries_core := {depth, fuel, promote, lemmas, certified, entries} =>
-	if (entries.is_nil) { pair([], certified) }
+let rec check_entries := {depth, fuel, entries} =>
+	if (entries.is_nil) { [] }
 	else {
 		let name := entries.head.fst
 		let T := entries.head.snd.fst
 		let v := entries.head.snd.snd
-		let r := why_trusted(depth, fuel, lemmas, T, v)
-		if (r == yes) {
-			let should_add :=
-				if ((is_core_prim(v)) || (promote == "none")) { false }
-				else if (promote == "all") { is_fork(v) }
-				else { is_fix_fn(v) }
-			let next_lemmas := if (should_add) { cons(pair(v, T), lemmas) } else { lemmas }
-			let next_cert := if (should_add) { cons(pair(name, pair(v, T)), certified) } else { certified }
-			check_entries_core(depth, fuel, promote, next_lemmas, next_cert, entries.tail)
-		}
+		let ok :=
+			if ((depth == check_depth) && ((fuel == check_fuel) && (is_type_val(T)))) { T(v) }
+			else { false }
+		if (ok) { check_entries(depth, fuel, entries.tail) }
 		else {
-			let rest := check_entries_core(depth, fuel, promote, lemmas, certified, entries.tail)
-			pair(cons(pair(name, r), rest.fst), rest.snd)
+			let r := why_at(depth, fuel, T, v)
+			let rest := check_entries(depth, fuel, entries.tail)
+			if (r == yes) { rest } else { cons(pair(name, r), rest) }
 		}
 	}
 
-/// Verify a list of `pair(name, pair(T, v))` entries under `certs` and mint a `Cert`
-certify :: {depth : Nat, fuel : Nat, promote : Tree, certs : List(Tree), entries : List(Tree)} -> Tree :=> {
-	let init := unwrap_certs(certs)
-	if (not(is_found(init))) { "Invalid certificate" }
-	else {
-		let res := check_entries_core(depth, fuel, promote, init.snd, [], entries)
-		if (res.fst.is_nil) { mk_cert(res.snd) } else { res.fst }
-	}
+/// Verify module entries independently (sharing `(T, v)` apply-memo with `as` and callable `T(v)`):
+/// returns `true` iff every entry checks, else list of `pair(name, reason)` failures.
+check_all :: {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
+	let fails := check_entries(depth, fuel, entries)
+	if (fails.is_nil) { true } else { fails }
 }
-
-/// Verify module entries under `certs`: returns `true` iff every entry checks, else list of failures
-check_certified :: {depth : Nat, fuel : Nat, promote : Tree, certs : List(Tree), entries : List(Tree)} -> Tree :=> {
-	let init := unwrap_certs(certs)
-	if (not(is_found(init))) { "Invalid certificate" }
-	else {
-		let res := check_entries_core(depth, fuel, promote, init.snd, [], entries)
-		if (res.fst.is_nil) { true } else { res.fst }
-	}
-}
-
-why :: {lemmas : List(Tree), T : Tree, v : Tree} -> Tree :=>
-	if (not(lemmas.all({l} => is_yes(check_of(l.snd)(E_check_base, check_fuel, 0, v_conc(l.fst), {_E, fl, _nx, _r} => done(fl)))))) { "A lemma does not check" }
-	else { why_trusted(check_depth, check_fuel, lemmas, T, v) }
-accepts :: {T : Tree, v : Tree} -> Bool :=> why([], T, v) == yes
 
 refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
 	let steps := twice(twice(twice(twice(n))))

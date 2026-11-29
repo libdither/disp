@@ -7,4 +7,3 @@ open use "option.disp"
 open use "result.disp"
 open use "nat.disp"
 open use "list.disp"
-let check_module := check_with(check_depth, check_fuel, "fix", [list_ap_cert, list_tr_cert, list_seq_cert])

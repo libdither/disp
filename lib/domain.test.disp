@@ -37,7 +37,6 @@ test Refuted(0).agrees_with(false) = true
 test Machine.start({x} => succ(x), 2).advance(20).is_finished = true
 test Machine.start({x} => succ(x), 2).advance(20).result = Some(3)
 test Machine.start({x} => succ(x), 2).result = None
-test is_cert(machine_cert) = true
 test Trees.is_bool(true) = true
 test Trees.is_bool(t(t, t)) = false
 test Trees.next_level([[t]]) = [t(t)]
@@ -86,9 +85,6 @@ test Taken.items(Items.take(Stream.as_items(Stream.nats), 3)) = [0, 1, 2]
 test Items.collect(Items.worklist({x} => Yield(succ(x)), [1, 2])) = [2, 3]
 test Items.collect(Task.answers(Task.of_call({x} => succ(x), 2, 10))) = [3]
 test Items.collect(Stopping.settle(Stopping.from_list([4, 5]))) = [4, 5]
-test is_cert(stopping_list_cert) = true
-test is_cert(worklist_cert) = true
-test is_cert(merge_with_cert) = true
 
 // ---- 5. Claim, Lens, CallChallenge, Option-typed CEGIS
 let eq_zero := {w, c} => is_zero(w) && is_zero(c)
@@ -102,5 +98,3 @@ test CallChallenge.new(1, 2).arg = 1
 test CallChallenge.new(1, 2).on_result = 2
 test Claim.cegis(Items.from_list([0]), eq_zero, [1, 0], [], 20) = pair(Some(0), [0])
 test Claim.cegis(Items.from_list([0]), eq_zero, [1, 2], [], 20) = pair(None, [0])
-test is_cert(honest_cert) = true
-test is_cert(over_cert) = true

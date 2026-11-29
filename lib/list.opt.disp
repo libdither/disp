@@ -70,36 +70,24 @@ List.contains := { new := contains_fast; proof := pf_contains }
 // 8. `List.flatten`: single-triage using fast `app_fast`
 let flatten_fast : Implicit({A} => List(List(A)) -> List(A)) :=
 	fix({go, xss} => triage([], {_} => [], {h, tl} => app_fast(h, go(tl)), xss))
-let c_app := certify(check_depth, check_fuel, "all", [], [
-	pair("pf_app", pair({xs : LT} -> {ys : LT} -> Eq(app_fast(xs, ys), app_spec(xs, ys)), pf_app))
-])
+let T_pf_app := {xs : LT} -> {ys : LT} -> Eq(app_fast(xs, ys), app_spec(xs, ys))
 let rec pf_flatten := {xss} =>
 	if (xss.is_nil) { t }
-	else { seq(pf_flatten(xss.tail), pf_app(xss.head, flatten_fast(xss.tail))) }
-List.flatten := { new := flatten_fast; proof := pf_flatten; certs := [c_app] }
+	else { seq(pf_flatten(xss.tail), as(T_pf_app, pf_app)(xss.head, flatten_fast(xss.tail))) }
+List.flatten := { new := flatten_fast; proof := pf_flatten }
 
 // 9. `List.rev`: O(n) single-triage accumulator (8.5x fewer steps than O(n^2) `rfold` spec)
 let rec rev_acc := {xs, acc} => triage(acc, {_} => acc, {h, tl} => rev_acc(tl, cons(h, acc)), xs)
-let c_rev_acc := certify(check_depth, check_fuel, "fix", [], [
-	pair("rev_acc", pair(Implicit({A} => List(A) -> List(A) -> List(A)), rev_acc))
-])
-let check_module := check_with(check_depth, check_fuel, "fix", [c_rev_acc])
 let rev_fast : Implicit({A} => List(A) -> List(A)) := {xs} => rev_acc(xs, [])
 
 let rev_spec := List.rev
 let rec pf_app_nil := {xs} => if (xs.is_nil) { t } else { pf_app_nil(xs.tail) }
-let c_app_nil := certify(check_depth, check_fuel, "all", [], [
-	pair("app_nil", pair({xs : LT} -> Eq(app_spec(xs, []), xs), pf_app_nil))
-])
+let T_app_nil := {xs : LT} -> Eq(app_spec(xs, []), xs)
 let rec pf_app_assoc := {xs, ys, zs} => if (xs.is_nil) { t } else { pf_app_assoc(xs.tail, ys, zs) }
-let c_app_assoc := certify(check_depth, check_fuel, "all", [], [
-	pair("app_assoc", pair({xs : LT} -> {ys : LT} -> {zs : LT} -> Eq(app_spec(app_spec(xs, ys), zs), app_spec(xs, app_spec(ys, zs))), pf_app_assoc))
-])
+let T_app_assoc := {xs : LT} -> {ys : LT} -> {zs : LT} -> Eq(app_spec(app_spec(xs, ys), zs), app_spec(xs, app_spec(ys, zs)))
 let rec pf_rev_acc := {xs, acc} =>
 	if (xs.is_nil) { t }
-	else { seq(pf_rev_acc(xs.tail, cons(xs.head, acc)), pf_app_assoc(rev_spec(xs.tail), [xs.head], acc)) }
-let c_rev_inv := certify(check_depth, check_fuel, "all", [c_app_assoc], [
-	pair("rev_inv", pair({xs : LT} -> {acc : LT} -> Eq(rev_acc(xs, acc), app_spec(rev_spec(xs), acc)), pf_rev_acc))
-])
-let pf_rev := {xs} => seq(pf_rev_acc(xs, []), pf_app_nil(rev_spec(xs)))
-List.rev := { new := rev_fast; proof := pf_rev; certs := [c_rev_inv, c_app_nil] }
+	else { seq(pf_rev_acc(xs.tail, cons(xs.head, acc)), as(T_app_assoc, pf_app_assoc)(rev_spec(xs.tail), [xs.head], acc)) }
+let T_rev_inv := {xs : LT} -> {acc : LT} -> Eq(rev_acc(xs, acc), app_spec(rev_spec(xs), acc))
+let pf_rev := {xs} => seq(as(T_rev_inv, pf_rev_acc)(xs, []), as(T_app_nil, pf_app_nil)(rev_spec(xs)))
+List.rev := { new := rev_fast; proof := pf_rev }

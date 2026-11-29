@@ -32,7 +32,7 @@ test accepts(AffineFn(Nat, Nat), id_fn) = true
 test accepts(LinearFn(Nat, Nat), id_fn) = true
 test accepts(AffineFn(Nat, AffineFn(Nat, Nat)), drop_fn) = true
 test accepts(LinearFn(Nat, LinearFn(Nat, Nat)), drop_fn) = false
-test why([], LinearFn(Nat, LinearFn(Nat, Nat)), drop_fn) = "Linear variable unused"
+test why(LinearFn(Nat, LinearFn(Nat, Nat)), drop_fn) = "Linear variable unused"
 test accepts(AffineFn(Nat, Pair(Nat, Nat)), dup_fn) = false
 test accepts(LinearFn(Nat, Pair(Nat, Nat)), dup_fn) = false
 test accepts(GradedFn(2, Nat, Pair(Nat, Nat)), dup_fn) = true
@@ -50,8 +50,9 @@ test accepts(Bool -> LinearFn(NN, Nat), branch_use) = true
 pred_triage := {x} => triage(0, {_} => 0, {_z, n1} => n1, x)
 is_zero_const := {x} => if (is_zero(x)) { 0 } else { 1 }
 if_and_ret := {x} => if (is_zero(x)) { 0 } else { x }
-self_add := {x} => add_n(x, x)
-add_one := {x} => add_n(x, 1)
+add_as := as(Nat -> NN, add_n)
+self_add := {x} => add_as(x, x)
+add_one := {x} => add_as(x, 1)
 self_eq := {x} => x == x
 eq_zero_l := {x} => x == 0
 eq_param_r := {a, x} => a == x
@@ -62,11 +63,10 @@ test accepts(LinearFn(Nat, Nat), pred_triage) = true
 test accepts(AffineFn(Nat, Nat), is_zero_const) = true
 test accepts(LinearFn(Nat, Nat), is_zero_const) = true
 test accepts(AffineFn(Nat, Nat), if_and_ret) = false
-let add_lem := [pair(add_n, Nat -> NN)]
-test why(add_lem, AffineFn(Nat, Nat), self_add) = "Usage limit exceeded"
-test why(add_lem, GradedFn(2, Nat, Nat), self_add) = yes
-test why(add_lem, AffineFn(Nat, Nat), add_one) = yes
-test why(add_lem, LinearFn(Nat, Nat), add_one) = yes
+test why(AffineFn(Nat, Nat), self_add) = "Usage limit exceeded"
+test why(GradedFn(2, Nat, Nat), self_add) = yes
+test why(AffineFn(Nat, Nat), add_one) = yes
+test why(LinearFn(Nat, Nat), add_one) = yes
 test accepts(AffineFn(Nat, Bool), self_eq) = false
 test accepts(GradedFn(2, Nat, Bool), self_eq) = true
 test accepts(AffineFn(Nat, Bool), eq_zero_l) = true

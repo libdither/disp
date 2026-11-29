@@ -136,11 +136,11 @@ IterT := forall_t({A} => fn_t(A, fn_t(fn_t(Nat, fn_t(A, A)), fn_t(Nat, A))))
 test accepts(IterT, nat_iter) = true
 
 plus_t := {n} => nat_iter(Nat, n, {_k, r} => succ(r))
-times_t := {n} => nat_iter(Nat, 0, {_k, r} => plus_t(n, r))
+times_t := {n} => nat_iter(Nat, 0, {_k, r} => as(NNN, plus_t)(n, r))
 ack_t := {m} => nat_iter(NN, {n} => succ(n), {_k, f} => {n} => nat_iter(Nat, f(1), {_j, r} => f(r), n), m)
 
 test accepts(NNN, plus_t) = true
-test why([pair(plus_t, NNN)], NNN, times_t) = yes
+test accepts(NNN, times_t) = true
 test accepts(NNN, ack_t) = true
 test plus_t(2, 3) = 5
 test times_t(3, 3) = 9
@@ -180,9 +180,10 @@ plus_self_bad := nat_ind({n} => eq_t(plus_n(n, n), n), t, {_k, ih} => ih)
 test accepts(false_ty, plus_self_bad) = false
 test is_found(refute_at(false_ty, plus_self_bad, 64)) = true
 
-double_spec := pi_t(Nat, {n} => sigma_t(Nat, {m} => eq_t(m, plus_n(n, n))))
-double_proof := {n} => pair(plus_n(n, n), t)
-test why([pair(plus_n, NNN)], double_spec, double_proof) = yes
+plus_n_as := as(NNN, plus_n)
+double_spec := pi_t(Nat, {n} => sigma_t(Nat, {m} => eq_t(m, plus_n_as(n, n))))
+double_proof := {n} => pair(plus_n_as(n, n), t)
+test accepts(double_spec, double_proof) = true
 test double_proof(3).fst = 6
 test accepts(double_spec, {n} => pair(n, t)) = false
 test is_found(refute_at(double_spec, {n} => pair(n, t), 64)) = true
@@ -231,6 +232,6 @@ TreeD := data_desc(tree_d)
 t_tip := pair(0, [])
 t_fork := {l, r} => pair(1, [l, r])
 rec size_d : {tr : Tree} -> Tree :=>
-	if (is_zero(tr.fst)) { 1 } else { succ(plus_n(size_d(tr.snd.head), size_d(tr.snd.tail.head))) }
-test why([pair(plus_n, NNN)], fn_t(TreeD, Nat), size_d) = yes
+	if (is_zero(tr.fst)) { 1 } else { succ(plus_n_as(size_d(tr.snd.head), size_d(tr.snd.tail.head))) }
+test accepts(fn_t(TreeD, Nat), size_d) = true
 test size_d(t_fork(t_tip, t_fork(t_tip, t_tip))) = 5
