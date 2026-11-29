@@ -15,6 +15,7 @@ import { dispFrontend } from "../frontend/disp.js"
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
+import { sugarTree } from "./vocab.js"
 import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
 
@@ -433,7 +434,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // (`tree_eq (param_apply (Record typs) rec) (Ok true)`); the promoted kernel's
     // types are predicates, so its hook is literally its Record former. Null when the
     // name is absent — verification is then skipped (no checkable annotations).
-    let cmFormers: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree } | null = null
+    let cmFormers: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null } | null = null
     // Formers for the functor face (abstract mode), captured from the MODULE's own
     // scope: the typ must be built by applying ITS Pi/Record (the surface route).
     // hyp_sig drives the extension-neutral decode in readback (null = skip it).
@@ -457,7 +458,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const cm = lookupEntry("check_module")?.tree
       const mkr = lookupEntry("make_record")?.tree, lc = lookupEntry("list_const")?.tree
       const tt = lookupEntry("true")?.tree
-      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt }
+      const tw = sugarTree(lookupEntry, "type_world") ?? null
+      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw }
       if (abstract) {
         const pi = lookupEntry("Pi")?.tree
         const rec = lookupEntry("Record")?.tree
@@ -572,6 +574,27 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           typEntries.push(elab.cs.fork(stringToTree(n), a.ty))
           checkedEntries.push({ name: n, ty: a.ty, val: a.val })
         }
+      }
+      // If the module's scope sets `type_world` (via `elab_settings` or binding),
+      // validate every declared annotation's type `T` against `type_world` before
+      // checking value inhabitation.
+      if (cmFormers.typeWorld && checkedEntries.length > 0) {
+        const tw = cmFormers.typeWorld
+        const origEntries = checkedEntries.slice()
+        const worldTypEntries: Tree[] = []
+        const worldChecked: { name: string; ty: Tree; val: Tree }[] = []
+        for (const e of origEntries) {
+          if (/ \(type\)(?:__\d+)?$/.test(e.name)) continue
+          let wn = `${e.name} (type)`
+          for (let k = 2; usedBatch.has(wn); k++) wn = `${e.name} (type)__${k}`
+          usedBatch.add(wn)
+          batchNames.push(wn)
+          batchTrees.push(e.ty)
+          worldTypEntries.push(elab.cs.fork(stringToTree(wn), tw))
+          worldChecked.push({ name: wn, ty: tw, val: e.ty })
+        }
+        typEntries.unshift(...worldTypEntries)
+        checkedEntries.unshift(...worldChecked)
       }
       if (typEntries.length > 0) {
         const consList = (xs: Tree[]): Tree => xs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), elab.cs.leaf())
