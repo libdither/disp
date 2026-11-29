@@ -15,7 +15,8 @@
     "bench:evaluators": "tsx bench/bench-evaluators.ts",
     "bench:ic-net": "tsx bench/ic-net-bench.ts",
     "disp": "tsx src/run.ts",
-    "lint:docs": "tsx scripts/lint-doc-annotations.ts"
+    "lint:docs": "tsx scripts/lint-doc-annotations.ts",
+    "verify:proofs": "./scripts/verify-proofs.sh"
   },
   "devDependencies": {
     "@types/node": "^25.7.0",
