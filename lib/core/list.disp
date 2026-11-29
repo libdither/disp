@@ -39,8 +39,12 @@ all : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_ok} => (h
 any : {xs : List(A), holds : A -> Bool} -> Bool :=> reduce({item, rest_any} => (holds(item)) || rest_any, false, xs)
 member : {xs : List(A), target : A} -> Bool :=> xs.any(tree_eq(target))
 dedup : List(A) -> List(A) := reduce({item, deduped} => if (deduped.member(item)) { deduped } else { cons(item, deduped) }, [])
-/// `::`: its inner map and concat reuse map/reduce at other instances than A, B, C, and a promoted lemma holds at one
-cross :: {xs : List(A), ys : List(B), combine : A -> B -> C} -> List(C) :=> xs.map({left} => ys.map(combine(left))).concat
+let rec cross_row : {x : A, ys : List(B), combine : A -> B -> C, rest : List(C)} -> List(C) :=>
+	if (ys.is_nil) { rest }
+	else { cons(combine(x, ys.head), cross_row(x, ys.tail, combine, rest)) }
+rec cross : {xs : List(A), ys : List(B), combine : A -> B -> C} -> List(C) :=>
+	if (xs.is_nil) { [] }
+	else { cross_row(xs.head, ys, combine, cross(xs.tail, ys, combine)) }
 rec zip : {xs : List(A), ys : List(B)} -> List(Pair(A, B)) :=>
 	if (xs.is_nil || ys.is_nil) { [] }
 	else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }

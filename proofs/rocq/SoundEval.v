@@ -2326,6 +2326,365 @@ Proof.
   - split; [exact Hsem | exact (sem_inhab_not_refuted f (TyPi A B) Hsem)].
 Qed.
 
+(* ================================================================ *)
+(* 8. Extensible `meta.ext` Layers: Usage, Effects, Sensitivity, Cap*)
+(* ================================================================ *)
+
+Lemma leb_le_n : forall a b, Nat.leb a b = true <-> a <= b.
+Proof.
+  induction a; destruct b; simpl; split; intro H; try discriminate.
+  - apply le_0_n.
+  - reflexivity.
+  - apply le_0_n.
+  - reflexivity.
+  - inversion H.
+  - apply le_n_S. apply IHa. exact H.
+  - apply IHa. apply le_S_n_inv. exact H.
+Qed.
+
+Lemma add_le_add_n : forall a b c d, a <= b -> c <= d -> a + c <= b + d.
+Proof.
+  intros a b c d H1 H2.
+  apply (le_trans_n (a + c) (b + c) (b + d)).
+  - apply add_le_mono_r. exact H1.
+  - apply add_le_mono_l. exact H2.
+Qed.
+
+Lemma mul_le_mono_l_n : forall p a b, a <= b -> p * a <= p * b.
+Proof.
+  induction p; intros a b H; simpl; [apply le_n | apply add_le_add_n; [exact H | apply IHp; exact H]].
+Qed.
+
+Lemma add_assoc_n : forall x y z, x + (y + z) = (x + y) + z.
+Proof.
+  induction x; intros y z; simpl; [reflexivity | f_equal; apply IHx].
+Qed.
+
+Lemma mul_n_Sm : forall a b, a * S b = a + a * b.
+Proof.
+  induction a; intros b; simpl; [reflexivity |].
+  f_equal. rewrite IHa.
+  rewrite !add_assoc_n. f_equal. apply add_comm_n.
+Qed.
+
+Lemma mul_comm_n : forall a b, a * b = b * a.
+Proof.
+  induction a; intros b; simpl.
+  - induction b; simpl; [reflexivity | exact IHb].
+  - rewrite IHa, mul_n_Sm. reflexivity.
+Qed.
+
+Lemma mul_le_mono_r_n : forall p a b, a <= b -> a * p <= b * p.
+Proof.
+  intros p a b H. rewrite (mul_comm_n a p), (mul_comm_n b p). apply mul_le_mono_l_n. exact H.
+Qed.
+
+Lemma mul_le_mul_n : forall a b c d, a <= b -> c <= d -> a * c <= b * d.
+Proof.
+  intros a b c d H1 H2.
+  apply (le_trans_n (a * c) (b * c) (b * d)).
+  - apply mul_le_mono_r_n. exact H1.
+  - apply mul_le_mono_l_n. exact H2.
+Qed.
+
+Lemma mul_add_distr_r_n : forall a b c, (a + b) * c = a * c + b * c.
+Proof.
+  induction a; intros b c; simpl; [reflexivity |].
+  rewrite IHa.
+  assert (Hassoc : forall x y z, x + (y + z) = (x + y) + z).
+  { induction x; intros y z; simpl; [reflexivity | f_equal; apply IHx]. }
+  apply Hassoc.
+Qed.
+
+Lemma mul_assoc_n : forall a b c, (a * b) * c = a * (b * c).
+Proof.
+  induction a; intros b c; simpl; [reflexivity |].
+  rewrite mul_add_distr_r_n, IHa. reflexivity.
+Qed.
+
+(* 8a. Substructural Usage Ledger (`usage_pi`: `AffineFn`, `LinearFn`, `GradedFn`) *)
+Record UsageState : Type := mkUsage {
+  uUsed : nat;
+  uLive : nat
+}.
+
+Definition usageStep (maxU : nat) (st : UsageState) (extra : nat) : option UsageState :=
+  let nextUsed := S (uUsed st + extra) in
+  if Nat.leb nextUsed maxU then Some (mkUsage nextUsed 0) else None.
+
+Theorem usageStep_preserves_bound : forall maxU st st' extra,
+  usageStep maxU st extra = Some st' ->
+  uUsed st' <= maxU /\ uUsed st < uUsed st'.
+Proof.
+  intros maxU st st' extra H. unfold usageStep in H.
+  destruct (Nat.leb (S (uUsed st + extra)) maxU) eqn:Hle; [| discriminate].
+  inversion H; subst st'. simpl.
+  split.
+  - apply leb_le_n. exact Hle.
+  - apply le_n_S. apply le_add_r.
+Qed.
+
+Definition usageCheckFinal (minU maxU used live : nat) : bool :=
+  andb (Nat.leb minU (used + live)) (Nat.leb (used + live) maxU).
+
+Theorem valid_usage_bounds : forall minU maxU used live,
+  usageCheckFinal minU maxU used live = true ->
+  minU <= used + live /\ used + live <= maxU.
+Proof.
+  intros minU maxU used live H. unfold usageCheckFinal in H.
+  apply andb_true_iff_n in H. destruct H as [H1 H2].
+  split; apply leb_le_n; assumption.
+Qed.
+
+Theorem valid_usage_ho_comp : forall min1 max1 min2 max2 u1 u2,
+  (min1 <= u1 /\ u1 <= max1) -> (min2 <= u2 /\ u2 <= max2) ->
+  min1 * min2 <= u1 * u2 /\ u1 * u2 <= max1 * max2.
+Proof.
+  intros min1 max1 min2 max2 u1 u2 [H1a H1b] [H2a H2b].
+  split; apply mul_le_mul_n; assumption.
+Qed.
+
+(* 8b. Stateful Capability / Effect Protocol (`effect_pi` / `effect_fn`) *)
+Inductive EffOutcome (S : Type) : Type :=
+  | EffOk  : S -> EffOutcome S
+  | EffErr : EffOutcome S.
+
+Arguments EffOk {S} _.
+Arguments EffErr {S}.
+
+Inductive EffTrace {S A : Type} (step : S -> A -> EffOutcome S) : S -> list A -> S -> Prop :=
+  | ETNil  : forall s, EffTrace step s nil s
+  | ETCons : forall s s1 s2 a rest,
+      step s a = EffOk s1 ->
+      EffTrace step s1 rest s2 ->
+      EffTrace step s (a :: rest) s2.
+
+Fixpoint checkEffTrace {S A : Type} (step : S -> A -> EffOutcome S) (post : S -> bool)
+    (s : S) (calls : list A) : bool :=
+  match calls with
+  | nil => post s
+  | a :: rest =>
+    match step s a with
+    | EffOk s1 => checkEffTrace step post s1 rest
+    | EffErr   => false
+    end
+  end.
+
+Theorem valid_effect_protocol : forall {S A : Type} (step : S -> A -> EffOutcome S)
+    (post : S -> bool) (init : S) (calls : list A),
+  checkEffTrace step post init calls = true ->
+  exists fin, EffTrace step init calls fin /\ post fin = true.
+Proof.
+  intros S A step post init calls. generalize dependent init.
+  induction calls as [|a rest IH]; intros init H; simpl in H.
+  - exists init. split; [constructor | exact H].
+  - destruct (step init a) as [s1 |] eqn:Hs; [| discriminate].
+    destruct (IH s1 H) as [fin [Htr Hpost]].
+    exists fin. split; [econstructor; eassumption | exact Hpost].
+Qed.
+
+(* 8c. Graded Lipschitz Sensitivity (`sensitive_nat`: Fuzz) *)
+Fixpoint natDist (a b : nat) : nat :=
+  match a, b with
+  | 0, y => y
+  | x, 0 => x
+  | S x, S y => natDist x y
+  end.
+
+Definition Lipschitz (r : nat) (f : nat -> nat) : Prop :=
+  forall x y, natDist (f x) (f y) <= r * natDist x y.
+
+Lemma natDist_refl : forall a, natDist a a = 0.
+Proof. induction a; simpl; [reflexivity | exact IHa]. Qed.
+
+Lemma natDist_symm : forall a b, natDist a b = natDist b a.
+Proof. induction a; destruct b; simpl; [reflexivity | reflexivity | reflexivity | apply IHa]. Qed.
+
+Lemma natDist_pred_le : forall a b, natDist (pred a) (pred b) <= natDist a b.
+Proof.
+  destruct a; destruct b; simpl; try apply le_n.
+  - destruct b; simpl; [apply le_0_n | apply le_S, le_n].
+  - destruct a; simpl; [apply le_0_n | apply le_S, le_n].
+Qed.
+
+Lemma natDist_add_l : forall c a b, natDist (c + a) (c + b) = natDist a b.
+Proof. induction c; intros a b; simpl; [reflexivity | apply IHc]. Qed.
+
+Lemma le_add_natDist_r : forall b c, c <= b + natDist b c.
+Proof.
+  induction b; destruct c; simpl; [apply le_0_n | apply le_n | apply le_0_n | apply le_n_S, IHb].
+Qed.
+
+Lemma natDist_le_add : forall a c, natDist a c <= a + c.
+Proof.
+  induction a; destruct c; simpl; [apply le_0_n | apply le_n | rewrite add_0_r; apply le_n |].
+  apply (le_trans_n _ (a + c) _ (IHa c)).
+  apply le_S. rewrite add_succ_r. apply le_S, le_n.
+Qed.
+
+Lemma natDist_tri : forall a b c, natDist a c <= natDist a b + natDist b c.
+Proof.
+  induction a; destruct b; destruct c; simpl; try apply le_0_n; try apply le_n.
+  - apply le_n_S, le_add_natDist_r.
+  - rewrite add_0_r. apply le_n.
+  - apply (le_trans_n _ (a + c) _ (natDist_le_add a c)).
+    apply le_S. rewrite add_succ_r. apply le_S, le_n.
+  - rewrite add_comm_n. simpl. apply le_n_S.
+    rewrite natDist_symm. apply le_add_natDist_r.
+  - apply IHa.
+Qed.
+
+Lemma natDist_add_r : forall c a b, natDist (a + c) (b + c) = natDist a b.
+Proof. intros c a b. rewrite (add_comm_n a c), (add_comm_n b c). apply natDist_add_l. Qed.
+
+Lemma natDist_add_le : forall a1 a2 b1 b2,
+  natDist (a1 + b1) (a2 + b2) <= natDist a1 a2 + natDist b1 b2.
+Proof.
+  intros a1 a2 b1 b2.
+  apply (le_trans_n _ (natDist (a1 + b1) (a2 + b1) + natDist (a2 + b1) (a2 + b2))).
+  - apply natDist_tri.
+  - rewrite natDist_add_r, natDist_add_l. apply le_n.
+Qed.
+
+Theorem lipschitz_const : forall c, Lipschitz 0 (fun _ => c).
+Proof. intros c x y. rewrite natDist_refl. apply le_0_n. Qed.
+
+Theorem lipschitz_id : Lipschitz 1 (fun x => x).
+Proof. intros x y. simpl. rewrite add_0_r. apply le_n. Qed.
+
+Theorem lipschitz_succ : forall r f, Lipschitz r f -> Lipschitz r (fun x => S (f x)).
+Proof. intros r f Hf x y. simpl. apply Hf. Qed.
+
+Theorem lipschitz_pred : forall r f, Lipschitz r f -> Lipschitz r (fun x => pred (f x)).
+Proof. intros r f Hf x y. apply (le_trans_n _ (natDist (f x) (f y)) _ (natDist_pred_le _ _) (Hf x y)). Qed.
+
+Theorem lipschitz_add : forall r1 r2 f g,
+  Lipschitz r1 f -> Lipschitz r2 g -> Lipschitz (r1 + r2) (fun x => f x + g x).
+Proof.
+  intros r1 r2 f g Hf Hg x y.
+  rewrite mul_add_distr_r_n.
+  apply (le_trans_n _ (natDist (f x) (f y) + natDist (g x) (g y)) _ (natDist_add_le _ _ _ _)).
+  apply add_le_add_n; [apply Hf | apply Hg].
+Qed.
+
+Theorem lipschitz_comp : forall r1 r2 f g,
+  Lipschitz r1 f -> Lipschitz r2 g -> Lipschitz (r1 * r2) (fun x => f (g x)).
+Proof.
+  intros r1 r2 f g Hf Hg x y.
+  apply (le_trans_n _ (r1 * natDist (g x) (g y)) _ (Hf (g x) (g y))).
+  rewrite mul_assoc_n. apply mul_le_mono_l_n. apply Hg.
+Qed.
+
+Theorem lipschitz_weaken : forall r1 r2 f,
+  r1 <= r2 -> Lipschitz r1 f -> Lipschitz r2 f.
+Proof.
+  intros r1 r2 f Hle Hf x y.
+  apply (le_trans_n _ (r1 * natDist x y) _ (Hf x y)).
+  apply mul_le_mono_r_n. exact Hle.
+Qed.
+
+(* 8d. Step-Bounded Totality (`bounded_pi` / `cost_t`) *)
+Definition BoundedInhab (A B : Tree -> Prop) (bound : Tree -> nat) (f : Tree) : Prop :=
+  forall x, A x -> exists v, mAdvance (bound x) (mStart f x) = MDone v /\ B v.
+
+Theorem valid_bounded_implies_sem : forall A B bound f,
+  BoundedInhab A B bound f ->
+  forall x, A x -> exists v, EvalsTo f x v /\ B v.
+Proof.
+  intros A B bound f Hb x Hx.
+  destruct (Hb x Hx) as [v [Hm HB]].
+  exists v. split; [exists (bound x); exact Hm | exact HB].
+Qed.
+
+Theorem valid_bounded_comp : forall A B C bf bg f g,
+  BoundedInhab A B bf f -> BoundedInhab B C bg g ->
+  forall x, A x -> exists y z,
+    mAdvance (bf x) (mStart f x) = MDone y /\
+    mAdvance (bg y) (mStart g y) = MDone z /\ C z.
+Proof.
+  intros A B C bf bg f g Hf Hg x Hx.
+  destruct (Hf x Hx) as [y [Hfy HBy]].
+  destruct (Hg y HBy) as [z [Hgz HCz]].
+  exists y, z. repeat split; assumption.
+Qed.
+
+(* ================================================================ *)
+(* 9. Stratified Cumulative Universes (`Type_0 : Type_1 : ...`)     *)
+(* ================================================================ *)
+
+Record UnivType : Type := mkUniv {
+  uLevel : nat;
+  uSem   : Tree -> Prop
+}.
+
+Definition InUniv (lvl : nat) (U : UnivType) : Prop := uLevel U <= lvl.
+Definition universeTy (lvl : nat) : UnivType := mkUniv (S lvl) (fun _ => True).
+Definition forallAtLevel (lvl : nat) (sem : Tree -> Prop) : UnivType := mkUniv (S lvl) sem.
+
+Theorem univ_cumulative : forall i j U, i <= j -> InUniv i U -> InUniv j U.
+Proof. intros i j U Hij H. exact (le_trans_n (uLevel U) i j H Hij). Qed.
+
+Theorem univ_in_succ : forall i, InUniv (S i) (universeTy i).
+Proof. intro i. apply le_n. Qed.
+
+Theorem no_self_universe : forall i, ~ InUniv i (universeTy i).
+Proof. intro i. unfold InUniv, universeTy. simpl. apply lt_irrefl_n. Qed.
+
+Theorem forall_at_in_succ : forall i sem, InUniv (S i) (forallAtLevel i sem).
+Proof. intros i sem. apply le_n. Qed.
+
+Theorem forall_at_not_below : forall i sem, ~ InUniv i (forallAtLevel i sem).
+Proof. intros i sem. unfold InUniv, forallAtLevel. simpl. apply lt_irrefl_n. Qed.
+
+(* ================================================================ *)
+(* 10. Callable-Type Equivalence (`drive_type`) & Refuter Soundness *)
+(* ================================================================ *)
+
+Definition isYesBool (r : Res) : bool :=
+  match r with RYes => true | _ => false end.
+
+Definition driveType (chk : Tree -> Res) (v : Tree) : bool := isYesBool (chk v).
+
+Theorem drive_type_iff : forall chk v, driveType chk v = true <-> chk v = RYes.
+Proof.
+  intros chk v. unfold driveType, isYesBool.
+  destruct (chk v); split; intro H; try reflexivity; try discriminate.
+Qed.
+
+Fixpoint refuteSweep (testCand : Tree -> option Tree) (tried : list Tree) : option Tree :=
+  match tried with
+  | nil => None
+  | c :: rest =>
+    match testCand c with
+    | Some w => Some w
+    | None   => refuteSweep testCand rest
+    end
+  end.
+
+Theorem refute_kit_never_faults : forall testCand tried,
+  (forall c, testCand c = None) -> refuteSweep testCand tried = None.
+Proof.
+  intros testCand tried Hno. induction tried as [|c rest IH]; simpl; [reflexivity |].
+  rewrite (Hno c). exact IH.
+Qed.
+
+Theorem check_implies_refute_sweep_none : forall fuel f A B cs kB testCand tried,
+  Covers (fun x => SemInhab x A) cs ->
+  (forall E' fl' next' v_s rho' v_c,
+    EnvSat rho' E' -> Grounds rho' v_s v_c -> kB E' fl' next' v_s = RYes -> SemInhab v_c B) ->
+  runEv (withData (fun x => SemInhab x A) cs 0 E_base) fuel 1
+        (VMRun (VConc f) (VSym 0) nil) kB = RYes ->
+  (forall c w, testCand c = Some w -> SemInhab c A /\ ~ (exists y, EvalsTo f c y /\ SemInhab y B)) ->
+  refuteSweep testCand tried = None.
+Proof.
+  intros fuel f A B cs kB testCand tried Hcov HkB Hchk Href.
+  destruct (global_soundness_pi fuel f A B cs kB Hcov HkB Hchk) as [Hsem _].
+  apply refute_kit_never_faults. intro c.
+  destruct (testCand c) as [w|] eqn:Ht; [| reflexivity].
+  destruct (Href c w Ht) as [HcA Hbad].
+  exfalso. exact (Hbad (Hsem c HcA)).
+Qed.
+
 End DispSound.
 
 (* Verify 100% constructive, axiom-free proofs: `Closed under the global context`! *)
@@ -2338,3 +2697,10 @@ Print Assumptions DispSound.sound_eval_all.
 Print Assumptions DispSound.valid_with_rec_total.
 Print Assumptions DispSound.valid_as_cut.
 Print Assumptions DispSound.global_soundness_pi.
+Print Assumptions DispSound.valid_usage_ho_comp.
+Print Assumptions DispSound.valid_effect_protocol.
+Print Assumptions DispSound.lipschitz_comp.
+Print Assumptions DispSound.valid_bounded_comp.
+Print Assumptions DispSound.no_self_universe.
+Print Assumptions DispSound.drive_type_iff.
+Print Assumptions DispSound.check_implies_refute_sweep_none.
