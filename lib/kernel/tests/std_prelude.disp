@@ -1,5 +1,5 @@
 // Re-typechecked standard prelude (`lib/prelude.disp`) verified by `lib/kernel/prelude.disp` via `:` syntax.
-open use "prelude.disp"
+open use "../prelude.disp"
 
 // Base constants and constructors
 ck_true : Bool := true

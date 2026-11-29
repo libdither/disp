@@ -4,10 +4,11 @@
 // claim can check on sizes it was never fitted on. A fit is evidence, not a proof:
 // search refutes it the first time a larger input takes more steps.
 open use raw "../prelude.disp" {}
+open use raw "nat.disp" {}
 open use raw "list.disp" {}
 open use raw "machine.disp" {}
 
-// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+// Loaded raw to build the kernel; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
 open given {
 	Tree : Tree
 	Type : Tree
@@ -21,7 +22,6 @@ open given {
 	list_const : Tree
 }
 
-rec add2 : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add2(nat_pred(a), b)) }
 // the steps to finish, or "Out" past `cap`: one machine step at a time, counted (calls raw `m_advance`)
 rec count_steps :: {m : Machine, n : Nat, cap : Nat} -> Tree :=>
 	if (m_finished(m)) { n } else if (is_zero(cap)) { "Out" } else { count_steps(m_advance(m, 1), succ(n), nat_pred(cap)) }
@@ -53,8 +53,8 @@ rec newton :: {xs : Tree} -> Tree :=>
 	}
 // the fitted polynomial's degree: one less than its coefficient count (uses raw `List.length`)
 degree :: {coeffs : List(Nat)} -> Nat :=> nat_pred(coeffs.length)
-// the polynomial at n, by stepping the difference table forward n times (calls recursive `add2`/`newton_step`)
-rec newton_step :: {row : List(Nat)} -> List(Nat) :=> if (row.is_nil || row.tail.is_nil) { row } else { cons(add2(row.head, row.tail.head), newton_step(row.tail)) }
+// the polynomial at n, by stepping the difference table forward n times (calls recursive `Nat.add`/`newton_step`)
+rec newton_step :: {row : List(Nat)} -> List(Nat) :=> if (row.is_nil || row.tail.is_nil) { row } else { cons(row.head.add(row.tail.head), newton_step(row.tail)) }
 rec newton_at :: {row : List(Nat), n : Nat} -> Nat :=> if (is_zero(n)) { if (row.is_nil) { zero } else { row.head } } else { newton_at(newton_step(row), nat_pred(n)) }
 fit : {f : Tree, k : Nat, cap : Nat} -> Tree :=> newton(curve(f, k, cap))
 // the step bound a fit claims at a number input; the fit starts at 1, and size 0 takes the bound at 1

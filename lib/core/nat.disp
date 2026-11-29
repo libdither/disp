@@ -1,0 +1,45 @@
+// Core natural-number operations (`Nat.*`) shared by the kernel and standard library.
+// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked,
+// and `lib/nat.disp` wraps these specs with verified rewrite guards for `lib/nat.opt.disp`.
+open use raw "../prelude.disp" {}
+
+open given {
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
+Nat.is_zero : Nat -> Bool := is_zero
+Nat.is_succ : Nat -> Bool := is_succ
+Nat.le : Nat -> Nat -> Bool := nat_le
+Nat.lt : Nat -> Nat -> Bool := nat_lt
+
+rec Nat.add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(Nat.add(nat_pred(a), b)) }
+
+rec Nat.saturating_sub : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { Nat.saturating_sub(nat_pred(a), nat_pred(b)) }
+
+rec Nat.mul : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { zero } else { Nat.add(b, Nat.mul(nat_pred(a), b)) }
+
+rec Nat.dist : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else if (is_zero(b)) { a } else { Nat.dist(nat_pred(a), nat_pred(b)) }
+
+rec Nat.dbl : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { zero } else { succ(succ(Nat.dbl(nat_pred(n)))) }
+
+rec Nat.halve : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.halve(nat_pred(nat_pred(n)))) }
+
+/// `::`: recurses on `halve(n)`, which structural subtree checking cannot see shrinks
+rec Nat.log2 :: {n : Nat} -> Nat :=>
+	if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.log2(Nat.halve(n))) }
+
+Nat.min : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { a } else { b }
+Nat.max : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { b } else { a }

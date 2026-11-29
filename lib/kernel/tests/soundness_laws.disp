@@ -3,8 +3,8 @@
 //   2. Cut combinator `as` concrete runtime identity
 //   3. Concrete 1-step base dispatch agreement (`run_ev(E_check_base)` vs concrete tree-calculus rules)
 //   4. Core evaluator-map algebraic & wall laws (`with_subst`, `with_eq`, `with_abstract`, `with_quot_sym`, `raw_strict_subterm`)
-open use "prelude.disp"
-open use raw "../core/machine.disp" {}
+open use "../prelude.disp"
+open use raw "../../core/machine.disp" {}
 
 // ================================================================ 1. ValOps embedding & homomorphism laws
 conc_retract : {x : Tree} -> Eq(val_to_raw(v_conc(x)), x) := {_x} => t

@@ -111,7 +111,7 @@ data Box := MkBox(fn : Nat -> Nat)
 is_red : Color -> Bool := {c} => Color_elim(c, true, false, false)
 unwrap_or : {o : Option(Nat), d : Nat} -> Nat :=> Option_elim(o, d, {v} => v)
 rec tree_size : {tr : BinTree(Nat)} -> Nat :=>
-  if let Branch l _v r = tr { succ((nat_add : Nat -> Nat -> Nat)(tree_size(l), tree_size(r))) }
+  if let Branch l _v r = tr { succ((Nat.add : Nat -> Nat -> Nat)(tree_size(l), tree_size(r))) }
   else { 0 }
 rec tree_map : {f : Nat -> Nat, tr : BinTree(Nat)} -> BinTree(Nat) :=>
   if let Branch l v r = tr { Branch(tree_map(f, l), f(v), tree_map(f, r)) }

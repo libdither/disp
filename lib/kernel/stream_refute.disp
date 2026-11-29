@@ -125,7 +125,7 @@ eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict 
 /// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):
 /// Yields a counterexample if found, else terminates with `spent` (`"Open"`, never falsely `"Proved"`!).
 refute_stream : {T : Tree, v : Tree, n : Nat} -> Tree :=> {
-	let steps := twice(twice(twice(twice(n))))
+	let steps := n.dbl.dbl.dbl.dbl
 	s_new({done_flag} =>
 		if (done_flag) { finished(spent) }
 		else {

@@ -1,5 +1,5 @@
 // Readable reference specifications guarded for verified in-place rewrites (`verified_opt.opt.disp`).
-open use "prelude.disp"
+open use "../prelude.disp"
 
 let _ck_append : List(Tree) -> List(Tree) -> List(Tree) := append
 

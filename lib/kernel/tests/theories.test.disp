@@ -1,11 +1,11 @@
 // Migrated theory suites (`grammar`, `dialectica`, `classical` CPS) running directly on
 // `lib/kernel/prelude.disp` + `lib/core/claim.disp` with zero dependency on legacy `judge`.
-open use "prelude.disp"
-open use raw "../core/machine.disp" {}
-let TMod := use raw "../core/trees.disp" {}
-open use raw "../core/verdict.disp" {}
-open use raw "../core/stream.disp" {}
-open use raw "../core/claim.disp" {}
+open use "../prelude.disp"
+open use raw "../../core/machine.disp" {}
+let TMod := use raw "../../core/trees.disp" {}
+open use raw "../../core/verdict.disp" {}
+open use raw "../../core/stream.disp" {}
+open use raw "../../core/claim.disp" {}
 
 // ================================================================ 1. Tree Grammars & Decidable Inclusion (`grammar.test.disp`)
 // A tree grammar predicate `is_in(g, name)` is directly usable as a Goal-4 callable type!
@@ -127,8 +127,8 @@ d_forall := {a} => {f, c} => a(c.fst, f(c.fst), c.snd)
 d_exists := {a} => {w, c} => a(w.fst, w.snd, c)
 d_for_nat := {a} => d_forall({x} => if (NatP(x)) { a(x) } else { d_atom(true) })
 
-has_double := d_for_nat({x} => d_exists({y} => d_atom(y == nat_add(x, x))))
-doubler := {x} => pair(nat_add(x, x), t)
+has_double := d_for_nat({x} => d_exists({y} => d_atom(y == x.add(x))))
+doubler := {x} => pair(x.add(x), t)
 at_tree := {x} => pair(x, t)
 test honest(TMod.Trees.as_items.s_map(at_tree), has_double, doubler, 40) = "Open"
 test honest(TMod.Trees.as_items.s_map(at_tree), has_double, {x} => pair(x, t), 60) = refuted(at_tree(1))

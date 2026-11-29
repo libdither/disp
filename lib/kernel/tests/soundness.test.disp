@@ -1,11 +1,11 @@
 // Stream-backed refutation (`refute_fn_verdict`, `refute_verdict`, `eq_finite_verdict`),
 // checked 1-step soundness laws (`soundness_laws.disp`), unified `ValOps`/`Kit` laws,
 // and fuel-indexed `SoundEval(n)` / `ValidMap` mechanized verification via `Claim.over`.
-open use "prelude.disp"
+open use "../prelude.disp"
 open use "soundness_laws.disp"
-open use raw "../core/machine.disp" {}
-open use raw "../core/verdict.disp" {}
-open use raw "../core/claim.disp" {}
+open use raw "../../core/machine.disp" {}
+open use raw "../../core/verdict.disp" {}
+open use raw "../../core/claim.disp" {}
 
 // ================================================================ 1. Stream-backed refutation: Proved vs Refuted vs Open
 FUnit := finite_t([t])
@@ -201,7 +201,7 @@ test over(quot_map_sound_law, t, [is_zero, is_stem, {_x} => false].cross(nat_val
 rec tree_size := {x} =>
 	if (is_leaf(x)) { 1 }
 	else if (is_stem(x)) { succ(tree_size(stem_child(x))) }
-	else { succ(nat_add(tree_size(x.fst), tree_size(x.snd))) }
+	else { succ(tree_size(x.fst).add(tree_size(x.snd))) }
 subterm_size_law := {_w, ab} =>
 	if (raw_strict_subterm(ab.fst, ab.snd)) { nat_le(succ(tree_size(ab.fst)), tree_size(ab.snd)) }
 	else { true }

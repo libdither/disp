@@ -1,0 +1,238 @@
+// Boxed unforgeable symbolic values (`Val`), `ValOps` algebra, answers, occurrence checks, and subtree ordering.
+open use raw "../../prelude.disp" {}
+open use raw "../../core/nat.disp" {}
+open use raw "../../core/list.disp" {}
+open use raw "../../core/machine.disp" {}
+
+// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked.
+open given {
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Nat : Type
+	List : Type -> Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
+}
+
+// ---------------------------------------------------------------- answers & helpers
+/// An `Eval` hook slot, or `dflt` while it is still empty (`t`)
+or_base : {h : Tree, dflt : Tree} -> Tree :=> if (is_leaf(h)) { dflt } else { h }
+yes := "Yes"
+is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == yes } else { false }
+done : {fuel : Nat} -> Tree :=> pair(yes, fuel)
+found : {x : Tree} -> Tree :=> pair("Found", x)
+nothing := "Nothing"
+is_found : Tree -> Bool := {o} => o != nothing
+
+and_then :: {r : Tree, next : Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
+rec each :: {xs : List(Tree), fuel : Nat, f : Tree} -> Tree :=>
+	if (xs.is_nil) { done(fuel) } else { and_then(f(xs.head, fuel), {f2} => each(xs.tail, f2, f)) }
+rec first_found : {xs : List(Tree), try : Tree -> Tree} -> Tree :=>
+	if (xs.is_nil) { nothing } else { let r := try(xs.head); if (is_found(r)) { r } else { first_found(xs.tail, try) } }
+rec lookup : {table : List(Tree), key : Tree} -> Tree :=>
+	if (table.is_nil) { nothing } else if (table.head.fst == key) { found(table.head.snd) } else { lookup(table.tail, key) }
+
+
+// ---------------------------------------------------------------- Val-boxed symbolic values
+// Every runtime value inside `run_ev` is a tagged `Val` (disjoint by 1-2 triages, zero strings):
+//   Conc(x)     = t(x)                     (stem -> guaranteed 100% concrete raw tree; O(1) check!)
+//   StemV(c)    = pair(t, c)               (fork with leaf fst -> symbolic stem)
+//   ForkV(l, r) = pair(t(t), pair(l, r))   (fork with stem fst -> symbolic fork)
+//   Sym(k, val) = pair(pair(t, k), val)    (fork with fork fst -> unforgeable symbolic handle)
+// User programs only execute through `run_ev` combinator rules, which build `Conc`/`StemV`/`ForkV`
+// and can NEVER construct `Sym(...)`, so `tok_sig`, `has_tok`, and `"Forge"` guards are unnecessary.
+v_conc : {x : Tree} -> Tree :=> t(x)
+is_conc : Tree -> Bool := {v} => is_stem(v)
+conc_val : Tree -> Tree := {v} => stem_child(v)
+v_stem : {c : Tree} -> Tree :=> if (is_stem(c)) { t(t(stem_child(c))) } else { pair(t, c) }
+is_v_stem : Tree -> Bool := {v} => if (is_fork(v)) { is_leaf(v.fst) } else { false }
+v_fork : {l : Tree, r : Tree} -> Tree :=>
+	if (is_stem(l) && is_stem(r)) { t(pair(stem_child(l), stem_child(r))) }
+	else { pair(t(t), pair(l, r)) }
+is_v_fork : Tree -> Bool := {v} => if (is_fork(v)) { is_stem(v.fst) } else { false }
+v_sym : {kind : Tree, val : Tree} -> Tree :=> pair(pair(t, kind), val)
+is_v_sym : Tree -> Bool := {v} => if (is_fork(v)) { is_fork(v.fst) } else { false }
+v_sym_kind : Tree -> Tree := {v} => v.fst.snd
+v_sym_val : Tree -> Tree := {v} => v.snd
+v_unk : {id : Tree} -> Tree :=> v_sym("U", id)
+v_call : {f : Tree, x : Tree} -> Tree :=> v_sym("C", pair(f, x))
+is_v_unk : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "U" } else { false }
+is_v_call : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "C" } else { false }
+teq_tag := "TeqP"
+v_teq : {a : Tree} -> Tree :=> v_sym(teq_tag, a)
+is_v_teq : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == teq_tag } else { false }
+
+/// Uniform `Val` inspectors working identically on `Conc` and `StemV`/`ForkV` (`false` on `Sym`)
+v_is_leaf : Tree -> Bool := {v} => if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
+v_is_stem : Tree -> Bool := {v} => if (is_stem(v)) { is_stem(stem_child(v)) } else { is_v_stem(v) }
+v_is_fork : Tree -> Bool := {v} => if (is_stem(v)) { is_fork(stem_child(v)) } else { is_v_fork(v) }
+v_fst : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).fst) } else { v.snd.fst }
+v_snd : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).snd) } else { let (_, _, vr) := v; vr }
+v_child : Tree -> Tree := {v} => if (is_stem(v)) { t(stem_child(stem_child(v))) } else { v.snd }
+v_k_shaped :: Tree -> Bool := {v} =>
+	if (is_stem(v)) { k_shaped(stem_child(v)) }
+	else if (is_v_fork(v)) { v_is_leaf(v.snd.fst) }
+	else { false }
+/// Unwrap a `Conc` value to its raw tree for user-facing diagnostics/counterexamples
+val_to_raw : Tree -> Tree := {v} => if (is_stem(v)) { stem_child(v) } else { v }
+
+v_true := v_conc(true)
+v_false := v_conc(false)
+v_leaf := v_conc(t)
+v_tree_eq := v_conc(tree_eq)
+
+fix_sig := (fix({s, x} => s(x))).fst
+is_fix_fn : Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
+v_is_fix_fn : Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_fix_fn(stem_child(f)) }
+	else if (is_v_fork(f)) { f.snd.fst == v_conc(fix_sig) }
+	else { false }
+is_triage : Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
+v_is_triage :: Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_triage(stem_child(f)) }
+	else if (is_v_fork(f)) { v_is_fork(f.snd.fst) }
+	else { false }
+shape_identity := t(t(t, t), t)
+v_shape_id := v_conc(shape_identity)
+is_if_triage :: Tree -> Bool := {f} =>
+	if (is_triage(f)) {
+		let st := f.fst.snd
+		let fk := f.snd
+		let (_, _, fk_body) := fk
+		k_shaped(st) && k_shaped(fk) && k_shaped(fk.snd) && st.snd == fk_body
+	} else { false }
+v_is_if_triage :: Tree -> Bool := {f} =>
+	if (is_stem(f)) { is_if_triage(stem_child(f)) }
+	else if (v_is_triage(f)) {
+		let st := v_snd(v_fst(f))
+		let fk := v_snd(f)
+		let fk_s := v_snd(fk)
+		v_k_shaped(st) && v_k_shaped(fk) && v_k_shaped(fk_s) && v_snd(st) == v_snd(fk_s)
+	} else { false }
+
+
+/// Value-representation algebra shared across concrete (`raw_val_ops`) and boxed symbolic (`boxed_val_ops`) evaluators
+record mk_val_ops :: {
+	conc : Tree,       // raw Tree -> Val
+	to_raw : Tree,     // Val -> raw Tree
+	is_conc : Tree,    // Val -> Bool
+	is_leaf : Tree,    // Val -> Bool
+	is_stem : Tree,    // Val -> Bool
+	is_fork : Tree,    // Val -> Bool
+	stem : Tree,       // Val -> Val
+	fork : Tree,       // (Val, Val) -> Val
+	fst : Tree,        // Val -> Val
+	snd : Tree,        // Val -> Val
+	child : Tree       // Val -> Val
+} -> ValOps
+
+boxed_val_ops :: ValOps := mk_val_ops{
+	conc := v_conc,
+	to_raw := val_to_raw,
+	is_conc := is_conc,
+	is_leaf := v_is_leaf,
+	is_stem := v_is_stem,
+	is_fork := v_is_fork,
+	stem := v_stem,
+	fork := v_fork,
+	fst := v_fst,
+	snd := v_snd,
+	child := v_child
+}
+
+raw_val_ops :: ValOps := mk_val_ops{
+	conc := {x} => x,
+	to_raw := {x} => x,
+	is_conc := {_x} => true,
+	is_leaf := is_leaf,
+	is_stem := is_stem,
+	is_fork := is_fork,
+	stem := {c} => t(c),
+	fork := pair,
+	fst := pair_fst,
+	snd := pair_snd,
+	child := stem_child
+}
+
+
+/// Unpack `Val`-boxed right-nested tuples for `let (a, b, ...) := unpack_vN(d_v)` destructuring
+unpack_v2 : Tree -> Tree := {p} => pair(v_fst(p), v_snd(p))
+unpack_v3 : Tree -> Tree := {p} => pair(v_fst(p), pair(v_fst(v_snd(p)), v_snd(v_snd(p))))
+unpack_v4 :: Tree -> Tree := {p} => pair(v_fst(p), unpack_v3(v_snd(p)))
+unpack_v5 :: Tree -> Tree := {p} => pair(v_fst(p), unpack_v4(v_snd(p)))
+
+
+head_tok_of : Tree -> Tree := {v} =>
+	if (is_v_sym(v)) {
+		if (v_sym_kind(v) == "U") { "U" }
+		else if (v_sym_kind(v) == "C") { pair("C", v_sym_val(v)) }
+		else { "T" }
+	} else { "N" }
+
+
+/// Raw-tree occurrence check (used only to test whether a raw predicate contains `drive_type`)
+rec raw_occurs : {u : Tree, v : Tree} -> Bool :=>
+	if (v == u) { true }
+	else if (is_leaf(v)) { false }
+	else if (is_stem(v)) { raw_occurs(u, stem_child(v)) }
+	else { raw_occurs(u, v.fst) || raw_occurs(u, v.snd) }
+
+/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
+rec v_occurs : {u : Tree, v : Tree} -> Bool :=>
+	if (is_conc(v)) { false }
+	else if (v == u) { true }
+	else if (is_v_stem(v)) { v_occurs(u, v.snd) }
+	else if (is_v_fork(v)) { let (vl, vr) := v.snd; v_occurs(u, vl) || v_occurs(u, vr) }
+	else if (is_v_call(v)) { let (cf, cx) := v.snd; v_occurs(u, cf) || v_occurs(u, cx) }
+	else { false }
+
+/// Count live unconsumed occurrences of handle `needle` in `v : Val` (O(1) on `Conc`)
+rec count_occ_go :: {needle : Tree, v : Tree} -> Nat :=>
+	if (is_conc(v)) { 0 }
+	else if (v == needle) { 1 }
+	else if (is_v_stem(v)) { count_occ_go(needle, v.snd) }
+	else if (is_v_fork(v)) { let (vl, vr) := v.snd; count_occ_go(needle, vl).add(count_occ_go(needle, vr)) }
+	else if (is_v_call(v)) {
+		let (cf, cx) := v.snd
+		if (cf == needle) { count_occ_go(needle, cx) }
+		else { count_occ_go(needle, cf).add(count_occ_go(needle, cx)) }
+	}
+	else { 0 }
+
+
+// ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
+/// Strict concrete subtree check in `Val`: descends ONLY through real stem/fork constructors, never into `Sym`
+rec raw_is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (needle == hay) { true }
+	else if (is_leaf(hay)) { false }
+	else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
+	else { raw_is_subterm(needle, hay.fst) || raw_is_subterm(needle, hay.snd) }
+
+raw_strict_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (is_leaf(hay)) { false }
+	else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
+	else { raw_is_subterm(needle, hay.fst) || raw_is_subterm(needle, hay.snd) }
+
+rec is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (needle == hay) { true }
+	else if (is_conc(hay)) { if (is_conc(needle)) { raw_is_subterm(conc_val(needle), conc_val(hay)) } else { false } }
+	else if (is_v_stem(hay)) { is_subterm(needle, hay.snd) }
+	else if (is_v_fork(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
+	else { false }
+
+strict_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+	if (is_conc(hay)) { if (is_conc(needle)) { raw_strict_subterm(conc_val(needle), conc_val(hay)) } else { false } }
+	else if (is_v_stem(hay)) { is_subterm(needle, hay.snd) }
+	else if (is_v_fork(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
+	else { false }
+
+
+rec lex_lt :: {xs : List(Tree), os : List(Tree)} -> Bool :=>
+	if (xs.is_nil || os.is_nil) { false }
+	else if (strict_subterm(xs.head, os.head)) { true }
+	else if (xs.head == os.head) { lex_lt(xs.tail, os.tail) }
+	else { false }
+
