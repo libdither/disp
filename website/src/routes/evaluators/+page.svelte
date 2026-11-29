@@ -95,8 +95,8 @@
     },
     {
       name: 'Spacetime wiring',
-      kicker: 'Multi-scale chips & coarse-graining',
-      blurb: 'A compositional wiring calculus with zoomable seals, fault-routing 2D grids, reversible (†) execution, autonomous config-rail optimization, chip type-restrictions, and memo-free disp tree evaluation.',
+      kicker: '1 2D lattice · 5 chip targets',
+      blurb: 'A programmable 2D cell-lattice simulator where Fabric, ASIC, FPGA, SIMT GPU (predicated), and a 1-ALU stored-program CPU all run the same wire programs from bottom-cell physics — with async/thermal regimes, zoomable seals, fault routing, physical † reversal, and disp tree lowering.',
       href: repoPage('research/spacetime-wiring/index.html'),
       reload: true
     }

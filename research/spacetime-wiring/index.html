@@ -1,213 +1,564 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>spacetime wiring — multi-scale self-reconfiguring substrate simulator &amp; disp evaluator</title>
-<style>
-  :root {
-    --bg:#0b0e14; --elev:#121a26; --card:#162030; --fg:#d7e1ef; --muted:#8899b4; --faint:#556580;
-    --lin:#56c8ff; --cls:#3fdc8f; --hot:#ffd866; --loop:#b39cff; --drop:#ff6b6b; --heat:#ff9e64;
-    --border:#1e2a3d; --border-strong:#2d3f5c;
-    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
-    --body:system-ui,-apple-system,"Segoe UI",sans-serif;
-  }
-  * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:12.5px/1.45 var(--body); overflow:hidden; }
-  #app { display:grid; grid-template-columns:1fr 330px; grid-template-rows:auto 1fr auto; height:100%; }
-  @media (max-width: 960px) {
-    html, body { overflow:auto; height:auto; }
-    #app { grid-template-columns:1fr; grid-template-rows:auto 440px auto auto; height:auto; }
-  }
-  header {
-    grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
-    padding:8px 12px; background:var(--elev); border-bottom:1px solid var(--border);
-  }
-  .grp { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-  .brand { font:700 13.5px var(--mono); color:var(--lin); letter-spacing:.02em; margin-right:6px; }
-  button, select, input[type=text] {
-    background:var(--card); color:var(--fg); border:1px solid var(--border-strong); border-radius:6px;
-    padding:4px 9px; font:11.5px var(--mono); cursor:pointer;
-  }
-  input[type=text] { cursor:text; }
-  button:hover { border-color:var(--lin); }
-  button.active { background:var(--lin); color:#071018; border-color:var(--lin); font-weight:700; }
-  button.on { border-color:var(--cls); color:var(--cls); }
-  main { grid-column:1; grid-row:2; position:relative; display:flex; flex-direction:column; min-height:0; min-width:0; }
-  .subbar {
-    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
-    padding:6px 12px; background:rgba(18,26,38,.75); border-bottom:1px solid var(--border); font-size:11.5px;
-  }
-  #breadcrumbs { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
-  .crumb { padding:2px 7px; font-size:11px; }
-  .crumb.cur { border-color:var(--lin); color:var(--lin); }
-  .sep { color:var(--faint); font-family:var(--mono); }
-  #cv-wrap { position:relative; flex:1; min-height:260px; }
-  #cv { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:crosshair; }
-  aside {
-    grid-column:2; grid-row:2 / 4; overflow-y:auto; padding:10px 12px; background:var(--elev);
-    border-left:1px solid var(--border); display:flex; flex-direction:column; gap:10px;
-  }
-  h3 { margin:0 0 5px; font:700 10.5px var(--mono); text-transform:uppercase; letter-spacing:.07em; color:var(--muted); }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:9px 10px; }
-  .metrics { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
-  .m { background:var(--elev); border:1px solid var(--border); border-radius:6px; padding:5px 7px; }
-  .mk { font:10px var(--mono); color:var(--faint); text-transform:uppercase; }
-  .mv { font:600 12px var(--mono); color:var(--fg); margin-top:1px; }
-  .box { border-radius:6px; padding:7px 9px; font-size:11.5px; background:var(--elev); border:1px solid var(--border); }
-  .box.ok { border-left:3px solid var(--cls); }
-  .box.bad { border-left:3px solid var(--drop); }
-  .box code { font-family:var(--mono); color:var(--hot); }
-  .sub { font-size:11px; color:var(--muted); margin-top:3px; }
-  .viol { font-size:11px; color:var(--drop); margin-top:3px; }
-  .ok-txt { color:var(--cls); font-size:11px; }
-  .dim { color:var(--muted); font-size:11px; }
-  .knobs { display:flex; flex-direction:column; gap:7px; }
-  .krow { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; }
-  .krow input[type=range] { width:120px; accent-color:var(--lin); }
-  .kval { font:11px var(--mono); color:var(--lin); min-width:52px; text-align:right; }
-  #cand-btns { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px; }
-  .dec { padding:5px 7px; margin-top:5px; border-radius:5px; background:var(--elev); border:1px solid var(--border); font-size:11px; }
-  .tag { display:inline-block; padding:1px 5px; border-radius:4px; font:600 9.5px var(--mono); text-transform:uppercase; margin-right:4px; }
-  .tag.reconfig { background:rgba(63,220,143,.18); color:var(--cls); }
-  .tag.freeze { background:rgba(86,200,255,.18); color:var(--lin); }
-  footer {
-    grid-column:1; grid-row:3; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
-    padding:7px 12px; background:var(--elev); border-top:1px solid var(--border); font-size:11.5px;
-  }
-  @media (max-width: 960px) {
-    main { grid-column:1; grid-row:2; }
-    footer { grid-column:1; grid-row:3; }
-    aside { grid-column:1; grid-row:4; border-left:none; border-top:1px solid var(--border); }
-  }
-  #story { color:var(--muted); }
-  #io-readout { font:600 12px var(--mono); color:var(--hot); background:var(--card); border:1px solid var(--border-strong); border-radius:6px; padding:3px 9px; }
-  #tip {
-    position:fixed; z-index:20; display:none; pointer-events:none; max-width:260px;
-    padding:7px 9px; border-radius:8px; background:rgba(18,26,38,.96); border:1px solid var(--border-strong);
-    font:11px/1.45 var(--mono); color:var(--fg); white-space:pre-wrap;
-  }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spacetime Wiring Studio — 1 Lattice · 5 Chip Targets</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --panel: #0d1320;
+      --card: #121a2b;
+      --card2: #162034;
+      --border: #1e2d45;
+      --border-hi: #334e75;
+      --text: #e2e8f0;
+      --muted: #8b9bb4;
+      --dim: #5c6e87;
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --emerald: #10b981;
+      --rose: #f43f5e;
+      --violet: #c084fc;
+      --indigo: #818cf8;
+      --mono: ui-monospace, 'JetBrains Mono', 'Fira Code', Menlo, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans); font-size: 13px; line-height: 1.4;
+    }
+
+    /* Strict explicit 2-column x 3-row CSS Grid (zero auto-placement collisions!) */
+    #app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 430px;
+      grid-template-rows: 50px minmax(0, 1fr) 56px;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    header {
+      grid-column: 1 / 3;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    }
+    .brand h1 {
+      font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: #f8fafc;
+    }
+    .brand .pill {
+      font-size: 11px; font-family: var(--mono); color: var(--cyan);
+      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 2px 7px; border-radius: 999px;
+    }
+
+    .target-strip {
+      display: flex; align-items: center; gap: 4px;
+      background: var(--bg); padding: 3px; border-radius: 8px; border: 1px solid var(--border);
+    }
+    .target-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+      padding: 4px 10px; border-radius: 6px; cursor: pointer; transition: all 0.12s;
+    }
+    .target-btn:hover { color: var(--text); background: var(--card); }
+    .target-btn.active {
+      color: #080c14; background: var(--cyan); border-color: var(--cyan);
+    }
+    .target-btn.predicated { border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
+    .target-btn.predicated.active { background: var(--amber); color: #080c14; border-color: var(--amber); }
+    .target-btn.rejected { border-color: rgba(244, 63, 94, 0.45); color: #fb7185; }
+    .target-btn.rejected.active { background: var(--rose); color: #fff; border-color: var(--rose); }
+
+    .controls {
+      display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    button.btn {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.12s; display: inline-flex; align-items: center; gap: 4px;
+      white-space: nowrap;
+    }
+    button.btn:hover { border-color: var(--border-hi); background: var(--card2); }
+    button.btn.primary { background: #0ea5e9; border-color: #38bdf8; color: #031522; }
+    button.btn.primary:hover { background: #38bdf8; }
+    button.btn.rev { border-color: rgba(192, 132, 252, 0.45); color: var(--violet); }
+    button.btn.rev.active { background: var(--violet); color: #080c14; }
+    button.btn.zap { border-color: rgba(244, 63, 94, 0.45); color: #fb7185; }
+    button.btn.zap:hover { background: rgba(244, 63, 94, 0.16); }
+    button.btn.sm { padding: 3px 8px; font-size: 11px; }
+    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Main 2D Lattice Canvas */
+    main {
+      grid-column: 1;
+      grid-row: 2;
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    #grid-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .canvas-hud-top {
+      position: absolute; top: 10px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      pointer-events: none;
+    }
+    .hud-group {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: auto;
+    }
+    .hud-chip {
+      background: rgba(13, 19, 32, 0.9); backdrop-filter: blur(6px);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 4px 9px; font-size: 11.5px; font-family: var(--mono); color: var(--text);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .hud-chip.cyan { border-color: rgba(56, 189, 248, 0.45); color: var(--cyan); }
+    .hud-chip.amber { border-color: rgba(245, 158, 11, 0.5); color: #fbbf24; }
+    .hud-chip.violet { border-color: rgba(192, 132, 252, 0.55); color: var(--violet); }
+    .hud-chip.rose { border-color: rgba(244, 63, 94, 0.55); color: #fda4af; background: rgba(65, 14, 28, 0.92); }
+    .hud-chip.emerald { border-color: rgba(16, 185, 129, 0.5); color: #34d399; }
+    .hud-chip.clickable { cursor: pointer; }
+    .hud-chip.clickable:hover { border-color: var(--cyan); }
+
+    .canvas-hud-bottom {
+      position: absolute; bottom: 10px; left: 12px;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      background: rgba(13, 19, 32, 0.88); backdrop-filter: blur(6px);
+      border: 1px solid var(--border); border-radius: 7px;
+      padding: 5px 10px; font-size: 11px; color: var(--muted); pointer-events: none;
+    }
+    .leg { display: inline-flex; align-items: center; gap: 4px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    #tooltip {
+      position: absolute; pointer-events: none; z-index: 30;
+      background: rgba(11, 17, 30, 0.96); border: 1px solid var(--border-hi);
+      border-radius: 7px; padding: 7px 10px; font-family: var(--mono); font-size: 11px;
+      color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+      max-width: 280px; display: none; white-space: pre-line;
+    }
+
+    /* Footer: Bottom-Cell Bill (Check 2) */
+    footer {
+      grid-column: 1;
+      grid-row: 3;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 14px;
+      overflow-x: auto;
+    }
+    .bill-row {
+      display: flex; align-items: center; gap: 14px;
+    }
+    .stat {
+      display: flex; flex-direction: column;
+    }
+    .stat .k {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim);
+    }
+    .stat .v {
+      font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--text);
+    }
+    .stat .v.hot { color: #fb7185; }
+    .stat .v.ok { color: #34d399; }
+    .stat .v.cyan { color: var(--cyan); }
+    .stat .v.amber { color: var(--amber); }
+
+    .out-readout {
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+      font-family: var(--mono); font-size: 12px;
+      background: var(--card); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 7px;
+    }
+    .out-readout .lbl { color: var(--muted); font-size: 10.5px; text-transform: uppercase; }
+    .out-readout .bits { color: #f8fafc; font-weight: 700; }
+
+    /* Right Panel: Tabbed Programmable Studio */
+    aside {
+      grid-column: 2;
+      grid-row: 2 / 4;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .tabs {
+      display: flex; border-bottom: 1px solid var(--border); background: var(--bg);
+      padding: 6px 8px 0; gap: 4px; flex-shrink: 0;
+    }
+    .tab-btn {
+      flex: 1; border: 1px solid transparent; border-bottom: none;
+      background: transparent; color: var(--muted);
+      padding: 7px 6px; border-radius: 6px 6px 0 0;
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.12s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      background: var(--panel); color: var(--cyan);
+      border-color: var(--border); position: relative; top: 1px;
+    }
+
+    .tab-body {
+      flex: 1; overflow-y: auto; padding: 12px; display: none;
+      flex-direction: column; gap: 11px; min-height: 0;
+    }
+    .tab-body.active { display: flex; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 11px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .card-title {
+      font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+    .mono { font-family: var(--mono); }
+
+    select.select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border-hi); border-radius: 6px;
+      padding: 6px 8px; font-size: 12.5px; font-family: var(--sans);
+    }
+
+    #code-editor {
+      width: 100%; height: 225px; resize: vertical;
+      background: #060a11; color: #e2e8f0;
+      border: 1px solid var(--border-hi); border-radius: 6px;
+      padding: 9px 10px; font-family: var(--mono); font-size: 11.8px; line-height: 1.48;
+      tab-size: 2; outline: none;
+    }
+    #code-editor:focus { border-color: var(--cyan); }
+
+    .diag {
+      font-family: var(--mono); font-size: 11.2px; padding: 6px 8px; border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .diag.ok { background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+    .diag.err { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+
+    .bit-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .bit-pill {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+      padding: 3px 8px; border-radius: 5px; cursor: pointer;
+      border: 1px solid var(--border-hi); background: var(--bg); color: var(--muted);
+      transition: all 0.1s;
+    }
+    .bit-pill.one {
+      background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: #fcd34d;
+    }
+    .bit-pill:hover { transform: translateY(-1px); }
+
+    /* Cross-Target Comparison Table */
+    table.matrix {
+      width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px;
+    }
+    table.matrix th {
+      text-align: left; color: var(--dim); font-weight: 600;
+      padding: 5px 4px; border-bottom: 1px solid var(--border); font-size: 10px; text-transform: uppercase;
+    }
+    table.matrix td {
+      padding: 6px 4px; border-bottom: 1px solid rgba(30, 45, 69, 0.6);
+      vertical-align: middle;
+    }
+    table.matrix tr.row-click { cursor: pointer; }
+    table.matrix tr.row-click:hover { background: rgba(56, 189, 248, 0.08); }
+    table.matrix tr.row-active { background: rgba(56, 189, 248, 0.14); }
+    .ratio { color: var(--dim); font-size: 10px; }
+
+    .badge {
+      display: inline-block; padding: 1px 6px; border-radius: 4px;
+      font-family: var(--mono); font-size: 10px; font-weight: 700;
+    }
+    .badge.ok { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .badge.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .badge.info { background: rgba(56, 189, 248, 0.15); color: var(--cyan); }
+    .badge.err { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+
+    .regime-row { display: flex; gap: 5px; }
+    .regime-btn {
+      flex: 1; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+      background: var(--bg); color: var(--muted); border: 1px solid var(--border);
+      font-weight: 600; font-size: 12px; text-align: center;
+    }
+    .regime-btn.active { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); color: var(--cyan); }
+
+    .slider-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px;
+    }
+    .slider-row input[type=range] { flex: 1; accent-color: var(--cyan); }
+
+    .check-list { display: flex; flex-direction: column; gap: 5px; }
+    .check-item {
+      display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px;
+      padding: 5px 7px; border-radius: 5px; background: rgba(8, 12, 20, 0.55);
+      border: 1px solid rgba(30, 45, 69, 0.7);
+    }
+    .check-item .ic { font-family: var(--mono); font-weight: 700; flex-shrink: 0; }
+    .check-item .ic.pass { color: #34d399; }
+    .check-item .ic.warn { color: #fbbf24; }
+
+    details.ref {
+      font-size: 11.5px; color: var(--muted);
+    }
+    details.ref summary {
+      cursor: pointer; font-weight: 600; color: var(--cyan); user-select: none;
+    }
+    details.ref pre {
+      margin-top: 6px; background: #060a11; padding: 8px; border-radius: 6px;
+      border: 1px solid var(--border); font-family: var(--mono); font-size: 10.8px;
+      color: #cbd5e1; white-space: pre-wrap; line-height: 1.45;
+    }
+  </style>
 </head>
 <body>
-<div id="app">
-  <header>
-    <div class="grp">
-      <span class="brand">spacetime-wiring</span>
-      <select id="sel-prog" title="Select program or disp tree-calculus evaluator"></select>
-      <select id="sel-chip" title="Target chip type restriction"></select>
-    </div>
-    <div class="grp">
-      <button id="btn-mode-circuit" class="active">Spatial Grid</button>
-      <button id="btn-mode-l0">L0 Noisy Gate</button>
-      <button id="btn-mode-tree">Disp Tree</button>
-    </div>
-    <div class="grp">
-      <button id="btn-play">⏸ Pause</button>
-      <button id="btn-step">Step →</button>
-      <button id="btn-flip" title="Reverse execution († adjoint on drop-free regions)">⇄ Flip (†)</button>
-      <button id="btn-reset">Reset</button>
-    </div>
-  </header>
-
-  <main>
-    <div class="subbar" id="circuit-bar">
-      <div id="breadcrumbs"></div>
-      <div class="grp">
-        <button id="btn-expand">Collapse Seals</button>
-        <button id="btn-fault-add">+ Fault ×</button>
-        <button id="btn-fault-heal">Heal All</button>
-        <button id="btn-freeze" title="Apply staging law: run(⌈M⌉_sta, a) ≡ (⌈M⌉_sta, M(a))">Freeze sta</button>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <h1>Spacetime Wiring Studio</h1>
+        <span class="pill">1 Lattice · 5 Targets</span>
       </div>
-    </div>
 
-    <div class="subbar" id="l0-bar" style="display:none">
-      <span class="dim">Zoomed into 1 physical gate: N noisy parallel lanes + coupling/restoration + Landauer drop heat vent.</span>
-      <div class="grp">
-        <span class="dim">Thickness N:</span>
-        <button data-thick="1">1</button>
-        <button data-thick="3" class="on">3</button>
-        <button data-thick="5">5</button>
-        <button data-thick="7">7</button>
+      <div class="target-strip" id="target-strip">
+        <button class="target-btn active" data-target="fabric">Fabric</button>
+        <button class="target-btn" data-target="asic">ASIC</button>
+        <button class="target-btn" data-target="fpga">FPGA</button>
+        <button class="target-btn" data-target="gpu">GPU</button>
+        <button class="target-btn" data-target="cpu">CPU</button>
       </div>
-    </div>
 
-    <div class="subbar" id="tree-bar" style="display:none">
-      <div class="grp">
-        <select id="sel-tree-ex"></select>
-        <input id="inp-tree-terms" type="text" style="width:240px" placeholder="ternary terms (space-separated)" />
-        <button id="btn-tree-run">Eval</button>
+      <div class="controls">
+        <button class="btn primary" id="btn-play">▶ Play</button>
+        <button class="btn" id="btn-step">Step</button>
+        <button class="btn" id="btn-run">⚡ Run</button>
+        <button class="btn rev" id="btn-flip" title="Physically reverse signals and gates (†)">⇄ Flip †</button>
+        <button class="btn zap" id="btn-zap" title="Inject a real bit flip into a live wire">⚡ Zap</button>
+        <button class="btn" id="btn-reset">Reset</button>
+        <button class="btn sm" id="btn-speed" title="Playback ticks per frame">2×</button>
       </div>
-      <span class="dim">Memo-free disp tree calculus (same engine as --evaluator=spacetime)</span>
-    </div>
+    </header>
 
-    <div id="cv-wrap"><canvas id="cv"></canvas></div>
-  </main>
-
-  <aside>
-    <div class="panel">
-      <h3>Physical Cost Ledger</h3>
-      <div class="metrics">
-        <div class="m"><div class="mk">Tick</div><div class="mv" id="m-tick">0</div></div>
-        <div class="m"><div class="mk">Latency</div><div class="mv" id="m-lat">0 ns</div></div>
-        <div class="m"><div class="mk">Area</div><div class="mv" id="m-area">0</div></div>
-        <div class="m"><div class="mk">Wire Hops</div><div class="mv" id="m-hops">0</div></div>
-        <div class="m"><div class="mk">Logic + Wire</div><div class="mv" id="m-lw">0 fJ</div></div>
-        <div class="m"><div class="mk">Heat (drop)</div><div class="mv" id="m-heat">0 fJ</div></div>
-        <div class="m"><div class="mk">Reconfig</div><div class="mv" id="m-reconf">0 fJ</div></div>
-        <div class="m"><div class="mk">Logical Err</div><div class="mv" id="m-err">0/0</div></div>
+    <main id="canvas-wrap">
+      <canvas id="grid-canvas"></canvas>
+      <div class="canvas-hud-top">
+        <div class="hud-group" id="hud-left"></div>
+        <div class="hud-group" id="hud-right"></div>
       </div>
-    </div>
-
-    <div class="panel">
-      <h3>Seal Calibration &amp; Reversibility</h3>
-      <div id="seal-verdict" class="box ok"></div>
-      <div id="rev-status" style="margin-top:6px"></div>
-    </div>
-
-    <div class="panel">
-      <h3>Chip Type-Restriction Check</h3>
-      <div id="chip-verdict" class="box ok"></div>
-    </div>
-
-    <div class="panel">
-      <h3>Config-Rail Auto-Optimizer</h3>
-      <div id="cand-btns"></div>
-      <div class="krow" style="margin-bottom:5px">
-        <button id="btn-autoopt" class="on">Auto-Opt ✓</button>
-        <select id="sel-workload" title="Workload regime hint">
-          <option value="add">mode: standard</option>
-          <option value="const-b">mode: const-B</option>
-          <option value="high-noise">mode: high-noise</option>
-        </select>
+      <div class="canvas-hud-bottom">
+        <span class="leg"><span class="dot" style="background:#38bdf8"></span>0-bit</span>
+        <span class="leg"><span class="dot" style="background:#f59e0b"></span>1-bit</span>
+        <span class="leg"><span class="dot" style="background:#818cf8"></span>Code/ROM</span>
+        <span class="leg"><span class="dot" style="background:#2dd4bf"></span>Sync/PC</span>
+        <span class="leg"><span class="dot" style="background:#f43f5e"></span>Forget/Heat</span>
+        <span class="leg"><span class="dot" style="background:#c084fc"></span>Reverse †</span>
+        <span class="leg"><span class="dot" style="background:#ef4444"></span>Click empty cell = Fault ×</span>
+        <span class="leg" style="color:#94a3b8">Click seal box = Collapse/Expand</span>
       </div>
-      <div id="opt-log"></div>
-    </div>
+      <div id="tooltip"></div>
+    </main>
 
-    <div class="panel">
-      <h3>Bottom Physics Knobs</h3>
-      <div class="knobs">
-        <div class="krow"><span>Supply Vdd</span><input id="rng-vdd" type="range" min="0.25" max="1.0" step="0.01" value="0.45" /><span class="kval" id="val-vdd">0.45 V</span></div>
-        <div class="krow"><span>Noise p</span><input id="rng-noise" type="range" min="0" max="25" step="1" value="3" /><span class="kval" id="val-noise">3%</span></div>
-        <div class="krow"><span>Adiab. Ramp</span><input id="rng-ramp" type="range" min="0.4" max="10" step="0.2" value="2.0" /><span class="kval" id="val-ramp">2.0 ns</span></div>
-        <div class="krow"><span>Tick Delay</span><input id="rng-speed" type="range" min="35" max="350" step="15" value="115" /><span class="kval">ms</span></div>
-        <div class="grp">
-          <button id="btn-adia">Adiabatic</button>
-          <button id="btn-mismatch">Vdd Faults</button>
-          <button data-thick="1">N=1</button>
-          <button data-thick="3" class="on">N=3</button>
-          <button data-thick="5">N=5</button>
+    <footer>
+      <div class="bill-row" id="bill-row"></div>
+      <div class="out-readout" id="out-readout">
+        <span class="lbl">Out</span>
+        <span class="bits">—</span>
+      </div>
+    </footer>
+
+    <aside>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="program">Program</button>
+        <button class="tab-btn" data-tab="targets">Targets &amp; Matrix</button>
+        <button class="tab-btn" data-tab="physics">Physics &amp; Checks</button>
+      </div>
+
+      <!-- TAB 1: Programmable IDE & Disp Tree Compiler -->
+      <section class="tab-body active" id="tab-program">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Load Preset or Disp Tree Program</span>
+            <span class="badge info" id="preset-kind">Wiring</span>
+          </div>
+          <select class="select" id="preset-select"></select>
+          <div class="muted" id="preset-blurb"></div>
         </div>
-      </div>
-    </div>
-  </aside>
 
-  <footer>
-    <div id="story">Click any dashed seal box (⊕) to zoom inside · click empty cells to inject hardware faults (×) · press F to flip (†).</div>
-    <div id="io-readout">—</div>
-  </footer>
-</div>
-<div id="tip"></div>
-<script src="app.js"></script>
+        <div class="card" id="disp-bridge-card" style="display:none">
+          <div class="card-hdr">
+            <span class="card-title">Disp Tree-Calculus Evaluator</span>
+            <span class="badge ok" id="disp-decoded">—</span>
+          </div>
+          <div class="mono" style="font-size:11px; color:#cbd5e1" id="disp-metrics"></div>
+          <div class="muted" style="font-size:11px" id="disp-ternary"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Live Wiring Calculus Editor</span>
+            <button class="btn primary sm" id="btn-compile">Compile &amp; Run</button>
+          </div>
+          <textarea id="code-editor" spellcheck="false"></textarea>
+          <div class="diag ok" id="compile-diag">Ready.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Input Bits (Click to Toggle)</span>
+            <span class="muted" style="font-size:11px">re-runs live grid</span>
+          </div>
+          <div class="bit-pills" id="input-pills"></div>
+        </div>
+
+        <details class="ref">
+          <summary>Wiring Calculus Syntax Reference</summary>
+          <pre>Header:  name my_prog
+         in a=1, b=0, out=0
+         out out
+
+Reversible gates (0 forgotten):
+  not(a)              cnot(c, t)          swap(x, y)
+  toff(a, b, t)       fred(c, x, y)
+  set_and(a, b -> o)  clr_and(a, b -> o)  // partial (o==0)
+  set_xor(a, b -> o)  clr_xor(a, b -> o)
+  set_maj(a,b,c -> o) clr_maj(a,b,c -> o)
+  blank(w)            assert0(w)          // alloc/reclaim 0
+  read(idx -> w)                          // inspect code cell
+
+Irreversible (vents 1 bit -> heat):
+  forget(w)
+
+Composition:
+  a ; b        sequential       a | b     parallel (disjoint wires)
+  seal S { }   zoomable box     loop N { }  inv { }  inverse</pre>
+        </details>
+      </section>
+
+      <!-- TAB 2: Cross-Level Simulation & Exchange-Rate Matrix -->
+      <section class="tab-body" id="tab-targets">
+        <div class="card" id="target-detail-card">
+          <div class="card-hdr">
+            <span class="card-title" id="td-name">Universal Fabric</span>
+            <span class="badge ok" id="td-mode">native</span>
+          </div>
+          <div class="mono" style="font-size:11px; color:#38bdf8" id="td-rel"></div>
+          <div class="muted" id="td-desc"></div>
+          <div id="td-notes" style="display:flex; flex-direction:column; gap:4px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Cross-Level Matrix (Bottom-Cell Bill)</span>
+            <span class="badge ok" id="matrix-agree">All Agree ✓</span>
+          </div>
+          <div class="muted" style="font-size:11px">Click any row to switch the live 2D lattice to that chip. Ratios compare against Universal Fabric.</div>
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th>Target</th>
+                <th>Mode</th>
+                <th>Ticks</th>
+                <th>Cells</th>
+                <th>Heat kT</th>
+                <th>Out</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-tbody"></tbody>
+          </table>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:2px" id="matrix-badges"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Fast Wavefront vs. Stepped Grid (Check 8)</span>
+            <span class="badge ok" id="fast-badge">Exact Match</span>
+          </div>
+          <div class="mono" style="font-size:11.2px; color:#cbd5e1; line-height:1.55" id="fast-summary"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Firing Regimes, Thermal Sweep, Faults & SUBSTRATE_GOALS Checks -->
+      <section class="tab-body" id="tab-physics">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Firing Regime (Outside Local Rule)</span>
+            <button class="btn sm" id="btn-reseed">Reseed</button>
+          </div>
+          <div class="regime-row" id="regime-row">
+            <button class="regime-btn active" data-regime="clocked">Clocked</button>
+            <button class="regime-btn" data-regime="async">Async (Random)</button>
+            <button class="regime-btn" data-regime="thermal">Thermal</button>
+          </div>
+          <div class="slider-row">
+            <span>Push ε (kT)</span>
+            <input type="range" id="sl-push" min="0.5" max="8.0" step="0.25" value="3.0" />
+            <span class="mono" id="val-push">3.00</span>
+          </div>
+          <div class="slider-row">
+            <span>Bit-Flip Noise</span>
+            <input type="range" id="sl-noise" min="0" max="0.15" step="0.005" value="0" />
+            <span class="mono" id="val-noise">0.0%</span>
+          </div>
+          <div class="diag ok" id="error-vs-clean">Clean run: 0 / 0 output bits wrong vs clocked clean reference.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Push / Noise Tradeoff Experiment</span>
+            <button class="btn sm" id="btn-sweep">Run Sweep</button>
+          </div>
+          <div class="muted" style="font-size:11.5px">Measures real bottom-cell ticks, heat, and error rate across Brownian push &amp; thermal noise levels on the current chip.</div>
+          <table class="matrix" id="sweep-table" style="display:none">
+            <thead>
+              <tr><th>Setting</th><th>Ticks</th><th>Heat kT</th><th>Err Bits</th></tr>
+            </thead>
+            <tbody id="sweep-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">SUBSTRATE_GOALS 8-Check Live Scorecard</span>
+            <span class="badge ok" id="checks-score">8/8</span>
+          </div>
+          <div class="check-list" id="checks-list"></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>

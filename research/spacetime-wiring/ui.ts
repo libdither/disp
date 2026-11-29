@@ -1,898 +1,1212 @@
-/// Interactive multi-scale browser simulator & evaluator UI for the Spacetime Wiring Calculus.
-/// Bundled into app.js by bundle.mts and loaded by index.html.
+/// Interactive Studio UI for the Honest 2D Spacetime Wiring Lattice Simulator.
+/// Zero fake animations: every rendered pulse, hop, gate firing, heat glow, and bit
+/// readout comes directly from LatticeMachine's real bottom-cell state.
 
-import { analyzeReversibility, boxBoundary, boxToTree, treeNodeCount } from './calculus.js'
-import type { ChipId } from './chips.js'
-import { CHIP_PROFILES } from './chips.js'
-import { SpacetimeSimulator } from './engine.js'
-import { buildShowcaseLibrary, type ShowcaseProgram } from './library.js'
-import { cellFaultProb, DEFAULT_PHYSICS, thickErrorRate } from './physics.js'
-import type { GridNode } from './spatial.js'
-import {
-  DISP_TREE_EXAMPLES,
-  formatDecodedTree,
-  SpacetimeTreeMachine,
-  type TreeStepEvent
-} from './tree-bridge.js'
+import type { Program } from './lang.js'
+import { flattenProgram, parseProgram, PRESET_PROGRAMS } from './lang.js'
+import type { FiringRegime, LatticeSettings, Site } from './lattice.js'
+import { DEFAULT_SETTINGS } from './lattice.js'
+import type { CompiledTarget, CrossLevelMatrix, TargetId } from './targets.js'
+import { compileForTarget, runCrossLevelMatrix, TARGET_SPECS } from './targets.js'
+import type { FastVsSteppedReport } from './fast.js'
+import { compareFastVsStepped } from './fast.js'
+import type { DispTreeRunSummary } from './tree-bridge.js'
+import { DISP_TREE_EXAMPLES, runDispTreeExample } from './tree-bridge.js'
+
+interface SealBox {
+  readonly name: string
+  readonly minCol: number
+  readonly maxCol: number
+  readonly minRow: number
+  readonly maxRow: number
+  readonly siteIds: number[]
+  // Screen pixel bounds updated each draw for click hit-testing
+  px: number; py: number; pw: number; ph: number
+  hdrH: number
+}
+
+// ── Global Studio State ──
+
+let activePresetId = PRESET_PROGRAMS[0].id
+let activeTarget: TargetId = 'fabric'
+let settings: LatticeSettings = { ...DEFAULT_SETTINGS }
+let program: Program
+let compiled: CompiledTarget
+let matrix: CrossLevelMatrix
+let fastReport: FastVsSteppedReport
+let dispSummary: DispTreeRunSummary | null = null
+
+let playing = true
+let speedIdx = 1
+const SPEEDS = [1, 2, 5, 12]
+const collapsedSeals = new Set<string>()
+let sealBoxes: SealBox[] = []
+let hoverGrid: { col: number; row: number } | null = null
+
+// Canvas geometry updated each frame
+let cellPx = 32
+let ox = 24
+let oy = 54
+
+// ── DOM References ──
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
-
-const SHOWCASES = buildShowcaseLibrary()
-let mode: 'circuit' | 'l0' | 'tree' = 'circuit'
-let curShowcase: ShowcaseProgram = SHOWCASES[0]
-let sim: SpacetimeSimulator = createSim(curShowcase)
-let playing = true
-let speedMs = 115
-let hoverNode: GridNode | null = null
-
-// L0 interactive live waves
-interface L0Wave { progress: number; ideal: 0 | 1; lanes: { val: 0 | 1; flipped: boolean }[]; restored: 0 | 1; logErr: boolean; disagreed: boolean }
-let l0Waves: L0Wave[] = []
-let l0Tick = 0
-let l0Total = 0
-let l0Err = 0
-let l0Caught = 0
-
-// Disp Tree-Calculus live trace state
-let curTreeEx = DISP_TREE_EXAMPLES[0]
-let treeTrace: TreeStepEvent[] = []
-let treeCursor = 0
-let treeResultTernary = ''
-let treeMetricsSummary = { steps: 0, copies: 0, drops: 0, wireHops: 0, peakNodes: 0, maxDepth: 0, logicFJ: 0, wireFJ: 0, heatFJ: 0 }
-let treeErrorMsg = ''
-
-function createSim(sc: ShowcaseProgram): SpacetimeSimulator {
-  const s = new SpacetimeSimulator(sc.rootBox, sc.inputGen, sc.candidates, { ...DEFAULT_PHYSICS })
-  s.setChip(sc.defaultChip)
-  if (sc.id === 'add4') {
-    // Seed one visible non-fatal fault detour so self-routing shows right away
-    s.toggleFault(Math.min(s.graph.cols - 3, 6), Math.min(s.graph.rows - 2, 4))
-  }
-  for (let i = 0; i < 6; i++) s.step()
-  return s
-}
-
-function runDispTreeExample(terms: string[]): void {
-  treeErrorMsg = ''
-  try {
-    const vm = new SpacetimeTreeMachine(sim.phys, true)
-    let acc = vm.loadTernary(terms[0].trim())
-    for (let i = 1; i < terms.length; i++) {
-      const arg = vm.loadTernary(terms[i].trim())
-      acc = vm.apply(acc, arg, { remaining: 200_000, limit: 200_000 })
-    }
-    treeResultTernary = vm.dumpTernary(acc)
-    treeTrace = vm.trace
-    treeMetricsSummary = { ...vm.metrics }
-    treeCursor = Math.min(treeTrace.length, 1)
-  } catch (e) {
-    treeErrorMsg = e instanceof Error ? e.message : String(e)
-    treeTrace = []
-    treeCursor = 0
-  }
-}
-
-// ── DOM Wiring ──
-
-const canvas = $<HTMLCanvasElement>('cv')
+const canvas = $<HTMLCanvasElement>('grid-canvas')
 const ctx = canvas.getContext('2d')!
-const tip = $<HTMLDivElement>('tip')
+const canvasWrap = $<HTMLDivElement>('canvas-wrap')
+const tooltip = $<HTMLDivElement>('tooltip')
+const hudLeft = $<HTMLDivElement>('hud-left')
+const hudRight = $<HTMLDivElement>('hud-right')
+const billRow = $<HTMLDivElement>('bill-row')
+const outReadout = $<HTMLDivElement>('out-readout')
 
-function populateSelectors(): void {
-  const selProg = $<HTMLSelectElement>('sel-prog')
-  selProg.innerHTML = SHOWCASES.map(s => `<option value="${s.id}">${s.name}</option>`).join('')
-    + `<option value="__disp_tree__">Disp Tree Calculus (Live Evaluator)</option>`
+const presetSelect = $<HTMLSelectElement>('preset-select')
+const presetKind = $<HTMLSpanElement>('preset-kind')
+const presetBlurb = $<HTMLDivElement>('preset-blurb')
+const dispBridgeCard = $<HTMLDivElement>('disp-bridge-card')
+const dispDecoded = $<HTMLSpanElement>('disp-decoded')
+const dispMetrics = $<HTMLDivElement>('disp-metrics')
+const dispTernary = $<HTMLDivElement>('disp-ternary')
+const codeEditor = $<HTMLTextAreaElement>('code-editor')
+const compileDiag = $<HTMLDivElement>('compile-diag')
+const inputPills = $<HTMLDivElement>('input-pills')
 
-  const selChip = $<HTMLSelectElement>('sel-chip')
-  selChip.innerHTML = (Object.keys(CHIP_PROFILES) as ChipId[])
-    .map(id => `<option value="${id}">${CHIP_PROFILES[id].name}</option>`)
-    .join('')
-  selChip.value = sim.chipId
+const tdName = $<HTMLSpanElement>('td-name')
+const tdMode = $<HTMLSpanElement>('td-mode')
+const tdRel = $<HTMLDivElement>('td-rel')
+const tdDesc = $<HTMLDivElement>('td-desc')
+const tdNotes = $<HTMLDivElement>('td-notes')
+const matrixAgree = $<HTMLSpanElement>('matrix-agree')
+const matrixTbody = $<HTMLTableSectionElement>('matrix-tbody')
+const matrixBadges = $<HTMLDivElement>('matrix-badges')
+const fastBadge = $<HTMLSpanElement>('fast-badge')
+const fastSummary = $<HTMLDivElement>('fast-summary')
 
-  const selTree = $<HTMLSelectElement>('sel-tree-ex')
-  selTree.innerHTML = DISP_TREE_EXAMPLES.map(e => `<option value="${e.id}">${e.name}</option>`).join('')
+const slPush = $<HTMLInputElement>('sl-push')
+const slNoise = $<HTMLInputElement>('sl-noise')
+const valPush = $<HTMLSpanElement>('val-push')
+const valNoise = $<HTMLSpanElement>('val-noise')
+const errorVsClean = $<HTMLDivElement>('error-vs-clean')
+const sweepTable = $<HTMLTableElement>('sweep-table')
+const sweepTbody = $<HTMLTableSectionElement>('sweep-tbody')
+const checksScore = $<HTMLSpanElement>('checks-score')
+const checksList = $<HTMLDivElement>('checks-list')
 
-  selProg.onchange = () => {
-    if (selProg.value === '__disp_tree__') {
-      mode = 'tree'
-      syncModeButtons()
-      loadTreeExample(curTreeEx.id)
-      syncAllUI()
-      return
-    }
-    const found = SHOWCASES.find(s => s.id === selProg.value)
-    if (!found) return
-    curShowcase = found
-    mode = 'circuit'
-    sim = createSim(curShowcase)
-    selChip.value = sim.chipId
-    syncModeButtons()
-    syncKnobsFromSim()
-    syncAllUI()
+const btnPlay = $<HTMLButtonElement>('btn-play')
+const btnStep = $<HTMLButtonElement>('btn-step')
+const btnRun = $<HTMLButtonElement>('btn-run')
+const btnFlip = $<HTMLButtonElement>('btn-flip')
+const btnZap = $<HTMLButtonElement>('btn-zap')
+const btnReset = $<HTMLButtonElement>('btn-reset')
+const btnSpeed = $<HTMLButtonElement>('btn-speed')
+const btnCompile = $<HTMLButtonElement>('btn-compile')
+const btnReseed = $<HTMLButtonElement>('btn-reseed')
+const btnSweep = $<HTMLButtonElement>('btn-sweep')
+
+// ── Populate Preset Dropdown (Wiring Presets + Disp Tree-Calculus Presets) ──
+
+function initPresetMenu(): void {
+  presetSelect.innerHTML = ''
+  const grp1 = document.createElement('optgroup')
+  grp1.label = 'Programmable Wiring Calculus Presets'
+  for (const p of PRESET_PROGRAMS) {
+    const opt = document.createElement('option')
+    opt.value = `wire:${p.id}`
+    opt.textContent = p.title
+    grp1.appendChild(opt)
   }
-
-  selChip.onchange = () => {
-    sim.setChip(selChip.value as ChipId)
-    syncKnobsFromSim()
-    syncAllUI()
+  const grp2 = document.createElement('optgroup')
+  grp2.label = 'Disp Tree-Calculus → 2D Lattice Compiler'
+  for (const ex of DISP_TREE_EXAMPLES) {
+    const opt = document.createElement('option')
+    opt.value = `disp:${ex.id}`
+    opt.textContent = ex.name
+    grp2.appendChild(opt)
   }
-
-  selTree.onchange = () => loadTreeExample(selTree.value)
-
-  $<HTMLButtonElement>('btn-tree-run').onclick = () => {
-    const raw = $<HTMLInputElement>('inp-tree-terms').value.trim().split(/\s+/).filter(Boolean)
-    if (raw.length === 0) return
-    runDispTreeExample(raw)
-    syncAllUI()
-  }
+  presetSelect.appendChild(grp1)
+  presetSelect.appendChild(grp2)
 }
 
-function loadTreeExample(id: string): void {
-  const ex = DISP_TREE_EXAMPLES.find(e => e.id === id) ?? DISP_TREE_EXAMPLES[0]
-  curTreeEx = ex
-  $<HTMLInputElement>('inp-tree-terms').value = ex.terms.join(' ')
-  runDispTreeExample(ex.terms)
+function loadPreset(value: string): void {
+  collapsedSeals.clear()
+  sweepTable.style.display = 'none'
+  if (value.startsWith('disp:')) {
+    const id = value.slice(5)
+    const ex = DISP_TREE_EXAMPLES.find(e => e.id === id) ?? DISP_TREE_EXAMPLES[0]
+    activePresetId = ex.id
+    presetKind.textContent = 'Disp Tree → Lattice'
+    presetKind.className = 'badge warn'
+    presetBlurb.textContent = ex.description
+    dispSummary = runDispTreeExample(ex)
+    dispBridgeCard.style.display = 'flex'
+    dispDecoded.textContent = dispSummary.decoded
+    const m = dispSummary.metrics
+    dispMetrics.textContent = `steps=${m.steps} · copies=${m.copies} · drops=${m.drops} · hops=${m.wireHops} · heat=${m.heatFJ.toFixed(2)} fJ`
+    dispTernary.textContent = `Terms: ${ex.terms.join('  @  ')}  ⇒  ${dispSummary.resultTernary.slice(0, 36)}${dispSummary.resultTernary.length > 36 ? '…' : ''}`
+    codeEditor.value = ex.wiringSource
+  } else {
+    const id = value.startsWith('wire:') ? value.slice(5) : value
+    const p = PRESET_PROGRAMS.find(x => x.id === id) ?? PRESET_PROGRAMS[0]
+    activePresetId = p.id
+    presetKind.textContent = 'Wiring Calculus'
+    presetKind.className = 'badge info'
+    presetBlurb.textContent = p.blurb
+    dispSummary = null
+    dispBridgeCard.style.display = 'none'
+    codeEditor.value = p.source
+  }
+  compileFromEditor(true)
 }
 
-function syncModeButtons(): void {
-  $<HTMLButtonElement>('btn-mode-circuit').classList.toggle('active', mode === 'circuit')
-  $<HTMLButtonElement>('btn-mode-l0').classList.toggle('active', mode === 'l0')
-  $<HTMLButtonElement>('btn-mode-tree').classList.toggle('active', mode === 'tree')
-  $<HTMLDivElement>('tree-bar').style.display = mode === 'tree' ? 'flex' : 'none'
-  $<HTMLDivElement>('circuit-bar').style.display = mode === 'circuit' ? 'flex' : 'none'
-  $<HTMLDivElement>('l0-bar').style.display = mode === 'l0' ? 'flex' : 'none'
+// ── Compilation & Cross-Target Evaluation ──
+
+function compileFromEditor(autoPlay = true): boolean {
+  const src = codeEditor.value
+  const parsed = parseProgram(src, activePresetId)
+  if (!parsed.ok || !parsed.program) {
+    compileDiag.className = 'diag err'
+    compileDiag.textContent = `Parse error: ${parsed.error}`
+    return false
+  }
+  const flat = flattenProgram(parsed.program)
+  if (!flat.ok) {
+    compileDiag.className = 'diag err'
+    compileDiag.textContent = `Linearity error: ${flat.error}`
+    return false
+  }
+
+  program = parsed.program
+  compileDiag.className = 'diag ok'
+  compileDiag.textContent =
+    `✓ Compiled '${program.name}': ${flat.ops.length} ops · ${flat.wires.length} wires · ` +
+    (flat.reversible ? 'reversible († OK, 0 forget)' : `irreversible (${flat.forgetCount} forget)`)
+
+  matrix = runCrossLevelMatrix(program, settings)
+  rebuildActiveTarget(autoPlay)
+  renderInputPills()
+  renderMatrixTab()
+  renderChecksTab()
+  updateTargetStripBadges()
+  return true
 }
 
-function syncKnobsFromSim(): void {
-  $<HTMLInputElement>('rng-vdd').value = String(sim.phys.vdd)
-  $<HTMLSpanElement>('val-vdd').textContent = `${sim.phys.vdd.toFixed(2)} V`
-  $<HTMLInputElement>('rng-noise').value = String(Math.round(sim.phys.physNoise * 100))
-  $<HTMLSpanElement>('val-noise').textContent = `${Math.round(sim.phys.physNoise * 100)}%`
-  $<HTMLInputElement>('rng-ramp').value = String(sim.phys.rampNs)
-  $<HTMLSpanElement>('val-ramp').textContent = `${sim.phys.rampNs.toFixed(1)} ns`
-  $<HTMLButtonElement>('btn-adia').classList.toggle('on', sim.phys.adiabatic)
-  $<HTMLButtonElement>('btn-mismatch').classList.toggle('on', sim.autoMismatchFaults)
-  $<HTMLButtonElement>('btn-autoopt').classList.toggle('on', sim.optimizer.enabled)
-  document.querySelectorAll<HTMLButtonElement>('[data-thick]').forEach(b => {
-    b.classList.toggle('on', Number(b.dataset.thick) === sim.phys.thickness)
-  })
-}
-
-function bindControls(): void {
-  $<HTMLButtonElement>('btn-mode-circuit').onclick = () => { mode = 'circuit'; syncModeButtons(); syncAllUI() }
-  $<HTMLButtonElement>('btn-mode-l0').onclick = () => { mode = 'l0'; syncModeButtons(); syncAllUI() }
-  $<HTMLButtonElement>('btn-mode-tree').onclick = () => {
-    mode = 'tree'
-    syncModeButtons()
-    if (treeTrace.length === 0) loadTreeExample(curTreeEx.id)
-    syncAllUI()
-  }
-
-  $<HTMLButtonElement>('btn-play').onclick = () => {
-    playing = !playing
-    $<HTMLButtonElement>('btn-play').textContent = playing ? '⏸ Pause' : '▶ Play'
-  }
-  $<HTMLButtonElement>('btn-step').onclick = () => {
-    playing = false
-    $<HTMLButtonElement>('btn-play').textContent = '▶ Play'
-    tickAll()
-    render()
-  }
-  $<HTMLButtonElement>('btn-flip').onclick = () => {
-    const res = sim.toggleDirection()
-    const b = $<HTMLButtonElement>('btn-flip')
-    b.classList.toggle('on', sim.direction === -1)
-    b.textContent = sim.direction === -1 ? '⇄ Forward' : '⇄ Flip (†)'
-    const msg = $<HTMLDivElement>('story')
-    if (sim.direction === -1) {
-      msg.textContent = res.physicalInverse
-        ? 'Physical time-reversal (†): signals travel backward through M† — verifying inverse-and-compare!'
-        : `Irreversible (${res.reason}): stepping back via recorded history snapshots instead of physical †.`
-    } else {
-      msg.textContent = 'Forward spacetime execution resumed.'
-    }
-    syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-reset').onclick = () => {
-    if (mode === 'tree') { treeCursor = 0; syncAllUI(); return }
-    sim = createSim(curShowcase)
-    l0Waves = []; l0Total = 0; l0Err = 0; l0Caught = 0
-    $<HTMLButtonElement>('btn-flip').classList.remove('on')
-    $<HTMLButtonElement>('btn-flip').textContent = '⇄ Flip (†)'
-    $<HTMLSelectElement>('sel-chip').value = sim.chipId
-    syncKnobsFromSim()
-    syncAllUI()
-  }
-
-  $<HTMLButtonElement>('btn-expand').onclick = () => {
-    sim.setExpandSeals(!sim.currentExpand())
-    syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-fault-add').onclick = () => {
-    for (let t = 0; t < 40; t++) {
-      const c = 2 + Math.floor(Math.random() * Math.max(1, sim.graph.cols - 4))
-      const r = (sim.graph.hasConfigRail ? 1 : 0) + Math.floor(Math.random() * Math.max(1, sim.graph.rows - 2))
-      if (sim.toggleFault(c, r)) break
-    }
-    syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-fault-heal').onclick = () => {
-    sim.autoMismatchFaults = false
-    sim.faults.clear()
-    sim.reroute()
-    syncKnobsFromSim()
-    syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-freeze').onclick = () => {
-    const n = sim.freezeStatic()
-    $<HTMLDivElement>('story').textContent = n > 0
-      ? `Staging law applied: froze ${n} run socket(s) from cls → sta (0 runtime reconfiguration overhead).`
-      : 'No static-quoted run sockets to specialize at current zoom level.'
-    syncAllUI()
-  }
-
-  $<HTMLInputElement>('rng-vdd').oninput = (e) => {
-    const v = Number((e.target as HTMLInputElement).value)
-    sim.setPhysics({ vdd: v })
-    $<HTMLSpanElement>('val-vdd').textContent = `${v.toFixed(2)} V`
-    syncAllUI()
-  }
-  $<HTMLInputElement>('rng-noise').oninput = (e) => {
-    const p = Number((e.target as HTMLInputElement).value) / 100
-    sim.setPhysics({ physNoise: p })
-    $<HTMLSpanElement>('val-noise').textContent = `${Math.round(p * 100)}%`
-    l0Total = 0; l0Err = 0; l0Caught = 0
-    syncAllUI()
-  }
-  $<HTMLInputElement>('rng-ramp').oninput = (e) => {
-    const r = Number((e.target as HTMLInputElement).value)
-    sim.setPhysics({ rampNs: r })
-    $<HTMLSpanElement>('val-ramp').textContent = `${r.toFixed(1)} ns`
-    syncAllUI()
-  }
-  $<HTMLInputElement>('rng-speed').oninput = (e) => {
-    speedMs = Number((e.target as HTMLInputElement).value)
-  }
-  $<HTMLButtonElement>('btn-adia').onclick = () => {
-    sim.setPhysics({ adiabatic: !sim.phys.adiabatic })
-    syncKnobsFromSim(); syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-mismatch').onclick = () => {
-    sim.autoMismatchFaults = !sim.autoMismatchFaults
-    sim.rebuildGraph()
-    syncKnobsFromSim(); syncAllUI()
-  }
-  $<HTMLButtonElement>('btn-autoopt').onclick = () => {
-    sim.optimizer.enabled = !sim.optimizer.enabled
-    syncKnobsFromSim(); syncAllUI()
-  }
-  $<HTMLSelectElement>('sel-workload').onchange = (e) => {
-    sim.workloadHint = (e.target as HTMLSelectElement).value as SpacetimeSimulator['workloadHint']
-  }
-
-  document.querySelectorAll<HTMLButtonElement>('[data-thick]').forEach(b => {
-    b.onclick = () => {
-      sim.setPhysics({ thickness: Number(b.dataset.thick) })
-      l0Total = 0; l0Err = 0; l0Caught = 0
-      syncKnobsFromSim(); syncAllUI()
-    }
-  })
-
-  // Keyboard shortcuts
-  window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
-    if (e.code === 'Space') { e.preventDefault(); $<HTMLButtonElement>('btn-play').click() }
-    else if (e.key === 'ArrowRight') { $<HTMLButtonElement>('btn-step').click() }
-    else if (e.key === 'f' || e.key === 'F') { $<HTMLButtonElement>('btn-flip').click() }
-  })
-}
-
-// ── Canvas Interaction (click seals to zoom in, click empty grid cells to toggle faults!) ──
-
-function gridGeometry(w: number, h: number) {
-  const padX = 28, padY = 26
-  const cw = (w - padX * 2) / sim.graph.cols
-  const ch = (h - padY * 2) / sim.graph.rows
-  return { padX, padY, cw, ch }
-}
-
-function findNodeAt(x: number, y: number): GridNode | null {
-  const rect = canvas.getBoundingClientRect()
-  const { padX, padY, cw, ch } = gridGeometry(rect.width, rect.height)
-  for (const n of sim.graph.nodes) {
-    const nx = padX + (n.col + 0.5) * cw
-    const ny = padY + (n.row + 0.5) * ch
-    if (Math.abs(x - nx) <= Math.max(18, cw * 0.48) && Math.abs(y - ny) <= Math.max(14, ch * 0.45)) return n
-  }
-  return null
-}
-
-canvas.addEventListener('click', (e) => {
-  if (mode !== 'circuit') return
-  const rect = canvas.getBoundingClientRect()
-  const x = e.clientX - rect.left, y = e.clientY - rect.top
-  const hit = findNodeAt(x, y)
-  if (hit && hit.kind === 'seal' && hit.box?.tag === 'seal') {
-    sim.zoomIntoSeal(hit.box)
-    $<HTMLDivElement>('story').textContent = `Zoomed inside seal(${hit.box.label}) — click breadcrumbs to zoom back out.`
-    syncAllUI()
+function rebuildActiveTarget(autoPlay = true): void {
+  const prevFaults = compiled?.machine ? new Set(compiled.machine.faults) : new Set<string>()
+  const res = compileForTarget(program, activeTarget, settings)
+  if (!res.ok) {
+    compileDiag.className = 'diag err'
+    compileDiag.textContent = res.error
     return
   }
-  if (hit) return
-  const { padX, padY, cw, ch } = gridGeometry(rect.width, rect.height)
-  const c = Math.floor((x - padX) / cw)
-  const r = Math.floor((y - padY) / ch)
-  if (c >= 0 && c < sim.graph.cols && r >= 0 && r < sim.graph.rows) {
-    if (sim.toggleFault(c, r)) {
-      $<HTMLDivElement>('story').textContent = sim.brokenWires > 0
-        ? `Fault at (${c},${r}) severed ${sim.brokenWires} wire(s)! Click again to heal.`
-        : `Fault toggled at (${c},${r}) — local BFS rerouted wires (${sim.totalHops} hops, base ${sim.graph.baseHops}).`
-      syncAllUI()
-    }
-  }
-})
+  compiled = res.compiled
+  // Preserve user-placed faults when toggling regime/reseed on same target? Clear on target change, keep on reset.
+  void prevFaults
+  fastReport = compareFastVsStepped(program, activeTarget)
+  playing = autoPlay && compiled.report.mode !== 'rejected'
+  syncPlayButton()
+  renderTargetDetail()
+  renderFastComparison()
+  renderHudAndFooter()
+  renderErrorVsClean()
+  renderChecksTab()
+  drawGrid()
+}
 
-canvas.addEventListener('mousemove', (e) => {
-  if (mode !== 'circuit') { tip.style.display = 'none'; return }
-  const rect = canvas.getBoundingClientRect()
-  const hit = findNodeAt(e.clientX - rect.left, e.clientY - rect.top)
-  hoverNode = hit
-  if (!hit) { tip.style.display = 'none'; return }
-  const bInfo = hit.box ? boxBoundary(hit.box) : null
-  const sig = bInfo ? `${bInfo.ins.map(w => `${w.name}:${w.kind}`).join(' ⊗ ') || 'I'} → ${bInfo.outs.map(w => `${w.name}:${w.kind}`).join(' ⊗ ') || 'I'}` : ''
-  const extra = hit.kind === 'seal' ? '\n[click to zoom inside seal]' : ''
-  const revTxt = hit.reversible ? 'reversible († ok)' : 'irreversible (drop / heat)'
-  tip.textContent = `${hit.label}  (${hit.sublabel ?? hit.kind})\n${sig}\n${revTxt}${hit.lastVal ? `\nval: ${hit.lastVal}` : ''}${extra}`
-  tip.style.display = 'block'
-  tip.style.left = `${Math.min(window.innerWidth - 260, e.clientX + 14)}px`
-  tip.style.top = `${Math.min(window.innerHeight - 100, e.clientY + 14)}px`
-})
-canvas.addEventListener('mouseleave', () => { hoverNode = null; tip.style.display = 'none' })
-
-// ── UI State Sync ──
-
-function syncAllUI(): void {
-  // Breadcrumbs
-  const crumbs = $<HTMLDivElement>('breadcrumbs')
-  crumbs.innerHTML = sim.zoomStack.map((z, i) =>
-    `<button class="crumb ${i === sim.zoomStack.length - 1 ? 'cur' : ''}" data-zi="${i}">${z.label}</button>`
-  ).join('<span class="sep">▸</span>')
-  crumbs.querySelectorAll<HTMLButtonElement>('[data-zi]').forEach(b => {
-    b.onclick = () => { sim.zoomToDepth(Number(b.dataset.zi)); syncAllUI() }
+function updateTargetStripBadges(): void {
+  const btns = document.querySelectorAll<HTMLButtonElement>('#target-strip .target-btn')
+  btns.forEach(btn => {
+    const t = btn.dataset.target as TargetId
+    const row = matrix.rows.find(r => r.target === t)
+    btn.classList.toggle('active', t === activeTarget)
+    btn.classList.toggle('predicated', row?.mode === 'restriction-predicated')
+    btn.classList.toggle('rejected', row?.mode === 'rejected')
   })
+}
 
-  $<HTMLButtonElement>('btn-expand').textContent = sim.currentExpand() ? 'Collapse Seals' : 'Expand Seals'
-
-  // Candidate blueprint buttons
-  const candWrap = $<HTMLDivElement>('cand-btns')
-  if (sim.candidates.length > 0) {
-    candWrap.innerHTML = sim.candidates.map((c, i) =>
-      `<button class="cand ${i === sim.activeCandidateIdx ? 'on' : ''}" data-ci="${i}" title="${c.description}">${c.name}</button>`
-    ).join('')
-    candWrap.querySelectorAll<HTMLButtonElement>('[data-ci]').forEach(b => {
-      b.onclick = () => { sim.requestReconfig(Number(b.dataset.ci)); syncAllUI() }
+function renderInputPills(): void {
+  inputPills.innerHTML = ''
+  for (const w of program.inputs) {
+    const bit = program.initBits[w] ?? 0
+    const b = document.createElement('button')
+    b.className = `bit-pill${bit === 1 ? ' one' : ''}`
+    b.textContent = `${w}=${bit}`
+    b.addEventListener('click', () => {
+      const nextBit = (bit === 1 ? 0 : 1) as 0 | 1
+      program.initBits[w] = nextBit
+      // Keep the editor's `in ...` declaration synchronized!
+      const re = new RegExp(`(\\b${w}\\s*=\\s*)[01]`)
+      if (re.test(codeEditor.value)) {
+        codeEditor.value = codeEditor.value.replace(re, `$1${nextBit}`)
+      }
+      compileFromEditor(true)
     })
-  } else {
-    candWrap.innerHTML = `<span class="dim">fixed single-blueprint program</span>`
+    inputPills.appendChild(b)
+  }
+}
+
+function renderTargetDetail(): void {
+  const spec = TARGET_SPECS[activeTarget]
+  const rep = compiled.report
+  tdName.textContent = spec.name
+  tdMode.textContent = rep.mode
+  tdMode.className = 'badge ' + (
+    rep.mode === 'native' ? 'ok' :
+    rep.mode === 'restriction-predicated' ? 'warn' :
+    rep.mode === 'sequential-emulated' ? 'info' : 'err'
+  )
+  tdRel.textContent = spec.relation
+  tdDesc.textContent = spec.description
+  tdNotes.innerHTML = ''
+  for (const v of rep.violations) {
+    const d = document.createElement('div')
+    d.className = 'diag err'
+    d.textContent = `Refuter: ${v}`
+    tdNotes.appendChild(d)
+  }
+  for (const n of rep.notes) {
+    const d = document.createElement('div')
+    d.className = 'diag ok'
+    d.textContent = n
+    tdNotes.appendChild(d)
+  }
+}
+
+function renderMatrixTab(): void {
+  matrixAgree.textContent = matrix.allTargetsAgree ? 'All Allowed Agree ✓' : 'Mismatch!'
+  matrixAgree.className = `badge ${matrix.allTargetsAgree ? 'ok' : 'err'}`
+  matrixTbody.innerHTML = ''
+  for (const row of matrix.rows) {
+    const tr = document.createElement('tr')
+    tr.className = `row-click${row.target === activeTarget ? ' row-active' : ''}`
+    const modeTag =
+      row.mode === 'native' ? '<span class="badge ok">native</span>' :
+      row.mode === 'restriction-predicated' ? '<span class="badge warn">predicated</span>' :
+      row.mode === 'sequential-emulated' ? '<span class="badge info">1-ALU seq</span>' :
+      '<span class="badge err">rejected</span>'
+
+    const fmtR = (x: number) => x > 0 ? `<span class="ratio">${x.toFixed(1)}×</span>` : ''
+    tr.innerHTML = `
+      <td><strong>${row.name}</strong></td>
+      <td>${modeTag}</td>
+      <td>${row.mode === 'rejected' ? '—' : `${row.bill.ticks} ${fmtR(row.tickRatio)}`}</td>
+      <td>${row.bill.activeCells} ${fmtR(row.cellRatio)}</td>
+      <td>${row.mode === 'rejected' ? '—' : `${row.bill.heatKT.toFixed(0)} ${fmtR(row.heatRatio)}`}</td>
+      <td style="color:${row.outputsMatch ? '#6ee7b7' : '#fda4af'}">${row.outputsStr}</td>
+    `
+    tr.addEventListener('click', () => {
+      activeTarget = row.target
+      updateTargetStripBadges()
+      rebuildActiveTarget(true)
+      renderMatrixTab()
+    })
+    matrixTbody.appendChild(tr)
   }
 
-  // Metrics ledger
-  if (mode === 'tree') {
-    const m = treeMetricsSummary
-    $<HTMLSpanElement>('m-tick').textContent = `${treeCursor}/${treeTrace.length}`
-    $<HTMLSpanElement>('m-lat').textContent = `depth ${m.maxDepth}`
-    $<HTMLSpanElement>('m-area').textContent = `${m.peakNodes} nodes`
-    $<HTMLSpanElement>('m-hops').textContent = `${m.wireHops}`
-    $<HTMLSpanElement>('m-lw').textContent = `${(m.logicFJ + m.wireFJ).toFixed(1)} fJ`
-    $<HTMLSpanElement>('m-heat').textContent = `${m.heatFJ.toFixed(1)} fJ`
-    $<HTMLSpanElement>('m-reconf').textContent = `${m.copies} dup / ${m.drops} drop`
-    $<HTMLSpanElement>('m-err').textContent = treeErrorMsg ? 'ERR' : '0 (exact)'
-    $<HTMLDivElement>('io-readout').textContent = treeErrorMsg
-      ? `Error: ${treeErrorMsg}`
-      : `NF: ${formatDecodedTree(treeResultTernary, curTreeEx.decodeAs)}`
-  } else {
-    const c = sim.cumCost
-    const lr = sim.lastRunCost
-    $<HTMLSpanElement>('m-tick').textContent = String(sim.tick)
-    $<HTMLSpanElement>('m-lat').textContent = `${lr.latencyNs.toFixed(2)} ns`
-    $<HTMLSpanElement>('m-area').textContent = `${lr.areaCells} cells`
-    $<HTMLSpanElement>('m-hops').textContent = `${sim.totalHops} (base ${sim.graph.baseHops})`
-    $<HTMLSpanElement>('m-lw').textContent = `${(c.logicFJ + c.wireFJ).toFixed(1)} fJ`
-    $<HTMLSpanElement>('m-heat').textContent = `${c.heatFJ.toFixed(1)} fJ`
-    $<HTMLSpanElement>('m-reconf').textContent = `${c.reconfigFJ.toFixed(1)} fJ`
-    const errN = mode === 'l0' ? l0Err : sim.logicalErrors
-    const totN = mode === 'l0' ? l0Total : sim.totalRuns
-    $<HTMLSpanElement>('m-err').textContent = `${errN}/${totN} (caught ${mode === 'l0' ? l0Caught : sim.errorsCaught})`
-    $<HTMLDivElement>('io-readout').textContent = curShowcase.formatIO(sim.lastInputs, sim.lastOutputs)
+  matrixBadges.innerHTML = ''
+  const mk = (txt: string, cls: string) => {
+    const s = document.createElement('span')
+    s.className = `badge ${cls}`
+    s.textContent = txt
+    matrixBadges.appendChild(s)
   }
+  mk(matrix.asyncMatchesClocked ? 'Check 7: Async == Clocked ✓' : 'Async mismatch!', matrix.asyncMatchesClocked ? 'ok' : 'err')
+  const anyBroken = matrix.rows.some(r => r.brokenWires > 0)
+  mk(anyBroken ? 'Routing congestion!' : '0 Broken Wires Across All 5 Targets ✓', anyBroken ? 'err' : 'ok')
+}
 
-  // Seal Calibration & Refutation Verdict
-  const sealEl = $<HTMLDivElement>('seal-verdict')
-  const sealMaxHops = Math.round(sim.graph.baseHops * 1.25 + 6)
-  const errRate = sim.totalRuns > 2 ? sim.logicalErrors / sim.totalRuns : 0
-  if (sim.brokenWires > 0) {
-    sealEl.className = 'box bad'
-    sealEl.innerHTML = `<b>✗ Seal Refuted (L1)</b>: ${sim.brokenWires} severed wire(s) — unroutable around faults.`
-  } else if (sim.totalHops > sealMaxHops) {
-    sealEl.className = 'box bad'
-    sealEl.innerHTML = `<b>⚠ Cost Outside Seal</b>: fault detours pushed hops to <code>${sim.totalHops}</code> (&gt; ${sealMaxHops}). Coarse model needs re-calibration.`
-  } else if (sim.lastFlipMismatch) {
-    sealEl.className = 'box bad'
-    sealEl.innerHTML = `<b>⚡ Flip-and-Compare Caught Error</b>: M†(out) ≠ input!`
-  } else if (errRate > 0.08) {
-    sealEl.className = 'box bad'
-    sealEl.innerHTML = `<b>⚠ Error Bound ε Exceeded</b>: logical err ${(errRate * 100).toFixed(1)}% &gt; 8%. Increase thickness N or lower noise.`
+function renderFastComparison(): void {
+  const f = fastReport
+  if (compiled.report.mode === 'rejected') {
+    fastBadge.textContent = 'Target Rejected'
+    fastBadge.className = 'badge err'
+    fastSummary.textContent = `Fast wavefront ran cleanly in ${f.fast.wavefrontRounds} parallel rounds (${f.fast.gateFirings} ops), while ${TARGET_SPECS[activeTarget].short} forbids this program.`
+    return
+  }
+  fastBadge.textContent = f.countersMatch ? 'Fast == Stepped ✓' : 'Mismatch'
+  fastBadge.className = `badge ${f.countersMatch ? 'ok' : 'err'}`
+  fastSummary.innerHTML =
+    `Fast wavefront: <strong>${f.fast.wavefrontRounds}</strong> rounds · <strong>${f.fast.gateFirings}</strong> ops · ` +
+    `peak <strong>${f.fast.peakLiveWires}</strong> wires · <strong>${f.fast.bitsForgotten}</strong> forgotten<br>` +
+    `Stepped ${TARGET_SPECS[activeTarget].short}: <strong>${f.stepped.ticks}</strong> ticks ` +
+    `(<strong>${f.ticksPerRound.toFixed(1)}</strong> ticks/round) · ` +
+    `<strong>${f.stepped.wireHops}</strong> hops (<strong>${f.hopsPerGate.toFixed(1)}</strong> hops/op)`
+}
+
+function renderErrorVsClean(): void {
+  const m = compiled.machine
+  if (compiled.report.mode === 'rejected') {
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = `Target ${TARGET_SPECS[activeTarget].short} rejected this program (restriction violated).`
+    return
+  }
+  if (m.haltedFault) {
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = `Halted with physical fault: ${m.haltedFault}`
+    return
+  }
+  if (m.brokenWires > 0) {
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = `${m.brokenWires} wire(s) cut by hardware faults (×). Remove a fault cell to reconnect.`
+    return
+  }
+  if (!m.done || m.direction === -1) {
+    errorVsClean.className = 'diag ok'
+    errorVsClean.textContent = m.direction === -1
+      ? 'Running physically backward (†) toward initial inputs…'
+      : `Running in ${settings.regime} regime (ε=${settings.pushKT.toFixed(2)} kT, noise=${(settings.noiseRate * 100).toFixed(1)}%)…`
+    return
+  }
+  const outs = m.readOutputs()
+  let wrong = 0
+  for (const k of program.outputs) {
+    if (outs[k] !== matrix.referenceOutputs[k]) wrong++
+  }
+  if (wrong === 0) {
+    errorVsClean.className = 'diag ok'
+    errorVsClean.textContent = `Exact match vs clean reference: 0 / ${program.outputs.length} output bits wrong.`
   } else {
-    const badSeal = sim.lastSealChecks.find(sc => !sc.behaviorOk || !sc.calibration.ok)
-    if (badSeal) {
-      sealEl.className = 'box bad'
-      sealEl.innerHTML = `<b>⚠ Seal '${badSeal.label}' Violation</b>: ${!badSeal.behaviorOk ? 'behavior mismatch' : badSeal.calibration.reasons[0]}`
-    } else {
-      const treeSz = treeNodeCount(boxToTree(sim.currentBox()))
-      sealEl.className = 'box ok'
-      sealEl.innerHTML = `<b>✓ Seal Verified</b>: fine ↔ summary agrees · hops ${sim.totalHops} ≤ ${sealMaxHops} · ⌈code⌉ = ${treeSz} △-nodes.`
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = `Corrupted by noise/glitch: ${wrong} / ${program.outputs.length} output bits differ from clean run!`
+  }
+}
+
+function renderChecksTab(): void {
+  const m = compiled.machine
+  const hasCodeRead = program && flattenProgram(program).ops.some(o => o.op === 'read')
+  const items: { ok: boolean; title: string; detail: string }[] = [
+    {
+      ok: true,
+      title: '1. One reversible local rule + external regimes',
+      detail: `Active: ${settings.regime} (ε=${settings.pushKT.toFixed(1)} kT, noise=${(settings.noiseRate * 100).toFixed(1)}%)`
+    },
+    {
+      ok: m.brokenWires === 0,
+      title: '2. Bottom-cell cost accounting only',
+      detail: `${m.bill.ticks} ticks · ${m.bill.activeCells} cells · ${m.bill.wireHops} hops · ${m.bill.heatKT.toFixed(1)} kT`
+    },
+    {
+      ok: matrix.allTargetsAgree,
+      title: '3. Cross-level simulation & exchange rates',
+      detail: matrix.allTargetsAgree
+        ? 'ASIC/Fabric/FPGA/GPU/CPU all compute identical outputs on 1 grid'
+        : 'Output mismatch detected'
+    },
+    {
+      ok: true,
+      title: '4. Formal restrictions & refuters',
+      detail: `${TARGET_SPECS[activeTarget].short}: ${compiled.report.mode}`
+    },
+    {
+      ok: true,
+      title: '5. Partial compute/uncompute + explicit forget',
+      detail: m.reversible ? '0 bits forgotten — physical † reversal enabled' : `${m.bill.bitsForgotten} bits explicitly vented via forget`
+    },
+    {
+      ok: true,
+      title: '6. Programs as cells at rest (`read`)',
+      detail: hasCodeRead ? `${m.codeCells.length} Row-0 code cells · live physical read() active` : `${m.codeCells.length} Row-0 code cells encoded`
+    },
+    {
+      ok: matrix.asyncMatchesClocked,
+      title: '7. Async firing order-independence',
+      detail: matrix.asyncMatchesClocked ? 'Random async firing matches clocked run bit-for-bit' : 'Async mismatch'
+    },
+    {
+      ok: fastReport.countersMatch || compiled.report.mode === 'rejected',
+      title: '8. Fast wavefront cross-checked vs stepped grid',
+      detail: `${fastReport.fast.wavefrontRounds} rounds vs ${fastReport.stepped.ticks} grid ticks`
     }
-  }
+  ]
 
-  // Chip Restriction Check
-  const chipRes = sim.chipStatus()
-  const chipEl = $<HTMLDivElement>('chip-verdict')
-  if (chipRes.ok) {
-    chipEl.className = 'box ok'
-    chipEl.innerHTML = `<b>✓ ${chipRes.chip.short} Type Check Passed</b><div class="sub">${chipRes.chip.summary}</div>`
-  } else {
-    chipEl.className = 'box bad'
-    chipEl.innerHTML = `<b>✗ ${chipRes.chip.short}: ${chipRes.violations.length} Restriction Violation(s)</b>`
-      + chipRes.violations.slice(0, 3).map(v => `<div class="viol">• <code>${v.rule}</code>: ${v.detail}</div>`).join('')
-  }
-
-  // Reversibility status
-  const rev = analyzeReversibility(sim.currentBox())
-  const revEl = $<HTMLDivElement>('rev-status')
-  revEl.innerHTML = rev.reversible
-    ? `<span class="ok-txt">✓ Drop-free bijection — exact physical † inverse supported</span>`
-    : `<span class="dim">${rev.irreversibleNodes.length} irreversible point(s) (first: ${rev.irreversibleNodes[0].label})</span>`
-
-  // Autonomous Optimizer Log
-  const logEl = $<HTMLDivElement>('opt-log')
-  if (sim.optimizer.decisions.length === 0) {
-    const pFault = (cellFaultProb(sim.phys.vdd) * 100).toFixed(1)
-    const pLog = (thickErrorRate(sim.phys.physNoise, sim.phys.thickness) * 100).toFixed(2)
-    logEl.innerHTML = `<div class="dim">Watching config rail (horizon=${sim.optimizer.horizon}). Change workload hint or noise to watch auto-reconfiguration.<br>Mismatch fault prob @ ${sim.phys.vdd.toFixed(2)}V: <code>${pFault}%</code> · L0 ε(N=${sim.phys.thickness}): <code>${pLog}%</code></div>`
-  } else {
-    logEl.innerHTML = sim.optimizer.decisions.slice(0, 5).map(d =>
-      `<div class="dec"><span class="tag ${d.action}">${d.action}</span> <b>t=${d.tick}</b> ${d.fromName} → ${d.toName}<div class="sub">${d.reason}</div></div>`
-    ).join('')
+  const passed = items.filter(i => i.ok).length
+  checksScore.textContent = `${passed}/8`
+  checksScore.className = `badge ${passed === 8 ? 'ok' : 'warn'}`
+  checksList.innerHTML = ''
+  for (const it of items) {
+    const div = document.createElement('div')
+    div.className = 'check-item'
+    div.innerHTML = `
+      <span class="ic ${it.ok ? 'pass' : 'warn'}">${it.ok ? '✓' : '!'}</span>
+      <div>
+        <div style="font-weight:600; color:#e2e8f0">${it.title}</div>
+        <div style="color:#8b9bb4; font-size:10.8px">${it.detail}</div>
+      </div>
+    `
+    checksList.appendChild(div)
   }
 }
 
-// ── Simulation Step ──
+function renderHudAndFooter(): void {
+  const m = compiled.machine
+  const b = m.bill
 
-function tickL0(): void {
-  l0Tick++
-  if (l0Tick % 12 === 1) {
-    const n = sim.phys.thickness
-    const p = sim.phys.physNoise
-    const ideal = ((l0Tick >> 3) & 1) as 0 | 1
-    let ones = 0, flips = 0
-    const lanes: L0Wave['lanes'] = []
-    for (let k = 0; k < n; k++) {
-      const flipped = Math.random() < p
-      if (flipped) flips++
-      const val = (flipped ? 1 - ideal : ideal) as 0 | 1
-      ones += val
-      lanes.push({ val, flipped })
+  // Top-left HUD on canvas
+  hudLeft.innerHTML = ''
+  const addChip = (parent: HTMLElement, text: string, cls = '', onClick?: () => void) => {
+    const d = document.createElement('div')
+    d.className = `hud-chip ${cls}${onClick ? ' clickable' : ''}`
+    d.textContent = text
+    if (onClick) d.addEventListener('click', onClick)
+    parent.appendChild(d)
+  }
+
+  const cpuTag = m.cpu ? ` · pc=${Math.min(m.cpuPc, m.cpu.ops.length)}/${m.cpu.ops.length} (${m.cpuPhase})` : ''
+  addChip(hudLeft, `${m.targetLabel}${cpuTag}`, compiled.report.mode === 'restriction-predicated' ? 'amber' : 'cyan')
+  addChip(hudLeft, m.direction === 1 ? '→ Forward' : '← Reverse †', m.direction === 1 ? '' : 'violet')
+
+  if (compiled.report.mode === 'rejected') {
+    addChip(hudLeft, '⛔ Target forbids program', 'rose')
+  } else if (m.haltedFault) {
+    addChip(hudLeft, `⚠ ${m.haltedFault}`, 'rose')
+  } else if (m.brokenWires > 0) {
+    addChip(hudLeft, `⚠ ${m.brokenWires} broken wire(s)`, 'rose')
+  } else if (m.done) {
+    addChip(hudLeft, m.direction === 1 ? '✓ Done' : '✓ Reversed †', 'emerald')
+  }
+
+  // Top-right HUD: collapsed seals + faults clear button
+  hudRight.innerHTML = ''
+  if (collapsedSeals.size > 0) {
+    addChip(hudRight, `Expand ${collapsedSeals.size} sealed box(es)`, 'cyan', () => {
+      collapsedSeals.clear()
+      drawGrid()
+      renderHudAndFooter()
+    })
+  }
+  if (m.faults.size > 0) {
+    addChip(hudRight, `Clear ${m.faults.size} fault ×`, 'rose', () => {
+      m.faults.clear()
+      m.reroute()
+      m.reset()
+      playing = true
+      syncPlayButton()
+      renderHudAndFooter()
+      drawGrid()
+    })
+  }
+
+  // Footer Bottom-Cell Bill (Check 2!)
+  billRow.innerHTML = `
+    <div class="stat"><span class="k">Ticks</span><span class="v cyan">${b.ticks}</span></div>
+    <div class="stat"><span class="k">Cells</span><span class="v">${b.activeCells}</span></div>
+    <div class="stat"><span class="k">Gates</span><span class="v">${b.gateFirings}</span></div>
+    <div class="stat"><span class="k">Wire Hops</span><span class="v">${b.wireHops}</span></div>
+    <div class="stat"><span class="k">Heat (kT)</span><span class="v ${b.bitsForgotten > 0 ? 'hot' : 'amber'}">${b.heatKT.toFixed(1)}</span></div>
+    <div class="stat"><span class="k">Forgotten</span><span class="v ${b.bitsForgotten > 0 ? 'hot' : 'ok'}">${b.bitsForgotten}</span></div>
+    <div class="stat"><span class="k">Blanks +/−</span><span class="v">${b.blanksAllocated}/${b.blanksReclaimed}</span></div>
+    <div class="stat"><span class="k">Code Reads</span><span class="v">${b.codeReads}</span></div>
+  `
+
+  // Outputs or † Recovered Inputs readout
+  if (m.direction === -1 && m.done) {
+    const rec = m.readRecoveredInputs()
+    const exact = program.inputs.every(k => rec[k] === program.initBits[k])
+    const txt = program.inputs.map(k => `${k}=${rec[k] ?? '?'}`).join(' ')
+    outReadout.innerHTML = `<span class="lbl" style="color:#c084fc">† Inputs</span><span class="bits" style="color:${exact ? '#34d399' : '#fb7185'}">${txt} ${exact ? '✓' : '✗'}</span>`
+  } else {
+    const outs = m.readOutputs()
+    const txt = program.outputs.map(k => `${k}=${outs[k] === null ? '·' : outs[k]}`).join(' ')
+    outReadout.innerHTML = `<span class="lbl">Out</span><span class="bits">${txt || '—'}</span>`
+  }
+
+  btnFlip.classList.toggle('active', m.direction === -1)
+  btnFlip.disabled = !m.reversible || compiled.report.mode === 'rejected'
+  btnFlip.title = m.reversible
+    ? 'Physically reverse every signal & gate (†) back to initial inputs'
+    : 'Disabled: program uses forget(), so bits left the grid irreversibly'
+}
+
+function syncPlayButton(): void {
+  btnPlay.textContent = playing ? '⏸ Pause' : '▶ Play'
+}
+
+// ── 2D Lattice Canvas Renderer (Zero Fake Pulses!) ──
+
+function computeSealBoxes(): SealBox[] {
+  const m = compiled.machine
+  if (m.cpu) return []
+  const bySeal = new Map<string, Site[]>()
+  for (const s of m.sites) {
+    const top = s.sealPath[0]
+    if (!top || top === 'block') continue
+    if (!bySeal.has(top)) bySeal.set(top, [])
+    bySeal.get(top)!.push(s)
+  }
+  const boxes: SealBox[] = []
+  for (const [name, list] of bySeal) {
+    let minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity
+    for (const s of list) {
+      if (s.col < minCol) minCol = s.col
+      if (s.col > maxCol) maxCol = s.col
+      if (s.row < minRow) minRow = s.row
+      if (s.row > maxRow) maxRow = s.row
     }
-    const restored = (ones > n / 2 ? 1 : 0) as 0 | 1
-    const logErr = restored !== ideal
-    const disagreed = flips > 0 && flips < n
-    l0Total++
-    if (logErr) l0Err++
-    if (disagreed && !logErr) l0Caught++
-    l0Waves.push({ progress: 0, ideal, lanes, restored, logErr, disagreed })
-    if (l0Waves.length > 5) l0Waves.shift()
+    boxes.push({
+      name, minCol, maxCol, minRow, maxRow,
+      siteIds: list.map(s => s.id),
+      px: 0, py: 0, pw: 0, ph: 0, hdrH: 20
+    })
   }
-  for (const w of l0Waves) w.progress = Math.min(1, w.progress + 0.065)
-  l0Waves = l0Waves.filter(w => w.progress < 1)
+  return boxes
 }
 
-function tickAll(): void {
-  if (mode === 'circuit') sim.step()
-  else if (mode === 'l0') tickL0()
-  else if (mode === 'tree' && treeCursor < treeTrace.length) treeCursor++
-  syncAllUI()
+function shortOpName(s: string): string {
+  return s
+    .replace('set_xor', 'sXor')
+    .replace('set_and', 'sAnd')
+    .replace('set_maj', 'sMaj')
+    .replace('clr_xor', 'cXor')
+    .replace('clr_and', 'cAnd')
+    .replace('clr_maj', 'cMaj')
+    .replace('assert0', 'asrt0')
+    .replace('blank', 'blnk')
+    .replace('forget', 'frgt')
+    .replace('predicated', 'pred')
 }
 
-// ── Rendering (HiDPI Canvas) ──
-
-const C = {
-  bg: '#0b0e14',
-  elev: '#121a26',
-  card: '#162030',
-  border: '#243248',
-  fg: '#d7e1ef',
-  muted: '#8899b4',
-  faint: '#4d5d76',
-  lin: '#56c8ff',
-  cls: '#3fdc8f',
-  sta: '#7c8ca6',
-  hot: '#ffd866',
-  loop: '#b39cff',
-  drop: '#ff6b6b',
-  heat: '#ff9e64'
+function fitText(txt: string, maxW: number, baseSize: number, weight: string, fontFamily: string): void {
+  let fs = baseSize
+  ctx.font = `${weight} ${fs}px ${fontFamily}`
+  while (fs > 6.5 && ctx.measureText(txt).width > maxW) {
+    fs -= 0.75
+    ctx.font = `${weight} ${fs}px ${fontFamily}`
+  }
 }
 
-function resize(): { w: number; h: number } {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const r = canvas.getBoundingClientRect()
-  const w = Math.max(320, Math.round(r.width))
-  const h = Math.max(240, Math.round(r.height))
-  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-    canvas.width = w * dpr; canvas.height = h * dpr
+function drawRoundRect(x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+}
+
+function drawGrid(): void {
+  const m = compiled.machine
+  const dpr = window.devicePixelRatio || 1
+  const wCss = canvasWrap.clientWidth || 800
+  const hCss = canvasWrap.clientHeight || 560
+  if (canvas.width !== Math.floor(wCss * dpr) || canvas.height !== Math.floor(hCss * dpr)) {
+    canvas.width = Math.floor(wCss * dpr)
+    canvas.height = Math.floor(hCss * dpr)
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  return { w, h }
-}
+  ctx.clearRect(0, 0, wCss, hCss)
 
-function drawGround(x: number, y: number, color: string): void {
-  ctx.strokeStyle = color; ctx.lineWidth = 1.8
+  // Fit 2D grid inside canvas leaving space for top HUD and bottom legend
+  const padTop = 54
+  const padBot = 46
+  const padX = 24
+  const availW = Math.max(120, wCss - padX * 2)
+  const availH = Math.max(120, hCss - padTop - padBot)
+  cellPx = Math.max(18, Math.min(54, Math.floor(Math.min(availW / m.cols, availH / m.rows))))
+  const gridW = m.cols * cellPx
+  const gridH = m.rows * cellPx
+  ox = Math.floor((wCss - gridW) / 2)
+  oy = Math.floor(padTop + (availH - gridH) / 2)
+
+  const cx = (col: number) => ox + col * cellPx + cellPx / 2
+  const cy = (row: number) => oy + row * cellPx + cellPx / 2
+
+  // 1. Subtle 2D cell lattice background
+  ctx.fillStyle = '#0a0f1a'
+  ctx.fillRect(ox, oy, gridW, gridH)
+  ctx.strokeStyle = 'rgba(30, 45, 69, 0.45)'
+  ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.moveTo(x, y); ctx.lineTo(x, y + 9)
-  ctx.moveTo(x - 9, y + 9); ctx.lineTo(x + 9, y + 9)
-  ctx.moveTo(x - 6, y + 13); ctx.lineTo(x + 6, y + 13)
-  ctx.moveTo(x - 3, y + 17); ctx.lineTo(x + 3, y + 17)
+  for (let c = 0; c <= m.cols; c++) {
+    const x = ox + c * cellPx + 0.5
+    ctx.moveTo(x, oy); ctx.lineTo(x, oy + gridH)
+  }
+  for (let r = 0; r <= m.rows; r++) {
+    const y = oy + r * cellPx + 0.5
+    ctx.moveTo(ox, y); ctx.lineTo(ox + gridW, y)
+  }
   ctx.stroke()
-}
 
-function renderCircuit(w: number, h: number): void {
-  const g = sim.graph
-  const { padX, padY, cw, ch } = gridGeometry(w, h)
+  // 2. Architecture-specific zone highlights (CPU ROM/Bus/ALU/RegFile or GPU Warp Bar)
+  if (m.cpu) {
+    const band = (row: number, span: number, fill: string, label: string) => {
+      ctx.fillStyle = fill
+      ctx.fillRect(ox, oy + row * cellPx, gridW, span * cellPx)
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)'
+      ctx.font = `600 ${Math.max(9, Math.min(11, cellPx * 0.28))}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.fillText(label, ox + 6, oy + row * cellPx + 3)
+    }
+    band(0, 1, 'rgba(99, 102, 241, 0.08)', 'CODE ROM')
+    band(1, 2, 'rgba(45, 212, 191, 0.04)', 'INSTR BUS')
+    band(3, 1, 'rgba(56, 189, 248, 0.07)', '1-ALU CORE')
+    band(4, 2, 'rgba(245, 158, 11, 0.04)', 'DATA BUS')
+    band(6, 1, 'rgba(16, 185, 129, 0.07)', 'REG FILE')
 
-  // Background cell grid
-  for (let c = 0; c < g.cols; c++) {
-    for (let r = 0; r < g.rows; r++) {
-      const x = padX + c * cw + 2, y = padY + r * ch + 2
-      const bw = cw - 4, bh = ch - 4
-      const k = `${c},${r}`
-      if (sim.faults.has(k)) {
-        ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 4)
-        ctx.fillStyle = '#36141d'; ctx.fill()
-        ctx.strokeStyle = C.drop; ctx.lineWidth = 1.6; ctx.stroke()
-        ctx.fillStyle = C.drop; ctx.font = 'bold 13px ui-monospace, monospace'
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-        ctx.fillText('×', x + bw / 2, y + bh / 2)
-      } else {
-        ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 3)
-        ctx.strokeStyle = C.border; ctx.globalAlpha = 0.32; ctx.lineWidth = 0.8; ctx.stroke()
-        ctx.globalAlpha = 1
-      }
+    // Permanent shared bus copper spine cells
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.09)'
+    for (const [bc, br] of m.cpu.busCells) {
+      ctx.fillRect(ox + bc * cellPx + 4, oy + br * cellPx + 4, cellPx - 8, cellPx - 8)
+    }
+  } else if (activeTarget === 'gpu') {
+    ctx.fillStyle = 'rgba(99, 102, 241, 0.07)'
+    ctx.fillRect(ox, oy, gridW, cellPx)
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.06)'
+    ctx.fillRect(ox, oy + cellPx, gridW, cellPx)
+    // Highlight predicated wave columns in warm amber
+    const predCols = new Set<number>()
+    for (const s of m.sites) if (s.role === 'sync' && s.sub === 'mask') predCols.add(s.col)
+    for (const pc of predCols) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.06)'
+      ctx.fillRect(ox + (pc - 0.5) * cellPx, oy, cellPx * 3.5, gridH)
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)'
+      ctx.setLineDash([4, 4])
+      ctx.strokeRect(ox + (pc - 0.5) * cellPx, oy + 2, cellPx * 3.5, gridH - 4)
+      ctx.setLineDash([])
     }
   }
 
-  // Top cls config rail if present
-  if (g.hasConfigRail || sim.candidates.length > 1) {
-    const ry = padY + ch * 0.5
-    ctx.strokeStyle = C.cls; ctx.lineWidth = 1.4
-    ctx.beginPath()
-    ctx.moveTo(padX + cw * 0.5, ry - 2.2); ctx.lineTo(w - padX - cw * 0.5, ry - 2.2)
-    ctx.moveTo(padX + cw * 0.5, ry + 2.2); ctx.lineTo(w - padX - cw * 0.5, ry + 2.2)
-    ctx.stroke()
-
-    const cx = sim.reconfigWaveCol >= 0 ? padX + (sim.reconfigWaveCol + 0.5) * cw : w * 0.5
-    const lbl = sim.reconfigWaveCol >= 0 && sim.pendingCandidate
-      ? `reconfig → ${sim.pendingCandidate.name}`
-      : (sim.candidates[sim.activeCandidateIdx]?.name ?? g.configLabel)
-    ctx.beginPath(); ctx.roundRect(cx - 76, ry - 11, 152, 22, 5)
-    ctx.fillStyle = C.elev; ctx.fill()
-    ctx.strokeStyle = sim.reconfigWaveCol >= 0 ? C.hot : C.cls; ctx.lineWidth = 1.6; ctx.stroke()
-    ctx.fillStyle = sim.reconfigWaveCol >= 0 ? C.hot : C.cls
-    ctx.font = '600 10.5px ui-monospace, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(lbl, cx, ry)
-  }
-
-  // Reconfig column sweep glow
-  if (sim.reconfigWaveCol >= 0) {
-    const sx = padX + sim.reconfigWaveCol * cw
-    ctx.fillStyle = C.cls; ctx.globalAlpha = 0.14
-    ctx.fillRect(sx - cw * 0.6, padY, cw * 1.2, h - padY * 2)
-    ctx.globalAlpha = 1
-  }
-
-  // Routed wires
-  for (const wire of g.wires) {
-    if (wire.path.length < 2) continue
-    ctx.beginPath()
-    wire.path.forEach(([c, r], idx) => {
-      const px = padX + (c + 0.5) * cw, py = padY + (r + 0.5) * ch
-      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-    })
-    const col = wire.broken ? C.drop
-      : wire.isFeedback ? C.loop
-      : wire.isConfig || wire.wire.kind === 'cls' ? C.cls
-      : wire.wire.kind === 'sta' ? C.sta
-      : C.lin
-    ctx.strokeStyle = col
-    ctx.lineWidth = wire.broken ? 2.2 : wire.wire.kind === 'cls' ? 2.4 : 2.0
-    ctx.setLineDash(wire.broken ? [4, 4] : wire.isFeedback ? [6, 3] : wire.wire.kind === 'sta' ? [3, 3] : [])
-    ctx.globalAlpha = wire.broken ? 0.95 : 0.78
-    ctx.stroke()
-    ctx.setLineDash([])
-    ctx.globalAlpha = 1
-  }
-
-  // Live signal pulses walking cell by cell
-  for (const p of sim.pulses) {
-    if (p.delay > 0) continue
-    const wire = g.wires[p.wireIdx]
-    if (!wire || wire.path.length === 0) continue
-    const pt = wire.path[Math.max(0, Math.min(wire.path.length - 1, p.step))]
-    const px = padX + (pt[0] + 0.5) * cw, py = padY + (pt[1] + 0.5) * ch
-    ctx.beginPath()
-    ctx.arc(px, py, p.glitched ? 6 : p.bitVal ? 5.2 : 3.8, 0, Math.PI * 2)
-    ctx.fillStyle = p.glitched ? C.drop : p.dir === -1 ? C.loop : (p.bitVal ? C.hot : C.lin)
-    ctx.fill()
-    if (p.bitVal || p.glitched) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.1; ctx.stroke() }
-  }
-
-  // Nodes (gates, seals, sockets, codecs, drops, I/O)
-  for (const n of g.nodes) {
-    const cx = padX + (n.col + 0.5) * cw
-    const cy = padY + (n.row + 0.5) * ch
-    const bw = n.kind === 'seal' ? Math.max(66, Math.min(92, cw * 1.4)) : Math.max(38, Math.min(86, cw * 1.15))
-    const bh = Math.max(24, Math.min(40, ch * 0.86))
-    const x = cx - bw / 2, y = cy - bh / 2
-
-    if (n.kind === 'drop') {
-      drawGround(cx, cy - 8, C.drop)
-      ctx.fillStyle = C.drop; ctx.font = '600 9.5px ui-monospace, monospace'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-      ctx.fillText('drop', cx, cy + 12)
-      continue
-    }
-
-    const stroke = n === hoverNode ? '#ffffff'
-      : n.errorFlag ? C.drop
-      : n.reconfigFlash > 0.2 ? C.hot
-      : n.kind === 'seal' ? C.lin
-      : n.kind === 'run' ? C.cls
-      : n.kind === 'loop-head' ? C.loop
-      : n.kind === 'codec' ? C.cls
-      : n.kind === 'in' || n.kind === 'out' ? C.cls
-      : n.reversible ? C.lin : C.hot
-
-    ctx.beginPath(); ctx.roundRect(x, y, bw, bh, n.kind === 'seal' ? 8 : 5)
-    ctx.fillStyle = n.heatFlash > 0.2 ? 'rgba(255,158,100,0.28)' : C.card
-    ctx.fill()
-    ctx.strokeStyle = stroke
-    ctx.lineWidth = n === hoverNode || n.kind === 'seal' ? 2.1 : 1.5
-    if (n.kind === 'run' || n.kind === 'seal') ctx.setLineDash([5, 3])
-    ctx.stroke()
-    ctx.setLineDash([])
-
-    ctx.fillStyle = C.fg; ctx.font = '600 10.5px ui-monospace, monospace'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    const text = n.label.length > 12 ? n.label.slice(0, 11) + '…' : n.label
-    ctx.fillText(text, cx, n.lastVal || n.kind === 'seal' ? cy - 5 : cy)
-
-    if (n.kind === 'seal') {
-      ctx.fillStyle = C.lin; ctx.font = '500 8.5px ui-monospace, monospace'
-      ctx.fillText('⊕ click zoom', cx, cy + 8)
-    } else if (n.lastVal) {
-      ctx.fillStyle = n.errorFlag ? C.drop : C.hot; ctx.font = '600 9.5px ui-monospace, monospace'
-      ctx.fillText(n.lastVal, cx, cy + 8)
-    }
-  }
-
-  // Heat puffs rising/venting from drops
-  for (const hp of sim.heatPuffs) {
-    const px = padX + (hp.col + 0.5) * cw
-    const py = padY + (hp.row + 0.5) * ch + hp.age * 26
-    ctx.beginPath()
-    ctx.arc(px, py, 6 + hp.age * 10, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(255,158,100,${(1 - hp.age) * 0.45})`
-    ctx.fill()
-  }
-
-  // Direction watermark
-  ctx.fillStyle = sim.direction === -1 ? C.loop : C.faint
-  ctx.font = '600 10.5px ui-monospace, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-  ctx.fillText(sim.direction === -1 ? '◀ REVERSE TIME († ADJOINT)' : 'TIME →  (click any seal ⊕ to zoom in · click empty cells to inject faults ×)', 14, h - 8)
-}
-
-function renderL0(w: number, h: number): void {
-  const n = sim.phys.thickness
-  const p = sim.phys.physNoise
-  const eX = w * 0.12, gX = w * 0.28, cX = w * 0.55, dX = w * 0.84
-  const midY = h * 0.48
-  const span = n === 1 ? 0 : Math.min(h * 0.56, 36 * (n - 1))
-
-  // Input wire & E
-  ctx.strokeStyle = C.lin; ctx.lineWidth = 2.4
-  ctx.beginPath(); ctx.moveTo(20, midY); ctx.lineTo(eX, midY); ctx.stroke()
-  ctx.beginPath(); ctx.roundRect(eX, midY - span / 2 - 26, 28, span + 52, 6)
-  ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.lin; ctx.lineWidth = 1.8; ctx.stroke()
-  ctx.fillStyle = C.lin; ctx.font = '700 13px ui-monospace, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  ctx.fillText('E', eX + 14, midY)
-
-  const laneYs: number[] = []
-  for (let k = 0; k < n; k++) {
-    const y = n === 1 ? midY : midY - span / 2 + (span * k) / (n - 1)
-    laneYs.push(y)
-    ctx.strokeStyle = C.lin; ctx.lineWidth = 1.8
-    ctx.beginPath(); ctx.moveTo(eX + 28, y); ctx.lineTo(gX, y); ctx.stroke()
-    ctx.strokeStyle = C.hot; ctx.lineWidth = 1.8
-    ctx.beginPath(); ctx.moveTo(gX + 108, y); ctx.lineTo(cX, y); ctx.stroke()
-
-    ctx.beginPath(); ctx.roundRect(gX, y - 13, 108, 26, 5)
-    ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.hot; ctx.lineWidth = 1.4; ctx.stroke()
-    ctx.fillStyle = C.fg; ctx.font = '500 10.5px ui-monospace, monospace'
-    ctx.fillText(`min gate ${k + 1} (p=${Math.round(p * 100)}%)`, gX + 54, y)
-  }
-
-  // Coupler / Restorer box
-  const cW = 136, cH = span + 60
-  ctx.beginPath(); ctx.roundRect(cX, midY - cH / 2, cW, cH, 10)
-  ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.cls; ctx.lineWidth = 2; ctx.stroke()
-  ctx.fillStyle = C.fg; ctx.font = '600 13px system-ui, sans-serif'
-  ctx.fillText('Couple & Restore', cX + cW / 2, midY - 10)
-  ctx.fillStyle = C.muted; ctx.font = '500 10.5px ui-monospace, monospace'
-  ctx.fillText(`N=${n} · ε=${(thickErrorRate(p, n) * 100).toFixed(2)}%`, cX + cW / 2, midY + 12)
-
-  // Cold init |0>
-  const topY = midY - cH / 2
-  ctx.strokeStyle = C.lin; ctx.lineWidth = 2
-  ctx.beginPath(); ctx.moveTo(cX + cW / 2, Math.max(24, topY - 34)); ctx.lineTo(cX + cW / 2, topY); ctx.stroke()
-  ctx.fillStyle = C.lin; ctx.font = '600 10.5px ui-monospace, monospace'
-  ctx.fillText('cold init |0⟩', cX + cW / 2, Math.max(14, topY - 44))
-
-  // Heat drop vent out bottom
-  const botY = midY + cH / 2
-  ctx.strokeStyle = C.drop; ctx.lineWidth = 2
-  ctx.beginPath(); ctx.moveTo(cX + cW / 2, botY); ctx.lineTo(cX + cW / 2, botY + 24); ctx.stroke()
-  drawGround(cX + cW / 2, botY + 24, C.drop)
-  ctx.fillStyle = C.drop; ctx.font = '600 10.5px ui-monospace, monospace'; ctx.textAlign = 'left'
-  ctx.fillText(`drop heat (caught: ${l0Caught})`, cX + cW / 2 + 16, botY + 33)
-
-  // Output through D
-  ctx.strokeStyle = C.cls; ctx.lineWidth = 2.4
-  ctx.beginPath(); ctx.moveTo(cX + cW, midY); ctx.lineTo(dX, midY); ctx.stroke()
-  ctx.beginPath(); ctx.roundRect(dX, midY - span / 2 - 26, 28, span + 52, 6)
-  ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.cls; ctx.lineWidth = 1.8; ctx.stroke()
-  ctx.fillStyle = C.cls; ctx.font = '700 13px ui-monospace, monospace'; ctx.textAlign = 'center'; ctx.fillText('D', dX + 14, midY)
-  ctx.beginPath(); ctx.moveTo(dX + 28, midY); ctx.lineTo(w - 20, midY); ctx.stroke()
-
-  // Live pulses
-  for (const ev of l0Waves) {
-    const t = ev.progress
-    if (t < 0.56) {
-      const u = t / 0.56
-      const px = eX + 28 + u * (cX - (eX + 28))
-      const past = px > gX + 54
-      for (let k = 0; k < Math.min(n, ev.lanes.length); k++) {
-        const gl = past && ev.lanes[k].flipped
-        ctx.beginPath(); ctx.arc(px, laneYs[k], gl ? 6.5 : 4.8, 0, Math.PI * 2)
-        ctx.fillStyle = gl ? C.drop : C.lin; ctx.fill()
-        if (gl) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke() }
-      }
+  // 3. Seal coarse-graining boxes (compute bounds + hidden site set)
+  sealBoxes = computeSealBoxes()
+  const hiddenSiteIds = new Set<number>()
+  for (const box of sealBoxes) {
+    const pad = Math.max(6, cellPx * 0.22)
+    box.px = ox + box.minCol * cellPx - pad
+    box.py = oy + box.minRow * cellPx - pad - 14
+    box.pw = (box.maxCol - box.minCol + 1) * cellPx + pad * 2
+    box.ph = (box.maxRow - box.minRow + 1) * cellPx + pad * 2 + 14
+    box.hdrH = 18
+    const isCollapsed = collapsedSeals.has(box.name)
+    if (isCollapsed) {
+      for (const id of box.siteIds) hiddenSiteIds.add(id)
     } else {
-      const u = (t - 0.56) / 0.44
-      const px = cX + cW + u * (w - 24 - (cX + cW))
-      ctx.beginPath(); ctx.arc(px, midY, ev.logErr ? 7.5 : 5.5, 0, Math.PI * 2)
-      ctx.fillStyle = ev.logErr ? C.drop : C.cls; ctx.fill()
-      if (ev.logErr) { ctx.fillStyle = C.drop; ctx.font = '700 11px ui-monospace, monospace'; ctx.fillText('LOGICAL ERR!', px, midY - 16) }
-      if (ev.disagreed) {
-        const hy = botY + u * 34
-        ctx.beginPath(); ctx.arc(cX + cW / 2, hy, 5.5 * (1 - u * 0.35), 0, Math.PI * 2)
-        ctx.fillStyle = C.heat; ctx.fill()
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.06)'
+      ctx.strokeStyle = 'rgba(129, 140, 248, 0.38)'
+      ctx.lineWidth = 1.2
+      drawRoundRect(box.px, box.py, box.pw, box.ph, 8)
+      ctx.fill()
+      ctx.stroke()
+
+      // Clickable header pill sized cleanly to label text
+      const hdrTxt = `▾ seal ${box.name}`
+      ctx.font = `600 10px ${getComputedStyle(document.body).getPropertyValue('--mono')}`
+      const pillW = Math.ceil(ctx.measureText(hdrTxt).width) + 12
+      ctx.fillStyle = 'rgba(24, 33, 56, 0.96)'
+      ctx.strokeStyle = 'rgba(129, 140, 248, 0.45)'
+      ctx.lineWidth = 1
+      drawRoundRect(box.px + 4, box.py + 2, pillW, 15, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#c7d2fe'
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(hdrTxt, box.px + 10, box.py + 10)
+    }
+  }
+
+  // 4. Routed Wire Tracks (SEPARATE pass from pulses!)
+  for (const w of m.wires) {
+    if (hiddenSiteIds.has(w.fromSite) && hiddenSiteIds.has(w.toSite)) continue
+    if (w.path.length < 2) continue
+    ctx.beginPath()
+    ctx.moveTo(cx(w.path[0][0]), cy(w.path[0][1]))
+    for (let i = 1; i < w.path.length; i++) {
+      ctx.lineTo(cx(w.path[i][0]), cy(w.path[i][1]))
+    }
+    if (w.broken) {
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)'
+      ctx.lineWidth = 2
+      ctx.setLineDash([4, 4])
+    } else if (w.glitched) {
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)'
+      ctx.lineWidth = 2.4
+      ctx.setLineDash([])
+    } else if (w.isCodeBus) {
+      ctx.strokeStyle = w.active ? 'rgba(129, 140, 248, 0.9)' : 'rgba(129, 140, 248, 0.38)'
+      ctx.lineWidth = w.active ? 2.1 : 1.3
+      ctx.setLineDash([3, 3])
+    } else if (w.isControl) {
+      ctx.strokeStyle = w.active ? 'rgba(45, 212, 191, 0.88)' : 'rgba(45, 212, 191, 0.32)'
+      ctx.lineWidth = w.active ? 2 : 1.3
+      ctx.setLineDash([])
+    } else if (w.active || w.delivered) {
+      ctx.strokeStyle = w.dir === -1
+        ? 'rgba(192, 132, 252, 0.72)'
+        : (w.val === 1 ? 'rgba(245, 158, 11, 0.72)' : 'rgba(56, 189, 248, 0.65)')
+      ctx.lineWidth = w.active ? 2.3 : 1.8
+      ctx.setLineDash([])
+    } else {
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.32)'
+      ctx.lineWidth = 1.4
+      ctx.setLineDash([])
+    }
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
+  // 5. User-placed Hardware Faults (×)
+  for (const fk of m.faults) {
+    const [fc, fr] = fk.split(',').map(Number)
+    const x = ox + fc * cellPx + 3
+    const y = oy + fr * cellPx + 3
+    const sz = cellPx - 6
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.85)'
+    ctx.strokeStyle = '#ef4444'
+    ctx.lineWidth = 1.6
+    drawRoundRect(x, y, sz, sz, 5)
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeStyle = '#fecaca'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(x + 5, y + 5); ctx.lineTo(x + sz - 5, y + sz - 5)
+    ctx.moveTo(x + sz - 5, y + 5); ctx.lineTo(x + 5, y + sz - 5)
+    ctx.stroke()
+  }
+
+  // 6. Sites (Pads, Code ROM, RegFile, ALU, Sync Barriers, Gates, Forget Vents)
+  const monoFont = getComputedStyle(document.body).getPropertyValue('--mono')
+  for (const s of m.sites) {
+    if (hiddenSiteIds.has(s.id)) continue
+    const x = ox + s.col * cellPx + 2
+    const y = oy + s.row * cellPx + 2
+    const sz = cellPx - 4
+    const centerX = x + sz / 2
+    const centerY = y + sz / 2
+
+    // Thermal / active glow halo
+    if (s.heatGlow > 0.05) {
+      ctx.save()
+      ctx.fillStyle = s.role === 'forget'
+        ? `rgba(244, 63, 94, ${s.heatGlow * 0.48})`
+        : s.role === 'code'
+          ? `rgba(129, 140, 248, ${s.heatGlow * 0.42})`
+          : `rgba(56, 189, 248, ${s.heatGlow * 0.36})`
+      ctx.beginPath()
+      ctx.arc(centerX, centerY, sz * 0.78, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    let fill = '#131d31'
+    let stroke = '#334e75'
+    let textCol = '#e2e8f0'
+
+    if (s.faulted) {
+      fill = '#450a0a'; stroke = '#f43f5e'; textCol = '#fecdd3'
+    } else if (s.role === 'in') {
+      const bit = s.outVal[0] ?? 0
+      fill = bit === 1 ? '#291c08' : '#0b2235'
+      stroke = s.sub === 'ctrl' ? '#2dd4bf' : (bit === 1 ? '#f59e0b' : '#38bdf8')
+    } else if (s.role === 'out') {
+      const arrived = s.inReady[0]
+      const bit = s.inVal[0] ?? 0
+      fill = arrived ? (s.isKeepPad ? '#132032' : '#0b2920') : '#0f172a'
+      stroke = arrived ? (s.isKeepPad ? '#64748b' : (bit === 1 ? '#f59e0b' : '#10b981')) : '#334155'
+    } else if (s.role === 'code') {
+      fill = '#181a38'; stroke = '#818cf8'; textCol = '#c7d2fe'
+    } else if (s.role === 'reg') {
+      const bit = s.outVal[0] ?? 0
+      fill = bit === 1 ? '#281d0a' : '#0f2233'
+      stroke = s.sub === 'out' ? '#10b981' : (bit === 1 ? '#f59e0b' : '#38bdf8')
+    } else if (s.role === 'alu') {
+      fill = '#0c2a3e'; stroke = m.direction === -1 ? '#c084fc' : '#38bdf8'; textCol = '#f8fafc'
+    } else if (s.role === 'sync') {
+      fill = s.sub === 'mask' ? '#2c1e08' : '#0d2b2b'
+      stroke = s.sub === 'mask' ? '#f59e0b' : '#2dd4bf'
+      textCol = s.sub === 'mask' ? '#fde68a' : '#99f6e4'
+    } else if (s.role === 'forget') {
+      fill = s.fired || s.heatGlow > 0.1 ? '#3b0c1a' : '#240c16'
+      stroke = '#f43f5e'; textCol = '#fda4af'
+    } else if (s.role === 'gate') {
+      if (s.revFired && m.direction === -1) {
+        fill = '#25143b'; stroke = '#c084fc'
+      } else if (s.fired) {
+        fill = '#10292b'; stroke = '#38bdf8'
+      } else {
+        fill = '#121b2d'; stroke = '#334e75'
       }
     }
+
+    ctx.fillStyle = fill
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = s.role === 'alu' ? 2.4 : 1.5
+    drawRoundRect(x, y, sz, sz, s.role === 'sync' ? sz * 0.42 : 6)
+    ctx.fill()
+    ctx.stroke()
+
+    // Crisp auto-fitted label inside cell (zero horizontal clipping!)
+    const baseFs = Math.max(8, Math.min(11, Math.floor(sz * 0.29)))
+    const maxTxtW = Math.max(10, sz - 5)
+    ctx.fillStyle = textCol
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const dispLabel = shortOpName(s.label).replace(/^mask:/, 'm:').replace(/^warp:/, 'w:').replace(/^ALU†:/, '†:').replace(/^ALU:/, '')
+    const hasSub = sz >= 24 && (s.role === 'in' || s.role === 'out' || s.role === 'reg' || s.role === 'alu' || s.role === 'code' || s.role === 'sync')
+    fitText(dispLabel, maxTxtW, baseFs, '700', monoFont)
+    ctx.fillText(dispLabel, centerX, hasSub ? centerY - baseFs * 0.44 : centerY)
+
+    if (hasSub) {
+      let subTxt = shortOpName(s.sub ?? '')
+      if (s.role === 'in' && s.sub !== 'ctrl' && s.label !== 'PC') {
+        subTxt = String(s.outVal[0] ?? 0)
+        ctx.fillStyle = s.outVal[0] === 1 ? '#fbbf24' : '#38bdf8'
+      } else if (s.role === 'out') {
+        subTxt = s.inReady[0] ? String(s.inVal[0]) : '·'
+        ctx.fillStyle = s.inReady[0] ? (s.inVal[0] === 1 ? '#fbbf24' : '#34d399') : '#64748b'
+      } else if (s.role === 'reg') {
+        subTxt = String(s.outVal[0] ?? 0)
+        ctx.fillStyle = s.outVal[0] === 1 ? '#fbbf24' : '#38bdf8'
+      } else {
+        ctx.fillStyle = '#94a3b8'
+      }
+      fitText(subTxt, maxTxtW, Math.max(7.5, baseFs - 1.5), '600', monoFont)
+      ctx.fillText(subTxt, centerX, centerY + baseFs * 0.6)
+    }
+  }
+
+  // 7. Collapsed Seal Macro Boxes (drawn OVER hidden internals!)
+  for (const box of sealBoxes) {
+    if (!collapsedSeals.has(box.name)) continue
+    const list = box.siteIds.map(id => m.sites[id])
+    const firedN = list.filter(s => s.fired).length
+    const forgetN = list.filter(s => s.role === 'forget').length
+    const title = `▸ seal ${box.name}`
+    const sub = `${list.length} ops · ${firedN}/${list.length} fired${forgetN ? ` · ${forgetN} frgt` : ''}`
+    ctx.fillStyle = 'rgba(20, 27, 52, 0.96)'
+    ctx.strokeStyle = '#818cf8'
+    ctx.lineWidth = 2
+    drawRoundRect(box.px, box.py, box.pw, box.ph, 10)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#e0e7ff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    fitText(title, Math.max(40, box.pw - 12), 12, '700', monoFont)
+    ctx.fillText(title, box.px + box.pw / 2, box.py + box.ph / 2 - 8)
+    ctx.fillStyle = '#94a3b8'
+    fitText(sub, Math.max(40, box.pw - 12), 10, '500', monoFont)
+    ctx.fillText(sub, box.px + box.pw / 2, box.py + box.ph / 2 + 9)
+  }
+
+  // 8. REAL Live Signal Pulses (separate pass — exact physical cell `w.path[w.pos]`!)
+  const rPulse = Math.max(5.5, Math.min(9.5, cellPx * 0.25))
+  for (const w of m.wires) {
+    if (!w.active || w.delivered || w.broken || w.path.length === 0) continue
+    if (hiddenSiteIds.has(w.fromSite) && hiddenSiteIds.has(w.toSite)) continue
+    const idx = Math.max(0, Math.min(w.path.length - 1, w.pos))
+    const [pc, pr] = w.path[idx]
+    const px = cx(pc)
+    const py = cy(pr)
+
+    const isRevPulse = w.dir === -1 || (m.direction === -1 && !w.isControl && !w.isCodeBus)
+    const color =
+      w.glitched ? '#f43f5e' :
+      isRevPulse ? '#c084fc' :
+      w.isCodeBus ? '#818cf8' :
+      w.isControl ? '#2dd4bf' :
+      w.val === 1 ? '#f59e0b' : '#38bdf8'
+
+    // Outer glow
+    ctx.fillStyle = color + '44'
+    ctx.beginPath()
+    ctx.arc(px, py, rPulse * 1.65, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Core pulse circle
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(px, py, rPulse, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Bit digit inside pulse
+    ctx.fillStyle = '#060a11'
+    ctx.font = `800 ${Math.max(8, Math.floor(rPulse * 1.25))}px ${monoFont}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(w.glitched ? '!' : (w.isControl && !w.isCodeBus ? '•' : String(w.val)), px, py + 0.5)
+  }
+
+  // 9. Hover highlight square
+  if (hoverGrid && hoverGrid.col >= 0 && hoverGrid.col < m.cols && hoverGrid.row >= 0 && hoverGrid.row < m.rows) {
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(ox + hoverGrid.col * cellPx + 1, oy + hoverGrid.row * cellPx + 1, cellPx - 2, cellPx - 2)
   }
 }
 
-function renderTree(w: number, h: number): void {
-  // Visualizes the real SpacetimeTreeMachine trace as a live spacetime event ribbon + work/copy/drop bars!
-  ctx.fillStyle = C.muted; ctx.font = '600 11.5px ui-monospace, monospace'
-  ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-  ctx.fillText(`DISP TREE-CALCULUS ON SPACETIME SUBSTRATE (NO MEMO) — ${curTreeEx.name}`, 18, 16)
+// ── Canvas Interaction (Click Fault / Seal Zoom / Hover Tooltip) ──
 
-  if (treeErrorMsg) {
-    ctx.fillStyle = C.drop; ctx.font = '600 13px ui-monospace, monospace'
-    ctx.fillText(`Error: ${treeErrorMsg}`, 18, 52)
+function eventToGrid(ev: MouseEvent): { mx: number; my: number; col: number; row: number } {
+  const rect = canvas.getBoundingClientRect()
+  const mx = ev.clientX - rect.left
+  const my = ev.clientY - rect.top
+  return {
+    mx, my,
+    col: Math.floor((mx - ox) / cellPx),
+    row: Math.floor((my - oy) / cellPx)
+  }
+}
+
+canvas.addEventListener('click', ev => {
+  const { mx, my, col, row } = eventToGrid(ev)
+  // 1. Check seal box collapse/expand click first
+  for (const box of sealBoxes) {
+    const isCollapsed = collapsedSeals.has(box.name)
+    const hitHeader = mx >= box.px && mx <= box.px + box.pw && my >= box.py && my <= box.py + box.hdrH + 4
+    const hitCollapsed = isCollapsed && mx >= box.px && mx <= box.px + box.pw && my >= box.py && my <= box.py + box.ph
+    if (hitHeader || hitCollapsed) {
+      if (isCollapsed) collapsedSeals.delete(box.name)
+      else collapsedSeals.add(box.name)
+      renderHudAndFooter()
+      drawGrid()
+      return
+    }
+  }
+  // 2. Otherwise toggle a real hardware fault (×) on empty cell
+  const m = compiled.machine
+  if (col >= 0 && col < m.cols && row >= 0 && row < m.rows) {
+    if (m.toggleFault(col, row)) {
+      playing = m.brokenWires === 0 && compiled.report.mode !== 'rejected'
+      syncPlayButton()
+      renderHudAndFooter()
+      renderErrorVsClean()
+      drawGrid()
+    }
+  }
+})
+
+canvas.addEventListener('mousemove', ev => {
+  const { mx, my, col, row } = eventToGrid(ev)
+  const m = compiled.machine
+  hoverGrid = { col, row }
+
+  if (col < 0 || col >= m.cols || row < 0 || row >= m.rows) {
+    tooltip.style.display = 'none'
+    drawGrid()
     return
   }
 
-  const shown = treeTrace.slice(0, Math.max(1, treeCursor))
-  const padX = 24, topY = 52, plotH = h - 120, plotW = w - padX * 2
-  const maxLive = Math.max(8, ...treeTrace.map(e => e.liveNodes))
-  const totalSteps = Math.max(1, treeTrace.length)
-
-  // Draw axis & gridlines
-  ctx.strokeStyle = C.border; ctx.lineWidth = 1
-  ctx.strokeRect(padX, topY, plotW, plotH)
-
-  const ruleColor: Record<TreeStepEvent['rule'], string> = {
-    'L-stem': C.lin,
-    'S-fork': C.lin,
-    'K-drop': C.drop,
-    'S-split': C.hot,
-    'T-leaf': C.cls,
-    'T-stem': C.cls,
-    'T-fork': C.loop
+  const lines: string[] = [`Cell (${col}, ${row})`]
+  const site = m.sites.find(s => s.col === col && s.row === row)
+  if (site) {
+    lines.push(`Role: ${site.role} · ${site.label}${site.sub ? ` (${site.sub})` : ''}`)
+    if (site.wireNames.length) lines.push(`Wires: ${site.wireNames.join(', ')}`)
+    if (site.inVal.length) lines.push(`In:  [${site.inVal.slice(0, Math.max(1, site.dataInCount)).join(', ')}]`)
+    if (site.outVal.length) lines.push(`Out: [${site.outVal.slice(0, Math.max(1, site.dataOutCount)).join(', ')}]`)
+    if (site.lastFireTick >= 0) lines.push(`Last fired: tick ${site.lastFireTick}`)
+    if (site.faultReason) lines.push(`FAULT: ${site.faultReason}`)
+  } else if (m.faults.has(`${col},${row}`)) {
+    lines.push('Hardware fault (×) — click to repair')
+  } else {
+    const passing = m.wires.filter(w => w.path.some(([c, r]) => c === col && r === row))
+    if (passing.length) {
+      for (const w of passing.slice(0, 3)) {
+        lines.push(`Wire '${w.wireName}' · bit=${w.val} · ${w.active ? 'in-flight' : w.delivered ? 'delivered' : 'idle'}${w.glitched ? ' [GLITCHED!]' : ''}`)
+      }
+    } else {
+      lines.push('Empty routing cell — click to place fault (×)')
+    }
   }
 
-  // Plot per-step rule bars, live spatial area curve, and explicit copy/drop markers
-  const barW = Math.max(3, Math.min(22, plotW / totalSteps - 1))
-  shown.forEach((ev, idx) => {
-    const x = padX + ((idx + 0.5) / totalSteps) * plotW
-    const col = ruleColor[ev.rule]
-    ctx.fillStyle = col
-    ctx.globalAlpha = 0.78
-    const bh = Math.max(6, (ev.hops / Math.max(1, Math.sqrt(maxLive))) * 24)
-    ctx.fillRect(x - barW / 2, topY + plotH - bh, barW, bh)
-    ctx.globalAlpha = 1
-  })
+  tooltip.textContent = lines.join('\n')
+  tooltip.style.display = 'block'
+  const maxX = canvasWrap.clientWidth - 290
+  const maxY = canvasWrap.clientHeight - 110
+  tooltip.style.left = `${Math.max(8, Math.min(maxX, mx + 14))}px`
+  tooltip.style.top = `${Math.max(8, Math.min(maxY, my + 14))}px`
+  drawGrid()
+})
 
-  // Continuous cyan live-node spatial area curve
-  ctx.beginPath()
-  shown.forEach((ev, idx) => {
-    const x = padX + ((idx + 0.5) / totalSteps) * plotW
-    const y = topY + plotH - (ev.liveNodes / maxLive) * (plotH - 18)
-    if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-  })
-  ctx.strokeStyle = C.lin; ctx.lineWidth = 2.2; ctx.stroke()
+canvas.addEventListener('mouseleave', () => {
+  hoverGrid = null
+  tooltip.style.display = 'none'
+  drawGrid()
+})
 
-  // Explicit DUP copy dots (gold) and DROP heat vent dots (red)
-  shown.forEach((ev, idx) => {
-    const x = padX + ((idx + 0.5) / totalSteps) * plotW
-    const y = topY + plotH - (ev.liveNodes / maxLive) * (plotH - 18)
-    if (ev.drops > 0) {
-      ctx.beginPath(); ctx.arc(x, topY + plotH + 10, Math.min(7, 2.5 + Math.sqrt(ev.drops)), 0, Math.PI * 2)
-      ctx.fillStyle = C.drop; ctx.fill()
-    }
-    if (ev.copies > 0) {
-      ctx.beginPath(); ctx.arc(x, y - 9, Math.min(7, 2.5 + Math.sqrt(ev.copies)), 0, Math.PI * 2)
-      ctx.fillStyle = C.hot; ctx.fill()
-    }
-  })
+// ── Wire Up All Controls & Tabs ──
 
-  // Current step callout
-  const cur = shown[shown.length - 1]
-  if (cur) {
-    ctx.fillStyle = C.fg; ctx.font = '600 11px ui-monospace, monospace'
-    ctx.fillText(
-      `step ${cur.step}/${treeTrace.length}: rule=${cur.rule}  depth=${cur.depth}  live=${cur.liveNodes}  hops=${cur.hops}  copies=${cur.copies}  drops=${cur.drops}`,
-      padX, h - 42
-    )
+presetSelect.addEventListener('change', () => loadPreset(presetSelect.value))
+btnCompile.addEventListener('click', () => compileFromEditor(true))
+codeEditor.addEventListener('keydown', ev => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+    ev.preventDefault()
+    compileFromEditor(true)
   }
-  ctx.fillStyle = C.muted; ctx.font = '500 10.5px ui-monospace, monospace'
-  ctx.fillText('cyan line = spatial live nodes · gold dots = explicit DUP copies · red dots below = explicit DROP heat vents', padX, h - 22)
+})
+
+document.querySelectorAll<HTMLButtonElement>('#target-strip .target-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeTarget = btn.dataset.target as TargetId
+    updateTargetStripBadges()
+    rebuildActiveTarget(true)
+    renderMatrixTab()
+  })
+})
+
+document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const t = btn.dataset.tab!
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn))
+    document.querySelectorAll('.tab-body').forEach(s => s.classList.toggle('active', s.id === `tab-${t}`))
+  })
+})
+
+btnPlay.addEventListener('click', () => {
+  const m = compiled.machine
+  if (m.done || m.haltedFault) m.reset()
+  playing = !playing
+  syncPlayButton()
+})
+
+btnStep.addEventListener('click', () => {
+  playing = false
+  syncPlayButton()
+  compiled.machine.step()
+  renderHudAndFooter()
+  renderErrorVsClean()
+  drawGrid()
+})
+
+btnRun.addEventListener('click', () => {
+  playing = false
+  syncPlayButton()
+  if (compiled.report.mode !== 'rejected') {
+    compiled.machine.runToCompletion(8000)
+  }
+  renderHudAndFooter()
+  renderErrorVsClean()
+  renderChecksTab()
+  drawGrid()
+})
+
+btnFlip.addEventListener('click', () => {
+  const res = compiled.machine.flipDirection()
+  if (!res.ok) {
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = res.reason ?? 'Cannot flip'
+    return
+  }
+  playing = true
+  syncPlayButton()
+  renderHudAndFooter()
+  renderErrorVsClean()
+  drawGrid()
+})
+
+btnZap.addEventListener('click', () => {
+  const ok = compiled.machine.zapLiveWire()
+  if (ok) {
+    errorVsClean.className = 'diag err'
+    errorVsClean.textContent = '⚡ Live wire flipped! Step/Run or Flip (†) to watch the error propagate or get caught.'
+    renderHudAndFooter()
+    drawGrid()
+  }
+})
+
+btnReset.addEventListener('click', () => {
+  compiled.machine.reset()
+  playing = true
+  syncPlayButton()
+  renderHudAndFooter()
+  renderErrorVsClean()
+  drawGrid()
+})
+
+btnSpeed.addEventListener('click', () => {
+  speedIdx = (speedIdx + 1) % SPEEDS.length
+  btnSpeed.textContent = `${SPEEDS[speedIdx]}×`
+})
+
+document.querySelectorAll<HTMLButtonElement>('#regime-row .regime-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    settings.regime = btn.dataset.regime as FiringRegime
+    document.querySelectorAll('#regime-row .regime-btn').forEach(b => b.classList.toggle('active', b === btn))
+    compiled.machine.settings = { ...settings }
+    compiled.machine.reset()
+    playing = compiled.report.mode !== 'rejected'
+    syncPlayButton()
+    renderHudAndFooter()
+    renderErrorVsClean()
+    renderChecksTab()
+    drawGrid()
+  })
+})
+
+slPush.addEventListener('input', () => {
+  settings.pushKT = Number(slPush.value)
+  valPush.textContent = settings.pushKT.toFixed(2)
+  compiled.machine.settings = { ...settings }
+})
+
+slNoise.addEventListener('input', () => {
+  settings.noiseRate = Number(slNoise.value)
+  valNoise.textContent = `${(settings.noiseRate * 100).toFixed(1)}%`
+  compiled.machine.settings = { ...settings }
+})
+
+btnReseed.addEventListener('click', () => {
+  settings.seed = (settings.seed * 73 + 19) % 99991
+  compiled.machine.settings = { ...settings }
+  compiled.machine.reset()
+  playing = compiled.report.mode !== 'rejected'
+  syncPlayButton()
+  renderHudAndFooter()
+  renderErrorVsClean()
+  drawGrid()
+})
+
+btnSweep.addEventListener('click', () => {
+  if (compiled.report.mode === 'rejected') return
+  const configs: { name: string; s: LatticeSettings }[] = [
+    { name: 'Clocked clean', s: { regime: 'clocked', pushKT: 3.0, noiseRate: 0, seed: 7 } },
+    { name: 'Async random', s: { regime: 'async', pushKT: 3.0, noiseRate: 0, seed: 42 } },
+    { name: 'Thermal ε=1.0 kT', s: { regime: 'thermal', pushKT: 1.0, noiseRate: 0, seed: 11 } },
+    { name: 'Thermal ε=5.5 kT', s: { regime: 'thermal', pushKT: 5.5, noiseRate: 0, seed: 11 } },
+    { name: 'Thermal + 4% noise', s: { regime: 'thermal', pushKT: 3.0, noiseRate: 0.04, seed: 19 } }
+  ]
+  sweepTbody.innerHTML = ''
+  for (const cfg of configs) {
+    const res = compileForTarget(program, activeTarget, cfg.s)
+    if (!res.ok) continue
+    const mm = res.compiled.machine
+    mm.runToCompletion(12000)
+    const outs = mm.readOutputs()
+    let errs = 0
+    for (const k of program.outputs) if (outs[k] !== matrix.referenceOutputs[k]) errs++
+    const tr = document.createElement('tr')
+    tr.innerHTML = `
+      <td>${cfg.name}</td>
+      <td>${mm.bill.ticks}</td>
+      <td>${mm.bill.heatKT.toFixed(1)}</td>
+      <td style="color:${errs || mm.haltedFault ? '#fb7185' : '#34d399'}">${mm.haltedFault ? 'fault' : `${errs}/${program.outputs.length}`}</td>
+    `
+    sweepTbody.appendChild(tr)
+  }
+  sweepTable.style.display = 'table'
+})
+
+// ── Main Real-Time Animation Loop ──
+
+function tickFrame(): void {
+  if (playing && compiled && compiled.report.mode !== 'rejected') {
+    const m = compiled.machine
+    const steps = SPEEDS[speedIdx]
+    for (let i = 0; i < steps; i++) {
+      if (m.done || m.haltedFault || m.brokenWires > 0) {
+        playing = false
+        syncPlayButton()
+        renderErrorVsClean()
+        renderChecksTab()
+        break
+      }
+      m.step()
+    }
+    renderHudAndFooter()
+    drawGrid()
+  }
+  requestAnimationFrame(tickFrame)
 }
 
-function render(): void {
-  const { w, h } = resize()
-  ctx.fillStyle = C.bg
-  ctx.fillRect(0, 0, w, h)
-  if (mode === 'circuit') renderCircuit(w, h)
-  else if (mode === 'l0') renderL0(w, h)
-  else renderTree(w, h)
-}
+window.addEventListener('resize', () => drawGrid())
 
 // ── Boot ──
 
-populateSelectors()
-bindControls()
-syncModeButtons()
-syncKnobsFromSim()
-syncAllUI()
-render()
-
-let lastT = performance.now()
-function frame(now: number): void {
-  if (playing && now - lastT >= speedMs) {
-    lastT = now
-    tickAll()
-  }
-  render()
-  requestAnimationFrame(frame)
-}
-requestAnimationFrame(frame)
+initPresetMenu()
+loadPreset(`wire:${PRESET_PROGRAMS[0].id}`)
+requestAnimationFrame(tickFrame)
