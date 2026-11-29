@@ -6,6 +6,8 @@ open use raw "../core/list.disp" {}
 open use raw "../core/machine.disp" {}
 open use raw "engine.disp" {}
 
+let eff_bind := chk_bind
+
 AnyT :: Tree := mk_type(
 	{E, fuel, next, v, k} => k(E, fuel, next, v),
 	{_u, _backing, E} => E)
@@ -42,6 +44,7 @@ let data_asm := {p_v, u, backing, E} =>
 		}
 		else { prune_ev(E) }
 	}
+data_chk_id := data_chk
 data_t :: {p : Tree} -> Tree :=> mk_type_v(p, data_chk, data_asm)
 
 UnitT :: Tree := data_t(is_leaf)
@@ -55,30 +58,32 @@ let rec adt_has_fields := {cs_v} =>
 	if (v_is_leaf(cs_v)) { false }
 	else if (not(v_is_leaf(v_snd(v_fst(cs_v))))) { true }
 	else { adt_has_fields(v_snd(cs_v)) }
-let rec adt_check_fields := {tys_v, E, fuel, next, payload, k} =>
-	if (v_is_leaf(tys_v)) { check_of(UnitT)(E, fuel, next, payload, k) }
+let rec adt_check_fields := {tys_v, payload} =>
+	if (v_is_leaf(tys_v)) { chk_val(v_conc(UnitT), payload) }
 	else {
 		let T1 := v_fst(tys_v)
 		let rest := v_snd(tys_v)
-		if (v_is_leaf(rest)) { check_of_v(T1)(E, fuel, next, payload, k) }
+		if (v_is_leaf(rest)) { chk_val(T1, payload) }
 		else {
-			E.kit.run(E, fuel, next, m_start(v_conc(is_fork), payload), {E0, fl0, nx0, isf} =>
-				if (isf == v_true) {
-					E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), payload), {E1, fl1, nx1, hd} =>
-						check_of_v(T1)(E1, fl1, nx1, hd, {E2, fl2, nx2, _ok1} =>
-							E2.kit.run(E2, fl2, nx2, m_start(v_conc(pair_snd), payload), {E3, fl3, nx3, tl} =>
-								adt_check_fields(rest, E3, fl3, nx3, tl, k))))
-				}
-				else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, payload))) })
+			isf <- chk_eval(v_conc(is_fork), payload)
+			if (isf == v_true) {
+				hd  <- chk_eval(v_conc(pair_fst), payload)
+				_ok <- chk_val(T1, hd)
+				tl  <- chk_eval(v_conc(pair_snd), payload)
+				adt_check_fields(rest, tl)
+			}
+			else { chk_fault(payload) }
 		}
 	}
-let rec adt_match_ctor := {cs_v, tag, payload, E, fuel, next, k} =>
-	if (v_is_leaf(cs_v)) { pair("Fault", pair("Unknown constructor", val_to_raw(E.kit.deep_res(E, tag)))) }
+let rec adt_match_ctor := {cs_v, tag, payload} => {
+	E <- chk_get_ev
+	if (v_is_leaf(cs_v)) { chk_fail(pair("Fault", pair("Unknown constructor", val_to_raw(E.kit.deep_res(E, tag))))) }
 	else {
 		let c := v_fst(cs_v)
-		if (E.eq(E, tag, v_fst(c)) == "True") { adt_check_fields(v_snd(c), E, fuel, next, payload, k) }
-		else { adt_match_ctor(v_snd(cs_v), tag, payload, E, fuel, next, k) }
+		if (E.eq(E, tag, v_fst(c)) == "True") { adt_check_fields(v_snd(c), payload) }
+		else { adt_match_ctor(v_snd(cs_v), tag, payload) }
 	}
+}
 let rec adt_build_shape := {tys_v, next, E} =>
 	if (v_is_leaf(tys_v)) { pair(v_leaf, pair(next, E)) }
 	else {
@@ -136,14 +141,17 @@ let rec adt_dispatch := {req} => {
 			let E := ev_set_rec(E_in, "None")
 			if (E.has_tag(E, pair("ADT", ctors_fn_v), v)) { k(E, fuel, next, v) }
 			else {
-				E.kit.run(E, fuel, next, m_start(v_conc(is_fork), v), {E0, fl0, nx0, isf} =>
+				({
+					isf <- chk_eval(v_conc(is_fork), v)
 					if (isf == v_true) {
-						E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), v), {E1, fl1, nx1, tag} =>
-							E1.kit.run(E1, fl1, nx1, m_start(v_conc(pair_snd), v), {E2, fl2, nx2, payload} =>
-								get_ctors(E2, fl2, nx2, {E3, fl3, nx3, cs_v} =>
-									adt_match_ctor(cs_v, tag, payload, E3, fl3, nx3, {E4, fl4, nx4, _ok} => k(E4, fl4, nx4, v)))))
+						tag     <- chk_eval(v_conc(pair_fst), v)
+						payload <- chk_eval(v_conc(pair_snd), v)
+						cs_v    <- get_ctors
+						_ok     <- adt_match_ctor(cs_v, tag, payload)
+						chk_pure(v)
 					}
-					else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, v))) })
+					else { chk_fault(v) }
+				})(E, fuel, next, k)
 			}
 		}
 	}
@@ -201,6 +209,7 @@ let rec adt_dispatch := {req} => {
 }
 let adt_chk := {d} => adt_dispatch(pair("chk", d))
 let adt_asm := {d} => adt_dispatch(pair("asm", d))
+adt_chk_id := adt_chk
 adt_t :: {ctors_fn : Tree} -> Tree :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
 
 let rec peel_call := {v, args} =>
@@ -335,6 +344,7 @@ let rec pi_dispatch := {req} => {
 }
 let pi_chk := {d} => pi_dispatch(pair("chk", d))
 let pi_asm := {d} => pi_dispatch(pair("asm", d))
+pi_chk_id := pi_chk
 
 mk_pi :: {rec_tag : Tree, A : Tree, fam : Tree} -> Tree :=> {
 	let pi_lvl := if (k_shaped(fam)) { nat_max(type_level(A), type_level(fam.snd)) } else { type_level(A) }
@@ -358,27 +368,31 @@ let fn_lazy_chk := {ab_v, E, fuel, next, f, k} => {
 	else { check_of_v(fn_t_v(A_v, B_v))(E, fuel, next, f, k) }
 }
 let fn_lazy_asm := {ab_v, g, backing, E} => assume_of_v(fn_t_v(v_fst(ab_v), v_snd(ab_v)))(g, backing, E)
+fn_lazy_chk_id := fn_lazy_chk
 fn_lazy_t :: {A : Tree, B : Tree} -> Tree :=>
 	mk_type_v_at(nat_max(type_level(A), type_level(B)), pair(A, B), fn_lazy_chk, fn_lazy_asm)
 
 /// Dependent pair type `sigma_t(A, fam)`
-let sigma_chk := {af_v, E0_in, fuel, next, p, k} => {
+let sigma_chk := chk_from({af_v, p} => {
 	let A_v := v_fst(af_v)
 	let fam_v := v_snd(af_v)
-	let E := ev_set_rec(E0_in, "None")
-	if (E.has_tag(E, pair("Sigma", pair(A_v, fam_v)), p)) { k(E, fuel, next, p) }
+	_ <- chk_upd_ev({E} => ev_set_rec(E, "None"))
+	E <- chk_get_ev
+	if (E.has_tag(E, pair("Sigma", pair(A_v, fam_v)), p)) { chk_pure(p) }
 	else {
-		E.kit.run(E, fuel, next, m_start(v_conc(is_fork), p), {E0, fl0, nx0, isf} =>
-			if (isf == v_true) {
-				E0.kit.run(E0, fl0, nx0, m_start(v_conc(pair_fst), p), {E1, fl1, nx1, a} =>
-					check_of_v(A_v)(E1, fl1, nx1, a, {E2, fl2, nx2, a1} =>
-						E2.kit.run(E2, fl2, nx2, m_start(v_conc(pair_snd), p), {E3, fl3, nx3, b} =>
-							E3.kit.run(E3, fl3, nx3, m_start(fam_v, a1), {E4, fl4, nx4, B_v} =>
-								check_of_v(B_v)(E4, fl4, nx4, b, {E5, fl5, nx5, _b1} => k(E5, fl5, nx5, p))))))
-			}
-			else { pair("Fault", val_to_raw(E0.kit.deep_res(E0, p))) })
+		isf <- chk_eval(v_conc(is_fork), p)
+		if (isf == v_true) {
+			a   <- chk_eval(v_conc(pair_fst), p)
+			a1  <- chk_val(A_v, a)
+			b   <- chk_eval(v_conc(pair_snd), p)
+			B_v <- chk_eval(fam_v, a1)
+			_b1 <- chk_val(B_v, b)
+			chk_pure(p)
+		}
+		else { chk_fault(p) }
 	}
-}
+})
+sigma_chk_id := sigma_chk
 let sigma_asm := {af_v, p, backing, E} => {
 	let A_v := v_fst(af_v)
 	let fam_v := v_snd(af_v)
@@ -412,13 +426,12 @@ sigma_t_v :: {A_v : Tree, fam_v : Tree} -> Tree :=>
 pair_t_v :: {A_v : Tree, B_v : Tree} -> Tree :=> sigma_t_v(A_v, v_fork(v_leaf, B_v))
 
 /// Refinement type `refine_t(A, p)`
-let refine_chk := {ap_v, E, fuel, next, v, k} => {
-	let A_v := v_fst(ap_v)
-	let p_v := v_snd(ap_v)
-	check_of_v(A_v)(E, fuel, next, v, {E1, fl1, nx1, v1} =>
-		E1.kit.run(E1, fl1, nx1, m_start(p_v, v1), {E2, fl2, nx2, ans} =>
-			if (ans == v_true) { k(E2, fl2, nx2, v1) } else { pair("Fault", val_to_raw(E2.kit.deep_res(E2, v1))) }))
-}
+let refine_chk := chk_from({ap_v, v} => {
+	v1  <- chk_val(v_fst(ap_v), v)
+	ans <- chk_eval(v_snd(ap_v), v1)
+	if (ans == v_true) { chk_pure(v1) } else { chk_fault(v1) }
+})
+refine_chk_id := refine_chk
 let refine_asm := {ap_v, u, backing, E} => {
 	let A_v := v_fst(ap_v)
 	let p_v := v_snd(ap_v)
@@ -435,14 +448,14 @@ let refine_asm := {ap_v, u, backing, E} => {
 refine_t :: {A : Tree, p : Tree} -> Tree :=> mk_type_v_at(type_level(A), pair(A, p), refine_chk, refine_asm)
 
 /// Singleton type `the_t(A, target)`
-let the_chk := {at_v, E, fuel, next, v, k} => {
-	let A_v := v_fst(at_v)
+let the_chk := chk_from({at_v, v} => {
 	let target_v := v_snd(at_v)
-	check_of_v(A_v)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
-		let r := E1.eq(E1, v1, target_v)
-		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair("Value mismatch", pair(val_to_raw(E1.kit.deep_res(E1, v1)), val_to_raw(E1.kit.deep_res(E1, target_v))))) }
-	})
-}
+	v1 <- chk_val(v_fst(at_v), v)
+	E1 <- chk_get_ev
+	if (E1.eq(E1, v1, target_v) == "True") { chk_pure(v1) }
+	else { chk_fail(pair("Fault", pair("Value mismatch", pair(val_to_raw(E1.kit.deep_res(E1, v1)), val_to_raw(E1.kit.deep_res(E1, target_v)))))) }
+})
+the_chk_id := the_chk
 let the_asm := {at_v, u, backing, E} => {
 	let A_v := v_fst(at_v)
 	let target_v := v_snd(at_v)
@@ -459,14 +472,15 @@ let the_t_v := {A_v, target_v} =>
 	v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(v_fork(A_v, target_v), v_conc(pair(the_chk, the_asm))))))
 
 /// Propositional equality type `eq_t(a, b)` (inhabited by `t` when `a == b`)
-let eq_chk := {ab_v, E, fuel, next, v, k} => {
+let eq_chk := chk_from({ab_v, v} => {
 	let a_v := v_fst(ab_v)
 	let b_v := v_snd(ab_v)
-	check_of(UnitT)(E, fuel, next, v, {E1, fl1, nx1, v1} => {
-		let r := E1.eq(E1, a_v, b_v)
-		if (r == "True") { k(E1, fl1, nx1, v1) } else { pair("Fault", pair("Not equal", pair(val_to_raw(E1.kit.deep_res(E1, a_v)), val_to_raw(E1.kit.deep_res(E1, b_v))))) }
-	})
-}
+	v1 <- chk_val(v_conc(UnitT), v)
+	E1 <- chk_get_ev
+	if (E1.eq(E1, a_v, b_v) == "True") { chk_pure(v1) }
+	else { chk_fail(pair("Fault", pair("Not equal", pair(val_to_raw(E1.kit.deep_res(E1, a_v)), val_to_raw(E1.kit.deep_res(E1, b_v)))))) }
+})
+eq_chk_id := eq_chk
 let eq_asm := {ab_v, u, backing, E} => {
 	let a_v := v_fst(ab_v)
 	let b_v := v_snd(ab_v)
@@ -543,11 +557,13 @@ let rec list_dispatch := {req} => {
 }
 let list_chk := {d} => list_dispatch(pair("chk", d))
 let list_asm := {d} => list_dispatch(pair("asm", d))
+list_chk_id := list_chk
 ListT :: {A : Tree} -> Tree :=> mk_type_v_at(type_level(A), A, list_chk, list_asm)
 
 /// Abstract type `abs_t(tag)` & arbitrary-arity / level-indexed polymorphism (`forall_k`, `forall_at`)
 let abs_chk := {tag_v, E, fuel, next, v, k} =>
 	if (E.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", val_to_raw(tag_v))) }
+abs_chk_id := abs_chk
 let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
 abs_t_at :: {lvl : Nat, tag : Tree} -> Tree :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
 abs_t :: {tag : Tree} -> Tree :=> abs_t_at(0, tag)
@@ -600,6 +616,7 @@ let forall_asm := {d_v, g, _backing, E} => {
 		}
 		else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
 }
+forall_chk_id := forall_chk
 forall_k_at :: {lvl : Nat, arity : Nat, F : Tree} -> Tree :=>
 	mk_type_v_at(succ(lvl), pair(lvl, pair(arity, F)), forall_chk, forall_asm)
 
@@ -635,6 +652,7 @@ let univ_asm := {lvl_v, u, backing, E} => {
 		else { prune_ev(E) }
 	}
 }
+univ_chk_id := univ_chk
 universe_t :: {lvl : Nat} -> Tree :=> mk_type_v_at(succ(lvl), lvl, univ_chk, univ_asm)
 
 /// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
@@ -646,14 +664,15 @@ let univ_fam_asm := {lvl_v, u, _backing, E} => {
 	let lvl := conc_val(lvl_v)
 	with_univ_tag(lvl, u, with_abs_type(u, v_conc(mk_abs_op_at(lvl, 1, pair("Abs", u))), E))
 }
+univ_fam_chk_id := univ_fam_chk
 univ_fam_t :: {lvl : Nat} -> Tree :=> mk_type_v_at(succ(lvl), lvl, univ_fam_chk, univ_fam_asm)
 
 /// Recognize `universe_t(lvl)` by exact tree identity against its level `type_level(T) - 1`
 is_univ_val :: Tree -> Bool := {T} =>
-	if ((is_type_val(T)) && (is_succ(type_level(T)))) { T == universe_t(nat_pred(type_level(T))) }
+	if ((is_succ(type_level(T))) && (is_type_val(T))) { T == universe_t(nat_pred(type_level(T))) }
 	else { false }
 is_univ_fam_val :: Tree -> Bool := {T} =>
-	if ((is_type_val(T)) && (is_succ(type_level(T)))) { T == univ_fam_t(nat_pred(type_level(T))) }
+	if ((is_succ(type_level(T))) && (is_type_val(T))) { T == univ_fam_t(nat_pred(type_level(T))) }
 	else { false }
 
 /// Quotient type `quot_t(A, norm)`: members of `A` modulo `norm`, eliminating only via `norm`
@@ -664,38 +683,46 @@ let quot_asm := {an_v, q, backing, E} => {
 	if (backing == "None") { with_quot_sym(A_v, norm_v, q, E) }
 	else { assume_of_v(A_v)(q, backing, E) }
 }
+quot_chk_id := quot_chk
 quot_t :: {A : Tree, norm : Tree} -> Tree :=> mk_type_v_at(type_level(A), pair(A, norm), quot_chk, quot_asm)
 let quot_t_v := {A_v, norm_v} => v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(v_fork(A_v, norm_v), v_conc(pair(quot_chk, quot_asm))))))
 
-let quot_pi_chk := {anf_v, E, fuel, next, f, k} => {
+let quot_pi_chk := chk_from({anf_v, f} => {
 	let A_v := v_fst(anf_v)
 	let norm_v := v_fst(v_snd(anf_v))
 	let fam_v := v_snd(v_snd(anf_v))
-	E.kit.quantify(E, fuel, next, quot_t_v(A_v, norm_v), "NoRec", f, {E1, fl0, nx0, q, backing, k_in} =>
-		E1.kit.run(E1, fl0, nx0, m_start(f, q), {E2, fl1, nx1, r1} =>
-			E2.kit.run(E2, fl1, nx1, m_start(fam_v, q), {E3, fl2, nx2, B_v} =>
-				check_of_v(B_v)(E3, fl2, nx2, r1, {E4, fl3, nx3, _ok} =>
-					if (backing == "None") { k_in(E4, fl3, nx3, r1) }
-					else {
-						E4.kit.run(E4, fl3, nx3, m_start(norm_v, q), {E5, fl4, nx4, nc} =>
-							E5.kit.run(E5, fl4, nx4, m_start(norm_v, nc), {E6, fl5, nx5, nnc} =>
-								if (E6.eq(E6, nc, nnc) == "True") {
-									E6.kit.run(E6, fl5, nx5, m_start(f, nc), {E7, fl6, nx6, r2} =>
-										if (E7.eq(E7, r1, r2) == "True") { k_in(E7, fl6, nx6, r1) }
-										else { pair("Fault", pair("Quotient violation", pair(val_to_raw(E7.kit.deep_res(E7, r1)), val_to_raw(E7.kit.deep_res(E7, r2))))) })
-								}
-								else {
-									E6.kit.quantify(E6, fl5, nx5, A_v, "NoRec", f, {E7, fl6, nx6, q2, _b2, k2} =>
-										E7.kit.run(E7, fl6, nx6, m_start(norm_v, q2), {E8, fl7, nx7, nc2} =>
-											if (E8.eq(E8, nc, nc2) == "True") {
-												E8.kit.run(E8, fl7, nx7, m_start(f, q2), {E9, fl8, nx8, r2} =>
-													if (E9.eq(E9, r1, r2) == "True") { k2(E9, fl8, nx8, r1) }
-													else { pair("Fault", pair("Quotient violation", pair(val_to_raw(E9.kit.deep_res(E9, r1)), val_to_raw(E9.kit.deep_res(E9, r2))))) })
-											}
-											else { k2(E8, fl7, nx7, r1) }), k_in)
-								}))
-					}))), k)
-}
+	chk_quant(quot_t_v(A_v, norm_v), "NoRec", f, {q, backing} => {
+		r1  <- chk_eval(f, q)
+		B_v <- chk_eval(fam_v, q)
+		_ok <- chk_val(B_v, r1)
+		if (backing == "None") { chk_pure(r1) }
+		else {
+			nc  <- chk_eval(norm_v, q)
+			nnc <- chk_eval(norm_v, nc)
+			E6  <- chk_get_ev
+			if (E6.eq(E6, nc, nnc) == "True") {
+				r2 <- chk_eval(f, nc)
+				E7 <- chk_get_ev
+				if (E7.eq(E7, r1, r2) == "True") { chk_pure(r1) }
+				else { chk_fail(pair("Fault", pair("Quotient violation", pair(val_to_raw(E7.kit.deep_res(E7, r1)), val_to_raw(E7.kit.deep_res(E7, r2)))))) }
+			}
+			else {
+				chk_quant(A_v, "NoRec", f, {q2, _b2} => {
+					nc2 <- chk_eval(norm_v, q2)
+					E8  <- chk_get_ev
+					if (E8.eq(E8, nc, nc2) == "True") {
+						r2 <- chk_eval(f, q2)
+						E9 <- chk_get_ev
+						if (E9.eq(E9, r1, r2) == "True") { chk_pure(r1) }
+						else { chk_fail(pair("Fault", pair("Quotient violation", pair(val_to_raw(E9.kit.deep_res(E9, r1)), val_to_raw(E9.kit.deep_res(E9, r2)))))) }
+					}
+					else { chk_pure(r1) }
+				})
+			}
+		}
+	})
+})
+quot_pi_chk_id := quot_pi_chk
 let quot_pi_asm := {anf_v, g, backing, E} => {
 	let A_v := v_fst(anf_v)
 	let norm_v := v_fst(v_snd(anf_v))
@@ -715,29 +742,33 @@ let opaque_asm := {aer_v, u, backing, E} => {
 	if (backing == "None") { with_elim(elim_v, fn_t_v(A_v, R_v), R_v, u, with_abstract(v_fork(v_conc("Opaque"), elim_v), u, E)) }
 	else { assume_of_v(A_v)(u, backing, E) }
 }
+opaque_chk_id := opaque_chk
 opaque_with_elim :: {A : Tree, elim_fn : Tree, R : Tree} -> Tree :=>
 	mk_type_v_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_chk, opaque_asm)
 
 /// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so looping proofs fail!)
-let bounded_pi_chk := {afb_v, E, fuel, next, f, k} => {
+let bounded_pi_chk := chk_from({afb_v, f} => {
 	let A_v := v_fst(afb_v)
 	let fam_v := v_fst(v_snd(afb_v))
 	let bound_v := v_snd(v_snd(afb_v))
-	if (E.has_tag(E, pair("BoundedPi", afb_v), f)) { k(E, fuel, next, f) }
+	E0 <- chk_get_ev
+	if (E0.has_tag(E0, pair("BoundedPi", afb_v), f)) { chk_pure(f) }
 	else {
-		E.kit.quantify(E, fuel, next, A_v, "NoRec", f, {E1, fl0, nx0, arg, _b, k_in} =>
-			E1.kit.run(E1, fl0, nx0, m_start(bound_v, arg), {E_b, fl_b, nx_b, lim_v} =>
-				if (not(is_conc(lim_v))) { "Step bound not concrete" }
-				else {
-					let E_bnd := ev_set_cap(E_b, pair("Cap", conc_val(lim_v)))
-					E_bnd.kit.run(E_bnd, fl_b, nx_b, m_start(f, arg), {E2, fl1, nx1, r} => {
-						let E_uncap := ev_set_cap(E2, ev_cap(E_b))
-						E_uncap.kit.run(E_uncap, fl1, nx1, m_start(fam_v, arg), {E3, fl2, nx2, B_v} =>
-							check_of_v(B_v)(E3, fl2, nx2, r, k_in))
-					})
-				}), k)
+		chk_quant(A_v, "NoRec", f, {arg, _b} => {
+			lim_v <- chk_eval(bound_v, arg)
+			if (not(is_conc(lim_v))) { chk_fail("Step bound not concrete") }
+			else {
+				E_b <- chk_get_ev
+				_   <- chk_put_ev(ev_set_cap(E_b, pair("Cap", conc_val(lim_v))))
+				r   <- chk_eval(f, arg)
+				_   <- chk_upd_ev({E2} => ev_set_cap(E2, ev_cap(E_b)))
+				B_v <- chk_eval(fam_v, arg)
+				chk_val(B_v, r)
+			}
+		})
 	}
-}
+})
+bounded_pi_chk_id := bounded_pi_chk
 let bounded_pi_asm := {afb_v, g, backing, E} => {
 	let A_v := v_fst(afb_v)
 	let fam_v := v_fst(v_snd(afb_v))
@@ -832,4 +863,5 @@ let erased_asm := {F_v, g, backing, E} =>
 			}
 			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)))
 	}
+erased_chk_id := erased_chk
 erased_forall :: {F : Tree} -> Tree :=> mk_type_v_at(1, F, erased_chk, erased_asm)

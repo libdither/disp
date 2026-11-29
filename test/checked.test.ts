@@ -142,4 +142,36 @@ bad_o : Option(Nat) := Some(false)`
     expect(load(`bad_the : The(Nat, 3) := 2`))
       .toThrow(/failing entry: bad_the \(value mismatch: got 2, expected 3\)/)
   }, 120000)
+
+  it("elab_settings type_world restricts annotations, Pi, and inline (e : T) ascriptions per world", () => {
+    const inWorld = (world: string, body: string) =>
+      load(`open use "${LIB}/worlds/${world}.disp"\n${body}`)
+
+    // Total world: rejects PartialFn top-level and inline (both closed and polymorphic)
+    expect(inWorld("total", `good : Nat -> Nat := {n} => succ(n)`)).not.toThrow()
+    expect(inWorld("total", `bad : PartialFn(Nat, Nat) := fix({s, n} => s(n))`))
+      .toThrow(/failing entry: bad \(type\) \(forbidden in type world "Total": PartialFn\)/)
+    expect(inWorld("total", `bad_as : Nat -> Nat := {n} => (({m} => m) : PartialFn(Nat, Nat))(n)`))
+      .toThrow(/forbidden in type world "Total": PartialFn/)
+    expect(inWorld("total", `bad_open : {A : TotalType_0} -> A -> A := {A, x} => (({y} => y) : PartialFn(A, A))(x)`))
+      .toThrow(/failing entry: bad_open \(forbidden in type world "Total": PartialFn\)/)
+
+    // Pure world: rejects EffectFn
+    expect(inWorld("pure", `bad_eff : EffectFn("IO", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit) := {h} => h(t)`))
+      .toThrow(/failing entry: bad_eff \(type\) \(forbidden in type world "Pure": EffectFn\)/)
+
+    // Linear world: `A -> B` becomes LinearPi; dropping an arg or using unrestricted Fn fails
+    expect(inWorld("linear", `id_lin : Nat -> Nat := {x} => x`)).not.toThrow()
+    expect(inWorld("linear", `drop_lin : Nat -> Nat -> Nat := {x, y} => y`))
+      .toThrow(/failing entry: drop_lin \(Linear variable unused\)/)
+    expect(inWorld("linear", `bad_fn : Fn(Nat, Nat) := {x} => x`))
+      .toThrow(/failing entry: bad_fn \(type\) \(forbidden in type world "Linear": unrestricted Fn/)
+
+    // Finite world: accepts Bool/pairs, rejects Nat and functions
+    expect(inWorld("finite", `ok_b : Pair(Bool, Unit) := pair(true, t)`)).not.toThrow()
+    expect(inWorld("finite", `bad_n : Nat := 0`))
+      .toThrow(/failing entry: bad_n \(type\) \(forbidden in type world "Fin": infinite Data type\)/)
+    expect(inWorld("finite", `bad_f : Bool -> Bool := {b} => b`))
+      .toThrow(/failing entry: bad_f \(type\) \(forbidden in type world "Fin": function type Pi\)/)
+  }, 120000)
 })

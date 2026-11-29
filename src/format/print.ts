@@ -292,6 +292,15 @@ export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptio
           const sc = classify(fc.right)
           if (sc.tag === "fork") return `sensitivity violated on inputs (${fmtVal(sc.left)}, ${fmtVal(sc.right)})`
         }
+        if (sub === "Forbidden in type world") {
+          const wc = classify(fc.right)
+          if (wc.tag === "fork") {
+            const wName = decodeString(wc.left)
+            const reason = decodeString(wc.right)
+            if (wName !== null && reason !== null) return `forbidden in type world "${wName}": ${reason}`
+            return `forbidden in type world ${fmtVal(wc.left)}: ${fmtVal(wc.right)}`
+          }
+        }
         // Effect error `pair(effectTag, errMsg)`
         if (sub !== null) {
           const em = decodeString(fc.right)
