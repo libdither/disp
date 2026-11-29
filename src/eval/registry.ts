@@ -8,6 +8,7 @@ import { naiveBackend } from "./naive.js"
 import { rustEagerBackend, rustEagerAvailable } from "./rust-eager.js"
 import { rustEagerNativeBackend, rustEagerNativeAvailable } from "./rust-eager-native.js"
 import { icNetBackend, icNetAvailable } from "./ic-net.js"
+import { eagerJitBackend, eagerJitAvailable } from "./eager-jit.js"
 
 // Handles are opaque to the engine, so backends are stored at `unknown` handle
 // type; each backend casts internally (the eager/naive backends' H = Tree).
@@ -30,6 +31,10 @@ if (rustEagerNativeAvailable()) backends.set(rustEagerNativeBackend.name, rustEa
 // but is NEVER the default — it's a batch/differential + optimizer substrate, not the
 // checker (no hash-consing ⇒ no O(1) conversion). See RUST_IC_NET_DESIGN.md.
 if (icNetAvailable()) backends.set(icNetBackend.name, icNetBackend as unknown as EvalBackend)
+
+// eager-jit: the eager reducer plus a JIT for hot function handles (N-API addon). Registers
+// when evaluators/eager-jit/build-native.sh has produced the .node; not a default candidate yet.
+if (eagerJitAvailable()) backends.set(eagerJitBackend.name, eagerJitBackend as unknown as EvalBackend)
 
 // Default to the fastest / most-capable backend whose artifact is built. Preference order:
 //   rust-eager-native (in-process N-API)  — host RAM, no wasm32 4 GiB ceiling, ~1.4× the
