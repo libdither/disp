@@ -69,16 +69,16 @@ v_fork : {l : Tree, r : Tree} -> Tree :=>
 	if ((is_stem(l)) && (is_stem(r))) { t(pair(stem_child(l), stem_child(r))) }
 	else { pair(t(t), pair(l, r)) }
 is_v_fork : Tree -> Bool := {v} => if (is_fork(v)) { is_stem(v.fst) } else { false }
-v_sym :: {kind : Tree, val : Tree} -> Tree :=> pair(pair(t, kind), val)
+v_sym : {kind : Tree, val : Tree} -> Tree :=> pair(pair(t, kind), val)
 is_v_sym : Tree -> Bool := {v} => if (is_fork(v)) { is_fork(v.fst) } else { false }
 v_sym_kind : Tree -> Tree := {v} => v.fst.snd
 v_sym_val : Tree -> Tree := {v} => v.snd
-v_unk :: {id : Tree} -> Tree :=> v_sym("U", id)
-v_call :: {f : Tree, x : Tree} -> Tree :=> v_sym("C", pair(f, x))
+v_unk : {id : Tree} -> Tree :=> v_sym("U", id)
+v_call : {f : Tree, x : Tree} -> Tree :=> v_sym("C", pair(f, x))
 is_v_unk : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "U" } else { false }
 is_v_call : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == "C" } else { false }
 teq_tag := "TeqP"
-v_teq :: {a : Tree} -> Tree :=> v_sym(teq_tag, a)
+v_teq : {a : Tree} -> Tree :=> v_sym(teq_tag, a)
 is_v_teq : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == teq_tag } else { false }
 
 /// Uniform `Val` inspectors working identically on `Conc` and `StemV`/`ForkV` (`false` on `Sym`)
@@ -129,7 +129,7 @@ v_is_if_triage :: Tree -> Bool := {f} =>
 
 // ---------------------------------------------------------------- derived cases from predicates (in Val)
 derive_root := "DR"
-d_unk :: {path : Tree} -> Tree :=> v_unk(pair(derive_root, path))
+d_unk : {path : Tree} -> Tree :=> v_unk(pair(derive_root, path))
 is_d_unk : Tree -> Bool := {v} => if (is_v_unk(v)) { if (is_fork(v_sym_val(v))) { v_sym_val(v).fst == derive_root } else { false } } else { false }
 is_strict_d_unk : Tree -> Bool := {v} => if (is_d_unk(v)) { not(v_sym_val(v).snd == t) } else { false }
 
@@ -141,7 +141,7 @@ rec d_subst :: {u : Tree, val : Tree, v : Tree} -> Tree :=>
 	else if (is_v_call(v)) { v_call(d_subst(u, val, v.snd.fst), d_subst(u, val, v.snd.snd)) }
 	else { v }
 
-d_alts :: {u : Tree} -> List(Tree) :=> {
+d_alts : {u : Tree} -> List(Tree) :=> {
 	let pth := v_sym_val(u).snd
 	[v_leaf, v_stem(d_unk(pair("s", pth))), v_fork(d_unk(pair("l", pth)), d_unk(pair("r", pth)))]
 }
@@ -1147,7 +1147,7 @@ base_tri_conc_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, 
 // Every built-in type is `t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))`.
 // `chk_fn` and `asm_fn` are closed concrete functions taking `data : Val`, so dependent families
 // evaluated in `Val` space keep `data` as a `Val` while `pair(chk_fn, asm_fn)` stays `Conc`.
-mk_fresh :: {label : Tree} -> Tree :=>
+mk_fresh : {label : Tree} -> Tree :=>
 	if ((is_fork(label)) && (label.fst == "Call")) { v_call(label.snd.fst, label.snd.snd) }
 	else { v_unk(label) }
 
