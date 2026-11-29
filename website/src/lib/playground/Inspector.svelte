@@ -11,7 +11,7 @@
   import TreeCanvas, { type CanvasApi, type TreeLook } from './TreeCanvas.svelte'
   import Timeline from './Timeline.svelte'
   import { Store, APP, CUT, LEAF, STEM, FORK, VAR, LAM, HELD_K, ATOM, SPLIT, R_K, R_S, R_F, R_LEAF, R_STEM, R_BIND, RULE_GLYPH, type Id } from './store.ts'
-  import { stepGuide } from './guides.ts'
+  import { stepGuide, stepDuration, firingFrame, isBuildRule } from './guides.ts'
   import { RoleRun, newestInput, type Roles, type RoleHit } from './roles.ts'
   import { Trace, type Mode, type Call, type TraceEnd } from './trace.ts'
   import { reachOf } from './motion.ts'
@@ -123,6 +123,7 @@
   }
   let scene = $state.raw<Scene | null>(null)
   let animMs = $state(0)
+  let animReverse = $state(false)
   let canvas: CanvasApi | undefined
   let hoverText = $state('')
   let error = $state('')
@@ -453,6 +454,7 @@
 
   function draw(ms: number) {
     animMs = ms
+    animReverse = false
     const was = drawnAt
     drawnAt = peek ? -1 : at
     if (peek) {
@@ -474,22 +476,19 @@
       return
     }
     const root = trace.frames[frame]
-    const keepOpen = ms > 0 && at > was && at - was <= 4 ? lastNearOpen : undefined
-    const wasPod = was >= lead && at > was && at - was <= 4 ? lastPods : undefined
+    const delta = at - was
+    const stepNearby = was >= lead && delta !== 0 && Math.abs(delta) <= 4
+    const keepOpen = ms > 0 && stepNearby ? lastNearOpen : undefined
+    const wasPod = stepNearby ? lastPods : undefined
     const foldRootData = frame > 0 && frame === trace.last && trace.end === 'normal'
     const next = layoutScene(store, [root], { open, closed }, { nextPath: trace.nextPath(root), alsoNext: mode === 'parallel' ? trace.readyPaths(root) : undefined, labels, sk: readsSk(), foldData: labels ? 40 : undefined, keepOpen, plainNats: tab === 'try' && symbols.length > 0 && !tour, reads: reads(frame), repeats: repeats(), wasPod, foldRootData })
     lastNearOpen = next.nearOpen
     lastPods = new Set(next.nodes.filter((n) => n.kind === K_POD).map((n) => n.id))
-    if (ms > 0 && was >= lead && at > was && at - was <= 4) {
-      // When hideBuild skips build steps alongside a real rule (e.g. K), guide from the real firing frame
-      let guideFrom = was - lead
-      for (let k = was - lead; k < frame; k++) {
-        if (!isBuild(trace.rules[k + 1])) {
-          guideFrom = k
-          break
-        }
-      }
+    if (ms > 0 && stepNearby) {
+      // Guide from the real firing frame (whether stepping forward or playing that same step in reverse)
+      const guideFrom = firingFrame(trace, was - lead, frame)
       next.guide = stepGuide(store, trace, guideFrom)
+      animReverse = delta < 0
     }
     next.reach = runReach()
     show(next)
@@ -525,9 +524,20 @@
   })
 
   // ---- transport -------------------------------------------------------------
-  const isBuild = (r: number) => r === R_LEAF || r === R_STEM
+  const isBuild = isBuildRule
   /// with building skipped, the step from frame f is folded into the one before (see Trace.folds)
   const absorbed = (f: number) => !!trace && trace.folds(f)
+  /// Advance a target frame past any trailing absorbed build steps when `hideBuild` is active.
+  function absorbTrailing(t: Trace, f: number): number {
+    if (!hideBuild) return f
+    while (f < t.last && lead + f !== bindEnd && t.folds(f)) f++
+    return f
+  }
+  /// Step directly between `frame` and `target` using the canonical per-rule animation timing & guide.
+  function transitionTo(target: number, ms = 210) {
+    if (!trace) return
+    goto(target, stepDuration(store, trace, frame, target, playing, ms))
+  }
   function seek(i: number, ms = 0) {
     if (!pumping) waiting = []
     // a step given less than one screen frame to move snaps instead: there would be no frame in between to show
@@ -613,23 +623,12 @@
     let f = frame + 1
     if (f > trace.last) return false
     // never past the frame where the last binder came off, so that frame is always shown
-    if (hideBuild) while (f < trace.last && lead + f !== bindEnd && absorbed(f)) f++
+    f = absorbTrailing(trace, f)
     if (stopAt !== null && playing) f = Math.min(f, stopAt - lead)
-    // a binder rewrite moves more than a rule firing, and a K drop, an S copy or a triage pick needs a beat to see
-    let r = trace.rules[frame + 1]
-    for (let k = frame + 1; k <= f; k++) {
-      if (!isBuild(trace.rules[k])) {
-        r = trace.rules[k]
-        break
-      }
-    }
-    // a binder that knocks its variable off has further to fly
-    const path = r === R_BIND ? trace.nextPath(trace.frames[frame]) : null
-    const knocks = path ? ['id', 'eta'].includes(store.bindKind(trace.subterm(trace.frames[frame], path)) ?? '') : false
-    goto(f, ms > 0 && !playing && r === R_F ? Math.max(ms, 560) : ms > 0 && (knocks || (!playing && r === R_K)) ? Math.max(ms, 460) : ms > 0 && r === R_BIND ? Math.max(ms, 340) : ms > 0 && !playing && r === R_S ? Math.max(ms, 320) : ms)
+    transitionTo(f, ms)
     return true
   }
-  function stepBack() {
+  function stepBack(ms = 210) {
     if (at === 0) return
     if (at <= lead || !trace) {
       seek(at - 1, 260)
@@ -637,7 +636,7 @@
     }
     let f = frame - 1
     if (hideBuild) while (f > 0 && lead + f !== bindEnd && absorbed(f)) f--
-    goto(f, 260)
+    transitionTo(f, ms)
   }
   /// Jump to where the next (or previous) binder starts being removed.
   function binderJump(dir: 1 | -1) {
@@ -829,17 +828,26 @@
       playing = false
       const was = trace
       const from = frame
-      const end = was.fireAt(from, keyPath(n.key))
+      const path = keyPath(n.key)
+      // Clicking the default next redex runs the exact same stepForward() path (and preserves future frames + reach)
+      const def = mode !== 'parallel' ? was.nextPath(was.frames[from]) : null
+      if (def && def.length === path.length && def.every((v, i) => v === path[i])) {
+        stopAt = null
+        stepForward()
+        return
+      }
+      const end = was.fireAt(from, path)
+      if (end === from) return
+      was.advance(4)
       version++
       compute(was)
       if (end - from <= 1) {
         stopAt = null
-        at = lead + end
-        draw(store.rule[n.id] === R_F ? 560 : store.rule[n.id] === R_K ? 460 : 320)
+        transitionTo(absorbTrailing(was, end))
       } else {
         // what it waits on fires first, one step at a time, then it does
         stopAt = lead + end
-        seek(lead + from + 1, 320)
+        stepForward()
         playing = true
       }
       return
@@ -1236,7 +1244,7 @@
 
   <div class="stagewrap" data-tour="tree">
     {#if subject && !error}
-      <TreeCanvas {scene} {animMs} {glow} {varColor} {look} steady={playing} falling={!peek} onHover={handleHover} onClick={(n, _, onTag) => void handleClick(n, onTag)} roles={shownRoles} {roleFocus} onRoleHover={roleHover} onRoleClick={roleClick} api={(a) => (canvas = a)} />
+      <TreeCanvas {scene} {animMs} {animReverse} {glow} {varColor} {look} steady={playing} falling={!peek} onHover={handleHover} onClick={(n, _, onTag) => void handleClick(n, onTag)} roles={shownRoles} {roleFocus} onRoleHover={roleHover} onRoleClick={roleClick} api={(a) => (canvas = a)} />
       {#if shownRoles}
         <div class="inputs" role="group" aria-label="inputs">
           {#each shownRoles.inputs as input (input)}
