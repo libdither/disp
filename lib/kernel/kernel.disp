@@ -16,7 +16,7 @@ open use raw "stream_refute.disp" {}
 // ================================================================ ENTRYPOINTS
 why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
 	let E0 :=
-		if ((depth == check_depth) && (fuel == check_fuel)) { E_check_base }
+		if (depth == check_depth && fuel == check_fuel) { E_check_base }
 		else { ev_set_depth(E_check_base, depth) }
 	let r := check_of(T)(E0, fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
 	if (is_yes(r)) { yes } else { r }
@@ -28,11 +28,9 @@ accepts :: {T : Tree, v : Tree} -> Bool :=>
 let rec check_entries := {depth, fuel, entries} =>
 	if (entries.is_nil) { [] }
 	else {
-		let name := entries.head.fst
-		let T := entries.head.snd.fst
-		let v := entries.head.snd.snd
+		let (name, T, v) := entries.head
 		let ok :=
-			if ((depth == check_depth) && ((fuel == check_fuel) && (is_type_val(T)))) { T(v) }
+			if (depth == check_depth && fuel == check_fuel && is_type_val(T)) { T(v) }
 			else { false }
 		if (ok) { check_entries(depth, fuel, entries.tail) }
 		else {
@@ -52,7 +50,7 @@ check_all :: {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
 refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
 	let steps := twice(twice(twice(twice(n))))
 	let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
-	if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
+	if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
 }
 
 refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=> {
@@ -60,7 +58,7 @@ refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=>
 	let h := v_unk("target")
 	let E1 := assume_of(A)(h, pair("Some", v_conc(x)), E0)
 	let r := run_ev(E1, steps, 0, m_start(v_conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
-	if ((is_fork(r)) && (r.fst == "Fault")) { found(r.snd) } else { nothing }
+	if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
 }
 
 rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {

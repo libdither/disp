@@ -20,9 +20,12 @@ rec is_in : {g : Tree, name : Tree, x : Tree} -> Bool :=>
 	(alts_of(g, name)).any({alt} =>
 		if (alt == a_leaf) { is_leaf(x) }
 		else if (alt.fst == "Stem") { if (is_stem(x)) { is_in(g, alt.snd, stem_child(x)) } else { false } }
-		else { if (is_fork(x)) { if (is_in(g, alt.snd.fst, x.fst)) { is_in(g, alt.snd.snd, x.snd) } else { false } } else { false } })
-find_stem := {alts} => alts.filter({a} => (not(a == a_leaf)) && (a.fst == "Stem"))
-find_fork := {alts} => alts.filter({a} => (not(a == a_leaf)) && (a.fst == "Fork"))
+		else {
+			let (al, ar) := alt.snd
+			if (is_fork(x)) { is_in(g, al, x.fst) && is_in(g, ar, x.snd) } else { false }
+		})
+find_stem := {alts} => alts.filter({a} => a != a_leaf && a.fst == "Stem")
+find_fork := {alts} => alts.filter({a} => a != a_leaf && a.fst == "Fork")
 
 rec inhabit : {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
 	if (seen.member(name)) { "Empty" }
@@ -33,14 +36,15 @@ rec inhabit : {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
 		else {
 			let stems := find_stem(alts)
 			let via_stem := if (stems.is_nil) { "Empty" } else { inhabit(g, stems.head.snd, seen2) }
-			if (not(via_stem == "Empty")) { t(via_stem) }
+			if (via_stem != "Empty") { t(via_stem) }
 			else {
 				let forks := find_fork(alts)
 				if (forks.is_nil) { "Empty" }
 				else {
-					let l := inhabit(g, forks.head.snd.fst, seen2)
-					let r := inhabit(g, forks.head.snd.snd, seen2)
-					if ((l == "Empty") || (r == "Empty")) { "Empty" } else { t(l, r) }
+					let (fl, fr) := forks.head.snd
+					let l := inhabit(g, fl, seen2)
+					let r := inhabit(g, fr, seen2)
+					if (l == "Empty" || r == "Empty") { "Empty" } else { t(l, r) }
 				}
 			}
 		}
@@ -53,29 +57,31 @@ rec counter : {g : Tree, a : Tree, b : Tree, seen : List(Tree)} -> Tree :=> {
 		let seen2 := cons(here, seen)
 		let as := alts_of(g, a)
 		let bs := alts_of(g, b)
-		let leaf_gap := if ((as.member(a_leaf)) && (not(bs.member(a_leaf)))) { t } else { "None" }
-		if (not(leaf_gap == "None")) { leaf_gap }
+		let leaf_gap := if (as.member(a_leaf) && not(bs.member(a_leaf))) { t } else { "None" }
+		if (leaf_gap != "None") { leaf_gap }
 		else {
 			let sa := find_stem(as)
 			let sb := find_stem(bs)
 			let stem_gap := if (sa.is_nil) { "None" }
 				else if (sb.is_nil) { let w := inhabit(g, sa.head.snd, []); if (w == "Empty") { "None" } else { t(w) } }
 				else { let w := counter(g, sa.head.snd, sb.head.snd, seen2); if (w == "None") { "None" } else { t(w) } }
-			if (not(stem_gap == "None")) { stem_gap }
+			if (stem_gap != "None") { stem_gap }
 			else {
 				let fa := find_fork(as)
 				let fb := find_fork(bs)
 				if (fa.is_nil) { "None" }
 				else {
-					let l := inhabit(g, fa.head.snd.fst, [])
-					let r := inhabit(g, fa.head.snd.snd, [])
-					if ((l == "Empty") || (r == "Empty")) { "None" }
+					let (fal, far) := fa.head.snd
+					let l := inhabit(g, fal, [])
+					let r := inhabit(g, far, [])
+					if (l == "Empty" || r == "Empty") { "None" }
 					else if (fb.is_nil) { t(l, r) }
 					else {
-						let left_gap := counter(g, fa.head.snd.fst, fb.head.snd.fst, seen2)
-						if (not(left_gap == "None")) { t(left_gap, r) }
+						let (fbl, fbr) := fb.head.snd
+						let left_gap := counter(g, fal, fbl, seen2)
+						if (left_gap != "None") { t(left_gap, r) }
 						else {
-							let right_gap := counter(g, fa.head.snd.snd, fb.head.snd.snd, seen2)
+							let right_gap := counter(g, far, fbr, seen2)
 							if (right_gap == "None") { "None" } else { t(l, right_gap) }
 						}
 					}
@@ -115,7 +121,7 @@ test accepts(Fn(GAt("Bool"), GAt("Nat")), {x} => x) = false
 
 // ================================================================ 2. Dialectica Claims & Kreisel No-Counterexample (`dialectica.test.disp`)
 d_atom := {holds} => {_w, _c} => holds
-d_and := {a, b} => {w, c} => (a(w.fst, c.fst)) && (b(w.snd, c.snd))
+d_and := {a, b} => {w, c} => a(w.fst, c.fst) && b(w.snd, c.snd)
 d_or := {a, b} => {w, c} => if (w.fst) { a(w.snd, c.fst) } else { b(w.snd, c.snd) }
 d_forall := {a} => {f, c} => a(c.fst, f(c.fst), c.snd)
 d_exists := {a} => {w, c} => a(w.fst, w.snd, c)

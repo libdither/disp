@@ -59,7 +59,7 @@ test Arrow(NatR, NatR, 40, succ) = true
 
 // The paused run (lib/machine.disp): the evaluator's loop as a value, advanced k
 // steps at a time with the state kept. A fueled apply that returns a value:
-spin := fix({self, v} => self(v))
+rec spin := {v} => spin(v)
 test m_finished(m_advance(m_start(succ, 2), 100)) = true
 test m_result(m_advance(m_start(succ, 2), 100)) = 3
 test m_finished(m_advance(m_start(spin, 1), 300)) = false
@@ -70,9 +70,9 @@ test m_result(m_advance(m_start({x} => ({_y} => 1)(spin(x)), 1), 50)) = 1
 // every candidate Arrow accepts as Bool -> Bool finishes in the machine with the native answer
 m_agrees := {fn, a} => {
 	let m := m_advance(m_start(fn, a), 2000)
-	(m_finished(m)) && (m_result(m) == fn(a))
+	m_finished(m) && m_result(m) == fn(a)
 }
-test boolfns.all({fn} => (m_agrees(fn, true)) && (m_agrees(fn, false))) = true
+test boolfns.all({fn} => m_agrees(fn, true) && m_agrees(fn, false)) = true
 test idfns.all({fn} => m_agrees(fn, probe)) = true
 // a task advances by a constant quantum and answers at most once
 test (task(succ, 2, 8)).answers.bounded(10).s_take(2).s_items = [3]

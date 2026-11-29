@@ -14,7 +14,7 @@ guard(equiv_guard) answer : Nat := 3
 answer := { new := succ(succ(succ(zero))); proof := t }
 test answer = 3
 
-guard(fn_equiv_guard(Bool)) my_not : Bool -> Bool := {b} => if (b) { false } else { true }
+guard(fn_equiv_guard(Bool)) my_not : Bool -> Bool := {b} => not(b)
 my_not := { new := not; proof := {b} => if (b) { t } else { t } }
 test my_not(true) = false
 test my_not(false) = true

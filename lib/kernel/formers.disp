@@ -180,7 +180,10 @@ pair_t_v :: {A_v : Tree, B_v : Tree} -> Tree :=> sigma_t_v(A_v, v_fork(v_leaf, B
 /// Intro: quantify `arg : A`, evaluate `f(arg)`, check result at `fam(arg)`
 /// Elim: calling `g(x)` checks `x : A` and returns a fresh handle `Call(g, x) : fam(x)`; inspecting/comparing `g` faults
 let rec peel_call := {v, args} =>
-	if (is_v_call(v)) { peel_call(v.snd.fst, cons(v.snd.snd, args)) }
+	if (is_v_call(v)) {
+		let (cf, cx) := v.snd
+		peel_call(cf, cons(cx, args))
+	}
 	else { pair(v, args) }
 
 let rec pi_dispatch := {req} => {
@@ -333,20 +336,25 @@ let rec list_dispatch := {req} => {
 			else {
 				let ht := E.kit.head_tok(xs)
 				if (is_fork(ht) && ht.fst == "C") {
-					if (v_is_fix_fn(ht.snd.fst)) {
-						let a_opt := lookup(ev_arg_tys(E), ht.snd.snd)
+					let (hc_f, hc_x) := ht.snd
+					if (v_is_fix_fn(hc_f)) {
+						let a_opt := lookup(ev_arg_tys(E), hc_x)
 						if (is_found(a_opt)) {
-							check_of_v(fn_t_v(a_opt.snd, L_v))(E, fuel, next, ht.snd.fst, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, xs))
+							check_of_v(fn_t_v(a_opt.snd, L_v))(E, fuel, next, hc_f, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, xs))
 						}
 						else { "Stuck checking list call" }
 					}
 					else {
-						let ht1 := E.kit.head_tok(ht.snd.fst)
-						if (is_fork(ht1) && ht1.fst == "C" && v_is_fix_fn(ht1.snd.fst)) {
-							let a1_opt := lookup(ev_arg_tys(E), ht1.snd.snd)
-							if (is_found(a1_opt)) {
-								check_of_v(L_v)(E, fuel, next, ht.snd.snd, {E3, fl3, nx3, _ok1} =>
-									check_of_v(fn_t_v(a1_opt.snd, fn_t_v(L_v, L_v)))(E3, fl3, nx3, ht1.snd.fst, {_E4, fl4, nx4, _ok2} => k(E, fl4, nx4, xs)))
+						let ht1 := E.kit.head_tok(hc_f)
+						if (is_fork(ht1) && ht1.fst == "C") {
+							let (hc1_f, hc1_x) := ht1.snd
+							if (v_is_fix_fn(hc1_f)) {
+								let a1_opt := lookup(ev_arg_tys(E), hc1_x)
+								if (is_found(a1_opt)) {
+									check_of_v(L_v)(E, fuel, next, hc_x, {E3, fl3, nx3, _ok1} =>
+										check_of_v(fn_t_v(a1_opt.snd, fn_t_v(L_v, L_v)))(E3, fl3, nx3, hc1_f, {_E4, fl4, nx4, _ok2} => k(E, fl4, nx4, xs)))
+								}
+								else { "Stuck checking list call" }
 							}
 							else { "Stuck checking list call" }
 						}
@@ -446,7 +454,11 @@ let rec adt_refute_fields := {tys_v, p_v, E} =>
 			let h := E.kit.fresh(pair("arf", pf))
 			let E1 := assume_of_v(T1)(h, pair("Some", pf), E)
 			let sub := adt_refute_fields(rest, ps, E1)
-			if (is_found(sub)) { found(pair(v_fork(h, sub.snd.fst), sub.snd.snd)) } else { nothing }
+			if (is_found(sub)) {
+				let (sub_v, sub_E) := sub.snd
+				found(pair(v_fork(h, sub_v), sub_E))
+			}
+			else { nothing }
 		}
 		else { nothing }
 	}
@@ -507,7 +519,10 @@ let rec adt_dispatch := {req} => {
 					let hit := adt_find_ctor(cs_v, v_fst(c_v))
 					if (is_found(hit)) {
 						let rf := adt_refute_fields(hit.snd, v_snd(c_v), E)
-						if (is_found(rf)) { with_subst(u, v_fork(v_fst(c_v), rf.snd.fst), rf.snd.snd) }
+						if (is_found(rf)) {
+							let (rf_v, rf_E) := rf.snd
+							with_subst(u, v_fork(v_fst(c_v), rf_v), rf_E)
+						}
 						else { prune_ev(E) }
 					}
 					else { prune_ev(E) }

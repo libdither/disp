@@ -27,12 +27,12 @@ m_held :: Machine -> Bool := {m} => m.fst == "Held"
 // the pending application of a machine that is not done, and the frames waiting on it
 m_fn :: Machine -> Tree := {m} => m.snd.fst.fst
 m_arg :: Machine -> Tree := {m} => m.snd.fst.snd
-m_stack :: Machine -> List(MFrame) := {m} => m.snd.snd
+m_stack :: Machine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
 // a value r meets: fr_to arg -> r arg; fr_res func -> func r; fr_s b x -> the S tail, cx = r
 fr_to :: {arg : Tree} -> MFrame :=> pair("To", arg)
 fr_res :: {func : Tree} -> MFrame :=> pair("Res", func)
 fr_s :: {b : Tree, x : Tree} -> MFrame :=> pair("S", pair(b, x))
-k_shaped :: Tree -> Bool := {v} => (is_fork(v)) && (is_leaf(v.fst))
+k_shaped :: Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 
 // deliver a value through the stack, popping until an application is pending. The
 // S tail keeps the eager backends' discard: cx = K w answers w and b x is never run
@@ -45,8 +45,7 @@ rec m_deliver :: {v : Tree, stack : List(MFrame)} -> Machine :=>
 		if (fr.fst == "To") { machine_run(v, fr.snd, rest) }
 		else if (fr.fst == "Res") { machine_run(fr.snd, v, rest) }
 		else {
-			let b := fr.snd.fst
-			let x := fr.snd.snd
+			let (b, x) := fr.snd
 			if (k_shaped(v)) { m_deliver(v.snd, rest) }
 			else if (k_shaped(b)) { machine_run(v, b.snd, rest) }
 			else { machine_run(b, x, cons(fr_res(v), rest)) }

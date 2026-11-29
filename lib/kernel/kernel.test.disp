@@ -79,7 +79,7 @@ test is_found(refute_at(H, {g} => g(t(t)), 256)) = true
 spy_cb := {g} => if (g == succ) { t(t) } else { 0 }
 test accepts(H, spy_cb) = false
 test is_found(refute_with(NN, Nat, spy_cb, succ, 256)) = true
-forger := {n} => pair(pair(t, "U"), pair("arg", 0))
+forger := {_n} => pair(pair(t, "U"), pair("arg", 0))
 test accepts(fn_t(TreeT, TreeT), forger) = true
 test accepts(NN, forger) = false
 test accepts(pi_t(Nat, {n} => eq_t(pair(pair(t, "U"), pair("arg", 0)), n)), {_n} => t) = false
@@ -88,11 +88,11 @@ test accepts(pi_t(NN, {f} => pi_t(Nat, {n} => eq_t(pair(pair(t, "C"), pair(f, n)
 test accepts(fn_t(H, Nat), {h} => h(succ)) = true
 test accepts(fn_t(H, Nat), {h} => h(dup)) = false
 test refute_at(fn_t(H, Nat), {h} => h(succ), 256) = nothing
-steal_x := {w} => w.snd.snd.fst(0)
+steal_x := {w} => { let (_, _, f, _) := w; f(0) }
 test refute_with(H, Nat, {h} => h(succ), steal_x, 512) = nothing
 twice_ho := {f, m} => f(f(m))
 test accepts(fn_t(NN, NN), twice_ho) = true
-test accepts(fn_t(NN, NN), {f, m} => ({_} => 0)(f(0))) = true
+test accepts(fn_t(NN, NN), {f, _m} => ({_} => 0)(f(0))) = true
 comp3 := {f, g, x} => f(g(x))
 test accepts(fn_t(H, fn_t(fn_t(Nat, NN), NN)), comp3) = true
 test accepts(fn_t(ListN, fn_t(fn_t(Nat, NN), NN)), fold_n) = true
@@ -152,9 +152,9 @@ test accepts(fn_t(sigma_t(NE, famE), Bit), {p} => if (is_leaf(p)) { 5 } else { 5
 IdT := forall_t({X} => fn_t(X, X))
 Church := forall_t({X} => fn_t(fn_t(X, X), fn_t(X, X)))
 test accepts(IdT, {X, x} => x) = true
-test accepts(IdT, {X, x} => zero) = false
-test is_found(refute_at(IdT, {X, x} => zero, 64)) = true
-test accepts(IdT, {X, x} => X) = false
+test accepts(IdT, {X, _x} => zero) = false
+test is_found(refute_at(IdT, {X, _x} => zero, 64)) = true
+test accepts(IdT, {X, _x} => X) = false
 test accepts(IdT, {X, x} => if (is_leaf(x)) { x } else { x }) = false
 test is_found(refute_at(IdT, {X, x} => if (is_leaf(x)) { x } else { x }, 64)) = true
 test accepts(fn_t(IdT, Nat), {id} => id(Nat, 3)) = true
@@ -162,11 +162,11 @@ test accepts(fn_t(IdT, Nat), {id} => id(Nat, t(t))) = false
 test accepts(fn_t(IdT, Nat), {id} => id(Bit, true)) = false
 test is_found(refute_with(IdT, Nat, {id} => id(Nat, t(t)), {_X, x} => x, 512)) = true
 test accepts(Church, {X, f, x} => f(f(x))) = true
-test accepts(Church, {X, f, x} => f) = false
+test accepts(Church, {X, f, _x} => f) = false
 // Binary type operator polymorphism via `forall_k(2)`!
 BinIdT := forall_k(2, {R} => forall_t({A} => forall_t({B} => fn_t(R(A, B), R(A, B)))))
 test accepts(BinIdT, {R, A, B, v} => v) = true
-test accepts(BinIdT, {R, A, B, v} => zero) = false
+test accepts(BinIdT, {R, A, B, _v} => zero) = false
 
 // ---- 7. step-bounded functions & `bounded_pi` closing the looping-proof loophole!
 BNN := bounded_t(Nat, Nat, {_a} => 50)
@@ -195,10 +195,10 @@ test accepts(fn_t(Nat, NN), add_right) = true
 // Rejects growing recursion, same-size recursion, oscillating recursion, escaping partial recursive calls, and symbolic-call spoofing!
 test accepts(NN, fix({r, n} => if (is_zero(n)) { 0 } else { r(succ(n)) })) = false
 test accepts(NN, fix({r, n} => if (is_zero(n)) { 0 } else { r(n) })) = false
-bad_osc := fix({r, m} => {n} => if (is_zero(m)) { if (is_zero(n)) { 0 } else { r(1, nat_pred(n)) } } else { r(nat_pred(m), succ(n)) })
+rec bad_osc := {m, n} => if (is_zero(m)) { if (is_zero(n)) { 0 } else { bad_osc(1, nat_pred(n)) } } else { bad_osc(nat_pred(m), succ(n)) }
 test accepts(fn_t(Nat, NN), bad_osc) = false
 test accepts(fn_t(Nat, NN), fix({r, a} => r(a))) = false
-test accepts(fn_t(Nat, fn_t(Nat, NN)), fix({r, a} => {b} => r(a))) = false
+test accepts(fn_t(Nat, fn_t(Nat, NN)), fix({r, a} => {_b} => r(a))) = false
 test accepts(pi_t(Nat, {n} => fn_t(eq_t(n, dbl_n(n)), Empty)), fix({r, n} => {_e} => r(n, t))) = false
 
 // ---- 8. NEW: quotients (`quot_t` / `quot_fn`), custom approved eliminators, eq transitivity + congruence
@@ -232,9 +232,9 @@ test accepts(IdT, {A, x} => if (A == Nat) { x } else { x }) = false
 test refute_at(IdT, {A, x} => if (A == Nat) { x } else { x }, 32) = nothing
 
 // 9b. Refuter handles diverging predicates and families without hanging
-bad_p := fix({r, x} => if (is_zero(x)) { true } else { r(x) })
+rec bad_p := {x} => if (is_zero(x)) { true } else { bad_p(x) }
 test refute_at(fn_t(data_t(bad_p), Nat), {x} => x, 16) = nothing
-bad_fam := fix({r, n} => r(n))
+rec bad_fam := {n} => bad_fam(n)
 test accepts(pi_t(Nat, bad_fam), {_n} => 0) = false
 
 // 9c. Non-idempotent quotient normalizers (`inc2`, `mod2_plus1`): checker and refuter agree!
@@ -260,18 +260,18 @@ test accepts(fn_t(LyingNat, Nat), {s} => dup(s)) = false
 
 // 9f. Cyclic eq, bad recursive calls, and lemma-vs-quotient barrier
 test accepts(pi_t(Nat, {n} => fn_t(eq_t(n, succ(n)), eq_t(n, succ(n)))), {_n, _e} => t) = true
-bad_rec := fix({r, n} => if (is_zero(n)) { 0 } else { r(t(t)) })
+rec bad_rec := {n} => if (is_zero(n)) { 0 } else { bad_rec(t(t)) }
 test accepts(NN, bad_rec) = false
 test why(quot_fn(Nat, parity, Bit), {q} => as(fn_t(Nat, Bit), is_zero)(q)) == yes = false
 
 // 9g. Right-to-left lexicographic termination, Scott-induction for `PartialFn` only, unforgeable certs, concrete `Nat` fast-path
-rtl_step := fix({r, x, k} => if (is_zero(k)) { x } else { r(succ(x), nat_pred(k)) })
+rec rtl_step := {x, k} => if (is_zero(k)) { x } else { rtl_step(succ(x), nat_pred(k)) }
 test accepts(fn_t(Nat, fn_t(Nat, Nat)), rtl_step) = true
-bad_osc_rtl := fix({r, a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else { r(succ(a), nat_pred(b)) })
+rec bad_osc_rtl := {a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else { bad_osc_rtl(succ(a), nat_pred(b)) }
 // `bad_osc_rtl` DOES decrease in RTL (`b` strictly decreases)! Contrast with true non-terminating swap-grow:
-bad_swap := fix({r, a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else { r(b, a) })
+rec bad_swap := {a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else { bad_swap(b, a) }
 test accepts(fn_t(Nat, fn_t(Nat, Nat)), bad_swap) = false
-bad_osc2 := fix({r, a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else if (is_zero(nat_pred(a))) { r(succ(a), nat_pred(b)) } else { r(nat_pred(a), succ(b)) })
+rec bad_osc2 := {a, b} => if (is_zero(a)) { 0 } else if (is_zero(b)) { 0 } else if (is_zero(nat_pred(a))) { bad_osc2(succ(a), nat_pred(b)) } else { bad_osc2(nat_pred(a), succ(b)) }
 test accepts(fn_t(Nat, fn_t(Nat, Nat)), bad_osc2) = false
 
 // First-class recursive self-reference (`c_fold` pattern): accepted in `partial_fn`, rejected in total `fn_t`!
@@ -301,7 +301,7 @@ ColorT := adt_t({_S} => [pair("Red", []), pair("Green", []), pair("Blue", [])])
 OptT := {A} => adt_t({_S} => [pair("None", []), pair("Some", [A])])
 test accepts(ColorT, pair("Red", t)) = true
 test accepts(ColorT, pair("Purple", t)) = false
-test accepts(fn_t(ColorT, Bit), {c} => if (c.fst == "Red") { true } else { false }) = true
+test accepts(fn_t(ColorT, Bit), {c} => c.fst == "Red") = true
 test accepts(fn_t(OptT(Nat), Nat), {o} => if (o.fst == "None") { 0 } else { o.snd }) = true
 test accepts(fn_t(OptT(Nat), Bit), {o} => if (o.fst == "None") { true } else { o.snd }) = false
 

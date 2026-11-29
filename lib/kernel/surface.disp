@@ -78,7 +78,7 @@ seq := {a, b} => if (is_leaf(a)) { b } else { b }
 make_record := {names, vals} => pair(names, vals)
 list_const := {x} => x
 rec value_of := {name, names, vals} =>
-	if ((not(is_fork(names))) || (not(is_fork(vals)))) { t }
+	if (not(is_fork(names)) || not(is_fork(vals))) { t }
 	else if (names.fst == name) { vals.fst }
 	else { value_of(name, names.snd, vals.snd) }
 rec has_field := {name, names} =>
@@ -86,7 +86,7 @@ rec has_field := {name, names} =>
 	else if (names.fst == name) { true }
 	else { has_field(name, names.snd) }
 field := {r, name} => if (is_fork(r)) { value_of(name, r.fst, r.snd) } else { t }
-field_or := {r, name, dflt} => if ((is_fork(r)) && (has_field(name, r.fst))) { value_of(name, r.fst, r.snd) } else { dflt }
+field_or := {r, name, dflt} => if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
 
 rec pair_entries := {typs, rec_val} =>
 	if (is_leaf(typs)) { [] }
@@ -116,7 +116,7 @@ guard := {g} => {req} => mk_req(field(req, "value"), field(req, "ty"), t(g), fie
 given := {req} => mk_req(field(req, "value"), field(req, "ty"), field(req, "guard"), true, true)
 
 /// Ambient declaration policy for unguarded bindings (fast-pathed by driver while pristine)
-default_guard := {old, req} => {
+default_guard := {_old, req} => {
 	let g := field(req, "guard")
 	let v := field(req, "value")
 	if (is_stem(g)) {
@@ -140,7 +140,7 @@ rel_guard := {rel} => {old, req} =>
 	}
 	else if (is_stem(field(req, "value"))) {
 		let u := stem_child(field(req, "value"))
-		if ((is_fork(u)) && ((has_field("new", u.fst)) && (has_field("proof", u.fst)))) {
+		if (is_fork(u) && has_field("new", u.fst) && has_field("proof", u.fst)) {
 			let cand := field(u, "new")
 			let pf := field(u, "proof")
 			let d := field_or(u, "depth", check_depth)

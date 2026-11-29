@@ -41,7 +41,7 @@ open use raw "../kernel/formers.disp" {}
 open use raw "../kernel/kernel.disp" {}
 
 eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
-	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { (is_leaf(v.fst)) && (P(v.snd)) } else { false }))
+	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { is_leaf(v.fst) && P(v.snd) } else { false }))
 	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))
 	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
 	else {
@@ -60,12 +60,12 @@ eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 
 test true = t                                     // the leaf itself
 test false = t(t)                                 // a stem: one branch up
-test tree_eq(3, succ(succ(succ(zero)))) = true    // 3 is sugar, and the trees are identical
+test (3 == succ(succ(succ(zero)))) = true         // 3 is sugar, and the trees are identical
 
 // Three of the five rules dispatch on the shape of a tree (leaf, stem or fork),
 // so any program can take any other apart, with no quoting and no reflection API:
 
-let shape_of := t(t("leaf", {u} => "stem"), {u, v} => "fork")
+let shape_of := t(t("leaf", {_u} => "stem"), {_u, _v} => "fork")
 test shape_of(t) = "leaf"
 test shape_of(t(t)) = "stem"
 test shape_of(t(t, t)) = "fork"
@@ -126,7 +126,7 @@ test by_search(lens_holds(bool_fn, bool_fn, bad_cover), half_bad, 60) = refuted(
 // thing. Comparing trees is instant, and too strict. These are different programs:
 
 dbl_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n))) }
-test tree_eq(dbl_step, dbl_add) = false
+test (dbl_step == dbl_add) = false
 
 // Two cases cover every number, zero and one more than some number, and each
 // program's recursive call on the smaller number is named by one token. Both cases

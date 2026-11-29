@@ -62,7 +62,7 @@ test Fn(is_leaf, is_leaf)({x} => x) = true
 test Fn(is_leaf, is_leaf)({_x} => 1) = false
 
 // Custom composite predicate calling `Nat(n)` works both standalone and inside formers
-my_pos := {n} => (Nat(n)) && (not(is_zero(n)))
+my_pos := {n} => Nat(n) && not(is_zero(n))
 test my_pos(3) = true
 test my_pos(0) = false
 test my_pos(t(t)) = false

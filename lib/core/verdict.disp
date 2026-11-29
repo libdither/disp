@@ -6,14 +6,14 @@
 open use raw "../prelude.disp" {}
 // Loaded raw to build the kernel; lib/kernel/bootstrap.test.disp loads it again checked, `Verdict` filled from lib/verdict.disp.
 open given {
-  Tree : Tree
-  Type : Tree
-  Bool : Type
-  Verdict : Type
-  Pi : Tree
-  check_module : Tree
-  make_record : Tree
-  list_const : Tree
+	Tree : Tree
+	Type : Tree
+	Bool : Type
+	Verdict : Type
+	Pi : Tree
+	check_module : Tree
+	make_record : Tree
+	list_const : Tree
 }
 
 refuted : {witness : Tree} -> Verdict :=> pair("Refuted", witness)
@@ -21,7 +21,7 @@ counterexample : Verdict -> Tree := {v} => v.snd
 open_on : {reason : Tree} -> Verdict :=> pair("Open", reason)
 is_proved : Verdict -> Bool := {v} => v == "Proved"
 is_refuted : Verdict -> Bool := {v} => v.fst == "Refuted"
-is_open : Verdict -> Bool := {v} => (v == "Open") || (v.fst == "Open")
+is_open : Verdict -> Bool := {v} => v == "Open" || v.fst == "Open"
 // the plain vocabulary: Proved | Refuted w | Open
 flat : Verdict -> Verdict := {v} => if (v.is_open) { "Open" } else { v }
 // a shortcut against an enumerated run: Proved needs the run to pass, Refuted
