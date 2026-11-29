@@ -12,7 +12,7 @@ import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
 import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven } from "../core/frontend.js"
 import { dispFrontend } from "../frontend/disp.js"
-import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
+import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { printValue } from "../format/print.js"
@@ -320,6 +320,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     label: string; verdict: Tree; okTT: Tree; markKey?: string; markSet?: Set<string>
     entries?: { name: string; ty: Tree; val: Tree }[]
     formers?: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree }
+    cacheRoots?: Tree[]
   }[] = []
   const scheduledForVerification = new Set<string>()
   // Checked block-let annotations collected while the CURRENT file's items compile
@@ -581,9 +582,15 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         // whole-record form; the parallelism/laziness transfers to the final force.
         // Live kernel: `param_apply typ record = Ok true`. Standalone twin: types
         // are predicates, so the record type applies directly — `typ record = true`.
-        const verdict = vApply(vApply(cmFormers.checkModule, consList(typEntries)), recordVal)
+        const typList = consList(typEntries)
+        const checkStep1 = vApply(cmFormers.checkModule, typList)
+        const verdict = vApply(checkStep1, recordVal)
         const okTT = cmFormers.tt
-        pendingVerifications.push({ label: `module ${abs}`, verdict, okTT, markKey: verKey, markSet: verSet, entries: checkedEntries, formers: cmFormers })
+        pendingVerifications.push({
+          label: `module ${abs}`, verdict, okTT, markKey: verKey, markSet: verSet,
+          entries: checkedEntries, formers: cmFormers,
+          cacheRoots: [cmFormers.checkModule, typList, checkStep1, recordVal, verdict],
+        })
         scheduledForVerification.add(verKey)
       }
     }
@@ -728,10 +735,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     if (!request)
       throw new Error(`open: '${name}' is guarded — consulting its guard needs the kernel prelude in scope`)
     const oldOpt = oldTree != null ? S.stem(oldTree) : S.leaf()
-    const answer = S.apply(S.apply(guardTree, oldOpt, B()), request, B())
+    const gOld = S.apply(guardTree, oldOpt, B())
+    const answer = S.apply(gOld, request, B())
     const top = S.classify!(answer)
     if (top.tag !== "fork" || !S.equal!(top.left, stringToTree("Ok")))
       throw new Error(`open: rebind of '${name}' rejected by its guard`)
+    registerVerifiedRoots(S, [guardTree, oldOpt, gOld, request, answer])
     const act = S.classify!(top.right)
     if (act.tag !== "fork")
       throw new Error(`open: rebind of '${name}': guard returned a malformed action`)
@@ -827,10 +836,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     if (S.equal!(paramTree, tt))
       throw new Error(`declaration of '${name}': the decorator produced a param (given) request — dynamic givens are unsupported; declare with a literal 'given' head`)
     const oldOpt = existing?.tree != null ? S.stem(existing.tree) : S.leaf()
-    const answer = S.apply(S.apply(g, oldOpt, B()), request, B())
+    const gOld = S.apply(g, oldOpt, B())
+    const answer = S.apply(gOld, request, B())
     const top = S.classify!(answer)
     if (top.tag !== "fork" || !S.equal!(top.left, stringToTree("Ok")))
       throw new Error(`declaration of '${name}': rejected by its guard`)
+    if (existing?.tree != null) registerVerifiedRoots(S, [g, oldOpt, gOld, request, answer])
     const act = S.classify!(top.right)
     if (act.tag !== "fork")
       throw new Error(`declaration of '${name}': guard returned a malformed action`)
@@ -933,10 +944,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     if (!ctx.raw && typeTree != null) {
       const pa = lookupEntry("param_apply")?.tree, ok = lookupEntry("Ok")?.tree, tt = lookupEntry("true")?.tree
       if (pa && ok && tt) {
+        const pa1 = vApply(pa, typeTree)
+        const verdict = vApply(pa1, fill)
         pendingVerifications.push({
           label: `given '${it.name}' of ${ctx.abs}`,
-          verdict: vApply(vApply(pa, typeTree), fill),
+          verdict,
           okTT: elab.cs.apply(ok, tt, B()),
+          cacheRoots: [pa, typeTree, pa1, fill, verdict],
         })
       } else if (lookupEntry("check_module")?.tree) {
         ctx.givenChecks?.push({ name: it.name, ty: typeTree, val: fill })
@@ -1166,6 +1180,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       }
       throw new Error(`type check failed for ${p.label}: the value does not inhabit its declared type (the verdict is not the accepting one)${detail}`)
     }
+    if (p.cacheRoots) registerVerifiedRoots(elab.cs, p.cacheRoots)
     if (p.markKey && p.markSet) p.markSet.add(p.markKey)
   }
   return decls

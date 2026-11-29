@@ -5,6 +5,7 @@
 import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, Budget } from "../eval/types.js"
 import type { Expr } from "../parse.js"
+import { projRoots } from "./cir.js"
 
 // The evaluator session the elaborator runs on. Set per-call by parseProgram
 // (defaults to the eager defaultSession so helpers called outside a parse — e.g.
@@ -158,10 +159,24 @@ export interface CompileSinks {
 // handle is rooted inside the arena; `SigParam.default` is an Expr, not a handle.) MUST stay
 // in sync with any new cross-file handle holder — a missed root frees a live node (which the
 // differential oracle catches: the suite goes red).
+// Verified call roots per session (`check_module(typs)(rec) = true`, approved guard
+// consults, and verified `given` checks): kept across `endScope` so their expensive
+// memo entries survive scoped reclamation and persist into `.disp-test-cache/`.
+const verifiedCallRootsBySession = new WeakMap<Session<Tree>, Set<Tree>>()
+export function registerVerifiedRoots(s: Session<Tree>, handles: readonly Tree[]): void {
+  let set = verifiedCallRootsBySession.get(s)
+  if (!set) { set = new Set(); verifiedCallRootsBySession.set(s, set) }
+  for (const h of handles) if (h != null) set.add(h)
+}
+
 export function collectSessionRoots(session: Session<Tree>): Tree[] {
+  const roots: Tree[] = [...projRoots(session)]
+  const vocab = vocabBySession.get(session)
+  if (vocab) for (const ids of vocab.values()) for (const t of ids.values()) roots.push(t)
+  const verified = verifiedCallRootsBySession.get(session)
+  if (verified) for (const t of verified) roots.push(t)
   const cache = moduleCacheBySession.get(session)
-  if (!cache) return []
-  const roots: Tree[] = []
+  if (!cache) return roots
   for (const e of cache.values()) {
     if (e.tree != null) roots.push(e.tree)
     if (e.type != null) roots.push(e.type)

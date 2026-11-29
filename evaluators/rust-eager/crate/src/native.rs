@@ -97,11 +97,11 @@ impl EagerSession {
     pub fn set_memo_limit(&mut self, n: u32) {
         self.arena.memo.set_limit(n as usize);
     }
-    /// Keep each memo entry's cold cost and parent, which `save_snapshot` needs. Call it
-    /// before reducing anything; without it the memo stores results only.
+    /// Keep cold cost and parent for memo entries costing ≥ `min_cost` (default 0), which
+    /// `save_snapshot` needs. Cheap facts stay in the bounded direct-mapped cache.
     #[napi]
-    pub fn record_costs(&mut self) {
-        self.arena.memo.record_costs();
+    pub fn record_costs(&mut self, min_cost: Option<u32>) {
+        self.arena.memo.record_costs(min_cost.unwrap_or(0));
     }
     /// Drop the re-derivable caches (apply memo + susp WHNF memo); live trees untouched.
     #[napi]

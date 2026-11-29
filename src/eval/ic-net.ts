@@ -10,11 +10,11 @@
 // opaque to the host. apply is LAZY (builds P(f,x)); dumpTernary/equal force full NF.
 
 import { readFileSync, existsSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import type { Session, EvalBackend, SessionOpts, Budget, EvalStats } from "./types.js"
+import { resolveRepoArtifact } from "./worktree.js"
 
-const ARTIFACT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "evaluators", "rust-ic-net", "artifacts", "rust_ic_net.wasm")
+const ARTIFACT = resolveRepoArtifact(join("evaluators", "rust-ic-net", "artifacts", "rust_ic_net.wasm"))
 
 export function icNetArtifactPath(): string { return ARTIFACT }
 export function icNetAvailable(): boolean { return existsSync(ARTIFACT) }

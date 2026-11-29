@@ -8,10 +8,12 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from
 import { join } from "node:path"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 
 const HERE = join(process.cwd(), "lib/tests/_guards_host.disp")
+const ARCHIVE_MEMO = "memo-archive.bin"
 const K = `open use "../../archive/live-kernel/kernel/prelude.disp"
 open use "../../archive/live-kernel/std/relation.disp"
 `
@@ -31,13 +33,19 @@ describe("guard layer rejections", () => {
   // and the archived kernel's arena is disposed before the promoted-kernel block runs.
   let session!: ScopedSession
   const run = (src: string) => parseProgram(src, HERE, { session })
-  beforeAll(() => { session = makeSession() })
+  beforeAll(() => {
+    session = makeSession()
+    loadMemoCache(session, { exactName: ARCHIVE_MEMO, recordCosts: true })
+  })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {
     if (session.endScope) session.endScope(collectSessionRoots(session))
     else session.clearCaches?.()
   })
-  afterAll(() => { session.dispose?.() })
+  afterAll(() => {
+    saveMemoCache(session, join(primaryMemoCacheDir(), ARCHIVE_MEMO))
+    session.dispose?.()
+  })
   it("freeze refuses rebinds", () => {
     expect(() => run(K + `guard(freeze) V : Nat := 3\nV : Nat := 4\n`))
       .toThrow(/rejected by its guard/)
@@ -122,7 +130,10 @@ const P = `open use "../kernel/prelude.disp"\n`
 describe("promoted kernel guard layer", () => {
   let session!: ScopedSession
   const run = (src: string) => parseProgram(src, HERE, { session })
-  beforeAll(() => { session = makeSession() })
+  beforeAll(() => {
+    session = makeSession()
+    loadMemoCache(session)
+  })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {
     if (session.endScope) session.endScope(collectSessionRoots(session))

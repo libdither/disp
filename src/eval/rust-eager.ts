@@ -13,11 +13,11 @@
 // implies ≠, so equality is demand-then-compare (decision 1), not an id check.
 
 import { readFileSync, existsSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import type { Session, EvalBackend, SessionOpts, Budget, EvalStats, Classification } from "./types.js"
+import { resolveRepoArtifact } from "./worktree.js"
 
-const ARTIFACT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "evaluators", "rust-eager", "artifacts", "rust_eager.wasm")
+const ARTIFACT = resolveRepoArtifact(join("evaluators", "rust-eager", "artifacts", "rust_eager.wasm"))
 
 export function rustEagerArtifactPath(): string { return ARTIFACT }
 export function rustEagerAvailable(): boolean { return existsSync(ARTIFACT) }
