@@ -59,6 +59,8 @@ export interface Tween {
   /// 1 for a node that wasn't there before
   fresh: Uint8Array
   ghosts: Ghost[]
+  /// edges between a dissolving old joint (ghost) and a surviving node (next) so no branch vanishes mid-step
+  bridgeEdges: { ghost: number; node: number }[]
   /// in a binder step, 1 for the nodes of the part that changes
   acts: Uint8Array | null
   /// for a node of that part, the nearest node above it that isn't: it moves relative to that one, so the change happens in place while the tree carries it
@@ -145,6 +147,8 @@ export const ease = (t: number) => 1 - (1 - t) * (1 - t) * (1 - t)
 /// in a binder step the part that changes is done by 70% of the way, while the rest of the tree takes the whole step
 export const actT = (t: number) => Math.min(1, t / 0.7)
 const smooth = (t: number) => t * t * (3 - 2 * t)
+/// Time-symmetric S-curve with brisk start & soft landing: stepEase(1-t) === 1 - stepEase(t), zero dead zone at t=0
+export const stepEase = (t: number) => 0.35 * t + 0.65 * smooth(t)
 
 /// The scene as drawn: in the tree look y grows upward.
 export const orient = (s: Scene, up: boolean): Scene => (up ? { ...s, nodes: s.nodes.map((n) => ({ ...n, y: -n.y })) } : s)
@@ -171,7 +175,7 @@ export function reachOf(scenes: Iterable<Scene>): Scene['reach'] {
 /// No motion: every node starts where it ends.
 export function stillTween(next: Scene): Tween {
   const n = next.nodes.length
-  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
+  return { fromX: Float64Array.from(next.nodes, (v) => v.x), fromY: Float64Array.from(next.nodes, (v) => v.y), fresh: new Uint8Array(n), ghosts: [], bridgeEdges: [], acts: null, anchor: new Int32Array(n).fill(-1), root: soleRoot(next) }
 }
 
 /// Where each node of `next` comes from in `prev`, whose nodes are now at (curX, curY), and what of `prev` is left to fade.
@@ -194,6 +198,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
   const dropped = guide?.sinks.flatMap(([key, to]) => (to === 'drop' ? [key] : [])) ?? []
   // an old node carries on when something takes its place or its subtree; anything else is a ghost
   const used = new Uint8Array(prev.nodes.length)
+  const usedBy = new Int32Array(prev.nodes.length).fill(-1)
   const src = new Int32Array(n).fill(-1)
   /// where a node may have come from: under its own key, or under the top of the new part it sits in
   const scope: string[] = []
@@ -234,6 +239,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
     if (from >= 0) {
       src[i] = from
       used[from] = 1
+      if (usedBy[from] < 0) usedBy[from] = i
       nx[i] = curX[from] ?? v.x
       ny[i] = curY[from] ?? v.y
       continue
@@ -251,6 +257,7 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       ny[i] = v.y
     }
   }
+  const bridgeEdges: { ghost: number; node: number }[] = []
   if (falling && prev.nodes.length < 1500) {
     const nextKey = new Map<string, number>()
     next.nodes.forEach((v, i) => nextKey.set(v.key, i))
@@ -267,6 +274,20 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       ghostOf.set(j, ghosts.length)
       ghosts.push({ n: p, x: curX[j], y: curY[j], to, drop: sink === 'drop', quick: sink === 'fade', parent: ghostOf.get(p.parent) ?? -1, aim: -1, hit: -1, dropTop: -1, dropDir: 1, dropMaxY: curY[j] })
     })
+    // Keep edges between dissolving scaffolding joints and surviving nodes so branches never disappear mid-step
+    for (let j = 0; j < prev.nodes.length; j++) {
+      const ni = usedBy[j]
+      if (ni >= 0) {
+        const gp = ghostOf.get(prev.nodes[j].parent)
+        if (gp !== undefined && !ghosts[gp].drop) bridgeEdges.push({ ghost: gp, node: ni })
+      } else {
+        const gj = ghostOf.get(j)
+        const p = prev.nodes[j].parent
+        if (gj !== undefined && !ghosts[gj].drop && p >= 0 && usedBy[p] >= 0) {
+          bridgeEdges.push({ ghost: gj, node: usedBy[p] })
+        }
+      }
+    }
     // Compute rigid drop-subtree root, outward direction, and bottom-most y once per drop group
     const prevRoot = soleRoot(prev)
     const trunkX = prevRoot >= 0 ? curX[prevRoot] : 0
@@ -308,16 +329,16 @@ export function planTween(prev: Scene, next: Scene, curX: ArrayLike<number>, cur
       const p = v.parent
       if (acts[i] && p >= 0 && p < i) anchor[i] = acts[p] ? anchor[p] : p
     })
-  return { fromX: nx, fromY: ny, fresh, ghosts, acts, anchor, root: soleRoot(next) }
+  return { fromX: nx, fromY: ny, fresh, ghosts, bridgeEdges, acts, anchor, root: soleRoot(next) }
 }
 
 /// Every node's place `t` (0 to 1) of the way through the step, into (curX, curY).
 export function nodesAt(tw: Tween, next: Scene, t: number, curX: Float64Array, curY: Float64Array) {
   const { fromX, fromY, acts, anchor, root } = tw
   const nodes = next.nodes
-  // Time-symmetric smoothstep: gentle start + soft landing in BOTH forward (0->1) and reverse (1->0)
-  const k = smooth(t)
-  const ka = smooth(actT(t))
+  // Brisk, time-symmetric S-curve: immediate response + soft landing in BOTH forward (0->1) and reverse (1->0)
+  const k = stepEase(t)
+  const ka = stepEase(actT(t))
   /// how far the anchor moves against the still trunk, and how far the node moves from its anchor
   const along = (from: ArrayLike<number>, to: (j: number) => number, i: number, a: number) => {
     const drift = to(a) - from[a] - (root >= 0 ? to(root) - from[root] : 0)
@@ -394,8 +415,8 @@ export function ghostAt(tw: Tween, j: number, t: number, curX: ArrayLike<number>
   }
   const tx = g.to >= 0 ? curX[g.to] : g.x
   const ty = g.to >= 0 ? curY[g.to] : g.y
-  // what merges into a new node stays visible until it gets there; scaffolding dissolves crisply
-  const a = g.quick ? Math.max(0, 1 - p / 0.22) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
+  // what merges into a new node stays visible until it gets there; scaffolding crossfades out smoothly over [0, 0.34]
+  const a = g.quick ? Math.max(0, 1 - p / 0.34) : g.to >= 0 ? (p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5) : 1 - e
   return { x: g.x + (tx - g.x) * e, y: g.y + (ty - g.y) * e, a: a * 0.9, scale: g.to >= 0 ? 1 - 0.3 * e : 1, angle: 0 }
 }
 
@@ -477,7 +498,7 @@ export function trunkCam(view: View, settled: Cam, prev: Scene, next: Scene): Ca
 export function camAt(pin: Pin, t: number, curX: ArrayLike<number>, curY: ArrayLike<number>): Cam {
   const k = pin.k0 + (pin.k - pin.k0) * smooth(t)
   if (pin.fixedGround) {
-    const e = smooth(t)
+    const e = stepEase(t)
     const ax = pin.fixedGround.x0 + (pin.fixedGround.x1 - pin.fixedGround.x0) * e
     const ay = pin.fixedGround.y0 + (pin.fixedGround.y1 - pin.fixedGround.y0) * e
     return { k, x: pin.sx - ax * k, y: pin.sy - ay * k }
