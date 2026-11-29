@@ -1,5 +1,5 @@
 // Parallel verified-optimization overlay for `verified_opt.disp`.
-// Each rebind supplies `{ new; proof; certs }` checked by the incumbent guard at load time;
+// Each rebind supplies `{ new; proof }` checked by the incumbent guard at load time;
 // the driver stamps each approved rebind so consumers opening spec and .opt in any order get the fast version.
 open use "prelude.disp"
 open use "verified_opt.disp"
@@ -10,16 +10,11 @@ let add_fast := {a, b} => fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(
 let dbl_fast := fix({go, n} => triage(zero, {_} => zero, {_z, p} => succ(succ(go(p))), n))
 let rec rev_acc := {xs, acc} => triage(acc, {_} => acc, {h, tl} => rev_acc(tl, cons(h, acc)), xs)
 let rev_fast := {xs} => rev_acc(xs, [])
-let c_acc := certify(check_depth, check_fuel, "fix", [], [pair("rev_acc", pair(LT -> LT -> LT, rev_acc))])
-let check_module := check_with(check_depth, check_fuel, "fix", [c_acc])
 
-// ---- Certified arithmetic helper lemma: add_spec(a, succ(b)) == succ(add_spec(a, b))
-// Binding loop-invariant args outside `fix` keeps the induction 1-arg and ~5x faster;
-// `pair_snd(pair(x, body))` prevents K-folding so `with_lemma` intercepts calls to the lemma.
+// ---- Arithmetic helper lemma: add_spec(a, succ(b)) == succ(add_spec(a, b))
 let keep := {x, body} => pair_snd(pair(x, body))
 let pf_add_succ := {b} => keep(b, fix({go, a} => if (is_zero(a)) { t } else { go(nat_pred(a)) }))
 let T_add_succ := {b : Nat} -> {a : Nat} -> Eq(add_spec(a, succ(b)), succ(add_spec(a, b)))
-let c_add := certify(check_depth, check_fuel, "all", [], [pair("add_succ", pair(T_add_succ, pf_add_succ))])
 
 // Proof: add_fast(a, b) == add_spec(a, b) (direct 1-triage structural induction)
 let rec pf_add_fast := {a, b} => if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
@@ -27,9 +22,9 @@ let rec pf_add_fast := {a, b} => if (is_zero(a)) { t } else { pf_add_fast(nat_pr
 // Proof: dbl_fast(n) == add_spec(n, n)
 let rec pf_dbl := {n} =>
 	if (is_zero(n)) { t }
-	else { seq(pf_dbl(nat_pred(n)), seq(pf_add_succ(nat_pred(n), nat_pred(n)), t)) }
+	else { seq(pf_dbl(nat_pred(n)), seq(as(T_add_succ, pf_add_succ)(nat_pred(n), nat_pred(n)), t)) }
 
-// ---- Certified list helper lemmas: append right-identity, associativity, and accumulator invariant
+// ---- List helper lemmas: append right-identity, associativity, and accumulator invariant
 let rec pf_app_nil := {xs} => if (xs.is_nil) { t } else { pf_app_nil(xs.tail) }
 let T_app_nil := {xs : LT} -> Eq(append(xs, []), xs)
 
@@ -38,21 +33,13 @@ let T_app_assoc := {ys : LT} -> {zs : LT} -> {xs : LT} -> Eq(append(append(xs, y
 
 let rec pf_rev_acc := {xs, acc} =>
 	if (xs.is_nil) { t }
-	else { seq(pf_rev_acc(xs.tail, cons(xs.head, acc)), seq(pf_app_assoc([xs.head], acc, reverse(xs.tail)), t)) }
+	else { seq(pf_rev_acc(xs.tail, cons(xs.head, acc)), seq(as(T_app_assoc, pf_app_assoc)([xs.head], acc, reverse(xs.tail)), t)) }
 let T_rev_acc := {xs : LT} -> {acc : LT} -> Eq(rev_acc(xs, acc), append(reverse(xs), acc))
 
-let c_app := certify(check_depth, check_fuel, "all", [], [
-	pair("app_nil", pair(T_app_nil, pf_app_nil)),
-	pair("app_assoc", pair(T_app_assoc, pf_app_assoc))
-])
-let c_rev := certify(check_depth, check_fuel, "fix", [c_app], [
-	pair("rev_acc", pair(T_rev_acc, pf_rev_acc))
-])
-
 // Proof: rev_fast(xs) == reverse(xs)
-let pf_rev_eq := {xs} => seq(pf_rev_acc(xs, []), seq(pf_app_nil(reverse(xs)), t))
+let pf_rev_eq := {xs} => seq(as(T_rev_acc, pf_rev_acc)(xs, []), seq(as(T_app_nil, pf_app_nil)(reverse(xs)), t))
 
 // ---- Verified in-place rebinds (checked by incumbent guards at load time)
 add_nat := { new := add_fast; proof := pf_add_fast }
-dbl := { new := dbl_fast; proof := pf_dbl; certs := [c_add] }
-rev := { new := rev_fast; proof := pf_rev_eq; certs := [c_app, c_rev] }
+dbl := { new := dbl_fast; proof := pf_dbl }
+rev := { new := rev_fast; proof := pf_rev_eq }

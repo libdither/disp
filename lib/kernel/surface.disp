@@ -98,9 +98,9 @@ rec pair_entries := {typs, rec_val} =>
 		cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
 	}
 
-check_with :: {depth : Nat := check_depth, fuel : Nat := check_fuel, promote : Tree := "fix", certs : List(Tree) := []} -> Tree :=> {typs, rec_val} =>
-	check_certified(depth, fuel, promote, certs, pair_entries(typs, rec_val))
-check_module := check_with(check_depth, check_fuel, "fix", [])
+check_with :: {depth : Nat := check_depth, fuel : Nat := check_fuel} -> Tree :=> {typs, rec_val} =>
+	check_all(depth, fuel, pair_entries(typs, rec_val))
+check_module := check_with(check_depth, check_fuel)
 
 // ---------------------------------------------------------------- declaration protocol & verified rewrite guards
 Ok := {a} => pair("Ok", a)
@@ -132,7 +132,7 @@ default_guard := {old, req} => {
 freeze := {_old, _req} => Err("frozen")
 
 /// Relation-generic verified rewrite guard: `rel(old, new)` is the required proof type.
-/// Rebind with `{ new := fast; proof := pf }` (optional `certs`, `depth`, `fuel`).
+/// Rebind with `{ new := fast; proof := pf }` (optional `depth`, `fuel`).
 rel_guard := {rel} => {old, req} =>
 	if (is_stem(field(req, "guard"))) { Err("guard proposal refused") }
 	else if (is_leaf(old)) {
@@ -144,10 +144,9 @@ rel_guard := {rel} => {old, req} =>
 		if ((is_fork(u)) && ((has_field("new", u.fst)) && (has_field("proof", u.fst)))) {
 			let cand := field(u, "new")
 			let pf := field(u, "proof")
-			let cs := field_or(u, "certs", [])
 			let d := field_or(u, "depth", check_depth)
 			let fl := field_or(u, "fuel", check_fuel)
-			if (check_certified(d, fl, "none", cs, [pair("rewrite", pair(rel(stem_child(old), cand), pf))]) == true) {
+			if (check_all(d, fl, [pair("rewrite", pair(rel(stem_child(old), cand), pf))]) == true) {
 				Ok(Bind(cand))
 			}
 			else { Err("proof rejected") }

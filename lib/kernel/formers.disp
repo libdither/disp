@@ -46,22 +46,46 @@ data_t :: {p : Tree} -> Tree :=> mk_type_v(p, data_chk, data_asm)
 
 UnitT :: Tree := data_t(is_leaf)
 
+let rec peel_call := {v, args} =>
+	if (is_v_call(v)) { peel_call(v.snd.fst, cons(v.snd.snd, args)) }
+	else { pair(v, args) }
+
 /// Dependent function type builder (`rec_tag`: `"Rec"` = total lexicographic, `"PartialRec"` = partial)
 let rec pi_dispatch := {req} => {
 	let mode := req.fst
 	let data_v := req.snd
 	let fns_v := v_conc(pair({d} => pi_dispatch(pair("chk", d)), {d} => pi_dispatch(pair("asm", d))))
 	let mk_v := {d} => v_fork(v_conc(drive_stem), v_fork(v_leaf, v_fork(v_conc(0), v_fork(d, fns_v))))
+	let build_tail_ty := fix({go, rec_tag, arg_tys, args, ret_v} =>
+		if (args.is_nil) { found(ret_v) }
+		else {
+			let a_opt := lookup(arg_tys, args.head)
+			if (is_found(a_opt)) {
+				let rest := go(rec_tag, arg_tys, args.tail, ret_v)
+				if (is_found(rest)) { found(mk_v(v_fork(v_conc(rec_tag), v_fork(a_opt.snd, v_fork(v_leaf, rest.snd))))) }
+				else { nothing }
+			}
+			else { nothing }
+		})
 	let check_tail := {rec_tag, T_v, E, fl, nx, r, k} => {
 		let ans := check_of_v(T_v)(E, fl, nx, r, k)
 		if (is_yes(ans)) { ans }
 		else {
-			let ht := E.kit.head_tok(r)
-			if ((is_fork(ht)) && ((ht.fst == "C") && (v_is_fix_fn(ht.snd.fst)))) {
-				let a_opt := lookup(ev_arg_tys(E), ht.snd.snd)
-				if (is_found(a_opt)) {
-					let tail_d := v_fork(v_conc(rec_tag), v_fork(a_opt.snd, v_fork(v_leaf, T_v)))
-					check_of_v(mk_v(tail_d))(ev_set_rec(E, "None"), fl, nx, ht.snd.fst, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r))
+			let peeled := peel_call(r, [])
+			let fn_v := peeled.fst
+			let args := peeled.snd
+			if ((not(args.is_nil)) && (v_is_fix_fn(fn_v))) {
+				let ty_opt := build_tail_ty(rec_tag, ev_arg_tys(E), args, T_v)
+				if (is_found(ty_opt)) {
+					let T_fn := ty_opt.snd
+					let in_rec := (is_fork(ev_rec_ctx(E))) && (ev_rec_ctx(E).fst == fn_v)
+					if ((not(in_rec)) && ((is_conc(T_fn)) && ((is_conc(fn_v)) && (not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)))))) {
+						if (conc_val(T_fn)(conc_val(fn_v))) { k(E, fl, nx, r) }
+						else { check_of_v(T_fn)(ev_set_rec(E, "None"), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r)) }
+					}
+					else {
+						check_of_v(T_fn)(ev_set_rec(E, "None"), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r))
+					}
 				}
 				else { ans }
 			}

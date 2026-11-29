@@ -48,32 +48,16 @@ RoundC := {St, V} => Pair(List(V), Pair(List(ItemCoalg(St, V)), Bool))
 MergeStateOf := {S1, S2, V} => Pair(ItemsOf(S1, ItemsOf(S2, V)), Pair(List(ItemsOf(S2, V)), Pair(List(V), Pair(Bool, Step(Ending, Unit)))))
 MergeStateC := {S1, S2, V} => Pair(ItemCoalg(S1, ItemCoalg(S2, V)), Pair(List(ItemCoalg(S2, V)), Pair(List(V), Pair(Bool, Step(Ending, Unit)))))
 
-let machine_lems := cert_pick(machine_cert, ["Machine.start", "Machine.is_finished", "Machine.unwrap_result", "Machine.advance"])
-let length_cert := certify(check_depth, check_fuel, "all", [], [
-	pair("length_t", pair(List(Tree) -> Nat, length))
-])
-let worklist_lems := certify(check_depth, check_fuel, "all", [], [
-	pair("append_t", pair(List(Tree) -> List(Tree) -> List(Tree), append)),
-	pair("s_yielded_t", pair(ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree), SMod.s_yielded))
-])
-let merge_lems := certify(check_depth, check_fuel, "all", [], [
-	pair("is_spent", pair(Ending -> Bool, SMod.is_spent)),
-	pair("append_it", pair(List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)), append)),
-	pair("c_out_src", pair(ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> ItemStep(ItemCoalg(Tree, Tree), ItemCoalg(Tree, ItemCoalg(Tree, Tree))), SMod.c_out))
-])
-
-stopping_list_cert := certify(check_depth, check_fuel, "none", [length_cert], [
-	pair("Stopping.from_list", pair(List(Tree) -> Pair(List(Tree) -> Nat, UntilItemCoalg(List(Tree), Tree)), SMod.stopping_list))
-])
-worklist_cert := certify(check_depth, check_fuel, "all", [worklist_lems], [
-	pair("Items.steps", pair((Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))), SMod.s_steps)),
-	pair("Items.worklist", pair((Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree), SMod.s_worklist))
-])
-merge_with_cert := certify(check_depth, check_fuel, "none", [merge_lems], [
-	pair("Items.merge_with", pair(ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> (List(ItemCoalg(Tree, Tree)) -> RoundC(Tree, Tree)) -> UntilItemCoalg(MergeStateC(Tree, Tree, Tree), Tree), SMod.s_merge_with))
-])
-
-let check_module := check_with(check_depth, check_fuel, "none", [machine_lems])
+let m_start_as := as(Tree -> Tree -> Machine, Machine.start)
+let m_fin_as := as(Machine -> Bool, Machine.is_finished)
+let m_res_as := as(Machine -> Tree, Machine.unwrap_result)
+let m_adv_as := as(Machine -> Nat -> Machine, Machine.advance)
+let length_as := as(List(Tree) -> Nat, length)
+let append_t_as := as(List(Tree) -> List(Tree) -> List(Tree), append)
+let append_it_as := as(List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)), append)
+let is_spent_as := as(Ending -> Bool, SMod.is_spent)
+let c_out_src_as := as(ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> ItemStep(ItemCoalg(Tree, Tree), ItemCoalg(Tree, ItemCoalg(Tree, Tree))), SMod.c_out)
+let s_yielded_as := as(ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree), SMod.s_yielded)
 
 // ---------------------------------------------------------------- 1. Step, Emit, Poll, Ending
 Finished : Implicit({R} => Implicit({X} => R -> Step(R, X))) := SMod.finished
@@ -124,10 +108,14 @@ Coalg.fold : Implicit({St} => Implicit({V} => Implicit({A} => PartialFn(PartialF
 Stream.new : Implicit({St} => Implicit({T} => (St -> Emit(T, St)) -> St -> EmitCoalg(St, T))) := SMod.stream_new
 Stream.nats : EmitCoalg(Nat, Nat) := SMod.nats
 Stream.as_items : Implicit({St} => Implicit({V} => EmitCoalg(St, V) -> ItemCoalg(St, V))) := SMod.as_items
-Stream.trace : Machine -> Nat -> EmitCoalg(Machine, Machine) := SMod.m_trace
+Stream.trace : Machine -> Nat -> EmitCoalg(Machine, Machine) := {machine, quantum} =>
+	SMod.stream_new({paused} => { let adv := m_adv_as(paused, quantum); SMod.emit(adv, adv) }, machine)
 
 Task.new : Implicit({St} => Implicit({R} => (St -> Step(R, St)) -> St -> TaskCoalg(St, R))) := SMod.task_new
-Task.of_call : Tree -> Tree -> Nat -> TaskCoalg(Machine, Tree) := SMod.task
+Task.of_call : Tree -> Tree -> Nat -> TaskCoalg(Machine, Tree) := {f, x, quantum} =>
+	SMod.c_hoist(SMod.halt_map, SMod.halt_map(SMod.emit_next),
+		SMod.c_after(Stream.trace(m_start_as(f, x), quantum), {emission} =>
+			if (m_fin_as(SMod.emitted(emission))) { SMod.finished(m_res_as(SMod.emitted(emission))) } else { SMod.keep_going }))
 Task.pure : Implicit({R} => R -> TaskCoalg(R, R)) := SMod.task_return
 Task.and_then : Implicit({S1} => Implicit({S2} => Implicit({R} => Implicit({S} => TaskCoalg(S1, R) -> (R -> TaskCoalg(S2, S)) -> TaskCoalg(PhaseOf(TaskCoalg(S1, R), TaskCoalg(S2, S)), S))))) := SMod.task_then
 Task.answers : Implicit({St} => Implicit({R} => TaskCoalg(St, R) -> UntilItemCoalg(Step(Unit, TaskCoalg(St, R)), R))) := SMod.answers
@@ -169,11 +157,44 @@ Noted : Implicit({V} => Implicit({I} => Tree -> Outcome(V, I))) := SMod.noted
 SplitOn : Implicit({V} => Implicit({I} => Tree -> List(I) -> Outcome(V, I))) := SMod.split_on
 SplitInto : Implicit({V} => Implicit({I} => List(I) -> Outcome(V, I))) := SMod.split_into
 
-// Scoped-lemma combinators (certified above; pinned with `is_cert` = true)
-Stopping.from_list := SMod.stopping_list
-Items.steps := SMod.s_steps
-Items.worklist := SMod.s_worklist
-Items.merge_with := SMod.s_merge_with
-stopping_list_verified : The(Bool, true) := is_cert(stopping_list_cert)
-worklist_verified : The(Bool, true) := is_cert(worklist_cert)
-merge_with_verified : The(Bool, true) := is_cert(merge_with_cert)
+// Directly checked combinators using `as(...)` (zero certificates)
+Stopping.from_list : List(Tree) -> Pair(List(Tree) -> Nat, UntilItemCoalg(List(Tree), Tree)) := {values} =>
+	SMod.stopping(SMod.s_from_list(values), length_as)
+
+Items.steps : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) := {settle, start} =>
+	SMod.s_new({st} => {
+		let todo := st.fst
+		let notes := st.snd
+		if (todo.is_nil) { SMod.finished(if (notes.is_nil) { SMod.exhausted } else { SMod.spent_on(notes.head) }) }
+		else {
+			let out := settle(todo.head)
+			let rest := if (out.fst == "Split") { pair(append_t_as(out.snd.snd, todo.tail), notes) }
+				else if ((out.fst == "Noted") && (notes.is_nil)) { pair(todo.tail, [out.snd]) }
+				else { pair(todo.tail, notes) }
+			SMod.running(SMod.emit(SMod.yield(pair(todo.head, out)), rest))
+		}
+	}, pair(start, []))
+
+let s_steps_as := as((Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))), Items.steps)
+Items.worklist : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree) := {settle, start} =>
+	s_yielded_as(s_steps_as(settle, start))
+
+Items.merge_with : ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> (List(ItemCoalg(Tree, Tree)) -> RoundC(Tree, Tree)) -> UntilItemCoalg(MergeStateC(Tree, Tree, Tree), Tree) := {source, policy} =>
+	SMod.c_until(SMod.stream_new({st} => {
+		let buffer := SMod.merge_buffer(st)
+		if (not(buffer.is_nil)) { SMod.emit(SMod.yield(buffer.head), SMod.merge_state(SMod.merge_source(st), SMod.merge_live(st), buffer.tail, SMod.merge_tainted(st), SMod.keep_going)) }
+		else {
+			let pulled := c_out_src_as(SMod.merge_source(st))
+			let source_after := if (SMod.is_finished(pulled)) { SMod.merge_source(st) } else { SMod.step_rest(pulled) }
+			let live_after := if (SMod.is_finished(pulled)) { SMod.merge_live(st) }
+				else if (SMod.is_yield(SMod.step_draw(pulled))) { append_it_as(SMod.merge_live(st), [SMod.yielded_item(SMod.step_draw(pulled))]) }
+				else { SMod.merge_live(st) }
+			if (not(live_after.is_nil)) {
+				let played := policy(live_after)
+				SMod.emit(SMod.skip, SMod.merge_state(source_after, SMod.round_survivors(played), SMod.round_found(played), SMod.merge_tainted(st) || SMod.round_dropped_spent(played), SMod.keep_going))
+			}
+			else if (not(SMod.is_finished(pulled))) { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], SMod.merge_tainted(st), SMod.keep_going)) }
+			else if (SMod.merge_tainted(st) || is_spent_as(SMod.finished_result(pulled))) { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], true, SMod.finished(SMod.spent))) }
+			else { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], false, SMod.finished(SMod.exhausted))) }
+		}
+	}, SMod.merge_state(source, [], [], false, SMod.keep_going)), SMod.merge_ending)
