@@ -35,8 +35,8 @@ raw {
 	}
 
 	/// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
-	try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
-		let m := Machine.advance(Machine.start(f, x), limit)
+	try_call : {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
+		let m := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(f, x), limit)
 		if (Machine.is_done(m)) { found(Machine.unwrap_result(m)) } else { nothing }
 	}
 	refute_pred_fuel := 500
@@ -137,13 +137,13 @@ raw {
 				else { E.with_on_tri(wrap(or_base(E.on_tri, E.kit.base_tri))).with_on_tf(wrap(or_base(E.on_tf, E.kit.base_tf))) }
 			}
 
-		rec unbox_val :: {ub : Tree, v : Tree} -> Tree :=>
+		rec unbox_val : {ub : Tree -> Tree, v : Tree} -> Tree :=>
 			if (Val.is_conc(v)) { v }
 			else {
 				let r := ub(v)
 				if (r != v) { r }
-				else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val(ub, v.snd)) }
-				else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val(ub, vl), Eval.unbox_val(ub, vr)) }
+				else if (Val.is_stem_v(v)) { (Val.stem : Tree -> Tree)(Eval.unbox_val(ub, v.snd)) }
+				else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; (Val.fork : Tree -> Tree -> Tree)(Eval.unbox_val(ub, vl), Eval.unbox_val(ub, vr)) }
 				else { v }
 			}
 

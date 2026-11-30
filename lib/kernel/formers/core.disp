@@ -183,7 +183,7 @@ raw {
 		})
 	sigma_chk_id := sigma_chk
 	/// Universe level of a constant family `K(B)` without inspecting symbolic callbacks
-	fam_level :: TypeFamK -> Nat := triage(0, {_} => 0, {l, r} => if (is_leaf(l)) { type_level(r) } else { 0 })
+	fam_level : TypeFamK -> Nat := triage(0, {_} => 0, {l, r} => if (is_leaf(l)) { type_level(r) } else { 0 })
 	sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, fam), sigma_chk, sigma_asm)
 	sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_type_val(Val.fork(A_v, fam_v), sigma_chk, sigma_asm)
