@@ -63,7 +63,7 @@ raw {
 		if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
 	}
 
-	let path_dispatch := fix({path_dispatch, req} => {
+	let rec path_dispatch : Tree -> Tree := {req} => {
 		let (mode, payload) := req
 		let (T_v, a_v, b_v) := unpack_v3(payload)
 		let chk_fn := {d} => path_dispatch(pair("chk", d))
@@ -72,8 +72,9 @@ raw {
 		let equiv_type_val := {A, B} =>
 			sigma_t(fn_t(A, B), {to} =>
 			sigma_t(fn_t(B, A), {from} =>
-			pair_t(pi_t(A, {x} => mk_type_v(pair(A, pair(from(to(x)), x)), chk_fn, asm_fn)),
-			       pi_t(B, {y} => mk_type_v(pair(B, pair(to(from(y)), y)), chk_fn, asm_fn)))))
+			pair_t(
+				pi_t(A, {x} => mk_type_v(pair(A, pair(from(to(x)), x)), chk_fn, asm_fn)),
+				pi_t(B, {y} => mk_type_v(pair(B, pair(to(from(y)), y)), chk_fn, asm_fn)))))
 		let check_roundtrip := {X_v, f_v, g_v, pf_v} =>
 			Chk.quant(X_v, "NoRec", pf_v, {x, _b} => {
 				gx  <- Chk.eval(g_v, x)
@@ -281,7 +282,7 @@ raw {
 				else { with_tag(u, pair("Path", payload), with_eq(a_v, b_v, with_subst(u, Val.leaf, E))) }
 			}
 		}
-	})
+	}
 
 	let path_chk := {d} => path_dispatch(pair("chk", d))
 	let path_asm := {d} => path_dispatch(pair("asm", d))
@@ -296,6 +297,7 @@ raw {
 	equiv_t : {A : Type_0, B : Type_0} -> Type_0 :=>
 		sigma_t(fn_t(A, B), {to} =>
 		sigma_t(fn_t(B, A), {from} =>
-		pair_t(pi_t(A, {x} => path_t(A, from(to(x)), x)),
-		       pi_t(B, {y} => path_t(B, to(from(y)), y)))))
+		pair_t(
+			pi_t(A, {x} => path_t(A, from(to(x)), x)),
+			pi_t(B, {y} => path_t(B, to(from(y)), y)))))
 }

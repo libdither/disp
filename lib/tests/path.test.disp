@@ -20,7 +20,7 @@ BoolOrMonoid : Monoid := Monoid.new{
 	rid := {x} => if (x) { t } else { t }
 }
 
-combine3 : {m : Monoid} -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) := {m, a, b, c} =>
+combine3 : {m : Monoid, a : Monoid.T(m), b : Monoid.T(m), c : Monoid.T(m)} -> Monoid.T(m) :=>
 	Monoid.op(m, Monoid.op(m, a, b), c)
 
 test combine3(BoolOrMonoid, false, false, false) = false
@@ -86,7 +86,7 @@ test not_not_path = t
 
 Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
 bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
-bit_to_bool : Bit01 -> Bool := {n} => if (is_zero(n)) { false } else { true }
+bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
 bool_bit_equiv : Equiv(Bool, Bit01) := equiv_new(
 	Bool, Bit01, bool_to_bit, bit_to_bool,
 	{b} => if (b) { t } else { t },
