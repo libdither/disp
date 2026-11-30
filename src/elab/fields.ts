@@ -250,7 +250,23 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
       const targetTy = typeOf(e.target, lookupEntry)
       const type = typeName(targetTy)
       const owner = pickOwner(type, e.field, lookupEntry, false)
-      if (!owner) return null
+      if (!owner) {
+        // Bare UFCS dot call (`xs.head`, `xs.reverse`, `xs.zip(ys)`): peel the
+        // receiver parameter from the bare function's declared type so chained
+        // calls (`levels.head.map(...)`, `levels.reverse.zip(levels.tail).map(...)`)
+        // keep knowing the receiver type for dot-dispatch disambiguation.
+        const fnTy = lookupEntry(e.field)?.typeExpr
+        if (!fnTy) return null
+        const retTy = peelOneArg(fnTy)
+        if (!retTy) return null
+        const paramTy = receiverTypeOf(fnTy)
+        if (targetTy && paramTy) {
+          const subst = new Map<string, Expr>()
+          matchTypePattern(paramTy, targetTy, collectQuantified(fnTy), subst)
+          return substTypeExpr(retTy, subst)
+        }
+        return retTy
+      }
       const info = owners.get(e.field)?.get(owner)
       if (!info?.fieldType) return null
       if (targetTy && info.receiverType) {
