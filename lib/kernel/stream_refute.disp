@@ -3,6 +3,8 @@
 // cleanly separates `"Proved"` (finite domain exhausted) from `refuted(c)` from `"Open"` (budget spent).
 open use "prelude.disp"
 open use "../machine.disp"
+open use "../verdict.disp"
+open use "../stream.disp"
 open use "engine.disp"
 open use "formers.disp"
 
@@ -112,19 +114,19 @@ raw {
 	}
 
 	/// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
-	eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
+	eq_finite_verdict : {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
 		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
 		let s := Items.new({xs} =>
 			if (xs.is_nil) { Step.Finished(Ending.exhausted) }
 			else {
 				let x := xs.head
-				let mf := Machine.advance(Machine.start(f, x), steps)
-				let mg := Machine.advance(Machine.start(g, x), steps)
+				let mf := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(f, x), steps)
+				let mg := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(g, x), steps)
 				if (not(Machine.is_done(mf)) || not(Machine.is_done(mg))) { Step.Finished(Ending.spent_on(pair(x, "Out of fuel"))) }
 				else if (Machine.unwrap_result(mf) == Machine.unwrap_result(mg)) { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
 				else { Step.Running(Emit.new(Poll.Yield(pair(x, pair(Machine.unwrap_result(mf), Machine.unwrap_result(mg)))), xs.tail)) }
 			}, dom_ms)
-		Items.verdict(s)
+		(Items.verdict : PartialFn(ItemCoalg(Tree, Tree), Verdict))(s)
 	}
 
 	/// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):

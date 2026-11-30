@@ -1,5 +1,6 @@
 // Callable stratified type protocol (`drive_type`, `mk_type*`), `CheckM` effect, and check/refute/concrete kits.
 open use "../prelude.disp"
+open use "../../machine.disp"
 let _val := use "val.disp"
 let Val := _val.Val
 let _eval := use "eval.disp"
@@ -181,7 +182,7 @@ raw {
 		mk_type_at(0, chk, asm)
 
 	/// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
-	type_level :: Tree -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
+	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
 	type_level_v :: Tree -> Nat := {T_v} =>
 		if (is_type_v(T_v)) {
 			let (_, _, lv, _) := unpack_v4(T_v)
@@ -285,8 +286,8 @@ raw {
 	refute_kit : {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
 
 	/// Pure concrete tree-calculus machine packaged as a `Kit` / `Eval` over `raw_val_ops`
-	concrete_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
-		let m := Machine.advance(m0, fuel)
+	concrete_run : {E : Eval, fuel : Nat, next : Nat, m0 : Machine, k : Eval -> Nat -> Nat -> Tree -> Tree} -> Tree :=> {
+		let m := (Machine.advance : Machine -> Nat -> Machine)(m0, fuel)
 		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { "Out of fuel" }
 	}
 	concrete_kit : Kit := Kit.new{
