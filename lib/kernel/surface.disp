@@ -171,9 +171,9 @@ raw {
 	/// Immutable binding guard: refuses all rebinds
 	freeze := {_old, _req} => Err("frozen")
 
-	/// Relation-generic verified rewrite guard: `rel(old, new)` is the required proof type.
-	/// Rebind with `{ new := fast; proof := pf }` (optional `depth`, `fuel`).
-	rel_guard := {rel} => {old, req} =>
+	/// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is the list of `(name, (Type, val))`
+	/// obligations verified via `check_all`, and `wrap(cand)` is the value bound on approval.
+	let checked_guard := {checks, wrap} => {old, req} =>
 		if (is_stem(field(req, "guard"))) { Err("guard proposal refused") }
 		else if (is_leaf(old)) {
 			if (is_stem(field(req, "value"))) { Ok(Bind(stem_child(field(req, "value")))) }
@@ -186,14 +186,19 @@ raw {
 				let pf := field(u, "proof")
 				let d := field_or(u, "depth", check_depth)
 				let fl := field_or(u, "fuel", check_fuel)
-				if (check_all(d, fl, [pair("rewrite", pair(rel(stem_child(old), cand), pf))]) == true) {
-					Ok(Bind(cand))
+				if (check_all(d, fl, checks(stem_child(old), cand, pf)) == true) {
+					Ok(Bind(wrap(cand)))
 				}
 				else { Err("proof rejected") }
 			}
 			else { Err("missing new/proof") }
 		}
 		else { Err("missing value") }
+
+	/// Relation-generic verified rewrite guard: `rel(old, new)` is the required proof type.
+	/// Rebind with `{ new := fast; proof := pf }` (optional `depth`, `fuel`).
+	rel_guard := {rel} =>
+		checked_guard({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand)
 
 	/// Direct equality rewrite guard: requires `Eq(new, old)`
 	equiv_guard := rel_guard({old, new} => Eq(new, old))
@@ -203,4 +208,41 @@ raw {
 	fn2_equiv_guard := {A, B} => rel_guard({old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
 	/// 3-arg function rewrite guard: requires `{x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z))`
 	fn3_equiv_guard := {A, B, C} => rel_guard({old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
+
+	/// Type-indexed observational rewrite guard: requires `Path(T, old, new)` (ground, functions, pairs/records, quotients)
+	path_guard := {T} => rel_guard({old, new} => Path(T, old, new))
+
+	/// Representation-changing unary rewrite guard across `e : Equiv(A, B)`:
+	/// verifies `e : Equiv(A, B)`, `new : B -> B`, and `proof : Path(A -> A, old, {a} => from(new(to(a))))`,
+	/// then rebinds safely to `{a} => from(new(to(a)))`.
+	iso_guard := {A, B, e} =>
+		if (not(is_fork(e) && is_fork(e.snd))) { {_old, _req} => Err("invalid equiv") }
+		else {
+			let (to, from, _, _) := e
+			let conj := {g} => {a} => from(g(to(a)))
+			checked_guard(
+				{old, g, pf} => [
+					pair("equiv", pair(Equiv(A, B), e)),
+					pair("cand", pair(B -> B, g)),
+					pair("rewrite", pair(Path(A -> A, old, conj(g)), pf))
+				],
+				conj)
+		}
+
+	/// Representation-changing binary rewrite guard across `e : Equiv(A, B)`:
+	/// verifies `e : Equiv(A, B)`, `new : B -> B -> B`, and `proof : Path(A -> A -> A, old, {a, b} => from(new(to(a), to(b))))`,
+	/// then rebinds safely to `{a, b} => from(new(to(a), to(b)))`.
+	iso_guard_2 := {A, B, e} =>
+		if (not(is_fork(e) && is_fork(e.snd))) { {_old, _req} => Err("invalid equiv") }
+		else {
+			let (to, from, _, _) := e
+			let conj := {g} => {a, b} => from(g(to(a), to(b)))
+			checked_guard(
+				{old, g, pf} => [
+					pair("equiv", pair(Equiv(A, B), e)),
+					pair("cand", pair(B -> B -> B, g)),
+					pair("rewrite", pair(Path(A -> A -> A, old, conj(g)), pf))
+				],
+				conj)
+		}
 }
