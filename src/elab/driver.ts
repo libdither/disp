@@ -248,9 +248,10 @@ export type ParseProgramOptions = {
   resolveFrontend?: FrontendResolver
 }
 
-// Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` subexpressions
-// inside an `export` call AST, so native `enum_for`/`enum_adt` calls get full dot-dispatch
-// and `match`-binder type propagation without duplicating type names as strings.
+// Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` calls
+// or `< Tag : [T1, T2], ... >` (`sumType`) subexpressions inside an `export` call AST,
+// so native `Enum.new`/`Enum.for`/`enum_adt` calls get full dot-dispatch and `match`-binder
+// type propagation without duplicating type names as strings.
 function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
   const out = new Map<string, Expr[]>()
   const readConsList = (e: Expr): Expr[] | null => {
@@ -266,7 +267,12 @@ function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
     if (!node || typeof node !== "object") return
     if (Array.isArray(node)) { for (const x of node) visit(x); return }
     const e = node as Expr
-    if (
+    if (e.tag === "sumType") {
+      for (const vr of e.variants) {
+        const slots = vr.types ?? (vr.type != null ? [vr.type] : [])
+        out.set(vr.name, slots)
+      }
+    } else if (
       e.tag === "app" && e.f.tag === "app"
       && e.f.f.tag === "var" && e.f.f.name === "variant"
       && e.f.x.tag === "str"
@@ -280,26 +286,33 @@ function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
   return out
 }
 
-// Extract static field-type Expr hints from `rfield("name", TypeExpr)` subexpressions
-// inside an `export` call AST, so `record_def` calls get dot-dispatch type propagation
-// (e.g. `E.kit.val.conc`) without duplicating type names as strings.
-function extractRecordFieldAstHints(root: Expr): Map<string, Expr> {
-  const out = new Map<string, Expr>()
+// Extract static field-type Expr hints and default Exprs from `rfield("name", TypeExpr)`
+// calls or `{ name : TypeExpr [:= dflt], ... }` (`recType`) subexpressions inside an
+// `export` call AST, so `Record.new`/`record_def` calls get dot-dispatch propagation
+// (e.g. `E.kit.val.conc`) and named-argument defaults without duplicating type strings.
+function extractRecordFieldAstHints(root: Expr): { types: Map<string, Expr>; defaults: Map<string, Expr> } {
+  const types = new Map<string, Expr>()
+  const defaults = new Map<string, Expr>()
   const visit = (node: unknown): void => {
     if (!node || typeof node !== "object") return
     if (Array.isArray(node)) { for (const x of node) visit(x); return }
     const e = node as Expr
-    if (
+    if (e.tag === "recType") {
+      for (const f of e.fields) {
+        if (f.type) types.set(f.name, f.type)
+        if (f.value) defaults.set(f.name, f.value)
+      }
+    } else if (
       e.tag === "app" && e.f.tag === "app"
       && e.f.f.tag === "var" && e.f.f.name === "rfield"
       && e.f.x.tag === "str" && e.x.tag !== "str"
     ) {
-      out.set(e.f.x.value, e.x)
+      types.set(e.f.x.value, e.x)
     }
     for (const v of Object.values(node)) if (v && typeof v === "object") visit(v)
   }
   visit(root)
-  return out
+  return { types, defaults }
 }
 
 // The disp definitions a backend may answer for natively: tree_eq (lib/prelude.disp)
@@ -1343,7 +1356,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         // Optional AST hint extraction: if a native bundle call like `enum_for("Machine", Machine, [variant("Run", [Pair(Tree, Tree), List(MFrame)])])`
         // passed real type trees (so runtime Variant metadata has null descriptors), recover the field type Exprs from the call AST for dot-dispatch.
         const variantAstHints = extractVariantAstHints(it.expr as Expr)
-        const recordFieldAstHints = extractRecordFieldAstHints(it.expr as Expr)
+        const { types: recordFieldAstHints, defaults: recordFieldDefaults } = extractRecordFieldAstHints(it.expr as Expr)
+        const recordOwnerType = record.fieldMethods?.find(m => m != null)?.type ?? null
         const tree = record.fieldTrees ? undefined : compileExpr(it.expr, sinks)
         const n = record.fields.length
         for (let i = 0; i < n; i++) {
@@ -1351,7 +1365,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const name = record.fields[i]
           const fieldType = raw ? null : (record.fieldTypes?.[i] ?? null)
           let fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
-          const fieldParams = record.fieldParams?.[i]
+          const rawParams = record.fieldParams?.[i]
+          const fieldParams = rawParams?.map(p => ({ name: p.name, default: p.default ?? recordFieldDefaults.get(p.name) ?? null }))
           const fieldMethod = record.fieldMethods?.[i]
           if (fieldMethod) {
             const hintedRet = fieldMethod.fieldType ?? recordFieldAstHints.get(fieldMethod.field) ?? null
@@ -1360,6 +1375,11 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               ?? (hintedRet ? { tag: "binder", fat: false, params: [{ name: null, type: recvExpr }], body: hintedRet } : null)
             registerField(fieldMethod.type, fieldMethod.field, hintedRet, fullTy)
             if (fieldTypeExpr == null && fullTy != null) fieldTypeExpr = fullTy
+          } else if (fieldParams && fieldTypeExpr == null && recordOwnerType) {
+            const retTy: Expr = { tag: "var", name: recordOwnerType }
+            fieldTypeExpr = fieldParams.length === 0
+              ? retTy
+              : { tag: "binder", fat: false, params: fieldParams.map(p => ({ name: p.name, type: recordFieldAstHints.get(p.name) ?? null })), body: retTy }
           }
           const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) {

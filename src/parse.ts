@@ -596,9 +596,15 @@ const makeApp = (atomP: P<Expr>, allowBrace = true): P<Expr> => (ts, i) => {
   if (!head.ok) return head
   let result = head.v
   let pos = head.pos
-  while (allowBrace && ts[pos].t === "punct" && (ts[pos] as { v?: string }).v === "{") {
-    const arg = lazy(() => braced)(ts, pos)
-    if (!(arg.ok && arg.v.tag === "recValue")) break
+  while (allowBrace && ts[pos].t === "punct" && ((ts[pos] as { v?: string }).v === "{" || (ts[pos] as { v?: string }).v === "<")) {
+    const ch = (ts[pos] as { v?: string }).v
+    const arg = ch === "<" ? sumTypeP(ts, pos) : lazy(() => braced)(ts, pos)
+    const isBraceArg = arg.ok && (
+      arg.v.tag === "recValue"
+      || arg.v.tag === "sumType"
+      || (arg.v.tag === "recType" && arg.v.fields.some(f => f.type != null || f.value != null))
+    )
+    if (!isBraceArg) break
     const appNode = attachSpan({ tag: "app" as const, f: result, x: arg.v }, extendSpan(result, ts, arg.pos))
     const more = postfix(ts, appNode, arg.pos)
     if (!more.ok) return more
@@ -760,9 +766,9 @@ const typedFieldP: P<TypedField> = nl((ts, i) => {
   return ok(value === null ? { name, type } : { name, type, value }, pos)
 })
 
-// Parse recType contents after "{". Expects typed fields, "}".
+// Parse recType contents after "{". Expects typed fields, optional trailing comma, "}".
 const recTypeInner: P<Expr> = (ts, i) => {
-  const r = seq(sepBy1(typedFieldP, commaP), nl(punctP("}")))(ts, i)
+  const r = seq(sepBy1(typedFieldP, commaP), optional(commaP), nl(punctP("}")))(ts, i)
   if (!r.ok) return r
   const [fields] = r.v
   const dup = duplicateName(fields)
@@ -1501,7 +1507,11 @@ function parseBraced(binderParser: P<Expr>): P<Expr> {
     if (ts[pos].t === "kw") {
       const exprForm = seq(lazy(() => expr), skipNl, punctP("}"))(ts, pos)
       if (exprForm.ok) return ok(exprForm.v[0], exprForm.pos)
-      return unifiedBracedInner(ts, pos)
+      const r = unifiedBracedInner(ts, pos)
+      if (r.ok) return r
+      const rt = recTypeInner(ts, pos)
+      if (rt.ok) return rt
+      return r
     }
 
     const shape = classifyBracedContent(ts, pos)
@@ -1514,7 +1524,11 @@ function parseBraced(binderParser: P<Expr>): P<Expr> {
         const b = binderParser(ts, pos)
         if (b.ok) return b
       }
-      return unifiedBracedInner(ts, pos)
+      const r = unifiedBracedInner(ts, pos)
+      if (r.ok) return r
+      const rt = recTypeInner(ts, pos)
+      if (rt.ok) return rt
+      return r
     }
     if (shape === "binder") {
       const binderAttempt = binderParser(ts, pos)

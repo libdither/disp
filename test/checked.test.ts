@@ -175,12 +175,18 @@ bad_o : Option(Nat) := Some(false)`
       .toThrow(/failing entry: bad_f \(type\) \(forbidden in type world "Fin": function type Pi\)/)
   }, 120000)
 
-  it("native export enum_adt checks generated type, constructors, predicates, eliminator, and rejects ill-typed payloads", () => {
+  it("native export Enum.new checks non-recursive and recursive ADTs, constructors, predicates, eliminator, and rejects ill-typed payloads", () => {
     const good = `
-      export enum_adt("Color", [
-        variant("Red", []),
-        variant("Rgb", [Nat, Nat, Nat])
-      ])
+      ColorTy : Type := Enum < Red, Rgb : [Nat, Nat, Nat] >
+      NatListTy : Type := Enum({Self} => < Nil, Cons : [Nat, Self] >)
+      export Enum.new("Color") <
+        Red
+        Rgb : [Nat, Nat, Nat]
+      >
+      export Enum.new("NatList", {Self} => <
+        Nil
+        Cons : [Nat, Self]
+      >)
       c1 : Color := Color.Red
       c2 : Color := Color.Rgb(1, 2, 3)
       is_red_c1 : Bool := c1.is_red
@@ -189,57 +195,66 @@ bad_o : Option(Nat) := Some(false)`
           Color.Red => 0
           Color.Rgb(r, _g, _b) => r
         }
+      l0 : NatList := NatList.Cons(1, NatList.Nil)
+      rec list_len : {xs : NatList} -> Nat :=>
+        match xs {
+          NatList.Nil => 0
+          NatList.Cons(_h, tl) => succ(list_len(tl))
+        }
     `
     expect(load(good)).not.toThrow()
     const bad = `
-      export enum_adt("Color", [
-        variant("Red", []),
-        variant("Rgb", [Nat, Nat, Nat])
-      ])
+      export Enum.new("Color") <
+        Red
+        Rgb : [Nat, Nat, Nat]
+      >
       bad_c : Color := Color.Rgb(false, 2, 3)
     `
     expect(load(bad)).toThrow(/failing entry: bad_c \(/)
   }, 120000)
 
-  it("lazy Record and native export record_def check constructors, named args, getters, with_* updaters, worlds, and reject ill-typed updates", () => {
+  it("lazy Record and native export Record.new check constructors, named args, defaults, getters, with_* updaters, worlds, and reject ill-typed updates", () => {
     const defs = `
-      export record_def("mk_inner", "Inner", [
-        rfield("val", Nat),
-        rfield("flag", Bool)
-      ])
-      export record_def("mk_outer", "Outer", [
-        rfield("inner", Inner),
-        rfield("tag", Tree)
-      ])
+      export Record.new("Inner") {
+        val : Nat
+        flag : Bool := true
+      }
+      export Record.new("Outer") {
+        inner : Inner
+        tag : Tree
+      }
     `
     const good = `
       ${defs}
-      o0 : Outer := mk_outer{ tag := "hi", inner := mk_inner{ flag := true, val := 7 } }
+      o0 : Outer := Outer.new{ tag := "hi", inner := Inner.new{ val := 7 } }
       bump : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(succ(o.inner.val)))
       read_val : {o : Outer} -> Nat :=> o.inner.val
-      fin_rec : FinType_0 := Record([Bool, Unit])
+      anon_rec : Type := Record { a : Nat, b : Bool }
+      fin_rec : FinType_0 := Record { a : Bool, b : Unit }
       tot_rec : TotalType_0 := Record([Nat, Bool])
     `
     expect(load(good)).not.toThrow()
 
-    expect(load(`${defs}\nbad_ctor : Inner := mk_inner(false, true)`))
+    expect(load(`${defs}\nbad_ctor : Inner := Inner.new(false, true)`))
       .toThrow(/failing entry: bad_ctor \(/)
     expect(load(`${defs}\nbad_upd : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(false))`))
       .toThrow(/failing entry: bad_upd \(/)
-    expect(load(`bad_fin : FinType_0 := Record([Nat, Bool])`))
+    expect(load(`bad_fin : FinType_0 := Record { a : Nat, b : Bool }`))
       .toThrow(/failing entry: bad_fin \(/)
   }, 120000)
 
-  it("unified raw <-> checked module reconciliation preserves record metadata and inline `as` cuts in both open orders, while `use raw` stays raw", () => {
+  it("unified raw <-> checked single-source Record.new reconciles inline `as` cuts in both open orders, while `use raw` stays raw", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-uni-"))
     const u = join(dir, "u.disp")
     writeFileSync(u, `
 open use "${LIB}/kernel/prelude.disp"
-export record_def("mk_box", "Box", [rfield("val", Nat), rfield("flag", Bool)])
 raw {
   open use raw "${LIB}/prelude.disp"
   open use raw "${LIB}/record.disp"
-  export record_raw("mk_box", "Box", [rfield("val", "Nat"), rfield("flag", "Bool")])
+  export Record.new("Box") {
+    val : Nat
+    flag : Bool
+  }
   inc_box : {b : Box} -> Nat :=> succ((Box.val : Box -> Nat)(b))
 }
 `)
@@ -248,13 +263,13 @@ raw {
     expect(load(`
       open use "${u}"
       open use raw "${u}"
-      b0 : Box := mk_box{ flag := true, val := 3 }
+      b0 : Box := Box.new{ flag := true, val := 3 }
       b1 : Box := b0.with_val(inc_box(b0))
     `)).not.toThrow()
     expect(load(`
       open use raw "${u}"
       open use "${u}"
-      b0 : Box := mk_box{ flag := true, val := 3 }
+      b0 : Box := Box.new{ flag := true, val := 3 }
       b1 : Box := b0.with_val(inc_box(b0))
     `)).not.toThrow()
   }, 120000)

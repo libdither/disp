@@ -62,11 +62,30 @@ raw {
 	Implicit := erased_forall
 	Data := data_t
 	ADT := adt_t
-	Record := record_t
-	record_def := record_def_with(Record, Pi, Type)
-	enum_for := enum_for_with(Pi, Bool)
-	enum_adt_rec := enum_adt_rec_with(ADT, Implicit, Pi, Bool)
-	enum_adt := enum_adt_with(ADT, Implicit, Pi, Bool)
+	Record := {spec} =>
+		if (is_fork(spec) && spec.fst == "CheckedRecSchema") {
+			let (_, _, _, fields) := spec.snd
+			record_t(fields.map(pair_snd))
+		} else {
+			record_t(spec)
+		}
+	Enum := {spec} =>
+		if (is_fork(spec) && spec.fst == "CheckedSumSchema") {
+			let (_, _, _, _, vs) := spec.snd
+			adt_t({_} => vs)
+		} else {
+			adt_t({self} => {
+				let s := spec(self)
+				if (is_fork(s) && s.fst == "CheckedSumSchema") {
+					let (_, _, _, _, vs) := s.snd
+					vs
+				} else { s }
+			})
+		}
+	record_def := Record.def_with(record_t, Pi, Type)
+	enum_for := Enum.for_with(Pi, Bool)
+	enum_adt_rec := Enum.adt_rec_with(ADT, Implicit, Pi, Bool)
+	enum_adt := Enum.adt_with(ADT, Implicit, Pi, Bool)
 	AffinePi := affine_pi
 	AffineFn := affine_fn
 	LinearPi := linear_pi

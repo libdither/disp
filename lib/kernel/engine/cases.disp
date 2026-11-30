@@ -3,11 +3,6 @@ open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
 
-/// Case-derivation search context (`shape, facts, fuel, depth`)
-export record_def("mk_derive_ctx", "DeriveCtx", [
-	rfield("shape", Tree), rfield("facts", List(Tree)), rfield("fuel", Nat), rfield("depth", Nat)
-])
-
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../list.disp"
@@ -19,13 +14,17 @@ raw {
 	// ---------------------------------------------------------------- derived cases from predicates (in Val)
 	let derive_root := "DR"
 
-	export enum_variants("DeriveWait", [
-		variant("DNeed", ["Tree", t_app("List", "MFrame")])
-	])
+	export Enum.new("DeriveWait") <
+		DNeed : [Tree, List(MFrame)]
+	>
 
-	export record_raw("mk_derive_ctx", "DeriveCtx", [
-		rfield("shape", "Tree"), rfield("facts", t_app("List", "Tree")), rfield("fuel", "Nat"), rfield("depth", "Nat")
-	])
+	/// Case-derivation search context (`shape, facts, fuel, depth`)
+	export Record.new("DeriveCtx") {
+		shape : Tree
+		facts : List(Tree)
+		fuel : Nat
+		depth : Nat
+	}
 
 	impl Derive {
 		unk : {path : Tree} -> Tree :=> Val.unk(pair(derive_root, path))
@@ -105,7 +104,7 @@ raw {
 		let step := {m} => go(ctx, m)
 		let answer := {v} => step(Derive.deliver(v, stack))
 		let deeper := {u, alt, f_next, x_next} => {
-			let next_ctx := mk_derive_ctx(Derive.subst(u, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+			let next_ctx := DeriveCtx.new(Derive.subst(u, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
 			go(next_ctx, Machine.run(f_next, x_next, Derive.subst_stack(u, alt, stack)))
 		}
 		if (Val.is_conc(a) && Val.is_conc(x)) { answer(Val.conc(Val.conc_val(a) == Val.conc_val(x))) }
@@ -135,14 +134,14 @@ raw {
 		else if (is_zero(ctx.depth)) { nothing }
 		else if (Derive.is_unk(x)) {
 			Derive.each_alt(x, {alt} => {
-				let next_ctx := mk_derive_ctx(Derive.subst(x, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+				let next_ctx := DeriveCtx.new(Derive.subst(x, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
 				go(next_ctx, Machine.run(Derive.subst(x, alt, f), alt, Derive.subst_stack(x, alt, stack)))
 			})
 		}
 		else if (Val.is_call(x)) {
 			let (fl_l, fl_r) := unpack_v2(Val.left(f))
-			let ctx_t := mk_derive_ctx(ctx.shape, cons(Val.sym_val(x), ctx.facts), ctx.fuel, nat_pred(ctx.depth))
-			let ctx_f := mk_derive_ctx(ctx.shape, ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+			let ctx_t := DeriveCtx.new(ctx.shape, cons(Val.sym_val(x), ctx.facts), ctx.fuel, nat_pred(ctx.depth))
+			let ctx_f := DeriveCtx.new(ctx.shape, ctx.facts, ctx.fuel, nat_pred(ctx.depth))
 			let r_t := go(ctx_t, Derive.deliver(fl_l, stack))
 			let r_f := go(ctx_f, Machine.run(fl_r, Val.leaf, stack))
 			if let Found(ts) = r_t {
@@ -163,7 +162,7 @@ raw {
 					if (is_zero(ctx.fuel)) { nothing }
 					else {
 						let (f, x) := app
-						let next_ctx := mk_derive_ctx(ctx.shape, ctx.facts, nat_pred(ctx.fuel), ctx.depth)
+						let next_ctx := DeriveCtx.new(ctx.shape, ctx.facts, nat_pred(ctx.fuel), ctx.depth)
 						let step := {m} => Derive.go(next_ctx, m)
 						if (Val.is_teq(f)) { step_tree_eq(Derive.go, next_ctx, Val.sym_val(f), x, stack) }
 						else if (Val.is_sym(f)) { nothing }
@@ -205,7 +204,7 @@ raw {
 	impl Derive {
 		cases :: {pred_v : Tree} -> Tree :=> {
 			let u0 := Derive.unk(t)
-			Derive.go(mk_derive_ctx(u0, [], 2000, 12), Machine.start(pred_v, u0))
+			Derive.go(DeriveCtx.new(u0, [], 2000, 12), Machine.start(pred_v, u0))
 		}
 
 		for :: {pred_v : Tree, u : Tree} -> Tree :=> {
