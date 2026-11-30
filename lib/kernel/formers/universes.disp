@@ -12,7 +12,7 @@ raw {
 	open use raw "core.disp"
 	open use raw "data.disp"
 
-	let eff_bind := chk_bind
+	let eff_bind := Chk.bind
 
 	// ================================================================ 5. Polymorphism & Stratified Universes
 
@@ -41,18 +41,18 @@ raw {
 	/// Stratified universal quantification `forall_k_at(lvl, arity, F)` (lives in `Type_{lvl+1}`)
 	/// Intro: invent fresh opaque type `X` at `lvl`, evaluate `f(X)`, check result at `F(X)`
 	/// Elim: instantiating `g(T)` returns a fresh handle assumed at `F(T)`
-	let forall_chk := chk_from({payload, f} => {
+	let forall_chk := Chk.from({payload, f} => {
 		let (lvl_v, arity_v, F_v) := unpack_v3(payload)
 		let lvl := Val.conc_val(lvl_v)
 		let arity := Val.conc_val(arity_v)
-		nx <- chk_bump_next
-		E  <- chk_get_ev
+		nx <- Chk.bump_next
+		E  <- Chk.get_ev
 		let X_real := mk_abs_op_at(lvl, arity, pair("Abs", nx))
 		let X_unk := E.kit.fresh(pair("TyAbs", nx))
-		_    <- chk_put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E)))
-		body <- chk_eval(f, X_unk)
-		B_v  <- chk_apply_fam(F_v, Val.conc(X_real))
-		chk_val(B_v, body)
+		_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E)))
+		body <- Chk.eval(f, X_unk)
+		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
+		Chk.val(B_v, body)
 	})
 	let forall_asm := {payload, g, _backing, E} => {
 		let (_lvl_v, _arity_v, F_v) := unpack_v3(payload)
@@ -78,11 +78,11 @@ raw {
 	/// Implicitly polymorphic (erased type parameter) former `erased_forall(F)`
 	/// Intro: invent fresh opaque `X` and check `f : F(X)` directly (no runtime type argument)
 	/// Elim: calling `g(x)` instantiates `F` at `x`'s recorded type (or singleton `The(Any, x)`)
-	let erased_chk := chk_from({F_v, f} =>
-		chk_if_tagged(pair("Erased", F_v), f, {
-			nx  <- chk_bump_next
-			B_v <- chk_apply_fam(F_v, Val.conc(abs_t(pair("Abs", nx))))
-			chk_val(B_v, f)
+	let erased_chk := Chk.from({F_v, f} =>
+		Chk.if_tagged(pair("Erased", F_v), f, {
+			nx  <- Chk.bump_next
+			B_v <- Chk.apply_fam(F_v, Val.conc(abs_t(pair("Abs", nx))))
+			Chk.val(B_v, f)
 		}))
 	let erased_asm := define_asm(
 		{F_v, g, E} =>
@@ -120,14 +120,14 @@ raw {
 
 	/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
 	/// Intro: accept any type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
-	let univ_chk := chk_from({lvl_v, v} => {
+	let univ_chk := Chk.from({lvl_v, v} => {
 		let lvl := Val.conc_val(lvl_v)
-		chk_if_tagged(pair("Univ", lvl), v, {
-			E <- chk_get_ev
+		Chk.if_tagged(pair("Univ", lvl), v, {
+			E <- Chk.get_ev
 			let rv := E.kit.deep_res(E, v)
-			_ <- chk_guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
-			_ <- chk_guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
-			chk_pure(v)
+			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
+			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
+			Chk.pure(v)
 		})
 	})
 	let univ_asm := define_asm(

@@ -10,7 +10,7 @@ raw {
 	open use raw "../../machine.disp"
 	open use raw "../engine.disp"
 
-	let eff_bind := chk_bind
+	let eff_bind := Chk.bind
 
 	// ================================================================ 1. Atoms & Predicates
 
@@ -42,8 +42,8 @@ raw {
 		if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
 		else {
 			({
-				ans <- chk_eval(pred_v, v)
-				if (ans == Val.true) { chk_pure(v) } else { chk_fault(v) }
+				ans <- Chk.eval(pred_v, v)
+				if (ans == Val.true) { Chk.pure(v) } else { Chk.fault(v) }
 			})(E, fuel, next, k)
 		}
 	}
@@ -65,11 +65,11 @@ raw {
 
 	/// Refinement type `refine_t(A, pred)`
 	/// Intro: check `v : A` and `pred(v) == true` | Elim: assume `u : A` plus the fact `pred(u) == true`
-	let refine_chk := chk_from({payload, v} => {
+	let refine_chk := Chk.from({payload, v} => {
 		let (domain, pred) := unpack_v2(payload)
-		v1  <- chk_val(domain, v)
-		ans <- chk_eval(pred, v1)
-		if (ans == Val.true) { chk_pure(v1) } else { chk_fault(v1) }
+		v1  <- Chk.val(domain, v)
+		ans <- Chk.eval(pred, v1)
+		if (ans == Val.true) { Chk.pure(v1) } else { Chk.fault(v1) }
 	})
 	let refine_asm := define_asm(
 		{payload, u, E} => {
@@ -89,12 +89,12 @@ raw {
 
 	/// Singleton type `the_t(A, target)`
 	/// Intro: check `v : A` and `v == target` | Elim: assume `u : A` and substitute `u -> target`
-	let the_chk := chk_from({payload, v} => {
+	let the_chk := Chk.from({payload, v} => {
 		let (domain, target) := unpack_v2(payload)
-		v1 <- chk_val(domain, v)
-		E1 <- chk_get_ev
-		if (E1.eq(E1, v1, target) == "True") { chk_pure(v1) }
-		else { chk_fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
+		v1 <- Chk.val(domain, v)
+		E1 <- Chk.get_ev
+		if (E1.eq(E1, v1, target) == "True") { Chk.pure(v1) }
+		else { Chk.fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
 	})
 	let the_asm := define_asm(
 		{payload, u, E} => {
@@ -114,12 +114,12 @@ raw {
 
 	/// Propositional equality type `eq_t(lhs, rhs)` (witnessed by `t`)
 	/// Intro: check `v : Unit` and `lhs == rhs` | Elim: add equality `lhs == rhs` and substitute `u -> t`
-	let eq_chk := chk_from({payload, v} => {
+	let eq_chk := Chk.from({payload, v} => {
 		let (lhs, rhs) := unpack_v2(payload)
-		v1 <- chk_val(Val.conc(UnitT), v)
-		E1 <- chk_get_ev
-		if (E1.eq(E1, lhs, rhs) == "True") { chk_pure(v1) }
-		else { chk_fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
+		v1 <- Chk.val(Val.conc(UnitT), v)
+		E1 <- Chk.get_ev
+		if (E1.eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
+		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
 	})
 	let eq_asm := define_asm(
 		{payload, u, E} => {
@@ -137,15 +137,15 @@ raw {
 
 	/// Dependent pair type `sigma_t(A, fam)`
 	/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`
-	let sigma_chk := chk_from({payload, p} => {
+	let sigma_chk := Chk.from({payload, p} => {
 		let (domain, codomain) := unpack_v2(payload)
-		_ <- chk_upd_ev({E} => Eval.set_rec(E, "None"))
-		chk_if_tagged(pair("Sigma", pair(domain, codomain)), p, {
-			(a, b) <- chk_split_fork(p)
-			a1     <- chk_val(domain, a)
-			B_v    <- chk_eval(codomain, a1)
-			_      <- chk_val(B_v, b)
-			chk_pure(p)
+		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
+		Chk.if_tagged(pair("Sigma", pair(domain, codomain)), p, {
+			(a, b) <- Chk.split_fork(p)
+			a1     <- Chk.val(domain, a)
+			B_v    <- Chk.eval(codomain, a1)
+			_      <- Chk.val(B_v, b)
+			Chk.pure(p)
 		})
 	})
 	let sigma_asm := define_asm(
@@ -234,9 +234,9 @@ raw {
 				else if (rec_tag == "Rec" && E.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
 				else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
 				else {
-					chk_quant(domain, pair(rec_tag, self_v), f, {arg, _b} => {
-						res <- chk_eval(f, arg)
-						B_v <- chk_eval(codomain, arg)
+					Chk.quant(domain, pair(rec_tag, self_v), f, {arg, _b} => {
+						res <- Chk.eval(f, arg)
+						B_v <- Chk.eval(codomain, arg)
 						check_tail(B_v, res)
 					})(E, fuel, next, k)
 				}
@@ -307,10 +307,10 @@ raw {
 	partial_fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> partial_pi(A, {_x} => B)
 
 	/// K-skip-preserving function type: checks constant functions `K(b)` eagerly at `B`
-	let fn_lazy_chk := chk_from({payload, f} => {
+	let fn_lazy_chk := Chk.from({payload, f} => {
 		let (domain, codomain) := unpack_v2(payload)
-		if (Val.k_shaped(f)) { chk_val(codomain, Val.right(f)) }
-		else { chk_val(fn_t_v(domain, codomain), f) }
+		if (Val.k_shaped(f)) { Chk.val(codomain, Val.right(f)) }
+		else { Chk.val(fn_t_v(domain, codomain), f) }
 	})
 	let fn_lazy_asm := {payload, g, backing, E} => {
 		let (domain, codomain) := unpack_v2(payload)

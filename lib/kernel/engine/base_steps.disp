@@ -90,7 +90,7 @@ raw {
 
 	/// `S` step running `as(T, fn)(x)` or `as_in_world(W, T, fn)(x)`: verify once, then apply `fn(x)`
 	let s_as_step := {drv, is_check, self, fuel, next, c, b, x, stack, k} => {
-		let is_w := c == v_as_w_apply
+		let is_w := c == Val.as_w_apply
 		let p_v := Val.right(b)
 		let (W_v, T_v0, fn_v) := if (is_w) { unpack_v3(p_v) } else { pair(Val.leaf, unpack_v2(p_v)) }
 		let T_v := Eval.unbox_val(Eval.unbox(self), T_v0)
@@ -154,7 +154,7 @@ raw {
 		}
 		else if (f == Val.tree_eq) { Eval.deliver(self, fuel, next, Val.teq(x), stack, k) }
 		else if (c == Val.conc(drv) && Val.k_shaped(b)) { s_type_step(drv, self, fuel, next, f, b, x, stack, k) }
-		else if ((c == v_as_apply || c == v_as_w_apply) && Val.k_shaped(b)) { s_as_step(drv, is_check, self, fuel, next, c, b, x, stack, k) }
+		else if ((c == Val.as_apply || c == Val.as_w_apply) && Val.k_shaped(b)) { s_as_step(drv, is_check, self, fuel, next, c, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
 			Eval.deliver(self, fuel, next, Val.call(f, x), stack, k)
 		}
