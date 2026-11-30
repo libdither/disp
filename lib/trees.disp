@@ -6,10 +6,10 @@ open use "nat.disp"
 open use "stream.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "nat.disp" {}
-	open use raw "list.disp" {}
-	open use raw "stream.disp" {}
+	open use raw "prelude.disp"
+	open use raw "nat.disp"
+	open use raw "list.disp"
+	open use raw "stream.disp"
 
 	let rec map_stems : List(Tree) -> List(Tree) := {xs} =>
 		if (xs.is_nil) { [] } else { cons(t(xs.head), map_stems(xs.tail)) }

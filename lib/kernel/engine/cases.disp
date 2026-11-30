@@ -1,23 +1,17 @@
 // Automatic case-tree derivation from Disp predicates (`derive_cases`, `derive_for`).
-raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../enum.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "val.disp" {}
+open use "../prelude.disp"
+let mc_mod := use "../../machine.disp"
+let MFrame := mc_mod.MFrame
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+/// Case-derivation search context (`shape, facts, fuel, depth`)
+DeriveCtx : Type := Pair(Tree, Pair(List(Tree), Pair(Nat, Nat)))
+
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../list.disp"
+	open use raw "../../enum.disp"
+	open use raw "../../machine.disp"
+	open use raw "val.disp"
 
 	// ---------------------------------------------------------------- derived cases from predicates (in Val)
 	derive_root := "DR"
@@ -26,7 +20,7 @@ raw {
 		variant("DNeed", ["Tree", t_app("List", "MFrame")])
 	])
 
-	record mk_derive_ctx :: {
+	record mk_derive_ctx : {
 		shape : Tree,
 		facts : List(Tree),
 		fuel : Nat,
@@ -42,11 +36,11 @@ raw {
 			} else { false }
 		is_strict_unk : Tree -> Bool := {v} => Derive.is_unk(v) && Val.sym_val(v).snd != t
 
-		rec subst :: {u : Tree, val : Tree, v : Tree} -> Tree :=>
+		rec subst : {u : Tree, val : Tree, v : Tree} -> Tree :=>
 			if (v == u) { val }
 			else if (Val.is_conc(v)) { v }
-			else if (Val.is_stem_v(v)) { Val.stem(Derive.subst(u, val, v.snd)) }
-			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(Derive.subst(u, val, vl), Derive.subst(u, val, vr)) }
+			else if (Val.is_stem_v(v)) { (Val.stem : Tree -> Tree)(Derive.subst(u, val, v.snd)) }
+			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; (Val.fork : Tree -> Tree -> Tree)(Derive.subst(u, val, vl), Derive.subst(u, val, vr)) }
 			else if (Val.is_call(v)) { let (cf, cx) := v.snd; Val.call(Derive.subst(u, val, cf), Derive.subst(u, val, cx)) }
 			else { v }
 
@@ -94,7 +88,7 @@ raw {
 				else { m }
 			} else { m }
 
-		rec subst_stack :: {u : Tree, val : Tree, st : List(MFrame)} -> List(MFrame) :=>
+		rec subst_stack : {u : Tree, val : Tree, st : List(MFrame)} -> List(MFrame) :=>
 			if (st.is_nil) { [] }
 			else {
 				let fr := st.head
@@ -206,11 +200,11 @@ raw {
 		Derive.go(mk_derive_ctx(u0, [], 2000, 12), Machine.start(pred_v, u0))
 	}
 
-	rec rename_d :: {u : Tree, v : Tree} -> Tree :=>
+	rec rename_d : {u : Tree, v : Tree} -> Tree :=>
 		if (Val.is_conc(v)) { v }
-		else if (Derive.is_unk(v)) { Val.unk(pair("p", pair(u, Val.sym_val(v).snd))) }
-		else if (Val.is_stem_v(v)) { Val.stem(rename_d(u, v.snd)) }
-		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(rename_d(u, vl), rename_d(u, vr)) }
+		else if ((Derive.is_unk : Tree -> Bool)(v)) { Val.unk(pair("p", pair(u, Val.sym_val(v).snd))) }
+		else if (Val.is_stem_v(v)) { (Val.stem : Tree -> Tree)(rename_d(u, v.snd)) }
+		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; (Val.fork : Tree -> Tree -> Tree)(rename_d(u, vl), rename_d(u, vr)) }
 		else { v }
 
 	derive_for :: {pred_v : Tree, u : Tree} -> Tree :=> {

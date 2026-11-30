@@ -206,7 +206,7 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null }; enumVariant?: EnumVariantMeta }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
   | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
   | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
@@ -1846,7 +1846,7 @@ const recordItems = (name: string, ann: Expr | null | undefined, doc: boolean, l
     const sig: Expr = { tag: "binder", fat: false, params: [{ name: null, type: ann.body }], body: fields[k].type ?? v("Tree") }
     return { tag: "field", name: `${typeName}.${names[k]}`, type: doc ? null : sig, docType: doc ? sig : undefined, line, endLine,
       value: { tag: "binder", fat: true, params: [{ name: "r", type: null }], body: read },
-      recordField: { type: typeName, field: names[k], fieldType: fields[k].type } }
+      recordField: { type: typeName, field: names[k], fieldType: fields[k].type, generated: true } }
   }
   return [ctor, ...names.map((_, k) => accessor(k))]
 }

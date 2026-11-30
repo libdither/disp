@@ -1,30 +1,23 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
-raw {
-	open use raw "../prelude.disp" {}
-	open use raw "../list.disp" {}
-	open use raw "../machine.disp" {}
-	open use raw "engine.disp" {}
-	open use raw "formers.disp" {}
-	open use raw "resources.disp" {}
+open use "prelude.disp"
+let val_mod := use "engine/val.disp"
+let Val := val_mod.Val
+let ev_mod := use "engine/eval.disp"
+let Eval := ev_mod.Eval
+let proto_mod := use "engine/protocol.disp"
+let TypeVal := proto_mod.TypeVal
 
-	// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Type_1 : Tree
-		Type_2 : Tree
-		TypeVal : Type
-		Val : Type
-		Eval : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+/// Built-in world feature flags (`unres_pi_ok, eff_ok, inf_ok, fn_ok`)
+WorldPolicy : Type := Pair(Bool, Pair(Bool, Pair(Bool, Bool)))
+
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../machine.disp"
+	open use raw "engine.disp"
+	open use raw "formers.disp"
+	open use raw "resources.disp"
 
 	let eff_bind := chk_bind
 
@@ -210,7 +203,7 @@ raw {
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits
-	record world_policy :: {unres_pi_ok : Bool, eff_ok : Bool, inf_ok : Bool, fn_ok : Bool} -> WorldPolicy
+	record world_policy : {unres_pi_ok : Bool, eff_ok : Bool, inf_ok : Bool, fn_ok : Bool} -> WorldPolicy
 
 	/// Shared former-structure classifier parameterized by `WorldPolicy`
 	let classify_world := {pol, cf, d_v, rv} =>

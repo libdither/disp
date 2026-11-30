@@ -59,7 +59,7 @@ export const safetyRules: LintRule[] = [
 
       // 2. Unused `rec` self-binder, unused block `let`, and unused non-type lambda params
       for (const it of items) {
-        if (it.tag === "field" && it.recordField) continue
+        if (it.tag === "field" && it.recordField?.generated) continue
         // Names mentioned in the item's type signature are type parameters (legitimately unused in the body).
         const typeVars = new Set<string>()
         if (it.tag === "field") {
@@ -136,7 +136,7 @@ export const safetyRules: LintRule[] = [
     description: "Never shadow sugar-desugaring builtins (`cond`, `pair`, `true`, `false`, `tree_eq`) as parameters or locals.",
     check(ctx) {
       for (const it of ctx.items) {
-        if (it.tag === "field" && it.recordField) continue
+        if (it.tag === "field" && it.recordField?.generated) continue
         walkAst(it, n => {
           if (n.tag !== "binder" || !n.fat) return
           for (const p of n.params) {

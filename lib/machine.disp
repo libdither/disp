@@ -6,9 +6,9 @@ open use "kernel/prelude.disp"
 open use "option.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "list.disp" {}
-	open use raw "enum.disp" {}
+	open use raw "prelude.disp"
+	open use raw "list.disp"
+	open use raw "enum.disp"
 }
 
 // Exact dependent machine & frame shapes (checked mode only)

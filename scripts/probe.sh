@@ -39,7 +39,7 @@ SNIPPET="${1:-$(cat)}"
 DIR="$(mktemp -d /tmp/disp-probe.XXXXXX)"
 trap 'rm -rf "$DIR"' EXIT
 if [ "$RAW" = 1 ]; then
-  printf 'open use raw "%s/lib/prelude.disp" {}\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
+  printf 'open use raw "%s/lib/prelude.disp"\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
 else
   printf 'open use "%s/lib/kernel/prelude.disp"\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
 fi

@@ -5,11 +5,11 @@ open use "std.disp"
 open use "machine.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "option.disp" {}
-	open use raw "nat.disp" {}
-	open use raw "list.disp" {}
-	open use raw "machine.disp" {}
+	open use raw "prelude.disp"
+	open use raw "option.disp"
+	open use raw "nat.disp"
+	open use raw "list.disp"
+	open use raw "machine.disp"
 
 	let rec all_some_nat : List(Option(Nat)) -> Option(List(Nat)) := {xs} =>
 		if (xs.is_nil) { Some([]) }

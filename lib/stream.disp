@@ -7,11 +7,11 @@ open use "verdict.disp"
 open use "machine.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "list.disp" {}
-	open use raw "enum.disp" {}
-	open use raw "machine.disp" {}
-	open use raw "verdict.disp" {}
+	open use raw "prelude.disp"
+	open use raw "list.disp"
+	open use raw "enum.disp"
+	open use raw "machine.disp"
+	open use raw "verdict.disp"
 }
 
 // ---------------------------------------------------------------- exact dependent types (checked mode)

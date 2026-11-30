@@ -1,24 +1,13 @@
 // Base evaluator rules (`base_eq`, `wall_check`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
-raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "val.disp" {}
-	open use raw "eval.disp" {}
-	open use raw "layers.disp" {}
+open use "../prelude.disp"
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "val.disp"
+	open use raw "eval.disp"
+	open use raw "layers.disp"
 
 	// ---------------------------------------------------------------- base evaluator (`E_base`)
 	/// O(1) concrete fast-path: two unequal `Conc` values immediately return `"False"` without walking

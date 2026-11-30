@@ -2,7 +2,7 @@
 // binary trees grown from a single leaf `t`. No kernel load needed — this
 // runs immediately.
 
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // Three of the five rules dispatch on the SHAPE of a tree (leaf / stem /
 // fork), so case analysis over arbitrary data is a rewrite rule, not

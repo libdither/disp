@@ -5,8 +5,8 @@
 //   - `formers/universes.disp`  : parametric polymorphism (`forall*`, `erased_forall`) & cumulative `universe_t`
 //   - `formers/extensions.disp` : quotients (`quot_t`/`quot_pi`), `opaque_with_elim`, `bounded_pi`/`bounded_t`
 raw {
-	open use raw "formers/core.disp" {}
-	open use raw "formers/data.disp" {}
-	open use raw "formers/universes.disp" {}
-	open use raw "formers/extensions.disp" {}
+	open use raw "formers/core.disp"
+	open use raw "formers/data.disp"
+	open use raw "formers/universes.disp"
+	open use raw "formers/extensions.disp"
 }

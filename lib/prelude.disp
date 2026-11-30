@@ -1,29 +1,16 @@
 // Prelude: fundamental combinators, wait/fix — the first file of the kernel bootstrap.
 // No runtime dependencies: every value is pure substrate and compiles without the type
 // system. It is loaded twice:
-//   raw     — `open use raw "../prelude.disp" {}`: values only, givens unbound,
-//             annotations dropped. What lib/core/ and lib/kernel/ build the kernel from.
-//   checked — `use "../prelude.disp" { … }` in lib/kernel/bootstrap.test.disp: the
-//             finished kernel fills the givens (its types, and its `check_module` hook
-//             with the record formers the driver batches exports through), so every
-//             annotation below is verified by the kernel this file helped build.
+//   raw     — `open use raw "../prelude.disp"`: values only, annotations dropped.
+//             What lib/ and lib/kernel/ build the kernel from.
+//   checked — `use "../../prelude.disp"` in lib/kernel/tests/bootstrap.test.disp:
+//             opens `kernel/prelude.disp` outside `raw { ... }` so every `:` annotation
+//             below is verified by the kernel this file helped build.
 // Values are identical either way (an annotation never changes a value tree), so the
 // checked load vouches for the raw trees the kernel actually runs on.
-// Givens are typed `Tree` where the kernel has no sharper type for them (`Type : Type`
-// would need a universe above `Type`, and the hooks are plain programs).
+open use "kernel/prelude.disp"
 
 raw {
-	open given {
-		Tree : Tree
-		Type : Tree
-		Bool : Type
-		Nat : Type
-		Unit : Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
 
 	// ================================================================
 	// Fundamental combinators

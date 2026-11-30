@@ -1,4 +1,4 @@
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 record point : {x : Nat, y : Nat, z : Nat} -> Point
 record wrap : {inner : Tree} -> Wrapped

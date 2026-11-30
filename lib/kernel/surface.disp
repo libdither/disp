@@ -1,14 +1,14 @@
 // Surface vocabulary and `check_module` hook for Disp's evaluator-map kernel.
 raw {
-	open use raw "../prelude.disp" {}
-	open use raw "../list.disp" {}
-	open use raw "../enum.disp" {}
-	open use raw "engine.disp" {}
-	open use raw "formers.disp" {}
-	open use raw "resources.disp" {}
-	open use raw "worlds.disp" {}
-	open use raw "stream_refute.disp" {}
-	open use raw "kernel.disp" {}
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../enum.disp"
+	open use raw "engine.disp"
+	open use raw "formers.disp"
+	open use raw "resources.disp"
+	open use raw "worlds.disp"
+	open use raw "stream_refute.disp"
+	open use raw "kernel.disp"
 
 	// ---------------------------------------------------------------- standard base types
 	rec NatP :: {v : Tree} -> Bool :=>

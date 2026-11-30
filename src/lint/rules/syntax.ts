@@ -241,7 +241,7 @@ export const syntaxRules: LintRule[] = [
     check(ctx) {
       const { toks, items } = ctx
       for (const it of items) {
-        if (it.tag !== "field" || !it.value || it.recordField) continue
+        if (it.tag !== "field" || !it.value || it.recordField?.generated) continue
         const sig = it.type ?? it.docType
         if (!sig || sig.tag !== "binder" || sig.fat) continue
         const firstTypeParam = sig.params[0]?.name

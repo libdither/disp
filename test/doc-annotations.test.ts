@@ -23,12 +23,12 @@ describe("classifyDispFiles", () => {
     const root = tree({
       "main.disp": [
         `open use "lib/a.disp"`,
-        `open use raw "lib/b.disp" {}`,
+        `open use raw "lib/b.disp"`,
         `// open use "lib/c.disp"`,
         `note := "use \\"lib/d.disp\\""`,
         `/* use "lib/e.disp" */`,
       ].join("\n").replace(/\\"/g, "'") + "\n",
-      "lib/a.disp": `open use raw "b.disp" {}\nopen use raw "both.disp" {}\n`,
+      "lib/a.disp": `open use raw "b.disp"\nopen use raw "both.disp"\n`,
       "other.disp": `open use "lib/both.disp"\n`,
       "lib/b.disp": "x := t\n",
       "lib/both.disp": "y := t\n",
@@ -79,7 +79,7 @@ describe("lint", () => {
 
   it("tags each file with its load category and formats GCC-style", () => {
     const root = tree({
-      "main.disp": `open use "m.disp"\nopen use raw "r.disp" {}\nmain :: Tree := t\n`,
+      "main.disp": `open use "m.disp"\nopen use raw "r.disp"\nmain :: Tree := t\n`,
       "m.disp": "a :: Tree := t\n",
       "r.disp": "b :: Tree := t\n",
     })

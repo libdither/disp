@@ -1,27 +1,17 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
 // built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
-raw {
-	open use raw "../prelude.disp" {}
-	open use raw "../list.disp" {}
-	open use raw "../machine.disp" {}
-	open use raw "engine.disp" {}
-	open use raw "formers.disp" {}
+open use "prelude.disp"
+let val_mod := use "engine/val.disp"
+let Val := val_mod.Val
+let ev_mod := use "engine/eval.disp"
+let Eval := ev_mod.Eval
 
-	// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Type_0 : Tree
-		Val : Type
-		Eval : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../machine.disp"
+	open use raw "engine.disp"
+	open use raw "formers.disp"
 
 	let eff_bind := chk_bind
 

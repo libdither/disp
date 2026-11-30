@@ -499,7 +499,7 @@ describe("parse: items", () => {
   it("record expands to a positional constructor plus one accessor per field", () => {
     const items = parseItems("record pt :: {x : N, y : N, z : N} -> P")
     expect(items.map(d => d.tag === "field" ? d.name : "?")).toEqual(["pt", "P.x", "P.y", "P.z"])
-    expect(items[1].tag === "field" && items[1].recordField).toEqual({ type: "P", field: "x", fieldType: v("N") })
+    expect(items[1].tag === "field" && items[1].recordField).toEqual({ type: "P", field: "x", fieldType: v("N"), generated: true })
     const [ctor, x, y, z] = items
     if (ctor.tag !== "field" || x.tag !== "field" || y.tag !== "field" || z.tag !== "field") throw new Error("shape")
     const ps = ["x", "y", "z"].map(name => ({ name, type: null }))
@@ -740,7 +740,7 @@ describe("parseProgram (compile + driver)", () => {
 
   it("record fields shared by two records need the receiver's type", () => {
     const prelude = join(process.cwd(), "lib/prelude.disp")
-    const head = `open use raw "${prelude}" {}\nrecord pt :: {x : Tree, y : Tree} -> P\nrecord px :: {c : Tree, x : Tree} -> X\n`
+    const head = `open use raw "${prelude}"\nrecord pt :: {x : Tree, y : Tree} -> P\nrecord px :: {c : Tree, x : Tree} -> X\n`
     expect(() => parseProgram(head + "f := {q} => q.x\n", process.cwd() + "/anon.disp")).toThrow(/'\.x' is ambiguous/)
     expect(() => parseProgram(head + "f := x\n", process.cwd() + "/anon.disp")).toThrow(/write P\.x or X\.x/)
     expect(() => parseProgram(head + "f := {q : Tree} => q.x\n", process.cwd() + "/anon.disp")).toThrow(/Tree has no field 'x'/)
@@ -1239,9 +1239,9 @@ describe("export bundles, native enum, impl, match patterns, and method type pro
     const listPath = process.cwd() + "/lib/list.disp"
     const enumPath = process.cwd() + "/lib/enum.disp"
     const src = `
-open use raw "${preludePath}" {}
-open use raw "${listPath}" {}
-open use raw "${enumPath}" {}
+open use raw "${preludePath}"
+open use raw "${listPath}"
+open use raw "${enumPath}"
 
 export enum_variants("BoxItem", [
   variant("Lit", ["Nat"]),
