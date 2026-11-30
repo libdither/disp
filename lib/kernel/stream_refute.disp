@@ -34,10 +34,19 @@ raw {
 		else if (entries.head.fst == x) { entries.head.snd }
 		else { table_fn(entries.tail, x) }
 
-	/// All total lookup tables from finite domain `dom` into finite codomain `cod` (uses raw `List.cross`)
-	rec table_assignments :: {dom : List(Tree), cod : List(Tree)} -> List(List(Pair(Tree, Tree))) :=>
+	let rec cross_row : {zs : List(Tree), x : Tree, f : Tree -> Tree -> Tree, acc : List(Tree)} -> List(Tree) :=>
+		if (zs.is_nil) { acc } else { cons(f(x, zs.head), cross_row(zs.tail, x, f, acc)) }
+	let rec cross_with : {xs : List(Tree), ys : List(Tree), f : Tree -> Tree -> Tree} -> List(Tree) :=>
+		if (xs.is_nil) { [] } else { cross_row(ys, xs.head, f, cross_with(xs.tail, ys, f)) }
+	let rec map_tree : {xs : List(Tree), f : Tree -> Tree} -> List(Tree) :=>
+		if (xs.is_nil) { [] } else { cons(f(xs.head), map_tree(xs.tail, f)) }
+	let cross_c := (cross_with : List(Tree) -> List(Tree) -> (Tree -> Tree -> Tree) -> List(Tree))
+	let map_c := (map_tree : List(Tree) -> (Tree -> Tree) -> List(Tree))
+
+	/// All total lookup tables from finite domain `dom` into finite codomain `cod`
+	rec table_assignments : {dom : List(Tree), cod : List(Tree)} -> List(Tree) :=>
 		if (dom.is_nil) { [[]] }
-		else { cod.cross(table_assignments(dom.tail, cod), {y, rest} => cons(pair(dom.head, y), rest)) }
+		else { cross_c(cod, table_assignments(dom.tail, cod), {y, rest} => cons(pair(dom.head, y), rest)) }
 
 	impl FiniteDesc {
 		/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
@@ -46,15 +55,15 @@ raw {
 		members : {F : FiniteDesc} -> List(Tree) :=> { let (_, ms, _) := F; ms }
 		type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
 
-		/// Finite Cartesian product `FiniteDesc.prod(F1, F2)` (uses raw `List.cross`)
-		prod :: {F1 : FiniteDesc, F2 : FiniteDesc} -> FiniteDesc :=>
-			FiniteDesc.new(FiniteDesc.members(F1).cross(FiniteDesc.members(F2), pair))
+		/// Finite Cartesian product `FiniteDesc.prod(F1, F2)`
+		prod : {F1 : FiniteDesc, F2 : FiniteDesc} -> FiniteDesc :=>
+			FiniteDesc.new(cross_c(FiniteDesc.members(F1), FiniteDesc.members(F2), pair))
 
-		/// Finite higher-order function space `FiniteDesc.fn(F_dom, F_cod)` (enumerates all lookup tables via raw `List.map`)
-		fn :: {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
+		/// Finite higher-order function space `FiniteDesc.fn(F_dom, F_cod)`
+		fn : {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
 			let dom_ms := FiniteDesc.members(F_dom)
 			let cod_ms := FiniteDesc.members(F_cod)
-			let tables := table_assignments(dom_ms, cod_ms).map(table_fn)
+			let tables := map_c(table_assignments(dom_ms, cod_ms), table_fn)
 			pair("Finite", pair(tables, fn_t(FiniteDesc.type_of(F_dom), FiniteDesc.type_of(F_cod))))
 		}
 	}

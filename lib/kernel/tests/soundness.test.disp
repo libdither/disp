@@ -251,3 +251,113 @@ test accepts(SoundSubstLayer, pair({_u, _v, E} => E, pair({_u, _v} => t, {_u, _v
 test accepts(SoundEqHit, pair({_a, _b, E} => E, {_a, _b} => t)) = false
 test accepts(SoundAbstractWall, pair({_t, _u, E} => E, pair({_t, _u, _f} => t, {_t, _u, _x} => t))) = false
 test accepts(ValidCoverTree, pair(CoverCert.split(0, 0, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.prune), t)) = false
+
+// ================================================================ 7. Checked `record_t`, `adt_t`, and `worlds.disp` soundness laws
+test triple_get_fst(1, false, "hi") = t
+test triple_with_fst_get(Triple.new(1, false, "hi"), 9) = t
+test triple_with_fst_preserves_snd(Triple.new(1, false, "hi"), 9) = t
+test triple_eta(Triple.new(2, true, t)) = t
+test record_assume_tags("r") = t
+test opt_elim_none(0, succ) = t
+test opt_elim_some(0, succ, 3) = t
+test opt_elim_eta(OptNat.some(4)) = t
+test adt_assume_tags("o") = t
+test world_fin_in_total(Bool) = Bool
+test world_total_rejects_partial = t
+test world_pure_rejects_effect = t
+test world_linear_rejects_fn = t
+test world_fin_rejects_rec_adt = t
+
+// `SoundEval(200)` covering laws for `record_t` and `adt_t` assumption layers (`Claim.over` = "Proved")
+rec_samples := [Triple.new(0, true, t), Triple.new(1, false, t(t)), Triple.new(2, true, pair(t, t))]
+record_sym_sound_law := {_w, fx} =>
+	sound_eval_at(assume_of(Triple)(u0, "None", E_check_base), 200, Val.conc(fx.fst), u0, BoolP, [pair("u0", fx.snd)])
+test Claim.over(record_sym_sound_law, t, [{r} => r.snd_f, {r} => is_zero(r.fst_f), {r} => is_leaf(r.trd_f)].cross(rec_samples, pair)) = "Proved"
+
+opt_samples := [OptNat.none, OptNat.some(0), OptNat.some(1), OptNat.some(2)]
+adt_sym_sound_law := {_w, fx} =>
+	sound_eval_at(assume_of(OptNat)(u0, "None", E_check_base), 200, Val.conc(fx.fst), u0, NatP, [pair("u0", fx.snd)])
+test Claim.over(adt_sym_sound_law, t, [{o} => OptNat.elim(Nat, 0, succ, o), {o} => OptNat.elim(Nat, 1, {n} => n, o)].cross(opt_samples, pair)) = "Proved"
+
+// ================================================================ 8. Refuter completeness & Check 2 soundness audit across all formers
+// Core formers: `AnyT`, `EmptyT` + `prune_ev`, dependent `Refine` / `The` / `Eq` / `Sigma`, `FnLazy`, `PartialFn`
+test is_found(refute_at(Any -> Bool, {x} => x, 16)) = true
+test refute_at(Any -> Any, {x} => x, 16) = nothing
+test refute_with(Empty, Empty, t, t, 100) = nothing
+test refute_with(Nat -> Empty, Empty, {g} => g(0), {_n} => 0, 500) = nothing
+test refute_at(sensitive_nat(1, Empty, add), t, 8) = nothing
+test is_found(refute_at({n : Nat} -> Refine(Nat, {m} => m == n) -> Bool, {_n, _m} => 42, 64)) = true
+test refute_at({n : Nat} -> Refine(Nat, {m} => m == n) -> Nat, {_n, m} => m, 32) = nothing
+test is_found(refute_at({x : Nat} -> The(Nat, x) -> Bool, {_x, _y} => 42, 64)) = true
+test refute_at({x : Nat} -> The(Nat, x) -> Nat, {_x, y} => y, 32) = nothing
+test is_found(refute_at({x : Nat} -> Eq(x, 0) -> Bool, {_x, _e} => 42, 64)) = true
+test is_found(refute_at(Sigma(Nat, {y} => Eq(0, y)) -> Bool, {_p} => 42, 32)) = true
+test is_found(refute_at(FnLazy(Nat, Bool), {_x} => 42, 16)) = true
+test is_found(refute_at(PartialFn(Nat, Bool), {n} => succ(n), 16)) = true
+test refute_at(PartialFn(Nat, Bool), spin, 16) = nothing
+
+// Data formers: `ListT`, `adt_t`, `record_t` (including multi-field function-record handle isolation)
+test is_found(refute_at(List(Nat) -> Bool, {xs} => if (xs.is_nil) { 42 } else { true }, 16)) = true
+test is_found(refute_at(OptNat, pair("Bogus", t), 8)) = true
+test is_found(refute_with(OptNat, Nat, {o} => if (o.fst == "None") { false } else { o.snd }, OptNat.none, 500)) = true
+test refute_with(OptNat, Empty, {_o} => 0, pair("Bogus", t), 500) = nothing
+test is_found(refute_at(Triple, pair(0, pair(42, t)), 8)) = true
+test is_found(refute_with(Triple, Bool, {r} => r.fst_f, Triple.new(1, true, t), 500)) = true
+test refute_with(Triple, Bool, {r} => r.snd_f, Triple.new(1, true, t), 500) = nothing
+test refute_with(Record([Nat -> Nat, Bool -> Bool]), Nat, {p} => p.fst(0), pair({x} => x, {x} => x), 500) = nothing
+test is_found(refute_with(Record([Nat -> Nat, Bool -> Bool]), Nat, {p} => p.snd(false), pair({x} => x, {x} => x), 500)) = true
+
+// Universes & polymorphism: `abs_t`, `forall_at`, `erased_forall`, `universe_t`, `univ_fam_t`
+test is_found(refute_at(Forall({A} => A -> A), {A, _x} => 0, 8)) = true
+test refute_at(Forall({A} => A -> A), {A, x} => x, 8) = nothing
+test refute_at(Forall({A} => A -> A) -> The(Nat, 0), {id} => id(Nat, 0), 8) = nothing
+test refute_with(Forall({A} => A -> A), The(Nat, 0), {id} => id(Nat, 0), {A, x} => x, 500) = nothing
+test is_found(refute_with(Forall({A} => A -> A), Bool, {_id} => 42, {A, x} => x, 500)) = true
+test is_found(refute_at(Implicit({A} => A -> A), {_x} => 0, 8)) = true
+test refute_with(Implicit({A} => A -> A), Empty, {_id} => 0, {_x} => 0, 500) = nothing
+test is_found(refute_at(Type_0, Type_0, 8)) = true
+test refute_at(Fn(TypeFam, Empty), {_F} => 0, 8) = nothing
+test is_found(refute_with(TypeFam, Bool, {_F} => 42, {A} => Pair(A, A), 500)) = true
+
+// Behavioral extensions: `quot_t`, `quot_pi`, `opaque_with_elim`, `bounded_pi`
+test is_found(refute_at(QuotFn(Nat, is_zero, Bool), {n} => n == 1, 16)) = true
+test refute_with(QuotFn(Nat, is_zero, Bool), The(Bool, true), {qfn} => qfn(1) == qfn(2), {n} => n == 1, 500) = nothing
+test is_found(refute_at(Opaque(Nat, is_zero, Bool) -> Bool, {_x} => 42, 16)) = true
+test refute_at(Bounded(Nat, Nat, {_x} => 0) -> Empty, {_g} => 0, 8) = nothing
+
+// Resources: first-order & higher-order `usage_pi`, `effect_pi`, `sensitive_nat`, `cost_t`
+test is_found(refute_at(LinearFn(Bool, Bool), {_b} => true, 16)) = true
+test is_found(refute_at(AffineFn(Bool, Bool), {b} => if (b) { not(b) } else { false }, 16)) = true
+test is_found(refute_at(AffineFn(Nat, Pair(Nat, Nat)), {n} => pair(n, n), 16)) = true
+test is_found(refute_at(AffineFn(Nat, Bool), {n} => n == n, 16)) = true
+test is_found(refute_at(AffineFn(Nat, Nat), {x} => if (is_zero(x)) { 0 } else { x }, 16)) = true
+test refute_at(LinearFn(Bool, Bool), not, 16) = nothing
+test refute_at(LinearFn(Nat, Nat), {n} => n, 16) = nothing
+test refute_at(LinearFn(Nat, Nat), succ, 16) = nothing
+test refute_at(LinearFn(Nat, Bool -> Nat), {x, y} => if (y) { x } else { x }, 16) = nothing
+test refute_at(Nat -> LinearFn(Nat, Bool), {a, x} => a == x, 16) = nothing
+test refute_at(Nat -> LinearFn(Nat, Bool), {a, x} => a != x, 16) = nothing
+test refute_at(GradedFn(2, Nat, Pair(Nat, Nat)), {n} => pair(n, n), 16) = nothing
+test refute_at(usage_pi(2, 1, Nat, {_x} => Nat) -> Empty, {_g} => 0, 8) = nothing
+test refute_with(SensitiveNat(1, add), The(Bool, true), {g} => g(0).dist(g(1)).le(1), {n} => n.add(n), 500) = nothing
+test refute_with(Cost(Nat, Nat), Empty, {_c} => 0, pair({_n} => 0, {_n} => 0), 500) = nothing
+
+eff_step_s := {st, op} =>
+	if (st == "Closed") { pair("Err", "use after close") }
+	else if (op == "Close") { pair("Ok", "Closed") }
+	else { pair("Ok", "Open") }
+test is_found(refute_at(EffectFn("File", Tree, Unit, "Open", eff_step_s, {st} => st == "Closed", Unit), {h} => if (is_leaf(h)) { t } else { t }, 16)) = true
+test refute_at(EffectFn("File", Tree, Unit, "Open", eff_step_s, {st} => st == "Closed", Bool -> Unit), {h, _b} => h("Close"), 16) = nothing
+test is_found(refute_at(EffectFn("File", Tree, Unit, "Open", eff_step_s, {st} => st == "Closed", Bool -> Unit), {h, b} => if (b) { h("Close") } else { t }, 16)) = true
+
+// Worlds: `sub_universe_t` & `forall_in`
+test is_found(refute_at(TotalType_0, PartialFn(Nat, Nat), 8)) = true
+test is_found(refute_at(FinType_0, Nat, 8)) = true
+test refute_at(FinType_0, Bool, 8) = nothing
+test refute_at(forall_in(TotalType_0, {A} => A -> A) -> The(Nat, 0), {id} => id(Nat, 0), 8) = nothing
+test is_found(refute_with(forall_in(TotalType_0, {A} => A -> A), Bool, {_id} => 42, {A, x} => x, 500)) = true
+
+// `sound_refuter` sanity: checker `T` never produces a refuted member across `tried(16)`
+test sound_refuter(Bool -> Bool)(Bool -> Bool, 16) = nothing
+test sound_refuter(LinearFn(Bool, Bool))(LinearFn(Bool, Bool), 16) = nothing
+test sound_refuter(Any -> Bool)(Any -> Bool, 16) = nothing

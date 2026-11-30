@@ -50,19 +50,16 @@ raw {
 
 	/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting (dispatches dynamic `assume_of_v(A_v)`)
 	with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Tree, E : Eval} -> Eval :=> {
-		let E_base := assume_of_v(A_v)(u, backing, E)
 		let key := pair("Use", u)
 		let min_key := pair("UseMin", u)
 		let fail_msg := if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", max_u)) }
-		let E0 := if (backing == "None") { Eval.put(E_base, pair("UseMax", u), pair(max_u, fail_msg)) } else { E_base }
 		let charge := {self, min_add, max_add, ok_k} => {
 			let next_max := Eval.get(self, key, 0).add(max_add)
 			let next_min := Eval.get(self, min_key, 0).add(min_add)
 			if (not(nat_le(next_max, max_u))) { fail_msg }
 			else { ok_k(Eval.put(Eval.put(self, key, next_max), min_key, next_min)) }
 		}
-		if (backing != "None" && E0.kit.res(E0, u) != u) { E0 }
-		else {
+		let attach_opaque := {E0} => {
 			let E1 :=
 				Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 					if (f == u || x == u && self.kit.head_tok(f) == "T" && Eval.get(self, pair("UseFn", f), "None") == "None") {
@@ -96,6 +93,47 @@ raw {
 				if (f == Val.tree_eq && x == u) { charge(self, 1, 1, {s1} => prev(s1, fuel, next, f, x, stack, k)) }
 				else { prev(self, fuel, next, f, x, stack, k) }, E2)
 		}
+		if (backing == "None") {
+			let E_base := assume_of_v(A_v)(u, backing, E)
+			attach_opaque(Eval.put(E_base, pair("UseMax", u), pair(max_u, fail_msg)))
+		}
+		else {
+			let u_in := E.kit.fresh(pair("uback", u))
+			let E_in := assume_of_v(A_v)(u_in, backing, E)
+			if (is_pruned(E_in)) { E_in }
+			else {
+				let val_u := E_in.kit.res(E_in, u_in)
+				if (val_u == u_in) {
+					attach_opaque(assume_of_v(A_v)(u, backing, E))
+				}
+				else {
+					let prev_ub := Eval.unbox(E_in)
+					let E0 := Eval.set_unbox(Eval.put(E_in, pair("UseMax", u), pair(max_u, fail_msg)), {v} => if (v == u) { val_u } else { prev_ub(v) })
+					let E1 :=
+						Eval.wrap_eq({prev_eq} => {self, a, b} => {
+							let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
+							let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
+							if (ra0 == u || rb0 == u) {
+								prev_eq(self, if (ra0 == u) { val_u } else { a }, if (rb0 == u) { val_u } else { b })
+							}
+							else { prev_eq(self, a, b) }
+						},
+						Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+							if (f == u) {
+								charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(val_u, x, stack), k))
+							}
+							else if (x == u && self.kit.head_tok(f) == "T" && Eval.get(self, pair("UseFn", f), "None") == "None") {
+								charge(self, 1, 1, {s1} => prev_tok(s1, fuel, next, f, val_u, stack, k))
+							}
+							else { prev_tok(self, fuel, next, f, x, stack, k) },
+						on_inspect(u, {self, fuel, next, f, stack, k, _prev_tri} =>
+							charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(f, val_u, stack), k)), E0)))
+					Eval.add_fn(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
+						if (f == Val.tree_eq && x == u) { charge(self, 1, 1, {s1} => prev(s1, fuel, next, f, val_u, stack, k)) }
+						else { prev(self, fuel, next, f, x, stack, k) }, E1)
+				}
+			}
+		}
 	}
 
 	/// Substructural dependent function `usage_pi(min_u, max_u, A, fam)`
@@ -106,60 +144,73 @@ raw {
 		let (domain, max_v) := unpack_v2(payload)
 		with_usage(u, Val.conc_val(max_v), domain, backing, E)
 	}
-	let usage_asm := {payload, g, backing, E} => {
+	let rec usage_dispatch := {req} => {
+		let mode := req.fst
+		let payload := req.snd
+		let chk_fn := {d} => usage_dispatch(pair("chk", d))
+		let asm_fn := {d} => usage_dispatch(pair("asm", d))
 		let (min_v, max_v, domain, codomain) := unpack_v4(payload)
 		let min_u := Val.conc_val(min_v)
 		let max_u := Val.conc_val(max_v)
-		let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
-		if (backing != "None") { E0 }
+		if (mode == "chk") {
+			{E, fuel, next, f, k} =>
+				Chk.if_tagged(pair("UsagePi", payload), f, {
+					let dom_v := E.kit.mk_type(Val.fork(domain, max_v), usage_dom_chk, usage_dom_asm)
+					let self_v := E.kit.mk_type(payload, chk_fn, asm_fn)
+					Chk.quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
+						r    <- Chk.eval(f, arg)
+						E2   <- Chk.get_ev
+						let used_before := Eval.get(E2, pair("Use", arg), 0)
+						B_v  <- Chk.eval(codomain, arg)
+						r_ok <- Chk.val(B_v, r)
+						E4   <- Chk.get_ev
+						let used_max := Eval.get(E4, pair("Use", arg), 0)
+						let used_min := Eval.get(E4, pair("UseMin", arg), 0)
+						let live := if (used_max == used_before) { count_live_usage(E4, arg, E4.kit.deep_res(E4, r)) } else { 0 }
+						let total_max := used_max.add(live)
+						let total_min := used_min.add(live)
+						_ <- Chk.guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
+						_ <- Chk.guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
+						Chk.pure(r_ok)
+					})
+				})(E, fuel, next, k)
+		}
 		else {
-			Eval.put(
-			with_tag(g, pair("UsagePi", payload),
-			on_call(g, {self, fuel, next, x, stack, k, prev} => {
-				let um := Eval.get(self, pair("UseMax", x), "None")
-				if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
-				else {
-					let (u_max, f_msg) := um
-					let next_max := Eval.get(self, pair("Use", x), 0).add(max_u)
-					let next_min := Eval.get(self, pair("UseMin", x), 0).add(min_u)
-					if (not(nat_le(next_max, u_max))) { f_msg }
+			{g, backing, E} =>
+				if (backing != "None") {
+					if (not(nat_le(min_u, max_u))) { prune_ev(E) }
 					else {
-						let s1 := Eval.put(Eval.put(Eval.put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
-						prev(s1, fuel, next, g, x, stack, k)
+						let rp := E.kit.deep_res(E, payload)
+						let rc := E.kit.deep_res(E, backing.snd)
+						let r := chk_fn(rp)(E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+						if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
+						else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
 					}
 				}
-			}, E0)),
-			pair("UseFn", g), pair(min_u, max_u))
+				else {
+					let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
+					Eval.put(
+					with_tag(g, pair("UsagePi", payload),
+					on_call(g, {self, fuel, next, x, stack, k, prev} => {
+						let um := Eval.get(self, pair("UseMax", x), "None")
+						if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
+						else {
+							let (u_max, f_msg) := um
+							let next_max := Eval.get(self, pair("Use", x), 0).add(max_u)
+							let next_min := Eval.get(self, pair("UseMin", x), 0).add(min_u)
+							if (not(nat_le(next_max, u_max))) { f_msg }
+							else {
+								let s1 := Eval.put(Eval.put(Eval.put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
+								prev(s1, fuel, next, g, x, stack, k)
+							}
+						}
+					}, E0)),
+					pair("UseFn", g), pair(min_u, max_u))
+				}
 		}
 	}
-	let rec usage_chk := {payload, E, fuel, next, f, k} => {
-		let (min_v, max_v, domain, codomain) := unpack_v4(payload)
-		let min_u := Val.conc_val(min_v)
-		let max_u := Val.conc_val(max_v)
-		Chk.if_tagged(pair("UsagePi", payload), f, {
-			let dom_v := E.kit.mk_type(Val.fork(domain, max_v), usage_dom_chk, usage_dom_asm)
-			let self_v := E.kit.mk_type(payload, usage_chk, usage_asm)
-			Chk.quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
-				r    <- Chk.eval(f, arg)
-				E2   <- Chk.get_ev
-				let used_before := Eval.get(E2, pair("Use", arg), 0)
-				B_v  <- Chk.eval(codomain, arg)
-				r_ok <- Chk.val(B_v, r)
-				E4   <- Chk.get_ev
-				if (backing != "None" && E4.kit.res(E4, arg) != arg) { Chk.pure(r_ok) }
-				else {
-					let used_max := Eval.get(E4, pair("Use", arg), 0)
-					let used_min := Eval.get(E4, pair("UseMin", arg), 0)
-					let live := if (used_max == used_before) { count_live_usage(E4, arg, E4.kit.deep_res(E4, r)) } else { 0 }
-					let total_max := used_max.add(live)
-					let total_min := used_min.add(live)
-					_ <- Chk.guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
-					_ <- Chk.guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
-					Chk.pure(r_ok)
-				}
-			})
-		})(E, fuel, next, k)
-	}
+	let usage_chk := {d} => usage_dispatch(pair("chk", d))
+	let usage_asm := {d} => usage_dispatch(pair("asm", d))
 	usage_chk_id := usage_chk
 	usage_pi : {min_u : Nat, max_u : Nat, A : Tree, fam : Tree} -> Type_0 :=>
 		mk_type_v(pair(min_u, pair(max_u, pair(A, fam))), usage_chk, usage_asm)
@@ -182,7 +233,21 @@ raw {
 	let eff_cap_asm := {cap_data, h, backing, E} => {
 		let (tag_v, domain, codomain, init_v, step_v) := unpack_v5(cap_data)
 		let st_key := pair("Eff", pair(tag_v, h))
-		let E0 := Eval.put(if (backing == "None") { with_abstract(tag_v, h, E) } else { E }, st_key, init_v)
+		let E0 :=
+			if (backing == "None") { Eval.put(with_abstract(tag_v, h, E), st_key, init_v) }
+			else {
+				Eval.put(
+				Eval.wrap_eq({prev_eq} => {self, a, b} => {
+					let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
+					let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
+					if (ra0 == h || rb0 == h) {
+						prev_eq(self, if (ra0 == h) { backing.snd } else { a }, if (rb0 == h) { backing.snd } else { b })
+					}
+					else { prev_eq(self, a, b) }
+				},
+				on_inspect(h, {self, fuel, next, f, stack, k, _prev} =>
+					self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k), E)), st_key, init_v)
+			}
 		on_call(h, {self, fuel, next, x, stack, k, _prev} =>
 			check_of_v(domain)(Eval.unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
 				let E_arg := Eval.set_ext(self, Eval.ext(E_a))
@@ -203,7 +268,8 @@ raw {
 								E_call.kit.run(E_call, fl3, nx3, Machine.start(backing.snd, x), {E_c, fl4, nx4, raw_r} => {
 									let rh := E_c.kit.fresh(pair("eret", nx4))
 									let E_r := assume_of_v(codomain)(rh, pair("Some", raw_r), Eval.set_cap(E_c, saved_cap))
-									E_r.kit.run(E_r, fl4, succ(nx4), Eval.ret(rh, stack), k)
+									if (is_pruned(E_r)) { if (Eval.sure(E_r)) { "Family may not finish" } else { done(fl4) } }
+									else { E_r.kit.run(E_r, fl4, succ(nx4), Eval.ret(rh, stack), k) }
 								})
 							}
 						}
@@ -326,9 +392,15 @@ raw {
 	let sens_asm := {payload, g, backing, E} => {
 		let (r_v, Nat_v, _add) := unpack_v3(payload)
 		let r := Val.conc_val(r_v)
-		let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
-		if (backing != "None") { E0 }
+		if (backing != "None") {
+			let rp := E.kit.deep_res(E, payload)
+			let rc := E.kit.deep_res(E, backing.snd)
+			let chk_r := sens_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			if (is_fork(chk_r) && chk_r.fst == "Fault") { prune_ev(E) }
+			else { assume_of_v(fn_t_v(Nat_v, Nat_v))(g, pair("Some", rc), E) }
+		}
 		else {
+			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
 			Eval.wrap_tag({prev_tag} => {self, t0, v} =>
 				if (self.kit.res(self, v) == g && is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
 					let (t_r, t_nat) := t0.snd
@@ -388,12 +460,14 @@ raw {
 		},
 		{payload, p, c_v, E} => {
 			let (Nat_v, domain, codomain) := unpack_v3(payload)
-			if (Val.is_fork(c_v)) {
-				let (cf, cs) := unpack_v2(c_v)
-				let h1 := E.kit.fresh(pair("cbnd", c_v))
-				let h2 := E.kit.fresh(pair("cfn", c_v))
+			let rc := E.kit.deep_res(E, c_v)
+			if (Val.is_fork(rc)) {
+				let (cf, cs) := unpack_v2(rc)
+				let h1 := E.kit.fresh(pair("cbnd", p))
+				let h2 := E.kit.fresh(pair("cfn", p))
 				let E1 := assume_of_v(fn_t_v(domain, Nat_v))(h1, pair("Some", cf), with_subst(p, Val.fork(h1, h2), E))
-				assume_of_v(bounded_t_v(domain, codomain, h1))(h2, pair("Some", cs), E1)
+				if (is_pruned(E1)) { E1 }
+				else { assume_of_v(bounded_t_v(domain, codomain, cf))(h2, pair("Some", cs), E1) }
 			}
 			else { prune_ev(E) }
 		})

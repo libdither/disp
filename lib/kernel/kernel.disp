@@ -61,8 +61,11 @@ raw {
 		let E0 := E_refute_base(16)
 		let h := Val.unk("target")
 		let E1 := assume_of(A)(h, pair("Some", Val.conc(x)), E0)
-		let r := Eval.run(E1, steps, 0, Machine.start(Val.conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
-		if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
+		if (is_pruned(E1)) { nothing }
+		else {
+			let r := Eval.run(E1, steps, 0, Machine.start(Val.conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
+			if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
+		}
 	}
 
 	rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {

@@ -149,8 +149,9 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (tag_v, supers_v, lvl_v, allow_v) := unpack_v4(payload)
-			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), c_v)(mk_check_base(drive_type), refute_pred_fuel, 0, {_E, fl, _nx, _r} => done(fl)))
-			if (ok) { with_subst(u, c_v, E) } else { prune_ev(E) }
+			let rc := E.kit.deep_res(E, c_v)
+			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), rc)(mk_check_base(drive_type), refute_pred_fuel, 0, {_E, fl, _nx, _r} => done(fl)))
+			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	sub_univ_chk_id := sub_univ_chk
 	sub_universe_t : {tag : Tree, supers : List(Tree), lvl : Nat, allow_fn : Tree} -> TypeVal :=>
@@ -182,20 +183,27 @@ raw {
 		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
 		Chk.val(B_v, body)
 	})
-	let forall_in_asm := {payload, g, _backing, E} => {
-		let (U_v, F_v) := unpack_v2(payload)
-		on_call(g, {self, fuel, next, x, stack, k, _prev} =>
-			check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
-				let r := self.kit.fresh(pair("inst", pair(g, nx1)))
-				let ux_v := Eval.unbox_val(Eval.unbox(self), x)
-				let finish := {E_s, fl2, nx2, B_v} => {
-					let E1 := assume_of_v(B_v)(r, "None", E_s)
-					E1.kit.run(E1, fl2, nx2, Eval.ret(r, stack), k)
-				}
-				if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
-				else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
-			}), E)
-	}
+	let forall_in_asm := define_asm(
+		{payload, g, E} => {
+			let (U_v, F_v) := unpack_v2(payload)
+			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
+				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
+					let r := self.kit.fresh(pair("inst", pair(g, nx1)))
+					let ux_v := Eval.unbox_val(Eval.unbox(self), x)
+					let finish := {E_s, fl2, nx2, B_v} => {
+						let E1 := assume_of_v(B_v)(r, "None", E_s)
+						E1.kit.run(E1, fl2, nx2, Eval.ret(r, stack), k)
+					}
+					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
+					else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
+				}), E)
+		},
+		{payload, g, c_v, E} => {
+			let rp := E.kit.deep_res(E, payload)
+			let rc := E.kit.deep_res(E, c_v)
+			let ok := is_yes(forall_in_chk(rp, mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
+		})
 	forall_in_chk_id := forall_in_chk
 	forall_in : {U : TypeVal, F : Tree} -> TypeVal :=>
 		mk_type_v_at(type_level(U), pair(U, F), forall_in_chk, forall_in_asm)

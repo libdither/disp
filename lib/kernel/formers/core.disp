@@ -17,7 +17,7 @@ raw {
 	/// Top type: every value passes; abstract handles gain no extra operations
 	AnyT : Type_0 := mk_type(
 		{E, fuel, next, v, k} => k(E, fuel, next, v),
-		{_u, _backing, E} => E)
+		{u, backing, E} => if (backing == "None") { E } else { with_subst(u, backing.snd, E) })
 
 	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
 	EmptyT : Type_0 := mk_type(
@@ -32,7 +32,8 @@ raw {
 	/// Predicate-defined data type `data_t(pred)`
 	/// Intro: run `pred(v) == true` (with a concrete fast path) | Elim: derive covering cases on triage
 	let data_chk := {pred_v, E, fuel, next, v, k} => {
-		let rv := E.kit.deep_res(E, v)
+		let rv0 := E.kit.deep_res(E, v)
+		let rv := if (is_leaf(Eval.ext(E))) { rv0 } else { Eval.unbox_val(Eval.unbox(E), rv0) }
 		let fast :=
 			if (Val.is_conc(pred_v) && Val.is_conc(rv)) {
 				let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), fast_data_fuel)
@@ -49,12 +50,15 @@ raw {
 	}
 	let data_asm := define_asm(
 		{pred_v, u, E} => with_data(pred_v, u, E),
-		{pred_v, u, c_v, E} =>
-			if (Val.is_conc(pred_v) && Val.is_conc(c_v)) {
-				let r := try_call(Val.conc_val(pred_v), Val.conc_val(c_v), refute_pred_fuel)
-				if (is_found(r) && r.snd == true) { with_subst(u, c_v, E) } else { prune_ev(E) }
+		{pred_v, u, c_v, E} => {
+			let rp := E.kit.deep_res(E, pred_v)
+			let rc := E.kit.deep_res(E, c_v)
+			if (Val.is_conc(rp) && Val.is_conc(rc)) {
+				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
 			}
-			else { prune_ev(E) })
+			else { prune_ev(E) }
+		})
 	data_chk_id := data_chk
 	data_t : {p : Tree} -> Type_0 :=> mk_type_v(p, data_chk, data_asm)
 
@@ -78,9 +82,11 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (domain, pred) := unpack_v2(payload)
-			if (Val.is_conc(pred) && Val.is_conc(c_v)) {
-				let r := try_call(Val.conc_val(pred), Val.conc_val(c_v), refute_pred_fuel)
-				if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
+			let rp := E.kit.deep_res(E, pred)
+			let rc := E.kit.deep_res(E, c_v)
+			if (Val.is_conc(rp) && Val.is_conc(rc)) {
+				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 			}
 			else { prune_ev(E) }
 		})
@@ -106,7 +112,9 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (domain, target) := unpack_v2(payload)
-			if (c_v == target) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
+			let rc := E.kit.deep_res(E, c_v)
+			let rt := E.kit.deep_res(E, target)
+			if (rc == rt || E.eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 		})
 	the_chk_id := the_chk
 	the_t : {A : TypeVal, target : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
@@ -128,7 +136,7 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
-			if (Val.is_leaf(c_v) && lhs == rhs) { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
+			if (Val.is_leaf(E.kit.deep_res(E, c_v)) && E.eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
 		})
 	eq_chk_id := eq_chk
 	eq_t : {a : Tree, b : Tree} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
@@ -155,14 +163,19 @@ raw {
 		},
 		{payload, p, c_v, E} => {
 			let (domain, codomain) := unpack_v2(payload)
-			if (Val.is_fork(c_v) && Val.is_conc(codomain) && Val.is_conc(Val.left(c_v))) {
-				let (cf_v, cs_v) := unpack_v2(c_v)
-				let rB := try_call(Val.conc_val(codomain), Val.conc_val(cf_v), refute_pred_fuel)
-				if (is_found(rB)) {
-					let h1 := E.kit.fresh(pair("sf", c_v))
-					let h2 := E.kit.fresh(pair("ss", c_v))
-					let E1 := assume_of_v(domain)(h1, pair("Some", cf_v), with_subst(p, Val.fork(h1, h2), E))
-					assume_of_v(Val.conc(rB.snd))(h2, pair("Some", cs_v), E1)
+			let rc := E.kit.deep_res(E, c_v)
+			let rcod := E.kit.deep_res(E, codomain)
+			if (Val.is_fork(rc)) {
+				let (cf_v, cs_v) := unpack_v2(rc)
+				let h1 := E.kit.fresh(pair("sf", p))
+				let h2 := E.kit.fresh(pair("ss", p))
+				let E1 := assume_of_v(domain)(h1, pair("Some", cf_v), with_subst(p, Val.fork(h1, h2), E))
+				if (is_pruned(E1)) { E1 }
+				else if (Val.k_shaped(rcod)) { assume_of_v(Val.right(rcod))(h2, pair("Some", cs_v), E1) }
+				else if (Val.is_conc(rcod) && Val.is_conc(cf_v)) {
+					let rB := try_call(Val.conc_val(rcod), Val.conc_val(cf_v), refute_pred_fuel)
+					if (is_found(rB)) { assume_of_v(Val.conc(rB.snd))(h2, pair("Some", cs_v), E1) }
+					else { prune_ev(E) }
 				}
 				else { prune_ev(E) }
 			}
@@ -257,7 +270,8 @@ raw {
 							E_call.kit.run(E_call, fl2, nx2, Machine.start(backing.snd, x), {E3, fl3, nx3, raw_r} => {
 								let rh := E3.kit.fresh(pair("ret", nx3))
 								let E4 := assume_of_v(B_v)(rh, pair("Some", raw_r), Eval.set_cap(E3, saved_cap))
-								E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k)
+								if (is_pruned(E4)) { if (Eval.sure(E4)) { "Family may not finish" } else { done(fl3) } }
+								else { E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k) }
 							})
 						})
 				let E1 :=
