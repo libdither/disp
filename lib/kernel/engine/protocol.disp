@@ -33,22 +33,34 @@ raw {
 		if (is_fork(label) && label.fst == "Call") { let (cf, cx) := label.snd; Val.call(cf, cx) }
 		else { Val.unk(label) }
 
-	pred_check : {drv : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
-		let rv := E.kit.deep_res(E, v)
-		let fast :=
-			if (Val.is_conc(T_v) && Val.is_conc(rv) && not(raw_occurs(drv, Val.conc_val(T_v)))) {
-				let r1 := try_call(Val.conc_val(T_v), Val.conc_val(rv), fast_data_fuel)
-				if (is_found(r1)) { r1 } else { try_call(Val.conc_val(T_v), Val.conc_val(rv), fuel.dbl.dbl) }
-			}
-			else { nothing }
-		if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
+	pred_check : {drv : Tree, drv_stem : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
+		let T_u0 := Eval.unbox_val(Eval.unbox(E), T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drv_stem) && Val.k_shaped(Val.right(T_u))) {
+			E.kit.as_type(T_u).fst(E, fuel, next, v, k)
+		}
 		else {
-			E.kit.run(E, fuel, next, Machine.start(T_v, v), {E1, fl, nx, ans} =>
-				if (ans == Val.true) { k(E1, fl, nx, v) } else { pair("Fault", Val.to_raw(E1.kit.deep_res(E1, v))) })
+			let rv := E.kit.deep_res(E, v)
+			let fast :=
+				if (Val.is_conc(T_v) && Val.is_conc(rv) && not(raw_occurs(drv, Val.conc_val(T_v)))) {
+					let r1 := try_call(Val.conc_val(T_v), Val.conc_val(rv), fast_data_fuel)
+					if (is_found(r1)) { r1 } else { try_call(Val.conc_val(T_v), Val.conc_val(rv), fuel.dbl.dbl) }
+				}
+				else { nothing }
+			if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
+			else {
+				E.kit.run(E, fuel, next, Machine.start(T_v, v), {E1, fl, nx, ans} =>
+					if (ans == Val.true) { k(E1, fl, nx, v) } else { pair("Fault", Val.to_raw(E1.kit.deep_res(E1, v))) })
+			}
 		}
 	}
-	pred_assume : {drv : Tree, T_v : Tree} -> Tree :=> {u, backing, E} =>
-		if (backing == "None") {
+	pred_assume : {drv : Tree, drv_stem : Tree, T_v : Tree} -> Tree :=> {u, backing, E} => {
+		let T_u0 := Eval.unbox_val(Eval.unbox(E), T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drv_stem) && Val.k_shaped(Val.right(T_u))) {
+			E.kit.as_type(T_u).snd(u, backing, E)
+		}
+		else if (backing == "None") {
 			if (Val.is_conc(T_v) && raw_occurs(drv, Val.conc_val(T_v))) { with_fact(T_v, u, Val.true, E) }
 			else {
 				let cs := E.kit.cases(T_v, u)
@@ -65,6 +77,7 @@ raw {
 			}
 			else { prune_ev(E) }
 		}
+	}
 
 	mk_type_v_with : {drv_stem : Tree} -> Tree :=> {lvl, data, chk_fn, asm_fn} =>
 		t(drv_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
@@ -78,9 +91,9 @@ raw {
 				let fns := Val.conc_val(fns_v)
 				pair(fns.fst(d_v), fns.snd(d_v))
 			}
-			else { pair(pred_check(drv, T_v), pred_assume(drv, T_v)) }
+			else { pair(pred_check(drv, drv_stem, T_v), pred_assume(drv, drv_stem, T_v)) }
 		}
-		else { pair(pred_check(drv, T_v), pred_assume(drv, T_v)) }
+		else { pair(pred_check(drv, drv_stem, T_v), pred_assume(drv, drv_stem, T_v)) }
 
 	base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
 
@@ -114,24 +127,30 @@ raw {
 	check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
 		let u := Val.unk(pair("arg", next))
 		let E1 := Eval.add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
-		let run_body := {E_b} => body(E_b, fuel, succ(next), u, "None", k)
+		let has_ext := not(is_leaf(Eval.ext(E)))
+		let k_in :=
+			if (has_ext) { {E2, fl2, nx2, _r} => k(Eval.set_ext(E, Eval.ext(E2)), fl2, nx2, f_v) }
+			else { {_E2, fl2, _nx2, _r} => done(fl2) }
+		let run_body := {E_b} => body(E_b, fuel, succ(next), u, "None", k_in)
 		let guarded := {mode} => run_body(with_rec(f_v, rec_T.snd, u, mode, Eval.set_rec(E1, pair(f_v, [u]))))
-		if (is_fork(rec_T) && rec_T.fst == "Rec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
-			let r1 := guarded("LTR")
-			if (r1 == "Non-decreasing recursive call") { guarded("RTL") } else { r1 }
-		}
-		else {
-			let E2 :=
-				if (is_fork(rec_T) && rec_T.fst == "PartialRec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
-					with_rec(f_v, rec_T.snd, u, "Partial", Eval.set_rec(E1, "None"))
-				}
-				else if (is_fork(rec_T) && rec_T.fst == "Rec" && is_fork(Eval.rec_ctx(E1))) {
-					let ctx := Eval.rec_ctx(E1)
-					Eval.set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
-				}
-				else { Eval.set_rec(E1, "None") }
-			run_body(E2)
-		}
+		let res :=
+			if (is_fork(rec_T) && rec_T.fst == "Rec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
+				let r1 := guarded("LTR")
+				if (r1 == "Non-decreasing recursive call") { guarded("RTL") } else { r1 }
+			}
+			else {
+				let E2 :=
+					if (is_fork(rec_T) && rec_T.fst == "PartialRec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
+						with_rec(f_v, rec_T.snd, u, "Partial", Eval.set_rec(E1, "None"))
+					}
+					else if (is_fork(rec_T) && rec_T.fst == "Rec" && is_fork(Eval.rec_ctx(E1))) {
+						let ctx := Eval.rec_ctx(E1)
+						Eval.set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
+					}
+					else { Eval.set_rec(E1, "None") }
+				run_body(E2)
+			}
+		if (has_ext) { res } else { and_then(res, {fl_out} => k(E, fl_out, next, f_v)) }
 	}
 
 	mk_check_kit : {drv : Tree} -> Kit :=> mk_eval_kit(drv, true, Eval.run, check_quantify)
@@ -178,6 +197,8 @@ raw {
 	assume_of :: {T : Tree} -> Tree :=> assume_of_v(Val.conc(T))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
 		mk_type_val_with(drive_stem, data_v, chk_fn, asm_fn)
+	mk_type_val_at : {lvl : Nat, data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
 	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
 	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
 	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>

@@ -48,6 +48,8 @@ raw {
 	Sigma := sigma_t
 	Pair := pair_t
 	Eq := eq_t
+	Path := path_t
+	Equiv := equiv_t
 	The := the_t
 	Refine := refine_t
 	Quotient := quot_t
@@ -63,22 +65,34 @@ raw {
 	Data := data_t
 	ADT := adt_t
 	Record := {spec} =>
-		if (is_fork(spec) && spec.fst == "CheckedRecSchema") {
-			let (_, _, _, fields) := spec.snd
-			record_t(fields.map(pair_snd))
+		if (is_stem(spec)) {
+			let inner := stem_child(spec)
+			if (is_fork(inner) && inner.fst == "CheckedRecSchema") {
+				let (_, _, _, _, fields) := inner.snd
+				record_t(fields.map(pair_snd))
+			} else if (is_fork(inner) && inner.fst == "CheckedDepRecSchema") {
+				let (SigT, _, _, _, tele) := inner.snd
+				Record.dep_ty(SigT, tele)
+			} else { record_t(spec) }
 		} else {
 			record_t(spec)
 		}
 	Enum := {spec} =>
-		if (is_fork(spec) && spec.fst == "CheckedSumSchema") {
-			let (_, _, _, _, vs) := spec.snd
-			adt_t({_} => vs)
+		if (is_stem(spec)) {
+			let inner := stem_child(spec)
+			if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
+				let (_, _, _, _, vs) := inner.snd
+				adt_t({_} => vs)
+			} else { adt_t(spec) }
 		} else {
 			adt_t({self} => {
 				let s := spec(self)
-				if (is_fork(s) && s.fst == "CheckedSumSchema") {
-					let (_, _, _, _, vs) := s.snd
-					vs
+				if (is_stem(s)) {
+					let inner := stem_child(s)
+					if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
+						let (_, _, _, _, vs) := inner.snd
+						vs
+					} else { s }
 				} else { s }
 			})
 		}

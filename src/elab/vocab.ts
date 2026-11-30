@@ -22,6 +22,7 @@ export type SugarName =
   | "faced"         // '#'-marked record face field
   | "make_record" | "list_const" // record value literals + module tuples
   | "Record"        // module tuple typ former + record schema target
+  | "Sigma"         // dependent record schema spine target
   | "Type" | "Bool" // record/sum schema universe & predicate return type targets
   | "Telescope" | "proj_cell" | "derive_cell" // record type literals
   | "Coproduct" | "pair" // sum type literals
