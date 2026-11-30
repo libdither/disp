@@ -1,0 +1,142 @@
+// Indexed ADTs and GADTs built with `Enum.indexed`: length-indexed `Vec(A, n)` and typed `Expr(T)`.
+open use "../kernel/prelude.disp"
+
+// ================================================================ 1. Length-indexed Vec(A, n)
+
+export Enum.indexed("Vec",
+	{A, n, Self} =>
+		if (is_zero(n)) { < VNil > }
+		else { < VCons : [A, Self(A, nat_pred(n))] > },
+	{Vec} => [
+		Enum.ctor("VNil", 0, Implicit({A} => Vec(A, 0))),
+		Enum.ctor("VCons", 2, Implicit({A} => Implicit({n} => A -> Vec(A, n) -> Vec(A, succ(n)))))
+	])
+
+let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+impl Vec {
+	head : Implicit({A} => Implicit({n} => Vec(A, succ(n)) -> A)) := {v} =>
+		match v {
+			Vec.VCons(h, _tl) => h
+		}
+
+	tail : Implicit({A} => Implicit({n} => Vec(A, succ(n)) -> Vec(A, n))) := {v} =>
+		match v {
+			Vec.VCons(_h, tl) => tl
+		}
+
+	rec length : Implicit({A} => {n : Nat} -> Vec(A, n) -> Nat) := {n, v} =>
+		if (is_zero(n)) { 0 }
+		else {
+			match v {
+				Vec.VCons(_h, tl) => succ(Vec.length(nat_pred(n), tl))
+			}
+		}
+
+	rec map : Implicit({A} => Implicit({B} => {n : Nat} -> (A -> B) -> Vec(A, n) -> Vec(B, n))) := {n, f, v} =>
+		if (is_zero(n)) { Vec.VNil }
+		else {
+			match v {
+				Vec.VCons(h, tl) => Vec.VCons(f(h), Vec.map(nat_pred(n), f, tl))
+			}
+		}
+
+	rec append : Implicit({A} => {n : Nat, m : Nat} -> Vec(A, n) -> Vec(A, m) -> Vec(A, nat_add(n, m))) :=
+		{n, m, xs, ys} =>
+			if (is_zero(n)) { ys }
+			else {
+				match xs {
+					Vec.VCons(h, tl) => Vec.VCons(h, Vec.append(nat_pred(n), m, tl, ys))
+				}
+			}
+}
+
+v0 : Vec(Nat, 0) := Vec.VNil
+v1 : Vec(Nat, 1) := Vec.VCons(10, v0)
+v2 : Vec(Nat, 2) := Vec.VCons(20, v1)
+v3 : Vec(Nat, 3) := Vec.append(2, 1, v2, v1)
+v2_inc : Vec(Nat, 2) := Vec.map(2, succ, v2)
+
+test v0.is_v_nil = true
+test v0.is_v_cons = false
+test v2.is_v_cons = true
+test Vec.head(v1) = 10
+test Vec.head(v2) = 20
+test Vec.head(Vec.tail(v2)) = 10
+test Vec.length(0, v0) = 0
+test Vec.length(2, v2) = 2
+test Vec.head(v2_inc) = 21
+test Vec.head(Vec.tail(v2_inc)) = 11
+test Vec.length(3, v3) = 3
+test Vec.head(v3) = 20
+test Vec.head(Vec.tail(Vec.tail(v3))) = 10
+
+// ================================================================ 2. Typed GADT Expr(T)
+
+let id_equiv : {A : Type_0} -> Path(Type_0, A, A) :=>
+	pair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
+
+let coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
+
+export Enum.indexed("Expr",
+	{T, Self} => <
+		LitNat : [Nat, Path(Type_0, Nat, T)]
+		LitBool : [Bool, Path(Type_0, Bool, T)]
+		Add : [Self(Nat), Self(Nat), Path(Type_0, Nat, T)]
+		If : [Self(Bool), Self(T), Self(T)]
+	>,
+	{Expr} => [
+		Enum.gadt_ctor("LitNat", 1, id_equiv(Nat), Nat -> Expr(Nat)),
+		Enum.gadt_ctor("LitBool", 1, id_equiv(Bool), Bool -> Expr(Bool)),
+		Enum.gadt_ctor("Add", 2, id_equiv(Nat), Expr(Nat) -> Expr(Nat) -> Expr(Nat)),
+		Enum.ctor_fn(
+			"If",
+			3,
+			{_T, c, t1, t2} => pair("If", pair(c, pair(t1, t2))),
+			{T : Type_0} -> Expr(Bool) -> Expr(T) -> Expr(T) -> Expr(T))
+	])
+
+let rec eval_bool : {e : Expr(Bool)} -> Bool :=>
+	match e {
+		Expr.LitNat(n, pf) => coe(Nat, Bool, pf, n)
+		Expr.LitBool(b, pf) => coe(Bool, Bool, pf, b)
+		Expr.Add(_a, _b, pf) => coe(Nat, Bool, pf, 0)
+		Expr.If(c, t1, t2) => if (eval_bool(c)) { eval_bool(t1) } else { eval_bool(t2) }
+	}
+
+let rec eval_nat : {e : Expr(Nat)} -> Nat :=>
+	match e {
+		Expr.LitNat(n, pf) => coe(Nat, Nat, pf, n)
+		Expr.LitBool(b, pf) => coe(Bool, Nat, pf, b)
+		Expr.Add(a, b, pf) => coe(Nat, Nat, pf, (nat_add : Nat -> Nat -> Nat)(eval_nat(a), eval_nat(b)))
+		Expr.If(c, t1, t2) => if ((eval_bool : Expr(Bool) -> Bool)(c)) { eval_nat(t1) } else { eval_nat(t2) }
+	}
+
+impl Expr {
+	eval : {T : Type_0} -> Expr(T) -> T :=>
+		fix({go, e} =>
+			match e {
+				Expr.LitNat(n, pf) => coe(Nat, T, pf, n)
+				Expr.LitBool(b, pf) => coe(Bool, T, pf, b)
+				Expr.Add(a, b, pf) => {
+					let sum := (nat_add : Nat -> Nat -> Nat)((eval_nat : Expr(Nat) -> Nat)(a), (eval_nat : Expr(Nat) -> Nat)(b))
+					coe(Nat, T, pf, sum)
+				}
+				Expr.If(c, t1, t2) => if ((eval_bool : Expr(Bool) -> Bool)(c)) { go(t1) } else { go(t2) }
+			})
+}
+
+e_sum : Expr(Nat) := Expr.Add(Expr.LitNat(2), Expr.LitNat(3))
+e_if_nat : Expr(Nat) := Expr.If(Nat, Expr.LitBool(false), Expr.LitNat(10), Expr.Add(Expr.LitNat(4), Expr.LitNat(5)))
+e_if_bool : Expr(Bool) := Expr.If(Bool, Expr.LitBool(true), Expr.LitBool(false), Expr.LitBool(true))
+
+test Expr.LitNat(7).is_lit_nat = true
+test Expr.LitBool(true).is_lit_bool = true
+test e_sum.is_add = true
+test e_if_nat.is_if = true
+test Expr.eval(Nat, Expr.LitNat(7)) = 7
+test Expr.eval(Bool, Expr.LitBool(true)) = true
+test Expr.eval(Nat, e_sum) = 5
+test Expr.eval(Nat, e_if_nat) = 9
+test Expr.eval(Bool, e_if_bool) = false
