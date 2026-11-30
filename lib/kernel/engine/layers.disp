@@ -15,7 +15,7 @@ raw {
 
 	prune_ev : {E : Eval} -> Eval :=> {
 		let p := {self, fl, _nx, _f, _x, _st, _kk} => if (Eval.sure(self)) { "Family may not finish" } else { done(fl) }
-		ev(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, E.has_tag)
+		Eval.new(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, E.has_tag)
 	}
 
 	// ================================================================ EVALUATOR MAPS (Eval -> Eval)
@@ -236,7 +236,7 @@ raw {
 	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
 		let prev_s := or_base(E.on_s, E.kit.base_s)
 		let prev_tag := E.has_tag
-		let armed := ev(
+		let armed := Eval.new(
 			{self, fuel, next, f, x, stack, k} =>
 				if (f == subj && not(Eval.sure(self))) {
 					let rx := Eval.deep_resolve(self, x)
@@ -271,7 +271,7 @@ raw {
 			{self, t0, v} =>
 				if (Eval.res_val(self, v) == subj && (if (mode == "Partial") { t0 == pair("PartialRec", T_v) } else { t0 == pair("TotalRecArmed", T_v) })) { true }
 				else { prev_tag(self, t0, v) })
-		ev(
+		Eval.new(
 			{self, fuel, next, f, x, stack, k} =>
 				if (f == subj) {
 					let (fl, fb) := unpack_v2(f)
