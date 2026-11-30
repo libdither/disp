@@ -5,7 +5,7 @@
 open use "std.disp"
 open use "verdict.disp"
 open use "machine.disp"
-let SMod := use raw "core/stream.disp" {}
+open use raw "core/stream.disp" {}
 
 // ---------------------------------------------------------------- exact dependent types
 Step : Type -> Type -> Type := {R, X} => Sigma(Tree, {tag} => if (tag == "Finished") { R } else { X })
@@ -29,12 +29,12 @@ let RecType := {F} => {
 CoalgOf := {St, F} => RecType({C} => Pair((St -> C) -> F(St) -> F(C), Pair(St -> F(St), St)))
 ItemsOf := {St, V} => CoalgOf(St, {X} => ItemStep(V, X))
 
-let until_item_map := SMod.c_until(SMod.stream_new(test, t), test).fst
-let until_bound_map := SMod.c_until(SMod.s_new(test, t), test).fst
+let until_item_map := Coalg.until(Stream.new(test, t), test).fst
+let until_bound_map := Coalg.until(Items.new(test, t), test).fst
 
-EmitCoalg := {St, T} => Pair(The(Tree, SMod.emit_map), Pair(St -> Emit(T, St), St))
-TaskCoalg := {St, R} => Pair(The(Tree, SMod.halt_map), Pair(St -> Step(R, St), St))
-ItemCoalg := {St, V} => Pair(The(Tree, SMod.item_map), Pair(St -> ItemStep(V, St), St))
+EmitCoalg := {St, T} => Pair(The(Tree, Emit.map), Pair(St -> Emit(T, St), St))
+TaskCoalg := {St, R} => Pair(The(Tree, Step.halt_map), Pair(St -> Step(R, St), St))
+ItemCoalg := {St, V} => Pair(The(Tree, Items.item_map), Pair(St -> ItemStep(V, St), St))
 UntilItemCoalg := {St, V} => Pair(The(Tree, until_item_map), Pair(St -> ItemStep(V, St), St))
 UntilBoundCoalg := {St, V} => Pair(The(Tree, until_bound_map), Pair(St -> Step(Unit, ItemStep(V, St)), St))
 AnyItemCoalg := {St, V} => Pair(Tree, Pair(St -> ItemStep(V, St), St))
@@ -55,123 +55,143 @@ let m_adv_as := as(Machine -> Nat -> Machine, Machine.advance)
 let length_as := as(List(Tree) -> Nat, length)
 let append_t_as := as(List(Tree) -> List(Tree) -> List(Tree), append)
 let append_it_as := as(List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)) -> List(ItemCoalg(Tree, Tree)), append)
-let is_spent_as := as(Ending -> Bool, SMod.is_spent)
-let c_out_src_as := as(ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> ItemStep(ItemCoalg(Tree, Tree), ItemCoalg(Tree, ItemCoalg(Tree, Tree))), SMod.c_out)
-let s_yielded_as := as(ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree), SMod.s_yielded)
+let is_spent_as := as(Ending -> Bool, Ending.is_spent)
+let c_out_src_as := as(ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> ItemStep(ItemCoalg(Tree, Tree), ItemCoalg(Tree, ItemCoalg(Tree, Tree))), Coalg.out)
+let s_yielded_as := as(ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(Pair(List(Tree), List(Tree)), Tree), Items.yielded)
+
+let core_stream_new := Stream.new
+let core_emit_new := Emit.new
+let core_emit_item := Emit.item
+let core_emit_next := Emit.next
+let core_coalg_hoist := Coalg.hoist
+let core_coalg_until := Coalg.until
+let core_coalg_after := Coalg.after
+let core_halt_map := Step.halt_map
+let core_finished := Step.Finished
+let core_running := Step.Running
+let core_keep_going := Step.keep_going
+let core_yield := Poll.Yield
+let core_skip := Poll.Skip
+let core_exhausted := Ending.exhausted
+let core_spent := Ending.spent
+let core_spent_on := Ending.spent_on
+let core_items_new := Items.new
+let core_items_from_list := Items.from_list
+let core_stopping_new := Stopping.new
 
 // ---------------------------------------------------------------- 1. Step, Emit, Poll, Ending
-Finished : Implicit({R} => Implicit({X} => R -> Step(R, X))) := SMod.finished
-Running : Implicit({R} => Implicit({X} => X -> Step(R, X))) := SMod.running
-Step.is_finished : Implicit({R} => Implicit({X} => Step(R, X) -> Bool)) := SMod.is_finished
-Step.unwrap_result : Implicit({R} => FinishedStep(R) -> R) := SMod.finished_result
-Step.unwrap_next : Implicit({X} => RunningStep(X) -> X) := SMod.running_next
+Finished : Implicit({R} => Implicit({X} => R -> Step(R, X))) := core_finished
+Running : Implicit({R} => Implicit({X} => X -> Step(R, X))) := core_running
+Step.is_finished : Implicit({R} => Implicit({X} => Step(R, X) -> Bool)) := Step.is_finished
+Step.unwrap_result : Implicit({R} => FinishedStep(R) -> R) := Step.unwrap_result
+Step.unwrap_next : Implicit({X} => RunningStep(X) -> X) := Step.unwrap_next
 Step.result : Implicit({R} => Implicit({X} => Step(R, X) -> Option(R))) := {s} => if (s.fst == "Finished") { Some(s.snd) } else { None }
 Step.next : Implicit({R} => Implicit({X} => Step(R, X) -> Option(X))) := {s} => if (s.fst == "Finished") { None } else { Some(s.snd) }
-Step.map : Implicit({R} => Implicit({X} => Implicit({Y} => Step(R, X) -> (X -> Y) -> Step(R, Y)))) := {s, f} => SMod.halt_map(f, s)
-Step.keep_going : Implicit({R} => Step(R, Unit)) := SMod.keep_going
+Step.map : Implicit({R} => Implicit({X} => Implicit({Y} => Step(R, X) -> (X -> Y) -> Step(R, Y)))) := {s, f} => core_halt_map(f, s)
+Step.keep_going : Implicit({R} => Step(R, Unit)) := core_keep_going
 
-Emit.new : Implicit({T} => Implicit({X} => T -> X -> Emit(T, X))) := SMod.emit
-Emit.item : Implicit({T} => Implicit({X} => Emit(T, X) -> T)) := SMod.emitted
-Emit.next : Implicit({T} => Implicit({X} => Emit(T, X) -> X)) := SMod.emit_next
-Emit.map : Implicit({T} => Implicit({X} => Implicit({Y} => Emit(T, X) -> (X -> Y) -> Emit(T, Y)))) := {e, f} => SMod.emit_map(f, e)
-Emit.map_item : Implicit({T} => Implicit({U} => Implicit({X} => Emit(T, X) -> (T -> U) -> Emit(U, X)))) := {e, f} => SMod.emit_item_map(f, e)
+Emit.new : Implicit({T} => Implicit({X} => T -> X -> Emit(T, X))) := core_emit_new
+Emit.item : Implicit({T} => Implicit({X} => Emit(T, X) -> T)) := core_emit_item
+Emit.next : Implicit({T} => Implicit({X} => Emit(T, X) -> X)) := core_emit_next
+Emit.map : Implicit({T} => Implicit({X} => Implicit({Y} => Emit(T, X) -> (X -> Y) -> Emit(T, Y)))) := {e, f} => Emit.map(f, e)
+Emit.map_item : Implicit({T} => Implicit({U} => Implicit({X} => Emit(T, X) -> (T -> U) -> Emit(U, X)))) := {e, f} => Emit.map_item(f, e)
 
-Yield : Implicit({V} => V -> Poll(V)) := SMod.yield
-Skip : Implicit({V} => Poll(V)) := SMod.skip
-Poll.is_yield : Implicit({V} => Poll(V) -> Bool) := SMod.is_yield
+Yield : Implicit({V} => V -> Poll(V)) := core_yield
+Skip : Implicit({V} => Poll(V)) := core_skip
+Poll.is_yield : Implicit({V} => Poll(V) -> Bool) := Poll.is_yield
 Poll.is_skip : Implicit({V} => Poll(V) -> Bool) := {p} => p.fst != "Yield"
-Poll.unwrap : Implicit({V} => YieldPoll(V) -> V) := SMod.yielded_item
+Poll.unwrap : Implicit({V} => YieldPoll(V) -> V) := Poll.unwrap
 Poll.value : Implicit({V} => Poll(V) -> Option(V)) := {p} => if (p.fst == "Yield") { Some(p.snd) } else { None }
-Poll.map : Implicit({V} => Implicit({W} => Poll(V) -> (V -> W) -> Poll(W))) := {p, f} => SMod.option_map(f, p)
-Poll.filter : Implicit({V} => Poll(V) -> (V -> Bool) -> Poll(V)) := {p, pred} => SMod.option_filter(pred, p)
+Poll.map : Implicit({V} => Implicit({W} => Poll(V) -> (V -> W) -> Poll(W))) := {p, f} => Poll.map(f, p)
+Poll.filter : Implicit({V} => Poll(V) -> (V -> Bool) -> Poll(V)) := {p, pred} => Poll.filter(pred, p)
 
-Exhausted : Ending := SMod.exhausted
-Spent : Ending := SMod.spent
-SpentOn : Tree -> Ending := SMod.spent_on
-Ending.is_exhausted : Ending -> Bool := SMod.is_exhausted
-Ending.is_spent : Ending -> Bool := SMod.is_spent
-Ending.to_verdict : Ending -> Verdict := SMod.ending_verdict
+Exhausted : Ending := core_exhausted
+Spent : Ending := core_spent
+SpentOn : Tree -> Ending := core_spent_on
+Ending.is_exhausted : Ending -> Bool := Ending.is_exhausted
+Ending.is_spent : Ending -> Bool := Ending.is_spent
+Ending.to_verdict : Ending -> Verdict := Ending.to_verdict
 
 // ---------------------------------------------------------------- 2. Coalgebra core
-Coalg.new : Implicit({St} => Implicit({V} => ((St -> ItemsOf(St, V)) -> ItemStep(V, St) -> ItemStep(V, ItemsOf(St, V))) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := SMod.c_new
-Coalg.fmap : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> (St -> ItemsOf(St, V)) -> ItemStep(V, St) -> ItemStep(V, ItemsOf(St, V)))) := SMod.c_fmap
-Coalg.stepper : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemStep(V, St))) := SMod.c_stepper
-Coalg.state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St)) := SMod.c_state
-Coalg.with_state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemsOf(St, V))) := SMod.c_with
-Coalg.out : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> ItemStep(V, ItemsOf(St, V)))) := SMod.c_out
-Coalg.hoist : Implicit({St} => Implicit({V} => Implicit({W} => ((St -> ItemsOf(St, W)) -> ItemStep(W, St) -> ItemStep(W, ItemsOf(St, W))) -> (ItemStep(V, St) -> ItemStep(W, St)) -> ItemsOf(St, V) -> ItemsOf(St, W)))) := SMod.c_hoist
-Coalg.until : Implicit({St} => Implicit({T} => Implicit({R} => EmitCoalg(St, T) -> (St -> Step(R, Unit)) -> CoalgOf(St, {X} => Step(R, Emit(T, X)))))) := SMod.c_until
-Coalg.after : Implicit({St} => Implicit({T} => Implicit({R} => EmitCoalg(St, T) -> (Emit(T, St) -> Step(R, Unit)) -> CoalgOf(St, {X} => Step(R, Emit(T, X)))))) := SMod.c_after
-Coalg.fold : Implicit({St} => Implicit({V} => Implicit({A} => PartialFn(PartialFn(ItemsOf(St, V), A) -> ItemStep(V, ItemsOf(St, V)) -> A, PartialFn(ItemsOf(St, V), A))))) := SMod.c_fold
+Coalg.new : Implicit({St} => Implicit({V} => ((St -> ItemsOf(St, V)) -> ItemStep(V, St) -> ItemStep(V, ItemsOf(St, V))) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := Coalg.new
+Coalg.fmap : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> (St -> ItemsOf(St, V)) -> ItemStep(V, St) -> ItemStep(V, ItemsOf(St, V)))) := Coalg.fmap
+Coalg.stepper : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemStep(V, St))) := Coalg.stepper
+Coalg.state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St)) := Coalg.state
+Coalg.with_state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemsOf(St, V))) := Coalg.with_state
+Coalg.out : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> ItemStep(V, ItemsOf(St, V)))) := Coalg.out
+Coalg.hoist : Implicit({St} => Implicit({V} => Implicit({W} => ((St -> ItemsOf(St, W)) -> ItemStep(W, St) -> ItemStep(W, ItemsOf(St, W))) -> (ItemStep(V, St) -> ItemStep(W, St)) -> ItemsOf(St, V) -> ItemsOf(St, W)))) := core_coalg_hoist
+Coalg.until : Implicit({St} => Implicit({T} => Implicit({R} => EmitCoalg(St, T) -> (St -> Step(R, Unit)) -> CoalgOf(St, {X} => Step(R, Emit(T, X)))))) := core_coalg_until
+Coalg.after : Implicit({St} => Implicit({T} => Implicit({R} => EmitCoalg(St, T) -> (Emit(T, St) -> Step(R, Unit)) -> CoalgOf(St, {X} => Step(R, Emit(T, X)))))) := core_coalg_after
+Coalg.fold : Implicit({St} => Implicit({V} => Implicit({A} => PartialFn(PartialFn(ItemsOf(St, V), A) -> ItemStep(V, ItemsOf(St, V)) -> A, PartialFn(ItemsOf(St, V), A))))) := Coalg.fold
 
 // ---------------------------------------------------------------- 3. Stream / Task / Items
-Stream.new : Implicit({St} => Implicit({T} => (St -> Emit(T, St)) -> St -> EmitCoalg(St, T))) := SMod.stream_new
-Stream.nats : EmitCoalg(Nat, Nat) := SMod.nats
-Stream.as_items : Implicit({St} => Implicit({V} => EmitCoalg(St, V) -> ItemCoalg(St, V))) := SMod.as_items
+Stream.new : Implicit({St} => Implicit({T} => (St -> Emit(T, St)) -> St -> EmitCoalg(St, T))) := core_stream_new
+Stream.nats : EmitCoalg(Nat, Nat) := Stream.nats
+Stream.as_items : Implicit({St} => Implicit({V} => EmitCoalg(St, V) -> ItemCoalg(St, V))) := Stream.as_items
 Stream.trace : Machine -> Nat -> EmitCoalg(Machine, Machine) := {machine, quantum} =>
-	SMod.stream_new({paused} => { let adv := m_adv_as(paused, quantum); SMod.emit(adv, adv) }, machine)
+	core_stream_new({paused} => { let adv := m_adv_as(paused, quantum); core_emit_new(adv, adv) }, machine)
 
-Task.new : Implicit({St} => Implicit({R} => (St -> Step(R, St)) -> St -> TaskCoalg(St, R))) := SMod.task_new
+Task.new : Implicit({St} => Implicit({R} => (St -> Step(R, St)) -> St -> TaskCoalg(St, R))) := Task.new
 Task.of_call : Tree -> Tree -> Nat -> TaskCoalg(Machine, Tree) := {f, x, quantum} =>
-	SMod.c_hoist(SMod.halt_map, SMod.halt_map(SMod.emit_next),
-		SMod.c_after(Stream.trace(m_start_as(f, x), quantum), {emission} =>
-			if (m_fin_as(SMod.emitted(emission))) { SMod.finished(m_res_as(SMod.emitted(emission))) } else { SMod.keep_going }))
-Task.pure : Implicit({R} => R -> TaskCoalg(R, R)) := SMod.task_return
-Task.and_then : Implicit({S1} => Implicit({S2} => Implicit({R} => Implicit({S} => TaskCoalg(S1, R) -> (R -> TaskCoalg(S2, S)) -> TaskCoalg(PhaseOf(TaskCoalg(S1, R), TaskCoalg(S2, S)), S))))) := SMod.task_then
-Task.answers : Implicit({St} => Implicit({R} => TaskCoalg(St, R) -> UntilItemCoalg(Step(Unit, TaskCoalg(St, R)), R))) := SMod.answers
+	core_coalg_hoist(core_halt_map, core_halt_map(core_emit_next),
+		core_coalg_after(Stream.trace(m_start_as(f, x), quantum), {emission} =>
+			if (m_fin_as(core_emit_item(emission))) { core_finished(m_res_as(core_emit_item(emission))) } else { core_keep_going }))
+Task.pure : Implicit({R} => R -> TaskCoalg(R, R)) := Task.pure
+Task.and_then : Implicit({S1} => Implicit({S2} => Implicit({R} => Implicit({S} => TaskCoalg(S1, R) -> (R -> TaskCoalg(S2, S)) -> TaskCoalg(PhaseOf(TaskCoalg(S1, R), TaskCoalg(S2, S)), S))))) := Task.and_then
+Task.answers : Implicit({St} => Implicit({R} => TaskCoalg(St, R) -> UntilItemCoalg(Step(Unit, TaskCoalg(St, R)), R))) := Task.answers
 
-Items.new : Implicit({St} => Implicit({V} => (St -> ItemStep(V, St)) -> St -> ItemCoalg(St, V))) := SMod.s_new
-Items.from_list : Implicit({V} => List(V) -> UntilItemCoalg(List(V), V)) := SMod.s_from_list
-Items.map : Implicit({St} => Implicit({V} => Implicit({W} => AnyItemCoalg(St, V) -> (V -> W) -> ItemCoalg(St, W)))) := SMod.s_map
-Items.filter : Implicit({St} => Implicit({V} => AnyItemCoalg(St, V) -> (V -> Bool) -> ItemCoalg(St, V))) := SMod.s_filter
-Items.bounded : Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> Nat -> ItemCoalg(Budget(St), V))) := SMod.bounded
-Items.take : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(Nat, TakenOf(St, V))))) := SMod.s_take
-Items.all : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(V -> Bool, Bool)))) := SMod.s_all
-Items.ending : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), Ending))) := SMod.s_ending
-Items.upto : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(V -> Bool, List(V))))) := SMod.s_upto
-Items.collect : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), List(V)))) := SMod.s_list
-Items.verdict : Implicit({St} => PartialFn(ItemsOf(St, Tree), Verdict)) := SMod.verdict
-Items.yielded : Implicit({St} => ItemCoalg(St, Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(St, Tree)) := SMod.s_yielded
+Items.new : Implicit({St} => Implicit({V} => (St -> ItemStep(V, St)) -> St -> ItemCoalg(St, V))) := core_items_new
+Items.from_list : Implicit({V} => List(V) -> UntilItemCoalg(List(V), V)) := core_items_from_list
+Items.map : Implicit({St} => Implicit({V} => Implicit({W} => AnyItemCoalg(St, V) -> (V -> W) -> ItemCoalg(St, W)))) := Items.map
+Items.filter : Implicit({St} => Implicit({V} => AnyItemCoalg(St, V) -> (V -> Bool) -> ItemCoalg(St, V))) := Items.filter
+Items.bounded : Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> Nat -> ItemCoalg(Budget(St), V))) := Items.bounded
+Items.take : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(Nat, TakenOf(St, V))))) := Items.take
+Items.all : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(V -> Bool, Bool)))) := Items.all
+Items.ending : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), Ending))) := Items.ending
+Items.upto : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), PartialFn(V -> Bool, List(V))))) := Items.upto
+Items.collect : Implicit({St} => Implicit({V} => PartialFn(ItemsOf(St, V), List(V)))) := Items.collect
+Items.verdict : Implicit({St} => PartialFn(ItemsOf(St, Tree), Verdict)) := Items.verdict
+Items.yielded : Implicit({St} => ItemCoalg(St, Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(St, Tree)) := Items.yielded
 
 // ---------------------------------------------------------------- 4. Budget, Stopping, Taken, Round, Outcomes
-Stopping.new : Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> (St -> Nat) -> StoppingOf(St, V))) := SMod.stopping
-Stopping.measure : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> St -> Nat)) := SMod.stopping_measure
-Stopping.items : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> ItemCoalg(St, V))) := SMod.stopping_items
-Stopping.fuel : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> Nat)) := SMod.stopping_fuel
-Stopping.settle : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> ItemCoalg(Budget(St), V))) := SMod.settle
-Stopping.map : Implicit({St} => Implicit({V} => Implicit({W} => AnyStoppingOf(St, V) -> (V -> W) -> StoppingOf(St, W)))) := SMod.stopping_map
-Stopping.filter : Implicit({St} => Implicit({V} => AnyStoppingOf(St, V) -> (V -> Bool) -> StoppingOf(St, V))) := SMod.stopping_filter
+Stopping.new : Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> (St -> Nat) -> StoppingOf(St, V))) := core_stopping_new
+Stopping.measure : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> St -> Nat)) := Stopping.measure
+Stopping.items : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> ItemCoalg(St, V))) := Stopping.items
+Stopping.fuel : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> Nat)) := Stopping.fuel
+Stopping.settle : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> ItemCoalg(Budget(St), V))) := Stopping.settle
+Stopping.map : Implicit({St} => Implicit({V} => Implicit({W} => AnyStoppingOf(St, V) -> (V -> W) -> StoppingOf(St, W)))) := Stopping.map
+Stopping.filter : Implicit({St} => Implicit({V} => AnyStoppingOf(St, V) -> (V -> Bool) -> StoppingOf(St, V))) := Stopping.filter
 
-Taken.new : Implicit({St} => Implicit({V} => List(V) -> ItemsOf(St, V) -> TakenOf(St, V))) := SMod.taken
-Taken.items : Implicit({St} => Implicit({V} => TakenOf(St, V) -> List(V))) := SMod.s_items
-Taken.rest : Implicit({St} => Implicit({V} => TakenOf(St, V) -> ItemsOf(St, V))) := SMod.s_rest
+Taken.new : Implicit({St} => Implicit({V} => List(V) -> ItemsOf(St, V) -> TakenOf(St, V))) := Taken.new
+Taken.items : Implicit({St} => Implicit({V} => TakenOf(St, V) -> List(V))) := Taken.items
+Taken.rest : Implicit({St} => Implicit({V} => TakenOf(St, V) -> ItemsOf(St, V))) := Taken.rest
 
-Round.new : Implicit({St} => Implicit({V} => List(V) -> List(ItemsOf(St, V)) -> Bool -> RoundOf(St, V))) := SMod.round
-Round.found : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(V))) := SMod.round_found
-Round.survivors : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(ItemsOf(St, V)))) := SMod.round_survivors
-Round.dropped_spent : Implicit({St} => Implicit({V} => RoundOf(St, V) -> Bool)) := SMod.round_dropped_spent
-Round.advance_head : Implicit({St} => Implicit({V} => NonEmpty(ItemsOf(St, V)) -> RoundOf(St, V))) := SMod.advance_head
-Round.advance_all : Implicit({St} => Implicit({V} => List(ItemsOf(St, V)) -> RoundOf(St, V))) := SMod.advance_all
+Round.new : Implicit({St} => Implicit({V} => List(V) -> List(ItemsOf(St, V)) -> Bool -> RoundOf(St, V))) := Round.new
+Round.found : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(V))) := Round.found
+Round.survivors : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(ItemsOf(St, V)))) := Round.survivors
+Round.dropped_spent : Implicit({St} => Implicit({V} => RoundOf(St, V) -> Bool)) := Round.dropped_spent
+Round.advance_head : Implicit({St} => Implicit({V} => NonEmpty(ItemsOf(St, V)) -> RoundOf(St, V))) := Round.advance_head
+Round.advance_all : Implicit({St} => Implicit({V} => List(ItemsOf(St, V)) -> RoundOf(St, V))) := Round.advance_all
 
-Noted : Implicit({V} => Implicit({I} => Tree -> Outcome(V, I))) := SMod.noted
-SplitOn : Implicit({V} => Implicit({I} => Tree -> List(I) -> Outcome(V, I))) := SMod.split_on
-SplitInto : Implicit({V} => Implicit({I} => List(I) -> Outcome(V, I))) := SMod.split_into
+Noted : Implicit({V} => Implicit({I} => Tree -> Outcome(V, I))) := Outcome.Noted
+SplitOn : Implicit({V} => Implicit({I} => Tree -> List(I) -> Outcome(V, I))) := Outcome.Split
+SplitInto : Implicit({V} => Implicit({I} => List(I) -> Outcome(V, I))) := Outcome.split_into
 
 // Directly checked combinators using `as(...)` (zero certificates)
 Stopping.from_list : List(Tree) -> Pair(List(Tree) -> Nat, UntilItemCoalg(List(Tree), Tree)) := {values} =>
-	SMod.stopping(SMod.s_from_list(values), length_as)
+	core_stopping_new(core_items_from_list(values), length_as)
 
 Items.steps : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List(Tree), List(Tree)), Pair(Tree, Outcome(Tree, Tree))) := {settle, start} =>
-	SMod.s_new({st} => {
+	core_items_new({st} => {
 		let todo := st.fst
 		let notes := st.snd
-		if (todo.is_nil) { SMod.finished(if (notes.is_nil) { SMod.exhausted } else { SMod.spent_on(notes.head) }) }
+		if (todo.is_nil) { core_finished(if (notes.is_nil) { core_exhausted } else { core_spent_on(notes.head) }) }
 		else {
 			let out := settle(todo.head)
 			let rest := if let Split(_, more) = out { pair(append_t_as(more, todo.tail), notes) }
 				else if (out.fst == "Noted" && notes.is_nil) { pair(todo.tail, [out.snd]) }
 				else { pair(todo.tail, notes) }
-			SMod.running(SMod.emit(SMod.yield(pair(todo.head, out)), rest))
+			core_running(core_emit_new(core_yield(pair(todo.head, out)), rest))
 		}
 	}, pair(start, []))
 
@@ -180,21 +200,21 @@ Items.worklist : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(L
 	s_yielded_as(s_steps_as(settle, start))
 
 Items.merge_with : ItemCoalg(Tree, ItemCoalg(Tree, Tree)) -> (List(ItemCoalg(Tree, Tree)) -> RoundC(Tree, Tree)) -> UntilItemCoalg(MergeStateC(Tree, Tree, Tree), Tree) := {source, policy} =>
-	SMod.c_until(SMod.stream_new({st} => {
-		let buffer := SMod.merge_buffer(st)
-		if (not(buffer.is_nil)) { SMod.emit(SMod.yield(buffer.head), SMod.merge_state(SMod.merge_source(st), SMod.merge_live(st), buffer.tail, SMod.merge_tainted(st), SMod.keep_going)) }
+	core_coalg_until(core_stream_new({st} => {
+		let buffer := MergeState.buffer(st)
+		if (not(buffer.is_nil)) { core_emit_new(core_yield(buffer.head), MergeState.new(MergeState.source(st), MergeState.live(st), buffer.tail, MergeState.tainted(st), core_keep_going)) }
 		else {
-			let pulled := c_out_src_as(SMod.merge_source(st))
-			let source_after := if (SMod.is_finished(pulled)) { SMod.merge_source(st) } else { SMod.step_rest(pulled) }
-			let live_after := if (SMod.is_finished(pulled)) { SMod.merge_live(st) }
-				else if (SMod.is_yield(SMod.step_draw(pulled))) { append_it_as(SMod.merge_live(st), [SMod.yielded_item(SMod.step_draw(pulled))]) }
-				else { SMod.merge_live(st) }
+			let pulled := c_out_src_as(MergeState.source(st))
+			let source_after := if (Step.is_finished(pulled)) { MergeState.source(st) } else { Items.step_rest(pulled) }
+			let live_after := if (Step.is_finished(pulled)) { MergeState.live(st) }
+				else if (Poll.is_yield(Items.step_draw(pulled))) { append_it_as(MergeState.live(st), [Poll.unwrap(Items.step_draw(pulled))]) }
+				else { MergeState.live(st) }
 			if (not(live_after.is_nil)) {
 				let played := policy(live_after)
-				SMod.emit(SMod.skip, SMod.merge_state(source_after, SMod.round_survivors(played), SMod.round_found(played), SMod.merge_tainted(st) || SMod.round_dropped_spent(played), SMod.keep_going))
+				core_emit_new(core_skip, MergeState.new(source_after, Round.survivors(played), Round.found(played), MergeState.tainted(st) || Round.dropped_spent(played), core_keep_going))
 			}
-			else if (not(SMod.is_finished(pulled))) { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], SMod.merge_tainted(st), SMod.keep_going)) }
-			else if (SMod.merge_tainted(st) || is_spent_as(SMod.finished_result(pulled))) { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], true, SMod.finished(SMod.spent))) }
-			else { SMod.emit(SMod.skip, SMod.merge_state(source_after, [], [], false, SMod.finished(SMod.exhausted))) }
+			else if (not(Step.is_finished(pulled))) { core_emit_new(core_skip, MergeState.new(source_after, [], [], MergeState.tainted(st), core_keep_going)) }
+			else if (MergeState.tainted(st) || is_spent_as(Step.unwrap_result(pulled))) { core_emit_new(core_skip, MergeState.new(source_after, [], [], true, core_finished(core_spent))) }
+			else { core_emit_new(core_skip, MergeState.new(source_after, [], [], false, core_finished(core_exhausted))) }
 		}
-	}, SMod.merge_state(source, [], [], false, SMod.keep_going)), SMod.merge_ending)
+	}, MergeState.new(source, [], [], false, core_keep_going)), MergeState.ending)

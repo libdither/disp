@@ -259,7 +259,7 @@ export const syntaxRules: LintRule[] = [
         if (!sp) continue
         const idx = firstTokInSpan(toks, sp)
         if (idx < 0) continue
-        if (isId(toks[idx], "data") || isId(toks[idx], "enum")) continue
+        if (isId(toks[idx], "data")) continue
         let usedBindAssign = false
         let assignTok: Tok | undefined
         let depth = 0

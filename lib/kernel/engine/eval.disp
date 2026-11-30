@@ -48,12 +48,10 @@ record ev :: {
 	lazy : Tree, eq : Tree, has_tag : Tree
 } -> Eval
 
-m_ret : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
-
 /// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
 try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
-	let m := m_advance(m_start(f, x), limit)
-	if (m_finished(m)) { found(m_result(m)) } else { nothing }
+	let m := Machine.advance(Machine.start(f, x), limit)
+	if (Machine.is_done(m)) { found(Machine.unwrap_result(m)) } else { nothing }
 }
 refute_pred_fuel := 500
 fast_data_fuel := 1000
@@ -62,46 +60,9 @@ check_depth := 4
 
 // `meta = pair(cap, pair(depth, pair(sure, pair(unbox, pair(rec_ctx, pair(arg_tys, ext))))))`; `cap = t` means uncapped
 record mk_meta :: {
-	m_cap : Tree, m_depth : Nat, m_sure : Bool, m_unbox : Tree,
-	m_rec_ctx : Tree, m_arg_tys : Tree, m_ext : Tree
+	cap : Tree, depth : Nat, sure : Bool, unbox : Tree,
+	rec_ctx : Tree, arg_tys : Tree, ext : Tree
 } -> EvMeta
-ev_cap : EvalT -> Tree := {E} => EvMeta.m_cap(E.meta)
-ev_depth : EvalT -> Nat := {E} => EvMeta.m_depth(E.meta)
-ev_sure : EvalT -> Bool := {E} => EvMeta.m_sure(E.meta)
-ev_unbox : EvalT -> Tree := {E} => EvMeta.m_unbox(E.meta)
-ev_rec_ctx : EvalT -> Tree := {E} => EvMeta.m_rec_ctx(E.meta)
-ev_arg_tys : EvalT -> Tree := {E} => EvMeta.m_arg_tys(E.meta)
-ev_ext : EvalT -> Tree := {E} => EvMeta.m_ext(E.meta)
-ev_set_meta : {E : EvalT, m : EvMetaT} -> EvalT :=>
-	ev(E.on_s, E.on_k, E.resolve, m, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-ev_set_cap : {E : EvalT, c : Tree} -> EvalT :=> ev_set_meta(E, pair(c, E.meta.snd))
-ev_set_depth : {E : EvalT, d : Nat} -> EvalT :=> {
-	let (cap, _, rest) := E.meta
-	ev_set_meta(E, pair(cap, pair(d, rest)))
-}
-ev_deeper : {E : EvalT} -> EvalT :=> ev_set_depth(E, nat_pred(ev_depth(E)))
-ev_set_sure : {E : EvalT, s : Bool} -> EvalT :=> {
-	let (cap, depth, _, rest) := E.meta
-	ev_set_meta(E, pair(cap, pair(depth, pair(s, rest))))
-}
-ev_set_unbox : {E : EvalT, u : Tree} -> EvalT :=> {
-	let (cap, depth, sure, _, rest) := E.meta
-	ev_set_meta(E, pair(cap, pair(depth, pair(sure, pair(u, rest)))))
-}
-ev_set_rec : {E : EvalT, rc : Tree} -> EvalT :=> {
-	let (cap, depth, sure, unbox, _, rest) := E.meta
-	ev_set_meta(E, pair(cap, pair(depth, pair(sure, pair(unbox, pair(rc, rest))))))
-}
-/// Clear step cap and recursion context for an independent side check
-ev_unchecked : {E : EvalT} -> EvalT :=> ev_set_rec(ev_set_cap(E, t), "None")
-ev_add_arg_ty : {E : EvalT, u : Tree, A : Tree} -> EvalT :=> {
-	let (cap, depth, sure, unbox, rc, arg_tys, ext) := E.meta
-	ev_set_meta(E, mk_meta(cap, depth, sure, unbox, rc, cons(pair(u, A), arg_tys), ext))
-}
-ev_set_ext : {E : EvalT, ex : Tree} -> EvalT :=> {
-	let (cap, depth, sure, unbox, rc, arg_tys, _) := E.meta
-	ev_set_meta(E, mk_meta(cap, depth, sure, unbox, rc, arg_tys, ex))
-}
 
 /// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
 rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
@@ -112,217 +73,264 @@ rec ext_put : {xs : List(Tree), key : Tree, val : Tree} -> List(Tree) :=>
 	if (xs.is_nil) { [pair(key, val)] }
 	else if (xs.head.fst == key) { cons(pair(key, val), xs.tail) }
 	else { cons(xs.head, ext_put(xs.tail, key, val)) }
-ev_get : {E : EvalT, key : Tree, dflt : Tree} -> Tree :=> ext_get(ev_ext(E), key, dflt)
-ev_put : {E : EvalT, key : Tree, val : Tree} -> EvalT :=> ev_set_ext(E, ext_put(ev_ext(E), key, val))
-ev_upd : {E : EvalT, key : Tree, dflt : Tree, f : Tree -> Tree} -> EvalT :=> ev_put(E, key, f(ev_get(E, key, dflt)))
 
-/// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
-ev_on_tri : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
-	let prev := or_base(E.on_tri, E.kit.base_tri)
-	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev), E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-}
-ev_on_tok : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
-	let prev := or_base(E.on_tok, E.kit.base_tok)
-	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, wrap(prev), E.on_tf, E.lazy, E.eq, E.has_tag)
-}
-ev_on_eq : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
-	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, wrap(E.eq), E.has_tag)
-ev_on_tag : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
-	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, wrap(E.has_tag))
 /// Default `lazy` handler when `E.lazy` is empty: run `b x`, then apply the result to `v`
-lazy_default : Tree := {self, fuel, next, v, b, x, rest, k} => self.kit.run(self, fuel, next, machine_run(b, x, cons(fr_res(v), rest)), k)
-ev_on_lazy : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
-	ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, wrap(or_base(E.lazy, lazy_default)), E.eq, E.has_tag)
+lazy_default : Tree := {self, fuel, next, v, b, x, rest, k} => self.kit.run(self, fuel, next, Machine.run(b, x, cons(MFrame.Res(v), rest)), k)
 
-/// Opaque-handle wall layers: comparing, applying, or inspecting `u` returns `err`
-ev_eq_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
-	ev_on_eq({prev_eq} => {self, a, b} =>
-		if (is_leaf(self.resolve)) {
-			if (a == u || b == u) { err } else { prev_eq(self, a, b) }
+impl Eval {
+	ret : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
+
+	cap : EvalT -> Tree := {E} => EvMeta.cap(E.meta)
+	depth : EvalT -> Nat := {E} => EvMeta.depth(E.meta)
+	sure : EvalT -> Bool := {E} => EvMeta.sure(E.meta)
+	unbox : EvalT -> Tree := {E} => EvMeta.unbox(E.meta)
+	rec_ctx : EvalT -> Tree := {E} => EvMeta.rec_ctx(E.meta)
+	arg_tys : EvalT -> Tree := {E} => EvMeta.arg_tys(E.meta)
+	ext : EvalT -> Tree := {E} => EvMeta.ext(E.meta)
+	set_meta : {E : EvalT, m : EvMetaT} -> EvalT :=>
+		ev(E.on_s, E.on_k, E.resolve, m, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+	set_cap : {E : EvalT, c : Tree} -> EvalT :=> Eval.set_meta(E, pair(c, E.meta.snd))
+	set_depth : {E : EvalT, d : Nat} -> EvalT :=> {
+		let (cap, _, rest) := E.meta
+		Eval.set_meta(E, pair(cap, pair(d, rest)))
+	}
+	deeper : {E : EvalT} -> EvalT :=> Eval.set_depth(E, nat_pred(Eval.depth(E)))
+	set_sure : {E : EvalT, s : Bool} -> EvalT :=> {
+		let (cap, depth, _, rest) := E.meta
+		Eval.set_meta(E, pair(cap, pair(depth, pair(s, rest))))
+	}
+	set_unbox : {E : EvalT, u : Tree} -> EvalT :=> {
+		let (cap, depth, sure, _, rest) := E.meta
+		Eval.set_meta(E, pair(cap, pair(depth, pair(sure, pair(u, rest)))))
+	}
+	set_rec : {E : EvalT, rc : Tree} -> EvalT :=> {
+		let (cap, depth, sure, unbox, _, rest) := E.meta
+		Eval.set_meta(E, pair(cap, pair(depth, pair(sure, pair(unbox, pair(rc, rest))))))
+	}
+	/// Clear step cap and recursion context for an independent side check
+	unchecked : {E : EvalT} -> EvalT :=> Eval.set_rec(Eval.set_cap(E, t), "None")
+	add_arg_ty : {E : EvalT, u : Tree, A : Tree} -> EvalT :=> {
+		let (cap, depth, sure, unbox, rc, arg_tys, ext) := E.meta
+		Eval.set_meta(E, mk_meta(cap, depth, sure, unbox, rc, cons(pair(u, A), arg_tys), ext))
+	}
+	set_ext : {E : EvalT, ex : Tree} -> EvalT :=> {
+		let (cap, depth, sure, unbox, rc, arg_tys, _) := E.meta
+		Eval.set_meta(E, mk_meta(cap, depth, sure, unbox, rc, arg_tys, ex))
+	}
+
+	get : {E : EvalT, key : Tree, dflt : Tree} -> Tree :=> ext_get(Eval.ext(E), key, dflt)
+	put : {E : EvalT, key : Tree, val : Tree} -> EvalT :=> Eval.set_ext(E, ext_put(Eval.ext(E), key, val))
+	upd : {E : EvalT, key : Tree, dflt : Tree, f : Tree -> Tree} -> EvalT :=> Eval.put(E, key, f(Eval.get(E, key, dflt)))
+
+	/// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
+	wrap_tri : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
+		let prev := or_base(E.on_tri, E.kit.base_tri)
+		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev), E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+	}
+	wrap_tok : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {
+		let prev := or_base(E.on_tok, E.kit.base_tok)
+		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, wrap(prev), E.on_tf, E.lazy, E.eq, E.has_tag)
+	}
+	wrap_eq : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
+		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, wrap(E.eq), E.has_tag)
+	wrap_tag : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
+		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, wrap(E.has_tag))
+	wrap_lazy : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=>
+		ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, wrap(or_base(E.lazy, lazy_default)), E.eq, E.has_tag)
+
+	/// Opaque-handle wall layers: comparing, applying, or inspecting `u` returns `err`
+	eq_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
+		Eval.wrap_eq({prev_eq} => {self, a, b} =>
+			if (is_leaf(self.resolve)) {
+				if (a == u || b == u) { err } else { prev_eq(self, a, b) }
+			}
+			else if (self.kit.res(self, a) == u || self.kit.res(self, b) == u) { err }
+			else { prev_eq(self, a, b) }, E)
+	tok_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
+		Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
+			if (f == u) { err } else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
+	tri_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
+		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u) { err } else { prev_tri(self, fuel, next, f, x, stack, k) }, E)
+
+	pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont : Tree} -> Tree :=>
+		E.kit.run(Eval.set_rec(Eval.set_cap(Eval.set_sure(E, true), t), "None"), fuel, next, Machine.start(fn_v, arg_v), {E1, fl1, nx1, res} => {
+			let E_s := if (is_leaf(Eval.ext(E1))) { Eval.set_meta(E1, E.meta) } else { Eval.set_ext(Eval.set_meta(E1, E.meta), Eval.ext(E1)) }
+			cont(E_s, fl1, nx1, res)
+		})
+
+	/// Head-resolve only when `E.resolve` is non-empty and `v` is a `Sym`
+	res_val :: {E : Eval, v : Tree} -> Tree :=>
+		if (is_leaf(E.resolve)) { v }
+		else if (Val.is_sym(v)) { E.resolve(v) }
+		else { v }
+
+	/// Install a function-keyed step hook on the exact dispatch channel matching `target : Val`'s head shape
+	add_fn :: {target : Tree, wrap : Tree, E : Eval} -> Eval :=>
+		if (Val.is_sym(target)) { Eval.wrap_tok(wrap, E) }
+		else if (not(Val.is_fork(target))) { E }
+		else {
+			let tl := Val.left(target)
+			if (Val.is_leaf(tl)) {
+				let prev := or_base(E.on_k, E.kit.base_k)
+				ev(E.on_s, wrap(prev), E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+			}
+			else if (Val.is_stem(tl)) {
+				let prev := or_base(E.on_s, E.kit.base_s)
+				ev(wrap(prev), E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+			}
+			else {
+				let prev_tri := or_base(E.on_tri, E.kit.base_tri)
+				let prev_tf := or_base(E.on_tf, E.kit.base_tf)
+				ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev_tri), E.on_tok, wrap(prev_tf), E.lazy, E.eq, E.has_tag)
+			}
 		}
-		else if (self.kit.res(self, a) == u || self.kit.res(self, b) == u) { err }
-		else { prev_eq(self, a, b) }, E)
-ev_tok_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
-	ev_on_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-		if (f == u) { err } else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
-ev_tri_wall : {u : Tree, err : Tree, E : EvalT} -> EvalT :=>
-	ev_on_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-		if (x == u) { err } else { prev_tri(self, fuel, next, f, x, stack, k) }, E)
 
-/// High-level targeted `Eval` hooks for readable type formers (`with_tag`, `on_call`, `on_inspect`, `with_split`, `eval_pure`)
+	rec unbox_val :: {ub : Tree, v : Tree} -> Tree :=>
+		if (Val.is_conc(v)) { v }
+		else {
+			let r := ub(v)
+			if (r != v) { r }
+			else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val(ub, v.snd)) }
+			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val(ub, vl), Eval.unbox_val(ub, vr)) }
+			else { v }
+		}
+
+	rec deliver_m :: {E : Eval, v0 : Tree, stack : List(Tree)} -> Tree :=>
+		if (stack.is_nil) { Machine.Done(v0) }
+		else {
+			let fr := stack.head
+			let rest := stack.tail
+			match fr {
+				MFrame.To(arg) => Machine.run(v0, arg, rest)
+				MFrame.Res(func) => Machine.run(func, v0, rest)
+				MFrame.S(fb, fx) =>
+					if (Val.k_shaped(fb)) { Machine.run(v0, Val.right(fb), rest) }
+					else {
+						let v := Eval.res_val(E, v0)
+						if (Val.is_fork(v)) {
+							if (Val.is_leaf(Val.left(v))) { Eval.deliver_m(E, Val.right(v), rest) }
+							else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
+						}
+						else if (Val.is_sym(v)) { pair("Lazy", pair(v, stack)) }
+						else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
+					}
+			}
+		}
+
+	rec settle_m :: {E : Eval, m : Tree} -> Tree :=>
+		if (m.fst == "Run") {
+			let f0 := Machine.fn(m)
+			let f := Eval.res_val(E, f0)
+			if (Val.is_conc(f)) {
+				let fr := Val.conc_val(f)
+				if (is_leaf(fr)) { Eval.settle_m(E, Eval.deliver_m(E, Val.stem(Machine.arg(m)), Machine.stack(m))) }
+				else if (is_stem(fr)) { Eval.settle_m(E, Eval.deliver_m(E, Val.fork(Val.conc(stem_child(fr)), Machine.arg(m)), Machine.stack(m))) }
+				else if (f == f0) { m }
+				else { Machine.run(f, Machine.arg(m), Machine.stack(m)) }
+			}
+			else if (Val.is_stem_v(f)) { Eval.settle_m(E, Eval.deliver_m(E, Val.fork(f.snd, Machine.arg(m)), Machine.stack(m))) }
+			else if (f == f0) { m }
+			else { Machine.run(f, Machine.arg(m), Machine.stack(m)) }
+		} else { m }
+
+	/// Core Val-boxed loop: free builds, zero forge checks, step cap if active, dispatch by head shape
+	rec run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
+		let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; Eval.settle_m(E, Eval.deliver_m(E, dv, ds)) } else { Eval.settle_m(E, m0) }
+		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
+		else if (is_zero(fuel)) { "Out of fuel" }
+		else if (m.fst == "Lazy") {
+			let (v, stack) := m.snd
+			let (fb, fx) := stack.head.snd
+			if (is_leaf(E.lazy)) { Eval.run(E, nat_pred(fuel), next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
+			else { E.lazy(E, nat_pred(fuel), next, v, fb, fx, stack.tail, k) }
+		}
+		else {
+			let cap := Eval.cap(E)
+			if (not(is_leaf(cap)) && is_zero(cap.snd)) { pair("Fault", "slow") }
+			else {
+				let E1 := if (is_leaf(cap)) { E } else { Eval.set_cap(E, pair("Cap", nat_pred(cap.snd))) }
+				let f := Machine.fn(m)
+				let x0 := Machine.arg(m)
+				let stack := Machine.stack(m)
+				let fl1 := nat_pred(fuel)
+				if (Val.is_sym(f)) {
+					let x := Eval.res_val(E1, x0)
+					if (is_leaf(E1.on_tok)) { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
+					else { E1.on_tok(E1, fl1, next, f, x, stack, k) }
+				}
+				else {
+					let fl := Val.left(f)
+					if (Val.is_leaf(fl)) {
+						if (is_leaf(E1.on_k)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.right(f), stack), k) }
+						else { E1.on_k(E1, fl1, next, f, Eval.res_val(E1, x0), stack, k) }
+					}
+					else if (Val.is_stem(fl)) {
+						let x := Eval.res_val(E1, x0)
+						if (is_leaf(E1.on_s)) { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
+						else { E1.on_s(E1, fl1, next, f, x, stack, k) }
+					}
+					else if (Val.is_sym(fl)) { "Cannot apply symbolic fork head" }
+					else if (f == Val.shape_id) {
+						let x := Eval.res_val(E1, x0)
+						if (is_leaf(E1.on_tf)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, x, stack), k) }
+						else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+					}
+					else {
+						let x := Eval.res_val(E1, x0)
+						if (Val.is_sym(x)) {
+							if (is_leaf(E1.on_tri)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
+							else { E1.on_tri(E1, fl1, next, f, x, stack, k) }
+						}
+						else if (is_leaf(E1.on_tf)) {
+							if (Val.is_leaf(x)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.left(fl), stack), k) }
+							else if (Val.is_stem(x)) { Eval.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
+							else { Eval.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
+						}
+						else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+					}
+				}
+			}
+		}
+	}
+
+	deliver :: {E : Eval, fuel : Nat, next : Nat, v : Tree, stack : List(Tree), k : Tree} -> Tree :=>
+		Eval.run(E, fuel, next, Eval.deliver_m(E, v, stack), k)
+
+	/// O(1) on `Conc`: skips entire concrete subtrees without walking them
+	rec deep_resolve_go :: {E : Eval, v0 : Tree} -> Tree :=>
+		if (Val.is_conc(v0)) { v0 }
+		else if (Val.is_stem_v(v0)) { Val.stem(Eval.deep_resolve_go(E, v0.snd)) }
+		else if (Val.is_fork_v(v0)) { let (vl, vr) := v0.snd; Val.fork(Eval.deep_resolve_go(E, vl), Eval.deep_resolve_go(E, vr)) }
+		else {
+			let v := E.resolve(v0)
+			if (v != v0) { Eval.deep_resolve_go(E, v) }
+			else if (Val.is_call(v)) { let (cf, cx) := v.snd; Val.call(Eval.deep_resolve_go(E, cf), Eval.deep_resolve_go(E, cx)) }
+			else { v }
+		}
+
+	deep_resolve :: {E : Eval, v0 : Tree} -> Tree :=>
+		if (is_leaf(E.resolve) || Val.is_conc(v0)) { v0 } else { Eval.deep_resolve_go(E, v0) }
+}
+
+/// High-level targeted `Eval` hooks for readable type formers (`with_tag`, `on_call`, `on_inspect`, `with_split`)
 with_tag : {u : Tree, tag : Tree, E : EvalT} -> EvalT :=>
-	ev_on_tag({prev} => {self, t0, v} => if (self.kit.res(self, v) == u && t0 == tag) { true } else { prev(self, t0, v) }, E)
+	Eval.wrap_tag({prev} => {self, t0, v} => if (self.kit.res(self, v) == u && t0 == tag) { true } else { prev(self, t0, v) }, E)
 on_call : {g : Tree, handler : Tree, E : EvalT} -> EvalT :=>
-	ev_on_tok({prev} => {self, fuel, next, f, x, stack, k} =>
+	Eval.wrap_tok({prev} => {self, fuel, next, f, x, stack, k} =>
 		if (f == g) { handler(self, fuel, next, x, stack, k, prev) }
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
 on_inspect : {u : Tree, handler : Tree, E : EvalT} -> EvalT :=>
-	ev_on_tri({prev} => {self, fuel, next, f, x, stack, k} =>
+	Eval.wrap_tri({prev} => {self, fuel, next, f, x, stack, k} =>
 		if (x == u) { handler(self, fuel, next, f, stack, k, prev) }
 		else { prev(self, fuel, next, f, x, stack, k) }, E)
 /// Split `u` into its cases (`split(self, fuel, next, cont)`) wherever it is triaged or forced by an `S` tail
 with_split : {u : Tree, split : Tree, E : EvalT} -> EvalT :=>
 	on_inspect(u, {self, fuel, next, f, stack, k, _prev} =>
-		split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, machine_run(f, sh, stack), k)),
-	ev_on_lazy({prev_lz} => {self, fuel, next, v, b, x, rest, k} =>
+		split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Machine.run(f, sh, stack), k)),
+	Eval.wrap_lazy({prev_lz} => {self, fuel, next, v, b, x, rest, k} =>
 		if (self.kit.res(self, v) == u) {
-			split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, m_ret(sh, cons(fr_s(b, x), rest)), k))
+			split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Eval.ret(sh, cons(MFrame.S(b, x), rest)), k))
 		}
 		else { prev_lz(self, fuel, next, v, b, x, rest, k) }, E))
-eval_pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont : Tree} -> Tree :=>
-	E.kit.run(ev_set_rec(ev_set_cap(ev_set_sure(E, true), t), "None"), fuel, next, m_start(fn_v, arg_v), {E1, fl1, nx1, res} => {
-		let E_s := if (is_leaf(ev_ext(E1))) { ev_set_meta(E1, E.meta) } else { ev_set_ext(ev_set_meta(E1, E.meta), ev_ext(E1)) }
-		cont(E_s, fl1, nx1, res)
-	})
-
-
-/// Head-resolve only when `E.resolve` is non-empty and `v` is a `Sym`
-res_val :: {E : Eval, v : Tree} -> Tree :=>
-	if (is_leaf(E.resolve)) { v }
-	else if (is_v_sym(v)) { E.resolve(v) }
-	else { v }
-
-/// Install a function-keyed step hook on the exact dispatch channel matching `target : Val`'s head shape
-ev_add_fn :: {target : Tree, wrap : Tree, E : Eval} -> Eval :=>
-	if (is_v_sym(target)) { ev_on_tok(wrap, E) }
-	else if (not(v_is_fork(target))) { E }
-	else {
-		let tl := v_fst(target)
-		if (v_is_leaf(tl)) {
-			let prev := or_base(E.on_k, E.kit.base_k)
-			ev(E.on_s, wrap(prev), E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-		}
-		else if (v_is_stem(tl)) {
-			let prev := or_base(E.on_s, E.kit.base_s)
-			ev(wrap(prev), E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-		}
-		else {
-			let prev_tri := or_base(E.on_tri, E.kit.base_tri)
-			let prev_tf := or_base(E.on_tf, E.kit.base_tf)
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev_tri), E.on_tok, wrap(prev_tf), E.lazy, E.eq, E.has_tag)
-		}
-	}
-
-rec unbox_val :: {ub : Tree, v : Tree} -> Tree :=>
-	if (is_conc(v)) { v }
-	else {
-		let r := ub(v)
-		if (r != v) { r }
-		else if (is_v_stem(v)) { v_stem(unbox_val(ub, v.snd)) }
-		else if (is_v_fork(v)) { let (vl, vr) := v.snd; v_fork(unbox_val(ub, vl), unbox_val(ub, vr)) }
-		else { v }
-	}
-
-rec deliver_m :: {E : Eval, v0 : Tree, stack : List(Tree)} -> Tree :=>
-	if (stack.is_nil) { machine_done(v0) }
-	else {
-		let fr := stack.head
-		let rest := stack.tail
-		match fr {
-			MFrame.To(arg) => machine_run(v0, arg, rest)
-			MFrame.Res(func) => machine_run(func, v0, rest)
-			MFrame.S(fb, fx) =>
-				if (v_k_shaped(fb)) { machine_run(v0, v_snd(fb), rest) }
-				else {
-					let v := res_val(E, v0)
-					if (v_is_fork(v)) {
-						if (v_is_leaf(v_fst(v))) { deliver_m(E, v_snd(v), rest) }
-						else { machine_run(fb, fx, cons(fr_res(v), rest)) }
-					}
-					else if (is_v_sym(v)) { pair("Lazy", pair(v, stack)) }
-					else { machine_run(fb, fx, cons(fr_res(v), rest)) }
-				}
-		}
-	}
-rec settle_m :: {E : Eval, m : Tree} -> Tree :=>
-	if (m.fst == "Run") {
-		let f0 := m.m_fn
-		let f := res_val(E, f0)
-		if (is_conc(f)) {
-			let fr := conc_val(f)
-			if (is_leaf(fr)) { settle_m(E, deliver_m(E, v_stem(m.m_arg), m.m_stack)) }
-			else if (is_stem(fr)) { settle_m(E, deliver_m(E, v_fork(v_conc(stem_child(fr)), m.m_arg), m.m_stack)) }
-			else if (f == f0) { m }
-			else { machine_run(f, m.m_arg, m.m_stack) }
-		}
-		else if (is_v_stem(f)) { settle_m(E, deliver_m(E, v_fork(f.snd, m.m_arg), m.m_stack)) }
-		else if (f == f0) { m }
-		else { machine_run(f, m.m_arg, m.m_stack) }
-	} else { m }
-
-/// Core Val-boxed loop: free builds, zero forge checks, step cap if active, dispatch by head shape
-rec run_ev :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
-	let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; settle_m(E, deliver_m(E, dv, ds)) } else { settle_m(E, m0) }
-	if (m_finished(m)) { k(E, fuel, next, m_result(m)) }
-	else if (is_zero(fuel)) { "Out of fuel" }
-	else if (m.fst == "Lazy") {
-		let (v, stack) := m.snd
-		let (fb, fx) := stack.head.snd
-		if (is_leaf(E.lazy)) { run_ev(E, nat_pred(fuel), next, machine_run(fb, fx, cons(fr_res(v), stack.tail)), k) }
-		else { E.lazy(E, nat_pred(fuel), next, v, fb, fx, stack.tail, k) }
-	}
-	else {
-		let cap := ev_cap(E)
-		if (not(is_leaf(cap)) && is_zero(cap.snd)) { pair("Fault", "slow") }
-		else {
-			let E1 := if (is_leaf(cap)) { E } else { ev_set_cap(E, pair("Cap", nat_pred(cap.snd))) }
-			let f := m.m_fn
-			let x0 := m.m_arg
-			let stack := m.m_stack
-			let fl1 := nat_pred(fuel)
-			if (is_v_sym(f)) {
-				let x := res_val(E1, x0)
-				if (is_leaf(E1.on_tok)) { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
-				else { E1.on_tok(E1, fl1, next, f, x, stack, k) }
-			}
-			else {
-				let fl := v_fst(f)
-				if (v_is_leaf(fl)) {
-					if (is_leaf(E1.on_k)) { run_ev(E1, fl1, next, deliver_m(E1, v_snd(f), stack), k) }
-					else { E1.on_k(E1, fl1, next, f, res_val(E1, x0), stack, k) }
-				}
-				else if (v_is_stem(fl)) {
-					let x := res_val(E1, x0)
-					if (is_leaf(E1.on_s)) { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
-					else { E1.on_s(E1, fl1, next, f, x, stack, k) }
-				}
-				else if (is_v_sym(fl)) { "Cannot apply symbolic fork head" }
-				else if (f == v_shape_id) {
-					let x := res_val(E1, x0)
-					if (is_leaf(E1.on_tf)) { run_ev(E1, fl1, next, deliver_m(E1, x, stack), k) }
-					else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
-				}
-				else {
-					let x := res_val(E1, x0)
-					if (is_v_sym(x)) {
-						if (is_leaf(E1.on_tri)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
-						else { E1.on_tri(E1, fl1, next, f, x, stack, k) }
-					}
-					else if (is_leaf(E1.on_tf)) {
-						if (v_is_leaf(x)) { run_ev(E1, fl1, next, deliver_m(E1, v_fst(fl), stack), k) }
-						else if (v_is_stem(x)) { run_ev(E1, fl1, next, machine_run(v_snd(fl), v_child(x), stack), k) }
-						else { run_ev(E1, fl1, next, machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack)), k) }
-					}
-					else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
-				}
-			}
-		}
-	}
-}
-deliver_ev :: {E : Eval, fuel : Nat, next : Nat, v : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-	run_ev(E, fuel, next, deliver_m(E, v, stack), k)
-
-/// O(1) on `Conc`: skips entire concrete subtrees without walking them
-rec deep_resolve_go :: {E : Eval, v0 : Tree} -> Tree :=>
-	if (is_conc(v0)) { v0 }
-	else if (is_v_stem(v0)) { v_stem(deep_resolve_go(E, v0.snd)) }
-	else if (is_v_fork(v0)) { let (vl, vr) := v0.snd; v_fork(deep_resolve_go(E, vl), deep_resolve_go(E, vr)) }
-	else {
-		let v := E.resolve(v0)
-		if (v != v0) { deep_resolve_go(E, v) }
-		else if (is_v_call(v)) { let (cf, cx) := v.snd; v_call(deep_resolve_go(E, cf), deep_resolve_go(E, cx)) }
-		else { v }
-	}
-deep_resolve :: {E : Eval, v0 : Tree} -> Tree :=>
-	if (is_leaf(E.resolve) || is_conc(v0)) { v0 } else { deep_resolve_go(E, v0) }
 

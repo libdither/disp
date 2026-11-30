@@ -13,18 +13,18 @@ trees_step :: {state : Pair(List(List(Tree)), List(Tree))} -> Emit(Tree, Pair(Li
   let pending := state.snd
   if (pending.is_nil) {
     let grown := next_level(levels)
-    emit(grown.head, pair(cons(grown, levels), grown.tail))
+    Emit.new(grown.head, pair(cons(grown, levels), grown.tail))
   } else {
-    emit(pending.head, pair(levels, pending.tail))
+    Emit.new(pending.head, pair(levels, pending.tail))
   }
 }
-Trees :: Stream(Tree) := stream_new(trees_step, pair([[t]], [t]))
+Trees :: Stream(Tree) := Stream.new(trees_step, pair([[t]], [t]))
 
-test Trees.as_items.bounded(10).s_take(4).s_items = [t, t(t), t(t(t)), t(t, t)]
-test Trees.as_items.bounded(40).s_take(38).s_items.length = 38
-taken2 :: Taken(Tree) := Trees.as_items.bounded(10).s_take(2)
-taken2more :: Taken(Tree) := taken2.s_rest.s_take(2)
-test taken2.s_items.append(taken2more.s_items) = Trees.as_items.bounded(10).s_take(4).s_items
+test Taken.items(Items.take(Items.bounded(Stream.as_items(Trees), 10), 4)) = [t, t(t), t(t(t)), t(t, t)]
+test Taken.items(Items.take(Items.bounded(Stream.as_items(Trees), 40), 38)).length = 38
+taken2 :: Taken(Tree) := Items.take(Items.bounded(Stream.as_items(Trees), 10), 2)
+taken2more :: Taken(Tree) := Items.take(Taken.rest(taken2), 2)
+test Taken.items(taken2).append(Taken.items(taken2more)) = Taken.items(Items.take(Items.bounded(Stream.as_items(Trees), 10), 4))
 
 BadBool :: {tree : Tree} -> Bool :=> triage(true, is_leaf, false, tree)
 Bool :: {tree : Tree} -> Bool :=> triage(true, is_leaf, {_l, _r} => false, tree)
@@ -34,14 +34,14 @@ test Bool(t) = true
 test Bool(t(t)) = true
 test Bool(t(t(t))) = false
 
-Bools :: List(Tree) := Trees.as_items.bounded(50).s_filter(Bool).s_take(5).s_items
+Bools :: List(Tree) := Taken.items(Items.take(Items.filter(Items.bounded(Stream.as_items(Trees), 50), Bool), 5))
 test Bools.length = 2
 test Bools = [true, false]
 
 Arrow :: {Dom : Tree -> Bool, Cod : Tree -> Bool, fuel : Nat, fn : Tree} -> Bool :=> {
-  let members := Trees.as_items.bounded(fuel).s_filter(Dom)
-  let outputs := members.s_map({arg} => fn(arg))
-  outputs.s_all(Cod)
+  let members := Items.filter(Items.bounded(Stream.as_items(Trees), fuel), Dom)
+  let outputs := Items.map(members, {arg} => fn(arg))
+  Items.all(outputs, Cod)
 }
 BoolFn :: {fn : Tree} -> Bool :=> Arrow(Bool, Bool, 25, fn)
 test BoolFn(t(t, t)) = true
@@ -50,7 +50,7 @@ test BoolFn(t) = false
 test BoolFn(t(t)) = false
 test Arrow(Bool, Bool, 1, t) = true
 
-candidates :: List(Tree) := Trees.as_items.bounded(60).s_take(40).s_items
+candidates :: List(Tree) := Taken.items(Items.take(Items.bounded(Stream.as_items(Trees), 60), 40))
 boolfns :: List(Tree) := candidates.filter(BoolFn)
 test boolfns.length = 7
 test boolfns.all({fn} => (Bool(fn(true))) && (Bool(fn(false)))) = true

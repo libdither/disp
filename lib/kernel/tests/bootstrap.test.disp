@@ -22,18 +22,18 @@ test (L.reduce == reduce) = true
 test L.length([1, 2]) = 2
 
 let V := use "../../core/verdict.disp" { Tree := Tree, Type := Type, Bool := Bool, Verdict := Verdict, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
-test V.is_proved("Proved") = true
+test ({ open V; Verdict.is_proved("Proved") }) = true
 
 // Engine layers (`engine/{val,cases,eval,layers,base_steps,protocol}.disp`)
 let EV := use "../engine/val.disp" {
 	Tree := Tree, Type, Bool, Nat, List, Pi, check_module, make_record, list_const
 }
-test (EV.v_fork == v_fork) = true
+test (({ open EV; Val.fork }) == Val.fork) = true
 
 let EC := use "../engine/cases.disp" {
 	Tree := Tree, Type, Bool, Nat, List, Pi, check_module, make_record, list_const
 }
-test (EC.d_alts == d_alts) = true
+test (({ open EC; Derive.alts }) == Derive.alts) = true
 
 let EE := use "../engine/eval.disp" {
 	Tree := Tree, Type, EvMetaT := EvMeta, KitT, EvalT,

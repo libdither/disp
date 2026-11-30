@@ -5,6 +5,7 @@ import { firstTokInSpan, isId, isKw, walkAst } from "../util.js"
 
 const PAIR_FIELDS = new Set(["fst", "snd"])
 const V_PAIR_OPS = new Set(["v_fst", "v_snd", "v_child"])
+const VAL_PAIR_METHODS = new Set(["left", "right", "child"])
 const MAX_PARAMS = 5
 
 /// True when `it` was expanded from a declaration starting with `keyword` (`record`, `data`, `enum`).
@@ -26,11 +27,18 @@ function pairChainDepth(e: Expr): { depth: number; root: Expr } {
   return { depth, root: cur }
 }
 
-/// Count consecutive `v_fst`/`v_snd`/`v_child` calls at the root of `e`.
+/// True when `f` is a `Val` pair/child projector (`v_fst`/`v_snd`/`v_child` or `Val.left`/`Val.right`/`Val.child`).
+function isValPairOp(f: Expr): boolean {
+  if (f.tag === "var" && V_PAIR_OPS.has(f.name)) return true
+  if (f.tag === "proj" && f.target.tag === "var" && f.target.name === "Val" && VAL_PAIR_METHODS.has(f.field)) return true
+  return false
+}
+
+/// Count consecutive `v_fst`/`v_snd`/`v_child` or `Val.left`/`Val.right`/`Val.child` calls at the root of `e`.
 function vPairChainDepth(e: Expr): number {
   let cur: Expr = e
   let depth = 0
-  while (cur.tag === "app" && cur.f.tag === "var" && V_PAIR_OPS.has(cur.f.name)) {
+  while (cur.tag === "app" && isValPairOp(cur.f)) {
     depth++
     cur = cur.x
   }
@@ -143,17 +151,17 @@ export const clarityRules: LintRule[] = [
                 message: `deep '.fst'/'.snd' projection chain (depth ${depth}) — use 'let (a, b) := ...', 'match', or a 'record'`,
               })
             }
-          } else if (n.tag === "app" && n.f.tag === "var" && V_PAIR_OPS.has(n.f.name)) {
+          } else if (n.tag === "app" && isValPairOp(n.f)) {
             const depth = vPairChainDepth(n)
             if (depth >= 2) {
               let cur: Expr = n
-              while (cur.tag === "app" && cur.f.tag === "var" && V_PAIR_OPS.has(cur.f.name)) { seen.add(cur); cur = cur.x }
+              while (cur.tag === "app" && isValPairOp(cur.f)) { seen.add(cur); cur = cur.x }
               const sp = spanOf(n)
               if (!sp) return
               ctx.report({
                 line: sp.line,
                 col: sp.col,
-                message: `deep 'v_fst'/'v_snd'/'v_child' chain (depth ${depth}) — use 'let (...) := unpack_vN(...)'`,
+                message: `deep 'Val.left'/'Val.right'/'Val.child' chain (depth ${depth}) — use 'let (...) := unpack_vN(...)'`,
               })
             }
           }
@@ -273,9 +281,9 @@ export const clarityRules: LintRule[] = [
     severity: "warning",
     description: "Declare an `enum` or `data` variant instead of hand-assembling `pair(\"Tag\", ...)`.",
     check(ctx) {
-      if (ctx.file.endsWith(".test.disp")) return
+      if (ctx.file.endsWith(".test.disp") || ctx.file.endsWith("/enum.disp")) return
       for (const it of ctx.items) {
-        if (isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
+        if (isGeneratedBy(it, ctx.toks, "data")) continue
         walkAst(it, n => {
           if (
             n.tag === "app" && n.f.tag === "app"

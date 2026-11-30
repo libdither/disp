@@ -76,8 +76,8 @@ let MC := use "../../core/machine.disp" {
 	Tree := Tree, Type, Bool, Nat, List, Pair, Machine, RunMachine, MFrame,
 	Pi, check_module, make_record, list_const
 }
-test (MC.m_deliver == MC_raw.m_deliver) = true
-test (MC.m_rule == MC_raw.m_rule) = true
+test (({ open MC; Machine.deliver }) == ({ open MC_raw; Machine.deliver })) = true
+test (({ open MC; Machine.rule }) == ({ open MC_raw; Machine.rule })) = true
 
 let TR_raw := use raw "../../core/trees.disp" {}
 let TR := use "../../core/trees.disp" {
@@ -104,9 +104,9 @@ let ST := use "../../core/stream.disp" {
 	St := Nat, X := Nat, Y := Bool, R := Bool, T := Nat, U := Bool, V := Nat, W := Bool, I := Tree,
 	Pi, check_module, make_record, list_const
 }
-test (ST.halt_map == ST_raw.halt_map) = true
-test (ST.item_map == ST_raw.item_map) = true
-test (ST.ending_verdict == ST_raw.ending_verdict) = true
+test (({ open ST; Step.halt_map }) == ({ open ST_raw; Step.halt_map })) = true
+test (({ open ST; Items.item_map }) == ({ open ST_raw; Items.item_map })) = true
+test (({ open ST; Ending.to_verdict }) == ({ open ST_raw; Ending.to_verdict })) = true
 
 let CL_raw := use raw "../../core/claim.disp" {}
 let CL := use "../../core/claim.disp" {
@@ -114,6 +114,6 @@ let CL := use "../../core/claim.disp" {
 	Claim := ClaimT, LensT, CallChallengeT,
 	Pi, check_module, make_record, list_const
 }
-test (CL.lens_holds == CL_raw.lens_holds) = true
-test (CL.lens_then == CL_raw.lens_then) = true
-test (CL.implies == CL_raw.implies) = true
+test (({ open CL; Lens.holds }) == ({ open CL_raw; Lens.holds })) = true
+test (({ open CL; Lens.then_lens }) == ({ open CL_raw; Lens.then_lens })) = true
+test (({ open CL; Claim.implies }) == ({ open CL_raw; Claim.implies })) = true

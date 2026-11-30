@@ -36,14 +36,14 @@ let rec list_dispatch := {req} => {
 	let L_v := mk_type_val(elem_v, chk_fn, asm_fn)
 	if (mode == "chk") {
 		{E_in, fuel, next, xs, k} => {
-			let E := ev_set_rec(E_in, "None")
+			let E := Eval.set_rec(E_in, "None")
 			if (E.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
 			else {
 				let ht := E.kit.head_tok(xs)
 				if (is_fork(ht) && ht.fst == "C") {
 					let (hc_f, hc_x) := ht.snd
-					if (v_is_fix_fn(hc_f)) {
-						let a_opt := lookup(ev_arg_tys(E), hc_x)
+					if (Val.is_fix_fn(hc_f)) {
+						let a_opt := lookup(Eval.arg_tys(E), hc_x)
 						if (is_found(a_opt)) {
 							check_of_v(fn_t_v(a_opt.snd, L_v))(E, fuel, next, hc_f, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, xs))
 						}
@@ -53,8 +53,8 @@ let rec list_dispatch := {req} => {
 						let ht1 := E.kit.head_tok(hc_f)
 						if (is_fork(ht1) && ht1.fst == "C") {
 							let (hc1_f, hc1_x) := ht1.snd
-							if (v_is_fix_fn(hc1_f)) {
-								let a1_opt := lookup(ev_arg_tys(E), hc1_x)
+							if (Val.is_fix_fn(hc1_f)) {
+								let a1_opt := lookup(Eval.arg_tys(E), hc1_x)
 								if (is_found(a1_opt)) {
 									check_of_v(L_v)(E, fuel, next, hc_x, {E3, fl3, nx3, _ok1} =>
 										check_of_v(fn_t_v(a1_opt.snd, fn_t_v(L_v, L_v)))(E3, fl3, nx3, hc1_f, {_E4, fl4, nx4, _ok2} => k(E, fl4, nx4, xs)))
@@ -68,8 +68,8 @@ let rec list_dispatch := {req} => {
 				}
 				else {
 					({
-						isl <- chk_eval(v_conc(is_leaf), xs)
-						if (isl == v_true) { chk_pure(xs) }
+						isl <- chk_eval(Val.conc(is_leaf), xs)
+						if (isl == Val.true) { chk_pure(xs) }
 						else {
 							(hd, tl) <- chk_split_fork(xs)
 							_        <- chk_val(elem_v, hd)
@@ -85,11 +85,11 @@ let rec list_dispatch := {req} => {
 			if (backing == "None") { with_list_sym(elem_v, L_v, xs, E) }
 			else {
 				let c_v := backing.snd
-				if (v_is_leaf(c_v)) { with_subst(xs, v_leaf, E) }
-				else if (v_is_fork(c_v)) {
+				if (Val.is_leaf(c_v)) { with_subst(xs, Val.leaf, E) }
+				else if (Val.is_fork(c_v)) {
 					let h1 := E.kit.fresh(pair("lh", c_v))
 					let h2 := E.kit.fresh(pair("lt", c_v))
-					assume_of_v(L_v)(h2, pair("Some", v_snd(c_v)), assume_of_v(elem_v)(h1, pair("Some", v_fst(c_v)), with_subst(xs, v_fork(h1, h2), E)))
+					assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E)))
 				}
 				else { prune_ev(E) }
 			}
@@ -104,20 +104,20 @@ ListT : {A : TypeVal} -> TypeVal :=> mk_type_v_at(type_level(A), A, list_chk, li
 /// Intro: split `pair(tag, payload)`, match `tag` in `ctors_fn(Self)`, check each field type
 /// Elim: on triage, branch directly over every declared constructor with fresh typed field handles
 let rec adt_each_v := {cs_v, fl, f} =>
-	if (v_is_leaf(cs_v)) { done(fl) }
-	else { and_then(f(v_fst(cs_v), fl), {fl2} => adt_each_v(v_snd(cs_v), fl2, f)) }
+	if (Val.is_leaf(cs_v)) { done(fl) }
+	else { and_then(f(Val.left(cs_v), fl), {fl2} => adt_each_v(Val.right(cs_v), fl2, f)) }
 let rec adt_has_fields := {cs_v} =>
-	if (v_is_leaf(cs_v)) { false }
+	if (Val.is_leaf(cs_v)) { false }
 	else {
 		let (ctor, rest) := unpack_v2(cs_v)
-		if (not(v_is_leaf(v_snd(ctor)))) { true }
+		if (not(Val.is_leaf(Val.right(ctor)))) { true }
 		else { adt_has_fields(rest) }
 	}
 let rec adt_check_fields := {tys_v, payload} =>
-	if (v_is_leaf(tys_v)) { chk_val(v_conc(UnitT), payload) }
+	if (Val.is_leaf(tys_v)) { chk_val(Val.conc(UnitT), payload) }
 	else {
 		let (T1, rest) := unpack_v2(tys_v)
-		if (v_is_leaf(rest)) { chk_val(T1, payload) }
+		if (Val.is_leaf(rest)) { chk_val(T1, payload) }
 		else {
 			(hd, tl) <- chk_split_fork(payload)
 			_        <- chk_val(T1, hd)
@@ -126,27 +126,27 @@ let rec adt_check_fields := {tys_v, payload} =>
 	}
 let rec adt_match_ctor := {cs_v, tag, payload} => {
 	E <- chk_get_ev
-	if (v_is_leaf(cs_v)) { chk_fail(pair("Fault", pair("Unknown constructor", val_to_raw(E.kit.deep_res(E, tag))))) }
+	if (Val.is_leaf(cs_v)) { chk_fail(pair("Fault", pair("Unknown constructor", Val.to_raw(E.kit.deep_res(E, tag))))) }
 	else {
-		let (c_tag, c_fields) := unpack_v2(v_fst(cs_v))
+		let (c_tag, c_fields) := unpack_v2(Val.left(cs_v))
 		if (E.eq(E, tag, c_tag) == "True") { adt_check_fields(c_fields, payload) }
-		else { adt_match_ctor(v_snd(cs_v), tag, payload) }
+		else { adt_match_ctor(Val.right(cs_v), tag, payload) }
 	}
 }
 let rec adt_build_shape := {tys_v, next, E} =>
-	if (v_is_leaf(tys_v)) { pair(v_leaf, pair(next, E)) }
+	if (Val.is_leaf(tys_v)) { pair(Val.leaf, pair(next, E)) }
 	else {
 		let (T1, rest) := unpack_v2(tys_v)
 		let h := E.kit.fresh(pair("af", next))
-		let E1 := ev_add_arg_ty(assume_of_v(T1)(h, "None", E), h, T1)
-		if (v_is_leaf(rest)) { pair(h, pair(succ(next), E1)) }
+		let E1 := Eval.add_arg_ty(assume_of_v(T1)(h, "None", E), h, T1)
+		if (Val.is_leaf(rest)) { pair(h, pair(succ(next), E1)) }
 		else {
 			let sub := adt_build_shape(rest, succ(next), E1)
-			pair(v_fork(h, sub.fst), sub.snd)
+			pair(Val.fork(h, sub.fst), sub.snd)
 		}
 	}
 let rec adt_find_ctor := {cs_v, tag_v} =>
-	if (v_is_leaf(cs_v)) { nothing }
+	if (Val.is_leaf(cs_v)) { nothing }
 	else {
 		let (ctor, rest) := unpack_v2(cs_v)
 		let (c_tag, c_fields) := unpack_v2(ctor)
@@ -154,21 +154,21 @@ let rec adt_find_ctor := {cs_v, tag_v} =>
 		else { adt_find_ctor(rest, tag_v) }
 	}
 let rec adt_refute_fields := {tys_v, p_v, E} =>
-	if (v_is_leaf(tys_v)) { if (v_is_leaf(p_v)) { found(pair(v_leaf, E)) } else { nothing } }
+	if (Val.is_leaf(tys_v)) { if (Val.is_leaf(p_v)) { found(pair(Val.leaf, E)) } else { nothing } }
 	else {
 		let (T1, rest) := unpack_v2(tys_v)
-		if (v_is_leaf(rest)) {
+		if (Val.is_leaf(rest)) {
 			let h := E.kit.fresh(pair("arf", p_v))
 			found(pair(h, assume_of_v(T1)(h, pair("Some", p_v), E)))
 		}
-		else if (v_is_fork(p_v)) {
+		else if (Val.is_fork(p_v)) {
 			let (pf, ps) := unpack_v2(p_v)
 			let h := E.kit.fresh(pair("arf", pf))
 			let E1 := assume_of_v(T1)(h, pair("Some", pf), E)
 			let sub := adt_refute_fields(rest, ps, E1)
 			if (is_found(sub)) {
 				let (sub_v, sub_E) := sub.snd
-				found(pair(v_fork(h, sub_v), sub_E))
+				found(pair(Val.fork(h, sub_v), sub_E))
 			}
 			else { nothing }
 		}
@@ -181,14 +181,14 @@ let rec adt_dispatch := {req} => {
 	let asm_fn := {d} => adt_dispatch(pair("asm", d))
 	let self_v := mk_type_val(ctors_fn_v, chk_fn, asm_fn)
 	let get_ctors := {E, fuel, next, cont} =>
-		if (is_conc(ctors_fn_v)) {
-			let self_raw := mk_type_v(conc_val(ctors_fn_v), chk_fn, asm_fn)
-			cont(E, fuel, next, v_conc(conc_val(ctors_fn_v)(self_raw)))
+		if (Val.is_conc(ctors_fn_v)) {
+			let self_raw := mk_type_v(Val.conc_val(ctors_fn_v), chk_fn, asm_fn)
+			cont(E, fuel, next, Val.conc(Val.conc_val(ctors_fn_v)(self_raw)))
 		}
-		else { eval_pure(E, fuel, next, ctors_fn_v, self_v, cont) }
+		else { Eval.pure(E, fuel, next, ctors_fn_v, self_v, cont) }
 	if (mode == "chk") {
 		{E_in, fuel, next, v, k} => {
-			let E := ev_set_rec(E_in, "None")
+			let E := Eval.set_rec(E_in, "None")
 			chk_if_tagged(pair("ADT", ctors_fn_v), v, {
 				(tag, payload) <- chk_split_fork(v)
 				cs_v           <- get_ctors
@@ -203,13 +203,13 @@ let rec adt_dispatch := {req} => {
 				let split_adt := {self, fuel, next, cont} =>
 					get_ctors(self, fuel, next, {E0, fl0, nx0, cs_v} => {
 						let rec_d := adt_has_fields(cs_v)
-						if (rec_d && is_zero(ev_depth(E0))) { "Out of depth" }
+						if (rec_d && is_zero(Eval.depth(E0))) { "Out of depth" }
 						else {
-							let E_d := if (rec_d) { ev_deeper(E0) } else { E0 }
+							let E_d := if (rec_d) { Eval.deeper(E0) } else { E0 }
 							adt_each_v(cs_v, fl0, {c, fl} => {
 								let (c_tag, c_fields) := unpack_v2(c)
 								let (pay_sh, nx1, E_fields) := adt_build_shape(c_fields, nx0, E_d)
-								let shape := v_fork(c_tag, pay_sh)
+								let shape := Val.fork(c_tag, pay_sh)
 								cont(with_subst(u, shape, E_fields), fl, nx1, shape)
 							})
 						}
@@ -218,15 +218,15 @@ let rec adt_dispatch := {req} => {
 			}
 			else {
 				let c_v := backing.snd
-				if (v_is_fork(c_v) && is_conc(ctors_fn_v)) {
-					let self_raw := mk_type_v(conc_val(ctors_fn_v), chk_fn, asm_fn)
-					let cs_v := v_conc(conc_val(ctors_fn_v)(self_raw))
-					let hit := adt_find_ctor(cs_v, v_fst(c_v))
+				if (Val.is_fork(c_v) && Val.is_conc(ctors_fn_v)) {
+					let self_raw := mk_type_v(Val.conc_val(ctors_fn_v), chk_fn, asm_fn)
+					let cs_v := Val.conc(Val.conc_val(ctors_fn_v)(self_raw))
+					let hit := adt_find_ctor(cs_v, Val.left(c_v))
 					if (is_found(hit)) {
-						let rf := adt_refute_fields(hit.snd, v_snd(c_v), E)
+						let rf := adt_refute_fields(hit.snd, Val.right(c_v), E)
 						if (is_found(rf)) {
 							let (rf_v, rf_E) := rf.snd
-							with_subst(u, v_fork(v_fst(c_v), rf_v), rf_E)
+							with_subst(u, Val.fork(Val.left(c_v), rf_v), rf_E)
 						}
 						else { prune_ev(E) }
 					}

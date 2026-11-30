@@ -1,0 +1,157 @@
+// Native Disp declaration bundles and `enum` builders (zero kernel dependency).
+// Call with `export enum_variants(...)` in raw/bootstrap modules, or
+// `export enum_for(...)` / `export enum_adt(...)` in checked modules.
+open use raw "../prelude.disp" {}
+open use raw "list.disp" {}
+
+// ---------------------------------------------------------------- bundle & type-descriptor constructors
+bundle :: {entries : List(Tree)} -> Tree :=> pair("Bundle", entries)
+bundle_entry :: {name : Tree, value : Tree, opt_type : Tree, meta : List(Tree)} -> Tree :=>
+	pair(name, pair(value, pair(opt_type, meta)))
+method_meta :: {owner : Tree, field : Tree, recv_desc : Tree, ret_desc : Tree} -> Tree :=>
+	pair("Method", pair(owner, pair(field, pair(recv_desc, ret_desc))))
+variant_meta :: {owner : Tree, tag : Tree, field_descs : List(Tree)} -> Tree :=>
+	pair("Variant", pair(owner, pair(tag, field_descs)))
+type_expr_meta :: {desc : Tree} -> Tree :=> pair("TypeExpr", desc)
+
+t_app :: {f : Tree, x : Tree} -> Tree :=> pair("TApp", pair(f, x))
+t_pair :: {a : Tree, b : Tree} -> Tree :=> t_app(t_app("Pair", a), b)
+t_fn :: {dom : Tree, cod : Tree} -> Tree :=> pair("TFn", pair(dom, cod))
+variant :: {tag : Tree, fields : List(Tree)} -> Tree :=> pair(tag, fields)
+
+// ---------------------------------------------------------------- ASCII snake_case over List(Nat) codepoints
+let rec add_raw :: {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(add_raw(nat_pred(a), b)) }
+let is_upper :: {c : Nat} -> Bool :=> nat_le(65, c) && nat_le(c, 90)
+let to_lower :: {c : Nat} -> Nat :=> if (is_upper(c)) { add_raw(32, c) } else { c }
+let rec snake_go :: {first : Bool, prev_upper : Bool, cs : List(Nat)} -> List(Nat) :=>
+	if (cs.is_nil) { [] }
+	else {
+		let c := cs.head
+		let rest := cs.tail
+		let cur_upper := is_upper(c)
+		let next_lower := not(rest.is_nil) && not(is_upper(rest.head))
+		let sep := not(first) && cur_upper && (not(prev_upper) || next_lower)
+		let lo := to_lower(c)
+		let tail_s := snake_go(false, cur_upper, rest)
+		if (sep) { cons(95, cons(lo, tail_s)) } else { cons(lo, tail_s) }
+	}
+to_snake :: {name : Tree} -> Tree :=> snake_go(true, false, name)
+
+// ---------------------------------------------------------------- variant constructor, predicate, type & elim builders
+let rec pack_args :: {n : Nat, k : Tree -> Tree} -> Tree :=>
+	if (is_zero(n)) { k(t) }
+	else if (is_zero(nat_pred(n))) { {a} => k(a) }
+	else { {a} => pack_args(nat_pred(n), {rest} => k(pair(a, rest))) }
+
+mk_variant_ctor :: {tag : Tree, arity : Nat} -> Tree :=>
+	pack_args(arity, {payload} => pair(tag, payload))
+
+mk_variant_pred :: {tag : Tree} -> Tree :=> {x} => x.fst == tag
+
+let rec mk_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
+	if (args.is_nil) { ret }
+	else { Pi(args.head, {_} => mk_fn_type(Pi, args.tail, ret)) }
+
+let rec mk_fn_desc :: {args : List(Tree), ret : Tree} -> Tree :=>
+	if (args.is_nil) { ret }
+	else { t_fn(args.head, mk_fn_desc(args.tail, ret)) }
+
+let rec mk_unpack :: {n : Nat} -> Tree :=>
+	if (is_zero(n)) { {_p, h} => h }
+	else if (is_zero(nat_pred(n))) { {p, h} => h(p) }
+	else {
+		let rest := mk_unpack(nat_pred(n))
+		{p, h} => rest(p.snd, h(p.fst))
+	}
+
+let rec mk_skip :: {n : Nat, run : Tree -> Tree} -> Tree :=>
+	if (is_zero(n)) { run(t) }
+	else { {_} => mk_skip(nat_pred(n), run) }
+
+let rec mk_elim_go :: {variants : List(Tree), rest_count : Nat} -> Tree :=>
+	if (variants.tail.is_nil) {
+		let (_tag, fields) := variants.head
+		let call := mk_unpack(fields.length)
+		{x, h} => call(x.snd, h)
+	}
+	else {
+		let (tag, fields) := variants.head
+		let call := mk_unpack(fields.length)
+		let next := mk_elim_go(variants.tail, nat_pred(rest_count))
+		{x, h} =>
+			if (x.fst == tag) { mk_skip(rest_count, {_} => call(x.snd, h)) }
+			else { next(x) }
+	}
+
+mk_enum_elim :: {variants : List(Tree)} -> Tree :=>
+	mk_elim_go(variants, nat_pred(variants.length))
+
+let rec mk_elim_handlers_ty :: {Pi : Tree, variants : List(Tree), ret : Tree} -> Tree :=>
+	if (variants.is_nil) { ret }
+	else {
+		let (_tag, fields) := variants.head
+		Pi(mk_fn_type(Pi, fields, ret), {_} => mk_elim_handlers_ty(Pi, variants.tail, ret))
+	}
+
+// ---------------------------------------------------------------- high-level enum bundle builders
+/// Unchecked / raw-safe enum namespace: emits `Name.Tag` constructors and `Name.is_<snake>` predicates.
+/// Each variant carries type-name descriptors (e.g. `"Tree"`, `t_app("List", "MFrame")`, or `t`).
+enum_variants :: {type_name : Tree, variants : List(Tree)} -> Tree :=> {
+	let dot_prefix := type_name.append(".")
+	let entries := variants.map({vr} => {
+		let (tag, field_descs) := vr
+		let is_field := "is_".append(to_snake(tag))
+		let ctor_e := bundle_entry(
+			dot_prefix.append(tag),
+			mk_variant_ctor(tag, field_descs.length),
+			t,
+			[variant_meta(type_name, tag, field_descs), type_expr_meta(mk_fn_desc(field_descs, type_name))])
+		let pred_e := bundle_entry(
+			dot_prefix.append(is_field),
+			mk_variant_pred(tag),
+			t,
+			[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+		[ctor_e, pred_e]
+	}).concat
+	bundle(entries)
+}
+
+/// Checked external-type enum namespace: emits `Name.Tag` and `Name.is_<snake>` with checked `Pi` types.
+enum_for_with :: {Pi : Tree, Bool : Tree, type_name : Tree, ty : Tree, variants : List(Tree)} -> Tree :=> {
+	let dot_prefix := type_name.append(".")
+	let entries := variants.map({vr} => {
+		let (tag, field_types) := vr
+		let is_field := "is_".append(to_snake(tag))
+		let null_descs := field_types.map({_} => t)
+		let ctor_e := bundle_entry(
+			dot_prefix.append(tag),
+			mk_variant_ctor(tag, field_types.length),
+			pair("Some", mk_fn_type(Pi, field_types, ty)),
+			[variant_meta(type_name, tag, null_descs)])
+		let pred_e := bundle_entry(
+			dot_prefix.append(is_field),
+			mk_variant_pred(tag),
+			pair("Some", Pi(ty, {_} => Bool)),
+			[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+		[ctor_e, pred_e]
+	}).concat
+	bundle(entries)
+}
+
+/// Checked recursive ADT enum: emits `Name := ADT(...)`, `Name.Tag`, `Name.is_<snake>`, and `Name_elim`.
+enum_adt_rec_with :: {ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree} ->
+	{type_name : Tree, variants_fn : Tree} -> Tree :=> {
+	let ty := ADT(variants_fn)
+	let vs := variants_fn(ty)
+	let base := enum_for_with(Pi, Bool, type_name, ty, vs)
+	let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs, R)))
+	let ty_entry := bundle_entry(type_name, ty, t, [])
+	let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs), pair("Some", elim_ty), [])
+	bundle(cons(ty_entry, base.snd.append([elim_entry])))
+}
+
+/// Checked non-recursive ADT enum: emits `Name := ADT(...)`, `Name.Tag`, `Name.is_<snake>`, and `Name_elim`.
+enum_adt_with :: {ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree} ->
+	{type_name : Tree, variants : List(Tree)} -> Tree :=>
+	enum_adt_rec_with(ADT, Implicit, Pi, Bool, type_name, {_} => variants)

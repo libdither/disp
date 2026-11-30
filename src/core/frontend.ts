@@ -11,7 +11,22 @@ import type { CoreExpr } from "./ir.js"
 import type { ScopeEntry, CompileSinks, LicenseCert, SigParam } from "../elab/state.js"
 import type { Expr } from "../parse.js"
 
-/// Static export/field metadata resolved from a module/record expression.
+/// Dot-dispatch method metadata carried by a computed declaration bundle entry.
+export interface BundleMethodMeta {
+  type: string
+  field: string
+  fieldType: Expr | null
+  fullType: Expr | null
+}
+
+/// Variant field-type metadata carried by a computed declaration bundle entry.
+export interface BundleVariantMeta {
+  enumType: string
+  tag: string
+  fieldTypes: (Expr | null)[]
+}
+
+/// Static export/field metadata resolved from a module/record/bundle expression.
 export interface ResolvedRecord {
   fields: string[]
   fieldTrees?: Tree[]
@@ -20,6 +35,8 @@ export interface ResolvedRecord {
   fieldGuards?: (Tree | null)[]
   fieldCerts?: (LicenseCert | null)[]
   fieldParams?: (SigParam[] | undefined)[]
+  fieldMethods?: (BundleMethodMeta | null)[]
+  fieldVariants?: (BundleVariantMeta | null)[]
 }
 
 /// Environment passed by the core driver when lowering a frontend expression.
@@ -54,6 +71,7 @@ export type CoreItem<SExpr = unknown> =
     }
   | { tag: "test"; lhs: SExpr; rhs: SExpr; line?: number; endLine?: number }
   | { tag: "open"; expr: SExpr }
+  | { tag: "export"; expr: SExpr; line?: number; endLine?: number }
 
 /// Result of parsing a single source module with a frontend.
 export interface FrontendModule<SExpr = unknown> {

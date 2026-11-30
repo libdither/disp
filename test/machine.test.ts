@@ -25,12 +25,12 @@ n3 := 3
 stem1 := t(t(t))
 // the root's decls carry only its own definitions, so name what the test reads
 h_succ := succ
-h_m_start := m_start
-h_m_settle := m_settle
-h_m_step := m_step
-h_m_finished := m_finished
-h_m_result := m_result
-h_m_advance := m_advance
+h_m_start := Machine.start
+h_m_settle := Machine.settle
+h_m_step := Machine.step
+h_m_finished := Machine.is_done
+h_m_result := Machine.unwrap_result
+h_m_advance := Machine.advance
 h_tree_eq := tree_eq
 `
 const decls = parseProgram(src, resolve("lib/tests/_machine_host.disp"))

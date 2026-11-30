@@ -174,4 +174,30 @@ bad_o : Option(Nat) := Some(false)`
     expect(inWorld("finite", `bad_f : Bool -> Bool := {b} => b`))
       .toThrow(/failing entry: bad_f \(type\) \(forbidden in type world "Fin": function type Pi\)/)
   }, 120000)
+
+  it("native export enum_adt checks generated type, constructors, predicates, eliminator, and rejects ill-typed payloads", () => {
+    const good = `
+      export enum_adt("Color", [
+        variant("Red", []),
+        variant("Rgb", [Nat, Nat, Nat])
+      ])
+      c1 : Color := Color.Red
+      c2 : Color := Color.Rgb(1, 2, 3)
+      is_red_c1 : Bool := c1.is_red
+      red_channel : Color -> Nat := {c} =>
+        match c {
+          Color.Red => 0
+          Color.Rgb(r, _g, _b) => r
+        }
+    `
+    expect(load(good)).not.toThrow()
+    const bad = `
+      export enum_adt("Color", [
+        variant("Red", []),
+        variant("Rgb", [Nat, Nat, Nat])
+      ])
+      bad_c : Color := Color.Rgb(false, 2, 3)
+    `
+    expect(load(bad)).toThrow(/failing entry: bad_c \(/)
+  }, 120000)
 })
