@@ -1,0 +1,174 @@
+// Lawful algebraic (`Semigroup`, `Monoid`) and higher-kinded (`LawfulFunctor`, `LawfulMonad`)
+// trait records with kernel-checked observational `Path` laws, derived combinators, and verified instances.
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+
+// ================================================================ 1. Semigroup & Monoid
+
+export Record.new("Semigroup") {
+	T : Type_0
+	op : T -> T -> T
+	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+}
+
+impl Semigroup {
+	combine3 : {s : Semigroup, a : Semigroup.T(s), b : Semigroup.T(s), c : Semigroup.T(s)} -> Semigroup.T(s) :=>
+		Semigroup.op(s, Semigroup.op(s, a, b), c)
+
+	combine_pair : {s : Semigroup, p : Pair(Semigroup.T(s), Semigroup.T(s))} -> Semigroup.T(s) :=>
+		Semigroup.op(s, p.fst, p.snd)
+}
+
+export Record.new("Monoid") {
+	T : Type_0
+	zero : T
+	op : T -> T -> T
+	lid : {x : T} -> Path(T, op(zero, x), x)
+	rid : {x : T} -> Path(T, op(x, zero), x)
+	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+}
+
+impl Monoid {
+	to_semigroup : {m : Monoid} -> Semigroup :=> Semigroup.new{
+		T := Monoid.T(m)
+		op := Monoid.op(m)
+		assoc := Monoid.assoc(m)
+	}
+
+	rec concat_all : {m : Monoid, xs : List(Monoid.T(m))} -> Monoid.T(m) :=>
+		if (xs.is_nil) { Monoid.zero(m) }
+		else { Monoid.op(m, xs.head, Monoid.concat_all(m, xs.tail)) }
+
+	fold_map : {m : Monoid, A : Type_0, f : A -> Monoid.T(m)} -> List(A) -> Monoid.T(m) :=>
+		fix({go, xs} =>
+			if (xs.is_nil) { Monoid.zero(m) }
+			else { Monoid.op(m, f(xs.head), go(xs.tail)) })
+}
+
+// ---------------------------------------------------------------- Concrete lawful Monoids
+
+BoolOrMonoid : Monoid := Monoid.new{
+	T := Bool
+	zero := false
+	op := {a, b} => a || b
+	lid := {_x} => t
+	rid := {x} => if (x) { t } else { t }
+	assoc := {a, b, c} => if (a) { t } else if (b) { t } else if (c) { t } else { t }
+}
+
+BoolAndMonoid : Monoid := Monoid.new{
+	T := Bool
+	zero := true
+	op := {a, b} => a && b
+	lid := {_x} => t
+	rid := {x} => if (x) { t } else { t }
+	assoc := {a, b, c} => if (a) { if (b) { if (c) { t } else { t } } else { t } } else { t }
+}
+
+let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+let rec nat_add_rid : {x : Nat} -> Path(Nat, nat_add(x, 0), x) :=>
+	if (is_zero(x)) { t } else { nat_add_rid(nat_pred(x)) }
+
+let rec nat_add_assoc : {a : Nat, b : Nat, c : Nat} -> Path(Nat, nat_add(nat_add(a, b), c), nat_add(a, nat_add(b, c))) :=>
+	if (is_zero(a)) { t } else { nat_add_assoc(nat_pred(a), b, c) }
+
+NatAddMonoid : Monoid := Monoid.new{
+	T := Nat
+	zero := 0
+	op := nat_add
+	lid := {_x} => t
+	rid := nat_add_rid
+	assoc := nat_add_assoc
+}
+
+let rec list_app : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, list_app(xs.tail, ys)) }
+
+ListMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
+	T := List(A)
+	zero := []
+	op := list_app
+	lid := {_x} => t
+	rid := fix({go, xs} => if (xs.is_nil) { t } else { go(xs.tail) })
+	assoc := fix({go, a, b, c} => if (a.is_nil) { t } else { go(a.tail, b, c) })
+}
+
+// ================================================================ 2. Lawful Functor & Monad
+
+/// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Path` laws
+LawfulFunctor : {F : TypeFam} -> Type_1 :=> Record {
+	map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B)))
+	map_id : {A : Type_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx)
+	map_comp : {A : Type_0, B : Type_0, C : Type_0, fx : F(A), f : A -> B, g : B -> C} ->
+		Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
+}
+
+impl LawfulFunctor {
+	new : {F : TypeFam,
+		map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))),
+		map_id : {A : Type_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx),
+		map_comp : {A : Type_0, B : Type_0, C : Type_0, fx : F(A), f : A -> B, g : B -> C} ->
+			Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
+	} -> LawfulFunctor(F) :=> pair(map, pair(map_id, map_comp))
+
+	map : {F : TypeFam, inst : LawfulFunctor(F)} ->
+		Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))) :=> inst.fst
+}
+
+/// Dependent monad record parameterized by a level-0 type family `M : TypeFam`, with checked `Path` laws
+LawfulMonad : {M : TypeFam} -> Type_1 :=> Record {
+	pure : Implicit({A} => A -> M(A))
+	flat_map : Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B)))
+	left_id : {A : Type_0, B : Type_0, x : A, f : A -> M(B)} -> Path(M(B), flat_map(pure(x), f), f(x))
+	right_id : {A : Type_0, mx : M(A)} -> Path(M(A), flat_map(mx, pure), mx)
+	assoc : {A : Type_0, B : Type_0, C : Type_0, mx : M(A), f : A -> M(B), g : B -> M(C)} ->
+		Path(M(C), flat_map(flat_map(mx, f), g), flat_map(mx, {x} => flat_map(f(x), g)))
+}
+
+impl LawfulMonad {
+	pure : {M : TypeFam, inst : LawfulMonad(M)} -> Implicit({A} => A -> M(A)) :=> inst.fst
+
+	flat_map : {M : TypeFam, inst : LawfulMonad(M)} ->
+		Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B))) :=> {
+		let (_, fm, _) := inst
+		fm
+	}
+}
+
+// ---------------------------------------------------------------- Concrete lawful Functors & Monads
+
+Identity : TypeFam := {A} => A
+
+IdFunctor : LawfulFunctor(Identity) := LawfulFunctor.new(
+	Identity,
+	{x, f} => f(x),
+	{_A, _fx} => t,
+	{_A, _B, _C, _fx, _f, _g} => t)
+
+IdMonad : LawfulMonad(Identity) := pair(
+	{x} => x,
+	pair(
+		{x, f} => f(x),
+		pair(
+			{_A, _B, _x, _f} => t,
+			pair(
+				{_A, _mx} => t,
+				{_A, _B, _C, _mx, _f, _g} => t))))
+
+OptionFunctor : LawfulFunctor(Option) := LawfulFunctor.new(
+	Option,
+	{mx, f} => if (mx.fst == "Some") { Some(f(mx.snd)) } else { mx },
+	{_A, mx} => if (mx.fst == "Some") { t } else { t },
+	{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t })
+
+OptionMonad : LawfulMonad(Option) := pair(
+	Some,
+	pair(
+		{mx, f} => if (mx.fst == "Some") { f(mx.snd) } else { mx },
+		pair(
+			{_A, _B, _x, _f} => t,
+			pair(
+				{_A, mx} => if (mx.fst == "Some") { t } else { t },
+				{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t }))))

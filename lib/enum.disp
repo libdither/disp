@@ -175,6 +175,72 @@ raw {
 		}
 	}
 
+	let rec pack_with_witness :: {n : Nat, witness : Tree, k : Tree -> Tree} -> Tree :=>
+		if (is_zero(n)) { k(witness) }
+		else { {a} => pack_with_witness(nat_pred(n), witness, {rest} => k(pair(a, rest))) }
+
+	let rec mk_null_descs :: {n : Nat} -> List(Tree) :=>
+		if (is_zero(n)) { [] } else { cons(t, mk_null_descs(nat_pred(n))) }
+
+	let rec build_indexed_entries :: {is_raw : Bool, PiT : Tree, BoolT : Tree, ImpT : Tree, k : Nat, ty_fn : Tree, dot_prefix : Tree, type_name : Tree, ctors : List(Tree)} -> List(Tree) :=>
+		if (ctors.is_nil) { [] }
+		else {
+			let (_, tag, field_count, ctor_val, ctor_ty) := ctors.head
+			let is_field := "is_".append(to_snake(tag))
+			let descs := mk_null_descs(field_count)
+			let ctor_e :=
+				if (is_raw) {
+					bundle_entry(
+						dot_prefix.append(tag),
+						ctor_val,
+						t,
+						[variant_meta(type_name, tag, descs)])
+				}
+				else {
+					bundle_entry(
+						dot_prefix.append(tag),
+						ctor_val,
+						pair("Some", ctor_ty),
+						[variant_meta(type_name, tag, descs)])
+				}
+			let pred_opt :=
+				if (is_raw) { t }
+				else {
+					let pred_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
+						PiT(apply_enum_list(ty_fn, args), {_} => BoolT))
+					pair("Some", pred_ty)
+				}
+			let pred_e := bundle_entry(
+				dot_prefix.append(is_field),
+				mk_variant_pred(tag),
+				pred_opt,
+				[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+			cons(ctor_e, cons(pred_e, build_indexed_entries(is_raw, PiT, BoolT, ImpT, k, ty_fn, dot_prefix, type_name, ctors.tail)))
+		}
+
+	let build_indexed_enum :: {type_name : Tree, spec : Tree, ctors_fn : Tree} -> Tree :=> {
+		let (total_p, probe) := count_enum_params(spec, 0)
+		let k := nat_pred(total_p)
+		let dot_prefix := type_name.append(".")
+		if (is_fork(probe) && probe.fst == "RawSumSchema") {
+			let entries := build_indexed_entries(true, t, t, t, k, t, dot_prefix, type_name, ctors_fn(t))
+			bundle(entries)
+		}
+		else {
+			let (ADTT, ImpT, PiT, BoolT, _) := probe.snd
+			let ctors_of_list := fix({go, args, self} =>
+				if (is_leaf(self)) { [] }
+				else {
+					let self_fam := pack_enum_n(k, [], {iargs} => ADTT(go(iargs)))
+					sum_variants(apply_enum_list(spec, args.append([self_fam])))
+				})
+			let ty_fn := pack_enum_n(k, [], {args} => ADTT(ctors_of_list(args)))
+			let entries := build_indexed_entries(false, PiT, BoolT, ImpT, k, ty_fn, dot_prefix, type_name, ctors_fn(ty_fn))
+			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
+			bundle(cons(ty_entry, entries))
+		}
+	}
+
 	impl Enum {
 		/// Each variant carries type-name descriptors (e.g. `"Tree"`, `t_app("List", "MFrame")`, or `t`).
 		variants :: {type_name : Tree, variants : List(Tree)} -> Tree :=> {
@@ -272,5 +338,21 @@ raw {
 		/// Declare a recursive polymorphic enum (last binder is `Self`): `export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)`
 		poly_rec :: {type_name : Tree, spec : Tree} -> Tree :=>
 			build_poly_enum(Enum.variants, true, type_name, spec)
+
+		/// Constructor spec for `Enum.indexed`: standard tagged tuple constructor with `arity` payload fields and checked type `ctor_ty`
+		ctor :: {tag : Tree, arity : Nat, ctor_ty : Tree} -> Tree :=>
+			pair("IndexedCtor", pair(tag, pair(arity, pair(mk_variant_ctor(tag, arity), ctor_ty))))
+
+		/// GADT constructor spec for `Enum.indexed`: appends index-equality/path `witness` after `payload_arity` fields
+		gadt_ctor :: {tag : Tree, payload_arity : Nat, witness : Tree, ctor_ty : Tree} -> Tree :=>
+			pair("IndexedCtor", pair(tag, pair(succ(payload_arity), pair(pack_with_witness(payload_arity, witness, {p} => pair(tag, p)), ctor_ty))))
+
+		/// Custom constructor spec for `Enum.indexed`: explicit runtime `ctor_val` with `field_count` match slots and checked type `ctor_ty`
+		ctor_fn :: {tag : Tree, field_count : Nat, ctor_val : Tree, ctor_ty : Tree} -> Tree :=>
+			pair("IndexedCtor", pair(tag, pair(field_count, pair(ctor_val, ctor_ty))))
+
+		/// Declare a recursive indexed ADT / GADT family (last binder of `spec` is the indexed `Self` family)
+		indexed :: {type_name : Tree, spec : Tree, ctors_fn : Tree} -> Tree :=>
+			build_indexed_enum(type_name, spec, ctors_fn)
 	}
 }
