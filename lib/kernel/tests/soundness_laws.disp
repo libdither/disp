@@ -7,7 +7,7 @@
 //   6. Proof-carrying kernel types (`SoundValOpsCore`, `SoundValOpsHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
 //   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
 open use "../prelude.disp"
-open use raw "../../core/machine.disp" {}
+open use raw "../../machine.disp" {}
 
 // ================================================================ 1. ValOps embedding & homomorphism laws
 conc_retract : {x : Tree} -> Eq(Val.to_raw(Val.conc(x)), x) := {_x} => t

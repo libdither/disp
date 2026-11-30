@@ -35,15 +35,16 @@ function memberToCoreItem(it: RecMember): CoreItem<Expr> {
         docType: it.docType,
         line: it.line,
         endLine: it.endLine,
+        raw: it.isRaw,
         meta,
       }
     }
     case "test":
-      return { tag: "test", lhs: it.lhs, rhs: it.rhs, line: it.line, endLine: it.endLine }
+      return { tag: "test", lhs: it.lhs, rhs: it.rhs, line: it.line, endLine: it.endLine, raw: it.isRaw }
     case "open":
-      return { tag: "open", expr: it.expr }
+      return { tag: "open", expr: it.expr, raw: it.isRaw }
     case "export":
-      return { tag: "export", expr: it.expr, line: it.line, endLine: it.endLine }
+      return { tag: "export", expr: it.expr, line: it.line, endLine: it.endLine, raw: it.isRaw }
     case "let":
       throw new Error(`internal: lexical let member '${it.name}' at item level`)
     case "bind":
@@ -61,7 +62,7 @@ export const dispFrontend: Frontend<Expr> = {
     let hasExports = false
     for (const it of rawItems) {
       if (it.tag === "field") {
-        if (isGivenHead(it.head)) givens.push({ name: it.name, type: it.type, dflt: it.value ?? null })
+        if (isGivenHead(it.head)) givens.push({ name: it.name, type: it.type, dflt: it.value ?? null, raw: it.isRaw })
         else if (!isLetHead(it.head)) hasExports = true
       } else if (it.tag === "export") {
         hasExports = true

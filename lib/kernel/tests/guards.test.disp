@@ -1,6 +1,6 @@
 // Positive lifecycle tests for the promoted kernel's declaration guards & verified `.opt.disp` rewrites.
 open use "../prelude.disp"
-open use raw "../../core/growth.disp" {}
+open use raw "../../growth.disp" {}
 
 // ---- 1. Declaration protocol primitives (`default_guard`, `base`, `guard`, `sig`, `freeze`)
 test default_guard(t, base(0)) = Ok(Bind(0))
@@ -32,9 +32,9 @@ test (Opt.dbl == Spec.dbl) = false
 
 // Speedup pins via `steps_of`: single-triage O(n) rev_fast (330 vs 2811), dbl_fast (103 vs 449), add_fast (102 vs 448)
 let xs8 := [1, 2, 3, 4, 5, 6, 7, 8]
-test nat_lt(steps_of(Opt.rev, xs8, 20000), steps_of(Spec.rev, xs8, 20000)) = true
-test nat_lt(steps_of(Opt.dbl, 6, 5000), steps_of(Spec.dbl, 6, 5000)) = true
-test nat_lt(steps_of({a} => Opt.add_nat(a, 6), 6, 5000), steps_of({a} => Spec.add_nat(a, 6), 6, 5000)) = true
+test nat_lt(steps_of(Opt.rev, xs8, 20000).snd, steps_of(Spec.rev, xs8, 20000).snd) = true
+test nat_lt(steps_of(Opt.dbl, 6, 5000).snd, steps_of(Spec.dbl, 6, 5000).snd) = true
+test nat_lt(steps_of({a} => Opt.add_nat(a, 6), 6, 5000).snd, steps_of({a} => Spec.add_nat(a, 6), 6, 5000).snd) = true
 
 // ---- 4. Top-level open-splice reconciliation (reverse open order is pinned in `test/guards.test.ts`)
 open use "verified_opt.disp"

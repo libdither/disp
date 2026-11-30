@@ -11,7 +11,7 @@
 //   Basis, Assumption, Standing = section 8's justification bookkeeping
 
 open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
+open use raw "../list.disp" {}
 
 // ---- 1. The problem: some types can't be checked by running them
 

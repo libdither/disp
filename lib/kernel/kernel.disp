@@ -4,82 +4,84 @@
 //   - `formers.disp`       : composable type formers & stratified cumulative universes (`universe_t`)
 //   - `resources.disp`     : `meta.ext`-based affine/linear/graded/sensitivity/effect/cost formers
 //   - `stream_refute.disp` : stream-backed refutation (`refute_stream`, `refute_verdict`, finite types)
-open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/trees.disp" {}
-open use raw "../core/machine.disp" {}
-open use raw "engine.disp" {}
-open use raw "formers.disp" {}
-open use raw "resources.disp" {}
-open use raw "stream_refute.disp" {}
+raw {
+	open use raw "../prelude.disp" {}
+	open use raw "../list.disp" {}
+	open use raw "../trees.disp" {}
+	open use raw "../machine.disp" {}
+	open use raw "engine.disp" {}
+	open use raw "formers.disp" {}
+	open use raw "resources.disp" {}
+	open use raw "stream_refute.disp" {}
 
-// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
-open given {
-	Tree : Tree
-	Type : Tree
-	BoolT : Type
-	Nat : Type
-	List : Type -> Type
-	Pi : Tree
-	check_module : Tree
-	make_record : Tree
-	list_const : Tree
-}
-
-// ================================================================ ENTRYPOINTS
-// Meta-circular entrypoints invoke `check_of(T)` / `run_ev` on arbitrary `T : Tree`, so they stay `::`.
-why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
-	let E0 :=
-		if (depth == check_depth && fuel == check_fuel) { E_check_base }
-		else { Eval.set_depth(E_check_base, depth) }
-	let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
-	if (is_yes(r)) { yes } else { r }
-}
-why :: {T : Tree, v : Tree} -> Tree :=> why_at(check_depth, check_fuel, T, v)
-accepts :: {T : Tree, v : Tree} -> BoolT :=>
-	if (is_type_val(T)) { T(v) } else { why(T, v) == yes }
-
-let rec check_entries := {depth, fuel, entries} =>
-	if (entries.is_nil) { [] }
-	else {
-		let (name, T, v) := entries.head
-		let ok :=
-			if (depth == check_depth && fuel == check_fuel && is_type_val(T)) { T(v) }
-			else { false }
-		if (ok) { check_entries(depth, fuel, entries.tail) }
-		else {
-			let r := why_at(depth, fuel, T, v)
-			let rest := check_entries(depth, fuel, entries.tail)
-			if (r == yes) { rest } else { cons(pair(name, r), rest) }
-		}
+	// Loaded raw to build the kernel; `lib/kernel/selfcheck.test.disp` loads it again checked.
+	open given {
+		Tree : Tree
+		Type : Tree
+		BoolT : Type
+		Nat : Type
+		List : Type -> Type
+		Pi : Tree
+		check_module : Tree
+		make_record : Tree
+		list_const : Tree
 	}
 
-/// Verify module entries independently (sharing `(T, v)` apply-memo with `as` and callable `T(v)`):
-/// returns `true` iff every entry checks, else list of `pair(name, reason)` failures.
-check_all : {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
-	let fails := check_entries(depth, fuel, entries)
-	if (fails.is_nil) { true } else { fails }
-}
+	// ================================================================ ENTRYPOINTS
+	// Meta-circular entrypoints invoke `check_of(T)` / `run_ev` on arbitrary `T : Tree`, so they stay `::`.
+	why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
+		let E0 :=
+			if (depth == check_depth && fuel == check_fuel) { E_check_base }
+			else { Eval.set_depth(E_check_base, depth) }
+		let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+		if (is_yes(r)) { yes } else { r }
+	}
+	why :: {T : Tree, v : Tree} -> Tree :=> why_at(check_depth, check_fuel, T, v)
+	accepts :: {T : Tree, v : Tree} -> BoolT :=>
+		if (is_type_val(T)) { T(v) } else { why(T, v) == yes }
 
-refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
-	let steps := n.dbl.dbl.dbl.dbl
-	let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
-	if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
-}
+	let rec check_entries := {depth, fuel, entries} =>
+		if (entries.is_nil) { [] }
+		else {
+			let (name, T, v) := entries.head
+			let ok :=
+				if (depth == check_depth && fuel == check_fuel && is_type_val(T)) { T(v) }
+				else { false }
+			if (ok) { check_entries(depth, fuel, entries.tail) }
+			else {
+				let r := why_at(depth, fuel, T, v)
+				let rest := check_entries(depth, fuel, entries.tail)
+				if (r == yes) { rest } else { cons(pair(name, r), rest) }
+			}
+		}
 
-refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=> {
-	let E0 := E_refute_base(16)
-	let h := Val.unk("target")
-	let E1 := assume_of(A)(h, pair("Some", Val.conc(x)), E0)
-	let r := Eval.run(E1, steps, 0, Machine.start(Val.conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
-	if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
-}
+	/// Verify module entries independently (sharing `(T, v)` apply-memo with `as` and callable `T(v)`):
+	/// returns `true` iff every entry checks, else list of `pair(name, reason)` failures.
+	check_all : {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
+		let fails := check_entries(depth, fuel, entries)
+		if (fails.is_nil) { true } else { fails }
+	}
 
-rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {
-	let r := refute_at(T, m, n)
-	if (is_found(r)) { r.snd } else { search_from(T, m, n.dbl) }
-}
-unoptimized : {T : Tree} -> Tree :=> {m} => search_from(T, m, 1)
+	refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
+		let steps := n.dbl.dbl.dbl.dbl
+		let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+		if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
+	}
 
-sound_refuter : {T : Tree} -> Tree :=> {O, n} =>
-	first_found(tried(n), {m} => if (O(m)) { let c := refute_at(T, m, n); if (is_found(c)) { found(pair(m, c.snd)) } else { nothing } } else { nothing })
+	refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=> {
+		let E0 := E_refute_base(16)
+		let h := Val.unk("target")
+		let E1 := assume_of(A)(h, pair("Some", Val.conc(x)), E0)
+		let r := Eval.run(E1, steps, 0, Machine.start(Val.conc(f), h), {E2, fl, nx, res} => check_of(B)(E2, fl, nx, res, {_E, fl2, _n, _v} => done(fl2)))
+		if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
+	}
+
+	rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {
+		let r := refute_at(T, m, n)
+		if (is_found(r)) { r.snd } else { search_from(T, m, n.dbl) }
+	}
+	unoptimized : {T : Tree} -> Tree :=> {m} => search_from(T, m, 1)
+
+	sound_refuter : {T : Tree} -> Tree :=> {O, n} =>
+		first_found(Trees.tried(n), {m} => if (O(m)) { let c := refute_at(T, m, n); if (is_found(c)) { found(pair(m, c.snd)) } else { nothing } } else { nothing })
+}

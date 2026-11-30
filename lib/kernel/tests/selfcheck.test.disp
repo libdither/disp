@@ -70,50 +70,53 @@ test (SR.finite_t == finite_t) = true
 test (SR.finite_fn == finite_fn) = true
 test (SR.refute_stream == refute_stream) = true
 
-// ---------------------------------------------------------------- 5. Core substrate (`core/machine`, `core/trees`, `core/growth`)
-let MC_raw := use raw "../../core/machine.disp" {}
-let MC := use "../../core/machine.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Pair, Machine, RunMachine, MFrame,
-	Pi, check_module, make_record, list_const
-}
-test (({ open MC; Machine.deliver }) == ({ open MC_raw; Machine.deliver })) = true
-test (({ open MC; Machine.rule }) == ({ open MC_raw; Machine.rule })) = true
+// ---------------------------------------------------------------- 5. Unified stdlib self-check (`use` vs `use raw` via `strip_as`)
+// Inline `(e : T)` erases under `use raw` and compiles to `as(T, e)` under `use`.
+// `strip_as` removes `as(T, e) = t(t(as_apply), t(t, pair(T, e)))` cuts so exact tree
+// equality pins that the checked and raw loads of each unified file agree identically.
+let as_head := t(as_apply)
+rec strip_as : Tree -> Tree := {x} =>
+	if (is_leaf(x)) { x }
+	else if (is_stem(x)) { t(strip_as(stem_child(x))) }
+	else {
+		let (xl, xr) := x
+		if (xl == as_head && is_fork(xr)) {
+			let (rl, rr) := xr
+			if (is_leaf(rl) && is_fork(rr)) { strip_as(rr.snd) }
+			else { pair(strip_as(xl), strip_as(xr)) }
+		}
+		else { pair(strip_as(xl), strip_as(xr)) }
+	}
 
-let TR_raw := use raw "../../core/trees.disp" {}
-let TR := use "../../core/trees.disp" {
-	Tree := Tree, Type, BoolT := Bool, Nat, List, Pair, Pi, check_module, make_record, list_const
-}
-test (TR.Bool == TR_raw.Bool) = true
-test TR.Bool(true) = true
+let MC_raw := use raw "../../machine.disp"
+let MC := use "../../machine.disp"
+test (strip_as({ open MC; Machine.deliver }) == ({ open MC_raw; Machine.deliver })) = true
+test (strip_as({ open MC; Machine.rule }) == ({ open MC_raw; Machine.rule })) = true
+test (strip_as({ open MC; Machine.advance }) == ({ open MC_raw; Machine.advance })) = true
 
-let GR_raw := use raw "../../core/growth.disp" {}
-let GR := use "../../core/growth.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Machine, Pi, check_module, make_record, list_const
-}
+let TR_raw := use raw "../../trees.disp"
+let TR := use "../../trees.disp"
+test (({ open TR; Trees.is_bool }) == ({ open TR_raw; Trees.is_bool })) = true
+test (strip_as({ open TR; Trees.next_level }) == ({ open TR_raw; Trees.next_level })) = true
+test ({ open TR; Trees.is_bool(true) }) = true
+
+let GR_raw := use raw "../../growth.disp"
+let GR := use "../../growth.disp"
 test (GR.degree == GR_raw.degree) = true
+test (strip_as(GR.steps_of) == GR_raw.steps_of) = true
 test GR.all_zero([0, 0]) = true
 test GR.degree([1, 2, 3]) = 2
 
-// ---------------------------------------------------------------- 6. Streams & claims (`core/stream.disp`, `core/claim.disp`)
-let ST_raw := use raw "../../core/stream.disp" {}
-let ST := use "../../core/stream.disp" {
-	Tree := Tree, Type, Bool, Nat, Unit, List, Pair, Machine, Verdict,
-	Step, FinishedStep, RunningStep, Emit, Poll, YieldPoll, Ending,
-	ItemStep, RunningItemStep, Budget, Outcome,
-	CoalgShape, StoppingShape, TakenShape, PhaseShape, RoundShape, MergeStateShape,
-	St := Nat, X := Nat, Y := Bool, R := Bool, T := Nat, U := Bool, V := Nat, W := Bool, I := Tree,
-	Pi, check_module, make_record, list_const
-}
+let ST_raw := use raw "../../stream.disp"
+let ST := use "../../stream.disp"
 test (({ open ST; Step.halt_map }) == ({ open ST_raw; Step.halt_map })) = true
 test (({ open ST; Items.item_map }) == ({ open ST_raw; Items.item_map })) = true
 test (({ open ST; Ending.to_verdict }) == ({ open ST_raw; Ending.to_verdict })) = true
+test (strip_as({ open ST; Items.steps }) == ({ open ST_raw; Items.steps })) = true
 
-let CL_raw := use raw "../../core/claim.disp" {}
-let CL := use "../../core/claim.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Pair, Verdict,
-	Claim := ClaimT, LensT, CallChallengeT,
-	Pi, check_module, make_record, list_const
-}
+let CL_raw := use raw "../../claim.disp"
+let CL := use "../../claim.disp"
 test (({ open CL; Lens.holds }) == ({ open CL_raw; Lens.holds })) = true
 test (({ open CL; Lens.then_lens }) == ({ open CL_raw; Lens.then_lens })) = true
 test (({ open CL; Claim.implies }) == ({ open CL_raw; Claim.implies })) = true
+test (strip_as({ open CL; Claim.honest }) == ({ open CL_raw; Claim.honest })) = true
