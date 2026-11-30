@@ -73,7 +73,7 @@ test (SR.refute_stream == refute_stream) = true
 // ---------------------------------------------------------------- 5. Core substrate (`core/machine`, `core/trees`, `core/growth`)
 let MC_raw := use raw "../../core/machine.disp" {}
 let MC := use "../../core/machine.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Machine, RunMachine, MFrame,
+	Tree := Tree, Type, Bool, Nat, List, Pair, Machine, RunMachine, MFrame,
 	Pi, check_module, make_record, list_const
 }
 test (MC.m_deliver == MC_raw.m_deliver) = true

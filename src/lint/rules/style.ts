@@ -5,7 +5,11 @@ import type { LintRule } from "../types.js"
 const MAX_LINE_LENGTH = 120
 const MAX_NESTING_DEPTH = 6
 
-/// Compute control-flow nesting depth (`if`, `match`, nested lambdas); `else if` chains stay flat.
+/// True when `e` is a 2-arm wildcard `match` (emitted by `if let`).
+const isIfLetMatch = (e: Expr): boolean =>
+  e.tag === "match" && !e.matcher && e.arms.length === 2 && e.arms[1].pat === "_"
+
+/// Compute control-flow nesting depth (`if`, `match`, nested lambdas); `else if` / `else if let` chains stay flat.
 function controlDepth(node: Expr, depth = 0): number {
   let best = depth
   const visit = (e: Expr, d: number) => {
@@ -14,14 +18,21 @@ function controlDepth(node: Expr, depth = 0): number {
       case "if": {
         visit(e.cond, d)
         visit(e.thenBody, d + 1)
-        // `else if` stays at the same nesting level as the outer `if`.
-        if (e.elseBody.tag === "if") visit(e.elseBody, d)
+        // `else if` and `else if let` stay at the same nesting level as the outer `if`.
+        if (e.elseBody.tag === "if" || isIfLetMatch(e.elseBody)) visit(e.elseBody, d)
         else visit(e.elseBody, d + 1)
         break
       }
       case "match": {
         visit(e.cond, d)
-        for (const arm of e.arms) visit(arm.body, d + 1)
+        if (isIfLetMatch(e)) {
+          visit(e.arms[0].body, d + 1)
+          const fb = e.arms[1].body
+          if (fb.tag === "if" || isIfLetMatch(fb)) visit(fb, d)
+          else visit(fb, d + 1)
+        } else {
+          for (const arm of e.arms) visit(arm.body, d + 1)
+        }
         break
       }
       case "binder": {

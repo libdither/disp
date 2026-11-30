@@ -11,7 +11,7 @@ import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.j
 import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker } from "./sugar.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
-import { qualified, pickOwner, typeOf, typeName, withLocals, isLocal } from "./fields.js"
+import { qualified, pickOwner, typeOf, typeName, withLocals, isLocal, lookupVariantFieldTypes, isRegisteredVariant } from "./fields.js"
 
 // Local aliases: exprToCir produces strictly S/K/I-free CoreExpr nodes.
 type Cir = CoreExpr
@@ -443,7 +443,10 @@ function exprToCirInner(
           if (accessor?.tree) return { tag: "lit", t: accessor.tree }
         }
       }
-      const owner = pickOwner(typeName(typeOf(e.target, lookupEntry)), e.field, lookupEntry)
+      const targetType = typeName(typeOf(e.target, lookupEntry))
+      if (targetType != null && isLocal(qualified(targetType, e.field)))
+        return cap({ tag: "var", name: qualified(targetType, e.field) }, exprToCir(e.target, lookupEntry, resolveUse, sinks))
+      const owner = pickOwner(targetType, e.field, lookupEntry)
       if (owner)
         return cap({ tag: "lit", t: lookupEntry(qualified(owner, e.field))!.tree! }, exprToCir(e.target, lookupEntry, resolveUse, sinks))
       const target = exprToCir(e.target, lookupEntry, resolveUse, sinks)
@@ -516,35 +519,9 @@ function exprToCirInner(
       return out
     }
     case "match": {
-      // The §2.6 cut, with the WHOLE cut closed over the arms' free vars
-      // (mirroring `if`'s branch closures):
-      //   match c { A x => b1; … }
-      //     ⟶  (λfv1…fvn. prod (pair ["A",…] [{x} -> b1, …]) c) fv1 … fvn
-      // Closing keeps recursive calls in arm bodies open under bracket
-      // abstraction — `self name x` in an arm is no longer a closed redex for
-      // cirToTree's eager evaluation to unfold (the closed-prefix hazard). The fvs close around the cut, NOT
-      // as a row appended to the selected handler's result: kernel idioms rely
-      // on a mis-tagged cut (e.g. a respond returning Err into hyp_reduce's
-      // Extend/Reduce match) staying INERT — extra args applied to that junk
-      // can re-enter recursion. Arm binders shadow the wrapper lams naturally.
-      // With no free vars this is the plain cut, unchanged.
-      if (!sugarTree(lookupEntry, "prod"))
-        throw new Error("match: 'prod' must be in scope (open the kernel prelude)")
       const condCir = exprToCir(e.cond, lookupEntry, resolveUse, sinks)
       const leafCir: Cir = { tag: "lit", t: elab.cs.leaf() }
-
-      // Compile each arm body with its binders shadowed.
-      const arms = e.arms.map(a => {
-        const bound = new Set(a.binders.filter(b => b !== "_"))
-        const look = (n: string) => bound.has(n) ? undefined : lookupEntry(n)
-        return { pat: a.pat, binders: a.binders, bound, bodyCir: exprToCir(a.body, look, resolveUse, sinks) }
-      })
-
-      // fv union over arms, each minus its own binders (arm order, then
-      // discovery order — deterministic elaboration is load-bearing).
-      const fvs: string[] = []
-      const seen = new Set<string>()
-      for (const a of arms) collectFreeVars(a.bodyCir, a.bound, fvs, seen)
+      const scrutType = typeName(typeOf(e.cond, lookupEntry))
 
       // A lam param that must bind nothing: deterministic fresh name.
       const freshFor = (base: string, body: Cir): string => {
@@ -553,80 +530,264 @@ function exprToCirInner(
         return n
       }
 
-      // The handler an arm contributes: the cut applies it to the payload
-      // (cut: `(proj P tag) (pair_snd c)`); binders destructure it.
-      //   0 binders → ignore the payload;  1 → the payload IS the binder;
-      //   n≥2 → a right-nested pair (pair b0 (pair b1 …)), projected.
-      const handlerCir = (a: typeof arms[number]): Cir => {
-        const n = a.binders.length
-        if (n <= 1) {
-          const p = n === 1 && a.binders[0] !== "_"
-            ? a.binders[0]
-            : freshFor("__m", a.bodyCir)
-          return { tag: "lam", x: p, body: a.bodyCir }
-        }
-        let inner: Cir = a.bodyCir
-        for (let k = n - 1; k >= 0; k--) {
+      // Check for tree-shape match (`Leaf`, `Stem(c)`, `Fork(l, r)` — only when
+      // unannotated, unqualified, no registered variant shares the tag, and the
+      // prelude shape predicates are in scope).
+      const TREE_PATS = new Set(["Leaf", "Stem", "Fork"])
+      const isLeafTree = sugarTree(lookupEntry, "is_leaf")
+      const isStemTree = sugarTree(lookupEntry, "is_stem")
+      const isForkTree = sugarTree(lookupEntry, "is_fork")
+      const stemChildTree = sugarTree(lookupEntry, "stem_child")
+      const pairFstTree = sugarTree(lookupEntry, "pair_fst")
+      const pairSndTree = sugarTree(lookupEntry, "pair_snd")
+
+      const namedRaw = e.arms.filter(a => a.pat !== "_")
+      const isTreeMatch = !e.matcher
+        && namedRaw.length > 0
+        && namedRaw.every(a => !a.enumType && TREE_PATS.has(a.pat) && !isRegisteredVariant(a.pat))
+        && isLeafTree != null && isStemTree != null && isForkTree != null
+        && stemChildTree != null && pairFstTree != null && pairSndTree != null
+
+      // Compile each arm body with its binders shadowed and typed from enum/data metadata.
+      const arms = e.arms.map(a => {
+        const bound = new Set(a.binders.filter(b => b !== "_"))
+        const look = (n: string) => bound.has(n) ? undefined : lookupEntry(n)
+        const ftypes = isTreeMatch
+          ? a.binders.map((): Expr => ({ tag: "var", name: "Tree" }))
+          : lookupVariantFieldTypes(a.enumType ?? scrutType, a.pat)
+        const locals = new Map<string, Expr | null>()
+        for (let k = 0; k < a.binders.length; k++) {
           const b = a.binders[k]
-          inner = { tag: "lam", x: b === "_" ? freshFor(`__m${k}`, a.bodyCir) : b, body: inner }
+          if (b !== "_") locals.set(b, ftypes?.[k] ?? null)
         }
-        const pairFst = exprToCir({ tag: "var", name: sugarVarName("pair_fst") }, lookupEntry, resolveUse, sinks)
-        const pairSnd = exprToCir({ tag: "var", name: sugarVarName("pair_snd") }, lookupEntry, resolveUse, sinks)
-        const pn = freshFor("__p", inner)
-        let appd: Cir = inner
-        for (let k = 0; k < n; k++) {
-          let acc: Cir = { tag: "var", name: pn }
-          for (let s = 0; s < k; s++) acc = cap(pairSnd, acc)   // pair_snd^k __p
-          appd = cap(appd, k < n - 1 ? cap(pairFst, acc) : acc) // last binder takes the bare snd-chain
+        return {
+          pat: a.pat,
+          binders: a.binders,
+          bound,
+          bodyCir: withLocals(locals, () => exprToCir(a.body, look, resolveUse, sinks)),
         }
-        return { tag: "lam", x: pn, body: appd }
-      }
+      })
 
       // Annotated match `match c : M { arms }` ⟶ (M arms-record) c: the arms
       // become a NAMED record (make_record encoding, the wildcard arm as its
-      // "_" field) handed to the matcher former M — `case_of T B` gives the
-      // typed, certifiable match; bare match keeps the prod cut below. Same
-      // fv-closing as the prod path (the closed-prefix hazard).
-      if (e.matcher) {
-        const recordValTree = sugarTree(lookupEntry, "make_record")
-        const listConstTree = sugarTree(lookupEntry, "list_const")
-        if (!recordValTree || !listConstTree)
-          throw new Error("match ':' form: 'make_record' and 'list_const' must be in scope (open the kernel prelude)")
-        const matcherCir = exprToCir(e.matcher, lookupEntry, resolveUse, sinks)
-        let annNames: Tree = elab.cs.leaf()
-        for (let i = arms.length - 1; i >= 0; i--)
-          annNames = elab.cs.fork(stringToTree(arms[i].pat), annNames)
-        const listConst: Cir = { tag: "lit", t: listConstTree }
-        const consAnn = (h: Cir, tl: Cir): Cir => cap(cap({ tag: "lit", t: elab.cs.leaf() }, h), tl)
-        let armsCir: Cir = { tag: "lit", t: elab.cs.leaf() }
-        for (let i = arms.length - 1; i >= 0; i--)
-          armsCir = consAnn(cap(listConst, handlerCir(arms[i])), armsCir)
-        const recordCir = cap(cap({ tag: "lit", t: recordValTree }, { tag: "lit", t: annNames }), armsCir)
-        let annOut: Cir = cap(cap(matcherCir, recordCir), condCir)
-        for (let i = fvs.length - 1; i >= 0; i--) annOut = { tag: "lam", x: fvs[i], body: annOut }
-        for (const v of fvs) annOut = cap(annOut, { tag: "var", name: v })
-        return annOut
+      // "_" field) handed to the matcher former M (`case_of T B`).
+      // Legacy `prod` cut (used by `archive/live-kernel`): kept when `prod` is
+      // explicitly in scope on a non-`if let`, non-tree-shape match.
+      const prodTree = !e.ifLet && !isTreeMatch ? sugarTree(lookupEntry, "prod") : undefined
+      if (e.matcher || prodTree) {
+        const fvs: string[] = []
+        const seen = new Set<string>()
+        for (const a of arms) collectFreeVars(a.bodyCir, a.bound, fvs, seen)
+
+        const handlerCir = (a: typeof arms[number]): Cir => {
+          const n = a.binders.length
+          if (n <= 1) {
+            const p = n === 1 && a.binders[0] !== "_" ? a.binders[0] : freshFor("__m", a.bodyCir)
+            return { tag: "lam", x: p, body: a.bodyCir }
+          }
+          let inner: Cir = a.bodyCir
+          for (let k = n - 1; k >= 0; k--) {
+            const b = a.binders[k]
+            inner = { tag: "lam", x: b === "_" ? freshFor(`__m${k}`, a.bodyCir) : b, body: inner }
+          }
+          const pairFst = exprToCir({ tag: "var", name: sugarVarName("pair_fst") }, lookupEntry, resolveUse, sinks)
+          const pairSnd = exprToCir({ tag: "var", name: sugarVarName("pair_snd") }, lookupEntry, resolveUse, sinks)
+          const pn = freshFor("__p", inner)
+          let appd: Cir = inner
+          for (let k = 0; k < n; k++) {
+            let acc: Cir = { tag: "var", name: pn }
+            for (let s = 0; s < k; s++) acc = cap(pairSnd, acc)
+            appd = cap(appd, k < n - 1 ? cap(pairFst, acc) : acc)
+          }
+          return { tag: "lam", x: pn, body: appd }
+        }
+
+        if (e.matcher) {
+          const recordValTree = sugarTree(lookupEntry, "make_record")
+          const listConstTree = sugarTree(lookupEntry, "list_const")
+          if (!recordValTree || !listConstTree)
+            throw new Error(atSpan(e, "match ':' form: 'make_record' and 'list_const' must be in scope (open the kernel prelude)"))
+          const matcherCir = exprToCir(e.matcher, lookupEntry, resolveUse, sinks)
+          let annNames: Tree = elab.cs.leaf()
+          for (let i = arms.length - 1; i >= 0; i--)
+            annNames = elab.cs.fork(stringToTree(arms[i].pat), annNames)
+          const listConst: Cir = { tag: "lit", t: listConstTree }
+          const consAnn = (h: Cir, tl: Cir): Cir => cap(cap({ tag: "lit", t: elab.cs.leaf() }, h), tl)
+          let armsCir: Cir = { tag: "lit", t: elab.cs.leaf() }
+          for (let i = arms.length - 1; i >= 0; i--)
+            armsCir = consAnn(cap(listConst, handlerCir(arms[i])), armsCir)
+          const recordCir = cap(cap({ tag: "lit", t: recordValTree }, { tag: "lit", t: annNames }), armsCir)
+          let annOut: Cir = cap(cap(matcherCir, recordCir), condCir)
+          for (let i = fvs.length - 1; i >= 0; i--) annOut = { tag: "lam", x: fvs[i], body: annOut }
+          for (const v of fvs) annOut = cap(annOut, { tag: "var", name: v })
+          return annOut
+        }
+
+        // Legacy `prod` cut (when `prod` is bound in scope)
+        const namedLegacy = arms.filter(a => a.pat !== "_")
+        const wildcardLegacy = arms.find(a => a.pat === "_")
+        let namesTree: Tree = elab.cs.leaf()
+        for (let i = namedLegacy.length - 1; i >= 0; i--)
+          namesTree = elab.cs.fork(stringToTree(namedLegacy[i].pat), namesTree)
+        const handlerList = namedLegacy.map(handlerCir)
+        if (wildcardLegacy) handlerList.push(handlerCir(wildcardLegacy))
+        let handlersCir: Cir = leafCir
+        for (let i = handlerList.length - 1; i >= 0; i--)
+          handlersCir = cap(cap(leafCir, handlerList[i]), handlersCir)
+        const table = cap(cap(leafCir, { tag: "lit", t: namesTree }), handlersCir)
+        let out: Cir = cap(cap({ tag: "lit", t: prodTree! }, table), condCir)
+        for (let i = fvs.length - 1; i >= 0; i--) out = { tag: "lam", x: fvs[i], body: out }
+        for (const v of fvs) out = cap(out, { tag: "var", name: v })
+        return out
       }
 
-      // Wildcard handler is appended PAST the names so an unmatched tag's
-      // index_of (= the name count) lands on it.
+      // Bare `match` (and `if let`, which parses to a 2-arm `match`):
+      // Lower to a lazy `if`-chain using `cond` (identical branch-closure wrapping
+      // to `case "if"` so only the taken arm is evaluated and recursion stays safe).
+      const condTree = sugarTree(lookupEntry, "cond")
+      if (!condTree)
+        throw new Error(atSpan(e, "match: 'cond' must be in scope (import prelude)"))
+
+      const mkLazyIf = (cCir: Cir, tCir: Cir, eCir: Cir): Cir => {
+        const fvs: string[] = []
+        const seen = new Set<string>()
+        collectFreeVars(tCir, new Set(), fvs, seen)
+        collectFreeVars(eCir, new Set(), fvs, seen)
+        const wrap = (body: Cir): Cir => {
+          let b = body
+          for (let i = fvs.length - 1; i >= 0; i--) b = { tag: "lam", x: fvs[i], body: b }
+          return b
+        }
+        let out: Cir = cap(cap(cap({ tag: "lit", t: condTree }, cCir), wrap(tCir)), wrap(eCir))
+        for (const v of fvs) out = cap(out, { tag: "var", name: v })
+        return out
+      }
+
       const named = arms.filter(a => a.pat !== "_")
       const wildcard = arms.find(a => a.pat === "_")
-      let namesTree: Tree = elab.cs.leaf()
-      for (let i = named.length - 1; i >= 0; i--)
-        namesTree = elab.cs.fork(stringToTree(named[i].pat), namesTree)
-      const handlerList = named.map(handlerCir)
-      if (wildcard) handlerList.push(handlerCir(wildcard))
-      let handlersCir: Cir = leafCir
-      for (let i = handlerList.length - 1; i >= 0; i--)
-        handlersCir = cap(cap(leafCir, handlerList[i]), handlersCir)
 
-      const table = cap(cap(leafCir, { tag: "lit", t: namesTree }), handlersCir)
-      const prodCir = exprToCir({ tag: "var", name: sugarVarName("prod") }, lookupEntry, resolveUse, sinks)
-      let out: Cir = cap(cap(prodCir, table), condCir)
-      for (let i = fvs.length - 1; i >= 0; i--) out = { tag: "lam", x: fvs[i], body: out }
-      for (const v of fvs) out = cap(out, { tag: "var", name: v })
-      return out
+      // Reuse a plain variable scrutinee directly to avoid an extra beta-redex;
+      // bind compound scrutinees once so they aren't re-evaluated per arm.
+      const wrapScrut = condCir.tag !== "var"
+      const allBodiesDummy: Cir = arms.reduce<Cir>((acc, a) => cap(acc, a.bodyCir), leafCir)
+      const sVar = wrapScrut ? freshFor("__ms", allBodiesDummy) : condCir.name
+      const sExpr: Cir = { tag: "var", name: sVar }
+
+      if (named.length === 0) {
+        const res = wildcard ? wildcard.bodyCir : leafCir
+        return wrapScrut ? cap({ tag: "lam", x: sVar, body: res }, condCir) : res
+      }
+
+      // Tree-shape match: `Leaf`, `Stem(c)`, `Fork(l, r)`
+      if (isTreeMatch) {
+        const treeArmBody = (a: typeof arms[number]): Cir => {
+          if (a.pat === "Leaf" || a.pat === "_") return a.bodyCir
+          if (a.pat === "Stem") {
+            const b = a.binders[0]
+            if (!b || b === "_") return a.bodyCir
+            return cap({ tag: "lam", x: b, body: a.bodyCir }, cap({ tag: "lit", t: stemChildTree! }, sExpr))
+          }
+          // Fork(l, r)
+          const b0 = a.binders[0], b1 = a.binders[1]
+          let res: Cir = a.bodyCir
+          const has0 = b0 != null && b0 !== "_"
+          const has1 = b1 != null && b1 !== "_"
+          if (has1) res = { tag: "lam", x: b1, body: res }
+          if (has0) res = { tag: "lam", x: b0, body: res }
+          if (has0) res = cap(res, cap({ tag: "lit", t: pairFstTree! }, sExpr))
+          if (has1) res = cap(res, cap({ tag: "lit", t: pairSndTree! }, sExpr))
+          return res
+        }
+        const treeTest = (pat: string): Cir => {
+          const pred = pat === "Leaf" ? isLeafTree! : pat === "Stem" ? isStemTree! : isForkTree!
+          return cap({ tag: "lit", t: pred }, sExpr)
+        }
+        let chain: Cir = wildcard ? treeArmBody(wildcard) : treeArmBody(named[named.length - 1])
+        const startIdx = wildcard ? named.length - 1 : named.length - 2
+        for (let k = startIdx; k >= 0; k--) {
+          chain = mkLazyIf(treeTest(named[k].pat), treeArmBody(named[k]), chain)
+        }
+        return wrapScrut ? cap({ tag: "lam", x: sVar, body: chain }, condCir) : chain
+      }
+
+      // Tagged variant match: `Tag(b0, b1, ...) => body`
+      const treeEqTree = sugarTree(lookupEntry, "tree_eq")
+      if (!treeEqTree || !pairFstTree || !pairSndTree)
+        throw new Error(atSpan(e, "match: 'tree_eq', 'pair_fst', and 'pair_snd' must be in scope (import prelude)"))
+      const treeEqLit: Cir = { tag: "lit", t: treeEqTree }
+      const pairFstLit: Cir = { tag: "lit", t: pairFstTree }
+      const pairSndLit: Cir = { tag: "lit", t: pairSndTree }
+
+      const variantArmBody = (a: typeof arms[number]): Cir => {
+        if (a.pat === "_") return a.bodyCir
+        const active = a.binders.map((b, k) => ({ b, k })).filter(x => x.b !== "_")
+        if (active.length === 0) return a.bodyCir
+        const payload = cap(pairSndLit, sExpr)
+        if (a.binders.length === 1) {
+          return cap({ tag: "lam", x: active[0].b, body: a.bodyCir }, payload)
+        }
+        const pVar = freshFor("__mp", a.bodyCir)
+        let lam: Cir = a.bodyCir
+        for (let idx = active.length - 1; idx >= 0; idx--)
+          lam = { tag: "lam", x: active[idx].b, body: lam }
+        let appd: Cir = lam
+        for (const { k } of active) {
+          let cur: Cir = { tag: "var", name: pVar }
+          for (let step = 0; step < k; step++) cur = cap(pairSndLit, cur)
+          if (k < a.binders.length - 1) cur = cap(pairFstLit, cur)
+          appd = cap(appd, cur)
+        }
+        return cap({ tag: "lam", x: pVar, body: appd }, payload)
+      }
+
+      const tagEq = (pat: string): Cir =>
+        cap(cap(treeEqLit, cap(pairFstLit, sExpr)), { tag: "lit", t: stringToTree(pat) })
+
+      let chain: Cir
+      if (!wildcard) {
+        // Exhaustive match: last arm is the final else branch (zero extra overhead).
+        chain = variantArmBody(named[named.length - 1])
+        for (let k = named.length - 2; k >= 0; k--) {
+          chain = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), chain)
+        }
+      } else if (named.length === 1) {
+        // Single-arm match with fallback (includes all `if let`):
+        // guard tag test with `is_fork(s)` when in scope so stems (`pair_fst(t(x)) == x`) never false-match.
+        const falseTree = lookupEntry("false")?.tree ?? elab.cs.leaf()
+        const test = isForkTree
+          ? mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), tagEq(named[0].pat), { tag: "lit", t: falseTree })
+          : tagEq(named[0].pat)
+        chain = mkLazyIf(test, variantArmBody(named[0]), wildcard.bodyCir)
+      } else {
+        // Multi-arm match with fallback: hoist `is_fork(s)` once around the tag chain.
+        const elseCir = wildcard.bodyCir
+        if (isForkTree) {
+          const tinyElse = elseCir.tag === "var" || elseCir.tag === "lit"
+          if (tinyElse) {
+            let inner: Cir = elseCir
+            for (let k = named.length - 1; k >= 0; k--) {
+              inner = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), inner)
+            }
+            chain = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, elseCir)
+          } else {
+            const fbVar = freshFor("__fb", allBodiesDummy)
+            const fbCall: Cir = cap({ tag: "var", name: fbVar }, leafCir)
+            let inner: Cir = fbCall
+            for (let k = named.length - 1; k >= 0; k--) {
+              inner = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), inner)
+            }
+            const wrapped = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, fbCall)
+            chain = cap({ tag: "lam", x: fbVar, body: wrapped }, { tag: "lam", x: freshFor("_u", elseCir), body: elseCir })
+          }
+        } else {
+          chain = elseCir
+          for (let k = named.length - 1; k >= 0; k--) {
+            chain = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), chain)
+          }
+        }
+      }
+
+      return wrapScrut ? cap({ tag: "lam", x: sVar, body: chain }, condCir) : chain
     }
   }
 }

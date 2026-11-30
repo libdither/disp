@@ -91,10 +91,10 @@ field_or := {r, name, dflt} => if (is_fork(r) && has_field(name, r.fst)) { value
 rec pair_entries := {typs, rec_val} =>
 	if (is_leaf(typs)) { [] }
 	else {
-		let name := typs.fst.fst
-		let T := typs.fst.snd
+		let (entry, rest) := typs
+		let (name, T) := entry
 		let v := value_of(name, rec_val.fst, rec_val.snd)
-		cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
+		cons(pair(name, pair(T, v)), pair_entries(rest, rec_val))
 	}
 
 check_with :: {depth : Nat := check_depth, fuel : Nat := check_fuel} -> Tree :=> {typs, rec_val} =>

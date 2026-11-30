@@ -50,7 +50,7 @@ rec table_assignments :: {dom : List(Tree), cod : List(Tree)} -> List(List(Pair(
 /// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
 finite_t : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
 is_finite_desc : Tree -> Bool := {F} => is_fork(F) && F.fst == "Finite"
-finite_members_of : {F : FiniteDesc} -> List(Tree) :=> F.snd.fst
+finite_members_of : {F : FiniteDesc} -> List(Tree) :=> { let (_, members, _) := F; members }
 finite_type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
 
 /// Finite Cartesian product `finite_prod(F1, F2)` (uses raw `List.cross`)

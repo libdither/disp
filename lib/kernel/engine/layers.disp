@@ -281,10 +281,11 @@ with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : EvalT} -> Ev
 	ev(
 		{self, fuel, next, f, x, stack, k} =>
 			if (f == subj) {
-				let c := v_child(v_fst(f))
+				let (fl, fb) := unpack_v2(f)
+				let c := v_child(fl)
 				let E_arm := ev_set_meta(armed, self.meta)
-				if (v_k_shaped(c)) { deliver_ev(E_arm, fuel, next, v_snd(c), cons(fr_s(v_snd(f), x), stack), k) }
-				else { run_ev(E_arm, fuel, next, machine_run(c, x, cons(fr_s(v_snd(f), x), stack)), k) }
+				if (v_k_shaped(c)) { deliver_ev(E_arm, fuel, next, v_snd(c), cons(fr_s(fb, x), stack), k) }
+				else { run_ev(E_arm, fuel, next, machine_run(c, x, cons(fr_s(fb, x), stack)), k) }
 			}
 			else { prev_s(self, fuel, next, f, x, stack, k) },
 		E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)

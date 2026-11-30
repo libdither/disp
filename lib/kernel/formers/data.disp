@@ -108,8 +108,11 @@ let rec adt_each_v := {cs_v, fl, f} =>
 	else { and_then(f(v_fst(cs_v), fl), {fl2} => adt_each_v(v_snd(cs_v), fl2, f)) }
 let rec adt_has_fields := {cs_v} =>
 	if (v_is_leaf(cs_v)) { false }
-	else if (not(v_is_leaf(v_snd(v_fst(cs_v))))) { true }
-	else { adt_has_fields(v_snd(cs_v)) }
+	else {
+		let (ctor, rest) := unpack_v2(cs_v)
+		if (not(v_is_leaf(v_snd(ctor)))) { true }
+		else { adt_has_fields(rest) }
+	}
 let rec adt_check_fields := {tys_v, payload} =>
 	if (v_is_leaf(tys_v)) { chk_val(v_conc(UnitT), payload) }
 	else {
@@ -144,8 +147,12 @@ let rec adt_build_shape := {tys_v, next, E} =>
 	}
 let rec adt_find_ctor := {cs_v, tag_v} =>
 	if (v_is_leaf(cs_v)) { nothing }
-	else if (v_fst(v_fst(cs_v)) == tag_v) { found(v_snd(v_fst(cs_v))) }
-	else { adt_find_ctor(v_snd(cs_v), tag_v) }
+	else {
+		let (ctor, rest) := unpack_v2(cs_v)
+		let (c_tag, c_fields) := unpack_v2(ctor)
+		if (c_tag == tag_v) { found(c_fields) }
+		else { adt_find_ctor(rest, tag_v) }
+	}
 let rec adt_refute_fields := {tys_v, p_v, E} =>
 	if (v_is_leaf(tys_v)) { if (v_is_leaf(p_v)) { found(pair(v_leaf, E)) } else { nothing } }
 	else {

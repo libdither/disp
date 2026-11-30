@@ -7,20 +7,64 @@
 import { isListLiteral, type Expr } from "../parse.js"
 import { elab, type ScopeEntry } from "./state.js"
 
-/// field name → record type name → the field's declared type
-const owners = new Map<string, Map<string, Expr | null>>()
+type FieldInfo = {
+  fieldType: Expr | null
+  receiverType: Expr | null
+  quantified: Set<string>
+}
+
+/// field name → record type name → declared field/method type info
+const owners = new Map<string, Map<string, FieldInfo>>()
+
+/// variant tag → enum type name → positional field types (for `match` / `if let` binder typing)
+const variants = new Map<string, Map<string, (Expr | null)[]>>()
 
 export const qualified = (type: string, field: string): string => `${type}.${field}`
 
-export function registerField(type: string, field: string, fieldType: Expr | null): void {
+export function registerField(
+  type: string,
+  field: string,
+  fieldType: Expr | null,
+  fullType?: Expr | null,
+): void {
   let byType = owners.get(field)
   if (!byType) owners.set(field, byType = new Map())
-  if (!byType.has(type) || fieldType != null) byType.set(type, fieldType)
+  const receiverType = fullType != null ? receiverTypeOf(fullType) : null
+  const quantified = fullType != null ? collectQuantified(fullType) : new Set<string>()
+  const prev = byType.get(type)
+  if (!prev || fieldType != null || (receiverType != null && prev.receiverType == null)) {
+    byType.set(type, {
+      fieldType: fieldType ?? prev?.fieldType ?? null,
+      receiverType: receiverType ?? prev?.receiverType ?? null,
+      quantified: quantified.size > 0 ? quantified : (prev?.quantified ?? new Set<string>()),
+    })
+  }
+}
+
+export function registerVariant(enumType: string, tag: string, fieldTypes: (Expr | null)[]): void {
+  let byEnum = variants.get(tag)
+  if (!byEnum) variants.set(tag, byEnum = new Map())
+  byEnum.set(enumType, fieldTypes)
+}
+
+/// Look up an enum variant's declared field types by `(enumType, tag)`, falling back to
+/// the unique registered enum declaring `tag` when `enumType` is unknown.
+export function lookupVariantFieldTypes(enumType: string | null, tag: string): (Expr | null)[] | null {
+  const byEnum = variants.get(tag)
+  if (!byEnum) return null
+  if (enumType != null && byEnum.has(enumType)) return byEnum.get(enumType) ?? null
+  if (byEnum.size === 1) return [...byEnum.values()][0] ?? null
+  return null
+}
+
+/// True when `tag` is registered as an enum/data variant constructor.
+export function isRegisteredVariant(tag: string): boolean {
+  return variants.has(tag)
 }
 
 /// the declared type of a qualified accessor, when one is registered
 export function fieldTypeOf(type: string, field: string): Expr | null {
-  return owners.get(field)?.get(type) ?? null
+  return owners.get(field)?.get(type)?.fieldType ?? null
 }
 
 /// record types with an accessor for `field` in this scope
@@ -47,6 +91,30 @@ export function localType(name: string): Expr | null | undefined {
 
 export const isLocal = (name: string): boolean => localType(name) !== undefined
 
+/// Collect quantified type variable names from `Implicit({A} => ...)` / `Forall({A} => ...)` / `{A : Type} -> ...`.
+function collectQuantified(ty: Expr | null | undefined): Set<string> {
+  const out = new Set<string>()
+  let cur = ty ?? null
+  while (cur != null) {
+    if (cur.tag === "app" && cur.f.tag === "var" && (cur.f.name === "Implicit" || cur.f.name === "Forall")
+        && cur.x.tag === "binder" && cur.x.fat) {
+      for (const p of cur.x.params) if (p.name) out.add(p.name)
+      cur = cur.x.body
+      continue
+    }
+    if (cur.tag === "binder" && !cur.fat && cur.params.length > 0) {
+      const p0 = cur.params[0]
+      if (p0.type?.tag === "var" && (p0.type.name === "Type" || p0.type.name === "TypeFam")) {
+        if (p0.name) out.add(p0.name)
+        cur = cur.params.length === 1 ? cur.body : { ...cur, params: cur.params.slice(1) }
+        continue
+      }
+    }
+    break
+  }
+  return out
+}
+
 /// Unwrap `Implicit({A} => ...)` / `Forall({A} => ...)` / `{A : Type} -> ...` quantification
 /// around a type expression so `typeName` and `typeOf` see the underlying return/function shape.
 export function unwrapTypeExpr(ty: Expr | null | undefined): Expr | null {
@@ -69,6 +137,16 @@ export function unwrapTypeExpr(ty: Expr | null | undefined): Expr | null {
   return cur
 }
 
+/// Leading parameter type of a function type (`{x : R} -> B`, `R -> B`, or `PartialFn(R, B)`).
+function receiverTypeOf(ty: Expr | null | undefined): Expr | null {
+  const fn = unwrapTypeExpr(ty)
+  if (fn == null) return null
+  if (fn.tag === "binder" && !fn.fat && fn.params.length > 0) return fn.params[0].type ?? null
+  if (fn.tag === "app" && fn.f.tag === "app" && fn.f.f.tag === "var" && fn.f.f.name === "PartialFn")
+    return fn.f.x
+  return null
+}
+
 /// Peel one function argument from a type expression (`A -> B` or `PartialFn(A, B)`).
 function peelOneArg(ty: Expr | null | undefined): Expr | null {
   const fn = unwrapTypeExpr(ty)
@@ -78,6 +156,56 @@ function peelOneArg(ty: Expr | null | undefined): Expr | null {
   if (fn.tag === "app" && fn.f.tag === "app" && fn.f.f.tag === "var" && fn.f.f.name === "PartialFn")
     return fn.x
   return null
+}
+
+const isTypeVarName = (name: string, quantified: Set<string>): boolean =>
+  quantified.has(name) || /^[A-Z][0-9']*$/.test(name)
+
+/// Match a polymorphic parameter type pattern (`List(A)`) against a concrete argument type (`List(MFrame)`).
+function matchTypePattern(
+  pattern: Expr | null | undefined,
+  actual: Expr | null | undefined,
+  quantified: Set<string>,
+  out: Map<string, Expr>,
+): void {
+  const p = unwrapTypeExpr(pattern)
+  const a = unwrapTypeExpr(actual)
+  if (!p || !a) return
+  if (p.tag === "var") {
+    if (isTypeVarName(p.name, quantified) && !out.has(p.name)) out.set(p.name, a)
+    return
+  }
+  if (p.tag === "app" && a.tag === "app") {
+    matchTypePattern(p.f, a.f, quantified, out)
+    matchTypePattern(p.x, a.x, quantified, out)
+    return
+  }
+  if (p.tag === "binder" && a.tag === "binder" && p.params.length === a.params.length) {
+    for (let i = 0; i < p.params.length; i++)
+      matchTypePattern(p.params[i].type, a.params[i].type, quantified, out)
+    matchTypePattern(p.body, a.body, quantified, out)
+  }
+}
+
+/// Substitute bound type variables into a type expression.
+function substTypeExpr(ty: Expr, subst: Map<string, Expr>): Expr {
+  if (subst.size === 0) return ty
+  switch (ty.tag) {
+    case "var": return subst.get(ty.name) ?? ty
+    case "app": return { tag: "app", f: substTypeExpr(ty.f, subst), x: substTypeExpr(ty.x, subst) }
+    case "binder": {
+      const nextSubst = new Map(subst)
+      for (const p of ty.params) if (p.name) nextSubst.delete(p.name)
+      return {
+        ...ty,
+        params: ty.params.map(p => ({ ...p, type: p.type ? substTypeExpr(p.type, subst) : null })),
+        body: substTypeExpr(ty.body, nextSubst),
+      }
+    }
+    case "ann": return { ...ty, expr: substTypeExpr(ty.expr, subst), type: substTypeExpr(ty.type, subst) }
+    case "proj": return { tag: "proj", target: substTypeExpr(ty.target, subst), field: ty.field }
+    default: return ty
+  }
 }
 
 /// Strip the leading receiver parameter from a method's declared type (`Option(A) -> (A -> B) -> Option(B)`
@@ -94,24 +222,59 @@ export const typeName = (ty: Expr | null | undefined): string | null => {
 }
 
 /// The declared type of an expression, as far as annotations tell: a local or top-level
-/// annotation, a numeric literal (`Nat`), a field/method's declared type, an applied
+/// annotation, a numeric literal (`Nat`), a field/method's declared type (with generic
+/// receiver type params instantiated), Pair `.fst`/`.snd` element types, an applied
 /// function type's result, or an ascription.
 export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | undefined): Expr | null {
   if (isListLiteral(e)) return { tag: "var", name: "List" }
   switch (e.tag) {
-    case "var": return localType(e.name) ?? lookupEntry(e.name)?.typeExpr ?? null
+    case "var": {
+      const lt = localType(e.name)
+      if (lt !== undefined) return lt
+      return lookupEntry(e.name)?.typeExpr ?? null
+    }
     case "num": return { tag: "var", name: "Nat" }
     case "ann": return e.type
     case "proj": {
+      if (e.field === "fst" || e.field === "snd") {
+        const targetTy = unwrapTypeExpr(typeOf(e.target, lookupEntry))
+        if (targetTy?.tag === "app" && targetTy.f.tag === "app"
+            && targetTy.f.f.tag === "var" && targetTy.f.f.name === "Pair") {
+          return e.field === "fst" ? targetTy.f.x : targetTy.x
+        }
+      }
       if (e.target.tag === "var" && !isLocal(e.target.name) && lookupEntry(e.target.name)?.fields == null) {
         const direct = lookupEntry(qualified(e.target.name, e.field))
         if (direct?.typeExpr) return direct.typeExpr
       }
-      const type = typeName(typeOf(e.target, lookupEntry))
+      const targetTy = typeOf(e.target, lookupEntry)
+      const type = typeName(targetTy)
       const owner = pickOwner(type, e.field, lookupEntry, false)
-      return owner ? fieldTypeOf(owner, e.field) : null
+      if (!owner) return null
+      const info = owners.get(e.field)?.get(owner)
+      if (!info?.fieldType) return null
+      if (targetTy && info.receiverType) {
+        const subst = new Map<string, Expr>()
+        matchTypePattern(info.receiverType, targetTy, info.quantified, subst)
+        return substTypeExpr(info.fieldType, subst)
+      }
+      return info.fieldType
     }
-    case "app": return peelOneArg(typeOf(e.f, lookupEntry))
+    case "app": {
+      const fTy = typeOf(e.f, lookupEntry)
+      const retTy = peelOneArg(fTy)
+      if (!retTy) return null
+      const paramTy = receiverTypeOf(fTy)
+      if (paramTy) {
+        const argTy = typeOf(e.x, lookupEntry)
+        if (argTy) {
+          const subst = new Map<string, Expr>()
+          matchTypePattern(paramTy, argTy, collectQuantified(fTy), subst)
+          return substTypeExpr(retTy, subst)
+        }
+      }
+      return retTy
+    }
     default: return null
   }
 }

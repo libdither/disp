@@ -19,6 +19,7 @@ open given {
 	Bool : Type
 	Nat : Type
 	List : Type -> Type
+	Pair : Type -> Type -> Type
 	Machine : Type
 	RunMachine : Type
 	MFrame : Type
@@ -28,23 +29,35 @@ open given {
 	list_const : Tree
 }
 
-machine_done : {v : Tree} -> Machine :=> pair("Done", v)
-machine_run : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Run", pair(pair(f, x), stack))
-m_finished : Machine -> Bool := {m} => m.fst == "Done"
+// a value r meets: To(arg) -> r arg; Res(func) -> func r; S(b, x) -> the S tail, cx = r
+enum MFrame :
+	| To(arg : Tree)
+	| Res(func : Tree)
+	| S(b : Tree, x : Tree)
+
+// Done(val) | Run(pair(f, x), stack) | Held(pair(f, x), stack)
+// Layout pinned by src/core/tree.ts and evaluators/rust-eager/crate/src/machine.rs.
+enum Machine :
+	| Done(val : Tree)
+	| Run(app : Pair(Tree, Tree), stack : List(MFrame))
+	| Held(app : Pair(Tree, Tree), stack : List(MFrame))
+
+machine_done : {v : Tree} -> Machine :=> Machine.Done(v)
+machine_run : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> Machine.Run(pair(f, x), stack)
+m_finished : Machine -> Bool := Machine.is_done
 // read after m_finished: on a running machine it is the pending state
 m_result : Machine -> Tree := pair_snd
 m_start : {f : Tree, x : Tree} -> Machine :=> machine_run(f, x, [])
 // paused on an application a handler holds back; laid out as a running machine
-machine_held : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> pair("Held", pair(pair(f, x), stack))
-m_held : Machine -> Bool := {m} => m.fst == "Held"
+machine_held : {f : Tree, x : Tree, stack : List(MFrame)} -> Machine :=> Machine.Held(pair(f, x), stack)
+m_held : Machine -> Bool := Machine.is_held
 // the pending application of a machine that is not done, and the frames waiting on it
-m_fn : RunMachine -> Tree := {m} => m.snd.fst.fst
-m_arg : RunMachine -> Tree := {m} => m.snd.fst.snd
+m_fn : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.fst }
+m_arg : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.snd }
 m_stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
-// a value r meets: fr_to arg -> r arg; fr_res func -> func r; fr_s b x -> the S tail, cx = r
-fr_to : {arg : Tree} -> MFrame :=> pair("To", arg)
-fr_res : {func : Tree} -> MFrame :=> pair("Res", func)
-fr_s : {b : Tree, x : Tree} -> MFrame :=> pair("S", pair(b, x))
+fr_to : {arg : Tree} -> MFrame :=> MFrame.To(arg)
+fr_res : {func : Tree} -> MFrame :=> MFrame.Res(func)
+fr_s : {b : Tree, x : Tree} -> MFrame :=> MFrame.S(b, x)
 k_shaped : Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 
 // deliver a value through the stack, popping until an application is pending. The
@@ -52,30 +65,34 @@ k_shaped : Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 // (a looping b x is dropped, as natively); b = K u runs cx u without an application.
 // (5 nested tree splits across `stack`, `k_shaped(v)`, `k_shaped(b)` exceed `check_depth = 4`)
 rec m_deliver :: {v : Tree, stack : List(MFrame)} -> Machine :=>
-	if (stack.is_nil) { machine_done(v) }
+	if (stack.is_nil) { Machine.Done(v) }
 	else {
 		let fr := stack.head
 		let rest := stack.tail
-		if (fr.fst == "To") { machine_run(v, fr.snd, rest) }
-		else if (fr.fst == "Res") { machine_run(fr.snd, v, rest) }
-		else {
-			let (b, x) := fr.snd
-			if (k_shaped(v)) { m_deliver(v.snd, rest) }
-			else if (k_shaped(b)) { machine_run(v, b.snd, rest) }
-			else { machine_run(b, x, cons(fr_res(v), rest)) }
+		match fr {
+			MFrame.To(arg) => machine_run(v, arg, rest)
+			MFrame.Res(func) => machine_run(func, v, rest)
+			MFrame.S(b, x) =>
+				if (k_shaped(v)) { m_deliver(v.snd, rest) }
+				else if (k_shaped(b)) { machine_run(v, b.snd, rest) }
+				else { machine_run(b, x, cons(MFrame.Res(v), rest)) }
 		}
 	}
 // free work: leaf and stem heads only build; run them until a fork head, a held application or Done
 rec m_settle_by :: {held : Tree -> Tree -> Bool, m : Machine} -> Machine :=>
-	if (m_finished(m)) { m }
-	else {
-		let f := m.m_fn
-		let x := m.m_arg
-		let stack := m.m_stack
-		if (held(f, x)) { machine_held(f, x, stack) }
-		else if (is_leaf(f)) { m_settle_by(held, m_deliver(t(x), stack)) }
-		else if (is_stem(f)) { m_settle_by(held, m_deliver(t(stem_child(f), x), stack)) }
-		else { m }
+	match m {
+		Machine.Done(_) => m
+		Machine.Run(app, stack) => {
+			let (f, x) := app
+			if (held(f, x)) { Machine.Held(app, stack) }
+			else {
+				match f {
+					Leaf => m_settle_by(held, m_deliver(t(x), stack))
+					Stem(c) => m_settle_by(held, m_deliver(t(c, x), stack))
+					Fork(_, _) => m
+				}
+			}
+		}
 	}
 m_settle :: {m : Machine} -> Machine :=> m_settle_by({_f, _x} => false, m)
 // one counted step of a settled machine: one K, S or triage dispatch on its fork head, then
@@ -84,32 +101,32 @@ m_settle :: {m : Machine} -> Machine :=> m_settle_by({_f, _x} => false, m)
 // triage rule reads its argument's shape.
 // (nested combinator dispatch splits `f`, `a`, `c`, `v`, `b` > `check_depth = 4`)
 m_rule :: {s : RunMachine} -> Machine :=> {
-	let f := s.m_fn
-	let x := s.m_arg
-	let stack := s.m_stack
-	let a := f.fst
-	let b := f.snd
-	if (is_leaf(a)) { m_deliver(b, stack) }
-	else if (is_stem(a)) {
-		let c := stem_child(a)
-		if (k_shaped(c)) {
-			let v := c.snd
-			if (k_shaped(v)) { m_deliver(v.snd, stack) }
-			else if (k_shaped(b)) { machine_run(v, b.snd, stack) }
-			else { machine_run(b, x, cons(fr_res(v), stack)) }
-		}
-		else { machine_run(c, x, cons(fr_s(b, x), stack)) }
-	}
-	else {
-		if (is_leaf(x)) { m_deliver(a.fst, stack) }
-		else if (is_stem(x)) { machine_run(a.snd, stem_child(x), stack) }
-		else { machine_run(b, x.fst, cons(fr_to(x.snd), stack)) }
+	let (_tag, state) := s
+	let (app, stack) := state
+	let (f, x) := app
+	let (a, b) := f
+	match a {
+		Leaf => m_deliver(b, stack)
+		Stem(c) =>
+			if (k_shaped(c)) {
+				let v := c.snd
+				if (k_shaped(v)) { m_deliver(v.snd, stack) }
+				else if (k_shaped(b)) { machine_run(v, b.snd, stack) }
+				else { machine_run(b, x, cons(MFrame.Res(v), stack)) }
+			}
+			else { machine_run(c, x, cons(MFrame.S(b, x), stack)) }
+		Fork(al, ar) =>
+			match x {
+				Leaf => m_deliver(al, stack)
+				Stem(xc) => machine_run(ar, xc, stack)
+				Fork(xl, xr) => machine_run(b, xl, cons(MFrame.To(xr), stack))
+			}
 	}
 }
 m_step :: {m : Machine} -> Machine :=> {
 	let s := m_settle(m)
-	if (m_finished(s)) { s } else { m_rule(s) }
+	if (s.is_done) { s } else { m_rule(s) }
 }
 rec m_advance :: {m : Machine, steps : Nat} -> Machine :=>
-	if (is_zero(steps)) { m } else if (m_finished(m)) { m } else { m_advance(m_step(m), nat_pred(steps)) }
+	if (is_zero(steps)) { m } else if (m.is_done) { m } else { m_advance(m_step(m), nat_pred(steps)) }
 
