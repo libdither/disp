@@ -54,7 +54,7 @@ base_eq :: {self : Eval, a0 : Tree, b0 : Tree} -> Tree :=>
 base_k_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, _x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
 	deliver_ev(self, fuel, next, v_snd(f), stack, k)
 
-is_wall_err :: Tree -> Bool := {r} =>
+is_wall_err : Tree -> Bool := {r} =>
 	if (is_fork(r) && r.fst == "Fault") {
 		let msg := r.snd
 		msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly"

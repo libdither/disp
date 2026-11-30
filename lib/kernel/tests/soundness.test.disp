@@ -205,4 +205,49 @@ rec tree_size := {x} =>
 subterm_size_law := {_w, ab} =>
 	if (raw_strict_subterm(ab.fst, ab.snd)) { nat_le(succ(tree_size(ab.fst)), tree_size(ab.snd)) }
 	else { true }
+test subterm_size_law(t, pair(t, t(t))) = true
 test over(subterm_size_law, t, sample_vals.cross(sample_vals, pair)) = "Proved"
+
+// ================================================================ 6. Proof-carrying kernel types & verified covering certificates
+// Positive checks: certified defs carry their verified `:` soundness law proofs
+test (certified_boxed_val_core.fst == boxed_val_ops) = true
+test (certified_raw_val_core.fst == raw_val_ops) = true
+test (certified_with_subst.fst == with_subst) = true
+test (certified_with_eq_hit.fst == with_eq) = true
+test (certified_with_abstract.fst == with_abstract) = true
+test (certified_with_quot_sym.fst == with_quot_sym) = true
+test (certified_as_apply.fst == as_apply) = true
+
+// Multi-step machine & iteration induction lemmas
+test m_advance_done(42, 3) = t
+test m_advance_succ_k(42, t, 2) = t
+test iter_add(2, 3, succ, 0) = t
+
+// Verified covering certificate leaves match Unit / Bool / Nat shapes
+rec cover_leaves := {cert, pat} =>
+	if (is_leaf(cert)) { [pat] }
+	else if (is_stem(cert)) { [] }
+	else {
+		let (ids, kids) := cert
+		let (u, us, ul, ur) := ids
+		let (cl, cs, cf) := kids
+		let ls := cover_leaves(cl, subst_pat(u, pat_leaf, pat))
+		let ms := cover_leaves(cs, subst_pat(u, pat_stem(pat_hole(us)), pat))
+		let rs := cover_leaves(cf, subst_pat(u, pat_fork(pat_hole(ul), pat_hole(ur)), pat))
+		ls.append(ms).append(rs)
+	}
+test cover_leaves(unit_cert_tree.fst, pat_hole(0)) = [pat_leaf]
+test cover_leaves(bool_cert_tree.fst, pat_hole(0)) = [pat_leaf, pat_stem(pat_leaf)]
+test cover_leaves(nat_cert_tree.fst, pat_hole(0)) = [pat_leaf, pat_fork(pat_leaf, pat_hole(3))]
+
+// Negative checks: law-violating definitions are REJECTED by proof-carrying kernel types!
+bogus_val_ops := mk_val_ops{
+	conc := {_x} => t, to_raw := {_x} => t, is_conc := {_x} => true,
+	is_leaf := is_leaf, is_stem := is_stem, is_fork := is_fork,
+	stem := {c} => t(c), fork := pair, fst := pair_fst, snd := pair_snd, child := stem_child
+}
+test accepts(SoundValOpsCore, pair(bogus_val_ops, pair({_x} => t, {_x} => t))) = false
+test accepts(SoundSubstLayer, pair({_u, _v, E} => E, pair({_u, _v} => t, {_u, _v, _x} => t))) = false
+test accepts(SoundEqHit, pair({_a, _b, E} => E, {_a, _b} => t)) = false
+test accepts(SoundAbstractWall, pair({_t, _u, E} => E, pair({_t, _u, _f} => t, {_t, _u, _x} => t))) = false
+test accepts(ValidCoverTree, pair(cc_split(0, 0, 2, 3, cc_keep, cc_prune, cc_prune), t)) = false
