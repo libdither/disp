@@ -436,7 +436,7 @@ export const clarityRules: LintRule[] = [
       for (const it of ctx.items) {
         if (it.tag !== "field" || isTopLet(it)) continue
         if (it.recordField || it.name.includes(".")) continue
-        if (it.name === "list_const" || it.name === "equiv_guard" || it.name.endsWith("_t") || it.name.endsWith("_chk_id")) continue
+        if (it.name === "list_const" || it.name === "equiv_guard" || it.name === "path_guard" || it.name.endsWith("_t") || it.name.endsWith("_chk_id")) continue
         if (isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
         if (isTheoremBinding(it)) continue
         const m = /^([a-z][a-z0-9]*)_([a-z0-9_]+)$/.exec(it.name)
