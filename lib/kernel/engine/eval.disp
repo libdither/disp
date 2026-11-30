@@ -1,48 +1,54 @@
 // Layered `Eval` record, `Kit` capability bundle, `EvMeta` accessors, hook combinators, and core `run_ev` loop.
 open use "../prelude.disp"
+open use "../../machine.disp"
+open use "val.disp"
 
-/// Exact 7-field `Eval.meta` tuple (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`)
-EvMeta : Type := Pair(Tree, Pair(Nat, Pair(Bool, Pair(Tree, Pair(Tree, Pair(Tree, Tree))))))
+/// 7-field `Eval.meta` record (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`)
+export record_def("mk_meta", "EvMeta", [
+	rfield("cap", Tree), rfield("depth", Nat), rfield("sure", Bool),
+	rfield("unbox", Tree), rfield("rec_ctx", Tree), rfield("arg_tys", Tree), rfield("ext", Tree)
+])
 
-/// Exact 17-field `Kit` record (avoids `Tree` splitting on `E.kit.*` projections)
-Kit : Type := Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Tree))))))))))))))))
+/// 17-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
+export record_def("mk_kit", "Kit", [
+	rfield("run", Tree), rfield("res", Tree), rfield("base_s", Tree), rfield("base_k", Tree),
+	rfield("base_tok", Tree), rfield("base_tri", Tree), rfield("base_tf", Tree),
+	rfield("deep_res", Tree), rfield("head_tok", Tree), rfield("fresh", Tree),
+	rfield("quantify", Tree), rfield("is_conc", Tree), rfield("cases", Tree),
+	rfield("count_occ", Tree), rfield("as_type", Tree), rfield("mk_type", Tree),
+	rfield("val", ValOps)
+])
 
-/// Exact 11-field `Eval` record preserving `EvMeta` in slot 4 and `Kit` in slot 5
-Eval : Type := Pair(Tree, Pair(Tree, Pair(Tree, Pair(EvMeta, Pair(Kit, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Tree))))))))))
+/// 11-field `Eval` record preserving `EvMeta` in slot 4 and `Kit` in slot 5
+export record_def("ev", "Eval", [
+	rfield("on_s", Tree), rfield("on_k", Tree), rfield("resolve", Tree), rfield("meta", EvMeta),
+	rfield("kit", Kit), rfield("on_tri", Tree), rfield("on_tok", Tree), rfield("on_tf", Tree),
+	rfield("lazy", Tree), rfield("eq", Tree), rfield("has_tag", Tree)
+])
 
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../list.disp"
+	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
 	open use raw "cases.disp"
 
-	record mk_kit :: {
-		run : Tree,        // (E, fuel, next, m, k) -> Res  (all machine values are `Val`)
-		res : Tree,        // (E, v) -> Val (head-resolve `Sym` only)
-		base_s : Tree,     // fallback for `on_s`
-		base_k : Tree,     // fallback for `on_k`
-		base_tok : Tree,   // fallback for `on_tok`
-		base_tri : Tree,   // fallback for `on_tri`
-		base_tf : Tree,    // fallback for `on_tf`
-		deep_res : Tree,   // (E, v) -> Val (O(1) on `Conc`)
-		head_tok : Tree,   // (v) -> "U" (unk) | pair("C", pair(f, x)) | "T" (other sym) | "N" (non-sym)
-		fresh : Tree,      // (label) -> Val (`Sym`)
-		quantify : Tree,   // (E, fuel, next, A_v, rec_T, f_v, body, k) -> Res
-		is_conc : Tree,    // (v) -> Bool (O(1) concrete check, replaces O(N) `has_tok`)
-		cases : Tree,      // (pred_v, u) -> Maybe(List(pair(shape_v, List(pair(sub_pred_v, sub_u)))))
-		count_occ : Tree,  // (needle, v) -> Nat (O(1) on `Conc`)
-		as_type : Tree,    // (T_v) -> pair(check, assume)
-		mk_type : Tree,    // (data_v, chk_fn, asm_fn) -> callable Type at level 0
-		val : ValOps       // value-representation algebra (`boxed_val_ops` or `raw_val_ops`)
-	} -> Kit
+	export record_raw("mk_kit", "Kit", [
+		rfield("run", "Tree"), rfield("res", "Tree"), rfield("base_s", "Tree"), rfield("base_k", "Tree"),
+		rfield("base_tok", "Tree"), rfield("base_tri", "Tree"), rfield("base_tf", "Tree"),
+		rfield("deep_res", "Tree"), rfield("head_tok", "Tree"), rfield("fresh", "Tree"),
+		rfield("quantify", "Tree"), rfield("is_conc", "Tree"), rfield("cases", "Tree"),
+		rfield("count_occ", "Tree"), rfield("as_type", "Tree"), rfield("mk_type", "Tree"),
+		rfield("val", "ValOps")
+	])
 
 	// Flat `Eval` with hot fields (`on_s`, `on_k`, `resolve`, `meta`, `kit`) at depth 1-5
-	record ev : {
-		on_s : Tree, on_k : Tree, resolve : Tree, meta : EvMeta, kit : Kit,
-		on_tri : Tree, on_tok : Tree, on_tf : Tree,
-		lazy : Tree, eq : Tree, has_tag : Tree
-	} -> Eval
+	export record_raw("ev", "Eval", [
+		rfield("on_s", "Tree"), rfield("on_k", "Tree"), rfield("resolve", "Tree"), rfield("meta", "EvMeta"),
+		rfield("kit", "Kit"), rfield("on_tri", "Tree"), rfield("on_tok", "Tree"), rfield("on_tf", "Tree"),
+		rfield("lazy", "Tree"), rfield("eq", "Tree"), rfield("has_tag", "Tree")
+	])
 
 	/// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
 	try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
@@ -55,10 +61,10 @@ raw {
 	check_depth := 4
 
 	// `meta = pair(cap, pair(depth, pair(sure, pair(unbox, pair(rec_ctx, pair(arg_tys, ext))))))`; `cap = t` means uncapped
-	record mk_meta : {
-		cap : Tree, depth : Nat, sure : Bool, unbox : Tree,
-		rec_ctx : Tree, arg_tys : Tree, ext : Tree
-	} -> EvMeta
+	export record_raw("mk_meta", "EvMeta", [
+		rfield("cap", "Tree"), rfield("depth", "Nat"), rfield("sure", "Bool"),
+		rfield("unbox", "Tree"), rfield("rec_ctx", "Tree"), rfield("arg_tys", "Tree"), rfield("ext", "Tree")
+	])
 
 	/// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
 	rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
@@ -83,56 +89,28 @@ raw {
 		rec_ctx : Eval -> Tree := {E} => EvMeta.rec_ctx(E.meta)
 		arg_tys : Eval -> Tree := {E} => EvMeta.arg_tys(E.meta)
 		ext : Eval -> Tree := {E} => EvMeta.ext(E.meta)
-		set_meta : {E : Eval, m : EvMeta} -> Eval :=>
-			ev(E.on_s, E.on_k, E.resolve, m, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-		set_cap : {E : Eval, c : Tree} -> Eval :=> Eval.set_meta(E, pair(c, E.meta.snd))
-		set_depth : {E : Eval, d : Nat} -> Eval :=> {
-			let (cap, _, rest) := E.meta
-			Eval.set_meta(E, pair(cap, pair(d, rest)))
-		}
+		set_meta : {E : Eval, m : EvMeta} -> Eval :=> E.with_meta(m)
+		set_cap : {E : Eval, c : Tree} -> Eval :=> E.with_meta(E.meta.with_cap(c))
+		set_depth : {E : Eval, d : Nat} -> Eval :=> E.with_meta(E.meta.with_depth(d))
 		deeper : {E : Eval} -> Eval :=> Eval.set_depth(E, nat_pred(Eval.depth(E)))
-		set_sure : {E : Eval, s : Bool} -> Eval :=> {
-			let (cap, depth, _, rest) := E.meta
-			Eval.set_meta(E, pair(cap, pair(depth, pair(s, rest))))
-		}
-		set_unbox : {E : Eval, u : Tree} -> Eval :=> {
-			let (cap, depth, sure, _, rest) := E.meta
-			Eval.set_meta(E, pair(cap, pair(depth, pair(sure, pair(u, rest)))))
-		}
-		set_rec : {E : Eval, rc : Tree} -> Eval :=> {
-			let (cap, depth, sure, unbox, _, rest) := E.meta
-			Eval.set_meta(E, pair(cap, pair(depth, pair(sure, pair(unbox, pair(rc, rest))))))
-		}
+		set_sure : {E : Eval, s : Bool} -> Eval :=> E.with_meta(E.meta.with_sure(s))
+		set_unbox : {E : Eval, u : Tree} -> Eval :=> E.with_meta(E.meta.with_unbox(u))
+		set_rec : {E : Eval, rc : Tree} -> Eval :=> E.with_meta(E.meta.with_rec_ctx(rc))
 		/// Clear step cap and recursion context for an independent side check
 		unchecked : {E : Eval} -> Eval :=> Eval.set_rec(Eval.set_cap(E, t), "None")
-		add_arg_ty : {E : Eval, u : Tree, A : Tree} -> Eval :=> {
-			let (cap, depth, sure, unbox, rc, arg_tys, ext) := E.meta
-			Eval.set_meta(E, mk_meta(cap, depth, sure, unbox, rc, cons(pair(u, A), arg_tys), ext))
-		}
-		set_ext : {E : Eval, ex : Tree} -> Eval :=> {
-			let (cap, depth, sure, unbox, rc, arg_tys, _) := E.meta
-			Eval.set_meta(E, mk_meta(cap, depth, sure, unbox, rc, arg_tys, ex))
-		}
+		add_arg_ty : {E : Eval, u : Tree, A : Tree} -> Eval :=> E.with_meta(E.meta.with_arg_tys(cons(pair(u, A), Eval.arg_tys(E))))
+		set_ext : {E : Eval, ex : Tree} -> Eval :=> E.with_meta(E.meta.with_ext(ex))
 
 		get : {E : Eval, key : Tree, dflt : Tree} -> Tree :=> ext_get(Eval.ext(E), key, dflt)
 		put : {E : Eval, key : Tree, val : Tree} -> Eval :=> Eval.set_ext(E, ext_put(Eval.ext(E), key, val))
 		upd : {E : Eval, key : Tree, dflt : Tree, f : Tree -> Tree} -> Eval :=> Eval.put(E, key, f(Eval.get(E, key, dflt)))
 
 		/// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
-		wrap_tri : {wrap : Tree -> Tree, E : Eval} -> Eval :=> {
-			let prev := or_base(E.on_tri, E.kit.base_tri)
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev), E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-		}
-		wrap_tok : {wrap : Tree -> Tree, E : Eval} -> Eval :=> {
-			let prev := or_base(E.on_tok, E.kit.base_tok)
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, wrap(prev), E.on_tf, E.lazy, E.eq, E.has_tag)
-		}
-		wrap_eq : {wrap : Tree -> Tree, E : Eval} -> Eval :=>
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, wrap(E.eq), E.has_tag)
-		wrap_tag : {wrap : Tree -> Tree, E : Eval} -> Eval :=>
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, wrap(E.has_tag))
-		wrap_lazy : {wrap : Tree -> Tree, E : Eval} -> Eval :=>
-			ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, wrap(or_base(E.lazy, lazy_default)), E.eq, E.has_tag)
+		wrap_tri : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_on_tri(wrap(or_base(E.on_tri, E.kit.base_tri)))
+		wrap_tok : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_on_tok(wrap(or_base(E.on_tok, E.kit.base_tok)))
+		wrap_eq : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_eq(wrap(E.eq))
+		wrap_tag : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_has_tag(wrap(E.has_tag))
+		wrap_lazy : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_lazy(wrap(or_base(E.lazy, lazy_default)))
 
 		/// Opaque-handle wall layers: comparing, applying, or inspecting `u` returns `err`
 		eq_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
@@ -167,19 +145,9 @@ raw {
 			else if (not((Val.is_fork : Tree -> Bool)(target))) { E }
 			else {
 				let tl := (Val.left : Tree -> Tree)(target)
-				if ((Val.is_leaf : Tree -> Bool)(tl)) {
-					let prev := or_base(E.on_k, E.kit.base_k)
-					ev(E.on_s, wrap(prev), E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-				}
-				else if ((Val.is_stem : Tree -> Bool)(tl)) {
-					let prev := or_base(E.on_s, E.kit.base_s)
-					ev(wrap(prev), E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-				}
-				else {
-					let prev_tri := or_base(E.on_tri, E.kit.base_tri)
-					let prev_tf := or_base(E.on_tf, E.kit.base_tf)
-					ev(E.on_s, E.on_k, E.resolve, E.meta, E.kit, wrap(prev_tri), E.on_tok, wrap(prev_tf), E.lazy, E.eq, E.has_tag)
-				}
+				if ((Val.is_leaf : Tree -> Bool)(tl)) { E.with_on_k(wrap(or_base(E.on_k, E.kit.base_k))) }
+				else if ((Val.is_stem : Tree -> Bool)(tl)) { E.with_on_s(wrap(or_base(E.on_s, E.kit.base_s))) }
+				else { E.with_on_tri(wrap(or_base(E.on_tri, E.kit.base_tri))).with_on_tf(wrap(or_base(E.on_tf, E.kit.base_tf))) }
 			}
 
 		rec unbox_val :: {ub : Tree, v : Tree} -> Tree :=>

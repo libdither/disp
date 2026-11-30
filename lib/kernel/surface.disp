@@ -3,6 +3,7 @@ raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
 	open use raw "../enum.disp"
+	open use raw "../record.disp"
 	open use raw "engine.disp"
 	open use raw "formers.disp"
 	open use raw "resources.disp"
@@ -61,6 +62,8 @@ raw {
 	Implicit := erased_forall
 	Data := data_t
 	ADT := adt_t
+	Record := record_t
+	record_def := record_def_with(Record, Pi, Type)
 	enum_for := enum_for_with(Pi, Bool)
 	enum_adt_rec := enum_adt_rec_with(ADT, Implicit, Pi, Bool)
 	enum_adt := enum_adt_with(ADT, Implicit, Pi, Bool)

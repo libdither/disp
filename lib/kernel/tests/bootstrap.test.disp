@@ -5,6 +5,20 @@
 // what the kernel actually runs.
 open use "../prelude.disp"
 
+let as_head := t(as_apply)
+rec strip_as : Tree -> Tree := {x} =>
+	if (is_leaf(x)) { x }
+	else if (is_stem(x)) { t(strip_as(stem_child(x))) }
+	else {
+		let (xl, xr) := x
+		if (xl == as_head && is_fork(xr)) {
+			let (rl, rr) := xr
+			if (is_leaf(rl) && is_fork(rr)) { strip_as(rr.snd) }
+			else { pair(strip_as(xl), strip_as(xr)) }
+		}
+		else { pair(strip_as(xl), strip_as(xr)) }
+	}
+
 let P := use "../../prelude.disp"
 test (P.fix == fix) = true
 test (P.tree_eq == tree_eq) = true
@@ -25,20 +39,25 @@ test ({ open V; Verdict.is_proved("Proved") }) = true
 
 // Engine layers (`engine/{val,cases,eval,layers,base_steps,protocol}.disp`)
 let EV := use "../engine/val.disp"
-test (({ open EV; Val.fork }) == Val.fork) = true
+test (strip_as({ open EV; Val.fork }) == Val.fork) = true
+test (strip_as({ open EV; Val.k_shaped }) == Val.k_shaped) = true
 
 let EC := use "../engine/cases.disp"
-test (({ open EC; Derive.alts }) == Derive.alts) = true
+test (strip_as({ open EC; Derive.alts }) == Derive.alts) = true
+test (strip_as({ open EC; Derive.deliver }) == Derive.deliver) = true
 
 let EE := use "../engine/eval.disp"
-test (EE.with_split == with_split) = true
+test (strip_as(EE.with_split) == with_split) = true
+test (strip_as({ open EE; Eval.add_fn }) == Eval.add_fn) = true
 
 let EL := use "../engine/layers.disp"
-test (EL.with_rec == with_rec) = true
+test (strip_as(EL.with_rec) == with_rec) = true
+test (strip_as(EL.with_abstract) == with_abstract) = true
 
 let EB := use "../engine/base_steps.disp"
-test (EB.mk_base_s_step == mk_base_s_step) = true
+test (strip_as(EB.mk_base_s_step) == mk_base_s_step) = true
 
 let EP := use "../engine/protocol.disp"
-test (EP.E_check_base == E_check_base) = true
-test (EP.chk_bind == chk_bind) = true
+test (strip_as(EP.E_check_base) == E_check_base) = true
+test (strip_as(EP.chk_bind) == chk_bind) = true
+test (strip_as(EP.is_type_v) == is_type_v) = true

@@ -149,6 +149,7 @@ export type SigParam = { name: string; default: Expr | null }
 // driver's `decls` array (Q2). `recordOpen` mirrors parseProgram's
 // per-item stats reporting so inline-block items show up in --stats-detail.
 export interface CompileSinks {
+  raw?: boolean
   recordTest?: (lhs: Tree, rhs: Tree) => void
   recordOpen?: () => void
   recordAnn?: (name: string, ty: Tree, val: Tree) => void

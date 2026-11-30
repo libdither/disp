@@ -173,8 +173,8 @@ function exprToCirInner(
         }
         return inner
       }
-      const asTree = sugarTree(lookupEntry, "as")
-      const twTree = sugarTree(lookupEntry, "type_world")
+      const asTree = sinks?.raw ? null : sugarTree(lookupEntry, "as")
+      const twTree = sinks?.raw ? null : sugarTree(lookupEntry, "type_world")
       if (asTree || twTree) {
         const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type
         const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)

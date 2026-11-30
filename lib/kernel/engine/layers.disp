@@ -1,7 +1,9 @@
 // Composable `Eval -> Eval` assumption layers (`with_subst`, `with_eq`, `with_data`, `with_rec`, ...) and `as` cut.
 open use "../prelude.disp"
-let ev_mod := use "eval.disp"
-let Eval := ev_mod.Eval
+open use "../../machine.disp"
+open use "val.disp"
+open use "cases.disp"
+open use "eval.disp"
 
 raw {
 	open use raw "../../prelude.disp"
@@ -22,11 +24,11 @@ raw {
 		let next_res :=
 			if (is_leaf(prev_res)) { {v} => if (v == u) { val } else { v } }
 			else { {v} => { let r := prev_res(v); if (r == u) { prev_res(val) } else { r } } }
-		ev(E.on_s, E.on_k, next_res, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
+		E.with_resolve(next_res)
 	}
 
-	with_fact :: {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
-		Eval.add_fn(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
+	with_fact : {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
+		(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == cf && x == self.kit.res(self, cx)) { self.kit.run(self, fuel, next, Eval.ret(ans, stack), k) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
@@ -60,7 +62,7 @@ raw {
 		E0.kit.run(E0, fl0, nx0, Machine.start(p_v, v0), {E2, fl2, nx2, ans} =>
 			if (ans == Val.true) { k0(E2, fl2, nx2, v0) } else { pair("Fault", Val.to_raw(E2.kit.deep_res(E2, v0))) })
 
-	rec with_data :: {pred_v : Tree, u : Tree, E : Eval} -> Eval :=> {
+	rec with_data : {pred_v : Tree, u : Tree, E : Eval} -> Eval :=> {
 		let sub_data_asm := {p_v, u0, _b0, E0} => with_data(p_v, u0, E0)
 		let split_it := {self, fuel, next, cont} => {
 			let cs := self.kit.cases(pred_v, u)
@@ -81,15 +83,15 @@ raw {
 		let E_tri := Eval.wrap_tri({prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && f == pred_v) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
 			else { prev(self, fuel, next, f, x, stack, k) }, with_split(u, split_it, E))
-		if (Val.is_triage(pred_v)) { E_tri }
+		if ((Val.is_triage : Tree -> Bool)(pred_v)) { E_tri }
 		else {
-			Eval.add_fn(pred_v, {prev} => {self, fuel, next, f, x, stack, k} =>
+			(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(pred_v, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (f == pred_v && x == u) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
 				else { prev(self, fuel, next, f, x, stack, k) }, E_tri)
 		}
 	}
 
-	with_abstract :: {tag : Tree, u : Tree, E : Eval} -> Eval :=>
+	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
 			if (self.kit.res(self, v) == u && self.eq(self, t0, tag) == "True") { true }
 			else { prev_tag(self, t0, v) },
@@ -107,8 +109,8 @@ raw {
 	}
 
 	/// Custom approved eliminator layer: verifies `elim_fn : elim_ty` before approving `elim_fn(u)`
-	with_elim :: {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
-		Eval.add_fn(elim_fn, {prev} => {self, fuel, next, f, x, stack, k} =>
+	with_elim : {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
+		(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(elim_fn, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == elim_fn && x == u) {
 				and_then(self.kit.as_type(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
 					let r := self.kit.fresh(pair("elim", pair(elim_fn, u)))
@@ -177,7 +179,7 @@ raw {
 		with_split(u, split_tree, E)
 	}
 
-	with_quot_sym :: {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
+	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
 		let norm_hit := {self, fuel, next, stack, k} => {
 			let r := self.kit.fresh(pair("qnorm", pair(norm, q)))
 			let E1 := self.kit.as_type(A).snd(r, "None", self)
@@ -190,9 +192,9 @@ raw {
 				else { pair("Fault", "Breaks quotient abstraction") }
 			}
 			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
-		if (Val.is_triage(norm)) { E_tri }
+		if ((Val.is_triage : Tree -> Bool)(norm)) { E_tri }
 		else {
-			Eval.add_fn(norm, {prev} => {self, fuel, next, f, x, stack, k} =>
+			(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(norm, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (f == norm && x == q) { norm_hit(self, fuel, next, stack, k) }
 				else { prev(self, fuel, next, f, x, stack, k) }, E_tri)
 		}

@@ -1,5 +1,9 @@
 // Base evaluator rules (`base_eq`, `wall_check`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
 open use "../prelude.disp"
+open use "../../machine.disp"
+open use "val.disp"
+open use "eval.disp"
+open use "layers.disp"
 
 raw {
 	open use raw "../../prelude.disp"

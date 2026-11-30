@@ -1,15 +1,18 @@
 // Automatic case-tree derivation from Disp predicates (`derive_cases`, `derive_for`).
 open use "../prelude.disp"
-let mc_mod := use "../../machine.disp"
-let MFrame := mc_mod.MFrame
+open use "../../machine.disp"
+open use "val.disp"
 
 /// Case-derivation search context (`shape, facts, fuel, depth`)
-DeriveCtx : Type := Pair(Tree, Pair(List(Tree), Pair(Nat, Nat)))
+export record_def("mk_derive_ctx", "DeriveCtx", [
+	rfield("shape", Tree), rfield("facts", List(Tree)), rfield("fuel", Nat), rfield("depth", Nat)
+])
 
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../list.disp"
 	open use raw "../../enum.disp"
+	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
 
@@ -20,12 +23,9 @@ raw {
 		variant("DNeed", ["Tree", t_app("List", "MFrame")])
 	])
 
-	record mk_derive_ctx : {
-		shape : Tree,
-		facts : List(Tree),
-		fuel : Nat,
-		depth : Nat
-	} -> DeriveCtx
+	export record_raw("mk_derive_ctx", "DeriveCtx", [
+		rfield("shape", "Tree"), rfield("facts", t_app("List", "Tree")), rfield("fuel", "Nat"), rfield("depth", "Nat")
+	])
 
 	impl Derive {
 		unk : {path : Tree} -> Tree :=> Val.unk(pair(derive_root, path))
@@ -55,7 +55,7 @@ raw {
 			if (rs.all(is_found)) { found(rs.map(pair_snd).concat) } else { nothing }
 		}
 
-		rec deliver :: {v : Tree, stack : List(MFrame)} -> Tree :=>
+		rec deliver : {v : Tree, stack : List(MFrame)} -> Tree :=>
 			if (stack.is_nil) { Machine.Done(v) }
 			else {
 				let fr := stack.head
@@ -64,12 +64,12 @@ raw {
 					MFrame.To(arg) => Machine.run(v, arg, rest)
 					MFrame.Res(func) => Machine.run(func, v, rest)
 					MFrame.S(fb, fx) =>
-						if (Val.k_shaped(fb)) { Machine.run(v, Val.right(fb), rest) }
-						else if (Val.is_fork(v)) {
-							if (Val.is_leaf(Val.left(v))) { Derive.deliver(Val.right(v), rest) }
+						if ((Val.k_shaped : Tree -> Bool)(fb)) { Machine.run(v, (Val.right : Tree -> Tree)(fb), rest) }
+						else if ((Val.is_fork : Tree -> Bool)(v)) {
+							if ((Val.is_leaf : Tree -> Bool)((Val.left : Tree -> Tree)(v))) { Derive.deliver((Val.right : Tree -> Tree)(v), rest) }
 							else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
 						}
-						else if (Val.is_sym(v)) { DeriveWait.DNeed(v, stack) }
+						else if ((Val.is_sym : Tree -> Bool)(v)) { DeriveWait.DNeed(v, stack) }
 						else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
 				}
 			}

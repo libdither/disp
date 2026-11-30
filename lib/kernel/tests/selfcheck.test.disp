@@ -1,55 +1,9 @@
 // Double-import self-checking of the kernel & core substrate:
 // Each module is loaded `raw` during boot to build the kernel, then loaded a second time
 // CHECKED here (`use` instead of `use raw`), verifying its `:` annotations with zero fill records.
-// Equality tests (`M.fn == fn`) pin that both loads compile to the exact same trees.
+// Equality tests (`strip_as(M.fn) == fn`) pin that both loads compile to the exact same trees modulo `as` cuts.
 open use "../prelude.disp"
 
-// ---------------------------------------------------------------- 1. Core type formers (`formers/*`)
-let FC := use "../formers/core.disp"
-test (FC.AnyT == AnyT) = true
-test (FC.pi_t == pi_t) = true
-
-let FD := use "../formers/data.disp"
-test (FD.ListT == ListT) = true
-test (FD.adt_t == adt_t) = true
-
-let FU := use "../formers/universes.disp"
-test (FU.universe_t == universe_t) = true
-test (FU.is_univ_val == is_univ_val) = true
-
-let FX := use "../formers/extensions.disp"
-test (FX.quot_t == quot_t) = true
-test (FX.bounded_pi == bounded_pi) = true
-
-// ---------------------------------------------------------------- 2. Resource, effect, sensitivity & cost formers (`resources.disp`)
-let R := use "../resources.disp"
-test (R.usage_pi == usage_pi) = true
-test (R.effect_pi == effect_pi) = true
-test (R.sensitive_nat == sensitive_nat) = true
-test (R.cost_t == cost_t) = true
-
-// ---------------------------------------------------------------- 3. Stratified sub-universes & type worlds (`worlds.disp`)
-let W := use "../worlds.disp"
-test (W.TotalType_0 == TotalType_0) = true
-test (W.PureType_0 == PureType_0) = true
-test (W.LinearType_0 == LinearType_0) = true
-test (W.FinType_0 == FinType_0) = true
-
-// ---------------------------------------------------------------- 4. Kernel entrypoints (`kernel.disp`) & stream refutation (`stream_refute.disp`)
-let K := use "../kernel.disp"
-test (K.why_at == why_at) = true
-test (K.accepts == accepts) = true
-test (K.check_all == check_all) = true
-
-let SR := use "../stream_refute.disp"
-test (SR.finite_t == finite_t) = true
-test (SR.finite_fn == finite_fn) = true
-test (SR.refute_stream == refute_stream) = true
-
-// ---------------------------------------------------------------- 5. Unified stdlib self-check (`use` vs `use raw` via `strip_as`)
-// Inline `(e : T)` erases under `use raw` and compiles to `as(T, e)` under `use`.
-// `strip_as` removes `as(T, e) = t(t(as_apply), t(t, pair(T, e)))` cuts so exact tree
-// equality pins that the checked and raw loads of each unified file agree identically.
 let as_head := t(as_apply)
 rec strip_as : Tree -> Tree := {x} =>
 	if (is_leaf(x)) { x }
@@ -63,6 +17,54 @@ rec strip_as : Tree -> Tree := {x} =>
 		}
 		else { pair(strip_as(xl), strip_as(xr)) }
 	}
+
+// ---------------------------------------------------------------- 1. Core type formers (`formers/*`)
+let FC := use "../formers/core.disp"
+test (strip_as(FC.AnyT) == AnyT) = true
+test (strip_as(FC.pi_t) == pi_t) = true
+
+let FD := use "../formers/data.disp"
+test (strip_as(FD.ListT) == ListT) = true
+test (strip_as(FD.adt_t) == adt_t) = true
+test (strip_as(FD.record_t) == record_t) = true
+
+let FU := use "../formers/universes.disp"
+test (strip_as(FU.universe_t) == universe_t) = true
+test (strip_as(FU.is_univ_val) == is_univ_val) = true
+
+let FX := use "../formers/extensions.disp"
+test (strip_as(FX.quot_t) == quot_t) = true
+test (strip_as(FX.bounded_pi) == bounded_pi) = true
+
+// ---------------------------------------------------------------- 2. Resource, effect, sensitivity & cost formers (`resources.disp`)
+let R := use "../resources.disp"
+test (strip_as(R.usage_pi) == usage_pi) = true
+test (strip_as(R.effect_pi) == effect_pi) = true
+test (strip_as(R.sensitive_nat) == sensitive_nat) = true
+test (strip_as(R.cost_t) == cost_t) = true
+
+// ---------------------------------------------------------------- 3. Stratified sub-universes & type worlds (`worlds.disp`)
+let W := use "../worlds.disp"
+test (strip_as(W.TotalType_0) == TotalType_0) = true
+test (strip_as(W.PureType_0) == PureType_0) = true
+test (strip_as(W.LinearType_0) == LinearType_0) = true
+test (strip_as(W.FinType_0) == FinType_0) = true
+
+// ---------------------------------------------------------------- 4. Kernel entrypoints (`kernel.disp`) & stream refutation (`stream_refute.disp`)
+let K := use "../kernel.disp"
+test (strip_as(K.why_at) == why_at) = true
+test (strip_as(K.accepts) == accepts) = true
+test (strip_as(K.check_all) == check_all) = true
+
+let SR := use "../stream_refute.disp"
+test (strip_as(SR.finite_t) == finite_t) = true
+test (strip_as(SR.finite_fn) == finite_fn) = true
+test (strip_as(SR.refute_stream) == refute_stream) = true
+
+// ---------------------------------------------------------------- 5. Unified stdlib self-check (`use` vs `use raw` via `strip_as`)
+// Inline `(e : T)` erases under `use raw` and compiles to `as(T, e)` under `use`.
+// `strip_as` removes `as(T, e) = t(t(as_apply), t(t, pair(T, e)))` cuts so exact tree
+// equality pins that the checked and raw loads of each unified file agree identically.
 
 let MC_raw := use raw "../../machine.disp"
 let MC := use "../../machine.disp"

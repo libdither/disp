@@ -1,19 +1,19 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
 open use "prelude.disp"
-let val_mod := use "engine/val.disp"
-let Val := val_mod.Val
-let ev_mod := use "engine/eval.disp"
-let Eval := ev_mod.Eval
-let proto_mod := use "engine/protocol.disp"
-let TypeVal := proto_mod.TypeVal
+open use "engine.disp"
+open use "formers.disp"
+open use "resources.disp"
 
 /// Built-in world feature flags (`unres_pi_ok, eff_ok, inf_ok, fn_ok`)
-WorldPolicy : Type := Pair(Bool, Pair(Bool, Pair(Bool, Bool)))
+export record_def("world_policy", "WorldPolicy", [
+	rfield("unres_pi_ok", Bool), rfield("eff_ok", Bool), rfield("inf_ok", Bool), rfield("fn_ok", Bool)
+])
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
+	open use raw "../record.disp"
 	open use raw "../machine.disp"
 	open use raw "engine.disp"
 	open use raw "formers.disp"
@@ -72,6 +72,10 @@ raw {
 				let (T1, T2) := rule.snd
 				_ <- world_check_v(T1)
 				_ <- world_check_v(T2)
+				chk_pure(v)
+			}
+			else if (is_fork(rule) && rule.fst == "SubList") {
+				_ <- chk_type_list_v(world_check_v, rule.snd)
 				chk_pure(v)
 			}
 			else if (is_fork(rule) && rule.fst == "Dep") {
@@ -203,7 +207,9 @@ raw {
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits
-	record world_policy : {unres_pi_ok : Bool, eff_ok : Bool, inf_ok : Bool, fn_ok : Bool} -> WorldPolicy
+	export record_raw("world_policy", "WorldPolicy", [
+		rfield("unres_pi_ok", "Bool"), rfield("eff_ok", "Bool"), rfield("inf_ok", "Bool"), rfield("fn_ok", "Bool")
+	])
 
 	/// Shared former-structure classifier parameterized by `WorldPolicy`
 	let classify_world := {pol, cf, d_v, rv} =>
@@ -241,6 +247,7 @@ raw {
 		else if (cf == adt_chk_id) {
 			if (pol.inf_ok) { pair("ADT", d_v) } else { pair("ADTNoRec", d_v) }
 		}
+		else if (cf == record_chk_id) { pair("SubList", d_v) }
 		else if (cf == data_chk_id) {
 			if (pol.inf_ok) { "Leaf" }
 			else {

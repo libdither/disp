@@ -1,10 +1,9 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
 // built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
 open use "prelude.disp"
-let val_mod := use "engine/val.disp"
-let Val := val_mod.Val
-let ev_mod := use "engine/eval.disp"
-let Eval := ev_mod.Eval
+open use "../machine.disp"
+open use "engine.disp"
+open use "formers.disp"
 
 raw {
 	open use raw "../prelude.disp"
@@ -33,19 +32,19 @@ raw {
 		}
 
 	/// Count live unconsumed occurrences of `needle` in `v`, skipping `Call(cf, needle)` already charged by `usage_asm`
-	rec count_live_usage :: {E : Eval, needle : Tree, v : Tree} -> Nat :=>
+	rec count_live_usage : {E : Eval, needle : Tree, v : Tree} -> Nat :=>
 		if (Val.is_conc(v)) { 0 }
 		else if (v == needle) { 1 }
 		else if (Val.is_stem_v(v)) { count_live_usage(E, needle, v.snd) }
 		else if (Val.is_fork_v(v)) {
 			let (vl, vr) := v.snd
-			count_live_usage(E, needle, vl).add(count_live_usage(E, needle, vr))
+			(add : Nat -> Nat -> Nat)(count_live_usage(E, needle, vl), count_live_usage(E, needle, vr))
 		}
 		else if (Val.is_call(v)) {
 			let (cf, cx) := v.snd
 			let c_f := if (cf == needle) { 0 } else { count_live_usage(E, needle, cf) }
-			let c_x := if (cx == needle && Eval.get(E, pair("UseArgCharged", pair(cf, needle)), false)) { 0 } else { count_live_usage(E, needle, cx) }
-			c_f.add(c_x)
+			let c_x := if (cx == needle && Eval.get(E, pair("UseArgCharged", pair(cf, needle)), false) == true) { 0 } else { count_live_usage(E, needle, cx) }
+			(add : Nat -> Nat -> Nat)(c_f, c_x)
 		}
 		else { 0 }
 
