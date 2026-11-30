@@ -9,14 +9,14 @@ rec dbl_n : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n
 rec spin : {n : Nat} -> Nat :=> spin(n)
 
 // ================================================================ 1. Extensible `meta.ext` state
-let E_ext1 := ev_put(E_check_base, "k1", 1)
-let E_ext2 := ev_put(E_ext1, "k2", 2)
-let E_ext3 := ev_upd(E_ext2, "k1", 0, succ)
-test ev_get(E_check_base, "k1", 99) = 99
-test ev_get(E_ext1, "k1", 99) = 1
-test ev_get(E_ext2, "k2", 99) = 2
-test ev_get(E_ext3, "k1", 99) = 2
-test ev_get(E_ext3, "k2", 99) = 2
+let E_ext1 := Eval.put(E_check_base, "k1", 1)
+let E_ext2 := Eval.put(E_ext1, "k2", 2)
+let E_ext3 := Eval.upd(E_ext2, "k1", 0, succ)
+test Eval.get(E_check_base, "k1", 99) = 99
+test Eval.get(E_ext1, "k1", 99) = 1
+test Eval.get(E_ext2, "k2", 99) = 2
+test Eval.get(E_ext3, "k1", 99) = 2
+test Eval.get(E_ext3, "k2", 99) = 2
 
 // ================================================================ 2. Affine & Linear types (real disp trees!)
 id_fn := {x} => x

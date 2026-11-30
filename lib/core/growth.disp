@@ -22,10 +22,10 @@ open given {
 	list_const : Tree
 }
 
-// the steps to finish, or "Out" past `cap`: one machine step at a time, counted (calls raw `m_advance`)
+// the steps to finish, or "Out" past `cap`: one machine step at a time, counted (calls raw `Machine.advance`)
 rec count_steps :: {m : Machine, n : Nat, cap : Nat} -> Tree :=>
-	if (m_finished(m)) { n } else if (is_zero(cap)) { "Out" } else { count_steps(m_advance(m, 1), succ(n), nat_pred(cap)) }
-steps_of :: {f : Tree, x : Tree, cap : Nat} -> Tree :=> count_steps(m_start(f, x), zero, cap)
+	if (Machine.is_done(m)) { n } else if (is_zero(cap)) { "Out" } else { count_steps(Machine.advance(m, 1), succ(n), nat_pred(cap)) }
+steps_of :: {f : Tree, x : Tree, cap : Nat} -> Tree :=> count_steps(Machine.start(f, x), zero, cap)
 // the step counts at sizes 1 .. k: a recursion's base case usually costs its own constant, so size 0 is left out of the fit
 rec sizes_upto : {k : Nat} -> List(Nat) :=> if (is_zero(k)) { [] } else { sizes_upto(nat_pred(k)).append([k]) }
 curve :: {f : Tree, k : Nat, cap : Nat} -> List(Tree) :=> sizes_upto(k).map({n} => steps_of(f, n, cap))

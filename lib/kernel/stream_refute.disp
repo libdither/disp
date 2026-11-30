@@ -67,10 +67,10 @@ finite_fn :: {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
 
 /// Derive exact finite members for a non-recursive predicate `pred` via `derive_cases` (meta-evaluates `pred`)
 derive_finite :: {pred : Tree} -> Tree :=> {
-	let cs := derive_cases(v_conc(pred))
+	let cs := derive_cases(Val.conc(pred))
 	if (not(is_found(cs))) { nothing }
-	else if (cs.snd.any({c} => not(c.snd.is_nil) || not(is_conc(c.fst)))) { nothing }
-	else { found(cs.snd.map({c} => conc_val(c.fst))) }
+	else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
+	else { found(cs.snd.map({c} => Val.conc_val(c.fst))) }
 }
 
 // ---------------------------------------------------------------- honest stream-backed refutation
@@ -79,61 +79,61 @@ derive_finite :: {pred : Tree} -> Tree :=> {
 refute_fn_items : {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Nat} -> Tree :=> {
 	let E0 := E_refute_base(16)
 	let test_one := {c} => {
-		let m := m_advance(m_start(f, c), steps)
-		if (not(m_finished(m))) { pair("Open", pair(c, "Out of fuel")) }
+		let m := Machine.advance(Machine.start(f, c), steps)
+		if (not(Machine.is_done(m))) { pair("Open", pair(c, "Out of fuel")) }
 		else {
-			let res := m_result(m)
-			let r := check_of(cod_T)(E0, steps, 0, v_conc(res), {_E, fl, _nx, _v} => done(fl))
+			let res := Machine.unwrap_result(m)
+			let r := check_of(cod_T)(E0, steps, 0, Val.conc(res), {_E, fl, _nx, _v} => done(fl))
 			if (is_yes(r)) { pair("Ok", t) }
 			else if (is_fork(r) && r.fst == "Fault") { pair("Bad", pair(c, r.snd)) }
 			else { pair("Open", pair(c, r)) }
 		}
 	}
-	s_new({xs} =>
-		if (xs.is_nil) { finished(exhausted) }
+	Items.new({xs} =>
+		if (xs.is_nil) { Step.Finished(Ending.exhausted) }
 		else {
 			let o := test_one(xs.head)
-			if (o.fst == "Ok") { running(emit(skip, xs.tail)) }
-			else if (o.fst == "Bad") { running(emit(yield(o.snd), xs.tail)) }
-			else { finished(spent_on(o.snd)) }
+			if (o.fst == "Ok") { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
+			else if (o.fst == "Bad") { Step.Running(Emit.new(Poll.Yield(o.snd), xs.tail)) }
+			else { Step.Finished(Ending.spent_on(o.snd)) }
 		}, dom_members)
 }
 
-/// Honest verdict for a function over a finite domain (`"Proved"` | `refuted(c)` | `"Open"` / `open_on(r)`)
+/// Honest verdict for a function over a finite domain (`"Proved"` | `Verdict.refuted(c)` | `"Open"` / `Verdict.open_on(r)`)
 refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
 	let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
 	let cod := if (is_finite_desc(cod_T)) { finite_type_of(cod_T) } else { cod_T }
-	verdict(refute_fn_items(dom_ms, cod, f, steps))
+	Items.verdict(refute_fn_items(dom_ms, cod, f, steps))
 }
 
 /// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
 eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
 	let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
-	let s := s_new({xs} =>
-		if (xs.is_nil) { finished(exhausted) }
+	let s := Items.new({xs} =>
+		if (xs.is_nil) { Step.Finished(Ending.exhausted) }
 		else {
 			let x := xs.head
-			let mf := m_advance(m_start(f, x), steps)
-			let mg := m_advance(m_start(g, x), steps)
-			if (not(m_finished(mf)) || not(m_finished(mg))) { finished(spent_on(pair(x, "Out of fuel"))) }
-			else if (m_result(mf) == m_result(mg)) { running(emit(skip, xs.tail)) }
-			else { running(emit(yield(pair(x, pair(m_result(mf), m_result(mg)))), xs.tail)) }
+			let mf := Machine.advance(Machine.start(f, x), steps)
+			let mg := Machine.advance(Machine.start(g, x), steps)
+			if (not(Machine.is_done(mf)) || not(Machine.is_done(mg))) { Step.Finished(Ending.spent_on(pair(x, "Out of fuel"))) }
+			else if (Machine.unwrap_result(mf) == Machine.unwrap_result(mg)) { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
+			else { Step.Running(Emit.new(Poll.Yield(pair(x, pair(Machine.unwrap_result(mf), Machine.unwrap_result(mg)))), xs.tail)) }
 		}, dom_ms)
-	verdict(s)
+	Items.verdict(s)
 }
 
 /// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):
-/// Yields a counterexample if found, else terminates with `spent` (`"Open"`, never falsely `"Proved"`!).
+/// Yields a counterexample if found, else terminates with `Ending.spent` (`"Open"`, never falsely `"Proved"`!).
 refute_stream : {T : Tree, v : Tree, n : Nat} -> Tree :=> {
 	let steps := n.dbl.dbl.dbl.dbl
-	s_new({done_flag} =>
-		if (done_flag) { finished(spent) }
+	Items.new({done_flag} =>
+		if (done_flag) { Step.Finished(Ending.spent) }
 		else {
-			let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
-			if (is_fork(r) && r.fst == "Fault") { running(emit(yield(r.snd), true)) }
-			else { finished(spent) }
+			let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+			if (is_fork(r) && r.fst == "Fault") { Step.Running(Emit.new(Poll.Yield(r.snd), true)) }
+			else { Step.Finished(Ending.spent) }
 		}, false)
 }
 
 /// Honest verdict for any type `T`: `"Refuted"` if `refute_stream` finds a fault, else `"Open"`
-refute_verdict :: {T : Tree, v : Tree, n : Nat} -> Verdict :=> verdict(refute_stream(T, v, n))
+refute_verdict :: {T : Tree, v : Tree, n : Nat} -> Verdict :=> Items.verdict(refute_stream(T, v, n))

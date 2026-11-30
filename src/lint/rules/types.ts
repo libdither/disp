@@ -42,14 +42,13 @@ export const typeRules: LintRule[] = [
         let start = 0
         if (itemSpan) while (start < k && spanBefore(spanOf(toks[start])!, itemSpan)) start++
         while (start < k && toks[start].t === "nl") start++
-        if (itemSpan && (isId(toks[start], "record") || isId(toks[start], "enum"))) {
+        if (itemSpan && isId(toks[start], "record")) {
           if (!reportedRecord.has(itemSpan)) {
             reportedRecord.add(itemSpan)
-            const kind = isId(toks[start], "enum") ? "enum" : "record"
             ctx.report({
               line: at.line,
               col: at.col,
-              message: `doc annotation '::' on ${kind} '${groups.get(itemSpan)}' in checked module — use ':'`,
+              message: `doc annotation '::' on record '${groups.get(itemSpan)}' in checked module — use ':'`,
             })
           }
           continue
@@ -88,9 +87,9 @@ export const typeRules: LintRule[] = [
         if (hasGuardHead(it) || isProofRebindRecord(it.value)) continue
         const sp = spanOf(it)
         if (!sp) continue
-        // `data` and `enum` declarations generate type values (`ADT(...)`) with no explicit `:` slot.
+        // `data` declarations generate a type value (`ADT(...)`) with no explicit `:` slot.
         const tokIdx = firstTokInSpan(ctx.toks, sp)
-        if (tokIdx >= 0 && (isId(ctx.toks[tokIdx], "data") || isId(ctx.toks[tokIdx], "enum"))) continue
+        if (tokIdx >= 0 && isId(ctx.toks[tokIdx], "data")) continue
         ctx.report({
           line: sp.line,
           col: sp.col,

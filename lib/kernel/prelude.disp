@@ -1,6 +1,7 @@
 // Disp core kernel barrel: opens prelude, list, evaluator-map engine, formers, resources, stream refutation, entrypoints, and surface `:` vocabulary.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
+open use raw "../core/enum.disp" {}
 open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 open use raw "resources.disp" {}

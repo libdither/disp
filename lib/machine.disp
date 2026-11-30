@@ -9,37 +9,68 @@ RunPayload : Type := Pair(Pair(Tree, Tree), List(MFrame))
 RunMachine : Type := Pair(Tree, RunPayload)
 Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { RunPayload })
 
+// Checked constructors and predicates via native `enum_for`
+export enum_for("MFrame", MFrame, [
+	variant("To", [Tree]),
+	variant("Res", [Tree]),
+	variant("S", [Tree, Tree])
+])
+
+export enum_for("Machine", Machine, [
+	variant("Done", [Tree]),
+	variant("Run", [Pair(Tree, Tree), List(MFrame)]),
+	variant("Held", [Pair(Tree, Tree), List(MFrame)])
+])
+
 // Core stepping chain using `as(...)` at recursive helper boundaries (zero certs)
+let CoreM := use raw "core/machine.disp" {}
+let core_run := ({ open CoreM; Machine.run })
+let core_held := ({ open CoreM; Machine.held })
+let core_start := ({ open CoreM; Machine.start })
+let core_fn := ({ open CoreM; Machine.fn })
+let core_arg := ({ open CoreM; Machine.arg })
+let core_stack := ({ open CoreM; Machine.stack })
+
 impl Machine {
 	k_shaped : Tree -> Bool := k_shaped
 	let k_sh := as(Tree -> Bool, Machine.k_shaped)
 
+	run : Tree -> Tree -> List(MFrame) -> Machine := core_run
+	held : Tree -> Tree -> List(MFrame) -> Machine := core_held
+	start : Tree -> Tree -> Machine := core_start
+	is_finished : Machine -> Bool := Machine.is_done
+	unwrap_result : Machine -> Tree := pair_snd
+	result : Machine -> Option(Tree) := {m} => if (m.is_done) { Some(m.unwrap_result) } else { None }
+	fn : RunMachine -> Tree := core_fn
+	arg : RunMachine -> Tree := core_arg
+	stack : RunMachine -> List(MFrame) := core_stack
+
 	rec deliver : Tree -> List(MFrame) -> Machine := {v, stack} =>
-		if (stack.is_nil) { machine_done(v) }
+		if (stack.is_nil) { Machine.Done(v) }
 		else {
 			let fr := stack.head
 			let rest := stack.tail
 			match fr {
-				MFrame.To(arg) => machine_run(v, arg, rest)
-				MFrame.Res(func) => machine_run(func, v, rest)
+				MFrame.To(arg) => Machine.run(v, arg, rest)
+				MFrame.Res(func) => Machine.run(func, v, rest)
 				MFrame.S(b, x) =>
 					if (k_sh(v)) { Machine.deliver(v.snd, rest) }
-					else if (k_sh(b)) { machine_run(v, b.snd, rest) }
-					else { machine_run(b, x, cons(fr_res(v), rest)) }
+					else if (k_sh(b)) { Machine.run(v, b.snd, rest) }
+					else { Machine.run(b, x, cons(MFrame.Res(v), rest)) }
 			}
 		}
 	let deliver_as := as(Tree -> List(MFrame) -> Machine, Machine.deliver)
 
-	rec settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := {held, m} =>
+	rec settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := {held_fn, m} =>
 		match m {
 			Machine.Done(_) => m
 			Machine.Run(app, stack) => {
 				let (f, x) := app
-				if (held(f, x)) { machine_held(f, x, stack) }
+				if (held_fn(f, x)) { Machine.held(f, x, stack) }
 				else {
 					match f {
-						Leaf => Machine.settle_by(held, deliver_as(t(x), stack))
-						Stem(c) => Machine.settle_by(held, deliver_as(t(c, x), stack))
+						Leaf => Machine.settle_by(held_fn, deliver_as(t(x), stack))
+						Stem(c) => Machine.settle_by(held_fn, deliver_as(t(c, x), stack))
 						Fork(_, _) => m
 					}
 				}
@@ -71,15 +102,15 @@ impl Machine {
 				if (k_sh(c)) {
 					let v := c.snd
 					if (k_sh(v)) { deliver_as(v.snd, stack) }
-					else if (k_sh(b)) { machine_run(v, b.snd, stack) }
-					else { machine_run(b, x, cons(fr_res(v), stack)) }
+					else if (k_sh(b)) { Machine.run(v, b.snd, stack) }
+					else { Machine.run(b, x, cons(MFrame.Res(v), stack)) }
 				}
-				else { machine_run(c, x, cons(fr_s(b, x), stack)) }
+				else { Machine.run(c, x, cons(MFrame.S(b, x), stack)) }
 			Fork(al, ar) =>
 				match x {
 					Leaf => deliver_as(al, stack)
-					Stem(xc) => machine_run(ar, xc, stack)
-					Fork(xl, xr) => machine_run(b, xl, cons(fr_to(xr), stack))
+					Stem(xc) => Machine.run(ar, xc, stack)
+					Fork(xl, xr) => Machine.run(b, xl, cons(MFrame.To(xr), stack))
 				}
 		}
 	}
@@ -93,23 +124,4 @@ impl Machine {
 
 	rec advance : Machine -> Nat -> Machine := {m, steps} =>
 		if (is_zero(steps)) { m } else if (m.is_done) { m } else { Machine.advance(step_as(m), nat_pred(steps)) }
-
-	// Constructors & accessors
-	start : Tree -> Tree -> Machine := m_start
-	is_finished : Machine -> Bool := m_finished
-	unwrap_result : Machine -> Tree := m_result
-	result : Machine -> Option(Tree) := {m} => if (m.is_done) { Some(m_result(m)) } else { None }
-	done : Tree -> Machine := machine_done
-	run : Tree -> Tree -> List(MFrame) -> Machine := machine_run
-	held : Tree -> Tree -> List(MFrame) -> Machine := machine_held
-	is_held : Machine -> Bool := m_held
-	fn : RunMachine -> Tree := m_fn
-	arg : RunMachine -> Tree := m_arg
-	stack : RunMachine -> List(MFrame) := m_stack
-}
-
-impl MFrame {
-	to : Tree -> MFrame := fr_to
-	res : Tree -> MFrame := fr_res
-	s : Tree -> Tree -> MFrame := fr_s
 }

@@ -12,7 +12,7 @@ open use raw "../../core/claim.disp" {}
 a_leaf := "Leaf"
 a_stem := {c} => pair("Stem", c)
 a_fork := {l, r} => pair("Fork", pair(l, r))
-alts_of := {g, name} => {
+alts_of := {g : List(Tree), name} => {
 	let hit := g.filter({r} => r.fst == name)
 	if (hit.is_nil) { [] } else { hit.head.snd }
 }
@@ -24,8 +24,8 @@ rec is_in : {g : Tree, name : Tree, x : Tree} -> Bool :=>
 			let (al, ar) := alt.snd
 			if (is_fork(x)) { is_in(g, al, x.fst) && is_in(g, ar, x.snd) } else { false }
 		})
-find_stem := {alts} => alts.filter({a} => a != a_leaf && a.fst == "Stem")
-find_fork := {alts} => alts.filter({a} => a != a_leaf && a.fst == "Fork")
+find_stem := {alts : List(Tree)} => alts.filter({a} => a != a_leaf && a.fst == "Stem")
+find_fork := {alts : List(Tree)} => alts.filter({a} => a != a_leaf && a.fst == "Fork")
 
 rec inhabit : {g : Tree, name : Tree, seen : List(Tree)} -> Tree :=>
 	if (seen.member(name)) { "Empty" }
@@ -92,7 +92,7 @@ rec counter : {g : Tree, a : Tree, b : Tree, seen : List(Tree)} -> Tree :=> {
 }
 included : {g : Tree, a : Tree, b : Tree} -> Tree :=> {
 	let w := counter(g, a, b, [])
-	if (w == "None") { "Proved" } else { refuted(w) }
+	if (w == "None") { "Proved" } else { Verdict.refuted(w) }
 }
 
 gram := [
@@ -113,8 +113,8 @@ test included(gram, "Unit", "Bool") = "Proved"
 test included(gram, "Unit", "Nat") = "Proved"
 test included(gram, "Nat", "Tree") = "Proved"
 test included(gram, "Never", "Unit") = "Proved"
-test included(gram, "Bool", "Nat") = refuted(t(t))
-test included(gram, "Nat", "Bool") = refuted(pair(t, t))
+test included(gram, "Bool", "Nat") = Verdict.refuted(t(t))
+test included(gram, "Nat", "Bool") = Verdict.refuted(pair(t, t))
 // Tree grammar predicates work directly inside `lib/kernel/` formers via Goal 4 fallback!
 test accepts(Fn(GAt("Unit"), GAt("Nat")), {x} => x) = true
 test accepts(Fn(GAt("Bool"), GAt("Nat")), {x} => x) = false
@@ -130,13 +130,13 @@ d_for_nat := {a} => d_forall({x} => if (NatP(x)) { a(x) } else { d_atom(true) })
 has_double := d_for_nat({x} => d_exists({y} => d_atom(y == x.add(x))))
 doubler := {x} => pair(x.add(x), t)
 at_tree := {x} => pair(x, t)
-test honest(TMod.Trees.as_items.s_map(at_tree), has_double, doubler, 40) = "Open"
-test honest(TMod.Trees.as_items.s_map(at_tree), has_double, {x} => pair(x, t), 60) = refuted(at_tree(1))
+test Claim.honest(Items.map(Stream.as_items(TMod.Trees), at_tree), has_double, doubler, 40) = "Open"
+test Claim.honest(Items.map(Stream.as_items(TMod.Trees), at_tree), has_double, {x} => pair(x, t), 60) = Verdict.refuted(at_tree(1))
 test d_and(d_atom(true), d_atom(false), pair(t, t), pair(t, t)) = false
 test d_or(d_atom(true), d_atom(false), pair(true, t), pair(t, t)) = true
 
 // Kreisel's no-counterexample interpretation of halting excluded middle
-stopped := {p, n} => m_finished(m_advance(m_start(p, t), n))
+stopped := {p, n} => Machine.is_done(Machine.advance(Machine.start(p, t), n))
 no_counterexample := {w, c} => {
 	let p := c.fst
 	let f := c.snd
@@ -152,8 +152,8 @@ rec spin_t : {x : Tree} -> Tree :=> spin_t(x)
 strategies := [{_a} => 0, {_a} => 50, {a} => if (a.fst) { 0 } else { 200 }]
 programs := [{x} => x, succ, spin_t, {x} => pair(x, x)]
 grid := programs.cross(strategies, pair)
-test over(no_counterexample, ask_first, grid) = "Proved"
-test over(no_counterexample, never_asks, grid).is_refuted = true
+test Claim.over(no_counterexample, ask_first, grid) = "Proved"
+test Verdict.is_refuted(Claim.over(no_counterexample, never_asks, grid)) = true
 
 // ================================================================ 3. Classical Logic / Peirce's Law via CPS (`classical.test.disp`)
 // Double-negation CPS translation embeds classical `call/cc` directly into `lib/kernel/`'s pure polymorphic types!
