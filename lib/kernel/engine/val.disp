@@ -27,7 +27,7 @@ found : {x : Tree} -> Tree :=> pair("Found", x)
 nothing := "Nothing"
 is_found : Tree -> Bool := {o} => o != nothing
 
-and_then :: {r : Tree, next : Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
+and_then : {r : Tree, next : Tree -> Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
 rec each :: {xs : List(Tree), fuel : Nat, f : Tree} -> Tree :=>
 	if (xs.is_nil) { done(fuel) } else { and_then(f(xs.head, fuel), {f2} => each(xs.tail, f2, f)) }
 rec first_found : {xs : List(Tree), try : Tree -> Tree} -> Tree :=>
@@ -190,7 +190,7 @@ rec v_occurs : {u : Tree, v : Tree} -> Bool :=>
 	else { false }
 
 /// Count live unconsumed occurrences of handle `needle` in `v : Val` (O(1) on `Conc`)
-rec count_occ_go :: {needle : Tree, v : Tree} -> Nat :=>
+rec count_occ_go : {needle : Tree, v : Tree} -> Nat :=>
 	if (is_conc(v)) { 0 }
 	else if (v == needle) { 1 }
 	else if (is_v_stem(v)) { count_occ_go(needle, v.snd) }
@@ -205,7 +205,7 @@ rec count_occ_go :: {needle : Tree, v : Tree} -> Nat :=>
 
 // ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
 /// Strict concrete subtree check in `Val`: descends ONLY through real stem/fork constructors, never into `Sym`
-rec raw_is_subterm :: {needle : Tree, hay : Tree} -> Bool :=>
+rec raw_is_subterm : {needle : Tree, hay : Tree} -> Bool :=>
 	if (needle == hay) { true }
 	else if (is_leaf(hay)) { false }
 	else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
