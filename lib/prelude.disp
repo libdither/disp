@@ -136,17 +136,20 @@ raw {
 			a)
 
 	// nat_le(a, b): true if natural number a <= b (zero <= anything; succ steps both sides).
+	// lint-allow(prefer-impl-namespace)
 	rec nat_le : Nat -> Nat -> Bool := {a, b} =>
 		if (is_leaf(a)) { true }
 		else if (is_fork(a) && is_fork(b)) { nat_le(a.snd, b.snd) }
 		else { false }
 
+	// lint-allow(prefer-impl-namespace)
 	nat_lt : Nat -> Nat -> Bool := {a, b} => nat_le(t(t, a), b)
 
 	// Nat data constructors (also used by parser for numeric literals)
 	zero : Nat := t
 	succ : Nat -> Nat := {n} => t(t, n)
 	// nat_pred reads succ's payload (succ n = t t n); the predecessor of zero is zero.
+	// lint-allow(prefer-impl-namespace)
 	nat_pred : Nat -> Nat := {n} => n.snd
 
 	// Nat shape predicates, named for intent: zero = leaf, succ n = fork. Aliases of

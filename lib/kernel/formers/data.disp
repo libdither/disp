@@ -10,7 +10,7 @@ raw {
 	open use raw "../engine.disp"
 	open use raw "core.disp"
 
-	let eff_bind := chk_bind
+	let eff_bind := Chk.bind
 
 	// ================================================================ 4. Inductive Containers & Algebraic Data Types
 
@@ -56,12 +56,12 @@ raw {
 					}
 					else {
 						({
-							isl <- chk_eval(Val.conc(is_leaf), xs)
-							if (isl == Val.true) { chk_pure(xs) }
+							isl <- Chk.eval(Val.conc(is_leaf), xs)
+							if (isl == Val.true) { Chk.pure(xs) }
 							else {
-								(hd, tl) <- chk_split_fork(xs)
-								_        <- chk_val(elem_v, hd)
-								chk_val(L_v, tl)
+								(hd, tl) <- Chk.split_fork(xs)
+								_        <- Chk.val(elem_v, hd)
+								Chk.val(L_v, tl)
 							}
 						})(E, fuel, next, k)
 					}
@@ -102,19 +102,19 @@ raw {
 			else { adt_has_fields(rest) }
 		}
 	let rec adt_check_fields := {tys_v, payload} =>
-		if (Val.is_leaf(tys_v)) { chk_val(Val.conc(UnitT), payload) }
+		if (Val.is_leaf(tys_v)) { Chk.val(Val.conc(UnitT), payload) }
 		else {
 			let (T1, rest) := unpack_v2(tys_v)
-			if (Val.is_leaf(rest)) { chk_val(T1, payload) }
+			if (Val.is_leaf(rest)) { Chk.val(T1, payload) }
 			else {
-				(hd, tl) <- chk_split_fork(payload)
-				_        <- chk_val(T1, hd)
+				(hd, tl) <- Chk.split_fork(payload)
+				_        <- Chk.val(T1, hd)
 				adt_check_fields(rest, tl)
 			}
 		}
 	let rec adt_match_ctor := {cs_v, tag, payload} => {
-		E <- chk_get_ev
-		if (Val.is_leaf(cs_v)) { chk_fail(pair("Fault", pair("Unknown constructor", Val.to_raw(E.kit.deep_res(E, tag))))) }
+		E <- Chk.get_ev
+		if (Val.is_leaf(cs_v)) { Chk.fail(pair("Fault", pair("Unknown constructor", Val.to_raw(E.kit.deep_res(E, tag))))) }
 		else {
 			let (c_tag, c_fields) := unpack_v2(Val.left(cs_v))
 			if (E.eq(E, tag, c_tag) == "True") { adt_check_fields(c_fields, payload) }
@@ -177,11 +177,11 @@ raw {
 		if (mode == "chk") {
 			{E_in, fuel, next, v, k} => {
 				let E := Eval.set_rec(E_in, "None")
-				chk_if_tagged(pair("ADT", ctors_fn_v), v, {
-					(tag, payload) <- chk_split_fork(v)
+				Chk.if_tagged(pair("ADT", ctors_fn_v), v, {
+					(tag, payload) <- Chk.split_fork(v)
 					cs_v           <- get_ctors
 					_              <- adt_match_ctor(cs_v, tag, payload)
-					chk_pure(v)
+					Chk.pure(v)
 				})(E, fuel, next, k)
 			}
 		}
@@ -233,14 +233,14 @@ raw {
 	/// Intro: O(1) tag hit on assumed handles/tails, else split and check each field type in order.
 	/// Elim: lazy one-level projection on triage — untouched tail slots stay opaque and tagged `Record(rest)`.
 	let rec record_check_fields := {fields_v, p} =>
-		if (Val.is_leaf(fields_v)) { chk_val(Val.conc(UnitT), p) }
+		if (Val.is_leaf(fields_v)) { Chk.val(Val.conc(UnitT), p) }
 		else {
 			let (T1, rest) := unpack_v2(fields_v)
-			if (Val.is_leaf(rest)) { chk_val(T1, p) }
+			if (Val.is_leaf(rest)) { Chk.val(T1, p) }
 			else {
-				chk_if_tagged(pair("Record", fields_v), p, {
-					(hd, tl) <- chk_split_fork(p)
-					_        <- chk_val(T1, hd)
+				Chk.if_tagged(pair("Record", fields_v), p, {
+					(hd, tl) <- Chk.split_fork(p)
+					_        <- Chk.val(T1, hd)
 					record_check_fields(rest, tl)
 				})
 			}
@@ -264,8 +264,8 @@ raw {
 					else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 			}
 		}
-	let record_chk := chk_from({fields_v, p} => {
-		_ <- chk_upd_ev({E} => Eval.set_rec(E, "None"))
+	let record_chk := Chk.from({fields_v, p} => {
+		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
 		record_check_fields(fields_v, p)
 	})
 	let record_asm := define_asm(

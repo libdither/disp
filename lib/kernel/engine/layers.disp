@@ -287,11 +287,14 @@ raw {
 	/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
 	/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.
 	as_apply := {x, p} => p.snd(x)
-	v_as_apply := Val.conc(as_apply)
 	as : {T : Tree, f : Tree} -> Tree :=> t(t(as_apply), t(t, pair(T, f)))
 
 	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W` in the current evaluator before `as(T, f)`.
 	as_w_apply := {x, p} => { let (_, _, f) := p; f(x) }
-	v_as_w_apply := Val.conc(as_w_apply)
 	as_in_world : {W : Tree, T : Tree, f : Tree} -> Tree :=> t(t(as_w_apply), t(t, pair(W, pair(T, f))))
+
+	impl Val {
+		as_apply := Val.conc(as_apply)
+		as_w_apply := Val.conc(as_w_apply)
+	}
 }

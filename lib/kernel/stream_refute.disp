@@ -39,30 +39,34 @@ raw {
 		if (dom.is_nil) { [[]] }
 		else { cod.cross(table_assignments(dom.tail, cod), {y, rest} => cons(pair(dom.head, y), rest)) }
 
-	/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
-	finite_t : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
-	is_finite_desc : Tree -> Bool := {F} => is_fork(F) && F.fst == "Finite"
-	finite_members_of : {F : FiniteDesc} -> List(Tree) :=> { let (_, members, _) := F; members }
-	finite_type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
+	impl FiniteDesc {
+		/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
+		new : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
+		is_desc : Tree -> Bool := {F} => is_fork(F) && F.fst == "Finite"
+		members : {F : FiniteDesc} -> List(Tree) :=> { let (_, ms, _) := F; ms }
+		type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
 
-	/// Finite Cartesian product `finite_prod(F1, F2)` (uses raw `List.cross`)
-	finite_prod :: {F1 : FiniteDesc, F2 : FiniteDesc} -> FiniteDesc :=>
-		finite_t(finite_members_of(F1).cross(finite_members_of(F2), pair))
+		/// Finite Cartesian product `FiniteDesc.prod(F1, F2)` (uses raw `List.cross`)
+		prod :: {F1 : FiniteDesc, F2 : FiniteDesc} -> FiniteDesc :=>
+			FiniteDesc.new(FiniteDesc.members(F1).cross(FiniteDesc.members(F2), pair))
 
-	/// Finite higher-order function space `finite_fn(F_dom, F_cod)` (enumerates all lookup tables via raw `List.map`)
-	finite_fn :: {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
-		let dom_ms := finite_members_of(F_dom)
-		let cod_ms := finite_members_of(F_cod)
-		let tables := table_assignments(dom_ms, cod_ms).map(table_fn)
-		pair("Finite", pair(tables, fn_t(finite_type_of(F_dom), finite_type_of(F_cod))))
+		/// Finite higher-order function space `FiniteDesc.fn(F_dom, F_cod)` (enumerates all lookup tables via raw `List.map`)
+		fn :: {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
+			let dom_ms := FiniteDesc.members(F_dom)
+			let cod_ms := FiniteDesc.members(F_cod)
+			let tables := table_assignments(dom_ms, cod_ms).map(table_fn)
+			pair("Finite", pair(tables, fn_t(FiniteDesc.type_of(F_dom), FiniteDesc.type_of(F_cod))))
+		}
 	}
 
-	/// Derive exact finite members for a non-recursive predicate `pred` via `derive_cases` (meta-evaluates `pred`)
-	derive_finite :: {pred : Tree} -> Tree :=> {
-		let cs := derive_cases(Val.conc(pred))
-		if (not(is_found(cs))) { nothing }
-		else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
-		else { found(cs.snd.map({c} => Val.conc_val(c.fst))) }
+	impl Derive {
+		/// Derive exact finite members for a non-recursive predicate `pred` via `Derive.cases` (meta-evaluates `pred`)
+		finite :: {pred : Tree} -> Tree :=> {
+			let cs := Derive.cases(Val.conc(pred))
+			if (not(is_found(cs))) { nothing }
+			else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
+			else { found(cs.snd.map({c} => Val.conc_val(c.fst))) }
+		}
 	}
 
 	// ---------------------------------------------------------------- honest stream-backed refutation
@@ -93,14 +97,14 @@ raw {
 
 	/// Honest verdict for a function over a finite domain (`"Proved"` | `Verdict.refuted(c)` | `"Open"` / `Verdict.open_on(r)`)
 	refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
-		let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
-		let cod := if (is_finite_desc(cod_T)) { finite_type_of(cod_T) } else { cod_T }
+		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
+		let cod := if (FiniteDesc.is_desc(cod_T)) { FiniteDesc.type_of(cod_T) } else { cod_T }
 		Items.verdict(refute_fn_items(dom_ms, cod, f, steps))
 	}
 
 	/// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
 	eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
-		let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
+		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
 		let s := Items.new({xs} =>
 			if (xs.is_nil) { Step.Finished(Ending.exhausted) }
 			else {

@@ -57,8 +57,8 @@ test (strip_as(K.accepts) == accepts) = true
 test (strip_as(K.check_all) == check_all) = true
 
 let SR := use "../stream_refute.disp"
-test (strip_as(SR.finite_t) == finite_t) = true
-test (strip_as(SR.finite_fn) == finite_fn) = true
+test (strip_as({ open SR; FiniteDesc.new }) == FiniteDesc.new) = true
+test (strip_as({ open SR; FiniteDesc.fn }) == FiniteDesc.fn) = true
 test (strip_as(SR.refute_stream) == refute_stream) = true
 
 // ---------------------------------------------------------------- 5. Unified stdlib self-check (`use` vs `use raw` via `strip_as`)

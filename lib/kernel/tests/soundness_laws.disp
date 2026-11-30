@@ -139,35 +139,39 @@ certified_as_apply : SoundCutComb := pair(as_apply, pair({_x} => t, pair({_x} =>
 
 // ================================================================ 7. Verified covering certificates (mirrors Lean/Rocq `CoverCert`)
 // Compact numeric tags (0=Leaf/Keep, 1=Stem/Prune, 2=Fork/Split, 3=Hole) keep symbolic checking shallow and fast.
-pat_leaf : Tree := 0
-pat_stem : {c : Tree} -> Tree :=> pair(1, c)
-pat_fork : {l : Tree, r : Tree} -> Tree :=> pair(2, pair(l, r))
-pat_hole : {u : Nat} -> Tree :=> pair(3, u)
+impl Pat {
+	leaf : Tree := 0
+	stem : {c : Tree} -> Tree :=> pair(1, c)
+	fork : {l : Tree, r : Tree} -> Tree :=> pair(2, pair(l, r))
+	hole : {u : Nat} -> Tree :=> pair(3, u)
 
-rec pat_occurs : {u : Nat, p : Tree} -> Bool :=>
-	if (is_fork(p)) {
-		let tag := p.fst
-		if (tag == 3) { p.snd == u }
-		else if (tag == 1) { pat_occurs(u, p.snd) }
-		else if (tag == 2) { let (l, r) := p.snd; pat_occurs(u, l) || pat_occurs(u, r) }
+	rec occurs : {u : Nat, p : Tree} -> Bool :=>
+		if (is_fork(p)) {
+			let tag := p.fst
+			if (tag == 3) { p.snd == u }
+			else if (tag == 1) { Pat.occurs(u, p.snd) }
+			else if (tag == 2) { let (l, r) := p.snd; Pat.occurs(u, l) || Pat.occurs(u, r) }
+			else { false }
+		}
 		else { false }
-	}
-	else { false }
 
-rec subst_pat : {u : Nat, rep : Tree, p : Tree} -> Tree :=>
-	if (is_fork(p)) {
-		let tag := p.fst
-		if (tag == 3) { if (p.snd == u) { rep } else { p } }
-		else if (tag == 1) { pat_stem(subst_pat(u, rep, p.snd)) }
-		else if (tag == 2) { let (l, r) := p.snd; pat_fork(subst_pat(u, rep, l), subst_pat(u, rep, r)) }
+	rec subst : {u : Nat, rep : Tree, p : Tree} -> Tree :=>
+		if (is_fork(p)) {
+			let tag := p.fst
+			if (tag == 3) { if (p.snd == u) { rep } else { p } }
+			else if (tag == 1) { Pat.stem(Pat.subst(u, rep, p.snd)) }
+			else if (tag == 2) { let (l, r) := p.snd; Pat.fork(Pat.subst(u, rep, l), Pat.subst(u, rep, r)) }
+			else { p }
+		}
 		else { p }
-	}
-	else { p }
+}
 
-cc_keep : Tree := t
-cc_prune : Tree := t(t)
-cc_split : {u : Nat, us : Nat, ul : Nat, ur : Nat, cl : Tree, cs : Tree, cf : Tree} -> Tree :=>
-	pair(pair(u, pair(us, pair(ul, ur))), pair(cl, pair(cs, cf)))
+impl CoverCert {
+	keep : Tree := t
+	prune : Tree := t(t)
+	split : {u : Nat, us : Nat, ul : Nat, ur : Nat, cl : Tree, cs : Tree, cf : Tree} -> Tree :=>
+		pair(pair(u, pair(us, pair(ul, ur))), pair(cl, pair(cs, cf)))
+}
 
 let rec check_cover_tree := {cert, pat} =>
 	if (is_leaf(cert)) { true }
@@ -176,27 +180,27 @@ let rec check_cover_tree := {cert, pat} =>
 		let (ids, kids) := cert
 		let (u, us, ul, ur) := ids
 		let (cl, cs, cf) := kids
-		let fresh := not(pat_occurs(us, pat)) && not(pat_occurs(ul, pat)) && not(pat_occurs(ur, pat)) && ul != ur
+		let fresh := not(Pat.occurs(us, pat)) && not(Pat.occurs(ul, pat)) && not(Pat.occurs(ur, pat)) && ul != ur
 		if (not(fresh)) { false }
 		else {
-			check_cover_tree(cl, subst_pat(u, pat_leaf, pat)) &&
-			check_cover_tree(cs, subst_pat(u, pat_stem(pat_hole(us)), pat)) &&
-			check_cover_tree(cf, subst_pat(u, pat_fork(pat_hole(ul), pat_hole(ur)), pat))
+			check_cover_tree(cl, Pat.subst(u, Pat.leaf, pat)) &&
+			check_cover_tree(cs, Pat.subst(u, Pat.stem(Pat.hole(us)), pat)) &&
+			check_cover_tree(cf, Pat.subst(u, Pat.fork(Pat.hole(ul), Pat.hole(ur)), pat))
 		}
 	}
 
-ValidCoverTree : Type := Sigma(Tree, {cert} => Eq(check_cover_tree(cert, pat_hole(0)), true))
+ValidCoverTree : Type := Sigma(Tree, {cert} => Eq(check_cover_tree(cert, Pat.hole(0)), true))
 
-unit_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_prune, cc_prune), t)
+unit_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.prune), t)
 unit_prune_stem : {c : Tree} -> Eq(is_leaf(t(c)), false) := {_c} => t
 unit_prune_fork : {l : Tree} -> {r : Tree} -> Eq(is_leaf(pair(l, r)), false) := {_l, _r} => t
 
-bool_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_split(1, 4, 5, 6, cc_keep, cc_prune, cc_prune), cc_prune), t)
+bool_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.split(1, 4, 5, 6, CoverCert.keep, CoverCert.prune, CoverCert.prune), CoverCert.prune), t)
 bool_prune_stem_stem : {c : Tree} -> Eq(BoolP(t(t(c))), false) := {_c} => t
 bool_prune_stem_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(t(pair(l, r))), false) := {_l, _r} => t
 bool_prune_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(pair(l, r)), false) := {_l, _r} => t
 
-nat_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_prune, cc_split(2, 4, 5, 6, cc_keep, cc_prune, cc_prune)), t)
+nat_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.split(2, 4, 5, 6, CoverCert.keep, CoverCert.prune, CoverCert.prune)), t)
 nat_prune_stem : {c : Tree} -> Eq(NatP(t(c)), false) := {_c} => t
 nat_prune_fork_stem : {c : Tree} -> {r : Tree} -> Eq(NatP(pair(t(c), r)), false) := {_c, _r} => t
 nat_prune_fork_fork : {a : Tree} -> {b : Tree} -> {r : Tree} -> Eq(NatP(pair(pair(a, b), r)), false) := {_a, _b, _r} => t

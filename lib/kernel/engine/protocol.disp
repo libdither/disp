@@ -100,7 +100,7 @@ raw {
 			fresh := mk_fresh,
 			quantify := quant_fn(unwrap),
 			is_conc := Val.is_conc,
-			cases := derive_for,
+			cases := Derive.for,
 			count_occ := count_occ_go,
 			as_type := unwrap,
 			mk_type := mk_type_val_with(d_stem),
@@ -183,35 +183,37 @@ raw {
 		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
 
 	// ---------------------------------------------------------------- CheckM effect (`(E, fuel, next, k) -> Res`)
-	/// CPS/Codensity checking effect powering `<-` (`eff_bind := chk_bind`) in type formers.
-	chk_pure : {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
-	chk_bind : {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
-	chk_fail : {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
-	chk_fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v)))
-	chk_guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { chk_pure(t) } else { chk_fail(err) }
-	chk_get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
-	chk_put_ev : {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
-	chk_upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
-	chk_bump_next : Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
-	chk_eval : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, Machine.start(f, x), k)
-	chk_run_ev : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => Eval.run(E, fuel, next, Machine.start(f, x), k)
-	chk_val :: {T_v : Tree, v : Tree} -> Tree :=> {E, fuel, next, k} => check_of_v(T_v)(E, fuel, next, v, k)
-	chk_quant : {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
-		E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
-	chk_from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
-	chk_if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
-		if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
-	chk_apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
-		if (Val.is_conc(fam_v) && Val.is_conc(arg_v)) { k(E, fuel, next, Val.conc(Val.conc_val(fam_v)(Val.conc_val(arg_v)))) }
-		else { E.kit.run(E, fuel, next, Machine.start(fam_v, arg_v), k) }
-	chk_split_fork : {v : Tree} -> Tree :=> {E, fuel, next, k} =>
-		E.kit.run(E, fuel, next, Machine.start(Val.conc(is_fork), v), {E0, fl0, nx0, isf} =>
-			if (isf == Val.true) {
-				E0.kit.run(E0, fl0, nx0, Machine.start(Val.conc(pair_fst), v), {E1, fl1, nx1, hd} =>
-					E1.kit.run(E1, fl1, nx1, Machine.start(Val.conc(pair_snd), v), {E2, fl2, nx2, tl} =>
-						k(E2, fl2, nx2, pair(hd, tl))))
-			}
-			else { pair("Fault", Val.to_raw(E0.kit.deep_res(E0, v))) })
+	/// CPS/Codensity checking effect powering `<-` (`eff_bind := Chk.bind`) in type formers.
+	impl Chk {
+		pure : {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
+		bind : {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
+		fail : {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
+		fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v)))
+		guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { Chk.pure(t) } else { Chk.fail(err) }
+		get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
+		put_ev : {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
+		upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
+		bump_next : Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
+		eval : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, Machine.start(f, x), k)
+		run_ev : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => Eval.run(E, fuel, next, Machine.start(f, x), k)
+		val :: {T_v : Tree, v : Tree} -> Tree :=> {E, fuel, next, k} => check_of_v(T_v)(E, fuel, next, v, k)
+		quant : {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+			E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
+		from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
+		if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+			if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
+		apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
+			if (Val.is_conc(fam_v) && Val.is_conc(arg_v)) { k(E, fuel, next, Val.conc(Val.conc_val(fam_v)(Val.conc_val(arg_v)))) }
+			else { E.kit.run(E, fuel, next, Machine.start(fam_v, arg_v), k) }
+		split_fork : {v : Tree} -> Tree :=> {E, fuel, next, k} =>
+			E.kit.run(E, fuel, next, Machine.start(Val.conc(is_fork), v), {E0, fl0, nx0, isf} =>
+				if (isf == Val.true) {
+					E0.kit.run(E0, fl0, nx0, Machine.start(Val.conc(pair_fst), v), {E1, fl1, nx1, hd} =>
+						E1.kit.run(E1, fl1, nx1, Machine.start(Val.conc(pair_snd), v), {E2, fl2, nx2, tl} =>
+							k(E2, fl2, nx2, pair(hd, tl))))
+				}
+				else { pair("Fault", Val.to_raw(E0.kit.deep_res(E0, v))) })
+	}
 
 	/// Native Rust fast-path for purely concrete top-level calls in `refute_kit`;
 	/// falls back to `run_ev` only if an uncapped call embedding `drive_type` exceeds `Machine.advance` fuel.
@@ -268,7 +270,7 @@ raw {
 		fresh := mk_fresh,
 		quantify := refute_quantify(16, as_type_v),
 		is_conc := {_v} => true,
-		cases := derive_for,
+		cases := Derive.for,
 		count_occ := {_n, _v} => 0,
 		as_type := as_type_v,
 		mk_type := mk_type_val_with(drive_stem),

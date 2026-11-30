@@ -59,5 +59,5 @@ test (strip_as(EB.mk_base_s_step) == mk_base_s_step) = true
 
 let EP := use "../engine/protocol.disp"
 test (strip_as(EP.E_check_base) == E_check_base) = true
-test (strip_as(EP.chk_bind) == chk_bind) = true
+test (strip_as({ open EP; Chk.bind }) == Chk.bind) = true
 test (strip_as(EP.is_type_v) == is_type_v) = true

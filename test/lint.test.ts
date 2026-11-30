@@ -172,6 +172,15 @@ describe("Disp linter rules", () => {
     expect(rules(fileWide, "prefer-neq")).toEqual([])
     expect(rules(fileWide, "prefer-rec")).toEqual([])
   })
+
+  it("prefer-impl-namespace flags type-prefixed top-level functions and allows impl blocks, let locals, and theorems", () => {
+    expect(rules("wt_add := {a, b} => a\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
+    expect(rules("u64_add := {a, b} => a\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
+    expect(rules("Score : Type := Nat\nscore_ok := {x} => x\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
+    expect(rules("impl WTFunc {\n\tadd := {a, b} => a\n}\n", "prefer-impl-namespace")).toEqual([])
+    expect(rules("let wt_helper := {x} => x\n", "prefer-impl-namespace")).toEqual([])
+    expect(rules("m_step_done : {v : Tree} -> Eq(v, v) := {_v} => t\n", "prefer-impl-namespace")).toEqual([])
+  })
 })
 
 describe("Repo-wide Disp strict lint (lib/, examples/, bench/)", () => {
