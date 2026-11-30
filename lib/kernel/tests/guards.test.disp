@@ -42,3 +42,28 @@ open use "verified_opt.opt.disp"
 test rev = Opt.rev
 test dbl = Opt.dbl
 test add_nat = Opt.add_nat
+
+// ---- 5. Observational `path_guard` & representation-changing `iso_guard` / `iso_guard_2`
+guard(path_guard(Bool -> Bool)) p_not : Bool -> Bool := {b} => not(not(not(b)))
+p_not := { new := not; proof := t }
+test p_not(true) = false
+test p_not(false) = true
+
+let Bit01 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+let bool_bit_equiv := pair(
+	{b} => if (b) { 1 } else { 0 },
+	pair({n} => not(is_zero(n)), pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) iso_not : Bool -> Bool := not
+iso_not := { new := {n} => if (is_zero(n)) { 1 } else { 0 }; proof := t }
+test iso_not(true) = false
+test iso_not(false) = true
+
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) iso_and : Bool -> Bool -> Bool := {a, b} => a && b
+iso_and := { new := {a, b} => if (is_zero(a)) { 0 } else { b }; proof := t }
+test iso_and(true, true) = true
+test iso_and(true, false) = false
+test iso_and(false, true) = false
