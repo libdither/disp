@@ -23,6 +23,11 @@ import type { Expr } from "../parse.js"
 // Parsed-module cache keyed by (frontend name, absolute path). File content is
 // immutable per process, so each frontend parses a given file at most once.
 const parsedModuleCache = new Map<string, FrontendModule<any>>()
+// Remember the session's `as_apply` combinator once seen, so raw <-> checked
+// reconciliation in pure barrel modules (which don't open `surface.disp`) can
+// still strip inline `as(T, e)` cuts.
+const sessionAsApply = new WeakMap<Session<Tree>, Tree>()
+const sessionStripAsMemo = new WeakMap<Session<Tree>, Map<Tree, Map<Tree, Tree>>>()
 function parseModuleFile(abs: string, fe: Frontend<any>): FrontendModule<any> {
   const key = `${fe.name}\0${abs}`
   let mod = parsedModuleCache.get(key)
@@ -275,6 +280,28 @@ function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
   return out
 }
 
+// Extract static field-type Expr hints from `rfield("name", TypeExpr)` subexpressions
+// inside an `export` call AST, so `record_def` calls get dot-dispatch type propagation
+// (e.g. `E.kit.val.conc`) without duplicating type names as strings.
+function extractRecordFieldAstHints(root: Expr): Map<string, Expr> {
+  const out = new Map<string, Expr>()
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return
+    if (Array.isArray(node)) { for (const x of node) visit(x); return }
+    const e = node as Expr
+    if (
+      e.tag === "app" && e.f.tag === "app"
+      && e.f.f.tag === "var" && e.f.f.name === "rfield"
+      && e.f.x.tag === "str" && e.x.tag !== "str"
+    ) {
+      out.set(e.f.x.value, e.x)
+    }
+    for (const v of Object.values(node)) if (v && typeof v === "object") visit(v)
+  }
+  visit(root)
+  return out
+}
+
 // The disp definitions a backend may answer for natively: tree_eq (lib/prelude.disp)
 // and Machine.advance / m_advance (lib/core/machine.disp). Mapped to backend hook names.
 const NATIVE_ALIASES: Record<string, string> = {
@@ -387,7 +414,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     }
     return undefined
   }
-  const define = (name: string, entry: ScopeEntry) => stack[stack.length - 1].set(name, entry)
+  const define = (name: string, entry: ScopeEntry) => {
+    if (name === "as_apply" && entry.tree) sessionAsApply.set(elab.cs, entry.tree)
+    stack[stack.length - 1].set(name, entry)
+  }
   const makeEnv = (sinks?: CompileSinks): FrontendEnv => ({ lookup: lookupEntry, resolveUse, sinks })
   const compileExpr = (e: unknown, sinks?: CompileSinks): Tree =>
     coreToTree(curFrontend.lowerExpr(e, makeEnv(sinks)))
@@ -946,6 +976,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   // and reported via recordItem so --stats-detail sees them.
   function makeSinks(target: Decl[], raw?: boolean): CompileSinks {
     return {
+      raw,
       recordTest(lhs, rhs) {
         compiledTestIndex++
         target.push({ kind: "Test", lhs, rhs })
@@ -1132,54 +1163,83 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           // memo, and rule (4) runs the incumbent's guard right here. An import still
           // cannot silently shadow anything: unguarded conflicts stay hard errors.
           const stripAsNode = (t: Tree): Tree => {
-            const asApply = lookupEntry("as_apply")?.tree
+            const asApply = lookupEntry("as_apply")?.tree ?? sessionAsApply.get(elab.cs)
             if (!asApply || !elab.cs.classify) return t
             const asHead = elab.cs.stem(asApply)
-            const memo = new Map<Tree, Tree>()
-            const strip = (node: Tree): Tree => {
-              const hit = memo.get(node)
-              if (hit !== undefined) return hit
-              const c = elab.cs.classify!(node)
-              let res: Tree = node
-              if (c.tag === "stem") {
-                const sc = strip(c.child)
-                res = elab.cs.equal!(sc, c.child) ? node : elab.cs.stem(sc)
-              } else if (c.tag === "fork") {
-                if (elab.cs.equal!(c.left, asHead)) {
-                  const rc = elab.cs.classify!(c.right)
-                  if (rc.tag === "fork" && elab.cs.classify!(rc.left).tag === "leaf") {
-                    const pc = elab.cs.classify!(rc.right)
-                    if (pc.tag === "fork") {
-                      res = strip(pc.right)
-                      memo.set(node, res)
-                      return res
+            let byHead = sessionStripAsMemo.get(elab.cs)
+            if (!byHead) { byHead = new Map(); sessionStripAsMemo.set(elab.cs, byHead) }
+            let memo = byHead.get(asHead)
+            if (!memo) { memo = new Map(); byHead.set(asHead, memo) }
+            const hit0 = memo.get(t)
+            if (hit0 !== undefined) return hit0
+            type Frame =
+              | { node: Tree; tag: "visit" }
+              | { node: Tree; tag: "stem"; child: Tree }
+              | { node: Tree; tag: "fork"; left: Tree; right: Tree }
+              | { node: Tree; tag: "as"; inner: Tree }
+            const work: Frame[] = [{ node: t, tag: "visit" }]
+            while (work.length > 0) {
+              const f = work.pop()!
+              if (f.tag === "visit") {
+                if (memo.has(f.node)) continue
+                const c = elab.cs.classify!(f.node)
+                if (c.tag === "leaf") {
+                  memo.set(f.node, f.node)
+                } else if (c.tag === "stem") {
+                  work.push({ node: f.node, tag: "stem", child: c.child })
+                  if (!memo.has(c.child)) work.push({ node: c.child, tag: "visit" })
+                } else {
+                  if (elab.cs.equal!(c.left, asHead)) {
+                    const rc = elab.cs.classify!(c.right)
+                    if (rc.tag === "fork" && elab.cs.classify!(rc.left).tag === "leaf") {
+                      const pc = elab.cs.classify!(rc.right)
+                      if (pc.tag === "fork") {
+                        work.push({ node: f.node, tag: "as", inner: pc.right })
+                        if (!memo.has(pc.right)) work.push({ node: pc.right, tag: "visit" })
+                        continue
+                      }
                     }
                   }
+                  work.push({ node: f.node, tag: "fork", left: c.left, right: c.right })
+                  if (!memo.has(c.right)) work.push({ node: c.right, tag: "visit" })
+                  if (!memo.has(c.left)) work.push({ node: c.left, tag: "visit" })
                 }
-                const sl = strip(c.left)
-                const sr = strip(c.right)
-                res = (elab.cs.equal!(sl, c.left) && elab.cs.equal!(sr, c.right)) ? node : elab.cs.fork(sl, sr)
+              } else if (f.tag === "stem") {
+                const sc = memo.get(f.child)!
+                memo.set(f.node, elab.cs.equal!(sc, f.child) ? f.node : elab.cs.stem(sc))
+              } else if (f.tag === "as") {
+                memo.set(f.node, memo.get(f.inner)!)
+              } else {
+                const sl = memo.get(f.left)!
+                const sr = memo.get(f.right)!
+                memo.set(f.node, (elab.cs.equal!(sl, f.left) && elab.cs.equal!(sr, f.right)) ? f.node : elab.cs.fork(sl, sr))
               }
-              memo.set(node, res)
-              return res
             }
-            return strip(t)
+            return memo.get(t)!
           }
           const collide = (incumbent: ScopeEntry): boolean => {
+            const adoptMeta = () => {
+              const fm = record.fieldMethods?.[i]
+              if (fm) registerField(fm.type, fm.field, fm.fieldType, fm.fullType)
+              const fv = record.fieldVariants?.[i]
+              if (fv) registerVariant(fv.enumType, fv.tag, fv.fieldTypes)
+            }
             // (1) same tree — dedupe, but ADOPT a late-arriving guard/cert (an
             //     owner's policy travels with its export; the dedupe must not
             //     strip it, or open order would decide whether a name is owned).
             if (incumbent.tree && elab.cs.equal!(incumbent.tree, fieldTree)) {
-              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr) || (fieldType && !incumbent.type)) {
+              adoptMeta()
+              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr) || (fieldType && !incumbent.type) || (inParams && !incumbent.params)) {
                 const mergedGuard = incumbent.guard ?? inGuard
                 const mergedCert = incumbent.cert ?? inCert
                 const mergedType = incumbent.type ?? fieldType
                 const mergedTypeExpr = incumbent.typeExpr ?? fieldTypeExpr
-                define(name, { ...incumbent, type: mergedType, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr })
+                const mergedParams = incumbent.params ?? inParams
+                define(name, { ...incumbent, type: mergedType, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr, params: mergedParams })
                 const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
                 if (idx >= 0) {
                   const prev = target[idx] as Extract<Decl, { kind: "Def" }>
-                  target[idx] = { ...prev, guard: prev.guard ?? mergedGuard ?? null, cert: prev.cert ?? mergedCert ?? null, typeExpr: prev.typeExpr ?? mergedTypeExpr ?? null }
+                  target[idx] = { ...prev, guard: prev.guard ?? mergedGuard ?? null, cert: prev.cert ?? mergedCert ?? null, typeExpr: prev.typeExpr ?? mergedTypeExpr ?? null, params: prev.params ?? mergedParams }
                 }
               }
               return true
@@ -1192,16 +1252,22 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               const incStripped = stripAsNode(incumbent.tree)
               const inStripped = stripAsNode(fieldTree)
               if (elab.cs.equal!(incStripped, inStripped)) {
+                adoptMeta()
                 const incHasAs = !elab.cs.equal!(incStripped, incumbent.tree)
                 const inHasAs = !elab.cs.equal!(inStripped, fieldTree)
                 const upgrade = !incumbent.guard && ((fieldType != null && incumbent.type == null) || (inHasAs && !incHasAs))
                 if (upgrade) {
-                  define(name, { ...incumbent, tree: fieldTree, type: fieldType ?? incumbent.type, guard: inGuard ?? incumbent.guard, cert: inCert ?? incumbent.cert, typeExpr: fieldTypeExpr ?? incumbent.typeExpr })
+                  const mergedParams = inParams ?? incumbent.params
+                  define(name, { ...incumbent, tree: fieldTree, type: fieldType ?? incumbent.type, guard: inGuard ?? incumbent.guard, cert: inCert ?? incumbent.cert, typeExpr: fieldTypeExpr ?? incumbent.typeExpr, params: mergedParams })
                   const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
                   if (idx >= 0) {
                     const prev = target[idx] as Extract<Decl, { kind: "Def" }>
-                    target[idx] = { ...prev, tree: fieldTree, guard: inGuard ?? prev.guard ?? null, cert: inCert ?? prev.cert ?? null, typeExpr: fieldTypeExpr ?? prev.typeExpr ?? null }
+                    target[idx] = { ...prev, tree: fieldTree, guard: inGuard ?? prev.guard ?? null, cert: inCert ?? prev.cert ?? null, typeExpr: fieldTypeExpr ?? prev.typeExpr ?? null, params: mergedParams }
                   }
+                } else if ((fieldTypeExpr && !incumbent.typeExpr) || (inParams && !incumbent.params)) {
+                  const mergedTypeExpr = incumbent.typeExpr ?? fieldTypeExpr
+                  const mergedParams = incumbent.params ?? inParams
+                  define(name, { ...incumbent, typeExpr: mergedTypeExpr, params: mergedParams })
                 }
                 return true
               }
@@ -1277,6 +1343,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         // Optional AST hint extraction: if a native bundle call like `enum_for("Machine", Machine, [variant("Run", [Pair(Tree, Tree), List(MFrame)])])`
         // passed real type trees (so runtime Variant metadata has null descriptors), recover the field type Exprs from the call AST for dot-dispatch.
         const variantAstHints = extractVariantAstHints(it.expr as Expr)
+        const recordFieldAstHints = extractRecordFieldAstHints(it.expr as Expr)
         const tree = record.fieldTrees ? undefined : compileExpr(it.expr, sinks)
         const n = record.fields.length
         for (let i = 0; i < n; i++) {
@@ -1284,8 +1351,16 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const name = record.fields[i]
           const fieldType = raw ? null : (record.fieldTypes?.[i] ?? null)
           let fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
+          const fieldParams = record.fieldParams?.[i]
           const fieldMethod = record.fieldMethods?.[i]
-          if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
+          if (fieldMethod) {
+            const hintedRet = fieldMethod.fieldType ?? recordFieldAstHints.get(fieldMethod.field) ?? null
+            const recvExpr: Expr = { tag: "var", name: fieldMethod.type }
+            const fullTy = fieldMethod.fullType
+              ?? (hintedRet ? { tag: "binder", fat: false, params: [{ name: null, type: recvExpr }], body: hintedRet } : null)
+            registerField(fieldMethod.type, fieldMethod.field, hintedRet, fullTy)
+            if (fieldTypeExpr == null && fullTy != null) fieldTypeExpr = fullTy
+          }
           const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) {
             const hinted = variantAstHints.get(fieldVariant.tag)
@@ -1302,13 +1377,36 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           if (existing?.tree && !elab.cs.equal!(existing.tree, fieldTree)) {
             throw new Error(`export: duplicate exported field '${name}' with different value`)
           }
-          define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr ?? existing?.typeExpr ?? null })
+          define(name, {
+            tree: fieldTree,
+            type: fieldType ?? existing?.type ?? null,
+            typeExpr: fieldTypeExpr ?? existing?.typeExpr ?? null,
+            guard: existing?.guard,
+            cert: existing?.cert,
+            params: fieldParams ?? existing?.params,
+          })
           const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
-          const decl: Decl = { kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: null, cert: null }
+          const decl: Decl = {
+            kind: "Def",
+            name,
+            tree: fieldTree,
+            type: fieldType,
+            typeExpr: fieldTypeExpr,
+            guard: null,
+            cert: null,
+            params: fieldParams,
+          }
           if (idx >= 0) {
             const prev = target[idx] as Extract<Decl, { kind: "Def" }>
             if (!elab.cs.equal!(prev.tree, fieldTree)) throw new Error(`duplicate exported field '${name}'`)
-            target[idx] = { ...decl, type: decl.type ?? prev.type, typeExpr: decl.typeExpr ?? prev.typeExpr }
+            target[idx] = {
+              ...decl,
+              type: decl.type ?? prev.type,
+              typeExpr: decl.typeExpr ?? prev.typeExpr,
+              guard: prev.guard,
+              cert: prev.cert,
+              params: decl.params ?? prev.params,
+            }
           } else {
             target.push(decl)
           }

@@ -1,13 +1,7 @@
 // Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
 // and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
 open use "../prelude.disp"
-let val_mod := use "../engine/val.disp"
-let Val := val_mod.Val
-let ev_mod := use "../engine/eval.disp"
-let Eval := ev_mod.Eval
-let proto_mod := use "../engine/protocol.disp"
-let TypeVal := proto_mod.TypeVal
-let TypeFamK := proto_mod.TypeFamK
+open use "../engine.disp"
 
 raw {
 	open use raw "../../prelude.disp"

@@ -1,11 +1,7 @@
 // Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
 open use "../prelude.disp"
-let val_mod := use "../engine/val.disp"
-let Val := val_mod.Val
-let ev_mod := use "../engine/eval.disp"
-let Eval := ev_mod.Eval
-let proto_mod := use "../engine/protocol.disp"
-let TypeVal := proto_mod.TypeVal
+open use "../engine.disp"
+open use "core.disp"
 
 raw {
 	open use raw "../../prelude.disp"

@@ -2,6 +2,7 @@
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "../enum.disp"
+open use raw "../record.disp"
 open use raw "engine.disp"
 open use raw "formers.disp"
 open use raw "resources.disp"

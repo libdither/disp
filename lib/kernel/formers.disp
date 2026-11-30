@@ -4,6 +4,11 @@
 //   - `formers/data.disp`       : `ListT` and generic algebraic data types (`adt_t`, `data_desc`, `rec_adt`)
 //   - `formers/universes.disp`  : parametric polymorphism (`forall*`, `erased_forall`) & cumulative `universe_t`
 //   - `formers/extensions.disp` : quotients (`quot_t`/`quot_pi`), `opaque_with_elim`, `bounded_pi`/`bounded_t`
+open use "formers/core.disp"
+open use "formers/data.disp"
+open use "formers/universes.disp"
+open use "formers/extensions.disp"
+
 raw {
 	open use raw "formers/core.disp"
 	open use raw "formers/data.disp"

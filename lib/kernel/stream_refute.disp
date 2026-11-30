@@ -2,10 +2,9 @@
 // Connects `lib/kernel/` to `lib/stream.disp` and `lib/verdict.disp` so refutation
 // cleanly separates `"Proved"` (finite domain exhausted) from `refuted(c)` from `"Open"` (budget spent).
 open use "prelude.disp"
-let proto_mod := use "engine/protocol.disp"
-let TypeVal := proto_mod.TypeVal
-let verdict_mod := use "../verdict.disp"
-let Verdict := verdict_mod.Verdict
+open use "../machine.disp"
+open use "engine.disp"
+open use "formers.disp"
 
 /// Finite type descriptor (`pair("Finite", pair(members, type_val))`)
 FiniteDesc : Type := Pair(The(Tree, "Finite"), Pair(List(Tree), TypeVal))
