@@ -1,13 +1,13 @@
 // The refuter behind TYPES.html: a type's relation run over the domain's generator
 // instead of over a symbol. It can refute with a witness, prove only by exhausting a
 // finite type's own generator, and otherwise reports how far it looked.
-open use raw "../prelude.disp" {}
-open use raw "../list.disp" {}
-open use raw "../machine.disp" {}
-open use raw "../verdict.disp" {}
-open use raw "../stream.disp" {}
-open use raw "fixtures.disp" {}
-open use raw "../../IDEAS.disp" {}
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../machine.disp"
+open use raw "../verdict.disp"
+open use raw "../stream.disp"
+open use raw "fixtures.disp"
+open use raw "../../IDEAS.disp"
 
 // A data type as a relation (fixtures.disp): both recognized and identical. Its diagonal is the recognizer.
 NatRel := rel_of(NatR)

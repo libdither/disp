@@ -3,9 +3,9 @@
 // and fuel-indexed `SoundEval(n)` / `ValidMap` mechanized verification via `Claim.over`.
 open use "../prelude.disp"
 open use "soundness_laws.disp"
-open use raw "../../machine.disp" {}
-open use raw "../../verdict.disp" {}
-open use raw "../../claim.disp" {}
+open use raw "../../machine.disp"
+open use raw "../../verdict.disp"
+open use raw "../../claim.disp"
 
 // ================================================================ 1. Stream-backed refutation: Proved vs Refuted vs Open
 FUnit := finite_t([t])

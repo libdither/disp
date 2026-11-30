@@ -80,7 +80,7 @@ export const typeRules: LintRule[] = [
       if (ctx.load !== "checked") return
       if (ctx.file.endsWith(".test.disp")) return
       for (const it of ctx.items) {
-        if (it.tag !== "field" || isTopLet(it) || it.recordField) continue
+        if (it.tag !== "field" || isTopLet(it) || it.recordField?.generated) continue
         if (it.name === "elab_settings") continue
         if (it.type || it.docType) continue
         // Guarded `.opt.disp` proof-carrying rebinds inherit the base declaration's checked type.
@@ -107,7 +107,7 @@ export const typeRules: LintRule[] = [
     check(ctx) {
       if (!ctx.file.endsWith(".opt.disp")) return
       for (const it of ctx.items) {
-        if (it.tag !== "field" || isTopLet(it) || it.recordField) continue
+        if (it.tag !== "field" || isTopLet(it) || it.recordField?.generated) continue
         if (hasGuardHead(it) || isProofRebindRecord(it.value)) continue
         const sp = spanOf(it)
         if (!sp) continue

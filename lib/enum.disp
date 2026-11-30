@@ -2,8 +2,8 @@
 // Call with `export enum_variants(...)` in raw/bootstrap modules, or
 // `export enum_for(...)` / `export enum_adt(...)` in checked modules.
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "list.disp" {}
+	open use raw "prelude.disp"
+	open use raw "list.disp"
 
 	// ---------------------------------------------------------------- bundle & type-descriptor constructors
 	bundle :: {entries : List(Tree)} -> Tree :=> pair("Bundle", entries)

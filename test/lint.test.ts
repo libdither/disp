@@ -136,6 +136,20 @@ describe("Disp linter rules", () => {
     expect(rules("f := { new := g; proof := pf }\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual([])
   })
 
+  it("checks impl and Type.method declarations while skipping generated record getters", () => {
+    expect(rules("impl Box {\n\tf := {x, y} => x\n}\n", "no-unused-binding")).toEqual(["no-unused-binding"])
+    expect(rules("impl Box {\n\trec go := {n} => Box.go(n)\n}\n", "no-unused-binding")).toEqual([])
+    expect(rules("impl Box {\n\trec fake := {n} => n\n}\n", "no-unused-binding")).toEqual(["no-unused-binding"])
+    expect(rules("Box.f := {x, y} => x\n", "no-unused-binding")).toEqual(["no-unused-binding"])
+    expect(rules("impl Box {\n\tf := {cond} => if (cond) { 1 } else { 0 }\n}\n", "no-shadow-sugar-builtin")).toEqual(["no-shadow-sugar-builtin"])
+    expect(rules("impl Box {\n\tf : {x : Nat} -> Nat := {x} => x\n}\n", "prefer-bind-assign")).toEqual(["prefer-bind-assign"])
+    expect(rules("impl Box {\n\tf := 0\n}\n", "require-export-annotation", "checked")).toEqual(["require-export-annotation"])
+    expect(rules("impl Box {\n\tf : Nat := 0\n}\n", "require-export-annotation", "checked")).toEqual([])
+    expect(rules("impl Box {\n\tf := 0\n}\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual(["opt-file-discipline"])
+    expect(rules("record mk : {a : Nat, b : Nat} -> R\n", "require-export-annotation", "checked")).toEqual([])
+    expect(rules("record mk : {a : Nat, b : Nat} -> R\n", "no-unused-binding")).toEqual([])
+  })
+
   it("style rules catch trailing whitespace, space indentation, and autofix cleanly", () => {
     const src = "f := {x} => {\n  x  \n}\n"
     expect(rules(src, "indent-tabs")).toEqual(["indent-tabs"])

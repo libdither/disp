@@ -1,35 +1,29 @@
 // Callable stratified type protocol (`drive_type`, `mk_type*`), `CheckM` effect, and check/refute/concrete kits.
-raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../nat.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "../../trees.disp" {}
-	let tried := Trees.tried
-	open use raw "val.disp" {}
-	open use raw "cases.disp" {}
-	open use raw "eval.disp" {}
-	open use raw "layers.disp" {}
-	open use raw "base_steps.disp" {}
+open use "../prelude.disp"
+let val_mod := use "val.disp"
+let Val := val_mod.Val
+let ev_mod := use "eval.disp"
+let Kit := ev_mod.Kit
+let Eval := ev_mod.Eval
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Type_0 : Tree
-		TypeVal : Type
-		Val : Type
-		EvMetaT : Type
-		KitT : Type
-		EvalT : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+/// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, payload)))`
+TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Tree)))
+
+/// Type family argument to `sigma_t` / `pi_t`: constant (`K(B)`) carries `B : TypeVal`, dependent carries `Tree`
+TypeFamK : Type := Sigma(Tree, {l} => if (is_leaf(l)) { TypeVal } else { Tree })
+
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "../../trees.disp"
+	let tried := Trees.tried
+	open use raw "val.disp"
+	open use raw "cases.disp"
+	open use raw "eval.disp"
+	open use raw "layers.disp"
+	open use raw "base_steps.disp"
 
 	// ---------------------------------------------------------------- callable stratified type protocol & kits
 	// Every built-in type is `t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))`.
@@ -90,7 +84,7 @@ raw {
 	base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
 
 	/// Shared `Kit` constructor backing both symbolic checking (`Meta`) and guarded refutation (`Guard`)
-	mk_eval_kit : {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree -> Tree} -> KitT :=> {
+	mk_eval_kit : {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree -> Tree} -> Kit :=> {
 		let d_stem := t(drv)
 		let unwrap := as_type_with(drv, d_stem)
 		mk_kit{
@@ -114,7 +108,7 @@ raw {
 		}
 	}
 
-	mk_eval_base : {k : KitT} -> EvalT :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+	mk_eval_base : {k : Kit} -> Eval :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
 
 	check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
 		let u := Val.unk(pair("arg", next))
@@ -139,8 +133,8 @@ raw {
 		}
 	}
 
-	mk_check_kit : {drv : Tree} -> KitT :=> mk_eval_kit(drv, true, Eval.run, check_quantify)
-	mk_check_base : {drv : Tree} -> EvalT :=> mk_eval_base(mk_check_kit(drv))
+	mk_check_kit : {drv : Tree} -> Kit :=> mk_eval_kit(drv, true, Eval.run, check_quantify)
+	mk_check_base : {drv : Tree} -> Eval :=> mk_eval_base(mk_check_kit(drv))
 
 	/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
 	rec drive_type := {v, meta_p} => {
@@ -149,7 +143,7 @@ raw {
 	}
 
 	drive_stem := t(drive_type)
-	check_kit : KitT := mk_check_kit(drive_type)
+	check_kit : Kit := mk_check_kit(drive_type)
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 	is_type_v :: Tree -> Bool := {T_v} => Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_v))
 	mk_type_v_at : {lvl : Nat, data : Tree, chk_fn : Tree, asm_fn : Tree} -> TypeVal :=>
@@ -191,7 +185,7 @@ raw {
 	chk_fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v)))
 	chk_guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { chk_pure(t) } else { chk_fail(err) }
 	chk_get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
-	chk_put_ev : {E_new : EvalT} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
+	chk_put_ev : {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
 	chk_upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
 	chk_bump_next : Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
 	chk_eval : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, Machine.start(f, x), k)
@@ -249,14 +243,14 @@ raw {
 		if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
 	}
 
-	refute_kit : {n : Nat} -> KitT :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
+	refute_kit : {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
 
 	/// Pure concrete tree-calculus machine packaged as a `Kit` / `Eval` over `raw_val_ops`
 	concrete_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
 		let m := Machine.advance(m0, fuel)
 		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { "Out of fuel" }
 	}
-	concrete_kit : KitT := mk_kit{
+	concrete_kit : Kit := mk_kit{
 		run := concrete_run,
 		res := {_E, v} => v,
 		base_s := mk_base_s_step(drive_type, false),
@@ -276,7 +270,7 @@ raw {
 		val := raw_val_ops
 	}
 
-	E_check_base : EvalT := mk_check_base(drive_type)
-	E_refute_base : {n : Nat} -> EvalT :=> mk_eval_base(refute_kit(n))
-	E_concrete_base : EvalT := mk_eval_base(concrete_kit)
+	E_check_base : Eval := mk_check_base(drive_type)
+	E_refute_base : {n : Nat} -> Eval :=> mk_eval_base(refute_kit(n))
+	E_concrete_base : Eval := mk_eval_base(concrete_kit)
 }

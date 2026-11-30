@@ -1,7 +1,7 @@
 // Resource, substructural, graded sensitivity, effect protocol, and cost type suites
 // built directly on `lib/kernel/kernel.disp`'s extensible `meta.ext` state.
 open use "../prelude.disp"
-open use raw "../../growth.disp" {}
+open use raw "../../growth.disp"
 
 NN := Nat -> Nat
 rec add_n : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }

@@ -5,8 +5,8 @@ open use "option.disp"
 open use "cmp.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "option.disp" {}
+	open use raw "prelude.disp"
+	open use raw "option.disp"
 
 	Nat.is_zero : Nat -> Bool := is_zero
 	Nat.is_succ : Nat -> Bool := is_succ

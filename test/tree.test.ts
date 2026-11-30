@@ -202,7 +202,7 @@ describe("tree_eq suspension (P node)", () => {
     // parsed as a ROOT (root files may not declare givens). Load it through a
     // raw import instead: a fieldless root re-exports its opens, so the decls
     // carry the prelude's names with the same trees.
-    const src = `open use raw "../prelude.disp" {}\n`
+    const src = `open use raw "../prelude.disp"\n`
     const decls = parseProgram(src, resolve("lib/tests/_tree_host.disp"))
     return (decls.find((d: any) => d.kind === "Def" && d.name === "tree_eq") as any).tree as Tree
   })()

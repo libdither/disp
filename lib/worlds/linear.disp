@@ -1,8 +1,8 @@
 // Linear type world overlay: `A -> B` compiles to `LinearPi`; forbids unrestricted `Fn`, `PartialFn`, and `EffectFn`.
-open use raw "../prelude.disp" {}
-open use raw "../kernel/engine.disp" {}
-open use raw "../kernel/resources.disp" {}
-open use raw "../kernel/worlds.disp" {}
+open use raw "../prelude.disp"
+open use raw "../kernel/engine.disp"
+open use raw "../kernel/resources.disp"
+open use raw "../kernel/worlds.disp"
 
 elab_settings := [
 	pair("Pi", mk_world_pi(linear_pi)),

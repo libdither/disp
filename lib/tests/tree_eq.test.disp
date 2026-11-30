@@ -4,7 +4,7 @@
 // two-arg applications to an O(1) hash-cons identity check; this file
 // exercises the predicate's behavior on representative inputs.
 
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // ================================================================
 // The full shape matrix: tree_eq dispatches on a's shape then b's, so the nine
