@@ -8,21 +8,21 @@ open use raw "../../verdict.disp"
 open use raw "../../claim.disp"
 
 // ================================================================ 1. Stream-backed refutation: Proved vs Refuted vs Open
-FUnit := finite_t([t])
-FBool := finite_t([true, false])
-FBool2 := finite_prod(FBool, FBool)
-FBB := finite_fn(FBool, FBool)
-FBBB := finite_fn(FBB, FBool)
+FUnit := FiniteDesc.new([t])
+FBool := FiniteDesc.new([true, false])
+FBool2 := FiniteDesc.prod(FBool, FBool)
+FBB := FiniteDesc.fn(FBool, FBool)
+FBBB := FiniteDesc.fn(FBB, FBool)
 rec spin : {x : Tree} -> Tree :=> spin(x)
 
-// Derived finite member sets from predicates (`derive_finite`)
-test derive_finite(BoolP) = found([true, false])
-test derive_finite(is_leaf) = found([t])
-test derive_finite(NatP) = nothing
-test finite_members_of(FBool).length = 2
-test finite_members_of(FBool2).length = 4
-test finite_members_of(FBB).length = 4
-test finite_members_of(FBBB).length = 16
+// Derived finite member sets from predicates (`Derive.finite`)
+test Derive.finite(BoolP) = found([true, false])
+test Derive.finite(is_leaf) = found([t])
+test Derive.finite(NatP) = nothing
+test FiniteDesc.members(FBool).length = 2
+test FiniteDesc.members(FBool2).length = 4
+test FiniteDesc.members(FBB).length = 4
+test FiniteDesc.members(FBBB).length = 16
 
 // Finite domains separate `Proved` (exhausted) from `Refuted(c)` from `Open` (diverges/out of fuel)
 test refute_fn_verdict(FBool, Bool, not, 200) = "Proved"
@@ -85,7 +85,7 @@ test Claim.over(as_runtime_law, t, as_fns.cross(sample_vals, pair)) = "Proved"
 
 // ================================================================ 3. Mechanized per-layer soundness covering laws (`Claim.over` = "Proved")
 // Law: for every candidate `v`, `accepts(T, v) ==> not(refuted)` AND `T(v) == accepts(T, v)`.
-bb_tables := finite_members_of(FBB)
+bb_tables := FiniteDesc.members(FBB)
 bb_candidates := bb_tables.append([not, {b} => b, {b} => pair(b, b), {b} => if (b) { 0 } else { 2 }])
 
 // Soundness of Bool -> Bool checking vs. exhaustive finite refutation
@@ -231,14 +231,14 @@ rec cover_leaves := {cert, pat} =>
 		let (ids, kids) := cert
 		let (u, us, ul, ur) := ids
 		let (cl, cs, cf) := kids
-		let ls := cover_leaves(cl, subst_pat(u, pat_leaf, pat))
-		let ms := cover_leaves(cs, subst_pat(u, pat_stem(pat_hole(us)), pat))
-		let rs := cover_leaves(cf, subst_pat(u, pat_fork(pat_hole(ul), pat_hole(ur)), pat))
+		let ls := cover_leaves(cl, Pat.subst(u, Pat.leaf, pat))
+		let ms := cover_leaves(cs, Pat.subst(u, Pat.stem(Pat.hole(us)), pat))
+		let rs := cover_leaves(cf, Pat.subst(u, Pat.fork(Pat.hole(ul), Pat.hole(ur)), pat))
 		ls.append(ms).append(rs)
 	}
-test cover_leaves(unit_cert_tree.fst, pat_hole(0)) = [pat_leaf]
-test cover_leaves(bool_cert_tree.fst, pat_hole(0)) = [pat_leaf, pat_stem(pat_leaf)]
-test cover_leaves(nat_cert_tree.fst, pat_hole(0)) = [pat_leaf, pat_fork(pat_leaf, pat_hole(3))]
+test cover_leaves(unit_cert_tree.fst, Pat.hole(0)) = [Pat.leaf]
+test cover_leaves(bool_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.stem(Pat.leaf)]
+test cover_leaves(nat_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.fork(Pat.leaf, Pat.hole(3))]
 
 // Negative checks: law-violating definitions are REJECTED by proof-carrying kernel types!
 bogus_val_ops := mk_val_ops{
@@ -250,4 +250,4 @@ test accepts(SoundValOpsCore, pair(bogus_val_ops, pair({_x} => t, {_x} => t))) =
 test accepts(SoundSubstLayer, pair({_u, _v, E} => E, pair({_u, _v} => t, {_u, _v, _x} => t))) = false
 test accepts(SoundEqHit, pair({_a, _b, E} => E, {_a, _b} => t)) = false
 test accepts(SoundAbstractWall, pair({_t, _u, E} => E, pair({_t, _u, _f} => t, {_t, _u, _x} => t))) = false
-test accepts(ValidCoverTree, pair(cc_split(0, 0, 2, 3, cc_keep, cc_prune, cc_prune), t)) = false
+test accepts(ValidCoverTree, pair(CoverCert.split(0, 0, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.prune), t)) = false

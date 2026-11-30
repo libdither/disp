@@ -17,7 +17,7 @@ raw {
 	open use raw "val.disp"
 
 	// ---------------------------------------------------------------- derived cases from predicates (in Val)
-	derive_root := "DR"
+	let derive_root := "DR"
 
 	export enum_variants("DeriveWait", [
 		variant("DNeed", ["Tree", t_app("List", "MFrame")])
@@ -195,11 +195,6 @@ raw {
 		}
 	}
 
-	derive_cases :: {pred_v : Tree} -> Tree :=> {
-		let u0 := Derive.unk(t)
-		Derive.go(mk_derive_ctx(u0, [], 2000, 12), Machine.start(pred_v, u0))
-	}
-
 	rec rename_d : {u : Tree, v : Tree} -> Tree :=>
 		if (Val.is_conc(v)) { v }
 		else if ((Derive.is_unk : Tree -> Bool)(v)) { Val.unk(pair("p", pair(u, Val.sym_val(v).snd))) }
@@ -207,10 +202,17 @@ raw {
 		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; (Val.fork : Tree -> Tree -> Tree)(rename_d(u, vl), rename_d(u, vr)) }
 		else { v }
 
-	derive_for :: {pred_v : Tree, u : Tree} -> Tree :=> {
-		let cs := derive_cases(pred_v)
-		if let Found(list) = cs {
-			found(list.map({c} => pair(rename_d(u, c.fst), c.snd.map({fp} => pair(fp.fst, rename_d(u, fp.snd))))))
-		} else { nothing }
+	impl Derive {
+		cases :: {pred_v : Tree} -> Tree :=> {
+			let u0 := Derive.unk(t)
+			Derive.go(mk_derive_ctx(u0, [], 2000, 12), Machine.start(pred_v, u0))
+		}
+
+		for :: {pred_v : Tree, u : Tree} -> Tree :=> {
+			let cs := Derive.cases(pred_v)
+			if let Found(list) = cs {
+				found(list.map({c} => pair(rename_d(u, c.fst), c.snd.map({fp} => pair(fp.fst, rename_d(u, fp.snd))))))
+			} else { nothing }
+		}
 	}
 }
