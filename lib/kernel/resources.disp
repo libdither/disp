@@ -12,7 +12,7 @@ raw {
 	open use raw "engine.disp"
 	open use raw "formers.disp"
 
-	let eff_bind := chk_bind
+	let eff_bind := Chk.bind
 
 	// ================================================================ 1. Substructural & Graded Usage (`usage_pi`)
 
@@ -136,26 +136,26 @@ raw {
 		let (min_v, max_v, domain, codomain) := unpack_v4(payload)
 		let min_u := Val.conc_val(min_v)
 		let max_u := Val.conc_val(max_v)
-		chk_if_tagged(pair("UsagePi", payload), f, {
+		Chk.if_tagged(pair("UsagePi", payload), f, {
 			let dom_v := E.kit.mk_type(Val.fork(domain, max_v), usage_dom_chk, usage_dom_asm)
 			let self_v := E.kit.mk_type(payload, usage_chk, usage_asm)
-			chk_quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
-				r    <- chk_eval(f, arg)
-				E2   <- chk_get_ev
+			Chk.quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
+				r    <- Chk.eval(f, arg)
+				E2   <- Chk.get_ev
 				let used_before := Eval.get(E2, pair("Use", arg), 0)
-				B_v  <- chk_eval(codomain, arg)
-				r_ok <- chk_val(B_v, r)
-				E4   <- chk_get_ev
-				if (backing != "None" && E4.kit.res(E4, arg) != arg) { chk_pure(r_ok) }
+				B_v  <- Chk.eval(codomain, arg)
+				r_ok <- Chk.val(B_v, r)
+				E4   <- Chk.get_ev
+				if (backing != "None" && E4.kit.res(E4, arg) != arg) { Chk.pure(r_ok) }
 				else {
 					let used_max := Eval.get(E4, pair("Use", arg), 0)
 					let used_min := Eval.get(E4, pair("UseMin", arg), 0)
 					let live := if (used_max == used_before) { count_live_usage(E4, arg, E4.kit.deep_res(E4, r)) } else { 0 }
 					let total_max := used_max.add(live)
 					let total_min := used_min.add(live)
-					_ <- chk_guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
-					_ <- chk_guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
-					chk_pure(r_ok)
+					_ <- Chk.guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
+					_ <- Chk.guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
+					Chk.pure(r_ok)
 				}
 			})
 		})(E, fuel, next, k)
@@ -212,21 +212,21 @@ raw {
 					}))
 			}), E0)
 	}
-	let eff_chk := chk_from({payload, f} => {
+	let eff_chk := Chk.from({payload, f} => {
 		let (cap_data, post_v, codomain) := unpack_v3(payload)
 		let (tag_v, _a, _b, init_v, _step) := unpack_v5(cap_data)
-		E0 <- chk_get_ev
+		E0 <- Chk.get_ev
 		let cap_dom_v := E0.kit.mk_type(cap_data, eff_cap_chk, eff_cap_asm)
-		chk_quant(cap_dom_v, "NoRec", f, {h, _b2} => {
+		Chk.quant(cap_dom_v, "NoRec", f, {h, _b2} => {
 			let st_key := pair("Eff", pair(tag_v, h))
-			r    <- chk_eval(f, h)
-			R_v  <- chk_eval(codomain, h)
-			r_ok <- chk_val(R_v, r)
-			E4   <- chk_get_ev
+			r    <- Chk.eval(f, h)
+			R_v  <- Chk.eval(codomain, h)
+			r_ok <- Chk.val(R_v, r)
+			E4   <- Chk.get_ev
 			let fin := Eval.get(E4, st_key, init_v)
-			ok   <- chk_run_ev(post_v, fin)
-			_    <- chk_guard(ok == Val.true, pair("Fault", pair("Effect postcondition failed", Val.to_raw(fin))))
-			chk_pure(r_ok)
+			ok   <- Chk.run_ev(post_v, fin)
+			_    <- Chk.guard(ok == Val.true, pair("Fault", pair("Effect postcondition failed", Val.to_raw(fin))))
+			Chk.pure(r_ok)
 		})
 	})
 	let eff_asm := {payload, g, backing, E} => {
@@ -290,34 +290,34 @@ raw {
 	let sens_dom_asm := define_asm(
 		{payload, u, E} => with_sens_ops(Val.right(payload), u, E),
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", c_v), E))
-	let sens_chk := chk_from({payload, f} => {
+	let sens_chk := Chk.from({payload, f} => {
 		let (r_v, Nat_v, add_v) := unpack_v3(payload)
 		let r := Val.conc_val(r_v)
-		chk_if_tagged(pair("Sens", pair(r, Nat_v)), f, {
-			E0 <- chk_get_ev
+		Chk.if_tagged(pair("Sens", pair(r, Nat_v)), f, {
+			E0 <- Chk.get_ev
 			let dom_v := E0.kit.mk_type(Val.fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm)
-			chk_quant(dom_v, "NoRec", f, {x, backing} => {
-				rx <- chk_eval(f, x)
+			Chk.quant(dom_v, "NoRec", f, {x, backing} => {
+				rx <- Chk.eval(f, x)
 				if (backing == "None") {
-					E2 <- chk_get_ev
+					E2 <- Chk.get_ev
 					let rv := E2.kit.deep_res(E2, rx)
 					let g := sens_grade(E2, rv)
-					_ <- chk_guard(is_found(g), "Untracked sensitivity result")
-					_ <- chk_guard(nat_le(g.snd, r), "Sensitivity exceeds grade")
-					if (Val.is_conc(rv)) { chk_val(Nat_v, rv) } else { chk_pure(rv) }
+					_ <- Chk.guard(is_found(g), "Untracked sensitivity result")
+					_ <- Chk.guard(nat_le(g.snd, r), "Sensitivity exceeds grade")
+					if (Val.is_conc(rv)) { Chk.val(Nat_v, rv) } else { Chk.pure(rv) }
 				}
 				else {
-					rx_ok <- chk_val(Nat_v, rx)
-					chk_quant(Nat_v, "NoRec", f, {y, _b2} => {
-						ry    <- chk_eval(f, y)
-						ry_ok <- chk_val(Nat_v, ry)
-						E6    <- chk_get_ev
+					rx_ok <- Chk.val(Nat_v, rx)
+					Chk.quant(Nat_v, "NoRec", f, {y, _b2} => {
+						ry    <- Chk.eval(f, y)
+						ry_ok <- Chk.val(Nat_v, ry)
+						E6    <- Chk.get_ev
 						let cx := Val.conc_val(E6.kit.deep_res(E6, x))
 						let cy := Val.conc_val(E6.kit.deep_res(E6, y))
 						let crx := Val.conc_val(E6.kit.deep_res(E6, rx_ok))
 						let cry := Val.conc_val(E6.kit.deep_res(E6, ry_ok))
-						_ <- chk_guard(crx.dist(cry).le(r.mul(cx.dist(cy))), pair("Fault", pair("Sensitivity violated", pair(cx, cy))))
-						chk_pure(rx_ok)
+						_ <- Chk.guard(crx.dist(cry).le(r.mul(cx.dist(cy))), pair("Fault", pair("Sensitivity violated", pair(cx, cy))))
+						Chk.pure(rx_ok)
 					})
 				}
 			})
@@ -361,14 +361,14 @@ raw {
 	/// Cost-carrying function pair `cost_t(Nat_T, A, B)`: `pair(bound, f)` where `bound : A -> Nat_T` and `f : bounded_t(A, B, bound)`
 	/// Intro: split `(bound, f)`, check `bound : A -> Nat` and `f : Bounded(A, B, bound)`
 	/// Elim: on triage, materialize `(b : A -> Nat, fn_h : Bounded(A, B, b))` preserving the dependent step bound
-	let cost_chk := chk_from({payload, p} => {
+	let cost_chk := Chk.from({payload, p} => {
 		let (Nat_v, domain, codomain) := unpack_v3(payload)
-		_ <- chk_upd_ev({E} => Eval.set_rec(E, "None"))
-		chk_if_tagged(pair("Cost", payload), p, {
-			(bound, fn_v) <- chk_split_fork(p)
-			b1            <- chk_val(fn_t_v(domain, Nat_v), bound)
-			_             <- chk_val(bounded_t_v(domain, codomain, b1), fn_v)
-			chk_pure(p)
+		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
+		Chk.if_tagged(pair("Cost", payload), p, {
+			(bound, fn_v) <- Chk.split_fork(p)
+			b1            <- Chk.val(fn_t_v(domain, Nat_v), bound)
+			_             <- Chk.val(bounded_t_v(domain, codomain, b1), fn_v)
+			Chk.pure(p)
 		})
 	})
 	let cost_asm := define_asm(

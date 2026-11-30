@@ -1,7 +1,7 @@
 import { spanOf } from "../../core/ir.js"
 import type { Expr, RecMember, Tok } from "../../parse.js"
 import type { LintRule } from "../types.js"
-import { firstTokInSpan, isId, isKw, walkAst } from "../util.js"
+import { firstTokInSpan, isId, isKw, isTopLet, walkAst } from "../util.js"
 
 const PAIR_FIELDS = new Set(["fst", "snd"])
 const V_PAIR_OPS = new Set(["v_fst", "v_snd", "v_child"])
@@ -120,6 +120,67 @@ function maxCpsDepth(e: Expr): number {
   }
   go(e, 0)
   return best
+}
+
+const TYPE_PREFIX_TARGETS: Readonly<Record<string, string>> = {
+  wt: "WTFunc / WTModule",
+  w: "WInstr / WFunc / WModule",
+  ws: "WState",
+  wasm: "Wasm",
+  u64: "U64",
+  bits: "Bits",
+  score: "Score",
+  loss: "Loss",
+  chk: "Chk",
+  hook: "Hook",
+  pat: "Pat",
+  cc: "CoverCert",
+  finite: "FiniteDesc",
+  derive: "Derive",
+  opt: "Option",
+  nat: "Nat",
+  list: "List",
+  v: "Val",
+  m: "Machine",
+  ev: "Eval",
+}
+
+/// Skip generic/builtin type names for dynamic same-file prefix matching (e.g. `eq_t`, `pi_t`, `step_*`).
+const SKIP_DYNAMIC_TYPE_PREFIXES = new Set([
+  "type", "tree", "bool", "pair", "pi", "sigma", "eq", "the", "data",
+  "refine", "fn", "quot", "forall", "univ", "abs", "unit", "step", "poll",
+  "emit", "round", "kit", "meta", "elem", "item", "items",
+])
+
+/// True when a field's type annotation is a proof/law (`Eq(...)`, `Valid*`, `Sound*`, `Dominates`, `Sigma`).
+function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
+  let t: Expr | null | undefined = it.type
+  while (t && t.tag === "binder" && !t.fat) t = t.body
+  if (!t) return false
+  let head: Expr = t
+  while (head.tag === "app") head = head.f
+  if (head.tag !== "var") return false
+  return head.name === "Eq"
+    || head.name === "Dominates"
+    || head.name.startsWith("Valid")
+    || head.name.startsWith("Sound")
+}
+
+/// Collect PascalCase type / `impl` names declared in the file, keyed by lowercase prefix.
+function collectDeclaredTypes(items: RecMember[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const add = (name: string) => {
+    if (!/^[A-Z][A-Za-z0-9]*$/.test(name) || name.length < 3) return
+    const key = name.toLowerCase()
+    if (!SKIP_DYNAMIC_TYPE_PREFIXES.has(key)) out.set(key, name)
+  }
+  for (const it of items) {
+    if (it.tag !== "field") continue
+    if (it.recordField?.type) add(it.recordField.type)
+    if (it.name.includes(".")) add(it.name.split(".")[0])
+    else if (it.type?.tag === "var" && it.type.name === "Type") add(it.name)
+  }
+  return out
 }
 
 export const clarityRules: LintRule[] = [
@@ -350,6 +411,42 @@ export const clarityRules: LintRule[] = [
             col: sp.col,
             message: `manual '${pred}(${target})' check with empty fallback — consider 'if let ${ctor}(v) = ${target}'`,
           })
+        })
+      }
+    },
+  },
+
+  {
+    id: "prefer-impl-namespace",
+    category: "clarity",
+    severity: "error",
+    description: "Group type-prefixed top-level functions (e.g. `wt_*`, `w_*`, `u64_*`, `chk_*`, `score_*`) into `impl Type { ... }`.",
+    check(ctx) {
+      if (
+        ctx.file.endsWith(".test.disp")
+        || ctx.file.startsWith("bench/")
+        || ctx.file.startsWith("examples/")
+        || ctx.file.startsWith("lib/tests/")
+        || ctx.file.endsWith("/std_prelude.disp")
+      ) return
+      const localTypes = collectDeclaredTypes(ctx.items)
+      for (const it of ctx.items) {
+        if (it.tag !== "field" || isTopLet(it)) continue
+        if (it.recordField || it.name.includes(".")) continue
+        if (it.name === "list_const" || it.name.endsWith("_chk_id")) continue
+        if (isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
+        if (isTheoremBinding(it)) continue
+        const m = /^([a-z][a-z0-9]*)_([a-z0-9_]+)$/.exec(it.name)
+        if (!m) continue
+        const [, prefix, rest] = m
+        const target = TYPE_PREFIX_TARGETS[prefix] ?? localTypes.get(prefix)
+        if (!target) continue
+        const sp = spanOf(it)
+        if (!sp) continue
+        ctx.report({
+          line: sp.line,
+          col: sp.col,
+          message: `type-prefixed top-level '${it.name}' — move into 'impl ${target} { ${rest} ... }'`,
         })
       }
     },
