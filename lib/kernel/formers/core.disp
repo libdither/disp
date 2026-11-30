@@ -126,7 +126,7 @@ raw {
 		let (lhs, rhs) := unpack_v2(payload)
 		v1 <- Chk.val(Val.conc(UnitT), v)
 		E1 <- Chk.get_ev
-		if (E1.eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
+		if (lhs == rhs || E1.kit.deep_res(E1, lhs) == E1.kit.deep_res(E1, rhs) || E1.eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
 		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
 	})
 	let eq_asm := define_asm(
@@ -182,10 +182,10 @@ raw {
 			else { prune_ev(E) }
 		})
 	sigma_chk_id := sigma_chk
-	sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
-		let sig_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
-		mk_type_v_at(sig_lvl, pair(A, fam), sigma_chk, sigma_asm)
-	}
+	/// Universe level of a constant family `K(B)` without inspecting symbolic callbacks
+	fam_level :: TypeFamK -> Nat := triage(0, {_} => 0, {l, r} => if (is_leaf(l)) { type_level(r) } else { 0 })
+	sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=>
+		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, fam), sigma_chk, sigma_asm)
 	sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_type_val(Val.fork(A_v, fam_v), sigma_chk, sigma_asm)
 	pair_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> sigma_t(A, {_x} => B)
 	pair_t_v : {A_v : Val, B_v : Val} -> Val :=> sigma_t_v(A_v, Val.fork(Val.leaf, B_v))
@@ -297,7 +297,10 @@ raw {
 					}
 				},
 				on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
-					if (backing == "None") { pair("Fault", "Inspects callback") }
+					if (backing == "None") {
+						if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+						else { pair("Fault", "Inspects callback") }
+					}
 					else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }, E1)))
 			}
 		}
@@ -306,10 +309,8 @@ raw {
 	let pi_asm := {d} => pi_dispatch(pair("asm", d))
 	pi_chk_id := pi_chk
 
-	mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
-		let pi_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
-		mk_type_v_at(pi_lvl, pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)
-	}
+	mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=>
+		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)
 	mk_pi_v : {rec_tag : Tree, A_v : Val, fam_v : Val} -> Val :=>
 		mk_type_val(Val.fork(Val.conc(rec_tag), Val.fork(A_v, fam_v)), pi_chk, pi_asm)
 	pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)

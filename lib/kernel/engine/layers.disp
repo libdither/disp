@@ -54,8 +54,8 @@ raw {
 			}, E)
 		let ra := E.kit.res(E, a)
 		let rb := E.kit.res(E, b)
-		if (E.kit.head_tok(ra) == "U" && not(Val.occurs(ra, E1.kit.deep_res(E1, rb)))) { with_subst(ra, rb, E1) }
-		else if (E.kit.head_tok(rb) == "U" && not(Val.occurs(rb, E1.kit.deep_res(E1, ra)))) { with_subst(rb, ra, E1) }
+		if (E.kit.head_tok(ra) == "U" && not(Val.is_call(rb)) && not(Val.occurs(ra, E1.kit.deep_res(E1, rb)))) { with_subst(ra, rb, E1) }
+		else if (E.kit.head_tok(rb) == "U" && not(Val.is_call(ra)) && not(Val.occurs(rb, E1.kit.deep_res(E1, ra)))) { with_subst(rb, ra, E1) }
 		else { E1 }
 	}
 
@@ -94,7 +94,7 @@ raw {
 
 	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) == u && self.eq(self, t0, tag) == "True") { true }
+			if (self.kit.res(self, v) == u && (t0 == tag || self.kit.deep_res(self, t0) == self.kit.deep_res(self, tag) || self.eq(self, t0, tag) == "True")) { true }
 			else { prev_tag(self, t0, v) },
 		Eval.eq_wall(u, pair("Err", "Compares abstract value"),
 		Eval.tok_wall(u, pair("Fault", "Applies abstract value"),

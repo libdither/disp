@@ -52,7 +52,10 @@ raw {
 		_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E)))
 		body <- Chk.eval(f, X_unk)
 		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
-		Chk.val(B_v, body)
+		_    <- Chk.val(B_v, body)
+		E_end <- Chk.get_ev
+		_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+		Chk.pure(f)
 	})
 	let forall_asm := define_asm(
 		{payload, g, E} => {
@@ -89,12 +92,15 @@ raw {
 		Chk.if_tagged(pair("Erased", F_v), f, {
 			nx  <- Chk.bump_next
 			B_v <- Chk.apply_fam(F_v, Val.conc(abs_t(pair("Abs", nx))))
-			Chk.val(B_v, f)
+			_   <- Chk.val(B_v, f)
+			Chk.pure(f)
 		}))
 	let erased_asm := define_asm(
 		{F_v, g, E} =>
 			with_tag(g, pair("Erased", F_v),
-			on_inspect(g, {_self, _fl, _nx, _f, _st, _k, _prev} => pair("Fault", "Inspects callback"),
+			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
+				if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+				else { pair("Fault", "Inspects callback") },
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 				let try_inst := {T_v} => {
 					let gi := self.kit.fresh(pair("einst", pair(g, next)))
@@ -142,7 +148,7 @@ raw {
 	let univ_asm := define_asm(
 		{lvl_v, u, E} => {
 			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(abs_t_at(lvl, pair("Abs", u))), E))
+			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_at(lvl, Val.fork(Val.conc("Abs"), u), abs_chk, abs_asm), E))
 		},
 		{lvl_v, u, c_v, E} => {
 			let rc := E.kit.deep_res(E, c_v)

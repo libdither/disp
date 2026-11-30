@@ -61,7 +61,8 @@ raw {
 							else {
 								(hd, tl) <- Chk.split_fork(xs)
 								_        <- Chk.val(elem_v, hd)
-								Chk.val(L_v, tl)
+								_        <- Chk.val(L_v, tl)
+								Chk.pure(xs)
 							}
 						})(E, fuel, next, k)
 					}
