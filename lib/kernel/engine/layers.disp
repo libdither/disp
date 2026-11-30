@@ -15,8 +15,9 @@ raw {
 
 	prune_ev : {E : Eval} -> Eval :=> {
 		let p := {self, fl, _nx, _f, _x, _st, _kk} => if (Eval.sure(self)) { "Family may not finish" } else { done(fl) }
-		Eval.new(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, E.has_tag)
+		Eval.new(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, {_s, t0, _v} => t0 == "Pruned")
 	}
+	is_pruned := {E} => E.has_tag(E, "Pruned", Val.leaf)
 
 	// ================================================================ EVALUATOR MAPS (Eval -> Eval)
 	with_subst : {u : Tree, val : Tree, E : Eval} -> Eval :=> {

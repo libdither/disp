@@ -64,7 +64,14 @@ raw {
 	})
 	let quot_pi_asm := {payload, g, backing, E} => {
 		let (domain, norm, codomain) := unpack_v3(payload)
-		assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, backing, E)
+		if (backing == "None") { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, backing, E) }
+		else {
+			let rp := E.kit.deep_res(E, payload)
+			let rc := E.kit.deep_res(E, backing.snd)
+			let r := quot_pi_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
+			else { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, pair("Some", rc), E) }
+		}
 	}
 	quot_pi_chk_id := quot_pi_chk
 	quot_pi : {A : TypeVal, norm : Tree, fam : Tree} -> TypeVal :=>
@@ -78,7 +85,7 @@ raw {
 			let (domain, elim_v, res_v) := unpack_v3(payload)
 			with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
-		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", c_v), E))
+		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", E.kit.deep_res(E, c_v)), E))
 	opaque_chk_id := opaque_chk
 	opaque_with_elim : {A : TypeVal, elim_fn : Tree, R : Tree} -> TypeVal :=>
 		mk_type_v_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_chk, opaque_asm)
@@ -91,9 +98,10 @@ raw {
 		Chk.if_tagged(pair("BoundedPi", payload), f,
 			Chk.quant(domain, "NoRec", f, {arg, _b} => {
 				lim_v <- Chk.eval(bound, arg)
-				_     <- Chk.guard(Val.is_conc(lim_v), "Step bound not concrete")
 				E_b   <- Chk.get_ev
-				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(lim_v))))
+				let rlim := E_b.kit.deep_res(E_b, lim_v)
+				_     <- Chk.guard(Val.is_conc(rlim), "Step bound not concrete")
+				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(rlim))))
 				r     <- Chk.eval(f, arg)
 				_     <- Chk.upd_ev({E2} => Eval.set_cap(E2, Eval.cap(E_b)))
 				B_v   <- Chk.eval(codomain, arg)
@@ -102,9 +110,15 @@ raw {
 	})
 	let bounded_pi_asm := {payload, g, backing, E} => {
 		let (domain, codomain, bound) := unpack_v3(payload)
-		let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
-		if (backing != "None") { E0 }
+		if (backing != "None") {
+			let rp := E.kit.deep_res(E, payload)
+			let rc := E.kit.deep_res(E, backing.snd)
+			let r := bounded_pi_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
+			else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
+		}
 		else {
+			let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
 			with_tag(g, pair("BoundedPi", payload),
 			on_call(g, {self, fuel, next, x, stack, k, prev} =>
 				if (is_fork(Eval.cap(self))) {

@@ -72,12 +72,13 @@ raw {
 			{xs, backing, E} =>
 				if (backing == "None") { with_list_sym(elem_v, L_v, xs, E) }
 				else {
-					let c_v := backing.snd
+					let c_v := E.kit.deep_res(E, backing.snd)
 					if (Val.is_leaf(c_v)) { with_subst(xs, Val.leaf, E) }
 					else if (Val.is_fork(c_v)) {
-						let h1 := E.kit.fresh(pair("lh", c_v))
-						let h2 := E.kit.fresh(pair("lt", c_v))
-						assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E)))
+						let h1 := E.kit.fresh(pair("lh", xs))
+						let h2 := E.kit.fresh(pair("lt", xs))
+						let E1 := assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E))
+						if (is_pruned(E1)) { E1 } else { assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), E1) }
 					}
 					else { prune_ev(E) }
 				}
@@ -141,27 +142,33 @@ raw {
 			if (c_tag == tag_v) { found(c_fields) }
 			else { adt_find_ctor(rest, tag_v) }
 		}
-	let rec adt_refute_fields := {tys_v, p_v, E} =>
-		if (Val.is_leaf(tys_v)) { if (Val.is_leaf(p_v)) { found(pair(Val.leaf, E)) } else { nothing } }
+	let rec adt_refute_fields := {u_key, tys_v, p_v, E} => {
+		let rp := E.kit.deep_res(E, p_v)
+		if (Val.is_leaf(tys_v)) { if (Val.is_leaf(rp)) { found(pair(Val.leaf, E)) } else { nothing } }
 		else {
 			let (T1, rest) := unpack_v2(tys_v)
 			if (Val.is_leaf(rest)) {
-				let h := E.kit.fresh(pair("arf", p_v))
-				found(pair(h, assume_of_v(T1)(h, pair("Some", p_v), E)))
+				let h := E.kit.fresh(pair("arf", u_key))
+				let E1 := assume_of_v(T1)(h, pair("Some", rp), E)
+				if (is_pruned(E1)) { nothing } else { found(pair(h, E1)) }
 			}
-			else if (Val.is_fork(p_v)) {
-				let (pf, ps) := unpack_v2(p_v)
-				let h := E.kit.fresh(pair("arf", pf))
+			else if (Val.is_fork(rp)) {
+				let (pf, ps) := unpack_v2(rp)
+				let h := E.kit.fresh(pair("arf", u_key))
 				let E1 := assume_of_v(T1)(h, pair("Some", pf), E)
-				let sub := adt_refute_fields(rest, ps, E1)
-				if (is_found(sub)) {
-					let (sub_v, sub_E) := sub.snd
-					found(pair(Val.fork(h, sub_v), sub_E))
+				if (is_pruned(E1)) { nothing }
+				else {
+					let sub := adt_refute_fields(pair("arft", u_key), rest, ps, E1)
+					if (is_found(sub)) {
+						let (sub_v, sub_E) := sub.snd
+						found(pair(Val.fork(h, sub_v), sub_E))
+					}
+					else { nothing }
 				}
-				else { nothing }
 			}
 			else { nothing }
 		}
+	}
 	let rec adt_dispatch := {req} => {
 		let mode := req.fst
 		let ctors_fn_v := req.snd
@@ -205,16 +212,21 @@ raw {
 					with_tag(u, pair("ADT", ctors_fn_v), with_split(u, split_adt, E))
 				}
 				else {
-					let c_v := backing.snd
-					if (Val.is_fork(c_v) && Val.is_conc(ctors_fn_v)) {
-						let self_raw := mk_type_v(Val.conc_val(ctors_fn_v), chk_fn, asm_fn)
-						let cs_v := Val.conc(Val.conc_val(ctors_fn_v)(self_raw))
-						let hit := adt_find_ctor(cs_v, Val.left(c_v))
-						if (is_found(hit)) {
-							let rf := adt_refute_fields(hit.snd, Val.right(c_v), E)
-							if (is_found(rf)) {
-								let (rf_v, rf_E) := rf.snd
-								with_subst(u, Val.fork(Val.left(c_v), rf_v), rf_E)
+					let c_v := E.kit.deep_res(E, backing.snd)
+					let rcf := E.kit.deep_res(E, ctors_fn_v)
+					if (Val.is_fork(c_v) && Val.is_conc(rcf)) {
+						let self_raw := mk_type_v(Val.conc_val(rcf), chk_fn, asm_fn)
+						let cs_res := try_call(Val.conc_val(rcf), self_raw, refute_pred_fuel)
+						if (is_found(cs_res)) {
+							let cs_v := Val.conc(cs_res.snd)
+							let hit := adt_find_ctor(cs_v, Val.left(c_v))
+							if (is_found(hit)) {
+								let rf := adt_refute_fields(u, hit.snd, Val.right(c_v), E)
+								if (is_found(rf)) {
+									let (rf_v, rf_E) := rf.snd
+									with_subst(u, Val.fork(Val.left(c_v), rf_v), rf_E)
+								}
+								else { prune_ev(E) }
 							}
 							else { prune_ev(E) }
 						}
@@ -271,7 +283,7 @@ raw {
 	let record_asm := define_asm(
 		{fields_v, r, E} => record_sym(fields_v, r, E),
 		{fields_v, r, c_v, E} => {
-			let rf := adt_refute_fields(fields_v, c_v, E)
+			let rf := adt_refute_fields(r, E.kit.deep_res(E, fields_v), c_v, E)
 			if (is_found(rf)) {
 				let (rf_v, rf_E) := rf.snd
 				with_subst(r, rf_v, rf_E)
