@@ -176,10 +176,14 @@ describe("Disp linter rules", () => {
   it("prefer-impl-namespace flags type-prefixed top-level functions and allows impl blocks, let locals, and theorems", () => {
     expect(rules("wt_add := {a, b} => a\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
     expect(rules("u64_add := {a, b} => a\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
+    expect(rules("equiv_sym := {e} => e\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
+    expect(rules("path_coe := {p, x} => x\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
     expect(rules("Score : Type := Nat\nscore_ok := {x} => x\n", "prefer-impl-namespace")).toEqual(["prefer-impl-namespace"])
     expect(rules("impl WTFunc {\n\tadd := {a, b} => a\n}\n", "prefer-impl-namespace")).toEqual([])
     expect(rules("let wt_helper := {x} => x\n", "prefer-impl-namespace")).toEqual([])
     expect(rules("m_step_done : {v : Tree} -> Eq(v, v) := {_v} => t\n", "prefer-impl-namespace")).toEqual([])
+    expect(rules("nat_id_path : {n : Nat} -> Path(Nat, n, n) := {_n} => t\n", "prefer-impl-namespace")).toEqual([])
+    expect(rules("path_t := {a} => a\nequiv_t := {a} => a\nequiv_guard := {a} => a\npath_chk_id := {a} => a\n", "prefer-impl-namespace")).toEqual([])
   })
 })
 

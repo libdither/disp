@@ -1,7 +1,6 @@
 // Tests for dependent & polymorphic Record/Enum, intensional Eq transport/J,
 // observational Path (funext, pairs/records, quotients), and computational Equiv/univalence.
-open use "../kernel/prelude.disp"
-open use "../eq.disp"
+open use "../std.disp"
 
 // ---------------------------------------------------------------- 1. Dependent Records
 export Record.new("Monoid") {
@@ -76,9 +75,9 @@ test tr0.is_node = true
 test BinTree.Leaf.is_leaf = true
 
 // ---------------------------------------------------------------- 3. Eq transport & J
-test eq_refl(Nat, 3) = t
-test eq_transport(Bool, {_} => Nat, true, true, t, 5) = 5
-test eq_J(Nat, 2, {_b, _e} => Nat, 9, 2, t) = 9
+test Eq.refl(Nat, 3) = t
+test Eq.transport(Bool, {_} => Nat, true, true, t, 5) = 5
+test Eq.elim(Nat, 2, {_b, _e} => Nat, 9, 2, t) = 9
 
 // ---------------------------------------------------------------- 4. Observational Path & Equiv
 not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
@@ -87,16 +86,41 @@ test not_not_path = t
 Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
 bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
 bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
-bool_bit_equiv : Equiv(Bool, Bit01) := equiv_new(
+bool_bit_equiv : Equiv(Bool, Bit01) := Equiv.new(
 	Bool, Bit01, bool_to_bit, bit_to_bool,
 	{b} => if (b) { t } else { t },
 	{n} => if (is_zero(n)) { t } else { t })
-bool_bit_path : Path(Type_0, Bool, Bit01) := equiv_to_path(Bool, Bit01, bool_bit_equiv)
+bool_bit_path : Path(Type_0, Bool, Bit01) := Equiv.to_path(Bool, Bit01, bool_bit_equiv)
 bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
 
-test coe(Bool, Bit01, bool_bit_path, true) = 1
-test coe(Bool, Bit01, bool_bit_path, false) = 0
-test coe_inv(Bool, Bit01, bool_bit_path, 1) = true
-test coe_inv(Bool, Bit01, bool_bit_path, 0) = false
-test iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(true) = false
-test iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(false) = true
+test Path.coe(Bool, Bit01, bool_bit_path, true) = 1
+test Path.coe(Bool, Bit01, bool_bit_path, false) = 0
+test Path.coe_inv(Bool, Bit01, bool_bit_path, 1) = true
+test Path.coe_inv(Bool, Bit01, bool_bit_path, 0) = false
+test Equiv.conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(true) = false
+test Equiv.conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(false) = true
+
+// ---------------------------------------------------------------- 5. Stdlib Option & Result on Enum.poly
+opt_unwrap : {o : Option(Nat)} -> Nat :=>
+	match o {
+		Option.None => 0
+		Option.Some(n) => succ(n)
+	}
+res_to_nat : {r : Result(Nat, Nat)} -> Nat :=>
+	match r {
+		Result.Ok(n) => succ(n)
+		Result.Err(e) => e
+	}
+
+test Option_elim(Option.None, 0, {n} => succ(n)) = 0
+test Option_elim(Option.Some(7), 0, {n} => succ(n)) = 8
+test Option_elim(None, 0, {n} => succ(n)) = 0
+test Option_elim(Some(7), 0, {n} => succ(n)) = 8
+test opt_unwrap(None) = 0
+test opt_unwrap(Some(4)) = 5
+test Result_elim(Result.Ok(5), {n} => succ(n), {e} => e) = 6
+test Result_elim(Result.Err(9), {n} => succ(n), {e} => e) = 9
+test Result_elim(Ok(5), {n} => succ(n), {e} => e) = 6
+test Result_elim(Err(9), {n} => succ(n), {e} => e) = 9
+test res_to_nat(Ok(3)) = 4
+test res_to_nat(Err(11)) = 11

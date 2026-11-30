@@ -351,13 +351,13 @@ raw {
       Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
       bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
       bit_to_bool : Bit01 -> Bool := {n} => if (is_zero(n)) { false } else { true }
-      bool_bit_equiv : Equiv(Bool, Bit01) := equiv_new(
+      bool_bit_equiv : Equiv(Bool, Bit01) := Equiv.new(
         Bool, Bit01, bool_to_bit, bit_to_bool,
         {b} => if (b) { t } else { t },
         {n} => if (is_zero(n)) { t } else { t })
-      bool_bit_path : Path(Type_0, Bool, Bit01) := equiv_to_path(Bool, Bit01, bool_bit_equiv)
+      bool_bit_path : Path(Type_0, Bool, Bit01) := Equiv.to_path(Bool, Bit01, bool_bit_equiv)
       bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
-      not_vs_bit_flip : Path(Bool -> Bool, not, iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)) := t
+      not_vs_bit_flip : Path(Bool -> Bool, not, Equiv.conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)) := t
 
       fin_path : FinType_0 := Path(Bool, true, true)
       tot_path : TotalType_0 := Path(Nat -> Nat, {n} => n, {n} => n)
@@ -380,10 +380,41 @@ raw {
       open use "${LIB}/eq.disp"
       Bit01 := Data({n} => n == 0 || n == 1)
       bit_to_bool : Bit01 -> Bool := {n} => if (n == 0) { false } else { true }
-      bad_equiv : Equiv(Bool, Bit01) := equiv_new(Bool, Bit01, {_} => 0, bit_to_bool, {b} => if (b) { t } else { t }, {n} => if (n == 0) { t } else if (n == 1) { t } else { t })
+      bad_equiv : Equiv(Bool, Bit01) := Equiv.new(Bool, Bit01, {_} => 0, bit_to_bool, {b} => if (b) { t } else { t }, {n} => if (n == 0) { t } else if (n == 1) { t } else { t })
     `)).toThrow(/failing entry: bad_equiv \(/)
 
     expect(load(`bad_cmp : {A : Type_0, a : A} -> Bool :=> a == a`))
       .toThrow(/failing entry: bad_cmp \(Compares abstract value\)/)
+  }, 120000)
+
+  it("stdlib Option and Result on Enum.poly check Option_elim, Result_elim, and match, and reject ill-typed payloads", () => {
+    const good = `
+      open use "${LIB}/std.disp"
+
+      o_elim : {o : Option(Nat)} -> Nat :=> Option_elim(o, 0, {n} => succ(n))
+      o_match : {o : Option(Nat)} -> Nat :=>
+        match o {
+          Option.None => 0
+          Option.Some(n) => succ(n)
+        }
+      r_elim : {r : Result(Nat, Bool)} -> Nat :=> Result_elim(r, {n} => succ(n), {b} => if (b) { 1 } else { 0 })
+      r_match : {r : Result(Nat, Bool)} -> Nat :=>
+        match r {
+          Result.Ok(n) => succ(n)
+          Result.Err(b) => if (b) { 1 } else { 0 }
+        }
+      eq_ok : Eq(1, 1) := Eq.refl(Nat, 1)
+    `
+    expect(load(good)).not.toThrow()
+
+    expect(load(`
+      open use "${LIB}/std.disp"
+      bad_opt : Option(Nat) := Option.Some(false)
+    `)).toThrow(/failing entry: bad_opt \(/)
+
+    expect(load(`
+      open use "${LIB}/std.disp"
+      bad_res : Result(Nat, Bool) := Result.Err(3)
+    `)).toThrow(/failing entry: bad_res \(/)
   }, 120000)
 })
