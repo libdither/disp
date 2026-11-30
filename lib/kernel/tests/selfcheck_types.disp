@@ -22,35 +22,8 @@ EvalT : Type := Pair(Tree, Pair(Tree, Pair(Tree, Pair(EvMeta, Pair(KitT, Pair(Tr
 /// Finite type descriptor (`pair("Finite", pair(members, type_val))`)
 FiniteDesc : Type := Pair(The(Tree, "Finite"), Pair(List(Tree), TypeVal))
 
-/// Exact dependent small-step machine & frame shapes (`lib/core/machine.disp`)
-MFrame : Type := Sigma(Tree, {tag} => if (tag == "To" || tag == "Res") { Tree } else { Pair(Tree, Tree) })
-RunMachine : Type := Pair(Tree, Pair(Pair(Tree, Tree), List(MFrame)))
-Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { Pair(Pair(Tree, Tree), List(MFrame)) })
-
-/// Honest verification verdict (`"Proved"` | `"Open"` | `pair("Refuted", c)` | `pair("Open", r)`)
+/// Honest verification verdict (for checking `stream_refute.disp`)
 Verdict : Type := Refine(Tree, {v} =>
 	if (v == "Proved" || v == "Open") { true }
 	else if (is_fork(v)) { v.fst == "Refuted" || v.fst == "Open" }
 	else { false })
-
-/// Exact dependent stream, coalgebra, and claim types (`lib/core/stream.disp`, `lib/core/claim.disp`)
-Step : Type -> Type -> Type := {R, X} => Sigma(Tree, {tag} => if (tag == "Finished") { R } else { X })
-FinishedStep : Type -> Type := {R} => Pair(The(Tree, "Finished"), R)
-RunningStep : Type -> Type := {X} => Pair(The(Tree, "Running"), X)
-Emit : Type -> Type -> Type := {T, X} => Pair(T, X)
-Poll : Type -> Type := {V} => Sigma(Tree, {tag} => if (tag == "Yield") { V } else { Unit })
-YieldPoll : Type -> Type := {V} => Pair(The(Tree, "Yield"), V)
-Ending : Type := Tree
-ItemStep : Type -> Type -> Type := {V, X} => Step(Ending, Emit(Poll(V), X))
-RunningItemStep : Type -> Type -> Type := {V, X} => Pair(The(Tree, "Running"), Emit(Poll(V), X))
-Budget : Type -> Type := {St} => Pair(Nat, St)
-Outcome : Type -> Type -> Type := {V, I} => Sigma(Tree, {tag} => if (tag == "Yield") { V } else if (tag == "Split") { Pair(Tree, List(I)) } else { Tree })
-CoalgShape : Type := Pair(Tree, Pair(Tree, Tree))
-StoppingShape : Type := Pair(Tree -> Nat, CoalgShape)
-TakenShape : Type -> Type := {V} => Pair(List(V), CoalgShape)
-PhaseShape : Type := Sigma(Tree, {tag} => if (tag == "Second") { CoalgShape } else { CoalgShape })
-RoundShape : Type -> Type := {V} => Pair(List(V), Pair(List(CoalgShape), Bool))
-MergeStateShape : Type -> Type := {V} => Pair(CoalgShape, Pair(List(CoalgShape), Pair(List(V), Pair(Bool, Step(Ending, Unit)))))
-ClaimT : Type := Tree -> Tree -> Bool
-LensT : Type := Pair(Tree -> Tree, Tree -> Tree -> Tree)
-CallChallengeT : Type := Pair(Tree, Tree)

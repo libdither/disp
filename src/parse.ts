@@ -206,12 +206,12 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; recordField?: { type: string; field: string; fieldType: Expr | null }; enumVariant?: EnumVariantMeta }
-  | { tag: "let"; name: string; type: Expr | null; body: Expr }
-  | { tag: "bind"; name: string; expr: Expr }
-  | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number }
-  | { tag: "open"; expr: Expr }
-  | { tag: "export"; expr: Expr; line?: number; endLine?: number }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null }; enumVariant?: EnumVariantMeta }
+  | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
+  | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
+  | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
+  | { tag: "open"; expr: Expr; isRaw?: boolean }
+  | { tag: "export"; expr: Expr; line?: number; endLine?: number; isRaw?: boolean }
 // A "field" is a DECLARATION: `head? NAME (: T)? (:= v)?` (the declaration
 // protocol; SYNTAX.typ § record members). `head` is the optional request-decorator expression
 // (e.g. `guard g`, or `let` — the private-write decorator, an ordinary library
@@ -2075,7 +2075,8 @@ const exportItemP: P<RecMember> = (ts, i) => {
 
 // `impl TypeName { decl1; decl2; ... }` — pure syntax sugar that prefixes every
 // non-`let` method declaration inside `{ ... }` with `TypeName.` and registers it
-// in dot-method dispatch (`recordField`).
+// in dot-method dispatch (`recordField`). Supports `raw` prefix on individual members
+// or `raw { ... }` blocks inside `impl`.
 const implItemP: P<RecMember[]> = (ts, i) => {
   if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "impl")) return err("expected 'impl'", i)
   const nameR = idP(ts, i + 1)
@@ -2083,10 +2084,44 @@ const implItemP: P<RecMember[]> = (ts, i) => {
   const open = nl(punctP("{"))(ts, nameR.pos)
   if (!open.ok) return err("expected '{' in impl block", i)
   const typeName = nameR.v
-  const memberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(
+  const baseMemberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(
     makeFieldP(lazy(() => expr), true, typeName),
     makeHeadFieldP(typeName),
   ))
+  const markRaw = (m: RecMember | RecMember[]): RecMember[] => {
+    const arr = Array.isArray(m) ? m : [m]
+    for (const it of arr) it.isRaw = true
+    return arr
+  }
+  const memberP: P<RecMember | RecMember[]> = (ts2, j) => {
+    if (ts2[j].t === "id" && (ts2[j] as { v: string }).v === "raw") {
+      const openRaw = nl(punctP("{"))(ts2, j + 1)
+      if (openRaw.ok) {
+        const inner: RecMember[] = []
+        let p2 = openRaw.pos
+        for (;;) {
+          while (ts2[p2].t === "nl" || (ts2[p2].t === "punct" && (ts2[p2] as any).v === ";")) p2++
+          if (ts2[p2].t === "punct" && (ts2[p2] as any).v === "}") { p2++; break }
+          if (ts2[p2].t === "eof") throw new Error(`parse: line ${tokLine(ts2, j)}: unterminated 'raw {' block in impl ${typeName}`)
+          const ms = p2
+          const mr = memberP(ts2, p2)
+          if (!mr.ok) throw new Error(`parse: impl ${typeName} raw: ${mr.msg}`)
+          const mSp = spanBetween(ts2, ms, mr.pos)
+          for (const it of markRaw(mr.v)) { attachSpan(it, mSp); inner.push(it) }
+          p2 = mr.pos
+        }
+        return ok(inner, p2)
+      }
+      const next = ts2[j + 1]
+      const isDeclHead = !(next.t === "eof" || next.t === "nl"
+        || (next.t === "punct" && (next.v === ":" || next.v === "::" || next.v === ":=" || next.v === ":=>" || next.v === "=" || next.v === "(" || next.v === "." || next.v === "," || next.v === ";" || next.v === "}")))
+      if (isDeclHead) {
+        const inner = memberP(ts2, j + 1)
+        if (inner.ok) return ok(markRaw(inner.v), inner.pos)
+      }
+    }
+    return baseMemberP(ts2, j)
+  }
   const out: RecMember[] = []
   let pos = open.pos
   for (;;) {
@@ -2108,7 +2143,44 @@ const implItemP: P<RecMember[]> = (ts, i) => {
   return ok(out, pos)
 }
 
-const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))
+// `raw { item1; item2; ... }` or `raw <item>`: marks the contained item(s) as part
+// of the module's bootstrap surface (`isRaw: true`). `use raw` loads ONLY `raw`-marked
+// items; normal `use` loads everything (both `raw` and non-`raw`). Contextual: `raw := 1`
+// still parses as a plain identifier.
+const rawItemP: P<RecMember[]> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "raw")) return err("expected 'raw'", i)
+  const markRaw = (m: RecMember | RecMember[]): RecMember[] => {
+    const arr = Array.isArray(m) ? m : [m]
+    for (const it of arr) it.isRaw = true
+    return arr
+  }
+  const open = nl(punctP("{"))(ts, i + 1)
+  if (open.ok) {
+    const out: RecMember[] = []
+    let pos = open.pos
+    for (;;) {
+      while (ts[pos].t === "nl" || (ts[pos].t === "punct" && (ts[pos] as any).v === ";")) pos++
+      if (ts[pos].t === "punct" && (ts[pos] as any).v === "}") { pos++; break }
+      if (ts[pos].t === "eof") throw new Error(`parse: line ${tokLine(ts, i)}: unterminated 'raw {' block`)
+      const mStart = pos
+      const m = itemP(ts, pos)
+      if (!m.ok) throw new Error(`parse: line ${tokLine(ts, pos)}: in raw block: ${m.msg}`)
+      const mSpan = spanBetween(ts, mStart, m.pos)
+      for (const it of markRaw(m.v)) { attachSpan(it, mSpan); out.push(it) }
+      pos = m.pos
+    }
+    return ok(out, pos)
+  }
+  const next = ts[i + 1]
+  if (next.t === "eof" || next.t === "nl"
+      || (next.t === "punct" && (next.v === ":" || next.v === "::" || next.v === ":=" || next.v === ":=>" || next.v === "=" || next.v === "(" || next.v === "." || next.v === "," || next.v === ";" || next.v === "}")))
+    return err("not a raw item", i)
+  const inner = itemP(ts, i + 1)
+  if (!inner.ok) return err("not a raw item", i)
+  return ok(markRaw(inner.v), inner.pos)
+}
+
+const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(rawItemP, openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))
 
 // Parse source into items.
 export function parseItems(src: string, sourcePath?: string): RecMember[] {
