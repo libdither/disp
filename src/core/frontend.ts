@@ -51,6 +51,8 @@ export interface CoreGiven<SExpr = unknown> {
   name: string
   type: SExpr | null
   dflt: SExpr | null
+  /// True when declared inside a `raw` item/block (participates in `use raw` loads).
+  raw?: boolean
 }
 
 /// Syntax-independent top-level module items consumed by the core driver.
@@ -66,12 +68,14 @@ export type CoreItem<SExpr = unknown> =
       docType?: SExpr
       line?: number
       endLine?: number
+      /// True when declared inside a `raw` item/block (loaded by both `use` and `use raw`).
+      raw?: boolean
       /// Opaque frontend-private metadata forwarded to `onDeclared`.
       meta?: unknown
     }
-  | { tag: "test"; lhs: SExpr; rhs: SExpr; line?: number; endLine?: number }
-  | { tag: "open"; expr: SExpr }
-  | { tag: "export"; expr: SExpr; line?: number; endLine?: number }
+  | { tag: "test"; lhs: SExpr; rhs: SExpr; line?: number; endLine?: number; raw?: boolean }
+  | { tag: "open"; expr: SExpr; raw?: boolean }
+  | { tag: "export"; expr: SExpr; line?: number; endLine?: number; raw?: boolean }
 
 /// Result of parsing a single source module with a frontend.
 export interface FrontendModule<SExpr = unknown> {

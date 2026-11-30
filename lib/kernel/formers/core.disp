@@ -1,336 +1,337 @@
 // Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
 // and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
-open use raw "../../prelude.disp" {}
-open use raw "../../core/nat.disp" {}
-open use raw "../../core/list.disp" {}
-open use raw "../../core/machine.disp" {}
-open use raw "../engine.disp" {}
+raw {
+	open use raw "../../prelude.disp" {}
+	open use raw "../../nat.disp" {}
+	open use raw "../../list.disp" {}
+	open use raw "../../machine.disp" {}
+	open use raw "../engine.disp" {}
 
-// Loaded raw during kernel boot; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
-open given {
-	Tree : Tree
-	Type : Tree
-	Type_0 : Tree
-	TypeVal : Type
-	TypeFamK : Type
-	Val : Type
-	Eval : Type
-	Bool : Type
-	Nat : Type
-	List : Type -> Type
-	Pi : Tree
-	check_module : Tree
-	make_record : Tree
-	list_const : Tree
-}
-
-let eff_bind := chk_bind
-
-// ================================================================ 1. Atoms & Predicates
-
-/// Top type: every value passes; abstract handles gain no extra operations
-AnyT : Type_0 := mk_type(
-	{E, fuel, next, v, k} => k(E, fuel, next, v),
-	{_u, _backing, E} => E)
-
-/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
-EmptyT : Type_0 := mk_type(
-	{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v))),
-	{_u, _backing, E} => prune_ev(E))
-
-/// Raw tree type: every value passes; on triage, splits into `leaf | stem(c) | fork(l, r)`
-TreeT : Type_0 := mk_type(
-	{E, fuel, next, v, k} => k(E, fuel, next, v),
-	{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
-
-/// Predicate-defined data type `data_t(pred)`
-/// Intro: run `pred(v) == true` (with a concrete fast path) | Elim: derive covering cases on triage
-let data_chk := {pred_v, E, fuel, next, v, k} => {
-	let rv := E.kit.deep_res(E, v)
-	let fast :=
-		if (Val.is_conc(pred_v) && Val.is_conc(rv)) {
-			let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), fast_data_fuel)
-			if (is_found(r1)) { r1 } else { try_call(Val.conc_val(pred_v), Val.conc_val(rv), fuel.dbl.dbl) }
-		}
-		else { nothing }
-	if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
-	else {
-		({
-			ans <- chk_eval(pred_v, v)
-			if (ans == Val.true) { chk_pure(v) } else { chk_fault(v) }
-		})(E, fuel, next, k)
+	// Loaded raw during kernel boot; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
+	open given {
+		Tree : Tree
+		Type : Tree
+		Type_0 : Tree
+		TypeVal : Type
+		TypeFamK : Type
+		Val : Type
+		Eval : Type
+		Bool : Type
+		Nat : Type
+		List : Type -> Type
+		Pi : Tree
+		check_module : Tree
+		make_record : Tree
+		list_const : Tree
 	}
-}
-let data_asm := define_asm(
-	{pred_v, u, E} => with_data(pred_v, u, E),
-	{pred_v, u, c_v, E} =>
-		if (Val.is_conc(pred_v) && Val.is_conc(c_v)) {
-			let r := try_call(Val.conc_val(pred_v), Val.conc_val(c_v), refute_pred_fuel)
-			if (is_found(r) && r.snd == true) { with_subst(u, c_v, E) } else { prune_ev(E) }
-		}
-		else { prune_ev(E) })
-data_chk_id := data_chk
-data_t : {p : Tree} -> Type_0 :=> mk_type_v(p, data_chk, data_asm)
 
-/// Unit type: inhabited only by the leaf `t`
-UnitT : Type_0 := data_t(is_leaf)
+	let eff_bind := chk_bind
 
-// ================================================================ 2. Refinements & Equality
+	// ================================================================ 1. Atoms & Predicates
 
-/// Refinement type `refine_t(A, pred)`
-/// Intro: check `v : A` and `pred(v) == true` | Elim: assume `u : A` plus the fact `pred(u) == true`
-let refine_chk := chk_from({payload, v} => {
-	let (domain, pred) := unpack_v2(payload)
-	v1  <- chk_val(domain, v)
-	ans <- chk_eval(pred, v1)
-	if (ans == Val.true) { chk_pure(v1) } else { chk_fault(v1) }
-})
-let refine_asm := define_asm(
-	{payload, u, E} => {
-		let (domain, pred) := unpack_v2(payload)
-		with_fact(pred, u, Val.true, assume_of_v(domain)(u, "None", E))
-	},
-	{payload, u, c_v, E} => {
-		let (domain, pred) := unpack_v2(payload)
-		if (Val.is_conc(pred) && Val.is_conc(c_v)) {
-			let r := try_call(Val.conc_val(pred), Val.conc_val(c_v), refute_pred_fuel)
-			if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
-		}
-		else { prune_ev(E) }
-	})
-refine_chk_id := refine_chk
-refine_t : {A : TypeVal, p : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, p), refine_chk, refine_asm)
+	/// Top type: every value passes; abstract handles gain no extra operations
+	AnyT : Type_0 := mk_type(
+		{E, fuel, next, v, k} => k(E, fuel, next, v),
+		{_u, _backing, E} => E)
 
-/// Singleton type `the_t(A, target)`
-/// Intro: check `v : A` and `v == target` | Elim: assume `u : A` and substitute `u -> target`
-let the_chk := chk_from({payload, v} => {
-	let (domain, target) := unpack_v2(payload)
-	v1 <- chk_val(domain, v)
-	E1 <- chk_get_ev
-	if (E1.eq(E1, v1, target) == "True") { chk_pure(v1) }
-	else { chk_fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
-})
-let the_asm := define_asm(
-	{payload, u, E} => {
-		let (domain, target) := unpack_v2(payload)
-		let E0 := assume_of_v(domain)(u, "None", E)
-		let resolved := E0.kit.deep_res(E0, target)
-		if (not(Val.occurs(u, resolved))) { with_subst(u, resolved, E0) }
-		else { with_eq(u, target, E0) }
-	},
-	{payload, u, c_v, E} => {
-		let (domain, target) := unpack_v2(payload)
-		if (c_v == target) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
-	})
-the_chk_id := the_chk
-the_t : {A : TypeVal, target : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
-the_t_v : {A_v : Tree, target_v : Tree} -> Val :=> mk_type_val(Val.fork(A_v, target_v), the_chk, the_asm)
+	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
+	EmptyT : Type_0 := mk_type(
+		{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v))),
+		{_u, _backing, E} => prune_ev(E))
 
-/// Propositional equality type `eq_t(lhs, rhs)` (witnessed by `t`)
-/// Intro: check `v : Unit` and `lhs == rhs` | Elim: add equality `lhs == rhs` and substitute `u -> t`
-let eq_chk := chk_from({payload, v} => {
-	let (lhs, rhs) := unpack_v2(payload)
-	v1 <- chk_val(Val.conc(UnitT), v)
-	E1 <- chk_get_ev
-	if (E1.eq(E1, lhs, rhs) == "True") { chk_pure(v1) }
-	else { chk_fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
-})
-let eq_asm := define_asm(
-	{payload, u, E} => {
-		let (lhs, rhs) := unpack_v2(payload)
-		with_eq(lhs, rhs, with_subst(u, Val.leaf, E))
-	},
-	{payload, u, c_v, E} => {
-		let (lhs, rhs) := unpack_v2(payload)
-		if (Val.is_leaf(c_v) && lhs == rhs) { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
-	})
-eq_chk_id := eq_chk
-eq_t : {a : Tree, b : Tree} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
+	/// Raw tree type: every value passes; on triage, splits into `leaf | stem(c) | fork(l, r)`
+	TreeT : Type_0 := mk_type(
+		{E, fuel, next, v, k} => k(E, fuel, next, v),
+		{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
 
-// ================================================================ 3. Dependent Pairs & Functions (Core MLTT)
-
-/// Dependent pair type `sigma_t(A, fam)`
-/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`
-let sigma_chk := chk_from({payload, p} => {
-	let (domain, codomain) := unpack_v2(payload)
-	_ <- chk_upd_ev({E} => Eval.set_rec(E, "None"))
-	chk_if_tagged(pair("Sigma", pair(domain, codomain)), p, {
-		(a, b) <- chk_split_fork(p)
-		a1     <- chk_val(domain, a)
-		B_v    <- chk_eval(codomain, a1)
-		_      <- chk_val(B_v, b)
-		chk_pure(p)
-	})
-})
-let sigma_asm := define_asm(
-	{payload, p, E} => {
-		let (domain, codomain) := unpack_v2(payload)
-		with_sigma_sym(domain, codomain, p, E)
-	},
-	{payload, p, c_v, E} => {
-		let (domain, codomain) := unpack_v2(payload)
-		if (Val.is_fork(c_v) && Val.is_conc(codomain) && Val.is_conc(Val.left(c_v))) {
-			let (cf_v, cs_v) := unpack_v2(c_v)
-			let rB := try_call(Val.conc_val(codomain), Val.conc_val(cf_v), refute_pred_fuel)
-			if (is_found(rB)) {
-				let h1 := E.kit.fresh(pair("sf", c_v))
-				let h2 := E.kit.fresh(pair("ss", c_v))
-				let E1 := assume_of_v(domain)(h1, pair("Some", cf_v), with_subst(p, Val.fork(h1, h2), E))
-				assume_of_v(Val.conc(rB.snd))(h2, pair("Some", cs_v), E1)
-			}
-			else { prune_ev(E) }
-		}
-		else { prune_ev(E) }
-	})
-sigma_chk_id := sigma_chk
-sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
-	let sig_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
-	mk_type_v_at(sig_lvl, pair(A, fam), sigma_chk, sigma_asm)
-}
-sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_type_val(Val.fork(A_v, fam_v), sigma_chk, sigma_asm)
-pair_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> sigma_t(A, {_x} => B)
-pair_t_v : {A_v : Val, B_v : Val} -> Val :=> sigma_t_v(A_v, Val.fork(Val.leaf, B_v))
-
-/// Dependent function type `pi_t(A, fam)` (`"Rec"` = total lexicographic, `"PartialRec"` = partial)
-/// Intro: quantify `arg : A`, evaluate `f(arg)`, check result at `fam(arg)`
-/// Elim: calling `g(x)` checks `x : A` and returns a fresh handle `Call(g, x) : fam(x)`; inspecting/comparing `g` faults
-let rec peel_call := {v, args} =>
-	if (Val.is_call(v)) {
-		let (cf, cx) := v.snd
-		peel_call(cf, cons(cx, args))
-	}
-	else { pair(v, args) }
-
-let rec pi_dispatch := {req} => {
-	let mode := req.fst
-	let data_v := req.snd
-	let chk_fn := {d} => pi_dispatch(pair("chk", d))
-	let asm_fn := {d} => pi_dispatch(pair("asm", d))
-	let mk_v := {d} => mk_type_val(d, chk_fn, asm_fn)
-	let (rec_tag_v, domain, codomain) := unpack_v3(data_v)
-	let rec_tag := Val.conc_val(rec_tag_v)
-	let pi_tag := pair("Pi", data_v)
-	let build_tail_ty := fix({go, arg_tys, args, ret_v} =>
-		if (args.is_nil) { found(ret_v) }
-		else {
-			let a_opt := lookup(arg_tys, args.head)
-			if (is_found(a_opt)) {
-				let rest := go(arg_tys, args.tail, ret_v)
-				if (is_found(rest)) { found(mk_v(Val.fork(rec_tag_v, Val.fork(a_opt.snd, Val.fork(Val.leaf, rest.snd))))) }
-				else { nothing }
+	/// Predicate-defined data type `data_t(pred)`
+	/// Intro: run `pred(v) == true` (with a concrete fast path) | Elim: derive covering cases on triage
+	let data_chk := {pred_v, E, fuel, next, v, k} => {
+		let rv := E.kit.deep_res(E, v)
+		let fast :=
+			if (Val.is_conc(pred_v) && Val.is_conc(rv)) {
+				let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), fast_data_fuel)
+				if (is_found(r1)) { r1 } else { try_call(Val.conc_val(pred_v), Val.conc_val(rv), fuel.dbl.dbl) }
 			}
 			else { nothing }
-		})
-	let check_tail := {T_v, r} => {E, fl, nx, k} => {
-		let ans := check_of_v(T_v)(E, fl, nx, r, k)
-		if (is_yes(ans)) { ans }
+		if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
 		else {
-			let (fn_v, args) := peel_call(r, [])
-			if (not(args.is_nil) && Val.is_fix_fn(fn_v)) {
-				let ty_opt := build_tail_ty(Eval.arg_tys(E), args, T_v)
-				if (is_found(ty_opt)) {
-					let T_fn := ty_opt.snd
-					let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
-					if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
-						k(E, fl, nx, r)
+			({
+				ans <- chk_eval(pred_v, v)
+				if (ans == Val.true) { chk_pure(v) } else { chk_fault(v) }
+			})(E, fuel, next, k)
+		}
+	}
+	let data_asm := define_asm(
+		{pred_v, u, E} => with_data(pred_v, u, E),
+		{pred_v, u, c_v, E} =>
+			if (Val.is_conc(pred_v) && Val.is_conc(c_v)) {
+				let r := try_call(Val.conc_val(pred_v), Val.conc_val(c_v), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { with_subst(u, c_v, E) } else { prune_ev(E) }
+			}
+			else { prune_ev(E) })
+	data_chk_id := data_chk
+	data_t : {p : Tree} -> Type_0 :=> mk_type_v(p, data_chk, data_asm)
+
+	/// Unit type: inhabited only by the leaf `t`
+	UnitT : Type_0 := data_t(is_leaf)
+
+	// ================================================================ 2. Refinements & Equality
+
+	/// Refinement type `refine_t(A, pred)`
+	/// Intro: check `v : A` and `pred(v) == true` | Elim: assume `u : A` plus the fact `pred(u) == true`
+	let refine_chk := chk_from({payload, v} => {
+		let (domain, pred) := unpack_v2(payload)
+		v1  <- chk_val(domain, v)
+		ans <- chk_eval(pred, v1)
+		if (ans == Val.true) { chk_pure(v1) } else { chk_fault(v1) }
+	})
+	let refine_asm := define_asm(
+		{payload, u, E} => {
+			let (domain, pred) := unpack_v2(payload)
+			with_fact(pred, u, Val.true, assume_of_v(domain)(u, "None", E))
+		},
+		{payload, u, c_v, E} => {
+			let (domain, pred) := unpack_v2(payload)
+			if (Val.is_conc(pred) && Val.is_conc(c_v)) {
+				let r := try_call(Val.conc_val(pred), Val.conc_val(c_v), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
+			}
+			else { prune_ev(E) }
+		})
+	refine_chk_id := refine_chk
+	refine_t : {A : TypeVal, p : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, p), refine_chk, refine_asm)
+
+	/// Singleton type `the_t(A, target)`
+	/// Intro: check `v : A` and `v == target` | Elim: assume `u : A` and substitute `u -> target`
+	let the_chk := chk_from({payload, v} => {
+		let (domain, target) := unpack_v2(payload)
+		v1 <- chk_val(domain, v)
+		E1 <- chk_get_ev
+		if (E1.eq(E1, v1, target) == "True") { chk_pure(v1) }
+		else { chk_fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
+	})
+	let the_asm := define_asm(
+		{payload, u, E} => {
+			let (domain, target) := unpack_v2(payload)
+			let E0 := assume_of_v(domain)(u, "None", E)
+			let resolved := E0.kit.deep_res(E0, target)
+			if (not(Val.occurs(u, resolved))) { with_subst(u, resolved, E0) }
+			else { with_eq(u, target, E0) }
+		},
+		{payload, u, c_v, E} => {
+			let (domain, target) := unpack_v2(payload)
+			if (c_v == target) { assume_of_v(domain)(u, pair("Some", c_v), E) } else { prune_ev(E) }
+		})
+	the_chk_id := the_chk
+	the_t : {A : TypeVal, target : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
+	the_t_v : {A_v : Tree, target_v : Tree} -> Val :=> mk_type_val(Val.fork(A_v, target_v), the_chk, the_asm)
+
+	/// Propositional equality type `eq_t(lhs, rhs)` (witnessed by `t`)
+	/// Intro: check `v : Unit` and `lhs == rhs` | Elim: add equality `lhs == rhs` and substitute `u -> t`
+	let eq_chk := chk_from({payload, v} => {
+		let (lhs, rhs) := unpack_v2(payload)
+		v1 <- chk_val(Val.conc(UnitT), v)
+		E1 <- chk_get_ev
+		if (E1.eq(E1, lhs, rhs) == "True") { chk_pure(v1) }
+		else { chk_fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
+	})
+	let eq_asm := define_asm(
+		{payload, u, E} => {
+			let (lhs, rhs) := unpack_v2(payload)
+			with_eq(lhs, rhs, with_subst(u, Val.leaf, E))
+		},
+		{payload, u, c_v, E} => {
+			let (lhs, rhs) := unpack_v2(payload)
+			if (Val.is_leaf(c_v) && lhs == rhs) { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
+		})
+	eq_chk_id := eq_chk
+	eq_t : {a : Tree, b : Tree} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
+
+	// ================================================================ 3. Dependent Pairs & Functions (Core MLTT)
+
+	/// Dependent pair type `sigma_t(A, fam)`
+	/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`
+	let sigma_chk := chk_from({payload, p} => {
+		let (domain, codomain) := unpack_v2(payload)
+		_ <- chk_upd_ev({E} => Eval.set_rec(E, "None"))
+		chk_if_tagged(pair("Sigma", pair(domain, codomain)), p, {
+			(a, b) <- chk_split_fork(p)
+			a1     <- chk_val(domain, a)
+			B_v    <- chk_eval(codomain, a1)
+			_      <- chk_val(B_v, b)
+			chk_pure(p)
+		})
+	})
+	let sigma_asm := define_asm(
+		{payload, p, E} => {
+			let (domain, codomain) := unpack_v2(payload)
+			with_sigma_sym(domain, codomain, p, E)
+		},
+		{payload, p, c_v, E} => {
+			let (domain, codomain) := unpack_v2(payload)
+			if (Val.is_fork(c_v) && Val.is_conc(codomain) && Val.is_conc(Val.left(c_v))) {
+				let (cf_v, cs_v) := unpack_v2(c_v)
+				let rB := try_call(Val.conc_val(codomain), Val.conc_val(cf_v), refute_pred_fuel)
+				if (is_found(rB)) {
+					let h1 := E.kit.fresh(pair("sf", c_v))
+					let h2 := E.kit.fresh(pair("ss", c_v))
+					let E1 := assume_of_v(domain)(h1, pair("Some", cf_v), with_subst(p, Val.fork(h1, h2), E))
+					assume_of_v(Val.conc(rB.snd))(h2, pair("Some", cs_v), E1)
+				}
+				else { prune_ev(E) }
+			}
+			else { prune_ev(E) }
+		})
+	sigma_chk_id := sigma_chk
+	sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
+		let sig_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
+		mk_type_v_at(sig_lvl, pair(A, fam), sigma_chk, sigma_asm)
+	}
+	sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_type_val(Val.fork(A_v, fam_v), sigma_chk, sigma_asm)
+	pair_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> sigma_t(A, {_x} => B)
+	pair_t_v : {A_v : Val, B_v : Val} -> Val :=> sigma_t_v(A_v, Val.fork(Val.leaf, B_v))
+
+	/// Dependent function type `pi_t(A, fam)` (`"Rec"` = total lexicographic, `"PartialRec"` = partial)
+	/// Intro: quantify `arg : A`, evaluate `f(arg)`, check result at `fam(arg)`
+	/// Elim: calling `g(x)` checks `x : A` and returns a fresh handle `Call(g, x) : fam(x)`; inspecting/comparing `g` faults
+	let rec peel_call := {v, args} =>
+		if (Val.is_call(v)) {
+			let (cf, cx) := v.snd
+			peel_call(cf, cons(cx, args))
+		}
+		else { pair(v, args) }
+
+	let rec pi_dispatch := {req} => {
+		let mode := req.fst
+		let data_v := req.snd
+		let chk_fn := {d} => pi_dispatch(pair("chk", d))
+		let asm_fn := {d} => pi_dispatch(pair("asm", d))
+		let mk_v := {d} => mk_type_val(d, chk_fn, asm_fn)
+		let (rec_tag_v, domain, codomain) := unpack_v3(data_v)
+		let rec_tag := Val.conc_val(rec_tag_v)
+		let pi_tag := pair("Pi", data_v)
+		let build_tail_ty := fix({go, arg_tys, args, ret_v} =>
+			if (args.is_nil) { found(ret_v) }
+			else {
+				let a_opt := lookup(arg_tys, args.head)
+				if (is_found(a_opt)) {
+					let rest := go(arg_tys, args.tail, ret_v)
+					if (is_found(rest)) { found(mk_v(Val.fork(rec_tag_v, Val.fork(a_opt.snd, Val.fork(Val.leaf, rest.snd))))) }
+					else { nothing }
+				}
+				else { nothing }
+			})
+		let check_tail := {T_v, r} => {E, fl, nx, k} => {
+			let ans := check_of_v(T_v)(E, fl, nx, r, k)
+			if (is_yes(ans)) { ans }
+			else {
+				let (fn_v, args) := peel_call(r, [])
+				if (not(args.is_nil) && Val.is_fix_fn(fn_v)) {
+					let ty_opt := build_tail_ty(Eval.arg_tys(E), args, T_v)
+					if (is_found(ty_opt)) {
+						let T_fn := ty_opt.snd
+						let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
+						if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
+							k(E, fl, nx, r)
+						}
+						else { check_of_v(T_fn)(Eval.set_rec(E, "None"), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r)) }
 					}
-					else { check_of_v(T_fn)(Eval.set_rec(E, "None"), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r)) }
+					else { ans }
 				}
 				else { ans }
 			}
-			else { ans }
 		}
-	}
-	if (mode == "chk") {
-		{E, fuel, next, f, k} => {
-			let self_v := mk_v(data_v)
-			if (rec_tag == "PartialRec" && E.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
-			else if (rec_tag == "Rec" && E.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
-			else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
-			else {
-				chk_quant(domain, pair(rec_tag, self_v), f, {arg, _b} => {
-					res <- chk_eval(f, arg)
-					B_v <- chk_eval(codomain, arg)
-					check_tail(B_v, res)
-				})(E, fuel, next, k)
+		if (mode == "chk") {
+			{E, fuel, next, f, k} => {
+				let self_v := mk_v(data_v)
+				if (rec_tag == "PartialRec" && E.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
+				else if (rec_tag == "Rec" && E.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
+				else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
+				else {
+					chk_quant(domain, pair(rec_tag, self_v), f, {arg, _b} => {
+						res <- chk_eval(f, arg)
+						B_v <- chk_eval(codomain, arg)
+						check_tail(B_v, res)
+					})(E, fuel, next, k)
+				}
+			}
+		}
+		else {
+			{g, backing, E} => {
+				let finish_call := {E_arg, fl1, nx1, x, stack, k} =>
+					Eval.pure(E_arg, fl1, nx1, codomain, x, {E_s, fl2, nx2, B_v} =>
+						if (backing == "None") {
+							let r := E_s.kit.fresh(pair("Call", pair(g, E_s.kit.deep_res(E_s, x))))
+							let E3 := Eval.add_arg_ty(assume_of_v(B_v)(r, "None", E_s), r, B_v)
+							E3.kit.run(E3, fl2, nx2, Eval.ret(r, stack), k)
+						}
+						else {
+							let saved_cap := Eval.cap(E_s)
+							let E_call := Eval.set_cap(E_s, t)
+							E_call.kit.run(E_call, fl2, nx2, Machine.start(backing.snd, x), {E3, fl3, nx3, raw_r} => {
+								let rh := E3.kit.fresh(pair("ret", nx3))
+								let E4 := assume_of_v(B_v)(rh, pair("Some", raw_r), Eval.set_cap(E3, saved_cap))
+								E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k)
+							})
+						})
+				let E1 :=
+					if (backing == "None") { with_tag(g, pi_tag, E) } else { E }
+				Eval.wrap_eq({prev_eq} => {self, a, b} => {
+					let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
+					let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
+					if (ra0 == g || rb0 == g) {
+						if (backing == "None") { pair("Err", "Compares callback") }
+						else { prev_eq(self, if (ra0 == g) { backing.snd } else { a }, if (rb0 == g) { backing.snd } else { b }) }
+					}
+					else { prev_eq(self, a, b) }
+				},
+				on_call(g, {self, fuel, next, x, stack, k, _prev} => {
+					let E_arg_chk := Eval.unchecked(self)
+					if (is_leaf(Eval.ext(self))) {
+						and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+							finish_call(self, fl1, next, x, stack, k))
+					}
+					else {
+						check_tail(domain, x)(E_arg_chk, fuel, next, {E0, fl1, nx1, _ok} =>
+							finish_call(Eval.set_ext(self, Eval.ext(E0)), fl1, nx1, x, stack, k))
+					}
+				},
+				on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
+					if (backing == "None") { pair("Fault", "Inspects callback") }
+					else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }, E1)))
 			}
 		}
 	}
-	else {
-		{g, backing, E} => {
-			let finish_call := {E_arg, fl1, nx1, x, stack, k} =>
-				Eval.pure(E_arg, fl1, nx1, codomain, x, {E_s, fl2, nx2, B_v} =>
-					if (backing == "None") {
-						let r := E_s.kit.fresh(pair("Call", pair(g, E_s.kit.deep_res(E_s, x))))
-						let E3 := Eval.add_arg_ty(assume_of_v(B_v)(r, "None", E_s), r, B_v)
-						E3.kit.run(E3, fl2, nx2, Eval.ret(r, stack), k)
-					}
-					else {
-						let saved_cap := Eval.cap(E_s)
-						let E_call := Eval.set_cap(E_s, t)
-						E_call.kit.run(E_call, fl2, nx2, Machine.start(backing.snd, x), {E3, fl3, nx3, raw_r} => {
-							let rh := E3.kit.fresh(pair("ret", nx3))
-							let E4 := assume_of_v(B_v)(rh, pair("Some", raw_r), Eval.set_cap(E3, saved_cap))
-							E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k)
-						})
-					})
-			let E1 :=
-				if (backing == "None") { with_tag(g, pi_tag, E) } else { E }
-			Eval.wrap_eq({prev_eq} => {self, a, b} => {
-				let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
-				let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
-				if (ra0 == g || rb0 == g) {
-					if (backing == "None") { pair("Err", "Compares callback") }
-					else { prev_eq(self, if (ra0 == g) { backing.snd } else { a }, if (rb0 == g) { backing.snd } else { b }) }
-				}
-				else { prev_eq(self, a, b) }
-			},
-			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
-				let E_arg_chk := Eval.unchecked(self)
-				if (is_leaf(Eval.ext(self))) {
-					and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
-						finish_call(self, fl1, next, x, stack, k))
-				}
-				else {
-					check_tail(domain, x)(E_arg_chk, fuel, next, {E0, fl1, nx1, _ok} =>
-						finish_call(Eval.set_ext(self, Eval.ext(E0)), fl1, nx1, x, stack, k))
-				}
-			},
-			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
-				if (backing == "None") { pair("Fault", "Inspects callback") }
-				else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }, E1)))
-		}
+	let pi_chk := {d} => pi_dispatch(pair("chk", d))
+	let pi_asm := {d} => pi_dispatch(pair("asm", d))
+	pi_chk_id := pi_chk
+
+	mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
+		let pi_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
+		mk_type_v_at(pi_lvl, pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)
 	}
+	mk_pi_v : {rec_tag : Tree, A_v : Val, fam_v : Val} -> Val :=>
+		mk_type_val(Val.fork(Val.conc(rec_tag), Val.fork(A_v, fam_v)), pi_chk, pi_asm)
+	pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)
+	fn_t_v : {A_v : Val, B_v : Val} -> Val :=> pi_t_v(A_v, Val.fork(Val.leaf, B_v))
+
+	pi_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("Rec", A, fam)
+	fn_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> pi_t(A, {_x} => B)
+	partial_pi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("PartialRec", A, fam)
+	partial_fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> partial_pi(A, {_x} => B)
+
+	/// K-skip-preserving function type: checks constant functions `K(b)` eagerly at `B`
+	let fn_lazy_chk := chk_from({payload, f} => {
+		let (domain, codomain) := unpack_v2(payload)
+		if (Val.k_shaped(f)) { chk_val(codomain, Val.right(f)) }
+		else { chk_val(fn_t_v(domain, codomain), f) }
+	})
+	let fn_lazy_asm := {payload, g, backing, E} => {
+		let (domain, codomain) := unpack_v2(payload)
+		assume_of_v(fn_t_v(domain, codomain))(g, backing, E)
+	}
+	fn_lazy_chk_id := fn_lazy_chk
+	fn_lazy_t : {A : TypeVal, B : TypeVal} -> TypeVal :=>
+		mk_type_v_at(type_level(A).max(type_level(B)), pair(A, B), fn_lazy_chk, fn_lazy_asm)
 }
-let pi_chk := {d} => pi_dispatch(pair("chk", d))
-let pi_asm := {d} => pi_dispatch(pair("asm", d))
-pi_chk_id := pi_chk
-
-mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=> {
-	let pi_lvl := if (k_shaped(fam)) { type_level(A).max(type_level(fam.snd)) } else { type_level(A) }
-	mk_type_v_at(pi_lvl, pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)
-}
-mk_pi_v : {rec_tag : Tree, A_v : Val, fam_v : Val} -> Val :=>
-	mk_type_val(Val.fork(Val.conc(rec_tag), Val.fork(A_v, fam_v)), pi_chk, pi_asm)
-pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)
-fn_t_v : {A_v : Val, B_v : Val} -> Val :=> pi_t_v(A_v, Val.fork(Val.leaf, B_v))
-
-pi_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("Rec", A, fam)
-fn_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> pi_t(A, {_x} => B)
-partial_pi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("PartialRec", A, fam)
-partial_fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> partial_pi(A, {_x} => B)
-
-/// K-skip-preserving function type: checks constant functions `K(b)` eagerly at `B`
-let fn_lazy_chk := chk_from({payload, f} => {
-	let (domain, codomain) := unpack_v2(payload)
-	if (Val.k_shaped(f)) { chk_val(codomain, Val.right(f)) }
-	else { chk_val(fn_t_v(domain, codomain), f) }
-})
-let fn_lazy_asm := {payload, g, backing, E} => {
-	let (domain, codomain) := unpack_v2(payload)
-	assume_of_v(fn_t_v(domain, codomain))(g, backing, E)
-}
-fn_lazy_chk_id := fn_lazy_chk
-fn_lazy_t : {A : TypeVal, B : TypeVal} -> TypeVal :=>
-	mk_type_v_at(type_level(A).max(type_level(B)), pair(A, B), fn_lazy_chk, fn_lazy_asm)
-

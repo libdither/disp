@@ -1173,6 +1173,34 @@ describe("export bundles, native enum, impl, match patterns, and method type pro
     expect((plainExport[0] as any).name).toBe("export")
     const plainEnum = parseItems(`enum := 2`)
     expect((plainEnum[0] as any).name).toBe("enum")
+    const plainRaw = parseItems(`raw := 3`)
+    expect((plainRaw[0] as any).name).toBe("raw")
+    expect((plainRaw[0] as any).isRaw).toBeUndefined()
+  })
+
+  it("parses raw blocks, single raw items, and raw members inside impl blocks", () => {
+    const items = parseItems(`
+      a := 1
+      raw b := 2
+      raw {
+        c := 3
+        impl Box {
+          get := {x} => x
+        }
+      }
+      impl Bag {
+        raw put := {x} => x
+        extra := {x} => x
+      }
+    `)
+    expect(items.map(m => ({ name: (m as any).name, isRaw: Boolean((m as any).isRaw) }))).toEqual([
+      { name: "a", isRaw: false },
+      { name: "b", isRaw: true },
+      { name: "c", isRaw: true },
+      { name: "Box.get", isRaw: true },
+      { name: "Bag.put", isRaw: true },
+      { name: "Bag.extra", isRaw: false },
+    ])
   })
 
   it("parses impl Type { ... } blocks (prefixing methods, keeping lets private, and keeping `impl` usable as an identifier)", () => {
@@ -1208,8 +1236,8 @@ describe("export bundles, native enum, impl, match patterns, and method type pro
 
   it("evaluates export enum_variants, open bundle, bare match, tree-shape match, stem-safe if let, impl methods, and type propagation", () => {
     const preludePath = process.cwd() + "/lib/prelude.disp"
-    const listPath = process.cwd() + "/lib/core/list.disp"
-    const enumPath = process.cwd() + "/lib/core/enum.disp"
+    const listPath = process.cwd() + "/lib/list.disp"
+    const enumPath = process.cwd() + "/lib/enum.disp"
     const src = `
 open use raw "${preludePath}" {}
 open use raw "${listPath}" {}

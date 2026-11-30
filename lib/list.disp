@@ -1,14 +1,51 @@
-// Standard polymorphic list library (`List(A)`): Rust-style receiver-first methods,
-// derived from `Foldable` and `Monad` trait modules and guarded for verified `list.opt.disp` overlays.
+// Unified list library (`List(A)`):
+// `use raw "list.disp"` loads the bootstrap list combinators (`nil`, `cons`, `is_nil`,
+// `head`, `tail`, `reduce`, `map`, `append`, `concat`, `reverse`, `length`, `filter`,
+// `all`, `any`, `member`, `dedup`, `cross`, `zip`);
+// `use "list.disp"` checks them polymorphically and adds the Rust-style `List.*` methods
+// derived from `Foldable` / `Monad` and guarded for `lib/list.opt.disp`.
 open use "kernel/prelude.disp"
 open use "option.disp"
 
 let LT := List(Tree)
 NonEmpty : Type -> Type := {A} => Pair(A, List(A))
 
-// Typed constructors (tree-identical to bootstrap `nil`/`cons`; carry surface `List(A)` type metadata)
-nil : Implicit({A} => List(A)) := nil
-cons : Implicit({A} => A -> List(A) -> List(A)) := cons
+raw {
+	open use raw "prelude.disp" {}
+
+	nil : Implicit({A} => List(A)) := t
+	cons : Implicit({A} => A -> List(A) -> List(A)) := {item, rest} => t(item, rest)
+	is_nil : Implicit({A} => List(A) -> Bool) := is_leaf
+	head : Implicit({A} => NonEmpty(A) -> A) := pair_fst
+	tail : Implicit({A} => NonEmpty(A) -> List(A)) := pair_snd
+	reduce : Implicit({A} => Implicit({C} => (A -> C -> C) -> C -> List(A) -> C)) := {step, base} =>
+		fix({go, xs} => if (xs.is_nil) { base } else { step(xs.head, go(xs.tail)) })
+
+	map : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := {xs, transform} =>
+		reduce({item, mapped} => cons(transform(item), mapped), [], xs)
+	append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
+		reduce(cons, ys, xs)
+	concat : Implicit({A} => List(List(A)) -> List(A)) := reduce(append, [])
+	reverse : Implicit({A} => List(A) -> List(A)) := reduce({item, reversed} => reversed.append([item]), [])
+	length : Implicit({A} => List(A) -> Nat) := reduce({_item, count} => succ(count), zero)
+	filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, keep} =>
+		reduce({item, kept} => if (keep(item)) { cons(item, kept) } else { kept }, [], xs)
+	all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
+		reduce({item, rest_ok} => holds(item) && rest_ok, true, xs)
+	any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
+		reduce({item, rest_any} => holds(item) || rest_any, false, xs)
+	member : List(Tree) -> Tree -> Bool := {xs, target} => xs.any(tree_eq(target))
+	dedup : List(Tree) -> List(Tree) := reduce({item, deduped} => if (deduped.member(item)) { deduped } else { cons(item, deduped) }, [])
+	let rec cross_row : Implicit({A} => Implicit({B} => Implicit({C} => A -> List(B) -> (A -> B -> C) -> List(C) -> List(C)))) := {x, ys, combine, rest} =>
+		if (ys.is_nil) { rest }
+		else { cons(combine(x, ys.head), cross_row(x, ys.tail, combine, rest)) }
+	rec cross : Implicit({A} => Implicit({B} => Implicit({C} => List(A) -> List(B) -> (A -> B -> C) -> List(C)))) := {xs, ys, combine} =>
+		if (xs.is_nil) { [] }
+		else { cross_row(xs.head, ys, combine, cross(xs.tail, ys, combine)) }
+	rec zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A, B)))) := {xs, ys} =>
+		if (xs.is_nil || ys.is_nil) { [] }
+		else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }
+}
 
 // Core folds (receiver-first: `xs.fold(init, f)` is left fold, `xs.rfold(init, f)` is right fold)
 let list_rfold : Implicit({A} => Implicit({B} => List(A) -> B -> (A -> B -> B) -> B)) := {xs, init, f} =>

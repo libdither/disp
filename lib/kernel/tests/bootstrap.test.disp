@@ -12,16 +12,16 @@ test (P.tree_eq == tree_eq) = true
 test P.nat_le(2, 3) = true
 
 let nat_add_raw := Nat.add
-open use "../../core/nat.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+open use "../../nat.disp"
 test (Nat.add == nat_add_raw) = true
 test 3.mul(4) = 12
 
-// type variables filled with distinct types: a one-instance check of the list substrate
-let L := use "../../core/list.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, A := Nat, B := Bool, C := Unit, List := List, Pair := Pair, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+// Unified polymorphic list library checked directly (no givens needed)
+let L := use "../../list.disp"
 test (L.reduce == reduce) = true
 test L.length([1, 2]) = 2
 
-let V := use "../../core/verdict.disp" { Tree := Tree, Type := Type, Bool := Bool, Verdict := Verdict, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+let V := use "../../verdict.disp"
 test ({ open V; Verdict.is_proved("Proved") }) = true
 
 // Engine layers (`engine/{val,cases,eval,layers,base_steps,protocol}.disp`)
