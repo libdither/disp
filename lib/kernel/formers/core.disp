@@ -1,29 +1,20 @@
 // Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
 // and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
-raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../nat.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "../engine.disp" {}
+open use "../prelude.disp"
+let val_mod := use "../engine/val.disp"
+let Val := val_mod.Val
+let ev_mod := use "../engine/eval.disp"
+let Eval := ev_mod.Eval
+let proto_mod := use "../engine/protocol.disp"
+let TypeVal := proto_mod.TypeVal
+let TypeFamK := proto_mod.TypeFamK
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Type_0 : Tree
-		TypeVal : Type
-		TypeFamK : Type
-		Val : Type
-		Eval : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "../engine.disp"
 
 	let eff_bind := chk_bind
 

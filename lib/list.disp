@@ -11,7 +11,7 @@ let LT := List(Tree)
 NonEmpty : Type -> Type := {A} => Pair(A, List(A))
 
 raw {
-	open use raw "prelude.disp" {}
+	open use raw "prelude.disp"
 
 	nil : Implicit({A} => List(A)) := t
 	cons : Implicit({A} => A -> List(A) -> List(A)) := {item, rest} => t(item, rest)

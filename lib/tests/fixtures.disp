@@ -3,9 +3,9 @@
 // the cross-root agreement tests are about the same objects. (GRADUAL.disp keeps
 // its own shape-based NatR on purpose: it explains why.)
 raw {
-	open use raw "../prelude.disp" {}
-	open use raw "../list.disp" {}
-	open use raw "../stream.disp" {}
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../stream.disp"
 
 	rec NatR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { v == succ(nat_pred(v)) && NatR(nat_pred(v)) }
 	// accepts 0 and loops on everything else: membership there is never a verdict

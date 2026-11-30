@@ -1,28 +1,19 @@
 // Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
-raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../nat.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "../engine.disp" {}
-	open use raw "core.disp" {}
+open use "../prelude.disp"
+let val_mod := use "../engine/val.disp"
+let Val := val_mod.Val
+let ev_mod := use "../engine/eval.disp"
+let Eval := ev_mod.Eval
+let proto_mod := use "../engine/protocol.disp"
+let TypeVal := proto_mod.TypeVal
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/selfcheck.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		Type_0 : Tree
-		TypeVal : Type
-		Val : Type
-		Eval : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "../engine.disp"
+	open use raw "core.disp"
 
 	let eff_bind := chk_bind
 

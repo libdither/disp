@@ -6,11 +6,11 @@ open use "verdict.disp"
 open use "stream.disp"
 
 raw {
-	open use raw "prelude.disp" {}
-	open use raw "option.disp" {}
-	open use raw "list.disp" {}
-	open use raw "verdict.disp" {}
-	open use raw "stream.disp" {}
+	open use raw "prelude.disp"
+	open use raw "option.disp"
+	open use raw "list.disp"
+	open use raw "verdict.disp"
+	open use raw "stream.disp"
 }
 
 Claim : Type := Tree -> Tree -> Bool

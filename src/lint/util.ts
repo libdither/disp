@@ -58,10 +58,11 @@ export function walkAst(node: unknown, visit: (n: Expr | RecMember) => void): vo
   }
 }
 
-/// Collect all referenced `var` names in an AST subtree.
+/// Collect all referenced `var` and qualified `Type.field` names in an AST subtree.
 export function collectVars(node: unknown, out = new Set<string>()): Set<string> {
   walkAst(node, n => {
     if (n.tag === "var") out.add(n.name)
+    else if (n.tag === "proj" && n.target.tag === "var") out.add(`${n.target.name}.${n.field}`)
   })
   return out
 }

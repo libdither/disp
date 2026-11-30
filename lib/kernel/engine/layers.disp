@@ -1,33 +1,23 @@
 // Composable `Eval -> Eval` assumption layers (`with_subst`, `with_eq`, `with_data`, `with_rec`, ...) and `as` cut.
+open use "../prelude.disp"
+let ev_mod := use "eval.disp"
+let Eval := ev_mod.Eval
+
 raw {
-	open use raw "../../prelude.disp" {}
-	open use raw "../../list.disp" {}
-	open use raw "../../machine.disp" {}
-	open use raw "val.disp" {}
-	open use raw "cases.disp" {}
-	open use raw "eval.disp" {}
+	open use raw "../../prelude.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "val.disp"
+	open use raw "cases.disp"
+	open use raw "eval.disp"
 
-	// Loaded raw during kernel boot; `lib/kernel/tests/bootstrap.test.disp` loads it again checked.
-	open given {
-		Tree : Tree
-		Type : Tree
-		EvalT : Type
-		Bool : Type
-		Nat : Type
-		List : Type -> Type
-		Pi : Tree
-		check_module : Tree
-		make_record : Tree
-		list_const : Tree
-	}
-
-	prune_ev : {E : EvalT} -> EvalT :=> {
+	prune_ev : {E : Eval} -> Eval :=> {
 		let p := {self, fl, _nx, _f, _x, _st, _kk} => if (Eval.sure(self)) { "Family may not finish" } else { done(fl) }
 		ev(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, E.has_tag)
 	}
 
 	// ================================================================ EVALUATOR MAPS (Eval -> Eval)
-	with_subst : {u : Tree, val : Tree, E : EvalT} -> EvalT :=> {
+	with_subst : {u : Tree, val : Tree, E : Eval} -> Eval :=> {
 		let prev_res := E.resolve
 		let next_res :=
 			if (is_leaf(prev_res)) { {v} => if (v == u) { val } else { v } }
@@ -108,7 +98,7 @@ raw {
 		Eval.tri_wall(u, pair("Fault", "Inspects abstract value"), E))))
 
 	/// Abstract type parameter layer for `forall_k` / `forall_at`: blocks inspecting/comparing `X` without false refutations
-	with_abs_type : {u : Tree, real_v : Tree, E : EvalT} -> EvalT :=> {
+	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=> {
 		let prev_ub := Eval.unbox(E)
 		let E1 := Eval.set_unbox(E, {v} => if (v == u) { real_v } else { prev_ub(v) })
 		Eval.eq_wall(u, pair("Refuse", "Compares abstract type"),
@@ -128,7 +118,7 @@ raw {
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
-	with_sigma_sym : {A : Tree, fam : Tree, p : Tree, E : EvalT} -> EvalT :=>
+	with_sigma_sym : {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
 		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
 			if (self.kit.res(self, v) == p && t0 == pair("Sigma", pair(A, fam))) { true } else { prev_tag(self, t0, v) },
 		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
@@ -144,7 +134,7 @@ raw {
 			}
 			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 
-	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : EvalT} -> EvalT :=>
+	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
 		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
 			if (self.kit.res(self, v) == xs && t0 == pair("List", A)) { true } else { prev_tag(self, t0, v) },
 		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
@@ -165,7 +155,7 @@ raw {
 			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
 
 	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
-	rec with_tree_sym : {u : Tree, E : EvalT} -> EvalT :=> {
+	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=> {
 		let split_tree := {self, fuel, next, cont} =>
 			if (is_zero(Eval.depth(self))) { "Out of depth" }
 			else {
@@ -209,7 +199,7 @@ raw {
 	}
 
 
-	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : EvalT} -> EvalT :=>
+	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
 		Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 			if (f == h) {
 				let rx := Eval.deep_resolve(self, x)
@@ -224,7 +214,7 @@ raw {
 			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
 
 
-	rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : EvalT} -> EvalT :=>
+	rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : Eval} -> Eval :=>
 		Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 			if (f == h) {
 				let rx := Eval.deep_resolve(self, x)
@@ -241,7 +231,7 @@ raw {
 			}
 			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
 
-	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : EvalT} -> EvalT :=> {
+	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
 		let prev_s := or_base(E.on_s, E.kit.base_s)
 		let prev_tag := E.has_tag
 		let armed := ev(

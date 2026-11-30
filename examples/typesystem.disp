@@ -3,7 +3,7 @@
 // functions are checked with promises, and ONE walker routes every check.
 // (Ctrl-click the path below to read the prelude in a new tab.)
 
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // ── 1. A type IS a program: apply it to a value, get true or false. ──
 // Booleans are the two smallest trees (true = t, false = t t):

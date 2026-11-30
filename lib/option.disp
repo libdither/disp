@@ -6,7 +6,7 @@ open use "kernel/prelude.disp"
 Option : Type -> Type := {A} => Sigma(Tree, {tag} => if (tag == "Some") { A } else { Unit })
 
 raw {
-	open use raw "prelude.disp" {}
+	open use raw "prelude.disp"
 
 	Some : Implicit({A} => A -> Option(A)) := {x} => pair("Some", x)
 	None : Implicit({A} => Option(A)) := pair("None", t)

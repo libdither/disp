@@ -112,11 +112,11 @@ describe("module dependencies (given) rejections", () => {
   it("raw binds NOTHING for an unfilled given: values referencing it error as unbound", () => {
     // Nothing implicit flows under `use raw {}` — an unfilled, undefaulted given
     // is simply absent from the module's scope.
-    const p = tmpModule("rawval.disp", `raw {\n\topen use raw "${LIB}/prelude.disp" {}\n\tgiven f : Nat -> Nat\n\tapplied := f(zero)\n}\n`)
+    const p = tmpModule("rawval.disp", `raw {\n\topen use raw "${LIB}/prelude.disp"\n\tgiven f : Nat -> Nat\n\tapplied := f(zero)\n}\n`)
     expect(() => run(K + `open use raw "${p}" {}\n`))
       .toThrow(/unresolved free variable f/)
     // annotation-only givens load fine raw (annotations drop — the kernel bootstrap)
-    const q = tmpModule("rawann.disp", `raw {\n\topen use raw "${LIB}/prelude.disp" {}\n\tgiven T : Type\n\tx : T := zero\n}\n`)
+    const q = tmpModule("rawann.disp", `raw {\n\topen use raw "${LIB}/prelude.disp"\n\tgiven T : Type\n\tx : T := zero\n}\n`)
     expect(() => run(K + `open use raw "${q}" {}\n`)).not.toThrow()
     // and an explicit fill under raw binds as usual
     expect(() => run(K + `open use raw "${p}" { f := succ }\ncheck := applied\n`)).not.toThrow()
@@ -125,7 +125,7 @@ describe("module dependencies (given) rejections", () => {
   it("uniform raw blocks: use raw loads only raw items while use loads both raw and non-raw items", () => {
     const hybrid = tmpModule("hybrid_raw.disp", `
 raw {
-\topen use raw "${LIB}/prelude.disp" {}
+\topen use raw "${LIB}/prelude.disp"
 \tbase_fn : Nat -> Nat := {n} => succ(n)
 }
 checked_only : Nat -> Nat := {n} => base_fn(base_fn(n))
@@ -179,7 +179,7 @@ checked_only : Nat -> Nat := {n} => base_fn(base_fn(n))
     const runFresh = (src: string) => parseProgram(src, HERE, { session: fresh })
     try {
       expect(() => runFresh(
-        `open use raw "${LIB}/prelude.disp" {}\nopen use "${LIB}/kernel/prelude.disp"\ncheck := Nat(2)\n`))
+        `open use raw "${LIB}/prelude.disp"\nopen use "${LIB}/kernel/prelude.disp"\ncheck := Nat(2)\n`))
         .not.toThrow()
       expect(() => runFresh(K + `check := succ(zero)\n`)).not.toThrow()
     } finally {

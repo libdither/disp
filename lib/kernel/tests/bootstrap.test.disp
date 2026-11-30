@@ -1,12 +1,11 @@
 // The kernel's bootstrap files, loaded a second time CHECKED: the kernel is built from
-// raw loads (annotations dropped), then each file here is loaded again with the finished
-// kernel filling its givens, so its `:` annotations are verified by the kernel it built.
+// raw loads (`use raw`), then each file here is loaded again checked (`use`) so its `:`
+// annotations are verified by the kernel it built.
 // The `==` tests pin that both loads produce the exact same trees, so checking covers
 // what the kernel actually runs.
 open use "../prelude.disp"
-open use "selfcheck_types.disp"
 
-let P := use "../../prelude.disp" { Tree := Tree, Type := Type, Bool := Bool, Nat := Nat, Unit := Unit, Pi := Pi, check_module := check_module, make_record := make_record, list_const := list_const }
+let P := use "../../prelude.disp"
 test (P.fix == fix) = true
 test (P.tree_eq == tree_eq) = true
 test P.nat_le(2, 3) = true
@@ -25,36 +24,21 @@ let V := use "../../verdict.disp"
 test ({ open V; Verdict.is_proved("Proved") }) = true
 
 // Engine layers (`engine/{val,cases,eval,layers,base_steps,protocol}.disp`)
-let EV := use "../engine/val.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EV := use "../engine/val.disp"
 test (({ open EV; Val.fork }) == Val.fork) = true
 
-let EC := use "../engine/cases.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EC := use "../engine/cases.disp"
 test (({ open EC; Derive.alts }) == Derive.alts) = true
 
-let EE := use "../engine/eval.disp" {
-	Tree := Tree, Type, EvMetaT := EvMeta, KitT, EvalT,
-	Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EE := use "../engine/eval.disp"
 test (EE.with_split == with_split) = true
 
-let EL := use "../engine/layers.disp" {
-	Tree := Tree, Type, EvalT,
-	Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EL := use "../engine/layers.disp"
 test (EL.with_rec == with_rec) = true
 
-let EB := use "../engine/base_steps.disp" {
-	Tree := Tree, Type, Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EB := use "../engine/base_steps.disp"
 test (EB.mk_base_s_step == mk_base_s_step) = true
 
-let EP := use "../engine/protocol.disp" {
-	Tree := Tree, Type, Type_0, TypeVal, Val, EvMetaT := EvMeta, KitT, EvalT,
-	Bool, Nat, List, Pi, check_module, make_record, list_const
-}
+let EP := use "../engine/protocol.disp"
 test (EP.E_check_base == E_check_base) = true
 test (EP.chk_bind == chk_bind) = true

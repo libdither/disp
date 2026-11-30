@@ -2,13 +2,13 @@
 // quotients, custom approved eliminators, bounded_pi (catching looping bogus proofs),
 // transitivity & neutral-call congruence, binary forall_k(2), cross-module certificates,
 // Scott induction in PartialFn, and token-free first-class types.
-open use raw "../../prelude.disp" {}
-open use raw "../../list.disp" {}
-open use raw "../engine.disp" {}
-open use raw "../formers.disp" {}
-open use raw "../resources.disp" {}
-open use raw "../stream_refute.disp" {}
-open use raw "../kernel.disp" {}
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../engine.disp"
+open use raw "../formers.disp"
+open use raw "../resources.disp"
+open use raw "../stream_refute.disp"
+open use raw "../kernel.disp"
 
 rec NatP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }
 BitP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }

@@ -3,17 +3,17 @@
 // scripts/sync-examples.py copies regions into the README, and the Learn page
 // runs a region with everything above it as hidden context.
 //@ imports
-open use raw "../prelude.disp" {}
-open use raw "../option.disp" {}
-open use raw "../list.disp" {}
-open use raw "../verdict.disp" {}
-open use raw "../stream.disp" {}
-open use raw "../claim.disp" {}
-open use raw "fixtures.disp" {}
-open use raw "../../IDEAS.disp" {}
-open use raw "../kernel/engine.disp" {}
-open use raw "../kernel/formers.disp" {}
-open use raw "../kernel/kernel.disp" {}
+open use raw "../prelude.disp"
+open use raw "../option.disp"
+open use raw "../list.disp"
+open use raw "../verdict.disp"
+open use raw "../stream.disp"
+open use raw "../claim.disp"
+open use raw "fixtures.disp"
+open use raw "../../IDEAS.disp"
+open use raw "../kernel/engine.disp"
+open use raw "../kernel/formers.disp"
+open use raw "../kernel/kernel.disp"
 
 eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { is_leaf(v.fst) && P(v.snd) } else { false }))
