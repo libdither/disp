@@ -6,8 +6,12 @@
 //   5. Multi-step concrete machine induction laws (`m_settle_done`, `m_step_done`, `m_advance_zero`, `m_advance_done`, `m_advance_succ_*`, `iter_add`)
 //   6. Proof-carrying kernel types (`SoundValOpsCore`, `SoundValOpsHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
 //   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
+//   8. Lazy record (`record_t`) & `Record` constructor-getter-updater-tag laws
+//   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
+//  10. Type world (`worlds.disp`) monotonicity, cumulativity, closure, and rejection laws
 open use "../prelude.disp"
 open use raw "../../machine.disp"
+open use raw "../../record.disp"
 
 // ================================================================ 1. ValOps embedding & homomorphism laws
 conc_retract : {x : Tree} -> Eq(Val.to_raw(Val.conc(x)), x) := {_x} => t
@@ -204,3 +208,69 @@ nat_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.kee
 nat_prune_stem : {c : Tree} -> Eq(NatP(t(c)), false) := {_c} => t
 nat_prune_fork_stem : {c : Tree} -> {r : Tree} -> Eq(NatP(pair(t(c), r)), false) := {_c, _r} => t
 nat_prune_fork_fork : {a : Tree} -> {b : Tree} -> {r : Tree} -> Eq(NatP(pair(pair(a, b), r)), false) := {_a, _b, _r} => t
+
+// ================================================================ 8. Lazy record (`record_t`) & `Record` soundness laws
+prune_ev_is_pruned : Eq(is_pruned(prune_ev(E_check_base)), true) := t
+base_not_pruned : Eq(is_pruned(E_check_base), false) := t
+
+export Record.new("Triple") {
+	fst_f : Nat
+	snd_f : Bool
+	trd_f : Tree
+}
+triple_get_fst : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).fst_f, a) := {_a, _b, _c} => t
+triple_get_snd : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).snd_f, b) := {_a, _b, _c} => t
+triple_get_trd : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).trd_f, c) := {_a, _b, _c} => t
+triple_with_fst_get : {r : Triple, x : Nat} -> Eq(r.with_fst_f(x).fst_f, x) := {_r, _x} => t
+triple_with_fst_preserves_snd : {r : Triple, x : Nat} -> Eq(r.with_fst_f(x).snd_f, r.snd_f) := {_r, _x} => t
+triple_with_snd_preserves_fst : {r : Triple, y : Bool} -> Eq(r.with_snd_f(y).fst_f, r.fst_f) := {_r, _y} => t
+triple_with_snd_get : {r : Triple, y : Bool} -> Eq(r.with_snd_f(y).snd_f, y) := {_r, _y} => t
+triple_with_trd_get : {r : Triple, z : Tree} -> Eq(r.with_trd_f(z).trd_f, z) := {_r, _z} => t
+triple_upd_fst_typed : {r : Triple, x : Nat} -> Triple :=> r.with_fst_f(x)
+triple_upd_snd_typed : {r : Triple, y : Bool} -> Triple :=> r.with_snd_f(y)
+triple_upd_trd_typed : {r : Triple, z : Tree} -> Triple :=> r.with_trd_f(z)
+triple_eta : {r : Triple} -> Eq(Triple.new(r.fst_f, r.snd_f, r.trd_f), r) := {_r} => t
+record_assume_tags : {u : Tree} -> Eq({ let E1 := assume_of(Record([Nat, Bool, Tree]))(Val.unk(u), "None", E_check_base); E1.has_tag(E1, pair("Record", Val.conc([Nat, Bool, Tree])), Val.unk(u)) }, true) := {_u} => t
+
+// ================================================================ 9. Algebraic data type (`adt_t`) soundness laws
+OptNat : Type := adt_t({_S} => [pair("None", []), pair("Some", [Nat])])
+impl OptNat {
+	none : OptNat := pair("None", t)
+	some : {n : Nat} -> OptNat :=> pair("Some", n)
+	elim : {A : Type_0, d : A, f : Nat -> A, o : OptNat} -> A :=> if (o.fst == "None") { d } else { f(o.snd) }
+}
+opt_none_tag : Eq(OptNat.none.fst, "None") := t
+opt_some_tag : {n : Nat} -> Eq(OptNat.some(n).fst, "Some") := {_n} => t
+opt_some_payload : {n : Nat} -> Eq(OptNat.some(n).snd, n) := {_n} => t
+opt_elim_none : {d : Tree} -> {f : Nat -> Tree} -> Eq(OptNat.elim(Tree, d, f, OptNat.none), d) := {_d, _f} => t
+opt_elim_some : {d : Tree} -> {f : Nat -> Tree} -> {n : Nat} -> Eq(OptNat.elim(Tree, d, f, OptNat.some(n)), f(n)) := {_d, _f, _n} => t
+opt_elim_eta : {o : OptNat} -> Eq(OptNat.elim(OptNat, OptNat.none, OptNat.some, o), o) := {_o} => t
+adt_assume_tags : {u : Tree} -> Eq({ let E1 := assume_of(OptNat)(Val.unk(u), "None", E_check_base); E1.has_tag(E1, pair("ADT", type_data_v(Val.conc(OptNat))), Val.unk(u)) }, true) := {_u} => t
+
+// ================================================================ 10. Type world (`worlds.disp`) soundness laws
+world_fin_in_pure : {A : FinType_0} -> PureType_0 :=> A
+world_fin_in_total : {A : FinType_0} -> TotalType_0 :=> A
+world_fin_in_type : {A : FinType_0} -> Type_0 :=> A
+world_linear_in_pure : {A : LinearType_0} -> PureType_0 :=> A
+world_linear_in_total : {A : LinearType_0} -> TotalType_0 :=> A
+world_pure_in_total : {A : PureType_0} -> TotalType_0 :=> A
+world_total_in_type : {A : TotalType_0} -> Type_0 :=> A
+world_total_cumul : {A : TotalType_0} -> TotalType_1 :=> A
+world_pure_cumul : {A : PureType_0} -> PureType_1 :=> A
+world_linear_cumul : {A : LinearType_0} -> LinearType_1 :=> A
+world_fin_cumul : {A : FinType_0} -> FinType_1 :=> A
+world_fin_pair_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> Pair(A, B)
+world_fin_record_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> record_t([A, B])
+world_linear_arrow_closed : {A : LinearType_0, B : LinearType_0} -> LinearType_0 :=> LinearFn(A, B)
+world_total_arrow_closed : {A : TotalType_0, B : TotalType_0} -> TotalType_0 :=> A -> B
+world_total_rejects_partial : Eq(accepts(TotalType_0, PartialFn(Nat, Nat)), false) := t
+world_pure_rejects_effect : Eq(accepts(PureType_0, EffectFn("E", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit)), false) := t
+world_linear_rejects_fn : Eq(accepts(LinearType_0, Nat -> Nat), false) := t
+world_fin_rejects_nat : Eq(accepts(FinType_0, Nat), false) := t
+world_fin_rejects_list : Eq(accepts(FinType_0, List(Bool)), false) := t
+world_fin_rejects_fn : Eq(accepts(FinType_0, Bool -> Bool), false) := t
+world_fin_rejects_rec_adt : Eq(accepts(FinType_0, adt_t({S} => [pair("Z", []), pair("S", [S])])), false) := t
+world_total_no_self : Eq(accepts(TotalType_0, TotalType_0), false) := t
+world_pure_no_self : Eq(accepts(PureType_0, PureType_0), false) := t
+world_linear_no_self : Eq(accepts(LinearType_0, LinearType_0), false) := t
+world_fin_no_self : Eq(accepts(FinType_0, FinType_0), false) := t

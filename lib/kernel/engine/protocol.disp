@@ -57,10 +57,11 @@ raw {
 			}
 		}
 		else {
-			let c_v := backing.snd
-			if (Val.is_conc(T_v) && Val.is_conc(c_v)) {
-				let r := try_call(Val.conc_val(T_v), Val.conc_val(c_v), refute_pred_fuel)
-				if (is_found(r) && r.snd == true) { with_subst(u, c_v, E) } else { prune_ev(E) }
+			let rT := E.kit.deep_res(E, T_v)
+			let rc := E.kit.deep_res(E, backing.snd)
+			if (Val.is_conc(rT) && Val.is_conc(rc)) {
+				let r := try_call(Val.conc_val(rT), Val.conc_val(rc), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
 			}
 			else { prune_ev(E) }
 		}
@@ -228,6 +229,7 @@ raw {
 					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
 					else { pair("Fault", "slow") }
 				}
+				else if (rf == Val.tree_eq || raw_occurs(tree_eq, Val.conc_val(rf))) { Eval.run(E, fuel, next, m0, k) }
 				else {
 					let m_res := Machine.advance(Machine.start(Val.conc_val(rf), Val.conc_val(rx)), fuel)
 					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
@@ -240,14 +242,23 @@ raw {
 		else { Eval.run(E, fuel, next, m0, k) }
 
 	refute_quantify : {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
-		let res := first_found(tried(n), {c} => {
-			let h := Val.unk(pair("in", next))
-			let c_v := Val.conc(c)
-			let E1 := unwrap(A_v).snd(h, pair("Some", c_v), E)
-			let out := body(E1, fuel, succ(next), h, pair("Some", c_v), {_E, fl, _nx, _r} => done(fl))
-			if (is_fork(out) && out.fst == "Fault") { found(pair(c, out.snd)) } else { nothing }
-		})
-		if (is_found(res)) { pair("Fault", res.snd) } else { k(E, fuel, next, f_v) }
+		let has_ext := not(is_leaf(Eval.ext(E)))
+		let go := fix({go, xs, ran} =>
+			if (xs.is_nil) { if (has_ext && ran) { done(fuel) } else { k(E, fuel, next, f_v) } }
+			else {
+				let c := xs.head
+				let h := Val.unk(pair("in", next))
+				let c_v := Val.conc(c)
+				let E1 := unwrap(A_v).snd(h, pair("Some", c_v), E)
+				if (is_pruned(E1)) { go(xs.tail, ran) }
+				else {
+					let cont := if (has_ext) { {E_end, fl, _nx, _r} => k(E_end, fl, next, f_v) } else { {_E, fl, _nx, _r} => done(fl) }
+					let out := body(E1, fuel, succ(next), h, pair("Some", c_v), cont)
+					if (is_fork(out) && out.fst == "Fault") { pair("Fault", pair(c, out.snd)) }
+					else { go(xs.tail, true) }
+				}
+			})
+		go(tried(n), false)
 	}
 
 	refute_kit : {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
