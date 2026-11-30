@@ -20,8 +20,22 @@ open given {
 // ---------------------------------------------------------------- derived cases from predicates (in Val)
 derive_root := "DR"
 d_unk : {path : Tree} -> Tree :=> v_unk(pair(derive_root, path))
-is_d_unk : Tree -> Bool := {v} => if (is_v_unk(v)) { if (is_fork(v_sym_val(v))) { v_sym_val(v).fst == derive_root } else { false } } else { false }
-is_strict_d_unk : Tree -> Bool := {v} => if (is_d_unk(v)) { v_sym_val(v).snd != t } else { false }
+is_d_unk : Tree -> Bool := {v} =>
+	if (is_v_unk(v)) {
+		let sv := v_sym_val(v)
+		is_fork(sv) && sv.fst == derive_root
+	} else { false }
+is_strict_d_unk : Tree -> Bool := {v} => is_d_unk(v) && v_sym_val(v).snd != t
+
+enum DeriveWait ::
+	| DNeed(val : Tree, stack : List(MFrame))
+
+record mk_derive_ctx :: {
+	shape : Tree,
+	facts : List(Tree),
+	fuel : Nat,
+	depth : Nat
+} -> DeriveCtx
 
 rec d_subst :: {u : Tree, val : Tree, v : Tree} -> Tree :=>
 	if (v == u) { val }
@@ -42,56 +56,67 @@ d_each_alt :: {u : Tree, try : Tree} -> Tree :=> {
 	if (rs.all(is_found)) { found(rs.map(pair_snd).concat) } else { nothing }
 }
 
-rec d_deliver :: {v : Tree, stack : List(Tree)} -> Tree :=>
-	if (stack.is_nil) { machine_done(v) }
+rec d_deliver :: {v : Tree, stack : List(MFrame)} -> Tree :=>
+	if (stack.is_nil) { Machine.Done(v) }
 	else {
 		let fr := stack.head
 		let rest := stack.tail
-		if (fr.fst == "To") { machine_run(v, fr.snd, rest) }
-		else if (fr.fst == "Res") { machine_run(fr.snd, v, rest) }
-		else if (v_k_shaped(fr.snd.fst)) { machine_run(v, v_snd(fr.snd.fst), rest) }
-		else if (v_is_fork(v)) {
-			if (v_is_leaf(v_fst(v))) { d_deliver(v_snd(v), rest) }
-			else { let (fb, fx) := fr.snd; machine_run(fb, fx, cons(fr_res(v), rest)) }
+		match fr {
+			MFrame.To(arg) => machine_run(v, arg, rest)
+			MFrame.Res(func) => machine_run(func, v, rest)
+			MFrame.S(fb, fx) =>
+				if (v_k_shaped(fb)) { machine_run(v, v_snd(fb), rest) }
+				else if (v_is_fork(v)) {
+					if (v_is_leaf(v_fst(v))) { d_deliver(v_snd(v), rest) }
+					else { machine_run(fb, fx, cons(MFrame.Res(v), rest)) }
+				}
+				else if (is_v_sym(v)) { DeriveWait.DNeed(v, stack) }
+				else { machine_run(fb, fx, cons(MFrame.Res(v), rest)) }
 		}
-		else if (is_v_sym(v)) { pair("DNeed", pair(v, stack)) }
-		else { let (fb, fx) := fr.snd; machine_run(fb, fx, cons(fr_res(v), rest)) }
 	}
-rec d_settle :: {m : Tree} -> Tree :=>
-	if (m.fst == "Run") {
-		let f := m.m_fn
+
+rec d_settle :: {m : Machine} -> Tree :=>
+	if let Machine.Run(app, stack) = m {
+		let (f, x) := app
 		if (is_conc(f)) {
-			let fr := conc_val(f)
-			if (is_leaf(fr)) { d_settle(d_deliver(v_stem(m.m_arg), m.m_stack)) }
-			else if (is_stem(fr)) { d_settle(d_deliver(v_fork(v_conc(stem_child(fr)), m.m_arg), m.m_stack)) }
-			else { m }
+			match conc_val(f) {
+				Leaf => d_settle(d_deliver(v_stem(x), stack))
+				Stem(c) => d_settle(d_deliver(v_fork(v_conc(c), x), stack))
+				Fork(_, _) => m
+			}
 		}
-		else if (is_v_stem(f)) { d_settle(d_deliver(v_fork(f.snd, m.m_arg), m.m_stack)) }
+		else if (is_v_stem(f)) { d_settle(d_deliver(v_fork(f.snd, x), stack)) }
 		else { m }
 	} else { m }
 
-rec d_subst_stack :: {u : Tree, val : Tree, st : List(Tree)} -> List(Tree) :=>
+rec d_subst_stack :: {u : Tree, val : Tree, st : List(MFrame)} -> List(MFrame) :=>
 	if (st.is_nil) { [] }
 	else {
 		let fr := st.head
-		let h :=
-			if (fr.fst == "S") { let (fb, fx) := fr.snd; fr_s(d_subst(u, val, fb), d_subst(u, val, fx)) }
-			else { pair(fr.fst, d_subst(u, val, fr.snd)) }
+		let h := match fr {
+			MFrame.To(arg) => MFrame.To(d_subst(u, val, arg))
+			MFrame.Res(func) => MFrame.Res(d_subst(u, val, func))
+			MFrame.S(fb, fx) => MFrame.S(d_subst(u, val, fb), d_subst(u, val, fx))
+		}
 		cons(h, d_subst_stack(u, val, st.tail))
 	}
 
-d_teq_step :: {go : Tree, shape : Tree, facts : List(Tree), a : Tree, x : Tree, stack : List(Tree), f2 : Nat, depth : Nat} -> Tree :=> {
-	let step := {m} => go(shape, facts, m, f2, depth)
+let step_tree_eq :: {go : Tree, ctx : DeriveCtx, a : Tree, x : Tree, stack : List(MFrame)} -> Tree :=> {
+	let step := {m} => go(ctx, m)
 	let answer := {v} => step(d_deliver(v, stack))
+	let deeper := {u, alt, f_next, x_next} => {
+		let next_ctx := mk_derive_ctx(d_subst(u, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+		go(next_ctx, machine_run(f_next, x_next, d_subst_stack(u, alt, stack)))
+	}
 	if (is_conc(a) && is_conc(x)) { answer(v_conc(conc_val(a) == conc_val(x))) }
 	else if (a == x) { answer(v_true) }
 	else if (is_d_unk(a)) {
-		if (is_zero(depth)) { nothing }
-		else { d_each_alt(a, {alt} => go(d_subst(a, alt, shape), facts, machine_run(v_teq(alt), d_subst(a, alt, x), d_subst_stack(a, alt, stack)), f2, nat_pred(depth))) }
+		if (is_zero(ctx.depth)) { nothing }
+		else { d_each_alt(a, {alt} => deeper(a, alt, v_teq(alt), d_subst(a, alt, x))) }
 	}
 	else if (is_d_unk(x)) {
-		if (is_zero(depth)) { nothing }
-		else { d_each_alt(x, {alt} => go(d_subst(x, alt, shape), facts, machine_run(v_teq(d_subst(x, alt, a)), alt, d_subst_stack(x, alt, stack)), f2, nat_pred(depth))) }
+		if (is_zero(ctx.depth)) { nothing }
+		else { d_each_alt(x, {alt} => deeper(x, alt, v_teq(d_subst(x, alt, a)), alt)) }
 	}
 	else if (v_is_leaf(a)) { answer(v_conc(v_is_leaf(x))) }
 	else if (v_is_stem(a)) {
@@ -100,70 +125,79 @@ d_teq_step :: {go : Tree, shape : Tree, facts : List(Tree), a : Tree, x : Tree, 
 	}
 	else if (v_is_fork(a) && v_is_fork(x)) {
 		let on_fst := v_fork(v_fork(v_teq(v_snd(a)), v_conc({_} => {_} => false)), v_conc({_l, _r} => {_} => false))
-		step(machine_run(v_teq(v_fst(a)), v_fst(x), cons(fr_res(on_fst), cons(fr_to(v_snd(x)), stack))))
+		step(machine_run(v_teq(v_fst(a)), v_fst(x), cons(MFrame.Res(on_fst), cons(MFrame.To(v_snd(x)), stack))))
 	}
 	else { answer(v_false) }
 }
 
-d_triage_sym :: {go : Tree, shape : Tree, facts : List(Tree), f : Tree, x : Tree, stack : List(Tree), f2 : Nat, depth : Nat} -> Tree :=>
-	if (f == v_shape_id) { go(shape, facts, d_deliver(x, stack), f2, depth) }
-	else if (is_zero(depth)) { nothing }
+let step_triage_sym :: {go : Tree, ctx : DeriveCtx, f : Tree, x : Tree, stack : List(MFrame)} -> Tree :=>
+	if (f == v_shape_id) { go(ctx, d_deliver(x, stack)) }
+	else if (is_zero(ctx.depth)) { nothing }
 	else if (is_d_unk(x)) {
-		d_each_alt(x, {alt} => go(d_subst(x, alt, shape), facts, machine_run(d_subst(x, alt, f), alt, d_subst_stack(x, alt, stack)), f2, nat_pred(depth)))
+		d_each_alt(x, {alt} => {
+			let next_ctx := mk_derive_ctx(d_subst(x, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+			go(next_ctx, machine_run(d_subst(x, alt, f), alt, d_subst_stack(x, alt, stack)))
+		})
 	}
 	else if (is_v_call(x)) {
-		let r_t := go(shape, cons(v_sym_val(x), facts), d_deliver(v_fst(v_fst(f)), stack), f2, nat_pred(depth))
-		let r_f := go(shape, facts, machine_run(v_snd(v_fst(f)), v_leaf, stack), f2, nat_pred(depth))
-		if (is_found(r_t) && is_found(r_f)) { found(r_t.snd.append(r_f.snd)) } else { nothing }
+		let (fl_l, fl_r) := unpack_v2(v_fst(f))
+		let ctx_t := mk_derive_ctx(ctx.shape, cons(v_sym_val(x), ctx.facts), ctx.fuel, nat_pred(ctx.depth))
+		let ctx_f := mk_derive_ctx(ctx.shape, ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+		let r_t := go(ctx_t, d_deliver(fl_l, stack))
+		let r_f := go(ctx_f, machine_run(fl_r, v_leaf, stack))
+		if let Found(ts) = r_t {
+			if let Found(fs) = r_f { found(ts.append(fs)) } else { nothing }
+		} else { nothing }
 	}
 	else { nothing }
 
-rec d_go :: {shape : Tree, facts : List(Tree), mach0 : Tree, fuel : Nat, depth : Nat} -> Tree :=> {
+rec d_go :: {ctx : DeriveCtx, mach0 : Tree} -> Tree :=> {
 	let mach := d_settle(mach0)
-	if (m_finished(mach)) {
-		let res := m_result(mach)
-		if (res == v_true) { found([pair(shape, facts)]) }
-		else if (is_v_call(res)) { found([pair(shape, cons(v_sym_val(res), facts))]) }
-		else { found([]) }
-	}
-	else if (is_zero(fuel)) { nothing }
-	else if (mach.fst == "Run") {
-		let f := mach.m_fn
-		let x := mach.m_arg
-		let stack := mach.m_stack
-		let f2 := nat_pred(fuel)
-		let step := {m} => d_go(shape, facts, m, f2, depth)
-		if (is_v_teq(f)) { d_teq_step(d_go, shape, facts, v_sym_val(f), x, stack, f2, depth) }
-		else if (is_v_sym(f)) { nothing }
-		else {
-			let fl := v_fst(f)
-			if (v_is_leaf(fl)) { step(d_deliver(v_snd(f), stack)) }
-			else if (v_is_stem(fl)) {
-				if (v_is_fix_fn(f) && is_strict_d_unk(x)) {
-					let r := lookup(facts, pair(f, x))
-					if (is_found(r)) { step(d_deliver(r.snd, stack)) }
-					else { step(d_deliver(v_call(f, x), stack)) }
-				}
-				else if (f == v_tree_eq) { step(d_deliver(v_teq(x), stack)) }
+	match mach {
+		Machine.Done(res) =>
+			if (res == v_true) { found([pair(ctx.shape, ctx.facts)]) }
+			else if (is_v_call(res)) { found([pair(ctx.shape, cons(v_sym_val(res), ctx.facts))]) }
+			else { found([]) }
+		Machine.Run(app, stack) =>
+			if (is_zero(ctx.fuel)) { nothing }
+			else {
+				let (f, x) := app
+				let next_ctx := mk_derive_ctx(ctx.shape, ctx.facts, nat_pred(ctx.fuel), ctx.depth)
+				let step := {m} => d_go(next_ctx, m)
+				if (is_v_teq(f)) { step_tree_eq(d_go, next_ctx, v_sym_val(f), x, stack) }
+				else if (is_v_sym(f)) { nothing }
 				else {
-					let c := v_child(fl)
-					if (v_k_shaped(c)) { step(d_deliver(v_snd(c), cons(fr_s(v_snd(f), x), stack))) }
-					else { step(machine_run(c, x, cons(fr_s(v_snd(f), x), stack))) }
+					let fl := v_fst(f)
+					if (v_is_leaf(fl)) { step(d_deliver(v_snd(f), stack)) }
+					else if (v_is_stem(fl)) {
+						if (v_is_fix_fn(f) && is_strict_d_unk(x)) {
+							let r := lookup(ctx.facts, pair(f, x))
+							if let Found(v) = r { step(d_deliver(v, stack)) }
+							else { step(d_deliver(v_call(f, x), stack)) }
+						}
+						else if (f == v_tree_eq) { step(d_deliver(v_teq(x), stack)) }
+						else {
+							let c := v_child(fl)
+							if (v_k_shaped(c)) { step(d_deliver(v_snd(c), cons(MFrame.S(v_snd(f), x), stack))) }
+							else { step(machine_run(c, x, cons(MFrame.S(v_snd(f), x), stack))) }
+						}
+					}
+					else if (is_v_sym(fl)) { nothing }
+					else if (v_is_leaf(x)) { step(d_deliver(v_fst(fl), stack)) }
+					else if (v_is_stem(x)) { step(machine_run(v_snd(fl), v_child(x), stack)) }
+					else if (is_v_sym(x)) { step_triage_sym(d_go, next_ctx, f, x, stack) }
+					else { step(machine_run(v_snd(f), v_fst(x), cons(MFrame.To(v_snd(x)), stack))) }
 				}
 			}
-			else if (is_v_sym(fl)) { nothing }
-			else if (v_is_leaf(x)) { step(d_deliver(v_fst(fl), stack)) }
-			else if (v_is_stem(x)) { step(machine_run(v_snd(fl), v_child(x), stack)) }
-			else if (is_v_sym(x)) { d_triage_sym(d_go, shape, facts, f, x, stack, f2, depth) }
-			else { step(machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack))) }
-		}
+		_ => nothing
 	}
-	else { nothing }
 }
+
 derive_cases :: {pred_v : Tree} -> Tree :=> {
 	let u0 := d_unk(t)
-	d_go(u0, [], m_start(pred_v, u0), 2000, 12)
+	d_go(mk_derive_ctx(u0, [], 2000, 12), m_start(pred_v, u0))
 }
+
 rec rename_d :: {u : Tree, v : Tree} -> Tree :=>
 	if (is_conc(v)) { v }
 	else if (is_d_unk(v)) { v_unk(pair("p", pair(u, v_sym_val(v).snd))) }
@@ -171,11 +205,10 @@ rec rename_d :: {u : Tree, v : Tree} -> Tree :=>
 	else if (is_v_fork(v)) { let (vl, vr) := v.snd; v_fork(rename_d(u, vl), rename_d(u, vr)) }
 	else { v }
 
-
 derive_for :: {pred_v : Tree, u : Tree} -> Tree :=> {
 	let cs := derive_cases(pred_v)
-	if (is_found(cs)) {
-		found(cs.snd.map({c} => pair(rename_d(u, c.fst), c.snd.map({fp} => pair(fp.fst, rename_d(u, fp.snd))))))
+	if let Found(list) = cs {
+		found(list.map({c} => pair(rename_d(u, c.fst), c.snd.map({fp} => pair(fp.fst, rename_d(u, fp.snd))))))
 	} else { nothing }
 }
 

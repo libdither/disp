@@ -168,7 +168,7 @@ Items.steps : (Tree -> Outcome(Tree, Tree)) -> List(Tree) -> ItemCoalg(Pair(List
 		if (todo.is_nil) { SMod.finished(if (notes.is_nil) { SMod.exhausted } else { SMod.spent_on(notes.head) }) }
 		else {
 			let out := settle(todo.head)
-			let rest := if (out.fst == "Split") { pair(append_t_as(out.snd.snd, todo.tail), notes) }
+			let rest := if let Split(_, more) = out { pair(append_t_as(more, todo.tail), notes) }
 				else if (out.fst == "Noted" && notes.is_nil) { pair(todo.tail, [out.snd]) }
 				else { pair(todo.tail, notes) }
 			SMod.running(SMod.emit(SMod.yield(pair(todo.head, out)), rest))

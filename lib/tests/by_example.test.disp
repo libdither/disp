@@ -20,7 +20,7 @@ eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
 	else {
 		let r := refute_at(pi_t(N, {n} => eq_t(fix(step_f)(n), fix(step_g)(n))), {_n} => t, 64)
-		if (is_found(r)) { refuted(r.snd.fst) } else { "Open" }
+		if let Found(ce) = r { refuted(ce.fst) } else { "Open" }
 	}
 }
 

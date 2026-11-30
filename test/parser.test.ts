@@ -1162,3 +1162,119 @@ describe("first-class data declarations", () => {
     expect((plain[0] as any).name).toBe("data")
   })
 })
+
+describe("enum, impl, match patterns, and method type propagation", () => {
+  it("parses enum declarations in :=, :, and :: modes and keeps `enum` usable as an identifier", () => {
+    const defItems = parseItems(`enum Color := | Red | Rgb(r : Nat, g : Nat, b : Nat)`)
+    expect(defItems.map(m => (m as any).name)).toEqual([
+      "Color", "Color.Red", "Color.is_red", "Color.Rgb", "Color.is_rgb", "Color_elim",
+    ])
+
+    const checkedExt = parseItems(`enum Frame : | To(arg : Tree) | SubNode(a : Tree, b : Tree)`)
+    expect(checkedExt.map(m => (m as any).name)).toEqual([
+      "Frame.To", "Frame.is_to", "Frame.SubNode", "Frame.is_sub_node",
+    ])
+    expect((checkedExt[0] as any).type).toBeTruthy()
+    expect((checkedExt[0] as any).docType).toBeUndefined()
+
+    const docExt = parseItems(`enum Frame :: | To(arg : Tree)`)
+    expect(docExt.map(m => (m as any).name)).toEqual(["Frame.To", "Frame.is_to"])
+    expect((docExt[0] as any).type).toBeNull()
+    expect((docExt[0] as any).docType).toBeTruthy()
+
+    expect(() => parseItems(`enum Dup : A | A`)).toThrow(/duplicate variant 'A'/)
+    const plain = parseItems(`enum := 1`)
+    expect((plain[0] as any).name).toBe("enum")
+  })
+
+  it("parses impl Type { ... } blocks (prefixing methods, keeping lets private, and keeping `impl` usable as an identifier)", () => {
+    const items = parseItems(`impl Box {
+      let helper := {x} => x
+      get : Box -> Nat := {b} => helper(b)
+      rec count :: {b : Box} -> Nat :=> count(b)
+    }`)
+    expect(items.map(m => (m as any).name)).toEqual(["helper", "Box.get", "Box.count"])
+    expect((items[0] as any).recordField).toBeUndefined()
+    expect((items[1] as any).recordField).toEqual({ type: "Box", field: "get", fieldType: null })
+    expect((items[2] as any).recordField).toEqual({ type: "Box", field: "count", fieldType: null })
+    const plain = parseItems(`impl := 2`)
+    expect((plain[0] as any).name).toBe("impl")
+  })
+
+  it("parses paren and qualified patterns in match and unifies if let onto a 2-arm match", () => {
+    const m = parseExpr(`match fr { Frame.To(a) => a; Frame.S(b, x) => b; _ => t }`)
+    expect(m.tag).toBe("match")
+    expect((m as any).arms.map((a: any) => ({ pat: a.pat, enumType: a.enumType, binders: a.binders }))).toEqual([
+      { pat: "To", enumType: "Frame", binders: ["a"] },
+      { pat: "S", enumType: "Frame", binders: ["b", "x"] },
+      { pat: "_", enumType: undefined, binders: [] },
+    ])
+
+    const il = parseExpr(`if let Frame.S(b, x) = fr { b } else { t }`)
+    expect(il.tag).toBe("match")
+    expect((il as any).arms.map((a: any) => ({ pat: a.pat, enumType: a.enumType, binders: a.binders }))).toEqual([
+      { pat: "S", enumType: "Frame", binders: ["b", "x"] },
+      { pat: "_", enumType: undefined, binders: [] },
+    ])
+  })
+
+  it("evaluates bare match, tree-shape match, stem-safe if let, impl methods, and generic/match type propagation", () => {
+    const preludePath = process.cwd() + "/lib/prelude.disp"
+    const listPath = process.cwd() + "/lib/core/list.disp"
+    const src = `
+open use raw "${preludePath}" {}
+open use raw "${listPath}" {}
+
+enum BoxItem ::
+  | Lit(n : Nat)
+  | PairItem(a : Nat, b : Nat)
+
+impl BoxItem {
+  value :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => n
+      BoxItem.PairItem(a, b) => a
+    }
+  rec first_lit :: {xs : List(BoxItem)} -> Nat :=>
+    if (xs.is_nil) { 0 }
+    else {
+      let hd := xs.head
+      if (hd.is_lit) { hd.value } else { BoxItem.first_lit(xs.tail) }
+    }
+  rec countdown :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => if (is_zero(n)) { 0 } else { BoxItem.Lit(nat_pred(n)).countdown }
+      BoxItem.PairItem(a, _b) => BoxItem.Lit(a).countdown
+    }
+}
+
+shape_code :: {v : Tree} -> Nat :=>
+  match v {
+    Leaf => 0
+    Stem(c) => if (is_leaf(c)) { 1 } else { 2 }
+    Fork(l, _r) => if (is_leaf(l)) { 3 } else { 4 }
+  }
+
+// Stem safety: t("Lit") is a stem whose pair_fst is "Lit", so if let must NOT match it.
+stem_check :: {v : Tree} -> Nat :=>
+  if let BoxItem.Lit(n) = v { n } else { 99 }
+
+test BoxItem.Lit(7).is_lit = true
+test BoxItem.Lit(7).value = 7
+test BoxItem.PairItem(3, 4).value = 3
+test BoxItem.first_lit([BoxItem.PairItem(1, 2), BoxItem.Lit(5)]) = 5
+test BoxItem.PairItem(3, 4).countdown = 0
+test shape_code(t) = 0
+test shape_code(t(t)) = 1
+test shape_code(t(t, t(t))) = 3
+test stem_check(BoxItem.Lit(4)) = 4
+test stem_check(t("Lit")) = 99
+`
+    const decls = parseProgram(src, process.cwd() + "/anon.disp")
+    const tests = decls.filter((d): d is Extract<typeof decls[number], { kind: "Test" }> => d.kind === "Test")
+    expect(tests.length).toBe(10)
+    for (const tc of tests) {
+      expect(treeEqual(tc.lhs, tc.rhs)).toBe(true)
+    }
+  })
+})

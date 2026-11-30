@@ -189,7 +189,7 @@ by_cert : {uses : List(Assumption)} -> Basis :=> pair("cert", uses)
 // An assumed law: a name, the law itself (a claim), and how it is justified.
 assume : {name : String, law : Claim, basis : Basis} -> Assumption :=> pair(name, pair(law, basis))
 name : {a : Assumption} -> String :=> a.fst
-law : {a : Assumption} -> Claim :=> a.snd.fst
+law : {a : Assumption} -> Claim :=> { let (_, l, _) := a; l }
 basis : {a : Assumption} -> Basis :=> { let (_, _, b) := a; b }
 
 // The weaker of two standings: a broken law, then circular, then sampled, then hand.

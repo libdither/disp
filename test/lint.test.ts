@@ -71,11 +71,40 @@ describe("Disp linter rules", () => {
     expect(fixed.output).toBe("f := {c} => c\ng := {a, b} => a != b\n")
   })
 
-  it("no-deep-pair-chain flags .snd.snd and v_snd(v_snd(...)) but skips record and unpack_vN", () => {
+  it("no-deep-pair-chain flags mixed .fst/.snd and nested v_fst/v_snd/v_child but skips record/enum/data and unpack_vN", () => {
     expect(rules("f := {p} => p.snd.snd\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => p.snd.fst\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => p.snd.fst.fst\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
     expect(rules("f := {p} => v_snd(v_snd(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => v_fst(v_fst(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => v_child(v_fst(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => { let (a, b, c) := p; b }\n", "no-deep-pair-chain")).toEqual([])
     expect(rules("record mk :: {a : Nat, b : Nat, c : Nat} -> R\n", "no-deep-pair-chain")).toEqual([])
+    expect(rules("enum E :: | A(x : Nat) | B(a : Nat, b : Nat)\n", "no-deep-pair-chain")).toEqual([])
     expect(rules("unpack_v3 := {p} => pair(v_fst(p), pair(v_fst(v_snd(p)), v_snd(v_snd(p))))\n", "no-deep-pair-chain")).toEqual([])
+  })
+
+  it("prefer-if-let and prefer-match flag single and chained tag checks without flagging boolean predicates", () => {
+    expect(rules(`f := {x} => if (x.fst == "Some") { x.snd } else { 0 }\n`, "prefer-if-let")).toEqual(["prefer-if-let"])
+    expect(rules(`f := {x} => if (is_fork(x) && x.fst == "Some") { x.snd } else { 0 }\n`, "prefer-if-let")).toEqual(["prefer-if-let"])
+    expect(rules(`is_some_tag := {x} => is_fork(x) && x.fst == "Some"\n`, "prefer-if-let")).toEqual([])
+    const chain = `f := {x} => if (x.fst == "To") { x.snd } else if (x.fst == "Res") { x.snd } else { 0 }\n`
+    expect(rules(chain, "prefer-match")).toEqual(["prefer-match"])
+    expect(rules(chain, "prefer-if-let")).toEqual([])
+  })
+
+  it("no-raw-tag-pair, max-params, and prefer-match-found flag raw tags, long param lists, and is_found/nothing", () => {
+    expect(rules(`f := {x} => pair("Done", x)\n`, "no-raw-tag-pair")).toEqual(["no-raw-tag-pair"])
+    expect(rules(`f := {x} => pair("key", x)\n`, "no-raw-tag-pair")).toEqual([])
+    expect(rules(`enum M :: | Done(x : Tree)\n`, "no-raw-tag-pair")).toEqual([])
+
+    expect(rules(`f := {a, b, c, d, e, g} => a\n`, "max-params")).toEqual(["max-params"])
+    expect(rules(`rec f := {a, b, c, d, e} => f(a, b, c, d, e)\n`, "max-params")).toEqual([])
+    expect(rules(`record mk :: {a : Nat, b : Nat, c : Nat, d : Nat, e : Nat, g : Nat} -> R\n`, "max-params")).toEqual([])
+
+    expect(rules(`f := {r} => if (is_found(r)) { r.snd } else { nothing }\n`, "prefer-match-found")).toEqual(["prefer-match-found"])
+    expect(rules(`f := {r} => if (is_some(r)) { r.snd } else { None }\n`, "prefer-match-found")).toEqual(["prefer-match-found"])
+    expect(rules(`f := {r} => if let Found(v) = r { v } else { nothing }\n`, "prefer-match-found")).toEqual([])
   })
 
   it("no-unused-binding flags unused top lets, block lets, non-recursive rec, and unused params", () => {
@@ -106,6 +135,9 @@ describe("Disp linter rules", () => {
     expect(rules("f : Nat := 0\n", "require-export-annotation", "checked")).toEqual([])
     expect(rules("f := 0\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual(["opt-file-discipline"])
     expect(rules("f := { new := g; proof := pf }\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual([])
+    expect(rules("enum E : | A(x : Nat) | B\n", "no-doc-annotation-in-checked", "checked")).toEqual([])
+    expect(rules("enum E :: | A(x : Nat) | B\n", "no-doc-annotation-in-checked", "checked")).toEqual(["no-doc-annotation-in-checked"])
+    expect(rules("enum E := | A(x : Nat) | B\n", "require-export-annotation", "checked")).toEqual([])
   })
 
   it("style rules catch trailing whitespace, space indentation, and autofix cleanly", () => {

@@ -183,7 +183,7 @@ export type Expr =
   // cut) desugars in compile.ts, where arm bodies are closed over their free
   // vars the way `if` branches are.
   | { tag: "if"; cond: Expr; thenBody: Expr; elseBody: Expr }
-  | { tag: "match"; cond: Expr; arms: Arm[]; matcher?: Expr }
+  | { tag: "match"; cond: Expr; arms: Arm[]; matcher?: Expr; ifLet?: boolean }
 
 // A binder parameter. `default` (a `:= expr` suffix) is the named-argument
 // fallback: when a function declared `{x : A, y : B := d} -> …` is *named-called*
@@ -201,10 +201,12 @@ export type TypedField = { name: string; type: Expr | null; value?: Expr | null 
 export type SumVariant = { name: string; type: Expr | null; types?: Expr[] }
 export type NamedField = { name: string; type: Expr | null; value: Expr; faced?: boolean; keyExpr?: Expr }
 
+export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr | null)[] }
+
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; recordField?: { type: string; field: string; fieldType: Expr | null } }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; recordField?: { type: string; field: string; fieldType: Expr | null }; enumVariant?: EnumVariantMeta }
   | { tag: "let"; name: string; type: Expr | null; body: Expr }
   | { tag: "bind"; name: string; expr: Expr }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number }
@@ -537,14 +539,32 @@ function isEquationStart(ts: Tok[], i: number): boolean {
   return false
 }
 
-// Check if position starts a match arm pattern: a constructor followed by zero
-// or more binder idents and then `=>` (e.g. `Ctor =>`, `Ctor x =>`,
-// `Ctor a b c =>`). Used to stop multi-line arm bodies before the next arm.
-// `=>` is match-only, so this only ever fires inside a match.
+// Check if position starts a match arm pattern: a constructor (optionally qualified
+// `Enum.Ctor`) followed by either `(b1, b2, ...)` or zero or more space-separated
+// binder idents and then `=>` (e.g. `Ctor =>`, `Ctor x =>`, `Ctor(a, b) =>`,
+// `Enum.Ctor(a, b) =>`). Used to stop multi-line arm bodies before the next arm.
 function isArmStart(ts: Tok[], i: number): boolean {
   if (ts[i].t !== "id") return false
   let j = i + 1
-  while (ts[j]?.t === "id") j++           // skip binder idents
+  if (ts[j]?.t === "punct" && (ts[j] as any).v === "." && ts[j + 1]?.t === "id") j += 2
+  if (ts[j]?.t === "punct" && (ts[j] as any).v === "call(") {
+    j++
+    while (ts[j]?.t === "nl") j++
+    if (!(ts[j]?.t === "punct" && (ts[j] as any).v === ")")) {
+      while (ts[j]?.t === "id") {
+        j++
+        while (ts[j]?.t === "nl") j++
+        if (ts[j]?.t === "punct" && (ts[j] as any).v === ",") {
+          j++
+          while (ts[j]?.t === "nl") j++
+        } else break
+      }
+    }
+    if (!(ts[j]?.t === "punct" && (ts[j] as any).v === ")")) return false
+    j++
+  } else {
+    while (ts[j]?.t === "id") j++
+  }
   return ts[j]?.t === "punct" && (ts[j] as any).v === "=>"
 }
 
@@ -749,19 +769,54 @@ const recTypeInner: P<Expr> = (ts, i) => {
   return ok({ tag: "recType" as const, fields }, r.pos)
 }
 
-// match arm: `Ctor b0 b1 ... => body` — a constructor and zero or more binders
-// (each may be `_`). `Ctor` is the tag (a string, by spelling); `_` as the
-// constructor is the wildcard/default arm.
-export type Arm = { pat: string; binders: string[]; body: Expr }
-const matchArmP: P<Arm> = nl((ts, i) => {
-  const ctor = idP(ts, i)
-  if (!ctor.ok) return ctor
-  let pos = ctor.pos
+// Pattern shared by `match` arms and `if let`:
+//   `[Enum.]Ctor` | `[Enum.]Ctor b0 b1` | `[Enum.]Ctor(b0, b1)` | `_`
+// Each binder may be `_`. `pat` is the constructor tag string (`_` = wildcard).
+export type Arm = { pat: string; enumType?: string; binders: string[]; body: Expr }
+const patP: P<{ pat: string; enumType?: string; binders: string[] }> = (ts, i) => {
+  const first = idP(ts, i)
+  if (!first.ok) return first
+  let pos = first.pos
+  let enumType: string | undefined
+  let pat = first.v
+  if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "." && ts[pos + 1]?.t === "id") {
+    enumType = first.v
+    pat = (ts[pos + 1] as any).v
+    pos += 2
+  }
   const binders: string[] = []
-  while (ts[pos].t === "id") { binders.push((ts[pos] as any).v as string); pos++ }
-  const r = seq(nl(punctP("=>")), skipNl, lazy(() => matchExpr))(ts, pos)
+  if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "call(") {
+    pos++
+    while (ts[pos]?.t === "nl") pos++
+    if (ts[pos]?.t === "punct" && (ts[pos] as any).v === ")") {
+      pos++
+    } else {
+      const bs = sepBy1(nl(idP), commaP)(ts, pos)
+      if (!bs.ok) return bs
+      binders.push(...bs.v)
+      pos = bs.pos
+      while (ts[pos]?.t === "nl") pos++
+      const close = punctP(")")(ts, pos)
+      if (!close.ok) return close
+      pos = close.pos
+    }
+  } else {
+    while (ts[pos]?.t === "id") { binders.push((ts[pos] as any).v as string); pos++ }
+  }
+  return ok(enumType ? { pat, enumType, binders } : { pat, binders }, pos)
+}
+
+const matchArmP: P<Arm> = nl((ts, i) => {
+  const p = patP(ts, i)
+  if (!p.ok) return p
+  const r = seq(nl(punctP("=>")), skipNl, lazy(() => matchExpr))(ts, p.pos)
   if (!r.ok) return r
-  return ok({ pat: ctor.v, binders, body: r.v[2] }, r.pos)
+  return ok(
+    p.v.enumType
+      ? { pat: p.v.pat, enumType: p.v.enumType, binders: p.v.binders, body: r.v[2] }
+      : { pat: p.v.pat, binders: p.v.binders, body: r.v[2] },
+    r.pos,
+  )
 })
 
 // Coproduct match: `match c { V1 x => b1; V2 y => b2 }` parses to a `match`
@@ -873,7 +928,7 @@ const makeIf = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => P<E
   if (headB.ok && braceAhead(ts, headB.pos)) {
     const br = bracedBranches(bodyP, selfP)(ts, headB.pos)
     if (!br.ok) return br
-    return ok({ tag: "if" as const, cond: headB.v[2], thenBody: br.v.thenBody, elseBody: br.v.elseBody }, br.pos)
+    return ok(attachSpan({ tag: "if" as const, cond: headB.v[2], thenBody: br.v.thenBody, elseBody: br.v.elseBody }, spanBetween(ts, i, br.pos)), br.pos)
   }
   const head = seq(kwP("if"), skipNl, lazy(condP))(ts, i)
   if (!head.ok) return head
@@ -884,28 +939,21 @@ const makeIf = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => P<E
   )(ts, head.pos)
   if (!r.ok) return r
   const [, , thenBody, , , elseBody] = r.v
-  return ok({ tag: "if" as const, cond, thenBody, elseBody }, r.pos)
+  return ok(attachSpan({ tag: "if" as const, cond, thenBody, elseBody }, spanBetween(ts, i, r.pos)), r.pos)
 }
-// `if let Tag b1 … bn = scrut then A else B` — variant test-and-bind (Rust style).
-// Pure parser desugar over existing nodes (no elaborator case):
-//   (λ__s. if (tree_eq (pair_fst __s) "Tag") then ((λb1…bn. A) proj…) else B) scrut
-// Tag lives at pair_fst (the §2.6 inj convention); binders destructure the
-// pair_snd payload with the same right-nested-pair chains as `match` arms
-// (binder k gets pair_fst (pair_snd^k …); the last takes the bare chain).
-// Routing through `if` keeps both branches closure-wrapped: only the taken
-// branch is forced, unlike a 2-arm match whose arm row distributes eagerly.
-let ifletFresh = 0
+// `if let [Enum.]Tag[(b1, …)| b1 …] = scrut { A } else { B }` (or `then A else B`) —
+// variant test-and-bind (Rust style). Lowers to a 2-arm `match` node so it shares
+// `match`'s lazy `if`-chain compilation, `is_fork` safety guard, and enum binder typing.
 const makeIfLet = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => P<Expr>, selfP: () => P<Expr>): P<Expr> => (ts, i) => {
   const headOf = (scrutP: () => P<Expr>) => seq(
-    kwP("if"), idP, idP, many(idP),
-    punctP("="), skipNl, lazy(scrutP),
+    kwP("if"), idVarP("let"), patP,
+    nl(punctP("=")), skipNl, lazy(scrutP),
   )(ts, i)
   let head = headOf(condStopP)
-  let braced = head.ok && braceAhead(ts, head.pos)
+  const braced = head.ok && braceAhead(ts, head.pos)
   if (!braced) head = headOf(condP)
   if (!head.ok) return head
-  const [, kw, tag, binders, , , scrut] = head.v
-  if (kw !== "let") return err("if let: expected 'let'", i)
+  const [, , pat, , , scrut] = head.v
   let thenBody: Expr, elseBody: Expr, endPos: Pos
   if (braced) {
     const br = bracedBranches(bodyP, selfP)(ts, head.pos)
@@ -919,24 +967,10 @@ const makeIfLet = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => 
     if (!r.ok) return r
     thenBody = r.v[2]; elseBody = r.v[5]; endPos = r.pos
   }
-  const s = `__ifl${ifletFresh++}`
-  const V = (name: string): Expr => ({ tag: "var", name })
-  const A = (f: Expr, x: Expr): Expr => ({ tag: "app", f, x })
-  const cond: Expr = A(A(V("@sugar:tree_eq"), A(V("@sugar:pair_fst"), V(s))), { tag: "str", value: tag })
-  const payload: Expr = A(V("@sugar:pair_snd"), V(s))
-  const n = binders.length
-  let thenB: Expr = thenBody
-  if (n > 0) {
-    let appd: Expr = { tag: "binder", fat: true, params: binders.map(b => ({ name: b, type: null })), body: thenBody }
-    for (let k = 0; k < n; k++) {
-      let acc: Expr = payload
-      for (let step = 0; step < k; step++) acc = A(V("@sugar:pair_snd"), acc)
-      appd = A(appd, k < n - 1 ? A(V("@sugar:pair_fst"), acc) : acc)
-    }
-    thenB = appd
-  }
-  const ifNode: Expr = { tag: "if", cond, thenBody: thenB, elseBody }
-  return ok(A({ tag: "binder", fat: true, params: [{ name: s, type: null }], body: ifNode }, scrut), endPos)
+  const arm: Arm = pat.enumType
+    ? { pat: pat.pat, enumType: pat.enumType, binders: pat.binders, body: thenBody }
+    : { pat: pat.pat, binders: pat.binders, body: thenBody }
+  return ok(attachSpan({ tag: "match" as const, cond: scrut, arms: [arm, { pat: "_", binders: [], body: elseBody }], ifLet: true }, spanBetween(ts, i, endPos)), endPos)
 }
 const ifP: P<Expr> = alt(makeIfLet(() => app, () => condApp, () => matchExpr, () => ifP), makeIf(() => app, () => condApp, () => matchExpr, () => ifP))
 const lineIfP: P<Expr> = alt(makeIfLet(() => lineApp, () => lineCondApp, () => lineExpr, () => lineIfP), makeIf(() => lineApp, () => lineCondApp, () => lineExpr, () => lineIfP))
@@ -1084,7 +1118,7 @@ const bindWrap = (ann: { ty: Expr } | null | undefined, value: Expr, recName: st
   const outerParams = groups.slice(0, -1).flat()
   return outerParams.length === 0 ? loop : { tag: "binder", fat: true, params: outerParams, body: loop }
 }
-const makeFieldP = (valParser: P<Expr>, allowQualified = false): P<{ tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr; faced?: boolean; keyExpr?: Expr; recordField?: { type: string; field: string; fieldType: Expr | null }; line?: number; endLine?: number }> =>
+const makeFieldP = (valParser: P<Expr>, allowQualified = false, ownerType?: string): P<{ tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr; faced?: boolean; keyExpr?: Expr; recordField?: { type: string; field: string; fieldType: Expr | null }; line?: number; endLine?: number }> =>
   nl((ts, i) => {
     // `#name := v` marks the record's FACE field (compiled through the
     // scope-bound `faced` former; see the recValue case in expr.ts).
@@ -1100,6 +1134,8 @@ const makeFieldP = (valParser: P<Expr>, allowQualified = false): P<{ tag: "field
           if (fld.ok)
             return ok({ name: `${id.v}.${fld.v}`, recordField: { type: id.v, field: fld.v, fieldType: null } }, fld.pos)
         }
+        if (ownerType)
+          return ok({ name: `${ownerType}.${id.v}`, recordField: { type: ownerType, field: id.v, fieldType: null } }, id.pos)
         return ok({ name: id.v }, id.pos)
       }
       if (ts2[j].t === "punct" && (ts2[j] as any).v === "(") {
@@ -1705,7 +1741,7 @@ const openGivenItem: P<RecMember[]> = (ts, i) => {
 // so the spine cannot swallow the next item. A head with only an annotation is an
 // interface entry (value = null); a bare spine with neither `:` nor `:=` is not an
 // item. Tried after topFieldP, so plain `NAME := v` fields are unaffected.
-const headFieldP: P<RecMember | RecMember[]> = (ts, i) => {
+const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, i) => {
   const atoms: Expr[] = []
   let pos = i
   for (;;) {
@@ -1727,19 +1763,25 @@ const headFieldP: P<RecMember | RecMember[]> = (ts, i) => {
   const isRec = recAt >= 0 && atoms[recAt].tag === "var" && (atoms[recAt] as { name: string }).name === "rec"
   if (isRec) atoms.splice(recAt, 1)
   const last = atoms[atoms.length - 1]
+  if (atoms.length > 2) return err(`a declaration takes one decorator: write guard(g) NAME`, pos)
+  const isRecord = atoms.length === 2 && atoms[0].tag === "var" && atoms[0].name === "record"
+  const head = atoms.length === 2 && !isRecord ? atoms[0] : undefined
+  const isLet = head?.tag === "var" && head.name === "let"
   let declName: string
   let recordField: { type: string; field: string; fieldType: Expr | null } | undefined
   if (last.tag === "var") {
-    declName = last.name
+    if (ownerType && !isRecord && !isLet) {
+      declName = `${ownerType}.${last.name}`
+      recordField = { type: ownerType, field: last.name, fieldType: null }
+    } else {
+      declName = last.name
+    }
   } else if (last.tag === "proj" && last.target.tag === "var") {
     declName = `${last.target.name}.${last.field}`
     recordField = { type: last.target.name, field: last.field, fieldType: null }
   } else {
     return err(`line ${tokLine(ts, i)}: application is written f(x), not f x (a declared name must be a plain or Type.method identifier)`, pos)
   }
-  if (atoms.length > 2) return err(`a declaration takes one decorator: write guard(g) NAME`, pos)
-  const isRecord = atoms.length === 2 && atoms[0].tag === "var" && atoms[0].name === "record"
-  const head = atoms.length === 2 && !isRecord ? atoms[0] : undefined
   let type: Expr | null = null
   let docType: Expr | undefined
   const ann = optional(annP)(ts, pos)
@@ -1770,6 +1812,7 @@ const headFieldP: P<RecMember | RecMember[]> = (ts, i) => {
   }
   return ok({ tag: "field" as const, name: declName, type, docType, value, head, recordField, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
 }
+const headFieldP = makeHeadFieldP()
 
 // `record NAME : {f1 : T1, …, fn : Tn} -> R` (or `::`) — a positional record: the
 // constructor NAME := {f1, …, fn} => pair(f1, pair(f2, … fn)) plus one accessor
@@ -1893,7 +1936,10 @@ const dataItems = (
       ? retTy
       : { tag: "binder", fat: false, params: vr.fields.map(f => ({ name: f.name, type: f.type })), body: retTy }
     const ctorTy = wrapImplicit(paramNames, innerTy)
-    items.push({ tag: "field", name: vr.ctor, type: ctorTy, value: ctorVal, line, endLine })
+    items.push({
+      tag: "field", name: vr.ctor, type: ctorTy, value: ctorVal, line, endLine,
+      enumVariant: { enumType: name, tag: vr.ctor, fieldTypes: vr.fields.map(f => f.type) },
+    })
   }
 
   // Eliminator `NAME_elim(x, on_C1, ..., on_Cm)`
@@ -2012,7 +2058,165 @@ const dataItemP: P<RecMember[]> = (ts, i) => {
   return ok(dataItems(nameR.v, paramNames, vars.v, tokLine(ts, i), endTokLine(ts, vars.pos)), vars.pos)
 }
 
-const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, dataItemP, topFieldP, headFieldP, equationItem))
+const toSnakeCase = (s: string): string =>
+  s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase()
+
+// `enum NAME[(P1 [: T1], ...)] (:= | : | ::) [|] V1[(f1 : T1, ...)] | V2(...)` —
+// scoped variant declaration:
+//   - `:=` defines `NAME := ADT(...)`, qualified constructors `NAME.Vk`, predicates
+//     `NAME.is_<snake(Vk)>`, and `NAME_elim` (checked types).
+//   - `:` / `::` attaches constructors `NAME.Vk` and predicates `NAME.is_<snake(Vk)>`
+//     to an existing external type `NAME` (e.g. `open given { Machine : Type }`),
+//     annotated in the matching flavor (`:` checked vs `::` doc) so bootstrap/raw
+//     modules work without `ADT` in scope.
+const enumItems = (
+  name: string,
+  paramNames: string[],
+  variants: DataVariant[],
+  mode: "def" | "checked" | "doc",
+  line: number | undefined,
+  endLine: number | undefined,
+): RecMember[] => {
+  const v = (n: string): Expr => ({ tag: "var", name: n })
+  const sv = (n: Parameters<typeof sugarVarName>[0]): Expr => ({ tag: "var", name: sugarVarName(n) })
+  const app1 = (f: Expr, x: Expr): Expr => ({ tag: "app", f, x })
+  const app2 = (f: Expr, a: Expr, b: Expr): Expr => app1(app1(f, a), b)
+  const pairE = (a: Expr, b: Expr): Expr => app2(sv("pair"), a, b)
+  const leafE: Expr = { tag: "leaf" }
+  const strE = (s: string): Expr => ({ tag: "str", value: s })
+  const wrapImplicit = (names: string[], body: Expr): Expr =>
+    names.reduceRight<Expr>((acc, p) =>
+      app1(sv("Implicit"), { tag: "binder", fat: true, params: [{ name: p, type: null }], body: acc }), body)
+
+  const retTy: Expr = paramNames.reduce<Expr>((acc, p) => app1(acc, v(p)), v(name))
+  const isDoc = mode === "doc"
+  const items: RecMember[] = []
+
+  // For `enum Name := ...`, reuse `dataItems` for `Name` and `Name_elim`, replacing bare `Ck` with `Name.Ck`.
+  let baseElim: RecMember | undefined
+  if (mode === "def") {
+    const base = dataItems(name, paramNames, variants, line, endLine)
+    items.push(base[0])
+    baseElim = base[base.length - 1]
+  }
+
+  for (const vr of variants) {
+    let payload: Expr
+    if (vr.fields.length === 0) payload = leafE
+    else if (vr.fields.length === 1) payload = v(vr.fields[0].name)
+    else payload = vr.fields.slice(0, -1).reduceRight<Expr>((rest, f) => pairE(v(f.name), rest), v(vr.fields[vr.fields.length - 1].name))
+    const tagged = pairE(strE(vr.ctor), payload)
+    const ctorVal: Expr = vr.fields.length === 0
+      ? tagged
+      : { tag: "binder", fat: true, params: vr.fields.map(f => ({ name: f.name, type: null })), body: tagged }
+    const innerTy: Expr = vr.fields.length === 0
+      ? retTy
+      : { tag: "binder", fat: false, params: vr.fields.map(f => ({ name: f.name, type: f.type })), body: retTy }
+    const ctorTy = wrapImplicit(paramNames, innerTy)
+    items.push({
+      tag: "field",
+      name: `${name}.${vr.ctor}`,
+      type: isDoc ? null : ctorTy,
+      docType: isDoc ? ctorTy : undefined,
+      value: ctorVal,
+      enumVariant: { enumType: name, tag: vr.ctor, fieldTypes: vr.fields.map(f => f.type) },
+      line,
+      endLine,
+    })
+
+    const isField = `is_${toSnakeCase(vr.ctor)}`
+    const predVal: Expr = {
+      tag: "binder",
+      fat: true,
+      params: [{ name: "__x", type: null }],
+      body: app2(sv("tree_eq"), app1(sv("pair_fst"), v("__x")), strE(vr.ctor)),
+    }
+    const predTy: Expr = wrapImplicit(paramNames, {
+      tag: "binder",
+      fat: false,
+      params: [{ name: null, type: retTy }],
+      body: v("Bool"),
+    })
+    items.push({
+      tag: "field",
+      name: `${name}.${isField}`,
+      type: isDoc ? null : predTy,
+      docType: isDoc ? predTy : undefined,
+      value: predVal,
+      recordField: { type: name, field: isField, fieldType: v("Bool") },
+      line,
+      endLine,
+    })
+  }
+
+  if (baseElim) items.push(baseElim)
+  return items
+}
+
+const enumItemP: P<RecMember[]> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "enum")) return err("expected 'enum'", i)
+  const nameR = idP(ts, i + 1)
+  if (!nameR.ok) return err("expected enum type name", i)
+  let pos = nameR.pos
+  let paramNames: string[] = []
+  const openP = punctP("call(")(ts, pos)
+  if (openP.ok) {
+    const ps = seq(skipNl, sepBy1(dataParamP, commaP), nl(punctP(")")))(ts, openP.pos)
+    if (!ps.ok) return ps
+    paramNames = ps.v[1]
+    pos = ps.pos
+  }
+  const sep = nl(alt<Tok>(punctP(":="), punctP("::"), punctP(":")))(ts, pos)
+  if (!sep.ok) return err("expected ':=', ':', or '::' in enum declaration", i)
+  const sepV = (sep.v as { v: string }).v
+  const mode: "def" | "checked" | "doc" = sepV === ":=" ? "def" : sepV === "::" ? "doc" : "checked"
+  pos = skipNl(ts, sep.pos).pos
+  const leadBar = optional(seq(punctP("|"), skipNl))(ts, pos)
+  if (leadBar.ok && leadBar.v) pos = leadBar.pos
+  const vars = sepBy1(dataVariantP, seq(skipNl, punctP("|"), skipNl))(ts, pos)
+  if (!vars.ok) return vars
+  const ctors = vars.v.map(v => v.ctor)
+  const dup = ctors.find((c, k) => ctors.indexOf(c) !== k)
+  if (dup) throw new Error(`parse: line ${tokLine(ts, i)}: duplicate variant '${dup}' in enum '${nameR.v}'`)
+  return ok(enumItems(nameR.v, paramNames, vars.v, mode, tokLine(ts, i), endTokLine(ts, vars.pos)), vars.pos)
+}
+
+// `impl TypeName { decl1; decl2; ... }` — pure syntax sugar that prefixes every
+// non-`let` method declaration inside `{ ... }` with `TypeName.` and registers it
+// in dot-method dispatch (`recordField`).
+const implItemP: P<RecMember[]> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "impl")) return err("expected 'impl'", i)
+  const nameR = idP(ts, i + 1)
+  if (!nameR.ok) return err("expected type name after 'impl'", i)
+  const open = nl(punctP("{"))(ts, nameR.pos)
+  if (!open.ok) return err("expected '{' in impl block", i)
+  const typeName = nameR.v
+  const memberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(
+    makeFieldP(lazy(() => expr), true, typeName),
+    makeHeadFieldP(typeName),
+  ))
+  const out: RecMember[] = []
+  let pos = open.pos
+  for (;;) {
+    while (ts[pos].t === "nl" || (ts[pos].t === "punct" && (ts[pos] as any).v === ";")) pos++
+    if (ts[pos].t === "punct" && (ts[pos] as any).v === "}") { pos++; break }
+    if (ts[pos].t === "eof") throw new Error(`parse: line ${tokLine(ts, i)}: unterminated 'impl ${typeName} {' block`)
+    const mStart = pos
+    const m = memberP(ts, pos)
+    if (!m.ok) throw new Error(`parse: impl ${typeName}: ${m.msg}`)
+    const mSpan = spanBetween(ts, mStart, m.pos)
+    if (Array.isArray(m.v)) {
+      for (const it of m.v) { attachSpan(it, mSpan); out.push(it) }
+    } else {
+      attachSpan(m.v, mSpan)
+      out.push(m.v)
+    }
+    pos = m.pos
+  }
+  return ok(out, pos)
+}
+
+const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, dataItemP, enumItemP, implItemP, topFieldP, headFieldP, equationItem))
 
 // Parse source into items.
 export function parseItems(src: string, sourcePath?: string): RecMember[] {
@@ -2030,9 +2234,9 @@ export function parseItems(src: string, sourcePath?: string): RecMember[] {
     // duplicates at parse time. An `open given { … }` block yields one member per
     // dependency (the desugar to the line form), spliced here.
     if (Array.isArray(r.v)) {
-      for (const it of r.v) { attachSpan(it, itemSpan); items.push(it) }
+      for (const it of r.v) { if (!spanOf(it)) attachSpan(it, itemSpan); items.push(it) }
     } else {
-      attachSpan(r.v, itemSpan)
+      if (!spanOf(r.v)) attachSpan(r.v, itemSpan)
       items.push(r.v)
     }
     pos = r.pos
