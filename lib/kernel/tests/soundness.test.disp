@@ -361,3 +361,80 @@ test is_found(refute_with(forall_in(TotalType_0, {A} => A -> A), Bool, {_id} => 
 test sound_refuter(Bool -> Bool)(Bool -> Bool, 16) = nothing
 test sound_refuter(LinearFn(Bool, Bool))(LinearFn(Bool, Bool), 16) = nothing
 test sound_refuter(Any -> Bool)(Any -> Bool, 16) = nothing
+
+// ================================================================ 9. Observational `path_t` & `equiv_t` soundness, refuter honesty & world laws
+// Checked `:` laws from `soundness_laws.disp`
+test path_nat_refl(3) = t
+test path_bool_refl(true) = t
+test path_pi_double_not = t
+test path_pi_no_collapse = t
+test path_pi_not_intensional_eq = t
+test path_sigma_fn_pair = t
+test path_record_fn_field = t
+test path_quot_effective_intro = t
+test path_quot_no_collapse = t
+test equiv_broken_inv_rejected = t
+test path_type0_broken_inv_rejected = t
+test world_total_rejects_path_partial = t
+test world_pure_rejects_path_effect = t
+test world_fin_rejects_path_nat = t
+
+// Exhaustive ground agreement: `Path(T, a, b)` matches `Eq(a, b)` on `Bool` and `Nat`
+path_ground_law := {T, ab} => accepts(Path(T, ab.fst, ab.snd), t) == accepts(Eq(ab.fst, ab.snd), t)
+test Claim.over(path_ground_law, Bool, bool_vals.cross(bool_vals, pair)) = "Proved"
+test Claim.over(path_ground_law, Nat, nat_vals.cross(nat_vals, pair)) = "Proved"
+
+// `Pi`: extensionality soundness against decidable finite equality `eq_finite_verdict`, plus refuter honesty
+bb_path_fns := [{b} => b, {b} => not(not(b)), not, {_b} => true, {_b} => false]
+pi_path_sound_law := {_w, fg} =>
+	if (accepts(Path(Bool -> Bool, fg.fst, fg.snd), t)) { eq_finite_verdict(FBool, fg.fst, fg.snd, 400) == "Proved" }
+	else { true }
+test Claim.over(pi_path_sound_law, t, bb_path_fns.cross(bb_path_fns, pair)) = "Proved"
+test refute_at(Path(Bool -> Bool, {b} => not(not(b)), {b} => b), t, 16) = nothing
+test is_found(refute_at(Path(Nat -> Nat, {n} => n, succ), t, 16)) = true
+test is_found(refute_at(Path(Bool -> Bool, not, {b} => b), t, 16)) = true
+test accepts(Eq({b} => not(not(b)), {b} => b), t) = false
+test accepts({f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g)} -> Eq(f, g), {_f, _g, _p} => t) = false
+
+// `Sigma` & `Record`: componentwise agreement & refuter honesty
+test accepts(Path(Pair(Nat, Bool), pair(1, true), pair(1, true)), t) = true
+test accepts(Path(Pair(Nat, Bool), pair(1, true), pair(1, false)), t) = false
+test is_found(refute_at(Path(Pair(Nat, Bool), pair(1, true), pair(1, false)), t, 8)) = true
+test is_found(refute_at(Path(Pair(Bool -> Bool, Nat), pair(not, 3), pair({b} => b, 3)), t, 16)) = true
+test refute_at(Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)), t, 16) = nothing
+test accepts(Path(Triple, Triple.new(1, true, t), Triple.new(1, true, t)), t) = true
+test is_found(refute_at(Path(Triple, Triple.new(1, true, t), Triple.new(2, true, t)), t, 8)) = true
+test is_found(refute_at(Path(FnTagBox, FnTagBox.new(not, 1), FnTagBox.new({b} => b, 1)), t, 16)) = true
+test refute_at(Path(FnTagBox, FnTagBox.new({b} => not(not(b)), 1), FnTagBox.new({b} => b, 1)), t, 16) = nothing
+
+// `Quotient`: effectiveness (`Path(Mod2, x, y)` <-> `Path(Nat, mod2(x), mod2(y))`) + non-collapse + refuter honesty
+test accepts(Path(Mod2, 0, 2), t) = true
+test accepts(Path(Mod2, 1, 3), t) = true
+test accepts(Path(Mod2, 0, 1), t) = false
+test is_found(refute_at(Path(Mod2, 0, 1), t, 8)) = true
+test refute_at(Path(Mod2, 0, 2), t, 8) = nothing
+test accepts(Eq(0, 2), t) = false
+test accepts({x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(x, y), {_x, _y, _p} => t) = false
+
+// `Type_0` / `Equiv`: round-trip soundness & refuter honesty
+test accepts(Equiv(Bool, Bit01), bool_bit_equiv) = true
+test accepts(Path(Type_0, Bool, Bit01), bool_bit_equiv) = true
+test refute_at(Equiv(Bool, Bit01), bool_bit_equiv, 64) = nothing
+test refute_at(Path(Type_0, Bool, Bit01), bool_bit_equiv, 64) = nothing
+test refute_at(Equiv(Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, pair("Not equal", pair(true, false))))
+test refute_at(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, pair("Not equal", pair(true, false))))
+test Claim.over(callable_eq_law, Equiv(Bool, Bit01), [bool_bit_equiv, broken_bool_bit_equiv, t]) = "Proved"
+test Claim.over(callable_eq_law, Path(Type_0, Bool, Bit01), [bool_bit_equiv, broken_bool_bit_equiv, t]) = "Proved"
+
+// World classification for `path_t` across `TotalType`, `PureType`, `FinType`
+test accepts(TotalType_0, Path(Nat -> Nat, {n} => n, {n} => n)) = true
+test accepts(TotalType_0, Path(PartialFn(Nat, Nat), {n} => n, {n} => n)) = false
+test is_found(refute_at(TotalType_0, Path(PartialFn(Nat, Nat), {n} => n, {n} => n), 8)) = true
+test accepts(PureType_0, Path(Nat -> Nat, {n} => n, {n} => n)) = true
+test accepts(PureType_0, Path(EffectFn("File", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit), {h} => h(t), {h} => h(t))) = false
+test is_found(refute_at(PureType_0, Path(EffectFn("File", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit), {h} => h(t), {h} => h(t)), 8)) = true
+test accepts(FinType_0, Path(Bool, true, true)) = true
+test accepts(FinType_0, Path(Pair(Bool, Unit), pair(true, t), pair(true, t))) = true
+test accepts(FinType_0, Path(Nat, 0, 0)) = false
+test accepts(FinType_0, Path(Bool -> Bool, not, not)) = false
+test is_found(refute_at(FinType_0, Path(Nat, 0, 0), 8)) = true

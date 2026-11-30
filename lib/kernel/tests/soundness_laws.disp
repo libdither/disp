@@ -9,6 +9,7 @@
 //   8. Lazy record (`record_t`) & `Record` constructor-getter-updater-tag laws
 //   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
 //  10. Type world (`worlds.disp`) monotonicity, cumulativity, closure, and rejection laws
+//  11. Observational equality (`path_t` / `Path`) & equivalence (`equiv_t` / `Equiv`) soundness laws
 open use "../prelude.disp"
 open use raw "../../machine.disp"
 open use raw "../../record.disp"
@@ -274,3 +275,62 @@ world_total_no_self : Eq(accepts(TotalType_0, TotalType_0), false) := t
 world_pure_no_self : Eq(accepts(PureType_0, PureType_0), false) := t
 world_linear_no_self : Eq(accepts(LinearType_0, LinearType_0), false) := t
 world_fin_no_self : Eq(accepts(FinType_0, FinType_0), false) := t
+
+// ================================================================ 11. Observational `path_t` / `Path` & `equiv_t` / `Equiv` soundness laws
+// Ground reflexivity & agreement with intensional `Eq`
+path_nat_refl : {n : Nat} -> Path(Nat, n, n) :=> t
+path_bool_refl : {b : Bool} -> Path(Bool, b, b) :=> t
+path_ground_to_eq : {x : Nat, y : Nat, p : Path(Nat, x, y)} -> Eq(x, y) :=> t
+path_ground_from_eq : {x : Nat, y : Nat, e : Eq(x, y)} -> Path(Nat, x, y) :=> t
+path_ground_eq_agree_true : Eq(accepts(Path(Nat, 2, 2), t), accepts(Eq(2, 2), t)) := t
+path_ground_eq_agree_false : Eq(accepts(Path(Nat, 2, 3), t), accepts(Eq(2, 3), t)) := t
+
+// `Pi`: extensionality soundness + non-collapse (does NOT imply intensional `Eq(f, g)`)
+path_pi_funext : {f : Bool -> Bool, g : Bool -> Bool, pf : {b : Bool} -> Path(Bool, f(b), g(b))} -> Path(Bool -> Bool, f, g) :=> pf
+path_pi_happly : {f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g), b : Bool} -> Path(Bool, f(b), g(b)) :=> t
+path_pi_double_not : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
+path_pi_no_collapse : Eq(accepts({f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g)} -> Eq(f, g), {_f, _g, _p} => t), false) := t
+path_pi_not_intensional_eq : Eq(accepts(Eq({b} => not(not(b)), {b} => b), t), false) := t
+
+// `Sigma` & `Record`: componentwise agreement (including function-valued fields)
+path_sigma_intro : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p1 : Path(Nat, a1, a2), p2 : Path(Bool, b1, b2)} -> Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2)) :=> pair(p1, p2)
+path_sigma_fst : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p : Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2))} -> Path(Nat, a1, a2) :=> t
+path_sigma_snd : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p : Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2))} -> Path(Bool, b1, b2) :=> t
+path_sigma_fn_pair : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := t
+
+export Record.new("FnTagBox") {
+	fn_f : Bool -> Bool
+	tag_f : Nat
+}
+path_record_intro : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p1 : Path(Nat, a1, a2), p2 : Path(Bool, b1, b2), p3 : Path(Tree, c1, c2)} -> Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2)) :=> pair(p1, pair(p2, p3))
+path_record_fst : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p : Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2))} -> Path(Nat, a1, a2) :=> t
+path_record_fn_field : Path(FnTagBox, FnTagBox.new({b} => not(not(b)), 1), FnTagBox.new({b} => b, 1)) := t
+
+// `Quotient`: effectiveness (`Path(Quotient(A, norm), x, y)` <-> `Path(A, norm(x), norm(y))`) + non-collapse
+rec parity_nat : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { 0 }
+	else if (is_zero(nat_pred(n))) { 1 }
+	else { parity_nat(nat_pred(nat_pred(n))) }
+Mod2 : Type := Quotient(Nat, parity_nat)
+path_quot_effective_intro : Path(Mod2, 0, 2) := t
+path_quot_effective_elim : {x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Path(Nat, parity_nat(x), parity_nat(y)) :=> t
+path_quot_no_collapse : Eq(accepts({x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(x, y), {_x, _y, _p} => t), false) := t
+
+// `Type_0` / `Equiv`: round-trip soundness (`Equiv(Bool, Bit01)` accepted, broken inverse rejected)
+Bit01 : Type := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit : {b : Bool} -> Bit01 :=> if (b) { 1 } else { 0 }
+bit_to_bool : {n : Bit01} -> Bool :=> not(is_zero(n))
+bool_bit_equiv : Equiv(Bool, Bit01) :=
+	pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+bool_bit_type_path : Path(Type_0, Bool, Bit01) := bool_bit_equiv
+broken_bool_bit_equiv : Tree := pair(bool_to_bit, pair({_n} => true, pair({_b} => t, {_n} => t)))
+equiv_broken_inv_rejected : Eq(accepts(Equiv(Bool, Bit01), broken_bool_bit_equiv), false) := t
+path_type0_broken_inv_rejected : Eq(accepts(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv), false) := t
+
+// World classification for `path_t`: closed over admitted types, rejects forbidden underlying types
+world_total_path_closed : {A : TotalType_0, x : A, y : A} -> TotalType_0 :=> Path(A, x, y)
+world_pure_path_closed : {A : PureType_0, x : A, y : A} -> PureType_0 :=> Path(A, x, y)
+world_fin_path_closed : {A : FinType_0, x : A, y : A} -> FinType_0 :=> Path(A, x, y)
+world_total_rejects_path_partial : Eq(accepts(TotalType_0, Path(PartialFn(Nat, Nat), {n} => n, {n} => n)), false) := t
+world_pure_rejects_path_effect : Eq(accepts(PureType_0, Path(EffectFn("E", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit), {h} => h(t), {h} => h(t))), false) := t
+world_fin_rejects_path_nat : Eq(accepts(FinType_0, Path(Nat, 0, 0)), false) := t

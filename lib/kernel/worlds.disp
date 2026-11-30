@@ -45,7 +45,7 @@ raw {
 		}
 
 	/// Check that a type value `v` inhabits the sub-universe `(tag, supers, lvl, allow_fn)`
-	let rec world_check_v :: {tag : Tree, supers : List(Tree), allow_fn : Tree, lvl : Nat} -> {v : Tree} -> Tree :=>
+	let rec world_check_v : {tag : Tree, supers : List(Tree), allow_fn : Tree, lvl : Nat} -> {v : Tree} -> Tree :=>
 		Chk.if_tagged(pair("SubUniv", pair(tag, lvl)), v, {
 			E0 <- Chk.get_ev
 			let rv := E0.kit.deep_res(E0, v)
