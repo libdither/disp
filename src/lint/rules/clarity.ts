@@ -143,6 +143,8 @@ const TYPE_PREFIX_TARGETS: Readonly<Record<string, string>> = {
   v: "Val",
   m: "Machine",
   ev: "Eval",
+  equiv: "Equiv",
+  path: "Path",
 }
 
 /// Skip generic/builtin type names for dynamic same-file prefix matching (e.g. `eq_t`, `pi_t`, `step_*`).
@@ -152,7 +154,7 @@ const SKIP_DYNAMIC_TYPE_PREFIXES = new Set([
   "emit", "round", "kit", "meta", "elem", "item", "items",
 ])
 
-/// True when a field's type annotation is a proof/law (`Eq(...)`, `Valid*`, `Sound*`, `Dominates`, `Sigma`).
+/// True when a field's type annotation is a proof/law (`Eq(...)`, `Path(...)`, `Valid*`, `Sound*`, `Dominates`).
 function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
   let t: Expr | null | undefined = it.type
   while (t && t.tag === "binder" && !t.fat) t = t.body
@@ -161,6 +163,7 @@ function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
   while (head.tag === "app") head = head.f
   if (head.tag !== "var") return false
   return head.name === "Eq"
+    || head.name === "Path"
     || head.name === "Dominates"
     || head.name.startsWith("Valid")
     || head.name.startsWith("Sound")
@@ -433,7 +436,7 @@ export const clarityRules: LintRule[] = [
       for (const it of ctx.items) {
         if (it.tag !== "field" || isTopLet(it)) continue
         if (it.recordField || it.name.includes(".")) continue
-        if (it.name === "list_const" || it.name.endsWith("_chk_id")) continue
+        if (it.name === "list_const" || it.name === "equiv_guard" || it.name.endsWith("_t") || it.name.endsWith("_chk_id")) continue
         if (isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
         if (isTheoremBinding(it)) continue
         const m = /^([a-z][a-z0-9]*)_([a-z0-9_]+)$/.exec(it.name)
