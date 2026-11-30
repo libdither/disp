@@ -273,4 +273,117 @@ raw {
       b1 : Box := b0.with_val(inc_box(b0))
     `)).not.toThrow()
   }, 120000)
+
+  it("dependent Record.new, polymorphic Record.poly, and Enum.poly / Enum.poly_rec check cleanly and reject invalid instances", () => {
+    const good = `
+      export Record.new("Monoid") {
+        T : Type_0
+        zero : T
+        op : T -> T -> T
+        lid : {x : T} -> Eq(op(zero, x), x)
+        rid : {x : T} -> Eq(op(x, zero), x)
+      }
+      BoolOrMonoid : Monoid := Monoid.new{
+        T := Bool
+        zero := false
+        op := {a, b} => a || b
+        lid := {_} => t
+        rid := {x} => if (x) { t } else { t }
+      }
+      combine3 : {m : Monoid} -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) := {m, a, b, c} =>
+        Monoid.op(m, Monoid.op(m, a, b), c)
+
+      export Record.new("SizedList") {
+        len : Nat
+        items : List(Nat)
+        ok : Eq(length(items), len)
+        tag : Bool
+      }
+      sl0 : SizedList := SizedList.new{ len := 2, items := [1, 2], ok := t, tag := true }
+      sl1 : SizedList := sl0.with_tag(false)
+
+      export Record.poly("PairBox", {A, B} => { first : A, second : B })
+      pb0 : PairBox(Nat, Bool) := PairBox.new{ first := 42, second := true }
+      pb1 : PairBox(Bool, Bool) := pb0.with_first(false)
+      pb_get : {p : PairBox(Nat, Bool)} -> Nat :=> p.first
+
+      export Enum.poly("MyOpt", {A} => < None, Some : [A] >)
+      o1 : MyOpt(Nat) := MyOpt.None
+      o2 : MyOpt(Nat) := MyOpt.Some(7)
+      o_check : {o : MyOpt(Nat)} -> Bool :=> o.is_some
+
+      export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)
+      tr0 : BinTree(Nat) := BinTree.Node(1, BinTree.Leaf, BinTree.Leaf)
+      tr_check : {tr : BinTree(Nat)} -> Bool :=> tr.is_leaf
+    `
+    expect(load(good)).not.toThrow()
+
+    expect(load(`
+      export Record.new("SizedList") { len : Nat, items : List(Nat), ok : Eq(length(items), len) }
+      bad_sl : SizedList := SizedList.new{ len := 3, items := [1, 2], ok := t }
+    `)).toThrow(/failing entry: bad_sl \(/)
+
+    expect(load(`
+      export Record.poly("PairBox", {A, B} => { first : A, second : B })
+      bad_pb : PairBox(Nat, Bool) := PairBox.new{ first := false, second := true }
+    `)).toThrow(/failing entry: bad_pb \(/)
+
+    expect(load(`
+      export Enum.poly("MyOpt", {A} => < None, Some : [A] >)
+      bad_opt : MyOpt(Nat) := MyOpt.Some(false)
+    `)).toThrow(/failing entry: bad_opt \(/)
+  }, 120000)
+
+  it("observational Path, intensional Eq transport/J, and computational Equiv check cleanly and reject unsound promotions", () => {
+    const good = `
+      open use "${LIB}/eq.disp"
+
+      not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
+      pair_path : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := t
+      export Record.new("FnBox") { f : Bool -> Bool, tag : Nat }
+      rec_path : Path(FnBox, FnBox.new({b} => not(not(b)), 1), FnBox.new({b} => b, 1)) := t
+
+      mod2 : Nat -> Nat := fix({go, n} => if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { go(nat_pred(nat_pred(n))) })
+      Mod2 := Quotient(Nat, mod2)
+      quot_eff : Path(Mod2, 0, 2) := t
+      quot_elim : {x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(mod2(x), mod2(y)) :=> t
+
+      Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+      bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+      bit_to_bool : Bit01 -> Bool := {n} => if (is_zero(n)) { false } else { true }
+      bool_bit_equiv : Equiv(Bool, Bit01) := equiv_new(
+        Bool, Bit01, bool_to_bit, bit_to_bool,
+        {b} => if (b) { t } else { t },
+        {n} => if (is_zero(n)) { t } else { t })
+      bool_bit_path : Path(Type_0, Bool, Bit01) := equiv_to_path(Bool, Bit01, bool_bit_equiv)
+      bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+      not_vs_bit_flip : Path(Bool -> Bool, not, iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)) := t
+
+      fin_path : FinType_0 := Path(Bool, true, true)
+      tot_path : TotalType_0 := Path(Nat -> Nat, {n} => n, {n} => n)
+    `
+    expect(load(good)).not.toThrow()
+
+    expect(load(`bad_funext : Path(Nat -> Nat, {n} => n, {n} => succ(n)) := t`))
+      .toThrow(/failing entry: bad_funext \(/)
+
+    expect(load(`bad_promote : {f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g)} -> Eq(f, g) :=> t`))
+      .toThrow(/failing entry: bad_promote \(/)
+
+    expect(load(`
+      mod2 : Nat -> Nat := fix({go, n} => if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { go(nat_pred(nat_pred(n))) })
+      Mod2 := Quotient(Nat, mod2)
+      bad_quot : {x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(x, y) :=> t
+    `)).toThrow(/failing entry: bad_quot \(/)
+
+    expect(load(`
+      open use "${LIB}/eq.disp"
+      Bit01 := Data({n} => n == 0 || n == 1)
+      bit_to_bool : Bit01 -> Bool := {n} => if (n == 0) { false } else { true }
+      bad_equiv : Equiv(Bool, Bit01) := equiv_new(Bool, Bit01, {_} => 0, bit_to_bool, {b} => if (b) { t } else { t }, {n} => if (n == 0) { t } else if (n == 1) { t } else { t })
+    `)).toThrow(/failing entry: bad_equiv \(/)
+
+    expect(load(`bad_cmp : {A : Type_0, a : A} -> Bool :=> a == a`))
+      .toThrow(/failing entry: bad_cmp \(Compares abstract value\)/)
+  }, 120000)
 })

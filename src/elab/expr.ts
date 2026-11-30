@@ -9,7 +9,7 @@ import type { BundleMethodMeta, BundleVariantMeta } from "../core/frontend.js"
 import { type CoreExpr, coreApp, copySpan, spanOf, formatSpan } from "../core/ir.js"
 import { elab, B, isPristineVocab, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.js"
-import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker } from "./sugar.js"
+import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker, exprMentions } from "./sugar.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
 import { qualified, pickOwner, typeOf, typeName, withLocals, isLocal, lookupVariantFieldTypes, isRegisteredVariant } from "./fields.js"
@@ -253,11 +253,52 @@ function exprToCirInner(
         }
         return cap({ tag: "lit", t: TelescopeTree }, teleCir)
       }
-      // Live kernel checked schema: carries `elab_settings`-resolved `(Record, Pi, Type)` + compiled fields.
+      // Live kernel checked schema: carries `elab_settings`-resolved formers + compiled fields.
+      // When any field type references an earlier field name, lowers to a dependent telescope
+      // `CheckedDepRecSchema` (`Sigma` spine); otherwise keeps the fast positional `CheckedRecSchema`.
       const RecT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Record")
       const PiT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Pi")
       const TyT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Type")
+      const ImpT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Implicit")
+      const SigmaT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Sigma")
       if (RecT && PiT && TyT) {
+        const isDependedOn = e.fields.map(() => false)
+        let hasAnyDep = false
+        for (let i = 1; i < e.fields.length; i++) {
+          const fty = e.fields[i].type
+          if (!fty) continue
+          for (let j = 0; j < i; j++) {
+            if (exprMentions(fty, e.fields[j].name)) {
+              isDependedOn[j] = true
+              hasAnyDep = true
+            }
+          }
+        }
+        const impCir: Cir = { tag: "lit", t: ImpT ?? elab.cs.leaf() }
+        if (hasAnyDep && SigmaT) {
+          // Disp Bool encoding: `true = leaf`, `false = stem(leaf)` (lib/prelude.disp)
+          const trueCir: Cir = leafCir
+          const falseCir: Cir = { tag: "lit", t: elab.cs.stem(elab.cs.leaf()) }
+          let teleCir: Cir = leafCir
+          for (let i = e.fields.length - 1; i >= 0; i--) {
+            const f = e.fields[i]
+            const nameCir: Cir = { tag: "lit", t: stringToTree(f.name) }
+            const depCir: Cir = isDependedOn[i] ? trueCir : falseCir
+            const priorNames = new Set(e.fields.slice(0, i).map(p => p.name))
+            const priorLocals = new Map<string, Expr | null>(
+              e.fields.slice(0, i).map(p => [p.name, p.type ?? null]),
+            )
+            const shadowed = (n: string): ScopeEntry | undefined =>
+              priorNames.has(n) ? undefined : lookupEntry(n)
+            const tyExpr = binderToPi(f.type ?? { tag: "var", name: "Tree" })
+            let tyFamCir: Cir = withLocals(priorLocals, () => exprToCir(tyExpr, shadowed, resolveUse, sinks))
+            for (let j = i - 1; j >= 0; j--)
+              tyFamCir = { tag: "lam", x: e.fields[j].name, body: tyFamCir }
+            teleCir = forkCir(forkCir(nameCir, forkCir(depCir, tyFamCir)), teleCir)
+          }
+          const payload = forkCir({ tag: "lit", t: SigmaT }, forkCir({ tag: "lit", t: PiT }, forkCir({ tag: "lit", t: TyT }, forkCir(impCir, teleCir))))
+          return cap(leafCir, forkCir({ tag: "lit", t: stringToTree("CheckedDepRecSchema") }, payload))
+        }
         let fieldsCir: Cir = leafCir
         for (let i = e.fields.length - 1; i >= 0; i--) {
           const f = e.fields[i]
@@ -266,8 +307,8 @@ function exprToCirInner(
           const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
           fieldsCir = forkCir(forkCir(nameCir, tyCir), fieldsCir)
         }
-        const payload = forkCir({ tag: "lit", t: RecT }, forkCir({ tag: "lit", t: PiT }, forkCir({ tag: "lit", t: TyT }, fieldsCir)))
-        return forkCir({ tag: "lit", t: stringToTree("CheckedRecSchema") }, payload)
+        const payload = forkCir({ tag: "lit", t: RecT }, forkCir({ tag: "lit", t: PiT }, forkCir({ tag: "lit", t: TyT }, forkCir(impCir, fieldsCir))))
+        return cap(leafCir, forkCir({ tag: "lit", t: stringToTree("CheckedRecSchema") }, payload))
       }
       // Raw / kernel-less schema: stringified type descriptors without resolving unbound type names.
       let rawFields: Tree = elab.cs.leaf()
@@ -275,7 +316,7 @@ function exprToCirInner(
         const f = e.fields[i]
         rawFields = elab.cs.fork(elab.cs.fork(stringToTree(f.name), descOf(f.type)), rawFields)
       }
-      return { tag: "lit", t: elab.cs.fork(stringToTree("RawRecSchema"), rawFields) }
+      return { tag: "lit", t: elab.cs.stem(elab.cs.fork(stringToTree("RawRecSchema"), rawFields)) }
     }
     case "sumType": {
       const leafCir: Cir = { tag: "lit", t: elab.cs.leaf() }
@@ -328,7 +369,7 @@ function exprToCirInner(
           variantsCir = consCir(consCir(nameCir, argsCir), variantsCir)
         }
         const payload = consCir({ tag: "lit", t: ADTT }, consCir({ tag: "lit", t: ImpT }, consCir({ tag: "lit", t: PiT }, consCir({ tag: "lit", t: BoolT }, variantsCir))))
-        return consCir({ tag: "lit", t: stringToTree("CheckedSumSchema") }, payload)
+        return cap(leafCir, consCir({ tag: "lit", t: stringToTree("CheckedSumSchema") }, payload))
       }
       // Raw / kernel-less sum schema: stringified slot descriptors without resolving unbound type names.
       let rawVariants: Tree = elab.cs.leaf()
@@ -340,7 +381,7 @@ function exprToCirInner(
           rawArgs = elab.cs.fork(descOf(slots[k]), rawArgs)
         rawVariants = elab.cs.fork(elab.cs.fork(stringToTree(v.name), rawArgs), rawVariants)
       }
-      return { tag: "lit", t: elab.cs.fork(stringToTree("RawSumSchema"), rawVariants) }
+      return { tag: "lit", t: elab.cs.stem(elab.cs.fork(stringToTree("RawSumSchema"), rawVariants)) }
     }
     case "recValue": {
       // If this recValue has members (let/test/open alongside fields),

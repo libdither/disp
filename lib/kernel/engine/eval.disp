@@ -94,10 +94,19 @@ raw {
 		eq_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
 			Eval.wrap_eq({prev_eq} => {self, a, b} =>
 				if (is_leaf(self.resolve)) {
-					if (a == u || b == u) { err } else { prev_eq(self, a, b) }
+					if (a == u || b == u) {
+						let r := prev_eq(self, a, b)
+						if (r == "True" && a != b) { r } else { err }
+					} else { prev_eq(self, a, b) }
 				}
-				else if (self.kit.res(self, a) == u || self.kit.res(self, b) == u) { err }
-				else { prev_eq(self, a, b) }, E)
+				else {
+					let ra := self.kit.res(self, a)
+					let rb := self.kit.res(self, b)
+					if (ra == u || rb == u) {
+						let r := prev_eq(self, a, b)
+						if (r == "True" && ra != rb) { r } else { err }
+					} else { prev_eq(self, a, b) }
+				}, E)
 		tok_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
 			Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
 				if (f == u) { err } else { prev_tok(self, fuel, next, f, x, stack, k) }, E)

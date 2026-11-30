@@ -181,7 +181,10 @@ raw {
 			with_sub_univ_tag(tag, supers, lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E))))
 		body <- Chk.eval(f, X_unk)
 		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
-		Chk.val(B_v, body)
+		_    <- Chk.val(B_v, body)
+		E_end <- Chk.get_ev
+		_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+		Chk.pure(f)
 	})
 	let forall_in_asm := define_asm(
 		{payload, g, E} => {
@@ -246,7 +249,7 @@ raw {
 			}
 		}
 		else if (cf == sigma_chk_id) { pair("Dep", unpack_v2(d_v)) }
-		else if (cf == refine_chk_id || cf == the_chk_id || cf == quot_chk_id || cf == opaque_chk_id) { pair("Sub1", Val.left(d_v)) }
+		else if (cf == refine_chk_id || cf == the_chk_id || cf == quot_chk_id || cf == opaque_chk_id || cf == path_chk_id) { pair("Sub1", Val.left(d_v)) }
 		else if (cf == list_chk_id) {
 			if (not(pol.inf_ok)) { pair("Reject", "unbounded List") } else { pair("Sub1", d_v) }
 		}

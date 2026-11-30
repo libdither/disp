@@ -1,0 +1,102 @@
+// Tests for dependent & polymorphic Record/Enum, intensional Eq transport/J,
+// observational Path (funext, pairs/records, quotients), and computational Equiv/univalence.
+open use "../kernel/prelude.disp"
+open use "../eq.disp"
+
+// ---------------------------------------------------------------- 1. Dependent Records
+export Record.new("Monoid") {
+	T : Type_0
+	zero : T
+	op : T -> T -> T
+	lid : {x : T} -> Eq(op(zero, x), x)
+	rid : {x : T} -> Eq(op(x, zero), x)
+}
+
+BoolOrMonoid : Monoid := Monoid.new{
+	T := Bool
+	zero := false
+	op := {a, b} => a || b
+	lid := {_} => t
+	rid := {x} => if (x) { t } else { t }
+}
+
+combine3 : {m : Monoid, a : Monoid.T(m), b : Monoid.T(m), c : Monoid.T(m)} -> Monoid.T(m) :=>
+	Monoid.op(m, Monoid.op(m, a, b), c)
+
+test combine3(BoolOrMonoid, false, false, false) = false
+test combine3(BoolOrMonoid, false, true, false) = true
+test Monoid.zero(BoolOrMonoid) = false
+
+export Record.new("SizedList") {
+	len : Nat
+	items : List(Nat)
+	ok : Eq(length(items), len)
+	tag : Bool
+}
+
+sl0 : SizedList := SizedList.new{ len := 2, items := [1, 2], ok := t, tag := true }
+sl1 : SizedList := sl0.with_tag(false)
+test sl0.len = 2
+test sl0.tag = true
+test sl1.tag = false
+test sl1.items = [1, 2]
+
+// ---------------------------------------------------------------- 2. Polymorphic Record & Enum
+export Record.poly("PairBox", {A, B} => {
+	first : A
+	second : B
+})
+
+pb0 : PairBox(Nat, Bool) := PairBox.new{ first := 42, second := true }
+pb1 : PairBox(Bool, Bool) := pb0.with_first(false)
+test pb0.first = 42
+test pb0.second = true
+test pb1.first = false
+test pb1.second = true
+
+export Enum.poly("MyOpt", {A} => <
+	None
+	Some : [A]
+>)
+
+o1 : MyOpt(Nat) := MyOpt.None
+o2 : MyOpt(Nat) := MyOpt.Some(7)
+test o1.is_none = true
+test o2.is_some = true
+test MyOpt_elim(o1, 0, {n} => succ(n)) = 0
+test MyOpt_elim(o2, 0, {n} => succ(n)) = 8
+
+export Enum.poly_rec("BinTree", {A, Self} => <
+	Leaf
+	Node : [A, Self, Self]
+>)
+
+tr0 : BinTree(Nat) := BinTree.Node(1, BinTree.Leaf, BinTree.Node(2, BinTree.Leaf, BinTree.Leaf))
+test tr0.is_node = true
+test BinTree.Leaf.is_leaf = true
+
+// ---------------------------------------------------------------- 3. Eq transport & J
+test eq_refl(Nat, 3) = t
+test eq_transport(Bool, {_} => Nat, true, true, t, 5) = 5
+test eq_J(Nat, 2, {_b, _e} => Nat, 9, 2, t) = 9
+
+// ---------------------------------------------------------------- 4. Observational Path & Equiv
+not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
+test not_not_path = t
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
+bool_bit_equiv : Equiv(Bool, Bit01) := equiv_new(
+	Bool, Bit01, bool_to_bit, bit_to_bool,
+	{b} => if (b) { t } else { t },
+	{n} => if (is_zero(n)) { t } else { t })
+bool_bit_path : Path(Type_0, Bool, Bit01) := equiv_to_path(Bool, Bit01, bool_bit_equiv)
+bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+
+test coe(Bool, Bit01, bool_bit_path, true) = 1
+test coe(Bool, Bit01, bool_bit_path, false) = 0
+test coe_inv(Bool, Bit01, bool_bit_path, 1) = true
+test coe_inv(Bool, Bit01, bool_bit_path, 0) = false
+test iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(true) = false
+test iso_conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)(false) = true
