@@ -218,17 +218,20 @@ rec deliver_m :: {E : Eval, v0 : Tree, stack : List(Tree)} -> Tree :=>
 	else {
 		let fr := stack.head
 		let rest := stack.tail
-		if (fr.fst == "To") { machine_run(v0, fr.snd, rest) }
-		else if (fr.fst == "Res") { machine_run(fr.snd, v0, rest) }
-		else if (v_k_shaped(fr.snd.fst)) { machine_run(v0, v_snd(fr.snd.fst), rest) }
-		else {
-			let v := res_val(E, v0)
-			if (v_is_fork(v)) {
-				if (v_is_leaf(v_fst(v))) { deliver_m(E, v_snd(v), rest) }
-				else { let (fb, fx) := fr.snd; machine_run(fb, fx, cons(fr_res(v), rest)) }
-			}
-			else if (is_v_sym(v)) { pair("Lazy", pair(v, stack)) }
-			else { let (fb, fx) := fr.snd; machine_run(fb, fx, cons(fr_res(v), rest)) }
+		match fr {
+			MFrame.To(arg) => machine_run(v0, arg, rest)
+			MFrame.Res(func) => machine_run(func, v0, rest)
+			MFrame.S(fb, fx) =>
+				if (v_k_shaped(fb)) { machine_run(v0, v_snd(fb), rest) }
+				else {
+					let v := res_val(E, v0)
+					if (v_is_fork(v)) {
+						if (v_is_leaf(v_fst(v))) { deliver_m(E, v_snd(v), rest) }
+						else { machine_run(fb, fx, cons(fr_res(v), rest)) }
+					}
+					else if (is_v_sym(v)) { pair("Lazy", pair(v, stack)) }
+					else { machine_run(fb, fx, cons(fr_res(v), rest)) }
+				}
 		}
 	}
 rec settle_m :: {E : Eval, m : Tree} -> Tree :=>

@@ -145,8 +145,8 @@ let s_as_step := {drv, is_check, self, fuel, next, c, b, x, stack, k} => {
 }
 
 mk_base_s_step : {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
-	let c := v_child(v_fst(f))
-	let b := v_snd(f)
+	let (fl, b) := unpack_v2(f)
+	let c := v_child(fl)
 	if (v_k_shaped(c)) {
 		if (v_k_shaped(b)) { run_ev(self, fuel, next, machine_run(v_snd(c), v_snd(b), stack), k) }
 		else {
@@ -186,9 +186,10 @@ base_tok_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack
 }
 
 mk_base_tri_tok_step : {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
+	let (fl_l, fl_r) := unpack_v2(v_fst(f))
 	let both := {E_t, E_f} =>
-		and_then(deliver_ev(E_t, fuel, next, v_fst(v_fst(f)), stack, k), {f2} =>
-			run_ev(E_f, f2, next, machine_run(v_snd(v_fst(f)), v_leaf, stack), k))
+		and_then(deliver_ev(E_t, fuel, next, fl_l, stack, k), {f2} =>
+			run_ev(E_f, f2, next, machine_run(fl_r, v_leaf, stack), k))
 	if (is_v_call(x)) {
 		let cf := v_sym_val(x).fst
 		let cx := v_sym_val(x).snd
@@ -208,7 +209,10 @@ mk_base_tri_tok_step : {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, st
 
 base_tri_conc_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
 	if (f == v_shape_id) { deliver_ev(self, fuel, next, x, stack, k) }
-	else if (v_is_leaf(x)) { deliver_ev(self, fuel, next, v_fst(v_fst(f)), stack, k) }
-	else if (v_is_stem(x)) { run_ev(self, fuel, next, machine_run(v_snd(v_fst(f)), v_child(x), stack), k) }
-	else { run_ev(self, fuel, next, machine_run(v_snd(f), v_fst(x), cons(fr_to(v_snd(x)), stack)), k) }
+	else {
+		let (fl, fb) := unpack_v2(f)
+		if (v_is_leaf(x)) { deliver_ev(self, fuel, next, v_fst(fl), stack, k) }
+		else if (v_is_stem(x)) { run_ev(self, fuel, next, machine_run(v_snd(fl), v_child(x), stack), k) }
+		else { run_ev(self, fuel, next, machine_run(fb, v_fst(x), cons(fr_to(v_snd(x)), stack)), k) }
+	}
 

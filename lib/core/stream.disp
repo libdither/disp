@@ -49,7 +49,7 @@ open given {
 
 c_new : {fmap : Tree, stepper : Tree, state : Tree} -> CoalgShape :=> pair(fmap, pair(stepper, state))
 c_fmap : CoalgShape -> Tree := pair_fst
-c_stepper : CoalgShape -> Tree := {c} => c.snd.fst
+c_stepper : CoalgShape -> Tree := {c} => { let (_, s, _) := c; s }
 c_state : CoalgShape -> Tree := {c} => { let (_, _, state) := c; state }
 c_with : {c : CoalgShape, state : Tree} -> CoalgShape :=> c_new(c.c_fmap, c.c_stepper, state)
 c_out :: {c : Coalgebra(F)} -> F(Coalgebra(F)) :=> c.c_fmap(c_with(c), c.c_stepper(c.c_state))
@@ -188,7 +188,7 @@ task_then : {first : CoalgShape, next : Tree} -> CoalgShape :=> task_new({phase}
 
 round : {found : List(V), survivors : List(CoalgShape), dropped_spent : Bool} -> RoundShape(V) :=> pair(found, pair(survivors, dropped_spent))
 round_found : RoundShape(V) -> List(V) := pair_fst
-round_survivors : RoundShape(V) -> List(CoalgShape) := {played} => played.snd.fst
+round_survivors : RoundShape(V) -> List(CoalgShape) := {played} => { let (_, surv, _) := played; surv }
 round_dropped_spent : RoundShape(V) -> Bool := {played} => { let (_, _, dropped) := played; dropped }
 advance_head :: {live : List(Items(V))} -> Round(V) :=> {
 	let step := c_out(live.head)
@@ -209,7 +209,7 @@ rec advance_all :: {live : List(Items(V))} -> Round(V) :=>
 merge_state : {source : CoalgShape, live : List(CoalgShape), buffer : List(V), tainted : Bool, ending : Step(Ending, Unit)} -> MergeStateShape(V) :=>
 	pair(source, pair(live, pair(buffer, pair(tainted, ending))))
 merge_source : MergeStateShape(V) -> CoalgShape := pair_fst
-merge_live : MergeStateShape(V) -> List(CoalgShape) := {st} => st.snd.fst
+merge_live : MergeStateShape(V) -> List(CoalgShape) := {st} => { let (_, live, _, _, _) := st; live }
 merge_buffer : MergeStateShape(V) -> List(V) := {st} => { let (_, _, buf, _, _) := st; buf }
 merge_tainted : MergeStateShape(V) -> Bool := {st} => { let (_, _, _, tainted, _) := st; tainted }
 merge_ending : MergeStateShape(V) -> Step(Ending, Unit) := {st} => { let (_, _, _, _, ending) := st; ending }

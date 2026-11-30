@@ -25,6 +25,7 @@ export type SugarName =
   | "Telescope" | "proj_cell" | "derive_cell" // record type literals
   | "Coproduct" | "pair" // sum type literals
   | "pair_fst" | "pair_snd" // xs[k] constant-index unrolling & variant destructuring
+  | "is_fork" | "is_leaf" | "is_stem" | "stem_child" // safe variant & tree-shape match guards
   | "idx"           // xs[i] computed-index runtime accessor
   | "fst" | "snd"   // .fst/.snd pair accessors (settings-scoped)
   | "ADT"           // `data` algebraic data type former

@@ -144,8 +144,8 @@ mk_check_base : {drv : Tree} -> EvalT :=> mk_eval_base(mk_check_kit(drv))
 
 /// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
 rec drive_type := {v, meta_p} => {
-	let payload := meta_p.snd
-	is_yes(payload.snd.fst(v_conc(payload.fst))(mk_check_base(drive_type), check_fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl)))
+	let (_lvl, data, chk_fn, _asm_fn) := meta_p
+	is_yes(chk_fn(v_conc(data))(mk_check_base(drive_type), check_fuel, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl)))
 }
 
 drive_stem := t(drive_type)
@@ -162,7 +162,7 @@ mk_type : {chk : Tree, asm : Tree} -> Type_0 :=>
 	mk_type_at(0, chk, asm)
 
 /// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
-type_level :: Tree -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { r.snd.fst } else { 0 })
+type_level :: Tree -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
 type_level_v :: Tree -> Nat := {T_v} =>
 	if (is_type_v(T_v)) {
 		let (_, _, lv, _) := unpack_v4(T_v)

@@ -55,7 +55,7 @@ v_fork : {l : Tree, r : Tree} -> Tree :=>
 is_v_fork : Tree -> Bool := {v} => if (is_fork(v)) { is_stem(v.fst) } else { false }
 v_sym : {kind : Tree, val : Tree} -> Tree :=> pair(pair(t, kind), val)
 is_v_sym : Tree -> Bool := {v} => if (is_fork(v)) { is_fork(v.fst) } else { false }
-v_sym_kind : Tree -> Tree := {v} => v.fst.snd
+v_sym_kind : Tree -> Tree := {v} => { let (hdr, _) := v; hdr.snd }
 v_sym_val : Tree -> Tree := {v} => v.snd
 v_unk : {id : Tree} -> Tree :=> v_sym("U", id)
 v_call : {f : Tree, x : Tree} -> Tree :=> v_sym("C", pair(f, x))
@@ -69,12 +69,12 @@ is_v_teq : Tree -> Bool := {v} => if (is_v_sym(v)) { v_sym_kind(v) == teq_tag } 
 v_is_leaf : Tree -> Bool := {v} => if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
 v_is_stem : Tree -> Bool := {v} => if (is_stem(v)) { is_stem(stem_child(v)) } else { is_v_stem(v) }
 v_is_fork : Tree -> Bool := {v} => if (is_stem(v)) { is_fork(stem_child(v)) } else { is_v_fork(v) }
-v_fst : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).fst) } else { v.snd.fst }
+v_fst : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).fst) } else { let (_, p) := v; p.fst }
 v_snd : Tree -> Tree := {v} => if (is_stem(v)) { t((stem_child(v)).snd) } else { let (_, _, vr) := v; vr }
 v_child : Tree -> Tree := {v} => if (is_stem(v)) { t(stem_child(stem_child(v))) } else { v.snd }
 v_k_shaped :: Tree -> Bool := {v} =>
 	if (is_stem(v)) { k_shaped(stem_child(v)) }
-	else if (is_v_fork(v)) { v_is_leaf(v.snd.fst) }
+	else if (is_v_fork(v)) { let (_, p) := v; v_is_leaf(p.fst) }
 	else { false }
 /// Unwrap a `Conc` value to its raw tree for user-facing diagnostics/counterexamples
 val_to_raw : Tree -> Tree := {v} => if (is_stem(v)) { stem_child(v) } else { v }
@@ -88,27 +88,28 @@ fix_sig := (fix({s, x} => s(x))).fst
 is_fix_fn : Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
 v_is_fix_fn : Tree -> Bool := {f} =>
 	if (is_stem(f)) { is_fix_fn(stem_child(f)) }
-	else if (is_v_fork(f)) { f.snd.fst == v_conc(fix_sig) }
+	else if (is_v_fork(f)) { let (_, p) := f; p.fst == v_conc(fix_sig) }
 	else { false }
 is_triage : Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
 v_is_triage :: Tree -> Bool := {f} =>
 	if (is_stem(f)) { is_triage(stem_child(f)) }
-	else if (is_v_fork(f)) { v_is_fork(f.snd.fst) }
+	else if (is_v_fork(f)) { let (_, p) := f; v_is_fork(p.fst) }
 	else { false }
 shape_identity := t(t(t, t), t)
 v_shape_id := v_conc(shape_identity)
 is_if_triage :: Tree -> Bool := {f} =>
 	if (is_triage(f)) {
-		let st := f.fst.snd
-		let fk := f.snd
+		let (fl, fk) := f
+		let st := fl.snd
 		let (_, _, fk_body) := fk
 		k_shaped(st) && k_shaped(fk) && k_shaped(fk.snd) && st.snd == fk_body
 	} else { false }
 v_is_if_triage :: Tree -> Bool := {f} =>
 	if (is_stem(f)) { is_if_triage(stem_child(f)) }
 	else if (v_is_triage(f)) {
-		let st := v_snd(v_fst(f))
+		let fl := v_fst(f)
 		let fk := v_snd(f)
+		let st := v_snd(fl)
 		let fk_s := v_snd(fk)
 		v_k_shaped(st) && v_k_shaped(fk) && v_k_shaped(fk_s) && v_snd(st) == v_snd(fk_s)
 	} else { false }
