@@ -87,7 +87,7 @@ raw {
 	mk_eval_kit : {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree -> Tree} -> Kit :=> {
 		let d_stem := t(drv)
 		let unwrap := as_type_with(drv, d_stem)
-		mk_kit{
+		Kit.new{
 			run := run_fn,
 			res := Eval.res_val,
 			base_s := mk_base_s_step(drv, is_check),
@@ -108,7 +108,7 @@ raw {
 		}
 	}
 
-	mk_eval_base : {k : Kit} -> Eval :=> ev(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+	mk_eval_base : {k : Kit} -> Eval :=> Eval.new(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
 
 	check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
 		let u := Val.unk(pair("arg", next))
@@ -257,7 +257,7 @@ raw {
 		let m := Machine.advance(m0, fuel)
 		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { "Out of fuel" }
 	}
-	concrete_kit : Kit := mk_kit{
+	concrete_kit : Kit := Kit.new{
 		run := concrete_run,
 		res := {_E, v} => v,
 		base_s := mk_base_s_step(drive_type, false),

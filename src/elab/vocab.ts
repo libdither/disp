@@ -21,7 +21,8 @@ export type SugarName =
   | "dot"           // projection vocabulary hook
   | "faced"         // '#'-marked record face field
   | "make_record" | "list_const" // record value literals + module tuples
-  | "Record"        // module tuple typ former
+  | "Record"        // module tuple typ former + record schema target
+  | "Type" | "Bool" // record/sum schema universe & predicate return type targets
   | "Telescope" | "proj_cell" | "derive_cell" // record type literals
   | "Coproduct" | "pair" // sum type literals
   | "pair_fst" | "pair_snd" // xs[k] constant-index unrolling & variant destructuring

@@ -3,29 +3,6 @@ open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
 
-/// 7-field `Eval.meta` record (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`)
-export record_def("mk_meta", "EvMeta", [
-	rfield("cap", Tree), rfield("depth", Nat), rfield("sure", Bool),
-	rfield("unbox", Tree), rfield("rec_ctx", Tree), rfield("arg_tys", Tree), rfield("ext", Tree)
-])
-
-/// 17-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
-export record_def("mk_kit", "Kit", [
-	rfield("run", Tree), rfield("res", Tree), rfield("base_s", Tree), rfield("base_k", Tree),
-	rfield("base_tok", Tree), rfield("base_tri", Tree), rfield("base_tf", Tree),
-	rfield("deep_res", Tree), rfield("head_tok", Tree), rfield("fresh", Tree),
-	rfield("quantify", Tree), rfield("is_conc", Tree), rfield("cases", Tree),
-	rfield("count_occ", Tree), rfield("as_type", Tree), rfield("mk_type", Tree),
-	rfield("val", ValOps)
-])
-
-/// 11-field `Eval` record preserving `EvMeta` in slot 4 and `Kit` in slot 5
-export record_def("ev", "Eval", [
-	rfield("on_s", Tree), rfield("on_k", Tree), rfield("resolve", Tree), rfield("meta", EvMeta),
-	rfield("kit", Kit), rfield("on_tri", Tree), rfield("on_tok", Tree), rfield("on_tf", Tree),
-	rfield("lazy", Tree), rfield("eq", Tree), rfield("has_tag", Tree)
-])
-
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../list.disp"
@@ -34,21 +11,28 @@ raw {
 	open use raw "val.disp"
 	open use raw "cases.disp"
 
-	export record_raw("mk_kit", "Kit", [
-		rfield("run", "Tree"), rfield("res", "Tree"), rfield("base_s", "Tree"), rfield("base_k", "Tree"),
-		rfield("base_tok", "Tree"), rfield("base_tri", "Tree"), rfield("base_tf", "Tree"),
-		rfield("deep_res", "Tree"), rfield("head_tok", "Tree"), rfield("fresh", "Tree"),
-		rfield("quantify", "Tree"), rfield("is_conc", "Tree"), rfield("cases", "Tree"),
-		rfield("count_occ", "Tree"), rfield("as_type", "Tree"), rfield("mk_type", "Tree"),
-		rfield("val", "ValOps")
-	])
+	/// 7-field `Eval.meta` record (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`); `cap = t` means uncapped
+	export Record.new("EvMeta") {
+		cap : Tree, depth : Nat, sure : Bool,
+		unbox : Tree, rec_ctx : Tree, arg_tys : Tree, ext : Tree
+	}
 
-	// Flat `Eval` with hot fields (`on_s`, `on_k`, `resolve`, `meta`, `kit`) at depth 1-5
-	export record_raw("ev", "Eval", [
-		rfield("on_s", "Tree"), rfield("on_k", "Tree"), rfield("resolve", "Tree"), rfield("meta", "EvMeta"),
-		rfield("kit", "Kit"), rfield("on_tri", "Tree"), rfield("on_tok", "Tree"), rfield("on_tf", "Tree"),
-		rfield("lazy", "Tree"), rfield("eq", "Tree"), rfield("has_tag", "Tree")
-	])
+	/// 17-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
+	export Record.new("Kit") {
+		run : Tree, res : Tree, base_s : Tree, base_k : Tree,
+		base_tok : Tree, base_tri : Tree, base_tf : Tree,
+		deep_res : Tree, head_tok : Tree, fresh : Tree,
+		quantify : Tree, is_conc : Tree, cases : Tree,
+		count_occ : Tree, as_type : Tree, mk_type : Tree,
+		val : ValOps
+	}
+
+	/// 11-field `Eval` record preserving `EvMeta` in slot 4 and `Kit` in slot 5 (hot fields at depth 1-5)
+	export Record.new("Eval") {
+		on_s : Tree, on_k : Tree, resolve : Tree, meta : EvMeta,
+		kit : Kit, on_tri : Tree, on_tok : Tree, on_tf : Tree,
+		lazy : Tree, eq : Tree, has_tag : Tree
+	}
 
 	/// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
 	try_call :: {f : Tree, x : Tree, limit : Nat} -> Tree :=> {
@@ -59,12 +43,6 @@ raw {
 	fast_data_fuel := 1000
 	check_fuel := 15000
 	check_depth := 4
-
-	// `meta = pair(cap, pair(depth, pair(sure, pair(unbox, pair(rec_ctx, pair(arg_tys, ext))))))`; `cap = t` means uncapped
-	export record_raw("mk_meta", "EvMeta", [
-		rfield("cap", "Tree"), rfield("depth", "Nat"), rfield("sure", "Bool"),
-		rfield("unbox", "Tree"), rfield("rec_ctx", "Tree"), rfield("arg_tys", "Tree"), rfield("ext", "Tree")
-	])
 
 	/// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
 	rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>

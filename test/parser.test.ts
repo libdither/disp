@@ -799,8 +799,12 @@ describe("application syntax", () => {
     expect(parseExpr("f(a, b)")).toEqual(ap(ap(v("f"), v("a")), v("b")))
     expect(parseExpr("△(t)")).toEqual(ap(leaf, leaf))
   })
-  it("a brace call takes a record literal only, and not as an if condition", () => {
+  it("a brace call takes a record/schema literal, and not as an if condition", () => {
     expect(parseExpr("f { a := 1 }").tag).toBe("app")
+    expect(parseExpr("Record { x : Nat, y : Bool }").tag).toBe("app")
+    expect(parseExpr("Record.new(\"Knob\") { level : Nat, step : Nat := 1 }").tag).toBe("app")
+    expect(parseExpr("Enum < Red, Rgb : [Nat, Nat, Nat] >").tag).toBe("app")
+    expect(parseExpr("Enum.new(\"Color\") < Red, Rgb : [Nat, Nat, Nat] >").tag).toBe("app")
     expect(parseExpr("if f { a } else { b }").tag).toBe("if")
     expect(() => parseItems("x := f {y} z")).toThrow()
   })
@@ -1243,13 +1247,13 @@ open use raw "${preludePath}"
 open use raw "${listPath}"
 open use raw "${enumPath}"
 
-export enum_variants("BoxItem", [
+export Enum.variants("BoxItem", [
   variant("Lit", ["Nat"]),
   variant("PairItem", ["Nat", "Nat"])
 ])
 
 // Computed bundles also work with local \`open\`
-let local_color_bundle := enum_variants("LocalColor", [
+let local_color_bundle := Enum.variants("LocalColor", [
   variant("Red", []),
   variant("Rgb", ["Nat", "Nat", "Nat"])
 ])

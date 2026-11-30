@@ -37,22 +37,22 @@ CoalgOf := {St, F} => RecType({C} => Pair((St -> C) -> F(St) -> F(C), Pair(St ->
 ItemsOf := {St, V} => CoalgOf(St, {X} => ItemStep(V, X))
 
 // ---------------------------------------------------------------- enums
-raw export enum_variants("Step", [
+raw export Enum.variants("Step", [
 	variant("Finished", ["R"]),
 	variant("Running", ["X"])
 ])
 
-raw export enum_variants("Poll", [
+raw export Enum.variants("Poll", [
 	variant("Yield", ["V"]),
 	variant("Skip", [])
 ])
 
-raw export enum_variants("Phase", [
+raw export Enum.variants("Phase", [
 	variant("First", ["CoalgShape"]),
 	variant("Second", ["CoalgShape"])
 ])
 
-raw export enum_variants("Outcome", [
+raw export Enum.variants("Outcome", [
 	variant("Noted", ["Tree"]),
 	variant("Split", ["Tree", t_app("List", "I")])
 ])

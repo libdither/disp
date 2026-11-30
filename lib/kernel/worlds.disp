@@ -5,11 +5,6 @@ open use "engine.disp"
 open use "formers.disp"
 open use "resources.disp"
 
-/// Built-in world feature flags (`unres_pi_ok, eff_ok, inf_ok, fn_ok`)
-export record_def("world_policy", "WorldPolicy", [
-	rfield("unres_pi_ok", Bool), rfield("eff_ok", Bool), rfield("inf_ok", Bool), rfield("fn_ok", Bool)
-])
-
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
@@ -207,9 +202,12 @@ raw {
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits
-	export record_raw("world_policy", "WorldPolicy", [
-		rfield("unres_pi_ok", "Bool"), rfield("eff_ok", "Bool"), rfield("inf_ok", "Bool"), rfield("fn_ok", "Bool")
-	])
+	export Record.new("WorldPolicy") {
+		unres_pi_ok : Bool
+		eff_ok : Bool
+		inf_ok : Bool
+		fn_ok : Bool
+	}
 
 	/// Shared former-structure classifier parameterized by `WorldPolicy`
 	let classify_world := {pol, cf, d_v, rv} =>
@@ -298,26 +296,26 @@ raw {
 
 	/// Total sub-universe (`TotalType_i ⊆ Type_i`): forbids `PartialFn`/`PartialPi` everywhere.
 	TotalType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Total", [], lvl, classify_world(world_policy{ unres_pi_ok := true, eff_ok := true, inf_ok := true, fn_ok := true }))
+		sub_universe_t("Total", [], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := true, inf_ok := true, fn_ok := true }))
 	TotalType_0 : Type_1 := TotalType(0)
 	TotalType_1 : Type_2 := TotalType(1)
 	TotalType_2 : TypeVal := TotalType(2)
 
 	/// Pure sub-universe (`PureType_i ⊆ TotalType_i ⊆ Type_i`): forbids `PartialFn` and `EffectFn`.
 	PureType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Pure", ["Total"], lvl, classify_world(world_policy{ unres_pi_ok := true, eff_ok := false, inf_ok := true, fn_ok := true }))
+		sub_universe_t("Pure", ["Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := false, inf_ok := true, fn_ok := true }))
 	PureType_0 : Type_1 := PureType(0)
 	PureType_1 : Type_2 := PureType(1)
 
 	/// Linear sub-universe (`LinearType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): requires substructural arrows (`UsagePi`).
 	LinearType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Linear", ["Pure", "Total"], lvl, classify_world(world_policy{ unres_pi_ok := false, eff_ok := false, inf_ok := true, fn_ok := true }))
+		sub_universe_t("Linear", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := true, fn_ok := true }))
 	LinearType_0 : Type_1 := LinearType(0)
 	LinearType_1 : Type_2 := LinearType(1)
 
 	/// Finite-data sub-universe (`FinType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): only finite non-recursive data & pairs.
 	FinType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Fin", ["Pure", "Total"], lvl, classify_world(world_policy{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
+		sub_universe_t("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
 

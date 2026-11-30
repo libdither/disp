@@ -4,14 +4,6 @@ open use "../prelude.disp"
 /// Tagged `Val`-space symbolic value (`Conc` | `StemV` | `ForkV` | `Sym`)
 Val : Type := Refine(Tree, {v} => Val.is_conc(v) || Val.is_stem_v(v) || Val.is_fork_v(v) || Val.is_sym(v))
 
-/// 11-field value-representation algebra record (`boxed_val_ops` / `raw_val_ops`)
-export record_def("mk_val_ops", "ValOps", [
-	rfield("conc", Tree), rfield("to_raw", Tree), rfield("is_conc", Tree),
-	rfield("is_leaf", Tree), rfield("is_stem", Tree), rfield("is_fork", Tree),
-	rfield("stem", Tree), rfield("fork", Tree), rfield("fst", Tree),
-	rfield("snd", Tree), rfield("child", Tree)
-])
-
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../nat.disp"
@@ -131,14 +123,14 @@ raw {
 
 
 	/// Value-representation algebra shared across concrete (`raw_val_ops`) and boxed symbolic (`boxed_val_ops`) evaluators
-	export record_raw("mk_val_ops", "ValOps", [
-		rfield("conc", "Tree"), rfield("to_raw", "Tree"), rfield("is_conc", "Tree"),
-		rfield("is_leaf", "Tree"), rfield("is_stem", "Tree"), rfield("is_fork", "Tree"),
-		rfield("stem", "Tree"), rfield("fork", "Tree"), rfield("fst", "Tree"),
-		rfield("snd", "Tree"), rfield("child", "Tree")
-	])
+	export Record.new("ValOps") {
+		conc : Tree, to_raw : Tree, is_conc : Tree,
+		is_leaf : Tree, is_stem : Tree, is_fork : Tree,
+		stem : Tree, fork : Tree, fst : Tree,
+		snd : Tree, child : Tree
+	}
 
-	boxed_val_ops : ValOps := mk_val_ops{
+	boxed_val_ops : ValOps := ValOps.new{
 		conc := Val.conc,
 		to_raw := Val.to_raw,
 		is_conc := Val.is_conc,
@@ -152,7 +144,7 @@ raw {
 		child := Val.child
 	}
 
-	raw_val_ops : ValOps := mk_val_ops{
+	raw_val_ops : ValOps := ValOps.new{
 		conc := {x} => x,
 		to_raw := {x} => x,
 		is_conc := {_x} => true,

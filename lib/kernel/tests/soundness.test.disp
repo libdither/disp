@@ -241,7 +241,7 @@ test cover_leaves(bool_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.stem(Pat.lea
 test cover_leaves(nat_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.fork(Pat.leaf, Pat.hole(3))]
 
 // Negative checks: law-violating definitions are REJECTED by proof-carrying kernel types!
-bogus_val_ops := mk_val_ops{
+bogus_val_ops := ValOps.new{
 	conc := {_x} => t, to_raw := {_x} => t, is_conc := {_x} => true,
 	is_leaf := is_leaf, is_stem := is_stem, is_fork := is_fork,
 	stem := {c} => t(c), fork := pair, fst := pair_fst, snd := pair_snd, child := stem_child

@@ -18,29 +18,29 @@ RunMachine : Type := Pair(Tree, RunPayload)
 Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { RunPayload })
 
 // Raw emits constructors/predicates for boot; checked `enum_for` re-exports identical trees with checked `:` types
-raw export enum_variants("MFrame", [
+raw export Enum.variants("MFrame", [
 	variant("To", ["Tree"]),
 	variant("Res", ["Tree"]),
 	variant("S", ["Tree", "Tree"])
 ])
-export enum_for("MFrame", MFrame, [
-	variant("To", [Tree]),
-	variant("Res", [Tree]),
-	variant("S", [Tree, Tree])
-])
+export Enum.for("MFrame", MFrame) <
+	To : [Tree]
+	Res : [Tree]
+	S : [Tree, Tree]
+>
 
 // Done(val) | Run(pair(f, x), stack) | Held(pair(f, x), stack)
 // Layout pinned by src/core/tree.ts and evaluators/rust-eager/crate/src/machine.rs.
-raw export enum_variants("Machine", [
+raw export Enum.variants("Machine", [
 	variant("Done", ["Tree"]),
 	variant("Run", [t_pair("Tree", "Tree"), t_app("List", "MFrame")]),
 	variant("Held", [t_pair("Tree", "Tree"), t_app("List", "MFrame")])
 ])
-export enum_for("Machine", Machine, [
-	variant("Done", [Tree]),
-	variant("Run", [Pair(Tree, Tree), List(MFrame)]),
-	variant("Held", [Pair(Tree, Tree), List(MFrame)])
-])
+export Enum.for("Machine", Machine) <
+	Done : [Tree]
+	Run : [Pair(Tree, Tree), List(MFrame)]
+	Held : [Pair(Tree, Tree), List(MFrame)]
+>
 
 raw k_shaped : Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 
