@@ -399,11 +399,14 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const childFrontend = resolveFrontend(abs, curFrontend)
     const mod = parseModuleFile(abs, childFrontend)
     const items = mod.items
+    // Uniform `raw` filtering: `use raw` loads ONLY `raw`-marked items/givens;
+    // normal `use` loads everything (both `raw` and non-`raw`).
+    const activeItems = raw ? items.filter(it => it.raw) : items
     // Module dependencies (MODULES.md): validate the supplied fills against the
     // file's declared givens BEFORE elaborating. Fills are explicit; a missing
     // fill without a default is an error (raw binds nothing for a missing given —
     // the name is absent from scope; kernel givens are annotation-only and raw drops annotations).
-    const givens = mod.givens
+    const givens = raw ? mod.givens.filter(g => g.raw) : mod.givens
     // A given-bearing module used WITHOUT a context (MODULES.md slice 2): a bare
     // CHECKED `use "f"` denotes the FUNCTOR FACE — the file elaborated once with
     // each given bound to a fresh minted hyp, read back as the module lambda, with
@@ -442,8 +445,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cacheKey = `${childFrontend.name}\0${abs}\0${raw ? "raw" : ""}\0${fillKey}`
     const hit = modCache.get(cacheKey)
     if (hit) return hit
-    if (loadedFiles.has(abs)) throw new Error(`use: circular dependency on ${abs}`)
-    loadedFiles.add(abs)
+    const loadKey = `${abs}\0${raw ? "raw" : "checked"}`
+    if (loadedFiles.has(loadKey)) throw new Error(`use: circular dependency on ${abs}`)
+    loadedFiles.add(loadKey)
     dirStack.push(dirname(abs))
     sourceStack.push(abs)
     // Hermetic scoping (MODULES.md): the used file elaborates against a FRESH
@@ -461,7 +465,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // barrel, which is pure `open`s) re-exports what it opens; a field-bearing file
     // exports only its fields. (The old legacy mode where top-level lets exported is
     // gone: `let` marks the write private everywhere.)
-    const hasFields = mod.hasExports
+    const hasFields = raw
+      ? activeItems.some(it => (it.tag === "declare" && it.headName !== "let" && it.headName !== "given") || it.tag === "export")
+      : mod.hasExports
     const ctx: FileCtx = { isRoot: false, raw, abs, fills: supplied, givens, givenSeen: new Set(), abstract, givenHyps: abstract ? [] : undefined, givenChecks: [] }
     // The module auto-verify hook, captured while the module's own scope is still on
     // the stack (popped in `finally`). ONE convention for every world: a scope that
@@ -480,7 +486,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     currentLetAnns = []
     let letAnns: { name: string; ty: Tree; val: Tree }[] = []
     try {
-      for (const it of items) {
+      for (const it of activeItems) {
         try {
           runItem(it, fileDecls, !hasFields, ctx)
         } catch (err) {
@@ -518,7 +524,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       stack.splice(0, stack.length, ...savedFrames)
       dirStack.pop()
       sourceStack.pop()
-      loadedFiles.delete(abs)
+      loadedFiles.delete(loadKey)
     }
     // Collect the file's top-level defs as a record.
     const fieldNames: string[] = []
@@ -1043,10 +1049,11 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const declTypeExpr = ((it.type ?? it.docType) as Expr | null | undefined) ?? null
           const decl: Decl = { kind: "Def", name: it.name, tree: r.tree!, type: r.type, typeExpr: declTypeExpr, guard: r.guard ?? null, cert: r.cert ?? null, params: lookupEntry(it.name)?.params }
           if (idx >= 0) {
-            if (r.viaFast) throw new Error(`duplicate exported field '${it.name}'`)
+            const prev = target[idx] as Extract<Decl, { kind: "Def" }>
+            if (r.viaFast && !(prev.type == null && decl.type != null && elab.cs.equal!(prev.tree, r.tree!)))
+              throw new Error(`duplicate exported field '${it.name}'`)
             // A rebind without its own annotation keeps the name's contract: the
             // original Def's type survives (and re-verifies against the new tree).
-            const prev = target[idx] as Extract<Decl, { kind: "Def" }>
             target[idx] = { ...decl, type: decl.type ?? prev.type, typeExpr: decl.typeExpr ?? prev.typeExpr }
           } else target.push(decl)
         }
@@ -1124,16 +1131,51 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           // module-declared data — so rules (2)/(3) are the driver consulting its own
           // memo, and rule (4) runs the incumbent's guard right here. An import still
           // cannot silently shadow anything: unguarded conflicts stay hard errors.
+          const stripAsNode = (t: Tree): Tree => {
+            const asApply = lookupEntry("as_apply")?.tree
+            if (!asApply || !elab.cs.classify) return t
+            const asHead = elab.cs.stem(asApply)
+            const memo = new Map<Tree, Tree>()
+            const strip = (node: Tree): Tree => {
+              const hit = memo.get(node)
+              if (hit !== undefined) return hit
+              const c = elab.cs.classify!(node)
+              let res: Tree = node
+              if (c.tag === "stem") {
+                const sc = strip(c.child)
+                res = elab.cs.equal!(sc, c.child) ? node : elab.cs.stem(sc)
+              } else if (c.tag === "fork") {
+                if (elab.cs.equal!(c.left, asHead)) {
+                  const rc = elab.cs.classify!(c.right)
+                  if (rc.tag === "fork" && elab.cs.classify!(rc.left).tag === "leaf") {
+                    const pc = elab.cs.classify!(rc.right)
+                    if (pc.tag === "fork") {
+                      res = strip(pc.right)
+                      memo.set(node, res)
+                      return res
+                    }
+                  }
+                }
+                const sl = strip(c.left)
+                const sr = strip(c.right)
+                res = (elab.cs.equal!(sl, c.left) && elab.cs.equal!(sr, c.right)) ? node : elab.cs.fork(sl, sr)
+              }
+              memo.set(node, res)
+              return res
+            }
+            return strip(t)
+          }
           const collide = (incumbent: ScopeEntry): boolean => {
             // (1) same tree — dedupe, but ADOPT a late-arriving guard/cert (an
             //     owner's policy travels with its export; the dedupe must not
             //     strip it, or open order would decide whether a name is owned).
             if (incumbent.tree && elab.cs.equal!(incumbent.tree, fieldTree)) {
-              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr)) {
+              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr) || (fieldType && !incumbent.type)) {
                 const mergedGuard = incumbent.guard ?? inGuard
                 const mergedCert = incumbent.cert ?? inCert
+                const mergedType = incumbent.type ?? fieldType
                 const mergedTypeExpr = incumbent.typeExpr ?? fieldTypeExpr
-                define(name, { ...incumbent, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr })
+                define(name, { ...incumbent, type: mergedType, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr })
                 const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
                 if (idx >= 0) {
                   const prev = target[idx] as Extract<Decl, { kind: "Def" }>
@@ -1141,6 +1183,28 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
                 }
               }
               return true
+            }
+            // (1b) raw <-> checked reconciliation for unified modules: inline `(e : T)`
+            //      erases under `use raw` and compiles to `as(T, e)` under `use`. When
+            //      two trees are identical modulo `as(T, e)` cuts, prefer the checked /
+            //      cut-bearing copy and keep guards/certs intact.
+            if (incumbent.tree) {
+              const incStripped = stripAsNode(incumbent.tree)
+              const inStripped = stripAsNode(fieldTree)
+              if (elab.cs.equal!(incStripped, inStripped)) {
+                const incHasAs = !elab.cs.equal!(incStripped, incumbent.tree)
+                const inHasAs = !elab.cs.equal!(inStripped, fieldTree)
+                const upgrade = !incumbent.guard && ((fieldType != null && incumbent.type == null) || (inHasAs && !incHasAs))
+                if (upgrade) {
+                  define(name, { ...incumbent, tree: fieldTree, type: fieldType ?? incumbent.type, guard: inGuard ?? incumbent.guard, cert: inCert ?? incumbent.cert, typeExpr: fieldTypeExpr ?? incumbent.typeExpr })
+                  const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
+                  if (idx >= 0) {
+                    const prev = target[idx] as Extract<Decl, { kind: "Def" }>
+                    target[idx] = { ...prev, tree: fieldTree, guard: inGuard ?? prev.guard ?? null, cert: inCert ?? prev.cert ?? null, typeExpr: fieldTypeExpr ?? prev.typeExpr ?? null }
+                  }
+                }
+                return true
+              }
             }
             // (2) the incumbent was licensed over exactly this incoming tree (the
             //     kernel original arriving after the optimized module) — keep it.

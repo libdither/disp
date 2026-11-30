@@ -1,7 +1,7 @@
 // Recreating lib/theories/{cube,system_t,mltt}.test.disp directly on lib/kernel/kernel.disp.
 // Every type former is a `(check, assume)` evaluator-map combinator; zero ASTs, zero custom ops.
 open use raw "../../prelude.disp" {}
-open use raw "../../core/list.disp" {}
+open use raw "../../list.disp" {}
 open use raw "../engine.disp" {}
 open use raw "../formers.disp" {}
 open use raw "../resources.disp" {}

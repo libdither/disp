@@ -1,7 +1,7 @@
 // Resource, substructural, graded sensitivity, effect protocol, and cost type suites
 // built directly on `lib/kernel/kernel.disp`'s extensible `meta.ext` state.
 open use "../prelude.disp"
-open use raw "../../core/growth.disp" {}
+open use raw "../../growth.disp" {}
 
 NN := Nat -> Nat
 rec add_n : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add_n(nat_pred(a), b)) }
@@ -150,8 +150,8 @@ test accepts(CostNN, pair(flat_bound, spin)) = false
 test is_found(refute_at(CostNN, pair(flat_bound, spin), 64)) = true
 // Forgetting the bound recovers an ordinary function
 test accepts(CostNN -> NN, {w} => w.snd) = true
-// Fitted polynomial bound from `lib/core/growth.disp`
-fitted_dbl := fit(dbl_n, 4, 20000)
+// Fitted polynomial bound from `lib/growth.disp`
+fitted_dbl := fit(dbl_n, 4, 20000).snd
 test refute_at(CostNN, pair(bound_of(fitted_dbl), dbl_n), 64) = nothing
 test is_found(refute_at(CostNN, pair({n} => nat_pred(bound_of(fitted_dbl, n)), dbl_n), 64)) = true
 

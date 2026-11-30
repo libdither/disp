@@ -6,10 +6,12 @@
 //   - `engine/layers.disp`     : `Eval -> Eval` assumption maps (`with_*`) & `as` cut
 //   - `engine/base_steps.disp` : base K/S/triage/token/eq step handlers
 //   - `engine/protocol.disp`   : callable type protocol (`drive_type`, `mk_type*`), `CheckM`, and kits
-open use raw "../core/nat.disp" {}
-open use raw "engine/val.disp" {}
-open use raw "engine/cases.disp" {}
-open use raw "engine/eval.disp" {}
-open use raw "engine/layers.disp" {}
-open use raw "engine/base_steps.disp" {}
-open use raw "engine/protocol.disp" {}
+raw {
+	open use raw "../nat.disp" {}
+	open use raw "engine/val.disp" {}
+	open use raw "engine/cases.disp" {}
+	open use raw "engine/eval.disp" {}
+	open use raw "engine/layers.disp" {}
+	open use raw "engine/base_steps.disp" {}
+	open use raw "engine/protocol.disp" {}
+}

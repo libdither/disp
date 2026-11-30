@@ -4,10 +4,11 @@
 // runs a region with everything above it as hidden context.
 //@ imports
 open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/verdict.disp" {}
-open use raw "../core/stream.disp" {}
-open use raw "../core/claim.disp" {}
+open use raw "../option.disp" {}
+open use raw "../list.disp" {}
+open use raw "../verdict.disp" {}
+open use raw "../stream.disp" {}
+open use raw "../claim.disp" {}
 open use raw "fixtures.disp" {}
 open use raw "../../IDEAS.disp" {}
 open use raw "../kernel/engine.disp" {}
@@ -152,4 +153,4 @@ test eq_by_induction(dbl_step, wrong_step) = Verdict.refuted(1)
 // answer comes back with the two booleans it learned to test.
 
 bool_id := {v, x} => if (Bool(x)) { v(x) == x } else { true }
-test Claim.cegis(Stream.as_items(Trees), bool_id, candidates, [], 30) = pair(idfns.head, [false, true])
+test Claim.cegis(Stream.as_items(Trees), bool_id, candidates, [], 30) = pair(Some(idfns.head), [false, true])
