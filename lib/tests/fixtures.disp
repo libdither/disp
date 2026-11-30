@@ -37,6 +37,6 @@ loop_g_step := {self, n} => if (is_zero(n)) { zero } else { loop(id(self(nat_pre
 sniff := {f} => f == id
 
 // streams: the naturals three ways
-naturals := nats.as_items
-nats_add := s_new({n} => running(emit(yield(n), add(1, n))), zero)
-by_two := s_new({n} => running(emit(yield(n), succ(succ(n)))), zero)
+naturals := Stream.as_items(Stream.nats)
+nats_add := Items.new({n} => Step.Running(Emit.new(Poll.Yield(n), add(1, n))), zero)
+by_two := Items.new({n} => Step.Running(Emit.new(Poll.Yield(n), succ(succ(n)))), zero)

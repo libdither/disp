@@ -71,17 +71,16 @@ describe("Disp linter rules", () => {
     expect(fixed.output).toBe("f := {c} => c\ng := {a, b} => a != b\n")
   })
 
-  it("no-deep-pair-chain flags mixed .fst/.snd and nested v_fst/v_snd/v_child but skips record/enum/data and unpack_vN", () => {
+  it("no-deep-pair-chain flags mixed .fst/.snd and nested Val.left/Val.right/Val.child but skips record/data and unpack_vN", () => {
     expect(rules("f := {p} => p.snd.snd\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
     expect(rules("f := {p} => p.snd.fst\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
     expect(rules("f := {p} => p.snd.fst.fst\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
-    expect(rules("f := {p} => v_snd(v_snd(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
-    expect(rules("f := {p} => v_fst(v_fst(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
-    expect(rules("f := {p} => v_child(v_fst(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => Val.right(Val.right(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => Val.left(Val.left(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
+    expect(rules("f := {p} => Val.child(Val.left(p))\n", "no-deep-pair-chain")).toEqual(["no-deep-pair-chain"])
     expect(rules("f := {p} => { let (a, b, c) := p; b }\n", "no-deep-pair-chain")).toEqual([])
     expect(rules("record mk :: {a : Nat, b : Nat, c : Nat} -> R\n", "no-deep-pair-chain")).toEqual([])
-    expect(rules("enum E :: | A(x : Nat) | B(a : Nat, b : Nat)\n", "no-deep-pair-chain")).toEqual([])
-    expect(rules("unpack_v3 := {p} => pair(v_fst(p), pair(v_fst(v_snd(p)), v_snd(v_snd(p))))\n", "no-deep-pair-chain")).toEqual([])
+    expect(rules("unpack_v3 := {p} => pair(Val.left(p), pair(Val.left(Val.right(p)), Val.right(Val.right(p))))\n", "no-deep-pair-chain")).toEqual([])
   })
 
   it("prefer-if-let and prefer-match flag single and chained tag checks without flagging boolean predicates", () => {
@@ -96,7 +95,7 @@ describe("Disp linter rules", () => {
   it("no-raw-tag-pair, max-params, and prefer-match-found flag raw tags, long param lists, and is_found/nothing", () => {
     expect(rules(`f := {x} => pair("Done", x)\n`, "no-raw-tag-pair")).toEqual(["no-raw-tag-pair"])
     expect(rules(`f := {x} => pair("key", x)\n`, "no-raw-tag-pair")).toEqual([])
-    expect(rules(`enum M :: | Done(x : Tree)\n`, "no-raw-tag-pair")).toEqual([])
+    expect(rules(`export enum_variants("M", [variant("Done", ["Tree"])])\n`, "no-raw-tag-pair")).toEqual([])
 
     expect(rules(`f := {a, b, c, d, e, g} => a\n`, "max-params")).toEqual(["max-params"])
     expect(rules(`rec f := {a, b, c, d, e} => f(a, b, c, d, e)\n`, "max-params")).toEqual([])
@@ -135,9 +134,6 @@ describe("Disp linter rules", () => {
     expect(rules("f : Nat := 0\n", "require-export-annotation", "checked")).toEqual([])
     expect(rules("f := 0\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual(["opt-file-discipline"])
     expect(rules("f := { new := g; proof := pf }\n", "opt-file-discipline", "checked", "foo.opt.disp")).toEqual([])
-    expect(rules("enum E : | A(x : Nat) | B\n", "no-doc-annotation-in-checked", "checked")).toEqual([])
-    expect(rules("enum E :: | A(x : Nat) | B\n", "no-doc-annotation-in-checked", "checked")).toEqual(["no-doc-annotation-in-checked"])
-    expect(rules("enum E := | A(x : Nat) | B\n", "require-export-annotation", "checked")).toEqual([])
   })
 
   it("style rules catch trailing whitespace, space indentation, and autofix cleanly", () => {

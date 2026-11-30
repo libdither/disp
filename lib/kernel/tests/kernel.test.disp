@@ -39,8 +39,8 @@ dup := {n} => pair(n, n)
 quad := {n} => dbl_n(dbl_n(n))
 
 // ---- 0. First-class types & Val-boxed unforgeability (zero banned trees)
-test is_conc(v_conc(Nat)) = true
-test is_v_sym(v_conc(pair(pair(t, "U"), 0))) = false
+test Val.is_conc(Val.conc(Nat)) = true
+test Val.is_sym(Val.conc(pair(pair(t, "U"), 0))) = false
 test accepts(fn_t(TreeT, TreeT), {n} => pair(pair(t, "U"), n)) = true
 
 // ---- 1. meaning refutes, checker accepts (first-order & partial correctness)

@@ -2,7 +2,7 @@
 open use "std.disp"
 open use "verdict.disp"
 open use "stream.disp"
-let CMod := use raw "core/claim.disp" {}
+open use raw "core/claim.disp" {}
 
 Claim : Type := Tree -> Tree -> Bool
 Lens : Type := Pair(Tree -> Tree, Tree -> Tree -> Tree)
@@ -18,17 +18,17 @@ let items_verdict_l_as := as(PartialFn(ItemCoalg(Budget(List(Tree)), Tree), Verd
 let counterexample_as := as(Verdict -> Option(Tree), Verdict.counterexample)
 
 // Lenses & call challenges (all structurally total)
-Lens.new : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := CMod.lens
+Lens.new : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := lens
 Lens.fwd : Lens -> Tree -> Tree := {l} => l.fst
 Lens.back : Lens -> Tree -> Tree -> Tree := {l} => l.snd
-Lens.holds : Claim -> Claim -> Lens -> Claim := CMod.lens_holds
-Lens.then_lens : Lens -> Lens -> Lens := CMod.lens_then
+Lens.holds : Claim -> Claim -> Lens -> Claim := Lens.holds
+Lens.then_lens : Lens -> Lens -> Lens := Lens.then_lens
 
-CallChallenge.new : Tree -> Tree -> CallChallenge := CMod.call_with
+CallChallenge.new : Tree -> Tree -> CallChallenge := call_with
 CallChallenge.arg : CallChallenge -> Tree := {c} => c.fst
 CallChallenge.on_result : CallChallenge -> Tree := {c} => c.snd
 
-Claim.implies : Claim -> Claim -> Lens -> CallChallenge -> Bool := CMod.implies
+Claim.implies : Claim -> Claim -> Lens -> CallChallenge -> Bool := Claim.implies
 
 // Bounded honest checking & finite-challenge checking (directly typed with `as`, zero certs)
 Claim.honest : PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))) := {source, claim, w, budget} =>

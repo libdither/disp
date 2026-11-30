@@ -1163,28 +1163,16 @@ describe("first-class data declarations", () => {
   })
 })
 
-describe("enum, impl, match patterns, and method type propagation", () => {
-  it("parses enum declarations in :=, :, and :: modes and keeps `enum` usable as an identifier", () => {
-    const defItems = parseItems(`enum Color := | Red | Rgb(r : Nat, g : Nat, b : Nat)`)
-    expect(defItems.map(m => (m as any).name)).toEqual([
-      "Color", "Color.Red", "Color.is_red", "Color.Rgb", "Color.is_rgb", "Color_elim",
-    ])
+describe("export bundles, native enum, impl, match patterns, and method type propagation", () => {
+  it("parses export items and keeps `export` and `enum` usable as plain identifiers", () => {
+    const items = parseItems(`export enum_variants("Color", [variant("Red", []), variant("Rgb", ["Nat", "Nat", "Nat"])])`)
+    expect(items.length).toBe(1)
+    expect(items[0].tag).toBe("export")
 
-    const checkedExt = parseItems(`enum Frame : | To(arg : Tree) | SubNode(a : Tree, b : Tree)`)
-    expect(checkedExt.map(m => (m as any).name)).toEqual([
-      "Frame.To", "Frame.is_to", "Frame.SubNode", "Frame.is_sub_node",
-    ])
-    expect((checkedExt[0] as any).type).toBeTruthy()
-    expect((checkedExt[0] as any).docType).toBeUndefined()
-
-    const docExt = parseItems(`enum Frame :: | To(arg : Tree)`)
-    expect(docExt.map(m => (m as any).name)).toEqual(["Frame.To", "Frame.is_to"])
-    expect((docExt[0] as any).type).toBeNull()
-    expect((docExt[0] as any).docType).toBeTruthy()
-
-    expect(() => parseItems(`enum Dup : A | A`)).toThrow(/duplicate variant 'A'/)
-    const plain = parseItems(`enum := 1`)
-    expect((plain[0] as any).name).toBe("enum")
+    const plainExport = parseItems(`export := 1`)
+    expect((plainExport[0] as any).name).toBe("export")
+    const plainEnum = parseItems(`enum := 2`)
+    expect((plainEnum[0] as any).name).toBe("enum")
   })
 
   it("parses impl Type { ... } blocks (prefixing methods, keeping lets private, and keeping `impl` usable as an identifier)", () => {
@@ -1218,16 +1206,26 @@ describe("enum, impl, match patterns, and method type propagation", () => {
     ])
   })
 
-  it("evaluates bare match, tree-shape match, stem-safe if let, impl methods, and generic/match type propagation", () => {
+  it("evaluates export enum_variants, open bundle, bare match, tree-shape match, stem-safe if let, impl methods, and type propagation", () => {
     const preludePath = process.cwd() + "/lib/prelude.disp"
     const listPath = process.cwd() + "/lib/core/list.disp"
+    const enumPath = process.cwd() + "/lib/core/enum.disp"
     const src = `
 open use raw "${preludePath}" {}
 open use raw "${listPath}" {}
+open use raw "${enumPath}" {}
 
-enum BoxItem ::
-  | Lit(n : Nat)
-  | PairItem(a : Nat, b : Nat)
+export enum_variants("BoxItem", [
+  variant("Lit", ["Nat"]),
+  variant("PairItem", ["Nat", "Nat"])
+])
+
+// Computed bundles also work with local \`open\`
+let local_color_bundle := enum_variants("LocalColor", [
+  variant("Red", []),
+  variant("Rgb", ["Nat", "Nat", "Nat"])
+])
+open local_color_bundle
 
 impl BoxItem {
   value :: {item : BoxItem} -> Nat :=>
@@ -1264,6 +1262,8 @@ test BoxItem.Lit(7).value = 7
 test BoxItem.PairItem(3, 4).value = 3
 test BoxItem.first_lit([BoxItem.PairItem(1, 2), BoxItem.Lit(5)]) = 5
 test BoxItem.PairItem(3, 4).countdown = 0
+test LocalColor.Red.is_red = true
+test LocalColor.Rgb(1, 2, 3).is_rgb = true
 test shape_code(t) = 0
 test shape_code(t(t)) = 1
 test shape_code(t(t, t(t))) = 3
@@ -1272,7 +1272,7 @@ test stem_check(t("Lit")) = 99
 `
     const decls = parseProgram(src, process.cwd() + "/anon.disp")
     const tests = decls.filter((d): d is Extract<typeof decls[number], { kind: "Test" }> => d.kind === "Test")
-    expect(tests.length).toBe(10)
+    expect(tests.length).toBe(12)
     for (const tc of tests) {
       expect(treeEqual(tc.lhs, tc.rhs)).toBe(true)
     }

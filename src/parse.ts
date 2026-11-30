@@ -211,6 +211,7 @@ export type RecMember =
   | { tag: "bind"; name: string; expr: Expr }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number }
   | { tag: "open"; expr: Expr }
+  | { tag: "export"; expr: Expr; line?: number; endLine?: number }
 // A "field" is a DECLARATION: `head? NAME (: T)? (:= v)?` (the declaration
 // protocol; SYNTAX.typ § record members). `head` is the optional request-decorator expression
 // (e.g. `guard g`, or `let` — the private-write decorator, an ordinary library
@@ -2058,127 +2059,18 @@ const dataItemP: P<RecMember[]> = (ts, i) => {
   return ok(dataItems(nameR.v, paramNames, vars.v, tokLine(ts, i), endTokLine(ts, vars.pos)), vars.pos)
 }
 
-const toSnakeCase = (s: string): string =>
-  s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase()
-
-// `enum NAME[(P1 [: T1], ...)] (:= | : | ::) [|] V1[(f1 : T1, ...)] | V2(...)` —
-// scoped variant declaration:
-//   - `:=` defines `NAME := ADT(...)`, qualified constructors `NAME.Vk`, predicates
-//     `NAME.is_<snake(Vk)>`, and `NAME_elim` (checked types).
-//   - `:` / `::` attaches constructors `NAME.Vk` and predicates `NAME.is_<snake(Vk)>`
-//     to an existing external type `NAME` (e.g. `open given { Machine : Type }`),
-//     annotated in the matching flavor (`:` checked vs `::` doc) so bootstrap/raw
-//     modules work without `ADT` in scope.
-const enumItems = (
-  name: string,
-  paramNames: string[],
-  variants: DataVariant[],
-  mode: "def" | "checked" | "doc",
-  line: number | undefined,
-  endLine: number | undefined,
-): RecMember[] => {
-  const v = (n: string): Expr => ({ tag: "var", name: n })
-  const sv = (n: Parameters<typeof sugarVarName>[0]): Expr => ({ tag: "var", name: sugarVarName(n) })
-  const app1 = (f: Expr, x: Expr): Expr => ({ tag: "app", f, x })
-  const app2 = (f: Expr, a: Expr, b: Expr): Expr => app1(app1(f, a), b)
-  const pairE = (a: Expr, b: Expr): Expr => app2(sv("pair"), a, b)
-  const leafE: Expr = { tag: "leaf" }
-  const strE = (s: string): Expr => ({ tag: "str", value: s })
-  const wrapImplicit = (names: string[], body: Expr): Expr =>
-    names.reduceRight<Expr>((acc, p) =>
-      app1(sv("Implicit"), { tag: "binder", fat: true, params: [{ name: p, type: null }], body: acc }), body)
-
-  const retTy: Expr = paramNames.reduce<Expr>((acc, p) => app1(acc, v(p)), v(name))
-  const isDoc = mode === "doc"
-  const items: RecMember[] = []
-
-  // For `enum Name := ...`, reuse `dataItems` for `Name` and `Name_elim`, replacing bare `Ck` with `Name.Ck`.
-  let baseElim: RecMember | undefined
-  if (mode === "def") {
-    const base = dataItems(name, paramNames, variants, line, endLine)
-    items.push(base[0])
-    baseElim = base[base.length - 1]
-  }
-
-  for (const vr of variants) {
-    let payload: Expr
-    if (vr.fields.length === 0) payload = leafE
-    else if (vr.fields.length === 1) payload = v(vr.fields[0].name)
-    else payload = vr.fields.slice(0, -1).reduceRight<Expr>((rest, f) => pairE(v(f.name), rest), v(vr.fields[vr.fields.length - 1].name))
-    const tagged = pairE(strE(vr.ctor), payload)
-    const ctorVal: Expr = vr.fields.length === 0
-      ? tagged
-      : { tag: "binder", fat: true, params: vr.fields.map(f => ({ name: f.name, type: null })), body: tagged }
-    const innerTy: Expr = vr.fields.length === 0
-      ? retTy
-      : { tag: "binder", fat: false, params: vr.fields.map(f => ({ name: f.name, type: f.type })), body: retTy }
-    const ctorTy = wrapImplicit(paramNames, innerTy)
-    items.push({
-      tag: "field",
-      name: `${name}.${vr.ctor}`,
-      type: isDoc ? null : ctorTy,
-      docType: isDoc ? ctorTy : undefined,
-      value: ctorVal,
-      enumVariant: { enumType: name, tag: vr.ctor, fieldTypes: vr.fields.map(f => f.type) },
-      line,
-      endLine,
-    })
-
-    const isField = `is_${toSnakeCase(vr.ctor)}`
-    const predVal: Expr = {
-      tag: "binder",
-      fat: true,
-      params: [{ name: "__x", type: null }],
-      body: app2(sv("tree_eq"), app1(sv("pair_fst"), v("__x")), strE(vr.ctor)),
-    }
-    const predTy: Expr = wrapImplicit(paramNames, {
-      tag: "binder",
-      fat: false,
-      params: [{ name: null, type: retTy }],
-      body: v("Bool"),
-    })
-    items.push({
-      tag: "field",
-      name: `${name}.${isField}`,
-      type: isDoc ? null : predTy,
-      docType: isDoc ? predTy : undefined,
-      value: predVal,
-      recordField: { type: name, field: isField, fieldType: v("Bool") },
-      line,
-      endLine,
-    })
-  }
-
-  if (baseElim) items.push(baseElim)
-  return items
-}
-
-const enumItemP: P<RecMember[]> = (ts, i) => {
-  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "enum")) return err("expected 'enum'", i)
-  const nameR = idP(ts, i + 1)
-  if (!nameR.ok) return err("expected enum type name", i)
-  let pos = nameR.pos
-  let paramNames: string[] = []
-  const openP = punctP("call(")(ts, pos)
-  if (openP.ok) {
-    const ps = seq(skipNl, sepBy1(dataParamP, commaP), nl(punctP(")")))(ts, openP.pos)
-    if (!ps.ok) return ps
-    paramNames = ps.v[1]
-    pos = ps.pos
-  }
-  const sep = nl(alt<Tok>(punctP(":="), punctP("::"), punctP(":")))(ts, pos)
-  if (!sep.ok) return err("expected ':=', ':', or '::' in enum declaration", i)
-  const sepV = (sep.v as { v: string }).v
-  const mode: "def" | "checked" | "doc" = sepV === ":=" ? "def" : sepV === "::" ? "doc" : "checked"
-  pos = skipNl(ts, sep.pos).pos
-  const leadBar = optional(seq(punctP("|"), skipNl))(ts, pos)
-  if (leadBar.ok && leadBar.v) pos = leadBar.pos
-  const vars = sepBy1(dataVariantP, seq(skipNl, punctP("|"), skipNl))(ts, pos)
-  if (!vars.ok) return vars
-  const ctors = vars.v.map(v => v.ctor)
-  const dup = ctors.find((c, k) => ctors.indexOf(c) !== k)
-  if (dup) throw new Error(`parse: line ${tokLine(ts, i)}: duplicate variant '${dup}' in enum '${nameR.v}'`)
-  return ok(enumItems(nameR.v, paramNames, vars.v, mode, tokLine(ts, i), endTokLine(ts, vars.pos)), vars.pos)
+// `export expr` — evaluate a computed declaration bundle (e.g. `export enum_variants(...)`,
+// `export enum_for(...)`, `export enum_adt(...)`) and both bind and export its entries.
+// Contextual: `export := 1` / `export : T := 1` still parses as an ordinary field.
+const exportItemP: P<RecMember> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "export")) return err("expected 'export'", i)
+  let p = i + 1
+  if (ts[p]?.t === "nl") return err("expected expression after 'export'", p)
+  if (ts[p]?.t === "punct" && [":=", ":=>", ":", "::", "=", "."].includes((ts[p] as { v: string }).v))
+    return err("not an export item", i)
+  const r = lazy(() => expr)(ts, p)
+  if (!r.ok) return r
+  return ok({ tag: "export" as const, expr: r.v, line: tokLine(ts, i), endLine: endTokLine(ts, r.pos) }, r.pos)
 }
 
 // `impl TypeName { decl1; decl2; ... }` — pure syntax sugar that prefixes every
@@ -2216,7 +2108,7 @@ const implItemP: P<RecMember[]> = (ts, i) => {
   return ok(out, pos)
 }
 
-const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, dataItemP, enumItemP, implItemP, topFieldP, headFieldP, equationItem))
+const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))
 
 // Parse source into items.
 export function parseItems(src: string, sourcePath?: string): RecMember[] {

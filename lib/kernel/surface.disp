@@ -1,6 +1,7 @@
 // Surface vocabulary and `check_module` hook for Disp's evaluator-map kernel.
 open use raw "../prelude.disp" {}
 open use raw "../core/list.disp" {}
+open use raw "../core/enum.disp" {}
 open use raw "engine.disp" {}
 open use raw "formers.disp" {}
 open use raw "resources.disp" {}
@@ -59,6 +60,9 @@ ForallK := forall_k
 Implicit := erased_forall
 Data := data_t
 ADT := adt_t
+enum_for := enum_for_with(Pi, Bool)
+enum_adt_rec := enum_adt_rec_with(ADT, Implicit, Pi, Bool)
+enum_adt := enum_adt_with(ADT, Implicit, Pi, Bool)
 AffinePi := affine_pi
 AffineFn := affine_fn
 LinearPi := linear_pi

@@ -8,7 +8,7 @@ TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Tree)
 TypeFamK : Type := Sigma(Tree, {l} => if (is_leaf(l)) { TypeVal } else { Tree })
 
 /// Tagged `Val`-space symbolic value (`Conc` | `StemV` | `ForkV` | `Sym`)
-Val : Type := Refine(Tree, {v} => is_conc(v) || is_v_stem(v) || is_v_fork(v) || is_v_sym(v))
+Val : Type := Refine(Tree, {v} => Val.is_conc(v) || Val.is_stem_v(v) || Val.is_fork_v(v) || Val.is_sym(v))
 
 /// Exact 7-field `Eval.meta` tuple (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`)
 EvMeta : Type := Pair(Tree, Pair(Nat, Pair(Bool, Pair(Tree, Pair(Tree, Pair(Tree, Tree))))))

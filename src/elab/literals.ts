@@ -60,12 +60,140 @@ export function treeToString(t: Tree): string {
 // recognizer-rooted (not cut-rooted), so they are correctly excluded.
 // Needs the kernel in scope (`cut_sig`/`type_meta`/`pair_fst`); without
 // it, returns undefined.
-import type { ResolvedRecord } from "../core/frontend.js"
+import type { BundleMethodMeta, BundleVariantMeta, ResolvedRecord } from "../core/frontend.js"
+import type { Expr } from "../parse.js"
+
+const classifyFork = (t: Tree): { left: Tree; right: Tree } | null => {
+  const c = elab.cs.classify!(t)
+  return c.tag === "fork" ? { left: c.left, right: c.right } : null
+}
+
+const isTaggedFork = (t: Tree, tag: string): Tree | null => {
+  const f = classifyFork(t)
+  if (!f) return null
+  return elab.cs.equal!(f.left, stringToTree(tag)) ? f.right : null
+}
+
+/// Decode a Disp type-expression descriptor tree into a surface `Expr` for dot-method
+/// dispatch and `match` binder typing:
+///   - `t` (leaf)                  -> `null` (unknown)
+///   - `pair("TName", "Foo")`      -> `var("Foo")`
+///   - `pair("TApp", pair(f, x))`  -> `app(f, x)`
+///   - `pair("TFn", pair(d, c))`   -> `d -> c`
+///   - plain Disp string `"Foo"`   -> `var("Foo")`
+export function decodeTypeDesc(t: Tree): Expr | null {
+  if (elab.cs.classify!(t).tag === "leaf") return null
+  const namePay = isTaggedFork(t, "TName")
+  if (namePay) return { tag: "var", name: treeToString(namePay) }
+  const appPay = isTaggedFork(t, "TApp")
+  if (appPay) {
+    const p = classifyFork(appPay)
+    if (!p) return null
+    const f = decodeTypeDesc(p.left)
+    const x = decodeTypeDesc(p.right)
+    return f && x ? { tag: "app", f, x } : null
+  }
+  const fnPay = isTaggedFork(t, "TFn")
+  if (fnPay) {
+    const p = classifyFork(fnPay)
+    if (!p) return null
+    const dom = decodeTypeDesc(p.left)
+    const cod = decodeTypeDesc(p.right)
+    return dom && cod ? { tag: "binder", fat: false, params: [{ name: null, type: dom }], body: cod } : null
+  }
+  const s = treeToString(t)
+  return s.length > 0 ? { tag: "var", name: s } : null
+}
+
+/// Decode a native Disp declaration bundle:
+///   `pair("Bundle", [pair(name, pair(value, pair(opt_type, meta_list))), ...])`
+/// where:
+///   - `opt_type` is `t` (none) or `pair("Some", typeTree)`
+///   - `meta_list` entries are:
+///       * `pair("Method", pair(ownerType, pair(fieldName, pair(recvDesc, retDesc))))`
+///       * `pair("Variant", pair(enumType, pair(tag, fieldDescsList)))`
+///       * `pair("TypeExpr", typeDesc)`
+export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
+  const entries = isTaggedFork(tree, "Bundle")
+  if (!entries) return undefined
+  const fields: string[] = []
+  const fieldTrees: Tree[] = []
+  const fieldTypes: (Tree | null)[] = []
+  const fieldTypeExprs: (Expr | null)[] = []
+  const fieldMethods: (BundleMethodMeta | null)[] = []
+  const fieldVariants: (BundleVariantMeta | null)[] = []
+
+  let cur = classifyFork(entries)
+  while (cur) {
+    const e1 = classifyFork(cur.left)
+    const e2 = e1 ? classifyFork(e1.right) : null
+    const e3 = e2 ? classifyFork(e2.right) : null
+    if (!e1 || !e2 || !e3) throw new Error("export/open bundle: malformed entry (expected 4-tuple (name, value, opt_type, meta))")
+    const name = treeToString(e1.left)
+    const value = e2.left
+    const optType = isTaggedFork(e3.left, "Some")
+    let typeExpr: Expr | null = null
+    let method: BundleMethodMeta | null = null
+    let variant: BundleVariantMeta | null = null
+
+    let mCur = classifyFork(e3.right)
+    while (mCur) {
+      const mItem = mCur.left
+      const mMethod = isTaggedFork(mItem, "Method")
+      const mVariant = isTaggedFork(mItem, "Variant")
+      const mTypeExpr = isTaggedFork(mItem, "TypeExpr")
+      if (mMethod) {
+        const mp1 = classifyFork(mMethod)
+        const mp2 = mp1 ? classifyFork(mp1.right) : null
+        const mp3 = mp2 ? classifyFork(mp2.right) : null
+        if (mp1 && mp2 && mp3) {
+          const recv = decodeTypeDesc(mp3.left)
+          const ret = decodeTypeDesc(mp3.right)
+          method = {
+            type: treeToString(mp1.left),
+            field: treeToString(mp2.left),
+            fieldType: ret,
+            fullType: recv && ret ? { tag: "binder", fat: false, params: [{ name: null, type: recv }], body: ret } : null,
+          }
+        }
+      } else if (mVariant) {
+        const vp1 = classifyFork(mVariant)
+        const vp2 = vp1 ? classifyFork(vp1.right) : null
+        if (vp1 && vp2) {
+          const ftypes: (Expr | null)[] = []
+          let fCur = classifyFork(vp2.right)
+          while (fCur) {
+            ftypes.push(decodeTypeDesc(fCur.left))
+            fCur = classifyFork(fCur.right)
+          }
+          variant = { enumType: treeToString(vp1.left), tag: treeToString(vp2.left), fieldTypes: ftypes }
+        }
+      } else if (mTypeExpr) {
+        typeExpr = decodeTypeDesc(mTypeExpr)
+      }
+      mCur = classifyFork(mCur.right)
+    }
+
+    fields.push(name)
+    fieldTrees.push(value)
+    fieldTypes.push(optType)
+    fieldTypeExprs.push(typeExpr)
+    fieldMethods.push(method)
+    fieldVariants.push(variant)
+    cur = classifyFork(cur.right)
+  }
+
+  return fields.length > 0
+    ? { fields, fieldTrees, fieldTypes, fieldTypeExprs, fieldMethods, fieldVariants }
+    : undefined
+}
 
 export function recordFieldsFromTree(
   tree: Tree,
   lookupEntry: (name: string) => ScopeEntry | undefined,
 ): ResolvedRecord | undefined {
+  const bundle = bundleFromTree(tree)
+  if (bundle) return bundle
   const cutSig = lookupEntry("cut_sig")?.tree
   const typeMeta = lookupEntry("type_meta")?.tree
   const pairFst = lookupEntry("pair_fst")?.tree

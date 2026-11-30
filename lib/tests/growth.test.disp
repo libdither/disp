@@ -14,8 +14,8 @@ cap := 20000
 test steps_of(id, 3, cap) = 2
 test steps_of(fix({self, n} => self(n)), 1, 200) = "Out"
 // the count is the machine's: advancing exactly that many steps finishes, one fewer does not
-test m_finished(m_advance(m_start(dbl, 4), steps_of(dbl, 4, cap))) = true
-test m_finished(m_advance(m_start(dbl, 4), nat_pred(steps_of(dbl, 4, cap)))) = false
+test Machine.is_done(Machine.advance(Machine.start(dbl, 4), steps_of(dbl, 4, cap))) = true
+test Machine.is_done(Machine.advance(Machine.start(dbl, 4), nat_pred(steps_of(dbl, 4, cap)))) = false
 test diffs([1, 4, 9, 16]) = [3, 5, 7]
 test newton([1, 4, 9, 16, 25]) = [1, 3, 2]
 test newton_at([1, 3, 2], 6) = 49
@@ -34,14 +34,14 @@ rec fib : {n : Nat} -> Nat :=> if (nat_lt(n, 2)) { n } else { add(fib(nat_pred(n
 test fit(fib, 6, cap) = "None"
 
 // the fit is a claim: on sizes past the six it was fitted on, the program finishes within it, exactly
-within_fit := {coeffs} => {f, n} => if (NatR(n)) { m_finished(m_advance(m_start(f, n), bound_of(coeffs, n))) } else { true }
+within_fit := {coeffs} => {f, n} => if (NatR(n)) { Machine.is_done(Machine.advance(Machine.start(f, n), bound_of(coeffs, n))) } else { true }
 exactly_fit := {coeffs} => {f, n} => if (NatR(n)) { steps_of(f, n, cap) == bound_of(coeffs, n) } else { true }
-test over(within_fit(dbl_fit), dbl, [7, 10, 20]) = "Proved"
-test over(exactly_fit(dbl_fit), dbl, [7, 10, 20]) = "Proved"
-test over(exactly_fit(sq_fit), sq, [7, 9]) = "Proved"
+test Claim.over(within_fit(dbl_fit), dbl, [7, 10, 20]) = "Proved"
+test Claim.over(exactly_fit(dbl_fit), dbl, [7, 10, 20]) = "Proved"
+test Claim.over(exactly_fit(sq_fit), sq, [7, 9]) = "Proved"
 // a fit taken on too few points is refuted on a larger size
 short_fit := fit(sq, 2, cap)
-test over(within_fit(short_fit), sq, [3, 4, 5]).is_refuted = true
+test Verdict.is_refuted(Claim.over(within_fit(short_fit), sq, [3, 4, 5])) = true
 
 // evidence for an .opt.disp override: two definitions of doubling, the cheaper one and its growth
 dbl_add := {n} => add(n, n)

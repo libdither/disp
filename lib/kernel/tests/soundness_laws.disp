@@ -10,18 +10,18 @@ open use "../prelude.disp"
 open use raw "../../core/machine.disp" {}
 
 // ================================================================ 1. ValOps embedding & homomorphism laws
-conc_retract : {x : Tree} -> Eq(val_to_raw(v_conc(x)), x) := {_x} => t
-conc_is_conc : {x : Tree} -> Eq(is_conc(v_conc(x)), true) := {_x} => t
-conc_not_sym : {x : Tree} -> Eq(is_v_sym(v_conc(x)), false) := {_x} => t
-conc_stem_hom : {c : Tree} -> Eq(v_stem(v_conc(c)), v_conc(t(c))) := {_c} => t
-conc_fork_hom : {l : Tree} -> {r : Tree} -> Eq(v_fork(v_conc(l), v_conc(r)), v_conc(pair(l, r))) := {_l, _r} => t
-conc_is_leaf_hom : {x : Tree} -> Eq(v_is_leaf(v_conc(x)), is_leaf(x)) := {_x} => t
-conc_is_stem_hom : {x : Tree} -> Eq(v_is_stem(v_conc(x)), is_stem(x)) := {_x} => t
-conc_is_fork_hom : {x : Tree} -> Eq(v_is_fork(v_conc(x)), is_fork(x)) := {_x} => t
-conc_child_hom : {c : Tree} -> Eq(v_child(v_conc(t(c))), v_conc(c)) := {_c} => t
-conc_fst_hom : {l : Tree} -> {r : Tree} -> Eq(v_fst(v_conc(pair(l, r))), v_conc(l)) := {_l, _r} => t
-conc_snd_hom : {l : Tree} -> {r : Tree} -> Eq(v_snd(v_conc(pair(l, r))), v_conc(r)) := {_l, _r} => t
-conc_k_shaped_hom : {x : Tree} -> Eq(v_k_shaped(v_conc(x)), k_shaped(x)) := {_x} => t
+conc_retract : {x : Tree} -> Eq(Val.to_raw(Val.conc(x)), x) := {_x} => t
+conc_is_conc : {x : Tree} -> Eq(Val.is_conc(Val.conc(x)), true) := {_x} => t
+conc_not_sym : {x : Tree} -> Eq(Val.is_sym(Val.conc(x)), false) := {_x} => t
+conc_stem_hom : {c : Tree} -> Eq(Val.stem(Val.conc(c)), Val.conc(t(c))) := {_c} => t
+conc_fork_hom : {l : Tree} -> {r : Tree} -> Eq(Val.fork(Val.conc(l), Val.conc(r)), Val.conc(pair(l, r))) := {_l, _r} => t
+conc_is_leaf_hom : {x : Tree} -> Eq(Val.is_leaf(Val.conc(x)), is_leaf(x)) := {_x} => t
+conc_is_stem_hom : {x : Tree} -> Eq(Val.is_stem(Val.conc(x)), is_stem(x)) := {_x} => t
+conc_is_fork_hom : {x : Tree} -> Eq(Val.is_fork(Val.conc(x)), is_fork(x)) := {_x} => t
+conc_child_hom : {c : Tree} -> Eq(Val.child(Val.conc(t(c))), Val.conc(c)) := {_c} => t
+conc_fst_hom : {l : Tree} -> {r : Tree} -> Eq(Val.left(Val.conc(pair(l, r))), Val.conc(l)) := {_l, _r} => t
+conc_snd_hom : {l : Tree} -> {r : Tree} -> Eq(Val.right(Val.conc(pair(l, r))), Val.conc(r)) := {_l, _r} => t
+conc_k_shaped_hom : {x : Tree} -> Eq(Val.k_shaped(Val.conc(x)), k_shaped(x)) := {_x} => t
 
 raw_ops_retract : {x : Tree} -> Eq(raw_val_ops.to_raw(raw_val_ops.conc(x)), x) := {_x} => t
 boxed_ops_retract : {x : Tree} -> Eq(boxed_val_ops.to_raw(boxed_val_ops.conc(x)), x) := {_x} => t
@@ -37,11 +37,11 @@ as_apply_type_irrel : {T : Tree} -> {y : Tree} -> Eq(as_apply(t, pair(T, pair(t,
 as_snd_pair_id : {T : Tree} -> {x : Tree} -> Eq(pair(T, t).snd(x), t(x)) := {_T, _x} => t
 
 // ================================================================ 3. Concrete 1-step base dispatch laws (`run_ev` vs concrete rules)
-let ret_raw := {_E, _fl, _nx, v} => found(val_to_raw(v))
-let ev_at := {fuel, f, x} => run_ev(E_check_base, fuel, 0, m_start(v_conc(f), v_conc(x)), ret_raw)
+let ret_raw := {_E, _fl, _nx, v} => found(Val.to_raw(v))
+let ev_at := {fuel, f, x} => Eval.run(E_check_base, fuel, 0, Machine.start(Val.conc(f), Val.conc(x)), ret_raw)
 let m_at := {fuel, f, x} => {
-	let m := m_advance(m_start(f, x), fuel)
-	if (m_finished(m)) { found(m_result(m)) } else { nothing }
+	let m := Machine.advance(Machine.start(f, x), fuel)
+	if (Machine.is_done(m)) { found(Machine.unwrap_result(m)) } else { nothing }
 }
 
 step_leaf_agrees : {x : Tree} -> Eq(ev_at(1, t, x), m_at(1, t, x)) := {_x} => t
@@ -57,31 +57,31 @@ let call_eq := {E, x, y} => E.eq(E, x, y)
 let call_tri := {E, f, x} => E.on_tri(E, 1, 0, f, x, [], {_E, fl, _nx, _r} => done(fl))
 let call_tok := {E, f, x} => E.on_tok(E, 1, 0, f, x, [], {_E, fl, _nx, _r} => done(fl))
 
-with_subst_hits : {u : Tree} -> {val : Tree} -> Eq(res_val(with_subst(v_unk(u), val, E_check_base), v_unk(u)), val) := {_u, _val} => t
-with_subst_preserves_conc : {u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(res_val(with_subst(v_unk(u), val, E_check_base), v_conc(x)), v_conc(x)) := {_u, _val, _x} => t
-base_eq_refl : {x : Tree} -> Eq(base_eq(E_check_base, v_conc(x), v_conc(x)), "True") := {_x} => t
-with_eq_hits : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(v_unk(a), v_unk(b), E_check_base), v_unk(a), v_unk(b)), "True") := {_a, _b} => t
-with_eq_sym : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(v_unk(a), v_unk(b), E_check_base), v_unk(b), v_unk(a)), "True") := {_a, _b} => t
-with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(with_abstract(tag, v_unk(u), E_check_base), f, v_unk(u)), pair("Fault", "Inspects abstract value")) := {_tag, _u, _f} => t
-with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(with_abstract(tag, v_unk(u), E_check_base), v_unk(u), x), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
-with_quot_blocks_tri : {u : Tree} -> Eq(call_tri(with_quot_sym(v_conc(Nat), v_conc(is_zero), v_unk(u), E_check_base), v_conc(is_stem), v_unk(u)), pair("Fault", "Breaks quotient abstraction")) := {_u} => t
+with_subst_hits : {u : Tree} -> {val : Tree} -> Eq(Eval.res_val(with_subst(Val.unk(u), val, E_check_base), Val.unk(u)), val) := {_u, _val} => t
+with_subst_preserves_conc : {u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(Eval.res_val(with_subst(Val.unk(u), val, E_check_base), Val.conc(x)), Val.conc(x)) := {_u, _val, _x} => t
+base_eq_refl : {x : Tree} -> Eq(base_eq(E_check_base, Val.conc(x), Val.conc(x)), "True") := {_x} => t
+with_eq_hits : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(a), Val.unk(b)), "True") := {_a, _b} => t
+with_eq_sym : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True") := {_a, _b} => t
+with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(with_abstract(tag, Val.unk(u), E_check_base), f, Val.unk(u)), pair("Fault", "Inspects abstract value")) := {_tag, _u, _f} => t
+with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(with_abstract(tag, Val.unk(u), E_check_base), Val.unk(u), x), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
+with_quot_blocks_tri : {u : Tree} -> Eq(call_tri(with_quot_sym(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")) := {_u} => t
 strict_subterm_leaf_false : {x : Tree} -> Eq(raw_strict_subterm(x, t), false) := {_x} => t
 
 // ================================================================ 5. Multi-step concrete machine & iteration induction laws
-m_settle_done : {v : Tree} -> Eq(m_settle(machine_done(v)), machine_done(v)) := {_v} => t
-m_step_done : {v : Tree} -> Eq(m_step(machine_done(v)), machine_done(v)) := {_v} => t
-m_advance_zero : {m : Tree} -> Eq(m_advance(m, 0), m) :=>
+m_settle_done : {v : Tree} -> Eq(Machine.settle(Machine.Done(v)), Machine.Done(v)) := {_v} => t
+m_step_done : {v : Tree} -> Eq(Machine.step(Machine.Done(v)), Machine.Done(v)) := {_v} => t
+m_advance_zero : {m : Tree} -> Eq(Machine.advance(m, 0), m) :=>
 	if (is_leaf(m)) { t } else if (is_stem(m)) { t } else { t }
-rec m_advance_done : {v : Tree, n : Nat} -> Eq(m_advance(machine_done(v), n), machine_done(v)) :=>
+rec m_advance_done : {v : Tree, n : Nat} -> Eq(Machine.advance(Machine.Done(v), n), Machine.Done(v)) :=>
 	if (is_zero(n)) { t } else { m_advance_done(v, nat_pred(n)) }
-let m_advance_done_cut := as({v : Tree} -> {n : Nat} -> Eq(m_advance(machine_done(v), n), machine_done(v)), m_advance_done)
-m_advance_succ_k : {y : Tree, _x : Tree, n : Nat} -> Eq(m_advance(m_start(pair(t, y), _x), succ(n)), machine_done(y)) :=>
+let m_advance_done_cut := as({v : Tree} -> {n : Nat} -> Eq(Machine.advance(Machine.Done(v), n), Machine.Done(v)), m_advance_done)
+m_advance_succ_k : {y : Tree, _x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(pair(t, y), _x), succ(n)), Machine.Done(y)) :=>
 	if (is_leaf(y)) { m_advance_done_cut(y, n) }
 	else if (is_stem(y)) { m_advance_done_cut(y, n) }
 	else { m_advance_done_cut(y, n) }
-m_advance_succ_leaf : {x : Tree, n : Nat} -> Eq(m_advance(m_start(t, x), succ(n)), machine_done(t(x))) :=>
+m_advance_succ_leaf : {x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(t, x), succ(n)), Machine.Done(t(x))) :=>
 	m_advance_done_cut(t(x), n)
-m_advance_succ_stem : {a : Tree, x : Tree, n : Nat} -> Eq(m_advance(m_start(t(a), x), succ(n)), machine_done(pair(a, x))) :=>
+m_advance_succ_stem : {a : Tree, x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(t(a), x), succ(n)), Machine.Done(pair(a, x))) :=>
 	m_advance_done_cut(pair(a, x), n)
 
 rec iter : {n : Nat, f : Tree -> Tree, x : Tree} -> Tree :=>
@@ -104,21 +104,21 @@ SoundValOpsHom : Type := Sigma(Tree, {ops} => {
 })
 
 SoundSubstLayer : Type := Sigma(Tree, {layer} =>
-	Pair({u : Tree} -> {val : Tree} -> Eq(res_val(layer(v_unk(u), val, E_check_base), v_unk(u)), val),
-		{u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(res_val(layer(v_unk(u), val, E_check_base), v_conc(x)), v_conc(x))))
+	Pair({u : Tree} -> {val : Tree} -> Eq(Eval.res_val(layer(Val.unk(u), val, E_check_base), Val.unk(u)), val),
+		{u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(Eval.res_val(layer(Val.unk(u), val, E_check_base), Val.conc(x)), Val.conc(x))))
 
 SoundEqHit : Type := Sigma(Tree, {layer} =>
-	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(v_unk(a), v_unk(b), E_check_base), v_unk(a), v_unk(b)), "True"))
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(Val.unk(a), Val.unk(b), E_check_base), Val.unk(a), Val.unk(b)), "True"))
 
 SoundEqSym : Type := Sigma(Tree, {layer} =>
-	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(v_unk(a), v_unk(b), E_check_base), v_unk(b), v_unk(a)), "True"))
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True"))
 
 SoundAbstractWall : Type := Sigma(Tree, {layer} =>
-	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(layer(tag, v_unk(u), E_check_base), f, v_unk(u)), pair("Fault", "Inspects abstract value")),
-		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(layer(tag, v_unk(u), E_check_base), v_unk(u), x), pair("Fault", "Applies abstract value"))))
+	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(layer(tag, Val.unk(u), E_check_base), f, Val.unk(u)), pair("Fault", "Inspects abstract value")),
+		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(layer(tag, Val.unk(u), E_check_base), Val.unk(u), x), pair("Fault", "Applies abstract value"))))
 
 SoundQuotWall : Type := Sigma(Tree, {layer} =>
-	{u : Tree} -> Eq(call_tri(layer(v_conc(Nat), v_conc(is_zero), v_unk(u), E_check_base), v_conc(is_stem), v_unk(u)), pair("Fault", "Breaks quotient abstraction")))
+	{u : Tree} -> Eq(call_tri(layer(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")))
 
 SoundCutComb : Type := Sigma(Tree, {comb} =>
 	Pair({x : Tree} -> Eq(comb(x, pair(Nat, pair(t, 42))), 42),

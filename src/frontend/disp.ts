@@ -42,6 +42,8 @@ function memberToCoreItem(it: RecMember): CoreItem<Expr> {
       return { tag: "test", lhs: it.lhs, rhs: it.rhs, line: it.line, endLine: it.endLine }
     case "open":
       return { tag: "open", expr: it.expr }
+    case "export":
+      return { tag: "export", expr: it.expr, line: it.line, endLine: it.endLine }
     case "let":
       throw new Error(`internal: lexical let member '${it.name}' at item level`)
     case "bind":
@@ -61,6 +63,8 @@ export const dispFrontend: Frontend<Expr> = {
       if (it.tag === "field") {
         if (isGivenHead(it.head)) givens.push({ name: it.name, type: it.type, dflt: it.value ?? null })
         else if (!isLetHead(it.head)) hasExports = true
+      } else if (it.tag === "export") {
+        hasExports = true
       }
     }
     return { items, givens, hasExports }

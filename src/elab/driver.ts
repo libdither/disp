@@ -15,6 +15,7 @@ import { dispFrontend } from "../frontend/disp.js"
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
+import { registerField, registerVariant } from "./fields.js"
 import { sugarTree } from "./vocab.js"
 import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
@@ -242,9 +243,45 @@ export type ParseProgramOptions = {
   resolveFrontend?: FrontendResolver
 }
 
+// Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` subexpressions
+// inside an `export` call AST, so native `enum_for`/`enum_adt` calls get full dot-dispatch
+// and `match`-binder type propagation without duplicating type names as strings.
+function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
+  const out = new Map<string, Expr[]>()
+  const readConsList = (e: Expr): Expr[] | null => {
+    const xs: Expr[] = []
+    let cur = e
+    while (cur.tag === "app" && cur.f.tag === "app" && cur.f.f.tag === "leaf") {
+      xs.push(cur.f.x)
+      cur = cur.x
+    }
+    return cur.tag === "leaf" ? xs : null
+  }
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return
+    if (Array.isArray(node)) { for (const x of node) visit(x); return }
+    const e = node as Expr
+    if (
+      e.tag === "app" && e.f.tag === "app"
+      && e.f.f.tag === "var" && e.f.f.name === "variant"
+      && e.f.x.tag === "str"
+    ) {
+      const elems = readConsList(e.x)
+      if (elems && elems.every(el => el.tag !== "str")) out.set(e.f.x.value, elems)
+    }
+    for (const v of Object.values(node)) if (v && typeof v === "object") visit(v)
+  }
+  visit(root)
+  return out
+}
+
 // The disp definitions a backend may answer for natively: tree_eq (lib/prelude.disp)
-// and m_advance (lib/machine.disp). Registered by name at their definition site.
-const NATIVE_NAMES = new Set(["tree_eq", "m_advance"])
+// and Machine.advance / m_advance (lib/core/machine.disp). Mapped to backend hook names.
+const NATIVE_ALIASES: Record<string, string> = {
+  tree_eq: "tree_eq",
+  m_advance: "m_advance",
+  "Machine.advance": "m_advance",
+}
 
 /// A world's check may answer a rejection with its own report, a list of (name, reason) pairs
 /// naming checked entries: show each reason. Null when the answer is not one.
@@ -717,7 +754,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // a record value is `open`-able and projects at compile time.
     const record = (body != null ? curFrontend.resolveRecord?.(body, makeEnv()) : undefined) ?? recordFieldsFromTree(tree, lookupEntry)
     const params = body != null ? curFrontend.extractParams?.(body, typeExpr ?? null) : undefined
-    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldTypeExprs: record?.fieldTypeExprs, params, guard })
+    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldTypeExprs: record?.fieldTypeExprs, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
   }
 
   function compileBinding(
@@ -1015,7 +1052,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         }
         // Register a standard native's canonical tree id with the runtime fast-path on
         // first definition (also when bound privately via `let`).
-        if (NATIVE_NAMES.has(it.name) && r.pushDef && r.tree != null) elab.cs.recognizeNative?.(it.name, r.tree)
+        if (NATIVE_ALIASES[it.name] && r.pushDef && r.tree != null) elab.cs.recognizeNative?.(NATIVE_ALIASES[it.name], r.tree)
         // The declaration protocol's vocabulary, registered per MODULE (state.ts):
         // a session can hold several kernels, so each one's definition is pristine
         // and only a ROOT-file binding of these names counts as a shadow.
@@ -1154,6 +1191,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             if (!collide(outer)) throw new Error(`open: '${name}' is guarded; rebind it explicitly through its guard`)
             continue
           }
+          const fieldMethod = record.fieldMethods?.[i]
+          if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
+          const fieldVariant = record.fieldVariants?.[i]
+          if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes)
           define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard, cert: inCert, params: inParams })
           if (isExport) {
             // Barrel re-export: guard and cert ride along, so an owned/licensed
@@ -1162,6 +1203,55 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           }
         }
         recordItem("open")
+        return
+      }
+      case "export": {
+        const record = curFrontend.resolveRecord?.(it.expr, makeEnv(sinks))
+          ?? recordFieldsFromTree(compileExpr(it.expr, sinks), lookupEntry)
+        if (!record || record.fields.length === 0)
+          throw new Error("export: expression did not evaluate to a non-empty declaration bundle or record")
+        // Optional AST hint extraction: if a native bundle call like `enum_for("Machine", Machine, [variant("Run", [Pair(Tree, Tree), List(MFrame)])])`
+        // passed real type trees (so runtime Variant metadata has null descriptors), recover the field type Exprs from the call AST for dot-dispatch.
+        const variantAstHints = extractVariantAstHints(it.expr as Expr)
+        const tree = record.fieldTrees ? undefined : compileExpr(it.expr, sinks)
+        const n = record.fields.length
+        for (let i = 0; i < n; i++) {
+          const fieldTree = record.fieldTrees ? record.fieldTrees[i] : elab.cs.apply(tree!, accTree(record.fields[i]), B())
+          const name = record.fields[i]
+          const fieldType = raw ? null : (record.fieldTypes?.[i] ?? null)
+          let fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
+          const fieldMethod = record.fieldMethods?.[i]
+          if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
+          const fieldVariant = record.fieldVariants?.[i]
+          if (fieldVariant) {
+            const hinted = variantAstHints.get(fieldVariant.tag)
+            const fieldTypes = fieldVariant.fieldTypes.map((ft, k) => ft ?? hinted?.[k] ?? null)
+            registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldTypes)
+            if (fieldTypeExpr == null) {
+              const retTy: Expr = { tag: "var", name: fieldVariant.enumType }
+              fieldTypeExpr = fieldTypes.length === 0
+                ? retTy
+                : { tag: "binder", fat: false, params: fieldTypes.map((ft, k) => ({ name: `_${k}`, type: ft })), body: retTy }
+            }
+          }
+          const existing = stack[stack.length - 1].get(name)
+          if (existing?.tree && !elab.cs.equal!(existing.tree, fieldTree)) {
+            throw new Error(`export: duplicate exported field '${name}' with different value`)
+          }
+          define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr ?? existing?.typeExpr ?? null })
+          const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
+          const decl: Decl = { kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: null, cert: null }
+          if (idx >= 0) {
+            const prev = target[idx] as Extract<Decl, { kind: "Def" }>
+            if (!elab.cs.equal!(prev.tree, fieldTree)) throw new Error(`duplicate exported field '${name}'`)
+            target[idx] = { ...decl, type: decl.type ?? prev.type, typeExpr: decl.typeExpr ?? prev.typeExpr }
+          } else {
+            target.push(decl)
+          }
+          if (NATIVE_ALIASES[name]) elab.cs.recognizeNative?.(NATIVE_ALIASES[name], fieldTree)
+          if (!ctx.isRoot && VOCAB_NAMES.has(name)) registerVocab(elab.cs, name, fieldTree)
+          recordItem("field", name, undefined, { line: it.line, endLine: it.endLine, tree: fieldTree })
+        }
         return
       }
     }
