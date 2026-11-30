@@ -539,9 +539,11 @@ theorem reaches_of_evalsTo (f x a : Tree) (cs : List Frame) (r : Tree)
 -- 2. Cut Combinator `asComb` Concrete Runtime Identity
 -- ================================================================
 
-def combI : Tree := Tree.fork (Tree.stem (Tree.stem Tree.leaf)) Tree.leaf
+-- Exact trees compiled by Disp for `{x} => x`, `{p} => p.snd`, `as_apply := {x, p} => p.snd(x)`, `as(T, f)`
+-- (bit-for-bit pinned against the live Disp compiler in `test/soundness-pin.test.ts`):
+def combI : Tree := Tree.fork (Tree.fork Tree.leaf Tree.leaf) Tree.leaf
 def combPairSnd : Tree :=
-  Tree.fork (Tree.fork Tree.leaf (Tree.fork Tree.leaf Tree.leaf)) (Tree.fork Tree.leaf combI)
+  Tree.fork (Tree.fork Tree.leaf combI) (Tree.fork Tree.leaf combI)
 def asApply : Tree :=
   Tree.fork (Tree.stem (Tree.fork Tree.leaf (Tree.stem (Tree.stem combPairSnd)))) (Tree.stem Tree.leaf)
 def asComb (T f : Tree) : Tree :=
@@ -570,19 +572,23 @@ theorem asComb_evals_iff (T f x v : Tree) :
       Machine.run (Tree.fork Tree.leaf combI) T [Frame.to f, Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)] := rfl
   have hstep6 : mStep (Machine.run (Tree.fork Tree.leaf combI) T [Frame.to f, Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)]) =
       Machine.run combI f [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)] := rfl
-  have hstep7 : mStep (Machine.run combI f [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)]) =
-      Machine.run (Tree.stem Tree.leaf) f [Frame.s Tree.leaf f, Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)] := rfl
-  have hstep8 : mSettle (Machine.run (Tree.stem Tree.leaf) f [Frame.s Tree.leaf f, Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)]) =
-      mSettle (mDeliver f [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T f)]) := by
-    rw [mSettle_stem]
-    rfl
   rw [reaches_iff_step, hstep1, reaches_iff_step, hstep2, ← reaches_of_settle, hstep3,
       reaches_iff_step, hstep4, reaches_iff_step, hstep5, reaches_iff_step, hstep6,
-      reaches_iff_step, hstep7, ← reaches_of_settle, hstep8, reaches_of_settle]
+      reaches_iff_step]
   cases f with
-  | leaf => simp [mDeliver]
-  | stem c => simp [mDeliver]
+  | leaf =>
+    simp [combI, mStep, mSettle_fork, mRule, mDeliver]
+  | stem c =>
+    have hs : mStep (Machine.run combI (Tree.stem c) [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T (Tree.stem c))]) =
+        Machine.run Tree.leaf c [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T (Tree.stem c))] := rfl
+    rw [hs, ← reaches_of_settle, mSettle_leaf, reaches_of_settle]
+    simp [mDeliver]
   | fork a b =>
+    have hs : mStep (Machine.run combI (Tree.fork a b) [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T (Tree.fork a b))]) =
+        Machine.run Tree.leaf a [Frame.to b, Frame.s (Tree.fork Tree.leaf x) (Tree.fork T (Tree.fork a b))] := rfl
+    rw [hs, ← reaches_of_settle, mSettle_leaf]
+    change Reaches (mSettle (Machine.run (Tree.stem a) b [Frame.s (Tree.fork Tree.leaf x) (Tree.fork T (Tree.fork a b))])) v ↔ _
+    rw [mSettle_stem, reaches_of_settle]
     cases a with
     | leaf =>
       simp only [mDeliver]
@@ -1061,6 +1067,119 @@ theorem covers_list (A : Tree → Prop) :
     cases hob with
     | inl h => subst h; exact hhd
     | inr h => subst h; exact htl
+
+-- ================================================================
+-- 5b. Verified Covering Certificate Checker (`derive_cases` soundness)
+-- ================================================================
+
+def rootBranch : CaseBranch := { shape := Pat.hole 0, obligs := [] }
+
+theorem rootBranch_sat (t : Tree) : BranchSat rootBranch t := by
+  refine ⟨fun _ => t, rfl, ?_⟩
+  intro ob hob; simp [rootBranch] at hob
+
+inductive CoverCert (P : Tree → Prop) : CaseBranch → Type where
+  | keep (br : CaseBranch) : CoverCert P br
+  | prune (br : CaseBranch) (himp : ∀ t, BranchSat br t → ¬ P t) : CoverCert P br
+  | refine (br : CaseBranch) (Q : Tree → Prop) (h : Nat)
+      (himp : ∀ σ, P (instPat σ br.shape) → (∀ ob ∈ br.obligs, ob.1 (σ ob.2)) → Q (σ h))
+      (sub : CoverCert P { shape := br.shape, obligs := (Q, h) :: br.obligs }) :
+      CoverCert P br
+  | split (br : CaseBranch) (u u_s u_l u_r : Nat)
+      (hfresh_s : patOccurs u_s br.shape = false ∧ ∀ ob ∈ br.obligs, ob.2 ≠ u_s)
+      (hfresh_l : patOccurs u_l br.shape = false ∧ ∀ ob ∈ br.obligs, ob.2 ≠ u_l)
+      (hfresh_r : patOccurs u_r br.shape = false ∧ ∀ ob ∈ br.obligs, ob.2 ≠ u_r)
+      (hne_lr : u_l ≠ u_r)
+      (cl : CoverCert P { shape := substPat u Pat.leaf br.shape, obligs := br.obligs })
+      (cs : CoverCert P { shape := substPat u (Pat.stem (Pat.hole u_s)) br.shape, obligs := br.obligs })
+      (cf : CoverCert P { shape := substPat u (Pat.fork (Pat.hole u_l) (Pat.hole u_r)) br.shape, obligs := br.obligs }) :
+      CoverCert P br
+
+def coverCertLeaves {P : Tree → Prop} : {br : CaseBranch} → CoverCert P br → List CaseBranch
+  | _, CoverCert.keep br => [br]
+  | _, CoverCert.prune _ _ => []
+  | _, CoverCert.refine _ _ _ _ sub => coverCertLeaves sub
+  | _, CoverCert.split _ _ _ _ _ _ _ _ _ cl cs cf =>
+      coverCertLeaves cl ++ coverCertLeaves cs ++ coverCertLeaves cf
+
+theorem coverCert_sound {P : Tree → Prop} :
+    ∀ {br : CaseBranch} (cert : CoverCert P br) (t : Tree),
+      P t → BranchSat br t → ∃ b ∈ coverCertLeaves cert, BranchSat b t := by
+  intro br cert
+  induction cert with
+  | keep br =>
+    intro t _ hsat
+    exact ⟨br, by simp [coverCertLeaves], hsat⟩
+  | prune br himp =>
+    intro t hP hsat
+    exact absurd hP (himp t hsat)
+  | refine br Q h himp sub ih =>
+    intro t hP hsat
+    obtain ⟨σ, hsh, hobs⟩ := hsat
+    have hQ : Q (σ h) := himp σ (by rw [hsh]; exact hP) hobs
+    have hsat' : BranchSat { shape := br.shape, obligs := (Q, h) :: br.obligs } t := by
+      refine ⟨σ, hsh, ?_⟩
+      intro ob hob
+      simp only [List.mem_cons] at hob
+      cases hob with
+      | inl heq => subst heq; exact hQ
+      | inr hmem => exact hobs ob hmem
+    exact ih t hP hsat'
+  | split br u u_s u_l u_r hfs hfl hfr hne cl cs cf ihl ihs ihf =>
+    intro t hP hsat
+    obtain ⟨br', hmem, hsat'⟩ := split_branch_covers u u_s u_l u_r br t hfs hfl hfr hne hsat
+    simp only [splitBranch, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl
+    · obtain ⟨b, hb, hsb⟩ := ihl t hP hsat'
+      exact ⟨b, by simp [coverCertLeaves, hb], hsb⟩
+    · obtain ⟨b, hb, hsb⟩ := ihs t hP hsat'
+      exact ⟨b, by simp [coverCertLeaves, hb], hsb⟩
+    · obtain ⟨b, hb, hsb⟩ := ihf t hP hsat'
+      exact ⟨b, by simp [coverCertLeaves, hb], hsb⟩
+
+theorem coverCert_root_covers {P : Tree → Prop} (cert : CoverCert P rootBranch) :
+    Covers P (coverCertLeaves cert) := by
+  intro t hP
+  exact coverCert_sound cert t hP (rootBranch_sat t)
+
+-- Concrete covering certificates for `IsUnit`, `IsBool`, `IsNat`, `IsList A`
+def unitCoverCert : CoverCert IsUnit rootBranch :=
+  CoverCert.split rootBranch 0 1 2 3
+    ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ (by decide)
+    (CoverCert.keep _)
+    (CoverCert.prune _ fun t ⟨σ, hsh, _⟩ hU => by
+      simp [substPat, rootBranch, instPat] at hsh
+      rw [← hsh] at hU; cases hU)
+    (CoverCert.prune _ fun t ⟨σ, hsh, _⟩ hU => by
+      simp [substPat, rootBranch, instPat] at hsh
+      rw [← hsh] at hU; cases hU)
+
+def natCoverCert : CoverCert IsNat rootBranch :=
+  CoverCert.split rootBranch 0 1 2 3
+    ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ (by decide)
+    (CoverCert.keep _)
+    (CoverCert.prune _ fun t ⟨σ, hsh, _⟩ hN => by
+      simp [substPat, rootBranch, instPat] at hsh
+      rw [← hsh] at hN; cases hN)
+    (CoverCert.split _ 2 4 5 6
+      ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ ⟨rfl, by simp [rootBranch]⟩ (by decide)
+      (CoverCert.refine _ IsNat 3
+        (fun σ hN _ => by
+          simp [substPat, rootBranch, instPat] at hN
+          cases hN with | succ hn => exact hn)
+        (CoverCert.keep _))
+      (CoverCert.prune _ fun t ⟨σ, hsh, _⟩ hN => by
+        simp [substPat, rootBranch, instPat] at hsh
+        rw [← hsh] at hN; cases hN)
+      (CoverCert.prune _ fun t ⟨σ, hsh, _⟩ hN => by
+        simp [substPat, rootBranch, instPat] at hsh
+        rw [← hsh] at hN; cases hN))
+
+theorem unitCoverCert_covers : Covers IsUnit (coverCertLeaves unitCoverCert) :=
+  coverCert_root_covers unitCoverCert
+
+theorem natCoverCert_covers : Covers IsNat (coverCertLeaves natCoverCert) :=
+  coverCert_root_covers natCoverCert
 
 -- ================================================================
 -- 6. Layered Evaluator (`Eval`), `runEv`, Fuel-Indexed `SoundEval` & Evaluator-Map Validity
@@ -2635,6 +2754,2405 @@ theorem check_implies_refute_sweep_none (fuel : Nat) (f : Tree) (A B : Ty) (cs :
     obtain ⟨hcA, hbad⟩ := hsound_ref c w ht
     exact absurd (hsem c hcA) hbad
 
+-- ================================================================
+-- 11. Full Wired Core Kernel: Dependent `CoreTy`, `withEq`/`v_teq`, `br.obligs`,
+--     `sigmaSym`, `pi_asm`, `asComb` Cut, `with_rec`, & Mutual Check/Assume Soundness
+-- ================================================================
+
+-- Symbolic subterm predicates matching `lib/kernel/engine/val.disp` (`is_subterm`, `strict_subterm`)
+def valSubterm (needle : Val) : Val → Bool
+  | Val.conc t    => match needle with | Val.conc nt => isSubterm nt t | _ => false
+  | Val.stemV c   => (needle == Val.stemV c) || valSubterm needle c
+  | Val.forkV l r => (needle == Val.forkV l r) || valSubterm needle l || valSubterm needle r
+  | Val.sym u     => needle == Val.sym u
+  | Val.call f x  => needle == Val.call f x
+
+def valStrictSubterm (needle : Val) : Val → Bool
+  | Val.conc t    => match needle with | Val.conc nt => strictSubterm nt t | _ => false
+  | Val.stemV c   => valSubterm needle c
+  | Val.forkV l r => valSubterm needle l || valSubterm needle r
+  | Val.sym _     => false
+  | Val.call _ _  => false
+
+theorem isSubterm_refl (t : Tree) : isSubterm t t = true := by
+  cases t <;> simp [isSubterm]
+
+theorem valSubterm_sound {ρ : Nat → Tree} {a b : Val} {ta tb : Tree}
+    (ha : Grounds ρ a ta) (hb : Grounds ρ b tb) (h : valSubterm a b = true) :
+    isSubterm ta tb = true := by
+  induction hb generalizing a ta with
+  | conc t =>
+    cases ha with
+    | conc nt => exact h
+    | _ => simp [valSubterm] at h
+  | stemV hc ih =>
+    simp only [valSubterm, Bool.or_eq_true, beq_iff_eq] at h
+    cases h with
+    | inl heq =>
+      subst heq
+      rw [grounds_det ha (Grounds.stemV hc)]
+      exact isSubterm_refl _
+    | inr hsub =>
+      simp only [isSubterm, Bool.or_eq_true]
+      exact Or.inr (ih ha hsub)
+  | forkV hl hr ihl ihr =>
+    simp only [valSubterm, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (heq | hlsub) | hrsub
+    · subst heq
+      rw [grounds_det ha (Grounds.forkV hl hr)]
+      exact isSubterm_refl _
+    · simp only [isSubterm, Bool.or_eq_true]
+      exact Or.inl (Or.inr (ihl ha hlsub))
+    · simp only [isSubterm, Bool.or_eq_true]
+      exact Or.inr (ihr ha hrsub)
+  | sym u =>
+    simp only [valSubterm, beq_iff_eq] at h
+    subst h
+    rw [grounds_det ha (Grounds.sym u)]
+    exact isSubterm_refl _
+  | call hf hx he =>
+    simp only [valSubterm, beq_iff_eq] at h
+    subst h
+    rw [grounds_det ha (Grounds.call hf hx he)]
+    exact isSubterm_refl _
+
+theorem valStrictSubterm_sound {ρ : Nat → Tree} {a b : Val} {ta tb : Tree}
+    (ha : Grounds ρ a ta) (hb : Grounds ρ b tb) (h : valStrictSubterm a b = true) :
+    StrictSubRel ta tb := by
+  cases hb with
+  | conc t =>
+    cases ha with
+    | conc nt => exact h
+    | _ => simp [valStrictSubterm] at h
+  | stemV hc =>
+    exact valSubterm_sound ha hc h
+  | forkV hl hr =>
+    simp only [valStrictSubterm, Bool.or_eq_true] at h
+    simp only [StrictSubRel, strictSubterm, Bool.or_eq_true]
+    cases h with
+    | inl h1 => exact Or.inl (valSubterm_sound ha hl h1)
+    | inr h2 => exact Or.inr (valSubterm_sound ha hr h2)
+  | sym _ => simp [valStrictSubterm] at h
+  | call _ _ _ => simp [valStrictSubterm] at h
+
+def valNoCall : Val → Bool
+  | Val.conc _    => true
+  | Val.stemV c   => valNoCall c
+  | Val.forkV l r => valNoCall l && valNoCall r
+  | Val.sym _     => true
+  | Val.call _ _  => false
+
+theorem valNoCall_grounds (ρ : Nat → Tree) (v : Val) (h : valNoCall v = true) :
+    ∃ t, Grounds ρ v t := by
+  induction v with
+  | conc x => exact ⟨x, Grounds.conc x⟩
+  | stemV c ih =>
+    obtain ⟨tc, hc⟩ := ih h
+    exact ⟨Tree.stem tc, Grounds.stemV hc⟩
+  | forkV l r ihl ihr =>
+    simp only [valNoCall, Bool.and_eq_true] at h
+    obtain ⟨tl, hl⟩ := ihl h.1
+    obtain ⟨tr, hr⟩ := ihr h.2
+    exact ⟨Tree.fork tl tr, Grounds.forkV hl hr⟩
+  | sym u => exact ⟨ρ u, Grounds.sym u⟩
+  | call _ _ => simp [valNoCall] at h
+
+-- Concrete `tree_eq` combinator specification (parameterizes `coreRunEv` without custom axioms)
+def TeqSpec (teqComb : Tree) (teqPartial : Tree → Tree) : Prop :=
+  ∀ a, EvalsTo teqComb a (teqPartial a) ∧
+       ∀ b, EvalsTo (teqPartial a) b (if treeEq a b then tTrue else tFalse)
+
+-- Core dependent type language (strictly positive: `Val` does not depend on `CoreTy`)
+inductive CoreTy : Type where
+  | anyT       : CoreTy
+  | emptyT     : CoreTy
+  | treeT      : CoreTy
+  | dataT      : (Tree → Prop) → List CaseBranch → CoreTy
+  | refineT    : CoreTy → (Tree → Prop) → CoreTy
+  | theT       : CoreTy → Val → CoreTy
+  | eqT        : Val → Val → CoreTy
+  | sigmaT     : CoreTy → (Val → CoreTy) → CoreTy
+  | piT        : CoreTy → (Val → CoreTy) → CoreTy
+  | partialPiT : CoreTy → (Val → CoreTy) → CoreTy
+
+def CoreSemInhab (ρ : Nat → Tree) : Tree → CoreTy → Prop
+  | _, CoreTy.anyT           => True
+  | _, CoreTy.emptyT         => False
+  | _, CoreTy.treeT          => True
+  | v, CoreTy.dataT P _      => P v
+  | v, CoreTy.refineT A P    => CoreSemInhab ρ v A ∧ P v
+  | v, CoreTy.theT A tgt     => CoreSemInhab ρ v A ∧ Grounds ρ tgt v
+  | v, CoreTy.eqT a b        => v = Tree.leaf ∧ ∃ t, Grounds ρ a t ∧ Grounds ρ b t
+  | p, CoreTy.sigmaT A B     => ∃ a b, p = Tree.fork a b ∧ CoreSemInhab ρ a A ∧ CoreSemInhab ρ b (B (Val.conc a))
+  | f, CoreTy.piT A B        => ∀ x, CoreSemInhab ρ x A → ∃ y, EvalsTo f x y ∧ CoreSemInhab ρ y (B (Val.conc x))
+  | f, CoreTy.partialPiT A B => ∀ x y, CoreSemInhab ρ x A → EvalsTo f x y → CoreSemInhab ρ y (B (Val.conc x))
+
+def CoreRefuted (ρ : Nat → Tree) (v : Tree) (T : CoreTy) : Prop := ¬ CoreSemInhab ρ v T
+
+def CoreTyFamCoherent (B : Val → CoreTy) : Prop :=
+  ∀ ρ v a y, Grounds ρ v a → (CoreSemInhab ρ y (B v) ↔ CoreSemInhab ρ y (B (Val.conc a)))
+
+def CoreTyWf : CoreTy → Prop
+  | CoreTy.anyT           => True
+  | CoreTy.emptyT         => True
+  | CoreTy.treeT          => True
+  | CoreTy.dataT P cs     => Covers P cs
+  | CoreTy.refineT A _    => CoreTyWf A
+  | CoreTy.theT A _       => CoreTyWf A
+  | CoreTy.eqT a _        => valNoCall a = true
+  | CoreTy.sigmaT A B     => CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+  | CoreTy.piT A B        => CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+  | CoreTy.partialPiT A B => CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+
+def coreTyLt (n : Nat) : CoreTy → Prop
+  | CoreTy.anyT           => True
+  | CoreTy.emptyT         => True
+  | CoreTy.treeT          => True
+  | CoreTy.dataT _ _      => True
+  | CoreTy.refineT A _    => coreTyLt n A
+  | CoreTy.theT A tgt     => coreTyLt n A ∧ valLt n tgt
+  | CoreTy.eqT a b        => valLt n a ∧ valLt n b
+  | CoreTy.sigmaT A B     => coreTyLt n A ∧ ∀ m v, n ≤ m → valLt m v → coreTyLt m (B v)
+  | CoreTy.piT A B        => coreTyLt n A ∧ ∀ m v, n ≤ m → valLt m v → coreTyLt m (B v)
+  | CoreTy.partialPiT A B => coreTyLt n A ∧ ∀ m v, n ≤ m → valLt m v → coreTyLt m (B v)
+
+theorem coreTyLt_mono {m n : Nat} {T : CoreTy} (h : m ≤ n) (ht : coreTyLt m T) : coreTyLt n T := by
+  induction T with
+  | anyT | emptyT | treeT | dataT _ _ => trivial
+  | refineT _ _ ih => exact ih ht
+  | theT _ _ ih => exact ⟨ih ht.1, valLt_mono h ht.2⟩
+  | eqT _ _ => exact ⟨valLt_mono h ht.1, valLt_mono h ht.2⟩
+  | sigmaT _ _ ihA _ => exact ⟨ihA ht.1, fun k v hk hv => ht.2 k v (Nat.le_trans h hk) hv⟩
+  | piT _ _ ihA _ => exact ⟨ihA ht.1, fun k v hk hv => ht.2 k v (Nat.le_trans h hk) hv⟩
+  | partialPiT _ _ ihA _ => exact ⟨ihA ht.1, fun k v hk hv => ht.2 k v (Nat.le_trans h hk) hv⟩
+
+theorem coreSemInhab_agree_below {ρ1 ρ2 : Nat → Tree} {n : Nat} {T : CoreTy}
+    (hag : ∀ i, i < n → ρ1 i = ρ2 i) (hlt : coreTyLt n T) :
+    ∀ v, CoreSemInhab ρ1 v T ↔ CoreSemInhab ρ2 v T := by
+  induction T with
+  | anyT | emptyT | treeT | dataT _ _ => intro _; exact Iff.rfl
+  | refineT A P ih =>
+    intro v; simp only [CoreSemInhab]
+    exact and_congr (ih hlt v) Iff.rfl
+  | theT A tgt ih =>
+    intro v; simp only [CoreSemInhab]
+    refine and_congr (ih hlt.1 v) ⟨grounds_agree_below hag hlt.2, grounds_agree_below (fun i hi => (hag i hi).symm) hlt.2⟩
+  | eqT a b =>
+    intro v; simp only [CoreSemInhab]
+    refine and_congr Iff.rfl ⟨fun ⟨t, ha, hb⟩ => ⟨t, grounds_agree_below hag hlt.1 ha, grounds_agree_below hag hlt.2 hb⟩,
+      fun ⟨t, ha, hb⟩ => ⟨t, grounds_agree_below (fun i hi => (hag i hi).symm) hlt.1 ha, grounds_agree_below (fun i hi => (hag i hi).symm) hlt.2 hb⟩⟩
+  | sigmaT A B ihA ihB =>
+    intro p; simp only [CoreSemInhab]
+    constructor
+    · intro ⟨a, b, hp, hA, hB⟩
+      exact ⟨a, b, hp, (ihA hlt.1 a).mp hA, (ihB (Val.conc a) (hlt.2 n (Val.conc a) (Nat.le_refl _) trivial) b).mp hB⟩
+    · intro ⟨a, b, hp, hA, hB⟩
+      exact ⟨a, b, hp, (ihA hlt.1 a).mpr hA, (ihB (Val.conc a) (hlt.2 n (Val.conc a) (Nat.le_refl _) trivial) b).mpr hB⟩
+  | piT A B ihA ihB =>
+    intro f; simp only [CoreSemInhab]
+    constructor
+    · intro hf x hx
+      obtain ⟨y, hev, hB⟩ := hf x ((ihA hlt.1 x).mpr hx)
+      exact ⟨y, hev, (ihB (Val.conc x) (hlt.2 n (Val.conc x) (Nat.le_refl _) trivial) y).mp hB⟩
+    · intro hf x hx
+      obtain ⟨y, hev, hB⟩ := hf x ((ihA hlt.1 x).mp hx)
+      exact ⟨y, hev, (ihB (Val.conc x) (hlt.2 n (Val.conc x) (Nat.le_refl _) trivial) y).mpr hB⟩
+  | partialPiT A B ihA ihB =>
+    intro f; simp only [CoreSemInhab]
+    constructor
+    · intro hf x y hx hev
+      exact (ihB (Val.conc x) (hlt.2 n (Val.conc x) (Nat.le_refl _) trivial) y).mp (hf x y ((ihA hlt.1 x).mpr hx) hev)
+    · intro hf x y hx hev
+      exact (ihB (Val.conc x) (hlt.2 n (Val.conc x) (Nat.le_refl _) trivial) y).mpr (hf x y ((ihA hlt.1 x).mp hx) hev)
+
+-- Full wired evaluator layers (`CoreLayer`), all actively dispatched in `coreRunEv` / `coreCheckTy`
+inductive CoreLayer : Type where
+  | subst    (u : Nat) (val : Val)
+  | eqAssm   (a b : Val)
+  | fact     (f x ans : Val)
+  | predAssm (P : Tree → Prop) (u : Nat)
+  | absurd   : CoreLayer
+  | treeSym  (u : Nat)
+  | dataSym  (P : Tree → Prop) (cs : List CaseBranch) (u : Nat)
+  | sigmaSym (u : Nat) (A : CoreTy) (B : Val → CoreTy)
+  | abstract (u : Nat)
+  | quotSym  (norm : Tree) (u : Nat)
+  | fnAssm   (g : Nat) (A : CoreTy) (B : Val → CoreTy)
+  | cutAs    (f : Tree) (A : CoreTy) (B : Val → CoreTy)
+  | recGuard (subj : Tree) (orig : Val) (A : CoreTy) (B : Val → CoreTy)
+
+abbrev CoreEval := List CoreLayer
+
+def coreLayerLt (n : Nat) : CoreLayer → Prop
+  | CoreLayer.subst u val       => u < n ∧ valLt n val
+  | CoreLayer.eqAssm a b        => valLt n a ∧ valLt n b
+  | CoreLayer.fact f x ans      => valLt n f ∧ valLt n x ∧ valLt n ans
+  | CoreLayer.predAssm _ u      => u < n
+  | CoreLayer.absurd            => True
+  | CoreLayer.treeSym u         => u < n
+  | CoreLayer.dataSym _ _ u     => u < n
+  | CoreLayer.sigmaSym u A B    => u < n ∧ coreTyLt n A ∧ (∀ m v, n ≤ m → valLt m v → coreTyLt m (B v))
+  | CoreLayer.abstract u        => u < n
+  | CoreLayer.quotSym _ u       => u < n
+  | CoreLayer.fnAssm g A B      => g < n ∧ coreTyLt n A ∧ (∀ m v, n ≤ m → valLt m v → coreTyLt m (B v))
+  | CoreLayer.cutAs _ A B       => coreTyLt n A ∧ (∀ m v, n ≤ m → valLt m v → coreTyLt m (B v))
+  | CoreLayer.recGuard _ o A B  => valLt n o ∧ coreTyLt n A ∧ (∀ m v, n ≤ m → valLt m v → coreTyLt m (B v))
+
+def coreEvalLt (n : Nat) (E : CoreEval) : Prop := ∀ l ∈ E, coreLayerLt n l
+
+theorem coreLayerLt_mono {m n : Nat} {l : CoreLayer} (h : m ≤ n) (hl : coreLayerLt m l) : coreLayerLt n l := by
+  cases l with
+  | subst _ _ => exact ⟨Nat.lt_of_lt_of_le hl.1 h, valLt_mono h hl.2⟩
+  | eqAssm _ _ => exact ⟨valLt_mono h hl.1, valLt_mono h hl.2⟩
+  | fact _ _ _ => exact ⟨valLt_mono h hl.1, valLt_mono h hl.2.1, valLt_mono h hl.2.2⟩
+  | predAssm _ _ | treeSym _ | dataSym _ _ _ | abstract _ | quotSym _ _ => exact Nat.lt_of_lt_of_le hl h
+  | absurd => trivial
+  | sigmaSym _ _ _ => exact ⟨Nat.lt_of_lt_of_le hl.1 h, coreTyLt_mono h hl.2.1, fun k v hk hv => hl.2.2 k v (Nat.le_trans h hk) hv⟩
+  | fnAssm _ _ _ => exact ⟨Nat.lt_of_lt_of_le hl.1 h, coreTyLt_mono h hl.2.1, fun k v hk hv => hl.2.2 k v (Nat.le_trans h hk) hv⟩
+  | cutAs _ _ _ => exact ⟨coreTyLt_mono h hl.1, fun k v hk hv => hl.2 k v (Nat.le_trans h hk) hv⟩
+  | recGuard _ _ _ _ => exact ⟨valLt_mono h hl.1, coreTyLt_mono h hl.2.1, fun k v hk hv => hl.2.2 k v (Nat.le_trans h hk) hv⟩
+
+theorem coreEvalLt_mono {m n : Nat} {E : CoreEval} (h : m ≤ n) (hE : coreEvalLt m E) : coreEvalLt n E :=
+  fun l hl => coreLayerLt_mono h (hE l hl)
+
+def CoreLayerSat (ρ : Nat → Tree) : CoreLayer → Prop
+  | CoreLayer.subst u val       => Grounds ρ val (ρ u)
+  | CoreLayer.eqAssm a b        => ∃ t, Grounds ρ a t ∧ Grounds ρ b t
+  | CoreLayer.fact f x a        => ∃ tf tx ta, Grounds ρ f tf ∧ Grounds ρ x tx ∧ Grounds ρ a ta ∧ EvalsTo tf tx ta
+  | CoreLayer.predAssm P u      => P (ρ u)
+  | CoreLayer.absurd            => False
+  | CoreLayer.treeSym _         => True
+  | CoreLayer.dataSym P cs u    => P (ρ u) ∧ Covers P cs
+  | CoreLayer.sigmaSym u A B    => CoreSemInhab ρ (ρ u) (CoreTy.sigmaT A B) ∧ CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+  | CoreLayer.abstract _        => True
+  | CoreLayer.quotSym _ _       => True
+  | CoreLayer.fnAssm g A B      => CoreSemInhab ρ (ρ g) (CoreTy.piT A B) ∧ CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+  | CoreLayer.cutAs f A B       => CoreSemInhab ρ f (CoreTy.piT A B) ∧ CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+  | CoreLayer.recGuard f o A B  =>
+      (∃ tOrig, Grounds ρ o tOrig) ∧
+      (∀ tOrig, Grounds ρ o tOrig → ∀ x, StrictSubRel x tOrig → CoreSemInhab ρ x A →
+        ∃ y, EvalsTo f x y ∧ CoreSemInhab ρ y (B (Val.conc x))) ∧
+      CoreTyWf A ∧ (∀ v, CoreTyWf (B v)) ∧ CoreTyFamCoherent B
+
+def CoreEnvSat (ρ : Nat → Tree) (E : CoreEval) : Prop := ∀ l ∈ E, CoreLayerSat ρ l
+
+theorem coreEnvSat_cons {ρ : Nat → Tree} {l : CoreLayer} {E : CoreEval}
+    (hl : CoreLayerSat ρ l) (hE : CoreEnvSat ρ E) : CoreEnvSat ρ (l :: E) := by
+  intro x hx
+  simp only [List.mem_cons] at hx
+  cases hx with
+  | inl h => subst h; exact hl
+  | inr h => exact hE x h
+
+theorem coreEnvSat_agree_below {ρ1 ρ2 : Nat → Tree} {n : Nat} {E : CoreEval}
+    (hag : ∀ i, i < n → ρ1 i = ρ2 i) (hlt : coreEvalLt n E) (hsat : CoreEnvSat ρ1 E) :
+    CoreEnvSat ρ2 E := by
+  intro l hl
+  have hll := hlt l hl
+  have hls := hsat l hl
+  cases l with
+  | subst u val =>
+    simp only [CoreLayerSat] at hls ⊢
+    rw [← hag u hll.1]
+    exact grounds_agree_below hag hll.2 hls
+  | eqAssm a b =>
+    obtain ⟨t, ha, hb⟩ := hls
+    exact ⟨t, grounds_agree_below hag hll.1 ha, grounds_agree_below hag hll.2 hb⟩
+  | fact f x a =>
+    obtain ⟨tf, tx, ta, hf, hx, ha, he⟩ := hls
+    exact ⟨tf, tx, ta, grounds_agree_below hag hll.1 hf, grounds_agree_below hag hll.2.1 hx, grounds_agree_below hag hll.2.2 ha, he⟩
+  | predAssm P u =>
+    simp only [CoreLayerSat] at hls ⊢
+    rw [← hag u hll]; exact hls
+  | absurd => exact hls
+  | treeSym _ | abstract _ | quotSym _ _ => trivial
+  | dataSym P cs u =>
+    simp only [CoreLayerSat] at hls ⊢
+    rw [← hag u hll]; exact hls
+  | sigmaSym u A B =>
+    obtain ⟨hsem, hwfA, hwfB, hcoh⟩ := hls
+    refine ⟨?_, hwfA, hwfB, hcoh⟩
+    rw [← hag u hll.1]
+    exact (coreSemInhab_agree_below hag (T := CoreTy.sigmaT A B) ⟨hll.2.1, hll.2.2⟩ (ρ1 u)).mp hsem
+  | fnAssm g A B =>
+    obtain ⟨hsem, hwfA, hwfB, hcoh⟩ := hls
+    refine ⟨?_, hwfA, hwfB, hcoh⟩
+    rw [← hag g hll.1]
+    exact (coreSemInhab_agree_below hag (T := CoreTy.piT A B) ⟨hll.2.1, hll.2.2⟩ (ρ1 g)).mp hsem
+  | cutAs f A B =>
+    obtain ⟨hsem, hwfA, hwfB, hcoh⟩ := hls
+    exact ⟨(coreSemInhab_agree_below hag (T := CoreTy.piT A B) ⟨hll.1, hll.2⟩ f).mp hsem, hwfA, hwfB, hcoh⟩
+  | recGuard f o A B =>
+    obtain ⟨⟨tO, htO⟩, hrec, hwfA, hwfB, hcoh⟩ := hls
+    refine ⟨⟨tO, grounds_agree_below hag hll.1 htO⟩, fun tOrig ho x hsub hxA => ?_, hwfA, hwfB, hcoh⟩
+    have ho1 : Grounds ρ1 o tOrig := grounds_agree_below (fun i hi => (hag i hi).symm) hll.1 ho
+    have hxA1 : CoreSemInhab ρ1 x A := (coreSemInhab_agree_below hag hll.2.1 x).mpr hxA
+    obtain ⟨y, hev, hyB1⟩ := hrec tOrig ho1 x hsub hxA1
+    exact ⟨y, hev, (coreSemInhab_agree_below hag (hll.2.2 n (Val.conc x) (Nat.le_refl _) trivial) y).mp hyB1⟩
+
+-- Core environment operations: `coreResolve`, `coreEqClosure` (symmetric + transitive!), `coreHasAbsurd`, etc.
+def coreResolve : CoreEval → Val → Val
+  | [],                          v => v
+  | CoreLayer.subst u val :: E,  v => if v == Val.sym u then val else coreResolve E v
+  | _ :: E,                      v => coreResolve E v
+
+theorem coreResolve_grounds {ρ : Nat → Tree} {E : CoreEval} {v : Val} {tv : Tree}
+    (hE : CoreEnvSat ρ E) (hv : Grounds ρ v tv) : Grounds ρ (coreResolve E v) tv := by
+  induction E with
+  | nil => exact hv
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun x hx => hE x (List.mem_cons_of_mem l hx)
+    cases l with
+    | subst u val =>
+      simp only [coreResolve]
+      split
+      · rename_i heq
+        have hv_eq : v = Val.sym u := beq_iff_eq.mp heq
+        subst hv_eq
+        cases hv with
+        | sym _ => exact hE (CoreLayer.subst u val) (by simp)
+      · exact ih hrest
+    | _ => exact ih hrest
+
+theorem coreResolve_grounds_rev {ρ : Nat → Tree} {E : CoreEval} {v : Val} {tv : Tree}
+    (hE : CoreEnvSat ρ E) (hv : Grounds ρ (coreResolve E v) tv) : Grounds ρ v tv := by
+  induction E with
+  | nil => exact hv
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun x hx => hE x (List.mem_cons_of_mem l hx)
+    cases l with
+    | subst u val =>
+      simp only [coreResolve] at hv
+      split at hv
+      · rename_i heq
+        have hv_eq : v = Val.sym u := beq_iff_eq.mp heq
+        subst hv_eq
+        have hval : Grounds ρ val (ρ u) := hE (CoreLayer.subst u val) List.mem_cons_self
+        have htv : tv = ρ u := grounds_det hv hval
+        subst htv
+        exact Grounds.sym u
+      · exact ih hrest hv
+    | _ => exact ih hrest hv
+
+theorem coreResolve_lt {n : Nat} {E : CoreEval} {v : Val}
+    (hE : coreEvalLt n E) (hv : valLt n v) : valLt n (coreResolve E v) := by
+  induction E with
+  | nil => exact hv
+  | cons l rest ih =>
+    have hrest : coreEvalLt n rest := fun x hx => hE x (List.mem_cons_of_mem l hx)
+    cases l with
+    | subst u val =>
+      simp only [coreResolve]
+      split
+      · exact (hE (CoreLayer.subst u val) (by simp)).2
+      · exact ih hrest
+    | _ => exact ih hrest
+
+-- Symmetric + transitive equality closure over `CoreLayer.eqAssm` (models `with_eq` transitivity)
+def coreEqClosure : Nat → CoreEval → Val → Val → Bool
+  | 0,      _, a, b => a == b
+  | n + 1,  E, a, b =>
+      (a == b) ||
+      E.any fun l =>
+        match l with
+        | CoreLayer.eqAssm x y =>
+            ((a == x) && coreEqClosure n E y b) || ((a == y) && coreEqClosure n E x b)
+        | _ => false
+
+theorem coreEqClosure_sound {ρ : Nat → Tree} {E : CoreEval} :
+    ∀ n {a b : Val} {ta tb : Tree},
+      CoreEnvSat ρ E → Grounds ρ a ta → Grounds ρ b tb →
+      coreEqClosure n E a b = true → ta = tb := by
+  intro n
+  induction n with
+  | zero =>
+    intro a b ta tb _ ha hb h
+    simp only [coreEqClosure, beq_iff_eq] at h
+    subst h
+    exact grounds_det ha hb
+  | succ n ih =>
+    intro a b ta tb hE ha hb h
+    simp only [coreEqClosure, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+    cases h with
+    | inl heq =>
+      subst heq
+      exact grounds_det ha hb
+    | inr h2 =>
+      obtain ⟨l, hmem, hl⟩ := h2
+      cases l with
+      | eqAssm x y =>
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hl
+        obtain ⟨t, hx, hy⟩ := hE (CoreLayer.eqAssm x y) hmem
+        cases hl with
+        | inl h1 =>
+          obtain ⟨hax, hrest⟩ := h1
+          subst hax
+          have ht : ta = t := grounds_det ha hx
+          have htb : t = tb := ih hE hy hb hrest
+          exact ht.trans htb
+        | inr h1 =>
+          obtain ⟨hay, hrest⟩ := h1
+          subst hay
+          have ht : ta = t := grounds_det ha hy
+          have htb : t = tb := ih hE hx hb hrest
+          exact ht.trans htb
+      | _ => simp at hl
+
+theorem coreEqClosure_grounds_right {ρ : Nat → Tree} {E : CoreEval} :
+    ∀ n {a b : Val} {ta : Tree},
+      CoreEnvSat ρ E → Grounds ρ a ta →
+      coreEqClosure n E a b = true → Grounds ρ b ta := by
+  intro n
+  induction n with
+  | zero =>
+    intro a b ta _ ha h
+    simp only [coreEqClosure, beq_iff_eq] at h
+    subst h; exact ha
+  | succ n ih =>
+    intro a b ta hE ha h
+    simp only [coreEqClosure, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+    cases h with
+    | inl heq => subst heq; exact ha
+    | inr h2 =>
+      obtain ⟨l, hmem, hl⟩ := h2
+      cases l with
+      | eqAssm x y =>
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hl
+        obtain ⟨t, hx, hy⟩ := hE (CoreLayer.eqAssm x y) hmem
+        cases hl with
+        | inl h1 =>
+          obtain ⟨hax, hrest⟩ := h1
+          subst hax
+          have ht : ta = t := grounds_det ha hx; subst ht
+          exact ih hE hy hrest
+        | inr h1 =>
+          obtain ⟨hay, hrest⟩ := h1
+          subst hay
+          have ht : ta = t := grounds_det ha hy; subst ht
+          exact ih hE hx hrest
+      | _ => simp at hl
+
+def coreHasAbsurd : CoreEval → Bool
+  | []                     => false
+  | CoreLayer.absurd :: _  => true
+  | _ :: E                 => coreHasAbsurd E
+
+theorem coreHasAbsurd_false {ρ : Nat → Tree} {E : CoreEval} (hE : CoreEnvSat ρ E)
+    (h : coreHasAbsurd E = true) : False := by
+  induction E with
+  | nil => simp [coreHasAbsurd] at h
+  | cons l rest ih =>
+    cases l with
+    | absurd => exact hE CoreLayer.absurd List.mem_cons_self
+    | _ => exact ih (fun x hx => hE x (List.mem_cons_of_mem _ hx)) h
+
+def coreLookupFact : CoreEval → Val → Val → Option Val
+  | [],                         _, _ => none
+  | CoreLayer.fact cf cx a :: E, f, x => if (f == cf) && (x == cx) then some a else coreLookupFact E f x
+  | _ :: E,                     f, x => coreLookupFact E f x
+
+theorem coreLookupFact_sound {ρ : Nat → Tree} {E : CoreEval} {f x ans : Val} {tf tx : Tree}
+    (hE : CoreEnvSat ρ E) (hf : Grounds ρ f tf) (hx : Grounds ρ x tx)
+    (hl : coreLookupFact E f x = some ans) :
+    ∃ ta, Grounds ρ ans ta ∧ EvalsTo tf tx ta := by
+  induction E with
+  | nil => simp [coreLookupFact] at hl
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    cases l with
+    | fact cf cx a =>
+      simp only [coreLookupFact] at hl
+      split at hl
+      · rename_i heq
+        injection hl with hsome; subst hsome
+        simp only [Bool.and_eq_true, beq_iff_eq] at heq
+        obtain ⟨rfl, rfl⟩ := heq
+        obtain ⟨tf', tx', ta, hcf, hcx, ha, hev⟩ := hE (CoreLayer.fact f x a) List.mem_cons_self
+        rw [grounds_det hf hcf, grounds_det hx hcx]
+        exact ⟨ta, ha, hev⟩
+      · exact ih hrest hl
+    | _ => exact ih hrest hl
+
+theorem coreLookupFact_lt {n : Nat} {E : CoreEval} {f x ans : Val}
+    (hE : coreEvalLt n E) (hl : coreLookupFact E f x = some ans) : valLt n ans := by
+  induction E with
+  | nil => simp [coreLookupFact] at hl
+  | cons l rest ih =>
+    have hrest : coreEvalLt n rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    cases l with
+    | fact cf cx a =>
+      simp only [coreLookupFact] at hl
+      split at hl
+      · injection hl with hsome; subst hsome
+        exact (hE (CoreLayer.fact cf cx a) List.mem_cons_self).2.2
+      · exact ih hrest hl
+    | _ => exact ih hrest hl
+
+def coreHitsEqWall : CoreEval → Val → Bool
+  | [], _ => false
+  | CoreLayer.abstract w :: E, v => (v == Val.sym w) || coreHitsEqWall E v
+  | CoreLayer.quotSym _ w :: E, v => (v == Val.sym w) || coreHitsEqWall E v
+  | _ :: E, v => coreHitsEqWall E v
+
+def coreHitsAppWall : CoreEval → Nat → Bool
+  | [], _ => false
+  | CoreLayer.abstract w :: E, u => (w == u) || coreHitsAppWall E u
+  | _ :: E, u => coreHitsAppWall E u
+
+def coreHitsTriWall : CoreEval → Val → Nat → Bool
+  | [], _, _ => false
+  | CoreLayer.abstract w :: E, f, u => (w == u) || coreHitsTriWall E f u
+  | CoreLayer.quotSym norm w :: E, f, u => ((w == u) && !(f == Val.conc norm)) || coreHitsTriWall E f u
+  | _ :: E, f, u => coreHitsTriWall E f u
+
+inductive CoreSplitInfo : Type where
+  | none
+  | tree
+  | data (P : Tree → Prop) (cs : List CaseBranch)
+  | sigma (A : CoreTy) (B : Val → CoreTy)
+
+def coreLookupSplit : CoreEval → Nat → CoreSplitInfo
+  | [], _ => CoreSplitInfo.none
+  | CoreLayer.treeSym w :: E, u => if w == u then CoreSplitInfo.tree else coreLookupSplit E u
+  | CoreLayer.dataSym P cs w :: E, u => if w == u then CoreSplitInfo.data P cs else coreLookupSplit E u
+  | CoreLayer.sigmaSym w A B :: E, u => if w == u then CoreSplitInfo.sigma A B else coreLookupSplit E u
+  | _ :: E, u => coreLookupSplit E u
+
+theorem coreLookupSplit_data_sat {ρ : Nat → Tree} {E : CoreEval} {u : Nat} {P : Tree → Prop} {cs : List CaseBranch}
+    (hE : CoreEnvSat ρ E) (hs : coreLookupSplit E u = CoreSplitInfo.data P cs) :
+    P (ρ u) ∧ Covers P cs := by
+  induction E with
+  | nil => simp [coreLookupSplit] at hs
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    cases l with
+    | treeSym w =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · cases hs
+      · exact ih hrest hs
+    | sigmaSym w _ _ =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · cases hs
+      · exact ih hrest hs
+    | dataSym P' cs' w =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · rename_i heq; have hw : w = u := beq_iff_eq.mp heq; subst hw; cases hs
+        exact hE (CoreLayer.dataSym P cs w) List.mem_cons_self
+      · exact ih hrest hs
+    | _ => exact ih hrest hs
+
+theorem coreLookupSplit_sigma_sat {ρ : Nat → Tree} {n : Nat} {E : CoreEval} {u : Nat}
+    {A : CoreTy} {B : Val → CoreTy}
+    (hE : CoreEnvSat ρ E) (hElt : coreEvalLt n E)
+    (hs : coreLookupSplit E u = CoreSplitInfo.sigma A B) :
+    CoreLayerSat ρ (CoreLayer.sigmaSym u A B) ∧ coreLayerLt n (CoreLayer.sigmaSym u A B) := by
+  induction E with
+  | nil => simp [coreLookupSplit] at hs
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    have hrestLt : coreEvalLt n rest := fun z hz => hElt z (List.mem_cons_of_mem l hz)
+    cases l with
+    | treeSym w =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · cases hs
+      · exact ih hrest hrestLt hs
+    | dataSym _ _ w =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · cases hs
+      · exact ih hrest hrestLt hs
+    | sigmaSym w A' B' =>
+      simp only [coreLookupSplit] at hs
+      split at hs
+      · rename_i heq; have hw : w = u := beq_iff_eq.mp heq; subst hw; cases hs
+        exact ⟨hE (CoreLayer.sigmaSym w A B) List.mem_cons_self, hElt (CoreLayer.sigmaSym w A B) List.mem_cons_self⟩
+      · exact ih hrest hrestLt hs
+    | _ => exact ih hrest hrestLt hs
+
+def coreLookupFn : CoreEval → Nat → Option (CoreTy × (Val → CoreTy))
+  | [], _ => none
+  | CoreLayer.fnAssm g A B :: E, u => if g == u then some (A, B) else coreLookupFn E u
+  | _ :: E, u => coreLookupFn E u
+
+theorem coreLookupFn_sat {ρ : Nat → Tree} {n : Nat} {E : CoreEval} {u : Nat}
+    {A : CoreTy} {B : Val → CoreTy}
+    (hE : CoreEnvSat ρ E) (hElt : coreEvalLt n E)
+    (hl : coreLookupFn E u = some (A, B)) :
+    CoreLayerSat ρ (CoreLayer.fnAssm u A B) ∧ coreLayerLt n (CoreLayer.fnAssm u A B) := by
+  induction E with
+  | nil => simp [coreLookupFn] at hl
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    have hrestLt : coreEvalLt n rest := fun z hz => hElt z (List.mem_cons_of_mem l hz)
+    cases l with
+    | fnAssm g A' B' =>
+      simp only [coreLookupFn] at hl
+      split at hl
+      · rename_i heq; have hg : g = u := beq_iff_eq.mp heq; subst hg
+        cases hl
+        exact ⟨hE (CoreLayer.fnAssm g A B) List.mem_cons_self, hElt (CoreLayer.fnAssm g A B) List.mem_cons_self⟩
+      · exact ih hrest hrestLt hl
+    | _ => exact ih hrest hrestLt hl
+
+def coreLookupCut : CoreEval → Tree → Option (CoreTy × (Val → CoreTy))
+  | [], _ => none
+  | CoreLayer.cutAs f A B :: E, target => if f == target then some (A, B) else coreLookupCut E target
+  | _ :: E, target => coreLookupCut E target
+
+theorem coreLookupCut_sat {ρ : Nat → Tree} {n : Nat} {E : CoreEval} {target : Tree}
+    {A : CoreTy} {B : Val → CoreTy}
+    (hE : CoreEnvSat ρ E) (hElt : coreEvalLt n E)
+    (hl : coreLookupCut E target = some (A, B)) :
+    CoreLayerSat ρ (CoreLayer.cutAs target A B) ∧ coreLayerLt n (CoreLayer.cutAs target A B) := by
+  induction E with
+  | nil => simp [coreLookupCut] at hl
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    have hrestLt : coreEvalLt n rest := fun z hz => hElt z (List.mem_cons_of_mem l hz)
+    cases l with
+    | cutAs f A' B' =>
+      simp only [coreLookupCut] at hl
+      split at hl
+      · rename_i heq; have hf : f = target := beq_iff_eq.mp heq; subst hf
+        cases hl
+        exact ⟨hE (CoreLayer.cutAs f A B) List.mem_cons_self, hElt (CoreLayer.cutAs f A B) List.mem_cons_self⟩
+      · exact ih hrest hrestLt hl
+    | _ => exact ih hrest hrestLt hl
+
+def coreLookupRec : CoreEval → Tree → Option (Val × CoreTy × (Val → CoreTy))
+  | [], _ => none
+  | CoreLayer.recGuard f orig A B :: E, target => if f == target then some (orig, A, B) else coreLookupRec E target
+  | _ :: E, target => coreLookupRec E target
+
+theorem coreLookupRec_sat {ρ : Nat → Tree} {n : Nat} {E : CoreEval} {target : Tree}
+    {orig : Val} {A : CoreTy} {B : Val → CoreTy}
+    (hE : CoreEnvSat ρ E) (hElt : coreEvalLt n E)
+    (hl : coreLookupRec E target = some (orig, A, B)) :
+    CoreLayerSat ρ (CoreLayer.recGuard target orig A B) ∧ coreLayerLt n (CoreLayer.recGuard target orig A B) := by
+  induction E with
+  | nil => simp [coreLookupRec] at hl
+  | cons l rest ih =>
+    have hrest : CoreEnvSat ρ rest := fun z hz => hE z (List.mem_cons_of_mem l hz)
+    have hrestLt : coreEvalLt n rest := fun z hz => hElt z (List.mem_cons_of_mem l hz)
+    cases l with
+    | recGuard f o A' B' =>
+      simp only [coreLookupRec] at hl
+      split at hl
+      · rename_i heq; have hf : f = target := beq_iff_eq.mp heq; subst hf
+        cases hl
+        exact ⟨hE (CoreLayer.recGuard f orig A B) List.mem_cons_self, hElt (CoreLayer.recGuard f orig A B) List.mem_cons_self⟩
+      · exact ih hrest hrestLt hl
+    | _ => exact ih hrest hrestLt hl
+
+-- Install ALL sub-obligations `br.obligs` when `SplitInfo.data` splits a symbolic value!
+def installObligs (offset : Nat) : List ((Tree → Prop) × Nat) → CoreEval → CoreEval
+  | [],            E => E
+  | (Q, h) :: obs, E => CoreLayer.predAssm Q (offset + h) :: installObligs offset obs E
+
+theorem installObligs_lt {offset span : Nat} {obs : List ((Tree → Prop) × Nat)} {E : CoreEval}
+    (hobs : obligsMaxHole obs ≤ span) (hE : coreEvalLt (offset + span) E) :
+    coreEvalLt (offset + span) (installObligs offset obs E) := by
+  induction obs with
+  | nil => exact hE
+  | cons ob rest ih =>
+    cases ob with
+    | mk Q h =>
+      simp only [obligsMaxHole] at hobs
+      have h1 : h + 1 ≤ span := Nat.le_trans (Nat.le_max_left _ _) hobs
+      have h2 : obligsMaxHole rest ≤ span := Nat.le_trans (Nat.le_max_right _ _) hobs
+      intro l hl
+      simp only [installObligs, List.mem_cons] at hl
+      cases hl with
+      | inl heq => subst heq; simp only [coreLayerLt]; omega
+      | inr hmem => exact ih h2 l hmem
+
+theorem installObligs_sat {ρ' : Nat → Tree} {offset : Nat} {σ : Nat → Tree}
+    {obs : List ((Tree → Prop) × Nat)} {E : CoreEval}
+    (hσ : ∀ w, ρ' (offset + w) = σ w)
+    (hobs : ∀ ob ∈ obs, ob.1 (σ ob.2))
+    (hE : CoreEnvSat ρ' E) :
+    CoreEnvSat ρ' (installObligs offset obs E) := by
+  induction obs with
+  | nil => exact hE
+  | cons ob rest ih =>
+    cases ob with
+    | mk Q h =>
+      refine coreEnvSat_cons ?_ (ih (fun z hz => hobs z (List.mem_cons_of_mem _ hz)))
+      simp only [CoreLayerSat]
+      rw [hσ h]
+      exact hobs (Q, h) List.mem_cons_self
+
+-- Core `vDeliver` over `CoreEval`
+def coreDeliver (E : CoreEval) (v0 : Val) : List VFrame → VMachine
+  | []                    => VMachine.done v0
+  | VFrame.to arg :: rest => VMachine.run v0 arg rest
+  | VFrame.res fn :: rest => VMachine.run fn v0 rest
+  | VFrame.s b x  :: rest =>
+    let v := coreResolve E v0
+    if vKShaped v then coreDeliver E (vSnd v) rest
+    else if vKShaped b then VMachine.run v (vSnd b) rest
+    else VMachine.run b x (VFrame.res v :: rest)
+
+theorem coreDeliver_sound {ρ : Nat → Tree} {E : CoreEval} {v0 : Val} {tv : Tree}
+    {vs : List VFrame} {cs : List Frame}
+    (hE : CoreEnvSat ρ E) (hv : Grounds ρ v0 tv) (hs : GroundsStack ρ vs cs) :
+    ∃ mc, GroundsMachine ρ (coreDeliver E v0 vs) mc ∧
+      (∀ r, Reaches mc r → Reaches (mDeliver tv cs) r) := by
+  induction hs generalizing v0 tv with
+  | nil => exact ⟨Machine.done tv, GroundsMachine.done hv, fun _ h => by simpa [mDeliver] using h⟩
+  | cons hf hrest ih =>
+    cases hf with
+    | to ha => exact ⟨Machine.run tv _ _, GroundsMachine.run hv ha hrest, fun _ h => by simpa [mDeliver] using h⟩
+    | res hfn => exact ⟨Machine.run _ tv _, GroundsMachine.run hfn hv hrest, fun _ h => by simpa [mDeliver] using h⟩
+    | @s b x tb tx hb hx =>
+      simp only [coreDeliver]
+      have hv' : Grounds ρ (coreResolve E v0) tv := coreResolve_grounds hE hv
+      by_cases hkv : vKShaped (coreResolve E v0) = true
+      · simp only [hkv, ↓reduceIte]
+        obtain ⟨w, htv, hw⟩ := grounds_vKShaped_true hv' hkv
+        subst htv
+        obtain ⟨mc, hgm, himp⟩ := ih hw
+        exact ⟨mc, hgm, fun r hr => by simpa [mDeliver] using himp r hr⟩
+      · simp only [hkv, Bool.false_eq_true, ↓reduceIte]
+        by_cases hkb : vKShaped b = true
+        · simp only [hkb, ↓reduceIte]
+          obtain ⟨u, htb, hu⟩ := grounds_vKShaped_true hb hkb
+          subst htb
+          refine ⟨Machine.run tv u _, GroundsMachine.run hv' hu hrest, fun r hr => ?_⟩
+          cases tv with
+          | fork a w =>
+            cases a with
+            | leaf => simp only [mDeliver]; rw [reaches_iff_step] at hr; simpa [mStep, mSettle_fork, mRule] using hr
+            | _ => simpa [mDeliver] using hr
+          | _ => simpa [mDeliver] using hr
+        · simp only [hkb, Bool.false_eq_true, ↓reduceIte]
+          refine ⟨Machine.run tb tx (Frame.res tv :: _),
+                  GroundsMachine.run hb hx (GroundsStack.cons (GroundsFrame.res hv') hrest),
+                  fun r hr => ?_⟩
+          cases tv with
+          | fork a w =>
+            cases a with
+            | leaf => simp only [mDeliver]; exact reaches_res_k_discard tb tx w _ r hr
+            | _ =>
+              cases tb with
+              | fork ba u => cases ba with | leaf => simp only [mDeliver]; exact reaches_res_b_k u tx _ _ r hr | _ => simpa [mDeliver] using hr
+              | _ => simpa [mDeliver] using hr
+          | _ =>
+            cases tb with
+            | fork ba u => cases ba with | leaf => simp only [mDeliver]; exact reaches_res_b_k u tx _ _ r hr | _ => simpa [mDeliver] using hr
+            | _ => simpa [mDeliver] using hr
+
+theorem coreDeliver_lt {n : Nat} {E : CoreEval} {v0 : Val} {vs : List VFrame}
+    (hE : coreEvalLt n E) (hv : valLt n v0) (hs : stackLt n vs) :
+    machineLt n (coreDeliver E v0 vs) := by
+  induction vs generalizing v0 with
+  | nil => exact hv
+  | cons fr rest ih =>
+    have hf_lt : frameLt n fr := hs fr (by simp)
+    have hr_lt : stackLt n rest := fun z hz => hs z (List.mem_cons_of_mem fr hz)
+    cases fr with
+    | to arg => exact ⟨hv, hf_lt, hr_lt⟩
+    | res fn => exact ⟨hf_lt, hv, hr_lt⟩
+    | s b x =>
+      simp only [coreDeliver]
+      have hv' : valLt n (coreResolve E v0) := coreResolve_lt hE hv
+      by_cases hkv : vKShaped (coreResolve E v0) = true
+      · simp only [hkv, ↓reduceIte]
+        exact ih (valLt_vSnd hv') hr_lt
+      · simp only [hkv, Bool.false_eq_true, ↓reduceIte]
+        by_cases hkb : vKShaped b = true
+        · simp only [hkb, ↓reduceIte]
+          exact ⟨hv', valLt_vSnd hf_lt.1, hr_lt⟩
+        · simp only [hkb, Bool.false_eq_true, ↓reduceIte]
+          refine ⟨hf_lt.1, hf_lt.2, ?_⟩
+          intro z hz; simp only [List.mem_cons] at hz
+          cases hz with
+          | inl heq => subst heq; exact hv'
+          | inr hm => exact hr_lt z hm
+
+-- Check if a predicate `P` is already known on `v` in `E` (via `predAssm`, `dataSym`, or concrete proof)
+def coreAssumeTy : CoreTy → Nat → CoreEval → CoreEval
+  | CoreTy.anyT,           _, E => E
+  | CoreTy.emptyT,         _, E => CoreLayer.absurd :: E
+  | CoreTy.treeT,          u, E => CoreLayer.treeSym u :: E
+  | CoreTy.dataT P cs,     u, E => CoreLayer.dataSym P cs u :: E
+  | CoreTy.refineT A P,    u, E => CoreLayer.predAssm P u :: coreAssumeTy A u E
+  | CoreTy.theT A tgt,     u, E => CoreLayer.subst u tgt :: coreAssumeTy A u E
+  | CoreTy.eqT a b,        u, E => CoreLayer.eqAssm a b :: CoreLayer.subst u (Val.conc Tree.leaf) :: E
+  | CoreTy.sigmaT A B,     u, E => CoreLayer.sigmaSym u A B :: E
+  | CoreTy.piT A B,        u, E => CoreLayer.fnAssm u A B :: E
+  | CoreTy.partialPiT _ _, _, E => E
+
+theorem coreAssumeTy_lt {n : Nat} {T : CoreTy} {u : Nat} {E : CoreEval}
+    (hu : u < n) (hT : coreTyLt n T) (hE : coreEvalLt n E) :
+    coreEvalLt n (coreAssumeTy T u E) := by
+  induction T with
+  | anyT => exact hE
+  | emptyT =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; trivial | inr hm => exact hE l hm
+  | treeT | dataT _ _ =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; exact hu | inr hm => exact hE l hm
+  | refineT A P ih =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; exact hu | inr hm => exact ih hT l hm
+  | theT A tgt ih =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; exact ⟨hu, hT.2⟩ | inr hm => exact ih hT.1 l hm
+  | eqT a b =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    rcases hl with rfl | rfl | hm
+    · exact hT
+    · exact ⟨hu, trivial⟩
+    · exact hE l hm
+  | sigmaT A B _ _ =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; exact ⟨hu, hT.1, hT.2⟩ | inr hm => exact hE l hm
+  | piT A B _ _ =>
+    intro l hl; simp only [coreAssumeTy, List.mem_cons] at hl
+    cases hl with | inl h => subst h; exact ⟨hu, hT.1, hT.2⟩ | inr hm => exact hE l hm
+  | partialPiT _ _ _ _ => exact hE
+
+theorem coreAssumeTy_sound {ρ : Nat → Tree} {T : CoreTy} {u : Nat} {E : CoreEval}
+    (hwf : CoreTyWf T) (hsem : CoreSemInhab ρ (ρ u) T) (hE : CoreEnvSat ρ E) :
+    CoreEnvSat ρ (coreAssumeTy T u E) := by
+  induction T with
+  | anyT => exact hE
+  | emptyT => exact False.elim hsem
+  | treeT => exact coreEnvSat_cons trivial hE
+  | dataT P cs => exact coreEnvSat_cons ⟨hsem, hwf⟩ hE
+  | refineT A P ih => exact coreEnvSat_cons hsem.2 (ih hwf hsem.1)
+  | theT A tgt ih => exact coreEnvSat_cons hsem.2 (ih hwf hsem.1)
+  | eqT a b =>
+    refine coreEnvSat_cons hsem.2 (coreEnvSat_cons ?_ hE)
+    simp only [CoreLayerSat]
+    rw [hsem.1]
+    exact Grounds.conc Tree.leaf
+  | sigmaT A B _ _ => exact coreEnvSat_cons ⟨hsem, hwf.1, hwf.2.1, hwf.2.2⟩ hE
+  | piT A B _ _ => exact coreEnvSat_cons ⟨hsem, hwf.1, hwf.2.1, hwf.2.2⟩ hE
+  | partialPiT _ _ _ _ => exact hE
+
+-- Lookup if `predAssm P u` or `dataSym P _ u` is present in `E`
+-- (parameterized by an optional oracle `predChk : CoreEval → Val → (Tree → Prop) → Bool` with soundness proof!)
+def PredOracleSound (predChk : CoreEval → Val → (Tree → Prop) → Bool) : Prop :=
+  ∀ ρ E v tv P, CoreEnvSat ρ E → Grounds ρ v tv → predChk E v P = true → P tv
+
+def unpackAsComb : Tree → Option (Tree × Tree)
+  | Tree.fork (Tree.stem asA) (Tree.fork Tree.leaf (Tree.fork T fn)) =>
+      if asA == asApply then some (T, fn) else none
+  | _ => none
+
+theorem unpackAsComb_eq {t T fn : Tree} (h : unpackAsComb t = some (T, fn)) :
+    t = asComb T fn := by
+  cases t with
+  | fork l r =>
+    cases l with
+    | stem asA =>
+      cases r with
+      | fork rl rr =>
+        cases rl with
+        | leaf =>
+          cases rr with
+          | fork T0 fn0 =>
+            simp only [unpackAsComb] at h
+            split at h
+            · rename_i heq
+              have hasA : asA = asApply := beq_iff_eq.mp heq
+              injection h with hp; injection hp with hT hfn
+              subst hasA hT hfn; rfl
+            · simp at h
+          | _ => simp [unpackAsComb] at h
+        | _ => simp [unpackAsComb] at h
+      | _ => simp [unpackAsComb] at h
+    | _ => simp [unpackAsComb] at h
+  | _ => simp [unpackAsComb] at h
+
+-- Structurally recursive wired `coreRunEv` + `coreCheckTy` via `mkCoreEngines : Nat → CoreEngines`
+-- (100% structural recursion on `fuel : Nat` — no termination hints needed, mirrors identically in Rocq 9!)
+structure CoreEngines where
+  run : CoreEval → Nat → VMachine → (CoreEval → Nat → Val → Res) → Res
+  chk : CoreEval → Nat → Val → CoreTy → Res
+
+def coreStepBaseWith
+    (prevRun : CoreEval → Nat → VMachine → (CoreEval → Nat → Val → Res) → Res)
+    (E : CoreEval) (next : Nat) (f x : Val) (stack : List VFrame)
+    (k : CoreEval → Nat → Val → Res) : Res :=
+  if isSym f then Res.fail
+  else if vIsLeaf f then
+    prevRun E next (coreDeliver E (vStem x) stack) k
+  else if vIsStem f then
+    prevRun E next (coreDeliver E (vFork (vChild f) x) stack) k
+  else
+    let a := vFst f
+    let b := vSnd f
+    if isSym a then Res.fail
+    else if vIsLeaf a then
+      prevRun E next (coreDeliver E b stack) k
+    else if vIsStem a then
+      let c := vChild a
+      if vKShaped c then
+        let v := coreResolve E (vSnd c)
+        if vKShaped v then
+          prevRun E next (coreDeliver E (vSnd v) stack) k
+        else if vKShaped b then
+          prevRun E next (VMachine.run v (vSnd b) stack) k
+        else
+          prevRun E next (VMachine.run b x (VFrame.res v :: stack)) k
+      else
+        prevRun E next (VMachine.run c x (VFrame.s b x :: stack)) k
+    else
+      if isSym x then
+        match x with
+        | Val.sym u =>
+          if coreHitsTriWall E f u then Res.fault
+          else
+            match coreLookupSplit E u with
+            | CoreSplitInfo.none => Res.fail
+            | CoreSplitInfo.tree =>
+              let E_l := CoreLayer.subst u (Val.conc Tree.leaf) :: E
+              let c_u := Val.sym next
+              let E_s := CoreLayer.treeSym next :: CoreLayer.subst u (vStem c_u) :: E
+              let l_u := Val.sym next
+              let r_u := Val.sym (next + 1)
+              let E_f := CoreLayer.treeSym (next + 1) :: CoreLayer.treeSym next :: CoreLayer.subst u (vFork l_u r_u) :: E
+              andThen
+                (prevRun E_l next (VMachine.run f (Val.conc Tree.leaf) stack) k)
+                (andThen
+                  (prevRun E_s (next + 1) (VMachine.run f (vStem c_u) stack) k)
+                  (prevRun E_f (next + 2) (VMachine.run f (vFork l_u r_u) stack) k))
+            | CoreSplitInfo.data _ cs =>
+              eachBranch cs (fun br =>
+                let span := branchSpan br
+                let sh := patToVal next br.shape
+                let E1 := installObligs next br.obligs (CoreLayer.subst u sh :: E)
+                prevRun E1 (next + span) (VMachine.run f sh stack) k)
+            | CoreSplitInfo.sigma A B =>
+              let a_u := Val.sym next
+              let b_u := Val.sym (next + 1)
+              let ab := vFork a_u b_u
+              let E1 := coreAssumeTy (B a_u) (next + 1) (coreAssumeTy A next (CoreLayer.subst u ab :: E))
+              prevRun E1 (next + 2) (VMachine.run f ab stack) k
+        | _ => Res.fail
+      else if vIsLeaf x then
+        prevRun E next (coreDeliver E (vFst a) stack) k
+      else if vIsStem x then
+        prevRun E next (VMachine.run (vSnd a) (vChild x) stack) k
+      else
+        prevRun E next (VMachine.run b (vFst x) (VFrame.to (vSnd x) :: stack)) k
+
+def mkCoreEngines (teqComb : Tree) (predChk : CoreEval → Val → (Tree → Prop) → Bool) : Nat → CoreEngines
+  | 0 =>
+    { run := fun E next m k =>
+        match m with
+        | VMachine.done v => k E next v
+        | VMachine.run _ _ _ => if coreHasAbsurd E then Res.yes else Res.fail
+      chk := fun E _ _ _ => if coreHasAbsurd E then Res.yes else Res.fail }
+  | fl + 1 =>
+    let prev := mkCoreEngines teqComb predChk fl
+    { run := fun E next m k =>
+        match m with
+        | VMachine.done v => k E next v
+        | VMachine.run f0 x0 stack =>
+          if coreHasAbsurd E then Res.yes
+          else
+            let f := coreResolve E f0
+            let x := coreResolve E x0
+            match coreLookupFact E f x with
+            | some ans => prev.run E next (coreDeliver E ans stack) k
+            | none =>
+              if f == Val.conc teqComb then
+                prev.run E next (coreDeliver E (Val.call (Val.conc teqComb) x) stack) k
+              else
+                match f with
+                | Val.call (Val.conc tc) a =>
+                  if tc == teqComb then
+                    if coreHitsEqWall E a || coreHitsEqWall E x then Res.fault
+                    else if coreEqClosure (fl + 1) E a x then
+                      prev.run E next (coreDeliver E (Val.conc tTrue) stack) k
+                    else
+                      match a, x with
+                      | Val.conc ca, Val.conc cx =>
+                        if treeEq ca cx then
+                          prev.run E next (coreDeliver E (Val.conc tTrue) stack) k
+                        else
+                          prev.run E next (coreDeliver E (Val.conc tFalse) stack) k
+                      | _, _ => Res.fail
+                  else Res.fail
+                | Val.sym g =>
+                  if coreHitsAppWall E g then Res.fault
+                  else
+                    match coreLookupFn E g with
+                    | some (A, B) =>
+                      andThen (prev.chk E next x A)
+                        (let r := Val.sym next
+                         let E1 := coreAssumeTy (B x) next E
+                         prev.run E1 (next + 1) (coreDeliver E1 r stack) k)
+                    | none => Res.fail
+                | Val.conc cf =>
+                  match unpackAsComb cf with
+                  | some (_T, fn) =>
+                    match coreLookupCut E fn with
+                    | some (A, B) =>
+                      andThen (prev.chk E next x A)
+                        (let r := Val.sym next
+                         let E1 := coreAssumeTy (B x) next E
+                         prev.run E1 (next + 1) (coreDeliver E1 r stack) k)
+                    | none =>
+                      prev.run E next (VMachine.run (Val.conc fn) x stack) k
+                  | none =>
+                    match coreLookupRec E cf with
+                    | some (orig, A, B) =>
+                      if valStrictSubterm x (coreResolve E orig) then
+                        andThen (prev.chk E next x A)
+                          (let r := Val.sym next
+                           let E1 := coreAssumeTy (B x) next E
+                           prev.run E1 (next + 1) (coreDeliver E1 r stack) k)
+                      else Res.fail
+                    | none => coreStepBaseWith prev.run E next f x stack k
+                | _ => coreStepBaseWith prev.run E next f x stack k
+      chk := fun E next v0 T =>
+        if coreHasAbsurd E then Res.yes
+        else
+          let v := coreResolve E v0
+          match T with
+          | CoreTy.anyT           => Res.yes
+          | CoreTy.emptyT         => Res.fail
+          | CoreTy.treeT          => Res.yes
+          | CoreTy.dataT P _      => if predChk E v P then Res.yes else Res.fail
+          | CoreTy.refineT A P    =>
+              andThen (prev.chk E next v A)
+                      (if predChk E v P then Res.yes else Res.fail)
+          | CoreTy.theT A tgt     =>
+              andThen (prev.chk E next v A)
+                      (if coreEqClosure (fl + 1) E v (coreResolve E tgt) then Res.yes else Res.fail)
+          | CoreTy.eqT a b        =>
+              if vIsLeaf v && coreEqClosure (fl + 1) E (coreResolve E a) (coreResolve E b) then Res.yes else Res.fail
+          | CoreTy.sigmaT A B     =>
+              if isSym v then Res.fail
+              else if vIsFork v then
+                let a := vFst v
+                let b := vSnd v
+                andThen (prev.chk E next a A) (prev.chk E next b (B a))
+              else Res.fail
+          | CoreTy.piT A B        =>
+              let u := Val.sym next
+              let E1 := coreAssumeTy A next E
+              prev.run E1 (next + 1) (VMachine.run v u [])
+                (fun E' next' res => prev.chk E' next' res (B u))
+          | CoreTy.partialPiT _ _ => Res.fail }
+
+def coreRunEv (teqComb : Tree) (predChk : CoreEval → Val → (Tree → Prop) → Bool)
+    (E : CoreEval) (fl next : Nat) (m : VMachine) (k : CoreEval → Nat → Val → Res) : Res :=
+  (mkCoreEngines teqComb predChk fl).run E next m k
+
+def coreCheckTy (teqComb : Tree) (predChk : CoreEval → Val → (Tree → Prop) → Bool)
+    (E : CoreEval) (fl next : Nat) (v : Val) (T : CoreTy) : Res :=
+  (mkCoreEngines teqComb predChk fl).chk E next v T
+
+-- Mutual fuel-indexed soundness invariant for `coreRunEv` AND `coreCheckTy`!
+def CoreContSound (P : Tree → Prop) (next0 : Nat) (ρ0 : Nat → Tree)
+    (k : CoreEval → Nat → Val → Res) : Prop :=
+  ∀ E' next' v_s ρ' v_c,
+    next0 ≤ next' →
+    (∀ i, i < next0 → ρ0 i = ρ' i) →
+    coreEvalLt next' E' →
+    valLt next' v_s →
+    CoreEnvSat ρ' E' →
+    Grounds ρ' v_s v_c →
+    k E' next' v_s = Res.yes →
+    P v_c
+
+def CoreSoundEval (teqComb : Tree) (predChk : CoreEval → Val → (Tree → Prop) → Bool) (fuel : Nat) : Prop :=
+  ∀ E next m mc P k ρ,
+    coreEvalLt next E →
+    machineLt next m →
+    CoreEnvSat ρ E →
+    GroundsMachine ρ m mc →
+    CoreContSound P next ρ k →
+    coreRunEv teqComb predChk E fuel next m k = Res.yes →
+    ∃ v_c, Reaches mc v_c ∧ P v_c
+
+def CoreCheckSound (teqComb : Tree) (predChk : CoreEval → Val → (Tree → Prop) → Bool) (fuel : Nat) : Prop :=
+  ∀ E next v tv T ρ,
+    coreEvalLt next E →
+    valLt next v →
+    coreTyLt next T →
+    CoreTyWf T →
+    CoreEnvSat ρ E →
+    Grounds ρ v tv →
+    coreCheckTy teqComb predChk E fuel next v T = Res.yes →
+    CoreSemInhab ρ tv T
+
+theorem coreContSound_extend {P : Tree → Prop} {next0 next1 : Nat} {ρ0 ρ1 : Nat → Tree}
+    {k : CoreEval → Nat → Val → Res}
+    (hle : next0 ≤ next1)
+    (hag : ∀ i, i < next0 → ρ0 i = ρ1 i)
+    (hk : CoreContSound P next0 ρ0 k) :
+    CoreContSound P next1 ρ1 k := by
+  intro E' next' v_s ρ' v_c hnx' hag' hElt hvlt hsat hg hyes
+  apply hk E' next' v_s ρ' v_c (Nat.le_trans hle hnx') _ hElt hvlt hsat hg hyes
+  intro i hi
+  rw [hag i hi, hag' i (Nat.lt_of_lt_of_le hi hle)]
+
+-- Helper lemma for `coreStepBaseWith` soundness given inductive hypothesis at `fuel`
+theorem coreStepBase_sound
+    {teqComb : Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    {fuel : Nat}
+    (ihE : CoreSoundEval teqComb predChk fuel)
+    {E : CoreEval} {next : Nat} {f x : Val} {tf tx : Tree}
+    {vs : List VFrame} {cs : List Frame} {P : Tree → Prop}
+    {k : CoreEval → Nat → Val → Res} {ρ : Nat → Tree}
+    (hElt : coreEvalLt next E)
+    (hf_lt : valLt next f) (hx_lt : valLt next x) (hst_lt : stackLt next vs)
+    (hsat : CoreEnvSat ρ E)
+    (hf : Grounds ρ f tf) (hx : Grounds ρ x tx) (hst : GroundsStack ρ vs cs)
+    (hk : CoreContSound P next ρ k)
+    (hyes : coreStepBaseWith (mkCoreEngines teqComb predChk fuel).run E next f x vs k = Res.yes) :
+    ∃ v_c, Reaches (Machine.run tf tx cs) v_c ∧ P v_c := by
+  unfold coreStepBaseWith at hyes
+  by_cases hsymf : isSym f = true
+  · simp [hsymf] at hyes
+  · have hnsf : isSym f = false := Bool.eq_false_iff.mpr hsymf
+    simp only [hsymf, Bool.false_eq_true, ↓reduceIte] at hyes
+    rcases grounds_non_sym_cases hf hnsf with
+      ⟨hleaf, rfl⟩ | ⟨hnl, hstem, c_t, rfl, hc_g⟩ | ⟨hnl, hns, hfork, a_t, b_t, rfl, ha_g, hb_g⟩
+    · simp only [hleaf, ↓reduceIte] at hyes
+      obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat (grounds_vStem hx) hst
+      have hdel_lt := coreDeliver_lt hElt (valLt_vStem hx_lt) hst_lt
+      obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+      refine ⟨vc, ?_, hP⟩
+      rw [← reaches_of_settle, mSettle_leaf, reaches_of_settle]; exact himp vc hrc
+    · simp only [hnl, hstem, Bool.false_eq_true, ↓reduceIte] at hyes
+      obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat (grounds_vFork hc_g hx) hst
+      have hdel_lt := coreDeliver_lt hElt (valLt_vFork (valLt_vChild hf_lt) hx_lt) hst_lt
+      obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+      refine ⟨vc, ?_, hP⟩
+      rw [← reaches_of_settle, mSettle_stem, reaches_of_settle]; exact himp vc hrc
+    · simp only [hnl, hns, Bool.false_eq_true, ↓reduceIte] at hyes
+      have ha_lt : valLt next (vFst f) := valLt_vFst hf_lt
+      have hb_lt : valLt next (vSnd f) := valLt_vSnd hf_lt
+      generalize vFst f = a at hyes ha_g ha_lt
+      generalize vSnd f = b at hyes hb_g hb_lt
+      by_cases hsyma : isSym a = true
+      · simp [hsyma] at hyes
+      · have hnsa : isSym a = false := Bool.eq_false_iff.mpr hsyma
+        simp only [hsyma, Bool.false_eq_true, ↓reduceIte] at hyes
+        rcases grounds_non_sym_cases ha_g hnsa with
+          ⟨hal, rfl⟩ | ⟨hanl, has, c_t, rfl, hc_g⟩ | ⟨hanl, hans, _, l_t, s_t, rfl, hl_g, hs_g⟩
+        · simp only [hal, ↓reduceIte] at hyes
+          obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat hb_g hst
+          have hdel_lt := coreDeliver_lt hElt hb_lt hst_lt
+          obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+          refine ⟨vc, ?_, hP⟩
+          rw [reaches_iff_step]; simpa [mStep, mSettle_fork, mRule] using himp vc hrc
+        · simp only [hanl, has, Bool.false_eq_true, ↓reduceIte] at hyes
+          have hc_lt : valLt next (vChild a) := valLt_vChild ha_lt
+          generalize vChild a = c at hyes hc_g hc_lt
+          by_cases hkc : vKShaped c = true
+          · simp only [hkc, ↓reduceIte] at hyes
+            obtain ⟨v_t, rfl, hv_g0⟩ := grounds_vKShaped_true hc_g hkc
+            have hv_g : Grounds ρ (coreResolve E (vSnd c)) v_t := coreResolve_grounds hsat hv_g0
+            have hv_lt : valLt next (coreResolve E (vSnd c)) := coreResolve_lt hElt (valLt_vSnd hc_lt)
+            generalize coreResolve E (vSnd c) = v at hyes hv_g hv_lt
+            by_cases hkv : vKShaped v = true
+            · simp only [hkv, ↓reduceIte] at hyes
+              obtain ⟨w_t, rfl, hw_g⟩ := grounds_vKShaped_true hv_g hkv
+              obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat hw_g hst
+              have hdel_lt := coreDeliver_lt hElt (valLt_vSnd hv_lt) hst_lt
+              obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+              refine ⟨vc, ?_, hP⟩
+              rw [reaches_iff_step]; simpa [mStep, mSettle_fork, mRule] using himp vc hrc
+            · simp only [hkv, Bool.false_eq_true, ↓reduceIte] at hyes
+              by_cases hkb : vKShaped b = true
+              · simp only [hkb, ↓reduceIte] at hyes
+                obtain ⟨u_t, rfl, hu_g⟩ := grounds_vKShaped_true hb_g hkb
+                have hmlt' : machineLt next (VMachine.run v (vSnd b) vs) := ⟨hv_lt, valLt_vSnd hb_lt, hst_lt⟩
+                have hgm' : GroundsMachine ρ (VMachine.run v (vSnd b) vs) (Machine.run v_t u_t cs) :=
+                  GroundsMachine.run hv_g hu_g hst
+                obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat hgm' hk hyes
+                refine ⟨vc, ?_, hP⟩
+                rw [reaches_iff_step]
+                cases v_t with
+                | fork va w => cases va with
+                  | leaf => simp only [mStep, mSettle_fork, mRule]; rw [reaches_iff_step] at hrc; simpa [mStep, mSettle_fork, mRule] using hrc
+                  | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+                | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+              · simp only [hkb, Bool.false_eq_true, ↓reduceIte] at hyes
+                have hst_lt' : stackLt next (VFrame.res v :: vs) := by
+                  intro z hz; simp only [List.mem_cons] at hz
+                  cases hz with | inl heq => subst heq; exact hv_lt | inr hm => exact hst_lt z hm
+                have hmlt' : machineLt next (VMachine.run b x (VFrame.res v :: vs)) := ⟨hb_lt, hx_lt, hst_lt'⟩
+                have hgm' : GroundsMachine ρ (VMachine.run b x (VFrame.res v :: vs)) (Machine.run b_t tx (Frame.res v_t :: cs)) :=
+                  GroundsMachine.run hb_g hx (GroundsStack.cons (GroundsFrame.res hv_g) hst)
+                obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat hgm' hk hyes
+                refine ⟨vc, ?_, hP⟩
+                rw [reaches_iff_step]
+                cases v_t with
+                | fork va w => cases va with
+                  | leaf => simp only [mStep, mSettle_fork, mRule]; exact reaches_res_k_discard b_t tx w cs vc hrc
+                  | _ => cases b_t with
+                    | fork ba u => cases ba with | leaf => simp only [mStep, mSettle_fork, mRule]; exact reaches_res_b_k u tx _ cs vc hrc | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+                    | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+                | _ => cases b_t with
+                  | fork ba u => cases ba with | leaf => simp only [mStep, mSettle_fork, mRule]; exact reaches_res_b_k u tx _ cs vc hrc | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+                  | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+          · simp only [hkc, Bool.false_eq_true, ↓reduceIte] at hyes
+            have hst_lt' : stackLt next (VFrame.s b x :: vs) := by
+              intro z hz; simp only [List.mem_cons] at hz
+              cases hz with | inl heq => subst heq; exact ⟨hb_lt, hx_lt⟩ | inr hm => exact hst_lt z hm
+            have hmlt' : machineLt next (VMachine.run c x (VFrame.s b x :: vs)) := ⟨hc_lt, hx_lt, hst_lt'⟩
+            have hgm' : GroundsMachine ρ (VMachine.run c x (VFrame.s b x :: vs)) (Machine.run c_t tx (Frame.s b_t tx :: cs)) :=
+              GroundsMachine.run hc_g hx (GroundsStack.cons (GroundsFrame.s hb_g hx) hst)
+            obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat hgm' hk hyes
+            refine ⟨vc, ?_, hP⟩
+            rw [reaches_iff_step]
+            cases c_t with
+            | fork ca v_t => cases ca with
+              | leaf =>
+                rw [reaches_iff_step] at hrc
+                simp only [mStep, mSettle_fork, mRule] at hrc ⊢
+                cases v_t with
+                | fork va w => cases va with
+                  | leaf => simpa [mDeliver] using hrc
+                  | _ => cases b_t with | fork ba u => cases ba <;> simpa [mDeliver] using hrc | _ => simpa [mDeliver] using hrc
+                | _ => cases b_t with | fork ba u => cases ba <;> simpa [mDeliver] using hrc | _ => simpa [mDeliver] using hrc
+              | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+            | _ => simpa [mStep, mSettle_fork, mRule] using hrc
+        · simp only [hanl, hans, Bool.false_eq_true, ↓reduceIte] at hyes
+          by_cases hsymx : isSym x = true
+          · simp only [hsymx, ↓reduceIte] at hyes
+            cases hxe : x with
+            | sym u =>
+              rw [hxe] at hyes hx hx_lt
+              cases hx with
+              | sym _ =>
+                by_cases hwall : coreHitsTriWall E f u = true
+                · simp [hwall] at hyes
+                · simp only [hwall, Bool.false_eq_true, ↓reduceIte] at hyes
+                  cases hsp : coreLookupSplit E u with
+                  | none => simp [hsp] at hyes
+                  | tree =>
+                    simp only [hsp, andThen_yes_iff] at hyes
+                    obtain ⟨hy_l, hy_s, hy_f⟩ := hyes
+                    cases hru : ρ u with
+                    | leaf =>
+                      have hEl_lt : coreEvalLt next (CoreLayer.subst u (Val.conc Tree.leaf) :: E) := by
+                        intro ly hly; simp only [List.mem_cons] at hly
+                        cases hly with | inl h => subst h; exact ⟨hx_lt, trivial⟩ | inr hm => exact hElt ly hm
+                      have hEl_sat : CoreEnvSat ρ (CoreLayer.subst u (Val.conc Tree.leaf) :: E) :=
+                        coreEnvSat_cons (by simp [CoreLayerSat, hru]; exact Grounds.conc Tree.leaf) hsat
+                      have hmlt' : machineLt next (VMachine.run f (Val.conc Tree.leaf) vs) := ⟨hf_lt, trivial, hst_lt⟩
+                      exact ihE _ next _ _ P k ρ hEl_lt hmlt' hEl_sat
+                        (GroundsMachine.run hf (Grounds.conc Tree.leaf) hst) hk hy_l
+                    | stem c0 =>
+                      let ρ' : Nat → Tree := fun i => if i == next then c0 else ρ i
+                      have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by simp [ρ', Nat.ne_of_lt hi]
+                      have hle1 : next ≤ next + 1 := Nat.le_succ next
+                      have hEs_lt : coreEvalLt (next + 1) (CoreLayer.treeSym next :: CoreLayer.subst u (vStem (Val.sym next)) :: E) := by
+                        intro ly hly; simp only [List.mem_cons] at hly
+                        rcases hly with rfl | rfl | hm
+                        · exact Nat.lt_succ_self next
+                        · exact ⟨Nat.lt_succ_of_lt hx_lt, Nat.lt_succ_self next⟩
+                        · exact coreLayerLt_mono hle1 (hElt ly hm)
+                      have hc0 : Grounds ρ' (Val.sym next) c0 := by
+                        have : ρ' next = c0 := by simp [ρ']
+                        rw [← this]; exact Grounds.sym next
+                      have hEs_sat : CoreEnvSat ρ' (CoreLayer.treeSym next :: CoreLayer.subst u (vStem (Val.sym next)) :: E) :=
+                        coreEnvSat_cons trivial (coreEnvSat_cons (by simp only [CoreLayerSat]; rw [← hag u hx_lt, hru]; exact grounds_vStem hc0) (coreEnvSat_agree_below hag hElt hsat))
+                      have hmlt' : machineLt (next + 1) (VMachine.run f (vStem (Val.sym next)) vs) :=
+                        ⟨valLt_mono hle1 hf_lt, Nat.lt_succ_self next, fun z hz => by
+                          have hz' := hst_lt z hz
+                          cases z with
+                          | to a1 => exact valLt_mono hle1 hz'
+                          | res f1 => exact valLt_mono hle1 hz'
+                          | s b1 x1 => exact ⟨valLt_mono hle1 hz'.1, valLt_mono hle1 hz'.2⟩⟩
+                      exact ihE _ (next + 1) _ _ P k ρ' hEs_lt hmlt' hEs_sat
+                        (GroundsMachine.run (grounds_agree_below hag hf_lt hf) (grounds_vStem hc0) (groundsStack_agree_below hag hst_lt hst))
+                        (coreContSound_extend hle1 hag hk) hy_s
+                    | fork l0 r0 =>
+                      let ρ' : Nat → Tree := fun i => if i == next then l0 else if i == next + 1 then r0 else ρ i
+                      have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by
+                        have h1 : i ≠ next := Nat.ne_of_lt hi
+                        have h2 : i ≠ next + 1 := Nat.ne_of_lt (Nat.lt_succ_of_lt hi)
+                        simp [ρ', h1, h2]
+                      have hle2 : next ≤ next + 2 := by omega
+                      have hEf_lt : coreEvalLt (next + 2) (CoreLayer.treeSym (next + 1) :: CoreLayer.treeSym next :: CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E) := by
+                        intro ly hly; simp only [List.mem_cons] at hly
+                        rcases hly with rfl | rfl | rfl | hm
+                        · simp only [coreLayerLt]; omega
+                        · simp only [coreLayerLt]; omega
+                        · exact ⟨Nat.lt_of_lt_of_le hx_lt hle2, by simp only [valLt]; omega, by simp only [valLt]; omega⟩
+                        · exact coreLayerLt_mono hle2 (hElt ly hm)
+                      have hfg : Grounds ρ' (vFork (Val.sym next) (Val.sym (next + 1))) (Tree.fork l0 r0) := by
+                        have hl0 : ρ' next = l0 := by simp [ρ']
+                        have hr0 : ρ' (next + 1) = r0 := by simp [ρ']
+                        exact grounds_vFork (by rw [← hl0]; exact Grounds.sym next) (by rw [← hr0]; exact Grounds.sym (next + 1))
+                      have hEf_sat : CoreEnvSat ρ' (CoreLayer.treeSym (next + 1) :: CoreLayer.treeSym next :: CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E) :=
+                        coreEnvSat_cons trivial (coreEnvSat_cons trivial (coreEnvSat_cons (by simp only [CoreLayerSat]; rw [← hag u hx_lt, hru]; exact hfg) (coreEnvSat_agree_below hag hElt hsat)))
+                      have hmlt' : machineLt (next + 2) (VMachine.run f (vFork (Val.sym next) (Val.sym (next + 1))) vs) :=
+                        ⟨valLt_mono hle2 hf_lt, ⟨by simp only [valLt]; omega, by simp only [valLt]; omega⟩, fun z hz => by
+                          have hz' := hst_lt z hz
+                          cases z with
+                          | to a1 => exact valLt_mono hle2 hz'
+                          | res f1 => exact valLt_mono hle2 hz'
+                          | s b1 x1 => exact ⟨valLt_mono hle2 hz'.1, valLt_mono hle2 hz'.2⟩⟩
+                      exact ihE _ (next + 2) _ _ P k ρ' hEf_lt hmlt' hEf_sat
+                        (GroundsMachine.run (grounds_agree_below hag hf_lt hf) hfg (groundsStack_agree_below hag hst_lt hst))
+                        (coreContSound_extend hle2 hag hk) hy_f
+                  | data P_d cs_d =>
+                    simp only [hsp] at hyes
+                    obtain ⟨hPu, hcov⟩ := coreLookupSplit_data_sat hsat hsp
+                    obtain ⟨br, hbr_mem, σ, hsh_eq, hobs_sat⟩ := hcov (ρ u) hPu
+                    have hy_br := eachBranch_yes hyes br hbr_mem
+                    let span := branchSpan br
+                    let ρ' : Nat → Tree := fun i => if i < next then ρ i else σ (i - next)
+                    have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by simp [ρ', hi]
+                    have hσ : ∀ w, ρ' (next + w) = σ w := fun w => by
+                      have hnlt : ¬ (next + w < next) := by omega
+                      simp [ρ', hnlt]
+                    have hle_sp : next ≤ next + span := Nat.le_add_right next span
+                    have hsh_lt : valLt (next + span) (patToVal next br.shape) :=
+                      patToVal_lt next span br.shape (Nat.le_max_left _ _)
+                    have hsub_lt : coreEvalLt (next + span) (CoreLayer.subst u (patToVal next br.shape) :: E) := by
+                      intro ly hly; simp only [List.mem_cons] at hly
+                      cases hly with
+                      | inl h => subst h; exact ⟨Nat.lt_of_lt_of_le hx_lt hle_sp, hsh_lt⟩
+                      | inr hm => exact coreLayerLt_mono hle_sp (hElt ly hm)
+                    have hE1_lt : coreEvalLt (next + span) (installObligs next br.obligs (CoreLayer.subst u (patToVal next br.shape) :: E)) :=
+                      installObligs_lt (Nat.le_max_right _ _) hsub_lt
+                    have hpat_g : Grounds ρ' (patToVal next br.shape) (ρ u) := by
+                      have h1 := grounds_patToVal ρ' next br.shape
+                      have h2 : instPat (fun w => ρ' (next + w)) br.shape = instPat σ br.shape :=
+                        instPat_agree _ _ _ (fun w _ => hσ w)
+                      rw [h2, hsh_eq] at h1; exact h1
+                    have hE1_sat : CoreEnvSat ρ' (installObligs next br.obligs (CoreLayer.subst u (patToVal next br.shape) :: E)) :=
+                      installObligs_sat hσ hobs_sat
+                        (coreEnvSat_cons (by simp only [CoreLayerSat]; rw [← hag u hx_lt]; exact hpat_g)
+                          (coreEnvSat_agree_below hag hElt hsat))
+                    have hmlt' : machineLt (next + span) (VMachine.run f (patToVal next br.shape) vs) :=
+                      ⟨valLt_mono hle_sp hf_lt, hsh_lt, fun z hz => by
+                        have hz' := hst_lt z hz
+                        cases z with
+                        | to a1 => exact valLt_mono hle_sp hz'
+                        | res f1 => exact valLt_mono hle_sp hz'
+                        | s b1 x1 => exact ⟨valLt_mono hle_sp hz'.1, valLt_mono hle_sp hz'.2⟩⟩
+                    exact ihE _ (next + span) _ _ P k ρ' hE1_lt hmlt' hE1_sat
+                      (GroundsMachine.run (grounds_agree_below hag hf_lt hf) hpat_g (groundsStack_agree_below hag hst_lt hst))
+                      (coreContSound_extend hle_sp hag hk) hy_br
+                  | sigma A_s B_s =>
+                    simp only [hsp] at hyes
+                    obtain ⟨⟨⟨a0, b0, hru, haA, hbB⟩, hwfA, hwfB, hcoh⟩, ⟨_, hAlt, hBlt⟩⟩ :=
+                      coreLookupSplit_sigma_sat hsat hElt hsp
+                    let ρ' : Nat → Tree := fun i => if i == next then a0 else if i == next + 1 then b0 else ρ i
+                    have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by
+                      have h1 : i ≠ next := Nat.ne_of_lt hi
+                      have h2 : i ≠ next + 1 := Nat.ne_of_lt (Nat.lt_succ_of_lt hi)
+                      simp [ρ', h1, h2]
+                    have hle2 : next ≤ next + 2 := by omega
+                    have ha0 : ρ' next = a0 := by simp [ρ']
+                    have hb0 : ρ' (next + 1) = b0 := by simp [ρ']
+                    have hfg : Grounds ρ' (vFork (Val.sym next) (Val.sym (next + 1))) (Tree.fork a0 b0) :=
+                      grounds_vFork (by rw [← ha0]; exact Grounds.sym next) (by rw [← hb0]; exact Grounds.sym (next + 1))
+                    have hsub_lt : coreEvalLt (next + 2) (CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E) := by
+                      intro ly hly; simp only [List.mem_cons] at hly
+                      cases hly with
+                      | inl h => subst h; exact ⟨Nat.lt_of_lt_of_le hx_lt hle2, by simp only [valLt]; omega, by simp only [valLt]; omega⟩
+                      | inr hm => exact coreLayerLt_mono hle2 (hElt ly hm)
+                    have hE1_lt : coreEvalLt (next + 2) (coreAssumeTy (B_s (Val.sym next)) (next + 1) (coreAssumeTy A_s next (CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E))) :=
+                      coreAssumeTy_lt (by omega) (hBlt (next + 2) (Val.sym next) hle2 (by simp only [valLt]; omega))
+                        (coreAssumeTy_lt (by omega) (coreTyLt_mono hle2 hAlt) hsub_lt)
+                    have hsub_sat : CoreEnvSat ρ' (CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E) :=
+                      coreEnvSat_cons (by simp only [CoreLayerSat]; rw [← hag u hx_lt, hru]; exact hfg)
+                        (coreEnvSat_agree_below hag hElt hsat)
+                    have haA' : CoreSemInhab ρ' (ρ' next) A_s := by
+                      rw [ha0]; exact (coreSemInhab_agree_below hag hAlt a0).mp haA
+                    have hbB' : CoreSemInhab ρ' (ρ' (next + 1)) (B_s (Val.sym next)) := by
+                      rw [hb0]
+                      have hb1 : CoreSemInhab ρ' b0 (B_s (Val.conc a0)) :=
+                        (coreSemInhab_agree_below hag (hBlt next (Val.conc a0) (Nat.le_refl _) trivial) b0).mp hbB
+                      exact (hcoh ρ' (Val.sym next) a0 b0 (by rw [← ha0]; exact Grounds.sym next)).mpr hb1
+                    have hE1_sat : CoreEnvSat ρ' (coreAssumeTy (B_s (Val.sym next)) (next + 1) (coreAssumeTy A_s next (CoreLayer.subst u (vFork (Val.sym next) (Val.sym (next + 1))) :: E))) :=
+                      coreAssumeTy_sound (hwfB (Val.sym next)) hbB' (coreAssumeTy_sound hwfA haA' hsub_sat)
+                    have hmlt' : machineLt (next + 2) (VMachine.run f (vFork (Val.sym next) (Val.sym (next + 1))) vs) :=
+                      ⟨valLt_mono hle2 hf_lt, ⟨by simp only [valLt]; omega, by simp only [valLt]; omega⟩, fun z hz => by
+                        have hz' := hst_lt z hz
+                        cases z with
+                        | to a1 => exact valLt_mono hle2 hz'
+                        | res f1 => exact valLt_mono hle2 hz'
+                        | s b1 x1 => exact ⟨valLt_mono hle2 hz'.1, valLt_mono hle2 hz'.2⟩⟩
+                    have hgm' : GroundsMachine ρ' (VMachine.run f (vFork (Val.sym next) (Val.sym (next + 1))) vs)
+                        (Machine.run (Tree.fork (Tree.fork l_t s_t) b_t) (ρ u) cs) := by
+                      rw [hru]
+                      exact GroundsMachine.run (grounds_agree_below hag hf_lt hf) hfg (groundsStack_agree_below hag hst_lt hst)
+                    exact ihE _ (next + 2) _ _ P k ρ' hE1_lt hmlt' hE1_sat hgm'
+                      (coreContSound_extend hle2 hag hk) hyes
+            | _ => rw [hxe] at hyes; simp at hyes
+          · have hnsx : isSym x = false := Bool.eq_false_iff.mpr hsymx
+            simp only [hsymx, Bool.false_eq_true, ↓reduceIte] at hyes
+            rcases grounds_non_sym_cases hx hnsx with
+              ⟨hxl, rfl⟩ | ⟨hxnl, hxs, cx_t, rfl, hcx_g⟩ | ⟨hxnl, hxns, _, lx_t, rx_t, rfl, hlx_g, hrx_g⟩
+            · simp only [hxl, ↓reduceIte] at hyes
+              obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat hl_g hst
+              have hdel_lt := coreDeliver_lt hElt (valLt_vFst ha_lt) hst_lt
+              obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+              refine ⟨vc, ?_, hP⟩
+              rw [reaches_iff_step]; simpa [mStep, mSettle_fork, mRule] using himp vc hrc
+            · simp only [hxnl, hxs, Bool.false_eq_true, ↓reduceIte] at hyes
+              have hmlt' : machineLt next (VMachine.run (vSnd a) (vChild x) vs) := ⟨valLt_vSnd ha_lt, valLt_vChild hx_lt, hst_lt⟩
+              obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat (GroundsMachine.run hs_g hcx_g hst) hk hyes
+              refine ⟨vc, ?_, hP⟩
+              rw [reaches_iff_step]; simpa [mStep, mSettle_fork, mRule] using hrc
+            · simp only [hxnl, hxns, Bool.false_eq_true, ↓reduceIte] at hyes
+              have hst_lt' : stackLt next (VFrame.to (vSnd x) :: vs) := by
+                intro z hz; simp only [List.mem_cons] at hz
+                cases hz with | inl heq => subst heq; exact valLt_vSnd hx_lt | inr hm => exact hst_lt z hm
+              have hmlt' : machineLt next (VMachine.run b (vFst x) (VFrame.to (vSnd x) :: vs)) := ⟨hb_lt, valLt_vFst hx_lt, hst_lt'⟩
+              obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat
+                (GroundsMachine.run hb_g hlx_g (GroundsStack.cons (GroundsFrame.to hrx_g) hst)) hk hyes
+              refine ⟨vc, ?_, hP⟩
+              rw [reaches_iff_step]; simpa [mStep, mSettle_fork, mRule] using hrc
+
+-- Helper: execute a verified function call (`fnAssm`, `cutAs`, or `recGuard`)
+theorem core_call_return_sound
+    {teqComb : Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    {fuel : Nat}
+    (ihE : CoreSoundEval teqComb predChk fuel)
+    {E : CoreEval} {next : Nat} {x : Val} {tf tx y : Tree}
+    {B : Val → CoreTy} {vs : List VFrame} {cs : List Frame} {P : Tree → Prop}
+    {k : CoreEval → Nat → Val → Res} {ρ : Nat → Tree}
+    (hElt : coreEvalLt next E)
+    (hx_lt : valLt next x) (hst_lt : stackLt next vs)
+    (hBlt : ∀ m v, next ≤ m → valLt m v → coreTyLt m (B v))
+    (hwfB : ∀ v, CoreTyWf (B v)) (hcohB : CoreTyFamCoherent B)
+    (hsat : CoreEnvSat ρ E)
+    (hx : Grounds ρ x tx) (hst : GroundsStack ρ vs cs)
+    (hev : EvalsTo tf tx y) (hyB : CoreSemInhab ρ y (B (Val.conc tx)))
+    (hk : CoreContSound P next ρ k)
+    (hyes : (mkCoreEngines teqComb predChk fuel).run (coreAssumeTy (B x) next E) (next + 1)
+              (coreDeliver (coreAssumeTy (B x) next E) (Val.sym next) vs) k = Res.yes) :
+    ∃ v_c, Reaches (Machine.run tf tx cs) v_c ∧ P v_c := by
+  let ρ' : Nat → Tree := fun i => if i == next then y else ρ i
+  have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by simp [ρ', Nat.ne_of_lt hi]
+  have hle1 : next ≤ next + 1 := Nat.le_succ next
+  have hy0 : ρ' next = y := by simp [ρ']
+  have hE1_lt : coreEvalLt (next + 1) (coreAssumeTy (B x) next E) :=
+    coreAssumeTy_lt (Nat.lt_succ_self next) (hBlt (next + 1) x hle1 (valLt_mono hle1 hx_lt)) (coreEvalLt_mono hle1 hElt)
+  have hyB' : CoreSemInhab ρ' (ρ' next) (B x) := by
+    rw [hy0]
+    have h1 : CoreSemInhab ρ' y (B (Val.conc tx)) :=
+      (coreSemInhab_agree_below hag (hBlt next (Val.conc tx) (Nat.le_refl _) trivial) y).mp hyB
+    exact (hcohB ρ' x tx y (grounds_agree_below hag hx_lt hx)).mpr h1
+  have hE1_sat : CoreEnvSat ρ' (coreAssumeTy (B x) next E) :=
+    coreAssumeTy_sound (hwfB x) hyB' (coreEnvSat_agree_below hag hElt hsat)
+  have hr_g : Grounds ρ' (Val.sym next) y := by rw [← hy0]; exact Grounds.sym next
+  have hst' : GroundsStack ρ' vs cs := groundsStack_agree_below hag hst_lt hst
+  have hst'_lt : stackLt (next + 1) vs := fun z hz => by
+    have hz' := hst_lt z hz
+    cases z with
+    | to a1 => exact valLt_mono hle1 hz'
+    | res f1 => exact valLt_mono hle1 hz'
+    | s b1 x1 => exact ⟨valLt_mono hle1 hz'.1, valLt_mono hle1 hz'.2⟩
+  obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hE1_sat hr_g hst'
+  have hdel_lt := coreDeliver_lt hE1_lt (v0 := Val.sym next) (Nat.lt_succ_self next) hst'_lt
+  obtain ⟨vc, hrc, hP⟩ := ihE _ (next + 1) _ mc' P k ρ' hE1_lt hdel_lt hE1_sat hgm'
+    (coreContSound_extend hle1 hag hk) hyes
+  exact ⟨vc, reaches_of_evalsTo tf tx y cs vc hev (himp vc hrc), hP⟩
+
+-- MAIN MUTUAL SOUNDNESS THEOREM FOR THE FULL WIRED CORE KERNEL!
+theorem core_sound_eval_and_check
+    {teqComb : Tree} {teqPartial : Tree → Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    (hteq : TeqSpec teqComb teqPartial)
+    (hpred : PredOracleSound predChk) :
+    ∀ fuel, CoreSoundEval teqComb predChk fuel ∧ CoreCheckSound teqComb predChk fuel := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    constructor
+    · intro E next m mc P k ρ hElt hmlt hsat hgm hk hyes
+      cases hgm with
+      | done hv =>
+        simp only [coreRunEv, mkCoreEngines] at hyes
+        exact ⟨_, reaches_done _, hk E next _ ρ _ (Nat.le_refl next) (fun _ _ => rfl) hElt hmlt hsat hv hyes⟩
+      | run _ _ _ =>
+        simp only [coreRunEv, mkCoreEngines] at hyes
+        by_cases ha : coreHasAbsurd E = true
+        · exact False.elim (coreHasAbsurd_false hsat ha)
+        · simp [ha] at hyes
+    · intro E next v tv T ρ _ _ _ _ hsat _ hyes
+      simp only [coreCheckTy, mkCoreEngines] at hyes
+      by_cases ha : coreHasAbsurd E = true
+      · exact False.elim (coreHasAbsurd_false hsat ha)
+      · simp [ha] at hyes
+  | succ fuel ih =>
+    obtain ⟨ihE, ihC⟩ := ih
+    constructor
+    · -- Part 1: `CoreSoundEval (fuel + 1)`
+      intro E next m mc P k ρ hElt hmlt hsat hgm hk hyes
+      cases hgm with
+      | done hv =>
+        simp only [coreRunEv, mkCoreEngines] at hyes
+        exact ⟨_, reaches_done _, hk E next _ ρ _ (Nat.le_refl next) (fun _ _ => rfl) hElt hmlt hsat hv hyes⟩
+      | @run f0 x0 tf tx vs cs hf0 hx0 hst =>
+        simp only [coreRunEv, mkCoreEngines] at hyes
+        by_cases habs : coreHasAbsurd E = true
+        · exact False.elim (coreHasAbsurd_false hsat habs)
+        · simp only [habs, Bool.false_eq_true, ↓reduceIte] at hyes
+          have hf : Grounds ρ (coreResolve E f0) tf := coreResolve_grounds hsat hf0
+          have hx : Grounds ρ (coreResolve E x0) tx := coreResolve_grounds hsat hx0
+          have hf_lt : valLt next (coreResolve E f0) := coreResolve_lt hElt hmlt.1
+          have hx_lt : valLt next (coreResolve E x0) := coreResolve_lt hElt hmlt.2.1
+          have hst_lt : stackLt next vs := hmlt.2.2
+          generalize coreResolve E f0 = f at hyes hf hf_lt
+          generalize coreResolve E x0 = x at hyes hx hx_lt
+          cases hfact : coreLookupFact E f x with
+          | some ans =>
+            rw [hfact] at hyes
+            obtain ⟨ta, hans, hev⟩ := coreLookupFact_sound hsat hf hx hfact
+            have hans_lt := coreLookupFact_lt hElt hfact
+            obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat hans hst
+            have hdel_lt := coreDeliver_lt hElt hans_lt hst_lt
+            obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+            exact ⟨vc, reaches_of_evalsTo tf tx ta cs vc hev (himp vc hrc), hP⟩
+          | none =>
+            rw [hfact] at hyes
+            by_cases hteq_f : (f == Val.conc teqComb) = true
+            · simp only [hteq_f, ↓reduceIte] at hyes
+              have hfeq : f = Val.conc teqComb := beq_iff_eq.mp hteq_f
+              subst hfeq
+              cases hf with
+              | conc =>
+                have hev1 : EvalsTo teqComb tx (teqPartial tx) := (hteq tx).1
+                have hcall_g : Grounds ρ (Val.call (Val.conc teqComb) x) (teqPartial tx) :=
+                  Grounds.call (Grounds.conc teqComb) hx hev1
+                obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat hcall_g hst
+                have hdel_lt := coreDeliver_lt hElt (v0 := Val.call (Val.conc teqComb) x) ⟨trivial, hx_lt⟩ hst_lt
+                obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+                exact ⟨vc, reaches_of_evalsTo teqComb tx (teqPartial tx) cs vc hev1 (himp vc hrc), hP⟩
+            · simp only [hteq_f, Bool.false_eq_true, ↓reduceIte] at hyes
+              cases hfe : f with
+              | call cf a =>
+                rw [hfe] at hyes hf hf_lt
+                cases cf with
+                | conc tc =>
+                  simp only at hyes
+                  by_cases htc : (tc == teqComb) = true
+                  · simp only [htc, ↓reduceIte] at hyes
+                    have htceq : tc = teqComb := beq_iff_eq.mp htc; subst htceq
+                    cases hf with
+                    | call hcf ha hev1 =>
+                      cases hcf with
+                      | conc =>
+                        rename_i ta
+                        have htf_eq : tf = teqPartial ta := mAdvance_det hev1 (hteq ta).1
+                        subst htf_eq
+                        by_cases hw : (coreHitsEqWall E a || coreHitsEqWall E x) = true
+                        · simp [hw] at hyes
+                        · simp only [hw, Bool.false_eq_true, ↓reduceIte] at hyes
+                          by_cases heqcl : coreEqClosure (fuel + 1) E a x = true
+                          · simp only [heqcl, ↓reduceIte] at hyes
+                            have htax : ta = tx := coreEqClosure_sound (fuel + 1) hsat ha hx heqcl
+                            subst htax
+                            have hev2 : EvalsTo (teqPartial ta) ta tTrue := by
+                              have h2 := (hteq ta).2 ta; rwa [treeEq_refl] at h2
+                            obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat (Grounds.conc tTrue) hst
+                            have hdel_lt := coreDeliver_lt hElt (v0 := Val.conc tTrue) trivial hst_lt
+                            obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+                            exact ⟨vc, reaches_of_evalsTo (teqPartial ta) ta tTrue cs vc hev2 (himp vc hrc), hP⟩
+                          · simp only [heqcl, Bool.false_eq_true, ↓reduceIte] at hyes
+                            cases ha with
+                            | conc =>
+                              cases hx with
+                              | conc =>
+                                simp only at hyes
+                                by_cases hte : treeEq ta tx = true
+                                · simp only [hte, ↓reduceIte] at hyes
+                                  have hev2 : EvalsTo (teqPartial ta) tx tTrue := by
+                                    have h2 := (hteq ta).2 tx; rwa [hte] at h2
+                                  obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat (Grounds.conc tTrue) hst
+                                  have hdel_lt := coreDeliver_lt hElt (v0 := Val.conc tTrue) trivial hst_lt
+                                  obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+                                  exact ⟨vc, reaches_of_evalsTo (teqPartial ta) tx tTrue cs vc hev2 (himp vc hrc), hP⟩
+                                · have htef : treeEq ta tx = false := Bool.eq_false_iff.mpr hte
+                                  simp only [hte, Bool.false_eq_true, ↓reduceIte] at hyes
+                                  have hev2 : EvalsTo (teqPartial ta) tx tFalse := by
+                                    have h2 := (hteq ta).2 tx; rwa [htef] at h2
+                                  obtain ⟨mc', hgm', himp⟩ := coreDeliver_sound hsat (Grounds.conc tFalse) hst
+                                  have hdel_lt := coreDeliver_lt hElt (v0 := Val.conc tFalse) trivial hst_lt
+                                  obtain ⟨vc, hrc, hP⟩ := ihE E next _ mc' P k ρ hElt hdel_lt hsat hgm' hk hyes
+                                  exact ⟨vc, reaches_of_evalsTo (teqPartial ta) tx tFalse cs vc hev2 (himp vc hrc), hP⟩
+                              | _ => simp at hyes
+                            | _ => simp at hyes
+                  · simp [htc] at hyes
+                | _ => exact coreStepBase_sound ihE hElt hf_lt hx_lt hst_lt hsat hf hx hst hk hyes
+              | sym g =>
+                rw [hfe] at hyes hf hf_lt
+                cases hf with
+                | sym _ =>
+                  simp only at hyes
+                  by_cases hw : coreHitsAppWall E g = true
+                  · simp [hw] at hyes
+                  · simp only [hw, Bool.false_eq_true, ↓reduceIte] at hyes
+                    cases hfn : coreLookupFn E g with
+                    | none => simp [hfn] at hyes
+                    | some AB =>
+                      cases AB with
+                      | mk A B =>
+                        simp only [hfn, andThen_yes_iff] at hyes
+                        obtain ⟨hchkA, hyes_cont⟩ := hyes
+                        obtain ⟨⟨hsem_g, hwfA, hwfB, hcohB⟩, ⟨_, hAlt, hBlt⟩⟩ := coreLookupFn_sat hsat hElt hfn
+                        have hxA : CoreSemInhab ρ tx A := ihC E next x tx A ρ hElt hx_lt hAlt hwfA hsat hx hchkA
+                        obtain ⟨y, hev, hyB⟩ := hsem_g tx hxA
+                        exact core_call_return_sound ihE hElt hx_lt hst_lt hBlt hwfB hcohB hsat hx hst hev hyB hk hyes_cont
+              | conc cf =>
+                rw [hfe] at hyes hf hf_lt
+                cases hf with
+                | conc =>
+                  simp only at hyes
+                  cases hu : unpackAsComb tf with
+                  | some p =>
+                    cases p with
+                    | mk T_t fn =>
+                      have hcf_as : tf = asComb T_t fn := unpackAsComb_eq hu
+                      subst hcf_as
+                      simp only [hu] at hyes
+                      cases hcut : coreLookupCut E fn with
+                      | some AB =>
+                        cases AB with
+                        | mk A B =>
+                          simp only [hcut, andThen_yes_iff] at hyes
+                          obtain ⟨hchkA, hyes_cont⟩ := hyes
+                          obtain ⟨⟨hsem_fn, hwfA, hwfB, hcohB⟩, ⟨hAlt, hBlt⟩⟩ := coreLookupCut_sat hsat hElt hcut
+                          have hxA : CoreSemInhab ρ tx A := ihC E next x tx A ρ hElt hx_lt hAlt hwfA hsat hx hchkA
+                          obtain ⟨y, hev_fn, hyB⟩ := hsem_fn tx hxA
+                          have hev_as : EvalsTo (asComb T_t fn) tx y := (asComb_evals_iff T_t fn tx y).mpr hev_fn
+                          exact core_call_return_sound ihE hElt hx_lt hst_lt hBlt hwfB hcohB hsat hx hst hev_as hyB hk hyes_cont
+                      | none =>
+                        simp only [hcut] at hyes
+                        have hmlt' : machineLt next (VMachine.run (Val.conc fn) x vs) := ⟨trivial, hx_lt, hst_lt⟩
+                        obtain ⟨vc, hrc, hP⟩ := ihE E next _ _ P k ρ hElt hmlt' hsat (GroundsMachine.run (Grounds.conc fn) hx hst) hk hyes
+                        obtain ⟨y, hev_fn, hdel⟩ := (reaches_append_iff (mStart fn tx) cs vc).mp hrc
+                        have hev_as : EvalsTo (asComb T_t fn) tx y := (asComb_evals_iff T_t fn tx y).mpr hev_fn
+                        exact ⟨vc, reaches_of_evalsTo (asComb T_t fn) tx y cs vc hev_as hdel, hP⟩
+                  | none =>
+                    simp only [hu] at hyes
+                    cases hrec : coreLookupRec E tf with
+                    | some rinfo =>
+                      rcases rinfo with ⟨orig, A, B⟩
+                      simp only [hrec] at hyes
+                      by_cases hsub : valStrictSubterm x (coreResolve E orig) = true
+                      · simp only [hsub, ↓reduceIte, andThen_yes_iff] at hyes
+                        obtain ⟨hchkA, hyes_cont⟩ := hyes
+                        obtain ⟨⟨⟨tOrig, htOrig⟩, hsem_rec, hwfA, hwfB, hcohB⟩, ⟨_, hAlt, hBlt⟩⟩ := coreLookupRec_sat hsat hElt hrec
+                        have htOrig_res : Grounds ρ (coreResolve E orig) tOrig := coreResolve_grounds hsat htOrig
+                        have hrel : StrictSubRel tx tOrig := valStrictSubterm_sound hx htOrig_res hsub
+                        have hxA : CoreSemInhab ρ tx A := ihC E next x tx A ρ hElt hx_lt hAlt hwfA hsat hx hchkA
+                        obtain ⟨y, hev, hyB⟩ := hsem_rec tOrig htOrig tx hrel hxA
+                        exact core_call_return_sound ihE hElt hx_lt hst_lt hBlt hwfB hcohB hsat hx hst hev hyB hk hyes_cont
+                      · simp [hsub] at hyes
+                    | none =>
+                      rw [hrec] at hyes
+                      exact coreStepBase_sound ihE hElt (f := Val.conc tf) trivial hx_lt hst_lt hsat (Grounds.conc tf) hx hst hk hyes
+              | stemV _ | forkV _ _ =>
+                rw [hfe] at hyes hf hf_lt
+                exact coreStepBase_sound ihE hElt hf_lt hx_lt hst_lt hsat hf hx hst hk hyes
+    · -- Part 2: `CoreCheckSound (fuel + 1)`
+      intro E next v0 tv T ρ hElt hv0_lt hT_lt hT_wf hsat hv0 hyes
+      simp only [coreCheckTy, mkCoreEngines] at hyes
+      by_cases ha : coreHasAbsurd E = true
+      · exact False.elim (coreHasAbsurd_false hsat ha)
+      · simp only [ha, Bool.false_eq_true, ↓reduceIte] at hyes
+        have hv : Grounds ρ (coreResolve E v0) tv := coreResolve_grounds hsat hv0
+        have hv_lt : valLt next (coreResolve E v0) := coreResolve_lt hElt hv0_lt
+        generalize coreResolve E v0 = v at hyes hv hv_lt
+        cases T with
+        | anyT => trivial
+        | emptyT => simp at hyes
+        | treeT => trivial
+        | dataT P cs =>
+          simp only at hyes
+          by_cases hp : predChk E v P = true
+          · exact hpred ρ E v tv P hsat hv hp
+          · simp [hp] at hyes
+        | refineT A P =>
+          simp only [andThen_yes_iff] at hyes
+          obtain ⟨hA, hP⟩ := hyes
+          refine ⟨ihC E next v tv A ρ hElt hv_lt hT_lt hT_wf hsat hv hA, ?_⟩
+          by_cases hp : predChk E v P = true
+          · exact hpred ρ E v tv P hsat hv hp
+          · simp [hp] at hP
+        | theT A tgt =>
+          simp only [andThen_yes_iff] at hyes
+          obtain ⟨hA, heq⟩ := hyes
+          refine ⟨ihC E next v tv A ρ hElt hv_lt hT_lt.1 hT_wf hsat hv hA, ?_⟩
+          by_cases hcl : coreEqClosure (fuel + 1) E v (coreResolve E tgt) = true
+          · have hgt : Grounds ρ (coreResolve E tgt) tv := coreEqClosure_grounds_right (fuel + 1) hsat hv hcl
+            exact coreResolve_grounds_rev hsat hgt
+          · simp [hcl] at heq
+        | eqT a b =>
+          simp only at hyes
+          by_cases hleaf : vIsLeaf v = true
+          · simp only [hleaf, Bool.true_and] at hyes
+            by_cases hcl : coreEqClosure (fuel + 1) E (coreResolve E a) (coreResolve E b) = true
+            · have htv : tv = Tree.leaf := by
+                cases hv with
+                | conc => cases tv <;> first | rfl | (simp [vIsLeaf] at hleaf)
+                | _ => simp [vIsLeaf] at hleaf
+              obtain ⟨ta, hga⟩ := valNoCall_grounds ρ a hT_wf
+              have hga_res : Grounds ρ (coreResolve E a) ta := coreResolve_grounds hsat hga
+              have hgb_res : Grounds ρ (coreResolve E b) ta := coreEqClosure_grounds_right (fuel + 1) hsat hga_res hcl
+              exact ⟨htv, ta, hga, coreResolve_grounds_rev hsat hgb_res⟩
+            · simp [hcl] at hyes
+          · simp [hleaf] at hyes
+        | sigmaT A B =>
+          simp only at hyes
+          by_cases hsymv : isSym v = true
+          · simp [hsymv] at hyes
+          · have hnsv : isSym v = false := Bool.eq_false_iff.mpr hsymv
+            simp only [hsymv, Bool.false_eq_true, ↓reduceIte] at hyes
+            by_cases hfk : vIsFork v = true
+            · simp only [hfk, ↓reduceIte, andThen_yes_iff] at hyes
+              obtain ⟨hA, hB⟩ := hyes
+              rcases grounds_non_sym_cases hv hnsv with ⟨hvl, rfl⟩ | ⟨_, hvs, _, rfl, _⟩ | ⟨_, _, _, a_t, b_t, rfl, ha_g, hb_g⟩
+              · cases v with | conc t => cases t <;> simp [vIsLeaf, vIsFork] at hvl hfk | _ => simp [vIsLeaf] at hvl
+              · cases v with | conc t => cases t <;> simp [vIsStem, vIsFork] at hvs hfk | stemV _ => simp [vIsFork] at hfk | _ => simp [vIsStem] at hvs
+              · have hA_sem := ihC E next (vFst v) a_t A ρ hElt (valLt_vFst hv_lt) hT_lt.1 hT_wf.1 hsat ha_g hA
+                have hB_sem := ihC E next (vSnd v) b_t (B (vFst v)) ρ hElt (valLt_vSnd hv_lt)
+                  (hT_lt.2 next (vFst v) (Nat.le_refl _) (valLt_vFst hv_lt)) (hT_wf.2.1 (vFst v)) hsat hb_g hB
+                exact ⟨a_t, b_t, rfl, hA_sem, (hT_wf.2.2 ρ (vFst v) a_t b_t ha_g).mp hB_sem⟩
+            · simp [hfk] at hyes
+        | piT A B =>
+          simp only at hyes
+          intro x hxA
+          let ρ' : Nat → Tree := fun i => if i == next then x else ρ i
+          have hag : ∀ i, i < next → ρ i = ρ' i := fun i hi => by simp [ρ', Nat.ne_of_lt hi]
+          have hle1 : next ≤ next + 1 := Nat.le_succ next
+          have hx0 : ρ' next = x := by simp [ρ']
+          have hE1_lt : coreEvalLt (next + 1) (coreAssumeTy A next E) :=
+            coreAssumeTy_lt (Nat.lt_succ_self next) (coreTyLt_mono hle1 hT_lt.1) (coreEvalLt_mono hle1 hElt)
+          have hxA' : CoreSemInhab ρ' (ρ' next) A := by
+            rw [hx0]; exact (coreSemInhab_agree_below hag hT_lt.1 x).mp hxA
+          have hE1_sat : CoreEnvSat ρ' (coreAssumeTy A next E) :=
+            coreAssumeTy_sound hT_wf.1 hxA' (coreEnvSat_agree_below hag hElt hsat)
+          have hmlt' : machineLt (next + 1) (VMachine.run v (Val.sym next) []) :=
+            ⟨valLt_mono hle1 hv_lt, Nat.lt_succ_self next, fun _ h => by simp at h⟩
+          have hgm' : GroundsMachine ρ' (VMachine.run v (Val.sym next) []) (mStart tv x) :=
+            GroundsMachine.run (grounds_agree_below hag hv_lt hv) (by rw [← hx0]; exact Grounds.sym next) GroundsStack.nil
+          have hk_sound : CoreContSound (fun y => CoreSemInhab ρ y (B (Val.conc x))) (next + 1) ρ'
+              (fun E' next' res => (mkCoreEngines teqComb predChk fuel).chk E' next' res (B (Val.sym next))) := by
+            intro E' next' res ρ2 y hle_n hag2 hE'lt hres_lt hE'sat hres_g hchkB
+            have hBy1 : CoreSemInhab ρ2 y (B (Val.sym next)) :=
+              ihC E' next' res y (B (Val.sym next)) ρ2 hE'lt hres_lt
+                (hT_lt.2 next' (Val.sym next) (Nat.le_trans hle1 hle_n) (by simp only [valLt]; omega))
+                (hT_wf.2.1 (Val.sym next)) hE'sat hres_g hchkB
+            have hρ2x : ρ2 next = x := by rw [← hag2 next (Nat.lt_succ_self next), hx0]
+            have hBy2 : CoreSemInhab ρ2 y (B (Val.conc x)) :=
+              (hT_wf.2.2 ρ2 (Val.sym next) x y (by rw [← hρ2x]; exact Grounds.sym next)).mp hBy1
+            have hag_tot : ∀ i, i < next → ρ i = ρ2 i := fun i hi =>
+              (hag i hi).trans (hag2 i (Nat.lt_succ_of_lt hi))
+            exact (coreSemInhab_agree_below hag_tot (hT_lt.2 next (Val.conc x) (Nat.le_refl _) trivial) y).mpr hBy2
+          exact ihE _ (next + 1) _ _ _ _ ρ' hE1_lt hmlt' hE1_sat hgm' hk_sound hyes
+        | partialPiT _ _ => simp at hyes
+
+-- Global Soundness for EVERY core type former (`Any`, `Empty`, `Tree`, `Data`, `Refine`, `The`, `Eq`, dependent `Sigma`, dependent `Pi`)!
+theorem core_global_soundness
+    {teqComb : Tree} {teqPartial : Tree → Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    (hteq : TeqSpec teqComb teqPartial) (hpred : PredOracleSound predChk)
+    (fuel : Nat) (v : Tree) (T : CoreTy) (ρ : Nat → Tree)
+    (hT_lt : coreTyLt 0 T) (hT_wf : CoreTyWf T)
+    (hchk : coreCheckTy teqComb predChk [] fuel 0 (Val.conc v) T = Res.yes) :
+    CoreSemInhab ρ v T ∧ ¬ CoreRefuted ρ v T := by
+  have hsem : CoreSemInhab ρ v T :=
+    (core_sound_eval_and_check hteq hpred fuel).2 [] 0 (Val.conc v) v T ρ
+      (fun _ h => by simp at h) trivial hT_lt hT_wf (fun _ h => by simp at h) (Grounds.conc v) hchk
+  exact ⟨hsem, fun hr => hr hsem⟩
+
+-- End-to-End Total Recursive `Pi` Soundness WITH `recGuard` ARMED INSIDE `coreRunEv`!
+theorem core_global_soundness_rec_pi
+    {teqComb : Tree} {teqPartial : Tree → Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    (hteq : TeqSpec teqComb teqPartial) (hpred : PredOracleSound predChk)
+    (fuel : Nat) (f : Tree) (A : CoreTy) (B : Val → CoreTy) (ρ0 : Nat → Tree)
+    (hT_lt : coreTyLt 0 (CoreTy.piT A B)) (hT_wf : CoreTyWf (CoreTy.piT A B))
+    (hchk : coreRunEv teqComb predChk
+              (CoreLayer.recGuard f (Val.sym 0) A B :: coreAssumeTy A 0 [])
+              fuel 1 (VMachine.run (Val.conc f) (Val.sym 0) [])
+              (fun E' next' res => coreCheckTy teqComb predChk E' fuel next' res (B (Val.sym 0))) = Res.yes) :
+    CoreSemInhab ρ0 f (CoreTy.piT A B) ∧ ¬ CoreRefuted ρ0 f (CoreTy.piT A B) := by
+  have hsem : ∀ x, CoreSemInhab ρ0 x A → ∃ y, EvalsTo f x y ∧ CoreSemInhab ρ0 y (B (Val.conc x)) := by
+    intro x
+    refine WellFounded.induction (C := fun x => CoreSemInhab ρ0 x A → ∃ y, EvalsTo f x y ∧ CoreSemInhab ρ0 y (B (Val.conc x))) strictSubterm_wf x ?_
+    intro x ih hxA
+    let ρ : Nat → Tree := fun _ => x
+    have hag0 : ∀ i, i < 0 → ρ0 i = ρ i := fun _ h => absurd h (Nat.not_lt_zero _)
+    have hE_lt : coreEvalLt 1 (CoreLayer.recGuard f (Val.sym 0) A B :: coreAssumeTy A 0 []) := by
+      intro l hl; simp only [List.mem_cons] at hl
+      cases hl with
+      | inl h => subst h; exact ⟨Nat.zero_lt_one, coreTyLt_mono (Nat.zero_le 1) hT_lt.1, fun m v hm hv => hT_lt.2 m v (Nat.zero_le m) hv⟩
+      | inr hm => exact coreAssumeTy_lt Nat.zero_lt_one (coreTyLt_mono (Nat.zero_le 1) hT_lt.1) (fun _ h => by simp at h) l hm
+    have hxA_ρ : CoreSemInhab ρ (ρ 0) A := (coreSemInhab_agree_below hag0 hT_lt.1 x).mp hxA
+    have hrec_sat : CoreLayerSat ρ (CoreLayer.recGuard f (Val.sym 0) A B) := by
+      refine ⟨⟨x, Grounds.sym 0⟩, fun tOrig htOrig x' hsub hx'A => ?_, hT_wf.1, hT_wf.2.1, hT_wf.2.2⟩
+      cases htOrig with
+      | sym _ =>
+        have hx'0 : CoreSemInhab ρ0 x' A := (coreSemInhab_agree_below hag0 hT_lt.1 x').mpr hx'A
+        obtain ⟨y, hev, hyB0⟩ := ih x' hsub hx'0
+        exact ⟨y, hev, (coreSemInhab_agree_below hag0 (hT_lt.2 0 (Val.conc x') (Nat.le_refl _) trivial) y).mp hyB0⟩
+    have hE_sat : CoreEnvSat ρ (CoreLayer.recGuard f (Val.sym 0) A B :: coreAssumeTy A 0 []) :=
+      coreEnvSat_cons hrec_sat (coreAssumeTy_sound hT_wf.1 hxA_ρ (fun _ h => by simp at h))
+    have hmlt : machineLt 1 (VMachine.run (Val.conc f) (Val.sym 0) []) := ⟨trivial, Nat.zero_lt_one, fun _ h => by simp at h⟩
+    have hgm : GroundsMachine ρ (VMachine.run (Val.conc f) (Val.sym 0) []) (mStart f x) :=
+      GroundsMachine.run (Grounds.conc f) (Grounds.sym 0) GroundsStack.nil
+    have hk_sound : CoreContSound (fun y => CoreSemInhab ρ0 y (B (Val.conc x))) 1 ρ
+        (fun E' next' res => coreCheckTy teqComb predChk E' fuel next' res (B (Val.sym 0))) := by
+      intro E' next' res ρ' y hnx' hag' hE'lt hres_lt hE'sat hres_g hchkB
+      have hBy1 : CoreSemInhab ρ' y (B (Val.sym 0)) :=
+        (core_sound_eval_and_check hteq hpred fuel).2 E' next' res y (B (Val.sym 0)) ρ' hE'lt hres_lt
+          (hT_lt.2 next' (Val.sym 0) (Nat.zero_le _) (by simp only [valLt]; omega))
+          (hT_wf.2.1 (Val.sym 0)) hE'sat hres_g hchkB
+      have hρ'0 : ρ' 0 = x := (hag' 0 Nat.zero_lt_one).symm
+      have hBy2 : CoreSemInhab ρ' y (B (Val.conc x)) :=
+        (hT_wf.2.2 ρ' (Val.sym 0) x y (by rw [← hρ'0]; exact Grounds.sym 0)).mp hBy1
+      exact (coreSemInhab_agree_below (fun _ h => absurd h (Nat.not_lt_zero _)) (hT_lt.2 0 (Val.conc x) (Nat.le_refl _) trivial) y).mpr hBy2
+    exact (core_sound_eval_and_check hteq hpred fuel).1 _ 1 _ _ _ _ ρ hE_lt hmlt hE_sat hgm hk_sound hchk
+  exact ⟨hsem, fun hr => hr hsem⟩
+
+-- End-to-End `asComb` Cut Soundness INSIDE `coreRunEv`!
+theorem core_global_soundness_as_cut
+    {teqComb : Tree} {teqPartial : Tree → Tree} {predChk : CoreEval → Val → (Tree → Prop) → Bool}
+    (hteq : TeqSpec teqComb teqPartial) (hpred : PredOracleSound predChk)
+    (fuel : Nat) (T_raw fn g : Tree) (A C : CoreTy) (B D : Val → CoreTy) (ρ : Nat → Tree)
+    (hfn_lt : coreTyLt 0 (CoreTy.piT A B)) (hfn_wf : CoreTyWf (CoreTy.piT A B))
+    (hg_lt : coreTyLt 0 (CoreTy.piT C D)) (hg_wf : CoreTyWf (CoreTy.piT C D))
+    (hchk_fn : coreCheckTy teqComb predChk [] fuel 0 (Val.conc fn) (CoreTy.piT A B) = Res.yes)
+    (hchk_g : coreCheckTy teqComb predChk [CoreLayer.cutAs fn A B] fuel 0 (Val.conc g) (CoreTy.piT C D) = Res.yes) :
+    CoreSemInhab ρ (asComb T_raw fn) (CoreTy.piT A B) ∧ CoreSemInhab ρ g (CoreTy.piT C D) := by
+  have ⟨hfn_sem, _⟩ := core_global_soundness hteq hpred fuel fn (CoreTy.piT A B) ρ hfn_lt hfn_wf hchk_fn
+  have has_sem : CoreSemInhab ρ (asComb T_raw fn) (CoreTy.piT A B) := by
+    intro x hxA
+    obtain ⟨y, hev, hyB⟩ := hfn_sem x hxA
+    exact ⟨y, (asComb_evals_iff T_raw fn x y).mpr hev, hyB⟩
+  have hE_lt : coreEvalLt 0 [CoreLayer.cutAs fn A B] := by
+    intro l hl; simp only [List.mem_singleton] at hl; subst hl; exact hfn_lt
+  have hE_sat : CoreEnvSat ρ [CoreLayer.cutAs fn A B] :=
+    coreEnvSat_cons ⟨hfn_sem, hfn_wf.1, hfn_wf.2.1, hfn_wf.2.2⟩ (fun _ h => by simp at h)
+  have hg_sem : CoreSemInhab ρ g (CoreTy.piT C D) :=
+    (core_sound_eval_and_check hteq hpred fuel).2 [CoreLayer.cutAs fn A B] 0 (Val.conc g) g (CoreTy.piT C D) ρ
+      hE_lt trivial hg_lt hg_wf hE_sat (Grounds.conc g) hchk_g
+  exact ⟨has_sem, hg_sem⟩
+
+-- ================================================================
+-- 12. Instrumented Concrete Semantics: Step-Bounds, Usage, Effects & Sensitivity
+-- ================================================================
+
+-- 12a. Operational Step-Cap Soundness (`ev_set_cap` / `bounded_pi`)
+def ReachesIn (b : Nat) (m : Machine) (v : Tree) : Prop :=
+  ∃ n, n ≤ b ∧ mAdvance n m = Machine.done v
+
+theorem reachesIn_done (b : Nat) (v : Tree) : ReachesIn b (Machine.done v) v :=
+  ⟨0, Nat.zero_le b, rfl⟩
+
+theorem reachesIn_mono {b1 b2 : Nat} {m : Machine} {v : Tree} (hle : b1 ≤ b2)
+    (h : ReachesIn b1 m v) : ReachesIn b2 m v := by
+  obtain ⟨n, hn, hm⟩ := h
+  exact ⟨n, Nat.le_trans hn hle, hm⟩
+
+theorem reachesIn_to_advance {b : Nat} {m : Machine} {v : Tree}
+    (h : ReachesIn b m v) : mAdvance b m = Machine.done v := by
+  obtain ⟨n, hn, hm⟩ := h
+  have hdiff : n + (b - n) = b := Nat.add_sub_cancel' hn
+  rw [← hdiff, mAdvance_add, hm, mAdvance_done]
+
+theorem reachesIn_of_step {b : Nat} {m : Machine} {v : Tree}
+    (h : ReachesIn b (mStep m) v) : ReachesIn (b + 1) m v := by
+  obtain ⟨n, hn, hm⟩ := h
+  exact ⟨n + 1, Nat.succ_le_succ hn, hm⟩
+
+theorem reachesIn_of_settle {b : Nat} {m : Machine} {v : Tree}
+    (h : ReachesIn b (mSettle m) v) : ReachesIn (b + 1) m v := by
+  obtain ⟨n, hn, hm⟩ := h
+  cases n with
+  | zero =>
+    simp only [mAdvance] at hm
+    cases m with
+    | done w => simp [mSettle] at hm; subst hm; exact ⟨0, Nat.zero_le _, rfl⟩
+    | run f x st =>
+      have hstep : mStep (Machine.run f x st) = Machine.done v := by simp [mStep, hm]
+      exact ⟨1, Nat.succ_le_succ (Nat.zero_le _), by simp [mAdvance, hstep]⟩
+  | succ n' =>
+    simp only [mAdvance, mStep, mSettle_idem] at hm
+    exact ⟨n' + 1, Nat.le_succ_of_le hn, hm⟩
+
+-- Concrete step-capped evaluator (models `ev_set_cap(E, cap)` on concrete runs; 0-cost `mSettle`, 1 cap per rule)
+def cappedRun : Nat → Machine → (Tree → Res) → Res
+  | _,     Machine.done v,     k => k v
+  | 0,     Machine.run _ _ _,  _ => Res.fail
+  | cap+1, Machine.run f x st, k =>
+    match mSettle (Machine.run f x st) with
+    | Machine.done v       => k v
+    | Machine.run f' x' s' => cappedRun cap (mRule f' x' s') k
+
+-- Operational step-cap soundness: `cappedRun cap m k = yes` guarantees `mAdvance cap m = done vc` (`BoundedInhab`)!
+theorem cappedRun_sound :
+    ∀ cap (m : Machine) (P : Tree → Prop) (k : Tree → Res),
+      (∀ vc, k vc = Res.yes → P vc) →
+      cappedRun cap m k = Res.yes →
+      ∃ vc, ReachesIn cap m vc ∧ mAdvance cap m = Machine.done vc ∧ P vc := by
+  intro cap
+  induction cap with
+  | zero =>
+    intro m P k hk hyes
+    cases m with
+    | done v => exact ⟨v, reachesIn_done 0 v, rfl, hk v hyes⟩
+    | run _ _ _ => simp [cappedRun] at hyes
+  | succ cap ih =>
+    intro m P k hk hyes
+    cases m with
+    | done v => exact ⟨v, reachesIn_done (cap + 1) v, mAdvance_done (cap + 1) v, hk v hyes⟩
+    | run f x st =>
+      simp only [cappedRun] at hyes
+      cases hs : mSettle (Machine.run f x st) with
+      | done v =>
+        rw [hs] at hyes
+        have hstep : mStep (Machine.run f x st) = Machine.done v := by simp [mStep, hs]
+        have hr : ReachesIn (cap + 1) (Machine.run f x st) v :=
+          ⟨1, Nat.succ_le_succ (Nat.zero_le _), by simp [mAdvance, hstep]⟩
+        exact ⟨v, hr, reachesIn_to_advance hr, hk v hyes⟩
+      | run f' x' s' =>
+        rw [hs] at hyes
+        have hstep : mStep (Machine.run f x st) = mRule f' x' s' := by simp [mStep, hs]
+        obtain ⟨vc, hrc, _, hP⟩ := ih (mRule f' x' s') P k hk hyes
+        have hr : ReachesIn (cap + 1) (Machine.run f x st) vc := by
+          apply reachesIn_of_step
+          rw [hstep]; exact hrc
+        exact ⟨vc, hr, reachesIn_to_advance hr, hP⟩
+
+-- 12b. Instrumented Usage Machine (counts exact concrete eliminations of tracked value `u`)
+inductive UsageOp : Type where
+  | elim : UsageOp
+  | pure : UsageOp
+  deriving DecidableEq, Repr
+
+structure UsageTrace where
+  steps : Nat
+  elims : Nat
+  deriving DecidableEq, Repr
+
+def runUsageTrace : List UsageOp → UsageTrace
+  | []                  => { steps := 0, elims := 0 }
+  | UsageOp.elim :: ops => let t := runUsageTrace ops; { steps := t.steps + 1, elims := t.elims + 1 }
+  | UsageOp.pure :: ops => let t := runUsageTrace ops; { steps := t.steps + 1, elims := t.elims }
+
+def checkUsageOps (maxU : Nat) (used : Nat) : List UsageOp → Option Nat
+  | []                  => some used
+  | UsageOp.pure :: ops => checkUsageOps maxU used ops
+  | UsageOp.elim :: ops =>
+      if used + 1 ≤ maxU then checkUsageOps maxU (used + 1) ops else none
+
+theorem checkUsageOps_sound (maxU : Nat) :
+    ∀ ops used fin,
+      used ≤ maxU →
+      checkUsageOps maxU used ops = some fin →
+      fin = used + (runUsageTrace ops).elims ∧ fin ≤ maxU := by
+  intro ops
+  induction ops with
+  | nil =>
+    intro used fin hle h
+    simp only [checkUsageOps] at h
+    injection h with heq; subst heq
+    exact ⟨by simp [runUsageTrace], hle⟩
+  | cons op rest ih =>
+    intro used fin hle h
+    cases op with
+    | pure =>
+      simp only [checkUsageOps] at h
+      obtain ⟨hfin, hmx⟩ := ih used fin hle h
+      exact ⟨by simp only [runUsageTrace]; exact hfin, hmx⟩
+    | elim =>
+      simp only [checkUsageOps] at h
+      split at h
+      · rename_i hle'
+        obtain ⟨hfin, hmx⟩ := ih (used + 1) fin hle' h
+        exact ⟨by simp only [runUsageTrace]; omega, hmx⟩
+      · simp at h
+
+theorem usage_machine_sound (minU maxU : Nat) (ops : List UsageOp) (fin : Nat)
+    (hchk : checkUsageOps maxU 0 ops = some fin)
+    (hmin : minU ≤ fin) :
+    minU ≤ (runUsageTrace ops).elims ∧ (runUsageTrace ops).elims ≤ maxU := by
+  obtain ⟨hfin, hmx⟩ := checkUsageOps_sound maxU ops 0 fin (Nat.zero_le maxU) hchk
+  omega
+
+-- 12c. Instrumented Effect Machine (executes capability steps & yields concrete `EffTrace`)
+structure EffRunResult (S : Type) where
+  finalState : S
+  trace      : List Unit
+
+def runEffMachine {S A : Type} (step : S → A → EffOutcome S) : S → List A → Option S
+  | s, []        => some s
+  | s, a :: rest =>
+      match step s a with
+      | EffOutcome.ok s1 => runEffMachine step s1 rest
+      | EffOutcome.err   => none
+
+theorem effMachine_sound {S A : Type} (step : S → A → EffOutcome S) (post : S → Bool)
+    (init : S) (calls : List A) (h : checkEffTrace step post init calls = true) :
+    ∃ fin, runEffMachine step init calls = some fin ∧ EffTrace step init calls fin ∧ post fin = true := by
+  induction calls generalizing init with
+  | nil => exact ⟨init, rfl, EffTrace.nil init, h⟩
+  | cons a rest ih =>
+    simp only [checkEffTrace] at h
+    cases hs : step init a with
+    | err => rw [hs] at h; simp at h
+    | ok s1 =>
+      rw [hs] at h
+      obtain ⟨fin, hrun, htr, hpost⟩ := ih s1 h
+      exact ⟨fin, by simp [runEffMachine, hs, hrun], EffTrace.cons hs htr, hpost⟩
+
+-- 12d. Relational Sensitivity Soundness over Concrete `EvalsTo` Pairs (`sensitive_nat`)
+def natToTree : Nat → Tree
+  | 0     => Tree.leaf
+  | n + 1 => Tree.fork Tree.leaf (natToTree n)
+
+theorem natToTree_inj : ∀ a b, natToTree a = natToTree b → a = b := by
+  intro a
+  induction a with
+  | zero => intro b h; cases b with | zero => rfl | succ _ => simp [natToTree] at h
+  | succ a ih => intro b h; cases b with | zero => simp [natToTree] at h | succ b => simp [natToTree] at h; exact congrArg Nat.succ (ih b h)
+
+def TreeLipschitz (r : Nat) (f : Tree) : Prop :=
+  ∀ x y vx vy,
+    EvalsTo f (natToTree x) (natToTree vx) →
+    EvalsTo f (natToTree y) (natToTree vy) →
+    natDist vx vy ≤ r * natDist x y
+
+theorem treeLipschitz_comp {r1 r2 : Nat} {f g fg : Tree}
+    (hf : TreeLipschitz r1 f) (hg : TreeLipschitz r2 g)
+    (hcomp : ∀ x, ∃ gx y, EvalsTo g (natToTree x) (natToTree gx) ∧ EvalsTo f (natToTree gx) (natToTree y) ∧ EvalsTo fg (natToTree x) (natToTree y)) :
+    TreeLipschitz (r1 * r2) fg := by
+  intro x y vx vy hvx hvy
+  obtain ⟨gx, vx', hgx, hfx, hfgx⟩ := hcomp x
+  obtain ⟨gy, vy', hgy, hfy, hfgy⟩ := hcomp y
+  have hvx_eq : vx = vx' := natToTree_inj vx vx' (mAdvance_det hvx hfgx)
+  have hvy_eq : vy = vy' := natToTree_inj vy vy' (mAdvance_det hvy hfgy)
+  subst hvx_eq hvy_eq
+  have h1 := hf gx gy vx vy hfx hfy
+  have h2 := Nat.mul_le_mul_left r1 (hg x y gx gy hgx hgy)
+  rw [← Nat.mul_assoc] at h2
+  exact Nat.le_trans h1 h2
+
+-- ================================================================
+-- 13. Indexed Cumulative Universes (`UTy`) & World Soundness (`world_check_v`)
+-- ================================================================
+
+inductive WorldTag : Type where
+  | total  : WorldTag
+  | pure   : WorldTag
+  | linear : WorldTag
+  | fin    : WorldTag
+  deriving DecidableEq, Repr
+
+inductive UTy : Nat → Type where
+  | uAny       : UTy 0
+  | uEmpty     : UTy 0
+  | uFin       : List Tree → UTy 0
+  | uTree      : UTy 0
+  | uPi        : {i : Nat} → UTy i → UTy i → UTy i
+  | uPartialPi : {i : Nat} → UTy i → UTy i → UTy i
+  | uEffectPi  : {i : Nat} → UTy i → UTy i → UTy i
+  | uUsagePi   : {i : Nat} → Nat → Nat → UTy i → UTy i → UTy i
+  | uSigma     : {i : Nat} → UTy i → UTy i → UTy i
+  | uLift      : {i j : Nat} → i ≤ j → UTy i → UTy j
+  | uUniv      : (k : Nat) → UTy (k + 1)
+
+def ElUTy : {i : Nat} → UTy i → Tree → Prop
+  | _, UTy.uAny            => fun _ => True
+  | _, UTy.uEmpty          => fun _ => False
+  | _, UTy.uFin ms         => fun t => t ∈ ms
+  | _, UTy.uTree           => fun _ => True
+  | _, UTy.uPi A B         => fun f => ∀ x, ElUTy A x → ∃ y, EvalsTo f x y ∧ ElUTy B y
+  | _, UTy.uPartialPi A B  => fun f => ∀ x y, ElUTy A x → EvalsTo f x y → ElUTy B y
+  | _, UTy.uEffectPi A B   => fun f => ∀ x, ElUTy A x → ∃ y, EvalsTo f x y ∧ ElUTy B y
+  | _, UTy.uUsagePi _ _ A B => fun f => ∀ x, ElUTy A x → ∃ y, EvalsTo f x y ∧ ElUTy B y
+  | _, UTy.uSigma A B      => fun p => ∃ a b, p = Tree.fork a b ∧ ElUTy A a ∧ ElUTy B b
+  | _, UTy.uLift _ U       => ElUTy U
+  | _, UTy.uUniv _         => fun _ => True
+
+def IsTotalUTy : {i : Nat} → UTy i → Prop
+  | _, UTy.uAny             => True
+  | _, UTy.uEmpty           => True
+  | _, UTy.uFin _           => True
+  | _, UTy.uTree            => True
+  | _, UTy.uPi A B          => IsTotalUTy A ∧ IsTotalUTy B
+  | _, UTy.uPartialPi _ _   => False
+  | _, UTy.uEffectPi A B    => IsTotalUTy A ∧ IsTotalUTy B
+  | _, UTy.uUsagePi _ _ A B => IsTotalUTy A ∧ IsTotalUTy B
+  | _, UTy.uSigma A B       => IsTotalUTy A ∧ IsTotalUTy B
+  | _, UTy.uLift _ U        => IsTotalUTy U
+  | _, UTy.uUniv _          => True
+
+def IsPureUTy : {i : Nat} → UTy i → Prop
+  | _, UTy.uAny             => True
+  | _, UTy.uEmpty           => True
+  | _, UTy.uFin _           => True
+  | _, UTy.uTree            => True
+  | _, UTy.uPi A B          => IsPureUTy A ∧ IsPureUTy B
+  | _, UTy.uPartialPi A B   => IsPureUTy A ∧ IsPureUTy B
+  | _, UTy.uEffectPi _ _    => False
+  | _, UTy.uUsagePi _ _ A B => IsPureUTy A ∧ IsPureUTy B
+  | _, UTy.uSigma A B       => IsPureUTy A ∧ IsPureUTy B
+  | _, UTy.uLift _ U        => IsPureUTy U
+  | _, UTy.uUniv _          => True
+
+def IsLinearUTy : {i : Nat} → UTy i → Prop
+  | _, UTy.uAny               => True
+  | _, UTy.uEmpty             => True
+  | _, UTy.uFin _             => True
+  | _, UTy.uTree              => True
+  | _, UTy.uPi _ _            => False
+  | _, UTy.uPartialPi _ _     => False
+  | _, UTy.uEffectPi _ _      => False
+  | _, UTy.uUsagePi mn mx A B => mn ≤ mx ∧ IsLinearUTy A ∧ IsLinearUTy B
+  | _, UTy.uSigma A B         => IsLinearUTy A ∧ IsLinearUTy B
+  | _, UTy.uLift _ U          => IsLinearUTy U
+  | _, UTy.uUniv _            => True
+
+def worldCheck : WorldTag → {i : Nat} → UTy i → Bool
+  | WorldTag.total,  _, UTy.uPartialPi _ _     => false
+  | WorldTag.total,  _, UTy.uPi A B            => worldCheck WorldTag.total A && worldCheck WorldTag.total B
+  | WorldTag.total,  _, UTy.uEffectPi A B      => worldCheck WorldTag.total A && worldCheck WorldTag.total B
+  | WorldTag.total,  _, UTy.uUsagePi _ _ A B   => worldCheck WorldTag.total A && worldCheck WorldTag.total B
+  | WorldTag.total,  _, UTy.uSigma A B         => worldCheck WorldTag.total A && worldCheck WorldTag.total B
+  | WorldTag.total,  _, UTy.uLift _ U          => worldCheck WorldTag.total U
+  | WorldTag.total,  _, _                      => true
+  | WorldTag.pure,   _, UTy.uEffectPi _ _      => false
+  | WorldTag.pure,   _, UTy.uPi A B            => worldCheck WorldTag.pure A && worldCheck WorldTag.pure B
+  | WorldTag.pure,   _, UTy.uPartialPi A B     => worldCheck WorldTag.pure A && worldCheck WorldTag.pure B
+  | WorldTag.pure,   _, UTy.uUsagePi _ _ A B   => worldCheck WorldTag.pure A && worldCheck WorldTag.pure B
+  | WorldTag.pure,   _, UTy.uSigma A B         => worldCheck WorldTag.pure A && worldCheck WorldTag.pure B
+  | WorldTag.pure,   _, UTy.uLift _ U          => worldCheck WorldTag.pure U
+  | WorldTag.pure,   _, _                      => true
+  | WorldTag.linear, _, UTy.uPi _ _            => false
+  | WorldTag.linear, _, UTy.uPartialPi _ _     => false
+  | WorldTag.linear, _, UTy.uEffectPi _ _      => false
+  | WorldTag.linear, _, UTy.uUsagePi mn mx A B => (mn ≤ mx) && worldCheck WorldTag.linear A && worldCheck WorldTag.linear B
+  | WorldTag.linear, _, UTy.uSigma A B         => worldCheck WorldTag.linear A && worldCheck WorldTag.linear B
+  | WorldTag.linear, _, UTy.uLift _ U          => worldCheck WorldTag.linear U
+  | WorldTag.linear, _, _                      => true
+  | WorldTag.fin,    _, UTy.uEmpty             => true
+  | WorldTag.fin,    _, UTy.uFin _             => true
+  | WorldTag.fin,    _, UTy.uSigma A B         => worldCheck WorldTag.fin A && worldCheck WorldTag.fin B
+  | WorldTag.fin,    _, UTy.uLift _ U          => worldCheck WorldTag.fin U
+  | WorldTag.fin,    _, _                      => false
+
+theorem worldCheck_total_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.total U = true → IsTotalUTy U := by
+  intro i U h
+  induction U with
+  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uPartialPi _ _ => simp [worldCheck] at h
+  | uPi _ _ ihA ihB | uEffectPi _ _ ihA ihB | uUsagePi _ _ _ _ ihA ihB | uSigma _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true] at h
+    exact ⟨ihA h.1, ihB h.2⟩
+  | uLift _ _ ih => exact ih h
+
+theorem worldCheck_pure_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.pure U = true → IsPureUTy U := by
+  intro i U h
+  induction U with
+  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uEffectPi _ _ => simp [worldCheck] at h
+  | uPi _ _ ihA ihB | uPartialPi _ _ ihA ihB | uUsagePi _ _ _ _ ihA ihB | uSigma _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true] at h
+    exact ⟨ihA h.1, ihB h.2⟩
+  | uLift _ _ ih => exact ih h
+
+theorem worldCheck_linear_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.linear U = true → IsLinearUTy U := by
+  intro i U h
+  induction U with
+  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uPi _ _ | uPartialPi _ _ | uEffectPi _ _ => simp [worldCheck] at h
+  | uUsagePi mn mx _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨h.1.1, ihA h.1.2, ihB h.2⟩
+  | uSigma _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true] at h
+    exact ⟨ihA h.1, ihB h.2⟩
+  | uLift _ _ ih => exact ih h
+
+def listProduct (xs ys : List Tree) : List Tree :=
+  xs.flatMap fun a => ys.map fun b => Tree.fork a b
+
+theorem mem_listProduct {xs ys : List Tree} {p : Tree} :
+    p ∈ listProduct xs ys ↔ ∃ a b, p = Tree.fork a b ∧ a ∈ xs ∧ b ∈ ys := by
+  simp only [listProduct, List.mem_flatMap, List.mem_map]
+  constructor
+  · intro ⟨a, ha, b, hb, hp⟩; exact ⟨a, b, hp.symm, ha, hb⟩
+  · intro ⟨a, b, hp, ha, hb⟩; exact ⟨a, ha, b, hb, hp.symm⟩
+
+-- Soundness of `FinType` world: every accepted type has an exact finite enumerable member list!
+theorem worldCheck_fin_sound :
+    ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.fin U = true →
+      ∃ ms : List Tree, ∀ t, ElUTy U t ↔ t ∈ ms := by
+  intro i U h
+  induction U with
+  | uEmpty => exact ⟨[], fun t => by simp [ElUTy]⟩
+  | uFin ms => exact ⟨ms, fun _ => Iff.rfl⟩
+  | uLift _ _ ih => exact ih h
+  | uSigma _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true] at h
+    obtain ⟨mA, hA⟩ := ihA h.1
+    obtain ⟨mB, hB⟩ := ihB h.2
+    refine ⟨listProduct mA mB, fun p => ?_⟩
+    rw [mem_listProduct]
+    simp only [ElUTy]
+    constructor
+    · intro ⟨a, b, hp, ha, hb⟩; exact ⟨a, b, hp, (hA a).mp ha, (hB b).mp hb⟩
+    · intro ⟨a, b, hp, ha, hb⟩; exact ⟨a, b, hp, (hA a).mpr ha, (hB b).mpr hb⟩
+  | uAny | uTree | uPi _ _ | uPartialPi _ _ | uEffectPi _ _ | uUsagePi _ _ _ _ | uUniv _ =>
+    simp [worldCheck] at h
+
+-- ================================================================
+-- 14. Binary Logical Relations: Parametricity (`abs_t`/`forall_t`) & Quotient Respectfulness
+-- ================================================================
+
+-- Binary relational grounding: two concrete trees `(t1, t2)` related by symbolic `v` under `(ρ1, ρ2)`
+-- where abstract/quotient symbols carry arbitrary binary relations `R u`!
+inductive RelGrounds (ρ1 ρ2 : Nat → Tree) (R : Nat → Tree → Tree → Prop) : Val → Tree → Tree → Prop where
+  | conc  (x : Tree) : RelGrounds ρ1 ρ2 R (Val.conc x) x x
+  | stemV {c : Val} {t1 t2 : Tree} :
+      RelGrounds ρ1 ρ2 R c t1 t2 → RelGrounds ρ1 ρ2 R (Val.stemV c) (Tree.stem t1) (Tree.stem t2)
+  | forkV {l r : Val} {l1 l2 r1 r2 : Tree} :
+      RelGrounds ρ1 ρ2 R l l1 l2 → RelGrounds ρ1 ρ2 R r r1 r2 →
+      RelGrounds ρ1 ρ2 R (Val.forkV l r) (Tree.fork l1 r1) (Tree.fork l2 r2)
+  | sym   (u : Nat) :
+      R u (ρ1 u) (ρ2 u) → RelGrounds ρ1 ρ2 R (Val.sym u) (ρ1 u) (ρ2 u)
+
+theorem relGrounds_left {ρ1 ρ2 : Nat → Tree} {R : Nat → Tree → Tree → Prop} {v : Val} {t1 t2 : Tree}
+    (h : RelGrounds ρ1 ρ2 R v t1 t2) : Grounds ρ1 v t1 := by
+  induction h with
+  | conc x => exact Grounds.conc x
+  | stemV _ ih => exact Grounds.stemV ih
+  | forkV _ _ ihl ihr => exact Grounds.forkV ihl ihr
+  | sym u _ => exact Grounds.sym u
+
+theorem relGrounds_right {ρ1 ρ2 : Nat → Tree} {R : Nat → Tree → Tree → Prop} {v : Val} {t1 t2 : Tree}
+    (h : RelGrounds ρ1 ρ2 R v t1 t2) : Grounds ρ2 v t2 := by
+  induction h with
+  | conc x => exact Grounds.conc x
+  | stemV _ ih => exact Grounds.stemV ih
+  | forkV _ _ ihl ihr => exact Grounds.forkV ihl ihr
+  | sym u _ => exact Grounds.sym u
+
+theorem relGrounds_of_eq {ρ1 ρ2 : Nat → Tree} {R : Nat → Tree → Tree → Prop}
+    {v : Val} {t1 t2 : Tree}
+    (h1 : Grounds ρ1 v t1) (h2 : Grounds ρ2 v t2) (hR : ∀ u, R u (ρ1 u) (ρ2 u))
+    (hnc : valNoCall v = true) :
+    RelGrounds ρ1 ρ2 R v t1 t2 := by
+  induction h1 generalizing t2 with
+  | conc x => cases h2; exact RelGrounds.conc x
+  | stemV _ ih => cases h2 with | stemV hc2 => exact RelGrounds.stemV (ih hc2 hnc)
+  | forkV _ _ ihl ihr =>
+    simp only [valNoCall, Bool.and_eq_true] at hnc
+    cases h2 with | forkV hl2 hr2 => exact RelGrounds.forkV (ihl hl2 hnc.1) (ihr hr2 hnc.2)
+  | sym u => cases h2; exact RelGrounds.sym u (hR u)
+  | call _ _ _ => simp [valNoCall] at hnc
+
+-- Parametricity Free Theorem (`∀ α. α → α` is the identity):
+-- If `f` is accepted under `withAbstract 0 E_base` returning `Val.sym 0`, then `∀ x, EvalsTo f x x`!
+theorem forall_free_theorem_id (fuel : Nat) (f : Tree)
+    (hchk : runEv (withAbstract 0 E_base) fuel 1 (VMachine.run (Val.conc f) (Val.sym 0) [])
+              (fun _ _ _ res => if res == Val.sym 0 then Res.yes else Res.fail) = Res.yes) :
+    ∀ x, EvalsTo f x x := by
+  intro x
+  let ρ : Nat → Tree := fun _ => x
+  have hsat : EnvSat ρ (withAbstract 0 E_base) := envSat_cons trivial (envSat_base ρ)
+  have hElt : evalLt 1 (withAbstract 0 E_base) := by
+    intro l hl; simp [withAbstract, E_base] at hl; subst hl; exact Nat.zero_lt_one
+  have hmlt : machineLt 1 (VMachine.run (Val.conc f) (Val.sym 0) []) := ⟨trivial, Nat.zero_lt_one, fun _ h => by simp at h⟩
+  have hgm : GroundsMachine ρ (VMachine.run (Val.conc f) (Val.sym 0) []) (mStart f x) :=
+    GroundsMachine.run (Grounds.conc f) (Grounds.sym 0) GroundsStack.nil
+  have hk : ContSound (fun y => y = x) 1 ρ (fun _ _ _ res => if res == Val.sym 0 then Res.yes else Res.fail) := by
+    intro E' fl' next' v_s ρ' v_c hag _ hg hyes
+    dsimp only at hyes
+    split at hyes
+    · rename_i heq
+      have hvs : v_s = Val.sym 0 := beq_iff_eq.mp heq; subst hvs
+      cases hg with | sym _ => exact (hag 0 Nat.zero_lt_one).symm
+    · simp at hyes
+  obtain ⟨vc, hrc, heq⟩ := sound_eval_all fuel _ fuel 1 _ _ _ _ ρ (Nat.le_refl _) hElt hmlt hsat hgm hk hchk
+  subst heq; exact hrc
+
+-- Binary Parametricity Theorem (`withAbstract` preserves EVERY binary relation `R` on any output `v_s`!)
+theorem abstract_parametric_preserves_rel (fuel : Nat) (f : Tree) (outVal : Val)
+    (hnc : valNoCall outVal = true) (hlt_out : valLt 1 outVal)
+    (hchk : runEv (withAbstract 0 E_base) fuel 1 (VMachine.run (Val.conc f) (Val.sym 0) [])
+              (fun _ _ _ res => if res == outVal then Res.yes else Res.fail) = Res.yes) :
+    ∀ (R : Tree → Tree → Prop) x1 x2, R x1 x2 →
+      ∃ y1 y2, EvalsTo f x1 y1 ∧ EvalsTo f x2 y2 ∧
+        RelGrounds (fun _ => x1) (fun _ => x2) (fun _ => R) outVal y1 y2 := by
+  intro R x1 x2 hR
+  have hrun : ∀ x, ∃ y, EvalsTo f x y ∧ Grounds (fun _ => x) outVal y := by
+    intro x
+    let ρ : Nat → Tree := fun _ => x
+    have hsat : EnvSat ρ (withAbstract 0 E_base) := envSat_cons trivial (envSat_base ρ)
+    have hElt : evalLt 1 (withAbstract 0 E_base) := by
+      intro l hl; simp [withAbstract, E_base] at hl; subst hl; exact Nat.zero_lt_one
+    have hmlt : machineLt 1 (VMachine.run (Val.conc f) (Val.sym 0) []) := ⟨trivial, Nat.zero_lt_one, fun _ h => by simp at h⟩
+    have hgm : GroundsMachine ρ (VMachine.run (Val.conc f) (Val.sym 0) []) (mStart f x) :=
+      GroundsMachine.run (Grounds.conc f) (Grounds.sym 0) GroundsStack.nil
+    have hk : ContSound (fun y => Grounds ρ outVal y) 1 ρ (fun _ _ _ res => if res == outVal then Res.yes else Res.fail) := by
+      intro E' fl' next' v_s ρ' v_c hag _ hg hyes
+      dsimp only at hyes
+      split at hyes
+      · rename_i heq
+        have hvs : v_s = outVal := beq_iff_eq.mp heq; subst hvs
+        exact grounds_agree_below (fun i hi => (hag i hi).symm) hlt_out hg
+      · simp at hyes
+    exact sound_eval_all fuel _ fuel 1 _ _ _ _ ρ (Nat.le_refl _) hElt hmlt hsat hgm hk hchk
+  obtain ⟨y1, hev1, hg1⟩ := hrun x1
+  obtain ⟨y2, hev2, hg2⟩ := hrun x2
+  refine ⟨y1, y2, hev1, hev2, ?_⟩
+  exact relGrounds_of_eq hg1 hg2 (fun _ => hR) hnc
+
+-- Quotient Respectfulness Theorem (`withQuotSym`):
+-- Any function `f` accepted under `withQuotSym norm 0` with fact `norm(u) = v_norm` returning a concrete/norm-derived output
+-- maps any two equivalent inputs (`EvalsTo norm x1 nv` and `EvalsTo norm x2 nv`) to the EXACT SAME output!
+theorem quot_respectful (fuel : Nat) (norm f outTree : Tree)
+    (hchk : ∀ nv, runEv (withFact (Val.conc norm) (Val.sym 0) (Val.conc nv) (withQuotSym norm 0 E_base)) fuel 1
+              (VMachine.run (Val.conc f) (Val.sym 0) [])
+              (fun _ _ _ res => if res == Val.conc outTree then Res.yes else Res.fail) = Res.yes) :
+    ∀ x1 x2 nv, EvalsTo norm x1 nv → EvalsTo norm x2 nv →
+      ∃ y, EvalsTo f x1 y ∧ EvalsTo f x2 y := by
+  intro x1 x2 nv hn1 hn2
+  have hrun : ∀ x, EvalsTo norm x nv → EvalsTo f x outTree := by
+    intro x hnx
+    let ρ : Nat → Tree := fun _ => x
+    let E := withFact (Val.conc norm) (Val.sym 0) (Val.conc nv) (withQuotSym norm 0 E_base)
+    have hsat : EnvSat ρ E :=
+      envSat_cons ⟨norm, x, nv, Grounds.conc norm, Grounds.sym 0, Grounds.conc nv, hnx⟩
+        (envSat_cons trivial (envSat_base ρ))
+    have hElt : evalLt 1 E := by
+      intro l hl; simp [E, withFact, withQuotSym, E_base] at hl
+      cases hl with
+      | inl h => subst h; exact ⟨trivial, Nat.zero_lt_one, trivial⟩
+      | inr h => subst h; exact Nat.zero_lt_one
+    have hmlt : machineLt 1 (VMachine.run (Val.conc f) (Val.sym 0) []) := ⟨trivial, Nat.zero_lt_one, fun _ h => by simp at h⟩
+    have hgm : GroundsMachine ρ (VMachine.run (Val.conc f) (Val.sym 0) []) (mStart f x) :=
+      GroundsMachine.run (Grounds.conc f) (Grounds.sym 0) GroundsStack.nil
+    have hk : ContSound (fun y => y = outTree) 1 ρ (fun _ _ _ res => if res == Val.conc outTree then Res.yes else Res.fail) := by
+      intro E' fl' next' v_s ρ' v_c _ _ hg hyes
+      dsimp only at hyes
+      split at hyes
+      · rename_i heq
+        have hvs : v_s = Val.conc outTree := beq_iff_eq.mp heq; subst hvs
+        cases hg; rfl
+      · simp at hyes
+    obtain ⟨vc, hrc, heq⟩ := sound_eval_all fuel E fuel 1 _ _ _ _ ρ (Nat.le_refl _) hElt hmlt hsat hgm hk (hchk nv)
+    subst heq; exact hrc
+  exact ⟨outTree, hrun x1 hn1, hrun x2 hn2⟩
+
 end DispSound
 
 -- Verify zero custom axioms / zero sorry!
@@ -2654,3 +5172,20 @@ end DispSound
 #print axioms DispSound.no_self_universe
 #print axioms DispSound.drive_type_iff
 #print axioms DispSound.check_implies_refute_sweep_none
+#print axioms DispSound.coverCert_root_covers
+#print axioms DispSound.natCoverCert_covers
+#print axioms DispSound.core_sound_eval_and_check
+#print axioms DispSound.core_global_soundness
+#print axioms DispSound.core_global_soundness_rec_pi
+#print axioms DispSound.core_global_soundness_as_cut
+#print axioms DispSound.cappedRun_sound
+#print axioms DispSound.usage_machine_sound
+#print axioms DispSound.effMachine_sound
+#print axioms DispSound.treeLipschitz_comp
+#print axioms DispSound.worldCheck_total_sound
+#print axioms DispSound.worldCheck_pure_sound
+#print axioms DispSound.worldCheck_linear_sound
+#print axioms DispSound.worldCheck_fin_sound
+#print axioms DispSound.forall_free_theorem_id
+#print axioms DispSound.abstract_parametric_preserves_rel
+#print axioms DispSound.quot_respectful

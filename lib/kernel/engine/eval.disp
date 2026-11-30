@@ -112,9 +112,9 @@ rec ext_put : {xs : List(Tree), key : Tree, val : Tree} -> List(Tree) :=>
 	if (xs.is_nil) { [pair(key, val)] }
 	else if (xs.head.fst == key) { cons(pair(key, val), xs.tail) }
 	else { cons(xs.head, ext_put(xs.tail, key, val)) }
-ev_get :: {E : Eval, key : Tree, dflt : Tree} -> Tree :=> ext_get(ev_ext(E), key, dflt)
-ev_put :: {E : Eval, key : Tree, val : Tree} -> Eval :=> ev_set_ext(E, ext_put(ev_ext(E), key, val))
-ev_upd :: {E : Eval, key : Tree, dflt : Tree, f : Tree} -> Eval :=> ev_put(E, key, f(ev_get(E, key, dflt)))
+ev_get : {E : EvalT, key : Tree, dflt : Tree} -> Tree :=> ext_get(ev_ext(E), key, dflt)
+ev_put : {E : EvalT, key : Tree, val : Tree} -> EvalT :=> ev_set_ext(E, ext_put(ev_ext(E), key, val))
+ev_upd : {E : EvalT, key : Tree, dflt : Tree, f : Tree -> Tree} -> EvalT :=> ev_put(E, key, f(ev_get(E, key, dflt)))
 
 /// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
 ev_on_tri : {wrap : Tree -> Tree, E : EvalT} -> EvalT :=> {

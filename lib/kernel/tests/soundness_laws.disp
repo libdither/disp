@@ -1,8 +1,11 @@
-// Checked soundness laws for Disp's evaluator-map kernel:
+// Checked soundness laws & proof-carrying kernel types for Disp's evaluator-map kernel:
 //   1. `ValOps` embedding & homomorphism laws (`v_conc`, `val_to_raw`, `boxed_val_ops`, `raw_val_ops`)
 //   2. Cut combinator `as` concrete runtime identity
 //   3. Concrete 1-step base dispatch agreement (`run_ev(E_check_base)` vs concrete tree-calculus rules)
 //   4. Core evaluator-map algebraic & wall laws (`with_subst`, `with_eq`, `with_abstract`, `with_quot_sym`, `raw_strict_subterm`)
+//   5. Multi-step concrete machine induction laws (`m_settle_done`, `m_step_done`, `m_advance_zero`, `m_advance_done`, `m_advance_succ_*`, `iter_add`)
+//   6. Proof-carrying kernel types (`SoundValOpsCore`, `SoundValOpsHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
+//   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
 open use "../prelude.disp"
 open use raw "../../core/machine.disp" {}
 
@@ -63,3 +66,137 @@ with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_t
 with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(with_abstract(tag, v_unk(u), E_check_base), v_unk(u), x), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
 with_quot_blocks_tri : {u : Tree} -> Eq(call_tri(with_quot_sym(v_conc(Nat), v_conc(is_zero), v_unk(u), E_check_base), v_conc(is_stem), v_unk(u)), pair("Fault", "Breaks quotient abstraction")) := {_u} => t
 strict_subterm_leaf_false : {x : Tree} -> Eq(raw_strict_subterm(x, t), false) := {_x} => t
+
+// ================================================================ 5. Multi-step concrete machine & iteration induction laws
+m_settle_done : {v : Tree} -> Eq(m_settle(machine_done(v)), machine_done(v)) := {_v} => t
+m_step_done : {v : Tree} -> Eq(m_step(machine_done(v)), machine_done(v)) := {_v} => t
+m_advance_zero : {m : Tree} -> Eq(m_advance(m, 0), m) :=>
+	if (is_leaf(m)) { t } else if (is_stem(m)) { t } else { t }
+rec m_advance_done : {v : Tree, n : Nat} -> Eq(m_advance(machine_done(v), n), machine_done(v)) :=>
+	if (is_zero(n)) { t } else { m_advance_done(v, nat_pred(n)) }
+let m_advance_done_cut := as({v : Tree} -> {n : Nat} -> Eq(m_advance(machine_done(v), n), machine_done(v)), m_advance_done)
+m_advance_succ_k : {y : Tree, _x : Tree, n : Nat} -> Eq(m_advance(m_start(pair(t, y), _x), succ(n)), machine_done(y)) :=>
+	if (is_leaf(y)) { m_advance_done_cut(y, n) }
+	else if (is_stem(y)) { m_advance_done_cut(y, n) }
+	else { m_advance_done_cut(y, n) }
+m_advance_succ_leaf : {x : Tree, n : Nat} -> Eq(m_advance(m_start(t, x), succ(n)), machine_done(t(x))) :=>
+	m_advance_done_cut(t(x), n)
+m_advance_succ_stem : {a : Tree, x : Tree, n : Nat} -> Eq(m_advance(m_start(t(a), x), succ(n)), machine_done(pair(a, x))) :=>
+	m_advance_done_cut(pair(a, x), n)
+
+rec iter : {n : Nat, f : Tree -> Tree, x : Tree} -> Tree :=>
+	if (is_zero(n)) { x } else { iter(nat_pred(n), f, f(x)) }
+rec iter_add : {a : Nat, b : Nat, f : Tree -> Tree, x : Tree} ->
+	Eq(iter(a.add(b), f, x), iter(b, f, iter(a, f, x))) :=>
+	if (is_zero(a)) { t } else { iter_add(nat_pred(a), b, f, f(x)) }
+
+// ================================================================ 6. Proof-carrying kernel types (defs must carry checked law proofs)
+SoundValOpsCore : Type := Sigma(Tree, {ops} => {
+	let (c, raw, ic, _rest) := ops
+	Pair({x : Tree} -> Eq(raw(c(x)), x),
+		{x : Tree} -> Eq(ic(c(x)), true))
+})
+
+SoundValOpsHom : Type := Sigma(Tree, {ops} => {
+	let (c, _raw, _ic, _il, _ist, _ifk, st, fk, _rest) := ops
+	Pair({a : Tree} -> Eq(st(c(a)), c(t(a))),
+		{l : Tree} -> {r : Tree} -> Eq(fk(c(l), c(r)), c(pair(l, r))))
+})
+
+SoundSubstLayer : Type := Sigma(Tree, {layer} =>
+	Pair({u : Tree} -> {val : Tree} -> Eq(res_val(layer(v_unk(u), val, E_check_base), v_unk(u)), val),
+		{u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(res_val(layer(v_unk(u), val, E_check_base), v_conc(x)), v_conc(x))))
+
+SoundEqHit : Type := Sigma(Tree, {layer} =>
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(v_unk(a), v_unk(b), E_check_base), v_unk(a), v_unk(b)), "True"))
+
+SoundEqSym : Type := Sigma(Tree, {layer} =>
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(v_unk(a), v_unk(b), E_check_base), v_unk(b), v_unk(a)), "True"))
+
+SoundAbstractWall : Type := Sigma(Tree, {layer} =>
+	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(layer(tag, v_unk(u), E_check_base), f, v_unk(u)), pair("Fault", "Inspects abstract value")),
+		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(layer(tag, v_unk(u), E_check_base), v_unk(u), x), pair("Fault", "Applies abstract value"))))
+
+SoundQuotWall : Type := Sigma(Tree, {layer} =>
+	{u : Tree} -> Eq(call_tri(layer(v_conc(Nat), v_conc(is_zero), v_unk(u), E_check_base), v_conc(is_stem), v_unk(u)), pair("Fault", "Breaks quotient abstraction")))
+
+SoundCutComb : Type := Sigma(Tree, {comb} =>
+	Pair({x : Tree} -> Eq(comb(x, pair(Nat, pair(t, 42))), 42),
+	Pair({x : Tree} -> Eq(comb(x, pair(Nat, t)), t(x)),
+	Pair({x : Tree} -> Eq(comb(x, pair(Tree, t(42))), pair(42, x)),
+		{T : Tree} -> {y : Tree} -> Eq(comb(t, pair(T, pair(t, y))), y)))))
+
+certified_boxed_val_core : SoundValOpsCore := pair(boxed_val_ops, pair({_x} => t, {_x} => t))
+certified_raw_val_core : SoundValOpsCore := pair(raw_val_ops, pair({_x} => t, {_x} => t))
+certified_boxed_val_hom : SoundValOpsHom := pair(boxed_val_ops, pair({_a} => t, {_l, _r} => t))
+certified_raw_val_hom : SoundValOpsHom := pair(raw_val_ops, pair({_a} => t, {_l, _r} => t))
+certified_with_subst : SoundSubstLayer := pair(with_subst, pair({_u, _v} => t, {_u, _v, _x} => t))
+certified_with_eq_hit : SoundEqHit := pair(with_eq, {_a, _b} => t)
+certified_with_eq_sym : SoundEqSym := pair(with_eq, {_a, _b} => t)
+certified_with_abstract : SoundAbstractWall := pair(with_abstract, pair({_t, _u, _f} => t, {_t, _u, _x} => t))
+certified_with_quot_sym : SoundQuotWall := pair(with_quot_sym, {_u} => t)
+certified_as_apply : SoundCutComb := pair(as_apply, pair({_x} => t, pair({_x} => t, pair({_x} => t, {_T, _y} => t))))
+
+// ================================================================ 7. Verified covering certificates (mirrors Lean/Rocq `CoverCert`)
+// Compact numeric tags (0=Leaf/Keep, 1=Stem/Prune, 2=Fork/Split, 3=Hole) keep symbolic checking shallow and fast.
+pat_leaf : Tree := 0
+pat_stem : {c : Tree} -> Tree :=> pair(1, c)
+pat_fork : {l : Tree, r : Tree} -> Tree :=> pair(2, pair(l, r))
+pat_hole : {u : Nat} -> Tree :=> pair(3, u)
+
+rec pat_occurs : {u : Nat, p : Tree} -> Bool :=>
+	if (is_fork(p)) {
+		let tag := p.fst
+		if (tag == 3) { p.snd == u }
+		else if (tag == 1) { pat_occurs(u, p.snd) }
+		else if (tag == 2) { let (l, r) := p.snd; pat_occurs(u, l) || pat_occurs(u, r) }
+		else { false }
+	}
+	else { false }
+
+rec subst_pat : {u : Nat, rep : Tree, p : Tree} -> Tree :=>
+	if (is_fork(p)) {
+		let tag := p.fst
+		if (tag == 3) { if (p.snd == u) { rep } else { p } }
+		else if (tag == 1) { pat_stem(subst_pat(u, rep, p.snd)) }
+		else if (tag == 2) { let (l, r) := p.snd; pat_fork(subst_pat(u, rep, l), subst_pat(u, rep, r)) }
+		else { p }
+	}
+	else { p }
+
+cc_keep : Tree := t
+cc_prune : Tree := t(t)
+cc_split : {u : Nat, us : Nat, ul : Nat, ur : Nat, cl : Tree, cs : Tree, cf : Tree} -> Tree :=>
+	pair(pair(u, pair(us, pair(ul, ur))), pair(cl, pair(cs, cf)))
+
+let rec check_cover_tree := {cert, pat} =>
+	if (is_leaf(cert)) { true }
+	else if (is_stem(cert)) { true }
+	else {
+		let (ids, kids) := cert
+		let (u, us, ul, ur) := ids
+		let (cl, cs, cf) := kids
+		let fresh := not(pat_occurs(us, pat)) && not(pat_occurs(ul, pat)) && not(pat_occurs(ur, pat)) && ul != ur
+		if (not(fresh)) { false }
+		else {
+			check_cover_tree(cl, subst_pat(u, pat_leaf, pat)) &&
+			check_cover_tree(cs, subst_pat(u, pat_stem(pat_hole(us)), pat)) &&
+			check_cover_tree(cf, subst_pat(u, pat_fork(pat_hole(ul), pat_hole(ur)), pat))
+		}
+	}
+
+ValidCoverTree : Type := Sigma(Tree, {cert} => Eq(check_cover_tree(cert, pat_hole(0)), true))
+
+unit_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_prune, cc_prune), t)
+unit_prune_stem : {c : Tree} -> Eq(is_leaf(t(c)), false) := {_c} => t
+unit_prune_fork : {l : Tree} -> {r : Tree} -> Eq(is_leaf(pair(l, r)), false) := {_l, _r} => t
+
+bool_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_split(1, 4, 5, 6, cc_keep, cc_prune, cc_prune), cc_prune), t)
+bool_prune_stem_stem : {c : Tree} -> Eq(BoolP(t(t(c))), false) := {_c} => t
+bool_prune_stem_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(t(pair(l, r))), false) := {_l, _r} => t
+bool_prune_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(pair(l, r)), false) := {_l, _r} => t
+
+nat_cert_tree : ValidCoverTree := pair(cc_split(0, 1, 2, 3, cc_keep, cc_prune, cc_split(2, 4, 5, 6, cc_keep, cc_prune, cc_prune)), t)
+nat_prune_stem : {c : Tree} -> Eq(NatP(t(c)), false) := {_c} => t
+nat_prune_fork_stem : {c : Tree} -> {r : Tree} -> Eq(NatP(pair(t(c), r)), false) := {_c, _r} => t
+nat_prune_fork_fork : {a : Tree} -> {b : Tree} -> {r : Tree} -> Eq(NatP(pair(pair(a, b), r)), false) := {_a, _b, _r} => t
