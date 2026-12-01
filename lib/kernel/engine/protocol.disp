@@ -51,7 +51,9 @@ raw {
 			if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
 			else {
 				E.kit.run(E, fuel, next, Machine.start(T_v, v), {E1, fl, nx, ans} =>
-					if (ans == Val.true) { k(E1, fl, nx, v) } else { pair("Fault", Val.to_raw(E1.kit.deep_res(E1, v))) })
+					if (ans != Val.true) { pair("Fault", Val.to_raw(E1.kit.deep_res(E1, v))) }
+					else if (raw_safe(E1, v)) { k(E1, fl, nx, v) }
+					else { pair("Fault", "Not plain data") })
 			}
 		}
 	}
@@ -62,10 +64,11 @@ raw {
 			E.kit.as_type(T_u).snd(u, backing, E)
 		}
 		else if (backing == "None") {
-			if (Val.is_conc(T_v) && raw_occurs(drv, Val.conc_val(T_v))) { with_fact(T_v, u, Val.true, E) }
+			if (Val.is_conc(T_v) && raw_occurs(drv, Val.conc_val(T_v))) { with_fact(T_v, u, Val.true, with_raw(u, E)) }
 			else {
 				let cs := E.kit.cases(T_v, u)
 				if (is_found(cs)) { with_data(T_v, u, E) }
+				else if (Val.is_conc(T_v)) { with_fact(T_v, u, Val.true, with_raw(u, E)) }
 				else { with_fact(T_v, u, Val.true, E) }
 			}
 		}
@@ -141,14 +144,15 @@ raw {
 			}
 			else {
 				let E2 :=
-					if (is_fork(rec_T) && rec_T.fst == "PartialRec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
-						with_rec(f_v, rec_T.snd, u, "Partial", Eval.set_rec(E1, "None"))
+					if (is_fork(rec_T) && rec_T.fst == "PartialRec") {
+						let E_p := Eval.set_rec(E1, partial_ctx)
+						if (Val.is_fix_fn(f_v) && f_v != Val.tree_eq) { with_rec(f_v, rec_T.snd, u, "Partial", E_p) } else { E_p }
 					}
 					else if (is_fork(rec_T) && rec_T.fst == "Rec" && is_fork(Eval.rec_ctx(E1))) {
 						let ctx := Eval.rec_ctx(E1)
 						Eval.set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
 					}
-					else { Eval.set_rec(E1, "None") }
+					else { Eval.clear_rec(E1) }
 				run_body(E2)
 			}
 		if (has_ext) { res } else { and_then(res, {fl_out} => k(E, fl_out, next, f_v)) }
@@ -183,6 +187,11 @@ raw {
 
 	/// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
 	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
+	/// A built type's own checker, which names its former (`t` for anything else: an abstract type shows none).
+	/// Like `type_level` it is a single triage that names nothing outside the engine, so it is one and the same
+	/// tree in every load of the kernel, and an abstract type can answer it by identity
+	type_former : TypeVal -> Any := triage(t, {_c} => t, {l, r} =>
+		if (l == drive_stem && k_shaped(r)) { let (_lvl, _d, fns) := r.snd; if (is_fork(fns)) { fns.fst } else { t } } else { t })
 	type_level_v :: Tree -> Nat := {T_v} =>
 		if (is_type_v(T_v)) {
 			let (_, _, lv, _) := unpack_v4(T_v)

@@ -16,11 +16,12 @@ raw {
 	// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
 
 	/// Quotient type `quot_t(A, norm)`: members of `A` modulo `norm`, eliminating only through `norm`
-	let quot_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
+	let quot_chk := {payload, E, fuel, next, v, k} =>
+		if (E.has_tag(E, pair("Quot", payload), v)) { k(E, fuel, next, v) } else { check_of_v(Val.left(payload))(E, fuel, next, v, k) }
 	let quot_asm := define_asm(
 		{payload, q, E} => {
 			let (domain, norm) := unpack_v2(payload)
-			with_quot_sym(domain, norm, q, E)
+			with_quot_sym(domain, norm, q, with_tag(q, pair("Quot", payload), E))
 		},
 		{payload, q, c_v, E} => assume_of_v(Val.left(payload))(q, pair("Some", c_v), E))
 	quot_chk_id := quot_chk
@@ -74,9 +75,9 @@ raw {
 		}
 	}
 	quot_pi_chk_id := quot_pi_chk
-	quot_pi : {A : TypeVal, norm : Tree, fam : Tree} -> TypeVal :=>
-		mk_type_v_at(type_level(A), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
-	quot_fn : {A : TypeVal, norm : Tree, B : Tree} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
+	quot_pi : {A : TypeVal, norm : Tree, fam : TypeFamK} -> TypeVal :=>
+		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
+	quot_fn : {A : TypeVal, norm : Tree, B : TypeVal} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
 
 	/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
 	let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
@@ -132,9 +133,9 @@ raw {
 		}
 	}
 	bounded_pi_chk_id := bounded_pi_chk
-	bounded_pi : {A : TypeVal, fam : Tree, bound : Tree} -> TypeVal :=>
-		mk_type_v_at(type_level(A), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
-	bounded_t : {A : TypeVal, B : Tree, bound : Tree} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
+	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Tree} -> TypeVal :=>
+		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
+	bounded_t : {A : TypeVal, B : TypeVal, bound : Tree} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
 	bounded_t_v : {A_v : Val, B_v : Val, bound_v : Val} -> Val :=>
 		mk_type_val(Val.fork(A_v, Val.fork(Val.fork(Val.leaf, B_v), bound_v)), bounded_pi_chk, bounded_pi_asm)
 }

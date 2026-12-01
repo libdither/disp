@@ -24,6 +24,14 @@ impl Path {
 	of_eq : {A : Type_0, a : A, b : A, e : Eq(a, b)} -> Path(A, a, b) :=> t
 	/// Reflexivity of observational equality at any level-0 type
 	refl : {A : Type_0, a : A} -> Path(A, a, a) :=> t
+	/// Symmetry of observational equality
+	sym : {A : Type_0, a : A, b : A, p : Path(A, a, b)} -> Path(A, b, a) :=> t
+	/// Transitivity of observational equality
+	trans : {A : Type_0, a : A, b : A, c : A, p : Path(A, a, b), q : Path(A, b, c)} -> Path(A, a, c) :=> t
+	/// Every function respects observational equality
+	ap : {A : Type_0, B : Type_0, f : A -> B, a : A, b : A, p : Path(A, a, b)} -> Path(B, f(a), f(b)) :=> t
+	/// A true/false property of `a` carries over to anything `a` has a path to
+	subst : {A : Type_0, C : A -> Bool, a : A, b : A, p : Path(A, a, b), c : Eq(C(a), true)} -> Eq(C(b), true) :=> t
 	/// Function extensionality: pointwise `Path` yields function `Path`
 	funext : {A : Type_0, B : A -> Type_0, f : {x : A} -> B(x), g : {x : A} -> B(x), pf : {x : A} -> Path(B(x), f(x), g(x))} -> Path({x : A} -> B(x), f, g) :=> pf
 	/// Function path application: extract pointwise `Path` from function `Path`

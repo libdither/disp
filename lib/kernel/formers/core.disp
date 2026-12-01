@@ -24,9 +24,10 @@ raw {
 		{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v))),
 		{_u, _backing, E} => prune_ev(E))
 
-	/// Raw tree type: every value passes; on triage, splits into `leaf | stem(c) | fork(l, r)`
+	/// Raw tree type: every plain-data value passes (no function, abstract, quotient or `Any` handle inside);
+	/// on triage, splits into `leaf | stem(c) | fork(l, r)`
 	TreeT : Type_0 := mk_type(
-		{E, fuel, next, v, k} => k(E, fuel, next, v),
+		{E, fuel, next, v, k} => if (raw_safe(E, v)) { k(E, fuel, next, v) } else { pair("Fault", "Not plain data") },
 		{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
 
 	/// Predicate-defined data type `data_t(pred)`
@@ -40,11 +41,15 @@ raw {
 				if (is_found(r1)) { r1 } else { try_call(Val.conc_val(pred_v), Val.conc_val(rv), fuel.dbl.dbl) }
 			}
 			else { nothing }
-		if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
+		if (Val.is_conc(pred_v) && is_succ(type_level(Val.conc_val(pred_v)))) { pair("Fault", "Data over a type above level 0") }
+		else if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
 		else {
 			({
 				ans <- Chk.eval(pred_v, v)
-				if (ans == Val.true) { Chk.pure(v) } else { Chk.fault(v) }
+				E1  <- Chk.get_ev
+				if (ans != Val.true) { Chk.fault(v) }
+				else if (raw_safe(E1, v)) { Chk.pure(v) }
+				else { Chk.fail(pair("Fault", "Not plain data")) }
 			})(E, fuel, next, k)
 		}
 	}
@@ -132,7 +137,7 @@ raw {
 	let eq_asm := define_asm(
 		{payload, u, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
-			with_eq(lhs, rhs, with_subst(u, Val.leaf, E))
+			if (E.eq(E, lhs, rhs) == "False") { prune_ev(E) } else { with_eq(lhs, rhs, with_subst(u, Val.leaf, E)) }
 		},
 		{payload, u, c_v, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
@@ -143,15 +148,36 @@ raw {
 
 	// ================================================================ 3. Dependent Pairs & Functions (Core MLTT)
 
+	/// The universe level of the type `T_v`: read off a built type's header where that is known, asked otherwise
+	let level_of_v := {T_v} => {
+		let in_header := if (is_type_v(T_v)) { let (_, _, lv, _) := unpack_v4(T_v); Val.is_conc(lv) } else { false }
+		if (in_header) { Chk.pure(Val.conc(type_level_v(T_v))) } else { Chk.eval(Val.conc(type_level), T_v) }
+	}
+	/// A dependent family's fibers may not sit above their base's universe level (a constant family is exempt:
+	/// its level is already in the type's header), so the header level of a `Sigma`/`Pi` is honest
+	let fiber_level_ok := {fam_v, A_v, B_v} =>
+		if (Val.k_shaped(fam_v)) { Chk.pure(t) }
+		else if (Val.is_conc(B_v) && Val.is_conc(A_v)) {
+			Chk.guard(nat_le(type_level(Val.conc_val(B_v)), type_level(Val.conc_val(A_v))), pair("Fault", "Family fiber above its base's universe level"))
+		}
+		else {
+			lb <- level_of_v(B_v)
+			la <- level_of_v(A_v)
+			if (Val.is_conc(lb) && Val.is_conc(la) && nat_le(Val.conc_val(lb), Val.conc_val(la))) { Chk.pure(t) }
+			else { Chk.fail(pair("Fault", "Family fiber above its base's universe level")) }
+		}
+	fiber_level_chk := fiber_level_ok
+
 	/// Dependent pair type `sigma_t(A, fam)`
 	/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`
 	let sigma_chk := Chk.from({payload, p} => {
 		let (domain, codomain) := unpack_v2(payload)
-		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
+		_ <- Chk.upd_ev(Eval.clear_rec)
 		Chk.if_tagged(pair("Sigma", pair(domain, codomain)), p, {
 			(a, b) <- Chk.split_fork(p)
 			a1     <- Chk.val(domain, a)
 			B_v    <- Chk.eval(codomain, a1)
+			_      <- fiber_level_ok(codomain, domain, B_v)
 			_      <- Chk.val(B_v, b)
 			Chk.pure(p)
 		})
@@ -199,6 +225,12 @@ raw {
 			peel_call(cf, cons(cx, args))
 		}
 		else { pair(v, args) }
+	/// The stuck calls inside `v` that have no type yet
+	let rec untyped_calls := {E, v, acc} =>
+		if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; untyped_calls(E, vr, untyped_calls(E, vl, acc)) }
+		else if (Val.is_stem_v(v)) { untyped_calls(E, v.snd, acc) }
+		else if (Val.is_call(v) && not(is_found(lookup(Eval.arg_tys(E), v)))) { cons(v, acc) }
+		else { acc }
 
 	let rec pi_dispatch := {req} => {
 		let mode := req.fst
@@ -220,36 +252,55 @@ raw {
 				}
 				else { nothing }
 			})
+		/// `r` is a stuck call of a recursive function whose own type (its arguments' types to `T_v`) checks:
+		/// continue with `k_ok(fuel, next)`, otherwise answer `no`
+		let stuck_call_ok := {T_v, r, E, fl, nx, k_ok, no} => {
+			let (fn_v, args) := peel_call(r, [])
+			if (not(args.is_nil) && Val.is_fix_fn(fn_v)) {
+				let ty_opt := build_tail_ty(Eval.arg_tys(E), args, T_v)
+				if (is_found(ty_opt)) {
+					let T_fn := ty_opt.snd
+					let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
+					if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
+						k_ok(fl, nx)
+					}
+					else { check_of_v(T_fn)(Eval.clear_rec(E), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k_ok(fl4, nx4)) }
+				}
+				else { no }
+			}
+			else { no }
+		}
 		let check_tail := {T_v, r} => {E, fl, nx, k} => {
 			let ans := check_of_v(T_v)(E, fl, nx, r, k)
 			if (is_yes(ans)) { ans }
+			else if (Val.is_call(r)) { stuck_call_ok(T_v, r, E, fl, nx, {fl1, nx1} => k(E, fl1, nx1, r), ans) }
 			else {
-				let (fn_v, args) := peel_call(r, [])
-				if (not(args.is_nil) && Val.is_fix_fn(fn_v)) {
-					let ty_opt := build_tail_ty(Eval.arg_tys(E), args, T_v)
-					if (is_found(ty_opt)) {
-						let T_fn := ty_opt.snd
-						let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
-						if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
-							k(E, fl, nx, r)
-						}
-						else { check_of_v(T_fn)(Eval.set_rec(E, "None"), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, r)) }
+				// a recursive call under a constructor usually has the type being built (`succ(add(a, b)) : Nat`):
+				// each one that does is assumed at it, and the check runs again
+				let (typed_one, E1) := reduce({c, acc} =>
+					if (is_yes(stuck_call_ok(T_v, c, acc.snd, fl, nx, {fl1, _nx1} => done(fl1), "No"))) {
+						pair(true, Eval.add_arg_ty(assume_of_v(T_v)(c, "None", acc.snd), c, T_v))
 					}
-					else { ans }
-				}
-				else { ans }
+					else { acc }, pair(false, E), untyped_calls(E, E.kit.deep_res(E, r), []))
+				if (typed_one) { check_of_v(T_v)(E1, fl, nx, r, k) } else { ans }
 			}
 		}
-		if (mode == "chk") {
+		if (mode == "tail") { check_tail(domain, codomain) }
+		else if (mode == "chk") {
 			{E, fuel, next, f, k} => {
 				let self_v := mk_v(data_v)
 				if (rec_tag == "PartialRec" && E.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
 				else if (rec_tag == "Rec" && E.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
 				else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
+				else if (Val.is_sym(E.kit.res(E, f)) && E.has_tag(E, pair("Pi", Eval.unbox_val(Eval.unbox(E), data_v)), f)) {
+					// assumed at this same type, written with an abstract type's stand-in where this one has its handle
+					k(E, fuel, next, f)
+				}
 				else {
 					Chk.quant(domain, pair(rec_tag, self_v), f, {arg, _b} => {
 						res <- Chk.eval(f, arg)
 						B_v <- Chk.eval(codomain, arg)
+						_   <- fiber_level_ok(codomain, domain, B_v)
 						check_tail(B_v, res)
 					})(E, fuel, next, k)
 				}
@@ -262,7 +313,7 @@ raw {
 						if (backing == "None") {
 							let r := E_s.kit.fresh(pair("Call", pair(g, E_s.kit.deep_res(E_s, x))))
 							let E3 := Eval.add_arg_ty(assume_of_v(B_v)(r, "None", E_s), r, B_v)
-							E3.kit.run(E3, fl2, nx2, Eval.ret(r, stack), k)
+							resume_with(E3, fl2, nx2, r, stack, k)
 						}
 						else {
 							let saved_cap := Eval.cap(E_s)
@@ -287,7 +338,8 @@ raw {
 				},
 				on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 					let E_arg_chk := Eval.unchecked(self)
-					if (is_leaf(Eval.ext(self))) {
+					if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != partial_ctx) { pair("Fault", "Partial call in total context") }
+					else if (is_leaf(Eval.ext(self))) {
 						and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
 							finish_call(self, fl1, next, x, stack, k))
 					}
@@ -308,6 +360,8 @@ raw {
 	let pi_chk := {d} => pi_dispatch(pair("chk", d))
 	let pi_asm := {d} => pi_dispatch(pair("asm", d))
 	pi_chk_id := pi_chk
+	/// Check `r : T_v`, also accepting a stuck call of a recursive function whose own type checks
+	typed_chk := {T_v, r} => pi_dispatch(pair("tail", Val.fork(Val.conc("Rec"), Val.fork(T_v, r))))
 
 	mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)

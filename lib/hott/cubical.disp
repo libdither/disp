@@ -1,0 +1,114 @@
+// Option B: a path is a line, a function out of an interval, in the style of cubical type theory.
+// `refl` is a constant line, `ap` composes a function onto the line, `funext` swaps the line's argument with the
+// function's, `happly` swaps them back. What a line is allowed to be is still decided by the kernel's own `Path`
+// (option A): a function out of the interval has to treat its two ends alike, and `to_path` reads that off.
+// Not here: an interval with reversal and meets, and native composition. `sym` and `trans` go through `to_path`.
+open use "../kernel/prelude.disp"
+open use "../eq.disp"
+
+/// `x`, once the hypothesis `h` has been looked up, which is when the kernel takes it in as a fact
+/// (`seq` would also look inside `h`, which a path between functions or pairs does not allow)
+let noting := {h, x} => pair(h, x).snd
+
+/// The interval: `Bool` with its two values identified
+Interval : Type := Quotient(Bool, {_b} => true)
+i0 : Interval := false
+i1 : Interval := true
+
+/// A path from `a` to `b`: a line in `A`, a path along it, and a path from each of its ends to `a` and to `b`
+PathI : Type_1 -> Any -> Any -> Type_1 := {A, a, b} =>
+	Sigma(Interval -> A, {line} => Pair(Path(A, line(i0), line(i1)), Pair(Path(A, line(i0), a), Path(A, line(i1), b))))
+
+/// The three paths a line comes with: along it, and from each of its ends
+let along_of := {p} => { let (_line, along, _e0, _e1) := p; along }
+let near_of := {p} => { let (_line, _along, e0, _e1) := p; e0 }
+let far_of := {p} => { let (_line, _along, _e0, e1) := p; e1 }
+
+impl PathI {
+	/// Forget the line: the kernel path between its ends
+	to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b) :=> {
+		let (_line, along, e0, e1) := p
+		noting(along, noting(e0, noting(e1, t)))
+	}
+	/// Any kernel path is a line: constant at `a`, with the path itself tying the far end to `b`
+	of_path : {A : Type_0, a : A, b : A, q : Path(A, a, b)} -> PathI(A, a, b) :=> pair({_i} => a, pair(t, pair(t, q)))
+
+	refl : {A : Type_0, a : A} -> PathI(A, a, a) :=> pair({_i} => a, pair(t, pair(t, t)))
+	sym : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> PathI(A, b, a) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(A, a, b, p),
+			pair({_i} => b, pair(t, pair(t, t))))
+	trans : {A : Type_0, a : A, b : A, c : A, p : PathI(A, a, b), q : PathI(A, b, c)} -> PathI(A, a, c) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(A, a, b, p),
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(A, b, c, q),
+			pair({_i} => a, pair(t, pair(t, t)))))
+	/// The line, with `f` applied along it
+	ap : {A : Type_0, B : Type_0, f : A -> B, a : A, b : A, p : PathI(A, a, b)} -> PathI(B, f(a), f(b)) :=> {
+		let (line, along, e0, e1) := p
+		noting(along, noting(e0, noting(e1, pair({i} => f(line(i)), pair(t, pair(t, t))))))
+	}
+	subst : {A : Type_0, C : A -> Bool, a : A, b : A, p : PathI(A, a, b), c : Eq(C(a), true)} -> Eq(C(b), true) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(A, a, b, p), t)
+	to_eq : {a : Nat, b : Nat, p : PathI(Nat, a, b)} -> Eq(a, b) :=> {
+		let (_line, along, e0, e1) := p
+		noting(along, noting(e0, noting(e1, t)))
+	}
+	of_eq : {a : Nat, b : Nat, e : Eq(a, b)} -> PathI(Nat, a, b) :=> pair({_i} => a, pair(t, pair(t, t)))
+	/// A line of functions from a function of lines: swap the two arguments
+	funext : {A : Type_0, B : Type_0, f : A -> B, g : A -> B, h : {x : A} -> PathI(B, f(x), g(x))} -> PathI(A -> B, f, g) :=>
+		pair({i, x} => h(x).fst(i), pair({x} => along_of(h(x)), pair({x} => near_of(h(x)), {x} => far_of(h(x)))))
+	/// And back: the line of functions, each applied to `x`
+	happly : {A : Type_0, B : Type_0, f : A -> B, g : A -> B, p : PathI(A -> B, f, g), x : A} -> PathI(B, f(x), g(x)) :=> {
+		let (line, along, e0, e1) := p
+		noting(along, noting(e0, noting(e1, pair({i} => line(i)(x), pair(t, pair(t, t))))))
+	}
+	/// Two lines side by side
+	pair_path : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : PathI(A, a1, a2), q : PathI(B, b1, b2)} -> PathI(Pair(A, B), pair(a1, b1), pair(a2, b2)) :=> {
+		let (lp, ap, p0, p1) := p
+		let (lq, aq, q0, q1) := q
+		pair({i} => pair(lp(i), lq(i)), pair(pair(ap, aq), pair(pair(p0, q0), pair(p1, q1))))
+	}
+	fst_path : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : PathI(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> PathI(A, a1, a2) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(Pair(A, B), pair(a1, b1), pair(a2, b2), p),
+			pair({_i} => a1, pair(t, pair(t, t))))
+	snd_path : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : PathI(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> PathI(B, b1, b2) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(Pair(A, B), pair(a1, b1), pair(a2, b2), p),
+			pair({_i} => b1, pair(t, pair(t, t))))
+	quot_intro : {A : Type_0, norm : A -> A, a : A, b : A, p : PathI(A, norm(a), norm(b))} -> PathI(Quotient(A, norm), a, b) :=>
+		noting((PathI.to_path : {A : Type_0, a : A, b : A, p : PathI(A, a, b)} -> Path(A, a, b))(A, norm(a), norm(b), p),
+			pair({_i} => a, pair(t, pair(t, t))))
+	/// Univalence: a constant line at `A`, with the equivalence tying its far end to `B`
+	ua : {A : Type_0, B : Type_0, e : Sigma(A -> B, {to} => Sigma(B -> A, {from} => Pair({x : A} -> PathI(A, from(to(x)), x), {y : B} -> PathI(B, to(from(y)), y))))} -> PathI(Type_0, A, B) :=> {
+		let (to, from, l, r) := e
+		pair({_i} => A, pair(Equiv.refl(A), pair(Equiv.refl(A),
+			pair(to, pair(from, pair({x} => PathI.to_path(A, from(to(x)), x, l(x)), {y} => PathI.to_path(B, to(from(y)), y, r(y))))))))
+	}
+	/// Carry `a` across a path between types: back to the line's near end, along the line, out of its far end
+	coe : {A : Type_0, B : Type_0, p : PathI(Type_0, A, B), a : A} -> B :=> {
+		let (_line, along, e0, e1) := p
+		let (_to0, from0, _undo0) := e0
+		e1.fst(along.fst(from0(a)))
+	}
+	coe_ua : {A : Type_0, B : Type_0, e : Sigma(A -> B, {to} => Sigma(B -> A, {from} => Pair({x : A} -> PathI(A, from(to(x)), x), {y : B} -> PathI(B, to(from(y)), y)))), a : A} -> PathI(B, PathI.coe(A, B, PathI.ua(A, B, e), a), e.fst(a)) :=>
+		pair({_i} => e.fst(a), pair(t, pair(t, t)))
+}
+
+/// The spec with every law filled in (a module of functions, so `Any`)
+Cubical : Any := use "spec.disp" {
+	P := PathI,
+	refl := PathI.refl,
+	sym := PathI.sym,
+	trans := PathI.trans,
+	ap := PathI.ap,
+	subst := PathI.subst,
+	to_eq := PathI.to_eq,
+	of_eq := PathI.of_eq,
+	funext := PathI.funext,
+	happly := PathI.happly,
+	pair_path := PathI.pair_path,
+	fst_path := PathI.fst_path,
+	snd_path := PathI.snd_path,
+	quot_intro := PathI.quot_intro,
+	ua := PathI.ua,
+	coe := PathI.coe,
+	coe_ua := PathI.coe_ua
+}

@@ -261,6 +261,8 @@ function exprToCirInner(
       const TyT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Type")
       const ImpT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Implicit")
       const SigmaT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Sigma")
+      // `{R, A} => A` where the scope has no `LiftTo` (a kernel without explicit universe lifting)
+      const LiftToT = (sinks?.raw ? undefined : sugarTree(lookupEntry, "LiftTo")) ?? elab.cs.fork(elab.cs.leaf(), cirToTree({ tag: "I" }))
       if (RecT && PiT && TyT) {
         const isDependedOn = e.fields.map(() => false)
         let hasAnyDep = false
@@ -296,7 +298,7 @@ function exprToCirInner(
               tyFamCir = { tag: "lam", x: e.fields[j].name, body: tyFamCir }
             teleCir = forkCir(forkCir(nameCir, forkCir(depCir, tyFamCir)), teleCir)
           }
-          const payload = forkCir({ tag: "lit", t: SigmaT }, forkCir({ tag: "lit", t: PiT }, forkCir({ tag: "lit", t: TyT }, forkCir(impCir, teleCir))))
+          const payload = forkCir({ tag: "lit", t: SigmaT }, forkCir({ tag: "lit", t: PiT }, forkCir({ tag: "lit", t: LiftToT }, forkCir(impCir, teleCir))))
           return cap(leafCir, forkCir({ tag: "lit", t: stringToTree("CheckedDepRecSchema") }, payload))
         }
         let fieldsCir: Cir = leafCir

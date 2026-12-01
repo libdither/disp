@@ -435,7 +435,7 @@ raw {
 	/// Elim: on triage, materialize `(b : A -> Nat, fn_h : Bounded(A, B, b))` preserving the dependent step bound
 	let cost_chk := Chk.from({payload, p} => {
 		let (Nat_v, domain, codomain) := unpack_v3(payload)
-		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
+		_ <- Chk.upd_ev(Eval.clear_rec)
 		Chk.if_tagged(pair("Cost", payload), p, {
 			(bound, fn_v) <- Chk.split_fork(p)
 			b1            <- Chk.val(fn_t_v(domain, Nat_v), bound)

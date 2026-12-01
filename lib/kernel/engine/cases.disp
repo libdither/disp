@@ -106,21 +106,21 @@ raw {
 			}
 	}
 
-	let step_tree_eq : {go : PartialFn(DeriveCtx, DeriveMach -> FoundCases), ctx : DeriveCtx, a : Tree, x : Tree, stack : List(MFrame)} -> FoundCases :=> {
+	let step_tree_eq : PartialFn(PartialFn(DeriveCtx, DeriveMach -> FoundCases), DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases) := {go, ctx, a, x, stack} => {
 		let step := {m} => go(ctx, m)
 		let answer := {v} => step((Derive.deliver : Tree -> List(MFrame) -> DeriveMach)(v, stack))
 		let deeper := {u, alt, f_next, x_next} => {
-			let next_ctx := DeriveCtx.new((Derive.subst : Tree -> Tree -> Tree -> Tree)(u, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+			let next_ctx := DeriveCtx.new((Derive.subst : Tree -> Tree -> Tree -> Tree)(u, alt, DeriveCtx.shape(ctx)), DeriveCtx.facts(ctx), DeriveCtx.fuel(ctx), nat_pred(DeriveCtx.depth(ctx)))
 			go(next_ctx, Machine.run(f_next, x_next, (Derive.subst_stack : Tree -> Tree -> List(MFrame) -> List(MFrame))(u, alt, stack)))
 		}
 		if ((Val.is_conc : Tree -> Bool)(a) && (Val.is_conc : Tree -> Bool)(x)) { answer(Val.conc((Val.conc_val : Tree -> Tree)(a) == (Val.conc_val : Tree -> Tree)(x))) }
 		else if (a == x) { answer(Val.true) }
 		else if ((Derive.is_unk : Tree -> Bool)(a)) {
-			if (is_zero(ctx.depth)) { nothing }
+			if (is_zero(DeriveCtx.depth(ctx))) { nothing }
 			else { (Derive.each_alt : Tree -> (Tree -> FoundCases) -> FoundCases)(a, {alt} => deeper(a, alt, Val.teq(alt), (Derive.subst : Tree -> Tree -> Tree -> Tree)(a, alt, x))) }
 		}
 		else if ((Derive.is_unk : Tree -> Bool)(x)) {
-			if (is_zero(ctx.depth)) { nothing }
+			if (is_zero(DeriveCtx.depth(ctx))) { nothing }
 			else { (Derive.each_alt : Tree -> (Tree -> FoundCases) -> FoundCases)(x, {alt} => deeper(x, alt, Val.teq((Derive.subst : Tree -> Tree -> Tree -> Tree)(x, alt, a)), alt)) }
 		}
 		else if ((Val.is_leaf : Tree -> Bool)(a)) { answer(Val.conc((Val.is_leaf : Tree -> Bool)(x))) }
@@ -135,19 +135,19 @@ raw {
 		else { answer(Val.false) }
 	}
 
-	let step_triage_sym : {go : PartialFn(DeriveCtx, DeriveMach -> FoundCases), ctx : DeriveCtx, f : Tree, x : Tree, stack : List(MFrame)} -> FoundCases :=>
+	let step_triage_sym : PartialFn(PartialFn(DeriveCtx, DeriveMach -> FoundCases), DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases) := {go, ctx, f, x, stack} =>
 		if (f == Val.shape_id) { go(ctx, (Derive.deliver : Tree -> List(MFrame) -> DeriveMach)(x, stack)) }
-		else if (is_zero(ctx.depth)) { nothing }
+		else if (is_zero(DeriveCtx.depth(ctx))) { nothing }
 		else if ((Derive.is_unk : Tree -> Bool)(x)) {
 			(Derive.each_alt : Tree -> (Tree -> FoundCases) -> FoundCases)(x, {alt} => {
-				let next_ctx := DeriveCtx.new((Derive.subst : Tree -> Tree -> Tree -> Tree)(x, alt, ctx.shape), ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+				let next_ctx := DeriveCtx.new((Derive.subst : Tree -> Tree -> Tree -> Tree)(x, alt, DeriveCtx.shape(ctx)), DeriveCtx.facts(ctx), DeriveCtx.fuel(ctx), nat_pred(DeriveCtx.depth(ctx)))
 				go(next_ctx, Machine.run((Derive.subst : Tree -> Tree -> Tree -> Tree)(x, alt, f), alt, (Derive.subst_stack : Tree -> Tree -> List(MFrame) -> List(MFrame))(x, alt, stack)))
 			})
 		}
 		else if ((Val.is_call : Tree -> Bool)(x)) {
 			let (fl_l, fl_r) := (unpack_v2 : Tree -> Tree)((Val.left : Tree -> Tree)(f))
-			let ctx_t := DeriveCtx.new(ctx.shape, cons(Val.sym_val(x), ctx.facts), ctx.fuel, nat_pred(ctx.depth))
-			let ctx_f := DeriveCtx.new(ctx.shape, ctx.facts, ctx.fuel, nat_pred(ctx.depth))
+			let ctx_t := DeriveCtx.new(DeriveCtx.shape(ctx), cons(Val.sym_val(x), DeriveCtx.facts(ctx)), DeriveCtx.fuel(ctx), nat_pred(DeriveCtx.depth(ctx)))
+			let ctx_f := DeriveCtx.new(DeriveCtx.shape(ctx), DeriveCtx.facts(ctx), DeriveCtx.fuel(ctx), nat_pred(DeriveCtx.depth(ctx)))
 			let r_t := go(ctx_t, (Derive.deliver : Tree -> List(MFrame) -> DeriveMach)(fl_l, stack))
 			let r_f := go(ctx_f, Machine.run(fl_r, Val.leaf, stack))
 			if let Found(ts) = r_t {
@@ -170,7 +170,7 @@ raw {
 						let (f, x) := app
 						let next_ctx := DeriveCtx.new(ctx.shape, ctx.facts, nat_pred(ctx.fuel), DeriveCtx.depth(ctx))
 						let step := {m} => Derive.go(next_ctx, m)
-						if ((Val.is_teq : Tree -> Bool)(f)) { (step_tree_eq : PartialFn(DeriveCtx, DeriveMach -> FoundCases) -> DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases)(Derive.go, next_ctx, Val.sym_val(f), x, stack) }
+						if ((Val.is_teq : Tree -> Bool)(f)) { (step_tree_eq : PartialFn(PartialFn(DeriveCtx, DeriveMach -> FoundCases), DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases))(Derive.go, next_ctx, Val.sym_val(f), x, stack) }
 						else if ((Val.is_sym : Tree -> Bool)(f)) { nothing }
 						else {
 							let fl := (Val.left : Tree -> Tree)(f)
@@ -191,7 +191,7 @@ raw {
 							else if ((Val.is_sym : Tree -> Bool)(fl)) { nothing }
 							else if ((Val.is_leaf : Tree -> Bool)(x)) { step((Derive.deliver : Tree -> List(MFrame) -> DeriveMach)((Val.left : Tree -> Tree)(fl), stack)) }
 							else if ((Val.is_stem : Tree -> Bool)(x)) { step(Machine.run((Val.right : Tree -> Tree)(fl), (Val.child : Tree -> Tree)(x), stack)) }
-							else if ((Val.is_sym : Tree -> Bool)(x)) { (step_triage_sym : PartialFn(DeriveCtx, DeriveMach -> FoundCases) -> DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases)(Derive.go, next_ctx, f, x, stack) }
+							else if ((Val.is_sym : Tree -> Bool)(x)) { (step_triage_sym : PartialFn(PartialFn(DeriveCtx, DeriveMach -> FoundCases), DeriveCtx -> Tree -> Tree -> List(MFrame) -> FoundCases))(Derive.go, next_ctx, f, x, stack) }
 							else { step(Machine.run((Val.right : Tree -> Tree)(f), (Val.left : Tree -> Tree)(x), cons(MFrame.To((Val.right : Tree -> Tree)(x)), stack))) }
 						}
 					}
