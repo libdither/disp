@@ -24,7 +24,7 @@ raw {
 		let L_v := mk_type_val(elem_v, chk_fn, asm_fn)
 		if (mode == "chk") {
 			{E_in, fuel, next, xs, k} => {
-				let E := Eval.set_rec(E_in, "None")
+				let E := Eval.clear_rec(E_in)
 				if (E.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
 				else {
 					let ht := E.kit.head_tok(xs)
@@ -89,6 +89,14 @@ raw {
 	let list_asm := {d} => list_dispatch(pair("asm", d))
 	list_chk_id := list_chk
 	ListT : {A : TypeVal} -> TypeVal :=> mk_type_v_at(type_level(A), A, list_chk, list_asm)
+
+	/// Are all the types in the list `tys_v` plain data?
+	let rec fields_raw := {E, seen, tys_v} =>
+		if (Val.is_leaf(tys_v)) { true }
+		else {
+			let (T1, rest) := unpack_v2(tys_v)
+			if (probe_raw(E, seen, T1)) { fields_raw(E, seen, rest) } else { false }
+		}
 
 	/// First-class algebraic data type `adt_t(ctors_fn)` with pre-proved covering cases (zero `derive_cases`)
 	/// Intro: split `pair(tag, payload)`, match `tag` in `ctors_fn(Self)`, check each field type
@@ -170,24 +178,154 @@ raw {
 			else { nothing }
 		}
 	}
+	/// Lazy positional product / record type `record_t(fields)`: right-nested tuple `(v1, (v2, ... vn))` (or `v1` for 1 field, `t` for 0).
+	/// Intro: O(1) tag hit on assumed handles/tails, else split and check each field type in order.
+	/// Elim: lazy one-level projection on triage — untouched tail slots stay opaque and tagged `Record(rest)`.
+	let rec record_check_fields := {fields_v, p} =>
+		if (Val.is_leaf(fields_v)) { Chk.val(Val.conc(UnitT), p) }
+		else {
+			let (T1, rest) := unpack_v2(fields_v)
+			if (Val.is_leaf(rest)) { Chk.val(T1, p) }
+			else {
+				Chk.if_tagged(pair("Record", fields_v), p, {
+					(hd, tl) <- Chk.split_fork(p)
+					_        <- Chk.val(T1, hd)
+					record_check_fields(rest, tl)
+				})
+			}
+		}
+	let rec record_sym := {fields_v, r, E} =>
+		if (Val.is_leaf(fields_v)) { assume_of_v(Val.conc(UnitT))(r, "None", E) }
+		else {
+			let (T1, rest) := unpack_v2(fields_v)
+			if (Val.is_leaf(rest)) { assume_of_v(T1)(r, "None", E) }
+			else {
+				with_tag(r, pair("Record", fields_v),
+				with_raw_when(r, {self, seen} => fields_raw(self, seen, fields_v),
+				Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
+					if (x == r) {
+						let hd := self.kit.fresh(pair("rf", next))
+						let tl := self.kit.fresh(pair("rt", next))
+						let ht := Val.fork(hd, tl)
+						let E1 := Eval.add_arg_ty(assume_of_v(T1)(hd, "None", with_subst(r, ht, self)), hd, T1)
+						let E2 := record_sym(rest, tl, E1)
+						E2.kit.run(E2, fuel, succ(next), Machine.run(f, ht, stack), k)
+					}
+					else { prev_tri(self, fuel, next, f, x, stack, k) }, E)))
+			}
+		}
+	let record_chk := Chk.from({fields_v, p} => {
+		_ <- Chk.upd_ev(Eval.clear_rec)
+		record_check_fields(fields_v, p)
+	})
+	let record_asm := define_asm(
+		{fields_v, r, E} => record_sym(fields_v, r, E),
+		{fields_v, r, c_v, E} => {
+			let rf := adt_refute_fields(r, E.kit.deep_res(E, fields_v), c_v, E)
+			if (is_found(rf)) {
+				let (rf_v, rf_E) := rf.snd
+				with_subst(r, rf_v, rf_E)
+			}
+			else { prune_ev(E) }
+		})
+	record_chk_id := record_chk
+	let rec max_type_level : List(TypeVal) -> Nat := {tys} =>
+		if (tys.is_nil) { 0 } else { type_level(tys.head).max(max_type_level(tys.tail)) }
+	record_t : {fields : List(TypeVal)} -> TypeVal :=> mk_type_v_at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_chk, record_asm)
+
+	/// Does the tree `needle` occur anywhere inside `v`?
+	let rec val_mentions := {needle, v} =>
+		if (v == needle) { true }
+		else if (Val.is_conc(v)) { if (Val.is_conc(needle)) { raw_occurs(Val.conc_val(needle), Val.conc_val(v)) } else { false } }
+		else if (Val.is_stem_v(v)) { val_mentions(needle, v.snd) }
+		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; if (val_mentions(needle, vl)) { true } else { val_mentions(needle, vr) } }
+		else if (Val.is_call(v)) { let (cf, cx) := v.snd; if (val_mentions(needle, cf)) { true } else { val_mentions(needle, cx) } }
+		else { false }
+
+	/// Strict positivity of the ADT `self_v` in a field type (`req = pair("one", T_v)`) or a list of them
+	/// (`pair("all", tys_v)`): it may be the field itself or sit under `List`, a `Sigma`/`Record` component, a
+	/// refinement's base or a function result; never left of an arrow, in a predicate or dependent family, or under
+	/// any other former
+	let rec strictly_pos := {self_v, req} =>
+		if (req.fst == "all") {
+			let tys_v := req.snd
+			if (Val.is_leaf(tys_v)) { true }
+			else if (strictly_pos(self_v, pair("one", Val.left(tys_v)))) { strictly_pos(self_v, pair("all", Val.right(tys_v))) }
+			else { false }
+		}
+		else {
+			let T_v := req.snd
+			let absent := {x_v} => not(val_mentions(self_v, x_v))
+			if (T_v == self_v) { true }
+			else if (not(is_type_v(T_v))) { absent(T_v) }
+			else if (not(Val.is_conc(type_fns_v(T_v)))) { absent(T_v) }
+			else {
+				let cf := Val.conc_val(type_fns_v(T_v)).fst
+				let d_v := type_data_v(T_v)
+				let pos := {x_v} => strictly_pos(self_v, pair("one", x_v))
+				let fam_pos := {fam_v} => if (Val.k_shaped(fam_v)) { pos(Val.right(fam_v)) } else { absent(fam_v) }
+				if (cf == list_chk_id) { pos(d_v) }
+				else if (cf == sigma_chk_id) { if (pos(Val.left(d_v))) { fam_pos(Val.right(d_v)) } else { false } }
+				else if (cf == record_chk_id) { strictly_pos(self_v, pair("all", d_v)) }
+				else if (cf == refine_chk_id || cf == the_chk_id) { if (pos(Val.left(d_v))) { absent(Val.right(d_v)) } else { false } }
+				else if (cf == pi_chk_id) {
+					let (_rt, A_v, fam_v) := unpack_v3(d_v)
+					if (absent(A_v)) { fam_pos(fam_v) } else { false }
+				}
+				else if (cf == fn_lazy_chk_id) { if (absent(Val.left(d_v))) { pos(Val.right(d_v)) } else { false } }
+				else { absent(T_v) }
+			}
+		}
+	let rec adt_positive := {self_v, cs_v} =>
+		if (Val.is_leaf(cs_v)) { true }
+		else {
+			let (c_v, rest_v) := unpack_v2(cs_v)
+			if (strictly_pos(self_v, pair("all", Val.right(c_v)))) { adt_positive(self_v, rest_v) } else { false }
+		}
+	/// An ADT lives at level 0, so every constructor field type must too
+	let ty_small := {E, T_v} =>
+		if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
+		else if (is_type_v(T_v)) { is_zero(type_level_v(T_v)) }
+		else { E.has_tag(E, pair("Univ", 0), T_v) }
+	ty_small_v := ty_small
+	let rec tys_small := {E, tys_v} =>
+		if (Val.is_leaf(tys_v)) { true }
+		else if (ty_small(E, Val.left(tys_v))) { tys_small(E, Val.right(tys_v)) }
+		else { false }
+	let rec adt_small := {E, cs_v} =>
+		if (Val.is_leaf(cs_v)) { true }
+		else {
+			let (c_v, rest_v) := unpack_v2(cs_v)
+			if (tys_small(E, Val.right(c_v))) { adt_small(E, rest_v) } else { false }
+		}
+
 	let rec adt_dispatch := {req} => {
 		let mode := req.fst
 		let ctors_fn_v := req.snd
 		let chk_fn := {d} => adt_dispatch(pair("chk", d))
 		let asm_fn := {d} => adt_dispatch(pair("asm", d))
 		let self_v := mk_type_val(ctors_fn_v, chk_fn, asm_fn)
+		let self_ty := if (Val.is_conc(ctors_fn_v)) { Val.conc(mk_type_v(Val.conc_val(ctors_fn_v), chk_fn, asm_fn)) } else { self_v }
 		let get_ctors := {E, fuel, next, cont} =>
 			if (Val.is_conc(ctors_fn_v)) {
 				let self_raw := mk_type_v(Val.conc_val(ctors_fn_v), chk_fn, asm_fn)
 				cont(E, fuel, next, Val.conc(Val.conc_val(ctors_fn_v)(self_raw)))
 			}
 			else { Eval.pure(E, fuel, next, ctors_fn_v, self_v, cont) }
-		if (mode == "chk") {
+		let well_formed := {cs_v} => {
+			E1 <- Chk.get_ev
+			let rcs := if (Val.is_conc(cs_v)) { cs_v } else { E1.kit.deep_res(E1, cs_v) }
+			_  <- Chk.guard(adt_positive(self_ty, rcs), pair("Fault", "ADT is not strictly positive"))
+			Chk.guard(adt_small(E1, rcs), pair("Fault", "ADT field type above level 0"))
+		}
+		if (mode == "wf") { Chk.bind(get_ctors, well_formed) }
+		else if (mode == "chk") {
 			{E_in, fuel, next, v, k} => {
-				let E := Eval.set_rec(E_in, "None")
+				let E := Eval.clear_rec(E_in)
 				Chk.if_tagged(pair("ADT", ctors_fn_v), v, {
 					(tag, payload) <- Chk.split_fork(v)
 					cs_v           <- get_ctors
+					_              <- well_formed(cs_v)
 					_              <- adt_match_ctor(cs_v, tag, payload)
 					Chk.pure(v)
 				})(E, fuel, next, k)
@@ -210,7 +348,14 @@ raw {
 								})
 							}
 						})
-					with_tag(u, pair("ADT", ctors_fn_v), with_split(u, split_adt, E))
+					let adt_raw := {self, seen} =>
+						if (seen.any({s} => s == ctors_fn_v)) { true }
+						else {
+							let seen1 := cons(ctors_fn_v, seen)
+							is_yes(get_ctors(self, check_fuel, pair("rawn", seen1), {E0, fl0, _nx0, cs_v} =>
+								adt_each_v(cs_v, fl0, {c, fl} => if (fields_raw(E0, seen1, Val.right(c))) { done(fl) } else { "Not plain data" })))
+						}
+					with_tag(u, pair("ADT", ctors_fn_v), with_raw_when(u, adt_raw, with_split(u, split_adt, E)))
 				}
 				else {
 					let c_v := E.kit.deep_res(E, backing.snd)
@@ -240,59 +385,7 @@ raw {
 	let adt_chk := {d} => adt_dispatch(pair("chk", d))
 	let adt_asm := {d} => adt_dispatch(pair("asm", d))
 	adt_chk_id := adt_chk
+	/// Formation check of `adt_t(ctors_fn)`: strictly positive, with level-0 fields
+	adt_formation_chk := {ctors_fn_v} => adt_dispatch(pair("wf", ctors_fn_v))
 	adt_t : {ctors_fn : Tree} -> Type_0 :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
-
-	/// Lazy positional product / record type `record_t(fields)`: right-nested tuple `(v1, (v2, ... vn))` (or `v1` for 1 field, `t` for 0).
-	/// Intro: O(1) tag hit on assumed handles/tails, else split and check each field type in order.
-	/// Elim: lazy one-level projection on triage — untouched tail slots stay opaque and tagged `Record(rest)`.
-	let rec record_check_fields := {fields_v, p} =>
-		if (Val.is_leaf(fields_v)) { Chk.val(Val.conc(UnitT), p) }
-		else {
-			let (T1, rest) := unpack_v2(fields_v)
-			if (Val.is_leaf(rest)) { Chk.val(T1, p) }
-			else {
-				Chk.if_tagged(pair("Record", fields_v), p, {
-					(hd, tl) <- Chk.split_fork(p)
-					_        <- Chk.val(T1, hd)
-					record_check_fields(rest, tl)
-				})
-			}
-		}
-	let rec record_sym := {fields_v, r, E} =>
-		if (Val.is_leaf(fields_v)) { assume_of_v(Val.conc(UnitT))(r, "None", E) }
-		else {
-			let (T1, rest) := unpack_v2(fields_v)
-			if (Val.is_leaf(rest)) { assume_of_v(T1)(r, "None", E) }
-			else {
-				with_tag(r, pair("Record", fields_v),
-				Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-					if (x == r) {
-						let hd := self.kit.fresh(pair("rf", next))
-						let tl := self.kit.fresh(pair("rt", next))
-						let ht := Val.fork(hd, tl)
-						let E1 := Eval.add_arg_ty(assume_of_v(T1)(hd, "None", with_subst(r, ht, self)), hd, T1)
-						let E2 := record_sym(rest, tl, E1)
-						E2.kit.run(E2, fuel, succ(next), Machine.run(f, ht, stack), k)
-					}
-					else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
-			}
-		}
-	let record_chk := Chk.from({fields_v, p} => {
-		_ <- Chk.upd_ev({E} => Eval.set_rec(E, "None"))
-		record_check_fields(fields_v, p)
-	})
-	let record_asm := define_asm(
-		{fields_v, r, E} => record_sym(fields_v, r, E),
-		{fields_v, r, c_v, E} => {
-			let rf := adt_refute_fields(r, E.kit.deep_res(E, fields_v), c_v, E)
-			if (is_found(rf)) {
-				let (rf_v, rf_E) := rf.snd
-				with_subst(r, rf_v, rf_E)
-			}
-			else { prune_ev(E) }
-		})
-	record_chk_id := record_chk
-	let rec max_type_level : List(TypeVal) -> Nat := {tys} =>
-		if (tys.is_nil) { 0 } else { type_level(tys.head).max(max_type_level(tys.tail)) }
-	record_t : {fields : List(TypeVal)} -> TypeVal :=> mk_type_v_at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_chk, record_asm)
 }

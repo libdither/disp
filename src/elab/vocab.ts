@@ -23,6 +23,7 @@ export type SugarName =
   | "make_record" | "list_const" // record value literals + module tuples
   | "Record"        // module tuple typ former + record schema target
   | "Sigma"         // dependent record schema spine target
+  | "LiftTo"        // dependent record constructor: a field's type seen from the record's universe level
   | "Type" | "Bool" // record/sum schema universe & predicate return type targets
   | "Telescope" | "proj_cell" | "derive_cell" // record type literals
   | "Coproduct" | "pair" // sum type literals

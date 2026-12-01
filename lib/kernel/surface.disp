@@ -53,6 +53,9 @@ raw {
 	The := the_t
 	Refine := refine_t
 	Quotient := quot_t
+	Lift := lift_t
+	/// `A` seen from the universe level of the type `R` (how a dependent record's constructor takes its fields)
+	LiftTo := {R} => lift_t(type_level(R))
 	QuotPi := quot_pi
 	QuotFn := quot_fn
 	Bounded := bounded_t

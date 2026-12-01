@@ -86,14 +86,42 @@ raw impl Machine {
 			}
 		}
 
-	rec settle : PartialFn(Machine, Machine) := {m} =>
+	/// `settle(deliver(v, stack))` in one pass: leaf and stem heads only build a value, so each frame popped is
+	/// settled on the spot and the recursion is on the stack's tail alone (which is what makes `settle` total)
+	rec deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} =>
+		if (stack.is_nil) { Machine.Done(v) }
+		else {
+			let rest := stack.tail
+			let build := {f, x} =>
+				match f {
+					Leaf => Machine.deliver_settled(t(x), rest)
+					Stem(c) => Machine.deliver_settled(t(c, x), rest)
+					Fork(_, _) => Machine.run(f, x, rest)
+				}
+			match stack.head {
+				MFrame.To(arg) => build(v, arg)
+				MFrame.Res(func) => build(func, v)
+				MFrame.S(b, x) =>
+					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver_settled(v.snd, rest) }
+					else if ((k_shaped : Tree -> Bool)(b)) { build(v, b.snd) }
+					else {
+						match b {
+							Leaf => build(v, t(x))
+							Stem(c) => build(v, t(c, x))
+							Fork(_, _) => Machine.run(b, x, cons(MFrame.Res(v), rest))
+						}
+					}
+			}
+		}
+
+	settle : Machine -> Machine := {m} =>
 		match m {
 			Machine.Done(_) => m
 			Machine.Run(app, stack) => {
 				let (f, x) := app
 				match f {
-					Leaf => Machine.settle((Machine.deliver : Tree -> List(MFrame) -> Machine)(t(x), stack))
-					Stem(c) => Machine.settle((Machine.deliver : Tree -> List(MFrame) -> Machine)(t(c, x), stack))
+					Leaf => (Machine.deliver_settled : Tree -> List(MFrame) -> Machine)(t(x), stack)
+					Stem(c) => (Machine.deliver_settled : Tree -> List(MFrame) -> Machine)(t(c, x), stack)
 					Fork(_, _) => m
 				}
 			}
@@ -123,15 +151,15 @@ raw impl Machine {
 		}
 	}
 
-	step : PartialFn(Machine, Machine) := {m} => {
-		let s := (Machine.settle : PartialFn(Machine, Machine))(m)
+	step : Machine -> Machine := {m} => {
+		let s := (Machine.settle : Machine -> Machine)(m)
 		if (s.is_done) { s } else { (Machine.rule : RunMachine -> Machine)(s) }
 	}
 
 	rec advance : Machine -> Nat -> Machine := {m, steps} =>
 		if (is_zero(steps)) { m }
 		else if (m.is_done) { m }
-		else { Machine.advance((Machine.step : PartialFn(Machine, Machine))(m), nat_pred(steps)) }
+		else { Machine.advance((Machine.step : Machine -> Machine)(m), nat_pred(steps)) }
 }
 
 impl Machine {
