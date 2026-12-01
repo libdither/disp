@@ -19,6 +19,7 @@ Retired kernels, superseded type-system prototypes, design proposals, and UI stu
 - [`EVALUATOR_WALKTHROUGH.html`](EVALUATOR_WALKTHROUGH.html) — Earlier interactive evaluator walkthrough.
 - [`JUDGE_FROM_LENSES.md`](JUDGE_FROM_LENSES.md) — Superseded proposal for the lens-based `judge` loop (replaced by goal-driven search in [`research/CASE_TREE_SEARCH.md`](../research/CASE_TREE_SEARCH.md)).
 - [`LOCAL_SYNTH.md`](LOCAL_SYNTH.md) — Earlier local synthesis notes.
+- [`MODULES.md`](MODULES.md) — Original telescope-functor module design (`given`, hermetic scoping, functor readback) from the archived live kernel; core mechanisms live in `src/elab/driver.ts` and `src/elab/modscan.ts`, while `raw { ... }` replaced bootstrap `open given` headers.
 - [`OEQ_INVESTIGATION.md`](OEQ_INVESTIGATION.md) / [`OEQ_PLAN.md`](OEQ_PLAN.md) — Observational equality investigation and roadmap for the retired kernels.
 - [`RECORDS_PROPOSAL.md`](RECORDS_PROPOSAL.md), [`REFLECT.md`](REFLECT.md), [`SCOPE_VERIFICATION_INVESTIGATION.md`](SCOPE_VERIFICATION_INVESTIGATION.md), [`STRICTTYPE.md`](STRICTTYPE.md), [`TOWER.md`](TOWER.md), [`TYPE_NORMALIZATION.md`](TYPE_NORMALIZATION.md), [`UNIFIED_FORMER_PROPOSAL.md`](UNIFIED_FORMER_PROPOSAL.md) — Landed or superseded design proposals from earlier kernel iterations.
 - [`STREAM_TYPES_PLAN.md`](STREAM_TYPES_PLAN.md) — Stream types roadmap: Part 1 landed (`lib/stream.disp`, `lib/verdict.disp`), Part 2 was superseded by `lib/claim.disp`, and Part 3's symbolic machine landed in `lib/kernel/kernel.disp` and `lib/confirm.disp`.

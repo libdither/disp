@@ -10,9 +10,9 @@ import { parseProgram } from "../src/compile.js"
 // count equals this evaluator's `steps` on the same application with the memo off
 // and no tree_eq intercept (RESUMABLE_INTERP_PLAN.md, "One step"). m_advance reports
 // no count, so the machine is stepped one dispatch at a time: settle, ask, step.
-const src = `open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/machine.disp" {}
+const src = `open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../machine.disp"
 rec add :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
 rec NatR :: {v : Tree} -> Bool :=> if (is_zero(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatR(v.snd) } else { false } } else { false }
 rec LoopR :: {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { LoopR(v) }
@@ -25,12 +25,12 @@ n3 := 3
 stem1 := t(t(t))
 // the root's decls carry only its own definitions, so name what the test reads
 h_succ := succ
-h_m_start := m_start
-h_m_settle := m_settle
-h_m_step := m_step
-h_m_finished := m_finished
-h_m_result := m_result
-h_m_advance := m_advance
+h_m_start := Machine.start
+h_m_settle := Machine.settle
+h_m_step := Machine.step
+h_m_finished := Machine.is_done
+h_m_result := Machine.unwrap_result
+h_m_advance := Machine.advance
 h_tree_eq := tree_eq
 `
 const decls = parseProgram(src, resolve("lib/tests/_machine_host.disp"))

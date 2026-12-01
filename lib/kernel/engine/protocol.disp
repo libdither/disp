@@ -1,0 +1,316 @@
+// Callable stratified type protocol (`drive_type`, `mk_type*`), `CheckM` effect, and check/refute/concrete kits.
+open use "../prelude.disp"
+open use "../../machine.disp"
+let _val := use "val.disp"
+let Val := _val.Val
+let _eval := use "eval.disp"
+let Eval := _eval.Eval
+let Kit := _eval.Kit
+
+/// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, payload)))`
+TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Tree)))
+
+/// Type family argument to `sigma_t` / `pi_t`: constant (`K(B)`) carries `B : TypeVal`, dependent carries `Tree`
+TypeFamK : Type := Sigma(Tree, {l} => if (is_leaf(l)) { TypeVal } else { Tree })
+
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "../../trees.disp"
+	let tried := Trees.tried
+	open use raw "val.disp"
+	open use raw "cases.disp"
+	open use raw "eval.disp"
+	open use raw "layers.disp"
+	open use raw "base_steps.disp"
+
+	// ---------------------------------------------------------------- callable stratified type protocol & kits
+	// Every built-in type is `t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))`.
+	// `chk_fn` and `asm_fn` are closed concrete functions taking `data : Val`, so dependent families
+	// evaluated in `Val` space keep `data` as a `Val` while `pair(chk_fn, asm_fn)` stays `Conc`.
+	mk_fresh : {label : Tree} -> Tree :=>
+		if (is_fork(label) && label.fst == "Call") { let (cf, cx) := label.snd; Val.call(cf, cx) }
+		else { Val.unk(label) }
+
+	pred_check : {drv : Tree, drv_stem : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, v, k} => {
+		let T_u0 := Eval.unbox_val(Eval.unbox(E), T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drv_stem) && Val.k_shaped(Val.right(T_u))) {
+			E.kit.as_type(T_u).fst(E, fuel, next, v, k)
+		}
+		else {
+			let rv := E.kit.deep_res(E, v)
+			let fast :=
+				if (Val.is_conc(T_v) && Val.is_conc(rv) && not(raw_occurs(drv, Val.conc_val(T_v)))) {
+					let r1 := try_call(Val.conc_val(T_v), Val.conc_val(rv), fast_data_fuel)
+					if (is_found(r1)) { r1 } else { try_call(Val.conc_val(T_v), Val.conc_val(rv), fuel.dbl.dbl) }
+				}
+				else { nothing }
+			if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
+			else {
+				E.kit.run(E, fuel, next, Machine.start(T_v, v), {E1, fl, nx, ans} =>
+					if (ans == Val.true) { k(E1, fl, nx, v) } else { pair("Fault", Val.to_raw(E1.kit.deep_res(E1, v))) })
+			}
+		}
+	}
+	pred_assume : {drv : Tree, drv_stem : Tree, T_v : Tree} -> Tree :=> {u, backing, E} => {
+		let T_u0 := Eval.unbox_val(Eval.unbox(E), T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drv_stem) && Val.k_shaped(Val.right(T_u))) {
+			E.kit.as_type(T_u).snd(u, backing, E)
+		}
+		else if (backing == "None") {
+			if (Val.is_conc(T_v) && raw_occurs(drv, Val.conc_val(T_v))) { with_fact(T_v, u, Val.true, E) }
+			else {
+				let cs := E.kit.cases(T_v, u)
+				if (is_found(cs)) { with_data(T_v, u, E) }
+				else { with_fact(T_v, u, Val.true, E) }
+			}
+		}
+		else {
+			let rT := E.kit.deep_res(E, T_v)
+			let rc := E.kit.deep_res(E, backing.snd)
+			if (Val.is_conc(rT) && Val.is_conc(rc)) {
+				let r := try_call(Val.conc_val(rT), Val.conc_val(rc), refute_pred_fuel)
+				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
+			}
+			else { prune_ev(E) }
+		}
+	}
+
+	mk_type_v_with : {drv_stem : Tree} -> Tree :=> {lvl, data, chk_fn, asm_fn} =>
+		t(drv_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
+	/// Build a level-0 type value in `Val` space so `data_v` may remain symbolic
+	mk_type_val_with : {drv_stem : Tree, data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		Val.fork(Val.conc(drv_stem), Val.fork(Val.leaf, Val.fork(Val.conc(0), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
+	as_type_with : {drv : Tree, drv_stem : Tree} -> Tree :=> {T_v} =>
+		if (Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drv_stem) && Val.k_shaped(Val.right(T_v))) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) {
+				let fns := Val.conc_val(fns_v)
+				pair(fns.fst(d_v), fns.snd(d_v))
+			}
+			else { pair(pred_check(drv, drv_stem, T_v), pred_assume(drv, drv_stem, T_v)) }
+		}
+		else { pair(pred_check(drv, drv_stem, T_v), pred_assume(drv, drv_stem, T_v)) }
+
+	base_meta := pair(t, pair(check_depth, pair(false, pair({v} => v, pair("None", pair([], []))))))
+
+	/// Shared `Kit` constructor backing both symbolic checking (`Meta`) and guarded refutation (`Guard`)
+	mk_eval_kit : {drv : Tree, is_check : Bool, run_fn : Tree, quant_fn : Tree -> Tree} -> Kit :=> {
+		let d_stem := t(drv)
+		let unwrap := as_type_with(drv, d_stem)
+		Kit.new{
+			run := run_fn,
+			res := Eval.res_val,
+			base_s := mk_base_s_step(drv, is_check),
+			base_k := base_k_step,
+			base_tok := base_tok_step,
+			base_tri := mk_base_tri_tok_step(d_stem),
+			base_tf := base_tri_conc_step,
+			deep_res := Eval.deep_resolve,
+			head_tok := head_tok_of,
+			fresh := mk_fresh,
+			quantify := quant_fn(unwrap),
+			is_conc := Val.is_conc,
+			cases := Derive.for,
+			count_occ := count_occ_go,
+			as_type := unwrap,
+			mk_type := mk_type_val_with(d_stem),
+			val := boxed_val_ops
+		}
+	}
+
+	mk_eval_base : {k : Kit} -> Eval :=> Eval.new(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+
+	check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
+		let u := Val.unk(pair("arg", next))
+		let E1 := Eval.add_arg_ty(unwrap(A_v).snd(u, "None", E), u, A_v)
+		let has_ext := not(is_leaf(Eval.ext(E)))
+		let k_in :=
+			if (has_ext) { {E2, fl2, nx2, _r} => k(Eval.set_ext(E, Eval.ext(E2)), fl2, nx2, f_v) }
+			else { {_E2, fl2, _nx2, _r} => done(fl2) }
+		let run_body := {E_b} => body(E_b, fuel, succ(next), u, "None", k_in)
+		let guarded := {mode} => run_body(with_rec(f_v, rec_T.snd, u, mode, Eval.set_rec(E1, pair(f_v, [u]))))
+		let res :=
+			if (is_fork(rec_T) && rec_T.fst == "Rec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
+				let r1 := guarded("LTR")
+				if (r1 == "Non-decreasing recursive call") { guarded("RTL") } else { r1 }
+			}
+			else {
+				let E2 :=
+					if (is_fork(rec_T) && rec_T.fst == "PartialRec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
+						with_rec(f_v, rec_T.snd, u, "Partial", Eval.set_rec(E1, "None"))
+					}
+					else if (is_fork(rec_T) && rec_T.fst == "Rec" && is_fork(Eval.rec_ctx(E1))) {
+						let ctx := Eval.rec_ctx(E1)
+						Eval.set_rec(E1, pair(ctx.fst, ctx.snd.append([u])))
+					}
+					else { Eval.set_rec(E1, "None") }
+				run_body(E2)
+			}
+		if (has_ext) { res } else { and_then(res, {fl_out} => k(E, fl_out, next, f_v)) }
+	}
+
+	mk_check_kit : {drv : Tree} -> Kit :=> mk_eval_kit(drv, true, Eval.run, check_quantify)
+	mk_check_base : {drv : Tree} -> Eval :=> mk_eval_base(mk_check_kit(drv))
+
+	/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `v_conc(v)` and returns `Bool`
+	rec drive_type := {v, meta_p} => {
+		let (_lvl, data, chk_fn, _asm_fn) := meta_p
+		is_yes(chk_fn(Val.conc(data))(mk_check_base(drive_type), check_fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
+	}
+
+	drive_stem := t(drive_type)
+}
+
+open use "val.disp"
+
+raw {
+	check_kit : Kit := mk_check_kit(drive_type)
+	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
+	is_type_v : Tree -> Bool := {T_v} => (Val.is_fork : Tree -> Bool)(T_v) && (Val.left : Tree -> Tree)(T_v) == Val.conc(drive_stem) && (Val.k_shaped : Tree -> Bool)((Val.right : Tree -> Tree)(T_v))
+	mk_type_v_at : {lvl : Nat, data : Tree, chk_fn : Tree, asm_fn : Tree} -> TypeVal :=>
+		t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
+	mk_type_v : {data : Tree, chk_fn : Tree, asm_fn : Tree} -> Type_0 :=>
+		mk_type_v_at(0, data, chk_fn, asm_fn)
+	mk_type_at : {lvl : Nat, chk : Tree, asm : Tree} -> TypeVal :=>
+		mk_type_v_at(lvl, t, {_d} => chk, {_d} => asm)
+	mk_type : {chk : Tree, asm : Tree} -> Type_0 :=>
+		mk_type_at(0, chk, asm)
+
+	/// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
+	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
+	type_level_v :: Tree -> Nat := {T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, lv, _) := unpack_v4(T_v)
+			if (Val.is_conc(lv)) { Val.conc_val(lv) } else { 0 }
+		}
+		else { 0 }
+
+	as_type_v :: {T_v : Tree} -> Tree :=> as_type_with(drive_type, drive_stem, T_v)
+	check_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).fst
+	assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
+	as_type :: {T : Tree} -> Tree :=> as_type_v(Val.conc(T))
+	check_of :: {T : Tree} -> Tree :=> check_of_v(Val.conc(T))
+	assume_of :: {T : Tree} -> Tree :=> assume_of_v(Val.conc(T))
+	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		mk_type_val_with(drive_stem, data_v, chk_fn, asm_fn)
+	mk_type_val_at : {lvl : Nat, data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
+	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
+	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
+	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
+		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
+
+	// ---------------------------------------------------------------- CheckM effect (`(E, fuel, next, k) -> Res`)
+	/// CPS/Codensity checking effect powering `<-` (`eff_bind := Chk.bind`) in type formers.
+	impl Chk {
+		pure : {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
+		bind : {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
+		fail : {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
+		fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v)))
+		guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { Chk.pure(t) } else { Chk.fail(err) }
+		get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
+		put_ev : {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
+		upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
+		bump_next : Tree := {E, fuel, next, k} => k(E, fuel, succ(next), next)
+		eval : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => E.kit.run(E, fuel, next, Machine.start(f, x), k)
+		run_ev : {f : Tree, x : Tree} -> Tree :=> {E, fuel, next, k} => Eval.run(E, fuel, next, Machine.start(f, x), k)
+		val :: {T_v : Tree, v : Tree} -> Tree :=> {E, fuel, next, k} => check_of_v(T_v)(E, fuel, next, v, k)
+		quant : {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+			E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
+		from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
+		if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
+			if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
+		apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
+			if (Val.is_conc(fam_v) && Val.is_conc(arg_v)) { k(E, fuel, next, Val.conc(Val.conc_val(fam_v)(Val.conc_val(arg_v)))) }
+			else { E.kit.run(E, fuel, next, Machine.start(fam_v, arg_v), k) }
+		split_fork : {v : Tree} -> Tree :=> {E, fuel, next, k} =>
+			E.kit.run(E, fuel, next, Machine.start(Val.conc(is_fork), v), {E0, fl0, nx0, isf} =>
+				if (isf == Val.true) {
+					E0.kit.run(E0, fl0, nx0, Machine.start(Val.conc(pair_fst), v), {E1, fl1, nx1, hd} =>
+						E1.kit.run(E1, fl1, nx1, Machine.start(Val.conc(pair_snd), v), {E2, fl2, nx2, tl} =>
+							k(E2, fl2, nx2, pair(hd, tl))))
+				}
+				else { pair("Fault", Val.to_raw(E0.kit.deep_res(E0, v))) })
+	}
+
+	/// Native Rust fast-path for purely concrete top-level calls in `refute_kit`;
+	/// falls back to `run_ev` only if an uncapped call embedding `drive_type` exceeds `Machine.advance` fuel.
+	refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=>
+		if (m0.fst == "Run" && Machine.stack(m0).is_nil) {
+			let rf := Eval.deep_resolve(E, Machine.fn(m0))
+			let rx := Eval.deep_resolve(E, Machine.arg(m0))
+			if (Val.is_conc(rf) && Val.is_conc(rx)) {
+				let cap := Eval.cap(E)
+				if (not(is_leaf(cap))) {
+					let m_res := Machine.advance(Machine.start(Val.conc_val(rf), Val.conc_val(rx)), cap.snd)
+					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
+					else { pair("Fault", "slow") }
+				}
+				else if (rf == Val.tree_eq || raw_occurs(tree_eq, Val.conc_val(rf))) { Eval.run(E, fuel, next, m0, k) }
+				else {
+					let m_res := Machine.advance(Machine.start(Val.conc_val(rf), Val.conc_val(rx)), fuel)
+					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
+					else if (raw_occurs(drive_type, Val.conc_val(rf))) { Eval.run(E, fuel, next, m0, k) }
+					else { "Out of fuel" }
+				}
+			}
+			else { Eval.run(E, fuel, next, m0, k) }
+		}
+		else { Eval.run(E, fuel, next, m0, k) }
+
+	refute_quantify : {n : Nat, unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
+		let has_ext := not(is_leaf(Eval.ext(E)))
+		let go := fix({go, xs, ran} =>
+			if (xs.is_nil) { if (has_ext && ran) { done(fuel) } else { k(E, fuel, next, f_v) } }
+			else {
+				let c := xs.head
+				let h := Val.unk(pair("in", next))
+				let c_v := Val.conc(c)
+				let E1 := unwrap(A_v).snd(h, pair("Some", c_v), E)
+				if (is_pruned(E1)) { go(xs.tail, ran) }
+				else {
+					let cont := if (has_ext) { {E_end, fl, _nx, _r} => k(E_end, fl, next, f_v) } else { {_E, fl, _nx, _r} => done(fl) }
+					let out := body(E1, fuel, succ(next), h, pair("Some", c_v), cont)
+					if (is_fork(out) && out.fst == "Fault") { pair("Fault", pair(c, out.snd)) }
+					else { go(xs.tail, true) }
+				}
+			})
+		go(tried(n), false)
+	}
+
+	refute_kit : {n : Nat} -> Kit :=> mk_eval_kit(drive_type, false, refute_run, refute_quantify(n))
+
+	/// Pure concrete tree-calculus machine packaged as a `Kit` / `Eval` over `raw_val_ops`
+	concrete_run : {E : Eval, fuel : Nat, next : Nat, m0 : Machine, k : Eval -> Nat -> Nat -> Tree -> Tree} -> Tree :=> {
+		let m := (Machine.advance : Machine -> Nat -> Machine)(m0, fuel)
+		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { "Out of fuel" }
+	}
+	concrete_kit : Kit := Kit.new{
+		run := concrete_run,
+		res := {_E, v} => v,
+		base_s := mk_base_s_step(drive_type, false),
+		base_k := base_k_step,
+		base_tok := base_tok_step,
+		base_tri := mk_base_tri_tok_step(drive_stem),
+		base_tf := base_tri_conc_step,
+		deep_res := {_E, v} => v,
+		head_tok := {_v} => "N",
+		fresh := mk_fresh,
+		quantify := refute_quantify(16, as_type_v),
+		is_conc := {_v} => true,
+		cases := Derive.for,
+		count_occ := {_n, _v} => 0,
+		as_type := as_type_v,
+		mk_type := mk_type_val_with(drive_stem),
+		val := raw_val_ops
+	}
+
+	E_check_base : Eval := mk_check_base(drive_type)
+	E_refute_base : {n : Nat} -> Eval :=> mk_eval_base(refute_kit(n))
+	E_concrete_base : Eval := mk_eval_base(concrete_kit)
+}

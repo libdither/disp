@@ -44,7 +44,7 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
   afterAll(() => { session.dispose?.() })
   it("produces hash-cons-identical trees across Disp and S-expression frontends", () => {
     const dispDecls = parseProgram(`
-      open use raw "${LIB}/prelude.disp" {}
+      open use raw "${LIB}/prelude.disp"
       id := {x} => x
       const := {x, y} => x
       add := fix({self, a, b} => if (is_zero(a)) { b } else { succ(self(nat_pred(a), b)) })
@@ -75,14 +75,14 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
 
     // Disp file importing an S-expression module via custom frontend resolver
     const decls = parseProgram(`
-      open use raw "${LIB}/prelude.disp" {}
+      open use raw "${LIB}/prelude.disp"
       open use "${modPath}"
       res := dbl(4)
     `, join(dir, "main.disp"), {
       session,
       resolveFrontend: (abs, cur) => abs.endsWith(".sexp") ? sexpFrontend : abs.endsWith(".disp") ? dispFrontend : cur,
     })
-    const expected = parseProgram(`open use raw "${LIB}/prelude.disp" {}\neight := 8\n`, undefined, { session })
+    const expected = parseProgram(`open use raw "${LIB}/prelude.disp"\neight := 8\n`, undefined, { session })
     expect(session.equal!(defTree(decls, "res"), defTree(expected, "eight"))).toBe(true)
   })
 

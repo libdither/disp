@@ -21,12 +21,19 @@ export type SugarName =
   | "dot"           // projection vocabulary hook
   | "faced"         // '#'-marked record face field
   | "make_record" | "list_const" // record value literals + module tuples
-  | "Record"        // module tuple typ former
+  | "Record"        // module tuple typ former + record schema target
+  | "Sigma"         // dependent record schema spine target
+  | "Type" | "Bool" // record/sum schema universe & predicate return type targets
   | "Telescope" | "proj_cell" | "derive_cell" // record type literals
   | "Coproduct" | "pair" // sum type literals
   | "pair_fst" | "pair_snd" // xs[k] constant-index unrolling & variant destructuring
+  | "is_fork" | "is_leaf" | "is_stem" | "stem_child" // safe variant & tree-shape match guards
   | "idx"           // xs[i] computed-index runtime accessor
   | "fst" | "snd"   // .fst/.snd pair accessors (settings-scoped)
+  | "ADT"           // `data` algebraic data type former
+  | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators
+  | "as"            // inline `(e : T)` verified type ascription combinator
+  | "type_world"    // world sub-universe restricting legal type annotations in this scope
 
 // Desugars that emit a var (binder->Pi, match's prod, the parser's eff_bind)
 // mark it with this prefix; exprToCir resolves the mark through sugarTree so

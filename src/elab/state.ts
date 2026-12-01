@@ -5,6 +5,7 @@
 import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, Budget } from "../eval/types.js"
 import type { Expr } from "../parse.js"
+import type { BundleMethodMeta, BundleVariantMeta } from "../core/frontend.js"
 import { projRoots } from "./cir.js"
 
 // The evaluator session the elaborator runs on. Set per-call by parseProgram
@@ -120,6 +121,8 @@ export interface ScopeEntry {
   fieldGuards?: (Tree | null)[] // per-field guards for open (owned names travel with their owner)
   fieldCerts?: (LicenseCert | null)[] // per-field license stamps for open (travel like guards)
   fieldParams?: (SigParam[] | undefined)[] // per-field named-argument signatures, so named calls work on opened names
+  fieldMethods?: (BundleMethodMeta | null)[] // per-field method metadata from declaration bundles
+  fieldVariants?: (BundleVariantMeta | null)[] // per-field variant metadata from declaration bundles
   params?: SigParam[]   // named-argument signature (leading binder params + defaults)
   guard?: Tree          // the name's guard (its rebind policy); undefined = default-governed
   cert?: LicenseCert    // driver-stamped license: this binding replaced `old` via a
@@ -146,6 +149,7 @@ export type SigParam = { name: string; default: Expr | null }
 // driver's `decls` array (Q2). `recordOpen` mirrors parseProgram's
 // per-item stats reporting so inline-block items show up in --stats-detail.
 export interface CompileSinks {
+  raw?: boolean
   recordTest?: (lhs: Tree, rhs: Tree) => void
   recordOpen?: () => void
   recordAnn?: (name: string, ty: Tree, val: Tree) => void

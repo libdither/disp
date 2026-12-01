@@ -13,7 +13,7 @@ open use "../../archive/live-kernel/std/nat.disp"      // double, pred
 
 // Results render inline, notebook-style: a definition shows its reduced
 // value under its line, a test shows its verdict.
-let answer := double(21)
+answer := double(21)
 
 // A test passes when both sides reduce to the identical tree:
 test double(2) = 4

@@ -1,122 +1,147 @@
 // Stream-backed refutation & decidable finite types (`refute_items`, `refute_verdict`, `finite_t`, `finite_fn`).
-// Connects `lib/kernel/` to `lib/core/stream.disp` and `lib/core/verdict.disp` so refutation
+// Connects `lib/kernel/` to `lib/stream.disp` and `lib/verdict.disp` so refutation
 // cleanly separates `"Proved"` (finite domain exhausted) from `refuted(c)` from `"Open"` (budget spent).
-open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/machine.disp" {}
-open use raw "../core/verdict.disp" {}
-open use raw "../core/stream.disp" {}
-open use raw "engine.disp" {}
-open use raw "formers.disp" {}
+open use "prelude.disp"
+open use "../machine.disp"
+open use "../verdict.disp"
+open use "../stream.disp"
+open use "engine.disp"
+open use "formers.disp"
 
-// ---------------------------------------------------------------- decidable finite types
-/// Membership predicate for a finite list of concrete members
-rec one_of_pred :: {members : List(Tree)} -> Tree :=>
-	if (members.is_nil) { {_v} => false }
-	else {
-		let m := members.head
-		let rest := one_of_pred(members.tail)
-		{v} => if (v == m) { true } else { rest(v) }
-	}
+/// Finite type descriptor (`pair("Finite", pair(members, type_val))`)
+FiniteDesc : Type := Pair(The(Tree, "Finite"), Pair(List(Tree), TypeVal))
 
-/// Lookup table function from finite `(input, output)` entries (for enumerating `finite_fn` tables)
-rec table_fn :: {entries : List(Pair(Tree, Tree)), x : Tree} -> Tree :=>
-	if (entries.is_nil) { t }
-	else if (entries.head.fst == x) { entries.head.snd }
-	else { table_fn(entries.tail, x) }
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../machine.disp"
+	open use raw "../verdict.disp"
+	open use raw "../stream.disp"
+	open use raw "engine.disp"
+	open use raw "formers.disp"
 
-/// All total lookup tables from finite domain `dom` into finite codomain `cod`
-rec table_assignments :: {dom : List(Tree), cod : List(Tree)} -> List(List(Pair(Tree, Tree))) :=>
-	if (dom.is_nil) { [[]] }
-	else { cod.cross(table_assignments(dom.tail, cod), {y, rest} => cons(pair(dom.head, y), rest)) }
-
-/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
-finite_t :: {members : List(Tree)} -> Tree :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
-is_finite_desc :: Tree -> Bool := {F} => (is_fork(F)) && (F.fst == "Finite")
-finite_members_of :: {F : Tree} -> List(Tree) :=> F.snd.fst
-finite_type_of :: {F : Tree} -> Tree :=> F.snd.snd
-
-/// Finite Cartesian product `finite_prod(F1, F2)`
-finite_prod :: {F1 : Tree, F2 : Tree} -> Tree :=>
-	finite_t(finite_members_of(F1).cross(finite_members_of(F2), pair))
-
-/// Finite higher-order function space `finite_fn(F_dom, F_cod)` (enumerates all lookup tables!)
-finite_fn :: {F_dom : Tree, F_cod : Tree} -> Tree :=> {
-	let dom_ms := finite_members_of(F_dom)
-	let cod_ms := finite_members_of(F_cod)
-	let tables := table_assignments(dom_ms, cod_ms).map(table_fn)
-	pair("Finite", pair(tables, fn_t(finite_type_of(F_dom), finite_type_of(F_cod))))
-}
-
-/// Derive exact finite members for a non-recursive predicate `pred` via `derive_cases` (or `nothing` if infinite)
-derive_finite :: {pred : Tree} -> Tree :=> {
-	let cs := derive_cases(v_conc(pred))
-	if (not(is_found(cs))) { nothing }
-	else if (cs.snd.any({c} => (not(c.snd.is_nil)) || (not(is_conc(c.fst))))) { nothing }
-	else { found(cs.snd.map({c} => conc_val(c.fst))) }
-}
-
-// ---------------------------------------------------------------- honest stream-backed refutation
-/// Run `T` on candidate `v` over a finite domain `dom_members` with step budget `steps`,
-/// producing an `Items` counterexample stream (`Exhausted` -> `"Proved"`, `Yield(c)` -> `refuted(c)`, `Spent` -> `"Open"`).
-refute_fn_items :: {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Nat} -> Tree :=> {
-	let E0 := E_refute_base(16)
-	let test_one := {c} => {
-		let m := m_advance(m_start(f, c), steps)
-		if (not(m_finished(m))) { pair("Open", pair(c, "Out of fuel")) }
+	// ---------------------------------------------------------------- decidable finite types
+	/// Membership predicate for a finite list of concrete members
+	rec one_of_pred : {members : List(Tree)} -> Tree -> Bool :=>
+		if (members.is_nil) { {_v} => false }
 		else {
-			let res := m_result(m)
-			let r := check_of(cod_T)(E0, steps, 0, v_conc(res), {_E, fl, _nx, _v} => done(fl))
-			if (is_yes(r)) { pair("Ok", t) }
-			else if ((is_fork(r)) && (r.fst == "Fault")) { pair("Bad", pair(c, r.snd)) }
-			else { pair("Open", pair(c, r)) }
+			let m := members.head
+			let rest := one_of_pred(members.tail)
+			{v} => if (v == m) { true } else { rest(v) }
+		}
+
+	/// Lookup table function from finite `(input, output)` entries (for enumerating `finite_fn` tables)
+	rec table_fn : {entries : List(Pair(Tree, Tree)), x : Tree} -> Tree :=>
+		if (entries.is_nil) { t }
+		else if (entries.head.fst == x) { entries.head.snd }
+		else { table_fn(entries.tail, x) }
+
+	let rec cross_row : {zs : List(Tree), x : Tree, f : Tree -> Tree -> Tree, acc : List(Tree)} -> List(Tree) :=>
+		if (zs.is_nil) { acc } else { cons(f(x, zs.head), cross_row(zs.tail, x, f, acc)) }
+	let rec cross_with : {xs : List(Tree), ys : List(Tree), f : Tree -> Tree -> Tree} -> List(Tree) :=>
+		if (xs.is_nil) { [] } else { cross_row(ys, xs.head, f, cross_with(xs.tail, ys, f)) }
+	let rec map_tree : {xs : List(Tree), f : Tree -> Tree} -> List(Tree) :=>
+		if (xs.is_nil) { [] } else { cons(f(xs.head), map_tree(xs.tail, f)) }
+	let cross_c := (cross_with : List(Tree) -> List(Tree) -> (Tree -> Tree -> Tree) -> List(Tree))
+	let map_c := (map_tree : List(Tree) -> (Tree -> Tree) -> List(Tree))
+
+	/// All total lookup tables from finite domain `dom` into finite codomain `cod`
+	rec table_assignments : {dom : List(Tree), cod : List(Tree)} -> List(Tree) :=>
+		if (dom.is_nil) { [[]] }
+		else { cross_c(cod, table_assignments(dom.tail, cod), {y, rest} => cons(pair(dom.head, y), rest)) }
+
+	impl FiniteDesc {
+		/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
+		new : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
+		is_desc : Tree -> Bool := {F} => is_fork(F) && F.fst == "Finite"
+		members : {F : FiniteDesc} -> List(Tree) :=> { let (_, ms, _) := F; ms }
+		type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
+
+		/// Finite Cartesian product `FiniteDesc.prod(F1, F2)`
+		prod : {F1 : FiniteDesc, F2 : FiniteDesc} -> FiniteDesc :=>
+			FiniteDesc.new(cross_c(FiniteDesc.members(F1), FiniteDesc.members(F2), pair))
+
+		/// Finite higher-order function space `FiniteDesc.fn(F_dom, F_cod)`
+		fn : {F_dom : FiniteDesc, F_cod : FiniteDesc} -> FiniteDesc :=> {
+			let dom_ms := FiniteDesc.members(F_dom)
+			let cod_ms := FiniteDesc.members(F_cod)
+			let tables := map_c(table_assignments(dom_ms, cod_ms), table_fn)
+			pair("Finite", pair(tables, fn_t(FiniteDesc.type_of(F_dom), FiniteDesc.type_of(F_cod))))
 		}
 	}
-	s_new({xs} =>
-		if (xs.is_nil) { finished(exhausted) }
-		else {
-			let o := test_one(xs.head)
-			if (o.fst == "Ok") { running(emit(skip, xs.tail)) }
-			else if (o.fst == "Bad") { running(emit(yield(o.snd), xs.tail)) }
-			else { finished(spent_on(o.snd)) }
-		}, dom_members)
-}
 
-/// Honest verdict for a function over a finite domain (`"Proved"` | `refuted(c)` | `"Open"` / `open_on(r)`)
-refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
-	let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
-	let cod := if (is_finite_desc(cod_T)) { finite_type_of(cod_T) } else { cod_T }
-	verdict(refute_fn_items(dom_ms, cod, f, steps))
-}
+	impl Derive {
+		/// Derive exact finite members for a non-recursive predicate `pred` via `Derive.cases` (meta-evaluates `pred`)
+		finite :: {pred : Tree} -> Tree :=> {
+			let cs := Derive.cases(Val.conc(pred))
+			if (not(is_found(cs))) { nothing }
+			else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
+			else { found(cs.snd.map({c} => Val.conc_val(c.fst))) }
+		}
+	}
 
-/// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
-eq_finite_verdict :: {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
-	let dom_ms := if (is_finite_desc(F_dom)) { finite_members_of(F_dom) } else { F_dom }
-	let s := s_new({xs} =>
-		if (xs.is_nil) { finished(exhausted) }
-		else {
-			let x := xs.head
-			let mf := m_advance(m_start(f, x), steps)
-			let mg := m_advance(m_start(g, x), steps)
-			if ((not(m_finished(mf))) || (not(m_finished(mg)))) { finished(spent_on(pair(x, "Out of fuel"))) }
-			else if (m_result(mf) == m_result(mg)) { running(emit(skip, xs.tail)) }
-			else { running(emit(yield(pair(x, pair(m_result(mf), m_result(mg)))), xs.tail)) }
-		}, dom_ms)
-	verdict(s)
-}
+	// ---------------------------------------------------------------- honest stream-backed refutation
+	/// Run `T` on candidate `v` over a finite domain `dom_members` with step budget `steps`,
+	/// producing an `Items` counterexample stream (`Exhausted` -> `"Proved"`, `Yield(c)` -> `refuted(c)`, `Spent` -> `"Open"`).
+	refute_fn_items : {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Nat} -> Tree :=> {
+		let E0 := E_refute_base(16)
+		let test_one := {c} => {
+			let m := Machine.advance(Machine.start(f, c), steps)
+			if (not(Machine.is_done(m))) { pair("Open", pair(c, "Out of fuel")) }
+			else {
+				let res := Machine.unwrap_result(m)
+				let r := check_of(cod_T)(E0, steps, 0, Val.conc(res), {_E, fl, _nx, _v} => done(fl))
+				if (is_yes(r)) { pair("Ok", t) }
+				else if (is_fork(r) && r.fst == "Fault") { pair("Bad", pair(c, r.snd)) }
+				else { pair("Open", pair(c, r)) }
+			}
+		}
+		Items.new({xs} =>
+			if (xs.is_nil) { Step.Finished(Ending.exhausted) }
+			else {
+				let o := test_one(xs.head)
+				if (o.fst == "Ok") { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
+				else if (o.fst == "Bad") { Step.Running(Emit.new(Poll.Yield(o.snd), xs.tail)) }
+				else { Step.Finished(Ending.spent_on(o.snd)) }
+			}, dom_members)
+	}
 
-/// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):
-/// Yields a counterexample if found, else terminates with `spent` (`"Open"`, never falsely `"Proved"`!).
-refute_stream :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
-	let steps := twice(twice(twice(twice(n))))
-	s_new({done_flag} =>
-		if (done_flag) { finished(spent) }
-		else {
-			let r := check_of(T)(E_refute_base(n), steps, 0, v_conc(v), {_E, fl, _nx, _res} => done(fl))
-			if ((is_fork(r)) && (r.fst == "Fault")) { running(emit(yield(r.snd), true)) }
-			else { finished(spent) }
-		}, false)
-}
+	/// Honest verdict for a function over a finite domain (`"Proved"` | `Verdict.refuted(c)` | `"Open"` / `Verdict.open_on(r)`)
+	refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
+		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
+		let cod := if (FiniteDesc.is_desc(cod_T)) { FiniteDesc.type_of(cod_T) } else { cod_T }
+		Items.verdict(refute_fn_items(dom_ms, cod, f, steps))
+	}
 
-/// Honest verdict for any type `T`: `"Refuted"` if `refute_stream` finds a fault, else `"Open"`
-refute_verdict :: {T : Tree, v : Tree, n : Nat} -> Verdict :=> verdict(refute_stream(T, v, n))
+	/// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
+	eq_finite_verdict : {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
+		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
+		let s := Items.new({xs} =>
+			if (xs.is_nil) { Step.Finished(Ending.exhausted) }
+			else {
+				let x := xs.head
+				let mf := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(f, x), steps)
+				let mg := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(g, x), steps)
+				if (not(Machine.is_done(mf)) || not(Machine.is_done(mg))) { Step.Finished(Ending.spent_on(pair(x, "Out of fuel"))) }
+				else if (Machine.unwrap_result(mf) == Machine.unwrap_result(mg)) { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
+				else { Step.Running(Emit.new(Poll.Yield(pair(x, pair(Machine.unwrap_result(mf), Machine.unwrap_result(mg)))), xs.tail)) }
+			}, dom_ms)
+		(Items.verdict : PartialFn(ItemCoalg(Tree, Tree), Verdict))(s)
+	}
+
+	/// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):
+	/// Yields a counterexample if found, else terminates with `Ending.spent` (`"Open"`, never falsely `"Proved"`!).
+	refute_stream : {T : Tree, v : Tree, n : Nat} -> Tree :=> {
+		let steps := n.dbl.dbl.dbl.dbl
+		Items.new({done_flag} =>
+			if (done_flag) { Step.Finished(Ending.spent) }
+			else {
+				let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+				if (is_fork(r) && r.fst == "Fault") { Step.Running(Emit.new(Poll.Yield(r.snd), true)) }
+				else { Step.Finished(Ending.spent) }
+			}, false)
+	}
+
+	/// Honest verdict for any type `T`: `"Refuted"` if `refute_stream` finds a fault, else `"Open"`
+	refute_verdict :: {T : Tree, v : Tree, n : Nat} -> Verdict :=> Items.verdict(refute_stream(T, v, n))
+}

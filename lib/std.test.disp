@@ -2,7 +2,7 @@
 // parametric trait modules (`Monad`, `Foldable`), lexical type-head dot dispatch,
 // and verified `.opt.disp` speedup overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`).
 open use "std.disp"
-open use raw "core/growth.disp" {}
+open use raw "growth.disp"
 
 // Capture spec bindings before applying verified `.opt.disp` overlays
 let nat_add_spec := Nat.add
@@ -93,10 +93,10 @@ test (3).cmp(5) = Less
 test (5).cmp(5) = Equal
 test (7).cmp(5) = Greater
 
-test nat_lt(steps_of(Nat.add(8), 8, 20000), steps_of(nat_add_spec(8), 8, 20000)) = true
-test nat_lt(steps_of(Nat.dbl, 8, 20000), steps_of(nat_dbl_spec, 8, 20000)) = true
-test nat_lt(steps_of(Nat.saturating_sub(8), 5, 20000), steps_of(nat_sat_sub_spec(8), 5, 20000)) = true
-test nat_lt(steps_of(Nat.checked_sub(8), 5, 20000), steps_of(nat_chk_sub_spec(8), 5, 20000)) = true
+test nat_lt(steps_of(Nat.add(8), 8, 20000).snd, steps_of(nat_add_spec(8), 8, 20000).snd) = true
+test nat_lt(steps_of(Nat.dbl, 8, 20000).snd, steps_of(nat_dbl_spec, 8, 20000).snd) = true
+test nat_lt(steps_of(Nat.saturating_sub(8), 5, 20000).snd, steps_of(nat_sat_sub_spec(8), 5, 20000).snd) = true
+test nat_lt(steps_of(Nat.checked_sub(8), 5, 20000).snd, steps_of(nat_chk_sub_spec(8), 5, 20000).snd) = true
 
 // ---- 5. List methods, cross-type chains, & verified `list.opt.disp` speedups
 test [1, 2, 3].len = 3
@@ -138,14 +138,14 @@ test [].first.map(succ).ok_or("empty").map({n} => n.add(10)).unwrap_or(99) = 99
 
 // Speedup pins via `steps_of` (verified `.opt.disp` beats trait-derived specs)
 let xs8 := [1, 2, 3, 4, 5, 6, 7, 8]
-test nat_lt(steps_of(List.rev, xs8, 30000), steps_of(list_rev_spec, xs8, 30000)) = true
-test nat_lt(steps_of(List.len, xs8, 30000), steps_of(list_len_spec, xs8, 30000)) = true
-test nat_lt(steps_of(List.is_empty, xs8, 30000), steps_of(list_is_empty_spec, xs8, 30000)) = true
-test nat_lt(steps_of({xs} => List.map(xs, succ), xs8, 30000), steps_of({xs} => list_map_spec(xs, succ), xs8, 30000)) = true
-test nat_lt(steps_of({xs} => List.append(xs, [9]), xs8, 30000), steps_of({xs} => list_append_spec(xs, [9]), xs8, 30000)) = true
-test nat_lt(steps_of({xs} => List.filter(xs, is_succ), xs8, 30000), steps_of({xs} => list_filter_spec(xs, is_succ), xs8, 30000)) = true
-test nat_lt(steps_of({xs} => List.all(xs, is_succ), xs8, 30000), steps_of({xs} => list_all_spec(xs, is_succ), xs8, 30000)) = true
-test nat_lt(steps_of({xs} => List.any(xs, is_zero), xs8, 30000), steps_of({xs} => list_any_spec(xs, is_zero), xs8, 30000)) = true
+test nat_lt(steps_of(List.rev, xs8, 30000).snd, steps_of(list_rev_spec, xs8, 30000).snd) = true
+test nat_lt(steps_of(List.len, xs8, 30000).snd, steps_of(list_len_spec, xs8, 30000).snd) = true
+test nat_lt(steps_of(List.is_empty, xs8, 30000).snd, steps_of(list_is_empty_spec, xs8, 30000).snd) = true
+test nat_lt(steps_of({xs} => List.map(xs, succ), xs8, 30000).snd, steps_of({xs} => list_map_spec(xs, succ), xs8, 30000).snd) = true
+test nat_lt(steps_of({xs} => List.append(xs, [9]), xs8, 30000).snd, steps_of({xs} => list_append_spec(xs, [9]), xs8, 30000).snd) = true
+test nat_lt(steps_of({xs} => List.filter(xs, is_succ), xs8, 30000).snd, steps_of({xs} => list_filter_spec(xs, is_succ), xs8, 30000).snd) = true
+test nat_lt(steps_of({xs} => List.all(xs, is_succ), xs8, 30000).snd, steps_of({xs} => list_all_spec(xs, is_succ), xs8, 30000).snd) = true
+test nat_lt(steps_of({xs} => List.any(xs, is_zero), xs8, 30000).snd, steps_of({xs} => list_any_spec(xs, is_zero), xs8, 30000).snd) = true
 
 // ---- 6. Custom Monad instantiation with optimized `map_impl` + machine-checked `map_law`
 let opt_map_direct := {opt, f} => if (opt.fst == "Some") { Some(f(opt.snd)) } else { None }

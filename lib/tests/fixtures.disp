@@ -2,41 +2,43 @@
 // normalizers, subject programs and streams every checker is tried on, spelled once so
 // the cross-root agreement tests are about the same objects. (GRADUAL.disp keeps
 // its own shape-based NatR on purpose: it explains why.)
-open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/stream.disp" {}
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../stream.disp"
 
-rec NatR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { (v == succ(nat_pred(v))) && NatR(nat_pred(v)) }
-// accepts 0 and loops on everything else: membership there is never a verdict
-rec LoopR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { LoopR(v) }
-// a data type as a relation: both recognized and identical; its diagonal is the recognizer
-rel_of : {recognize : Tree -> Bool} -> Tree -> Tree -> Bool :=> {x, y} => ((recognize(x)) && (recognize(y))) && (x == y)
+	rec NatR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { v == succ(nat_pred(v)) && NatR(nat_pred(v)) }
+	// accepts 0 and loops on everything else: membership there is never a verdict
+	rec LoopR : {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { LoopR(v) }
+	// a data type as a relation: both recognized and identical; its diagonal is the recognizer
+	rel_of : {recognize : Tree -> Bool} -> Tree -> Tree -> Bool :=> {x, y} => recognize(x) && recognize(y) && x == y
 
-// the quotient normalizers: parity (mod 2) and the one that identifies every Nat
-rec parity : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { succ(zero) } else { parity(nat_pred(nat_pred(n))) }
-always_zero := {_} => zero
+	// the quotient normalizers: parity (mod 2) and the one that identifies every Nat
+	rec parity : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { succ(zero) } else { parity(nat_pred(nat_pred(n))) }
+	always_zero := {_} => zero
 
-// subjects: the fixpoint STEPS are what the inductive checkers take
-id := {n} => n
-shift := {n} => if (is_zero(n)) { zero } else { succ(nat_pred(n)) }
-id_step := {_self, n} => n
-rec dbl : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(succ(dbl(nat_pred(n)))) }
-dbl_step := {dbl2, n} => if (is_zero(n)) { zero } else { succ(succ(dbl2(nat_pred(n)))) }
-rec add : {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
-add_step := {self, a, b} => if (is_zero(a)) { b } else { succ(self(nat_pred(a), b)) }
-is_even_step := {ie, n} => if (is_zero(n)) { true } else if (is_zero(nat_pred(n))) { false } else { ie(nat_pred(nat_pred(n))) }
-is_even := fix(is_even_step)
-dbl_step_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n))) }
-// never descends: fix bad_step (succ zero) loops forever
-bad_step := {bad2, n} => if (is_zero(n)) { zero } else { succ(bad2(n)) }
-// two non-total steps: each wraps the hypothesis in a loop
-loop := fix({self, x} => self(x))
-loop_f_step := {self, n} => if (is_zero(n)) { zero } else { loop(self(nat_pred(n))) }
-loop_g_step := {self, n} => if (is_zero(n)) { zero } else { loop(id(self(nat_pred(n)))) }
-// looks at its function argument: true only on id
-sniff := {f} => tree_eq(f, id)
+	// subjects: the fixpoint STEPS are what the inductive checkers take
+	id := {n} => n
+	shift := {n} => if (is_zero(n)) { zero } else { succ(nat_pred(n)) }
+	id_step := {_self, n} => n
+	rec dbl : {n : Tree} -> Tree :=> if (is_zero(n)) { zero } else { succ(succ(dbl(nat_pred(n)))) }
+	dbl_step := {dbl2, n} => if (is_zero(n)) { zero } else { succ(succ(dbl2(nat_pred(n)))) }
+	rec add : {a : Tree, b : Tree} -> Tree :=> if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
+	add_step := {self, a, b} => if (is_zero(a)) { b } else { succ(self(nat_pred(a), b)) }
+	is_even_step := {ie, n} => if (is_zero(n)) { true } else if (is_zero(nat_pred(n))) { false } else { ie(nat_pred(nat_pred(n))) }
+	is_even := fix(is_even_step)
+	dbl_step_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n))) }
+	// never descends: fix bad_step (succ zero) loops forever
+	bad_step := {bad2, n} => if (is_zero(n)) { zero } else { succ(bad2(n)) }
+	// two non-total steps: each wraps the hypothesis in a loop
+	rec loop := {x} => loop(x)
+	loop_f_step := {self, n} => if (is_zero(n)) { zero } else { loop(self(nat_pred(n))) }
+	loop_g_step := {self, n} => if (is_zero(n)) { zero } else { loop(id(self(nat_pred(n)))) }
+	// looks at its function argument: true only on id
+	sniff := {f} => f == id
 
-// streams: the naturals three ways
-naturals := nats.as_items
-nats_add := s_new({n} => running(emit(yield(n), add(1, n))), zero)
-by_two := s_new({n} => running(emit(yield(n), succ(succ(n)))), zero)
+	// streams: the naturals three ways
+	naturals := Stream.as_items(Stream.nats)
+	nats_add := Items.new({n} => Step.Running(Emit.new(Poll.Yield(n), add(1, n))), zero)
+	by_two := Items.new({n} => Step.Running(Emit.new(Poll.Yield(n), succ(succ(n)))), zero)
+}

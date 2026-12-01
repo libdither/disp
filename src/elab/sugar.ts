@@ -266,8 +266,12 @@ function resolveNamedCall(headExpr: Expr, rec: Extract<Expr, { tag: "recValue" }
 export function tryNamedCall(e: Expr, lookupEntry: (name: string) => ScopeEntry | undefined): Expr | null {
   if (e.tag !== "app") return null
   const { head, args } = peelApp(e)
-  if (head.tag !== "var" || args.length === 0) return null
-  const sig = lookupEntry(head.name)?.params
+  if (args.length === 0) return null
+  let lookupName: string | null = null
+  if (head.tag === "var") lookupName = head.name
+  else if (head.tag === "proj" && head.target.tag === "var") lookupName = `${head.target.name}.${head.field}`
+  if (lookupName === null) return null
+  const sig = lookupEntry(lookupName)?.params
   if (!sig) return null
   if (args[0].tag !== "recValue") return null
   const resolved = resolveNamedCall(head, args[0], sig)

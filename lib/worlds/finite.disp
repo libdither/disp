@@ -1,0 +1,9 @@
+// Finite-data type world overlay: only finite non-recursive data & pairs (forbids Nat, List, recursive ADTs, and functions).
+open use raw "../prelude.disp"
+open use raw "../kernel/engine.disp"
+open use raw "../kernel/worlds.disp"
+
+elab_settings := [
+	pair("type_world", FinType_0),
+	pair("as", as_in_world(FinType_0))
+]

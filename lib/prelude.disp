@@ -1,164 +1,159 @@
 // Prelude: fundamental combinators, wait/fix — the first file of the kernel bootstrap.
 // No runtime dependencies: every value is pure substrate and compiles without the type
 // system. It is loaded twice:
-//   raw     — `open use raw "../prelude.disp" {}`: values only, givens unbound,
-//             annotations dropped. What lib/core/ and lib/kernel/ build the kernel from.
-//   checked — `use "../prelude.disp" { … }` in lib/kernel/bootstrap.test.disp: the
-//             finished kernel fills the givens (its types, and its `check_module` hook
-//             with the record formers the driver batches exports through), so every
-//             annotation below is verified by the kernel this file helped build.
+//   raw     — `open use raw "../prelude.disp"`: values only, annotations dropped.
+//             What lib/ and lib/kernel/ build the kernel from.
+//   checked — `use "../../prelude.disp"` in lib/kernel/tests/bootstrap.test.disp:
+//             opens `kernel/prelude.disp` outside `raw { ... }` so every `:` annotation
+//             below is verified by the kernel this file helped build.
 // Values are identical either way (an annotation never changes a value tree), so the
 // checked load vouches for the raw trees the kernel actually runs on.
-// Givens are typed `Tree` where the kernel has no sharper type for them (`Type : Type`
-// would need a universe above `Type`, and the hooks are plain programs).
+open use "kernel/prelude.disp"
 
-open given {
-  Tree : Tree
-  Type : Tree
-  Bool : Type
-  Nat : Type
-  Unit : Type
-  Pi : Tree
-  check_module : Tree
-  make_record : Tree
-  list_const : Tree
+raw {
+
+	// ================================================================
+	// Fundamental combinators
+	// ================================================================
+	//
+	// Bool is raw shape data (TYPE_THEORY §2.7, the polarity discipline): the two
+	// smallest trees, branded Bool by the view iso in archive/live-kernel/kernel/positive.disp exactly like
+	// Nat's zero/succ. A bool does not drive its own elimination — branching is
+	// triage-driven (`cond`/`select` below build the case table and apply it to
+	// the bool), the consumer-drives direction the substrate's rule 3 fixes.
+	//
+	// Tree shapes:
+	//   true  = △          (LEAF — shared with zero/nil: recognizers are scoped
+	//   false = △ △        (stem(LEAF), K's tree)  to type-respecting inputs, §2.6)
+	//
+	// The host's tree_eq fast-path (src/core/tree.ts; rust-eager's arena) returns
+	// these exact shapes so a tree-level identity test still matches predicate
+	// semantics. (Raw shapes per the §2.7 polarity doctrine — data does not
+	// self-eliminate; the triage-driven select/cond below dispatch on them.)
+	true : Bool := t
+	false : Bool := t(t)
+
+	// The equation marker. `test lhs = rhs` is the equation ITEM (SYNTAX.typ § Tests) —
+	// the parser has no `test` keyword; this identity is what the conventional marker
+	// denotes, so `test lhs` ≡ `lhs` and every marker-written equation reads unchanged.
+	// An ordinary, shadowable value: a shadowed `test` preprocesses every marker-written
+	// lhs in its scope; while unbound or pristine the elaborator peels the marker
+	// (identical semantics, and it restores the lhs's true application head so
+	// named-argument calls resolve — src/elab/expr.ts equationLhs).
+	test : Tree -> Tree := {x} => x
+
+	// triage(on_leaf, on_stem, on_fork) x:
+	//   x=leaf -> on_leaf, x=stem(u) -> on_stem u, x=fork(u,v) -> on_fork u v
+	// Typed through the dispatch: the 4th application is the substrate eliminator, and
+	// the kernel checks it at Tree with each case's arity.
+	triage : Tree -> (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Tree -> Tree := {on_leaf, on_stem, on_fork} => t(t(on_leaf, on_stem), on_fork)
+
+	// select(then_v, else_v, c): triage-driven branch — build the case table and
+	// apply it to the bool (the consumer drives; the bool is raw data, §2.7).
+	// Both branches are values (no laziness) — for deferred branches use
+	// `select_lazy`.
+	//
+	// Also used in select-then-apply: select fn1 fn2 cond shared_args ...
+	// Dispatch consumes exactly the bool; supplying further args after dispatch
+	// applies them to the chosen branch. (The fork arm is dead for well-typed
+	// bools; it answers else_v so garbage stays deterministic.)
+	select : Tree -> Tree -> Bool -> Tree := {then_v, else_v, c} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
+
+	// select_lazy(then_thunk, else_thunk, c): DEFERRED — branches are
+	// {_}->value thunks. Only the chosen branch is forced (by applying
+	// the trailing `t`); the discarded branch is built but not invoked.
+	select_lazy : (Unit -> Tree) -> (Unit -> Tree) -> Bool -> Tree := {then_thunk, else_thunk, c} => triage(then_thunk, {_} => else_thunk, {_l, _r} => else_thunk, c, t)
+
+	// cond(c, then_v, else_v): condition-first conditional — the desugar target
+	// for `if c then a else b`. `select` with the condition moved to the front.
+	// Supports select-then-apply: trailing args after the three apply to the
+	// chosen branch, which is how the `if` desugar restores the free vars it
+	// abstracted over each arm (compile.ts).
+	cond : Bool -> Tree -> Tree -> Tree := {c, then_v, else_v} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
+
+	// pair = fork(l, r); pair_fst/pair_snd extract via triage's fork branch. The leaf
+	// and stem branches of the projections are dead code (pairs are always forks).
+	pair : Tree -> Tree -> Tree := {a, b} => t(a, b)
+	pair_fst : Tree -> Tree := {p} => triage(t, {x} => x, {l, _r} => l, p)
+	pair_snd : Tree -> Tree := {p} => triage(t, {x} => x, {_l, r} => r, p)
+
+	and : Bool -> Bool -> Bool := {a, b} => select(b, false, a)
+	or : Bool -> Bool -> Bool := {a, b} => select(true, b, a)
+	not : Bool -> Bool := {a} => select(false, true, a)
+
+	// ================================================================
+	// wait + fix: tree-calculus recursion
+	// ================================================================
+
+	// wait a b c = a(b)(c), but wait(a)(b) does NOT evaluate a(b) eagerly.
+	// `a` must be a two-argument function: the kernel does not apply an arbitrary Tree.
+	wait : (Tree -> Tree -> Tree) -> Tree -> Tree -> Tree := {a, b, c} => t(t(a), t(t, c), b)
+
+	// Self-applicator and fixed-point combinator. omega's argument is a function (it is
+	// applied to itself, which is just a tree); fix's body only builds partial waits, so
+	// Tree -> Tree is all it promises — recursion itself is typed where fix is used.
+	omega : (Tree -> Tree) -> Tree := {x} => x(x)
+	fix : Tree -> Tree := {f} => wait(omega, {x} => f(wait(omega, x)))
+
+	// ================================================================
+	// Tree / Nat helpers
+	// ================================================================
+
+	is_fork : Tree -> Bool := {v} => triage(false, {_} => false, {_l, _r} => true, v)
+	is_stem : Tree -> Bool := {v} => triage(false, {_} => true, {_l, _r} => false, v)
+	is_leaf : Tree -> Bool := {v} => triage(true, {_} => false, {_l, _r} => false, v)
+
+	// stem_child: extract the inner of a stem. Caller must check is_stem first;
+	// behavior on leaf/fork is unspecified (returns garbage).
+	stem_child : Tree -> Tree := {v} => triage(t, {c} => c, {l, _r} => l, v)
+
+	// tree_eq: structural equality on trees.
+	// Recursion: leaf=leaf, stem(ax)=stem(bx) iff ax=bx, fork(ax,ay)=fork(bx,by)
+	// iff ax=bx and ay=by; otherwise false.
+	//
+	// the following tree_eq implementation is valid in tree calculus but in the host language it can be implemented in O(1) just via hash-cons comparison, so there is an optimization carve-out in the host language for this exact definition that suspends the partial application `(tree_eq a)` and waits for either a triage (forcing the real computation) or a second operand (an O(1) hash-cons compare) to reduce to true or false.
+	// lint-allow(prefer-rec): host O(1) hash-cons fast path matches this exact tree
+	tree_eq : Tree -> Tree -> Bool := fix({self, a, b} =>
+		triage(
+			triage(true, {_} => false, {_l, _r} => false, b),
+			{ax} => triage(false, self(ax), {_l, _r} => false, b),
+			// lint-allow(prefer-short-circuit-bool): keep exact tree_eq body for host fast path
+			{ax, ay} => triage(false, {_} => false, {bx, by} => and(self(ax, bx), self(ay, by)), b),
+			a))
+
+	// tree_lt: a STRICT structural total order on trees — leaf < stem < fork, then
+	// lexicographic on children. The canonical sort key for telescope-cell ordering
+	// (archive/TYPE_NORMALIZATION.md §3/§10b): a DETERMINISTIC, structure-derived order, NOT the
+	// hash-cons id (ids are allocation-counter values, so id-order would make a normal
+	// form depend on elaboration order). Mirrors tree_eq's recursion; total + irreflexive,
+	// and exactly one of `tree_lt a b` / `tree_eq a b` / `tree_lt b a` holds.
+	rec tree_lt : Tree -> Tree -> Bool := {a, b} =>
+		triage(
+			triage(false, {_} => true, {_l, _r} => true, b),                  // a leaf: < stem, < fork
+			{ax} => triage(false, {bx} => tree_lt(ax, bx), {_l, _r} => true, b), // a stem: child cmp; < fork
+			{ax, ay} => triage(false, {_} => false,                          // a fork: not < leaf/stem
+					{bx, by} => tree_lt(ax, bx) || ax == bx && tree_lt(ay, by), b),
+			a)
+
+	// nat_le(a, b): true if natural number a <= b (zero <= anything; succ steps both sides).
+	// lint-allow(prefer-impl-namespace)
+	rec nat_le : Nat -> Nat -> Bool := {a, b} =>
+		if (is_leaf(a)) { true }
+		else if (is_fork(a) && is_fork(b)) { nat_le(a.snd, b.snd) }
+		else { false }
+
+	// lint-allow(prefer-impl-namespace)
+	nat_lt : Nat -> Nat -> Bool := {a, b} => nat_le(t(t, a), b)
+
+	// Nat data constructors (also used by parser for numeric literals)
+	zero : Nat := t
+	succ : Nat -> Nat := {n} => t(t, n)
+	// nat_pred reads succ's payload (succ n = t t n); the predecessor of zero is zero.
+	// lint-allow(prefer-impl-namespace)
+	nat_pred : Nat -> Nat := {n} => n.snd
+
+	// Nat shape predicates, named for intent: zero = leaf, succ n = fork. Aliases of
+	// the raw shape tests (same trees), so use these wherever the value is a number.
+	is_zero : Nat -> Bool := is_leaf
+	is_succ : Nat -> Bool := is_fork
 }
-
-// ================================================================
-// Fundamental combinators
-// ================================================================
-//
-// Bool is raw shape data (TYPE_THEORY §2.7, the polarity discipline): the two
-// smallest trees, branded Bool by the view iso in archive/live-kernel/kernel/positive.disp exactly like
-// Nat's zero/succ. A bool does not drive its own elimination — branching is
-// triage-driven (`cond`/`select` below build the case table and apply it to
-// the bool), the consumer-drives direction the substrate's rule 3 fixes.
-//
-// Tree shapes:
-//   true  = △          (LEAF — shared with zero/nil: recognizers are scoped
-//   false = △ △        (stem(LEAF), K's tree)  to type-respecting inputs, §2.6)
-//
-// The host's tree_eq fast-path (src/core/tree.ts; rust-eager's arena) returns
-// these exact shapes so a tree-level identity test still matches predicate
-// semantics. (Raw shapes per the §2.7 polarity doctrine — data does not
-// self-eliminate; the triage-driven select/cond below dispatch on them.)
-true : Bool := t
-false : Bool := t(t)
-
-// The equation marker. `test lhs = rhs` is the equation ITEM (SYNTAX.typ § Tests) —
-// the parser has no `test` keyword; this identity is what the conventional marker
-// denotes, so `test lhs` ≡ `lhs` and every marker-written equation reads unchanged.
-// An ordinary, shadowable value: a shadowed `test` preprocesses every marker-written
-// lhs in its scope; while unbound or pristine the elaborator peels the marker
-// (identical semantics, and it restores the lhs's true application head so
-// named-argument calls resolve — src/elab/expr.ts equationLhs).
-test : Tree -> Tree := {x} => x
-
-// triage(on_leaf, on_stem, on_fork) x:
-//   x=leaf -> on_leaf, x=stem(u) -> on_stem u, x=fork(u,v) -> on_fork u v
-// Typed through the dispatch: the 4th application is the substrate eliminator, and
-// the kernel checks it at Tree with each case's arity.
-triage : Tree -> (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Tree -> Tree := {on_leaf, on_stem, on_fork} => t(t(on_leaf, on_stem), on_fork)
-
-// select(then_v, else_v, c): triage-driven branch — build the case table and
-// apply it to the bool (the consumer drives; the bool is raw data, §2.7).
-// Both branches are values (no laziness) — for deferred branches use
-// `select_lazy`.
-//
-// Also used in select-then-apply: select fn1 fn2 cond shared_args ...
-// Dispatch consumes exactly the bool; supplying further args after dispatch
-// applies them to the chosen branch. (The fork arm is dead for well-typed
-// bools; it answers else_v so garbage stays deterministic.)
-select : Tree -> Tree -> Bool -> Tree := {then_v, else_v, c} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
-
-// select_lazy(then_thunk, else_thunk, c): DEFERRED — branches are
-// {_}->value thunks. Only the chosen branch is forced (by applying
-// the trailing `t`); the discarded branch is built but not invoked.
-select_lazy : (Unit -> Tree) -> (Unit -> Tree) -> Bool -> Tree := {then_thunk, else_thunk, c} => triage(then_thunk, {_} => else_thunk, {_l, _r} => else_thunk, c, t)
-
-// cond(c, then_v, else_v): condition-first conditional — the desugar target
-// for `if c then a else b`. `select` with the condition moved to the front.
-// Supports select-then-apply: trailing args after the three apply to the
-// chosen branch, which is how the `if` desugar restores the free vars it
-// abstracted over each arm (compile.ts).
-cond : Bool -> Tree -> Tree -> Tree := {c, then_v, else_v} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
-
-// pair = fork(l, r); pair_fst/pair_snd extract via triage's fork branch. The leaf
-// and stem branches of the projections are dead code (pairs are always forks).
-pair : Tree -> Tree -> Tree := {a, b} => t(a, b)
-pair_fst : Tree -> Tree := {p} => triage(t, {x} => x, {l, r} => l, p)
-pair_snd : Tree -> Tree := {p} => triage(t, {x} => x, {l, r} => r, p)
-
-and : Bool -> Bool -> Bool := {a, b} => select(b, false, a)
-or : Bool -> Bool -> Bool := {a, b} => select(true, b, a)
-not : Bool -> Bool := {a} => select(false, true, a)
-
-// ================================================================
-// wait + fix: tree-calculus recursion
-// ================================================================
-
-// wait a b c = a(b)(c), but wait(a)(b) does NOT evaluate a(b) eagerly.
-// `a` must be a two-argument function: the kernel does not apply an arbitrary Tree.
-wait : (Tree -> Tree -> Tree) -> Tree -> Tree -> Tree := {a, b, c} => t(t(a), t(t, c), b)
-
-// Self-applicator and fixed-point combinator. omega's argument is a function (it is
-// applied to itself, which is just a tree); fix's body only builds partial waits, so
-// Tree -> Tree is all it promises — recursion itself is typed where fix is used.
-omega : (Tree -> Tree) -> Tree := {x} => x(x)
-fix : Tree -> Tree := {f} => wait(omega, {x} => f(wait(omega, x)))
-
-// ================================================================
-// Tree / Nat helpers
-// ================================================================
-
-is_fork : Tree -> Bool := {v} => triage(false, {_} => false, {l, r} => true, v)
-is_stem : Tree -> Bool := {v} => triage(false, {_} => true, {l, r} => false, v)
-is_leaf : Tree -> Bool := {v} => triage(true, {_} => false, {l, r} => false, v)
-
-// stem_child: extract the inner of a stem. Caller must check is_stem first;
-// behavior on leaf/fork is unspecified (returns garbage).
-stem_child : Tree -> Tree := {v} => triage(t, {c} => c, {l, r} => l, v)
-
-// tree_eq: structural equality on trees.
-// Recursion: leaf=leaf, stem(ax)=stem(bx) iff ax=bx, fork(ax,ay)=fork(bx,by)
-// iff ax=bx and ay=by; otherwise false.
-//
-// the following tree_eq implementation is valid in tree calculus but in the host language it can be implemented in O(1) just via hash-cons comparison, so there is an optimization carve-out in the host language for this exact definition that suspends the partial application `(tree_eq a)` and waits for either a triage (forcing the real computation) or a second operand (an O(1) hash-cons compare) to reduce to true or false.
-tree_eq : Tree -> Tree -> Bool := fix({self, a, b} =>
-  triage(
-    triage(true, {_} => false, {_l, _r} => false, b),
-    {ax} => triage(false, self(ax), {_l, _r} => false, b),
-    {ax, ay} => triage(false, {_} => false, {bx, by} => and(self(ax, bx), self(ay, by)), b),
-    a))
-
-// tree_lt: a STRICT structural total order on trees — leaf < stem < fork, then
-// lexicographic on children. The canonical sort key for telescope-cell ordering
-// (archive/TYPE_NORMALIZATION.md §3/§10b): a DETERMINISTIC, structure-derived order, NOT the
-// hash-cons id (ids are allocation-counter values, so id-order would make a normal
-// form depend on elaboration order). Mirrors tree_eq's recursion; total + irreflexive,
-// and exactly one of `tree_lt a b` / `tree_eq a b` / `tree_lt b a` holds.
-tree_lt : Tree -> Tree -> Bool := fix({self, a, b} =>
-  triage(
-    triage(false, {_} => true, {_l, _r} => true, b),                  // a leaf: < stem, < fork
-    {ax} => triage(false, {bx} => self(ax, bx), {_l, _r} => true, b), // a stem: child cmp; < fork
-    {ax, ay} => triage(false, {_} => false,                          // a fork: not < leaf/stem
-        {bx, by} => or(self(ax, bx), and(tree_eq(ax, bx), self(ay, by))), b),
-    a))
-
-// nat_le(a, b): true if natural number a <= b (zero <= anything; succ steps both sides).
-nat_le : Nat -> Nat -> Bool := fix({self, a, b} =>
-  if (is_leaf(a)) then true
-  else (if (and(is_fork(a), is_fork(b))) then (self(pair_snd(a), pair_snd(b))) else false))
-
-nat_lt : Nat -> Nat -> Bool := {a, b} => nat_le(t(t, a), b)
-
-// Nat data constructors (also used by parser for numeric literals)
-zero : Nat := t
-succ : Nat -> Nat := {n} => t(t, n)
-// nat_pred reads succ's payload (succ n = t t n); the predecessor of zero is zero.
-nat_pred : Nat -> Nat := {n} => pair_snd(n)
-
-// Nat shape predicates, named for intent: zero = leaf, succ n = fork. Aliases of
-// the raw shape tests (same trees), so use these wherever the value is a number.
-is_zero : Nat -> Bool := is_leaf
-is_succ : Nat -> Bool := is_fork

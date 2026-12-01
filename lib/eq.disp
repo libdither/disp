@@ -1,0 +1,82 @@
+// Verified equality (`Eq`), observational equality (`Path`), and equivalence (`Equiv`) combinators.
+// Every definition here is kernel-checked (`open use "kernel/prelude.disp"`).
+open use "kernel/prelude.disp"
+
+// ================================================================ 1. Intensional Equality (`Eq`)
+impl Eq {
+	/// Reflexivity of intensional equality
+	refl : {A : Type_0, a : A} -> Eq(a, a) :=> t
+	/// Symmetry of intensional equality
+	sym : {A : Type_0, a : A, b : A, e : Eq(a, b)} -> Eq(b, a) :=> t
+	/// Transitivity of intensional equality
+	trans : {A : Type_0, a : A, b : A, c : A, e1 : Eq(a, b), e2 : Eq(b, c)} -> Eq(a, c) :=> t
+	/// Congruence of intensional equality under any function
+	cong : {A : Type_0, B : Type_0, f : A -> B, a : A, b : A, e : Eq(a, b)} -> Eq(f(a), f(b)) :=> t
+	/// Dependent transport along intensional equality
+	transport : {A : Type_0, P : A -> Type_0, a : A, b : A, e : Eq(a, b), x : P(a)} -> P(b) :=> x
+	/// Paulin-Mohring J eliminator for intensional equality
+	elim : {A : Type_0, a : A, P : {b : A} -> Eq(a, b) -> Type_0, d : P(a, t), b : A, e : Eq(a, b)} -> P(b, e) :=> d
+}
+
+// ================================================================ 2. Observational Equality (`Path`)
+impl Path {
+	/// Promote intensional equality `Eq(a, b)` to observational `Path(A, a, b)`
+	of_eq : {A : Type_0, a : A, b : A, e : Eq(a, b)} -> Path(A, a, b) :=> t
+	/// Reflexivity of observational equality at any level-0 type
+	refl : {A : Type_0, a : A} -> Path(A, a, a) :=> t
+	/// Function extensionality: pointwise `Path` yields function `Path`
+	funext : {A : Type_0, B : A -> Type_0, f : {x : A} -> B(x), g : {x : A} -> B(x), pf : {x : A} -> Path(B(x), f(x), g(x))} -> Path({x : A} -> B(x), f, g) :=> pf
+	/// Function path application: extract pointwise `Path` from function `Path`
+	happly : {A : Type_0, B : A -> Type_0, f : {x : A} -> B(x), g : {x : A} -> B(x), p : Path({x : A} -> B(x), f, g), x : A} -> Path(B(x), f(x), g(x)) :=> t
+	/// Coerce along a type path `Path(Type_0, A, B)` (computational univalence)
+	coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
+	/// Coerce backwards along a type path `Path(Type_0, A, B)`
+	coe_inv : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> B -> A := {_A, _B, e, b} => {
+		let (_, from, _, _) := e
+		from(b)
+	}
+}
+
+// ================================================================ 3. Equivalences & Univalence (`Equiv`, `Path(Type_0, A, B)`)
+impl Equiv {
+	/// Construct a type equivalence `(to, from, left_inv, right_inv)`
+	new : {A : Type_0, B : Type_0, to : A -> B, from : B -> A, left_inv : {x : A} -> Path(A, from(to(x)), x), right_inv : {y : B} -> Path(B, to(from(y)), y)} -> Equiv(A, B) :=>
+		pair(to, pair(from, pair(left_inv, right_inv)))
+
+	/// Identity equivalence `Equiv(A, A)`
+	refl : {A : Type_0} -> Equiv(A, A) :=>
+		pair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
+
+	/// Symmetric equivalence `Equiv(A, B) -> Equiv(B, A)`
+	sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) := {_A, _B, e} => {
+		let (to, from, l_inv, r_inv) := e
+		pair(from, pair(to, pair(r_inv, l_inv)))
+	}
+
+	/// Transitive equivalence composition `Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C)`
+	trans : {A : Type_0, B : Type_0, C : Type_0} -> Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C) := {_A, _B, _C, e1, e2} => {
+		let (to1, from1, l1, r1) := e1
+		let (to2, from2, l2, r2) := e2
+		pair({a} => to2(to1(a)), pair({c} => from1(from2(c)), pair(
+			{a} => seq(l2(to1(a)), seq(l1(a), t)),
+			{c} => seq(r1(from2(c)), seq(r2(c), t)))))
+	}
+
+	/// Lift an `Equiv(A, B)` to `Path(Type_0, A, B)` (univalence intro)
+	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Path(Type_0, A, B) := {_A, _B, e} => e
+
+	/// Extract `Equiv(A, B)` from `Path(Type_0, A, B)` (univalence elim)
+	of_path : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> Equiv(A, B) := {_A, _B, p} => p
+
+	/// Conjugate a fast implementation `g : B -> B` across `e : Equiv(A, B)` back to `A -> A`
+	conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (B -> B) -> (A -> A) := {_A, _B, e, g, a} => {
+		let (to, from, _, _) := e
+		from(g(to(a)))
+	}
+
+	/// Derive observational equivalence `Path(A -> A, f, Equiv.conjugate(e, g))` from a commutation proof `to(f(a)) = g(to(a))`
+	commute : {A : Type_0, B : Type_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, Path.coe(A, B, e, f(a)), g(Path.coe(A, B, e, a)))} -> Path(A -> A, f, Equiv.conjugate(A, B, e, g)) :=> {
+		let (_, _, l_inv, _) := e
+		{a} => seq(comm(a), seq(l_inv(f(a)), t))
+	}
+}

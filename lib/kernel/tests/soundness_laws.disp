@@ -1,0 +1,336 @@
+// Checked soundness laws & proof-carrying kernel types for Disp's evaluator-map kernel:
+//   1. `ValOps` embedding & homomorphism laws (`v_conc`, `val_to_raw`, `boxed_val_ops`, `raw_val_ops`)
+//   2. Cut combinator `as` concrete runtime identity
+//   3. Concrete 1-step base dispatch agreement (`run_ev(E_check_base)` vs concrete tree-calculus rules)
+//   4. Core evaluator-map algebraic & wall laws (`with_subst`, `with_eq`, `with_abstract`, `with_quot_sym`, `raw_strict_subterm`)
+//   5. Multi-step concrete machine induction laws (`m_settle_done`, `m_step_done`, `m_advance_zero`, `m_advance_done`, `m_advance_succ_*`, `iter_add`)
+//   6. Proof-carrying kernel types (`SoundValOpsCore`, `SoundValOpsHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
+//   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
+//   8. Lazy record (`record_t`) & `Record` constructor-getter-updater-tag laws
+//   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
+//  10. Type world (`worlds.disp`) monotonicity, cumulativity, closure, and rejection laws
+//  11. Observational equality (`path_t` / `Path`) & equivalence (`equiv_t` / `Equiv`) soundness laws
+open use "../prelude.disp"
+open use raw "../../machine.disp"
+open use raw "../../record.disp"
+
+// ================================================================ 1. ValOps embedding & homomorphism laws
+conc_retract : {x : Tree} -> Eq(Val.to_raw(Val.conc(x)), x) := {_x} => t
+conc_is_conc : {x : Tree} -> Eq(Val.is_conc(Val.conc(x)), true) := {_x} => t
+conc_not_sym : {x : Tree} -> Eq(Val.is_sym(Val.conc(x)), false) := {_x} => t
+conc_stem_hom : {c : Tree} -> Eq(Val.stem(Val.conc(c)), Val.conc(t(c))) := {_c} => t
+conc_fork_hom : {l : Tree} -> {r : Tree} -> Eq(Val.fork(Val.conc(l), Val.conc(r)), Val.conc(pair(l, r))) := {_l, _r} => t
+conc_is_leaf_hom : {x : Tree} -> Eq(Val.is_leaf(Val.conc(x)), is_leaf(x)) := {_x} => t
+conc_is_stem_hom : {x : Tree} -> Eq(Val.is_stem(Val.conc(x)), is_stem(x)) := {_x} => t
+conc_is_fork_hom : {x : Tree} -> Eq(Val.is_fork(Val.conc(x)), is_fork(x)) := {_x} => t
+conc_child_hom : {c : Tree} -> Eq(Val.child(Val.conc(t(c))), Val.conc(c)) := {_c} => t
+conc_fst_hom : {l : Tree} -> {r : Tree} -> Eq(Val.left(Val.conc(pair(l, r))), Val.conc(l)) := {_l, _r} => t
+conc_snd_hom : {l : Tree} -> {r : Tree} -> Eq(Val.right(Val.conc(pair(l, r))), Val.conc(r)) := {_l, _r} => t
+conc_k_shaped_hom : {x : Tree} -> Eq(Val.k_shaped(Val.conc(x)), k_shaped(x)) := {_x} => t
+
+raw_ops_retract : {x : Tree} -> Eq(raw_val_ops.to_raw(raw_val_ops.conc(x)), x) := {_x} => t
+boxed_ops_retract : {x : Tree} -> Eq(boxed_val_ops.to_raw(boxed_val_ops.conc(x)), x) := {_x} => t
+boxed_ops_stem_hom : {c : Tree} -> Eq(boxed_val_ops.stem(boxed_val_ops.conc(c)), boxed_val_ops.conc(t(c))) := {_c} => t
+boxed_ops_fork_hom : {l : Tree} -> {r : Tree} -> Eq(boxed_val_ops.fork(boxed_val_ops.conc(l), boxed_val_ops.conc(r)), boxed_val_ops.conc(pair(l, r))) := {_l, _r} => t
+kit_val_ops_shared : {n : Nat} -> Eq(E_check_base.kit.val, E_refute_base(n).kit.val) := {_n} => t
+
+// ================================================================ 2. Cut combinator `as` concrete runtime identity
+as_apply_k_id : {x : Tree} -> Eq(as_apply(x, pair(Nat, pair(t, 42))), 42) := {_x} => t
+as_apply_leaf_id : {x : Tree} -> Eq(as_apply(x, pair(Nat, t)), t(x)) := {_x} => t
+as_apply_stem_id : {x : Tree} -> Eq(as_apply(x, pair(Tree, t(42))), pair(42, x)) := {_x} => t
+as_apply_type_irrel : {T : Tree} -> {y : Tree} -> Eq(as_apply(t, pair(T, pair(t, y))), y) := {_T, _y} => t
+as_snd_pair_id : {T : Tree} -> {x : Tree} -> Eq(pair(T, t).snd(x), t(x)) := {_T, _x} => t
+
+// ================================================================ 3. Concrete 1-step base dispatch laws (`run_ev` vs concrete rules)
+let ret_raw := {_E, _fl, _nx, v} => found(Val.to_raw(v))
+let ev_at := {fuel, f, x} => Eval.run(E_check_base, fuel, 0, Machine.start(Val.conc(f), Val.conc(x)), ret_raw)
+let m_at := {fuel, f, x} => {
+	let m := Machine.advance(Machine.start(f, x), fuel)
+	if (Machine.is_done(m)) { found(Machine.unwrap_result(m)) } else { nothing }
+}
+
+step_leaf_agrees : {x : Tree} -> Eq(ev_at(1, t, x), m_at(1, t, x)) := {_x} => t
+step_stem_agrees : {a : Tree} -> {x : Tree} -> Eq(ev_at(1, t(a), x), m_at(1, t(a), x)) := {_a, _x} => t
+step_k_agrees : {y : Tree} -> {x : Tree} -> Eq(ev_at(1, pair(t, y), x), found(y)) := {_y, _x} => t
+step_s_k_discard_agrees : {v : Tree} -> {x : Tree} -> Eq(ev_at(1, pair(t(pair(t, pair(t, v))), t), x), found(v)) := {_v, _x} => t
+step_tri_leaf_agrees : {l : Tree} -> Eq(ev_at(1, pair(pair(t(l), t), t), t), found(t(l))) := {_l} => t
+step_tri_stem_k_agrees : {r : Tree} -> {c : Tree} -> Eq(ev_at(2, pair(pair(t(t), pair(t, r)), t), t(c)), found(r)) := {_r, _c} => t
+step_tri_fork_k_agrees : {r : Tree} -> {a : Tree} -> {b : Tree} -> Eq(ev_at(3, pair(pair(t(t), t), pair(t, pair(t, r))), pair(a, b)), found(r)) := {_r, _a, _b} => t
+
+// ================================================================ 4. Evaluator-map algebraic & wall laws
+let call_eq := {E, x, y} => E.eq(E, x, y)
+let call_tri := {E, f, x} => E.on_tri(E, 1, 0, f, x, [], {_E, fl, _nx, _r} => done(fl))
+let call_tok := {E, f, x} => E.on_tok(E, 1, 0, f, x, [], {_E, fl, _nx, _r} => done(fl))
+
+with_subst_hits : {u : Tree} -> {val : Tree} -> Eq(Eval.res_val(with_subst(Val.unk(u), val, E_check_base), Val.unk(u)), val) := {_u, _val} => t
+with_subst_preserves_conc : {u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(Eval.res_val(with_subst(Val.unk(u), val, E_check_base), Val.conc(x)), Val.conc(x)) := {_u, _val, _x} => t
+base_eq_refl : {x : Tree} -> Eq(base_eq(E_check_base, Val.conc(x), Val.conc(x)), "True") := {_x} => t
+with_eq_hits : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(a), Val.unk(b)), "True") := {_a, _b} => t
+with_eq_sym : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True") := {_a, _b} => t
+with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(with_abstract(tag, Val.unk(u), E_check_base), f, Val.unk(u)), pair("Fault", "Inspects abstract value")) := {_tag, _u, _f} => t
+with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(with_abstract(tag, Val.unk(u), E_check_base), Val.unk(u), x), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
+with_quot_blocks_tri : {u : Tree} -> Eq(call_tri(with_quot_sym(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")) := {_u} => t
+strict_subterm_leaf_false : {x : Tree} -> Eq(raw_strict_subterm(x, t), false) := {_x} => t
+
+// ================================================================ 5. Multi-step concrete machine & iteration induction laws
+m_settle_done : {v : Tree} -> Eq(Machine.settle(Machine.Done(v)), Machine.Done(v)) := {_v} => t
+m_step_done : {v : Tree} -> Eq(Machine.step(Machine.Done(v)), Machine.Done(v)) := {_v} => t
+m_advance_zero : {m : Tree} -> Eq(Machine.advance(m, 0), m) :=>
+	if (is_leaf(m)) { t } else if (is_stem(m)) { t } else { t }
+rec m_advance_done : {v : Tree, n : Nat} -> Eq(Machine.advance(Machine.Done(v), n), Machine.Done(v)) :=>
+	if (is_zero(n)) { t } else { m_advance_done(v, nat_pred(n)) }
+let m_advance_done_cut := as({v : Tree} -> {n : Nat} -> Eq(Machine.advance(Machine.Done(v), n), Machine.Done(v)), m_advance_done)
+m_advance_succ_k : {y : Tree, _x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(pair(t, y), _x), succ(n)), Machine.Done(y)) :=>
+	if (is_leaf(y)) { m_advance_done_cut(y, n) }
+	else if (is_stem(y)) { m_advance_done_cut(y, n) }
+	else { m_advance_done_cut(y, n) }
+m_advance_succ_leaf : {x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(t, x), succ(n)), Machine.Done(t(x))) :=>
+	m_advance_done_cut(t(x), n)
+m_advance_succ_stem : {a : Tree, x : Tree, n : Nat} -> Eq(Machine.advance(Machine.start(t(a), x), succ(n)), Machine.Done(pair(a, x))) :=>
+	m_advance_done_cut(pair(a, x), n)
+
+rec iter : {n : Nat, f : Tree -> Tree, x : Tree} -> Tree :=>
+	if (is_zero(n)) { x } else { iter(nat_pred(n), f, f(x)) }
+rec iter_add : {a : Nat, b : Nat, f : Tree -> Tree, x : Tree} ->
+	Eq(iter(a.add(b), f, x), iter(b, f, iter(a, f, x))) :=>
+	if (is_zero(a)) { t } else { iter_add(nat_pred(a), b, f, f(x)) }
+
+// ================================================================ 6. Proof-carrying kernel types (defs must carry checked law proofs)
+SoundValOpsCore : Type := Sigma(Tree, {ops} => {
+	let (c, raw, ic, _rest) := ops
+	Pair({x : Tree} -> Eq(raw(c(x)), x),
+		{x : Tree} -> Eq(ic(c(x)), true))
+})
+
+SoundValOpsHom : Type := Sigma(Tree, {ops} => {
+	let (c, _raw, _ic, _il, _ist, _ifk, st, fk, _rest) := ops
+	Pair({a : Tree} -> Eq(st(c(a)), c(t(a))),
+		{l : Tree} -> {r : Tree} -> Eq(fk(c(l), c(r)), c(pair(l, r))))
+})
+
+SoundSubstLayer : Type := Sigma(Tree, {layer} =>
+	Pair({u : Tree} -> {val : Tree} -> Eq(Eval.res_val(layer(Val.unk(u), val, E_check_base), Val.unk(u)), val),
+		{u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(Eval.res_val(layer(Val.unk(u), val, E_check_base), Val.conc(x)), Val.conc(x))))
+
+SoundEqHit : Type := Sigma(Tree, {layer} =>
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(Val.unk(a), Val.unk(b), E_check_base), Val.unk(a), Val.unk(b)), "True"))
+
+SoundEqSym : Type := Sigma(Tree, {layer} =>
+	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True"))
+
+SoundAbstractWall : Type := Sigma(Tree, {layer} =>
+	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_tri(layer(tag, Val.unk(u), E_check_base), f, Val.unk(u)), pair("Fault", "Inspects abstract value")),
+		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_tok(layer(tag, Val.unk(u), E_check_base), Val.unk(u), x), pair("Fault", "Applies abstract value"))))
+
+SoundQuotWall : Type := Sigma(Tree, {layer} =>
+	{u : Tree} -> Eq(call_tri(layer(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")))
+
+SoundCutComb : Type := Sigma(Tree, {comb} =>
+	Pair({x : Tree} -> Eq(comb(x, pair(Nat, pair(t, 42))), 42),
+	Pair({x : Tree} -> Eq(comb(x, pair(Nat, t)), t(x)),
+	Pair({x : Tree} -> Eq(comb(x, pair(Tree, t(42))), pair(42, x)),
+		{T : Tree} -> {y : Tree} -> Eq(comb(t, pair(T, pair(t, y))), y)))))
+
+certified_boxed_val_core : SoundValOpsCore := pair(boxed_val_ops, pair({_x} => t, {_x} => t))
+certified_raw_val_core : SoundValOpsCore := pair(raw_val_ops, pair({_x} => t, {_x} => t))
+certified_boxed_val_hom : SoundValOpsHom := pair(boxed_val_ops, pair({_a} => t, {_l, _r} => t))
+certified_raw_val_hom : SoundValOpsHom := pair(raw_val_ops, pair({_a} => t, {_l, _r} => t))
+certified_with_subst : SoundSubstLayer := pair(with_subst, pair({_u, _v} => t, {_u, _v, _x} => t))
+certified_with_eq_hit : SoundEqHit := pair(with_eq, {_a, _b} => t)
+certified_with_eq_sym : SoundEqSym := pair(with_eq, {_a, _b} => t)
+certified_with_abstract : SoundAbstractWall := pair(with_abstract, pair({_t, _u, _f} => t, {_t, _u, _x} => t))
+certified_with_quot_sym : SoundQuotWall := pair(with_quot_sym, {_u} => t)
+certified_as_apply : SoundCutComb := pair(as_apply, pair({_x} => t, pair({_x} => t, pair({_x} => t, {_T, _y} => t))))
+
+// ================================================================ 7. Verified covering certificates (mirrors Lean/Rocq `CoverCert`)
+// Compact numeric tags (0=Leaf/Keep, 1=Stem/Prune, 2=Fork/Split, 3=Hole) keep symbolic checking shallow and fast.
+impl Pat {
+	leaf : Tree := 0
+	stem : {c : Tree} -> Tree :=> pair(1, c)
+	fork : {l : Tree, r : Tree} -> Tree :=> pair(2, pair(l, r))
+	hole : {u : Nat} -> Tree :=> pair(3, u)
+
+	rec occurs : {u : Nat, p : Tree} -> Bool :=>
+		if (is_fork(p)) {
+			let tag := p.fst
+			if (tag == 3) { p.snd == u }
+			else if (tag == 1) { Pat.occurs(u, p.snd) }
+			else if (tag == 2) { let (l, r) := p.snd; Pat.occurs(u, l) || Pat.occurs(u, r) }
+			else { false }
+		}
+		else { false }
+
+	rec subst : {u : Nat, rep : Tree, p : Tree} -> Tree :=>
+		if (is_fork(p)) {
+			let tag := p.fst
+			if (tag == 3) { if (p.snd == u) { rep } else { p } }
+			else if (tag == 1) { Pat.stem(Pat.subst(u, rep, p.snd)) }
+			else if (tag == 2) { let (l, r) := p.snd; Pat.fork(Pat.subst(u, rep, l), Pat.subst(u, rep, r)) }
+			else { p }
+		}
+		else { p }
+}
+
+impl CoverCert {
+	keep : Tree := t
+	prune : Tree := t(t)
+	split : {u : Nat, us : Nat, ul : Nat, ur : Nat, cl : Tree, cs : Tree, cf : Tree} -> Tree :=>
+		pair(pair(u, pair(us, pair(ul, ur))), pair(cl, pair(cs, cf)))
+}
+
+let rec check_cover_tree := {cert, pat} =>
+	if (is_leaf(cert)) { true }
+	else if (is_stem(cert)) { true }
+	else {
+		let (ids, kids) := cert
+		let (u, us, ul, ur) := ids
+		let (cl, cs, cf) := kids
+		let fresh := not(Pat.occurs(us, pat)) && not(Pat.occurs(ul, pat)) && not(Pat.occurs(ur, pat)) && ul != ur
+		if (not(fresh)) { false }
+		else {
+			check_cover_tree(cl, Pat.subst(u, Pat.leaf, pat)) &&
+			check_cover_tree(cs, Pat.subst(u, Pat.stem(Pat.hole(us)), pat)) &&
+			check_cover_tree(cf, Pat.subst(u, Pat.fork(Pat.hole(ul), Pat.hole(ur)), pat))
+		}
+	}
+
+ValidCoverTree : Type := Sigma(Tree, {cert} => Eq(check_cover_tree(cert, Pat.hole(0)), true))
+
+unit_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.prune), t)
+unit_prune_stem : {c : Tree} -> Eq(is_leaf(t(c)), false) := {_c} => t
+unit_prune_fork : {l : Tree} -> {r : Tree} -> Eq(is_leaf(pair(l, r)), false) := {_l, _r} => t
+
+bool_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.split(1, 4, 5, 6, CoverCert.keep, CoverCert.prune, CoverCert.prune), CoverCert.prune), t)
+bool_prune_stem_stem : {c : Tree} -> Eq(BoolP(t(t(c))), false) := {_c} => t
+bool_prune_stem_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(t(pair(l, r))), false) := {_l, _r} => t
+bool_prune_fork : {l : Tree} -> {r : Tree} -> Eq(BoolP(pair(l, r)), false) := {_l, _r} => t
+
+nat_cert_tree : ValidCoverTree := pair(CoverCert.split(0, 1, 2, 3, CoverCert.keep, CoverCert.prune, CoverCert.split(2, 4, 5, 6, CoverCert.keep, CoverCert.prune, CoverCert.prune)), t)
+nat_prune_stem : {c : Tree} -> Eq(NatP(t(c)), false) := {_c} => t
+nat_prune_fork_stem : {c : Tree} -> {r : Tree} -> Eq(NatP(pair(t(c), r)), false) := {_c, _r} => t
+nat_prune_fork_fork : {a : Tree} -> {b : Tree} -> {r : Tree} -> Eq(NatP(pair(pair(a, b), r)), false) := {_a, _b, _r} => t
+
+// ================================================================ 8. Lazy record (`record_t`) & `Record` soundness laws
+prune_ev_is_pruned : Eq(is_pruned(prune_ev(E_check_base)), true) := t
+base_not_pruned : Eq(is_pruned(E_check_base), false) := t
+
+export Record.new("Triple") {
+	fst_f : Nat
+	snd_f : Bool
+	trd_f : Tree
+}
+triple_get_fst : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).fst_f, a) := {_a, _b, _c} => t
+triple_get_snd : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).snd_f, b) := {_a, _b, _c} => t
+triple_get_trd : {a : Nat, b : Bool, c : Tree} -> Eq(Triple.new(a, b, c).trd_f, c) := {_a, _b, _c} => t
+triple_with_fst_get : {r : Triple, x : Nat} -> Eq(r.with_fst_f(x).fst_f, x) := {_r, _x} => t
+triple_with_fst_preserves_snd : {r : Triple, x : Nat} -> Eq(r.with_fst_f(x).snd_f, r.snd_f) := {_r, _x} => t
+triple_with_snd_preserves_fst : {r : Triple, y : Bool} -> Eq(r.with_snd_f(y).fst_f, r.fst_f) := {_r, _y} => t
+triple_with_snd_get : {r : Triple, y : Bool} -> Eq(r.with_snd_f(y).snd_f, y) := {_r, _y} => t
+triple_with_trd_get : {r : Triple, z : Tree} -> Eq(r.with_trd_f(z).trd_f, z) := {_r, _z} => t
+triple_upd_fst_typed : {r : Triple, x : Nat} -> Triple :=> r.with_fst_f(x)
+triple_upd_snd_typed : {r : Triple, y : Bool} -> Triple :=> r.with_snd_f(y)
+triple_upd_trd_typed : {r : Triple, z : Tree} -> Triple :=> r.with_trd_f(z)
+triple_eta : {r : Triple} -> Eq(Triple.new(r.fst_f, r.snd_f, r.trd_f), r) := {_r} => t
+record_assume_tags : {u : Tree} -> Eq({ let E1 := assume_of(Record([Nat, Bool, Tree]))(Val.unk(u), "None", E_check_base); E1.has_tag(E1, pair("Record", Val.conc([Nat, Bool, Tree])), Val.unk(u)) }, true) := {_u} => t
+
+// ================================================================ 9. Algebraic data type (`adt_t`) soundness laws
+OptNat : Type := adt_t({_S} => [pair("None", []), pair("Some", [Nat])])
+impl OptNat {
+	none : OptNat := pair("None", t)
+	some : {n : Nat} -> OptNat :=> pair("Some", n)
+	elim : {A : Type_0, d : A, f : Nat -> A, o : OptNat} -> A :=> if (o.fst == "None") { d } else { f(o.snd) }
+}
+opt_none_tag : Eq(OptNat.none.fst, "None") := t
+opt_some_tag : {n : Nat} -> Eq(OptNat.some(n).fst, "Some") := {_n} => t
+opt_some_payload : {n : Nat} -> Eq(OptNat.some(n).snd, n) := {_n} => t
+opt_elim_none : {d : Tree} -> {f : Nat -> Tree} -> Eq(OptNat.elim(Tree, d, f, OptNat.none), d) := {_d, _f} => t
+opt_elim_some : {d : Tree} -> {f : Nat -> Tree} -> {n : Nat} -> Eq(OptNat.elim(Tree, d, f, OptNat.some(n)), f(n)) := {_d, _f, _n} => t
+opt_elim_eta : {o : OptNat} -> Eq(OptNat.elim(OptNat, OptNat.none, OptNat.some, o), o) := {_o} => t
+adt_assume_tags : {u : Tree} -> Eq({ let E1 := assume_of(OptNat)(Val.unk(u), "None", E_check_base); E1.has_tag(E1, pair("ADT", type_data_v(Val.conc(OptNat))), Val.unk(u)) }, true) := {_u} => t
+
+// ================================================================ 10. Type world (`worlds.disp`) soundness laws
+world_fin_in_pure : {A : FinType_0} -> PureType_0 :=> A
+world_fin_in_total : {A : FinType_0} -> TotalType_0 :=> A
+world_fin_in_type : {A : FinType_0} -> Type_0 :=> A
+world_linear_in_pure : {A : LinearType_0} -> PureType_0 :=> A
+world_linear_in_total : {A : LinearType_0} -> TotalType_0 :=> A
+world_pure_in_total : {A : PureType_0} -> TotalType_0 :=> A
+world_total_in_type : {A : TotalType_0} -> Type_0 :=> A
+world_total_cumul : {A : TotalType_0} -> TotalType_1 :=> A
+world_pure_cumul : {A : PureType_0} -> PureType_1 :=> A
+world_linear_cumul : {A : LinearType_0} -> LinearType_1 :=> A
+world_fin_cumul : {A : FinType_0} -> FinType_1 :=> A
+world_fin_pair_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> Pair(A, B)
+world_fin_record_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> record_t([A, B])
+world_linear_arrow_closed : {A : LinearType_0, B : LinearType_0} -> LinearType_0 :=> LinearFn(A, B)
+world_total_arrow_closed : {A : TotalType_0, B : TotalType_0} -> TotalType_0 :=> A -> B
+world_total_rejects_partial : Eq(accepts(TotalType_0, PartialFn(Nat, Nat)), false) := t
+world_pure_rejects_effect : Eq(accepts(PureType_0, EffectFn("E", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit)), false) := t
+world_linear_rejects_fn : Eq(accepts(LinearType_0, Nat -> Nat), false) := t
+world_fin_rejects_nat : Eq(accepts(FinType_0, Nat), false) := t
+world_fin_rejects_list : Eq(accepts(FinType_0, List(Bool)), false) := t
+world_fin_rejects_fn : Eq(accepts(FinType_0, Bool -> Bool), false) := t
+world_fin_rejects_rec_adt : Eq(accepts(FinType_0, adt_t({S} => [pair("Z", []), pair("S", [S])])), false) := t
+world_total_no_self : Eq(accepts(TotalType_0, TotalType_0), false) := t
+world_pure_no_self : Eq(accepts(PureType_0, PureType_0), false) := t
+world_linear_no_self : Eq(accepts(LinearType_0, LinearType_0), false) := t
+world_fin_no_self : Eq(accepts(FinType_0, FinType_0), false) := t
+
+// ================================================================ 11. Observational `path_t` / `Path` & `equiv_t` / `Equiv` soundness laws
+// Ground reflexivity & agreement with intensional `Eq`
+path_nat_refl : {n : Nat} -> Path(Nat, n, n) :=> t
+path_bool_refl : {b : Bool} -> Path(Bool, b, b) :=> t
+path_ground_to_eq : {x : Nat, y : Nat, p : Path(Nat, x, y)} -> Eq(x, y) :=> t
+path_ground_from_eq : {x : Nat, y : Nat, e : Eq(x, y)} -> Path(Nat, x, y) :=> t
+path_ground_eq_agree_true : Eq(accepts(Path(Nat, 2, 2), t), accepts(Eq(2, 2), t)) := t
+path_ground_eq_agree_false : Eq(accepts(Path(Nat, 2, 3), t), accepts(Eq(2, 3), t)) := t
+
+// `Pi`: extensionality soundness + non-collapse (does NOT imply intensional `Eq(f, g)`)
+path_pi_funext : {f : Bool -> Bool, g : Bool -> Bool, pf : {b : Bool} -> Path(Bool, f(b), g(b))} -> Path(Bool -> Bool, f, g) :=> pf
+path_pi_happly : {f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g), b : Bool} -> Path(Bool, f(b), g(b)) :=> t
+path_pi_double_not : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
+path_pi_no_collapse : Eq(accepts({f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g)} -> Eq(f, g), {_f, _g, _p} => t), false) := t
+path_pi_not_intensional_eq : Eq(accepts(Eq({b} => not(not(b)), {b} => b), t), false) := t
+
+// `Sigma` & `Record`: componentwise agreement (including function-valued fields)
+path_sigma_intro : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p1 : Path(Nat, a1, a2), p2 : Path(Bool, b1, b2)} -> Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2)) :=> pair(p1, p2)
+path_sigma_fst : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p : Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2))} -> Path(Nat, a1, a2) :=> t
+path_sigma_snd : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p : Path(Pair(Nat, Bool), pair(a1, b1), pair(a2, b2))} -> Path(Bool, b1, b2) :=> t
+path_sigma_fn_pair : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := t
+
+export Record.new("FnTagBox") {
+	fn_f : Bool -> Bool
+	tag_f : Nat
+}
+path_record_intro : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p1 : Path(Nat, a1, a2), p2 : Path(Bool, b1, b2), p3 : Path(Tree, c1, c2)} -> Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2)) :=> pair(p1, pair(p2, p3))
+path_record_fst : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p : Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2))} -> Path(Nat, a1, a2) :=> t
+path_record_fn_field : Path(FnTagBox, FnTagBox.new({b} => not(not(b)), 1), FnTagBox.new({b} => b, 1)) := t
+
+// `Quotient`: effectiveness (`Path(Quotient(A, norm), x, y)` <-> `Path(A, norm(x), norm(y))`) + non-collapse
+rec parity_nat : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { 0 }
+	else if (is_zero(nat_pred(n))) { 1 }
+	else { parity_nat(nat_pred(nat_pred(n))) }
+Mod2 : Type := Quotient(Nat, parity_nat)
+path_quot_effective_intro : Path(Mod2, 0, 2) := t
+path_quot_effective_elim : {x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Path(Nat, parity_nat(x), parity_nat(y)) :=> t
+path_quot_no_collapse : Eq(accepts({x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(x, y), {_x, _y, _p} => t), false) := t
+
+// `Type_0` / `Equiv`: round-trip soundness (`Equiv(Bool, Bit01)` accepted, broken inverse rejected)
+Bit01 : Type := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit : {b : Bool} -> Bit01 :=> if (b) { 1 } else { 0 }
+bit_to_bool : {n : Bit01} -> Bool :=> not(is_zero(n))
+bool_bit_equiv : Equiv(Bool, Bit01) :=
+	pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+bool_bit_type_path : Path(Type_0, Bool, Bit01) := bool_bit_equiv
+broken_bool_bit_equiv : Tree := pair(bool_to_bit, pair({_n} => true, pair({_b} => t, {_n} => t)))
+equiv_broken_inv_rejected : Eq(accepts(Equiv(Bool, Bit01), broken_bool_bit_equiv), false) := t
+path_type0_broken_inv_rejected : Eq(accepts(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv), false) := t
+
+// World classification for `path_t`: closed over admitted types, rejects forbidden underlying types
+world_total_path_closed : {A : TotalType_0, x : A, y : A} -> TotalType_0 :=> Path(A, x, y)
+world_pure_path_closed : {A : PureType_0, x : A, y : A} -> PureType_0 :=> Path(A, x, y)
+world_fin_path_closed : {A : FinType_0, x : A, y : A} -> FinType_0 :=> Path(A, x, y)
+world_total_rejects_path_partial : Eq(accepts(TotalType_0, Path(PartialFn(Nat, Nat), {n} => n, {n} => n)), false) := t
+world_pure_rejects_path_effect : Eq(accepts(PureType_0, Path(EffectFn("E", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit), {h} => h(t), {h} => h(t))), false) := t
+world_fin_rejects_path_nat : Eq(accepts(FinType_0, Path(Nat, 0, 0)), false) := t

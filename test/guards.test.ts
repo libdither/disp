@@ -210,16 +210,104 @@ my_rev := { new := {xs} => xs; proof := lie_pf }
       if (!d || d.kind !== "Def") throw new Error(`missing ${name}`)
       return d.tree
     }
-    const specRev = getBinding(`open use "../kernel/verified_opt.disp"\n`, "rev")
-    const optRev = getBinding(`open use "../kernel/verified_opt.opt.disp"\n`, "rev")
+    const specRev = getBinding(`open use "../kernel/tests/verified_opt.disp"\n`, "rev")
+    const optRev = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
     expect(session.equal!(specRev, optRev)).toBe(false)
 
     // Order 1: spec then opt -> opt wins
-    const order1 = getBinding(`open use "../kernel/verified_opt.disp"\nopen use "../kernel/verified_opt.opt.disp"\n`, "rev")
+    const order1 = getBinding(`open use "../kernel/tests/verified_opt.disp"\nopen use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
     expect(session.equal!(order1, optRev)).toBe(true)
 
     // Order 2: opt then spec -> opt STILL wins (late-arriving spec does not overwrite licensed upgrade)
-    const order2 = getBinding(`open use "../kernel/verified_opt.opt.disp"\nopen use "../kernel/verified_opt.disp"\n`, "rev")
+    const order2 = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\nopen use "../kernel/tests/verified_opt.disp"\n`, "rev")
     expect(session.equal!(order2, optRev)).toBe(true)
+  }, 180000)
+
+  it("path_guard rejects non-equivalent, higher-order, pair, and quotient-violating rewrites", () => {
+    // Ground / 1-arg function: `not` cannot be replaced by identity
+    expect(() => run(P + `
+guard(path_guard(Bool -> Bool)) f : Bool -> Bool := not
+f := { new := {b} => b; proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Higher-order function: `(Bool -> Bool) -> Bool`
+    expect(() => run(P + `
+guard(path_guard((Bool -> Bool) -> Bool)) ho : (Bool -> Bool) -> Bool := {h} => h(true) && h(false)
+ho := { new := {h} => h(true) || h(false); proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Pair-returning function with differing inner function component
+    expect(() => run(P + `
+guard(path_guard(Bool -> Pair(Bool -> Bool, Nat))) mk : Bool -> Pair(Bool -> Bool, Nat) := {b} =>
+  if (b) { pair({x} => x, 1) } else { pair(not, 0) }
+mk := { new := {b} => if (b) { pair(not, 1) } else { pair(not, 0) }; proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    const mod2Setup = P + `
+rec mod2 := {n} => if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { mod2(nat_pred(nat_pred(n))) }
+`
+    // Quotient-domain violation: candidate inspects `q` directly without `mod2`
+    expect(() => run(mod2Setup + `
+guard(path_guard(Quotient(Nat, mod2) -> Bool)) qf : Quotient(Nat, mod2) -> Bool := {q} => is_zero(mod2(q))
+qf := { new := {q} => is_zero(q); proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Quotient-codomain violation: `succ(n)` has opposite parity from `n`
+    expect(() => run(mod2Setup + `
+guard(path_guard(Nat -> Quotient(Nat, mod2))) qc : Nat -> Quotient(Nat, mod2) := {n} => n
+qc := { new := {n} => succ(n); proof := t }
+`)).toThrow(/rejected by its guard/)
+  }, 180000)
+
+  it("iso_guard and iso_guard_2 reject non-commuting, ill-typed, and bogus-equiv rewrites", () => {
+    const bitSetup = P + `
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+`
+    // Non-commuting unary candidate `g : Bit01 -> Bit01` (`id` != `bit_flip`)
+    expect(() => run(bitSetup + `
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => n; proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Representation-violating candidate: returns `2` (not in `Bit01`) even though `bit_to_bool(2) = true`
+    expect(() => run(bitSetup + `
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => if (is_zero(n)) { 2 } else { 0 }; proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Bogus `Equiv(Bool, Bit01)` (broken left/right inverse)
+    expect(() => run(bitSetup + `
+bad_equiv := pair({_b} => 0, pair({_n} => true, pair({_b} => t, {_n} => t)))
+guard(iso_guard(Bool, Bit01, bad_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => if (is_zero(n)) { 1 } else { 0 }; proof := t }
+`)).toThrow(/rejected by its guard/)
+
+    // Non-commuting binary candidate in `iso_guard_2` (`bit_or` proposed for `and`)
+    expect(() => run(bitSetup + `
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) my_and : Bool -> Bool -> Bool := {a, b} => a && b
+my_and := { new := {a, b} => if (is_zero(a)) { b } else { 1 }; proof := t }
+`)).toThrow(/rejected by its guard/)
+  }, 180000)
+
+  it("open-splice reconciles path_opt_demo.disp and path_opt_demo.opt.disp in BOTH orders", () => {
+    const getBinding = (src: string, name: string) => {
+      const d = run(src).find(x => x.kind === "Def" && x.name === name)
+      if (!d || d.kind !== "Def") throw new Error(`missing ${name}`)
+      return d.tree
+    }
+    const specFlip = getBinding(`open use "path_opt_demo.disp"\n`, "flip_bool")
+    const optFlip = getBinding(`open use "path_opt_demo.opt.disp"\n`, "flip_bool")
+    expect(session.equal!(specFlip, optFlip)).toBe(false)
+
+    // Order 1: spec then opt -> opt wins
+    const order1 = getBinding(`open use "path_opt_demo.disp"\nopen use "path_opt_demo.opt.disp"\n`, "flip_bool")
+    expect(session.equal!(order1, optFlip)).toBe(true)
+
+    // Order 2: opt then spec -> opt STILL wins
+    const order2 = getBinding(`open use "path_opt_demo.opt.disp"\nopen use "path_opt_demo.disp"\n`, "flip_bool")
+    expect(session.equal!(order2, optFlip)).toBe(true)
   }, 180000)
 })
