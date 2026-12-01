@@ -41,8 +41,11 @@ raw {
 	}
 	refute_pred_fuel := 500
 	fast_data_fuel := 1000
-	check_fuel := 15000
+	/// Machine steps one check may take. The constructor of a six-field dependent record (`Monoid.new`) takes about 15.5k
+	check_fuel := 20000
 	check_depth := 4
+	/// `rec_ctx` while checking the body of a partial function: the only place a partial function may be called
+	partial_ctx := t("Partial")
 
 	/// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
 	rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
@@ -74,8 +77,10 @@ raw {
 		set_sure : {E : Eval, s : Bool} -> Eval :=> E.with_meta(E.meta.with_sure(s))
 		set_unbox : {E : Eval, u : Tree} -> Eval :=> E.with_meta(E.meta.with_unbox(u))
 		set_rec : {E : Eval, rc : Tree} -> Eval :=> E.with_meta(E.meta.with_rec_ctx(rc))
+		/// Forget the recursion being checked; a partial context stays partial (whatever runs inside one may not finish)
+		clear_rec : {E : Eval} -> Eval :=> if (Eval.rec_ctx(E) == partial_ctx) { E } else { Eval.set_rec(E, "None") }
 		/// Clear step cap and recursion context for an independent side check
-		unchecked : {E : Eval} -> Eval :=> Eval.set_rec(Eval.set_cap(E, t), "None")
+		unchecked : {E : Eval} -> Eval :=> Eval.clear_rec(Eval.set_cap(E, t))
 		add_arg_ty : {E : Eval, u : Tree, A : Tree} -> Eval :=> E.with_meta(E.meta.with_arg_tys(cons(pair(u, A), Eval.arg_tys(E))))
 		set_ext : {E : Eval, ex : Tree} -> Eval :=> E.with_meta(E.meta.with_ext(ex))
 

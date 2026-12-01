@@ -111,7 +111,8 @@ NE := partial_fn(Nat, Empty)
 famE := {f} => if (is_leaf(f(0))) { Bit } else { Bit }
 Tg := pi_t(NE, famE)
 app5 := {g, f} => if (is_leaf(g(f))) { 5 } else { 5 }
-test accepts(Tg, t) = true
+test accepts(Tg, t) = false
+test accepts(partial_pi(NE, famE), t) = true
 test accepts(fn_t(Tg, fn_t(NE, Bit)), app5) = false
 test accepts(fn_t(NE, Bit), {f} => t(f)) = false
 

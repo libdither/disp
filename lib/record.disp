@@ -136,16 +136,20 @@ raw {
 	let build_dep_ty :: {SigmaT : Tree, fields : List(Tree)} -> Tree :=>
 		build_dep_ty_go(SigmaT, fields)({g} => g)
 
-	let rec build_dep_ctor_ty_go :: {PiT : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
+	/// A field no later field depends on gives a constant family (its slot is filled with `t`, which nothing reads).
+	/// A depended-on field's type is seen from the record's universe level (`lift`), so a small field may come
+	/// before a dependent rest that is as big as the record
+	let rec build_dep_ctor_ty_go :: {PiT : Tree, lift : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
 		if (fields.is_nil) { {_env} => ret_ty }
 		else {
-			let (_, _, fam) := fields.head
-			let rest_fn := build_dep_ctor_ty_go(PiT, fields.tail, ret_ty)
-			{env} => PiT(env(fam), {v} => rest_fn({g} => env(g)(v)))
+			let (_, is_dep, fam) := fields.head
+			let rest_fn := build_dep_ctor_ty_go(PiT, lift, fields.tail, ret_ty)
+			if (is_dep) { {env} => PiT(lift(env(fam)), {v} => rest_fn({g} => env(g)(v))) }
+			else { {env} => PiT(env(fam), {_v} => rest_fn({g} => env(g)(t))) }
 		}
 
-	let build_dep_ctor_ty :: {PiT : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
-		build_dep_ctor_ty_go(PiT, fields, ret_ty)({g} => g)
+	let build_dep_ctor_ty :: {PiT : Tree, LiftTo : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
+		build_dep_ctor_ty_go(PiT, LiftTo(ret_ty), fields, ret_ty)({g} => g)
 
 	let rec build_dep_accessors :: {PiT : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, fields : List(Tree), idx : Nat, total : Nat, env_r : Tree} -> List(Tree) :=>
 		if (fields.is_nil) { [] }
@@ -262,7 +266,7 @@ raw {
 
 		/// Checked dependent record bundle: emits `Sigma`-spine `Type`, dependent `ctor_name`,
 		/// dependent getters `Type.field`, and safe `Type.with_<field>` updaters for non-depended-on fields.
-		dep_def_with :: {SigmaT : Tree, PiT : Tree, ctor_name : Tree, type_name : Tree, tele_fields : List(Tree)} -> Tree :=> {
+		dep_def_with :: {SigmaT : Tree, PiT : Tree, LiftTo : Tree, ctor_name : Tree, type_name : Tree, tele_fields : List(Tree)} -> Tree :=> {
 			let total := tele_fields.length
 			let names := tele_fields.map(pair_fst)
 			let ty := build_dep_ty(SigmaT, tele_fields)
@@ -271,7 +275,7 @@ raw {
 			let ctor_e := bundle_entry(
 				ctor_name,
 				mk_record_ctor(total),
-				pair("Some", build_dep_ctor_ty(PiT, tele_fields, ty)),
+				pair("Some", build_dep_ctor_ty(PiT, LiftTo, tele_fields, ty)),
 				[params_meta(names)])
 			bundle(cons(ty_e, cons(ctor_e, build_dep_accessors(PiT, dot_prefix, type_name, ty, tele_fields, 0, total, {_r, f} => f))))
 		}
@@ -281,8 +285,8 @@ raw {
 			let s := if (is_stem(schema)) { stem_child(schema) } else { schema }
 			if (is_fork(s) && s.fst == "RawRecSchema") { record_raw(ctor_name, type_name, s.snd) }
 			else if (is_fork(s) && s.fst == "CheckedDepRecSchema") {
-				let (SigT, PiT, _TyT, _ImpT, tele) := s.snd
-				Record.dep_def_with(SigT, PiT, ctor_name, type_name, tele)
+				let (SigT, PiT, LiftTo, _ImpT, tele) := s.snd
+				Record.dep_def_with(SigT, PiT, LiftTo, ctor_name, type_name, tele)
 			}
 			else {
 				let (RecT, PiT, TyT, _ImpT, fields) := s.snd
@@ -299,7 +303,7 @@ raw {
 			let dot_prefix := type_name.append(".")
 			if (is_fork(probe) && probe.fst == "RawRecSchema") { record_raw(ctor_name, type_name, probe.snd) }
 			else if (is_fork(probe) && probe.fst == "CheckedDepRecSchema") {
-				let (SigT, PiT, _TyT, ImpT, pfields) := probe.snd
+				let (SigT, PiT, LiftTo, ImpT, pfields) := probe.snd
 				let total := pfields.length
 				let names := pfields.map(pair_fst)
 				let ty_fn := pack_n(k, [], {args} => {
@@ -311,7 +315,7 @@ raw {
 				let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
 					let s := stem_child(apply_list(spec, args))
 					let (_, _, _, _, fs) := s.snd
-					build_dep_ctor_ty(PiT, fs, apply_list(ty_fn, args))
+					build_dep_ctor_ty(PiT, LiftTo, fs, apply_list(ty_fn, args))
 				})
 				let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
 				bundle(cons(ty_e, cons(ctor_e, build_poly_dep_accessors(SigT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, pfields, 0, total, {_r, f} => f))))

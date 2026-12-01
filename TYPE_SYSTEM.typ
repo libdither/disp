@@ -304,8 +304,9 @@ From these formers alone, `lib/kernel/pts.test.disp` reconstructs without extra 
 - *Lambda Cube:* STLC (`compose`, rejecting `{x} => x(x)`), System F (`church_nat`,
   `church_plus`, `church_bool`), type operators (`twice_op`), LF (`pi_t` over families),
   System F-$omega$ (`pair_op`, `poly_op`), $lambda P 2$ (`eq_base`, `trans_base`),
-  $lambda P underline(omega)$, and the Calculus of Constructions (impredicative Leibniz
-  symmetry `sym_any` and its negative converse).
+  $lambda P underline(omega)$, and a predicative Calculus of Constructions (Leibniz
+  symmetry `sym_any`, from a hypothesis over level-1 predicates, and its negative converse;
+  the impredicative statement is rejected).
 - *System T:* `nat_iter`, `plus_t`, `times_t`, and higher-order Ackermann `ack_t`.
 - *MLTT:* `nat_ind`, `transport_nat`, inductive proofs (`plus_zero_direct`, `append_empty`,
   `flip_twice`), existential specs (`double_proof`), and generic algebraic data types via

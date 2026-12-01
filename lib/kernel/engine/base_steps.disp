@@ -1,4 +1,4 @@
-// Base evaluator rules (`base_eq`, `wall_check`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
+// Base evaluator rules (`base_eq`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -29,10 +29,11 @@ raw {
 				if (ra == rb) { "True" }
 				else if (Val.is_conc(ra) && Val.is_conc(rb)) { "False" }
 				else if (Val.is_call(ra) && Val.is_call(rb)) {
+					// equal arguments give equal results; different arguments decide nothing
 					let (fa, xa) := ra.snd
 					let (fb, xb) := rb.snd
 					let lf := if (fa == fb) { "True" } else { self.eq(self, fa, fb) }
-					if (lf == "True") { self.eq(self, xa, xb) } else { "Stuck" }
+					if (lf == "True" && self.eq(self, xa, xb) == "True") { "True" } else { "Stuck" }
 				}
 				else if (Val.is_sym(ra) || Val.is_sym(rb)) { "Stuck" }
 				else if (Val.is_leaf(ra)) { if (Val.is_leaf(rb)) { "True" } else { "False" } }
@@ -51,23 +52,9 @@ raw {
 	is_wall_err : Tree -> Bool := {r} =>
 		if (is_fork(r) && r.fst == "Fault") {
 			let msg := r.snd
-			msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly"
+			msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly" || msg == "Not plain data" || msg == "Compares non-data value" || msg == "Inspects non-data value"
 		}
 		else { r == "Inspects abstract type" || r == "Applies abstract type" || r == "Compares abstract type" }
-
-	rec wall_check :: {self : Eval, next : Nat, v : Tree} -> Tree :=>
-		if (is_leaf(self.on_tri) || Val.is_conc(v)) { "Ok" }
-		else if (Val.is_stem_v(v)) { wall_check(self, next, v.snd) }
-		else if (Val.is_fork_v(v)) {
-			let (vl, vr) := v.snd
-			let l := wall_check(self, next, vl)
-			if (l != "Ok") { l } else { wall_check(self, next, vr) }
-		}
-		else if (Val.is_unk(v)) {
-			let r := self.on_tri(self, 1, next, Val.conc(is_leaf), v, [], {_E, fl, _nx, _r} => done(fl))
-			if (is_wall_err(r)) { r } else { "Ok" }
-		}
-		else { "Ok" }
 
 	/// `S` step applying a callable type `T = t(drv, K meta)` to `x`
 	let s_type_step := {drv, self, fuel, next, f, b, x, stack, k} => {
@@ -80,11 +67,8 @@ raw {
 			let r := self.kit.as_type(f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
 			if (is_yes(r)) { Eval.deliver(self, r.snd, next, Val.true, stack, k) }
 			else if (is_wall_err(r)) { r }
-			else {
-				let wc := wall_check(self, next, rx)
-				if (wc != "Ok") { wc }
-				else { Eval.deliver(self, fuel, next, Val.call(f, x), stack, k) }
-			}
+			else if (raw_safe(self, rx)) { Eval.deliver(self, fuel, next, Val.call(f, x), stack, k) }
+			else { pair("Fault", "Inspects non-data value") }
 		}
 	}
 
@@ -169,7 +153,8 @@ raw {
 			else if (r == "False") { answer(Val.false) }
 			else if (is_fork(r) && r.fst == "Err") { pair("Fault", r.snd) }
 			else if (is_fork(r) && r.fst == "Refuse") { r.snd }
-			else { answer(Val.call(pair("Eq", Val.sym_val(f)), x)) }
+			else if (raw_safe(self, Val.sym_val(f)) && raw_safe(self, x)) { answer(Val.call(pair("Eq", Val.sym_val(f)), x)) }
+			else { pair("Fault", "Compares non-data value") }
 		}
 		else if (Val.is_call(f)) {
 			let cf := Val.sym_val(f).fst
@@ -193,10 +178,9 @@ raw {
 			else if (Val.is_fork(cf) && Val.left(cf) == Val.conc(drv_stem) && Val.k_shaped(Val.right(cf))) {
 				both(self.kit.as_type(cf).snd(cx, "None", with_subst(x, Val.true, with_fact(cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact(cf, cx, Val.false, self)))
 			}
-			else if (Val.is_if_triage(f)) {
-				both(with_fact(cf, cx, Val.true, self), with_fact(cf, cx, Val.false, self))
-			}
-			else { "Stuck triaging call" }
+			else if (not(Val.is_if_triage(f))) { "Stuck triaging call" }
+			else if (raw_safe(self, x)) { both(with_fact(cf, cx, Val.true, self), with_fact(cf, cx, Val.false, self)) }
+			else { pair("Fault", "Inspects non-data value") }
 		}
 		else { "Cannot inspect abstract unknown" }
 	}

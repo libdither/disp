@@ -25,18 +25,87 @@ raw {
 	abs_t_at : {lvl : Nat, tag : Tree} -> TypeVal :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
 	abs_t : {tag : Tree} -> Type_0 :=> abs_t_at(0, tag)
 
-	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Tree} -> Tree :=>
+	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Tree} -> Any :=>
 		if (is_zero(arity)) { abs_t_at(lvl, key) }
 		else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
 
-	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (answers `type_level(X) = lvl` without breaking opacity)
+	/// Formation rules that a type's header level alone does not show (shallow: the outermost former only).
+	/// A dependent `Sigma`/`Pi` is not walked here: its fiber levels are checked whenever a value is checked
+	let formation_chk := {T_v} =>
+		if (not(Val.is_conc(type_fns_v(T_v)))) { Chk.pure(t) }
+		else {
+			let cf := Val.conc_val(type_fns_v(T_v)).fst
+			let d_v := type_data_v(T_v)
+			if (cf == adt_chk_id) { adt_formation_chk(d_v) }
+			else if (cf == data_chk_id) { Chk.guard(not(is_succ(type_level_v(d_v))), pair("Fault", "Data over a type above level 0")) }
+			else { Chk.pure(t) }
+		}
+
+	/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
+	/// Intro: accept any well-formed type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
+	let univ_chk := Chk.from({lvl_v, v} => {
+		let lvl := Val.conc_val(lvl_v)
+		Chk.if_tagged(pair("Univ", lvl), v, {
+			E <- Chk.get_ev
+			let rv := E.kit.deep_res(E, v)
+			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
+			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
+			_ <- formation_chk(rv)
+			Chk.pure(v)
+		})
+	})
+	univ_chk_id := univ_chk
+
+	/// Universe level of `Path(T, a, b)`: a path between two types of `Type_l` is an equivalence, which lives in
+	/// `Type_l` itself (one below the universe); everywhere else a path lives where its type does
+	level_of_path : TypeVal -> Nat := {T} => {
+		let lvl := type_level(T)
+		if (is_succ(lvl) && type_former(T) == univ_chk) { nat_pred(lvl) } else { lvl }
+	}
+
+	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (answers `type_level(X)` with `lvl` and `type_former(X)` with `t`, without breaking opacity)
 	with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
 		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && f == Val.conc(type_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
+			else if (x == u && f == Val.conc(type_former)) { self.kit.run(self, fuel, next, Eval.ret(Val.leaf, stack), k) }
 			else { prev_tri(self, fuel, next, f, x, stack, k) },
 		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
 			if (self.kit.res(self, v) == u && is_fork(t0) && t0.fst == "Univ" && nat_le(lvl, t0.snd)) { true }
 			else { prev_tag(self, t0, v) }, E))
+
+	let univ_asm := define_asm(
+		{lvl_v, u, E} => {
+			let lvl := Val.conc_val(lvl_v)
+			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_at(lvl, Val.fork(Val.conc("Abs"), u), abs_chk, abs_asm), E))
+		},
+		{lvl_v, u, c_v, E} => {
+			let rc := E.kit.deep_res(E, c_v)
+			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
+		})
+	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_chk, univ_asm)
+
+
+	/// The same type seen from universe level `lvl` (cumulativity made explicit). A dependent `Pi`/`Sigma` sits at
+	/// its base's level, so a family with bigger fibers needs its base lifted to their level
+	lift_t : {lvl : Nat, A : TypeVal} -> TypeVal :=> {
+		let (_drv, _k, l, d, fns) := A
+		mk_type_v_at(l.max(lvl), d, fns.fst, fns.snd)
+	}
+
+	/// Check that `x` is an `arity`-argument type operator over `Type_lvl` (a type of `Type_lvl` when `arity` is 0)
+	let rec tyop_chk := {lvl, arity, x} =>
+		if (is_zero(arity)) { {E, fuel, next, k} => univ_chk(Val.conc(lvl), E, fuel, next, x, k) }
+		else {
+			nx <- Chk.bump_next
+			E  <- Chk.get_ev
+			let X_unk := E.kit.fresh(pair("TyAbs", nx))
+			_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(abs_t_at(lvl, pair("Abs", nx))), E)))
+			body <- Chk.eval(Eval.unbox_val(Eval.unbox(E), x), X_unk)
+			_    <- tyop_chk(lvl, nat_pred(arity), body)
+			E_end <- Chk.get_ev
+			_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+			Chk.pure(x)
+		}
 
 	/// Stratified universal quantification `forall_k_at(lvl, arity, F)` (lives in `Type_{lvl+1}`)
 	/// Intro: invent fresh opaque type `X` at `lvl`, evaluate `f(X)`, check result at `F(X)`
@@ -59,17 +128,18 @@ raw {
 	})
 	let forall_asm := define_asm(
 		{payload, g, E} => {
-			let (_lvl_v, _arity_v, F_v) := unpack_v3(payload)
-			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
-				let r := self.kit.fresh(pair("inst", pair(g, next)))
-				let ux_v := Eval.unbox_val(Eval.unbox(self), x)
-				let finish := {E_s, fl2, nx2, B_v} => {
-					let E1 := assume_of_v(B_v)(r, "None", E_s)
-					E1.kit.run(E1, fl2, nx2, Eval.ret(r, stack), k)
-				}
-				if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fuel, succ(next), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
-				else { Eval.pure(self, fuel, succ(next), F_v, ux_v, finish) }
-			}, E)
+			let (lvl_v, arity_v, F_v) := unpack_v3(payload)
+			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
+				and_then(tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), x)(Eval.unchecked(self), fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+					let r := self.kit.fresh(pair("inst", pair(g, next)))
+					let ux_v := Eval.unbox_val(Eval.unbox(self), x)
+					let finish := {E_s, fl2, nx2, B_v} => {
+						let E1 := assume_of_v(B_v)(r, "None", E_s)
+						resume_with(E1, fl2, nx2, r, stack, k)
+					}
+					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(next), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
+					else { Eval.pure(self, fl1, succ(next), F_v, ux_v, finish) }
+				}), E)
 		},
 		{payload, g, c_v, E} => {
 			let rp := E.kit.deep_res(E, payload)
@@ -111,7 +181,9 @@ raw {
 					if (Val.is_conc(F_v) && Val.is_conc(T_v)) { run_inst(self, fuel, succ(next), Val.conc(Val.conc_val(F_v)(Val.conc_val(T_v)))) }
 					else { Eval.pure(self, fuel, succ(next), F_v, T_v, run_inst) }
 				}
-				let a_opt := lookup(Eval.arg_tys(self), self.kit.res(self, x))
+				let a_any := lookup(Eval.arg_tys(self), self.kit.res(self, x))
+				// `F` was only checked at a level-0 type, so a recorded type above level 0 is not used
+				let a_opt := if (is_found(a_any)) { if (ty_small_v(self, a_any.snd)) { a_any } else { nothing } } else { nothing }
 				if (is_found(a_opt)) {
 					let T_x := a_opt.snd
 					let ans1 := try_inst(T_x)
@@ -132,30 +204,6 @@ raw {
 		})
 	erased_chk_id := erased_chk
 	erased_forall : {F : Tree} -> Type_1 :=> mk_type_v_at(1, F, erased_chk, erased_asm)
-
-	/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
-	/// Intro: accept any type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
-	let univ_chk := Chk.from({lvl_v, v} => {
-		let lvl := Val.conc_val(lvl_v)
-		Chk.if_tagged(pair("Univ", lvl), v, {
-			E <- Chk.get_ev
-			let rv := E.kit.deep_res(E, v)
-			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
-			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
-			Chk.pure(v)
-		})
-	})
-	let univ_asm := define_asm(
-		{lvl_v, u, E} => {
-			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_at(lvl, Val.fork(Val.conc("Abs"), u), abs_chk, abs_asm), E))
-		},
-		{lvl_v, u, c_v, E} => {
-			let rc := E.kit.deep_res(E, c_v)
-			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
-		})
-	univ_chk_id := univ_chk
-	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_chk, univ_asm)
 
 	/// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
 	let univ_fam_chk := {lvl_v, E, fuel, next, f, k} => {

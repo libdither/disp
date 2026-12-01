@@ -114,7 +114,8 @@ raw {
 	}
 
 	/// Decidable extensional equality on a finite domain: `"Proved"` iff `f(x) == g(x)` for every `x` in `F_dom`
-	eq_finite_verdict : {F_dom : Tree, f : Tree, g : Tree, steps : Nat} -> Verdict :=> {
+	/// (partial, as reading a verdict off a stream is)
+	eq_finite_verdict : PartialFn(Tree, PartialFn(Tree, PartialFn(Tree, PartialFn(Nat, Verdict)))) := {F_dom, f, g, steps} => {
 		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
 		let s := Items.new({xs} =>
 			if (xs.is_nil) { Step.Finished(Ending.exhausted) }

@@ -89,10 +89,11 @@ raw {
 	// `a` must be a two-argument function: the kernel does not apply an arbitrary Tree.
 	wait : (Tree -> Tree -> Tree) -> Tree -> Tree -> Tree := {a, b, c} => t(t(a), t(t, c), b)
 
-	// Self-applicator and fixed-point combinator. omega's argument is a function (it is
-	// applied to itself, which is just a tree); fix's body only builds partial waits, so
-	// Tree -> Tree is all it promises — recursion itself is typed where fix is used.
-	omega : (Tree -> Tree) -> Tree := {x} => x(x)
+	// Self-applicator and fixed-point combinator. omega's argument is a function applied to
+	// itself: a function is not plain data, so it travels as `Any`, never as `Tree`. fix's
+	// body only builds partial waits, so Tree -> Tree is all it promises — recursion itself
+	// is typed where fix is used.
+	omega : (Any -> Any) -> Any := {x} => x(x)
 	fix : Tree -> Tree := {f} => wait(omega, {x} => f(wait(omega, x)))
 
 	// ================================================================
