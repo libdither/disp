@@ -25,7 +25,7 @@ raw {
 		if (mode == "chk") {
 			{E_in, fuel, next, xs, k} => {
 				let E := Eval.clear_rec(E_in)
-				if (E.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
+				if (Eval.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
 				else {
 					let ht := E.kit.head_tok(xs)
 					if (is_fork(ht) && ht.fst == "C") {
@@ -127,7 +127,7 @@ raw {
 		if (Val.is_leaf(cs_v)) { Chk.fail(pair("Fault", pair("Unknown constructor", Val.to_raw(E.kit.deep_res(E, tag))))) }
 		else {
 			let (c_tag, c_fields) := unpack_v2(Val.left(cs_v))
-			if (E.eq(E, tag, c_tag) == "True") { adt_check_fields(c_fields, payload) }
+			if (Eval.check_eq(E, tag, c_tag) == "True") { adt_check_fields(c_fields, payload) }
 			else { adt_match_ctor(Val.right(cs_v), tag, payload) }
 		}
 	}
@@ -200,10 +200,14 @@ raw {
 			let (T1, rest) := unpack_v2(fields_v)
 			if (Val.is_leaf(rest)) { assume_of_v(T1)(r, "None", E) }
 			else {
-				with_tag(r, pair("Record", fields_v),
-				with_raw_when(r, {self, seen} => fields_raw(self, seen, fields_v),
-				Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-					if (x == r) {
+				Eval.on_val(r, {prev} => {self, fuel, next, f, x, stack, k} =>
+					if (Val.is_tag_ask(f)) {
+						let t0 := Val.sym_val(f)
+						if (t0 == pair("Record", fields_v)) { true }
+						else if (is_raw_tag(t0)) { fields_raw(self, t0.snd, fields_v) }
+						else { prev(self, fuel, next, f, x, stack, k) }
+					}
+					else if (x == r && Val.is_triage(f)) {
 						let hd := self.kit.fresh(pair("rf", next))
 						let tl := self.kit.fresh(pair("rt", next))
 						let ht := Val.fork(hd, tl)
@@ -211,7 +215,7 @@ raw {
 						let E2 := record_sym(rest, tl, E1)
 						E2.kit.run(E2, fuel, succ(next), Machine.run(f, ht, stack), k)
 					}
-					else { prev_tri(self, fuel, next, f, x, stack, k) }, E)))
+					else { prev(self, fuel, next, f, x, stack, k) }, E)
 			}
 		}
 	let record_chk := Chk.from({fields_v, p} => {
@@ -286,7 +290,7 @@ raw {
 	let ty_small := {E, T_v} =>
 		if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
 		else if (is_type_v(T_v)) { is_zero(type_level_v(T_v)) }
-		else { E.has_tag(E, pair("Univ", 0), T_v) }
+		else { Eval.has_tag(E, pair("Univ", 0), T_v) }
 	ty_small_v := ty_small
 	let rec tys_small := {E, tys_v} =>
 		if (Val.is_leaf(tys_v)) { true }

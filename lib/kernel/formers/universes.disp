@@ -19,7 +19,7 @@ raw {
 	/// Abstract (parametric) type `abs_t(tag)`
 	/// Intro: value must carry the opaque `tag` | Elim: tag `u` as opaque `tag` (cannot be inspected or forged)
 	let abs_chk := {tag_v, E, fuel, next, v, k} =>
-		if (E.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", Val.to_raw(tag_v))) }
+		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", Val.to_raw(tag_v))) }
 	abs_chk_id := abs_chk
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
 	abs_t_at : {lvl : Nat, tag : Tree} -> TypeVal :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
@@ -65,13 +65,15 @@ raw {
 
 	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (answers `type_level(X)` with `lvl` and `type_former(X)` with `t`, without breaking opacity)
 	with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
-		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-			if (x == u && f == Val.conc(type_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) {
+				let t0 := Val.sym_val(f)
+				if (is_fork(t0) && t0.fst == "Univ" && nat_le(lvl, t0.snd)) { true }
+				else { prev(self, fuel, next, f, x, stack, k) }
+			}
+			else if (x == u && f == Val.conc(type_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
 			else if (x == u && f == Val.conc(type_former)) { self.kit.run(self, fuel, next, Eval.ret(Val.leaf, stack), k) }
-			else { prev_tri(self, fuel, next, f, x, stack, k) },
-		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) == u && is_fork(t0) && t0.fst == "Univ" && nat_le(lvl, t0.snd)) { true }
-			else { prev_tag(self, t0, v) }, E))
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	let univ_asm := define_asm(
 		{lvl_v, u, E} => {

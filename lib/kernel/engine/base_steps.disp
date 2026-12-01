@@ -32,22 +32,19 @@ raw {
 					// equal arguments give equal results; different arguments decide nothing
 					let (fa, xa) := ra.snd
 					let (fb, xb) := rb.snd
-					let lf := if (fa == fb) { "True" } else { self.eq(self, fa, fb) }
-					if (lf == "True" && self.eq(self, xa, xb) == "True") { "True" } else { "Stuck" }
+					let lf := if (fa == fb) { "True" } else { Eval.check_eq(self, fa, fb) }
+					if (lf == "True" && Eval.check_eq(self, xa, xb) == "True") { "True" } else { "Stuck" }
 				}
 				else if (Val.is_sym(ra) || Val.is_sym(rb)) { "Stuck" }
 				else if (Val.is_leaf(ra)) { if (Val.is_leaf(rb)) { "True" } else { "False" } }
-				else if (Val.is_stem(ra)) { if (Val.is_stem(rb)) { self.eq(self, Val.child(ra), Val.child(rb)) } else { "False" } }
+				else if (Val.is_stem(ra)) { if (Val.is_stem(rb)) { Eval.check_eq(self, Val.child(ra), Val.child(rb)) } else { "False" } }
 				else if (Val.is_fork(rb)) {
-					let l := self.eq(self, Val.left(ra), Val.left(rb))
-					if (l == "True") { self.eq(self, Val.right(ra), Val.right(rb)) } else { l }
+					let l := Eval.check_eq(self, Val.left(ra), Val.left(rb))
+					if (l == "True") { Eval.check_eq(self, Val.right(ra), Val.right(rb)) } else { l }
 				}
 				else { "False" }
 			}
 		}
-
-	base_k_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, _x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-		Eval.deliver(self, fuel, next, Val.right(f), stack, k)
 
 	is_wall_err : Tree -> Bool := {r} =>
 		if (is_fork(r) && r.fst == "Fault") {
@@ -85,8 +82,9 @@ raw {
 			let run_abs := {E_ok, fl_ok, nx_ok} => {
 				let u := Val.unk(pair("as", fn_v))
 				let E1 := self.kit.as_type(T_v).snd(u, "None", E_ok)
-				if (E1.on_tok == E_ok.on_tok) { Eval.run(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
-				else { Eval.run(E1, fl_ok, nx_ok, Machine.run(u, x, stack), k) }
+				let r := Eval.try_sym_head(E1, fl_ok, nx_ok, u, x, stack, k)
+				if (r == "Defer") { Eval.run(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
+				else { r }
 			}
 			let check_fb := {E_in, fl_in, nx_in} => {
 				let E_sub :=
@@ -130,7 +128,7 @@ raw {
 			else {
 				let v := Eval.res_val(self, Val.right(c))
 				if (Val.is_fork(v) && Val.is_leaf(Val.left(v))) { Eval.deliver(self, fuel, next, Val.right(v), stack, k) }
-				else if (Val.is_sym(v) && not(is_leaf(self.lazy))) {
+				else if (Val.is_sym(v) && Eval.has_tag(self, "Splits", v)) {
 					Eval.run(self, fuel, next, pair("Lazy", pair(v, cons(MFrame.S(b, x), stack))), k)
 				}
 				else { Eval.run(self, fuel, next, Machine.run(b, x, cons(MFrame.Res(v), stack)), k) }
@@ -148,7 +146,7 @@ raw {
 	base_tok_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
 		let answer := {v} => Eval.deliver(self, fuel, next, v, stack, k)
 		if (Val.is_teq(f)) {
-			let r := self.eq(self, Val.sym_val(f), x)
+			let r := Eval.check_eq(self, Val.sym_val(f), x)
 			if (r == "True") { answer(Val.true) }
 			else if (r == "False") { answer(Val.false) }
 			else if (is_fork(r) && r.fst == "Err") { pair("Fault", r.snd) }
@@ -184,13 +182,4 @@ raw {
 		}
 		else { "Cannot inspect abstract unknown" }
 	}
-
-	base_tri_conc_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
-		if (f == Val.shape_id) { Eval.deliver(self, fuel, next, x, stack, k) }
-		else {
-			let (fl, fb) := unpack_v2(f)
-			if (Val.is_leaf(x)) { Eval.deliver(self, fuel, next, Val.left(fl), stack, k) }
-			else if (Val.is_stem(x)) { Eval.run(self, fuel, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
-			else { Eval.run(self, fuel, next, Machine.run(fb, Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
-		}
 }

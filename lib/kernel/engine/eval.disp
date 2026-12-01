@@ -1,4 +1,4 @@
-// Layered `Eval` record, `Kit` capability bundle, `EvMeta` accessors, hook combinators, and core `run_ev` loop.
+// Unified Val-dispatched `Eval` record (5 fields), `Kit` capability bundle, `EvMeta` accessors, and core `run` loop.
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -17,21 +17,19 @@ raw {
 		unbox : Tree, rec_ctx : Tree, arg_tys : Tree, ext : Tree
 	}
 
-	/// 17-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
+	/// 15-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
 	export Record.new("Kit") {
-		run : Tree, res : Tree, base_s : Tree, base_k : Tree,
-		base_tok : Tree, base_tri : Tree, base_tf : Tree,
+		run : Tree, res : Tree, base_s : Tree,
+		base_tok : Tree, base_tri : Tree,
 		deep_res : Tree, head_tok : Tree, fresh : Tree,
 		quantify : Tree, is_conc : Tree, cases : Tree,
 		count_occ : Tree, as_type : Tree, mk_type : Tree,
 		val : ValOps
 	}
 
-	/// 11-field `Eval` record preserving `EvMeta` in slot 4 and `Kit` in slot 5 (hot fields at depth 1-5)
+	/// 5-field `Eval` record: `app = t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)` in slot 1, then `resolve`, `meta`, `kit`, `eq`
 	export Record.new("Eval") {
-		on_s : Tree, on_k : Tree, resolve : Tree, meta : EvMeta,
-		kit : Kit, on_tri : Tree, on_tok : Tree, on_tf : Tree,
-		lazy : Tree, eq : Tree, has_tag : Tree
+		app : Tree, resolve : Tree, meta : EvMeta, kit : Kit, eq : Tree
 	}
 
 	/// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
@@ -57,8 +55,81 @@ raw {
 		else if (xs.head.fst == key) { cons(pair(key, val), xs.tail) }
 		else { cons(xs.head, ext_put(xs.tail, key, val)) }
 
-	/// Default `lazy` handler when `E.lazy` is empty: run `b x`, then apply the result to `v`
-	lazy_default : Tree := {self, fuel, next, v, b, x, rest, k} => self.kit.run(self, fuel, next, Machine.run(b, x, cons(MFrame.Res(v), rest)), k)
+	/// Default unified application handler: `false` on tag queries, `"Defer"` on all other applications
+	defer_handler : Tree := {_self, _fuel, _next, f, _x, _stack, _k} =>
+		if (Val.is_tag_ask(f)) { false } else { "Defer" }
+
+	rec app_lookup : {xs : Tree, key : Tree} -> Tree :=>
+		if (is_fork(xs)) {
+			let (ek, eh) := xs.fst
+			if (ek == key) { found(eh) }
+			else { app_lookup(xs.snd, key) }
+		}
+		else { nothing }
+	rec app_put : {xs : Tree, key : Tree, wrap : Tree -> Tree} -> Tree :=>
+		if (is_fork(xs)) {
+			let (ek, eh) := xs.fst
+			if (ek == key) { cons(pair(key, wrap(eh)), xs.snd) }
+			else { cons(xs.fst, app_put(xs.snd, key, wrap)) }
+		}
+		else { [pair(key, wrap(defer_handler))] }
+
+	/// Extract `sym_map` from 4-state `E.app` (`t` -> `[]`, `t(t)` -> `[]`, `t(sm)` -> `sm`, `pair(sm, fm)` -> `sm`)
+	app_sym : {app : Tree} -> Tree :=>
+		if (is_stem(app)) { stem_child(app) }
+		else if (is_fork(app)) { app.fst }
+		else { t }
+
+	/// Invoke `key`'s unified handler in map `m`, or return `"Defer"` if absent/unhandled
+	try_app_map :: {m : Tree, key : Tree, E : Eval, fl : Nat, nx : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
+		if (is_leaf(m)) { "Defer" }
+		else {
+			let hit := app_lookup(m, key)
+			if (is_found(hit)) { hit.snd(E, fl, nx, f, x, stack, k) } else { "Defer" }
+		}
+
+	/// Out-of-line slow-path dispatchers (keeps `Eval.run`'s compiled combinator tree small and fast)
+	run_sym_app :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let sym_m := app_sym(E1.app)
+		if (is_leaf(sym_m)) { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
+		else {
+			// Two-abstract-Val tiebreaker: targeted arg rules (elim/norm/data) beat generic head calls; else head goes first
+			let rx := if (Val.is_sym(x) && x != f) { try_app_map(sym_m, x, E1, fl1, next, f, x, stack, k) } else { "Defer" }
+			if (rx != "Defer") { rx }
+			else {
+				let rf := try_app_map(sym_m, f, E1, fl1, next, f, x, stack, k)
+				if (rf != "Defer") { rf } else { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
+			}
+		}
+	}
+	run_tri_sym :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let sym_m := app_sym(E1.app)
+		if (is_leaf(sym_m)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
+		else {
+			let rx := try_app_map(sym_m, x, E1, fl1, next, f, x, stack, k)
+			if (rx != "Defer") { rx } else { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
+		}
+	}
+	run_fn_k :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x0 : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, E1.kit.res(E1, x0), stack, k)
+		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, pair("Deliver", pair(Val.right(f), stack)), k) }
+	}
+	run_fn_s :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf } else { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
+	}
+	run_fn_id :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, pair("Deliver", pair(x, stack)), k) }
+	}
+	run_fn_tri :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, fl : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf }
+		else if (Val.is_sym(x)) { run_tri_sym(E1, fl1, next, f, x, stack, k) }
+		else if (Val.is_leaf(x)) { E1.kit.run(E1, fl1, next, pair("Deliver", pair(Val.left(fl), stack)), k) }
+		else if (Val.is_stem(x)) { E1.kit.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
+		else { E1.kit.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
+	}
 
 	impl Eval {
 		ret : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
@@ -88,42 +159,39 @@ raw {
 		put : {E : Eval, key : Tree, val : Tree} -> Eval :=> Eval.set_ext(E, ext_put(Eval.ext(E), key, val))
 		upd : {E : Eval, key : Tree, dflt : Tree, f : Tree -> Tree} -> Eval :=> Eval.put(E, key, f(Eval.get(E, key, dflt)))
 
-		/// Concise single-channel `Eval` layer combinators (keeps every `with_*` map small and readable)
-		wrap_tri : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_on_tri(wrap(or_base(E.on_tri, E.kit.base_tri)))
-		wrap_tok : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_on_tok(wrap(or_base(E.on_tok, E.kit.base_tok)))
+		/// Relational equality layer combinator (used only for 2-place `with_eq` and `with_path_cong`)
 		wrap_eq : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_eq(wrap(E.eq))
-		wrap_tag : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_has_tag(wrap(E.has_tag))
-		wrap_lazy : {wrap : Tree -> Tree, E : Eval} -> Eval :=> E.with_lazy(wrap(or_base(E.lazy, lazy_default)))
 
-		/// Opaque-handle wall layers: comparing, applying, or inspecting `u` returns `err`
-		eq_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
-			Eval.wrap_eq({prev_eq} => {self, a, b} =>
-				if (is_leaf(self.resolve)) {
-					if (a == u || b == u) {
-						let r := prev_eq(self, a, b)
-						if (r == "True" && a != b) { r } else { err }
-					} else { prev_eq(self, a, b) }
+		/// Attach or wrap the unified application handler for `target : Val` (`Sym` -> `sym_map`, concrete -> `fn_map`)
+		on_val : {target : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=> {
+			let app := E.app
+			if (is_stem(app) && is_leaf(stem_child(app))) { E }
+			else {
+				let put := (app_put : {xs : Tree, key : Tree, wrap : Tree -> Tree} -> Tree)
+				if ((Val.is_sym : Tree -> Bool)(target)) {
+					if (is_fork(app)) { E.with_app(pair(put(app.fst, target, wrap), app.snd)) }
+					else if (is_stem(app)) { E.with_app(t(put(stem_child(app), target, wrap))) }
+					else { E.with_app(t(put([], target, wrap))) }
 				}
 				else {
-					let ra := self.kit.res(self, a)
-					let rb := self.kit.res(self, b)
-					if (ra == u || rb == u) {
-						let r := prev_eq(self, a, b)
-						if (r == "True" && ra != rb) { r } else { err }
-					} else { prev_eq(self, a, b) }
-				}, E)
-		tok_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
-			Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-				if (f == u) { err } else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
-		tri_wall : {u : Tree, err : Tree, E : Eval} -> Eval :=>
-			Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-				if (x == u) { err } else { prev_tri(self, fuel, next, f, x, stack, k) }, E)
+					if (is_fork(app)) { E.with_app(pair(app.fst, put(app.snd, target, wrap))) }
+					else if (is_stem(app)) { E.with_app(pair(stem_child(app), put([], target, wrap))) }
+					else { E.with_app(pair([], put([], target, wrap))) }
+				}
+			}
+		}
 
-		pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont : Tree} -> Tree :=>
-			E.kit.run(Eval.set_rec(Eval.set_cap(Eval.set_sure(E, true), t), "None"), fuel, next, Machine.start(fn_v, arg_v), {E1, fl1, nx1, res} => {
-				let E_s := if (is_leaf(Eval.ext(E1))) { Eval.set_meta(E1, E.meta) } else { Eval.set_ext(Eval.set_meta(E1, E.meta), Eval.ext(E1)) }
-				cont(E_s, fl1, nx1, res)
-			})
+		/// Look up `key`'s unified handler in `E.app`
+		lookup_app :: {E : Eval, key : Tree} -> Tree :=> {
+			let app := E.app
+			if (is_leaf(app)) { nothing }
+			else if (Val.is_sym(key)) {
+				let sm := app_sym(app)
+				if (is_leaf(sm)) { nothing } else { app_lookup(sm, key) }
+			}
+			else if (is_fork(app)) { app_lookup(app.snd, key) }
+			else { nothing }
+		}
 
 		/// Head-resolve only when `E.resolve` is non-empty and `v` is a `Sym`
 		res_val :: {E : Eval, v : Tree} -> Tree :=>
@@ -131,16 +199,61 @@ raw {
 			else if (Val.is_sym(v)) { E.resolve(v) }
 			else { v }
 
-		/// Install a function-keyed step hook on the exact dispatch channel matching `target : Val`'s head shape
-		add_fn : {target : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=>
-			if ((Val.is_sym : Tree -> Bool)(target)) { Eval.wrap_tok(wrap, E) }
-			else if (not((Val.is_fork : Tree -> Bool)(target))) { E }
+		/// Query a value's unified handler with `Val.tag_ask(tag)` (also answers `"Pruned"` on pruned evaluators)
+		has_tag :: {E : Eval, tag : Tree, v : Tree} -> Bool :=> {
+			let app := E.app
+			if (is_leaf(app)) { false }
+			else if (is_stem(app) && is_leaf(stem_child(app))) { tag == "Pruned" }
 			else {
-				let tl := (Val.left : Tree -> Tree)(target)
-				if ((Val.is_leaf : Tree -> Bool)(tl)) { E.with_on_k(wrap(or_base(E.on_k, E.kit.base_k))) }
-				else if ((Val.is_stem : Tree -> Bool)(tl)) { E.with_on_s(wrap(or_base(E.on_s, E.kit.base_s))) }
-				else { E.with_on_tri(wrap(or_base(E.on_tri, E.kit.base_tri))).with_on_tf(wrap(or_base(E.on_tf, E.kit.base_tf))) }
+				let rv := Eval.res_val(E, v)
+				let hit := Eval.lookup_app(E, rv)
+				if (is_found(hit)) { hit.snd(E, 0, 0, Val.tag_ask(tag), rv, [], t) } else { false }
 			}
+		}
+
+		/// Try calling `u`'s unified handler in head position (`f = u, x = arg`); returns `"Defer"` if unhandled
+		try_sym_head :: {E : Eval, fuel : Nat, next : Nat, u : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=>
+			try_app_map(app_sym(E.app), u, E, fuel, next, u, x, stack, k)
+
+		/// Symmetric equality check: consults single-handle `EqQ` walls/redirects on both sides, then relational `E.eq`
+		rec check_eq :: {E : Eval, a : Tree, b : Tree} -> Tree :=>
+			if (a == b && not(Val.is_sym(a))) { "True" }
+			else if (Val.is_conc(a) && Val.is_conc(b)) { "False" }
+			else {
+				let sm := app_sym(E.app)
+				if (is_leaf(sm)) { E.eq(E, a, b) }
+				else {
+					let ra := Eval.res_val(E, a)
+					let rb := Eval.res_val(E, b)
+					let qa :=
+						if (Val.is_sym(ra)) {
+							let ha := app_lookup(sm, ra)
+							if (is_found(ha)) { ha.snd(E, 0, 0, Val.eq_ask(rb), ra, [], t) } else { "Defer" }
+						} else { "Defer" }
+					if (is_fork(qa) && qa.fst == "Subst") { Eval.check_eq(E, qa.snd, b) }
+					else {
+						let qb :=
+							if (Val.is_sym(rb)) {
+								let hb := app_lookup(sm, rb)
+								if (is_found(hb)) { hb.snd(E, 0, 0, Val.eq_ask(ra), rb, [], t) } else { "Defer" }
+							} else { "Defer" }
+						if (is_fork(qb) && qb.fst == "Subst") { Eval.check_eq(E, a, qb.snd) }
+						else if (is_fork(qa) && qa.fst == "Wall") {
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa.snd }
+						}
+						else if (is_fork(qb) && qb.fst == "Wall") {
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qb.snd }
+						}
+						else { E.eq(E, a, b) }
+					}
+				}
+			}
+
+		pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont : Tree} -> Tree :=>
+			E.kit.run(Eval.set_rec(Eval.set_cap(Eval.set_sure(E, true), t), "None"), fuel, next, Machine.start(fn_v, arg_v), {E1, fl1, nx1, res} => {
+				let E_s := if (is_leaf(Eval.ext(E1))) { Eval.set_meta(E1, E.meta) } else { Eval.set_ext(Eval.set_meta(E1, E.meta), Eval.ext(E1)) }
+				cont(E_s, fl1, nx1, res)
+			})
 
 		rec unbox_val : {ub : Tree -> Tree, v : Tree} -> Tree :=>
 			if (Val.is_conc(v)) { v }
@@ -190,60 +303,54 @@ raw {
 				else { Machine.run(f, Machine.arg(m), Machine.stack(m)) }
 			} else { m }
 
-		/// Core Val-boxed loop: free builds, zero forge checks, step cap if active, dispatch by head shape
+		/// Core Val-boxed loop: free builds, pruned guard, step cap if active, compact unified Val-dispatched step
 		rec run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
 			let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; Eval.settle_m(E, Eval.deliver_m(E, dv, ds)) } else { Eval.settle_m(E, m0) }
 			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
+			else if (is_stem(E.app) && is_leaf(stem_child(E.app))) { if (Eval.sure(E)) { "Family may not finish" } else { done(fuel) } }
 			else if (is_zero(fuel)) { "Out of fuel" }
 			else if (m.fst == "Lazy") {
 				let (v, stack) := m.snd
 				let (fb, fx) := stack.head.snd
-				if (is_leaf(E.lazy)) { Eval.run(E, nat_pred(fuel), next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
-				else { E.lazy(E, nat_pred(fuel), next, v, fb, fx, stack.tail, k) }
+				let fl1 := nat_pred(fuel)
+				let r := Eval.try_sym_head(E, fl1, next, v, Val.lazy_arg(fb, fx), stack.tail, k)
+				if (r != "Defer") { r }
+				else { Eval.run(E, fl1, next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
 			}
 			else {
 				let cap := Eval.cap(E)
 				if (not(is_leaf(cap)) && is_zero(cap.snd)) { pair("Fault", "slow") }
 				else {
 					let E1 := if (is_leaf(cap)) { E } else { Eval.set_cap(E, pair("Cap", nat_pred(cap.snd))) }
+					let fl1 := nat_pred(fuel)
 					let f := Machine.fn(m)
 					let x0 := Machine.arg(m)
 					let stack := Machine.stack(m)
-					let fl1 := nat_pred(fuel)
-					if (Val.is_sym(f)) {
-						let x := Eval.res_val(E1, x0)
-						if (is_leaf(E1.on_tok)) { E1.kit.base_tok(E1, fl1, next, f, x, stack, k) }
-						else { E1.on_tok(E1, fl1, next, f, x, stack, k) }
-					}
+					if (Val.is_sym(f)) { run_sym_app(E1, fl1, next, f, Eval.res_val(E1, x0), stack, k) }
 					else {
 						let fl := Val.left(f)
 						if (Val.is_leaf(fl)) {
-							if (is_leaf(E1.on_k)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.right(f), stack), k) }
-							else { E1.on_k(E1, fl1, next, f, Eval.res_val(E1, x0), stack, k) }
+							if (is_fork(E1.app)) { run_fn_k(E1, fl1, next, f, x0, stack, k) }
+							else { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.right(f), stack), k) }
 						}
 						else if (Val.is_stem(fl)) {
 							let x := Eval.res_val(E1, x0)
-							if (is_leaf(E1.on_s)) { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
-							else { E1.on_s(E1, fl1, next, f, x, stack, k) }
+							if (is_fork(E1.app)) { run_fn_s(E1, fl1, next, f, x, stack, k) }
+							else { E1.kit.base_s(E1, fl1, next, f, x, stack, k) }
 						}
 						else if (Val.is_sym(fl)) { "Cannot apply symbolic fork head" }
 						else if (f == Val.shape_id) {
 							let x := Eval.res_val(E1, x0)
-							if (is_leaf(E1.on_tf)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, x, stack), k) }
-							else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+							if (is_fork(E1.app)) { run_fn_id(E1, fl1, next, f, x, stack, k) }
+							else { Eval.run(E1, fl1, next, Eval.deliver_m(E1, x, stack), k) }
 						}
 						else {
 							let x := Eval.res_val(E1, x0)
-							if (Val.is_sym(x)) {
-								if (is_leaf(E1.on_tri)) { E1.kit.base_tri(E1, fl1, next, f, x, stack, k) }
-								else { E1.on_tri(E1, fl1, next, f, x, stack, k) }
-							}
-							else if (is_leaf(E1.on_tf)) {
-								if (Val.is_leaf(x)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.left(fl), stack), k) }
-								else if (Val.is_stem(x)) { Eval.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
-								else { Eval.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
-							}
-							else { E1.on_tf(E1, fl1, next, f, x, stack, k) }
+							if (is_fork(E1.app)) { run_fn_tri(E1, fl1, next, f, fl, x, stack, k) }
+							else if (Val.is_sym(x)) { run_tri_sym(E1, fl1, next, f, x, stack, k) }
+							else if (Val.is_leaf(x)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.left(fl), stack), k) }
+							else if (Val.is_stem(x)) { Eval.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
+							else { Eval.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
 						}
 					}
 				}
@@ -269,24 +376,49 @@ raw {
 			if (is_leaf(E.resolve) || Val.is_conc(v0)) { v0 } else { Eval.deep_resolve_go(E, v0) }
 	}
 
-	/// High-level targeted `Eval` hooks for readable type formers (`with_tag`, `on_call`, `on_inspect`, `with_split`)
+	/// High-level combinators built on `Eval.on_val` (`on_app`, `with_tag`, `on_call`, `on_inspect`, `with_split`)
+	/// Attach a targeted `f(x)` rule on `x` when `f` is a triage or symbolic, or on `f` when `f` is a concrete non-triage
+	on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=> {
+		let ov := (Eval.on_val : {target : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)
+		if ((Val.is_triage : Tree -> Bool)(f_key) || (Val.is_sym : Tree -> Bool)(f_key)) { ov(x_key, wrap, E) }
+		else { ov(f_key, wrap, E) }
+	}
+
 	with_tag : {u : Tree, tag : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev} => {self, t0, v} => if (self.kit.res(self, v) == u && t0 == tag) { true } else { prev(self, t0, v) }, E)
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && Val.sym_val(f) == tag) { true }
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
 	on_call : {g : Tree, handler : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tok({prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == g) { handler(self, fuel, next, x, stack, k, prev) }
+		Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (f == g && not(Val.is_lazy_arg(x))) {
+				handler(self, fuel, next, x, stack, k, {s1, fl1, nx1, f1, x1, st1, k1} => {
+					let r := prev(s1, fl1, nx1, f1, x1, st1, k1)
+					if (r == "Defer") { s1.kit.base_tok(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
+				})
+			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
 	on_inspect : {u : Tree, handler : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tri({prev} => {self, fuel, next, f, x, stack, k} =>
-			if (x == u) { handler(self, fuel, next, f, stack, k, prev) }
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u && Val.is_triage(f)) {
+				handler(self, fuel, next, f, stack, k, {s1, fl1, nx1, f1, x1, st1, k1} => {
+					let r := prev(s1, fl1, nx1, f1, x1, st1, k1)
+					if (r == "Defer") { s1.kit.base_tri(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
+				})
+			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
 	/// Split `u` into its cases (`split(self, fuel, next, cont)`) wherever it is triaged or forced by an `S` tail
 	with_split : {u : Tree, split : Tree, E : Eval} -> Eval :=>
-		on_inspect(u, {self, fuel, next, f, stack, k, _prev} =>
-			split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Machine.run(f, sh, stack), k)),
-		Eval.wrap_lazy({prev_lz} => {self, fuel, next, v, b, x, rest, k} =>
-			if (self.kit.res(self, v) == u) {
-				split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Eval.ret(sh, cons(MFrame.S(b, x), rest)), k))
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && Val.sym_val(f) == "Splits") { true }
+			else if (f == u && Val.is_lazy_arg(x)) {
+				let (b, ax) := Val.sym_val(x)
+				split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Eval.ret(sh, cons(MFrame.S(b, ax), stack)), k))
 			}
-			else { prev_lz(self, fuel, next, v, b, x, rest, k) }, E))
+			else if (x == u && Val.is_triage(f)) {
+				split(self, fuel, next, {E1, fl, nx, sh} => E1.kit.run(E1, fl, nx, Machine.run(f, sh, stack), k))
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 }
