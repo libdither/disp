@@ -1,0 +1,40 @@
+// Tests for lawful algebraic (`Semigroup`, `Monoid`) and higher-kinded (`LawfulFunctor`, `LawfulMonad`)
+// trait records, derived combinators, and kernel-verified concrete instances.
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+open use "../traits/algebra.disp"
+
+// ---------------------------------------------------------------- Semigroup & Monoid
+test Semigroup.combine3(Monoid.to_semigroup(BoolOrMonoid), false, true, false) = true
+test Semigroup.combine3(Monoid.to_semigroup(BoolOrMonoid), false, false, false) = false
+test Semigroup.combine3(Monoid.to_semigroup(BoolAndMonoid), true, true, false) = false
+test Semigroup.combine3(Monoid.to_semigroup(NatAddMonoid), 2, 3, 4) = 9
+test Semigroup.combine_pair(Monoid.to_semigroup(NatAddMonoid), pair(6, 7)) = 13
+
+test Monoid.zero(BoolOrMonoid) = false
+test Monoid.zero(BoolAndMonoid) = true
+test Monoid.zero(NatAddMonoid) = 0
+test Monoid.zero(ListMonoid(Nat)) = []
+
+test Monoid.concat_all(BoolOrMonoid, []) = false
+test Monoid.concat_all(BoolOrMonoid, [false, true, false]) = true
+test Monoid.concat_all(BoolAndMonoid, []) = true
+test Monoid.concat_all(BoolAndMonoid, [true, true, true]) = true
+test Monoid.concat_all(BoolAndMonoid, [true, false, true]) = false
+test Monoid.concat_all(NatAddMonoid, []) = 0
+test Monoid.concat_all(NatAddMonoid, [1, 2, 3, 4]) = 10
+test Monoid.concat_all(ListMonoid(Nat), [[1, 2], [], [3], [4, 5]]) = [1, 2, 3, 4, 5]
+
+test Monoid.fold_map(NatAddMonoid, Bool, {b} => if (b) { 1 } else { 0 }, [true, false, true, true]) = 3
+test Monoid.fold_map(ListMonoid(Nat), Nat, {n} => [n, succ(n)], [1, 4]) = [1, 2, 4, 5]
+
+// ---------------------------------------------------------------- LawfulFunctor & LawfulMonad
+test LawfulFunctor.map(Identity, IdFunctor, 4, succ) = 5
+test LawfulFunctor.map(Option, OptionFunctor, Some(4), succ) = Some(5)
+test LawfulFunctor.map(Option, OptionFunctor, None, succ) = None
+
+test LawfulMonad.pure(Identity, IdMonad, 9) = 9
+test LawfulMonad.flat_map(Identity, IdMonad, 4, succ) = 5
+test LawfulMonad.pure(Option, OptionMonad, 9) = Some(9)
+test LawfulMonad.flat_map(Option, OptionMonad, Some(4), {n} => Some(succ(n))) = Some(5)
+test LawfulMonad.flat_map(Option, OptionMonad, None, {n} => Some(succ(n))) = None

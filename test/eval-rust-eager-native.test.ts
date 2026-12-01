@@ -107,7 +107,7 @@ describe.skipIf(!rustEagerNativeAvailable())("disp-eager ↔ rust-eager-native d
     expect(() => nativeFold([omega, omega])).toThrow(/loop detected/)
     const s = rustEagerNativeBackend.createSession() as unknown as Session<number>
     try {
-      const d = parseProgram(`open use raw "../prelude.disp" {}\nspin := fix({self, x} => self(x))\n`,
+      const d = parseProgram(`open use raw "../prelude.disp"\nspin := fix({self, x} => self(x))\n`,
         resolve("lib/tests/_loop_host.disp"), { session: s as never }) as unknown as { kind: string; name: string; tree: number }[]
       const spin = d.find(x => x.kind === "Def" && x.name === "spin")!.tree
       const t0 = Date.now()
@@ -124,7 +124,7 @@ describe.skipIf(!rustEagerNativeAvailable())("disp-eager ↔ rust-eager-native d
     const s = rustEagerNativeBackend.createSession() as unknown as Session<number>
     try {
       const names = ["(none)"]
-      const d = parseProgram(`open use raw "../prelude.disp" {}
+      const d = parseProgram(`open use raw "../prelude.disp"
 rec add :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
 double := {n} => add(n, n)
 n6 := 6

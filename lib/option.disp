@@ -3,13 +3,18 @@
 // derived from the parametric `Monad` trait module (`lib/traits/monad.disp`).
 open use "kernel/prelude.disp"
 
-Option : Type -> Type := {A} => Sigma(Tree, {tag} => if (tag == "Some") { A } else { Unit })
+raw {
+	open use raw "prelude.disp"
+	open use raw "enum.disp"
 
-Some : Implicit({A} => A -> Option(A)) := {x} => pair("Some", x)
-None : Implicit({A} => Option(A)) := pair("None", t)
+	export Enum.poly("Option", {A} => <
+		None
+		Some : [A]
+	>)
 
-Option.is_some : Implicit({A} => Option(A) -> Bool) := {opt} => opt.fst == "Some"
-Option.is_none : Implicit({A} => Option(A) -> Bool) := {opt} => not(opt.fst == "Some")
+	Some : Implicit({A} => A -> Option(A)) := Option.Some
+	None : Implicit({A} => Option(A)) := Option.None
+}
 
 let opt_and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {opt, f} =>
 	if (opt.fst == "Some") { f(opt.snd) } else { None }

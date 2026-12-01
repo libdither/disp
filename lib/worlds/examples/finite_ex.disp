@@ -1,0 +1,9 @@
+// Example module verified in the Finite-data type world:
+// only finite non-recursive data & pairs (forbids Nat, List, recursive ADTs, and functions).
+open use "../../kernel/prelude.disp"
+open use "../finite.disp"
+
+flag_ok : Bool := true
+unit_ok : Unit := t
+bit_pair : Pair(Bool, Bool) := pair(true, false)
+eq_bits : Eq(true, true) := t

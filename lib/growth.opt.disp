@@ -23,8 +23,8 @@ let pf_sizes := {k} => seq(as(T_sizes_inv, pf_sizes_acc)(k, []), as(T_app_nil, p
 sizes_upto := { new := sizes_fast; proof := pf_sizes }
 
 // 2. `all_zero`: single-triage short-circuiting 1-arg fix
-let all_zero_fast : LN -> Bool := fix({go, xs} =>
-	triage(true, {_} => true, {h, tl} => if (is_zero(h)) { go(tl) } else { false }, xs))
+let rec all_zero_fast : LN -> Bool := {xs} =>
+	triage(true, {_} => true, {h, tl} => if (is_zero(h)) { all_zero_fast(tl) } else { false }, xs)
 let rec pf_all_zero := {xs} =>
 	if (xs.is_nil) { t }
 	else if (is_zero(xs.head)) { pf_all_zero(xs.tail) }
@@ -32,7 +32,7 @@ let rec pf_all_zero := {xs} =>
 all_zero := { new := all_zero_fast; proof := pf_all_zero }
 
 // 3. `degree`: single-triage length minus 1 (avoids triaging `len_fast` call)
-let len_fast := fix({go, xs} => triage(zero, {_} => zero, {_h, tl} => succ(go(tl)), xs))
+let rec len_fast := {xs} => triage(zero, {_} => zero, {_h, tl} => succ(len_fast(tl)), xs)
 let degree_fast : LN -> Nat := {coeffs} => triage(zero, {_} => zero, {_h, tl} => len_fast(tl), coeffs)
 let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }
 let T_pf_len := {xs : LN} -> Eq(len_fast(xs), List.len(xs))

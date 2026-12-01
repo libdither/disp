@@ -1,0 +1,42 @@
+// Parallel verified-optimization overlay for `path_opt_demo.disp`.
+// Demonstrates `path_guard` (higher-order, quotient, pair/record, inductive) and
+// `iso_guard` / `iso_guard_2` representation-changing rewrites.
+open use "../kernel/prelude.disp"
+open use "path_opt_demo.disp"
+
+// ---- 1. `path_guard` rewrites (direct `t` proofs + explicit `funext`-style inductive proof)
+ho_both := { new := {h} => h(true) && h(false); proof := t }
+q_is_even := { new := {q} => is_zero(mod2(q)); proof := t }
+parity_shift := { new := {n} => n; proof := t }
+make_pair_op := {
+	new := {b} => if (b) { pair({x} => x, 1) } else { pair(not, 0) }
+	proof := t
+}
+make_rec_op := {
+	new := {b} => if (b) { BoolOp.new{ fn := {x} => x, tag := 1 } } else { BoolOp.new{ fn := not, tag := 0 } }
+	proof := t
+}
+
+let add_fast := {a, b} => fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(p)), n))(a)
+let T_add_fast := {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a, b))
+let rec pf_add_fast := {a, b} => if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
+add_path := { new := add_fast; proof := as(T_add_fast, pf_add_fast) }
+
+// ---- 2. `iso_guard` & `iso_guard_2` representation-changing rewrites
+let bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+let bit_and : Bit01 -> Bit01 -> Bit01 := {a, b} => if (is_zero(a)) { 0 } else { b }
+let bit_or : Bit01 -> Bit01 -> Bit01 := {a, b} => if (is_zero(a)) { b } else { 1 }
+
+flip_bool := { new := bit_flip; proof := t }
+and_bool := { new := bit_and; proof := t }
+or_bool := { new := bit_or; proof := t }
+
+let nibble_swap : Nibble4 -> Nibble4 := {n} => Nibble4_elim(n, N0, N2, N1, N3)
+swap_bits := { new := nibble_swap; proof := t }
+
+let tri_not : Tri012 -> Tri012 := {n} =>
+	if (is_zero(n)) { 0 }
+	else if (is_zero(nat_pred(n))) { 2 }
+	else { 1 }
+
+map_not := { new := tri_not; proof := t }

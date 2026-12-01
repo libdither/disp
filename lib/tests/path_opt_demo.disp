@@ -1,0 +1,124 @@
+// Readable reference specifications guarded with `path_guard`, `iso_guard`, and `iso_guard_2`
+// for verified observational & representation-changing rewrites (`path_opt_demo.opt.disp`).
+open use "../kernel/prelude.disp"
+
+// ---- 1. Quotient helper (`mod2`) & Record schema (`BoolOp`)
+/// Parity normalizer (`0` for even, `1` for odd)
+rec mod2 : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { 0 }
+	else if (is_zero(nat_pred(n))) { 1 }
+	else { mod2(nat_pred(nat_pred(n))) }
+
+export Record.new("BoolOp") {
+	fn : Bool -> Bool
+	tag : Nat
+}
+
+// ---- 2. `path_guard` specs (higher-order, quotients, pairs/records, recursive curried)
+/// Higher-order function guarded by `path_guard`
+guard(path_guard((Bool -> Bool) -> Bool)) ho_both : (Bool -> Bool) -> Bool := {h} =>
+	not(not(h(true))) && h(false)
+
+/// Quotient-domain function guarded by `path_guard`
+guard(path_guard(Quotient(Nat, mod2) -> Bool)) q_is_even : Quotient(Nat, mod2) -> Bool := {q} =>
+	not(not(is_zero(mod2(q))))
+
+/// Quotient-codomain function guarded by `path_guard`
+guard(path_guard(Nat -> Quotient(Nat, mod2))) parity_shift : Nat -> Quotient(Nat, mod2) := {n} =>
+	succ(succ(n))
+
+/// Pair-returning function with an inner function component (impossible for intensional `fn_equiv_guard`)
+guard(path_guard(Bool -> Pair(Bool -> Bool, Nat))) make_pair_op : Bool -> Pair(Bool -> Bool, Nat) := {b} =>
+	if (b) { pair({x} => not(not(x)), 1) } else { pair({x} => not(not(not(x))), 0) }
+
+/// Record-returning function with an inner function field
+guard(path_guard(Bool -> BoolOp)) make_rec_op : Bool -> BoolOp := {b} =>
+	if (b) { BoolOp.new{ fn := {x} => not(not(x)), tag := 1 } }
+	else { BoolOp.new{ fn := {x} => not(not(not(x))), tag := 0 } }
+
+/// Recursive structural addition (curried `Nat -> Nat -> Nat`, rewritten with explicit inductive proof)
+rec add_spec : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(add_spec(nat_pred(a), b)) }
+guard(path_guard(Nat -> Nat -> Nat)) add_path : Nat -> Nat -> Nat := add_spec
+
+// ---- 3. Representation equivalences (`Bool <-> Bit01`, `Pair(Bool, Bool) <-> Nibble4`, `OptBool <-> Tri012`)
+/// Compact `{0, 1}` representation of `Bool`
+Bit01 : Type_0 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+
+bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
+bool_bit_equiv : Equiv(Bool, Bit01) := pair(
+	bool_to_bit,
+	pair(
+		bit_to_bool,
+		pair(
+			{b} => if (b) { t } else { t },
+			{n} => if (is_zero(n)) { t } else { t })))
+
+/// Compact 4-state ADT representation of `Pair(Bool, Bool)`
+data Nibble4 := N0 | N1 | N2 | N3
+
+pair_to_nibble : Pair(Bool, Bool) -> Nibble4 := {p} =>
+	if (p.fst) { if (p.snd) { N3 } else { N2 } }
+	else if (p.snd) { N1 }
+	else { N0 }
+
+nibble_to_pair : Nibble4 -> Pair(Bool, Bool) := {n} =>
+	Nibble4_elim(n, pair(false, false), pair(false, true), pair(true, false), pair(true, true))
+
+pair_nibble_equiv : Equiv(Pair(Bool, Bool), Nibble4) := pair(
+	pair_to_nibble,
+	pair(
+		nibble_to_pair,
+		pair(
+			{p} => if (p.fst) { if (p.snd) { t } else { t } } else if (p.snd) { t } else { t },
+			{n} => Nibble4_elim(n, t, t, t, t))))
+
+/// Sum type `OptBool` and its compact `{0, 1, 2}` representation `Tri012`
+data OptBool := OptNone | OptSome(val : Bool)
+
+Tri012 : Type_0 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n) && is_leaf(n.fst)) {
+		let p1 := n.snd
+		if (is_leaf(p1)) { true }
+		else if (is_fork(p1) && is_leaf(p1.fst)) { is_leaf(p1.snd) }
+		else { false }
+	}
+	else { false })
+
+opt_to_tri : OptBool -> Tri012 := {o} => OptBool_elim(o, 0, {b} => if (b) { 2 } else { 1 })
+tri_to_opt : Tri012 -> OptBool := {n} =>
+	if (is_zero(n)) { OptNone }
+	else if (is_zero(nat_pred(n))) { OptSome(false) }
+	else { OptSome(true) }
+
+opt_tri_equiv : Equiv(OptBool, Tri012) := pair(
+	opt_to_tri,
+	pair(
+		tri_to_opt,
+		pair(
+			{o} => OptBool_elim(o, t, {b} => if (b) { t } else { t }),
+			{n} => if (is_zero(n)) { t } else if (is_zero(nat_pred(n))) { t } else { t })))
+
+// ---- 4. `iso_guard` & `iso_guard_2` specs
+/// Boolean negation guarded for `Bool <-> Bit01` representation swap
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) flip_bool : Bool -> Bool := not
+
+/// Boolean conjunction guarded for `Bool <-> Bit01` binary representation swap
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) and_bool : Bool -> Bool -> Bool := {a, b} => a && b
+
+/// Boolean disjunction guarded for `Bool <-> Bit01` binary representation swap
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) or_bool : Bool -> Bool -> Bool := {a, b} => a || b
+
+/// Pair swap guarded for `Pair(Bool, Bool) <-> Nibble4` representation swap
+let BoolPair := Pair(Bool, Bool)
+guard(iso_guard(BoolPair, Nibble4, pair_nibble_equiv)) swap_bits : BoolPair -> BoolPair := {p} =>
+	pair(p.snd, p.fst)
+
+/// `OptBool` negation guarded for `OptBool <-> Tri012` representation swap
+guard(iso_guard(OptBool, Tri012, opt_tri_equiv)) map_not : OptBool -> OptBool := {o} =>
+	OptBool_elim(o, OptNone, {b} => OptSome(not(b)))

@@ -6,6 +6,6 @@ open use "../archive/live-kernel/std/effect.disp"
 open use "../archive/live-kernel/std/io.disp"
 
 main : Eff(io_row, Unit) := {
-  line <- read_line
-  print(line)
+	line <- read_line
+	print(line)
 }

@@ -1,36 +1,68 @@
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
+open use raw "../record.disp"
 
-record point : {x : Nat, y : Nat, z : Nat} -> Point
-record wrap : {inner : Tree} -> Wrapped
+export Record.new("Point") {
+	x : Nat
+	y : Nat
+	z : Nat
+}
+export Record.new("Wrapped") {
+	inner : Tree
+}
 
-test point(1, 2, 3).x = 1
-test point(1, 2, 3).y = 2
-test point(1, 2, 3).z = 3
-test point(1, 2, 3) = pair(1, pair(2, 3))
-test point{z := 3, x := 1, y := 2} = point(1, 2, 3)
-test tree_eq(y, {r} => r.snd.fst) = true
-test tree_eq(Point.z, {r} => r.snd.snd) = true
-test wrap(5) = 5
-test wrap(5).inner = 5
+test Point.new(1, 2, 3).x = 1
+test Point.new(1, 2, 3).y = 2
+test Point.new(1, 2, 3).z = 3
+test Point.new(1, 2, 3) = pair(1, pair(2, 3))
+test Point.new{ z := 3, x := 1, y := 2 } = Point.new(1, 2, 3)
+test y(Point.new(1, 2, 3)) = 2
+test Point.z(Point.new(1, 2, 3)) = 3
+test Wrapped.new(5) = 5
+test Wrapped.new(5).inner = 5
 
 // two records share the field x: the receiver's annotated type picks one
-record pixel : {color : Nat, x : Nat} -> Pixel
-record line : {from : Point, to : Point} -> Line
+export Record.new("Pixel") {
+	color : Nat
+	x : Nat
+}
+export Record.new("Line") {
+	from : Point
+	to : Point
+}
 pixel_x : {p : Pixel} -> Nat :=> p.x
 point_x : {p : Point} -> Nat :=> p.x
 end_x : {l : Line} -> Nat :=> l.to.x
-test pixel_x(pixel(7, 9)) = 9
-test point_x(point(1, 2, 3)) = 1
-test end_x(line(point(1, 2, 3), point(4, 5, 6))) = 4
-test Pixel.x(pixel(7, 9)) = 9
-test Point.x(point(1, 2, 3)) = 1
+test pixel_x(Pixel.new(7, 9)) = 9
+test point_x(Point.new(1, 2, 3)) = 1
+test end_x(Line.new(Point.new(1, 2, 3), Point.new(4, 5, 6))) = 4
+test Pixel.x(Pixel.new(7, 9)) = 9
+test Point.x(Point.new(1, 2, 3)) = 1
 // a lambda's own annotation counts, and a field only one record has needs none
-test ({q : Pixel} => q.x)(pixel(7, 9)) = 9
-test ({q} => q.color)(pixel(7, 9)) = 7
+test ({q : Pixel} => q.x)(Pixel.new(7, 9)) = 9
+test ({q} => q.color)(Pixel.new(7, 9)) = 7
 // a field with a default can be left out of a named call
-record knob : {level : Nat, step : Nat := 1} -> Knob
-test knob{level := 4} = knob(4, 1)
-test knob{step := 2, level := 4} = knob(4, 2)
+export Record.new("Knob") {
+	level : Nat
+	step : Nat := 1
+}
+test Knob.new{ level := 4 } = Knob.new(4, 1)
+test Knob.new{ step := 2, level := 4 } = Knob.new(4, 2)
 // a brace call is as tight as `.` and `(…)`, so the chain continues after it
-test knob{level := 4}.step = 1
-test knob{step := 2, level := 4}.level = 4
+test Knob.new{ level := 4 }.step = 1
+test Knob.new{ step := 2, level := 4 }.level = 4
+
+// custom constructor name + functional `with_*` updaters
+export Record.named("Cfg", "mk_cfg") {
+	host : Tree
+	port : Nat
+	tls : Bool
+}
+test mk_cfg("a", 80, false) = pair("a", pair(80, false))
+test mk_cfg{ tls := true, host := "b", port := 443 } = mk_cfg("b", 443, true)
+test mk_cfg("a", 80, false).host = "a"
+test mk_cfg("a", 80, false).port = 80
+test mk_cfg("a", 80, false).tls = false
+test mk_cfg("a", 80, false).with_host("z") = mk_cfg("z", 80, false)
+test mk_cfg("a", 80, false).with_port(8080) = mk_cfg("a", 8080, false)
+test mk_cfg("a", 80, false).with_tls(true) = mk_cfg("a", 80, true)
+test mk_cfg("a", 80, false).with_port(443).with_tls(true) = mk_cfg("a", 443, true)

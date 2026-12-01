@@ -1,25 +1,30 @@
 // Default Disp surface frontend: wraps `src/parse.ts` and the Disp-specific
 // desugaring/field-resolution helpers behind the syntax-agnostic Frontend contract.
 
-import { parseItems, sumCtorExpr, type Expr, type RecMember } from "../parse.js"
+import { parseItems, sumCtorExpr, type Expr, type RecMember, type EnumVariantMeta } from "../parse.js"
 import type { CoreExpr } from "../core/ir.js"
 import type { Frontend, CoreItem, CoreGiven, FrontendModule, FrontendEnv, ResolvedRecord, DeclareHookCtx } from "../core/frontend.js"
 import { exprToCir, resolveExprRecord, equationLhs } from "../elab/expr.js"
 import { binderToPi, binderArity, extractSignature } from "../elab/sugar.js"
 import { sugarTree } from "../elab/vocab.js"
-import { registerField, peelReceiverType } from "../elab/fields.js"
+import { registerField, registerVariant, peelReceiverType } from "../elab/fields.js"
 import { isGivenHead } from "../elab/modscan.js"
 import { coreToTree } from "../elab/cir.js"
 
 type DispFieldMeta = {
   recordField?: { type: string; field: string; fieldType: Expr | null }
+  enumVariant?: EnumVariantMeta
 }
 
 const isLetHead = (head: Expr | undefined): boolean => head?.tag === "var" && head.name === "let"
 
 function memberToCoreItem(it: RecMember): CoreItem<Expr> {
   switch (it.tag) {
-    case "field":
+    case "field": {
+      const meta: DispFieldMeta | undefined =
+        it.recordField || it.enumVariant
+          ? { recordField: it.recordField, enumVariant: it.enumVariant }
+          : undefined
       return {
         tag: "declare",
         name: it.name,
@@ -30,12 +35,16 @@ function memberToCoreItem(it: RecMember): CoreItem<Expr> {
         docType: it.docType,
         line: it.line,
         endLine: it.endLine,
-        meta: it.recordField ? ({ recordField: it.recordField } satisfies DispFieldMeta) : undefined,
+        raw: it.isRaw,
+        meta,
       }
+    }
     case "test":
-      return { tag: "test", lhs: it.lhs, rhs: it.rhs, line: it.line, endLine: it.endLine }
+      return { tag: "test", lhs: it.lhs, rhs: it.rhs, line: it.line, endLine: it.endLine, raw: it.isRaw }
     case "open":
-      return { tag: "open", expr: it.expr }
+      return { tag: "open", expr: it.expr, raw: it.isRaw }
+    case "export":
+      return { tag: "export", expr: it.expr, line: it.line, endLine: it.endLine, raw: it.isRaw }
     case "let":
       throw new Error(`internal: lexical let member '${it.name}' at item level`)
     case "bind":
@@ -53,8 +62,10 @@ export const dispFrontend: Frontend<Expr> = {
     let hasExports = false
     for (const it of rawItems) {
       if (it.tag === "field") {
-        if (isGivenHead(it.head)) givens.push({ name: it.name, type: it.type, dflt: it.value ?? null })
+        if (isGivenHead(it.head)) givens.push({ name: it.name, type: it.type, dflt: it.value ?? null, raw: it.isRaw })
         else if (!isLetHead(it.head)) hasExports = true
+      } else if (it.tag === "export") {
+        hasExports = true
       }
     }
     return { items, givens, hasExports }
@@ -105,7 +116,16 @@ export const dispFrontend: Frontend<Expr> = {
   onDeclared(item: Extract<CoreItem<Expr>, { tag: "declare" }>, ctx: DeclareHookCtx<Expr>): void {
     const meta = item.meta as DispFieldMeta | undefined
     if (meta?.recordField) {
-      registerField(meta.recordField.type, meta.recordField.field, meta.recordField.fieldType ?? peelReceiverType(item.type ?? item.docType))
+      const fullType = item.type ?? item.docType ?? null
+      registerField(
+        meta.recordField.type,
+        meta.recordField.field,
+        meta.recordField.fieldType ?? peelReceiverType(fullType),
+        fullType,
+      )
+    }
+    if (meta?.enumVariant) {
+      registerVariant(meta.enumVariant.enumType, meta.enumVariant.tag, meta.enumVariant.fieldTypes)
     }
     // Block-internal probing (`--print` / `--locals`): synthesize `Parent__local` bindings.
     if (ctx.exposeLocals && ctx.pushed && item.value != null) {

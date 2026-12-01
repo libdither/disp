@@ -1,7 +1,8 @@
-// Disp standard library barrel: kernel prelude + Option + Result + Ordering + Nat + List.
-// All type methods are lexically qualified (`Option.map`, `Result.map`, `List.map`, `Nat.add`),
+// Disp standard library barrel: kernel prelude + Eq/Path/Equiv + Ordering + Option + Result + Nat + List.
+// All type methods are lexically qualified (`Eq.refl`, `Option.map`, `Result.map`, `List.map`, `Nat.add`),
 // so opening `lib/std.disp` introduces zero name collisions while enabling Rust-style dot chains.
 open use "kernel/prelude.disp"
+open use "eq.disp"
 open use "cmp.disp"
 open use "option.disp"
 open use "result.disp"

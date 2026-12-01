@@ -1,0 +1,69 @@
+// Positive lifecycle tests for the promoted kernel's declaration guards & verified `.opt.disp` rewrites.
+open use "../prelude.disp"
+open use raw "../../growth.disp"
+
+// ---- 1. Declaration protocol primitives (`default_guard`, `base`, `guard`, `sig`, `freeze`)
+test default_guard(t, base(0)) = Ok(Bind(0))
+test default_guard(t, guard(freeze, base(0))) = Ok(Both(0, freeze))
+test default_guard(t, guard(freeze, sig(Nat))) = Ok(Install(freeze))
+test default_guard(t, sig(Nat)) = Err("missing value")
+test freeze(t, base(0)) = Err("frozen")
+
+// ---- 2. Local guarded value & function rebinds (`equiv_guard`, `fn_equiv_guard`)
+guard(equiv_guard) answer : Nat := 3
+answer := { new := succ(succ(succ(zero))); proof := t }
+test answer = 3
+
+guard(fn_equiv_guard(Bool)) my_not : Bool -> Bool := {b} => not(b)
+my_not := { new := not; proof := {b} => if (b) { t } else { t } }
+test my_not(true) = false
+test my_not(false) = true
+
+// ---- 3. Parallel `.opt.disp` reconciliation (order 1: spec then opt)
+let Spec := use "verified_opt.disp"
+let Opt := use "verified_opt.opt.disp"
+
+// Verified fast implementations replace specs, agree on values, and cut runtime steps!
+test Opt.add_nat(4, 5) = Spec.add_nat(4, 5)
+test Opt.dbl(6) = Spec.dbl(6)
+test Opt.rev([1, 2, 3, 4, 5, 6, 7, 8]) = Spec.rev([1, 2, 3, 4, 5, 6, 7, 8])
+test (Opt.rev == Spec.rev) = false
+test (Opt.dbl == Spec.dbl) = false
+
+// Speedup pins via `steps_of`: single-triage O(n) rev_fast (330 vs 2811), dbl_fast (103 vs 449), add_fast (102 vs 448)
+let xs8 := [1, 2, 3, 4, 5, 6, 7, 8]
+test nat_lt(steps_of(Opt.rev, xs8, 20000).snd, steps_of(Spec.rev, xs8, 20000).snd) = true
+test nat_lt(steps_of(Opt.dbl, 6, 5000).snd, steps_of(Spec.dbl, 6, 5000).snd) = true
+test nat_lt(steps_of({a} => Opt.add_nat(a, 6), 6, 5000).snd, steps_of({a} => Spec.add_nat(a, 6), 6, 5000).snd) = true
+
+// ---- 4. Top-level open-splice reconciliation (reverse open order is pinned in `test/guards.test.ts`)
+open use "verified_opt.disp"
+open use "verified_opt.opt.disp"
+test rev = Opt.rev
+test dbl = Opt.dbl
+test add_nat = Opt.add_nat
+
+// ---- 5. Observational `path_guard` & representation-changing `iso_guard` / `iso_guard_2`
+guard(path_guard(Bool -> Bool)) p_not : Bool -> Bool := {b} => not(not(not(b)))
+p_not := { new := not; proof := t }
+test p_not(true) = false
+test p_not(false) = true
+
+let Bit01 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+let bool_bit_equiv := pair(
+	{b} => if (b) { 1 } else { 0 },
+	pair({n} => not(is_zero(n)), pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) iso_not : Bool -> Bool := not
+iso_not := { new := {n} => if (is_zero(n)) { 1 } else { 0 }; proof := t }
+test iso_not(true) = false
+test iso_not(false) = true
+
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) iso_and : Bool -> Bool -> Bool := {a, b} => a && b
+iso_and := { new := {a, b} => if (is_zero(a)) { 0 } else { b }; proof := t }
+test iso_and(true, true) = true
+test iso_and(true, false) = false
+test iso_and(false, true) = false

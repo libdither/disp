@@ -1,0 +1,9 @@
+// Total type world overlay: forbids PartialFn/PartialPi in all annotations and `(e : T)` ascriptions.
+open use raw "../prelude.disp"
+open use raw "../kernel/engine.disp"
+open use raw "../kernel/worlds.disp"
+
+elab_settings := [
+	pair("type_world", TotalType_1),
+	pair("as", as_in_world(TotalType_1))
+]

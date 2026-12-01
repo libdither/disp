@@ -1,0 +1,303 @@
+// Observational equality (`path_t` / `Path`) and equivalences (`equiv_t` / `Equiv`).
+// `Path(T, a, b)` dispatches by structural recursion on `T`:
+//   - `Pi(A, fam)` / `FnLazy(A, B)` : pointwise `Path(fam(x), f(x), g(x))` (definitional `funext` + concrete refuter)
+//   - `Sigma(A, fam)` / `Record(Ts)` : componentwise `Path`
+//   - `Quotient(A, norm)`            : `Path(A, norm(x), norm(y))` (quotient effectiveness)
+//   - `Type_0` (`universe_t(0)`)     : `Equiv(A, B)` (computational univalence for level-0 types)
+//   - ground / abstract types        : intensional `Eq(a, b)`
+open use "../prelude.disp"
+open use "../engine.disp"
+open use "core.disp"
+open use "data.disp"
+open use "universes.disp"
+open use "extensions.disp"
+
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../list.disp"
+	open use raw "../../machine.disp"
+	open use raw "../engine.disp"
+	open use raw "core.disp"
+	open use raw "data.disp"
+	open use raw "universes.disp"
+	open use raw "extensions.disp"
+
+	let eff_bind := Chk.bind
+
+	/// Extensional function equality layer: equates `Call(f, x)` and `Call(g, y)` when `x == y`,
+	/// never equating bare `f` and `g` (keeps intensional `Eq(f, g)` unprovable from `Path(A -> B, f, g)`).
+	let with_ext_eq := {f0, g0, E} =>
+		Eval.wrap_eq({prev_eq} => {self, x0, y0} => {
+			let rx := self.kit.deep_res(self, x0)
+			let ry := self.kit.deep_res(self, y0)
+			if (Val.is_call(rx) && Val.is_call(ry)) {
+				let (fx, ax) := rx.snd
+				let (fy, ay) := ry.snd
+				let rf := self.kit.deep_res(self, f0)
+				let rg := self.kit.deep_res(self, g0)
+				if (fx == rf && fy == rg || fx == rg && fy == rf) {
+					if (ax == ay || self.eq(self, ax, ay) == "True") { "True" } else { prev_eq(self, x0, y0) }
+				}
+				else if (fx == rf && prev_eq(E, Val.call(rg, ax), ry) == "True") { "True" }
+				else if (fx == rg && prev_eq(E, Val.call(rf, ax), ry) == "True") { "True" }
+				else if (fy == rf && prev_eq(E, rx, Val.call(rg, ay)) == "True") { "True" }
+				else if (fy == rg && prev_eq(E, rx, Val.call(rf, ay)) == "True") { "True" }
+				else { prev_eq(self, x0, y0) }
+			}
+			else { prev_eq(self, x0, y0) }
+		}, E)
+
+	let qnorm_val := {norm_v, x_v, E} => {
+		let rx := E.kit.deep_res(E, x_v)
+		let rn := E.kit.deep_res(E, norm_v)
+		if (Val.is_conc(rn) && Val.is_conc(rx)) {
+			let r := try_call(Val.conc_val(rn), Val.conc_val(rx), refute_pred_fuel)
+			if (is_found(r)) { Val.conc(r.snd) } else { Val.call(norm_v, x_v) }
+		}
+		else if (Val.is_unk(rx)) { Val.unk(pair("qnorm", pair(norm_v, rx))) }
+		else { Val.call(norm_v, x_v) }
+	}
+
+	let unbox_ty := {E, T_v} => {
+		let T_u0 := Eval.unbox_val(Eval.unbox(E), T_v)
+		if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(Eval.unbox(E), E.kit.deep_res(E, T_v)) }
+	}
+
+	let rec path_dispatch : Tree -> Tree := {req} => {
+		let (mode, payload) := req
+		let (T_v, a_v, b_v) := unpack_v3(payload)
+		let chk_fn := {d} => path_dispatch(pair("chk", d))
+		let asm_fn := {d} => path_dispatch(pair("asm", d))
+		let path_t_v := {Tv, av, bv} => mk_type_val(Val.fork(Tv, Val.fork(av, bv)), chk_fn, asm_fn)
+		let equiv_type_val := {A, B} =>
+			sigma_t(fn_t(A, B), {to} =>
+			sigma_t(fn_t(B, A), {from} =>
+			pair_t(
+				pi_t(A, {x} => mk_type_v(pair(A, pair(from(to(x)), x)), chk_fn, asm_fn)),
+				pi_t(B, {y} => mk_type_v(pair(B, pair(to(from(y)), y)), chk_fn, asm_fn)))))
+		let check_roundtrip := {X_v, f_v, g_v, pf_v} =>
+			Chk.quant(X_v, "NoRec", pf_v, {x, _b} => {
+				gx  <- Chk.eval(g_v, x)
+				fgx <- Chk.eval(f_v, gx)
+				px  <- Chk.eval(pf_v, x)
+				_   <- Chk.val(path_t_v(X_v, fgx, x), px)
+				Chk.pure(pf_v)
+			})
+		let check_equiv_v := {Av, Bv, v} => {
+			(to_v, rest1)    <- Chk.split_fork(v)
+			_                <- Chk.val(fn_t_v(Av, Bv), to_v)
+			(from_v, rest2)  <- Chk.split_fork(rest1)
+			_                <- Chk.val(fn_t_v(Bv, Av), from_v)
+			(linv_v, rinv_v) <- Chk.split_fork(rest2)
+			_                <- check_roundtrip(Av, from_v, to_v, linv_v)
+			_                <- check_roundtrip(Bv, to_v, from_v, rinv_v)
+			Chk.pure(v)
+		}
+		let check_rec_slots := fix({check_rec_slots, fs_v, av, bv, v} =>
+			if (Val.is_leaf(fs_v)) { Chk.val(Val.conc(UnitT), v) }
+			else {
+				let (T1, rest) := unpack_v2(fs_v)
+				if (Val.is_leaf(rest)) { Chk.val(path_t_v(T1, av, bv), v) }
+				else {
+					(a1, a2) <- Chk.split_fork(av)
+					(b1, b2) <- Chk.split_fork(bv)
+					E <- Chk.get_ev
+					let rv := E.kit.deep_res(E, v)
+					if (Val.is_leaf(rv)) {
+						_ <- Chk.val(path_t_v(T1, a1, b1), Val.leaf)
+						_ <- check_rec_slots(rest, a2, b2, Val.leaf)
+						Chk.pure(v)
+					}
+					else {
+						(pf1, pf2) <- Chk.split_fork(v)
+						_ <- Chk.val(path_t_v(T1, a1, b1), pf1)
+						_ <- check_rec_slots(rest, a2, b2, pf2)
+						Chk.pure(v)
+					}
+				}
+			})
+		let asm_rec_slots := fix({asm_rec_slots, fs_v, av, bv, u, E} =>
+			if (Val.is_leaf(fs_v)) { E }
+			else {
+				let (T1, rest) := unpack_v2(fs_v)
+				if (Val.is_leaf(rest)) { asm_fn(Val.fork(T1, Val.fork(av, bv)))(u, "None", E) }
+				else {
+					let ra := E.kit.deep_res(E, av)
+					let rb := E.kit.deep_res(E, bv)
+					if (Val.is_fork(ra) && Val.is_fork(rb)) {
+						let E1 := asm_fn(Val.fork(T1, Val.fork(Val.left(ra), Val.left(rb))))(u, "None", E)
+						asm_rec_slots(rest, Val.right(ra), Val.right(rb), u, E1)
+					}
+					else { with_eq(av, bv, E) }
+				}
+			})
+		let check_pi_path := {A_v, fam_v, is_const_fam, v} => {
+			E <- Chk.get_ev
+			let rv := E.kit.deep_res(E, v)
+			if (Val.is_leaf(rv)) {
+				Chk.quant(A_v, "NoRec", Val.leaf, {x, _b} => {
+					fx  <- Chk.eval(a_v, x)
+					gx  <- Chk.eval(b_v, x)
+					B_v <- if (is_const_fam) { Chk.pure(fam_v) } else { Chk.eval(fam_v, x) }
+					_   <- Chk.val(path_t_v(B_v, fx, gx), Val.leaf)
+					Chk.pure(Val.leaf)
+				})
+			}
+			else {
+				Chk.quant(A_v, "NoRec", v, {x, _b} => {
+					fx  <- Chk.eval(a_v, x)
+					gx  <- Chk.eval(b_v, x)
+					B_v <- if (is_const_fam) { Chk.pure(fam_v) } else { Chk.eval(fam_v, x) }
+					px  <- Chk.eval(v, x)
+					_   <- Chk.val(path_t_v(B_v, fx, gx), px)
+					Chk.pure(v)
+				})
+			}
+		}
+		let check_ground := {v} => {
+			v1 <- Chk.val(Val.conc(UnitT), v)
+			E1 <- Chk.get_ev
+			if (a_v == b_v || E1.kit.deep_res(E1, a_v) == E1.kit.deep_res(E1, b_v) || E1.eq(E1, a_v, b_v) == "True") { Chk.pure(v1) }
+			else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, a_v)), Val.to_raw(E1.kit.deep_res(E1, b_v)))))) }
+		}
+		if (mode == "chk") {
+			{E_in, fuel, next, v, k} =>
+				Chk.if_tagged(pair("Path", payload), v, {
+					E <- Chk.get_ev
+					let T_u := unbox_ty(E, T_v)
+					if (is_type_v(T_u) && Val.is_conc(type_fns_v(T_u))) {
+						let cf := Val.conc_val(type_fns_v(T_u)).fst
+						let d_v := type_data_v(T_u)
+						if (cf == univ_chk_id) {
+							let ra_u := unbox_ty(E, a_v)
+							let rb_u := unbox_ty(E, b_v)
+							if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
+								Chk.val(Val.conc(equiv_type_val(Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
+							}
+							else { check_equiv_v(ra_u, rb_u, v) }
+						}
+						else {
+							let rv := E.kit.deep_res(E, v)
+							if (Val.is_leaf(rv) && (a_v == b_v || E.kit.deep_res(E, a_v) == E.kit.deep_res(E, b_v))) { Chk.pure(v) }
+							else if (cf == pi_chk_id) {
+								let (_rt, A_v, fam_v) := unpack_v3(d_v)
+								check_pi_path(A_v, fam_v, false, v)
+							}
+							else if (cf == fn_lazy_chk_id) {
+								let (A_v, B_v) := unpack_v2(d_v)
+								check_pi_path(A_v, B_v, true, v)
+							}
+							else if (cf == sigma_chk_id) {
+								let (A_v, fam_v) := unpack_v2(d_v)
+								(a1, a2) <- Chk.split_fork(a_v)
+								(b1, b2) <- Chk.split_fork(b_v)
+								if (Val.is_leaf(rv)) {
+									_   <- Chk.val(path_t_v(A_v, a1, b1), Val.leaf)
+									B_v <- Chk.eval(fam_v, a1)
+									_   <- Chk.val(path_t_v(B_v, a2, b2), Val.leaf)
+									Chk.pure(v)
+								}
+								else {
+									(pf1, pf2) <- Chk.split_fork(v)
+									_   <- Chk.val(path_t_v(A_v, a1, b1), pf1)
+									B_v <- Chk.eval(fam_v, a1)
+									_   <- Chk.val(path_t_v(B_v, a2, b2), pf2)
+									Chk.pure(v)
+								}
+							}
+							else if (cf == record_chk_id) { check_rec_slots(d_v, a_v, b_v, v) }
+							else if (cf == quot_chk_id) {
+								let (A_v, norm_v) := unpack_v2(d_v)
+								na <- Chk.eval(norm_v, a_v)
+								nb <- Chk.eval(norm_v, b_v)
+								Chk.val(path_t_v(A_v, na, nb), v)
+							}
+							else if (cf == refine_chk_id || cf == the_chk_id) {
+								Chk.val(path_t_v(Val.left(d_v), a_v, b_v), v)
+							}
+							else { check_ground(v) }
+						}
+					}
+					else { check_ground(v) }
+				})(E_in, fuel, next, k)
+		}
+		else {
+			{u, backing, E} => {
+				let T_u := unbox_ty(E, T_v)
+				if (is_type_v(T_u) && Val.is_conc(type_fns_v(T_u))) {
+					let cf := Val.conc_val(type_fns_v(T_u)).fst
+					let d_v := type_data_v(T_u)
+					if (cf == univ_chk_id) {
+						let ra_u := unbox_ty(E, a_v)
+						let rb_u := unbox_ty(E, b_v)
+						if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
+							assume_of_v(Val.conc(equiv_type_val(Val.conc_val(ra_u), Val.conc_val(rb_u))))(u, backing, E)
+						}
+						else if (backing != "None") {
+							let rp := E.kit.deep_res(E, payload)
+							let rc := E.kit.deep_res(E, backing.snd)
+							let ok := is_yes(chk_fn(rp)(mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+							if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
+						}
+						else {
+							with_sigma_sym(fn_t_v(ra_u, rb_u), Val.fork(Val.leaf, sigma_t_v(fn_t_v(rb_u, ra_u), Val.fork(Val.leaf, Val.conc(AnyT)))), u, E)
+						}
+					}
+					else if (backing != "None") {
+						let rp := E.kit.deep_res(E, payload)
+						let rc := E.kit.deep_res(E, backing.snd)
+						let ok := is_yes(chk_fn(rp)(mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+						if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
+					}
+					else {
+						let E0 := with_tag(u, pair("Path", payload), E)
+						if (cf == pi_chk_id || cf == fn_lazy_chk_id) { with_ext_eq(a_v, b_v, E0) }
+						else if (cf == quot_chk_id) {
+							let (A_v, norm_v) := unpack_v2(d_v)
+							let na := qnorm_val(norm_v, a_v, E0)
+							let nb := qnorm_val(norm_v, b_v, E0)
+							asm_fn(Val.fork(A_v, Val.fork(na, nb)))(u, "None", E0)
+						}
+						else if (cf == sigma_chk_id) {
+							let (A_v, fam_v) := unpack_v2(d_v)
+							let ra := E0.kit.deep_res(E0, a_v)
+							let rb := E0.kit.deep_res(E0, b_v)
+							if (Val.is_fork(ra) && Val.is_fork(rb)) {
+								let E1 := asm_fn(Val.fork(A_v, Val.fork(Val.left(ra), Val.left(rb))))(u, "None", E0)
+								if (Val.k_shaped(fam_v)) { asm_fn(Val.fork(Val.right(fam_v), Val.fork(Val.right(ra), Val.right(rb))))(u, "None", E1) }
+								else { with_eq(Val.right(ra), Val.right(rb), E1) }
+							}
+							else { with_eq(a_v, b_v, E0) }
+						}
+						else if (cf == record_chk_id) { asm_rec_slots(d_v, a_v, b_v, u, E0) }
+						else if (cf == refine_chk_id || cf == the_chk_id) {
+							asm_fn(Val.fork(Val.left(d_v), Val.fork(a_v, b_v)))(u, "None", E0)
+						}
+						else { with_eq(a_v, b_v, with_subst(u, Val.leaf, E0)) }
+					}
+				}
+				else if (backing != "None") {
+					if (Val.is_leaf(E.kit.deep_res(E, backing.snd)) && E.eq(E, a_v, b_v) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
+				}
+				else { with_tag(u, pair("Path", payload), with_eq(a_v, b_v, with_subst(u, Val.leaf, E))) }
+			}
+		}
+	}
+
+	let path_chk := {d} => path_dispatch(pair("chk", d))
+	let path_asm := {d} => path_dispatch(pair("asm", d))
+	path_chk_id := path_chk
+
+	/// Type-indexed observational equality `path_t(T, a, b)` (exposed as `Path`)
+	path_t : {T : TypeVal, a : Tree, b : Tree} -> Type_0 :=>
+		mk_type_v(pair(T, pair(a, b)), path_chk, path_asm)
+
+	/// Computational type equivalence `equiv_t(A, B)` (exposed as `Equiv`):
+	/// `(to : A -> B, (from : B -> A, (left_inv : {x : A} -> Path(A, from(to(x)), x), right_inv : {y : B} -> Path(B, to(from(y)), y))))`
+	equiv_t : {A : Type_0, B : Type_0} -> Type_0 :=>
+		sigma_t(fn_t(A, B), {to} =>
+		sigma_t(fn_t(B, A), {from} =>
+		pair_t(
+			pi_t(A, {x} => path_t(A, from(to(x)), x)),
+			pi_t(B, {y} => path_t(B, to(from(y)), y)))))
+}

@@ -499,7 +499,7 @@ describe("parse: items", () => {
   it("record expands to a positional constructor plus one accessor per field", () => {
     const items = parseItems("record pt :: {x : N, y : N, z : N} -> P")
     expect(items.map(d => d.tag === "field" ? d.name : "?")).toEqual(["pt", "P.x", "P.y", "P.z"])
-    expect(items[1].tag === "field" && items[1].recordField).toEqual({ type: "P", field: "x", fieldType: v("N") })
+    expect(items[1].tag === "field" && items[1].recordField).toEqual({ type: "P", field: "x", fieldType: v("N"), generated: true })
     const [ctor, x, y, z] = items
     if (ctor.tag !== "field" || x.tag !== "field" || y.tag !== "field" || z.tag !== "field") throw new Error("shape")
     const ps = ["x", "y", "z"].map(name => ({ name, type: null }))
@@ -565,9 +565,24 @@ describe("parse: items", () => {
     expect(or.value).toEqual({ tag: "if", cond: v("a"), thenBody: v("true"), elseBody: v("b") })
   })
 
-  it("infix operators are non-associative", () => {
+  it("comparison operators (==, !=) are non-associative, while && and || associate with ==/!= > && > ||", () => {
     expect(() => parseItems("x := a == b == c")).toThrow(/non-associative/)
-    expect(() => parseItems("x := a == b && c")).toThrow(/non-associative/)
+    expect(() => parseItems("x := a != b == c")).toThrow(/non-associative/)
+    const neq = parseItems("x := a != b")[0]
+    if (neq.tag !== "field") throw new Error("shape")
+    expect(neq.value).toEqual({ tag: "if", cond: ap(ap(v("@sugar:tree_eq"), v("a")), v("b")), thenBody: v("false"), elseBody: v("true") })
+    const chain = parseItems("x := a == b && c != d || e")[0]
+    if (chain.tag !== "field") throw new Error("shape")
+    expect((chain.value as any).tag).toBe("if")
+    expect((chain.value as any).elseBody).toEqual(v("e"))
+  })
+
+  it("tuple destructuring in let and <- blocks", () => {
+    const e1 = parseExpr(`{ let (a, b, c) := p; a }`)
+    expect(e1.tag).toBe("app")
+    const e2 = parseExpr(`{ (hd, tl) <- split(p); hd }`)
+    expect(e2.tag).toBe("app")
+    expect((e2 as any).f.f).toEqual(v("@sugar:eff_bind"))
   })
 
   it("infix in an equation lhs coexists with the bare = item separator", () => {
@@ -725,7 +740,7 @@ describe("parseProgram (compile + driver)", () => {
 
   it("record fields shared by two records need the receiver's type", () => {
     const prelude = join(process.cwd(), "lib/prelude.disp")
-    const head = `open use raw "${prelude}" {}\nrecord pt :: {x : Tree, y : Tree} -> P\nrecord px :: {c : Tree, x : Tree} -> X\n`
+    const head = `open use raw "${prelude}"\nrecord pt :: {x : Tree, y : Tree} -> P\nrecord px :: {c : Tree, x : Tree} -> X\n`
     expect(() => parseProgram(head + "f := {q} => q.x\n", process.cwd() + "/anon.disp")).toThrow(/'\.x' is ambiguous/)
     expect(() => parseProgram(head + "f := x\n", process.cwd() + "/anon.disp")).toThrow(/write P\.x or X\.x/)
     expect(() => parseProgram(head + "f := {q : Tree} => q.x\n", process.cwd() + "/anon.disp")).toThrow(/Tree has no field 'x'/)
@@ -784,8 +799,12 @@ describe("application syntax", () => {
     expect(parseExpr("f(a, b)")).toEqual(ap(ap(v("f"), v("a")), v("b")))
     expect(parseExpr("△(t)")).toEqual(ap(leaf, leaf))
   })
-  it("a brace call takes a record literal only, and not as an if condition", () => {
+  it("a brace call takes a record/schema literal, and not as an if condition", () => {
     expect(parseExpr("f { a := 1 }").tag).toBe("app")
+    expect(parseExpr("Record { x : Nat, y : Bool }").tag).toBe("app")
+    expect(parseExpr("Record.new(\"Knob\") { level : Nat, step : Nat := 1 }").tag).toBe("app")
+    expect(parseExpr("Enum < Red, Rgb : [Nat, Nat, Nat] >").tag).toBe("app")
+    expect(parseExpr("Enum.new(\"Color\") < Red, Rgb : [Nat, Nat, Nat] >").tag).toBe("app")
     expect(parseExpr("if f { a } else { b }").tag).toBe("if")
     expect(() => parseItems("x := f {y} z")).toThrow()
   })
@@ -1120,5 +1139,174 @@ describe("keyword-first braced bodies", () => {
     expect(parseExpr(`{y} => { let z := y; z }`)).toEqual(
       lam([{ name: "y", type: null }], ap(lam([{ name: "z", type: null }], v("z")), v("y"))))
     expect(parseExpr(`{ x := t }`)).toEqual(recValue([{ name: "x", type: null, value: leaf }]))
+  })
+})
+
+describe("first-class data declarations", () => {
+  it("parses simple enums, recursive ADTs, multi-line variants, and parameterized ADTs", () => {
+    const color = parseItems(`data Color := Red | Green | Blue`)
+    expect(color.map(m => (m as any).name)).toEqual(["Color", "Red", "Green", "Blue", "Color_elim"])
+
+    const exprItems = parseItems(`data Expr :=
+      | Lit(n : Nat)
+      | Add(lhs : Expr, rhs : Expr)`)
+    expect(exprItems.map(m => (m as any).name)).toEqual(["Expr", "Lit", "Add", "Expr_elim"])
+
+    const opt = parseItems(`data Option(A : Type) := None | Some(val : A)`)
+    expect(opt.map(m => (m as any).name)).toEqual(["Option", "None", "Some", "Option_elim"])
+
+    const tree = parseItems(`data BinTree(A : Type) := Tip | Branch(BinTree(A), A, BinTree(A))`)
+    expect(tree.map(m => (m as any).name)).toEqual(["BinTree", "Tip", "Branch", "BinTree_elim"])
+  })
+
+  it("rejects duplicate constructor names and keeps `data` usable as an ordinary identifier", () => {
+    expect(() => parseItems(`data Dup := A | A`)).toThrow(/duplicate constructor 'A'/)
+    const plain = parseItems(`data := 42`)
+    expect(plain.length).toBe(1)
+    expect((plain[0] as any).name).toBe("data")
+  })
+})
+
+describe("export bundles, native enum, impl, match patterns, and method type propagation", () => {
+  it("parses export items and keeps `export` and `enum` usable as plain identifiers", () => {
+    const items = parseItems(`export enum_variants("Color", [variant("Red", []), variant("Rgb", ["Nat", "Nat", "Nat"])])`)
+    expect(items.length).toBe(1)
+    expect(items[0].tag).toBe("export")
+
+    const plainExport = parseItems(`export := 1`)
+    expect((plainExport[0] as any).name).toBe("export")
+    const plainEnum = parseItems(`enum := 2`)
+    expect((plainEnum[0] as any).name).toBe("enum")
+    const plainRaw = parseItems(`raw := 3`)
+    expect((plainRaw[0] as any).name).toBe("raw")
+    expect((plainRaw[0] as any).isRaw).toBeUndefined()
+  })
+
+  it("parses raw blocks, single raw items, and raw members inside impl blocks", () => {
+    const items = parseItems(`
+      a := 1
+      raw b := 2
+      raw {
+        c := 3
+        impl Box {
+          get := {x} => x
+        }
+      }
+      impl Bag {
+        raw put := {x} => x
+        extra := {x} => x
+      }
+    `)
+    expect(items.map(m => ({ name: (m as any).name, isRaw: Boolean((m as any).isRaw) }))).toEqual([
+      { name: "a", isRaw: false },
+      { name: "b", isRaw: true },
+      { name: "c", isRaw: true },
+      { name: "Box.get", isRaw: true },
+      { name: "Bag.put", isRaw: true },
+      { name: "Bag.extra", isRaw: false },
+    ])
+  })
+
+  it("parses impl Type { ... } blocks (prefixing methods, keeping lets private, and keeping `impl` usable as an identifier)", () => {
+    const items = parseItems(`impl Box {
+      let helper := {x} => x
+      get : Box -> Nat := {b} => helper(b)
+      rec count :: {b : Box} -> Nat :=> count(b)
+    }`)
+    expect(items.map(m => (m as any).name)).toEqual(["helper", "Box.get", "Box.count"])
+    expect((items[0] as any).recordField).toBeUndefined()
+    expect((items[1] as any).recordField).toEqual({ type: "Box", field: "get", fieldType: null })
+    expect((items[2] as any).recordField).toEqual({ type: "Box", field: "count", fieldType: null })
+    const plain = parseItems(`impl := 2`)
+    expect((plain[0] as any).name).toBe("impl")
+  })
+
+  it("parses paren and qualified patterns in match and unifies if let onto a 2-arm match", () => {
+    const m = parseExpr(`match fr { Frame.To(a) => a; Frame.S(b, x) => b; _ => t }`)
+    expect(m.tag).toBe("match")
+    expect((m as any).arms.map((a: any) => ({ pat: a.pat, enumType: a.enumType, binders: a.binders }))).toEqual([
+      { pat: "To", enumType: "Frame", binders: ["a"] },
+      { pat: "S", enumType: "Frame", binders: ["b", "x"] },
+      { pat: "_", enumType: undefined, binders: [] },
+    ])
+
+    const il = parseExpr(`if let Frame.S(b, x) = fr { b } else { t }`)
+    expect(il.tag).toBe("match")
+    expect((il as any).arms.map((a: any) => ({ pat: a.pat, enumType: a.enumType, binders: a.binders }))).toEqual([
+      { pat: "S", enumType: "Frame", binders: ["b", "x"] },
+      { pat: "_", enumType: undefined, binders: [] },
+    ])
+  })
+
+  it("evaluates export enum_variants, open bundle, bare match, tree-shape match, stem-safe if let, impl methods, and type propagation", () => {
+    const preludePath = process.cwd() + "/lib/prelude.disp"
+    const listPath = process.cwd() + "/lib/list.disp"
+    const enumPath = process.cwd() + "/lib/enum.disp"
+    const src = `
+open use raw "${preludePath}"
+open use raw "${listPath}"
+open use raw "${enumPath}"
+
+export Enum.variants("BoxItem", [
+  variant("Lit", ["Nat"]),
+  variant("PairItem", ["Nat", "Nat"])
+])
+
+// Computed bundles also work with local \`open\`
+let local_color_bundle := Enum.variants("LocalColor", [
+  variant("Red", []),
+  variant("Rgb", ["Nat", "Nat", "Nat"])
+])
+open local_color_bundle
+
+impl BoxItem {
+  value :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => n
+      BoxItem.PairItem(a, b) => a
+    }
+  rec first_lit :: {xs : List(BoxItem)} -> Nat :=>
+    if (xs.is_nil) { 0 }
+    else {
+      let hd := xs.head
+      if (hd.is_lit) { hd.value } else { BoxItem.first_lit(xs.tail) }
+    }
+  rec countdown :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => if (is_zero(n)) { 0 } else { BoxItem.Lit(nat_pred(n)).countdown }
+      BoxItem.PairItem(a, _b) => BoxItem.Lit(a).countdown
+    }
+}
+
+shape_code :: {v : Tree} -> Nat :=>
+  match v {
+    Leaf => 0
+    Stem(c) => if (is_leaf(c)) { 1 } else { 2 }
+    Fork(l, _r) => if (is_leaf(l)) { 3 } else { 4 }
+  }
+
+// Stem safety: t("Lit") is a stem whose pair_fst is "Lit", so if let must NOT match it.
+stem_check :: {v : Tree} -> Nat :=>
+  if let BoxItem.Lit(n) = v { n } else { 99 }
+
+test BoxItem.Lit(7).is_lit = true
+test BoxItem.Lit(7).value = 7
+test BoxItem.PairItem(3, 4).value = 3
+test BoxItem.first_lit([BoxItem.PairItem(1, 2), BoxItem.Lit(5)]) = 5
+test BoxItem.PairItem(3, 4).countdown = 0
+test LocalColor.Red.is_red = true
+test LocalColor.Rgb(1, 2, 3).is_rgb = true
+test shape_code(t) = 0
+test shape_code(t(t)) = 1
+test shape_code(t(t, t(t))) = 3
+test stem_check(BoxItem.Lit(4)) = 4
+test stem_check(t("Lit")) = 99
+`
+    const decls = parseProgram(src, process.cwd() + "/anon.disp")
+    const tests = decls.filter((d): d is Extract<typeof decls[number], { kind: "Test" }> => d.kind === "Test")
+    expect(tests.length).toBe(12)
+    for (const tc of tests) {
+      expect(treeEqual(tc.lhs, tc.rhs)).toBe(true)
+    }
   })
 })

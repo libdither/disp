@@ -11,7 +11,22 @@ import type { CoreExpr } from "./ir.js"
 import type { ScopeEntry, CompileSinks, LicenseCert, SigParam } from "../elab/state.js"
 import type { Expr } from "../parse.js"
 
-/// Static export/field metadata resolved from a module/record expression.
+/// Dot-dispatch method metadata carried by a computed declaration bundle entry.
+export interface BundleMethodMeta {
+  type: string
+  field: string
+  fieldType: Expr | null
+  fullType: Expr | null
+}
+
+/// Variant field-type metadata carried by a computed declaration bundle entry.
+export interface BundleVariantMeta {
+  enumType: string
+  tag: string
+  fieldTypes: (Expr | null)[]
+}
+
+/// Static export/field metadata resolved from a module/record/bundle expression.
 export interface ResolvedRecord {
   fields: string[]
   fieldTrees?: Tree[]
@@ -20,6 +35,8 @@ export interface ResolvedRecord {
   fieldGuards?: (Tree | null)[]
   fieldCerts?: (LicenseCert | null)[]
   fieldParams?: (SigParam[] | undefined)[]
+  fieldMethods?: (BundleMethodMeta | null)[]
+  fieldVariants?: (BundleVariantMeta | null)[]
 }
 
 /// Environment passed by the core driver when lowering a frontend expression.
@@ -34,6 +51,8 @@ export interface CoreGiven<SExpr = unknown> {
   name: string
   type: SExpr | null
   dflt: SExpr | null
+  /// True when declared inside a `raw` item/block (participates in `use raw` loads).
+  raw?: boolean
 }
 
 /// Syntax-independent top-level module items consumed by the core driver.
@@ -49,11 +68,14 @@ export type CoreItem<SExpr = unknown> =
       docType?: SExpr
       line?: number
       endLine?: number
+      /// True when declared inside a `raw` item/block (loaded by both `use` and `use raw`).
+      raw?: boolean
       /// Opaque frontend-private metadata forwarded to `onDeclared`.
       meta?: unknown
     }
-  | { tag: "test"; lhs: SExpr; rhs: SExpr; line?: number; endLine?: number }
-  | { tag: "open"; expr: SExpr }
+  | { tag: "test"; lhs: SExpr; rhs: SExpr; line?: number; endLine?: number; raw?: boolean }
+  | { tag: "open"; expr: SExpr; raw?: boolean }
+  | { tag: "export"; expr: SExpr; line?: number; endLine?: number; raw?: boolean }
 
 /// Result of parsing a single source module with a frontend.
 export interface FrontendModule<SExpr = unknown> {

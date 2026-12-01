@@ -29,24 +29,25 @@ This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/
 
 <!-- example: imports -->
 ```rust
-open use raw "../prelude.disp" {}
-open use raw "../core/list.disp" {}
-open use raw "../core/verdict.disp" {}
-open use raw "../core/stream.disp" {}
-open use raw "../core/claim.disp" {}
-open use raw "fixtures.disp" {}
-open use raw "../../IDEAS.disp" {}
-open use raw "../kernel/engine.disp" {}
-open use raw "../kernel/formers.disp" {}
-open use raw "../kernel/kernel.disp" {}
+open use raw "../prelude.disp"
+open use raw "../option.disp"
+open use raw "../list.disp"
+open use raw "../verdict.disp"
+open use raw "../stream.disp"
+open use raw "../claim.disp"
+open use raw "fixtures.disp"
+open use raw "../../IDEAS.disp"
+open use raw "../kernel/engine.disp"
+open use raw "../kernel/formers.disp"
+open use raw "../kernel/kernel.disp"
 
 eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
-	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { (is_leaf(v.fst)) && (P(v.snd)) } else { false }))
+	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { is_leaf(v.fst) && P(v.snd) } else { false }))
 	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))
 	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
 	else {
 		let r := refute_at(pi_t(N, {n} => eq_t(fix(step_f)(n), fix(step_g)(n))), {_n} => t, 64)
-		if (is_found(r)) { refuted(r.snd.fst) } else { "Open" }
+		if let Found(ce) = r { Verdict.refuted(ce.fst) } else { "Open" }
 	}
 }
 ```
@@ -60,12 +61,12 @@ eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 
 test true = t                                     // the leaf itself
 test false = t(t)                                 // a stem: one branch up
-test tree_eq(3, succ(succ(succ(zero)))) = true    // 3 is sugar, and the trees are identical
+test (3 == succ(succ(succ(zero)))) = true         // 3 is sugar, and the trees are identical
 
 // Three of the five rules dispatch on the shape of a tree (leaf, stem or fork),
 // so any program can take any other apart, with no quoting and no reflection API:
 
-let shape_of := t(t("leaf", {u} => "stem"), {u, v} => "fork")
+let shape_of := t(t("leaf", {_u} => "stem"), {_u, _v} => "fork")
 test shape_of(t) = "leaf"
 test shape_of(t(t)) = "stem"
 test shape_of(t(t, t)) = "fork"
@@ -84,15 +85,15 @@ nat_fn := {g, x} => if (NatR(x)) { NatR(g(x)) } else { true }
 // `Trees` is every tree there is, smallest first. The honest check searches it for
 // a challenge the witness fails, up to a budget.
 
-by_search := honest(Trees.as_items)
-test by_search(nat_fn, {n} => pair(n, n), 60) = refuted(1)
+by_search := Claim.honest(Stream.as_items(Trees))
+test by_search(nat_fn, {n} => pair(n, n), 60) = Verdict.refuted(1)
 
 // A failure is final, but running out of budget proves nothing. Open only means
 // "no failure so far". This program is wrong on 3, the 65th tree:
 
 sneaky := {n} => if (n == 3) { t(t) } else { n }
 test by_search(nat_fn, sneaky, 64) = "Open"
-test by_search(nat_fn, sneaky, 65) = refuted(3)
+test by_search(nat_fn, sneaky, 65) = Verdict.refuted(3)
 test by_search(nat_fn, succ, 150) = "Open"
 ```
 
@@ -104,7 +105,7 @@ test by_search(nat_fn, succ, 150) = "Open"
 // of challenges can, when every tree is covered by something on the list:
 
 bool_fn := {v, x} => if (Bool(x)) { Bool(v(x)) } else { true }
-test over(bool_fn, not, [true, false]) = "Proved"
+test Claim.over(bool_fn, not, [true, false]) = "Proved"
 
 // The cover is a lens: it carries witnesses forward and challenges back. Its
 // promise is that a witness passing the pulled-back challenge passes the original.
@@ -114,8 +115,8 @@ test over(bool_fn, not, [true, false]) = "Proved"
 half_bad := {x} => if (x) { true } else { pair(x, x) }
 bool_cover := lens({w} => w, {_w, x} => if (Bool(x)) { x } else { true })
 bad_cover := lens({w} => w, {_w, _x} => true)
-test by_search(lens_holds(bool_fn, bool_fn, bool_cover), half_bad, 60) = "Open"
-test by_search(lens_holds(bool_fn, bool_fn, bad_cover), half_bad, 60) = refuted(false)
+test by_search(Lens.holds(bool_fn, bool_fn, bool_cover), half_bad, 60) = "Open"
+test by_search(Lens.holds(bool_fn, bool_fn, bad_cover), half_bad, 60) = Verdict.refuted(false)
 ```
 
 ### Different programs, proved the same
@@ -126,7 +127,7 @@ test by_search(lens_holds(bool_fn, bool_fn, bad_cover), half_bad, 60) = refuted(
 // thing. Comparing trees is instant, and too strict. These are different programs:
 
 dbl_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n))) }
-test tree_eq(dbl_step, dbl_add) = false
+test (dbl_step == dbl_add) = false
 
 // Two cases cover every number, zero and one more than some number, and each
 // program's recursive call on the smaller number is named by one token. Both cases
@@ -137,7 +138,7 @@ test eq_by_induction(dbl_step, dbl_add) = "Proved"
 // A wrong step disagrees on a case, and the checker returns a number to run:
 
 wrong_step := {d2, n} => if (is_zero(n)) { zero } else { succ(d2(nat_pred(n))) }
-test eq_by_induction(dbl_step, wrong_step) = refuted(1)
+test eq_by_induction(dbl_step, wrong_step) = Verdict.refuted(1)
 
 // Whether this reaches the rewrites that matter is the project's biggest open
 // question (FOUNDATIONS.md, Q1). Map fusion and strength reduction are not yet
@@ -151,13 +152,14 @@ The TypeScript and Rust hosts only accelerate these in-language definitions and 
 
 Working today:
 
-- The full pipeline: parser, elaborator, and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
-- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a `(check, assume)` pair and assumptions are composable `Eval -> Eval` layers on a 7-field `Kit` with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialPi` with Scott induction), quotients, cross-module certificates, full stdlib checking (`lib/kernel/std_*.disp`), and verified `.opt.disp` rewrite guards (`lib/kernel/verified_opt*.disp`).
+- The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
+- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions are composable `Eval -> Eval` layers on a 17-field `Kit` with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`), extensible `meta.ext` state for substructural/effect/sensitivity/cost types (`lib/kernel/resources.disp`), stream-backed refutation (`lib/kernel/stream_refute.disp`), self-checking via `raw { ... }` (`lib/kernel/tests/bootstrap.test.disp`, `selfcheck.test.disp`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/kernel/tests/verified_opt*.disp`).
+- Machine-checked soundness proofs in Lean 4, Rocq 9, and Disp (`proofs/`).
 - Earlier kernels and prototypes, retired under `archive/`: `archive/live-kernel/` (the earlier two-op trusted core, still exercised by driver tests and website examples), `archive/provenance-kernel/` (the intermediate provenance-ledger kernel), and `archive/type-system-goals/` (the five prototypes leading up to `lib/kernel/`).
-- Rust evaluator backends (`evaluators/`): `rust-eager`, the fast checker backend, about twice as fast as the TypeScript oracle on the full suite; and `rust-ic-net` M0-M2, the materialized interaction net, sequential, with parallel reduction under cargo tests. Beside them, `rust-ic-strands` runs the net on a lattice where wires are physical (CPU, GPU, a browser player, a chip design), on the rules in `tree-net`.
-- Verified rewrites in the promoted kernel (`lib/kernel/verified_opt.disp` + `lib/kernel/verified_opt.opt.disp` via `fn_equiv_guard`), plus an earlier archived slice (map fusion among them) at `archive/live-kernel/tests/opt_q1_*.test.disp`.
+- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native`, the fast hash-consed checker backend; and `rust-ic-net` M0-M2, the materialized interaction net, sequential, with parallel reduction under cargo tests. Beside them, `rust-ic-strands` runs the net on a lattice where wires are physical (CPU, GPU, a browser player, a chip design), on the rules in `tree-net`.
+- Verified rewrites in the promoted kernel (`lib/nat.opt.disp`, `lib/list.opt.disp`, and `lib/kernel/tests/verified_opt*.disp` via `fn_equiv_guard`), plus an earlier archived slice (map fusion among them) at `archive/live-kernel/tests/opt_q1_*.test.disp`.
 
-Designed but not built: the optimizer itself ([`research/OPTIMIZER.typ`](research/OPTIMIZER.typ)), extensible `meta` state for linearity/effects/cost, cubical/HoTT path types, stratified universes ([`FINAL_TYPE_SYSTEM_NEXT_STEPS.md`](FINAL_TYPE_SYSTEM_NEXT_STEPS.md)), and the neural proposer. The open research risks, most sharply whether a decidable fragment of behavioral equivalence is rich enough to license the rewrites an optimizer needs, are catalogued as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
+Designed but not built: the optimizer itself ([`research/OPTIMIZER.typ`](research/OPTIMIZER.typ)), cubical/HoTT path types, and the neural proposer. The open research risks, most sharply whether a decidable fragment of behavioral equivalence is rich enough to license the rewrites an optimizer needs, are catalogued as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
 
 ## Getting Started 🤖
 
@@ -165,9 +167,9 @@ Requires Node.js. The Rust backends are optional; the test suite runs without a 
 
 ```shell
 npm install
-npm test                                  # host + object-language suites (vitest)
-npm run disp -- lib/kernel/kernel.test.disp   # run a single .disp file
-npm run disp -- --evaluator=rust-eager lib/kernel/kernel.test.disp   # pick a backend (if built)
+npm test                                               # host + object-language suites (vitest)
+npm run disp -- lib/kernel/tests/kernel.test.disp      # run a single .disp file
+npm run disp -- --evaluator=rust-eager lib/kernel/tests/kernel.test.disp   # pick a backend (if built)
 ```
 
 A `.disp` file is a sequence of definitions and `test` declarations. Running a file elaborates it and reports test results; a test passes when both sides reduce to the identical tree.
@@ -176,9 +178,9 @@ Suggested reading order:
 
 1. [`FOUNDATIONS.md`](FOUNDATIONS.md): what disp is attempting, the lineage of every design piece, and the risk assessment. Written for a general reader.
 2. [`GOALS.md`](GOALS.md): the original goal statement.
-3. `lib/kernel/kernel.test.disp`, `lib/kernel/pts.test.disp`, and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
-4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the evaluator-map type-system specification (with remaining milestones in [`FINAL_TYPE_SYSTEM_NEXT_STEPS.md`](FINAL_TYPE_SYSTEM_NEXT_STEPS.md)).
-5. `lib/kernel/`: the type system's source. Reading order: `kernel.disp` (the evaluator-map engine and composable type formers), `surface.disp` (surface `:` vocabulary, `check_module`, and verified rewrite guards), `prelude.disp` (the barrel), and `std_*.disp` (the checked standard library).
+3. `lib/kernel/tests/kernel.test.disp`, `lib/kernel/tests/pts.test.disp`, and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
+4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the evaluator-map type-system specification.
+5. `lib/kernel/`: the type system's source. Reading order: `engine.disp` (layered `Eval`/`Kit` machine and protocol), `formers.disp` (composable type formers and universes), `resources.disp` & `worlds.disp` (substructural/effect/cost formers and type worlds), `kernel.disp` (entrypoints), `surface.disp` (surface `:` vocabulary, `check_module`, and verified rewrite guards), and `prelude.disp` (the barrel).
 
 <a id="documentation"></a>
 
@@ -191,8 +193,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the promoted evaluator-map kernel (`lib/kernel/`): `(check, assume)` types, `Eval -> Eval` layers, totality, and verified rewrites. | 🤖 | 8/10 |
-| [`FINAL_TYPE_SYSTEM_NEXT_STEPS.md`](FINAL_TYPE_SYSTEM_NEXT_STEPS.md) | Open milestones for the promoted kernel (extensible `meta` state, HoTT paths, stratified universes, stream-type soundness). | 🤖 | 8/10 |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the promoted evaluator-map kernel (`lib/kernel/`): `(check, assume)` types, `Eval -> Eval` layers, totality, universes, and verified rewrites. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 7/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | The reduction-backend subsystem: the `Session` ABI, the five backends, the differential-oracle discipline. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
@@ -205,9 +206,11 @@ The kernel is source code written to be read: the type system is a library, so t
 | Source file | What it is | 🧑/🤖? | Quality |
 |---|---|---|---|
 | [`lib/prelude.disp`](lib/prelude.disp) | The raw substrate below the type system: booleans, pairs, triage, wait/fix, tree_eq. | 🤖 | 8/10 |
-| [`lib/kernel/kernel.disp`](lib/kernel/kernel.disp) | The evaluator-map kernel: `Eval`/`Kit`, `(check, assume)` formers, structural/lexicographic totality, Scott induction, and cross-module certificates. | 🤖 | 8/10 |
+| [`lib/kernel/engine.disp`](lib/kernel/engine.disp) | The layered `Eval`/`Kit` machine, `Val` algebra, case derivation, assumption layers, and callable type protocol (`engine/*`). | 🤖 | 8/10 |
+| [`lib/kernel/formers.disp`](lib/kernel/formers.disp) | Composable `(check, assume)` type formers, ADTs, polymorphism, quotients, and stratified universes (`formers/*`). | 🤖 | 8/10 |
+| [`lib/kernel/kernel.disp`](lib/kernel/kernel.disp) | Public entrypoints (`why`, `accepts`, `check_all`, `refute_at`) and kernel barrel. | 🤖 | 8/10 |
 | [`lib/kernel/surface.disp`](lib/kernel/surface.disp) | The surface `:` hook (`Pi`, `check_module`), declaration guard protocol (`default_guard`, `freeze`, `let`, `guard`, `given`), and verified rewrite guards (`rel_guard`, `fn_equiv_guard`). | 🤖 | 8/10 |
-| [`lib/kernel/prelude.disp`](lib/kernel/prelude.disp) | The kernel barrel: opens `prelude.disp`, `list.disp`, `kernel.disp`, and `surface.disp`. | 🤖 | 8/10 |
+| [`lib/kernel/prelude.disp`](lib/kernel/prelude.disp) | The kernel barrel: opens `prelude.disp`, `list.disp`, `enum.disp`, `engine.disp`, `formers.disp`, `resources.disp`, `worlds.disp`, `stream_refute.disp`, `kernel.disp`, and `surface.disp`. | 🤖 | 8/10 |
 | [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: the honest search, the finite check, the lens law, implication between claims, counterexample-guided search. | 🤖 | 7/10 |
 
 Earlier kernels live intact under [`archive/live-kernel/`](archive/live-kernel/) (the two-op trusted core) and [`archive/provenance-kernel/`](archive/provenance-kernel/) (the provenance-ledger kernel).
@@ -221,15 +224,17 @@ src/                        -- the host implementation (TypeScript; an accelerat
   core/tree.ts              --   tree-calculus runtime: hash-consed trees, apply, tree_eq fast-path
   parse.ts                  --   tokenizer / parser (implements SYNTAX.typ)
   compile.ts, elab/         --   elaborator: surface AST -> trees (bracket abstraction, sugar, driver)
+  lint/                     --   Disp linter (`npm run lint`)
   eval/                     --   Session ABI + backend registry (eager / naive / rust / lambada)
   run.ts                    --   file runner / CLI
 
-lib/                        -- the language, written in itself
-  prelude.disp              --   the raw substrate: booleans, pairs, wait/fix, triage, tree_eq
-  core/                     --   core data structures: lists, resumable machine, streams, verdicts, claims, trees, growth
-  kernel/                   --   the promoted evaluator-map kernel (`engine.disp`, `formers.disp`, `resources.disp`, `stream_refute.disp`, `kernel.disp`, `surface.disp`, `prelude.disp`), checked stdlib (`std_*.disp`), verified rewrites (`verified_opt*.disp`), and test suites
+lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
+  prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
+  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `traits/`, `worlds/`, `*.opt.disp`)
+  kernel/                   --   the promoted evaluator-map kernel (`engine/`, `formers/`, `resources.disp`, `worlds.disp`, `stream_refute.disp`, `kernel.disp`, `surface.disp`, `prelude.disp`) and kernel test suites (`tests/`)
   tests/                    --   substrate-level tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
+proofs/                     -- machine-checked soundness proofs (Lean 4, Rocq 9, Disp)
 evaluators/                 -- alternative reduction backends (Rust: rust-eager, rust-ic-net; lambada peers), and the strand lattice (rust-ic-strands, on tree-net)
 test/                       -- vitest harness + host unit tests
 bench/                      -- evaluator benchmarks
