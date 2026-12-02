@@ -1,0 +1,500 @@
+//! The native N-API Session backend: `#[napi]` class `WasmSession`, rust-eager's
+//! `EagerSession` ABI method for method (so the host drives it like any Session), plus
+//! `recognizeWasmExec` and the measurement hooks the flywheel reads: `wasmEmitBytes` (a `.wasm`
+//! module for V8/browsers), `wasmMeasure` (graded vs Cranelift, with timings), `wasmRunJit`
+//! and `wasmJitRunTrees` (native runs without fuel or grade), `wasmMeasureTree` (the same over
+//! tree handles, for `WTFunc`s), and `registerWasmMorphism` (wasm/morphism.rs).
+//!
+//! One class instance owns one `Arena`; napi's finalizer drops it. Handles are `u32`; the
+//! eager-apply exhaustion sentinel is `u32::MAX`, a certain loop `u32::MAX - 1`. 64-bit words
+//! cross as decimal strings, which never lose precision past 2^53.
+
+use crate::arena::{Arena, Halt, Node, SaveOutcome, LEAF_ID};
+use crate::wasm::{egraph, Measure, TreeMeasure};
+use napi::bindgen_prelude::Buffer;
+use napi_derive::napi;
+
+/// `wasmMeasure`'s report. Words are decimal strings; times are mean ns per run.
+#[napi(object)]
+pub struct WasmMeasureResult {
+    /// Graded status (`"Done"`, `"Fuel"`, `"DivZero"`, `"OOB"`, `"Trap"`, `"Underflow"`, `"BadLocal"`).
+    pub status: String,
+    pub value: String,
+    pub ops: f64,
+    pub misses: f64,
+    pub mem_out: Vec<String>,
+    pub grade_ns: f64,
+    /// Native timing, absent when the JIT did not run (see `jit_error`).
+    pub jit_ns: Option<f64>,
+    pub jit_status: Option<String>,
+    /// The native run matched the graded one (status, value, memory).
+    pub agree: Option<bool>,
+    pub jit_error: Option<String>,
+    pub wasm_bytes_len: Option<u32>,
+}
+
+/// `wasmMeasureTree`'s report: values are tree handles; times are mean ns per run.
+#[napi(object)]
+pub struct WasmTreeMeasureResult {
+    pub status: String,
+    pub value_handle: u32,
+    pub mem_handles: Vec<u32>,
+    pub ops: f64,
+    pub misses: f64,
+    pub grade_ns: f64,
+    pub jit_ns: Option<f64>,
+    pub jit_status: Option<String>,
+    pub jit_value_handle: Option<u32>,
+    pub agree: Option<bool>,
+    pub jit_error: Option<String>,
+}
+
+impl From<TreeMeasure> for WasmTreeMeasureResult {
+    fn from(m: TreeMeasure) -> Self {
+        let (jit_ns, jit_status, jit_value_handle, agree, jit_error) = match &m.jit {
+            Ok(j) => (Some(j.ns), Some(j.status.name().to_string()), Some(j.value), Some(j.agree), None),
+            Err(e) => (None, None, None, None, Some(e.clone())),
+        };
+        WasmTreeMeasureResult {
+            status: m.status.name().to_string(),
+            value_handle: m.value,
+            mem_handles: m.mem,
+            ops: m.ops as f64,
+            misses: m.misses as f64,
+            grade_ns: m.grade_ns,
+            jit_ns,
+            jit_status,
+            jit_value_handle,
+            agree,
+            jit_error,
+        }
+    }
+}
+
+/// `wasmRunJit`'s result.
+#[napi(object)]
+pub struct WasmRunResult {
+    pub status: String,
+    pub value: String,
+    pub mem_out: Vec<String>,
+}
+
+/// One dynamic rewrite rule passed into `wasmEgraphOptimize` (from `rules.json`).
+#[napi(object)]
+pub struct WasmEgraphRule {
+    pub name: String,
+    pub lhs: String,
+    pub rhs: String,
+    pub certified: bool,
+}
+
+/// Options for `wasmEgraphOptimize`. All fields optional; defaults match `EgraphOpts::default()`.
+#[napi(object)]
+pub struct WasmEgraphOpts {
+    pub certified_only: Option<bool>,
+    pub iter_limit: Option<u32>,
+    pub node_limit: Option<u32>,
+    pub extra_rules: Option<Vec<WasmEgraphRule>>,
+    pub op_weight: Option<u32>,
+    pub mul_weight: Option<u32>,
+    pub div_weight: Option<u32>,
+    pub if_weight: Option<u32>,
+    pub tree_alloc_weight: Option<u32>,
+    pub tree_eq_weight: Option<u32>,
+}
+
+/// Report returned by `wasmEgraphOptimize`.
+#[napi(object)]
+pub struct WasmEgraphResult {
+    pub prog_handle: u32,
+    pub changed: bool,
+    pub ops_before: u32,
+    pub ops_after: u32,
+    pub eclasses: u32,
+    pub enodes: u32,
+    pub iterations: u32,
+    pub saturated: bool,
+    pub explanations: Vec<String>,
+    pub rules_used: Vec<String>,
+    pub skipped_rules: Vec<String>,
+}
+
+fn words(v: &[String]) -> napi::Result<Vec<u64>> {
+    v.iter().map(|s| s.trim().parse::<u64>().map_err(|e| napi::Error::from_reason(format!("bad u64 {s:?}: {e}")))).collect()
+}
+
+fn strings(v: &[u64]) -> Vec<String> {
+    v.iter().map(u64::to_string).collect()
+}
+
+impl From<Measure> for WasmMeasureResult {
+    fn from(m: Measure) -> Self {
+        let g = &m.graded;
+        let (jit_ns, jit_status, agree, jit_error) = match &m.jit {
+            Ok(j) => (Some(j.ns), Some(j.status.name().to_string()), Some(j.agree), None),
+            Err(e) => (None, None, None, Some(e.clone())),
+        };
+        WasmMeasureResult {
+            status: g.status.name().to_string(),
+            value: g.value.to_string(),
+            ops: g.ops as f64,
+            misses: g.misses as f64,
+            mem_out: strings(&g.mem),
+            grade_ns: m.grade_ns,
+            jit_ns,
+            jit_status,
+            agree,
+            jit_error,
+            wasm_bytes_len: m.wasm_bytes_len.map(|n| n as u32),
+        }
+    }
+}
+
+/// One session = one owned hash-consed arena.
+#[napi]
+pub struct WasmSession {
+    arena: Arena,
+}
+
+#[napi]
+impl WasmSession {
+    #[napi(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        WasmSession { arena: Arena::new() }
+    }
+
+    // ── term algebra (Session.leaf / stem / fork) ──
+    #[napi]
+    pub fn leaf(&self) -> u32 {
+        LEAF_ID
+    }
+    #[napi]
+    pub fn stem(&mut self, child: u32) -> u32 {
+        self.arena.stem(child)
+    }
+    #[napi]
+    pub fn fork(&mut self, left: u32, right: u32) -> u32 {
+        self.arena.fork(left, right)
+    }
+
+    // ── computation (Session.apply) ──
+    /// EAGER apply — fully normalize `apply(f, x)`. Returns `u32::MAX` (JS 4294967295) on
+    /// budget exhaustion (the host treats it as the sentinel, like the wasm `-1`) and
+    /// `u32::MAX - 1` when an application re-entered itself (a certain loop).
+    #[napi]
+    pub fn apply(&mut self, f: u32, x: u32, budget: u32) -> u32 {
+        let mut b = budget as i64;
+        match self.arena.reduce(f, x, &mut b) {
+            Ok(h) => h,
+            Err(Halt::Budget) => u32::MAX,
+            Err(Halt::Loop) => u32::MAX - 1,
+        }
+    }
+    /// M1 lazy apply: build `Susp(f, x)` in O(1), forced on demand by the next observation.
+    #[napi]
+    pub fn apply_lazy(&mut self, f: u32, x: u32) -> u32 {
+        self.arena.susp(f, x)
+    }
+    /// Register the `tree_eq` definition's handle (Session.recognizeNative) for the O(1)
+    /// hash-cons fast-path.
+    #[napi]
+    pub fn recognize_tree_eq(&mut self, handle: u32) {
+        self.arena.tree_eq_id = handle;
+    }
+    /// Register `m_advance`'s handle (lib/machine.disp) for the native stepper (machine.rs).
+    #[napi]
+    pub fn recognize_machine(&mut self, handle: u32) {
+        self.arena.recognize_machine(handle);
+    }
+    /// Register `wasm_exec`'s handle (lib/wasm/eval.disp) for the graded interpreter.
+    #[napi]
+    pub fn recognize_wasm_exec(&mut self, handle: u32) {
+        self.arena.recognize_wasm_exec(handle);
+    }
+
+    // ── Wasm-0/1 measurement (the flywheel's scorer; see FLYWHEEL_DESIGN.md) ──
+    /// The `.wasm` module for the `WFunc` at `prog` (`null`: not a WFunc, or its stack
+    /// heights are not static).
+    #[napi]
+    pub fn wasm_emit_bytes(&mut self, prog: u32) -> Option<Buffer> {
+        self.arena.wasm_emit(prog).ok().map(Buffer::from)
+    }
+    /// Run the `WFunc` at `prog` `reps` times graded and natively, checking they agree.
+    /// `null` when `prog` is not a WFunc.
+    #[napi]
+    pub fn wasm_measure(&mut self, prog: u32, args: Vec<String>, mem_init: Vec<String>, fuel: String, reps: u32) -> napi::Result<Option<WasmMeasureResult>> {
+        let (args, mem) = (words(&args)?, words(&mem_init)?);
+        let fuel = words(&[fuel])?[0];
+        Ok(self.arena.wasm_measure(prog, &args, &mem, fuel, reps).map(Into::into))
+    }
+    /// Run the `WFunc` at `prog` natively: no fuel (it may not terminate) and no grade.
+    #[napi]
+    pub fn wasm_run_jit(&mut self, prog: u32, args: Vec<String>, mem_init: Vec<String>) -> napi::Result<Option<WasmRunResult>> {
+        let (args, mem) = (words(&args)?, words(&mem_init)?);
+        Ok(self.arena.wasm_run_jit(prog, &args, &mem).ok().map(|(s, v, m)| WasmRunResult {
+            status: s.name().to_string(),
+            value: v.to_string(),
+            mem_out: strings(&m),
+        }))
+    }
+    /// `wasmRunJit` over trees: `args` and `mem` are U64 lists; the result is
+    /// `pair(status, pair(result, mem_out))`. `null` on a malformed argument.
+    #[napi]
+    pub fn wasm_jit_run_trees(&mut self, prog: u32, args_list: u32, mem_list: u32) -> Option<u32> {
+        self.arena.wasm_jit_run_trees(prog, args_list, mem_list)
+    }
+    /// Run any program at `prog` graded (over this arena) and natively, on tree handles: a
+    /// `WTFunc`'s raw trees, a `WFunc`'s U64 trees. `null`: not a program, a handle that is not
+    /// live, or a `WFunc` argument that is no U64.
+    #[napi]
+    pub fn wasm_measure_tree(&mut self, prog: u32, args: Vec<u32>, mem: Vec<u32>, fuel: String, reps: u32) -> napi::Result<Option<WasmTreeMeasureResult>> {
+        let fuel = words(&[fuel])?[0];
+        let n = self.arena.node_count();
+        if args.iter().chain(&mem).any(|&h| h == 0 || h >= n) {
+            return Ok(None);
+        }
+        Ok(self.arena.wasm_measure_tree(prog, &args, &mem, fuel, reps).map(Into::into))
+    }
+    /// Answer `spec`'s saturated applications with the program at `prog` (a `WFunc`/`WTFunc`
+    /// of `arity` 1..=4), leaving `spec`'s tree untouched. `false`: not such a program.
+    #[napi]
+    pub fn register_wasm_morphism(&mut self, spec: u32, prog: u32, arity: u32) -> bool {
+        self.arena.register_wasm_morphism(spec, prog, arity)
+    }
+    #[napi]
+    pub fn clear_wasm_morphisms(&mut self) {
+        self.arena.clear_wasm_morphisms();
+    }
+    /// Optimize the `WFunc`/`WTFunc` at `prog` via `egg 0.11` equality saturation + peepholes.
+    #[napi]
+    pub fn wasm_egraph_optimize(&mut self, prog: u32, opts: Option<WasmEgraphOpts>) -> Option<WasmEgraphResult> {
+        let mut o = egraph::EgraphOpts::default();
+        if let Some(in_o) = opts {
+            if let Some(c) = in_o.certified_only { o.certified_only = c; }
+            if let Some(n) = in_o.iter_limit { o.iter_limit = n as usize; }
+            if let Some(n) = in_o.node_limit { o.node_limit = n as usize; }
+            if let Some(rs) = in_o.extra_rules {
+                o.extra_rules = rs
+                    .into_iter()
+                    .map(|r| egraph::ExtraRule { name: r.name, lhs: r.lhs, rhs: r.rhs, certified: r.certified })
+                    .collect();
+            }
+            if let Some(w) = in_o.op_weight { o.weights.op = w as usize; }
+            if let Some(w) = in_o.mul_weight { o.weights.mul = w as usize; }
+            if let Some(w) = in_o.div_weight { o.weights.div = w as usize; }
+            if let Some(w) = in_o.if_weight { o.weights.if_op = w as usize; }
+            if let Some(w) = in_o.tree_alloc_weight { o.weights.tree_alloc = w as usize; }
+            if let Some(w) = in_o.tree_eq_weight { o.weights.tree_eq = w as usize; }
+        }
+        let (handle, r) = self.arena.wasm_egraph_optimize(prog, &o)?;
+        Some(WasmEgraphResult {
+            prog_handle: handle,
+            changed: r.changed,
+            ops_before: r.ops_before as u32,
+            ops_after: r.ops_after as u32,
+            eclasses: r.eclasses as u32,
+            enodes: r.enodes as u32,
+            iterations: r.iterations as u32,
+            saturated: r.saturated,
+            explanations: r.explanations,
+            rules_used: r.rules_used,
+            skipped_rules: r.skipped_rules,
+        })
+    }
+    /// `[wasm_exec answered natively, fell back to the definition, programs cached, morphism
+    /// hits, morphism fallbacks, morphisms registered]`.
+    #[napi]
+    pub fn wasm_counters(&self) -> Vec<f64> {
+        let w = &self.arena.wasm;
+        let m = &self.arena.morphisms;
+        vec![w.execs as f64, w.fallbacks as f64, w.cached_programs() as f64, m.hits as f64, m.fallbacks as f64, m.len() as f64]
+    }
+
+    // ── cost centres (run.ts --stats-defs; see profile.rs) ──
+    /// Label a definition's handle as centre `centre` (≥ 1) taking `arity` arguments.
+    #[napi]
+    pub fn profile_label(&mut self, handle: u32, centre: u32, arity: u32) {
+        self.arena.profile_label(handle, centre, arity);
+    }
+    /// `[inclusive, self, memo hits, memo misses]` per centre, flattened; centre 0 is the
+    /// steps under no label. Empty when nothing was labelled.
+    #[napi]
+    pub fn profile_report(&mut self) -> Vec<f64> {
+        let now = self.arena.interactions;
+        self.arena.profile.as_mut().map_or_else(Vec::new, |p| p.report(now))
+    }
+
+    // ── memory knobs ──
+    /// Size the eager apply memo's cache to about `n` slots (0 = default; see memo.rs).
+    #[napi]
+    pub fn set_memo_limit(&mut self, n: u32) {
+        self.arena.memo.set_limit(n as usize);
+    }
+    /// Keep each memo entry's cold cost and parent, which `save_snapshot` needs. Call it
+    /// before reducing anything; without it the memo stores results only.
+    #[napi]
+    pub fn record_costs(&mut self) {
+        self.arena.memo.record_costs();
+    }
+    /// Drop the re-derivable caches (apply memo + susp WHNF memo); live trees untouched.
+    #[napi]
+    pub fn clear_caches(&mut self) {
+        let node_hw = self.arena.node_count();
+        self.arena.memo.clear(node_hw);
+        self.arena.forced.clear();
+        self.arena.forced.shrink_to_fit();
+    }
+
+    // ── persistent reduction cache (Session.loadSnapshot / saveSnapshot) ──
+    /// Adopt a snapshot file as the frozen base tier (pristine sessions only; `stamp`
+    /// mismatch — a different evaluator build — is a clean refusal). 1 = loaded.
+    #[napi]
+    pub fn load_snapshot(&mut self, path: String, stamp: String) -> bool {
+        self.arena.load_snapshot(&path, stamp.as_bytes()).is_ok()
+    }
+    /// Persist the arena + memo (frozen ∪ live), compacted, keeping entries costing
+    /// ≥ `min_cost` fork-dispatches. 1 = saved, 0 = skipped (nothing durable added
+    /// — the converged fixed point), -1 = error.
+    #[napi]
+    pub fn save_snapshot(&mut self, path: String, stamp: String, min_cost: u32) -> i32 {
+        match self.arena.save_snapshot(&path, stamp.as_bytes(), min_cost) {
+            Ok(SaveOutcome::Saved(..)) => 1,
+            Ok(SaveOutcome::Unchanged) => 0,
+            Err(_) => -1,
+        }
+    }
+    /// Frozen-memo hits this session (the snapshot's realized value; f64 for JS).
+    #[napi]
+    pub fn frozen_hits(&self) -> f64 {
+        self.arena.frozen_hits as f64
+    }
+    /// Distinct frozen facts hit this session (telemetry).
+    #[napi]
+    pub fn first_hits(&self) -> f64 {
+        self.arena.first_hits as f64
+    }
+    /// INCLUSIVE cold add-on: every hit fact's cost summed (double-counts nested facts).
+    /// Kept for telemetry; `predicted_cold_add` is the exact figure.
+    #[napi]
+    pub fn hit_cost(&self) -> f64 {
+        self.arena.hit_cost as f64
+    }
+    /// EXACT cold add-on: `interactions() + predicted_cold_add()` is what this warm run
+    /// would have cost with no snapshot (maximal-hit accounting; see arena.rs).
+    #[napi]
+    pub fn predicted_cold_add(&self) -> f64 {
+        self.arena.predicted_cold_add() as f64
+    }
+
+    // ── interchange (Session.loadTernary / dumpTernary) — native strings, no ptr/len
+    //    marshalling: napi copies the JS string in and the result String out directly. ──
+    #[napi]
+    pub fn load_ternary(&mut self, s: String) -> u32 {
+        let mut i = 0usize;
+        self.arena.parse(s.as_bytes(), &mut i)
+    }
+    /// Force full NF, serialize to ternary. `null` (None) on budget exhaustion.
+    #[napi]
+    pub fn dump_ternary(&mut self, h: u32, budget: u32) -> Option<String> {
+        let mut b = budget as i64;
+        let mut out: Vec<u8> = Vec::new();
+        if self.arena.dump_emit(h, &mut out, &mut b).is_err() {
+            return None;
+        }
+        // ternary output is ASCII '0'/'1'/'2' — always valid UTF-8.
+        Some(String::from_utf8(out).unwrap_or_default())
+    }
+
+    // ── observations ──
+    /// WHNF classify: `0`=leaf `1`=stem `2`=fork; `-1` on exhaustion (or a stuck susp).
+    #[napi]
+    pub fn classify(&mut self, h: u32, budget: u32) -> i32 {
+        let mut b = budget as i64;
+        match self.arena.whnf(h, &mut b) {
+            Ok(w) => match self.arena.node(w) {
+                Node::Leaf => 0,
+                Node::Stem(_) => 1,
+                Node::Fork(..) => 2,
+                Node::Susp(..) => -1,
+            },
+            Err(_) => -1,
+        }
+    }
+    /// Left child of a WHNF node (stem child / fork left); assumes a preceding `classify`.
+    #[napi]
+    pub fn child0(&mut self, h: u32) -> u32 {
+        match self.whnf_node(h) {
+            Node::Stem(c) => c,
+            Node::Fork(l, _) => l,
+            _ => LEAF_ID,
+        }
+    }
+    /// Right child of a WHNF fork (else leaf).
+    #[napi]
+    pub fn child1(&mut self, h: u32) -> u32 {
+        match self.whnf_node(h) {
+            Node::Fork(_, r) => r,
+            _ => LEAF_ID,
+        }
+    }
+    /// NF equality: `0`=false `1`=true `2`=budget exhausted (host checks `> 1`).
+    #[napi]
+    pub fn equal(&mut self, a: u32, b: u32, budget: u32) -> u32 {
+        let mut bud = budget as i64;
+        match self.arena.equal(a, b, &mut bud) {
+            Ok(true) => 1,
+            Ok(false) => 0,
+            Err(_) => 2,
+        }
+    }
+    /// Total interactions this session (the backend budget unit). `f64` ⇒ a plain JS number.
+    #[napi]
+    pub fn interactions(&self) -> f64 {
+        self.arena.interactions as f64
+    }
+    /// `--stats` counters, in order: calls, maxStack, leaf, stem, K, S, triage leaf/stem/fork,
+    /// treeEq, memo hits, memo misses, memo writes, live memo entries.
+    #[napi]
+    pub fn counters(&self) -> Vec<f64> {
+        let c = &self.arena.counters;
+        [c.calls, c.max_stack, c.leaf, c.stem, c.k, c.s, c.triage_leaf, c.triage_stem, c.triage_fork,
+         c.tree_eq, c.memo_hits, c.memo_misses, c.memo_writes, self.arena.memo.len() as u64]
+            .iter()
+            .map(|&n| n as f64)
+            .collect()
+    }
+    /// Live node high-water (for observing reclamation / memory pressure).
+    #[napi]
+    pub fn node_count(&self) -> u32 {
+        self.arena.node_count()
+    }
+    /// Reusable holes freed by `endScope` (live nodes = nodeCount − freeCount).
+    #[napi]
+    pub fn free_count(&self) -> u32 {
+        self.arena.free_count()
+    }
+
+    // ── scoped reclamation (Session.beginScope / endScope) ──
+    /// Mark a reclamation point: nodes allocated after this are reclaimable by the matching
+    /// `endScope` unless reachable from its `keep` set.
+    #[napi]
+    pub fn begin_scope(&mut self) {
+        self.arena.begin_scope();
+    }
+    /// Close the innermost scope: free every node allocated in it that is NOT reachable from
+    /// `keep` (the handles to preserve). Survivors keep their ids; freed slots are reused.
+    #[napi]
+    pub fn end_scope(&mut self, keep: Vec<u32>) {
+        self.arena.end_scope(&keep);
+    }
+}
+
+impl WasmSession {
+    /// WHNF `h`, then read its node (the host calls `classify` first, so usually a cache hit).
+    fn whnf_node(&mut self, h: u32) -> Node {
+        let mut b = i64::MAX;
+        let w = self.arena.whnf(h, &mut b).unwrap_or(LEAF_ID);
+        self.arena.node(w)
+    }
+}
