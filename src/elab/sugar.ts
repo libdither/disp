@@ -70,6 +70,8 @@ export function exprMentions(e: Expr, name: string): boolean {
       return exprMentions(e.cond, name) ||
         (e.matcher != null && exprMentions(e.matcher, name)) ||
         e.arms.some(a => !a.binders.includes(name) && exprMentions(a.body, name))
+    case "path":
+      return exprMentions(e.lhs, name) || exprMentions(e.rhs, name) || (e.type != null && exprMentions(e.type, name))
   }
 }
 
@@ -149,6 +151,29 @@ function peelBinderParams(e: Expr): Param[] {
   return out
 }
 
+function peelTypeBinderParams(e: Expr): Param[] {
+  const out: Param[] = []
+  let cur = e
+  while (true) {
+    if (
+      cur.tag === "app"
+      && cur.f.tag === "var"
+      && (cur.f.name === "Implicit" || cur.f.name === sugarVarName("Implicit"))
+      && cur.x.tag === "binder" && cur.x.fat
+    ) {
+      cur = cur.x.body
+      continue
+    }
+    if (cur.tag === "binder" && !cur.fat) {
+      out.push(...cur.params)
+      cur = cur.body
+      continue
+    }
+    break
+  }
+  return out
+}
+
 /// Leading binder parameters of `e` (a value lambda or a Pi-binder annotation).
 export function binderArity(e: Expr): number { return peelBinderParams(e).length }
 
@@ -162,7 +187,7 @@ export function binderArity(e: Expr): number { return peelBinderParams(e).length
 export function extractSignature(valueExpr: Expr, typeExpr: Expr | null | undefined): SigParam[] | undefined {
   const vparams = peelBinderParams(valueExpr)
   if (vparams.length === 0) return undefined
-  const tparams = typeExpr ? peelBinderParams(typeExpr) : []
+  const tparams = typeExpr ? peelTypeBinderParams(typeExpr) : []
   const sig: SigParam[] = []
   for (let i = 0; i < vparams.length; i++) {
     const vp = vparams[i]
@@ -218,6 +243,13 @@ function substExpr(e: Expr, map: Map<string, Expr>): Expr {
       return { tag: "match", cond: substExpr(e.cond, map),
         matcher: e.matcher ? substExpr(e.matcher, map) : e.matcher,
         arms: e.arms.map(a => ({ pat: a.pat, binders: a.binders, body: substExpr(a.body, without(a.binders)) })) }
+    case "path":
+      return {
+        tag: "path",
+        lhs: substExpr(e.lhs, map),
+        rhs: substExpr(e.rhs, map),
+        ...(e.type ? { type: substExpr(e.type, map) } : {}),
+      }
   }
 }
 
@@ -302,6 +334,6 @@ export function binderToPi(e: Expr): Expr {
   const rest: Expr = e.params.length > 1
     ? { tag: "binder", params: e.params.slice(1), body: e.body }
     : e.body
-  const cod: Expr = { tag: "binder", fat: true, params: [{ name: p.name, type: null }], body: binderToPi(rest) }
+  const cod: Expr = { tag: "binder", fat: true, params: [{ name: p.name, type: null, doc: p.type }], body: binderToPi(rest) }
   return copySpan(e, { tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Pi") }, x: dom }, x: cod })
 }

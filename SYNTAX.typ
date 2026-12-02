@@ -67,7 +67,7 @@ let x := t   // trailing comments work too
   [Identifier],  [`[A-Za-z_][A-Za-z0-9_']*`, excluding keywords and the bare leaf `t`], [`foo_bar`, `x'`, `_priv`],
   [Leaf],        [`t` (not followed by an identifier char) or `△`],       [`t`, `△`],
   [String],      [`"..."` (no escape sequences). A `use` argument, or a term: a string literal is the `List` of its codepoint `Nat`s (so `"A"` ≡ `[65]`), giving a deterministic, distinct tree per spelling — used as record/coproduct field-name tags.], [`"lib/foo.disp"`, `"respond"`],
-  [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `==`  `!=`  `&&`  `||`  `:`  `::`  `:=`  `:=>`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{x : A} -> B`],
+  [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `==`  `!=`  `&&`  `||`  `*`  `+`  `<->`  `:`  `::`  `:=`  `:=>`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{A, B : Type} -> A * B <-> B * A`],
 )
 
 A `t` adjacent to identifier characters is lexed as part of the identifier
@@ -182,23 +182,32 @@ givenEntry ::= IDENT \":\" lineExpr (\":=\" lineExpr)?",
 
 #rule(
   "expr",
-  "expr     ::= binder | app (ARROW expr)?",
-  "{x : A} -> B
-A -> B
-f(x)",
-  note: [An `app` followed by `ARROW` is sugar for a single-param `binder` with an anonymous param: `A -> B` parses to `Binder([{name: null, type: A}], B)`.],
+  "expr     ::= binder | implicit | pathExpr (ARROW expr)?
+pathExpr ::= orExpr ((\"<->\" | \"<->[\" expr \"]\") orExpr)?
+orExpr   ::= andExpr (\"||\" orExpr)?
+andExpr  ::= cmpExpr (\"&&\" andExpr)?
+cmpExpr  ::= sumExpr ((\"==\" | \"!=\") sumExpr)?
+sumExpr  ::= prodExpr (\"+\" sumExpr)?
+prodExpr ::= app (\"*\" prodExpr)?",
+  "{A, B : Type} -> A * B -> B * A
+[A, B] -> A * (B + C) -> (A * B) + (A * C)
+undistribute(distribute(p)) <-> p
+f <->[Nat -> Nat] g",
+  note: [Infix precedence (tightest to loosest): `*` (`Pair`, right-assoc), `+` (`Either`, right-assoc), `==`/`!=` (non-assoc), `&&` (right-assoc), `||` (right-assoc), `<->`/`<->[T]` (`Path(T, a, b)`, non-assoc, inferring `T` from local/annotated endpoint types unless overridden with glued `<->[T]`), and `ARROW` (`->`/`→`, right-assoc, desugaring to an anonymous `Binder`).],
 )
 
 #rule(
   "binder",
   "binder      ::= \"{\" binderParam (COMMA binderParam)* COMMA? \"}\" (ARROW | FAT) expr
+implicit    ::= \"[\" IDENT (\":\" \"Type\")? (COMMA IDENT (\":\" \"Type\")?)* \"]\" ARROW expr
 binderParam ::= (IDENT | \"_\") (\":\" expr)? (\":=\" expr)?",
   "{x} => x                       // value lambda
-{A : Type, x : A} => x         // multi-param sugar (right-assoc)
+{A, B : Type, x : A} -> B      // grouped thin binder (`A` inherits `: Type`)
+[A, B] -> A -> B -> A          // erased Implicit binder (skipped by `:=>`)
 {x : Nat, t : Nat := 30} => x  // named-arg default on `t`
-{x : Nat} -> Vec(x)             // Pi type: thin arrow, annotated params
+{x : Nat} -> Vec(x)            // Pi type: thin arrow, annotated params
 {_ : Nat} -> B                 // anonymous domain (same as Nat -> B)",
-  note: [The arrow decides the reading. A fat `=>` binder is a *value lambda*. A thin `->` binder is a *Pi type* wherever it appears: it desugars to an application of the library `Pi` former (`{x : A} -> B` compiles to the same tree as `Pi A ({x} => B)`), so every parameter needs its `: T` — a missing annotation is an elaboration error pointing at `=>`. Scopes where no `Pi` former is bound (bootstrap files before the kernel) keep the legacy lambda reading of thin binders. A binder must have at least one param; `{} ARROW body` is a parse error. Multi-param `{p1, ..., pn}` desugars right-associatively to `{p1} => ... => {pn} => body` (same for `->`). Example: `{A : Type, x : A} => x` means `{A : Type} => ({x : A} => x)`, not `({A : Type, x : A}) => x` — each additional param wraps the remainder on the right. A param's optional `:= expr` is a *named-argument default* (see § Calling convention): pure caller-side metadata, dropped from the binder itself (`{y := d} => b` compiles as `{y} => b`). Because `:=` otherwise classifies a brace as a recValue, a brace whose params carry defaults is recognised as a binder by its trailing arrow (`{ y : B := d } => body`).],
+  note: [The arrow decides the reading. A fat `=>` binder is a *value lambda*. A thin `->` binder is a *Pi type* wherever it appears: it desugars to an application of the library `Pi` former (`{x : A} -> B` compiles to the same tree as `Pi A ({x} => B)`), so every parameter needs its `: T` — a missing annotation is an elaboration error pointing at `=>`. In a thin `->` binder, untyped parameters immediately preceding a typed parameter inherit its type (`{A, B, C : Type}` ≡ `{A : Type, B : Type, C : Type}`). Bracket binders `[A, B] -> body` (optionally `[A, B : Type] -> body`) desugar to nested `Implicit({A} => …)` erased `Type` quantifiers; `:=>` skips leading/interleaved `Implicit` wrappers and binds only runtime named parameters. Scopes where no `Pi` former is bound (bootstrap files before the kernel) keep the legacy lambda reading of thin binders. A binder must have at least one param; `{} ARROW body` is a parse error. Multi-param `{p1, ..., pn}` desugars right-associatively to `{p1} => ... => {pn} => body` (same for `->`). A param's optional `:= expr` is a *named-argument default* (see § Calling convention): pure caller-side metadata, dropped from the binder itself (`{y := d} => b` compiles as `{y} => b`). Because `:=` otherwise classifies a brace as a recValue, a brace whose params carry defaults is recognised as a binder by its trailing arrow (`{ y : B := d } => body`).],
 )
 
 #rule(
@@ -219,9 +228,10 @@ f { x := a }                   // omitted args default / partial-apply",
 postfix   ::= \".\" IDENT                     // projection
             | \"[\" expr \"]\"                   // index (glued): xs[1]
             | \"(\" (expr (\",\" expr)*)? \")\"    // call (glued): x.f(a, b)
-simple    ::= \"(\" expr (\":\" expr)? \")\"
+simple    ::= \"(\" expr (\":\" expr | \",\" expr (\",\" expr)* \",\"?)? \")\"
             | match
             | if
+            | implicit
             | braced
             | array
             | coproductType
@@ -231,7 +241,7 @@ simple    ::= \"(\" expr (\":\" expr)? \")\"
             | NUM
             | IDENT
             | \"_\"
-match     ::= \"match\" app (\":\" simple)? \"{\" matchArm (SEMI matchArm)* SEMI? \"}\"
+match     ::= \"match\" app (\":\" simple)? \"{\" matchArm ((\",\" | SEMI) matchArm)* (\",\" | SEMI)? \"}\"
 matchArm  ::= IDENT IDENT* \"=>\" matchExpr   // Ctor + zero or more binders (\"_\" discards)
 matchExpr ::= expr that spans newlines freely but stops before the next arm (\"Ctor binder* =>\")
 if        ::= \"if\" ifHead \"then\" ifBody \"else\" ifBody

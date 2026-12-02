@@ -18,4 +18,6 @@ export { type CoreExpr, type Span, attachSpan, spanOf, copySpan, formatSpan, cor
 export { type Frontend, type FrontendModule, type FrontendEnv, type FrontendResolver, type CoreItem, type CoreGiven } from "./core/frontend.js"
 export { dispFrontend } from "./frontend/disp.js"
 export { sexpFrontend } from "./frontend/sexp.js"
+export { extractSyntaxHeader, makeDispHostedFrontend, type SyntaxHeader } from "./frontend/disp_hosted.js"
+export { decodeCoreModule, lowerCoreTreeExpr, resolveCoreTreeRecord, type CoreTreeExpr } from "./core/ir_codec.js"
 export { coreToTree } from "./elab/cir.js"

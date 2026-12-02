@@ -6,6 +6,7 @@
 // derived from `Foldable` / `Monad` and guarded for `lib/list.opt.disp`.
 // lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
+open use "monad.disp"
 open use "option.disp"
 
 let LT := List(Tree)
@@ -75,12 +76,7 @@ let list_flat_map : Implicit({A} => Implicit({B} => List(A) -> (A -> List(B)) ->
 guard(fn2_equiv_guard(LT, Tree -> LT)) List.flat_map : Implicit({A} => Implicit({B} => List(A) -> (A -> List(B)) -> List(B))) := list_flat_map
 
 // Derived from `Monad` (`map`, `flatten`, `ap`, `traverse`, `sequence`) — guarded for `.opt.disp`
-let ListMonad := use "traits/monad.disp" { M := List, pure := list_pure, flat_map := list_flat_map }
-guard(fn2_equiv_guard(LT, Tree -> Tree)) List.map : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := ListMonad.map
-guard(fn_equiv_guard(List(LT))) List.flatten : Implicit({A} => List(List(A)) -> List(A)) := ListMonad.flatten
-guard(fn2_equiv_guard(List(Tree -> Tree), LT)) List.ap : List(Tree -> Tree) -> LT -> LT := ListMonad.ap
-guard(fn2_equiv_guard(LT, Tree -> LT)) List.traverse : LT -> (Tree -> LT) -> List(LT) := ListMonad.traverse
-guard(fn_equiv_guard(List(LT))) List.sequence : List(LT) -> List(LT) := ListMonad.sequence
+export Monad.derive("List", List, list_pure, list_flat_map)
 
 // Safe Rust-style accessors (returning `Option`) plus total `NonEmpty` projections
 List.head : Implicit({A} => NonEmpty(A) -> A) := head

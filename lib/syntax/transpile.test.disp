@@ -1,0 +1,102 @@
+// End-to-end transpilation & open-axis carving tests for `lib/syntax/{syn,interp,presets}.disp`.
+// Tests ALL 12 default language syntaxes + 1 custom on-the-fly hybrid:
+//   Disp, Haskell, ML (pipe), Rust, JS, Python, Scheme, Clojure, Elixir, Ruby, Postfix, Polish, Hybrid.
+
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "syn.disp"
+open use raw "interp.disp"
+open use raw "presets.disp"
+
+let Ok := syn_ok
+
+// ---- 1. Open coordinate axis inspection (`open_ops`)
+test open_ops(core_grammar) = ["Root", "Lam", "Let", "If", "Bin", "App"]
+test open_ops(ml_family)    = ["Lam", "App"]
+test open_ops(sexp_base)    = ["Lam", "Let"]
+test open_ops(disp_syn)     = []
+test open_ops(haskell_syn)  = []
+test open_ops(python_syn)   = []
+test open_ops(postfix_syn)  = []
+test open_ops(polish_syn)   = []
+
+// ---- 2. Direct cross-language transpilation assertions (exact output strings!)
+// Program A: lambda + let + if + precedence + function call
+let prog_haskell := "\ x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)"
+
+test transpile(haskell_syn, disp_syn, prog_haskell) =
+	Ok("{ x } => { let y := x + 1; if (y == 0) { 1 } else { inc (y * 2) } }")
+
+test transpile(haskell_syn, rust_syn, prog_haskell) =
+	Ok("| x | { let y = x + 1; if y == 0 { 1 } else { inc (y * 2) } }")
+
+test transpile(haskell_syn, js_syn, prog_haskell) =
+	Ok("(x) => { const y = x + 1; (y == 0 ? 1 : inc (y * 2)) }")
+
+test transpile(haskell_syn, python_syn, prog_haskell) =
+	Ok("lambda x : (y := x + 1; (1 if y == 0 else inc (y * 2)))")
+
+test transpile(haskell_syn, ml_syn, prog_haskell) =
+	Ok("fun x -> let y = x + 1 in if y == 0 then 1 else (y * 2) |> inc")
+
+test transpile(haskell_syn, scheme_syn, prog_haskell) =
+	Ok("(lambda (x) (let ((y (+ x 1))) (if (== y 0) 1 (inc (* y 2)))))")
+
+test transpile(haskell_syn, clojure_syn, prog_haskell) =
+	Ok("(fn [x] (let [y (+ x 1)] (if (== y 0) 1 (inc (* y 2)))))")
+
+test transpile(haskell_syn, elixir_syn, prog_haskell) =
+	Ok("fn x -> (y = x + 1; if y == 0 do 1 else inc (y * 2) end) end")
+
+test transpile(haskell_syn, ruby_syn, prog_haskell) =
+	Ok("-> (x) { (y = x + 1; if y == 0 then 1 else inc (y * 2) end) }")
+
+test transpile(haskell_syn, lua_syn, prog_haskell) =
+	Ok("function (x) return do local y = x + 1; if y == 0 then 1 else inc (y * 2) end end end")
+
+test transpile(haskell_syn, swift_syn, prog_haskell) =
+	Ok("{ x in { let y = x + 1; if y == 0 { 1 } else { inc (y * 2) } } }")
+
+test transpile(haskell_syn, postfix_syn, prog_haskell) =
+	Ok("[\ x -> x 1 + -> y y 0 == [1] [y 2 * inc @] if]")
+
+test transpile(haskell_syn, polish_syn, prog_haskell) =
+	Ok("\ x let y + x 1 if == y 0 1 @ inc * y 2")
+
+test transpile(haskell_syn, hybrid_syn, prog_haskell) =
+	Ok("| x | (y := x + 1; (y == 0 ? 1 : inc (y * 2)))")
+
+// ---- 3. Full 14-language ring transpile!
+// Haskell -> Python -> Rust -> Scheme -> Postfix -> Polish -> Clojure -> JS -> Elixir -> Ruby -> Lua -> Swift -> ML -> Disp -> Haskell!
+let r1  := res_bind(Ok(prog_haskell), {s} => transpile(haskell_syn, python_syn, s))
+let r2  := res_bind(r1,  {s} => transpile(python_syn,  rust_syn,    s))
+let r3  := res_bind(r2,  {s} => transpile(rust_syn,    scheme_syn,  s))
+let r4  := res_bind(r3,  {s} => transpile(scheme_syn,  postfix_syn, s))
+let r5  := res_bind(r4,  {s} => transpile(postfix_syn, polish_syn,  s))
+let r6  := res_bind(r5,  {s} => transpile(polish_syn,  clojure_syn, s))
+let r7  := res_bind(r6,  {s} => transpile(clojure_syn, js_syn,      s))
+let r8  := res_bind(r7,  {s} => transpile(js_syn,      elixir_syn,  s))
+let r9  := res_bind(r8,  {s} => transpile(elixir_syn,  ruby_syn,    s))
+let r10 := res_bind(r9,  {s} => transpile(ruby_syn,    lua_syn,     s))
+let r11 := res_bind(r10, {s} => transpile(lua_syn,     swift_syn,   s))
+let r12 := res_bind(r11, {s} => transpile(swift_syn,   ml_syn,      s))
+let r13 := res_bind(r12, {s} => transpile(ml_syn,      disp_syn,    s))
+let r14 := res_bind(r13, {s} => transpile(disp_syn,    haskell_syn, s))
+
+test r14 = Ok(prog_haskell)
+
+// ---- 4. Automatic operator precedence & minimal parenthesization across paradigms
+// `(1 + 2) * (3 + 4)` -> Lisp `(* (+ 1 2) (+ 3 4))` -> Postfix `1 2 + 3 4 + *` -> Rust `(1 + 2) * (3 + 4)`
+test transpile(rust_syn, scheme_syn,  "(1 + 2) * (3 + 4)") = Ok("(* (+ 1 2) (+ 3 4))")
+test transpile(rust_syn, postfix_syn, "(1 + 2) * (3 + 4)") = Ok("1 2 + 3 4 + *")
+test transpile(postfix_syn, rust_syn, "1 2 + 3 4 + *")     = Ok("(1 + 2) * (3 + 4)")
+test transpile(postfix_syn, rust_syn, "1 2 3 * +")         = Ok("1 + 2 * 3")
+
+// ---- 5. Curried multi-arg & pipeline transpilation (`f a b` <-> `b |> (a |> f)` <-> `f (a) (b)` <-> `((f a) b)`)
+test transpile(haskell_syn, disp_syn,    "f a b")           = Ok("f (a) (b)")
+test transpile(haskell_syn, scheme_syn,  "f a b")           = Ok("((f a) b)")
+test transpile(haskell_syn, ml_syn,      "inc (double x)")  = Ok("x |> double |> inc")
+test transpile(ml_syn,      python_syn,  "x |> double |> inc") = Ok("inc (double (x))")
+test transpile(ml_syn,      postfix_syn, "x |> double |> inc") = Ok("x double @ inc @")
+test transpile(postfix_syn, haskell_syn, "x double @ inc @")   = Ok("inc (double x)")

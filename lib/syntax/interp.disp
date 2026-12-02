@@ -1,0 +1,418 @@
+// Bidirectional interpreter for the `Syn` free syntax algebra:
+//   - `lex` / `format_tokens`: fast O(1) char-class tokenizer & token formatter
+//   - `collect_lits` / `open_ops`: static grammar inspection (auto keywords & remaining open axes!)
+//   - `run_parse`: Grammar -> Str -> Result(Core, Str)
+//   - `run_pretty`: Grammar -> Core -> Result(Str, Str)
+//   - `transpile`: Grammar -> Grammar -> Str -> Result(Str, Str)
+
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+	open use raw "syn.disp"
+
+	let opt_bind := {o, f} => if (o.fst == "Some") { f(o.snd) } else { None }
+	let opt_map  := {o, f} => if (o.fst == "Some") { Some(f(o.snd)) } else { None }
+	syn_ok       := {v} => pair("Ok", v)
+	syn_err      := {e} => pair("Err", e)
+	res_bind     := {r, f} => if (r.fst == "Ok") { f(r.snd) } else { r }
+
+	// ---- 1. Fast O(1) `tree_eq` character & Nat/String helpers
+	let is_ws := {c} => c == 32 || c == 10 || c == 9 || c == 13
+
+	let digit_of := {c} =>
+		if (c == 48) { Some(0) } else if (c == 49) { Some(1) }
+		else if (c == 50) { Some(2) } else if (c == 51) { Some(3) }
+		else if (c == 52) { Some(4) } else if (c == 53) { Some(5) }
+		else if (c == 54) { Some(6) } else if (c == 55) { Some(7) }
+		else if (c == 56) { Some(8) } else if (c == 57) { Some(9) }
+		else { None }
+
+	let digit_char := {d} =>
+		if (d == 0) { 48 } else if (d == 1) { 49 }
+		else if (d == 2) { 50 } else if (d == 3) { 51 }
+		else if (d == 4) { 52 } else if (d == 5) { 53 }
+		else if (d == 6) { 54 } else if (d == 7) { 55 }
+		else if (d == 8) { 56 } else { 57 }
+
+	let is_alpha := {c} =>
+		(c == 95)
+		|| c == 97 || c == 98 || c == 99 || c == 100 || c == 101
+		|| c == 102 || c == 103 || c == 104 || c == 105 || c == 106
+		|| c == 107 || c == 108 || c == 109 || c == 110 || c == 111
+		|| c == 112 || c == 113 || c == 114 || c == 115 || c == 116
+		|| c == 117 || c == 118 || c == 119 || c == 120 || c == 121 || c == 122
+		|| c == 65 || c == 66 || c == 67 || c == 68 || c == 69
+		|| c == 70 || c == 71 || c == 72 || c == 73 || c == 74
+		|| c == 75 || c == 76 || c == 77 || c == 78 || c == 79
+		|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
+		|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
+
+	let is_id_cont := {c} => is_alpha(c) || digit_of(c).fst == "Some"
+
+	let rec nat_add_i := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_i(nat_pred(a), b)) }
+	let rec nat_mul10 := {n} =>
+		if (is_zero(n)) { 0 } else { nat_add_i(10, nat_mul10(nat_pred(n))) }
+
+	let rec divmod10 := {n, q} =>
+		if (is_zero(n)) { pair(q, 0) }
+		else if (is_zero(nat_pred(n))) { pair(q, 1) }
+		else if (is_zero(nat_pred(nat_pred(n)))) { pair(q, 2) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(n))))) { pair(q, 3) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(n)))))) { pair(q, 4) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))) { pair(q, 5) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n)))))))) { pair(q, 6) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))) { pair(q, 7) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n)))))))))) { pair(q, 8) }
+		else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))))) { pair(q, 9) }
+		else {
+			let n10 := nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))))
+			divmod10(n10, succ(q))
+		}
+
+	let rec nat_to_str_acc := {n, acc} => {
+		let qr := divmod10(n, 0)
+		let acc2 := cons(digit_char(qr.snd), acc)
+		if (is_zero(qr.fst)) { acc2 } else { nat_to_str_acc(qr.fst, acc2) }
+	}
+	fmt_nat := {n} => nat_to_str_acc(n, [])
+
+	// ---- 2. Tokenizer: `Str -> List(Pair(kind, payload))`
+	let is_two_sym := {a, b} =>
+		(a == 58 && b == 61)    // :=
+		|| a == 61 && b == 62 // =>
+		|| a == 45 && b == 62 // ->
+		|| a == 61 && b == 61 // ==
+		|| a == 124 && b == 62 // |>
+
+	let rec lex_num := {cs, acc} =>
+		if (is_nil(cs)) { pair(acc, []) }
+		else {
+			let d := digit_of(head(cs))
+			if (d.fst == "Some") { lex_num(tail(cs), nat_add_i(nat_mul10(acc), d.snd)) }
+			else { pair(acc, cs) }
+		}
+
+	let rec lex_id := {cs} =>
+		if (is_nil(cs)) { pair([], []) }
+		else if (is_id_cont(head(cs))) {
+			let rest := lex_id(tail(cs))
+			pair(cons(head(cs), rest.fst), rest.snd)
+		} else { pair([], cs) }
+
+	rec lex := {cs} =>
+		if (is_nil(cs)) { [] }
+		else {
+			let c := head(cs)
+			let r := tail(cs)
+			if (is_ws(c)) { lex(r) }
+			else {
+				let d := digit_of(c)
+				if (d.fst == "Some") {
+					let nr := lex_num(r, d.snd)
+					cons(pair("num", nr.fst), lex(nr.snd))
+				} else if (is_alpha(c)) {
+					let ir := lex_id(r)
+					cons(pair("id", cons(c, ir.fst)), lex(ir.snd))
+				} else if (not(is_nil(r)) && is_two_sym(c, head(r))) {
+					cons(pair("sym", [c, head(r)]), lex(tail(r)))
+				} else {
+					cons(pair("sym", [c]), lex(r))
+				}
+			}
+		}
+
+	// ---- 3. Clean token formatter: `List(Str) -> Str`
+	let no_space_after := {tok} => tok == "(" || tok == "["
+	let no_space_before := {tok} => tok == ")" || tok == "]" || tok == ";" || tok == ","
+
+	let rec fmt_toks_go := {prev, toks} =>
+		if (is_nil(toks)) { [] }
+		else {
+			let cur := head(toks)
+			let rest := fmt_toks_go(cur, tail(toks))
+			if (no_space_after(prev) || no_space_before(cur)) {
+				append(cur, rest)
+			} else {
+				cons(32, append(cur, rest))
+			}
+		}
+
+	format_tokens := {toks} =>
+		if (is_nil(toks)) { [] }
+		else { append(head(toks), fmt_toks_go(head(toks), tail(toks))) }
+
+	// ---- 4. Static Grammar Analysis: auto-collected keywords & open coordinate axes
+	let rec syn_lits := {s} =>
+		match s {
+			Syn.Lit(txt) => [txt]
+			Syn.Tok(_k) => []
+			Syn.Seq(a, b) => append(syn_lits(a), syn_lits(b))
+			Syn.Alt(a, b) => append(syn_lits(a), syn_lits(b))
+			Syn.Map(_iso, x) => syn_lits(x)
+			Syn.Ref(_r) => []
+			Syn.Chain(b, _iso, tl) => append(syn_lits(b), syn_lits(tl))
+			Syn.Rpn(qo, qc, app_w) => [qo, qc, app_w, "if", "->"]
+			Syn.Local(_f, x) => syn_lits(x)
+			Syn.Op1(_t, x) => syn_lits(x)
+			Syn.Op2(_t, a, b) => append(syn_lits(a), syn_lits(b))
+			Syn.Op3(_t, a, b, c) => append(syn_lits(a), append(syn_lits(b), syn_lits(c)))
+		}
+
+	collect_lits := {g} => dedup(concat(map(g, {e} => syn_lits(e.snd))))
+
+	let rec syn_open_ops := {s} =>
+		match s {
+			Syn.Lit(_txt) => []
+			Syn.Tok(_k) => []
+			Syn.Seq(a, b) => append(syn_open_ops(a), syn_open_ops(b))
+			Syn.Alt(a, b) => append(syn_open_ops(a), syn_open_ops(b))
+			Syn.Map(_iso, x) => syn_open_ops(x)
+			Syn.Ref(_r) => []
+			Syn.Chain(b, _iso, tl) => append(syn_open_ops(b), syn_open_ops(tl))
+			Syn.Rpn(_qo, _qc, _aw) => []
+			Syn.Local(_f, x) => syn_open_ops(x)
+			Syn.Op1(t_name, x) => cons(t_name, syn_open_ops(x))
+			Syn.Op2(t_name, a, b) => cons(t_name, append(syn_open_ops(a), syn_open_ops(b)))
+			Syn.Op3(t_name, a, b, c) => cons(t_name, append(syn_open_ops(a), append(syn_open_ops(b), syn_open_ops(c))))
+		}
+
+	open_ops := {g} => dedup(concat(map(g, {e} => syn_open_ops(e.snd))))
+
+	let rec lookup_slot := {g, name} =>
+		if (is_nil(g)) { None }
+		else if (head(g).fst == name) { Some(head(g).snd) }
+		else { lookup_slot(tail(g), name) }
+
+	// ---- 5. RPN (Postfix / Factor / Joy) Bidirectional Sub-interpreter
+	let is_bin_sym := {s} => s == "+" || s == "-" || s == "*" || s == "=="
+
+	let rec rpn_parse_seq := {qo, qc, app_w, kws, stop_qc, vstack, toks} =>
+		if (is_nil(toks)) {
+			if (stop_qc) { None }
+			else if (not(is_nil(vstack)) && is_nil(tail(vstack))) { Some(pair(head(vstack), [])) }
+			else { None }
+		} else {
+			let tk := head(toks)
+			let rest := tail(toks)
+			let kind := tk.fst
+			let val := tk.snd
+			if (stop_qc && kind == "sym" && val == qc) {
+				if (not(is_nil(vstack)) && is_nil(tail(vstack))) { Some(pair(head(vstack), rest)) }
+				else { None }
+			} else if (kind == "num") {
+				rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.Num(val), vstack), rest)
+			} else if (kind == "sym" && val == qo) {
+				if (not(is_nil(rest)) && head(rest).fst == "sym" && head(rest).snd == [92]) {
+					let r1 := tail(rest)
+					if (not(is_nil(r1)) && head(r1).fst == "id"
+						&& not(is_nil(tail(r1))) && head(tail(r1)).fst == "sym" && head(tail(r1)).snd == "->") {
+						let p_name := head(r1).snd
+						let r2 := tail(tail(r1))
+						let sub := rpn_parse_seq(qo, qc, app_w, kws, true, [], r2)
+						if (sub.fst == "Some") {
+							let sp := sub.snd
+							rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.Lam(p_name, sp.fst), vstack), sp.snd)
+						} else { None }
+					} else { None }
+				} else {
+					let sub := rpn_parse_seq(qo, qc, app_w, kws, true, [], rest)
+					if (sub.fst == "Some") {
+						let sp := sub.snd
+						rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(sp.fst, vstack), sp.snd)
+					} else { None }
+				}
+			} else if (kind == "sym" && val == "->") {
+				if (not(is_nil(vstack)) && not(is_nil(rest)) && head(rest).fst == "id") {
+					let nm := head(rest).snd
+					let sub := rpn_parse_seq(qo, qc, app_w, kws, stop_qc, [], tail(rest))
+					if (sub.fst == "Some") {
+						let (body_v, rem_t) := sub.snd
+						Some(pair(Core.Let(nm, head(vstack), body_v), rem_t))
+					} else { None }
+				} else { None }
+			} else if (kind == "id" && val == "if") {
+				if (not(is_nil(vstack)) && not(is_nil(tail(vstack))) && not(is_nil(tail(tail(vstack))))) {
+					let e_br := head(vstack)
+					let t_br := head(tail(vstack))
+					let c_br := head(tail(tail(vstack)))
+					let st3 := tail(tail(tail(vstack)))
+					rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.If(c_br, t_br, e_br), st3), rest)
+				} else { None }
+			} else if ((kind == "sym" || kind == "id") && val == app_w) {
+				if (not(is_nil(vstack)) && not(is_nil(tail(vstack)))) {
+					let fn_v := head(vstack)
+					let arg_v := head(tail(vstack))
+					let st2 := tail(tail(vstack))
+					rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.App(fn_v, arg_v), st2), rest)
+				} else { None }
+			} else if (kind == "sym" && is_bin_sym(val)) {
+				if (not(is_nil(vstack)) && not(is_nil(tail(vstack)))) {
+					let rhs := head(vstack)
+					let lhs := head(tail(vstack))
+					let st2 := tail(tail(vstack))
+					rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.Bin(val, lhs, rhs), st2), rest)
+				} else { None }
+			} else if (kind == "id") {
+				rpn_parse_seq(qo, qc, app_w, kws, stop_qc, cons(Core.Var(val), vstack), rest)
+			} else { None }
+		}
+
+	let rec rpn_pretty := {qo, qc, app_w, c} =>
+		match c {
+			Core.Num(n) => Some([fmt_nat(n)])
+			Core.Var(x) => Some([x])
+			Core.App(f, x) =>
+				opt_bind(rpn_pretty(qo, qc, app_w, x), {xs} =>
+					opt_map(rpn_pretty(qo, qc, app_w, f), {fs} =>
+						append(xs, append(fs, [app_w]))))
+			Core.Bin(op, l, r) =>
+				opt_bind(rpn_pretty(qo, qc, app_w, l), {ls} =>
+					opt_map(rpn_pretty(qo, qc, app_w, r), {rs} =>
+						append(ls, append(rs, [op]))))
+			Core.Lam(p, b) =>
+				opt_map(rpn_pretty(qo, qc, app_w, b), {bs} =>
+					append([qo, [92], p, "->"], append(bs, [qc])))
+			Core.Let(x, v, b) =>
+				opt_bind(rpn_pretty(qo, qc, app_w, v), {vs} =>
+					opt_map(rpn_pretty(qo, qc, app_w, b), {bs} =>
+						append(vs, append(["->", x], bs))))
+			Core.If(cond, t_br, e_br) =>
+				opt_bind(rpn_pretty(qo, qc, app_w, cond), {cs} =>
+					opt_bind(rpn_pretty(qo, qc, app_w, t_br), {ts} =>
+						opt_map(rpn_pretty(qo, qc, app_w, e_br), {es} =>
+							append(cs, append([qo], append(ts, append([qc, qo], append(es, [qc, "if"]))))))))
+		}
+
+	// ---- 6. Bidirectional `Syn` Interpreter (`parse_syn` + `pretty_syn`)
+	let rec parse_syn := {g, kws, ctx, s, toks} =>
+		match s {
+			Syn.Lit(txt) =>
+				if (is_nil(toks)) { None }
+				else {
+					let tk := head(toks)
+					if ((tk.fst == "id" || tk.fst == "sym") && tk.snd == txt) {
+						Some(pair(t, tail(toks)))
+					} else { None }
+				}
+			Syn.Tok(k) =>
+				if (is_nil(toks)) { None }
+				else {
+					let tk := head(toks)
+					if (k == "num") {
+						if (tk.fst == "num") { Some(pair(tk.snd, tail(toks))) } else { None }
+					} else if (k == "ident") {
+						if (tk.fst == "id" && not(member(kws, tk.snd))) { Some(pair(tk.snd, tail(toks))) }
+						else { None }
+					} else if (k == "op_add") {
+						if (tk.fst == "sym" && (tk.snd == "+" || tk.snd == "-")) { Some(pair(tk.snd, tail(toks))) }
+						else { None }
+					} else if (k == "op_mul") {
+						if (tk.fst == "sym" && tk.snd == "*") { Some(pair(tk.snd, tail(toks))) }
+						else { None }
+					} else if (k == "op_eq") {
+						if (tk.fst == "sym" && tk.snd == "==") { Some(pair(tk.snd, tail(toks))) }
+						else { None }
+					} else if (k == "op_any") {
+						if (tk.fst == "sym" && is_bin_sym(tk.snd)) { Some(pair(tk.snd, tail(toks))) }
+						else { None }
+					} else { None }
+				}
+			Syn.Seq(a, b) =>
+				opt_bind(parse_syn(g, kws, ctx, a, toks), {ra} =>
+					opt_map(parse_syn(g, kws, ctx, b, ra.snd), {rb} =>
+						pair(pair(ra.fst, rb.fst), rb.snd)))
+			Syn.Alt(a, b) => {
+				let ra := parse_syn(g, kws, ctx, a, toks)
+				if (ra.fst == "Some") { ra } else { parse_syn(g, kws, ctx, b, toks) }
+			}
+			Syn.Map(iso, x) =>
+				opt_bind(parse_syn(g, kws, ctx, x, toks), {rx} =>
+					opt_map(iso.fst(rx.fst), {v} => pair(v, rx.snd)))
+			Syn.Ref(slot) =>
+				opt_bind(lookup_slot(g, slot), {target} =>
+					parse_syn(g, kws, ctx, target, toks))
+			Syn.Chain(base, step_iso, tl) =>
+				opt_bind(parse_syn(g, kws, ctx, base, toks), {r0} => {
+					let loop := fix({go, acc, rem} => {
+						let rt := parse_syn(g, kws, ctx, tl, rem)
+						if (rt.fst == "Some") {
+							let (step_v, rem2) := rt.snd
+							let next_v := step_iso.fst(pair(acc, step_v))
+							if (next_v.fst == "Some") { go(next_v.snd, rem2) }
+							else { pair(acc, rem) }
+						} else { pair(acc, rem) }
+					})
+					Some(loop(r0.fst, r0.snd))
+				})
+			Syn.Rpn(qo, qc, app_w) => rpn_parse_seq(qo, qc, app_w, kws, false, [], toks)
+			Syn.Local(f, x) => parse_syn(g, kws, f(ctx), x, toks)
+			Syn.Op1(_t, _x) => None
+			Syn.Op2(_t, _a, _b) => None
+			Syn.Op3(_t, _a, _b, _c) => None
+		}
+
+	let rec pretty_syn := {g, ctx, s, val} =>
+		match s {
+			Syn.Lit(txt) => Some([txt])
+			Syn.Tok(k) =>
+				if (k == "num") { Some([fmt_nat(val)]) }
+				else if (k == "ident") { Some([val]) }
+				else if (k == "op_add") { if (val == "+" || val == "-") { Some([val]) } else { None } }
+				else if (k == "op_mul") { if (val == "*") { Some([val]) } else { None } }
+				else if (k == "op_eq") { if (val == "==") { Some([val]) } else { None } }
+				else if (k == "op_any") { if (is_bin_sym(val)) { Some([val]) } else { None } }
+				else { None }
+			Syn.Seq(a, b) =>
+				if (is_fork(val)) {
+					opt_bind(pretty_syn(g, ctx, a, val.fst), {sa} =>
+						opt_map(pretty_syn(g, ctx, b, val.snd), {sb} => append(sa, sb)))
+				} else { None }
+			Syn.Alt(a, b) => {
+				let sa := pretty_syn(g, ctx, a, val)
+				if (sa.fst == "Some") { sa } else { pretty_syn(g, ctx, b, val) }
+			}
+			Syn.Map(iso, x) => {
+				let m := iso.snd(val)
+				if (m.fst == "Some") { pretty_syn(g, ctx, x, m.snd) } else { None }
+			}
+			Syn.Ref(slot) => opt_bind(lookup_slot(g, slot), {target} => pretty_syn(g, ctx, target, val))
+			Syn.Chain(base, step_iso, tl) => {
+				let split := step_iso.snd(val)
+				if (split.fst == "Some") {
+					let (left, step) := split.snd
+					let step_res := opt_bind(pretty_syn(g, ctx, tl, step), {sr} =>
+						opt_map(pretty_syn(g, ctx, Syn.Chain(base, step_iso, tl), left), {sl} => append(sl, sr)))
+					if (step_res.fst == "Some") { step_res } else { pretty_syn(g, ctx, base, val) }
+				} else {
+					pretty_syn(g, ctx, base, val)
+				}
+			}
+			Syn.Rpn(qo, qc, app_w) => rpn_pretty(qo, qc, app_w, val)
+			Syn.Local(f, x) => pretty_syn(g, f(ctx), x, val)
+			Syn.Op1(_t, _x) => None
+			Syn.Op2(_t, _a, _b) => None
+			Syn.Op3(_t, _a, _b, _c) => None
+		}
+
+	// ---- 7. Top-level API: `run_parse`, `run_pretty`, `transpile`
+	run_parse := {g, code} => {
+		let kws := collect_lits(g)
+		let toks := lex(code)
+		let res := parse_syn(g, kws, t, Syn.Ref("expr"), toks)
+		if (res.fst == "Some") {
+			let (ast_v, rem_t) := res.snd
+			if (is_nil(rem_t)) { syn_ok(ast_v) }
+			else { syn_err("trailing tokens") }
+		} else { syn_err("parse error") }
+	}
+
+	run_pretty := {g, ast} => {
+		let res := pretty_syn(g, t, Syn.Ref("expr"), ast)
+		if (res.fst == "Some") { syn_ok(format_tokens(res.snd)) }
+		else { syn_err("pretty error") }
+	}
+
+	transpile := {src_g, dst_g, code} =>
+		res_bind(run_parse(src_g, code), {ast} => run_pretty(dst_g, ast))
+}

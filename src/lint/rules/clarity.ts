@@ -154,11 +154,24 @@ const SKIP_DYNAMIC_TYPE_PREFIXES = new Set([
   "emit", "round", "kit", "meta", "elem", "item", "items",
 ])
 
-/// True when a field's type annotation is a proof/law (`Eq(...)`, `Path(...)`, `Valid*`, `Sound*`, `Below`).
+/// True when a field's type annotation is a proof/law (`Eq(...)`, `Path(...)`, `a <-> b`, `Valid*`, `Sound*`, `Below`).
 function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
   let t: Expr | null | undefined = it.type
-  while (t && t.tag === "binder" && !t.fat) t = t.body
+  while (t) {
+    if (t.tag === "binder" && !t.fat) { t = t.body; continue }
+    if (
+      t.tag === "app"
+      && t.f.tag === "var"
+      && (t.f.name === "Implicit" || t.f.name === "@sugar:Implicit" || t.f.name === "Forall")
+      && t.x.tag === "binder" && t.x.fat
+    ) {
+      t = t.x.body
+      continue
+    }
+    break
+  }
   if (!t) return false
+  if (t.tag === "path") return true
   let head: Expr = t
   while (head.tag === "app") head = head.f
   if (head.tag !== "var") return false
@@ -535,6 +548,31 @@ export const clarityRules: LintRule[] = [
             col: sp.col,
             message: `local function '${name}' is only used once — consider inlining it as a lambda`,
           })
+        })
+      }
+    },
+  },
+
+  {
+    id: "no-trivial-alias",
+    category: "clarity",
+    severity: "error",
+    description: "Avoid unannotated single-identifier rebindings (`Foo := bar`) — define under the canonical name directly.",
+    check(ctx) {
+      if (ctx.file.endsWith(".test.disp") || ctx.file.endsWith(".opt.disp") || ctx.file.startsWith("bench/") || ctx.file.startsWith("examples/")) return
+      for (const it of ctx.items) {
+        if (it.tag !== "field" || !it.value) continue
+        if (it.type != null || it.docType != null) continue
+        if (it.recordField?.generated || isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
+        if (SPECIAL_SINGLE_USE_NAMES.has(it.name)) continue
+        if (it.value.tag !== "var") continue
+        if (it.value.name === "true" || it.value.name === "false" || it.value.name === "t") continue
+        const sp = spanOf(it)
+        if (!sp) continue
+        ctx.report({
+          line: sp.line,
+          col: sp.col,
+          message: `trivial alias '${it.name} := ${it.value.name}' — define '${it.value.name}' directly as '${it.name}' instead of rebinding`,
         })
       }
     },

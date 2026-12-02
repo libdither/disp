@@ -1,0 +1,72 @@
+// Standard disjoint sum type (`Either(L, R)` with `Left` / `Right`), right-biased Monad ops, and conversions.
+// lint-allow-file(no-tree-type)
+open use "kernel/prelude.disp"
+open use "monad.disp"
+open use "option.disp"
+open use "result.disp"
+
+export Enum.poly("Either", {L, R} => <
+	Left : [L]
+	Right : [R]
+>)
+
+Left : Implicit({L} => Implicit({R} => L -> Either(L, R))) := Either.Left
+Right : Implicit({L} => Implicit({R} => R -> Either(L, R))) := Either.Right
+
+let either_and_then : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, A) -> (A -> Either(L, B)) -> Either(L, B)))) := {e, f} =>
+	match e {
+		Either.Left(l) => Left(l)
+		Either.Right(r) => f(r)
+	}
+
+guard(fn2_equiv_guard(Either(Tree, Tree), Tree -> Either(Tree, Tree))) Either.and_then : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, A) -> (A -> Either(L, B)) -> Either(L, B)))) := either_and_then
+
+export Monad.derive2("Either", Either, Right, either_and_then)
+
+guard(fn2_equiv_guard(Either(Tree, Tree), Tree -> Tree)) Either.map_left : Implicit({L} => Implicit({M} => Implicit({R} => Either(L, R) -> (L -> M) -> Either(M, R)))) := {e, f} =>
+	match e {
+		Either.Left(l) => Left(f(l))
+		Either.Right(r) => Right(r)
+	}
+
+Either.bimap : Implicit({L} => Implicit({R} => Implicit({L2} => Implicit({R2} => Either(L, R) -> (L -> L2) -> (R -> R2) -> Either(L2, R2))))) := {e, fl, fr} =>
+	match e {
+		Either.Left(l) => Left(fl(l))
+		Either.Right(r) => Right(fr(r))
+	}
+
+Either.swap : Implicit({L} => Implicit({R} => Either(L, R) -> Either(R, L))) := {e} =>
+	match e {
+		Either.Left(l) => Right(l)
+		Either.Right(r) => Left(r)
+	}
+
+Either.fold : Implicit({L} => Implicit({R} => Implicit({T} => Either(L, R) -> (L -> T) -> (R -> T) -> T))) := {e, fl, fr} =>
+	match e {
+		Either.Left(l) => fl(l)
+		Either.Right(r) => fr(r)
+	}
+
+Either.left : Implicit({L} => Implicit({R} => Either(L, R) -> Option(L))) := {e} =>
+	match e {
+		Either.Left(l) => Some(l)
+		Either.Right(_r) => None
+	}
+
+Either.right : Implicit({L} => Implicit({R} => Either(L, R) -> Option(R))) := {e} =>
+	match e {
+		Either.Left(_l) => None
+		Either.Right(r) => Some(r)
+	}
+
+Either.to_result : Implicit({L} => Implicit({R} => Either(L, R) -> Result(R, L))) := {e} =>
+	match e {
+		Either.Left(l) => Err(l)
+		Either.Right(r) => Ok(r)
+	}
+
+Result.to_either : Implicit({T} => Implicit({E} => Result(T, E) -> Either(E, T))) := {res} =>
+	match res {
+		Result.Ok(v) => Right(v)
+		Result.Err(e) => Left(e)
+	}

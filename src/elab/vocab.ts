@@ -32,7 +32,10 @@ export type SugarName =
   | "idx"           // xs[i] computed-index runtime accessor
   | "fst" | "snd"   // .fst/.snd pair accessors (settings-scoped)
   | "ADT"           // `data` algebraic data type former
-  | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators
+  | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators and `[A] -> ...`
+  | "Path"          // `a <-> b` / `a <->[T] b` cubical path type former
+  | "Pair"          // `A * B` product type former
+  | "Either"        // `A + B` sum type former
   | "as"            // inline `(e : T)` verified type ascription combinator
   | "type_world"    // world sub-universe restricting legal type annotations in this scope
 
