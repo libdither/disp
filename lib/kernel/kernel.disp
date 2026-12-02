@@ -28,12 +28,7 @@ raw {
 	}
 	why :: {T : Any, v : Any} -> Any :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
 	accepts :: {T : Any, v : Any} -> Bool :=>
-		if (is_type_val(T)) {
-			if (T(v)) { true }
-			else if (type_former(T) == "Path") { why(T, v) == YES }
-			else { false }
-		}
-		else { why(T, v) == YES }
+		if (is_type_val(T)) { T(v) } else { why(T, v) == YES }
 
 	let rec check_entries := {depth, fuel, entries} =>
 		if (entries.is_nil) { [] }
@@ -59,7 +54,7 @@ raw {
 
 	refute_at :: {T : Any, v : Any, n : Nat} -> Any :=> {
 		let steps := n.dbl.dbl.dbl.dbl
-		let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+		let r := check_of(T)(with_cubical(E_refute_base(n)), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (Why.is_fault(r)) { found(Why.cause(r)) } else { nothing }
 	}
 

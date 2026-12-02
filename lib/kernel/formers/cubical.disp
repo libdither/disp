@@ -196,9 +196,10 @@ raw {
 				deliver(E0, fl0, nx0, Val.sym("S1ElimHcom", pair(P_v, pair(b_v, pair(l_v, Val.sym_val(rx))))))
 			}
 			else if (Eval.has_tag(E0, "S1", rx)) {
-				run_fn(Eval.set_sure(E0, true), fl0, nx0, Machine.start(P_v, rx), {_Ep, fl1, nx1, P_x} => {
+				run_fn(Eval.set_sure(E0, true), fl0, nx0, Machine.start(P_v, rx), {Ep, fl1, nx1, P_x} => {
+					let E_p := Eval.set_sure(Ep, Eval.sure(E0))
 					let r := mk_fresh(pair("s1e", pair(rx, nx1)))
-					let E1 := as_type_v(P_x).snd(r, "None", E0)
+					let E1 := as_type_v(Eval.unbox_val(E_p, P_x)).snd(r, "None", E_p)
 					if (is_pruned(E1)) { pruned_res(E0, fl1) }
 					else { deliver(E1, fl1, succ(nx1), r) }
 				})
@@ -239,7 +240,7 @@ raw {
 				if (rr == Val.false) { deliver(self, fl0, nx0, A_v) }
 				else if (rr == Val.true) { deliver(self, fl0, nx0, B_v) }
 				else if (Val.is_conc(glue_fns_v)) {
-					let lv := type_level_v_raw(A_v).max(type_level_v_raw(B_v))
+					let lv := type_level_v(A_v).max(type_level_v(B_v))
 					let g_t := mk_type_val_f(lv, Val.fork(rr, Val.fork(A_v, Val.fork(B_v, e_v))), Val.conc_val(glue_fns_v))
 					deliver(self, fl0, nx0, g_t)
 				}
@@ -308,6 +309,27 @@ raw {
 					else if (Eval.check_eq(self, rd1, rd2) == "False") { go(rest, fl_c, nx_c) }
 					else {
 						let E_f := with_eq(rd1, rd2, Eval.unchecked(self))
+						let chk_pairs := fix({go_p, ps, fl_p, nx_p} =>
+							if (Val.is_leaf(ps)) { go(rest, fl_p, nx_p) }
+							else if (not(Val.is_fork(ps))) { Why.fault(Why.bad_form("Hcom")) }
+							else {
+								let cl2 := Val.left(ps)
+								let ps_rest := Val.right(ps)
+								let (d1b, d2b) := unpack_v2(Val.left(cl2))
+								let tube2 := Val.right(cl2)
+								let rd1b := Eval.deep_resolve(E_f, d1b)
+								let rd2b := Eval.deep_resolve(E_f, d2b)
+								if (not(is_dim_val(E_f, rd1b) && is_dim_val(E_f, rd2b))) { Why.fault(Why.bad_form("Hcom")) }
+								else if (Eval.check_eq(E_f, rd1b, rd2b) == "False") { go_p(ps_rest, fl_p, nx_p) }
+								else {
+									let kd := mk_fresh(pair("dim", nx_p))
+									let E_ff := Eval.set_sure(with_dim(kd, with_eq(rd1b, rd2b, E_f)), true)
+									run_fn(E_ff, fl_p, succ(nx_p), Machine.start(tube, kd), {Ep1, flp1, nxp1, t1} =>
+										run_fn(Ep1, flp1, nxp1, Machine.start(tube2, kd), {Ep2, flp2, nxp2, t2} =>
+											if (not(cub_eq(Ep2, t1, t2))) { Why.fault(Why.bad_form("Hcom")) }
+											else { go_p(ps_rest, flp2, nxp2) }))
+								}
+							})
 						run_fn(E_f, fl_c, nx_c, Machine.start(tube, rr), {E1, fl1, nx1, tr} =>
 							if (not(cub_eq(E1, tr, x))) { Why.fault(Why.bad_form("Hcom")) }
 							else {
@@ -315,7 +337,7 @@ raw {
 								let Ej := with_dim(jd, E1)
 								run_fn(Ej, fl1, succ(nx1), Machine.start(tube, jd), {E2, fl2, nx2, tj} =>
 									as_type_v(A_u).fst(E2, fl2, nx2, tj, {_E3, fl3, nx3, _okt} =>
-										go(rest, fl3, nx3)))
+										chk_pairs(rest, fl3, nx3)))
 							})
 					}
 				})
@@ -377,9 +399,10 @@ raw {
 										run_fn(E3, fl3, nx3, Eval.deliver_m(E3, a3, cm_st), cm_k))))
 						}
 						else {
-							run_fn(Eval.set_sure(Em, true), flm, nxm, Machine.start(line_v, rs0), {_Es, fl_s, nx_s, A_s} => {
+							run_fn(Eval.set_sure(Em, true), flm, nxm, Machine.start(line_v, rs0), {Es, fl_s, nx_s, A_s} => {
+								let E_s := Eval.set_sure(Es, Eval.sure(Em))
 								let r := mk_fresh(pair("coe", nx_s))
-								let E_r := as_type_v(A_s).snd(r, "None", Em)
+								let E_r := as_type_v(Eval.unbox_val(E_s, A_s)).snd(r, "None", E_s)
 								if (is_pruned(E_r)) { pruned_res(Em, fl_s) }
 								else { run_fn(E_r, fl_s, succ(nx_s), Eval.deliver_m(E_r, r, cm_st), cm_k) }
 							})
@@ -435,16 +458,17 @@ raw {
 						})))))))))
 					}
 					else {
-						run_fn(Eval.set_sure(Em, true), flm, nxm, Machine.start(line_v, rr0), {_Er, fl_r, nx_r, A_r0} =>
-							run_fn(Eval.set_sure(Em, true), fl_r, nx_r, Machine.start(line_v, rs0), {_Es, fl_s, nx_s, A_s} => {
-								let A_ru := Eval.unbox_val(Em, Eval.deep_resolve(Em, A_r0))
-								let A_su := Eval.unbox_val(Em, Eval.deep_resolve(Em, A_s))
-								if (not(Val.occurs(id, A_u)) && (A_u == A_ru || Eval.check_eq(Em, A_u, A_ru) == "True") && (A_u == A_su || Eval.check_eq(Em, A_u, A_su) == "True")) {
-									run_fn(Em, fl_s, nx_s, Eval.deliver_m(Em, cm_a, cm_st), cm_k)
+						run_fn(Eval.set_sure(Em, true), flm, nxm, Machine.start(line_v, rr0), {Er, fl_r, nx_r, A_r0} =>
+							run_fn(Eval.set_sure(Er, true), fl_r, nx_r, Machine.start(line_v, rs0), {Es, fl_s, nx_s, A_s} => {
+								let E_s := Eval.set_sure(Es, Eval.sure(Em))
+								let A_ru := Eval.unbox_val(E_s, Eval.deep_resolve(E_s, A_r0))
+								let A_su := Eval.unbox_val(E_s, Eval.deep_resolve(E_s, A_s))
+								if (not(Val.occurs(id, A_u)) && (A_u == A_ru || Eval.check_eq(E_s, A_u, A_ru) == "True") && (A_u == A_su || Eval.check_eq(E_s, A_u, A_su) == "True")) {
+									run_fn(E_s, fl_s, nx_s, Eval.deliver_m(E_s, cm_a, cm_st), cm_k)
 								}
 								else {
 									let r := mk_fresh(pair("coe", nx_s))
-									let E_r := as_type_v(A_su).snd(r, "None", Em)
+									let E_r := as_type_v(A_su).snd(r, "None", E_s)
 									if (is_pruned(E_r)) { pruned_res(Em, fl_s) }
 									else { run_fn(E_r, fl_s, succ(nx_s), Eval.deliver_m(E_r, r, cm_st), cm_k) }
 								}
@@ -516,8 +540,10 @@ raw {
 	}
 
 	/// Install the Cartesian cubical check-mode handler into `Eval.cub_step` if not already active
-	with_cubical :: {E : Eval} -> Eval :=>
+	with_cubical : {E : Eval} -> Eval :=>
 		if (is_leaf(Eval.cub_step(E))) { Eval.set_cub_step(E, s_cubical_step) } else { E }
+
+	let cub_op := {rt_fn, op, pay} => t(t(cubical_apply), t(t, pair(pair(rt_fn, s_cubical_step), pair(op, pay))))
 
 	/// Cartesian cubical interval `Interval` (`I0 = false`, `I1 = true`, plus sealed dimension variables)
 	let interval_chk := {E, fuel, next, v, k} => {
@@ -562,10 +588,10 @@ raw {
 		/// Base point constructor `S1.base : S1`
 		base : S1 := S1_BASE
 		/// Loop path constructor `S1.loop : Interval -> S1` (`S1.loop(I0) = S1.loop(I1) = S1.base`)
-		loop : Interval -> S1 := t(t(cubical_apply), t(t, pair(rt_s1_loop, pair("S1Loop", t))))
+		loop : Interval -> S1 := cub_op(rt_s1_loop, "S1Loop", t)
 		/// Dependent circle eliminator `S1.elim(P, b, l, x) : P(x)`
 		elim :: {P : Any, b : Any, l : Any, x : S1} -> Any :=>
-			t(t(cubical_apply), t(t, pair(rt_s1_elim, pair("S1Elim", pair(P, pair(b, l))))))(x)
+			cub_op(rt_s1_elim, "S1Elim", pair(P, pair(b, l)))(x)
 	}
 
 	/// Cartesian V/Glue type former `Glue(r, A, B, e)` (`Glue(I0, A, B, e) = A`, `Glue(I1, A, B, e) = B`)
@@ -596,7 +622,7 @@ raw {
 				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Glue")) }
 				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Glue")) }
 				else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Glue")) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E)
+				else { prev(self, fuel, next, f, x, stack, k) }, with_cubical(E))
 		},
 		{_payload, _u, _c_v, E} => prune_ev(E))
 	let glue_shape := {d_v} => {
@@ -607,23 +633,23 @@ raw {
 
 	/// Computational univalence line `ua_line(A, B, e) : Interval -> Type_0` (`I0 -> A`, `I1 -> B`, verified `e : Equiv(A, B)`)
 	ua_line :: {A : TypeVal, B : TypeVal, e : Any} -> Any :=>
-		t(t(cubical_apply), t(t, pair(rt_glue, pair("Glue", pair(glue_fns, pair(Equiv(A, B), pair(A, pair(B, e))))))))
+		cub_op(rt_glue, "Glue", pair(glue_fns, pair(Equiv(A, B), pair(A, pair(B, e)))))
 	/// Cartesian V/Glue type `Glue(r, A, B, e)` (`I0 -> A`, `I1 -> B`, verified `e : Equiv(A, B)`)
 	Glue :: {r : Any, A : TypeVal, B : TypeVal, e : Any} -> TypeVal :=> ua_line(A, B, e)(r)
 	/// Glue element constructor `glue(r, a, b)` (`I0 -> a`, `I1 -> b`)
 	glue :: {r : Any, a : Any, b : Any} -> Any :=>
-		t(t(cubical_apply), t(t, pair(rt_glue_in, pair("GlueIn", pair(a, b)))))(r)
+		cub_op(rt_glue_in, "GlueIn", pair(a, b))(r)
 	/// Glue element eliminator `unglue(r, e, g) : B` (`I0 -> e.fst(g)`, `I1 -> g`)
 	unglue :: {r : Any, e : Any, g : Any} -> Any :=>
-		t(t(cubical_apply), t(t, pair(rt_unglue, pair("Unglue", pair(r, e)))))(g)
+		cub_op(rt_unglue, "Unglue", pair(r, e))(g)
 
 	impl Kan {
 		/// Type-directed Kan coercion `Kan.coe(r, s, A_line, a) : A_line(s)` (regular: `Kan.coe(r, r, A, a) = a`)
 		coe :: {r : Any, s : Any, A_line : Any, a : Any} -> Any :=>
-			t(t(cubical_apply), t(t, pair(rt_coe, pair("Coe", pair(r, pair(s, A_line))))))(a)
+			cub_op(rt_coe, "Coe", pair(r, pair(s, A_line)))(a)
 		/// Homogeneous Kan composition `Kan.hcom(A, r, s, faces, cap) : A`
 		hcom :: {A : TypeVal, r : Any, s : Any, faces : Any, cap : Any} -> Any :=>
-			t(t(cubical_apply), t(t, pair(rt_hcom, pair("Hcom", pair(A, pair(r, pair(s, faces)))))))(cap)
+			cub_op(rt_hcom, "Hcom", pair(A, pair(r, pair(s, faces))))(cap)
 	}
 
 	/// Dependent path `PathOver(P, p, a, b)` over a line `p : Interval -> A`:

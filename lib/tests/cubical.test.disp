@@ -55,6 +55,14 @@ test accepts(Path(Sigma(S1, DoubleCover), pair(S1.base, false), pair(S1.base, tr
 // `PathOver` dependent path over `S1.loop`
 test accepts(PathOver(DoubleCover, S1.loop, false, true), {i} => Kan.coe(I0, i, {j} => DoubleCover(S1.loop(j)), false)) = true
 
+// Checked level-0 wrappers (`ua_line_0`, `s1_elim_0`, `kan_transport`)
+test kan_transport(ua_line_0(Bool, Bool, flip_equiv), false) = true
+test kan_transport(ua_line_0(Int, Int, Int.succ_equiv), Int.pos(4)) = Int.pos(5)
+test s1_elim_0({_} => Bool, true, {_i} => true, S1.base) = true
+
+// Overlapping 2D `Kan.hcom` faces: agreeing faces accepted, conflicting faces rejected
+test accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {k} => S1.loop(k))], S1.base)) = true
+
 // World classification
 test accepts(TotalType_0, Interval) = true
 test accepts(PureType_0, S1) = true
@@ -84,3 +92,5 @@ test accepts(Interval -> Type_0, {i} => Glue(i, Bool, Unit, pair({_b} => t, pair
 test accepts(Empty, Kan.coe(I0, I1, {i} => if (i) { Empty } else { Unit }, t)) = false
 // Cannot forge `Path(Bool, true, false)` via inconsistent `Kan.hcom` face
 test accepts(Interval -> Bool, {i} => Kan.hcom(Bool, I0, I1, [pair(pair(i, I0), {_j} => true), pair(pair(i, I1), {_j} => false)], true)) = false
+// Cannot forge inconsistent 2D overlapping `Kan.hcom` faces (`S1.loop(k)` vs `S1.base` on `i == I0 /\ j == I0`)
+test accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {_k} => S1.base)], S1.base)) = false

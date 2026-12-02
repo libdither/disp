@@ -379,6 +379,9 @@ raw {
 								}
 								else if (is_former_v(A_u, "S1") || is_former_v(A_u, "Glue")) {
 									// Dependent Sigma over a higher/cubical base: transport `a2` along `fam o w1` via `coe`
+									E_c <- Chk.get_ev
+									let E_cub := if (is_leaf(Eval.cub_step(E_c))) { Eval.set_cub_step(E_c, Eval.cub_step(assume_of_v(A_u)(Val.unk("cub"), "None", E_c))) } else { E_c }
+									_      <- Chk.put_ev(E_cub)
 									let comp_fn := Val.conc({fm, w_in} => {i} => fm(w_in(i)))
 									c1     <- Chk.eval(comp_fn, fam_v)
 									line_f <- Chk.eval(c1, w1)
