@@ -1,4 +1,4 @@
-// Parametric polymorphism (`abs_t`, `forall_at`, `forall_k_at`, `erased_forall`) and stratified cumulative universes (`universe_t`, `Type_0..3`).
+// Parametric polymorphism (`Abs`, `ForallAt`, `ForallKAt`, `Implicit`) and stratified cumulative universes (`Universe`, `Type_0..3`).
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -16,17 +16,17 @@ raw {
 
 	// ================================================================ 5. Polymorphism & Stratified Universes
 
-	/// Abstract (parametric) type `abs_t(tag)`
+	/// Abstract (parametric) type `Abs(tag)`
 	/// Intro: value must carry the opaque `tag` | Elim: tag `u` as opaque `tag` (cannot be inspected or forged)
 	let abs_chk := {tag_v, E, fuel, next, v, k} =>
 		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { Why.fault(Why.not_abstract(diag_val(E, tag_v))) }
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
 	let abs_fns := mk_leaf_former(abs_chk, abs_asm, "Abs", "")
-	abs_t_at : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_f_at(lvl, tag, abs_fns)
-	abs_t : {tag : Any} -> Type_0 :=> abs_t_at(0, tag)
+	AbsAt : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_f_at(lvl, tag, abs_fns)
+	Abs : {tag : Any} -> Type_0 :=> AbsAt(0, tag)
 
 	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Any} -> Any :=>
-		if (is_zero(arity)) { abs_t_at(lvl, key) }
+		if (is_zero(arity)) { AbsAt(lvl, key) }
 		else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
 
 	/// Formation rules that a type's header level alone does not show (shallow: the outermost former only).
@@ -38,7 +38,7 @@ raw {
 		else { Chk.pure(t) }
 	}
 
-	/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
+	/// Stratified, cumulative universe `Universe(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
 	/// Intro: accept any well-formed type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
 	let univ_chk := Chk.from({lvl_v, v} => {
 		let lvl := Val.conc_val(lvl_v)
@@ -76,19 +76,21 @@ raw {
 	let univ_asm := define_asm(
 		{lvl_v, u, E} => {
 			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_f(lvl, Val.fork(Val.conc("Abs"), u), abs_fns), E))
+			let real_v :=
+				if (Val.is_unk(u) && is_fork(Val.sym_val(u)) && Val.sym_val(u).fst == "TyAbs") { Val.conc(AbsAt(lvl, pair("Abs", Val.sym_val(u).snd))) }
+				else { mk_type_val_f(lvl, Val.fork(Val.conc("Abs"), u), abs_fns) }
+			with_univ_tag(lvl, u, with_abs_type(u, real_v, E))
 		},
 		{lvl_v, u, c_v, E} => {
 			let rc := Eval.deep_resolve(E, c_v)
 			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	let univ_fns := mk_leaf_former(univ_chk, univ_asm, "Univ", "")
-	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fns)
-
+	Universe : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fns)
 
 	/// The same type seen from universe level `lvl` (cumulativity made explicit). A dependent `Pi`/`Sigma` sits at
 	/// its base's level, so a family with bigger fibers needs its base lifted to their level
-	lift_t : {lvl : Nat, A : TypeVal} -> TypeVal :=> {
+	Lift : {lvl : Nat, A : TypeVal} -> TypeVal :=> {
 		let (_drv, _k, l, d, fns) := A
 		mk_type_f_at(l.max(lvl), d, fns)
 	}
@@ -100,7 +102,7 @@ raw {
 			nx <- Chk.bump_next
 			E  <- Chk.get_ev
 			let X_unk := mk_fresh(pair("TyAbs", nx))
-			_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(abs_t_at(lvl, pair("Abs", nx))), E)))
+			_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(AbsAt(lvl, pair("Abs", nx))), E)))
 			body <- Chk.eval(Eval.unbox_val(E, x), X_unk)
 			_    <- tyop_chk(lvl, nat_pred(arity), body)
 			E_end <- Chk.get_ev
@@ -108,64 +110,69 @@ raw {
 			Chk.pure(x)
 		}
 
-	/// Shared quantifier intro body (`forall_k_at` and `forall_in`): bind opaque `X_unk`/`X_real`, evaluate `f(X_unk) : F(X_real)`, carry `user_ext`
-	forall_body_chk := {mk_real, tag_env, F_v, f} => {
-		nx   <- Chk.bump_next
-		E    <- Chk.get_ev
-		let X_real := mk_real(nx)
-		let X_unk := mk_fresh(pair("TyAbs", nx))
-		_    <- Chk.put_ev(tag_env(X_unk, X_real, with_abs_type(X_unk, Val.conc(X_real), E)))
-		body <- Chk.eval(f, X_unk)
-		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
-		_    <- Chk.val(B_v, body)
-		E_end <- Chk.get_ev
-		_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
-		Chk.pure(f)
+	/// Universe of `arity`-argument type operators over `Type_lvl` (lives in `Type_{lvl+1}`; `UnivFam(lvl) := UnivOp(lvl, 1)`)
+	let univ_op_chk := {payload, E, fuel, next, f, k} => {
+		let (lvl_v, arity_v) := unpack_v2(payload)
+		tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), f)(E, fuel, next, k)
 	}
+	let univ_op_asm := define_asm(
+		{payload, u, E} => {
+			let (lvl_v, arity_v) := unpack_v2(payload)
+			let lvl := Val.conc_val(lvl_v)
+			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, Val.conc_val(arity_v), pair("Abs", u))), E))
+		},
+		{payload, u, c_v, E} => refute_if_yes(univ_op_chk, payload, u, c_v, E))
+	let univ_op_fns := mk_leaf_former(univ_op_chk, univ_op_asm, "UnivOp", "")
+	UnivOp : {lvl : Nat, arity : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), pair(lvl, arity), univ_op_fns)
+	UnivFam : {lvl : Nat} -> TypeVal :=> UnivOp(lvl, 1)
 
-	/// Shared quantifier elim call (`forall_k_at` and `forall_in`): verify type argument `x` via `check_arg`, instantiate `F(unbox(x))`
-	forall_call_asm := {F_v, g, E, check_arg} =>
-		on_call(g, {self, fuel, next, x, stack, k, _prev} =>
-			check_arg(self, fuel, next, x, {fl1, nx1} => {
-				let r := mk_fresh(pair("inst", pair(g, nx1)))
-				let ux_v := Eval.unbox_val(self, x)
-				let finish := {E_s, fl2, nx2, B_v} => resume_with(assume_of_v(B_v)(r, "None", E_s), fl2, nx2, r, stack, k)
-				if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
-				else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
-			}), E)
-
-	/// Stratified universal quantification `forall_k_at(lvl, arity, F)` (lives in `Type_{lvl+1}`)
-	/// Intro: invent fresh opaque type `X` at `lvl`, evaluate `f(X)`, check result at `F(X)`
-	/// Elim: instantiating `g(T)` returns a fresh handle assumed at `F(T)`
+	/// Unified universal quantification `ForallIn(U, F)` over any universe `U` (`Universe(lvl)`, `UnivOp(lvl, arity)`, or `SubUniverse(...)`)
+	/// Intro: assume opaque `X_unk : U` (using `U`'s own assumption layer), instantiate `F(unbox(X_unk))`, check `f(X_unk)`
+	/// Elim: calling `g(T)` verifies `T : U` before instantiating `F(unbox(T))`
 	let forall_chk := Chk.from({payload, f} => {
-		let (lvl_v, arity_v, F_v) := unpack_v3(payload)
-		let lvl := Val.conc_val(lvl_v)
-		let arity := Val.conc_val(arity_v)
-		forall_body_chk({nx} => mk_abs_op_at(lvl, arity, pair("Abs", nx)), {X_unk, _X_real, E} => with_univ_tag(lvl, X_unk, E), F_v, f)
+		let (U_v, F_v) := unpack_v2(payload)
+		nx    <- Chk.bump_next
+		E     <- Chk.get_ev
+		let X_unk := mk_fresh(pair("TyAbs", nx))
+		let E1 := assume_of_v(U_v)(X_unk, "None", E)
+		let X_real := Eval.unbox_one(E1, X_unk)
+		_     <- Chk.put_ev(E1)
+		body  <- Chk.eval(f, X_unk)
+		B_v   <- Chk.apply_fam(F_v, X_real)
+		_     <- Chk.val(B_v, body)
+		E_end <- Chk.get_ev
+		_     <- Chk.put_ev(Eval.carry_ext(E, E_end))
+		Chk.pure(f)
 	})
 	let forall_asm := define_asm(
 		{payload, g, E} => {
-			let (lvl_v, arity_v, F_v) := unpack_v3(payload)
-			forall_call_asm(F_v, g, E, {self, fuel, next, x, on_ok} =>
-				and_then(tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), x)(Eval.unchecked(self), fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
-					on_ok(fl1, next)))
+			let (U_v, F_v) := unpack_v2(payload)
+			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
+				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
+					let r := mk_fresh(pair("inst", pair(g, nx1)))
+					let ux_v := Eval.unbox_val(self, x)
+					let finish := {E_s, fl2, nx2, B_v} => resume_with(assume_of_v(B_v)(r, "None", E_s), fl2, nx2, r, stack, k)
+					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
+					else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
+				}), E)
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
 	let forall_fns := mk_former(forall_chk, forall_asm, "Forall", "Fn", {d_v} => pair("Quant", d_v))
-	forall_k_at : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
-		mk_type_f_at(succ(lvl), pair(lvl, pair(arity, F)), forall_fns)
-	forall_k : {arity : Nat, F : Any} -> Type_1 :=> forall_k_at(0, arity, F)
-	forall_at : {lvl : Nat, F : Any} -> TypeVal :=> forall_k_at(lvl, 0, F)
-	forall_t : {F : Any} -> Type_1 :=> forall_k_at(0, 0, F)
-	forall_fam_t : {F : Any} -> Type_1 :=> forall_k_at(0, 1, F)
+	ForallIn : {U : TypeVal, F : Any} -> TypeVal :=> mk_type_f_at(type_level(U), pair(U, F), forall_fns)
+	ForallKAt : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
+		ForallIn(if (is_zero(arity)) { Universe(lvl) } else { UnivOp(lvl, arity) }, F)
+	ForallK : {arity : Nat, F : Any} -> Type_1 :=> ForallKAt(0, arity, F)
+	ForallAt : {lvl : Nat, F : Any} -> TypeVal :=> ForallIn(Universe(lvl), F)
+	Forall : {F : Any} -> Type_1 :=> ForallIn(Universe(0), F)
+	ForallFam : {F : Any} -> Type_1 :=> ForallIn(UnivFam(0), F)
 
-	/// Implicitly polymorphic (erased type parameter) former `erased_forall(F)`
+	/// Implicitly polymorphic (erased type parameter) former `Implicit(F)`
 	/// Intro: invent fresh opaque `X` and check `f : F(X)` directly (no runtime type argument)
 	/// Elim: calling `g(x)` instantiates `F` at `x`'s recorded type (or singleton `The(Any, x)`)
 	let erased_chk := Chk.from({F_v, f} =>
 		Chk.if_tagged(pair("Erased", F_v), f, {
 			nx  <- Chk.bump_next
-			B_v <- Chk.apply_fam(F_v, Val.conc(abs_t(pair("Abs", nx))))
+			B_v <- Chk.apply_fam(F_v, Val.conc(Abs(pair("Abs", nx))))
 			_   <- Chk.val(B_v, f)
 			Chk.pure(f)
 		}))
@@ -197,30 +204,14 @@ raw {
 					}
 					else { ans1 }
 				}
-				else if (Val.is_conc(x)) { try_inst(Val.conc(the_t(AnyT, Val.conc_val(x)))) }
-				else { try_inst(the_t_v(Val.conc(AnyT), x)) }
+				else if (Val.is_conc(x)) { try_inst(Val.conc(The(Any, Val.conc_val(x)))) }
+				else { try_inst(the_t_v(Val.conc(Any), x)) }
 			}, E))),
 		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
-	let erased_fns := mk_former(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => pair("Quant", Val.fork(Val.conc(0), Val.fork(Val.conc(0), d_v))))
-	erased_forall : {F : Any} -> Type_1 :=> mk_type_f_at(1, F, erased_fns)
+	let erased_fns := mk_former(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => pair("Quant", Val.fork(Val.conc(Universe(0)), d_v)))
+	Implicit : {F : Any} -> Type_1 :=> mk_type_f_at(1, F, erased_fns)
 
-	/// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
-	let univ_fam_chk := {lvl_v, E, fuel, next, f, k} => {
-		let lvl := Val.conc_val(lvl_v)
-		check_of(forall_at(lvl, {_A} => universe_t(lvl)))(E, fuel, next, f, k)
-	}
-	let univ_fam_asm := define_asm(
-		{lvl_v, u, E} => {
-			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, 1, pair("Abs", u))), E))
-		},
-		{lvl_v, u, c_v, E} => refute_if_yes(univ_fam_chk, lvl_v, u, c_v, E))
-	let univ_fam_fns := mk_leaf_former(univ_fam_chk, univ_fam_asm, "UnivFam", "")
-	univ_fam_t : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fam_fns)
-
-	/// Recognize `universe_t(lvl)` / `univ_fam_t(lvl)` (checks `type_level` first so level-0 abstract types short-circuit!)
-	is_univ_val :: TypeVal -> Bool := {T} =>
-		if (is_succ(type_level(T)) && is_type_val(T)) { T == universe_t(nat_pred(type_level(T))) } else { false }
-	is_univ_fam_val :: TypeVal -> Bool := {T} =>
-		if (is_succ(type_level(T)) && is_type_val(T)) { T == univ_fam_t(nat_pred(type_level(T))) } else { false }
+	/// Recognize `Universe(lvl)` / `UnivOp(lvl, arity)` via plain-data former tags (short-circuits on level-0 types)
+	is_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "Univ"
+	is_univ_fam_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "UnivOp"
 }

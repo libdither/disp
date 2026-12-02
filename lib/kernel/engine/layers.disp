@@ -99,7 +99,7 @@ raw {
 				})
 			}, E)))
 
-	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
+	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `Tree`
 	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=>
 		with_split(u, {self, fuel, next, cont} =>
 			if (is_zero(Eval.depth(self))) { Why.unsure(Why.out_of("Depth")) }
