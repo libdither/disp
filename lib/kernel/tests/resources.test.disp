@@ -106,7 +106,7 @@ test refute_at(SensitiveNat(4, add_n), quad_x, 64) = nothing
 test accepts(SensitiveNat(100, add_n), square_x) = false
 test is_found(refute_at(SensitiveNat(2, add_n), square_x, 256)) = true
 
-// ================================================================ 4. Effect / capability protocols (`effect_fn`)
+// ================================================================ 4. Effect / capability protocols (`EffectFn`)
 file_step := {st, op} =>
 	if (st == "Closed") { pair("Err", "use after close") }
 	else if (op == "Close") { pair("Ok", "Closed") }
@@ -137,7 +137,7 @@ test accepts(Budget2, {h} => seq(h(t), h(t))) = true
 test accepts(Budget2, {h} => seq(h(t), seq(h(t), h(t)))) = false
 test is_found(refute_at(Budget2, {h} => seq(h(t), seq(h(t), h(t))), 64)) = true
 
-// ================================================================ 5. Cost types (`cost_t`, mirroring `cost.test.disp`)
+// ================================================================ 5. Cost types (`CostOf`, mirroring `cost.test.disp`)
 CostNN := Cost(Nat, Nat)
 flat_bound := {_x} => 400
 small_bound := {_x} => 10
@@ -203,7 +203,7 @@ test accepts(Bnd20 -> Bnd10, {g, x} => g(x)) = false
 test accepts(Bnd20 -> Bnd50, {g, x} => g(g(g(x)))) = false
 test accepts(Bnd20 -> Bounded(Nat, Nat, {_x} => 100), {g, x} => g(g(x))) = true
 
-// 6d. Higher-order `cost_asm`: preserves dependent `bounded_t(A, B, w.fst)` on `w.snd`
+// 6d. Higher-order `cost_asm`: preserves dependent `Bounded(A, B, w.fst)` on `w.snd`
 test accepts(CostNN -> CostNN, {w} => w) = true
 test accepts(CostNN -> CostNN, {w} => pair(w.fst, w.snd)) = true
 

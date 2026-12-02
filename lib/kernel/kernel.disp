@@ -1,7 +1,7 @@
 // Disp evaluator-map kernel barrel & public entrypoints (`why`, `accepts`, `check_all`, `refute_at`).
 // Implementation is modularized across:
 //   - `engine.disp`        : case derivation, layered `Eval` machine, assumption combinators, `as`, callable `mk_type`
-//   - `formers.disp`       : composable type formers & stratified cumulative universes (`universe_t`)
+//   - `formers.disp`       : composable type formers & stratified cumulative universes (`Universe`)
 //   - `resources.disp`     : `meta.ext`-based affine/linear/graded/sensitivity/effect/cost formers
 //   - `stream_refute.disp` : stream-backed refutation (`refute_stream`, `refute_verdict`, finite types)
 open use "prelude.disp"

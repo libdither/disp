@@ -53,7 +53,7 @@ raw {
 
 	impl FiniteDesc {
 		/// Build a finite type directly from an explicit member list (pairs the type with its exact member list)
-		new : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, data_t(one_of_pred(members))))
+		new : {members : List(Tree)} -> FiniteDesc :=> pair("Finite", pair(members, Data(one_of_pred(members))))
 		is_desc : Tree -> Bool := {F} => is_fork(F) && F.fst == "Finite"
 		members : {F : FiniteDesc} -> List(Tree) :=> { let (_, ms, _) := F; ms }
 		type_of : {F : FiniteDesc} -> TypeVal :=> { let (_, _, ty) := F; ty }
@@ -67,7 +67,7 @@ raw {
 			let dom_ms := FiniteDesc.members(F_dom)
 			let cod_ms := FiniteDesc.members(F_cod)
 			let tables := map_c(table_assignments(dom_ms, cod_ms), table_fn)
-			pair("Finite", pair(tables, fn_t(FiniteDesc.type_of(F_dom), FiniteDesc.type_of(F_cod))))
+			pair("Finite", pair(tables, Fn(FiniteDesc.type_of(F_dom), FiniteDesc.type_of(F_cod))))
 		}
 	}
 

@@ -47,8 +47,8 @@ test accepts(LinearType_1, {A : LinearType_0} -> LinearFn(A, A)) = true
 test accepts(LinearType_1, {A : LinearType_0} -> A -> A) = false
 
 // FinType: accepts finite non-recursive data & pairs, rejects Nat, List, functions, recursive ADTs
-ColorF := adt_t({_S} => [pair("R", []), pair("G", []), pair("B", [])])
-RecF := adt_t({S} => [pair("Z", []), pair("S", [S])])
+ColorF := ADT({_S} => [pair("R", []), pair("G", []), pair("B", [])])
+RecF := ADT({S} => [pair("Z", []), pair("S", [S])])
 test accepts(FinType_0, Unit) = true
 test accepts(FinType_0, Bool) = true
 test accepts(FinType_0, Empty) = true
@@ -85,7 +85,7 @@ test accepts({A : TotalType_0} -> PureType_0, {A} => A) = false
 test accepts({A : TotalType_0} -> FinType_0, {A} => A) = false
 test accepts({A : PureType_0} -> LinearType_0, {A} => A) = false
 
-// ================================================================ 4. Bounded polymorphism (`forall_in`) & `as_in_world`
+// ================================================================ 4. Bounded polymorphism (`ForallIn`) & `as_in_world`
 test accepts(({A : TotalType_0} -> A -> A) -> Nat -> Nat, {g, n} => g(Nat, n)) = true
 test accepts(({A : TotalType_0} -> A -> A) -> PartialFn(Nat, Nat) -> PartialFn(Nat, Nat), {g, f} => g(PartialFn(Nat, Nat), f)) = false
 test accepts({A : TotalType_0} -> A -> A, {A, x} => as_in_world(TotalType_0, A -> A, {y} => y)(x)) = true

@@ -1,10 +1,10 @@
 // Core composable type formers & stratified universes barrel.
 // Ordered along the Type-Theory Ladder under `lib/kernel/formers/`:
 //   - `formers/core.disp`       : atoms, refinements, equality, Sigma/Pair, Pi/Fn/Partial/FnLazy
-//   - `formers/data.disp`       : `ListT` and generic algebraic data types (`adt_t`, `data_desc`, `rec_adt`)
-//   - `formers/universes.disp`  : parametric polymorphism (`forall*`, `erased_forall`) & cumulative `universe_t`
-//   - `formers/extensions.disp` : quotients (`quot_t`/`quot_pi`), `opaque_with_elim`, `bounded_pi`/`bounded_t`
-//   - `formers/path.disp`       : observational equality (`path_t` / `Path`) and equivalences (`equiv_t` / `Equiv`)
+//   - `formers/data.disp`       : `List` and generic algebraic data types (`ADT`, `data_desc`, `rec_adt`)
+//   - `formers/universes.disp`  : parametric polymorphism (`forall*`, `Implicit`) & cumulative `Universe`
+//   - `formers/extensions.disp` : quotients (`Quotient`/`QuotPi`), `Opaque`, `BoundedPi`/`Bounded`
+//   - `formers/path.disp`       : observational equality (`Path` / `Path`) and equivalences (`Equiv` / `Equiv`)
 open use "formers/core.disp"
 open use "formers/data.disp"
 open use "formers/universes.disp"

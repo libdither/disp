@@ -54,7 +54,7 @@ test is_type_val(NatP) = false
 test accepts(Tree -> Tree, {x} => pair(pair(t, "U"), x)) = true
 
 // ---- 3. Unrecognized plain predicates work directly as types (Goal 4 fallback!)
-// Raw `NatP` (not wrapped in `data_t`) gets automatic case derivation + refutation
+// Raw `NatP` (not wrapped in `Data`) gets automatic case derivation + refutation
 test Fn(NatP, NatP)(succ) = true
 test Fn(NatP, NatP)(dbl_n) = true
 test Fn(NatP, NatP)(dup_fn) = false
