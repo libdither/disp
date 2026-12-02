@@ -31,6 +31,7 @@ export interface ResolvedRecord {
   fields: string[]
   fieldTrees?: Tree[]
   fieldTypes?: (Tree | null)[]
+  fieldVerified?: boolean[]
   fieldTypeExprs?: (Expr | null)[]
   fieldGuards?: (Tree | null)[]
   fieldCerts?: (LicenseCert | null)[]

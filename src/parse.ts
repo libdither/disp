@@ -36,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "==", "!=", "&&", "||", "|", "=>", "->", "<-", "→", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "==", "!=", "&&", "||", "|", "=>", "->", "<-", "→", "*", "+", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -184,6 +184,7 @@ export type Expr =
   // vars the way `if` branches are.
   | { tag: "if"; cond: Expr; thenBody: Expr; elseBody: Expr }
   | { tag: "match"; cond: Expr; arms: Arm[]; matcher?: Expr; ifLet?: boolean }
+  | { tag: "path"; lhs: Expr; rhs: Expr; type?: Expr }
 
 // A binder parameter. `default` (a `:= expr` suffix) is the named-argument
 // fallback: when a function declared `{x : A, y : B := d} -> …` is *named-called*
@@ -445,16 +446,93 @@ const postfix = (ts: Tok[], start: Expr, from: Pos): Res<Expr> => {
   return ok(result, pos)
 }
 
-// simple/lineSimple differ only in which braced parser and which `if` atom
+// Parenthesized: ( expr ), ( expr : type ), or right-nested pair tuple ( e1, e2, ... ).
+const parenP: P<Expr> = (ts, i) => {
+  const open = punctP("(")(ts, i)
+  if (!open.ok) return open
+  let pos = open.pos
+  while (ts[pos].t === "nl") pos++
+  const first = lazy(() => expr)(ts, pos)
+  if (!first.ok) return first
+  pos = first.pos
+  while (ts[pos].t === "nl") pos++
+  if (ts[pos].t === "punct" && (ts[pos] as any).v === ":") {
+    const tyR = seq(skipNl, lazy(() => expr), nl(punctP(")")))(ts, pos + 1)
+    if (!tyR.ok) return tyR
+    return ok({ tag: "ann" as const, expr: first.v, type: tyR.v[1] }, tyR.pos)
+  }
+  if (ts[pos].t === "punct" && (ts[pos] as any).v === ",") {
+    const elems: Expr[] = [first.v]
+    while (ts[pos].t === "punct" && (ts[pos] as any).v === ",") {
+      pos++
+      while (ts[pos].t === "nl") pos++
+      if (ts[pos].t === "punct" && (ts[pos] as any).v === ")") {
+        if (elems.length < 2) return err("tuple needs at least two elements", pos)
+        break
+      }
+      const next = lazy(() => expr)(ts, pos)
+      if (!next.ok) return next
+      elems.push(next.v)
+      pos = next.pos
+      while (ts[pos].t === "nl") pos++
+    }
+    const close = punctP(")")(ts, pos)
+    if (!close.ok) return close
+    let acc = elems[elems.length - 1]
+    for (let k = elems.length - 2; k >= 0; k--) {
+      acc = { tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("pair") }, x: elems[k] }, x: acc }
+    }
+    return ok(acc, close.pos)
+  }
+  const close = punctP(")")(ts, pos)
+  if (!close.ok) return close
+  return ok(first.v, close.pos)
+}
+
+// Implicit erased-type binder: `[A, B, C] -> body` or `[A, B, C : Type] -> body`.
+// Desugars to nested `@sugar:Implicit({A} => ...)` with `doc: Type` on each binder so
+// compile-time type inference (`<->`, `.field`) knows `A : Type`.
+const implicitParamP: P<{ name: string; type: Expr | null }> = nl(map(
+  seq(idP, optional(seq(nl(punctP(":")), skipNl, lazy(() => expr)))),
+  ([name, ann]) => ({ name, type: ann ? ann[2] : null }),
+))
+const makeImplicitBinder = (bodyParser: () => P<Expr>): P<Expr> => (ts, i) => {
+  const open = punctP("[")(ts, i)
+  if (!open.ok) return open
+  const head = seq(sepBy1(implicitParamP, commaP), nl(punctP("]")), nl(arrowP))(ts, open.pos)
+  if (!head.ok) return err("not an implicit binder", i)
+  const [params] = head.v
+  for (const p of params) {
+    if (p.name === "_") return err("implicit binder parameter cannot be '_'", i)
+    if (p.type !== null && !(p.type.tag === "var" && (p.type.name === "Type" || p.type.name === "Type_0"))) {
+      throw new Error(`parse: '[${p.name} : ...]' binds erased Type parameters — omit ': T' or write ': Type'`)
+    }
+  }
+  let pos = head.pos
+  while (ts[pos].t === "nl") pos++
+  const bodyR = bodyParser()(ts, pos)
+  if (!bodyR.ok) return bodyR
+  const typeVar: Expr = { tag: "var", name: "Type" }
+  const wrapped = params.reduceRight<Expr>(
+    (acc, p) => ({
+      tag: "app",
+      f: { tag: "var", name: sugarVarName("Implicit") },
+      x: { tag: "binder", fat: true, params: [{ name: p.name, type: null, doc: typeVar }], body: acc },
+    }),
+    bodyR.v,
+  )
+  return ok(attachSpan(wrapped, spanBetween(ts, i, bodyR.pos)), bodyR.pos)
+}
+const implicitBinderP: P<Expr> = makeImplicitBinder(() => expr)
+const lineImplicitBinderP: P<Expr> = makeImplicitBinder(() => lineExpr)
+
+// simple/lineSimple differ only in which braced, implicit-binder, and `if` parsers
 // they use (multi-line vs newline-terminated bodies — see ifP / lineIfP).
-const makeSimple = (bracedP: () => P<Expr>, ifAtom: () => P<Expr>): P<Expr> => spanned(lazy(() => alt<Expr>(
-  // Parenthesized: ( expr ) or ( expr : expr )
-  map(
-    seq(punctP("("), skipNl, lazy(() => expr), nl(optional(seq(punctP(":"), skipNl, lazy(() => expr)))), nl(punctP(")"))),
-    ([, , e, ann]) => ann ? { tag: "ann", expr: e, type: ann[2] } : e,
-  ),
+const makeSimple = (bracedP: () => P<Expr>, ifAtom: () => P<Expr>, impBinderP: () => P<Expr>): P<Expr> => spanned(lazy(() => alt<Expr>(
+  parenP,
   lazy(() => matchP),
   lazy(ifAtom),
+  lazy(impBinderP),
   lazy(() => arrayP),
   lazy(() => sumTypeP),
   lazy(bracedP),
@@ -465,7 +543,7 @@ const makeSimple = (bracedP: () => P<Expr>, ifAtom: () => P<Expr>): P<Expr> => s
   holeP,
   map(idP, (name): Expr => ({ tag: "var", name })),
 )))
-const simple: P<Expr> = makeSimple(() => braced, () => ifP)
+const simple: P<Expr> = makeSimple(() => braced, () => ifP, () => implicitBinderP)
 
 // Check if position starts a field definition (IDENT ":=" or IDENT ":" ... ":=").
 // Used to prevent atoms from consuming field starts after a newline.
@@ -478,8 +556,8 @@ function isFieldStart(ts: Tok[], i: number): boolean {
   while (q < ts.length && ts[q].t !== "eof") {
     if (ts[q].t === "punct") {
       const v = (ts[q] as any).v
-      if (v === "(" || v === "call(" || v === "{") depth++
-      else if (v === ")" || v === "}") { if (depth === 0) break; depth-- }
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
+      else if (v === ")" || v === "}" || v === "]") { if (depth === 0) break; depth-- }
       else if (depth === 0 && v === ":=") return true
       else if (depth === 0 && (v === ";" || v === "=")) break
     }
@@ -504,7 +582,7 @@ function isDeclStart(ts: Tok[], i: number): boolean {
     if (t.t === "kw" && depth === 0) return false
     if (t.t === "punct") {
       const v = (t as any).v
-      if (v === "(" || v === "call(" || v === "{" || (v === "[" || v === "idx[")) depth++
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
       else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
       else if (depth === 0 && (v === ":=" || v === ":" || v === "::")) return true
       else if (depth === 0 && (v === "=" || v === ";" || v === "=>" || v === "->")) return false
@@ -530,7 +608,7 @@ function isEquationStart(ts: Tok[], i: number): boolean {
     if (t.t === "kw" && depth === 0) return false
     if (t.t === "punct") {
       const v = (t as any).v
-      if (v === "(" || v === "call(" || v === "{" || (v === "[" || v === "idx[")) depth++
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
       else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
       else if (depth === 0 && v === "=") return true
       else if (depth === 0 && (v === ":=" || v === ":" || v === "::" || v === ";" || v === "=>" || v === "->")) return false
@@ -620,7 +698,7 @@ const app: P<Expr> = makeApp(atom)
 // In line mode, newlines terminate expressions. Braces still group freely.
 // This prevents `let x = a\nb` from parsing `a b` as one expression.
 
-const lineSimple: P<Expr> = makeSimple(() => lineBraced, () => lineIfP)
+const lineSimple: P<Expr> = makeSimple(() => lineBraced, () => lineIfP, () => lineImplicitBinderP)
 
 const lineAtom: P<Expr> = withProj((ts, i) => {
   if (ts[i].t === "nl") return err(`unexpected newline`, i)
@@ -633,12 +711,16 @@ const lineApp: P<Expr> = (ts, i) => {
   return makeApp(withProj(lineSimple))(ts, i)
 }
 
-// ── Infix tier: closed set with standard boolean precedence:
+// ── Infix tier: closed set with standard precedence:
+//   product (`*`):           right-associative, `A * B` → `Pair(A, B)`
+//   sum (`+`):               right-associative, `A + B` → `Either(A, B)`
 //   comparison (`==`, `!=`): non-associative, binds tighter than `&&`/`||`
 //   conjunction (`&&`):      right-associative, short-circuiting (`if a { b } else { false }`)
 //   disjunction (`||`):      right-associative, short-circuiting (`if a { true } else { b }`)
-// Pure sugar: `a == b` → `tree_eq a b`; `a != b` → `if (tree_eq a b) { false } else { true }`.
+//   path (`<->`, `<->[T]`):  non-associative, `a <-> b` → `Path(T, a, b)` (T inferred unless explicit)
 const INFIX_DESUGAR: Record<string, (a: Expr, b: Expr) => Expr> = {
+  "*": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Pair") }, x: a }, x: b }),
+  "+": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Either") }, x: a }, x: b }),
   "==": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: "@sugar:tree_eq" }, x: a }, x: b }),
   "!=": (a, b) => ({
     tag: "if",
@@ -653,15 +735,37 @@ const cmpOpP: P<string> = alt<string>(
   map(nl(punctP("==")), () => "=="),
   map(nl(punctP("!=")), () => "!="),
 )
+const pathOpP: P<Expr | null> = alt<Expr | null>(
+  map(seq(nl(punctP("<->[")), skipNl, lazy(() => expr), nl(punctP("]"))), ([, , ty]) => ty),
+  map(nl(punctP("<->")), () => null),
+)
 
-// makeExpr: infix tiers (`==`/`!=` > `&&` > `||`) + arrow-suffix handler shared by expr and lineExpr.
+// makeExpr: infix tiers (`*` > `+` > `==`/`!=` > `&&` > `||` > `<->`) + arrow-suffix handler.
 const makeExpr = (appP: P<Expr>): P<Expr> => {
-  const cmpExpr: P<Expr> = (ts, i) => {
+  const prodExpr: P<Expr> = (ts, i) => {
     const lhs = appP(ts, i)
+    if (!lhs.ok) return lhs
+    const op = nl(punctP("*"))(ts, lhs.pos)
+    if (!op.ok) return lhs
+    const rhs = seq(skipNl, prodExpr)(ts, op.pos)
+    if (!rhs.ok) return rhs
+    return ok(attachSpan(INFIX_DESUGAR["*"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
+  }
+  const sumExpr: P<Expr> = (ts, i) => {
+    const lhs = prodExpr(ts, i)
+    if (!lhs.ok) return lhs
+    const op = nl(punctP("+"))(ts, lhs.pos)
+    if (!op.ok) return lhs
+    const rhs = seq(skipNl, sumExpr)(ts, op.pos)
+    if (!rhs.ok) return rhs
+    return ok(attachSpan(INFIX_DESUGAR["+"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
+  }
+  const cmpExpr: P<Expr> = (ts, i) => {
+    const lhs = sumExpr(ts, i)
     if (!lhs.ok) return lhs
     const op = cmpOpP(ts, lhs.pos)
     if (!op.ok) return lhs
-    const rhs = seq(skipNl, appP)(ts, op.pos)
+    const rhs = seq(skipNl, sumExpr)(ts, op.pos)
     if (!rhs.ok) return rhs
     const more = cmpOpP(ts, rhs.pos)
     if (more.ok) throw new Error(`parse: comparison operators (==, !=) are non-associative — parenthesize`)
@@ -685,8 +789,22 @@ const makeExpr = (appP: P<Expr>): P<Expr> => {
     if (!rhs.ok) return rhs
     return ok(attachSpan(INFIX_DESUGAR["||"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
   }
-  const p: P<Expr> = (ts, i) => {
+  const pathExpr: P<Expr> = (ts, i) => {
     const lhs = orExpr(ts, i)
+    if (!lhs.ok) return lhs
+    const op = pathOpP(ts, lhs.pos)
+    if (!op.ok) return lhs
+    const rhs = seq(skipNl, orExpr)(ts, op.pos)
+    if (!rhs.ok) return rhs
+    const more = pathOpP(ts, rhs.pos)
+    if (more.ok) throw new Error(`parse: path operator (<->) is non-associative — parenthesize`)
+    const node: Expr = op.v != null
+      ? { tag: "path", lhs: lhs.v, rhs: rhs.v[1], type: op.v }
+      : { tag: "path", lhs: lhs.v, rhs: rhs.v[1] }
+    return ok(attachSpan(node, spanBetween(ts, i, rhs.pos)), rhs.pos)
+  }
+  const p: P<Expr> = (ts, i) => {
+    const lhs = pathExpr(ts, i)
     if (!lhs.ok) return lhs
     const arr = arrowP(ts, lhs.pos)
     if (!arr.ok) return lhs
@@ -738,9 +856,22 @@ const binderParam: P<Param> = nl(map(
 ))
 
 // Parse binder: params "}" ARROW body. Parameterized by bodyParser.
+// In thin `->` binders, grouped params `{A, B, C : Type}` share the trailing `: Type`
+// backward across immediately preceding untyped params in the same group.
 const makeBinderInner = (bodyParser: P<Expr>): P<Expr> => map(
   seq(sepBy1(binderParam, commaP), nl(punctP("}")), nl(alt(arrowP, punctP("=>"))), skipNl, lazy(() => bodyParser)),
-  ([params, , arr, , body]) => ({ tag: "binder" as const, params, body, ...((arr as any).v === "=>" ? { fat: true } : {}) }),
+  ([rawParams, , arr, , body]) => {
+    const fat = (arr as any).v === "=>"
+    const params = rawParams.slice()
+    if (!fat) {
+      let currentType: Expr | null = null
+      for (let k = params.length - 1; k >= 0; k--) {
+        if (params[k].type != null) currentType = params[k].type
+        else if (currentType != null) params[k] = { ...params[k], type: currentType }
+      }
+    }
+    return { tag: "binder" as const, params, body, ...(fat ? { fat: true } : {}) }
+  },
 )
 const binderInner: P<Expr> = makeBinderInner(lazy(() => expr))
 const lineBinderInner: P<Expr> = makeBinderInner(lazy(() => lineExpr))
@@ -830,12 +961,23 @@ const matchArmP: P<Arm> = nl((ts, i) => {
 // node; the desugar to the §2.6 cut lives in compile.ts, where arm bodies are
 // closed over their free vars (so it can consult the compiled bodies). Tags are
 // the constructor *names as strings*; `_` is the wildcard/default arm.
+// Match arm separator: `,`, `;`, or newline (allows terse single-line comma-separated arms).
+const matchArmSepP: P<null> = (ts, i) => {
+  if (ts[i].t === "nl" || (ts[i].t === "punct" && ((ts[i] as any).v === ";" || (ts[i] as any).v === ","))) {
+    let pos = i + 1
+    while (ts[pos].t === "nl" || (ts[pos].t === "punct" && ((ts[pos] as any).v === ";" || (ts[pos] as any).v === ","))) pos++
+    return ok(null, pos)
+  }
+  return err(`expected ',', ';', or newline, got ${describe(ts[i])}`, i)
+}
+
 const matchP: P<Expr> = (ts, i) => {
   const r = seq(
     kwP("match"), skipNl, lazy(() => app),
     optional(seq(nl(punctP(":")), skipNl, lazy(() => simple))),
     nl(punctP("{")),
-    sepBy1(matchArmP, semiP),
+    sepBy1(matchArmP, matchArmSepP),
+    optional(matchArmSepP),
     nl(punctP("}")),
   )(ts, i)
   if (!r.ok) return r
@@ -1108,14 +1250,29 @@ const bindWrap = (ann: { ty: Expr } | null | undefined, value: Expr, recName: st
   // split. One group = the full-arity fixpoint.
   const groups: Param[][] = []
   let ty = ann.ty
-  outer: while (ty.tag === "binder" && !ty.fat) {
-    const g: Param[] = []
-    for (const p of ty.params) {
-      if (p.name === null) { if (g.length > 0) groups.push(g); break outer }
-      g.push({ name: p.name, type: null, doc: p.type })
+  outer: while (true) {
+    // Skip erased `Implicit` binders (`[A, B] -> ...` or `Implicit({A} => ...)`)
+    // since Implicit type parameters do not take runtime lambda arguments.
+    if (
+      ty.tag === "app"
+      && ty.f.tag === "var"
+      && (ty.f.name === "Implicit" || ty.f.name === sugarVarName("Implicit"))
+      && ty.x.tag === "binder" && ty.x.fat
+    ) {
+      ty = ty.x.body
+      continue
     }
-    groups.push(g)
-    ty = ty.body
+    if (ty.tag === "binder" && !ty.fat) {
+      const g: Param[] = []
+      for (const p of ty.params) {
+        if (p.name === null) { if (g.length > 0) groups.push(g); break outer }
+        g.push({ name: p.name, type: null, doc: p.type })
+      }
+      groups.push(g)
+      ty = ty.body
+      continue
+    }
+    break
   }
   if (groups.length === 0) throw new Error(`parse: ':=>' needs leading named binder parameters ({x : A} -> …) to bind from`)
   if (recName === null)
@@ -1597,7 +1754,7 @@ function scanForBareEq(ts: Tok[], q: number): boolean {
   while (q < ts.length && ts[q].t !== "eof") {
     if (ts[q].t === "punct") {
       const v = (ts[q] as any).v
-      if (v === "(" || v === "call(" || v === "{" || (v === "[" || v === "idx[")) depth++
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
       else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
       else if (depth === 0 && v === "=") return true
     }
@@ -1900,6 +2057,13 @@ const rewriteSelfType = (e: Expr, typeName: string, paramNames: string[], selfNa
       return { ...e, expr: rewriteSelfType(e.expr, typeName, paramNames, selfName), type: rewriteSelfType(e.type, typeName, paramNames, selfName) }
     case "proj":
       return { tag: "proj", target: rewriteSelfType(e.target, typeName, paramNames, selfName), field: e.field }
+    case "path":
+      return {
+        tag: "path",
+        lhs: rewriteSelfType(e.lhs, typeName, paramNames, selfName),
+        rhs: rewriteSelfType(e.rhs, typeName, paramNames, selfName),
+        ...(e.type ? { type: rewriteSelfType(e.type, typeName, paramNames, selfName) } : {}),
+      }
     default:
       return e
   }

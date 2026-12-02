@@ -245,6 +245,15 @@ describe("Disp linter rules", () => {
     expect(rules(allowGroup, "no-unused-binding")).toEqual([])
     expect(rules(allowGroup, "no-unused-field")).toEqual([])
   })
+
+  it("no-trivial-alias flags unannotated single-var rebindings and allows annotated or suppressed ones", () => {
+    expect(rules("Foo := bar\n", "no-trivial-alias")).toEqual(["no-trivial-alias"])
+    expect(rules("let Foo := bar\n", "no-trivial-alias")).toEqual(["no-trivial-alias"])
+    expect(rules("Foo : Nat := bar\n", "no-trivial-alias")).toEqual([])
+    expect(rules("Ok : Implicit({T} => T -> Option(T)) := Option.Some\n", "no-trivial-alias")).toEqual([])
+    expect(rules("flag := true\n", "no-trivial-alias")).toEqual([])
+    expect(rules("// lint-allow(no-trivial-alias)\nType := Type_0\n", "no-trivial-alias")).toEqual([])
+  })
 })
 
 describe("Repo-wide Disp strict lint (lib/, examples/, bench/)", () => {
