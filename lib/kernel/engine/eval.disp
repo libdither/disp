@@ -121,7 +121,7 @@ raw {
 		tick :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Tick", 0) }
 		clock_gen :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Clock", 0) }
 		always_open :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "AlwaysOpen", false) }
-		cub_step :: Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "CubStep", t) }
+		cub_step : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "CubStep", t) }
 
 		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { E.with_ext(pair([], [pair(key, val)])) }
@@ -132,7 +132,7 @@ raw {
 			if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
 		set_always_open : {E : Eval, b : Bool} -> Eval :=>
 			if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
-		set_cub_step :: {E : Eval, h : Tree} -> Eval :=>
+		set_cub_step : {E : Eval, h : Tree} -> Eval :=>
 			if (is_leaf(E.ext) && is_leaf(h)) { E } else { Eval.set_scope(E, "CubStep", h) }
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext) && is_leaf(c)) { E } else { Eval.set_scope(E, "Cap", c) }
@@ -620,16 +620,10 @@ raw {
 		}
 		else { "" }
 	raw_ty_data := {T} => { let (_k, body) := T.snd; let (_lvl, d, _fns) := body; d }
-	type_level_v_raw :: Tree -> Nat := {T_v} =>
-		if (is_type_v(T_v)) {
-			let (_, _, lv, _) := unpack_v4(T_v)
-			if (Val.is_conc(lv)) { Val.conc_val(lv) } else { 0 }
-		}
-		else { 0 }
 
-	/// Tiny runtime combinator for Cartesian cubical ops (`p = pair(rt_fn, pair(op, payload))`);
-	/// kernel check mode intercepts `Val.cubical_apply` in `base_s_r` and verifies `op`/`payload` directly.
-	cubical_apply := {x, p} => p.fst(x, p.snd)
+	/// Tiny runtime combinator for Cartesian cubical ops (`p = pair(pair(rt_fn, chk_step), pair(op, payload))`);
+	/// kernel evaluation intercepts `Val.cubical_apply` in `base_s_r` and dispatches `chk_step` directly.
+	cubical_apply := {x, p} => { let (fns, rest) := p; fns.fst(x, rest) }
 
 	impl Val {
 		as_apply := Val.conc(as_apply)

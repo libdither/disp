@@ -366,3 +366,47 @@ guarded_no_join : Eq(accepts({A : Type_0, x : Later(Later(A))} -> Later(A), {_A,
 guarded_no_promote : Eq(accepts({A : Type_0, x : Later(A)} -> Always(Later(A)), {_A, x} => x), false) := t
 guarded_no_empty_gfix : Eq(accepts(Later(Empty), gfix(Empty, {self} => self(t))), false) := t
 guarded_no_forged_gfix : Eq(accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pair(Empty, Any), {_} => t)))), false) := t
+
+// ================================================================ 13. Cartesian cubical (`Interval`, `S1`, `Glue`, `Kan`, `PathOver`) soundness laws
+// Lexically-scoped cubical step handler round-trip & independence
+eval_cub_step_default : Eq(Eval.cub_step(E_check_base), t) := t
+eval_cub_step_roundtrip : {h : Tree} -> Eq(Eval.cub_step(Eval.set_cub_step(E_check_base, h)), h) :=> t
+eval_cub_step_indep_tick : {h : Tree, n : Nat} -> Eq(Eval.tick(Eval.set_cub_step(Eval.set_tick(E_check_base, n), h)), n) :=> t
+
+// `with_dim` sealing & K-skip preservation (universally quantified over handles)
+let dim_ev := {u} => with_dim(Val.unk(u), E_check_base)
+dim_has_tag : {u : Tree} -> Eq(Eval.has_tag(dim_ev(u), "Dim", Val.unk(u)), true) :=> t
+dim_blocks_tri : {u : Tree} -> Eq(call_app(dim_ev(u), Val.conc(is_leaf), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Dim"))) :=> t
+dim_blocks_app : {u : Tree, x : Tree} -> Eq(call_app(dim_ev(u), Val.unk(u), Val.conc(x)), Why.wall(Why.barrier("Apply", "Dim"))) :=> t
+dim_k_skip : {u : Tree, v : Tree} -> Eq(Eval.run(dim_ev(u), 2, 0, Machine.run(Val.conc(pair(t, v)), Val.unk(u), []), ret_raw), found(v)) :=> t
+
+// `S1` HIT sealing barriers (universally quantified over handles)
+let s1_ev := {u} => assume_of(S1)(Val.unk(u), "None", E_check_base)
+s1_has_tag : {u : Tree} -> Eq(Eval.has_tag(s1_ev(u), "S1", Val.unk(u)), true) :=> t
+s1_blocks_tri : {u : Tree} -> Eq(call_app(s1_ev(u), Val.conc(is_leaf), Val.unk(u)), Why.wall(Why.barrier("Inspect", "S1"))) :=> t
+s1_blocks_app : {u : Tree, x : Tree} -> Eq(call_app(s1_ev(u), Val.unk(u), Val.conc(x)), Why.wall(Why.barrier("Apply", "S1"))) :=> t
+s1_blocks_eq : {u : Tree, y : Tree} -> Eq(call_eq(s1_ev(u), Val.unk(u), Val.conc(y)), Why.wall(Why.barrier("Compare", "S1"))) :=> t
+
+// `is_set_type_v` classification: UIP holds on sets (`Nat`, `Bool`) and is disabled on `S1` and `Path(S1, ...)`
+set_type_nat : Eq(is_set_type_v(E_check_base, Val.conc(Nat)), true) := t
+set_type_bool : Eq(is_set_type_v(E_check_base, Val.conc(Bool)), true) := t
+set_type_s1_false : Eq(is_set_type_v(E_check_base, Val.conc(S1)), false) := t
+set_type_s1_path_false : Eq(is_set_type_v(E_check_base, Val.conc(Path(S1, S1.base, S1.base))), false) := t
+
+// Judgmental endpoint, beta, and regularity laws (with full dependent cubical types)
+s1_loop_i0 : Eq(S1.loop(I0), S1.base) := t
+s1_loop_i1 : Eq(S1.loop(I1), S1.base) := t
+s1_elim_base : {P : S1 -> Type_0, b : P(S1.base), l : PathOver(P, S1.loop, b, b)} -> Eq(S1.elim(P, b, l, S1.base), b) :=> t
+glue_i0 : {A : Type_0, B : Type_0, e : Equiv(A, B)} -> Eq(Glue(I0, A, B, e), A) :=> t
+glue_i1 : {A : Type_0, B : Type_0, e : Equiv(A, B)} -> Eq(Glue(I1, A, B, e), B) :=> t
+glue_in_i0 : {a : Tree, b : Tree} -> Eq(glue(I0, a, b), a) :=> t
+glue_in_i1 : {a : Tree, b : Tree} -> Eq(glue(I1, a, b), b) :=> t
+unglue_i1 : {e : Tree, g : Tree} -> Eq(unglue(I1, e, g), g) :=> t
+kan_coe_refl : {A : Interval -> Type_0, r : Interval, a : A(r)} -> Eq(Kan.coe(r, r, A, a), a) :=> t
+
+// Negative Cartesian cubical soundness rejections
+cubical_no_dim_branch : Eq(accepts(Interval -> Nat, {i} => if (i) { 1 } else { 2 }), false) := t
+cubical_no_dim_eq : Eq(accepts(Interval -> Bool, {i} => i == I0), false) := t
+cubical_no_s1_ott : Eq(accepts(Path(S1, S1.base, S1.base), t), false) := t
+cubical_no_s1_uip : Eq(accepts(Path(Path(S1, S1.base, S1.base), S1.loop, {_i} => S1.base), t), false) := t
+cubical_no_hcom_2d_conflict : Eq(accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {_k} => S1.base)], S1.base)), false) := t
