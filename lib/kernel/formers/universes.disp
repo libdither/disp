@@ -1,4 +1,5 @@
 // Parametric polymorphism (`abs_t`, `forall_at`, `forall_k_at`, `erased_forall`) and stratified cumulative universes (`universe_t`, `Type_0..3`).
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -146,7 +147,7 @@ raw {
 		{payload, g, c_v, E} => {
 			let rp := E.kit.deep_res(E, payload)
 			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(forall_chk(rp, mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let ok := is_yes(forall_chk(rp, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	forall_chk_id := forall_chk
@@ -201,7 +202,7 @@ raw {
 		{F_v, g, c_v, E} => {
 			let rF := E.kit.deep_res(E, F_v)
 			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(erased_chk(rF, mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let ok := is_yes(erased_chk(rF, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	erased_chk_id := erased_chk
@@ -219,7 +220,7 @@ raw {
 		},
 		{lvl_v, u, c_v, E} => {
 			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(univ_fam_chk(lvl_v, mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let ok := is_yes(univ_fam_chk(lvl_v, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	univ_fam_chk_id := univ_fam_chk

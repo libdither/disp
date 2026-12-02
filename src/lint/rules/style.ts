@@ -4,6 +4,44 @@ import type { LintRule } from "../types.js"
 
 const MAX_LINE_LENGTH = 120
 const MAX_NESTING_DEPTH = 6
+const PRIMITIVE_CONSTANTS = new Set(["true", "false", "zero", "nil"])
+
+/// True when `e` is a pure literal constant (number, string, `t`, `true`/`false`, or `t`/`pair`/`cons` tree of them).
+function isConstantExpr(e: Expr | null | undefined): boolean {
+  if (!e) return false
+  if (e.tag === "num" || e.tag === "str" || e.tag === "leaf") return true
+  if (e.tag === "var" && (e.name === "true" || e.name === "false")) return true
+  if (e.tag === "app") {
+    if (e.f.tag === "leaf") return isConstantExpr(e.x)
+    if (e.f.tag === "var" && (e.f.name === "pair" || e.f.name === "cons")) return isConstantExpr(e.x)
+    if (e.f.tag === "app") {
+      const h = e.f.f
+      if (h.tag === "leaf" || (h.tag === "var" && (h.name === "pair" || h.name === "cons"))) {
+        return isConstantExpr(e.f.x) && isConstantExpr(e.x)
+      }
+    }
+  }
+  return false
+}
+
+/// True when a type expression is a proof/law (`Eq`, `Path`, `Equiv`, `Dominates`, `Valid*`, `Sound*`) or universe (`Type*`).
+function isTypeOrProofAnnotation(ty: Expr | null | undefined): boolean {
+  let cur = ty
+  while (cur && cur.tag === "binder" && !cur.fat) cur = cur.body
+  if (!cur) return false
+  let head: Expr = cur
+  while (head.tag === "app") head = head.f
+  if (head.tag !== "var") return false
+  return head.name === "Type"
+    || head.name === "TypeVal"
+    || /^Type_\d+$/.test(head.name)
+    || head.name === "Eq"
+    || head.name === "Path"
+    || head.name === "Equiv"
+    || head.name === "Dominates"
+    || head.name.startsWith("Valid")
+    || head.name.startsWith("Sound")
+}
 
 /// True when `e` is a 2-arm wildcard `match` (emitted by `if let`).
 const isIfLetMatch = (e: Expr): boolean =>
@@ -185,6 +223,34 @@ export const styleRules: LintRule[] = [
             message: `'${it.name}' has control-flow nesting depth ${d} (max ${MAX_NESTING_DEPTH})`,
           })
         }
+      }
+    },
+  },
+
+  {
+    id: "const-all-caps",
+    category: "style",
+    severity: "error",
+    description: "Name module-level constants in ALL_CAPS (e.g. `CHECK_FUEL`, `PARTIAL_CTX`).",
+    check(ctx) {
+      if (ctx.file.endsWith(".test.disp")) return
+      for (const it of ctx.items) {
+        if (it.tag !== "field" || !it.value || it.recordField?.generated) continue
+        if (!it.name || it.name.startsWith("_") || it.name.includes(".")) continue
+        if (PRIMITIVE_CONSTANTS.has(it.name)) continue
+        if (!isConstantExpr(it.value)) continue
+        if (isTypeOrProofAnnotation(it.type) || isTypeOrProofAnnotation(it.docType)) continue
+        // Allow PascalCase enum/variant constructors (e.g. `Less`, `Equal`, `Proved`, `Open`).
+        if (/^[A-Z][A-Za-z0-9]*$/.test(it.name) && /[a-z]/.test(it.name)) continue
+        if (/^[A-Z][A-Z0-9_]*$/.test(it.name)) continue
+        const sp = spanOf(it)
+        if (!sp) continue
+        ctx.report({
+          line: sp.line,
+          col: sp.col,
+          message: `constant '${it.name}' should be ALL_CAPS`,
+          hint: it.name.toUpperCase(),
+        })
       }
     },
   },

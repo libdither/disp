@@ -1,9 +1,10 @@
 // Re-typechecked standard prelude (`lib/prelude.disp`) verified by `lib/kernel/prelude.disp` via `:` syntax.
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 
 // Base constants and constructors
-ck_true : Bool := true
-ck_false : Bool := false
+CK_TRUE : Bool := true
+CK_FALSE : Bool := false
 ck_zero : Nat := zero
 ck_succ : Nat -> Nat := succ
 ck_test : Tree -> Tree := test

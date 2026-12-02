@@ -1,6 +1,7 @@
 // Unified claims, lenses, and CEGIS library (`Option`-typed CEGIS, `Lens.*` / `Claim.*` names).
 // `use raw "claim.disp"` loads the bootstrap definitions (zero kernel dependency);
 // `use "claim.disp"` checks the exact same definitions with inline `(e : T)` cuts.
+// lint-allow-file(no-tree-type)
 open use "std.disp"
 open use "verdict.disp"
 open use "stream.disp"

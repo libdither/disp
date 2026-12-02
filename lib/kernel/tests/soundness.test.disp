@@ -13,6 +13,7 @@ FBool := FiniteDesc.new([true, false])
 FBool2 := FiniteDesc.prod(FBool, FBool)
 FBB := FiniteDesc.fn(FBool, FBool)
 FBBB := FiniteDesc.fn(FBB, FBool)
+// lint-allow(no-tree-type)
 rec spin : {x : Tree} -> Tree :=> spin(x)
 
 // Derived finite member sets from predicates (`Derive.finite`)
@@ -71,7 +72,7 @@ dispatch_agrees := {_w, fx} => {
 sample_vals := [t, t(t), pair(t, t), pair(t(t), t), pair(t, t(t))]
 k_fns := sample_vals.map({y} => pair(t, y))
 s_fns := [t(t(t), t), t(t(pair(t, t)), t(t, t(t)))]
-tri_fns := [is_leaf, is_stem, is_fork, not, shape_identity]
+tri_fns := [is_leaf, is_stem, is_fork, not, SHAPE_IDENTITY]
 base_cases := [t, t(t)].append(k_fns).append(s_fns).append(tri_fns).cross(sample_vals, pair)
 teq_cases := sample_vals.cross(sample_vals, {a, b} => pair(tree_eq(a), b))
 
@@ -80,6 +81,7 @@ test Claim.over(dispatch_agrees, t, teq_cases) = "Proved"
 
 // Cut combinator `as` concrete runtime identity across functions and inputs (`as(T, f)(x) == f(x)`)
 as_fns := [t, t(t), pair(t, 42), is_leaf, not, succ]
+// lint-allow(no-tree-type)
 as_runtime_law := {_w, fx} => m_concrete(as(Tree, fx.fst), fx.snd) == m_concrete(fx.fst, fx.snd)
 test Claim.over(as_runtime_law, t, as_fns.cross(sample_vals, pair)) = "Proved"
 

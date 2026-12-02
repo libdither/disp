@@ -1,4 +1,5 @@
 // Automatic case-tree derivation from Disp predicates (`derive_cases`, `derive_for`).
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -18,7 +19,7 @@ raw {
 	open use raw "val.disp"
 
 	// ---------------------------------------------------------------- derived cases from predicates (in Val)
-	let derive_root := "DR"
+	let DERIVE_ROOT := "DR"
 
 	export Enum.new("DeriveWait") <
 		DNeed : [Tree, List(MFrame)]
@@ -33,11 +34,11 @@ raw {
 	}
 
 	impl Derive {
-		unk : {path : Tree} -> Tree :=> Val.unk(pair(derive_root, path))
+		unk : {path : Tree} -> Tree :=> Val.unk(pair(DERIVE_ROOT, path))
 		is_unk : Tree -> Bool := {v} =>
 			if (Val.is_unk(v)) {
 				let sv := Val.sym_val(v)
-				is_fork(sv) && sv.fst == derive_root
+				is_fork(sv) && sv.fst == DERIVE_ROOT
 			} else { false }
 		is_strict_unk : Tree -> Bool := {v} => Derive.is_unk(v) && Val.sym_val(v).snd != t
 

@@ -78,7 +78,7 @@ const add = dump("e1_add")
 const paramApply = dump("e1_param_apply")
 const natTy = dump("e1_nat_ty")
 const treeEq = dump("e1_tree_eq")
-const n = (k: number): string => dump(`e1_n${k}`)
+const n = (k: number): string => dump(`E1_N${k}`)
 
 console.log(
   `sizes: add=${add.length}B param_apply=${paramApply.length}B Nat=${natTy.length}B tree_eq=${treeEq.length}B`,
@@ -91,6 +91,6 @@ write("check-nat-12", [paramApply, natTy, n(12)])
 write("treeq-add", [treeEq, add, add])
 
 const boolTy = dump("e1_bool_ty")
-const tru = dump("e1_true")
+const tru = dump("E1_TRUE")
 console.log(`sizes: Bool=${boolTy.length}B true=${tru.length}B`)
 write("check-bool", [paramApply, boolTy, tru])

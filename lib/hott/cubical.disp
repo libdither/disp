@@ -12,12 +12,12 @@ let noting := {h, x} => pair(h, x).snd
 
 /// The interval: `Bool` with its two values identified
 Interval : Type := Quotient(Bool, {_b} => true)
-i0 : Interval := false
-i1 : Interval := true
+I0 : Interval := false
+I1 : Interval := true
 
 /// A path from `a` to `b`: a line in `A`, a path along it, and a path from each of its ends to `a` and to `b`
 PathI : Type_1 -> Any -> Any -> Type_1 := {A, a, b} =>
-	Sigma(Interval -> A, {line} => Pair(Path(A, line(i0), line(i1)), Pair(Path(A, line(i0), a), Path(A, line(i1), b))))
+	Sigma(Interval -> A, {line} => Pair(Path(A, line(I0), line(I1)), Pair(Path(A, line(I0), a), Path(A, line(I1), b))))
 
 /// The three paths a line comes with: along it, and from each of its ends
 let along_of := {p} => { let (_line, along, _e0, _e1) := p; along }

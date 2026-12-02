@@ -1,6 +1,7 @@
 // Native Disp positional record declaration bundles (`record_raw`, `record_def_with`),
 // generating the constructor, dot-access getters (`Type.field`), and functional updaters (`Type.with_<field>`).
 // Zero kernel dependency in `raw` mode; `lib/kernel/surface.disp` binds `record_def := record_def_with(Record, Pi, Type)`.
+// lint-allow-file(no-tree-type)
 raw {
 	open use raw "prelude.disp"
 	open use raw "list.disp"

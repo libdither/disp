@@ -356,7 +356,7 @@ raw {
 						if (seen.any({s} => s == ctors_fn_v)) { true }
 						else {
 							let seen1 := cons(ctors_fn_v, seen)
-							is_yes(get_ctors(self, check_fuel, pair("rawn", seen1), {E0, fl0, _nx0, cs_v} =>
+							is_yes(get_ctors(self, CHECK_FUEL, pair("rawn", seen1), {E0, fl0, _nx0, cs_v} =>
 								adt_each_v(cs_v, fl0, {c, fl} => if (fields_raw(E0, seen1, Val.right(c))) { done(fl) } else { "Not plain data" })))
 						}
 					with_tag(u, pair("ADT", ctors_fn_v), with_raw_when(u, adt_raw, with_split(u, split_adt, E)))
@@ -366,7 +366,7 @@ raw {
 					let rcf := E.kit.deep_res(E, ctors_fn_v)
 					if (Val.is_fork(c_v) && Val.is_conc(rcf)) {
 						let self_raw := mk_type_v(Val.conc_val(rcf), chk_fn, asm_fn)
-						let cs_res := try_call(Val.conc_val(rcf), self_raw, refute_pred_fuel)
+						let cs_res := try_call(Val.conc_val(rcf), self_raw, REFUTE_PRED_FUEL)
 						if (is_found(cs_res)) {
 							let cs_v := Val.conc(cs_res.snd)
 							let hit := adt_find_ctor(cs_v, Val.left(c_v))
@@ -391,5 +391,6 @@ raw {
 	adt_chk_id := adt_chk
 	/// Formation check of `adt_t(ctors_fn)`: strictly positive, with level-0 fields
 	adt_formation_chk := {ctors_fn_v} => adt_dispatch(pair("wf", ctors_fn_v))
+	// lint-allow(no-tree-type)
 	adt_t : {ctors_fn : Tree} -> Type_0 :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
 }

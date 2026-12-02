@@ -1,5 +1,6 @@
 // Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
 // and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 
@@ -37,7 +38,7 @@ raw {
 		let rv := if (is_leaf(Eval.ext(E))) { rv0 } else { Eval.unbox_val(Eval.unbox(E), rv0) }
 		let fast :=
 			if (Val.is_conc(pred_v) && Val.is_conc(rv)) {
-				let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), fast_data_fuel)
+				let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), FAST_DATA_FUEL)
 				if (is_found(r1)) { r1 } else { try_call(Val.conc_val(pred_v), Val.conc_val(rv), fuel.dbl.dbl) }
 			}
 			else { nothing }
@@ -59,7 +60,7 @@ raw {
 			let rp := E.kit.deep_res(E, pred_v)
 			let rc := E.kit.deep_res(E, c_v)
 			if (Val.is_conc(rp) && Val.is_conc(rc)) {
-				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), refute_pred_fuel)
+				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), REFUTE_PRED_FUEL)
 				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
 			}
 			else { prune_ev(E) }
@@ -90,7 +91,7 @@ raw {
 			let rp := E.kit.deep_res(E, pred)
 			let rc := E.kit.deep_res(E, c_v)
 			if (Val.is_conc(rp) && Val.is_conc(rc)) {
-				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), refute_pred_fuel)
+				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), REFUTE_PRED_FUEL)
 				if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 			}
 			else { prune_ev(E) }
@@ -199,7 +200,7 @@ raw {
 				if (is_pruned(E1)) { E1 }
 				else if (Val.k_shaped(rcod)) { assume_of_v(Val.right(rcod))(h2, pair("Some", cs_v), E1) }
 				else if (Val.is_conc(rcod) && Val.is_conc(cf_v)) {
-					let rB := try_call(Val.conc_val(rcod), Val.conc_val(cf_v), refute_pred_fuel)
+					let rB := try_call(Val.conc_val(rcod), Val.conc_val(cf_v), REFUTE_PRED_FUEL)
 					if (is_found(rB)) { assume_of_v(Val.conc(rB.snd))(h2, pair("Some", cs_v), E1) }
 					else { prune_ev(E) }
 				}
@@ -336,7 +337,7 @@ raw {
 					}
 					else if (f == g && not(Val.is_lazy_arg(x))) {
 						let E_arg_chk := Eval.unchecked(self)
-						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != partial_ctx) { pair("Fault", "Partial call in total context") }
+						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != PARTIAL_CTX) { pair("Fault", "Partial call in total context") }
 						else if (is_leaf(Eval.ext(self))) {
 							and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
 								finish_call(self, fl1, next, x, stack, k))

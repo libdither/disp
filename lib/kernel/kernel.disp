@@ -4,6 +4,7 @@
 //   - `formers.disp`       : composable type formers & stratified cumulative universes (`universe_t`)
 //   - `resources.disp`     : `meta.ext`-based affine/linear/graded/sensitivity/effect/cost formers
 //   - `stream_refute.disp` : stream-backed refutation (`refute_stream`, `refute_verdict`, finite types)
+// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 
 raw {
@@ -20,27 +21,27 @@ raw {
 	// Meta-circular entrypoints invoke `check_of(T)` / `run_ev` on arbitrary `T : Tree`, so they stay `::`.
 	why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
 		let E0 :=
-			if (depth == check_depth && fuel == check_fuel) { E_check_base }
+			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_check_base }
 			else { Eval.set_depth(E_check_base, depth) }
 		let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
-		if (is_yes(r)) { yes } else { r }
+		if (is_yes(r)) { YES } else { r }
 	}
-	why :: {T : Tree, v : Tree} -> Tree :=> why_at(check_depth, check_fuel, T, v)
+	why :: {T : Tree, v : Tree} -> Tree :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
 	accepts :: {T : Tree, v : Tree} -> Bool :=>
-		if (is_type_val(T)) { T(v) } else { why(T, v) == yes }
+		if (is_type_val(T)) { T(v) } else { why(T, v) == YES }
 
 	let rec check_entries := {depth, fuel, entries} =>
 		if (entries.is_nil) { [] }
 		else {
 			let (name, T, v) := entries.head
 			let ok :=
-				if (depth == check_depth && fuel == check_fuel && is_type_val(T)) { T(v) }
+				if (depth == CHECK_DEPTH && fuel == CHECK_FUEL && is_type_val(T)) { T(v) }
 				else { false }
 			if (ok) { check_entries(depth, fuel, entries.tail) }
 			else {
 				let r := why_at(depth, fuel, T, v)
 				let rest := check_entries(depth, fuel, entries.tail)
-				if (r == yes) { rest } else { cons(pair(name, r), rest) }
+				if (r == YES) { rest } else { cons(pair(name, r), rest) }
 			}
 		}
 

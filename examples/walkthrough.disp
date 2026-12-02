@@ -104,9 +104,9 @@ test NatType(t(t(t), t)) = false
 
 // the idea: hand f ONE made-up input — a hypothesis, a tagged pair promising "some A"
 
-let hyp_tag := t(t(t, t), t)
-let mk_hyp := {T} => pair(hyp_tag, T)
-let is_hyp := {v} => is_fork(v) && v.fst == hyp_tag
+let HYP_TAG := t(t(t, t), t)
+let mk_hyp := {T} => pair(HYP_TAG, T)
+let is_hyp := {v} => is_fork(v) && v.fst == HYP_TAG
 let hyp_type := pair_snd
 
 Arrow := {A, B} => {f} => B(f(mk_hyp(A)))
@@ -154,7 +154,7 @@ test Arrow(Bool, Bool, not) = true // passes by luck — not's triage took the f
 // refusal means verdicts need a third value:
 
 ok := {v} => pair(true, v) // the kernel spells these Ok / Err (CheckerResult)
-err := pair(false, false)
+ERR := pair(false, false)
 is_ok := {r} => r.fst
 bind_ok := {r, k} => if (is_ok(r)) { k(r.snd) } else { r }
 
@@ -181,6 +181,7 @@ test promise_type(promise(Bool, 0)) = Bool
 // a non-function type stores t there: misuse degrades to a promise of t, refused by everyone (a free InvalidType)
 
 // one more scout: did a promise leak into a result?
+// lint-allow(no-tree-type)
 rec occurs :: {h : Tree} -> {v : Tree} -> Bool :=>
 	if (h == v) { true }
 	else { triage(false, occurs, {l, r} => occurs(l) || occurs(r), v) }
@@ -191,7 +192,7 @@ rec occurs :: {h : Tree} -> {v : Tree} -> Bool :=>
 // two sanctioned exceptions: tree_eq (compares, nothing escapes) and the identity (rebuilds its fork)
 
 teq_sig := sig_of(tree_eq)
-walk_stem := {a, x} => if (is_promise(t(a, x))) { err } else { ok(t(a, x)) } // forge check
+walk_stem := {a, x} => if (is_promise(t(a, x))) { ERR } else { ok(t(a, x)) } // forge check
 walk_s := {self, c, b, x} => bind_ok(self(c, x), {cx} => bind_ok(self(b, x), {bx} => self(cx, bx)))
 walk_app3 := {self, b, l, r} => bind_ok(self(b, l), {bl} => self(bl, r))
 walk_fork := {self, a, b, x} =>
@@ -199,7 +200,7 @@ walk_fork := {self, a, b, x} =>
 		ok(b), // rule: t t b x = b
 		{c} => walk_s(self, c, b, x), // rule: t (t c) b x = (c x) (b x), both walked
 		{tc, td} =>
-			if (is_promise(x)) { err } // triage-on-a-promise: THE forbidden move
+			if (is_promise(x)) { ERR } // triage-on-a-promise: THE forbidden move
 			else { triage(ok(tc), {ci} => self(td, ci), {l, r} => walk_app3(self, b, l, r), x) },
 		a)
 rec walk := {f, x} =>
@@ -210,14 +211,14 @@ rec walk := {f, x} =>
 	else { triage(ok(t(x)), {a} => walk_stem(a, x), {a, b} => walk_fork(walk, a, b, x), f) }
 
 test walk(succ, 3) = ok(4) // ordinary computation still computes
-test walk(exam_cheat, promise(Bool, 0)) = err // the cheat needs to LOOK. looking is illegal.
-test walk(not, promise(Bool, 0)) = err // so is honest looking — more on that below
+test walk(exam_cheat, promise(Bool, 0)) = ERR // the cheat needs to LOOK. looking is illegal.
+test walk(not, promise(Bool, 0)) = ERR // so is honest looking — more on that below
 test walk({y} => y, promise(Bool, 0)) = ok(promise(Bool, 0))
 test (I == ({y} => y)) = true // the sanctioned identity IS the I from the top of the file
 
 // forging is caught mid-build:
 test is_promise(pair(promise_sig, pair(t, pair(Bool, 0)))) = true // raw code CAN counterfeit...
-test walk(t(promise_sig), pair(t, pair(Bool, 0))) = err // ...the walker refuses the stem that builds it
+test walk(t(promise_sig), pair(t, pair(Bool, 0))) = ERR // ...the walker refuses the stem that builds it
 
 // ─── real hypothesis walking ───
 
@@ -239,14 +240,14 @@ test Bool2(promise(Bool2, 0)) = ok(true)
 check_fn := {A, B, f, h} =>
 	bind_ok(walk(f, h), {r} =>
 		bind_ok(B(r), {ans} =>
-			if (occurs(h, ans)) { err } else { ok(ans) }))
+			if (occurs(h, ans)) { ERR } else { ok(ans) }))
 arrow := {A, B} => make_type(B, {f} => check_fn(A, B, f, promise(A, pair(A, f))))
 
 test arrow(Bool2, Bool2)({b} => b) = ok(true) // the identity: walked to the promise, H-rule says yes
 test arrow(Bool2, Bool2)({_b} => true) = ok(true)
 test arrow(Bool2, Bool2)({b} => pair(b, b)) = ok(false) // checked and refuted
-test arrow(Bool2, Bool2)(exam_cheat) = err // REFUSED — the exam can't be sniffed anymore
-test arrow(Bool2, Bool2)(not) = err // refused too: raw triage. see below.
+test arrow(Bool2, Bool2)(exam_cheat) = ERR // REFUSED — the exam can't be sniffed anymore
+test arrow(Bool2, Bool2)(not) = ERR // refused too: raw triage. see below.
 test arrow(Bool2, arrow(Bool2, Bool2))({x} => {_y} => x) = ok(true) // nested binders: fresh promise each
 
 // the payoff, higher-order: (g true) re-freezes at the codomain, and the H-rule accepts the stuck call
@@ -257,10 +258,10 @@ test arrow(Bool2, Bool2)(promise(arrow(Bool2, Bool2), 0)) = ok(true) // H-rule a
 // mint + walk + occurs-check = ∀-introduction, the kernel's second trusted op: bind_hyp
 
 forall := {A, body} =>
-	({h} => bind_ok(walk(body, h), {r} => if (occurs(h, r)) { err } else { ok(r) }))(
+	({h} => bind_ok(walk(body, h), {r} => if (occurs(h, r)) { ERR } else { ok(r) }))(
 		promise(A, pair(A, body)))
 test forall(Bool2, {b} => b == b) = ok(true) // "for arbitrary b, b = b" is a theorem
-test forall(Bool2, {b} => b) = err // "for arbitrary b, b" is not — the conclusion IS the hypothesis
+test forall(Bool2, {b} => b) = ERR // "for arbitrary b, b" is not — the conclusion IS the hypothesis
 
 // ─── the real kernel from here ───
 
@@ -269,7 +270,7 @@ test forall(Bool2, {b} => b) = err // "for arbitrary b, b" is not — the conclu
 //   walk                 -> param_walker / param_apply, same carve-out list
 //   rec_wrap / make_type -> recognizer_wrap / make_recognizer, the same H-rule
 //   forall               -> bind_hyp, the second trusted operation
-//   ok / err / bind_ok   -> Ok / Err / bind (CheckerResult)
+//   ok / ERR / bind_ok   -> Ok / Err / bind (CheckerResult)
 //   sig_of / is_promise  -> checker_sig / is_neutral (O(1) by hash-consing)
 // there `not` and `double` aren't dead ends: types carry elimination protocols in their respond.
 // records, equality, dependent codomains, and Type itself are the same ingredients: frozen calls, signatures, one walker.
