@@ -420,8 +420,8 @@ raw {
 
   it("EffectFn supports named in/out/ret arguments with stateless defaults and alias param propagation", () => {
     const good = `
+      open use "${LIB}/eq.disp"
       open use "${LIB}/either.disp"
-      Not : {A : Type} -> Type :=> A -> Empty
       Classical : {A, R : Type} -> Type :=>
         EffectFn{ tag := "Classical", in := Unit, out := A + Not(A), ret := R }
       dne : [A] -> {nn : Not(Not(A))} -> Classical(A, A) :=> {lem} =>
