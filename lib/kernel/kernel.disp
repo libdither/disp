@@ -19,15 +19,21 @@ raw {
 	// ================================================================ ENTRYPOINTS
 	// Meta-circular entrypoints invoke `check_of(T)` / `Eval.run` on arbitrary `T : Any`, so they stay `::`.
 	why_at :: {depth : Nat, fuel : Nat, T : Any, v : Any} -> Any :=> {
+		let E_base := with_cubical(E_check_base)
 		let E0 := with_diag(
-			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_check_base }
-			else { Eval.set_depth(E_check_base, depth) })
+			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_base }
+			else { Eval.set_depth(E_base, depth) })
 		let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (is_yes(r)) { YES } else { r }
 	}
 	why :: {T : Any, v : Any} -> Any :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
 	accepts :: {T : Any, v : Any} -> Bool :=>
-		if (is_type_val(T)) { T(v) } else { why(T, v) == YES }
+		if (is_type_val(T)) {
+			if (T(v)) { true }
+			else if (type_former(T) == "Path") { why(T, v) == YES }
+			else { false }
+		}
+		else { why(T, v) == YES }
 
 	let rec check_entries := {depth, fuel, entries} =>
 		if (entries.is_nil) { [] }

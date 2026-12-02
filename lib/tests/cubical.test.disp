@@ -1,0 +1,86 @@
+// Tests for unified Cartesian cubical + OTT `Path`: `Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}`, `S1`, `loop != refl`, `winding`.
+open use "../kernel/prelude.disp"
+open use "../cubical.disp"
+
+// ---------------------------------------------------------------- Positive: Interval, Glue, Kan.coe, computational univalence
+test I0 = false
+test I1 = true
+test Glue(I0, Bool, Nat, flip_equiv) = Bool
+test Glue(I1, Bool, Nat, flip_equiv) = Nat
+test glue(I0, true, 7) = true
+test glue(I1, true, 7) = 7
+test unglue(I0, flip_equiv, true) = false
+test unglue(I1, flip_equiv, true) = true
+
+// Regularity: `Kan.coe(r, r, A, a) = a`
+test Kan.coe(I0, I0, ua_line(Bool, Bool, flip_equiv), true) = true
+test Kan.coe(I1, I1, ua_line(Bool, Bool, flip_equiv), false) = false
+// Computational univalence along `ua_line` (forward and inverse)
+test Kan.coe(I0, I1, ua_line(Bool, Bool, flip_equiv), false) = true
+test Kan.coe(I0, I1, ua_line(Bool, Bool, flip_equiv), true) = false
+test Kan.coe(I1, I0, ua_line(Bool, Bool, flip_equiv), false) = true
+test Kan.coe(I0, I1, ua_line(Int, Int, Int.succ_equiv), Int.pos(2)) = Int.pos(3)
+test Kan.coe(I1, I0, ua_line(Int, Int, Int.succ_equiv), Int.pos(0)) = Int.neg(0)
+
+// `ua_line` inhabits `Path(Type_0, A, B)` alongside `Equiv(A, B)`
+test accepts(Path(Type_0, Bool, Bool), ua_line(Bool, Bool, flip_equiv)) = true
+test accepts(Path(Type_0, Bool, Bool), flip_equiv) = true
+
+// ---------------------------------------------------------------- Positive: Circle HIT `S1`, DoubleCover, `loop != refl`, `winding`
+test S1.loop(I0) = S1.base
+test S1.loop(I1) = S1.base
+test DoubleCover(S1.base) = Bool
+test Helix(S1.base) = Int
+
+let refl_s1 := s1_refl(S1.base)
+let loop2 := s1_trans(S1.base, S1.base, S1.base, S1.loop, S1.loop)
+let inv_loop := s1_sym(S1.base, S1.base, S1.loop)
+let loop_cancel := s1_trans(S1.base, S1.base, S1.base, S1.loop, inv_loop)
+
+test parity(refl_s1) = false
+test parity(S1.loop) = true
+test parity(loop2) = false
+test parity(inv_loop) = true
+
+test winding(refl_s1) = Int.pos(0)
+test winding(S1.loop) = Int.pos(1)
+test winding(inv_loop) = Int.neg(0)
+test winding(loop2) = Int.pos(2)
+test winding(loop_cancel) = Int.pos(0)
+
+// Dependent Sigma path over `S1` (`DoubleCover`): `loop` transports `false |-> true`, `refl` does not
+test accepts(Path(Sigma(S1, DoubleCover), pair(S1.base, false), pair(S1.base, true)), pair(S1.loop, t)) = true
+test accepts(Path(Sigma(S1, DoubleCover), pair(S1.base, false), pair(S1.base, true)), pair({_i} => S1.base, t)) = false
+
+// `PathOver` dependent path over `S1.loop`
+test accepts(PathOver(DoubleCover, S1.loop, false, true), {i} => Kan.coe(I0, i, {j} => DoubleCover(S1.loop(j)), false)) = true
+
+// World classification
+test accepts(TotalType_0, Interval) = true
+test accepts(PureType_0, S1) = true
+test accepts(FinType_0, S1) = false
+test accepts(FinType_0, Interval) = false
+
+// ---------------------------------------------------------------- Negative: Soundness & Parametricity rejections
+// Cannot branch/triage on a cubical dimension `i : Interval` (`Inspect:Dim`)
+test accepts(Interval -> Nat, {i} => if (i) { 1 } else { 2 }) = false
+test accepts(Interval -> Bool, {i} => is_leaf(i)) = false
+// Cannot apply a cubical dimension (`Apply:Dim`)
+test accepts(Interval -> Any, {i} => i(t)) = false
+// Cannot decide `i == I0` in user code (preserves interval parametricity)
+test accepts(Interval -> Bool, {i} => i == I0) = false
+// Cannot inspect or compare `S1` values directly (must use `S1.elim`)
+test accepts(S1 -> Bool, {x} => is_leaf(x)) = false
+test accepts(S1 -> S1 -> Bool, {x, y} => x == y) = false
+// Cannot collapse `Path(S1, base, base)` to OTT `t`
+test accepts(Path(S1, S1.base, S1.base), t) = false
+// No UIP on `S1`: `t` does NOT prove `S1.loop == refl`
+test accepts(Path(Path(S1, S1.base, S1.base), S1.loop, {_i} => S1.base), t) = false
+// Cannot forge a broken `S1.elim` whose loop endpoints don't match `b`
+test accepts(S1 -> Bool, {x} => S1.elim({_} => Bool, false, {_i} => true, x)) = false
+// Cannot forge `Glue` with an invalid equivalence (`Bool ~= Unit` is false)
+test accepts(Interval -> Type_0, {i} => Glue(i, Bool, Unit, pair({_b} => t, pair({_u} => true, pair({_x} => t, {_y} => t))))) = false
+// Cannot transport `Unit -> Empty` via an illegal branching line
+test accepts(Empty, Kan.coe(I0, I1, {i} => if (i) { Empty } else { Unit }, t)) = false
+// Cannot forge `Path(Bool, true, false)` via inconsistent `Kan.hcom` face
+test accepts(Interval -> Bool, {i} => Kan.hcom(Bool, I0, I1, [pair(pair(i, I0), {_j} => true), pair(pair(i, I1), {_j} => false)], true)) = false
