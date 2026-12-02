@@ -165,10 +165,11 @@ raw {
 
 	/// Congruence for plain-data results, installed once per scope: `f(x) == g(y)` holds as tree equality when
 	/// both results are plain data and `derive` relates the two calls, and `f(x) == v` when a related call is `v`
+	let path_cong_key := Val.sym("Flag", "PathCong")
 	let with_path_cong := {pid, E} =>
-		if (Eval.has_tag(E, "PathCong", Val.leaf)) { E }
+		if (Eval.has_tag(E, "PathCong", path_cong_key)) { E }
 		else {
-			with_tag(Val.leaf, "PathCong",
+			with_tag(path_cong_key, "PathCong",
 			Eval.wrap_eq({prev_eq} => {self, x0, y0} => {
 				let r := prev_eq(self, x0, y0)
 				if (r == "True" || r == "False") { r }

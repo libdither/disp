@@ -18,17 +18,11 @@ raw {
 
 	/// Tag abstract type `u` as inhabiting `Univ(j)` and `SubUniv(t, j)` for all `j >= lvl` and `t in {tag} U supers`
 	with_sub_univ_tag : {tag : Tree, supers : List(Tree), lvl : Nat, u : Val, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f)) {
-				let t0 := Val.sym_val(f)
-				if (is_fork(t0) && t0.fst == "SubUniv" && is_fork(t0.snd)) {
-					let (t_tag, t_lvl) := t0.snd
-					if (nat_le(lvl, t_lvl) && (t_tag == tag || supers.any({s} => s == t_tag))) { true }
-					else { prev(self, fuel, next, f, x, stack, k) }
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else { prev(self, fuel, next, f, x, stack, k) },
+		with_tag_when(u, {_self, t0} =>
+			if (is_fork(t0) && t0.fst == "SubUniv" && is_fork(t0.snd)) {
+				let (t_tag, t_lvl) := t0.snd
+				nat_le(lvl, t_lvl) && (t_tag == tag || supers.any({s} => s == t_tag))
+			} else { false },
 		with_univ_tag(lvl, u, E))
 
 	/// Check every element of a `Val`-encoded list of types with `chk_one`

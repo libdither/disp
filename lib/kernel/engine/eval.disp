@@ -74,6 +74,11 @@ raw {
 		}
 		else { [pair(key, wrap(defer_handler))] }
 
+	/// Pruned `E.app` sentinel (`t(t)`, disjoint from empty `t`, sym-only `t(sm)`, and active `pair(sm, fm)`)
+	pruned_app := t(t)
+	is_pruned_app : {app : Tree} -> Bool :=> is_stem(app) && is_leaf(stem_child(app))
+	ret_m : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
+
 	/// Extract `sym_map` from 4-state `E.app` (`t` -> `[]`, `t(t)` -> `[]`, `t(sm)` -> `sm`, `pair(sm, fm)` -> `sm`)
 	app_sym : {app : Tree} -> Tree :=>
 		if (is_stem(app)) { stem_child(app) }
@@ -87,6 +92,14 @@ raw {
 			let hit := app_lookup(m, key)
 			if (is_found(hit)) { hit.snd(E, fl, nx, f, x, stack, k) } else { "Defer" }
 		}
+
+	/// Ask a single symbolic side `v` for an `EqQ` wall or redirect against `other`
+	ask_eq_val :: {sm : Tree, E : Eval, v : Tree, other : Tree} -> Tree :=>
+		if (Val.is_sym(v)) {
+			let hit := app_lookup(sm, v)
+			if (is_found(hit)) { hit.snd(E, 0, 0, Val.eq_ask(other), v, [], t) } else { "Defer" }
+		}
+		else { "Defer" }
 
 	/// Out-of-line slow-path dispatchers (keeps `Eval.run`'s compiled combinator tree small and fast)
 	run_sym_app :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
@@ -112,7 +125,7 @@ raw {
 	}
 	run_fn_k :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x0 : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
 		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, E1.kit.res(E1, x0), stack, k)
-		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, pair("Deliver", pair(Val.right(f), stack)), k) }
+		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, ret_m(Val.right(f), stack), k) }
 	}
 	run_fn_s :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
 		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
@@ -120,19 +133,19 @@ raw {
 	}
 	run_fn_id :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
 		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
-		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, pair("Deliver", pair(x, stack)), k) }
+		if (rf != "Defer") { rf } else { E1.kit.run(E1, fl1, next, ret_m(x, stack), k) }
 	}
 	run_fn_tri :: {E1 : Eval, fl1 : Nat, next : Nat, f : Tree, fl : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
 		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
 		if (rf != "Defer") { rf }
 		else if (Val.is_sym(x)) { run_tri_sym(E1, fl1, next, f, x, stack, k) }
-		else if (Val.is_leaf(x)) { E1.kit.run(E1, fl1, next, pair("Deliver", pair(Val.left(fl), stack)), k) }
+		else if (Val.is_leaf(x)) { E1.kit.run(E1, fl1, next, ret_m(Val.left(fl), stack), k) }
 		else if (Val.is_stem(x)) { E1.kit.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
 		else { E1.kit.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
 	}
 
 	impl Eval {
-		ret : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
+		ret : {v : Tree, stack : List(Tree)} -> Tree :=> ret_m(v, stack)
 
 		cap : Eval -> Tree := {E} => EvMeta.cap(E.meta)
 		depth : Eval -> Nat := {E} => EvMeta.depth(E.meta)
@@ -165,7 +178,7 @@ raw {
 		/// Attach or wrap the unified application handler for `target : Val` (`Sym` -> `sym_map`, concrete -> `fn_map`)
 		on_val : {target : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=> {
 			let app := E.app
-			if (is_stem(app) && is_leaf(stem_child(app))) { E }
+			if (is_pruned_app(app)) { E }
 			else {
 				let put := (app_put : {xs : Tree, key : Tree, wrap : Tree -> Tree} -> Tree)
 				if ((Val.is_sym : Tree -> Bool)(target)) {
@@ -203,7 +216,7 @@ raw {
 		has_tag :: {E : Eval, tag : Tree, v : Tree} -> Bool :=> {
 			let app := E.app
 			if (is_leaf(app)) { false }
-			else if (is_stem(app) && is_leaf(stem_child(app))) { tag == "Pruned" }
+			else if (is_pruned_app(app)) { tag == "Pruned" }
 			else {
 				let rv := Eval.res_val(E, v)
 				let hit := Eval.lookup_app(E, rv)
@@ -225,18 +238,10 @@ raw {
 				else {
 					let ra := Eval.res_val(E, a)
 					let rb := Eval.res_val(E, b)
-					let qa :=
-						if (Val.is_sym(ra)) {
-							let ha := app_lookup(sm, ra)
-							if (is_found(ha)) { ha.snd(E, 0, 0, Val.eq_ask(rb), ra, [], t) } else { "Defer" }
-						} else { "Defer" }
+					let qa := ask_eq_val(sm, E, ra, rb)
 					if (is_fork(qa) && qa.fst == "Subst") { Eval.check_eq(E, qa.snd, b) }
 					else {
-						let qb :=
-							if (Val.is_sym(rb)) {
-								let hb := app_lookup(sm, rb)
-								if (is_found(hb)) { hb.snd(E, 0, 0, Val.eq_ask(ra), rb, [], t) } else { "Defer" }
-							} else { "Defer" }
+						let qb := ask_eq_val(sm, E, rb, ra)
 						if (is_fork(qb) && qb.fst == "Subst") { Eval.check_eq(E, a, qb.snd) }
 						else if (is_fork(qa) && qa.fst == "Wall") {
 							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa.snd }
@@ -307,7 +312,7 @@ raw {
 		rec run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
 			let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; Eval.settle_m(E, Eval.deliver_m(E, dv, ds)) } else { Eval.settle_m(E, m0) }
 			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
-			else if (is_stem(E.app) && is_leaf(stem_child(E.app))) { if (Eval.sure(E)) { "Family may not finish" } else { done(fuel) } }
+			else if (is_pruned_app(E.app)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fuel) } }
 			else if (is_zero(fuel)) { "Out of fuel" }
 			else if (m.fst == "Lazy") {
 				let (v, stack) := m.snd
@@ -376,7 +381,7 @@ raw {
 			if (is_leaf(E.resolve) || Val.is_conc(v0)) { v0 } else { Eval.deep_resolve_go(E, v0) }
 	}
 
-	/// High-level combinators built on `Eval.on_val` (`on_app`, `with_tag`, `on_call`, `on_inspect`, `with_split`)
+	/// High-level combinators built on `Eval.on_val` (`on_app`, `with_tag_when`, `with_tag`, `on_call`, `on_inspect`, `with_split`)
 	/// Attach a targeted `f(x)` rule on `x` when `f` is a triage or symbolic, or on `f` when `f` is a concrete non-triage
 	on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=> {
 		let ov := (Eval.on_val : {target : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)
@@ -384,28 +389,33 @@ raw {
 		else { ov(f_key, wrap, E) }
 	}
 
-	with_tag : {u : Tree, tag : Tree, E : Eval} -> Eval :=>
+	/// Answer tag queries on `u` whenever `pred(self, tag)` returns `true`
+	with_tag_when : {u : Tree, pred : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && Val.sym_val(f) == tag) { true }
+			if (Val.is_tag_ask(f) && pred(self, Val.sym_val(f))) { true }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	with_tag : {u : Tree, tag : Tree, E : Eval} -> Eval :=>
+		with_tag_when(u, {_self, t0} => t0 == tag, E)
+
+	/// Wrap `prev` so `"Defer"` falls back to `dflt(self, fuel, next, f, x, stack, k)`
+	or_defer : {prev : Tree, dflt : Tree} -> Tree :=>
+		{s1, fl1, nx1, f1, x1, st1, k1} => {
+			let r := prev(s1, fl1, nx1, f1, x1, st1, k1)
+			if (r == "Defer") { dflt(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
+		}
 
 	on_call : {g : Tree, handler : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == g && not(Val.is_lazy_arg(x))) {
-				handler(self, fuel, next, x, stack, k, {s1, fl1, nx1, f1, x1, st1, k1} => {
-					let r := prev(s1, fl1, nx1, f1, x1, st1, k1)
-					if (r == "Defer") { s1.kit.base_tok(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
-				})
+				handler(self, fuel, next, x, stack, k, or_defer(prev, self.kit.base_tok))
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	on_inspect : {u : Tree, handler : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && Val.is_triage(f)) {
-				handler(self, fuel, next, f, stack, k, {s1, fl1, nx1, f1, x1, st1, k1} => {
-					let r := prev(s1, fl1, nx1, f1, x1, st1, k1)
-					if (r == "Defer") { s1.kit.base_tri(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
-				})
+				handler(self, fuel, next, f, stack, k, or_defer(prev, self.kit.base_tri))
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 

@@ -13,8 +13,8 @@ raw {
 	open use raw "cases.disp"
 	open use raw "eval.disp"
 
-	prune_ev : {E : Eval} -> Eval :=> E.with_app(t(t))
-	is_pruned := {E} => if (is_stem(E.app)) { is_leaf(stem_child(E.app)) } else { false }
+	prune_ev : {E : Eval} -> Eval :=> E.with_app(pruned_app)
+	is_pruned : {E : Eval} -> Bool :=> is_pruned_app(E.app)
 	/// Hand `r` back to the caller, unless what was just assumed about it emptied the context
 	resume_with := {E, fl, nx, r, stack, k} =>
 		if (is_pruned(E)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fl) } }
@@ -26,9 +26,7 @@ raw {
 	// tag `pair("Raw", seen)` for their handle; every other handle is not plain data (fail-closed).
 	is_raw_tag : Tree -> Bool := {t0} => is_fork(t0) && t0.fst == "Raw"
 	with_raw : {u : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && is_raw_tag(Val.sym_val(f))) { true }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
+		with_tag_when(u, {_self, t0} => is_raw_tag(t0), E)
 
 	/// Answer the plain-data tag for handle `u` lazily with `is_raw(self, seen)`
 	with_raw_when : {u : Tree, is_raw : Tree, E : Eval} -> Eval :=>

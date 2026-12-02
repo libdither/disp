@@ -2,9 +2,9 @@
 // Organized into six focused one-way layers under `lib/kernel/engine/`:
 //   - `engine/val.disp`        : answers, unforgeable `Val`, `ValOps`, occurrence checks, subtree order
 //   - `engine/cases.disp`      : predicate case-tree derivation (`derive_cases`, `derive_for`)
-//   - `engine/eval.disp`       : `Kit`/`Eval`/`EvMeta`, hook combinators, `run_ev` loop
+//   - `engine/eval.disp`       : 5-field `Eval`, 15-field `Kit`, `EvMeta`, unified `on_val` combinators, `Eval.run` loop
 //   - `engine/layers.disp`     : `Eval -> Eval` assumption maps (`with_*`) & `as` cut
-//   - `engine/base_steps.disp` : base K/S/triage/token/eq step handlers
+//   - `engine/base_steps.disp` : base S/triage/token/eq step handlers
 //   - `engine/protocol.disp`   : callable type protocol (`drive_type`, `mk_type*`), `CheckM`, and kits
 open use "engine/val.disp"
 open use "engine/cases.disp"

@@ -405,16 +405,11 @@ raw {
 		}
 		else {
 			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
-			Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (Val.is_tag_ask(f)) {
-					let t0 := Val.sym_val(f)
-					if (is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
-						let (t_r, t_nat) := t0.snd
-						if (t_nat == Nat_v && nat_le(r, t_r)) { true } else { prev(self, fuel, next, f, x, stack, k) }
-					}
-					else { prev(self, fuel, next, f, x, stack, k) }
-				}
-				else { prev(self, fuel, next, f, x, stack, k) },
+			with_tag_when(g, {_self, t0} =>
+				if (is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
+					let (t_r, t_nat) := t0.snd
+					t_nat == Nat_v && nat_le(r, t_r)
+				} else { false },
 			on_call(g, {self, fuel, next, x, stack, k, prev} => {
 				let gx := sens_grade(self, x)
 				if (is_found(gx)) {
