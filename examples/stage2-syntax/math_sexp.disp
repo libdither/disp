@@ -1,0 +1,15 @@
+#syntax "../../lib/syntax/sexp.disp"
+; Lisp S-expression module parsed by `lib/syntax/sexp.disp` (written in Disp!),
+; type-checked by `lib/kernel/prelude.disp` (written in Disp!), and guarded with `equiv_guard`.
+(open (use "../../lib/kernel/prelude.disp"))
+
+(def add_sexp : (arrow Nat Nat Nat)
+  (fix (lam (self a b)
+    (if (is_zero a) b (succ (self (nat_pred a) b))))))
+
+(def poly_id_sexp : (pi (A Type) (arrow A A))
+  (lam (A x) x))
+
+; Guarded export: rebinding requires a proof verified by `equiv_guard`!
+(guard equiv_guard magic : Nat 3)
+(def magic (rec (new (succ (succ (succ zero)))) (proof t)))

@@ -12,6 +12,8 @@ import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
 import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven } from "../core/frontend.js"
 import { dispFrontend } from "../frontend/disp.js"
+import { sexpFrontend } from "../frontend/sexp.js"
+import { extractSyntaxHeader, makeDispHostedFrontend } from "../frontend/disp_hosted.js"
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
@@ -20,19 +22,21 @@ import { sugarTree } from "./vocab.js"
 import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
 
-// Parsed-module cache keyed by (frontend name, absolute path). File content is
-// immutable per process, so each frontend parses a given file at most once.
+// Parsed-module cache keyed by (frontend name, absolute path) for pure-JS frontends.
+// Session-scoped frontends (Disp-hosted parsers whose CoreTreeExpr holds arena handles)
+// bypass this cross-session cache.
 const parsedModuleCache = new Map<string, FrontendModule<any>>()
 // Remember the session's `as_apply` combinator once seen, so raw <-> checked
 // reconciliation in pure barrel modules (which don't open `surface.disp`) can
 // still strip inline `as(T, e)` cuts.
 const sessionAsApply = new WeakMap<Session<Tree>, Tree>()
 const sessionStripAsMemo = new WeakMap<Session<Tree>, Map<Tree, Map<Tree, Tree>>>()
-function parseModuleFile(abs: string, fe: Frontend<any>): FrontendModule<any> {
+function parseModuleSource(src: string, abs: string, fe: Frontend<any>): FrontendModule<any> {
+  if (fe.sessionScoped) return fe.parse(src, abs)
   const key = `${fe.name}\0${abs}`
   let mod = parsedModuleCache.get(key)
   if (!mod) {
-    mod = fe.parse(readFileSync(abs, "utf-8"), abs)
+    mod = fe.parse(src, abs)
     parsedModuleCache.set(key, mod)
   }
   return mod
@@ -379,6 +383,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const loadedFiles = new Set<string>() // cycle detection
   let curFrontend: Frontend<any> = options.frontend ?? dispFrontend
   const resolveFrontend: FrontendResolver = options.resolveFrontend ?? defaultResolveFrontend
+  const hostedFrontends = new Map<string, Frontend<any>>()
   let compiledTestIndex = 0
   // Deferred module verification: instead of forcing each module's `param_apply
   // typ record` verdict at its `use` site, build it LAZILY (a suspended computation,
@@ -437,10 +442,35 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const compileType = (e: unknown): Tree =>
     coreToTree((curFrontend.lowerType ?? curFrontend.lowerExpr)(e, makeEnv()))
 
+  /// Resolve an optional `#syntax "<spec>"` file header into its active Frontend and
+  /// line-preserving source body. Built-in names (`"disp"`, `"sexp"`) use host fast-paths;
+  /// any path loads that Disp module hermetically and wraps its exported `parse` tree.
+  function resolveHeaderFrontend(rawSrc: string, baseDir: string, fallback: Frontend<any>): { fe: Frontend<any>; body: string } {
+    const hdr = extractSyntaxHeader(rawSrc)
+    if (!hdr) return { fe: fallback, body: rawSrc }
+    if (hdr.spec === "disp") return { fe: dispFrontend, body: hdr.body }
+    if (hdr.spec === "sexp") return { fe: sexpFrontend, body: hdr.body }
+    const syntaxAbs = pathResolve(baseDir, hdr.spec)
+    let fe = hostedFrontends.get(syntaxAbs)
+    if (!fe) {
+      dirStack.push(baseDir)
+      let mod: ScopeEntry
+      try { mod = resolveUse(hdr.spec, false) } finally { dirStack.pop() }
+      const parseIdx = mod.fields?.indexOf("parse") ?? -1
+      const parseTree = parseIdx >= 0 ? mod.fieldTrees?.[parseIdx] : undefined
+      if (!parseTree) throw new Error(`#syntax "${hdr.spec}": syntax module must export 'parse'`)
+      fe = makeDispHostedFrontend(`syntax(${hdr.spec})`, parseTree)
+      hostedFrontends.set(syntaxAbs, fe)
+    }
+    return { fe, body: hdr.body }
+  }
+
   function resolveUse(path: string, raw = false, fills?: Map<string, Tree>): ScopeEntry {
     const abs = pathResolve(dirStack[dirStack.length - 1], path)
-    const childFrontend = resolveFrontend(abs, curFrontend)
-    const mod = parseModuleFile(abs, childFrontend)
+    const rawSrc = readFileSync(abs, "utf-8")
+    const fallbackFe = resolveFrontend(abs, curFrontend)
+    const { fe: childFrontend, body: childSrc } = resolveHeaderFrontend(rawSrc, dirname(abs), fallbackFe)
+    const mod = parseModuleSource(childSrc, abs, childFrontend)
     const items = mod.items
     // Uniform `raw` filtering: `use raw` loads ONLY `raw`-marked items/givens;
     // normal `use` loads everything (both `raw` and non-`raw`).
@@ -1439,7 +1469,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     }
   }
 
-  const rootMod = curFrontend.parse(src, sourceStack[0])
+  const { fe: rootFe, body: rootBody } = resolveHeaderFrontend(src, dirStack[0], curFrontend)
+  curFrontend = rootFe
+  const rootMod = curFrontend.parse(rootBody, sourceStack[0])
   const hasFields = rootMod.hasExports
   const rc = rootCtx()
   for (const it of rootMod.items) runItem(it, decls, !hasFields, rc)

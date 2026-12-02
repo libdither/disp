@@ -1,0 +1,273 @@
+// Compositional, algebraic-effect bidirectional syntax algebra in Disp.
+//
+// No hardcoded `Family` or `SyntaxCfg` enum:
+//   - `Core` is the shared semantic AST (numbers, vars, app, binary ops, lam, let, if).
+//   - `Syn` is a free bidirectional syntax tree with partial isomorphisms (`PartialIso`),
+//     left-associative folds (`Chain`), stack-order RPN (`Rpn`), top-down co-effects (`Local`),
+//     and open algebraic effect slots (`Op1`, `Op2`, `Op3`).
+//   - Carving a coordinate axis is just composing a handler (`Syn -> Syn`) that rewrites
+//     one open `Op` tag into concrete `Syn` combinators (or finer sub-effects).
+
+// lint-allow-file(no-tree-type)
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+
+let Str := List(Nat)
+
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../enum.disp"
+	open use raw "../record.disp"
+	open use raw "../option.disp"
+
+	let opt_bind : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {o, f} =>
+		if (o.fst == "Some") { f(o.snd) } else { None }
+
+	// ---- 1. Semantic Core AST (shared across all languages)
+	export Enum.new("Core", {Self} => <
+		Num : [Nat]
+		Var : [Str]
+		App : [Self, Self]
+		Bin : [Str, Self, Self]
+		Lam : [Str, Self]
+		Let : [Str, Self, Self]
+		If  : [Self, Self, Self]
+	>)
+
+	// ---- 2. Partial Isomorphisms (partial relaxation of Disp `Equiv`)
+	export Record.new("PartialIso") {
+		to   : Tree -> Option(Tree)
+		from : Tree -> Option(Tree)
+	}
+
+	impl PartialIso {
+		id : PartialIso := PartialIso.new{
+			to   := {x} => Some(x)
+			from := {x} => Some(x)
+		}
+
+		sym : {i : PartialIso} -> PartialIso :=> PartialIso.new{
+			to   := i.from
+			from := i.to
+		}
+
+		comp : {f : PartialIso, g : PartialIso} -> PartialIso :=> PartialIso.new{
+			to   := {x} => opt_bind(f.to(x), g.to)
+			from := {z} => opt_bind(g.from(z), f.from)
+		}
+	}
+
+	// Reusable structural & AST isomorphisms
+	swap_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
+		from := {p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
+	}
+
+	// Reorder `(then, (cond, else))` <-> `(cond, (then, else))` for Python's `t if c else e`
+	rot3_iso : PartialIso := PartialIso.new{
+		to := {x} =>
+			if (is_fork(x) && is_fork(x.snd)) {
+				let (a, bc) := x
+				let (b, c) := bc
+				Some(pair(b, pair(a, c)))
+			} else { None }
+		from := {x} =>
+			if (is_fork(x) && is_fork(x.snd)) {
+				let (a, bc) := x
+				let (b, c) := bc
+				Some(pair(b, pair(a, c)))
+			} else { None }
+	}
+
+	// Drop a unit/constant left or right side of a `Seq` (e.g. punctuation literals)
+	drop_l_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(p.snd) } else { None }
+		from := {x} => Some(pair(t, x))
+	}
+
+	drop_r_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(p.fst) } else { None }
+		from := {x} => Some(pair(x, t))
+	}
+
+	// Core constructor isomorphisms
+	num_iso : PartialIso := PartialIso.new{
+		to   := {n} => Some(Core.Num(n))
+		from := {c} => if (is_fork(c) && c.fst == "Num") { Some(c.snd) } else { None }
+	}
+
+	var_iso : PartialIso := PartialIso.new{
+		to   := {s} => Some(Core.Var(s))
+		from := {c} => if (is_fork(c) && c.fst == "Var") { Some(c.snd) } else { None }
+	}
+
+	app_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(Core.App(p.fst, p.snd)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "App") { Some(c.snd) } else { None }
+	}
+
+	pipe_app_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(Core.App(p.snd, p.fst)) } else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "App" && is_fork(c.snd)) {
+				let (_, payload) := c
+				Some(pair(payload.snd, payload.fst))
+			} else { None }
+	}
+
+	// `(lhs, (op, rhs))` <-> `Core.Bin(op, lhs, rhs)` for infix chains
+	bin_infix_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (lhs, op_rhs) := p
+				let (op, rhs) := op_rhs
+				Some(Core.Bin(op, lhs, rhs))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "Bin" && is_fork(c.snd)) {
+				let (_, payload) := c
+				if (is_fork(payload.snd)) {
+					let (op, lr) := payload
+					let (l, r) := lr
+					Some(pair(l, pair(op, r)))
+				} else { None }
+			} else { None }
+	}
+
+	// `(op, (lhs, rhs))` <-> `Core.Bin(op, lhs, rhs)` for prefix (Lisp / Polish)
+	bin_prefix_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (op, lr) := p
+				let (l, r) := lr
+				Some(Core.Bin(op, l, r))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "Bin") { Some(c.snd) } else { None }
+	}
+
+	lam_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(Core.Lam(p.fst, p.snd)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "Lam") { Some(c.snd) } else { None }
+	}
+
+	let_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (x, vb) := p
+				let (v, b) := vb
+				Some(Core.Let(x, v, b))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "Let") { Some(c.snd) } else { None }
+	}
+
+	if_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (c, te) := p
+				let (t_br, e_br) := te
+				Some(Core.If(c, t_br, e_br))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "If") { Some(c.snd) } else { None }
+	}
+
+	// ---- 3. Free Bidirectional Syntax Algebra with Open Algebraic Effects
+	export Enum.new("Syn", {Self} => <
+		Lit   : [Str]
+		Tok   : [Str]
+		Seq   : [Self, Self]
+		Alt   : [Self, Self]
+		Map   : [PartialIso, Self]
+		Ref   : [Str]
+		Chain : [Self, PartialIso, Self]
+		Rpn   : [Str, Str, Str]
+		Local : [Tree -> Tree, Self]
+		Op1   : [Str, Self]
+		Op2   : [Str, Self, Self]
+		Op3   : [Str, Self, Self, Self]
+	>)
+
+	// Ergonomic bidirectional combinators built from `Lit`, `Seq`, `Map`
+	skip_l : {kw : Str, s : Syn} -> Syn :=>
+		Syn.Map(drop_l_iso, Syn.Seq(Syn.Lit(kw), s))
+
+	skip_r : {s : Syn, kw : Str} -> Syn :=>
+		Syn.Map(drop_r_iso, Syn.Seq(s, Syn.Lit(kw)))
+
+	between : {l : Str, r : Str, s : Syn} -> Syn :=>
+		skip_l(l, skip_r(s, r))
+
+	seq3 : {a : Syn, b : Syn, c : Syn} -> Syn :=>
+		Syn.Seq(a, Syn.Seq(b, c))
+
+	// ---- 4. Open-effect handlers (`Syn -> Syn`) carve ONE coordinate axis at a time
+	handle1 : {tag : Str, rw : Syn -> Syn} -> Syn -> Syn :=>
+		fix({go, s} =>
+			match s {
+				Syn.Lit(txt) => Syn.Lit(txt)
+				Syn.Tok(k) => Syn.Tok(k)
+				Syn.Seq(a, b) => Syn.Seq(go(a), go(b))
+				Syn.Alt(a, b) => Syn.Alt(go(a), go(b))
+				Syn.Map(iso, x) => Syn.Map(iso, go(x))
+				Syn.Ref(r) => Syn.Ref(r)
+				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
+				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
+				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Op1(t_name, x) => {
+					let x2 := go(x)
+					if (t_name == tag) { rw(x2) } else { Syn.Op1(t_name, x2) }
+				}
+				Syn.Op2(t_name, a, b) => Syn.Op2(t_name, go(a), go(b))
+				Syn.Op3(t_name, a, b, c) => Syn.Op3(t_name, go(a), go(b), go(c))
+			})
+
+	handle2 : {tag : Str, rw : Syn -> Syn -> Syn} -> Syn -> Syn :=>
+		fix({go, s} =>
+			match s {
+				Syn.Lit(txt) => Syn.Lit(txt)
+				Syn.Tok(k) => Syn.Tok(k)
+				Syn.Seq(a, b) => Syn.Seq(go(a), go(b))
+				Syn.Alt(a, b) => Syn.Alt(go(a), go(b))
+				Syn.Map(iso, x) => Syn.Map(iso, go(x))
+				Syn.Ref(r) => Syn.Ref(r)
+				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
+				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
+				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
+				Syn.Op2(t_name, a, b) => {
+					let a2 := go(a)
+					let b2 := go(b)
+					if (t_name == tag) { rw(a2, b2) } else { Syn.Op2(t_name, a2, b2) }
+				}
+				Syn.Op3(t_name, a, b, c) => Syn.Op3(t_name, go(a), go(b), go(c))
+			})
+
+	handle3 : {tag : Str, rw : Syn -> Syn -> Syn -> Syn} -> Syn -> Syn :=>
+		fix({go, s} =>
+			match s {
+				Syn.Lit(txt) => Syn.Lit(txt)
+				Syn.Tok(k) => Syn.Tok(k)
+				Syn.Seq(a, b) => Syn.Seq(go(a), go(b))
+				Syn.Alt(a, b) => Syn.Alt(go(a), go(b))
+				Syn.Map(iso, x) => Syn.Map(iso, go(x))
+				Syn.Ref(r) => Syn.Ref(r)
+				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
+				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
+				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
+				Syn.Op2(t_name, a, b) => Syn.Op2(t_name, go(a), go(b))
+				Syn.Op3(t_name, a, b, c) => {
+					let a2 := go(a)
+					let b2 := go(b)
+					let c2 := go(c)
+					if (t_name == tag) { rw(a2, b2, c2) } else { Syn.Op3(t_name, a2, b2, c2) }
+				}
+			})
+
+	// Apply a handler across every named slot of a grammar (`List(Pair(Str, Syn))`)
+	handle_grammar : {h : Syn -> Syn, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
+		map(g, {entry} => pair(entry.fst, h(entry.snd)))
+}

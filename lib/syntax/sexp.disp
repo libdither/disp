@@ -1,0 +1,339 @@
+// S-expression syntax frontend written 100% in Disp.
+// Selectable from any file via `#syntax "<path>/sexp.disp"`.
+// Exports `parse : List(Nat) -> Result(List(CoreItem), String)`.
+//
+// Top-level forms:
+//   (open <expr>)
+//   (test <lhs> <rhs>)
+//   (def <name> [: <type>] <val>)
+//   (let <name> [: <type>] <val>)
+//   (guard <g> <name> [: <type>] <val>)
+//   (given <name> : <type> [<default>])
+//
+// Expression forms:
+//   t | 42 | "str" | symbol
+//   (lam (x y ...) body)
+//   (pi (x A) B) | (arrow A B ...)
+//   (if cond then else)
+//   (list e1 e2 ...)
+//   (rec (k1 v1) ...)
+//   (use "path" [() | (k v) ...]) | (use-raw "path" [() | (k v) ...])
+//   (f a b ...)
+
+// lint-allow-file(no-tree-type, const-all-caps, no-deep-pair-chain)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "core_ir.disp"
+
+// ---------------------------------------------------------------- O(1) char classifiers
+let ch_nl := 10
+let ch_cr := 13
+let ch_tab := 9
+let ch_sp := 32
+let ch_quot := 34
+let ch_lp := 40
+let ch_rp := 41
+let ch_semi := 59
+
+let is_ws := {c} => c == ch_sp || c == ch_nl || c == ch_tab || c == ch_cr
+let is_delim := {c} => is_ws(c) || c == ch_lp || c == ch_rp || c == ch_semi || c == ch_quot
+
+let digit_of := {c} =>
+	if (c == 48) { opt_some(0) }
+	else if (c == 49) { opt_some(1) }
+	else if (c == 50) { opt_some(2) }
+	else if (c == 51) { opt_some(3) }
+	else if (c == 52) { opt_some(4) }
+	else if (c == 53) { opt_some(5) }
+	else if (c == 54) { opt_some(6) }
+	else if (c == 55) { opt_some(7) }
+	else if (c == 56) { opt_some(8) }
+	else if (c == 57) { opt_some(9) }
+	else { opt_none }
+
+let rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+let nat_mul10 := {n} => {
+	let n2 := nat_add(n, n)
+	let n4 := nat_add(n2, n2)
+	let n8 := nat_add(n4, n4)
+	nat_add(n8, n2)
+}
+
+let rec parse_nat_acc := {acc, cs} =>
+	if (cs.is_nil) { opt_some(acc) }
+	else {
+		let d := digit_of(cs.head)
+		if (is_stem(d)) { parse_nat_acc(nat_add(nat_mul10(acc), stem_child(d)), cs.tail) }
+		else { opt_none }
+	}
+let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
+
+// ---------------------------------------------------------------- S-expr reader with (line, col)
+// State: pair(chars, pair(line, col))
+// Result: pair("Ok", pair(val, next_state)) | pair("Err", msg)
+let st_ok := {v, st} => pair("Ok", pair(v, st))
+let st_err := {msg} => pair("Err", msg)
+let is_ok := {r} => is_fork(r) && r.fst == "Ok"
+
+let rec skip_comment := {cs, ln, cl} =>
+	if (cs.is_nil) { pair([], pair(ln, cl)) }
+	else if (cs.head == ch_nl) { pair(cs.tail, pair(succ(ln), 1)) }
+	else { skip_comment(cs.tail, ln, succ(cl)) }
+
+let rec skip_ws := {cs, ln, cl} =>
+	if (cs.is_nil) { pair([], pair(ln, cl)) }
+	else if (cs.head == ch_nl) { skip_ws(cs.tail, succ(ln), 1) }
+	else if (cs.head == ch_sp || cs.head == ch_tab || cs.head == ch_cr) { skip_ws(cs.tail, ln, succ(cl)) }
+	else if (cs.head == ch_semi) {
+		let s := skip_comment(cs.tail, ln, succ(cl))
+		skip_ws(s.fst, s.snd.fst, s.snd.snd)
+	}
+	else { pair(cs, pair(ln, cl)) }
+
+let rec read_str := {acc, cs, ln, cl} =>
+	if (cs.is_nil) { st_err("unterminated string") }
+	else if (cs.head == ch_quot) { st_ok(acc.reverse, pair(cs.tail, pair(ln, succ(cl)))) }
+	else if (cs.head == ch_nl) { read_str(cons(ch_nl, acc), cs.tail, succ(ln), 1) }
+	else { read_str(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
+
+let rec read_atom := {acc, cs, ln, cl} =>
+	if (cs.is_nil || is_delim(cs.head)) { pair(acc.reverse, pair(cs, pair(ln, cl))) }
+	else { read_atom(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
+
+// Sexp node: pair(pair(line, col), pair("Sym"|"Num"|"Str"|"List", payload))
+let mk_node := {ln, cl, tag, val} => pair(pair(ln, cl), pair(tag, val))
+let n_loc := pair_fst
+let n_tag := {n} => n.snd.fst
+let n_val := {n} => n.snd.snd
+
+let rec read_sexp := {st0} => {
+	let st := skip_ws(st0.fst, st0.snd.fst, st0.snd.snd)
+	let cs := st.fst
+	let ln := st.snd.fst
+	let cl := st.snd.snd
+	if (cs.is_nil) { st_err("unexpected end of input") }
+	else if (cs.head == ch_rp) { st_err("unexpected ')'") }
+	else if (cs.head == ch_lp) {
+		let read_list := fix({read_list, acc, s0} => {
+			let s := skip_ws(s0.fst, s0.snd.fst, s0.snd.snd)
+			if (s.fst.is_nil) { st_err("unclosed '('") }
+			else if (s.fst.head == ch_rp) { st_ok(mk_node(ln, cl, "List", acc.reverse), pair(s.fst.tail, pair(s.snd.fst, succ(s.snd.snd)))) }
+			else {
+				let r := read_sexp(s)
+				if (is_ok(r)) { read_list(cons(r.snd.fst, acc), r.snd.snd) } else { r }
+			}
+		})
+		read_list([], pair(cs.tail, pair(ln, succ(cl))))
+	}
+	else if (cs.head == ch_quot) {
+		let r := read_str([], cs.tail, ln, succ(cl))
+		if (is_ok(r)) { st_ok(mk_node(ln, cl, "Str", r.snd.fst), r.snd.snd) } else { r }
+	}
+	else {
+		let r := read_atom([], cs, ln, cl)
+		let raw := r.fst
+		let num := try_nat(raw)
+		if (is_stem(num)) { st_ok(mk_node(ln, cl, "Num", stem_child(num)), r.snd) }
+		else { st_ok(mk_node(ln, cl, "Sym", raw), r.snd) }
+	}
+}
+
+let rec read_all := {acc, st0} => {
+	let st := skip_ws(st0.fst, st0.snd.fst, st0.snd.snd)
+	if (st.fst.is_nil) { pair("Ok", acc.reverse) }
+	else {
+		let r := read_sexp(st)
+		if (is_ok(r)) { read_all(cons(r.snd.fst, acc), r.snd.snd) } else { r }
+	}
+}
+
+// ---------------------------------------------------------------- Result combinators
+let r_ok := {v} => pair("Ok", v)
+let r_err := {m} => pair("Err", m)
+let r_bind := {r, k} => if (is_ok(r)) { k(r.snd) } else { r }
+
+let rec r_map := {f, xs} =>
+	if (xs.is_nil) { r_ok([]) }
+	else { r_bind(f(xs.head), {h} => r_bind(r_map(f, xs.tail), {tl} => r_ok(cons(h, tl)))) }
+
+// ---------------------------------------------------------------- Lowering Sexp -> CoreTreeExpr
+let expect_sym := {n, msg} => if (n_tag(n) == "Sym") { r_ok(n_val(n)) } else { r_err(msg) }
+let wrap_span := {n, e} => c_span(n_loc(n).fst, n_loc(n).snd, e)
+
+let rec lower_expr := {locals, n} => {
+	let tag := n_tag(n)
+	let val := n_val(n)
+	if (tag == "Str") { r_ok(wrap_span(n, c_lit(val))) }
+	else if (tag == "Num") { r_ok(wrap_span(n, c_lit(val))) }
+	else if (tag == "Sym") {
+		if (val == "t") { r_ok(wrap_span(n, c_leaf)) }
+		else { r_ok(wrap_span(n, c_var(val))) }
+	}
+	else if (val.is_nil) { r_ok(wrap_span(n, c_leaf)) }
+	else {
+		let hd := val.head
+		let args := val.tail
+		let is_kw := {w} => n_tag(hd) == "Sym" && n_val(hd) == w
+		if (is_kw("lam")) {
+			if (args.length == 2) {
+				let ps_node := args.head
+				let body_node := args.tail.head
+				if (n_tag(ps_node) == "List") {
+					r_bind(r_map({p} => expect_sym(p, "lam: parameter must be a symbol"), n_val(ps_node)), {ps} =>
+						r_bind(lower_expr(ps.append(locals), body_node), {body} =>
+							r_ok(wrap_span(n, c_lams(ps, body)))))
+				}
+				else { r_err("lam: expected (lam (x ...) body)") }
+			}
+			else { r_err("lam: expected (lam (x ...) body)") }
+		}
+		else if (is_kw("pi")) {
+			if (args.length == 2) {
+				let b_node := args.head
+				let cod_node := args.tail.head
+				if (n_tag(b_node) == "List" && n_val(b_node).length == 2) {
+					r_bind(expect_sym(n_val(b_node).head, "pi: binder must be a symbol"), {pname} =>
+						r_bind(lower_expr(locals, n_val(b_node).tail.head), {dom} =>
+							r_bind(lower_expr(cons(pname, locals), cod_node), {cod} =>
+								r_ok(wrap_span(n, c_pi(pname, dom, cod))))))
+				}
+				else { r_err("pi: expected (pi (x A) B)") }
+			}
+			else { r_err("pi: expected (pi (x A) B)") }
+		}
+		else if (is_kw("arrow")) {
+			if (args.is_nil || args.tail.is_nil) { r_err("arrow: expected (arrow A B ...)") }
+			else {
+				r_bind(r_map(lower_expr(locals), args), {ts} => {
+					let fold_arrow := fix({fold_arrow, xs} =>
+						if (xs.tail.is_nil) { xs.head } else { c_arrow(xs.head, fold_arrow(xs.tail)) })
+					r_ok(wrap_span(n, fold_arrow(ts)))
+				})
+			}
+		}
+		else if (is_kw("if")) {
+			if (args.length == 3) {
+				r_bind(lower_expr(locals, args.head), {c} =>
+					r_bind(lower_expr(locals, args.tail.head), {th} =>
+						r_bind(lower_expr(locals, args.tail.tail.head), {el} =>
+							r_ok(wrap_span(n, c_if(locals, c, th, el))))))
+			}
+			else { r_err("if: expected (if cond then else)") }
+		}
+		else if (is_kw("list")) {
+			r_bind(r_map(lower_expr(locals), args), {es} => r_ok(wrap_span(n, c_list(es))))
+		}
+		else if (is_kw("rec")) {
+			let lower_field := {fn} =>
+				if (n_tag(fn) == "List" && n_val(fn).length == 2) {
+					r_bind(expect_sym(n_val(fn).head, "rec: field name must be a symbol"), {k} =>
+						r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok(pair(k, v))))
+				}
+				else { r_err("rec: expected (field expr)") }
+			r_bind(r_map(lower_field, args), {fs} => r_ok(wrap_span(n, c_rec(fs))))
+		}
+		else if (is_kw("use") || is_kw("use-raw")) {
+			if (args.is_nil) { r_err("use: expected path string") }
+			else if (n_tag(args.head) == "Str") {
+				let path := n_val(args.head)
+				let is_raw := is_kw("use-raw")
+				let rest := args.tail
+				if (rest.is_nil) { r_ok(wrap_span(n, c_use(path, is_raw, opt_none))) }
+				else if (rest.tail.is_nil && n_tag(rest.head) == "List" && n_val(rest.head).is_nil) {
+					r_ok(wrap_span(n, c_use(path, is_raw, opt_some([]))))
+				}
+				else {
+					let lower_fill := {fn} =>
+						if (n_tag(fn) == "List" && n_val(fn).length == 2) {
+							r_bind(expect_sym(n_val(fn).head, "use fill: name must be a symbol"), {k} =>
+								r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok(pair(k, v))))
+						}
+						else { r_err("use fill: expected (name expr)") }
+					r_bind(r_map(lower_fill, rest), {fs} => r_ok(wrap_span(n, c_use(path, is_raw, opt_some(fs)))))
+				}
+			}
+			else { r_err("use: path must be a string") }
+		}
+		else {
+			r_bind(lower_expr(locals, hd), {f} =>
+				r_bind(r_map(lower_expr(locals), args), {as} =>
+					r_ok(wrap_span(n, c_apps(f, as)))))
+		}
+	}
+}
+
+// ---------------------------------------------------------------- Top-level items
+let lower_decl_tail := {rest} =>
+	if (rest.length == 1) {
+		r_bind(lower_expr([], rest.head), {v} => r_ok(pair(opt_none, opt_some(v))))
+	}
+	else if (rest.length == 2 && n_tag(rest.head) == "Sym" && n_val(rest.head) == ":") {
+		r_bind(lower_expr([], rest.tail.head), {ty} => r_ok(pair(opt_some(ty), opt_none)))
+	}
+	else if (rest.length == 3 && n_tag(rest.head) == "Sym" && n_val(rest.head) == ":") {
+		r_bind(lower_expr([], rest.tail.head), {ty} =>
+			r_bind(lower_expr([], rest.tail.tail.head), {v} => r_ok(pair(opt_some(ty), opt_some(v)))))
+	}
+	else { r_err("declaration: expected <val> or : <type> [<val>]") }
+
+let lower_item := {n} =>
+	if (n_tag(n) == "List" && not(n_val(n).is_nil)) {
+		let xs := n_val(n)
+		let ln := n_loc(n).fst
+		r_bind(expect_sym(xs.head, "top-level form must start with a keyword"), {kw} => {
+			let rest := xs.tail
+			if (kw == "open") {
+				if (rest.length == 1) { r_bind(lower_expr([], rest.head), {e} => r_ok(c_open(e))) }
+				else { r_err("open: expected (open expr)") }
+			}
+			else if (kw == "test") {
+				if (rest.length == 2) {
+					r_bind(lower_expr([], rest.head), {lhs} =>
+						r_bind(lower_expr([], rest.tail.head), {rhs} =>
+							r_ok(c_item_span(ln, ln, c_test(lhs, rhs)))))
+				}
+				else { r_err("test: expected (test lhs rhs)") }
+			}
+			else if (kw == "def") {
+				if (rest.is_nil) { r_err("def: missing name") }
+				else {
+					r_bind(expect_sym(rest.head, "def: name must be a symbol"), {name} =>
+						r_bind(lower_decl_tail(rest.tail), {tv} =>
+							if (is_stem(tv.snd)) { r_ok(c_item_span(ln, ln, c_def(name, tv.fst, stem_child(tv.snd)))) }
+							else { r_err("def: missing value") }))
+				}
+			}
+			else if (kw == "let") {
+				if (rest.is_nil) { r_err("let: missing name") }
+				else {
+					r_bind(expect_sym(rest.head, "let: name must be a symbol"), {name} =>
+						r_bind(lower_decl_tail(rest.tail), {tv} =>
+							if (is_stem(tv.snd)) { r_ok(c_item_span(ln, ln, c_let(name, tv.fst, stem_child(tv.snd)))) }
+							else { r_err("let: missing value") }))
+				}
+			}
+			else if (kw == "guard") {
+				if (rest.is_nil || rest.tail.is_nil) { r_err("guard: expected (guard g name [: T] val)") }
+				else {
+					r_bind(lower_expr([], rest.head), {g} =>
+						r_bind(expect_sym(rest.tail.head, "guard: name must be a symbol"), {name} =>
+							r_bind(lower_decl_tail(rest.tail.tail), {tv} =>
+								r_ok(c_item_span(ln, ln, c_decl(c_app(c_var("guard"), g), name, tv.fst, tv.snd))))))
+				}
+			}
+			else if (kw == "given") {
+				if (rest.is_nil) { r_err("given: missing name") }
+				else {
+					r_bind(expect_sym(rest.head, "given: name must be a symbol"), {name} =>
+						r_bind(lower_decl_tail(rest.tail), {tv} =>
+							r_ok(c_item_span(ln, ln, c_given(name, tv.fst, tv.snd)))))
+				}
+			}
+			else { r_err("unknown top-level form") }
+		})
+	}
+	else { r_err("expected top-level (...) form") }
+
+/// Entrypoint expected by `#syntax`: `SourceText (List(Nat)) -> Ok(List(CoreItem)) | Err(String)`.
+parse :: {src : List(Nat)} -> Tree :=>
+	r_bind(read_all([], pair(src, pair(1, 1))), {forms} => r_map(lower_item, forms))
