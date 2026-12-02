@@ -240,9 +240,156 @@ export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptio
 
   const fmtVal = (h: H): string => isBoxedRoot(h) ? fmtBoxed(h, 0) : fmtRaw(h, 0)
 
-  // 1. Plain string reason (e.g. "Non-decreasing recursive call", "Usage limit exceeded")
+  const WORLD_REASONS: Record<string, string> = {
+    Dynamic: "dynamic type",
+    RecADT: "recursive ADT",
+    UnknownFormer: "unknown type former",
+    NoFnPi: "function type Pi",
+    UnresPi: "unrestricted Fn (use LinearFn/AffineFn/GradedFn)",
+    InfData: "infinite Data type",
+    InfBase: "infinite base type",
+  }
+  const STUCK_REASONS: Record<string, string> = {
+    App: "Stuck applying unknown",
+    Triage: "Stuck triaging call",
+    Cases: "Cannot derive cases",
+    Family: "Family may not finish",
+    SymHead: "Cannot apply symbolic fork head",
+    Call: "Stuck checking call",
+    ListCall: "Stuck checking list call",
+    Abstract: "Cannot inspect abstract unknown",
+  }
+  const BAD_FORM_REASONS: Record<string, string> = {
+    AdtPos: "ADT is not strictly positive",
+    AdtLvl: "ADT field type above level 0",
+    FiberLvl: "Family fiber above its base's universe level",
+    DataLvl: "Data over a type above level 0",
+  }
+  const BARRIER_REASONS: Record<string, string> = {
+    "Inspect:Abstract": "Inspects abstract value",
+    "Apply:Abstract": "Applies abstract value",
+    "Compare:Abstract": "Compares abstract value",
+    "Inspect:AbsType": "Inspects abstract type",
+    "Apply:AbsType": "Applies abstract type",
+    "Compare:AbsType": "Compares abstract type",
+    "Inspect:Callback": "Inspects callback",
+    "Compare:Callback": "Compares callback",
+    "Inspect:Quot": "Breaks quotient abstraction",
+    "Compare:Quot": "Compares quotient directly",
+    "Check:NonData": "Not plain data",
+    "Inspect:NonData": "Inspects non-data value",
+    "Compare:NonData": "Compares non-data value",
+  }
+
+  const fmtCause = (cause: H): string => {
+    const atom = decodeString(cause)
+    if (atom !== null) {
+      if (atom === "NonDec") return "Non-decreasing recursive call"
+      if (atom === "PartialInTotal") return "Partial call in total context"
+      return atom
+    }
+    const cc = classify(cause)
+    if (cc.tag !== "fork") return `value rejected: ${fmtVal(cause)}`
+    const kind = decodeString(cc.left)
+    const data = cc.right
+    if (kind === "Rejected") return `value rejected: ${fmtVal(data)}`
+    if (kind === "OutOf") {
+      const res = decodeString(data)
+      if (res === "Fuel") return "Out of fuel"
+      if (res === "Depth") return "Out of depth"
+    }
+    if (kind === "Stuck") {
+      const where = decodeString(data)
+      if (where !== null && STUCK_REASONS[where]) return STUCK_REASONS[where]
+    }
+    if (kind === "Barrier") {
+      const bc = classify(data)
+      if (bc.tag === "fork") {
+        const op = decodeString(bc.left), tgt = decodeString(bc.right)
+        if (op !== null && tgt !== null) return BARRIER_REASONS[`${op}:${tgt}`] ?? `${op} blocked on ${tgt}`
+      }
+    }
+    if (kind === "Mismatch") {
+      const mc = classify(data)
+      if (mc.tag === "fork") {
+        const rel = decodeString(mc.left)
+        const pc = classify(mc.right)
+        if (pc.tag === "fork") {
+          if (rel === "The") return `value mismatch: got ${fmtVal(pc.left)}, expected ${fmtVal(pc.right)}`
+          if (rel === "Eq" || rel === "Path") return `not equal: ${fmtVal(pc.left)} != ${fmtVal(pc.right)}`
+          if (rel === "Quot") return `quotient violation: ${fmtVal(pc.left)} != ${fmtVal(pc.right)}`
+        }
+      }
+    }
+    if (kind === "NotType") return `expected a type, got ${fmtVal(data)}`
+    if (kind === "LevelHigh") {
+      const lc = classify(data)
+      if (lc.tag === "fork") {
+        const got = decodeNat(lc.left), max = decodeNat(lc.right)
+        if (got !== null && max !== null) return `universe level too high (got Type_${got}, expected <= Type_${max})`
+      }
+      return "universe level too high"
+    }
+    if (kind === "BadForm") {
+      const what = decodeString(data)
+      if (what !== null && BAD_FORM_REASONS[what]) return BAD_FORM_REASONS[what]
+    }
+    if (kind === "UnknownCtor") return `unknown constructor ${fmtVal(data)}`
+    if (kind === "NotAbstract") return `value does not match abstract type ${fmtVal(data)}`
+    if (kind === "WorldForbids") {
+      const wc = classify(data)
+      if (wc.tag === "fork") {
+        const wName = decodeString(wc.left)
+        const rTag = decodeString(wc.right)
+        if (wName !== null && rTag !== null) {
+          return `forbidden in type world "${wName}": ${WORLD_REASONS[rTag] ?? rTag}`
+        }
+        return `forbidden in type world ${fmtVal(wc.left)}: ${fmtVal(wc.right)}`
+      }
+    }
+    if (kind === "Usage") {
+      const uc = classify(data)
+      if (uc.tag === "fork") {
+        const uKind = decodeString(uc.left)
+        const n = isLeaf(uc.right) ? null : decodeNat(uc.right)
+        if (uKind === "Exceeded") return n !== null ? `usage limit exceeded (used ${n})` : "Usage limit exceeded"
+        if (uKind === "Unused") return n !== null ? `linear resource unused (used ${n})` : "Linear variable unused"
+      }
+    }
+    if (kind === "StepCap") {
+      const what = decodeString(data)
+      if (what === "NotConc") return "Step bound not concrete"
+      if (what === "Exceeded" || what === "Slow") return "Step cap exceeded"
+    }
+    if (kind === "Effect") {
+      const ec = classify(data)
+      if (ec.tag === "fork") {
+        const effTag = decodeString(ec.left) ?? fmtVal(ec.left)
+        const errStr = decodeString(ec.right)
+        if (errStr === "BadStep") return `${effTag} error: effect transition did not return Ok/Err`
+        return `${effTag} error: ${errStr ?? fmtVal(ec.right)}`
+      }
+    }
+    if (kind === "EffectPost") return `effect postcondition failed in state ${fmtVal(data)}`
+    if (kind === "Sensitivity") {
+      const sc = classify(data)
+      if (sc.tag === "fork") {
+        const what = decodeString(sc.left)
+        if (what === "Violated") {
+          const pc = classify(sc.right)
+          if (pc.tag === "fork") return `sensitivity violated on inputs (${fmtVal(pc.left)}, ${fmtVal(pc.right)})`
+        }
+        if (what === "UntrackedOp") return "Untracked sensitivity operand"
+        if (what === "UntrackedRes") return "Untracked sensitivity result"
+        if (what === "ExceedsGrade") return "Sensitivity exceeds grade"
+      }
+    }
+    return `value rejected: ${fmtVal(cause)}`
+  }
+
+  // 1. Plain string reason (legacy or user-provided)
   const plain = decodeString(root)
-  if (plain !== null) return plain
+  if (plain !== null) return fmtCause(root)
 
   const rc = classify(root)
   if (rc.tag === "fork") {
@@ -251,63 +398,12 @@ export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptio
       const msg = decodeString(rc.right)
       return msg !== null ? msg : `error: ${fmtVal(rc.right)}`
     }
-    if (tag === "Fault") {
-      const fStr = decodeString(rc.right)
-      if (fStr !== null) return fStr
-      const fc = classify(rc.right)
-      if (fc.tag === "fork") {
-        const sub = decodeString(fc.left)
-        if (sub === "Not abstract") return `value does not match abstract type ${fmtVal(fc.right)}`
-        if (sub === "Not a type") return `expected a type, got ${fmtVal(fc.right)}`
-        if (sub === "Unknown constructor") return `unknown constructor ${fmtVal(fc.right)}`
-        if (sub === "Usage exceeded") {
-          const n = decodeNat(fc.right)
-          return n !== null ? `usage limit exceeded (used ${n})` : `usage limit exceeded`
-        }
-        if (sub === "Linear resource unused") {
-          const n = decodeNat(fc.right)
-          return n !== null ? `linear resource unused (used ${n})` : `linear resource unused`
-        }
-        if (sub === "Effect postcondition failed") return `effect postcondition failed in state ${fmtVal(fc.right)}`
-        if (sub === "Universe level too high") {
-          const uc = classify(fc.right)
-          if (uc.tag === "fork") {
-            const got = decodeNat(uc.left), exp = decodeNat(uc.right)
-            if (got !== null && exp !== null) return `universe level too high (got Type_${got}, expected <= Type_${exp})`
-          }
-          return `universe level too high`
-        }
-        if (sub === "Not equal" || sub === "Quotient violation") {
-          const ec = classify(fc.right)
-          if (ec.tag === "fork") {
-            const prefix = sub === "Not equal" ? "not equal" : "quotient violation"
-            return `${prefix}: ${fmtVal(ec.left)} != ${fmtVal(ec.right)}`
-          }
-        }
-        if (sub === "Value mismatch") {
-          const vc = classify(fc.right)
-          if (vc.tag === "fork") return `value mismatch: got ${fmtVal(vc.left)}, expected ${fmtVal(vc.right)}`
-        }
-        if (sub === "Sensitivity violated") {
-          const sc = classify(fc.right)
-          if (sc.tag === "fork") return `sensitivity violated on inputs (${fmtVal(sc.left)}, ${fmtVal(sc.right)})`
-        }
-        if (sub === "Forbidden in type world") {
-          const wc = classify(fc.right)
-          if (wc.tag === "fork") {
-            const wName = decodeString(wc.left)
-            const reason = decodeString(wc.right)
-            if (wName !== null && reason !== null) return `forbidden in type world "${wName}": ${reason}`
-            return `forbidden in type world ${fmtVal(wc.left)}: ${fmtVal(wc.right)}`
-          }
-        }
-        // Effect error `pair(effectTag, errMsg)`
-        if (sub !== null) {
-          const em = decodeString(fc.right)
-          if (em !== null) return `${sub} error: ${em}`
-        }
-      }
-      return `value rejected: ${fmtVal(rc.right)}`
+    if (tag === "Wall") {
+      const wc = classify(rc.right)
+      return fmtCause(wc.tag === "fork" ? wc.right : rc.right)
+    }
+    if (tag === "Fault" || tag === "Open") {
+      return fmtCause(rc.right)
     }
   }
   return printValue(session, root, { ...opts, budget: opts.budget ?? 120 })

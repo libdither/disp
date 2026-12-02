@@ -47,16 +47,16 @@ raw {
 		Chk.if_tagged(pair("SubUniv", pair(tag, lvl)), v, {
 			E0 <- Chk.get_ev
 			let rv := Eval.deep_resolve(E0, v)
-			_  <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
-			_  <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
+			_  <- Chk.guard(is_type_v(rv), {_} => Why.fault(Why.not_type(diag_val(E0, rv))))
+			_  <- Chk.guard(nat_le(type_level_v(rv), lvl), {_} => Why.fault(Why.level_high(type_level_v(rv), lvl)))
 			let meta := type_meta_v(rv)
 			let d_v := type_data_v(rv)
-			_  <- Chk.guard(is_fork(meta), pair("Fault", pair("Forbidden in type world", pair(tag, "dynamic type"))))
+			_  <- Chk.guard(is_fork(meta), {_} => Why.fault(Why.world_forbids(tag, "Dynamic")))
 			let (f_tag, f_cap, f_shape) := meta
 			let rule := allow_fn(f_tag, f_cap, f_shape, d_v)
 			if (rule == "Leaf") { Chk.pure(v) }
 			else if (is_fork(rule) && rule.fst == "Reject") {
-				Chk.fail(pair("Fault", pair("Forbidden in type world", pair(tag, rule.snd))))
+				Chk.fail(Why.fault(Why.world_forbids(tag, rule.snd)))
 			}
 			else if (is_fork(rule) && rule.fst == "Sub1") {
 				_ <- world_check_v(rule.snd)
@@ -126,13 +126,13 @@ raw {
 				cs_v <- Chk.apply_fam(ctors_fn_v, Val.conc(S_tag))
 				_    <- chk_adt_ctors_v({ft} =>
 					if (rule.fst == "ADTNoRec" && Eval.deep_resolve(E2, ft) == Val.conc(S_tag)) {
-						Chk.fail(pair("Fault", pair("Forbidden in type world", pair(tag, "recursive ADT"))))
+						Chk.fail(Why.fault(Why.world_forbids(tag, "RecADT")))
 					}
 					else { world_check_v(ft) }, cs_v)
 				_    <- Chk.put_ev(E1)
 				Chk.pure(v)
 			}
-			else { Chk.fail(pair("Fault", pair("Forbidden in type world", pair(tag, "unknown type former")))) }
+			else { Chk.fail(Why.fault(Why.world_forbids(tag, "UnknownFormer"))) }
 		})
 
 	/// Stratified sub-universe former `sub_universe_t(tag, supers, lvl, allow_fn)` (lives in `Type_{lvl+1}`)
@@ -193,8 +193,8 @@ raw {
 		if (cap == "Pi") {
 			let (rec_v, A_v, fam_v) := unpack_v3(d_v)
 			if (Val.conc_val(rec_v) == "PartialRec") { pair("Reject", "PartialFn") }
-			else if (not(pol.fn_ok)) { pair("Reject", "function type Pi") }
-			else if (not(pol.unres_pi_ok)) { pair("Reject", "unrestricted Fn (use LinearFn/AffineFn/GradedFn)") }
+			else if (not(pol.fn_ok)) { pair("Reject", "NoFnPi") }
+			else if (not(pol.unres_pi_ok)) { pair("Reject", "UnresPi") }
 			else { pair("Dep", pair(A_v, fam_v)) }
 		}
 		else if (cap == "Inf" && not(pol.inf_ok)) { pair("Reject", tag) }
@@ -206,13 +206,13 @@ raw {
 			else {
 				let cs := Derive.cases(d_v)
 				if (is_found(cs) && cs.snd.all({c} => c.snd.is_nil)) { "Leaf" }
-				else { pair("Reject", "infinite Data type") }
+				else { pair("Reject", "InfData") }
 			}
 		}
 		else if (cap == "ADT") {
 			if (pol.inf_ok) { pair("ADT", d_v) } else { pair("ADTNoRec", d_v) }
 		}
-		else if (tag == "" && not(pol.inf_ok)) { pair("Reject", "infinite base type") }
+		else if (tag == "" && not(pol.inf_ok)) { pair("Reject", "InfBase") }
 		else if (is_leaf(shape_fn)) { "Leaf" }
 		else { shape_fn(d_v) }
 
