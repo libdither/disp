@@ -419,8 +419,8 @@ test accepts(Equiv(Bool, Bit01), bool_bit_equiv) = true
 test accepts(Path(Type_0, Bool, Bit01), bool_bit_equiv) = true
 test refute_at(Equiv(Bool, Bit01), bool_bit_equiv, 64) = nothing
 test refute_at(Path(Type_0, Bool, Bit01), bool_bit_equiv, 64) = nothing
-test refute_at(Equiv(Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, pair("Not equal", pair(true, false))))
-test refute_at(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, pair("Not equal", pair(true, false))))
+test refute_at(Equiv(Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, Why.mismatch("Path", true, false)))
+test refute_at(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv, 64) = found(pair(false, Why.mismatch("Path", true, false)))
 test Claim.over(callable_eq_law, Equiv(Bool, Bit01), [bool_bit_equiv, broken_bool_bit_equiv, t]) = "Proved"
 test Claim.over(callable_eq_law, Path(Type_0, Bool, Bit01), [bool_bit_equiv, broken_bool_bit_equiv, t]) = "Proved"
 

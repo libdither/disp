@@ -44,6 +44,7 @@ export interface Lang {
 
 export interface LangsData {
   surveyed: string // "November 2026"
+  introHtml: string // rendered from research/awesome-langs/_INTRO.md
   axes: Axis[]
   disp: Record<AxisId, Score> // what the design could reach: "Where disp could get, in theory" in _AXES.md
   dispToday: Record<AxisId, Score> // what the repo has: "Where disp is today"
