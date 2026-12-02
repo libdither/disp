@@ -138,7 +138,6 @@ raw {
 			if (Val.is_conc(lb) && Val.is_conc(la) && nat_le(Val.conc_val(lb), Val.conc_val(la))) { Chk.pure(t) }
 			else { Chk.fail(Why.fault(Why.bad_form("FiberLvl"))) }
 		}
-	fiber_level_chk := fiber_level_ok
 
 	/// Dependent pair type `Sigma(A, fam)`
 	/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`

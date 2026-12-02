@@ -6,6 +6,9 @@
 // which are never checked, so a type only ever breaks a tie.
 import { isListLiteral, type Expr } from "../parse.js"
 import { elab, type ScopeEntry } from "./state.js"
+import { SUGAR_PREFIX } from "./vocab.js"
+
+const bareName = (n: string): string => n.startsWith(SUGAR_PREFIX) ? n.slice(SUGAR_PREFIX.length) : n
 
 type FieldInfo = {
   fieldType: Expr | null
@@ -96,7 +99,7 @@ function collectQuantified(ty: Expr | null | undefined): Set<string> {
   const out = new Set<string>()
   let cur = ty ?? null
   while (cur != null) {
-    if (cur.tag === "app" && cur.f.tag === "var" && (cur.f.name === "Implicit" || cur.f.name === "Forall")
+    if (cur.tag === "app" && cur.f.tag === "var" && (bareName(cur.f.name) === "Implicit" || bareName(cur.f.name) === "Forall")
         && cur.x.tag === "binder" && cur.x.fat) {
       for (const p of cur.x.params) if (p.name) out.add(p.name)
       cur = cur.x.body
@@ -120,7 +123,7 @@ function collectQuantified(ty: Expr | null | undefined): Set<string> {
 export function unwrapTypeExpr(ty: Expr | null | undefined): Expr | null {
   let cur = ty ?? null
   while (cur != null) {
-    if (cur.tag === "app" && cur.f.tag === "var" && (cur.f.name === "Implicit" || cur.f.name === "Forall")
+    if (cur.tag === "app" && cur.f.tag === "var" && (bareName(cur.f.name) === "Implicit" || bareName(cur.f.name) === "Forall")
         && cur.x.tag === "binder" && cur.x.fat) {
       cur = cur.x.body
       continue
@@ -185,6 +188,11 @@ function matchTypePattern(
       matchTypePattern(p.params[i].type, a.params[i].type, quantified, out)
     matchTypePattern(p.body, a.body, quantified, out)
   }
+  if (p.tag === "path" && a.tag === "path") {
+    matchTypePattern(p.lhs, a.lhs, quantified, out)
+    matchTypePattern(p.rhs, a.rhs, quantified, out)
+    if (p.type && a.type) matchTypePattern(p.type, a.type, quantified, out)
+  }
 }
 
 /// Substitute bound type variables into a type expression.
@@ -204,6 +212,12 @@ function substTypeExpr(ty: Expr, subst: Map<string, Expr>): Expr {
     }
     case "ann": return { ...ty, expr: substTypeExpr(ty.expr, subst), type: substTypeExpr(ty.type, subst) }
     case "proj": return { tag: "proj", target: substTypeExpr(ty.target, subst), field: ty.field }
+    case "path": return {
+      tag: "path",
+      lhs: substTypeExpr(ty.lhs, subst),
+      rhs: substTypeExpr(ty.rhs, subst),
+      ...(ty.type ? { type: substTypeExpr(ty.type, subst) } : {}),
+    }
     default: return ty
   }
 }
@@ -218,8 +232,12 @@ export function peelReceiverType(ty: Expr | null | undefined): Expr | null {
 export const typeName = (ty: Expr | null | undefined): string | null => {
   let cur = unwrapTypeExpr(ty)
   while (cur != null && cur.tag === "app") cur = cur.f
-  return cur != null && cur.tag === "var" ? cur.name : null
+  return cur != null && cur.tag === "var" ? bareName(cur.name) : null
 }
+
+const KNOWN_SMALL_TYPES = new Set(["Nat", "Bool", "Unit", "Empty"])
+const KNOWN_TYPE_FORMERS_1 = new Set(["Option", "List"])
+const KNOWN_TYPE_FORMERS_2 = new Set(["Either", "Result", "Pair"])
 
 /// The declared type of an expression, as far as annotations tell: a local or top-level
 /// annotation, a numeric literal (`Nat`), a field/method's declared type (with generic
@@ -229,17 +247,32 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
   if (isListLiteral(e)) return { tag: "var", name: "List" }
   switch (e.tag) {
     case "var": {
-      const lt = localType(e.name)
+      const name = bareName(e.name)
+      const lt = localType(name)
       if (lt !== undefined) return lt
-      return lookupEntry(e.name)?.typeExpr ?? null
+      const entryTy = lookupEntry(name)?.typeExpr ?? null
+      if (entryTy != null) return entryTy
+      if (name === "true" || name === "false") return { tag: "var", name: "Bool" }
+      if (KNOWN_SMALL_TYPES.has(name)) return { tag: "var", name: "Type" }
+      return null
     }
     case "num": return { tag: "var", name: "Nat" }
     case "ann": return e.type
+    case "binder": return e.fat ? null : { tag: "var", name: "Type" }
+    case "path": return { tag: "var", name: "Type" }
+    case "if": return typeOf(e.thenBody, lookupEntry) ?? typeOf(e.elseBody, lookupEntry)
+    case "match": {
+      for (const arm of e.arms) {
+        const t = typeOf(arm.body, lookupEntry)
+        if (t != null) return t
+      }
+      return null
+    }
     case "proj": {
       if (e.field === "fst" || e.field === "snd") {
         const targetTy = unwrapTypeExpr(typeOf(e.target, lookupEntry))
         if (targetTy?.tag === "app" && targetTy.f.tag === "app"
-            && targetTy.f.f.tag === "var" && targetTy.f.f.name === "Pair") {
+            && targetTy.f.f.tag === "var" && bareName(targetTy.f.f.name) === "Pair") {
           return e.field === "fst" ? targetTy.f.x : targetTy.x
         }
       }
@@ -277,22 +310,52 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
       return info.fieldType
     }
     case "app": {
+      if (e.f.tag === "app" && e.f.f.tag === "var") {
+        const hd = bareName(e.f.f.name)
+        if (hd === "pair") {
+          const ta = typeOf(e.f.x, lookupEntry)
+          const tb = typeOf(e.x, lookupEntry)
+          if (ta && tb) return { tag: "app", f: { tag: "app", f: { tag: "var", name: "Pair" }, x: ta }, x: tb }
+        }
+        if (hd === "tree_eq") return { tag: "var", name: "Bool" }
+      }
       const fTy = typeOf(e.f, lookupEntry)
       const retTy = peelOneArg(fTy)
-      if (!retTy) return null
-      const paramTy = receiverTypeOf(fTy)
-      if (paramTy) {
-        const argTy = typeOf(e.x, lookupEntry)
-        if (argTy) {
-          const subst = new Map<string, Expr>()
-          matchTypePattern(paramTy, argTy, collectQuantified(fTy), subst)
-          return substTypeExpr(retTy, subst)
+      if (retTy) {
+        const paramTy = receiverTypeOf(fTy)
+        if (paramTy) {
+          const argTy = typeOf(e.x, lookupEntry)
+          if (argTy) {
+            const subst = new Map<string, Expr>()
+            matchTypePattern(paramTy, argTy, collectQuantified(fTy), subst)
+            return substTypeExpr(retTy, subst)
+          }
         }
+        return retTy
       }
-      return retTy
+      if (e.f.tag === "var" && KNOWN_TYPE_FORMERS_1.has(bareName(e.f.name)))
+        return { tag: "var", name: "Type" }
+      if (e.f.tag === "app" && e.f.f.tag === "var" && KNOWN_TYPE_FORMERS_2.has(bareName(e.f.f.name)))
+        return { tag: "var", name: "Type" }
+      return null
     }
     default: return null
   }
+}
+
+function directType(e: Expr): Expr | null {
+  if (e.tag === "ann") return e.type
+  if (e.tag === "var") {
+    const lt = localType(bareName(e.name))
+    if (lt != null) return lt
+  }
+  return null
+}
+
+/// Infer the carrier type `T` for `lhs <-> rhs`, preferring an exact local/ascribed
+/// type on either side before falling back to general `typeOf`.
+export function inferPathType(lhs: Expr, rhs: Expr, lookupEntry: (name: string) => ScopeEntry | undefined): Expr | null {
+  return directType(lhs) ?? directType(rhs) ?? typeOf(lhs, lookupEntry) ?? typeOf(rhs, lookupEntry)
 }
 
 /// The record whose accessor `field` reads a receiver of type `type`, or null when

@@ -12,7 +12,7 @@ import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.j
 import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker, exprMentions } from "./sugar.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
-import { qualified, pickOwner, typeOf, typeName, withLocals, isLocal, lookupVariantFieldTypes, isRegisteredVariant } from "./fields.js"
+import { qualified, pickOwner, typeOf, typeName, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, isRegisteredVariant } from "./fields.js"
 
 // Local aliases: exprToCir produces strictly S/K/I-free CoreExpr nodes.
 type Cir = CoreExpr
@@ -219,7 +219,7 @@ function exprToCirInner(
       const forkCir = (a: Cir, b: Cir): Cir => cap(cap(leafCir, a), b)
       const descOf = (ty: Expr | null | undefined): Tree => {
         if (!ty) return stringToTree("Tree")
-        if (ty.tag === "var") return stringToTree(ty.name)
+        if (ty.tag === "var") return stringToTree(ty.name.startsWith(SUGAR_PREFIX) ? ty.name.slice(SUGAR_PREFIX.length) : ty.name)
         if (ty.tag === "app") return elab.cs.fork(stringToTree("TApp"), elab.cs.fork(descOf(ty.f), descOf(ty.x)))
         if (ty.tag === "binder" && !ty.fat) {
           let cur = descOf(ty.body)
@@ -325,7 +325,7 @@ function exprToCirInner(
       const consCir = (h: Cir, tl: Cir): Cir => cap(cap(leafCir, h), tl)
       const descOf = (ty: Expr | null | undefined): Tree => {
         if (!ty) return stringToTree("Tree")
-        if (ty.tag === "var") return stringToTree(ty.name)
+        if (ty.tag === "var") return stringToTree(ty.name.startsWith(SUGAR_PREFIX) ? ty.name.slice(SUGAR_PREFIX.length) : ty.name)
         if (ty.tag === "app") return elab.cs.fork(stringToTree("TApp"), elab.cs.fork(descOf(ty.f), descOf(ty.x)))
         if (ty.tag === "binder" && !ty.fat) {
           let cur = descOf(ty.body)
@@ -894,6 +894,17 @@ function exprToCirInner(
 
       return wrapScrut ? cap({ tag: "lam", x: sVar, body: chain }, condCir) : chain
     }
+    case "path": {
+      const pathTree = sugarTree(lookupEntry, "Path")
+      if (!pathTree) throw new Error(atSpan(e, "'<->' requires 'Path' in scope"))
+      const tyRaw = e.type ?? inferPathType(e.lhs, e.rhs, lookupEntry)
+      if (!tyRaw) throw new Error(atSpan(e, "cannot infer type for '<->' — annotate a side or write 'a <->[T] b'"))
+      const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(tyRaw) : tyRaw
+      const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
+      const lhsCir = exprToCir(e.lhs, lookupEntry, resolveUse, sinks)
+      const rhsCir = exprToCir(e.rhs, lookupEntry, resolveUse, sinks)
+      return cap(cap(cap({ tag: "lit", t: pathTree }, tyCir), lhsCir), rhsCir)
+    }
   }
 }
 
@@ -905,24 +916,24 @@ export function resolveExprRecord(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
   resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
-): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
+): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerified?: boolean[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
   // fieldGuards/fieldCerts ride along so `open` can propagate a module export's
   // installed guard and license stamps (dropping them here silently un-guarded
   // opened names).
   if (e.tag === "var") {
     const entry = lookupEntry(e.name)
-    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   if (e.tag === "use") {
     const entry = resolveUse(e.path, e.raw)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   // A filled instantiation `use "f" { … }` resolves like a plain use — this is what
   // lets `open use "f" { … }` and module-metadata propagation see the instantiated
   // export list.
   if (e.tag === "app" && e.f.tag === "use" && e.x.tag === "recValue") {
     const entry = resolveUse(e.f.path, e.f.raw, compileFills(e.x, lookupEntry, resolveUse))
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   return undefined
 }

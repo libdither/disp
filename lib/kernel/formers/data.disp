@@ -253,11 +253,10 @@ raw {
 			if (strictly_pos(self_v, pair("all", Val.right(c_v)))) { adt_positive(self_v, rest_v) } else { false }
 		}
 	/// An ADT lives at level 0, so every constructor field type must too
-	let ty_small := {E, T_v} =>
+	ty_small := {E, T_v} =>
 		if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
 		else if (is_type_v(T_v)) { is_zero(type_level_v(T_v)) }
 		else { Eval.has_tag(E, pair("Univ", 0), T_v) }
-	ty_small_v := ty_small
 	let rec tys_small := {E, tys_v} =>
 		if (Val.is_leaf(tys_v)) { true }
 		else if (ty_small(E, Val.left(tys_v))) { tys_small(E, Val.right(tys_v)) }

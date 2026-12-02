@@ -417,4 +417,52 @@ raw {
       bad_res : Result(Nat, Bool) := Result.Err(3)
     `)).toThrow(/failing entry: bad_res \(/)
   }, 120000)
+
+  it("EffectFn supports named in/out/ret arguments with stateless defaults and alias param propagation", () => {
+    const good = `
+      open use "${LIB}/either.disp"
+      Not : {A : Type} -> Type :=> A -> Empty
+      Classical : {A, R : Type} -> Type :=>
+        EffectFn{ tag := "Classical", in := Unit, out := A + Not(A), ret := R }
+      dne : [A] -> {nn : Not(Not(A))} -> Classical(A, A) :=> {lem} =>
+        match lem(t) { Either.Left(a) => a, Either.Right(na) => nn(na) }
+      EffAlias := EffectFn
+      Ping : Type := EffAlias{ tag := "Ping", in := Unit, out := Bool, ret := Bool }
+      do_ping : Ping := {h} => h(t)
+    `
+    expect(load(good)).not.toThrow()
+  }, 120000)
+
+  it("surface sugars: grouped binders, [A] Implicit, <-> / <->[T] Path, (a, b) / * / +, and comma match arms", () => {
+    const good = `
+      open use "${LIB}/either.disp"
+
+      // Distributivity & round-trip Path laws using all 5 sugars together
+      distribute : [A, B, C] -> {p : A * (B + C)} -> (A * B) + (A * C) :=>
+        match p.snd { Either.Left(b) => Either.Left((p.fst, b)), Either.Right(c) => Either.Right((p.fst, c)) }
+
+      undistribute : [A, B, C] -> {e : (A * B) + (A * C)} -> A * (B + C) :=>
+        match e { Either.Left(ab) => (ab.fst, Either.Left(ab.snd)), Either.Right(ac) => (ac.fst, Either.Right(ac.snd)) }
+
+      left_inv : [A, B, C] -> {p : A * (B + C)} -> undistribute(distribute(p)) <-> p :=>
+        match p.snd { Either.Left(_b) => t, Either.Right(_c) => t }
+
+      right_inv : [A, B, C] -> {e : (A * B) + (A * C)} -> distribute(undistribute(e)) <-> e :=>
+        match e { Either.Left(_ab) => t, Either.Right(_ac) => t }
+
+      // Explicit carrier override <->[T] and inferred Bool / function / pair paths
+      fn_path : ({b} => not(not(b))) <->[Bool -> Bool] ({b} => b) := t
+      bool_eq_path : {b : Bool} -> (not(not(b)) == b) <-> true :=> if (b) { t } else { t }
+      pair_swap : {A, B : Type, p : A * B} -> ((p.fst, p.snd) <-> p) :=> t
+    `
+    expect(load(good)).not.toThrow()
+
+    expect(load(`
+      bad_path : {n : Nat} -> succ(n) <-> n :=> t
+    `)).toThrow(/failing entry: bad_path \(/)
+
+    expect(load(`
+      uninferrable : t <-> t := t
+    `)).toThrow(/cannot infer type for '<->'/)
+  }, 120000)
 })

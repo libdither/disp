@@ -1,7 +1,7 @@
 import { spanOf, type Span } from "../core/ir.js"
 import type { Expr, RecMember, Tok } from "../parse.js"
 
-export const OPEN_PUNCT = new Set(["(", "call(", "idx[", "[", "{"])
+export const OPEN_PUNCT = new Set(["(", "call(", "idx[", "<->[", "[", "{"])
 export const CLOSE_PUNCT = new Set([")", "]", "}"])
 
 export const isPunct = (t: Tok | undefined, v: string): boolean => t?.t === "punct" && t.v === v
