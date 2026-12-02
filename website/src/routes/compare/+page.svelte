@@ -13,29 +13,35 @@
 
 <div class="container page">
   <h1>Progress &amp; <span class="grad-text">Comparisons</span></h1>
-  <p class="lede">
-    Every language and system that aims near disp's goal, scored on the same
-    five axes (as of {langs.surveyed}) as a percentage of what disp's final goal
-    state is. Compare against current state of disp and sort by an axis to see
-    who is ahead. The full write-ups are at
-    <a href={langs.surveyUrl} target="_blank" rel="noopener"
-      >research/awesome-langs</a
-    >.
-  </p>
+  <div class="lede">
+    {@html langs.introHtml}
+  </div>
   <Compare data={langs} />
 </div>
 
 <style>
   .page {
-    padding-block: 3rem 3.4rem;
+    padding-block: 1.5rem 3rem;
   }
   h1 {
-    font-size: clamp(2.2rem, 5vw, 3.2rem);
-    margin: 0 0 0.6rem;
+    font-size: clamp(2rem, 4.2vw, 2.7rem);
+    margin: 0 0 0.45rem;
   }
   .lede {
     color: var(--fg-muted);
-    max-width: 46rem;
-    margin: 0 0 1.6rem;
+    max-width: 66rem;
+    font-size: 0.92rem;
+    line-height: 1.48;
+    margin: 0 0 1rem;
+  }
+  .lede :global(p) {
+    margin: 0 0 0.45rem;
+  }
+  .lede :global(p:last-child) {
+    margin-bottom: 0;
+  }
+  .lede :global(strong),
+  .lede :global(em) {
+    color: var(--fg);
   }
 </style>

@@ -184,8 +184,11 @@ export function loadLangs(): LangsData {
     }
   }
   if (!langs.length) throw new Error('AWESOME-LANGS.md: no master-table rows found')
+  const surveyed = master.match(/goals, ([^.]+)\./)?.[1] ?? ''
+  const introMd = read('_INTRO.md').replaceAll('{surveyed}', surveyed)
   return {
-    surveyed: master.match(/goals, ([^.]+)\./)?.[1] ?? '',
+    surveyed,
+    introHtml: html(introMd),
     axes,
     disp,
     dispToday,
