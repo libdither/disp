@@ -109,6 +109,32 @@ raw {
 			Chk.pure(x)
 		}
 
+	/// Shared quantifier intro body (`forall_k_at` and `forall_in`): bind opaque `X_unk`/`X_real`, evaluate `f(X_unk) : F(X_real)`, carry `user_ext`
+	forall_body_chk := {mk_real, tag_env, F_v, f} => {
+		nx   <- Chk.bump_next
+		E    <- Chk.get_ev
+		let X_real := mk_real(nx)
+		let X_unk := mk_fresh(pair("TyAbs", nx))
+		_    <- Chk.put_ev(tag_env(X_unk, X_real, with_abs_type(X_unk, Val.conc(X_real), E)))
+		body <- Chk.eval(f, X_unk)
+		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
+		_    <- Chk.val(B_v, body)
+		E_end <- Chk.get_ev
+		_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
+		Chk.pure(f)
+	}
+
+	/// Shared quantifier elim call (`forall_k_at` and `forall_in`): verify type argument `x` via `check_arg`, instantiate `F(unbox(x))`
+	forall_call_asm := {F_v, g, E, check_arg} =>
+		on_call(g, {self, fuel, next, x, stack, k, _prev} =>
+			check_arg(self, fuel, next, x, {fl1, nx1} => {
+				let r := mk_fresh(pair("inst", pair(g, nx1)))
+				let ux_v := Eval.unbox_val(self, x)
+				let finish := {E_s, fl2, nx2, B_v} => resume_with(assume_of_v(B_v)(r, "None", E_s), fl2, nx2, r, stack, k)
+				if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
+				else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
+			}), E)
+
 	/// Stratified universal quantification `forall_k_at(lvl, arity, F)` (lives in `Type_{lvl+1}`)
 	/// Intro: invent fresh opaque type `X` at `lvl`, evaluate `f(X)`, check result at `F(X)`
 	/// Elim: instantiating `g(T)` returns a fresh handle assumed at `F(T)`
@@ -116,39 +142,16 @@ raw {
 		let (lvl_v, arity_v, F_v) := unpack_v3(payload)
 		let lvl := Val.conc_val(lvl_v)
 		let arity := Val.conc_val(arity_v)
-		nx <- Chk.bump_next
-		E  <- Chk.get_ev
-		let X_real := mk_abs_op_at(lvl, arity, pair("Abs", nx))
-		let X_unk := mk_fresh(pair("TyAbs", nx))
-		_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E)))
-		body <- Chk.eval(f, X_unk)
-		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
-		_    <- Chk.val(B_v, body)
-		E_end <- Chk.get_ev
-		_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
-		Chk.pure(f)
+		forall_body_chk({nx} => mk_abs_op_at(lvl, arity, pair("Abs", nx)), {X_unk, _X_real, E} => with_univ_tag(lvl, X_unk, E), F_v, f)
 	})
 	let forall_asm := define_asm(
 		{payload, g, E} => {
 			let (lvl_v, arity_v, F_v) := unpack_v3(payload)
-			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
-				and_then(tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), x)(Eval.unchecked(self), fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
-					let r := mk_fresh(pair("inst", pair(g, next)))
-					let ux_v := Eval.unbox_val(self, x)
-					let finish := {E_s, fl2, nx2, B_v} => {
-						let E1 := assume_of_v(B_v)(r, "None", E_s)
-						resume_with(E1, fl2, nx2, r, stack, k)
-					}
-					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(next), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
-					else { Eval.pure(self, fl1, succ(next), F_v, ux_v, finish) }
-				}), E)
+			forall_call_asm(F_v, g, E, {self, fuel, next, x, on_ok} =>
+				and_then(tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), x)(Eval.unchecked(self), fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+					on_ok(fl1, next)))
 		},
-		{payload, g, c_v, E} => {
-			let rp := Eval.deep_resolve(E, payload)
-			let rc := Eval.deep_resolve(E, c_v)
-			let ok := is_yes(forall_chk(rp, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
-			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
-		})
+		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
 	forall_chk_id := forall_chk
 	forall_k_at : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
 		mk_type_v_at(succ(lvl), pair(lvl, pair(arity, F)), forall_chk, forall_asm)
@@ -198,12 +201,7 @@ raw {
 				else if (Val.is_conc(x)) { try_inst(Val.conc(the_t(AnyT, Val.conc_val(x)))) }
 				else { try_inst(the_t_v(Val.conc(AnyT), x)) }
 			}, E))),
-		{F_v, g, c_v, E} => {
-			let rF := Eval.deep_resolve(E, F_v)
-			let rc := Eval.deep_resolve(E, c_v)
-			let ok := is_yes(erased_chk(rF, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
-			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
-		})
+		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
 	erased_chk_id := erased_chk
 	erased_forall : {F : Any} -> Type_1 :=> mk_type_v_at(1, F, erased_chk, erased_asm)
 
@@ -217,11 +215,7 @@ raw {
 			let lvl := Val.conc_val(lvl_v)
 			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, 1, pair("Abs", u))), E))
 		},
-		{lvl_v, u, c_v, E} => {
-			let rc := Eval.deep_resolve(E, c_v)
-			let ok := is_yes(univ_fam_chk(lvl_v, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
-			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
-		})
+		{lvl_v, u, c_v, E} => refute_if_yes(univ_fam_chk, lvl_v, u, c_v, E))
 	univ_fam_chk_id := univ_fam_chk
 	univ_fam_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_fam_chk, univ_fam_asm)
 

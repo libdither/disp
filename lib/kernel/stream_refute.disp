@@ -77,7 +77,7 @@ raw {
 			let cs := Derive.cases(Val.conc(pred))
 			if (not(is_found(cs))) { nothing }
 			else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
-			else { found(cs.snd.map({c} => Val.conc_val(c.fst))) }
+			else { found(map(cs.snd, {c} => Val.conc_val(c.fst))) }
 		}
 	}
 
