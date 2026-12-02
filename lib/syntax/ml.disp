@@ -82,7 +82,7 @@ let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
 // Token: pair(pair(line, col), pair(kind, val))
 // kind: "Sym" | "Num" | "Str" | "P" | "EOF"
 let mk_tok := {ln, cl, k, v} => pair(pair(ln, cl), pair(k, v))
-let t_loc := pair_fst
+let t_loc := {tok} => tok.fst
 let t_kind := {tk} => tk.snd.fst
 let t_val := {tk} => tk.snd.snd
 

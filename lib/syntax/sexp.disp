@@ -102,7 +102,7 @@ let rec read_atom := {acc, cs, ln, cl} =>
 
 // Sexp node: pair(pair(line, col), pair("Sym"|"Num"|"Str"|"List", payload))
 let mk_node := {ln, cl, tag, val} => pair(pair(ln, cl), pair(tag, val))
-let n_loc := pair_fst
+let n_loc := {n} => n.fst
 let n_tag := {n} => n.snd.fst
 let n_val := {n} => n.snd.snd
 

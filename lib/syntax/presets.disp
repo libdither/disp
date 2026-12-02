@@ -39,10 +39,9 @@ raw {
 	]
 
 	// Helper: apply a list of `Syn -> Syn` handlers in order across every slot of a grammar
-	let rec carve_with := {g, hs} =>
+	rec carve := {g, hs} =>
 		if (is_nil(hs)) { g }
-		else { carve_with(handle_grammar(head(hs), g), tail(hs)) }
-	carve := carve_with
+		else { carve(handle_grammar(head(hs), g), tail(hs)) }
 
 	// ---- 2. Orthogonal Axis Handlers (`Syn -> Syn`)
 
