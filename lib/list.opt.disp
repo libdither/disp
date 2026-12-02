@@ -59,6 +59,7 @@ let rec pf_any := {xs, pred} =>
 List.any := { new := any_fast; proof := pf_any }
 
 // 7. `List.contains`: single-triage short-circuiting membership
+// lint-allow(no-tree-type)
 let contains_fast : LT -> Tree -> Bool := {xs, target} =>
 	fix({go, l} => triage(false, {_} => false, {h, tl} => if (target == h) { true } else { go(tl) }, l))(xs)
 let rec pf_contains := {xs, target} =>

@@ -1,4 +1,5 @@
 // Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -69,7 +70,7 @@ raw {
 		else {
 			let rp := E.kit.deep_res(E, payload)
 			let rc := E.kit.deep_res(E, backing.snd)
-			let r := quot_pi_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			let r := quot_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
 			else { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, pair("Some", rc), E) }
 		}
@@ -114,7 +115,7 @@ raw {
 		if (backing != "None") {
 			let rp := E.kit.deep_res(E, payload)
 			let rc := E.kit.deep_res(E, backing.snd)
-			let r := bounded_pi_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			let r := bounded_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
 			else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
 		}

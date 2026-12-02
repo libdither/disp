@@ -4,6 +4,7 @@
 // `all`, `any`, `member`, `dedup`, `cross`, `zip`);
 // `use "list.disp"` checks them polymorphically and adds the Rust-style `List.*` methods
 // derived from `Foldable` / `Monad` and guarded for `lib/list.opt.disp`.
+// lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
 open use "option.disp"
 

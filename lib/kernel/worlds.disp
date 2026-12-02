@@ -1,5 +1,6 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
+// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 open use "engine.disp"
 open use "formers.disp"
@@ -148,7 +149,7 @@ raw {
 		{payload, u, c_v, E} => {
 			let (tag_v, supers_v, lvl_v, allow_v) := unpack_v4(payload)
 			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), rc)(mk_check_base(drive_type), refute_pred_fuel, 0, {_E, fl, _nx, _r} => done(fl)))
+			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), rc)(mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	sub_univ_chk_id := sub_univ_chk
@@ -202,7 +203,7 @@ raw {
 		{payload, g, c_v, E} => {
 			let rp := E.kit.deep_res(E, payload)
 			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(forall_in_chk(rp, mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let ok := is_yes(forall_in_chk(rp, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	forall_in_chk_id := forall_in_chk

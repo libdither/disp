@@ -12,10 +12,12 @@ raw {
 	open use raw "kernel.disp"
 
 	// ---------------------------------------------------------------- standard base types
+	// lint-allow(no-tree-type)
 	rec NatP :: {v : Tree} -> Bool :=>
 		if (is_leaf(v)) { true }
 		else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } }
 		else { false }
+	// lint-allow(no-tree-type)
 	BoolP :: {v : Tree} -> Bool :=>
 		if (is_leaf(v)) { true }
 		else if (is_stem(v)) { is_leaf(stem_child(v)) }
@@ -141,9 +143,10 @@ raw {
 			cons(pair(name, pair(T, v)), pair_entries(rest, rec_val))
 		}
 
-	check_with :: {depth : Nat := check_depth, fuel : Nat := check_fuel} -> Tree :=> {typs, rec_val} =>
+	// lint-allow(no-tree-type)
+	check_with :: {depth : Nat := CHECK_DEPTH, fuel : Nat := CHECK_FUEL} -> Tree :=> {typs, rec_val} =>
 		check_all(depth, fuel, pair_entries(typs, rec_val))
-	check_module := check_with(check_depth, check_fuel)
+	check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 
 	// ---------------------------------------------------------------- declaration protocol & verified rewrite guards
 	Ok := {a} => pair("Ok", a)
@@ -187,8 +190,8 @@ raw {
 			if (is_fork(u) && has_field("new", u.fst) && has_field("proof", u.fst)) {
 				let cand := field(u, "new")
 				let pf := field(u, "proof")
-				let d := field_or(u, "depth", check_depth)
-				let fl := field_or(u, "fuel", check_fuel)
+				let d := field_or(u, "depth", CHECK_DEPTH)
+				let fl := field_or(u, "fuel", CHECK_FUEL)
 				if (check_all(d, fl, checks(stem_child(old), cand, pf)) == true) {
 					Ok(Bind(wrap(cand)))
 				}

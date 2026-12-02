@@ -10,12 +10,15 @@ export Enum.poly("Result", {T, E} => <
 Ok : Implicit({T} => Implicit({E} => T -> Result(T, E))) := Result.Ok
 Err : Implicit({T} => Implicit({E} => E -> Result(T, E))) := Result.Err
 
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Tree)) Result.map : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> U) -> Result(U, E)))) := {res, f} =>
 	if (res.fst == "Ok") { Ok(f(res.snd)) } else { res }
 
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Tree)) Result.map_err : Implicit({T} => Implicit({E} => Implicit({F} => Result(T, E) -> (E -> F) -> Result(T, F)))) := {res, f} =>
 	if (res.fst == "Ok") { res } else { Err(f(res.snd)) }
 
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Result(Tree, Tree))) Result.and_then : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> Result(U, E)) -> Result(U, E)))) := {res, f} =>
 	if (res.fst == "Ok") { f(res.snd) } else { res }
 

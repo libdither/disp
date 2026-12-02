@@ -1,6 +1,7 @@
 // Standard optional value type (`Option(A)` with `Some` / `None`) and receiver-first methods.
 // `Option.map`, `Option.flatten`, `Option.ap`, `Option.sequence`, and `Option.traverse` are
 // derived from the parametric `Monad` trait module (`lib/traits/monad.disp`).
+// lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
 
 raw {

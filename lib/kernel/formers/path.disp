@@ -59,7 +59,7 @@ raw {
 		let rx := E.kit.deep_res(E, x_v)
 		let rn := E.kit.deep_res(E, norm_v)
 		if (Val.is_conc(rn) && Val.is_conc(rx)) {
-			let r := try_call(Val.conc_val(rn), Val.conc_val(rx), refute_pred_fuel)
+			let r := try_call(Val.conc_val(rn), Val.conc_val(rx), REFUTE_PRED_FUEL)
 			if (is_found(r)) { Val.conc(r.snd) } else { Val.call(norm_v, x_v) }
 		}
 		else if (Val.is_sym(rx)) { Val.unk(pair("qnorm", pair(norm_v, rx))) }
@@ -121,7 +121,7 @@ raw {
 							if (untyped) { true }
 							else if (is_k) { unbox_ty(E, Val.right(fam_v)) == T_r }
 							else {
-								is_yes(Eval.pure(E, check_fuel, pair("drv", ra), fam_v, y1, {E2, fl2, _nx2, B} => {
+								is_yes(Eval.pure(E, CHECK_FUEL, pair("drv", ra), fam_v, y1, {E2, fl2, _nx2, B} => {
 									let B_u := unbox_ty(E2, B)
 									if (B_u == T_r || B_u == unbox_ty(E2, T_r)) { done(fl2) } else { "Other type" }
 								}))
@@ -195,6 +195,7 @@ raw {
 			}, E))
 		}
 
+	// lint-allow(no-tree-type)
 	let rec path_dispatch : Tree -> Tree := {req} => {
 		let (mode, payload) := req
 		let (T_v, a_v, b_v) := unpack_v3(payload)
@@ -420,7 +421,7 @@ raw {
 				let refute_concrete := {E_r} => {
 					let rp := E_r.kit.deep_res(E_r, payload)
 					let rc := E_r.kit.deep_res(E_r, backing.snd)
-					let ok := is_yes(chk_fn(rp)(mk_check_base(drive_type), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+					let ok := is_yes(chk_fn(rp)(mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 					if (ok) { with_subst(u, rc, E_r) } else { prune_ev(E_r) }
 				}
 				if (kernel && cf == univ_chk_id) {
@@ -493,6 +494,7 @@ raw {
 	path_chk_id := path_chk
 
 	/// Type-indexed observational equality `path_t(T, a, b)` (exposed as `Path`)
+	// lint-allow(no-tree-type)
 	path_t : {T : TypeVal, a : Tree, b : Tree} -> TypeVal :=>
 		mk_type_v_at(level_of_path(T), pair(T, pair(a, b)), path_chk, path_asm)
 

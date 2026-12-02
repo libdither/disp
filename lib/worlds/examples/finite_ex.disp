@@ -3,7 +3,7 @@
 open use "../../kernel/prelude.disp"
 open use "../finite.disp"
 
-flag_ok : Bool := true
-unit_ok : Unit := t
-bit_pair : Pair(Bool, Bool) := pair(true, false)
+FLAG_OK : Bool := true
+UNIT_OK : Unit := t
+BIT_PAIR : Pair(Bool, Bool) := pair(true, false)
 eq_bits : Eq(true, true) := t

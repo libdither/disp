@@ -2,6 +2,7 @@
 // from `M`, `pure`, and `flat_map`. Consumers may supply a custom `map_impl` alongside a
 // machine-checked `map_law` proof that it agrees pointwise with `flat_map` + `pure`, so all
 // derived combinators automatically run on the optimized `map_impl`.
+// lint-allow-file(no-tree-type)
 open use "../kernel/prelude.disp"
 
 open given {

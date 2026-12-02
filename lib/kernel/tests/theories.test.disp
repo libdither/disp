@@ -1,5 +1,6 @@
 // Migrated theory suites (`grammar`, `dialectica`, `classical` CPS) running directly on
 // `lib/kernel/prelude.disp` + `lib/claim.disp` with zero dependency on legacy `judge`.
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use raw "../../machine.disp"
 open use raw "../../trees.disp"

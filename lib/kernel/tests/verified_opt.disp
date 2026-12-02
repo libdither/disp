@@ -1,6 +1,7 @@
 // Readable reference specifications guarded for verified in-place rewrites (`verified_opt.opt.disp`).
 open use "../prelude.disp"
 
+// lint-allow(no-tree-type)
 let _ck_append : List(Tree) -> List(Tree) -> List(Tree) := append
 
 /// Structural addition (readable spec; guarded for pointwise-equivalent rewrites)
@@ -11,4 +12,5 @@ guard(fn2_equiv_guard(Nat, Nat)) add_nat : Nat -> Nat -> Nat := add_spec
 guard(fn_equiv_guard(Nat)) dbl : Nat -> Nat := {n} => add_spec(n, n)
 
 /// Naive O(n^2) list reversal (reuses `lib/list.disp`'s `reverse`)
+// lint-allow(no-tree-type)
 guard(fn_equiv_guard(List(Tree))) rev : List(Tree) -> List(Tree) := reverse

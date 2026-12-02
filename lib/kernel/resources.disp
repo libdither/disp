@@ -1,5 +1,6 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
 // built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
+// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 open use "../machine.disp"
 open use "engine.disp"
@@ -192,7 +193,7 @@ raw {
 					else {
 						let rp := E.kit.deep_res(E, payload)
 						let rc := E.kit.deep_res(E, backing.snd)
-						let r := chk_fn(rp)(E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+						let r := chk_fn(rp)(E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 						if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
 						else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
 					}
@@ -399,7 +400,7 @@ raw {
 		if (backing != "None") {
 			let rp := E.kit.deep_res(E, payload)
 			let rc := E.kit.deep_res(E, backing.snd)
-			let chk_r := sens_chk(rp, E_refute_base(16), refute_pred_fuel, 0, rc, {_E, fl, _nx, _r} => done(fl))
+			let chk_r := sens_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 			if (is_fork(chk_r) && chk_r.fst == "Fault") { prune_ev(E) }
 			else { assume_of_v(fn_t_v(Nat_v, Nat_v))(g, pair("Some", rc), E) }
 		}

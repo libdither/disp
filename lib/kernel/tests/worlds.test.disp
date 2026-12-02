@@ -15,8 +15,8 @@ test unwrap_or(None, 7) = 7
 test id_lin(6) = 6
 test apply_lin(succ, 6) = 7
 test poly_lin_id(Nat, 3) = 3
-test flag_ok = true
-test bit_pair = pair(true, false)
+test FLAG_OK = true
+test BIT_PAIR = pair(true, false)
 
 // ================================================================ 2. Sub-universe membership & restrictions
 // TotalType: accepts total types, rejects PartialFn (top-level or nested!)

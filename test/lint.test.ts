@@ -185,6 +185,34 @@ describe("Disp linter rules", () => {
     expect(rules("nat_id_path : {n : Nat} -> Path(Nat, n, n) := {_n} => t\n", "prefer-impl-namespace")).toEqual([])
     expect(rules("path_t := {a} => a\nequiv_t := {a} => a\nequiv_guard := {a} => a\npath_chk_id := {a} => a\n", "prefer-impl-namespace")).toEqual([])
   })
+
+  it("const-all-caps flags lowercase module constants and allows ALL_CAPS, primitives, constructors, and proofs", () => {
+    expect(rules("check_fuel := 20000\n", "const-all-caps")).toEqual(["const-all-caps"])
+    expect(rules("tag_name := \"Ok\"\n", "const-all-caps")).toEqual(["const-all-caps"])
+    expect(rules("pruned_app := t(t)\n", "const-all-caps")).toEqual(["const-all-caps"])
+    expect(rules("CHECK_FUEL := 20000\nPARTIAL_CTX := t(\"Partial\")\n", "const-all-caps")).toEqual([])
+    expect(rules("true := t\nfalse := t(t)\nzero := t\nnil := t\n", "const-all-caps")).toEqual([])
+    expect(rules("Less : Ordering := 0\nProved : Verdict := \"Proved\"\n", "const-all-caps")).toEqual([])
+    expect(rules("law : Eq(1, 1) := t\n", "const-all-caps")).toEqual([])
+    expect(rules("answer := 42\n", "const-all-caps", "root", "foo.test.disp")).toEqual([])
+  })
+
+  it("inline-single-use-lambda warns on single-use private/local lambdas and ignores multi-use or recursive ones", () => {
+    expect(rules("let helper := {x} => x\nf := {a} => helper(a)\n", "inline-single-use-lambda")).toEqual(["inline-single-use-lambda"])
+    expect(rules("f := {a} => {\n\tlet helper := {x} => x\n\thelper(a)\n}\n", "inline-single-use-lambda")).toEqual(["inline-single-use-lambda"])
+    expect(rules("let helper := {x} => x\nf := {a} => pair(helper(a), helper(a))\n", "inline-single-use-lambda")).toEqual([])
+    expect(rules("let rec go := {x} => go(x)\nf := {a} => go(a)\n", "inline-single-use-lambda")).toEqual([])
+  })
+
+  it("no-tree-type bans Tree in type annotations unless explicitly opted in", () => {
+    expect(rules("f : Tree -> Nat := {_x} => 0\n", "no-tree-type")).toEqual(["no-tree-type"])
+    expect(rules("f :: {x : List(Tree)} -> Bool :=> true\n", "no-tree-type")).toEqual(["no-tree-type"])
+    expect(rules("MyT : Type := Refine(Tree, is_leaf)\n", "no-tree-type")).toEqual(["no-tree-type"])
+    expect(rules("f := {x} => as(Tree, x)\n", "no-tree-type")).toEqual(["no-tree-type"])
+    expect(rules("// lint-allow(no-tree-type)\nf : Tree -> Nat := {_x} => 0\n", "no-tree-type")).toEqual([])
+    expect(rules("// lint-allow-file(no-tree-type)\nf : Tree -> Nat := {_x} => 0\n", "no-tree-type")).toEqual([])
+    expect(rules("f : Nat -> Bool := {n} => is_zero(n)\n", "no-tree-type")).toEqual([])
+  })
 })
 
 describe("Repo-wide Disp strict lint (lib/, examples/, bench/)", () => {

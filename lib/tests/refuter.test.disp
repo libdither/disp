@@ -1,6 +1,7 @@
 // The refuter behind TYPES.html: a type's relation run over the domain's generator
 // instead of over a symbol. It can refute with a witness, prove only by exhausting a
 // finite type's own generator, and otherwise reports how far it looked.
+// lint-allow-file(no-tree-type)
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "../machine.disp"
