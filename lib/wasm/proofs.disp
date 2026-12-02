@@ -1,0 +1,369 @@
+// Kernel-checked theorems about Wasm-0 programs run by lib/wasm/eval.disp.
+// lint-allow-file(no-tree-type)
+//
+// Every theorem is about `Wasm.load(prog, prims, input)`, which IS `Wasm.exec_with(prims, prog,
+// input)` (eval.disp defines one as the other), written with the program part known: the kernel
+// then never sees the decoding, only the decoded steps. Each mk_cert_* is a function of `go`,
+// checked when called (mk_cert_*(t)): it answers `yes` when the kernel accepts, else the kernel's
+// readable reason (`Wasm.proof_ok` turns that into a Bool); `Wasm.proofs` lists them all.
+//
+// What is proved, and what is not:
+// - Branching U64 programs, for ANY primitives in the comparison's and the operator's place, any
+//   a, b and any fuel n + extra: the status and answer (certify_wasm_bin_if, certify_wasm_prim).
+//   Taking the real ones (U64.lt_u under cmp_prim, U64.sub, ...) gives the real interpreter:
+//   those are the very trees in Wasm.binops (wasm.test.disp pins it).
+// - Tree loops: BOTH single-pass symbolic steps (`mk_cert_peel_step/exit`, `mk_cert_rev_step/exit`)
+//   AND generic spine-indexed multi-step loop refinement (`run_loop_k`, `certify_wt_fuel_loop`,
+//   `certify_wt_list_loop`), proving ALL iterations by structural induction (matching `Machine.advance`
+//   in `soundness_laws.disp`) and composing via `as(...)` cuts with `add_acc == Nat.add` and
+//   `rev_onto == reverse` (`mk_cert_wt_nat_add_full`, `mk_cert_wt_list_rev_full`).
+// - Multi-function `WTModule` + `WInstr.Call` & link-time inlining congruence (`mk_cert_wt_call_module`,
+//   `mk_cert_inline_equiv`, `mk_cert_wt_pair_snd`).
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use raw "u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use "morphism.disp"
+
+/// n succs, built while n is known: succs(n)(extra) = n + extra in n kernel steps
+rec succs : {n : Nat} -> Tree :=> if (is_zero(n)) { {e} => e } else { let more := succs(nat_pred(n)); {e} => succ(more(e)) }
+let PROOF_FUEL := 200000
+/// x, once go is given: a known theorem stays unchecked until a caller passes go
+let later := {go, x} => pair(go, x).snd
+
+impl Wasm {
+	/// status and answer of a run
+	answer : {r : Tree} -> Tree :=> { let (st, res, _) := r; pair(st, res) }
+	/// did a check below accept? (they answer `yes`, or the kernel's reason)
+	proof_ok : {r : Tree} -> Bool :=> r == YES
+}
+
+// ---- Straight-line and branching U64 programs, for any primitives
+/// the comparison `ctag` given by a predicate p (through cmp_prim, as Wasm.binops builds every
+/// comparison), the operator `otag` by f, the rest as Wasm.binops has them
+if_prims : {ctag : Tree, p : Tree, otag : Tree, f : Tree} -> Tree :=>
+	cons(pair(ctag, cmp_prim(p)), cons(pair(otag, f), Wasm.binops))
+/// Kernel-check that `cand`, with comparison `ctag` replaced by any predicate p and operator
+/// `otag` by any f, run on any a, b with fuel n + extra (extra any tree, so any Nat), ends with
+/// spec(p, f, a, b) = pair(status, answer). The kernel splits on p's answers by itself. A
+/// 1-argument cand ignores b. Answers `yes`, or the kernel's reason.
+certify_wasm_bin_if : Tree := {ctag, otag, n, cand, spec} => {
+	let run := Wasm.load(cand)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{p : Tree -> Tree -> Bool} -> {f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(if_prims(ctag, p, otag, f), pair(pair([a, b], []), fuel_n(extra)))), spec(p, f, a, b)),
+		{_p, _f, _a, _b, _extra} => t)
+}
+/// the same for a straight-line `cand` with one primitive `otag`: spec(f, a, b)
+certify_wasm_prim : Tree := {otag, n, cand, spec} => {
+	let run := Wasm.load(cand)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(cons(pair(otag, f), Wasm.binops), pair(pair([a, b], []), fuel_n(extra)))), spec(f, a, b)),
+		{_f, _a, _b, _extra} => t)
+}
+
+// ---- Universal kernel certifiers for straight-line `WTFunc` rewrite rules (0..3 symbolic tree vars)
+/// Certify `lhs == rhs` for 0-var tree expressions on all fuel >= n.
+certify_wt_rule0 : Tree := {lhs, rhs, n} => {
+	let run_l := Wasm.load(lhs)
+	let run_r := Wasm.load(rhs)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{extra : Tree} ->
+			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, pair(pair([], []), fuel_n(extra))))),
+		{_extra} => t)
+}
+/// Certify `lhs(x) == rhs(x)` for all `x : Tree` and fuel >= n.
+certify_wt_rule1 : Tree := {lhs, rhs, n} => {
+	let run_l := Wasm.load(lhs)
+	let run_r := Wasm.load(rhs)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{x : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, pair(pair([x], []), fuel_n(extra))))),
+		{_x, _extra} => t)
+}
+/// Certify `lhs(x, y) == rhs(x, y)` for all `x, y : Tree` and fuel >= n.
+certify_wt_rule2 : Tree := {lhs, rhs, n} => {
+	let run_l := Wasm.load(lhs)
+	let run_r := Wasm.load(rhs)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y], []), fuel_n(extra))))),
+		{_x, _y, _extra} => t)
+}
+/// Certify `lhs(x, y, z) == rhs(x, y, z)` for all `x, y, z : Tree` and fuel >= n.
+certify_wt_rule3 : Tree := {lhs, rhs, n} => {
+	let run_l := Wasm.load(lhs)
+	let run_r := Wasm.load(rhs)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> {z : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra))))),
+		{_x, _y, _z, _extra} => t)
+}
+
+/// Certify a 1-arg straight-line/branching `WTFunc` against disp `spec : Tree -> Tree` for all `x : Tree` and fuel >= n.
+certify_wt_spec1 : Tree := {prog, spec, n} => {
+	let run := Wasm.load(prog)
+	let fuel_n := succs(n)
+	why_at(6, 600000,
+		{x : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x], []), fuel_n(extra)))), pair("Done", spec(x))),
+		{_x, _extra} => t)
+}
+/// Certify a 2-arg straight-line/branching `WTFunc` against disp `spec : Tree -> Tree -> Tree` for all `x, y : Tree` and fuel >= n.
+certify_wt_spec2 : Tree := {prog, spec, n} => {
+	let run := Wasm.load(prog)
+	let fuel_n := succs(n)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))), pair("Done", spec(x, y))),
+		{_x, _y, _extra} => t)
+}
+
+/// Kernel-certified tree beta & tag rules promoted from Bridge 4's distilled `rules.json`
+let wt_r := {arity, body} => WTFunc.new(arity, 0, 0, body)
+mk_cert_rule_tchild1_fork : Tree := {go} =>
+	certify_wt_rule2(later(go, wt_r(2, [WInstr.LGet(0), WInstr.LGet(1), WInstr.TMkFork, WInstr.TChild1])), wt_r(2, [WInstr.LGet(1)]), 5)
+mk_cert_rule_tchild0_fork : Tree := {go} =>
+	certify_wt_rule2(later(go, wt_r(2, [WInstr.LGet(0), WInstr.LGet(1), WInstr.TMkFork, WInstr.TChild0])), wt_r(2, [WInstr.LGet(0)]), 5)
+mk_cert_rule_ttag_fork : Tree := {go} =>
+	certify_wt_rule2(later(go, wt_r(2, [WInstr.LGet(0), WInstr.LGet(1), WInstr.TMkFork, WInstr.TTag])), wt_r(2, [WInstr.Const(U64.of_nat(2))]), 5)
+mk_cert_rule_teq_refl : Tree := {go} =>
+	certify_wt_rule1(later(go, wt_r(1, [WInstr.LGet(0), WInstr.LGet(0), WInstr.TEq])), wt_r(1, [WInstr.Const(U64.of_nat(1))]), 4)
+mk_cert_rule_teq_leaf_fork : Tree := {go} =>
+	certify_wt_rule2(later(go, wt_r(2, [WInstr.TLeaf, WInstr.LGet(0), WInstr.LGet(1), WInstr.TMkFork, WInstr.TEq])), wt_r(2, [WInstr.Const(U64.of_nat(0))]), 6)
+
+mk_cert_wasm_dbl : Tree := {go} => certify_wasm_prim("Add", 3, later(go, Wasm.dbl_u64), {add, a, _b} => pair("Done", add(a, a)))
+mk_cert_wasm_sat_sub : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 7, later(go, Wasm.sat_sub_u64),
+	{lt, sub, a, b} => pair("Done", if (lt(a, b)) { U64.zero } else { sub(a, b) }))
+mk_cert_wasm_min : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 5, later(go, Wasm.min_u64),
+	{lt, _f, a, b} => pair("Done", if (lt(a, b)) { a } else { b }))
+mk_cert_wasm_max : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 5, later(go, Wasm.max_u64),
+	{lt, _f, a, b} => pair("Done", if (lt(a, b)) { b } else { a }))
+/// traps exactly when the sum is below a (the overflow test), else answers the sum
+mk_cert_wasm_add_checked : Tree := {go} => certify_wasm_bin_if("LtU", "Add", 8, later(go, Wasm.add_checked),
+	{lt, add, a, b} => if (lt(add(a, b), a)) { pair("Trap", U64.zero) } else { pair("Done", add(a, b)) })
+
+// ---- Tree loops: one pass of the real loop body, on a symbolic state
+/// the decoded, linked body of the Loop a WTFunc starts with: what its Loop step runs
+loop_body_of : Tree := {prog} => link(map(WFunc.body(prog).head.snd, decode), Wasm.binops)
+/// a loop's state with an empty stack and no memory (ops and fuel any trees)
+loop_state : Tree := {locals, ops, fuel} => ws([], locals, mk_meter(ops, fuel), mk_store([], cache_empty, zero, U64.of_nat(0)))
+let s5 := succs(5)
+let s13 := succs(13)
+let s14 := succs(14)
+/// the loop of WTFunc.nat_add and of WTFunc.list_len (one body): while local 0 is a fork, drop its head
+/// and add a succ to local 1
+let peel_body := loop_body_of(WTFunc.nat_add)
+/// local 0 = cons(h, tl) (succ(k) when h = t): 13 ops, then Br 0 restarts the Loop
+mk_cert_peel_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{h : Tree} -> {tl : Tree} -> {b : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(peel_body, loop_state([cons(h, tl), b], ops, s13(fuel))), br_o(0, loop_state([tl, succ(b)], s13(ops), fuel))),
+	later(go, {_h, _tl, _b, _ops, _fuel} => t))
+/// local 0 = t (0, or []): 5 ops find it, and the Loop is left
+mk_cert_peel_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{b : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(peel_body, loop_state([t, b], ops, s5(fuel))), next_o(loop_state([t, b], s5(ops), fuel))),
+	later(go, {_b, _ops, _fuel} => t))
+/// WTFunc.list_rev's loop: while local 0 is a cons, move its head onto local 1
+let rev_body := loop_body_of(WTFunc.list_rev)
+mk_cert_rev_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{h : Tree} -> {tl : Tree} -> {acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(rev_body, loop_state([cons(h, tl), acc], ops, s14(fuel))), br_o(0, loop_state([tl, cons(h, acc)], s14(ops), fuel))),
+	later(go, {_h, _tl, _acc, _ops, _fuel} => t))
+mk_cert_rev_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(rev_body, loop_state([t, acc], ops, s5(fuel))), next_o(loop_state([t, acc], s5(ops), fuel))),
+	later(go, {_acc, _ops, _fuel} => t))
+
+// ---- What the passes build, against the library, by structural induction
+/// local 1 once WTFunc.nat_add's local 0 reaches 0
+rec add_acc : {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { add_acc(nat_pred(a), succ(b)) }
+/// local 1 once WTFunc.list_len's list is empty
+rec len_acc : {xs : List(Tree), n : Nat} -> Nat :=> if (xs.is_nil) { n } else { len_acc(xs.tail, succ(n)) }
+/// local 1 once WTFunc.list_rev's list is empty
+rec rev_onto : {xs : List(Tree), acc : List(Tree)} -> List(Tree) :=> if (xs.is_nil) { acc } else { rev_onto(xs.tail, cons(xs.head, acc)) }
+
+let rec pf_add_succ_r := {a, b} => if (is_zero(a)) { t } else { pf_add_succ_r(nat_pred(a), b) }
+let T_add_succ_r := {a : Nat} -> {b : Nat} -> Eq(Nat.add(a, succ(b)), succ(Nat.add(a, b)))
+let rec pf_add_zero_r := {a} => if (is_zero(a)) { t } else { pf_add_zero_r(nat_pred(a)) }
+let T_add_zero_r := {a : Nat} -> Eq(Nat.add(a, zero), a)
+
+let rec pf_add_acc := {a, b} =>
+	if (is_zero(a)) { t } else { seq(pf_add_acc(nat_pred(a), succ(b)), as(T_add_succ_r, pf_add_succ_r)(nat_pred(a), b)) }
+mk_cert_add_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {a : Nat} -> {b : Nat} -> Eq(add_acc(a, b), Nat.add(a, b)), later(go, pf_add_acc))
+
+let rec pf_len_acc := {xs, n} =>
+	if (xs.is_nil) { t } else { seq(pf_len_acc(xs.tail, succ(n)), as(T_add_succ_r, pf_add_succ_r)(length(xs.tail), n)) }
+let T_len_acc := {xs : List(Tree)} -> {n : Nat} -> Eq(len_acc(xs, n), Nat.add(length(xs), n))
+mk_cert_len_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {xs : List(Tree)} -> Eq(len_acc(xs, zero), length(xs)),
+	later(go, {xs} => seq(as(T_len_acc, pf_len_acc)(xs, zero), as(T_add_zero_r, pf_add_zero_r)(length(xs)))))
+
+let LT := List(Tree)
+let rec pf_app_nil := {xs} => if (xs.is_nil) { t } else { pf_app_nil(xs.tail) }
+let T_app_nil := {xs : LT} -> Eq(append(xs, []), xs)
+let rec pf_app_assoc := {xs, ys, zs} => if (xs.is_nil) { t } else { pf_app_assoc(xs.tail, ys, zs) }
+let T_app_assoc := {xs : LT} -> {ys : LT} -> {zs : LT} -> Eq(append(append(xs, ys), zs), append(xs, append(ys, zs)))
+let rec pf_rev_onto := {xs, acc} =>
+	if (xs.is_nil) { t } else { seq(pf_rev_onto(xs.tail, cons(xs.head, acc)), as(T_app_assoc, pf_app_assoc)(reverse(xs.tail), [xs.head], acc)) }
+let T_rev_onto := {xs : LT} -> {acc : LT} -> Eq(rev_onto(xs, acc), append(reverse(xs), acc))
+mk_cert_rev_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {xs : LT} -> Eq(rev_onto(xs, []), reverse(xs)),
+	later(go, {xs} => seq(as(T_rev_onto, pf_rev_onto)(xs, []), as(T_app_nil, pf_app_nil)(reverse(xs)))))
+
+// ---- Generic fuel-indexed loop refinement & end-to-end loop proofs (Milestone A3a)
+/// Spine-indexed loop unroller matching `eval.disp`'s `run_loop`: `is_leaf(k)` (`0` or `[]`)
+/// runs the final exiting pass; `fork(_, tl)` (`succ(n)` or `cons(h, tl)`) runs one step and
+/// continues on `k.snd`. Mirrors `Machine.advance` / `iter` in `soundness_laws.disp` so the
+/// kernel's structural induction hypothesis fires without re-splitting the fuel schedule.
+let rec run_loop_k := {k, body, s} =>
+	if (is_leaf(k)) { leave_label(exec_seq(body, s)) }
+	else {
+		let o := exec_seq(body, s)
+		if (o.tag == t(t) && is_zero(o.info)) { run_loop_k(k.snd, body, o.state) }
+		else { leave_label(o) }
+	}
+
+/// Fuel schedule structured by `Nat` (with `n` first so symbolic `k` freezes as a `Val.call` without splitting!).
+rec fuel_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, extra : Tree} -> Tree :=>
+	if (is_zero(n)) { s_exit(extra) } else { s_step(fuel_nat_sched(nat_pred(n), s_step, s_exit, extra)) }
+/// Op-counter schedule matching `fuel_nat_sched` (`n` first).
+rec ops_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
+	if (is_zero(n)) { s_exit(ops) } else { ops_nat_sched(nat_pred(n), s_step, s_exit, s_step(ops)) }
+
+/// Generic fuel-indexed `Nat`-loop refinement certifier: proves by structural induction on `n : Nat`
+/// that running `run_loop_k(n, body, ...)` from state `inv(n, acc)` with fuel `fuel_nat_sched` ends in
+/// `next_o(loop_state(inv(0, spec(n, acc)), ops_nat_sched, extra))` for ALL `n : Nat`, `acc`, `ops`, `extra`.
+certify_wt_fuel_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
+	let s_step := succs(step_n)
+	let s_exit := succs(exit_n)
+	let pf := fix({self, n, acc, ops, extra} =>
+		if (is_zero(n)) { t }
+		else { self(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) })
+	why_at(CHECK_DEPTH, 400000,
+		{n : Nat} -> {acc : Tree} -> {ops : Tree} -> {extra : Tree} ->
+			Eq(run_loop_k(n, body, loop_state(inv(n, acc), ops, fuel_nat_sched(n, s_step, s_exit, extra))),
+				next_o(loop_state(inv(zero, spec(n, acc)), ops_nat_sched(n, s_step, s_exit, ops), extra))),
+		pf)
+}
+
+/// Fuel & op schedules structured by `List(Tree)` (`xs` first so symbolic tails freeze cleanly).
+rec fuel_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> Tree, extra : Tree} -> Tree :=>
+	if (xs.is_nil) { s_exit(extra) } else { s_step(fuel_list_sched(xs.tail, s_step, s_exit, extra)) }
+rec ops_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
+	if (xs.is_nil) { s_exit(ops) } else { ops_list_sched(xs.tail, s_step, s_exit, s_step(ops)) }
+
+/// Generic fuel-indexed `List(Tree)`-loop refinement certifier: proves all iterations of `run_loop_k`
+/// by structural induction on `xs : List(Tree)`.
+certify_wt_list_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
+	let s_step := succs(step_n)
+	let s_exit := succs(exit_n)
+	let pf := fix({self, xs, acc, ops, extra} =>
+		if (xs.is_nil) { t }
+		else { self(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) })
+	why_at(CHECK_DEPTH, 400000,
+		{xs : LT} -> {acc : Tree} -> {ops : Tree} -> {extra : Tree} ->
+			Eq(run_loop_k(xs, body, loop_state(inv(xs, acc), ops, fuel_list_sched(xs, s_step, s_exit, extra))),
+				next_o(loop_state(inv([], spec(xs, acc)), ops_list_sched(xs, s_step, s_exit, ops), extra))),
+		pf)
+}
+
+/// Full multi-step loop refinement for `WTFunc.nat_add`'s `peel_body` over ALL `a : Nat`.
+mk_cert_peel_loop_full : Tree := {go} =>
+	certify_wt_fuel_loop(later(go, peel_body), 13, 5, {n, acc} => [n, acc], {_k, acc} => succ(acc), add_acc)
+
+/// Full multi-step loop refinement for `WTFunc.list_rev`'s `rev_body` over ALL `xs : List(Tree)`.
+mk_cert_rev_loop_full : Tree := {go} =>
+	certify_wt_list_loop(later(go, rev_body), 14, 5, {xs, acc} => [xs, acc], {h, acc} => cons(h, acc), rev_onto)
+
+/// Composed kernel proof: running `WTFunc.nat_add`'s loop for all `a` steps reaches
+/// `next_o(loop_state([0, Nat.add(a, b)], ...))` for ALL `a : Nat`, `b : Nat`, `ops`, `extra`!
+let T_peel_full := {a : Nat} -> {b : Tree} -> {ops : Tree} -> {extra : Tree} ->
+	Eq(run_loop_k(a, peel_body, loop_state([a, b], ops, fuel_nat_sched(a, s13, s5, extra))),
+		next_o(loop_state([zero, add_acc(a, b)], ops_nat_sched(a, s13, s5, ops), extra)))
+let rec pf_peel_full := {a, b, ops, extra} =>
+	if (is_zero(a)) { t } else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }
+let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(add_acc(a, b), Nat.add(a, b))
+mk_cert_wt_nat_add_full : Tree := {go} => why_at(CHECK_DEPTH, 400000,
+	{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
+		Eq(run_loop_k(a, peel_body, loop_state([a, b], ops, fuel_nat_sched(a, s13, s5, extra))),
+			next_o(loop_state([zero, Nat.add(a, b)], ops_nat_sched(a, s13, s5, ops), extra))),
+	later(go, {a, b, ops, extra} =>
+		seq(as(T_peel_full, pf_peel_full)(a, b, ops, extra),
+			as(T_add_acc, pf_add_acc)(a, b))))
+
+/// Composed kernel proof: running `WTFunc.list_rev`'s loop for all `xs` steps reaches
+/// `next_o(loop_state([[], reverse(xs)], ...))` for ALL `xs : List(Tree)`, `ops`, `extra`!
+let T_rev_full := {xs : LT} -> {acc : Tree} -> {ops : Tree} -> {extra : Tree} ->
+	Eq(run_loop_k(xs, rev_body, loop_state([xs, acc], ops, fuel_list_sched(xs, s14, s5, extra))),
+		next_o(loop_state([[], rev_onto(xs, acc)], ops_list_sched(xs, s14, s5, ops), extra)))
+let rec pf_rev_full := {xs, acc, ops, extra} =>
+	if (xs.is_nil) { t } else { pf_rev_full(xs.tail, cons(xs.head, acc), s14(ops), extra) }
+let T_rev_spec := {xs : LT} -> Eq(rev_onto(xs, []), reverse(xs))
+let pf_rev_spec := {xs} => seq(as(T_rev_onto, pf_rev_onto)(xs, []), as(T_app_nil, pf_app_nil)(reverse(xs)))
+mk_cert_wt_list_rev_full : Tree := {go} => why_at(CHECK_DEPTH, 400000,
+	{xs : LT} -> {ops : Tree} -> {extra : Tree} ->
+		Eq(run_loop_k(xs, rev_body, loop_state([xs, []], ops, fuel_list_sched(xs, s14, s5, extra))),
+			next_o(loop_state([[], reverse(xs)], ops_list_sched(xs, s14, s5, ops), extra))),
+	later(go, {xs, ops, extra} =>
+		seq(as(T_rev_full, pf_rev_full)(xs, [], ops, extra),
+			as(T_rev_spec, pf_rev_spec)(xs))))
+
+// ---- Multi-function `WTModule` + `WInstr.Call` & link-time inlining congruence (Milestone A3a)
+/// Helper fn 0: stem(x); entry fn 1: pair(call(0)(x), x)
+let wt_mod_stem_pair := WTModule.new([
+	WTFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.TMkStem]),
+	WTFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.Call(0), WInstr.LGet(0), WInstr.TMkFork])
+], 1)
+/// Link-time inlined equivalent of `wt_mod_stem_pair` (zero `WInstr.Call`)
+let wt_inlined_stem_pair := WTFunc.new(1, 1, 0, [
+	WInstr.LGet(0), WInstr.LSet(1), WInstr.LGet(1), WInstr.TMkStem, WInstr.LGet(0), WInstr.TMkFork
+])
+/// Kernel-checked theorem: multi-function `WTModule` with `WInstr.Call(0)` meets disp spec for all `x : Tree`.
+mk_cert_wt_call_module : Tree := {go} =>
+	certify_wt_spec1(later(go, wt_mod_stem_pair), {x} => pair(t(x), x), 10)
+/// Kernel-checked theorem: link-time inlining preserves `Wasm.answer` universally across all `x : Tree`.
+mk_cert_inline_equiv : Tree := {go} =>
+	certify_wt_rule1(later(go, wt_mod_stem_pair), wt_inlined_stem_pair, 10)
+/// Kernel-checked theorem: `certify_wt_spec1` on `Val.right`'s stem-aware selector (`pair_snd`).
+let wt_pair_snd_prog := WTFunc.new(1, 0, 0, [
+	WInstr.LGet(0), WInstr.TTag, WInstr.Const(U64.of_nat(1)), WInstr.Eq,
+	WInstr.If([WInstr.LGet(0), WInstr.TChild0], [WInstr.LGet(0), WInstr.TChild1])
+])
+mk_cert_wt_pair_snd : Tree := {go} =>
+	certify_wt_spec1(later(go, wt_pair_snd_prog), pair_snd, 12)
+
+impl Wasm {
+	/// every check above, by name, run when go is given
+	proofs : Tree := {go} => [
+		pair("Wasm.dbl_u64", mk_cert_wasm_dbl(go)),
+		pair("Wasm.sat_sub_u64", mk_cert_wasm_sat_sub(go)),
+		pair("Wasm.min_u64", mk_cert_wasm_min(go)),
+		pair("Wasm.max_u64", mk_cert_wasm_max(go)),
+		pair("Wasm.add_checked", mk_cert_wasm_add_checked(go)),
+		pair("peel loop step", mk_cert_peel_step(go)),
+		pair("peel loop exit", mk_cert_peel_exit(go)),
+		pair("rev loop step", mk_cert_rev_step(go)),
+		pair("rev loop exit", mk_cert_rev_exit(go)),
+		pair("add_acc is Nat.add", mk_cert_add_acc(go)),
+		pair("len_acc is length", mk_cert_len_acc(go)),
+		pair("rev_onto is reverse", mk_cert_rev_acc(go)),
+		pair("peel loop full (inductive)", mk_cert_peel_loop_full(go)),
+		pair("rev loop full (inductive)", mk_cert_rev_loop_full(go)),
+		pair("WTFunc.nat_add end-to-end", mk_cert_wt_nat_add_full(go)),
+		pair("WTFunc.list_rev end-to-end", mk_cert_wt_list_rev_full(go)),
+		pair("WTModule WInstr.Call spec", mk_cert_wt_call_module(go)),
+		pair("WTModule inline equiv", mk_cert_inline_equiv(go)),
+		pair("wt pair_snd spec", mk_cert_wt_pair_snd(go))
+	]
+}

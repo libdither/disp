@@ -315,12 +315,15 @@ function extractRecordFieldAstHints(root: Expr): { types: Map<string, Expr>; def
   return { types, defaults }
 }
 
-// The disp definitions a backend may answer for natively: tree_eq (lib/prelude.disp)
-// and Machine.advance / m_advance (lib/core/machine.disp). Mapped to backend hook names.
+// The disp definitions a backend may answer for natively: tree_eq (lib/prelude.disp),
+// Machine.advance / m_advance (lib/machine.disp), and wasm_exec / Wasm.exec_raw
+// (lib/wasm/eval.disp). Mapped to backend hook names.
 const NATIVE_ALIASES: Record<string, string> = {
   tree_eq: "tree_eq",
   m_advance: "m_advance",
   "Machine.advance": "m_advance",
+  wasm_exec: "wasm_exec",
+  "Wasm.exec_raw": "wasm_exec",
 }
 
 /// A world's check may answer a rejection with its own report, a list of (name, reason) pairs

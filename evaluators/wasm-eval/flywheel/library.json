@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "library": {
+    "skeletons": [
+      {
+        "id": "S0",
+        "numLocals": 0,
+        "memWords": 0,
+        "body": [
+          {
+            "op": "Slot"
+          }
+        ],
+        "slots": 1,
+        "uses": 2
+      },
+      {
+        "id": "S1",
+        "numLocals": 0,
+        "memWords": 0,
+        "body": [
+          {
+            "op": "Loop",
+            "body": [
+              {
+                "op": "Slot",
+                "role": "cond"
+              },
+              {
+                "op": "If",
+                "then": [
+                  {
+                    "op": "Actions",
+                    "min": 1,
+                    "max": 3
+                  },
+                  {
+                    "op": "Br",
+                    "depth": 1
+                  }
+                ],
+                "else": []
+              }
+            ]
+          },
+          {
+            "op": "Slot",
+            "role": "ret"
+          }
+        ],
+        "slots": 2,
+        "uses": 2,
+        "isTree": true,
+        "locals": 2
+      },
+      {
+        "id": "S2",
+        "numLocals": 0,
+        "memWords": 0,
+        "body": [
+          {
+            "op": "Slot"
+          },
+          {
+            "op": "If",
+            "then": [
+              {
+                "op": "Slot"
+              }
+            ],
+            "else": [
+              {
+                "op": "Slot"
+              }
+            ]
+          }
+        ],
+        "slots": 3,
+        "uses": 1
+      }
+    ],
+    "fragments": [
+      {
+        "id": "F0",
+        "expr": {
+          "t": "lget",
+          "i": "?LOCAL"
+        },
+        "uses": 8
+      },
+      {
+        "id": "F1",
+        "expr": {
+          "t": "bin",
+          "op": "?OP",
+          "a": {
+            "t": "lget",
+            "i": 0
+          },
+          "b": {
+            "t": "lget",
+            "i": "?LOCAL"
+          }
+        },
+        "uses": 4
+      },
+      {
+        "id": "F2",
+        "expr": {
+          "t": "const",
+          "v": {
+            "$bigint": "0"
+          }
+        },
+        "uses": 1
+      },
+      {
+        "id": "F3",
+        "expr": {
+          "t": "lget",
+          "i": "?L0"
+        },
+        "uses": 2,
+        "role": "ret"
+      },
+      {
+        "id": "F4",
+        "expr": {
+          "t": "un",
+          "op": "TChild1",
+          "a": {
+            "t": "lget",
+            "i": "?L0"
+          }
+        },
+        "uses": 2,
+        "role": "action",
+        "set": "?L0"
+      },
+      {
+        "id": "F5",
+        "expr": {
+          "t": "bin",
+          "op": "Eq",
+          "a": {
+            "t": "un",
+            "op": "TTag",
+            "a": {
+              "t": "lget",
+              "i": "?L0"
+            }
+          },
+          "b": {
+            "t": "const",
+            "v": {
+              "$bigint": "2"
+            }
+          }
+        },
+        "uses": 2,
+        "role": "cond"
+      },
+      {
+        "id": "F6",
+        "expr": {
+          "t": "bin",
+          "op": "TMkFork",
+          "a": {
+            "t": "leaf"
+          },
+          "b": {
+            "t": "lget",
+            "i": "?L0"
+          }
+        },
+        "uses": 1,
+        "role": "action",
+        "set": "?L0"
+      },
+      {
+        "id": "F7",
+        "expr": {
+          "t": "bin",
+          "op": "TMkFork",
+          "a": {
+            "t": "un",
+            "op": "TChild0",
+            "a": {
+              "t": "lget",
+              "i": "?L0"
+            }
+          },
+          "b": {
+            "t": "lget",
+            "i": "?L1"
+          }
+        },
+        "uses": 1,
+        "role": "action",
+        "set": "?L1"
+      }
+    ],
+    "report": {
+      "winners": 5,
+      "rawNodes": 79,
+      "templateNodes": 55,
+      "encodingNodes": 35,
+      "compressedNodes": 90,
+      "ratio": 0.8777777777777778
+    }
+  }
+}
