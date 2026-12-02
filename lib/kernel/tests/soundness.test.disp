@@ -436,3 +436,9 @@ test accepts(FinType_0, Path(Pair(Bool, Unit), pair(true, t), pair(true, t))) = 
 test accepts(FinType_0, Path(Nat, 0, 0)) = false
 test accepts(FinType_0, Path(Bool -> Bool, not, not)) = false
 test is_found(refute_at(FinType_0, Path(Nat, 0, 0), 8)) = true
+
+// Guarded recursion (`Later`, `Always`, `gfix`): callable-vs-accepts agreement & refuter honesty
+test Claim.over(callable_eq_law, Later(Nat), [{_} => 0, {_} => 1, {_} => t(t), gfix(Nat, {_s} => 3), gfix(Nat, {s} => s(t))]) = "Proved"
+test Claim.over(callable_eq_law, Always(Later(Nat)), [{_} => 0, gfix(Nat, {_s} => 3), gfix(Nat, {s} => s(t))]) = "Proved"
+test refute_at(Later(Nat), {_} => 5, 16) = nothing
+test is_found(refute_at(Later(Nat), {_} => t(t), 16)) = true

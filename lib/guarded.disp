@@ -1,0 +1,62 @@
+// Guarded recursion combinators (`Later`, `Always`) and total productive coinductive streams (`GStream`).
+open use "kernel/prelude.disp"
+
+impl Later {
+	/// Lift any value into `Later(A)` (modal necessitation / `next`)
+	next : {A : Type_0, a : A} -> Later(A) :=> {_} => a
+
+	/// Applicative application under `Later` (axiom K of provability logic GL)
+	ap : {A : Type_0, B : Type_0, lf : Later(A -> B), la : Later(A)} -> Later(B) :=> {u} => lf(u)(la(u))
+
+	/// Map a function across a guarded `Later(A)` value
+	map : {A : Type_0, B : Type_0, f : A -> B, la : Later(A)} -> Later(B) :=> {u} => f(la(u))
+}
+
+impl Always {
+	/// Unbox a clock-closed `Always(A)` value
+	unbox : {A : Type_0, x : Always(A)} -> A :=> x
+
+	/// Force a clock-closed `Always(Later(A))` to `Always(A)` (safe because no outer guarded handle is in scope)
+	force : {A : Type_0, x : Always(Later(A))} -> Always(A) :=> x(t)
+}
+
+/// Guarded coinductive stream `GStream(A) ~= Pair(A, Later(GStream(A)))`
+GStream : TypeFam := {A} => Nu({S} => Pair(A, S))
+
+impl GStream {
+	/// Head element of a guarded stream
+	head : {A : Type_0, s : GStream(A)} -> A :=> s.fst
+
+	/// Guarded tail of a stream (`Later(GStream(A))`)
+	tail : {A : Type_0, s : GStream(A)} -> Later(GStream(A)) :=> s.snd
+
+	/// Constant stream repeating `x` forever
+	repeat : {A : Type_0, x : A} -> Later(GStream(A)) :=>
+		gfix(GStream(A), {self} => pair(x, self))
+
+	/// Clock-closed stream of ones (`1, 1, 1, ...`)
+	ones : Always(Later(GStream(Nat))) :=
+		gfix(GStream(Nat), {self} => pair(1, self))
+
+	/// Clock-closed generator of ascending naturals (`n, n+1, n+2, ...`)
+	nats_from : Always(Later(Nat -> GStream(Nat))) :=
+		gfix(Nat -> GStream(Nat), {self, n} => pair(n, {u} => self(u)(succ(n))))
+
+	/// Pointwise map over a guarded stream
+	map : {A : Type_0, B : Type_0, f : A -> B} -> Later(GStream(A) -> GStream(B)) :=>
+		gfix(GStream(A) -> GStream(B), {self, s} => pair(f(s.fst), {u} => self(u)(s.snd(u))))
+
+	/// Pointwise zip of two guarded streams
+	zip_with : {A : Type_0, B : Type_0, C : Type_0, f : A -> B -> C} -> Later(GStream(A) -> GStream(B) -> GStream(C)) :=>
+		gfix(GStream(A) -> GStream(B) -> GStream(C), {self, sa, sb} =>
+			pair(f(sa.fst, sb.fst), {u} => self(u)(sa.snd(u), sb.snd(u))))
+
+	/// Take the first `n` elements of a clock-closed guarded stream (total recursion on `n`)
+	take : {A : Type_0} -> Nat -> Always(Later(GStream(A))) -> List(A) :=>
+		fix({go, n, s} =>
+			if (is_zero(n)) { [] }
+			else {
+				let cell := Always.force(GStream(A), s)
+				cons(cell.fst, go(nat_pred(n), cell.snd))
+			})
+}
