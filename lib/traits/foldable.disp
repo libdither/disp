@@ -10,7 +10,10 @@ open given {
 
 guard(fn_equiv_guard(F(Tree))) len : Implicit({A} => F(A) -> Nat) := {xs} => rfold(xs, zero, {_x, n} => succ(n))
 guard(fn_equiv_guard(F(Tree))) is_empty : Implicit({A} => F(A) -> Bool) := {xs} => rfold(xs, true, {_x, _acc} => false)
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(F(Tree), Tree -> Bool)) all : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold(xs, true, {x, acc} => pred(x) && acc)
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(F(Tree), Tree -> Bool)) any : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold(xs, false, {x, acc} => pred(x) || acc)
+// lint-allow(no-tree-type)
 guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := {xs, target} => any(xs, tree_eq(target))
 guard(fn_equiv_guard(F(Tree))) to_list : Implicit({A} => F(A) -> List(A)) := {xs} => rfold(xs, [], {x, acc} => cons(x, acc))

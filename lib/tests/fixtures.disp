@@ -2,6 +2,7 @@
 // normalizers, subject programs and streams every checker is tried on, spelled once so
 // the cross-root agreement tests are about the same objects. (GRADUAL.disp keeps
 // its own shape-based NatR on purpose: it explains why.)
+// lint-allow-file(no-tree-type)
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"

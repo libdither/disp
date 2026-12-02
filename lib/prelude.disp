@@ -8,6 +8,7 @@
 //             below is verified by the kernel this file helped build.
 // Values are identical either way (an annotation never changes a value tree), so the
 // checked load vouches for the raw trees the kernel actually runs on.
+// lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
 
 raw {

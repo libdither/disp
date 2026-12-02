@@ -10,6 +10,7 @@
 //   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
 //  10. Type world (`worlds.disp`) monotonicity, cumulativity, closure, and rejection laws
 //  11. Observational equality (`path_t` / `Path`) & equivalence (`equiv_t` / `Equiv`) soundness laws
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use raw "../../machine.disp"
 open use raw "../../record.disp"

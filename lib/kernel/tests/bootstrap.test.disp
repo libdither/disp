@@ -6,6 +6,7 @@
 open use "../prelude.disp"
 
 let as_head := t(as_apply)
+// lint-allow(no-tree-type)
 rec strip_as : Tree -> Tree := {x} =>
 	if (is_leaf(x)) { x }
 	else if (is_stem(x)) { t(strip_as(stem_child(x))) }

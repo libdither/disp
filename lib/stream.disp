@@ -2,6 +2,7 @@
 // `use raw "stream.disp"` loads the bootstrap stream engine (zero kernel dependency);
 // `use "stream.disp"` checks the exact same definitions against dependent coalgebra types
 // and adds PascalCase aliases and `Option`-returning accessors.
+// lint-allow-file(no-tree-type)
 open use "std.disp"
 open use "verdict.disp"
 open use "machine.disp"

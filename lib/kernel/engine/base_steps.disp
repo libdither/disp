@@ -1,4 +1,5 @@
 // Base evaluator rules (`base_eq`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -88,7 +89,7 @@ raw {
 			}
 			let check_fb := {E_in, fl_in, nx_in} => {
 				let E_sub :=
-					if (Val.is_conc(T_v) && Val.is_conc(fn_v)) { Eval.set_depth(Eval.unchecked(E_in), check_depth) }
+					if (Val.is_conc(T_v) && Val.is_conc(fn_v)) { Eval.set_depth(Eval.unchecked(E_in), CHECK_DEPTH) }
 					else { Eval.unchecked(E_in) }
 				if (is_leaf(Eval.ext(E_in))) {
 					and_then(E_in.kit.as_type(T_v).fst(E_sub, fl_in, nx_in, fn_v, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>

@@ -15,6 +15,7 @@ open use raw "../kernel/engine.disp"
 open use raw "../kernel/formers.disp"
 open use raw "../kernel/kernel.disp"
 
+// lint-allow(no-tree-type)
 eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
 	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { is_leaf(v.fst) && P(v.snd) } else { false }))
 	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))

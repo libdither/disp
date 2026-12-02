@@ -2,6 +2,7 @@
 // quotients, custom approved eliminators, bounded_pi (catching looping bogus proofs),
 // transitivity & neutral-call congruence, binary forall_k(2), cross-module certificates,
 // Scott induction in PartialFn, and token-free first-class types.
+// lint-allow-file(no-tree-type)
 open use raw "../../prelude.disp"
 open use raw "../../list.disp"
 open use raw "../engine.disp"
@@ -263,7 +264,7 @@ test accepts(fn_t(LyingNat, Nat), {s} => dup(s)) = false
 test accepts(pi_t(Nat, {n} => fn_t(eq_t(n, succ(n)), eq_t(n, succ(n)))), {_n, _e} => t) = true
 rec bad_rec := {n} => if (is_zero(n)) { 0 } else { bad_rec(t(t)) }
 test accepts(NN, bad_rec) = false
-test why(quot_fn(Nat, parity, Bit), {q} => as(fn_t(Nat, Bit), is_zero)(q)) == yes = false
+test why(quot_fn(Nat, parity, Bit), {q} => as(fn_t(Nat, Bit), is_zero)(q)) == YES = false
 
 // 9g. Right-to-left lexicographic termination, Scott-induction for `PartialFn` only, unforgeable certs, concrete `Nat` fast-path
 rec rtl_step := {x, k} => if (is_zero(k)) { x } else { rtl_step(succ(x), nat_pred(k)) }
@@ -286,8 +287,8 @@ test accepts(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))) = true
 test accepts(NN, {n} => as(NN, dup)(n)) = false
 test accepts(fn_t(Nat, Empty), fix({r, n} => as(fn_t(Nat, Empty), r)(n))) = false
 test accepts(fn_t(Nat, fn_t(Nat, Empty)), fix({r, tag, n} => if (is_zero(tag)) { as(fn_t(Nat, Empty), r(1))(n) } else { as(fn_t(Nat, Empty), r(0))(n) })) = false
-test check_all(check_depth, check_fuel, [pair("dbl", pair(NN, dbl_n)), pair("quad", pair(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))))]) = true
-test check_all(check_depth, check_fuel, [pair("bad", pair(NN, {n} => as(NN, dup)(n)))]) == true = false
+test check_all(CHECK_DEPTH, CHECK_FUEL, [pair("dbl", pair(NN, dbl_n)), pair("quad", pair(NN, {n} => as(NN, dbl_n)(as(NN, dbl_n)(n))))]) = true
+test check_all(CHECK_DEPTH, CHECK_FUEL, [pair("bad", pair(NN, {n} => as(NN, dup)(n)))]) == true = false
 
 // Concrete `data_t` fast-path handles large concrete Peano numerals instantly
 test accepts(fn_t(Nat, Nat), {_n} => 64) = true

@@ -186,6 +186,45 @@ function collectDeclaredTypes(items: RecMember[]): Map<string, string> {
   return out
 }
 
+const SPECIAL_SINGLE_USE_NAMES = new Set(["eff_bind", "elab_settings"])
+
+/// Count free occurrences of `name` inside `node`, stopping where a nested binder shadows `name`.
+function countFreeVar(node: unknown, name: string): number {
+  let count = 0
+  const go = (cur: unknown) => {
+    if (!cur || typeof cur !== "object") return
+    if (Array.isArray(cur)) {
+      for (const item of cur) go(item)
+      return
+    }
+    const obj = cur as Record<string, unknown>
+    const tag = obj.tag
+    if (tag === "var") {
+      if (obj.name === name) count++
+      return
+    }
+    if (tag === "binder") {
+      const b = obj as unknown as Extract<Expr, { tag: "binder" }>
+      let shadowed = false
+      for (const p of b.params) {
+        if (p.type) go(p.type)
+        if (p.name === name) shadowed = true
+      }
+      if (!shadowed) go(b.body)
+      return
+    }
+    for (const val of Object.values(obj)) {
+      if (val && typeof val === "object") go(val)
+    }
+  }
+  go(node)
+  return count
+}
+
+/// True when `e` is a non-recursive fat lambda (`{...} => ...`).
+const isFatLambda = (e: Expr | null | undefined): boolean =>
+  e !== null && e !== undefined && e.tag === "binder" && Boolean(e.fat)
+
 export const clarityRules: LintRule[] = [
   {
     id: "no-deep-pair-chain",
@@ -450,6 +489,52 @@ export const clarityRules: LintRule[] = [
           line: sp.line,
           col: sp.col,
           message: `type-prefixed top-level '${it.name}' — move into 'impl ${target} { ${rest} ... }'`,
+        })
+      }
+    },
+  },
+
+  {
+    id: "inline-single-use-lambda",
+    category: "clarity",
+    severity: "warning",
+    description: "Suggest inlining private/local non-recursive functions that are only referenced once as a local lambda.",
+    check(ctx) {
+      const { items } = ctx
+      // 1. Top-level private `let f := {...} => ...` referenced once in later items
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i]
+        if (!isTopLet(it) || it.tag !== "field" || !isFatLambda(it.value)) continue
+        if (!it.name || it.name.startsWith("_") || SPECIAL_SINGLE_USE_NAMES.has(it.name)) continue
+        if (isTheoremBinding(it)) continue
+        let uses = 0
+        for (let j = i + 1; j < items.length; j++) uses += countFreeVar(items[j], it.name)
+        if (uses !== 1) continue
+        const sp = spanOf(it)
+        if (!sp) continue
+        ctx.report({
+          line: sp.line,
+          col: sp.col,
+          message: `private function 'let ${it.name}' is only used once — consider inlining it as a local lambda`,
+        })
+      }
+
+      // 2. Block-local `let f := {...} => ...` referenced once in its body
+      for (const it of items) {
+        if (it.tag === "field" && it.recordField?.generated) continue
+        walkAst(it, n => {
+          if (n.tag !== "app" || n.f.tag !== "binder" || !n.f.fat || n.f.params.length !== 1) return
+          const name = n.f.params[0].name
+          if (!name || name.startsWith("_") || SPECIAL_SINGLE_USE_NAMES.has(name)) return
+          if (!isFatLambda(n.x)) return
+          if (countFreeVar(n.f.body, name) !== 1) return
+          const sp = spanOf(n.f) ?? spanOf(n) ?? spanOf(it)
+          if (!sp) return
+          ctx.report({
+            line: sp.line,
+            col: sp.col,
+            message: `local function '${name}' is only used once — consider inlining it as a lambda`,
+          })
         })
       }
     },
