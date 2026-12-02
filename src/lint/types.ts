@@ -32,6 +32,13 @@ export type ReportInput = {
   fix?: TextEdit
 }
 
+export type RepoUsedFields = {
+  /** Field names accessed on non-type values (`x.field`, `E.kit.field`, `r.with_field`). */
+  instance: ReadonlySet<string>
+  /** Qualified `Type.field` accesses (`Kit.run`, `EvMeta.cap`). */
+  qualified: ReadonlySet<string>
+}
+
 export type LintContext = {
   file: string
   src: string
@@ -41,6 +48,8 @@ export type LintContext = {
   toks: Tok[]
   items: RecMember[]
   load: LoadCategory
+  /** Cross-file field accesses when linting a repository (undefined in single-file `lintSource`). */
+  repoUsedFields?: RepoUsedFields
   /** Convert 1-based `(line, col)` to 0-based char offset in `src`. */
   offsetOf(line: number, col: number): number
   report(input: ReportInput): void

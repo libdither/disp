@@ -1,10 +1,27 @@
 import { spanOf } from "../../core/ir.js"
 import type { Expr } from "../../parse.js"
+import { collectProjectedFields } from "../index.js"
 import type { LintRule } from "../types.js"
 import { collectVars, isTopLet, walkAst } from "../util.js"
 
 const SUGAR_BUILTINS = new Set(["cond", "pair", "true", "false", "tree_eq"])
 const SPECIAL_TOP_LETS = new Set(["eff_bind", "elab_settings"])
+
+/// True when a record field's type is a proof/law obligation (`Eq`, `Path`, `Equiv`, `Dominates`, `Valid*`, `Sound*`).
+function isProofFieldType(ty: Expr | null | undefined): boolean {
+  let cur = ty
+  while (cur && cur.tag === "binder" && !cur.fat) cur = cur.body
+  if (!cur) return false
+  let head: Expr = cur
+  while (head.tag === "app") head = head.f
+  if (head.tag !== "var") return false
+  return head.name === "Eq"
+    || head.name === "Path"
+    || head.name === "Equiv"
+    || head.name === "Dominates"
+    || head.name.startsWith("Valid")
+    || head.name.startsWith("Sound")
+}
 
 /// Unwrap nested curried applications `f(a1)(a2)...(an)` into `{ head, args }`.
 function unwrapApp(e: Expr): { head: Expr; args: Expr[] } {
@@ -192,6 +209,67 @@ export const safetyRules: LintRule[] = [
             message: `'{${y}} => ${selfName}(..., ${y})' inside multi-arg 'rec ${selfName}' eta-contracts to an eager partial call and may loop — use partial-fixpoint grouping`,
           })
         })
+      }
+    },
+  },
+
+  {
+    id: "no-unused-field",
+    category: "safety",
+    severity: "error",
+    description: "Disallow record fields that are never read or updated (part of the `unused` lint group; silence with `_` prefix or `// lint-allow(unused)`).",
+    check(ctx) {
+      if (ctx.file.endsWith(".test.disp")) return
+      const used = ctx.repoUsedFields ?? collectProjectedFields(ctx.items)
+      const isFieldUsed = (recName: string, field: string): boolean =>
+        used.instance.has(field)
+        || used.instance.has(`with_${field}`)
+        || (recName.length > 0 && (used.qualified.has(`${recName}.${field}`) || used.qualified.has(`${recName}.with_${field}`)))
+
+      const reported = new Set<string>()
+      const reportUnused = (recName: string, fieldName: string, line: number, col: number) => {
+        const key = `${line}:${col}:${fieldName}`
+        if (reported.has(key)) return
+        reported.add(key)
+        const qual = recName ? `${recName}.${fieldName}` : fieldName
+        ctx.report({
+          line,
+          col,
+          message: `unused record field '${qual}' (prefix with '_' or silence with '// lint-allow(unused)')`,
+        })
+      }
+
+      for (const it of ctx.items) {
+        // 1. `Record.new("R") { f : T }` / `Record.poly` / `Record.dep` / `Record.poly_dep`
+        walkAst(it, n => {
+          if (n.tag !== "app") return
+          let cur: Expr = n.f
+          let recName = ""
+          while (cur.tag === "app") {
+            if (cur.x.tag === "str") recName = cur.x.value
+            cur = cur.f
+          }
+          if (!(cur.tag === "proj" && cur.target.tag === "var" && cur.target.name === "Record")) return
+          if (!recName) return
+          walkAst(n.x, m => {
+            if (m.tag !== "recType") return
+            for (const fld of m.fields) {
+              if (!fld.name || fld.name.startsWith("_") || isProofFieldType(fld.type)) continue
+              if (isFieldUsed(recName, fld.name)) continue
+              const sp = spanOf(fld) ?? spanOf(fld.type) ?? spanOf(m) ?? spanOf(it)
+              if (sp) reportUnused(recName, fld.name, sp.line, sp.col)
+            }
+          })
+        })
+
+        // 2. `record mk : { f : T, ... } -> R`
+        if (it.tag === "field" && it.recordField?.generated) {
+          const { type: recName, field: fldName, fieldType } = it.recordField
+          if (!fldName || fldName.startsWith("_") || isProofFieldType(fieldType)) continue
+          if (isFieldUsed(recName, fldName)) continue
+          const sp = spanOf(it)
+          if (sp) reportUnused(recName, fldName, sp.line, sp.col)
+        }
       }
     },
   },

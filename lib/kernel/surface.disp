@@ -143,8 +143,7 @@ raw {
 			cons(pair(name, pair(T, v)), pair_entries(rest, rec_val))
 		}
 
-	// lint-allow(no-tree-type)
-	check_with :: {depth : Nat := CHECK_DEPTH, fuel : Nat := CHECK_FUEL} -> Tree :=> {typs, rec_val} =>
+	check_with :: {depth : Nat := CHECK_DEPTH, fuel : Nat := CHECK_FUEL} -> Any :=> {typs, rec_val} =>
 		check_all(depth, fuel, pair_entries(typs, rec_val))
 	check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 

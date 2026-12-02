@@ -1,6 +1,5 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
-// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 open use "engine.disp"
 open use "formers.disp"
@@ -18,7 +17,7 @@ raw {
 	let eff_bind := Chk.bind
 
 	/// Tag abstract type `u` as inhabiting `Univ(j)` and `SubUniv(t, j)` for all `j >= lvl` and `t in {tag} U supers`
-	with_sub_univ_tag : {tag : Tree, supers : List(Tree), lvl : Nat, u : Val, E : Eval} -> Eval :=>
+	with_sub_univ_tag : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, u : Val, E : Eval} -> Eval :=>
 		with_tag_when(u, {_self, t0} =>
 			if (is_fork(t0) && t0.fst == "SubUniv" && is_fork(t0.snd)) {
 				let (t_tag, t_lvl) := t0.snd
@@ -44,10 +43,10 @@ raw {
 		}
 
 	/// Check that a type value `v` inhabits the sub-universe `(tag, supers, lvl, allow_fn)`
-	let rec world_check_v : {tag : Tree, supers : List(Tree), allow_fn : Tree, lvl : Nat} -> {v : Tree} -> Tree :=>
+	let rec world_check_v : {tag : List(Nat), supers : List(List(Nat)), allow_fn : Any, lvl : Nat} -> {v : Val} -> Any :=>
 		Chk.if_tagged(pair("SubUniv", pair(tag, lvl)), v, {
 			E0 <- Chk.get_ev
-			let rv := E0.kit.deep_res(E0, v)
+			let rv := Eval.deep_resolve(E0, v)
 			_  <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
 			_  <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
 			let fns_v := type_fns_v(rv)
@@ -82,7 +81,7 @@ raw {
 				else {
 					nx  <- Chk.bump_next
 					E1  <- Chk.get_ev
-					let u := E1.kit.fresh(pair("warg", nx))
+					let u := mk_fresh(pair("warg", nx))
 					_   <- Chk.put_ev(assume_of_v(A_v)(u, "None", E1))
 					B_v <- Chk.eval(fam_v, u)
 					_   <- world_check_v(B_v)
@@ -125,7 +124,7 @@ raw {
 				_    <- Chk.put_ev(E2)
 				cs_v <- Chk.apply_fam(ctors_fn_v, Val.conc(S_tag))
 				_    <- chk_adt_ctors_v({ft} =>
-					if (rule.fst == "ADTNoRec" && E2.kit.deep_res(E2, ft) == Val.conc(S_tag)) {
+					if (rule.fst == "ADTNoRec" && Eval.deep_resolve(E2, ft) == Val.conc(S_tag)) {
 						Chk.fail(pair("Fault", pair("Forbidden in type world", pair(tag, "recursive ADT"))))
 					}
 					else { world_check_v(ft) }, cs_v)
@@ -148,15 +147,15 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (tag_v, supers_v, lvl_v, allow_v) := unpack_v4(payload)
-			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), rc)(mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, {_E, fl, _nx, _r} => done(fl)))
+			let rc := Eval.deep_resolve(E, c_v)
+			let ok := is_yes(world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), rc)(E_check_base, REFUTE_PRED_FUEL, 0, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	sub_univ_chk_id := sub_univ_chk
-	sub_universe_t : {tag : Tree, supers : List(Tree), lvl : Nat, allow_fn : Tree} -> TypeVal :=>
+	sub_universe_t : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
 		mk_type_v_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_chk, sub_univ_asm)
 
-	is_sub_univ_val : TypeVal -> Bool := {T} =>
+	is_sub_univ_val :: TypeVal -> Bool := {T} =>
 		if (is_succ(type_level(T)) && is_type_val(T)) {
 			let (_, _, _, _, fns) := T
 			is_fork(fns) && fns.fst == sub_univ_chk
@@ -175,14 +174,14 @@ raw {
 		nx   <- Chk.bump_next
 		E    <- Chk.get_ev
 		let X_real := abs_t_at(lvl, pair("Abs", nx))
-		let X_unk := E.kit.fresh(pair("TyAbs", nx))
+		let X_unk := mk_fresh(pair("TyAbs", nx))
 		_    <- Chk.put_ev(with_sub_univ_tag(tag, supers, lvl, Val.conc(X_real),
 			with_sub_univ_tag(tag, supers, lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E))))
 		body <- Chk.eval(f, X_unk)
 		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
 		_    <- Chk.val(B_v, body)
 		E_end <- Chk.get_ev
-		_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+		_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
 		Chk.pure(f)
 	})
 	let forall_in_asm := define_asm(
@@ -190,24 +189,24 @@ raw {
 			let (U_v, F_v) := unpack_v2(payload)
 			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
 				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
-					let r := self.kit.fresh(pair("inst", pair(g, nx1)))
-					let ux_v := Eval.unbox_val(Eval.unbox(self), x)
+					let r := mk_fresh(pair("inst", pair(g, nx1)))
+					let ux_v := Eval.unbox_val(self, x)
 					let finish := {E_s, fl2, nx2, B_v} => {
 						let E1 := assume_of_v(B_v)(r, "None", E_s)
-						E1.kit.run(E1, fl2, nx2, Eval.ret(r, stack), k)
+						Eval.exec(E1, fl2, nx2, Eval.ret(r, stack), k)
 					}
 					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
 					else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
 				}), E)
 		},
 		{payload, g, c_v, E} => {
-			let rp := E.kit.deep_res(E, payload)
-			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(forall_in_chk(rp, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let rp := Eval.deep_resolve(E, payload)
+			let rc := Eval.deep_resolve(E, c_v)
+			let ok := is_yes(forall_in_chk(rp, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	forall_in_chk_id := forall_in_chk
-	forall_in : {U : TypeVal, F : Tree} -> TypeVal :=>
+	forall_in : {U : TypeVal, F : Any} -> TypeVal :=>
 		mk_type_v_at(type_level(U), pair(U, F), forall_in_chk, forall_in_asm)
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
@@ -330,7 +329,7 @@ raw {
 	FinType_1 : Type_2 := FinType(1)
 
 	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(linear_pi)`).
-	mk_world_pi : {fn_former : Tree} -> Tree :=> {A} =>
+	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
 		if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
 		else if (is_sub_univ_val(A)) { forall_in(A) }
 		else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }

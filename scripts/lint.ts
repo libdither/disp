@@ -16,8 +16,10 @@ import { fileURLToPath } from "node:url"
 import {
   ALL_RULES,
   defaultLintFiles,
+  expandRuleName,
   formatDiagnostic,
   lintFiles,
+  RULE_GROUPS,
   RULE_MAP,
   type RuleCategory,
 } from "../src/lint/index.js"
@@ -49,11 +51,12 @@ function main(argv: string[]): number {
     else if (a === "--list-rules") listRules = true
     else if (a === "--rule") {
       const r = argv[++i]
-      if (!r || !RULE_MAP.has(r)) {
-        console.error(`unknown rule '${r ?? ""}' (run --list-rules to see all rules)`)
+      const expanded = r ? expandRuleName(r) : []
+      if (!r || !expanded.every(id => RULE_MAP.has(id))) {
+        console.error(`unknown rule or group '${r ?? ""}' (run --list-rules to see all rules)`)
         return 2
       }
-      rules.add(r)
+      for (const id of expanded) rules.add(id)
     } else if (a === "--category") {
       const c = argv[++i] as RuleCategory
       if (!c || !VALID_CATEGORIES.has(c)) {
@@ -73,6 +76,10 @@ function main(argv: string[]): number {
     for (const r of ALL_RULES) {
       const tag = `${r.severity.padEnd(7)} ${r.category.padEnd(7)} ${r.fixable ? "[fix]" : "     "}`
       console.log(`${r.id.padEnd(28)} ${tag}  ${r.description}`)
+    }
+    console.log("\nRule groups (usable in --rule and lint-allow(...)):")
+    for (const [grp, members] of Object.entries(RULE_GROUPS)) {
+      console.log(`  ${grp.padEnd(26)} ${members.join(", ")}`)
     }
     return 0
   }

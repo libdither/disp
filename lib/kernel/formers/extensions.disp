@@ -1,5 +1,4 @@
 // Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
-// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -26,7 +25,7 @@ raw {
 		},
 		{payload, q, c_v, E} => assume_of_v(Val.left(payload))(q, pair("Some", c_v), E))
 	quot_chk_id := quot_chk
-	quot_t : {A : TypeVal, norm : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, norm), quot_chk, quot_asm)
+	quot_t : {A : TypeVal, norm : Any} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, norm), quot_chk, quot_asm)
 	let quot_t_v := {A_v, norm_v} => mk_type_val(Val.fork(A_v, norm_v), quot_chk, quot_asm)
 
 	/// Quotient function type `quot_pi(A, norm, fam)`: must respect equivalence classes under `norm`
@@ -35,7 +34,7 @@ raw {
 		let assert_resp := {r1, r2} => {
 			E <- Chk.get_ev
 			if (Eval.check_eq(E, r1, r2) == "True") { Chk.pure(r1) }
-			else { Chk.fail(pair("Fault", pair("Quotient violation", pair(Val.to_raw(E.kit.deep_res(E, r1)), Val.to_raw(E.kit.deep_res(E, r2)))))) }
+			else { Chk.fail(pair("Fault", pair("Quotient violation", pair(Val.to_raw(Eval.deep_resolve(E, r1)), Val.to_raw(Eval.deep_resolve(E, r2)))))) }
 		}
 		Chk.quant(quot_t_v(domain, norm), "NoRec", f, {q, backing} => {
 			r1  <- Chk.eval(f, q)
@@ -68,17 +67,17 @@ raw {
 		let (domain, norm, codomain) := unpack_v3(payload)
 		if (backing == "None") { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, backing, E) }
 		else {
-			let rp := E.kit.deep_res(E, payload)
-			let rc := E.kit.deep_res(E, backing.snd)
+			let rp := Eval.deep_resolve(E, payload)
+			let rc := Eval.deep_resolve(E, backing.snd)
 			let r := quot_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
 			else { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, pair("Some", rc), E) }
 		}
 	}
 	quot_pi_chk_id := quot_pi_chk
-	quot_pi : {A : TypeVal, norm : Tree, fam : TypeFamK} -> TypeVal :=>
+	quot_pi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
-	quot_fn : {A : TypeVal, norm : Tree, B : TypeVal} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
+	quot_fn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
 
 	/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
 	let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
@@ -87,9 +86,9 @@ raw {
 			let (domain, elim_v, res_v) := unpack_v3(payload)
 			with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
-		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", E.kit.deep_res(E, c_v)), E))
+		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
 	opaque_chk_id := opaque_chk
-	opaque_with_elim : {A : TypeVal, elim_fn : Tree, R : Tree} -> TypeVal :=>
+	opaque_with_elim : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
 		mk_type_v_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_chk, opaque_asm)
 
 	/// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so loops exceed cap!)
@@ -101,7 +100,7 @@ raw {
 			Chk.quant(domain, "NoRec", f, {arg, _b} => {
 				lim_v <- Chk.eval(bound, arg)
 				E_b   <- Chk.get_ev
-				let rlim := E_b.kit.deep_res(E_b, lim_v)
+				let rlim := Eval.deep_resolve(E_b, lim_v)
 				_     <- Chk.guard(Val.is_conc(rlim), "Step bound not concrete")
 				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(rlim))))
 				r     <- Chk.eval(f, arg)
@@ -113,8 +112,8 @@ raw {
 	let bounded_pi_asm := {payload, g, backing, E} => {
 		let (domain, codomain, bound) := unpack_v3(payload)
 		if (backing != "None") {
-			let rp := E.kit.deep_res(E, payload)
-			let rc := E.kit.deep_res(E, backing.snd)
+			let rp := Eval.deep_resolve(E, payload)
+			let rc := Eval.deep_resolve(E, backing.snd)
 			let r := bounded_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
 			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
 			else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
@@ -125,7 +124,7 @@ raw {
 			on_call(g, {self, fuel, next, x, stack, k, prev} =>
 				if (is_fork(Eval.cap(self))) {
 					let cap := Eval.cap(self)
-					self.kit.run(Eval.set_rec(Eval.set_cap(Eval.set_sure(self, true), t), "None"), fuel, next, Machine.start(bound, x), {_Eb, fl_b, nx_b, lim_v} =>
+					Eval.exec(Eval.set_rec(Eval.set_cap(Eval.set_sure(self, true), t), "None"), fuel, next, Machine.start(bound, x), {_Eb, fl_b, nx_b, lim_v} =>
 						if (not(Val.is_conc(lim_v))) { "Step bound not concrete" }
 						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { "Step cap exceeded" }
 						else { prev(Eval.set_cap(self, pair("Cap", cap.snd.saturating_sub(Val.conc_val(lim_v)))), fl_b, nx_b, g, x, stack, k) })
@@ -134,9 +133,9 @@ raw {
 		}
 	}
 	bounded_pi_chk_id := bounded_pi_chk
-	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Tree} -> TypeVal :=>
+	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
-	bounded_t : {A : TypeVal, B : TypeVal, bound : Tree} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
+	bounded_t : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
 	bounded_t_v : {A_v : Val, B_v : Val, bound_v : Val} -> Val :=>
 		mk_type_val(Val.fork(A_v, Val.fork(Val.fork(Val.leaf, B_v), bound_v)), bounded_pi_chk, bounded_pi_asm)
 }

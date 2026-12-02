@@ -8,7 +8,8 @@ import { styleRules } from "./rules/style.js"
 import { syntaxRules } from "./rules/syntax.js"
 import { typeRules } from "./rules/types.js"
 import { isSuppressed, parseSuppressions } from "./suppress.js"
-import type { Diagnostic, LintContext, LintRule, RuleCategory, Severity, TextEdit } from "./types.js"
+import type { Diagnostic, LintContext, LintRule, RepoUsedFields, RuleCategory, Severity, TextEdit } from "./types.js"
+import { walkAst } from "./util.js"
 
 export * from "./types.js"
 export * from "./suppress.js"
@@ -28,6 +29,27 @@ export type LintOptions = {
   categories?: Set<RuleCategory>
   minSeverity?: Severity
   includeWarnings?: boolean
+  repoUsedFields?: RepoUsedFields
+}
+
+const isPascalTypeName = (s: string): boolean => /^[A-Z][A-Za-z0-9]*$/.test(s) && /[a-z]/.test(s)
+
+/// Collect all field projections (`.f`, `Type.f`) across AST items (skipping generated record accessors).
+export function collectProjectedFields(items: readonly unknown[], into?: { instance: Set<string>; qualified: Set<string> }): { instance: Set<string>; qualified: Set<string> } {
+  const out = into ?? { instance: new Set<string>(), qualified: new Set<string>() }
+  for (const it of items) {
+    const obj = it as { tag?: string; recordField?: { generated?: boolean } }
+    if (obj.tag === "field" && obj.recordField?.generated) continue
+    walkAst(it, n => {
+      if (n.tag !== "proj") return
+      if (n.target.tag === "var" && isPascalTypeName(n.target.name)) {
+        out.qualified.add(`${n.target.name}.${n.field}`)
+      } else {
+        out.instance.add(n.field)
+      }
+    })
+  }
+  return out
 }
 
 /// Default repo files under strict lint: `lib/`, `examples/`, and `bench/`.
@@ -78,6 +100,7 @@ export function lintSource(
       toks,
       items,
       load,
+      repoUsedFields: opts.repoUsedFields,
       offsetOf,
       report(input) {
         if (isSuppressed(suppressions, rule.id, input.line)) return
@@ -165,7 +188,21 @@ export function lintFiles(
     return r.startsWith("..") ? resolve(root, f) : r.split(sep).join("/")
   }
   const targets = files.map(relOf)
-  const loads = classifyDispFiles(root, [...new Set([...listDispFiles(root), ...targets])])
+  const allRepoFiles = [...new Set([...listDispFiles(root), ...targets])]
+  const loads = classifyDispFiles(root, allRepoFiles)
+
+  // Collect cross-file field accesses once so `no-unused-field` sees usages in importing modules.
+  const repoUsedFields = opts.repoUsedFields ?? (() => {
+    const acc = { instance: new Set<string>(), qualified: new Set<string>() }
+    for (const f of allRepoFiles) {
+      try {
+        const s = readFileSync(resolve(root, f), "utf8")
+        collectProjectedFields(parseItems(s, f), acc)
+      } catch {}
+    }
+    return acc
+  })()
+  const runOpts = { ...opts, repoUsedFields }
 
   const diagnostics: Diagnostic[] = []
   let fixedFiles = 0
@@ -177,7 +214,7 @@ export function lintFiles(
     const src = readFileSync(abs, "utf8")
     try {
       if (opts.fix) {
-        const res = fixSource(src, f, load, opts)
+        const res = fixSource(src, f, load, runOpts)
         if (res.totalApplied > 0 && res.output !== src) {
           writeFileSync(abs, res.output, "utf8")
           fixedFiles++
@@ -185,7 +222,7 @@ export function lintFiles(
         }
         diagnostics.push(...res.remaining)
       } else {
-        diagnostics.push(...lintSource(src, f, load, opts))
+        diagnostics.push(...lintSource(src, f, load, runOpts))
       }
     } catch (e) {
       throw new Error(`${f}: ${e instanceof Error ? e.message : String(e)}`)
