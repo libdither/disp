@@ -159,6 +159,15 @@ raw {
 				else { let (c, _u, sc) := E_dst.ext; E_dst.with_ext(pair(c, pair(uext, sc))) }
 			}
 
+		/// Run sub-check `run_sub(k_sub)` and carry threaded `user_ext` back into `E` when active (fast `and_then` otherwise)
+		sub_check :: {E : Eval, nx : Nat, run_sub : Tree, on_ok : Tree} -> Tree :=>
+			if (not(Eval.has_ext(E))) {
+				and_then(run_sub({_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => on_ok(E, fl1, nx))
+			}
+			else {
+				run_sub({E0, fl1, nx1, _ok} => on_ok(Eval.carry_ext(E, E0), fl1, nx1))
+			}
+
 		/// Restore `E_scope`'s `cap` and `scope` onto `E_run`, keeping `E_run`'s handlers and threaded `user_ext`
 		keep_ext :: {E_scope : Eval, E_run : Eval} -> Eval :=>
 			if (not(Eval.has_ext(E_run))) { E_run.with_ext(E_scope.ext) }

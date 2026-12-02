@@ -17,8 +17,18 @@ raw {
 
 	/// Hand `r` back to the caller, unless what was just assumed about it emptied the context
 	resume_with := {E, fl, nx, r, stack, k} =>
-		if (is_pruned(E)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fl) } }
+		if (is_pruned(E)) { pruned_res(E, fl) }
 		else { Eval.exec(E, fl, nx, Eval.ret(r, stack), k) }
+
+	/// Run concrete function backing `backing_fn(x)` with step cap cleared, wrap the result as a fresh `B_v` handle, and resume
+	call_backed :: {E : Eval, fl : Nat, nx : Nat, backing_fn : Tree, x : Tree, B_v : Tree, ret_tag : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let saved_cap := Eval.cap(E)
+		Eval.exec(Eval.set_cap(E, t), fl, nx, Machine.start(backing_fn, x), {E_c, fl_c, nx_c, raw_r} => {
+			let rh := mk_fresh(pair(ret_tag, nx_c))
+			let E_r := assume_of_v(B_v)(rh, pair("Some", raw_r), Eval.set_cap(E_c, saved_cap))
+			resume_with(E_r, fl_c, succ(nx_c), rh, stack, k)
+		})
+	}
 
 	/// Is every member of type `T_v` plain data? (assumes a throwaway handle at `T_v` and asks it)
 	probe_raw :: {E : Eval, seen : List(Tree), T_v : Tree} -> Bool :=> {
@@ -63,7 +73,7 @@ raw {
 				let b := mk_fresh(pair("snd", next))
 				let ab := Val.fork(a, b)
 				let E1 := Eval.add_arg_ty(as_type_v(A).snd(a, "None", with_subst(p, ab, self)), a, A)
-				if (is_pruned(E1)) { if (Eval.sure(self)) { "Family may not finish" } else { done(fuel) } }
+				if (is_pruned(E1)) { pruned_res(self, fuel) }
 				else {
 					Eval.exec(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
 						let E3 := Eval.add_arg_ty(as_type_v(B).snd(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
@@ -74,29 +84,20 @@ raw {
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(xs, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f)) {
-				let t0 := Val.sym_val(f)
-				if (t0 == pair("List", A)) { true }
-				else if (is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A)) { true }
-				else if (is_raw_tag(t0)) { probe_raw(self, t0.snd, A) }
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else if (x == xs && Val.is_triage(f)) {
-				if (is_zero(Eval.depth(self))) { "Out of depth" }
-				else {
-					let E_d := Eval.deeper(self)
-					let E_nil := with_subst(xs, Val.leaf, E_d)
-					and_then(Eval.exec(E_nil, fuel, next, Machine.run(f, Val.leaf, stack), k), {f2} => {
-						let hd := mk_fresh(pair("hd", next))
-						let tl := mk_fresh(pair("tl", next))
-						let ht := Val.fork(hd, tl)
-						let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(as_type_v(L_v).snd(tl, "None", as_type_v(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
-						Eval.exec(E_cons, f2, succ(next), Machine.run(f, ht, stack), k)
-					})
-				}
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
+		with_tag_when(xs, {self, t0} => t0 == pair("List", A) || is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A),
+		with_raw_when(xs, {self, seen} => probe_raw(self, seen, A),
+		with_split(xs, {self, fuel, next, cont} =>
+			if (is_zero(Eval.depth(self))) { "Out of depth" }
+			else {
+				let E_d := Eval.deeper(self)
+				and_then(cont(with_subst(xs, Val.leaf, E_d), fuel, next, Val.leaf), {f2} => {
+					let hd := mk_fresh(pair("hd", next))
+					let tl := mk_fresh(pair("tl", next))
+					let ht := Val.fork(hd, tl)
+					let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(as_type_v(L_v).snd(tl, "None", as_type_v(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
+					cont(E_cons, f2, succ(next), ht)
+				})
+			}, E)))
 
 	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
 	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=>

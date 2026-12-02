@@ -213,8 +213,8 @@ test Claim.over(subterm_size_law, t, sample_vals.cross(sample_vals, pair)) = "Pr
 
 // ================================================================ 6. Proof-carrying kernel types & verified covering certificates
 // Positive checks: certified defs carry their verified `:` soundness law proofs
-test (certified_boxed_val_core.fst == boxed_val_ops) = true
-test (certified_raw_val_core.fst == raw_val_ops) = true
+test (certified_val_embed.fst == pair(Val.conc, pair(Val.to_raw, Val.is_conc))) = true
+test (certified_val_hom.fst == pair(Val.conc, pair(Val.stem, Val.fork))) = true
 test (certified_with_subst.fst == with_subst) = true
 test (certified_with_eq_hit.fst == with_eq) = true
 test (certified_with_abstract.fst == with_abstract) = true
@@ -244,12 +244,7 @@ test cover_leaves(bool_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.stem(Pat.lea
 test cover_leaves(nat_cert_tree.fst, Pat.hole(0)) = [Pat.leaf, Pat.fork(Pat.leaf, Pat.hole(3))]
 
 // Negative checks: law-violating definitions are REJECTED by proof-carrying kernel types!
-bogus_val_ops := ValOps.new{
-	conc := {_x} => t, to_raw := {_x} => t, is_conc := {_x} => true,
-	is_leaf := is_leaf, is_stem := is_stem, is_fork := is_fork,
-	stem := {c} => t(c), fork := pair, fst := pair_fst, snd := pair_snd, child := stem_child
-}
-test accepts(SoundValOpsCore, pair(bogus_val_ops, pair({_x} => t, {_x} => t))) = false
+test accepts(SoundValEmbed, pair(pair({_x} => t, pair({_x} => t, {_x} => true)), pair({_x} => t, {_x} => t))) = false
 test accepts(SoundSubstLayer, pair({_u, _v, E} => E, pair({_u, _v} => t, {_u, _v, _x} => t))) = false
 test accepts(SoundEqHit, pair({_a, _b, E} => E, {_a, _b} => t)) = false
 test accepts(SoundAbstractWall, pair({_t, _u, E} => E, pair({_t, _u, _f} => t, {_t, _u, _x} => t))) = false
