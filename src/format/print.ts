@@ -264,6 +264,7 @@ export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptio
     AdtLvl: "ADT field type above level 0",
     FiberLvl: "Family fiber above its base's universe level",
     DataLvl: "Data over a type above level 0",
+    Gfix: "invalid guarded fixed point payload",
   }
   const BARRIER_REASONS: Record<string, string> = {
     "Inspect:Abstract": "Inspects abstract value",
@@ -272,6 +273,9 @@ export function formatWhy<H>(session: Session<H>, root: H, opts: PrintValueOptio
     "Inspect:AbsType": "Inspects abstract type",
     "Apply:AbsType": "Applies abstract type",
     "Compare:AbsType": "Compares abstract type",
+    "Inspect:Later": "Inspects guarded Later value",
+    "Apply:Later": "Forces guarded Later value without tick",
+    "Compare:Later": "Compares guarded Later value",
     "Inspect:Callback": "Inspects callback",
     "Compare:Callback": "Compares callback",
     "Inspect:Quot": "Breaks quotient abstraction",

@@ -1,0 +1,58 @@
+// Tests for guarded recursion presheaf (`Later`, `Always`, `Nu`, `gfix`) and productive streams (`GStream`).
+open use "../kernel/prelude.disp"
+open use "../guarded.disp"
+
+// ---------------------------------------------------------------- Positive: Later & Always combinators
+test Later.next(Nat, 42)(t) = 42
+test Later.map(Nat, Nat, succ, Later.next(Nat, 5))(t) = 6
+test Later.ap(Nat, Nat, Later.next(Nat -> Nat, succ), Later.next(Nat, 9))(t) = 10
+test Always.unbox(Nat, 7) = 7
+test Always.force(Nat, Later.next(Nat, 11)) = 11
+
+// ---------------------------------------------------------------- Positive: Productive coinductive streams (`GStream`)
+test GStream.take(Nat, 0, GStream.ones) = []
+test GStream.take(Nat, 4, GStream.ones) = [1, 1, 1, 1]
+
+let nats0 : Always(Later(GStream(Nat))) := {u} => GStream.nats_from(u)(0)
+test GStream.take(Nat, 5, nats0) = [0, 1, 2, 3, 4]
+
+let rep7 : Always(Later(GStream(Nat))) := GStream.repeat(Nat, 7)
+test GStream.take(Nat, 3, rep7) = [7, 7, 7]
+
+test GStream.take(Nat, 5, {u} => GStream.map(Nat, Nat, {n} => n.add(n))(u)(nats0(u))) = [0, 2, 4, 6, 8]
+
+test GStream.take(Nat, 4, {u} => GStream.zip_with(Nat, Nat, Nat, {a, b} => a.add(b))(u)(nats0(u), GStream.ones(u))) = [1, 2, 3, 4]
+
+// ---------------------------------------------------------------- World classification
+test accepts(TotalType_0, Later(Nat)) = true
+test accepts(PureType_0, Later(Nat)) = true
+test accepts(TotalType_0, Always(Later(Nat))) = true
+test accepts(TotalType_0, GStream(Nat)) = true
+test accepts(FinType_0, Later(Nat)) = false
+test accepts(FinType_0, GStream(Nat)) = false
+
+// Positive: peeking 2nd element of a guarded stream under `Later` is allowed
+test accepts({A : Type_0, s : GStream(A)} -> Later(A), {_A, s} => {u} => s.snd(u).fst) = true
+
+// ---------------------------------------------------------------- Negative: Soundness & Productivity rejections
+// Cannot force `Later(A)` without entering a `Later` tick
+test accepts({A : Type_0, x : Later(A)} -> A, {_A, x} => x(t)) = false
+// Cannot force a guarded stream's tail without a `Later` tick or `Always`
+test accepts({A : Type_0, s : GStream(A)} -> A, {_A, s} => s.snd(t).fst) = false
+// Cannot collapse `Later(Later(A)) -> Later(A)` (unsound join)
+test accepts({A : Type_0, x : Later(Later(A))} -> Later(A), {_A, x} => {u} => x(u)(u)) = false
+// Cannot promote an open guarded `Later(A)` to clock-closed `Always(Later(A))` (direct or eta-expanded)
+test accepts({A : Type_0, x : Later(A)} -> Always(Later(A)), {_A, x} => x) = false
+test accepts({A : Type_0, x : Later(A)} -> Always(Later(A)), {_A, x} => {u} => x(u)) = false
+// Cannot write an unproductive `gfix` loop (forces `self` at tick 0, directly or via nested `gfix`)
+test accepts(Later(Nat), gfix(Nat, {self} => self(t))) = false
+test accepts(Later(Nat), gfix(Nat, {self} => gfix(Nat, {_s2} => self(t))(t))) = false
+// Cannot inhabit `Later(Empty)` via `gfix`
+test accepts(Later(Empty), gfix(Empty, {self} => self(t))) = false
+// Cannot smuggle `self` through `Always.force` inside `gfix`
+test accepts(Later(Empty), gfix(Empty, {self} => Always.force(Empty, self))) = false
+// Cannot inspect or compare an opaque `Later` handle
+test accepts({x : Later(Nat)} -> Bool, {x} => is_leaf(x)) = false
+test accepts({x : Later(Nat), y : Later(Nat)} -> Bool, {x, y} => x == y) = false
+// Cannot forge `gfix_apply` with a bogus body type (e.g. `Any` instead of `Later(Empty) -> Empty`)
+test accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pair(Empty, Any), {_} => t)))) = false
