@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs"
 import { dirname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { tokenize, parseItems, type Tok } from "../src/parse.js"
+import { extractSyntaxHeader } from "../src/frontend/disp_hosted.js"
 import { spanOf, type Span } from "../src/core/ir.js"
 import { classifyDispFiles, listDispFiles, type LoadCategory } from "../src/tools/load-graph.js"
 
@@ -42,6 +43,8 @@ function nameBefore(toks: Tok[], k: number): string {
 
 /// Doc-annotation sites in one file's source; `load` is the file's category.
 export function lintSource(src: string, file: string, load: LoadCategory): Finding[] {
+  const hdr = extractSyntaxHeader(src)
+  if (hdr && hdr.spec !== "disp") return []
   const toks = tokenize(src, file)
   const items = parseItems(src, file)
   const groups = new Map<Span, string>()

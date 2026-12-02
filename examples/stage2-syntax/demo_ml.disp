@@ -1,0 +1,26 @@
+#syntax "../../lib/syntax/ml.disp"
+-- ML / Haskell-style module parsed by `lib/syntax/ml.disp` (written in Disp!).
+-- Opens BOTH standard Disp (`lib/kernel/prelude.disp`) AND the Lisp module (`math_sexp.disp`)!
+open "../../lib/kernel/prelude.disp"
+open "math_sexp.disp"
+
+def inc : Nat -> Nat = \n -> succ n
+def poly_id_ml : (A : Type) -> A -> A = \A x -> x
+
+def add_ml : Nat -> Nat -> Nat =
+  fix (\self a b -> if is_zero a then b else succ (self (nat_pred a) b))
+
+-- Pipe operator + cross-syntax calls into the S-expression module!
+def piped = 2 |> add_sexp 3 |> inc
+
+-- Guarded value rewritten in ML record syntax:
+guard equiv_guard answer : Nat = 6
+def answer = { new = add_ml 3 3, proof = t }
+
+-- Hash-cons tree identity proofs across ALL THREE syntaxes:
+-- ML `add_ml` === Lisp `add_sexp`, ML `poly_id_ml` === Lisp `poly_id_sexp`!
+test add_ml = add_sexp
+test poly_id_ml = poly_id_sexp
+test piped = answer
+test magic = 3
+test (piped == 6) = true

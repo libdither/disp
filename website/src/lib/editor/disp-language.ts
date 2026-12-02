@@ -52,11 +52,11 @@ export const dispStream = StreamLanguage.define<S>({
       state.exprStart = false
       return 'number'
     }
-    if (stream.match(':=') || stream.match('=>') || stream.match('->') || stream.match('→')) {
+    if (stream.match(':=>') || stream.match(':=') || stream.match('<->') || stream.match('=>') || stream.match('->') || stream.match('→')) {
       state.exprStart = true
       return 'operator'
     }
-    if (stream.match(/^[=:]/)) {
+    if (stream.match(/^[=:*+]/)) {
       state.exprStart = true
       return 'operator'
     }
