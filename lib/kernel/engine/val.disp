@@ -11,13 +11,62 @@ raw {
 	open use raw "../../list.disp"
 	open use raw "../../machine.disp"
 
-	// ---------------------------------------------------------------- answers & helpers
+	// ---------------------------------------------------------------- answers, structured `Why` outcomes & helpers
 	YES := "Yes"
 	is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == YES } else { false }
 	done : {fuel : Nat} -> Tree :=> pair(YES, fuel)
 	found : {x : Tree} -> Tree :=> pair("Found", x)
 	nothing := "Nothing" // lint-allow(const-all-caps)
 	is_found : Tree -> Bool := {o} => o != nothing
+
+	// Structured kernel failure outcomes and orthogonal cause terms (text formatting lives at the edge)
+	impl Why {
+		fault : {cause : Tree} -> Tree :=> pair("Fault", cause)
+		wall : {cause : Tree} -> Tree :=> pair("Wall", pair(true, cause))
+		type_wall : {cause : Tree} -> Tree :=> pair("Wall", pair(false, cause))
+		unsure : {cause : Tree} -> Tree :=> pair("Open", cause)
+
+		is_fault : Tree -> Bool := {r} =>
+			if (is_fork(r)) {
+				let (tag, body) := r
+				if (tag == "Fault") { true } else if (tag == "Wall" && is_fork(body)) { body.fst == true } else { false }
+			} else { false }
+		is_wall : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == "Wall" } else { false }
+		cause : Tree -> Tree := {r} =>
+			if (is_fork(r)) {
+				let (tag, body) := r
+				if (tag == "Wall" && is_fork(body)) { body.snd } else { body }
+			} else { r }
+
+		/// Opacity/capability barrier (`op`: `"Inspect"|"Apply"|"Compare"|"Check"`, `target`: `"Abstract"|"AbsType"|"Callback"|"Quot"|"NonData"`)
+		barrier : {op : Tree, target : Tree} -> Tree :=> pair("Barrier", pair(op, target))
+		/// Search/resource limit (`res`: `"Fuel"|"Depth"`)
+		out_of : {res : Tree} -> Tree :=> pair("OutOf", res)
+		/// Non-decreasing recursive call (triggers LTR -> RTL retry in `check_quantify`)
+		non_dec := "NonDec"
+		/// Stuck evaluation (`where`: `"App"|"Triage"|"Cases"|"Family"|"SymHead"|"Call"|"ListCall"|"Abstract"`)
+		stuck : {where : Tree} -> Tree :=> pair("Stuck", where)
+		/// Base predicate or fork-shape rejection of a value
+		rejected : {val : Tree} -> Tree :=> pair("Rejected", val)
+		/// Relational mismatch (`kind`: `"The"|"Eq"|"Path"|"Quot"`)
+		mismatch : {kind : Tree, got : Tree, exp : Tree} -> Tree :=> pair("Mismatch", pair(kind, pair(got, exp)))
+		not_type : {val : Tree} -> Tree :=> pair("NotType", val)
+		level_high : {got : Tree, max : Tree} -> Tree :=> pair("LevelHigh", pair(got, max))
+		/// Formation rule violation (`what`: `"AdtPos"|"AdtLvl"|"FiberLvl"|"DataLvl"`)
+		bad_form : {what : Tree} -> Tree :=> pair("BadForm", what)
+		unknown_ctor : {tag : Tree} -> Tree :=> pair("UnknownCtor", tag)
+		not_abstract : {tag : Tree} -> Tree :=> pair("NotAbstract", tag)
+		world_forbids : {world : Tree, reason : Tree} -> Tree :=> pair("WorldForbids", pair(world, reason))
+		/// Usage violation (`kind`: `"Exceeded"|"Unused"`, `n`: `t` in symbolic mode or `Nat` in refute mode)
+		usage : {kind : Tree, n : Tree} -> Tree :=> pair("Usage", pair(kind, n))
+		/// Step-cap violation (`what`: `"NotConc"|"Exceeded"|"Slow"`)
+		step_cap : {what : Tree} -> Tree :=> pair("StepCap", what)
+		partial_in_total := "PartialInTotal"
+		effect_err : {tag : Tree, err : Tree} -> Tree :=> pair("Effect", pair(tag, err))
+		effect_post : {state : Tree} -> Tree :=> pair("EffectPost", state)
+		/// Sensitivity error (`what`: `"Violated"|"UntrackedOp"|"UntrackedRes"|"ExceedsGrade"`)
+		sensitivity : {what : Tree, data : Tree} -> Tree :=> pair("Sensitivity", pair(what, data))
+	}
 
 	and_then : {r : Tree, next : Tree -> Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
 	rec each : {xs : List(Tree), fuel : Tree, f : Tree -> Tree -> Tree} -> Tree :=>
@@ -116,15 +165,6 @@ raw {
 				let fk_s := (Val.right : Tree -> Tree)(fk)
 				(Val.k_shaped : Tree -> Bool)(st) && (Val.k_shaped : Tree -> Bool)(fk) && (Val.k_shaped : Tree -> Bool)(fk_s) && (Val.right : Tree -> Tree)(st) == (Val.right : Tree -> Tree)(fk_s)
 			} else { false }
-
-		/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
-		rec occurs : {u : Tree, v : Tree} -> Bool :=>
-			if (Val.is_conc(v)) { false }
-			else if (v == u) { true }
-			else if (Val.is_stem_v(v)) { Val.occurs(u, v.snd) }
-			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.occurs(u, vl) || Val.occurs(u, vr) }
-			else if (Val.is_call(v)) { let (cf, cx) := v.snd; Val.occurs(u, cf) || Val.occurs(u, cx) }
-			else { false }
 	}
 
 
@@ -147,25 +187,26 @@ raw {
 		else { Val.unk(label) }
 
 
-	/// Raw-tree occurrence check (used only to test whether a raw predicate contains `drive_type`)
+	/// Raw-tree occurrence / subterm check
 	rec raw_occurs : {u : Tree, v : Tree} -> Bool :=>
 		if (v == u) { true }
 		else if (is_leaf(v)) { false }
 		else if (is_stem(v)) { raw_occurs(u, stem_child(v)) }
 		else { raw_occurs(u, v.fst) || raw_occurs(u, v.snd) }
 
-	/// Count live unconsumed occurrences of handle `needle` in `v : Val` (O(1) on `Conc`)
-	rec count_occ_go : {needle : Tree, v : Tree} -> Nat :=>
-		if (Val.is_conc(v)) { 0 }
-		else if (v == needle) { 1 }
-		else if (Val.is_stem_v(v)) { count_occ_go(needle, v.snd) }
-		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; count_occ_go(needle, vl).add(count_occ_go(needle, vr)) }
-		else if (Val.is_call(v)) {
-			let (cf, cx) := v.snd
-			if (cf == needle) { count_occ_go(needle, cx) }
-			else { count_occ_go(needle, cf).add(count_occ_go(needle, cx)) }
-		}
-		else { 0 }
+	impl Val {
+		/// Generic `Val` subtree/occurrence search (`descend_call` controls whether `Call(f, x)` children are searched)
+		rec has : {needle : Tree, hay : Tree, descend_call : Bool} -> Bool :=>
+			if (needle == hay) { true }
+			else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_occurs : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
+			else if (Val.is_stem_v(hay)) { Val.has(needle, hay.snd, descend_call) }
+			else if (Val.is_fork_v(hay)) { let (hl, hr) := hay.snd; Val.has(needle, hl, descend_call) || Val.has(needle, hr, descend_call) }
+			else if (descend_call && Val.is_call(hay)) { let (cf, cx) := hay.snd; Val.has(needle, cf, true) || Val.has(needle, cx, true) }
+			else { false }
+
+		/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
+		occurs : {u : Tree, v : Tree} -> Bool :=> (Val.has : Tree -> Tree -> Bool -> Bool)(u, v, true)
+	}
 
 
 	// ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
@@ -175,12 +216,7 @@ raw {
 		else if (is_stem(hay)) { (raw_occurs : Tree -> Tree -> Bool)(needle, stem_child(hay)) }
 		else { (raw_occurs : Tree -> Tree -> Bool)(needle, hay.fst) || (raw_occurs : Tree -> Tree -> Bool)(needle, hay.snd) }
 
-	rec is_subterm : {needle : Tree, hay : Tree} -> Bool :=>
-		if (needle == hay) { true }
-		else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_occurs : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
-		else if (Val.is_stem_v(hay)) { is_subterm(needle, hay.snd) }
-		else if (Val.is_fork_v(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
-		else { false }
+	is_subterm : {needle : Tree, hay : Tree} -> Bool :=> (Val.has : Tree -> Tree -> Bool -> Bool)(needle, hay, false)
 
 	strict_subterm : {needle : Tree, hay : Tree} -> Bool :=>
 		if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_strict_subterm : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }

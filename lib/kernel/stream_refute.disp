@@ -88,12 +88,12 @@ raw {
 		let E0 := E_refute_base(16)
 		let test_one := {c} => {
 			let m := Machine.advance(Machine.start(f, c), steps)
-			if (not(Machine.is_done(m))) { pair("Open", pair(c, "Out of fuel")) }
+			if (not(Machine.is_done(m))) { pair("Open", pair(c, Why.out_of("Fuel"))) }
 			else {
 				let res := Machine.unwrap_result(m)
 				let r := check_of(cod_T)(E0, steps, 0, Val.conc(res), {_E, fl, _nx, _v} => done(fl))
 				if (is_yes(r)) { pair("Ok", t) }
-				else if (is_fork(r) && r.fst == "Fault") { pair("Bad", pair(c, r.snd)) }
+				else if (Why.is_fault(r)) { pair("Bad", pair(c, Why.cause(r))) }
 				else { pair("Open", pair(c, r)) }
 			}
 		}
@@ -124,7 +124,7 @@ raw {
 				let x := xs.head
 				let mf := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(f, x), steps)
 				let mg := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(g, x), steps)
-				if (not(Machine.is_done(mf)) || not(Machine.is_done(mg))) { Step.Finished(Ending.spent_on(pair(x, "Out of fuel"))) }
+				if (not(Machine.is_done(mf)) || not(Machine.is_done(mg))) { Step.Finished(Ending.spent_on(pair(x, Why.out_of("Fuel")))) }
 				else if (Machine.unwrap_result(mf) == Machine.unwrap_result(mg)) { Step.Running(Emit.new(Poll.Skip, xs.tail)) }
 				else { Step.Running(Emit.new(Poll.Yield(pair(x, pair(Machine.unwrap_result(mf), Machine.unwrap_result(mg)))), xs.tail)) }
 			}, dom_ms)
@@ -139,7 +139,7 @@ raw {
 			if (done_flag) { Step.Finished(Ending.spent) }
 			else {
 				let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
-				if (is_fork(r) && r.fst == "Fault") { Step.Running(Emit.new(Poll.Yield(r.snd), true)) }
+				if (Why.is_fault(r)) { Step.Running(Emit.new(Poll.Yield(Why.cause(r)), true)) }
 				else { Step.Finished(Ending.spent) }
 			}, false)
 	}

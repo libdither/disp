@@ -19,10 +19,10 @@ raw {
 	/// Abstract (parametric) type `abs_t(tag)`
 	/// Intro: value must carry the opaque `tag` | Elim: tag `u` as opaque `tag` (cannot be inspected or forged)
 	let abs_chk := {tag_v, E, fuel, next, v, k} =>
-		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", Val.to_raw(tag_v))) }
-	abs_chk_id := abs_chk
+		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { Why.fault(Why.not_abstract(diag_val(E, tag_v))) }
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
-	abs_t_at : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
+	let abs_fns := mk_leaf_former(abs_chk, abs_asm, "Abs", "")
+	abs_t_at : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_f_at(lvl, tag, abs_fns)
 	abs_t : {tag : Any} -> Type_0 :=> abs_t_at(0, tag)
 
 	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Any} -> Any :=>
@@ -31,15 +31,12 @@ raw {
 
 	/// Formation rules that a type's header level alone does not show (shallow: the outermost former only).
 	/// A dependent `Sigma`/`Pi` is not walked here: its fiber levels are checked whenever a value is checked
-	let formation_chk := {T_v} =>
-		if (not(Val.is_conc(type_fns_v(T_v)))) { Chk.pure(t) }
-		else {
-			let cf := Val.conc_val(type_fns_v(T_v)).fst
-			let d_v := type_data_v(T_v)
-			if (cf == adt_chk_id) { adt_formation_chk(d_v) }
-			else if (cf == data_chk_id) { Chk.guard(not(is_succ(type_level_v(d_v))), pair("Fault", "Data over a type above level 0")) }
-			else { Chk.pure(t) }
-		}
+	let formation_chk := {T_v} => {
+		let tag := type_former_v(T_v)
+		if (tag == "ADT") { adt_formation_chk(type_data_v(T_v)) }
+		else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(T_v)))), {_} => Why.fault(Why.bad_form("DataLvl"))) }
+		else { Chk.pure(t) }
+	}
 
 	/// Stratified, cumulative universe `universe_t(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
 	/// Intro: accept any well-formed type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
@@ -48,19 +45,20 @@ raw {
 		Chk.if_tagged(pair("Univ", lvl), v, {
 			E <- Chk.get_ev
 			let rv := Eval.deep_resolve(E, v)
-			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
-			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
-			_ <- formation_chk(rv)
-			Chk.pure(v)
+			if (not(is_type_v(rv))) { Chk.fail(Why.fault(Why.not_type(diag_val(E, rv)))) }
+			else if (not(nat_le(type_level_v(rv), lvl))) { Chk.fail(Why.fault(Why.level_high(type_level_v(rv), lvl))) }
+			else {
+				_ <- formation_chk(rv)
+				Chk.pure(v)
+			}
 		})
 	})
-	univ_chk_id := univ_chk
 
 	/// Universe level of `Path(T, a, b)`: a path between two types of `Type_l` is an equivalence, which lives in
 	/// `Type_l` itself (one below the universe); everywhere else a path lives where its type does
-	level_of_path :: TypeVal -> Nat := {T} => {
+	level_of_path : TypeVal -> Nat := {T} => {
 		let lvl := type_level(T)
-		if (is_succ(lvl) && type_former(T) == univ_chk) { nat_pred(lvl) } else { lvl }
+		if (is_succ(lvl) && type_former(T) == "Univ") { nat_pred(lvl) } else { lvl }
 	}
 
 	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (answers `type_level(X)` with `lvl` and `type_former(X)` with `t`, without breaking opacity)
@@ -78,20 +76,21 @@ raw {
 	let univ_asm := define_asm(
 		{lvl_v, u, E} => {
 			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_at(lvl, Val.fork(Val.conc("Abs"), u), abs_chk, abs_asm), E))
+			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_f(lvl, Val.fork(Val.conc("Abs"), u), abs_fns), E))
 		},
 		{lvl_v, u, c_v, E} => {
 			let rc := Eval.deep_resolve(E, c_v)
 			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
-	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_chk, univ_asm)
+	let univ_fns := mk_leaf_former(univ_chk, univ_asm, "Univ", "")
+	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fns)
 
 
 	/// The same type seen from universe level `lvl` (cumulativity made explicit). A dependent `Pi`/`Sigma` sits at
 	/// its base's level, so a family with bigger fibers needs its base lifted to their level
 	lift_t : {lvl : Nat, A : TypeVal} -> TypeVal :=> {
 		let (_drv, _k, l, d, fns) := A
-		mk_type_v_at(l.max(lvl), d, fns.fst, fns.snd)
+		mk_type_f_at(l.max(lvl), d, fns)
 	}
 
 	/// Check that `x` is an `arity`-argument type operator over `Type_lvl` (a type of `Type_lvl` when `arity` is 0)
@@ -152,9 +151,9 @@ raw {
 					on_ok(fl1, next)))
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
-	forall_chk_id := forall_chk
+	let forall_fns := mk_former(forall_chk, forall_asm, "Forall", "Fn", {d_v} => pair("Quant", d_v))
 	forall_k_at : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
-		mk_type_v_at(succ(lvl), pair(lvl, pair(arity, F)), forall_chk, forall_asm)
+		mk_type_f_at(succ(lvl), pair(lvl, pair(arity, F)), forall_fns)
 	forall_k : {arity : Nat, F : Any} -> Type_1 :=> forall_k_at(0, arity, F)
 	forall_at : {lvl : Nat, F : Any} -> TypeVal :=> forall_k_at(lvl, 0, F)
 	forall_t : {F : Any} -> Type_1 :=> forall_k_at(0, 0, F)
@@ -175,7 +174,7 @@ raw {
 			with_tag(g, pair("Erased", F_v),
 			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
 				if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-				else { pair("Fault", "Inspects callback") },
+				else { Why.wall(Why.barrier("Inspect", "Callback")) },
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 				let try_inst := {T_v} => {
 					let gi := mk_fresh(pair("einst", pair(g, next)))
@@ -193,7 +192,7 @@ raw {
 					let T_x := a_opt.snd
 					let ans1 := try_inst(T_x)
 					if (is_yes(ans1)) { ans1 }
-					else if (is_type_v(T_x) && Val.is_conc(type_fns_v(T_x)) && Val.conc_val(type_fns_v(T_x)).fst == list_chk_id) {
+					else if (is_former_v(T_x, "List")) {
 						try_inst(type_data_v(T_x))
 					}
 					else { ans1 }
@@ -202,8 +201,8 @@ raw {
 				else { try_inst(the_t_v(Val.conc(AnyT), x)) }
 			}, E))),
 		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
-	erased_chk_id := erased_chk
-	erased_forall : {F : Any} -> Type_1 :=> mk_type_v_at(1, F, erased_chk, erased_asm)
+	let erased_fns := mk_former(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => pair("Quant", Val.fork(Val.conc(0), Val.fork(Val.conc(0), d_v))))
+	erased_forall : {F : Any} -> Type_1 :=> mk_type_f_at(1, F, erased_fns)
 
 	/// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
 	let univ_fam_chk := {lvl_v, E, fuel, next, f, k} => {
@@ -216,8 +215,8 @@ raw {
 			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, 1, pair("Abs", u))), E))
 		},
 		{lvl_v, u, c_v, E} => refute_if_yes(univ_fam_chk, lvl_v, u, c_v, E))
-	univ_fam_chk_id := univ_fam_chk
-	univ_fam_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_fam_chk, univ_fam_asm)
+	let univ_fam_fns := mk_leaf_former(univ_fam_chk, univ_fam_asm, "UnivFam", "")
+	univ_fam_t : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fam_fns)
 
 	/// Recognize `universe_t(lvl)` / `univ_fam_t(lvl)` (checks `type_level` first so level-0 abstract types short-circuit!)
 	is_univ_val :: TypeVal -> Bool := {T} =>
