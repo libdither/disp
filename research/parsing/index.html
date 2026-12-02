@@ -1,0 +1,4299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Disp · Factored Syntax Space & Bidirectional Core IR Store</title>
+<style>
+  :root {
+    --bg: var(--background, #0d1117);
+    --panel: var(--card, #161b22);
+    --panel2: var(--secondary, #1c222b);
+    --border-c: var(--border, #30363d);
+    --text: var(--foreground, #e6edf3);
+    --dim: var(--muted-foreground, #8b949e);
+    --acc: var(--primary, #58a6ff);
+    --l1: var(--chart-4, #a371f7);
+    --l2: var(--info, #58a6ff);
+    --l3: var(--success, #3fb950);
+    --warn: var(--warning, #d29922);
+    --err: var(--destructive, #f85149);
+    --code-bg: var(--code-background, #0b0f14);
+    --rad: var(--radius, 8px);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace);
+    --sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    background: var(--panel);
+    border: 1px solid var(--border-c);
+    border-radius: var(--rad);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+  .top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .brand .sub { color: var(--dim); font-size: 12px; }
+  .rt-badge {
+    background: rgba(63, 185, 80, 0.14);
+    color: var(--l3);
+    border: 1px solid rgba(63, 185, 80, 0.4);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .rt-badge:hover { background: rgba(63, 185, 80, 0.24); }
+  .def-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .pill {
+    background: var(--panel2);
+    color: var(--dim);
+    border: 1px solid var(--border-c);
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .pill:hover { color: var(--text); border-color: var(--acc); }
+  .pill.active {
+    background: rgba(88, 166, 255, 0.16);
+    color: var(--acc);
+    border-color: var(--acc);
+    font-weight: 600;
+  }
+  .meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11.5px;
+    background: var(--code-bg);
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-c);
+  }
+  .meta-item { display: flex; gap: 5px; align-items: center; }
+  .meta-lbl { color: var(--dim); font-weight: 600; }
+  .meta-val { font-family: var(--mono); color: var(--text); }
+  .meta-val.l1 { color: var(--l1); }
+  .meta-val.eval-ok { color: var(--l3); }
+  .meta-val.eval-err { color: var(--err); }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 1520px;
+    margin: 0 auto;
+  }
+
+  .split-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 680px) { .split-grid { grid-template-columns: 1fr; } }
+
+  .pane {
+    background: var(--panel);
+    border: 1px solid var(--border-c);
+    border-radius: var(--rad);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pane-head {
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border-c);
+    padding: 7px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pane-title {
+    font-weight: 700;
+    font-size: 11.5px;
+    color: var(--acc);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 2px;
+  }
+  select, button {
+    font-family: inherit;
+    font-size: 11.5px;
+    background: var(--code-bg);
+    color: var(--text);
+    border: 1px solid var(--border-c);
+    border-radius: 5px;
+    padding: 3px 7px;
+    cursor: pointer;
+  }
+  select:hover, button:hover { border-color: var(--acc); }
+  .check-badge {
+    margin-left: auto;
+    font-size: 11px;
+    font-family: var(--mono);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .check-badge.ok { background: rgba(63,185,80,0.14); color: var(--l3); }
+  .check-badge.warn { background: rgba(210,153,34,0.16); color: var(--warn); }
+  .check-badge.err { background: rgba(248,81,73,0.18); color: var(--err); }
+
+  .custom-box {
+    display: none;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 7px;
+    padding: 9px 10px;
+    background: var(--code-bg);
+    border-bottom: 1px solid var(--border-c);
+  }
+  .cfg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 10.5px;
+    color: var(--dim);
+  }
+  .cfg-toggle {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+    padding-top: 10px;
+    cursor: pointer;
+  }
+
+  .code-editor {
+    width: 100%;
+    min-height: 175px;
+    resize: vertical;
+    background: var(--code-bg);
+    color: var(--text);
+    border: none;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    tab-size: 2;
+    outline: none;
+  }
+  .pane-foot {
+    border-top: 1px solid var(--border-c);
+    background: var(--panel2);
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sync-btn {
+    background: rgba(88, 166, 255, 0.16);
+    border-color: var(--acc);
+    color: var(--acc);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .sync-btn.pulse {
+    background: var(--acc);
+    color: #0d1117;
+  }
+  .pane-status {
+    font-size: 11.5px;
+    margin-left: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane-status.idle { color: var(--dim); }
+  .pane-status.l1 { color: var(--l1); font-weight: 600; }
+  .pane-status.l2 { color: var(--l2); font-weight: 600; }
+  .pane-status.l3 { color: var(--l3); font-weight: 600; }
+  .pane-status.info { color: var(--dim); }
+  .pane-status.err { color: var(--err); font-weight: 600; }
+
+  .bottom-panel {
+    background: var(--panel);
+    border: 1px solid var(--border-c);
+    border-radius: var(--rad);
+    overflow: hidden;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 7px 10px 0;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border-c);
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    padding: 6px 10px;
+    color: var(--dim);
+    font-weight: 600;
+  }
+  .tab-btn.active {
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--border-c);
+  }
+  #tab-body { padding: 12px; }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 9px;
+  }
+  .gallery-card {
+    background: var(--code-bg);
+    border: 1px solid var(--border-c);
+    border-radius: 6px;
+    padding: 9px 11px;
+    cursor: pointer;
+    transition: border-color 0.12s;
+  }
+  .gallery-card:hover { border-color: var(--acc); }
+  .gallery-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+  .gallery-sub { font-size: 10.5px; color: var(--dim); margin-bottom: 7px; }
+  .gallery-code {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    color: var(--text);
+  }
+  .fam-tag, .naming-tag {
+    font-size: 10px;
+    font-family: var(--mono);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .fam-pratt { background: rgba(88,166,255,0.16); color: var(--acc); }
+  .fam-sexp { background: rgba(163,113,247,0.16); color: var(--l1); }
+  .fam-postfix { background: rgba(210,153,34,0.18); color: var(--warn); }
+  .naming-tag { background: rgba(255,255,255,0.06); color: var(--dim); margin-left: auto; }
+
+  .lattice-summary {
+    font-weight: 600;
+    margin-bottom: 9px;
+    color: var(--acc);
+  }
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .data-table th, .data-table td {
+    text-align: left;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-c);
+  }
+  .data-table th { color: var(--dim); font-weight: 600; background: var(--panel2); }
+  .row-shared td:last-child { color: var(--l3); font-weight: 600; }
+  .row-diverge td:last-child { color: var(--warn); }
+  .mono { font-family: var(--mono); }
+  .dim { color: var(--dim); }
+
+  .diag-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-top: 10px;
+  }
+  .diag-card {
+    background: var(--code-bg);
+    border: 1px solid var(--border-c);
+    border-radius: 6px;
+    padding: 9px 11px;
+  }
+  .diag-card h4, .store-col h4 { margin: 0 0 7px; font-size: 11.5px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.03em; }
+  .diag-ok { color: var(--l3); font-size: 11.5px; }
+  .diag-warning { color: var(--warn); font-size: 11.5px; margin-bottom: 4px; }
+  .diag-error { color: var(--err); font-size: 11.5px; font-weight: 600; margin-bottom: 4px; }
+
+  .store-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 0.9fr 1.1fr;
+    gap: 10px;
+  }
+  @media (max-width: 820px) { .store-grid { grid-template-columns: 1fr; } }
+  .mono-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border-c);
+    border-radius: 6px;
+    padding: 9px;
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0 0 10px;
+  }
+  .rename-list { display: flex; flex-direction: column; gap: 5px; }
+  .rename-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; font-size: 11.5px; }
+  .rename-input {
+    background: var(--code-bg);
+    color: var(--l3);
+    border: 1px solid var(--border-c);
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+  }
+  .history-list { display: flex; flex-direction: column; gap: 5px; }
+  .hist-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--code-bg);
+    border: 1px solid var(--border-c);
+    border-radius: 5px;
+    padding: 5px 7px;
+    font-size: 11.5px;
+  }
+  .layer-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .layer-pill.l1 { background: rgba(163,113,247,0.2); color: var(--l1); }
+  .layer-pill.l2 { background: rgba(88,166,255,0.2); color: var(--l2); }
+  .layer-pill.l3 { background: rgba(63,185,80,0.2); color: var(--l3); }
+  .hist-hash { font-size: 10.5px; color: var(--dim); }
+  .hist-msg { flex: 1; }
+  .mini-btn { padding: 2px 6px; font-size: 10.5px; }
+
+  .matrix-banner {
+    padding: 7px 10px;
+    border-radius: 6px;
+    margin-bottom: 9px;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .matrix-banner.ok { background: rgba(63,185,80,0.14); color: var(--l3); border: 1px solid rgba(63,185,80,0.35); }
+  .matrix-banner.err { background: rgba(248,81,73,0.16); color: var(--err); border: 1px solid rgba(248,81,73,0.4); }
+  .matrix-table td, .matrix-table th { text-align: center; }
+  .matrix-table td:first-child, .matrix-table th:first-child { text-align: left; }
+  .cell-ok { color: var(--l3); font-family: var(--mono); font-weight: 600; }
+  .cell-err { color: var(--err); font-family: var(--mono); font-weight: 700; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <div class="brand">
+        <h1>Disp · Factored Syntax Space</h1>
+        <span class="sub">1 Nameless Core IR Store × 3 Bidirectional Families × 7 Language Styles × Personal Naming Schemes</span>
+      </div>
+      <button id="rt-badge" class="rt-badge">Verifying...</button>
+    </div>
+    <div class="def-bar">
+      <div id="def-pills" class="pills"></div>
+      <div class="meta-strip">
+        <div class="meta-item"><span class="meta-lbl">L1 Core Hash:</span><span id="meta-l1-hash" class="meta-val l1"></span></div>
+        <div class="meta-item"><span class="meta-lbl">L0 Binary Tree:</span><span id="meta-l0-hash" class="meta-val"></span></div>
+        <div class="meta-item"><span class="meta-lbl">Live Eval:</span><span id="meta-eval" class="meta-val"></span></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="split-grid">
+      <div id="pane-A" class="pane">
+        <div class="pane-head">
+          <span class="pane-title">View A</span>
+          <select class="preset-select" title="Syntax preset"></select>
+          <select class="naming-select" title="Naming scheme"></select>
+          <button class="custom-btn">Tune Axes ▾</button>
+          <span class="check-badge ok"></span>
+        </div>
+        <div class="custom-box"></div>
+        <textarea class="code-editor" spellcheck="false"></textarea>
+        <div class="pane-foot">
+          <button class="sync-btn">Sync → Store</button>
+          <button class="reset-btn">Revert</button>
+          <span class="pane-status idle"></span>
+        </div>
+      </div>
+
+      <div id="pane-B" class="pane">
+        <div class="pane-head">
+          <span class="pane-title">View B</span>
+          <select class="preset-select" title="Syntax preset"></select>
+          <select class="naming-select" title="Naming scheme"></select>
+          <button class="custom-btn">Tune Axes ▾</button>
+          <span class="check-badge ok"></span>
+        </div>
+        <div class="custom-box"></div>
+        <textarea class="code-editor" spellcheck="false"></textarea>
+        <div class="pane-foot">
+          <button class="sync-btn">Sync → Store</button>
+          <button class="reset-btn">Revert</button>
+          <span class="pane-status idle"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="bottom-panel" class="bottom-panel">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="gallery">All 7 Syntaxes (Same Hash)</button>
+        <button class="tab-btn" data-tab="lattice">Lattice Alignment & Config Check</button>
+        <button class="tab-btn" data-tab="store">Core IR, Naming Overrides & History</button>
+        <button class="tab-btn" data-tab="matrix">Round-Trip Proof Matrix (224)</button>
+      </div>
+      <div id="tab-body"></div>
+    </section>
+  </main>
+
+  <script>"use strict";
+(() => {
+  // research/parsing/core_store.ts
+  var PRIM = {
+    if: "#p.if00000001",
+    fix: "#p.fix0000002",
+    add: "#p.add0000003",
+    sub: "#p.sub0000004",
+    mul: "#p.mul0000005",
+    eq: "#p.eq00000006",
+    lt: "#p.lt00000007",
+    succ: "#p.suc0000008",
+    pred: "#p.prd0000009",
+    is_zero: "#p.isz000000a",
+    true: "#p.tru000000b",
+    false: "#p.fls000000c",
+    not: "#p.not000000d",
+    and: "#p.and000000e",
+    or: "#p.or0000000f",
+    nil: "#p.nil0000010",
+    cons: "#p.cns0000011",
+    is_nil: "#p.inl0000012",
+    head: "#p.hd00000013",
+    tail: "#p.tl00000014",
+    pair: "#p.par0000015",
+    fst: "#p.fst0000016",
+    snd: "#p.snd0000017",
+    Nat: "#t.Nat0000018",
+    Bool: "#t.Bol0000019",
+    Str: "#t.Str000001a",
+    Type: "#t.Typ000001b",
+    List: "#t.Lst000001c"
+  };
+  var PRIM_DEFAULT_NAMES = {
+    [PRIM.if]: "cond",
+    [PRIM.fix]: "fix",
+    [PRIM.add]: "nat_add",
+    [PRIM.sub]: "nat_sub",
+    [PRIM.mul]: "nat_mul",
+    [PRIM.eq]: "nat_eq",
+    [PRIM.lt]: "nat_lt",
+    [PRIM.succ]: "succ",
+    [PRIM.pred]: "nat_pred",
+    [PRIM.is_zero]: "is_zero",
+    [PRIM.true]: "true",
+    [PRIM.false]: "false",
+    [PRIM.not]: "not",
+    [PRIM.and]: "and",
+    [PRIM.or]: "or",
+    [PRIM.nil]: "nil",
+    [PRIM.cons]: "cons",
+    [PRIM.is_nil]: "is_nil",
+    [PRIM.head]: "head",
+    [PRIM.tail]: "tail",
+    [PRIM.pair]: "pair",
+    [PRIM.fst]: "fst",
+    [PRIM.snd]: "snd",
+    [PRIM.Nat]: "Nat",
+    [PRIM.Bool]: "Bool",
+    [PRIM.Str]: "Str",
+    [PRIM.Type]: "Type",
+    [PRIM.List]: "List"
+  };
+  var bvar = (index) => ({ tag: "bvar", index });
+  var ref = (hash) => ({ tag: "ref", hash });
+  var natLit = (value) => ({ tag: "lit", kind: "nat", value });
+  var strLit = (value) => ({ tag: "lit", kind: "str", value });
+  var app = (fn, arg) => ({ tag: "app", fn, arg });
+  var apps = (fn, ...args) => args.reduce((acc, a) => app(acc, a), fn);
+  var lam = (body) => ({ tag: "lam", body });
+  var letBind = (value, body) => ({ tag: "let", value, body });
+  var pi = (domain, codomain) => ({ tag: "pi", domain, codomain });
+  var rec = (fields) => ({ tag: "rec", fields });
+  function asIf(node) {
+    if (node.tag === "app" && node.fn.tag === "app" && node.fn.fn.tag === "app" && node.fn.fn.fn.tag === "ref" && node.fn.fn.fn.hash === PRIM.if) {
+      return { cond: node.fn.fn.arg, thenBr: node.fn.arg, elseBr: node.arg };
+    }
+    return null;
+  }
+  function mkIf(cond, thenBr, elseBr) {
+    return apps(ref(PRIM.if), cond, thenBr, elseBr);
+  }
+  function asListLit(node) {
+    const elems = [];
+    let cur = node;
+    while (cur.tag === "app" && cur.fn.tag === "app" && cur.fn.fn.tag === "ref" && cur.fn.fn.hash === PRIM.cons) {
+      elems.push(cur.fn.arg);
+      cur = cur.arg;
+    }
+    if (cur.tag === "ref" && cur.hash === PRIM.nil) return elems;
+    return null;
+  }
+  function mkListLit(elems) {
+    let acc = ref(PRIM.nil);
+    for (let i = elems.length - 1; i >= 0; i--) {
+      acc = apps(ref(PRIM.cons), elems[i], acc);
+    }
+    return acc;
+  }
+  function asBinaryRef(node) {
+    if (node.tag === "app" && node.fn.tag === "app" && node.fn.fn.tag === "ref") {
+      return { hash: node.fn.fn.hash, left: node.fn.arg, right: node.arg };
+    }
+    return null;
+  }
+  function mentionsBvar(node, target) {
+    switch (node.tag) {
+      case "bvar":
+        return node.index === target;
+      case "ref":
+      case "lit":
+        return false;
+      case "app":
+        return mentionsBvar(node.fn, target) || mentionsBvar(node.arg, target);
+      case "lam":
+        return mentionsBvar(node.body, target + 1);
+      case "let":
+        return mentionsBvar(node.value, target) || mentionsBvar(node.body, target + 1);
+      case "pi":
+        return mentionsBvar(node.domain, target) || mentionsBvar(node.codomain, target + 1);
+      case "rec":
+        return node.fields.some(([, v]) => mentionsBvar(v, target));
+    }
+  }
+  function shiftBvars(node, delta, cutoff = 0) {
+    switch (node.tag) {
+      case "bvar":
+        return node.index >= cutoff ? bvar(node.index + delta) : node;
+      case "ref":
+      case "lit":
+        return node;
+      case "app":
+        return app(shiftBvars(node.fn, delta, cutoff), shiftBvars(node.arg, delta, cutoff));
+      case "lam":
+        return lam(shiftBvars(node.body, delta, cutoff + 1));
+      case "let":
+        return letBind(shiftBvars(node.value, delta, cutoff), shiftBvars(node.body, delta, cutoff + 1));
+      case "pi":
+        return pi(shiftBvars(node.domain, delta, cutoff), shiftBvars(node.codomain, delta, cutoff + 1));
+      case "rec":
+        return rec(node.fields.map(([k, v]) => [k, shiftBvars(v, delta, cutoff)]));
+    }
+  }
+  function serializeCore(node) {
+    switch (node.tag) {
+      case "bvar":
+        return `^${node.index}`;
+      case "ref":
+        return node.hash;
+      case "lit":
+        return node.kind === "nat" ? `${node.value}` : JSON.stringify(node.value);
+      case "app":
+        return `(@ ${serializeCore(node.fn)} ${serializeCore(node.arg)})`;
+      case "lam":
+        return `(\\ ${serializeCore(node.body)})`;
+      case "let":
+        return `(let ${serializeCore(node.value)} ${serializeCore(node.body)})`;
+      case "pi":
+        return `(pi ${serializeCore(node.domain)} ${serializeCore(node.codomain)})`;
+      case "rec":
+        return `(rec ${node.fields.map(([k, v]) => `(${JSON.stringify(k)} ${serializeCore(v)})`).join(" ")})`;
+    }
+  }
+  function shortHash(input, prefix = "#c.") {
+    let h1 = 2166136261 >>> 0;
+    let h2 = 16777619 >>> 0;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 ^= ch + (i & 255);
+      h2 = Math.imul(h2, 2246822507) >>> 0;
+    }
+    h1 ^= h1 >>> 16;
+    h2 ^= h2 >>> 13;
+    const hex1 = (h1 >>> 0).toString(16).padStart(8, "0");
+    const hex2 = (h2 >>> 0).toString(16).padStart(8, "0").slice(0, 4);
+    return `${prefix}${hex1}${hex2}`;
+  }
+  function hashDef(body, type) {
+    const s = `def:${serializeCore(body)}:${type ? serializeCore(type) : "_"}`;
+    return shortHash(s, "#d.");
+  }
+  var T_LEAF = { t: "L", h: "#t.000000000000" };
+  var tStem = (c) => ({ t: "S", c, h: shortHash(`S(${c.h})`, "#t.") });
+  var tFork = (l, r) => ({ t: "F", l, r, h: shortHash(`F(${l.h},${r.h})`, "#t.") });
+  var T_K = tStem(T_LEAF);
+  var T_I = tFork(tStem(T_LEAF), tStem(T_LEAF));
+  function coreToBA(node, resolveRef, depth = 0) {
+    switch (node.tag) {
+      case "bvar":
+        return { tag: "var", idx: depth - 1 - node.index };
+      case "ref":
+        return { tag: "tree", tree: resolveRef(node.hash) };
+      case "lit": {
+        if (node.kind === "nat") {
+          let t = T_LEAF;
+          for (let i = 0; i < Math.min(node.value, 64); i++) t = tFork(T_LEAF, t);
+          if (node.value > 64) t = tFork(T_LEAF, { t: "L", h: shortHash(`nat:${node.value}`, "#t.") });
+          return { tag: "tree", tree: t };
+        }
+        return { tag: "tree", tree: { t: "L", h: shortHash(`str:${node.value}`, "#t.") } };
+      }
+      case "app":
+        return { tag: "app", f: coreToBA(node.fn, resolveRef, depth), x: coreToBA(node.arg, resolveRef, depth) };
+      case "lam": {
+        const inner = coreToBA(node.body, resolveRef, depth + 1);
+        return { tag: "tree", tree: abstractLevel(inner, depth) };
+      }
+      case "let": {
+        const bodyLam = abstractLevel(coreToBA(node.body, resolveRef, depth + 1), depth);
+        return { tag: "app", f: { tag: "tree", tree: bodyLam }, x: coreToBA(node.value, resolveRef, depth) };
+      }
+      case "pi": {
+        const dom = coreToBA(node.domain, resolveRef, depth);
+        const cod = abstractLevel(coreToBA(node.codomain, resolveRef, depth + 1), depth);
+        const piTag = { tag: "tree", tree: { t: "L", h: shortHash("Pi", "#t.") } };
+        return { tag: "app", f: { tag: "app", f: piTag, x: dom }, x: { tag: "tree", tree: cod } };
+      }
+      case "rec": {
+        let acc = { tag: "tree", tree: T_LEAF };
+        for (let i = node.fields.length - 1; i >= 0; i--) {
+          const [k, v] = node.fields[i];
+          const kNode = { tag: "tree", tree: { t: "L", h: shortHash(`k:${k}`, "#t.") } };
+          acc = { tag: "app", f: { tag: "app", f: kNode, x: coreToBA(v, resolveRef, depth) }, x: acc };
+        }
+        return acc;
+      }
+    }
+  }
+  function baMentions(e, lvl) {
+    if (e.tag === "tree") return false;
+    if (e.tag === "var") return e.idx === lvl;
+    return baMentions(e.f, lvl) || baMentions(e.x, lvl);
+  }
+  function baToTree(e) {
+    if (e.tag === "tree") return e.tree;
+    if (e.tag === "var") return { t: "L", h: shortHash(`free:${e.idx}`, "#t.") };
+    return tFork(baToTree(e.f), baToTree(e.x));
+  }
+  function abstractLevel(e, lvl) {
+    if (!baMentions(e, lvl)) return tFork(T_K, baToTree(e));
+    if (e.tag === "var" && e.idx === lvl) return T_I;
+    if (e.tag === "app") {
+      if (e.x.tag === "var" && e.x.idx === lvl && !baMentions(e.f, lvl)) return baToTree(e.f);
+      const af = abstractLevel(e.f, lvl);
+      const ax = abstractLevel(e.x, lvl);
+      return tFork(tFork(T_LEAF, af), ax);
+    }
+    return baToTree(e);
+  }
+  function compileToDispTree(node, store2) {
+    const resolveRef = (h) => {
+      const def = store2.defs.get(h);
+      if (def) return { t: "L", h: def.treeHash };
+      return { t: "L", h: shortHash(`prim:${h}`, "#t.") };
+    };
+    return baToTree(coreToBA(node, resolveRef, 0));
+  }
+  function countTreeNodes(t, seen = /* @__PURE__ */ new Set()) {
+    if (seen.has(t.h)) return 0;
+    seen.add(t.h);
+    if (t.t === "L") return 1;
+    if (t.t === "S") return 1 + countTreeNodes(t.c, seen);
+    return 1 + countTreeNodes(t.l, seen) + countTreeNodes(t.r, seen);
+  }
+  function emptyOverlay() {
+    return { binderNames: {}, comments: {}, pipeHints: {} };
+  }
+  function cloneOverlay(o) {
+    return {
+      doc: o.doc,
+      binderNames: { ...o.binderNames },
+      comments: { ...o.comments },
+      pipeHints: { ...o.pipeHints }
+    };
+  }
+  function overlaysEqual(a, b) {
+    return (a.doc ?? "") === (b.doc ?? "") && JSON.stringify(sortedRecord(a.binderNames)) === JSON.stringify(sortedRecord(b.binderNames)) && JSON.stringify(sortedRecord(a.comments)) === JSON.stringify(sortedRecord(b.comments)) && JSON.stringify(sortedRecord(a.pipeHints)) === JSON.stringify(sortedRecord(b.pipeHints));
+  }
+  function sortedRecord(r) {
+    const out = {};
+    for (const k of Object.keys(r).sort()) out[k] = r[k];
+    return out;
+  }
+  function convertIdentifierCase(snake, conv) {
+    if (/^[A-Z]/.test(snake)) return snake;
+    if (conv === "snake") return snake;
+    if (conv === "kebab") return snake.replace(/_/g, "-");
+    if (conv === "camel") {
+      return snake.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+    }
+    const mathMap = {
+      nat_add: "add",
+      nat_sub: "sub",
+      nat_mul: "mul",
+      nat_eq: "eq",
+      nat_lt: "lt",
+      nat_pred: "pred",
+      is_zero: "zeroQ",
+      is_nil: "emptyQ",
+      pipeline_demo: "pipeFlow",
+      poly_id: "id",
+      make_point: "pt",
+      map_double: "map2x",
+      list_map: "map",
+      double: "dbl",
+      inc: "inc"
+    };
+    return mathMap[snake] ?? snake.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+  }
+  function defaultNamingSchemes() {
+    return {
+      snake: { id: "snake", label: "snake_case (Python / Rust / ML)", convention: "snake", overrides: {} },
+      camel: { id: "camel", label: "camelCase (Haskell / JS)", convention: "camel", overrides: {} },
+      kebab: { id: "kebab", label: "kebab-case (Lisp / Factor)", convention: "kebab", overrides: {} },
+      short_math: { id: "short_math", label: "Concise / Math Aliases", convention: "short_math", overrides: {} }
+    };
+  }
+  function buildNameEnv(store2, scheme, allowHyphen = false) {
+    const hashToName = /* @__PURE__ */ new Map();
+    const nameToHash = /* @__PURE__ */ new Map();
+    const defIdToHash = /* @__PURE__ */ new Map();
+    const hashToDefId = /* @__PURE__ */ new Map();
+    const effConv = scheme.convention === "kebab" && !allowHyphen ? "snake" : scheme.convention;
+    const sanitize = (raw) => allowHyphen ? raw : raw.replace(/-/g, "_");
+    for (const [h, baseName] of Object.entries(PRIM_DEFAULT_NAMES)) {
+      const chosen = sanitize(scheme.overrides[h] ?? convertIdentifierCase(baseName, effConv));
+      hashToName.set(h, chosen);
+      nameToHash.set(chosen, h);
+    }
+    for (const [defId, headHash] of store2.heads.entries()) {
+      defIdToHash.set(defId, headHash);
+      hashToDefId.set(headHash, defId);
+      const baseName = store2.defaultNames.get(defId) ?? defId;
+      const chosen = sanitize(
+        scheme.overrides[defId] ?? scheme.overrides[headHash] ?? convertIdentifierCase(baseName, effConv)
+      );
+      hashToName.set(headHash, chosen);
+      nameToHash.set(chosen, headHash);
+    }
+    return { hashToName, nameToHash, defIdToHash, hashToDefId };
+  }
+  function createEmptyStore() {
+    return {
+      defs: /* @__PURE__ */ new Map(),
+      overlays: /* @__PURE__ */ new Map(),
+      heads: /* @__PURE__ */ new Map(),
+      defaultNames: /* @__PURE__ */ new Map(),
+      order: [],
+      history: [],
+      nextCommitId: 1
+    };
+  }
+  function putDef(store2, defId, defaultName, body, type, overlay, syntaxId = "seed", summary) {
+    const prevHash = store2.heads.get(defId) ?? null;
+    const newHash = hashDef(body, type);
+    if (!store2.defaultNames.has(defId)) {
+      store2.defaultNames.set(defId, defaultName);
+      store2.order.push(defId);
+    }
+    if (prevHash === newHash) {
+      const oldOv = store2.overlays.get(newHash) ?? emptyOverlay();
+      if (overlaysEqual(oldOv, overlay)) {
+        return { layer: 0, hash: newHash, prevHash };
+      }
+      store2.overlays.set(newHash, cloneOverlay(overlay));
+      store2.history.unshift({
+        id: store2.nextCommitId++,
+        defId,
+        layer: 2,
+        coreHash: newHash,
+        parentCoreHash: prevHash,
+        summary: summary ?? `Updated presentation (doc/comments/params) on ${defaultName}`,
+        syntaxId,
+        timestamp: Date.now()
+      });
+      return { layer: 2, hash: newHash, prevHash };
+    }
+    const tree = compileToDispTree(body, store2);
+    const stored = {
+      hash: newHash,
+      treeHash: tree.h,
+      treeSize: countTreeNodes(tree),
+      body,
+      type,
+      parentHash: prevHash,
+      createdAt: Date.now()
+    };
+    store2.defs.set(newHash, stored);
+    store2.overlays.set(newHash, cloneOverlay(overlay));
+    store2.heads.set(defId, newHash);
+    store2.history.unshift({
+      id: store2.nextCommitId++,
+      defId,
+      layer: 1,
+      coreHash: newHash,
+      parentCoreHash: prevHash,
+      summary: summary ?? (prevHash ? `Semantic update to ${defaultName}` : `Initial definition of ${defaultName}`),
+      syntaxId,
+      timestamp: Date.now()
+    });
+    return { layer: 1, hash: newHash, prevHash };
+  }
+  var PRIM_ARITY = {
+    [PRIM.if]: 3,
+    [PRIM.fix]: 1,
+    [PRIM.add]: 2,
+    [PRIM.sub]: 2,
+    [PRIM.mul]: 2,
+    [PRIM.eq]: 2,
+    [PRIM.lt]: 2,
+    [PRIM.succ]: 1,
+    [PRIM.pred]: 1,
+    [PRIM.is_zero]: 1,
+    [PRIM.not]: 1,
+    [PRIM.and]: 2,
+    [PRIM.or]: 2,
+    [PRIM.cons]: 2,
+    [PRIM.is_nil]: 1,
+    [PRIM.head]: 1,
+    [PRIM.tail]: 1,
+    [PRIM.pair]: 2,
+    [PRIM.fst]: 1,
+    [PRIM.snd]: 1
+  };
+  function evalCore(node, store2, env = [], budget = { steps: 1e4 }) {
+    if (--budget.steps <= 0) throw new Error("Evaluation step budget exceeded (possible infinite loop)");
+    switch (node.tag) {
+      case "bvar": {
+        const v = env[env.length - 1 - node.index];
+        if (!v) throw new Error(`Unbound de Bruijn index ^${node.index}`);
+        return v;
+      }
+      case "lit":
+        return node.kind === "nat" ? { kind: "nat", value: node.value } : { kind: "str", value: node.value };
+      case "ref": {
+        if (node.hash === PRIM.true) return { kind: "bool", value: true };
+        if (node.hash === PRIM.false) return { kind: "bool", value: false };
+        if (node.hash === PRIM.nil) return { kind: "list", elems: [] };
+        if (node.hash.startsWith("#t.")) return { kind: "str", value: `<${PRIM_DEFAULT_NAMES[node.hash] ?? "Type"}>` };
+        if (PRIM_ARITY[node.hash] !== void 0) {
+          return { kind: "prim", hash: node.hash, arity: PRIM_ARITY[node.hash], args: [] };
+        }
+        const def = store2.defs.get(node.hash);
+        if (!def) throw new Error(`Unknown definition hash ${node.hash}`);
+        return evalCore(def.body, store2, [], budget);
+      }
+      case "lam":
+        return { kind: "clo", body: node.body, env };
+      case "let": {
+        const val = evalCore(node.value, store2, env, budget);
+        return evalCore(node.body, store2, [...env, val], budget);
+      }
+      case "rec":
+        return { kind: "rec", fields: node.fields.map(([k, v]) => [k, evalCore(v, store2, env, budget)]) };
+      case "pi":
+        return { kind: "str", value: "<Type>" };
+      case "app": {
+        const ifParts = asIf(node);
+        if (ifParts) {
+          const c = evalCore(ifParts.cond, store2, env, budget);
+          if (c.kind !== "bool") throw new Error("Condition in `if` must evaluate to Bool");
+          return evalCore(c.value ? ifParts.thenBr : ifParts.elseBr, store2, env, budget);
+        }
+        if (node.fn.tag === "ref" && node.fn.hash === PRIM.fix && node.arg.tag === "lam") {
+          const selfBody = node.arg.body;
+          if (selfBody.tag === "lam") {
+            const selfEnv = [...env];
+            const clo = { kind: "clo", body: selfBody.body, env: selfEnv };
+            selfEnv.push(clo);
+            return clo;
+          }
+        }
+        const fnVal = evalCore(node.fn, store2, env, budget);
+        const argVal = evalCore(node.arg, store2, env, budget);
+        return applyVal(fnVal, argVal, store2, budget);
+      }
+    }
+  }
+  function applyVal(fnVal, argVal, store2, budget) {
+    if (--budget.steps <= 0) throw new Error("Evaluation step budget exceeded");
+    if (fnVal.kind === "clo") {
+      return evalCore(fnVal.body, store2, [...fnVal.env, argVal], budget);
+    }
+    if (fnVal.kind === "prim") {
+      const args = [...fnVal.args, argVal];
+      if (args.length < fnVal.arity) {
+        return { kind: "prim", hash: fnVal.hash, arity: fnVal.arity, args };
+      }
+      return runPrim(fnVal.hash, args, store2, budget);
+    }
+    throw new Error(`Cannot apply non-function value (${fnVal.kind})`);
+  }
+  function asNat(v) {
+    if (v.kind !== "nat") throw new Error(`Expected Nat, got ${v.kind}`);
+    return v.value;
+  }
+  function asBool(v) {
+    if (v.kind !== "bool") throw new Error(`Expected Bool, got ${v.kind}`);
+    return v.value;
+  }
+  function asList(v) {
+    if (v.kind !== "list") throw new Error(`Expected List, got ${v.kind}`);
+    return v.elems;
+  }
+  function runPrim(h, args, store2, budget) {
+    switch (h) {
+      case PRIM.add:
+        return { kind: "nat", value: asNat(args[0]) + asNat(args[1]) };
+      case PRIM.sub:
+        return { kind: "nat", value: Math.max(0, asNat(args[0]) - asNat(args[1])) };
+      case PRIM.mul:
+        return { kind: "nat", value: asNat(args[0]) * asNat(args[1]) };
+      case PRIM.eq:
+        return { kind: "bool", value: formatVal(args[0]) === formatVal(args[1]) };
+      case PRIM.lt:
+        return { kind: "bool", value: asNat(args[0]) < asNat(args[1]) };
+      case PRIM.succ:
+        return { kind: "nat", value: asNat(args[0]) + 1 };
+      case PRIM.pred:
+        return { kind: "nat", value: Math.max(0, asNat(args[0]) - 1) };
+      case PRIM.is_zero:
+        return { kind: "bool", value: asNat(args[0]) === 0 };
+      case PRIM.not:
+        return { kind: "bool", value: !asBool(args[0]) };
+      case PRIM.and:
+        return { kind: "bool", value: asBool(args[0]) && asBool(args[1]) };
+      case PRIM.or:
+        return { kind: "bool", value: asBool(args[0]) || asBool(args[1]) };
+      case PRIM.cons:
+        return { kind: "list", elems: [args[0], ...asList(args[1])] };
+      case PRIM.is_nil:
+        return { kind: "bool", value: asList(args[0]).length === 0 };
+      case PRIM.head: {
+        const xs = asList(args[0]);
+        if (xs.length === 0) throw new Error("head of empty list");
+        return xs[0];
+      }
+      case PRIM.tail:
+        return { kind: "list", elems: asList(args[0]).slice(1) };
+      case PRIM.pair:
+        return { kind: "pair", fst: args[0], snd: args[1] };
+      case PRIM.fst: {
+        if (args[0].kind !== "pair") throw new Error("fst expects pair");
+        return args[0].fst;
+      }
+      case PRIM.snd: {
+        if (args[0].kind !== "pair") throw new Error("snd expects pair");
+        return args[0].snd;
+      }
+      case PRIM.if:
+        return asBool(args[0]) ? args[1] : args[2];
+      case PRIM.fix: {
+        const f = args[0];
+        if (f.kind !== "clo") throw new Error("fix expects closure");
+        const selfEnv = [...f.env];
+        const self = { kind: "clo", body: f.body, env: selfEnv };
+        selfEnv.push(self);
+        return applyVal(f, self, store2, budget);
+      }
+      default:
+        throw new Error(`Unknown prim ${h}`);
+    }
+  }
+  function formatVal(v) {
+    switch (v.kind) {
+      case "nat":
+        return String(v.value);
+      case "bool":
+        return v.value ? "true" : "false";
+      case "str":
+        return JSON.stringify(v.value);
+      case "list":
+        return `[${v.elems.map(formatVal).join(", ")}]`;
+      case "pair":
+        return `(${formatVal(v.fst)}, ${formatVal(v.snd)})`;
+      case "rec":
+        return `{ ${v.fields.map(([k, val]) => `${k}: ${formatVal(val)}`).join(", ")} }`;
+      case "clo":
+        return "<fn>";
+      case "prim":
+        return `<prim ${PRIM_DEFAULT_NAMES[v.hash] ?? v.hash}>`;
+    }
+  }
+  function createDemoStore() {
+    const store2 = createEmptyStore();
+    const incBody = lam(apps(ref(PRIM.add), bvar(0), natLit(1)));
+    const incType = pi(ref(PRIM.Nat), ref(PRIM.Nat));
+    const { hash: incHash } = putDef(store2, "inc", "inc", incBody, incType, {
+      doc: "Increment a natural number by one",
+      binderNames: { "val": "n" },
+      comments: {},
+      pipeHints: {}
+    });
+    const dblBody = lam(apps(ref(PRIM.mul), bvar(0), natLit(2)));
+    const dblType = pi(ref(PRIM.Nat), ref(PRIM.Nat));
+    const { hash: dblHash } = putDef(store2, "double", "double", dblBody, dblType, {
+      doc: "Double a natural number",
+      binderNames: { "val": "n" },
+      comments: {},
+      pipeHints: {}
+    });
+    const addBody = app(
+      ref(PRIM.fix),
+      lam(
+        lam(
+          lam(
+            mkIf(
+              app(ref(PRIM.is_zero), bvar(1)),
+              bvar(0),
+              app(ref(PRIM.succ), apps(bvar(2), app(ref(PRIM.pred), bvar(1)), bvar(0)))
+            )
+          )
+        )
+      )
+    );
+    const addType = pi(ref(PRIM.Nat), pi(ref(PRIM.Nat), ref(PRIM.Nat)));
+    putDef(store2, "add", "add", addBody, addType, {
+      doc: "Recursive Peano addition over Nat",
+      binderNames: { "val.arg": "add", "val.arg.0": "a", "val.arg.0.0": "b" },
+      comments: {},
+      pipeHints: {}
+    });
+    const factBody = app(
+      ref(PRIM.fix),
+      lam(
+        lam(
+          mkIf(
+            apps(ref(PRIM.eq), bvar(0), natLit(0)),
+            natLit(1),
+            letBind(
+              app(bvar(1), apps(ref(PRIM.sub), bvar(0), natLit(1))),
+              apps(ref(PRIM.mul), bvar(1), bvar(0))
+            )
+          )
+        )
+      )
+    );
+    const factType = pi(ref(PRIM.Nat), ref(PRIM.Nat));
+    putDef(store2, "fact", "fact", factBody, factType, {
+      doc: "Factorial using a local let-binding and infix arithmetic",
+      binderNames: { "val.arg": "fact", "val.arg.0": "n", "val.arg.0.0.arg": "prev" },
+      comments: {},
+      pipeHints: {}
+    });
+    const pipeBody = lam(
+      letBind(
+        apps(ref(PRIM.add), bvar(0), natLit(3)),
+        app(ref(incHash), app(ref(dblHash), bvar(0)))
+      )
+    );
+    const pipeType = pi(ref(PRIM.Nat), ref(PRIM.Nat));
+    putDef(store2, "pipeline_demo", "pipeline_demo", pipeBody, pipeType, {
+      doc: "Chain of unary calls (renders as |> pipeline when pipe syntax is enabled!)",
+      binderNames: { "val": "x", "val.0": "base" },
+      comments: {},
+      pipeHints: { "val.0.body": true }
+    });
+    const polyIdBody = lam(lam(bvar(0)));
+    const polyIdType = pi(ref(PRIM.Type), pi(bvar(0), bvar(1)));
+    putDef(store2, "poly_id", "poly_id", polyIdBody, polyIdType, {
+      doc: "Polymorphic identity function with dependent Pi type",
+      binderNames: { "val": "A", "val.0": "x", "ty": "A", "ty.1": "x" },
+      comments: {},
+      pipeHints: {}
+    });
+    const ptBody = lam(
+      lam(
+        letBind(
+          apps(ref(PRIM.add), bvar(1), bvar(0)),
+          rec([
+            ["x", bvar(2)],
+            ["y", bvar(1)],
+            ["sum", bvar(0)]
+          ])
+        )
+      )
+    );
+    const ptType = pi(ref(PRIM.Nat), pi(ref(PRIM.Nat), ref(PRIM.Type)));
+    putDef(store2, "make_point", "make_point", ptBody, ptType, {
+      doc: "Constructs a labeled 2D point record with precomputed sum",
+      binderNames: { "val": "x", "val.0": "y", "val.0.0": "total" },
+      comments: {},
+      pipeHints: {}
+    });
+    const mapBody = app(
+      ref(PRIM.fix),
+      lam(
+        lam(
+          mkIf(
+            app(ref(PRIM.is_nil), bvar(0)),
+            ref(PRIM.nil),
+            apps(
+              ref(PRIM.cons),
+              app(ref(dblHash), app(ref(PRIM.head), bvar(0))),
+              app(bvar(1), app(ref(PRIM.tail), bvar(0)))
+            )
+          )
+        )
+      )
+    );
+    const mapType = pi(app(ref(PRIM.List), ref(PRIM.Nat)), app(ref(PRIM.List), ref(PRIM.Nat)));
+    putDef(store2, "map_double", "map_double", mapBody, mapType, {
+      doc: "Recursively doubles every element of a Nat list",
+      binderNames: { "val.arg": "map_double", "val.arg.0": "xs" },
+      comments: {},
+      pipeHints: {}
+    });
+    const samples2 = [
+      { defId: "inc", label: "inc(41)", args: [natLit(41)] },
+      { defId: "double", label: "double(21)", args: [natLit(21)] },
+      { defId: "add", label: "add(4, 5)", args: [natLit(4), natLit(5)] },
+      { defId: "fact", label: "fact(5)", args: [natLit(5)] },
+      { defId: "pipeline_demo", label: "pipeline_demo(4)", args: [natLit(4)] },
+      { defId: "poly_id", label: "poly_id(Nat, 99)", args: [ref(PRIM.Nat), natLit(99)] },
+      { defId: "make_point", label: "make_point(3, 4)", args: [natLit(3), natLit(4)] },
+      { defId: "map_double", label: "map_double([1, 2, 3, 4])", args: [mkListLit([natLit(1), natLit(2), natLit(3), natLit(4)])] }
+    ];
+    return { store: store2, samples: samples2 };
+  }
+
+  // research/parsing/syntax_config.ts
+  var DEFAULT_INFIX_OPS = [
+    { symbol: "==", hash: PRIM.eq, prec: 3, assoc: "left" },
+    { symbol: "<", hash: PRIM.lt, prec: 3, assoc: "left" },
+    { symbol: "+", hash: PRIM.add, prec: 5, assoc: "left" },
+    { symbol: "-", hash: PRIM.sub, prec: 5, assoc: "left" },
+    { symbol: "*", hash: PRIM.mul, prec: 6, assoc: "left" }
+  ];
+  var DEFAULT_PRATT = {
+    callStyle: "juxt",
+    blockStyle: "expr",
+    ifStyle: "if_then_else",
+    lambdaStyle: "backslash_arrow",
+    defStyle: "haskell_sig",
+    recordStyle: "brace_eq",
+    pipeOp: null,
+    autoPipeMinDepth: 0,
+    useInfixOps: true,
+    infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+  };
+  var DEFAULT_SEXP = {
+    openParen: "(",
+    closeParen: ")",
+    defKw: "define",
+    lamKw: "lambda",
+    letKw: "let",
+    ifKw: "if",
+    piKw: "pi",
+    arrowKw: "->",
+    recKw: "record",
+    listKw: "list",
+    useOperatorAliases: true
+  };
+  var DEFAULT_POSTFIX = {
+    defOpen: ":",
+    defClose: ";",
+    quoteOpen: "[",
+    quoteClose: "]",
+    ifWord: "if",
+    letArrow: "->",
+    useOperatorAliases: true
+  };
+  function createSyntaxPresets() {
+    return {
+      haskell: {
+        id: "haskell",
+        label: "Haskell",
+        tagline: "Pratt \xB7 juxt calls \xB7 top :: sig \xB7 \\x -> \xB7 camelCase",
+        family: "pratt",
+        lineComment: "--",
+        allowHyphenIdent: false,
+        defaultNamingId: "camel",
+        pratt: {
+          ...DEFAULT_PRATT,
+          callStyle: "juxt",
+          blockStyle: "expr",
+          ifStyle: "if_then_else",
+          lambdaStyle: "backslash_arrow",
+          defStyle: "haskell_sig",
+          recordStyle: "brace_eq",
+          pipeOp: null,
+          autoPipeMinDepth: 0,
+          useInfixOps: true,
+          infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+        },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      ml: {
+        id: "ml",
+        label: "ML (OCaml)",
+        tagline: "Pratt \xB7 juxt calls \xB7 let/fun \xB7 |> pipes \xB7 snake_case",
+        family: "pratt",
+        lineComment: "--",
+        allowHyphenIdent: false,
+        defaultNamingId: "snake",
+        pratt: {
+          ...DEFAULT_PRATT,
+          callStyle: "juxt",
+          blockStyle: "expr",
+          ifStyle: "if_then_else",
+          lambdaStyle: "fun_arrow",
+          defStyle: "ml_let",
+          recordStyle: "brace_eq",
+          pipeOp: "|>",
+          autoPipeMinDepth: 2,
+          useInfixOps: true,
+          infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+        },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      python: {
+        id: "python",
+        label: "Python",
+        tagline: "Pratt \xB7 f(x) calls \xB7 indent blocks \xB7 def/return \xB7 snake_case",
+        family: "pratt",
+        lineComment: "#",
+        allowHyphenIdent: false,
+        defaultNamingId: "snake",
+        pratt: {
+          ...DEFAULT_PRATT,
+          callStyle: "paren_comma",
+          blockStyle: "indent",
+          ifStyle: "py_if",
+          lambdaStyle: "py_lambda",
+          defStyle: "python_def",
+          recordStyle: "brace_colon",
+          pipeOp: null,
+          autoPipeMinDepth: 0,
+          useInfixOps: true,
+          infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+        },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      rust: {
+        id: "rust",
+        label: "Rust",
+        tagline: "Pratt \xB7 f(x) calls \xB7 { } blocks \xB7 fn/|x| \xB7 snake_case",
+        family: "pratt",
+        lineComment: "//",
+        allowHyphenIdent: false,
+        defaultNamingId: "snake",
+        pratt: {
+          ...DEFAULT_PRATT,
+          callStyle: "paren_comma",
+          blockStyle: "braces",
+          ifStyle: "if_brace_else",
+          lambdaStyle: "pipe_bar",
+          defStyle: "rust_fn",
+          recordStyle: "brace_colon",
+          pipeOp: null,
+          autoPipeMinDepth: 0,
+          useInfixOps: true,
+          infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+        },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      disp: {
+        id: "disp",
+        label: "Disp",
+        tagline: "Pratt \xB7 f(x) calls \xB7 {x} => \xB7 :: :=> \xB7 snake_case",
+        family: "pratt",
+        lineComment: "//",
+        allowHyphenIdent: false,
+        defaultNamingId: "snake",
+        pratt: {
+          ...DEFAULT_PRATT,
+          callStyle: "paren_comma",
+          blockStyle: "braces",
+          ifStyle: "if_brace_else",
+          lambdaStyle: "disp_brace",
+          defStyle: "disp_colon",
+          recordStyle: "disp_walrus",
+          pipeOp: null,
+          autoPipeMinDepth: 0,
+          useInfixOps: true,
+          infixOps: DEFAULT_INFIX_OPS.map((o) => ({ ...o }))
+        },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      lisp: {
+        id: "lisp",
+        label: "Lisp (Scheme)",
+        tagline: "S-expr \xB7 uniform prefix (f a b) \xB7 kebab-case",
+        family: "sexp",
+        lineComment: ";",
+        allowHyphenIdent: true,
+        defaultNamingId: "kebab",
+        pratt: { ...DEFAULT_PRATT },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      },
+      postfix: {
+        id: "postfix",
+        label: "Postfix (Factor / Joy)",
+        tagline: "Postfix RPN \xB7 stack order a b + \xB7 [ ] quotes \xB7 kebab-case",
+        family: "postfix",
+        lineComment: "\\",
+        allowHyphenIdent: true,
+        defaultNamingId: "kebab",
+        pratt: { ...DEFAULT_PRATT },
+        sexp: { ...DEFAULT_SEXP },
+        postfix: { ...DEFAULT_POSTFIX }
+      }
+    };
+  }
+  function cloneConfig(c) {
+    return {
+      ...c,
+      pratt: { ...c.pratt, infixOps: c.pratt.infixOps.map((o) => ({ ...o })) },
+      sexp: { ...c.sexp },
+      postfix: { ...c.postfix }
+    };
+  }
+  function checkSyntaxConfig(cfg) {
+    const issues = [];
+    if (cfg.family === "pratt") {
+      const p = cfg.pratt;
+      if (cfg.allowHyphenIdent && p.useInfixOps && p.infixOps.some((o) => o.symbol === "-")) {
+        issues.push({
+          severity: "error",
+          code: "HYPHEN_MINUS_COLLISION",
+          message: "Hyphenated identifiers (kebab-case) collide with infix `-` unless spaces are strictly enforced or infix `-` is disabled."
+        });
+      }
+      const seenSyms = /* @__PURE__ */ new Set();
+      for (const op of p.infixOps) {
+        if (seenSyms.has(op.symbol)) {
+          issues.push({
+            severity: "error",
+            code: "DUP_INFIX_OP",
+            message: `Duplicate infix operator symbol '${op.symbol}'.`
+          });
+        }
+        seenSyms.add(op.symbol);
+      }
+      if (p.pipeOp && seenSyms.has(p.pipeOp)) {
+        issues.push({
+          severity: "error",
+          code: "PIPE_OP_COLLISION",
+          message: `Pipe operator '${p.pipeOp}' collides with an infix operator.`
+        });
+      }
+      if (p.blockStyle === "indent" && p.ifStyle === "if_brace_else") {
+        issues.push({
+          severity: "warning",
+          code: "MIXED_INDENT_BRACES",
+          message: "Using brace `if c { ... }` inside indentation-delimited blocks mixes two grouping disciplines."
+        });
+      }
+      if (p.blockStyle === "expr" && p.defStyle === "python_def") {
+        issues.push({
+          severity: "error",
+          code: "PY_DEF_NEEDS_INDENT",
+          message: '`def f(x):` requires `blockStyle = "indent"` for body framing.'
+        });
+      }
+      if (p.blockStyle === "indent" && p.defStyle === "rust_fn") {
+        issues.push({
+          severity: "warning",
+          code: "RUST_FN_PREFERS_BRACES",
+          message: '`fn f(x) { ... }` normally pairs with `blockStyle = "braces"`.'
+        });
+      }
+      if (p.lambdaStyle === "disp_brace" && p.recordStyle === "brace_eq" && p.blockStyle === "braces") {
+        issues.push({
+          severity: "warning",
+          code: "BRACE_OVERLOAD",
+          message: "`{` is overloaded across lambdas, records, and blocks (requires lookahead disambiguation)."
+        });
+      }
+      if (p.autoPipeMinDepth > 0 && !p.pipeOp) {
+        issues.push({
+          severity: "warning",
+          code: "AUTO_PIPE_WITHOUT_OP",
+          message: "autoPipeMinDepth > 0 has no effect when pipeOp is disabled."
+        });
+      }
+    } else if (cfg.family === "sexp") {
+      const s = cfg.sexp;
+      const kws = [s.defKw, s.lamKw, s.letKw, s.ifKw, s.piKw, s.arrowKw, s.recKw, s.listKw];
+      const seen = /* @__PURE__ */ new Set();
+      for (const k of kws) {
+        if (seen.has(k)) {
+          issues.push({
+            severity: "error",
+            code: "DUP_SEXP_KW",
+            message: `Duplicate S-expr special-form head '${k}'.`
+          });
+        }
+        seen.add(k);
+      }
+    } else if (cfg.family === "postfix") {
+      const pf = cfg.postfix;
+      if (pf.defOpen === pf.defClose || pf.quoteOpen === pf.quoteClose) {
+        issues.push({
+          severity: "error",
+          code: "BAD_POSTFIX_DELIMS",
+          message: "Postfix opening and closing delimiters must be distinct."
+        });
+      }
+      if (cfg.lineComment === pf.defOpen || cfg.lineComment === pf.defClose) {
+        issues.push({
+          severity: "error",
+          code: "COMMENT_DELIM_COLLISION",
+          message: `Line comment '${cfg.lineComment}' collides with postfix definition delimiters.`
+        });
+      }
+    }
+    return {
+      ok: !issues.some((i) => i.severity === "error"),
+      issues
+    };
+  }
+  function compareViews(a, aNamingLabel, b, bNamingLabel) {
+    const rows = [
+      { layer: "L0", axis: "Disp Binary Tree", aVal: "Identical Merkle hash", bVal: "Identical Merkle hash", shared: true },
+      { layer: "L1", axis: "Core IR (Nameless)", aVal: "Identical Core hash", bVal: "Identical Core hash", shared: true },
+      { layer: "L2", axis: "Presentation (doc / binders)", aVal: "Shared overlay", bVal: "Shared overlay", shared: true },
+      { layer: "L3", axis: "Naming Scheme", aVal: aNamingLabel, bVal: bNamingLabel, shared: aNamingLabel === bNamingLabel },
+      { layer: "L4", axis: "Grammar Family", aVal: a.family, bVal: b.family, shared: a.family === b.family }
+    ];
+    if (a.family === "pratt" && b.family === "pratt") {
+      rows.push(
+        { layer: "L4", axis: "Call Application", aVal: a.pratt.callStyle, bVal: b.pratt.callStyle, shared: a.pratt.callStyle === b.pratt.callStyle },
+        { layer: "L4", axis: "Block Discipline", aVal: a.pratt.blockStyle, bVal: b.pratt.blockStyle, shared: a.pratt.blockStyle === b.pratt.blockStyle },
+        { layer: "L4", axis: "If / Branching", aVal: a.pratt.ifStyle, bVal: b.pratt.ifStyle, shared: a.pratt.ifStyle === b.pratt.ifStyle },
+        { layer: "L4", axis: "Lambda Syntax", aVal: a.pratt.lambdaStyle, bVal: b.pratt.lambdaStyle, shared: a.pratt.lambdaStyle === b.pratt.lambdaStyle },
+        { layer: "L4", axis: "Infix Operators", aVal: a.pratt.useInfixOps ? "enabled" : "prefix only", bVal: b.pratt.useInfixOps ? "enabled" : "prefix only", shared: a.pratt.useInfixOps === b.pratt.useInfixOps },
+        { layer: "L4", axis: "Pipe Operator", aVal: a.pratt.pipeOp ?? "none", bVal: b.pratt.pipeOp ?? "none", shared: a.pratt.pipeOp === b.pratt.pipeOp }
+      );
+    } else {
+      rows.push(
+        { layer: "L4", axis: "Linearization Order", aVal: a.family === "postfix" ? "RPN (postfix)" : "Prefix", bVal: b.family === "postfix" ? "RPN (postfix)" : "Prefix", shared: a.family === "postfix" === (b.family === "postfix") },
+        { layer: "L4", axis: "Precedence Table", aVal: a.family === "pratt" ? "Pratt prec" : "None needed", bVal: b.family === "pratt" ? "Pratt prec" : "None needed", shared: a.family === "pratt" === (b.family === "pratt") }
+      );
+    }
+    const sharedAxes = rows.filter((r) => r.shared).length;
+    const highestSharedLevel = a.family === b.family ? 4 : aNamingLabel === bNamingLabel ? 3 : 2;
+    const summary = a.family === b.family ? `Same ${a.family} family \u2014 aligned through L4 (${sharedAxes}/${rows.length} axes shared)` : `Different grammar families (${a.family} vs ${b.family}) \u2014 aligned at L0\u2013L${highestSharedLevel} (${sharedAxes}/${rows.length} axes shared)`;
+    return { highestSharedLevel, sharedAxes, totalAxes: rows.length, summary, rows };
+  }
+
+  // research/parsing/engine_sexp.ts
+  var SEXP_OP_ALIAS = {
+    [PRIM.add]: "+",
+    [PRIM.sub]: "-",
+    [PRIM.mul]: "*",
+    [PRIM.eq]: "=",
+    [PRIM.lt]: "<"
+  };
+  var SEXP_ALIAS_TO_HASH = {
+    "+": PRIM.add,
+    "-": PRIM.sub,
+    "*": PRIM.mul,
+    "=": PRIM.eq,
+    "==": PRIM.eq,
+    "<": PRIM.lt
+  };
+  function prettySexp(defName, body, type, overlay, env, cfg) {
+    const s = cfg.sexp;
+    const O = s.openParen;
+    const C = s.closeParen;
+    const lines = [];
+    if (overlay.doc) lines.push(`${cfg.lineComment} ${overlay.doc}`);
+    let innerBody = body;
+    let baseStack = [];
+    let basePath = "val";
+    if (body.tag === "app" && body.fn.tag === "ref" && body.fn.hash === PRIM.fix && body.arg.tag === "lam") {
+      innerBody = body.arg.body;
+      baseStack = [defName];
+      basePath = "val.arg.0";
+    }
+    const params = [];
+    let curBody = innerBody;
+    let curBodyPath = basePath;
+    let curType = type;
+    let curTypePath = "ty";
+    let typeStack = [];
+    while (curBody.tag === "lam") {
+      const pName = overlay.binderNames[curBodyPath] ?? overlay.binderNames[curTypePath] ?? `x${params.length}`;
+      if (curType && curType.tag === "pi") {
+        params.push({ name: pName, ty: curType.domain, tyPath: curTypePath });
+        typeStack.push(pName);
+        curType = curType.codomain;
+        curTypePath = `${curTypePath}.1`;
+      } else {
+        params.push({ name: pName });
+      }
+      baseStack.push(pName);
+      curBody = curBody.body;
+      curBodyPath = `${curBodyPath}.0`;
+    }
+    const fmtRef = (h) => {
+      if (s.useOperatorAliases && SEXP_OP_ALIAS[h]) return SEXP_OP_ALIAS[h];
+      return env.hashToName.get(h) ?? h;
+    };
+    const fmtExpr = (node, stack, path, indent) => {
+      const pad = " ".repeat(indent);
+      const listElems = asListLit(node);
+      if (listElems !== null) {
+        if (listElems.length === 0) return `${O}${s.listKw}${C}`;
+        return `${O}${s.listKw} ${listElems.map((e, i) => fmtExpr(e, stack, `${path}.l${i}`, indent)).join(" ")}${C}`;
+      }
+      const ifp = asIf(node);
+      if (ifp) {
+        const cStr = fmtExpr(ifp.cond, stack, `${path}.c`, indent + 2);
+        const tStr = fmtExpr(ifp.thenBr, stack, `${path}.t`, indent + 2);
+        const eStr = fmtExpr(ifp.elseBr, stack, `${path}.arg`, indent + 2);
+        if (cStr.length + tStr.length + eStr.length < 44 && !tStr.includes("\n") && !eStr.includes("\n")) {
+          return `${O}${s.ifKw} ${cStr} ${tStr} ${eStr}${C}`;
+        }
+        return `${O}${s.ifKw} ${cStr}
+${pad}  ${tStr}
+${pad}  ${eStr}${C}`;
+      }
+      switch (node.tag) {
+        case "bvar":
+          return stack[stack.length - 1 - node.index] ?? `^${node.index}`;
+        case "ref":
+          return fmtRef(node.hash);
+        case "lit":
+          return node.kind === "nat" ? String(node.value) : JSON.stringify(node.value);
+        case "lam": {
+          const lParams = [];
+          let cur = node;
+          let p = path;
+          const nextStack = [...stack];
+          while (cur.tag === "lam") {
+            const nm = overlay.binderNames[p] ?? `v${nextStack.length}`;
+            lParams.push(nm);
+            nextStack.push(nm);
+            cur = cur.body;
+            p = `${p}.0`;
+          }
+          return `${O}${s.lamKw} ${O}${lParams.join(" ")}${C} ${fmtExpr(cur, nextStack, p, indent + 2)}${C}`;
+        }
+        case "let": {
+          const bindings = [];
+          let cur = node;
+          let p = path;
+          const nextStack = [...stack];
+          while (cur.tag === "let") {
+            const nm = overlay.binderNames[p] ?? `v${nextStack.length}`;
+            bindings.push([nm, fmtExpr(cur.value, nextStack, `${p}.v`, indent + 4)]);
+            nextStack.push(nm);
+            cur = cur.body;
+            p = `${p}.0`;
+          }
+          const bStr = bindings.map(([n, v]) => `${O}${n} ${v}${C}`).join(" ");
+          const bodyStr = fmtExpr(cur, nextStack, p, indent + 2);
+          if (bStr.length + bodyStr.length < 48 && !bodyStr.includes("\n")) {
+            return `${O}${s.letKw} ${O}${bStr}${C} ${bodyStr}${C}`;
+          }
+          return `${O}${s.letKw} ${O}${bStr}${C}
+${pad}  ${bodyStr}${C}`;
+        }
+        case "pi": {
+          if (mentionsBvar(node.codomain, 0)) {
+            const nm = overlay.binderNames[path] ?? `T${stack.length}`;
+            const dom = fmtExpr(node.domain, stack, `${path}.0`, indent);
+            const cod = fmtExpr(node.codomain, [...stack, nm], `${path}.1`, indent);
+            return `${O}${s.piKw} ${O}${nm} ${dom}${C} ${cod}${C}`;
+          }
+          const parts = [];
+          let cur = node;
+          let p = path;
+          while (cur.tag === "pi" && !mentionsBvar(cur.codomain, 0)) {
+            parts.push(fmtExpr(cur.domain, stack, `${p}.0`, indent));
+            cur = shiftBvars(cur.codomain, -1, 0);
+            p = `${p}.1`;
+          }
+          parts.push(fmtExpr(cur, stack, p, indent));
+          return `${O}${s.arrowKw} ${parts.join(" ")}${C}`;
+        }
+        case "rec": {
+          const fs = node.fields.map(([k, v]) => `${O}${k} ${fmtExpr(v, stack, `${path}.f.${k}`, indent + 2)}${C}`).join(" ");
+          return `${O}${s.recKw} ${fs}${C}`;
+        }
+        case "app": {
+          const bin = asBinaryRef(node);
+          if (bin && s.useOperatorAliases && SEXP_OP_ALIAS[bin.hash]) {
+            return `${O}${SEXP_OP_ALIAS[bin.hash]} ${fmtExpr(bin.left, stack, `${path}.0`, indent)} ${fmtExpr(bin.right, stack, `${path}.1`, indent)}${C}`;
+          }
+          const args = [];
+          let head = node;
+          while (head.tag === "app") {
+            args.unshift(head.arg);
+            head = head.fn;
+          }
+          const headStr = fmtExpr(head, stack, `${path}.h`, indent);
+          const argStrs = args.map((a, i) => fmtExpr(a, stack, `${path}.a${i}`, indent + 2));
+          return `${O}${headStr} ${argStrs.join(" ")}${C}`;
+        }
+      }
+    };
+    if (params.length > 0 && params.every((p) => p.ty !== void 0) && curType !== null) {
+      const sigStack = [];
+      const paramStrs = params.map((p) => {
+        const tStr = fmtExpr(p.ty, sigStack, `${p.tyPath}.0`, 2);
+        sigStack.push(p.name);
+        return `${O}${p.name} ${tStr}${C}`;
+      });
+      const retStr = fmtExpr(curType, sigStack, curTypePath, 2);
+      const bodyStr = fmtExpr(curBody, baseStack, curBodyPath, 2);
+      lines.push(`${O}${s.defKw} ${O}${defName} ${paramStrs.join(" ")}${C} : ${retStr}`);
+      lines.push(`  ${bodyStr}${C}`);
+    } else if (type !== null) {
+      const tStr = fmtExpr(type, [], "ty", 2);
+      const bStr = fmtExpr(innerBody, baseStack, basePath, 2);
+      lines.push(`${O}${s.defKw} ${defName} : ${tStr}`);
+      lines.push(`  ${bStr}${C}`);
+    } else {
+      const bStr = fmtExpr(innerBody, baseStack, basePath, 2);
+      lines.push(`${O}${s.defKw} ${defName} ${bStr}${C}`);
+    }
+    return lines.join("\n");
+  }
+  function lexSexp(src, cfg) {
+    const O = cfg.sexp.openParen;
+    const C = cfg.sexp.closeParen;
+    const comment = cfg.lineComment;
+    const docLines = [];
+    let i = 0;
+    let seenToken = false;
+    const skipWs = () => {
+      while (i < src.length) {
+        if (/\s/.test(src[i])) {
+          i++;
+          continue;
+        }
+        if (src.startsWith(comment, i)) {
+          i += comment.length;
+          const start = i;
+          while (i < src.length && src[i] !== "\n") i++;
+          if (!seenToken) docLines.push(src.slice(start, i).trim());
+          continue;
+        }
+        break;
+      }
+    };
+    const readForm = () => {
+      skipWs();
+      if (i >= src.length) throw new Error("Unexpected end of S-expression input");
+      seenToken = true;
+      if (src[i] === O) {
+        i++;
+        const items = [];
+        while (true) {
+          skipWs();
+          if (i >= src.length) throw new Error(`Unclosed '${O}'`);
+          if (src[i] === C) {
+            i++;
+            break;
+          }
+          items.push(readForm());
+        }
+        return { tag: "list", items };
+      }
+      if (src[i] === C) throw new Error(`Unexpected '${C}'`);
+      if (src[i] === '"') {
+        i++;
+        let out = "";
+        while (i < src.length && src[i] !== '"') {
+          if (src[i] === "\\" && i + 1 < src.length) {
+            const n = src[++i];
+            out += n === "n" ? "\n" : n === "t" ? "	" : n;
+            i++;
+          } else {
+            out += src[i++];
+          }
+        }
+        if (src[i] !== '"') throw new Error("Unterminated string literal");
+        i++;
+        return { tag: "str", value: out };
+      }
+      const start = i;
+      while (i < src.length && !/\s/.test(src[i]) && src[i] !== O && src[i] !== C && !src.startsWith(comment, i)) {
+        i++;
+      }
+      return { tag: "atom", text: src.slice(start, i) };
+    };
+    const forms = [];
+    while (true) {
+      skipWs();
+      if (i >= src.length) break;
+      forms.push(readForm());
+    }
+    return { doc: docLines.length > 0 ? docLines.join("\n") : void 0, forms };
+  }
+  function parseSexp(src, env, cfg) {
+    const s = cfg.sexp;
+    const { doc, forms } = lexSexp(src, cfg);
+    if (forms.length !== 1 || forms[0].tag !== "list") {
+      throw new Error(`Expected a single top-level (${s.defKw} ...) form`);
+    }
+    const top = forms[0].items;
+    if (top.length < 3 || top[0].tag !== "atom" || top[0].text !== s.defKw) {
+      throw new Error(`Expected top-level form starting with '${s.defKw}'`);
+    }
+    const overlay = emptyOverlay();
+    if (doc) overlay.doc = doc;
+    const resolveAtom = (name, stack) => {
+      for (let idx = stack.length - 1; idx >= 0; idx--) {
+        if (stack[idx] === name) return bvar(stack.length - 1 - idx);
+      }
+      if (/^\d+$/.test(name)) return natLit(Number(name));
+      if (s.useOperatorAliases && SEXP_ALIAS_TO_HASH[name]) return ref(SEXP_ALIAS_TO_HASH[name]);
+      const h = env.nameToHash.get(name);
+      if (h) return ref(h);
+      throw new Error(`Unknown identifier '${name}' in S-expr`);
+    };
+    const parseExpr = (form, stack, path) => {
+      if (form.tag === "str") return strLit(form.value);
+      if (form.tag === "atom") return resolveAtom(form.text, stack);
+      const items = form.items;
+      if (items.length === 0) throw new Error("Empty () expression");
+      const head = items[0];
+      if (head.tag === "atom") {
+        if (head.text === s.ifKw) {
+          if (items.length !== 4) throw new Error(`(${s.ifKw} cond then else) expects 3 arguments`);
+          return mkIf(
+            parseExpr(items[1], stack, `${path}.c`),
+            parseExpr(items[2], stack, `${path}.t`),
+            parseExpr(items[3], stack, `${path}.arg`)
+          );
+        }
+        if (head.text === s.lamKw) {
+          if (items.length !== 3 || items[1].tag !== "list") {
+            throw new Error(`(${s.lamKw} (params...) body) expects parameter list and body`);
+          }
+          const pNames = items[1].items.map((it) => {
+            if (it.tag !== "atom") throw new Error("Lambda param must be an identifier");
+            return it.text;
+          });
+          let p = path;
+          for (const pn of pNames) {
+            overlay.binderNames[p] = pn;
+            p = `${p}.0`;
+          }
+          let res = parseExpr(items[2], [...stack, ...pNames], p);
+          for (let i = pNames.length - 1; i >= 0; i--) res = lam(res);
+          return res;
+        }
+        if (head.text === s.letKw) {
+          if (items.length !== 3 || items[1].tag !== "list") {
+            throw new Error(`(${s.letKw} ((x v) ...) body) expects bindings list and body`);
+          }
+          const pairs = items[1].items.map((b) => {
+            if (b.tag !== "list" || b.items.length !== 2 || b.items[0].tag !== "atom") {
+              throw new Error(`Each ${s.letKw} binding must be (name expr)`);
+            }
+            return [b.items[0].text, b.items[1]];
+          });
+          const nextStack = [...stack];
+          const vals = [];
+          let p = path;
+          for (const [nm, exprForm] of pairs) {
+            overlay.binderNames[p] = nm;
+            vals.push(parseExpr(exprForm, nextStack, `${p}.v`));
+            nextStack.push(nm);
+            p = `${p}.0`;
+          }
+          let body = parseExpr(items[2], nextStack, p);
+          for (let i = vals.length - 1; i >= 0; i--) body = letBind(vals[i], body);
+          return body;
+        }
+        if (head.text === s.piKw) {
+          if (items.length !== 3 || items[1].tag !== "list" || items[1].items.length !== 2 || items[1].items[0].tag !== "atom") {
+            throw new Error(`(${s.piKw} (x A) B) expects (name Type) and codomain`);
+          }
+          const nm = items[1].items[0].text;
+          overlay.binderNames[path] = nm;
+          const dom = parseExpr(items[1].items[1], stack, `${path}.0`);
+          const cod = parseExpr(items[2], [...stack, nm], `${path}.1`);
+          return pi(dom, cod);
+        }
+        if (head.text === s.arrowKw) {
+          if (items.length < 3) throw new Error(`(${s.arrowKw} A B ...) expects at least 2 types`);
+          const ts = items.slice(1).map((it, idx) => parseExpr(it, stack, `${path}.${idx}`));
+          let acc2 = ts[ts.length - 1];
+          for (let i = ts.length - 2; i >= 0; i--) {
+            acc2 = pi(ts[i], shiftBvars(acc2, 1, 0));
+          }
+          return acc2;
+        }
+        if (head.text === s.listKw) {
+          return mkListLit(items.slice(1).map((it, idx) => parseExpr(it, stack, `${path}.l${idx}`)));
+        }
+        if (head.text === s.recKw) {
+          const fields = items.slice(1).map((f) => {
+            if (f.tag !== "list" || f.items.length !== 2 || f.items[0].tag !== "atom") {
+              throw new Error(`Each ${s.recKw} field must be (name expr)`);
+            }
+            const k = f.items[0].text;
+            return [k, parseExpr(f.items[1], stack, `${path}.f.${k}`)];
+          });
+          return rec(fields);
+        }
+      }
+      let acc = parseExpr(items[0], stack, `${path}.h`);
+      for (let idx = 1; idx < items.length; idx++) {
+        acc = app(acc, parseExpr(items[idx], stack, `${path}.a${idx - 1}`));
+      }
+      return acc;
+    };
+    if (top[1].tag === "list") {
+      const header = top[1].items;
+      if (header.length === 0 || header[0].tag !== "atom") {
+        throw new Error("Function header must start with definition name");
+      }
+      const defName2 = header[0].text;
+      const params = header.slice(1).map((it) => {
+        if (it.tag === "atom") return { name: it.text };
+        if (it.tag === "list" && it.items.length === 2 && it.items[0].tag === "atom") {
+          return { name: it.items[0].text, tyForm: it.items[1] };
+        }
+        throw new Error("Parameter must be `x` or `(x Type)`");
+      });
+      let retForm = null;
+      let bodyForm2;
+      if (top.length === 5 && top[2].tag === "atom" && top[2].text === ":") {
+        retForm = top[3];
+        bodyForm2 = top[4];
+      } else if (top.length === 3) {
+        bodyForm2 = top[2];
+      } else {
+        throw new Error(`Invalid (${s.defKw} (name ...) ...) shape`);
+      }
+      let type2 = null;
+      if (retForm && params.every((p) => p.tyForm)) {
+        const tyStack = [];
+        const doms = [];
+        let tp = "ty";
+        for (const p of params) {
+          overlay.binderNames[tp] = p.name;
+          doms.push(parseExpr(p.tyForm, tyStack, `${tp}.0`));
+          tyStack.push(p.name);
+          tp = `${tp}.1`;
+        }
+        let acc = parseExpr(retForm, tyStack, tp);
+        for (let i = doms.length - 1; i >= 0; i--) acc = pi(doms[i], acc);
+        type2 = acc;
+      }
+      const pNames = params.map((p) => p.name);
+      let bodyPath = "val";
+      for (const pn of pNames) {
+        overlay.binderNames[bodyPath] = pn;
+        bodyPath = `${bodyPath}.0`;
+      }
+      const rawInner = parseExpr(bodyForm2, [defName2, ...pNames], bodyPath);
+      let wrapped = rawInner;
+      for (let i = pNames.length - 1; i >= 0; i--) wrapped = lam(wrapped);
+      let finalBody2;
+      if (mentionsBvar(wrapped, 0)) {
+        const remapped = {};
+        for (const [k, v] of Object.entries(overlay.binderNames)) {
+          if (k === "val") remapped["val.arg.0"] = v;
+          else if (k.startsWith("val.")) remapped[`val.arg.0.${k.slice(4)}`] = v;
+          else remapped[k] = v;
+        }
+        remapped["val.arg"] = defName2;
+        overlay.binderNames = remapped;
+        finalBody2 = app(ref(PRIM.fix), lam(wrapped));
+      } else {
+        finalBody2 = shiftBvars(wrapped, -1, 0);
+      }
+      return { name: defName2, body: finalBody2, type: type2, overlay };
+    }
+    if (top[1].tag !== "atom") throw new Error("Definition name must be an identifier");
+    const defName = top[1].text;
+    let type = null;
+    let bodyForm;
+    if (top.length === 5 && top[2].tag === "atom" && top[2].text === ":") {
+      type = parseExpr(top[3], [], "ty");
+      bodyForm = top[4];
+    } else if (top.length === 3) {
+      bodyForm = top[2];
+    } else {
+      throw new Error(`Invalid (${s.defKw} name ...) shape`);
+    }
+    const rawBody = parseExpr(bodyForm, [defName], "val");
+    const finalBody = mentionsBvar(rawBody, 0) ? app(ref(PRIM.fix), lam(rawBody)) : shiftBvars(rawBody, -1, 0);
+    return { name: defName, body: finalBody, type, overlay };
+  }
+
+  // research/parsing/engine_postfix.ts
+  var PF_OP_ALIAS = {
+    [PRIM.add]: "+",
+    [PRIM.sub]: "-",
+    [PRIM.mul]: "*",
+    [PRIM.eq]: "==",
+    [PRIM.lt]: "<"
+  };
+  var PF_ALIAS_TO_HASH = {
+    "+": PRIM.add,
+    "-": PRIM.sub,
+    "*": PRIM.mul,
+    "==": PRIM.eq,
+    "<": PRIM.lt
+  };
+  var PRIM_ARITIES = {
+    [PRIM.add]: 2,
+    [PRIM.sub]: 2,
+    [PRIM.mul]: 2,
+    [PRIM.eq]: 2,
+    [PRIM.lt]: 2,
+    [PRIM.and]: 2,
+    [PRIM.or]: 2,
+    [PRIM.cons]: 2,
+    [PRIM.pair]: 2,
+    [PRIM.succ]: 1,
+    [PRIM.pred]: 1,
+    [PRIM.is_zero]: 1,
+    [PRIM.not]: 1,
+    [PRIM.is_nil]: 1,
+    [PRIM.head]: 1,
+    [PRIM.tail]: 1,
+    [PRIM.fst]: 1,
+    [PRIM.snd]: 1,
+    [PRIM.fix]: 1,
+    [PRIM.List]: 1,
+    [PRIM.true]: 0,
+    [PRIM.false]: 0,
+    [PRIM.nil]: 0,
+    [PRIM.Nat]: 0,
+    [PRIM.Bool]: 0,
+    [PRIM.Str]: 0,
+    [PRIM.Type]: 0
+  };
+  function bodyArity(body) {
+    let cur = body;
+    if (cur.tag === "app" && cur.fn.tag === "ref" && cur.fn.hash === PRIM.fix && cur.arg.tag === "lam") {
+      cur = cur.arg.body;
+    }
+    let n = 0;
+    while (cur.tag === "lam") {
+      n++;
+      cur = cur.body;
+    }
+    return n;
+  }
+  function getArity(h, store2) {
+    if (PRIM_ARITIES[h] !== void 0) return PRIM_ARITIES[h];
+    const d = store2.defs.get(h);
+    return d ? bodyArity(d.body) : 0;
+  }
+  function prettyPostfix(defName, body, type, overlay, env, cfg, store2) {
+    const pf = cfg.postfix;
+    const QO = pf.quoteOpen;
+    const QC = pf.quoteClose;
+    const lines = [];
+    if (overlay.doc) lines.push(`${cfg.lineComment} ${overlay.doc}`);
+    let innerBody = body;
+    let baseStack = [];
+    let basePath = "val";
+    let isRec = false;
+    if (body.tag === "app" && body.fn.tag === "ref" && body.fn.hash === PRIM.fix && body.arg.tag === "lam") {
+      innerBody = body.arg.body;
+      baseStack = [defName];
+      basePath = "val.arg.0";
+      isRec = true;
+    }
+    const params = [];
+    let curBody = innerBody;
+    let curBodyPath = basePath;
+    let curType = type;
+    let curTypePath = "ty";
+    while (curBody.tag === "lam") {
+      const pName = overlay.binderNames[curBodyPath] ?? overlay.binderNames[curTypePath] ?? `x${params.length}`;
+      if (curType && curType.tag === "pi") {
+        params.push({ name: pName, ty: curType.domain, tyPath: curTypePath });
+        curType = curType.codomain;
+        curTypePath = `${curTypePath}.1`;
+      } else {
+        params.push({ name: pName });
+      }
+      baseStack.push(pName);
+      curBody = curBody.body;
+      curBodyPath = `${curBodyPath}.0`;
+    }
+    const selfArity = params.length;
+    const fmtWord = (h) => {
+      if (pf.useOperatorAliases && PF_OP_ALIAS[h]) return PF_OP_ALIAS[h];
+      return env.hashToName.get(h) ?? h;
+    };
+    const fmtExpr = (node, stack, path) => {
+      const listElems = asListLit(node);
+      if (listElems !== null) {
+        if (listElems.length === 0) return "#[ ]";
+        return `#[ ${listElems.map((e, i) => fmtExpr(e, stack, `${path}.l${i}`)).join(", ")} ]`;
+      }
+      const ifp = asIf(node);
+      if (ifp) {
+        const c = fmtExpr(ifp.cond, stack, `${path}.c`);
+        const t = fmtExpr(ifp.thenBr, stack, `${path}.t`);
+        const e = fmtExpr(ifp.elseBr, stack, `${path}.arg`);
+        return `${c} ${QO} ${t} ${QC} ${QO} ${e} ${QC} ${pf.ifWord}`;
+      }
+      switch (node.tag) {
+        case "bvar": {
+          const idx = stack.length - 1 - node.index;
+          const name = stack[idx] ?? `^${node.index}`;
+          if (isRec && idx === 0 && selfArity > 0) return `'${name}`;
+          return name;
+        }
+        case "ref": {
+          const ar = getArity(node.hash, store2);
+          const w = fmtWord(node.hash);
+          return ar > 0 ? `'${w}` : w;
+        }
+        case "lit":
+          return node.kind === "nat" ? String(node.value) : JSON.stringify(node.value);
+        case "lam": {
+          const pNames = [];
+          let cur = node;
+          let p = path;
+          const nextStack = [...stack];
+          while (cur.tag === "lam") {
+            const nm = overlay.binderNames[p] ?? `v${nextStack.length}`;
+            pNames.push(nm);
+            nextStack.push(nm);
+            cur = cur.body;
+            p = `${p}.0`;
+          }
+          return `${QO} \\ ${pNames.join(" ")} ${pf.letArrow} ${fmtExpr(cur, nextStack, p)} ${QC}`;
+        }
+        case "let": {
+          const nm = overlay.binderNames[path] ?? `v${stack.length}`;
+          const valStr = fmtExpr(node.value, stack, `${path}.v`);
+          const bodyStr2 = fmtExpr(node.body, [...stack, nm], `${path}.0`);
+          return `${valStr} ${pf.letArrow} ${nm} ${bodyStr2}`;
+        }
+        case "rec": {
+          const fs = node.fields.map(([k, v]) => `${k} = ${fmtExpr(v, stack, `${path}.f.${k}`)}`).join(", ");
+          return `{ ${fs} }`;
+        }
+        case "pi": {
+          if (mentionsBvar(node.codomain, 0)) {
+            const nm = overlay.binderNames[path] ?? `T${stack.length}`;
+            const dom2 = fmtExpr(node.domain, stack, `${path}.0`);
+            const cod2 = fmtExpr(node.codomain, [...stack, nm], `${path}.1`);
+            return `( ${nm}:${dom2} -- ${cod2} )`;
+          }
+          const dom = fmtExpr(node.domain, stack, `${path}.0`);
+          const cod = fmtExpr(shiftBvars(node.codomain, -1, 0), stack, `${path}.1`);
+          return `( ${dom} -- ${cod} )`;
+        }
+        case "app": {
+          const bin = asBinaryRef(node);
+          if (bin && pf.useOperatorAliases && PF_OP_ALIAS[bin.hash]) {
+            return `${fmtExpr(bin.left, stack, `${path}.0`)} ${fmtExpr(bin.right, stack, `${path}.1`)} ${PF_OP_ALIAS[bin.hash]}`;
+          }
+          const args = [];
+          let head = node;
+          while (head.tag === "app") {
+            args.unshift(head.arg);
+            head = head.fn;
+          }
+          if (head.tag === "ref" && getArity(head.hash, store2) === args.length) {
+            const argStrs = args.map((a, i) => fmtExpr(a, stack, `${path}.a${i}`));
+            return `${argStrs.join(" ")} ${fmtWord(head.hash)}`;
+          }
+          if (isRec && head.tag === "bvar" && stack.length - 1 - head.index === 0 && selfArity === args.length) {
+            const argStrs = args.map((a, i) => fmtExpr(a, stack, `${path}.a${i}`));
+            return `${argStrs.join(" ")} ${defName}`;
+          }
+          let out = fmtExpr(head, stack, `${path}.h`);
+          for (let i = 0; i < args.length; i++) {
+            out += ` ${fmtExpr(args[i], stack, `${path}.a${i}`)} call`;
+          }
+          return out;
+        }
+      }
+    };
+    let header = `${pf.defOpen} ${defName}`;
+    if (params.length > 0 && params.every((p) => p.ty !== void 0) && curType !== null) {
+      const sigStack = [];
+      const pStrs = params.map((p) => {
+        const t = fmtExpr(p.ty, sigStack, `${p.tyPath}.0`);
+        sigStack.push(p.name);
+        return `${p.name}:${t}`;
+      });
+      const ret = fmtExpr(curType, sigStack, curTypePath);
+      header += ` ( ${pStrs.join(" ")} -- ${ret} )`;
+    } else if (params.length > 0) {
+      header += ` ( ${params.map((p) => p.name).join(" ")} -- _ )`;
+    } else if (type !== null) {
+      header += ` ( -- ${fmtExpr(type, [], "ty")} )`;
+    }
+    const bodyStr = fmtExpr(curBody, baseStack, curBodyPath);
+    lines.push(header);
+    lines.push(`  ${bodyStr} ${pf.defClose}`);
+    return lines.join("\n");
+  }
+  function lexPostfix(src, cfg) {
+    const comment = cfg.lineComment;
+    const QO = cfg.postfix.quoteOpen;
+    const QC = cfg.postfix.quoteClose;
+    const docLines = [];
+    const tokens = [];
+    let i = 0;
+    let seenToken = false;
+    while (i < src.length) {
+      if (/\s/.test(src[i])) {
+        i++;
+        continue;
+      }
+      const atLineStart = i === 0 || src[i - 1] === "\n";
+      if (src.startsWith(comment, i) && (comment !== "\\" || atLineStart && !seenToken)) {
+        i += comment.length;
+        const start2 = i;
+        while (i < src.length && src[i] !== "\n") i++;
+        if (!seenToken) docLines.push(src.slice(start2, i).trim());
+        continue;
+      }
+      seenToken = true;
+      if (src.startsWith("#[", i)) {
+        tokens.push({ kind: "punct", text: "#[" });
+        i += 2;
+        continue;
+      }
+      if (src[i] === QO || src[i] === QC || src[i] === "(" || src[i] === ")" || src[i] === "{" || src[i] === "}" || src[i] === ",") {
+        tokens.push({ kind: "punct", text: src[i++] });
+        continue;
+      }
+      if (src[i] === '"') {
+        i++;
+        let out = "";
+        while (i < src.length && src[i] !== '"') {
+          if (src[i] === "\\" && i + 1 < src.length) {
+            const n = src[++i];
+            out += n === "n" ? "\n" : n === "t" ? "	" : n;
+            i++;
+          } else out += src[i++];
+        }
+        if (src[i] !== '"') throw new Error("Unterminated string literal");
+        i++;
+        tokens.push({ kind: "str", value: out });
+        continue;
+      }
+      const start = i;
+      while (i < src.length && !/\s/.test(src[i]) && src[i] !== QO && src[i] !== QC && src[i] !== "(" && src[i] !== ")" && src[i] !== "{" && src[i] !== "}" && src[i] !== ",") i++;
+      tokens.push({ kind: "word", text: src.slice(start, i) });
+    }
+    return { doc: docLines.length > 0 ? docLines.join("\n") : void 0, tokens };
+  }
+  function parsePostfix(src, env, cfg, store2) {
+    const pf = cfg.postfix;
+    const QO = pf.quoteOpen;
+    const QC = pf.quoteClose;
+    const { doc, tokens } = lexPostfix(src, cfg);
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const next = () => {
+      const t = tokens[pos++];
+      if (!t) throw new Error("Unexpected end of Postfix input");
+      return t;
+    };
+    const expectWord = (w) => {
+      const t = next();
+      if (t.kind !== "word" || t.text !== w) throw new Error(`Expected '${w}', got '${t.kind === "str" ? t.value : t.text}'`);
+    };
+    const expectPunct = (p) => {
+      const t = next();
+      if (t.kind !== "punct" || t.text !== p) throw new Error(`Expected '${p}', got '${t.kind === "str" ? t.value : t.text}'`);
+    };
+    const overlay = emptyOverlay();
+    if (doc) overlay.doc = doc;
+    expectWord(pf.defOpen);
+    const nameTok = next();
+    if (nameTok.kind !== "word") throw new Error("Expected definition name after ':'");
+    const defName = nameTok.text;
+    let selfArity = 0;
+    const parseSeq = (stack, path, stopWords, stopPuncts) => {
+      const vstack = [];
+      let exprIdx = 0;
+      const pop = (ctx) => {
+        const v = vstack.pop();
+        if (!v) throw new Error(`Stack underflow at '${ctx}'`);
+        return v;
+      };
+      while (pos < tokens.length) {
+        const t = peek();
+        if (t.kind === "word" && stopWords.has(t.text)) break;
+        if (t.kind === "punct" && stopPuncts.has(t.text)) break;
+        if (t.kind === "word" && t.text === pf.letArrow) {
+          next();
+          const nmTok = next();
+          if (nmTok.kind !== "word") throw new Error(`Expected binder name after '${pf.letArrow}'`);
+          const val = pop(pf.letArrow);
+          overlay.binderNames[path] = nmTok.text;
+          const rest = parseSeq([...stack, nmTok.text], `${path}.0`, stopWords, stopPuncts);
+          vstack.push(letBind(val, rest));
+          break;
+        }
+        next();
+        if (t.kind === "str") {
+          vstack.push(strLit(t.value));
+          continue;
+        }
+        if (t.kind === "punct") {
+          if (t.text === QO) {
+            const p0 = peek();
+            if (p0 && p0.kind === "word" && p0.text === "\\") {
+              next();
+              const pNames2 = [];
+              while (peek() && !(peek().kind === "word" && peek().text === pf.letArrow)) {
+                const pt = next();
+                if (pt.kind !== "word") throw new Error("Expected lambda parameter name");
+                pNames2.push(pt.text);
+              }
+              expectWord(pf.letArrow);
+              let p = `${path}.l${exprIdx++}`;
+              for (const pn of pNames2) {
+                overlay.binderNames[p] = pn;
+                p = `${p}.0`;
+              }
+              let body = parseSeq([...stack, ...pNames2], p, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([QC]));
+              expectPunct(QC);
+              for (let i = pNames2.length - 1; i >= 0; i--) body = lam(body);
+              vstack.push(body);
+            } else {
+              const inner = parseSeq(stack, `${path}.q${exprIdx++}`, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([QC]));
+              expectPunct(QC);
+              vstack.push(inner);
+            }
+            continue;
+          }
+          if (t.text === "#[") {
+            const elems = [];
+            if (!(peek()?.kind === "punct" && peek().text === "]")) {
+              while (true) {
+                elems.push(parseSeq(stack, `${path}.l${elems.length}`, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([",", "]"])));
+                if (peek()?.kind === "punct" && peek().text === ",") {
+                  next();
+                  continue;
+                }
+                break;
+              }
+            }
+            expectPunct("]");
+            vstack.push(mkListLit(elems));
+            continue;
+          }
+          if (t.text === "{") {
+            const fields = [];
+            if (!(peek()?.kind === "punct" && peek().text === "}")) {
+              while (true) {
+                const kTok = next();
+                if (kTok.kind !== "word") throw new Error("Expected record field name");
+                expectWord("=");
+                const val = parseSeq(stack, `${path}.f.${kTok.text}`, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([",", "}"]));
+                fields.push([kTok.text, val]);
+                if (peek()?.kind === "punct" && peek().text === ",") {
+                  next();
+                  continue;
+                }
+                break;
+              }
+            }
+            expectPunct("}");
+            vstack.push(rec(fields));
+            continue;
+          }
+          if (t.text === "(") {
+            const p0 = peek();
+            if (p0 && p0.kind === "word" && p0.text.includes(":")) {
+              next();
+              const [nm, firstTy] = p0.text.split(":", 2);
+              const dom = parseInlineType(firstTy, stack, `${path}.0`);
+              expectWord("--");
+              overlay.binderNames[path] = nm;
+              const cod = parseSeq([...stack, nm], `${path}.1`, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([")"]));
+              expectPunct(")");
+              vstack.push(pi(dom, cod));
+            } else {
+              const dom = parseSeq(stack, `${path}.0`, /* @__PURE__ */ new Set(["--"]), /* @__PURE__ */ new Set([")"]));
+              expectWord("--");
+              const cod = parseSeq(stack, `${path}.1`, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([")"]));
+              expectPunct(")");
+              vstack.push(pi(dom, shiftBvars(cod, 1, 0)));
+            }
+            continue;
+          }
+          throw new Error(`Unexpected punctuation '${t.text}' in Postfix`);
+        }
+        const w = t.text;
+        if (/^\d+$/.test(w)) {
+          vstack.push(natLit(Number(w)));
+          continue;
+        }
+        if (w === pf.ifWord) {
+          const elseBr = pop(pf.ifWord);
+          const thenBr = pop(pf.ifWord);
+          const cond = pop(pf.ifWord);
+          vstack.push(mkIf(cond, thenBr, elseBr));
+          continue;
+        }
+        if (w === "call") {
+          const arg = pop("call");
+          const fn = pop("call");
+          vstack.push(app(fn, arg));
+          continue;
+        }
+        if (w.startsWith("'") && w.length > 1) {
+          const raw = w.slice(1);
+          const idx = stack.lastIndexOf(raw);
+          if (idx >= 0) {
+            vstack.push(bvar(stack.length - 1 - idx));
+            continue;
+          }
+          const h2 = (pf.useOperatorAliases ? PF_ALIAS_TO_HASH[raw] : void 0) ?? env.nameToHash.get(raw);
+          if (!h2) throw new Error(`Unknown quoted word '${raw}'`);
+          vstack.push(ref(h2));
+          continue;
+        }
+        const localIdx = stack.lastIndexOf(w);
+        if (localIdx > 0 || localIdx === 0 && w !== defName) {
+          vstack.push(bvar(stack.length - 1 - localIdx));
+          continue;
+        }
+        if (localIdx === 0 && w === defName) {
+          const args2 = [];
+          for (let k = 0; k < selfArity; k++) args2.unshift(pop(defName));
+          let acc2 = bvar(stack.length - 1);
+          for (const a of args2) acc2 = app(acc2, a);
+          vstack.push(acc2);
+          continue;
+        }
+        const h = (pf.useOperatorAliases ? PF_ALIAS_TO_HASH[w] : void 0) ?? env.nameToHash.get(w);
+        if (!h) throw new Error(`Unknown Postfix word '${w}'`);
+        const ar = getArity(h, store2);
+        const args = [];
+        for (let k = 0; k < ar; k++) args.unshift(pop(w));
+        let acc = ref(h);
+        for (const a of args) acc = app(acc, a);
+        vstack.push(acc);
+      }
+      if (vstack.length !== 1) {
+        throw new Error(`Expected 1 value on stack at end of expression, found ${vstack.length}`);
+      }
+      return vstack[0];
+    };
+    const parseInlineType = (firstWord, stack, path) => {
+      const localIdx = stack.lastIndexOf(firstWord);
+      let cur;
+      if (localIdx >= 0) cur = bvar(stack.length - 1 - localIdx);
+      else {
+        const h = env.nameToHash.get(firstWord);
+        if (!h) throw new Error(`Unknown type '${firstWord}'`);
+        cur = ref(h);
+      }
+      while (peek()?.kind === "word" && peek().text !== "--" && !peek().text.includes(":")) {
+        const nxt = peek().text;
+        const h = env.nameToHash.get(nxt);
+        if (h && getArity(h, store2) === 1) {
+          next();
+          cur = app(ref(h), cur);
+        } else break;
+      }
+      return cur;
+    };
+    const params = [];
+    let type = null;
+    if (peek()?.kind === "punct" && peek().text === "(") {
+      next();
+      const tyStack = [];
+      let tp = "ty";
+      while (peek() && !(peek().kind === "word" && peek().text === "--")) {
+        const pt = next();
+        if (pt.kind !== "word") throw new Error("Expected parameter in stack-effect header");
+        const colonIdx = pt.text.indexOf(":");
+        if (colonIdx >= 0) {
+          const pName = pt.text.slice(0, colonIdx);
+          const firstTy = pt.text.slice(colonIdx + 1);
+          const dom = parseInlineType(firstTy, tyStack, `${tp}.0`);
+          overlay.binderNames[tp] = pName;
+          params.push({ name: pName, ty: dom });
+          tyStack.push(pName);
+          tp = `${tp}.1`;
+        } else {
+          params.push({ name: pt.text });
+          tyStack.push(pt.text);
+        }
+      }
+      expectWord("--");
+      if (peek()?.kind === "word" && peek().text === "_") {
+        next();
+        expectPunct(")");
+      } else {
+        const retTy = parseSeq(tyStack, tp, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set([")"]));
+        expectPunct(")");
+        if (params.every((p) => p.ty !== void 0)) {
+          let acc = retTy;
+          for (let i = params.length - 1; i >= 0; i--) acc = pi(params[i].ty, acc);
+          type = acc;
+        }
+      }
+    }
+    selfArity = params.length;
+    const pNames = params.map((p) => p.name);
+    let bodyPath = "val";
+    for (const pn of pNames) {
+      overlay.binderNames[bodyPath] = pn;
+      bodyPath = `${bodyPath}.0`;
+    }
+    const rawInner = parseSeq([defName, ...pNames], bodyPath, /* @__PURE__ */ new Set([pf.defClose]), /* @__PURE__ */ new Set());
+    expectWord(pf.defClose);
+    let wrapped = rawInner;
+    for (let i = pNames.length - 1; i >= 0; i--) wrapped = lam(wrapped);
+    let finalBody;
+    if (mentionsBvar(wrapped, 0)) {
+      const remapped = {};
+      for (const [k, v] of Object.entries(overlay.binderNames)) {
+        if (k === "val") remapped["val.arg.0"] = v;
+        else if (k.startsWith("val.")) remapped[`val.arg.0.${k.slice(4)}`] = v;
+        else remapped[k] = v;
+      }
+      remapped["val.arg"] = defName;
+      overlay.binderNames = remapped;
+      finalBody = app(ref(PRIM.fix), lam(wrapped));
+    } else {
+      finalBody = shiftBvars(wrapped, -1, 0);
+    }
+    return { name: defName, body: finalBody, type, overlay };
+  }
+
+  // research/parsing/engine_pratt.ts
+  function prettyPratt(defName, body, type, overlay, env, cfg) {
+    const p = cfg.pratt;
+    const lines = [];
+    if (overlay.doc) lines.push(`${cfg.lineComment} ${overlay.doc}`);
+    const hashToOp = /* @__PURE__ */ new Map();
+    if (p.useInfixOps) {
+      for (const op of p.infixOps) hashToOp.set(op.hash, op);
+    }
+    let innerBody = body;
+    let baseStack = [];
+    let basePath = "val";
+    let isRec = false;
+    if (body.tag === "app" && body.fn.tag === "ref" && body.fn.hash === PRIM.fix && body.arg.tag === "lam") {
+      innerBody = body.arg.body;
+      baseStack = [defName];
+      basePath = "val.arg.0";
+      isRec = true;
+    }
+    const params = [];
+    let curBody = innerBody;
+    let curBodyPath = basePath;
+    let curType = type;
+    let curTypePath = "ty";
+    while (curBody.tag === "lam") {
+      const pName = overlay.binderNames[curBodyPath] ?? overlay.binderNames[curTypePath] ?? `x${params.length}`;
+      if (curType && curType.tag === "pi") {
+        params.push({ name: pName, ty: curType.domain, tyPath: curTypePath });
+        curType = curType.codomain;
+        curTypePath = `${curTypePath}.1`;
+      } else {
+        params.push({ name: pName });
+      }
+      baseStack.push(pName);
+      curBody = curBody.body;
+      curBodyPath = `${curBodyPath}.0`;
+    }
+    const fmtRef = (h) => env.hashToName.get(h) ?? h;
+    const recAssign = p.recordStyle === "brace_colon" ? ": " : p.recordStyle === "disp_walrus" ? " := " : " = ";
+    const extractPipeChain = (node) => {
+      if (!p.pipeOp) return null;
+      const minDepth = p.autoPipeMinDepth;
+      if (minDepth <= 0) return null;
+      const steps = [];
+      let cur = node;
+      while (cur.tag === "app" && !asIf(cur) && !asListLit(cur)) {
+        const bin = asBinaryRef(cur);
+        if (bin && hashToOp.has(bin.hash)) break;
+        if (cur.fn.tag === "ref" || cur.fn.tag === "bvar") {
+          steps.unshift(cur.fn);
+          cur = cur.arg;
+        } else {
+          break;
+        }
+      }
+      if (steps.length >= minDepth) return { base: cur, steps };
+      return null;
+    };
+    const fmtType = (node, stack, path, minPrec = 0) => {
+      if (node.tag === "pi") {
+        const needsParen = minPrec > 1;
+        let s;
+        if (mentionsBvar(node.codomain, 0)) {
+          const nm = overlay.binderNames[path] ?? `T${stack.length}`;
+          const dom = fmtType(node.domain, stack, `${path}.0`, 0);
+          const cod = fmtType(node.codomain, [...stack, nm], `${path}.1`, 0);
+          const binder = p.defStyle === "disp_colon" ? `{${nm} : ${dom}}` : `(${nm} : ${dom})`;
+          s = `${binder} -> ${cod}`;
+        } else {
+          const dom = fmtType(node.domain, stack, `${path}.0`, 2);
+          const cod = fmtType(shiftBvars(node.codomain, -1, 0), stack, `${path}.1`, 0);
+          s = `${dom} -> ${cod}`;
+        }
+        return needsParen ? `(${s})` : s;
+      }
+      return fmtExpr(node, stack, path, minPrec, 0);
+    };
+    const fmtExpr = (node, stack, path, minPrec, indent) => {
+      const listElems = asListLit(node);
+      if (listElems !== null) {
+        return `[${listElems.map((e, i) => fmtExpr(e, stack, `${path}.l${i}`, 0, indent)).join(", ")}]`;
+      }
+      const ifp = asIf(node);
+      if (ifp) {
+        let s;
+        if (p.ifStyle === "py_if") {
+          const t = fmtExpr(ifp.thenBr, stack, `${path}.t`, 2, indent);
+          const c = fmtExpr(ifp.cond, stack, `${path}.c`, 2, indent);
+          const e = fmtExpr(ifp.elseBr, stack, `${path}.arg`, 1, indent);
+          s = `${t} if ${c} else ${e}`;
+        } else if (p.ifStyle === "if_brace_else") {
+          const c = fmtExpr(ifp.cond, stack, `${path}.c`, 0, indent);
+          const condWrapped = p.defStyle === "disp_colon" ? `(${c})` : c;
+          const pad = " ".repeat(indent);
+          const t = fmtBlockBody(ifp.thenBr, stack, `${path}.t`, indent + 2);
+          const e = fmtBlockBody(ifp.elseBr, stack, `${path}.arg`, indent + 2);
+          s = `if ${condWrapped} {
+${t}
+${pad}} else {
+${e}
+${pad}}`;
+        } else {
+          const c = fmtExpr(ifp.cond, stack, `${path}.c`, 0, indent);
+          const t = fmtExpr(ifp.thenBr, stack, `${path}.t`, 0, indent + 2);
+          const e = fmtExpr(ifp.elseBr, stack, `${path}.arg`, 0, indent + 2);
+          if (c.length + t.length + e.length > 42 || t.includes("\n") || e.includes("\n")) {
+            const pad = " ".repeat(indent);
+            s = `if ${c}
+${pad}  then ${t}
+${pad}  else ${e}`;
+          } else {
+            s = `if ${c} then ${t} else ${e}`;
+          }
+        }
+        return minPrec > 1 ? `(${s})` : s;
+      }
+      switch (node.tag) {
+        case "bvar":
+          return stack[stack.length - 1 - node.index] ?? `^${node.index}`;
+        case "ref":
+          return fmtRef(node.hash);
+        case "lit":
+          return node.kind === "nat" ? String(node.value) : JSON.stringify(node.value);
+        case "pi":
+          return fmtType(node, stack, path, minPrec);
+        case "rec": {
+          const fs = node.fields.map(([k, v]) => `${k}${recAssign}${fmtExpr(v, stack, `${path}.f.${k}`, 0, indent)}`).join(", ");
+          return `{ ${fs} }`;
+        }
+        case "lam": {
+          const lParams = [];
+          let cur = node;
+          let lp = path;
+          const nextStack = [...stack];
+          while (cur.tag === "lam") {
+            const nm = overlay.binderNames[lp] ?? `v${nextStack.length}`;
+            lParams.push(nm);
+            nextStack.push(nm);
+            cur = cur.body;
+            lp = `${lp}.0`;
+          }
+          const bodyStr = fmtExpr(cur, nextStack, lp, 0, indent);
+          let s;
+          if (p.lambdaStyle === "backslash_arrow") s = `\\${lParams.join(" ")} -> ${bodyStr}`;
+          else if (p.lambdaStyle === "fun_arrow") s = `fun ${lParams.join(" ")} -> ${bodyStr}`;
+          else if (p.lambdaStyle === "pipe_bar") s = `|${lParams.join(", ")}| ${bodyStr}`;
+          else if (p.lambdaStyle === "py_lambda") s = `lambda ${lParams.join(", ")}: ${bodyStr}`;
+          else s = `{${lParams.join(", ")}} => ${bodyStr}`;
+          return minPrec > 1 ? `(${s})` : s;
+        }
+        case "let": {
+          if (p.blockStyle === "braces") {
+            const pad = " ".repeat(indent);
+            const inner = fmtBlockBody(node, stack, path, indent + 2);
+            return `{
+${inner}
+${pad}}`;
+          }
+          const nm = overlay.binderNames[path] ?? `v${stack.length}`;
+          const valStr = fmtExpr(node.value, stack, `${path}.v`, 0, indent);
+          const bodyStr = fmtExpr(node.body, [...stack, nm], `${path}.0`, 0, indent);
+          const s = `let ${nm} = ${valStr} in ${bodyStr}`;
+          return minPrec > 1 ? `(${s})` : s;
+        }
+        case "app": {
+          const pipe = extractPipeChain(node);
+          if (pipe) {
+            const pipePrec = 2;
+            const baseStr = fmtExpr(pipe.base, stack, `${path}.pb`, pipePrec, indent);
+            const stepStrs = pipe.steps.map((st, idx) => fmtExpr(st, stack, `${path}.ps${idx}`, 9, indent));
+            const s = `${baseStr} ${p.pipeOp} ${stepStrs.join(` ${p.pipeOp} `)}`;
+            return minPrec > pipePrec ? `(${s})` : s;
+          }
+          const bin = asBinaryRef(node);
+          if (bin) {
+            const op = hashToOp.get(bin.hash);
+            if (op) {
+              const leftPrec = op.assoc === "left" ? op.prec : op.prec + 1;
+              const rightPrec = op.assoc === "left" ? op.prec + 1 : op.prec;
+              const lStr = fmtExpr(bin.left, stack, `${path}.0`, leftPrec, indent);
+              const rStr = fmtExpr(bin.right, stack, `${path}.1`, rightPrec, indent);
+              const s = `${lStr} ${op.symbol} ${rStr}`;
+              return minPrec > op.prec ? `(${s})` : s;
+            }
+          }
+          const args = [];
+          let head = node;
+          while (head.tag === "app") {
+            args.unshift(head.arg);
+            head = head.fn;
+          }
+          if (p.callStyle === "juxt") {
+            const headStr = fmtExpr(head, stack, `${path}.h`, 9, indent);
+            const argStrs = args.map((a, idx) => fmtExpr(a, stack, `${path}.a${idx}`, 10, indent));
+            const s = `${headStr} ${argStrs.join(" ")}`;
+            return minPrec > 9 ? `(${s})` : s;
+          } else {
+            const headStr = fmtExpr(head, stack, `${path}.h`, 10, indent);
+            const argStrs = args.map((a, idx) => fmtExpr(a, stack, `${path}.a${idx}`, 0, indent));
+            return `${headStr}(${argStrs.join(", ")})`;
+          }
+        }
+      }
+    };
+    const fmtBlockBody = (node, stack, path, indent) => {
+      const pad = " ".repeat(indent);
+      if (p.blockStyle === "indent") {
+        if (node.tag === "let") {
+          const nm = overlay.binderNames[path] ?? `v${stack.length}`;
+          const valStr = fmtExpr(node.value, stack, `${path}.v`, 0, indent);
+          const restStr = fmtBlockBody(node.body, [...stack, nm], `${path}.0`, indent);
+          return `${pad}${nm} = ${valStr}
+${restStr}`;
+        }
+        const ifp = asIf(node);
+        if (ifp && p.ifStyle === "py_if") {
+          const c = fmtExpr(ifp.cond, stack, `${path}.c`, 0, indent);
+          const t = fmtBlockBody(ifp.thenBr, stack, `${path}.t`, indent + 2);
+          const e = fmtBlockBody(ifp.elseBr, stack, `${path}.arg`, indent + 2);
+          return `${pad}if ${c}:
+${t}
+${pad}else:
+${e}`;
+        }
+        return `${pad}return ${fmtExpr(node, stack, path, 0, indent)}`;
+      }
+      if (node.tag === "let") {
+        const nm = overlay.binderNames[path] ?? `v${stack.length}`;
+        const assign = p.defStyle === "disp_colon" ? ":=" : "=";
+        const semi = p.defStyle === "disp_colon" ? "" : ";";
+        const valStr = fmtExpr(node.value, stack, `${path}.v`, 0, indent);
+        const restStr = fmtBlockBody(node.body, [...stack, nm], `${path}.0`, indent);
+        return `${pad}let ${nm} ${assign} ${valStr}${semi}
+${restStr}`;
+      }
+      return `${pad}${fmtExpr(node, stack, path, 0, indent)}`;
+    };
+    if (p.defStyle === "haskell_sig") {
+      if (type !== null) {
+        lines.push(`${defName} :: ${fmtType(type, [], "ty", 0)}`);
+      }
+      const paramPart = params.length > 0 ? ` ${params.map((x) => x.name).join(" ")}` : "";
+      const bodyStr = p.blockStyle === "braces" ? `{
+${fmtBlockBody(curBody, baseStack, curBodyPath, 2)}
+}` : fmtExpr(curBody, baseStack, curBodyPath, 0, 2);
+      if (bodyStr.includes("\n") || bodyStr.length > 52) {
+        lines.push(`${defName}${paramPart} =`);
+        lines.push(`  ${bodyStr.replace(/\n/g, "\n  ")}`);
+      } else {
+        lines.push(`${defName}${paramPart} = ${bodyStr}`);
+      }
+    } else if (p.defStyle === "ml_let") {
+      if (type !== null) {
+        lines.push(`val ${defName} : ${fmtType(type, [], "ty", 0)}`);
+      }
+      const recKw = isRec ? "rec " : "";
+      const paramPart = params.length > 0 ? ` ${params.map((x) => x.name).join(" ")}` : "";
+      const bodyStr = p.blockStyle === "braces" ? `{
+${fmtBlockBody(curBody, baseStack, curBodyPath, 2)}
+}` : fmtExpr(curBody, baseStack, curBodyPath, 0, 2);
+      if (bodyStr.includes("\n") || bodyStr.length > 52) {
+        lines.push(`let ${recKw}${defName}${paramPart} =`);
+        lines.push(`  ${bodyStr.replace(/\n/g, "\n  ")}`);
+      } else {
+        lines.push(`let ${recKw}${defName}${paramPart} = ${bodyStr}`);
+      }
+    } else if (p.defStyle === "rust_fn") {
+      if (params.length > 0 && params.every((x) => x.ty !== void 0) && curType !== null) {
+        const sigStack = [];
+        const pStrs = params.map((x) => {
+          const ts = fmtType(x.ty, sigStack, `${x.tyPath}.0`, 0);
+          sigStack.push(x.name);
+          return `${x.name}: ${ts}`;
+        });
+        const retStr = fmtType(curType, sigStack, curTypePath, 0);
+        const bodyStr = fmtBlockBody(curBody, baseStack, curBodyPath, 2);
+        lines.push(`fn ${defName}(${pStrs.join(", ")}) -> ${retStr} {`);
+        lines.push(bodyStr);
+        lines.push("}");
+      } else if (params.length > 0) {
+        const bodyStr = fmtBlockBody(curBody, baseStack, curBodyPath, 2);
+        lines.push(`fn ${defName}(${params.map((x) => x.name).join(", ")}) {`);
+        lines.push(bodyStr);
+        lines.push("}");
+      } else {
+        const tyPart = type ? `: ${fmtType(type, [], "ty", 0)}` : "";
+        lines.push(`const ${defName}${tyPart} = ${fmtExpr(curBody, baseStack, curBodyPath, 0, 0)};`);
+      }
+    } else if (p.defStyle === "python_def") {
+      if (params.length > 0 && params.every((x) => x.ty !== void 0) && curType !== null) {
+        const sigStack = [];
+        const pStrs = params.map((x) => {
+          const ts = fmtType(x.ty, sigStack, `${x.tyPath}.0`, 0);
+          sigStack.push(x.name);
+          return `${x.name}: ${ts}`;
+        });
+        const retStr = fmtType(curType, sigStack, curTypePath, 0);
+        lines.push(`def ${defName}(${pStrs.join(", ")}) -> ${retStr}:`);
+        lines.push(fmtBlockBody(curBody, baseStack, curBodyPath, 2));
+      } else if (params.length > 0) {
+        lines.push(`def ${defName}(${params.map((x) => x.name).join(", ")}):`);
+        lines.push(fmtBlockBody(curBody, baseStack, curBodyPath, 2));
+      } else {
+        const tyPart = type ? `: ${fmtType(type, [], "ty", 0)}` : "";
+        lines.push(`${defName}${tyPart} = ${fmtExpr(curBody, baseStack, curBodyPath, 0, 0)}`);
+      }
+    } else {
+      const recPrefix = isRec ? "rec " : "";
+      const sigPart = type ? ` :: ${fmtType(type, [], "ty", 0)} :=>` : " :=";
+      const paramWrap = params.length > 0 ? `{${params.map((x) => x.name).join(", ")}} => ` : "";
+      const needsBlock = curBody.tag === "let" || asIf(curBody) !== null && p.ifStyle === "if_brace_else";
+      if (needsBlock) {
+        lines.push(`${recPrefix}${defName}${sigPart} ${paramWrap}{`);
+        lines.push(fmtBlockBody(curBody, baseStack, curBodyPath, 2));
+        lines.push("}");
+      } else {
+        lines.push(`${recPrefix}${defName}${sigPart} ${paramWrap}${fmtExpr(curBody, baseStack, curBodyPath, 0, 2)}`);
+      }
+    }
+    return lines.join("\n");
+  }
+  function tokenizePratt(src, cfg) {
+    const indentMode = cfg.pratt.blockStyle === "indent";
+    const comment = cfg.lineComment;
+    const docLines = [];
+    const tokens = [];
+    const opSymbols = /* @__PURE__ */ new Set([
+      "::=",
+      ":=>",
+      "::",
+      ":=",
+      "->",
+      "=>",
+      "==",
+      "<=",
+      ">=",
+      "!=",
+      "|>",
+      "+",
+      "-",
+      "*",
+      "/",
+      "<",
+      ">",
+      "=",
+      ":",
+      "|",
+      "\\"
+    ]);
+    if (cfg.pratt.pipeOp) opSymbols.add(cfg.pratt.pipeOp);
+    for (const op of cfg.pratt.infixOps) opSymbols.add(op.symbol);
+    const sortedOps = [...opSymbols].sort((a, b) => b.length - a.length);
+    const rawLines = src.replace(/\r\n/g, "\n").split("\n");
+    const indentStack = [0];
+    let bracketDepth = 0;
+    let seenToken = false;
+    for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+      const raw = rawLines[lineIdx];
+      const lineNo = lineIdx + 1;
+      let i = 0;
+      while (i < raw.length && (raw[i] === " " || raw[i] === "	")) i++;
+      if (i >= raw.length) continue;
+      if (raw.startsWith(comment, i)) {
+        if (!seenToken) docLines.push(raw.slice(i + comment.length).trim());
+        continue;
+      }
+      if (indentMode && bracketDepth === 0) {
+        const col = i;
+        const top = indentStack[indentStack.length - 1];
+        if (col > top) {
+          indentStack.push(col);
+          tokens.push({ kind: "indent", text: "<INDENT>", line: lineNo });
+        } else {
+          while (col < indentStack[indentStack.length - 1]) {
+            indentStack.pop();
+            tokens.push({ kind: "dedent", text: "<DEDENT>", line: lineNo });
+          }
+        }
+      }
+      while (i < raw.length) {
+        if (raw[i] === " " || raw[i] === "	") {
+          i++;
+          continue;
+        }
+        if (raw.startsWith(comment, i)) break;
+        seenToken = true;
+        if (raw[i] === '"') {
+          i++;
+          let out = "";
+          while (i < raw.length && raw[i] !== '"') {
+            if (raw[i] === "\\" && i + 1 < raw.length) {
+              const c = raw[++i];
+              out += c === "n" ? "\n" : c === "t" ? "	" : c;
+              i++;
+            } else out += raw[i++];
+          }
+          if (raw[i] !== '"') throw new Error(`Line ${lineNo}: unterminated string`);
+          i++;
+          tokens.push({ kind: "str", text: out, line: lineNo });
+          continue;
+        }
+        if (/[0-9]/.test(raw[i])) {
+          const start = i;
+          while (i < raw.length && /[0-9]/.test(raw[i])) i++;
+          tokens.push({ kind: "num", text: raw.slice(start, i), line: lineNo });
+          continue;
+        }
+        if (/[A-Za-z_]/.test(raw[i])) {
+          const start = i;
+          while (i < raw.length && (/[A-Za-z0-9_?]/.test(raw[i]) || cfg.allowHyphenIdent && raw[i] === "-")) i++;
+          tokens.push({ kind: "id", text: raw.slice(start, i), line: lineNo });
+          continue;
+        }
+        if ("()[]{},;".includes(raw[i])) {
+          const ch = raw[i++];
+          if (ch === "(" || ch === "[" || ch === "{") bracketDepth++;
+          if (ch === ")" || ch === "]" || ch === "}") bracketDepth = Math.max(0, bracketDepth - 1);
+          tokens.push({ kind: "punct", text: ch, line: lineNo });
+          continue;
+        }
+        let matchedOp = null;
+        for (const op of sortedOps) {
+          if (raw.startsWith(op, i)) {
+            matchedOp = op;
+            break;
+          }
+        }
+        if (matchedOp) {
+          tokens.push({ kind: "op", text: matchedOp, line: lineNo });
+          i += matchedOp.length;
+          continue;
+        }
+        throw new Error(`Line ${lineNo}: unexpected character '${raw[i]}'`);
+      }
+      if (indentMode && bracketDepth === 0) {
+        tokens.push({ kind: "nl", text: "<NL>", line: lineNo });
+      }
+    }
+    while (indentStack.length > 1) {
+      indentStack.pop();
+      tokens.push({ kind: "dedent", text: "<DEDENT>", line: rawLines.length });
+    }
+    tokens.push({ kind: "eof", text: "<EOF>", line: rawLines.length });
+    return { doc: docLines.length > 0 ? docLines.join("\n") : void 0, tokens };
+  }
+  var RESERVED_KEYWORDS = /* @__PURE__ */ new Set([
+    "if",
+    "then",
+    "else",
+    "let",
+    "in",
+    "fun",
+    "return",
+    "lambda"
+  ]);
+  function parsePratt(src, env, cfg) {
+    const p = cfg.pratt;
+    const { doc, tokens } = tokenizePratt(src, cfg);
+    let pos = 0;
+    const peek = (offset = 0) => tokens[Math.min(pos + offset, tokens.length - 1)];
+    const next = () => tokens[Math.min(pos++, tokens.length - 1)];
+    const isId = (w, offset = 0) => peek(offset).kind === "id" && peek(offset).text === w;
+    const isOp = (o, offset = 0) => peek(offset).kind === "op" && peek(offset).text === o;
+    const isPunct = (ch, offset = 0) => peek(offset).kind === "punct" && peek(offset).text === ch;
+    const skipNls = () => {
+      while (peek().kind === "nl") next();
+    };
+    const expectId = (w) => {
+      const t = next();
+      if (t.kind !== "id" || w !== void 0 && t.text !== w) {
+        throw new Error(`Line ${t.line}: expected ${w ? `'${w}'` : "identifier"}, got '${t.text}'`);
+      }
+      return t.text;
+    };
+    const expectOp = (o) => {
+      const t = next();
+      if (t.kind !== "op" || t.text !== o) {
+        throw new Error(`Line ${t.line}: expected '${o}', got '${t.text}'`);
+      }
+    };
+    const expectPunct = (ch) => {
+      const t = next();
+      if (t.kind !== "punct" || t.text !== ch) {
+        throw new Error(`Line ${t.line}: expected '${ch}', got '${t.text}'`);
+      }
+    };
+    const symToOp = /* @__PURE__ */ new Map();
+    if (p.useInfixOps) {
+      for (const op of p.infixOps) symToOp.set(op.symbol, op);
+    }
+    const overlay = emptyOverlay();
+    if (doc) overlay.doc = doc;
+    const resolveIdent = (name, stack) => {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i] === name) return bvar(stack.length - 1 - i);
+      }
+      const h = env.nameToHash.get(name);
+      if (h) return ref(h);
+      throw new Error(`Unknown identifier '${name}'`);
+    };
+    const isDispLambdaAhead = () => {
+      if (!isPunct("{")) return false;
+      let k = 1;
+      if (peek(k).kind !== "id") return false;
+      k++;
+      while (isPunct(",", k)) {
+        k++;
+        if (peek(k).kind !== "id") return false;
+        k++;
+      }
+      return isPunct("}", k) && isOp("=>", k + 1);
+    };
+    const isRecordAhead = () => {
+      if (!isPunct("{")) return false;
+      if (isPunct("}", 1)) return true;
+      if (peek(1).kind !== "id" || RESERVED_KEYWORDS.has(peek(1).text)) return false;
+      const t2 = peek(2);
+      return t2.kind === "op" && (t2.text === "=" || t2.text === ":" || t2.text === ":=");
+    };
+    const isDepPiAhead = () => {
+      const open = peek().text;
+      const close = open === "(" ? ")" : open === "{" ? "}" : null;
+      if (peek().kind !== "punct" || !close) return false;
+      if (peek(1).kind !== "id" || !isOp(":", 2)) return false;
+      let depth = 0;
+      for (let k = 0; pos + k < tokens.length; k++) {
+        const tk = peek(k);
+        if (tk.kind === "punct" && (tk.text === "(" || tk.text === "{" || tk.text === "[")) depth++;
+        else if (tk.kind === "punct" && (tk.text === ")" || tk.text === "}" || tk.text === "]")) {
+          depth--;
+          if (depth === 0) return isOp("->", k + 1);
+        }
+      }
+      return false;
+    };
+    const parseType = (stack, path, stopAtLineEnd = false) => {
+      const startLine = peek().line;
+      if (isDepPiAhead()) {
+        const open = next().text;
+        const close = open === "(" ? ")" : "}";
+        const nm = expectId();
+        expectOp(":");
+        const dom = parseType(stack, `${path}.0`, stopAtLineEnd);
+        expectPunct(close);
+        expectOp("->");
+        overlay.binderNames[path] = nm;
+        const cod = parseType([...stack, nm], `${path}.1`, stopAtLineEnd);
+        return pi(dom, cod);
+      }
+      const lhs = parseApp(stack, `${path}.0`, stopAtLineEnd ? startLine : void 0);
+      if (isOp("->")) {
+        next();
+        const rhs = parseType(stack, `${path}.1`, stopAtLineEnd);
+        return pi(lhs, shiftBvars(rhs, 1, 0));
+      }
+      return lhs;
+    };
+    const canStartAtom = () => {
+      const t = peek();
+      if (t.kind === "num" || t.kind === "str") return true;
+      if (t.kind === "id" && !RESERVED_KEYWORDS.has(t.text)) return true;
+      if (t.kind === "punct" && (t.text === "(" || t.text === "[" || t.text === "{")) return true;
+      return false;
+    };
+    const parseBraceBlock = (stack, path) => {
+      expectPunct("{");
+      const res = parseBraceStmts(stack, path);
+      expectPunct("}");
+      return res;
+    };
+    const parseBraceStmts = (stack, path) => {
+      if (isId("let")) {
+        next();
+        const nm = expectId();
+        if (isOp(":=")) next();
+        else expectOp("=");
+        const val = parseExpr(stack, `${path}.v`, 0);
+        if (isPunct(";")) next();
+        overlay.binderNames[path] = nm;
+        const rest = parseBraceStmts([...stack, nm], `${path}.0`);
+        return letBind(val, rest);
+      }
+      const e = parseExpr(stack, path, 0);
+      if (isPunct(";")) next();
+      return e;
+    };
+    const parseIndentBlock = (stack, path) => {
+      skipNls();
+      const t = next();
+      if (t.kind !== "indent") throw new Error(`Line ${t.line}: expected indented block, got '${t.text}'`);
+      const res = parseIndentStmts(stack, path);
+      skipNls();
+      const end = next();
+      if (end.kind !== "dedent") throw new Error(`Line ${end.line}: expected dedent, got '${end.text}'`);
+      return res;
+    };
+    const parseIndentStmts = (stack, path) => {
+      skipNls();
+      if (isId("return")) {
+        next();
+        const e2 = parseExpr(stack, path, 0);
+        skipNls();
+        return e2;
+      }
+      if (isId("if")) {
+        next();
+        const cond = parseExpr(stack, `${path}.c`, 0);
+        expectOp(":");
+        const thenBr = parseIndentBlock(stack, `${path}.t`);
+        skipNls();
+        expectId("else");
+        expectOp(":");
+        const elseBr = parseIndentBlock(stack, `${path}.arg`);
+        skipNls();
+        return mkIf(cond, thenBr, elseBr);
+      }
+      if (peek().kind === "id" && !RESERVED_KEYWORDS.has(peek().text) && isOp("=", 1)) {
+        const nm = next().text;
+        next();
+        const val = parseExpr(stack, `${path}.v`, 0);
+        skipNls();
+        overlay.binderNames[path] = nm;
+        const rest = parseIndentStmts([...stack, nm], `${path}.0`);
+        return letBind(val, rest);
+      }
+      const e = parseExpr(stack, path, 0);
+      skipNls();
+      return e;
+    };
+    const parseAtom = (stack, path) => {
+      const t = peek();
+      if (isOp("\\")) {
+        next();
+        const pNames2 = [];
+        while (peek().kind === "id") pNames2.push(next().text);
+        expectOp("->");
+        let lp = path;
+        for (const pn of pNames2) {
+          overlay.binderNames[lp] = pn;
+          lp = `${lp}.0`;
+        }
+        let body2 = parseExpr([...stack, ...pNames2], lp, 0);
+        for (let i = pNames2.length - 1; i >= 0; i--) body2 = lam(body2);
+        return body2;
+      }
+      if (isId("fun")) {
+        next();
+        const pNames2 = [];
+        while (peek().kind === "id") pNames2.push(next().text);
+        expectOp("->");
+        let lp = path;
+        for (const pn of pNames2) {
+          overlay.binderNames[lp] = pn;
+          lp = `${lp}.0`;
+        }
+        let body2 = parseExpr([...stack, ...pNames2], lp, 0);
+        for (let i = pNames2.length - 1; i >= 0; i--) body2 = lam(body2);
+        return body2;
+      }
+      if (isId("lambda")) {
+        next();
+        const pNames2 = [];
+        if (peek().kind === "id") {
+          pNames2.push(expectId());
+          while (isPunct(",")) {
+            next();
+            pNames2.push(expectId());
+          }
+        }
+        expectOp(":");
+        let lp = path;
+        for (const pn of pNames2) {
+          overlay.binderNames[lp] = pn;
+          lp = `${lp}.0`;
+        }
+        let body2 = parseExpr([...stack, ...pNames2], lp, 0);
+        for (let i = pNames2.length - 1; i >= 0; i--) body2 = lam(body2);
+        return body2;
+      }
+      if (isOp("|")) {
+        next();
+        const pNames2 = [];
+        if (!isOp("|")) {
+          pNames2.push(expectId());
+          while (isPunct(",")) {
+            next();
+            pNames2.push(expectId());
+          }
+        }
+        expectOp("|");
+        let lp = path;
+        for (const pn of pNames2) {
+          overlay.binderNames[lp] = pn;
+          lp = `${lp}.0`;
+        }
+        let body2 = parseExpr([...stack, ...pNames2], lp, 0);
+        for (let i = pNames2.length - 1; i >= 0; i--) body2 = lam(body2);
+        return body2;
+      }
+      if (isDispLambdaAhead()) {
+        expectPunct("{");
+        const pNames2 = [expectId()];
+        while (isPunct(",")) {
+          next();
+          pNames2.push(expectId());
+        }
+        expectPunct("}");
+        expectOp("=>");
+        let lp = path;
+        for (const pn of pNames2) {
+          overlay.binderNames[lp] = pn;
+          lp = `${lp}.0`;
+        }
+        let body2 = parseExpr([...stack, ...pNames2], lp, 0);
+        for (let i = pNames2.length - 1; i >= 0; i--) body2 = lam(body2);
+        return body2;
+      }
+      if (isId("let")) {
+        next();
+        const nm = expectId();
+        if (isOp(":=")) next();
+        else expectOp("=");
+        const val = parseExpr(stack, `${path}.v`, 0);
+        expectId("in");
+        overlay.binderNames[path] = nm;
+        const body2 = parseExpr([...stack, nm], `${path}.0`, 0);
+        return letBind(val, body2);
+      }
+      if (isId("if")) {
+        next();
+        const cond = parseExpr(stack, `${path}.c`, 0);
+        if (isPunct("{")) {
+          const tBr2 = parseBraceBlock(stack, `${path}.t`);
+          expectId("else");
+          const eBr2 = isId("if") ? parseAtom(stack, `${path}.arg`) : parseBraceBlock(stack, `${path}.arg`);
+          return mkIf(cond, tBr2, eBr2);
+        }
+        expectId("then");
+        const tBr = parseExpr(stack, `${path}.t`, 0);
+        expectId("else");
+        const eBr = parseExpr(stack, `${path}.arg`, 0);
+        return mkIf(cond, tBr, eBr);
+      }
+      if (isPunct("(")) {
+        if (isDepPiAhead()) return parseType(stack, path);
+        next();
+        const e = parseExpr(stack, path, 0);
+        expectPunct(")");
+        return e;
+      }
+      if (isPunct("[")) {
+        next();
+        const elems = [];
+        if (!isPunct("]")) {
+          elems.push(parseExpr(stack, `${path}.l0`, 0));
+          while (isPunct(",")) {
+            next();
+            if (isPunct("]")) break;
+            elems.push(parseExpr(stack, `${path}.l${elems.length}`, 0));
+          }
+        }
+        expectPunct("]");
+        return mkListLit(elems);
+      }
+      if (isPunct("{")) {
+        if (isRecordAhead()) {
+          next();
+          const fields = [];
+          if (!isPunct("}")) {
+            while (true) {
+              const k = expectId();
+              const assignTok = next();
+              if (assignTok.kind !== "op" || assignTok.text !== "=" && assignTok.text !== ":" && assignTok.text !== ":=") {
+                throw new Error(`Line ${assignTok.line}: expected '=', ':', or ':=' in record field '${k}'`);
+              }
+              const val = parseExpr(stack, `${path}.f.${k}`, 0);
+              fields.push([k, val]);
+              if (isPunct(",")) {
+                next();
+                if (isPunct("}")) break;
+                continue;
+              }
+              break;
+            }
+          }
+          expectPunct("}");
+          return rec(fields);
+        }
+        return parseBraceBlock(stack, path);
+      }
+      if (t.kind === "num") {
+        next();
+        return natLit(Number(t.text));
+      }
+      if (t.kind === "str") {
+        next();
+        return strLit(t.text);
+      }
+      if (t.kind === "id" && !RESERVED_KEYWORDS.has(t.text)) {
+        next();
+        return resolveIdent(t.text, stack);
+      }
+      throw new Error(`Line ${t.line}: unexpected token '${t.text}'`);
+    };
+    const parseApp = (stack, path, sameLineOnly) => {
+      let lhs = parseAtom(stack, path);
+      if (p.callStyle === "paren_comma") {
+        while (isPunct("(") && (sameLineOnly === void 0 || peek().line === sameLineOnly)) {
+          next();
+          if (isPunct(")")) {
+            next();
+            continue;
+          }
+          const args = [parseExpr(stack, `${path}.a0`, 0)];
+          while (isPunct(",")) {
+            next();
+            args.push(parseExpr(stack, `${path}.a${args.length}`, 0));
+          }
+          expectPunct(")");
+          for (const a of args) lhs = app(lhs, a);
+        }
+      } else {
+        let argIdx = 0;
+        while (canStartAtom() && (sameLineOnly === void 0 || peek().line === sameLineOnly)) {
+          const arg = parseAtom(stack, `${path}.a${argIdx++}`);
+          lhs = app(lhs, arg);
+        }
+      }
+      return lhs;
+    };
+    const parseExpr = (stack, path, minPrec) => {
+      let lhs = parseApp(stack, path);
+      while (true) {
+        if (p.pipeOp && isOp(p.pipeOp) && 2 >= minPrec) {
+          next();
+          const rhs = parseExpr(stack, `${path}.pr`, 3);
+          lhs = app(rhs, lhs);
+          continue;
+        }
+        const t = peek();
+        if (t.kind === "op") {
+          const op = symToOp.get(t.text);
+          if (op && op.prec >= minPrec) {
+            next();
+            const nextMin = op.assoc === "left" ? op.prec + 1 : op.prec;
+            const rhs = parseExpr(stack, `${path}.r`, nextMin);
+            lhs = app(app(ref(op.hash), lhs), rhs);
+            continue;
+          }
+        }
+        if (p.ifStyle === "py_if" && isId("if") && 1 >= minPrec) {
+          next();
+          const cond = parseExpr(stack, `${path}.c`, 2);
+          expectId("else");
+          const elseBr = parseExpr(stack, `${path}.arg`, 1);
+          lhs = mkIf(cond, lhs, elseBr);
+          continue;
+        }
+        break;
+      }
+      return lhs;
+    };
+    const finishDef = (defName, pNames2, rawInner, type, explicitRec = false) => {
+      let wrapped = rawInner;
+      for (let i = pNames2.length - 1; i >= 0; i--) wrapped = lam(wrapped);
+      let finalBody;
+      if (explicitRec || mentionsBvar(wrapped, 0)) {
+        const remapped = {};
+        for (const [k, v] of Object.entries(overlay.binderNames)) {
+          if (k === "val") remapped["val.arg.0"] = v;
+          else if (k.startsWith("val.")) remapped[`val.arg.0.${k.slice(4)}`] = v;
+          else remapped[k] = v;
+        }
+        remapped["val.arg"] = defName;
+        overlay.binderNames = remapped;
+        finalBody = app(ref(PRIM.fix), lam(wrapped));
+      } else {
+        finalBody = shiftBvars(wrapped, -1, 0);
+      }
+      return { name: defName, body: finalBody, type, overlay };
+    };
+    skipNls();
+    if (isId("fn")) {
+      next();
+      const defName = expectId();
+      expectPunct("(");
+      const params = [];
+      const tyStack = [];
+      let tp = "ty";
+      if (!isPunct(")")) {
+        while (true) {
+          const pn = expectId();
+          let pty;
+          if (isOp(":")) {
+            next();
+            pty = parseType(tyStack, `${tp}.0`);
+            overlay.binderNames[tp] = pn;
+            tp = `${tp}.1`;
+          }
+          params.push({ name: pn, ty: pty });
+          tyStack.push(pn);
+          if (isPunct(",")) {
+            next();
+            if (isPunct(")")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      expectPunct(")");
+      let type = null;
+      if (isOp("->")) {
+        next();
+        const retTy = parseType(tyStack, tp);
+        if (params.every((x) => x.ty !== void 0)) {
+          let acc = retTy;
+          for (let i = params.length - 1; i >= 0; i--) acc = pi(params[i].ty, acc);
+          type = acc;
+        }
+      }
+      const pNames2 = params.map((x) => x.name);
+      let bp2 = "val";
+      for (const pn of pNames2) {
+        overlay.binderNames[bp2] = pn;
+        bp2 = `${bp2}.0`;
+      }
+      const body2 = parseBraceBlock([defName, ...pNames2], bp2);
+      return finishDef(defName, pNames2, body2, type);
+    }
+    if (isId("const")) {
+      next();
+      const defName = expectId();
+      let type = null;
+      if (isOp(":")) {
+        next();
+        type = parseType([], "ty");
+      }
+      expectOp("=");
+      const body2 = parseExpr([defName], "val", 0);
+      if (isPunct(";")) next();
+      return finishDef(defName, [], body2, type);
+    }
+    if (isId("def")) {
+      next();
+      const defName = expectId();
+      expectPunct("(");
+      const params = [];
+      const tyStack = [];
+      let tp = "ty";
+      if (!isPunct(")")) {
+        while (true) {
+          const pn = expectId();
+          let pty;
+          if (isOp(":")) {
+            next();
+            pty = parseType(tyStack, `${tp}.0`);
+            overlay.binderNames[tp] = pn;
+            tp = `${tp}.1`;
+          }
+          params.push({ name: pn, ty: pty });
+          tyStack.push(pn);
+          if (isPunct(",")) {
+            next();
+            if (isPunct(")")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      expectPunct(")");
+      let type = null;
+      if (isOp("->")) {
+        next();
+        const retTy = parseType(tyStack, tp);
+        if (params.every((x) => x.ty !== void 0)) {
+          let acc = retTy;
+          for (let i = params.length - 1; i >= 0; i--) acc = pi(params[i].ty, acc);
+          type = acc;
+        }
+      }
+      expectOp(":");
+      const pNames2 = params.map((x) => x.name);
+      let bp2 = "val";
+      for (const pn of pNames2) {
+        overlay.binderNames[bp2] = pn;
+        bp2 = `${bp2}.0`;
+      }
+      const body2 = parseIndentBlock([defName, ...pNames2], bp2);
+      return finishDef(defName, pNames2, body2, type);
+    }
+    let mlType = null;
+    if (isId("val")) {
+      next();
+      expectId();
+      expectOp(":");
+      mlType = parseType([], "ty", true);
+      skipNls();
+    }
+    if (isId("let")) {
+      next();
+      let explicitRec = false;
+      if (isId("rec")) {
+        next();
+        explicitRec = true;
+      }
+      const defName = expectId();
+      const pNames2 = [];
+      while (peek().kind === "id" && !RESERVED_KEYWORDS.has(peek().text)) {
+        pNames2.push(next().text);
+      }
+      if (isOp(":")) {
+        next();
+        mlType = parseType([], "ty");
+      }
+      expectOp("=");
+      let bp2 = "val";
+      for (const pn of pNames2) {
+        overlay.binderNames[bp2] = pn;
+        bp2 = `${bp2}.0`;
+      }
+      const body2 = parseExpr([defName, ...pNames2], bp2, 0);
+      return finishDef(defName, pNames2, body2, mlType, explicitRec);
+    }
+    let dispRec = false;
+    if (isId("rec")) {
+      next();
+      dispRec = true;
+    }
+    const firstId = expectId();
+    if (isOp("::") || isOp(":=")) {
+      let type = null;
+      if (isOp("::")) {
+        next();
+        type = parseType([], "ty", true);
+        skipNls();
+        if (isOp(":=>")) {
+          next();
+          const body4 = parseExpr([firstId], "val", 0);
+          return finishDef(firstId, [], body4, type, dispRec);
+        }
+        const defName2 = expectId();
+        const pNames2 = [];
+        while (peek().kind === "id" && !RESERVED_KEYWORDS.has(peek().text)) {
+          pNames2.push(next().text);
+        }
+        expectOp("=");
+        let bp2 = "val";
+        for (const pn of pNames2) {
+          overlay.binderNames[bp2] = pn;
+          bp2 = `${bp2}.0`;
+        }
+        const body3 = parseExpr([defName2, ...pNames2], bp2, 0);
+        return finishDef(defName2, pNames2, body3, type, dispRec);
+      }
+      next();
+      const body2 = parseExpr([firstId], "val", 0);
+      return finishDef(firstId, [], body2, null, dispRec);
+    }
+    if (isOp(":")) {
+      next();
+      const type = parseType([], "ty");
+      expectOp("=");
+      const body2 = parseExpr([firstId], "val", 0);
+      return finishDef(firstId, [], body2, type);
+    }
+    const pNames = [];
+    while (peek().kind === "id" && !RESERVED_KEYWORDS.has(peek().text)) {
+      pNames.push(next().text);
+    }
+    expectOp("=");
+    let bp = "val";
+    for (const pn of pNames) {
+      overlay.binderNames[bp] = pn;
+      bp = `${bp}.0`;
+    }
+    const body = parseExpr([firstId, ...pNames], bp, 0);
+    return finishDef(firstId, pNames, body, null);
+  }
+
+  // research/parsing/engine.ts
+  function projectStoredDef(store2, defId, def, cfg, scheme) {
+    const env = buildNameEnv(store2, scheme, cfg.allowHyphenIdent);
+    const headHash = store2.heads.get(defId);
+    const defName = (headHash ? env.hashToName.get(headHash) : void 0) ?? store2.defaultNames.get(defId) ?? defId;
+    const overlay = store2.overlays.get(def.hash) ?? emptyOverlay();
+    let text;
+    if (cfg.family === "sexp") {
+      text = prettySexp(defName, def.body, def.type ?? null, overlay, env, cfg);
+    } else if (cfg.family === "postfix") {
+      text = prettyPostfix(defName, def.body, def.type ?? null, overlay, env, cfg, store2);
+    } else {
+      text = prettyPratt(defName, def.body, def.type ?? null, overlay, env, cfg);
+    }
+    return {
+      defId,
+      defName,
+      hash: def.hash,
+      treeHash: def.treeHash,
+      treeSize: def.treeSize,
+      text,
+      canonicalCore: serializeCore(def.body),
+      overlay
+    };
+  }
+  function projectDef(store2, defId, cfg, scheme, versionHash) {
+    const h = versionHash ?? store2.heads.get(defId);
+    if (!h) throw new Error(`Unknown definition '${defId}'`);
+    const def = store2.defs.get(h);
+    if (!def) throw new Error(`Missing stored hash ${h}`);
+    return projectStoredDef(store2, defId, def, cfg, scheme);
+  }
+  function parseFromView(store2, text, cfg, scheme) {
+    const env = buildNameEnv(store2, scheme, cfg.allowHyphenIdent);
+    if (cfg.family === "sexp") return parseSexp(text, env, cfg);
+    if (cfg.family === "postfix") return parsePostfix(text, env, cfg, store2);
+    return parsePratt(text, env, cfg);
+  }
+  function canonicalizeOverlay(type, ov) {
+    const depTyPaths = /* @__PURE__ */ new Set();
+    const walkTy = (node, path) => {
+      if (!node || node.tag !== "pi") return;
+      if (mentionsBvar(node.codomain, 0)) depTyPaths.add(path);
+      walkTy(node.codomain, `${path}.1`);
+    };
+    walkTy(type, "ty");
+    const binderNames = {};
+    for (const [k, v] of Object.entries(ov.binderNames)) {
+      if ((k === "ty" || k.startsWith("ty.")) && !depTyPaths.has(k)) continue;
+      binderNames[k] = v;
+    }
+    return { ...ov, binderNames };
+  }
+  function updateFromView(store2, defId, text, cfg, scheme) {
+    const check = checkSyntaxConfig(cfg);
+    if (!check.ok) {
+      const first = check.issues.find((i) => i.severity === "error");
+      throw new Error(`Invalid syntax config (${first.code}): ${first.message}`);
+    }
+    const oldHash = store2.heads.get(defId);
+    if (!oldHash) throw new Error(`Unknown definition '${defId}'`);
+    const env = buildNameEnv(store2, scheme, cfg.allowHyphenIdent);
+    const oldDisplayName = env.hashToName.get(oldHash) ?? store2.defaultNames.get(defId) ?? defId;
+    const parsed = parseFromView(store2, text, cfg, scheme);
+    const cleanOverlay = canonicalizeOverlay(parsed.type, parsed.overlay);
+    const defaultName = store2.defaultNames.get(defId) ?? defId;
+    let renamedFrom;
+    let renamedTo;
+    if (parsed.name !== oldDisplayName) {
+      renamedFrom = oldDisplayName;
+      renamedTo = parsed.name;
+      scheme.overrides[defId] = parsed.name;
+    }
+    const res = putDef(store2, defId, defaultName, parsed.body, parsed.type, cleanOverlay, cfg.id);
+    if (res.layer === 1) {
+      return {
+        ok: true,
+        layer: 1,
+        oldHash,
+        newHash: res.hash,
+        renamedFrom,
+        renamedTo,
+        message: `L1 Semantic Commit: minted ${res.hash} (parent ${oldHash})`
+      };
+    }
+    if (res.layer === 2) {
+      return {
+        ok: true,
+        layer: 2,
+        oldHash,
+        newHash: res.hash,
+        renamedFrom,
+        renamedTo,
+        message: `L2 Presentation Update: doc/param names updated, Core IR hash ${res.hash} unchanged`
+      };
+    }
+    if (renamedTo) {
+      store2.history.unshift({
+        id: store2.nextCommitId++,
+        defId,
+        layer: 3,
+        coreHash: res.hash,
+        parentCoreHash: res.hash,
+        summary: `Renamed ${renamedFrom} -> ${renamedTo} in '${scheme.label}' (hash unchanged)`,
+        syntaxId: cfg.id,
+        timestamp: Date.now()
+      });
+      return {
+        ok: true,
+        layer: 3,
+        oldHash,
+        newHash: res.hash,
+        renamedFrom,
+        renamedTo,
+        message: `L3 Naming Update: '${renamedFrom}' -> '${renamedTo}' in ${scheme.label}, Core IR hash ${res.hash} unchanged`
+      };
+    }
+    return {
+      ok: true,
+      layer: 0,
+      oldHash,
+      newHash: res.hash,
+      message: `L5 Formatting Only: no semantic or overlay change (${res.hash})`
+    };
+  }
+  function verifyRoundTrip(store2, defId, cfg, scheme) {
+    const originalHash = store2.heads.get(defId);
+    try {
+      const projected = projectDef(store2, defId, cfg, scheme);
+      const reparsed = parseFromView(store2, projected.text, cfg, scheme);
+      const roundTripHash = hashDef(reparsed.body, reparsed.type);
+      const ok = roundTripHash === originalHash;
+      return {
+        defId,
+        syntaxId: cfg.id,
+        namingId: scheme.id,
+        ok,
+        originalHash,
+        roundTripHash,
+        error: ok ? void 0 : `Hash mismatch: expected ${originalHash}, got ${roundTripHash}
+--- Projected ---
+${projected.text}
+--- Orig Core ---
+${projected.canonicalCore}
+--- Parsed Core ---
+${serializeCore(reparsed.body)}`
+      };
+    } catch (err) {
+      return {
+        defId,
+        syntaxId: cfg.id,
+        namingId: scheme.id,
+        ok: false,
+        originalHash,
+        error: err instanceof Error ? err.message : String(err)
+      };
+    }
+  }
+
+  // research/parsing/demo_entry.ts
+  var { store, samples } = createDemoStore();
+  var presets = createSyntaxPresets();
+  var schemes = defaultNamingSchemes();
+  var activeDefId = "fact";
+  var activeTab = "gallery";
+  var paneA = {
+    id: "A",
+    cfg: cloneConfig(presets.python),
+    namingId: "snake",
+    dirty: false,
+    customOpen: false
+  };
+  var paneB = {
+    id: "B",
+    cfg: cloneConfig(presets.haskell),
+    namingId: "camel",
+    dirty: false,
+    customOpen: false
+  };
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v;
+      else node.setAttribute(k, v);
+    }
+    for (const c of children) node.append(typeof c === "string" ? document.createTextNode(c) : c);
+    return node;
+  }
+  function evalCurrentDef() {
+    const sample = samples.find((s) => s.defId === activeDefId);
+    if (!sample) return { label: activeDefId, output: "(no sample)", ok: true };
+    try {
+      const h = store.heads.get(activeDefId);
+      const v = evalCore(apps(ref(h), ...sample.args), store);
+      return { label: sample.label, output: formatVal(v), ok: true };
+    } catch (err) {
+      return { label: sample.label, output: err instanceof Error ? err.message : String(err), ok: false };
+    }
+  }
+  function renderHeader() {
+    const pills = document.getElementById("def-pills");
+    pills.innerHTML = "";
+    for (const id of store.order) {
+      const btn = el(
+        "button",
+        { class: `pill ${id === activeDefId ? "active" : ""}` },
+        store.defaultNames.get(id) ?? id
+      );
+      btn.onclick = () => {
+        activeDefId = id;
+        paneA.dirty = false;
+        paneB.dirty = false;
+        paneA.status = void 0;
+        paneB.status = void 0;
+        renderAll();
+      };
+      pills.append(btn);
+    }
+    const headHash = store.heads.get(activeDefId);
+    const def = store.defs.get(headHash);
+    const ev = evalCurrentDef();
+    document.getElementById("meta-l1-hash").textContent = def.hash;
+    document.getElementById("meta-l0-hash").textContent = `${def.treeHash} (${def.treeSize} nodes)`;
+    const evEl = document.getElementById("meta-eval");
+    evEl.textContent = `${ev.label}  \u21D2  ${ev.output}`;
+    evEl.className = `meta-val ${ev.ok ? "eval-ok" : "eval-err"}`;
+  }
+  function renderCustomizer(pane, container) {
+    container.innerHTML = "";
+    if (!pane.customOpen) {
+      container.style.display = "none";
+      return;
+    }
+    container.style.display = "grid";
+    const cfg = pane.cfg;
+    const addSelect = (label, value, opts, onChange) => {
+      const wrap = el("label", { class: "cfg-field" }, el("span", {}, label));
+      const sel = el("select");
+      for (const [val, text] of opts) {
+        const o = el("option", { value: val }, text);
+        if (val === value) o.selected = true;
+        sel.append(o);
+      }
+      sel.onchange = () => {
+        onChange(sel.value);
+        pane.dirty = false;
+        renderAll();
+      };
+      wrap.append(sel);
+      container.append(wrap);
+    };
+    const addToggle = (label, checked, onChange) => {
+      const wrap = el("label", { class: "cfg-field cfg-toggle" });
+      const inp = el("input", { type: "checkbox" });
+      inp.checked = checked;
+      inp.onchange = () => {
+        onChange(inp.checked);
+        pane.dirty = false;
+        renderAll();
+      };
+      wrap.append(inp, el("span", {}, label));
+      container.append(wrap);
+    };
+    addSelect(
+      "Grammar Family",
+      cfg.family,
+      [
+        ["pratt", "Pratt / Infix"],
+        ["sexp", "S-expr (Lisp)"],
+        ["postfix", "Postfix (RPN)"]
+      ],
+      (v) => {
+        cfg.family = v;
+        cfg.id = `custom-${v}`;
+      }
+    );
+    if (cfg.family === "pratt") {
+      const p = cfg.pratt;
+      addSelect("Call Style", p.callStyle, [["juxt", "f a b (juxt)"], ["paren_comma", "f(a, b)"]], (v) => {
+        p.callStyle = v;
+      });
+      addSelect("Blocks", p.blockStyle, [["expr", "expr (let..in)"], ["braces", "{ ... } braces"], ["indent", "Python indent"]], (v) => {
+        p.blockStyle = v;
+      });
+      addSelect("If Style", p.ifStyle, [["if_then_else", "if c then t else e"], ["if_brace_else", "if c { t } else { e }"], ["py_if", "Python if:/else:"]], (v) => {
+        p.ifStyle = v;
+      });
+      addSelect("Def Header", p.defStyle, [
+        ["haskell_sig", "Haskell (::)"],
+        ["ml_let", "ML (val / let)"],
+        ["rust_fn", "Rust (fn)"],
+        ["python_def", "Python (def)"],
+        ["disp_colon", "Disp (:: :=>)"]
+      ], (v) => {
+        p.defStyle = v;
+      });
+      addSelect("Lambda", p.lambdaStyle, [
+        ["backslash_arrow", "\\x ->"],
+        ["fun_arrow", "fun x ->"],
+        ["pipe_bar", "|x|"],
+        ["py_lambda", "lambda x:"],
+        ["disp_brace", "{x} =>"]
+      ], (v) => {
+        p.lambdaStyle = v;
+      });
+      addSelect("Record", p.recordStyle, [["brace_eq", "{ k = v }"], ["brace_colon", "{ k: v }"], ["disp_walrus", "{ k := v }"]], (v) => {
+        p.recordStyle = v;
+      });
+      addToggle("Infix ops (+, *, ==)", p.useInfixOps, (b) => {
+        p.useInfixOps = b;
+      });
+      addToggle("Pipe |> (auto >= 2)", p.pipeOp !== null && p.autoPipeMinDepth > 0, (b) => {
+        p.pipeOp = b ? "|>" : null;
+        p.autoPipeMinDepth = b ? 2 : 0;
+      });
+      addToggle("Hyphen idents (test collision!)", cfg.allowHyphenIdent, (b) => {
+        cfg.allowHyphenIdent = b;
+      });
+    } else if (cfg.family === "sexp") {
+      addSelect("Brackets", cfg.sexp.openParen, [["(", "( ... )"], ["[", "[ ... ]"]], (v) => {
+        cfg.sexp.openParen = v;
+        cfg.sexp.closeParen = v === "(" ? ")" : "]";
+      });
+      addSelect("Def keyword", cfg.sexp.defKw, [["define", "define"], ["defn", "defn"], ["def", "def"]], (v) => {
+        cfg.sexp.defKw = v;
+      });
+      addSelect("Lambda keyword", cfg.sexp.lamKw, [["lambda", "lambda"], ["fn", "fn"], ["lam", "lam"]], (v) => {
+        cfg.sexp.lamKw = v;
+      });
+      addToggle("Operator aliases (+, *, =)", cfg.sexp.useOperatorAliases, (b) => {
+        cfg.sexp.useOperatorAliases = b;
+      });
+    } else {
+      addSelect("Quotations", cfg.postfix.quoteOpen, [["[", "[ ... ]"], ["{", "{ ... }"]], (v) => {
+        cfg.postfix.quoteOpen = v;
+        cfg.postfix.quoteClose = v === "[" ? "]" : "}";
+      });
+      addToggle("Operator aliases (+, *, ==)", cfg.postfix.useOperatorAliases, (b) => {
+        cfg.postfix.useOperatorAliases = b;
+      });
+    }
+  }
+  function renderPane(pane) {
+    const root = document.getElementById(`pane-${pane.id}`);
+    const presetSel = root.querySelector(".preset-select");
+    const namingSel = root.querySelector(".naming-select");
+    const customBtn = root.querySelector(".custom-btn");
+    const customBox = root.querySelector(".custom-box");
+    const checkBadge = root.querySelector(".check-badge");
+    const editor = root.querySelector(".code-editor");
+    const syncBtn = root.querySelector(".sync-btn");
+    const resetBtn = root.querySelector(".reset-btn");
+    const statusEl = root.querySelector(".pane-status");
+    if (presetSel.options.length === 0) {
+      for (const p of Object.values(presets)) {
+        presetSel.append(el("option", { value: p.id }, p.label));
+      }
+      presetSel.onchange = () => {
+        const chosen = presets[presetSel.value];
+        pane.cfg = cloneConfig(chosen);
+        pane.namingId = chosen.defaultNamingId;
+        pane.dirty = false;
+        pane.status = void 0;
+        renderAll();
+      };
+    }
+    if (presets[pane.cfg.id]) presetSel.value = pane.cfg.id;
+    if (namingSel.options.length === 0) {
+      for (const sc of Object.values(schemes)) {
+        namingSel.append(el("option", { value: sc.id }, sc.label));
+      }
+      namingSel.onchange = () => {
+        pane.namingId = namingSel.value;
+        pane.dirty = false;
+        pane.status = void 0;
+        renderAll();
+      };
+    }
+    namingSel.value = pane.namingId;
+    customBtn.textContent = pane.customOpen ? "Hide Axes \u25B4" : "Tune Axes \u25BE";
+    customBtn.onclick = () => {
+      pane.customOpen = !pane.customOpen;
+      renderCustomizer(pane, customBox);
+    };
+    renderCustomizer(pane, customBox);
+    const check = checkSyntaxConfig(pane.cfg);
+    if (check.ok && check.issues.length === 0) {
+      checkBadge.textContent = `\u2713 ${pane.cfg.family} config valid`;
+      checkBadge.className = "check-badge ok";
+      checkBadge.title = "Unambiguous grammar coordinates";
+    } else if (check.ok) {
+      checkBadge.textContent = `\u26A0 ${check.issues.length} warning`;
+      checkBadge.className = "check-badge warn";
+      checkBadge.title = check.issues.map((i) => `${i.code}: ${i.message}`).join("\n");
+    } else {
+      const err = check.issues.find((i) => i.severity === "error");
+      checkBadge.textContent = `\u2715 ${err.code}`;
+      checkBadge.className = "check-badge err";
+      checkBadge.title = err.message;
+    }
+    const scheme = schemes[pane.namingId];
+    if (!pane.dirty) {
+      const proj = projectDef(store, activeDefId, pane.cfg, scheme);
+      editor.value = proj.text;
+    }
+    editor.oninput = () => {
+      pane.dirty = true;
+      syncBtn.classList.add("pulse");
+    };
+    const doSync = () => {
+      try {
+        const outcome = updateFromView(store, activeDefId, editor.value, pane.cfg, scheme);
+        pane.dirty = false;
+        const other = pane.id === "A" ? paneB : paneA;
+        other.dirty = false;
+        pane.status = { kind: "ok", layer: outcome.layer, text: outcome.message };
+        other.status = {
+          kind: "info",
+          layer: outcome.layer,
+          text: `Synced from View ${pane.id} (${outcome.layer === 1 ? "new L1 hash" : outcome.layer === 2 ? "L2 overlay" : outcome.layer === 3 ? "L3 rename in sibling" : "unchanged"})`
+        };
+        syncBtn.classList.remove("pulse");
+        renderAll();
+      } catch (err) {
+        pane.status = { kind: "err", text: err instanceof Error ? err.message : String(err) };
+        renderStatus(pane, statusEl);
+      }
+    };
+    syncBtn.onclick = doSync;
+    editor.onkeydown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        doSync();
+      }
+    };
+    resetBtn.onclick = () => {
+      pane.dirty = false;
+      pane.status = void 0;
+      syncBtn.classList.remove("pulse");
+      renderAll();
+    };
+    renderStatus(pane, statusEl);
+  }
+  function renderStatus(pane, statusEl) {
+    if (!pane.status) {
+      statusEl.textContent = "Edit code and click Sync (or Ctrl+Enter) to project back into the store.";
+      statusEl.className = "pane-status idle";
+      return;
+    }
+    const layerClass = pane.status.kind === "err" ? "err" : pane.status.layer === 1 ? "l1" : pane.status.layer === 2 ? "l2" : pane.status.layer === 3 ? "l3" : "info";
+    statusEl.textContent = pane.status.text;
+    statusEl.className = `pane-status ${layerClass}`;
+  }
+  function renderBottomPanel() {
+    const tabs = document.querySelectorAll(".tab-btn");
+    tabs.forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === activeTab);
+      b.onclick = () => {
+        activeTab = b.dataset.tab;
+        renderBottomPanel();
+      };
+    });
+    const body = document.getElementById("tab-body");
+    body.innerHTML = "";
+    if (activeTab === "gallery") {
+      const grid = el("div", { class: "gallery-grid" });
+      for (const p of Object.values(presets)) {
+        const sc = schemes[p.defaultNamingId];
+        const proj = projectDef(store, activeDefId, p, sc);
+        const card = el(
+          "div",
+          { class: "gallery-card" },
+          el(
+            "div",
+            { class: "gallery-head" },
+            el("strong", {}, p.label),
+            el("span", { class: `fam-tag fam-${p.family}` }, p.family),
+            el("span", { class: "naming-tag" }, sc.convention)
+          ),
+          el("div", { class: "gallery-sub" }, p.tagline),
+          el("pre", { class: "gallery-code" }, proj.text)
+        );
+        card.onclick = () => {
+          paneB.cfg = cloneConfig(p);
+          paneB.namingId = p.defaultNamingId;
+          paneB.dirty = false;
+          renderAll();
+        };
+        grid.append(card);
+      }
+      body.append(grid);
+      return;
+    }
+    if (activeTab === "lattice") {
+      const rep = compareViews(
+        paneA.cfg,
+        schemes[paneA.namingId].label,
+        paneB.cfg,
+        schemes[paneB.namingId].label
+      );
+      const wrap = el("div", { class: "lattice-wrap" });
+      wrap.append(el("div", { class: "lattice-summary" }, rep.summary));
+      const tbl = el("table", { class: "data-table" });
+      tbl.append(
+        el(
+          "thead",
+          {},
+          el(
+            "tr",
+            {},
+            el("th", {}, "Layer"),
+            el("th", {}, "Axis"),
+            el("th", {}, `View A (${paneA.cfg.label})`),
+            el("th", {}, `View B (${paneB.cfg.label})`),
+            el("th", {}, "Alignment")
+          )
+        )
+      );
+      const tb = el("tbody");
+      for (const r of rep.rows) {
+        tb.append(
+          el(
+            "tr",
+            { class: r.shared ? "row-shared" : "row-diverge" },
+            el("td", { class: "mono" }, r.layer),
+            el("td", {}, r.axis),
+            el("td", { class: "mono" }, r.aVal),
+            el("td", { class: "mono" }, r.bVal),
+            el("td", {}, r.shared ? "\u25CF Aligned" : "\u25CB Diverges")
+          )
+        );
+      }
+      tbl.append(tb);
+      wrap.append(tbl);
+      const diagBox = el("div", { class: "diag-grid" });
+      for (const pane of [paneA, paneB]) {
+        const ck = checkSyntaxConfig(pane.cfg);
+        const box = el("div", { class: "diag-card" });
+        box.append(el("h4", {}, `View ${pane.id} Config Diagnostics (${pane.cfg.family})`));
+        if (ck.issues.length === 0) {
+          box.append(el("div", { class: "diag-ok" }, "\u2713 No token or grammar collisions detected."));
+        } else {
+          for (const iss of ck.issues) {
+            box.append(el("div", { class: `diag-${iss.severity}` }, `[${iss.code}] ${iss.message}`));
+          }
+        }
+        diagBox.append(box);
+      }
+      wrap.append(diagBox);
+      body.append(wrap);
+      return;
+    }
+    if (activeTab === "store") {
+      const grid = el("div", { class: "store-grid" });
+      const headHash = store.heads.get(activeDefId);
+      const def = store.defs.get(headHash);
+      const ov = store.overlays.get(headHash);
+      const projA = projectDef(store, activeDefId, paneA.cfg, schemes[paneA.namingId]);
+      const left = el("div", { class: "store-col" });
+      left.append(
+        el("h4", {}, "L1 Canonical Nameless Core IR (Source of Truth)"),
+        el("pre", { class: "mono-box" }, projA.canonicalCore),
+        el("h4", {}, "L2 Presentation Overlay (Unhashed)"),
+        el("pre", { class: "mono-box" }, JSON.stringify(ov, null, 2))
+      );
+      const mid = el("div", { class: "store-col" });
+      const scA = schemes[paneA.namingId];
+      mid.append(el("h4", {}, `L3 Personal Naming Overrides (${scA.label})`));
+      const envA = buildNameEnv(store, scA, paneA.cfg.allowHyphenIdent);
+      const nameList = el("div", { class: "rename-list" });
+      const editableItems = [
+        ...store.order.map((id) => {
+          const h = store.heads.get(id);
+          return [id, store.defaultNames.get(id) ?? id, envA.hashToName.get(h) ?? id];
+        }),
+        ...Object.entries(PRIM_DEFAULT_NAMES).filter(([, n]) => ["is_zero", "nat_pred", "succ", "is_nil", "head", "tail", "cons"].includes(n)).map(([h, n]) => [h, n, envA.hashToName.get(h) ?? n])
+      ];
+      for (const [key, defNm, curNm] of editableItems) {
+        const row = el("div", { class: "rename-row" }, el("span", { class: "mono dim" }, defNm), el("span", {}, "\u2192"));
+        const inp = el("input", { class: "rename-input", value: curNm });
+        inp.onchange = () => {
+          const v = inp.value.trim();
+          if (v) scA.overrides[key] = v;
+          else delete scA.overrides[key];
+          paneA.dirty = false;
+          paneB.dirty = false;
+          renderAll();
+        };
+        row.append(inp);
+        nameList.append(row);
+      }
+      mid.append(nameList);
+      const right = el("div", { class: "store-col" });
+      right.append(el("h4", {}, `Version History (${store.history.length} commits)`));
+      const hList = el("div", { class: "history-list" });
+      for (const c of store.history.slice(0, 14)) {
+        const item = el(
+          "div",
+          { class: `hist-item hist-l${c.layer}` },
+          el("span", { class: `layer-pill l${c.layer}` }, `L${c.layer}`),
+          el("span", { class: "mono hist-hash" }, c.coreHash),
+          el("span", { class: "hist-msg" }, c.summary)
+        );
+        if (c.defId === activeDefId && c.coreHash !== def.hash && store.defs.has(c.coreHash)) {
+          const revBtn = el("button", { class: "mini-btn" }, "Checkout");
+          revBtn.onclick = () => {
+            store.heads.set(activeDefId, c.coreHash);
+            paneA.dirty = false;
+            paneB.dirty = false;
+            renderAll();
+          };
+          item.append(revBtn);
+        }
+        hList.append(item);
+      }
+      right.append(hList);
+      grid.append(left, mid, right);
+      body.append(grid);
+      return;
+    }
+    if (activeTab === "matrix") {
+      const wrap = el("div", { class: "matrix-wrap" });
+      const presetList = Object.values(presets);
+      let passed = 0;
+      let total = 0;
+      const tbl = el("table", { class: "data-table matrix-table" });
+      const headRow = el("tr", {}, el("th", {}, "Definition"));
+      for (const p of presetList) headRow.append(el("th", {}, p.label));
+      tbl.append(el("thead", {}, headRow));
+      const tb = el("tbody");
+      for (const defId of store.order) {
+        const tr = el("tr", {}, el("td", { class: "mono" }, store.defaultNames.get(defId) ?? defId));
+        for (const p of presetList) {
+          let okCount = 0;
+          let errMsg = "";
+          for (const sc of Object.values(schemes)) {
+            total++;
+            const r = verifyRoundTrip(store, defId, p, sc);
+            if (r.ok) {
+              passed++;
+              okCount++;
+            } else if (!errMsg) errMsg = r.error ?? "failed";
+          }
+          const td = el(
+            "td",
+            { class: okCount === 4 ? "cell-ok" : "cell-err", title: errMsg || "Exact Core IR hash match across all 4 naming schemes" },
+            okCount === 4 ? "\u2713 4/4" : `\u2715 ${okCount}/4`
+          );
+          tr.append(td);
+        }
+        tb.append(tr);
+      }
+      tbl.append(tb);
+      wrap.append(
+        el(
+          "div",
+          { class: `matrix-banner ${passed === total ? "ok" : "err"}` },
+          `Live Round-Trip Proof: ${passed} / ${total} exact Core IR hash matches (parse(pretty(def)) === def across 8 defs \xD7 7 syntaxes \xD7 4 naming schemes)`
+        ),
+        tbl
+      );
+      body.append(wrap);
+    }
+  }
+  function renderAll() {
+    renderHeader();
+    renderPane(paneA);
+    renderPane(paneB);
+    renderBottomPanel();
+  }
+  window.addEventListener("DOMContentLoaded", () => {
+    let ok = 0;
+    let total = 0;
+    for (const p of Object.values(presets)) {
+      for (const sc of Object.values(schemes)) {
+        for (const id of store.order) {
+          total++;
+          if (verifyRoundTrip(store, id, p, sc).ok) ok++;
+        }
+      }
+    }
+    const rtBadge = document.getElementById("rt-badge");
+    rtBadge.textContent = `\u2713 ${ok}/${total} Round-Trips Verified`;
+    rtBadge.onclick = () => {
+      activeTab = "matrix";
+      renderBottomPanel();
+      document.getElementById("bottom-panel").scrollIntoView({ behavior: "smooth" });
+    };
+    renderAll();
+  });
+})();
+</script>
+</body>
+</html>

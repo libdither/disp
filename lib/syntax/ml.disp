@@ -1,0 +1,363 @@
+// ML / Haskell-style syntax frontend written 100% in Disp.
+// Selectable from any file via `#syntax "<path>/ml.disp"`.
+// Exports `parse : List(Nat) -> Result(List(CoreItem), String)`.
+//
+// Features:
+//   -- line comments
+//   open "path" | open raw "path" | open <expr>
+//   def name [: Type] = expr
+//   let name [: Type] = expr
+//   guard <g> name [: Type] = expr
+//   test lhs = rhs
+//   \x y -> body                  (backslash lambdas)
+//   (x : A) -> B  |  A -> B       (dependent Pi and arrow types)
+//   f x y                         (whitespace function application)
+//   x |> f a |> g                 (left-associative pipe operator)
+//   a == b                        (equality via @sugar:tree_eq)
+//   if cond then a else b         (FV-closed short-circuiting conditional)
+//   [1, 2, 3]                     (lists)
+//   { new = fast, proof = pf }    (records)
+
+// lint-allow-file(no-tree-type, const-all-caps, no-deep-pair-chain)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "core_ir.disp"
+
+// ---------------------------------------------------------------- O(1) char classifiers
+let ch_nl := 10
+let ch_cr := 13
+let ch_tab := 9
+let ch_sp := 32
+let ch_quot := 34
+let ch_lp := 40
+let ch_rp := 41
+let ch_comma := 44
+let ch_dash := 45
+let ch_colon := 58
+let ch_semi := 59
+let ch_eq := 61
+let ch_gt := 62
+let ch_lb := 91
+let ch_bs := 92
+let str_bs := [92]
+let ch_rb := 93
+let ch_lc := 123
+let ch_bar := 124
+let ch_rc := 125
+
+let is_ws := {c} => c == ch_sp || c == ch_nl || c == ch_tab || c == ch_cr
+let is_punct1 := {c} =>
+	c == ch_lp || c == ch_rp || c == ch_lb || c == ch_rb || c == ch_lc || c == ch_rc || c == ch_comma || c == ch_colon || c == ch_semi || c == ch_bs || c == ch_eq || c == ch_dash || c == ch_bar || c == ch_quot
+
+let digit_of := {c} =>
+	if (c == 48) { opt_some(0) }
+	else if (c == 49) { opt_some(1) }
+	else if (c == 50) { opt_some(2) }
+	else if (c == 51) { opt_some(3) }
+	else if (c == 52) { opt_some(4) }
+	else if (c == 53) { opt_some(5) }
+	else if (c == 54) { opt_some(6) }
+	else if (c == 55) { opt_some(7) }
+	else if (c == 56) { opt_some(8) }
+	else if (c == 57) { opt_some(9) }
+	else { opt_none }
+
+let rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+let nat_mul10 := {n} => {
+	let n2 := nat_add(n, n)
+	let n4 := nat_add(n2, n2)
+	let n8 := nat_add(n4, n4)
+	nat_add(n8, n2)
+}
+let rec parse_nat_acc := {acc, cs} =>
+	if (cs.is_nil) { opt_some(acc) }
+	else {
+		let d := digit_of(cs.head)
+		if (is_stem(d)) { parse_nat_acc(nat_add(nat_mul10(acc), stem_child(d)), cs.tail) }
+		else { opt_none }
+	}
+let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
+
+// ---------------------------------------------------------------- Tokenizer
+// Token: pair(pair(line, col), pair(kind, val))
+// kind: "Sym" | "Num" | "Str" | "P" | "EOF"
+let mk_tok := {ln, cl, k, v} => pair(pair(ln, cl), pair(k, v))
+let t_loc := {tok} => tok.fst
+let t_kind := {tk} => tk.snd.fst
+let t_val := {tk} => tk.snd.snd
+
+let is_ok := {r} => is_fork(r) && r.fst == "Ok"
+let r_ok := {v} => pair("Ok", v)
+let r_err := {m} => pair("Err", m)
+let r_bind := {r, k} => if (is_ok(r)) { k(r.snd) } else { r }
+
+let rec skip_line := {cs, ln, cl} =>
+	if (cs.is_nil) { pair([], pair(ln, cl)) }
+	else if (cs.head == ch_nl) { pair(cs.tail, pair(succ(ln), 1)) }
+	else { skip_line(cs.tail, ln, succ(cl)) }
+
+let rec read_str := {acc, cs, ln, cl} =>
+	if (cs.is_nil) { r_err("unterminated string") }
+	else if (cs.head == ch_quot) { r_ok(pair(acc.reverse, pair(cs.tail, pair(ln, succ(cl))))) }
+	else if (cs.head == ch_nl) { read_str(cons(ch_nl, acc), cs.tail, succ(ln), 1) }
+	else { read_str(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
+
+let rec read_ident := {acc, cs, ln, cl} =>
+	if (cs.is_nil || is_ws(cs.head) || is_punct1(cs.head)) { pair(acc.reverse, pair(cs, pair(ln, cl))) }
+	else { read_ident(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
+
+let rec lex := {acc, cs, ln, cl} =>
+	if (cs.is_nil) { r_ok(cons(mk_tok(ln, cl, "EOF", ""), acc).reverse) }
+	else {
+		let c := cs.head
+		let tl := cs.tail
+		if (c == ch_nl) { lex(acc, tl, succ(ln), 1) }
+		else if (c == ch_sp || c == ch_tab || c == ch_cr) { lex(acc, tl, ln, succ(cl)) }
+		else if (c == ch_dash && not(tl.is_nil) && tl.head == ch_dash) {
+			let s := skip_line(tl.tail, ln, succ(succ(cl)))
+			lex(acc, s.fst, s.snd.fst, s.snd.snd)
+		}
+		else if (c == ch_dash && not(tl.is_nil) && tl.head == ch_gt) {
+			lex(cons(mk_tok(ln, cl, "P", "->"), acc), tl.tail, ln, succ(succ(cl)))
+		}
+		else if (c == ch_bar && not(tl.is_nil) && tl.head == ch_gt) {
+			lex(cons(mk_tok(ln, cl, "P", "|>"), acc), tl.tail, ln, succ(succ(cl)))
+		}
+		else if (c == ch_eq && not(tl.is_nil) && tl.head == ch_eq) {
+			lex(cons(mk_tok(ln, cl, "P", "=="), acc), tl.tail, ln, succ(succ(cl)))
+		}
+		else if (c == ch_quot) {
+			r_bind(read_str([], tl, ln, succ(cl)), {res} =>
+				lex(cons(mk_tok(ln, cl, "Str", res.fst), acc), res.snd.fst, res.snd.snd.fst, res.snd.snd.snd))
+		}
+		else if (is_punct1(c)) {
+			lex(cons(mk_tok(ln, cl, "P", [c]), acc), tl, ln, succ(cl))
+		}
+		else {
+			let r := read_ident([], cs, ln, cl)
+			let raw := r.fst
+			let st := r.snd
+			let num := try_nat(raw)
+			let tk := if (is_stem(num)) { mk_tok(ln, cl, "Num", stem_child(num)) } else { mk_tok(ln, cl, "Sym", raw) }
+			lex(cons(tk, acc), st.fst, st.snd.fst, st.snd.snd)
+		}
+	}
+
+// ---------------------------------------------------------------- Parser helpers
+// Parse result: Ok(pair(val, rest_toks)) | Err(msg)
+let p_ok := {v, ts} => r_ok(pair(v, ts))
+let p_bind := {r, k} => if (is_ok(r)) { k(r.snd.fst, r.snd.snd) } else { r }
+
+let is_p := {ts, s} => t_kind(ts.head) == "P" && t_val(ts.head) == s
+let is_sym := {ts, s} => t_kind(ts.head) == "Sym" && t_val(ts.head) == s
+let is_eof := {ts} => t_kind(ts.head) == "EOF"
+let is_kw_stop := {w} =>
+	w == "open" || w == "def" || w == "let" || w == "guard" || w == "test" || w == "then" || w == "else"
+
+let starts_atom := {ts} => {
+	let tk := ts.head
+	let k := t_kind(tk)
+	let v := t_val(tk)
+	if (k == "Num" || k == "Str") { true }
+	else if (k == "Sym") { not(is_kw_stop(v)) }
+	else if (k == "P") { v == "(" || v == "[" || v == "{" || v == str_bs }
+	else { false }
+}
+
+let expect_p := {s, ts} => if (is_p(ts, s)) { p_ok(t, ts.tail) } else { r_err("unexpected token") }
+let expect_sym_tok := {ts} => if (t_kind(ts.head) == "Sym") { p_ok(t_val(ts.head), ts.tail) } else { r_err("expected identifier") }
+let wrap_tk := {tk, e} => c_span(t_loc(tk).fst, t_loc(tk).snd, e)
+
+// Check if `ts` (at `(`) begins a dependent Pi binder `(x : A) -> ...`
+let is_dep_pi := {ts} =>
+	is_p(ts, "(") && t_kind(ts.tail.head) == "Sym" && is_p(ts.tail.tail, ":")
+
+// ---------------------------------------------------------------- Mutual recursive expression parser
+// Dispatch by mode tag: "expr" | "pipe" | "eq" | "app" | "atom"
+let rec parse_e := {mode, locals, ts} =>
+	if (mode == "expr") {
+		if (is_dep_pi(ts)) {
+			let open_tk := ts.head
+			let pname := t_val(ts.tail.head)
+			p_bind(parse_e("expr", locals, ts.tail.tail.tail), {dom, ts1} =>
+				p_bind(expect_p(")", ts1), {_u1, ts2} =>
+					p_bind(expect_p("->", ts2), {_u2, ts3} =>
+						p_bind(parse_e("expr", cons(pname, locals), ts3), {cod, ts4} =>
+							p_ok(wrap_tk(open_tk, c_pi(pname, dom, cod)), ts4)))))
+		}
+		else {
+			p_bind(parse_e("pipe", locals, ts), {lhs, ts1} =>
+				if (is_p(ts1, "->")) {
+					p_bind(parse_e("expr", locals, ts1.tail), {rhs, ts2} =>
+						p_ok(wrap_tk(ts.head, c_arrow(lhs, rhs)), ts2))
+				}
+				else { p_ok(lhs, ts1) })
+		}
+	}
+	else if (mode == "pipe") {
+		p_bind(parse_e("eq", locals, ts), {lhs, ts1} => {
+			let more := fix({more, acc, t0} =>
+				if (is_p(t0, "|>")) {
+					p_bind(parse_e("eq", locals, t0.tail), {fn, t1} =>
+						more(wrap_tk(t0.head, c_app(fn, acc)), t1))
+				}
+				else { p_ok(acc, t0) })
+			more(lhs, ts1)
+		})
+	}
+	else if (mode == "eq") {
+		p_bind(parse_e("app", locals, ts), {lhs, ts1} =>
+			if (is_p(ts1, "==")) {
+				p_bind(parse_e("app", locals, ts1.tail), {rhs, ts2} =>
+					p_ok(wrap_tk(ts1.head, c_apps(c_sugar("tree_eq"), [lhs, rhs])), ts2))
+			}
+			else { p_ok(lhs, ts1) })
+	}
+	else if (mode == "app") {
+		p_bind(parse_e("atom", locals, ts), {head_e, ts1} => {
+			let more := fix({more, acc, t0} =>
+				if (starts_atom(t0)) {
+					p_bind(parse_e("atom", locals, t0), {arg, t1} =>
+						more(wrap_tk(ts.head, c_app(acc, arg)), t1))
+				}
+				else { p_ok(acc, t0) })
+			more(head_e, ts1)
+		})
+	}
+	else {
+		// atom
+		let tk := ts.head
+		let k := t_kind(tk)
+		let v := t_val(tk)
+		if (k == "Num") { p_ok(wrap_tk(tk, c_lit(v)), ts.tail) }
+		else if (k == "Str") { p_ok(wrap_tk(tk, c_lit(v)), ts.tail) }
+		else if (k == "P" && v == str_bs) {
+			let read_params := fix({read_params, acc, t0} =>
+				if (is_p(t0, "->")) {
+					if (acc.is_nil) { r_err("lambda: expected parameter before '->'") }
+					else { p_ok(acc.reverse, t0.tail) }
+				}
+				else {
+					p_bind(expect_sym_tok(t0), {p, t1} => read_params(cons(p, acc), t1))
+				})
+			p_bind(read_params([], ts.tail), {ps, ts1} =>
+				p_bind(parse_e("expr", ps.append(locals), ts1), {body, ts2} =>
+					p_ok(wrap_tk(tk, c_lams(ps, body)), ts2)))
+		}
+		else if (k == "P" && v == "(") {
+			p_bind(parse_e("expr", locals, ts.tail), {inner, ts1} =>
+				p_bind(expect_p(")", ts1), {_u, ts2} => p_ok(inner, ts2)))
+		}
+		else if (k == "P" && v == "[") {
+			if (is_p(ts.tail, "]")) { p_ok(wrap_tk(tk, c_leaf), ts.tail.tail) }
+			else {
+				let read_elems := fix({read_elems, acc, t0} =>
+					p_bind(parse_e("expr", locals, t0), {e, t1} =>
+						if (is_p(t1, ",")) { read_elems(cons(e, acc), t1.tail) }
+						else { p_bind(expect_p("]", t1), {_u, t2} => p_ok(cons(e, acc).reverse, t2)) }))
+				p_bind(read_elems([], ts.tail), {es, ts1} => p_ok(wrap_tk(tk, c_list(es)), ts1))
+			}
+		}
+		else if (k == "P" && v == "{") {
+			if (is_p(ts.tail, "}")) { p_ok(wrap_tk(tk, c_rec([])), ts.tail.tail) }
+			else {
+				let read_fields := fix({read_fields, acc, t0} =>
+					p_bind(expect_sym_tok(t0), {fn, t1} =>
+						p_bind(expect_p("=", t1), {_u1, t2} =>
+							p_bind(parse_e("expr", locals, t2), {fv, t3} =>
+								if (is_p(t3, ",")) { read_fields(cons(pair(fn, fv), acc), t3.tail) }
+								else { p_bind(expect_p("}", t3), {_u2, t4} => p_ok(cons(pair(fn, fv), acc).reverse, t4)) }))))
+				p_bind(read_fields([], ts.tail), {fs, ts1} => p_ok(wrap_tk(tk, c_rec(fs)), ts1))
+			}
+		}
+		else if (k == "Sym" && v == "if") {
+			p_bind(parse_e("expr", locals, ts.tail), {c, ts1} =>
+				if (is_sym(ts1, "then")) {
+					p_bind(parse_e("expr", locals, ts1.tail), {th, ts2} =>
+						if (is_sym(ts2, "else")) {
+							p_bind(parse_e("expr", locals, ts2.tail), {el, ts3} =>
+								p_ok(wrap_tk(tk, c_if(locals, c, th, el)), ts3))
+						}
+						else { r_err("if: expected 'else'") })
+				}
+				else { r_err("if: expected 'then'") })
+		}
+		else if (k == "Sym" && v == "use") {
+			let is_raw := is_sym(ts.tail, "raw")
+			let ts1 := if (is_raw) { ts.tail.tail } else { ts.tail }
+			if (t_kind(ts1.head) == "Str") {
+				let opt_fills := if (is_raw) { opt_some([]) } else { opt_none }
+				p_ok(wrap_tk(tk, c_use(t_val(ts1.head), is_raw, opt_fills)), ts1.tail)
+			}
+			else { r_err("use: expected path string") }
+		}
+		else if (k == "Sym" && v == "t") { p_ok(wrap_tk(tk, c_leaf), ts.tail) }
+		else if (k == "Sym") { p_ok(wrap_tk(tk, c_var(v)), ts.tail) }
+		else { r_err("expected expression") }
+	}
+
+// ---------------------------------------------------------------- Top-level items
+let parse_ann_and_val := {ts} =>
+	if (is_p(ts, ":")) {
+		p_bind(parse_e("expr", [], ts.tail), {ty, ts1} =>
+			p_bind(expect_p("=", ts1), {_u, ts2} =>
+				p_bind(parse_e("expr", [], ts2), {val, ts3} =>
+					p_ok(pair(opt_some(ty), val), ts3))))
+	}
+	else {
+		p_bind(expect_p("=", ts), {_u, ts1} =>
+			p_bind(parse_e("expr", [], ts1), {val, ts2} =>
+				p_ok(pair(opt_none, val), ts2)))
+	}
+
+let rec skip_semis := {ts} => if (is_p(ts, ";")) { skip_semis(ts.tail) } else { ts }
+
+let parse_item := {ts} => {
+	let tk := ts.head
+	let ln := t_loc(tk).fst
+	if (is_sym(ts, "open")) {
+		let ts1 := ts.tail
+		if (is_sym(ts1, "raw") && t_kind(ts1.tail.head) == "Str") {
+			p_ok(c_open(wrap_tk(ts1.tail.head, c_use(t_val(ts1.tail.head), true, opt_some([])))), ts1.tail.tail)
+		}
+		else if (t_kind(ts1.head) == "Str") {
+			p_ok(c_open(wrap_tk(ts1.head, c_use(t_val(ts1.head), false, opt_none))), ts1.tail)
+		}
+		else {
+			p_bind(parse_e("expr", [], ts1), {e, ts2} => p_ok(c_open(e), ts2))
+		}
+	}
+	else if (is_sym(ts, "def")) {
+		p_bind(expect_sym_tok(ts.tail), {name, ts1} =>
+			p_bind(parse_ann_and_val(ts1), {tv, ts2} =>
+				p_ok(c_item_span(ln, ln, c_def(name, tv.fst, tv.snd)), ts2)))
+	}
+	else if (is_sym(ts, "let")) {
+		p_bind(expect_sym_tok(ts.tail), {name, ts1} =>
+			p_bind(parse_ann_and_val(ts1), {tv, ts2} =>
+				p_ok(c_item_span(ln, ln, c_let(name, tv.fst, tv.snd)), ts2)))
+	}
+	else if (is_sym(ts, "guard")) {
+		p_bind(parse_e("atom", [], ts.tail), {g, ts1} =>
+			p_bind(expect_sym_tok(ts1), {name, ts2} =>
+				p_bind(parse_ann_and_val(ts2), {tv, ts3} =>
+					p_ok(c_item_span(ln, ln, c_decl(c_app(c_var("guard"), g), name, tv.fst, opt_some(tv.snd))), ts3))))
+	}
+	else if (is_sym(ts, "test")) {
+		p_bind(parse_e("expr", [], ts.tail), {lhs, ts1} =>
+			p_bind(expect_p("=", ts1), {_u, ts2} =>
+				p_bind(parse_e("expr", [], ts2), {rhs, ts3} =>
+					p_ok(c_item_span(ln, ln, c_test(lhs, rhs)), ts3))))
+	}
+	else { r_err("expected top-level open, def, let, guard, or test") }
+}
+
+let rec parse_items := {acc, ts0} => {
+	let ts := skip_semis(ts0)
+	if (is_eof(ts)) { r_ok(acc.reverse) }
+	else { p_bind(parse_item(ts), {it, ts1} => parse_items(cons(it, acc), ts1)) }
+}
+
+/// Entrypoint expected by `#syntax`: `SourceText (List(Nat)) -> Ok(List(CoreItem)) | Err(String)`.
+parse :: {src : List(Nat)} -> Tree :=>
+	r_bind(lex([], src, 1, 1), {toks} => parse_items([], toks))

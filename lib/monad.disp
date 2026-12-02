@@ -26,15 +26,15 @@ raw {
 			bundle_entry(
 				qual_name(type_name, "map"), map_fn, pair("Some", map_ty),
 				[method_meta(type_name, "map", type_name, t_fn("Tree", type_name)),
-				 guard_meta(fn2_equiv_guard(M_tree(Tree), Tree -> Tree))]),
+					guard_meta(fn2_equiv_guard(M_tree(Tree), Tree -> Tree))]),
 			bundle_entry(
 				qual_name(type_name, "flatten"), flatten_fn, pair("Some", flat_ty),
 				[method_meta(type_name, "flatten", type_name, type_name),
-				 guard_meta(fn_equiv_guard(M_tree(M_tree(Tree))))]),
+					guard_meta(fn_equiv_guard(M_tree(M_tree(Tree))))]),
 			bundle_entry(
 				qual_name(type_name, "ap"), ap_fn, pair("Some", ap_ty),
 				[method_meta(type_name, "ap", type_name, t_fn(type_name, type_name)),
-				 guard_meta(fn2_equiv_guard(M_tree(Tree -> Tree), M_tree(Tree)))]),
+					guard_meta(fn2_equiv_guard(M_tree(Tree -> Tree), M_tree(Tree)))]),
 			bundle_entry(
 				qual_name(type_name, "traverse"), traverse_fn, pair("Some", trav_ty),
 				[guard_meta(fn2_equiv_guard(List(Tree), Tree -> M_tree(Tree)))]),
@@ -46,7 +46,7 @@ raw {
 
 	impl Monad {
 		/// Derive checked, guarded `Name.{map, flatten, ap, traverse, sequence}` for a 1-arg monad `M : Type -> Type`
-		derive :: {type_name : List(Nat), M : Type -> Type, pure : Any, flat_map : Any} -> Any :=>
+		derive : {type_name : List(Nat), M : Type -> Type, pure : Any, flat_map : Any} -> Any :=>
 			derive_entries(
 				type_name, M,
 				Implicit({A} => Implicit({B} => M(A) -> (A -> B) -> M(B))),
@@ -57,7 +57,7 @@ raw {
 				pure, flat_map)
 
 		/// Derive checked, guarded `Name.{map, flatten, ap, traverse, sequence}` for a 2-arg monad `F : Type -> Type -> Type` (1st arg fixed, 2nd varies)
-		derive2 :: {type_name : List(Nat), F : Type -> Type -> Type, pure : Any, flat_map : Any} -> Any :=>
+		derive2 : {type_name : List(Nat), F : Type -> Type -> Type, pure : Any, flat_map : Any} -> Any :=>
 			derive_entries(
 				type_name, {T} => F(Tree, T),
 				Implicit({E} => Implicit({A} => Implicit({B} => F(E, A) -> (A -> B) -> F(E, B)))),
