@@ -22,9 +22,9 @@ test is_nat(t(t(t), t)) = false
 // To check f : A -> B without trying every A, hand f an inert token that
 // stands for "some A". A promise is just a recognizable fork carrying the
 // type it promises:
-let hyp_tag := t(t(t, t), t)
-let mk_hyp := {T} => pair(hyp_tag, T)
-let is_hyp := {v} => is_fork(v) && v.fst == hyp_tag
+let HYP_TAG := t(t(t, t), t)
+let mk_hyp := {T} => pair(HYP_TAG, T)
+let is_hyp := {v} => is_fork(v) && v.fst == HYP_TAG
 let hyp_type := pair_snd
 
 // ── 3. THE WALKER: one function routes every check. ──

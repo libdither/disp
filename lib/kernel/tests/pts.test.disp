@@ -1,5 +1,6 @@
 // Recreating lib/theories/{cube,system_t,mltt}.test.disp directly on lib/kernel/kernel.disp.
 // Every type former is a `(check, assume)` evaluator-map combinator; zero ASTs, zero custom ops.
+// lint-allow-file(no-tree-type)
 open use raw "../../prelude.disp"
 open use raw "../../list.disp"
 open use raw "../engine.disp"

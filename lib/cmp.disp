@@ -2,6 +2,7 @@
 open use "kernel/prelude.disp"
 
 let OrderingP := {v} => v == "Less" || v == "Equal" || v == "Greater"
+// lint-allow(no-tree-type)
 Ordering : Type := Refine(Tree, OrderingP)
 
 Less : Ordering := "Less"
@@ -20,6 +21,7 @@ Ordering.reverse : Ordering -> Ordering := {o} =>
 Ordering.then_cmp : Ordering -> Ordering -> Ordering := {a, b} =>
 	if (a == "Equal") { b } else { a }
 
+// lint-allow(no-tree-type)
 tree_cmp : Tree -> Tree -> Ordering := {a, b} =>
 	if (a == b) { Equal }
 	else if (tree_lt(a, b)) { Less }

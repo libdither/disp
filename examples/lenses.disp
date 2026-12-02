@@ -9,6 +9,7 @@
 //   Lens A B  = a pair (fwd : Wit A -> Wit B, back : Wit A -> Chal B -> Chal A)
 //   Verdict   = "Proved" | refuted c | (section 8) a status paired with the laws it trusted
 //   Basis, Assumption, Standing = section 8's justification bookkeeping
+// lint-allow-file(no-tree-type)
 
 open use raw "../prelude.disp"
 open use raw "../list.disp"
@@ -49,9 +50,9 @@ rec check_on : {claim : Claim, w : Wit(claim), cs : List(Chal(claim))} -> Verdic
 	else if (claim(w, cs.head)) { check_on(claim, w, cs.tail) }
 	else { refuted(cs.head) }
 // A few small trees and numbers to test against.
-samples : List(Tree) := [t, t(t), t(t, t), t(t(t)), 0, 1, 2, 3, 4, 5, 9]
-test check_on(nat_fn, succ, samples) = "Proved"
-test check_on(nat_fn, {n} => if (n == 3) { false } else { n }, samples) = refuted(3)
+SAMPLES : List(Tree) := [t, t(t), t(t, t), t(t(t)), 0, 1, 2, 3, 4, 5, 9]
+test check_on(nat_fn, succ, SAMPLES) = "Proved"
+test check_on(nat_fn, {n} => if (n == 3) { false } else { n }, SAMPLES) = refuted(3)
 // "Proved" on samples is NOT a proof for all trees. The rest of this file is about
 // when a finite list is enough.
 
@@ -83,14 +84,14 @@ bool_fn : {v : Tree, x : Tree} -> Bool :=>
 cover : Lens(bool_fn, bool_fn) := lens(
 	{w} => w,
 	{_w, x} => if (Bool(x)) { x } else { true })
-test check_on(cover.holds(bool_fn, bool_fn), not, samples) = "Proved"
+test check_on(cover.holds(bool_fn, bool_fn), not, SAMPLES) = "Proved"
 // A cover that sends everything to `true` is wrong, and the law catches it.
 bad_cover : Lens(bool_fn, bool_fn) := lens({w} => w, {_w, _x} => true)
 // Bool -> Bool except at false, where it returns a non-Bool.
 half : {x : Tree} -> Tree :=>
 	if (x) { true }
 	else { pair(x, x) }
-test check_on(bad_cover.holds(bool_fn, bool_fn), half, samples) = refuted(false)
+test check_on(bad_cover.holds(bool_fn, bool_fn), half, SAMPLES) = refuted(false)
 
 // ---- 5. A certificate = a finite list + a lens whose law you trust
 // Check the two listed challenges; IF cover's law holds, `not` passes every tree.
@@ -172,7 +173,7 @@ chain : {l : Lens(A, B), m : Lens(B, C)} -> Lens(A, C) :=> lens(
 	{w, e} => l.back(w, m.back(l.fwd(w), e)))
 // Bool -> Bool to Bool -> Bool: post-compose with `not`; a challenge comes back unchanged.
 not_after : Lens(bool_fn, bool_fn) := lens({v} => {x} => not(v(x)), {_v, x} => x)
-test check_on((cover.chain(not_after)).holds(bool_fn, bool_fn), not, samples) = "Proved"
+test check_on((cover.chain(not_after)).holds(bool_fn, bool_fn), not, SAMPLES) = "Proved"
 
 // ---- 8. Verdicts that say what they trusted
 // A certificate is a finite check plus the lens laws it leans on. Instead of a bare
@@ -180,7 +181,7 @@ test check_on((cover.chain(not_after)).holds(bool_fn, bool_fn), not, samples) = 
 // weakest justification among them.
 
 // Justified outside disp: a hand proof, or a stronger system.
-by_hand : Basis := "hand"
+BY_HAND : Basis := "hand"
 // Checked on a finite list of (witness, challenge) cases: no counterexample, no proof.
 sampled : {cases : List(Pair(Wit(law), Chal(law)))} -> Basis :=> pair("sampled", cases)
 // Justified by another certificate, which brings its own assumptions along.
@@ -227,16 +228,16 @@ certify : {check : Verdict, uses : List(Assumption)} -> Verdict :=> {
 
 // Section 5's certificate for `not`, with cover's law proved by hand.
 cover_law : {w : Tree, d : Tree} -> Bool := cover.holds(bool_fn, bool_fn)
-cover_hand : Assumption := assume("cover", cover_law, by_hand)
+cover_hand : Assumption := assume("cover", cover_law, BY_HAND)
 test certify(check_on(bool_fn, not, [true, false]), [cover_hand]) = pair("Proved given", ["cover"])
 // The same law only sampled: no counterexample among the cases, so merely plausible.
-law_cases : List(Pair(Tree, Tree)) := cross([not, half, ({x} => x)], samples, pair)
+law_cases : List(Pair(Tree, Tree)) := cross([not, half, ({x} => x)], SAMPLES, pair)
 test certify(check_on(bool_fn, not, [true, false]), [assume("cover", cover_law, sampled(law_cases))]) = pair("Plausible given", ["cover"])
 // Sampling the WRONG cover finds the counterexample to its law, and the certificate falls.
 test certify(check_on(bool_fn, not, [true, false]), [assume("bad_cover", bad_cover.holds(bool_fn, bool_fn), sampled(law_cases))]) = pair("law broken", pair(half, false))
 // A chained lens's law, justified by a certificate built from its parts' laws.
 // Its verdict lists the parts too: deriving adds no trust, but hides none either.
-not_after_hand : Assumption := assume("not_after", not_after.holds(bool_fn, bool_fn), by_hand)
+not_after_hand : Assumption := assume("not_after", not_after.holds(bool_fn, bool_fn), BY_HAND)
 chained : Assumption := assume("chained", (cover.chain(not_after)).holds(bool_fn, bool_fn), by_cert([cover_hand, not_after_hand]))
 test certify(check_on(bool_fn, not, [true, false]), [chained]) = pair("Proved given", ["chained", "cover", "not_after"])
 // Cover's law justified by a certificate that itself assumes cover's law: Löb's trap, caught.

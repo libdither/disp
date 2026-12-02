@@ -1,6 +1,7 @@
 // Native Disp declaration bundles and `enum` builders (zero kernel dependency).
 // Call with `export enum_variants(...)` in raw/bootstrap modules, or
 // `export enum_for(...)` / `export enum_adt(...)` in checked modules.
+// lint-allow-file(no-tree-type)
 raw {
 	open use raw "prelude.disp"
 	open use raw "list.disp"

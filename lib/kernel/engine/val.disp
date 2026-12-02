@@ -1,4 +1,5 @@
 // Boxed unforgeable symbolic values (`Val`), `ValOps` algebra, answers, occurrence checks, and subtree ordering.
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 
 /// Tagged `Val`-space symbolic value (`Conc` | `StemV` | `ForkV` | `Sym`)
@@ -14,11 +15,11 @@ raw {
 	// ---------------------------------------------------------------- answers & helpers
 	/// An `Eval` hook slot, or `dflt` while it is still empty (`t`)
 	or_base : {h : Tree, dflt : Tree} -> Tree :=> if (is_leaf(h)) { dflt } else { h }
-	yes := "Yes"
-	is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == yes } else { false }
-	done : {fuel : Nat} -> Tree :=> pair(yes, fuel)
+	YES := "Yes"
+	is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == YES } else { false }
+	done : {fuel : Nat} -> Tree :=> pair(YES, fuel)
 	found : {x : Tree} -> Tree :=> pair("Found", x)
-	nothing := "Nothing"
+	nothing := "Nothing" // lint-allow(const-all-caps)
 	is_found : Tree -> Bool := {o} => o != nothing
 
 	and_then : {r : Tree, next : Tree -> Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
@@ -38,11 +39,11 @@ raw {
 	//   Sym(k, val) = pair(pair(t, k), val)    (fork with fork fst -> unforgeable symbolic handle)
 	// User programs only execute through `Eval.run` combinator rules, which build `Conc`/`StemV`/`ForkV`
 	// and can NEVER construct `Sym(...)`, so `tok_sig`, `has_tok`, and `"Forge"` guards are unnecessary.
-	teq_tag := "TeqP"
+	TEQ_TAG := "TeqP"
 	fix_sig := (fix({s, x} => s(x))).fst
 	is_fix_fn : Tree -> Bool := {f} => if (is_fork(f)) { f.fst == fix_sig } else { false }
 	is_triage : Tree -> Bool := {f} => if (is_fork(f)) { is_fork(f.fst) } else { false }
-	shape_identity := t(t(t, t), t)
+	SHAPE_IDENTITY := t(t(t, t), t)
 	is_if_triage : Tree -> Bool := {f} =>
 		if ((is_triage : Tree -> Bool)(f)) {
 			let (fl, fk) := f
@@ -70,8 +71,8 @@ raw {
 		call : {f : Tree, x : Tree} -> Tree :=> Val.sym("C", pair(f, x))
 		is_unk : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "U" } else { false }
 		is_call : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "C" } else { false }
-		teq : {a : Tree} -> Tree :=> Val.sym(teq_tag, a)
-		is_teq : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == teq_tag } else { false }
+		teq : {a : Tree} -> Tree :=> Val.sym(TEQ_TAG, a)
+		is_teq : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == TEQ_TAG } else { false }
 		/// Unified application-query markers: tag check, equality reaction, and lazy S-head force
 		tag_ask : {tag : Tree} -> Tree :=> Val.sym("TagQ", tag)
 		is_tag_ask : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "TagQ" } else { false }
@@ -98,7 +99,7 @@ raw {
 		false := Val.conc(false)
 		leaf := Val.conc(t)
 		tree_eq := Val.conc(tree_eq)
-		shape_id := Val.conc(shape_identity)
+		shape_id := Val.conc(SHAPE_IDENTITY)
 
 		is_fix_fn : Tree -> Bool := {f} =>
 			if (is_stem(f)) { is_fix_fn(stem_child(f)) }

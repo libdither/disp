@@ -4,6 +4,7 @@
 //   - Unrecognized plain predicates work directly as types by being called
 //   - Calling `T(x)` inside typechecked code works (including `if (T(x))` narrowing!)
 //   - Parametricity walls are never bypassed by calling `T(x)` on an abstract value
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 
 rec dbl_n : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }

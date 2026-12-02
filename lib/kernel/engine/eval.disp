@@ -1,4 +1,5 @@
 // Unified Val-dispatched `Eval` record (5 fields), `Kit` capability bundle, `EvMeta` accessors, and core `run` loop.
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -11,25 +12,70 @@ raw {
 	open use raw "val.disp"
 	open use raw "cases.disp"
 
-	/// 7-field `Eval.meta` record (`cap, depth, sure, unbox, rec_ctx, arg_tys, ext`); `cap = t` means uncapped
+	/// 7-field `Eval.meta` record: mutable-like per-run state threaded on the outermost `Eval`
 	export Record.new("EvMeta") {
-		cap : Tree, depth : Nat, sure : Bool,
-		unbox : Tree, rec_ctx : Tree, arg_tys : Tree, ext : Tree
+		/// Step budget: `t` (uncapped) or `pair("Cap", n)` remaining steps (faults `"slow"` at 0)
+		cap : Tree
+		/// Case-splitting and recursive-data unfolding depth budget (starts at `CHECK_DEPTH`)
+		depth : Nat
+		/// `true` while evaluating a type family that must finish (`PRUNED_APP` rejects instead of succeeding)
+		sure : Bool
+		/// `Val -> Val` map substituting abstract type parameters with their underlying stand-in types
+		unbox : Tree
+		/// Recursion scope: `"None"`, `PARTIAL_CTX` (allows partial calls), or `pair(fn_v, orig_args)`
+		rec_ctx : Tree
+		/// `List(Pair(Val, TypeVal))` of assumed parameter/call types for stuck recursive tail-call typing
+		arg_tys : Tree
+		/// `List(Pair(key, val))` extensible per-run state (usage ledgers, effects, sensitivity grades)
+		ext : Tree
 	}
 
-	/// 15-field `Kit` capability record (lazy `Record` keeps untouched slots opaque during checking)
+	/// 15-field `Kit` capability record distinguishing check, refute, and concrete execution modes
 	export Record.new("Kit") {
-		run : Tree, res : Tree, base_s : Tree,
-		base_tok : Tree, base_tri : Tree,
-		deep_res : Tree, head_tok : Tree, fresh : Tree,
-		quantify : Tree, is_conc : Tree, cases : Tree,
-		count_occ : Tree, as_type : Tree, mk_type : Tree,
+		/// Core execution loop `(E, fuel, next, machine, k) -> Res` (`Eval.run`, `refute_run`, or `concrete_run`)
+		run : Tree
+		/// Single-step head resolver `(E, v) -> Val` (`Eval.res_val`, or identity in `concrete_kit`)
+		res : Tree
+		/// Base `S`-combinator step handling `drive_type`, `as`/`as_in_world`, `tree_eq`, and normal `S`
+		base_s : Tree
+		/// Fallback for unhandled symbolic head applications (`Val.teq` equality or stuck `Sym`)
+		base_tok : Tree
+		/// Fallback for triage on an unhandled symbolic arg (concrete `type_level` or stuck triage)
+		base_tri : Tree
+		/// Recursive substitution resolver `(E, v) -> Val` (O(1) skip on `Conc`)
+		deep_res : Tree
+		/// Extracts symbolic kind tag (`"U"` / `"C"` / `"N"`) for `with_eq` orientation
+		head_tok : Tree
+		/// Allocates fresh symbolic handles (`Val.call` for `"Call"` labels, else `Val.unk`)
+		fresh : Tree
+		/// Pi-intro driver `(E, fuel, next, A_v, rec_T, f_v, body, k)` (symbolic arg vs `tried(n)` refutation)
+		quantify : Tree
+		/// O(1) concrete-value test (`Val.is_conc`, or always `true` in `concrete_kit`)
+		is_conc : Tree
+		/// Derives covering case shapes from a data predicate (`Derive.for`)
+		cases : Tree
+		/// Counts free occurrences of a handle `u` inside a `Val` (used by substructural `usage_pi`)
+		count_occ : Tree
+		/// Unpacks a callable `TypeVal` (or raw predicate) into `pair(check_fn, assume_fn)`
+		as_type : Tree
+		/// Builds a level-0 `Val`-space type value stamped with this kit's `drive_stem`
+		mk_type : Tree
+		/// Value-representation operations (`boxed_val_ops` vs `raw_val_ops` for `concrete_kit`)
 		val : ValOps
 	}
 
-	/// 5-field `Eval` record: `app = t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)` in slot 1, then `resolve`, `meta`, `kit`, `eq`
+	/// 5-field `Eval` record: unified handler map in slot 1, substitutions, per-run state, kit, and relational `eq`
 	export Record.new("Eval") {
-		app : Tree, resolve : Tree, meta : EvMeta, kit : Kit, eq : Tree
+		/// 4-state unified handler map: `t` (empty), `t(t)` (pruned), `t(sym_map)`, or `pair(sym_map, fn_map)`
+		app : Tree
+		/// `t` or `(v) -> Val` head-substitution chain installed by `with_subst` (checked on `Sym` heads)
+		resolve : Tree
+		/// Outermost threaded per-run state (`EvMeta`: step cap, depth, sure, unbox, rec_ctx, arg_tys, ext)
+		meta : EvMeta
+		/// Engine capability bundle (`Kit`: check, refute, or concrete mode)
+		kit : Kit
+		/// Relational equality oracle `(self, a, b) -> "True" | "False" | "Stuck" | Err` (`with_eq`, `with_path_cong`)
+		eq : Tree
 	}
 
 	/// Run a concrete call `f(x)` with a step budget (never hangs on diverging predicates/families)
@@ -37,13 +83,13 @@ raw {
 		let m := (Machine.advance : Machine -> Nat -> Machine)(Machine.start(f, x), limit)
 		if (Machine.is_done(m)) { found(Machine.unwrap_result(m)) } else { nothing }
 	}
-	refute_pred_fuel := 500
-	fast_data_fuel := 1000
+	REFUTE_PRED_FUEL := 500
+	FAST_DATA_FUEL := 1000
 	/// Machine steps one check may take. The constructor of a six-field dependent record (`Monoid.new`) takes about 15.5k
-	check_fuel := 20000
-	check_depth := 4
+	CHECK_FUEL := 20000
+	CHECK_DEPTH := 4
 	/// `rec_ctx` while checking the body of a partial function: the only place a partial function may be called
-	partial_ctx := t("Partial")
+	PARTIAL_CTX := t("Partial")
 
 	/// Extensible keyed per-run state stored in `meta.ext` (for usage ledgers, effects, custom costs)
 	rec ext_get : {xs : List(Tree), key : Tree, dflt : Tree} -> Tree :=>
@@ -75,7 +121,7 @@ raw {
 		else { [pair(key, wrap(defer_handler))] }
 
 	/// Pruned `E.app` sentinel (`t(t)`, disjoint from empty `t`, sym-only `t(sm)`, and active `pair(sm, fm)`)
-	pruned_app := t(t)
+	PRUNED_APP := t(t)
 	is_pruned_app : {app : Tree} -> Bool :=> is_stem(app) && is_leaf(stem_child(app))
 	ret_m : {v : Tree, stack : List(Tree)} -> Tree :=> pair("Deliver", pair(v, stack))
 
@@ -162,7 +208,7 @@ raw {
 		set_unbox : {E : Eval, u : Tree} -> Eval :=> E.with_meta(E.meta.with_unbox(u))
 		set_rec : {E : Eval, rc : Tree} -> Eval :=> E.with_meta(E.meta.with_rec_ctx(rc))
 		/// Forget the recursion being checked; a partial context stays partial (whatever runs inside one may not finish)
-		clear_rec : {E : Eval} -> Eval :=> if (Eval.rec_ctx(E) == partial_ctx) { E } else { Eval.set_rec(E, "None") }
+		clear_rec : {E : Eval} -> Eval :=> if (Eval.rec_ctx(E) == PARTIAL_CTX) { E } else { Eval.set_rec(E, "None") }
 		/// Clear step cap and recursion context for an independent side check
 		unchecked : {E : Eval} -> Eval :=> Eval.clear_rec(Eval.set_cap(E, t))
 		add_arg_ty : {E : Eval, u : Tree, A : Tree} -> Eval :=> E.with_meta(E.meta.with_arg_tys(cons(pair(u, A), Eval.arg_tys(E))))

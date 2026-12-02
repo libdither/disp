@@ -1,6 +1,7 @@
 // Unified growth-curve / polynomial step-bound library (`Option`-typed, zero string sentinels).
 // `use raw "growth.disp"` loads the raw functions; `use "growth.disp"` checks them and installs
 // pointwise-equivalence guards for `lib/growth.opt.disp`.
+// lint-allow-file(no-tree-type)
 open use "std.disp"
 open use "machine.disp"
 

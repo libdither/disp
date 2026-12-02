@@ -14,9 +14,9 @@ test PathI.coe(Bool, Bool, PathI.ua(Bool, Bool, flip_i), true) = false
 test PathI.coe(Bool, Bool, PathI.ua(Bool, Bool, flip_i), false) = true
 
 // ---- The cubical operations act on the line itself
-test PathI.ap(Nat, Nat, succ, 3, 3, PathI.refl(Nat, 3)).fst(i0) = 4
-test PathI.funext(Nat, Nat, succ, succ, {x} => PathI.refl(Nat, succ(x))).fst(i1)(2) = 3
-test PathI.happly(Nat, Nat, succ, succ, PathI.refl(Nat -> Nat, succ), 5).fst(i0) = 6
+test PathI.ap(Nat, Nat, succ, 3, 3, PathI.refl(Nat, 3)).fst(I0) = 4
+test PathI.funext(Nat, Nat, succ, succ, {x} => PathI.refl(Nat, succ(x))).fst(I1)(2) = 3
+test PathI.happly(Nat, Nat, succ, succ, PathI.refl(Nat -> Nat, succ), 5).fst(I0) = 6
 
 // ---- What a wrong notion of path cannot provide
 // "everything is a path": the laws tying paths to observable differences fail

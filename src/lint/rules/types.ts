@@ -1,7 +1,13 @@
 import { spanOf, type Span } from "../../core/ir.js"
 import type { Expr, Tok } from "../../parse.js"
 import type { LintRule } from "../types.js"
-import { CLOSE_PUNCT, firstTokInSpan, hasGuardHead, isId, isPunct, isTopLet, OPEN_PUNCT, spanBefore, spanWithin } from "../util.js"
+import { CLOSE_PUNCT, firstTokInSpan, hasGuardHead, isId, isPunct, isTopLet, OPEN_PUNCT, spanBefore, spanWithin, walkAst } from "../util.js"
+
+/// True when `ty` declares a type-level definition (`Type`, `Type_0..3`, `TypeVal`).
+function isTypeUniverseAnn(ty: Expr | null | undefined): boolean {
+  if (!ty || ty.tag !== "var") return false
+  return ty.name === "Type" || ty.name === "TypeVal" || /^Type_\d+$/.test(ty.name)
+}
 
 /// True when `e` is a guard-checked optimization rebind record `{ new := ...; proof := ... }`.
 function isProofRebindRecord(e: Expr | null): boolean {
@@ -115,6 +121,53 @@ export const typeRules: LintRule[] = [
           line: sp.line,
           col: sp.col,
           message: `exported override '${it.name}' in '*.opt.disp' must supply '{ new := ...; proof := ... }' or 'guard(...)'`,
+        })
+      }
+    },
+  },
+
+  {
+    id: "no-tree-type",
+    category: "types",
+    severity: "error",
+    description: "Disallow raw `Tree` as a type annotation — use a concrete/polymorphic type, or opt in via `// lint-allow(no-tree-type)` / `// lint-allow-file(no-tree-type)`.",
+    check(ctx) {
+      const reported = new Set<string>()
+      const scanTypeExpr = (e: Expr | null | undefined) => {
+        if (!e) return
+        walkAst(e, n => {
+          if (n.tag !== "var" || n.name !== "Tree") return
+          const sp = spanOf(n)
+          if (!sp) return
+          const key = `${sp.line}:${sp.col}`
+          if (reported.has(key)) return
+          reported.add(key)
+          ctx.report({
+            line: sp.line,
+            col: sp.col,
+            message: "raw 'Tree' type is banned unless opted in (add '// lint-allow(no-tree-type)' or '// lint-allow-file(no-tree-type)')",
+          })
+        })
+      }
+
+      for (const it of ctx.items) {
+        if (it.tag === "field") {
+          scanTypeExpr(it.type)
+          scanTypeExpr(it.docType)
+          if (isTypeUniverseAnn(it.type) || isTypeUniverseAnn(it.docType)) {
+            scanTypeExpr(it.value)
+          }
+        }
+        walkAst(it, n => {
+          if (n.tag === "ann") scanTypeExpr(n.type)
+          else if (n.tag === "binder") {
+            for (const p of n.params) scanTypeExpr(p.type)
+          } else if (
+            n.tag === "app" && n.f.tag === "app"
+            && n.f.f.tag === "var" && n.f.f.name === "as"
+          ) {
+            scanTypeExpr(n.f.x)
+          }
         })
       }
     },

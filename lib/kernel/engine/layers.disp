@@ -1,4 +1,5 @@
 // Composable `Eval -> Eval` assumption layers (`with_subst`, `with_eq`, `with_data`, `with_rec`, ...) and `as` cut.
+// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
@@ -13,7 +14,7 @@ raw {
 	open use raw "cases.disp"
 	open use raw "eval.disp"
 
-	prune_ev : {E : Eval} -> Eval :=> E.with_app(pruned_app)
+	prune_ev : {E : Eval} -> Eval :=> E.with_app(PRUNED_APP)
 	is_pruned : {E : Eval} -> Bool :=> is_pruned_app(E.app)
 	/// Hand `r` back to the caller, unless what was just assumed about it emptied the context
 	resume_with := {E, fl, nx, r, stack, k} =>
@@ -70,7 +71,7 @@ raw {
 			let seen1 := cons(fam, seen)
 			let a := E.kit.fresh(pair("rawa", seen1))
 			let E1 := E.kit.as_type(A).snd(a, "None", E)
-			is_yes(Eval.pure(E1, check_fuel, pair("rawn", seen1), fam, a, {E2, fl2, _nx2, B} =>
+			is_yes(Eval.pure(E1, CHECK_FUEL, pair("rawn", seen1), fam, a, {E2, fl2, _nx2, B} =>
 				if (probe_raw(E2, seen1, B)) { done(fl2) } else { "Not plain data" }))
 		}
 
@@ -124,9 +125,11 @@ raw {
 			else if (raw_safe(E2, v0)) { k0(E2, fl2, nx2, v0) }
 			else { pair("Fault", "Not plain data") })
 
-	rec with_data : {pred_v : Tree, u : Tree, E : Eval} -> Eval :=> {
-		let sub_data_asm := {p_v, u0, _b0, E0} => with_data(p_v, u0, E0)
-		let split_it := {self, fuel, next, cont} => {
+	rec with_data : {pred_v : Tree, u : Tree, E : Eval} -> Eval :=>
+		(on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)(pred_v, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u && f == pred_v) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
+			else { prev(self, fuel, next, f, x, stack, k) },
+		with_split(u, {self, fuel, next, cont} => {
 			let cs := self.kit.cases(pred_v, u)
 			if (not(is_found(cs))) { "Cannot derive cases" }
 			else {
@@ -136,17 +139,12 @@ raw {
 					let E_d := if (is_rec_data) { Eval.deeper(self) } else { self }
 					each(cs.snd, fuel, {c, fl} => {
 						let shape := c.fst
-						let E1 := reduce({fp, acc} => Eval.add_arg_ty(with_data(fp.fst, fp.snd, acc), fp.snd, acc.kit.mk_type(fp.fst, sub_data_chk, sub_data_asm)), with_subst(u, shape, E_d), c.snd)
+						let E1 := reduce({fp, acc} => Eval.add_arg_ty(with_data(fp.fst, fp.snd, acc), fp.snd, acc.kit.mk_type(fp.fst, sub_data_chk, {p_v, u0, _b0, E0} => with_data(p_v, u0, E0))), with_subst(u, shape, E_d), c.snd)
 						cont(E1, fl, next, shape)
 					})
 				}
 			}
-		}
-		(on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)(pred_v, u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (x == u && f == pred_v) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
-			else { prev(self, fuel, next, f, x, stack, k) },
-		with_split(u, split_it, with_raw(u, E)))
-	}
+		}, with_raw(u, E)))
 
 	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
@@ -236,8 +234,8 @@ raw {
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
-	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=> {
-		let split_tree := {self, fuel, next, cont} =>
+	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=>
+		with_split(u, {self, fuel, next, cont} =>
 			if (is_zero(Eval.depth(self))) { "Out of depth" }
 			else {
 				let E_d := Eval.deeper(self)
@@ -254,9 +252,7 @@ raw {
 						cont(E_f, f2, succ(next), lr)
 					})
 				})
-			}
-		with_split(u, split_tree, with_raw(u, E))
-	}
+			}, with_raw(u, E))
 
 	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=>
 		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>

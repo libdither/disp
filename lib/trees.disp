@@ -1,6 +1,7 @@
 // Unified tree enumeration stream (`Trees.all`, smallest trees first) and `Trees.is_bool`.
 // `use raw "trees.disp"` loads the bootstrap stream (zero kernel dependency);
 // `use "trees.disp"` checks the exact same definitions with inline `(e : T)` cuts.
+// lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
 open use "nat.disp"
 open use "stream.disp"

@@ -1,6 +1,7 @@
 // Stream-backed refutation & decidable finite types (`refute_items`, `refute_verdict`, `finite_t`, `finite_fn`).
 // Connects `lib/kernel/` to `lib/stream.disp` and `lib/verdict.disp` so refutation
 // cleanly separates `"Proved"` (finite domain exhausted) from `refuted(c)` from `"Open"` (budget spent).
+// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 open use "../machine.disp"
 open use "../verdict.disp"
