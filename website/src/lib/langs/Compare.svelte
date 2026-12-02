@@ -193,6 +193,8 @@
 
 </script>
 
+<svelte:window onscroll={hideTip} />
+
 <div class="compare">
   <div class="top">
     <div class="left">
@@ -202,9 +204,9 @@
           <input type="checkbox" bind:checked={onlyAhead} />
           only ahead of disp {sortAxis && sortAxis !== 'frontier' ? `on ${sortAxis}` : '(any axis)'}
         </label>
-        <span class="hint">click an axis to sort, or Project for the Pareto sort · click a name to compare (up to two)</span>
+        <span class="hint"><strong>Hover for details</strong> · <strong>Click to sort</strong> · <strong>Check two to compare below</strong></span>
       </div>
-      <div class="matrix-wrap">
+      <div class="matrix-wrap" onscroll={hideTip}>
         <table class="matrix">
           <thead>
             <tr>
@@ -393,19 +395,19 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 1rem;
-    margin-bottom: 0.7rem;
-    font-size: 0.84rem;
+    gap: 0.4rem 0.85rem;
+    margin-bottom: 0.55rem;
+    font-size: 0.82rem;
     color: var(--fg-muted);
   }
   .toolbar input[type='search'] {
     font: inherit;
-    padding: 0.35em 0.7em;
+    padding: 0.28em 0.65em;
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     background: var(--bg-elev);
     color: var(--fg);
-    min-width: 11rem;
+    width: 9.5rem;
   }
   .chk {
     display: inline-flex;
@@ -415,12 +417,17 @@
   }
   .hint {
     color: var(--fg-faint);
+    font-size: 0.79rem;
+  }
+  .hint strong {
+    color: var(--fg);
+    font-weight: 600;
   }
 
   /* ---- the matrix ---- */
   .matrix-wrap {
     overflow: auto;
-    max-height: 34rem;
+    max-height: clamp(18rem, 42vh, 27rem);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elev);
@@ -525,11 +532,12 @@
     color: var(--accent);
     background: var(--bg-panel-hover);
   }
-  /* the swatch: an empty ring until the row is picked */
+  /* the swatch: an empty checkbox until the row is picked */
   .sw {
+    position: relative;
     flex: none;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     border-radius: 3px;
     border: 1.5px solid var(--border-strong);
     background: var(--row-color, transparent);
@@ -537,6 +545,17 @@
   tr.picked .sw,
   .detail .sw {
     border-color: var(--row-color);
+  }
+  tr.picked .sw::after {
+    content: '';
+    position: absolute;
+    left: 2.5px;
+    top: 0.5px;
+    width: 3.2px;
+    height: 6.2px;
+    border: solid var(--bg-elev);
+    border-width: 0 1.7px 1.7px 0;
+    transform: rotate(45deg);
   }
   tr.picked th {
     box-shadow: inset 3px 0 0 var(--row-color);
