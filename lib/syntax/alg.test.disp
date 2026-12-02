@@ -1,0 +1,163 @@
+// Multi-mode ParseAlg tests across radically different syntaxes:
+//   1. Static `first_set`
+//   2. Strict Validator (`validate`, zero AST allocation)
+//   3. Furthest-Failure Diagnostics (`parse_diag`) & Context Autocomplete (`complete_at`)
+//   4. Sync-Point Error Recovery (`parse_recover`, emitting `Core.Hole` + preserving valid AST)
+//   5. Zero-Config Semantic Highlighter (`highlight` with char spans)
+//   6. Resumable Streaming Pull Parser (`stream_start` / `stream_feed` / `stream_eof`)
+
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "syn.disp"
+open use raw "interp.disp"
+open use raw "presets.disp"
+open use raw "alg.disp"
+
+// ---- 1. Static `first_set` derived directly from handled `Syn` trees
+test first_set(haskell_syn, skip_l("then", Syn.Ref("expr"))) = ["then"]
+test first_set(elixir_syn,  skip_l("do",   Syn.Ref("expr"))) = ["do"]
+test first_set(rust_syn,    between("{", "}", Syn.Ref("expr"))) = ["{"]
+test first_set(python_syn,  skip_l("else", Syn.Ref("expr"))) = ["else"]
+
+// ---- 2. Strict Validator (`validate`) — zero AST allocation across paradigms
+test validate(haskell_syn, "\ x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)") = true
+test validate(rust_syn,    "| x | { let y = x + 1; if y == 0 { 1 } else { inc (y * 2) } }") = true
+test validate(python_syn,  "lambda x : (y := x + 1; (1 if y == 0 else inc (y * 2)))") = true
+test validate(scheme_syn,  "(lambda (x) (let ((y (+ x 1))) (if (== y 0) 1 (inc (* y 2)))))") = true
+test validate(elixir_syn,  "fn x -> (y = x + 1; if y == 0 do 1 else inc (y * 2) end) end") = true
+test validate(postfix_syn, "[\ x -> x 1 + -> y y 0 == [1] [y 2 * inc @] if]") = true
+test validate(polish_syn,  "\ x let y + x 1 if == y 0 1 @ inc * y 2") = true
+
+test validate(haskell_syn, "if y == 0 1") = false
+test validate(rust_syn,    "{ let y = ; 1 }") = false
+test validate(scheme_syn,  "(+ 1") = false
+test validate(postfix_syn, "1 +") = false
+
+// ---- 3. Furthest-Failure Diagnostics (`parse_diag`) — automatic syntax-specific expected sets!
+let err_pos := {r} => { let (p, _) := r.snd; p }
+let err_exp := {r} => { let (_, ef) := r.snd; ef.fst }
+let err_fnd := {r} => { let (_, ef) := r.snd; ef.snd }
+let done_val := {st} => { let (v, _) := st.snd; v }
+
+let hs_err := parse_diag(haskell_syn, "if y == 0 )")
+let ex_err := parse_diag(elixir_syn,  "if y == 0 1")
+let rs_err := parse_diag(rust_syn,    "if y == 0 1")
+let py_err := parse_diag(python_syn,  "(1 if y == 0)")
+
+test hs_err.fst = "Err"
+test err_pos(hs_err) = 4
+test err_fnd(hs_err) = ")"
+test member(err_exp(hs_err), "then") = true
+
+test ex_err.fst = "Err"
+test err_pos(ex_err) = 4
+test member(err_exp(ex_err), "do") = true
+
+test rs_err.fst = "Err"
+test err_pos(rs_err) = 4
+test member(err_exp(rs_err), "{") = true
+
+test py_err.fst = "Err"
+test err_pos(py_err) = 6
+test err_fnd(py_err) = ")"
+test member(err_exp(py_err), "else") = true
+
+// ---- 4. Context-Sensitive Autocomplete (`complete_at`) — zero per-language tables!
+test member(complete_at(haskell_syn, "if y == 0"), "then") = true
+test member(complete_at(elixir_syn,  "if y == 0"), "do")   = true
+test member(complete_at(rust_syn,    "if y == 0"), "{")    = true
+test member(complete_at(python_syn,  "(1 if y == 0"), "else") = true
+test member(complete_at(scheme_syn,  "(if (== y 0) 1 2"), ")") = true
+
+// ---- 5. Error-Recovering IDE Parser (`parse_recover`) — emits `Core.Hole` & preserves valid AST!
+// Missing let value in Haskell: `let y = <HOLE> in if y == 0 then 1 else 2`
+let hs_rec := parse_recover(haskell_syn, "let y = in if y == 0 then 1 else 2")
+let hs_ast := hs_rec.fst
+let hs_diags := hs_rec.snd
+let expected_body := Core.If(Core.Bin("==", Core.Var("y"), Core.Num(0)), Core.Num(1), Core.Num(2))
+test length(hs_diags) = 1
+let hs_ok := match hs_ast {
+	Core.Let(nm, v, b) => nm == "y" && v.fst == "Hole" && b == expected_body
+	_ => false
+}
+test hs_ok = true
+
+// Same missing let value in Rust: `{ let y = ; if y == 0 { 1 } else { 2 } }`
+let rs_rec := parse_recover(rust_syn, "{ let y = ; if y == 0 { 1 } else { 2 } }")
+let rs_ast := rs_rec.fst
+let rs_diags := rs_rec.snd
+test length(rs_diags) = 1
+let rs_ok := match rs_ast {
+	Core.Let(nm, v, b) => nm == "y" && v.fst == "Hole" && b == expected_body
+	_ => false
+}
+test rs_ok = true
+
+// Mid-typing at EOF in Haskell: `if y == 0 then 1 else ` -> recovers with Hole in else-branch!
+let eof_rec := parse_recover(haskell_syn, "if y == 0 then 1 else ")
+let eof_ast := eof_rec.fst
+let eof_diags := eof_rec.snd
+test length(eof_diags) = 1
+let eof_ok := match eof_ast {
+	Core.If(c, t_br, e_br) =>
+		c == Core.Bin("==", Core.Var("y"), Core.Num(0)) && t_br == Core.Num(1) && e_br.fst == "Hole"
+	_ => false
+}
+test eof_ok = true
+
+// Clean code produces 0 diagnostics and matches strict `run_parse` identically
+let clean_rec := parse_recover(haskell_syn, "let y = x + 1 in if y == 0 then 1 else 2")
+test clean_rec.snd = []
+test syn_ok(clean_rec.fst) = run_parse(haskell_syn, "let y = x + 1 in if y == 0 then 1 else 2")
+
+// ---- 6. Zero-Config Semantic Highlighter (`highlight`) with exact `(start, end)` spans!
+// Elixir: `"if y == 0 do 1 else 2 end"` -> kw / var / op / num / kw / num / kw / num / kw
+let ex_hl := highlight(elixir_syn, "if y == 0 do 1 else 2 end")
+test ex_hl.fst = "Ok"
+test map(ex_hl.snd, pair_fst) = ["kw", "var", "op", "num", "kw", "num", "kw", "num", "kw"]
+// Verify exact character spans for `"if"` (0..2), `"=="` (5..7), `"do"` (10..12), `"end"` (22..25)
+test head(ex_hl.snd) = pair("kw", pair(0, 2))
+test head(tail(tail(ex_hl.snd))) = pair("op", pair(5, 7))
+
+// Clojure: `"(fn [x] (+ x 1))"` -> punct / kw / punct / var / punct / punct / op / var / num / punct / punct
+let clj_hl := highlight(clojure_syn, "(fn [x] (+ x 1))")
+test clj_hl.fst = "Ok"
+test map(clj_hl.snd, pair_fst) = ["punct", "kw", "punct", "var", "punct", "punct", "op", "var", "num", "punct", "punct"]
+
+// Postfix: `"x 1 +"` -> var / num / op
+let pf_hl := highlight(postfix_syn, "x 1 +")
+test pf_hl = syn_ok([pair("var", pair(0, 1)), pair("num", pair(2, 3)), pair("op", pair(4, 5))])
+
+// ---- 7. Resumable Streaming Pull Parser (`stream_start` / `stream_feed` / `stream_eof`)
+// Haskell fed in 3 chunks:
+let st_hs0 := stream_start(haskell_syn)
+test st_hs0.fst = "NeedMore"
+let st_hs1 := stream_feed(st_hs0, "let y = x + ")
+test st_hs1.fst = "NeedMore"
+let st_hs2 := stream_feed(st_hs1, "1 in ")
+test st_hs2.fst = "NeedMore"
+let st_hs3 := stream_feed(st_hs2, "if y == 0 then 1 else 2")
+let st_hs4 := stream_eof(st_hs3)
+test st_hs4.fst = "Done"
+test syn_ok(done_val(st_hs4)) = run_parse(haskell_syn, "let y = x + 1 in if y == 0 then 1 else 2")
+
+// Scheme fed in 3 chunks (completes immediately on final `)` even before `stream_eof`!):
+let st_sc0 := stream_start(scheme_syn)
+let st_sc1 := stream_feed(st_sc0, "(let ((y ")
+test st_sc1.fst = "NeedMore"
+let st_sc2 := stream_feed(st_sc1, "(+ x 1))) ")
+test st_sc2.fst = "NeedMore"
+let st_sc3 := stream_feed(st_sc2, "(if (== y 0) 1 2))")
+test st_sc3.fst = "Done"
+test syn_ok(done_val(st_sc3)) = run_parse(haskell_syn, "let y = x + 1 in if y == 0 then 1 else 2")
+
+// Rust fed in 3 chunks:
+let st_rs0 := stream_start(rust_syn)
+let st_rs1 := stream_feed(st_rs0, "{ let y = ")
+test st_rs1.fst = "NeedMore"
+let st_rs2 := stream_feed(st_rs1, "x + 1; ")
+test st_rs2.fst = "NeedMore"
+let st_rs3 := stream_feed(st_rs2, "if y == 0 { 1 } else { 2 } }")
+test st_rs3.fst = "Done"
+test syn_ok(done_val(st_rs3)) = run_parse(haskell_syn, "let y = x + 1 in if y == 0 then 1 else 2")
