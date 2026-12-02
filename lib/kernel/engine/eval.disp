@@ -247,26 +247,6 @@ raw {
 			}
 		}
 
-		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
-			if (Val.is_conc(v)) { v }
-			else if (Val.is_sym(v)) {
-				let hit := app_lookup(sm, v)
-				if (is_found(hit)) {
-					let r := hit.snd(E, 0, 0, Val.unbox_ask, v, [], t)
-					if (is_fork(r) && r.fst == "Unbox") { r.snd } else { v }
-				}
-				else { v }
-			}
-			else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val_go(E, sm, v.snd)) }
-			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val_go(E, sm, vl), Eval.unbox_val_go(E, sm, vr)) }
-			else { v }
-
-		/// Recursively substitute abstract type handles with their stand-ins (O(1) on `Conc` or empty `sym_map`)
-		unbox_val :: {E : Eval, v : Tree} -> Tree :=> {
-			let sm := app_sym(E.app)
-			if (Val.is_conc(v) || is_leaf(sm)) { v } else { Eval.unbox_val_go(E, sm, v) }
-		}
-
 		/// Symmetric equality check: consults single-handle `EqQ` walls/redirects on both sides, then relational `E.eq`
 		rec check_eq :: {E : Eval, a : Tree, b : Tree} -> Tree :=>
 			if (a == b && not(Val.is_sym(a))) { "True" }
@@ -385,10 +365,47 @@ raw {
 
 	/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `Val.conc(v)` and returns `Bool`
 	drive_type := {v, meta_p} => {
-		let (_lvl, data, chk_fn, _asm_fn) := meta_p
+		let (_lvl, data, chk_fn, _rest) := meta_p
 		is_yes(chk_fn(Val.conc(data))(E_check_base, CHECK_FUEL, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
 	}
 	drive_stem := t(drive_type)
+
+	/// True when symbolic fork `v` is an abstract type value (`tag == "Abs"`), left untouched so `unbox_val` is idempotent
+	let is_abs_type_v := {v} =>
+		if (Val.left(v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(v))) {
+			let (_, _, _, _, fns_v) := unpack_v5(v)
+			if (Val.is_conc(fns_v)) {
+				let (_c, _a, meta) := Val.conc_val(fns_v)
+				is_fork(meta) && meta.fst == "Abs"
+			}
+			else { false }
+		}
+		else { false }
+
+	impl Eval {
+		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
+			if (Val.is_conc(v)) { v }
+			else if (Val.is_sym(v)) {
+				let hit := app_lookup(sm, v)
+				if (is_found(hit)) {
+					let r := hit.snd(E, 0, 0, Val.unbox_ask, v, [], t)
+					if (is_fork(r) && r.fst == "Unbox") { r.snd } else { v }
+				}
+				else { v }
+			}
+			else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val_go(E, sm, v.snd)) }
+			else if (Val.is_fork_v(v)) {
+				if (is_abs_type_v(v)) { v }
+				else { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val_go(E, sm, vl), Eval.unbox_val_go(E, sm, vr)) }
+			}
+			else { v }
+
+		/// Recursively substitute abstract type handles with their stand-ins (idempotent; O(1) on `Conc` or empty `sym_map`)
+		unbox_val :: {E : Eval, v : Tree} -> Tree :=> {
+			let sm := app_sym(E.app)
+			if (Val.is_conc(v) || is_leaf(sm)) { v } else { Eval.unbox_val_go(E, sm, v) }
+		}
+	}
 
 	// ---------------------------------------------------------------- core `Eval -> Eval` combinators & plain-data checks
 	/// Attach a targeted `f(x)` rule on `x` when `f` is a triage or symbolic, or on `f` when `f` is a concrete non-triage

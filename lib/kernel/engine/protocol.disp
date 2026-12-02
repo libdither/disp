@@ -7,8 +7,8 @@ let Val := _val.Val
 let _eval := use "eval.disp"
 let Eval := _eval.Eval
 
-/// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, pair(data, pair(chk_fn, asm_fn)))))`
-TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Pair(Any, Pair(Any, Any)))))
+/// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, pair(data, pair(chk_fn, pair(asm_fn, meta))))))`
+TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Pair(Any, Pair(Any, Pair(Any, Pair(List(Nat), Any)))))))
 
 /// Type family argument to `sigma_t` / `pi_t`: constant (`K(B)`) carries `B : TypeVal`, dependent carries `Tree`
 TypeFamK : Type := Sigma(Tree, {l} => if (is_leaf(l)) { TypeVal } else { Tree })
@@ -29,24 +29,42 @@ raw {
 	open use raw "layers.disp"
 
 	// ---------------------------------------------------------------- callable stratified type constructors & inspectors
+	/// Pre-built former bundle `pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))` (built once per former)
+	mk_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat), shape_fn : Any} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+		pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))
+	mk_leaf_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat)} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+		mk_former(chk_fn, asm_fn, tag, cap, t)
+	let DEFAULT_META := pair("", pair("", t))
+
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 	is_type_v : Tree -> Bool := {T_v} => (Val.is_fork : Tree -> Bool)(T_v) && (Val.left : Tree -> Tree)(T_v) == Val.conc(drive_stem) && (Val.k_shaped : Tree -> Bool)((Val.right : Tree -> Tree)(T_v))
-	mk_type_v_at : {lvl : Nat, data : Any, chk_fn : Any, asm_fn : Any} -> TypeVal :=>
-		t(drive_stem, t(t, pair(lvl, pair(data, pair(chk_fn, asm_fn)))))
-	mk_type_v : {data : Any, chk_fn : Any, asm_fn : Any} -> Type_0 :=>
-		mk_type_v_at(0, data, chk_fn, asm_fn)
+	mk_type_f_at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
+		t(drive_stem, t(t, pair(lvl, pair(data, fns))))
+	mk_type_f : {data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> Type_0 :=>
+		mk_type_f_at(0, data, fns)
+	mk_type_m : {tag : List(Nat), cap : List(Nat), chk : Any, asm : Any} -> Type_0 :=>
+		mk_type_f_at(0, t, mk_leaf_former({_d} => chk, {_d} => asm, tag, cap))
 	mk_type_at : {lvl : Nat, chk : Any, asm : Any} -> TypeVal :=>
-		mk_type_v_at(lvl, t, {_d} => chk, {_d} => asm)
+		mk_type_f_at(lvl, t, pair({_d} => chk, pair({_d} => asm, DEFAULT_META)))
 	mk_type : {chk : Any, asm : Any} -> Type_0 :=>
 		mk_type_at(0, chk, asm)
 
 	/// Single-triage universe-level extractor (hooks abstract types in `sym_map` so concrete `fn_map` stays empty)
 	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
-	/// A built type's own checker, which names its former (`t` for anything else: an abstract type shows none).
+	/// A built type's plain-data former tag (`""` for anything else: an abstract type shows `""`).
 	/// Like `type_level` it is a single triage that names nothing outside the engine, so it is one and the same
 	/// tree in every load of the kernel, and an abstract type can answer it by identity
-	type_former : TypeVal -> Any := triage(t, {_c} => t, {l, r} =>
-		if (l == drive_stem && k_shaped(r)) { let (_lvl, _d, fns) := r.snd; if (is_fork(fns)) { fns.fst } else { t } } else { t })
+	type_former : TypeVal -> List(Nat) := triage(t, {_c} => t, {l, r} =>
+		if (l == drive_stem && k_shaped(r)) {
+			let (_lvl, _d, fns) := r.snd
+			if (is_fork(fns)) {
+				let (_c, rest) := fns
+				if (is_fork(rest)) {
+					let (_a, meta) := rest
+					if (is_fork(meta)) { meta.fst } else { t }
+				} else { t }
+			} else { t }
+		} else { t })
 	type_level_v :: Tree -> Nat := {T_v} =>
 		if (is_type_v(T_v)) {
 			let (_, _, lv, _) := unpack_v4(T_v)
@@ -56,6 +74,18 @@ raw {
 
 	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
 	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
+	/// Former metadata `pair(tag, pair(cap, shape_fn))` of a `Val`-space kernel type, or `t` if none
+	type_meta_v :: Tree -> Tree := {T_v} =>
+		if (is_type_v(T_v)) {
+			let fns_v := type_fns_v(T_v)
+			if (Val.is_conc(fns_v)) { let (_c, _a, m) := Val.conc_val(fns_v); m } else { t }
+		}
+		else { t }
+	type_former_v :: Tree -> List(Nat) := {T_v} => {
+		let m := type_meta_v(T_v)
+		if (is_fork(m)) { m.fst } else { "" }
+	}
+	is_former_v :: {T_v : Tree, tag : List(Nat)} -> Bool :=> type_former_v(T_v) == tag
 	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
 		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
 
