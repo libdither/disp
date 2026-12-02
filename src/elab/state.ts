@@ -117,6 +117,7 @@ export interface ScopeEntry {
   fields?: string[]
   fieldTrees?: Tree[]
   fieldTypes?: (Tree | null)[]  // per-field types for open
+  fieldVerified?: boolean[] // per-field verification flag: already verified in its defining module
   fieldTypeExprs?: (Expr | null)[] // per-field surface type annotation ASTs for open
   fieldGuards?: (Tree | null)[] // per-field guards for open (owned names travel with their owner)
   fieldCerts?: (LicenseCert | null)[] // per-field license stamps for open (travel like guards)

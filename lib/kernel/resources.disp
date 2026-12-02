@@ -290,10 +290,10 @@ raw {
 		assume_of_v(pi_t_v(cap_dom_v, codomain))(g, backing, E)
 	}
 	let eff_fns := mk_former(eff_chk, eff_asm, "EffectFn", "Eff", {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); pair("Sub2", pair(A_v, B_v)) })
-	EffectPi : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, fam : Any} -> Type_0 :=>
-		mk_type_f(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
-	EffectFn : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, R : TypeVal} -> Type_0 :=>
-		EffectPi(tag, A, B, init, step_fn, post_fn, {_h} => R)
+	EffectPi : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, fam : Any} -> Type_0 :=>
+		mk_type_f(pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
+	EffectFn : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, ret : TypeVal} -> Type_0 :=>
+		EffectPi(tag, in, out, init, step_fn, post_fn, {_h} => ret)
 
 	// ================================================================ 3. Graded Lipschitz Sensitivity (`SensitiveNatOf`, Fuzz)
 
