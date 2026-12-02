@@ -31,6 +31,7 @@ export interface ResolvedRecord {
   fields: string[]
   fieldTrees?: Tree[]
   fieldTypes?: (Tree | null)[]
+  fieldVerified?: boolean[]
   fieldTypeExprs?: (Expr | null)[]
   fieldGuards?: (Tree | null)[]
   fieldCerts?: (LicenseCert | null)[]
@@ -99,6 +100,8 @@ export interface DeclareHookCtx<SExpr = unknown> {
 /// Pluggable surface syntax frontend.
 export interface Frontend<SExpr = unknown> {
   readonly name: string
+  /// True when parsed ASTs hold session-scoped Tree handles (skips cross-session parse cache).
+  readonly sessionScoped?: boolean
   parse(src: string, sourcePath?: string): FrontendModule<SExpr>
   lowerExpr(expr: SExpr, env: FrontendEnv): CoreExpr
   lowerType?(expr: SExpr, env: FrontendEnv): CoreExpr

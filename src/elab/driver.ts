@@ -12,6 +12,8 @@ import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
 import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven } from "../core/frontend.js"
 import { dispFrontend } from "../frontend/disp.js"
+import { sexpFrontend } from "../frontend/sexp.js"
+import { extractSyntaxHeader, makeDispHostedFrontend } from "../frontend/disp_hosted.js"
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
@@ -20,19 +22,21 @@ import { sugarTree } from "./vocab.js"
 import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
 
-// Parsed-module cache keyed by (frontend name, absolute path). File content is
-// immutable per process, so each frontend parses a given file at most once.
+// Parsed-module cache keyed by (frontend name, absolute path) for pure-JS frontends.
+// Session-scoped frontends (Disp-hosted parsers whose CoreTreeExpr holds arena handles)
+// bypass this cross-session cache.
 const parsedModuleCache = new Map<string, FrontendModule<any>>()
 // Remember the session's `as_apply` combinator once seen, so raw <-> checked
 // reconciliation in pure barrel modules (which don't open `surface.disp`) can
 // still strip inline `as(T, e)` cuts.
 const sessionAsApply = new WeakMap<Session<Tree>, Tree>()
 const sessionStripAsMemo = new WeakMap<Session<Tree>, Map<Tree, Map<Tree, Tree>>>()
-function parseModuleFile(abs: string, fe: Frontend<any>): FrontendModule<any> {
+function parseModuleSource(src: string, abs: string, fe: Frontend<any>): FrontendModule<any> {
+  if (fe.sessionScoped) return fe.parse(src, abs)
   const key = `${fe.name}\0${abs}`
   let mod = parsedModuleCache.get(key)
   if (!mod) {
-    mod = fe.parse(readFileSync(abs, "utf-8"), abs)
+    mod = fe.parse(src, abs)
     parsedModuleCache.set(key, mod)
   }
   return mod
@@ -42,7 +46,7 @@ const defaultResolveFrontend: FrontendResolver = (absPath, current) =>
   absPath.endsWith(".disp") ? dispFrontend : current
 
 export type Decl =
-  | { kind: "Def"; name: string; tree: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[] }
+  | { kind: "Def"; name: string; tree: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verified?: boolean }
   // `line`/`endLine` are the equation's 1-based source extent (absent for tests
   // emitted by inline recValue blocks, which have no surface line of their own).
   | { kind: "Test"; lhs: Tree; rhs: Tree; line?: number; endLine?: number }
@@ -382,6 +386,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const loadedFiles = new Set<string>() // cycle detection
   let curFrontend: Frontend<any> = options.frontend ?? dispFrontend
   const resolveFrontend: FrontendResolver = options.resolveFrontend ?? defaultResolveFrontend
+  const hostedFrontends = new Map<string, Frontend<any>>()
   let compiledTestIndex = 0
   // Deferred module verification: instead of forcing each module's `param_apply
   // typ record` verdict at its `use` site, build it LAZILY (a suspended computation,
@@ -440,10 +445,35 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const compileType = (e: unknown): Tree =>
     coreToTree((curFrontend.lowerType ?? curFrontend.lowerExpr)(e, makeEnv()))
 
+  /// Resolve an optional `#syntax "<spec>"` file header into its active Frontend and
+  /// line-preserving source body. Built-in names (`"disp"`, `"sexp"`) use host fast-paths;
+  /// any path loads that Disp module hermetically and wraps its exported `parse` tree.
+  function resolveHeaderFrontend(rawSrc: string, baseDir: string, fallback: Frontend<any>): { fe: Frontend<any>; body: string } {
+    const hdr = extractSyntaxHeader(rawSrc)
+    if (!hdr) return { fe: fallback, body: rawSrc }
+    if (hdr.spec === "disp") return { fe: dispFrontend, body: hdr.body }
+    if (hdr.spec === "sexp") return { fe: sexpFrontend, body: hdr.body }
+    const syntaxAbs = pathResolve(baseDir, hdr.spec)
+    let fe = hostedFrontends.get(syntaxAbs)
+    if (!fe) {
+      dirStack.push(baseDir)
+      let mod: ScopeEntry
+      try { mod = resolveUse(hdr.spec, false) } finally { dirStack.pop() }
+      const parseIdx = mod.fields?.indexOf("parse") ?? -1
+      const parseTree = parseIdx >= 0 ? mod.fieldTrees?.[parseIdx] : undefined
+      if (!parseTree) throw new Error(`#syntax "${hdr.spec}": syntax module must export 'parse'`)
+      fe = makeDispHostedFrontend(`syntax(${hdr.spec})`, parseTree)
+      hostedFrontends.set(syntaxAbs, fe)
+    }
+    return { fe, body: hdr.body }
+  }
+
   function resolveUse(path: string, raw = false, fills?: Map<string, Tree>): ScopeEntry {
     const abs = pathResolve(dirStack[dirStack.length - 1], path)
-    const childFrontend = resolveFrontend(abs, curFrontend)
-    const mod = parseModuleFile(abs, childFrontend)
+    const rawSrc = readFileSync(abs, "utf-8")
+    const fallbackFe = resolveFrontend(abs, curFrontend)
+    const { fe: childFrontend, body: childSrc } = resolveHeaderFrontend(rawSrc, dirname(abs), fallbackFe)
+    const mod = parseModuleSource(childSrc, abs, childFrontend)
     const items = mod.items
     // Uniform `raw` filtering: `use raw` loads ONLY `raw`-marked items/givens;
     // normal `use` loads everything (both `raw` and non-`raw`).
@@ -576,6 +606,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const fieldNames: string[] = []
     const fieldTrees: Tree[] = []
     const fieldTypes: (Tree | null)[] = []
+    const fieldVerified: boolean[] = []
     const fieldTypeExprs: (Expr | null)[] = []
     const fieldGuards: (Tree | null)[] = []
     const fieldCerts: (LicenseCert | null)[] = []
@@ -586,6 +617,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         fieldNames.push(d.name)
         fieldTrees.push(d.tree)
         fieldTypes.push(d.type ?? null)
+        fieldVerified.push(Boolean(d.verified))
         fieldTypeExprs.push(d.typeExpr ?? null)
         fieldGuards.push(d.guard ?? null)
         fieldCerts.push(d.cert ?? null)
@@ -646,7 +678,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         usedBatch.add(fieldNames[i])
         batchNames.push(fieldNames[i])
         batchTrees.push(fieldTrees[i])
-        if (fieldTypes[i]) {
+        if (fieldTypes[i] && (!fieldVerified[i] || cmFormers.typeWorld != null)) {
           typEntries.push(elab.cs.fork(stringToTree(fieldNames[i]), fieldTypes[i]!))
           checkedEntries.push({ name: fieldNames[i], ty: fieldTypes[i]!, val: fieldTrees[i] })
         }
@@ -719,7 +751,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     for (const ft of fieldTrees) body = cap(body, { tag: "lit", t: ft })
     const cir: Cir = { tag: "lam", x: selName, body }
     const tree = cirToTree(eliminateLams(cir))
-    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams }
+    const outVerified = fieldTypes.map((t, i) => Boolean(fieldVerified[i] || (t != null && !raw && cmFormers != null)))
+    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerified: outVerified, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams }
     modCache.set(cacheKey, record)
     return record
   }
@@ -805,8 +838,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // reading the field header off the compiled tree, so a binding whose value is
     // a record value is `open`-able and projects at compile time.
     const record = (body != null ? curFrontend.resolveRecord?.(body, makeEnv()) : undefined) ?? recordFieldsFromTree(tree, lookupEntry)
-    const params = body != null ? curFrontend.extractParams?.(body, typeExpr ?? null) : undefined
-    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldTypeExprs: record?.fieldTypeExprs, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
+    let params = body != null ? curFrontend.extractParams?.(body, typeExpr ?? null) : undefined
+    if (!params && body != null) {
+      const expr = body as Expr
+      if (expr.tag === "var") params = lookupEntry(expr.name)?.params
+      else if (expr.tag === "proj" && expr.target.tag === "var") params = lookupEntry(`${expr.target.name}.${expr.field}`)?.params
+    }
+    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldVerified: record?.fieldVerified, fieldTypeExprs: record?.fieldTypeExprs, fieldGuards: record?.fieldGuards, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
   }
 
   function compileBinding(
@@ -1341,11 +1379,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
           const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes)
+          const inVerified = Boolean(record.fieldVerified?.[i])
           define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard, cert: inCert, params: inParams })
           if (isExport) {
-            // Barrel re-export: guard and cert ride along, so an owned/licensed
-            // name keeps its policy and its stamps through the re-export.
-            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams })
+            // Barrel re-export: guard, cert, and verified flag ride along, so an owned/licensed
+            // name keeps its policy and its stamps through the re-export without re-checking it.
+            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, verified: inVerified })
           }
         }
         recordItem("open")
@@ -1367,6 +1406,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const fieldTree = record.fieldTrees ? record.fieldTrees[i] : elab.cs.apply(tree!, accTree(record.fields[i]), B())
           const name = record.fields[i]
           const fieldType = raw ? null : (record.fieldTypes?.[i] ?? null)
+          const fieldGuard = raw ? null : (record.fieldGuards?.[i] ?? null)
           let fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
           const rawParams = record.fieldParams?.[i]
           const fieldParams = rawParams?.map(p => ({ name: p.name, default: p.default ?? recordFieldDefaults.get(p.name) ?? null }))
@@ -1404,7 +1444,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             tree: fieldTree,
             type: fieldType ?? existing?.type ?? null,
             typeExpr: fieldTypeExpr ?? existing?.typeExpr ?? null,
-            guard: existing?.guard,
+            guard: fieldGuard ?? existing?.guard,
             cert: existing?.cert,
             params: fieldParams ?? existing?.params,
           })
@@ -1415,7 +1455,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             tree: fieldTree,
             type: fieldType,
             typeExpr: fieldTypeExpr,
-            guard: null,
+            guard: fieldGuard,
             cert: null,
             params: fieldParams,
           }
@@ -1426,7 +1466,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               ...decl,
               type: decl.type ?? prev.type,
               typeExpr: decl.typeExpr ?? prev.typeExpr,
-              guard: prev.guard,
+              guard: decl.guard ?? prev.guard,
               cert: prev.cert,
               params: decl.params ?? prev.params,
             }
@@ -1442,7 +1482,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     }
   }
 
-  const rootMod = curFrontend.parse(src, sourceStack[0])
+  const { fe: rootFe, body: rootBody } = resolveHeaderFrontend(src, dirStack[0], curFrontend)
+  curFrontend = rootFe
+  const rootMod = curFrontend.parse(rootBody, sourceStack[0])
   const hasFields = rootMod.hasExports
   const rc = rootCtx()
   for (const it of rootMod.items) runItem(it, decls, !hasFields, rc)

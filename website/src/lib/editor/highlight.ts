@@ -42,13 +42,13 @@ export function highlightDisp(code: string): string {
       exprStart = false
       continue
     }
-    if ((m = rest.match(/^(:=|=>|->|→)/))) {
+    if ((m = rest.match(/^(:=>|:=|<->|=>|->|→)/))) {
       out += span('op', m[0])
       i += m[0].length
       exprStart = true
       continue
     }
-    if ((m = rest.match(/^[=:]/))) {
+    if ((m = rest.match(/^[=:*+]/))) {
       out += span('op', m[0])
       i += 1
       exprStart = true

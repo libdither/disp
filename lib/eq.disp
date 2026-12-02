@@ -1,6 +1,9 @@
-// Verified equality (`Eq`), observational equality (`Path`), and equivalence (`Equiv`) combinators.
+// Verified logic (`Not`), equality (`Eq`), observational equality (`Path`), and equivalence (`Equiv`) combinators.
 // Every definition here is kernel-checked (`open use "kernel/prelude.disp"`).
 open use "kernel/prelude.disp"
+
+/// Constructive negation `Not(A) := A -> Empty`
+Not : {A : Type_0} -> Type_0 :=> A -> Empty
 
 // ================================================================ 1. Intensional Equality (`Eq`)
 impl Eq {
