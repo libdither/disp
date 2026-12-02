@@ -232,6 +232,20 @@ bad_monad : LawfulMonad(Option) := pair(
 \t\t\t\t{_A, _mx} => t,
 \t\t\t\t{_A, _B, _C, _mx, _f, _g} => t))))
 `)).toThrow(/failing entry: bad_monad \(/)
+
+    // Unlawful Category violating left identity (`comp(id, f) != f`)
+    expect(load(`
+open use "${LIB}/traits/algebra.disp"
+bad_cat : Category(Unit, {_a, _b} => Bool) := pair(
+\t{_a} => false,
+\tpair(
+\t\t{_a, _b, _c, f, g} => f && g,
+\t\tpair(
+\t\t\t{_a, _b, f} => if (f) { t } else { t },
+\t\t\tpair(
+\t\t\t\t{_a, _b, f} => if (f) { t } else { t },
+\t\t\t\t{_a, _b, _c, _d, f, g, h} => if (f) { if (g) { if (h) { t } else { t } } else { t } } else { t }))))
+`)).toThrow(/failing entry: bad_cat \(/)
   }, 180000)
 
   it("indexed Vec(A, n) checks total head/tail/length/map/append and rejects length mismatches", () => {
