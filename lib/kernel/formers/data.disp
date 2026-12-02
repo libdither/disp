@@ -26,46 +26,21 @@ raw {
 			{E_in, fuel, next, xs, k} => {
 				let E := Eval.clear_rec(E_in)
 				if (Eval.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
+				else if (Val.is_call(xs)) {
+					let ans := stuck_call_chk(L_v, xs)(E, fuel, next, k)
+					if (is_yes(ans)) { ans } else { "Stuck checking list call" }
+				}
 				else {
-					let ht := head_tok_of(xs)
-					if (is_fork(ht) && ht.fst == "C") {
-						let (hc_f, hc_x) := ht.snd
-						if (Val.is_fix_fn(hc_f)) {
-							let a_opt := lookup(Eval.arg_tys(E), hc_x)
-							if (is_found(a_opt)) {
-								check_of_v(fn_t_v(a_opt.snd, L_v))(E, fuel, next, hc_f, {_E4, fl4, nx4, _ok} => k(E, fl4, nx4, xs))
-							}
-							else { "Stuck checking list call" }
-						}
+					({
+						isl <- Chk.eval(Val.conc(is_leaf), xs)
+						if (isl == Val.true) { Chk.pure(xs) }
 						else {
-							let ht1 := head_tok_of(hc_f)
-							if (is_fork(ht1) && ht1.fst == "C") {
-								let (hc1_f, hc1_x) := ht1.snd
-								if (Val.is_fix_fn(hc1_f)) {
-									let a1_opt := lookup(Eval.arg_tys(E), hc1_x)
-									if (is_found(a1_opt)) {
-										check_of_v(L_v)(E, fuel, next, hc_x, {E3, fl3, nx3, _ok1} =>
-											check_of_v(fn_t_v(a1_opt.snd, fn_t_v(L_v, L_v)))(E3, fl3, nx3, hc1_f, {_E4, fl4, nx4, _ok2} => k(E, fl4, nx4, xs)))
-									}
-									else { "Stuck checking list call" }
-								}
-								else { "Stuck checking list call" }
-							}
-							else { "Stuck checking list call" }
+							(hd, tl) <- Chk.split_fork(xs)
+							_        <- Chk.val(elem_v, hd)
+							_        <- Chk.val(L_v, tl)
+							Chk.pure(xs)
 						}
-					}
-					else {
-						({
-							isl <- Chk.eval(Val.conc(is_leaf), xs)
-							if (isl == Val.true) { Chk.pure(xs) }
-							else {
-								(hd, tl) <- Chk.split_fork(xs)
-								_        <- Chk.val(elem_v, hd)
-								_        <- Chk.val(L_v, tl)
-								Chk.pure(xs)
-							}
-						})(E, fuel, next, k)
-					}
+					})(E, fuel, next, k)
 				}
 			}
 		}

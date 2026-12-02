@@ -1,10 +1,10 @@
 // Checked soundness laws & proof-carrying kernel types for Disp's evaluator-map kernel:
-//   1. `ValOps` embedding & homomorphism laws (`v_conc`, `val_to_raw`, `boxed_val_ops`, `raw_val_ops`)
+//   1. `Val` embedding & homomorphism laws (`Val.conc`, `Val.to_raw`, `Val.stem`, `Val.fork`)
 //   2. Cut combinator `as` concrete runtime identity
 //   3. Concrete 1-step base dispatch agreement (`run_ev(E_check_base)` vs concrete tree-calculus rules)
 //   4. Core evaluator-map algebraic & wall laws (`with_subst`, `with_eq`, `with_abstract`, `with_quot_sym`, `raw_strict_subterm`)
 //   5. Multi-step concrete machine induction laws (`m_settle_done`, `m_step_done`, `m_advance_zero`, `m_advance_done`, `m_advance_succ_*`, `iter_add`)
-//   6. Proof-carrying kernel types (`SoundValOpsCore`, `SoundValOpsHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
+//   6. Proof-carrying kernel types (`SoundValEmbed`, `SoundValHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
 //   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
 //   8. Lazy record (`record_t`) & `Record` constructor-getter-updater-tag laws
 //   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
@@ -28,11 +28,6 @@ conc_child_hom : {c : Tree} -> Eq(Val.child(Val.conc(t(c))), Val.conc(c)) := {_c
 conc_fst_hom : {l : Tree} -> {r : Tree} -> Eq(Val.left(Val.conc(pair(l, r))), Val.conc(l)) := {_l, _r} => t
 conc_snd_hom : {l : Tree} -> {r : Tree} -> Eq(Val.right(Val.conc(pair(l, r))), Val.conc(r)) := {_l, _r} => t
 conc_k_shaped_hom : {x : Tree} -> Eq(Val.k_shaped(Val.conc(x)), k_shaped(x)) := {_x} => t
-
-raw_ops_retract : {x : Tree} -> Eq(raw_val_ops.to_raw(raw_val_ops.conc(x)), x) := {_x} => t
-boxed_ops_retract : {x : Tree} -> Eq(boxed_val_ops.to_raw(boxed_val_ops.conc(x)), x) := {_x} => t
-boxed_ops_stem_hom : {c : Tree} -> Eq(boxed_val_ops.stem(boxed_val_ops.conc(c)), boxed_val_ops.conc(t(c))) := {_c} => t
-boxed_ops_fork_hom : {l : Tree} -> {r : Tree} -> Eq(boxed_val_ops.fork(boxed_val_ops.conc(l), boxed_val_ops.conc(r)), boxed_val_ops.conc(pair(l, r))) := {_l, _r} => t
 refute_shares_app : {n : Nat} -> Eq(E_refute_base(n).app, E_check_base.app) := {_n} => t
 refute_shares_resolve : {n : Nat} -> Eq(E_refute_base(n).resolve, E_check_base.resolve) := {_n} => t
 refute_shares_eq : {n : Nat} -> Eq(E_refute_base(n).eq, E_check_base.eq) := {_n} => t
@@ -106,14 +101,14 @@ rec iter_add : {a : Nat, b : Nat, f : Tree -> Tree, x : Tree} ->
 	if (is_zero(a)) { t } else { iter_add(nat_pred(a), b, f, f(x)) }
 
 // ================================================================ 6. Proof-carrying kernel types (defs must carry checked law proofs)
-SoundValOpsCore : Type := Sigma(Tree, {ops} => {
-	let (c, raw, ic, _rest) := ops
+SoundValEmbed : Type := Sigma(Tree, {ops} => {
+	let (c, raw, ic) := ops
 	Pair({x : Tree} -> Eq(raw(c(x)), x),
 		{x : Tree} -> Eq(ic(c(x)), true))
 })
 
-SoundValOpsHom : Type := Sigma(Tree, {ops} => {
-	let (c, _raw, _ic, _il, _ist, _ifk, st, fk, _rest) := ops
+SoundValHom : Type := Sigma(Tree, {ops} => {
+	let (c, st, fk) := ops
 	Pair({a : Tree} -> Eq(st(c(a)), c(t(a))),
 		{l : Tree} -> {r : Tree} -> Eq(fk(c(l), c(r)), c(pair(l, r))))
 })
@@ -141,10 +136,8 @@ SoundCutComb : Type := Sigma(Tree, {comb} =>
 	Pair({x : Tree} -> Eq(comb(x, pair(Tree, t(42))), pair(42, x)),
 		{T : Tree} -> {y : Tree} -> Eq(comb(t, pair(T, pair(t, y))), y)))))
 
-certified_boxed_val_core : SoundValOpsCore := pair(boxed_val_ops, pair({_x} => t, {_x} => t))
-certified_raw_val_core : SoundValOpsCore := pair(raw_val_ops, pair({_x} => t, {_x} => t))
-certified_boxed_val_hom : SoundValOpsHom := pair(boxed_val_ops, pair({_a} => t, {_l, _r} => t))
-certified_raw_val_hom : SoundValOpsHom := pair(raw_val_ops, pair({_a} => t, {_l, _r} => t))
+certified_val_embed : SoundValEmbed := pair(pair(Val.conc, pair(Val.to_raw, Val.is_conc)), pair({_x} => t, {_x} => t))
+certified_val_hom : SoundValHom := pair(pair(Val.conc, pair(Val.stem, Val.fork)), pair({_a} => t, {_l, _r} => t))
 certified_with_subst : SoundSubstLayer := pair(with_subst, pair({_u, _v} => t, {_u, _v, _x} => t))
 certified_with_eq_hit : SoundEqHit := pair(with_eq, {_a, _b} => t)
 certified_with_eq_sym : SoundEqSym := pair(with_eq, {_a, _b} => t)

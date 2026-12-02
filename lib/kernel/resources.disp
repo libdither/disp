@@ -189,13 +189,7 @@ raw {
 			{g, backing, E} =>
 				if (backing != "None") {
 					if (not(nat_le(min_u, max_u))) { prune_ev(E) }
-					else {
-						let rp := Eval.deep_resolve(E, payload)
-						let rc := Eval.deep_resolve(E, backing.snd)
-						let r := chk_fn(rp)(E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
-						if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
-						else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
-					}
+					else { refute_ho(chk_fn, payload, pi_t_v(domain, codomain), g, backing.snd, E) }
 				}
 				else {
 					let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
@@ -256,9 +250,8 @@ raw {
 			check_of_v(domain)(Eval.unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
 				let E_arg := Eval.carry_ext(self, E_a)
 				let st := Eval.get(E_arg, st_key, init_v)
-				Eval.run(Eval.set_rec(Eval.set_cap(Eval.set_sure(E_arg, true), t), "None"), fl1, nx1, Machine.start(step_v, st), {E_s1, fl2, nx2, sf1} =>
-					Eval.run(E_s1, fl2, nx2, Machine.start(sf1, x), {E_s2, fl3, nx3, sres} => {
-						let E_s := Eval.keep_ext(E_arg, E_s2)
+				Eval.pure(E_arg, fl1, nx1, step_v, st, {E_s1, fl2, nx2, sf1} =>
+					Eval.pure(E_s1, fl2, nx2, sf1, x, {E_s, fl3, nx3, sres} => {
 						if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Ok")) {
 							let E_next := Eval.put(E_s, st_key, Val.right(sres))
 							if (backing == "None") {
@@ -266,16 +259,7 @@ raw {
 								let E_r := assume_of_v(codomain)(r, "None", E_next)
 								Eval.exec(E_r, fl3, succ(nx3), Eval.ret(r, stack), k)
 							}
-							else {
-								let saved_cap := Eval.cap(E_next)
-								let E_call := Eval.set_cap(E_next, t)
-								Eval.exec(E_call, fl3, nx3, Machine.start(backing.snd, x), {E_c, fl4, nx4, raw_r} => {
-									let rh := mk_fresh(pair("eret", nx4))
-									let E_r := assume_of_v(codomain)(rh, pair("Some", raw_r), Eval.set_cap(E_c, saved_cap))
-									if (is_pruned(E_r)) { if (Eval.sure(E_r)) { "Family may not finish" } else { done(fl4) } }
-									else { Eval.exec(E_r, fl4, succ(nx4), Eval.ret(rh, stack), k) }
-								})
-							}
+							else { call_backed(E_next, fl3, nx3, backing.snd, x, codomain, "eret", stack, k) }
 						}
 						else if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Err")) { pair("Fault", pair(Val.to_raw(tag_v), Val.to_raw(Val.right(sres)))) }
 						else { "Effect transition did not return Ok/Err" }
@@ -391,18 +375,11 @@ raw {
 			})
 		})
 	})
-	let sens_asm := {payload, g, backing, E} => {
-		let (r_v, Nat_v, _add) := unpack_v3(payload)
-		let r := Val.conc_val(r_v)
-		if (backing != "None") {
-			let rp := Eval.deep_resolve(E, payload)
-			let rc := Eval.deep_resolve(E, backing.snd)
-			let chk_r := sens_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
-			if (is_fork(chk_r) && chk_r.fst == "Fault") { prune_ev(E) }
-			else { assume_of_v(fn_t_v(Nat_v, Nat_v))(g, pair("Some", rc), E) }
-		}
-		else {
-			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
+	let sens_asm := define_asm(
+		{payload, g, E} => {
+			let (r_v, Nat_v, _add) := unpack_v3(payload)
+			let r := Val.conc_val(r_v)
+			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, "None", E)
 			with_tag_when(g, {_self, t0} =>
 				if (is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
 					let (t_r, t_nat) := t0.snd
@@ -423,56 +400,18 @@ raw {
 				}
 				else { prev(self, fuel, next, g, x, stack, k) }
 			}, E0))
-		}
-	}
+		},
+		{payload, g, c_v, E} => {
+			let (_r_v, Nat_v, _add) := unpack_v3(payload)
+			refute_ho(sens_chk, payload, fn_t_v(Nat_v, Nat_v), g, c_v, E)
+		})
 	sens_chk_id := sens_chk
 	sensitive_nat : {r : Nat, Nat_T : TypeVal, add_fn : Any} -> Type_0 :=>
 		mk_type_v(pair(r, pair(Nat_T, add_fn)), sens_chk, sens_asm)
 
 	// ================================================================ 4. Self-Carrying Cost Types (`cost_t`)
 
-	/// Cost-carrying function pair `cost_t(Nat_T, A, B)`: `pair(bound, f)` where `bound : A -> Nat_T` and `f : bounded_t(A, B, bound)`
-	/// Intro: split `(bound, f)`, check `bound : A -> Nat` and `f : Bounded(A, B, bound)`
-	/// Elim: on triage, materialize `(b : A -> Nat, fn_h : Bounded(A, B, b))` preserving the dependent step bound
-	let cost_chk := Chk.from({payload, p} => {
-		let (Nat_v, domain, codomain) := unpack_v3(payload)
-		_ <- Chk.upd_ev(Eval.clear_rec)
-		Chk.if_tagged(pair("Cost", payload), p, {
-			(bound, fn_v) <- Chk.split_fork(p)
-			b1            <- Chk.val(fn_t_v(domain, Nat_v), bound)
-			_             <- Chk.val(bounded_t_v(domain, codomain, b1), fn_v)
-			Chk.pure(p)
-		})
-	})
-	let cost_asm := define_asm(
-		{payload, p, E} => {
-			let (Nat_v, domain, codomain) := unpack_v3(payload)
-			with_tag(p, pair("Cost", payload),
-			on_inspect(p, {self, fuel, next, f, stack, k, _prev} => {
-				let b := mk_fresh(pair("cbnd", next))
-				let fn_h := mk_fresh(pair("cfn", next))
-				let ab := Val.fork(b, fn_h)
-				let BndT := fn_t_v(domain, Nat_v)
-				let FnT := bounded_t_v(domain, codomain, b)
-				let E1 := Eval.add_arg_ty(assume_of_v(BndT)(b, "None", with_subst(p, ab, self)), b, BndT)
-				let E2 := Eval.add_arg_ty(assume_of_v(FnT)(fn_h, "None", E1), fn_h, FnT)
-				Eval.exec(E2, fuel, succ(next), Machine.run(f, ab, stack), k)
-			}, E))
-		},
-		{payload, p, c_v, E} => {
-			let (Nat_v, domain, codomain) := unpack_v3(payload)
-			let rc := Eval.deep_resolve(E, c_v)
-			if (Val.is_fork(rc)) {
-				let (cf, cs) := unpack_v2(rc)
-				let h1 := mk_fresh(pair("cbnd", p))
-				let h2 := mk_fresh(pair("cfn", p))
-				let E1 := assume_of_v(fn_t_v(domain, Nat_v))(h1, pair("Some", cf), with_subst(p, Val.fork(h1, h2), E))
-				if (is_pruned(E1)) { E1 }
-				else { assume_of_v(bounded_t_v(domain, codomain, cf))(h2, pair("Some", cs), E1) }
-			}
-			else { prune_ev(E) }
-		})
-	cost_chk_id := cost_chk
-	cost_t : {Nat_T : TypeVal, A : TypeVal, B : TypeVal} -> Type_0 :=>
-		mk_type_v(pair(Nat_T, pair(A, B)), cost_chk, cost_asm)
+	/// Cost-carrying function pair `cost_t(Nat_T, A, B)`: `Sigma(A -> Nat_T, {bound} => Bounded(A, B, bound))`
+	cost_t : {Nat_T : Type_0, A : Type_0, B : Type_0} -> Type_0 :=>
+		sigma_t(fn_t(A, Nat_T), {bound} => bounded_t(A, B, bound))
 }

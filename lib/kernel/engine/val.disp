@@ -1,4 +1,4 @@
-// Boxed unforgeable symbolic values (`Val`), `ValOps` algebra, answers, occurrence checks, and subtree ordering.
+// Boxed unforgeable symbolic values (`Val`), answers, occurrence checks, and subtree ordering.
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 
@@ -9,12 +9,9 @@ raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../nat.disp"
 	open use raw "../../list.disp"
-	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 
 	// ---------------------------------------------------------------- answers & helpers
-	/// An `Eval` hook slot, or `dflt` while it is still empty (`t`)
-	or_base : {h : Tree, dflt : Tree} -> Tree :=> if (is_leaf(h)) { dflt } else { h }
 	YES := "Yes"
 	is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == YES } else { false }
 	done : {fuel : Nat} -> Tree :=> pair(YES, fuel)
@@ -131,43 +128,6 @@ raw {
 	}
 
 
-	/// Value-representation algebra shared across concrete (`raw_val_ops`) and boxed symbolic (`boxed_val_ops`) evaluators
-	export Record.new("ValOps") {
-		conc : Tree, to_raw : Tree, is_conc : Tree, // lint-allow(unused)
-		is_leaf : Tree, is_stem : Tree, is_fork : Tree, // lint-allow(unused)
-		stem : Tree, fork : Tree, fst : Tree,
-		snd : Tree, child : Tree // lint-allow(unused)
-	}
-
-	boxed_val_ops : ValOps := ValOps.new{
-		conc := Val.conc,
-		to_raw := Val.to_raw,
-		is_conc := Val.is_conc,
-		is_leaf := Val.is_leaf,
-		is_stem := Val.is_stem,
-		is_fork := Val.is_fork,
-		stem := Val.stem,
-		fork := Val.fork,
-		fst := Val.left,
-		snd := Val.right,
-		child := Val.child
-	}
-
-	raw_val_ops : ValOps := ValOps.new{
-		conc := {x} => x,
-		to_raw := {x} => x,
-		is_conc := {_x} => true,
-		is_leaf := is_leaf,
-		is_stem := is_stem,
-		is_fork := is_fork,
-		stem := {c} => t(c),
-		fork := pair,
-		fst := pair_fst,
-		snd := pair_snd,
-		child := stem_child
-	}
-
-
 	/// Unpack `Val`-boxed right-nested tuples for `let (a, b, ...) := unpack_vN(d_v)` destructuring
 	unpack_v2 : Tree -> Tree := {p} => pair(Val.left(p), Val.right(p))
 	unpack_v3 : Tree -> Tree := {p} => pair(Val.left(p), pair(Val.left(Val.right(p)), Val.right(Val.right(p))))
@@ -210,20 +170,14 @@ raw {
 
 	// ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
 	/// Strict concrete subtree check in `Val`: descends ONLY through real stem/fork constructors, never into `Sym`
-	rec raw_is_subterm : {needle : Tree, hay : Tree} -> Bool :=>
-		if (needle == hay) { true }
-		else if (is_leaf(hay)) { false }
-		else if (is_stem(hay)) { raw_is_subterm(needle, stem_child(hay)) }
-		else { raw_is_subterm(needle, hay.fst) || raw_is_subterm(needle, hay.snd) }
-
 	raw_strict_subterm : {needle : Tree, hay : Tree} -> Bool :=>
 		if (is_leaf(hay)) { false }
-		else if (is_stem(hay)) { (raw_is_subterm : Tree -> Tree -> Bool)(needle, stem_child(hay)) }
-		else { (raw_is_subterm : Tree -> Tree -> Bool)(needle, hay.fst) || (raw_is_subterm : Tree -> Tree -> Bool)(needle, hay.snd) }
+		else if (is_stem(hay)) { (raw_occurs : Tree -> Tree -> Bool)(needle, stem_child(hay)) }
+		else { (raw_occurs : Tree -> Tree -> Bool)(needle, hay.fst) || (raw_occurs : Tree -> Tree -> Bool)(needle, hay.snd) }
 
 	rec is_subterm : {needle : Tree, hay : Tree} -> Bool :=>
 		if (needle == hay) { true }
-		else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_is_subterm : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
+		else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_occurs : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
 		else if (Val.is_stem_v(hay)) { is_subterm(needle, hay.snd) }
 		else if (Val.is_fork_v(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
 		else { false }

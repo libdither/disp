@@ -63,17 +63,15 @@ raw {
 			}
 		})
 	})
-	let quot_pi_asm := {payload, g, backing, E} => {
-		let (domain, norm, codomain) := unpack_v3(payload)
-		if (backing == "None") { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, backing, E) }
-		else {
-			let rp := Eval.deep_resolve(E, payload)
-			let rc := Eval.deep_resolve(E, backing.snd)
-			let r := quot_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
-			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
-			else { assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, pair("Some", rc), E) }
-		}
-	}
+	let quot_pi_asm := define_asm(
+		{payload, g, E} => {
+			let (domain, norm, codomain) := unpack_v3(payload)
+			assume_of_v(pi_t_v(quot_t_v(domain, norm), codomain))(g, "None", E)
+		},
+		{payload, g, c_v, E} => {
+			let (domain, norm, codomain) := unpack_v3(payload)
+			refute_ho(quot_pi_chk, payload, pi_t_v(quot_t_v(domain, norm), codomain), g, c_v, E)
+		})
 	quot_pi_chk_id := quot_pi_chk
 	quot_pi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
@@ -109,33 +107,27 @@ raw {
 				Chk.val(B_v, r)
 			}))
 	})
-	let bounded_pi_asm := {payload, g, backing, E} => {
-		let (domain, codomain, bound) := unpack_v3(payload)
-		if (backing != "None") {
-			let rp := Eval.deep_resolve(E, payload)
-			let rc := Eval.deep_resolve(E, backing.snd)
-			let r := bounded_pi_chk(rp, E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
-			if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
-			else { assume_of_v(pi_t_v(domain, codomain))(g, pair("Some", rc), E) }
-		}
-		else {
-			let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
+	let bounded_pi_asm := define_asm(
+		{payload, g, E} => {
+			let (domain, codomain, bound) := unpack_v3(payload)
+			let E0 := assume_of_v(pi_t_v(domain, codomain))(g, "None", E)
 			with_tag(g, pair("BoundedPi", payload),
 			on_call(g, {self, fuel, next, x, stack, k, prev} =>
 				if (is_fork(Eval.cap(self))) {
 					let cap := Eval.cap(self)
-					Eval.exec(Eval.set_rec(Eval.set_cap(Eval.set_sure(self, true), t), "None"), fuel, next, Machine.start(bound, x), {_Eb, fl_b, nx_b, lim_v} =>
+					Eval.pure(self, fuel, next, bound, x, {_Eb, fl_b, nx_b, lim_v} =>
 						if (not(Val.is_conc(lim_v))) { "Step bound not concrete" }
 						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { "Step cap exceeded" }
 						else { prev(Eval.set_cap(self, pair("Cap", cap.snd.saturating_sub(Val.conc_val(lim_v)))), fl_b, nx_b, g, x, stack, k) })
 				}
 				else { prev(self, fuel, next, g, x, stack, k) }, E0))
-		}
-	}
+		},
+		{payload, g, c_v, E} => {
+			let (domain, codomain, _bound) := unpack_v3(payload)
+			refute_ho(bounded_pi_chk, payload, pi_t_v(domain, codomain), g, c_v, E)
+		})
 	bounded_pi_chk_id := bounded_pi_chk
 	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
 	bounded_t : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
-	bounded_t_v : {A_v : Val, B_v : Val, bound_v : Val} -> Val :=>
-		mk_type_val(Val.fork(A_v, Val.fork(Val.fork(Val.leaf, B_v), bound_v)), bounded_pi_chk, bounded_pi_asm)
 }

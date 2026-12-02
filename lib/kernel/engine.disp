@@ -1,6 +1,6 @@
 // Disp evaluator-map kernel engine barrel.
 // Organized into six focused one-way layers under `lib/kernel/engine/`:
-//   - `engine/val.disp`        : answers, unforgeable `Val`, `ValOps`, occurrence checks, subtree order
+//   - `engine/val.disp`        : answers, unforgeable `Val`, occurrence checks, subtree order
 //   - `engine/cases.disp`      : predicate case-tree derivation (`derive_cases`, `derive_for`)
 //   - `engine/eval.disp`       : minimal 4-field `Eval`, per-run state, `base_eq`, `E_check_base`, `drive_type`, core layers
 //   - `engine/base_steps.disp` : `Eval.run` / `Eval.exec` / `Eval.pure` loop, base S/triage/token steps, `as_type_v`, `with_data`

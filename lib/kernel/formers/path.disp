@@ -417,12 +417,7 @@ raw {
 				let kernel := if (is_type_v(T_u)) { Val.is_conc(type_fns_v(T_u)) } else { false }
 				let cf := if (kernel) { Val.conc_val(type_fns_v(T_u)).fst } else { t }
 				let d_v := if (kernel) { type_data_v(T_u) } else { t }
-				let refute_concrete := {E_r} => {
-					let rp := Eval.deep_resolve(E_r, payload)
-					let rc := Eval.deep_resolve(E_r, backing.snd)
-					let ok := is_yes(chk_fn(rp)(E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
-					if (ok) { with_subst(u, rc, E_r) } else { prune_ev(E_r) }
-				}
+				let refute_concrete := {E_r} => refute_if_yes(chk_fn, payload, u, backing.snd, E_r)
 				if (kernel && cf == univ_chk_id) {
 					let ra_u := unbox_ty(E, a_v)
 					let rb_u := unbox_ty(E, b_v)

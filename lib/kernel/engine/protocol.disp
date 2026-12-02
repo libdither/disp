@@ -187,4 +187,21 @@ raw {
 	with_concrete : {E : Eval} -> Eval :=> Eval.set_mode(E, pair(concrete_run, refute_quantify(16)))
 	E_refute_base : {n : Nat} -> Eval :=> with_refute(n, E_check_base)
 	E_concrete_base : Eval := with_concrete(E_check_base)
+
+	/// Refute-mode assumption by checking `c_v` against `chk(payload)` in `E_check_base`: keep iff `is_yes`, else prune
+	refute_if_yes :: {chk : Tree, payload : Tree, u : Tree, c_v : Tree, E : Eval} -> Eval :=> {
+		let rp := Eval.deep_resolve(E, payload)
+		let rc := Eval.deep_resolve(E, c_v)
+		if (is_yes(chk(rp)(E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))) { with_subst(u, rc, E) }
+		else { prune_ev(E) }
+	}
+
+	/// Refute-mode assumption for higher-order formers: run `chk(payload)` in `E_refute_base(16)`, prune on `"Fault"`, else assume at `base_T`
+	refute_ho :: {chk : Tree, payload : Tree, base_T : Tree, g : Tree, c_v : Tree, E : Eval} -> Eval :=> {
+		let rp := Eval.deep_resolve(E, payload)
+		let rc := Eval.deep_resolve(E, c_v)
+		let r := chk(rp)(E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
+		if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
+		else { assume_of_v(base_T)(g, pair("Some", rc), E) }
+	}
 }
