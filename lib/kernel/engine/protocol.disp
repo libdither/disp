@@ -29,12 +29,14 @@ raw {
 	open use raw "layers.disp"
 
 	// ---------------------------------------------------------------- callable stratified type constructors & inspectors
-	/// Pre-built former bundle `pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))` (built once per former)
+	/// Pre-built former bundle `pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))` (built once per former)
+	mk_former_ext : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat), shape_fn : Any, facets : List(Pair(List(Nat), Any))} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+		pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))
 	mk_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat), shape_fn : Any} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-		pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))
+		mk_former_ext(chk_fn, asm_fn, tag, cap, shape_fn, [])
 	mk_leaf_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat)} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-		mk_former(chk_fn, asm_fn, tag, cap, t)
-	let DEFAULT_META := pair("", pair("", t))
+		mk_former_ext(chk_fn, asm_fn, tag, cap, t, [])
+	let DEFAULT_META := pair("", pair("", pair(t, [])))
 
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 	mk_type_f_at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
@@ -43,6 +45,8 @@ raw {
 		mk_type_f_at(0, data, fns)
 	mk_type_m : {tag : List(Nat), cap : List(Nat), chk : Any, asm : Any} -> Type_0 :=>
 		mk_type_f_at(0, t, mk_leaf_former({_d} => chk, {_d} => asm, tag, cap))
+	mk_type_ext : {tag : List(Nat), cap : List(Nat), chk : Any, asm : Any, facets : List(Pair(List(Nat), Any))} -> Type_0 :=>
+		mk_type_f_at(0, t, mk_former_ext({_d} => chk, {_d} => asm, tag, cap, t, facets))
 	mk_type_at : {lvl : Nat, chk : Any, asm : Any} -> TypeVal :=>
 		mk_type_f_at(lvl, t, pair({_d} => chk, pair({_d} => asm, DEFAULT_META)))
 	mk_type : {chk : Any, asm : Any} -> Type_0 :=>
@@ -72,6 +76,26 @@ raw {
 			if (Val.is_conc(lv)) { Val.conc_val(lv) } else { 0 }
 		}
 		else { 0 }
+	/// Look up an open facet `key` on a concrete runtime `TypeVal` (`nothing` if absent, `found(v)` if present)
+	type_facet :: {T : Tree, key : List(Nat)} -> Tree :=>
+		if (is_type_val(T)) {
+			let (_k, body) := T.snd
+			let (_lvl, _d, fns) := body
+			if (is_fork(fns)) {
+				let (_c, r1) := fns
+				if (is_fork(r1)) {
+					let (_a, meta) := r1
+					if (is_fork(meta)) {
+						let (_tag, m1) := meta
+						if (is_fork(m1)) {
+							let (_cap, m2) := m1
+							if (is_fork(m2)) { lookup(m2.snd, key) } else { nothing }
+						} else { nothing }
+					} else { nothing }
+				} else { nothing }
+			} else { nothing }
+		}
+		else { nothing }
 
 	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
 		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }

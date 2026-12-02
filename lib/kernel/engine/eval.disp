@@ -121,7 +121,6 @@ raw {
 		tick :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Tick", 0) }
 		clock_gen :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Clock", 0) }
 		always_open :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "AlwaysOpen", false) }
-		cub_step : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "CubStep", t) }
 
 		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { E.with_ext(pair([], [pair(key, val)])) }
@@ -132,8 +131,6 @@ raw {
 			if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
 		set_always_open : {E : Eval, b : Bool} -> Eval :=>
 			if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
-		set_cub_step : {E : Eval, h : Tree} -> Eval :=>
-			if (is_leaf(E.ext) && is_leaf(h)) { E } else { Eval.set_scope(E, "CubStep", h) }
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext) && is_leaf(c)) { E } else { Eval.set_scope(E, "Cap", c) }
 		set_depth : {E : Eval, d : Nat} -> Eval :=> Eval.set_scope(E, "Depth", d)
@@ -388,7 +385,7 @@ raw {
 	is_type_v : Tree -> Bool := {T_v} => (Val.is_fork : Tree -> Bool)(T_v) && (Val.left : Tree -> Tree)(T_v) == Val.conc(drive_stem) && (Val.k_shaped : Tree -> Bool)((Val.right : Tree -> Tree)(T_v))
 	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
 	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
-	/// Former metadata `pair(tag, pair(cap, shape_fn))` of a `Val`-space kernel type, or `t` if none
+	/// Former metadata `pair(tag, pair(cap, pair(shape_fn, facets)))` of a `Val`-space kernel type, or `t` if none
 	type_meta_v :: Tree -> Tree := {T_v} =>
 		if (is_type_v(T_v)) {
 			let fns_v := type_fns_v(T_v)
@@ -400,6 +397,20 @@ raw {
 		if (is_fork(m)) { m.fst } else { "" }
 	}
 	is_former_v :: {T_v : Tree, tag : List(Nat)} -> Bool :=> type_former_v(T_v) == tag
+	/// Look up an open facet `key` on a `Val`-space kernel type former (`nothing` if absent, `found(v)` if present)
+	type_facet_v :: {T_v : Tree, key : List(Nat)} -> Tree :=> {
+		let m := type_meta_v(T_v)
+		if (is_fork(m)) {
+			let (_tag, m1) := m
+			if (is_fork(m1)) {
+				let (_cap, m2) := m1
+				if (is_fork(m2)) { lookup(m2.snd, key) } else { nothing }
+			}
+			else { nothing }
+		}
+		else { nothing }
+	}
+	has_facet_v :: {T_v : Tree, key : List(Nat)} -> Bool :=> is_found(type_facet_v(T_v, key))
 
 	impl Eval {
 		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
@@ -423,34 +434,6 @@ raw {
 		unbox_val :: {E : Eval, v : Tree} -> Tree :=> {
 			let sm := app_sym(E.app)
 			if (Val.is_conc(v) || is_leaf(sm)) { v } else { Eval.unbox_val_go(E, sm, v) }
-		}
-	}
-
-	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse); false for higher types (`S1`, `Glue`, `Univ`, higher `Path`)
-	rec is_set_type_v :: {E : Eval, T_v : Tree} -> Bool :=> {
-		let T_u := Eval.unbox_val(E, Eval.deep_resolve(E, T_v))
-		if (not(is_type_v(T_u))) { true }
-		else {
-			let tag := type_former_v(T_u)
-			if (tag == "S1" || tag == "Glue" || tag == "Univ" || tag == "SubUniv" || tag == "UnivOp") { false }
-			else if (tag == "Path") { is_set_type_v(E, Val.left(type_data_v(T_u))) }
-			else if (tag == "Sigma") {
-				let (A_v, fam_v) := unpack_v2(type_data_v(T_u))
-				is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v)))
-			}
-			else if (tag == "Pi") {
-				let (_rt, _A, fam_v) := unpack_v3(type_data_v(T_u))
-				if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
-				else {
-					let (_, _, lv, _) := unpack_v4(T_u)
-					if (Val.is_conc(lv)) { is_zero(Val.conc_val(lv)) } else { true }
-				}
-			}
-			else if (tag == "Abs") {
-				let (_, _, lv, _) := unpack_v4(T_u)
-				if (Val.is_conc(lv)) { is_zero(Val.conc_val(lv)) } else { true }
-			}
-			else { true }
 		}
 	}
 
@@ -566,18 +549,14 @@ raw {
 			else if (x == u && Val.is_triage(f)) { Why.type_wall(Why.barrier("Inspect", "AbsType")) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
-	/// Cartesian cubical interval endpoints (`I0 = false`, `I1 = true`) and dimension-variable layer (`with_dim`).
-	/// Seals `u` against inspect (`triage`) and apply (preserving K-skip), while leaving `EqQ` open for face equations.
-	I0 : Bool := false
-	I1 : Bool := true
-	with_dim : {u : Tree, E : Eval} -> Eval :=>
+	/// Parametricity-sealed variable layer: attaches `tag` and blocks `Inspect`/`Apply` (preserving K-skip),
+	/// while leaving `EqQ` open so theories can assume equations via `with_eq`.
+	with_sealed : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && Val.sym_val(f) == "Dim") { true }
-			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Dim")) }
-			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Dim")) }
+			if (Val.is_tag_ask(f) && Val.sym_val(f) == tag) { true }
+			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", tag)) }
+			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", tag)) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
-	is_dim_end : {v : Tree} -> Bool :=> v == Val.false || v == Val.true
-	is_dim_val :: {E : Eval, v : Tree} -> Bool :=> is_dim_end(v) || Eval.has_tag(E, "Dim", v)
 
 	/// Opt-in diagnostic payload mode (off on fast `T(v)` checks, enabled by `why_at` and refutation)
 	with_diag : {E : Eval} -> Eval :=> Eval.set_scope(E, "Diag", true)
@@ -600,36 +579,15 @@ raw {
 		body(t(t(gfix_apply), t(t, p)))
 	}
 
-	/// Canonical base point of the circle HIT `S1`
-	S1_BASE := pair("S1Base", t)
-
-	/// Raw runtime type-former tag & data extractors for cubical runtime evaluators
-	raw_ty_former := {T} =>
-		if (is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)) {
-			let (_k, body) := T.snd
-			let (_lvl, _d, fns) := body
-			if (is_fork(fns)) {
-				let (_c, rest) := fns
-				if (is_fork(rest)) {
-					let (_a, meta) := rest
-					if (is_fork(meta)) { meta.fst } else { "" }
-				}
-				else { "" }
-			}
-			else { "" }
-		}
-		else { "" }
-	raw_ty_data := {T} => { let (_k, body) := T.snd; let (_lvl, d, _fns) := body; d }
-
-	/// Tiny runtime combinator for Cartesian cubical ops (`p = pair(pair(rt_fn, chk_step), pair(op, payload))`);
-	/// kernel evaluation intercepts `Val.cubical_apply` in `base_s_r` and dispatches `chk_step` directly.
-	cubical_apply := {x, p} => { let (fns, rest) := p; fns.fst(x, rest) }
+	/// Dual-mode primitive combinator (`p = pair(pair(rt_fn, chk_step), payload)`):
+	/// at runtime runs `rt_fn(x, payload)`; inside `Eval.run` dispatches `chk_step` directly.
+	prim_apply := {x, p} => { let (fns, payload) := p; fns.fst(x, payload) }
+	mk_prim : {rt_fn : Tree, chk_step : Tree, payload : Tree} -> Tree :=>
+		t(t(prim_apply), t(t, pair(pair(rt_fn, chk_step), payload)))
 
 	impl Val {
 		as_apply := Val.conc(as_apply)
 		gfix_apply := Val.conc(gfix_apply)
-		s1_base := Val.conc(S1_BASE)
-		cubical_apply := Val.conc(cubical_apply)
-		ask_glue_b := Val.sym("AskGlueB", t)
+		prim_apply := Val.conc(prim_apply)
 	}
 }

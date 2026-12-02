@@ -19,10 +19,9 @@ raw {
 	// ================================================================ ENTRYPOINTS
 	// Meta-circular entrypoints invoke `check_of(T)` / `Eval.run` on arbitrary `T : Any`, so they stay `::`.
 	why_at :: {depth : Nat, fuel : Nat, T : Any, v : Any} -> Any :=> {
-		let E_base := with_cubical(E_check_base)
 		let E0 := with_diag(
-			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_base }
-			else { Eval.set_depth(E_base, depth) })
+			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_check_base }
+			else { Eval.set_depth(E_check_base, depth) })
 		let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (is_yes(r)) { YES } else { r }
 	}
@@ -54,7 +53,7 @@ raw {
 
 	refute_at :: {T : Any, v : Any, n : Nat} -> Any :=> {
 		let steps := n.dbl.dbl.dbl.dbl
-		let r := check_of(T)(with_cubical(E_refute_base(n)), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
+		let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (Why.is_fault(r)) { found(Why.cause(r)) } else { nothing }
 	}
 
