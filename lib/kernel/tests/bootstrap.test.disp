@@ -38,7 +38,7 @@ test L.length([1, 2]) = 2
 let V := use "../../verdict.disp"
 test ({ open V; Verdict.is_proved("Proved") }) = true
 
-// Engine layers (`engine/{val,cases,eval,layers,base_steps,protocol}.disp`)
+// Engine layers (`engine/{val,cases,eval,base_steps,layers,protocol}.disp`)
 let EV := use "../engine/val.disp"
 test (strip_as({ open EV; Val.fork }) == Val.fork) = true
 test (strip_as({ open EV; Val.k_shaped }) == Val.k_shaped) = true
@@ -48,17 +48,18 @@ test (strip_as({ open EC; Derive.alts }) == Derive.alts) = true
 test (strip_as({ open EC; Derive.deliver }) == Derive.deliver) = true
 
 let EE := use "../engine/eval.disp"
-test (strip_as(EE.with_split) == with_split) = true
+test (strip_as(EE.E_check_base) == E_check_base) = true
+test (strip_as(EE.with_abstract) == with_abstract) = true
 test (strip_as({ open EE; Eval.on_val }) == Eval.on_val) = true
+
+let EB := use "../engine/base_steps.disp"
+test (strip_as(EB.with_split) == with_split) = true
+test (strip_as(EB.base_s_step) == base_s_step) = true
 
 let EL := use "../engine/layers.disp"
 test (strip_as(EL.with_rec) == with_rec) = true
-test (strip_as(EL.with_abstract) == with_abstract) = true
-
-let EB := use "../engine/base_steps.disp"
-test (strip_as(EB.mk_base_s_step) == mk_base_s_step) = true
 
 let EP := use "../engine/protocol.disp"
-test (strip_as(EP.E_check_base) == E_check_base) = true
+test (strip_as(EP.E_concrete_base) == E_concrete_base) = true
 test (strip_as({ open EP; Chk.bind }) == Chk.bind) = true
 test (strip_as(EP.is_type_v) == is_type_v) = true

@@ -1,103 +1,214 @@
-// Base evaluator rules (`base_eq`, `mk_base_s_step`, `base_tok_step`, `mk_base_tri_tok_step`).
+// Core `Eval.run` / `Eval.exec` / `Eval.pure` loop, base S/triage/token steps, `as_type_v`, and core split/data layers.
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
 open use "eval.disp"
-open use "layers.disp"
 
 raw {
 	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
 	open use raw "../../list.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
+	open use raw "cases.disp"
 	open use raw "eval.disp"
-	open use raw "layers.disp"
 
-	// ---------------------------------------------------------------- base evaluator (`E_base`)
-	/// O(1) concrete fast-path: two unequal `Conc` values immediately return `"False"` without walking
-	base_eq :: {self : Eval, a0 : Tree, b0 : Tree} -> Tree :=>
-		if (a0 == b0) { "True" }
-		else if (Val.is_conc(a0) && Val.is_conc(b0)) { "False" }
+	/// Build a level-0 or level-`lvl` type value in `Val` space so `data_v` may remain symbolic
+	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(0), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
+	mk_type_val_at : {lvl : Nat, data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
+		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
+
+	/// Dispatch through active mode override (`refute_run` / `concrete_run`) if installed, else direct `run_fn`
+	let exec_of := {run_fn, E, fl, nx, m, k} => {
+		let md := Eval.mode(E)
+		if (is_leaf(md)) { run_fn(E, fl, nx, m, k) } else { md.fst(E, fl, nx, m, k) }
+	}
+
+	let with_fact_r := {run_fn, cf, cx, ans, E} =>
+		Eval.on_val(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (f == cf && x == Eval.res_val(self, cx)) { exec_of(run_fn, self, fuel, next, Eval.ret(ans, stack), k) }
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	let with_split_r := {run_fn, u, split, E} =>
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && Val.sym_val(f) == "Splits") { true }
+			else if (f == u && Val.is_lazy_arg(x)) {
+				let (b, ax) := Val.sym_val(x)
+				split(self, fuel, next, {E1, fl, nx, sh} => exec_of(run_fn, E1, fl, nx, Eval.ret(sh, cons(MFrame.S(b, ax), stack)), k))
+			}
+			else if (x == u && Val.is_triage(f)) {
+				split(self, fuel, next, {E1, fl, nx, sh} => exec_of(run_fn, E1, fl, nx, Machine.run(f, sh, stack), k))
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	let sub_data_chk := {run_fn, p_v, E0, fl0, nx0, v0, k0} =>
+		exec_of(run_fn, E0, fl0, nx0, Machine.start(p_v, v0), {E2, fl2, nx2, ans} =>
+			if (ans != Val.true) { pair("Fault", Val.to_raw(Eval.deep_resolve(E2, v0))) }
+			else if (raw_safe(E2, v0)) { k0(E2, fl2, nx2, v0) }
+			else { pair("Fault", "Not plain data") })
+
+	let data_hit := {run_fn, pred_v, u, prev, self, fuel, next, f, x, stack, k} =>
+		if (x == u && f == pred_v) { exec_of(run_fn, self, fuel, next, Eval.ret(Val.true, stack), k) }
+		else { prev(self, fuel, next, f, x, stack, k) }
+
+	let data_split := {sdc, go, pred_v, u, self, fuel, next, cont} => {
+		let cs := Derive.for(pred_v, u)
+		if (not(is_found(cs))) { "Cannot derive cases" }
 		else {
-			let a := Eval.res_val(self, a0)
-			let b := Eval.res_val(self, b0)
-			if (a == b) { "True" }
-			else if (Val.is_conc(a) && Val.is_conc(b)) { "False" }
+			let is_rec_data := cs.snd.any({c} => not(c.snd.is_nil))
+			if (is_rec_data && is_zero(Eval.depth(self))) { "Out of depth" }
 			else {
-				let ra := Eval.deep_resolve(self, a)
-				let rb := Eval.deep_resolve(self, b)
-				if (ra == rb) { "True" }
-				else if (Val.is_conc(ra) && Val.is_conc(rb)) { "False" }
-				else if (Val.is_call(ra) && Val.is_call(rb)) {
-					// equal arguments give equal results; different arguments decide nothing
-					let (fa, xa) := ra.snd
-					let (fb, xb) := rb.snd
-					let lf := if (fa == fb) { "True" } else { Eval.check_eq(self, fa, fb) }
-					if (lf == "True" && Eval.check_eq(self, xa, xb) == "True") { "True" } else { "Stuck" }
-				}
-				else if (Val.is_sym(ra) || Val.is_sym(rb)) { "Stuck" }
-				else if (Val.is_leaf(ra)) { if (Val.is_leaf(rb)) { "True" } else { "False" } }
-				else if (Val.is_stem(ra)) { if (Val.is_stem(rb)) { Eval.check_eq(self, Val.child(ra), Val.child(rb)) } else { "False" } }
-				else if (Val.is_fork(rb)) {
-					let l := Eval.check_eq(self, Val.left(ra), Val.left(rb))
-					if (l == "True") { Eval.check_eq(self, Val.right(ra), Val.right(rb)) } else { l }
-				}
-				else { "False" }
+				let E_d := if (is_rec_data) { Eval.deeper(self) } else { self }
+				each(cs.snd, fuel, {c, fl} => {
+					let shape := c.fst
+					let E1 := reduce({fp, acc} => Eval.add_arg_ty(go(fp.fst, fp.snd, acc), fp.snd, mk_type_val(fp.fst, sdc, {p_v, u0, _b0, E0} => go(p_v, u0, E0))), with_subst(u, shape, E_d), c.snd)
+					cont(E1, fl, next, shape)
+				})
 			}
 		}
+	}
 
-	is_wall_err : Tree -> Bool := {r} =>
-		if (is_fork(r) && r.fst == "Fault") {
-			let msg := r.snd
-			msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly" || msg == "Not plain data" || msg == "Compares non-data value" || msg == "Inspects non-data value"
+	let with_data_for := {run_fn} => {
+		let sdc := sub_data_chk(run_fn)
+		let hit := data_hit(run_fn)
+		let spl := data_split(sdc)
+		let ws := with_split_r(run_fn)
+		fix({go, pred_v, u, E} =>
+			on_app(pred_v, u, hit(pred_v, u), ws(u, spl(go, pred_v, u), with_raw(u, E))))
+	}
+
+	let pred_check_r := {run_fn, as_type_fn, T_v, E, fuel, next, v, k} => {
+		let T_u0 := Eval.unbox_val(E, T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_u))) {
+			as_type_fn(T_u).fst(E, fuel, next, v, k)
 		}
-		else { r == "Inspects abstract type" || r == "Applies abstract type" || r == "Compares abstract type" }
+		else {
+			let rv := Eval.deep_resolve(E, v)
+			let fast :=
+				if (Val.is_conc(T_v) && Val.is_conc(rv) && not(raw_occurs(drive_type, Val.conc_val(T_v)))) {
+					let r1 := try_call(Val.conc_val(T_v), Val.conc_val(rv), FAST_DATA_FUEL)
+					if (is_found(r1)) { r1 } else { try_call(Val.conc_val(T_v), Val.conc_val(rv), fuel.dbl.dbl) }
+				}
+				else { nothing }
+			if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
+			else {
+				exec_of(run_fn, E, fuel, next, Machine.start(T_v, v), {E1, fl, nx, ans} =>
+					if (ans != Val.true) { pair("Fault", Val.to_raw(Eval.deep_resolve(E1, v))) }
+					else if (raw_safe(E1, v)) { k(E1, fl, nx, v) }
+					else { pair("Fault", "Not plain data") })
+			}
+		}
+	}
 
-	/// `S` step applying a callable type `T = t(drv, K meta)` to `x`
-	let s_type_step := {drv, self, fuel, next, f, b, x, stack, k} => {
+	let pred_assume_r := {run_fn, as_type_fn, wd_fn, T_v, u, backing, E} => {
+		let T_u0 := Eval.unbox_val(E, T_v)
+		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
+		if (T_u != T_v && Val.is_fork(T_u) && Val.left(T_u) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_u))) {
+			as_type_fn(T_u).snd(u, backing, E)
+		}
+		else if (backing == "None") {
+			if (Val.is_conc(T_v) && raw_occurs(drive_type, Val.conc_val(T_v))) { with_fact_r(run_fn, T_v, u, Val.true, with_raw(u, E)) }
+			else {
+				let cs := Derive.for(T_v, u)
+				if (is_found(cs)) { wd_fn(T_v, u, E) }
+				else if (Val.is_conc(T_v)) { with_fact_r(run_fn, T_v, u, Val.true, with_raw(u, E)) }
+				else { with_fact_r(run_fn, T_v, u, Val.true, E) }
+			}
+		}
+		else {
+			let rT := Eval.deep_resolve(E, T_v)
+			let rc := Eval.deep_resolve(E, backing.snd)
+			if (Val.is_conc(rT) && Val.is_conc(rc)) {
+				let r := try_call(Val.conc_val(rT), Val.conc_val(rc), REFUTE_PRED_FUEL)
+				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
+			}
+			else { prune_ev(E) }
+		}
+	}
+
+	let as_type_for := {run_fn} => {
+		let wd_fn := with_data_for(run_fn)
+		let pred_fb := fix({fb, T_v} => {
+			let rec_at := {Tv} =>
+				if (Val.is_fork(Tv) && Val.left(Tv) == Val.conc(drive_stem) && Val.k_shaped(Val.right(Tv))) {
+					let (_, _, _, d_v, fns_v) := unpack_v5(Tv)
+					if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); pair(fns.fst(d_v), fns.snd(d_v)) }
+					else { fb(Tv) }
+				}
+				else { fb(Tv) }
+			pair(pred_check_r(run_fn, rec_at, T_v), pred_assume_r(run_fn, rec_at, wd_fn, T_v))
+		})
+		{T_v} =>
+			if (Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_v))) {
+				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+				if (Val.is_conc(fns_v)) {
+					let fns := Val.conc_val(fns_v)
+					pair(fns.fst(d_v), fns.snd(d_v))
+				}
+				else { pred_fb(T_v) }
+			}
+			else { pred_fb(T_v) }
+	}
+
+	/// Fast `TypeVal` unpack without allocating `with_data_for` / `pred_fb` on the common `TypeVal` path
+	let as_type_at := {run_fn, T_v} =>
+		if (Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_v))) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) {
+				let fns := Val.conc_val(fns_v)
+				pair(fns.fst(d_v), fns.snd(d_v))
+			}
+			else { as_type_for(run_fn)(T_v) }
+		}
+		else { as_type_for(run_fn)(T_v) }
+
+	/// `S` step applying a callable type `T = t(drive_type, K meta)` to `x`
+	let s_type_step := {run_fn, self, fuel, next, f, b, x, stack, k} => {
 		let meta_v := Val.right(b)
 		let rx := Eval.deep_resolve(self, x)
 		if (Val.is_conc(rx) && Val.is_conc(meta_v)) {
-			Eval.deliver(self, fuel, next, Val.conc(drv(Val.conc_val(rx), Val.conc_val(meta_v))), stack, k)
+			run_fn(self, fuel, next, Eval.deliver_m(self, Val.conc(drive_type(Val.conc_val(rx), Val.conc_val(meta_v))), stack), k)
 		}
 		else {
-			let r := self.kit.as_type(f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
-			if (is_yes(r)) { Eval.deliver(self, r.snd, next, Val.true, stack, k) }
+			let r := as_type_at(run_fn, f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
+			if (is_yes(r)) { run_fn(self, r.snd, next, Eval.deliver_m(self, Val.true, stack), k) }
 			else if (is_wall_err(r)) { r }
-			else if (raw_safe(self, rx)) { Eval.deliver(self, fuel, next, Val.call(f, x), stack, k) }
+			else if (raw_safe(self, rx)) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k) }
 			else { pair("Fault", "Inspects non-data value") }
 		}
 	}
 
 	/// `S` step running `as(T, fn)(x)` or `as_in_world(W, T, fn)(x)`: verify once, then apply `fn(x)`
-	let s_as_step := {drv, is_check, self, fuel, next, c, b, x, stack, k} => {
+	let s_as_step := {run_fn, self, fuel, next, c, b, x, stack, k} => {
 		let is_w := c == Val.as_w_apply
 		let p_v := Val.right(b)
 		let (W_v, T_v0, fn_v) := if (is_w) { unpack_v3(p_v) } else { pair(Val.leaf, unpack_v2(p_v)) }
-		let T_v := Eval.unbox_val(Eval.unbox(self), T_v0)
-		if (not(is_check) || Eval.sure(self)) {
-			Eval.run(self, fuel, next, Machine.run(fn_v, x, stack), k)
+		let T_v := Eval.unbox_val(self, T_v0)
+		if (not(Eval.is_check(self)) || Eval.sure(self)) {
+			run_fn(self, fuel, next, Machine.run(fn_v, x, stack), k)
 		}
 		else {
 			let run_abs := {E_ok, fl_ok, nx_ok} => {
 				let u := Val.unk(pair("as", fn_v))
-				let E1 := self.kit.as_type(T_v).snd(u, "None", E_ok)
+				let E1 := as_type_at(run_fn, T_v).snd(u, "None", E_ok)
 				let r := Eval.try_sym_head(E1, fl_ok, nx_ok, u, x, stack, k)
-				if (r == "Defer") { Eval.run(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
+				if (r == "Defer") { run_fn(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
 				else { r }
 			}
 			let check_fb := {E_in, fl_in, nx_in} => {
 				let E_sub :=
 					if (Val.is_conc(T_v) && Val.is_conc(fn_v)) { Eval.set_depth(Eval.unchecked(E_in), CHECK_DEPTH) }
 					else { Eval.unchecked(E_in) }
-				if (is_leaf(Eval.ext(E_in))) {
-					and_then(E_in.kit.as_type(T_v).fst(E_sub, fl_in, nx_in, fn_v, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+				if (not(Eval.has_ext(E_in))) {
+					and_then(as_type_at(run_fn, T_v).fst(E_sub, fl_in, nx_in, fn_v, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
 						run_abs(E_in, fl1, nx_in))
 				}
 				else {
-					E_in.kit.as_type(T_v).fst(E_sub, fl_in, nx_in, fn_v, {E1, fl1, nx1, _ok} =>
-						run_abs(Eval.set_ext(E_in, Eval.ext(E1)), fl1, nx1))
+					as_type_at(run_fn, T_v).fst(E_sub, fl_in, nx_in, fn_v, {E1, fl1, nx1, _ok} =>
+						run_abs(Eval.carry_ext(E_in, E1), fl1, nx1))
 				}
 			}
 			let run_as_body := {E_in, fl_in, nx_in} => {
@@ -105,7 +216,7 @@ raw {
 				if (not(in_rec) && Val.is_conc(T_v) && Val.is_conc(fn_v)) {
 					let T_raw := Val.conc_val(T_v)
 					let fn_raw := Val.conc_val(fn_v)
-					if (is_fork(T_raw) && T_raw.fst == t(drv) && k_shaped(T_raw.snd)) {
+					if (is_fork(T_raw) && T_raw.fst == drive_stem && k_shaped(T_raw.snd)) {
 						if (T_raw(fn_raw)) { run_abs(E_in, fl_in, nx_in) }
 						else { check_fb(E_in, fl_in, nx_in) }
 					}
@@ -114,38 +225,38 @@ raw {
 				else { check_fb(E_in, fl_in, nx_in) }
 			}
 			if (is_w) {
-				self.kit.as_type(W_v).fst(Eval.unchecked(self), fuel, next, T_v, {_Ew, fl_w, nx_w, _okw} =>
+				as_type_at(run_fn, W_v).fst(Eval.unchecked(self), fuel, next, T_v, {_Ew, fl_w, nx_w, _okw} =>
 					run_as_body(self, fl_w, nx_w))
 			}
 			else { run_as_body(self, fuel, next) }
 		}
 	}
 
-	mk_base_s_step : {drv : Tree, is_check : Bool} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
+	let base_s_r := {run_fn, self, fuel, next, f, x, stack, k} => {
 		let (fl, b) := unpack_v2(f)
 		let c := Val.child(fl)
 		if (Val.k_shaped(c)) {
-			if (Val.k_shaped(b)) { Eval.run(self, fuel, next, Machine.run(Val.right(c), Val.right(b), stack), k) }
+			if (Val.k_shaped(b)) { run_fn(self, fuel, next, Machine.run(Val.right(c), Val.right(b), stack), k) }
 			else {
 				let v := Eval.res_val(self, Val.right(c))
-				if (Val.is_fork(v) && Val.is_leaf(Val.left(v))) { Eval.deliver(self, fuel, next, Val.right(v), stack, k) }
+				if (Val.is_fork(v) && Val.is_leaf(Val.left(v))) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.right(v), stack), k) }
 				else if (Val.is_sym(v) && Eval.has_tag(self, "Splits", v)) {
-					Eval.run(self, fuel, next, pair("Lazy", pair(v, cons(MFrame.S(b, x), stack))), k)
+					run_fn(self, fuel, next, pair("Lazy", pair(v, cons(MFrame.S(b, x), stack))), k)
 				}
-				else { Eval.run(self, fuel, next, Machine.run(b, x, cons(MFrame.Res(v), stack)), k) }
+				else { run_fn(self, fuel, next, Machine.run(b, x, cons(MFrame.Res(v), stack)), k) }
 			}
 		}
-		else if (f == Val.tree_eq) { Eval.deliver(self, fuel, next, Val.teq(x), stack, k) }
-		else if (c == Val.conc(drv) && Val.k_shaped(b)) { s_type_step(drv, self, fuel, next, f, b, x, stack, k) }
-		else if ((c == Val.as_apply || c == Val.as_w_apply) && Val.k_shaped(b)) { s_as_step(drv, is_check, self, fuel, next, c, b, x, stack, k) }
+		else if (f == Val.tree_eq) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.teq(x), stack), k) }
+		else if (c == Val.conc(drive_type) && Val.k_shaped(b)) { s_type_step(run_fn, self, fuel, next, f, b, x, stack, k) }
+		else if ((c == Val.as_apply || c == Val.as_w_apply) && Val.k_shaped(b)) { s_as_step(run_fn, self, fuel, next, c, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
-			Eval.deliver(self, fuel, next, Val.call(f, x), stack, k)
+			run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k)
 		}
-		else { Eval.run(self, fuel, next, Machine.run(c, x, cons(MFrame.S(b, x), stack)), k) }
+		else { run_fn(self, fuel, next, Machine.run(c, x, cons(MFrame.S(b, x), stack)), k) }
 	}
 
-	base_tok_step :: {self : Eval, fuel : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
-		let answer := {v} => Eval.deliver(self, fuel, next, v, stack, k)
+	let base_tok_r := {run_fn, self, fuel, next, f, x, stack, k} => {
+		let answer := {v} => run_fn(self, fuel, next, Eval.deliver_m(self, v, stack), k)
 		if (Val.is_teq(f)) {
 			let r := Eval.check_eq(self, Val.sym_val(f), x)
 			if (r == "True") { answer(Val.true) }
@@ -163,24 +274,179 @@ raw {
 		else { "Stuck applying unknown" }
 	}
 
-	mk_base_tri_tok_step : {drv_stem : Tree} -> Tree :=> {self, fuel, next, f, x, stack, k} => {
+	let base_tri_r := {run_fn, self, fuel, next, f, x, stack, k} => {
 		let (fl_l, fl_r) := unpack_v2(Val.left(f))
 		let both := {E_t, E_f} =>
-			and_then(Eval.deliver(E_t, fuel, next, fl_l, stack, k), {f2} =>
-				Eval.run(E_f, f2, next, Machine.run(fl_r, Val.leaf, stack), k))
+			and_then(run_fn(E_t, fuel, next, Eval.deliver_m(E_t, fl_l, stack), k), {f2} =>
+				run_fn(E_f, f2, next, Machine.run(fl_r, Val.leaf, stack), k))
 		if (Val.is_call(x)) {
 			let cf := Val.sym_val(x).fst
 			let cx := Val.sym_val(x).snd
 			if (is_fork(cf) && cf.fst == "Eq") {
-				both(with_subst(x, Val.true, with_eq(cf.snd, cx, self)), with_subst(x, Val.false, with_fact(cf, cx, Val.false, self)))
+				both(with_subst(x, Val.true, with_eq(cf.snd, cx, self)), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
-			else if (Val.is_fork(cf) && Val.left(cf) == Val.conc(drv_stem) && Val.k_shaped(Val.right(cf))) {
-				both(self.kit.as_type(cf).snd(cx, "None", with_subst(x, Val.true, with_fact(cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact(cf, cx, Val.false, self)))
+			else if (Val.is_fork(cf) && Val.left(cf) == Val.conc(drive_stem) && Val.k_shaped(Val.right(cf))) {
+				both(as_type_at(run_fn, cf).snd(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (not(Val.is_if_triage(f))) { "Stuck triaging call" }
-			else if (raw_safe(self, x)) { both(with_fact(cf, cx, Val.true, self), with_fact(cf, cx, Val.false, self)) }
+			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), with_fact_r(run_fn, cf, cx, Val.false, self)) }
 			else { pair("Fault", "Inspects non-data value") }
 		}
 		else { "Cannot inspect abstract unknown" }
 	}
+
+	/// Out-of-line slow-path dispatchers (keeps `Eval.run`'s compiled combinator tree small and fast)
+	let run_sym_app :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let sym_m := app_sym(E1.app)
+		if (is_leaf(sym_m)) { base_tok_r(run_fn, E1, fl1, next, f, x, stack, k) }
+		else {
+			// Two-abstract-Val tiebreaker: targeted arg rules (elim/norm/data) beat generic head calls; else head goes first
+			let rx := if (Val.is_sym(x) && x != f) { try_app_map(sym_m, x, E1, fl1, next, f, x, stack, k) } else { "Defer" }
+			if (rx != "Defer") { rx }
+			else {
+				let rf := try_app_map(sym_m, f, E1, fl1, next, f, x, stack, k)
+				if (rf != "Defer") { rf } else { base_tok_r(run_fn, E1, fl1, next, f, x, stack, k) }
+			}
+		}
+	}
+	let run_tri_sym :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let sym_m := app_sym(E1.app)
+		if (is_leaf(sym_m)) { base_tri_r(run_fn, E1, fl1, next, f, x, stack, k) }
+		else {
+			let rx := try_app_map(sym_m, x, E1, fl1, next, f, x, stack, k)
+			if (rx != "Defer") { rx } else { base_tri_r(run_fn, E1, fl1, next, f, x, stack, k) }
+		}
+	}
+	let run_fn_k :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x0 : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, Eval.res_val(E1, x0), stack, k)
+		if (rf != "Defer") { rf } else { exec_of(run_fn, E1, fl1, next, ret_m(Val.right(f), stack), k) }
+	}
+	let run_fn_s :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf } else { base_s_r(run_fn, E1, fl1, next, f, x, stack, k) }
+	}
+	let run_fn_id :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf } else { exec_of(run_fn, E1, fl1, next, ret_m(x, stack), k) }
+	}
+	let run_fn_tri :: {run_fn : Tree, E1 : Eval, fl1 : Nat, next : Nat, f : Tree, fl : Tree, x : Tree, stack : List(Tree), k : Tree} -> Tree :=> {
+		let rf := try_app_map(E1.app.snd, f, E1, fl1, next, f, x, stack, k)
+		if (rf != "Defer") { rf }
+		else if (Val.is_sym(x)) { run_tri_sym(run_fn, E1, fl1, next, f, x, stack, k) }
+		else if (Val.is_leaf(x)) { exec_of(run_fn, E1, fl1, next, ret_m(Val.left(fl), stack), k) }
+		else if (Val.is_stem(x)) { exec_of(run_fn, E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
+		else { exec_of(run_fn, E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
+	}
+
+	impl Eval {
+		/// Core Val-boxed loop: free builds, pruned guard, step cap if active, compact unified Val-dispatched step
+		rec run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
+			let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; Eval.settle_m(E, Eval.deliver_m(E, dv, ds)) } else { Eval.settle_m(E, m0) }
+			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
+			else if (is_pruned_app(E.app)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fuel) } }
+			else if (is_zero(fuel)) { "Out of fuel" }
+			else if (m.fst == "Lazy") {
+				let (v, stack) := m.snd
+				let (fb, fx) := stack.head.snd
+				let fl1 := nat_pred(fuel)
+				let r := Eval.try_sym_head(E, fl1, next, v, Val.lazy_arg(fb, fx), stack.tail, k)
+				if (r != "Defer") { r }
+				else { Eval.run(E, fl1, next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
+			}
+			else {
+				let cap := Eval.cap(E)
+				if (not(is_leaf(cap)) && is_zero(cap.snd)) { pair("Fault", "slow") }
+				else {
+					let E1 := if (is_leaf(cap)) { E } else { Eval.set_cap(E, pair("Cap", nat_pred(cap.snd))) }
+					let fl1 := nat_pred(fuel)
+					let f := Machine.fn(m)
+					let x0 := Machine.arg(m)
+					let stack := Machine.stack(m)
+					if (Val.is_sym(f)) { run_sym_app(Eval.run, E1, fl1, next, f, Eval.res_val(E1, x0), stack, k) }
+					else {
+						let fl := Val.left(f)
+						if (Val.is_leaf(fl)) {
+							if (is_fork(E1.app)) { run_fn_k(Eval.run, E1, fl1, next, f, x0, stack, k) }
+							else { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.right(f), stack), k) }
+						}
+						else if (Val.is_stem(fl)) {
+							let x := Eval.res_val(E1, x0)
+							if (is_fork(E1.app)) { run_fn_s(Eval.run, E1, fl1, next, f, x, stack, k) }
+							else { base_s_r(Eval.run, E1, fl1, next, f, x, stack, k) }
+						}
+						else if (Val.is_sym(fl)) { "Cannot apply symbolic fork head" }
+						else if (f == Val.shape_id) {
+							let x := Eval.res_val(E1, x0)
+							if (is_fork(E1.app)) { run_fn_id(Eval.run, E1, fl1, next, f, x, stack, k) }
+							else { Eval.run(E1, fl1, next, Eval.deliver_m(E1, x, stack), k) }
+						}
+						else {
+							let x := Eval.res_val(E1, x0)
+							if (is_fork(E1.app)) { run_fn_tri(Eval.run, E1, fl1, next, f, fl, x, stack, k) }
+							else if (Val.is_sym(x)) { run_tri_sym(Eval.run, E1, fl1, next, f, x, stack, k) }
+							else if (Val.is_leaf(x)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.left(fl), stack), k) }
+							else if (Val.is_stem(x)) { Eval.run(E1, fl1, next, Machine.run(Val.right(fl), Val.child(x), stack), k) }
+							else { Eval.run(E1, fl1, next, Machine.run(Val.right(f), Val.left(x), cons(MFrame.To(Val.right(x)), stack)), k) }
+						}
+					}
+				}
+			}
+		}
+
+		deliver :: {E : Eval, fuel : Nat, next : Nat, v : Tree, stack : List(Tree), k : Tree} -> Tree :=>
+			Eval.run(E, fuel, next, Eval.deliver_m(E, v, stack), k)
+
+		/// Execute a machine state using the active mode (`Eval.run` in check mode, or installed mode override)
+		exec :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=>
+			exec_of(Eval.run, E, fuel, next, m0, k)
+
+		pure :: {E : Eval, fuel : Nat, next : Nat, fn_v : Tree, arg_v : Tree, cont : Tree} -> Tree :=>
+			Eval.exec(Eval.set_rec(Eval.set_cap(Eval.set_sure(E, true), t), "None"), fuel, next, Machine.start(fn_v, arg_v), {E1, fl1, nx1, res} =>
+				cont(Eval.keep_ext(E, E1), fl1, nx1, res))
+	}
+
+	base_s_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_s_r(Eval.run)
+	base_tok_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tok_r(Eval.run)
+	base_tri_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tri_r(Eval.run)
+
+	as_type_v :: Tree -> Tree := as_type_for(Eval.run)
+	check_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).fst
+	assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
+	as_type :: {T : Tree} -> Tree :=> as_type_v(Val.conc(T))
+	check_of :: {T : Tree} -> Tree :=> check_of_v(Val.conc(T))
+	assume_of :: {T : Tree} -> Tree :=> assume_of_v(Val.conc(T))
+
+	with_fact : {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
+		Eval.on_val(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (f == cf && x == Eval.res_val(self, cx)) { Eval.exec(self, fuel, next, Eval.ret(ans, stack), k) }
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	on_call : {g : Tree, handler : Tree, E : Eval} -> Eval :=>
+		Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (f == g && not(Val.is_lazy_arg(x))) {
+				handler(self, fuel, next, x, stack, k, or_defer(prev, base_tok_step))
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	on_inspect : {u : Tree, handler : Tree, E : Eval} -> Eval :=>
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u && Val.is_triage(f)) {
+				handler(self, fuel, next, f, stack, k, or_defer(prev, base_tri_step))
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	/// Split `u` into its cases (`split(self, fuel, next, cont)`) wherever it is triaged or forced by an `S` tail
+	with_split : {u : Tree, split : Tree, E : Eval} -> Eval :=>
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && Val.sym_val(f) == "Splits") { true }
+			else if (f == u && Val.is_lazy_arg(x)) {
+				let (b, ax) := Val.sym_val(x)
+				split(self, fuel, next, {E1, fl, nx, sh} => Eval.exec(E1, fl, nx, Eval.ret(sh, cons(MFrame.S(b, ax), stack)), k))
+			}
+			else if (x == u && Val.is_triage(f)) {
+				split(self, fuel, next, {E1, fl, nx, sh} => Eval.exec(E1, fl, nx, Machine.run(f, sh, stack), k))
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	with_data :: Tree -> Tree -> Eval -> Eval := with_data_for(Eval.run)
 }

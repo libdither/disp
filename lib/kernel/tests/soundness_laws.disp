@@ -33,7 +33,13 @@ raw_ops_retract : {x : Tree} -> Eq(raw_val_ops.to_raw(raw_val_ops.conc(x)), x) :
 boxed_ops_retract : {x : Tree} -> Eq(boxed_val_ops.to_raw(boxed_val_ops.conc(x)), x) := {_x} => t
 boxed_ops_stem_hom : {c : Tree} -> Eq(boxed_val_ops.stem(boxed_val_ops.conc(c)), boxed_val_ops.conc(t(c))) := {_c} => t
 boxed_ops_fork_hom : {l : Tree} -> {r : Tree} -> Eq(boxed_val_ops.fork(boxed_val_ops.conc(l), boxed_val_ops.conc(r)), boxed_val_ops.conc(pair(l, r))) := {_l, _r} => t
-kit_val_ops_shared : {n : Nat} -> Eq(E_check_base.kit.val, E_refute_base(n).kit.val) := {_n} => t
+refute_shares_app : {n : Nat} -> Eq(E_refute_base(n).app, E_check_base.app) := {_n} => t
+refute_shares_resolve : {n : Nat} -> Eq(E_refute_base(n).resolve, E_check_base.resolve) := {_n} => t
+refute_shares_eq : {n : Nat} -> Eq(E_refute_base(n).eq, E_check_base.eq) := {_n} => t
+concrete_shares_app : Eq(E_concrete_base.app, E_check_base.app) := t
+check_base_is_check : Eq(Eval.is_check(E_check_base), true) := t
+refute_base_not_check : {n : Nat} -> Eq(Eval.is_check(E_refute_base(n)), false) := {_n} => t
+unbox_abs_type_hits : {u : Tree} -> {r : Tree} -> Eq(Eval.unbox_val(with_abs_type(Val.unk(u), Val.conc(r), E_check_base), Val.unk(u)), Val.conc(r)) := {_u, _r} => t
 
 // ================================================================ 2. Cut combinator `as` concrete runtime identity
 as_apply_k_id : {x : Tree} -> Eq(as_apply(x, pair(Nat, pair(t, 42))), 42) := {_x} => t
@@ -303,8 +309,8 @@ path_sigma_snd : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, p : Path(Pair(Nat, B
 path_sigma_fn_pair : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := t
 
 export Record.new("FnTagBox") {
-	fn_f : Bool -> Bool
-	tag_f : Nat
+	fn_f : Bool -> Bool // lint-allow(unused)
+	tag_f : Nat // lint-allow(unused)
 }
 path_record_intro : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p1 : Path(Nat, a1, a2), p2 : Path(Bool, b1, b2), p3 : Path(Tree, c1, c2)} -> Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2)) :=> pair(p1, pair(p2, p3))
 path_record_fst : {a1 : Nat, a2 : Nat, b1 : Bool, b2 : Bool, c1 : Tree, c2 : Tree, p : Path(Triple, Triple.new(a1, b1, c1), Triple.new(a2, b2, c2))} -> Path(Nat, a1, a2) :=> t

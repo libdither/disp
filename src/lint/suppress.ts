@@ -1,8 +1,18 @@
 // Parse inline lint opt-out comments:
 //   // lint-allow(rule-a, rule-b)        suppresses on this line or the next line
+//   // lint-allow(unused)                suppresses an entire rule group (like Rust's #[allow(unused)])
 //   // lint-allow(*)                     suppresses all rules on this line or the next line
 //   // lint-allow-file(rule-a, rule-b)   suppresses across the whole file
 //   // lint-allow-file(*)                suppresses all rules across the whole file
+
+export const RULE_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  unused: ["no-unused-binding", "no-unused-field"],
+}
+
+/// Expand a rule or group name (e.g. `unused`) into its concrete rule IDs.
+export function expandRuleName(name: string): readonly string[] {
+  return RULE_GROUPS[name] ?? [name]
+}
 
 export type SuppressionMap = {
   fileRules: Set<string>
@@ -13,7 +23,7 @@ const FILE_RE = /\/\/\s*lint-allow-file\(\s*([^)]+?)\s*\)/
 const LINE_RE = /\/\/\s*lint-allow\(\s*([^)]+?)\s*\)/
 
 const splitRules = (raw: string): string[] =>
-  raw.split(",").map(s => s.trim()).filter(Boolean)
+  raw.split(",").map(s => s.trim()).filter(Boolean).flatMap(expandRuleName)
 
 /// Scan source lines for `lint-allow(...)` and `lint-allow-file(...)` directives.
 export function parseSuppressions(lines: string[]): SuppressionMap {

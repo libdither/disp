@@ -1,6 +1,5 @@
 // Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
 // and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
-// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 
@@ -22,7 +21,7 @@ raw {
 
 	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
 	EmptyT : Type_0 := mk_type(
-		{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(E.kit.deep_res(E, v))),
+		{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(Eval.deep_resolve(E, v))),
 		{_u, _backing, E} => prune_ev(E))
 
 	/// Raw tree type: every plain-data value passes (no function, abstract, quotient or `Any` handle inside);
@@ -34,8 +33,8 @@ raw {
 	/// Predicate-defined data type `data_t(pred)`
 	/// Intro: run `pred(v) == true` (with a concrete fast path) | Elim: derive covering cases on triage
 	let data_chk := {pred_v, E, fuel, next, v, k} => {
-		let rv0 := E.kit.deep_res(E, v)
-		let rv := if (is_leaf(Eval.ext(E))) { rv0 } else { Eval.unbox_val(Eval.unbox(E), rv0) }
+		let rv0 := Eval.deep_resolve(E, v)
+		let rv := if (Eval.has_ext(E)) { Eval.unbox_val(E, rv0) } else { rv0 }
 		let fast :=
 			if (Val.is_conc(pred_v) && Val.is_conc(rv)) {
 				let r1 := try_call(Val.conc_val(pred_v), Val.conc_val(rv), FAST_DATA_FUEL)
@@ -57,8 +56,8 @@ raw {
 	let data_asm := define_asm(
 		{pred_v, u, E} => with_data(pred_v, u, E),
 		{pred_v, u, c_v, E} => {
-			let rp := E.kit.deep_res(E, pred_v)
-			let rc := E.kit.deep_res(E, c_v)
+			let rp := Eval.deep_resolve(E, pred_v)
+			let rc := Eval.deep_resolve(E, c_v)
 			if (Val.is_conc(rp) && Val.is_conc(rc)) {
 				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), REFUTE_PRED_FUEL)
 				if (is_found(r) && r.snd == true) { with_subst(u, rc, E) } else { prune_ev(E) }
@@ -66,7 +65,7 @@ raw {
 			else { prune_ev(E) }
 		})
 	data_chk_id := data_chk
-	data_t : {p : Tree} -> Type_0 :=> mk_type_v(p, data_chk, data_asm)
+	data_t : {p : Any} -> Type_0 :=> mk_type_v(p, data_chk, data_asm)
 
 	/// Unit type: inhabited only by the leaf `t`
 	UnitT : Type_0 := data_t(is_leaf)
@@ -88,8 +87,8 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (domain, pred) := unpack_v2(payload)
-			let rp := E.kit.deep_res(E, pred)
-			let rc := E.kit.deep_res(E, c_v)
+			let rp := Eval.deep_resolve(E, pred)
+			let rc := Eval.deep_resolve(E, c_v)
 			if (Val.is_conc(rp) && Val.is_conc(rc)) {
 				let r := try_call(Val.conc_val(rp), Val.conc_val(rc), REFUTE_PRED_FUEL)
 				if (is_found(r) && r.snd == true) { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
@@ -97,7 +96,7 @@ raw {
 			else { prune_ev(E) }
 		})
 	refine_chk_id := refine_chk
-	refine_t : {A : TypeVal, p : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, p), refine_chk, refine_asm)
+	refine_t : {A : TypeVal, p : Any} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, p), refine_chk, refine_asm)
 
 	/// Singleton type `the_t(A, target)`
 	/// Intro: check `v : A` and `v == target` | Elim: assume `u : A` and substitute `u -> target`
@@ -106,25 +105,25 @@ raw {
 		v1 <- Chk.val(domain, v)
 		E1 <- Chk.get_ev
 		if (Eval.check_eq(E1, v1, target) == "True") { Chk.pure(v1) }
-		else { Chk.fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
+		else { Chk.fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(Eval.deep_resolve(E1, v1)), Val.to_raw(Eval.deep_resolve(E1, target)))))) }
 	})
 	let the_asm := define_asm(
 		{payload, u, E} => {
 			let (domain, target) := unpack_v2(payload)
 			let E0 := assume_of_v(domain)(u, "None", E)
-			let resolved := E0.kit.deep_res(E0, target)
+			let resolved := Eval.deep_resolve(E0, target)
 			if (not(Val.occurs(u, resolved))) { with_subst(u, resolved, E0) }
 			else { with_eq(u, target, E0) }
 		},
 		{payload, u, c_v, E} => {
 			let (domain, target) := unpack_v2(payload)
-			let rc := E.kit.deep_res(E, c_v)
-			let rt := E.kit.deep_res(E, target)
+			let rc := Eval.deep_resolve(E, c_v)
+			let rt := Eval.deep_resolve(E, target)
 			if (rc == rt || Eval.check_eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 		})
 	the_chk_id := the_chk
-	the_t : {A : TypeVal, target : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
-	the_t_v : {A_v : Tree, target_v : Tree} -> Val :=> mk_type_val(Val.fork(A_v, target_v), the_chk, the_asm)
+	the_t : {A : TypeVal, target : Any} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
+	the_t_v : {A_v : Val, target_v : Val} -> Val :=> mk_type_val(Val.fork(A_v, target_v), the_chk, the_asm)
 
 	/// Propositional equality type `eq_t(lhs, rhs)` (witnessed by `t`)
 	/// Intro: check `v : Unit` and `lhs == rhs` | Elim: add equality `lhs == rhs` and substitute `u -> t`
@@ -132,8 +131,8 @@ raw {
 		let (lhs, rhs) := unpack_v2(payload)
 		v1 <- Chk.val(Val.conc(UnitT), v)
 		E1 <- Chk.get_ev
-		if (lhs == rhs || E1.kit.deep_res(E1, lhs) == E1.kit.deep_res(E1, rhs) || Eval.check_eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
-		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
+		if (lhs == rhs || Eval.deep_resolve(E1, lhs) == Eval.deep_resolve(E1, rhs) || Eval.check_eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
+		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(Eval.deep_resolve(E1, lhs)), Val.to_raw(Eval.deep_resolve(E1, rhs)))))) }
 	})
 	let eq_asm := define_asm(
 		{payload, u, E} => {
@@ -142,10 +141,10 @@ raw {
 		},
 		{payload, u, c_v, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
-			if (Val.is_leaf(E.kit.deep_res(E, c_v)) && Eval.check_eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
+			if (Val.is_leaf(Eval.deep_resolve(E, c_v)) && Eval.check_eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
 		})
 	eq_chk_id := eq_chk
-	eq_t : {a : Tree, b : Tree} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
+	eq_t : {a : Any, b : Any} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
 
 	// ================================================================ 3. Dependent Pairs & Functions (Core MLTT)
 
@@ -190,12 +189,12 @@ raw {
 		},
 		{payload, p, c_v, E} => {
 			let (domain, codomain) := unpack_v2(payload)
-			let rc := E.kit.deep_res(E, c_v)
-			let rcod := E.kit.deep_res(E, codomain)
+			let rc := Eval.deep_resolve(E, c_v)
+			let rcod := Eval.deep_resolve(E, codomain)
 			if (Val.is_fork(rc)) {
 				let (cf_v, cs_v) := unpack_v2(rc)
-				let h1 := E.kit.fresh(pair("sf", p))
-				let h2 := E.kit.fresh(pair("ss", p))
+				let h1 := mk_fresh(pair("sf", p))
+				let h2 := mk_fresh(pair("ss", p))
 				let E1 := assume_of_v(domain)(h1, pair("Some", cf_v), with_subst(p, Val.fork(h1, h2), E))
 				if (is_pruned(E1)) { E1 }
 				else if (Val.k_shaped(rcod)) { assume_of_v(Val.right(rcod))(h2, pair("Some", cs_v), E1) }
@@ -282,7 +281,7 @@ raw {
 					if (is_yes(stuck_call_ok(T_v, c, acc.snd, fl, nx, {fl1, _nx1} => done(fl1), "No"))) {
 						pair(true, Eval.add_arg_ty(assume_of_v(T_v)(c, "None", acc.snd), c, T_v))
 					}
-					else { acc }, pair(false, E), untyped_calls(E, E.kit.deep_res(E, r), []))
+					else { acc }, pair(false, E), untyped_calls(E, Eval.deep_resolve(E, r), []))
 				if (typed_one) { check_of_v(T_v)(E1, fl, nx, r, k) } else { ans }
 			}
 		}
@@ -293,7 +292,7 @@ raw {
 				if (rec_tag == "PartialRec" && Eval.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
 				else if (rec_tag == "Rec" && Eval.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
 				else if (Eval.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
-				else if (Val.is_sym(E.kit.res(E, f)) && Eval.has_tag(E, pair("Pi", Eval.unbox_val(Eval.unbox(E), data_v)), f)) {
+				else if (Val.is_sym(Eval.res_val(E, f)) && Eval.has_tag(E, pair("Pi", Eval.unbox_val(E, data_v)), f)) {
 					// assumed at this same type, written with an abstract type's stand-in where this one has its handle
 					k(E, fuel, next, f)
 				}
@@ -312,18 +311,18 @@ raw {
 				let finish_call := {E_arg, fl1, nx1, x, stack, k} =>
 					Eval.pure(E_arg, fl1, nx1, codomain, x, {E_s, fl2, nx2, B_v} =>
 						if (backing == "None") {
-							let r := E_s.kit.fresh(pair("Call", pair(g, E_s.kit.deep_res(E_s, x))))
+							let r := mk_fresh(pair("Call", pair(g, Eval.deep_resolve(E_s, x))))
 							let E3 := Eval.add_arg_ty(assume_of_v(B_v)(r, "None", E_s), r, B_v)
 							resume_with(E3, fl2, nx2, r, stack, k)
 						}
 						else {
 							let saved_cap := Eval.cap(E_s)
 							let E_call := Eval.set_cap(E_s, t)
-							E_call.kit.run(E_call, fl2, nx2, Machine.start(backing.snd, x), {E3, fl3, nx3, raw_r} => {
-								let rh := E3.kit.fresh(pair("ret", nx3))
+							Eval.exec(E_call, fl2, nx2, Machine.start(backing.snd, x), {E3, fl3, nx3, raw_r} => {
+								let rh := mk_fresh(pair("ret", nx3))
 								let E4 := assume_of_v(B_v)(rh, pair("Some", raw_r), Eval.set_cap(E3, saved_cap))
 								if (is_pruned(E4)) { if (Eval.sure(E4)) { "Family may not finish" } else { done(fl3) } }
-								else { E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k) }
+								else { Eval.exec(E4, fl3, succ(nx3), Eval.ret(rh, stack), k) }
 							})
 						})
 				Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
@@ -338,21 +337,21 @@ raw {
 					else if (f == g && not(Val.is_lazy_arg(x))) {
 						let E_arg_chk := Eval.unchecked(self)
 						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != PARTIAL_CTX) { pair("Fault", "Partial call in total context") }
-						else if (is_leaf(Eval.ext(self))) {
+						else if (not(Eval.has_ext(self))) {
 							and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
 								finish_call(self, fl1, next, x, stack, k))
 						}
 						else {
 							check_tail(domain, x)(E_arg_chk, fuel, next, {E0, fl1, nx1, _ok} =>
-								finish_call(Eval.set_ext(self, Eval.ext(E0)), fl1, nx1, x, stack, k))
+								finish_call(Eval.carry_ext(self, E0), fl1, nx1, x, stack, k))
 						}
 					}
 					else if (x == g && Val.is_triage(f)) {
 						if (backing == "None") {
-							if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+							if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
 							else { pair("Fault", "Inspects callback") }
 						}
-						else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
+						else { Eval.exec(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
 					}
 					else { prev(self, fuel, next, f, x, stack, k) }, E)
 			}
@@ -364,9 +363,9 @@ raw {
 	/// Check `r : T_v`, also accepting a stuck call of a recursive function whose own type checks
 	typed_chk := {T_v, r} => pi_dispatch(pair("tail", Val.fork(Val.conc("Rec"), Val.fork(T_v, r))))
 
-	mk_pi : {rec_tag : Tree, A : TypeVal, fam : TypeFamK} -> TypeVal :=>
+	mk_pi : {rec_tag : List(Nat), A : TypeVal, fam : TypeFamK} -> TypeVal :=>
 		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(rec_tag, pair(A, fam)), pi_chk, pi_asm)
-	mk_pi_v : {rec_tag : Tree, A_v : Val, fam_v : Val} -> Val :=>
+	mk_pi_v : {rec_tag : List(Nat), A_v : Val, fam_v : Val} -> Val :=>
 		mk_type_val(Val.fork(Val.conc(rec_tag), Val.fork(A_v, fam_v)), pi_chk, pi_asm)
 	pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)
 	fn_t_v : {A_v : Val, B_v : Val} -> Val :=> pi_t_v(A_v, Val.fork(Val.leaf, B_v))

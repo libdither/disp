@@ -213,6 +213,38 @@ describe("Disp linter rules", () => {
     expect(rules("// lint-allow-file(no-tree-type)\nf : Tree -> Nat := {_x} => 0\n", "no-tree-type")).toEqual([])
     expect(rules("f : Nat -> Bool := {n} => is_zero(n)\n", "no-tree-type")).toEqual([])
   })
+
+  it("no-unused-field flags unread record fields and supports the 'unused' lint group", () => {
+    const unusedRec = [
+      "export Record.new(\"Box\") {",
+      "\tval : Nat",
+      "\tdead : Bool",
+      "}",
+      "get_v : Box -> Nat := {b} => b.val",
+    ].join("\n") + "\n"
+    expect(rules(unusedRec, "no-unused-field")).toEqual(["no-unused-field"])
+
+    // Used via setter `.with_dead` or `_`-prefixed or proof field is allowed
+    const usedRec = [
+      "export Record.new(\"Box\") {",
+      "\tval : Nat",
+      "\t_pad : Bool",
+      "\tlaw : Eq(1, 1)",
+      "}",
+      "set_v : Box -> Box := {b} => b.with_val(1)",
+    ].join("\n") + "\n"
+    expect(rules(usedRec, "no-unused-field")).toEqual([])
+
+    // `lint-allow(unused)` / `lint-allow-file(unused)` suppresses both `no-unused-binding` and `no-unused-field`
+    const allowGroup = [
+      "// lint-allow-file(unused)",
+      "let dead_let := 1",
+      "export Record.new(\"Box\") { dead_f : Nat }",
+      "f := {x, y} => x",
+    ].join("\n") + "\n"
+    expect(rules(allowGroup, "no-unused-binding")).toEqual([])
+    expect(rules(allowGroup, "no-unused-field")).toEqual([])
+  })
 })
 
 describe("Repo-wide Disp strict lint (lib/, examples/, bench/)", () => {

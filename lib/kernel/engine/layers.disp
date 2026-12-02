@@ -1,10 +1,10 @@
-// Composable `Eval -> Eval` assumption layers (`with_subst`, `with_eq`, `with_data`, `with_rec`, ...) and `as` cut.
+// Composable `Eval -> Eval` assumption layers (`with_elim`, `with_sigma_sym`, `with_list_sym`, `with_tree_sym`, `with_quot_sym`, `with_rec`).
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
-open use "cases.disp"
 open use "eval.disp"
+open use "base_steps.disp"
 
 raw {
 	open use raw "../../prelude.disp"
@@ -13,54 +13,17 @@ raw {
 	open use raw "val.disp"
 	open use raw "cases.disp"
 	open use raw "eval.disp"
+	open use raw "base_steps.disp"
 
-	prune_ev : {E : Eval} -> Eval :=> E.with_app(PRUNED_APP)
-	is_pruned : {E : Eval} -> Bool :=> is_pruned_app(E.app)
 	/// Hand `r` back to the caller, unless what was just assumed about it emptied the context
 	resume_with := {E, fl, nx, r, stack, k} =>
 		if (is_pruned(E)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fl) } }
-		else { E.kit.run(E, fl, nx, Eval.ret(r, stack), k) }
+		else { Eval.exec(E, fl, nx, Eval.ret(r, stack), k) }
 
-	// ================================================================ PLAIN DATA (`Raw`)
-	// A value is plain data when observing its tree identity is something every well-typed function may do:
-	// it holds no function, abstract, quotient or `Any` handle. Assumption layers of data types answer the
-	// tag `pair("Raw", seen)` for their handle; every other handle is not plain data (fail-closed).
-	is_raw_tag : Tree -> Bool := {t0} => is_fork(t0) && t0.fst == "Raw"
-	with_raw : {u : Tree, E : Eval} -> Eval :=>
-		with_tag_when(u, {_self, t0} => is_raw_tag(t0), E)
-
-	/// Answer the plain-data tag for handle `u` lazily with `is_raw(self, seen)`
-	with_raw_when : {u : Tree, is_raw : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && is_raw_tag(Val.sym_val(f))) { is_raw(self, Val.sym_val(f).snd) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	/// A handle is asked under the name it was assumed by: a call's name holds its arguments, and resolving those
-	/// first (one may have been taken apart since) would rename it past its own tag
-	rec raw_safe_go :: {E : Eval, seen : List(Tree), v0 : Tree} -> Bool :=>
-		if (Val.is_conc(v0)) { true }
-		else if (Val.is_stem_v(v0)) { raw_safe_go(E, seen, v0.snd) }
-		else if (Val.is_fork_v(v0)) { let (vl, vr) := v0.snd; if (raw_safe_go(E, seen, vl)) { raw_safe_go(E, seen, vr) } else { false } }
-		else {
-			let v := E.kit.res(E, v0)
-			if (v != v0) { raw_safe_go(E, seen, v) }
-			else if (Eval.has_tag(E, pair("Raw", seen), v)) { true }
-			else if (Val.is_unk(v)) { let id := Val.sym_val(v); is_fork(id) && id.fst == "p" }
-			else if (Val.is_call(v)) {
-				let (cf, cx) := v.snd
-				if (is_fork(cf) && cf.fst == "Eq") { true }
-				else if (Val.is_unk(cf)) { false }
-				else if (raw_safe_go(E, seen, cf)) { raw_safe_go(E, seen, cx) } else { false }
-			}
-			else if (Val.is_teq(v)) { raw_safe_go(E, seen, Val.sym_val(v)) }
-			else { false }
-		}
-	/// Is `v` plain data in `E`?
-	raw_safe :: {E : Eval, v : Tree} -> Bool :=> raw_safe_go(E, [], v)
 	/// Is every member of type `T_v` plain data? (assumes a throwaway handle at `T_v` and asks it)
 	probe_raw :: {E : Eval, seen : List(Tree), T_v : Tree} -> Bool :=> {
-		let h := E.kit.fresh(pair("rawp", T_v))
-		raw_safe_go(E.kit.as_type(T_v).snd(h, "None", E), seen, h)
+		let h := mk_fresh(pair("rawp", T_v))
+		raw_safe_go(as_type_v(T_v).snd(h, "None", E), seen, h)
 	}
 	/// Plain-data test for a `Sigma(A, fam)` handle: a dependent `fam` is run on a throwaway `a : A`, every branch must be plain
 	sigma_raw :: {E : Eval, seen : List(Tree), A : Tree, fam : Tree} -> Bool :=>
@@ -69,114 +32,20 @@ raw {
 		else if (seen.any({s} => s == fam)) { false }
 		else {
 			let seen1 := cons(fam, seen)
-			let a := E.kit.fresh(pair("rawa", seen1))
-			let E1 := E.kit.as_type(A).snd(a, "None", E)
+			let a := mk_fresh(pair("rawa", seen1))
+			let E1 := as_type_v(A).snd(a, "None", E)
 			is_yes(Eval.pure(E1, CHECK_FUEL, pair("rawn", seen1), fam, a, {E2, fl2, _nx2, B} =>
 				if (probe_raw(E2, seen1, B)) { done(fl2) } else { "Not plain data" }))
 		}
-
-	// ================================================================ EVALUATOR MAPS (Eval -> Eval)
-	with_subst : {u : Tree, val : Tree, E : Eval} -> Eval :=> {
-		let prev_res := E.resolve
-		let next_res :=
-			if (is_leaf(prev_res)) { {v} => if (v == u) { val } else { v } }
-			else { {v} => { let r := prev_res(v); if (r == u) { prev_res(val) } else { r } } }
-		E.with_resolve(next_res)
-	}
-
-	with_fact : {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == cf && x == self.kit.res(self, cx)) { self.kit.run(self, fuel, next, Eval.ret(ans, stack), k) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	/// Equality assumption map: `a == b` (`a`, `b` are `Val`s; symmetric + acyclic downward transitivity, and
-	/// `a != y` whenever `b` is definitely not `y`)
-	with_eq :: {a : Tree, b : Tree, E : Eval} -> Eval :=> {
-		let E1 := Eval.wrap_eq({prev_eq} => {self, x0, y0} =>
-			if (x0 == y0) { "True" }
-			else {
-				let rx := self.kit.deep_res(self, x0)
-				let ry := self.kit.deep_res(self, y0)
-				if (rx == ry) { "True" }
-				else {
-					let ra := self.kit.deep_res(self, a)
-					let rb := self.kit.deep_res(self, b)
-					let via := {hit, p, q} => if (hit) { prev_eq(E, p, q) } else { "Stuck" }
-					let r1 := via(rx == ra, rb, ry)
-					let r2 := via(rx == rb, ra, ry)
-					let r3 := via(ry == ra, rx, rb)
-					let r4 := via(ry == rb, rx, ra)
-					if (rx == ra && ry == rb || rx == rb && ry == ra) { "True" }
-					else if (r1 == "True" || r2 == "True" || r3 == "True" || r4 == "True") { "True" }
-					else if (r1 == "False" || r2 == "False" || r3 == "False" || r4 == "False") { "False" }
-					else { prev_eq(self, x0, y0) }
-				}
-			}, E)
-		let ra := E.kit.res(E, a)
-		let rb := E.kit.res(E, b)
-		if (E.kit.head_tok(ra) == "U" && not(Val.is_call(rb)) && not(Val.occurs(ra, E1.kit.deep_res(E1, rb)))) { with_subst(ra, rb, E1) }
-		else if (E.kit.head_tok(rb) == "U" && not(Val.is_call(ra)) && not(Val.occurs(rb, E1.kit.deep_res(E1, ra)))) { with_subst(rb, ra, E1) }
-		else { E1 }
-	}
-
-	let sub_data_chk := {p_v, E0, fl0, nx0, v0, k0} =>
-		E0.kit.run(E0, fl0, nx0, Machine.start(p_v, v0), {E2, fl2, nx2, ans} =>
-			if (ans != Val.true) { pair("Fault", Val.to_raw(E2.kit.deep_res(E2, v0))) }
-			else if (raw_safe(E2, v0)) { k0(E2, fl2, nx2, v0) }
-			else { pair("Fault", "Not plain data") })
-
-	rec with_data : {pred_v : Tree, u : Tree, E : Eval} -> Eval :=>
-		(on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)(pred_v, u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (x == u && f == pred_v) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
-			else { prev(self, fuel, next, f, x, stack, k) },
-		with_split(u, {self, fuel, next, cont} => {
-			let cs := self.kit.cases(pred_v, u)
-			if (not(is_found(cs))) { "Cannot derive cases" }
-			else {
-				let is_rec_data := cs.snd.any({c} => not(c.snd.is_nil))
-				if (is_rec_data && is_zero(Eval.depth(self))) { "Out of depth" }
-				else {
-					let E_d := if (is_rec_data) { Eval.deeper(self) } else { self }
-					each(cs.snd, fuel, {c, fl} => {
-						let shape := c.fst
-						let E1 := reduce({fp, acc} => Eval.add_arg_ty(with_data(fp.fst, fp.snd, acc), fp.snd, acc.kit.mk_type(fp.fst, sub_data_chk, {p_v, u0, _b0, E0} => with_data(p_v, u0, E0))), with_subst(u, shape, E_d), c.snd)
-						cont(E1, fl, next, shape)
-					})
-				}
-			}
-		}, with_raw(u, E)))
-
-	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f)) {
-				let t0 := Val.sym_val(f)
-				if (t0 == tag || self.kit.deep_res(self, t0) == self.kit.deep_res(self, tag) || Eval.check_eq(self, t0, tag) == "True") { true }
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Err", "Compares abstract value")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { pair("Fault", "Applies abstract value") }
-			else if (x == u && Val.is_triage(f)) { pair("Fault", "Inspects abstract value") }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	/// Abstract type parameter layer for `forall_k` / `forall_at`: blocks inspecting/comparing `X` without false refutations
-	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=> {
-		let prev_ub := Eval.unbox(E)
-		let E1 := Eval.set_unbox(E, {v} => if (v == u) { real_v } else { prev_ub(v) })
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_eq_ask(f)) { pair("Wall", pair("Refuse", "Compares abstract type")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { "Applies abstract type" }
-			else if (x == u && Val.is_triage(f)) { "Inspects abstract type" }
-			else { prev(self, fuel, next, f, x, stack, k) }, E1)
-	}
 
 	/// Custom approved eliminator layer: verifies `elim_fn : elim_ty` before approving `elim_fn(u)`
 	with_elim : {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
 		on_app(elim_fn, u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && f == elim_fn) {
-				and_then(self.kit.as_type(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
-					let r := self.kit.fresh(pair("elim", pair(elim_fn, u)))
-					let E1 := self.kit.as_type(R).snd(r, "None", self)
-					E1.kit.run(E1, fl1, next, Eval.ret(r, stack), k)
+				and_then(as_type_v(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+					let r := mk_fresh(pair("elim", pair(elim_fn, u)))
+					let E1 := as_type_v(R).snd(r, "None", self)
+					Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
 				})
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
@@ -190,23 +59,19 @@ raw {
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
 			else if (x == p && Val.is_triage(f)) {
-				let a := self.kit.fresh(pair("fst", next))
-				let b := self.kit.fresh(pair("snd", next))
+				let a := mk_fresh(pair("fst", next))
+				let b := mk_fresh(pair("snd", next))
 				let ab := Val.fork(a, b)
-				let E1 := Eval.add_arg_ty(self.kit.as_type(A).snd(a, "None", with_subst(p, ab, self)), a, A)
+				let E1 := Eval.add_arg_ty(as_type_v(A).snd(a, "None", with_subst(p, ab, self)), a, A)
 				if (is_pruned(E1)) { if (Eval.sure(self)) { "Family may not finish" } else { done(fuel) } }
 				else {
-					E1.kit.run(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
-						let E3 := Eval.add_arg_ty(E2.kit.as_type(B).snd(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
-						E3.kit.run(E3, fl2, nx2, Machine.run(f, ab, stack), k)
+					Eval.exec(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
+						let E3 := Eval.add_arg_ty(as_type_v(B).snd(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
+						Eval.exec(E3, fl2, nx2, Machine.run(f, ab, stack), k)
 					})
 				}
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	/// One type in two spellings: an abstract type's handle in one where the other has its stand-in
-	same_unboxed : {E : Eval, X : Tree, Y : Tree} -> Bool :=>
-		if (X == Y) { true } else { Eval.unbox_val(Eval.unbox(E), X) == Eval.unbox_val(Eval.unbox(E), Y) }
 
 	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(xs, {prev} => {self, fuel, next, f, x, stack, k} =>
@@ -222,12 +87,12 @@ raw {
 				else {
 					let E_d := Eval.deeper(self)
 					let E_nil := with_subst(xs, Val.leaf, E_d)
-					and_then(E_nil.kit.run(E_nil, fuel, next, Machine.run(f, Val.leaf, stack), k), {f2} => {
-						let hd := self.kit.fresh(pair("hd", next))
-						let tl := self.kit.fresh(pair("tl", next))
+					and_then(Eval.exec(E_nil, fuel, next, Machine.run(f, Val.leaf, stack), k), {f2} => {
+						let hd := mk_fresh(pair("hd", next))
+						let tl := mk_fresh(pair("tl", next))
 						let ht := Val.fork(hd, tl)
-						let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(self.kit.as_type(L_v).snd(tl, "None", self.kit.as_type(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
-						E_cons.kit.run(E_cons, f2, succ(next), Machine.run(f, ht, stack), k)
+						let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(as_type_v(L_v).snd(tl, "None", as_type_v(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
+						Eval.exec(E_cons, f2, succ(next), Machine.run(f, ht, stack), k)
 					})
 				}
 			}
@@ -241,12 +106,12 @@ raw {
 				let E_d := Eval.deeper(self)
 				let E_l := with_subst(u, Val.leaf, E_d)
 				and_then(cont(E_l, fuel, next, Val.leaf), {f1} => {
-					let c := self.kit.fresh(pair("st", next))
+					let c := mk_fresh(pair("st", next))
 					let sc := Val.stem(c)
 					let E_s := with_tree_sym(c, with_subst(u, sc, E_d))
 					and_then(cont(E_s, f1, succ(next), sc), {f2} => {
-						let l := self.kit.fresh(pair("fl", next))
-						let r := self.kit.fresh(pair("fr", next))
+						let l := mk_fresh(pair("fl", next))
+						let r := mk_fresh(pair("fr", next))
 						let lr := Val.fork(l, r)
 						let E_f := with_tree_sym(r, with_tree_sym(l, with_subst(u, lr, E_d)))
 						cont(E_f, f2, succ(next), lr)
@@ -257,9 +122,9 @@ raw {
 	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=>
 		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == q && f == norm) {
-				let r := self.kit.fresh(pair("qnorm", pair(norm, q)))
-				let E1 := self.kit.as_type(A).snd(r, "None", self)
-				E1.kit.run(E1, fuel, next, Eval.ret(r, stack), k)
+				let r := mk_fresh(pair("qnorm", pair(norm, q)))
+				let E1 := as_type_v(A).snd(r, "None", self)
+				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
 			}
 			else { prev(self, fuel, next, f, x, stack, k) },
 		Eval.on_val(q, {prev} => {self, fuel, next, f, x, stack, k} =>
@@ -305,7 +170,7 @@ raw {
 				else if (f == subj && not(Eval.sure(self))) {
 					let rx := Eval.deep_resolve(self, x)
 					let u_r := Val.unk(pair("rec", pair(subj, rx)))
-					let E1 := self.kit.as_type(T_v).snd(u_r, "None", self)
+					let E1 := as_type_v(T_v).snd(u_r, "None", self)
 					let call_on := {st, k1} => Eval.run(E1, fuel, next, Machine.run(u_r, x, st), k1)
 					if (mode == "Partial") { call_on(stack, k) }
 					else {
@@ -341,18 +206,4 @@ raw {
 				}
 				else { prev(self, fuel, next, f, x, stack, k) }
 		}, E)
-
-	/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
-	/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.
-	as_apply := {x, p} => p.snd(x)
-	as : {T : Tree, f : Tree} -> Tree :=> t(t(as_apply), t(t, pair(T, f)))
-
-	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W` in the current evaluator before `as(T, f)`.
-	as_w_apply := {x, p} => { let (_, _, f) := p; f(x) }
-	as_in_world : {W : Tree, T : Tree, f : Tree} -> Tree :=> t(t(as_w_apply), t(t, pair(W, pair(T, f))))
-
-	impl Val {
-		as_apply := Val.conc(as_apply)
-		as_w_apply := Val.conc(as_w_apply)
-	}
 }

@@ -116,48 +116,50 @@ is a verified homomorphism from `raw_val_ops` into `boxed_val_ops` with left inv
 
 = The Layered Evaluator Architecture
 
-An evaluator `Eval` separates *unified Val-dispatched semantic rules* (stacked by
-`assume` maps via `Eval.on_val` / `on_app` / `Eval.wrap_eq`), *engine capabilities* (`Kit`),
-and *threaded per-run state* (`meta`, including extensible keyed state `ext`):
+An evaluator `Eval` is a minimal 4-field record separating *unified Val-dispatched semantic
+rules* (stacked by `assume` morphisms via `Eval.on_val` / `on_app` / `Eval.wrap_eq`),
+*head substitutions* (`resolve`), *relational equality* (`eq`), and *per-run state* (`ext`,
+holding the step cap, threaded resource ledgers, lexically-scoped context, and optional
+refute/concrete mode overrides):
 
 ```disp
 export Record.new("Eval") {
-  app     : Tree,   // t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)
-  resolve : Tree,   // (v) -> Val (head-resolve `Sym` only)
-  meta    : EvMeta, // (cap, (depth, (sure, (unbox, (rec_ctx, (arg_tys, ext))))))
-  kit     : Kit,    // 15 base-engine capabilities (including `val : ValOps`)
-  eq      : Tree    // (self, a, b) -> "True" | "False" | "Stuck" | Err | Refuse
+  app     : Tree, // t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)
+  resolve : Tree, // t | (v) -> Val (head-resolve `Sym` only)
+  eq      : Tree, // (self, a, b) -> "True" | "False" | "Stuck" | Err | Refuse
+  ext     : Tree  // t (all defaults) | pair(cap, pair(user_ext, scope))
 }
 ```
 
 Each type installs a single unified handler `(self, fuel, next, f, x, stack, k)` on its
 value handle (`Sym` -> `sym_map`, concrete -> `fn_map`), distinguishing normal calls,
 triage inspection (`Val.is_triage(f)`), tag checks (`Val.tag_ask(tag)`), single-handle
-equality walls (`Val.eq_ask(other)`), and lazy `S`-tail forcing (`Val.lazy_arg(b, x)`).
-When two symbolic `Val`s are applied (`f(x)` with `x != f`), a targeted argument rule on `x`
-(e.g. a quotient normalizer or custom eliminator) runs first and defers (`"Defer"`) to the
-symbolic head `f`.
+equality walls (`Val.eq_ask(other)`), unboxing stand-ins (`Val.unbox_ask`), and lazy `S`-tail
+forcing (`Val.lazy_arg(b, x)`). When two symbolic `Val`s are applied (`f(x)` with `x != f`),
+a targeted argument rule on `x` (e.g. a quotient normalizer or custom eliminator) runs first
+and defers (`"Defer"`) to the symbolic head `f`.
 
-== Why `meta` and `meta.ext` Are Separate from Stacked Rules
+== Why `ext` Is Separate from Stacked Rules
 
 Most assumptions are *monotonic rule extensions*: once installed on `E`, handlers in
 `E.app`, `E.resolve`, and `E.eq` delegate downward via open recursion (`self` always
-points to the outermost evaluator). However, state that *changes on every step* — the
-hot built-in slots (`cap`, `depth`, `sure`, `unbox`, `rec_ctx`, `arg_tys`) plus the
-extensible keyed map `ext` (`Eval.get` / `Eval.put` / `Eval.upd`, used by usage ledgers,
-sensitivity grades, and stateful effect capabilities) — cannot be mutated by rebuilding
-an inner layer without discarding newer layers stacked above it. Keeping `meta` on the
-outermost `Eval` lets layers update counters or protocol states in place while preserving
-every installed assumption layer, and branching (`each`) gives each branch an independent
-snapshot.
+points to the outermost evaluator). However, state that *changes across steps* — the hot
+step cap (`cap`), threaded resource ledgers (`user_ext`, via `Eval.get` / `Eval.put` /
+`Eval.upd`, used by usage ledgers, sensitivity grades, and stateful effect capabilities),
+and lexically-scoped slots (`depth`, `sure`, `rec_ctx`, `arg_tys`, and optional `mode`) —
+cannot be updated by rebuilding an inner layer without discarding newer layers stacked above
+it. Keeping `ext` on the outermost `Eval` lets layers update counters or protocol states in
+place while preserving every installed assumption layer, and branching (`each`) gives each
+branch an independent snapshot.
 
-== The Unified `Kit` Capability Bundle
+== Pure Mode Morphisms (`with_refute`, `with_concrete`)
 
-Both symbolic checking (`mk_check_kit`) and guarded refutation (`refute_kit`) are built by
-a single shared `mk_eval_kit(drv, is_check, run_fn, quant_fn)` constructor (15 fields:
-`run`, `res`, `base_s`, `base_tok`, `base_tri`, `deep_res`, `head_tok`,
-`fresh`, `quantify`, `is_conc`, `cases`, `count_occ`, `as_type`, `mk_type`, and `val : ValOps`),
-alongside `concrete_kit` (`raw_val_ops` + `Machine.advance`).
+Symbolic checking (`E_check_base = Eval.new(t, t, base_eq, t)`), guarded refutation
+(`E_refute_base(n) = with_refute(n, E_check_base)`), and direct concrete evaluation
+(`E_concrete_base = with_concrete(E_check_base)`) all share the exact same 4-field `Eval`
+representation and `Eval -> Eval` morphism algebra. Check mode is the zero-overhead default
+(`Eval.mode(E) == t`), while `with_refute(n)` and `with_concrete` install `refute_run` /
+`refute_quantify(n)` and `concrete_run` as pure `Eval -> Eval` morphisms.
 
 == Core Execution Loop (`Eval.run`)
 
@@ -239,7 +241,7 @@ Every assumption layer is a standalone `Eval -> Eval` combinator:
   with `base_eq`'s O(1) `Conc` fast-path and `v_call` congruence rules, this provides
   reflexivity, symmetry, transitivity, and congruence for concrete and abstract functions.
 - *`with_data(pred_v, u, E)`* — intercepts `pred_v(u)` to return `v_true`, and intercepts
-  any non-identity `triage` (or lazy S-frame) touching `u`: calls `E.kit.cases(pred_v, u)`
+  any non-identity `triage` (or lazy S-frame) touching `u`: calls `Derive.for(pred_v, u)`
   to derive constructor shapes by symbolically running `pred_v` on a fresh probe,
   decrements `depth`, and forks evaluation across every constructor branch via `each`,
   installing `with_subst(u, shape)` and recursive `with_data` on every sub-unknown.

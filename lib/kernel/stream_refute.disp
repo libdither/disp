@@ -10,7 +10,7 @@ open use "engine.disp"
 open use "formers.disp"
 
 /// Finite type descriptor (`pair("Finite", pair(members, type_val))`)
-FiniteDesc : Type := Pair(The(Tree, "Finite"), Pair(List(Tree), TypeVal))
+FiniteDesc : Type := Pair(The(List(Nat), "Finite"), Pair(List(Tree), TypeVal))
 
 raw {
 	open use raw "../prelude.disp"
@@ -73,7 +73,7 @@ raw {
 
 	impl Derive {
 		/// Derive exact finite members for a non-recursive predicate `pred` via `Derive.cases` (meta-evaluates `pred`)
-		finite :: {pred : Tree} -> Tree :=> {
+		finite :: {pred : Any} -> Any :=> {
 			let cs := Derive.cases(Val.conc(pred))
 			if (not(is_found(cs))) { nothing }
 			else if (cs.snd.any({c} => not(c.snd.is_nil) || not(Val.is_conc(c.fst)))) { nothing }
@@ -84,7 +84,7 @@ raw {
 	// ---------------------------------------------------------------- honest stream-backed refutation
 	/// Run `T` on candidate `v` over a finite domain `dom_members` with step budget `steps`,
 	/// producing an `Items` counterexample stream (`Exhausted` -> `"Proved"`, `Yield(c)` -> `refuted(c)`, `Spent` -> `"Open"`).
-	refute_fn_items : {dom_members : List(Tree), cod_T : Tree, f : Tree, steps : Nat} -> Tree :=> {
+	refute_fn_items : {dom_members : List(Tree), cod_T : TypeVal, f : Any, steps : Nat} -> Any :=> {
 		let E0 := E_refute_base(16)
 		let test_one := {c} => {
 			let m := Machine.advance(Machine.start(f, c), steps)
@@ -108,7 +108,7 @@ raw {
 	}
 
 	/// Honest verdict for a function over a finite domain (`"Proved"` | `Verdict.refuted(c)` | `"Open"` / `Verdict.open_on(r)`)
-	refute_fn_verdict :: {F_dom : Tree, cod_T : Tree, f : Tree, steps : Nat} -> Verdict :=> {
+	refute_fn_verdict :: {F_dom : Any, cod_T : Any, f : Any, steps : Nat} -> Verdict :=> {
 		let dom_ms := if (FiniteDesc.is_desc(F_dom)) { FiniteDesc.members(F_dom) } else { F_dom }
 		let cod := if (FiniteDesc.is_desc(cod_T)) { FiniteDesc.type_of(cod_T) } else { cod_T }
 		Items.verdict(refute_fn_items(dom_ms, cod, f, steps))
@@ -133,7 +133,7 @@ raw {
 
 	/// Stream-backed refuter for any type `T` on an infinite domain (`tried(n)`):
 	/// Yields a counterexample if found, else terminates with `Ending.spent` (`"Open"`, never falsely `"Proved"`!).
-	refute_stream : {T : Tree, v : Tree, n : Nat} -> Tree :=> {
+	refute_stream : {T : TypeVal, v : Any, n : Nat} -> Any :=> {
 		let steps := n.dbl.dbl.dbl.dbl
 		Items.new({done_flag} =>
 			if (done_flag) { Step.Finished(Ending.spent) }
@@ -145,5 +145,5 @@ raw {
 	}
 
 	/// Honest verdict for any type `T`: `"Refuted"` if `refute_stream` finds a fault, else `"Open"`
-	refute_verdict :: {T : Tree, v : Tree, n : Nat} -> Verdict :=> Items.verdict(refute_stream(T, v, n))
+	refute_verdict :: {T : TypeVal, v : Any, n : Nat} -> Verdict :=> Items.verdict(refute_stream(T, v, n))
 }

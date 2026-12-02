@@ -1,5 +1,4 @@
 // Parametric polymorphism (`abs_t`, `forall_at`, `forall_k_at`, `erased_forall`) and stratified cumulative universes (`universe_t`, `Type_0..3`).
-// lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -23,10 +22,10 @@ raw {
 		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", Val.to_raw(tag_v))) }
 	abs_chk_id := abs_chk
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
-	abs_t_at : {lvl : Nat, tag : Tree} -> TypeVal :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
-	abs_t : {tag : Tree} -> Type_0 :=> abs_t_at(0, tag)
+	abs_t_at : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_v_at(lvl, tag, abs_chk, abs_asm)
+	abs_t : {tag : Any} -> Type_0 :=> abs_t_at(0, tag)
 
-	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Tree} -> Any :=>
+	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Any} -> Any :=>
 		if (is_zero(arity)) { abs_t_at(lvl, key) }
 		else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
 
@@ -48,7 +47,7 @@ raw {
 		let lvl := Val.conc_val(lvl_v)
 		Chk.if_tagged(pair("Univ", lvl), v, {
 			E <- Chk.get_ev
-			let rv := E.kit.deep_res(E, v)
+			let rv := Eval.deep_resolve(E, v)
 			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
 			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
 			_ <- formation_chk(rv)
@@ -59,7 +58,7 @@ raw {
 
 	/// Universe level of `Path(T, a, b)`: a path between two types of `Type_l` is an equivalence, which lives in
 	/// `Type_l` itself (one below the universe); everywhere else a path lives where its type does
-	level_of_path : TypeVal -> Nat := {T} => {
+	level_of_path :: TypeVal -> Nat := {T} => {
 		let lvl := type_level(T)
 		if (is_succ(lvl) && type_former(T) == univ_chk) { nat_pred(lvl) } else { lvl }
 	}
@@ -72,8 +71,8 @@ raw {
 				if (is_fork(t0) && t0.fst == "Univ" && nat_le(lvl, t0.snd)) { true }
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
-			else if (x == u && f == Val.conc(type_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
-			else if (x == u && f == Val.conc(type_former)) { self.kit.run(self, fuel, next, Eval.ret(Val.leaf, stack), k) }
+			else if (x == u && f == Val.conc(type_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
+			else if (x == u && f == Val.conc(type_former)) { Eval.exec(self, fuel, next, Eval.ret(Val.leaf, stack), k) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	let univ_asm := define_asm(
@@ -82,7 +81,7 @@ raw {
 			with_univ_tag(lvl, u, with_abs_type(u, mk_type_val_at(lvl, Val.fork(Val.conc("Abs"), u), abs_chk, abs_asm), E))
 		},
 		{lvl_v, u, c_v, E} => {
-			let rc := E.kit.deep_res(E, c_v)
+			let rc := Eval.deep_resolve(E, c_v)
 			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	universe_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_chk, univ_asm)
@@ -101,12 +100,12 @@ raw {
 		else {
 			nx <- Chk.bump_next
 			E  <- Chk.get_ev
-			let X_unk := E.kit.fresh(pair("TyAbs", nx))
+			let X_unk := mk_fresh(pair("TyAbs", nx))
 			_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(abs_t_at(lvl, pair("Abs", nx))), E)))
-			body <- Chk.eval(Eval.unbox_val(Eval.unbox(E), x), X_unk)
+			body <- Chk.eval(Eval.unbox_val(E, x), X_unk)
 			_    <- tyop_chk(lvl, nat_pred(arity), body)
 			E_end <- Chk.get_ev
-			_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+			_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
 			Chk.pure(x)
 		}
 
@@ -120,13 +119,13 @@ raw {
 		nx <- Chk.bump_next
 		E  <- Chk.get_ev
 		let X_real := mk_abs_op_at(lvl, arity, pair("Abs", nx))
-		let X_unk := E.kit.fresh(pair("TyAbs", nx))
+		let X_unk := mk_fresh(pair("TyAbs", nx))
 		_    <- Chk.put_ev(with_univ_tag(lvl, X_unk, with_abs_type(X_unk, Val.conc(X_real), E)))
 		body <- Chk.eval(f, X_unk)
 		B_v  <- Chk.apply_fam(F_v, Val.conc(X_real))
 		_    <- Chk.val(B_v, body)
 		E_end <- Chk.get_ev
-		_    <- Chk.put_ev(Eval.set_ext(E, Eval.ext(E_end)))
+		_    <- Chk.put_ev(Eval.carry_ext(E, E_end))
 		Chk.pure(f)
 	})
 	let forall_asm := define_asm(
@@ -134,8 +133,8 @@ raw {
 			let (lvl_v, arity_v, F_v) := unpack_v3(payload)
 			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
 				and_then(tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), x)(Eval.unchecked(self), fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
-					let r := self.kit.fresh(pair("inst", pair(g, next)))
-					let ux_v := Eval.unbox_val(Eval.unbox(self), x)
+					let r := mk_fresh(pair("inst", pair(g, next)))
+					let ux_v := Eval.unbox_val(self, x)
 					let finish := {E_s, fl2, nx2, B_v} => {
 						let E1 := assume_of_v(B_v)(r, "None", E_s)
 						resume_with(E1, fl2, nx2, r, stack, k)
@@ -145,18 +144,18 @@ raw {
 				}), E)
 		},
 		{payload, g, c_v, E} => {
-			let rp := E.kit.deep_res(E, payload)
-			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(forall_chk(rp, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let rp := Eval.deep_resolve(E, payload)
+			let rc := Eval.deep_resolve(E, c_v)
+			let ok := is_yes(forall_chk(rp, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	forall_chk_id := forall_chk
-	forall_k_at : {lvl : Nat, arity : Nat, F : Tree} -> TypeVal :=>
+	forall_k_at : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
 		mk_type_v_at(succ(lvl), pair(lvl, pair(arity, F)), forall_chk, forall_asm)
-	forall_k : {arity : Nat, F : Tree} -> Type_1 :=> forall_k_at(0, arity, F)
-	forall_at : {lvl : Nat, F : Tree} -> TypeVal :=> forall_k_at(lvl, 0, F)
-	forall_t : {F : Tree} -> Type_1 :=> forall_k_at(0, 0, F)
-	forall_fam_t : {F : Tree} -> Type_1 :=> forall_k_at(0, 1, F)
+	forall_k : {arity : Nat, F : Any} -> Type_1 :=> forall_k_at(0, arity, F)
+	forall_at : {lvl : Nat, F : Any} -> TypeVal :=> forall_k_at(lvl, 0, F)
+	forall_t : {F : Any} -> Type_1 :=> forall_k_at(0, 0, F)
+	forall_fam_t : {F : Any} -> Type_1 :=> forall_k_at(0, 1, F)
 
 	/// Implicitly polymorphic (erased type parameter) former `erased_forall(F)`
 	/// Intro: invent fresh opaque `X` and check `f : F(X)` directly (no runtime type argument)
@@ -172,19 +171,19 @@ raw {
 		{F_v, g, E} =>
 			with_tag(g, pair("Erased", F_v),
 			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
-				if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+				if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
 				else { pair("Fault", "Inspects callback") },
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 				let try_inst := {T_v} => {
-					let gi := self.kit.fresh(pair("einst", pair(g, next)))
+					let gi := mk_fresh(pair("einst", pair(g, next)))
 					let run_inst := {E_s, fl_i, nx_i, B_v} => {
 						let E1 := assume_of_v(B_v)(gi, "None", E_s)
-						E1.kit.run(E1, fl_i, nx_i, Machine.run(gi, x, stack), k)
+						Eval.exec(E1, fl_i, nx_i, Machine.run(gi, x, stack), k)
 					}
 					if (Val.is_conc(F_v) && Val.is_conc(T_v)) { run_inst(self, fuel, succ(next), Val.conc(Val.conc_val(F_v)(Val.conc_val(T_v)))) }
 					else { Eval.pure(self, fuel, succ(next), F_v, T_v, run_inst) }
 				}
-				let a_any := lookup(Eval.arg_tys(self), self.kit.res(self, x))
+				let a_any := lookup(Eval.arg_tys(self), Eval.res_val(self, x))
 				// `F` was only checked at a level-0 type, so a recorded type above level 0 is not used
 				let a_opt := if (is_found(a_any)) { if (ty_small_v(self, a_any.snd)) { a_any } else { nothing } } else { nothing }
 				if (is_found(a_opt)) {
@@ -200,13 +199,13 @@ raw {
 				else { try_inst(the_t_v(Val.conc(AnyT), x)) }
 			}, E))),
 		{F_v, g, c_v, E} => {
-			let rF := E.kit.deep_res(E, F_v)
-			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(erased_chk(rF, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let rF := Eval.deep_resolve(E, F_v)
+			let rc := Eval.deep_resolve(E, c_v)
+			let ok := is_yes(erased_chk(rF, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(g, rc, E) } else { prune_ev(E) }
 		})
 	erased_chk_id := erased_chk
-	erased_forall : {F : Tree} -> Type_1 :=> mk_type_v_at(1, F, erased_chk, erased_asm)
+	erased_forall : {F : Any} -> Type_1 :=> mk_type_v_at(1, F, erased_chk, erased_asm)
 
 	/// Universe of 1-argument type families (`Type_lvl -> Type_lvl`) at level `succ(lvl)`
 	let univ_fam_chk := {lvl_v, E, fuel, next, f, k} => {
@@ -219,16 +218,16 @@ raw {
 			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, 1, pair("Abs", u))), E))
 		},
 		{lvl_v, u, c_v, E} => {
-			let rc := E.kit.deep_res(E, c_v)
-			let ok := is_yes(univ_fam_chk(lvl_v, mk_check_base(drive_type), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
+			let rc := Eval.deep_resolve(E, c_v)
+			let ok := is_yes(univ_fam_chk(lvl_v, E_check_base, REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl)))
 			if (ok) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
 	univ_fam_chk_id := univ_fam_chk
 	univ_fam_t : {lvl : Nat} -> TypeVal :=> mk_type_v_at(succ(lvl), lvl, univ_fam_chk, univ_fam_asm)
 
 	/// Recognize `universe_t(lvl)` / `univ_fam_t(lvl)` (checks `type_level` first so level-0 abstract types short-circuit!)
-	is_univ_val : TypeVal -> Bool := {T} =>
+	is_univ_val :: TypeVal -> Bool := {T} =>
 		if (is_succ(type_level(T)) && is_type_val(T)) { T == universe_t(nat_pred(type_level(T))) } else { false }
-	is_univ_fam_val : TypeVal -> Bool := {T} =>
+	is_univ_fam_val :: TypeVal -> Bool := {T} =>
 		if (is_succ(type_level(T)) && is_type_val(T)) { T == univ_fam_t(nat_pred(type_level(T))) } else { false }
 }

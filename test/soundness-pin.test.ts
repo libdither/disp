@@ -9,7 +9,7 @@ import { apply, LEAF, stem, fork, treeEqual, type Tree } from "../src/core/tree.
 // (`true`, `false`, `{x} => x`, `{p} => p.snd`, `as_apply`, `as(T, f)`, `Nat`, `tree_eq`).
 
 const src = `open use raw "prelude.disp"
-open use raw "kernel/engine/layers.disp"
+open use raw "kernel/engine/eval.disp"
 h_true := true
 h_false := false
 h_id := {x} => x
