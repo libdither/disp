@@ -37,6 +37,12 @@ let FX := use "../formers/extensions.disp"
 test (strip_as(FX.Quotient) == Quotient) = true
 test (strip_as(FX.BoundedPi) == BoundedPi) = true
 
+let FG := use "../formers/guarded.disp"
+test (strip_as(FG.Later) == Later) = true
+test (strip_as(FG.Always) == Always) = true
+test (strip_as(FG.Nu) == Nu) = true
+test (strip_as(FG.gfix) == gfix) = true
+
 let FP := use "../formers/path.disp"
 test (strip_as(FP.Path) == Path) = true
 test (strip_as(FP.Equiv) == Equiv) = true
