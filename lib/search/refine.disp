@@ -1,0 +1,245 @@
+// Whole-library proof-carrying refinement graph (`View`, `Entry`, `Library`, `Objective`, `Refinement`).
+// lint-allow-file(no-tree-type)
+// Connects Tier-0 readable specs, Tier-1 fast/Equiv Disp realizations, and Tier-2 target artifacts
+// (e.g. Wasm-0/1) through `Path` / `Equiv` proofs and monotonic `Score`-based iteration.
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "scorer.disp"
+
+// ================================================================ 1. SCORE ORDER LAWS
+let T_nat_le_refl := {n : Nat} -> Eq(nat_le(n, n), true)
+let rec pf_nat_le_refl := {n} =>
+	if (is_zero(n)) { t } else { pf_nat_le_refl(nat_pred(n)) }
+
+let T_nat_le_trans := {a : Nat, b : Nat, c : Nat, ab : Eq(nat_le(a, b), true), bc : Eq(nat_le(b, c), true)} ->
+	Eq(nat_le(a, c), true)
+let rec pf_nat_le_trans := {a, b, c, ab, bc} =>
+	if (is_zero(a)) { t }
+	else if (is_zero(b)) { ab }
+	else if (is_zero(c)) { bc }
+	else { pf_nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c), ab, bc) }
+
+let T_nat_le_tot := {a : Nat, b : Nat} -> Eq(if (nat_le(a, b)) { true } else { nat_le(b, a) }, true)
+let rec pf_nat_le_tot := {a, b} =>
+	if (is_zero(a)) { t }
+	else if (is_zero(b)) { t }
+	else { pf_nat_le_tot(nat_pred(a), nat_pred(b)) }
+
+let T_score_le_refl := {s : Score} -> Eq(Score.le(s, s), true)
+let pf_score_le_refl := {s} =>
+	if (s.fst == "Some") { as(T_nat_le_refl, pf_nat_le_refl)(s.snd) } else { t }
+
+let T_score_le_trans := {a : Score, b : Score, c : Score, ab : Eq(Score.le(a, b), true), bc : Eq(Score.le(b, c), true)} ->
+	Eq(Score.le(a, c), true)
+let pf_score_le_trans := {a, b, c, ab, bc} =>
+	if (c.fst == "Some") {
+		if (b.fst == "Some") {
+			if (a.fst == "Some") { as(T_nat_le_trans, pf_nat_le_trans)(a.snd, b.snd, c.snd, ab, bc) }
+			else { ab }
+		}
+		else { bc }
+	}
+	else { t }
+
+impl Score {
+	/// Reflexivity: `s <= s` for every `Score`
+	le_refl : {s : Score} -> Eq(Score.le(s, s), true) :=>
+		pf_score_le_refl(s)
+
+	/// Transitivity: if `a <= b` and `b <= c`, then `a <= c`
+	le_trans : {a : Score, b : Score, c : Score, ab : Eq(Score.le(a, b), true), bc : Eq(Score.le(b, c), true)} -> Eq(Score.le(a, c), true) :=>
+		pf_score_le_trans(a, b, c, ab, bc)
+
+	/// `Score.min(a, b) <= b` for every `a, b : Score` (adding a view never regresses any objective!)
+	min_le_r : {a : Score, b : Score} -> Eq(Score.le(Score.min(a, b), b), true) :=>
+		if (Score.le(a, b)) { t } else { as(T_score_le_refl, pf_score_le_refl)(b) }
+
+	/// `Score.min(a, b) <= a` for every `a, b : Score`
+	min_le_l : {a : Score, b : Score} -> Eq(Score.le(Score.min(a, b), a), true) :=>
+		if (Score.le(a, b)) { as(T_score_le_refl, pf_score_le_refl)(a) }
+		else if (a.fst == "Some") {
+			if (b.fst == "Some") { as(T_nat_le_tot, pf_nat_le_tot)(a.snd, b.snd) } else { t }
+		}
+		else { t }
+}
+
+// ================================================================ 2. VIEW (LEVEL-0 POLYMORPHIC)
+/// One verified realization of `spec : T`:
+/// - Tier 0 (`"spec"`): `value = spec`, `code = t`
+/// - Tier 1 (readable fast / `Equiv`-conjugated Disp): `value = fast`, `code = t`
+/// - Tier 2 (compiled target artifact, e.g. Wasm-0/1): `code = prog`, `value = meaning(prog)`
+export Record.poly("View", {T} => {
+	label : Tree
+	spec : T
+	value : T
+	code : Tree
+	proof : Path(T, spec, value)
+})
+
+/// Rates a single `View(T)` for a chosen target or cost context
+ViewScorer : Type_0 -> Type := {T} => View(T) -> Score
+
+impl View {
+	/// Tier-0 anchor view: the spec itself
+	refl : {T : Type_0, spec : T} -> View(T) :=> View.new{
+		label := "spec"
+		spec := spec
+		value := spec
+		code := t
+		proof := t
+	}
+
+	/// Tier-1 pure-Disp optimization view backed by observational `Path(T, spec, fast)`
+	of_path : {label : Tree, T : Type_0, spec : T, fast : T, proof : Path(T, spec, fast)} -> View(T) :=> View.new{
+		label := label
+		spec := spec
+		value := fast
+		code := t
+		proof := proof
+	}
+
+	/// Tier-1 representation-changing view across `e : Equiv(A, B)` (conjugates `g` back to `A -> A`)
+	of_equiv : {label : Tree, A : Type_0, B : Type_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))} -> View(A -> A) :=> {
+		let (to, from, l_inv, _) := e
+		View.new{
+			label := label
+			spec := f
+			value := {a} => from(g(to(a)))
+			code := t
+			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
+		}
+	}
+
+	/// Tier-2 compiled target view: carries plain-data `code` (e.g. `WTFunc`), its semantic `meaning`, and proof to `spec`
+	compiled : {label : Tree, T : Type_0, spec : T, code : Tree, meaning : T, proof : Path(T, spec, meaning)} -> View(T) :=> View.new{
+		label := label
+		spec := spec
+		value := meaning
+		code := code
+		proof := proof
+	}
+}
+
+// ================================================================ 3. ENTRY (TYPED PARETO FRONTIER PER SYMBOL)
+/// One library definition at type `T`: fixed Tier-0 `spec` plus its accumulated verified `View(T)`s
+export Record.poly("Entry", {T} => {
+	name : Tree
+	spec : T
+	views : List(View(T))
+})
+
+let T_views_min := {T : Type_0, sv : ViewScorer(T), vs : List(View(T))} -> Score
+let views_min_go := {_T, sv, vs} =>
+	fix({go, xs} => if (xs.is_nil) { None } else { Score.min(sv(xs.head), go(xs.tail)) })(vs)
+
+let T_views_best := {T : Type_0, vs : List(View(T)), sv : ViewScorer(T), cur : View(T)} -> View(T)
+let views_best_go := {_T, vs, sv, cur} =>
+	fix({go, xs, best} =>
+		if (xs.is_nil) { best }
+		else if (Score.le(sv(best), sv(xs.head))) { go(xs.tail, best) }
+		else { go(xs.tail, xs.head) })(vs, cur)
+
+impl Entry {
+	/// Create a fresh library entry initialized with its Tier-0 `"spec"` view
+	from_spec : {T : Type_0, name : Tree, spec : T} -> Entry(T) :=> Entry.new{
+		name := name
+		spec := spec
+		views := [View.refl(T, spec)]
+	}
+
+	/// Attach a newly proven `View(T)` to `e` (keeps `name` and `spec` immutable)
+	add_view : {T : Type_0, e : Entry(T), v : View(T)} -> Entry(T) :=>
+		e.with_views(cons(v, Entry.views(e)))
+
+	/// Minimum score over a list of `View(T)`s under `sv`
+	views_min : {T : Type_0, sv : ViewScorer(T), vs : List(View(T))} -> Score :=>
+		as(T_views_min, views_min_go)(T, sv, vs)
+
+	/// Best (minimum) score among all verified views of `e` under `sv`
+	score_for : {T : Type_0, e : Entry(T), sv : ViewScorer(T)} -> Score :=>
+		as(T_views_min, views_min_go)(T, sv, Entry.views(e))
+
+	/// Select the winning verified `View(T)` of `e` under `sv`
+	best_for : {T : Type_0, e : Entry(T), sv : ViewScorer(T)} -> Option(View(T)) :=> {
+		let vs := Entry.views(e)
+		if (vs.is_nil) { None } else { Some(as(T_views_best, views_best_go)(T, vs.tail, sv, vs.head)) }
+	}
+}
+
+// ================================================================ 4. LIBRARY & OBJECTIVE
+/// Whole-library state: heterogeneous entries (stored as `Any`, typed by their `Entry(T)` schema) + certified rules
+export Record.new("Library") {
+	entries : List(Pair(Tree, Any))
+	rules : List(Tree)
+}
+
+let T_entries_find := {es : List(Pair(Tree, Any)), key : Tree} -> Pair(Bool, Any)
+let rec entries_find := {es, key} =>
+	if (es.is_nil) { pair(false, t) }
+	else {
+		let (nm, ent) := es.head
+		if (nm == key) { pair(true, ent) } else { entries_find(es.tail, key) }
+	}
+
+let T_entries_put := {es : List(Pair(Tree, Any)), key : Tree, ent : Any} -> List(Pair(Tree, Any))
+let rec entries_put := {es, key, ent} =>
+	if (es.is_nil) { [pair(key, ent)] }
+	else {
+		let (nm, _) := es.head
+		if (nm == key) { cons(pair(key, ent), es.tail) }
+		else { cons(es.head, entries_put(es.tail, key, ent)) }
+	}
+
+impl Library {
+	empty : Library := Library.new{ entries := [], rules := [] }
+
+	/// Register or update a typed `Entry(T)` under its name
+	put_entry : {T : Type_0, lib : Library, e : Entry(T)} -> Library :=>
+		lib.with_entries(as(T_entries_put, entries_put)(Library.entries(lib), Entry.name(e), e))
+
+	/// Look up an entry by name: `pair(true, entry)` when found, `pair(false, t)` when absent
+	find : {lib : Library, name : Tree} -> Pair(Bool, Any) :=>
+		as(T_entries_find, entries_find)(Library.entries(lib), name)
+
+	/// Record a certified rewrite rule in `lib`'s reusable knowledge base
+	add_rule : {lib : Library, rule : Tree} -> Library :=>
+		lib.with_rules(cons(rule, Library.rules(lib)))
+}
+
+// ================================================================ 5. OBJECTIVE & REFINEMENT
+/// Rates an entire `Library` state (`None` = invalid/missing, `Some(c)` = finite weighted cost)
+Objective : Type := Library -> Score
+
+/// One sound, non-regressing refinement step on a whole library toward an `Objective`
+export Record.new("Refinement") {
+	obj : Objective
+	before : Library
+	after : Library
+	no_regress : Eq(Score.le(obj(after), obj(before)), true)
+}
+
+impl Refinement {
+	/// Identity (0-step) refinement on any library and objective
+	id : {obj : Objective, lib : Library} -> Refinement :=> Refinement.new{
+		obj := obj
+		before := lib
+		after := lib
+		no_regress := as(T_score_le_refl, pf_score_le_refl)(obj(lib))
+	}
+
+	/// Sequential composition of two refinements for the same objective (`L0 -> L1` then `L1 -> L2` gives `L0 -> L2`)
+	compose : {obj : Objective, l0 : Library, l1 : Library, l2 : Library,
+		r1 : Eq(Score.le(obj(l1), obj(l0)), true),
+		r2 : Eq(Score.le(obj(l2), obj(l1)), true)} -> Refinement :=> {
+		let s0 := obj(l0)
+		let s1 := obj(l1)
+		let s2 := obj(l2)
+		Refinement.new{
+			obj := obj
+			before := l0
+			after := l2
+			no_regress := as(T_score_le_trans, pf_score_le_trans)(s2, s1, s0, r2, r1)
+		}
+	}
+}

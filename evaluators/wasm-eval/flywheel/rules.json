@@ -1,0 +1,510 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "name": "tchild1-fork",
+      "lhs": "(tchild1 (tmkfork ?x ?y))",
+      "rhs": "?y",
+      "certified": true,
+      "doc": "pred(succ n) = n; second projection of a fork",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild0-fork",
+      "lhs": "(tchild0 (tmkfork ?x ?y))",
+      "rhs": "?x",
+      "certified": true,
+      "doc": "First projection of a fork.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-fork",
+      "lhs": "(ttag (tmkfork ?x ?y))",
+      "rhs": "2",
+      "certified": true,
+      "doc": "A fork always has tag 2.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-stem",
+      "lhs": "(ttag (tmkstem ?x))",
+      "rhs": "1",
+      "certified": true,
+      "doc": "A stem always has tag 1.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild0-stem",
+      "lhs": "(tchild0 (tmkstem ?x))",
+      "rhs": "?x",
+      "certified": true,
+      "doc": "Child 0 of a stem is its payload.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-leaf",
+      "lhs": "(ttag tleaf)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A leaf always has tag 0.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild1-stem",
+      "lhs": "(tchild1 (tmkstem ?x))",
+      "rhs": "tleaf",
+      "certified": true,
+      "doc": "Child 1 of a stem is leaf.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-refl",
+      "lhs": "(teq ?x ?x)",
+      "rhs": "1",
+      "certified": true,
+      "doc": "Tree equality is reflexive.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-fork-eq2",
+      "lhs": "(eq (ttag (tmkfork ?x ?y)) 2)",
+      "rhs": "1",
+      "certified": true,
+      "doc": "A fork's tag test against 2 is always true.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-leaf-eq2",
+      "lhs": "(eq (ttag tleaf) 2)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A leaf is never a fork.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-fork-fork",
+      "lhs": "(teq (tmkfork ?x ?y) (tmkfork ?x ?z))",
+      "rhs": "(teq ?y ?z)",
+      "certified": false,
+      "doc": "Forks with identical left children are equal iff their right children are equal.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-leaf-fork",
+      "lhs": "(teq tleaf (tmkfork ?x ?y))",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A leaf never equals a fork.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-fork-eq0",
+      "lhs": "(eq (ttag (tmkfork ?x ?y)) 0)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A fork is never a leaf (succ n is never zero).",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-leaf-eq0",
+      "lhs": "(eq (ttag tleaf) 0)",
+      "rhs": "1",
+      "certified": true,
+      "doc": "Leaf has tag 0 (zero test on zero is true).",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-fork-leaf",
+      "lhs": "(teq (tmkfork ?x ?y) tleaf)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A fork never equals a leaf.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-stem-eq0",
+      "lhs": "(eq (ttag (tmkstem ?x)) 0)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A stem is never a leaf (false is not true).",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-sym",
+      "lhs": "(teq ?x ?y)",
+      "rhs": "(teq ?y ?x)",
+      "certified": false,
+      "doc": "Tree equality is symmetric.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "fork-eta",
+      "lhs": "(if (eq (ttag ?x) 2) (tmkfork (tchild0 ?x) (tchild1 ?x)) ?x)",
+      "rhs": "?x",
+      "certified": true,
+      "doc": "Rebuilding a fork from its own children is the identity.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "fork-eta_2",
+      "lhs": "(tmkfork (tchild0 (tmkfork ?x ?y)) (tchild1 (tmkfork ?x ?y)))",
+      "rhs": "(tmkfork ?x ?y)",
+      "certified": true,
+      "doc": "Rebuilding a fork from its own projections is the identity.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild1-leaf",
+      "lhs": "(tchild1 tleaf)",
+      "rhs": "tleaf",
+      "certified": true,
+      "doc": "Predecessor of zero saturates at leaf.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild0-leaf",
+      "lhs": "(tchild0 tleaf)",
+      "rhs": "tleaf",
+      "certified": true,
+      "doc": "Child 0 of a leaf is leaf.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "ttag-stem-eq2",
+      "lhs": "(eq (ttag (tmkstem ?x)) 2)",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A stem is never a fork.",
+      "domain": "mixed",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-leaf-stem",
+      "lhs": "(teq tleaf (tmkstem ?x))",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A leaf never equals a stem.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-stem-fork",
+      "lhs": "(teq (tmkstem ?x) (tmkfork ?y ?z))",
+      "rhs": "0",
+      "certified": true,
+      "doc": "A stem never equals a fork.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "teq-fork-same-right",
+      "lhs": "(teq (tmkfork ?x ?z) (tmkfork ?y ?z))",
+      "rhs": "(teq ?x ?y)",
+      "certified": false,
+      "doc": "Forks with identical right children are equal iff their left children are equal.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    },
+    {
+      "name": "tchild0-fork-teq",
+      "lhs": "(teq (tchild0 (tmkfork ?x ?y)) ?x)",
+      "rhs": "1",
+      "certified": true,
+      "doc": "The first child of fork(x,y) always equals x.",
+      "domain": "tree",
+      "verifiedInputs": 256,
+      "source": "llm"
+    }
+  ],
+  "docs": {
+    "List.rev": {
+      "id": "doc_List.rev",
+      "name": "List.rev",
+      "summary": "enumerated (library, 16 ops)",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 0, tchild0, lget 1, tmkfork, lset 1, lget 0, tchild1, lset 0, br 1] else []], lget 1]",
+      "arity": 1,
+      "isTree": true,
+      "ops": 16
+    },
+    "Nat.le": {
+      "id": "doc_Nat.le",
+      "name": "Nat.le",
+      "summary": "Nat.le: simultaneous predecessor loop on both Nats; returns TLeaf (true) if a hits zero first or together with b, else stem(leaf) (false). O(min(a,b)).",
+      "example": "[loop [lget 0, ttag, const 0, eq, if [tleaf, ret] else [], lget 1, ttag, const 0, eq, if [tleaf, tmkstem, ret] else [], lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 0], tleaf]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 24
+    },
+    "Nat.add": {
+      "id": "doc_Nat.add",
+      "name": "Nat.add",
+      "summary": "enumerated (library, 15 ops)",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 0, tchild1, lset 0, tleaf, lget 1, tmkfork, lset 1, br 1] else []], lget 1]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 15
+    },
+    "Nat.saturating_sub": {
+      "id": "doc_Nat.saturating_sub",
+      "name": "Nat.saturating_sub",
+      "summary": "enumerated (library, 14 ops)",
+      "example": "[loop [lget 1, ttag, const 2, eq, if [lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 1] else []], lget 0]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 14
+    },
+    "Nat.mul": {
+      "id": "doc_Nat.mul",
+      "name": "Nat.mul",
+      "summary": "Nat.mul: nested loop — for each succ of a, walk a copy of b and prepend one succ to an accumulator per step; O(a*b) with no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 0, tchild1, lset 0, lget 1, lset 3, loop [lget 3, ttag, const 2, eq, if [lget 3, tchild1, lset 3, tleaf, lget 2, tmkfork, lset 2, br 1] else []], br 1] else []], lget 2]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 27
+    },
+    "List.len": {
+      "id": "doc_List.len",
+      "name": "List.len",
+      "summary": "enumerated (library, 15 ops)",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 0, tchild1, lset 0, tleaf, lget 1, tmkfork, lset 1, br 1] else []], lget 1]",
+      "arity": 1,
+      "isTree": true,
+      "ops": 15
+    },
+    "List.last": {
+      "id": "doc_List.last",
+      "name": "List.last",
+      "summary": "List.last: iteratively walk to the final cons cell, then build the Option tag string (\"None\" or \"Some\") with shared incremental Nat construction and return fork(tag, value); O(len) plus 111 constant succ steps, no recursion.",
+      "example": "[lget 0, ttag, const 0, eq, if [const 78, lset 2, const 9, lset 3] else [loop [lget 0, tchild1, ttag, const 0, eq, if [] else [lget 0, tchild1, lset 0, br 1]], lget 0, tchild0, lset 6, const 83, lset 2, const 8, lset 3], lget 2, lset 4, loop [tleaf, lget 1, tmkfork, lset 1, lget 4, const 1, sub, ltee 4, br_if 0], lget 1, lset 5, const 101, lget 2, sub, lset 4, loop [tleaf, lget 1, tmkfork, lset 1, lget 4, const 1, sub, ltee 4, br_if 0], lget 1, lset 7, lget 3, lset 4, loop [tleaf, lget 1, tmkfork, lset 1, lget 4, const 1, sub, ltee 4, br_if 0], lget 1, lset 8, const 10, lget 3, sub, lset 4, loop [tleaf, lget 1, tmkfork, lset 1, lget 4, const 1, sub, ltee 4, br_if 0], lget 5, lget 1, lget 8, lget 7, tleaf, tmkfork, tmkfork, tmkfork, tmkfork, lget 6, tmkfork]",
+      "arity": 1,
+      "isTree": true,
+      "ops": 96
+    },
+    "List.take": {
+      "id": "doc_List.take",
+      "name": "List.take",
+      "summary": "List.take: walk xs and n together pushing heads onto a reversed accumulator, then reverse it; O(min(n, len)), no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, lget 1, ttag, const 2, eq, and, if [lget 0, tchild0, lget 2, tmkfork, lset 2, lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 1] else []], loop [lget 2, ttag, const 2, eq, if [lget 2, tchild0, lget 3, tmkfork, lset 3, lget 2, tchild1, lset 2, br 1] else []], lget 3]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 39
+    },
+    "List.append": {
+      "id": "doc_List.append",
+      "name": "List.append",
+      "summary": "List.append: reverse xs into an accumulator, then pop the accumulator consing each element onto ys; O(len xs), no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 0, tchild0, lget 2, tmkfork, lset 2, lget 0, tchild1, lset 0, br 1] else []], loop [lget 2, ttag, const 2, eq, if [lget 2, tchild0, lget 1, tmkfork, lset 1, lget 2, tchild1, lset 2, br 1] else []], lget 1]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 31
+    },
+    "Option.unwrap_or": {
+      "id": "doc_Option.unwrap_or",
+      "name": "Option.unwrap_or",
+      "summary": "Option.unwrap_or: build the \"Some\" tag string with one shared 111-step Nat chain, TEq it against opt's first child, and return opt's second child on match or the default otherwise; constant time, no recursion.",
+      "example": "[const 83, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 2, lset 4, const 18, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 2, lset 5, const 8, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 2, lset 6, const 2, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 0, tchild0, lget 4, lget 2, lget 6, lget 5, tleaf, tmkfork, tmkfork, tmkfork, tmkfork, teq, if [lget 0, tchild1] else [lget 1]]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 70
+    },
+    "Nat.min": {
+      "id": "doc_Nat.min",
+      "name": "Nat.min",
+      "summary": "Nat.min: walk copies of a and b down together with predecessor steps; return the original a if its copy hits zero first or together, otherwise the original b. O(min(a,b)), no allocation.",
+      "example": "[lget 0, lset 2, lget 1, lset 3, loop [lget 2, ttag, const 0, eq, if [lget 0, ret] else [], lget 3, ttag, const 0, eq, if [lget 1, ret] else [], lget 2, tchild1, lset 2, lget 3, tchild1, lset 3, br 0], tleaf]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 27
+    },
+    "List.skip": {
+      "id": "doc_List.skip",
+      "name": "List.skip",
+      "summary": "enumerated (library, 14 ops)",
+      "example": "[loop [lget 1, ttag, const 2, eq, if [lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 1] else []], lget 0]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 14
+    },
+    "List.find": {
+      "id": "doc_List.find",
+      "name": "List.find",
+      "summary": "List.find: iteratively walk xs applying pred to each head via TApply; on first true return Some(head), on nil return None, building the Option tag string with a shared 111-step Nat chain; O(len) pred calls, no recursion.",
+      "example": "[block [loop [lget 0, ttag, const 0, eq, if [const 78, lset 3, const 9, lset 4, br 2] else [], lget 1, lget 0, tchild0, tapply, ttag, const 0, eq, if [lget 0, tchild0, lset 7, const 83, lset 3, const 8, lset 4, br 2] else [], lget 0, tchild1, lset 0, br 0]], lget 3, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 6, const 101, lget 3, sub, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 8, lget 4, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 9, const 10, lget 4, sub, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 6, lget 2, lget 9, lget 8, tleaf, tmkfork, tmkfork, tmkfork, tmkfork, lget 7, tmkfork]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 101
+    },
+    "List.fold": {
+      "id": "doc_List.fold",
+      "name": "List.fold",
+      "summary": "List.fold: iterative left fold — loop over cons cells, updating acc = f(acc)(head) via two TApply ops; O(len) closure applications, no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 2, lget 1, tapply, lget 0, tchild0, tapply, lset 1, lget 0, tchild1, lset 0, br 1] else []], lget 1]",
+      "arity": 3,
+      "isTree": true,
+      "ops": 18
+    },
+    "List.any": {
+      "id": "doc_List.any",
+      "name": "List.any",
+      "summary": "List.any: walk the list applying pred to each head; return true (leaf) on the first hit, else false (stem leaf) at the end; O(len), short-circuiting, no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 1, lget 0, tchild0, tapply, ttag, const 0, eq, if [tleaf, ret] else [], lget 0, tchild1, lset 0, br 1] else []], tleaf, tmkstem]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 22
+    },
+    "Result.map": {
+      "id": "doc_Result.map",
+      "name": "Result.map",
+      "summary": "Result.map: build the \"Ok\" tag string with one shared 107-step Nat chain, TEq it against res's first child, and return fork(tag, f(payload)) on match or res unchanged otherwise; constant time plus one TApply.",
+      "example": "[const 79, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 2, lset 4, const 28, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 0, tchild0, lget 4, lget 2, tleaf, tmkfork, tmkfork, teq, if [lget 0, tchild0, lget 1, lget 0, tchild1, tapply, tmkfork] else [lget 0]]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 43
+    },
+    "List.filter": {
+      "id": "doc_List.filter",
+      "name": "List.filter",
+      "summary": "List.filter: single pass over xs applying pred via TApply, pushing kept heads onto a reversed accumulator, then reversing it; O(len) with no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 1, lget 0, tchild0, tapply, ttag, const 0, eq, if [lget 0, tchild0, lget 2, tmkfork, lset 2] else [], lget 0, tchild1, lset 0, br 1] else []], loop [lget 2, ttag, const 2, eq, if [lget 2, tchild0, lget 3, tmkfork, lset 3, lget 2, tchild1, lset 2, br 1] else []], lget 3]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 39
+    },
+    "Option.map": {
+      "id": "doc_Option.map",
+      "name": "Option.map",
+      "summary": "Option.map: discriminate None/Some by 78 predecessors on the tag's first character; return opt unchanged for None, else fork(the original \"Some\" tag, f(v)) reusing the tag; constant time plus one TApply.",
+      "example": "[lget 0, tchild0, tchild0, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, tchild1, ttag, const 0, eq, if [lget 0] else [lget 0, tchild0, lget 1, lget 0, tchild1, tapply, tmkfork]]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 93
+    },
+    "List.map": {
+      "id": "doc_List.map",
+      "name": "List.map",
+      "summary": "List.map: walk xs applying f to each head via TApply onto a reversed accumulator, then reverse it; O(len) plus the cost of the f calls, no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 1, lget 0, tchild0, tapply, lget 2, tmkfork, lset 2, lget 0, tchild1, lset 0, br 1] else []], loop [lget 2, ttag, const 2, eq, if [lget 2, tchild0, lget 3, tmkfork, lset 3, lget 2, tchild1, lset 2, br 1] else []], lget 3]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 33
+    },
+    "List.all": {
+      "id": "doc_List.all",
+      "name": "List.all",
+      "summary": "List.all: iterate over the list applying pred to each head via TApply; return stem(leaf) (false) on the first non-true result, else leaf (true) at the end; O(len) with short-circuit, no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, if [lget 1, lget 0, tchild0, tapply, ttag, const 0, eq, if [] else [tleaf, tmkstem, ret], lget 0, tchild1, lset 0, br 1] else []], tleaf]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 22
+    },
+    "List.get": {
+      "id": "doc_List.get",
+      "name": "List.get",
+      "summary": "List.get: walk xs and i together until xs is nil (None) or i is zero (Some head), then build the Option tag string with one shared 111-step Nat chain; O(min(i, len)) plus constant, no recursion.",
+      "example": "[block [loop [lget 0, ttag, const 0, eq, if [const 78, lset 3, const 9, lset 4, br 2] else [], lget 1, ttag, const 0, eq, if [lget 0, tchild0, lset 7, const 83, lset 3, const 8, lset 4, br 2] else [], lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 0]], lget 3, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 6, const 101, lget 3, sub, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 8, lget 4, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 2, lset 9, const 10, lget 4, sub, lset 5, loop [tleaf, lget 2, tmkfork, lset 2, lget 5, const 1, sub, ltee 5, br_if 0], lget 6, lget 2, lget 9, lget 8, tleaf, tmkfork, tmkfork, tmkfork, tmkfork, lget 7, tmkfork]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 101
+    },
+    "Nat.max": {
+      "id": "doc_Nat.max",
+      "name": "Nat.max",
+      "summary": "Nat.max: walk copies of both Nats down in lockstep; return original b if a's copy hits zero first (a <= b), else original a. O(min(a,b)), no allocation.",
+      "example": "[lget 0, lset 2, lget 1, lset 3, loop [lget 2, ttag, const 0, eq, if [lget 1, ret] else [], lget 3, ttag, const 0, eq, if [lget 0, ret] else [], lget 2, tchild1, lset 2, lget 3, tchild1, lset 3, br 0], tleaf]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 27
+    },
+    "Nat.lt": {
+      "id": "doc_Nat.lt",
+      "name": "Nat.lt",
+      "summary": "Nat.lt: simultaneous predecessor loop on both Nats; returns stem(leaf) (false) if b hits zero first or together with a, else TLeaf (true). O(min(a,b)), no recursion.",
+      "example": "[loop [lget 1, ttag, const 0, eq, if [tleaf, tmkstem, ret] else [], lget 0, ttag, const 0, eq, if [tleaf, ret] else [], lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 0], tleaf]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 24
+    },
+    "Result.is_ok": {
+      "id": "doc_Result.is_ok",
+      "name": "Result.is_ok",
+      "summary": "Result.is_ok: reject at once if the tag list is longer than 2 elements (all Err values), otherwise build \"Ok\" with a straight-line shared Nat chain (79 then +28 succs) and TEq it against the tag; constant time, no loops.",
+      "example": "[lget 0, tchild0, ltee 1, tchild1, tchild1, ttag, const 0, eq, if [tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tleaf, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, ltee 2, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, tmkfork, lset 3, lget 1, lget 2, lget 3, tleaf, tmkfork, tmkfork, teq, if [tleaf] else [tleaf, tmkstem]] else [tleaf, tmkstem]]",
+      "arity": 1,
+      "isTree": true,
+      "ops": 239
+    },
+    "List.is_empty": {
+      "id": "doc_List.is_empty",
+      "name": "List.is_empty",
+      "summary": "List.is_empty: constant-time tag test on the list — returns TLeaf (true) for nil, stem(leaf) (false) for a cons cell.",
+      "example": "[lget 0, ttag, const 0, eq, if [tleaf] else [tleaf, tmkstem]]",
+      "arity": 1,
+      "isTree": true,
+      "ops": 8
+    },
+    "Nat.dist": {
+      "id": "doc_Nat.dist",
+      "name": "Nat.dist",
+      "summary": "Nat.dist: simultaneous predecessor loop on both Nats until one hits zero, then return the other's remainder (|a-b|); O(min(a,b)), no recursion.",
+      "example": "[loop [lget 0, ttag, const 2, eq, lget 1, ttag, const 2, eq, and, if [lget 0, tchild1, lset 0, lget 1, tchild1, lset 1, br 1] else []], lget 0, ttag, const 2, eq, if [lget 0] else [lget 1]]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 25
+    },
+    "Result.unwrap_or": {
+      "id": "doc_Result.unwrap_or",
+      "name": "Result.unwrap_or",
+      "summary": "Result.unwrap_or: build the \"Ok\" tag string with one shared 107-step Nat chain, TEq it against res's first child, and return res's second child on match or the default otherwise; constant time, no recursion.",
+      "example": "[const 79, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 2, lset 4, const 28, lset 3, loop [tleaf, lget 2, tmkfork, lset 2, lget 3, const 1, sub, ltee 3, br_if 0], lget 0, tchild0, lget 4, lget 2, tleaf, tmkfork, tmkfork, teq, if [lget 0, tchild1] else [lget 1]]",
+      "arity": 2,
+      "isTree": true,
+      "ops": 38
+    }
+  }
+}

@@ -38,6 +38,7 @@ build artifact exists, so `npm test` never needs a toolchain.
 | **naive** | TS in-process | honesty backend (flushes canonical-handle assumptions) | structural, no hash-cons identity (`canonicalHandles=false`) | `src/eval/naive.ts` | differential vs eager |
 | **rust-eager** | Rust→wasm in-process | the portable **fast checker backend** and fallback when the native addon is absent | **strategy 1**: hash-consed reducer | `evaluators/rust-eager/` ↔ `src/eval/rust-eager.ts` | differential vs disp-eager |
 | **rust-eager-native** | Rust→N-API in-process | the default **fast checker backend** when built; host-memory alternative to wasm32 | the same hash-consed reducer as rust-eager | `evaluators/rust-eager/` ↔ `src/eval/rust-eager-native.ts` | the rust-eager conformance suite |
+| **wasm-eval** | Rust→N-API in-process | an optional backend for the optimization flywheel (not a default): answers `wasm_exec` natively and measures Wasm programs | the rust-eager reducer plus a graded Wasm-0/1 interpreter, a Cranelift JIT, a `.wasm` emitter, and an `egg` e-graph optimizer | `evaluators/wasm-eval/` ↔ `src/eval/wasm-eval.ts` | its own cargo suite + `test/eval-wasm-eval.test.ts` (vs eager, pure `lib/wasm/eval.disp`, the JIT and V8) |
 | **rust-ic-net** | Rust→wasm in-process (+ native parallel) | the **optimizer substrate** — *not* a checker | **strategy 2**: materialized interaction net | `evaluators/rust-ic-net/` ↔ `src/eval/ic-net.ts` | differential vs rust-eager (= a race detector under threads) |
 | **lambada peers** (~11) | out-of-process **batch tier** | benchmark contestants + an *external* differential oracle | various lazy/memoizing λ-reducers | `evaluators/lambada/` ↔ `src/eval/lambada.ts` | ternary-ABI differential |
 
@@ -101,9 +102,9 @@ rust-ic-net is the literal materialization.
   foreign project can ship several evaluators (lambada's `lambada-lazy`, `lambada-memo`, …).
 - **On disk:** `src/eval/` is the TS engine layer — `types.ts` (the ABI), `registry.ts`, and
   one thin wrapper per backend (`eager.ts` / `naive.ts` / `rust-eager.ts` /
-  `rust-eager-native.ts` / `ic-net.ts` / `lambada.ts`). `evaluators/` holds one
+  `rust-eager-native.ts` / `wasm-eval.ts` / `ic-net.ts` / `lambada.ts`). `evaluators/` holds one
   self-contained folder per *foreign project*
-  (`lambada/`, `rust-eager/`, `rust-ic-net/`) — each just a `build.sh` + gitignored
+  (`lambada/`, `rust-eager/`, `rust-ic-net/`, `wasm-eval/`) — each just a `build.sh` + gitignored
   `artifacts/` (+ a `vendor/` only for multi-file upstreams), **excluded from the TS build**.
   Beside them, not registered as backends: `rust-ic-strands/` (the net on a lattice where
   wires are physical: a CPU simulator, GPU kernels, a browser player and a chip design) and

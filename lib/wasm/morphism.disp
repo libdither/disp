@@ -1,0 +1,192 @@
+// Concrete Wasm-0 programs, round trips between Nat and U64 through the interpreter, and
+// lint-allow-file(no-tree-type)
+// kernel-checked theorems that the straight-line programs compute their arithmetic primitive.
+//
+// What is proved, and what is only tested: the kernel cannot evaluate U64.add on unknown words
+// (it branches on every bit and runs out of depth), so the theorems are stated for ANY primitive
+// f put in place of the program's own (`with_prim`): run on any args a, b and any fuel >= the op
+// count, the program answers exactly f(a, b), with its exact op count and no memory traffic.
+// `Wasm.exec_raw` is `Wasm.exec_with(Wasm.binops, …)`, and Wasm.binops answers "Add" with U64.add,
+// so taking f := U64.add gives "Wasm.add_u64 agrees with U64.add" (wasm.test.disp pins that
+// lookup). The Nat round trip of Wasm.add_checked against Nat.add is tested, not proved.
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+open use raw "u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+
+let k := {n} => WInstr.Const(U64.of_nat(n))
+
+impl Wasm {
+	// ---- Straight-line programs
+	add_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add])
+	/// a + b, trapping on unsigned overflow (the sum wrapped iff it is below a)
+	add_checked : Tree := WFunc.new(2, 1, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add, WInstr.LTee(2), WInstr.LGet(0), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(2)])
+	dbl_u64 : Tree := WFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.LGet(0), WInstr.Add])
+	/// a - b, or 0 when b > a
+	sat_sub_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([k(0)], [WInstr.LGet(0), WInstr.LGet(1), WInstr.Sub])])
+	mul_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Mul])
+	min_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.LGet(0)], [WInstr.LGet(1)])])
+	max_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.LGet(1)], [WInstr.LGet(0)])])
+
+	// ---- Loops (locals after the argument n: the running values; Br 1 out of the Loop leaves the Block)
+	/// 0 + 1 + ... + n, one iteration per term: 13n + 7 ops
+	sum_to_n : Tree := WFunc.new(1, 1, 0, [
+		WInstr.Block([WInstr.Loop([
+			WInstr.LGet(0), k(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.LGet(1), WInstr.LGet(0), WInstr.Add, WInstr.LSet(1),
+			WInstr.LGet(0), k(1), WInstr.Sub, WInstr.LSet(0),
+			WInstr.Br(0)
+		])]),
+		WInstr.LGet(1)
+	])
+	/// n * (n + 1) / 2 in 7 ops (equal to Wasm.sum_to_n while n * (n + 1) < 2^64)
+	sum_to_n_closed : Tree := WFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.LGet(0), k(1), WInstr.Add, WInstr.Mul, k(2), WInstr.DivU])
+	/// fib(n) with fib(0) = 0, fib(1) = 1: locals a, b step to b, a + b n times
+	fib_iter : Tree := WFunc.new(1, 2, 0, [
+		k(1), WInstr.LSet(2),
+		WInstr.Block([WInstr.Loop([
+			WInstr.LGet(0), k(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.LGet(1), WInstr.LGet(2), WInstr.Add,
+			WInstr.LGet(2), WInstr.LSet(1),
+			WInstr.LSet(2),
+			WInstr.LGet(0), k(1), WInstr.Sub, WInstr.LSet(0),
+			WInstr.Br(0)
+		])]),
+		WInstr.LGet(1)
+	])
+}
+
+// ---- Tree programs (WTFunc): a Loop runs while a condition holds, Br 1 from its If restarting it
+/// pushes 1 when local i holds a fork
+let is_fork_at := {i} => [WInstr.LGet(i), WInstr.TTag, k(2), WInstr.Eq]
+let while_do := {guard_c, body} => WInstr.Loop(append(guard_c, [WInstr.If(append(body, [WInstr.Br(1)]), [])]))
+/// local i := TChild1(local i), the tail of a list or the predecessor of a Nat
+let step_tail := {i} => [WInstr.LGet(i), WInstr.TChild1, WInstr.LSet(i)]
+/// local i := succ(local i)
+let step_succ := {i} => [WInstr.TLeaf, WInstr.LGet(i), WInstr.TMkFork, WInstr.LSet(i)]
+
+/// does `sig` head any fork in v? Depth first through stems and both children of a fork
+rec has_tag_spec : {sig : Tree, v : Tree} -> Bool :=>
+	if (is_leaf(v)) { false }
+	else if (is_stem(v)) { has_tag_spec(sig, stem_child(v)) }
+	else if (v.fst == sig) { true }
+	else if (has_tag_spec(sig, v.fst)) { true }
+	else { has_tag_spec(sig, v.snd) }
+
+impl WTFunc {
+	/// Nat.add: move a's succs onto b one at a time, 13a + 7 ops
+	nat_add : Tree := WTFunc.new(2, 0, 0, [while_do(is_fork_at(0), append(step_tail(0), step_succ(1))), WInstr.LGet(1)])
+	/// Nat.dbl: two succs on the accumulator per succ of n
+	nat_dbl : Tree := WTFunc.new(1, 1, 0, [while_do(is_fork_at(0), concat([step_tail(0), step_succ(1), step_succ(1)])), WInstr.LGet(1)])
+	/// Nat.saturating_sub: peel both while both are succs, then a is the answer
+	nat_sat_sub : Tree := WTFunc.new(2, 0, 0, [while_do(concat([is_fork_at(0), is_fork_at(1), [WInstr.And]]), append(step_tail(0), step_tail(1))), WInstr.LGet(0)])
+	/// List.len: one succ per cons
+	list_len : Tree := WTFunc.new(1, 1, 0, [while_do(is_fork_at(0), append(step_tail(0), step_succ(1))), WInstr.LGet(1)])
+	/// List.rev: cons each head onto the accumulator, O(n) with no memory
+	list_rev : Tree := WTFunc.new(1, 1, 0, [while_do(is_fork_at(0), [WInstr.LGet(0), WInstr.TChild0, WInstr.LGet(1), WInstr.TMkFork, WInstr.LSet(1), WInstr.LGet(0), WInstr.TChild1, WInstr.LSet(0)]), WInstr.LGet(1)])
+	/// has_tag_spec(sig, v) with sig as argument 0: depth first, the right children waiting in
+	/// memory (local 2 counts them); "OOB" past 128 of them.
+	has_tok : Tree := WTFunc.new(2, 1, 128, [
+		k(0), WInstr.LSet(2),
+		WInstr.Loop([
+			WInstr.LGet(1), WInstr.TTag, k(2), WInstr.Eq,
+			WInstr.If([
+				WInstr.LGet(1), WInstr.TChild0, WInstr.LGet(0), WInstr.TEq, WInstr.If([WInstr.TLeaf, WInstr.Ret], []),
+				WInstr.LGet(2), WInstr.LGet(1), WInstr.TChild1, WInstr.Store(0),
+				WInstr.LGet(2), k(1), WInstr.Add, WInstr.LSet(2),
+				WInstr.LGet(1), WInstr.TChild0, WInstr.LSet(1),
+				WInstr.Br(1)
+			], [
+				WInstr.LGet(1), WInstr.TTag,
+				WInstr.If([WInstr.LGet(1), WInstr.TChild0, WInstr.LSet(1), WInstr.Br(2)], [
+					WInstr.LGet(2), k(0), WInstr.Eq, WInstr.If([WInstr.TLeaf, WInstr.TMkStem, WInstr.Ret], []),
+					WInstr.LGet(2), k(1), WInstr.Sub, WInstr.LTee(2), WInstr.Load(0), WInstr.LSet(1),
+					WInstr.Br(2)
+				])
+			])
+		])
+	])
+}
+
+impl Wasm {
+	// ---- Memory locality: the same 16 loads, adjacent or 8 words (one cache line) apart
+	/// sum `count` words at 0, stride, 2 * stride, ... of a `mem_words` memory
+	sum_mem : Tree := {stride, count, mem_words} => WFunc.new(0, 3, mem_words, [
+		WInstr.Block([WInstr.Loop([
+			WInstr.LGet(1), k(count), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.LGet(2), WInstr.LGet(0), WInstr.Load(0), WInstr.Add, WInstr.LSet(2),
+			WInstr.LGet(0), k(stride), WInstr.Add, WInstr.LSet(0),
+			WInstr.LGet(1), k(1), WInstr.Add, WInstr.LSet(1),
+			WInstr.Br(0)
+		])]),
+		WInstr.LGet(2)
+	])
+	/// words 0..15: two cache lines, 2 misses
+	sum_mem_seq : Tree := Wasm.sum_mem(1, 16, 16)
+	/// words 0, 8, ..., 120 of 128: sixteen lines in sixteen slots, 16 misses
+	sum_mem_strided : Tree := Wasm.sum_mem(8, 16, 128)
+}
+
+/// a memory image holding xs at 0, stride, 2 * stride, ... and zeros between
+let rec spread_words_go := {stride, xs} =>
+	if (xs.is_nil) { [] } else { cons(xs.head, append(fit_words(nat_pred(stride), []), spread_words_go(stride, xs.tail))) }
+spread_words : Tree := spread_words_go
+
+// ---- Round trips
+/// run a 2-argument program on Nats: encode, run, decode "Done"; anything else (an argument
+/// >= 2^64, a trap, running out of fuel) answers fallback(a, b)
+run_wasm_nat2 : Tree := {prog, fallback, fuel, a, b} => {
+	let ea := U64.try_from_nat(a)
+	let eb := U64.try_from_nat(b)
+	if (ea.fst == "Some" && eb.fst == "Some") {
+		let (st, res, _) := Wasm.exec_raw(prog, pair(pair([ea.snd, eb.snd], []), fuel))
+		if (st == "Done") { U64.to_nat(res) } else { fallback(a, b) }
+	}
+	else { fallback(a, b) }
+}
+/// Some(result) when the program finishes, else None
+run_wasm_u64_2 : Tree := {prog, fuel, a, b} => {
+	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
+	if (st == "Done") { Some(res) } else { None }
+}
+run_wasm_u64_1 : Tree := {prog, fuel, a} => {
+	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
+	if (st == "Done") { Some(res) } else { None }
+}
+/// run a WTFunc on trees: its answer when "Done", else fallback's (out of fuel, out of memory)
+run_wt_1 : Tree := {prog, fallback, fuel, a} => {
+	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
+	if (st == "Done") { res } else { fallback(a) }
+}
+run_wt_2 : Tree := {prog, fallback, fuel, a, b} => {
+	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
+	if (st == "Done") { res } else { fallback(a, b) }
+}
+
+// ---- Checked theorems, for every primitive f and every fuel 3 + extra
+/// the interpreter with tag's primitive replaced by f (the first match wins)
+with_prim : {tag : Tree, f : Tree} -> Tree :=> cons(pair(tag, f), Wasm.binops)
+let fuel3 := {extra} => succ(succ(succ(extra)))
+let done3 := {v} => pair("Done", pair(v, pair([], pair(3, 0))))
+let more_theorems := [
+	pair("Wasm.mul_u64 computes Mul", pair(
+		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Nat} ->
+			Eq(Wasm.exec_with(with_prim("Mul", f), Wasm.mul_u64, pair(pair([a, b], []), fuel3(extra))), done3(f(a, b))),
+		{_f, _a, _b, _extra} => t)),
+	pair("Wasm.dbl_u64 computes Add(a, a)", pair(
+		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {extra : Nat} ->
+			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.dbl_u64, pair(pair([a], []), fuel3(extra))), done3(f(a, a))),
+		{_f, _a, _extra} => t))
+]
+
+impl Wasm {
+	/// checked on load
+	morphism_checked : Bool := accepts(
+		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Nat} ->
+			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.add_u64, pair(pair([a, b], []), fuel3(extra))), done3(f(a, b))),
+		{_f, _a, _b, _extra} => t)
+	/// the same theorem for Wasm.mul_u64 and Wasm.dbl_u64, checked only when applied: true, or the
+	/// failures by name
+	morphism_more : Tree := {go} => check_all(CHECK_DEPTH, CHECK_FUEL, pair(go, more_theorems).snd)
+}

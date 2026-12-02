@@ -41,14 +41,16 @@ describe("std traits, Type.method dispatch, and verified overlays", () => {
   afterAll(() => { session.dispose?.() })
 
   it("lexical type-head dot dispatch resolves typed receivers and rejects untyped ambiguity loudly", () => {
-    // Typed receivers resolve cleanly even with Option.map, Result.map, and List.map all in scope
+    // Typed receivers resolve cleanly even with Option.map, Result.map, Either.map, and List.map all in scope
     expect(() => run(`
 open use "std.disp"
 f_opt := {x : Option(Nat)} => x.map(succ).unwrap_or(0)
 f_res := {x : Result(Nat, Tree)} => x.map(succ).unwrap_or(0)
+f_eith := {x : Either(Tree, Nat)} => x.map(succ).fold({_} => 0, {n} => n)
 f_lst := {x : List(Nat)} => x.map(succ).len
 test f_opt(Some(3)) = 4
 test f_res(Ok(3)) = 4
+test f_eith(Right(3)) = 4
 test f_lst([1, 2, 3]) = 3
 `)).not.toThrow()
 
@@ -118,6 +120,12 @@ Nat.add := { new := {a, _b} => a; proof := {a, _b} => if (is_zero(a)) { t } else
     expect(() => run(`
 open use "std.disp"
 List.map := { new := {_xs, _f} => []; proof := {xs, _f} => if (xs.is_nil) { t } else { t } }
+`)).toThrow(/rejected by its guard/)
+
+    // `Monad.derive2` attaches guards via `guard_meta` to `Either.map` and `Result.map` too
+    expect(() => run(`
+open use "std.disp"
+Either.map := { new := {_e, _f} => Left("bad"); proof := {e, _f} => match e { Either.Left(_) => t; Either.Right(_) => t } }
 `)).toThrow(/rejected by its guard/)
   }, 180000)
 

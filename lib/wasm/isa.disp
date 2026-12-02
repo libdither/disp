@@ -1,0 +1,83 @@
+// Wasm-0/1 instructions and functions as trees. Every instruction is pair(tag, payload), the
+// lint-allow-file(no-tree-type)
+// tag a string. Payloads: Const a U64; LGet/LSet/LTee a local index (Nat); Load/Store a word
+// offset (Nat); Block/Loop a body (List(WInstr)); If pair(then_body, else_body); Br/BrIf a label
+// depth (Nat); everything else t. The T* ops work on disp trees held in the same stack and
+// memory (TLeaf, TTag, TChild0, TChild1, TMkStem, TMkFork, TEq, TApply). lib/wasm/eval.disp gives
+// them meaning.
+// Raw module: open it with `open use raw "isa.disp"`.
+raw {
+	open use raw "../prelude.disp"
+
+	impl WInstr {
+		Const :: {v : U64} -> WInstr :=> pair("Const", v)
+		LGet :: {i : Nat} -> WInstr :=> pair("LGet", i)
+		LSet :: {i : Nat} -> WInstr :=> pair("LSet", i)
+		LTee :: {i : Nat} -> WInstr :=> pair("LTee", i)
+		Drop :: WInstr := pair("Drop", t)
+
+		Add :: WInstr := pair("Add", t)
+		Sub :: WInstr := pair("Sub", t)
+		Mul :: WInstr := pair("Mul", t)
+		DivU :: WInstr := pair("DivU", t)
+		RemU :: WInstr := pair("RemU", t)
+		And :: WInstr := pair("And", t)
+		Or :: WInstr := pair("Or", t)
+		Xor :: WInstr := pair("Xor", t)
+		Shl :: WInstr := pair("Shl", t)
+		ShrU :: WInstr := pair("ShrU", t)
+		Eq :: WInstr := pair("Eq", t)
+		LtU :: WInstr := pair("LtU", t)
+		LeU :: WInstr := pair("LeU", t)
+
+		Load :: {offset : Nat} -> WInstr :=> pair("Load", offset)
+		Store :: {offset : Nat} -> WInstr :=> pair("Store", offset)
+
+		Block :: {body : List(WInstr)} -> WInstr :=> pair("Block", body)
+		Loop :: {body : List(WInstr)} -> WInstr :=> pair("Loop", body)
+		If :: {then_body : List(WInstr), else_body : List(WInstr)} -> WInstr :=> pair("If", pair(then_body, else_body))
+		Br :: {depth : Nat} -> WInstr :=> pair("Br", depth)
+		BrIf :: {depth : Nat} -> WInstr :=> pair("BrIf", depth)
+
+		// ---- Tree ops (payload t): build, take apart and compare disp trees
+		TLeaf :: WInstr := pair("TLeaf", t)
+		TTag :: WInstr := pair("TTag", t)
+		TChild0 :: WInstr := pair("TChild0", t)
+		TChild1 :: WInstr := pair("TChild1", t)
+		TMkStem :: WInstr := pair("TMkStem", t)
+		TMkFork :: WInstr := pair("TMkFork", t)
+		TEq :: WInstr := pair("TEq", t)
+		TApply :: WInstr := pair("TApply", t)
+
+		Ret :: WInstr := pair("Ret", t)
+		Trap :: WInstr := pair("Trap", t)
+		/// direct call to function `idx` in the enclosing WModule / WTModule (or 0 for self-recursion)
+		Call :: {idx : Nat} -> WInstr :=> pair("Call", idx)
+	}
+
+	impl WFunc {
+		/// a function: `arity` arguments, then `num_locals` more zeroed locals, `mem_words` words of memory
+		new :: {arity : Nat, num_locals : Nat, mem_words : Nat, body : List(WInstr)} -> WFunc :=>
+			pair("WFunc", pair(pair(arity, num_locals), pair(mem_words, body)))
+		arity :: WFunc -> Nat := {f} => { let (_, s, _) := f; s.fst }
+		num_locals :: WFunc -> Nat := {f} => { let (_, s, _) := f; s.snd }
+		mem_words :: WFunc -> Nat := {f} => { let (_, _, m) := f; m.fst }
+		body :: WFunc -> List(WInstr) := {f} => { let (_, _, m) := f; m.snd }
+	}
+
+	impl WTFunc {
+		/// the same layout over trees: missing args, extra locals and memory start as the leaf t
+		new :: {arity : Nat, num_locals : Nat, mem_words : Nat, body : List(WInstr)} -> WFunc :=>
+			pair("WTFunc", pair(pair(arity, num_locals), pair(mem_words, body)))
+	}
+
+	impl WModule {
+		/// a multi-function word module: `fns` table (indexed 0..n-1) and `entry` function index
+		new :: {fns : List(WFunc), entry : Nat} -> WModule :=> pair("WModule", pair(fns, entry))
+	}
+
+	impl WTModule {
+		/// the same over trees (each function's locals and shared memory start as the leaf t)
+		new :: {fns : List(WFunc), entry : Nat} -> WModule :=> pair("WTModule", pair(fns, entry))
+	}
+}
