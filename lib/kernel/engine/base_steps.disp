@@ -253,24 +253,13 @@ raw {
 		}
 	}
 
-	/// `S` step hook for Cartesian cubical combinators (`s_cubical_step` installed in `Eval.cub_step` or embedded in `b`)
-	let s_cubical_step := {run_fn, self, fuel, next, b, x, stack, k} => {
-		let h0 := Eval.cub_step(self)
-		if (not(is_leaf(h0))) {
-			h0(pair(run_fn, pair(self, pair(fuel, pair(next, pair(b, pair(x, pair(stack, k))))))))
+	/// `S` step hook for dual-mode primitives (`mk_prim(rt_fn, chk_step, payload)`)
+	let s_prim_step := {run_fn, self, fuel, next, b, x, stack, k} => {
+		let (fns_v, payload_v) := unpack_v2(Val.right(b))
+		if (Val.is_fork(fns_v) && Val.is_conc(Val.right(fns_v))) {
+			Val.conc_val(Val.right(fns_v))(pair(run_fn, pair(self, pair(fuel, pair(next, pair(payload_v, pair(x, pair(stack, k))))))))
 		}
-		else {
-			let (h_pair, _rest) := unpack_v2(Val.right(b))
-			if (Val.is_fork(h_pair) && Val.is_conc(Val.right(h_pair))) {
-				let h := Val.conc_val(Val.right(h_pair))
-				let self1 := Eval.set_cub_step(self, h)
-				h(pair(run_fn, pair(self1, pair(fuel, pair(next, pair(b, pair(x, pair(stack, k))))))))
-			}
-			else if (not(Eval.is_check(self))) {
-				run_fn(self, fuel, next, Machine.run(Val.cubical_apply, x, cons(MFrame.S(b, x), stack)), k)
-			}
-			else { Why.unsure(Why.stuck("Cubical")) }
-		}
+		else { run_fn(self, fuel, next, Machine.run(Val.prim_apply, x, cons(MFrame.S(b, x), stack)), k) }
 	}
 
 	let base_s_r := {run_fn, self, fuel, next, f, x, stack, k} => {
@@ -291,7 +280,7 @@ raw {
 		else if (c == Val.conc(drive_type) && Val.k_shaped(b)) { s_type_step(run_fn, self, fuel, next, f, b, x, stack, k) }
 		else if (c == Val.as_apply && Val.k_shaped(b)) { s_as_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (c == Val.gfix_apply && Val.k_shaped(b)) { s_gfix_step(run_fn, self, fuel, next, f, b, stack, k) }
-		else if (c == Val.cubical_apply && Val.k_shaped(b)) { s_cubical_step(run_fn, self, fuel, next, b, x, stack, k) }
+		else if (c == Val.prim_apply && Val.k_shaped(b)) { s_prim_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k)
 		}

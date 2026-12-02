@@ -52,7 +52,7 @@ raw {
 			let meta := type_meta_v(rv)
 			let d_v := type_data_v(rv)
 			_  <- Chk.guard(is_fork(meta), {_} => Why.fault(Why.world_forbids(tag, "Dynamic")))
-			let (f_tag, f_cap, f_shape) := meta
+			let (f_tag, f_cap, f_shape, _f_facets) := meta
 			let rule := allow_fn(f_tag, f_cap, f_shape, d_v)
 			if (rule == "Leaf") { Chk.pure(v) }
 			else if (is_fork(rule) && rule.fst == "Reject") {

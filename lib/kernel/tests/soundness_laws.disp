@@ -367,11 +367,12 @@ guarded_no_promote : Eq(accepts({A : Type_0, x : Later(A)} -> Always(Later(A)), 
 guarded_no_empty_gfix : Eq(accepts(Later(Empty), gfix(Empty, {self} => self(t))), false) := t
 guarded_no_forged_gfix : Eq(accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pair(Empty, Any), {_} => t)))), false) := t
 
-// ================================================================ 13. Cartesian cubical (`Interval`, `S1`, `Glue`, `Kan`, `PathOver`) soundness laws
-// Lexically-scoped cubical step handler round-trip & independence
-eval_cub_step_default : Eq(Eval.cub_step(E_check_base), t) := t
-eval_cub_step_roundtrip : {h : Tree} -> Eq(Eval.cub_step(Eval.set_cub_step(E_check_base, h)), h) :=> t
-eval_cub_step_indep_tick : {h : Tree, n : Nat} -> Eq(Eval.tick(Eval.set_cub_step(Eval.set_tick(E_check_base, n), h)), n) :=> t
+// ================================================================ 13. Open facets, dual-mode primitives, & Cartesian cubical soundness laws
+// Open former facet lookup & dual-mode `prim_apply` runtime identity
+facet_s1_higher : Eq(has_facet_v(Val.conc(S1), "Higher"), true) := t
+facet_s1_kan : Eq(is_found(type_facet(S1, "Kan")), true) := t
+facet_nat_none : Eq(has_facet_v(Val.conc(Nat), "Higher"), false) := t
+prim_apply_rt_id : {x : Tree, v : Tree} -> Eq(prim_apply(x, pair(pair({_a, p} => p, t), v)), v) :=> t
 
 // `with_dim` sealing & K-skip preservation (universally quantified over handles)
 let dim_ev := {u} => with_dim(Val.unk(u), E_check_base)
