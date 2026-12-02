@@ -73,11 +73,12 @@ raw {
 		is_call : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "C" } else { false }
 		teq : {a : Tree} -> Tree :=> Val.sym(TEQ_TAG, a)
 		is_teq : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == TEQ_TAG } else { false }
-		/// Unified application-query markers: tag check, equality reaction, and lazy S-head force
+		/// Unified application-query markers: tag check, equality reaction, unbox query, and lazy S-head force
 		tag_ask : {tag : Tree} -> Tree :=> Val.sym("TagQ", tag)
 		is_tag_ask : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "TagQ" } else { false }
 		eq_ask : {other : Tree} -> Tree :=> Val.sym("EqQ", other)
 		is_eq_ask : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "EqQ" } else { false }
+		unbox_ask := Val.sym("UnboxQ", t)
 		lazy_arg : {b : Tree, x : Tree} -> Tree :=> Val.sym("LazyQ", pair(b, x))
 		is_lazy_arg : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "LazyQ" } else { false }
 
@@ -132,10 +133,10 @@ raw {
 
 	/// Value-representation algebra shared across concrete (`raw_val_ops`) and boxed symbolic (`boxed_val_ops`) evaluators
 	export Record.new("ValOps") {
-		conc : Tree, to_raw : Tree, is_conc : Tree,
-		is_leaf : Tree, is_stem : Tree, is_fork : Tree,
+		conc : Tree, to_raw : Tree, is_conc : Tree, // lint-allow(unused)
+		is_leaf : Tree, is_stem : Tree, is_fork : Tree, // lint-allow(unused)
 		stem : Tree, fork : Tree, fst : Tree,
-		snd : Tree, child : Tree
+		snd : Tree, child : Tree // lint-allow(unused)
 	}
 
 	boxed_val_ops : ValOps := ValOps.new{
@@ -180,6 +181,10 @@ raw {
 			else if (Val.sym_kind(v) == "C") { pair("C", Val.sym_val(v)) }
 			else { "T" }
 		} else { "N" }
+
+	mk_fresh : {label : Tree} -> Tree :=>
+		if (is_fork(label) && label.fst == "Call") { let (cf, cx) := label.snd; Val.call(cf, cx) }
+		else { Val.unk(label) }
 
 
 	/// Raw-tree occurrence check (used only to test whether a raw predicate contains `drive_type`)

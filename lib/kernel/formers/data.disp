@@ -27,7 +27,7 @@ raw {
 				let E := Eval.clear_rec(E_in)
 				if (Eval.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
 				else {
-					let ht := E.kit.head_tok(xs)
+					let ht := head_tok_of(xs)
 					if (is_fork(ht) && ht.fst == "C") {
 						let (hc_f, hc_x) := ht.snd
 						if (Val.is_fix_fn(hc_f)) {
@@ -38,7 +38,7 @@ raw {
 							else { "Stuck checking list call" }
 						}
 						else {
-							let ht1 := E.kit.head_tok(hc_f)
+							let ht1 := head_tok_of(hc_f)
 							if (is_fork(ht1) && ht1.fst == "C") {
 								let (hc1_f, hc1_x) := ht1.snd
 								if (Val.is_fix_fn(hc1_f)) {
@@ -73,11 +73,11 @@ raw {
 			{xs, backing, E} =>
 				if (backing == "None") { with_list_sym(elem_v, L_v, xs, E) }
 				else {
-					let c_v := E.kit.deep_res(E, backing.snd)
+					let c_v := Eval.deep_resolve(E, backing.snd)
 					if (Val.is_leaf(c_v)) { with_subst(xs, Val.leaf, E) }
 					else if (Val.is_fork(c_v)) {
-						let h1 := E.kit.fresh(pair("lh", xs))
-						let h2 := E.kit.fresh(pair("lt", xs))
+						let h1 := mk_fresh(pair("lh", xs))
+						let h2 := mk_fresh(pair("lt", xs))
 						let E1 := assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E))
 						if (is_pruned(E1)) { E1 } else { assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), E1) }
 					}
@@ -124,7 +124,7 @@ raw {
 		}
 	let rec adt_match_ctor := {cs_v, tag, payload} => {
 		E <- Chk.get_ev
-		if (Val.is_leaf(cs_v)) { Chk.fail(pair("Fault", pair("Unknown constructor", Val.to_raw(E.kit.deep_res(E, tag))))) }
+		if (Val.is_leaf(cs_v)) { Chk.fail(pair("Fault", pair("Unknown constructor", Val.to_raw(Eval.deep_resolve(E, tag))))) }
 		else {
 			let (c_tag, c_fields) := unpack_v2(Val.left(cs_v))
 			if (Eval.check_eq(E, tag, c_tag) == "True") { adt_check_fields(c_fields, payload) }
@@ -135,7 +135,7 @@ raw {
 		if (Val.is_leaf(tys_v)) { pair(Val.leaf, pair(next, E)) }
 		else {
 			let (T1, rest) := unpack_v2(tys_v)
-			let h := E.kit.fresh(pair("af", next))
+			let h := mk_fresh(pair("af", next))
 			let E1 := Eval.add_arg_ty(assume_of_v(T1)(h, "None", E), h, T1)
 			if (Val.is_leaf(rest)) { pair(h, pair(succ(next), E1)) }
 			else {
@@ -152,18 +152,18 @@ raw {
 			else { adt_find_ctor(rest, tag_v) }
 		}
 	let rec adt_refute_fields := {u_key, tys_v, p_v, E} => {
-		let rp := E.kit.deep_res(E, p_v)
+		let rp := Eval.deep_resolve(E, p_v)
 		if (Val.is_leaf(tys_v)) { if (Val.is_leaf(rp)) { found(pair(Val.leaf, E)) } else { nothing } }
 		else {
 			let (T1, rest) := unpack_v2(tys_v)
 			if (Val.is_leaf(rest)) {
-				let h := E.kit.fresh(pair("arf", u_key))
+				let h := mk_fresh(pair("arf", u_key))
 				let E1 := assume_of_v(T1)(h, pair("Some", rp), E)
 				if (is_pruned(E1)) { nothing } else { found(pair(h, E1)) }
 			}
 			else if (Val.is_fork(rp)) {
 				let (pf, ps) := unpack_v2(rp)
-				let h := E.kit.fresh(pair("arf", u_key))
+				let h := mk_fresh(pair("arf", u_key))
 				let E1 := assume_of_v(T1)(h, pair("Some", pf), E)
 				if (is_pruned(E1)) { nothing }
 				else {
@@ -208,12 +208,12 @@ raw {
 						else { prev(self, fuel, next, f, x, stack, k) }
 					}
 					else if (x == r && Val.is_triage(f)) {
-						let hd := self.kit.fresh(pair("rf", next))
-						let tl := self.kit.fresh(pair("rt", next))
+						let hd := mk_fresh(pair("rf", next))
+						let tl := mk_fresh(pair("rt", next))
 						let ht := Val.fork(hd, tl)
 						let E1 := Eval.add_arg_ty(assume_of_v(T1)(hd, "None", with_subst(r, ht, self)), hd, T1)
 						let E2 := record_sym(rest, tl, E1)
-						E2.kit.run(E2, fuel, succ(next), Machine.run(f, ht, stack), k)
+						Eval.exec(E2, fuel, succ(next), Machine.run(f, ht, stack), k)
 					}
 					else { prev(self, fuel, next, f, x, stack, k) }, E)
 			}
@@ -225,7 +225,7 @@ raw {
 	let record_asm := define_asm(
 		{fields_v, r, E} => record_sym(fields_v, r, E),
 		{fields_v, r, c_v, E} => {
-			let rf := adt_refute_fields(r, E.kit.deep_res(E, fields_v), c_v, E)
+			let rf := adt_refute_fields(r, Eval.deep_resolve(E, fields_v), c_v, E)
 			if (is_found(rf)) {
 				let (rf_v, rf_E) := rf.snd
 				with_subst(r, rf_v, rf_E)
@@ -318,7 +318,7 @@ raw {
 			else { Eval.pure(E, fuel, next, ctors_fn_v, self_v, cont) }
 		let well_formed := {cs_v} => {
 			E1 <- Chk.get_ev
-			let rcs := if (Val.is_conc(cs_v)) { cs_v } else { E1.kit.deep_res(E1, cs_v) }
+			let rcs := if (Val.is_conc(cs_v)) { cs_v } else { Eval.deep_resolve(E1, cs_v) }
 			_  <- Chk.guard(adt_positive(self_ty, rcs), pair("Fault", "ADT is not strictly positive"))
 			Chk.guard(adt_small(E1, rcs), pair("Fault", "ADT field type above level 0"))
 		}
@@ -362,8 +362,8 @@ raw {
 					with_tag(u, pair("ADT", ctors_fn_v), with_raw_when(u, adt_raw, with_split(u, split_adt, E)))
 				}
 				else {
-					let c_v := E.kit.deep_res(E, backing.snd)
-					let rcf := E.kit.deep_res(E, ctors_fn_v)
+					let c_v := Eval.deep_resolve(E, backing.snd)
+					let rcf := Eval.deep_resolve(E, ctors_fn_v)
 					if (Val.is_fork(c_v) && Val.is_conc(rcf)) {
 						let self_raw := mk_type_v(Val.conc_val(rcf), chk_fn, asm_fn)
 						let cs_res := try_call(Val.conc_val(rcf), self_raw, REFUTE_PRED_FUEL)
@@ -391,6 +391,5 @@ raw {
 	adt_chk_id := adt_chk
 	/// Formation check of `adt_t(ctors_fn)`: strictly positive, with level-0 fields
 	adt_formation_chk := {ctors_fn_v} => adt_dispatch(pair("wf", ctors_fn_v))
-	// lint-allow(no-tree-type)
-	adt_t : {ctors_fn : Tree} -> Type_0 :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
+	adt_t : {ctors_fn : Any} -> Type_0 :=> mk_type_v(ctors_fn, adt_chk, adt_asm)
 }

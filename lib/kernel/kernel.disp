@@ -4,7 +4,6 @@
 //   - `formers.disp`       : composable type formers & stratified cumulative universes (`universe_t`)
 //   - `resources.disp`     : `meta.ext`-based affine/linear/graded/sensitivity/effect/cost formers
 //   - `stream_refute.disp` : stream-backed refutation (`refute_stream`, `refute_verdict`, finite types)
-// lint-allow-file(no-tree-type)
 open use "prelude.disp"
 
 raw {
@@ -18,16 +17,16 @@ raw {
 	open use raw "stream_refute.disp"
 
 	// ================================================================ ENTRYPOINTS
-	// Meta-circular entrypoints invoke `check_of(T)` / `run_ev` on arbitrary `T : Tree`, so they stay `::`.
-	why_at :: {depth : Nat, fuel : Nat, T : Tree, v : Tree} -> Tree :=> {
+	// Meta-circular entrypoints invoke `check_of(T)` / `Eval.run` on arbitrary `T : Any`, so they stay `::`.
+	why_at :: {depth : Nat, fuel : Nat, T : Any, v : Any} -> Any :=> {
 		let E0 :=
 			if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { E_check_base }
 			else { Eval.set_depth(E_check_base, depth) }
 		let r := check_of(T)(E0, fuel, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (is_yes(r)) { YES } else { r }
 	}
-	why :: {T : Tree, v : Tree} -> Tree :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
-	accepts :: {T : Tree, v : Tree} -> Bool :=>
+	why :: {T : Any, v : Any} -> Any :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
+	accepts :: {T : Any, v : Any} -> Bool :=>
 		if (is_type_val(T)) { T(v) } else { why(T, v) == YES }
 
 	let rec check_entries := {depth, fuel, entries} =>
@@ -47,18 +46,18 @@ raw {
 
 	/// Verify module entries independently (sharing `(T, v)` apply-memo with `as` and callable `T(v)`):
 	/// returns `true` iff every entry checks, else list of `pair(name, reason)` failures.
-	check_all : {depth : Nat, fuel : Nat, entries : List(Tree)} -> Tree :=> {
+	check_all :: {depth : Nat, fuel : Nat, entries : List(Pair(Any, Pair(Any, Any)))} -> Any :=> {
 		let fails := check_entries(depth, fuel, entries)
 		if (fails.is_nil) { true } else { fails }
 	}
 
-	refute_at :: {T : Tree, v : Tree, n : Nat} -> Tree :=> {
+	refute_at :: {T : Any, v : Any, n : Nat} -> Any :=> {
 		let steps := n.dbl.dbl.dbl.dbl
 		let r := check_of(T)(E_refute_base(n), steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (is_fork(r) && r.fst == "Fault") { found(r.snd) } else { nothing }
 	}
 
-	refute_with :: {A : Tree, B : Tree, f : Tree, x : Tree, steps : Nat} -> Tree :=> {
+	refute_with :: {A : Any, B : Any, f : Any, x : Any, steps : Nat} -> Any :=> {
 		let E0 := E_refute_base(16)
 		let h := Val.unk("target")
 		let E1 := assume_of(A)(h, pair("Some", Val.conc(x)), E0)
@@ -69,12 +68,12 @@ raw {
 		}
 	}
 
-	rec search_from :: {T : Tree, m : Tree, n : Nat} -> Tree :=> {
+	rec search_from :: {T : Any, m : Any, n : Nat} -> Any :=> {
 		let r := refute_at(T, m, n)
 		if (is_found(r)) { r.snd } else { search_from(T, m, n.dbl) }
 	}
-	unoptimized : {T : Tree} -> Tree :=> {m} => search_from(T, m, 1)
+	unoptimized : {T : Any} -> Any :=> {m} => search_from(T, m, 1)
 
-	sound_refuter : {T : Tree} -> Tree :=> {O, n} =>
+	sound_refuter : {T : Any} -> Any :=> {O, n} =>
 		first_found(Trees.tried(n), {m} => if (O(m)) { let c := refute_at(T, m, n); if (is_found(c)) { found(pair(m, c.snd)) } else { nothing } } else { nothing })
 }
