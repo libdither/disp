@@ -1309,4 +1309,75 @@ test stem_check(t("Lit")) = 99
       expect(treeEqual(tc.lhs, tc.rhs)).toBe(true)
     }
   })
+
+  it("parses grouped binders, implicit [A] binders, infix <-> / <->[T], tuples & * / +, and comma match arms", () => {
+    // 1. Grouped binders in thin `->` arrows
+    expect(parseExpr("{A, B, C : Type, x, y : A} -> B")).toEqual(
+      binder(
+        [
+          { name: "A", type: v("Type") },
+          { name: "B", type: v("Type") },
+          { name: "C", type: v("Type") },
+          { name: "x", type: v("A") },
+          { name: "y", type: v("A") },
+        ],
+        v("B"),
+      ),
+    )
+
+    // 2. Implicit bracket binder `[A, B] -> ...` and `:=>` skipping Implicit
+    const imp = parseExpr("[A, B : Type] -> A -> B")
+    expect(imp).toEqual(
+      ap(v("@sugar:Implicit"), lam([{ name: "A", type: null, doc: v("Type") }],
+        ap(v("@sugar:Implicit"), lam([{ name: "B", type: null, doc: v("Type") }],
+          binder([{ name: null, type: v("A") }], v("B")))))),
+    )
+    expect(() => parseExpr("[n : Nat] -> n")).toThrow(/erased Type parameters/)
+    // List literals remain unaffected
+    expect(parseExpr("[a, b]")).toEqual(ap(ap(leaf, v("a")), ap(ap(leaf, v("b")), leaf)))
+    // `:=>` skips leading Implicit wrappers and binds only runtime named params
+    const [fnItem] = parseItems("id : [A] -> {x : A} -> A :=> x")
+    expect(fnItem.tag === "field" && fnItem.value).toEqual(
+      lam([{ name: "x", type: null, doc: v("A") }], v("x")),
+    )
+
+    // 3. Infix Path `<->` and explicit `<->[T]`
+    expect(parseExpr("a <-> b")).toEqual({ tag: "path", lhs: v("a"), rhs: v("b") })
+    expect(parseExpr("a <->[Nat] b")).toEqual({ tag: "path", lhs: v("a"), rhs: v("b"), type: v("Nat") })
+    // Glued `<->[` vs spaced `<-> [1, 2]` (list literal on RHS)
+    expect(parseExpr("xs <-> [a, b]")).toEqual({
+      tag: "path",
+      lhs: v("xs"),
+      rhs: ap(ap(leaf, v("a")), ap(ap(leaf, v("b")), leaf)),
+    })
+    // Precedence: `<->` looser than `==`/`&&`/`||`, tighter than `->`
+    expect(parseExpr("a == b <-> true -> c")).toEqual(
+      binder(
+        [{ name: null, type: { tag: "path", lhs: ap(ap(v("@sugar:tree_eq"), v("a")), v("b")), rhs: v("true") } }],
+        v("c"),
+      ),
+    )
+    expect(() => parseExpr("a <-> b <-> c")).toThrow(/non-associative/)
+
+    // 4. Tuple `(a, b)` / `(a, b, c)` and algebraic type operators `*` / `+`
+    expect(parseExpr("(a, b)")).toEqual(ap(ap(v("@sugar:pair"), v("a")), v("b")))
+    expect(parseExpr("(a, b, c)")).toEqual(ap(ap(v("@sugar:pair"), v("a")), ap(ap(v("@sugar:pair"), v("b")), v("c"))))
+    expect(parseExpr("A * B + C")).toEqual(
+      ap(ap(v("@sugar:Either"), ap(ap(v("@sugar:Pair"), v("A")), v("B"))), v("C")),
+    )
+    expect(parseExpr("A * B * C")).toEqual(
+      ap(ap(v("@sugar:Pair"), v("A")), ap(ap(v("@sugar:Pair"), v("B")), v("C"))),
+    )
+
+    // 6. Comma-separated `match` arms (with optional trailing comma)
+    const m = parseExpr("match x { Either.Left(a) => a, Either.Right(b) => (a, b), }")
+    expect(m).toEqual({
+      tag: "match",
+      cond: v("x"),
+      arms: [
+        { pat: "Left", enumType: "Either", binders: ["a"], body: v("a") },
+        { pat: "Right", enumType: "Either", binders: ["b"], body: ap(ap(v("@sugar:pair"), v("a")), v("b")) },
+      ],
+    })
+  })
 })

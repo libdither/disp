@@ -113,6 +113,8 @@ export function decodeTypeDesc(t: Tree): Expr | null {
 ///       * `pair("Method", pair(ownerType, pair(fieldName, pair(recvDesc, retDesc))))`
 ///       * `pair("Variant", pair(enumType, pair(tag, fieldDescsList)))`
 ///       * `pair("TypeExpr", typeDesc)`
+///       * `pair("Params", paramNamesList)`
+///       * `pair("Guard", guardTree)`
 export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
   const entries = isTaggedFork(tree, "Bundle")
   if (!entries) return undefined
@@ -120,6 +122,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
   const fieldTrees: Tree[] = []
   const fieldTypes: (Tree | null)[] = []
   const fieldTypeExprs: (Expr | null)[] = []
+  const fieldGuards: (Tree | null)[] = []
   const fieldParams: (SigParam[] | undefined)[] = []
   const fieldMethods: (BundleMethodMeta | null)[] = []
   const fieldVariants: (BundleVariantMeta | null)[] = []
@@ -134,6 +137,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
     const value = e2.left
     const optType = isTaggedFork(e3.left, "Some")
     let typeExpr: Expr | null = null
+    let guard: Tree | null = null
     let params: SigParam[] | undefined = undefined
     let method: BundleMethodMeta | null = null
     let variant: BundleVariantMeta | null = null
@@ -145,6 +149,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
       const mVariant = isTaggedFork(mItem, "Variant")
       const mTypeExpr = isTaggedFork(mItem, "TypeExpr")
       const mParams = isTaggedFork(mItem, "Params")
+      const mGuard = isTaggedFork(mItem, "Guard")
       if (mMethod) {
         const mp1 = classifyFork(mMethod)
         const mp2 = mp1 ? classifyFork(mp1.right) : null
@@ -181,6 +186,8 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
           pCur = classifyFork(pCur.right)
         }
         if (ps.length > 0) params = ps
+      } else if (mGuard) {
+        guard = mGuard
       }
       mCur = classifyFork(mCur.right)
     }
@@ -189,6 +196,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
     fieldTrees.push(value)
     fieldTypes.push(optType)
     fieldTypeExprs.push(typeExpr)
+    fieldGuards.push(guard)
     fieldParams.push(params)
     fieldMethods.push(method)
     fieldVariants.push(variant)
@@ -196,7 +204,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
   }
 
   return fields.length > 0
-    ? { fields, fieldTrees, fieldTypes, fieldTypeExprs, fieldParams, fieldMethods, fieldVariants }
+    ? { fields, fieldTrees, fieldTypes, fieldTypeExprs, fieldGuards, fieldParams, fieldMethods, fieldVariants }
     : undefined
 }
 

@@ -77,6 +77,43 @@ test Err("x").err = Some("x")
 test Ok(7).err = None
 test Some(5).ok_or("missing") = Ok(5)
 test None.ok_or("missing") = Err("missing")
+test Result.flatten(Ok(Ok(5))) = Ok(5)
+test Result.flatten(Ok(Err("e"))) = Err("e")
+test Result.ap(Ok(succ), Ok(4)) = Ok(5)
+test Result.sequence([Ok(1), Ok(2)]) = Ok([1, 2])
+test Result.sequence([Ok(1), Err("e")]) = Err("e")
+test Result.traverse([1, 2], {n} => n.checked_sub(1).ok_or("z")) = Ok([0, 1])
+test Result.traverse([1, 0], {n} => n.checked_sub(1).ok_or("z")) = Err("z")
+
+// ---- 3b. Either & Result <-> Either conversions
+test Left(1).is_left = true
+test Left(1).is_right = false
+test Right(2).is_right = true
+test Right(2).is_left = false
+test Right(3).map(succ) = Right(4)
+test Left("e").map(succ) = Left("e")
+test Left(2).map_left(succ) = Left(3)
+test Right(2).bimap(succ, {n} => n.dbl) = Right(4)
+test Left(2).bimap(succ, {n} => n.dbl) = Left(3)
+test Left(1).swap = Right(1)
+test Right(2).swap = Left(2)
+test Left(3).fold(succ, {n} => n.dbl) = 4
+test Right(3).fold(succ, {n} => n.dbl) = 6
+test Left(7).left = Some(7)
+test Right(7).left = None
+test Right(7).right = Some(7)
+test Left(7).right = None
+test Right(3).and_then({n} => Right(succ(n))) = Right(4)
+test Either.flatten(Right(Right(5))) = Right(5)
+test Either.flatten(Right(Left("e"))) = Left("e")
+test Either.ap(Right(succ), Right(4)) = Right(5)
+test Either.sequence([Right(1), Right(2)]) = Right([1, 2])
+test Either.sequence([Right(1), Left("e")]) = Left("e")
+test Either.traverse([1, 2], {n} => Right(succ(n))) = Right([2, 3])
+test Left("e").to_result = Err("e")
+test Right(5).to_result = Ok(5)
+test Ok(5).to_either = Right(5)
+test Err("e").to_either = Left("e")
 
 // ---- 4. Nat arithmetic & verified `nat.opt.disp` speedups
 test (5).add(7) = 12

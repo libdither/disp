@@ -15,6 +15,7 @@ raw {
 	variant_meta :: {owner : Tree, tag : Tree, field_descs : List(Tree)} -> Tree :=>
 		pair("Variant", pair(owner, pair(tag, field_descs)))
 	type_expr_meta :: {desc : Tree} -> Tree :=> pair("TypeExpr", desc)
+	guard_meta :: {g : Tree} -> Tree :=> pair("Guard", g)
 
 	t_app :: {f : Tree, x : Tree} -> Tree :=> pair("TApp", pair(f, x))
 	t_pair :: {a : Tree, b : Tree} -> Tree :=> t_app(t_app("Pair", a), b)

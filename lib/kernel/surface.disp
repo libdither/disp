@@ -25,12 +25,12 @@ raw {
 
 	Nat := Data(NatP)
 	Bool := Data(BoolP)
-	Bit := Bool
 
 	// Stratified cumulative universes: `Type_0 : Type_1 : Type_2 : ...` (`Type := Type_0`)
 	Type_0 := Universe(0)
 	Type_1 := Universe(1)
 	Type_2 := Universe(2)
+	// lint-allow(no-trivial-alias)
 	Type := Type_0
 	TypeFam := UnivFam(0)
 

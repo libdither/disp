@@ -1,0 +1,70 @@
+// Native Monad derivation bundles (`Monad.derive` for 1-arg monads, `Monad.derive2` for 2-arg monads).
+// Emits checked, guarded, dot-dispatchable `Type.{map, flatten, ap, traverse, sequence}` methods.
+// The bundle builder itself lives in `raw { ... }` (like `lib/enum.disp` / `lib/record.disp`):
+// every emitted entry carries its checked type and rewrite guard and is verified in each consumer module.
+// lint-allow-file(no-tree-type)
+open use "kernel/prelude.disp"
+
+raw {
+	let qual_name := {owner, field} => owner.append([46]).append(field)
+
+	let derive_entries := {type_name, M_tree, map_ty, flat_ty, ap_ty, trav_ty, seq_ty, pure, flat_map} => {
+		let map_fn := {mx, f} => flat_map(mx, {x} => pure(f(x)))
+		let flatten_fn := {mmx} => flat_map(mmx, {mx} => mx)
+		let fm_ap := as(M_tree(Tree -> Tree) -> ((Tree -> Tree) -> M_tree(Tree)) -> M_tree(Tree), flat_map)
+		let map_ap := as(M_tree(Tree) -> (Tree -> Tree) -> M_tree(Tree), map_fn)
+		let ap_fn := {mf, mx} => fm_ap(mf, {f} => map_ap(mx, f))
+		let fm_tr := as(M_tree(Tree) -> (Tree -> M_tree(List(Tree))) -> M_tree(List(Tree)), flat_map)
+		let map_tr := as(M_tree(List(Tree)) -> (List(Tree) -> List(Tree)) -> M_tree(List(Tree)), map_fn)
+		let traverse_fn := {xs, f} =>
+			fix({go, l} =>
+				if (l.is_nil) { pure([]) }
+				else { fm_tr(f(l.head), {y} => map_tr(go(l.tail), {ys} => cons(y, ys))) }
+			)(xs)
+		let sequence_fn := {xs} => traverse_fn(xs, {mx} => mx)
+		bundle([
+			bundle_entry(
+				qual_name(type_name, "map"), map_fn, pair("Some", map_ty),
+				[method_meta(type_name, "map", type_name, t_fn("Tree", type_name)),
+				 guard_meta(fn2_equiv_guard(M_tree(Tree), Tree -> Tree))]),
+			bundle_entry(
+				qual_name(type_name, "flatten"), flatten_fn, pair("Some", flat_ty),
+				[method_meta(type_name, "flatten", type_name, type_name),
+				 guard_meta(fn_equiv_guard(M_tree(M_tree(Tree))))]),
+			bundle_entry(
+				qual_name(type_name, "ap"), ap_fn, pair("Some", ap_ty),
+				[method_meta(type_name, "ap", type_name, t_fn(type_name, type_name)),
+				 guard_meta(fn2_equiv_guard(M_tree(Tree -> Tree), M_tree(Tree)))]),
+			bundle_entry(
+				qual_name(type_name, "traverse"), traverse_fn, pair("Some", trav_ty),
+				[guard_meta(fn2_equiv_guard(List(Tree), Tree -> M_tree(Tree)))]),
+			bundle_entry(
+				qual_name(type_name, "sequence"), sequence_fn, pair("Some", seq_ty),
+				[guard_meta(fn_equiv_guard(List(M_tree(Tree))))])
+		])
+	}
+
+	impl Monad {
+		/// Derive checked, guarded `Name.{map, flatten, ap, traverse, sequence}` for a 1-arg monad `M : Type -> Type`
+		derive :: {type_name : List(Nat), M : Type -> Type, pure : Any, flat_map : Any} -> Any :=>
+			derive_entries(
+				type_name, M,
+				Implicit({A} => Implicit({B} => M(A) -> (A -> B) -> M(B))),
+				Implicit({A} => M(M(A)) -> M(A)),
+				M(Tree -> Tree) -> M(Tree) -> M(Tree),
+				List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)),
+				List(M(Tree)) -> M(List(Tree)),
+				pure, flat_map)
+
+		/// Derive checked, guarded `Name.{map, flatten, ap, traverse, sequence}` for a 2-arg monad `F : Type -> Type -> Type` (1st arg fixed, 2nd varies)
+		derive2 :: {type_name : List(Nat), F : Type -> Type -> Type, pure : Any, flat_map : Any} -> Any :=>
+			derive_entries(
+				type_name, {T} => F(Tree, T),
+				Implicit({E} => Implicit({A} => Implicit({B} => F(E, A) -> (A -> B) -> F(E, B)))),
+				Implicit({E} => Implicit({A} => F(E, F(E, A)) -> F(E, A))),
+				F(Tree, Tree -> Tree) -> F(Tree, Tree) -> F(Tree, Tree),
+				List(Tree) -> (Tree -> F(Tree, Tree)) -> F(Tree, List(Tree)),
+				List(F(Tree, Tree)) -> F(Tree, List(Tree)),
+				pure, flat_map)
+	}
+}
