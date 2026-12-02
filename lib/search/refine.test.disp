@@ -1,0 +1,142 @@
+// End-to-end tests for whole-library refinement (`lib/search/refine.disp`):
+//   Tier 0 (readable spec) -> Tier 1 (fast Disp `Path` + `Equiv` repr swap) -> Tier 2 (Wasm-0/1 target),
+//   multi-objective Pareto view selection, and kernel-checked non-regression & composition laws.
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "scorer.disp"
+open use "evaluator_machine.disp"
+open use "refine.disp"
+
+// ---- 1. Entry 1: `add` (Tier 0 Spec -> Tier 1 Fast Disp -> Tier 2 Wasm-0/1)
+let T_add := Nat -> Nat -> Nat
+let rec add_spec : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(add_spec(nat_pred(a), b)) }
+
+let add_fast : T_add := {a, b} =>
+	fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(p)), n))(a)
+
+let rec pf_add_fast : {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a, b)) :=>
+	if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
+
+let v_add_fast : View(T_add) := View.of_path("disp-fast", T_add, add_spec, add_fast, pf_add_fast)
+// Two distinct Tier-2 compiled target views anchored to the exact same `add_spec`
+let v_add_wasm : View(T_add) := View.compiled("wasm-0", T_add, add_spec, pair("Wasm0", 14), add_fast, pf_add_fast)
+let v_add_spacetime : View(T_add) := View.compiled("spacetime", T_add, add_spec, pair("Spacetime", 12), add_fast, pf_add_fast)
+
+// ---- 2. Entry 2: `flip` (Tier 0 `not` -> Tier 1 representation swap `Bool <-> Bit01` via `Equiv`)
+let T_flip := Bool -> Bool
+let Bit01 : Type_0 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+
+let bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+let bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
+let bool_bit_equiv : Equiv(Bool, Bit01) := pair(
+	bool_to_bit, pair(bit_to_bool, pair(
+		{b} => if (b) { t } else { t },
+		{n} => if (is_zero(n)) { t } else { t })))
+
+let bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+let v_flip_bit : View(T_flip) := View.of_equiv(
+	"iso-bit01", Bool, Bit01, bool_bit_equiv, not, bit_flip,
+	{b} => if (b) { t } else { t })
+
+// ---- 3. Whole-library trajectory: L0 (specs) -> L1 (Tier 1) -> L2 (Tier 2 + rule)
+let e_add_0 : Entry(T_add) := Entry.from_spec(T_add, "add", add_spec)
+let e_flip_0 : Entry(T_flip) := Entry.from_spec(T_flip, "flip", not)
+
+let e_add_1 : Entry(T_add) := Entry.add_view(T_add, e_add_0, v_add_fast)
+let e_flip_1 : Entry(T_flip) := Entry.add_view(T_flip, e_flip_0, v_flip_bit)
+let e_add_2 : Entry(T_add) := Entry.add_view(T_add, Entry.add_view(T_add, e_add_1, v_add_wasm), v_add_spacetime)
+
+let L0 : Library := Library.put_entry(T_flip, Library.put_entry(T_add, Library.empty, e_add_0), e_flip_0)
+let L1 : Library := Library.put_entry(T_flip, Library.put_entry(T_add, L0, e_add_1), e_flip_1)
+let L2 : Library := Library.add_rule(Library.put_entry(T_add, L1, e_add_2), "tchild0_fork")
+
+// Specs are preserved across all refinement steps
+let found_add_2 := Library.find(L2, "add")
+test found_add_2.fst = true
+test Entry.spec(found_add_2.snd) = add_spec
+test View.spec(v_add_fast) = add_spec
+test length(Entry.views(found_add_2.snd)) = 4
+test length(Library.rules(L2)) = 1
+
+// ---- 4. Three competing Objectives over the SAME Library (Disp machine, Wasm-0, Spacetime Wiring)
+let add_disp_bench := Scorer.on(Evaluator.machine(10), [Case.expect(1, 3)])
+let sv_add_disp : ViewScorer(T_add) := {v} =>
+	if (is_leaf(View.code(v))) { add_disp_bench({a} => View.value(v)(a, 2)) } else { None }
+
+let flip_disp_bench := Scorer.on(Evaluator.machine(9), [Case.expect(true, false), Case.expect(false, true)])
+let sv_flip_disp : ViewScorer(T_flip) := {v} =>
+	if (is_leaf(View.code(v))) { flip_disp_bench(View.value(v)) } else { None }
+
+let sv_add_wasm : ViewScorer(T_add) := {v} => {
+	let c := View.code(v)
+	if (is_fork(c) && c.fst == "Wasm0") { Some(c.snd) } else { None }
+}
+
+let sv_add_spacetime : ViewScorer(T_add) := {v} => {
+	let c := View.code(v)
+	if (is_fork(c) && c.fst == "Spacetime") { Some(c.snd) } else { None }
+}
+
+let entry_score := {lib, name, T, sv} => {
+	let (ok, ent) := Library.find(lib, name)
+	if (ok) { Entry.score_for(T, ent, sv) } else { None }
+}
+
+let obj_disp : Objective := {lib} => Score.total([
+	pair(2, entry_score(lib, "add", T_add, sv_add_disp)),
+	pair(1, entry_score(lib, "flip", T_flip, sv_flip_disp))
+])
+let obj_wasm : Objective := {lib} => entry_score(lib, "add", T_add, sv_add_wasm)
+let obj_spacetime : Objective := {lib} => entry_score(lib, "add", T_add, sv_add_spacetime)
+
+// Objective 1 (`obj_disp`): L1 strictly beats L0, and adding Tier-2 targets in L2 does not regress it
+let s_disp_0 := obj_disp(L0)
+let s_disp_1 := obj_disp(L1)
+let s_disp_2 := obj_disp(L2)
+test Score.is_ok(s_disp_0) = true
+test Score.is_ok(s_disp_1) = true
+test Score.le(s_disp_1, s_disp_0) = true
+test Score.le(s_disp_0, s_disp_1) = false
+test s_disp_2 = s_disp_1
+
+// Objective 2 (`obj_wasm`) & Objective 3 (`obj_spacetime`): both unlock finite scores in L2!
+test obj_wasm(L0) = Score.inf
+test obj_wasm(L1) = Score.inf
+test Score.is_ok(obj_wasm(L2)) = true
+test Score.le(obj_wasm(L2), obj_wasm(L1)) = true
+test obj_spacetime(L1) = Score.inf
+test obj_spacetime(L2) = Score.ok(12)
+
+// Same Library, three different Objectives -> Pareto view selection picks all 3 distinct winners!
+let best_disp := Entry.best_for(T_add, e_add_2, sv_add_disp)
+let best_wasm := Entry.best_for(T_add, e_add_2, sv_add_wasm)
+let best_sp := Entry.best_for(T_add, e_add_2, sv_add_spacetime)
+test best_disp.fst = "Some"
+test View.label(best_disp.snd) = "disp-fast"
+test best_wasm.fst = "Some"
+test View.label(best_wasm.snd) = "wasm-0"
+test best_sp.fst = "Some"
+test View.label(best_sp.snd) = "spacetime"
+
+// ---- 5. Composable Refinement trajectory (L0 -> L1 -> L2) under both objectives
+let r_disp_01 : Refinement := Refinement.new{ obj := obj_disp, before := L0, after := L1, no_regress := t }
+let r_disp_12 : Refinement := Refinement.new{ obj := obj_disp, before := L1, after := L2, no_regress := t }
+let r_disp_02 : Refinement := Refinement.compose(obj_disp, L0, L1, L2, Refinement.no_regress(r_disp_01), Refinement.no_regress(r_disp_12))
+test Refinement.before(r_disp_02) = L0
+test Refinement.after(r_disp_02) = L2
+test Refinement.obj(r_disp_02)(L2) = s_disp_2
+
+let r_wasm_01 : Refinement := Refinement.id(obj_wasm, L0)
+let r_wasm_02 : Refinement := Refinement.compose(obj_wasm, L0, L0, L2, Refinement.no_regress(r_wasm_01), t)
+test Score.is_ok(obj_wasm(Refinement.after(r_wasm_02))) = true
+
+// ---- 6. Monotonicity laws (`Score.min_le_r`, `Score.min_le_l`, `Score.le_trans` already kernel-checked on `open use "refine.disp"`)
+test Score.min_le_r(Some(2), Some(5)) = t
+test Score.min_le_l(Some(5), Some(2)) = t
+test Entry.score_for(T_add, Entry.add_view(T_add, e_add_0, v_add_fast), sv_add_disp) =
+	Score.min(sv_add_disp(v_add_fast), Entry.score_for(T_add, e_add_0, sv_add_disp))

@@ -1,0 +1,161 @@
+// Scorers, evaluators, optimizers and the meta-scorer, each shown on a real instance.
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+open use "../machine.disp"
+open use "scorer.disp"
+open use "evaluator_machine.disp"
+
+// ---- 1. Score: the tropical semiring
+test Score.le(Score.ok(3), Score.ok(5)) = true
+test Score.le(Score.ok(5), Score.ok(3)) = false
+test Score.le(Score.ok(5), Score.inf) = true
+test Score.le(Score.inf, Score.inf) = true
+test Score.le(Score.inf, Score.ok(0)) = false
+
+test Score.ge(Score.inf, Score.ok(100)) = true
+test Score.ge(Score.ok(10), Score.ok(10)) = true
+test Score.ge(Score.ok(9), Score.ok(10)) = false
+
+test Score.min(Score.ok(7), Score.ok(4)) = Score.ok(4)
+test Score.min(Score.inf, Score.ok(4)) = Score.ok(4)
+test Score.min(Score.ok(4), Score.inf) = Score.ok(4)
+test Score.min(Score.inf, Score.inf) = Score.inf
+
+test Score.add(Score.ok(3), Score.ok(4)) = Score.ok(7)
+test Score.add(Score.inf, Score.ok(4)) = Score.inf
+test Score.add(Score.ok(4), Score.inf) = Score.inf
+test Score.scale(0, Score.inf) = Score.inf
+test Score.scale(3, Score.ok(4)) = Score.ok(12)
+
+test Score.total([pair(1, Score.ok(10)), pair(2, Score.ok(5)), pair(3, Score.ok(4))]) = Score.ok(32)
+test Score.total([pair(2, Score.ok(5)), pair(0, Score.inf)]) = Score.inf
+
+// ---- 2. Scorer: a type and a cost
+let L_small := Scorer.of(Nat, {n} => n)
+test L_small(4) = Score.ok(4)
+test L_small(t(t)) = Score.inf
+
+let L_small_ge2 := Scorer.add(L_small, Scorer.of({n} => nat_le(2, n), {_} => 0))
+test L_small_ge2(1) = Score.inf
+test L_small_ge2(3) = Score.ok(3)
+test Scorer.scale(5, L_small)(3) = Score.ok(15)
+test Scorer.under(Score.ok(3), L_small)(2) = Score.ok(2)
+test Scorer.under(Score.ok(3), L_small)(3) = Score.inf
+
+// ---- 3. Evaluator: run a candidate, pay for the run
+let rec dbl := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }
+let rec count_plain := {m, n} =>
+	if (Machine.is_finished(m)) { n } else { count_plain(Machine.advance(m, 1), succ(n)) }
+test Evaluator.machine(11)(dbl, 3) = Some(pair(6, count_plain(Machine.start(dbl, 3), 0)))
+test Evaluator.machine(7)(dbl, 3) = None
+
+let L_dbl := Scorer.on(Evaluator.machine(11), [Case.expect(0, 0), Case.expect(3, 6)])
+test Score.is_ok(L_dbl(dbl)) = true
+test L_dbl(succ) = Score.inf
+
+// Fewer cases never score higher, so they make a tower: a slower implementation is pruned early
+let rec dbl_fast := {n} => triage(0, {_} => 0, {_z, k} => succ(succ(dbl_fast(k))), n)
+let dbl_few := [Case.expect(0, 0), Case.expect(2, 4)]
+let dbl_more := append(dbl_few, [Case.expect(3, 6)])
+let L_dbl_few := Scorer.on(Evaluator.machine(11), dbl_few)
+let L_dbl_more := Scorer.on(Evaluator.machine(11), dbl_more)
+test Score.is_ok(L_dbl_more(dbl)) = true
+test Score.is_ok(L_dbl_more(dbl_fast)) = true
+test Score.le(L_dbl_more(dbl_fast), L_dbl_more(dbl)) = true
+test Score.le(L_dbl_few(dbl), L_dbl_more(dbl)) = true
+let dbl_tower := [L_dbl_few, L_dbl_more]
+let best_dbl := Scorer.staged(dbl_tower, Score.inf)(dbl_fast)
+test best_dbl = L_dbl_more(dbl_fast)
+test Scorer.staged(dbl_tower, Score.inf)(succ) = Score.inf
+test Scorer.staged(dbl_tower, best_dbl)(dbl) = Score.inf
+
+// ---- 4. An optimization is a member of a guard's scorer
+let rec add_spec := {a, b} => if (is_zero(a)) { b } else { succ(add_spec(nat_pred(a), b)) }
+let add_fast := {a, b} => fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(p)), n))(a)
+let T_add_fast := {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a, b))
+let rec pf_add_fast := {a, b} => if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
+
+let add_speed := Scorer.on(Evaluator.machine(12), [Case.expect(6, 12)])
+let L_add := Scorer.of_guard(path_guard(Nat -> Nat -> Nat), add_spec, {f} => add_speed({a} => f(a, 6)))
+let add_rewrite := { new := add_fast; proof := as(T_add_fast, pf_add_fast) }
+test Score.is_ok(L_add(add_rewrite)) = true
+test Score.le(L_add(add_rewrite), L_add({ new := add_spec; proof := t })) = true
+test L_add({ new := {_a, b} => b; proof := t }) = Score.inf
+test L_add({ new := add_fast; proof := t }) = Score.inf
+test L_add(add_fast) = Score.inf
+
+// A faster way to compute a scorer is a member of that scorer's own guard scorer
+let L_true_slow : Bool -> Score := {b} => if (not(not(b))) { Some(1) } else { None }
+let L_true_fast : Bool -> Score := {b} => if (b) { Some(1) } else { None }
+let L_scorer := Scorer.of_guard(path_guard(Bool -> Score), L_true_slow, {_L} => Some(0))
+test L_scorer({ new := L_true_fast; proof := t }) = Score.ok(0)
+test L_scorer({ new := {_b} => Some(1); proof := t }) = Score.inf
+
+// ---- 5. Optimizer, and the meta-scorer as a scorer over optimizers
+let L_ge3 := Scorer.of({n} => nat_le(3, n), {n} => n)
+let L_ge1 := Scorer.of({n} => nat_le(1, n), {n} => n)
+test Optimizer.best_of([5, 3, 1, 4])(L_ge3) = 3
+
+// A guess list is an optimizer written in a tiny language: one per guess tried
+let guessing : Evaluator(Scorer) := {guesses, L} => Some(pair(Optimizer.best_of(guesses)(L), length(guesses)))
+
+// Each case runs the optimizer on a scorer, pays for the search, and scores what it returned
+let L_meta := Scorer.on(guessing, [Case.solve(2, L_ge3), Case.solve(1, L_ge1)])
+test L_meta([5, 3, 1, 4]) = Score.ok(15)
+test L_meta([3, 1]) = Score.ok(11)
+test L_meta([5]) = Score.ok(17)
+test L_meta([0]) = Score.inf
+// So an optimizer can be handed the meta-scorer, and returns the better optimizer
+test Optimizer.best_of([[5, 3, 1, 4], [0], [3, 1], [5]])(L_meta) = [3, 1]
+
+// The same on the reference machine: optimizers are functions and the search is paid in steps
+let L_meta_steps := Scorer.on(Evaluator.machine(18), [Case.solve(1, L_ge1)])
+let O_search := Optimizer.best_of([3, 1])
+test L_meta_steps({L} => 1) = Score.ok(2)
+test Score.is_ok(L_meta_steps(O_search)) = true
+test Score.le(L_meta_steps({L} => 1), L_meta_steps(O_search)) = true
+test L_meta_steps({L} => 0) = Score.inf
+
+// ---- 6. Kernel-checked laws
+let rec pf_nat_le_refl := {n} => if (is_zero(n)) { t } else { pf_nat_le_refl(nat_pred(n)) }
+let T_nat_le_refl := {n : Nat} -> Eq(nat_le(n, n), true)
+test accepts(T_nat_le_refl, pf_nat_le_refl) = true
+
+let pf_score_le_refl := {s} =>
+	if (s.fst == "Some") { as(T_nat_le_refl, pf_nat_le_refl)(s.snd) } else { t }
+let T_score_le_refl := {s : Score} -> Eq(Score.le(s, s), true)
+test accepts(T_score_le_refl, pf_score_le_refl) = true
+
+test accepts({s : Score} -> Eq(Score.le(s, Score.inf), true), {_s} => t) = true
+test accepts({s : Score} -> Eq(Score.add(Score.inf, s), Score.inf), {_s} => t) = true
+test accepts({s : Score} -> Eq(Score.min(s, Score.inf), s), {s} => if (s.fst == "Some") { t } else { t }) = true
+
+// Any scorer is `Below` itself cut off at any bound
+let pf_below_under := {L, b, x} => {
+	let s := L(x)
+	if (Score.ge(s, b)) { t } else { as(T_score_le_refl, pf_score_le_refl)(s) }
+}
+test accepts({L : Scorer, b : Score} -> Below(L, Scorer.under(b, L)), pf_below_under) = true
+
+// Pruning is sound: if lo <= hi and lo >= b, then hi >= b
+let rec pf_nat_le_trans := {a, b, c} =>
+	if (is_zero(a)) { t }
+	else if (is_zero(b)) { t }
+	else if (is_zero(c)) { t }
+	else { pf_nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c)) }
+let T_nat_le_trans := {a : Nat} -> {b : Nat} -> {c : Nat} ->
+	Eq(if (nat_le(a, b)) { if (nat_le(b, c)) { nat_le(a, c) } else { true } } else { true }, true)
+test accepts(T_nat_le_trans, pf_nat_le_trans) = true
+
+let pf_prune_sound := {lo, hi, b} =>
+	if (lo.fst == "Some") {
+		if (hi.fst == "Some") {
+			if (b.fst == "Some") { as(T_nat_le_trans, pf_nat_le_trans)(b.snd, lo.snd, hi.snd) }
+			else { t }
+		}
+		else { t }
+	}
+	else { t }
+let T_prune_sound := {lo : Score} -> {hi : Score} -> {b : Score} ->
+	Eq(if (Score.le(lo, hi)) { if (Score.ge(lo, b)) { Score.ge(hi, b) } else { true } } else { true }, true)
+test accepts(T_prune_sound, pf_prune_sound) = true

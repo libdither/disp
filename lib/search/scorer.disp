@@ -1,0 +1,133 @@
+// Scorers, evaluators, optimizers and the meta-scorer of GOALS.md, all over plain trees.
+// lint-allow-file(no-tree-type)
+// Concrete evaluators live beside this file: `evaluator_machine.disp`, `evaluator_wasm.disp`.
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use "../option.disp"
+
+// ================================================================ SCORE
+/// `None` is `+∞` (invalid), `Some(c)` is valid at cost `c`: the tropical semiring (`min`, `+`)
+Score : Type := Option(Nat)
+
+impl Score {
+	inf : Score := None
+	ok : {c : Nat} -> Score :=> Some(c)
+	is_ok : {s : Score} -> Bool :=> s.fst == "Some"
+
+	le : {a : Score, b : Score} -> Bool :=>
+		if (b.fst == "Some") {
+			if (a.fst == "Some") { nat_le(a.snd, b.snd) } else { false }
+		}
+		else { true }
+
+	ge : {a : Score, b : Score} -> Bool :=> Score.le(b, a)
+
+	min : {a : Score, b : Score} -> Score :=>
+		if (Score.le(a, b)) { a } else { b }
+
+	add : {a : Score, b : Score} -> Score :=>
+		if (a.fst == "Some") {
+			if (b.fst == "Some") { Some(as(Nat -> Nat -> Nat, Nat.add)(a.snd, b.snd)) } else { None }
+		}
+		else { None }
+
+	/// `+∞` stays `+∞` even at weight 0
+	scale : {w : Nat, s : Score} -> Score :=>
+		if (s.fst == "Some") { Some(as(Nat -> Nat -> Nat, Nat.mul)(w, s.snd)) } else { None }
+
+	/// Weighted sum of `pair(weight, score)` parts, for outcomes measured outside disp
+	rec total : {parts : List(Pair(Nat, Score))} -> Score :=>
+		if (parts.is_nil) { Some(0) }
+		else { Score.add(Score.scale(parts.head.fst, parts.head.snd), Score.total(parts.tail)) }
+}
+
+// ================================================================ THE THREE ROLES
+/// Says how good any candidate tree is
+Scorer : Type := Tree -> Score
+
+/// Runs a candidate on an input of type `I` at a metered cost: `Some(pair(output, cost))`, or `None` out of budget
+Evaluator : Type_0 -> Type := {I} => Tree -> I -> Option(Pair(Tree, Nat))
+
+/// Returns a candidate for any scorer
+Optimizer : Type := Scorer -> Tree
+
+// ================================================================ SCORERS
+/// An input of type `I` to run a candidate on, and a scorer for what comes out
+Case : Type_0 -> Type := {I} => Pair(I, Scorer)
+
+impl Scorer {
+	/// Valid when `T(x)` holds, at cost `cost(x)`
+	of : {T : Tree -> Bool, cost : Tree -> Nat} -> Scorer :=> {x} =>
+		if (T(x)) { Some(cost(x)) } else { None }
+
+	/// Free for exactly `want`, invalid for anything else
+	exactly : {want : Tree} -> Scorer :=> {x} =>
+		if (x == want) { Some(0) } else { None }
+
+	/// Valid when both are, at the summed cost
+	add : {a : Scorer, b : Scorer} -> Scorer :=> {x} => Score.add(a(x), b(x))
+
+	scale : {w : Nat, L : Scorer} -> Scorer :=> {x} => Score.scale(w, L(x))
+
+	/// `L`, but invalid at or above `bound`
+	under : {bound : Score, L : Scorer} -> Scorer :=> {x} => {
+		let s := L(x)
+		if (Score.ge(s, bound)) { None } else { s }
+	}
+
+	/// Runs the candidate on every case: the run costs plus each case's score of the output
+	rec on : Implicit({I} => Evaluator(I) -> List(Case(I)) -> Scorer) := {run, cases, x} =>
+		if (cases.is_nil) { Some(0) }
+		else {
+			let (inp, judge) := cases.head
+			let r := run(x, inp)
+			if (r.fst == "Some") {
+				let (out, cost) := r.snd
+				let here := Score.add(Some(cost), judge(out))
+				if (here.fst == "Some") { Score.add(here, Scorer.on(run, cases.tail)(x)) } else { None }
+			}
+			else { None }
+		}
+
+	/// Candidates are `{ new; proof }` rebinds of `old`: valid when guard `g` accepts, at `cost` of what it binds
+	of_guard : {g : Tree -> Tree -> Tree, old : Tree, cost : Scorer} -> Scorer :=> {c} => {
+		let r := g(t(old), base(c))
+		if (r.fst == "Ok") {
+			let (_, bound) := r.snd
+			cost(bound)
+		} else { None }
+	}
+
+	/// Cheapest level first, giving up as soon as one reaches `bound`: the last level under `bound`
+	rec staged : {levels : List(Scorer), bound : Score} -> Scorer :=> {x} =>
+		if (levels.is_nil) { Some(0) }
+		else {
+			let s := Scorer.under(bound, levels.head)(x)
+			if (levels.tail.is_nil) { s }
+			else if (s.fst == "Some") { Scorer.staged(levels.tail, bound)(x) }
+			else { None }
+		}
+}
+
+impl Case {
+	/// A program should answer `output` on `input`
+	expect : {input : Tree, output : Tree} -> Case(Tree) :=> pair(input, Scorer.exactly(output))
+
+	/// An optimizer should do well on `L`, counted `w` times: a list of these is a meta-scorer
+	solve : {w : Nat, L : Scorer} -> Case(Scorer) :=> pair(L, Scorer.scale(w, L))
+}
+
+/// `lo` never scores a candidate above `hi`, so `lo` reaching a bound proves `hi` does
+Below : {lo : Scorer, hi : Scorer} -> Type :=> {x : Tree} -> Eq(Score.le(lo(x), hi(x)), true)
+
+// ================================================================ OPTIMIZERS
+let rec best_from : Scorer -> List(Tree) -> Tree -> Tree := {L, cands, best} =>
+	if (cands.is_nil) { best }
+	else if (Score.le(L(best), L(cands.head))) { best_from(L, cands.tail, best) }
+	else { best_from(L, cands.tail, cands.head) }
+
+impl Optimizer {
+	/// The best of a fixed list of guesses (`t` when the list is empty)
+	best_of : {cands : List(Tree)} -> Optimizer :=> {L} =>
+		if (cands.is_nil) { t } else { best_from(L, cands.tail, cands.head) }
+}
