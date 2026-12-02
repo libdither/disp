@@ -1,0 +1,92 @@
+// Full-module compositional syntax tests:
+//   - Verify zero remaining open ops on all 13 carved module syntaxes
+//   - Full-module transpilation (imports, typed defs, local lets, guards, tests, records)
+//     across Disp, Haskell, ML, Rust, JS, Python, Scheme, Clojure, Elixir, Ruby, Lua, Swift, Polish
+//   - Cross-syntax ParseAlg modes (`validate_slot`, `parse_diag_slot`, `complete_at_slot`,
+//     `parse_recover_slot`, `highlight_slot`) on full modules
+
+// lint-allow-file(no-tree-type)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "syn.disp"
+open use raw "interp.disp"
+open use raw "alg.disp"
+open use raw "module_syn.disp"
+
+// ---- 1. All 13 module syntaxes have ZERO remaining open effects
+test open_ops(disp_mod_syn) = []
+test open_ops(haskell_mod_syn) = []
+test open_ops(ml_mod_syn) = []
+test open_ops(rust_mod_syn) = []
+test open_ops(js_mod_syn) = []
+test open_ops(python_mod_syn) = []
+test open_ops(scheme_mod_syn) = []
+test open_ops(clojure_mod_syn) = []
+test open_ops(elixir_mod_syn) = []
+test open_ops(ruby_mod_syn) = []
+test open_ops(lua_mod_syn) = []
+test open_ops(swift_mod_syn) = []
+test open_ops(polish_mod_syn) = []
+
+// ---- 2. Full Disp module parsed & transpiled cleanly across ALL 13 syntaxes!
+let qq := {s} => cons(34, append(s, [34]))
+let disp_mod_src :=
+	append("open use raw ",
+	append(qq("../prelude.disp"),
+	append(" id : Nat -> Nat := {x} => x let helper := {n} => if (n == 0) { 1 } else { n } guard(g) safe : Nat -> Nat := {x} => helper(x) rec_ex := rec { a := 1, b := ",
+	append(qq("ok"), " } test id(3) = 3"))))
+
+let ref_ast := run_parse_slot(disp_mod_syn, "module", disp_mod_src)
+test ref_ast.fst = "Ok"
+
+// Round-trip through EVERY one of the 13 full-module syntaxes and verify AST identity!
+let check_roundtrip := {dst_g} => {
+	let printed := transpile_module(disp_mod_syn, dst_g, disp_mod_src)
+	if (printed.fst == "Ok") {
+		let reparsed := run_parse_slot(dst_g, "module", printed.snd)
+		reparsed == ref_ast
+	} else { false }
+}
+
+test check_roundtrip(disp_mod_syn) = true
+test check_roundtrip(haskell_mod_syn) = true
+test check_roundtrip(ml_mod_syn) = true
+test check_roundtrip(rust_mod_syn) = true
+test check_roundtrip(js_mod_syn) = true
+test check_roundtrip(python_mod_syn) = true
+test check_roundtrip(scheme_mod_syn) = true
+test check_roundtrip(clojure_mod_syn) = true
+test check_roundtrip(elixir_mod_syn) = true
+test check_roundtrip(ruby_mod_syn) = true
+test check_roundtrip(lua_mod_syn) = true
+test check_roundtrip(swift_mod_syn) = true
+test check_roundtrip(polish_mod_syn) = true
+
+// ---- 3. Cross-syntax ParseAlg modes on full modules (zero extra analyzer code!)
+let hs_mod := transpile_module(disp_mod_syn, haskell_mod_syn, disp_mod_src)
+test hs_mod.fst = "Ok"
+test validate_slot(haskell_mod_syn, "module", hs_mod.snd) = true
+test validate_slot(haskell_mod_syn, "module", "def f :: Nat ->") = false
+
+let hs_comp := complete_at_slot(haskell_mod_syn, "module", "def f :: Nat ->")
+test member(hs_comp, "<ident>") = true
+
+let rust_mod := transpile_module(disp_mod_syn, rust_mod_syn, disp_mod_src)
+test rust_mod.fst = "Ok"
+let rust_hl := highlight_slot(rust_mod_syn, "module", rust_mod.snd)
+test rust_hl.fst = "Ok"
+
+// Error recovery on a broken Rust module still emits diagnostics
+let rust_rec := parse_recover_slot(rust_mod_syn, "module", "fn id : Nat -> Nat = |x|")
+test not(is_nil(rust_rec.snd)) = true
+
+// Comments + strings lex cleanly in modules
+let with_comment :=
+	append("// header comment",
+	append([10],
+	append("open use raw ",
+	append(qq("../prelude.disp"),
+	append([10],
+	append("// body",
+	append([10], "id := {x} => x")))))))
+test validate_slot(disp_mod_syn, "module", with_comment) = true

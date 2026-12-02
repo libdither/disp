@@ -1,0 +1,530 @@
+// Full-module compositional syntax algebra carved from ONE shared `module_core_grammar`
+// and lowered to Stage 2 `core_ir.disp` so ANY carved syntax can author real,
+// kernel-typechecked `.disp` modules via `#syntax "<path>"` AND transpile full modules.
+//
+// Reuses every expression axis handler from `presets.disp` and every `ParseAlg` mode
+// (`validate_slot`, `parse_diag_slot`, `complete_at_slot`, `parse_recover_slot`,
+// `highlight_slot`) from `alg.disp` with zero per-language analyzer code.
+
+// lint-allow-file(no-tree-type, no-deep-pair-chain)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+	open use raw "syn.disp"
+	open use raw "interp.disp"
+	open use raw "presets.disp"
+	open use raw "core_ir.disp"
+
+	// ---- 1. List & Extended Module AST Isomorphisms
+	let rec split_last := {xs} =>
+		if (is_nil(tail(xs))) { pair([], head(xs)) }
+		else {
+			let r := split_last(tail(xs))
+			pair(cons(head(xs), r.fst), r.snd)
+		}
+
+	singleton_iso : PartialIso := PartialIso.new{
+		to   := {x} => Some([x])
+		from := {xs} => if (not(is_nil(xs)) && is_nil(tail(xs))) { Some(head(xs)) } else { None }
+	}
+
+	snoc_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(append(p.fst, [p.snd])) } else { None }
+		from := {xs} => if (not(is_nil(xs)) && not(is_nil(tail(xs)))) { Some(split_last(xs)) } else { None }
+	}
+
+	// Extended expression constructors (alongside `Core.*` from `syn.disp`)
+	str_iso : PartialIso := PartialIso.new{
+		to   := {s} => Some(pair("Str", s))
+		from := {c} => if (is_fork(c) && c.fst == "Str") { Some(c.snd) } else { None }
+	}
+
+	arrow_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(pair("Arrow", p)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "Arrow") { Some(c.snd) } else { None }
+	}
+
+	pi_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p) && is_fork(p.snd)) { Some(pair("Pi", p)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "Pi") { Some(c.snd) } else { None }
+	}
+
+	use_raw_iso : PartialIso := PartialIso.new{
+		to   := {path} => Some(pair("UseMod", pair(true, path)))
+		from := {c} =>
+			if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && c.snd.fst) { Some(c.snd.snd) }
+			else { None }
+	}
+
+	use_typed_iso : PartialIso := PartialIso.new{
+		to   := {path} => Some(pair("UseMod", pair(false, path)))
+		from := {c} =>
+			if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && not(c.snd.fst)) { Some(c.snd.snd) }
+			else { None }
+	}
+
+	rec_lit_iso : PartialIso := PartialIso.new{
+		to   := {fs} => Some(pair("RecLit", fs))
+		from := {c} => if (is_fork(c) && c.fst == "RecLit") { Some(c.snd) } else { None }
+	}
+
+	// Top-level module item constructors
+	open_item_iso : PartialIso := PartialIso.new{
+		to   := {u} => Some(pair("OpenItem", u))
+		from := {c} => if (is_fork(c) && c.fst == "OpenItem") { Some(c.snd) } else { None }
+	}
+
+	test_item_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(pair("TestItem", p)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "TestItem") { Some(c.snd) } else { None }
+	}
+
+	def_typed_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (nm, tv) := p
+				let (ty, v) := tv
+				Some(pair("DefItem", pair(nm, pair(Some(ty), v))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+				let (nm, otv) := c.snd
+				let (oty, v) := otv
+				if (oty.fst == "Some") { Some(pair(nm, pair(oty.snd, v))) } else { None }
+			} else { None }
+	}
+
+	def_untyped_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p)) {
+				let (nm, v) := p
+				Some(pair("DefItem", pair(nm, pair(None, v))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+				let (nm, otv) := c.snd
+				let (oty, v) := otv
+				if (oty.fst == "None") { Some(pair(nm, v)) } else { None }
+			} else { None }
+	}
+
+	let_typed_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (nm, tv) := p
+				let (ty, v) := tv
+				Some(pair("LetItem", pair(nm, pair(Some(ty), v))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+				let (nm, otv) := c.snd
+				let (oty, v) := otv
+				if (oty.fst == "Some") { Some(pair(nm, pair(oty.snd, v))) } else { None }
+			} else { None }
+	}
+
+	let_untyped_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p)) {
+				let (nm, v) := p
+				Some(pair("LetItem", pair(nm, pair(None, v))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+				let (nm, otv) := c.snd
+				let (oty, v) := otv
+				if (oty.fst == "None") { Some(pair(nm, v)) } else { None }
+			} else { None }
+	}
+
+	guard_typed_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd) && is_fork(p.snd.snd)) {
+				let (g_e, rest) := p
+				let (nm, tv) := rest
+				let (ty, v) := tv
+				Some(pair("GuardItem", pair(g_e, pair(nm, pair(Some(ty), v)))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
+				let (g_e, rest) := c.snd
+				let (nm, otv) := rest
+				let (oty, v) := otv
+				if (oty.fst == "Some") { Some(pair(g_e, pair(nm, pair(oty.snd, v)))) } else { None }
+			} else { None }
+	}
+
+	guard_untyped_iso : PartialIso := PartialIso.new{
+		to := {p} =>
+			if (is_fork(p) && is_fork(p.snd)) {
+				let (g_e, rest) := p
+				let (nm, v) := rest
+				Some(pair("GuardItem", pair(g_e, pair(nm, pair(None, v)))))
+			} else { None }
+		from := {c} =>
+			if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
+				let (g_e, rest) := c.snd
+				let (nm, otv) := rest
+				let (oty, v) := otv
+				if (oty.fst == "None") { Some(pair(g_e, pair(nm, v))) } else { None }
+			} else { None }
+	}
+
+	given_item_iso : PartialIso := PartialIso.new{
+		to   := {p} => if (is_fork(p)) { Some(pair("GivenItem", p)) } else { None }
+		from := {c} => if (is_fork(c) && c.fst == "GivenItem") { Some(c.snd) } else { None }
+	}
+
+	// ---- 2. ONE Shared Abstract Full-Module Core Grammar
+	let s_num := Syn.Map(num_iso, Syn.Tok("num"))
+	let s_str := Syn.Map(str_iso, Syn.Tok("str"))
+	let s_var := Syn.Map(var_iso, Syn.Tok("ident"))
+	let s_id  := Syn.Tok("ident")
+	let s_str_raw := Syn.Tok("str")
+	let s_paren := between("(", ")", Syn.Ref("expr"))
+
+	module_core_grammar := [
+		pair("module", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("item")), snoc_iso, Syn.Ref("item"))),
+		pair("item",
+			Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
+			Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
+			Syn.Alt(Syn.Op3("GuardItem", Syn.Ref("expr"), s_id, Syn.Ref("expr")),
+			Syn.Alt(Syn.Op2("GivenItem", s_id, Syn.Ref("type")),
+			Syn.Alt(Syn.Op3("LetItem", s_id, Syn.Ref("type"), Syn.Ref("expr")),
+				Syn.Op3("DefItem", s_id, Syn.Ref("type"), Syn.Ref("expr")))))))),
+		pair("use_expr", Syn.Alt(Syn.Op1("UseRaw", s_str_raw), Syn.Op1("UseTyped", s_str_raw))),
+		pair("type",
+			Syn.Alt(Syn.Op3("Pi", s_id, Syn.Ref("type"), Syn.Ref("type")),
+			Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
+				Syn.Ref("type_atom")))),
+		pair("type_atom", Syn.Alt(Syn.Ref("call"), Syn.Alt(Syn.Ref("atom"), between("(", ")", Syn.Ref("type"))))),
+		pair("rec_field", Syn.Op2("RecField", s_id, Syn.Ref("expr"))),
+		pair("rec_fields", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field")))),
+		pair("expr", Syn.Op1("Root",
+			Syn.Alt(Syn.Op2("Lam", s_id, Syn.Ref("expr")),
+			Syn.Alt(Syn.Op3("Let", s_id, Syn.Ref("expr"), Syn.Ref("expr")),
+			Syn.Alt(Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr")),
+				Syn.Ref("bin")))))),
+		pair("cond", Syn.Ref("bin")),
+		pair("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
+		pair("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+		pair("atom",
+			Syn.Alt(Syn.Op1("RecLit", Syn.Ref("rec_fields")),
+			Syn.Alt(s_num,
+			Syn.Alt(s_str,
+			Syn.Alt(s_var, s_paren)))))
+	]
+
+	// Extended sexp/polish bin handlers that delegate fallback to `atom` (so strings & records work!)
+	mod_bin_sexp := handle2("Bin", {_call_s, expr_s} =>
+		Syn.Alt(
+			between("(", ")", Syn.Map(bin_prefix_iso, Syn.Seq(Syn.Tok("op_any"), Syn.Seq(expr_s, expr_s)))),
+			Syn.Alt(Syn.Ref("call"), Syn.Ref("atom"))))
+
+	mod_bin_polish := handle2("Bin", {_call_s, expr_s} =>
+		Syn.Alt(
+			Syn.Map(bin_prefix_iso, Syn.Seq(Syn.Tok("op_any"), Syn.Seq(expr_s, expr_s))),
+			Syn.Alt(Syn.Ref("call"), Syn.Ref("atom"))))
+
+	// ---- 3. Orthogonal Module-Level Axis Handlers (`Syn -> Syn`)
+
+	// Type syntax axis (`Pi`, `Arrow`)
+	ty_arrow_std := handle2("Arrow", {a, b} => Syn.Map(arrow_iso, Syn.Seq(a, skip_l("->", b))))
+	ty_arrow_js  := handle2("Arrow", {a, b} => Syn.Map(arrow_iso, Syn.Seq(a, skip_l("=>", b))))
+	ty_arrow_sexp := handle2("Arrow", {_a, b} => between("(", ")", Syn.Map(arrow_iso, Syn.Seq(skip_l("arrow", Syn.Ref("type")), b))))
+	ty_arrow_polish := handle2("Arrow", {_a, b} => Syn.Map(arrow_iso, Syn.Seq(skip_l("->", Syn.Ref("type")), b)))
+
+	ty_pi_disp   := handle3("Pi", {x, a, b} => Syn.Map(pi_iso, seq3(skip_l("{", x), skip_r(skip_l(":", a), "}"), skip_l("->", b))))
+	ty_pi_kw     := handle3("Pi", {x, a, b} => Syn.Map(pi_iso, seq3(skip_l("pi", x), skip_l(":", a), skip_l("->", b))))
+	ty_pi_js     := handle3("Pi", {x, a, b} => Syn.Map(pi_iso, seq3(skip_l("pi", skip_l("(", x)), skip_r(skip_l(":", a), ")"), skip_l("=>", b))))
+	ty_pi_sexp   := handle3("Pi", {x, a, b} => between("(", ")", Syn.Map(pi_iso, skip_l("pi", seq3(skip_l("(", x), skip_r(a, ")"), b)))))
+	ty_pi_polish := handle3("Pi", {x, a, b} => Syn.Map(pi_iso, seq3(skip_l("pi", x), a, b)))
+
+	// Record literal axis (`RecLit`, `RecField`, `RecSep`)
+	rec_brace_walrus := [
+		handle1("RecLit", {fs} => Syn.Map(rec_lit_iso, skip_l("rec", between("{", "}", fs)))),
+		handle2("RecField", {k, v} => Syn.Seq(k, skip_l(":=", v))),
+		handle1("RecSep", {f} => skip_l(",", f))
+	]
+	rec_brace_eq := [
+		handle1("RecLit", {fs} => Syn.Map(rec_lit_iso, skip_l("rec", between("{", "}", fs)))),
+		handle2("RecField", {k, v} => Syn.Seq(k, skip_l("=", v))),
+		handle1("RecSep", {f} => skip_l(",", f))
+	]
+	rec_brace_colon := [
+		handle1("RecLit", {fs} => Syn.Map(rec_lit_iso, skip_l("rec", between("{", "}", fs)))),
+		handle2("RecField", {k, v} => Syn.Seq(k, skip_l(":", v))),
+		handle1("RecSep", {f} => skip_l(",", f))
+	]
+	rec_sexp := [
+		handle1("RecLit", {fs} => Syn.Map(rec_lit_iso, between("(", ")", skip_l("rec", fs)))),
+		handle2("RecField", {k, v} => between("(", ")", Syn.Seq(k, v))),
+		handle1("RecSep", {f} => f)
+	]
+	rec_polish := [
+		handle1("RecLit", {fs} => Syn.Map(rec_lit_iso, skip_l("rec", skip_r(fs, "end")))),
+		handle2("RecField", {k, v} => Syn.Seq(k, v)),
+		handle1("RecSep", {f} => f)
+	]
+
+	// Import / Open axis (`OpenItem`, `UseRaw`, `UseTyped`)
+	open_disp := [
+		handle1("OpenItem", {u} => Syn.Map(open_item_iso, skip_l("open", u))),
+		handle1("UseRaw",   {p} => Syn.Map(use_raw_iso, skip_l("use", skip_l("raw", p)))),
+		handle1("UseTyped", {p} => Syn.Map(use_typed_iso, skip_l("use", p)))
+	]
+	open_kw := {kw} => [
+		handle1("OpenItem", {u} => Syn.Map(open_item_iso, skip_l(kw, u))),
+		handle1("UseRaw",   {p} => Syn.Map(use_raw_iso, skip_l("raw", p))),
+		handle1("UseTyped", {p} => Syn.Map(use_typed_iso, p))
+	]
+	open_kw_semi := {kw} => [
+		handle1("OpenItem", {u} => Syn.Map(open_item_iso, skip_r(skip_l(kw, u), ";"))),
+		handle1("UseRaw",   {p} => Syn.Map(use_raw_iso, skip_l("raw", p))),
+		handle1("UseTyped", {p} => Syn.Map(use_typed_iso, p))
+	]
+	open_sexp := [
+		handle1("OpenItem", {u} => Syn.Map(open_item_iso, between("(", ")", skip_l("open", u)))),
+		handle1("UseRaw",   {p} => Syn.Map(use_raw_iso, between("(", ")", skip_l("use_raw", p)))),
+		handle1("UseTyped", {p} => Syn.Map(use_typed_iso, between("(", ")", skip_l("use", p))))
+	]
+
+	// Test item axis (`TestItem`)
+	test_kw_eq := {kw, eq} => handle2("TestItem", {a, b} => Syn.Map(test_item_iso, Syn.Seq(skip_l(kw, a), skip_l(eq, b))))
+	test_kw_semi := {kw, eq} => handle2("TestItem", {a, b} => Syn.Map(test_item_iso, skip_r(Syn.Seq(skip_l(kw, a), skip_l(eq, b)), ";")))
+	test_sexp := handle2("TestItem", {a, b} => Syn.Map(test_item_iso, between("(", ")", skip_l("test", Syn.Seq(a, b)))))
+	test_polish := handle2("TestItem", {a, b} => Syn.Map(test_item_iso, skip_l("test", Syn.Seq(a, b))))
+
+	// Given item axis (`GivenItem`)
+	given_kw := {col} => handle2("GivenItem", {nm, ty} => Syn.Map(given_item_iso, Syn.Seq(skip_l("given", nm), skip_l(col, ty))))
+	given_kw_semi := {col} => handle2("GivenItem", {nm, ty} => Syn.Map(given_item_iso, skip_r(Syn.Seq(skip_l("given", nm), skip_l(col, ty)), ";")))
+	given_sexp := handle2("GivenItem", {nm, ty} => Syn.Map(given_item_iso, between("(", ")", skip_l("given", Syn.Seq(nm, skip_l(":", ty))))))
+	given_polish := handle2("GivenItem", {nm, ty} => Syn.Map(given_item_iso, skip_l("given", Syn.Seq(nm, ty))))
+
+	// Guard item axis (`GuardItem`)
+	guard_disp := handle3("GuardItem", {g, nm, v} =>
+		Syn.Alt(
+			Syn.Map(guard_typed_iso, Syn.Seq(skip_l("guard", between("(", ")", g)), seq3(nm, skip_l(":", Syn.Ref("type")), skip_l(":=", v)))),
+			Syn.Map(guard_untyped_iso, seq3(skip_l("guard", between("(", ")", g)), nm, skip_l(":=", v)))))
+	guard_kw := {col, eq} => handle3("GuardItem", {g, nm, v} =>
+		Syn.Alt(
+			Syn.Map(guard_typed_iso, Syn.Seq(skip_l("guard", between("(", ")", g)), seq3(nm, skip_l(col, Syn.Ref("type")), skip_l(eq, v)))),
+			Syn.Map(guard_untyped_iso, seq3(skip_l("guard", between("(", ")", g)), nm, skip_l(eq, v)))))
+	guard_kw_semi := {col, eq} => handle3("GuardItem", {g, nm, v} =>
+		Syn.Alt(
+			Syn.Map(guard_typed_iso, skip_r(Syn.Seq(skip_l("guard", between("(", ")", g)), seq3(nm, skip_l(col, Syn.Ref("type")), skip_l(eq, v))), ";")),
+			Syn.Map(guard_untyped_iso, skip_r(seq3(skip_l("guard", between("(", ")", g)), nm, skip_l(eq, v)), ";"))))
+	guard_sexp := handle3("GuardItem", {g, nm, v} =>
+		Syn.Alt(
+			Syn.Map(guard_typed_iso, between("(", ")", skip_l("guard", Syn.Seq(g, seq3(nm, skip_l(":", Syn.Ref("type")), v))))),
+			Syn.Map(guard_untyped_iso, between("(", ")", skip_l("guard", seq3(g, nm, v))))))
+	guard_polish := handle3("GuardItem", {g, nm, v} =>
+		Syn.Alt(
+			Syn.Map(guard_typed_iso, skip_l("guardt", Syn.Seq(g, seq3(nm, Syn.Ref("type"), v)))),
+			Syn.Map(guard_untyped_iso, skip_l("guard", seq3(g, nm, v)))))
+
+	// Module-local Let item axis (`LetItem`)
+	let_item_kw := {kw, col, eq} => handle3("LetItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(let_typed_iso, seq3(skip_l(kw, nm), skip_l(col, ty), skip_l(eq, v))),
+			Syn.Map(let_untyped_iso, Syn.Seq(skip_l(kw, nm), skip_l(eq, v)))))
+	let_item_semi := {kw, col, eq} => handle3("LetItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(let_typed_iso, skip_r(seq3(skip_l(kw, nm), skip_l(col, ty), skip_l(eq, v)), ";")),
+			Syn.Map(let_untyped_iso, skip_r(Syn.Seq(skip_l(kw, nm), skip_l(eq, v)), ";"))))
+	let_item_sexp := handle3("LetItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(let_typed_iso, between("(", ")", skip_l("let", seq3(nm, skip_l(":", ty), v)))),
+			Syn.Map(let_untyped_iso, between("(", ")", skip_l("let", Syn.Seq(nm, v))))))
+	let_item_polish := handle3("LetItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(let_typed_iso, skip_l("lett", seq3(nm, ty, v))),
+			Syn.Map(let_untyped_iso, skip_l("letd", Syn.Seq(nm, v)))))
+
+	// Exported Def item axis (`DefItem`)
+	def_item_disp := handle3("DefItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(def_typed_iso, seq3(nm, skip_l(":", ty), skip_l(":=", v))),
+			Syn.Map(def_untyped_iso, Syn.Seq(nm, skip_l(":=", v)))))
+	def_item_kw := {kw, col, eq} => handle3("DefItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(def_typed_iso, seq3(skip_l(kw, nm), skip_l(col, ty), skip_l(eq, v))),
+			Syn.Map(def_untyped_iso, Syn.Seq(skip_l(kw, nm), skip_l(eq, v)))))
+	def_item_semi := {kw, col, eq} => handle3("DefItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(def_typed_iso, skip_r(seq3(skip_l(kw, nm), skip_l(col, ty), skip_l(eq, v)), ";")),
+			Syn.Map(def_untyped_iso, skip_r(Syn.Seq(skip_l(kw, nm), skip_l(eq, v)), ";"))))
+	def_item_sexp := handle3("DefItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(def_typed_iso, between("(", ")", skip_l("def", seq3(nm, skip_l(":", ty), v)))),
+			Syn.Map(def_untyped_iso, between("(", ")", skip_l("def", Syn.Seq(nm, v))))))
+	def_item_polish := handle3("DefItem", {nm, ty, v} =>
+		Syn.Alt(
+			Syn.Map(def_typed_iso, skip_l("deft", seq3(nm, ty, v))),
+			Syn.Map(def_untyped_iso, skip_l("def", Syn.Seq(nm, v)))))
+
+	// ---- 4. Shared Module Subspaces & 13 Concrete Full-Module Syntaxes
+	let mod_infix_base := carve(module_core_grammar, [root_std, bin_infix, ty_arrow_std, ty_pi_kw])
+	let mod_ml_base := carve(mod_infix_base, append([let_in, if_then_else], rec_brace_eq))
+	let mod_c_base := carve(mod_infix_base, [app_paren])
+	let mod_sexp_base := carve(module_core_grammar, append(
+		[root_std, mod_bin_sexp, app_sexp, if_sexp, ty_arrow_sexp, ty_pi_sexp, test_sexp, given_sexp, guard_sexp, let_item_sexp, def_item_sexp],
+		append(open_sexp, rec_sexp)))
+
+	disp_mod_syn := carve(module_core_grammar, append(
+		[root_std, bin_infix, app_paren, lam_disp, let_brace_walrus, if_disp,
+		 ty_arrow_std, ty_pi_disp, test_kw_eq("test", "="), given_kw(":"), guard_disp,
+		 let_item_kw("let", ":", ":="), def_item_disp],
+		append(open_disp, rec_brace_walrus)))
+
+	haskell_mod_syn := carve(mod_ml_base, append(
+		[app_juxt, lam_haskell, test_kw_eq("test", "="), given_kw("::"),
+		 guard_kw("::", "="), let_item_kw("local", "::", "="), def_item_kw("def", "::", "=")],
+		open_kw("import")))
+
+	ml_mod_syn := carve(mod_ml_base, append(
+		[app_pipe, lam_ml, test_kw_eq("test", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		open_kw("open")))
+
+	rust_mod_syn := carve(mod_c_base, append(
+		[lam_rust, let_brace_eq, if_rust, test_kw_semi("assert", "="), given_kw_semi(":"),
+		 guard_kw_semi(":", "="), let_item_semi("local", ":", "="), def_item_semi("fn", ":", "=")],
+		append(open_kw_semi("use"), rec_brace_colon)))
+
+	js_mod_syn := carve(module_core_grammar, append(
+		[root_std, bin_infix, app_paren, lam_js, let_const_brace, if_ternary,
+		 ty_arrow_js, ty_pi_js, test_kw_semi("expect", "="), given_kw_semi(":"),
+		 guard_kw_semi(":", "="), let_item_semi("let", ":", "="), def_item_semi("export", ":", "=")],
+		append(open_kw_semi("import"), rec_brace_colon)))
+
+	python_mod_syn := carve(mod_c_base, append(
+		[lam_python, let_paren_walrus, if_python, test_kw_eq("assert", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		append(open_kw("import"), rec_brace_colon)))
+
+	scheme_mod_syn  := carve(mod_sexp_base, [lam_scheme,  let_scheme])
+	clojure_mod_syn := carve(mod_sexp_base, [lam_clojure, let_clojure])
+
+	elixir_mod_syn := carve(mod_c_base, append(
+		[lam_elixir, let_paren_eq, if_elixir, test_kw_eq("test", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		append(open_kw("import"), rec_brace_colon)))
+
+	ruby_mod_syn := carve(mod_c_base, append(
+		[lam_ruby, let_paren_eq, if_ruby, test_kw_eq("test", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		append(open_kw("require"), rec_brace_colon)))
+
+	lua_mod_syn := carve(mod_c_base, append(
+		[lam_lua, let_local_do, if_ruby, test_kw_eq("test", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("def", ":", "=")],
+		append(open_kw("require"), rec_brace_eq)))
+
+	swift_mod_syn := carve(mod_c_base, append(
+		[lam_swift, let_brace_eq, if_rust, test_kw_eq("test", "="), given_kw(":"),
+		 guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("func", ":", "=")],
+		append(open_kw("import"), rec_brace_colon)))
+
+	polish_mod_syn := carve(module_core_grammar, append(
+		[root_std, mod_bin_polish, app_polish, lam_polish, let_polish, if_polish,
+		 ty_arrow_polish, ty_pi_polish, test_polish, given_polish, guard_polish,
+		 let_item_polish, def_item_polish],
+		append(open_kw("open"), rec_polish)))
+
+	// ---- 5. Shared Lowering: Unified ModAST -> Stage 2 `core_ir.disp`
+	let rec lower_mod_expr := {locals, e} => {
+		let tag := e.fst
+		let pay := e.snd
+		if (tag == "Num") { c_lit(pay) }
+		else if (tag == "Str") { c_lit(pay) }
+		else if (tag == "Var") {
+			if (pay == "t") { c_leaf } else { c_var(pay) }
+		}
+		else if (tag == "App") {
+			c_app(lower_mod_expr(locals, pay.fst), lower_mod_expr(locals, pay.snd))
+		}
+		else if (tag == "Bin") {
+			let (op, lr) := pay
+			let lhs := lower_mod_expr(locals, lr.fst)
+			let rhs := lower_mod_expr(locals, lr.snd)
+			if (op == "==") { c_apps(c_sugar("tree_eq"), [lhs, rhs]) }
+			else if (op == "+") { c_apps(c_var("Nat.add"), [lhs, rhs]) }
+			else if (op == "-") { c_apps(c_var("Nat.saturating_sub"), [lhs, rhs]) }
+			else if (op == "*") { c_apps(c_var("Nat.mul"), [lhs, rhs]) }
+			else { c_apps(c_var(op), [lhs, rhs]) }
+		}
+		else if (tag == "Lam") {
+			let (p, b) := pay
+			c_lam(p, lower_mod_expr(cons(p, locals), b))
+		}
+		else if (tag == "Let") {
+			let (x, vb) := pay
+			let v := lower_mod_expr(locals, vb.fst)
+			let b := lower_mod_expr(cons(x, locals), vb.snd)
+			c_app(c_lam(x, b), v)
+		}
+		else if (tag == "If") {
+			let (c, te) := pay
+			let cc := lower_mod_expr(locals, c)
+			let th := lower_mod_expr(locals, te.fst)
+			let el := lower_mod_expr(locals, te.snd)
+			c_if(locals, cc, th, el)
+		}
+		else if (tag == "Arrow") {
+			c_arrow(lower_mod_expr(locals, pay.fst), lower_mod_expr(locals, pay.snd))
+		}
+		else if (tag == "Pi") {
+			let (nm, dc) := pay
+			c_pi(nm, lower_mod_expr(locals, dc.fst), lower_mod_expr(cons(nm, locals), dc.snd))
+		}
+		else if (tag == "UseMod") {
+			let (is_raw, path) := pay
+			if (is_raw) { c_use(path, true, opt_some([])) }
+			else { c_use(path, false, opt_none) }
+		}
+		else if (tag == "RecLit") {
+			let fs := map(pay, {f} => pair(f.fst, lower_mod_expr(locals, f.snd)))
+			c_rec(fs)
+		}
+		else { c_leaf }
+	}
+
+	let lower_opt_ty := {oty} =>
+		if (oty.fst == "Some") { opt_some(lower_mod_expr([], oty.snd)) } else { opt_none }
+
+	let lower_mod_item := {it} => {
+		let tag := it.fst
+		let pay := it.snd
+		if (tag == "OpenItem") { c_open(lower_mod_expr([], pay)) }
+		else if (tag == "TestItem") { c_test(lower_mod_expr([], pay.fst), lower_mod_expr([], pay.snd)) }
+		else if (tag == "DefItem") {
+			let (nm, otv) := pay
+			c_def(nm, lower_opt_ty(otv.fst), lower_mod_expr([], otv.snd))
+		}
+		else if (tag == "LetItem") {
+			let (nm, otv) := pay
+			c_let(nm, lower_opt_ty(otv.fst), lower_mod_expr([], otv.snd))
+		}
+		else if (tag == "GuardItem") {
+			let (g_e, rest) := pay
+			let (nm, otv) := rest
+			c_decl(c_app(c_var("guard"), lower_mod_expr([], g_e)), nm, lower_opt_ty(otv.fst), opt_some(lower_mod_expr([], otv.snd)))
+		}
+		else if (tag == "GivenItem") {
+			let (nm, ty) := pay
+			c_given(nm, opt_some(lower_mod_expr([], ty)), opt_none)
+		}
+		else { c_open(c_leaf) }
+	}
+
+	lower_module := {items} => parse_ok(map(items, lower_mod_item))
+
+	/// Wrap ANY carved module grammar as a Stage 2 `#syntax "<path>"` frontend!
+	make_frontend := {g} => {src} =>
+		res_bind(run_parse_slot(g, "module", src), lower_module)
+
+	/// Transpile an entire Disp module between ANY two carved module syntaxes!
+	transpile_module := {src_g, dst_g, code} => transpile_slot(src_g, dst_g, "module", code)
+}
