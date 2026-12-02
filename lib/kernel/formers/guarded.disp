@@ -15,7 +15,7 @@ raw {
 	let eff_bind := Chk.bind
 
 	/// Structural type equality modulo `Val.conc` vs `Val.fork` boxing and `Nu` closure identity
-	let rec same_type_v : Pair(Eval, Pair(Val, Val)) -> Bool := {req} => {
+	let rec same_type_v := {req} => {
 		let (E, X, Y) := req
 		if (X == Y) { true }
 		else {
