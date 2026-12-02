@@ -24,9 +24,9 @@ raw {
 			with_quot_sym(domain, norm, q, with_tag(q, pair("Quot", payload), E))
 		},
 		{payload, q, c_v, E} => assume_of_v(Val.left(payload))(q, pair("Some", c_v), E))
-	quot_chk_id := quot_chk
-	quot_t : {A : TypeVal, norm : Any} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, norm), quot_chk, quot_asm)
-	let quot_t_v := {A_v, norm_v} => mk_type_val(Val.fork(A_v, norm_v), quot_chk, quot_asm)
+	let quot_fns := mk_former(quot_chk, quot_asm, "Quot", "", {d_v} => pair("Sub1", Val.left(d_v)))
+	quot_t : {A : TypeVal, norm : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, norm), quot_fns)
+	let quot_t_v := {A_v, norm_v} => mk_type_val_f(0, Val.fork(A_v, norm_v), quot_fns)
 
 	/// Quotient function type `quot_pi(A, norm, fam)`: must respect equivalence classes under `norm`
 	let quot_pi_chk := Chk.from({payload, f} => {
@@ -34,7 +34,7 @@ raw {
 		let assert_resp := {r1, r2} => {
 			E <- Chk.get_ev
 			if (Eval.check_eq(E, r1, r2) == "True") { Chk.pure(r1) }
-			else { Chk.fail(pair("Fault", pair("Quotient violation", pair(Val.to_raw(Eval.deep_resolve(E, r1)), Val.to_raw(Eval.deep_resolve(E, r2)))))) }
+			else { Chk.fail(Why.fault(Why.mismatch("Quot", diag_val(E, r1), diag_val(E, r2)))) }
 		}
 		Chk.quant(quot_t_v(domain, norm), "NoRec", f, {q, backing} => {
 			r1  <- Chk.eval(f, q)
@@ -72,9 +72,9 @@ raw {
 			let (domain, norm, codomain) := unpack_v3(payload)
 			refute_ho(quot_pi_chk, payload, pi_t_v(quot_t_v(domain, norm), codomain), g, c_v, E)
 		})
-	quot_pi_chk_id := quot_pi_chk
+	let quot_pi_fns := mk_former(quot_pi_chk, quot_pi_asm, "QuotPi", "UnresFn", {d_v} => { let (A_v, _n, fam_v) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) })
 	quot_pi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
-		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_chk, quot_pi_asm)
+		mk_type_f_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_fns)
 	quot_fn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
 
 	/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
@@ -85,9 +85,9 @@ raw {
 			with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
-	opaque_chk_id := opaque_chk
+	let opaque_fns := mk_former(opaque_chk, opaque_asm, "Opaque", "", {d_v} => pair("Sub1", Val.left(d_v)))
 	opaque_with_elim : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
-		mk_type_v_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_chk, opaque_asm)
+		mk_type_f_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_fns)
 
 	/// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so loops exceed cap!)
 	/// Intro: compute concrete `bound(arg)`, run `f(arg)` under that step cap, check result at `fam(arg)`
@@ -99,7 +99,7 @@ raw {
 				lim_v <- Chk.eval(bound, arg)
 				E_b   <- Chk.get_ev
 				let rlim := Eval.deep_resolve(E_b, lim_v)
-				_     <- Chk.guard(Val.is_conc(rlim), "Step bound not concrete")
+				_     <- Chk.guard(Val.is_conc(rlim), {_} => Why.unsure(Why.step_cap("NotConc")))
 				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(rlim))))
 				r     <- Chk.eval(f, arg)
 				_     <- Chk.upd_ev({E2} => Eval.set_cap(E2, Eval.cap(E_b)))
@@ -116,8 +116,8 @@ raw {
 				if (is_fork(Eval.cap(self))) {
 					let cap := Eval.cap(self)
 					Eval.pure(self, fuel, next, bound, x, {_Eb, fl_b, nx_b, lim_v} =>
-						if (not(Val.is_conc(lim_v))) { "Step bound not concrete" }
-						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { "Step cap exceeded" }
+						if (not(Val.is_conc(lim_v))) { Why.unsure(Why.step_cap("NotConc")) }
+						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { Why.unsure(Why.step_cap("Exceeded")) }
 						else { prev(Eval.set_cap(self, pair("Cap", cap.snd.saturating_sub(Val.conc_val(lim_v)))), fl_b, nx_b, g, x, stack, k) })
 				}
 				else { prev(self, fuel, next, g, x, stack, k) }, E0))
@@ -126,8 +126,8 @@ raw {
 			let (domain, codomain, _bound) := unpack_v3(payload)
 			refute_ho(bounded_pi_chk, payload, pi_t_v(domain, codomain), g, c_v, E)
 		})
-	bounded_pi_chk_id := bounded_pi_chk
+	let bounded_pi_fns := mk_former(bounded_pi_chk, bounded_pi_asm, "BoundedPi", "UnresFn", {d_v} => { let (A_v, fam_v, _b) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) })
 	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
-		mk_type_v_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_chk, bounded_pi_asm)
+		mk_type_f_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_fns)
 	bounded_t : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
 }

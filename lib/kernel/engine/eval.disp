@@ -114,6 +114,7 @@ raw {
 		arg_tys : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { ext_get(Eval.scope(E), "ArgTys", []) }
 		mode : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(Eval.scope(E), "Mode", t) }
 		is_check : Eval -> Bool := {E} => is_leaf(Eval.mode(E))
+		diag :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(Eval.scope(E), "Diag", false) }
 
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { if (is_leaf(c)) { E } else { E.with_ext(pair(c, pair([], []))) } }
@@ -247,26 +248,6 @@ raw {
 			}
 		}
 
-		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
-			if (Val.is_conc(v)) { v }
-			else if (Val.is_sym(v)) {
-				let hit := app_lookup(sm, v)
-				if (is_found(hit)) {
-					let r := hit.snd(E, 0, 0, Val.unbox_ask, v, [], t)
-					if (is_fork(r) && r.fst == "Unbox") { r.snd } else { v }
-				}
-				else { v }
-			}
-			else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val_go(E, sm, v.snd)) }
-			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val_go(E, sm, vl), Eval.unbox_val_go(E, sm, vr)) }
-			else { v }
-
-		/// Recursively substitute abstract type handles with their stand-ins (O(1) on `Conc` or empty `sym_map`)
-		unbox_val :: {E : Eval, v : Tree} -> Tree :=> {
-			let sm := app_sym(E.app)
-			if (Val.is_conc(v) || is_leaf(sm)) { v } else { Eval.unbox_val_go(E, sm, v) }
-		}
-
 		/// Symmetric equality check: consults single-handle `EqQ` walls/redirects on both sides, then relational `E.eq`
 		rec check_eq :: {E : Eval, a : Tree, b : Tree} -> Tree :=>
 			if (a == b && not(Val.is_sym(a))) { "True" }
@@ -283,10 +264,10 @@ raw {
 						let qb := ask_eq_val(sm, E, rb, ra)
 						if (is_fork(qb) && qb.fst == "Subst") { Eval.check_eq(E, a, qb.snd) }
 						else if (is_fork(qa) && qa.fst == "Wall") {
-							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa.snd }
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa }
 						}
 						else if (is_fork(qb) && qb.fst == "Wall") {
-							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qb.snd }
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qb }
 						}
 						else { E.eq(E, a, b) }
 					}
@@ -385,10 +366,47 @@ raw {
 
 	/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `Val.conc(v)` and returns `Bool`
 	drive_type := {v, meta_p} => {
-		let (_lvl, data, chk_fn, _asm_fn) := meta_p
+		let (_lvl, data, chk_fn, _rest) := meta_p
 		is_yes(chk_fn(Val.conc(data))(E_check_base, CHECK_FUEL, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
 	}
 	drive_stem := t(drive_type)
+
+	/// True when symbolic fork `v` is an abstract type value (`tag == "Abs"`), left untouched so `unbox_val` is idempotent
+	let is_abs_type_v := {v} =>
+		if (Val.left(v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(v))) {
+			let (_, _, _, _, fns_v) := unpack_v5(v)
+			if (Val.is_conc(fns_v)) {
+				let (_c, _a, meta) := Val.conc_val(fns_v)
+				is_fork(meta) && meta.fst == "Abs"
+			}
+			else { false }
+		}
+		else { false }
+
+	impl Eval {
+		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
+			if (Val.is_conc(v)) { v }
+			else if (Val.is_sym(v)) {
+				let hit := app_lookup(sm, v)
+				if (is_found(hit)) {
+					let r := hit.snd(E, 0, 0, Val.unbox_ask, v, [], t)
+					if (is_fork(r) && r.fst == "Unbox") { r.snd } else { v }
+				}
+				else { v }
+			}
+			else if (Val.is_stem_v(v)) { Val.stem(Eval.unbox_val_go(E, sm, v.snd)) }
+			else if (Val.is_fork_v(v)) {
+				if (is_abs_type_v(v)) { v }
+				else { let (vl, vr) := v.snd; Val.fork(Eval.unbox_val_go(E, sm, vl), Eval.unbox_val_go(E, sm, vr)) }
+			}
+			else { v }
+
+		/// Recursively substitute abstract type handles with their stand-ins (idempotent; O(1) on `Conc` or empty `sym_map`)
+		unbox_val :: {E : Eval, v : Tree} -> Tree :=> {
+			let sm := app_sym(E.app)
+			if (Val.is_conc(v) || is_leaf(sm)) { v } else { Eval.unbox_val_go(E, sm, v) }
+		}
+	}
 
 	// ---------------------------------------------------------------- core `Eval -> Eval` combinators & plain-data checks
 	/// Attach a targeted `f(x)` rule on `x` when `f` is a triage or symbolic, or on `f` when `f` is a concrete non-triage
@@ -488,30 +506,27 @@ raw {
 				if (t0 == tag || Eval.deep_resolve(self, t0) == Eval.deep_resolve(self, tag) || Eval.check_eq(self, t0, tag) == "True") { true }
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
-			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Err", "Compares abstract value")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { pair("Fault", "Applies abstract value") }
-			else if (x == u && Val.is_triage(f)) { pair("Fault", "Inspects abstract value") }
+			else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Abstract")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Abstract")) }
+			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Abstract")) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// Abstract type parameter layer for `forall_k` / `forall_at`: answers `UnboxQ` and blocks inspecting/comparing `X`
 	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == Val.unbox_ask) { pair("Unbox", real_v) }
-			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Refuse", "Compares abstract type")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { "Applies abstract type" }
-			else if (x == u && Val.is_triage(f)) { "Inspects abstract type" }
+			else if (Val.is_eq_ask(f)) { Why.type_wall(Why.barrier("Compare", "AbsType")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { Why.type_wall(Why.barrier("Apply", "AbsType")) }
+			else if (x == u && Val.is_triage(f)) { Why.type_wall(Why.barrier("Inspect", "AbsType")) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	/// Opt-in diagnostic payload mode (off on fast `T(v)` checks, enabled by `why_at` and refutation)
+	with_diag : {E : Eval} -> Eval :=> Eval.set_scope(E, "Diag", true)
+	diag_val :: {E : Eval, v : Tree} -> Tree :=> if (Eval.diag(E)) { Val.to_raw(Eval.deep_resolve(E, v)) } else { t }
 
 	/// One type in two spellings: an abstract type's handle in one where the other has its stand-in
 	same_unboxed :: {E : Eval, X : Tree, Y : Tree} -> Bool :=>
 		if (X == Y) { true } else { Eval.unbox_val(E, X) == Eval.unbox_val(E, Y) }
-
-	is_wall_err : Tree -> Bool := {r} =>
-		if (is_fork(r) && r.fst == "Fault") {
-			let msg := r.snd
-			msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly" || msg == "Not plain data" || msg == "Compares non-data value" || msg == "Inspects non-data value"
-		}
-		else { r == "Inspects abstract type" || r == "Applies abstract type" || r == "Compares abstract type" }
 
 	/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
 	/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.
