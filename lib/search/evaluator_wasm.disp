@@ -1,0 +1,13 @@
+// The Wasm-0/1 interpreter (lib/wasm/eval.disp) as a scorer `Evaluator`, costing its graded ops.
+// lint-allow-file(no-tree-type)
+open use "../kernel/prelude.disp"
+open use "../option.disp"
+open use "scorer.disp"
+open use raw "../wasm/eval.disp"
+
+/// `Nat -> Evaluator`: runs a program on its argument list, giving up after `fuel` ops or on any fault.
+/// Typed `Tree` because the kernel cannot run the interpreter on an unknown program.
+Evaluator.wasm : Tree := {fuel, prog, args} => {
+	let (st, res, _, ops, _) := Wasm.exec_raw(prog, pair(pair(args, []), fuel))
+	if (st == "Done") { Some(pair(res, ops)) } else { None }
+}

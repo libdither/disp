@@ -1,0 +1,257 @@
+// Tests for lib/wasm: U64 arithmetic, every interpreter status, the programs and their
+// grades (ops, cache misses), the Nat round trip, the tree ops and programs, morphism.disp's
+// kernel-checked theorem, and what proofs.disp's theorems are about. proofs.disp's
+// theorems themselves are checked in proofs.test.disp (slow).
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use "../list.disp"
+open use "../option.disp"
+open use raw "u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use "morphism.disp"
+open use "proofs.disp"
+
+let w := U64.of_nat
+
+// ---- U64
+test U64.to_nat(w(0)) = 0
+test U64.to_nat(w(200)) = 200
+test w(1) = U64.one
+test U64.try_from_nat(5) = Some(w(5))
+// the overflow check, at width 8: 300 = 44 + 256, so 1 is left over
+test Bits.of_nat(u8_zero, 300) = pair(Bits.of_nat(u8_zero, 44).fst, 1)
+test U64.add(w(13), w(29)) = w(42)
+test U64.add(U64.max, U64.one) = U64.zero
+test U64.add_carry(U64.max, w(2)) = pair(U64.one, true)
+test U64.add_carry(w(2), w(3)) = pair(w(5), false)
+test U64.inc(w(41)) = w(42)
+test U64.sub(w(50), w(8)) = w(42)
+test U64.sub(U64.zero, U64.one) = U64.max
+test U64.sub(w(3), w(5)) = U64.sub(U64.max, U64.one)
+test U64.mul(w(6), w(7)) = w(42)
+test U64.mul(U64.max, U64.max) = U64.one
+test U64.mul(U64.max, w(2)) = U64.sub(U64.max, U64.one)
+test U64.div_u(w(100), w(7)) = w(14)
+test U64.rem_u(w(100), w(7)) = w(2)
+test U64.div_u(w(7), w(100)) = w(0)
+test U64.div_u(U64.max, w(2)) = U64.shr_u(U64.max, U64.one)
+test U64.rem_u(U64.max, w(10)) = w(5)
+test U64.shl(w(3), w(4)) = w(48)
+test U64.shl(U64.one, w(64)) = U64.one
+test U64.shl(U64.max, w(63)) = U64.shl(U64.one, w(63))
+test U64.shr_u(w(48), w(4)) = w(3)
+test U64.shr_u(U64.max, w(63)) = U64.one
+test U64.bit_and(w(12), w(10)) = w(8)
+test U64.bit_or(w(12), w(10)) = w(14)
+test U64.bit_xor(w(12), w(10)) = w(6)
+test U64.bit_not(U64.zero) = U64.max
+test U64.is_zero(w(0)) = true
+test U64.eq(w(9), w(9)) = true
+test U64.lt_u(w(3), w(4)) = true
+test U64.lt_u(w(4), w(4)) = false
+test U64.lt_u(w(5), U64.max) = true
+test U64.le_u(w(4), w(4)) = true
+test U64.le_u(U64.max, w(4)) = false
+test U64.bit_at(w(5), 2) = true
+test U64.bit_at(w(5), 1) = false
+test U64.low_nat(w(29), 4) = 13
+
+// ---- Straight-line programs
+let r_add := Wasm.exec(Wasm.add_u64, [w(2), w(3)], [], 10)
+test Wasm.status(r_add) = "Done"
+test Wasm.result(r_add) = w(5)
+test Wasm.ops(r_add) = 3
+test Wasm.misses(r_add) = 0
+test Wasm.result(Wasm.exec(Wasm.add_u64, [U64.max, w(2)], [], 10)) = U64.one
+test Wasm.result(Wasm.exec(Wasm.add_checked, [w(40), w(2)], [], 10)) = w(42)
+test Wasm.ops(Wasm.exec(Wasm.add_checked, [w(40), w(2)], [], 10)) = 8
+test Wasm.status(Wasm.exec(Wasm.add_checked, [U64.max, w(2)], [], 10)) = "Trap"
+test Wasm.result(Wasm.exec(Wasm.add_checked, [U64.max, w(2)], [], 10)) = U64.zero
+test Wasm.result(Wasm.exec(Wasm.dbl_u64, [w(21)], [], 10)) = w(42)
+test Wasm.result(Wasm.exec(Wasm.sat_sub_u64, [w(50), w(8)], [], 10)) = w(42)
+test Wasm.result(Wasm.exec(Wasm.sat_sub_u64, [w(8), w(50)], [], 10)) = w(0)
+test Wasm.result(Wasm.exec(Wasm.mul_u64, [w(6), w(7)], [], 10)) = w(42)
+
+// ---- Loops: equal answers, very different op counts
+let r_sum := Wasm.exec(Wasm.sum_to_n, [w(10)], [], 1000)
+let r_closed := Wasm.exec(Wasm.sum_to_n_closed, [w(10)], [], 1000)
+test Wasm.result(r_sum) = w(55)
+test Wasm.result(r_sum) = Wasm.result(r_closed)
+test Wasm.ops(r_sum) = 137
+test Wasm.ops(r_closed) = 7
+test Wasm.result(Wasm.exec(Wasm.sum_to_n, [w(0)], [], 1000)) = w(0)
+test Wasm.result(Wasm.exec(Wasm.fib_iter, [w(10)], [], 1000)) = w(55)
+test Wasm.result(Wasm.exec(Wasm.fib_iter, [w(1)], [], 1000)) = w(1)
+test Wasm.status(Wasm.exec(Wasm.sum_to_n, [w(10)], [], 50)) = "Fuel"
+test Wasm.ops(Wasm.exec(Wasm.sum_to_n, [w(10)], [], 50)) = 50
+
+// ---- Locality: the same sixteen words, adjacent or a cache line apart
+let sixteen := map([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], w)
+let r_seq := Wasm.exec(Wasm.sum_mem_seq, [], sixteen, 1000)
+let r_strided := Wasm.exec(Wasm.sum_mem_strided, [], spread_words(8, sixteen), 1000)
+test Wasm.result(r_seq) = w(136)
+test Wasm.result(r_strided) = w(136)
+test Wasm.ops(r_seq) = Wasm.ops(r_strided)
+test Wasm.misses(r_seq) = 2
+test Wasm.misses(r_strided) = 16
+test Wasm.mem(r_seq) = sixteen
+test length(Wasm.mem(r_strided)) = 128
+
+// ---- Every other status, and memory
+test Wasm.status(Wasm.exec(WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.DivU]), [w(1), w(0)], [], 9)) = "DivZero"
+test Wasm.status(Wasm.exec(WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.RemU]), [w(1), w(0)], [], 9)) = "DivZero"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 4, [WInstr.Const(w(4)), WInstr.Load(0)]), [], [], 9)) = "OOB"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 4, [WInstr.Const(w(2)), WInstr.Load(2)]), [], [], 9)) = "OOB"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 4, [WInstr.Const(U64.max), WInstr.Const(w(1)), WInstr.Store(1)]), [], [], 9)) = "OOB"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Add]), [], [], 9)) = "Underflow"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, []), [], [], 9)) = "Underflow"
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Trap]), [], [], 9)) = "Trap"
+test Wasm.status(Wasm.exec(WFunc.new(1, 0, 0, [WInstr.LGet(1)]), [w(1)], [], 9)) = "BadLocal"
+test Wasm.status(Wasm.exec(WFunc.new(1, 0, 0, [WInstr.Const(w(1)), WInstr.LSet(1)]), [w(1)], [], 9)) = "BadLocal"
+let r_mem := Wasm.exec(WFunc.new(0, 0, 3, [WInstr.Const(w(1)), WInstr.Const(w(7)), WInstr.Store(1), WInstr.Const(w(0)), WInstr.Load(2)]), [], [w(5)], 9)
+test Wasm.result(r_mem) = w(7)
+test Wasm.mem(r_mem) = [w(5), w(0), w(7)]
+test Wasm.misses(r_mem) = 1
+// Ret and Br past every label return the top of the stack; Drop pops
+test Wasm.result(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Const(w(1)), WInstr.Ret, WInstr.Trap]), [], [], 9)) = w(1)
+test Wasm.result(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Block([WInstr.Const(w(2)), WInstr.Br(1), WInstr.Trap])]), [], [], 9)) = w(2)
+test Wasm.result(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Const(w(3)), WInstr.Const(w(4)), WInstr.Drop]), [], [], 9)) = w(3)
+test Wasm.ops(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Block([WInstr.Const(w(2)), WInstr.Br(0), WInstr.Trap])]), [], [], 9)) = 3
+
+// ---- Round trips and the morphism
+test run_wasm_u64_2(Wasm.add_u64, 10, w(2), w(3)) = Some(w(5))
+test run_wasm_u64_2(Wasm.add_checked, 10, U64.max, w(1)) = None
+test run_wasm_u64_1(Wasm.dbl_u64, 10, w(4)) = Some(w(8))
+test run_wasm_nat2(Wasm.add_checked, Nat.add, 20, 17, 25) = Nat.add(17, 25)
+test run_wasm_nat2(Wasm.add_checked, Nat.add, 20, 0, 0) = Nat.add(0, 0)
+test run_wasm_nat2(Wasm.add_checked, Nat.add, 20, 100, 1) = 101
+test run_wasm_nat2(Wasm.mul_u64, Nat.mul, 20, 6, 7) = Nat.mul(6, 7)
+// out of fuel: the fallback answers
+test run_wasm_nat2(Wasm.add_checked, Nat.add, 2, 17, 25) = 42
+test run_wasm_nat2(Wasm.add_checked, {_a, _b} => 0, 2, 17, 25) = 0
+// the kernel accepted the theorem, and taking f := U64.add gives the real interpreter
+test Wasm.morphism_checked = true
+test assoc("Add", with_prim("Add", U64.add)) = assoc("Add", Wasm.binops)
+test assoc("Add", Wasm.binops) = Some(U64.add)
+test Wasm.exec_with(with_prim("Add", U64.add), Wasm.add_u64, pair(pair([w(9), w(4)], []), 3)) = Wasm.exec_raw(Wasm.add_u64, pair(pair([w(9), w(4)], []), 3))
+
+// ---- Tree ops, one at a time (a WTFunc pads with t, so a missing arg is the leaf)
+let tree1 := {body, v} => Wasm.result(Wasm.exec_tree(WTFunc.new(1, 0, 0, append([WInstr.LGet(0)], body)), [v], [], 9))
+let tree2 := {body, a, b} => Wasm.result(Wasm.exec_tree(WTFunc.new(2, 0, 0, append([WInstr.LGet(0), WInstr.LGet(1)], body)), [a, b], [], 9))
+test Wasm.result(Wasm.exec_tree(WTFunc.new(0, 0, 0, [WInstr.TLeaf]), [], [], 9)) = t
+test tree1([WInstr.TTag], t) = w(0)
+test tree1([WInstr.TTag], t(t)) = w(1)
+test tree1([WInstr.TTag], t(t, t)) = w(2)
+test tree1([WInstr.TChild0], t) = t
+test tree1([WInstr.TChild0], t(5)) = 5
+test tree1([WInstr.TChild0], t(5, 7)) = 5
+test tree1([WInstr.TChild1], t) = t
+test tree1([WInstr.TChild1], t(5)) = t
+test tree1([WInstr.TChild1], t(5, 7)) = 7
+test tree1([WInstr.TMkStem], 5) = t(5)
+test tree2([WInstr.TMkFork], 5, 7) = t(5, 7)
+test tree2([WInstr.TEq], 5, 5) = w(1)
+test tree2([WInstr.TEq], 5, 7) = w(0)
+test Wasm.result(Wasm.exec_tree(WTFunc.new(1, 0, 0, [WInstr.LGet(0)]), [], [], 9)) = t
+test Wasm.status(Wasm.exec_tree(WTFunc.new(0, 0, 0, [WInstr.TMkFork]), [], [], 9)) = "Underflow"
+test Wasm.ops(Wasm.exec_tree(WTFunc.new(0, 0, 0, [WInstr.TTag]), [], [], 9)) = 1
+test Wasm.misses(Wasm.exec_tree(WTFunc.new(0, 0, 0, [WInstr.TTag]), [], [], 9)) = 0
+test Wasm.result(Wasm.exec_tree(WTFunc.new(0, 0, 0, [WInstr.Trap]), [], [], 9)) = t
+test Wasm.mem(Wasm.exec_tree(WTFunc.new(0, 0, 2, [WInstr.Const(w(0)), WInstr.TLeaf, WInstr.TMkStem, WInstr.Store(1), WInstr.TLeaf]), [], [], 9)) = [t, t(t)]
+// a WFunc still pads with the zero word
+test Wasm.result(Wasm.exec(WFunc.new(1, 0, 0, [WInstr.LGet(0)]), [], [], 9)) = U64.zero
+
+// ---- Tree programs against the library (length and reverse: lib/core/list.disp's specs)
+let big := 2000
+test run_wt_2(WTFunc.nat_add, Nat.add, big, 3, 4) = 7
+test run_wt_2(WTFunc.nat_add, Nat.add, big, 0, 5) = Nat.add(0, 5)
+test run_wt_2(WTFunc.nat_add, Nat.add, big, 12, 9) = Nat.add(12, 9)
+test Wasm.ops(Wasm.exec_tree(WTFunc.nat_add, [3, 4], [], big)) = 46
+test run_wt_1(WTFunc.nat_dbl, Nat.dbl, big, 0) = 0
+test run_wt_1(WTFunc.nat_dbl, Nat.dbl, big, 7) = Nat.dbl(7)
+test run_wt_2(WTFunc.nat_sat_sub, Nat.saturating_sub, big, 9, 4) = 5
+test run_wt_2(WTFunc.nat_sat_sub, Nat.saturating_sub, big, 4, 9) = 0
+test run_wt_2(WTFunc.nat_sat_sub, Nat.saturating_sub, big, 6, 0) = Nat.saturating_sub(6, 0)
+test run_wt_1(WTFunc.list_len, length, big, []) = 0
+test run_wt_1(WTFunc.list_len, length, big, [5, 6, 7, 8]) = length([5, 6, 7, 8])
+test run_wt_1(WTFunc.list_rev, reverse, big, []) = []
+test run_wt_1(WTFunc.list_rev, reverse, big, [1, 2, 3, 4]) = [4, 3, 2, 1]
+test run_wt_1(WTFunc.list_rev, reverse, big, [t(t), 9, [2, 3]]) = reverse([t(t), 9, [2, 3]])
+// out of fuel: the fallback answers
+test run_wt_2(WTFunc.nat_add, {_a, _b} => 0, 20, 3, 4) = 0
+// has_tag_spec, on trees with and without the tag (an "EvalHandle"-headed pair, as a test tag)
+let tag := "EvalHandle"
+let has_tag := {_s, v} => has_tag_spec(tag, v)
+let tagged := pair(5, t(pair(t, pair(tag, 9))))
+let untagged := pair(5, t(pair(t, pair("other", 9))))
+test has_tag_spec(tag, tagged) = true
+test has_tag_spec(tag, untagged) = false
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, tagged) = true
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, untagged) = false
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, t) = has_tag_spec(tag, t)
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, [1, 2, pair(tag, t)]) = true
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, pair(tag, pair("U", 3))) = has_tag_spec(tag, pair(tag, pair("U", 3)))
+test run_wt_2(WTFunc.has_tok, has_tag, big, "U", pair(tag, pair("U", 3))) = has_tag_spec("U", pair(tag, pair("U", 3)))
+// the tag as a right child does not head a fork
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, pair(1, tag)) = has_tag_spec(tag, pair(1, tag))
+test has_tag_spec(tag, pair(1, tag)) = false
+
+// ---- proofs.disp: what the theorems are about is the real interpreter
+test Wasm.exec_with(Wasm.binops, WTFunc.nat_add) = Wasm.load(WTFunc.nat_add, Wasm.binops)
+test loop_body_of(WTFunc.nat_add) = loop_body_of(WTFunc.list_len)
+test assoc("LtU", if_prims("LtU", U64.lt_u, "Sub", U64.sub)) = assoc("LtU", Wasm.binops)
+test assoc("Sub", if_prims("LtU", U64.lt_u, "Sub", U64.sub)) = assoc("Sub", Wasm.binops)
+test assoc("Add", if_prims("LtU", U64.lt_u, "Add", U64.add)) = assoc("Add", Wasm.binops)
+test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), pair(pair([w(3), w(9)], []), 50))) = pair("Done", w(0))
+test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), pair(pair([w(9), w(3)], []), 50))) = pair("Done", w(6))
+// the chained passes predicted by the loop lemmas: answer acc(a, b), ops 13a + 7 (rev: 14a + 7)
+test run_wt_2(WTFunc.nat_add, Nat.add, big, 6, 2) = add_acc(6, 2)
+test Wasm.ops(Wasm.exec_tree(WTFunc.nat_add, [6, 2], [], big)) = Nat.add(Nat.mul(13, 6), 7)
+test run_wt_1(WTFunc.list_len, length, big, [4, 5, 6]) = len_acc([4, 5, 6], 0)
+test Wasm.ops(Wasm.exec_tree(WTFunc.list_len, [[4, 5, 6]], [], big)) = Nat.add(Nat.mul(13, 3), 7)
+test run_wt_1(WTFunc.list_rev, reverse, big, [4, 5, 6]) = rev_onto([4, 5, 6], [])
+test Wasm.ops(Wasm.exec_tree(WTFunc.list_rev, [[4, 5, 6]], [], big)) = Nat.add(Nat.mul(14, 3), 7)
+
+// ---- TApply (8th tree op): higher-order tree-calculus calls
+let wt_apply_1 := WTFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.TApply])
+test Wasm.result(Wasm.exec_tree(wt_apply_1, [succ, 4], [], big)) = 5
+let wt_apply_2 := WTFunc.new(3, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.TApply, WInstr.LGet(2), WInstr.TApply])
+test Wasm.result(Wasm.exec_tree(wt_apply_2, [Nat.add, 3, 5], [], big)) = 8
+let wt_map := WTFunc.new(2, 2, 0, [
+	WInstr.Loop([WInstr.LGet(0), WInstr.TTag, WInstr.If([WInstr.LGet(1), WInstr.LGet(0), WInstr.TChild0, WInstr.TApply, WInstr.LGet(2), WInstr.TMkFork, WInstr.LSet(2), WInstr.LGet(0), WInstr.TChild1, WInstr.LSet(0), WInstr.Br(1)], [])]),
+	WInstr.Loop([WInstr.LGet(2), WInstr.TTag, WInstr.If([WInstr.LGet(2), WInstr.TChild0, WInstr.LGet(3), WInstr.TMkFork, WInstr.LSet(3), WInstr.LGet(2), WInstr.TChild1, WInstr.LSet(2), WInstr.Br(1)], [])]),
+	WInstr.LGet(3)
+])
+test Wasm.result(Wasm.exec_tree(wt_map, [[0, 2, 5], succ], [], big)) = [1, 3, 6]
+
+// ---- WModule / WTModule + direct WCall (Milestone A2)
+// Self-recursive word fib(n) using WInstr.Call(0)
+let w_fib_rec := WFunc.new(1, 0, 0, [
+	WInstr.LGet(0), WInstr.Const(w(2)), WInstr.LtU,
+	WInstr.If([WInstr.LGet(0), WInstr.Ret], []),
+	WInstr.LGet(0), WInstr.Const(w(1)), WInstr.Sub, WInstr.Call(0),
+	WInstr.LGet(0), WInstr.Const(w(2)), WInstr.Sub, WInstr.Call(0),
+	WInstr.Add
+])
+test Wasm.result(Wasm.exec(w_fib_rec, [w(0)], [], big)) = w(0)
+test Wasm.result(Wasm.exec(w_fib_rec, [w(6)], [], big)) = w(8)
+test Wasm.result(Wasm.exec(w_fib_rec, [w(7)], [], big)) = w(13)
+
+// Multi-function WModule: fn 0 = add_pair(x, y); fn 1 (entry) = sq_sum(a, b)
+let wm_sq_sum := WModule.new([
+	WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add]),
+	WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(0), WInstr.Mul, WInstr.LGet(1), WInstr.LGet(1), WInstr.Mul, WInstr.Call(0)])
+], 1)
+test Wasm.result(Wasm.exec(wm_sq_sum, [w(3), w(4)], [], big)) = w(25)
+
+// Multi-function recursive WTModule: fn 0 = mk_succ; fn 1 (entry) = recursive Nat.add
+let wtm_add := WTModule.new([
+	WTFunc.new(1, 0, 0, [WInstr.TLeaf, WInstr.LGet(0), WInstr.TMkFork]),
+	WTFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.TTag, WInstr.If([WInstr.LGet(0), WInstr.TChild1, WInstr.LGet(1), WInstr.Call(1), WInstr.Call(0), WInstr.Ret], [WInstr.LGet(1), WInstr.Ret])])
+], 1)
+test Wasm.result(Wasm.exec_tree(wtm_add, [4, 5], [], big)) = 9
+test Wasm.status(Wasm.exec_tree(wtm_add, [4, 5], [], big)) = "Done"
+// Out-of-bounds call target traps
+test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Call(5)]), [], [], 10)) = "Trap"
+// the theorems themselves: proofs.test.disp

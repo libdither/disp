@@ -1,0 +1,38 @@
+// lib/wasm/proofs.disp's theorems, each checked by the disp kernel (a failure shows the kernel's
+// reason in place of `yes`), and a wrong spec refused. wasm.test.disp tests what they are about.
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use raw "u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use "morphism.disp"
+open use "proofs.disp"
+
+test mk_cert_wasm_dbl(t) = YES
+test mk_cert_wasm_sat_sub(t) = YES
+test mk_cert_wasm_min(t) = YES
+test mk_cert_wasm_max(t) = YES
+test mk_cert_wasm_add_checked(t) = YES
+test mk_cert_peel_step(t) = YES
+test mk_cert_peel_exit(t) = YES
+test mk_cert_rev_step(t) = YES
+test mk_cert_rev_exit(t) = YES
+test mk_cert_add_acc(t) = YES
+test mk_cert_len_acc(t) = YES
+test mk_cert_rev_acc(t) = YES
+// distilled tree rewrite rules promoted to kernel-certified
+test mk_cert_rule_tchild1_fork(t) = YES
+test mk_cert_rule_tchild0_fork(t) = YES
+test mk_cert_rule_ttag_fork(t) = YES
+test mk_cert_rule_teq_refl(t) = YES
+test mk_cert_rule_teq_leaf_fork(t) = YES
+// Milestone A3a: generic fuel-indexed loop refinement, end-to-end loop proofs, and WCall / inline congruence
+test mk_cert_peel_loop_full(t) = YES
+test mk_cert_rev_loop_full(t) = YES
+test mk_cert_wt_nat_add_full(t) = YES
+test mk_cert_wt_list_rev_full(t) = YES
+test mk_cert_wt_call_module(t) = YES
+test mk_cert_inline_equiv(t) = YES
+test mk_cert_wt_pair_snd(t) = YES
+// a wrong spec is refused
+test Wasm.proof_ok(certify_wasm_prim("Add", 3, Wasm.dbl_u64, {_add, a, _b} => pair("Done", a))) = false

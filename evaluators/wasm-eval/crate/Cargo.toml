@@ -1,0 +1,50 @@
+[package]
+name = "wasm-eval"
+version = "0.0.0"
+edition = "2021"
+description = "wasm-eval: rust-eager's hash-consed tree-calculus reducer plus a native wasm_exec intercept, a graded Wasm-0/1 interpreter, a .wasm emitter and a Cranelift JIT"
+license = "MIT"
+
+[lib]
+# cdylib ⇒ the native N-API addon (feature `napi`); rlib ⇒ tests and the wasm-cli bin link the lib.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Same hashing stack as rust-eager: SwissTable intern table (id-only slots) + FxHash maps.
+hashbrown = { version = "0.15", default-features = false }
+rustc-hash = "2"
+# Native tier for Wasm-0/1 functions (src/wasm/jit.rs); the same version eager-jit uses.
+cranelift-codegen = "0.138"
+cranelift-frontend = "0.138"
+cranelift-jit = "0.138"
+cranelift-module = "0.138"
+cranelift-native = "0.138"
+# Equality saturation engine for Wasm-0/1 expression rewriting & proof explanations (src/wasm/egraph.rs).
+egg = "0.11"
+# The in-process Session addon (src/native.rs), off by default like rust-eager's.
+napi = { version = "2", optional = true, features = ["napi8"] }
+napi-derive = { version = "2", optional = true }
+
+[build-dependencies]
+napi-build = "2"
+
+[features]
+napi = ["dep:napi", "dep:napi-derive"]
+
+[[bin]]
+name = "wasm-cli"
+path = "src/bin/wasm-cli.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+
+# The N-API addon needs unwinding: napi-rs turns a Rust panic into a thrown JS Error.
+[profile.napi]
+inherits = "release"
+panic = "unwind"
+
+# An optimized Cranelift keeps test compiles fast.
+[profile.dev.package."*"]
+opt-level = 2

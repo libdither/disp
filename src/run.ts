@@ -7,10 +7,13 @@ import { parseProgram, collectSessionRoots, type Decl, type ParseItemStats } fro
 import { prettyTree, type Tree } from "./eval/eager.js"
 import type { Session, EvalStats } from "./eval/types.js"
 import { getBackend, defaultBackendName } from "./eval/registry.js"
+import type { WasmEvalSession } from "./eval/wasm-eval.js"
+import { encodeWasmProgram, isWFunc, isWModule } from "./eval/wasm-ast.js"
 import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-cache.js"
 import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
+import { RefinementStore, hashTreeHandle, type ObjectiveId } from "./opt/store.js"
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
 interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean }
@@ -76,10 +79,15 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   // Block-internal probing (Def__local bindings): always on under --print, and
   // opt-in via --locals for plain runs of probe files that reference internals.
   const exposeLocals = printSpec != null || args.includes("--locals")
-  // Conformance: run the standard natives (tree_eq, m_advance) in-language.
+  // Conformance: run the standard natives (tree_eq, m_advance, wasm_exec) in-language.
   const noNativeIntercept = args.includes("--no-native-intercept")
+  // Strict kernel verification: refuse uncertified runtime Wasm morphisms (`bounded-exhaustive`).
+  const strictKernel = args.includes("--strict-kernel")
+  // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/` for this objective.
+  const optObjective = valOf("opt-objective")
+  const optStoreDir = valOf("opt-store")
   const file = args.find((arg: string) => !arg.startsWith("--"))
-  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--opt-objective=<x86-latency|wasm-compact|wasm-ops>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
   // Files targeting the archived live kernel use its dedicated snapshot (`memo-archive.bin`).
   let isArchiveKernel = false
   try { isArchiveKernel = readFileSync(resolve(file), "utf-8").includes("archive/live-kernel/") } catch {}
@@ -93,7 +101,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       ? join(primaryMemoCacheDir(), defaultCacheName)
       : undefined
   try {
-    const session = getBackend(backendName).createSession({ noNativeIntercept }) as unknown as Session<Tree>
+    const session = getBackend(backendName).createSession({ noNativeIntercept, strictKernel }) as unknown as Session<Tree>
     // Warm start from the test harness's persistent reduction cache when present
     // (memo entries are calculus-level facts; the stamp pins the evaluator build).
     // Read-only by default — probes load warmth; pass --save-cache to persist.
@@ -165,13 +173,56 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       session.profileLabel!(item.tree, centres.length, item.arity ?? 1)
       centres.push(`${item.name} (${where})`)
     }
-    const onParseItem = showStatsDetail || (showStatsDefs && session.profileLabel)
-      ? (item: ParseItemStats) => { if (showStatsDetail) itemStats.push(item); if (showStatsDefs && session.profileLabel) labelItem(item) }
+    // --opt-objective=<obj>: install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
+    const wasmSess = optObjective && "registerWasmMorphism" in session ? (session as unknown as WasmEvalSession) : null
+    if (optObjective && !wasmSess) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
+    const optStore = wasmSess ? new RefinementStore(optStoreDir ? resolve(optStoreDir) : undefined) : null
+    const optHashMemo = new Map<number, string>()
+    const optSeen = new Set<number>()
+    const optInstalled: string[] = []
+    const optSkippedStrict: string[] = []
+    const tryInstallOpt = (item: ParseItemStats) => {
+      if (!wasmSess || !optStore || !optObjective) return
+      if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined) return
+      const handle = item.tree as unknown as number
+      if (optSeen.has(handle)) return
+      optSeen.add(handle)
+      const specHash = hashTreeHandle(wasmSess, handle, optHashMemo)
+      const allWasm = optStore.viewsFor(specHash, { target: "wasm-0", tier: 2 })
+      if (allWasm.length === 0) return
+      const best = optStore.bestFor(specHash, optObjective as ObjectiveId, {
+        target: "wasm-0",
+        tier: 2,
+        strictKernel: wasmSess.strictKernel,
+      })
+      if (!best) {
+        if (wasmSess.strictKernel) optSkippedStrict.push(item.name)
+        return
+      }
+      const { view } = best
+      if (!isWModule(view.code) && !isWFunc(view.code)) return
+      const progHandle = encodeWasmProgram(wasmSess, view.code)
+      if (wasmSess.registerWasmMorphism(handle, progHandle, view.arity, view.proof.kind)) {
+        optInstalled.push(`${item.name}(${view.viewHash.slice(0, 8)})`)
+      } else {
+        optSkippedStrict.push(item.name)
+      }
+    }
+    const onParseItem = showStatsDetail || (showStatsDefs && session.profileLabel) || optStore
+      ? (item: ParseItemStats) => {
+        if (showStatsDetail) itemStats.push(item)
+        if (showStatsDefs && session.profileLabel) labelItem(item)
+        if (optStore) tryInstallOpt(item)
+      }
       : undefined
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
     const r = runFile(file, { session, exposeLocals, onDecls: ds => { decls = ds }, onParseItem })
+    if (optStore && optObjective) {
+      const skipNote = optSkippedStrict.length > 0 ? `, skipped-strict=${optSkippedStrict.length}` : ""
+      console.error(`[opt] objective=${optObjective}: installed ${optInstalled.length} view(s)${skipNote}${optInstalled.length > 0 ? ` [${optInstalled.join(", ")}]` : ""}`)
+    }
     console.log(`defs: ${r.defs}, tests: ${r.tests}, passed: ${r.passed}, failed: ${r.failed.length} [${backendName}]`)
     if (showStats) {
       const s = (session.stats?.() ?? { steps: 0 }) as EvalStats
