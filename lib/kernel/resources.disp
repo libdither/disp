@@ -14,7 +14,7 @@ raw {
 
 	let eff_bind := Chk.bind
 
-	// ================================================================ 1. Substructural & Graded Usage (`usage_pi`)
+	// ================================================================ 1. Substructural & Graded Usage (`UsagePi`)
 
 	/// Count live unconsumed occurrences of `needle` in `v` (O(1) on `Conc`), skipping `Call(cf, cx)` args when `skip_arg(cf, cx)` holds
 	let rec count_occ_with := {skip_arg, needle, v} =>
@@ -148,7 +148,7 @@ raw {
 		}
 	}
 
-	/// Substructural dependent function `usage_pi(min_u, max_u, A, fam)`
+	/// Substructural dependent function `UsagePi(min_u, max_u, A, fam)`
 	/// Intro: quantify `arg : A` with usage ledger, verify `min_u <= uses <= max_u`
 	/// Elim: calling `g(x)` charges `x`'s outer usage ledger by `(min_u, max_u)`
 	let usage_dom_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
@@ -218,18 +218,18 @@ raw {
 		}
 	}
 	let usage_fns := mk_former({d} => usage_dispatch(pair("chk", d)), {d} => usage_dispatch(pair("asm", d)), "UsagePi", "Fn", usage_shape)
-	usage_pi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=>
+	UsagePi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=>
 		mk_type_f(pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
-	affine_pi : {A : TypeVal, fam : Any} -> Type_0 :=> usage_pi(0, 1, A, fam)
-	affine_fn : {A : TypeVal, B : TypeVal} -> Type_0 :=> affine_pi(A, {_x} => B)
-	linear_pi : {A : TypeVal, fam : Any} -> Type_0 :=> usage_pi(1, 1, A, fam)
-	linear_fn : {A : TypeVal, B : TypeVal} -> Type_0 :=> linear_pi(A, {_x} => B)
-	graded_pi : {max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=> usage_pi(0, max_u, A, fam)
-	graded_fn : {max_u : Nat, A : TypeVal, B : TypeVal} -> Type_0 :=> graded_pi(max_u, A, {_x} => B)
+	AffinePi : {A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(0, 1, A, fam)
+	AffineFn : {A : TypeVal, B : TypeVal} -> Type_0 :=> AffinePi(A, {_x} => B)
+	LinearPi : {A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(1, 1, A, fam)
+	LinearFn : {A : TypeVal, B : TypeVal} -> Type_0 :=> LinearPi(A, {_x} => B)
+	GradedPi : {max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(0, max_u, A, fam)
+	GradedFn : {max_u : Nat, A : TypeVal, B : TypeVal} -> Type_0 :=> GradedPi(max_u, A, {_x} => B)
 
-	// ================================================================ 2. Stateful Capability / Effect Protocols (`effect_pi`)
+	// ================================================================ 2. Stateful Capability / Effect Protocols (`EffectPi`)
 
-	/// Effect protocol `effect_pi(tag, A, B, init, step_fn, post_fn, fam)`
+	/// Effect protocol `EffectPi(tag, A, B, init, step_fn, post_fn, fam)`
 	/// Intro: pass stateful capability `h` starting at `init`, advance state on every `h(x)`, check `post_fn(final_state)`
 	/// Elim: `g` acts as a function expecting a matching stateful capability `h`
 	let eff_cap_chk := {cap_data, E, fuel, next, v, k} => {
@@ -290,12 +290,12 @@ raw {
 		assume_of_v(pi_t_v(cap_dom_v, codomain))(g, backing, E)
 	}
 	let eff_fns := mk_former(eff_chk, eff_asm, "EffectFn", "Eff", {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); pair("Sub2", pair(A_v, B_v)) })
-	effect_pi : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, fam : Any} -> Type_0 :=>
+	EffectPi : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, fam : Any} -> Type_0 :=>
 		mk_type_f(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
-	effect_fn : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, R : TypeVal} -> Type_0 :=>
-		effect_pi(tag, A, B, init, step_fn, post_fn, {_h} => R)
+	EffectFn : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, R : TypeVal} -> Type_0 :=>
+		EffectPi(tag, A, B, init, step_fn, post_fn, {_h} => R)
 
-	// ================================================================ 3. Graded Lipschitz Sensitivity (`sensitive_nat`, Fuzz)
+	// ================================================================ 3. Graded Lipschitz Sensitivity (`SensitiveNatOf`, Fuzz)
 
 	/// Look up the sensitivity grade of `v`: constants have grade 0, `succ` preserves grade
 	let rec sens_grade := {E, v} => {
@@ -339,7 +339,7 @@ raw {
 			else { prev(self, fuel, next, f, x, stack, k) }, E1)
 	}
 
-	/// Sensitivity type `sensitive_nat(r, Nat_T, add_fn)`: enforces `|f(x) - f(y)| <= r * |x - y|`
+	/// Sensitivity type `SensitiveNatOf(r, Nat_T, add_fn)`: enforces `|f(x) - f(y)| <= r * |x - y|`
 	/// Intro: seed `x` at grade 1, verify result grade `<= r` | Elim: calling `g(x)` multiplies `x`'s grade by `r`
 	let sens_dom_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
 	let sens_dom_asm := define_asm(
@@ -408,12 +408,12 @@ raw {
 			refute_ho(sens_chk, payload, fn_t_v(Nat_v, Nat_v), g, c_v, E)
 		})
 	let sens_fns := mk_leaf_former(sens_chk, sens_asm, "Sens", "UnresFn")
-	sensitive_nat : {r : Nat, Nat_T : TypeVal, add_fn : Any} -> Type_0 :=>
+	SensitiveNatOf : {r : Nat, Nat_T : TypeVal, add_fn : Any} -> Type_0 :=>
 		mk_type_f(pair(r, pair(Nat_T, add_fn)), sens_fns)
 
-	// ================================================================ 4. Self-Carrying Cost Types (`cost_t`)
+	// ================================================================ 4. Self-Carrying Cost Types (`CostOf`)
 
-	/// Cost-carrying function pair `cost_t(Nat_T, A, B)`: `Sigma(A -> Nat_T, {bound} => Bounded(A, B, bound))`
-	cost_t : {Nat_T : Type_0, A : Type_0, B : Type_0} -> Type_0 :=>
-		sigma_t(fn_t(A, Nat_T), {bound} => bounded_t(A, B, bound))
+	/// Cost-carrying function pair `CostOf(Nat_T, A, B)`: `Sigma(A -> Nat_T, {bound} => Bounded(A, B, bound))`
+	CostOf : {Nat_T : Type_0, A : Type_0, B : Type_0} -> Type_0 :=>
+		Sigma(Fn(A, Nat_T), {bound} => Bounded(A, B, bound))
 }

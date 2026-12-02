@@ -1,4 +1,4 @@
-// Behavioral type extensions: quotients (`quot_t`, `quot_pi`), opaque eliminators (`opaque_with_elim`), and step-bounded functions (`bounded_pi`, `bounded_t`).
+// Behavioral type extensions: quotients (`Quotient`, `QuotPi`), opaque eliminators (`Opaque`), and step-bounded functions (`BoundedPi`, `Bounded`).
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -15,7 +15,7 @@ raw {
 
 	// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
 
-	/// Quotient type `quot_t(A, norm)`: members of `A` modulo `norm`, eliminating only through `norm`
+	/// Quotient type `Quotient(A, norm)`: members of `A` modulo `norm`, eliminating only through `norm`
 	let quot_chk := {payload, E, fuel, next, v, k} =>
 		if (Eval.has_tag(E, pair("Quot", payload), v)) { k(E, fuel, next, v) } else { check_of_v(Val.left(payload))(E, fuel, next, v, k) }
 	let quot_asm := define_asm(
@@ -25,10 +25,10 @@ raw {
 		},
 		{payload, q, c_v, E} => assume_of_v(Val.left(payload))(q, pair("Some", c_v), E))
 	let quot_fns := mk_former(quot_chk, quot_asm, "Quot", "", {d_v} => pair("Sub1", Val.left(d_v)))
-	quot_t : {A : TypeVal, norm : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, norm), quot_fns)
+	Quotient : {A : TypeVal, norm : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, norm), quot_fns)
 	let quot_t_v := {A_v, norm_v} => mk_type_val_f(0, Val.fork(A_v, norm_v), quot_fns)
 
-	/// Quotient function type `quot_pi(A, norm, fam)`: must respect equivalence classes under `norm`
+	/// Quotient function type `QuotPi(A, norm, fam)`: must respect equivalence classes under `norm`
 	let quot_pi_chk := Chk.from({payload, f} => {
 		let (domain, norm, codomain) := unpack_v3(payload)
 		let assert_resp := {r1, r2} => {
@@ -73,11 +73,11 @@ raw {
 			refute_ho(quot_pi_chk, payload, pi_t_v(quot_t_v(domain, norm), codomain), g, c_v, E)
 		})
 	let quot_pi_fns := mk_former(quot_pi_chk, quot_pi_asm, "QuotPi", "UnresFn", {d_v} => { let (A_v, _n, fam_v) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) })
-	quot_pi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
+	QuotPi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
 		mk_type_f_at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_fns)
-	quot_fn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> quot_pi(A, norm, {_q} => B)
+	QuotFn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> QuotPi(A, norm, {_q} => B)
 
-	/// Opaque type with a verified custom approved eliminator (`elim_fn : fn_t(A, R)`)
+	/// Opaque type with a verified custom approved eliminator (`elim_fn : Fn(A, R)`)
 	let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
 	let opaque_asm := define_asm(
 		{payload, u, E} => {
@@ -86,10 +86,10 @@ raw {
 		},
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
 	let opaque_fns := mk_former(opaque_chk, opaque_asm, "Opaque", "", {d_v} => pair("Sub1", Val.left(d_v)))
-	opaque_with_elim : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
+	Opaque : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
 		mk_type_f_at(type_level(A), pair(A, pair(elim_fn, R)), opaque_fns)
 
-	/// Step-bounded dependent function type `bounded_pi(A, fam, bound)` (no `with_rec`, so loops exceed cap!)
+	/// Step-bounded dependent function type `BoundedPi(A, fam, bound)` (no `with_rec`, so loops exceed cap!)
 	/// Intro: compute concrete `bound(arg)`, run `f(arg)` under that step cap, check result at `fam(arg)`
 	/// Elim: calling `g(x)` debits `bound(x)` from the caller's active step cap
 	let bounded_pi_chk := Chk.from({payload, f} => {
@@ -100,9 +100,9 @@ raw {
 				E_b   <- Chk.get_ev
 				let rlim := Eval.deep_resolve(E_b, lim_v)
 				_     <- Chk.guard(Val.is_conc(rlim), {_} => Why.unsure(Why.step_cap("NotConc")))
-				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(rlim))))
+				_     <- Chk.put_ev(with_step_cap(Val.conc_val(rlim), E_b))
 				r     <- Chk.eval(f, arg)
-				_     <- Chk.upd_ev({E2} => Eval.set_cap(E2, Eval.cap(E_b)))
+				_     <- Chk.upd_ev({E2} => restore_step_cap(E_b, E2))
 				B_v   <- Chk.eval(codomain, arg)
 				Chk.val(B_v, r)
 			}))
@@ -127,7 +127,7 @@ raw {
 			refute_ho(bounded_pi_chk, payload, pi_t_v(domain, codomain), g, c_v, E)
 		})
 	let bounded_pi_fns := mk_former(bounded_pi_chk, bounded_pi_asm, "BoundedPi", "UnresFn", {d_v} => { let (A_v, fam_v, _b) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) })
-	bounded_pi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
+	BoundedPi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
 		mk_type_f_at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_fns)
-	bounded_t : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> bounded_pi(A, {_x} => B, bound)
+	Bounded : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> BoundedPi(A, {_x} => B, bound)
 }

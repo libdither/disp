@@ -62,4 +62,5 @@ test (strip_as(EL.with_rec) == with_rec) = true
 let EP := use "../engine/protocol.disp"
 test (strip_as(EP.E_concrete_base) == E_concrete_base) = true
 test (strip_as({ open EP; Chk.bind }) == Chk.bind) = true
-test (strip_as(EP.is_type_v) == is_type_v) = true
+test (strip_as(EE.is_type_v) == is_type_v) = true
+test (strip_as(EP.type_data) == type_data) = true
