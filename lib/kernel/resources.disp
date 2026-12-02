@@ -60,38 +60,53 @@ raw {
 			else { ok_k(Eval.put(Eval.put(self, key, next_max), min_key, next_min)) }
 		}
 		let attach_opaque := {E0} => {
-			let E1 :=
-				Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-					if (f == u || x == u && self.kit.head_tok(f) == "T" && Eval.get(self, pair("UseFn", f), "None") == "None") {
-						charge(self, 1, 1, {s1} => prev_tok(s1, fuel, next, f, x, stack, k))
+			let splits := Eval.has_tag(E0, "Splits", u)
+			let E_teq := Eval.on_val(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (f == Val.tree_eq && x == u) {
+					charge(self, 1, 1, {s1} => {
+						let r := prev(s1, fuel, next, f, x, stack, k)
+						if (r == "Defer") { Eval.deliver(s1, fuel, next, Val.teq(u), stack, k) } else { r }
+					})
+				}
+				else { prev(self, fuel, next, f, x, stack, k) }, E0)
+			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (f == u && Val.is_lazy_arg(x)) {
+					if (splits) {
+						let (b, ax) := Val.sym_val(x)
+						let extra :=
+							if (backing == "None") {
+								let b_occ :=
+									if (Val.k_shaped(b)) { self.kit.count_occ(u, self.kit.deep_res(self, Val.right(b))) }
+									else { self.kit.count_occ(u, self.kit.deep_res(self, b)).add(self.kit.count_occ(u, self.kit.deep_res(self, ax))) }
+								count_occ_stack(self, u, stack).add(b_occ)
+							}
+							else { 0 }
+						charge(self, 1, 1.add(extra), {s1} => prev(s1, fuel, next, f, x, stack, k))
 					}
-					else { prev_tok(self, fuel, next, f, x, stack, k) },
-				on_inspect(u, {self, fuel, next, f, stack, k, prev_tri} => {
+					else { prev(self, fuel, next, f, x, stack, k) }
+				}
+				else if (f == u) {
+					charge(self, 1, 1, {s1} => {
+						let r := prev(s1, fuel, next, f, x, stack, k)
+						if (r == "Defer") { s1.kit.base_tok(s1, fuel, next, f, x, stack, k) } else { r }
+					})
+				}
+				else if (x == u && Val.is_teq(f) && Eval.get(self, pair("UseFn", f), "None") == "None") {
+					charge(self, 1, 1, {s1} => {
+						let r := prev(s1, fuel, next, f, x, stack, k)
+						if (r == "Defer") { s1.kit.base_tok(s1, fuel, next, f, x, stack, k) } else { r }
+					})
+				}
+				else if (x == u && Val.is_triage(f)) {
 					let extra :=
 						if (backing == "None") { count_occ_stack(self, u, stack).add(self.kit.count_occ(u, self.kit.deep_res(self, f))) }
 						else { 0 }
-					charge(self, 1, 1.add(extra), {s1} => prev_tri(s1, fuel, next, f, u, stack, k))
-				}, E0))
-			let E2 :=
-				if (is_leaf(E0.lazy)) { E1 }
-				else {
-					Eval.wrap_lazy({prev_lz} => {self, fuel, next, v, b, x, rest, k} =>
-						if (self.kit.res(self, v) == u) {
-							let extra :=
-								if (backing == "None") {
-									let b_occ :=
-										if (Val.k_shaped(b)) { self.kit.count_occ(u, self.kit.deep_res(self, Val.right(b))) }
-										else { self.kit.count_occ(u, self.kit.deep_res(self, b)).add(self.kit.count_occ(u, self.kit.deep_res(self, x))) }
-									count_occ_stack(self, u, rest).add(b_occ)
-								}
-								else { 0 }
-							charge(self, 1, 1.add(extra), {s1} => prev_lz(s1, fuel, next, v, b, x, rest, k))
-						}
-						else { prev_lz(self, fuel, next, v, b, x, rest, k) }, E1)
+					charge(self, 1, 1.add(extra), {s1} => {
+						let r := prev(s1, fuel, next, f, x, stack, k)
+						if (r == "Defer") { s1.kit.base_tri(s1, fuel, next, f, x, stack, k) } else { r }
+					})
 				}
-			Eval.add_fn(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (f == Val.tree_eq && x == u) { charge(self, 1, 1, {s1} => prev(s1, fuel, next, f, x, stack, k)) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E2)
+				else { prev(self, fuel, next, f, x, stack, k) }, E_teq)
 		}
 		if (backing == "None") {
 			let E_base := assume_of_v(A_v)(u, backing, E)
@@ -109,28 +124,23 @@ raw {
 				else {
 					let prev_ub := Eval.unbox(E_in)
 					let E0 := Eval.set_unbox(Eval.put(E_in, pair("UseMax", u), pair(max_u, fail_msg)), {v} => if (v == u) { val_u } else { prev_ub(v) })
-					let E1 :=
-						Eval.wrap_eq({prev_eq} => {self, a, b} => {
-							let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
-							let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
-							if (ra0 == u || rb0 == u) {
-								prev_eq(self, if (ra0 == u) { val_u } else { a }, if (rb0 == u) { val_u } else { b })
-							}
-							else { prev_eq(self, a, b) }
-						},
-						Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-							if (f == u) {
-								charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(val_u, x, stack), k))
-							}
-							else if (x == u && self.kit.head_tok(f) == "T" && Eval.get(self, pair("UseFn", f), "None") == "None") {
-								charge(self, 1, 1, {s1} => prev_tok(s1, fuel, next, f, val_u, stack, k))
-							}
-							else { prev_tok(self, fuel, next, f, x, stack, k) },
-						on_inspect(u, {self, fuel, next, f, stack, k, _prev_tri} =>
-							charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(f, val_u, stack), k)), E0)))
-					Eval.add_fn(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
-						if (f == Val.tree_eq && x == u) { charge(self, 1, 1, {s1} => prev(s1, fuel, next, f, val_u, stack, k)) }
-						else { prev(self, fuel, next, f, x, stack, k) }, E1)
+					let E_teq := Eval.on_val(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
+						if (f == Val.tree_eq && x == u) {
+							charge(self, 1, 1, {s1} => Eval.deliver(s1, fuel, next, Val.teq(val_u), stack, k))
+						}
+						else { prev(self, fuel, next, f, x, stack, k) }, E0)
+					Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+						if (Val.is_eq_ask(f)) { pair("Subst", val_u) }
+						else if (f == u && not(Val.is_lazy_arg(x))) {
+							charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(val_u, x, stack), k))
+						}
+						else if (x == u && Val.is_teq(f) && Eval.get(self, pair("UseFn", f), "None") == "None") {
+							charge(self, 1, 1, {s1} => s1.kit.base_tok(s1, fuel, next, f, val_u, stack, k))
+						}
+						else if (x == u && Val.is_triage(f)) {
+							charge(self, 1, 1, {s1} => s1.kit.run(s1, fuel, next, Machine.run(f, val_u, stack), k))
+						}
+						else { prev(self, fuel, next, f, x, stack, k) }, E_teq)
 				}
 			}
 		}
@@ -237,16 +247,10 @@ raw {
 			if (backing == "None") { Eval.put(with_abstract(tag_v, h, E), st_key, init_v) }
 			else {
 				Eval.put(
-				Eval.wrap_eq({prev_eq} => {self, a, b} => {
-					let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
-					let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
-					if (ra0 == h || rb0 == h) {
-						prev_eq(self, if (ra0 == h) { backing.snd } else { a }, if (rb0 == h) { backing.snd } else { b })
-					}
-					else { prev_eq(self, a, b) }
-				},
-				on_inspect(h, {self, fuel, next, f, stack, k, _prev} =>
-					self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k), E)), st_key, init_v)
+				Eval.on_val(h, {prev} => {self, fuel, next, f, x, stack, k} =>
+					if (Val.is_eq_ask(f)) { pair("Subst", backing.snd) }
+					else if (x == h && Val.is_triage(f)) { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
+					else { prev(self, fuel, next, f, x, stack, k) }, E), st_key, init_v)
 			}
 		on_call(h, {self, fuel, next, x, stack, k, _prev} =>
 			check_of_v(domain)(Eval.unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
@@ -318,7 +322,7 @@ raw {
 	}
 	let with_sens_ops := {add_v, u, E} => {
 		let E0 := Eval.put(Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1), "SensActive", true)
-		let E1 := Eval.add_fn(Val.conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
+		let E1 := Eval.on_val(Val.conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == Val.conc(nat_pred)) {
 				let g := sens_grade(self, x)
 				if (is_found(g) && not(Val.is_conc(x))) {
@@ -329,7 +333,7 @@ raw {
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E0)
-		Eval.add_fn(add_v, {prev} => {self, fuel, next, f, x, stack, k} =>
+		Eval.on_val(add_v, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == add_v) {
 				let ga := sens_grade(self, x)
 				if (is_found(ga)) {
@@ -401,12 +405,11 @@ raw {
 		}
 		else {
 			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, backing, E)
-			Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-				if (self.kit.res(self, v) == g && is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
+			with_tag_when(g, {_self, t0} =>
+				if (is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
 					let (t_r, t_nat) := t0.snd
-					if (t_nat == Nat_v && nat_le(r, t_r)) { true } else { prev_tag(self, t0, v) }
-				}
-				else { prev_tag(self, t0, v) },
+					t_nat == Nat_v && nat_le(r, t_r)
+				} else { false },
 			on_call(g, {self, fuel, next, x, stack, k, prev} => {
 				let gx := sens_grade(self, x)
 				if (is_found(gx)) {

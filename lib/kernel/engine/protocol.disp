@@ -109,10 +109,8 @@ raw {
 			run := run_fn,
 			res := Eval.res_val,
 			base_s := mk_base_s_step(drv, is_check),
-			base_k := base_k_step,
 			base_tok := base_tok_step,
 			base_tri := mk_base_tri_tok_step(d_stem),
-			base_tf := base_tri_conc_step,
 			deep_res := Eval.deep_resolve,
 			head_tok := head_tok_of,
 			fresh := mk_fresh,
@@ -126,7 +124,7 @@ raw {
 		}
 	}
 
-	mk_eval_base : {k : Kit} -> Eval :=> Eval.new(t, t, t, base_meta, k, t, t, t, t, base_eq, {_s, _t, _v} => false)
+	mk_eval_base : {k : Kit} -> Eval :=> Eval.new(t, t, base_meta, k, base_eq)
 
 	check_quantify : {unwrap : Tree} -> Tree :=> {E, fuel, next, A_v, rec_T, f_v, body, k} => {
 		let u := Val.unk(pair("arg", next))
@@ -185,7 +183,7 @@ raw {
 	mk_type : {chk : Tree, asm : Tree} -> Type_0 :=>
 		mk_type_at(0, chk, asm)
 
-	/// Single-triage universe-level extractor (hooks `E.on_tri` on abstract types so `E.on_s` stays leaf-fast!)
+	/// Single-triage universe-level extractor (hooks abstract types in `sym_map` so concrete `fn_map` stays empty)
 	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
 	/// A built type's own checker, which names its former (`t` for anything else: an abstract type shows none).
 	/// Like `type_level` it is a single triage that names nothing outside the engine, so it is one and the same
@@ -233,7 +231,7 @@ raw {
 			E.kit.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
 		from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
 		if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
-			if (E.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
+			if (Eval.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
 		apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>
 			if (Val.is_conc(fam_v) && Val.is_conc(arg_v)) { k(E, fuel, next, Val.conc(Val.conc_val(fam_v)(Val.conc_val(arg_v)))) }
 			else { E.kit.run(E, fuel, next, Machine.start(fam_v, arg_v), k) }
@@ -303,10 +301,8 @@ raw {
 		run := concrete_run,
 		res := {_E, v} => v,
 		base_s := mk_base_s_step(drive_type, false),
-		base_k := base_k_step,
 		base_tok := base_tok_step,
 		base_tri := mk_base_tri_tok_step(drive_stem),
-		base_tf := base_tri_conc_step,
 		deep_res := {_E, v} => v,
 		head_tok := {_v} => "N",
 		fresh := mk_fresh,

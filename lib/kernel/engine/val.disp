@@ -72,6 +72,13 @@ raw {
 		is_call : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "C" } else { false }
 		teq : {a : Tree} -> Tree :=> Val.sym(teq_tag, a)
 		is_teq : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == teq_tag } else { false }
+		/// Unified application-query markers: tag check, equality reaction, and lazy S-head force
+		tag_ask : {tag : Tree} -> Tree :=> Val.sym("TagQ", tag)
+		is_tag_ask : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "TagQ" } else { false }
+		eq_ask : {other : Tree} -> Tree :=> Val.sym("EqQ", other)
+		is_eq_ask : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "EqQ" } else { false }
+		lazy_arg : {b : Tree, x : Tree} -> Tree :=> Val.sym("LazyQ", pair(b, x))
+		is_lazy_arg : Tree -> Bool := {v} => if (Val.is_sym(v)) { Val.sym_kind(v) == "LazyQ" } else { false }
 
 		/// Uniform `Val` inspectors working identically on `Conc` and `StemV`/`ForkV` (`false` on `Sym`)
 		is_leaf : Tree -> Bool := {v} => if (is_stem(v)) { is_leaf(stem_child(v)) } else { false }
