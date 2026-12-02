@@ -1,0 +1,95 @@
+// Canonical Core IR constructors for Disp-written syntax frontends.
+// Matches `src/core/ir_codec.ts` tag-for-tag so any Disp module exporting
+// `parse : SourceText -> Result(List(CoreItem), String)` plugs directly into
+// the core driver via `#syntax "<path>"`.
+// lint-allow-file(no-tree-type)
+raw {
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+
+// ---------------------------------------------------------------- Option & Result helpers
+// lint-allow(const-all-caps, prefer-impl-namespace)
+opt_none :: Tree := t
+// lint-allow(prefer-impl-namespace)
+opt_some :: {x : Tree} -> Tree :=> t(x)
+parse_ok :: {items : List(Tree)} -> Tree :=> pair("Ok", items)
+parse_err :: {msg : Tree} -> Tree :=> pair("Err", msg)
+
+// ---------------------------------------------------------------- CoreExpr constructors
+// lint-allow(const-all-caps)
+c_leaf :: Tree := pair("Leaf", t)
+c_lit :: {v : Tree} -> Tree :=> pair("Lit", v)
+c_var :: {name : Tree} -> Tree :=> pair("Var", name)
+c_sugar :: {name : Tree} -> Tree :=> pair("Sugar", name)
+c_app :: {f : Tree, x : Tree} -> Tree :=> pair("App", pair(f, x))
+c_lam :: {x : Tree, body : Tree} -> Tree :=> pair("Lam", pair(x, body))
+c_use :: {path : Tree, raw : Bool, opt_fills : Tree} -> Tree :=> pair("Use", pair(path, pair(raw, opt_fills)))
+c_span :: {line : Nat, col : Nat, expr : Tree} -> Tree :=> pair("Span", pair(pair(line, col), expr))
+
+// ---------------------------------------------------------------- CoreItem constructors
+c_def :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> pair("Def", pair(name, pair(opt_ty, val)))
+c_let :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> pair("Let", pair(name, pair(opt_ty, val)))
+c_decl :: {head : Tree, name : Tree, opt_ty : Tree, opt_val : Tree} -> Tree :=> pair("Decl", pair(head, pair(name, pair(opt_ty, opt_val))))
+c_given :: {name : Tree, opt_ty : Tree, opt_dflt : Tree} -> Tree :=> pair("Given", pair(name, pair(opt_ty, opt_dflt)))
+c_open :: {expr : Tree} -> Tree :=> pair("Open", expr)
+c_test :: {lhs : Tree, rhs : Tree} -> Tree :=> pair("Test", pair(lhs, rhs))
+c_item_span :: {line : Nat, end_line : Nat, item : Tree} -> Tree :=> pair("ItemSpan", pair(pair(line, end_line), item))
+
+// ---------------------------------------------------------------- Desugaring combinators
+rec c_apps :: {f : Tree, args : List(Tree)} -> Tree :=>
+	if (args.is_nil) { f } else { c_apps(c_app(f, args.head), args.tail) }
+
+rec c_lams :: {params : List(Tree), body : Tree} -> Tree :=>
+	if (params.is_nil) { body } else { c_lam(params.head, c_lams(params.tail, body)) }
+
+c_pi :: {name : Tree, dom : Tree, cod : Tree} -> Tree :=>
+	c_apps(c_sugar("Pi"), [dom, c_lam(name, cod)])
+
+c_arrow :: {dom : Tree, cod : Tree} -> Tree :=>
+	c_pi("_", dom, cod)
+
+rec c_list :: {elems : List(Tree)} -> Tree :=>
+	if (elems.is_nil) { c_leaf } else { c_apps(c_leaf, [elems.head, c_list(elems.tail)]) }
+
+c_rec :: {fields : List(Tree)} -> Tree :=> {
+	let names := fields.map(pair_fst)
+	let vals := fields.map({p} => c_app(c_sugar("list_const"), p.snd))
+	c_apps(c_sugar("make_record"), [c_lit(names), c_list(vals)])
+}
+
+/// Collect variables in `e` that are bound in `locals` (for exact FV-closing `if`).
+rec c_local_fvs :: {locals : List(Tree), shadowed : List(Tree), e : Tree} -> List(Tree) :=> {
+	let tag := e.fst
+	if (tag == "Var") {
+		let n := e.snd
+		if (locals.member(n) && not(shadowed.member(n))) { [n] } else { [] }
+	}
+	else if (tag == "App") {
+		let (f, x) := e.snd
+		c_local_fvs(locals, shadowed, f).append(c_local_fvs(locals, shadowed, x))
+	}
+	else if (tag == "Lam") {
+		let (p, b) := e.snd
+		c_local_fvs(locals, cons(p, shadowed), b)
+	}
+	else if (tag == "Span") {
+		let (_, inner) := e.snd
+		c_local_fvs(locals, shadowed, inner)
+	}
+	else { [] }
+}
+
+/// Deduplicate keeping first-occurrence order (matches `cir.ts` `collectFreeVars`).
+rec dedup_first :: {seen : List(Tree), xs : List(Tree)} -> List(Tree) :=>
+	if (xs.is_nil) { [] }
+	else if (seen.member(xs.head)) { dedup_first(seen, xs.tail) }
+	else { cons(xs.head, dedup_first(cons(xs.head, seen), xs.tail)) }
+
+/// Short-circuiting conditional lowering identically to Disp's `if` (FV-closed `cond`).
+c_if :: {locals : List(Tree), cond_e : Tree, then_e : Tree, else_e : Tree} -> Tree :=> {
+	let fvs := dedup_first([], c_local_fvs(locals, [], then_e).append(c_local_fvs(locals, [], else_e)))
+	let th := c_lams(fvs, then_e)
+	let el := c_lams(fvs, else_e)
+	c_apps(c_apps(c_sugar("cond"), [cond_e, th, el]), fvs.map(c_var))
+}
+}

@@ -194,7 +194,7 @@ raw {
 				}
 				let a_any := lookup(Eval.arg_tys(self), Eval.res_val(self, x))
 				// `F` was only checked at a level-0 type, so a recorded type above level 0 is not used
-				let a_opt := if (is_found(a_any)) { if (ty_small_v(self, a_any.snd)) { a_any } else { nothing } } else { nothing }
+				let a_opt := if (is_found(a_any)) { if (ty_small(self, a_any.snd)) { a_any } else { nothing } } else { nothing }
 				if (is_found(a_opt)) {
 					let T_x := a_opt.snd
 					let ans1 := try_inst(T_x)
