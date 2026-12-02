@@ -154,7 +154,7 @@ const SKIP_DYNAMIC_TYPE_PREFIXES = new Set([
   "emit", "round", "kit", "meta", "elem", "item", "items",
 ])
 
-/// True when a field's type annotation is a proof/law (`Eq(...)`, `Path(...)`, `Valid*`, `Sound*`, `Dominates`).
+/// True when a field's type annotation is a proof/law (`Eq(...)`, `Path(...)`, `Valid*`, `Sound*`, `Below`).
 function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
   let t: Expr | null | undefined = it.type
   while (t && t.tag === "binder" && !t.fat) t = t.body
@@ -164,7 +164,7 @@ function isTheoremBinding(it: Extract<RecMember, { tag: "field" }>): boolean {
   if (head.tag !== "var") return false
   return head.name === "Eq"
     || head.name === "Path"
-    || head.name === "Dominates"
+    || head.name === "Below"
     || head.name.startsWith("Valid")
     || head.name.startsWith("Sound")
 }
