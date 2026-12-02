@@ -102,7 +102,7 @@ raw {
 		let res :=
 			if (is_fork(rec_T) && rec_T.fst == "Rec" && Val.is_fix_fn(f_v) && f_v != Val.tree_eq) {
 				let r1 := guarded("LTR")
-				if (r1 == "Non-decreasing recursive call") { guarded("RTL") } else { r1 }
+				if (r1 == Why.unsure(Why.non_dec)) { guarded("RTL") } else { r1 }
 			}
 			else {
 				let E2 :=
@@ -131,14 +131,14 @@ raw {
 				if (not(is_leaf(cap))) {
 					let m_res := Machine.advance(Machine.start(Val.conc_val(rf), Val.conc_val(rx)), cap.snd)
 					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
-					else { pair("Fault", "slow") }
+					else { Why.fault(Why.step_cap("Slow")) }
 				}
 				else if (rf == Val.tree_eq || raw_occurs(tree_eq, Val.conc_val(rf))) { Eval.run(E, fuel, next, m0, k) }
 				else {
 					let m_res := Machine.advance(Machine.start(Val.conc_val(rf), Val.conc_val(rx)), fuel)
 					if (Machine.is_done(m_res)) { k(E, fuel, next, Val.conc(Machine.unwrap_result(m_res))) }
 					else if (raw_occurs(drive_type, Val.conc_val(rf))) { Eval.run(E, fuel, next, m0, k) }
-					else { "Out of fuel" }
+					else { Why.unsure(Why.out_of("Fuel")) }
 				}
 			}
 			else { Eval.run(E, fuel, next, m0, k) }
@@ -158,7 +158,7 @@ raw {
 				else {
 					let cont := if (has_ext) { {E_end, fl, _nx, _r} => k(E_end, fl, next, f_v) } else { {_E, fl, _nx, _r} => done(fl) }
 					let out := body(E1, fuel, succ(next), h, pair("Some", c_v), cont)
-					if (is_fork(out) && out.fst == "Fault") { pair("Fault", pair(c, out.snd)) }
+					if (Why.is_fault(out)) { Why.fault(pair(c, Why.cause(out))) }
 					else { go(xs.tail, true) }
 				}
 			})
@@ -168,7 +168,7 @@ raw {
 	/// Pure concrete tree-calculus machine packaged as an `Eval -> Eval` mode morphism (`with_concrete`)
 	concrete_run : {E : Eval, fuel : Nat, next : Nat, m0 : Machine, k : Eval -> Nat -> Nat -> Tree -> Tree} -> Tree :=> {
 		let m := (Machine.advance : Machine -> Nat -> Machine)(m0, fuel)
-		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { "Out of fuel" }
+		if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) } else { Why.unsure(Why.out_of("Fuel")) }
 	}
 
 	impl Eval {
@@ -185,8 +185,8 @@ raw {
 		pure : {a : Tree} -> Tree :=> {E, fuel, next, k} => k(E, fuel, next, a)
 		bind : {m : Tree, f : Tree} -> Tree :=> {E, fuel, next, k} => m(E, fuel, next, {E1, fl1, nx1, a} => f(a)(E1, fl1, nx1, k))
 		fail : {msg : Tree} -> Tree :=> {_E, _fuel, _next, _k} => msg
-		fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => pair("Fault", Val.to_raw(Eval.deep_resolve(E, v)))
-		guard : {ok : Bool, err : Tree} -> Tree :=> if (ok) { Chk.pure(t) } else { Chk.fail(err) }
+		fault : {v : Tree} -> Tree :=> {E, _fuel, _next, _k} => Why.fault(Why.rejected(diag_val(E, v)))
+		guard : {ok : Bool, mk_err : Tree -> Tree} -> Tree :=> if (ok) { Chk.pure(t) } else { Chk.fail(mk_err(t)) }
 		get_ev : Tree := {E, fuel, next, k} => k(E, fuel, next, E)
 		put_ev : {E_new : Eval} -> Tree :=> {_E, fuel, next, k} => k(E_new, fuel, next, t)
 		upd_ev : {fn : Tree} -> Tree :=> {E, fuel, next, k} => k(fn(E), fuel, next, t)
@@ -209,13 +209,13 @@ raw {
 						Eval.exec(E1, fl1, nx1, Machine.start(Val.conc(pair_snd), v), {E2, fl2, nx2, tl} =>
 							k(E2, fl2, nx2, pair(hd, tl))))
 				}
-				else { pair("Fault", Val.to_raw(Eval.deep_resolve(E0, v))) })
+				else { Why.fault(Why.rejected(diag_val(E0, v))) })
 	}
 
 	/// Pure `Eval -> Eval` mode morphisms: refutation over `tried(n)` and direct concrete execution
 	with_refute : {n : Nat, E : Eval} -> Eval :=> Eval.set_mode(E, pair(refute_run, refute_quantify(n)))
 	with_concrete : {E : Eval} -> Eval :=> Eval.set_mode(E, pair(concrete_run, refute_quantify(16)))
-	E_refute_base : {n : Nat} -> Eval :=> with_refute(n, E_check_base)
+	E_refute_base : {n : Nat} -> Eval :=> with_refute(n, with_diag(E_check_base))
 	E_concrete_base : Eval := with_concrete(E_check_base)
 
 	/// Refute-mode assumption by checking `c_v` against `chk(payload)` in `E_check_base`: keep iff `is_yes`, else prune
@@ -226,12 +226,12 @@ raw {
 		else { prune_ev(E) }
 	}
 
-	/// Refute-mode assumption for higher-order formers: run `chk(payload)` in `E_refute_base(16)`, prune on `"Fault"`, else assume at `base_T`
+	/// Refute-mode assumption for higher-order formers: run `chk(payload)` in `E_refute_base(16)`, prune on fault, else assume at `base_T`
 	refute_ho :: {chk : Tree, payload : Tree, base_T : Tree, g : Tree, c_v : Tree, E : Eval} -> Eval :=> {
 		let rp := Eval.deep_resolve(E, payload)
 		let rc := Eval.deep_resolve(E, c_v)
 		let r := chk(rp)(E_refute_base(16), REFUTE_PRED_FUEL, 0, rc, {_E, fl, _nx, _r} => done(fl))
-		if (is_fork(r) && r.fst == "Fault") { prune_ev(E) }
+		if (Why.is_fault(r)) { prune_ev(E) }
 		else { assume_of_v(base_T)(g, pair("Some", rc), E) }
 	}
 }

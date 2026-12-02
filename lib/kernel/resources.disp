@@ -54,7 +54,7 @@ raw {
 	with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Any, E : Eval} -> Eval :=> {
 		let key := pair("Use", u)
 		let min_key := pair("UseMin", u)
-		let fail_msg := if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", max_u)) }
+		let fail_msg := if (backing == "None") { Why.unsure(Why.usage("Exceeded", t)) } else { Why.fault(Why.usage("Exceeded", max_u)) }
 		let charge := {self, min_add, max_add, ok_k} => {
 			let next_max := Eval.get(self, key, 0).add(max_add)
 			let next_min := Eval.get(self, min_key, 0).add(min_add)
@@ -183,8 +183,8 @@ raw {
 						let live := if (used_max == used_before) { count_live_usage(E4, arg, Eval.deep_resolve(E4, r)) } else { 0 }
 						let total_max := used_max.add(live)
 						let total_min := used_min.add(live)
-						_ <- Chk.guard(nat_le(total_max, max_u), if (backing == "None") { "Usage limit exceeded" } else { pair("Fault", pair("Usage exceeded", total_max)) })
-						_ <- Chk.guard(nat_le(min_u, total_min), if (backing == "None") { "Linear variable unused" } else { pair("Fault", pair("Linear resource unused", total_min)) })
+						_ <- Chk.guard(nat_le(total_max, max_u), {_} => if (backing == "None") { Why.unsure(Why.usage("Exceeded", t)) } else { Why.fault(Why.usage("Exceeded", total_max)) })
+						_ <- Chk.guard(nat_le(min_u, total_min), {_} => if (backing == "None") { Why.unsure(Why.usage("Unused", t)) } else { Why.fault(Why.usage("Unused", total_min)) })
 						Chk.pure(r_ok)
 					})
 				})(E, fuel, next, k)
@@ -263,8 +263,8 @@ raw {
 							}
 							else { call_backed(E_next, fl3, nx3, backing.snd, x, codomain, "eret", stack, k) }
 						}
-						else if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Err")) { pair("Fault", pair(Val.to_raw(tag_v), Val.to_raw(Val.right(sres)))) }
-						else { "Effect transition did not return Ok/Err" }
+						else if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Err")) { Why.fault(Why.effect_err(diag_val(E_s, tag_v), diag_val(E_s, Val.right(sres)))) }
+						else { Why.unsure(Why.effect_err(diag_val(E_s, tag_v), "BadStep")) }
 					}))
 			}), E0)
 	}
@@ -280,7 +280,7 @@ raw {
 			E4   <- Chk.get_ev
 			let fin := Eval.get(E4, st_key, init_v)
 			ok   <- Chk.run_ev(post_v, fin)
-			_    <- Chk.guard(ok == Val.true, pair("Fault", pair("Effect postcondition failed", Val.to_raw(fin))))
+			_    <- Chk.guard(ok == Val.true, {_} => Why.fault(Why.effect_post(diag_val(E4, fin))))
 			Chk.pure(r_ok)
 		})
 	})
@@ -330,7 +330,7 @@ raw {
 							let E_n := Eval.put(with_abstract(Val.conc("SensNat"), h, s2), pair("Sens", h), ga.snd.add(gb.snd))
 							Eval.exec(E_n, fl2, succ(nx2), Eval.ret(h, st2), k2)
 						}
-						else { "Untracked sensitivity operand" }
+						else { Why.unsure(Why.sensitivity("UntrackedOp", t)) }
 					}, self)
 					Eval.exec(E_p, fuel, succ(next), Eval.ret(pa, stack), k)
 				}
@@ -356,8 +356,8 @@ raw {
 					E2 <- Chk.get_ev
 					let rv := Eval.deep_resolve(E2, rx)
 					let g := sens_grade(E2, rv)
-					_ <- Chk.guard(is_found(g), "Untracked sensitivity result")
-					_ <- Chk.guard(nat_le(g.snd, r), "Sensitivity exceeds grade")
+					_ <- Chk.guard(is_found(g), {_} => Why.unsure(Why.sensitivity("UntrackedRes", t)))
+					_ <- Chk.guard(nat_le(g.snd, r), {_} => Why.unsure(Why.sensitivity("ExceedsGrade", pair(g.snd, r))))
 					if (Val.is_conc(rv)) { Chk.val(Nat_v, rv) } else { Chk.pure(rv) }
 				}
 				else {
@@ -370,7 +370,7 @@ raw {
 						let cy := Val.conc_val(Eval.deep_resolve(E6, y))
 						let crx := Val.conc_val(Eval.deep_resolve(E6, rx_ok))
 						let cry := Val.conc_val(Eval.deep_resolve(E6, ry_ok))
-						_ <- Chk.guard(crx.dist(cry).le(r.mul(cx.dist(cy))), pair("Fault", pair("Sensitivity violated", pair(cx, cy))))
+						_ <- Chk.guard(crx.dist(cry).le(r.mul(cx.dist(cy))), {_} => Why.fault(Why.sensitivity("Violated", pair(cx, cy))))
 						Chk.pure(rx_ok)
 					})
 				}

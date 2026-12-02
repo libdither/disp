@@ -105,7 +105,7 @@ raw {
 							else {
 								is_yes(Eval.pure(E, CHECK_FUEL, pair("drv", ra), fam_v, y1, {E2, fl2, _nx2, B} => {
 									let B_u := unbox_ty(E2, B)
-									if (B_u == T_r || B_u == unbox_ty(E2, T_r)) { done(fl2) } else { "Other type" }
+									if (B_u == T_r || B_u == unbox_ty(E2, T_r)) { done(fl2) } else { t }
 								}))
 							}
 						if (not(res_ok)) { false }
@@ -192,7 +192,7 @@ raw {
 			pair_t(
 				pi_t(A, {x} => path_at(A, from(to(x)), x)),
 				pi_t(B, {y} => path_at(B, to(from(y)), y)))))
-		let not_equal := {E} => pair("Fault", pair("Not equal", pair(Val.to_raw(Eval.deep_resolve(E, a_v)), Val.to_raw(Eval.deep_resolve(E, b_v)))))
+		let not_equal := {E} => Why.fault(Why.mismatch("Path", diag_val(E, a_v), diag_val(E, b_v)))
 		let check_roundtrip := {X_v, f_v, g_v, pf_v} =>
 			Chk.quant(X_v, "NoRec", pf_v, {x, _b} => {
 				gx  <- Chk.eval(g_v, x)

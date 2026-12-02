@@ -19,7 +19,7 @@ raw {
 	/// Abstract (parametric) type `abs_t(tag)`
 	/// Intro: value must carry the opaque `tag` | Elim: tag `u` as opaque `tag` (cannot be inspected or forged)
 	let abs_chk := {tag_v, E, fuel, next, v, k} =>
-		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { pair("Fault", pair("Not abstract", Val.to_raw(tag_v))) }
+		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { Why.fault(Why.not_abstract(diag_val(E, tag_v))) }
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
 	let abs_fns := mk_leaf_former(abs_chk, abs_asm, "Abs", "")
 	abs_t_at : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_f_at(lvl, tag, abs_fns)
@@ -34,7 +34,7 @@ raw {
 	let formation_chk := {T_v} => {
 		let tag := type_former_v(T_v)
 		if (tag == "ADT") { adt_formation_chk(type_data_v(T_v)) }
-		else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(T_v)))), pair("Fault", "Data over a type above level 0")) }
+		else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(T_v)))), {_} => Why.fault(Why.bad_form("DataLvl"))) }
 		else { Chk.pure(t) }
 	}
 
@@ -45,10 +45,12 @@ raw {
 		Chk.if_tagged(pair("Univ", lvl), v, {
 			E <- Chk.get_ev
 			let rv := Eval.deep_resolve(E, v)
-			_ <- Chk.guard(is_type_v(rv), pair("Fault", pair("Not a type", Val.to_raw(rv))))
-			_ <- Chk.guard(nat_le(type_level_v(rv), lvl), pair("Fault", pair("Universe level too high", pair(type_level_v(rv), lvl))))
-			_ <- formation_chk(rv)
-			Chk.pure(v)
+			if (not(is_type_v(rv))) { Chk.fail(Why.fault(Why.not_type(diag_val(E, rv)))) }
+			else if (not(nat_le(type_level_v(rv), lvl))) { Chk.fail(Why.fault(Why.level_high(type_level_v(rv), lvl))) }
+			else {
+				_ <- formation_chk(rv)
+				Chk.pure(v)
+			}
 		})
 	})
 
@@ -172,7 +174,7 @@ raw {
 			with_tag(g, pair("Erased", F_v),
 			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
 				if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-				else { pair("Fault", "Inspects callback") },
+				else { Why.wall(Why.barrier("Inspect", "Callback")) },
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 				let try_inst := {T_v} => {
 					let gi := mk_fresh(pair("einst", pair(g, next)))
