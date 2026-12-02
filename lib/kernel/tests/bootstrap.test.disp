@@ -48,7 +48,7 @@ test (strip_as({ open EC; Derive.deliver }) == Derive.deliver) = true
 
 let EE := use "../engine/eval.disp"
 test (strip_as(EE.with_split) == with_split) = true
-test (strip_as({ open EE; Eval.add_fn }) == Eval.add_fn) = true
+test (strip_as({ open EE; Eval.on_val }) == Eval.on_val) = true
 
 let EL := use "../engine/layers.disp"
 test (strip_as(EL.with_rec) == with_rec) = true

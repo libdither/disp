@@ -104,7 +104,7 @@ raw {
 		let (domain, target) := unpack_v2(payload)
 		v1 <- Chk.val(domain, v)
 		E1 <- Chk.get_ev
-		if (E1.eq(E1, v1, target) == "True") { Chk.pure(v1) }
+		if (Eval.check_eq(E1, v1, target) == "True") { Chk.pure(v1) }
 		else { Chk.fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(E1.kit.deep_res(E1, v1)), Val.to_raw(E1.kit.deep_res(E1, target)))))) }
 	})
 	let the_asm := define_asm(
@@ -119,7 +119,7 @@ raw {
 			let (domain, target) := unpack_v2(payload)
 			let rc := E.kit.deep_res(E, c_v)
 			let rt := E.kit.deep_res(E, target)
-			if (rc == rt || E.eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
+			if (rc == rt || Eval.check_eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 		})
 	the_chk_id := the_chk
 	the_t : {A : TypeVal, target : Tree} -> TypeVal :=> mk_type_v_at(type_level(A), pair(A, target), the_chk, the_asm)
@@ -131,17 +131,17 @@ raw {
 		let (lhs, rhs) := unpack_v2(payload)
 		v1 <- Chk.val(Val.conc(UnitT), v)
 		E1 <- Chk.get_ev
-		if (lhs == rhs || E1.kit.deep_res(E1, lhs) == E1.kit.deep_res(E1, rhs) || E1.eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
+		if (lhs == rhs || E1.kit.deep_res(E1, lhs) == E1.kit.deep_res(E1, rhs) || Eval.check_eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
 		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(E1.kit.deep_res(E1, lhs)), Val.to_raw(E1.kit.deep_res(E1, rhs)))))) }
 	})
 	let eq_asm := define_asm(
 		{payload, u, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
-			if (E.eq(E, lhs, rhs) == "False") { prune_ev(E) } else { with_eq(lhs, rhs, with_subst(u, Val.leaf, E)) }
+			if (Eval.check_eq(E, lhs, rhs) == "False") { prune_ev(E) } else { with_eq(lhs, rhs, with_subst(u, Val.leaf, E)) }
 		},
 		{payload, u, c_v, E} => {
 			let (lhs, rhs) := unpack_v2(payload)
-			if (Val.is_leaf(E.kit.deep_res(E, c_v)) && E.eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
+			if (Val.is_leaf(E.kit.deep_res(E, c_v)) && Eval.check_eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
 		})
 	eq_chk_id := eq_chk
 	eq_t : {a : Tree, b : Tree} -> Type_0 :=> mk_type_v(pair(a, b), eq_chk, eq_asm)
@@ -261,7 +261,7 @@ raw {
 				if (is_found(ty_opt)) {
 					let T_fn := ty_opt.snd
 					let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
-					if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(E.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
+					if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(Eval.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
 						k_ok(fl, nx)
 					}
 					else { check_of_v(T_fn)(Eval.clear_rec(E), fl, nx, fn_v, {_E4, fl4, nx4, _ok} => k_ok(fl4, nx4)) }
@@ -289,10 +289,10 @@ raw {
 		else if (mode == "chk") {
 			{E, fuel, next, f, k} => {
 				let self_v := mk_v(data_v)
-				if (rec_tag == "PartialRec" && E.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
-				else if (rec_tag == "Rec" && E.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
-				else if (E.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
-				else if (Val.is_sym(E.kit.res(E, f)) && E.has_tag(E, pair("Pi", Eval.unbox_val(Eval.unbox(E), data_v)), f)) {
+				if (rec_tag == "PartialRec" && Eval.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
+				else if (rec_tag == "Rec" && Eval.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
+				else if (Eval.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
+				else if (Val.is_sym(E.kit.res(E, f)) && Eval.has_tag(E, pair("Pi", Eval.unbox_val(Eval.unbox(E), data_v)), f)) {
 					// assumed at this same type, written with an abstract type's stand-in where this one has its handle
 					k(E, fuel, next, f)
 				}
@@ -325,35 +325,35 @@ raw {
 								else { E4.kit.run(E4, fl3, succ(nx3), Eval.ret(rh, stack), k) }
 							})
 						})
-				let E1 :=
-					if (backing == "None") { with_tag(g, pi_tag, E) } else { E }
-				Eval.wrap_eq({prev_eq} => {self, a, b} => {
-					let ra0 := if (is_leaf(self.resolve)) { a } else { self.kit.res(self, a) }
-					let rb0 := if (is_leaf(self.resolve)) { b } else { self.kit.res(self, b) }
-					if (ra0 == g || rb0 == g) {
-						if (backing == "None") { pair("Err", "Compares callback") }
-						else { prev_eq(self, if (ra0 == g) { backing.snd } else { a }, if (rb0 == g) { backing.snd } else { b }) }
+				Eval.on_val(g, {prev} => {self, fuel, next, f, x, stack, k} =>
+					if (Val.is_tag_ask(f)) {
+						if (backing == "None" && Val.sym_val(f) == pi_tag) { true }
+						else { prev(self, fuel, next, f, x, stack, k) }
 					}
-					else { prev_eq(self, a, b) }
-				},
-				on_call(g, {self, fuel, next, x, stack, k, _prev} => {
-					let E_arg_chk := Eval.unchecked(self)
-					if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != partial_ctx) { pair("Fault", "Partial call in total context") }
-					else if (is_leaf(Eval.ext(self))) {
-						and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
-							finish_call(self, fl1, next, x, stack, k))
+					else if (Val.is_eq_ask(f)) {
+						if (backing == "None") { pair("Wall", pair("Err", "Compares callback")) }
+						else { pair("Subst", backing.snd) }
 					}
-					else {
-						check_tail(domain, x)(E_arg_chk, fuel, next, {E0, fl1, nx1, _ok} =>
-							finish_call(Eval.set_ext(self, Eval.ext(E0)), fl1, nx1, x, stack, k))
+					else if (f == g && not(Val.is_lazy_arg(x))) {
+						let E_arg_chk := Eval.unchecked(self)
+						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != partial_ctx) { pair("Fault", "Partial call in total context") }
+						else if (is_leaf(Eval.ext(self))) {
+							and_then(check_tail(domain, x)(E_arg_chk, fuel, next, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} =>
+								finish_call(self, fl1, next, x, stack, k))
+						}
+						else {
+							check_tail(domain, x)(E_arg_chk, fuel, next, {E0, fl1, nx1, _ok} =>
+								finish_call(Eval.set_ext(self, Eval.ext(E0)), fl1, nx1, x, stack, k))
+						}
 					}
-				},
-				on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
-					if (backing == "None") {
-						if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-						else { pair("Fault", "Inspects callback") }
+					else if (x == g && Val.is_triage(f)) {
+						if (backing == "None") {
+							if (f == Val.conc(fam_level)) { self.kit.run(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+							else { pair("Fault", "Inspects callback") }
+						}
+						else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
 					}
-					else { self.kit.run(self, fuel, next, Machine.run(f, backing.snd, stack), k) }, E1)))
+					else { prev(self, fuel, next, f, x, stack, k) }, E)
 			}
 		}
 	}

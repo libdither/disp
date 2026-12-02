@@ -116,33 +116,35 @@ is a verified homomorphism from `raw_val_ops` into `boxed_val_ops` with left inv
 
 = The Layered Evaluator Architecture
 
-An evaluator `Eval` separates *composable head-dispatched semantic rules* (stacked by
-`assume` maps via `ev_on_*` combinators), *engine capabilities* (`Kit`), and *threaded
-per-run state* (`meta`, including extensible keyed state `ext`):
+An evaluator `Eval` separates *unified Val-dispatched semantic rules* (stacked by
+`assume` maps via `Eval.on_val` / `on_app` / `Eval.wrap_eq`), *engine capabilities* (`Kit`),
+and *threaded per-run state* (`meta`, including extensible keyed state `ext`):
 
 ```disp
-record ev :: {
-  on_s    : Tree,  // S-combinator hook (callable `drive_type`, `as`, `tree_eq`)
-  on_k    : Tree,  // K-combinator hook
-  resolve : Tree,  // (v) -> Val (head-resolve `Sym` only)
-  meta    : Tree,  // (cap, (depth, (sure, (unbox, (rec_ctx, (arg_tys, ext))))))
-  kit     : Kit,   // 17 base-engine capabilities (including `val : ValOps`)
-  on_tri  : Tree,  // triage-on-sym hook
-  on_tok  : Tree,  // sym-head application hook
-  on_tf   : Tree,  // triage-on-concrete hook
-  lazy    : Tree,  // (self, fuel, next, v, b, x, rest, k) -> Res
-  eq      : Tree,  // (self, a, b) -> "True" | "False" | "Stuck" | Err | Refuse
-  has_tag : Tree   // (self, tag, v) -> Bool
-} -> Eval
+export Record.new("Eval") {
+  app     : Tree,   // t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)
+  resolve : Tree,   // (v) -> Val (head-resolve `Sym` only)
+  meta    : EvMeta, // (cap, (depth, (sure, (unbox, (rec_ctx, (arg_tys, ext))))))
+  kit     : Kit,    // 15 base-engine capabilities (including `val : ValOps`)
+  eq      : Tree    // (self, a, b) -> "True" | "False" | "Stuck" | Err | Refuse
+}
 ```
+
+Each type installs a single unified handler `(self, fuel, next, f, x, stack, k)` on its
+value handle (`Sym` -> `sym_map`, concrete -> `fn_map`), distinguishing normal calls,
+triage inspection (`Val.is_triage(f)`), tag checks (`Val.tag_ask(tag)`), single-handle
+equality walls (`Val.eq_ask(other)`), and lazy `S`-tail forcing (`Val.lazy_arg(b, x)`).
+When two symbolic `Val`s are applied (`f(x)` with `x != f`), a targeted argument rule on `x`
+(e.g. a quotient normalizer or custom eliminator) runs first and defers (`"Defer"`) to the
+symbolic head `f`.
 
 == Why `meta` and `meta.ext` Are Separate from Stacked Rules
 
-Most assumptions are *monotonic rule extensions*: once installed on `E`, `E.on_*`,
-`E.resolve`, `E.eq`, and `E.has_tag` delegate downward via open recursion (`self` always
+Most assumptions are *monotonic rule extensions*: once installed on `E`, handlers in
+`E.app`, `E.resolve`, and `E.eq` delegate downward via open recursion (`self` always
 points to the outermost evaluator). However, state that *changes on every step* — the
 hot built-in slots (`cap`, `depth`, `sure`, `unbox`, `rec_ctx`, `arg_tys`) plus the
-extensible keyed map `ext` (`ev_get` / `ev_put` / `ev_upd`, used by usage ledgers,
+extensible keyed map `ext` (`Eval.get` / `Eval.put` / `Eval.upd`, used by usage ledgers,
 sensitivity grades, and stateful effect capabilities) — cannot be mutated by rebuilding
 an inner layer without discarding newer layers stacked above it. Keeping `meta` on the
 outermost `Eval` lets layers update counters or protocol states in place while preserving
@@ -152,24 +154,26 @@ snapshot.
 == The Unified `Kit` Capability Bundle
 
 Both symbolic checking (`mk_check_kit`) and guarded refutation (`refute_kit`) are built by
-a single shared `mk_eval_kit(drv, is_check, run_fn, quant_fn)` constructor (17 fields:
-`run`, `res`, `base_s`, `base_k`, `base_tok`, `base_tri`, `base_tf`, `deep_res`, `head_tok`,
+a single shared `mk_eval_kit(drv, is_check, run_fn, quant_fn)` constructor (15 fields:
+`run`, `res`, `base_s`, `base_tok`, `base_tri`, `deep_res`, `head_tok`,
 `fresh`, `quantify`, `is_conc`, `cases`, `count_occ`, `as_type`, `mk_type`, and `val : ValOps`),
-alongside `concrete_kit` (`raw_val_ops` + `m_advance`).
+alongside `concrete_kit` (`raw_val_ops` + `Machine.advance`).
 
-== Core Execution Loop (`run_ev`)
+== Core Execution Loop (`Eval.run`)
 
-`run_ev` is a continuation-passing loop over `Val`-boxed machine states:
-1. If `m0` is `m_ret(v, stack)`, deliver `v` onto `stack` via `deliver_m`; otherwise
-   settle free leaf/stem builds via `settle_m`.
+`Eval.run` is a continuation-passing loop over `Val`-boxed machine states:
+1. If `m0` is `Eval.ret(v, stack)`, deliver `v` onto `stack` via `Eval.deliver_m`; otherwise
+   settle free leaf/stem builds via `Eval.settle_m`.
 2. If finished, invoke continuation `k(E, fuel, next, result)`.
-3. If `fuel == 0`, return `"Out of fuel"`.
+3. If `E.app` is pruned (`t(t)`), succeed immediately (or reject in a `sure` family check);
+   if `fuel == 0`, return `"Out of fuel"`.
 4. If `Lazy` (an S-combinator's first result is a symbolic `Val` that may discard its
-   argument if K-shaped), delegate to `E.lazy` (allowing `with_data` / `with_tree_sym` to
-   split before forcing).
-5. Otherwise, if `ev_cap(E)` is `pair("Cap", n)`, abort with `pair("Fault", "slow")` at
-   `n == 0` or decrement `n` in `meta`, and dispatch by head shape (`E.on_k`, `E.on_s`,
-   `E.on_tok`, `E.on_tri`, or `E.on_tf`).
+   argument if K-shaped), query `v`'s unified handler with `Val.lazy_arg(fb, fx)`
+   (allowing `with_split` to split before forcing).
+5. Otherwise, if `Eval.cap(E)` is `pair("Cap", n)`, abort with `pair("Fault", "slow")` at
+   `n == 0` or decrement `n` in `meta`, and dispatch through `E.app`: symbolic heads via
+   `sym_map` (arg tiebreak before head), concrete `K`/`S`/`shape_id`/triage via `fn_map`
+   only when `is_fork(E.app)` (otherwise direct fast path), and triage-on-sym via `sym_map`.
 
 In `refute_kit`, `refute_run` accelerates any top-level concrete call (`m_stack.is_nil`
 and both resolved `rf` and `rx` satisfy O(1) `is_conc`) directly through Rust-native

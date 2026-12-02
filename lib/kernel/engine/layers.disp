@@ -13,11 +13,8 @@ raw {
 	open use raw "cases.disp"
 	open use raw "eval.disp"
 
-	prune_ev : {E : Eval} -> Eval :=> {
-		let p := {self, fl, _nx, _f, _x, _st, _kk} => if (Eval.sure(self)) { "Family may not finish" } else { done(fl) }
-		Eval.new(p, p, E.resolve, E.meta, E.kit, p, p, p, E.lazy, E.eq, {_s, t0, _v} => t0 == "Pruned")
-	}
-	is_pruned := {E} => E.has_tag(E, "Pruned", Val.leaf)
+	prune_ev : {E : Eval} -> Eval :=> E.with_app(pruned_app)
+	is_pruned : {E : Eval} -> Bool :=> is_pruned_app(E.app)
 	/// Hand `r` back to the caller, unless what was just assumed about it emptied the context
 	resume_with := {E, fl, nx, r, stack, k} =>
 		if (is_pruned(E)) { if (Eval.sure(E)) { "Family may not finish" } else { done(fl) } }
@@ -29,11 +26,13 @@ raw {
 	// tag `pair("Raw", seen)` for their handle; every other handle is not plain data (fail-closed).
 	is_raw_tag : Tree -> Bool := {t0} => is_fork(t0) && t0.fst == "Raw"
 	with_raw : {u : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev} => {self, t0, v} => if (is_raw_tag(t0) && self.kit.res(self, v) == u) { true } else { prev(self, t0, v) }, E)
+		with_tag_when(u, {_self, t0} => is_raw_tag(t0), E)
 
 	/// Answer the plain-data tag for handle `u` lazily with `is_raw(self, seen)`
 	with_raw_when : {u : Tree, is_raw : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev} => {self, t0, v} => if (is_raw_tag(t0) && self.kit.res(self, v) == u) { is_raw(self, t0.snd) } else { prev(self, t0, v) }, E)
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && is_raw_tag(Val.sym_val(f))) { is_raw(self, Val.sym_val(f).snd) }
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// A handle is asked under the name it was assumed by: a call's name holds its arguments, and resolving those
 	/// first (one may have been taken apart since) would rename it past its own tag
@@ -44,7 +43,7 @@ raw {
 		else {
 			let v := E.kit.res(E, v0)
 			if (v != v0) { raw_safe_go(E, seen, v) }
-			else if (E.has_tag(E, pair("Raw", seen), v)) { true }
+			else if (Eval.has_tag(E, pair("Raw", seen), v)) { true }
 			else if (Val.is_unk(v)) { let id := Val.sym_val(v); is_fork(id) && id.fst == "p" }
 			else if (Val.is_call(v)) {
 				let (cf, cx) := v.snd
@@ -85,7 +84,7 @@ raw {
 	}
 
 	with_fact : {cf : Tree, cx : Tree, ans : Tree, E : Eval} -> Eval :=>
-		(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
+		Eval.on_val(cf, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == cf && x == self.kit.res(self, cx)) { self.kit.run(self, fuel, next, Eval.ret(ans, stack), k) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
@@ -101,7 +100,6 @@ raw {
 				else {
 					let ra := self.kit.deep_res(self, a)
 					let rb := self.kit.deep_res(self, b)
-					// one side is `a` (or `b`): the other side is compared with `b` (or `a`), and a definite answer stands
 					let via := {hit, p, q} => if (hit) { prev_eq(E, p, q) } else { "Stuck" }
 					let r1 := via(rx == ra, rb, ry)
 					let r2 := via(rx == rb, ra, ry)
@@ -144,38 +142,39 @@ raw {
 				}
 			}
 		}
-		let E_tri := Eval.wrap_tri({prev} => {self, fuel, next, f, x, stack, k} =>
+		(on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval)(pred_v, u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && f == pred_v) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
-			else { prev(self, fuel, next, f, x, stack, k) }, with_split(u, split_it, with_raw(u, E)))
-		if ((Val.is_triage : Tree -> Bool)(pred_v)) { E_tri }
-		else {
-			(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(pred_v, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (f == pred_v && x == u) { self.kit.run(self, fuel, next, Eval.ret(Val.true, stack), k) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E_tri)
-		}
+			else { prev(self, fuel, next, f, x, stack, k) },
+		with_split(u, split_it, with_raw(u, E)))
 	}
 
 	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) == u && (t0 == tag || self.kit.deep_res(self, t0) == self.kit.deep_res(self, tag) || self.eq(self, t0, tag) == "True")) { true }
-			else { prev_tag(self, t0, v) },
-		Eval.eq_wall(u, pair("Err", "Compares abstract value"),
-		Eval.tok_wall(u, pair("Fault", "Applies abstract value"),
-		Eval.tri_wall(u, pair("Fault", "Inspects abstract value"), E))))
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) {
+				let t0 := Val.sym_val(f)
+				if (t0 == tag || self.kit.deep_res(self, t0) == self.kit.deep_res(self, tag) || Eval.check_eq(self, t0, tag) == "True") { true }
+				else { prev(self, fuel, next, f, x, stack, k) }
+			}
+			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Err", "Compares abstract value")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { pair("Fault", "Applies abstract value") }
+			else if (x == u && Val.is_triage(f)) { pair("Fault", "Inspects abstract value") }
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// Abstract type parameter layer for `forall_k` / `forall_at`: blocks inspecting/comparing `X` without false refutations
 	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=> {
 		let prev_ub := Eval.unbox(E)
 		let E1 := Eval.set_unbox(E, {v} => if (v == u) { real_v } else { prev_ub(v) })
-		Eval.eq_wall(u, pair("Refuse", "Compares abstract type"),
-		Eval.tok_wall(u, "Applies abstract type",
-		Eval.tri_wall(u, "Inspects abstract type", E1)))
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_eq_ask(f)) { pair("Wall", pair("Refuse", "Compares abstract type")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { "Applies abstract type" }
+			else if (x == u && Val.is_triage(f)) { "Inspects abstract type" }
+			else { prev(self, fuel, next, f, x, stack, k) }, E1)
 	}
 
 	/// Custom approved eliminator layer: verifies `elim_fn : elim_ty` before approving `elim_fn(u)`
 	with_elim : {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
-		(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(elim_fn, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == elim_fn && x == u) {
+		on_app(elim_fn, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u && f == elim_fn) {
 				and_then(self.kit.as_type(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
 					let r := self.kit.fresh(pair("elim", pair(elim_fn, u)))
 					let E1 := self.kit.as_type(R).snd(r, "None", self)
@@ -185,18 +184,18 @@ raw {
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	with_sigma_sym : {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) != p) { prev_tag(self, t0, v) }
-			else if (t0 == pair("Sigma", pair(A, fam))) { true }
-			else if (is_raw_tag(t0)) { sigma_raw(self, t0.snd, A, fam) }
-			else { prev_tag(self, t0, v) },
-		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-			if (x == p) {
+		Eval.on_val(p, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) {
+				let t0 := Val.sym_val(f)
+				if (t0 == pair("Sigma", pair(A, fam))) { true }
+				else if (is_raw_tag(t0)) { sigma_raw(self, t0.snd, A, fam) }
+				else { prev(self, fuel, next, f, x, stack, k) }
+			}
+			else if (x == p && Val.is_triage(f)) {
 				let a := self.kit.fresh(pair("fst", next))
 				let b := self.kit.fresh(pair("snd", next))
 				let ab := Val.fork(a, b)
 				let E1 := Eval.add_arg_ty(self.kit.as_type(A).snd(a, "None", with_subst(p, ab, self)), a, A)
-				// a first part that cannot exist empties the context before the family is run
 				if (is_pruned(E1)) { if (Eval.sure(self)) { "Family may not finish" } else { done(fuel) } }
 				else {
 					E1.kit.run(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
@@ -205,21 +204,22 @@ raw {
 					})
 				}
 			}
-			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// One type in two spellings: an abstract type's handle in one where the other has its stand-in
 	same_unboxed : {E : Eval, X : Tree, Y : Tree} -> Bool :=>
 		if (X == Y) { true } else { Eval.unbox_val(Eval.unbox(E), X) == Eval.unbox_val(Eval.unbox(E), Y) }
 
 	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
-		Eval.wrap_tag({prev_tag} => {self, t0, v} =>
-			if (self.kit.res(self, v) != xs) { prev_tag(self, t0, v) }
-			else if (t0 == pair("List", A)) { true }
-			else if (is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A)) { true }
-			else if (is_raw_tag(t0)) { probe_raw(self, t0.snd, A) }
-			else { prev_tag(self, t0, v) },
-		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-			if (x == xs) {
+		Eval.on_val(xs, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) {
+				let t0 := Val.sym_val(f)
+				if (t0 == pair("List", A)) { true }
+				else if (is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A)) { true }
+				else if (is_raw_tag(t0)) { probe_raw(self, t0.snd, A) }
+				else { prev(self, fuel, next, f, x, stack, k) }
+			}
+			else if (x == xs && Val.is_triage(f)) {
 				if (is_zero(Eval.depth(self))) { "Out of depth" }
 				else {
 					let E_d := Eval.deeper(self)
@@ -233,7 +233,7 @@ raw {
 					})
 				}
 			}
-			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `TreeT`
 	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=> {
@@ -258,66 +258,55 @@ raw {
 		with_split(u, split_tree, with_raw(u, E))
 	}
 
-	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=> {
-		let norm_hit := {self, fuel, next, stack, k} => {
-			let r := self.kit.fresh(pair("qnorm", pair(norm, q)))
-			let E1 := self.kit.as_type(A).snd(r, "None", self)
-			E1.kit.run(E1, fuel, next, Eval.ret(r, stack), k)
-		}
-		let E_tri := Eval.eq_wall(q, pair("Err", "Compares quotient directly"),
-		Eval.wrap_tri({prev_tri} => {self, fuel, next, f, x, stack, k} =>
-			if (x == q) {
-				if (f == norm) { norm_hit(self, fuel, next, stack, k) }
-				else { pair("Fault", "Breaks quotient abstraction") }
+	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=>
+		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == q && f == norm) {
+				let r := self.kit.fresh(pair("qnorm", pair(norm, q)))
+				let E1 := self.kit.as_type(A).snd(r, "None", self)
+				E1.kit.run(E1, fuel, next, Eval.ret(r, stack), k)
 			}
-			else { prev_tri(self, fuel, next, f, x, stack, k) }, E))
-		if ((Val.is_triage : Tree -> Bool)(norm)) { E_tri }
-		else {
-			(Eval.add_fn : Tree -> (Tree -> Tree) -> Eval -> Eval)(norm, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (f == norm && x == q) { norm_hit(self, fuel, next, stack, k) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E_tri)
-		}
-	}
-
+			else { prev(self, fuel, next, f, x, stack, k) },
+		Eval.on_val(q, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_eq_ask(f)) { pair("Wall", pair("Err", "Compares quotient directly")) }
+			else if (x == q && Val.is_triage(f)) { pair("Fault", "Breaks quotient abstraction") }
+			else { prev(self, fuel, next, f, x, stack, k) }, E))
 
 	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
-		Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-			if (f == h) {
-				let rx := Eval.deep_resolve(self, x)
-				let ox := Eval.deep_resolve(self, rest_origs.head)
-				if (strict_subterm(rx, ox)) { prev_tok(self, fuel, next, f, x, stack, k) }
-				else if (rx == ox && not(rest_origs.tail.is_nil)) {
-					prev_tok(self, fuel, next, f, x, [], {E2, fl2, nx2, res_h} =>
-						Eval.deliver(with_lex_guard(res_h, rest_origs.tail, E2), fl2, nx2, res_h, stack, k))
-				}
-				else { "Non-decreasing recursive call" }
+		on_call(h, {self, fuel, next, x, stack, k, prev} => {
+			let rx := Eval.deep_resolve(self, x)
+			let ox := Eval.deep_resolve(self, rest_origs.head)
+			if (strict_subterm(rx, ox)) { prev(self, fuel, next, h, x, stack, k) }
+			else if (rx == ox && not(rest_origs.tail.is_nil)) {
+				prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
+					Eval.deliver(with_lex_guard(res_h, rest_origs.tail, E2), fl2, nx2, res_h, stack, k))
 			}
-			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
-
+			else { "Non-decreasing recursive call" }
+		}, E)
 
 	rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : Eval} -> Eval :=>
-		Eval.wrap_tok({prev_tok} => {self, fuel, next, f, x, stack, k} =>
-			if (f == h) {
-				let rx := Eval.deep_resolve(self, x)
-				let next_got := cons(rx, rev_got)
-				if (is_zero(nat_pred(rem))) {
-					let res_origs := origs.reverse.map({o} => Eval.deep_resolve(self, o))
-					if (lex_lt(next_got, res_origs)) { prev_tok(self, fuel, next, f, x, stack, k) }
-					else { "Non-decreasing recursive call" }
-				}
-				else {
-					prev_tok(self, fuel, next, f, x, [], {E2, fl2, nx2, res_h} =>
-						Eval.deliver(with_rtl_guard(res_h, origs, next_got, nat_pred(rem), E2), fl2, nx2, res_h, stack, k))
-				}
+		on_call(h, {self, fuel, next, x, stack, k, prev} => {
+			let rx := Eval.deep_resolve(self, x)
+			let next_got := cons(rx, rev_got)
+			if (is_zero(nat_pred(rem))) {
+				let res_origs := origs.reverse.map({o} => Eval.deep_resolve(self, o))
+				if (lex_lt(next_got, res_origs)) { prev(self, fuel, next, h, x, stack, k) }
+				else { "Non-decreasing recursive call" }
 			}
-			else { prev_tok(self, fuel, next, f, x, stack, k) }, E)
+			else {
+				prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
+					Eval.deliver(with_rtl_guard(res_h, origs, next_got, nat_pred(rem), E2), fl2, nx2, res_h, stack, k))
+			}
+		}, E)
 
-	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=> {
-		let prev_s := or_base(E.on_s, E.kit.base_s)
-		let prev_tag := E.has_tag
-		let armed := Eval.new(
-			{self, fuel, next, f, x, stack, k} =>
-				if (f == subj && not(Eval.sure(self))) {
+	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=>
+		Eval.on_val(subj, {prev} => {
+			let armed_h := {self, fuel, next, f, x, stack, k} =>
+				if (Val.is_tag_ask(f)) {
+					let t0 := Val.sym_val(f)
+					if (if (mode == "Partial") { t0 == pair("PartialRec", T_v) } else { t0 == pair("TotalRecArmed", T_v) }) { true }
+					else { prev(self, fuel, next, f, x, stack, k) }
+				}
+				else if (f == subj && not(Eval.sure(self))) {
 					let rx := Eval.deep_resolve(self, x)
 					let u_r := Val.unk(pair("rec", pair(subj, rx)))
 					let E1 := self.kit.as_type(T_v).snd(u_r, "None", self)
@@ -345,23 +334,17 @@ raw {
 						}
 					}
 				}
-				else { prev_s(self, fuel, next, f, x, stack, k) },
-			E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq,
-			{self, t0, v} =>
-				if (Eval.res_val(self, v) == subj && (if (mode == "Partial") { t0 == pair("PartialRec", T_v) } else { t0 == pair("TotalRecArmed", T_v) })) { true }
-				else { prev_tag(self, t0, v) })
-		Eval.new(
+				else { prev(self, fuel, next, f, x, stack, k) }
 			{self, fuel, next, f, x, stack, k} =>
 				if (f == subj) {
 					let (fl, fb) := unpack_v2(f)
 					let c := Val.child(fl)
-					let E_arm := Eval.set_meta(armed, self.meta)
+					let E_arm := Eval.on_val(subj, {_p} => armed_h, self)
 					if (Val.k_shaped(c)) { Eval.deliver(E_arm, fuel, next, Val.right(c), cons(MFrame.S(fb, x), stack), k) }
 					else { Eval.run(E_arm, fuel, next, Machine.run(c, x, cons(MFrame.S(fb, x), stack)), k) }
 				}
-				else { prev_s(self, fuel, next, f, x, stack, k) },
-			E.on_k, E.resolve, E.meta, E.kit, E.on_tri, E.on_tok, E.on_tf, E.lazy, E.eq, E.has_tag)
-	}
+				else { prev(self, fuel, next, f, x, stack, k) }
+		}, E)
 
 	/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
 	/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.

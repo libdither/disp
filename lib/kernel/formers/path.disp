@@ -77,7 +77,7 @@ raw {
 		let ra := if (as_is) { a } else { E.kit.deep_res(E, a) }
 		let rb := if (as_is) { b } else { E.kit.deep_res(E, b) }
 		if (not(as_is) && ra == rb) { true }
-		else if (not(untyped) && E.eq(E, ra, rb) == "True") { true }
+		else if (not(untyped) && Eval.check_eq(E, ra, rb) == "True") { true }
 		else if (is_zero(d)) { false }
 		else {
 			let d1 := nat_pred(d)
@@ -130,7 +130,7 @@ raw {
 						else if (not(derive(pid, E, hty.snd, h1, h2, d1))) { false }
 						else if (is_k) { derive(pid, E, A_v, y1, y2, d1) }
 						else if (E.kit.deep_res(E, y1) == E.kit.deep_res(E, y2)) { true }
-						else { E.eq(E, y1, y2) == "True" }
+						else { Eval.check_eq(E, y1, y2) == "True" }
 					}
 				}
 			}
@@ -165,17 +165,18 @@ raw {
 
 	/// Congruence for plain-data results, installed once per scope: `f(x) == g(y)` holds as tree equality when
 	/// both results are plain data and `derive` relates the two calls, and `f(x) == v` when a related call is `v`
+	let path_cong_key := Val.sym("Flag", "PathCong")
 	let with_path_cong := {pid, E} =>
-		if (E.has_tag(E, "PathCong", Val.leaf)) { E }
+		if (Eval.has_tag(E, "PathCong", path_cong_key)) { E }
 		else {
-			Eval.wrap_tag({prev} => {self, t0, v} => if (t0 == "PathCong") { true } else { prev(self, t0, v) },
+			with_tag(path_cong_key, "PathCong",
 			Eval.wrap_eq({prev_eq} => {self, x0, y0} => {
 				let r := prev_eq(self, x0, y0)
 				if (r == "True" || r == "False") { r }
 				else {
 					let rx := self.kit.deep_res(self, x0)
 					let ry := self.kit.deep_res(self, y0)
-					let raw := {v} => if (Val.is_sym(v)) { self.has_tag(self, pair("Raw", []), v) } else { false }
+					let raw := {v} => if (Val.is_sym(v)) { Eval.has_tag(self, pair("Raw", []), v) } else { false }
 					/// an earlier call, related to the call `c`, is already known to equal `other`
 					let via_known := {c, other} =>
 						if (not(Val.is_call(c))) { false }
@@ -435,7 +436,7 @@ raw {
 				}
 				else if (backing != "None") {
 					if (kernel) { refute_concrete(E) }
-					else if (Val.is_leaf(E.kit.deep_res(E, backing.snd)) && E.eq(E, a_v, b_v) == "True") { with_subst(u, Val.leaf, E) }
+					else if (Val.is_leaf(E.kit.deep_res(E, backing.snd)) && Eval.check_eq(E, a_v, b_v) == "True") { with_subst(u, Val.leaf, E) }
 					else { prune_ev(E) }
 				}
 				else {
@@ -479,7 +480,7 @@ raw {
 					else if (not(kernel)) { E0 }
 					else if (cf == abs_chk_id && is_zero(type_level_v(T_u))) { with_subst(u, Val.leaf, E0) }
 					else if (not(probe_raw(E0, [], T_u))) { E0 }
-					else if (E0.eq(E0, a_v, b_v) == "False") { prune_ev(E) }
+					else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E) }
 					else if (tuple_ty) { with_eq(a_v, b_v, E0) }
 					else { with_eq(a_v, b_v, with_subst(u, Val.leaf, E0)) }
 				}
