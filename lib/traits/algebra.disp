@@ -1,5 +1,5 @@
-// Lawful algebraic (`Semigroup`, `Monoid`) and higher-kinded (`LawfulFunctor`, `LawfulMonad`)
-// trait records with kernel-checked observational `Path` laws, derived combinators, and verified instances.
+// Lawful algebraic (`Semigroup`, `Monoid`), higher-kinded (`LawfulFunctor`, `LawfulMonad`),
+// and categorical (`Category`) trait records with kernel-checked observational `Path` laws.
 open use "../kernel/prelude.disp"
 open use "../option.disp"
 
@@ -95,6 +95,16 @@ ListMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
 	assoc := fix({go, a, b, c} => if (a.is_nil) { t } else { go(a.tail, b, c) })
 }
 
+/// Endomorphism monoid `(A -> A, id, forward compose)` for any level-0 type `A`
+EndoMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
+	T := A -> A
+	zero := {x} => x
+	op := {f, g} => {x} => g(f(x))
+	lid := {_f} => t
+	rid := {_f} => t
+	assoc := {_f, _g, _h} => t
+}
+
 // ================================================================ 2. Lawful Functor & Monad
 
 /// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Path` laws
@@ -172,3 +182,57 @@ OptionMonad : LawfulMonad(Option) := pair(
 			pair(
 				{_A, mx} => if (mx.fst == "Some") { t } else { t },
 				{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t }))))
+
+// ================================================================ 3. Category
+
+/// Dependent category record parameterized by objects `Obj` and morphism family `Hom`, with checked `Path` laws
+Category : {Obj : Type_1, Hom : Obj -> Obj -> Type_0} -> Type_1 :=> Record {
+	id : {A : Obj} -> Hom(A, A)
+	comp : {A : Obj, B : Obj, C : Obj} -> Hom(A, B) -> Hom(B, C) -> Hom(A, C)
+	lid : {A : Obj, B : Obj, f : Hom(A, B)} -> Path(Hom(A, B), comp(A, A, B, id(A), f), f)
+	rid : {A : Obj, B : Obj, f : Hom(A, B)} -> Path(Hom(A, B), comp(A, B, B, f, id(B)), f)
+	assoc : {A : Obj, B : Obj, C : Obj, D : Obj, f : Hom(A, B), g : Hom(B, C), h : Hom(C, D)} ->
+		Path(Hom(A, D), comp(A, C, D, comp(A, B, C, f, g), h), comp(A, B, D, f, comp(B, C, D, g, h)))
+}
+
+impl Category {
+	id : {Obj : Type_1, Hom : Obj -> Obj -> Type_0, C : Category(Obj, Hom), A : Obj} -> Hom(A, A) :=> C.fst(A)
+
+	comp : {Obj : Type_1, Hom : Obj -> Obj -> Type_0, C : Category(Obj, Hom),
+		A : Obj, B : Obj, D : Obj, f : Hom(A, B), g : Hom(B, D)
+	} -> Hom(A, D) :=> {
+		let (_, cmp, _) := C
+		cmp(A, B, D, f, g)
+	}
+
+	comp3 : {Obj : Type_1, Hom : Obj -> Obj -> Type_0, C : Category(Obj, Hom),
+		A : Obj, B : Obj, D : Obj, E : Obj, f : Hom(A, B), g : Hom(B, D), h : Hom(D, E)
+	} -> Hom(A, E) :=> {
+		let (_, cmp, _) := C
+		cmp(A, D, E, cmp(A, B, D, f, g), h)
+	}
+}
+
+/// Deloop any lawful `Monoid` into its one-object `Category`
+impl Monoid {
+	to_category : {m : Monoid} -> Category(Unit, {_a, _b} => Monoid.T(m)) :=> pair(
+		{_a} => Monoid.zero(m),
+		pair(
+			{_a, _b, _c, f, g} => Monoid.op(m, f, g),
+			pair(
+				{_a, _b, f} => Monoid.lid(m, f),
+				pair(
+					{_a, _b, f} => Monoid.rid(m, f),
+					{_a, _b, _c, _d, f, g, h} => Monoid.assoc(m, f, g, h)))))
+}
+
+/// Category of level-0 types and total functions
+TypeCat : Category(Type_0, {A, B} => A -> B) := pair(
+	{_A, x} => x,
+	pair(
+		{_A, _B, _C, f, g, x} => g(f(x)),
+		pair(
+			{_A, _B, _f} => t,
+			pair(
+				{_A, _B, _f} => t,
+				{_A, _B, _C, _D, _f, _g, _h} => t))))
