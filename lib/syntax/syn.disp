@@ -24,15 +24,16 @@ raw {
 	let opt_bind : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {o, f} =>
 		if (o.fst == "Some") { f(o.snd) } else { None }
 
-	// ---- 1. Semantic Core AST (shared across all languages)
+	// ---- 1. Semantic Core AST (shared across all languages; `Hole` supports error recovery)
 	export Enum.new("Core", {Self} => <
-		Num : [Nat]
-		Var : [Str]
-		App : [Self, Self]
-		Bin : [Str, Self, Self]
-		Lam : [Str, Self]
-		Let : [Str, Self, Self]
-		If  : [Self, Self, Self]
+		Num  : [Nat]
+		Var  : [Str]
+		App  : [Self, Self]
+		Bin  : [Str, Self, Self]
+		Lam  : [Str, Self]
+		Let  : [Str, Self, Self]
+		If   : [Self, Self, Self]
+		Hole : [Nat, List(Str)]
 	>)
 
 	// ---- 2. Partial Isomorphisms (partial relaxation of Disp `Equiv`)
@@ -270,4 +271,38 @@ raw {
 	// Apply a handler across every named slot of a grammar (`List(Pair(Str, Syn))`)
 	handle_grammar : {h : Syn -> Syn, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
 		map(g, {entry} => pair(entry.fst, h(entry.snd)))
+
+	// ---- 5. Generic Parser Algebra (`ParseAlg`) & Single `Syn` Fold (`eval_syn`)
+	// Parameterizes forward parsing over any effect/mode: strict validator, furthest-failure
+	// diagnostics, sync-point error recovery, semantic highlighting, streaming pull parser, etc.
+	export Record.new("ParseAlg") {
+		lit      : Str -> Tree
+		tok      : Str -> Tree
+		seq      : Syn -> Syn -> Tree -> Tree -> Tree
+		alt      : Tree -> Tree -> Tree
+		map_iso  : PartialIso -> Tree -> Tree
+		ref_slot : Str -> Tree
+		chain    : Tree -> PartialIso -> Tree -> Tree
+		rpn      : Str -> Str -> Str -> Tree
+		local    : (Tree -> Tree) -> Tree -> Tree
+		fail     : Tree
+	}
+
+	/// Fold a handled `Syn` tree into any `ParseAlg` mode (`eval_syn(alg, s)`).
+	eval_syn : {alg : ParseAlg} -> Syn -> Tree :=>
+		fix({go, s} =>
+			match s {
+				Syn.Lit(txt) => alg.lit(txt)
+				Syn.Tok(k) => alg.tok(k)
+				Syn.Seq(a, b) => alg.seq(a, b, go(a), go(b))
+				Syn.Alt(a, b) => alg.alt(go(a), go(b))
+				Syn.Map(iso, x) => alg.map_iso(iso, go(x))
+				Syn.Ref(slot) => alg.ref_slot(slot)
+				Syn.Chain(b, iso, tl) => alg.chain(go(b), iso, go(tl))
+				Syn.Rpn(qo, qc, app_w) => alg.rpn(qo, qc, app_w)
+				Syn.Local(f, x) => alg.local(f, go(x))
+				Syn.Op1(_t, _x) => alg.fail
+				Syn.Op2(_t, _a, _b) => alg.fail
+				Syn.Op3(_t, _a, _b, _c) => alg.fail
+			})
 }

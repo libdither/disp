@@ -282,6 +282,7 @@ raw {
 					opt_bind(rpn_pretty(qo, qc, app_w, t_br), {ts} =>
 						opt_map(rpn_pretty(qo, qc, app_w, e_br), {es} =>
 							append(cs, append([qo], append(ts, append([qc, qo], append(es, [qc, "if"]))))))))
+			Core.Hole(_pos, _exp) => Some(["?"])
 		}
 
 	// ---- 6. Bidirectional `Syn` Interpreter (`parse_syn` + `pretty_syn`)
