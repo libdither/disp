@@ -125,11 +125,11 @@ raw {
 		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { E.with_ext(pair([], [pair(key, val)])) }
 			else { let (uext, sc) := E.ext; E.with_ext(pair(uext, ext_put(sc, key, val))) }
-		set_tick : {E : Eval, n : Nat} -> Eval :=>
+		set_tick :: {E : Eval, n : Nat} -> Eval :=>
 			if (is_leaf(E.ext) && is_zero(n)) { E } else { Eval.set_scope(E, "Tick", n) }
-		set_clock : {E : Eval, g : Nat} -> Eval :=>
+		set_clock :: {E : Eval, g : Nat} -> Eval :=>
 			if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
-		set_always_open : {E : Eval, b : Bool} -> Eval :=>
+		set_always_open :: {E : Eval, b : Bool} -> Eval :=>
 			if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext) && is_leaf(c)) { E } else { Eval.set_scope(E, "Cap", c) }
@@ -551,7 +551,7 @@ raw {
 	as_in_world : {W : Tree, T : Tree, f : Tree} -> Tree :=> as(pair("InWorld", pair(W, T)), f)
 
 	/// Runtime Löb fixed-point step combinator for guarded recursion (`gfix(T, body)` is a normal form until forced with `t`).
-	rec gfix_apply : {u : Tree, p : Tree} -> Tree :=> {
+	rec gfix_apply := {_u, p} => {
 		let (_tys, body) := p
 		body(t(t(gfix_apply), t(t, p)))
 	}
