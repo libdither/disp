@@ -253,6 +253,17 @@ raw {
 		}
 	}
 
+	/// `S` step hook for Cartesian cubical combinators (`s_cubical_step` installed in `Eval.cub_step` by `formers/cubical.disp`)
+	let s_cubical_step := {run_fn, self, fuel, next, b, x, stack, k} =>
+		if (not(Eval.is_check(self))) {
+			run_fn(self, fuel, next, Machine.run(Val.cubical_apply, x, cons(MFrame.S(b, x), stack)), k)
+		}
+		else {
+			let h := Eval.cub_step(self)
+			if (is_leaf(h)) { Why.unsure(Why.stuck("Cubical")) }
+			else { h(pair(run_fn, pair(self, pair(fuel, pair(next, pair(b, pair(x, pair(stack, k)))))))) }
+		}
+
 	let base_s_r := {run_fn, self, fuel, next, f, x, stack, k} => {
 		let (fl, b) := unpack_v2(f)
 		let c := Val.child(fl)
@@ -271,6 +282,7 @@ raw {
 		else if (c == Val.conc(drive_type) && Val.k_shaped(b)) { s_type_step(run_fn, self, fuel, next, f, b, x, stack, k) }
 		else if (c == Val.as_apply && Val.k_shaped(b)) { s_as_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (c == Val.gfix_apply && Val.k_shaped(b)) { s_gfix_step(run_fn, self, fuel, next, f, b, stack, k) }
+		else if (c == Val.cubical_apply && Val.k_shaped(b)) { s_cubical_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k)
 		}

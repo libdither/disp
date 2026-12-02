@@ -297,19 +297,61 @@ raw {
 							else { Eval.deep_resolve(E, y) == Eval.deep_resolve(E, b_v) }
 						}
 					if (is_hyp) { Chk.pure(v) }
+					else if (tag == "S1" || tag == "Glue") {
+						let end_eq := {E0, x0, y0} => {
+							let rx := Eval.deep_resolve(E0, x0)
+							let ry := Eval.deep_resolve(E0, y0)
+							rx == ry || Eval.check_eq(E0, rx, ry) == "True"
+						}
+						v0 <- Chk.eval(v, Val.false)
+						_  <- Chk.guard(end_eq(E, v0, a_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v0), diag_val(E, a_v))))
+						v1 <- Chk.eval(v, Val.true)
+						_  <- Chk.guard(end_eq(E, v1, b_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v1), diag_val(E, b_v))))
+						nx <- Chk.bump_next
+						let id := mk_fresh(pair("dim", nx))
+						_  <- Chk.put_ev(with_dim(id, E))
+						vi <- Chk.eval(v, id)
+						_  <- Chk.val(T_u, vi)
+						E_end <- Chk.get_ev
+						_  <- Chk.put_ev(Eval.carry_ext(E, E_end))
+						Chk.pure(v)
+					}
 					else if (tag == "Univ") {
 						let ra_u := unbox_ty(E, a_v)
 						let rb_u := unbox_ty(E, b_v)
-						if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
-							Chk.val(Val.conc(equiv_type_val(Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
+						let chk_eqv :=
+							if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
+								Chk.val(Val.conc(equiv_type_val(Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
+							}
+							else { check_equiv_v(ra_u, rb_u, v) }
+						let chk_line := {
+							v0 <- Chk.eval(v, Val.false)
+							_  <- Chk.guard(Eval.check_eq(E, unbox_ty(E, v0), ra_u) == "True", {_} => Why.fault(Why.mismatch("Path", diag_val(E, v0), diag_val(E, ra_u))))
+							v1 <- Chk.eval(v, Val.true)
+							_  <- Chk.guard(Eval.check_eq(E, unbox_ty(E, v1), rb_u) == "True", {_} => Why.fault(Why.mismatch("Path", diag_val(E, v1), diag_val(E, rb_u))))
+							nx <- Chk.bump_next
+							let id := mk_fresh(pair("dim", nx))
+							_  <- Chk.put_ev(with_dim(id, E))
+							vi <- Chk.eval(v, id)
+							_  <- Chk.val(T_u, vi)
+							E_end <- Chk.get_ev
+							_  <- Chk.put_ev(Eval.carry_ext(E, E_end))
+							Chk.pure(v)
 						}
-						else { check_equiv_v(ra_u, rb_u, v) }
+						{E_c, fl_c, nx_c, k_c} => {
+							let r_eqv := chk_eqv(E_c, fl_c, nx_c, k_c)
+							if (is_yes(r_eqv)) { r_eqv }
+							else {
+								let r_ln := chk_line(E_c, fl_c, nx_c, k_c)
+								if (is_yes(r_ln)) { r_ln } else { r_eqv }
+							}
+						}
 					}
 					else {
 						lvl_v <- if (kernel) { Chk.pure(Val.conc(type_level_v(T_u))) } else { Chk.eval(Val.conc(type_level), T_u) }
-						// `t` stands for a derived path only where paths carry no data: not at an abstract type above level 0
+						// `t` stands for a derived path only on 0-truncated types (never on higher types like `S1`, `Glue`, or higher `Path`)
 						let abstract := not(kernel) || tag == "Abs"
-						let leaf_ok := if (not(Val.is_leaf(rv))) { false } else if (abstract) { lvl_v == Val.conc(0) } else { true }
+						let leaf_ok := if (not(Val.is_leaf(rv))) { false } else if (not(is_set_type_v(E, T_u))) { false } else if (abstract) { lvl_v == Val.conc(0) } else { true }
 						let derived := if (leaf_ok) { derive(E, T_u, a_v, b_v, 3) } else { false }
 						if (derived) {
 							_ <- typed_chk(T_u, a_v)
@@ -330,9 +372,25 @@ raw {
 							(a1, a2) <- Chk.split_fork(a_v)
 							(b1, b2) <- Chk.split_fork(b_v)
 							check_pair_witness(v, {w1, w2} => {
-								_   <- Chk.val(path_t_v(A_v, a1, b1), w1)
-								B_v <- Chk.eval(fam_v, a1)
-								Chk.val(path_t_v(B_v, a2, b2), w2)
+								_ <- Chk.val(path_t_v(A_v, a1, b1), w1)
+								let A_u := unbox_ty(E, A_v)
+								if (Val.k_shaped(fam_v)) {
+									Chk.val(path_t_v(Val.right(fam_v), a2, b2), w2)
+								}
+								else if (is_former_v(A_u, "S1") || is_former_v(A_u, "Glue")) {
+									// Dependent Sigma over a higher/cubical base: transport `a2` along `fam o w1` via `coe`
+									let comp_fn := Val.conc({fm, w_in} => {i} => fm(w_in(i)))
+									c1     <- Chk.eval(comp_fn, fam_v)
+									line_f <- Chk.eval(c1, w1)
+									let coe_fn := Val.fork(Val.conc(t(cubical_apply)), Val.fork(Val.leaf, Val.fork(Val.leaf, Val.fork(Val.conc("Coe"), Val.fork(Val.false, Val.fork(Val.true, line_f))))))
+									a2_tr  <- Chk.eval(coe_fn, a2)
+									B_end  <- Chk.eval(fam_v, b1)
+									Chk.val(path_t_v(B_end, a2_tr, b2), w2)
+								}
+								else {
+									B_v <- Chk.eval(fam_v, a1)
+									Chk.val(path_t_v(B_v, a2, b2), w2)
+								}
 							})
 						}
 						else if (tag == "Record") { check_rec_slots(d_v, a_v, b_v, v) }
@@ -363,8 +421,8 @@ raw {
 							Chk.val(path_t_v(Val.left(d_v), a_v, b_v), v)
 						}
 						else if (tag == "Path") {
-							// a path between two paths: between equivalences it is a path at `Equiv`; in a level-0 type
-							// (a set) any two paths with the same ends are equal
+							// a path between two paths: between equivalences it is a path at `Equiv`; on a 0-truncated set
+							// UIP holds (`t`); on a higher type (`S1`, `Glue`, ...) it is a Cartesian cubical square
 							let (T0, x0, y0) := unpack_v3(d_v)
 							let T0_u := unbox_ty(E, T0)
 							let x0_u := unbox_ty(E, x0)
@@ -375,10 +433,29 @@ raw {
 								}
 								else { Chk.fail(not_equal(E)) }
 							}
-							else if (is_type_v(T0_u) && is_zero(type_level_v(T0_u))) {
+							else if (is_type_v(T0_u) && is_set_type_v(E, T0_u) && is_zero(type_level_v(T0_u))) {
 								_ <- typed_chk(T_u, a_v)
 								_ <- typed_chk(T_u, b_v)
 								Chk.val(Val.conc(Unit), v)
+							}
+							else if (is_type_v(T0_u)) {
+								let end_eq := {E0, x0, y0} => {
+									let rx := Eval.deep_resolve(E0, x0)
+									let ry := Eval.deep_resolve(E0, y0)
+									rx == ry || Eval.check_eq(E0, rx, ry) == "True"
+								}
+								v0 <- Chk.eval(v, Val.false)
+								_  <- Chk.guard(end_eq(E, v0, a_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v0), diag_val(E, a_v))))
+								v1 <- Chk.eval(v, Val.true)
+								_  <- Chk.guard(end_eq(E, v1, b_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v1), diag_val(E, b_v))))
+								nx <- Chk.bump_next
+								let id := mk_fresh(pair("dim", nx))
+								_  <- Chk.put_ev(with_dim(id, E))
+								vi <- Chk.eval(v, id)
+								_  <- Chk.val(T_u, vi)
+								E_end <- Chk.get_ev
+								_  <- Chk.put_ev(Eval.carry_ext(E, E_end))
+								Chk.pure(v)
 							}
 							else { Chk.fail(not_equal(E)) }
 						}
@@ -417,7 +494,20 @@ raw {
 					let rb := Eval.deep_resolve(E0, b_v)
 					let forks := Val.is_fork(ra) && Val.is_fork(rb)
 					let tuple_ty := tag == "Sigma" || tag == "Record"
-					if (tag == "Refine" || tag == "The") {
+					if (tag == "S1" || tag == "Glue" || tag == "Path" && not(is_set_type_v(E0, T_u)) && not(is_former_v(unbox_ty(E0, Val.left(d_v)), "Univ"))) {
+						on_call(u, {self, fuel, next, x, stack, k, _prev} => {
+							let rx := Eval.deep_resolve(self, x)
+							if (rx == Val.false) { Eval.exec(self, fuel, next, Eval.ret(a_v, stack), k) }
+							else if (rx == Val.true) { Eval.exec(self, fuel, next, Eval.ret(b_v, stack), k) }
+							else if (Eval.has_tag(self, "Dim", rx)) {
+								let r := Val.sym("PApp", pair(pair(a_v, b_v), pair(u, rx)))
+								let E1 := assume_of_v(T_u)(r, "None", self)
+								resume_with(E1, fuel, next, r, stack, k)
+							}
+							else { Why.fault(Why.rejected(diag_val(self, rx))) }
+						}, E0)
+					}
+					else if (tag == "Refine" || tag == "The") {
 						asm_fn(Val.fork(Val.left(d_v), Val.fork(a_v, b_v)))(u, "None", E0)
 					}
 					else if (tag == "Quot") {
