@@ -116,15 +116,6 @@ raw {
 				let fk_s := (Val.right : Tree -> Tree)(fk)
 				(Val.k_shaped : Tree -> Bool)(st) && (Val.k_shaped : Tree -> Bool)(fk) && (Val.k_shaped : Tree -> Bool)(fk_s) && (Val.right : Tree -> Tree)(st) == (Val.right : Tree -> Tree)(fk_s)
 			} else { false }
-
-		/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
-		rec occurs : {u : Tree, v : Tree} -> Bool :=>
-			if (Val.is_conc(v)) { false }
-			else if (v == u) { true }
-			else if (Val.is_stem_v(v)) { Val.occurs(u, v.snd) }
-			else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; Val.occurs(u, vl) || Val.occurs(u, vr) }
-			else if (Val.is_call(v)) { let (cf, cx) := v.snd; Val.occurs(u, cf) || Val.occurs(u, cx) }
-			else { false }
 	}
 
 
@@ -147,25 +138,26 @@ raw {
 		else { Val.unk(label) }
 
 
-	/// Raw-tree occurrence check (used only to test whether a raw predicate contains `drive_type`)
+	/// Raw-tree occurrence / subterm check
 	rec raw_occurs : {u : Tree, v : Tree} -> Bool :=>
 		if (v == u) { true }
 		else if (is_leaf(v)) { false }
 		else if (is_stem(v)) { raw_occurs(u, stem_child(v)) }
 		else { raw_occurs(u, v.fst) || raw_occurs(u, v.snd) }
 
-	/// Count live unconsumed occurrences of handle `needle` in `v : Val` (O(1) on `Conc`)
-	rec count_occ_go : {needle : Tree, v : Tree} -> Nat :=>
-		if (Val.is_conc(v)) { 0 }
-		else if (v == needle) { 1 }
-		else if (Val.is_stem_v(v)) { count_occ_go(needle, v.snd) }
-		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; count_occ_go(needle, vl).add(count_occ_go(needle, vr)) }
-		else if (Val.is_call(v)) {
-			let (cf, cx) := v.snd
-			if (cf == needle) { count_occ_go(needle, cx) }
-			else { count_occ_go(needle, cf).add(count_occ_go(needle, cx)) }
-		}
-		else { 0 }
+	impl Val {
+		/// Generic `Val` subtree/occurrence search (`descend_call` controls whether `Call(f, x)` children are searched)
+		rec has : {needle : Tree, hay : Tree, descend_call : Bool} -> Bool :=>
+			if (needle == hay) { true }
+			else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_occurs : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
+			else if (Val.is_stem_v(hay)) { Val.has(needle, hay.snd, descend_call) }
+			else if (Val.is_fork_v(hay)) { let (hl, hr) := hay.snd; Val.has(needle, hl, descend_call) || Val.has(needle, hr, descend_call) }
+			else if (descend_call && Val.is_call(hay)) { let (cf, cx) := hay.snd; Val.has(needle, cf, true) || Val.has(needle, cx, true) }
+			else { false }
+
+		/// Val-space occurrence check for a `Sym` needle: O(1) false on `Conc`
+		occurs : {u : Tree, v : Tree} -> Bool :=> (Val.has : Tree -> Tree -> Bool -> Bool)(u, v, true)
+	}
 
 
 	// ---------------------------------------------------------------- termination & recursion (`with_rec`, `as`)
@@ -175,12 +167,7 @@ raw {
 		else if (is_stem(hay)) { (raw_occurs : Tree -> Tree -> Bool)(needle, stem_child(hay)) }
 		else { (raw_occurs : Tree -> Tree -> Bool)(needle, hay.fst) || (raw_occurs : Tree -> Tree -> Bool)(needle, hay.snd) }
 
-	rec is_subterm : {needle : Tree, hay : Tree} -> Bool :=>
-		if (needle == hay) { true }
-		else if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_occurs : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }
-		else if (Val.is_stem_v(hay)) { is_subterm(needle, hay.snd) }
-		else if (Val.is_fork_v(hay)) { let (hl, hr) := hay.snd; is_subterm(needle, hl) || is_subterm(needle, hr) }
-		else { false }
+	is_subterm : {needle : Tree, hay : Tree} -> Bool :=> (Val.has : Tree -> Tree -> Bool -> Bool)(needle, hay, false)
 
 	strict_subterm : {needle : Tree, hay : Tree} -> Bool :=>
 		if (Val.is_conc(hay)) { if (Val.is_conc(needle)) { (raw_strict_subterm : Tree -> Tree -> Bool)(Val.conc_val(needle), Val.conc_val(hay)) } else { false } }

@@ -16,6 +16,21 @@ raw {
 
 	// ================================================================ 1. Substructural & Graded Usage (`usage_pi`)
 
+	/// Count live unconsumed occurrences of `needle` in `v` (O(1) on `Conc`), skipping `Call(cf, cx)` args when `skip_arg(cf, cx)` holds
+	let rec count_occ_with := {skip_arg, needle, v} =>
+		if (Val.is_conc(v)) { 0 }
+		else if (v == needle) { 1 }
+		else if (Val.is_stem_v(v)) { count_occ_with(skip_arg, needle, v.snd) }
+		else if (Val.is_fork_v(v)) { let (vl, vr) := v.snd; count_occ_with(skip_arg, needle, vl).add(count_occ_with(skip_arg, needle, vr)) }
+		else if (Val.is_call(v)) {
+			let (cf, cx) := v.snd
+			let c_f := if (cf == needle) { 0 } else { count_occ_with(skip_arg, needle, cf) }
+			let c_x := if (skip_arg(cf, cx)) { 0 } else { count_occ_with(skip_arg, needle, cx) }
+			c_f.add(c_x)
+		}
+		else { 0 }
+	let count_occ_go := {needle, v} => count_occ_with({_cf, _cx} => false, needle, v)
+
 	/// Count live occurrences of `u` in `stack`, skipping dead `x` inside `MFrame.S(K(v), x)` frames (calls raw `Nat.add` on symbolic `Nat`)
 	rec count_occ_stack :: {E : Eval, u : Val, st : List(MFrame)} -> Nat :=>
 		if (st.is_nil) { 0 }
@@ -32,21 +47,8 @@ raw {
 		}
 
 	/// Count live unconsumed occurrences of `needle` in `v`, skipping `Call(cf, needle)` already charged by `usage_asm`
-	rec count_live_usage :: {E : Eval, needle : Val, v : Val} -> Nat :=>
-		if (Val.is_conc(v)) { 0 }
-		else if (v == needle) { 1 }
-		else if (Val.is_stem_v(v)) { count_live_usage(E, needle, v.snd) }
-		else if (Val.is_fork_v(v)) {
-			let (vl, vr) := v.snd
-			(add : Nat -> Nat -> Nat)(count_live_usage(E, needle, vl), count_live_usage(E, needle, vr))
-		}
-		else if (Val.is_call(v)) {
-			let (cf, cx) := v.snd
-			let c_f := if (cf == needle) { 0 } else { count_live_usage(E, needle, cf) }
-			let c_x := if (cx == needle && Eval.get(E, pair("UseArgCharged", pair(cf, needle)), false) == true) { 0 } else { count_live_usage(E, needle, cx) }
-			(add : Nat -> Nat -> Nat)(c_f, c_x)
-		}
-		else { 0 }
+	count_live_usage :: {E : Eval, needle : Val, v : Val} -> Nat :=>
+		count_occ_with({cf, cx} => cx == needle && Eval.get(E, pair("UseArgCharged", pair(cf, needle)), false) == true, needle, v)
 
 	/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting (dispatches dynamic `assume_of_v(A_v)`)
 	with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Any, E : Eval} -> Eval :=> {
@@ -154,11 +156,13 @@ raw {
 		let (domain, max_v) := unpack_v2(payload)
 		with_usage(u, Val.conc_val(max_v), domain, backing, E)
 	}
+	let usage_shape := {d_v} => { let (_mn, _mx, A_v, fam_v) := unpack_v4(d_v); pair("Dep", pair(A_v, fam_v)) }
 	let rec usage_dispatch := {req} => {
 		let mode := req.fst
 		let payload := req.snd
 		let chk_fn := {d} => usage_dispatch(pair("chk", d))
 		let asm_fn := {d} => usage_dispatch(pair("asm", d))
+		let fns := mk_former(chk_fn, asm_fn, "UsagePi", "Fn", usage_shape)
 		let (min_v, max_v, domain, codomain) := unpack_v4(payload)
 		let min_u := Val.conc_val(min_v)
 		let max_u := Val.conc_val(max_v)
@@ -166,7 +170,7 @@ raw {
 			{E, fuel, next, f, k} =>
 				Chk.if_tagged(pair("UsagePi", payload), f, {
 					let dom_v := mk_type_val(Val.fork(domain, max_v), usage_dom_chk, usage_dom_asm)
-					let self_v := mk_type_val(payload, chk_fn, asm_fn)
+					let self_v := mk_type_val_f(0, payload, fns)
 					Chk.quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
 						r    <- Chk.eval(f, arg)
 						E2   <- Chk.get_ev
@@ -213,11 +217,9 @@ raw {
 				}
 		}
 	}
-	let usage_chk := {d} => usage_dispatch(pair("chk", d))
-	let usage_asm := {d} => usage_dispatch(pair("asm", d))
-	usage_chk_id := usage_chk
+	let usage_fns := mk_former({d} => usage_dispatch(pair("chk", d)), {d} => usage_dispatch(pair("asm", d)), "UsagePi", "Fn", usage_shape)
 	usage_pi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=>
-		mk_type_v(pair(min_u, pair(max_u, pair(A, fam))), usage_chk, usage_asm)
+		mk_type_f(pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
 	affine_pi : {A : TypeVal, fam : Any} -> Type_0 :=> usage_pi(0, 1, A, fam)
 	affine_fn : {A : TypeVal, B : TypeVal} -> Type_0 :=> affine_pi(A, {_x} => B)
 	linear_pi : {A : TypeVal, fam : Any} -> Type_0 :=> usage_pi(1, 1, A, fam)
@@ -287,9 +289,9 @@ raw {
 		let cap_dom_v := mk_type_val(cap_data, eff_cap_chk, eff_cap_asm)
 		assume_of_v(pi_t_v(cap_dom_v, codomain))(g, backing, E)
 	}
-	eff_chk_id := eff_chk
+	let eff_fns := mk_former(eff_chk, eff_asm, "EffectFn", "Eff", {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); pair("Sub2", pair(A_v, B_v)) })
 	effect_pi : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, fam : Any} -> Type_0 :=>
-		mk_type_v(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_chk, eff_asm)
+		mk_type_f(pair(pair(tag, pair(A, pair(B, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
 	effect_fn : {tag : Any, A : TypeVal, B : TypeVal, init : Any, step_fn : Any, post_fn : Any, R : TypeVal} -> Type_0 :=>
 		effect_pi(tag, A, B, init, step_fn, post_fn, {_h} => R)
 
@@ -405,9 +407,9 @@ raw {
 			let (_r_v, Nat_v, _add) := unpack_v3(payload)
 			refute_ho(sens_chk, payload, fn_t_v(Nat_v, Nat_v), g, c_v, E)
 		})
-	sens_chk_id := sens_chk
+	let sens_fns := mk_leaf_former(sens_chk, sens_asm, "Sens", "UnresFn")
 	sensitive_nat : {r : Nat, Nat_T : TypeVal, add_fn : Any} -> Type_0 :=>
-		mk_type_v(pair(r, pair(Nat_T, add_fn)), sens_chk, sens_asm)
+		mk_type_f(pair(r, pair(Nat_T, add_fn)), sens_fns)
 
 	// ================================================================ 4. Self-Carrying Cost Types (`cost_t`)
 

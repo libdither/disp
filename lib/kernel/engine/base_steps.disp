@@ -14,11 +14,11 @@ raw {
 	open use raw "cases.disp"
 	open use raw "eval.disp"
 
-	/// Build a level-0 or level-`lvl` type value in `Val` space so `data_v` may remain symbolic
+	/// Build a `Val`-space type value from a pre-built former bundle `fns = pair(chk_fn, pair(asm_fn, meta))`
+	mk_type_val_f : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
+		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(fns)))))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(0), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
-	mk_type_val_at : {lvl : Nat, data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(pair(chk_fn, asm_fn))))))
+		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", t)))))
 
 	/// Result when the current evaluator context has been pruned (`"Family may not finish"` under `sure`, else `done(fl)`)
 	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { "Family may not finish" } else { done(fl) }
@@ -146,7 +146,7 @@ raw {
 			let rec_at := {Tv} =>
 				if (Val.is_fork(Tv) && Val.left(Tv) == Val.conc(drive_stem) && Val.k_shaped(Val.right(Tv))) {
 					let (_, _, _, d_v, fns_v) := unpack_v5(Tv)
-					if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); pair(fns.fst(d_v), fns.snd(d_v)) }
+					if (Val.is_conc(fns_v)) { let (chk_fn, asm_fn, _m) := Val.conc_val(fns_v); pair(chk_fn(d_v), asm_fn(d_v)) }
 					else { fb(Tv) }
 				}
 				else { fb(Tv) }
@@ -156,8 +156,8 @@ raw {
 			if (Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_v))) {
 				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
 				if (Val.is_conc(fns_v)) {
-					let fns := Val.conc_val(fns_v)
-					pair(fns.fst(d_v), fns.snd(d_v))
+					let (chk_fn, asm_fn, _m) := Val.conc_val(fns_v)
+					pair(chk_fn(d_v), asm_fn(d_v))
 				}
 				else { pred_fb(T_v) }
 			}
@@ -169,8 +169,8 @@ raw {
 		if (Val.is_fork(T_v) && Val.left(T_v) == Val.conc(drive_stem) && Val.k_shaped(Val.right(T_v))) {
 			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
 			if (Val.is_conc(fns_v)) {
-				let fns := Val.conc_val(fns_v)
-				pair(fns.fst(d_v), fns.snd(d_v))
+				let (chk_fn, asm_fn, _m) := Val.conc_val(fns_v)
+				pair(chk_fn(d_v), asm_fn(d_v))
 			}
 			else { as_type_for(run_fn)(T_v) }
 		}
