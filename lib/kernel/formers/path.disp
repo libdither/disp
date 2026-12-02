@@ -1,6 +1,6 @@
-// Observational equality (`path_t` / `Path`) and equivalences (`equiv_t` / `Equiv`).
+// Observational equality (`Path` / `Path`) and equivalences (`Equiv` / `Equiv`).
 // What `Path(T, a, b)` means is read off `T`:
-//   - `Type_l` (`universe_t(l)`)      : `Equiv(A, B)` (computational univalence; the witness is the equivalence)
+//   - `Type_l` (`Universe(l)`)      : `Equiv(A, B)` (computational univalence; the witness is the equivalence)
 //   - plain data (`Nat`, `List(Bool)`) : tree equality, the same as `Eq(a, b)`
 //   - `Pi(A, fam)` / `FnLazy(A, B)`   : pointwise `Path(fam(x), f(x), g(x))` (function extensionality)
 //   - `Sigma(A, fam)` / `Record(Ts)`  : componentwise `Path`
@@ -187,11 +187,11 @@ raw {
 		let path_t_v := {Tv, av, bv} => mk_type_val_f(0, Val.fork(Tv, Val.fork(av, bv)), fns)
 		let path_at := {A, x, y} => mk_type_f_at(level_of_path(A), pair(A, pair(x, y)), fns)
 		let equiv_type_val := {A, B} =>
-			sigma_t(fn_t(A, B), {to} =>
-			sigma_t(fn_t(B, A), {from} =>
-			pair_t(
-				pi_t(A, {x} => path_at(A, from(to(x)), x)),
-				pi_t(B, {y} => path_at(B, to(from(y)), y)))))
+			Sigma(Fn(A, B), {to} =>
+			Sigma(Fn(B, A), {from} =>
+			Pair(
+				PiRaw(A, {x} => path_at(A, from(to(x)), x)),
+				PiRaw(B, {y} => path_at(B, to(from(y)), y)))))
 		let not_equal := {E} => Why.fault(Why.mismatch("Path", diag_val(E, a_v), diag_val(E, b_v)))
 		let check_roundtrip := {X_v, f_v, g_v, pf_v} =>
 			Chk.quant(X_v, "NoRec", pf_v, {x, _b} => {
@@ -225,7 +225,7 @@ raw {
 			}
 		}
 		let check_rec_slots := fix({check_rec_slots, fs_v, av, bv, v} =>
-			if (Val.is_leaf(fs_v)) { Chk.val(Val.conc(UnitT), v) }
+			if (Val.is_leaf(fs_v)) { Chk.val(Val.conc(Unit), v) }
 			else {
 				let (T1, rest) := unpack_v2(fs_v)
 				if (Val.is_leaf(rest)) { Chk.val(path_t_v(T1, av, bv), v) }
@@ -340,7 +340,7 @@ raw {
 							// two lists: both empty, or a path between the heads and a path between the tails
 							let ra := Eval.deep_resolve(E, a_v)
 							let rb := Eval.deep_resolve(E, b_v)
-							if (Val.is_leaf(ra) && Val.is_leaf(rb)) { Chk.val(Val.conc(UnitT), v) }
+							if (Val.is_leaf(ra) && Val.is_leaf(rb)) { Chk.val(Val.conc(Unit), v) }
 							else if (not(Val.is_fork(ra) && Val.is_fork(rb))) { Chk.fail(not_equal(E)) }
 							else {
 								check_pair_witness(v, {w1, w2} => {
@@ -378,7 +378,7 @@ raw {
 							else if (is_type_v(T0_u) && is_zero(type_level_v(T0_u))) {
 								_ <- typed_chk(T_u, a_v)
 								_ <- typed_chk(T_u, b_v)
-								Chk.val(Val.conc(UnitT), v)
+								Chk.val(Val.conc(Unit), v)
 							}
 							else { Chk.fail(not_equal(E)) }
 						}
@@ -401,7 +401,7 @@ raw {
 					}
 					else if (backing != "None") { refute_concrete(E) }
 					else {
-						with_sigma_sym(fn_t_v(ra_u, rb_u), Val.fork(Val.leaf, sigma_t_v(fn_t_v(rb_u, ra_u), Val.fork(Val.leaf, Val.conc(AnyT)))), u, E)
+						with_sigma_sym(fn_t_v(ra_u, rb_u), Val.fork(Val.leaf, sigma_t_v(fn_t_v(rb_u, ra_u), Val.fork(Val.leaf, Val.conc(Any)))), u, E)
 					}
 				}
 				else if (backing != "None") {
@@ -460,16 +460,16 @@ raw {
 
 	let path_fns := mk_former({d} => path_dispatch(pair("chk", d)), {d} => path_dispatch(pair("asm", d)), "Path", "", path_shape)
 
-	/// Type-indexed observational equality `path_t(T, a, b)` (exposed as `Path`)
-	path_t : {T : TypeVal, a : Any, b : Any} -> TypeVal :=>
+	/// Type-indexed observational equality `Path(T, a, b)` (exposed as `Path`)
+	Path : {T : TypeVal, a : Any, b : Any} -> TypeVal :=>
 		mk_type_f_at(level_of_path(T), pair(T, pair(a, b)), path_fns)
 
-	/// Computational type equivalence `equiv_t(A, B)` (exposed as `Equiv`):
+	/// Computational type equivalence `Equiv(A, B)` (exposed as `Equiv`):
 	/// `(to : A -> B, (from : B -> A, (left_inv : {x : A} -> Path(A, from(to(x)), x), right_inv : {y : B} -> Path(B, to(from(y)), y))))`
-	equiv_t : {A : Type_0, B : Type_0} -> Type_0 :=>
-		sigma_t(fn_t(A, B), {to} =>
-		sigma_t(fn_t(B, A), {from} =>
-		pair_t(
-			pi_t(A, {x} => path_t(A, from(to(x)), x)),
-			pi_t(B, {y} => path_t(B, to(from(y)), y)))))
+	Equiv : {A : Type_0, B : Type_0} -> Type_0 :=>
+		Sigma(Fn(A, B), {to} =>
+		Sigma(Fn(B, A), {from} =>
+		Pair(
+			PiRaw(A, {x} => Path(A, from(to(x)), x)),
+			PiRaw(B, {y} => Path(B, to(from(y)), y)))))
 }

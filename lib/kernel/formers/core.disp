@@ -1,5 +1,5 @@
-// Core MLTT type formers: atoms (`AnyT`, `EmptyT`, `TreeT`, `data_t`), refinements & equality (`refine_t`, `the_t`, `eq_t`),
-// and dependent pairs & functions (`sigma_t`, `pair_t`, `pi_t`, `fn_t`, `partial_pi`, `partial_fn`, `fn_lazy_t`).
+// Core MLTT type formers: atoms (`Any`, `Empty`, `Tree`, `Data`), refinements & equality (`Refine`, `The`, `Eq`),
+// and dependent pairs & functions (`Sigma`, `Pair`, `PiRaw`, `Fn`, `PartialPi`, `PartialFn`, `FnLazy`).
 open use "../prelude.disp"
 open use "../engine.disp"
 
@@ -15,22 +15,22 @@ raw {
 	// ================================================================ 1. Atoms & Predicates
 
 	/// Top type: every value passes; abstract handles gain no extra operations
-	AnyT : Type_0 := mk_type_m("Any", "Inf",
+	Any : Type_0 := mk_type_m("Any", "Inf",
 		{E, fuel, next, v, k} => k(E, fuel, next, v),
 		{u, backing, E} => if (backing == "None") { E } else { with_subst(u, backing.snd, E) })
 
 	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
-	EmptyT : Type_0 := mk_type_m("Empty", "",
+	Empty : Type_0 := mk_type_m("Empty", "",
 		{E, _fuel, _next, v, _k} => Why.fault(Why.rejected(diag_val(E, v))),
 		{_u, _backing, E} => prune_ev(E))
 
 	/// Raw tree type: every plain-data value passes (no function, abstract, quotient or `Any` handle inside);
 	/// on triage, splits into `leaf | stem(c) | fork(l, r)`
-	TreeT : Type_0 := mk_type_m("Tree", "Inf",
+	Tree : Type_0 := mk_type_m("Tree", "Inf",
 		{E, fuel, next, v, k} => if (raw_safe(E, v)) { k(E, fuel, next, v) } else { Why.wall(Why.barrier("Check", "NonData")) },
 		{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
 
-	/// Predicate-defined data type `data_t(pred)`
+	/// Predicate-defined data type `Data(pred)`
 	/// Intro: run `pred(v) == true` (with a concrete fast path) | Elim: derive covering cases on triage
 	let data_chk := {pred_v, E, fuel, next, v, k} => {
 		let rv0 := Eval.deep_resolve(E, v)
@@ -42,14 +42,14 @@ raw {
 		{pred_v, u, E} => with_data(pred_v, u, E),
 		{pred_v, u, c_v, E} => refute_pred(pred_v, c_v, E, {rc} => with_subst(u, rc, E)))
 	let data_fns := mk_leaf_former(data_chk, data_asm, "Data", "Data")
-	data_t : {p : Any} -> Type_0 :=> mk_type_f(p, data_fns)
+	Data : {p : Any} -> Type_0 :=> mk_type_f(p, data_fns)
 
 	/// Unit type: inhabited only by the leaf `t`
-	UnitT : Type_0 := data_t(is_leaf)
+	Unit : Type_0 := Data(is_leaf)
 
 	// ================================================================ 2. Refinements & Equality
 
-	/// Refinement type `refine_t(A, pred)`
+	/// Refinement type `Refine(A, pred)`
 	/// Intro: check `v : A` and `pred(v) == true` | Elim: assume `u : A` plus the fact `pred(u) == true`
 	let refine_chk := Chk.from({payload, v} => {
 		let (domain, pred) := unpack_v2(payload)
@@ -67,9 +67,9 @@ raw {
 			refute_pred(pred, c_v, E, {rc} => assume_of_v(domain)(u, pair("Some", rc), E))
 		})
 	let refine_fns := mk_former(refine_chk, refine_asm, "Refine", "", {d_v} => pair("Sub1", Val.left(d_v)))
-	refine_t : {A : TypeVal, p : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, p), refine_fns)
+	Refine : {A : TypeVal, p : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, p), refine_fns)
 
-	/// Singleton type `the_t(A, target)`
+	/// Singleton type `The(A, target)`
 	/// Intro: check `v : A` and `v == target` | Elim: assume `u : A` and substitute `u -> target`
 	let the_chk := Chk.from({payload, v} => {
 		let (domain, target) := unpack_v2(payload)
@@ -93,14 +93,14 @@ raw {
 			if (rc == rt || Eval.check_eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 		})
 	let the_fns := mk_former(the_chk, the_asm, "The", "", {d_v} => pair("Sub1", Val.left(d_v)))
-	the_t : {A : TypeVal, target : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, target), the_fns)
+	The : {A : TypeVal, target : Any} -> TypeVal :=> mk_type_f_at(type_level(A), pair(A, target), the_fns)
 	the_t_v : {A_v : Val, target_v : Val} -> Val :=> mk_type_val_f(0, Val.fork(A_v, target_v), the_fns)
 
-	/// Propositional equality type `eq_t(lhs, rhs)` (witnessed by `t`)
+	/// Propositional equality type `Eq(lhs, rhs)` (witnessed by `t`)
 	/// Intro: check `v : Unit` and `lhs == rhs` | Elim: add equality `lhs == rhs` and substitute `u -> t`
 	let eq_chk := Chk.from({payload, v} => {
 		let (lhs, rhs) := unpack_v2(payload)
-		v1 <- Chk.val(Val.conc(UnitT), v)
+		v1 <- Chk.val(Val.conc(Unit), v)
 		E1 <- Chk.get_ev
 		if (lhs == rhs || Eval.deep_resolve(E1, lhs) == Eval.deep_resolve(E1, rhs) || Eval.check_eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
 		else { Chk.fail(Why.fault(Why.mismatch("Eq", diag_val(E1, lhs), diag_val(E1, rhs)))) }
@@ -115,7 +115,7 @@ raw {
 			if (Val.is_leaf(Eval.deep_resolve(E, c_v)) && Eval.check_eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
 		})
 	let eq_fns := mk_leaf_former(eq_chk, eq_asm, "Eq", "")
-	eq_t : {a : Any, b : Any} -> Type_0 :=> mk_type_f(pair(a, b), eq_fns)
+	Eq : {a : Any, b : Any} -> Type_0 :=> mk_type_f(pair(a, b), eq_fns)
 
 	// ================================================================ 3. Dependent Pairs & Functions (Core MLTT)
 
@@ -140,7 +140,7 @@ raw {
 		}
 	fiber_level_chk := fiber_level_ok
 
-	/// Dependent pair type `sigma_t(A, fam)`
+	/// Dependent pair type `Sigma(A, fam)`
 	/// Intro: split fork `(a, b)`, check `a : A` and `b : fam(a)` | Elim: on triage, materialize `(a : A, b : fam(a))`
 	let sigma_chk := Chk.from({payload, p} => {
 		let (domain, codomain) := unpack_v2(payload)
@@ -182,13 +182,13 @@ raw {
 	let sigma_fns := mk_former(sigma_chk, sigma_asm, "Sigma", "", {d_v} => pair("Dep", unpack_v2(d_v)))
 	/// Universe level of a constant family `K(B)` without inspecting symbolic callbacks
 	fam_level : TypeFamK -> Nat := triage(0, {_} => 0, {l, r} => if (is_leaf(l)) { type_level(r) } else { 0 })
-	sigma_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=>
+	Sigma : {A : TypeVal, fam : TypeFamK} -> TypeVal :=>
 		mk_type_f_at(type_level(A).max(fam_level(fam)), pair(A, fam), sigma_fns)
 	sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_type_val_f(0, Val.fork(A_v, fam_v), sigma_fns)
-	pair_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> sigma_t(A, {_x} => B)
+	Pair : {A : TypeVal, B : TypeVal} -> TypeVal :=> Sigma(A, {_x} => B)
 	pair_t_v : {A_v : Val, B_v : Val} -> Val :=> sigma_t_v(A_v, Val.fork(Val.leaf, B_v))
 
-	/// Dependent function type `pi_t(A, fam)` (`"Rec"` = total lexicographic, `"PartialRec"` = partial)
+	/// Dependent function type `PiRaw(A, fam)` (`"Rec"` = total lexicographic, `"PartialRec"` = partial)
 	/// Intro: quantify `arg : A`, evaluate `f(arg)`, check result at `fam(arg)`
 	/// Elim: calling `g(x)` checks `x : A` and returns a fresh handle `Call(g, x) : fam(x)`; inspecting/comparing `g` faults
 	let rec peel_call := {v, args} =>
@@ -336,10 +336,10 @@ raw {
 	pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)
 	fn_t_v : {A_v : Val, B_v : Val} -> Val :=> pi_t_v(A_v, Val.fork(Val.leaf, B_v))
 
-	pi_t : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("Rec", A, fam)
-	fn_t : {A : TypeVal, B : TypeVal} -> TypeVal :=> pi_t(A, {_x} => B)
-	partial_pi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("PartialRec", A, fam)
-	partial_fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> partial_pi(A, {_x} => B)
+	PiRaw : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("Rec", A, fam)
+	Fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> PiRaw(A, {_x} => B)
+	PartialPi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("PartialRec", A, fam)
+	PartialFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> PartialPi(A, {_x} => B)
 
 	/// K-skip-preserving function type: checks constant functions `K(b)` eagerly at `B`
 	let fn_lazy_chk := Chk.from({payload, f} => {
@@ -352,6 +352,6 @@ raw {
 		assume_of_v(fn_t_v(domain, codomain))(g, backing, E)
 	}
 	let fn_lazy_fns := mk_former(fn_lazy_chk, fn_lazy_asm, "FnLazy", "UnresFn", {d_v} => pair("Sub2", unpack_v2(d_v)))
-	fn_lazy_t : {A : TypeVal, B : TypeVal} -> TypeVal :=>
+	FnLazy : {A : TypeVal, B : TypeVal} -> TypeVal :=>
 		mk_type_f_at(type_level(A).max(type_level(B)), pair(A, B), fn_lazy_fns)
 }

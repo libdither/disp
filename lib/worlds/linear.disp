@@ -5,7 +5,7 @@ open use raw "../kernel/resources.disp"
 open use raw "../kernel/worlds.disp"
 
 elab_settings := [
-	pair("Pi", mk_world_pi(linear_pi)),
+	pair("Pi", mk_world_pi(LinearPi)),
 	pair("type_world", LinearType_1),
 	pair("as", as_in_world(LinearType_1))
 ]
