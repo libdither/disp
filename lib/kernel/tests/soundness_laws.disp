@@ -6,10 +6,10 @@
 //   5. Multi-step concrete machine induction laws (`m_settle_done`, `m_step_done`, `m_advance_zero`, `m_advance_done`, `m_advance_succ_*`, `iter_add`)
 //   6. Proof-carrying kernel types (`SoundValEmbed`, `SoundValHom`, `SoundSubstLayer`, `SoundEqHit`, `SoundEqSym`, `SoundAbstractWall`, `SoundQuotWall`, `SoundCutComb`)
 //   7. Verified covering certificates (`ValidCoverTree`, `unit_cert_tree`, `bool_cert_tree`, `nat_cert_tree` + prune proofs)
-//   8. Lazy record (`record_t`) & `Record` constructor-getter-updater-tag laws
-//   9. Algebraic data type (`adt_t`) constructor tag & eliminator soundness laws
+//   8. Lazy record (`RecordT`) & `Record` constructor-getter-updater-tag laws
+//   9. Algebraic data type (`ADT`) constructor tag & eliminator soundness laws
 //  10. Type world (`worlds.disp`) monotonicity, cumulativity, closure, and rejection laws
-//  11. Observational equality (`path_t` / `Path`) & equivalence (`equiv_t` / `Equiv`) soundness laws
+//  11. Observational equality (`Path` / `Path`) & equivalence (`Equiv` / `Equiv`) soundness laws
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use raw "../../machine.disp"
@@ -213,7 +213,7 @@ nat_prune_stem : {c : Tree} -> Eq(NatP(t(c)), false) := {_c} => t
 nat_prune_fork_stem : {c : Tree} -> {r : Tree} -> Eq(NatP(pair(t(c), r)), false) := {_c, _r} => t
 nat_prune_fork_fork : {a : Tree} -> {b : Tree} -> {r : Tree} -> Eq(NatP(pair(pair(a, b), r)), false) := {_a, _b, _r} => t
 
-// ================================================================ 8. Lazy record (`record_t`) & `Record` soundness laws
+// ================================================================ 8. Lazy record (`RecordT`) & `Record` soundness laws
 prune_ev_is_pruned : Eq(is_pruned(prune_ev(E_check_base)), true) := t
 base_not_pruned : Eq(is_pruned(E_check_base), false) := t
 
@@ -236,8 +236,8 @@ triple_upd_trd_typed : {r : Triple, z : Tree} -> Triple :=> r.with_trd_f(z)
 triple_eta : {r : Triple} -> Eq(Triple.new(r.fst_f, r.snd_f, r.trd_f), r) := {_r} => t
 record_assume_tags : {u : Tree} -> Eq({ let E1 := assume_of(Record([Nat, Bool, Tree]))(Val.unk(u), "None", E_check_base); Eval.has_tag(E1, pair("Record", Val.conc([Nat, Bool, Tree])), Val.unk(u)) }, true) := {_u} => t
 
-// ================================================================ 9. Algebraic data type (`adt_t`) soundness laws
-OptNat : Type := adt_t({_S} => [pair("None", []), pair("Some", [Nat])])
+// ================================================================ 9. Algebraic data type (`ADT`) soundness laws
+OptNat : Type := ADT({_S} => [pair("None", []), pair("Some", [Nat])])
 impl OptNat {
 	none : OptNat := pair("None", t)
 	some : {n : Nat} -> OptNat :=> pair("Some", n)
@@ -264,7 +264,7 @@ world_pure_cumul : {A : PureType_0} -> PureType_1 :=> A
 world_linear_cumul : {A : LinearType_0} -> LinearType_1 :=> A
 world_fin_cumul : {A : FinType_0} -> FinType_1 :=> A
 world_fin_pair_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> Pair(A, B)
-world_fin_record_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> record_t([A, B])
+world_fin_record_closed : {A : FinType_0, B : FinType_0} -> FinType_0 :=> RecordT([A, B])
 world_linear_arrow_closed : {A : LinearType_0, B : LinearType_0} -> LinearType_0 :=> LinearFn(A, B)
 world_total_arrow_closed : {A : TotalType_0, B : TotalType_0} -> TotalType_0 :=> A -> B
 world_total_rejects_partial : Eq(accepts(TotalType_0, PartialFn(Nat, Nat)), false) := t
@@ -273,13 +273,13 @@ world_linear_rejects_fn : Eq(accepts(LinearType_0, Nat -> Nat), false) := t
 world_fin_rejects_nat : Eq(accepts(FinType_0, Nat), false) := t
 world_fin_rejects_list : Eq(accepts(FinType_0, List(Bool)), false) := t
 world_fin_rejects_fn : Eq(accepts(FinType_0, Bool -> Bool), false) := t
-world_fin_rejects_rec_adt : Eq(accepts(FinType_0, adt_t({S} => [pair("Z", []), pair("S", [S])])), false) := t
+world_fin_rejects_rec_adt : Eq(accepts(FinType_0, ADT({S} => [pair("Z", []), pair("S", [S])])), false) := t
 world_total_no_self : Eq(accepts(TotalType_0, TotalType_0), false) := t
 world_pure_no_self : Eq(accepts(PureType_0, PureType_0), false) := t
 world_linear_no_self : Eq(accepts(LinearType_0, LinearType_0), false) := t
 world_fin_no_self : Eq(accepts(FinType_0, FinType_0), false) := t
 
-// ================================================================ 11. Observational `path_t` / `Path` & `equiv_t` / `Equiv` soundness laws
+// ================================================================ 11. Observational `Path` / `Path` & `Equiv` / `Equiv` soundness laws
 // Ground reflexivity & agreement with intensional `Eq`
 path_nat_refl : {n : Nat} -> Path(Nat, n, n) :=> t
 path_bool_refl : {b : Bool} -> Path(Bool, b, b) :=> t
@@ -330,7 +330,7 @@ broken_bool_bit_equiv : Tree := pair(bool_to_bit, pair({_n} => true, pair({_b} =
 equiv_broken_inv_rejected : Eq(accepts(Equiv(Bool, Bit01), broken_bool_bit_equiv), false) := t
 path_type0_broken_inv_rejected : Eq(accepts(Path(Type_0, Bool, Bit01), broken_bool_bit_equiv), false) := t
 
-// World classification for `path_t`: closed over admitted types, rejects forbidden underlying types
+// World classification for `Path`: closed over admitted types, rejects forbidden underlying types
 world_total_path_closed : {A : TotalType_0, x : A, y : A} -> TotalType_0 :=> Path(A, x, y)
 world_pure_path_closed : {A : PureType_0, x : A, y : A} -> PureType_0 :=> Path(A, x, y)
 world_fin_path_closed : {A : FinType_0, x : A, y : A} -> FinType_0 :=> Path(A, x, y)

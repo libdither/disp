@@ -10,7 +10,7 @@ let Eval := _eval.Eval
 /// Any callable kernel type value: `t(drive_stem, t(t, pair(lvl : Nat, pair(data, pair(chk_fn, pair(asm_fn, meta))))))`
 TypeVal : Type := Pair(The(Tree, drive_stem), Pair(The(Tree, t), Pair(Nat, Pair(Any, Pair(Any, Pair(Any, Pair(List(Nat), Any)))))))
 
-/// Type family argument to `sigma_t` / `pi_t`: constant (`K(B)`) carries `B : TypeVal`, dependent carries `Tree`
+/// Type family argument to `Sigma` / `PiRaw`: constant (`K(B)`) carries `B : TypeVal`, dependent carries `Tree`
 TypeFamK : Type := Sigma(Tree, {l} => if (is_leaf(l)) { TypeVal } else { Tree })
 
 open use "val.disp"
@@ -37,7 +37,6 @@ raw {
 	let DEFAULT_META := pair("", pair("", t))
 
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
-	is_type_v : Tree -> Bool := {T_v} => (Val.is_fork : Tree -> Bool)(T_v) && (Val.left : Tree -> Tree)(T_v) == Val.conc(drive_stem) && (Val.k_shaped : Tree -> Bool)((Val.right : Tree -> Tree)(T_v))
 	mk_type_f_at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
 		t(drive_stem, t(t, pair(lvl, pair(data, fns))))
 	mk_type_f : {data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> Type_0 :=>
@@ -51,6 +50,8 @@ raw {
 
 	/// Single-triage universe-level extractor (hooks abstract types in `sym_map` so concrete `fn_map` stays empty)
 	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
+	/// Single-triage payload extractor for built `TypeVal`s (e.g., level of `Universe(l)` even after `Lift`)
+	type_data : TypeVal -> Any := triage(t, {_c} => t, {l, r} => if (l == drive_stem && k_shaped(r)) { let (_lvl, d, _fns) := r.snd; d } else { t })
 	/// A built type's plain-data former tag (`""` for anything else: an abstract type shows `""`).
 	/// Like `type_level` it is a single triage that names nothing outside the engine, so it is one and the same
 	/// tree in every load of the kernel, and an abstract type can answer it by identity
@@ -72,20 +73,6 @@ raw {
 		}
 		else { 0 }
 
-	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
-	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
-	/// Former metadata `pair(tag, pair(cap, shape_fn))` of a `Val`-space kernel type, or `t` if none
-	type_meta_v :: Tree -> Tree := {T_v} =>
-		if (is_type_v(T_v)) {
-			let fns_v := type_fns_v(T_v)
-			if (Val.is_conc(fns_v)) { let (_c, _a, m) := Val.conc_val(fns_v); m } else { t }
-		}
-		else { t }
-	type_former_v :: Tree -> List(Nat) := {T_v} => {
-		let m := type_meta_v(T_v)
-		if (is_fork(m)) { m.fst } else { "" }
-	}
-	is_former_v :: {T_v : Tree, tag : List(Nat)} -> Bool :=> type_former_v(T_v) == tag
 	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
 		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
 
@@ -121,8 +108,9 @@ raw {
 	}
 
 	/// Native Rust fast-path for purely concrete top-level calls in refute mode;
-	/// falls back to `Eval.run` only if an uncapped call embedding `drive_type` exceeds `Machine.advance` fuel.
-	refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=>
+	/// falls back to `Eval.run` (or `run_capped` when a step cap is active) on symbolic calls or `drive_type`.
+	refute_run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
+		let fb := {E0, fl0, nx0, m1, k0} => if (is_leaf(Eval.cap(E0))) { Eval.run(E0, fl0, nx0, m1, k0) } else { run_capped(E0, fl0, nx0, m1, k0) }
 		if (m0.fst == "Run" && Machine.stack(m0).is_nil) {
 			let rf := Eval.deep_resolve(E, Machine.fn(m0))
 			let rx := Eval.deep_resolve(E, Machine.arg(m0))
@@ -141,9 +129,10 @@ raw {
 					else { Why.unsure(Why.out_of("Fuel")) }
 				}
 			}
-			else { Eval.run(E, fuel, next, m0, k) }
+			else { fb(E, fuel, next, m0, k) }
 		}
-		else { Eval.run(E, fuel, next, m0, k) }
+		else { fb(E, fuel, next, m0, k) }
+	}
 
 	refute_quantify : {n : Nat} -> Tree :=> {E, fuel, next, A_v, _rec_T, f_v, body, k} => {
 		let has_ext := Eval.has_ext(E)
@@ -174,7 +163,7 @@ raw {
 	impl Eval {
 		quantify :: {E : Eval, fuel : Nat, next : Nat, A_v : Tree, rec_T : Tree, f_v : Tree, body : Tree, k : Tree} -> Tree :=> {
 			let md := Eval.mode(E)
-			if (is_leaf(md)) { check_quantify(E, fuel, next, A_v, rec_T, f_v, body, k) }
+			if (is_leaf(md) || is_leaf(md.snd)) { check_quantify(E, fuel, next, A_v, rec_T, f_v, body, k) }
 			else { md.snd(E, fuel, next, A_v, rec_T, f_v, body, k) }
 		}
 	}

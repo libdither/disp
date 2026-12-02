@@ -1,4 +1,4 @@
-// Inductive containers (`ListT`), algebraic data types (`adt_t`), and lazy positional records (`record_t`).
+// Inductive containers (`List`), algebraic data types (`ADT`), and lazy positional records (`RecordT`).
 open use "../prelude.disp"
 open use "../engine.disp"
 open use "core.disp"
@@ -14,8 +14,8 @@ raw {
 
 	// ================================================================ 4. Inductive Containers & Algebraic Data Types
 
-	/// Container list type `ListT(A)` (works on lists of functions like `ListT(NN)`)
-	/// Intro: check `nil` (`is_leaf`) or `cons(hd : A, tl : ListT(A))` | Elim: on triage, split into `nil` and `cons(hd : A, tl : ListT(A))`
+	/// Container list type `List(A)` (works on lists of functions like `List(NN)`)
+	/// Intro: check `nil` (`is_leaf`) or `cons(hd : A, tl : List(A))` | Elim: on triage, split into `nil` and `cons(hd : A, tl : List(A))`
 	let list_shape := {d_v} => pair("Sub1", d_v)
 	let rec list_dispatch := {req} => {
 		let mode := req.fst
@@ -61,7 +61,7 @@ raw {
 		}
 	}
 	let list_fns := mk_former({d} => list_dispatch(pair("chk", d)), {d} => list_dispatch(pair("asm", d)), "List", "Inf", list_shape)
-	ListT : {A : TypeVal} -> TypeVal :=> mk_type_f_at(type_level(A), A, list_fns)
+	List : {A : TypeVal} -> TypeVal :=> mk_type_f_at(type_level(A), A, list_fns)
 
 	/// Are all the types in the list `tys_v` plain data?
 	let rec fields_raw := {E, seen, tys_v} =>
@@ -71,7 +71,7 @@ raw {
 			if (probe_raw(E, seen, T1)) { fields_raw(E, seen, rest) } else { false }
 		}
 
-	/// First-class algebraic data type `adt_t(ctors_fn)` with pre-proved covering cases (zero `derive_cases`)
+	/// First-class algebraic data type `ADT(ctors_fn)` with pre-proved covering cases (zero `derive_cases`)
 	/// Intro: split `pair(tag, payload)`, match `tag` in `ctors_fn(Self)`, check each field type
 	/// Elim: on triage, branch directly over every declared constructor with fresh typed field handles
 	let rec adt_each_v := {cs_v, fl, f} =>
@@ -85,7 +85,7 @@ raw {
 			else { adt_has_fields(rest) }
 		}
 	let rec adt_check_fields := {tys_v, payload} =>
-		if (Val.is_leaf(tys_v)) { Chk.val(Val.conc(UnitT), payload) }
+		if (Val.is_leaf(tys_v)) { Chk.val(Val.conc(Unit), payload) }
 		else {
 			let (T1, rest) := unpack_v2(tys_v)
 			if (Val.is_leaf(rest)) { Chk.val(T1, payload) }
@@ -151,11 +151,11 @@ raw {
 			else { nothing }
 		}
 	}
-	/// Lazy positional product / record type `record_t(fields)`: right-nested tuple `(v1, (v2, ... vn))` (or `v1` for 1 field, `t` for 0).
+	/// Lazy positional product / record type `RecordT(fields)`: right-nested tuple `(v1, (v2, ... vn))` (or `v1` for 1 field, `t` for 0).
 	/// Intro: O(1) tag hit on assumed handles/tails, else split and check each field type in order.
 	/// Elim: lazy one-level projection on triage — untouched tail slots stay opaque and tagged `Record(rest)`.
 	let rec record_check_fields := {fields_v, p} =>
-		if (Val.is_leaf(fields_v)) { Chk.val(Val.conc(UnitT), p) }
+		if (Val.is_leaf(fields_v)) { Chk.val(Val.conc(Unit), p) }
 		else {
 			let (T1, rest) := unpack_v2(fields_v)
 			if (Val.is_leaf(rest)) { Chk.val(T1, p) }
@@ -168,7 +168,7 @@ raw {
 			}
 		}
 	let rec record_sym := {fields_v, r, E} =>
-		if (Val.is_leaf(fields_v)) { assume_of_v(Val.conc(UnitT))(r, "None", E) }
+		if (Val.is_leaf(fields_v)) { assume_of_v(Val.conc(Unit))(r, "None", E) }
 		else {
 			let (T1, rest) := unpack_v2(fields_v)
 			if (Val.is_leaf(rest)) { assume_of_v(T1)(r, "None", E) }
@@ -208,7 +208,7 @@ raw {
 	let record_fns := mk_former(record_chk, record_asm, "Record", "", {d_v} => pair("SubList", d_v))
 	let rec max_type_level : List(TypeVal) -> Nat := {tys} =>
 		if (tys.is_nil) { 0 } else { type_level(tys.head).max(max_type_level(tys.tail)) }
-	record_t : {fields : List(TypeVal)} -> TypeVal :=>
+	RecordT : {fields : List(TypeVal)} -> TypeVal :=>
 		mk_type_f_at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_fns)
 
 	/// Strict positivity of the ADT `self_v` in a field type (`req = pair("one", T_v)`) or a list of them
@@ -353,7 +353,7 @@ raw {
 		}
 	}
 	let adt_fns := mk_former({d} => adt_dispatch(pair("chk", d)), {d} => adt_dispatch(pair("asm", d)), "ADT", "ADT", adt_shape)
-	/// Formation check of `adt_t(ctors_fn)`: strictly positive, with level-0 fields
+	/// Formation check of `ADT(ctors_fn)`: strictly positive, with level-0 fields
 	adt_formation_chk := {ctors_fn_v} => adt_dispatch(pair("wf", ctors_fn_v))
-	adt_t : {ctors_fn : Any} -> TypeVal :=> mk_type_f(ctors_fn, adt_fns)
+	ADT : {ctors_fn : Any} -> TypeVal :=> mk_type_f(ctors_fn, adt_fns)
 }

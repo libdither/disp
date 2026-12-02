@@ -1,5 +1,5 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
-// bounded universe quantification (`forall_in`), and `elab_settings` world helpers.
+// bounded universe quantification (`ForallIn`), and `elab_settings` world helpers.
 open use "prelude.disp"
 open use "engine.disp"
 open use "formers.disp"
@@ -91,26 +91,26 @@ raw {
 				}
 			}
 			else if (is_fork(rule) && rule.fst == "Quant") {
-				let (ql_v, qa_v, F_v) := unpack_v3(rule.snd)
-				let q_lvl := Val.conc_val(ql_v)
-				let q_arity := Val.conc_val(qa_v)
-				nx  <- Chk.bump_next
-				E1  <- Chk.get_ev
-				let X_real := mk_abs_op_at(q_lvl, q_arity, pair("WAbs", nx))
-				_   <- Chk.put_ev(with_sub_univ_tag(tag, supers, q_lvl, Val.conc(X_real), E1))
-				B_v <- Chk.apply_fam(F_v, Val.conc(X_real))
-				_   <- world_check_v(B_v)
-				_   <- Chk.put_ev(E1)
-				Chk.pure(v)
-			}
-			else if (is_fork(rule) && rule.fst == "QuantIn") {
 				let (U_v, F_v) := unpack_v2(rule.snd)
-				let (ut_v, us_v, ul_v, _ua) := unpack_v4(type_data_v(U_v))
-				let u_lvl := Val.conc_val(ul_v)
 				nx  <- Chk.bump_next
 				E1  <- Chk.get_ev
-				let X_real := abs_t_at(u_lvl, pair("WAbs", nx))
-				_   <- Chk.put_ev(with_sub_univ_tag(Val.conc_val(ut_v), Val.conc_val(us_v), u_lvl, Val.conc(X_real), E1))
+				let u_tag := type_former_v(U_v)
+				let ud_v := type_data_v(U_v)
+				let (X_real, E2) :=
+					if (u_tag == "SubUniv") {
+						let (ut_v, us_v, ul_v, _ua) := unpack_v4(ud_v)
+						let u_lvl := Val.conc_val(ul_v)
+						let xr := AbsAt(u_lvl, pair("WAbs", nx))
+						pair(xr, with_sub_univ_tag(Val.conc_val(ut_v), Val.conc_val(us_v), u_lvl, Val.conc(xr), E1))
+					}
+					else {
+						let (q_lvl, q_arity) :=
+							if (u_tag == "UnivOp") { let (lv, av) := unpack_v2(ud_v); pair(Val.conc_val(lv), Val.conc_val(av)) }
+							else { pair(Val.conc_val(ud_v), 0) }
+						let xr := mk_abs_op_at(q_lvl, q_arity, pair("WAbs", nx))
+						pair(xr, with_sub_univ_tag(tag, supers, q_lvl, Val.conc(xr), E1))
+					}
+				_   <- Chk.put_ev(E2)
 				B_v <- Chk.apply_fam(F_v, Val.conc(X_real))
 				_   <- world_check_v(B_v)
 				_   <- Chk.put_ev(E1)
@@ -120,7 +120,7 @@ raw {
 				let ctors_fn_v := rule.snd
 				nx   <- Chk.bump_next
 				E1   <- Chk.get_ev
-				let S_tag := abs_t(pair("WADT", nx))
+				let S_tag := Abs(pair("WADT", nx))
 				let E2 := if (rule.fst == "ADT") { with_sub_univ_tag(tag, supers, 0, Val.conc(S_tag), E1) } else { E1 }
 				_    <- Chk.put_ev(E2)
 				cs_v <- Chk.apply_fam(ctors_fn_v, Val.conc(S_tag))
@@ -135,7 +135,7 @@ raw {
 			else { Chk.fail(Why.fault(Why.world_forbids(tag, "UnknownFormer"))) }
 		})
 
-	/// Stratified sub-universe former `sub_universe_t(tag, supers, lvl, allow_fn)` (lives in `Type_{lvl+1}`)
+	/// Stratified sub-universe former `SubUniverse(tag, supers, lvl, allow_fn)` (lives in `Type_{lvl+1}`)
 	let sub_univ_chk := Chk.from({payload, v} => {
 		let (tag_v, supers_v, lvl_v, allow_v) := unpack_v4(payload)
 		world_check_v(Val.conc_val(tag_v), Val.conc_val(supers_v), Val.conc_val(allow_v), Val.conc_val(lvl_v), v)
@@ -143,41 +143,18 @@ raw {
 	let sub_univ_asm := define_asm(
 		{payload, u, E} => {
 			let (tag_v, supers_v, lvl_v, _allow_v) := unpack_v4(payload)
+			let tag := Val.conc_val(tag_v)
+			let supers := Val.conc_val(supers_v)
 			let lvl := Val.conc_val(lvl_v)
-			with_sub_univ_tag(Val.conc_val(tag_v), Val.conc_val(supers_v), lvl, u, with_abs_type(u, Val.conc(abs_t_at(lvl, pair("Abs", u))), E))
+			let real_v := Val.conc(AbsAt(lvl, pair("Abs", u)))
+			with_sub_univ_tag(tag, supers, lvl, real_v, with_sub_univ_tag(tag, supers, lvl, u, with_abs_type(u, real_v, E)))
 		},
 		{payload, u, c_v, E} => refute_if_yes(sub_univ_chk, payload, u, c_v, E))
 	let sub_univ_fns := mk_leaf_former(sub_univ_chk, sub_univ_asm, "SubUniv", "")
-	sub_universe_t : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
+	SubUniverse : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
 		mk_type_f_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
 
-	is_sub_univ_val : TypeVal -> Bool := {T} =>
-		is_succ(type_level(T)) && type_former(T) == "SubUniv"
-
-	/// Bounded universal quantification over a sub-universe `U`: `{A : U} -> F(A)` (lives at `type_level(U)`)
-	/// Intro: assume opaque `X : U` (tagged with `U` and its super-universes), check `f(X) : F(X)`
-	/// Elim: calling `g(T)` verifies `T : U` before instantiating `F(T)`
-	let forall_in_chk := Chk.from({payload, f} => {
-		let (U_v, F_v) := unpack_v2(payload)
-		let (tag_v, supers_v, lvl_v, _a) := unpack_v4(type_data_v(U_v))
-		let tag := Val.conc_val(tag_v)
-		let supers := Val.conc_val(supers_v)
-		let lvl := Val.conc_val(lvl_v)
-		forall_body_chk(
-			{nx} => abs_t_at(lvl, pair("Abs", nx)),
-			{X_unk, X_real, E} => with_sub_univ_tag(tag, supers, lvl, Val.conc(X_real), with_sub_univ_tag(tag, supers, lvl, X_unk, E)),
-			F_v, f)
-	})
-	let forall_in_asm := define_asm(
-		{payload, g, E} => {
-			let (U_v, F_v) := unpack_v2(payload)
-			forall_call_asm(F_v, g, E, {self, fuel, next, x, on_ok} =>
-				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => on_ok(fl1, nx1)))
-		},
-		{payload, g, c_v, E} => refute_if_yes(forall_in_chk, payload, g, c_v, E))
-	let forall_in_fns := mk_former(forall_in_chk, forall_in_asm, "ForallIn", "Fn", {d_v} => pair("QuantIn", d_v))
-	forall_in : {U : TypeVal, F : Any} -> TypeVal :=>
-		mk_type_f_at(type_level(U), pair(U, F), forall_in_fns)
+	is_sub_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "SubUniv"
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits
@@ -218,33 +195,35 @@ raw {
 
 	/// Total sub-universe (`TotalType_i ⊆ Type_i`): forbids `PartialFn`/`PartialPi` everywhere.
 	TotalType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Total", [], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := true, inf_ok := true, fn_ok := true }))
+		SubUniverse("Total", [], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := true, inf_ok := true, fn_ok := true }))
 	TotalType_0 : Type_1 := TotalType(0)
 	TotalType_1 : Type_2 := TotalType(1)
 	TotalType_2 : TypeVal := TotalType(2)
 
 	/// Pure sub-universe (`PureType_i ⊆ TotalType_i ⊆ Type_i`): forbids `PartialFn` and `EffectFn`.
 	PureType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Pure", ["Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := false, inf_ok := true, fn_ok := true }))
+		SubUniverse("Pure", ["Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := false, inf_ok := true, fn_ok := true }))
 	PureType_0 : Type_1 := PureType(0)
 	PureType_1 : Type_2 := PureType(1)
 
 	/// Linear sub-universe (`LinearType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): requires substructural arrows (`UsagePi`).
 	LinearType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Linear", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := true, fn_ok := true }))
+		SubUniverse("Linear", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := true, fn_ok := true }))
 	LinearType_0 : Type_1 := LinearType(0)
 	LinearType_1 : Type_2 := LinearType(1)
 
 	/// Finite-data sub-universe (`FinType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): only finite non-recursive data & pairs.
 	FinType : {lvl : Nat} -> TypeVal :=>
-		sub_universe_t("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
+		SubUniverse("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
 
-	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(linear_pi)`).
+	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(LinearPi)`).
 	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
-		if (is_univ_val(A)) { forall_at(nat_pred(type_level(A))) }
-		else if (is_sub_univ_val(A)) { forall_in(A) }
-		else if (is_univ_fam_val(A)) { forall_k_at(nat_pred(type_level(A)), 1) }
-		else { {fam} => fn_former(A, fam) }
+		if (is_zero(type_level(A))) { {fam} => fn_former(A, fam) }
+		else {
+			let tag := type_former(A)
+			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
+			else { {fam} => fn_former(A, fam) }
+		}
 }

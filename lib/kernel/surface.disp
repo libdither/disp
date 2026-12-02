@@ -23,74 +23,44 @@ raw {
 		else if (is_stem(v)) { is_leaf(stem_child(v)) }
 		else { false }
 
-	Tree := TreeT
-	Nat := data_t(NatP)
-	Bool := data_t(BoolP)
+	Nat := Data(NatP)
+	Bool := Data(BoolP)
 	Bit := Bool
-	Unit := UnitT
-	Empty := EmptyT
-	Any := AnyT
 
 	// Stratified cumulative universes: `Type_0 : Type_1 : Type_2 : ...` (`Type := Type_0`)
-	Universe := universe_t
-	Type_0 := universe_t(0)
-	Type_1 := universe_t(1)
-	Type_2 := universe_t(2)
+	Type_0 := Universe(0)
+	Type_1 := Universe(1)
+	Type_2 := Universe(2)
 	Type := Type_0
-	TypeFam := univ_fam_t(0)
+	TypeFam := UnivFam(0)
 
-	// ---------------------------------------------------------------- composable type formers
+	// ---------------------------------------------------------------- surface wrappers over kernel formers
 	/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)`/`Pi(TotalType_i)` folds at compile time
-	Pi := mk_world_pi(pi_t)
-	Fn := fn_t
-	FnLazy := fn_lazy_t
-	PartialPi := partial_pi
-	PartialFn := partial_fn
-	List := ListT
-	Sigma := sigma_t
-	Pair := pair_t
-	Eq := eq_t
-	Path := path_t
-	Equiv := equiv_t
-	The := the_t
-	Refine := refine_t
-	Quotient := quot_t
-	Lift := lift_t
+	Pi := mk_world_pi(PiRaw)
 	/// `A` seen from the universe level of the type `R` (how a dependent record's constructor takes its fields)
-	LiftTo := {R} => lift_t(type_level(R))
-	QuotPi := quot_pi
-	QuotFn := quot_fn
-	Bounded := bounded_t
-	BoundedPi := bounded_pi
-	Opaque := opaque_with_elim
-	Forall := forall_t
-	ForallFam := forall_fam_t
-	ForallK := forall_k
-	Implicit := erased_forall
-	Data := data_t
-	ADT := adt_t
+	LiftTo := {R} => Lift(type_level(R))
 	Record := {spec} =>
 		if (is_stem(spec)) {
 			let inner := stem_child(spec)
 			if (is_fork(inner) && inner.fst == "CheckedRecSchema") {
 				let (_, _, _, _, fields) := inner.snd
-				record_t(fields.map(pair_snd))
+				RecordT(fields.map(pair_snd))
 			} else if (is_fork(inner) && inner.fst == "CheckedDepRecSchema") {
 				let (SigT, _, _, _, tele) := inner.snd
 				Record.dep_ty(SigT, tele)
-			} else { record_t(spec) }
+			} else { RecordT(spec) }
 		} else {
-			record_t(spec)
+			RecordT(spec)
 		}
 	Enum := {spec} =>
 		if (is_stem(spec)) {
 			let inner := stem_child(spec)
 			if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
 				let (_, _, _, _, vs) := inner.snd
-				adt_t({_} => vs)
-			} else { adt_t(spec) }
+				ADT({_} => vs)
+			} else { ADT(spec) }
 		} else {
-			adt_t({self} => {
+			ADT({self} => {
 				let s := spec(self)
 				if (is_stem(s)) {
 					let inner := stem_child(s)
@@ -101,20 +71,12 @@ raw {
 				} else { s }
 			})
 		}
-	record_def := Record.def_with(record_t, Pi, Type)
+	record_def := Record.def_with(RecordT, Pi, Type)
 	enum_for := Enum.for_with(Pi, Bool)
 	enum_adt_rec := Enum.adt_rec_with(ADT, Implicit, Pi, Bool)
 	enum_adt := Enum.adt_with(ADT, Implicit, Pi, Bool)
-	AffinePi := affine_pi
-	AffineFn := affine_fn
-	LinearPi := linear_pi
-	LinearFn := linear_fn
-	GradedPi := graded_pi
-	GradedFn := graded_fn
-	EffectPi := effect_pi
-	EffectFn := effect_fn
-	SensitiveNat := {r, add_fn} => sensitive_nat(r, Nat, add_fn)
-	Cost := {A, B} => cost_t(Nat, A, B)
+	SensitiveNat := {r, add_fn} => SensitiveNatOf(r, Nat, add_fn)
+	Cost := {A, B} => CostOf(Nat, A, B)
 
 	// ---------------------------------------------------------------- proof sequencing
 	/// Strict sequencing for proof/equality witnesses (prevents K-dropping unused `let _e := ...`)
