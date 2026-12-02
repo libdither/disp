@@ -1,0 +1,36 @@
+// Kernel categorical laws: typechecks `Eval -> Eval` as a lawful `Monoid` and one-object `Category`,
+// and `Chk` (`Chk.pure` / `Chk.bind`) as a `LawfulMonad` via observational `Path` congruence (`Path.ap`).
+// lint-allow-file(no-tree-type)
+open use "../prelude.disp"
+open use "../engine/eval.disp"
+open use raw "../engine/protocol.disp"
+open use "../../eq.disp"
+open use "../../traits/algebra.disp"
+
+/// Endomorphism monoid of pure `Eval -> Eval` evaluator layers (identity + forward composition)
+EvalEndoMonoid : Monoid := EndoMonoid(Eval)
+
+/// One-object category of `Eval -> Eval` evaluator morphisms (delooped from `EvalEndoMonoid`)
+EvalEndoCat : Category(Unit, {_a, _b} => Eval -> Eval) := Monoid.to_category(EvalEndoMonoid)
+
+/// Type family of Disp's CPS checking monad `Chk` (`(Eval, fuel, next, k) -> Tree`)
+ChkM : TypeFam := {A} => Eval -> Nat -> Nat -> (Eval -> Nat -> Nat -> A -> Tree) -> Tree
+
+let ap_cut := as({A : Type_0, B : Type_0, f : A -> B, a : A, b : A, p : Path(A, a, b)} -> Path(B, f(a), f(b)), Path.ap)
+let id_cont := {_E, _fl, _nx, k_in} => k_in
+
+/// Kernel-verified `LawfulMonad` instance for `Chk.pure` and `Chk.bind`
+ChkMonad : LawfulMonad(ChkM) := pair(
+	Chk.pure,
+	pair(
+		Chk.bind,
+		pair(
+			{_A, _B, _x, _f} => t,
+			pair(
+				{A, mx, E, fl, nx, k} =>
+					ap_cut(Eval -> Nat -> Nat -> A -> Tree, Tree, mx(E, fl, nx), Chk.bind(id_cont, Chk.pure)(E, fl, nx, k), k, t),
+				{A, _B, _C, mx, f, g, E, fl, nx, k} => {
+					let k_l := Chk.bind(Chk.bind(id_cont, f), g)(E, fl, nx, k)
+					let k_r := Chk.bind(id_cont, {x} => Chk.bind(f(x), g))(E, fl, nx, k)
+					ap_cut(Eval -> Nat -> Nat -> A -> Tree, Tree, mx(E, fl, nx), k_l, k_r, t)
+				}))))
