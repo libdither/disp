@@ -68,10 +68,10 @@ with_subst_preserves_conc : {u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(Eval.
 base_eq_refl : {x : Tree} -> Eq(base_eq(E_check_base, Val.conc(x), Val.conc(x)), "True") := {_x} => t
 with_eq_hits : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(a), Val.unk(b)), "True") := {_a, _b} => t
 with_eq_sym : {a : Tree} -> {b : Tree} -> Eq(call_eq(with_eq(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True") := {_a, _b} => t
-with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(u), E_check_base), Val.conc(pair(pair(t(f), t), t)), Val.unk(u)), pair("Fault", "Inspects abstract value")) := {_tag, _u, _f} => t
-with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(u), E_check_base), Val.unk(u), Val.conc(x)), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
-with_abstract_blocks_app_sym : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(pair(0, u)), E_check_base), Val.unk(pair(0, u)), Val.unk(pair(1, x))), pair("Fault", "Applies abstract value")) := {_tag, _u, _x} => t
-with_quot_blocks_tri : {u : Tree} -> Eq(call_app(with_quot_sym(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")) := {_u} => t
+with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(u), E_check_base), Val.conc(pair(pair(t(f), t), t)), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Abstract"))) := {_tag, _u, _f} => t
+with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(u), E_check_base), Val.unk(u), Val.conc(x)), Why.wall(Why.barrier("Apply", "Abstract"))) := {_tag, _u, _x} => t
+with_abstract_blocks_app_sym : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(pair(0, u)), E_check_base), Val.unk(pair(0, u)), Val.unk(pair(1, x))), Why.wall(Why.barrier("Apply", "Abstract"))) := {_tag, _u, _x} => t
+with_quot_blocks_tri : {u : Tree} -> Eq(call_app(with_quot_sym(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Quot"))) := {_u} => t
 // Two-abstract-Val tiebreaker: a targeted arg rule (`with_quot_sym`) beats a generic symbolic head (`on_call`), while an untargeted head still fires
 unified_tiebreak_arg_wins : {g : Tree} -> {u : Tree} -> Eq(call_app(with_quot_sym(Val.conc(Nat), Val.unk(pair(0, g)), Val.unk(pair(1, u)), on_call(Val.unk(pair(0, g)), {_self, _fl, _nx, _x, _st, _k, _prev} => "HeadHit", E_check_base)), Val.unk(pair(0, g)), Val.unk(pair(1, u))), done(0)) := {_g, _u} => t
 unified_tiebreak_head_fallback : {g : Tree} -> {u : Tree} -> Eq(call_app(with_abstract("T", Val.unk(pair(1, u)), on_call(Val.unk(pair(0, g)), {_self, _fl, _nx, _x, _st, _k, _prev} => "HeadHit", E_check_base)), Val.unk(pair(0, g)), Val.unk(pair(1, u))), "HeadHit") := {_g, _u} => t
@@ -124,11 +124,11 @@ SoundEqSym : Type := Sigma(Tree, {layer} =>
 	{a : Tree} -> {b : Tree} -> Eq(call_eq(layer(Val.unk(a), Val.unk(b), E_check_base), Val.unk(b), Val.unk(a)), "True"))
 
 SoundAbstractWall : Type := Sigma(Tree, {layer} =>
-	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_app(layer(tag, Val.unk(u), E_check_base), Val.conc(pair(pair(t(f), t), t)), Val.unk(u)), pair("Fault", "Inspects abstract value")),
-		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(layer(tag, Val.unk(u), E_check_base), Val.unk(u), Val.conc(x)), pair("Fault", "Applies abstract value"))))
+	Pair({tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_app(layer(tag, Val.unk(u), E_check_base), Val.conc(pair(pair(t(f), t), t)), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Abstract"))),
+		{tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(layer(tag, Val.unk(u), E_check_base), Val.unk(u), Val.conc(x)), Why.wall(Why.barrier("Apply", "Abstract")))))
 
 SoundQuotWall : Type := Sigma(Tree, {layer} =>
-	{u : Tree} -> Eq(call_app(layer(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), pair("Fault", "Breaks quotient abstraction")))
+	{u : Tree} -> Eq(call_app(layer(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Quot"))))
 
 SoundCutComb : Type := Sigma(Tree, {comb} =>
 	Pair({x : Tree} -> Eq(comb(x, pair(Nat, pair(t, 42))), 42),
