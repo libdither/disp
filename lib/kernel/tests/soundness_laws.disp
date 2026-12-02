@@ -337,3 +337,32 @@ world_fin_path_closed : {A : FinType_0, x : A, y : A} -> FinType_0 :=> Path(A, x
 world_total_rejects_path_partial : Eq(accepts(TotalType_0, Path(PartialFn(Nat, Nat), {n} => n, {n} => n)), false) := t
 world_pure_rejects_path_effect : Eq(accepts(PureType_0, Path(EffectFn("E", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit), {h} => h(t), {h} => h(t))), false) := t
 world_fin_rejects_path_nat : Eq(accepts(FinType_0, Path(Nat, 0, 0)), false) := t
+
+// ================================================================ 12. Guarded recursion (`Later`, `Always`, `Nu`, `gfix`) soundness laws
+// Lexically-scoped clock state round-trip & independence laws
+eval_tick_default : Eq(Eval.tick(E_check_base), 0) := t
+eval_clock_default : Eq(Eval.clock_gen(E_check_base), 0) := t
+eval_always_default : Eq(Eval.always_open(E_check_base), false) := t
+eval_tick_roundtrip : {n : Nat} -> Eq(Eval.tick(Eval.set_tick(E_check_base, n)), n) :=> t
+eval_clock_roundtrip : {g : Nat} -> Eq(Eval.clock_gen(Eval.set_clock(E_check_base, g)), g) :=> t
+eval_always_roundtrip : {b : Bool} -> Eq(Eval.always_open(Eval.set_always_open(E_check_base, b)), b) :=> t
+eval_tick_indep_clock : {n : Nat, g : Nat} -> Eq(Eval.clock_gen(Eval.set_tick(Eval.set_clock(E_check_base, g), n)), g) :=> t
+
+// Runtime Löb combinator `gfix_apply` unfolding identity on constant bodies
+gfix_apply_k_unfolds : {tys : Tree, v : Tree} -> Eq(gfix_apply(t, pair(tys, pair(t, v))), v) :=> t
+
+// `Later` sealing, tick-gating, clock-isolation, and `Always` unlocking laws (universally quantified over handles)
+let later_nat_ev := {u} => assume_of(Later(Nat))(Val.unk(u), "None", E_check_base)
+later_blocks_tri : {u : Tree} -> Eq(call_app(later_nat_ev(u), Val.conc(is_leaf), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Later"))) :=> t
+later_blocks_app_tick0 : {u : Tree} -> Eq(call_app(later_nat_ev(u), Val.unk(u), Val.leaf), Why.wall(Why.barrier("Apply", "Later"))) :=> t
+later_blocks_eq : {u : Tree, y : Tree} -> Eq(call_eq(later_nat_ev(u), Val.unk(u), Val.conc(y)), Why.wall(Why.barrier("Compare", "Later"))) :=> t
+later_blocks_wrong_clock : {u : Tree} -> Eq(call_app(Eval.set_tick(Eval.set_clock(later_nat_ev(u), 1), 1), Val.unk(u), Val.leaf), Why.wall(Why.barrier("Apply", "Later"))) :=> t
+later_unlocks_at_tick1 : {u : Tree} -> Eq(call_app(Eval.set_tick(later_nat_ev(u), 1), Val.unk(u), Val.leaf), done(0)) :=> t
+later_unlocks_under_always : {u : Tree} -> Eq(call_app(assume_of(Always(Later(Nat)))(Val.unk(u), "None", E_check_base), Val.unk(u), Val.leaf), done(0)) :=> t
+
+// Negative guarded-recursion soundness rejections
+guarded_no_unbox : Eq(accepts({A : Type_0, x : Later(A)} -> A, {_A, x} => x(t)), false) := t
+guarded_no_join : Eq(accepts({A : Type_0, x : Later(Later(A))} -> Later(A), {_A, x} => {u} => x(u)(u)), false) := t
+guarded_no_promote : Eq(accepts({A : Type_0, x : Later(A)} -> Always(Later(A)), {_A, x} => x), false) := t
+guarded_no_empty_gfix : Eq(accepts(Later(Empty), gfix(Empty, {self} => self(t))), false) := t
+guarded_no_forged_gfix : Eq(accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pair(Empty, Any), {_} => t)))), false) := t
