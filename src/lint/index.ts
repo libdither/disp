@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { relative, resolve, sep } from "node:path"
 import { parseItems, tokenize } from "../parse.js"
+import { extractSyntaxHeader } from "../frontend/disp_hosted.js"
 import { classifyDispFiles, listDispFiles, type LoadCategory } from "../tools/load-graph.js"
 import { clarityRules } from "./rules/clarity.js"
 import { safetyRules } from "./rules/safety.js"
@@ -74,6 +75,8 @@ export function lintSource(
   load: LoadCategory = "root",
   opts: LintOptions = {},
 ): Diagnostic[] {
+  const hdr = extractSyntaxHeader(src)
+  if (hdr && hdr.spec !== "disp") return []
   const lines = src.split("\n")
   const lineStarts = buildLineStarts(src)
   const toks = tokenize(src, file)
