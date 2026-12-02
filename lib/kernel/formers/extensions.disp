@@ -34,7 +34,7 @@ raw {
 		let assert_resp := {r1, r2} => {
 			E <- Chk.get_ev
 			if (Eval.check_eq(E, r1, r2) == "True") { Chk.pure(r1) }
-			else { Chk.fail(pair("Fault", pair("Quotient violation", pair(Val.to_raw(Eval.deep_resolve(E, r1)), Val.to_raw(Eval.deep_resolve(E, r2)))))) }
+			else { Chk.fail(Why.fault(Why.mismatch("Quot", diag_val(E, r1), diag_val(E, r2)))) }
 		}
 		Chk.quant(quot_t_v(domain, norm), "NoRec", f, {q, backing} => {
 			r1  <- Chk.eval(f, q)
@@ -99,7 +99,7 @@ raw {
 				lim_v <- Chk.eval(bound, arg)
 				E_b   <- Chk.get_ev
 				let rlim := Eval.deep_resolve(E_b, lim_v)
-				_     <- Chk.guard(Val.is_conc(rlim), "Step bound not concrete")
+				_     <- Chk.guard(Val.is_conc(rlim), {_} => Why.unsure(Why.step_cap("NotConc")))
 				_     <- Chk.put_ev(Eval.set_cap(E_b, pair("Cap", Val.conc_val(rlim))))
 				r     <- Chk.eval(f, arg)
 				_     <- Chk.upd_ev({E2} => Eval.set_cap(E2, Eval.cap(E_b)))
@@ -116,8 +116,8 @@ raw {
 				if (is_fork(Eval.cap(self))) {
 					let cap := Eval.cap(self)
 					Eval.pure(self, fuel, next, bound, x, {_Eb, fl_b, nx_b, lim_v} =>
-						if (not(Val.is_conc(lim_v))) { "Step bound not concrete" }
-						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { "Step cap exceeded" }
+						if (not(Val.is_conc(lim_v))) { Why.unsure(Why.step_cap("NotConc")) }
+						else if (not(nat_le(Val.conc_val(lim_v), cap.snd))) { Why.unsure(Why.step_cap("Exceeded")) }
 						else { prev(Eval.set_cap(self, pair("Cap", cap.snd.saturating_sub(Val.conc_val(lim_v)))), fl_b, nx_b, g, x, stack, k) })
 				}
 				else { prev(self, fuel, next, g, x, stack, k) }, E0))

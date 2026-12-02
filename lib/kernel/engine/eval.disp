@@ -114,6 +114,7 @@ raw {
 		arg_tys : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { ext_get(Eval.scope(E), "ArgTys", []) }
 		mode : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(Eval.scope(E), "Mode", t) }
 		is_check : Eval -> Bool := {E} => is_leaf(Eval.mode(E))
+		diag :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(Eval.scope(E), "Diag", false) }
 
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { if (is_leaf(c)) { E } else { E.with_ext(pair(c, pair([], []))) } }
@@ -263,10 +264,10 @@ raw {
 						let qb := ask_eq_val(sm, E, rb, ra)
 						if (is_fork(qb) && qb.fst == "Subst") { Eval.check_eq(E, a, qb.snd) }
 						else if (is_fork(qa) && qa.fst == "Wall") {
-							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa.snd }
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qa }
 						}
 						else if (is_fork(qb) && qb.fst == "Wall") {
-							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qb.snd }
+							if (ra != rb && E.eq(E, a, b) == "True") { "True" } else { qb }
 						}
 						else { E.eq(E, a, b) }
 					}
@@ -505,30 +506,27 @@ raw {
 				if (t0 == tag || Eval.deep_resolve(self, t0) == Eval.deep_resolve(self, tag) || Eval.check_eq(self, t0, tag) == "True") { true }
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
-			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Err", "Compares abstract value")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { pair("Fault", "Applies abstract value") }
-			else if (x == u && Val.is_triage(f)) { pair("Fault", "Inspects abstract value") }
+			else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Abstract")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Abstract")) }
+			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Abstract")) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	/// Abstract type parameter layer for `forall_k` / `forall_at`: answers `UnboxQ` and blocks inspecting/comparing `X`
 	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == Val.unbox_ask) { pair("Unbox", real_v) }
-			else if (Val.is_eq_ask(f)) { pair("Wall", pair("Refuse", "Compares abstract type")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { "Applies abstract type" }
-			else if (x == u && Val.is_triage(f)) { "Inspects abstract type" }
+			else if (Val.is_eq_ask(f)) { Why.type_wall(Why.barrier("Compare", "AbsType")) }
+			else if (f == u && not(Val.is_lazy_arg(x))) { Why.type_wall(Why.barrier("Apply", "AbsType")) }
+			else if (x == u && Val.is_triage(f)) { Why.type_wall(Why.barrier("Inspect", "AbsType")) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	/// Opt-in diagnostic payload mode (off on fast `T(v)` checks, enabled by `why_at` and refutation)
+	with_diag : {E : Eval} -> Eval :=> Eval.set_scope(E, "Diag", true)
+	diag_val :: {E : Eval, v : Tree} -> Tree :=> if (Eval.diag(E)) { Val.to_raw(Eval.deep_resolve(E, v)) } else { t }
 
 	/// One type in two spellings: an abstract type's handle in one where the other has its stand-in
 	same_unboxed :: {E : Eval, X : Tree, Y : Tree} -> Bool :=>
 		if (X == Y) { true } else { Eval.unbox_val(E, X) == Eval.unbox_val(E, Y) }
-
-	is_wall_err : Tree -> Bool := {r} =>
-		if (is_fork(r) && r.fst == "Fault") {
-			let msg := r.snd
-			msg == "Inspects abstract value" || msg == "Applies abstract value" || msg == "Inspects callback" || msg == "Breaks quotient abstraction" || msg == "Compares abstract value" || msg == "Compares callback" || msg == "Compares quotient directly" || msg == "Not plain data" || msg == "Compares non-data value" || msg == "Inspects non-data value"
-		}
-		else { r == "Inspects abstract type" || r == "Applies abstract type" || r == "Compares abstract type" }
 
 	/// Runtime identity helper for `as`: `as(T, f) = t(t(as_apply), t(t, pair(T, f)))` is a normal form
 	/// whose runtime application `as(T, f)(x)` reduces cleanly to `f(x)` with zero sentinels.

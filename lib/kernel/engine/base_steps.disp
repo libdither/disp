@@ -20,8 +20,8 @@ raw {
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
 		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", t)))))
 
-	/// Result when the current evaluator context has been pruned (`"Family may not finish"` under `sure`, else `done(fl)`)
-	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { "Family may not finish" } else { done(fl) }
+	/// Result when the current evaluator context has been pruned (`Why.unsure(Why.stuck("Family"))` under `sure`, else `done(fl)`)
+	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { Why.unsure(Why.stuck("Family")) } else { done(fl) }
 
 	/// Dispatch through active mode override (`refute_run` / `concrete_run`) if installed, else direct `run_fn`
 	let exec_of := {run_fn, E, fl, nx, m, k} => {
@@ -40,9 +40,9 @@ raw {
 		if (is_found(fast) && fast.snd == true) { k(E, fuel, next, v) }
 		else {
 			exec_of(run_fn, E, fuel, next, Machine.start(pred_v, v), {E1, fl, nx, ans} =>
-				if (ans != Val.true) { pair("Fault", Val.to_raw(Eval.deep_resolve(E1, v))) }
+				if (ans != Val.true) { Why.fault(Why.rejected(diag_val(E1, v))) }
 				else if (raw_safe(E1, v)) { k(E1, fl, nx, v) }
-				else { pair("Fault", "Not plain data") })
+				else { Why.wall(Why.barrier("Check", "NonData")) })
 		}
 	}
 
@@ -76,9 +76,9 @@ raw {
 
 	let sub_data_chk := {run_fn, p_v, E0, fl0, nx0, v0, k0} =>
 		exec_of(run_fn, E0, fl0, nx0, Machine.start(p_v, v0), {E2, fl2, nx2, ans} =>
-			if (ans != Val.true) { pair("Fault", Val.to_raw(Eval.deep_resolve(E2, v0))) }
+			if (ans != Val.true) { Why.fault(Why.rejected(diag_val(E2, v0))) }
 			else if (raw_safe(E2, v0)) { k0(E2, fl2, nx2, v0) }
-			else { pair("Fault", "Not plain data") })
+			else { Why.wall(Why.barrier("Check", "NonData")) })
 
 	let data_hit := {run_fn, pred_v, u, prev, self, fuel, next, f, x, stack, k} =>
 		if (x == u && f == pred_v) { exec_of(run_fn, self, fuel, next, Eval.ret(Val.true, stack), k) }
@@ -86,10 +86,10 @@ raw {
 
 	let data_split := {sdc, go, pred_v, u, self, fuel, next, cont} => {
 		let cs := Derive.for(pred_v, u)
-		if (not(is_found(cs))) { "Cannot derive cases" }
+		if (not(is_found(cs))) { Why.unsure(Why.stuck("Cases")) }
 		else {
 			let is_rec_data := cs.snd.any({c} => not(c.snd.is_nil))
-			if (is_rec_data && is_zero(Eval.depth(self))) { "Out of depth" }
+			if (is_rec_data && is_zero(Eval.depth(self))) { Why.unsure(Why.out_of("Depth")) }
 			else {
 				let E_d := if (is_rec_data) { Eval.deeper(self) } else { self }
 				each(cs.snd, fuel, {c, fl} => {
@@ -186,9 +186,9 @@ raw {
 		else {
 			let r := as_type_at(run_fn, f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
 			if (is_yes(r)) { run_fn(self, r.snd, next, Eval.deliver_m(self, Val.true, stack), k) }
-			else if (is_wall_err(r)) { r }
+			else if (Why.is_wall(r)) { r }
 			else if (raw_safe(self, rx)) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k) }
-			else { pair("Fault", "Inspects non-data value") }
+			else { Why.wall(Why.barrier("Inspect", "NonData")) }
 		}
 	}
 
@@ -265,17 +265,16 @@ raw {
 			let r := Eval.check_eq(self, Val.sym_val(f), x)
 			if (r == "True") { answer(Val.true) }
 			else if (r == "False") { answer(Val.false) }
-			else if (is_fork(r) && r.fst == "Err") { pair("Fault", r.snd) }
-			else if (is_fork(r) && r.fst == "Refuse") { r.snd }
+			else if (Why.is_wall(r)) { r }
 			else if (raw_safe(self, Val.sym_val(f)) && raw_safe(self, x)) { answer(Val.call(pair("Eq", Val.sym_val(f)), x)) }
-			else { pair("Fault", "Compares non-data value") }
+			else { Why.wall(Why.barrier("Compare", "NonData")) }
 		}
 		else if (Val.is_call(f)) {
 			let cf := Val.sym_val(f).fst
 			if (Val.is_fix_fn(cf) || Val.is_call(cf)) { answer(Val.call(f, x)) }
-			else { "Stuck applying unknown" }
+			else { Why.unsure(Why.stuck("App")) }
 		}
-		else { "Stuck applying unknown" }
+		else { Why.unsure(Why.stuck("App")) }
 	}
 
 	let base_tri_r := {run_fn, self, fuel, next, f, x, stack, k} => {
@@ -292,11 +291,11 @@ raw {
 			else if (Val.is_fork(cf) && Val.left(cf) == Val.conc(drive_stem) && Val.k_shaped(Val.right(cf))) {
 				both(as_type_at(run_fn, cf).snd(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
-			else if (not(Val.is_if_triage(f))) { "Stuck triaging call" }
+			else if (not(Val.is_if_triage(f))) { Why.unsure(Why.stuck("Triage")) }
 			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), with_fact_r(run_fn, cf, cx, Val.false, self)) }
-			else { pair("Fault", "Inspects non-data value") }
+			else { Why.wall(Why.barrier("Inspect", "NonData")) }
 		}
-		else { "Cannot inspect abstract unknown" }
+		else { Why.unsure(Why.stuck("Abstract")) }
 	}
 
 	/// Out-of-line slow-path dispatchers (keeps `Eval.run`'s compiled combinator tree small and fast)
@@ -328,7 +327,7 @@ raw {
 			let m := if (m0.fst == "Deliver") { let (dv, ds) := m0.snd; Eval.settle_m(E, Eval.deliver_m(E, dv, ds)) } else { Eval.settle_m(E, m0) }
 			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
 			else if (is_pruned_app(E.app)) { pruned_res(E, fuel) }
-			else if (is_zero(fuel)) { "Out of fuel" }
+			else if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
 			else if (m.fst == "Lazy") {
 				let (v, stack) := m.snd
 				let (fb, fx) := stack.head.snd
@@ -339,7 +338,7 @@ raw {
 			}
 			else {
 				let cap := Eval.cap(E)
-				if (not(is_leaf(cap)) && is_zero(cap.snd)) { pair("Fault", "slow") }
+				if (not(is_leaf(cap)) && is_zero(cap.snd)) { Why.fault(Why.step_cap("Slow")) }
 				else {
 					let E1 := if (is_leaf(cap)) { E } else { Eval.set_cap(E, pair("Cap", nat_pred(cap.snd))) }
 					let fl1 := nat_pred(fuel)
@@ -354,7 +353,7 @@ raw {
 							let fl := Val.left(f)
 							if (Val.is_leaf(fl)) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Val.right(f), stack), k) }
 							else if (Val.is_stem(fl)) { base_s_r(Eval.run, E1, fl1, next, f, Eval.res_val(E1, x0), stack, k) }
-							else if (Val.is_sym(fl)) { "Cannot apply symbolic fork head" }
+							else if (Val.is_sym(fl)) { Why.unsure(Why.stuck("SymHead")) }
 							else if (f == Val.shape_id) { Eval.run(E1, fl1, next, Eval.deliver_m(E1, Eval.res_val(E1, x0), stack), k) }
 							else {
 								let x := Eval.res_val(E1, x0)

@@ -21,13 +21,13 @@ raw {
 
 	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
 	EmptyT : Type_0 := mk_type_m("Empty", "",
-		{E, _fuel, _next, v, _k} => pair("Fault", Val.to_raw(Eval.deep_resolve(E, v))),
+		{E, _fuel, _next, v, _k} => Why.fault(Why.rejected(diag_val(E, v))),
 		{_u, _backing, E} => prune_ev(E))
 
 	/// Raw tree type: every plain-data value passes (no function, abstract, quotient or `Any` handle inside);
 	/// on triage, splits into `leaf | stem(c) | fork(l, r)`
 	TreeT : Type_0 := mk_type_m("Tree", "Inf",
-		{E, fuel, next, v, k} => if (raw_safe(E, v)) { k(E, fuel, next, v) } else { pair("Fault", "Not plain data") },
+		{E, fuel, next, v, k} => if (raw_safe(E, v)) { k(E, fuel, next, v) } else { Why.wall(Why.barrier("Check", "NonData")) },
 		{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) })
 
 	/// Predicate-defined data type `data_t(pred)`
@@ -35,7 +35,7 @@ raw {
 	let data_chk := {pred_v, E, fuel, next, v, k} => {
 		let rv0 := Eval.deep_resolve(E, v)
 		let rv := if (Eval.has_ext(E)) { Eval.unbox_val(E, rv0) } else { rv0 }
-		if (Val.is_conc(pred_v) && is_succ(type_level(Val.conc_val(pred_v)))) { pair("Fault", "Data over a type above level 0") }
+		if (Val.is_conc(pred_v) && is_succ(type_level(Val.conc_val(pred_v)))) { Why.fault(Why.bad_form("DataLvl")) }
 		else { run_pred_check(true, pred_v, E, fuel, next, v, rv, k) }
 	}
 	let data_asm := define_asm(
@@ -76,7 +76,7 @@ raw {
 		v1 <- Chk.val(domain, v)
 		E1 <- Chk.get_ev
 		if (Eval.check_eq(E1, v1, target) == "True") { Chk.pure(v1) }
-		else { Chk.fail(pair("Fault", pair("Value mismatch", pair(Val.to_raw(Eval.deep_resolve(E1, v1)), Val.to_raw(Eval.deep_resolve(E1, target)))))) }
+		else { Chk.fail(Why.fault(Why.mismatch("The", diag_val(E1, v1), diag_val(E1, target)))) }
 	})
 	let the_asm := define_asm(
 		{payload, u, E} => {
@@ -103,7 +103,7 @@ raw {
 		v1 <- Chk.val(Val.conc(UnitT), v)
 		E1 <- Chk.get_ev
 		if (lhs == rhs || Eval.deep_resolve(E1, lhs) == Eval.deep_resolve(E1, rhs) || Eval.check_eq(E1, lhs, rhs) == "True") { Chk.pure(v1) }
-		else { Chk.fail(pair("Fault", pair("Not equal", pair(Val.to_raw(Eval.deep_resolve(E1, lhs)), Val.to_raw(Eval.deep_resolve(E1, rhs)))))) }
+		else { Chk.fail(Why.fault(Why.mismatch("Eq", diag_val(E1, lhs), diag_val(E1, rhs)))) }
 	})
 	let eq_asm := define_asm(
 		{payload, u, E} => {
@@ -129,13 +129,14 @@ raw {
 	let fiber_level_ok := {fam_v, A_v, B_v} =>
 		if (Val.k_shaped(fam_v)) { Chk.pure(t) }
 		else if (Val.is_conc(B_v) && Val.is_conc(A_v)) {
-			Chk.guard(nat_le(type_level(Val.conc_val(B_v)), type_level(Val.conc_val(A_v))), pair("Fault", "Family fiber above its base's universe level"))
+			if (nat_le(type_level(Val.conc_val(B_v)), type_level(Val.conc_val(A_v)))) { Chk.pure(t) }
+			else { Chk.fail(Why.fault(Why.bad_form("FiberLvl"))) }
 		}
 		else {
 			lb <- level_of_v(B_v)
 			la <- level_of_v(A_v)
 			if (Val.is_conc(lb) && Val.is_conc(la) && nat_le(Val.conc_val(lb), Val.conc_val(la))) { Chk.pure(t) }
-			else { Chk.fail(pair("Fault", "Family fiber above its base's universe level")) }
+			else { Chk.fail(Why.fault(Why.bad_form("FiberLvl"))) }
 		}
 	fiber_level_chk := fiber_level_ok
 
@@ -264,12 +265,12 @@ raw {
 			}
 		}
 		if (mode == "tail") { check_tail(domain, codomain) }
-		else if (mode == "stuck") { {E, fl, nx, k} => stuck_call_ok(domain, codomain, E, fl, nx, {fl1, nx1} => k(E, fl1, nx1, codomain), "Stuck checking call") }
+		else if (mode == "stuck") { {E, fl, nx, k} => stuck_call_ok(domain, codomain, E, fl, nx, {fl1, nx1} => k(E, fl1, nx1, codomain), Why.unsure(Why.stuck("Call"))) }
 		else if (mode == "chk") {
 			{E, fuel, next, f, k} => {
 				let self_v := mk_v(data_v)
 				if (rec_tag == "PartialRec" && Eval.has_tag(E, pair("PartialRec", self_v), f)) { k(E, fuel, next, f) }
-				else if (rec_tag == "Rec" && Eval.has_tag(E, pair("TotalRecArmed", self_v), f)) { "Non-decreasing recursive call" }
+				else if (rec_tag == "Rec" && Eval.has_tag(E, pair("TotalRecArmed", self_v), f)) { Why.unsure(Why.non_dec) }
 				else if (Eval.has_tag(E, pi_tag, f)) { k(E, fuel, next, f) }
 				else if (Val.is_sym(Eval.res_val(E, f)) && Eval.has_tag(E, pair("Pi", Eval.unbox_val(E, data_v)), f)) {
 					// assumed at this same type, written with an abstract type's stand-in where this one has its handle
@@ -301,11 +302,11 @@ raw {
 						else { prev(self, fuel, next, f, x, stack, k) }
 					}
 					else if (Val.is_eq_ask(f)) {
-						if (backing == "None") { pair("Wall", pair("Err", "Compares callback")) }
+						if (backing == "None") { Why.wall(Why.barrier("Compare", "Callback")) }
 						else { pair("Subst", backing.snd) }
 					}
 					else if (f == g && not(Val.is_lazy_arg(x))) {
-						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != PARTIAL_CTX) { pair("Fault", "Partial call in total context") }
+						if (rec_tag == "PartialRec" && backing == "None" && Eval.rec_ctx(self) != PARTIAL_CTX) { Why.fault(Why.partial_in_total) }
 						else {
 							Eval.sub_check(self, next, check_tail(domain, x)(Eval.unchecked(self), fuel, next), {E_arg, fl1, nx1} =>
 								finish_call(E_arg, fl1, nx1, x, stack, k))
@@ -314,7 +315,7 @@ raw {
 					else if (x == g && Val.is_triage(f)) {
 						if (backing == "None") {
 							if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-							else { pair("Fault", "Inspects callback") }
+							else { Why.wall(Why.barrier("Inspect", "Callback")) }
 						}
 						else { Eval.exec(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
 					}

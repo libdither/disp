@@ -11,13 +11,62 @@ raw {
 	open use raw "../../list.disp"
 	open use raw "../../machine.disp"
 
-	// ---------------------------------------------------------------- answers & helpers
+	// ---------------------------------------------------------------- answers, structured `Why` outcomes & helpers
 	YES := "Yes"
 	is_yes : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == YES } else { false }
 	done : {fuel : Nat} -> Tree :=> pair(YES, fuel)
 	found : {x : Tree} -> Tree :=> pair("Found", x)
 	nothing := "Nothing" // lint-allow(const-all-caps)
 	is_found : Tree -> Bool := {o} => o != nothing
+
+	// Structured kernel failure outcomes and orthogonal cause terms (text formatting lives at the edge)
+	impl Why {
+		fault : {cause : Tree} -> Tree :=> pair("Fault", cause)
+		wall : {cause : Tree} -> Tree :=> pair("Wall", pair(true, cause))
+		type_wall : {cause : Tree} -> Tree :=> pair("Wall", pair(false, cause))
+		unsure : {cause : Tree} -> Tree :=> pair("Open", cause)
+
+		is_fault : Tree -> Bool := {r} =>
+			if (is_fork(r)) {
+				let (tag, body) := r
+				if (tag == "Fault") { true } else if (tag == "Wall" && is_fork(body)) { body.fst == true } else { false }
+			} else { false }
+		is_wall : Tree -> Bool := {r} => if (is_fork(r)) { r.fst == "Wall" } else { false }
+		cause : Tree -> Tree := {r} =>
+			if (is_fork(r)) {
+				let (tag, body) := r
+				if (tag == "Wall" && is_fork(body)) { body.snd } else { body }
+			} else { r }
+
+		/// Opacity/capability barrier (`op`: `"Inspect"|"Apply"|"Compare"|"Check"`, `target`: `"Abstract"|"AbsType"|"Callback"|"Quot"|"NonData"`)
+		barrier : {op : Tree, target : Tree} -> Tree :=> pair("Barrier", pair(op, target))
+		/// Search/resource limit (`res`: `"Fuel"|"Depth"`)
+		out_of : {res : Tree} -> Tree :=> pair("OutOf", res)
+		/// Non-decreasing recursive call (triggers LTR -> RTL retry in `check_quantify`)
+		non_dec := "NonDec"
+		/// Stuck evaluation (`where`: `"App"|"Triage"|"Cases"|"Family"|"SymHead"|"Call"|"ListCall"|"Abstract"`)
+		stuck : {where : Tree} -> Tree :=> pair("Stuck", where)
+		/// Base predicate or fork-shape rejection of a value
+		rejected : {val : Tree} -> Tree :=> pair("Rejected", val)
+		/// Relational mismatch (`kind`: `"The"|"Eq"|"Path"|"Quot"`)
+		mismatch : {kind : Tree, got : Tree, exp : Tree} -> Tree :=> pair("Mismatch", pair(kind, pair(got, exp)))
+		not_type : {val : Tree} -> Tree :=> pair("NotType", val)
+		level_high : {got : Tree, max : Tree} -> Tree :=> pair("LevelHigh", pair(got, max))
+		/// Formation rule violation (`what`: `"AdtPos"|"AdtLvl"|"FiberLvl"|"DataLvl"`)
+		bad_form : {what : Tree} -> Tree :=> pair("BadForm", what)
+		unknown_ctor : {tag : Tree} -> Tree :=> pair("UnknownCtor", tag)
+		not_abstract : {tag : Tree} -> Tree :=> pair("NotAbstract", tag)
+		world_forbids : {world : Tree, reason : Tree} -> Tree :=> pair("WorldForbids", pair(world, reason))
+		/// Usage violation (`kind`: `"Exceeded"|"Unused"`, `n`: `t` in symbolic mode or `Nat` in refute mode)
+		usage : {kind : Tree, n : Tree} -> Tree :=> pair("Usage", pair(kind, n))
+		/// Step-cap violation (`what`: `"NotConc"|"Exceeded"|"Slow"`)
+		step_cap : {what : Tree} -> Tree :=> pair("StepCap", what)
+		partial_in_total := "PartialInTotal"
+		effect_err : {tag : Tree, err : Tree} -> Tree :=> pair("Effect", pair(tag, err))
+		effect_post : {state : Tree} -> Tree :=> pair("EffectPost", state)
+		/// Sensitivity error (`what`: `"Violated"|"UntrackedOp"|"UntrackedRes"|"ExceedsGrade"`)
+		sensitivity : {what : Tree, data : Tree} -> Tree :=> pair("Sensitivity", pair(what, data))
+	}
 
 	and_then : {r : Tree, next : Tree -> Tree} -> Tree :=> if (is_yes(r)) { next(r.snd) } else { r }
 	rec each : {xs : List(Tree), fuel : Tree, f : Tree -> Tree -> Tree} -> Tree :=>
