@@ -48,6 +48,10 @@ export interface SessionOpts {
   // intercepting them, so the native fast-path can be validated against the real
   // compiled definition.
   noNativeIntercept?: boolean
+  // Strict kernel verification mode (`--strict-kernel` / `DISP_STRICT_KERNEL=1`):
+  // refuses uncertified runtime Wasm morphisms (`bounded-exhaustive`), permitting only
+  // `"kernel-certified"` morphisms.
+  strictKernel?: boolean
   // TypeScript eager only: cap the apply memo at this many entries. 0 turns it off,
   // which makes `steps` the memo-free dispatch count lib/machine.disp defines.
   applyCacheLimit?: number

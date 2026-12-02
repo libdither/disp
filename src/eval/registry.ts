@@ -8,6 +8,7 @@ import { naiveBackend } from "./naive.js"
 import { spacetimeBackend } from "./spacetime.js"
 import { rustEagerBackend, rustEagerAvailable } from "./rust-eager.js"
 import { rustEagerNativeBackend, rustEagerNativeAvailable } from "./rust-eager-native.js"
+import { wasmEvalBackend, wasmEvalAvailable } from "./wasm-eval.js"
 import { icNetBackend, icNetAvailable } from "./ic-net.js"
 
 // Handles are opaque to the engine, so backends are stored at `unknown` handle
@@ -27,6 +28,10 @@ if (rustEagerAvailable()) backends.set(rustEagerBackend.name, rustEagerBackend a
 // wasm), so the Session runs in host RAM instead of the wasm32 4 GiB ceiling. Registers when
 // evaluators/rust-eager/build-native.sh has produced the .node.
 if (rustEagerNativeAvailable()) backends.set(rustEagerNativeBackend.name, rustEagerNativeBackend as unknown as EvalBackend)
+
+// wasm-eval: rust-eager-native plus native `wasm_exec`, a graded Wasm-0/1 interpreter,
+// Cranelift JIT, `.wasm` emitter, and egg e-graph optimizer. Opt-in only (never default).
+if (wasmEvalAvailable()) backends.set(wasmEvalBackend.name, wasmEvalBackend as unknown as EvalBackend)
 
 // rust-ic-net: the materialized interaction-net backend (M0). Registers when built,
 // but is NEVER the default — it's a batch/differential + optimizer substrate, not the
