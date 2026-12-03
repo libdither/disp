@@ -2,7 +2,7 @@
   // The playground: the real toolchain in a tab. Code on the left with results
   // inline; an inspector on the right that follows the cursor and shows the
   // tree under it, or runs it step by step. A palette (ctrl-K) reaches the rest.
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { EditorState } from '@codemirror/state'
   import type { EditorView } from '@codemirror/view'
   import { disp } from '$lib/disp/client.svelte'
@@ -10,7 +10,7 @@
   import { examples, EXAMPLE_STORAGE_KEY } from '$lib/disp/examples'
   import { encodeShared, decodeShared, isSharedHash } from '$lib/disp/share'
   import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
-  import Inspector, { type InspectorError } from '$lib/playground/Inspector.svelte'
+  import Inspector, { type InspectorError, type InspectorPanel } from '$lib/playground/Inspector.svelte'
   import Sidebar, { type OutlineRow } from '$lib/playground/Sidebar.svelte'
   import Guide from '$lib/playground/Guide.svelte'
   import Palette, { type PaletteItem } from '$lib/playground/Palette.svelte'
@@ -61,7 +61,11 @@
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
   let liveSynDiagItems = $state<InspectorError[]>([])
-  let showErrorsSignal = $state(0)
+  let inspPanel = $state<InspectorPanel>('build')
+  let inspTreeTab = $state<'build' | 'try'>('build')
+  let inspHasParams = $state(false)
+  let autoErrorMode = false
+  let prevErrCount = 0
   let synSyncSeq = 0
   let initialDoc = lessons[0].starter
 
@@ -91,13 +95,37 @@
   }
 
   function focusErrors(line?: number) {
+    autoErrorMode = false
+    inspPanel = 'error'
     if (narrow) pane = 'tree'
     else if (!inspOpen) {
       inspOpen = true
       persistLayout()
     }
-    showErrorsSignal++
     if (line) goto(line)
+  }
+
+  function selectInspSlide(p: InspectorPanel) {
+    autoErrorMode = false
+    if (inspShowing && inspPanel === p) {
+      toggleInsp()
+      return
+    }
+    inspPanel = p
+    if (p === 'build' || p === 'try') inspTreeTab = p
+    if (!inspShowing) {
+      if (narrow) pane = 'tree'
+      else {
+        inspOpen = true
+        persistLayout()
+      }
+    }
+  }
+
+  function onInspectorPanelChange(p: InspectorPanel) {
+    autoErrorMode = false
+    inspPanel = p
+    if (p === 'build' || p === 'try') inspTreeTab = p
   }
 
   async function syncSyntax(doc: string) {
@@ -1272,6 +1300,27 @@
   })
   const memPct = $derived(Math.min(100, (disp.memBytes / (4096 * 1024 * 1024)) * 100))
   const narrow = $derived(shellW < 820)
+  const inspShowing = $derived(narrow ? pane === 'tree' : inspOpen)
+  const inspSlideIdx = $derived(inspPanel === 'error' ? 0 : inspPanel === 'build' ? 1 : 2)
+
+  // Temporarily slide to Errors while errors exist, then slide right back to the user's tree tab once fixed.
+  $effect(() => {
+    const n = inspectorErrors.length
+    untrack(() => {
+      if (n > 0 && prevErrCount === 0) {
+        if (inspPanel !== 'error') {
+          autoErrorMode = true
+          inspPanel = 'error'
+        }
+      } else if (n === 0 && prevErrCount > 0) {
+        if (inspPanel === 'error' && autoErrorMode) {
+          inspPanel = inspTreeTab
+        }
+        autoErrorMode = false
+      }
+      prevErrCount = n
+    })
+  })
 </script>
 
 <svelte:head>
@@ -1383,9 +1432,68 @@
       <button class="ibtn word" onclick={() => void share()} title="Copy a link with this code in it">Share</button>
       <button class="ibtn word kbdish" onclick={() => openPalette('')} title="Everything else">{mod}K</button>
       <button class="ibtn word" onclick={() => (aboutOpen = !aboutOpen)} title="About this playground" aria-label="about this playground">?</button>
-      <button class="ibtn" class:on={narrow ? pane === 'tree' : inspOpen} onclick={toggleInsp} title="Tree view ({mod}J)" aria-label="toggle tree view" aria-pressed={inspOpen}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.4" r="1.7" fill="currentColor" /><circle cx="4" cy="12" r="1.7" fill="currentColor" /><circle cx="12" cy="12" r="1.7" fill="currentColor" /><path d="M8 4 4 12M8 4l4 8" stroke="currentColor" stroke-width="1.3" /></svg>
-      </button>
+      <div
+        class="trislide"
+        class:collapsed={!inspShowing}
+        class:has-err={inspectorErrors.length > 0}
+        style="--idx:{inspSlideIdx}"
+        role="tablist"
+        aria-label="right panel mode"
+      >
+        <span class="trithumb" class:err={inspPanel === 'error' && inspectorErrors.length > 0} aria-hidden="true"></span>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={inspShowing && inspPanel === 'error'}
+          class:err={inspectorErrors.length > 0}
+          aria-selected={inspShowing && inspPanel === 'error'}
+          aria-label="Errors"
+          title={inspShowing && inspPanel === 'error' ? `Errors (${inspectorErrors.length}) — click to hide panel (${mod}J)` : inspectorErrors.length > 0 ? `Errors (${inspectorErrors.length})` : 'Errors (none)'}
+          onclick={() => selectInspSlide('error')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2.2 14 13H2Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+            <path d="M8 6.2v3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            <circle cx="8" cy="11.3" r="0.75" fill="currentColor" />
+          </svg>
+          {#if inspectorErrors.length > 0}<span class="errbadge">{inspectorErrors.length}</span>{/if}
+        </button>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={inspShowing && inspPanel === 'build'}
+          aria-selected={inspShowing && inspPanel === 'build'}
+          aria-label="Build"
+          title={inspShowing && inspPanel === 'build' ? `Tree (build) — click to hide panel (${mod}J)` : "Tree (build): definition's binders and finished tree"}
+          onclick={() => selectInspSlide('build')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7.5" cy="3.3" r="1.55" fill="currentColor" />
+            <circle cx="3.8" cy="11.8" r="1.55" fill="currentColor" />
+            <circle cx="11.2" cy="11.8" r="1.55" fill="currentColor" />
+            <path d="M7.5 4.4 3.8 11.2M7.5 4.4l3.7 6.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <path d="M11.7 3.2h2.8M13.1 1.8v2.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={inspShowing && inspPanel === 'try'}
+          class:dimmed={!inspHasParams && !!subject}
+          aria-selected={inspShowing && inspPanel === 'try'}
+          aria-label="Try it"
+          title={inspShowing && inspPanel === 'try' ? `Tree (try) — click to hide panel (${mod}J)` : inspHasParams ? 'Tree (try): run this function on stand-in inputs' : 'Tree (try): select a function with parameters to run on stand-in inputs'}
+          onclick={() => selectInspSlide('try')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="6.2" cy="3.5" r="1.5" fill="currentColor" />
+            <circle cx="3.2" cy="11.8" r="1.5" fill="currentColor" />
+            <circle cx="9.2" cy="11.8" r="1.5" fill="currentColor" />
+            <path d="M6.2 4.6 3.2 11.2M6.2 4.6l3 6.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <path d="M11.2 4.8 14.6 7l-3.4 2.2Z" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
       <button
         class="ibtn"
         class:on={playgroundChrome.fullscreen}
@@ -1510,7 +1618,9 @@
           notRunWhy={isDependent(currentDoc) ? "This file declares what it's given, so it only runs through a file that opens it, like playground.disp." : undefined}
           fileError={outcome?.error ? { line: outcome.errorLine } : null}
           errors={inspectorErrors}
-          {showErrorsSignal}
+          panel={inspPanel}
+          onPanelChange={onInspectorPanelChange}
+          onHasParams={(v) => (inspHasParams = v)}
           onPinToggle={togglePin}
           onExpr={inspectExpr}
           onGlow={onTreeGlow}
@@ -1589,6 +1699,89 @@
     padding: 0 0.5rem;
     font-size: 0.76rem;
     color: var(--fg-muted);
+  }
+  .trislide {
+    position: relative;
+    flex: none;
+    align-self: center;
+    margin-bottom: 0.2rem;
+    display: grid;
+    grid-template-columns: repeat(3, 1.7rem);
+    height: 1.7rem;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-panel);
+  }
+  .trithumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / 3);
+    border-radius: 5px;
+    background: var(--bg-elev);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    transform: translateX(calc(var(--idx) * 100%));
+    transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    pointer-events: none;
+  }
+  .trislide.collapsed .trithumb {
+    opacity: 0;
+  }
+  .trithumb.err {
+    background: color-mix(in oklab, var(--err) 18%, var(--bg-elev));
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--err) 55%, transparent);
+  }
+  .triseg {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--fg-faint);
+    cursor: pointer;
+    transition: color 0.15s ease, opacity 0.15s ease;
+  }
+  .triseg svg {
+    width: 0.92rem;
+    height: 0.92rem;
+    flex: none;
+  }
+  .triseg:hover {
+    color: var(--fg);
+  }
+  .triseg.on {
+    color: var(--accent);
+  }
+  .triseg.err {
+    color: var(--err);
+  }
+  .triseg.dimmed:not(.on) {
+    opacity: 0.5;
+  }
+  .errbadge {
+    position: absolute;
+    top: -4px;
+    right: -3px;
+    min-width: 0.85rem;
+    height: 0.85rem;
+    padding: 0 0.2rem;
+    border-radius: 999px;
+    background: var(--err);
+    color: var(--bg);
+    font-family: var(--font-mono);
+    font-size: 0.58rem;
+    font-weight: 700;
+    line-height: 0.85rem;
+    text-align: center;
+    pointer-events: none;
   }
   .kbdish {
     font-family: var(--font-mono);

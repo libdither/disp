@@ -40,6 +40,7 @@
     symbols: string[]
     verdict: string | null
   }
+  export type InspectorPanel = 'error' | 'build' | 'try'
   export interface InspectorError {
     id: string
     kind: 'syntax' | 'type' | 'runtime'
@@ -105,13 +106,15 @@
     fileError?: { line?: number } | null
     /// structured diagnostics (syntax, typecheck, elaboration/runtime) shown on the Errors slide
     errors?: InspectorError[]
-    /// bumped when the host asks to focus the Errors slide (e.g., clicking status bar error badge)
-    showErrorsSignal?: number
+    /// controlled right-pane slide from the playground toolbar
+    panel?: InspectorPanel
+    onPanelChange?: (p: InspectorPanel) => void
+    onHasParams?: (has: boolean) => void
     /// a function's parameter names, to label the arguments of its calls
     paramsOf?: (name: string) => string[] | undefined
     tour?: (a: ViewerApi) => void
   }
-  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], showErrorsSignal = 0, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
+  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], panel, onPanelChange, onHasParams, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
 
   // svelte-ignore non_reactive_update
   let store = new Store()
@@ -205,46 +208,28 @@
   /// parameter names the current trace runs on; empty for an ordinary run
   let symbols = $state.raw<string[]>([])
   /// active right-pane slide: Errors, Tree (build), or Tree (try)
-  let panel = $state<'error' | 'build' | 'try'>('build')
+  let localPanel = $state<InspectorPanel>('build')
+  const activePanel = $derived(panel ?? localPanel)
   /// a function's own computation, or that function run on stand-ins, one symbol per parameter
   let tab = $state<'build' | 'try'>('build')
-  let prevErrCount = 0
-  let autoErrorMode = false
 
-  // Temporarily slide to Errors while errors exist, then slide right back to the user's tree tab once fixed.
   $effect(() => {
-    const n = errors.length
+    const p = activePanel
     untrack(() => {
-      if (n > 0 && prevErrCount === 0) {
-        if (panel !== 'error') {
-          autoErrorMode = true
-          panel = 'error'
-        }
-      } else if (n === 0 && prevErrCount > 0) {
-        if (panel === 'error' && autoErrorMode) {
-          panel = tab
-        }
-        autoErrorMode = false
+      if ((p === 'build' || p === 'try') && tab !== p) {
+        tab = p
+        restart()
       }
-      prevErrCount = n
     })
   })
-
-  $effect(() => {
-    if (showErrorsSignal > 0) {
-      untrack(() => {
-        autoErrorMode = false
-        panel = 'error'
-      })
-    }
-  })
-
-  const slideIdx = $derived(panel === 'error' ? 0 : panel === 'build' ? 1 : 2)
   /// what each part of the finished function does to which input, worked out by a run of Try it alongside it
   let roles = $state.raw<Roles | null>(null)
   let roleRun: RoleRun | null = null
   let roleFocus = $state<string | null>(null)
   let hasParams = $state(false)
+  $effect(() => {
+    onHasParams?.(hasParams)
+  })
   /// what's on the canvas instead of a frame: both sides of a failing test, or the real value
   let peek = $state.raw<{ roots: Id[]; note: string } | null>(null)
   let diffRoots = $state.raw<Id[]>([])
@@ -1143,10 +1128,9 @@
     sk = !sk
     draw(260)
   }
-  function setPanel(p: 'error' | 'build' | 'try') {
-    autoErrorMode = false
-    if (panel === p) return
-    panel = p
+  function setPanel(p: InspectorPanel) {
+    if (onPanelChange) onPanelChange(p)
+    else localPanel = p
     if (p === 'build' || p === 'try') {
       if (tab !== p) {
         tab = p
@@ -1239,66 +1223,10 @@
 />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<section class="insp" tabindex="0" onkeydown={onKey} onkeyup={letGo} aria-label="tree view" bind:this={rootEl}>
+<section class="insp" tabindex="0" onkeydown={onKey} onkeyup={letGo} aria-label={activePanel === 'error' ? 'errors' : 'tree view'} bind:this={rootEl}>
+  {#if activePanel !== 'error'}
   <header class="head">
-    {#if !tour}
-      <div class="trislide" class:has-err={errors.length > 0} style="--idx:{slideIdx}" role="tablist" aria-label="inspector mode">
-        <span class="trithumb" class:err={panel === 'error' && errors.length > 0} aria-hidden="true"></span>
-        <button
-          role="tab"
-          class="triseg"
-          class:on={panel === 'error'}
-          class:err={errors.length > 0}
-          aria-selected={panel === 'error'}
-          aria-label="Errors"
-          title={errors.length > 0 ? `Errors (${errors.length})` : 'Errors (none)'}
-          onclick={() => setPanel('error')}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 2.2 14 13H2Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
-            <path d="M8 6.2v3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-            <circle cx="8" cy="11.3" r="0.75" fill="currentColor" />
-          </svg>
-          {#if errors.length > 0}<span class="errbadge">{errors.length}</span>{/if}
-        </button>
-        <button
-          role="tab"
-          class="triseg"
-          class:on={panel === 'build'}
-          aria-selected={panel === 'build'}
-          aria-label="Build"
-          title="Tree (build): definition's binders and finished tree"
-          onclick={() => setPanel('build')}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7.5" cy="3.3" r="1.55" fill="currentColor" />
-            <circle cx="3.8" cy="11.8" r="1.55" fill="currentColor" />
-            <circle cx="11.2" cy="11.8" r="1.55" fill="currentColor" />
-            <path d="M7.5 4.4 3.8 11.2M7.5 4.4l3.7 6.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            <path d="M11.7 3.2h2.8M13.1 1.8v2.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
-          </svg>
-        </button>
-        <button
-          role="tab"
-          class="triseg"
-          class:on={panel === 'try'}
-          class:dimmed={!hasParams && !!subject}
-          aria-selected={panel === 'try'}
-          aria-label="Try it"
-          title={hasParams ? 'Tree (try): run this function on stand-in inputs' : 'Tree (try): select a function with parameters to run on stand-in inputs'}
-          onclick={() => setPanel('try')}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="6.2" cy="3.5" r="1.5" fill="currentColor" />
-            <circle cx="3.2" cy="11.8" r="1.5" fill="currentColor" />
-            <circle cx="9.2" cy="11.8" r="1.5" fill="currentColor" />
-            <path d="M6.2 4.6 3.2 11.2M6.2 4.6l3 6.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            <path d="M11.2 4.8 14.6 7l-3.4 2.2Z" fill="currentColor" />
-          </svg>
-        </button>
-      </div>
-    {/if}
-    {#if subject && panel !== 'error'}
+    {#if subject}
       {#if subject.line && onGoto}
         <button class="subj-title" onclick={() => onGoto?.(subject!.line!)} title="Jump to line {subject.line}">
           <span class="kind">{subject.kind}</span>{subject.title.replace(/^test\s+/, '')}
@@ -1312,10 +1240,7 @@
       class="exprform"
       onsubmit={(e) => {
         e.preventDefault()
-        if (exprDraft.trim()) {
-          if (panel === 'error') setPanel(tab)
-          onExpr(exprDraft.trim())
-        }
+        if (exprDraft.trim()) onExpr(exprDraft.trim())
       }}
     >
       <input
@@ -1327,7 +1252,6 @@
         data-tour="expr"
       />
     </form>
-    {#if panel !== 'error'}
     <div class="tools">
       {#if onPinToggle}<button class="ic" class:on={pinned} onclick={onPinToggle} title={pinned ? 'Pinned. Click to follow the cursor again' : 'Pin: stop following the cursor'} aria-label="pin this tree" aria-pressed={pinned}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 1.8 14.2 6.2 12.9 6.6 10.3 9.2 10 12.4 8.8 13.6 6 10.8 2.6 14.2 1.8 13.4 5.2 10 2.4 7.2 3.6 6 6.8 5.7 9.4 3.1Z" fill="currentColor" /></svg>
@@ -1353,10 +1277,10 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4h4M3.4 7A5 5 0 1 1 3 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
       </button>
     </div>
-    {/if}
   </header>
+  {/if}
 
-  {#if panel === 'error'}
+  {#if activePanel === 'error'}
     <div class="errpanel" role="region" aria-label="Errors">
       {#if errors.length === 0}
         <div class="err-empty">
@@ -1750,77 +1674,6 @@
     letter-spacing: 0.07em;
     color: var(--fg-faint);
     margin-right: 0.3em;
-  }
-  .trislide {
-    position: relative;
-    flex: none;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-panel);
-  }
-  .trithumb {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc((100% - 4px) / 3);
-    border-radius: 6px;
-    background: var(--bg-elev);
-    box-shadow: 0 0 0 1px var(--border-strong);
-    transform: translateX(calc(var(--idx) * 100%));
-    transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), background 0.15s ease, box-shadow 0.15s ease;
-    pointer-events: none;
-  }
-  .trithumb.err {
-    background: color-mix(in oklab, var(--err) 16%, var(--bg-elev));
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--err) 55%, transparent);
-  }
-  .triseg {
-    position: relative;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.2rem;
-    min-width: 2rem;
-    height: 1.45rem;
-    padding: 0 0.38rem;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--fg-faint);
-    cursor: pointer;
-    transition: color 0.15s ease;
-  }
-  .triseg svg {
-    width: 0.92rem;
-    height: 0.92rem;
-    flex: none;
-  }
-  .triseg:hover {
-    color: var(--fg);
-  }
-  .triseg.on {
-    color: var(--accent);
-  }
-  .triseg.err {
-    color: var(--err);
-  }
-  .triseg.dimmed:not(.on) {
-    opacity: 0.55;
-  }
-  .errbadge {
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    font-weight: 700;
-    line-height: 1;
-    padding: 0.08rem 0.28rem;
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--err) 22%, transparent);
-    color: var(--err);
   }
   .errpanel {
     flex: 1;
