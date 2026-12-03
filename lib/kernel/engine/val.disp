@@ -175,13 +175,6 @@ raw {
 	unpack_v5 : Tree -> Tree := {p} => pair((Val.left : Tree -> Tree)(p), (unpack_v4 : Tree -> Tree)((Val.right : Tree -> Tree)(p)))
 
 
-	head_tok_of : Tree -> Tree := {v} =>
-		if (Val.is_sym(v)) {
-			if (Val.sym_kind(v) == "U") { "U" }
-			else if (Val.sym_kind(v) == "C") { pair("C", Val.sym_val(v)) }
-			else { "T" }
-		} else { "N" }
-
 	mk_fresh : {label : Tree} -> Tree :=>
 		if (is_fork(label) && label.fst == "Call") { let (cf, cx) := label.snd; Val.call(cf, cx) }
 		else { Val.unk(label) }

@@ -30,9 +30,6 @@ raw {
 	let s1_base_v := Val.conc(CubTerm.S1Base)
 	let ask_glue_b := Val.sym("AskGlueB", t)
 
-	let mk_prim_v := {rt_fn, chk_fn, payload_v} =>
-		Val.fork(Val.conc(t(prim_apply)), Val.fork(Val.leaf, Val.fork(Val.conc(pair(rt_fn, chk_fn)), payload_v)))
-
 	// ================================================================ 1. Interval & dimension helpers
 	I0 : Bool := false
 	I1 : Bool := true
@@ -467,10 +464,8 @@ raw {
 			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (Val.is_tag_ask(f) && Val.sym_val(f) == pair("Glue", payload)) { true }
 				else if (f == ask_glue_b) { pair("GlueB", B_v) }
-				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Glue")) }
-				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Glue")) }
-				else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Glue")) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E)
+				else { prev(self, fuel, next, f, x, stack, k) },
+				with_barrier("Glue", true, true, Why.wall, u, E))
 		},
 		{_payload, _u, _c_v, E} => prune_ev(E))
 	let glue_fns := mk_former_ext(
@@ -533,14 +528,7 @@ raw {
 		else { Why.fault(Why.rejected(diag_val(E, rv))) }
 	}
 	let s1_asm := {u, backing, E} =>
-		if (backing == "None") {
-			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (Val.is_tag_ask(f) && Val.sym_val(f) == "S1") { true }
-				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "S1")) }
-				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "S1")) }
-				else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "S1")) }
-				else { prev(self, fuel, next, f, x, stack, k) }, E)
-		}
+		if (backing == "None") { with_tag(u, "S1", with_barrier("S1", true, true, Why.wall, u, E)) }
 		else {
 			let rc := Eval.deep_resolve(E, backing.snd)
 			if (rc == s1_base_v) { with_subst(u, rc, E) } else { prune_ev(E) }

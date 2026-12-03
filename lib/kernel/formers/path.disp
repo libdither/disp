@@ -15,7 +15,6 @@ open use "../engine.disp"
 open use "core.disp"
 open use "data.disp"
 open use "universes.disp"
-open use "extensions.disp"
 
 raw {
 	open use raw "../../prelude.disp"
@@ -25,15 +24,10 @@ raw {
 	open use raw "core.disp"
 	open use raw "data.disp"
 	open use raw "universes.disp"
-	open use raw "extensions.disp"
 
 	let eff_bind := Chk.bind
 
-	/// Idempotent unboxing of a type expression (`Eval.unbox_val` leaves `"Abs"` types intact)
-	let unbox_ty := {E, T_v} => {
-		let T_u0 := Eval.unbox_val(E, T_v)
-		if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
-	}
+	let unbox_ty := unbox_ty_v
 
 	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse);
 	/// false for universes and any former with `Facets.higher` (plus higher `Path`/`Sigma`/`Pi`)

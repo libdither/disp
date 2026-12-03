@@ -213,5 +213,4 @@ raw {
 
 	/// Recognize `Universe(lvl)` / `UnivOp(lvl, arity)` via plain-data former tags (short-circuits on level-0 types)
 	is_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "Univ"
-	is_univ_fam_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "UnivOp"
 }
