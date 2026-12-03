@@ -36,11 +36,12 @@ raw {
 	}
 
 	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse);
-	/// false for universes and any former declaring the `"Higher"` facet (plus higher `Path`/`Sigma`/`Pi`)
+	/// false for universes and any former with `Facets.higher` (plus higher `Path`/`Sigma`/`Pi`)
 	rec is_set_type_v :: {E : Eval, T_v : Val} -> Bool :=> {
 		let T_u := unbox_ty(E, T_v)
+		let fc := type_facets_v(T_u)
 		if (not(is_type_v(T_u))) { true }
-		else if (has_facet_v(T_u, "Higher")) { false }
+		else if (not(is_leaf(fc)) && fc.higher) { false }
 		else {
 			let tag := type_former_v(T_u)
 			if (tag == "Univ" || tag == "SubUniv" || tag == "UnivOp") { false }
@@ -59,34 +60,28 @@ raw {
 		}
 	}
 
-	/// Build a line-based `"Path"` facet (`chk` + `asm`) over any sealed dimension tag & endpoints `(tag, e0, e1)`
-	mk_line_path_facet :: {tag : Any, e0 : Val, e1 : Val} -> Any :=> {req} => {
-		let (mode, body) := req
-		if (mode == "chk") {
-			let (T_u, a_v, b_v, v) := body
-			{
-				E <- Chk.get_ev
-				let end_eq := {x0, y0} => {
-					let rx := unbox_ty(E, x0)
-					let ry := unbox_ty(E, y0)
-					rx == ry || Eval.check_eq(E, rx, ry) == "True"
-				}
-				v0 <- Chk.eval(v, e0)
-				_  <- Chk.guard(end_eq(v0, a_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v0), diag_val(E, a_v))))
-				v1 <- Chk.eval(v, e1)
-				_  <- Chk.guard(end_eq(v1, b_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v1), diag_val(E, b_v))))
-				nx <- Chk.bump_next
-				let id := mk_fresh(pair("dim", nx))
-				_  <- Chk.put_ev(with_sealed(tag, id, E))
-				vi <- Chk.eval(v, id)
-				_  <- Chk.val(T_u, vi)
-				E_end <- Chk.get_ev
-				_  <- Chk.put_ev(Eval.carry_ext(E, E_end))
-				Chk.pure(v)
+	/// Build a line-based `PathFacet` (`chk` + `asm`) over any sealed dimension tag & endpoints `(tag, e0, e1)`
+	mk_line_path_facet :: {tag : Any, e0 : Val, e1 : Val} -> Any :=> {
+		let line_chk := {T_u, a_v, b_v, v} => {
+			E <- Chk.get_ev
+			let end_eq := {x0, y0} => {
+				let rx := unbox_ty(E, x0)
+				let ry := unbox_ty(E, y0)
+				rx == ry || Eval.check_eq(E, rx, ry) == "True"
 			}
+			v0 <- Chk.eval(v, e0)
+			_  <- Chk.guard(end_eq(v0, a_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v0), diag_val(E, a_v))))
+			v1 <- Chk.eval(v, e1)
+			_  <- Chk.guard(end_eq(v1, b_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E, v1), diag_val(E, b_v))))
+			nx <- Chk.bump_next
+			let id := mk_fresh(pair("dim", nx))
+			_  <- Chk.with_ev(with_sealed(tag, id, E), {
+				vi <- Chk.eval(v, id)
+				Chk.val(T_u, vi)
+			})
+			Chk.pure(v)
 		}
-		else {
-			let (T_u, a_v, b_v, u, E0) := body
+		let line_asm := {T_u, a_v, b_v, u, E0} =>
 			on_call(u, {self, fuel, next, x, stack, k, _prev} => {
 				let rx := Eval.deep_resolve(self, x)
 				if (rx == e0) { Eval.exec(self, fuel, next, Eval.ret(a_v, stack), k) }
@@ -98,18 +93,18 @@ raw {
 				}
 				else { Why.fault(Why.rejected(diag_val(self, rx))) }
 			}, E0)
-		}
+		PathFacet.new(line_chk, line_asm)
 	}
 
-	/// Resolve `T_u`'s `"Path"` facet (inheriting recursively across higher `Path(Path(...))` towers, excluding `Univ`)
+	/// Resolve `T_u`'s `PathFacet` (inheriting recursively across higher `Path(Path(...))` towers, excluding `Univ`)
 	let rec find_path_facet := {E, T_u} => {
-		let pf := type_facet_v(T_u, "Path")
-		if (is_found(pf)) { pf }
+		let fc := type_facets_v(T_u)
+		if (not(is_leaf(fc)) && not(is_leaf(fc.path))) { fc.path }
 		else if (is_former_v(T_u, "Path")) {
 			let T0 := unbox_ty(E, Val.left(type_data_v(T_u)))
-			if (is_former_v(T0, "Univ")) { nothing } else { find_path_facet(E, T0) }
+			if (is_former_v(T0, "Univ")) { t } else { find_path_facet(E, T0) }
 		}
-		else { nothing }
+		else { t }
 	}
 
 	/// Normal form of `x_v` in `Quotient(A, norm_v)`, named exactly as `with_quot_sym` names it
@@ -375,7 +370,7 @@ raw {
 						}
 					let pf := find_path_facet(E, T_u)
 					if (is_hyp) { Chk.pure(v) }
-					else if (is_found(pf)) { pf.snd(pair("chk", pair(T_u, pair(a_v, pair(b_v, v))))) }
+					else if (not(is_leaf(pf))) { pf.chk(T_u, a_v, b_v, v) }
 					else if (tag == "Univ") {
 						let ra_u := unbox_ty(E, a_v)
 						let rb_u := unbox_ty(E, b_v)
@@ -384,7 +379,7 @@ raw {
 								Chk.val(Val.conc(equiv_type_val(Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
 							}
 							else { check_equiv_v(ra_u, rb_u, v) }
-						let chk_line := mk_line_path_facet("Dim", Val.false, Val.true)(pair("chk", pair(T_u, pair(ra_u, pair(rb_u, v)))))
+						let chk_line := mk_line_path_facet("Dim", Val.false, Val.true).chk(T_u, ra_u, rb_u, v)
 						{E_c, fl_c, nx_c, k_c} => {
 							let r_eqv := chk_eqv(E_c, fl_c, nx_c, k_c)
 							if (is_yes(r_eqv)) { r_eqv }
@@ -421,12 +416,12 @@ raw {
 							check_pair_witness(v, {w1, w2} => {
 								_ <- Chk.val(path_t_v(A_v, a1, b1), w1)
 								let A_u := unbox_ty(E, A_v)
-								let tr := type_facet_v(A_u, "Transport")
+								let fc := type_facets_v(A_u)
 								if (Val.k_shaped(fam_v)) {
 									Chk.val(path_t_v(Val.right(fam_v), a2, b2), w2)
 								}
-								else if (is_found(tr)) {
-									a2_tr <- tr.snd(pair(fam_v, pair(w1, a2)))
+								else if (not(is_leaf(fc)) && not(is_leaf(fc.transport))) {
+									a2_tr <- fc.transport(fam_v, w1, a2)
 									B_end <- Chk.eval(fam_v, b1)
 									Chk.val(path_t_v(B_end, a2_tr, b2), w2)
 								}
@@ -519,7 +514,7 @@ raw {
 					let forks := Val.is_fork(ra) && Val.is_fork(rb)
 					let tuple_ty := tag == "Sigma" || tag == "Record"
 					let pf := find_path_facet(E0, T_u)
-					if (is_found(pf)) { pf.snd(pair("asm", pair(T_u, pair(a_v, pair(b_v, pair(u, E0)))))) }
+					if (not(is_leaf(pf))) { pf.asm(T_u, a_v, b_v, u, E0) }
 					else if (tag == "Refine" || tag == "The") {
 						asm_fn(Val.fork(Val.left(d_v), Val.fork(a_v, b_v)))(u, "None", E0)
 					}
