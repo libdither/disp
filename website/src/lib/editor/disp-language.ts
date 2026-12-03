@@ -319,6 +319,36 @@ export const dispEditorTheme = EditorView.theme(
     '.disp-out-fail.away, .disp-out-error.away': {
       opacity: '1',
       fontSize: '0.86em'
+    },
+    // Continuous cross-syntax analyzer decorations (carved `#syntax` modes)
+    '.cm-content .syn-hl-directive, .cm-content .syn-hl-directive *': {
+      color: 'var(--accent)',
+      fontWeight: '600'
+    },
+    '.cm-content .syn-hl-comment, .cm-content .syn-hl-comment *': {
+      color: 'var(--hl-comment)',
+      fontStyle: 'italic'
+    },
+    '.cm-content .syn-hl-kw, .cm-content .syn-hl-kw *': { color: 'var(--hl-kw)' },
+    '.cm-content .syn-hl-punct, .cm-content .syn-hl-punct *': { color: 'var(--hl-punct)' },
+    '.cm-content .syn-hl-num, .cm-content .syn-hl-num *': { color: 'var(--hl-number)' },
+    '.cm-content .syn-hl-str, .cm-content .syn-hl-str *': { color: 'var(--hl-string)' },
+    '.cm-content .syn-hl-var, .cm-content .syn-hl-var *': { color: 'var(--hl-var)' },
+    '.cm-content .syn-hl-op, .cm-content .syn-hl-op *': { color: 'var(--hl-op)' },
+    '.cm-content .syn-diag-underline': {
+      textDecoration: 'underline wavy var(--err)',
+      textDecorationThickness: '1.3px',
+      textUnderlineOffset: '3px'
+    },
+    '.syn-diag-tip': {
+      padding: '4px 9px',
+      fontSize: '12px',
+      fontFamily: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
+      color: 'var(--fg)',
+      background: 'var(--bg-elev)',
+      border: '1px solid var(--err)',
+      borderRadius: '6px',
+      boxShadow: '0 4px 14px rgba(0,0,0,0.16)'
     }
   },
   { dark: false }
