@@ -194,9 +194,9 @@ raw {
 			let max_u := Val.conc_val(max_v)
 			Eval.put(
 			with_tag(g, pair("UsagePi", d_v),
-			on_call(g, {self, fuel, next, x, stack, k, prev} => {
+			ObsEval.guard_call(g, {self, x, fuel, next, go} => {
 				let um := Eval.get(self, pair("UseMax", x), "None")
-				if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
+				if (um == "None") { go(self, fuel, next) }
 				else {
 					let (u_max, f_msg) := um
 					let next_max := Eval.get(self, pair("Use", x), 0).add(max_u)
@@ -204,7 +204,7 @@ raw {
 					if (not(nat_le(next_max, u_max))) { f_msg }
 					else {
 						let s1 := Eval.put(Eval.put(Eval.put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
-						prev(s1, fuel, next, g, x, stack, k)
+						go(s1, fuel, next)
 					}
 				}
 			}, E0)),
@@ -236,35 +236,7 @@ raw {
 	}
 	let eff_cap_asm := {cap_data, h, backing, E} => {
 		let (tag_v, domain, codomain, init_v, step_v) := unpack_v5(cap_data)
-		let st_key := pair("Eff", pair(tag_v, h))
-		let E0 :=
-			if (backing == "None") { Eval.put(with_abstract(tag_v, h, E), st_key, init_v) }
-			else {
-				Eval.put(
-				Eval.on_val(h, {prev} => {self, fuel, next, f, x, stack, k} =>
-					if (Val.is_eq_ask(f)) { pair("Subst", backing.snd) }
-					else if (x == h && Val.is_triage(f)) { Eval.exec(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
-					else { prev(self, fuel, next, f, x, stack, k) }, E), st_key, init_v)
-			}
-		on_call(h, {self, fuel, next, x, stack, k, _prev} =>
-			check_of_v(domain)(Eval.unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
-				let E_arg := Eval.carry_ext(self, E_a)
-				let st := Eval.get(E_arg, st_key, init_v)
-				Eval.pure(E_arg, fl1, nx1, step_v, st, {E_s1, fl2, nx2, sf1} =>
-					Eval.pure(E_s1, fl2, nx2, sf1, x, {E_s, fl3, nx3, sres} => {
-						if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Ok")) {
-							let E_next := Eval.put(E_s, st_key, Val.right(sres))
-							if (backing == "None") {
-								let r := mk_fresh(pair("eff", pair(h, nx3)))
-								let E_r := assume_of_v(codomain)(r, "None", E_next)
-								Eval.exec(E_r, fl3, succ(nx3), Eval.ret(r, stack), k)
-							}
-							else { call_backed(E_next, fl3, nx3, backing.snd, x, codomain, "eret", stack, k) }
-						}
-						else if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Err")) { Why.fault(Why.effect_err(diag_val(E_s, tag_v), diag_val(E_s, Val.right(sres)))) }
-						else { Why.unsure(Why.effect_err(diag_val(E_s, tag_v), "BadStep")) }
-					}))
-			}), E0)
+		ObsEval.expose_cap(h, tag_v, domain, codomain, init_v, step_v, backing, E)
 	}
 	let eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "", [], t, t)
 	let eff_fns := PiFormer{

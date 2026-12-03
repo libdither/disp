@@ -110,4 +110,64 @@ raw {
 				}
 				else { prev(self, fuel, next, f, x, stack, k) }
 		}, E)
+
+	// ---------------------------------------------------------------- Soundness-preserving plug-in combinators (`ObsEval`)
+	/// Restricted observation/sealing/exposure surface for Ring-2 plug-ins (`extensions.disp`, `resources.disp`):
+	/// - `seal`: installs a monotonic `with_barrier` on handle `u`
+	/// - `expose_op`: permits calling a verified `op : elim_ty` on sealed `u`, returning fresh `r : ret_ty`
+	/// - `expose_cap`: seals a stateful capability `h : dom_v -> cod_v` with private state stepping and argument checking
+	/// - `guard_call`: fail-only pre-call monitor on `g` that unconditionally delegates to `prev` on success
+	impl ObsEval {
+		seal : {tag : Any, block_app : Bool, block_eq : Bool, u : Val, E : Eval} -> Eval :=>
+			with_barrier(tag, block_app, block_eq, Why.wall, u, E)
+
+		expose_op :: {op : Val, u : Val, elim_ty : Val, ret_ty : Val, ret_tag : Any, E : Eval} -> Eval :=>
+			on_app(op, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (x == u && f == op) {
+					let deliver_r := {fl1} => {
+						let r := mk_fresh(pair(ret_tag, pair(op, u)))
+						let E1 := assume_of_v(ret_ty)(r, "None", self)
+						Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
+					}
+					if (is_leaf(elim_ty)) { deliver_r(fuel) }
+					else { and_then(check_of_v(elim_ty)(Eval.unchecked(self), fuel, next, op, {_E0, fl0, _nx0, _ok} => done(fl0)), deliver_r) }
+				}
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+		expose_cap :: {h : Val, tag_v : Val, dom_v : Val, cod_v : Val, init_v : Val, step_v : Val, backing : Any, E : Eval} -> Eval :=> {
+			let st_key := pair("Eff", pair(tag_v, h))
+			let E0 :=
+				if (backing == "None") { Eval.put(with_abstract(tag_v, h, E), st_key, init_v) }
+				else {
+					Eval.put(
+					Eval.on_val(h, {prev} => {self, fuel, next, f, x, stack, k} =>
+						if (Val.is_eq_ask(f)) { pair("Subst", backing.snd) }
+						else if (x == h && Val.is_triage(f)) { Eval.exec(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
+						else { prev(self, fuel, next, f, x, stack, k) }, E), st_key, init_v)
+				}
+			on_call(h, {self, fuel, next, x, stack, k, _prev} =>
+				check_of_v(dom_v)(Eval.unchecked(self), fuel, next, x, {E_a, fl1, nx1, _ok} => {
+					let E_arg := Eval.carry_ext(self, E_a)
+					let st := Eval.get(E_arg, st_key, init_v)
+					Eval.pure(E_arg, fl1, nx1, step_v, st, {E_s1, fl2, nx2, sf1} =>
+						Eval.pure(E_s1, fl2, nx2, sf1, x, {E_s, fl3, nx3, sres} => {
+							if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Ok")) {
+								let E_next := Eval.put(E_s, st_key, Val.right(sres))
+								if (backing == "None") {
+									let r := mk_fresh(pair("eff", pair(h, nx3)))
+									let E_r := assume_of_v(cod_v)(r, "None", E_next)
+									Eval.exec(E_r, fl3, succ(nx3), Eval.ret(r, stack), k)
+								}
+								else { call_backed(E_next, fl3, nx3, backing.snd, x, cod_v, "eret", stack, k) }
+							}
+							else if (Val.is_fork(sres) && Val.left(sres) == Val.conc("Err")) { Why.fault(Why.effect_err(diag_val(E_s, tag_v), diag_val(E_s, Val.right(sres)))) }
+							else { Why.unsure(Why.effect_err(diag_val(E_s, tag_v), "BadStep")) }
+						}))
+				}), E0)
+		}
+
+		guard_call :: {g : Val, step_fn : Any, E : Eval} -> Eval :=>
+			on_call(g, {self, fuel, next, x, stack, k, prev} =>
+				step_fn(self, x, fuel, next, {s1, fl1, nx1} => prev(s1, fl1, nx1, g, x, stack, k)), E)
+	}
 }
