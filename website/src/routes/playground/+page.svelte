@@ -27,6 +27,12 @@
     type BufferIndex,
     type PlaygroundLink
   } from '$lib/playground/editor-ext'
+  import {
+    SYNTAX_PRESETS,
+    detectSyntaxPresetId,
+    setActiveSynGrammar,
+    synAnalyzerField
+  } from '$lib/editor/syn-analyzer'
 
   const SCRATCH_PATH = '/lib/tests/playground.disp'
   const LS_DOC = 'disp-playground-doc'
@@ -49,7 +55,55 @@
   let completedLessons = $state<Set<string>>(new Set())
   let breakMode = $state(false)
   let checkTypes = $state(false)
+  let activeSyntaxId = $state('disp')
+  let liveSynDiags = $state(0)
+  let liveSynMs = $state(0)
+  let synSyncSeq = 0
   let initialDoc = lessons[0].starter
+
+  function readLiveSynStatus() {
+    const v = editorApi?.view()
+    const st = v?.state.field(synAnalyzerField, false)
+    liveSynDiags = st?.active ? st.diags.length : 0
+    liveSynMs = st?.active ? st.elapsedMs : 0
+  }
+
+  async function syncSyntax(doc: string) {
+    const detected = detectSyntaxPresetId(doc) ?? 'disp'
+    activeSyntaxId = detected
+    const v = editorApi?.view()
+    if (!v) return
+    const cur = v.state.field(synAnalyzerField, false)?.active
+    if (detected === 'disp') {
+      if (cur) v.dispatch({ effects: setActiveSynGrammar.of(null) })
+      readLiveSynStatus()
+      return
+    }
+    if (cur?.name === detected) {
+      readLiveSynStatus()
+      return
+    }
+    const seq = ++synSyncSeq
+    const grammar = await disp.synGrammar(detected)
+    if (seq !== synSyncSeq) return
+    const viewNow = editorApi?.view()
+    if (!viewNow || (detectSyntaxPresetId(viewNow.state.doc.toString()) ?? 'disp') !== detected) return
+    viewNow.dispatch({ effects: setActiveSynGrammar.of(grammar ? { name: detected, grammar } : null) })
+    readLiveSynStatus()
+  }
+
+  async function selectSyntax(id: string) {
+    const preset = SYNTAX_PRESETS.find((p) => p.id === id)
+    if (!preset) return
+    if (activeTabId !== 'scratch') activate('scratch')
+    const nextDoc = preset.id === 'disp' ? activeLesson.starter : preset.starter
+    currentDoc = nextDoc
+    tabs[0].doc = nextDoc
+    editorApi?.setDoc(nextDoc)
+    persist()
+    await syncSyntax(nextDoc)
+    if (canAutoRun(nextDoc)) void execute(nextDoc, 'checking')
+  }
 
   // ---- tabs -----------------------------------------------------------------
   // The scratch buffer plus opened library files. Each tab runs at its own path
@@ -77,6 +131,7 @@
     outcome = null
     subject = null
     persistTabs()
+    void syncSyntax(next.doc)
     void refreshScope()
     if (live && canAutoRun(next.doc)) void execute(next.doc, 'checking')
   }
@@ -438,6 +493,7 @@
     currentDoc = doc
     const v = editorApi?.view()
     if (v) editLine = v.state.doc.lineAt(v.state.selection.main.head).number
+    void syncSyntax(doc)
     const tab = activeTab()
     if (doc !== tab.doc) {
       tab.doc = doc
@@ -459,6 +515,8 @@
     }, 90)
     if (!live) return
     clearTimeout(editTimer)
+    // Skip firing the worker while the instant cross-syntax analyzer sees syntax errors
+    if (liveSynDiags > 0) return
     // re-check as soon as typing pauses, later when runs are slow
     editTimer = setTimeout(
       () => {
@@ -904,6 +962,12 @@
       { id: 'cursor', title: 'Run to cursor', hint: 'Shift+Enter', run: runToCursor },
       { id: 'live', title: live ? 'Turn off live checking' : 'Turn on live checking', run: () => setLive(!live) },
       { id: 'types', title: checkTypes ? 'Turn off module typechecking' : 'Turn on module typechecking', detail: 'verify `:` annotations via the kernel', run: () => setCheckTypes(!checkTypes) },
+      ...SYNTAX_PRESETS.map((p) => ({
+        id: `syn-${p.id}`,
+        title: `Syntax: ${p.label}`,
+        detail: p.frontendPath ? `live Syn analyzer + ${p.frontendPath}` : 'native Disp syntax',
+        run: () => void selectSyntax(p.id)
+      })),
       { id: 'share', title: 'Copy a share link', detail: 'the code travels in the URL', run: () => void share() },
       { id: 'side', title: sideOpen ? 'Hide the sidebar' : 'Show the sidebar', hint: `${mod}B`, run: () => toggleSide() },
       { id: 'insp', title: inspOpen ? 'Hide the tree view' : 'Show the tree view', hint: `${mod}J`, run: () => toggleInsp() },
@@ -1122,7 +1186,8 @@
         }
       } catch {}
       const doc = editorApi?.getDoc() ?? currentDoc
-      if (live && canAutoRun(doc) && !busy) void execute(doc, 'checking')
+      await syncSyntax(doc)
+      if (live && canAutoRun(doc) && !busy && liveSynDiags === 0) void execute(doc, 'checking')
     })()
     return () => {
       clearTimeout(editTimer)
@@ -1338,7 +1403,26 @@
       {/if}
       {#if outcome.steps > 0}<span class="sep">·</span><span class="dim" title="Evaluator steps this run">{fmtSteps(outcome.steps)} {outcome.steps === 1 ? 'step' : 'steps'}</span>{/if}
     {/if}
+    {#if activeSyntaxId !== 'disp'}
+      <span class="sep">·</span>
+      {#if liveSynDiags > 0}
+        <span class="bad" title="Instant cross-syntax analyzer diagnostics ({liveSynMs.toFixed(1)}ms)">{liveSynDiags} syntax {liveSynDiags === 1 ? 'error' : 'errors'}</span>
+      {:else}
+        <span class="good" title="Instant cross-syntax Syn analyzer ({liveSynMs.toFixed(1)}ms)">Syn ok ({liveSynMs < 1 ? '<1ms' : `${liveSynMs.toFixed(1)}ms`})</span>
+      {/if}
+    {/if}
     <span class="grow"></span>
+    <select
+      class="stsyn"
+      aria-label="Syntax frontend"
+      title="Switch playground syntax (carved from Disp's Syn algebra)"
+      value={activeSyntaxId}
+      onchange={(e) => void selectSyntax((e.currentTarget as HTMLSelectElement).value)}
+    >
+      {#each SYNTAX_PRESETS as p}
+        <option value={p.id}>Syntax: {p.label}</option>
+      {/each}
+    </select>
     {#if !disp.kernelLoaded && !busy && disp.status === 'ready'}
       <button class="stlink" onclick={() => void preloadKernel()}>Load kernel</button>
     {/if}
@@ -1729,6 +1813,27 @@
     margin: 0 0 0.4rem;
     font-family: var(--font-display);
     font-size: 1.15rem;
+    color: var(--fg);
+  }
+  .stsyn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.72rem;
+    padding: 0 0.35rem;
+    height: 1.35rem;
+    cursor: pointer;
+  }
+  .stsyn:hover,
+  .stsyn:focus-visible {
+    color: var(--fg);
+    border-color: var(--border-strong);
+    outline: none;
+  }
+  .stsyn option {
+    background: var(--bg-elev);
     color: var(--fg);
   }
   .about p {

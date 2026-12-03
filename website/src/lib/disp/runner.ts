@@ -10,6 +10,7 @@ import { exprToCir } from '../../../../src/elab/expr.ts'
 import { eliminateLams, cirToTree, type Cir } from '../../../../src/elab/cir.ts'
 import type { Session } from '../../../../src/eval/types.ts'
 import type { Tree } from '../../../../src/eval/eager.ts'
+import { decodeSynGrammar, type SynGrammar } from '../../../../src/syntax/syn_mirror.ts'
 import { RustEagerBrowserSession } from './rust-eager-browser.ts'
 import { restoreSnapshot, vfsHash, type RestoreStats } from './snapshot.ts'
 import { vfs } from './shims/fs.ts'
@@ -387,7 +388,10 @@ export class DispRunner {
     // run the real kernel checker, mapping failing entry names back to lines.
     if (!outcome.error && verifyTypes) {
       const codeOnly = source.replace(/\/\/.*$/gm, '')
-      const hasTypedImport = /\buse\s+(?!raw\b)/.test(codeOnly)
+      const hasTypedImport =
+        /\buse\s+(?!raw\b)/.test(codeOnly) ||
+        /\b(?:import|open|require)\s+(?!raw\b)"/.test(codeOnly) ||
+        /\(\s*open\s+\(\s*use\s+"/.test(codeOnly)
       const isParametric = /^\s*(?:open\s+)?given\b/m.test(codeOnly)
       if (hasTypedImport && !isParametric) {
         const effPath = path ?? PLAYGROUND_PATH
@@ -952,6 +956,33 @@ export class DispRunner {
     }
     const out = go(root, false)
     return out.length > 1800 ? out.slice(0, 1800) + '…' : out
+  }
+
+  // Cache of decoded carved `Syn` grammars from `/lib/syntax/module_syn.disp`
+  #synGrammars = new Map<string, SynGrammar>()
+
+  /// Decode `<name>_mod_syn` from `/lib/syntax/module_syn.disp` into plain JSON
+  /// so the main thread runs <1ms cross-syntax analysis with zero per-language TS code.
+  synGrammar(name: string): SynGrammar | null {
+    const cached = this.#synGrammars.get(name)
+    if (cached) return cached
+    if (!/^[a-z0-9_]+$/.test(name)) return null
+    const session = this.#session as unknown as Session<Tree>
+    const exportName = `${name}_mod_syn`
+    try {
+      const decls = parseProgram(
+        `open use raw "/lib/syntax/module_syn.disp"\n__syn := ${exportName}\n`,
+        '/lib/tests/__syn_grammar_loader.disp',
+        { session }
+      )
+      const def = decls.find((d) => d.kind === 'Def' && d.name === '__syn')
+      if (!def || def.kind !== 'Def') return null
+      const decoded = decodeSynGrammar(session, def.tree)
+      this.#synGrammars.set(name, decoded)
+      return decoded
+    } catch {
+      return null
+    }
   }
 
   // Call-style pretty printer (t(x, t(y)) …), name-aware, capped.

@@ -374,34 +374,34 @@ raw {
 
 	disp_mod_syn := carve(module_core_grammar, append(
 		[root_std, bin_infix, app_paren, lam_disp, let_brace_walrus, if_disp,
-		 ty_arrow_std, ty_pi_disp, test_kw_eq("test", "="), given_kw(":"), guard_disp,
-		 let_item_kw("let", ":", ":="), def_item_disp],
+		ty_arrow_std, ty_pi_disp, test_kw_eq("test", "="), given_kw(":"), guard_disp,
+		let_item_kw("let", ":", ":="), def_item_disp],
 		append(open_disp, rec_brace_walrus)))
 
 	haskell_mod_syn := carve(mod_ml_base, append(
 		[app_juxt, lam_haskell, test_kw_eq("test", "="), given_kw("::"),
-		 guard_kw("::", "="), let_item_kw("local", "::", "="), def_item_kw("def", "::", "=")],
+		guard_kw("::", "="), let_item_kw("local", "::", "="), def_item_kw("def", "::", "=")],
 		open_kw("import")))
 
 	ml_mod_syn := carve(mod_ml_base, append(
 		[app_pipe, lam_ml, test_kw_eq("test", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
 		open_kw("open")))
 
 	rust_mod_syn := carve(mod_c_base, append(
 		[lam_rust, let_brace_eq, if_rust, test_kw_semi("assert", "="), given_kw_semi(":"),
-		 guard_kw_semi(":", "="), let_item_semi("local", ":", "="), def_item_semi("fn", ":", "=")],
+		guard_kw_semi(":", "="), let_item_semi("local", ":", "="), def_item_semi("fn", ":", "=")],
 		append(open_kw_semi("use"), rec_brace_colon)))
 
 	js_mod_syn := carve(module_core_grammar, append(
 		[root_std, bin_infix, app_paren, lam_js, let_const_brace, if_ternary,
-		 ty_arrow_js, ty_pi_js, test_kw_semi("expect", "="), given_kw_semi(":"),
-		 guard_kw_semi(":", "="), let_item_semi("let", ":", "="), def_item_semi("export", ":", "=")],
+		ty_arrow_js, ty_pi_js, test_kw_semi("expect", "="), given_kw_semi(":"),
+		guard_kw_semi(":", "="), let_item_semi("let", ":", "="), def_item_semi("export", ":", "=")],
 		append(open_kw_semi("import"), rec_brace_colon)))
 
 	python_mod_syn := carve(mod_c_base, append(
 		[lam_python, let_paren_walrus, if_python, test_kw_eq("assert", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
 		append(open_kw("import"), rec_brace_colon)))
 
 	scheme_mod_syn  := carve(mod_sexp_base, [lam_scheme,  let_scheme])
@@ -409,28 +409,28 @@ raw {
 
 	elixir_mod_syn := carve(mod_c_base, append(
 		[lam_elixir, let_paren_eq, if_elixir, test_kw_eq("test", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
 		append(open_kw("import"), rec_brace_colon)))
 
 	ruby_mod_syn := carve(mod_c_base, append(
 		[lam_ruby, let_paren_eq, if_ruby, test_kw_eq("test", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+		guard_kw(":", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
 		append(open_kw("require"), rec_brace_colon)))
 
 	lua_mod_syn := carve(mod_c_base, append(
 		[lam_lua, let_local_do, if_ruby, test_kw_eq("test", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("def", ":", "=")],
+		guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("def", ":", "=")],
 		append(open_kw("require"), rec_brace_eq)))
 
 	swift_mod_syn := carve(mod_c_base, append(
 		[lam_swift, let_brace_eq, if_rust, test_kw_eq("test", "="), given_kw(":"),
-		 guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("func", ":", "=")],
+		guard_kw(":", "="), let_item_kw("priv", ":", "="), def_item_kw("func", ":", "=")],
 		append(open_kw("import"), rec_brace_colon)))
 
 	polish_mod_syn := carve(module_core_grammar, append(
 		[root_std, mod_bin_polish, app_polish, lam_polish, let_polish, if_polish,
-		 ty_arrow_polish, ty_pi_polish, test_polish, given_polish, guard_polish,
-		 let_item_polish, def_item_polish],
+		ty_arrow_polish, ty_pi_polish, test_polish, given_polish, guard_polish,
+		let_item_polish, def_item_polish],
 		append(open_kw("open"), rec_polish)))
 
 	// ---- 5. Shared Lowering: Unified ModAST -> Stage 2 `core_ir.disp`
