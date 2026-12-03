@@ -4853,6 +4853,7 @@ inductive WorldTag : Type where
   | pure   : WorldTag
   | linear : WorldTag
   | fin    : WorldTag
+  | set    : WorldTag
   deriving DecidableEq, Repr
 
 inductive UTy : Nat → Type where
@@ -4860,6 +4861,7 @@ inductive UTy : Nat → Type where
   | uEmpty     : UTy 0
   | uFin       : List Tree → UTy 0
   | uTree      : UTy 0
+  | uHigher    : UTy 0
   | uPi        : {i : Nat} → UTy i → UTy i → UTy i
   | uPartialPi : {i : Nat} → UTy i → UTy i → UTy i
   | uEffectPi  : {i : Nat} → UTy i → UTy i → UTy i
@@ -4873,6 +4875,7 @@ def ElUTy : {i : Nat} → UTy i → Tree → Prop
   | _, UTy.uEmpty          => fun _ => False
   | _, UTy.uFin ms         => fun t => t ∈ ms
   | _, UTy.uTree           => fun _ => True
+  | _, UTy.uHigher         => fun _ => True
   | _, UTy.uPi A B         => fun f => ∀ x, ElUTy A x → ∃ y, EvalsTo f x y ∧ ElUTy B y
   | _, UTy.uPartialPi A B  => fun f => ∀ x y, ElUTy A x → EvalsTo f x y → ElUTy B y
   | _, UTy.uEffectPi A B   => fun f => ∀ x, ElUTy A x → ∃ y, EvalsTo f x y ∧ ElUTy B y
@@ -4886,6 +4889,7 @@ def IsTotalUTy : {i : Nat} → UTy i → Prop
   | _, UTy.uEmpty           => True
   | _, UTy.uFin _           => True
   | _, UTy.uTree            => True
+  | _, UTy.uHigher          => True
   | _, UTy.uPi A B          => IsTotalUTy A ∧ IsTotalUTy B
   | _, UTy.uPartialPi _ _   => False
   | _, UTy.uEffectPi A B    => IsTotalUTy A ∧ IsTotalUTy B
@@ -4899,6 +4903,7 @@ def IsPureUTy : {i : Nat} → UTy i → Prop
   | _, UTy.uEmpty           => True
   | _, UTy.uFin _           => True
   | _, UTy.uTree            => True
+  | _, UTy.uHigher          => True
   | _, UTy.uPi A B          => IsPureUTy A ∧ IsPureUTy B
   | _, UTy.uPartialPi A B   => IsPureUTy A ∧ IsPureUTy B
   | _, UTy.uEffectPi _ _    => False
@@ -4912,6 +4917,7 @@ def IsLinearUTy : {i : Nat} → UTy i → Prop
   | _, UTy.uEmpty             => True
   | _, UTy.uFin _             => True
   | _, UTy.uTree              => True
+  | _, UTy.uHigher            => True
   | _, UTy.uPi _ _            => False
   | _, UTy.uPartialPi _ _     => False
   | _, UTy.uEffectPi _ _      => False
@@ -4919,6 +4925,22 @@ def IsLinearUTy : {i : Nat} → UTy i → Prop
   | _, UTy.uSigma A B         => IsLinearUTy A ∧ IsLinearUTy B
   | _, UTy.uLift _ U          => IsLinearUTy U
   | _, UTy.uUniv _            => True
+
+/-- 0-truncated set predicate (`SetType` / `is_set_type_v`): forbids `"Higher"` types (`S1`, `Glue`, universes);
+    `Pi`-like codomain closure holds regardless of domain truncation (`dep_checks_dom = false`). -/
+def IsSetUTy : {i : Nat} → UTy i → Prop
+  | _, UTy.uAny              => True
+  | _, UTy.uEmpty            => True
+  | _, UTy.uFin _            => True
+  | _, UTy.uTree             => True
+  | _, UTy.uHigher           => False
+  | _, UTy.uPi _ B           => IsSetUTy B
+  | _, UTy.uPartialPi _ B    => IsSetUTy B
+  | _, UTy.uEffectPi _ B     => IsSetUTy B
+  | _, UTy.uUsagePi _ _ _ B  => IsSetUTy B
+  | _, UTy.uSigma A B        => IsSetUTy A ∧ IsSetUTy B
+  | _, UTy.uLift _ U         => IsSetUTy U
+  | _, UTy.uUniv _           => False
 
 def worldCheck : WorldTag → {i : Nat} → UTy i → Bool
   | WorldTag.total,  _, UTy.uPartialPi _ _     => false
@@ -4947,11 +4969,20 @@ def worldCheck : WorldTag → {i : Nat} → UTy i → Bool
   | WorldTag.fin,    _, UTy.uSigma A B         => worldCheck WorldTag.fin A && worldCheck WorldTag.fin B
   | WorldTag.fin,    _, UTy.uLift _ U          => worldCheck WorldTag.fin U
   | WorldTag.fin,    _, _                      => false
+  | WorldTag.set,    _, UTy.uHigher            => false
+  | WorldTag.set,    _, UTy.uUniv _            => false
+  | WorldTag.set,    _, UTy.uPi _ B            => worldCheck WorldTag.set B
+  | WorldTag.set,    _, UTy.uPartialPi _ B     => worldCheck WorldTag.set B
+  | WorldTag.set,    _, UTy.uEffectPi _ B      => worldCheck WorldTag.set B
+  | WorldTag.set,    _, UTy.uUsagePi _ _ _ B   => worldCheck WorldTag.set B
+  | WorldTag.set,    _, UTy.uSigma A B         => worldCheck WorldTag.set A && worldCheck WorldTag.set B
+  | WorldTag.set,    _, UTy.uLift _ U          => worldCheck WorldTag.set U
+  | WorldTag.set,    _, _                      => true
 
 theorem worldCheck_total_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.total U = true → IsTotalUTy U := by
   intro i U h
   induction U with
-  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uAny | uEmpty | uFin _ | uTree | uHigher | uUniv _ => trivial
   | uPartialPi _ _ => simp [worldCheck] at h
   | uPi _ _ ihA ihB | uEffectPi _ _ ihA ihB | uUsagePi _ _ _ _ ihA ihB | uSigma _ _ ihA ihB =>
     simp only [worldCheck, Bool.and_eq_true] at h
@@ -4961,7 +4992,7 @@ theorem worldCheck_total_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.
 theorem worldCheck_pure_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.pure U = true → IsPureUTy U := by
   intro i U h
   induction U with
-  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uAny | uEmpty | uFin _ | uTree | uHigher | uUniv _ => trivial
   | uEffectPi _ _ => simp [worldCheck] at h
   | uPi _ _ ihA ihB | uPartialPi _ _ ihA ihB | uUsagePi _ _ _ _ ihA ihB | uSigma _ _ ihA ihB =>
     simp only [worldCheck, Bool.and_eq_true] at h
@@ -4971,7 +5002,7 @@ theorem worldCheck_pure_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.p
 theorem worldCheck_linear_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.linear U = true → IsLinearUTy U := by
   intro i U h
   induction U with
-  | uAny | uEmpty | uFin _ | uTree | uUniv _ => trivial
+  | uAny | uEmpty | uFin _ | uTree | uHigher | uUniv _ => trivial
   | uPi _ _ | uPartialPi _ _ | uEffectPi _ _ => simp [worldCheck] at h
   | uUsagePi mn mx _ _ ihA ihB =>
     simp only [worldCheck, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -4980,6 +5011,23 @@ theorem worldCheck_linear_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag
     simp only [worldCheck, Bool.and_eq_true] at h
     exact ⟨ihA h.1, ihB h.2⟩
   | uLift _ _ ih => exact ih h
+
+theorem worldCheck_set_sound : ∀ {i : Nat} (U : UTy i), worldCheck WorldTag.set U = true → IsSetUTy U := by
+  intro i U h
+  induction U with
+  | uAny | uEmpty | uFin _ | uTree => trivial
+  | uHigher | uUniv _ => simp [worldCheck] at h
+  | uPi _ _ _ ihB | uPartialPi _ _ _ ihB | uEffectPi _ _ _ ihB | uUsagePi _ _ _ _ _ ihB => exact ihB h
+  | uSigma _ _ ihA ihB =>
+    simp only [worldCheck, Bool.and_eq_true] at h
+    exact ⟨ihA h.1, ihB h.2⟩
+  | uLift _ _ ih => exact ih h
+
+theorem set_pi_from_higher_ok :
+    worldCheck WorldTag.set (UTy.uPi UTy.uHigher (UTy.uFin [tTrue, tFalse])) = true ∧
+    worldCheck WorldTag.set UTy.uHigher = false ∧
+    worldCheck WorldTag.set (UTy.uSigma (UTy.uFin [tTrue]) UTy.uHigher) = false :=
+  ⟨rfl, rfl, rfl⟩
 
 def listProduct (xs ys : List Tree) : List Tree :=
   xs.flatMap fun a => ys.map fun b => Tree.fork a b
@@ -5010,7 +5058,7 @@ theorem worldCheck_fin_sound :
     constructor
     · intro ⟨a, b, hp, ha, hb⟩; exact ⟨a, b, hp, (hA a).mp ha, (hB b).mp hb⟩
     · intro ⟨a, b, hp, ha, hb⟩; exact ⟨a, b, hp, (hA a).mpr ha, (hB b).mpr hb⟩
-  | uAny | uTree | uPi _ _ | uPartialPi _ _ | uEffectPi _ _ | uUsagePi _ _ _ _ | uUniv _ =>
+  | uAny | uTree | uHigher | uPi _ _ | uPartialPi _ _ | uEffectPi _ _ | uUsagePi _ _ _ _ | uUniv _ =>
     simp [worldCheck] at h
 
 -- ================================================================
@@ -5153,6 +5201,125 @@ theorem quot_respectful (fuel : Nat) (norm f outTree : Tree)
     subst heq; exact hrc
   exact ⟨outTree, hrun x1 hn1, hrun x2 hn2⟩
 
+-- ================================================================
+-- 15. Parametric Ring-2 `ObsEval` Combinator Soundness (`lib/kernel/plugin_api.disp`)
+-- ================================================================
+
+/-- Ring-2 `ObsEval.seal`: monotonic opacity barrier on handle `u`. -/
+def obsSeal (u : Nat) : EvalMap := withAbstract u
+
+/-- Ring-2 `ObsEval.expose_op`: exposes a verified `op : A → B` on sealed handle `u : A`. -/
+def obsExposeOp (op : Tree) (A B : Tree → Prop) (u : Nat) : EvalMap :=
+  fun E => withAs op A B (withQuotSym op u E)
+
+theorem obsSeal_valid (u : Nat) : ValidMap (obsSeal u) :=
+  valid_with_abstract u
+
+theorem obsExposeOp_valid (op : Tree) (A B : Tree → Prop) (u : Nat) :
+    ValidMap (obsExposeOp op A B u) := by
+  unfold obsExposeOp
+  exact valid_map_comp (valid_with_quot_sym op u) (valid_with_as op A B)
+
+/-- Parametric `ObsEval.expose_op` soundness: for ANY domain `A`, codomain `B`, and verified
+    `op : A → B` (`∀ x, A x → ∃ y, EvalsTo op x y ∧ B y`), any function `f` accepted under
+    `obsExposeOp op A B 0` (given fact `op(u) = rv` for `rv : B`) terminates with `outTree` on every
+    `x : A`, and respects equivalence under `op` (`EvalsTo op x1 rv ∧ EvalsTo op x2 rv → EvalsTo f x1 y ∧ EvalsTo f x2 y`). -/
+theorem obsExposeOp_sound (fuel : Nat) (op f outTree : Tree) (A B : Tree → Prop)
+    (hop : ∀ x, A x → ∃ r, EvalsTo op x r ∧ B r)
+    (hchk : ∀ r, B r →
+      runEv (withFact (Val.conc op) (Val.sym 0) (Val.conc r) (obsExposeOp op A B 0 E_base)) fuel 1
+        (VMachine.run (Val.conc f) (Val.sym 0) [])
+        (fun _ _ _ res => if res == Val.conc outTree then Res.yes else Res.fail) = Res.yes) :
+    (∀ x, A x → EvalsTo f x outTree) ∧
+    (∀ x1 x2 r, A x1 → A x2 → B r → EvalsTo op x1 r → EvalsTo op x2 r →
+      ∃ y, EvalsTo f x1 y ∧ EvalsTo f x2 y) := by
+  have hrun : ∀ x r, A x → B r → EvalsTo op x r → EvalsTo f x outTree := by
+    intro x r _ hBr hopx
+    let ρ : Nat → Tree := fun _ => x
+    let E := withFact (Val.conc op) (Val.sym 0) (Val.conc r) (obsExposeOp op A B 0 E_base)
+    have hsat : EnvSat ρ E :=
+      envSat_cons ⟨op, x, r, Grounds.conc op, Grounds.sym 0, Grounds.conc r, hopx⟩
+        (envSat_cons hop (envSat_cons trivial (envSat_base ρ)))
+    have hElt : evalLt 1 E := by
+      intro l hl
+      simp only [E, withFact, obsExposeOp, withAs, withQuotSym, E_base, List.mem_cons, List.not_mem_nil, or_false] at hl
+      rcases hl with rfl | rfl | rfl
+      · exact ⟨trivial, Nat.zero_lt_one, trivial⟩
+      · trivial
+      · exact Nat.zero_lt_one
+    have hmlt : machineLt 1 (VMachine.run (Val.conc f) (Val.sym 0) []) :=
+      ⟨trivial, Nat.zero_lt_one, fun _ h => by simp at h⟩
+    have hgm : GroundsMachine ρ (VMachine.run (Val.conc f) (Val.sym 0) []) (mStart f x) :=
+      GroundsMachine.run (Grounds.conc f) (Grounds.sym 0) GroundsStack.nil
+    have hk : ContSound (fun y => y = outTree) 1 ρ
+        (fun _ _ _ res => if res == Val.conc outTree then Res.yes else Res.fail) := by
+      intro E' fl' next' v_s ρ' v_c _ _ hg hyes
+      dsimp only at hyes
+      split at hyes
+      · rename_i heq
+        have hvs : v_s = Val.conc outTree := beq_iff_eq.mp heq; subst hvs
+        cases hg; rfl
+      · simp at hyes
+    obtain ⟨vc, hrc, heq⟩ := sound_eval_all fuel E fuel 1 _ _ _ _ ρ (Nat.le_refl _) hElt hmlt hsat hgm hk (hchk r hBr)
+    subst heq; exact hrc
+  refine ⟨?_, ?_⟩
+  · intro x hAx
+    obtain ⟨r, hopx, hBr⟩ := hop x hAx
+    exact hrun x r hAx hBr hopx
+  · intro x1 x2 r hA1 hA2 hBr h1 h2
+    exact ⟨outTree, hrun x1 r hA1 hBr h1, hrun x2 r hA2 hBr h2⟩
+
+/-- Parametric fail-only Ring-2 call guard (`ObsEval.guard_call` / `ObsEval.meter_val`):
+    given ANY untrusted boolean gate `allow`, rejecting whenever `allow = false` and otherwise
+    delegating to `runEv` can only narrow acceptance — it preserves `SoundEval` unconditionally. -/
+def runObsGuarded (allow : Eval → VMachine → Bool) (E : Eval) (fuel next : Nat) (m : VMachine)
+    (k : Eval → Nat → Nat → Val → Res) : Res :=
+  if allow E m then runEv E fuel next m k else Res.fail
+
+theorem obsGuardCall_sound (allow : Eval → VMachine → Bool) (E : Eval) (fuel next : Nat)
+    (m : VMachine) (k : Eval → Nat → Nat → Val → Res)
+    (h : runObsGuarded allow E fuel next m k = Res.yes) :
+    runEv E fuel next m k = Res.yes := by
+  unfold runObsGuarded at h
+  cases ha : allow E m with
+  | false => rw [ha] at h; simp at h
+  | true => rw [ha] at h; exact h
+
+theorem obsGuardCall_preserves_soundness (allow : Eval → VMachine → Bool)
+    (E : Eval) (fl next : Nat) (m_s : VMachine) (m_c : Machine)
+    (P : Tree → Prop) (k : Eval → Nat → Nat → Val → Res) (ρ : Nat → Tree)
+    (hElt : evalLt next E) (hmlt : machineLt next m_s)
+    (hsat : EnvSat ρ E) (hgm : GroundsMachine ρ m_s m_c)
+    (hk : ContSound P next ρ k)
+    (hchk : runObsGuarded allow E fl next m_s k = Res.yes) :
+    ∃ v, Reaches m_c v ∧ P v :=
+  sound_eval_all fl E fl next m_s m_c P k ρ (Nat.le_refl _) hElt hmlt hsat hgm hk
+    (obsGuardCall_sound allow E fl next m_s k hchk)
+
+/-- Any finite pipeline of Ring-2 `ObsEval` steps (`seal`, `expose_op`) composes to a `ValidMap`. -/
+inductive ObsStep : Type where
+  | seal     (u : Nat)
+  | exposeOp (op : Tree) (A B : Tree → Prop) (u : Nat)
+
+def applyObsStep : ObsStep → EvalMap
+  | ObsStep.seal u             => obsSeal u
+  | ObsStep.exposeOp op A B u  => obsExposeOp op A B u
+
+def applyObsPipeline : List ObsStep → EvalMap
+  | []        => id
+  | s :: rest => fun E => applyObsPipeline rest (applyObsStep s E)
+
+theorem obsPipeline_valid (steps : List ObsStep) : ValidMap (applyObsPipeline steps) := by
+  induction steps with
+  | nil => exact valid_map_id
+  | cons s rest ih =>
+    unfold applyObsPipeline
+    exact valid_map_comp
+      (match s with
+        | ObsStep.seal u => obsSeal_valid u
+        | ObsStep.exposeOp op A B u => obsExposeOp_valid op A B u)
+      ih
+
 end DispSound
 
 -- Verify zero custom axioms / zero sorry!
@@ -5186,6 +5353,13 @@ end DispSound
 #print axioms DispSound.worldCheck_pure_sound
 #print axioms DispSound.worldCheck_linear_sound
 #print axioms DispSound.worldCheck_fin_sound
+#print axioms DispSound.worldCheck_set_sound
+#print axioms DispSound.set_pi_from_higher_ok
 #print axioms DispSound.forall_free_theorem_id
 #print axioms DispSound.abstract_parametric_preserves_rel
 #print axioms DispSound.quot_respectful
+#print axioms DispSound.obsSeal_valid
+#print axioms DispSound.obsExposeOp_valid
+#print axioms DispSound.obsExposeOp_sound
+#print axioms DispSound.obsGuardCall_preserves_soundness
+#print axioms DispSound.obsPipeline_valid
