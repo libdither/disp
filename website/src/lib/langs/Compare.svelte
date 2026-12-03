@@ -7,6 +7,7 @@
   import { replaceState } from '$app/navigation'
   import Radar, { type RadarSeries } from './Radar.svelte'
   import ClauseDots, { parseClauses, splitClause } from './ClauseDots.svelte'
+  import AxisIcon from './AxisIcon.svelte'
   import History from './History.svelte'
   import { AXIS_IDS, LEVEL_WORD, type Axis, type AxisId, type Lang, type LangsData, type Score } from './types'
 
@@ -24,6 +25,22 @@
   let sortDesc = $state(true)
   let onlyAhead = $state(false)
   let query = $state('')
+  let historyIdx = $state(-1)
+
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  function shortHistDate(iso: string): string {
+    const [y, m, d] = iso.split('-').map(Number)
+    return y === 2026 && m >= 11 ? `${MONTHS[m - 1]} ${d}` : `${MONTHS[m - 1]} '${String(y).slice(2)}`
+  }
+  const activeHistoryIdx = $derived(
+    historyIdx >= 0 && historyIdx < data.history.length ? historyIdx : data.history.length - 1
+  )
+  const isHistorical = $derived(data.history.length > 0 && activeHistoryIdx < data.history.length - 1)
+  const activeHistory = $derived(data.history[activeHistoryIdx])
+  const dispRadarScores = $derived(isHistorical && activeHistory ? activeHistory.scores : data.dispToday)
+  const dispRadarName = $derived(
+    isHistorical && activeHistory ? `disp · ${shortHistDate(activeHistory.date)}` : 'disp today'
+  )
 
   const scored = $derived(data.langs.filter((l) => l.scored))
   const unscored = $derived(data.langs.filter((l) => !l.scored))
@@ -114,9 +131,9 @@
     },
     {
       key: 'disp-today',
-      name: 'disp today',
+      name: dispRadarName,
       color: 'var(--cmp-0)',
-      values: AXIS_IDS.map((id) => value(data.dispToday[id])),
+      values: AXIS_IDS.map((id) => value(dispRadarScores[id])),
       ahead: AXIS_IDS.map(() => false)
     },
     ...picks.flatMap((p) => {
@@ -185,7 +202,7 @@
       return
     }
     const id = AXIS_IDS[hit.axis]
-    const s = hit.series.key === 'disp' ? data.disp[id] : hit.series.key === 'disp-today' ? data.dispToday[id] : langOf(hit.series.key)?.scores[id]
+    const s = hit.series.key === 'disp' ? data.disp[id] : hit.series.key === 'disp-today' ? dispRadarScores[id] : langOf(hit.series.key)?.scores[id]
     if (s) showTip(ev, hit.series.name, id, s)
   }
 
@@ -221,7 +238,7 @@
               {#each data.axes as ax (ax.id)}
                 <th class="axh">
                   <button class="sortbtn" class:on={sortAxis === ax.id} onclick={() => sortBy(ax.id)} onmouseenter={(e) => showAxisTip(e, ax)} onmouseleave={hideTip}>
-                    {ax.id}
+                    <span class="axh-id"><AxisIcon id={ax.id} size={11} />{ax.id}</span>
                     <small>{ax.short}</small>
                     {#if sortAxis === ax.id}<span class="arrow" aria-hidden="true">{sortDesc ? '↓' : '↑'}</span>{/if}
                   </button>
@@ -298,6 +315,12 @@
       <p class="radar-note">
         The outer ring is 100% of what disp needs on that axis. A dashed ring marks a project ahead of disp there.
       </p>
+      <History
+        dispTheory={data.disp}
+        points={data.history}
+        activeIdx={activeHistoryIdx}
+        onchange={(i) => (historyIdx = i)}
+      />
     </aside>
   </div>
 
@@ -353,8 +376,6 @@
     {/each}
   </div>
 
-  <History axes={data.axes} dispTheory={data.disp} points={data.history} />
-
   {#if tip}
     <div class="tip" style:left="{tip.x}px" style:top="{tip.y}px" style:transform={tip.flip ? 'translateY(-100%)' : undefined} role="tooltip">
       <div class="tip-title">{tip.title}</div>
@@ -370,16 +391,18 @@
     --cmp-0: #2f9e6e;
     --cmp-1: #7c5cbf;
     --cmp-2: #c95f6d;
+    --ax-g4: #c86d44;
   }
   :global(:root[data-theme='dark']) .compare {
     --cmp-0: #3d9e70;
     --cmp-1: #9a80d8;
     --cmp-2: #d56f7c;
+    --ax-g4: #e38c64;
   }
   .top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 310px;
-    gap: 1.6rem;
+    grid-template-columns: minmax(0, 1fr) 338px;
+    gap: 1.5rem;
     align-items: start;
   }
   .right {
@@ -461,6 +484,11 @@
   th.axh {
     text-align: center;
     padding-inline: 0.2rem;
+  }
+  .axh-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28em;
   }
   .sortbtn {
     display: inline-flex;
