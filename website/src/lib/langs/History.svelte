@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Compact disp-over-time scrubber seated under the Compare radar.
-  // Scrubbing (hover to preview, click/drag/slider/arrows to pin) drives the
-  // parent Radar's "disp" polygon live across git milestones.
+  // Compact, frameless disp-over-time scrubber seated directly under Radar.
+  // Blends into the page canvas in the same thin SVG style as Radar.svelte;
+  // scrubbing (hover preview, click/drag/slider/arrows to pin) updates Radar live.
   import AxisIcon, { AXIS_COLOR } from './AxisIcon.svelte'
   import { AXIS_IDS, type AxisId, type HistoryPoint, type Score } from './types'
 
@@ -52,14 +52,12 @@
       : effectivePinned
   )
 
-  // Keep parent Radar synced whenever hover/pin/mode changes displayIdx
   $effect(() => {
     if (displayIdx >= 0 && displayIdx !== activeIdx) onchange(displayIdx)
   })
 
   const active = $derived(points[displayIdx] ?? points[points.length - 1])
   const visPos = $derived(Math.max(0, visible.indexOf(active)))
-  const isLatest = $derived(displayIdx === points.length - 1)
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   function shortDate(iso: string): string {
@@ -84,15 +82,10 @@
     pinnedIdx = points.indexOf(p)
   }
 
-  function resetToday(): void {
-    hoverIdx = null
-    pinnedIdx = points.length - 1
-  }
-
-  // ---- Compact SVG timeline geometry ----
-  const W = 316
-  const H = 122
-  const PAD = { l: 28, r: 10, t: 10, b: 22 }
+  // ---- Thin SVG timeline matching Radar.svelte ----
+  const W = 330
+  const H = 114
+  const PAD = { l: 26, r: 8, t: 8, b: 20 }
   const PW = W - PAD.l - PAD.r
   const PH = H - PAD.t - PAD.b
 
@@ -180,32 +173,25 @@
 </script>
 
 {#if points.length}
-  <section class="hist" aria-labelledby="history-heading">
-    <div class="hist-top">
-      <div class="hist-title">
-        <h2 id="history-heading">disp over time</h2>
-        {#if !isLatest}
-          <button class="reset" onclick={resetToday} title="Jump back to disp today">Today</button>
-        {/if}
+  <figure class="hist" aria-label="disp progress across git milestones">
+    <div class="bar">
+      <div class="legend" role="group" aria-label="Toggle series">
+        {#each SERIES as s (s.id)}
+          <button class="leg" class:off={!!hidden[s.id]} aria-pressed={!hidden[s.id]} onclick={() => toggleSeries(s.id)}>
+            {#if s.id === 'avg'}
+              <i class="sw" style:background={s.color} aria-hidden="true"></i>
+            {:else}
+              <AxisIcon id={s.id} size={10.5} color={s.color} />
+            {/if}
+            {s.label}
+          </button>
+        {/each}
       </div>
-      <div class="seg" role="tablist" aria-label="Timeline spacing">
+      <div class="scale" role="tablist" aria-label="Timeline spacing">
         <button role="tab" aria-selected={mode === 'milestone'} class:on={mode === 'milestone'} onclick={() => (mode = 'milestone')}>Steps</button>
         <button role="tab" aria-selected={mode === '2026'} class:on={mode === '2026'} onclick={() => (mode = '2026')}>2026</button>
         <button role="tab" aria-selected={mode === 'all'} class:on={mode === 'all'} onclick={() => (mode = 'all')}>All</button>
       </div>
-    </div>
-
-    <div class="legend" role="group" aria-label="Toggle series">
-      {#each SERIES as s (s.id)}
-        <button class="leg" class:off={!!hidden[s.id]} aria-pressed={!hidden[s.id]} onclick={() => toggleSeries(s.id)}>
-          {#if s.id === 'avg'}
-            <i class="sw thick" style:background={s.color} aria-hidden="true"></i>
-          {:else}
-            <AxisIcon id={s.id} size={11} color={s.color} />
-          {/if}
-          {s.label}
-        </button>
-      {/each}
     </div>
 
     <svg
@@ -222,8 +208,8 @@
     >
       {#each [0, 50, 100] as v (v)}
         {@const y = yAt(v)}
-        <line class="grid" x1={PAD.l} y1={y} x2={W - PAD.r} y2={y} />
-        <text class="y-lbl" x={PAD.l - 5} y={y + 3} text-anchor="end">{v}</text>
+        <line class="grid" class:outer={v === 100} x1={PAD.l} y1={y} x2={W - PAD.r} y2={y} />
+        <text class="y-lbl" x={PAD.l - 5} y={y + 3} text-anchor="end">{v}%</text>
       {/each}
 
       <line class="theory-line" x1={PAD.l} y1={yAt(theoryAvg)} x2={W - PAD.r} y2={yAt(theoryAvg)} />
@@ -253,7 +239,7 @@
               class="pt"
               cx={x}
               cy={yAt(valOf(p, s.id))}
-              r={s.avg ? (isSel ? 4.2 : 2.6) : (isSel ? 2.8 : 1.7)}
+              r={s.avg ? (isSel ? 3.8 : 2.3) : (isSel ? 2.5 : 1.5)}
               fill={s.color}
             />
           {/if}
@@ -263,7 +249,7 @@
             class="x-lbl"
             class:sel={isSel}
             x={x}
-            y={H - 5}
+            y={H - 4}
             text-anchor={i === 0 ? 'start' : i === visible.length - 1 ? 'end' : 'middle'}
           >
             {shortDate(p.date)}
@@ -287,101 +273,49 @@
     </div>
 
     {#if active}
-      <div class="cap" aria-live="polite">
-        <div class="cap-head">
-          <strong class="cap-title">{active.milestone}</strong>
+      <figcaption class="cap" aria-live="polite">
+        <div class="cap-row">
+          <span class="cap-title">{active.milestone}</span>
           <span class="cap-avg">{avgOf(active.scores)}%</span>
         </div>
         <div class="cap-meta">
           <span>{active.date}</span>
           <span>·</span>
           <a href={active.commitUrl} target="_blank" rel="noopener">{active.commit.slice(0, 12)}</a>
-          <span class="cap-pos">{visPos + 1}/{visible.length}</span>
         </div>
         <p class="cap-note">{@html active.noteHtml}</p>
-      </div>
+      </figcaption>
     {/if}
-  </section>
+  </figure>
 {/if}
 
 <style>
   .hist {
-    margin-top: 0.8rem;
-    padding: 0.72rem 0.8rem 0.78rem;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    margin: 0.85rem 0 0;
+    padding: 0;
   }
-  .hist-top {
+
+  .bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.4rem;
+    margin-bottom: 0.2rem;
   }
-  .hist-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-width: 0;
-  }
-  .hist-top h2 {
-    margin: 0;
-    font-size: 0.88rem;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-  .reset {
-    background: color-mix(in oklab, var(--cmp-0) 14%, transparent);
-    border: 1px solid color-mix(in oklab, var(--cmp-0) 40%, transparent);
-    border-radius: 999px;
-    color: var(--cmp-0);
-    font: 600 0.66rem var(--font-body);
-    padding: 0.08rem 0.45rem;
-    cursor: pointer;
-  }
-  .reset:hover {
-    background: color-mix(in oklab, var(--cmp-0) 24%, transparent);
-  }
-
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    overflow: hidden;
-    background: var(--bg-panel);
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    color: var(--fg-muted);
-    font: 500 0.67rem var(--font-body);
-    padding: 0.16rem 0.42rem;
-    cursor: pointer;
-  }
-  .seg button:hover {
-    color: var(--fg);
-  }
-  .seg button.on {
-    background: var(--accent);
-    color: var(--bg-elev);
-    font-weight: 600;
-  }
-
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.18rem 0.45rem;
-    margin: 0.42rem 0 0.25rem;
+    gap: 0.12rem 0.36rem;
     font-size: 0.67rem;
     color: var(--fg-muted);
   }
   .leg {
     display: inline-flex;
     align-items: center;
-    gap: 0.28em;
+    gap: 0.24em;
     background: none;
     border: 0;
-    padding: 0.05rem 0.14rem;
+    padding: 0.05rem 0.1rem;
     border-radius: 4px;
     font: inherit;
     color: inherit;
@@ -389,10 +323,9 @@
   }
   .leg:hover {
     color: var(--fg);
-    background: var(--bg-panel-hover);
   }
   .leg.off {
-    opacity: 0.32;
+    opacity: 0.3;
     text-decoration: line-through;
   }
   .sw {
@@ -401,8 +334,29 @@
     height: 2.5px;
     border-radius: 2px;
   }
-  .sw.thick {
-    height: 3.5px;
+
+  .scale {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: none;
+  }
+  .scale button {
+    border: 0;
+    border-bottom: 1.5px solid transparent;
+    background: none;
+    color: var(--fg-faint);
+    font: 500 0.66rem var(--font-body);
+    padding: 0.05rem 0.05rem;
+    cursor: pointer;
+  }
+  .scale button:hover {
+    color: var(--fg-muted);
+  }
+  .scale button.on {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
   }
 
   .spark {
@@ -418,7 +372,10 @@
   }
   .grid {
     stroke: var(--border);
-    stroke-width: 0.9;
+    stroke-width: 1;
+  }
+  .grid.outer {
+    stroke: var(--border-strong);
   }
   .y-lbl {
     font: 8.5px var(--font-mono);
@@ -430,37 +387,36 @@
   }
   .x-lbl.sel {
     fill: var(--fg);
-    font-weight: 700;
+    font-weight: 600;
   }
   .theory-line {
-    stroke: var(--fg-faint);
-    stroke-width: 0.9;
-    stroke-dasharray: 3 3;
-    opacity: 0.65;
+    stroke: var(--cmp-0);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    opacity: 0.45;
   }
   .avg-area {
     fill: var(--cmp-0);
-    fill-opacity: 0.09;
+    fill-opacity: 0.08;
   }
   .cursor {
-    stroke: var(--fg-muted);
+    stroke: var(--border-strong);
     stroke-width: 1;
     stroke-dasharray: 2 2;
-    opacity: 0.65;
   }
   .line {
     fill: none;
-    stroke-width: 1.3;
+    stroke-width: 1.25;
     stroke-linejoin: round;
     stroke-linecap: round;
     opacity: 0.72;
   }
   .line.avg {
-    stroke-width: 2.4;
+    stroke-width: 2;
     opacity: 1;
   }
   .pt {
-    stroke: var(--bg-elev);
+    stroke: var(--bg);
     stroke-width: 1.2;
   }
 
@@ -468,16 +424,47 @@
     display: grid;
     grid-template-columns: auto 1fr auto;
     align-items: center;
-    gap: 0.35rem;
-    margin: 0.3rem 0 0.55rem;
+    gap: 0.3rem;
+    margin: 0.25rem 0 0.45rem;
   }
   .scrub input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
+    height: 14px;
     margin: 0;
-    accent-color: var(--cmp-0);
+    background: transparent;
     cursor: pointer;
-    height: 16px;
     outline: none;
+  }
+  .scrub input[type='range']::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .scrub input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--cmp-0);
+    border: 1.5px solid var(--bg);
+    cursor: pointer;
+  }
+  .scrub input[type='range']::-moz-range-track {
+    height: 2px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .scrub input[type='range']::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--cmp-0);
+    border: 1.5px solid var(--bg);
+    cursor: pointer;
   }
   .scrub input[type='range']:focus-visible {
     outline: 1.5px solid var(--accent);
@@ -485,72 +472,66 @@
     border-radius: 4px;
   }
   .step {
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.15rem;
+    height: 1.15rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg-panel);
-    border: 1px solid var(--border-strong);
-    border-radius: 5px;
-    color: var(--fg);
-    font: 600 0.85rem/1 var(--font-body);
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: var(--fg-muted);
+    font: 500 0.9rem/1 var(--font-body);
     padding: 0;
     cursor: pointer;
   }
   .step:hover:not(:disabled) {
-    border-color: var(--accent);
     color: var(--accent);
   }
   .step:disabled {
-    opacity: 0.35;
+    opacity: 0.3;
     cursor: default;
   }
 
   .cap {
-    padding-top: 0.5rem;
-    border-top: 1px solid var(--border);
+    margin: 0;
   }
-  .cap-head {
+  .cap-row {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 0.45rem;
   }
   .cap-title {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 600;
     line-height: 1.25;
     color: var(--fg);
   }
   .cap-avg {
     flex: none;
     font-family: var(--font-mono);
-    font-size: 0.74rem;
-    font-weight: 700;
+    font-size: 0.72rem;
+    font-weight: 600;
     color: var(--cmp-0);
-    background: color-mix(in oklab, var(--cmp-0) 13%, transparent);
-    border-radius: 5px;
-    padding: 0.04rem 0.36rem;
   }
   .cap-meta {
     display: flex;
     align-items: center;
     gap: 0.3rem;
-    margin-top: 0.15rem;
+    margin-top: 0.1rem;
     font-family: var(--font-mono);
-    font-size: 0.68rem;
+    font-size: 0.67rem;
     color: var(--fg-faint);
   }
-  .cap-pos {
-    margin-left: auto;
-  }
   .cap-note {
-    margin: 0.32rem 0 0;
+    margin: 0.25rem 0 0;
     font-size: 0.74rem;
-    line-height: 1.4;
-    color: var(--fg-muted);
+    line-height: 1.42;
+    color: var(--fg-faint);
   }
   .cap-note :global(code) {
     font-size: 0.9em;
+    color: var(--fg-muted);
   }
 </style>

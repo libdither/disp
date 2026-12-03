@@ -312,9 +312,6 @@
     </div>
     <aside class="right">
       <Radar axes={data.axes} {series} onhover={radarHover} />
-      <p class="radar-note">
-        The outer ring is 100% of what disp needs on that axis. A dashed ring marks a project ahead of disp there.
-      </p>
       <History
         dispTheory={data.disp}
         points={data.history}
@@ -408,12 +405,6 @@
   .right {
     position: sticky;
     top: calc(var(--nav-h) + 1rem);
-  }
-  .radar-note {
-    margin: 0.4rem 0 0;
-    font-size: 0.78rem;
-    color: var(--fg-faint);
-    text-align: center;
   }
 
   /* ---- toolbar ---- */
