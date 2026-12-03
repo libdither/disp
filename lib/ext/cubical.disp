@@ -10,6 +10,7 @@ raw {
 	open use raw "../nat.disp"
 	open use raw "../list.disp"
 	open use raw "../enum.disp"
+	open use raw "../record.disp"
 	open use raw "../machine.disp"
 	open use raw "../kernel/engine.disp"
 	open use raw "../kernel/formers/core.disp"
@@ -111,7 +112,91 @@ raw {
 			val_eq(E, a, d_v) && Eval.deep_resolve(E, b) == target ||
 			val_eq(E, b, d_v) && Eval.deep_resolve(E, a) == target, fs)
 
-	// ================================================================ 2. Open Kan engine (`Kan.coe`, `Kan.hcom`, `PathOver`)
+	// ================================================================ 2. Single-source `KanOps` & `glue`/`unglue` primitives
+	/// Parameterized Kan execution interface (`rt_kan_ops` for concrete trees, `chk_kan_ops` for symbolic `Val`s in `Chk`)
+	export Record.new("KanOps") {
+		k_pure : Tree
+		k_bind : Tree
+		k_eval : Tree
+		dim_eq : Tree
+		i0 : Tree
+		i1 : Tree
+		wrap : Tree
+		unglue_at : Tree
+		unpack3 : Tree
+		unpack4 : Tree
+	}
+
+	let rt_glue_in := {x, payload} => {
+		let (a, b) := payload
+		if (x == false) { a } else if (x == true) { b } else { CubTerm.GlueIn(x, a, b) }
+	}
+	let chk_glue_in := Chk.prim({payload_v, x} => {
+		let (a_v, b_v) := unpack_v2(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, x)
+		if (rr == Val.false) { Chk.pure(a_v) }
+		else if (rr == Val.true) { Chk.pure(b_v) }
+		else if (Eval.has_tag(E0, "Dim", rr)) { Chk.pure(cub_sym(CubTerm.GlueIn(rr, a_v, b_v))) }
+		else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+	})
+	let rt_unglue := {x, payload} => {
+		let (r, e) := payload
+		if (r == false) { e.fst(x) }
+		else if (r == true) { x }
+		else if (is_fork(x) && x.fst == "GlueIn") { let (_r0, _a0, b0) := x.snd; b0 }
+		else { x }
+	}
+	let chk_unglue := Chk.prim({payload_v, x} => {
+		let (r_v, e_v) := unpack_v2(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, r_v)
+		let rg := cub_resolve(E0, x)
+		if (rr == Val.false) { Chk.eval(Val.left(e_v), rg) }
+		else if (rr == Val.true) { Chk.pure(rg) }
+		else if (is_cub_sym(rg)) {
+			match Val.sym_val(rg) {
+				CubTerm.GlueIn(_r0, _a0, b0) => Chk.pure(b0)
+				_ => Chk.fail(Why.fault(Why.bad_form("Glue")))
+			}
+		}
+		else {
+			let hit := Eval.lookup_app(E0, rg)
+			if (is_found(hit)) {
+				let ans := hit.snd(E0, 0, 0, ask_glue_b, rg, [], t)
+				if (is_fork(ans) && ans.fst == "GlueB") { Chk.fresh("ug", ans.snd) }
+				else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+			}
+			else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+		}
+	})
+
+	let rt_kan_ops := KanOps.new{
+		k_pure := {x} => x,
+		k_bind := {m, k} => k(m),
+		k_eval := {f, x} => f(x),
+		dim_eq := {a, b} => a == b,
+		i0 := false,
+		i1 := true,
+		wrap := {term} => term,
+		unglue_at := {r, e, a} => rt_unglue(a, pair(r, e)),
+		unpack3 := {x} => x,
+		unpack4 := {x} => x
+	}
+	let chk_kan_ops := KanOps.new{
+		k_pure := Chk.pure,
+		k_bind := Chk.bind,
+		k_eval := Chk.eval,
+		dim_eq := {a, b} => { E <- Chk.get_ev; Chk.pure(val_eq(E, a, b)) },
+		i0 := Val.false,
+		i1 := Val.true,
+		wrap := cub_sym,
+		unglue_at := {r, e, a} => Chk.eval(mk_prim_v(rt_unglue, chk_unglue, Val.fork(r, e)), a),
+		unpack3 := unpack_v3,
+		unpack4 := unpack_v4
+	}
+
+	// ================================================================ 3. Open Kan engine (`Kan.coe`, `Kan.hcom`, `PathOver`)
 	let rt_hcom := {x, payload} => {
 		let (A, r, s, faces) := payload
 		if (r == s) { x }
@@ -120,8 +205,8 @@ raw {
 			if (is_found(hit)) { hit.snd(s) }
 			else {
 				let fc := type_facets(A)
-				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom_rt))) {
-					fc.kan.hcom_rt(A, r, s, faces, x)
+				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom))) {
+					fc.kan.hcom(rt_kan_ops, A, r, s, faces, x)
 				}
 				else { x }
 			}
@@ -195,8 +280,8 @@ raw {
 			if (is_found(hit)) { Chk.eval(hit.snd, rs) }
 			else {
 				let fc := type_facets_v(A_u)
-				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom_chk))) {
-					fc.kan.hcom_chk(A_u, rr, rs, faces_v, x)
+				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom))) {
+					fc.kan.hcom(chk_kan_ops, A_u, rr, rs, faces_v, x)
 				}
 				else if (is_set_type_v(E0, A_u)) { Chk.pure(x) }
 				else { Chk.fresh("hcom", A_u) }
@@ -218,8 +303,8 @@ raw {
 					}
 					else {
 						let fc := type_facets(A_mid)
-						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe_rt))) {
-							fc.kan.coe_rt(d_tok, m_r, m_s, type_data(A_mid), m_a)
+						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
+							fc.kan.coe(rt_kan_ops, d_tok, m_r, m_s, type_data(A_mid), m_a)
 						}
 						else if (type_former(A_mid) == "Sigma") {
 							let (X_mid, _fam) := type_data(A_mid)
@@ -269,8 +354,8 @@ raw {
 					}
 					else {
 						let fc := type_facets_v(A_u)
-						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe_chk))) {
-							fc.kan.coe_chk(id, rr0, rs0, type_data_v(A_u), cm_a)
+						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
+							fc.kan.coe(chk_kan_ops, id, rr0, rs0, type_data_v(A_u), cm_a)
 						}
 						else if (is_former_v(A_u, "Sigma") && Val.is_fork(Eval.deep_resolve(Em, cm_a))) {
 							let (X_mid, _fam_mid) := unpack_v2(type_data_v(A_u))
@@ -361,79 +446,23 @@ raw {
 	PathOver : {P : Any, p : Any, a : Any, b : Any} -> Type_0 :=>
 		Former.of(pair(P, pair(p, pair(a, b))), path_over_fns)
 
-	// ================================================================ 3. `Glue` / Univalence plug-in
-	let rt_glue_in := {x, payload} => {
-		let (a, b) := payload
-		if (x == false) { a } else if (x == true) { b } else { CubTerm.GlueIn(x, a, b) }
-	}
-	let chk_glue_in := Chk.prim({payload_v, x} => {
-		let (a_v, b_v) := unpack_v2(payload_v)
-		E0 <- Chk.get_ev
-		let rr := Eval.deep_resolve(E0, x)
-		if (rr == Val.false) { Chk.pure(a_v) }
-		else if (rr == Val.true) { Chk.pure(b_v) }
-		else if (Eval.has_tag(E0, "Dim", rr)) { Chk.pure(cub_sym(CubTerm.GlueIn(rr, a_v, b_v))) }
-		else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
-	})
-	let rt_unglue := {x, payload} => {
-		let (r, e) := payload
-		if (r == false) { e.fst(x) }
-		else if (r == true) { x }
-		else if (is_fork(x) && x.fst == "GlueIn") { let (_r0, _a0, b0) := x.snd; b0 }
-		else { x }
-	}
-	let chk_unglue := Chk.prim({payload_v, x} => {
-		let (r_v, e_v) := unpack_v2(payload_v)
-		E0 <- Chk.get_ev
-		let rr := Eval.deep_resolve(E0, r_v)
-		let rg := cub_resolve(E0, x)
-		if (rr == Val.false) { Chk.eval(Val.left(e_v), rg) }
-		else if (rr == Val.true) { Chk.pure(rg) }
-		else if (is_cub_sym(rg)) {
-			match Val.sym_val(rg) {
-				CubTerm.GlueIn(_r0, _a0, b0) => Chk.pure(b0)
-				_ => Chk.fail(Why.fault(Why.bad_form("Glue")))
-			}
-		}
+	// ================================================================ 4. `Glue` / Univalence plug-in
+	/// Single-source `Glue` coercion shared by runtime (`rt_kan_ops`) and check mode (`chk_kan_ops`)
+	let glue_coe := {ops, id, m_r, m_s, gdata, m_a} => {
+		let eff_bind := ops.k_bind
+		let (dim, _X, _Y, e) := ops.unpack4(gdata)
+		let (to_e, from_e, _inv) := ops.unpack3(e)
+		same_dim <- ops.dim_eq(dim, id)
+		if (not(same_dim)) { ops.k_pure(m_a) }
+		else if (m_r == ops.i0 && m_s == ops.i1) { ops.k_eval(to_e, m_a) }
+		else if (m_r == ops.i1 && m_s == ops.i0) { ops.k_eval(from_e, m_a) }
+		else if (m_r == ops.i0) { ea <- ops.k_eval(to_e, m_a); ops.k_pure(ops.wrap(CubTerm.GlueIn(m_s, m_a, ea))) }
+		else if (m_r == ops.i1) { fb <- ops.k_eval(from_e, m_a); ops.k_pure(ops.wrap(CubTerm.GlueIn(m_s, fb, m_a))) }
 		else {
-			let hit := Eval.lookup_app(E0, rg)
-			if (is_found(hit)) {
-				let ans := hit.snd(E0, 0, 0, ask_glue_b, rg, [], t)
-				if (is_fork(ans) && ans.fst == "GlueB") { Chk.fresh("ug", ans.snd) }
-				else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
-			}
-			else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
-		}
-	})
-	let glue_coe_rt := {d_tok, m_r, m_s, gdata, m_a} => {
-		let (dim, _X, _Y, e) := gdata
-		let (to_e, from_e, _inv) := e
-		if (dim != d_tok) { m_a }
-		else if (m_r == false && m_s == true) { to_e(m_a) }
-		else if (m_r == true && m_s == false) { from_e(m_a) }
-		else if (m_r == false) { CubTerm.GlueIn(m_s, m_a, to_e(m_a)) }
-		else if (m_r == true) { CubTerm.GlueIn(m_s, from_e(m_a), m_a) }
-		else {
-			let ug := rt_unglue(m_a, pair(m_r, e))
-			if (m_s == true) { ug }
-			else if (m_s == false) { from_e(ug) }
-			else { CubTerm.GlueIn(m_s, from_e(ug), ug) }
-		}
-	}
-	let glue_coe_chk := {id, rr0, rs0, gdata_v, cm_a} => {
-		let (dim_v, _Xv, _Yv, e_v) := unpack_v4(gdata_v)
-		let (to_v, from_v, _inv_v) := unpack_v3(e_v)
-		Em <- Chk.get_ev
-		if (not(val_eq(Em, dim_v, id))) { Chk.pure(cm_a) }
-		else if (rr0 == Val.false && rs0 == Val.true) { Chk.eval(to_v, cm_a) }
-		else if (rr0 == Val.true && rs0 == Val.false) { Chk.eval(from_v, cm_a) }
-		else if (rr0 == Val.false) { ea <- Chk.eval(to_v, cm_a); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, cm_a, ea))) }
-		else if (rr0 == Val.true) { fb <- Chk.eval(from_v, cm_a); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, fb, cm_a))) }
-		else {
-			ug <- Chk.eval(mk_prim_v(rt_unglue, chk_unglue, Val.fork(rr0, e_v)), cm_a)
-			if (rs0 == Val.true) { Chk.pure(ug) }
-			else if (rs0 == Val.false) { Chk.eval(from_v, ug) }
-			else { fu <- Chk.eval(from_v, ug); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, fu, ug))) }
+			ug <- ops.unglue_at(m_r, e, m_a)
+			if (m_s == ops.i1) { ops.k_pure(ug) }
+			else if (m_s == ops.i0) { ops.k_eval(from_e, ug) }
+			else { fu <- ops.k_eval(from_e, ug); ops.k_pure(ops.wrap(CubTerm.GlueIn(m_s, fu, ug))) }
 		}
 	}
 	let glue_chk := Chk.from({payload, v} => {
@@ -471,7 +500,7 @@ raw {
 	let glue_fns := Former.mk(
 		glue_chk, glue_asm, "Glue", ["Higher", "Inf"],
 		{d_v} => { let (_r_v, A_v, B_v, _e_v) := unpack_v4(d_v); Shape.sub2(A_v, B_v) },
-		Facets.new(cub_path_facet, cub_transport_facet, KanFacet.new(glue_coe_rt, glue_coe_chk, t, t)))
+		Facets.new(cub_path_facet, cub_transport_facet, KanFacet.new(glue_coe, t)))
 	let rt_glue := {x, payload} => {
 		let (_eqv_ty, A, B, e) := payload
 		if (x == false) { A }
@@ -536,9 +565,7 @@ raw {
 	/// Circle higher inductive type `S1` generated by `S1.base : S1` and `S1.loop : Path(S1, S1.base, S1.base)`
 	S1 : Type_0 := Former.atom("S1", ["Higher", "Inf"], s1_chk, s1_asm, Facets.new(
 		cub_path_facet, cub_transport_facet,
-		KanFacet.new(t, t,
-			{A, r, s, fs, c} => CubTerm.Hcom(A, r, s, fs, c),
-			{A_u, rr, rs, fs_v, x} => Chk.pure(cub_sym(CubTerm.Hcom(A_u, rr, rs, fs_v, x))))))
+		KanFacet.new(t, {ops, A, r, s, fs, c} => ops.k_pure(ops.wrap(CubTerm.Hcom(A, r, s, fs, c))))))
 
 	let rt_s1_loop := {x, _pay} => if (x == false || x == true) { CubTerm.S1Base } else { CubTerm.S1Loop(x) }
 	let chk_s1_loop := Chk.prim({_pay, x} => {
@@ -548,25 +575,36 @@ raw {
 		else if (Eval.has_tag(E0, "Dim", rr)) { Chk.pure(cub_sym(CubTerm.S1Loop(rr))) }
 		else { Chk.fail(Why.fault(Why.rejected(diag_val(E0, rr)))) }
 	})
+	/// Single-source `S1.elim` coercion across `Hcom` shared by runtime (`rt_kan_ops`) and check mode (`chk_kan_ops`)
+	let coe_hcom_walk := {ops, find_end, run_edge, elim_cap, fallback, cm, id, m_r, m_s, ndata, m_a} => {
+		let eff_bind := ops.k_bind
+		let (P_h, b_h, l_h, _hA, hr, hs, hfaces, hcap) := ndata
+		f0 <- find_end(hfaces, id, ops.i0)
+		f1 <- find_end(hfaces, id, ops.i1)
+		let walk := {fa, fb, cr, cs} => {
+			a1    <- run_edge(P_h, b_h, l_h, hs, hr, fa, m_a)
+			A_cap <- elim_cap(P_h, b_h, l_h, hcap)
+			a2    <- cm(cr, cs, A_cap, a1)
+			run_edge(P_h, b_h, l_h, hr, hs, fb, a2)
+		}
+		if (m_r == ops.i0 && m_s == ops.i1) { walk(f0, f1, ops.i0, ops.i1) }
+		else if (m_r == ops.i1 && m_s == ops.i0) { walk(f1, f0, ops.i1, ops.i0) }
+		else { fallback(m_a) }
+	}
 	let rec rt_s1_elim := {x, payload} => {
 		let (P, b, l) := payload
 		if (x == CubTerm.S1Base) { b }
 		else if (is_fork(x) && x.fst == "S1Loop") { l(x.snd) }
 		else if (is_fork(x) && x.fst == "Hcom") {
-			let coe_hcom_rt := {coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a} => {
-				let (P_h, b_h, l_h, _hA, hr, hs, faces, cap_val) := ndata
-				let f0 := find_face_end(faces, d_tok, false)
-				let f1 := find_face_end(faces, d_tok, true)
-				let elim_v := {xv} => rt_s1_elim(xv, pair(P_h, pair(b_h, l_h)))
-				let walk := {fa, fb, cr, cs} => {
-					let a1 := if (is_found(fa)) { coe_rt(succ(depth), hs, hr, {j} => elim_v(fa.snd(j)), m_a) } else { m_a }
-					let a2 := coe_mid(cr, cs, elim_v(cap_val), a1)
-					if (is_found(fb)) { coe_rt(succ(depth), hr, hs, {j} => elim_v(fb.snd(j)), a2) } else { a2 }
-				}
-				if (m_r == false && m_s == true) { walk(f0, f1, false, true) }
-				else if (m_r == true && m_s == false) { walk(f1, f0, true, false) }
-				else { m_a }
-			}
+			let coe_hcom_rt := {coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a} =>
+				coe_hcom_walk(
+					rt_kan_ops,
+					find_face_end,
+					{P_h, b_h, l_h, er, es, fopt, va} =>
+						if (is_found(fopt)) { coe_rt(succ(depth), er, es, {j} => rt_s1_elim(fopt.snd(j), pair(P_h, pair(b_h, l_h))), va) } else { va },
+					{P_h, b_h, l_h, hcap} => rt_s1_elim(hcap, pair(P_h, pair(b_h, l_h))),
+					{va} => va,
+					coe_mid, d_tok, m_r, m_s, ndata, m_a)
 			CubTerm.KanNeutral(coe_hcom_rt, pair(P, pair(b, pair(l, x.snd))))
 		}
 		else { b }
@@ -574,29 +612,21 @@ raw {
 	let rec chk_s1_elim := Chk.prim({payload_v, x} => {
 		let (P_v, b_v, l_v) := unpack_v3(payload_v)
 		E0 <- Chk.get_ev
-		let coe_hcom_chk := {coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a} => {
-			let (P_h, b_h, l_h, _hA, hr, hs, hfaces, hcap) := ndata
-			Em <- Chk.get_ev
-			let f0 := find_face_end_v(Em, hfaces, id, Val.false)
-			let f1 := find_face_end_v(Em, hfaces, id, Val.true)
-			let elim_fn := mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h)))
-			let run_edge := {er, es, fopt, va} =>
-				if (not(is_found(fopt))) { Chk.pure(va) }
-				else {
-					c1 <- Chk.eval(Val.conc({el, fv} => {j} => el(fv(j))), elim_fn)
-					el <- Chk.eval(c1, fopt.snd)
-					coe_v(er, es, el, va)
-				}
-			let walk := {fa, fb, cr, cs} => {
-				a1    <- run_edge(hs, hr, fa, cm_a)
-				A_cap <- Chk.sure(Chk.eval(elim_fn, hcap))
-				a2    <- cm(cr, cs, A_cap, a1)
-				run_edge(hr, hs, fb, a2)
-			}
-			if (rr0 == Val.false && rs0 == Val.true) { walk(f0, f1, Val.false, Val.true) }
-			else if (rr0 == Val.true && rs0 == Val.false) { walk(f1, f0, Val.true, Val.false) }
-			else { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) }
-		}
+		let coe_hcom_chk := {coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a} =>
+			coe_hcom_walk(
+				chk_kan_ops,
+				{hfaces, id0, tgt} => { Em <- Chk.get_ev; Chk.pure(find_face_end_v(Em, hfaces, id0, tgt)) },
+				{P_h, b_h, l_h, er, es, fopt, va} =>
+					if (not(is_found(fopt))) { Chk.pure(va) }
+					else {
+						let elim_fn := mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h)))
+						c1 <- Chk.eval(Val.conc({el, fv} => {j} => el(fv(j))), elim_fn)
+						el <- Chk.eval(c1, fopt.snd)
+						coe_v(er, es, el, va)
+					},
+				{P_h, b_h, l_h, hcap} => Chk.sure(Chk.eval(mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h))), hcap)),
+				{_va} => { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) },
+				cm, id, rr0, rs0, ndata, cm_a)
 		_ <- if (Eval.sure(E0)) { Chk.pure(t) } else {
 			Chk.with_ev(Eval.unchecked(E0), {
 				P_b <- Chk.eval(P_v, s1_base_v)

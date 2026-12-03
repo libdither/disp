@@ -40,12 +40,10 @@ raw {
 		chk : Tree
 		asm : Tree
 	}
-	/// Per-former Kan operations (`coe_rt`, `coe_chk`, `hcom_rt`, `hcom_chk`; `t` = discrete default)
+	/// Per-former single-source Kan operations (`coe`, `hcom`, parameterized by `KanOps`; `t` = discrete default)
 	export Record.new("KanFacet") {
-		coe_rt : Tree
-		coe_chk : Tree
-		hcom_rt : Tree
-		hcom_chk : Tree
+		coe : Tree
+		hcom : Tree
 	}
 	/// Shorthand constructors for common `Facets` patterns
 	impl Facets {
