@@ -7,6 +7,7 @@
   import { replaceState } from '$app/navigation'
   import Radar, { type RadarSeries } from './Radar.svelte'
   import ClauseDots, { parseClauses, splitClause } from './ClauseDots.svelte'
+  import History from './History.svelte'
   import { AXIS_IDS, LEVEL_WORD, type Axis, type AxisId, type Lang, type LangsData, type Score } from './types'
 
   interface Props {
@@ -351,6 +352,8 @@
       {/if}
     {/each}
   </div>
+
+  <History axes={data.axes} dispTheory={data.disp} points={data.history} />
 
   {#if tip}
     <div class="tip" style:left="{tip.x}px" style:top="{tip.y}px" style:transform={tip.flip ? 'translateY(-100%)' : undefined} role="tooltip">

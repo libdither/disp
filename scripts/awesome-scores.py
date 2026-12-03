@@ -121,8 +121,42 @@ def rewrite_scorecard(path, by_axis, section=None):
     path.write_text('\n'.join(lines))
     return True
 
+def check_history(sc, today_sha):
+    """Validate _HISTORY.md clause strings and verify its final row matches disp (today)."""
+    path = D / '_HISTORY.md'
+    if not path.exists(): return
+    rows = []
+    for line in path.read_text().split('\n'):
+        if not re.match(r'^\| \d{4}-\d{2}-\d{2} \|', line): continue
+        cells = [c.strip() for c in line.split('|')[1:-1]]
+        if len(cells) < 9: sys.exit(f'_HISTORY.md: short row {line!r}')
+        date, commit_cell, title = cells[0], cells[1], cells[2]
+        cm_sha = re.match(r'^`([0-9a-f]+)`$', commit_cell)
+        if not cm_sha: sys.exit(f'_HISTORY.md ({date}): commit must be backticked hex, got {commit_cell!r}')
+        per_axis = {}
+        for ax, raw in zip(AXES, cells[3:8]):
+            vals = [v.strip() for v in raw.split('·')]
+            ws = WEIGHTS.get(ax) or [1.0] * len(vals)
+            if len(vals) != len(ws): sys.exit(f'_HISTORY.md ({date}) {ax}: {len(vals)} clauses but {len(ws)} weights')
+            for v in vals:
+                cm = re.match(r'^(1|½|0|\?|—)(?:\(([^)]+)\))?†?$', v)
+                if not cm: sys.exit(f'_HISTORY.md ({date}) {ax}: bad clause value {v!r}')
+                if cm.group(1) == '½' and not cm.group(2): sys.exit(f'_HISTORY.md ({date}) {ax}: ½ without route tag in {v!r}')
+            per_axis[ax] = vals
+        rows.append((date, cm_sha.group(1), title, per_axis))
+    if not rows: sys.exit('_HISTORY.md: no milestone rows found')
+    last_date, last_sha, _, last_axes = rows[-1]
+    if last_sha != today_sha:
+        sys.exit(f'_HISTORY.md: final commit {last_sha} ({last_date}) != disp (today) commit {today_sha} in _SCORES.md')
+    for ax in AXES:
+        want = next(r['vals'] for r in sc[ax] if r['name'] == TODAY)
+        if last_axes[ax] != want:
+            sys.exit(f'_HISTORY.md: final row {ax} {last_axes[ax]} != disp (today) {want} in _SCORES.md')
+
 def main():
     sc, lines = scores()
+    sha = re.search(r'as of commit `([0-9a-f]+)`', '\n'.join(lines)).group(1)
+    check_history(sc, sha)
     ms, mlines = master()
     disp_pct = {ax: next(r['pct'] for r in rows if r['name'] == GOAL) for ax, rows in sc.items()}
     if '--write' in sys.argv:
