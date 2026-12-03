@@ -8,6 +8,7 @@ open use "extensions.disp"
 
 raw {
 	open use raw "../prelude.disp"
+	open use raw "../nat.disp"
 	open use raw "../list.disp"
 	open use raw "../machine.disp"
 	open use raw "../kernel/engine.disp"
@@ -336,8 +337,36 @@ raw {
 			else { prev(self, fuel, next, f, x, stack, k) }, E1)
 	}
 
+	/// Verify in `Chk` that `r_add` satisfies Peano addition on `Nat`:
+	/// `r_add : Nat -> Nat -> Nat`, `r_add(0, b) == b`, and `r_add(succ(a), b) == succ(r_add(a, b))`
+	let chk_peano_add := {E0, r_add} =>
+		if (r_add == Val.conc(Nat.add)) { Chk.pure(t) }
+		else {
+			Chk.with_ev(Eval.unchecked(E0), {
+				_ <- Chk.val(Val.conc(Fn(Nat, Fn(Nat, Nat))), r_add)
+				nx <- Chk.bump_next
+				let a := mk_fresh(pair("pa", nx))
+				let b := mk_fresh(pair("pb", nx))
+				Ea <- Chk.get_ev
+				let Eb := assume_of_v(Val.conc(Nat))(b, "None", assume_of_v(Val.conc(Nat))(a, "None", Ea))
+				Chk.with_ev(Eb, {
+					f0  <- Chk.eval(r_add, Val.leaf)
+					r0  <- Chk.eval(f0, b)
+					E1  <- Chk.get_ev
+					_   <- Chk.guard(Eval.check_eq(E1, r0, b) == "True", {_} => Why.fault(Why.bad_form("Sens")))
+					f1  <- Chk.eval(r_add, Val.fork(Val.leaf, a))
+					r1  <- Chk.eval(f1, b)
+					f2  <- Chk.eval(r_add, a)
+					r2  <- Chk.eval(f2, b)
+					E2  <- Chk.get_ev
+					Chk.guard(Eval.check_eq(E2, r1, Val.fork(Val.leaf, r2)) == "True", {_} => Why.fault(Why.bad_form("Sens")))
+				})
+			})
+		}
+
 	/// Sensitivity type `SensitiveNatOf(r, Nat_T, add_fn)`: enforces `|f(x) - f(y)| <= r * |x - y|`
-	/// Intro: seed `x` at grade 1, verify result grade `<= r` | Elim: calling `g(x)` multiplies `x`'s grade by `r`
+	/// Intro: seed `x` at grade 1, verify `Nat_T == Nat` and `add_fn` is Peano addition, verify result grade `<= r`
+	/// Elim: calling `g(x)` multiplies `x`'s grade by `r`
 	let sens_dom_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
 	let sens_dom_asm := define_asm(
 		{payload, u, E} => with_sens_ops(Val.right(payload), u, E),
@@ -349,6 +378,18 @@ raw {
 			pair(mk_type_val(Val.fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm), pair(Val.fork(Val.leaf, Nat_v), Nat_v))
 		},
 		tag_of := {d_v} => { let (r_v, Nat_v, _add) := unpack_v3(d_v); pair("Sens", pair(Val.conc_val(r_v), Nat_v)) },
+		around_eval := {d_v, _arg, backing, run_eval} =>
+			if (backing != "None") { r <- run_eval(t); Chk.pure(pair(r, t)) }
+			else {
+				let (_r_v, Nat_v, add_v) := unpack_v3(d_v)
+				E0 <- Chk.get_ev
+				let r_nat := Eval.unbox_val(E0, Eval.deep_resolve(E0, Nat_v))
+				let r_add := Eval.unbox_val(E0, Eval.deep_resolve(E0, add_v))
+				_ <- Chk.guard(r_nat == Val.conc(Nat), {_} => Why.fault(Why.bad_form("Sens")))
+				_ <- chk_peano_add(E0, r_add)
+				r <- run_eval(t)
+				Chk.pure(pair(r, t))
+			},
 		body_chk := {d_v, f, x, backing, rx, _st} => {
 			let (r_v, Nat_v, _add) := unpack_v3(d_v)
 			let r := Val.conc_val(r_v)
