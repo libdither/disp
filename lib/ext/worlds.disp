@@ -62,8 +62,8 @@ raw {
 				Chk.pure(v)
 			}
 			else if (is_fork(rule) && rule.fst == "Dep") {
-				let (A_v, fam_v, _dp, _neg) := rule.snd
-				_ <- world_check_v(A_v)
+				let (A_v, fam_v, check_dom, _neg) := rule.snd
+				_ <- if (check_dom) { world_check_v(A_v) } else { Chk.pure(t) }
 				if (Val.k_shaped(fam_v)) {
 					_ <- world_check_v(Val.right(fam_v))
 					Chk.pure(v)
@@ -139,71 +139,83 @@ raw {
 			with_sub_univ_tag(tag, supers, lvl, real_v, with_sub_univ_tag(tag, supers, lvl, u, with_abs_type(u, real_v, E)))
 		},
 		{payload, u, c_v, E} => refute_if_yes(sub_univ_chk, payload, u, c_v, E))
-	let sub_univ_fns := Former.mk(sub_univ_chk, sub_univ_asm, "SubUniv", "", t, Facets.higher_only)
+	let sub_univ_fns := Former.mk(sub_univ_chk, sub_univ_asm, "SubUniv", ["Higher"], t, t)
 	SubUniverse : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
 		Former.at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
-	/// Which former families a built-in world admits
+	/// Uniform world policy: banned former capabilities, whether `Pi`-domains are checked, and whether recursive ADTs are allowed
 	export Record.new("WorldPolicy") {
-		unres_pi_ok : Bool
-		eff_ok : Bool
-		inf_ok : Bool
-		fn_ok : Bool
+		forbids : List(List(Nat))
+		dep_checks_dom : Bool
+		rec_adt_ok : Bool
 	}
 
-	/// Shared former-structure classifier parameterized by `WorldPolicy` (dispatches on each former's self-declared `(tag, cap, shape_fn)`)
-	let classify_world := {pol, tag, cap, shape_fn, d_v} =>
-		if (cap == "Pi") {
+	/// Shared former-structure classifier parameterized by `WorldPolicy` (dispatches on each former's self-declared `(tag, caps, shape_fn)`)
+	let classify_world := {pol, tag, caps, shape_fn, d_v} => {
+		let bans := {c} => pol.forbids.any({f} => f == c)
+		let has_c := {c} => caps.any({x} => x == c)
+		if (has_c("Pi")) {
 			let (rec_v, A_v, fam_v) := unpack_v3(d_v)
-			if (Val.conc_val(rec_v) == "PartialRec") { pair("Reject", "PartialFn") }
-			else if (not(pol.fn_ok)) { pair("Reject", "NoFnPi") }
-			else if (not(pol.unres_pi_ok)) { pair("Reject", "UnresPi") }
-			else { Shape.dep(A_v, fam_v, false, Val.leaf) }
+			if (Val.conc_val(rec_v) == "PartialRec" && bans("Partial")) { pair("Reject", "PartialFn") }
+			else if (bans("Fn")) { pair("Reject", "NoFnPi") }
+			else if (bans("UnresFn")) { pair("Reject", "UnresPi") }
+			else { Shape.dep(A_v, fam_v, pol.dep_checks_dom, Val.leaf) }
 		}
-		else if (cap == "Inf" && not(pol.inf_ok)) { pair("Reject", tag) }
-		else if (cap == "Fn" && not(pol.fn_ok)) { pair("Reject", tag) }
-		else if (cap == "UnresFn" && not(pol.fn_ok && pol.unres_pi_ok)) { pair("Reject", tag) }
-		else if (cap == "Eff" && not(pol.eff_ok)) { pair("Reject", tag) }
-		else if (cap == "Data") {
-			if (pol.inf_ok) { "Leaf" }
+		else if (has_c("Data")) {
+			if (not(bans("Inf"))) { "Leaf" }
 			else {
 				let cs := Derive.cases(d_v)
 				if (is_found(cs) && cs.snd.all({c} => c.snd.is_nil)) { "Leaf" }
 				else { pair("Reject", "InfData") }
 			}
 		}
-		else if (cap == "ADT") {
-			if (pol.inf_ok) { pair("ADT", d_v) } else { pair("ADTNoRec", d_v) }
+		else if (has_c("ADT")) {
+			if (pol.rec_adt_ok) { pair("ADT", d_v) } else { pair("ADTNoRec", d_v) }
 		}
-		else if (tag == "" && not(pol.inf_ok)) { pair("Reject", "InfBase") }
+		else if (caps.any(bans)) { pair("Reject", tag) }
+		else if (tag == "" && bans("Inf")) { pair("Reject", "InfBase") }
 		else if (is_leaf(shape_fn)) { "Leaf" }
-		else { shape_fn(d_v) }
+		else {
+			let sh := shape_fn(d_v)
+			if (is_fork(sh) && sh.fst == "Dep") {
+				let (A_v, fam_v, dom_pos, neg_v) := sh.snd
+				Shape.dep(A_v, fam_v, dom_pos || pol.dep_checks_dom, neg_v)
+			}
+			else { sh }
+		}
+	}
 
 	/// Total sub-universe (`TotalType_i ⊆ Type_i`): forbids `PartialFn`/`PartialPi` everywhere.
 	TotalType : {lvl : Nat} -> TypeVal :=>
-		SubUniverse("Total", [], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := true, inf_ok := true, fn_ok := true }))
+		SubUniverse("Total", [], lvl, classify_world(WorldPolicy.new{ forbids := ["Partial"], dep_checks_dom := true, rec_adt_ok := true }))
 	TotalType_0 : Type_1 := TotalType(0)
 	TotalType_1 : Type_2 := TotalType(1)
 	TotalType_2 : TypeVal := TotalType(2)
 
 	/// Pure sub-universe (`PureType_i ⊆ TotalType_i ⊆ Type_i`): forbids `PartialFn` and `EffectFn`.
 	PureType : {lvl : Nat} -> TypeVal :=>
-		SubUniverse("Pure", ["Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := true, eff_ok := false, inf_ok := true, fn_ok := true }))
+		SubUniverse("Pure", ["Total"], lvl, classify_world(WorldPolicy.new{ forbids := ["Partial", "Eff"], dep_checks_dom := true, rec_adt_ok := true }))
 	PureType_0 : Type_1 := PureType(0)
 	PureType_1 : Type_2 := PureType(1)
 
 	/// Linear sub-universe (`LinearType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): requires substructural arrows (`UsagePi`).
 	LinearType : {lvl : Nat} -> TypeVal :=>
-		SubUniverse("Linear", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := true, fn_ok := true }))
+		SubUniverse("Linear", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ forbids := ["Partial", "Eff", "UnresFn"], dep_checks_dom := true, rec_adt_ok := true }))
 	LinearType_0 : Type_1 := LinearType(0)
 	LinearType_1 : Type_2 := LinearType(1)
 
 	/// Finite-data sub-universe (`FinType_i ⊆ PureType_i ⊆ TotalType_i ⊆ Type_i`): only finite non-recursive data & pairs.
 	FinType : {lvl : Nat} -> TypeVal :=>
-		SubUniverse("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
+		SubUniverse("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ forbids := ["Partial", "Eff", "UnresFn", "Fn", "Inf"], dep_checks_dom := true, rec_adt_ok := false }))
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
+
+	/// 0-truncated set sub-universe (`SetType_i ⊆ Type_i`): excludes `"Higher"` formers (`S1`, `Glue`, universes); UIP holds here.
+	SetType : {lvl : Nat} -> TypeVal :=>
+		SubUniverse("Set", [], lvl, classify_world(WorldPolicy.new{ forbids := ["Higher"], dep_checks_dom := false, rec_adt_ok := true }))
+	SetType_0 : Type_1 := SetType(0)
+	SetType_1 : Type_2 := SetType(1)
 
 	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W`, then delegates to `as(T, f)` via `mk_prim`.
 	let rt_as_in_world := {x, p} => { let (_W, _T, f) := p; f(x) }

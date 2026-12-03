@@ -162,7 +162,7 @@ raw {
 	}
 	let usage_fns := PiFormer{
 		tag := "UsagePi",
-		cap := "Fn",
+		caps := ["Fn"],
 		shape := {d_v} => { let (_mn, _mx, A_v, fam_v) := unpack_v4(d_v); Shape.dep(A_v, fam_v, false, Val.leaf) },
 		unpack := {d_v} => {
 			let (_mn, max_v, A_v, fam_v) := unpack_v4(d_v)
@@ -266,10 +266,10 @@ raw {
 					}))
 			}), E0)
 	}
-	let eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "", "", t, t)
+	let eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "", [], t, t)
 	let eff_fns := PiFormer{
 		tag := "EffectFn",
-		cap := "Eff",
+		caps := ["Fn", "Eff"],
 		shape := {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); Shape.sub2(A_v, B_v) },
 		unpack := {d_v} => {
 			let (cap_data, _post, codomain) := unpack_v3(d_v)
