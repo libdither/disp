@@ -27,13 +27,16 @@ raw {
 
 	let eff_bind := Chk.bind
 
-	/// Generic truncation walk over `"Higher"` capability and `Shape` (`Pos`/`Dep`).
+	/// Shared forbidden-capability list for 0-truncated set types (also used by `worlds.disp`'s `SetType`)
+	SET_FORBIDS := ["Higher"]
+
+	/// Generic truncation walk over `SET_FORBIDS` (`"Higher"`) and `Shape` (`Pos`/`Sub`/`Dep`/`ADT`/`Quant`).
 	/// When `allow_abs = false` (`is_set_type_v`): only provable 0-truncated sets (`SetType_0` and concrete set formers), never bare `A : Type_0`.
 	/// When `allow_abs = true` (`is_ott_type_v`): also admits bare level-0 `Abs` (excluding `Path` towers) for OTT `derive` congruence.
 	let rec is_set_type_go :: {allow_abs : Bool, E : Eval, T_v : Val} -> Bool :=> {
 		let T_u := unbox_ty_v(E, T_v)
 		if (not(is_type_v(T_u))) { true }
-		else if (has_cap_v(T_u, "Higher")) { false }
+		else if (SET_FORBIDS.any({c} => has_cap_v(T_u, c))) { false }
 		else if (Eval.has_tag(E, pair("SubUniv", pair("Set", 0)), T_u)) { true }
 		else if (is_former_v(T_u, "Abs")) { allow_abs && is_zero(type_level_v(T_u)) }
 		else if (allow_abs && is_former_v(T_u, "Path")) { is_set_type_go(false, E, Val.left(type_data_v(T_u))) }
@@ -44,13 +47,14 @@ raw {
 				let (_tag, _caps, shape_fn, _fc) := meta
 				if (is_leaf(shape_fn)) { true }
 				else {
+					let all_set := fix({go, E_in, ts} =>
+						if (Val.is_leaf(ts)) { true }
+						else if (is_set_type_go(allow_abs, E_in, Val.left(ts))) { go(E_in, Val.right(ts)) }
+						else { false })
 					let sh := shape_fn(type_data_v(T_u))
-					if (sh.fst == "Pos") {
-						let (tys_v, _neg) := sh.snd
-						fix({all_set, ts} =>
-							if (Val.is_leaf(ts)) { true }
-							else if (is_set_type_go(allow_abs, E, Val.left(ts))) { all_set(Val.right(ts)) }
-							else { false })(tys_v)
+					if (sh.fst == "Pos" || sh.fst == "Sub") {
+						let tys_v := if (sh.fst == "Pos") { let (ts, _neg) := sh.snd; ts } else { sh.snd }
+						all_set(E, tys_v)
 					}
 					else if (sh.fst == "Dep") {
 						let (A_v, fam_v, dom_pos, _neg) := sh.snd
@@ -58,7 +62,35 @@ raw {
 						else if (Val.k_shaped(fam_v)) { is_set_type_go(allow_abs, E, Val.right(fam_v)) }
 						else { is_zero(type_level_v(T_u)) }
 					}
-					else { true }
+					else if (sh.fst == "ADT") {
+						let ctors_fn_v := sh.snd
+						if (Val.is_conc(ctors_fn_v)) {
+							let s_tag := Abs("SetADT")
+							let E_adt := with_tag(Val.conc(s_tag), pair("SubUniv", pair("Set", 0)), E)
+							let cs_v := Val.conc(Val.conc_val(ctors_fn_v)(s_tag))
+							fix({chk_cs, cs} =>
+								if (Val.is_leaf(cs)) { true }
+								else {
+									let (ctor, rest) := unpack_v2(cs)
+									if (all_set(E_adt, Val.right(ctor))) { chk_cs(rest) } else { false }
+								})(cs_v)
+						}
+						else { allow_abs }
+					}
+					else if (sh.fst == "Quant") {
+						let (U_v, F_v) := sh.snd
+						if (Val.is_conc(F_v)) {
+							let x_abs := Abs("SetQuant")
+							let E_q :=
+								if (is_former_v(U_v, "SubUniv") && Val.conc_val(Val.left(type_data_v(U_v))) == "Set") {
+									with_tag(Val.conc(x_abs), pair("SubUniv", pair("Set", 0)), E)
+								}
+								else { E }
+							is_set_type_go(allow_abs, E_q, Val.conc(Val.conc_val(F_v)(x_abs)))
+						}
+						else { allow_abs }
+					}
+					else { allow_abs }
 				}
 			}
 		}
