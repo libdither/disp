@@ -2,24 +2,29 @@
 
 **Repo:** https://github.com/leanprover/lean4 (8,686★, 269 contributors, v4.33.0-rc2 released 2026-08-03)
 **Verified activity:** 100+ commits in the last 3 months; the single most-resourced project in this survey.
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `95d1c02fcf4f` lean4, `23fd0341e823` lean4lean, `26cd00e9c7ae` lean4export)
 
 ## What it is
 
 A dependently-typed language and proof assistant that is also a real programming
 language — self-hosted (Lean's elaborator, tactic framework, and much of the
-compiler are written in Lean), compiling via C. It is the gravitational center of
+compiler are written in Lean), compiling via C and calling C libraries through
+[`@[extern]` FFI](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/doc/dev/ffi.md). It is the gravitational center of
 the 2025–2026 AI-proving wave: Harmonic, Math Inc, Axiom Math, DeepMind's
 AlphaProof, AWS's Cedar, Verity, and Velvet/Loom all target Lean.
 
 ## The parts that matter to disp
 
-**Metacircularity that shipped.** Lean's elaborator is written in Lean; `Expr` is a
+**Metacircularity that shipped.** Lean's elaborator is written in Lean; [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) is a
 first-class inductive type; `MetaM`/`TacticM` let ordinary Lean programs construct
 and inspect terms. This is disp's §3 discipline, realized in a mainstream system —
 and it is *the* existence proof that "the checker is a program in the language" is
-compatible with being fast and widely used. **Lean4Lean** (Carneiro) is a Lean-4
+compatible with being fast and widely used. [**Lean4Lean**](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) (Carneiro) is a Lean-4
 kernel written in Lean 4, pushed 2026-08-03, the direct analogue of disp's
-self-verification goal (Q5).
+self-verification goal (Q5). For fast-path replacement, [`@[csimp]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Compiler/CSimpAttr.lean)
+substitutes a faster implementation only on a kernel-checked equality proof, while
+[`@[implemented_by]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Compiler/ImplementedByAttr.lean)
+is the unchecked escape hatch.
 
 **Reflection is quotation-based, not intensional.** This is the key divergence.
 Lean's `Expr` is a *deep embedding*: you inspect a data structure that represents
@@ -49,10 +54,10 @@ scaffolding changes that dramatically (see `velvet-loom-wybecoder.md`).
 
 | Axis | Lean 4 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✅ 100% (quotation) | Full metaprogramming, but via quotation/`Expr` deep embedding, not native intensionality. | 1 · 1 · 1 — `Expr` is programs-as-data; lean4lean is a checker for Lean written in Lean, an ordinary function |
+| G1 Substrate | ✅ 100% (quotation) | Full metaprogramming, but via quotation/[`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) deep embedding, not native intensionality; [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) is a checker written in Lean as an ordinary function. | 1 · 1 · 1 — [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) is programs-as-data; [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) is a checker for Lean written in Lean, an ordinary function |
 | G2 Specification | ✅ 90% (dependent) | Full dependent types + universes + mathlib. Far more spec power than disp has today. Equality: Intensional MLTT + axioms. Rewriting is human/tactic-driven, not a decidable licensing relation. Same wall disp faces, answered socially (mathlib) rather than structurally. | 1 · 1 · ½(propositional) — full dependent types, universes, mathlib; propositional equality with Quot and axioms, rewriting tactic-driven |
-| G3 Trust | ✅ 80% (small kernel) | Small trusted kernel, external checkers exist (lean4lean, lean4export). Larger than MM0's, much smaller than the elaborator. `@[csimp]` installs a faster definition only on a kernel-checked equality proof. | ½(mid-size kernel) · 1 · 1 — a small kernel, larger than MM0's; proof terms; elaborator and tactics untrusted; lean4lean and lean4export re-check; `@[csimp]` swaps a definition for one the kernel proved equal (`implemented_by` is the unchecked escape hatch) |
-| G4 Execution | ◐ 35% (via C) | Compiles via C, reference-counted; fine for tooling, **not** C/Rust-class for systems code. No cost-as-resource. No hardware model. | ½(not systems) · 0 · ½(FFI)† — via C, reference-counted; fine for tooling, not systems class; `@[extern]` calls C and returns outputs only |
+| G3 Trust | ✅ 80% (small kernel) | Small trusted kernel, external checkers exist ([`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md), [`lean4export`](https://github.com/leanprover/lean4export/blob/26cd00e9c7aee06dffe313226ada0edafb58a717/README.md)). Larger than MM0's, much smaller than the elaborator. [`@[csimp]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Compiler/CSimpAttr.lean) installs a faster definition only on a kernel-checked equality proof ([`@[implemented_by]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Compiler/ImplementedByAttr.lean) is unchecked). | ½(mid-size kernel) · 1 · 1 — a small kernel, larger than MM0's; proof terms; elaborator and tactics untrusted; lean4lean and lean4export re-check; `@[csimp]` swaps a definition for one the kernel proved equal (`implemented_by` is the unchecked escape hatch) |
+| G4 Execution | ◐ 35% (via C) | Compiles via C, reference-counted; [`@[extern]` FFI](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/doc/dev/ffi.md) calls C returning outputs only; fine for tooling, **not** C/Rust-class for systems code. No cost-as-resource. No hardware model. | ½(not systems) · 0 · ½(FFI) — via C, reference-counted; fine for tooling, not systems class; [`@[extern]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/doc/dev/ffi.md) calls C and returns outputs only |
 | G5 Search | ◐ 35% (external agents) | No built-in synthesis, but the richest external ecosystem of proof-search agents anywhere. | ½(external agents) · ½(checker only) · 0 · 0 — the richest external ecosystem of proof-search agents; nothing built in; no cost |
 
 ## What disp could steal

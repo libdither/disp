@@ -1,6 +1,7 @@
 # Idris 2 — Edwin Brady
 
 **Repo:** https://github.com/idris-lang/Idris2 (3,030★, v0.8.0 released 2025-10-31, pushed 2026-07-29)
+**Verified:** 2026-07-29 (citations verified 2026-12-03 at commit `c99e4ade741e`)
 **Relevance:** the shipping implementation of **Quantitative Type Theory** — the
 formalism disp's §9 cost-as-graded-coeffect design is built on.
 
@@ -12,7 +13,7 @@ become the *same* graded rewrite at different points of "how much input is fixed
 The named lineage is Petricek/Orchard/Mycroft coeffects, Granule, and **QTT
 (Atkey 2018; McBride 2016), shipping in Idris 2 (Brady 2021)**.
 
-Idris 2 is what that looks like when it actually ships. Every binder carries a
+Idris 2 is what that looks like when it actually ships ([multiplicities tutorial](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/tutorial/multiplicities.rst)). Every binder carries a
 quantity — `0` (erased at runtime, present only for typing), `1` (used exactly
 once), or `ω` (unrestricted):
 
@@ -37,10 +38,16 @@ one axis is.
 
 ## Other things Idris 2 does that disp's design touches
 
-- **Elaborator reflection**: Idris 2 exposes its elaborator so users can write
-  type-directed metaprograms — the same G1-by-quotation approach as Agda/Lean.
-- **Multiple backends** (Chez Scheme default, RefC, JS): a plurality discipline
-  closer to disp's §10 than most languages, though without byte-identity demands.
+- **Self-hosted compiler and elaborator reflection**: Idris 2 is implemented in Idris 2
+  itself ([`src/Core/TT.idr`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/TT.idr)),
+  and exposes its elaborator through [`Language.Reflection`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/libs/base/Language/Reflection.idr)
+  so users can write type-directed metaprograms — the same G1-by-quotation approach as Agda/Lean.
+- **Multiple backends and `%foreign` FFI** (Chez Scheme default, RefC, JS): a plurality discipline
+  closer to disp's §10 than most languages, though without byte-identity demands;
+  [`%foreign` declarations](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/ffi/ffi.rst)
+  call C/Scheme/JS functions returning outputs only, and [`%transform`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/Transform.idr)
+  ([pragmas docs](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/reference/pragmas.rst))
+  rewrites expressions at compile time without proof.
 - **Totality checking** as a separate, queryable judgement — relevant because disp
   keeps evaluation total and eager as its decidability strategy (§2).
 
@@ -48,10 +55,10 @@ one axis is.
 
 | Axis | Idris 2 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✅ 83% (quotation) | Elaborator reflection, quotation-based. | 1 · 1† · ½(metaprograms) — elaborator reflection; Idris 2 is written in Idris 2 |
-| G2 Specification | ✅ 90% (dependent+QTT) | Full dependent types + QTT. Equality: Intensional MLTT; no extensional story. Same wall as Lean, without mathlib's social solution. | 1 · 1 · ½(propositional) — dependent types + QTT with a working standard library; quantities give erasure; intensional propositional equality |
-| G3 Trust | ✗ 20% (trusted checker) | No LCF kernel; typechecker is the TCB. `%transform` swaps definitions unchecked. | 0 · ½(large checker) · 0 — the typechecker is the TCB; `%transform` swaps a definition at codegen, unchecked |
-| G4 Execution | ◐ 35% (Chez + erasure) | Chez backend is respectable but not C/Rust-class. **Erasure-by-quantity is genuinely relevant** to making specs free. No cost model. | ½(not systems) · 0 · ½(FFI)† — Chez backend; erasure is graded under Specification |
+| G1 Substrate | ✅ 83% (quotation) | [Elaborator reflection](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/libs/base/Language/Reflection.idr), quotation-based; self-hosted in Idris 2 ([`src/Core/TT.idr`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/TT.idr)). | 1 · 1 · ½(metaprograms) — [elaborator reflection](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/libs/base/Language/Reflection.idr); Idris 2 is [written in Idris 2](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/TT.idr) |
+| G2 Specification | ✅ 90% (dependent+QTT) | Full dependent types + [QTT](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/tutorial/multiplicities.rst). Equality: Intensional MLTT; no extensional story. Same wall as Lean, without mathlib's social solution. | 1 · 1 · ½(propositional) — dependent types + QTT with a working standard library; quantities give erasure; intensional propositional equality |
+| G3 Trust | ✗ 20% (trusted checker) | No LCF kernel; typechecker is the TCB. [`%transform`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/Transform.idr) swaps definitions unchecked. | 0 · ½(large checker) · 0 — the typechecker is the TCB; `%transform` swaps a definition at codegen, unchecked |
+| G4 Execution | ◐ 35% (Chez + erasure) | Chez backend is respectable but not C/Rust-class; [`%foreign` FFI](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/ffi/ffi.rst) calls host functions returning outputs only. **Erasure-by-quantity is genuinely relevant** to making specs free. No cost model. | ½(not systems) · 0 · ½(FFI) — Chez backend with [`%foreign` FFI](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/ffi/ffi.rst); erasure is graded under Specification |
 | G5 Search | ✗ 0% (basic auto) | Proof search (`auto`) is basic. No synthesis, no optimizer. | 0 · 0 · 0 · 0 — `auto` is basic |
 
 ## What disp could steal

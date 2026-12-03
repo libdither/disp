@@ -4,7 +4,8 @@
 author's own https://github.com/sfultong/stand-in-language has 33★ and 50+ experiment branches).
 History since 2016-04; 54–125 commits every year since 2021; hhefesto's PRs merge every few weeks.
 **Written in:** Haskell, ~12.6k lines including tests, a 1k-line LSP, and docs. Nix + cabal. Apache-2.0.
-**Clone inspected:** yes — `README.md`, `CHANGELOG.md`, `src/Telomare/{IR/Base, Size, Size/IR,
+**Verified:** 2026-08-13 (citations verified 2026-12-03 at commits `4e97040795d6` org repo, `db6396776b32` sfultong fork)
+**Clone inspected:** yes — [`README.md`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/README.md), [`CHANGELOG.md`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/CHANGELOG.md), `src/Telomare/{IR/Base, Size, Size/IR,
 Machine, TypeCheck, Eval/Meter, Eval/Reference, Certificate, Levels, Fast, Desugar}.hs`,
 `Prelude.tel`, `test/programs/limits/`, `test/NatUDTTests.hs`, and the three 2016–2018 essays
 the README links. Not built: sizing tic-tac-toe takes ~70 s and a UDT test compile 5–6 min.
@@ -100,11 +101,11 @@ affine-only boundary disp measured.
 
 | Axis | Telomare | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (env only) | Closures are pairs, so a program can project a closure's *environment*; its code is an opaque `Defer`. No self-interpreter, no checker-in-the-language: every analysis is Haskell. | ½(env only) · 0 · 0 — a closure's environment can be projected, its code cannot; every analysis is Haskell |
+| G1 Substrate | ✗ 17% (env only) | Closures are pairs ([`Machine.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Machine.hs)), so a program can project a closure's *environment*; its code is an opaque `Defer`. No self-interpreter, no checker-in-the-language: every analysis is Haskell. | ½(env only) · 0 · 0 — a closure's environment can be projected ([`Machine.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Machine.hs)), its code cannot; every analysis is Haskell |
 | G2 Specification | ✗ 22% (STLC+refinements) | Static layer is STLC-shaped (no polymorphism, an `Any` escape). Refinements are predicates, checked statically only when the failure is unconditional. No dependent types, no proofs. Equality: Structural only (`shallowEq1` for merging superpositions). No equivalence story. | ½(runtime refinements) · 0 · 0 — STLC-shaped statics with refinements as runtime validators; a static, inferred iteration bound per site; structural equality only |
-| G3 Trust | ✗ 0% (report only) | Trusted base is the whole compiler. `--certificate` is a *report*, not a re-checkable certificate; `.telc` artifacts carry counts nothing independent verifies. | 0 · 0 · 0 — the whole compiler is trusted; `--certificate` is a report nothing re-checks |
-| G4 Execution | ✗ 15% (static bounds) | Perf: Haskell tree-walker; sizing tic-tac-toe ≈ 70 s, a UDT test compile 5–6 min. Cost: a static, inferred, input-universal per-site bound (ahead of disp) plus a measured step/node meter (level with disp's `ApplyStats`). No hardware model. | 0 · 0 · ½(cost report) — a Haskell tree-walker; `--meter` counts steps and nodes deterministically; the static bound is graded under Specification |
-| G5 Search | ✗ 0% (none) | No synthesis. The superposition evaluator exists but is pointed at bounds, not candidates. | 0 · 0 · 0 · 0 — superposition is aimed at bounds, not candidates |
+| G3 Trust | ✗ 0% (report only) | Trusted base is the whole compiler. `--certificate` ([`Certificate.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Certificate.hs)) is a *report*, not a re-checkable certificate; `.telc` artifacts carry counts nothing independent verifies. | 0 · 0 · 0 — the whole compiler is trusted; `--certificate` is a report nothing re-checks |
+| G4 Execution | ✗ 15% (static bounds) | Perf: Haskell tree-walker ([`Eval/Reference.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Eval/Reference.hs)); sizing tic-tac-toe ≈ 70 s, a UDT test compile 5–6 min. Cost: a static, inferred, input-universal per-site bound (ahead of disp) plus a measured step/node meter ([`Eval/Meter.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Eval/Meter.hs), level with disp's `ApplyStats`). No hardware model. | 0 · 0 · ½(cost report) — a Haskell tree-walker; [`--meter`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Eval/Meter.hs) counts steps and nodes deterministically; the static bound is graded under Specification |
+| G5 Search | ✗ 0% (none) | No synthesis. The superposition evaluator ([`Machine.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Machine.hs)) exists but is pointed at bounds, not candidates. | 0 · 0 · 0 · 0 — superposition is aimed at bounds, not candidates |
 
 ## What disp could steal
 

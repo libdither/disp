@@ -1,6 +1,7 @@
 # Agda + Cubical Agda
 
-**Repo:** https://github.com/agda/agda (2,905★, pushed 2026-08-03)
+**Repo:** https://github.com/agda/agda (2,905★, pushed 2026-08-03) · [agda/cubical](https://github.com/agda/cubical) (cubical library)
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `b2174cf23a05` agda, `70f296ea47db` cubical)
 **Relevance:** the reference implementation of the two things disp lists as
 "designed but not built" — cubical path types — and of *reflection done in a
 dependently-typed language*.
@@ -10,7 +11,8 @@ dependently-typed language*.
 ### 1. Cubical type theory = the heavyweight answer to equality
 
 FOUNDATIONS §7 lists three responses to the intensional-equality problem, and
-cubical (CCHM 2016, Cubical Agda JFP 2021) is the one that *fully computes*:
+[Cubical Agda](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/cubical.lagda.rst)
+(CCHM 2016, Cubical Agda JFP 2021; library in [`agda/cubical`](https://github.com/agda/cubical/blob/70f296ea47dbe6bcce16706dd0f8c253907e45c4/README.md)) is the one that *fully computes*:
 computational univalence, higher inductive types, function extensionality as a
 theorem rather than an axiom. If two implementations are equivalent, univalence
 lets you transport everything proved about one to the other — which is exactly the
@@ -28,8 +30,11 @@ trying this — a path is another cell kind.
 
 ### 2. Agda's reflection = what G1 looks like without an intensional substrate
 
-Agda has a full reflection API: `quoteTerm`, `unquote`, `Term`/`Name` as inspectable
-data, macros that run in `TC`. This is the mainstream way to get programs-as-data —
+Agda has a full [reflection API](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/reflection.lagda.rst)
+([`Agda.Builtin.Reflection`](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/src/data/lib/prim/Agda/Builtin/Reflection.agda)):
+`quoteTerm`, `unquote`, `Term`/`Name` as inspectable data, and macros in the `TC`
+monad that invoke Agda's Haskell typechecker (`inferType`, `checkType`, `unify`)
+at compile time. This is the mainstream way to get programs-as-data —
 and it is precisely the **quotation-based** approach disp's substrate avoids.
 
 The comparison is instructive. In Agda, to inspect a program you *quote* it,
@@ -53,15 +58,20 @@ point and a soundness hazard"). Agda keeps both. disp's walker must actively
 (`test param_apply (Pi Nat ({_} -> Bool)) ({x} -> is_fork x) = Err`) — to recover
 what Agda gets for free.
 
+For execution, Agda ships [GHC and JS compiler backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst)
+with a [Foreign Function Interface](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst)
+(`FOREIGN` / `COMPILE GHC` / `COMPILE JS` pragmas) that calls host code returning
+outputs only and lets `COMPILE` pragmas swap definitions for unchecked Haskell.
+
 ## Scorecard
 
 | Axis | Agda/Cubical | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ◐ 50% (quotation) | Full reflection API, quotation-based. The best non-intensional G1. | 1 · 0 · ½(metaprograms)† — `quoteTerm`/`unquote`; the checker is Haskell, reachable through the TC monad |
-| G2 Specification | ✅ 100% (HoTT) | Full dependent types + HITs + univalence. Strictly stronger than disp's current type theory. Equality: Cubical: computational univalence. The answer disp cites and has not integrated. | 1 · 1 · 1 — dependent types, HITs, univalence with the standard and cubical libraries; cubical equality computes |
-| G3 Trust | ✗ 20% (big checker) | No LCF kernel; the typechecker is the TCB and it is large. Weaker than disp's design here. `COMPILE` pragmas swap in unchecked Haskell. | 0 · ½(large checker) · 0 — the large typechecker is the TCB; proof terms exist, nothing smaller re-checks them; `COMPILE` pragmas swap a definition for unchecked Haskell |
-| G4 Execution | ✗ 15% (GHC/JS) | GHC/JS backends, research-grade. No systems performance, no cost model. | 0 · 0 · ½(FFI)† — research-grade GHC/JS backends |
-| G5 Search | ✗ 0% (none) | Auto/agda-mode search is trivial. No synthesis. | 0 · 0 · 0 · 0 — `auto` is trivial |
+| G1 Substrate | ◐ 50% (quotation) | Full [reflection API](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/reflection.lagda.rst) (`quoteTerm`/`unquote` and `TC` monad in [`Agda.Builtin.Reflection`](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/src/data/lib/prim/Agda/Builtin/Reflection.agda)), quotation-based, reaching the Haskell checker from compile-time macros. | 1 · 0 · ½(metaprograms) — `quoteTerm`/`unquote` ([`Agda.Builtin.Reflection`](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/src/data/lib/prim/Agda/Builtin/Reflection.agda)); the checker is Haskell, reachable through the TC monad |
+| G2 Specification | ✅ 100% (HoTT) | Full dependent types + HITs + univalence ([Cubical Agda](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/cubical.lagda.rst), [`agda/cubical`](https://github.com/agda/cubical/blob/70f296ea47dbe6bcce16706dd0f8c253907e45c4/README.md)). Equality: Cubical: computational univalence. | 1 · 1 · 1 — dependent types, HITs, univalence with the standard and cubical libraries; cubical equality computes |
+| G3 Trust | ✗ 20% (big checker) | No LCF kernel; the typechecker is the TCB and it is large. Weaker than disp's design here. [`COMPILE` pragmas](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst) swap in unchecked Haskell. | 0 · ½(large checker) · 0 — the large typechecker is the TCB; proof terms exist, nothing smaller re-checks them; `COMPILE` pragmas swap a definition for unchecked Haskell |
+| G4 Execution | ✗ 15% (GHC/JS) | [GHC/JS backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst) with [`FOREIGN` FFI](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst) returning outputs only, research-grade. No systems performance, no cost model. | 0 · 0 · ½(FFI) — research-grade [GHC/JS backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst) with [`FOREIGN` FFI](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst) |
+| G5 Search | ✗ 0% (none) | [`auto`](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/auto.rst)/agda-mode search is trivial. No synthesis. | 0 · 0 · 0 · 0 — `auto` is trivial |
 
 ## What disp could steal
 
