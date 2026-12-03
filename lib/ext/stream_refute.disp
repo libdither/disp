@@ -2,12 +2,12 @@
 // Connects `lib/kernel/` to `lib/stream.disp` and `lib/verdict.disp` so refutation
 // cleanly separates `"Proved"` (finite domain exhausted) from `refuted(c)` from `"Open"` (budget spent).
 // lint-allow-file(no-tree-type)
-open use "prelude.disp"
+open use "../kernel/prelude.disp"
 open use "../machine.disp"
 open use "../verdict.disp"
 open use "../stream.disp"
-open use "engine.disp"
-open use "formers.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers.disp"
 
 /// Finite type descriptor (`pair("Finite", pair(members, type_val))`)
 FiniteDesc : Type := Pair(The(List(Nat), "Finite"), Pair(List(Tree), TypeVal))
@@ -18,8 +18,8 @@ raw {
 	open use raw "../machine.disp"
 	open use raw "../verdict.disp"
 	open use raw "../stream.disp"
-	open use raw "engine.disp"
-	open use raw "formers.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers.disp"
 
 	// ---------------------------------------------------------------- decidable finite types
 	/// Membership predicate for a finite list of concrete members

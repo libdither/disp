@@ -6,6 +6,8 @@
 //   - Parametricity walls are never bypassed by calling `T(x)` on an abstract value
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
+open use raw "../../ext/extensions.disp"
+open use raw "../../ext/resources.disp"
 
 rec dbl_n : {n : Nat} -> Nat :=> if (is_zero(n)) { zero } else { succ(succ(dbl_n(nat_pred(n)))) }
 dup_fn := {n} => pair(n, n)

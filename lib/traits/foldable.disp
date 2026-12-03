@@ -2,6 +2,7 @@
 // and `to_list` from a right fold `rfold`. Every derived export carries a pointwise-equivalence
 // guard so concrete types can attach proven-equivalent `.opt.disp` overrides.
 open use "../kernel/prelude.disp"
+open use raw "../guards.disp"
 
 open given {
 	F : Type -> Type

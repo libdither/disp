@@ -1,16 +1,16 @@
 // Guarded recursion presheaf (`Later`, `Always`, `Nu`, `gfix`):
 // suspended `shift o thunk` later modality (respecting eager `shift_not_mono`),
 // clock-closed `Always` (right adjoint `lim`), guarded coinductive `Nu`, and the Löb fixed point `gfix`.
-open use "../prelude.disp"
-open use "../engine.disp"
-open use "core.disp"
+open use "../kernel/prelude.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers/core.disp"
 
 raw {
-	open use raw "../../prelude.disp"
-	open use raw "../../nat.disp"
-	open use raw "../../machine.disp"
-	open use raw "../engine.disp"
-	open use raw "core.disp"
+	open use raw "../prelude.disp"
+	open use raw "../nat.disp"
+	open use raw "../machine.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers/core.disp"
 
 	let eff_bind := Chk.bind
 

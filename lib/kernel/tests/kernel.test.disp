@@ -7,8 +7,9 @@ open use raw "../../prelude.disp"
 open use raw "../../list.disp"
 open use raw "../engine.disp"
 open use raw "../formers.disp"
-open use raw "../resources.disp"
-open use raw "../stream_refute.disp"
+open use raw "../../ext/extensions.disp"
+open use raw "../../ext/resources.disp"
+open use raw "../../ext/stream_refute.disp"
 open use raw "../kernel.disp"
 
 rec NatP : {v : Tree} -> Bool :=> if (is_leaf(v)) { true } else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } } else { false }

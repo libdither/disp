@@ -1,16 +1,16 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`ForallIn`), and `elab_settings` world helpers.
-open use "prelude.disp"
-open use "engine.disp"
-open use "formers.disp"
+open use "../kernel/prelude.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers.disp"
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
 	open use raw "../record.disp"
 	open use raw "../machine.disp"
-	open use raw "engine.disp"
-	open use raw "formers.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers.disp"
 
 	let eff_bind := Chk.bind
 
@@ -204,15 +204,6 @@ raw {
 		SubUniverse("Fin", ["Pure", "Total"], lvl, classify_world(WorldPolicy.new{ unres_pi_ok := false, eff_ok := false, inf_ok := false, fn_ok := false }))
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
-
-	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(LinearPi)`).
-	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
-		if (is_zero(type_level(A))) { {fam} => fn_former(A, fam) }
-		else {
-			let tag := type_former(A)
-			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
-			else { {fam} => fn_former(A, fam) }
-		}
 
 	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W`, then delegates to `as(T, f)` via `mk_prim`.
 	let rt_as_in_world := {x, p} => { let (_W, _T, f) := p; f(x) }

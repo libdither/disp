@@ -12,6 +12,7 @@
 // The theorems at the end follow from the laws alone, for any implementation: no path joins two values that
 // some test tells apart, so in particular none joins `0` and `1`, or `Unit` and `Empty`.
 open use "../kernel/prelude.disp"
+open use raw "../ext/extensions.disp"
 
 open given {
 	/// The type of paths from `a` to `b` in `A`

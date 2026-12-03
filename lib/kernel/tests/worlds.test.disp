@@ -1,6 +1,8 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification, `as_in_world`, and `elab_settings` `type_world` example modules.
 open use "../prelude.disp"
+open use raw "../../ext/resources.disp"
+open use raw "../../ext/worlds.disp"
 open use "../../worlds/examples/total_ex.disp"
 open use "../../worlds/examples/pure_ex.disp"
 open use "../../worlds/examples/linear_ex.disp"

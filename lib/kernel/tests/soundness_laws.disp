@@ -12,6 +12,11 @@
 //  11. Observational equality (`Path` / `Path`) & equivalence (`Equiv` / `Equiv`) soundness laws
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
+open use raw "../../ext/extensions.disp"
+open use raw "../../ext/resources.disp"
+open use raw "../../ext/worlds.disp"
+open use raw "../../ext/guarded.disp"
+open use raw "../../ext/cubical.disp"
 open use raw "../../machine.disp"
 open use raw "../../record.disp"
 

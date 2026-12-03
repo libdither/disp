@@ -1,6 +1,8 @@
 // Resource, substructural, graded sensitivity, effect protocol, and cost type suites
 // built directly on `lib/kernel/kernel.disp`'s extensible `meta.ext` state.
 open use "../prelude.disp"
+open use raw "../../ext/extensions.disp"
+open use raw "../../ext/resources.disp"
 open use raw "../../growth.disp"
 
 NN := Nat -> Nat

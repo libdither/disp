@@ -1,5 +1,6 @@
 // Cartesian cubical standard library: circle path algebra, signed integers, DoubleCover, `loop != refl`, and `winding`.
 open use "kernel/prelude.disp"
+open use raw "ext/cubical.disp"
 
 /// Signed integers (`pair(true, n) = +n`, `pair(false, n) = -(n+1)`) with canonical bijection `Int.succ` / `Int.pred`
 Int : Type_0 := Pair(Bool, Nat)

@@ -1,15 +1,15 @@
 // Behavioral type extensions: quotients (`Quotient`, `QuotPi`), opaque eliminators (`Opaque`), and step-bounded functions (`BoundedPi`, `Bounded`).
-open use "../prelude.disp"
-open use "../engine.disp"
-open use "core.disp"
+open use "../kernel/prelude.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers/core.disp"
 
 raw {
-	open use raw "../../prelude.disp"
-	open use raw "../../nat.disp"
-	open use raw "../../list.disp"
-	open use raw "../../machine.disp"
-	open use raw "../engine.disp"
-	open use raw "core.disp"
+	open use raw "../prelude.disp"
+	open use raw "../nat.disp"
+	open use raw "../list.disp"
+	open use raw "../machine.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers/core.disp"
 
 	let eff_bind := Chk.bind
 

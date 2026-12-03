@@ -1,9 +1,14 @@
 // Finite-data type world overlay: only finite non-recursive data & pairs (forbids Nat, List, recursive ADTs, and functions).
+// lint-allow-file(require-export-annotation)
 open use raw "../prelude.disp"
 open use raw "../kernel/engine.disp"
-open use raw "../kernel/worlds.disp"
+let W := use raw "../ext/worlds.disp"
+
+FinType := W.FinType
+FinType_0 := W.FinType_0
+FinType_1 := W.FinType_1
 
 elab_settings := [
-	pair("type_world", FinType_0),
-	pair("as", as_in_world(FinType_0))
+	pair("type_world", W.FinType_0),
+	pair("as", W.as_in_world(W.FinType_0))
 ]
