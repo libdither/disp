@@ -1,0 +1,68 @@
+// Cartesian cubical standard library: circle path algebra, signed integers, DoubleCover, `loop != refl`, and `winding`.
+open use "kernel/prelude.disp"
+
+/// Signed integers (`pair(true, n) = +n`, `pair(false, n) = -(n+1)`) with canonical bijection `Int.succ` / `Int.pred`
+Int : Type_0 := Pair(Bool, Nat)
+
+impl Int {
+	/// Non-negative integer `+n`
+	pos : Nat -> Int := {n} => pair(true, n)
+	/// Negative integer `-(n+1)` (`neg(0) = -1`, `neg(1) = -2`, ...)
+	neg : Nat -> Int := {n} => pair(false, n)
+
+	/// Successor on signed integers (`z + 1`)
+	succ : Int -> Int := {z} =>
+		if (z.fst) { pair(true, succ(z.snd)) }
+		else if (is_zero(z.snd)) { pair(true, 0) }
+		else { pair(false, nat_pred(z.snd)) }
+
+	/// Predecessor on signed integers (`z - 1`)
+	pred : Int -> Int := {z} =>
+		if (z.fst) { if (is_zero(z.snd)) { pair(false, 0) } else { pair(true, nat_pred(z.snd)) } }
+		else { pair(false, succ(z.snd)) }
+
+	/// Equivalence `Int ~= Int` shifting by `+1` / `-1`
+	succ_equiv : Equiv(Int, Int) := pair(Int.succ, pair(Int.pred, pair({_x} => t, {_y} => t)))
+}
+
+/// Boolean negation equivalence `Bool ~= Bool`
+flip_equiv : Equiv(Bool, Bool) := pair(not, pair(not, pair({_x} => t, {_y} => t)))
+
+/// Reflexive constant path on `S1`
+s1_refl : {a : S1} -> Path(S1, a, a) :=> {_i} => a
+
+/// Cubical path inversion on `S1` via `Kan.hcom`
+s1_sym : {a : S1, b : S1, p : Path(S1, a, b)} -> Path(S1, b, a) :=>
+	{i} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {j} => p(j)), pair(pair(i, I1), {_j} => a)], a)
+
+/// Cubical path composition on `S1` via `Kan.hcom`
+s1_trans : {a : S1, b : S1, c : S1, p : Path(S1, a, b), q : Path(S1, b, c)} -> Path(S1, a, c) :=>
+	{i} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {_j} => a), pair(pair(i, I1), {j} => q(j))], p(i))
+
+/// Double cover `S1 -> Type_0` mapping `base |-> Bool` and `loop |-> ua_line(flip_equiv)`
+let double_cover := {x} => S1.elim({_} => Type_0, Bool, ua_line(Bool, Bool, flip_equiv), x)
+DoubleCover : S1 -> Type_0 := double_cover
+
+/// Parity of a loop on `S1` (`false` for even winding, `true` for odd winding)
+let parity_of := {p} => Kan.coe(I0, I1, {i} => double_cover(p(i)), false)
+parity : Path(S1, S1.base, S1.base) -> Bool := parity_of
+
+/// Constructive proof that `S1.loop != refl` inside the kernel (disproving UIP on `S1`)
+loop_ne_refl : Path(Path(S1, S1.base, S1.base), S1.loop, {_i} => S1.base) -> Empty := {sq} =>
+	Kan.coe(I0, I1, {i} => if (parity_of(sq(i))) { Unit } else { Empty }, t)
+
+/// Universal cover (helix) `S1 -> Type_0` mapping `base |-> Int` and `loop |-> ua_line(Int.succ_equiv)`
+let helix_of := {x} => S1.elim({_} => Type_0, Int, ua_line(Int, Int, Int.succ_equiv), x)
+Helix : S1 -> Type_0 := helix_of
+
+/// Winding number map `pi_1(S1) -> Int`
+winding : Path(S1, S1.base, S1.base) -> Int := {p} => Kan.coe(I0, I1, {i} => helix_of(p(i)), Int.pos(0))
+
+/// Checked level-0 univalence line `ua_line_0(A, B, e) : Interval -> Type_0`
+ua_line_0 : {A : Type_0, B : Type_0, e : Equiv(A, B)} -> Interval -> Type_0 :=> ua_line(A, B, e)
+
+/// Checked level-0 circle eliminator `s1_elim_0(P, b, l, x) : P(x)`
+s1_elim_0 : {P : S1 -> Type_0, b : P(S1.base), l : PathOver(P, S1.loop, b, b), x : S1} -> P(x) :=> S1.elim(P, b, l, x)
+
+/// Checked level-0 transport along a line of types `A_line : Interval -> Type_0`
+kan_transport : {A_line : Interval -> Type_0, a : A_line(I0)} -> A_line(I1) :=> Kan.coe(I0, I1, A_line, a)

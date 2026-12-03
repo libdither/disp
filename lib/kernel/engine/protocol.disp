@@ -19,6 +19,7 @@ raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../nat.disp"
 	open use raw "../../list.disp"
+	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 	open use raw "../../trees.disp"
 	let tried := Trees.tried
@@ -28,13 +29,35 @@ raw {
 	open use raw "base_steps.disp"
 	open use raw "layers.disp"
 
+	/// Optional per-former facets (`higher`, `path`, `transport`, `kan`); `t` = default 0-truncated former
+	export Record.new("Facets") {
+		higher : Bool
+		path : Tree
+		transport : Tree
+		kan : Tree
+	}
+	/// Custom `Path` facet (`chk` + `asm` handlers)
+	export Record.new("PathFacet") {
+		chk : Tree
+		asm : Tree
+	}
+	/// Per-former Kan operations (`coe_rt`, `coe_chk`, `hcom_rt`, `hcom_chk`; `t` = discrete default)
+	export Record.new("KanFacet") {
+		coe_rt : Tree
+		coe_chk : Tree
+		hcom_rt : Tree
+		hcom_chk : Tree
+	}
+
 	// ---------------------------------------------------------------- callable stratified type constructors & inspectors
-	/// Pre-built former bundle `pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))` (built once per former)
+	/// Pre-built former bundle `pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))` (built once per former)
+	mk_former_ext : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat), shape_fn : Any, facets : Any} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+		pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))
 	mk_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat), shape_fn : Any} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-		pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, shape_fn))))
+		mk_former_ext(chk_fn, asm_fn, tag, cap, shape_fn, t)
 	mk_leaf_former : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat)} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-		mk_former(chk_fn, asm_fn, tag, cap, t)
-	let DEFAULT_META := pair("", pair("", t))
+		mk_former_ext(chk_fn, asm_fn, tag, cap, t, t)
+	let DEFAULT_META := pair("", pair("", pair(t, t)))
 
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 	mk_type_f_at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
@@ -43,6 +66,8 @@ raw {
 		mk_type_f_at(0, data, fns)
 	mk_type_m : {tag : List(Nat), cap : List(Nat), chk : Any, asm : Any} -> Type_0 :=>
 		mk_type_f_at(0, t, mk_leaf_former({_d} => chk, {_d} => asm, tag, cap))
+	mk_type_ext : {tag : List(Nat), cap : List(Nat), chk : Any, asm : Any, facets : Any} -> Type_0 :=>
+		mk_type_f_at(0, t, mk_former_ext({_d} => chk, {_d} => asm, tag, cap, t, facets))
 	mk_type_at : {lvl : Nat, chk : Any, asm : Any} -> TypeVal :=>
 		mk_type_f_at(lvl, t, pair({_d} => chk, pair({_d} => asm, DEFAULT_META)))
 	mk_type : {chk : Any, asm : Any} -> Type_0 :=>
@@ -72,6 +97,26 @@ raw {
 			if (Val.is_conc(lv)) { Val.conc_val(lv) } else { 0 }
 		}
 		else { 0 }
+	/// Open `Facets` record on a runtime `TypeVal`, or `t` if none
+	type_facets :: Tree -> Tree := {T} =>
+		if (is_type_val(T)) {
+			let (_k, body) := T.snd
+			let (_lvl, _d, fns) := body
+			if (is_fork(fns)) {
+				let (_c, r1) := fns
+				if (is_fork(r1)) {
+					let (_a, meta) := r1
+					if (is_fork(meta)) {
+						let (_tag, m1) := meta
+						if (is_fork(m1)) {
+							let (_cap, m2) := m1
+							if (is_fork(m2)) { m2.snd } else { t }
+						} else { t }
+					} else { t }
+				} else { t }
+			} else { t }
+		}
+		else { t }
 
 	define_asm : {sym_fn : Tree, ref_fn : Tree} -> Tree :=> {d_v, u, backing, E} =>
 		if (backing == "None") { sym_fn(d_v, u, E) } else { ref_fn(d_v, u, backing.snd, E) }
@@ -186,6 +231,26 @@ raw {
 		quant : {A_v : Tree, rec_T : Tree, f : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
 			Eval.quantify(E, fuel, next, A_v, rec_T, f, {E1, fl1, nx1, arg, backing, k_in} => body(arg, backing)(E1, fl1, nx1, k_in), k)
 		from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
+		/// Bridge a `Chk` action `{payload_v, x} => Chk(res)` into a `mk_prim` check-mode step handler
+		prim : {body : Tree} -> Tree :=> {req} => {
+			let (run_fn, self, fuel, next, payload_v, x, stack, k) := req
+			body(payload_v, x)(self, fuel, next, {E1, fl1, nx1, v} =>
+				run_fn(E1, fl1, nx1, Eval.deliver_m(E1, v, stack), k))
+		}
+		/// Run `body` under a temporary scoped evaluator `E_new`, restoring the outer evaluator (carrying `user_ext`)
+		with_ev : {E_new : Eval, body : Eval -> Tree} -> Tree :=> {E, fuel, next, k} =>
+			body(E_new, fuel, next, {E1, fl1, nx1, v} => k(Eval.carry_ext(E, E1), fl1, nx1, v))
+		/// Run `body` with `sure = true` (skipping redundant premise re-checks), preserving any newly installed handlers
+		sure : {body : Tree} -> Tree :=> {E, fuel, next, k} =>
+			body(Eval.set_sure(E, true), fuel, next, {E1, fl1, nx1, v} =>
+				k(Eval.set_sure(E1, Eval.sure(E)), fl1, nx1, v))
+		/// Allocate a fresh symbolic handle assumed at `T_v` (pruning if `T_v` is empty)
+		fresh :: {tag : Tree, T_v : Tree} -> Tree :=> {E, fuel, next, k} => {
+			let r := mk_fresh(pair(tag, next))
+			let E1 := as_type_v(Eval.unbox_val(E, T_v)).snd(r, "None", E)
+			if (is_pruned(E1)) { pruned_res(E, fuel) }
+			else { k(E1, fuel, succ(next), r) }
+		}
 		if_tagged : {tag : Tree, v : Tree, body : Tree} -> Tree :=> {E, fuel, next, k} =>
 			if (Eval.has_tag(E, tag, v)) { k(E, fuel, next, v) } else { body(E, fuel, next, k) }
 		apply_fam : {fam_v : Tree, arg_v : Tree} -> Tree :=> {E, fuel, next, k} =>

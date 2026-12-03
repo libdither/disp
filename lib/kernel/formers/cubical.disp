@@ -1,0 +1,659 @@
+// Cartesian cubical presheaf & Kan plug-ins (`Interval`, `Kan.{coe,hcom}`, `PathOver`, `Glue`/`ua_line`, `S1`):
+// built compositionally via `Facets` / `PathFacet` / `KanFacet`, `mk_prim`, `Chk.prim`, and `CubTerm`.
+open use "../prelude.disp"
+open use "../engine.disp"
+open use "core.disp"
+open use "path.disp"
+
+raw {
+	open use raw "../../prelude.disp"
+	open use raw "../../nat.disp"
+	open use raw "../../list.disp"
+	open use raw "../../enum.disp"
+	open use raw "../../machine.disp"
+	open use raw "../engine.disp"
+	open use raw "core.disp"
+	open use raw "path.disp"
+
+	let eff_bind := Chk.bind
+
+	export Enum.new("CubTerm") <
+		S1Base : []
+		S1Loop : [Any]
+		GlueIn : [Any, Any, Any]
+		Hcom : [Any, Any, Any, Any, Any]
+		KanNeutral : [Any, Any]
+	>
+
+	let cub_sym := {term} => Val.sym("Cub", term)
+	let is_cub_sym := {v} => Val.is_sym(v) && Val.sym_kind(v) == "Cub"
+	let s1_base_v := Val.conc(CubTerm.S1Base)
+	let ask_glue_b := Val.sym("AskGlueB", t)
+
+	let mk_prim_v := {rt_fn, chk_fn, payload_v} =>
+		Val.fork(Val.conc(t(prim_apply)), Val.fork(Val.leaf, Val.fork(Val.conc(pair(rt_fn, chk_fn)), payload_v)))
+
+	// ================================================================ 1. Interval & dimension helpers
+	I0 : Bool := false
+	I1 : Bool := true
+	with_dim : {u : Val, E : Eval} -> Eval :=> with_sealed("Dim", u, E)
+	is_dim_end : {v : Val} -> Bool :=> v == Val.false || v == Val.true
+	is_dim_val :: {E : Eval, v : Val} -> Bool :=> is_dim_end(v) || Eval.has_tag(E, "Dim", v)
+
+	let interval_chk := {E, fuel, next, v, k} => {
+		let rv := Eval.deep_resolve(E, v)
+		if (is_dim_val(E, rv)) { k(E, fuel, next, v) }
+		else { Why.fault(Why.rejected(diag_val(E, rv))) }
+	}
+	let interval_asm := {u, backing, E} =>
+		if (backing == "None") { with_dim(u, E) }
+		else {
+			let rc := Eval.deep_resolve(E, backing.snd)
+			if (is_dim_end(rc)) { with_subst(u, rc, E) } else { prune_ev(E) }
+		}
+	/// Cartesian cubical interval `Interval` (`I0 = false`, `I1 = true`, plus sealed dimension variables)
+	Interval : Type_0 := mk_type_m("Interval", "Inf", interval_chk, interval_asm)
+
+	let rec find_face := {eq_fn, fs} =>
+		if (is_fork(fs)) {
+			let (cl, rest) := fs
+			let (d1, d2) := cl.fst
+			if (eq_fn(d1, d2)) { found(cl.snd) } else { find_face(eq_fn, rest) }
+		}
+		else { nothing }
+	let find_face_eq := {fs} => find_face({a, b} => a == b, fs)
+	let find_face_end := {fs, d_tok, target} =>
+		find_face({a, b} => a == d_tok && b == target || b == d_tok && a == target, fs)
+
+	let rec cub_resolve := {E, v} => {
+		let r := Eval.deep_resolve(E, v)
+		if (is_cub_sym(r)) {
+			match Val.sym_val(r) {
+				CubTerm.S1Loop(d0) => {
+					let d := Eval.deep_resolve(E, d0)
+					if (is_dim_end(d)) { s1_base_v } else { cub_sym(CubTerm.S1Loop(d)) }
+				}
+				CubTerm.GlueIn(d0, a, b) => {
+					let d := Eval.deep_resolve(E, d0)
+					if (d == Val.false) { cub_resolve(E, a) }
+					else if (d == Val.true) { cub_resolve(E, b) }
+					else { r }
+				}
+				_ => r
+			}
+		}
+		else if (Val.is_sym(r) && Val.sym_kind(r) == "PApp") {
+			let (ends, ud) := Val.sym_val(r)
+			let d := Eval.deep_resolve(E, ud.snd)
+			if (d == Val.false) { cub_resolve(E, ends.fst) }
+			else if (d == Val.true) { cub_resolve(E, ends.snd) }
+			else { r }
+		}
+		else { r }
+	}
+	let val_eq := {E, a, b} => {
+		let ra := Eval.deep_resolve(E, a)
+		let rb := Eval.deep_resolve(E, b)
+		ra == rb || Eval.check_eq(E, ra, rb) == "True"
+	}
+	let cub_eq := {E, x, y} => {
+		let rx := cub_resolve(E, x)
+		let ry := cub_resolve(E, y)
+		rx == ry || Eval.check_eq(E, rx, ry) == "True"
+	}
+	let rec find_face_v := {pred, fs} =>
+		if (Val.is_fork(fs)) {
+			let cl := Val.left(fs)
+			let (d1, d2) := unpack_v2(Val.left(cl))
+			if (pred(d1, d2)) { found(Val.right(cl)) } else { find_face_v(pred, Val.right(fs)) }
+		}
+		else { nothing }
+	let find_face_eq_v := {E, fs} => find_face_v({a, b} => val_eq(E, a, b), fs)
+	let find_face_end_v := {E, fs, d_v, target} =>
+		find_face_v({a, b} =>
+			val_eq(E, a, d_v) && Eval.deep_resolve(E, b) == target ||
+			val_eq(E, b, d_v) && Eval.deep_resolve(E, a) == target, fs)
+
+	// ================================================================ 2. Open Kan engine (`Kan.coe`, `Kan.hcom`, `PathOver`)
+	let rt_hcom := {x, payload} => {
+		let (A, r, s, faces) := payload
+		if (r == s) { x }
+		else {
+			let hit := find_face_eq(faces)
+			if (is_found(hit)) { hit.snd(s) }
+			else {
+				let fc := type_facets(A)
+				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom_rt))) {
+					fc.kan.hcom_rt(A, r, s, faces, x)
+				}
+				else { x }
+			}
+		}
+	}
+	let chk_hcom := Chk.prim({payload_v, x} => {
+		let (A_v, r_v, s_v, faces_v) := unpack_v4(payload_v)
+		E0 <- Chk.get_ev
+		let A_u := Eval.unbox_val(E0, Eval.deep_resolve(E0, A_v))
+		let rr := Eval.deep_resolve(E0, r_v)
+		let rs := Eval.deep_resolve(E0, s_v)
+		_  <- Chk.guard(is_dim_val(E0, rr) && is_dim_val(E0, rs), {_} => Why.fault(Why.bad_form("Hcom")))
+		let chk_faces := fix({go, fs} =>
+			if (Val.is_leaf(fs)) { Chk.pure(t) }
+			else if (not(Val.is_fork(fs))) { Chk.fail(Why.fault(Why.bad_form("Hcom"))) }
+			else {
+				let cl := Val.left(fs)
+				let rest := Val.right(fs)
+				let (d1, d2) := unpack_v2(Val.left(cl))
+				let tube := Val.right(cl)
+				let rd1 := Eval.deep_resolve(E0, d1)
+				let rd2 := Eval.deep_resolve(E0, d2)
+				_ <- Chk.guard(is_dim_val(E0, rd1) && is_dim_val(E0, rd2), {_} => Why.fault(Why.bad_form("Hcom")))
+				if (Eval.check_eq(E0, rd1, rd2) == "False") { go(rest) }
+				else {
+					let E_f := with_eq(rd1, rd2, Eval.unchecked(E0))
+					let chk_pairs := fix({go_p, ps} =>
+						if (Val.is_leaf(ps)) { Chk.pure(t) }
+						else if (not(Val.is_fork(ps))) { Chk.fail(Why.fault(Why.bad_form("Hcom"))) }
+						else {
+							let cl2 := Val.left(ps)
+							let (d1b, d2b) := unpack_v2(Val.left(cl2))
+							let rd1b := Eval.deep_resolve(E_f, d1b)
+							let rd2b := Eval.deep_resolve(E_f, d2b)
+							_ <- Chk.guard(is_dim_val(E_f, rd1b) && is_dim_val(E_f, rd2b), {_} => Why.fault(Why.bad_form("Hcom")))
+							if (Eval.check_eq(E_f, rd1b, rd2b) == "False") { go_p(Val.right(ps)) }
+							else {
+								nx <- Chk.bump_next
+								let kd := mk_fresh(pair("dim", nx))
+								_  <- Chk.with_ev(Eval.set_sure(with_dim(kd, with_eq(rd1b, rd2b, E_f)), true), {
+									t1 <- Chk.eval(tube, kd)
+									t2 <- Chk.eval(Val.right(cl2), kd)
+									Ep <- Chk.get_ev
+									Chk.guard(cub_eq(Ep, t1, t2), {_} => Why.fault(Why.bad_form("Hcom")))
+								})
+								go_p(Val.right(ps))
+							}
+						})
+					_ <- Chk.with_ev(E_f, {
+						tr <- Chk.eval(tube, rr)
+						E1 <- Chk.get_ev
+						_  <- Chk.guard(cub_eq(E1, tr, x), {_} => Why.fault(Why.bad_form("Hcom")))
+						nx <- Chk.bump_next
+						let jd := mk_fresh(pair("dim", nx))
+						Chk.with_ev(with_dim(jd, E1), {
+							tj <- Chk.eval(tube, jd)
+							Chk.val(A_u, tj)
+						})
+					})
+					_ <- chk_pairs(rest)
+					go(rest)
+				}
+			})
+		_ <- if (Eval.sure(E0)) { Chk.pure(t) } else {
+			_ <- Chk.with_ev(Eval.unchecked(E0), Chk.val(A_u, x))
+			chk_faces(faces_v)
+		}
+		if (val_eq(E0, rr, rs)) { Chk.pure(x) }
+		else {
+			let hit := find_face_eq_v(E0, faces_v)
+			if (is_found(hit)) { Chk.eval(hit.snd, rs) }
+			else {
+				let fc := type_facets_v(A_u)
+				if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.hcom_chk))) {
+					fc.kan.hcom_chk(A_u, rr, rs, faces_v, x)
+				}
+				else if (is_set_type_v(E0, A_u)) { Chk.pure(x) }
+				else { Chk.fresh("hcom", A_u) }
+			}
+		}
+	})
+
+	let rt_coe := {x, payload} => {
+		let (r0, s0, A_line0) := payload
+		let coe_rt := fix({coe_rt, depth, r, s, A_line, a} =>
+			if (r == s) { a }
+			else {
+				let d_tok := pair("CubDim", depth)
+				let coe_mid := fix({coe_mid, m_r, m_s, A_mid, m_a} =>
+					if (m_r == m_s) { m_a }
+					else if (is_fork(A_mid) && A_mid.fst == "KanNeutral") {
+						let (fn_rt, ndata) := A_mid.snd
+						fn_rt(coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a)
+					}
+					else {
+						let fc := type_facets(A_mid)
+						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe_rt))) {
+							fc.kan.coe_rt(d_tok, m_r, m_s, type_data(A_mid), m_a)
+						}
+						else if (type_former(A_mid) == "Sigma") {
+							let (X_mid, _fam) := type_data(A_mid)
+							let (a1, a2) := m_a
+							let b1 := coe_mid(m_r, m_s, X_mid, a1)
+							let b2 := coe_rt(succ(depth), m_r, m_s, {j} => type_data(A_line(j)).snd(coe_mid(m_r, j, X_mid, a1)), a2)
+							pair(b1, b2)
+						}
+						else { m_a }
+					})
+				coe_mid(r, s, A_line(d_tok), a)
+			})
+		coe_rt(0, r0, s0, A_line0, x)
+	}
+	let rec chk_coe := Chk.prim({payload_v, x} => {
+		let (r_v, s_v, A_line_v) := unpack_v3(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, r_v)
+		let rs := Eval.deep_resolve(E0, s_v)
+		_  <- Chk.guard(is_dim_val(E0, rr) && is_dim_val(E0, rs), {_} => Why.fault(Why.bad_form("Coe")))
+		_  <- if (Eval.sure(E0)) { Chk.pure(t) } else {
+			Chk.with_ev(Eval.unchecked(E0), {
+				A_r <- Chk.eval(A_line_v, rr)
+				Chk.val(A_r, x)
+			})
+		}
+		let coe_go := fix({coe_v, mr, ms, line_v, ma} => {
+			Ec <- Chk.get_ev
+			let r_r := Eval.deep_resolve(Ec, mr)
+			let r_s := Eval.deep_resolve(Ec, ms)
+			if (val_eq(Ec, r_r, r_s)) { Chk.pure(ma) }
+			else {
+				nx <- Chk.bump_next
+				let id := mk_fresh(pair("dim", nx))
+				A_i <- Chk.with_ev(with_dim(id, Eval.unchecked(Ec)), Chk.eval(line_v, id))
+				let coe_mid := fix({cm, cm_r, cm_s, A_mid, cm_a} => {
+					Em <- Chk.get_ev
+					let rr0 := Eval.deep_resolve(Em, cm_r)
+					let rs0 := Eval.deep_resolve(Em, cm_s)
+					let A_u := Eval.unbox_val(Em, Eval.deep_resolve(Em, A_mid))
+					if (val_eq(Em, rr0, rs0)) { Chk.pure(cm_a) }
+					else if (is_cub_sym(A_u)) {
+						match Val.sym_val(A_u) {
+							CubTerm.KanNeutral(fn_chk, ndata) => fn_chk(coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a)
+							_ => { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) }
+						}
+					}
+					else {
+						let fc := type_facets_v(A_u)
+						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe_chk))) {
+							fc.kan.coe_chk(id, rr0, rs0, type_data_v(A_u), cm_a)
+						}
+						else if (is_former_v(A_u, "Sigma") && Val.is_fork(Eval.deep_resolve(Em, cm_a))) {
+							let (X_mid, _fam_mid) := unpack_v2(type_data_v(A_u))
+							let (a1, a2) := unpack_v2(Eval.deep_resolve(Em, cm_a))
+							b1 <- cm(rr0, rs0, X_mid, a1)
+							let fam_line := Val.conc({ln, mk_x, r_in, a1_in} => {j} =>
+								type_data(ln(j)).snd(mk_prim(rt_coe, chk_coe, pair(r_in, pair(j, mk_x)))(a1_in)))
+							xl   <- Chk.eval(Val.conc({ln} => {j} => type_data(ln(j)).fst), line_v)
+							f1   <- Chk.eval(fam_line, line_v)
+							f2   <- Chk.eval(f1, xl)
+							f3   <- Chk.eval(f2, rr0)
+							f_ln <- Chk.eval(f3, a1)
+							b2   <- coe_v(rr0, rs0, f_ln, a2)
+							Chk.pure(Val.fork(b1, b2))
+						}
+						else {
+							A_r0 <- Chk.sure(Chk.eval(line_v, rr0))
+							A_s  <- Chk.sure(Chk.eval(line_v, rs0))
+							Es   <- Chk.get_ev
+							let A_ru := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_r0))
+							let A_su := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_s))
+							if (not(Val.occurs(id, A_u)) && val_eq(Es, A_u, A_ru) && val_eq(Es, A_u, A_su)) { Chk.pure(cm_a) }
+							else { Chk.fresh("coe", A_su) }
+						}
+					}
+				})
+				coe_mid(r_r, r_s, A_i, ma)
+			}
+		})
+		coe_go(rr, rs, A_line_v, x)
+	})
+
+	impl Kan {
+		/// Type-directed Kan coercion `Kan.coe(r, s, A_line, a) : A_line(s)` (regular: `Kan.coe(r, r, A, a) = a`)
+		coe :: {r : Any, s : Any, A_line : Any, a : Any} -> Any :=>
+			mk_prim(rt_coe, chk_coe, pair(r, pair(s, A_line)))(a)
+		/// Homogeneous Kan composition `Kan.hcom(A, r, s, faces, cap) : A`
+		hcom :: {A : TypeVal, r : Any, s : Any, faces : Any, cap : Any} -> Any :=>
+			mk_prim(rt_hcom, chk_hcom, pair(A, pair(r, pair(s, faces))))(cap)
+	}
+
+	let cub_path_facet := mk_line_path_facet("Dim", Val.false, Val.true)
+	let cub_transport_facet := {fam_v, w1, a2} => {
+		c1     <- Chk.eval(Val.conc({fm, w_in} => {i} => fm(w_in(i))), fam_v)
+		line_f <- Chk.eval(c1, w1)
+		Chk.eval(mk_prim_v(rt_coe, chk_coe, Val.fork(Val.false, Val.fork(Val.true, line_f))), a2)
+	}
+
+	/// Dependent path `PathOver(P, p, a, b)` over a line `p : Interval -> A`
+	let path_over_chk := Chk.from({payload, v} => {
+		let (P_v, p_v, a_v, b_v) := unpack_v4(payload)
+		Chk.if_tagged(pair("PathOver", payload), v, {
+			E0 <- Chk.get_ev
+			v0 <- Chk.eval(v, Val.false)
+			_  <- Chk.guard(val_eq(E0, v0, a_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E0, v0), diag_val(E0, a_v))))
+			v1 <- Chk.eval(v, Val.true)
+			_  <- Chk.guard(val_eq(E0, v1, b_v), {_} => Why.fault(Why.mismatch("Path", diag_val(E0, v1), diag_val(E0, b_v))))
+			nx <- Chk.bump_next
+			let id := mk_fresh(pair("dim", nx))
+			_  <- Chk.with_ev(with_dim(id, E0), {
+				pi <- Chk.eval(p_v, id)
+				Ti <- Chk.eval(P_v, pi)
+				vi <- Chk.eval(v, id)
+				Chk.val(Ti, vi)
+			})
+			Chk.pure(v)
+		})
+	})
+	let path_over_asm := define_asm(
+		{payload, u, E} => {
+			let (P_v, p_v, a_v, b_v) := unpack_v4(payload)
+			on_call(u, {self, fuel, next, x, stack, k, _prev} => {
+				let rx := Eval.deep_resolve(self, x)
+				if (rx == Val.false) { Eval.exec(self, fuel, next, Eval.ret(a_v, stack), k) }
+				else if (rx == Val.true) { Eval.exec(self, fuel, next, Eval.ret(b_v, stack), k) }
+				else if (Eval.has_tag(self, "Dim", rx)) {
+					Eval.pure(self, fuel, next, p_v, rx, {E1, fl1, nx1, pi} =>
+						Eval.pure(E1, fl1, nx1, P_v, pi, {E2, fl2, nx2, Ti} => {
+							let r := Val.sym("PApp", pair(pair(a_v, b_v), pair(u, rx)))
+							resume_with(assume_of_v(Ti)(r, "None", E2), fl2, nx2, r, stack, k)
+						}))
+				}
+				else { Why.fault(Why.rejected(diag_val(self, rx))) }
+			}, with_tag(u, pair("PathOver", payload), E))
+		},
+		{_payload, _u, _c_v, E} => prune_ev(E))
+	let path_over_fns := mk_former(path_over_chk, path_over_asm, "PathOver", "Inf", t)
+	PathOver : {P : Any, p : Any, a : Any, b : Any} -> Type_0 :=>
+		mk_type_f(pair(P, pair(p, pair(a, b))), path_over_fns)
+
+	// ================================================================ 3. `Glue` / Univalence plug-in
+	let rt_glue_in := {x, payload} => {
+		let (a, b) := payload
+		if (x == false) { a } else if (x == true) { b } else { CubTerm.GlueIn(x, a, b) }
+	}
+	let chk_glue_in := Chk.prim({payload_v, x} => {
+		let (a_v, b_v) := unpack_v2(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, x)
+		if (rr == Val.false) { Chk.pure(a_v) }
+		else if (rr == Val.true) { Chk.pure(b_v) }
+		else if (Eval.has_tag(E0, "Dim", rr)) { Chk.pure(cub_sym(CubTerm.GlueIn(rr, a_v, b_v))) }
+		else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+	})
+	let rt_unglue := {x, payload} => {
+		let (r, e) := payload
+		if (r == false) { e.fst(x) }
+		else if (r == true) { x }
+		else if (is_fork(x) && x.fst == "GlueIn") { let (_r0, _a0, b0) := x.snd; b0 }
+		else { x }
+	}
+	let chk_unglue := Chk.prim({payload_v, x} => {
+		let (r_v, e_v) := unpack_v2(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, r_v)
+		let rg := cub_resolve(E0, x)
+		if (rr == Val.false) { Chk.eval(Val.left(e_v), rg) }
+		else if (rr == Val.true) { Chk.pure(rg) }
+		else if (is_cub_sym(rg)) {
+			match Val.sym_val(rg) {
+				CubTerm.GlueIn(_r0, _a0, b0) => Chk.pure(b0)
+				_ => Chk.fail(Why.fault(Why.bad_form("Glue")))
+			}
+		}
+		else {
+			let hit := Eval.lookup_app(E0, rg)
+			if (is_found(hit)) {
+				let ans := hit.snd(E0, 0, 0, ask_glue_b, rg, [], t)
+				if (is_fork(ans) && ans.fst == "GlueB") { Chk.fresh("ug", ans.snd) }
+				else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+			}
+			else { Chk.fail(Why.fault(Why.bad_form("Glue"))) }
+		}
+	})
+	let glue_coe_rt := {d_tok, m_r, m_s, gdata, m_a} => {
+		let (dim, _X, _Y, e) := gdata
+		let (to_e, from_e, _inv) := e
+		if (dim != d_tok) { m_a }
+		else if (m_r == false && m_s == true) { to_e(m_a) }
+		else if (m_r == true && m_s == false) { from_e(m_a) }
+		else if (m_r == false) { CubTerm.GlueIn(m_s, m_a, to_e(m_a)) }
+		else if (m_r == true) { CubTerm.GlueIn(m_s, from_e(m_a), m_a) }
+		else {
+			let ug := rt_unglue(m_a, pair(m_r, e))
+			if (m_s == true) { ug }
+			else if (m_s == false) { from_e(ug) }
+			else { CubTerm.GlueIn(m_s, from_e(ug), ug) }
+		}
+	}
+	let glue_coe_chk := {id, rr0, rs0, gdata_v, cm_a} => {
+		let (dim_v, _Xv, _Yv, e_v) := unpack_v4(gdata_v)
+		let (to_v, from_v, _inv_v) := unpack_v3(e_v)
+		Em <- Chk.get_ev
+		if (not(val_eq(Em, dim_v, id))) { Chk.pure(cm_a) }
+		else if (rr0 == Val.false && rs0 == Val.true) { Chk.eval(to_v, cm_a) }
+		else if (rr0 == Val.true && rs0 == Val.false) { Chk.eval(from_v, cm_a) }
+		else if (rr0 == Val.false) { ea <- Chk.eval(to_v, cm_a); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, cm_a, ea))) }
+		else if (rr0 == Val.true) { fb <- Chk.eval(from_v, cm_a); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, fb, cm_a))) }
+		else {
+			ug <- Chk.eval(mk_prim_v(rt_unglue, chk_unglue, Val.fork(rr0, e_v)), cm_a)
+			if (rs0 == Val.true) { Chk.pure(ug) }
+			else if (rs0 == Val.false) { Chk.eval(from_v, ug) }
+			else { fu <- Chk.eval(from_v, ug); Chk.pure(cub_sym(CubTerm.GlueIn(rs0, fu, ug))) }
+		}
+	}
+	let glue_chk := Chk.from({payload, v} => {
+		let (r_v, A_v, B_v, e_v) := unpack_v4(payload)
+		Chk.if_tagged(pair("Glue", payload), v, {
+			E0 <- Chk.get_ev
+			let rv := Eval.deep_resolve(E0, v)
+			if (is_cub_sym(rv)) {
+				match Val.sym_val(rv) {
+					CubTerm.GlueIn(r0, a0, b0) => {
+						_  <- Chk.guard(Eval.check_eq(E0, r0, r_v) == "True", {_} => Why.fault(Why.bad_form("Glue")))
+						_  <- Chk.val(A_v, a0)
+						_  <- Chk.val(B_v, b0)
+						ea <- Chk.eval(Val.left(e_v), a0)
+						E1 <- Chk.get_ev
+						_  <- Chk.guard(Eval.check_eq(E1, ea, b0) == "True", {_} => Why.fault(Why.bad_form("Glue")))
+						Chk.pure(v)
+					}
+					_ => Chk.fault(rv)
+				}
+			}
+			else { Chk.fault(rv) }
+		})
+	})
+	let glue_asm := define_asm(
+		{payload, u, E} => {
+			let (_r_v, _A_v, B_v, _e_v) := unpack_v4(payload)
+			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (Val.is_tag_ask(f) && Val.sym_val(f) == pair("Glue", payload)) { true }
+				else if (f == ask_glue_b) { pair("GlueB", B_v) }
+				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Glue")) }
+				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Glue")) }
+				else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Glue")) }
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
+		},
+		{_payload, _u, _c_v, E} => prune_ev(E))
+	let glue_fns := mk_former_ext(
+		glue_chk, glue_asm, "Glue", "Inf",
+		{d_v} => { let (_r_v, A_v, B_v, _e_v) := unpack_v4(d_v); pair("Sub2", pair(A_v, B_v)) },
+		Facets.new(true, cub_path_facet, cub_transport_facet, KanFacet.new(glue_coe_rt, glue_coe_chk, t, t)))
+	let rt_glue := {x, payload} => {
+		let (_eqv_ty, A, B, e) := payload
+		if (x == false) { A }
+		else if (x == true) { B }
+		else { mk_type_f_at(type_level(A).max(type_level(B)), pair(x, pair(A, pair(B, e))), glue_fns) }
+	}
+	let chk_glue := Chk.prim({payload_v, x} => {
+		let (eqv_ty_v, A_v, B_v, e_v) := unpack_v4(payload_v)
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, x)
+		_  <- Chk.guard(is_dim_val(E0, rr), {_} => Why.fault(Why.bad_form("Glue")))
+		_  <- if (Eval.sure(E0)) { Chk.pure(t) } else {
+			let eqv_ok :=
+				if (is_former_v(eqv_ty_v, "Sigma")) {
+					let (F1, _fam1) := unpack_v2(type_data_v(eqv_ty_v))
+					if (is_former_v(F1, "Pi")) {
+						let (_rt, d1, c1) := unpack_v3(type_data_v(F1))
+						same_unboxed(E0, d1, A_v) && Val.k_shaped(c1) && same_unboxed(E0, Val.right(c1), B_v)
+					}
+					else { false }
+				}
+				else { false }
+			_ <- Chk.guard(eqv_ok, {_} => Why.fault(Why.bad_form("Glue")))
+			if (Val.is_conc(eqv_ty_v) && Val.is_conc(e_v)) {
+				Chk.guard(Val.conc_val(eqv_ty_v)(Val.conc_val(e_v)), {_} => Why.fault(Why.bad_form("Glue")))
+			}
+			else { Chk.with_ev(Eval.unchecked(E0), Chk.val(eqv_ty_v, e_v)) }
+		}
+		if (rr == Val.false) { Chk.pure(A_v) }
+		else if (rr == Val.true) { Chk.pure(B_v) }
+		else { Chk.pure(mk_type_val_f(type_level_v(A_v).max(type_level_v(B_v)), Val.fork(rr, Val.fork(A_v, Val.fork(B_v, e_v))), glue_fns)) }
+	})
+
+	/// Computational univalence line `ua_line(A, B, e) : Interval -> Type_0` (`I0 -> A`, `I1 -> B`, verified `e : Equiv(A, B)`)
+	ua_line :: {A : TypeVal, B : TypeVal, e : Any} -> Any :=>
+		mk_prim(rt_glue, chk_glue, pair(Equiv(A, B), pair(A, pair(B, e))))
+	Glue :: {r : Any, A : TypeVal, B : TypeVal, e : Any} -> TypeVal :=> ua_line(A, B, e)(r)
+	glue :: {r : Any, a : Any, b : Any} -> Any :=> mk_prim(rt_glue_in, chk_glue_in, pair(a, b))(r)
+	unglue :: {r : Any, e : Any, g : Any} -> Any :=> mk_prim(rt_unglue, chk_unglue, pair(r, e))(g)
+
+	// ================================================================ 4. `S1` circle HIT plug-in
+	let s1_chk := {E, fuel, next, v, k} => {
+		let rv := Eval.deep_resolve(E, v)
+		let ok_cub :=
+			if (is_cub_sym(rv)) {
+				match Val.sym_val(rv) {
+					CubTerm.S1Loop(_d) => true
+					CubTerm.Hcom(A_h, _r, _s, _fs, _c) => is_former_v(A_h, "S1")
+					_ => false
+				}
+			}
+			else { false }
+		if (rv == s1_base_v || Eval.has_tag(E, "S1", rv) || ok_cub) { k(E, fuel, next, v) }
+		else { Why.fault(Why.rejected(diag_val(E, rv))) }
+	}
+	let s1_asm := {u, backing, E} =>
+		if (backing == "None") {
+			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (Val.is_tag_ask(f) && Val.sym_val(f) == "S1") { true }
+				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "S1")) }
+				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "S1")) }
+				else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "S1")) }
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
+		}
+		else {
+			let rc := Eval.deep_resolve(E, backing.snd)
+			if (rc == s1_base_v) { with_subst(u, rc, E) } else { prune_ev(E) }
+		}
+	/// Circle higher inductive type `S1` generated by `S1.base : S1` and `S1.loop : Path(S1, S1.base, S1.base)`
+	S1 : Type_0 := mk_type_ext("S1", "Inf", s1_chk, s1_asm, Facets.new(
+		true, cub_path_facet, cub_transport_facet,
+		KanFacet.new(t, t,
+			{A, r, s, fs, c} => CubTerm.Hcom(A, r, s, fs, c),
+			{A_u, rr, rs, fs_v, x} => Chk.pure(cub_sym(CubTerm.Hcom(A_u, rr, rs, fs_v, x))))))
+
+	let rt_s1_loop := {x, _pay} => if (x == false || x == true) { CubTerm.S1Base } else { CubTerm.S1Loop(x) }
+	let chk_s1_loop := Chk.prim({_pay, x} => {
+		E0 <- Chk.get_ev
+		let rr := Eval.deep_resolve(E0, x)
+		if (is_dim_end(rr)) { Chk.pure(s1_base_v) }
+		else if (Eval.has_tag(E0, "Dim", rr)) { Chk.pure(cub_sym(CubTerm.S1Loop(rr))) }
+		else { Chk.fail(Why.fault(Why.rejected(diag_val(E0, rr)))) }
+	})
+	let rec rt_s1_elim := {x, payload} => {
+		let (P, b, l) := payload
+		if (x == CubTerm.S1Base) { b }
+		else if (is_fork(x) && x.fst == "S1Loop") { l(x.snd) }
+		else if (is_fork(x) && x.fst == "Hcom") {
+			let coe_hcom_rt := {coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a} => {
+				let (P_h, b_h, l_h, _hA, hr, hs, faces, cap_val) := ndata
+				let f0 := find_face_end(faces, d_tok, false)
+				let f1 := find_face_end(faces, d_tok, true)
+				let elim_v := {xv} => rt_s1_elim(xv, pair(P_h, pair(b_h, l_h)))
+				let walk := {fa, fb, cr, cs} => {
+					let a1 := if (is_found(fa)) { coe_rt(succ(depth), hs, hr, {j} => elim_v(fa.snd(j)), m_a) } else { m_a }
+					let a2 := coe_mid(cr, cs, elim_v(cap_val), a1)
+					if (is_found(fb)) { coe_rt(succ(depth), hr, hs, {j} => elim_v(fb.snd(j)), a2) } else { a2 }
+				}
+				if (m_r == false && m_s == true) { walk(f0, f1, false, true) }
+				else if (m_r == true && m_s == false) { walk(f1, f0, true, false) }
+				else { m_a }
+			}
+			CubTerm.KanNeutral(coe_hcom_rt, pair(P, pair(b, pair(l, x.snd))))
+		}
+		else { b }
+	}
+	let rec chk_s1_elim := Chk.prim({payload_v, x} => {
+		let (P_v, b_v, l_v) := unpack_v3(payload_v)
+		E0 <- Chk.get_ev
+		let coe_hcom_chk := {coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a} => {
+			let (P_h, b_h, l_h, _hA, hr, hs, hfaces, hcap) := ndata
+			Em <- Chk.get_ev
+			let f0 := find_face_end_v(Em, hfaces, id, Val.false)
+			let f1 := find_face_end_v(Em, hfaces, id, Val.true)
+			let elim_fn := mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h)))
+			let run_edge := {er, es, fopt, va} =>
+				if (not(is_found(fopt))) { Chk.pure(va) }
+				else {
+					c1 <- Chk.eval(Val.conc({el, fv} => {j} => el(fv(j))), elim_fn)
+					el <- Chk.eval(c1, fopt.snd)
+					coe_v(er, es, el, va)
+				}
+			let walk := {fa, fb, cr, cs} => {
+				a1    <- run_edge(hs, hr, fa, cm_a)
+				A_cap <- Chk.sure(Chk.eval(elim_fn, hcap))
+				a2    <- cm(cr, cs, A_cap, a1)
+				run_edge(hr, hs, fb, a2)
+			}
+			if (rr0 == Val.false && rs0 == Val.true) { walk(f0, f1, Val.false, Val.true) }
+			else if (rr0 == Val.true && rs0 == Val.false) { walk(f1, f0, Val.true, Val.false) }
+			else { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) }
+		}
+		_ <- if (Eval.sure(E0)) { Chk.pure(t) } else {
+			Chk.with_ev(Eval.unchecked(E0), {
+				P_b <- Chk.eval(P_v, s1_base_v)
+				_   <- Chk.val(P_b, b_v)
+				E2  <- Chk.get_ev
+				nx  <- Chk.bump_next
+				let id := mk_fresh(pair("dim", nx))
+				_   <- Chk.with_ev(with_dim(id, E2), {
+					P_li <- Chk.eval(P_v, cub_sym(CubTerm.S1Loop(id)))
+					l_i  <- Chk.eval(l_v, id)
+					Chk.val(P_li, l_i)
+				})
+				l0  <- Chk.sure(Chk.eval(l_v, Val.false))
+				E6  <- Chk.get_ev
+				_   <- Chk.guard(cub_eq(E6, l0, b_v), {_} => Why.fault(Why.bad_form("S1Elim")))
+				l1  <- Chk.sure(Chk.eval(l_v, Val.true))
+				E7  <- Chk.get_ev
+				Chk.guard(cub_eq(E7, l1, b_v), {_} => Why.fault(Why.bad_form("S1Elim")))
+			})
+		}
+		E_fin <- Chk.get_ev
+		let rx := cub_resolve(E_fin, x)
+		if (rx == s1_base_v) { Chk.pure(b_v) }
+		else if (is_cub_sym(rx)) {
+			match Val.sym_val(rx) {
+				CubTerm.S1Loop(d) => Chk.eval(l_v, d)
+				CubTerm.Hcom(hA, hr, hs, hfs, hc) =>
+					Chk.pure(cub_sym(CubTerm.KanNeutral(coe_hcom_chk, pair(P_v, pair(b_v, pair(l_v, pair(hA, pair(hr, pair(hs, pair(hfs, hc))))))))))
+				_ => Chk.fail(Why.fault(Why.bad_form("S1Elim")))
+			}
+		}
+		else if (Eval.has_tag(E_fin, "S1", rx)) {
+			P_x <- Chk.sure(Chk.eval(P_v, rx))
+			Chk.fresh(pair("s1e", rx), P_x)
+		}
+		else { Chk.fail(Why.fault(Why.bad_form("S1Elim"))) }
+	})
+
+	impl S1 {
+		/// Base point constructor `S1.base : S1`
+		base : S1 := CubTerm.S1Base
+		/// Loop path constructor `S1.loop : Interval -> S1` (`S1.loop(I0) = S1.loop(I1) = S1.base`)
+		loop : Interval -> S1 := mk_prim(rt_s1_loop, chk_s1_loop, t)
+		/// Dependent circle eliminator `S1.elim(P, b, l, x) : P(x)`
+		elim :: {P : Any, b : Any, l : Any, x : S1} -> Any :=>
+			mk_prim(rt_s1_elim, chk_s1_elim, pair(P, pair(b, l)))(x)
+	}
+}

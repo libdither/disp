@@ -5,13 +5,15 @@
 //   - `formers/universes.disp`  : parametric polymorphism (`forall*`, `Implicit`) & cumulative `Universe`
 //   - `formers/extensions.disp` : quotients (`Quotient`/`QuotPi`), `Opaque`, `BoundedPi`/`Bounded`
 //   - `formers/guarded.disp`    : guarded recursion presheaf (`Later`, `Always`, `Nu`, `gfix`)
-//   - `formers/path.disp`       : observational equality (`Path` / `Path`) and equivalences (`Equiv` / `Equiv`)
+//   - `formers/path.disp`       : unified observational & cubical equality (`Path`) and equivalences (`Equiv`)
+//   - `formers/cubical.disp`    : Cartesian cubical presheaf (`Interval`, `S1`, `Glue`, `coe`, `hcom`, `PathOver`)
 open use "formers/core.disp"
 open use "formers/data.disp"
 open use "formers/universes.disp"
 open use "formers/extensions.disp"
 open use "formers/guarded.disp"
 open use "formers/path.disp"
+open use "formers/cubical.disp"
 
 raw {
 	open use raw "formers/core.disp"
@@ -20,4 +22,5 @@ raw {
 	open use raw "formers/extensions.disp"
 	open use raw "formers/guarded.disp"
 	open use raw "formers/path.disp"
+	open use raw "formers/cubical.disp"
 }

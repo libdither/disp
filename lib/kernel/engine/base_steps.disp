@@ -18,7 +18,7 @@ raw {
 	mk_type_val_f : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(fns)))))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", t)))))
+		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", pair(t, t))))))
 
 	/// Result when the current evaluator context has been pruned (`Why.unsure(Why.stuck("Family"))` under `sure`, else `done(fl)`)
 	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { Why.unsure(Why.stuck("Family")) } else { done(fl) }
@@ -253,6 +253,15 @@ raw {
 		}
 	}
 
+	/// `S` step hook for dual-mode primitives (`mk_prim(rt_fn, chk_step, payload)`)
+	let s_prim_step := {run_fn, self, fuel, next, b, x, stack, k} => {
+		let (fns_v, payload_v) := unpack_v2(Val.right(b))
+		if (Val.is_fork(fns_v) && Val.is_conc(Val.right(fns_v))) {
+			Val.conc_val(Val.right(fns_v))(pair(run_fn, pair(self, pair(fuel, pair(next, pair(payload_v, pair(x, pair(stack, k))))))))
+		}
+		else { run_fn(self, fuel, next, Machine.run(Val.prim_apply, x, cons(MFrame.S(b, x), stack)), k) }
+	}
+
 	let base_s_r := {run_fn, self, fuel, next, f, x, stack, k} => {
 		let (fl, b) := unpack_v2(f)
 		let c := Val.child(fl)
@@ -271,6 +280,7 @@ raw {
 		else if (c == Val.conc(drive_type) && Val.k_shaped(b)) { s_type_step(run_fn, self, fuel, next, f, b, x, stack, k) }
 		else if (c == Val.as_apply && Val.k_shaped(b)) { s_as_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (c == Val.gfix_apply && Val.k_shaped(b)) { s_gfix_step(run_fn, self, fuel, next, f, b, stack, k) }
+		else if (c == Val.prim_apply && Val.k_shaped(b)) { s_prim_step(run_fn, self, fuel, next, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k)
 		}
