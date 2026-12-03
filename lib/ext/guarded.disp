@@ -93,7 +93,7 @@ raw {
 				check_of_v(Val.conc(Unit))(Eval.unchecked(self), fuel, next, x, {E_u, fl1, nx1, _ok} =>
 					call_backed(E_u, fl1, nx1, c_v, Val.leaf, A_v, "lref", stack, k)), E))
 
-	let later_fns := Former.mk(later_chk, later_asm, "Later", "Fn", {d_v} => Shape.pos1(d_v, Val.leaf), t)
+	let later_fns := Former.mk(later_chk, later_asm, "Later", ["Fn"], {d_v} => Shape.pos1(d_v, Val.leaf), t)
 	Later : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, later_fns)
 	later_t_v : {A_v : Val} -> Val :=> Former.val(0, A_v, later_fns)
 
@@ -123,7 +123,7 @@ raw {
 		},
 		{A_v, u, c_v, E} => assume_of_v(A_v)(u, pair("Some", c_v), E))
 
-	let always_fns := Former.mk(always_chk, always_asm, "Always", "", {d_v} => Shape.pos1(d_v, Val.leaf), t)
+	let always_fns := Former.mk(always_chk, always_asm, "Always", [], {d_v} => Shape.pos1(d_v, Val.leaf), t)
 	Always : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, always_fns)
 	always_t_v : {A_v : Val} -> Val :=> Former.val(0, A_v, always_fns)
 
@@ -174,7 +174,7 @@ raw {
 			else { E }
 		}
 	}
-	let nu_fns := Former.self(nu_chk, nu_asm, "Nu", "Inf", t, t)
+	let nu_fns := Former.self(nu_chk, nu_asm, "Nu", ["Inf"], t, t)
 	Nu : {F : Any} -> Type_0 :=> Former.of(F, nu_fns)
 
 	/// Runtime & check-mode Löb fixed point `gfix(T, body) : Later(T)` via generic `mk_prim` (zero engine hooks)

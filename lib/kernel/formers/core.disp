@@ -15,12 +15,12 @@ raw {
 	// ================================================================ 1. Atoms & Predicates
 
 	/// Top type: every value passes; abstract handles gain no extra operations
-	Any : Type_0 := Former.atom("Any", "Inf",
+	Any : Type_0 := Former.atom("Any", ["Inf"],
 		{E, fuel, next, v, k} => k(E, fuel, next, v),
 		{u, backing, E} => if (backing == "None") { E } else { with_subst(u, backing.snd, E) }, t)
 
 	/// Bottom (empty) type: no value inhabits it; assuming an element makes any branch vacuously true
-	Empty : Type_0 := Former.atom("Empty", "",
+	Empty : Type_0 := Former.atom("Empty", [],
 		{E, _fuel, _next, v, _k} => Why.fault(Why.rejected(diag_val(E, v))),
 		{_u, _backing, E} => prune_ev(E), t)
 
@@ -47,7 +47,7 @@ raw {
 
 	/// Raw tree type: every plain-data value passes (no function, abstract, quotient or `Any` handle inside);
 	/// on triage, splits into `leaf | stem(c) | fork(l, r)`
-	Tree : Type_0 := Former.atom("Tree", "Inf",
+	Tree : Type_0 := Former.atom("Tree", ["Inf"],
 		{E, fuel, next, v, k} => if (raw_safe(E, v)) { k(E, fuel, next, v) } else { Why.wall(Why.barrier("Check", "NonData")) },
 		{u, backing, E} => if (backing == "None") { with_tree_sym(u, E) } else { with_subst(u, backing.snd, E) }, t)
 
@@ -62,7 +62,7 @@ raw {
 	let data_asm := define_asm(
 		{pred_v, u, E} => with_data(pred_v, u, E),
 		{pred_v, u, c_v, E} => refute_pred(pred_v, c_v, E, {rc} => with_subst(u, rc, E)))
-	let data_fns := Former.mk(data_chk, data_asm, "Data", "Data", t, t)
+	let data_fns := Former.mk(data_chk, data_asm, "Data", ["Data"], t, t)
 	Data : {p : Any} -> Type_0 :=> Former.of(p, data_fns)
 
 	/// Unit type: inhabited only by the leaf `t`
@@ -86,7 +86,7 @@ raw {
 			let (lhs, rhs) := unpack_v2(payload)
 			if (Val.is_leaf(Eval.deep_resolve(E, c_v)) && Eval.check_eq(E, lhs, rhs) == "True") { with_subst(u, Val.leaf, E) } else { prune_ev(E) }
 		})
-	let eq_fns := Former.mk(eq_chk, eq_asm, "Eq", "", t, t)
+	let eq_fns := Former.mk(eq_chk, eq_asm, "Eq", [], t, t)
 	Eq : {a : Any, b : Any} -> Type_0 :=> Former.of(pair(a, b), eq_fns)
 
 	// ================================================================ 2. Dependent Pairs & Functions (Core MLTT)
@@ -234,7 +234,7 @@ raw {
 		else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E0) }
 		else { with_eq(a_v, b_v, E0) }
 	}
-	let sigma_fns := Former.mk(sigma_chk, sigma_asm, "Sigma", "",
+	let sigma_fns := Former.mk(sigma_chk, sigma_asm, "Sigma", [],
 		{d_v} => { let (A_v, fam_v) := unpack_v2(d_v); Shape.dep(A_v, fam_v, true, Val.leaf) },
 		Facets.of_path(sigma_path_chk, sigma_path_asm))
 	/// Universe level of a constant family `K(B)` without inspecting symbolic callbacks
@@ -398,7 +398,7 @@ raw {
 		}
 	}
 
-	let pi_fns := Former.self(pi_chk, pi_asm, "Pi", "Pi",
+	let pi_fns := Former.self(pi_chk, pi_asm, "Pi", ["Pi"],
 		{d_v} => { let (_rt, A_v, fam_v) := unpack_v3(d_v); Shape.dep(A_v, fam_v, false, Val.leaf) },
 		Facets.of_path({mk_path, T_u, a_v, b_v, v} => {
 			let (_rt, A_v, fam_v) := unpack_v3(type_data_v(T_u))
@@ -426,7 +426,7 @@ raw {
 	/// Shares tag fast-paths, `Chk.quant`, `fiber_level_ok`, `typed_chk` (recursive call tail typing), and base `pi_t_v` assumption/refutation.
 	PiFormer :: {
 		tag : List(Nat),
-		cap : List(Nat) := "UnresFn",
+		caps : List(List(Nat)) := ["Fn", "UnresFn"],
 		shape : Any := t,
 		facets : Any := t,
 		unpack : Any,
@@ -479,7 +479,7 @@ raw {
 				if (is_leaf(on_asm)) { E0 } else { on_asm(payload, g, E0) }
 			}
 		}
-		Former.self(chk, asm, tag, cap, shape, facets)
+		Former.self(chk, asm, tag, caps, shape, facets)
 	}
 
 	/// K-skip-preserving function type: checks constant functions `K(b)` eagerly at `B`
@@ -492,7 +492,7 @@ raw {
 		let (domain, codomain) := unpack_v2(payload)
 		assume_of_v(fn_t_v(domain, codomain))(g, backing, E)
 	}
-	let fn_lazy_fns := Former.mk(fn_lazy_chk, fn_lazy_asm, "FnLazy", "UnresFn",
+	let fn_lazy_fns := Former.mk(fn_lazy_chk, fn_lazy_asm, "FnLazy", ["Fn", "UnresFn"],
 		{d_v} => { let (A_v, B_v) := unpack_v2(d_v); Shape.dep(A_v, Val.fork(Val.leaf, B_v), false, Val.leaf) },
 		Facets.of_path({mk_path, T_u, a_v, b_v, v} => {
 			let (A_v, B_v) := unpack_v2(type_data_v(T_u))
@@ -528,7 +528,7 @@ raw {
 			let (domain, pred) := unpack_v2(payload)
 			refute_pred(pred, c_v, E, {rc} => assume_of_v(domain)(u, pair("Some", rc), E))
 		})
-	let refine_fns := Former.mk(refine_chk, refine_asm, "Refine", "",
+	let refine_fns := Former.mk(refine_chk, refine_asm, "Refine", [],
 		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), sub_path_facets)
 	Refine : {A : TypeVal, p : Any} -> TypeVal :=> Former.at(type_level(A), pair(A, p), refine_fns)
 
@@ -555,7 +555,7 @@ raw {
 			let rt := Eval.deep_resolve(E, target)
 			if (rc == rt || Eval.check_eq(E, rc, rt) == "True") { assume_of_v(domain)(u, pair("Some", rc), E) } else { prune_ev(E) }
 		})
-	let the_fns := Former.mk(the_chk, the_asm, "The", "",
+	let the_fns := Former.mk(the_chk, the_asm, "The", [],
 		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), sub_path_facets)
 	The : {A : TypeVal, target : Any} -> TypeVal :=> Former.at(type_level(A), pair(A, target), the_fns)
 	the_t_v : {A_v : Val, target_v : Val} -> Val :=> Former.val(0, Val.fork(A_v, target_v), the_fns)
