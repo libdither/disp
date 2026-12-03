@@ -22,6 +22,7 @@ import {
 } from '@codemirror/view'
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from '@codemirror/state'
 import {
+  acceptCompletion,
   autocompletion,
   closeBracketsKeymap,
   completionKeymap,
@@ -777,6 +778,7 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     autocompletion({
       override: [synCompletionSource, completionSource(link)],
       activateOnTypingDelay: 40,
+      interactionDelay: 0,
       maxRenderedOptions: 60,
       icons: false,
       tooltipClass: () => 'disp-complete'
@@ -788,6 +790,7 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     theme,
     Prec.high(
       keymap.of([
+        { key: 'Tab', run: acceptCompletion },
         ...closeBracketsKeymap,
         ...completionKeymap,
         ...foldKeymap,
