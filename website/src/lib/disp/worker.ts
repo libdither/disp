@@ -129,6 +129,11 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
         ;(self as unknown as Worker).postMessage({ type: 'bracket', id: msg.id, dump } satisfies WorkerResponse, [dump.graph.nodes.buffer])
         break
       }
+      case 'synGrammar': {
+        if (!runner) throw new Error('worker not initialized')
+        post({ type: 'synGrammar', id: msg.id, grammar: runner.synGrammar(msg.name) })
+        break
+      }
       case 'reset': {
         runner?.reset()
         post({ type: 'ready', id: msg.id })

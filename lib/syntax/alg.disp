@@ -43,14 +43,17 @@ raw {
 		|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
 		|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
 
-	let is_id_cont_a := {c} => is_alpha_a(c) || digit_of_a(c).fst == "Some"
+	let is_id_cont_a := {c} => is_alpha_a(c) || digit_of_a(c).fst == "Some" || c == 46
 
 	let is_two_sym_a := {a, b} =>
 		(a == 58 && b == 61)
+		|| a == 58 && b == 58
 		|| a == 61 && b == 62
 		|| a == 45 && b == 62
 		|| a == 61 && b == 61
 		|| a == 124 && b == 62
+
+	let is_three_sym_a := {a, b, c} => a == 58 && b == 61 && c == 62
 
 	let is_bin_a := {s} => s == "+" || s == "-" || s == "*" || s == "=="
 
@@ -77,13 +80,30 @@ raw {
 			pair(pair(cons(head(cs), txt), end_p), r.snd)
 		} else { pair(pair([], pos), cs) }
 
+	let rec skip_comment_sp := {cs, pos} =>
+		if (is_nil(cs)) { pair([], pos) }
+		else if (head(cs) == 10) { pair(tail(cs), succ(pos)) }
+		else { skip_comment_sp(tail(cs), succ(pos)) }
+
+	let rec lex_str_sp := {cs, pos, acc} =>
+		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+		else if (head(cs) == 34) { pair(pair(reverse(acc), succ(pos)), tail(cs)) }
+		else { lex_str_sp(tail(cs), succ(pos), cons(head(cs), acc)) }
+
 	let rec lex_sp_go := {cs, pos} =>
 		if (is_nil(cs)) { [] }
 		else {
 			let c := head(cs)
 			let r := tail(cs)
 			if (is_ws_a(c)) { lex_sp_go(r, succ(pos)) }
-			else {
+			else if (c == 47 && not(is_nil(r)) && head(r) == 47) {
+				let cr := skip_comment_sp(tail(r), succ(succ(pos)))
+				lex_sp_go(cr.fst, cr.snd)
+			} else if (c == 34) {
+				let sr := lex_str_sp(r, succ(pos), [])
+				let (sval, end_p) := sr.fst
+				cons(pair(pair("str", sval), pair(pos, end_p)), lex_sp_go(sr.snd, end_p))
+			} else {
 				let d := digit_of_a(c)
 				if (d.fst == "Some") {
 					let nr := lex_num_sp(r, succ(pos), d.snd)
@@ -93,6 +113,9 @@ raw {
 					let ir := lex_id_sp(r, succ(pos))
 					let (txt, end_p) := ir.fst
 					cons(pair(pair("id", cons(c, txt)), pair(pos, end_p)), lex_sp_go(ir.snd, end_p))
+				} else if (not(is_nil(r)) && not(is_nil(tail(r))) && is_three_sym_a(c, head(r), head(tail(r)))) {
+					let end_p := succ(succ(succ(pos)))
+					cons(pair(pair("sym", [c, head(r), head(tail(r))]), pair(pos, end_p)), lex_sp_go(tail(tail(r)), end_p))
 				} else if (not(is_nil(r)) && is_two_sym_a(c, head(r))) {
 					let end_p := succ(succ(pos))
 					cons(pair(pair("sym", [c, head(r)]), pair(pos, end_p)), lex_sp_go(tail(r), end_p))
@@ -111,13 +134,16 @@ raw {
 		else { lookup_g(tail(g), name) }
 
 	let tok_label := {tk} =>
-		if (tk.fst == "num") { fmt_nat(tk.snd) } else { tk.snd }
+		if (tk.fst == "num") { fmt_nat(tk.snd) }
+		else if (tk.fst == "str") { cons(34, append(tk.snd, [34])) }
+		else { tk.snd }
 
 	let match_lit_tok := {txt, tk} =>
 		(tk.fst == "id" || tk.fst == "sym") && tk.snd == txt
 
 	let match_kind_tok := {kws, k, tk} =>
 		if (k == "num") { if (tk.fst == "num") { Some(tk.snd) } else { None } }
+		else if (k == "str") { if (tk.fst == "str") { Some(tk.snd) } else { None } }
 		else if (k == "ident") {
 			if (tk.fst == "id" && not(member(kws, tk.snd))) { Some(tk.snd) } else { None }
 		}
@@ -137,6 +163,7 @@ raw {
 
 	let expected_for_kind := {k} =>
 		if (k == "num") { ["<number>"] }
+		else if (k == "str") { ["<string>"] }
 		else if (k == "ident") { ["<ident>"] }
 		else if (k == "op_add") { ["+", "-"] }
 		else if (k == "op_mul") { ["*"] }
@@ -246,12 +273,13 @@ raw {
 			fail := {_toks} => None
 		})(t)
 
-	validate := {g, code} => {
+	validate_slot := {g, slot, code} => {
 		let kws := collect_lits(g)
 		let toks := lex(code)
-		let res := eval_syn(mk_validate_alg(g, kws), Syn.Ref("expr"))(toks)
+		let res := eval_syn(mk_validate_alg(g, kws), Syn.Ref(slot))(toks)
 		if (res.fst == "Some") { is_nil(res.snd) } else { false }
 	}
+	validate := {g, code} => validate_slot(g, "expr", code)
 
 	// ---- 4. Mode 2: Furthest-Failure Diagnostic Parser + Context Autocomplete
 	// State: `pair(pos, toks)`
@@ -361,10 +389,10 @@ raw {
 		})(t)
 
 	/// Returns `Ok(Core)` or `Err(pair(tok_offset, pair(expected_list, found_tok)))`.
-	parse_diag := {g, code} => {
+	parse_diag_slot := {g, slot, code} => {
 		let kws := collect_lits(g)
 		let toks := lex(code)
-		let (ok_r, err_r) := eval_syn(mk_diag_alg(g, kws), Syn.Ref("expr"))(pair(0, toks))
+		let (ok_r, err_r) := eval_syn(mk_diag_alg(g, kws), Syn.Ref(slot))(pair(0, toks))
 		if (ok_r.fst == "Some") {
 			let (ast, end_st) := ok_r.snd
 			let (epos, rem) := end_st
@@ -377,15 +405,17 @@ raw {
 		} else if (err_r.fst == "Some") { syn_err(err_r.snd) }
 		else { syn_err(pair(0, pair([], "<eof>"))) }
 	}
+	parse_diag := {g, code} => parse_diag_slot(g, "expr", code)
 
 	/// Context-sensitive autocomplete at the end of `prefix` — derived automatically from `Syn`!
-	complete_at := {g, prefix} => {
-		let r := parse_diag(g, prefix)
+	complete_at_slot := {g, slot, prefix} => {
+		let r := parse_diag_slot(g, slot, prefix)
 		if (r.fst == "Err") {
 			let (_pos, ef) := r.snd
 			ef.fst
 		} else { [] }
 	}
+	complete_at := {g, prefix} => complete_at_slot(g, "expr", prefix)
 
 	// ---- 5. Mode 3: Commit-on-Consumption Error-Recovering IDE Parser (`recover_alg`)
 	// Once `seq(a, b)` consumes >= 1 token in `a` (`p1 > p0`), we are committed to this form:
@@ -481,19 +511,20 @@ raw {
 		})(t)
 
 	/// Always produces `pair(Core, List(Diag))` — never discards valid parts of the buffer!
-	parse_recover := {g, code} => {
+	parse_recover_slot := {g, slot, code} => {
 		let kws := collect_lits(g)
 		let toks := lex(code)
-		let (ok_r, diags) := eval_syn(mk_recover_alg(g, kws), Syn.Ref("expr"))(pair(0, toks))
+		let (ok_r, diags) := eval_syn(mk_recover_alg(g, kws), Syn.Ref(slot))(pair(0, toks))
 		if (ok_r.fst == "Some") {
 			let (ast_v, _end_st) := ok_r.snd
 			pair(ast_v, diags)
 		} else {
-			let exp := first_set(g, Syn.Ref("expr"))
+			let exp := first_set(g, Syn.Ref(slot))
 			let fnd := if (is_nil(toks)) { "<eof>" } else { tok_label(head(toks)) }
 			pair(Core.Hole(0, exp), [pair(0, pair(exp, fnd))])
 		}
 	}
+	parse_recover := {g, code} => parse_recover_slot(g, "expr", code)
 
 	// ---- 6. Mode 4: Zero-Config Semantic Highlighter (`highlight_alg`)
 	// Walks `Syn` over `SpanTok`s and tags every token with `pair(role, pair(start, end))`!
@@ -502,6 +533,7 @@ raw {
 
 	let tok_role := {k} =>
 		if (k == "num") { "num" }
+		else if (k == "str") { "str" }
 		else if (k == "ident") { "var" }
 		else { "op" }
 
@@ -567,15 +599,16 @@ raw {
 			fail := {_stoks} => None
 		})(t)
 
-	highlight := {g, code} => {
+	highlight_slot := {g, slot, code} => {
 		let kws := collect_lits(g)
 		let stoks := lex_spanned(code)
-		let res := eval_syn(mk_highlight_alg(g, kws), Syn.Ref("expr"))(stoks)
+		let res := eval_syn(mk_highlight_alg(g, kws), Syn.Ref(slot))(stoks)
 		if (res.fst == "Some") {
 			let (hls, rem) := res.snd
 			if (is_nil(rem)) { syn_ok(hls) } else { syn_err("trailing tokens") }
 		} else { syn_err("highlight error") }
 	}
+	highlight := {g, code} => highlight_slot(g, "expr", code)
 
 	// ---- 7. Mode 5: Streaming / Chunked Pull Parser (`stream_alg`)
 	// Step := `pair("Done", pair(val, pair(rem_toks, eof)))`
