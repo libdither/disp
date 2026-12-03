@@ -10,11 +10,6 @@ open use "../eq.disp"
 /// (`seq` would also look inside `h`, which a path between functions or pairs does not allow)
 let noting := {h, x} => pair(h, x).snd
 
-/// The interval: `Bool` with its two values identified
-Interval : Type := Quotient(Bool, {_b} => true)
-I0 : Interval := false
-I1 : Interval := true
-
 /// A path from `a` to `b`: a line in `A`, a path along it, and a path from each of its ends to `a` and to `b`
 PathI : Type_1 -> Any -> Any -> Type_1 := {A, a, b} =>
 	Sigma(Interval -> A, {line} => Pair(Path(A, line(I0), line(I1)), Pair(Path(A, line(I0), a), Path(A, line(I1), b))))

@@ -442,3 +442,12 @@ test Claim.over(callable_eq_law, Later(Nat), [{_} => 0, {_} => 1, {_} => t(t), g
 test Claim.over(callable_eq_law, Always(Later(Nat)), [{_} => 0, gfix(Nat, {_s} => 3), gfix(Nat, {s} => s(t))]) = "Proved"
 test refute_at(Later(Nat), {_} => 5, 16) = nothing
 test is_found(refute_at(Later(Nat), {_} => t(t), 16)) = true
+
+// Cartesian cubical (`Interval`, `S1`, `Path(S1, ...)`): callable-vs-accepts agreement & refuter honesty
+test Claim.over(callable_eq_law, Interval, [I0, I1, 2, pair(true, false)]) = "Proved"
+test Claim.over(callable_eq_law, S1, [S1.base, true, 0, pair("Other", t)]) = "Proved"
+test Claim.over(callable_eq_law, Path(S1, S1.base, S1.base), [{_i} => S1.base, S1.loop, t, {_i} => true]) = "Proved"
+test refute_at(S1, S1.base, 16) = nothing
+test is_found(refute_at(S1, true, 16)) = true
+test refute_at(Path(S1, S1.base, S1.base), S1.loop, 16) = nothing
+test is_found(refute_at(Path(S1, S1.base, S1.base), t, 16)) = true

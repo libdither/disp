@@ -47,6 +47,12 @@ let FP := use "../formers/path.disp"
 test (strip_as(FP.Path) == Path) = true
 test (strip_as(FP.Equiv) == Equiv) = true
 
+let FCU := use "../formers/cubical.disp"
+test (strip_as(FCU.Interval) == Interval) = true
+test (strip_as(FCU.S1) == S1) = true
+test (strip_as(FCU.PathOver) == PathOver) = true
+test (strip_as(FCU.with_dim) == with_dim) = true
+
 // ---------------------------------------------------------------- 2. Resource, effect, sensitivity & cost formers (`resources.disp`)
 let R := use "../resources.disp"
 test (strip_as(R.UsagePi) == UsagePi) = true
