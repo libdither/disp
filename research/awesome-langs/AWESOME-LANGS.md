@@ -13,8 +13,8 @@ correct and fast — then turn that search on itself.
 |---|---|
 | **G1** | Substrate: programs as data, the checker a function in the language |
 | **G2** | Specification: dependent types, proofs, equality |
-| **G3** | Trust: a small core the search can't game, everything clever re-checked |
-| **G4** | Execution: fast programs, the target in the logic, a handoff to a faster language that returns cost |
+| **G3** | Trust: a small core the search can't game, every proof and fast path verified |
+| **G4** | Execution: fast programs, the target in the logic, cost returned as values |
 | **G5** | Search: spec → implementation, self-play, self-application |
 
 ---
@@ -26,8 +26,8 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | Project | G1 | G2 | G3 | G4 | G5 | Closest to disp on |
 |---|:--:|:--:|:--:|:--:|:--:|---|
 | *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
-| *disp today* | ✅ 100% | ◐ 72% | ◐ 50% | ✗ 15% | ◐ 42% | [what the repo has](_AXES.md#where-disp-is-today) as of `a5e051f49b1b` |
-| [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ◐ 35% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
+| *disp today* | ✅ 100% | ✅ 100% | ◐ 50% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `d9ede0c4a5e8` |
+| [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
 | [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 40%? | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
 | [**Metamath Zero**](metamath-zero.md) | ◐ 50%? | ◐ 35% | **✅ 100%** | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
@@ -41,7 +41,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Velvet / Loom / WybeCoder**](velvet-loom-wybecoder.md) | ✅ 100% | ✅ 90% | ✅ 80% | ✗ 0% | ◐ 35% | the *agentic proof loop*, with numbers |
 | [**Agda / Cubical**](agda-cubical.md) | ◐ 50% | ✅ 100% | ✗ 20% | ✗ 15% | ✗ 0% | cubical equality; reflection-by-quotation contrast |
 | [**Narya**](narya.md) | ✗ 0% | ◐ 72% | ✗ 20% | ✗ 0% | ✗ 0% | the *interval-free* equality answer, shaped like disp's per-type metadata |
-| [**Dedukti / Lambdapi**](dedukti-lambdapi.md) | ◐ 33% | ✅ 90% | ✅ 80% | ✗ 0% | ◐ 35% | *types as library files* over one small checker, and rewrite rules as overlays without a license |
+| [**Dedukti / Lambdapi**](dedukti-lambdapi.md) | ◐ 33% | ✅ 90% | ◐ 60% | ✗ 0% | ◐ 35% | *types as library files* over one small checker, and rewrite rules as overlays without a license |
 | [**Andromeda 2**](andromeda.md) | ◐ 50% | ✅ 82% | ◐ 70% | ✗ 0% | ✗ 0% | the *LCF nucleus* for dependent theories, and an equality checker built from user rules |
 | [**Idris 2 / QTT**](idris2-qtt.md) | ✅ 83% | ✅ 90% | ✗ 20% | ◐ 35% | ✗ 0% | the *grading* formalism disp's cost ledger uses |
 | [**CakeML + Pancake**](cakeml-pancake.md) | ✗ 0% | ◐ 50% | **✅ 100%** | ✅ 85% | ✗ 0% | verified *all the way to the binary* |
@@ -68,19 +68,17 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 
 ## How close is anyone to disp's actual goal?
 
-**Nobody has the whole loop.** The closest that ships is fiat-crypto + CryptOpt: a Rocq checker,
+**Nobody has the whole loop.** The closest external system that ships is fiat-crypto + CryptOpt: a Rocq checker,
 assembly that beats compilers, and a search scored by that checker and measured cost, for
-straight-line code only. Nobody has the handoff primitive `GOALS.md` asks for, nobody's search
-writes its own score functions, and nobody has aimed a search at itself.
+straight-line code only. Nobody's search writes its own score functions yet, and nobody has aimed an optimizer at its own full codebase end-to-end.
 
 disp's theoretical row is not comparable to the others: it is what the design's arguments say
-disp could reach, while the others show what ships. Compare them with the *disp today* row instead: checkers
-that run, a small `cegis` search and no fast path.
+disp could reach, while the others show what ships. Compare them with the *disp today* row instead: the evaluator-map kernel (`lib/kernel/`) with cubical/observational `Path`, a Wasm-0/1 formal model + Cranelift JIT returning `(ops, misses)` as values, and a prototype optimization flywheel over Wasm-0/1 fragments.
 
 disp's bet is about the route: a substrate with no quotation layer, so the optimizer reads the same
 thing that runs, with nothing trusted to connect the two. Lean and Rocq meet the goal's substrate
 requirement through quotation, so this is a claim that disp's route is easier to self-apply. It is
-untested, and the [unscored approach table](_SCORES.md#approach-unscored) tracks who shares it.
+untested at scale, and the [unscored approach table](_SCORES.md#approach-unscored) tracks who shares it.
 
 ### Closest by axis
 
@@ -88,25 +86,25 @@ untested, and the [unscored approach table](_SCORES.md#approach-unscored) tracks
   and a checker written in the language as an ordinary function. Nock has never pointed its checker
   at a search; Stellogen cannot run what it inspects. Only disp, Nock and Stellogen do it without
   quotation, which is not scored.
-- **G2 (specification):** Lean, Rocq, Agda and Idris have more library than disp, and on equality
-  Nova (extensional), Agda and Blight (cubical) and Narya (observational) have answers where disp
-  has certified equality at a type, pinned on a few examples. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
+- **G2 (specification):** Lean, Rocq, Agda and Idris have far larger mature libraries than disp, and on equality
+  Nova (extensional), Agda and Blight (cubical) and Narya (observational) share the computable-transport space
+  disp's observational and cubical `Path` now occupies. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
   they are confluent and terminating, Andromeda admits only the shapes its checker can use soundly.
-- **G3 (trust):** MM0, Blight and CakeML lead with an independent second checker, which disp's
+- **G3 (trust):** MM0, Blight and CakeML lead with tiny audited cores and independent second checkers, which disp's
   design doesn't have even in theory; Nova, Lean and
   Rocq match the architecture. Dedukti has independent checkers and exists to re-check other
-  provers. disp's claim kernel would stop trust at five hand-proved rules, but today the checker
-  in use is still `lib/kernel/`.
+  provers. disp's evaluator-map kernel (`lib/kernel/`, ~3.8k LOC) checks `.opt.disp` guards and straight-line Wasm morphisms, while loop/closed-form Wasm wins still rely on bounded checks.
 - **G4 (execution):** Verus/Rust ≈ Mojo ≈ Vx ≈ ATS ≈ Soma ≈ Bend 2 on raw speed; CakeML, MM0 and the
   Jasmin/bedrock2 line have the verified path to the machine, Low* a model of C, and Vx a declared
   model of the memory hierarchy that its type checker reads and prices transfers with: a model of
-  the machine's resources, where the others model what its instructions do. Nobody returns
-  time and memory from an external run as values; CryptOpt's measuring lives in its tool, and disp,
-  HVM4, Vine and Telomare only report cost beside the run. disp's design has such a driver, but it is
-  written down, not built.
+  the machine's resources, where the others model what its instructions do. On cost-returning execution,
+  disp's `wasm_exec` now returns `(ops, misses)` as disp values calibrated against Cranelift ns, while
+  CryptOpt's measuring lives in its external tool and HVM4, Vine and Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
-  lead; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
-  a commercial LLM outside the language. disp has `cegis` over a listed pool; the rest is designed.
+  lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
+  a commercial LLM outside the language. disp's flywheel (`evaluators/wasm-eval/flywheel/`) now pairs
+  combinatorial + `egg` + optional LLM search with kernel certification, calibrated cost, kernel self-optimization,
+  and disp-native `meta_score` over strategies, though still scoped to Wasm-0/1 fragments and TS-hosted orchestration.
 
 ### The four results that most change the picture
 

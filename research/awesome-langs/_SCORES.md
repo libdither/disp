@@ -1,24 +1,24 @@
 # Scores
 
-Every score, in one place (2026-11-25). Each axis's maximum is what `GOALS.md` asks for, split into
+Every score, in one place (2026-12-03). Each axis's maximum is what `GOALS.md` asks for, split into
 three or four clauses in [`_AXES.md`](_AXES.md#grading-the-maximum-and-the-clauses); every clause
 scores 0, ½ or 1 and the axis percentage is their weighted mean. The write-ups' scorecard notes are the
 evidence. `†` marks a value taken from general knowledge beyond the write-up; `?` marks a clause the
 write-up does not settle (scored 0, percentage provisional); `—` marks a clause that does not apply
-(left out of the mean). Rows follow the master table, disp first. disp has two rows. **disp (theoretical)** is not what disp has: each clause scores what an existing argument says the design could reach, pinned by a test or written in a design note, and a clause with no argument scores what the argument stops at. The arguments are in [`_AXES.md`](_AXES.md#the-arguments). **disp (today)** is what the repo has, checked as of commit `a5e051f49b1b` (2026-11-02); bump the commit when you re-check it. Every other row is graded on what ships, and "ahead of disp" means ahead of the theoretical row. This file is the source:
+(left out of the mean). Rows follow the master table, disp first. disp has two rows. **disp (theoretical)** is not what disp has: each clause scores what an existing argument says the design could reach, pinned by a test or written in a design note, and a clause with no argument scores what the argument stops at. The arguments are in [`_AXES.md`](_AXES.md#the-arguments). **disp (today)** is what the repo has, checked as of commit `d9ede0c4a5e8` (2026-12-03); bump the commit when you re-check it. Every other row is graded on what ships, and "ahead of disp" means ahead of the theoretical row. This file is the source:
 `scripts/awesome-scores.py --write` recomputes the percentages and copies every cell into the
 write-ups, the master table and disp's own table.
 
 ## G1 Substrate
 
-(a) programs can take programs apart, quotation counts (½ a restricted part only: types, environments, runtime graphs, rewrite patterns) · (b) the checker is written in the language (½ type theories as library files over an outside checker, the verifier only stated in the language, or a self-hosted compiler whose verdicts come from a solver) · (c) the checker is callable from programs as an ordinary function (½ from metaprograms only)
+(a) programs can take programs apart, quotation counts (½ a restricted part only: types, environments, runtime graphs, rewrite patterns) · (b) the checker is written in the language (½ type theories as library files over an outside checker, the verifier only stated in the language, or a self-hosted compiler whose verdicts come from a solver) · (c) the checker is callable at runtime as an ordinary function returning a verdict value (½ from compile-time metaprograms only)
 
 Weights: 1 · 1 · 1
 
 | Project | a | b | c | % | Why |
 |---|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: a program is a tree that `shape_of` takes apart; `honest` and `certify` are disp programs you apply |
-| disp (today) | 1 | 1 | 1 | 100 | same as in theory: `shape_of` takes a program apart, and `honest` and `certify` are disp programs you apply |
+| disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `lib/kernel/` is written in disp; `accepts`, `why` and `refute_at` are ordinary runtime functions returning verdicts |
+| disp (today) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `lib/kernel/` is written in disp; `accepts`, `why` and `refute_at` are ordinary runtime functions returning verdicts |
 | HVM4 / Interaction Calculus | ½(runtime graphs) | 0 | 0 | 17 | terms are runtime graph nodes with no in-language inspection; untyped, no checker |
 | Bend 2 / BendTT / BendRT | 0 | 0 | 0 | 0 | no reflection; templates re-parse closed source text at compile time; the checker is TypeScript |
 | Vine / Ivy / IVM | ½(types only) | 0 | 0 | 17 | built-in structure traits let library code take a type apart field by field (`Show`, `Eq`, `Fork` are derived that way), never code; the checker is Rust |
@@ -55,14 +55,14 @@ Weights: 1 · 1 · 1
 
 ## G2 Specification
 
-(a) specifications mention values (½ contracts or refinements over runtime values, 1 dependent types) · (b) propositions and proofs are first-class, with a library in use (½ solver-discharged obligations, or proofs without a library) · (c) an equality you can state and check, for specs like "behaves like f": extensional, cubical, observational (½ propositional or SMT-fragment equality, tactic-driven or a decidable fragment)
+(a) specifications mention values (½ contracts or refinements over runtime values, 1 dependent types) · (b) propositions and proofs are first-class composable values in the language, used on real program specs such as stdlib, algorithms or target morphisms (½ solver-discharged obligations, or toy/example-only proofs) · (c) behavioral/extensional equality between differently-written programs (`∀x. f x = g x`) that computes or transports without axioms: observational, cubical, extensional (½ intensional propositional equality needing axioms or tactic rewriting, or SMT/decidable fragment only)
 
 Weights: 45 · 35 · 20
 
 | Project | a | b | c | % | Why |
 |---|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | 1 | 100 | a member of a function type is a lens (`implies`, pinned); proofs are lenses composed from the five rule lenses, so the library is work, not theory; equality at a type is agreement at every challenge, certified by induction (pinned for `id`/`shift` and the two doublings) |
-| disp (today) | 1 | ½(no library) | ½(a few instances) | 72 | claims over bounded runs and lenses work, but the rule lenses and `certify` live in `lib/tests/claim.test.disp` with little library around them; equality is certified for `id` and `shift` only |
+| disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: dependent types with universes and guarded recursion (`lib/kernel/`, `lib/ext/`); first-class proofs check the stdlib, categorical laws and Wasm morphisms; observational and cubical `Path` (`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`) compute transport and univalence |
+| disp (today) | 1 | 1 | 1 | 100 | pinned by tests: dependent types with universes and guarded recursion (`lib/kernel/`, `lib/ext/`); first-class proofs check the stdlib, categorical laws, refinement laws and Wasm morphisms; observational and cubical `Path` (`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`) compute transport and univalence |
 | HVM4 / Interaction Calculus | 0 | 0 | 0 | 0 | untyped; the typed language became Bend 2, which does not run on this runtime |
 | Bend 2 / BendTT / BendRT | 1 | ½(small library) | ½(propositional) | 72 | affine dependent types with Type : Type, laws proven by defs over a small Base; quantities &0/&1/&2 are a usage grade; intensional J with a written motive, no extensionality |
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | structs, enums, traits and generics with a use count per type; nothing states a property of a value, no proofs; equality is the `Eq` trait |
@@ -99,14 +99,14 @@ Weights: 45 · 35 · 20
 
 ## G3 Trust
 
-(a) a trusted core small enough to audit · (b) it mints unforgeable evidence: theorems, proof objects, certificates (½ proof objects checked only by a large checker) · (c) the clever layers are untrusted and re-checked by the core, and an independent checker exists (½ re-checked by the one core only)
+(a) a trusted core small enough to audit (~≤3k LOC isolated from search/codegen, or a mechanized soundness proof of the running checker; ½ mid-size ~3–10k LOC isolated kernel, or mechanized soundness proof of the language's core semantics) · (b) every accepted proof and fast-path replacement is verified by the core, with no opaque solver verdicts and no unchecked rewrite escape hatches (½ core verifies a fragment or core language, while a large checker, uncertified SMT verdicts, or unchecked fast-path swaps remain) · (c) clever layers are untrusted and re-checked by the core, and a second independent accepting checker exists (½ re-checked by one core only, or independent refutation / differential oracle only)
 
 Weights: 40 · 40 · 20
 
 | Project | a | b | c | % | Why |
 |---|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | ½(one core) | 90 | trust stops at five hand-proved rule lenses over a small machine; a certificate is a tree `certify` re-runs; `honest` re-checks independently but only refutes, and no second certificate checker is designed |
-| disp (today) | ½(two checkers mid-move) | ½(certificates in tests only) | ½(one core) | 50 | `lib/kernel/` is still the checker in use beside the claim kernel; a verdict's `"Proved"` (`lib/verdict.disp`) is a bare string, and certificates exist only inside the test file; `honest` re-checks by enumeration but only refutes |
+| disp (theoretical) | 1 | 1 | ½(one core + refuter) | 90 | shrinking `lib/kernel/` toward an auditable core over the tree machine; every `.opt.disp` and compiled morphism is kernel-verified; `refute_at` and differential evaluators refute independently, but no second accepting checker is designed |
+| disp (today) | ½(mid-size kernel) | ½(partial fast-path certs) | ½(one core + refuter) | 50 | `lib/kernel/` is ~3.8k LOC audited by exploit/soundness suites; `.opt.disp` guards and straight-line Wasm wins are kernel-certified while loop/closed-form wins fall back to bounded tests and the Rust intercept is differentially checked; `refute_at` and multi-evaluator differentials refute independently but no second accepting checker exists |
 | HVM4 / Interaction Calculus | 0 | 0 | 0 | 0 | trust is `hvm.c` |
 | Bend 2 / BendTT / BendRT | ½(one-file kernel) | ½(proof defs) | 0 | 40 | bend.ts is "the trusted kernel", one human-written file, checking in one pass; proofs are defs the kernel checks, no certificate minted; nothing re-checks, and the Lean model admittedly lags the checker |
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | trust is the Rust compiler, the net optimizer and IVM; `become` swaps a field-by-field copy for the raw copier on the author's `safe`, unchecked; snapshots are the only check |
@@ -121,7 +121,7 @@ Weights: 40 · 40 · 20
 | Velvet / Loom / WybeCoder | ½(mid-size kernel) | 1 | 1 | 80 | Lean's kernel; Loom verifiers are foundational, no trusted VC generator |
 | Agda / Cubical | 0 | ½(large checker) | 0 | 20 | the large typechecker is the TCB; proof terms exist, nothing smaller re-checks them; `COMPILE` pragmas swap a definition for unchecked Haskell |
 | Narya | 0 | ½(large checker) | 0 | 20 | tens of thousands of OCaml lines are the trust base; NbE unproven |
-| Dedukti / Lambdapi | ½(mid-size kernel) | 1 | 1 | 80 | a 4,389-line kernel; proof terms; Lambdapi and Kontroli re-check the same calculus, and re-checking other provers is the purpose; a rewrite rule is accepted on type preservation, confluence and termination assumed |
+| Dedukti / Lambdapi | ½(mid-size kernel) | ½(unchecked rewrites) | 1 | 60 | a 4,389-line kernel; proof terms; Lambdapi and Kontroli re-check the same calculus, and re-checking other provers is the purpose; user rewrite rules are accepted on type preservation only, with confluence and termination assumed and nothing tying a rule to a proof |
 | Andromeda 2 | ½(mid-size nucleus) | 1 | ½(one core) | 70 | a 4,189-line nucleus is the only maker of judgements; the equality checker and AML are untrusted; no second checker |
 | Idris 2 / QTT | 0 | ½(large checker) | 0 | 20 | the typechecker is the TCB; `%transform` swaps a definition at codegen, unchecked |
 | CakeML + Pancake | 1 | 1 | 1† | 100 | HOL4's LCF kernel; theorems are the evidence; independent HOL checkers exist (OpenTheory, Candle); the compiler's proved passes are the only licensed rewrites, fixed rather than user-defined |
@@ -143,14 +143,14 @@ Weights: 40 · 40 · 20
 
 ## G4 Execution
 
-(a) the programs it produces run at C/Rust class by any route, handing work to an external language included (½ compiled but not systems class) · (b) the checker can reason about the target through a model or axioms of equivalence, counted equally (½ a fragment, a modelled VM, or assumed specs for part of the target) · (c) a primitive runs work in an external faster language and returns outputs plus time and memory as values (½ a foreign call with outputs only, or a cost report beside the run)
+(a) general programs run at C/Rust native class by any route, handing work to an external language included (½ compiled-but-not-systems-class, or native speed only for a restricted/embedded fragment) · (b) formal semantics or equivalence axioms for the actual compiled target IR/ISA inside the logic, with end-to-end equivalence proofs checked by the kernel (½ proved only for a restricted fragment, assumed specs for FFI, or a modelled VM separate from the real runtime) · (c) programs invoke fast/compiled target execution on language data and receive outputs plus measured time and memory cost back as values, either directly from hardware or via a deterministic model calibrated against hardware (½ outputs-only foreign/compiled call, uncalibrated proxy cost only, or external cost reporting printed beside the run)
 
 Weights: 40 · 30 · 30
 
 | Project | a | b | c | % | Why |
 |---|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | 1 | 100 | designed, not built: a hardware model is a tree program whose cost is its output (`research/OPTIMIZER.typ` §9), so claims certify code for it; the one impure driver at the program's boundary runs work in a faster language and returns outputs plus cost (`FOUNDATIONS.md` §8) |
-| disp (today) | 0 | 0 | ½(cost report) | 15 | interpreted tree-walkers, no target model, no handoff; `--stats` reports steps beside the run |
+| disp (theoretical) | 1 | 1 | 1 | 100 | partial today, full design in `evaluators/wasm-eval/FLYWHEEL_DESIGN.md` and `FOUNDATIONS.md` §8: formal target semantics inside disp (`lib/wasm/eval.disp`), compiled to native machine code (Cranelift/V8), returning outputs plus calibrated cost (`ops`, `misses`, native ns) as values |
+| disp (today) | ½(Wasm fragment) | ½(Wasm fragment) | 1 | 65 | Cranelift JIT and V8 run Wasm-0/1 word/tree routines at native speed while general disp code stays interpreted; `lib/wasm/eval.disp` models Wasm-0/1 in disp with end-to-end proofs for straight-line ops and single peel steps only; `wasm_exec` returns outputs plus `(ops, misses)` as disp values calibrated against Cranelift `wasmMeasure` ns |
 | HVM4 / Interaction Calculus | 1 | 0 | ½(cost report)† | 55 | native C with GPU lineage; the runtime reports interaction counts; no verified path |
 | Bend 2 / BendTT / BendRT | 1 | 0 | ? | 40? | 0.8–1.5× hand-written C sequential, 9–12× on 16 threads, up to 67× on the GPU, self-reported; clang, Metal and CUDA trusted and the C runtime unverified; the pre-release interaction counter was dropped ("bend has no --stats"); whether it can call out is not in the write-up |
 | Vine / Ivy / IVM | ½(net VM) | 0 | ½(cost report) | 35 | nets run on a parallel Rust virtual machine with native numbers, 63M interactions a second on one thread and 569M on 16 in the docs' own sample; host functions return outputs only; the CLI prints interactions, heap and time beside the run |
@@ -187,15 +187,15 @@ Weights: 40 · 30 · 30
 
 ## G5 Search
 
-(a) spec → implementation automatically (½ an external LLM loop, harness generation, basic proof search) · (b) scored by the checker and by measured cost, both in the loop (½ one of the two) · (c) self-play: the search writes its own score functions to then satisfy (½ it generates adversaries or tests) · (d) the search is aimed at itself (½ a flywheel started)
+(a) built-in programmatic/combinatorial synthesis finds implementations from specs automatically across non-trivial targets (½ an external LLM loop, fixed-pool/basic search, or harness/proof search only) · (b) formal verification and measured cost both gate and rank accepted candidates in the loop (½ only one of the two, or testing-only + cost without formal checking) · (c) self-play: the search writes its own score functions or specs to then satisfy (½ generates adversaries/counterexamples or distills learned rewrite rules/templates) · (d) the optimizer runs on its own search/proposer/verifier code in a closed loop and measurably improves itself (½ optimizes the language's own kernel/checker, or tunes its own search strategy/library/training data)
 
 Weights: 35 · 35 · 15 · 15
 
 | Project | a | b | c | d | % | Why |
 |---|:-:|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | ½(counterexamples kept) | ½(Löbian ceiling) | 85 | `cegis` is pinned; generators derived from claims widen its pool (`research/CLAIMS_OVER_TREES.md` §4); score = verdict × cost (`research/OPTIMIZER.typ` §2); nothing designed writes new claims; a successor's soundness can't be proved from inside (`research/LOB_AND_CURRY.md` §1) |
-| disp (today) | ½(basic search) | ½(checker only) | ½(counterexamples kept) | 0 | 42 | `cegis` walks a listed pool of candidates against a claim and keeps the counterexamples it finds; cost isn't in the loop, and nothing searches over disp itself |
-| HVM4 / Interaction Calculus | ½(value enumeration) | ½(tests only) | 0 | 0 | 35 | the primer solves X + 2 = 4 by collapsing an infinite superposition of naturals; the program-hole filler (SupGen, NeoGen) was never published; equations rather than a checker, no cost objective |
+| disp (theoretical) | 1 | 1 | ½(counterexamples & learned rules) | ½(Löbian ceiling) | 85 | flywheel search (`evaluators/wasm-eval/flywheel/`) extended from Wasm-0/1 to general programs; formal check and cost both gate winners; shared CEGIS counterexamples and rule distillation without inventing new specs; Löb's theorem (`research/LOB_AND_CURRY.md` §1) bars proving a successor's soundness from inside |
+| disp (today) | ½(Wasm fragment) | 1 | ½(counterexamples & learned rules) | ½(kernel & meta-opt) | 68 | built-in enumerator, template library, `egg` saturation and optional LLM synthesize small Wasm-0/1 word/tree functions; kernel verification and graded/Cranelift cost both gate winners; shared CEGIS counterexamples and rule distillation without inventing new specs; optimizes `lib/kernel/` (`wtAdvanceEv`, `Val.*`) and tunes strategies via disp `meta_score`, while the flywheel itself is still TypeScript |
+| HVM4 / Interaction Calculus | ½(value enumeration) | 0 | 0 | 0 | 18 | the primer solves X + 2 = 4 by collapsing an infinite superposition of naturals; the program-hole filler (SupGen, NeoGen) was never published; equation testing only, neither formal verification nor a cost objective |
 | Bend 2 / BendTT / BendRT | ½(external LLM loop) | ½(checker only) | 0 | 0 | 35 | the shipped loop is a human LAWS.bend, an AI-written PROOF.bend and the checker as the gate (Bender wraps Anthropic/OpenAI models); the checker scores, cost never does; no search of its own |
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | 0 | none; trait lookup finds an implementation by type, nothing searches programs |
 | Metamath Zero | 0 | 0 | 0 | 0 | 0 | MM1 tactics are human-written |
@@ -235,7 +235,7 @@ How each project builds things disp's way: disp's bets from `FOUNDATIONS.md`, no
 
 | Project | no quotation layer | cost in types | deterministic cost | licensed fast paths |
 |---|:-:|:-:|:-:|:-:|
-| disp | 1 | 0 | 1 | 0 |
+| disp | 1 | ½(ext formers) | 1 | ½(opt + Wasm subset) |
 | HVM4 / Interaction Calculus | ½(graphs only) | 0 | 1† | 0 |
 | Bend 2 / BendTT / BendRT | 0 | ½(usage grade) | 0 | 0 |
 | Vine / Ivy / IVM | 0 | ½(usage grade) | 1 | ½(asserted) |
