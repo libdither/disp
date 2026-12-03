@@ -28,37 +28,35 @@ raw {
 	let eff_bind := Chk.bind
 
 	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse);
-	/// dispatches generically via `Facets.higher` and `Shape` (`Pos`/`Dep`)
+	/// dispatches generically via `"Higher"` capability and `Shape` (`Pos`/`Dep`)
 	rec is_set_type_v :: {E : Eval, T_v : Val} -> Bool :=> {
 		let T_u := unbox_ty_v(E, T_v)
 		if (not(is_type_v(T_u))) { true }
+		else if (has_cap_v(T_u, "Higher")) { false }
+		else if (Eval.has_tag(E, pair("SubUniv", pair("Set", 0)), T_u)) { true }
+		else if (is_former_v(T_u, "Abs")) { is_zero(type_level_v(T_u)) }
 		else {
-			let fc := type_facets_v(T_u)
-			if (not(is_leaf(fc)) && fc.higher) { false }
-			else if (is_former_v(T_u, "Abs")) { is_zero(type_level_v(T_u)) }
+			let meta := type_meta_v(T_u)
+			if (not(is_fork(meta))) { true }
 			else {
-				let meta := type_meta_v(T_u)
-				if (not(is_fork(meta))) { true }
+				let (_tag, _caps, shape_fn, _fc) := meta
+				if (is_leaf(shape_fn)) { true }
 				else {
-					let (_tag, _cap, shape_fn, _fc) := meta
-					if (is_leaf(shape_fn)) { true }
-					else {
-						let sh := shape_fn(type_data_v(T_u))
-						if (sh.fst == "Pos") {
-							let (tys_v, _neg) := sh.snd
-							fix({all_set, ts} =>
-								if (Val.is_leaf(ts)) { true }
-								else if (is_set_type_v(E, Val.left(ts))) { all_set(Val.right(ts)) }
-								else { false })(tys_v)
-						}
-						else if (sh.fst == "Dep") {
-							let (A_v, fam_v, dom_pos, _neg) := sh.snd
-							if (dom_pos) { is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v))) }
-							else if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
-							else { is_zero(type_level_v(T_u)) }
-						}
-						else { true }
+					let sh := shape_fn(type_data_v(T_u))
+					if (sh.fst == "Pos") {
+						let (tys_v, _neg) := sh.snd
+						fix({all_set, ts} =>
+							if (Val.is_leaf(ts)) { true }
+							else if (is_set_type_v(E, Val.left(ts))) { all_set(Val.right(ts)) }
+							else { false })(tys_v)
 					}
+					else if (sh.fst == "Dep") {
+						let (A_v, fam_v, dom_pos, _neg) := sh.snd
+						if (dom_pos) { is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v))) }
+						else if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
+						else { is_zero(type_level_v(T_u)) }
+					}
+					else { true }
 				}
 			}
 		}
@@ -366,7 +364,7 @@ raw {
 		}
 	}
 
-	let path_fns := Former.self(path_chk, path_asm, "Path", "", {d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), t)
+	let path_fns := Former.self(path_chk, path_asm, "Path", [], {d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), t)
 
 	/// Type-indexed observational equality `Path(T, a, b)` (exposed as `Path`)
 	Path : {T : TypeVal, a : Any, b : Any} -> TypeVal :=>

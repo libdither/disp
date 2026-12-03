@@ -102,7 +102,7 @@ raw {
 			else { E1 }
 		}
 
-	let list_fns := Former.self(list_chk, list_asm, "List", "Inf",
+	let list_fns := Former.self(list_chk, list_asm, "List", ["Inf"],
 		{d_v} => Shape.pos1(d_v, Val.leaf), Facets.of_path(list_path_chk, list_path_asm))
 	List : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, list_fns)
 
@@ -288,7 +288,7 @@ raw {
 		else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E0) }
 		else { with_eq(a_v, b_v, E0) }
 	}
-	let record_fns := Former.mk(record_chk, record_asm, "Record", "",
+	let record_fns := Former.mk(record_chk, record_asm, "Record", [],
 		{d_v} => Shape.pos(d_v, Val.leaf),
 		Facets.of_path({mk_path, T_u, a_v, b_v, v} => check_rec_slots(mk_path, type_data_v(T_u), a_v, b_v, v), record_path_asm))
 	let rec max_type_level : List(TypeVal) -> Nat := {tys} =>
@@ -431,7 +431,7 @@ raw {
 			else { prune_ev(E) }
 		}
 
-	let adt_fns := Former.self(adt_chk, adt_asm, "ADT", "ADT", Shape.adt, t)
+	let adt_fns := Former.self(adt_chk, adt_asm, "ADT", ["ADT"], Shape.adt, t)
 	/// Formation check of `ADT(ctors_fn)`: strictly positive, with level-0 fields
 	adt_formation_chk := {ctors_fn_v} => Chk.bind(adt_get_ctors(adt_fns, ctors_fn_v), adt_well_formed(adt_fns, ctors_fn_v))
 	ADT : {ctors_fn : Any} -> TypeVal :=> Former.of(ctors_fn, adt_fns)
