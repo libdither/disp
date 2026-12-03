@@ -1,6 +1,7 @@
 // Behavioral type extensions: quotients (`Quotient`, `QuotPi`), opaque eliminators (`Opaque`), and step-bounded functions (`BoundedPi`, `Bounded`).
 // Built exclusively on the Ring-2 safety boundary (`../kernel/plugin_api.disp`) — zero raw engine hooks.
 open use "../kernel/prelude.disp"
+open use "../kernel/plugin_api.disp"
 
 raw {
 	open use raw "../prelude.disp"

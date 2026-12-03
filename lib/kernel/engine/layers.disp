@@ -178,7 +178,6 @@ raw {
 	// ---------------------------------------------------------------- Soundness-preserving plug-in combinators (`ObsEval`)
 	/// Restricted observation/sealing/exposure surface for Ring-2 plug-ins (`extensions.disp`, `resources.disp`):
 	/// - `seal`: installs a monotonic `with_barrier` on handle `u`
-	/// - `expose_op`: permits calling a verified `op : elim_ty` on sealed `u`, returning fresh `r : ret_ty`
 	/// - `expose_cap`: seals a stateful capability `h : dom_v -> cod_v` with private state stepping and argument checking
 	/// - `guard_call`: fail-only pre-call monitor on `g` that unconditionally delegates to `prev` on success
 	/// - `seal_call` / `seal_binop`: intercepts calls and returns purely-opaque `with_abstract` handles (or wraps `prev`'s result)
@@ -186,19 +185,6 @@ raw {
 	impl ObsEval {
 		seal : {tag : Tree, block_app : Bool, block_eq : Bool, u : Val, E : Eval} -> Eval :=>
 			with_barrier(tag, block_app, block_eq, Why.wall, u, E)
-
-		expose_op :: {op : Val, u : Val, elim_ty : Val, ret_ty : Val, ret_tag : Any, E : Eval} -> Eval :=>
-			on_app(op, u, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (x == u && f == op) {
-					let deliver_r := {fl1} => {
-						let r := mk_fresh(pair(ret_tag, pair(op, u)))
-						let E1 := assume_of_v(ret_ty)(r, "None", self)
-						Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
-					}
-					if (is_leaf(elim_ty)) { deliver_r(fuel) }
-					else { and_then(check_of_v(elim_ty)(Eval.unchecked(self), fuel, next, op, {_E0, fl0, _nx0, _ok} => done(fl0)), deliver_r) }
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 		expose_cap :: {h : Val, tag_v : Val, dom_v : Val, cod_v : Val, init_v : Val, step_v : Val, backing : Any, E : Eval} -> Eval :=> {
 			let st_key := pair("Eff", pair(tag_v, h))
