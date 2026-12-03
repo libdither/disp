@@ -1,0 +1,221 @@
+// Restricted Ring-2 plug-in safety boundary (`plugin_api.disp`).
+// lint-allow-file(no-trivial-alias)
+// lint-allow-file(no-tree-type)
+// Because this file declares its own exports (`hasFields = true`), disp exports ONLY the bindings
+// listed below — none of `engine.disp`'s raw mutation hooks (`Eval.on_val`, `Eval.exec`, `Eval.run`,
+// `Eval.ret`, `Eval.deliver`, `Eval.set_sure`, `Eval.set_rec`, `on_call`, `on_app`, `with_eq`,
+// `with_subst`, `with_barrier`, `mk_prim`, `mk_prim_v`, `base_tok_step`, `base_tri_step`) escape.
+open use "prelude.disp"
+open use "engine.disp"
+open use "formers/core.disp"
+
+Val := Val
+Eval := Eval
+TypeVal := TypeVal
+TypeFamK := TypeFamK
+
+raw {
+	open use raw "../prelude.disp"
+	open use raw "engine.disp"
+	open use raw "formers/core.disp"
+	open use raw "formers/data.disp"
+	open use raw "surface.disp"
+
+	// Core types & universes (read-only values)
+	Any := Any
+	Empty := Empty
+	Tree := Tree
+	Data := Data
+	Unit := Unit
+	Eq := Eq
+	Sigma := Sigma
+	Pair := Pair
+	PiRaw := PiRaw
+	Fn := Fn
+	PartialPi := PartialPi
+	PartialFn := PartialFn
+	FnLazy := FnLazy
+	Refine := Refine
+	The := The
+	List := List
+	Bool := Bool
+	Nat := Nat
+	Pi := Pi
+	Type := Type
+	Type_0 := Type_0
+	Type_1 := Type_1
+	Type_2 := Type_2
+
+	// Former builders & structural descriptors
+	impl Former {
+		mk := Former.mk
+		self := Former.self
+		at := Former.at
+		of := Former.of
+		atom := Former.atom
+		val := Former.val
+	}
+	PiFormer := PiFormer
+	impl Shape {
+		pos := Shape.pos
+		pos1 := Shape.pos1
+		sub := Shape.sub
+		sub2 := Shape.sub2
+		dep := Shape.dep
+		quant := Shape.quant
+		adt := Shape.adt
+	}
+	impl Facets {
+		of_path := Facets.of_path
+	}
+
+	// Checker monad & diagnostics
+	impl Chk {
+		pure := Chk.pure
+		bind := Chk.bind
+		fail := Chk.fail
+		fault := Chk.fault
+		guard := Chk.guard
+		get_ev := Chk.get_ev
+		put_ev := Chk.put_ev
+		upd_ev := Chk.upd_ev
+		with_ev := Chk.with_ev
+		bump_next := Chk.bump_next
+		eval := Chk.eval
+		run_ev := Chk.run_ev
+		apply_fam := Chk.apply_fam
+		val := Chk.val
+		if_tagged := Chk.if_tagged
+		quant := Chk.quant
+		fresh := Chk.fresh
+		from := Chk.from
+	}
+	impl Why {
+		fault := Why.fault
+		wall := Why.wall
+		type_wall := Why.type_wall
+		unsure := Why.unsure
+		is_fault := Why.is_fault
+		is_wall := Why.is_wall
+		cause := Why.cause
+		barrier := Why.barrier
+		out_of := Why.out_of
+		non_dec := Why.non_dec
+		stuck := Why.stuck
+		rejected := Why.rejected
+		mismatch := Why.mismatch
+		not_type := Why.not_type
+		level_high := Why.level_high
+		bad_form := Why.bad_form
+		unknown_ctor := Why.unknown_ctor
+		not_abstract := Why.not_abstract
+		world_forbids := Why.world_forbids
+		usage := Why.usage
+		effect_err := Why.effect_err
+		effect_post := Why.effect_post
+		sensitivity := Why.sensitivity
+		step_cap := Why.step_cap
+	}
+
+	// Restricted `Val` surface (no internal ask-token constructors)
+	impl Val {
+		conc := Val.conc
+		conc_val := Val.conc_val
+		leaf := Val.leaf
+		stem := Val.stem
+		fork := Val.fork
+		left := Val.left
+		right := Val.right
+		true := Val.true
+		false := Val.false
+		is_conc := Val.is_conc
+		is_leaf := Val.is_leaf
+		is_stem_v := Val.is_stem_v
+		is_fork := Val.is_fork
+		is_fork_v := Val.is_fork_v
+		is_sym := Val.is_sym
+		is_call := Val.is_call
+		sym_val := Val.sym_val
+		k_shaped := Val.k_shaped
+		unk := Val.unk
+		call := Val.call
+		occurs := Val.occurs
+		is_lazy_arg := Val.is_lazy_arg
+	}
+
+	// Restricted `Eval` surface: inspection, metadata `meta.ext`, scope, step cap, and pure evaluation ONLY.
+	// Raw dispatch hooks (`on_val`, `exec`, `run`, `ret`, `deliver`, `set_sure`, `set_rec`) are NOT exported.
+	impl Eval {
+		get := Eval.get
+		put := Eval.put
+		upd := Eval.upd
+		deep_resolve := Eval.deep_resolve
+		check_eq := Eval.check_eq
+		unbox_val := Eval.unbox_val
+		has_tag := Eval.has_tag
+		cap := Eval.cap
+		set_cap := Eval.set_cap
+		unchecked := Eval.unchecked
+		pure := Eval.pure
+		is_check := Eval.is_check
+		sure := Eval.sure
+		get_scope := Eval.get_scope
+		set_scope := Eval.set_scope
+	}
+
+	// Soundness-preserving Ring-2 observation/sealing/exposure combinators (`ObsEval`)
+	impl ObsEval {
+		seal := ObsEval.seal
+		/// Permits calling `op` on sealed `u : dom_ty`, enforcing `op : Fn(dom_ty, ret_ty)` inside the boundary
+		expose_op :: {op : Val, u : Val, dom_ty : Val, ret_ty : Val, ret_tag : Tree, E : Eval} -> Eval :=>
+			on_app(op, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (x == u && f == op) {
+					and_then(check_of_v(fn_t_v(dom_ty, ret_ty))(Eval.unchecked(self), fuel, next, op, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+						let r := mk_fresh(pair(ret_tag, pair(op, u)))
+						let E1 := assume_of_v(ret_ty)(r, "None", self)
+						Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
+					})
+				}
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
+		expose_cap := ObsEval.expose_cap
+		guard_call := ObsEval.guard_call
+		seal_call := ObsEval.seal_call
+		seal_binop := ObsEval.seal_binop
+		meter_val := ObsEval.meter_val
+	}
+
+	// Safe type-protocol & assumption helpers
+	found := found
+	nothing := nothing
+	is_found := is_found
+	is_type_val := is_type_val
+	is_type_v := is_type_v
+	type_level := type_level
+	type_level_v := type_level_v
+	type_data_v := type_data_v
+	type_former_v := type_former_v
+	type_meta_v := type_meta_v
+	fam_level := fam_level
+	fn_t_v := fn_t_v
+	mk_type_val := mk_type_val
+	define_asm := define_asm
+	check_of_v := check_of_v
+	assume_of_v := assume_of_v
+	with_tag := with_tag
+	with_tag_when := with_tag_when
+	with_abstract := with_abstract
+	with_step_cap := with_step_cap
+	restore_step_cap := restore_step_cap
+	refute_ho := refute_ho
+	refute_if_yes := refute_if_yes
+	prune_ev := prune_ev
+	typed_chk := typed_chk
+	diag_val := diag_val
+	mk_fresh := mk_fresh
+	unpack_v2 := unpack_v2
+	unpack_v3 := unpack_v3
+	unpack_v4 := unpack_v4
+	unpack_v5 := unpack_v5
+	try_call := try_call
+	REFUTE_PRED_FUEL := REFUTE_PRED_FUEL
+}
