@@ -118,7 +118,7 @@ raw {
 	/// - `expose_cap`: seals a stateful capability `h : dom_v -> cod_v` with private state stepping and argument checking
 	/// - `guard_call`: fail-only pre-call monitor on `g` that unconditionally delegates to `prev` on success
 	impl ObsEval {
-		seal : {tag : Any, block_app : Bool, block_eq : Bool, u : Val, E : Eval} -> Eval :=>
+		seal : {tag : Tree, block_app : Bool, block_eq : Bool, u : Val, E : Eval} -> Eval :=>
 			with_barrier(tag, block_app, block_eq, Why.wall, u, E)
 
 		expose_op :: {op : Val, u : Val, elim_ty : Val, ret_ty : Val, ret_tag : Any, E : Eval} -> Eval :=>
