@@ -1,8 +1,9 @@
 # Blight — sjqtentacles (solo)
 
 **Repo:** https://github.com/sjqtentacles/blight (0★ at time of check, 1,957 files, created 2026-07-06, last commit 2026-07-09)
-**Written in:** Rust (kernel + tower crates) + `.bl` standard library
-**Clone inspected:** yes — README is unusually well-written for a two-month-old project.
+**Written in:** Rust ([`crates/`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates): kernel + tower + rechecker) + `.bl` standard library
+**Verified:** 2026-07-09 (commit `43fc6f56d1f7`, citations verified 2026-12-03)
+**Clone inspected:** yes — [README](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/README.md) is unusually well-written for a two-month-old project.
 
 ## What it is
 
@@ -44,9 +45,9 @@ than most academic kernels manage.
 
 | Axis | Blight | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 0%? (s-expressions) | S-expression syntax and a tower/kernel split invite metaprogramming, but no native programs-as-data. | ? · 0 · 0 — s-expressions "invite metaprogramming" but the write-up does not say what a program can inspect; the kernel is Rust |
-| G2 Specification | ✅ 82% (cubical+QTT) | Cubical + QTT + effects is a *more* ambitious type theory than disp currently implements. Equality: Cubical: computational univalence and higher inductive types — the heavyweight-but-real answer disp cites in §7 but hasn't integrated. | 1 · ½(no library) · 1 — cubical + QTT + effects: computational univalence and quantities in the kernel; two months old, no library |
-| G3 Trust | ✅ 100% (LCF, two checkers) | Same architecture as disp, plus an independent second checker. | 1 · 1 · 1 — a microscopic kernel is the only thing that can mint a `Proof`; the tower is untrusted; a second independently written re-checker |
+| G1 Substrate | ✗ 0%? (s-expressions) | S-expression syntax and a tower/kernel split invite metaprogramming, but no native programs-as-data; kernel is Rust ([`blight-kernel`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-kernel)). | ? · 0 · 0 — s-expressions "invite metaprogramming" but the write-up does not say what a program can inspect; the kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-kernel)) is Rust |
+| G2 Specification | ✅ 82% (cubical+QTT) | Cubical + QTT + effects ([README](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/README.md)) is a *more* ambitious type theory than disp currently implements. Equality: Cubical: computational univalence and higher inductive types — the heavyweight-but-real answer disp cites in §7 but hasn't integrated. | 1 · ½(no library) · 1 — cubical + QTT + effects: computational univalence and quantities in the kernel; two months old, no library |
+| G3 Trust | ✅ 100% (LCF, two checkers) | Microscopic kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-kernel)) plus an independent second checker ([`blight-recheck`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-recheck)). | 1 · 1 · 1 — a microscopic kernel is the only thing that can mint a `Proof`; the tower is untrusted; a second independently written re-checker |
 | G4 Execution | ✗ 0% (none) | No native backend, no cost model. Rust host, research-scale. | 0 · 0 · 0 — no native backend, no cost model |
 | G5 Search | ✗ 0% (tactics) | Tactics are human-written. No synthesis. | 0 · 0 · 0 · 0 — tactics are human-written |
 

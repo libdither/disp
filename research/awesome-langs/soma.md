@@ -1,8 +1,9 @@
 # Soma — Gabriel Minatel (solo)
 
-**Repo:** https://github.com/SrGaabriel/soma (73★, 563 files, pushed 2026-06-03)
-**Written in:** Lean 4 (compiler) + Rust (runtime/svm) + LLVM backend
-**Clone inspected:** yes — README, `compiler/`, `runtime/`, `backend/`
+**Repo:** https://github.com/gmntl/soma (formerly `SrGaabriel/soma`; 73★, 563 files, pushed 2026-06-03)
+**Written in:** Lean 4 (compiler) + Rust (runtime/svm) + LLVM backend (note: later commits on default branch `pavana` moved the compiler to Haskell)
+**Verified:** 2026-06-03 (citations verified 2026-12-03 at commit `2883df25496b`)
+**Clone inspected:** yes — [README](https://github.com/gmntl/soma/blob/2883df25496b/README.md), [`compiler/`](https://github.com/gmntl/soma/tree/2883df25496b/compiler), `runtime/`, `backend/`
 
 ## What it is
 
@@ -54,10 +55,10 @@ engine. That is a genuinely different way to cash in the same theory.
 
 | Axis | Soma | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 0% (none) | No programs-as-data; conventional compiler pipeline. | 0 · 0 · 0 — conventional compiler pipeline in Lean and Rust |
-| G2 Specification | ◐ 45% (dependent+QTT) | Dependent types + QTT + row polymorphism. Real, though not a proof assistant. Equality: Not addressed. | 1 · 0 · 0 — dependent types + QTT + rows, not a proof assistant; quantities are a usage grade; equality not addressed |
+| G1 Substrate | ✗ 0% (none) | No programs-as-data; conventional [compiler pipeline](https://github.com/gmntl/soma/tree/2883df25496b/compiler). | 0 · 0 · 0 — conventional [compiler pipeline](https://github.com/gmntl/soma/tree/2883df25496b/compiler) in Lean and Rust |
+| G2 Specification | ◐ 45% (dependent+QTT) | Dependent types + QTT + row polymorphism ([README](https://github.com/gmntl/soma/blob/2883df25496b/README.md)). Real, though not a proof assistant. Equality: Not addressed. | 1 · 0 · 0 — dependent types + QTT + rows, not a proof assistant; quantities are a usage grade; equality not addressed |
 | G3 Trust | ✗ 0% (trusted compiler) | No LCF kernel; trust the compiler. | 0 · 0 · 0 — trust the compiler |
-| G4 Execution | ◐ 40%? (LLVM native) | LLVM native, GC-free, flat types at C cost. Best G4 among the dependently-typed indies. | 1 · 0 · ? — LLVM native, GC-free flat types at C cost; LLVM trusted; whether it can call out is not in the write-up |
+| G4 Execution | ◐ 40%? (LLVM native) | LLVM native, GC-free, flat types at C cost ([README](https://github.com/gmntl/soma/blob/2883df25496b/README.md)). Best G4 among the dependently-typed indies. | 1 · 0 · ? — LLVM native, GC-free flat types at C cost; LLVM trusted; whether it can call out is not in the write-up |
 | G5 Search | ✗ 0% (none) | None. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal
