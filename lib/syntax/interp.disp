@@ -48,7 +48,7 @@ raw {
 		|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
 		|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
 
-	let is_id_cont := {c} => is_alpha(c) || digit_of(c).fst == "Some"
+	let is_id_cont := {c} => is_alpha(c) || digit_of(c).fst == "Some" || c == 46
 
 	let rec nat_add_i := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_i(nat_pred(a), b)) }
 	let rec nat_mul10 := {n} =>
@@ -80,10 +80,23 @@ raw {
 	// ---- 2. Tokenizer: `Str -> List(Pair(kind, payload))`
 	let is_two_sym := {a, b} =>
 		(a == 58 && b == 61)    // :=
+		|| a == 58 && b == 58 // ::
 		|| a == 61 && b == 62 // =>
 		|| a == 45 && b == 62 // ->
 		|| a == 61 && b == 61 // ==
 		|| a == 124 && b == 62 // |>
+
+	let is_three_sym := {a, b, c} => a == 58 && b == 61 && c == 62 // :=>
+
+	let rec skip_line_comment := {cs} =>
+		if (is_nil(cs)) { [] }
+		else if (head(cs) == 10) { tail(cs) }
+		else { skip_line_comment(tail(cs)) }
+
+	let rec lex_str := {cs, acc} =>
+		if (is_nil(cs)) { pair(reverse(acc), []) }
+		else if (head(cs) == 34) { pair(reverse(acc), tail(cs)) }
+		else { lex_str(tail(cs), cons(head(cs), acc)) }
 
 	let rec lex_num := {cs, acc} =>
 		if (is_nil(cs)) { pair(acc, []) }
@@ -106,7 +119,12 @@ raw {
 			let c := head(cs)
 			let r := tail(cs)
 			if (is_ws(c)) { lex(r) }
-			else {
+			else if (c == 47 && not(is_nil(r)) && head(r) == 47) {
+				lex(skip_line_comment(tail(r)))
+			} else if (c == 34) {
+				let sr := lex_str(r, [])
+				cons(pair("str", sr.fst), lex(sr.snd))
+			} else {
 				let d := digit_of(c)
 				if (d.fst == "Some") {
 					let nr := lex_num(r, d.snd)
@@ -114,6 +132,8 @@ raw {
 				} else if (is_alpha(c)) {
 					let ir := lex_id(r)
 					cons(pair("id", cons(c, ir.fst)), lex(ir.snd))
+				} else if (not(is_nil(r)) && not(is_nil(tail(r))) && is_three_sym(c, head(r), head(tail(r)))) {
+					cons(pair("sym", [c, head(r), head(tail(r))]), lex(tail(tail(r))))
 				} else if (not(is_nil(r)) && is_two_sym(c, head(r))) {
 					cons(pair("sym", [c, head(r)]), lex(tail(r)))
 				} else {
@@ -314,6 +334,8 @@ raw {
 					} else if (k == "op_eq") {
 						if (tk.fst == "sym" && tk.snd == "==") { Some(pair(tk.snd, tail(toks))) }
 						else { None }
+					} else if (k == "str") {
+						if (tk.fst == "str") { Some(pair(tk.snd, tail(toks))) } else { None }
 					} else if (k == "op_any") {
 						if (tk.fst == "sym" && is_bin_sym(tk.snd)) { Some(pair(tk.snd, tail(toks))) }
 						else { None }
@@ -362,6 +384,7 @@ raw {
 				else if (k == "op_add") { if (val == "+" || val == "-") { Some([val]) } else { None } }
 				else if (k == "op_mul") { if (val == "*") { Some([val]) } else { None } }
 				else if (k == "op_eq") { if (val == "==") { Some([val]) } else { None } }
+				else if (k == "str") { Some([cons(34, append(val, [34]))]) }
 				else if (k == "op_any") { if (is_bin_sym(val)) { Some([val]) } else { None } }
 				else { None }
 			Syn.Seq(a, b) =>
@@ -396,11 +419,11 @@ raw {
 			Syn.Op3(_t, _a, _b, _c) => None
 		}
 
-	// ---- 7. Top-level API: `run_parse`, `run_pretty`, `transpile`
-	run_parse := {g, code} => {
+	// ---- 7. Top-level API: `run_parse`, `run_pretty`, `transpile` (+ `_slot` variants)
+	run_parse_slot := {g, slot, code} => {
 		let kws := collect_lits(g)
 		let toks := lex(code)
-		let res := parse_syn(g, kws, t, Syn.Ref("expr"), toks)
+		let res := parse_syn(g, kws, t, Syn.Ref(slot), toks)
 		if (res.fst == "Some") {
 			let (ast_v, rem_t) := res.snd
 			if (is_nil(rem_t)) { syn_ok(ast_v) }
@@ -408,12 +431,16 @@ raw {
 		} else { syn_err("parse error") }
 	}
 
-	run_pretty := {g, ast} => {
-		let res := pretty_syn(g, t, Syn.Ref("expr"), ast)
+	run_pretty_slot := {g, slot, ast} => {
+		let res := pretty_syn(g, t, Syn.Ref(slot), ast)
 		if (res.fst == "Some") { syn_ok(format_tokens(res.snd)) }
 		else { syn_err("pretty error") }
 	}
 
-	transpile := {src_g, dst_g, code} =>
-		res_bind(run_parse(src_g, code), {ast} => run_pretty(dst_g, ast))
+	transpile_slot := {src_g, dst_g, slot, code} =>
+		res_bind(run_parse_slot(src_g, slot, code), {ast} => run_pretty_slot(dst_g, slot, ast))
+
+	run_parse := {g, code} => run_parse_slot(g, "expr", code)
+	run_pretty := {g, ast} => run_pretty_slot(g, "expr", ast)
+	transpile := {src_g, dst_g, code} => transpile_slot(src_g, dst_g, "expr", code)
 }

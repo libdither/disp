@@ -33,6 +33,7 @@ import {
 import { codeFolding, foldGutter, foldKeymap, foldService, indentOnInput } from '@codemirror/language'
 import { highlightSelectionMatches } from '@codemirror/search'
 import type { ScopeItem } from '$lib/disp/protocol'
+import { synAnalyzerExtensions, synCompletionSource } from '$lib/editor/syn-analyzer'
 
 export interface BufferDef {
   name: string
@@ -774,12 +775,13 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     glowPlugin,
     highlightSelectionMatches({ highlightWordAroundCursor: true, minSelectionLength: 2, wholeWords: true }),
     autocompletion({
-      override: [completionSource(link)],
+      override: [synCompletionSource, completionSource(link)],
       activateOnTypingDelay: 40,
       maxRenderedOptions: 60,
       icons: false,
       tooltipClass: () => 'disp-complete'
     }),
+    ...synAnalyzerExtensions(),
     signatureField(link),
     nameHover(link),
     hintPlugin(link),

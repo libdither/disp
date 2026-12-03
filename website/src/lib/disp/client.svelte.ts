@@ -3,7 +3,7 @@
 // examples and the Playground share it.
 
 import { base } from '$app/paths'
-import type { WorkerRequest, WorkerResponse, ItemEvent, RunOutcome, ValueNode, RawTree, Graph, TermDump, BracketDump, ScopeItem } from './protocol.ts'
+import type { WorkerRequest, WorkerResponse, ItemEvent, RunOutcome, ValueNode, RawTree, Graph, TermDump, BracketDump, ScopeItem, SynGrammar } from './protocol.ts'
 
 export type DispStatus =
   | 'cold'
@@ -79,6 +79,7 @@ class DispClient {
       else if (msg.type === 'graph') p.resolve(msg.graph)
       else if (msg.type === 'term') p.resolve(msg.dump)
       else if (msg.type === 'bracket') p.resolve(msg.dump)
+      else if (msg.type === 'synGrammar') p.resolve(msg.grammar)
       else p.resolve({ ok: true, defs: [], tests: [], elapsedMs: 0, steps: 0, memBytes: 0 })
     }
     w.onerror = (e) => {
@@ -335,6 +336,18 @@ class DispClient {
     } catch {
       return null
     }
+  }
+
+  #synCache = new Map<string, SynGrammar>()
+
+  /** Decode & cache a carved full-module `Syn` grammar from `/lib/syntax/module_syn.disp`. */
+  async synGrammar(name: string): Promise<SynGrammar | null> {
+    const cached = this.#synCache.get(name)
+    if (cached) return cached
+    await this.init()
+    const g = await this.#request<SynGrammar | null>({ type: 'synGrammar', name })
+    if (g) this.#synCache.set(name, g)
+    return g
   }
 
   /**

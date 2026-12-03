@@ -1,0 +1,6 @@
+// Stage 2 `#syntax` Python-carved module frontend (4 lines — powered by `module_syn.disp`).
+// lint-allow-file(no-tree-type)
+open use raw "../../prelude.disp"
+open use raw "../module_syn.disp"
+
+parse :: {src : List(Nat)} -> Tree :=> make_frontend(python_mod_syn)(src)

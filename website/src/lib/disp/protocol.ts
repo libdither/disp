@@ -1,4 +1,6 @@
 // Message protocol between the playground UI and the disp compiler worker.
+import type { SynGrammar } from '../../../../src/syntax/syn_mirror.ts'
+export type { SynGrammar }
 
 // A structured, budget-capped rendering of a tree value. Decoded atoms
 // (nat / string / bound name) and budget cuts ('more') carry the session
@@ -73,6 +75,9 @@ export type WorkerRequest =
   | { id: number; type: 'term'; expr?: string; path?: string; text?: string; line?: number; side?: 'lhs' | 'rhs'; value?: number; maxNodes: number }
   // Replays bracket abstraction for the same kinds of term, one rewrite per frame.
   | { id: number; type: 'bracket'; expr?: string; path?: string; text?: string; line?: number; side?: 'lhs' | 'rhs'; maxNodes: number }
+  // Decode a carved full-module `Syn` grammar from `/lib/syntax/module_syn.disp` into plain JSON
+  // so the main-thread editor can run live <1ms cross-syntax diagnostics, recovery, completion & highlighting.
+  | { id: number; type: 'synGrammar'; name: string }
   | { id: number; type: 'reset' }
 
 // Streaming progress: one per elaborated item (defs, tests, opens — including
@@ -207,4 +212,5 @@ export type WorkerResponse =
   | { type: 'graph'; id: number; graph: Graph }
   | { type: 'term'; id: number; dump: TermDump }
   | { type: 'bracket'; id: number; dump: BracketDump }
+  | { type: 'synGrammar'; id: number; grammar: SynGrammar | null }
   | { type: 'fatal'; id: number; error: string }
