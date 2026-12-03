@@ -1,10 +1,21 @@
 // Restricted Ring-2 plug-in safety boundary (`plugin_api.disp`).
 // lint-allow-file(no-trivial-alias)
+// lint-allow-file(no-tree-type)
 // Because this file declares its own exports (`hasFields = true`), disp exports ONLY the bindings
 // listed below — none of `engine.disp`'s raw mutation hooks (`Eval.on_val`, `Eval.exec`, `Eval.run`,
 // `Eval.ret`, `Eval.deliver`, `Eval.set_sure`, `Eval.set_rec`, `on_call`, `on_app`, `with_eq`,
 // `with_subst`, `with_barrier`, `mk_prim`, `mk_prim_v`, `base_tok_step`, `base_tri_step`) escape.
+open use "prelude.disp"
+open use "engine.disp"
+open use "formers/core.disp"
+
+Val := Val
+Eval := Eval
+TypeVal := TypeVal
+TypeFamK := TypeFamK
+
 raw {
+	open use raw "../prelude.disp"
 	open use raw "engine.disp"
 	open use raw "formers/core.disp"
 	open use raw "formers/data.disp"
@@ -156,8 +167,16 @@ raw {
 	impl ObsEval {
 		seal := ObsEval.seal
 		/// Permits calling `op` on sealed `u : dom_ty`, enforcing `op : Fn(dom_ty, ret_ty)` inside the boundary
-		expose_op := {op, u, dom_ty, ret_ty, ret_tag, E} =>
-			ObsEval.expose_op(op, u, fn_t_v(dom_ty, ret_ty), ret_ty, ret_tag, E)
+		expose_op :: {op : Val, u : Val, dom_ty : Val, ret_ty : Val, ret_tag : Tree, E : Eval} -> Eval :=>
+			on_app(op, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (x == u && f == op) {
+					and_then(check_of_v(fn_t_v(dom_ty, ret_ty))(Eval.unchecked(self), fuel, next, op, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+						let r := mk_fresh(pair(ret_tag, pair(op, u)))
+						let E1 := assume_of_v(ret_ty)(r, "None", self)
+						Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
+					})
+				}
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
 		expose_cap := ObsEval.expose_cap
 		guard_call := ObsEval.guard_call
 		seal_call := ObsEval.seal_call
