@@ -23,6 +23,12 @@ test Kan.coe(I0, I1, ua_line(Bool, Bool, flip_equiv), true) = false
 test Kan.coe(I1, I0, ua_line(Bool, Bool, flip_equiv), false) = true
 test Kan.coe(I0, I1, ua_line(Int, Int, Int.succ_equiv), Int.pos(2)) = Int.pos(3)
 test Kan.coe(I1, I0, ua_line(Int, Int, Int.succ_equiv), Int.pos(0)) = Int.neg(0)
+// Cubical `Pi` & `List` coercion along `ua_line`
+test Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)(true) = false
+test Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)(false) = true
+test Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, false]) = [false, true]
+test accepts(Bool -> Bool, Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)) = true
+test accepts(List(Bool), Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, false])) = true
 
 // `ua_line` inhabits `Path(Type_0, A, B)` alongside `Equiv(A, B)`
 test accepts(Path(Type_0, Bool, Bool), ua_line(Bool, Bool, flip_equiv)) = true
@@ -104,3 +110,11 @@ test accepts(Empty, Kan.coe(I0, I1, {i} => if (i) { Empty } else { Unit }, t)) =
 test accepts(Interval -> Bool, {i} => Kan.hcom(Bool, I0, I1, [pair(pair(i, I0), {_j} => true), pair(pair(i, I1), {_j} => false)], true)) = false
 // Cannot forge inconsistent 2D overlapping `Kan.hcom` faces (`S1.loop(k)` vs `S1.base` on `i == I0 /\ j == I0`)
 test accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {_k} => S1.base)], S1.base)) = false
+
+// `SetType_0` and `is_set_type_v` agree on ADTs containing higher types (`S1`) vs sets (`Nat`)
+let BoxS1 := ADT({_S} => [pair("Box", [S1])])
+let BoxNat := ADT({_S} => [pair("Box", [Nat])])
+test accepts(SetType_0, BoxS1) = false
+test accepts(SetType_0, BoxNat) = true
+test is_set_type_v(E_check_base, Val.conc(BoxS1)) = false
+test is_set_type_v(E_check_base, Val.conc(BoxNat)) = true

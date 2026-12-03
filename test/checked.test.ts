@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "vitest"
 import { join } from "node:path"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { getBackend, defaultBackendName } from "../src/eval/registry.js"
@@ -470,4 +470,26 @@ raw {
       uninferrable : t <-> t := t
     `)).toThrow(/cannot infer type for '<->'/)
   }, 120000)
+
+  it("Ring-2 plugin_api.disp mechanically hides raw engine mutation hooks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-ring2-"))
+    let idx = 0
+    const loadApi = (expr: string) => () => {
+      parseProgram(
+        `open use raw "${LIB}/kernel/plugin_api.disp"\nx := ${expr}\n`,
+        join(dir, `plugin_${idx++}.disp`),
+        { session },
+      )
+    }
+    try {
+      expect(loadApi("ObsEval.seal")).not.toThrow()
+      expect(loadApi("ObsEval.expose_op")).not.toThrow()
+      expect(loadApi("Eval.put")).not.toThrow()
+      for (const forbidden of ["Eval.on_val", "Eval.exec", "with_eq", "with_subst", "mk_prim", "on_call", "on_app"]) {
+        expect(loadApi(forbidden)).toThrow(/unresolved free variable|unknown/i)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60000)
 })

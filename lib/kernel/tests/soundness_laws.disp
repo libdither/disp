@@ -77,8 +77,8 @@ with_abstract_blocks_tri : {tag : Tree} -> {u : Tree} -> {f : Tree} -> Eq(call_a
 with_abstract_blocks_app : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(u), E_check_base), Val.unk(u), Val.conc(x)), Why.wall(Why.barrier("Apply", "Abstract"))) := {_tag, _u, _x} => t
 with_abstract_blocks_app_sym : {tag : Tree} -> {u : Tree} -> {x : Tree} -> Eq(call_app(with_abstract(tag, Val.unk(pair(0, u)), E_check_base), Val.unk(pair(0, u)), Val.unk(pair(1, x))), Why.wall(Why.barrier("Apply", "Abstract"))) := {_tag, _u, _x} => t
 with_quot_blocks_tri : {u : Tree} -> Eq(call_app(with_quot_sym(Val.conc(Nat), Val.conc(is_zero), Val.unk(u), E_check_base), Val.conc(is_stem), Val.unk(u)), Why.wall(Why.barrier("Inspect", "Quot"))) := {_u} => t
-// Two-abstract-Val tiebreaker: a targeted arg rule (`with_quot_sym`) beats a generic symbolic head (`on_call`), while an untargeted head still fires
-unified_tiebreak_arg_wins : {g : Tree} -> {u : Tree} -> Eq(call_app(with_quot_sym(Val.conc(Nat), Val.unk(pair(0, g)), Val.unk(pair(1, u)), on_call(Val.unk(pair(0, g)), {_self, _fl, _nx, _x, _st, _k, _prev} => "HeadHit", E_check_base)), Val.unk(pair(0, g)), Val.unk(pair(1, u))), done(0)) := {_g, _u} => t
+// Two-abstract-Val tiebreaker: a targeted arg rule (`on_app`) beats a generic symbolic head (`on_call`), while an untargeted head still fires
+unified_tiebreak_arg_wins : {g : Tree} -> {u : Tree} -> Eq(call_app(on_app(Val.unk(pair(0, g)), Val.unk(pair(1, u)), {_prev} => {_self, _fl, _nx, _f, _x, _st, _k} => "ArgHit", on_call(Val.unk(pair(0, g)), {_self, _fl, _nx, _x, _st, _k, _prev} => "HeadHit", E_check_base)), Val.unk(pair(0, g)), Val.unk(pair(1, u))), "ArgHit") := {_g, _u} => t
 unified_tiebreak_head_fallback : {g : Tree} -> {u : Tree} -> Eq(call_app(with_abstract("T", Val.unk(pair(1, u)), on_call(Val.unk(pair(0, g)), {_self, _fl, _nx, _x, _st, _k, _prev} => "HeadHit", E_check_base)), Val.unk(pair(0, g)), Val.unk(pair(1, u))), "HeadHit") := {_g, _u} => t
 strict_subterm_leaf_false : {x : Tree} -> Eq(raw_strict_subterm(x, t), false) := {_x} => t
 
