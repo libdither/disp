@@ -14,6 +14,14 @@ raw {
 
 	let eff_bind := Chk.bind
 
+	/// Guarded clock/tick scope helpers (stored in `Eval`'s generic `scope` map — zero engine coupling)
+	let get_tick := {E} => Eval.get_scope(E, "Tick", 0)
+	let get_clock := {E} => Eval.get_scope(E, "Clock", 0)
+	let get_always := {E} => Eval.get_scope(E, "AlwaysOpen", false)
+	let set_tick := {E, n} => if (is_leaf(E.ext) && is_zero(n)) { E } else { Eval.set_scope(E, "Tick", n) }
+	let set_clock := {E, g} => if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
+	let set_always := {E, b} => if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
+
 	/// Structural type equality modulo `Val.conc` vs `Val.fork` boxing and `Nu` closure identity
 	let rec same_type_v := {req} => {
 		let (E, X, Y) := req
@@ -42,22 +50,21 @@ raw {
 	/// Elim: seals `u`; forcing `u(t)` is allowed iff `always_open` or same `clock_gen` with `tick >= req`.
 	let later_chk := Chk.from({A_v, v} => {
 		E0 <- Chk.get_ev
-		let gen := Eval.clock_gen(E0)
+		let gen := get_clock(E0)
 		Chk.if_tagged(pair("Later", pair(gen, A_v)), v, {
-			_     <- Chk.put_ev(Eval.set_tick(E0, succ(Eval.tick(E0))))
-			r     <- Chk.eval(v, Val.leaf)
-			_     <- Chk.val(A_v, r)
-			E_end <- Chk.get_ev
-			_     <- Chk.put_ev(Eval.carry_ext(E0, E_end))
+			_ <- Chk.with_ev(set_tick(E0, succ(get_tick(E0))), {
+				r <- Chk.eval(v, Val.leaf)
+				Chk.val(A_v, r)
+			})
 			Chk.pure(v)
 		})
 	})
 
 	let later_asm := define_asm(
 		{A_v, u, E} => {
-			let is_open := Eval.always_open(E)
-			let gen := Eval.clock_gen(E)
-			let req := succ(Eval.tick(E))
+			let is_open := get_always(E)
+			let gen := get_clock(E)
+			let req := succ(get_tick(E))
 			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (Val.is_tag_ask(f)) {
 					let t0 := Val.sym_val(f)
@@ -67,20 +74,19 @@ raw {
 					}
 					else { prev(self, fuel, next, f, x, stack, k) }
 				}
-				else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Later")) }
-				else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Later")) }
 				else if (f == u && not(Val.is_lazy_arg(x))) {
-					if (is_open || Eval.clock_gen(self) == gen && nat_le(req, Eval.tick(self))) {
+					if (is_open || get_clock(self) == gen && nat_le(req, get_tick(self))) {
 						check_of_v(Val.conc(Unit))(Eval.unchecked(self), fuel, next, x, {E_u, fl1, nx1, _ok} => {
 							let r := mk_fresh(pair("later", pair(u, nx1)))
-							let E_a := if (is_open) { Eval.set_always_open(E_u, true) } else { E_u }
-							let E_r := Eval.set_always_open(assume_of_v(A_v)(r, "None", E_a), Eval.always_open(E_u))
+							let E_a := if (is_open) { set_always(E_u, true) } else { E_u }
+							let E_r := set_always(assume_of_v(A_v)(r, "None", E_a), get_always(E_u))
 							resume_with(E_r, fl1, succ(nx1), r, stack, k)
 						})
 					}
 					else { Why.wall(Why.barrier("Apply", "Later")) }
 				}
-				else { prev(self, fuel, next, f, x, stack, k) }, E)
+				else { prev(self, fuel, next, f, x, stack, k) },
+				with_barrier("Later", false, true, Why.wall, u, E))
 		},
 		{A_v, u, c_v, E} =>
 			on_call(u, {self, fuel, next, x, stack, k, _prev} =>
@@ -96,18 +102,15 @@ raw {
 	let always_chk := Chk.from({A_v, v} => {
 		E0 <- Chk.get_ev
 		Chk.if_tagged(pair("Always", A_v), v, {
-			let E1 := Eval.set_always_open(Eval.set_tick(Eval.set_clock(E0, succ(Eval.clock_gen(E0))), 0), false)
-			_     <- Chk.put_ev(E1)
-			_     <- Chk.val(A_v, v)
-			E_end <- Chk.get_ev
-			_     <- Chk.put_ev(Eval.carry_ext(E0, E_end))
+			let E1 := set_always(set_tick(set_clock(E0, succ(get_clock(E0))), 0), false)
+			_ <- Chk.with_ev(E1, Chk.val(A_v, v))
 			Chk.pure(v)
 		})
 	})
 
 	let always_asm := define_asm(
 		{A_v, u, E} => {
-			let prev_open := Eval.always_open(E)
+			let prev_open := get_always(E)
 			let E_tag := Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (Val.is_tag_ask(f)) {
 					let t0 := Val.sym_val(f)
@@ -115,8 +118,8 @@ raw {
 					else { prev(self, fuel, next, f, x, stack, k) }
 				}
 				else { prev(self, fuel, next, f, x, stack, k) }, E)
-			let E1 := assume_of_v(A_v)(u, "None", Eval.set_always_open(E_tag, true))
-			Eval.set_always_open(E1, prev_open)
+			let E1 := assume_of_v(A_v)(u, "None", set_always(E_tag, true))
+			set_always(E1, prev_open)
 		},
 		{A_v, u, c_v, E} => assume_of_v(A_v)(u, pair("Some", c_v), E))
 
@@ -142,7 +145,7 @@ raw {
 		else {
 			{u, backing, E} =>
 				if (backing == "None") {
-					let is_open := Eval.always_open(E)
+					let is_open := get_always(E)
 					let rec_arg := if (is_open) { always_t_v(later_t_v(nu_t_v(F_v))) } else { later_t_v(nu_t_v(F_v)) }
 					let unfold_and := {self, fuel, next, cont} => {
 						let finish := {E_s, fl1, nx1, B_v} => {
@@ -181,7 +184,28 @@ raw {
 	let nu_fns := mk_former({d} => nu_dispatch(pair("chk", d)), {d} => nu_dispatch(pair("asm", d)), "Nu", "Inf", t)
 	Nu : {F : Any} -> Type_0 :=> mk_type_f(F, nu_fns)
 
-	/// Guarded Löb fixed point `gfix(T, body) : Later(T)` (normal form until forced with `t`; checks `body : Later(T) -> T`)
+	/// Runtime & check-mode Löb fixed point `gfix(T, body) : Later(T)` via generic `mk_prim` (zero engine hooks)
+	let rec rt_gfix := {_u, p} => {
+		let (_tys, body) := p
+		body(mk_prim(rt_gfix, t, p))
+	}
+	let chk_gfix := Chk.prim_self({f, payload_v, _x} => {
+		let (tys_v, body_v) := unpack_v2(payload_v)
+		E0 <- Chk.get_ev
+		if (not(Eval.is_check(E0)) || Eval.sure(E0)) { Chk.eval(body_v, f) }
+		else {
+			let (T_v, body_T_v) := unpack_v2(tys_v)
+			let valid_body_ty :=
+				if (is_former_v(body_T_v, "Pi")) {
+					let (_rt, dom_v, fam_v) := unpack_v3(type_data_v(body_T_v))
+					is_former_v(dom_v, "Later") && type_data_v(dom_v) == T_v && Val.k_shaped(fam_v) && Val.right(fam_v) == T_v
+				}
+				else { false }
+			_ <- Chk.guard(valid_body_ty, {_} => Why.fault(Why.bad_form("Gfix")))
+			_ <- Chk.with_ev(Eval.unchecked(E0), Chk.val(body_T_v, body_v))
+			Chk.fresh("gfix", T_v)
+		}
+	})
 	gfix : {T : TypeVal, body : Any} -> Any :=>
-		t(t(gfix_apply), t(t, pair(pair(T, Fn(Later(T), T)), body)))
+		mk_prim(rt_gfix, chk_gfix, pair(pair(T, Fn(Later(T), T)), body))
 }

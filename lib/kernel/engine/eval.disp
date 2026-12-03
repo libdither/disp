@@ -105,7 +105,7 @@ raw {
 
 		user_ext : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { E.ext.fst }
 		has_ext : Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { not(is_leaf(E.ext.fst)) }
-		scope : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { E.ext.snd }
+		get_scope : {E : Eval, key : Tree, dflt : Tree} -> Tree :=> if (is_leaf(E.ext)) { dflt } else { ext_get(E.ext.snd, key, dflt) }
 
 		cap : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "Cap", t) }
 		depth :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { CHECK_DEPTH } else { ext_get(E.ext.snd, "Depth", CHECK_DEPTH) }
@@ -118,19 +118,10 @@ raw {
 			if (is_leaf(md)) { true } else if (is_fork(md)) { is_leaf(md.snd) } else { false }
 		}
 		diag :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "Diag", false) }
-		tick :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Tick", 0) }
-		clock_gen :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { 0 } else { ext_get(E.ext.snd, "Clock", 0) }
-		always_open :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "AlwaysOpen", false) }
 
 		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=>
 			if (is_leaf(E.ext)) { E.with_ext(pair([], [pair(key, val)])) }
 			else { let (uext, sc) := E.ext; E.with_ext(pair(uext, ext_put(sc, key, val))) }
-		set_tick : {E : Eval, n : Nat} -> Eval :=>
-			if (is_leaf(E.ext) && is_zero(n)) { E } else { Eval.set_scope(E, "Tick", n) }
-		set_clock : {E : Eval, g : Nat} -> Eval :=>
-			if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
-		set_always_open : {E : Eval, b : Bool} -> Eval :=>
-			if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
 			if (is_leaf(E.ext) && is_leaf(c)) { E } else { Eval.set_scope(E, "Cap", c) }
 		set_depth : {E : Eval, d : Nat} -> Eval :=> Eval.set_scope(E, "Depth", d)
@@ -436,6 +427,12 @@ raw {
 		}
 	}
 
+	/// Idempotent type unboxing with `deep_resolve` fallback (shared by `base_steps` and `path`)
+	unbox_ty_v :: {E : Eval, T_v : Tree} -> Tree :=> {
+		let T_u0 := Eval.unbox_val(E, T_v)
+		if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
+	}
+
 	// ---------------------------------------------------------------- core `Eval -> Eval` combinators & plain-data checks
 	/// Attach a targeted `f(x)` rule on `x` when `f` is a triage or symbolic, or on `f` when `f` is a concrete non-triage
 	on_app : {f_key : Tree, x_key : Tree, wrap : Tree -> Tree, E : Eval} -> Eval :=> {
@@ -522,40 +519,33 @@ raw {
 			}, E)
 		let ra := Eval.res_val(E, a)
 		let rb := Eval.res_val(E, b)
-		if (head_tok_of(ra) == "U" && not(Val.is_call(rb)) && not(Val.occurs(ra, Eval.deep_resolve(E1, rb)))) { with_subst(ra, rb, E1) }
-		else if (head_tok_of(rb) == "U" && not(Val.is_call(ra)) && not(Val.occurs(rb, Eval.deep_resolve(E1, ra)))) { with_subst(rb, ra, E1) }
+		if (Val.is_unk(ra) && not(Val.is_call(rb)) && not(Val.occurs(ra, Eval.deep_resolve(E1, rb)))) { with_subst(ra, rb, E1) }
+		else if (Val.is_unk(rb) && not(Val.is_call(ra)) && not(Val.occurs(rb, Eval.deep_resolve(E1, ra)))) { with_subst(rb, ra, E1) }
 		else { E1 }
 	}
 
-	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
+	/// Generic opaque barrier layer: blocks `Inspect`, optionally `Apply` (`blk_app`), and optionally `Compare` (`blk_eq`)
+	with_barrier : {tag : Tree, blk_app : Bool, blk_eq : Bool, wall_fn : Tree -> Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f)) {
-				let t0 := Val.sym_val(f)
-				if (t0 == tag || Eval.deep_resolve(self, t0) == Eval.deep_resolve(self, tag) || Eval.check_eq(self, t0, tag) == "True") { true }
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Abstract")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", "Abstract")) }
-			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Abstract")) }
+			if (blk_eq && Val.is_eq_ask(f)) { wall_fn(Why.barrier("Compare", tag)) }
+			else if (blk_app && f == u && not(Val.is_lazy_arg(x))) { wall_fn(Why.barrier("Apply", tag)) }
+			else if (x == u && Val.is_triage(f)) { wall_fn(Why.barrier("Inspect", tag)) }
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	with_abstract : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
+		with_tag_when(u, {self, t0} => t0 == tag || Eval.deep_resolve(self, t0) == Eval.deep_resolve(self, tag) || Eval.check_eq(self, t0, tag) == "True",
+			with_barrier("Abstract", true, true, Why.wall, u, E))
 
 	/// Abstract type parameter layer for `ForallK` / `ForallAt`: answers `UnboxQ` and blocks inspecting/comparing `X`
 	with_abs_type : {u : Tree, real_v : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == Val.unbox_ask) { pair("Unbox", real_v) }
-			else if (Val.is_eq_ask(f)) { Why.type_wall(Why.barrier("Compare", "AbsType")) }
-			else if (f == u && not(Val.is_lazy_arg(x))) { Why.type_wall(Why.barrier("Apply", "AbsType")) }
-			else if (x == u && Val.is_triage(f)) { Why.type_wall(Why.barrier("Inspect", "AbsType")) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
+			if (f == Val.unbox_ask) { pair("Unbox", real_v) } else { prev(self, fuel, next, f, x, stack, k) },
+			with_barrier("AbsType", true, true, Why.type_wall, u, E))
 
 	/// Parametricity-sealed variable layer: attaches `tag` and blocks `Inspect`/`Apply` (preserving K-skip),
 	/// while leaving `EqQ` open so theories can assume equations via `with_eq`.
 	with_sealed : {tag : Tree, u : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && Val.sym_val(f) == tag) { true }
-			else if (f == u && not(Val.is_lazy_arg(x))) { Why.wall(Why.barrier("Apply", tag)) }
-			else if (x == u && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", tag)) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
+		with_tag(u, tag, with_barrier(tag, true, false, Why.wall, u, E))
 
 	/// Opt-in diagnostic payload mode (off on fast `T(v)` checks, enabled by `why_at` and refutation)
 	with_diag : {E : Eval} -> Eval :=> Eval.set_scope(E, "Diag", true)
@@ -565,28 +555,21 @@ raw {
 	same_unboxed :: {E : Eval, X : Tree, Y : Tree} -> Bool :=>
 		if (X == Y) { true } else { Eval.unbox_val(E, X) == Eval.unbox_val(E, Y) }
 
-	/// Runtime identity helper for `as` and `as_in_world`: `as(spec, f) = t(t(as_apply), t(t, pair(spec, f)))`
+	/// Runtime identity helper for `as`: `as(spec, f) = t(t(as_apply), t(t, pair(spec, f)))`
 	/// reduces cleanly to `f(x)` at runtime (bit-for-bit pinned across Disp, Lean 4, and Rocq 9).
 	as_apply := {x, p} => p.snd(x)
 	as : {T : Tree, f : Tree} -> Tree :=> t(t(as_apply), t(t, pair(T, f)))
-	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W` before `as(T, f)` via the same `as_apply` combinator.
-	as_in_world : {W : Tree, T : Tree, f : Tree} -> Tree :=> as(pair("InWorld", pair(W, T)), f)
-
-	/// Runtime Löb fixed-point step combinator for guarded recursion (`gfix(T, body)` is a normal form until forced with `t`).
-	rec gfix_apply := {_u, p} => {
-		let (_tys, body) := p
-		body(t(t(gfix_apply), t(t, p)))
-	}
 
 	/// Dual-mode primitive combinator (`p = pair(pair(rt_fn, chk_step), payload)`):
 	/// at runtime runs `rt_fn(x, payload)`; inside `Eval.run` dispatches `chk_step` directly.
 	prim_apply := {x, p} => { let (fns, payload) := p; fns.fst(x, payload) }
 	mk_prim : {rt_fn : Tree, chk_step : Tree, payload : Tree} -> Tree :=>
 		t(t(prim_apply), t(t, pair(pair(rt_fn, chk_step), payload)))
+	mk_prim_v : {rt_fn : Tree, chk_step : Tree, payload_v : Tree} -> Tree :=>
+		Val.fork(Val.conc(t(prim_apply)), Val.fork(Val.leaf, Val.fork(Val.conc(pair(rt_fn, chk_step)), payload_v)))
 
 	impl Val {
 		as_apply := Val.conc(as_apply)
-		gfix_apply := Val.conc(gfix_apply)
 		prim_apply := Val.conc(prim_apply)
 	}
 }

@@ -306,7 +306,7 @@ raw {
 		else { nothing }
 	}
 	let with_sens_ops := {add_v, u, E} => {
-		let E0 := Eval.put(Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1), "SensActive", true)
+		let E0 := Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1)
 		let E1 := Eval.on_val(Val.conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == Val.conc(nat_pred)) {
 				let g := sens_grade(self, x)

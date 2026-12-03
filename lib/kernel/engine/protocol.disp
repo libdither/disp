@@ -233,8 +233,14 @@ raw {
 		from : {body : Tree} -> Tree :=> {d_v, E, fuel, next, v, k} => body(d_v, v)(E, fuel, next, k)
 		/// Bridge a `Chk` action `{payload_v, x} => Chk(res)` into a `mk_prim` check-mode step handler
 		prim : {body : Tree} -> Tree :=> {req} => {
-			let (run_fn, self, fuel, next, payload_v, x, stack, k) := req
+			let (run_fn, self, fuel, next, _f, payload_v, x, stack, k) := req
 			body(payload_v, x)(self, fuel, next, {E1, fl1, nx1, v} =>
+				run_fn(E1, fl1, nx1, Eval.deliver_m(E1, v, stack), k))
+		}
+		/// Like `Chk.prim`, also passing the self-thunk `f` (for recursive primitives like `gfix`)
+		prim_self : {body : Tree} -> Tree :=> {req} => {
+			let (run_fn, self, fuel, next, f, payload_v, x, stack, k) := req
+			body(f, payload_v, x)(self, fuel, next, {E1, fl1, nx1, v} =>
 				run_fn(E1, fl1, nx1, Eval.deliver_m(E1, v, stack), k))
 		}
 		/// Run `body` under a temporary scoped evaluator `E_new`, restoring the outer evaluator (carrying `user_ext`)

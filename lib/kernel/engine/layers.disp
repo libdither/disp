@@ -128,10 +128,7 @@ raw {
 				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
 			}
 			else { prev(self, fuel, next, f, x, stack, k) },
-		Eval.on_val(q, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Quot")) }
-			else if (x == q && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Quot")) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E))
+			with_barrier("Quot", false, true, Why.wall, q, E))
 
 	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
 		on_call(h, {self, fuel, next, x, stack, k, prev} => {

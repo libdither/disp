@@ -3,7 +3,6 @@
 open use "prelude.disp"
 open use "engine.disp"
 open use "formers.disp"
-open use "resources.disp"
 
 raw {
 	open use raw "../prelude.disp"
@@ -12,7 +11,6 @@ raw {
 	open use raw "../machine.disp"
 	open use raw "engine.disp"
 	open use raw "formers.disp"
-	open use raw "resources.disp"
 
 	let eff_bind := Chk.bind
 
@@ -226,4 +224,19 @@ raw {
 			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
 			else { {fam} => fn_former(A, fam) }
 		}
+
+	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W`, then delegates to `as(T, f)` via `mk_prim`.
+	let rt_as_in_world := {x, p} => { let (_W, _T, f) := p; f(x) }
+	let chk_as_in_world := Chk.prim({payload_v, x} => {
+		let (W_v, T_v, f_v) := unpack_v3(payload_v)
+		E0 <- Chk.get_ev
+		let as_v := Val.fork(Val.conc(t(as_apply)), Val.fork(Val.leaf, Val.fork(T_v, f_v)))
+		if (not(Eval.is_check(E0)) || Eval.sure(E0)) { Chk.eval(f_v, x) }
+		else {
+			_ <- Chk.with_ev(Eval.unchecked(E0), Chk.val(W_v, Eval.unbox_val(E0, T_v)))
+			Chk.eval(as_v, x)
+		}
+	})
+	as_in_world : {W : Any, T : Any, f : Any} -> Any :=>
+		mk_prim(rt_as_in_world, chk_as_in_world, pair(W, pair(T, f)))
 }
