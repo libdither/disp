@@ -211,9 +211,9 @@ raw {
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
 
-	/// 0-truncated set sub-universe (`SetType_i ⊆ Type_i`): excludes `"Higher"` formers (`S1`, `Glue`, universes); UIP holds here.
+	/// 0-truncated set sub-universe (`SetType_i ⊆ Type_i`): shares `SET_FORBIDS` (`["Higher"]`) with `is_set_type_v`; UIP holds here.
 	SetType : {lvl : Nat} -> TypeVal :=>
-		SubUniverse("Set", [], lvl, classify_world(WorldPolicy.new{ forbids := ["Higher"], dep_checks_dom := false, rec_adt_ok := true }))
+		SubUniverse("Set", [], lvl, classify_world(WorldPolicy.new{ forbids := SET_FORBIDS, dep_checks_dom := false, rec_adt_ok := true }))
 	SetType_0 : Type_1 := SetType(0)
 	SetType_1 : Type_2 := SetType(1)
 
