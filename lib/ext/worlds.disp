@@ -1,18 +1,16 @@
 // Stratified sub-universes (`TotalType`, `PureType`, `LinearType`, `FinType`),
 // bounded universe quantification (`ForallIn`), and `elab_settings` world helpers.
-open use "prelude.disp"
-open use "engine.disp"
-open use "formers.disp"
-open use "resources.disp"
+open use "../kernel/prelude.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers.disp"
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
 	open use raw "../record.disp"
 	open use raw "../machine.disp"
-	open use raw "engine.disp"
-	open use raw "formers.disp"
-	open use raw "resources.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers.disp"
 
 	let eff_bind := Chk.bind
 
@@ -58,22 +56,13 @@ raw {
 			else if (is_fork(rule) && rule.fst == "Reject") {
 				Chk.fail(Why.fault(Why.world_forbids(tag, rule.snd)))
 			}
-			else if (is_fork(rule) && rule.fst == "Sub1") {
-				_ <- world_check_v(rule.snd)
-				Chk.pure(v)
-			}
-			else if (is_fork(rule) && rule.fst == "Sub2") {
-				let (T1, T2) := rule.snd
-				_ <- world_check_v(T1)
-				_ <- world_check_v(T2)
-				Chk.pure(v)
-			}
-			else if (is_fork(rule) && rule.fst == "SubList") {
-				_ <- chk_type_list_v(world_check_v, rule.snd)
+			else if (is_fork(rule) && (rule.fst == "Pos" || rule.fst == "Sub")) {
+				let tys_v := if (rule.fst == "Pos") { let (ts, _neg) := rule.snd; ts } else { rule.snd }
+				_ <- chk_type_list_v(world_check_v, tys_v)
 				Chk.pure(v)
 			}
 			else if (is_fork(rule) && rule.fst == "Dep") {
-				let (A_v, fam_v) := rule.snd
+				let (A_v, fam_v, _dp, _neg) := rule.snd
 				_ <- world_check_v(A_v)
 				if (Val.k_shaped(fam_v)) {
 					_ <- world_check_v(Val.right(fam_v))
@@ -91,7 +80,7 @@ raw {
 				}
 			}
 			else if (is_fork(rule) && rule.fst == "Quant") {
-				let (U_v, F_v) := unpack_v2(rule.snd)
+				let (U_v, F_v) := rule.snd
 				nx  <- Chk.bump_next
 				E1  <- Chk.get_ev
 				let u_tag := type_former_v(U_v)
@@ -150,11 +139,9 @@ raw {
 			with_sub_univ_tag(tag, supers, lvl, real_v, with_sub_univ_tag(tag, supers, lvl, u, with_abs_type(u, real_v, E)))
 		},
 		{payload, u, c_v, E} => refute_if_yes(sub_univ_chk, payload, u, c_v, E))
-	let sub_univ_fns := mk_leaf_former(sub_univ_chk, sub_univ_asm, "SubUniv", "")
+	let sub_univ_fns := Former.mk(sub_univ_chk, sub_univ_asm, "SubUniv", "", t, Facets.higher_only)
 	SubUniverse : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
-		mk_type_f_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
-
-	is_sub_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "SubUniv"
+		Former.at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits
@@ -172,7 +159,7 @@ raw {
 			if (Val.conc_val(rec_v) == "PartialRec") { pair("Reject", "PartialFn") }
 			else if (not(pol.fn_ok)) { pair("Reject", "NoFnPi") }
 			else if (not(pol.unres_pi_ok)) { pair("Reject", "UnresPi") }
-			else { pair("Dep", pair(A_v, fam_v)) }
+			else { Shape.dep(A_v, fam_v, false, Val.leaf) }
 		}
 		else if (cap == "Inf" && not(pol.inf_ok)) { pair("Reject", tag) }
 		else if (cap == "Fn" && not(pol.fn_ok)) { pair("Reject", tag) }
@@ -218,12 +205,18 @@ raw {
 	FinType_0 : Type_1 := FinType(0)
 	FinType_1 : Type_2 := FinType(1)
 
-	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(LinearPi)`).
-	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
-		if (is_zero(type_level(A))) { {fam} => fn_former(A, fam) }
+	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W`, then delegates to `as(T, f)` via `mk_prim`.
+	let rt_as_in_world := {x, p} => { let (_W, _T, f) := p; f(x) }
+	let chk_as_in_world := Chk.prim({payload_v, x} => {
+		let (W_v, T_v, f_v) := unpack_v3(payload_v)
+		E0 <- Chk.get_ev
+		let as_v := Val.fork(Val.conc(t(as_apply)), Val.fork(Val.leaf, Val.fork(T_v, f_v)))
+		if (not(Eval.is_check(E0)) || Eval.sure(E0)) { Chk.eval(f_v, x) }
 		else {
-			let tag := type_former(A)
-			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
-			else { {fam} => fn_former(A, fam) }
+			_ <- Chk.with_ev(Eval.unchecked(E0), Chk.val(W_v, Eval.unbox_val(E0, T_v)))
+			Chk.eval(as_v, x)
 		}
+	})
+	as_in_world : {W : Any, T : Any, f : Any} -> Any :=>
+		mk_prim(rt_as_in_world, chk_as_in_world, pair(W, pair(T, f)))
 }

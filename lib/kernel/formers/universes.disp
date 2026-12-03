@@ -21,8 +21,8 @@ raw {
 	let abs_chk := {tag_v, E, fuel, next, v, k} =>
 		if (Eval.has_tag(E, tag_v, v)) { k(E, fuel, next, v) } else { Why.fault(Why.not_abstract(diag_val(E, tag_v))) }
 	let abs_asm := {tag_v, u, _backing, E} => with_abstract(tag_v, u, E)
-	let abs_fns := mk_leaf_former(abs_chk, abs_asm, "Abs", "")
-	AbsAt : {lvl : Nat, tag : Any} -> TypeVal :=> mk_type_f_at(lvl, tag, abs_fns)
+	let abs_fns := Former.mk(abs_chk, abs_asm, "Abs", "", t, t)
+	AbsAt : {lvl : Nat, tag : Any} -> TypeVal :=> Former.at(lvl, tag, abs_fns)
 	Abs : {tag : Any} -> Type_0 :=> AbsAt(0, tag)
 
 	rec mk_abs_op_at : {lvl : Nat, arity : Nat, key : Any} -> Any :=>
@@ -78,21 +78,21 @@ raw {
 			let lvl := Val.conc_val(lvl_v)
 			let real_v :=
 				if (Val.is_unk(u) && is_fork(Val.sym_val(u)) && Val.sym_val(u).fst == "TyAbs") { Val.conc(AbsAt(lvl, pair("Abs", Val.sym_val(u).snd))) }
-				else { mk_type_val_f(lvl, Val.fork(Val.conc("Abs"), u), abs_fns) }
+				else { Former.val(lvl, Val.fork(Val.conc("Abs"), u), abs_fns) }
 			with_univ_tag(lvl, u, with_abs_type(u, real_v, E))
 		},
 		{lvl_v, u, c_v, E} => {
 			let rc := Eval.deep_resolve(E, c_v)
 			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
-	let univ_fns := mk_leaf_former(univ_chk, univ_asm, "Univ", "")
-	Universe : {lvl : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), lvl, univ_fns)
+	let univ_fns := Former.mk(univ_chk, univ_asm, "Univ", "", t, Facets.higher_only)
+	Universe : {lvl : Nat} -> TypeVal :=> Former.at(succ(lvl), lvl, univ_fns)
 
 	/// The same type seen from universe level `lvl` (cumulativity made explicit). A dependent `Pi`/`Sigma` sits at
 	/// its base's level, so a family with bigger fibers needs its base lifted to their level
 	Lift : {lvl : Nat, A : TypeVal} -> TypeVal :=> {
 		let (_drv, _k, l, d, fns) := A
-		mk_type_f_at(l.max(lvl), d, fns)
+		Former.at(l.max(lvl), d, fns)
 	}
 
 	/// Check that `x` is an `arity`-argument type operator over `Type_lvl` (a type of `Type_lvl` when `arity` is 0)
@@ -122,8 +122,8 @@ raw {
 			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, Val.conc_val(arity_v), pair("Abs", u))), E))
 		},
 		{payload, u, c_v, E} => refute_if_yes(univ_op_chk, payload, u, c_v, E))
-	let univ_op_fns := mk_leaf_former(univ_op_chk, univ_op_asm, "UnivOp", "")
-	UnivOp : {lvl : Nat, arity : Nat} -> TypeVal :=> mk_type_f_at(succ(lvl), pair(lvl, arity), univ_op_fns)
+	let univ_op_fns := Former.mk(univ_op_chk, univ_op_asm, "UnivOp", "", t, Facets.higher_only)
+	UnivOp : {lvl : Nat, arity : Nat} -> TypeVal :=> Former.at(succ(lvl), pair(lvl, arity), univ_op_fns)
 	UnivFam : {lvl : Nat} -> TypeVal :=> UnivOp(lvl, 1)
 
 	/// Unified universal quantification `ForallIn(U, F)` over any universe `U` (`Universe(lvl)`, `UnivOp(lvl, arity)`, or `SubUniverse(...)`)
@@ -157,8 +157,8 @@ raw {
 				}), E)
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
-	let forall_fns := mk_former(forall_chk, forall_asm, "Forall", "Fn", {d_v} => pair("Quant", d_v))
-	ForallIn : {U : TypeVal, F : Any} -> TypeVal :=> mk_type_f_at(type_level(U), pair(U, F), forall_fns)
+	let forall_fns := Former.mk(forall_chk, forall_asm, "Forall", "Fn", {d_v} => { let (U_v, F_v) := unpack_v2(d_v); Shape.quant(U_v, F_v) }, t)
+	ForallIn : {U : TypeVal, F : Any} -> TypeVal :=> Former.at(type_level(U), pair(U, F), forall_fns)
 	ForallKAt : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
 		ForallIn(if (is_zero(arity)) { Universe(lvl) } else { UnivOp(lvl, arity) }, F)
 	ForallK : {arity : Nat, F : Any} -> Type_1 :=> ForallKAt(0, arity, F)
@@ -208,10 +208,9 @@ raw {
 				else { try_inst(the_t_v(Val.conc(Any), x)) }
 			}, E))),
 		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
-	let erased_fns := mk_former(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => pair("Quant", Val.fork(Val.conc(Universe(0)), d_v)))
-	Implicit : {F : Any} -> Type_1 :=> mk_type_f_at(1, F, erased_fns)
+	let erased_fns := Former.mk(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => Shape.quant(Val.conc(Universe(0)), d_v), t)
+	Implicit : {F : Any} -> Type_1 :=> Former.at(1, F, erased_fns)
 
 	/// Recognize `Universe(lvl)` / `UnivOp(lvl, arity)` via plain-data former tags (short-circuits on level-0 types)
 	is_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "Univ"
-	is_univ_fam_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "UnivOp"
 }

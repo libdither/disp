@@ -4,6 +4,8 @@
 // (option A): a function out of the interval has to treat its two ends alike, and `to_path` reads that off.
 // Not here: an interval with reversal and meets, and native composition. `sym` and `trans` go through `to_path`.
 open use "../kernel/prelude.disp"
+open use raw "../ext/extensions.disp"
+open use raw "../ext/cubical.disp"
 open use "../eq.disp"
 
 /// `x`, once the hypothesis `h` has been looked up, which is when the kernel takes it in as a fact

@@ -1,9 +1,15 @@
 // Total type world overlay: forbids PartialFn/PartialPi in all annotations and `(e : T)` ascriptions.
+// lint-allow-file(require-export-annotation)
 open use raw "../prelude.disp"
 open use raw "../kernel/engine.disp"
-open use raw "../kernel/worlds.disp"
+let W := use raw "../ext/worlds.disp"
+
+TotalType := W.TotalType
+TotalType_0 := W.TotalType_0
+TotalType_1 := W.TotalType_1
+TotalType_2 := W.TotalType_2
 
 elab_settings := [
-	pair("type_world", TotalType_1),
-	pair("as", as_in_world(TotalType_1))
+	pair("type_world", W.TotalType_1),
+	pair("as", W.as_in_world(W.TotalType_1))
 ]

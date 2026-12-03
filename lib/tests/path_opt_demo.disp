@@ -1,6 +1,8 @@
 // Readable reference specifications guarded with `path_guard`, `iso_guard`, and `iso_guard_2`
 // for verified observational & representation-changing rewrites (`path_opt_demo.opt.disp`).
 open use "../kernel/prelude.disp"
+open use raw "../guards.disp"
+open use raw "../ext/extensions.disp"
 
 // ---- 1. Quotient helper (`mod2`) & Record schema (`BoolOp`)
 /// Parity normalizer (`0` for even, `1` for odd)

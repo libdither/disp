@@ -1,4 +1,4 @@
-// Composable `Eval -> Eval` assumption layers (`with_elim`, `with_sigma_sym`, `with_list_sym`, `with_tree_sym`, `with_quot_sym`, `with_rec`).
+// Composable `Eval -> Eval` engine assumption layers (`resume_with`, `call_backed`, `probe_raw`, `with_rec`).
 // lint-allow-file(no-tree-type)
 open use "../prelude.disp"
 open use "../../machine.disp"
@@ -33,105 +33,8 @@ raw {
 	/// Is every member of type `T_v` plain data? (assumes a throwaway handle at `T_v` and asks it)
 	probe_raw :: {E : Eval, seen : List(Tree), T_v : Tree} -> Bool :=> {
 		let h := mk_fresh(pair("rawp", T_v))
-		raw_safe_go(as_type_v(T_v).snd(h, "None", E), seen, h)
+		raw_safe_go(assume_of_v(T_v)(h, "None", E), seen, h)
 	}
-	/// Plain-data test for a `Sigma(A, fam)` handle: a dependent `fam` is run on a throwaway `a : A`, every branch must be plain
-	sigma_raw :: {E : Eval, seen : List(Tree), A : Tree, fam : Tree} -> Bool :=>
-		if (not(probe_raw(E, seen, A))) { false }
-		else if (Val.k_shaped(fam)) { probe_raw(E, seen, Val.right(fam)) }
-		else if (seen.any({s} => s == fam)) { false }
-		else {
-			let seen1 := cons(fam, seen)
-			let a := mk_fresh(pair("rawa", seen1))
-			let E1 := as_type_v(A).snd(a, "None", E)
-			is_yes(Eval.pure(E1, CHECK_FUEL, pair("rawn", seen1), fam, a, {E2, fl2, _nx2, B} =>
-				if (probe_raw(E2, seen1, B)) { done(fl2) } else { t }))
-		}
-
-	/// Custom approved eliminator layer: verifies `elim_fn : elim_ty` before approving `elim_fn(u)`
-	with_elim : {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
-		on_app(elim_fn, u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (x == u && f == elim_fn) {
-				and_then(as_type_v(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
-					let r := mk_fresh(pair("elim", pair(elim_fn, u)))
-					let E1 := as_type_v(R).snd(r, "None", self)
-					Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
-				})
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	with_sigma_sym : {A : Tree, fam : Tree, p : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(p, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f)) {
-				let t0 := Val.sym_val(f)
-				if (t0 == pair("Sigma", pair(A, fam))) { true }
-				else if (is_raw_tag(t0)) { sigma_raw(self, t0.snd, A, fam) }
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else if (x == p && Val.is_triage(f)) {
-				let a := mk_fresh(pair("fst", next))
-				let b := mk_fresh(pair("snd", next))
-				let ab := Val.fork(a, b)
-				let E1 := Eval.add_arg_ty(as_type_v(A).snd(a, "None", with_subst(p, ab, self)), a, A)
-				if (is_pruned(E1)) { pruned_res(self, fuel) }
-				else {
-					Eval.exec(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
-						let E3 := Eval.add_arg_ty(as_type_v(B).snd(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
-						Eval.exec(E3, fl2, nx2, Machine.run(f, ab, stack), k)
-					})
-				}
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
-
-	with_list_sym : {A : Tree, L_v : Tree, xs : Tree, E : Eval} -> Eval :=>
-		with_tag_when(xs, {self, t0} => t0 == pair("List", A) || is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A),
-		with_raw_when(xs, {self, seen} => probe_raw(self, seen, A),
-		with_split(xs, {self, fuel, next, cont} =>
-			if (is_zero(Eval.depth(self))) { Why.unsure(Why.out_of("Depth")) }
-			else {
-				let E_d := Eval.deeper(self)
-				and_then(cont(with_subst(xs, Val.leaf, E_d), fuel, next, Val.leaf), {f2} => {
-					let hd := mk_fresh(pair("hd", next))
-					let tl := mk_fresh(pair("tl", next))
-					let ht := Val.fork(hd, tl)
-					let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(as_type_v(L_v).snd(tl, "None", as_type_v(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
-					cont(E_cons, f2, succ(next), ht)
-				})
-			}, E)))
-
-	/// Direct 3-way tree split (`leaf | stem(c) | fork(l, r)`): avoids `derive_cases` for `Tree`
-	rec with_tree_sym : {u : Tree, E : Eval} -> Eval :=>
-		with_split(u, {self, fuel, next, cont} =>
-			if (is_zero(Eval.depth(self))) { Why.unsure(Why.out_of("Depth")) }
-			else {
-				let E_d := Eval.deeper(self)
-				let E_l := with_subst(u, Val.leaf, E_d)
-				and_then(cont(E_l, fuel, next, Val.leaf), {f1} => {
-					let c := mk_fresh(pair("st", next))
-					let sc := Val.stem(c)
-					let E_s := with_tree_sym(c, with_subst(u, sc, E_d))
-					and_then(cont(E_s, f1, succ(next), sc), {f2} => {
-						let l := mk_fresh(pair("fl", next))
-						let r := mk_fresh(pair("fr", next))
-						let lr := Val.fork(l, r)
-						let E_f := with_tree_sym(r, with_tree_sym(l, with_subst(u, lr, E_d)))
-						cont(E_f, f2, succ(next), lr)
-					})
-				})
-			}, with_raw(u, E))
-
-	with_quot_sym : {A : Tree, norm : Tree, q : Tree, E : Eval} -> Eval :=>
-		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (x == q && f == norm) {
-				let r := mk_fresh(pair("qnorm", pair(norm, q)))
-				let E1 := as_type_v(A).snd(r, "None", self)
-				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
-			}
-			else { prev(self, fuel, next, f, x, stack, k) },
-		Eval.on_val(q, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_eq_ask(f)) { Why.wall(Why.barrier("Compare", "Quot")) }
-			else if (x == q && Val.is_triage(f)) { Why.wall(Why.barrier("Inspect", "Quot")) }
-			else { prev(self, fuel, next, f, x, stack, k) }, E))
 
 	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
 		on_call(h, {self, fuel, next, x, stack, k, prev} => {
@@ -171,7 +74,7 @@ raw {
 				else if (f == subj && not(Eval.sure(self))) {
 					let rx := Eval.deep_resolve(self, x)
 					let u_r := Val.unk(pair("rec", pair(subj, rx)))
-					let E1 := as_type_v(T_v).snd(u_r, "None", self)
+					let E1 := assume_of_v(T_v)(u_r, "None", self)
 					let call_on := {st, k1} => Eval.run(E1, fuel, next, Machine.run(u_r, x, st), k1)
 					if (mode == "Partial") { call_on(stack, k) }
 					else {

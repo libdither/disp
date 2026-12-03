@@ -1,9 +1,14 @@
 // Pure total type world overlay: forbids PartialFn/PartialPi and EffectFn/EffectPi.
+// lint-allow-file(require-export-annotation)
 open use raw "../prelude.disp"
 open use raw "../kernel/engine.disp"
-open use raw "../kernel/worlds.disp"
+let W := use raw "../ext/worlds.disp"
+
+PureType := W.PureType
+PureType_0 := W.PureType_0
+PureType_1 := W.PureType_1
 
 elab_settings := [
-	pair("type_world", PureType_1),
-	pair("as", as_in_world(PureType_1))
+	pair("type_world", W.PureType_1),
+	pair("as", W.as_in_world(W.PureType_1))
 ]

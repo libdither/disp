@@ -18,7 +18,7 @@ raw {
 	mk_type_val_f : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(fns)))))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", pair(t, t))))))
+		mk_type_val_f(0, data_v, pair({_fns} => chk_fn, pair({_fns} => asm_fn, pair("", pair("", pair(t, t))))))
 
 	/// Result when the current evaluator context has been pruned (`Why.unsure(Why.stuck("Family"))` under `sure`, else `done(fl)`)
 	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { Why.unsure(Why.stuck("Family")) } else { done(fl) }
@@ -74,12 +74,6 @@ raw {
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
-	let sub_data_chk := {run_fn, p_v, E0, fl0, nx0, v0, k0} =>
-		exec_of(run_fn, E0, fl0, nx0, Machine.start(p_v, v0), {E2, fl2, nx2, ans} =>
-			if (ans != Val.true) { Why.fault(Why.rejected(diag_val(E2, v0))) }
-			else if (raw_safe(E2, v0)) { k0(E2, fl2, nx2, v0) }
-			else { Why.wall(Why.barrier("Check", "NonData")) })
-
 	let data_hit := {run_fn, pred_v, u, prev, self, fuel, next, f, x, stack, k} =>
 		if (x == u && f == pred_v) { exec_of(run_fn, self, fuel, next, Eval.ret(Val.true, stack), k) }
 		else { prev(self, fuel, next, f, x, stack, k) }
@@ -102,7 +96,7 @@ raw {
 	}
 
 	let with_data_for := {run_fn} => {
-		let sdc := sub_data_chk(run_fn)
+		let sdc := {p_v, E0, fl0, nx0, v0, k0} => run_pred_check_r(run_fn, false, p_v, E0, fl0, nx0, v0, v0, k0)
 		let hit := data_hit(run_fn)
 		let spl := data_split(sdc)
 		let ws := with_split_r(run_fn)
@@ -110,36 +104,18 @@ raw {
 			on_app(pred_v, u, hit(pred_v, u), ws(u, spl(go, pred_v, u), with_raw(u, E))))
 	}
 
-	/// Unpack `(chk(d_v), asm(d_v))` from a `Val`-space `TypeVal`, or `nothing` if not a built kernel type
-	let try_type_pair := {T_v} =>
-		if (is_type_v(T_v)) {
-			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
-			if (Val.is_conc(fns_v)) {
-				let (chk_fn, asm_fn, _m) := Val.conc_val(fns_v)
-				found(pair(chk_fn(d_v), asm_fn(d_v)))
-			}
-			else { nothing }
-		}
-		else { nothing }
-
-	let pred_check_r := {run_fn, as_type_fn, T_v, E, fuel, next, v, k} => {
-		let T_u0 := Eval.unbox_val(E, T_v)
-		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
-		if (T_u != T_v && is_type_v(T_u)) {
-			as_type_fn(T_u).fst(E, fuel, next, v, k)
-		}
+	let pred_check_r := {run_fn, chk_fn, T_v, E, fuel, next, v, k} => {
+		let T_u := unbox_ty_v(E, T_v)
+		if (T_u != T_v && is_type_v(T_u)) { chk_fn(T_u)(E, fuel, next, v, k) }
 		else {
 			let allow_fast := Val.is_conc(T_v) && not(raw_occurs(drive_type, Val.conc_val(T_v)))
 			run_pred_check_r(run_fn, allow_fast, T_v, E, fuel, next, v, Eval.deep_resolve(E, v), k)
 		}
 	}
 
-	let pred_assume_r := {run_fn, as_type_fn, wd_fn, T_v, u, backing, E} => {
-		let T_u0 := Eval.unbox_val(E, T_v)
-		let T_u := if (T_u0 != T_v) { T_u0 } else { Eval.unbox_val(E, Eval.deep_resolve(E, T_v)) }
-		if (T_u != T_v && is_type_v(T_u)) {
-			as_type_fn(T_u).snd(u, backing, E)
-		}
+	let pred_assume_r := {run_fn, asm_fn, wd_fn, T_v, u, backing, E} => {
+		let T_u := unbox_ty_v(E, T_v)
+		if (T_u != T_v && is_type_v(T_u)) { asm_fn(T_u)(u, backing, E) }
 		else if (backing == "None") {
 			if (Val.is_conc(T_v) && raw_occurs(drive_type, Val.conc_val(T_v))) { with_fact_r(run_fn, T_v, u, Val.true, with_raw(u, E)) }
 			else {
@@ -152,20 +128,40 @@ raw {
 		else { refute_pred(T_v, backing.snd, E, {rc} => with_subst(u, rc, E)) }
 	}
 
-	let as_type_for := {run_fn} => {
+	let check_for := {run_fn} => fix({go, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); fns.fst(fns, d_v) }
+			else { pred_check_r(run_fn, go, T_v) }
+		}
+		else { pred_check_r(run_fn, go, T_v) })
+
+	let assume_for := {run_fn} => {
 		let wd_fn := with_data_for(run_fn)
-		let pred_fb := fix({fb, T_v} => {
-			let rec_at := {Tv} => { let hit := try_type_pair(Tv); if (is_found(hit)) { hit.snd } else { fb(Tv) } }
-			pair(pred_check_r(run_fn, rec_at, T_v), pred_assume_r(run_fn, rec_at, wd_fn, T_v))
-		})
-		{T_v} => { let hit := try_type_pair(T_v); if (is_found(hit)) { hit.snd } else { pred_fb(T_v) } }
+		fix({go, T_v} =>
+			if (is_type_v(T_v)) {
+				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+				if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); let (_c, asm, _m) := fns; asm(fns, d_v) }
+				else { pred_assume_r(run_fn, go, wd_fn, T_v) }
+			}
+			else { pred_assume_r(run_fn, go, wd_fn, T_v) })
 	}
 
-	/// Fast `TypeVal` unpack without allocating `with_data_for` / `pred_fb` on the common `TypeVal` path
-	let as_type_at := {run_fn, T_v} => {
-		let hit := try_type_pair(T_v)
-		if (is_found(hit)) { hit.snd } else { as_type_for(run_fn)(T_v) }
-	}
+	let fast_check := {run_fn, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); fns.fst(fns, d_v) }
+			else { check_for(run_fn)(T_v) }
+		}
+		else { check_for(run_fn)(T_v) }
+
+	let fast_assume := {run_fn, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); let (_c, asm, _m) := fns; asm(fns, d_v) }
+			else { assume_for(run_fn)(T_v) }
+		}
+		else { assume_for(run_fn)(T_v) }
 
 	/// `S` step applying a callable type `T = t(drive_type, K meta)` to `x`
 	let s_type_step := {run_fn, self, fuel, next, f, b, x, stack, k} => {
@@ -175,7 +171,7 @@ raw {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.conc(drive_type(Val.conc_val(rx), Val.conc_val(meta_v))), stack), k)
 		}
 		else {
-			let r := as_type_at(run_fn, f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
+			let r := fast_check(run_fn, f)(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
 			if (is_yes(r)) { run_fn(self, r.snd, next, Eval.deliver_m(self, Val.true, stack), k) }
 			else if (Why.is_wall(r)) { r }
 			else if (raw_safe(self, rx)) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k) }
@@ -183,11 +179,9 @@ raw {
 		}
 	}
 
-	/// `S` step running `as(T, fn)(x)` or `as_in_world(W, T, fn)(x)`: verify once, then apply `fn(x)`
+	/// `S` step running `as(T, fn)(x)`: verify once, then apply `fn(x)`
 	let s_as_step := {run_fn, self, fuel, next, b, x, stack, k} => {
-		let (spec_v, fn_v) := unpack_v2(Val.right(b))
-		let is_w := Val.is_fork(spec_v) && Val.left(spec_v) == Val.conc("InWorld")
-		let (W_v, T_v0) := if (is_w) { unpack_v2(Val.right(spec_v)) } else { pair(Val.leaf, spec_v) }
+		let (T_v0, fn_v) := unpack_v2(Val.right(b))
 		let T_v := Eval.unbox_val(self, T_v0)
 		if (not(Eval.is_check(self)) || Eval.sure(self)) {
 			run_fn(self, fuel, next, Machine.run(fn_v, x, stack), k)
@@ -195,7 +189,7 @@ raw {
 		else {
 			let run_abs := {E_ok, fl_ok, nx_ok} => {
 				let u := Val.unk(pair("as", fn_v))
-				let E1 := as_type_at(run_fn, T_v).snd(u, "None", E_ok)
+				let E1 := fast_assume(run_fn, T_v)(u, "None", E_ok)
 				let r := Eval.try_sym_head(E1, fl_ok, nx_ok, u, x, stack, k)
 				if (r == "Defer") { run_fn(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
 				else { r }
@@ -204,60 +198,27 @@ raw {
 				let E_sub :=
 					if (Val.is_conc(T_v) && Val.is_conc(fn_v)) { Eval.set_depth(Eval.unchecked(E_in), CHECK_DEPTH) }
 					else { Eval.unchecked(E_in) }
-				Eval.sub_check(E_in, nx_in, as_type_at(run_fn, T_v).fst(E_sub, fl_in, nx_in, fn_v), run_abs)
+				Eval.sub_check(E_in, nx_in, fast_check(run_fn, T_v)(E_sub, fl_in, nx_in, fn_v), run_abs)
 			}
-			let run_as_body := {E_in, fl_in, nx_in} => {
-				let in_rec := is_fork(Eval.rec_ctx(E_in)) && Eval.rec_ctx(E_in).fst == fn_v
-				if (not(in_rec) && Val.is_conc(T_v) && Val.is_conc(fn_v)) {
-					let T_raw := Val.conc_val(T_v)
-					let fn_raw := Val.conc_val(fn_v)
-					if (is_fork(T_raw) && T_raw.fst == drive_stem && k_shaped(T_raw.snd)) {
-						if (T_raw(fn_raw)) { run_abs(E_in, fl_in, nx_in) }
-						else { check_fb(E_in, fl_in, nx_in) }
-					}
-					else { check_fb(E_in, fl_in, nx_in) }
+			let in_rec := is_fork(Eval.rec_ctx(self)) && Eval.rec_ctx(self).fst == fn_v
+			if (not(in_rec) && Val.is_conc(T_v) && Val.is_conc(fn_v)) {
+				let T_raw := Val.conc_val(T_v)
+				let fn_raw := Val.conc_val(fn_v)
+				if (is_fork(T_raw) && T_raw.fst == drive_stem && k_shaped(T_raw.snd)) {
+					if (T_raw(fn_raw)) { run_abs(self, fuel, next) }
+					else { check_fb(self, fuel, next) }
 				}
-				else { check_fb(E_in, fl_in, nx_in) }
+				else { check_fb(self, fuel, next) }
 			}
-			if (is_w) {
-				as_type_at(run_fn, W_v).fst(Eval.unchecked(self), fuel, next, T_v, {_Ew, fl_w, nx_w, _okw} =>
-					run_as_body(self, fl_w, nx_w))
-			}
-			else { run_as_body(self, fuel, next) }
-		}
-	}
-
-	/// `S` step running guarded Löb fixed point `gfix(T, body)(t)`: verify `body : Later(T) -> T` once, then deliver `r : T`
-	let s_gfix_step := {run_fn, self, fuel, next, f, b, stack, k} => {
-		let (tys_v, body_v) := unpack_v2(Val.right(b))
-		if (not(Eval.is_check(self)) || Eval.sure(self)) {
-			run_fn(self, fuel, next, Machine.run(body_v, f, stack), k)
-		}
-		else {
-			let (T_v, body_T_v) := unpack_v2(tys_v)
-			let valid_body_ty :=
-				if (is_former_v(body_T_v, "Pi")) {
-					let (_rt, dom_v, fam_v) := unpack_v3(type_data_v(body_T_v))
-					is_former_v(dom_v, "Later") && type_data_v(dom_v) == T_v && Val.k_shaped(fam_v) && Val.right(fam_v) == T_v
-				}
-				else { false }
-			if (not(valid_body_ty)) { Why.fault(Why.bad_form("Gfix")) }
-			else {
-				let E_sub := Eval.unchecked(self)
-				Eval.sub_check(self, next, as_type_at(run_fn, body_T_v).fst(E_sub, fuel, next, body_v), {E_ok, fl_ok, nx_ok} => {
-					let r := mk_fresh(pair("gfix", nx_ok))
-					let E1 := as_type_at(run_fn, T_v).snd(r, "None", E_ok)
-					run_fn(E1, fl_ok, succ(nx_ok), Eval.deliver_m(E1, r, stack), k)
-				})
-			}
+			else { check_fb(self, fuel, next) }
 		}
 	}
 
 	/// `S` step hook for dual-mode primitives (`mk_prim(rt_fn, chk_step, payload)`)
-	let s_prim_step := {run_fn, self, fuel, next, b, x, stack, k} => {
+	let s_prim_step := {run_fn, self, fuel, next, f, b, x, stack, k} => {
 		let (fns_v, payload_v) := unpack_v2(Val.right(b))
 		if (Val.is_fork(fns_v) && Val.is_conc(Val.right(fns_v))) {
-			Val.conc_val(Val.right(fns_v))(pair(run_fn, pair(self, pair(fuel, pair(next, pair(payload_v, pair(x, pair(stack, k))))))))
+			Val.conc_val(Val.right(fns_v))(pair(run_fn, pair(self, pair(fuel, pair(next, pair(f, pair(payload_v, pair(x, pair(stack, k)))))))))
 		}
 		else { run_fn(self, fuel, next, Machine.run(Val.prim_apply, x, cons(MFrame.S(b, x), stack)), k) }
 	}
@@ -279,8 +240,7 @@ raw {
 		else if (f == Val.tree_eq) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.teq(x), stack), k) }
 		else if (c == Val.conc(drive_type) && Val.k_shaped(b)) { s_type_step(run_fn, self, fuel, next, f, b, x, stack, k) }
 		else if (c == Val.as_apply && Val.k_shaped(b)) { s_as_step(run_fn, self, fuel, next, b, x, stack, k) }
-		else if (c == Val.gfix_apply && Val.k_shaped(b)) { s_gfix_step(run_fn, self, fuel, next, f, b, stack, k) }
-		else if (c == Val.prim_apply && Val.k_shaped(b)) { s_prim_step(run_fn, self, fuel, next, b, x, stack, k) }
+		else if (c == Val.prim_apply && Val.k_shaped(b)) { s_prim_step(run_fn, self, fuel, next, f, b, x, stack, k) }
 		else if (Val.is_fix_fn(f) && Val.is_sym(x) && is_leaf(Eval.cap(self)) && (Val.is_unk(x) || Val.is_call(x) || is_found(lookup(Eval.arg_tys(self), x)))) {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k)
 		}
@@ -317,7 +277,7 @@ raw {
 				both(with_subst(x, Val.true, with_eq(cf.snd, cx, self)), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (is_type_v(cf)) {
-				both(as_type_at(run_fn, cf).snd(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
+				both(fast_assume(run_fn, cf)(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (not(Val.is_if_triage(f))) { Why.unsure(Why.stuck("Triage")) }
 			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), with_fact_r(run_fn, cf, cx, Val.false, self)) }
@@ -375,6 +335,14 @@ raw {
 		}
 	}
 
+	let step_lazy := {run_fn, E, fl1, next, m, k} => {
+		let (v, stack) := m.snd
+		let (fb, fx) := stack.head.snd
+		let r := Eval.try_sym_head(E, fl1, next, v, Val.lazy_arg(fb, fx), stack.tail, k)
+		if (r != "Defer") { r }
+		else { run_fn(E, fl1, next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
+	}
+
 	impl Eval {
 		/// Core Val-boxed loop: free builds, pruned guard, compact unified Val-dispatched step (no step-cap check on hot loop)
 		rec run :: {E : Eval, fuel : Nat, next : Nat, m0 : Tree, k : Tree} -> Tree :=> {
@@ -382,14 +350,7 @@ raw {
 			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
 			else if (is_pruned_app(E.app)) { pruned_res(E, fuel) }
 			else if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
-			else if (m.fst == "Lazy") {
-				let (v, stack) := m.snd
-				let (fb, fx) := stack.head.snd
-				let fl1 := nat_pred(fuel)
-				let r := Eval.try_sym_head(E, fl1, next, v, Val.lazy_arg(fb, fx), stack.tail, k)
-				if (r != "Defer") { r }
-				else { Eval.run(E, fl1, next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
-			}
+			else if (m.fst == "Lazy") { step_lazy(Eval.run, E, nat_pred(fuel), next, m, k) }
 			else { run_step(Eval.run, E, nat_pred(fuel), next, m, k) }
 		}
 
@@ -414,14 +375,7 @@ raw {
 			if (Machine.is_done(m)) { k(E, fuel, next, Machine.unwrap_result(m)) }
 			else if (is_pruned_app(E.app)) { pruned_res(E, fuel) }
 			else if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
-			else if (m.fst == "Lazy") {
-				let (v, stack) := m.snd
-				let (fb, fx) := stack.head.snd
-				let fl1 := nat_pred(fuel)
-				let r := Eval.try_sym_head(E, fl1, next, v, Val.lazy_arg(fb, fx), stack.tail, k)
-				if (r != "Defer") { r }
-				else { run_capped(E, fl1, next, Machine.run(fb, fx, cons(MFrame.Res(v), stack.tail)), k) }
-			}
+			else if (m.fst == "Lazy") { step_lazy(run_capped, E, nat_pred(fuel), next, m, k) }
 			else if (is_zero(cap.snd)) { Why.fault(Why.step_cap("Slow")) }
 			else { run_step(run_capped, Eval.set_cap(E, pair("Cap", nat_pred(cap.snd))), nat_pred(fuel), next, m, k) }
 		}
@@ -434,14 +388,12 @@ raw {
 	restore_step_cap : {E_saved : Eval, E_cur : Eval} -> Eval :=>
 		Eval.set_mode(Eval.set_cap(E_cur, Eval.cap(E_saved)), Eval.mode(E_saved))
 
-	base_s_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_s_r(Eval.run)
 	base_tok_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tok_r(Eval.run)
 	base_tri_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tri_r(Eval.run)
 	run_pred_check :: Bool -> Tree -> Eval -> Nat -> Nat -> Tree -> Tree -> Tree -> Tree := run_pred_check_r(Eval.run)
-
-	as_type_v :: Tree -> Tree := as_type_for(Eval.run)
-	check_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).fst
-	assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
+	check_of_v :: Tree -> Tree := check_for(Eval.run)
+	assume_of_v :: Tree -> Tree := assume_for(Eval.run)
+	as_type_v :: {T_v : Tree} -> Tree :=> pair(check_of_v(T_v), assume_of_v(T_v))
 	as_type :: {T : Tree} -> Tree :=> as_type_v(Val.conc(T))
 	check_of :: {T : Tree} -> Tree :=> check_of_v(Val.conc(T))
 	assume_of :: {T : Tree} -> Tree :=> assume_of_v(Val.conc(T))

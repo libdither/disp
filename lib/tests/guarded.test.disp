@@ -1,5 +1,7 @@
 // Tests for guarded recursion presheaf (`Later`, `Always`, `Nu`, `gfix`) and productive streams (`GStream`).
 open use "../kernel/prelude.disp"
+open use raw "../ext/worlds.disp"
+open use raw "../ext/guarded.disp"
 open use "../guarded.disp"
 
 // ---------------------------------------------------------------- Positive: Later & Always combinators
@@ -54,5 +56,5 @@ test accepts(Later(Empty), gfix(Empty, {self} => Always.force(Empty, self))) = f
 // Cannot inspect or compare an opaque `Later` handle
 test accepts({x : Later(Nat)} -> Bool, {x} => is_leaf(x)) = false
 test accepts({x : Later(Nat), y : Later(Nat)} -> Bool, {x, y} => x == y) = false
-// Cannot forge `gfix_apply` with a bogus body type (e.g. `Any` instead of `Later(Empty) -> Empty`)
-test accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pair(Empty, Any), {_} => t)))) = false
+// Cannot inhabit `Later(Empty)` via a bogus `gfix` body returning `t`
+test accepts(Later(Empty), gfix(Empty, {_} => t)) = false

@@ -1,5 +1,7 @@
 // Tests for unified Cartesian cubical + OTT `Path`: `Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}`, `S1`, `loop != refl`, `winding`.
 open use "../kernel/prelude.disp"
+open use raw "../ext/worlds.disp"
+open use raw "../ext/cubical.disp"
 open use "../cubical.disp"
 
 // ---------------------------------------------------------------- Positive: Interval, Glue, Kan.coe, computational univalence

@@ -115,6 +115,7 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
   it("runs declaration guards (`equiv_guard`) identically from S-expression syntax", () => {
     const okSrc = `
       (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/guards.disp"))
       (guard equiv_guard answer : Nat 3)
       (def answer (rec (new (succ (succ (succ zero)))) (proof t)))
       (test answer 3)
@@ -126,6 +127,7 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
 
     const badSrc = `
       (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/guards.disp"))
       (guard equiv_guard answer : Nat 3)
       (def answer (rec (new 4) (proof t)))
     `
