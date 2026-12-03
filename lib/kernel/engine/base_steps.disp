@@ -18,7 +18,7 @@ raw {
 	mk_type_val_f : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(fns)))))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", t)))))
+		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", pair(t, t))))))
 
 	/// Result when the current evaluator context has been pruned (`Why.unsure(Why.stuck("Family"))` under `sure`, else `done(fl)`)
 	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { Why.unsure(Why.stuck("Family")) } else { done(fl) }

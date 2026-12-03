@@ -369,9 +369,9 @@ guarded_no_forged_gfix : Eq(accepts(Later(Empty), t(t(gfix_apply), t(t, pair(pai
 
 // ================================================================ 13. Open facets, dual-mode primitives, & Cartesian cubical soundness laws
 // Open former facet lookup & dual-mode `prim_apply` runtime identity
-facet_s1_higher : Eq(has_facet_v(Val.conc(S1), "Higher"), true) := t
-facet_s1_kan : Eq(is_found(type_facet(S1, "Kan")), true) := t
-facet_nat_none : Eq(has_facet_v(Val.conc(Nat), "Higher"), false) := t
+facet_s1_higher : Eq(type_facets_v(Val.conc(S1)).higher, true) := t
+facet_s1_kan : Eq(is_leaf(type_facets(S1).kan), false) := t
+facet_nat_none : Eq(is_leaf(type_facets_v(Val.conc(Nat))), true) := t
 prim_apply_rt_id : {x : Tree, v : Tree} -> Eq(prim_apply(x, pair(pair({_a, p} => p, t), v)), v) :=> t
 
 // `with_dim` sealing & K-skip preservation (universally quantified over handles)

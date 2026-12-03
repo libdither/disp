@@ -397,20 +397,19 @@ raw {
 		if (is_fork(m)) { m.fst } else { "" }
 	}
 	is_former_v :: {T_v : Tree, tag : List(Nat)} -> Bool :=> type_former_v(T_v) == tag
-	/// Look up an open facet `key` on a `Val`-space kernel type former (`nothing` if absent, `found(v)` if present)
-	type_facet_v :: {T_v : Tree, key : List(Nat)} -> Tree :=> {
+	/// Open `Facets` record on a `Val`-space kernel type former, or `t` if none
+	type_facets_v :: Tree -> Tree := {T_v} => {
 		let m := type_meta_v(T_v)
 		if (is_fork(m)) {
 			let (_tag, m1) := m
 			if (is_fork(m1)) {
 				let (_cap, m2) := m1
-				if (is_fork(m2)) { lookup(m2.snd, key) } else { nothing }
+				if (is_fork(m2)) { m2.snd } else { t }
 			}
-			else { nothing }
+			else { t }
 		}
-		else { nothing }
+		else { t }
 	}
-	has_facet_v :: {T_v : Tree, key : List(Nat)} -> Bool :=> is_found(type_facet_v(T_v, key))
 
 	impl Eval {
 		rec unbox_val_go :: {E : Eval, sm : Tree, v : Tree} -> Tree :=>
