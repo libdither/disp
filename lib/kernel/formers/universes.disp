@@ -85,7 +85,7 @@ raw {
 			let rc := Eval.deep_resolve(E, c_v)
 			if (is_type_v(rc) && nat_le(type_level_v(rc), Val.conc_val(lvl_v))) { with_subst(u, rc, E) } else { prune_ev(E) }
 		})
-	let univ_fns := Former.mk(univ_chk, univ_asm, "Univ", "", t, t)
+	let univ_fns := Former.mk(univ_chk, univ_asm, "Univ", "", t, Facets.higher_only)
 	Universe : {lvl : Nat} -> TypeVal :=> Former.at(succ(lvl), lvl, univ_fns)
 
 	/// The same type seen from universe level `lvl` (cumulativity made explicit). A dependent `Pi`/`Sigma` sits at
@@ -122,7 +122,7 @@ raw {
 			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, Val.conc_val(arity_v), pair("Abs", u))), E))
 		},
 		{payload, u, c_v, E} => refute_if_yes(univ_op_chk, payload, u, c_v, E))
-	let univ_op_fns := Former.mk(univ_op_chk, univ_op_asm, "UnivOp", "", t, t)
+	let univ_op_fns := Former.mk(univ_op_chk, univ_op_asm, "UnivOp", "", t, Facets.higher_only)
 	UnivOp : {lvl : Nat, arity : Nat} -> TypeVal :=> Former.at(succ(lvl), pair(lvl, arity), univ_op_fns)
 	UnivFam : {lvl : Nat} -> TypeVal :=> UnivOp(lvl, 1)
 
@@ -157,7 +157,7 @@ raw {
 				}), E)
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
-	let forall_fns := Former.mk(forall_chk, forall_asm, "Forall", "Fn", {d_v} => pair("Quant", d_v), t)
+	let forall_fns := Former.mk(forall_chk, forall_asm, "Forall", "Fn", {d_v} => { let (U_v, F_v) := unpack_v2(d_v); Shape.quant(U_v, F_v) }, t)
 	ForallIn : {U : TypeVal, F : Any} -> TypeVal :=> Former.at(type_level(U), pair(U, F), forall_fns)
 	ForallKAt : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
 		ForallIn(if (is_zero(arity)) { Universe(lvl) } else { UnivOp(lvl, arity) }, F)
@@ -208,7 +208,7 @@ raw {
 				else { try_inst(the_t_v(Val.conc(Any), x)) }
 			}, E))),
 		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
-	let erased_fns := Former.mk(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => pair("Quant", Val.fork(Val.conc(Universe(0)), d_v)), t)
+	let erased_fns := Former.mk(erased_chk, erased_asm, "Implicit", "Fn", {d_v} => Shape.quant(Val.conc(Universe(0)), d_v), t)
 	Implicit : {F : Any} -> Type_1 :=> Former.at(1, F, erased_fns)
 
 	/// Recognize `Universe(lvl)` / `UnivOp(lvl, arity)` via plain-data former tags (short-circuits on level-0 types)

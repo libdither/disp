@@ -28,33 +28,45 @@ raw {
 	let eff_bind := Chk.bind
 
 	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse);
-	/// false for universes and any former with `Facets.higher` (plus higher `Path`/`Sigma`/`Pi`)
+	/// dispatches generically via `Facets.higher` and `Shape` (`Pos`/`Dep`)
 	rec is_set_type_v :: {E : Eval, T_v : Val} -> Bool :=> {
 		let T_u := unbox_ty_v(E, T_v)
-		let fc := type_facets_v(T_u)
 		if (not(is_type_v(T_u))) { true }
-		else if (not(is_leaf(fc)) && fc.higher) { false }
 		else {
-			let tag := type_former_v(T_u)
-			if (tag == "Univ" || tag == "SubUniv" || tag == "UnivOp") { false }
-			else if (tag == "Path") { is_set_type_v(E, Val.left(type_data_v(T_u))) }
-			else if (tag == "Sigma") {
-				let (A_v, fam_v) := unpack_v2(type_data_v(T_u))
-				is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v)))
+			let fc := type_facets_v(T_u)
+			if (not(is_leaf(fc)) && fc.higher) { false }
+			else if (is_former_v(T_u, "Abs")) { is_zero(type_level_v(T_u)) }
+			else {
+				let meta := type_meta_v(T_u)
+				if (not(is_fork(meta))) { true }
+				else {
+					let (_tag, _cap, shape_fn, _fc) := meta
+					if (is_leaf(shape_fn)) { true }
+					else {
+						let sh := shape_fn(type_data_v(T_u))
+						if (sh.fst == "Pos") {
+							let (tys_v, _neg) := sh.snd
+							fix({all_set, ts} =>
+								if (Val.is_leaf(ts)) { true }
+								else if (is_set_type_v(E, Val.left(ts))) { all_set(Val.right(ts)) }
+								else { false })(tys_v)
+						}
+						else if (sh.fst == "Dep") {
+							let (A_v, fam_v, dom_pos, _neg) := sh.snd
+							if (dom_pos) { is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v))) }
+							else if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
+							else { is_zero(type_level_v(T_u)) }
+						}
+						else { true }
+					}
+				}
 			}
-			else if (tag == "Pi") {
-				let (_rt, _A, fam_v) := unpack_v3(type_data_v(T_u))
-				if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
-				else { is_zero(type_level_v(T_u)) }
-			}
-			else if (tag == "Abs") { is_zero(type_level_v(T_u)) }
-			else { true }
 		}
 	}
 
 	/// Build a line-based `PathFacet` (`chk` + `asm`) over any sealed dimension tag & endpoints `(tag, e0, e1)`
 	mk_line_path_facet :: {tag : Any, e0 : Val, e1 : Val} -> Any :=> {
-		let line_chk := {T_u, a_v, b_v, v} => {
+		let line_chk := {_mk_path, T_u, a_v, b_v, v} => {
 			E <- Chk.get_ev
 			let end_eq := {x0, y0} => {
 				let rx := unbox_ty_v(E, x0)
@@ -73,7 +85,7 @@ raw {
 			})
 			Chk.pure(v)
 		}
-		let line_asm := {T_u, a_v, b_v, u, E0} =>
+		let line_asm := {_mk_path, T_u, a_v, b_v, u, E0} =>
 			on_call(u, {self, fuel, next, x, stack, k, _prev} => {
 				let rx := Eval.deep_resolve(self, x)
 				if (rx == e0) { Eval.exec(self, fuel, next, Eval.ret(a_v, stack), k) }
@@ -99,21 +111,9 @@ raw {
 		else { t }
 	}
 
-	/// Normal form of `x_v` in `Quotient(A, norm_v)`, named exactly as `with_quot_sym` names it
-	let qnorm_val := {norm_v, x_v, E} => {
-		let rx := Eval.deep_resolve(E, x_v)
-		let rn := Eval.deep_resolve(E, norm_v)
-		if (Val.is_conc(rn) && Val.is_conc(rx)) {
-			let r := try_call(Val.conc_val(rn), Val.conc_val(rx), REFUTE_PRED_FUEL)
-			if (is_found(r)) { Val.conc(r.snd) } else { Val.call(norm_v, x_v) }
-		}
-		else if (Val.is_sym(rx)) { Val.unk(pair("qnorm", pair(norm_v, rx))) }
-		else { Val.call(norm_v, x_v) }
-	}
-
 	/// Is `Path(T, a, b)` derivable from the path hypotheses in scope?
 	/// Rules: tree equality; a hypothesis, read either way round; transitivity; congruence of applied function
-	/// handles (`f ~ g` and `x ~ y` give `f(x) ~ g(y)`) and of quotient normal forms. `d` bounds the search.
+	/// handles (`f ~ g` and `x ~ y` give `f(x) ~ g(y)`). `d` bounds the search.
 	/// `T == "Any"` means "both sides are known to be plain data": the type tests are skipped. `T == "Calls"` is
 	/// the same for two call handles taken as they are, even where one already has a value.
 	let rec derive := {E, T, a, b, d} => {
@@ -155,47 +155,35 @@ raw {
 				if (not(is_found(hty))) { false }
 				else {
 					let H := unbox_ty_v(E, hty.snd)
-					let h_tag := type_former_v(H)
-					let is_pi := h_tag == "Pi"
-					if (not(is_pi) && h_tag != "FnLazy") { false }
+					let meta := type_meta_v(H)
+					if (not(is_fork(meta))) { false }
 					else {
-						let d_v := type_data_v(H)
-						let (A_v, fam_v) :=
-							if (is_pi) { unpack_v2(Val.right(d_v)) } else { pair(Val.left(d_v), Val.fork(Val.leaf, Val.right(d_v))) }
-						let is_k := Val.k_shaped(fam_v)
-						let res_ok :=
-							if (untyped) { true }
-							else if (is_k) { unbox_ty_v(E, Val.right(fam_v)) == T_r }
+						let (_tag, _cap, shape_fn, _fc) := meta
+						let sh := if (is_leaf(shape_fn)) { t } else { shape_fn(type_data_v(H)) }
+						if (not(is_fork(sh) && sh.fst == "Dep")) { false }
+						else {
+							let (A_v, fam_v, dom_pos, _neg) := sh.snd
+							if (dom_pos) { false }
 							else {
-								is_yes(Eval.pure(E, CHECK_FUEL, pair("drv", ra), fam_v, y1, {E2, fl2, _nx2, B} => {
-									let B_u := unbox_ty_v(E2, B)
-									if (B_u == T_r || B_u == unbox_ty_v(E2, T_r)) { done(fl2) } else { t }
-								}))
+								let is_k := Val.k_shaped(fam_v)
+								let res_ok :=
+									if (untyped) { true }
+									else if (is_k) { unbox_ty_v(E, Val.right(fam_v)) == T_r }
+									else {
+										is_yes(Eval.pure(E, CHECK_FUEL, pair("drv", ra), fam_v, y1, {E2, fl2, _nx2, B} => {
+											let B_u := unbox_ty_v(E2, B)
+											if (B_u == T_r || B_u == unbox_ty_v(E2, T_r)) { done(fl2) } else { t }
+										}))
+									}
+								if (not(res_ok)) { false }
+								else if (not(derive(E, hty.snd, h1, h2, d1))) { false }
+								else if (is_k) { derive(E, A_v, y1, y2, d1) }
+								else if (Eval.deep_resolve(E, y1) == Eval.deep_resolve(E, y2)) { true }
+								else { Eval.check_eq(E, y1, y2) == "True" }
 							}
-						if (not(res_ok)) { false }
-						else if (not(derive(E, hty.snd, h1, h2, d1))) { false }
-						else if (is_k) { derive(E, A_v, y1, y2, d1) }
-						else if (Eval.deep_resolve(E, y1) == Eval.deep_resolve(E, y2)) { true }
-						else { Eval.check_eq(E, y1, y2) == "True" }
+						}
 					}
 				}
-			}
-			else if (Val.is_unk(ra) && Val.is_unk(rb)) {
-				let ia := Val.sym_val(ra)
-				let ib := Val.sym_val(rb)
-				if (is_fork(ia) && is_fork(ib) && ia.fst == "qnorm" && ib.fst == "qnorm") {
-					let (n1, q1) := ia.snd
-					let (n2, q2) := ib.snd
-					let qty := lookup(tys, q1)
-					if (n1 != n2 || not(is_found(qty))) { false }
-					else {
-						let Q := unbox_ty_v(E, qty.snd)
-						if (not(is_former_v(Q, "Quot"))) { false }
-						else if (Val.right(type_data_v(Q)) != n1) { false }
-						else { derive(E, qty.snd, q1, q2, d1) }
-					}
-				}
-				else { false }
 			}
 			else { false }
 		}
@@ -268,74 +256,6 @@ raw {
 		_                <- check_roundtrip(fns, Bv, to_v, from_v, rinv_v)
 		Chk.pure(v)
 	}
-	/// Check a pair-shaped path witness: `Val.leaf` passes `Val.leaf` to both components, else splits `(pf1, pf2)`
-	let check_pair_witness := {v, chk_both} => {
-		E <- Chk.get_ev
-		if (Val.is_leaf(Eval.deep_resolve(E, v))) {
-			_ <- chk_both(Val.leaf, Val.leaf)
-			Chk.pure(v)
-		}
-		else {
-			(pf1, pf2) <- Chk.split_fork(v)
-			_          <- chk_both(pf1, pf2)
-			Chk.pure(v)
-		}
-	}
-	let rec check_rec_slots := {fns, fs_v, av, bv, v} =>
-		if (Val.is_leaf(fs_v)) { Chk.val(Val.conc(Unit), v) }
-		else {
-			let (T1, rest) := unpack_v2(fs_v)
-			if (Val.is_leaf(rest)) { Chk.val(path_t_v_f(fns, T1, av, bv), v) }
-			else {
-				(a1, a2) <- Chk.split_fork(av)
-				(b1, b2) <- Chk.split_fork(bv)
-				check_pair_witness(v, {w1, w2} => {
-					_ <- Chk.val(path_t_v_f(fns, T1, a1, b1), w1)
-					check_rec_slots(fns, rest, a2, b2, w2)
-				})
-			}
-		}
-	/// Assume each slot's path under a witness of its own (the record path's witness may be `t` or a tuple)
-	let rec asm_rec_slots := {fns, fs_v, av, bv, u, E} =>
-		if (Val.is_leaf(fs_v)) { E }
-		else {
-			let (_c, asm, _m) := fns
-			let (T1, rest) := unpack_v2(fs_v)
-			let w := mk_fresh(pair("pw", pair(u, fs_v)))
-			if (Val.is_leaf(rest)) { asm(fns, Val.fork(T1, Val.fork(av, bv)))(w, "None", E) }
-			else {
-				let ra := Eval.deep_resolve(E, av)
-				let rb := Eval.deep_resolve(E, bv)
-				if (Val.is_fork(ra) && Val.is_fork(rb)) {
-					asm_rec_slots(fns, rest, Val.right(ra), Val.right(rb), u, asm(fns, Val.fork(T1, Val.fork(Val.left(ra), Val.left(rb))))(w, "None", E))
-				}
-				else { E }
-			}
-		}
-	let check_pi_path := {fns, a_v, b_v, A_v, fam_v, is_const_fam, v} => {
-		E <- Chk.get_ev
-		let rv := Eval.deep_resolve(E, v)
-		if (Val.is_leaf(rv)) {
-			Chk.quant(A_v, "NoRec", Val.leaf, {x, _b} => {
-				fx  <- Chk.eval(a_v, x)
-				gx  <- Chk.eval(b_v, x)
-				B_v <- if (is_const_fam) { Chk.pure(fam_v) } else { Chk.eval(fam_v, x) }
-				_   <- Chk.val(path_t_v_f(fns, B_v, fx, gx), Val.leaf)
-				Chk.pure(Val.leaf)
-			})
-		}
-		else {
-			Chk.quant(A_v, "NoRec", v, {x, _b} => {
-				fx  <- Chk.eval(a_v, x)
-				gx  <- Chk.eval(b_v, x)
-				B_v <- if (is_const_fam) { Chk.pure(fam_v) } else { Chk.eval(fam_v, x) }
-				px  <- Chk.eval(v, x)
-				_   <- Chk.val(path_t_v_f(fns, B_v, fx, gx), px)
-				Chk.pure(v)
-			})
-		}
-	}
-
 	let path_chk := {fns, payload, E_in, fuel, next, v, k} => {
 		let (T_v, a_v, b_v) := unpack_v3(payload)
 		let path_t_v := path_t_v_f(fns)
@@ -346,7 +266,6 @@ raw {
 			let rv := Eval.deep_resolve(E, v)
 			let tag := type_former_v(T_u)
 			let kernel := tag != ""
-			let d_v := if (kernel) { type_data_v(T_u) } else { t }
 			let hyp := if (Val.is_sym(rv)) { lookup(Eval.arg_tys(E), rv) } else { nothing }
 			let is_hyp :=
 				if (not(is_found(hyp))) { false }
@@ -357,9 +276,7 @@ raw {
 					else if (Eval.deep_resolve(E, x) != Eval.deep_resolve(E, a_v)) { false }
 					else { Eval.deep_resolve(E, y) == Eval.deep_resolve(E, b_v) }
 				}
-			let pf := find_path_facet(E, T_u)
 			if (is_hyp) { Chk.pure(v) }
-			else if (not(is_leaf(pf))) { pf.chk(T_u, a_v, b_v, v) }
 			else if (tag == "Univ") {
 				let ra_u := unbox_ty_v(E, a_v)
 				let rb_u := unbox_ty_v(E, b_v)
@@ -368,7 +285,7 @@ raw {
 						Chk.val(Val.conc(equiv_type_val(fns, Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
 					}
 					else { check_equiv_v(fns, ra_u, rb_u, v) }
-				let chk_line := mk_line_path_facet("Dim", Val.false, Val.true).chk(T_u, ra_u, rb_u, v)
+				let chk_line := mk_line_path_facet("Dim", Val.false, Val.true).chk(path_t_v, T_u, ra_u, rb_u, v)
 				{E_c, fl_c, nx_c, k_c} => {
 					let r_eqv := chk_eqv(E_c, fl_c, nx_c, k_c)
 					if (is_yes(r_eqv)) { r_eqv }
@@ -380,77 +297,18 @@ raw {
 			}
 			else {
 				lvl_v <- if (kernel) { Chk.pure(Val.conc(type_level_v(T_u))) } else { Chk.eval(Val.conc(type_level), T_u) }
-				// `t` stands for a derived path only on 0-truncated types (never on higher types declaring `"Higher"` or higher `Path`)
 				let abstract := not(kernel) || tag == "Abs"
 				let leaf_ok := if (not(Val.is_leaf(rv))) { false } else if (not(is_set_type_v(E, T_u))) { false } else if (abstract) { lvl_v == Val.conc(0) } else { true }
 				let derived := if (leaf_ok) { derive(E, T_u, a_v, b_v, 3) } else { false }
+				let pf := find_path_facet(E, T_u)
 				if (derived) {
 					_ <- typed_chk(T_u, a_v)
 					_ <- typed_chk(T_u, b_v)
 					Chk.pure(v)
 				}
-				else if (not(kernel)) { Chk.fail(not_equal(E)) }
-				else if (tag == "Pi") {
-					let (_rt, A_v, fam_v) := unpack_v3(d_v)
-					check_pi_path(fns, a_v, b_v, A_v, fam_v, false, v)
-				}
-				else if (tag == "FnLazy") {
-					let (A_v, B_v) := unpack_v2(d_v)
-					check_pi_path(fns, a_v, b_v, A_v, B_v, true, v)
-				}
-				else if (tag == "Sigma") {
-					let (A_v, fam_v) := unpack_v2(d_v)
-					(a1, a2) <- Chk.split_fork(a_v)
-					(b1, b2) <- Chk.split_fork(b_v)
-					check_pair_witness(v, {w1, w2} => {
-						_ <- Chk.val(path_t_v(A_v, a1, b1), w1)
-						let A_u := unbox_ty_v(E, A_v)
-						let fc := type_facets_v(A_u)
-						if (Val.k_shaped(fam_v)) {
-							Chk.val(path_t_v(Val.right(fam_v), a2, b2), w2)
-						}
-						else if (not(is_leaf(fc)) && not(is_leaf(fc.transport))) {
-							a2_tr <- fc.transport(fam_v, w1, a2)
-							B_end <- Chk.eval(fam_v, b1)
-							Chk.val(path_t_v(B_end, a2_tr, b2), w2)
-						}
-						else {
-							B_v <- Chk.eval(fam_v, a1)
-							Chk.val(path_t_v(B_v, a2, b2), w2)
-						}
-					})
-				}
-				else if (tag == "Record") { check_rec_slots(fns, d_v, a_v, b_v, v) }
-				else if (tag == "List") {
-					// two lists: both empty, or a path between the heads and a path between the tails
-					let ra := Eval.deep_resolve(E, a_v)
-					let rb := Eval.deep_resolve(E, b_v)
-					if (Val.is_leaf(ra) && Val.is_leaf(rb)) { Chk.val(Val.conc(Unit), v) }
-					else if (not(Val.is_fork(ra) && Val.is_fork(rb))) { Chk.fail(not_equal(E)) }
-					else {
-						check_pair_witness(v, {w1, w2} => {
-							_ <- Chk.val(path_t_v(d_v, Val.left(ra), Val.left(rb)), w1)
-							Chk.val(path_t_v(T_u, Val.right(ra), Val.right(rb)), w2)
-						})
-					}
-				}
-				else if (tag == "Quot") {
-					let (A_v, norm_v) := unpack_v2(d_v)
-					_  <- typed_chk(T_u, a_v)
-					_  <- typed_chk(T_u, b_v)
-					na <- Chk.eval(norm_v, a_v)
-					nb <- Chk.eval(norm_v, b_v)
-					Chk.val(path_t_v(A_v, na, nb), v)
-				}
-				else if (tag == "Refine" || tag == "The") {
-					_ <- typed_chk(T_u, a_v)
-					_ <- typed_chk(T_u, b_v)
-					Chk.val(path_t_v(Val.left(d_v), a_v, b_v), v)
-				}
+				else if (not(is_leaf(pf)) && not(is_leaf(pf.chk))) { pf.chk(path_t_v, T_u, a_v, b_v, v) }
 				else if (tag == "Path") {
-					// a path between two paths: between equivalences it is a path at `Equiv`; on a 0-truncated set
-					// UIP holds (`t`); higher types with a `"Path"` facet are handled above via `find_path_facet`
-					let (T0, x0, y0) := unpack_v3(d_v)
+					let (T0, x0, y0) := unpack_v3(type_data_v(T_u))
 					let T0_u := unbox_ty_v(E, T0)
 					let x0_u := unbox_ty_v(E, x0)
 					let y0_u := unbox_ty_v(E, y0)
@@ -474,13 +332,10 @@ raw {
 
 	let path_asm := {fns, payload, u, backing, E} => {
 		let (T_v, a_v, b_v) := unpack_v3(payload)
-		let (_c, asm, _m) := fns
 		let path_t_v := path_t_v_f(fns)
-		let asm_sub := {Tv, av, bv, w, E_in} => asm(fns, Val.fork(Tv, Val.fork(av, bv)))(w, "None", E_in)
 		let T_u := unbox_ty_v(E, T_v)
 		let tag := type_former_v(T_u)
 		let kernel := tag != ""
-		let d_v := if (kernel) { type_data_v(T_u) } else { t }
 		let refute_concrete := {E_r} => refute_if_yes(fns.fst(fns), payload, u, backing.snd, E_r)
 		if (tag == "Univ") {
 			let ra_u := unbox_ty_v(E, a_v)
@@ -499,51 +354,19 @@ raw {
 			else { prune_ev(E) }
 		}
 		else {
-			// every hypothesis is recorded as a fact for `derive`; what more it gives depends on `T`
 			let E_hyp := with_path_cong(Eval.add_arg_ty(with_tag(u, pair("Path", payload), E), u, path_t_v(T_v, a_v, b_v)))
 			let E0 := if (kernel) { with_end_ty(T_u, b_v, with_end_ty(T_u, a_v, E_hyp)) } else { E_hyp }
-			let ra := Eval.deep_resolve(E0, a_v)
-			let rb := Eval.deep_resolve(E0, b_v)
-			let forks := Val.is_fork(ra) && Val.is_fork(rb)
-			let tuple_ty := tag == "Sigma" || tag == "Record"
 			let pf := find_path_facet(E0, T_u)
-			if (not(is_leaf(pf))) { pf.asm(T_u, a_v, b_v, u, E0) }
-			else if (tag == "Refine" || tag == "The") { asm_sub(Val.left(d_v), a_v, b_v, u, E0) }
-			else if (tag == "Quot") {
-				let (A_v, norm_v) := unpack_v2(d_v)
-				asm_sub(A_v, qnorm_val(norm_v, a_v, E0), qnorm_val(norm_v, b_v, E0), u, E0)
-			}
-			else if (tag == "Sigma" && forks) {
-				let (A_v, fam_v) := unpack_v2(d_v)
-				let E1 := asm_sub(A_v, Val.left(ra), Val.left(rb), mk_fresh(pair("pw1", u)), E0)
-				if (Val.k_shaped(fam_v)) { asm_sub(Val.right(fam_v), Val.right(ra), Val.right(rb), mk_fresh(pair("pw2", u)), E1) }
-				else { E1 }
-			}
-			else if (tag == "Record" && (forks || Val.is_leaf(d_v) || Val.is_leaf(Val.right(d_v)))) { asm_rec_slots(fns, d_v, a_v, b_v, u, E0) }
-			else if (tag == "List" && not(probe_raw(E0, [], T_u))) {
-				// a list of opaque elements: an empty and a non-empty list are never joined; two non-empty lists
-				// give a path between heads and one between tails. Where the elements' own paths carry no data
-				// (an abstract type of `Type_0`) neither does the list's, and the witness is `t`
-				let A_u := unbox_ty_v(E0, d_v)
-				let flat := is_former_v(A_u, "Abs") && is_zero(type_level_v(A_u))
-				let E1 := if (flat) { with_subst(u, Val.leaf, E0) } else { E0 }
-				if (Val.is_leaf(ra) && Val.is_fork(rb) || Val.is_fork(ra) && Val.is_leaf(rb)) { prune_ev(E) }
-				else if (forks) {
-					let E2 := asm_sub(d_v, Val.left(ra), Val.left(rb), mk_fresh(pair("pw1", u)), E1)
-					asm_sub(T_v, Val.right(ra), Val.right(rb), mk_fresh(pair("pw2", u)), E2)
-				}
-				else { E1 }
-			}
+			if (not(is_leaf(pf)) && not(is_leaf(pf.asm))) { pf.asm(path_t_v, T_u, a_v, b_v, u, E0) }
 			else if (not(kernel)) { E0 }
 			else if (tag == "Abs" && is_zero(type_level_v(T_u))) { with_subst(u, Val.leaf, E0) }
 			else if (not(probe_raw(E0, [], T_u))) { E0 }
 			else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E) }
-			else if (tuple_ty) { with_eq(a_v, b_v, E0) }
 			else { with_eq(a_v, b_v, with_subst(u, Val.leaf, E0)) }
 		}
 	}
 
-	let path_fns := Former.self(path_chk, path_asm, "Path", "", {d_v} => pair("Sub1", Val.left(d_v)), t)
+	let path_fns := Former.self(path_chk, path_asm, "Path", "", {d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), t)
 
 	/// Type-indexed observational equality `Path(T, a, b)` (exposed as `Path`)
 	Path : {T : TypeVal, a : Any, b : Any} -> TypeVal :=>

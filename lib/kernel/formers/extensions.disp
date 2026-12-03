@@ -15,6 +15,29 @@ raw {
 
 	// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
 
+	/// Quotient assumption layer: blocks direct inspection/comparison on `q`, allowing only `norm(q)`
+	with_quot_sym : {A : Val, norm : Val, q : Val, E : Eval} -> Eval :=>
+		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == q && f == norm) {
+				let r := mk_fresh(pair("qnorm", pair(norm, q)))
+				let E1 := assume_of_v(A)(r, "None", self)
+				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
+			}
+			else { prev(self, fuel, next, f, x, stack, k) },
+			with_barrier("Quot", false, true, Why.wall, q, E))
+
+	/// Normal form of `x_v` in `Quotient(A, norm_v)`, matching `with_quot_sym`
+	let qnorm_val := {norm_v, x_v, E} => {
+		let rx := Eval.deep_resolve(E, x_v)
+		let rn := Eval.deep_resolve(E, norm_v)
+		if (Val.is_conc(rn) && Val.is_conc(rx)) {
+			let r := try_call(Val.conc_val(rn), Val.conc_val(rx), REFUTE_PRED_FUEL)
+			if (is_found(r)) { Val.conc(r.snd) } else { Val.call(norm_v, x_v) }
+		}
+		else if (Val.is_sym(rx)) { Val.unk(pair("qnorm", pair(norm_v, rx))) }
+		else { Val.call(norm_v, x_v) }
+	}
+
 	/// Quotient type `Quotient(A, norm)`: members of `A` modulo `norm`, eliminating only through `norm`
 	let quot_chk := {payload, E, fuel, next, v, k} =>
 		if (Eval.has_tag(E, pair("Quot", payload), v)) { k(E, fuel, next, v) } else { check_of_v(Val.left(payload))(E, fuel, next, v, k) }
@@ -24,14 +47,28 @@ raw {
 			with_quot_sym(domain, norm, q, with_tag(q, pair("Quot", payload), E))
 		},
 		{payload, q, c_v, E} => assume_of_v(Val.left(payload))(q, pair("Some", c_v), E))
-	let quot_fns := Former.mk(quot_chk, quot_asm, "Quot", "", {d_v} => pair("Sub1", Val.left(d_v)), t)
+	let quot_path_facets := Facets.of_path(
+		{mk_path, T_u, a_v, b_v, v} => {
+			let (A_v, norm_v) := unpack_v2(type_data_v(T_u))
+			_  <- typed_chk(T_u, a_v)
+			_  <- typed_chk(T_u, b_v)
+			na <- Chk.eval(norm_v, a_v)
+			nb <- Chk.eval(norm_v, b_v)
+			Chk.val(mk_path(A_v, na, nb), v)
+		},
+		{mk_path, T_u, a_v, b_v, u, E0} => {
+			let (A_v, norm_v) := unpack_v2(type_data_v(T_u))
+			assume_of_v(mk_path(A_v, qnorm_val(norm_v, a_v, E0), qnorm_val(norm_v, b_v, E0)))(u, "None", E0)
+		})
+	let quot_fns := Former.mk(quot_chk, quot_asm, "Quot", "",
+		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), quot_path_facets)
 	Quotient : {A : TypeVal, norm : Any} -> TypeVal :=> Former.at(type_level(A), pair(A, norm), quot_fns)
 	let quot_t_v := {A_v, norm_v} => Former.val(type_level_v(A_v), Val.fork(A_v, norm_v), quot_fns)
 
 	/// Quotient function type `QuotPi(A, norm, fam)`: must respect equivalence classes under `norm`
 	let quot_pi_fns := PiFormer{
 		tag := "QuotPi",
-		shape := {d_v} => { let (A_v, _n, fam_v) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) },
+		shape := {d_v} => { let (A_v, norm_v, fam_v) := unpack_v3(d_v); Shape.dep(A_v, fam_v, false, norm_v) },
 		unpack := {d_v} => {
 			let (A_v, norm_v, fam_v) := unpack_v3(d_v)
 			let q_v := quot_t_v(A_v, norm_v)
@@ -64,6 +101,18 @@ raw {
 		Former.at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_fns)
 	QuotFn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> QuotPi(A, norm, {_q} => B)
 
+	/// Custom approved eliminator layer: verifies `elim_fn : elim_ty` before approving `elim_fn(u)`
+	let with_elim := {elim_fn, elim_ty, R, u, E} =>
+		on_app(elim_fn, u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (x == u && f == elim_fn) {
+				and_then(check_of_v(elim_ty)(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+					let r := mk_fresh(pair("elim", pair(elim_fn, u)))
+					let E1 := assume_of_v(R)(r, "None", self)
+					Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
+				})
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
 	/// Opaque type with a verified custom approved eliminator (`elim_fn : Fn(A, R)`)
 	let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
 	let opaque_asm := define_asm(
@@ -72,7 +121,8 @@ raw {
 			with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
-	let opaque_fns := Former.mk(opaque_chk, opaque_asm, "Opaque", "", {d_v} => pair("Sub1", Val.left(d_v)), t)
+	let opaque_fns := Former.mk(opaque_chk, opaque_asm, "Opaque", "",
+		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), t)
 	Opaque : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
 		Former.at(type_level(A), pair(A, pair(elim_fn, R)), opaque_fns)
 
@@ -81,7 +131,7 @@ raw {
 	/// Elim: calling `g(x)` debits `bound(x)` from the caller's active step cap
 	let bounded_pi_fns := PiFormer{
 		tag := "BoundedPi",
-		shape := {d_v} => { let (A_v, fam_v, _b) := unpack_v3(d_v); pair("Dep", pair(A_v, fam_v)) },
+		shape := {d_v} => { let (A_v, fam_v, bound_v) := unpack_v3(d_v); Shape.dep(A_v, fam_v, false, bound_v) },
 		unpack := {d_v} => { let (A_v, fam_v, _b) := unpack_v3(d_v); pair(A_v, pair(fam_v, A_v)) },
 		around_eval := {d_v, arg, _backing, run_eval} => {
 			let (_A, _fam, bound) := unpack_v3(d_v)
