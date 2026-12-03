@@ -1,16 +1,19 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
 // built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
-open use "prelude.disp"
+open use "../kernel/prelude.disp"
 open use "../machine.disp"
-open use "engine.disp"
-open use "formers.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers.disp"
+open use "extensions.disp"
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
 	open use raw "../machine.disp"
-	open use raw "engine.disp"
-	open use raw "formers.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers.disp"
+	open use raw "../kernel/surface.disp"
+	open use raw "extensions.disp"
 
 	let eff_bind := Chk.bind
 
@@ -405,4 +408,6 @@ raw {
 	/// Cost-carrying function pair `CostOf(Nat_T, A, B)`: `Sigma(A -> Nat_T, {bound} => Bounded(A, B, bound))`
 	CostOf : {Nat_T : Type_0, A : Type_0, B : Type_0} -> Type_0 :=>
 		Sigma(Fn(A, Nat_T), {bound} => Bounded(A, B, bound))
+	SensitiveNat := {r, add_fn} => SensitiveNatOf(r, Nat, add_fn)
+	Cost := {A, B} => CostOf(Nat, A, B)
 }

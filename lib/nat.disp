@@ -1,6 +1,7 @@
 // Standard natural number arithmetic & comparisons (`Nat.*`), unified across
 // raw kernel boot (`use raw "nat.disp"`) and checked user code (`use "nat.disp"`).
 open use "kernel/prelude.disp"
+open use raw "guards.disp"
 open use "option.disp"
 open use "cmp.disp"
 

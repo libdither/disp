@@ -2,6 +2,12 @@
 // checked 1-step soundness laws (`soundness_laws.disp`), unified `ValOps`/`Kit` laws,
 // and fuel-indexed `SoundEval(n)` / `ValidMap` mechanized verification via `Claim.over`.
 open use "../prelude.disp"
+open use raw "../../ext/extensions.disp"
+open use raw "../../ext/resources.disp"
+open use raw "../../ext/worlds.disp"
+open use raw "../../ext/guarded.disp"
+open use raw "../../ext/cubical.disp"
+open use raw "../../ext/stream_refute.disp"
 open use "soundness_laws.disp"
 open use raw "../../machine.disp"
 open use raw "../../verdict.disp"

@@ -4,6 +4,7 @@
 // every emitted entry carries its checked type and rewrite guard and is verified in each consumer module.
 // lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
+open use raw "guards.disp"
 
 raw {
 	let qual_name := {owner, field} => owner.append([46]).append(field)

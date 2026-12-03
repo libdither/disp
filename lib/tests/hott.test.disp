@@ -2,6 +2,7 @@
 // Opening the two files is the main test: each instantiates the spec, and the kernel checks every law, and
 // every theorem derived from the laws, against that implementation.
 open use "../kernel/prelude.disp"
+open use raw "../ext/cubical.disp"
 open use "../eq.disp"
 open use "../hott/observational.disp"
 open use "../hott/cubical.disp"

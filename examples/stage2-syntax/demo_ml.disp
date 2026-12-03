@@ -2,6 +2,7 @@
 -- ML / Haskell-style module parsed by `lib/syntax/ml.disp` (written in Disp!).
 -- Opens BOTH standard Disp (`lib/kernel/prelude.disp`) AND the Lisp module (`math_sexp.disp`)!
 open "../../lib/kernel/prelude.disp"
+open "../../lib/guards.disp"
 open "math_sexp.disp"
 
 def inc : Nat -> Nat = \n -> succ n

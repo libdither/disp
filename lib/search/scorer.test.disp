@@ -1,5 +1,6 @@
 // Scorers, evaluators, optimizers and the meta-scorer, each shown on a real instance.
 open use "../kernel/prelude.disp"
+open use raw "../guards.disp"
 open use "../option.disp"
 open use "../machine.disp"
 open use "scorer.disp"

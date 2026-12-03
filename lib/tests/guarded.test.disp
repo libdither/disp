@@ -1,5 +1,7 @@
 // Tests for guarded recursion presheaf (`Later`, `Always`, `Nu`, `gfix`) and productive streams (`GStream`).
 open use "../kernel/prelude.disp"
+open use raw "../ext/worlds.disp"
+open use raw "../ext/guarded.disp"
 open use "../guarded.disp"
 
 // ---------------------------------------------------------------- Positive: Later & Always combinators

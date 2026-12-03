@@ -1,6 +1,7 @@
 // End-to-end tests for `path_guard`, `iso_guard`, and `iso_guard_2`
 // (self-contained on `lib/kernel/prelude.disp`; does not import `lib/eq.disp`).
 open use "../kernel/prelude.disp"
+open use raw "../guards.disp"
 
 // ---- 1. Checked `.opt.disp` module pair (`path_opt_demo.disp` + `path_opt_demo.opt.disp`)
 let Spec := use "path_opt_demo.disp"
