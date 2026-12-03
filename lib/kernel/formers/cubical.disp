@@ -470,7 +470,7 @@ raw {
 		{_payload, _u, _c_v, E} => prune_ev(E))
 	let glue_fns := Former.mk(
 		glue_chk, glue_asm, "Glue", "Inf",
-		{d_v} => { let (_r_v, A_v, B_v, _e_v) := unpack_v4(d_v); pair("Sub2", pair(A_v, B_v)) },
+		{d_v} => { let (_r_v, A_v, B_v, _e_v) := unpack_v4(d_v); Shape.sub2(A_v, B_v) },
 		Facets.new(true, cub_path_facet, cub_transport_facet, KanFacet.new(glue_coe_rt, glue_coe_chk, t, t)))
 	let rt_glue := {x, payload} => {
 		let (_eqv_ty, A, B, e) := payload

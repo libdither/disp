@@ -48,6 +48,29 @@ raw {
 		hcom_rt : Tree
 		hcom_chk : Tree
 	}
+	/// Shorthand constructors for common `Facets` patterns
+	impl Facets {
+		of_path : {chk : Any, asm : Any} -> Any :=> Facets.new(false, PathFacet.new(chk, asm), t, t)
+		higher_only : Any := Facets.new(true, t, t, t)
+	}
+
+	/// Uniform child-type shape descriptors shared by positivity (`strictly_pos`), truncation (`is_set_type_v`),
+	/// congruence (`derive`), and sub-universe world checking (`worlds.disp`).
+	impl Shape {
+		/// Covariant child type list `tys_v` with non-positive residual payload `neg_v` (`Val.leaf` if none)
+		pos : {tys_v : Any, neg_v : Any} -> Any :=> pair("Pos", pair(tys_v, neg_v))
+		/// Single covariant child type `A_v` with non-positive residual payload `neg_v`
+		pos1 : {A_v : Any, neg_v : Any} -> Any :=> pair("Pos", pair(Val.fork(A_v, Val.leaf), neg_v))
+		/// Non-positive child type list (checked by worlds, treated as opaque by positivity)
+		sub : {tys_v : Any} -> Any :=> pair("Sub", tys_v)
+		sub2 : {A_v : Any, B_v : Any} -> Any :=> pair("Sub", Val.fork(A_v, Val.fork(B_v, Val.leaf)))
+		/// Dependent binder: `dom_pos = true` for `Sigma`, `false` for `Pi`-like formers; `neg_v` = extra payload
+		dep : {A_v : Any, fam_v : Any, dom_pos : Bool, neg_v : Any} -> Any :=> pair("Dep", pair(A_v, pair(fam_v, pair(dom_pos, neg_v))))
+		/// Universe quantifier `(U_v, F_v)`
+		quant : {U_v : Any, F_v : Any} -> Any :=> pair("Quant", pair(U_v, F_v))
+		/// Algebraic data type constructor family
+		adt : {ctors_fn_v : Any} -> Any :=> pair("ADT", ctors_fn_v)
+	}
 
 	// ---------------------------------------------------------------- callable stratified type constructors (`Former`) & inspectors
 	let DEFAULT_META := pair("", pair("", pair(t, t)))
