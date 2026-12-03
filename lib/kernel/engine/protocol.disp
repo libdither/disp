@@ -60,10 +60,10 @@ raw {
 		/// Covariant child type list `tys_v` with non-positive residual payload `neg_v` (`Val.leaf` if none)
 		pos : {tys_v : Any, neg_v : Any} -> Any :=> pair("Pos", pair(tys_v, neg_v))
 		/// Single covariant child type `A_v` with non-positive residual payload `neg_v`
-		pos1 : {A_v : Any, neg_v : Any} -> Any :=> pair("Pos", pair(Val.fork(A_v, Val.leaf), neg_v))
+		pos1 : {A_v : Tree, neg_v : Any} -> Any :=> pair("Pos", pair(Val.fork(A_v, Val.leaf), neg_v))
 		/// Non-positive child type list (checked by worlds, treated as opaque by positivity)
 		sub : {tys_v : Any} -> Any :=> pair("Sub", tys_v)
-		sub2 : {A_v : Any, B_v : Any} -> Any :=> pair("Sub", Val.fork(A_v, Val.fork(B_v, Val.leaf)))
+		sub2 : {A_v : Tree, B_v : Tree} -> Any :=> pair("Sub", Val.fork(A_v, Val.fork(B_v, Val.leaf)))
 		/// Dependent binder: `dom_pos = true` for `Sigma`, `false` for `Pi`-like formers; `neg_v` = extra payload
 		dep : {A_v : Any, fam_v : Any, dom_pos : Bool, neg_v : Any} -> Any :=> pair("Dep", pair(A_v, pair(fam_v, pair(dom_pos, neg_v))))
 		/// Universe quantifier `(U_v, F_v)`

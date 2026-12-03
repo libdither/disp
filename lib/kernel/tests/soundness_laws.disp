@@ -350,7 +350,8 @@ eval_scope_roundtrip : {n : Nat} -> Eq(Eval.get_scope(Eval.set_scope(E_check_bas
 eval_scope_indep : {n : Nat, g : Nat} -> Eq(Eval.get_scope(Eval.set_scope(Eval.set_scope(E_check_base, "Clock", g), "Tick", n), "Clock", 0), g) :=> t
 
 // Runtime Löb combinator `gfix` unfolding identity on constant bodies
-gfix_k_unfolds : {T : Type_0, v : Tree} -> Eq(gfix(T, {_s} => v)(t), v) :=> t
+let gfix_handlers := { let (_, b) := gfix(Unit, {_s} => t); let (_, hp) := b; hp.fst }
+gfix_k_unfolds : {tys : Tree, v : Tree} -> Eq(prim_apply(t, pair(gfix_handlers, pair(tys, {_s} => v))), v) :=> t
 
 // `Later` sealing, tick-gating, clock-isolation, and `Always` unlocking laws (universally quantified over handles)
 let later_nat_ev := {u} => assume_of(Later(Nat))(Val.unk(u), "None", E_check_base)
