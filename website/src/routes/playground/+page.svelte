@@ -1413,9 +1413,6 @@
           <option value={p.id}>Syntax: {p.label}</option>
         {/each}
       </select>
-      {#if !disp.kernelLoaded && !busy && disp.status === 'ready'}
-        <button class="stlink stact" onclick={() => void preloadKernel()} title="Preload and check the type kernel">Load kernel</button>
-      {/if}
       {#if checkTypes || /\buse\s+(?!raw\b)/.test(code(currentDoc))}
         <button class="stlink stact" class:quiet={!checkTypes} onclick={() => setCheckTypes(!checkTypes)} title="Verify top-level `:` annotations with the kernel" aria-pressed={checkTypes}>
           <i class="livedot" class:on={checkTypes}></i>Types
