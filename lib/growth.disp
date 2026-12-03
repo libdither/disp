@@ -3,6 +3,7 @@
 // pointwise-equivalence guards for `lib/growth.opt.disp`.
 // lint-allow-file(no-tree-type)
 open use "std.disp"
+open use raw "guards.disp"
 open use "machine.disp"
 
 raw {

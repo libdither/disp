@@ -90,9 +90,9 @@ describe("kernel check_module rejections", () => {
   it("stratified universe self-membership and affine violations are rejected at load time", () => {
     expect(load(`bad_u : Type_0 := Type_0`)).toThrow(/failing entry: bad_u \(/)
     expect(load(`good_u : Type_1 := Type_0`)).not.toThrow()
-    expect(load(`bad_aff : AffineFn(Nat -> Nat, Nat -> Nat) := {g, x} => g(g(x))`))
+    expect(load(`open use raw "${LIB}/ext/resources.disp"\nbad_aff : AffineFn(Nat -> Nat, Nat -> Nat) := {g, x} => g(g(x))`))
       .toThrow(/failing entry: bad_aff \(/)
-    expect(load(`good_aff : AffineFn(Nat -> Nat, Nat -> Nat) := {g, x} => g(x)`)).not.toThrow()
+    expect(load(`open use raw "${LIB}/ext/resources.disp"\ngood_aff : AffineFn(Nat -> Nat, Nat -> Nat) := {g, x} => g(x)`)).not.toThrow()
   }, 120000)
 
   it("search budgets are configurable via check_with: depth := 0 rejects case-splitting recursion", () => {
@@ -157,7 +157,7 @@ bad_o : Option(Nat) := Some(false)`
       .toThrow(/failing entry: bad_open \(forbidden in type world "Total": PartialFn\)/)
 
     // Pure world: rejects EffectFn
-    expect(inWorld("pure", `bad_eff : EffectFn("IO", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit) := {h} => h(t)`))
+    expect(inWorld("pure", `open use raw "${LIB}/ext/resources.disp"\nbad_eff : EffectFn("IO", Unit, Unit, t, {_s, _o} => pair("Ok", t), {_s} => true, Unit) := {h} => h(t)`))
       .toThrow(/failing entry: bad_eff \(type\) \(forbidden in type world "Pure": EffectFn\)/)
 
     // Linear world: `A -> B` becomes LinearPi; dropping an arg or using unrestricted Fn fails
@@ -225,6 +225,7 @@ bad_o : Option(Nat) := Some(false)`
       }
     `
     const good = `
+      open use raw "${LIB}/ext/worlds.disp"
       ${defs}
       o0 : Outer := Outer.new{ tag := "hi", inner := Inner.new{ val := 7 } }
       bump : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(succ(o.inner.val)))
@@ -239,7 +240,7 @@ bad_o : Option(Nat) := Some(false)`
       .toThrow(/failing entry: bad_ctor \(/)
     expect(load(`${defs}\nbad_upd : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(false))`))
       .toThrow(/failing entry: bad_upd \(/)
-    expect(load(`bad_fin : FinType_0 := Record { a : Nat, b : Bool }`))
+    expect(load(`open use raw "${LIB}/ext/worlds.disp"\nbad_fin : FinType_0 := Record { a : Nat, b : Bool }`))
       .toThrow(/failing entry: bad_fin \(/)
   }, 120000)
 
@@ -338,6 +339,8 @@ raw {
     const good = `
       open use "${LIB}/eq.disp"
 
+      open use raw "${LIB}/ext/extensions.disp"
+      open use raw "${LIB}/ext/worlds.disp"
       not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
       pair_path : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := t
       export Record.new("FnBox") { f : Bool -> Bool, tag : Nat }
@@ -371,6 +374,7 @@ raw {
       .toThrow(/failing entry: bad_promote \(/)
 
     expect(load(`
+      open use raw "${LIB}/ext/extensions.disp"
       mod2 : Nat -> Nat := fix({go, n} => if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { go(nat_pred(nat_pred(n))) })
       Mod2 := Quotient(Nat, mod2)
       bad_quot : {x : Mod2, y : Mod2, p : Path(Mod2, x, y)} -> Eq(x, y) :=> t
@@ -422,6 +426,7 @@ raw {
     const good = `
       open use "${LIB}/eq.disp"
       open use "${LIB}/either.disp"
+      open use raw "${LIB}/ext/resources.disp"
       Classical : {A, R : Type} -> Type :=>
         EffectFn{ tag := "Classical", in := Unit, out := A + Not(A), ret := R }
       dne : [A] -> {nn : Not(Not(A))} -> Classical(A, A) :=> {lem} =>

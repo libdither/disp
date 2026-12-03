@@ -6,6 +6,7 @@
 // derived from `Foldable` / `Monad` and guarded for `lib/list.opt.disp`.
 // lint-allow-file(no-tree-type)
 open use "kernel/prelude.disp"
+open use raw "guards.disp"
 open use "monad.disp"
 open use "option.disp"
 

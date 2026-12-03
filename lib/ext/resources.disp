@@ -1,16 +1,19 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
 // built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
-open use "prelude.disp"
+open use "../kernel/prelude.disp"
 open use "../machine.disp"
-open use "engine.disp"
-open use "formers.disp"
+open use "../kernel/engine.disp"
+open use "../kernel/formers.disp"
+open use "extensions.disp"
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../list.disp"
 	open use raw "../machine.disp"
-	open use raw "engine.disp"
-	open use raw "formers.disp"
+	open use raw "../kernel/engine.disp"
+	open use raw "../kernel/formers.disp"
+	open use raw "../kernel/surface.disp"
+	open use raw "extensions.disp"
 
 	let eff_bind := Chk.bind
 
@@ -156,76 +159,70 @@ raw {
 		let (domain, max_v) := unpack_v2(payload)
 		with_usage(u, Val.conc_val(max_v), domain, backing, E)
 	}
-	let usage_shape := {d_v} => { let (_mn, _mx, A_v, fam_v) := unpack_v4(d_v); pair("Dep", pair(A_v, fam_v)) }
-	let rec usage_dispatch := {req} => {
-		let mode := req.fst
-		let payload := req.snd
-		let chk_fn := {d} => usage_dispatch(pair("chk", d))
-		let asm_fn := {d} => usage_dispatch(pair("asm", d))
-		let fns := mk_former(chk_fn, asm_fn, "UsagePi", "Fn", usage_shape)
-		let (min_v, max_v, domain, codomain) := unpack_v4(payload)
-		let min_u := Val.conc_val(min_v)
-		let max_u := Val.conc_val(max_v)
-		if (mode == "chk") {
-			{E, fuel, next, f, k} =>
-				Chk.if_tagged(pair("UsagePi", payload), f, {
-					let dom_v := mk_type_val(Val.fork(domain, max_v), usage_dom_chk, usage_dom_asm)
-					let self_v := mk_type_val_f(0, payload, fns)
-					Chk.quant(dom_v, pair("Rec", self_v), f, {arg, backing} => {
-						r    <- Chk.eval(f, arg)
-						E2   <- Chk.get_ev
-						let used_before := Eval.get(E2, pair("Use", arg), 0)
-						B_v  <- Chk.eval(codomain, arg)
-						r_ok <- Chk.val(B_v, r)
-						E4   <- Chk.get_ev
-						let used_max := Eval.get(E4, pair("Use", arg), 0)
-						let used_min := Eval.get(E4, pair("UseMin", arg), 0)
-						let live := if (used_max == used_before) { count_live_usage(E4, arg, Eval.deep_resolve(E4, r)) } else { 0 }
-						let total_max := used_max.add(live)
-						let total_min := used_min.add(live)
-						_ <- Chk.guard(nat_le(total_max, max_u), {_} => if (backing == "None") { Why.unsure(Why.usage("Exceeded", t)) } else { Why.fault(Why.usage("Exceeded", total_max)) })
-						_ <- Chk.guard(nat_le(min_u, total_min), {_} => if (backing == "None") { Why.unsure(Why.usage("Unused", t)) } else { Why.fault(Why.usage("Unused", total_min)) })
-						Chk.pure(r_ok)
-					})
-				})(E, fuel, next, k)
-		}
-		else {
-			{g, backing, E} =>
-				if (backing != "None") {
-					if (not(nat_le(min_u, max_u))) { prune_ev(E) }
-					else { refute_ho(chk_fn, payload, pi_t_v(domain, codomain), g, backing.snd, E) }
-				}
+	let usage_fns := PiFormer{
+		tag := "UsagePi",
+		cap := "Fn",
+		shape := {d_v} => { let (_mn, _mx, A_v, fam_v) := unpack_v4(d_v); Shape.dep(A_v, fam_v, false, Val.leaf) },
+		unpack := {d_v} => {
+			let (_mn, max_v, A_v, fam_v) := unpack_v4(d_v)
+			pair(mk_type_val(Val.fork(A_v, max_v), usage_dom_chk, usage_dom_asm), pair(fam_v, A_v))
+		},
+		rec_mode := "Rec",
+		around_eval := {_d_v, arg, _backing, run_eval} => {
+			r  <- run_eval(t)
+			E2 <- Chk.get_ev
+			Chk.pure(pair(r, Eval.get(E2, pair("Use", arg), 0)))
+		},
+		after_res := {d_v, _f, arg, backing, r, r_ok, used_before} => {
+			let (min_v, max_v, _A, _fam) := unpack_v4(d_v)
+			let min_u := Val.conc_val(min_v)
+			let max_u := Val.conc_val(max_v)
+			E4 <- Chk.get_ev
+			let used_max := Eval.get(E4, pair("Use", arg), 0)
+			let used_min := Eval.get(E4, pair("UseMin", arg), 0)
+			let live := if (used_max == used_before) { count_live_usage(E4, arg, Eval.deep_resolve(E4, r)) } else { 0 }
+			let total_max := used_max.add(live)
+			let total_min := used_min.add(live)
+			_ <- Chk.guard(nat_le(total_max, max_u), {_} => if (backing == "None") { Why.unsure(Why.usage("Exceeded", t)) } else { Why.fault(Why.usage("Exceeded", total_max)) })
+			_ <- Chk.guard(nat_le(min_u, total_min), {_} => if (backing == "None") { Why.unsure(Why.usage("Unused", t)) } else { Why.fault(Why.usage("Unused", total_min)) })
+			Chk.pure(r_ok)
+		},
+		on_asm := {d_v, g, E0} => {
+			let (min_v, max_v, _A, _fam) := unpack_v4(d_v)
+			let min_u := Val.conc_val(min_v)
+			let max_u := Val.conc_val(max_v)
+			Eval.put(
+			with_tag(g, pair("UsagePi", d_v),
+			on_call(g, {self, fuel, next, x, stack, k, prev} => {
+				let um := Eval.get(self, pair("UseMax", x), "None")
+				if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
 				else {
-					let E0 := assume_of_v(pi_t_v(domain, codomain))(g, backing, E)
-					Eval.put(
-					with_tag(g, pair("UsagePi", payload),
-					on_call(g, {self, fuel, next, x, stack, k, prev} => {
-						let um := Eval.get(self, pair("UseMax", x), "None")
-						if (um == "None") { prev(self, fuel, next, g, x, stack, k) }
-						else {
-							let (u_max, f_msg) := um
-							let next_max := Eval.get(self, pair("Use", x), 0).add(max_u)
-							let next_min := Eval.get(self, pair("UseMin", x), 0).add(min_u)
-							if (not(nat_le(next_max, u_max))) { f_msg }
-							else {
-								let s1 := Eval.put(Eval.put(Eval.put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
-								prev(s1, fuel, next, g, x, stack, k)
-							}
-						}
-					}, E0)),
-					pair("UseFn", g), pair(min_u, max_u))
+					let (u_max, f_msg) := um
+					let next_max := Eval.get(self, pair("Use", x), 0).add(max_u)
+					let next_min := Eval.get(self, pair("UseMin", x), 0).add(min_u)
+					if (not(nat_le(next_max, u_max))) { f_msg }
+					else {
+						let s1 := Eval.put(Eval.put(Eval.put(self, pair("Use", x), next_max), pair("UseMin", x), next_min), pair("UseArgCharged", pair(g, x)), true)
+						prev(s1, fuel, next, g, x, stack, k)
+					}
 				}
+			}, E0)),
+			pair("UseFn", g), pair(min_u, max_u))
+		},
+		on_refute := {chk_fn, d_v, base_pi, g, c_v, E} => {
+			let (min_v, max_v, _A, _fam) := unpack_v4(d_v)
+			if (not(nat_le(Val.conc_val(min_v), Val.conc_val(max_v)))) { prune_ev(E) }
+			else { refute_ho(chk_fn, d_v, base_pi, g, c_v, E) }
 		}
 	}
-	let usage_fns := mk_former({d} => usage_dispatch(pair("chk", d)), {d} => usage_dispatch(pair("asm", d)), "UsagePi", "Fn", usage_shape)
-	UsagePi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=>
-		mk_type_f(pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
-	AffinePi : {A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(0, 1, A, fam)
-	AffineFn : {A : TypeVal, B : TypeVal} -> Type_0 :=> AffinePi(A, {_x} => B)
-	LinearPi : {A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(1, 1, A, fam)
-	LinearFn : {A : TypeVal, B : TypeVal} -> Type_0 :=> LinearPi(A, {_x} => B)
-	GradedPi : {max_u : Nat, A : TypeVal, fam : Any} -> Type_0 :=> UsagePi(0, max_u, A, fam)
-	GradedFn : {max_u : Nat, A : TypeVal, B : TypeVal} -> Type_0 :=> GradedPi(max_u, A, {_x} => B)
+	UsagePi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : TypeFamK} -> TypeVal :=>
+		Former.at(type_level(A).max(fam_level(fam)), pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
+	AffinePi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(0, 1, A, fam)
+	AffineFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> AffinePi(A, {_x} => B)
+	LinearPi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(1, 1, A, fam)
+	LinearFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> LinearPi(A, {_x} => B)
+	GradedPi : {max_u : Nat, A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(0, max_u, A, fam)
+	GradedFn : {max_u : Nat, A : TypeVal, B : TypeVal} -> TypeVal :=> GradedPi(max_u, A, {_x} => B)
 
 	// ================================================================ 2. Stateful Capability / Effect Protocols (`EffectPi`)
 
@@ -268,31 +265,31 @@ raw {
 					}))
 			}), E0)
 	}
-	let eff_chk := Chk.from({payload, f} => {
-		let (cap_data, post_v, codomain) := unpack_v3(payload)
-		let (tag_v, _a, _b, init_v, _step) := unpack_v5(cap_data)
-		let cap_dom_v := mk_type_val(cap_data, eff_cap_chk, eff_cap_asm)
-		Chk.quant(cap_dom_v, "NoRec", f, {h, _b2} => {
-			let st_key := pair("Eff", pair(tag_v, h))
-			r    <- Chk.eval(f, h)
-			R_v  <- Chk.eval(codomain, h)
-			r_ok <- Chk.val(R_v, r)
-			E4   <- Chk.get_ev
-			let fin := Eval.get(E4, st_key, init_v)
-			ok   <- Chk.run_ev(post_v, fin)
-			_    <- Chk.guard(ok == Val.true, {_} => Why.fault(Why.effect_post(diag_val(E4, fin))))
+	let eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "", "", t, t)
+	let eff_fns := PiFormer{
+		tag := "EffectFn",
+		cap := "Eff",
+		shape := {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); Shape.sub2(A_v, B_v) },
+		unpack := {d_v} => {
+			let (cap_data, _post, codomain) := unpack_v3(d_v)
+			let (_tag, in_v, out_v, _i, _s) := unpack_v5(cap_data)
+			let cap_dom_v := Former.val(type_level_v(in_v).max(type_level_v(out_v)), cap_data, eff_cap_fns)
+			pair(cap_dom_v, pair(codomain, cap_dom_v))
+		},
+		after_res := {d_v, _f, h, _backing, _r, r_ok, _st} => {
+			let (cap_data, post_v, _cod) := unpack_v3(d_v)
+			let (tag_v, _a, _b, init_v, _step) := unpack_v5(cap_data)
+			E4 <- Chk.get_ev
+			let fin := Eval.get(E4, pair("Eff", pair(tag_v, h)), init_v)
+			ok <- Chk.run_ev(post_v, fin)
+			_  <- Chk.guard(ok == Val.true, {_} => Why.fault(Why.effect_post(diag_val(E4, fin))))
 			Chk.pure(r_ok)
-		})
-	})
-	let eff_asm := {payload, g, backing, E} => {
-		let (cap_data, _post, codomain) := unpack_v3(payload)
-		let cap_dom_v := mk_type_val(cap_data, eff_cap_chk, eff_cap_asm)
-		assume_of_v(pi_t_v(cap_dom_v, codomain))(g, backing, E)
+		},
+		on_refute := "Base"
 	}
-	let eff_fns := mk_former(eff_chk, eff_asm, "EffectFn", "Eff", {d_v} => { let (_tag, A_v, B_v, _i, _s) := unpack_v5(Val.left(d_v)); pair("Sub2", pair(A_v, B_v)) })
-	EffectPi : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, fam : Any} -> Type_0 :=>
-		mk_type_f(pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
-	EffectFn : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, ret : TypeVal} -> Type_0 :=>
+	EffectPi : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, fam : TypeFamK} -> TypeVal :=>
+		Former.at(type_level(in).max(type_level(out)).max(fam_level(fam)), pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
+	EffectFn : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, ret : TypeVal} -> TypeVal :=>
 		EffectPi(tag, in, out, init, step_fn, post_fn, {_h} => ret)
 
 	// ================================================================ 3. Graded Lipschitz Sensitivity (`SensitiveNatOf`, Fuzz)
@@ -306,7 +303,7 @@ raw {
 		else { nothing }
 	}
 	let with_sens_ops := {add_v, u, E} => {
-		let E0 := Eval.put(Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1), "SensActive", true)
+		let E0 := Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1)
 		let E1 := Eval.on_val(Val.conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (f == Val.conc(nat_pred)) {
 				let g := sens_grade(self, x)
@@ -345,43 +342,42 @@ raw {
 	let sens_dom_asm := define_asm(
 		{payload, u, E} => with_sens_ops(Val.right(payload), u, E),
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", c_v), E))
-	let sens_chk := Chk.from({payload, f} => {
-		let (r_v, Nat_v, add_v) := unpack_v3(payload)
-		let r := Val.conc_val(r_v)
-		Chk.if_tagged(pair("Sens", pair(r, Nat_v)), f, {
-			let dom_v := mk_type_val(Val.fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm)
-			Chk.quant(dom_v, "NoRec", f, {x, backing} => {
-				rx <- Chk.eval(f, x)
-				if (backing == "None") {
-					E2 <- Chk.get_ev
-					let rv := Eval.deep_resolve(E2, rx)
-					let g := sens_grade(E2, rv)
-					_ <- Chk.guard(is_found(g), {_} => Why.unsure(Why.sensitivity("UntrackedRes", t)))
-					_ <- Chk.guard(nat_le(g.snd, r), {_} => Why.unsure(Why.sensitivity("ExceedsGrade", pair(g.snd, r))))
-					if (Val.is_conc(rv)) { Chk.val(Nat_v, rv) } else { Chk.pure(rv) }
-				}
-				else {
-					rx_ok <- Chk.val(Nat_v, rx)
-					Chk.quant(Nat_v, "NoRec", f, {y, _b2} => {
-						ry    <- Chk.eval(f, y)
-						ry_ok <- Chk.val(Nat_v, ry)
-						E6    <- Chk.get_ev
-						let cx := Val.conc_val(Eval.deep_resolve(E6, x))
-						let cy := Val.conc_val(Eval.deep_resolve(E6, y))
-						let crx := Val.conc_val(Eval.deep_resolve(E6, rx_ok))
-						let cry := Val.conc_val(Eval.deep_resolve(E6, ry_ok))
-						_ <- Chk.guard(crx.dist(cry).le(r.mul(cx.dist(cy))), {_} => Why.fault(Why.sensitivity("Violated", pair(cx, cy))))
-						Chk.pure(rx_ok)
-					})
-				}
-			})
-		})
-	})
-	let sens_asm := define_asm(
-		{payload, g, E} => {
-			let (r_v, Nat_v, _add) := unpack_v3(payload)
+	let sens_fns := PiFormer{
+		tag := "Sens",
+		unpack := {d_v} => {
+			let (_r_v, Nat_v, add_v) := unpack_v3(d_v)
+			pair(mk_type_val(Val.fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm), pair(Val.fork(Val.leaf, Nat_v), Nat_v))
+		},
+		tag_of := {d_v} => { let (r_v, Nat_v, _add) := unpack_v3(d_v); pair("Sens", pair(Val.conc_val(r_v), Nat_v)) },
+		body_chk := {d_v, f, x, backing, rx, _st} => {
+			let (r_v, Nat_v, _add) := unpack_v3(d_v)
 			let r := Val.conc_val(r_v)
-			let E0 := assume_of_v(fn_t_v(Nat_v, Nat_v))(g, "None", E)
+			if (backing == "None") {
+				E2 <- Chk.get_ev
+				let rv := Eval.deep_resolve(E2, rx)
+				let g := sens_grade(E2, rv)
+				_ <- Chk.guard(is_found(g), {_} => Why.unsure(Why.sensitivity("UntrackedRes", t)))
+				_ <- Chk.guard(nat_le(g.snd, r), {_} => Why.unsure(Why.sensitivity("ExceedsGrade", pair(g.snd, r))))
+				if (Val.is_conc(rv)) { Chk.val(Nat_v, rv) } else { Chk.pure(rv) }
+			}
+			else {
+				rx_ok <- Chk.val(Nat_v, rx)
+				Chk.quant(Nat_v, "NoRec", f, {y, _b2} => {
+					ry    <- Chk.eval(f, y)
+					ry_ok <- Chk.val(Nat_v, ry)
+					E6    <- Chk.get_ev
+					let cx := Val.conc_val(Eval.deep_resolve(E6, x))
+					let cy := Val.conc_val(Eval.deep_resolve(E6, y))
+					let crx := Val.conc_val(Eval.deep_resolve(E6, rx_ok))
+					let cry := Val.conc_val(Eval.deep_resolve(E6, ry_ok))
+					_ <- Chk.guard(crx.dist(cry).le(r.mul(cx.dist(cy))), {_} => Why.fault(Why.sensitivity("Violated", pair(cx, cy))))
+					Chk.pure(rx_ok)
+				})
+			}
+		},
+		on_asm := {d_v, g, E0} => {
+			let (r_v, Nat_v, _add) := unpack_v3(d_v)
+			let r := Val.conc_val(r_v)
 			with_tag_when(g, {_self, t0} =>
 				if (is_fork(t0) && t0.fst == "Sens" && is_fork(t0.snd)) {
 					let (t_r, t_nat) := t0.snd
@@ -402,18 +398,16 @@ raw {
 				}
 				else { prev(self, fuel, next, g, x, stack, k) }
 			}, E0))
-		},
-		{payload, g, c_v, E} => {
-			let (_r_v, Nat_v, _add) := unpack_v3(payload)
-			refute_ho(sens_chk, payload, fn_t_v(Nat_v, Nat_v), g, c_v, E)
-		})
-	let sens_fns := mk_leaf_former(sens_chk, sens_asm, "Sens", "UnresFn")
+		}
+	}
 	SensitiveNatOf : {r : Nat, Nat_T : TypeVal, add_fn : Any} -> Type_0 :=>
-		mk_type_f(pair(r, pair(Nat_T, add_fn)), sens_fns)
+		Former.of(pair(r, pair(Nat_T, add_fn)), sens_fns)
 
 	// ================================================================ 4. Self-Carrying Cost Types (`CostOf`)
 
 	/// Cost-carrying function pair `CostOf(Nat_T, A, B)`: `Sigma(A -> Nat_T, {bound} => Bounded(A, B, bound))`
 	CostOf : {Nat_T : Type_0, A : Type_0, B : Type_0} -> Type_0 :=>
 		Sigma(Fn(A, Nat_T), {bound} => Bounded(A, B, bound))
+	SensitiveNat := {r, add_fn} => SensitiveNatOf(r, Nat, add_fn)
+	Cost := {A, B} => CostOf(Nat, A, B)
 }

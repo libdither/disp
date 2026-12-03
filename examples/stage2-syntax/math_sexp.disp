@@ -2,6 +2,7 @@
 ; Lisp S-expression module parsed by `lib/syntax/sexp.disp` (written in Disp!),
 ; type-checked by `lib/kernel/prelude.disp` (written in Disp!), and guarded with `equiv_guard`.
 (open (use "../../lib/kernel/prelude.disp"))
+(open (use "../../lib/guards.disp"))
 
 (def add_sexp : (arrow Nat Nat Nat)
   (fix (lam (self a b)

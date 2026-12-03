@@ -125,7 +125,7 @@ f := { fast := ({n} => succ(n)) ; proof := { zero := refl; succ := ({k} => {_ih}
   }, 120000)
 })
 
-const P = `open use "../kernel/prelude.disp"\n`
+const P = `open use "../kernel/prelude.disp"\nopen use raw "../guards.disp"\nopen use raw "../ext/extensions.disp"\n`
 
 describe("promoted kernel guard layer", () => {
   let session!: ScopedSession

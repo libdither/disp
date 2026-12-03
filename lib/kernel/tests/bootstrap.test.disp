@@ -54,7 +54,7 @@ test (strip_as({ open EE; Eval.on_val }) == Eval.on_val) = true
 
 let EB := use "../engine/base_steps.disp"
 test (strip_as(EB.with_split) == with_split) = true
-test (strip_as(EB.base_s_step) == base_s_step) = true
+test (strip_as(EB.base_tok_step) == base_tok_step) = true
 
 let EL := use "../engine/layers.disp"
 test (strip_as(EL.with_rec) == with_rec) = true
