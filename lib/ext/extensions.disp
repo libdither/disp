@@ -1,23 +1,21 @@
 // Behavioral type extensions: quotients (`Quotient`, `QuotPi`), opaque eliminators (`Opaque`), and step-bounded functions (`BoundedPi`, `Bounded`).
+// Built exclusively on the Ring-2 safety boundary (`../kernel/plugin_api.disp`) — zero raw engine hooks.
 open use "../kernel/prelude.disp"
-open use "../kernel/engine.disp"
-open use "../kernel/formers/core.disp"
+open use "../kernel/plugin_api.disp"
 
 raw {
 	open use raw "../prelude.disp"
 	open use raw "../nat.disp"
 	open use raw "../list.disp"
-	open use raw "../machine.disp"
-	open use raw "../kernel/engine.disp"
-	open use raw "../kernel/formers/core.disp"
+	open use raw "../kernel/plugin_api.disp"
 
 	let eff_bind := Chk.bind
 
 	// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
 
-	/// Quotient assumption layer: blocks direct inspection/comparison on `q`, allowing only `norm(q)`
+	/// Quotient assumption layer: blocks direct inspection/comparison on `q`, allowing only verified `norm : A -> A` on `q`
 	with_quot_sym : {A : Val, norm : Val, q : Val, E : Eval} -> Eval :=>
-		ObsEval.expose_op(norm, q, t, A, "qnorm", ObsEval.seal("Quot", false, true, q, E))
+		ObsEval.expose_op(norm, q, A, A, "qnorm", ObsEval.seal("Quot", false, true, q, E))
 
 	/// Normal form of `x_v` in `Quotient(A, norm_v)`, matching `with_quot_sym`
 	let qnorm_val := {norm_v, x_v, E} => {
@@ -99,7 +97,7 @@ raw {
 	let opaque_asm := define_asm(
 		{payload, u, E} => {
 			let (domain, elim_v, res_v) := unpack_v3(payload)
-			ObsEval.expose_op(elim_v, u, fn_t_v(domain, res_v), res_v, "elim", with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
+			ObsEval.expose_op(elim_v, u, domain, res_v, "elim", with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
 	let opaque_fns := Former.mk(opaque_chk, opaque_asm, "Opaque", [],
