@@ -15,9 +15,9 @@ raw {
 
 	// ================================================================ 6. Behavioral Extensions (Quotients, Opaque Eliminators, Step Bounds)
 
-	/// Quotient assumption layer: blocks direct inspection/comparison on `q`, allowing only `norm(q)`
+	/// Quotient assumption layer: blocks direct inspection/comparison on `q`, allowing only verified `norm : A -> A` on `q`
 	with_quot_sym : {A : Val, norm : Val, q : Val, E : Eval} -> Eval :=>
-		ObsEval.expose_op(norm, q, t, A, "qnorm", ObsEval.seal("Quot", false, true, q, E))
+		ObsEval.expose_op(norm, q, fn_t_v(A, A), A, "qnorm", ObsEval.seal("Quot", false, true, q, E))
 
 	/// Normal form of `x_v` in `Quotient(A, norm_v)`, matching `with_quot_sym`
 	let qnorm_val := {norm_v, x_v, E} => {

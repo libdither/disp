@@ -23,6 +23,12 @@ test Kan.coe(I0, I1, ua_line(Bool, Bool, flip_equiv), true) = false
 test Kan.coe(I1, I0, ua_line(Bool, Bool, flip_equiv), false) = true
 test Kan.coe(I0, I1, ua_line(Int, Int, Int.succ_equiv), Int.pos(2)) = Int.pos(3)
 test Kan.coe(I1, I0, ua_line(Int, Int, Int.succ_equiv), Int.pos(0)) = Int.neg(0)
+// Cubical `Pi` & `List` coercion along `ua_line`
+test Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)(true) = false
+test Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)(false) = true
+test Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, false]) = [false, true]
+test accepts(Bool -> Bool, Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)) = true
+test accepts(List(Bool), Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, false])) = true
 
 // `ua_line` inhabits `Path(Type_0, A, B)` alongside `Equiv(A, B)`
 test accepts(Path(Type_0, Bool, Bool), ua_line(Bool, Bool, flip_equiv)) = true

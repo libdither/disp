@@ -83,7 +83,7 @@ raw {
 
 	// ---------------------------------------------------------------- proof sequencing
 	/// Strict sequencing for proof/equality witnesses (prevents K-dropping unused `let _e := ...`)
-	seq := {a, b} => if (is_leaf(a)) { b } else { b }
+	seq := {a, b} => pair(a, b).snd
 
 	// ---------------------------------------------------------------- module auto-verification hook
 	make_record := {names, vals} => pair(names, vals)
