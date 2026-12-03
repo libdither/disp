@@ -60,7 +60,7 @@ raw {
 			let (A_v, norm_v) := unpack_v2(type_data_v(T_u))
 			assume_of_v(mk_path(A_v, qnorm_val(norm_v, a_v, E0), qnorm_val(norm_v, b_v, E0)))(u, "None", E0)
 		})
-	let quot_fns := Former.mk(quot_chk, quot_asm, "Quot", "",
+	let quot_fns := Former.mk(quot_chk, quot_asm, "Quot", [],
 		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), quot_path_facets)
 	Quotient : {A : TypeVal, norm : Any} -> TypeVal :=> Former.at(type_level(A), pair(A, norm), quot_fns)
 	let quot_t_v := {A_v, norm_v} => Former.val(type_level_v(A_v), Val.fork(A_v, norm_v), quot_fns)
@@ -121,7 +121,7 @@ raw {
 			with_elim(elim_v, fn_t_v(domain, res_v), res_v, u, with_abstract(Val.fork(Val.conc("Opaque"), elim_v), u, E))
 		},
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", Eval.deep_resolve(E, c_v)), E))
-	let opaque_fns := Former.mk(opaque_chk, opaque_asm, "Opaque", "",
+	let opaque_fns := Former.mk(opaque_chk, opaque_asm, "Opaque", [],
 		{d_v} => Shape.pos1(Val.left(d_v), Val.right(d_v)), t)
 	Opaque : {A : TypeVal, elim_fn : Any, R : TypeVal} -> TypeVal :=>
 		Former.at(type_level(A), pair(A, pair(elim_fn, R)), opaque_fns)

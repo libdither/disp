@@ -29,9 +29,8 @@ raw {
 	open use raw "base_steps.disp"
 	open use raw "layers.disp"
 
-	/// Optional per-former facets (`higher`, `path`, `transport`, `kan`); `t` = default 0-truncated former
+	/// Optional per-former facets (`path`, `transport`, `kan`); `t` = default former
 	export Record.new("Facets") {
-		higher : Bool
 		path : Tree
 		transport : Tree
 		kan : Tree
@@ -50,8 +49,7 @@ raw {
 	}
 	/// Shorthand constructors for common `Facets` patterns
 	impl Facets {
-		of_path : {chk : Any, asm : Any} -> Any :=> Facets.new(false, PathFacet.new(chk, asm), t, t)
-		higher_only : Any := Facets.new(true, t, t, t)
+		of_path : {chk : Any, asm : Any} -> Any :=> Facets.new(PathFacet.new(chk, asm), t, t)
 	}
 
 	/// Uniform child-type shape descriptors shared by positivity (`strictly_pos`), truncation (`is_set_type_v`),
@@ -73,21 +71,21 @@ raw {
 	}
 
 	// ---------------------------------------------------------------- callable stratified type constructors (`Former`) & inspectors
-	let DEFAULT_META := pair("", pair("", pair(t, t)))
+	let DEFAULT_META := pair("", pair([], pair(t, t)))
 	/// Uniform former & `TypeVal` builder namespace:
 	/// - `Former.mk` / `Former.self`: build a former bundle once per former (`self` passes `fns` to `chk`/`asm` to avoid `let rec *_dispatch` re-allocation)
 	/// - `Former.at` / `Former.of` / `Former.atom` / `Former.val`: construct runtime or `Val`-space `TypeVal`s
 	impl Former {
-		mk : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat) := "", shape_fn : Any := t, facets : Any := t} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-			pair({_fns} => chk_fn, pair({_fns} => asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))
-		self : {chk_fn : Any, asm_fn : Any, tag : List(Nat), cap : List(Nat) := "", shape_fn : Any := t, facets : Any := t} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
-			pair(chk_fn, pair(asm_fn, pair(tag, pair(cap, pair(shape_fn, facets)))))
+		mk : {chk_fn : Any, asm_fn : Any, tag : List(Nat), caps : List(List(Nat)) := [], shape_fn : Any := t, facets : Any := t} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+			pair({_fns} => chk_fn, pair({_fns} => asm_fn, pair(tag, pair(caps, pair(shape_fn, facets)))))
+		self : {chk_fn : Any, asm_fn : Any, tag : List(Nat), caps : List(List(Nat)) := [], shape_fn : Any := t, facets : Any := t} -> Pair(Any, Pair(Any, Pair(List(Nat), Any))) :=>
+			pair(chk_fn, pair(asm_fn, pair(tag, pair(caps, pair(shape_fn, facets)))))
 		at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
 			t(drive_stem, t(t, pair(lvl, pair(data, fns))))
 		of : {data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> Type_0 :=>
 			Former.at(0, data, fns)
-		atom : {tag : List(Nat), cap : List(Nat) := "", chk : Any, asm : Any, facets : Any := t} -> Type_0 :=>
-			Former.at(0, t, Former.mk({_d} => chk, {_d} => asm, tag, cap, t, facets))
+		atom : {tag : List(Nat), caps : List(List(Nat)) := [], chk : Any, asm : Any, facets : Any := t} -> Type_0 :=>
+			Former.at(0, t, Former.mk({_d} => chk, {_d} => asm, tag, caps, t, facets))
 		val : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 			mk_type_val_f(lvl, data_v, fns)
 	}

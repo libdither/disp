@@ -65,11 +65,19 @@ test s1_elim_0({_} => Bool, true, {_i} => true, S1.base) = true
 // Overlapping 2D `Kan.hcom` faces: agreeing faces accepted, conflicting faces rejected
 test accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {k} => S1.loop(k))], S1.base)) = true
 
-// World classification
+// World classification (including `SetType` — 0-truncated types where UIP holds)
 test accepts(TotalType_0, Interval) = true
 test accepts(PureType_0, S1) = true
 test accepts(FinType_0, S1) = false
 test accepts(FinType_0, Interval) = false
+test accepts(SetType_0, Nat) = true
+test accepts(SetType_0, S1) = false
+test accepts(SetType_0, S1 -> Bool) = true
+test accepts(SetType_0, Nat -> S1) = false
+test accepts(SetType_0, Pair(S1, Bool)) = false
+test accepts(SetType_0, Path(S1, S1.base, S1.base)) = false
+test accepts(SetType_1, Type_0) = false
+test accepts({A : SetType_0, x : A, y : A, p : Path(A, x, y), q : Path(A, x, y)} -> Path(Path(A, x, y), p, q), {_A, _x, _y, _p, _q} => t) = true
 
 // ---------------------------------------------------------------- Negative: Soundness & Parametricity rejections
 // Cannot branch/triage on a cubical dimension `i : Interval` (`Inspect:Dim`)
