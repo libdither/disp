@@ -1,5 +1,6 @@
 // Guarded recursion combinators (`Later`, `Always`) and total productive coinductive streams (`GStream`).
 open use "kernel/prelude.disp"
+open use raw "ext/guarded.disp"
 
 impl Later {
 	/// Lift any value into `Later(A)` (modal necessitation / `next`)

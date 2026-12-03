@@ -16,52 +16,95 @@ raw {
 
 	/// Container list type `List(A)` (works on lists of functions like `List(NN)`)
 	/// Intro: check `nil` (`is_leaf`) or `cons(hd : A, tl : List(A))` | Elim: on triage, split into `nil` and `cons(hd : A, tl : List(A))`
-	let list_shape := {d_v} => pair("Sub1", d_v)
-	let rec list_dispatch := {req} => {
-		let mode := req.fst
-		let elem_v := req.snd
-		let fns := mk_former({d} => list_dispatch(pair("chk", d)), {d} => list_dispatch(pair("asm", d)), "List", "Inf", list_shape)
-		let L_v := mk_type_val_f(0, elem_v, fns)
-		if (mode == "chk") {
-			{E_in, fuel, next, xs, k} => {
-				let E := Eval.clear_rec(E_in)
-				if (Eval.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
-				else if (Val.is_call(xs)) {
-					let ans := stuck_call_chk(L_v, xs)(E, fuel, next, k)
-					if (is_yes(ans)) { ans } else { Why.unsure(Why.stuck("ListCall")) }
-				}
-				else {
-					({
-						isl <- Chk.eval(Val.conc(is_leaf), xs)
-						if (isl == Val.true) { Chk.pure(xs) }
-						else {
-							(hd, tl) <- Chk.split_fork(xs)
-							_        <- Chk.val(elem_v, hd)
-							_        <- Chk.val(L_v, tl)
-							Chk.pure(xs)
-						}
-					})(E, fuel, next, k)
-				}
-			}
+	let with_list_sym := {A, L_v, xs, E} =>
+		with_tag_when(xs, {self, t0} => t0 == pair("List", A) || is_fork(t0) && t0.fst == "List" && same_unboxed(self, t0.snd, A),
+		with_raw_when(xs, {self, seen} => probe_raw(self, seen, A),
+		with_split(xs, {self, fuel, next, cont} =>
+			if (is_zero(Eval.depth(self))) { Why.unsure(Why.out_of("Depth")) }
+			else {
+				let E_d := Eval.deeper(self)
+				and_then(cont(with_subst(xs, Val.leaf, E_d), fuel, next, Val.leaf), {f2} => {
+					let hd := mk_fresh(pair("hd", next))
+					let tl := mk_fresh(pair("tl", next))
+					let ht := Val.fork(hd, tl)
+					let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(assume_of_v(L_v)(tl, "None", assume_of_v(A)(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
+					cont(E_cons, f2, succ(next), ht)
+				})
+			}, E)))
+
+	let list_chk := {fns, elem_v, E_in, fuel, next, xs, k} => {
+		let L_v := Former.val(0, elem_v, fns)
+		let E := Eval.clear_rec(E_in)
+		if (Eval.has_tag(E, pair("List", elem_v), xs)) { k(E, fuel, next, xs) }
+		else if (Val.is_call(xs)) {
+			let ans := stuck_call_chk(L_v, xs)(E, fuel, next, k)
+			if (is_yes(ans)) { ans } else { Why.unsure(Why.stuck("ListCall")) }
 		}
 		else {
-			{xs, backing, E} =>
-				if (backing == "None") { with_list_sym(elem_v, L_v, xs, E) }
+			({
+				isl <- Chk.eval(Val.conc(is_leaf), xs)
+				if (isl == Val.true) { Chk.pure(xs) }
 				else {
-					let c_v := Eval.deep_resolve(E, backing.snd)
-					if (Val.is_leaf(c_v)) { with_subst(xs, Val.leaf, E) }
-					else if (Val.is_fork(c_v)) {
-						let h1 := mk_fresh(pair("lh", xs))
-						let h2 := mk_fresh(pair("lt", xs))
-						let E1 := assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E))
-						if (is_pruned(E1)) { E1 } else { assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), E1) }
-					}
-					else { prune_ev(E) }
+					(hd, tl) <- Chk.split_fork(xs)
+					_        <- Chk.val(elem_v, hd)
+					_        <- Chk.val(L_v, tl)
+					Chk.pure(xs)
 				}
+			})(E, fuel, next, k)
 		}
 	}
-	let list_fns := mk_former({d} => list_dispatch(pair("chk", d)), {d} => list_dispatch(pair("asm", d)), "List", "Inf", list_shape)
-	List : {A : TypeVal} -> TypeVal :=> mk_type_f_at(type_level(A), A, list_fns)
+	let list_asm := {fns, elem_v, xs, backing, E} => {
+		let L_v := Former.val(0, elem_v, fns)
+		if (backing == "None") { with_list_sym(elem_v, L_v, xs, E) }
+		else {
+			let c_v := Eval.deep_resolve(E, backing.snd)
+			if (Val.is_leaf(c_v)) { with_subst(xs, Val.leaf, E) }
+			else if (Val.is_fork(c_v)) {
+				let h1 := mk_fresh(pair("lh", xs))
+				let h2 := mk_fresh(pair("lt", xs))
+				let E1 := assume_of_v(elem_v)(h1, pair("Some", Val.left(c_v)), with_subst(xs, Val.fork(h1, h2), E))
+				if (is_pruned(E1)) { E1 } else { assume_of_v(L_v)(h2, pair("Some", Val.right(c_v)), E1) }
+			}
+			else { prune_ev(E) }
+		}
+	}
+
+	let list_path_chk := {mk_path, T_u, a_v, b_v, v} => {
+		E <- Chk.get_ev
+		let ra := Eval.deep_resolve(E, a_v)
+		let rb := Eval.deep_resolve(E, b_v)
+		if (Val.is_leaf(ra) && Val.is_leaf(rb)) { Chk.val(Val.conc(Unit), v) }
+		else if (not(Val.is_fork(ra) && Val.is_fork(rb))) { Chk.fail(Why.fault(Why.mismatch("Path", diag_val(E, a_v), diag_val(E, b_v)))) }
+		else {
+			check_pair_witness(v, {w1, w2} => {
+				_ <- Chk.val(mk_path(type_data_v(T_u), Val.left(ra), Val.left(rb)), w1)
+				Chk.val(mk_path(T_u, Val.right(ra), Val.right(rb)), w2)
+			})
+		}
+	}
+	let list_path_asm := {mk_path, T_u, a_v, b_v, u, E0} =>
+		if (probe_raw(E0, [], T_u)) {
+			if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E0) }
+			else { with_eq(a_v, b_v, with_subst(u, Val.leaf, E0)) }
+		}
+		else {
+			let d_v := type_data_v(T_u)
+			let A_u := unbox_ty_v(E0, d_v)
+			let flat := is_former_v(A_u, "Abs") && is_zero(type_level_v(A_u))
+			let E1 := if (flat) { with_subst(u, Val.leaf, E0) } else { E0 }
+			let ra := Eval.deep_resolve(E0, a_v)
+			let rb := Eval.deep_resolve(E0, b_v)
+			if (Val.is_leaf(ra) && Val.is_fork(rb) || Val.is_fork(ra) && Val.is_leaf(rb)) { prune_ev(E0) }
+			else if (Val.is_fork(ra) && Val.is_fork(rb)) {
+				let E2 := assume_of_v(mk_path(d_v, Val.left(ra), Val.left(rb)))(mk_fresh(pair("pw1", u)), "None", E1)
+				assume_of_v(mk_path(T_u, Val.right(ra), Val.right(rb)))(mk_fresh(pair("pw2", u)), "None", E2)
+			}
+			else { E1 }
+		}
+
+	let list_fns := Former.self(list_chk, list_asm, "List", "Inf",
+		{d_v} => Shape.pos1(d_v, Val.leaf), Facets.of_path(list_path_chk, list_path_asm))
+	List : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, list_fns)
 
 	/// Are all the types in the list `tys_v` plain data?
 	let rec fields_raw := {E, seen, tys_v} =>
@@ -205,16 +248,56 @@ raw {
 			}
 			else { prune_ev(E) }
 		})
-	let record_fns := mk_former(record_chk, record_asm, "Record", "", {d_v} => pair("SubList", d_v))
+	let rec check_rec_slots := {mk_path, fs_v, av, bv, v} =>
+		if (Val.is_leaf(fs_v)) { Chk.val(Val.conc(Unit), v) }
+		else {
+			let (T1, rest) := unpack_v2(fs_v)
+			if (Val.is_leaf(rest)) { Chk.val(mk_path(T1, av, bv), v) }
+			else {
+				(a1, a2) <- Chk.split_fork(av)
+				(b1, b2) <- Chk.split_fork(bv)
+				check_pair_witness(v, {w1, w2} => {
+					_ <- Chk.val(mk_path(T1, a1, b1), w1)
+					check_rec_slots(mk_path, rest, a2, b2, w2)
+				})
+			}
+		}
+	let rec asm_rec_slots := {mk_path, fs_v, av, bv, u, E} =>
+		if (Val.is_leaf(fs_v)) { E }
+		else {
+			let (T1, rest) := unpack_v2(fs_v)
+			let w := mk_fresh(pair("pw", pair(u, fs_v)))
+			if (Val.is_leaf(rest)) { assume_of_v(mk_path(T1, av, bv))(w, "None", E) }
+			else {
+				let ra := Eval.deep_resolve(E, av)
+				let rb := Eval.deep_resolve(E, bv)
+				if (Val.is_fork(ra) && Val.is_fork(rb)) {
+					asm_rec_slots(mk_path, rest, Val.right(ra), Val.right(rb), u, assume_of_v(mk_path(T1, Val.left(ra), Val.left(rb)))(w, "None", E))
+				}
+				else { E }
+			}
+		}
+	let record_path_asm := {mk_path, T_u, a_v, b_v, u, E0} => {
+		let d_v := type_data_v(T_u)
+		let ra := Eval.deep_resolve(E0, a_v)
+		let rb := Eval.deep_resolve(E0, b_v)
+		if (Val.is_fork(ra) && Val.is_fork(rb) || Val.is_leaf(d_v) || Val.is_leaf(Val.right(d_v))) {
+			asm_rec_slots(mk_path, d_v, a_v, b_v, u, E0)
+		}
+		else if (not(probe_raw(E0, [], T_u))) { E0 }
+		else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E0) }
+		else { with_eq(a_v, b_v, E0) }
+	}
+	let record_fns := Former.mk(record_chk, record_asm, "Record", "",
+		{d_v} => Shape.pos(d_v, Val.leaf),
+		Facets.of_path({mk_path, T_u, a_v, b_v, v} => check_rec_slots(mk_path, type_data_v(T_u), a_v, b_v, v), record_path_asm))
 	let rec max_type_level : List(TypeVal) -> Nat := {tys} =>
 		if (tys.is_nil) { 0 } else { type_level(tys.head).max(max_type_level(tys.tail)) }
 	RecordT : {fields : List(TypeVal)} -> TypeVal :=>
-		mk_type_f_at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_fns)
+		Former.at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_fns)
 
 	/// Strict positivity of the ADT `self_v` in a field type (`req = pair("one", T_v)`) or a list of them
-	/// (`pair("all", tys_v)`): it may be the field itself or sit under `List`, a `Sigma`/`Record` component, a
-	/// refinement's base or a function result; never left of an arrow, in a predicate or dependent family, or under
-	/// any other former
+	/// (`pair("all", tys_v)`): dispatches generically on each former's `Shape` descriptor (`Pos`/`Dep`)
 	let rec strictly_pos := {self_v, req} =>
 		if (req.fst == "all") {
 			let tys_v := req.snd
@@ -227,22 +310,27 @@ raw {
 			let absent := {x_v} => not(Val.has(self_v, x_v, true))
 			if (T_v == self_v) { true }
 			else {
-				let tag := type_former_v(T_v)
-				if (tag == "") { absent(T_v) }
+				let meta := type_meta_v(T_v)
+				if (not(is_fork(meta))) { absent(T_v) }
 				else {
-					let d_v := type_data_v(T_v)
-					let pos := {x_v} => strictly_pos(self_v, pair("one", x_v))
-					let fam_pos := {fam_v} => if (Val.k_shaped(fam_v)) { pos(Val.right(fam_v)) } else { absent(fam_v) }
-					if (tag == "List") { pos(d_v) }
-					else if (tag == "Sigma") { if (pos(Val.left(d_v))) { fam_pos(Val.right(d_v)) } else { false } }
-					else if (tag == "Record") { strictly_pos(self_v, pair("all", d_v)) }
-					else if (tag == "Refine" || tag == "The") { if (pos(Val.left(d_v))) { absent(Val.right(d_v)) } else { false } }
-					else if (tag == "Pi") {
-						let (_rt, A_v, fam_v) := unpack_v3(d_v)
-						if (absent(A_v)) { fam_pos(fam_v) } else { false }
+					let (_tag, _cap, shape_fn, _fc) := meta
+					if (is_leaf(shape_fn)) { absent(T_v) }
+					else {
+						let sh := shape_fn(type_data_v(T_v))
+						let pos := {x_v} => strictly_pos(self_v, pair("one", x_v))
+						let fam_pos := {fam_v} => if (Val.k_shaped(fam_v)) { pos(Val.right(fam_v)) } else { absent(fam_v) }
+						if (sh.fst == "Pos") {
+							let (tys_v, neg_v) := sh.snd
+							if (absent(neg_v)) { strictly_pos(self_v, pair("all", tys_v)) } else { false }
+						}
+						else if (sh.fst == "Dep") {
+							let (A_v, fam_v, dom_pos, neg_v) := sh.snd
+							if (not(absent(neg_v))) { false }
+							else if (if (dom_pos) { pos(A_v) } else { absent(A_v) }) { fam_pos(fam_v) }
+							else { false }
+						}
+						else { absent(T_v) }
 					}
-					else if (tag == "FnLazy") { if (absent(Val.left(d_v))) { pos(Val.right(d_v)) } else { false } }
-					else { absent(T_v) }
 				}
 			}
 		}
@@ -268,91 +356,83 @@ raw {
 			if (tys_small(E, Val.right(c_v))) { adt_small(E, rest_v) } else { false }
 		}
 
-	let adt_shape := {d_v} => pair("ADT", d_v)
-	let rec adt_dispatch := {req} => {
-		let mode := req.fst
-		let ctors_fn_v := req.snd
-		let fns := mk_former({d} => adt_dispatch(pair("chk", d)), {d} => adt_dispatch(pair("asm", d)), "ADT", "ADT", adt_shape)
-		let self_v := mk_type_val_f(0, ctors_fn_v, fns)
-		let self_ty := if (Val.is_conc(ctors_fn_v)) { Val.conc(mk_type_f(Val.conc_val(ctors_fn_v), fns)) } else { self_v }
-		let get_ctors := {E, fuel, next, cont} =>
-			if (Val.is_conc(ctors_fn_v)) {
-				let self_raw := mk_type_f(Val.conc_val(ctors_fn_v), fns)
-				cont(E, fuel, next, Val.conc(Val.conc_val(ctors_fn_v)(self_raw)))
-			}
-			else { Eval.pure(E, fuel, next, ctors_fn_v, self_v, cont) }
-		let well_formed := {cs_v} => {
-			E1 <- Chk.get_ev
-			let rcs := if (Val.is_conc(cs_v)) { cs_v } else { Eval.deep_resolve(E1, cs_v) }
-			_  <- Chk.guard(adt_positive(self_ty, rcs), {_} => Why.fault(Why.bad_form("AdtPos")))
-			Chk.guard(adt_small(E1, rcs), {_} => Why.fault(Why.bad_form("AdtLvl")))
+	let adt_get_ctors := {fns, ctors_fn_v, E, fuel, next, cont} =>
+		if (Val.is_conc(ctors_fn_v)) {
+			let self_raw := Former.of(Val.conc_val(ctors_fn_v), fns)
+			cont(E, fuel, next, Val.conc(Val.conc_val(ctors_fn_v)(self_raw)))
 		}
-		if (mode == "wf") { Chk.bind(get_ctors, well_formed) }
-		else if (mode == "chk") {
-			{E_in, fuel, next, v, k} => {
-				let E := Eval.clear_rec(E_in)
-				Chk.if_tagged(pair("ADT", ctors_fn_v), v, {
-					(tag, payload) <- Chk.split_fork(v)
-					cs_v           <- get_ctors
-					_              <- well_formed(cs_v)
-					_              <- adt_match_ctor(cs_v, tag, payload)
-					Chk.pure(v)
-				})(E, fuel, next, k)
-			}
+		else { Eval.pure(E, fuel, next, ctors_fn_v, Former.val(0, ctors_fn_v, fns), cont) }
+
+	let adt_well_formed := {fns, ctors_fn_v, cs_v} => {
+		let self_ty := if (Val.is_conc(ctors_fn_v)) { Val.conc(Former.of(Val.conc_val(ctors_fn_v), fns)) } else { Former.val(0, ctors_fn_v, fns) }
+		E1 <- Chk.get_ev
+		let rcs := if (Val.is_conc(cs_v)) { cs_v } else { Eval.deep_resolve(E1, cs_v) }
+		_  <- Chk.guard(adt_positive(self_ty, rcs), {_} => Why.fault(Why.bad_form("AdtPos")))
+		Chk.guard(adt_small(E1, rcs), {_} => Why.fault(Why.bad_form("AdtLvl")))
+	}
+
+	let adt_chk := {fns, ctors_fn_v, E_in, fuel, next, v, k} => {
+		let E := Eval.clear_rec(E_in)
+		Chk.if_tagged(pair("ADT", ctors_fn_v), v, {
+			(tag, payload) <- Chk.split_fork(v)
+			cs_v           <- adt_get_ctors(fns, ctors_fn_v)
+			_              <- adt_well_formed(fns, ctors_fn_v, cs_v)
+			_              <- adt_match_ctor(cs_v, tag, payload)
+			Chk.pure(v)
+		})(E, fuel, next, k)
+	}
+
+	let adt_asm := {fns, ctors_fn_v, u, backing, E} =>
+		if (backing == "None") {
+			let split_adt := {self, fuel, next, cont} =>
+				adt_get_ctors(fns, ctors_fn_v, self, fuel, next, {E0, fl0, nx0, cs_v} => {
+					let rec_d := adt_has_fields(cs_v)
+					if (rec_d && is_zero(Eval.depth(E0))) { Why.unsure(Why.out_of("Depth")) }
+					else {
+						let E_d := if (rec_d) { Eval.deeper(E0) } else { E0 }
+						adt_each_v(cs_v, fl0, {c, fl} => {
+							let (c_tag, c_fields) := unpack_v2(c)
+							let (pay_sh, nx1, E_fields) := adt_build_shape(c_fields, nx0, E_d)
+							let shape := Val.fork(c_tag, pay_sh)
+							cont(with_subst(u, shape, E_fields), fl, nx1, shape)
+						})
+					}
+				})
+			let adt_raw := {self, seen} =>
+				if (seen.any({s} => s == ctors_fn_v)) { true }
+				else {
+					let seen1 := cons(ctors_fn_v, seen)
+					is_yes(adt_get_ctors(fns, ctors_fn_v, self, CHECK_FUEL, pair("rawn", seen1), {E0, fl0, _nx0, cs_v} =>
+						adt_each_v(cs_v, fl0, {c, fl} => if (fields_raw(E0, seen1, Val.right(c))) { done(fl) } else { t })))
+				}
+			with_tag(u, pair("ADT", ctors_fn_v), with_raw_when(u, adt_raw, with_split(u, split_adt, E)))
 		}
 		else {
-			{u, backing, E} =>
-				if (backing == "None") {
-					let split_adt := {self, fuel, next, cont} =>
-						get_ctors(self, fuel, next, {E0, fl0, nx0, cs_v} => {
-							let rec_d := adt_has_fields(cs_v)
-							if (rec_d && is_zero(Eval.depth(E0))) { Why.unsure(Why.out_of("Depth")) }
-							else {
-								let E_d := if (rec_d) { Eval.deeper(E0) } else { E0 }
-								adt_each_v(cs_v, fl0, {c, fl} => {
-									let (c_tag, c_fields) := unpack_v2(c)
-									let (pay_sh, nx1, E_fields) := adt_build_shape(c_fields, nx0, E_d)
-									let shape := Val.fork(c_tag, pay_sh)
-									cont(with_subst(u, shape, E_fields), fl, nx1, shape)
-								})
-							}
-						})
-					let adt_raw := {self, seen} =>
-						if (seen.any({s} => s == ctors_fn_v)) { true }
-						else {
-							let seen1 := cons(ctors_fn_v, seen)
-							is_yes(get_ctors(self, CHECK_FUEL, pair("rawn", seen1), {E0, fl0, _nx0, cs_v} =>
-								adt_each_v(cs_v, fl0, {c, fl} => if (fields_raw(E0, seen1, Val.right(c))) { done(fl) } else { t })))
-						}
-					with_tag(u, pair("ADT", ctors_fn_v), with_raw_when(u, adt_raw, with_split(u, split_adt, E)))
-				}
-				else {
-					let c_v := Eval.deep_resolve(E, backing.snd)
-					let rcf := Eval.deep_resolve(E, ctors_fn_v)
-					if (Val.is_fork(c_v) && Val.is_conc(rcf)) {
-						let self_raw := mk_type_f(Val.conc_val(rcf), fns)
-						let cs_res := try_call(Val.conc_val(rcf), self_raw, REFUTE_PRED_FUEL)
-						if (is_found(cs_res)) {
-							let cs_v := Val.conc(cs_res.snd)
-							let hit := adt_find_ctor(cs_v, Val.left(c_v))
-							if (is_found(hit)) {
-								let rf := adt_refute_fields(u, hit.snd, Val.right(c_v), E)
-								if (is_found(rf)) {
-									let (rf_v, rf_E) := rf.snd
-									with_subst(u, Val.fork(Val.left(c_v), rf_v), rf_E)
-								}
-								else { prune_ev(E) }
-							}
-							else { prune_ev(E) }
+			let c_v := Eval.deep_resolve(E, backing.snd)
+			let rcf := Eval.deep_resolve(E, ctors_fn_v)
+			if (Val.is_fork(c_v) && Val.is_conc(rcf)) {
+				let self_raw := Former.of(Val.conc_val(rcf), fns)
+				let cs_res := try_call(Val.conc_val(rcf), self_raw, REFUTE_PRED_FUEL)
+				if (is_found(cs_res)) {
+					let cs_v := Val.conc(cs_res.snd)
+					let hit := adt_find_ctor(cs_v, Val.left(c_v))
+					if (is_found(hit)) {
+						let rf := adt_refute_fields(u, hit.snd, Val.right(c_v), E)
+						if (is_found(rf)) {
+							let (rf_v, rf_E) := rf.snd
+							with_subst(u, Val.fork(Val.left(c_v), rf_v), rf_E)
 						}
 						else { prune_ev(E) }
 					}
 					else { prune_ev(E) }
 				}
+				else { prune_ev(E) }
+			}
+			else { prune_ev(E) }
 		}
-	}
-	let adt_fns := mk_former({d} => adt_dispatch(pair("chk", d)), {d} => adt_dispatch(pair("asm", d)), "ADT", "ADT", adt_shape)
+
+	let adt_fns := Former.self(adt_chk, adt_asm, "ADT", "ADT", Shape.adt, t)
 	/// Formation check of `ADT(ctors_fn)`: strictly positive, with level-0 fields
-	adt_formation_chk := {ctors_fn_v} => adt_dispatch(pair("wf", ctors_fn_v))
-	ADT : {ctors_fn : Any} -> TypeVal :=> mk_type_f(ctors_fn, adt_fns)
+	adt_formation_chk := {ctors_fn_v} => Chk.bind(adt_get_ctors(adt_fns, ctors_fn_v), adt_well_formed(adt_fns, ctors_fn_v))
+	ADT : {ctors_fn : Any} -> TypeVal :=> Former.of(ctors_fn, adt_fns)
 }

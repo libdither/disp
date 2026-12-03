@@ -13,8 +13,6 @@ raw {
 	open use raw "../machine.disp"
 	open use raw "engine.disp"
 	open use raw "formers.disp"
-	open use raw "resources.disp"
-	open use raw "stream_refute.disp"
 
 	// ================================================================ ENTRYPOINTS
 	// Meta-circular entrypoints invoke `check_of(T)` / `Eval.run` on arbitrary `T : Any`, so they stay `::`.

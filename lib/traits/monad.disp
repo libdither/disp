@@ -4,6 +4,7 @@
 // derived combinators automatically run on the optimized `map_impl`.
 // lint-allow-file(no-tree-type)
 open use "../kernel/prelude.disp"
+open use raw "../guards.disp"
 
 open given {
 	M : Type -> Type
