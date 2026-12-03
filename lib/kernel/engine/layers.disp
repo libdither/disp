@@ -33,7 +33,7 @@ raw {
 	/// Is every member of type `T_v` plain data? (assumes a throwaway handle at `T_v` and asks it)
 	probe_raw :: {E : Eval, seen : List(Tree), T_v : Tree} -> Bool :=> {
 		let h := mk_fresh(pair("rawp", T_v))
-		raw_safe_go(as_type_v(T_v).snd(h, "None", E), seen, h)
+		raw_safe_go(assume_of_v(T_v)(h, "None", E), seen, h)
 	}
 	/// Plain-data test for a `Sigma(A, fam)` handle: a dependent `fam` is run on a throwaway `a : A`, every branch must be plain
 	sigma_raw :: {E : Eval, seen : List(Tree), A : Tree, fam : Tree} -> Bool :=>
@@ -43,7 +43,7 @@ raw {
 		else {
 			let seen1 := cons(fam, seen)
 			let a := mk_fresh(pair("rawa", seen1))
-			let E1 := as_type_v(A).snd(a, "None", E)
+			let E1 := assume_of_v(A)(a, "None", E)
 			is_yes(Eval.pure(E1, CHECK_FUEL, pair("rawn", seen1), fam, a, {E2, fl2, _nx2, B} =>
 				if (probe_raw(E2, seen1, B)) { done(fl2) } else { t }))
 		}
@@ -52,9 +52,9 @@ raw {
 	with_elim : {elim_fn : Tree, elim_ty : Tree, R : Tree, u : Tree, E : Eval} -> Eval :=>
 		on_app(elim_fn, u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == u && f == elim_fn) {
-				and_then(as_type_v(elim_ty).fst(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
+				and_then(check_of_v(elim_ty)(Eval.unchecked(self), fuel, next, elim_fn, {_E0, fl0, _nx0, _ok} => done(fl0)), {fl1} => {
 					let r := mk_fresh(pair("elim", pair(elim_fn, u)))
-					let E1 := as_type_v(R).snd(r, "None", self)
+					let E1 := assume_of_v(R)(r, "None", self)
 					Eval.exec(E1, fl1, next, Eval.ret(r, stack), k)
 				})
 			}
@@ -72,11 +72,11 @@ raw {
 				let a := mk_fresh(pair("fst", next))
 				let b := mk_fresh(pair("snd", next))
 				let ab := Val.fork(a, b)
-				let E1 := Eval.add_arg_ty(as_type_v(A).snd(a, "None", with_subst(p, ab, self)), a, A)
+				let E1 := Eval.add_arg_ty(assume_of_v(A)(a, "None", with_subst(p, ab, self)), a, A)
 				if (is_pruned(E1)) { pruned_res(self, fuel) }
 				else {
 					Eval.exec(Eval.set_sure(E1, true), fuel, succ(next), Machine.start(fam, a), {E2, fl2, nx2, B} => {
-						let E3 := Eval.add_arg_ty(as_type_v(B).snd(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
+						let E3 := Eval.add_arg_ty(assume_of_v(B)(b, "None", Eval.set_sure(E2, Eval.sure(E1))), b, B)
 						Eval.exec(E3, fl2, nx2, Machine.run(f, ab, stack), k)
 					})
 				}
@@ -94,7 +94,7 @@ raw {
 					let hd := mk_fresh(pair("hd", next))
 					let tl := mk_fresh(pair("tl", next))
 					let ht := Val.fork(hd, tl)
-					let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(as_type_v(L_v).snd(tl, "None", as_type_v(A).snd(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
+					let E_cons := Eval.add_arg_ty(Eval.add_arg_ty(assume_of_v(L_v)(tl, "None", assume_of_v(A)(hd, "None", with_subst(xs, ht, E_d))), hd, A), tl, L_v)
 					cont(E_cons, f2, succ(next), ht)
 				})
 			}, E)))
@@ -124,7 +124,7 @@ raw {
 		on_app(norm, q, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (x == q && f == norm) {
 				let r := mk_fresh(pair("qnorm", pair(norm, q)))
-				let E1 := as_type_v(A).snd(r, "None", self)
+				let E1 := assume_of_v(A)(r, "None", self)
 				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
 			}
 			else { prev(self, fuel, next, f, x, stack, k) },
@@ -168,7 +168,7 @@ raw {
 				else if (f == subj && not(Eval.sure(self))) {
 					let rx := Eval.deep_resolve(self, x)
 					let u_r := Val.unk(pair("rec", pair(subj, rx)))
-					let E1 := as_type_v(T_v).snd(u_r, "None", self)
+					let E1 := assume_of_v(T_v)(u_r, "None", self)
 					let call_on := {st, k1} => Eval.run(E1, fuel, next, Machine.run(u_r, x, st), k1)
 					if (mode == "Partial") { call_on(stack, k) }
 					else {
