@@ -33,6 +33,7 @@
     setActiveSynGrammar,
     synAnalyzerField
   } from '$lib/editor/syn-analyzer'
+  import { playgroundChrome } from '$lib/playground/chrome.svelte'
 
   const SCRATCH_PATH = '/lib/tests/playground.disp'
   const LS_DOC = 'disp-playground-doc'
@@ -45,6 +46,7 @@
   const LS_DONE = 'disp-playground-completed'
   const LS_VERIFY = 'disp-playground-verify'
   const LS_GUIDE_MIGRATED = 'disp-playground-guide-v1'
+  const LS_FULLSCREEN = 'disp-playground-fullscreen'
 
   // svelte-ignore non_reactive_update
   let editorApi: EditorApi | undefined
@@ -971,6 +973,7 @@
       { id: 'share', title: 'Copy a share link', detail: 'the code travels in the URL', run: () => void share() },
       { id: 'side', title: sideOpen ? 'Hide the sidebar' : 'Show the sidebar', hint: `${mod}B`, run: () => toggleSide() },
       { id: 'insp', title: inspOpen ? 'Hide the tree view' : 'Show the tree view', hint: `${mod}J`, run: () => toggleInsp() },
+      { id: 'fullscreen', title: playgroundChrome.fullscreen ? 'Exit fullscreen (show site header)' : 'Fullscreen (hide site header)', hint: `${mod}Shift+F`, run: () => toggleFullscreen() },
       { id: 'pin', title: pinned ? 'Tree view: follow the cursor' : 'Tree view: stay on this one', run: togglePin },
       { id: 'rename', title: 'Rename the name under the cursor', hint: 'F2', run: startRename },
       { id: 'def', title: 'Go to definition', hint: 'F12', run: () => {
@@ -1040,6 +1043,15 @@
     inspOpen = !inspOpen
     persistLayout()
   }
+  function setFullscreen(v: boolean) {
+    playgroundChrome.set(v)
+    try {
+      localStorage.setItem(LS_FULLSCREEN, v ? '1' : '0')
+    } catch {}
+  }
+  function toggleFullscreen() {
+    setFullscreen(!playgroundChrome.fullscreen)
+  }
 
   function onWindowKey(e: KeyboardEvent) {
     const m = e.ctrlKey || e.metaKey
@@ -1054,6 +1066,9 @@
       } else if (k === 'o' && e.shiftKey) {
         e.preventDefault()
         openPalette('@')
+      } else if (k === 'f' && e.shiftKey) {
+        e.preventDefault()
+        toggleFullscreen()
       } else if (k === 'b') {
         e.preventDefault()
         toggleSide()
@@ -1102,6 +1117,8 @@
         if (savedLesson && lessonById(savedLesson)) activeLessonId = savedLesson
         const savedVerify = localStorage.getItem(LS_VERIFY)
         if (savedVerify != null) checkTypes = savedVerify === '1'
+        const savedFs = localStorage.getItem(LS_FULLSCREEN)
+        if (savedFs === '1') playgroundChrome.set(true)
         const l = JSON.parse(localStorage.getItem(LS_LAYOUT) ?? '{}')
         sideOpen = l.sideOpen ?? true
         sideW = l.sideW ?? 312
@@ -1193,6 +1210,7 @@
       clearTimeout(editTimer)
       clearTimeout(indexTimer)
       clearTimeout(cursorTimer)
+      playgroundChrome.set(false)
     }
   })
 
@@ -1243,12 +1261,95 @@
         </div>
       {/each}
     </div>
+    <div class="status">
+      <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={!!outcome?.error || failCount > 0}><i></i></span>
+      {#if busy && progress && progress.count > 0}
+        <span class="prog" title={progress.label}>{progress.count} items · {progress.current}</span>
+        <button class="stlink" onclick={stop}>Stop</button>
+      {:else if busy}
+        <span class="dim">{progress?.label ?? 'running'}…</span>
+      {:else if disp.status === 'dead'}
+        <span class="bad">Engine crashed.</span>
+        <button class="stlink" onclick={() => void resetSession()}>Reset</button>
+      {:else if disp.status === 'cold' || disp.status === 'booting' || disp.status === 'restoring-kernel'}
+        <span class="dim">Starting…</span>
+      {:else if outcome?.error}
+        <button class="stlink bad" onclick={nextProblem} title={outcome.error}>{outcome.errorLine ? `Error L${outcome.errorLine}` : 'Error'}</button>
+      {:else if outcome}
+        <span class="dim">Checked in {fmtMs(outcome.elapsedMs)}</span>
+      {:else}
+        <span class="dim">Ready</span>
+      {/if}
+      {#if outcome}
+        <span class="sep stat-extra">·</span><span class="dim stat-extra">{outcome.defs.length} defs</span>
+        {#if outcome.tests.length > 0}
+          <span class="sep">·</span>
+          <button class="stlink" class:quiet={failCount === 0} onclick={nextProblem} title="Next problem (F8)">
+            <span class="good">✓ {passCount}</span>{#if failCount > 0}&nbsp;<span class="bad">✗ {failCount}</span>{/if}
+          </button>
+        {/if}
+        {#if outcome.typeChecked && !outcome.error}
+          <span class="sep">·</span><span class="good" title="All top-level type annotations passed the kernel">✓ types</span>
+        {/if}
+        {#if outcome.steps > 0}<span class="sep stat-extra">·</span><span class="dim stat-extra" title="Evaluator steps this run">{fmtSteps(outcome.steps)} {outcome.steps === 1 ? 'step' : 'steps'}</span>{/if}
+      {/if}
+      {#if activeSyntaxId !== 'disp'}
+        <span class="sep">·</span>
+        {#if liveSynDiags > 0}
+          <span class="bad" title="Instant cross-syntax analyzer diagnostics ({liveSynMs.toFixed(1)}ms)">{liveSynDiags} syntax {liveSynDiags === 1 ? 'error' : 'errors'}</span>
+        {:else}
+          <span class="good" title="Instant cross-syntax Syn analyzer ({liveSynMs.toFixed(1)}ms)">Syn ok ({liveSynMs < 1 ? '<1ms' : `${liveSynMs.toFixed(1)}ms`})</span>
+        {/if}
+      {/if}
+    </div>
+    <span class="grow"></span>
     <div class="actions">
+      <select
+        class="stsyn"
+        aria-label="Syntax frontend"
+        title="Switch playground syntax (carved from Disp's Syn algebra)"
+        value={activeSyntaxId}
+        onchange={(e) => void selectSyntax((e.currentTarget as HTMLSelectElement).value)}
+      >
+        {#each SYNTAX_PRESETS as p}
+          <option value={p.id}>Syntax: {p.label}</option>
+        {/each}
+      </select>
+      {#if !disp.kernelLoaded && !busy && disp.status === 'ready'}
+        <button class="stlink stact" onclick={() => void preloadKernel()} title="Preload and check the type kernel">Load kernel</button>
+      {/if}
+      {#if checkTypes || /\buse\s+(?!raw\b)/.test(code(currentDoc))}
+        <button class="stlink stact" class:quiet={!checkTypes} onclick={() => setCheckTypes(!checkTypes)} title="Verify top-level `:` annotations with the kernel" aria-pressed={checkTypes}>
+          <i class="livedot" class:on={checkTypes}></i>Types
+        </button>
+      {/if}
+      <button class="stlink stact" class:quiet={live} onclick={() => setLive(!live)} title="Re-check as you type" aria-pressed={live}>
+        <i class="livedot" class:on={live}></i>Live
+      </button>
+      {#if disp.memBytes > 0}
+        <span class="memw" title="WASM memory: {(disp.memBytes / 1e9).toFixed(2)}GB of 4GB"><span class="memf" class:hot={memPct > 85} style="width:{memPct}%"></span></span>
+      {/if}
+      <span class="dim pos">Ln {cursorLine}, Col {cursorCol}</span>
       <button class="btn-run" onclick={runFile} disabled={busy} title="Run ({mod}Enter)">▶ Run</button>
       <button class="ibtn word" onclick={() => void share()} title="Copy a link with this code in it">Share</button>
       <button class="ibtn word kbdish" onclick={() => openPalette('')} title="Everything else">{mod}K</button>
+      <button class="ibtn word" onclick={() => (aboutOpen = !aboutOpen)} title="About this playground" aria-label="about this playground">?</button>
       <button class="ibtn" class:on={narrow ? pane === 'tree' : inspOpen} onclick={toggleInsp} title="Tree view ({mod}J)" aria-label="toggle tree view" aria-pressed={inspOpen}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.4" r="1.7" fill="currentColor" /><circle cx="4" cy="12" r="1.7" fill="currentColor" /><circle cx="12" cy="12" r="1.7" fill="currentColor" /><path d="M8 4 4 12M8 4l4 8" stroke="currentColor" stroke-width="1.3" /></svg>
+      </button>
+      <button
+        class="ibtn"
+        class:on={playgroundChrome.fullscreen}
+        onclick={toggleFullscreen}
+        title={playgroundChrome.fullscreen ? `Exit fullscreen (${mod}Shift+F)` : `Fullscreen: hide site header (${mod}Shift+F)`}
+        aria-label={playgroundChrome.fullscreen ? 'exit fullscreen' : 'enter fullscreen'}
+        aria-pressed={playgroundChrome.fullscreen}
+      >
+        {#if playgroundChrome.fullscreen}
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M6 13.5V10H2.5M10 13.5V10h3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        {:else}
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M13.5 6V2.5H10M2.5 10v3.5H6M13.5 10v3.5H10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        {/if}
       </button>
     </div>
   </div>
@@ -1371,76 +1472,6 @@
     {/if}
   </div>
 
-  <footer class="status">
-    <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={!!outcome?.error || failCount > 0}><i></i></span>
-    {#if busy && progress && progress.count > 0}
-      <span class="prog" title={progress.label}>{progress.count} items · {progress.current}</span>
-      <button class="stlink" onclick={stop}>Stop</button>
-    {:else if busy}
-      <span class="dim">{progress?.label ?? 'running'}…</span>
-    {:else if disp.status === 'dead'}
-      <span class="bad">Engine crashed.</span>
-      <button class="stlink" onclick={() => void resetSession()}>Reset</button>
-    {:else if disp.status === 'cold' || disp.status === 'booting' || disp.status === 'restoring-kernel'}
-      <span class="dim">Starting the engine…</span>
-    {:else if outcome?.error}
-      <button class="stlink bad" onclick={nextProblem} title={outcome.error}>{outcome.errorLine ? `Error on line ${outcome.errorLine}` : 'Error'}</button>
-    {:else if outcome}
-      <span class="dim">Checked in {fmtMs(outcome.elapsedMs)}</span>
-    {:else}
-      <span class="dim">Ready</span>
-    {/if}
-    {#if outcome}
-      <span class="sep">·</span><span class="dim">{outcome.defs.length} defs</span>
-      {#if outcome.tests.length > 0}
-        <span class="sep">·</span>
-        <button class="stlink" class:quiet={failCount === 0} onclick={nextProblem} title="Next problem (F8)">
-          <span class="good">✓ {passCount}</span>{#if failCount > 0}&nbsp;<span class="bad">✗ {failCount}</span>{/if}
-        </button>
-      {/if}
-      {#if outcome.typeChecked && !outcome.error}
-        <span class="sep">·</span><span class="good" title="All top-level type annotations passed the kernel">✓ types</span>
-      {/if}
-      {#if outcome.steps > 0}<span class="sep">·</span><span class="dim" title="Evaluator steps this run">{fmtSteps(outcome.steps)} {outcome.steps === 1 ? 'step' : 'steps'}</span>{/if}
-    {/if}
-    {#if activeSyntaxId !== 'disp'}
-      <span class="sep">·</span>
-      {#if liveSynDiags > 0}
-        <span class="bad" title="Instant cross-syntax analyzer diagnostics ({liveSynMs.toFixed(1)}ms)">{liveSynDiags} syntax {liveSynDiags === 1 ? 'error' : 'errors'}</span>
-      {:else}
-        <span class="good" title="Instant cross-syntax Syn analyzer ({liveSynMs.toFixed(1)}ms)">Syn ok ({liveSynMs < 1 ? '<1ms' : `${liveSynMs.toFixed(1)}ms`})</span>
-      {/if}
-    {/if}
-    <span class="grow"></span>
-    <select
-      class="stsyn"
-      aria-label="Syntax frontend"
-      title="Switch playground syntax (carved from Disp's Syn algebra)"
-      value={activeSyntaxId}
-      onchange={(e) => void selectSyntax((e.currentTarget as HTMLSelectElement).value)}
-    >
-      {#each SYNTAX_PRESETS as p}
-        <option value={p.id}>Syntax: {p.label}</option>
-      {/each}
-    </select>
-    {#if !disp.kernelLoaded && !busy && disp.status === 'ready'}
-      <button class="stlink" onclick={() => void preloadKernel()}>Load kernel</button>
-    {/if}
-    {#if checkTypes || /\buse\s+(?!raw\b)/.test(code(currentDoc))}
-      <button class="stlink" class:quiet={!checkTypes} onclick={() => setCheckTypes(!checkTypes)} title="Verify top-level `:` annotations with the kernel" aria-pressed={checkTypes}>
-        <i class="livedot" class:on={checkTypes}></i>Types
-      </button>
-    {/if}
-    <button class="stlink" class:quiet={live} onclick={() => setLive(!live)} title="Re-check as you type" aria-pressed={live}>
-      <i class="livedot" class:on={live}></i>Live
-    </button>
-    {#if disp.memBytes > 0}
-      <span class="memw" title="WASM memory: {(disp.memBytes / 1e9).toFixed(2)}GB of 4GB"><span class="memf" class:hot={memPct > 85} style="width:{memPct}%"></span></span>
-    {/if}
-    <span class="dim pos">Ln {cursorLine}, Col {cursorCol}</span>
-    <button class="stlink quiet" onclick={() => (aboutOpen = true)} aria-label="about this playground">?</button>
-  </footer>
-
   {#if narrow}
     <nav class="panes" aria-label="panes">
       <button class:on={pane === 'side'} onclick={() => (pane = 'side')}>Guide</button>
@@ -1518,7 +1549,7 @@
     font-size: 0.68rem !important;
   }
   .tabs {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     display: flex;
     align-items: flex-end;
@@ -1575,7 +1606,24 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.45rem;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .stact {
+    align-self: center;
+    margin-bottom: 0.2rem;
+    padding: 0.12rem 0.35rem;
+    border-radius: 5px;
+  }
+  .stact:hover {
+    background: var(--bg-panel-hover);
+  }
+  .pos {
+    align-self: center;
+    margin-bottom: 0.2rem;
+    font-size: 0.72rem;
   }
   .btn-run {
     align-self: center;
@@ -1699,14 +1747,15 @@
     color: var(--err);
   }
   .status {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    align-self: center;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    min-height: 1.5rem;
-    padding: 0 0.6rem;
-    background: var(--bg-elev);
-    border-top: 1px solid var(--border);
+    gap: 0.35rem;
+    margin-bottom: 0.2rem;
+    padding-left: 0.5rem;
+    border-left: 1px solid var(--border);
     font-size: 0.72rem;
     color: var(--fg-muted);
     white-space: nowrap;
@@ -1780,6 +1829,8 @@
     background: var(--ok);
   }
   .memw {
+    align-self: center;
+    margin-bottom: 0.2rem;
     display: inline-block;
     width: 44px;
     height: 4px;
@@ -1797,8 +1848,8 @@
   }
   .about {
     position: absolute;
-    left: 1rem;
-    bottom: 2.2rem;
+    top: 2.55rem;
+    right: 0.85rem;
     z-index: 40;
     width: min(30rem, calc(100vw - 2rem));
     padding: 0.9rem 1.1rem;
@@ -1816,25 +1867,41 @@
     color: var(--fg);
   }
   .stsyn {
-    background: transparent;
+    align-self: center;
+    margin-bottom: 0.2rem;
+    width: 12.5rem;
+    background: var(--bg-panel);
     border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--fg-muted);
-    font: inherit;
-    font-size: 0.72rem;
-    padding: 0 0.35rem;
-    height: 1.35rem;
+    border-radius: 6px;
+    padding: 0.22rem 0.5rem;
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
     cursor: pointer;
+    outline: none;
   }
   .stsyn:hover,
   .stsyn:focus-visible {
-    color: var(--fg);
-    border-color: var(--border-strong);
+    border-color: var(--accent);
     outline: none;
   }
   .stsyn option {
     background: var(--bg-elev);
     color: var(--fg);
+  }
+  @media (max-width: 1260px) {
+    .stat-extra,
+    .memw {
+      display: none;
+    }
+  }
+  @media (max-width: 1060px) {
+    .pos {
+      display: none;
+    }
+    .stsyn {
+      width: 9.5rem;
+    }
   }
   .about p {
     margin: 0 0 0.5rem;
@@ -1922,8 +1989,12 @@
   }
   .pg.narrow .pos,
   .pg.narrow .memw,
-  .pg.narrow .kbdish {
+  .pg.narrow .kbdish,
+  .pg.narrow .status {
     display: none;
+  }
+  .pg.narrow .stsyn {
+    width: 7.5rem;
   }
   @media (max-width: 720px) {
     .pg {

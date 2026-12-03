@@ -6,6 +6,7 @@
   import { base } from "$app/paths";
   import { page } from "$app/state";
   import { theme, type ThemePref } from "$lib/theme.svelte";
+  import { playgroundChrome } from "$lib/playground/chrome.svelte";
 
   let { children } = $props();
 
@@ -105,8 +106,9 @@
     !href.startsWith("http") && page.url.pathname === href;
 
   // the playground is an APP surface: it owns the whole viewport below the
-  // nav — no footer, no page scroll
+  // nav — no footer, no page scroll; fullscreen hides the site nav & banner too
   const isApp = $derived(page.url.pathname.startsWith(`${base}/playground`));
+  const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
 
   let warnDismissed = $state(false);
 </script>
@@ -151,8 +153,8 @@
   </svg>
 {/snippet}
 
-<div class="shell" class:app={isApp}>
-  {#if !warnDismissed}
+<div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
+  {#if !warnDismissed && !hideChrome}
     <div class="warnbar" role="status">
       <span>
         disp is under heavy development and much of the codebase is
@@ -167,6 +169,7 @@
       </button>
     </div>
   {/if}
+  {#if !hideChrome}
   <header class="nav">
     <nav class="container navbar">
       <a class="brand" href="{base}/" aria-label="disp home">
@@ -280,6 +283,7 @@
       </div>
     </nav>
   </header>
+  {/if}
 
   <main class="content">
     {@render children()}
@@ -659,6 +663,10 @@
       height: auto;
       min-height: 100dvh;
       overflow: visible;
+    }
+    .shell.app.fullscreen {
+      height: calc(100dvh - var(--kb-inset, 0px));
+      overflow: hidden;
     }
     .shell.app .nav {
       position: static;
