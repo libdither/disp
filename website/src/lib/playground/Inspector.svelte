@@ -40,6 +40,17 @@
     symbols: string[]
     verdict: string | null
   }
+  export interface InspectorError {
+    id: string
+    kind: 'syntax' | 'type' | 'runtime'
+    title: string
+    detail?: string
+    line?: number
+    col?: number
+    expected?: string[]
+    found?: string
+  }
+
   export interface ViewerApi {
     state: () => ViewerState
     seek: (at: number) => void
@@ -92,11 +103,15 @@
     notRunWhy?: string
     /// the file doesn't check, so no definition has a tree
     fileError?: { line?: number } | null
+    /// structured diagnostics (syntax, typecheck, elaboration/runtime) shown on the Errors slide
+    errors?: InspectorError[]
+    /// bumped when the host asks to focus the Errors slide (e.g., clicking status bar error badge)
+    showErrorsSignal?: number
     /// a function's parameter names, to label the arguments of its calls
     paramsOf?: (name: string) => string[] | undefined
     tour?: (a: ViewerApi) => void
   }
-  let { paramsOf, notRun = false, notRunWhy, fileError = null, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
+  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], showErrorsSignal = 0, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
 
   // svelte-ignore non_reactive_update
   let store = new Store()
@@ -189,8 +204,42 @@
   let token = 0
   /// parameter names the current trace runs on; empty for an ordinary run
   let symbols = $state.raw<string[]>([])
+  /// active right-pane slide: Errors, Tree (build), or Tree (try)
+  let panel = $state<'error' | 'build' | 'try'>('build')
   /// a function's own computation, or that function run on stand-ins, one symbol per parameter
   let tab = $state<'build' | 'try'>('build')
+  let prevErrCount = 0
+  let autoErrorMode = false
+
+  // Temporarily slide to Errors while errors exist, then slide right back to the user's tree tab once fixed.
+  $effect(() => {
+    const n = errors.length
+    untrack(() => {
+      if (n > 0 && prevErrCount === 0) {
+        if (panel !== 'error') {
+          autoErrorMode = true
+          panel = 'error'
+        }
+      } else if (n === 0 && prevErrCount > 0) {
+        if (panel === 'error' && autoErrorMode) {
+          panel = tab
+        }
+        autoErrorMode = false
+      }
+      prevErrCount = n
+    })
+  })
+
+  $effect(() => {
+    if (showErrorsSignal > 0) {
+      untrack(() => {
+        autoErrorMode = false
+        panel = 'error'
+      })
+    }
+  })
+
+  const slideIdx = $derived(panel === 'error' ? 0 : panel === 'build' ? 1 : 2)
   /// what each part of the finished function does to which input, worked out by a run of Try it alongside it
   let roles = $state.raw<Roles | null>(null)
   let roleRun: RoleRun | null = null
@@ -1094,10 +1143,19 @@
     sk = !sk
     draw(260)
   }
+  function setPanel(p: 'error' | 'build' | 'try') {
+    autoErrorMode = false
+    if (panel === p) return
+    panel = p
+    if (p === 'build' || p === 'try') {
+      if (tab !== p) {
+        tab = p
+        restart()
+      }
+    }
+  }
   function setTab(t: 'build' | 'try') {
-    if (tab === t) return
-    tab = t
-    restart()
+    setPanel(t)
   }
   /// The whole run switches mode, from the same amount of work done: the end stays the end.
   function setMode(m: Mode) {
@@ -1183,7 +1241,64 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <section class="insp" tabindex="0" onkeydown={onKey} onkeyup={letGo} aria-label="tree view" bind:this={rootEl}>
   <header class="head">
-    {#if subject}
+    {#if !tour}
+      <div class="trislide" class:has-err={errors.length > 0} style="--idx:{slideIdx}" role="tablist" aria-label="inspector mode">
+        <span class="trithumb" class:err={panel === 'error' && errors.length > 0} aria-hidden="true"></span>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={panel === 'error'}
+          class:err={errors.length > 0}
+          aria-selected={panel === 'error'}
+          aria-label="Errors"
+          title={errors.length > 0 ? `Errors (${errors.length})` : 'Errors (none)'}
+          onclick={() => setPanel('error')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2.2 14 13H2Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+            <path d="M8 6.2v3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            <circle cx="8" cy="11.3" r="0.75" fill="currentColor" />
+          </svg>
+          {#if errors.length > 0}<span class="errbadge">{errors.length}</span>{/if}
+        </button>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={panel === 'build'}
+          aria-selected={panel === 'build'}
+          aria-label="Build"
+          title="Tree (build): definition's binders and finished tree"
+          onclick={() => setPanel('build')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7.5" cy="3.3" r="1.55" fill="currentColor" />
+            <circle cx="3.8" cy="11.8" r="1.55" fill="currentColor" />
+            <circle cx="11.2" cy="11.8" r="1.55" fill="currentColor" />
+            <path d="M7.5 4.4 3.8 11.2M7.5 4.4l3.7 6.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <path d="M11.7 3.2h2.8M13.1 1.8v2.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button
+          role="tab"
+          class="triseg"
+          class:on={panel === 'try'}
+          class:dimmed={!hasParams && !!subject}
+          aria-selected={panel === 'try'}
+          aria-label="Try it"
+          title={hasParams ? 'Tree (try): run this function on stand-in inputs' : 'Tree (try): select a function with parameters to run on stand-in inputs'}
+          onclick={() => setPanel('try')}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="6.2" cy="3.5" r="1.5" fill="currentColor" />
+            <circle cx="3.2" cy="11.8" r="1.5" fill="currentColor" />
+            <circle cx="9.2" cy="11.8" r="1.5" fill="currentColor" />
+            <path d="M6.2 4.6 3.2 11.2M6.2 4.6l3 6.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+            <path d="M11.2 4.8 14.6 7l-3.4 2.2Z" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
+    {/if}
+    {#if subject && panel !== 'error'}
       {#if subject.line && onGoto}
         <button class="subj-title" onclick={() => onGoto?.(subject!.line!)} title="Jump to line {subject.line}">
           <span class="kind">{subject.kind}</span>{subject.title.replace(/^test\s+/, '')}
@@ -1191,19 +1306,16 @@
       {:else}
         <span class="subj-title static" title={subject.title}><span class="kind">expr</span>{subject.title}</span>
       {/if}
-      {#if hasParams && !tour}
-        <div class="tabs" role="tablist" aria-label="what to show">
-          <button role="tab" aria-selected={tab === 'build'} class:on={tab === 'build'} onclick={() => setTab('build')} title="The definition's own computation, ending at its finished tree">Build</button>
-          <button role="tab" aria-selected={tab === 'try'} class:on={tab === 'try'} onclick={() => setTab('try')} title="That tree run on stand-ins, one symbol per parameter, to show where each one goes">Try it</button>
-        </div>
-      {/if}
       {#if subject.kind === 'test' && subject.pass != null}<span class={subject.pass ? 'pass' : 'fail'}>{subject.pass ? '✓' : '✗'}</span>{/if}
     {/if}
     <form
       class="exprform"
       onsubmit={(e) => {
         e.preventDefault()
-        if (exprDraft.trim()) onExpr(exprDraft.trim())
+        if (exprDraft.trim()) {
+          if (panel === 'error') setPanel(tab)
+          onExpr(exprDraft.trim())
+        }
       }}
     >
       <input
@@ -1215,6 +1327,7 @@
         data-tour="expr"
       />
     </form>
+    {#if panel !== 'error'}
     <div class="tools">
       {#if onPinToggle}<button class="ic" class:on={pinned} onclick={onPinToggle} title={pinned ? 'Pinned. Click to follow the cursor again' : 'Pin: stop following the cursor'} aria-label="pin this tree" aria-pressed={pinned}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 1.8 14.2 6.2 12.9 6.6 10.3 9.2 10 12.4 8.8 13.6 6 10.8 2.6 14.2 1.8 13.4 5.2 10 2.4 7.2 3.6 6 6.8 5.7 9.4 3.1Z" fill="currentColor" /></svg>
@@ -1240,8 +1353,61 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4h4M3.4 7A5 5 0 1 1 3 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
       </button>
     </div>
+    {/if}
   </header>
 
+  {#if panel === 'error'}
+    <div class="errpanel" role="region" aria-label="Errors">
+      {#if errors.length === 0}
+        <div class="err-empty">
+          <span class="err-ok-icon" aria-hidden="true">✓</span>
+          <p class="big">No errors</p>
+          <p>The buffer parses and checks cleanly. Switch back to <b>Build</b> or <b>Try</b> to step through trees.</p>
+        </div>
+      {:else}
+        <div class="err-head">
+          <span class="err-count">{errors.length} {errors.length === 1 ? 'error' : 'errors'}</span>
+          <span class="err-hint">Tree view resumes automatically once fixed</span>
+        </div>
+        <div class="err-list">
+          {#each errors as err (err.id)}
+            <button
+              class="err-card"
+              class:clickable={!!err.line && !!onGoto}
+              onclick={() => err.line && onGoto?.(err.line)}
+              disabled={!err.line || !onGoto}
+            >
+              <div class="err-meta">
+                <span class="err-kind err-kind-{err.kind}">{err.kind}</span>
+                {#if err.line}
+                  <span class="err-loc">Ln {err.line}{#if err.col}, Col {err.col}{/if}</span>
+                {/if}
+              </div>
+              <div class="err-title">{err.title}</div>
+              {#if err.detail}
+                <div class="err-detail">{err.detail}</div>
+              {/if}
+              {#if err.expected && err.expected.length > 0}
+                <div class="err-syn">
+                  <span class="err-syn-lbl">Expected</span>
+                  <div class="err-chips">
+                    {#each err.expected.slice(0, 10) as tok}
+                      <code>{tok}</code>
+                    {/each}
+                    {#if err.expected.length > 10}<span class="err-more">+{err.expected.length - 10} more</span>{/if}
+                  </div>
+                  {#if err.found}
+                    <span class="err-syn-lbl">Found</span>
+                    <code class="err-found">{err.found}</code>
+                  {/if}
+                </div>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else}
   <div class="stagewrap" data-tour="tree">
     {#if subject && !error}
       <TreeCanvas {scene} {animMs} {animReverse} {glow} {varColor} {look} steady={playing} falling={!peek} onHover={handleHover} onClick={(n, _, onTag) => void handleClick(n, onTag)} roles={shownRoles} {roleFocus} onRoleHover={roleHover} onRoleClick={roleClick} api={(a) => (canvas = a)} />
@@ -1399,6 +1565,7 @@
         {/if}
       {/if}
     {/if}
+  {/if}
   {/if}
 </section>
 
@@ -1584,32 +1751,236 @@
     color: var(--fg-faint);
     margin-right: 0.3em;
   }
-  .tabs {
-    display: flex;
+  .trislide {
+    position: relative;
     flex: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     padding: 2px;
-    gap: 2px;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--bg-panel);
   }
-  .tabs button {
-    padding: 0.12rem 0.55rem;
+  .trithumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / 3);
+    border-radius: 6px;
+    background: var(--bg-elev);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    transform: translateX(calc(var(--idx) * 100%));
+    transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), background 0.15s ease, box-shadow 0.15s ease;
+    pointer-events: none;
+  }
+  .trithumb.err {
+    background: color-mix(in oklab, var(--err) 16%, var(--bg-elev));
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--err) 55%, transparent);
+  }
+  .triseg {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-width: 2rem;
+    height: 1.45rem;
+    padding: 0 0.38rem;
     border: none;
-    border-radius: 5px;
+    border-radius: 6px;
     background: none;
-    font: 500 0.72rem var(--font-body);
-    color: var(--fg-muted);
+    color: var(--fg-faint);
+    cursor: pointer;
+    transition: color 0.15s ease;
+  }
+  .triseg svg {
+    width: 0.92rem;
+    height: 0.92rem;
+    flex: none;
+  }
+  .triseg:hover {
+    color: var(--fg);
+  }
+  .triseg.on {
+    color: var(--accent);
+  }
+  .triseg.err {
+    color: var(--err);
+  }
+  .triseg.dimmed:not(.on) {
+    opacity: 0.55;
+  }
+  .errbadge {
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0.08rem 0.28rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--err) 22%, transparent);
+    color: var(--err);
+  }
+  .errpanel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    padding: 0.9rem 1rem;
+    gap: 0.7rem;
+  }
+  .err-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .err-count {
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--err);
+  }
+  .err-hint {
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+  }
+  .err-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .err-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.7rem 0.8rem;
+    background: color-mix(in oklab, var(--err) 6%, var(--bg-panel));
+    border: 1px solid color-mix(in oklab, var(--err) 32%, var(--border));
+    border-radius: 9px;
+    color: var(--fg);
+    font: inherit;
+    cursor: default;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .err-card.clickable {
     cursor: pointer;
   }
-  .tabs button:hover {
+  .err-card.clickable:hover {
+    border-color: color-mix(in oklab, var(--err) 65%, var(--border));
+    background: color-mix(in oklab, var(--err) 10%, var(--bg-panel));
+  }
+  .err-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+  }
+  .err-kind {
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--err) 18%, transparent);
+    color: var(--err);
+  }
+  .err-kind-type {
+    background: color-mix(in oklab, var(--warn) 18%, transparent);
+    color: var(--warn);
+  }
+  .err-loc {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    margin-left: auto;
+  }
+  .err-title {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--fg);
+    word-break: break-word;
+  }
+  .err-detail {
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
+  }
+  .err-syn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+  }
+  .err-syn-lbl {
+    color: var(--fg-faint);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .err-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .err-chips code,
+  .err-found {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 0.06rem 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
     color: var(--fg);
   }
-  .tabs button.on {
-    background: var(--bg-elev);
-    color: var(--fg);
+  .err-found {
+    border-color: color-mix(in oklab, var(--err) 45%, var(--border));
+    color: var(--err);
+  }
+  .err-more {
+    font-size: 0.7rem;
+    color: var(--fg-faint);
+  }
+  .err-empty {
+    margin: auto;
+    max-width: 22rem;
+    text-align: center;
+    padding: 1.5rem 1rem;
+    color: var(--fg-muted);
+  }
+  .err-ok-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    margin-bottom: 0.5rem;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--ok) 15%, transparent);
+    color: var(--ok);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .err-empty .big {
+    margin: 0 0 0.35rem;
+    font-size: 0.96rem;
     font-weight: 600;
-    box-shadow: 0 0 0 1px var(--border-strong);
+    color: var(--fg);
+  }
+  .err-empty p {
+    margin: 0;
+    line-height: 1.5;
   }
   .inputs {
     position: absolute;

@@ -10,7 +10,7 @@
   import { examples, EXAMPLE_STORAGE_KEY } from '$lib/disp/examples'
   import { encodeShared, decodeShared, isSharedHash } from '$lib/disp/share'
   import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
-  import Inspector from '$lib/playground/Inspector.svelte'
+  import Inspector, { type InspectorError } from '$lib/playground/Inspector.svelte'
   import Sidebar, { type OutlineRow } from '$lib/playground/Sidebar.svelte'
   import Guide from '$lib/playground/Guide.svelte'
   import Palette, { type PaletteItem } from '$lib/playground/Palette.svelte'
@@ -60,6 +60,8 @@
   let activeSyntaxId = $state('disp')
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
+  let liveSynDiagItems = $state<InspectorError[]>([])
+  let showErrorsSignal = $state(0)
   let synSyncSeq = 0
   let initialDoc = lessons[0].starter
 
@@ -68,6 +70,34 @@
     const st = v?.state.field(synAnalyzerField, false)
     liveSynDiags = st?.active ? st.diags.length : 0
     liveSynMs = st?.active ? st.elapsedMs : 0
+    if (v && st?.active && st.diags.length > 0) {
+      const doc = v.state.doc
+      liveSynDiagItems = st.diags.map((d, idx) => {
+        const pos = Math.max(0, Math.min(d.start, doc.length))
+        const ln = doc.lineAt(pos)
+        return {
+          id: `syn-${d.tokPos}-${idx}`,
+          kind: 'syntax',
+          title: `Unexpected ${d.found}`,
+          line: ln.number,
+          col: pos - ln.from + 1,
+          expected: d.expected,
+          found: d.found
+        }
+      })
+    } else {
+      liveSynDiagItems = []
+    }
+  }
+
+  function focusErrors(line?: number) {
+    if (narrow) pane = 'tree'
+    else if (!inspOpen) {
+      inspOpen = true
+      persistLayout()
+    }
+    showErrorsSignal++
+    if (line) goto(line)
   }
 
   async function syncSyntax(doc: string) {
@@ -412,14 +442,10 @@
     for (const te of out.typeErrors ?? []) {
       if (!te.line) continue
       markedErrLines.add(te.line)
-      marks.push({
-        line: te.line,
-        kind: 'error',
-        block: `Type check rejected \`${te.name}\`${te.reason ? `: ${te.reason}` : ': value does not satisfy its declared type'}`
-      })
+      marks.push({ line: te.line, kind: 'error' })
     }
     if (out.error && out.errorLine && !markedErrLines.has(out.errorLine)) {
-      marks.push({ line: out.errorLine, kind: 'error', block: out.error })
+      marks.push({ line: out.errorLine, kind: 'error' })
     }
     return marks
   }
@@ -495,6 +521,7 @@
     currentDoc = doc
     const v = editorApi?.view()
     if (v) editLine = v.state.doc.lineAt(v.state.selection.main.head).number
+    readLiveSynStatus()
     void syncSyntax(doc)
     const tab = activeTab()
     if (doc !== tab.doc) {
@@ -1219,6 +1246,30 @@
   const fmtSteps = (n: number) => (n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n))
   const passCount = $derived(outcome?.tests.filter((t) => t.pass).length ?? 0)
   const failCount = $derived(outcome?.tests.filter((t) => !t.pass).length ?? 0)
+  const inspectorErrors = $derived.by((): InspectorError[] => {
+    if (liveSynDiagItems.length > 0) return liveSynDiagItems
+    const out: InspectorError[] = []
+    if (outcome?.typeErrors && outcome.typeErrors.length > 0) {
+      for (let i = 0; i < outcome.typeErrors.length; i++) {
+        const te = outcome.typeErrors[i]
+        out.push({
+          id: `type-${te.name}-${i}`,
+          kind: 'type',
+          title: `Type check rejected \`${te.name}\``,
+          detail: te.reason ?? 'Value does not satisfy its declared type.',
+          line: te.line
+        })
+      }
+    } else if (outcome?.error) {
+      out.push({
+        id: 'runtime-error',
+        kind: 'runtime',
+        title: outcome.error,
+        line: outcome.errorLine
+      })
+    }
+    return out
+  })
   const memPct = $derived(Math.min(100, (disp.memBytes / (4096 * 1024 * 1024)) * 100))
   const narrow = $derived(shellW < 820)
 </script>
@@ -1262,7 +1313,7 @@
       {/each}
     </div>
     <div class="status">
-      <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={!!outcome?.error || failCount > 0}><i></i></span>
+      <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={liveSynDiags > 0 || !!outcome?.error || failCount > 0}><i></i></span>
       {#if busy && progress && progress.count > 0}
         <span class="prog" title={progress.label}>{progress.count} items · {progress.current}</span>
         <button class="stlink" onclick={stop}>Stop</button>
@@ -1273,8 +1324,10 @@
         <button class="stlink" onclick={() => void resetSession()}>Reset</button>
       {:else if disp.status === 'cold' || disp.status === 'booting' || disp.status === 'restoring-kernel'}
         <span class="dim">Starting…</span>
+      {:else if liveSynDiags > 0}
+        <button class="stlink bad" onclick={() => focusErrors(liveSynDiagItems[0]?.line)} title="Instant cross-syntax analyzer diagnostics ({liveSynMs.toFixed(1)}ms)">{liveSynDiags} syntax {liveSynDiags === 1 ? 'error' : 'errors'}</button>
       {:else if outcome?.error}
-        <button class="stlink bad" onclick={nextProblem} title={outcome.error}>{outcome.errorLine ? `Error L${outcome.errorLine}` : 'Error'}</button>
+        <button class="stlink bad" onclick={() => focusErrors(outcome?.errorLine)} title={outcome.error}>{outcome.errorLine ? `Error L${outcome.errorLine}` : 'Error'}</button>
       {:else if outcome}
         <span class="dim">Checked in {fmtMs(outcome.elapsedMs)}</span>
       {:else}
@@ -1293,13 +1346,9 @@
         {/if}
         {#if outcome.steps > 0}<span class="sep stat-extra">·</span><span class="dim stat-extra" title="Evaluator steps this run">{fmtSteps(outcome.steps)} {outcome.steps === 1 ? 'step' : 'steps'}</span>{/if}
       {/if}
-      {#if activeSyntaxId !== 'disp'}
+      {#if activeSyntaxId !== 'disp' && liveSynDiags === 0}
         <span class="sep">·</span>
-        {#if liveSynDiags > 0}
-          <span class="bad" title="Instant cross-syntax analyzer diagnostics ({liveSynMs.toFixed(1)}ms)">{liveSynDiags} syntax {liveSynDiags === 1 ? 'error' : 'errors'}</span>
-        {:else}
-          <span class="good" title="Instant cross-syntax Syn analyzer ({liveSynMs.toFixed(1)}ms)">Syn ok ({liveSynMs < 1 ? '<1ms' : `${liveSynMs.toFixed(1)}ms`})</span>
-        {/if}
+        <span class="good" title="Instant cross-syntax Syn analyzer ({liveSynMs.toFixed(1)}ms)">Syn ok ({liveSynMs < 1 ? '<1ms' : `${liveSynMs.toFixed(1)}ms`})</span>
       {/if}
     </div>
     <span class="grow"></span>
@@ -1438,9 +1487,6 @@
           {/each}
         </div>
       {/if}
-      {#if outcome?.error && !outcome.errorLine}
-        <div class="errstrip" title={outcome.error}>⚠ {outcome.error}</div>
-      {/if}
       <div class="toasts">
         {#each toasts as t (t.id)}
           <div class="toast" class:warn={t.kind === 'warn'}>{t.text}</div>
@@ -1463,6 +1509,8 @@
           notRun={!outcome && !busy && disp.status === 'ready'}
           notRunWhy={isDependent(currentDoc) ? "This file declares what it's given, so it only runs through a file that opens it, like playground.disp." : undefined}
           fileError={outcome?.error ? { line: outcome.errorLine } : null}
+          errors={inspectorErrors}
+          {showErrorsSignal}
           onPinToggle={togglePin}
           onExpr={inspectExpr}
           onGlow={onTreeGlow}
@@ -1704,22 +1752,6 @@
   .tick.fail,
   .tick.error {
     background: var(--err);
-  }
-  .errstrip {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 5;
-    padding: 0.4rem 0.8rem;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--err);
-    background: color-mix(in oklab, var(--err) 8%, var(--bg-elev));
-    border-top: 1px solid var(--border);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .toasts {
     position: absolute;
