@@ -110,3 +110,11 @@ test accepts(Empty, Kan.coe(I0, I1, {i} => if (i) { Empty } else { Unit }, t)) =
 test accepts(Interval -> Bool, {i} => Kan.hcom(Bool, I0, I1, [pair(pair(i, I0), {_j} => true), pair(pair(i, I1), {_j} => false)], true)) = false
 // Cannot forge inconsistent 2D overlapping `Kan.hcom` faces (`S1.loop(k)` vs `S1.base` on `i == I0 /\ j == I0`)
 test accepts(Interval -> Interval -> S1, {i, j} => Kan.hcom(S1, I0, I1, [pair(pair(i, I0), {k} => S1.loop(k)), pair(pair(j, I0), {_k} => S1.base)], S1.base)) = false
+
+// `SetType_0` and `is_set_type_v` agree on ADTs containing higher types (`S1`) vs sets (`Nat`)
+let BoxS1 := ADT({_S} => [pair("Box", [S1])])
+let BoxNat := ADT({_S} => [pair("Box", [Nat])])
+test accepts(SetType_0, BoxS1) = false
+test accepts(SetType_0, BoxNat) = true
+test is_set_type_v(E_check_base, Val.conc(BoxS1)) = false
+test is_set_type_v(E_check_base, Val.conc(BoxNat)) = true

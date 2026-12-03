@@ -289,145 +289,150 @@ raw {
 		}
 	})
 
-	let rec coe_prim := {req} => {
-		let (is_rt, ab) := req
-		let (a_in, b_in) := ab
-		let rt_c := {x0, p0} => coe_prim(pair(true, pair(x0, p0)))
-		let chk_c := {arg0} => coe_prim(pair(false, pair(arg0, t)))
-		let mk_pi_coe := {ln, r_in, s_in, f_in} => {
-			let dom_ln := {j} => { let (_rm, X, _fm) := type_data(ln(j)); X }
-			{arg} => {
-				let x_r := mk_prim(rt_c, chk_c, pair(s_in, pair(r_in, dom_ln)))(arg)
-				let cod_ln := {j} => {
-					let (_rm, _X, fm) := type_data(ln(j))
-					fm(mk_prim(rt_c, chk_c, pair(s_in, pair(j, dom_ln)))(arg))
-				}
-				mk_prim(rt_c, chk_c, pair(r_in, pair(s_in, cod_ln)))(f_in(x_r))
+	let mk_pi_coe_with := {mk_coe, ln, r_in, s_in, f_in} => {
+		let dom_ln := {j} => { let (_rm, X, _fm) := type_data(ln(j)); X }
+		{arg} => {
+			let x_r := mk_coe(s_in, r_in, dom_ln)(arg)
+			let cod_ln := {j} => {
+				let (_rm, _X, fm) := type_data(ln(j))
+				fm(mk_coe(s_in, j, dom_ln)(arg))
 			}
-		}
-		if (is_rt) {
-			let (r0, s0, A_line0) := b_in
-			let coe_rt := fix({coe_rt, depth, r, s, A_line, a} =>
-				if (r == s) { a }
-				else {
-					let d_tok := pair("CubDim", depth)
-					let coe_mid := fix({coe_mid, m_r, m_s, A_mid, m_a} =>
-						if (m_r == m_s) { m_a }
-						else if (is_fork(A_mid) && A_mid.fst == "KanNeutral") {
-							let (fn_rt, ndata) := A_mid.snd
-							fn_rt(coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a)
-						}
-						else {
-							let fc := type_facets(A_mid)
-							if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
-								fc.kan.coe(rt_kan_ops, d_tok, m_r, m_s, type_data(A_mid), m_a)
-							}
-							else if (type_former(A_mid) == "Sigma") {
-								let (X_mid, _fam) := type_data(A_mid)
-								let (a1, a2) := m_a
-								let b1 := coe_mid(m_r, m_s, X_mid, a1)
-								let b2 := coe_rt(succ(depth), m_r, m_s, {j} => type_data(A_line(j)).snd(coe_mid(m_r, j, X_mid, a1)), a2)
-								pair(b1, b2)
-							}
-							else if (type_former(A_mid) == "Pi") { mk_pi_coe(A_line, m_r, m_s, m_a) }
-							else if (type_former(A_mid) == "List") {
-								let el_line := {j} => type_data(A_line(j))
-								m_a.map({el} => coe_rt(succ(depth), m_r, m_s, el_line, el))
-							}
-							else { m_a }
-						})
-					coe_mid(r, s, A_line(d_tok), a)
-				})
-			coe_rt(0, r0, s0, A_line0, a_in)
-		}
-		else {
-			Chk.prim({payload_v, x} => {
-				let (r_v, s_v, A_line_v) := unpack_v3(payload_v)
-				E0 <- Chk.get_ev
-				let rr := Eval.deep_resolve(E0, r_v)
-				let rs := Eval.deep_resolve(E0, s_v)
-				_  <- Chk.guard(is_dim_val(E0, rr) && is_dim_val(E0, rs), {_} => Why.fault(Why.bad_form("Coe")))
-				_  <- if (Eval.sure(E0)) { Chk.pure(t) } else {
-					Chk.with_ev(Eval.unchecked(E0), {
-						A_r <- Chk.eval(A_line_v, rr)
-						Chk.val(A_r, x)
-					})
-				}
-				let coe_go := fix({coe_v, mr, ms, line_v, ma} => {
-					Ec <- Chk.get_ev
-					let r_r := Eval.deep_resolve(Ec, mr)
-					let r_s := Eval.deep_resolve(Ec, ms)
-					if (val_eq(Ec, r_r, r_s)) { Chk.pure(ma) }
-					else {
-						nx <- Chk.bump_next
-						let id := mk_fresh(pair("dim", nx))
-						A_i <- Chk.with_ev(with_dim(id, Eval.unchecked(Ec)), Chk.eval(line_v, id))
-						let coe_mid := fix({cm, cm_r, cm_s, A_mid, cm_a} => {
-							Em <- Chk.get_ev
-							let rr0 := Eval.deep_resolve(Em, cm_r)
-							let rs0 := Eval.deep_resolve(Em, cm_s)
-							let A_u := Eval.unbox_val(Em, Eval.deep_resolve(Em, A_mid))
-							if (val_eq(Em, rr0, rs0)) { Chk.pure(cm_a) }
-							else if (is_cub_sym(A_u)) {
-								match Val.sym_val(A_u) {
-									CubTerm.KanNeutral(fn_chk, ndata) => fn_chk(coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a)
-									_ => { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) }
-								}
-							}
-							else {
-								let fc := type_facets_v(A_u)
-								if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
-									fc.kan.coe(chk_kan_ops, id, rr0, rs0, type_data_v(A_u), cm_a)
-								}
-								else if (is_former_v(A_u, "Sigma") && Val.is_fork(Eval.deep_resolve(Em, cm_a))) {
-									let (X_mid, _fam_mid) := unpack_v2(type_data_v(A_u))
-									let (a1, a2) := unpack_v2(Eval.deep_resolve(Em, cm_a))
-									b1 <- cm(rr0, rs0, X_mid, a1)
-									let fam_line := Val.conc({ln, mk_x, r_in, a1_in} => {j} =>
-										type_data(ln(j)).snd(mk_prim(rt_c, chk_c, pair(r_in, pair(j, mk_x)))(a1_in)))
-									xl   <- Chk.eval(Val.conc({ln} => {j} => type_data(ln(j)).fst), line_v)
-									f1   <- Chk.eval(fam_line, line_v)
-									f2   <- Chk.eval(f1, xl)
-									f3   <- Chk.eval(f2, rr0)
-									f_ln <- Chk.eval(f3, a1)
-									b2   <- coe_v(rr0, rs0, f_ln, a2)
-									Chk.pure(Val.fork(b1, b2))
-								}
-								else if (is_former_v(A_u, "Pi") && Val.occurs(id, A_u)) {
-									c1 <- Chk.eval(Val.conc(mk_pi_coe), line_v)
-									c2 <- Chk.eval(c1, rr0)
-									c3 <- Chk.eval(c2, rs0)
-									Chk.eval(c3, cm_a)
-								}
-								else if (is_former_v(A_u, "List") && Val.occurs(id, A_u)) {
-									let mk_list_coe := Val.conc({ln, r_in, s_in, xs_in} =>
-										xs_in.map({el} => mk_prim(rt_c, chk_c, pair(r_in, pair(s_in, {j} => type_data(ln(j)))))(el)))
-									c1 <- Chk.eval(mk_list_coe, line_v)
-									c2 <- Chk.eval(c1, rr0)
-									c3 <- Chk.eval(c2, rs0)
-									Chk.eval(c3, cm_a)
-								}
-								else {
-									A_r0 <- Chk.sure(Chk.eval(line_v, rr0))
-									A_s  <- Chk.sure(Chk.eval(line_v, rs0))
-									Es   <- Chk.get_ev
-									let A_ru := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_r0))
-									let A_su := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_s))
-									if (not(Val.occurs(id, A_u)) && val_eq(Es, A_u, A_ru) && val_eq(Es, A_u, A_su)) { Chk.pure(cm_a) }
-									else if (Val.occurs(id, A_u) && is_type_v(A_u) && not(is_former_v(A_u, "Abs"))) { Chk.fail(Why.unsure(Why.bad_form("Coe"))) }
-									else { Chk.fresh("coe", A_su) }
-								}
-							}
-						})
-						coe_mid(r_r, r_s, A_i, ma)
-					}
-				})
-				coe_go(rr, rs, A_line_v, x)
-			})(a_in)
+			mk_coe(r_in, s_in, cod_ln)(f_in(x_r))
 		}
 	}
-	let rt_coe := {x, payload} => coe_prim(pair(true, pair(x, payload)))
-	let chk_coe := {arg} => coe_prim(pair(false, pair(arg, t)))
+	let mk_list_coe_with := {mk_coe, ln, r_in, s_in, xs_in} =>
+		xs_in.map({el} => mk_coe(r_in, s_in, {j} => type_data(ln(j)))(el))
+
+	let coe_rt_body := {mk_coe, a_in, b_in} => {
+		let (r0, s0, A_line0) := b_in
+		let coe_rt := fix({coe_rt, depth, r, s, A_line, a} =>
+			if (r == s) { a }
+			else {
+				let d_tok := pair("CubDim", depth)
+				let coe_mid := fix({coe_mid, m_r, m_s, A_mid, m_a} =>
+					if (m_r == m_s) { m_a }
+					else if (is_fork(A_mid) && A_mid.fst == "KanNeutral") {
+						let (fn_rt, ndata) := A_mid.snd
+						fn_rt(coe_rt, coe_mid, depth, d_tok, m_r, m_s, ndata, m_a)
+					}
+					else {
+						let fc := type_facets(A_mid)
+						if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
+							fc.kan.coe(rt_kan_ops, d_tok, m_r, m_s, type_data(A_mid), m_a)
+						}
+						else if (type_former(A_mid) == "Sigma") {
+							let (X_mid, _fam) := type_data(A_mid)
+							let (a1, a2) := m_a
+							let b1 := coe_mid(m_r, m_s, X_mid, a1)
+							let b2 := coe_rt(succ(depth), m_r, m_s, {j} => type_data(A_line(j)).snd(coe_mid(m_r, j, X_mid, a1)), a2)
+							pair(b1, b2)
+						}
+						else if (type_former(A_mid) == "Pi") { mk_pi_coe_with(mk_coe, A_line, m_r, m_s, m_a) }
+						else if (type_former(A_mid) == "List") { mk_list_coe_with(mk_coe, A_line, m_r, m_s, m_a) }
+						else { m_a }
+					})
+				coe_mid(r, s, A_line(d_tok), a)
+			})
+		coe_rt(0, r0, s0, A_line0, a_in)
+	}
+
+	let coe_chk_body := {mk_coe} => {
+		let sigma_fam_line := Val.conc({ln, mk_x, r_in, a1_in} => {j} =>
+			type_data(ln(j)).snd(mk_coe(r_in, j, mk_x)(a1_in)))
+		let pi_coe_v := Val.conc(mk_pi_coe_with(mk_coe))
+		let list_coe_v := Val.conc(mk_list_coe_with(mk_coe))
+		let fst_line_v := Val.conc({ln} => {j} => type_data(ln(j)).fst)
+		Chk.prim({payload_v, x} => {
+			let (r_v, s_v, A_line_v) := unpack_v3(payload_v)
+			E0 <- Chk.get_ev
+			let rr := Eval.deep_resolve(E0, r_v)
+			let rs := Eval.deep_resolve(E0, s_v)
+			_  <- Chk.guard(is_dim_val(E0, rr) && is_dim_val(E0, rs), {_} => Why.fault(Why.bad_form("Coe")))
+			_  <- if (Eval.sure(E0)) { Chk.pure(t) } else {
+				Chk.with_ev(Eval.unchecked(E0), {
+					A_r <- Chk.eval(A_line_v, rr)
+					Chk.val(A_r, x)
+				})
+			}
+			let coe_go := fix({coe_v, mr, ms, line_v, ma} => {
+				Ec <- Chk.get_ev
+				let r_r := Eval.deep_resolve(Ec, mr)
+				let r_s := Eval.deep_resolve(Ec, ms)
+				if (val_eq(Ec, r_r, r_s)) { Chk.pure(ma) }
+				else {
+					nx <- Chk.bump_next
+					let id := mk_fresh(pair("dim", nx))
+					A_i <- Chk.with_ev(with_dim(id, Eval.unchecked(Ec)), Chk.eval(line_v, id))
+					let coe_mid := fix({cm, cm_r, cm_s, A_mid, cm_a} => {
+						Em <- Chk.get_ev
+						let rr0 := Eval.deep_resolve(Em, cm_r)
+						let rs0 := Eval.deep_resolve(Em, cm_s)
+						let A_u := Eval.unbox_val(Em, Eval.deep_resolve(Em, A_mid))
+						if (val_eq(Em, rr0, rs0)) { Chk.pure(cm_a) }
+						else if (is_cub_sym(A_u)) {
+							match Val.sym_val(A_u) {
+								CubTerm.KanNeutral(fn_chk, ndata) => fn_chk(coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a)
+								_ => { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) }
+							}
+						}
+						else {
+							let fc := type_facets_v(A_u)
+							if (not(is_leaf(fc)) && not(is_leaf(fc.kan)) && not(is_leaf(fc.kan.coe))) {
+								fc.kan.coe(chk_kan_ops, id, rr0, rs0, type_data_v(A_u), cm_a)
+							}
+							else if (is_former_v(A_u, "Sigma") && Val.is_fork(Eval.deep_resolve(Em, cm_a))) {
+								let (X_mid, _fam_mid) := unpack_v2(type_data_v(A_u))
+								let (a1, a2) := unpack_v2(Eval.deep_resolve(Em, cm_a))
+								b1   <- cm(rr0, rs0, X_mid, a1)
+								xl   <- Chk.eval(fst_line_v, line_v)
+								f1   <- Chk.eval(sigma_fam_line, line_v)
+								f2   <- Chk.eval(f1, xl)
+								f3   <- Chk.eval(f2, rr0)
+								f_ln <- Chk.eval(f3, a1)
+								b2   <- coe_v(rr0, rs0, f_ln, a2)
+								Chk.pure(Val.fork(b1, b2))
+							}
+							else if (is_former_v(A_u, "Pi") && Val.occurs(id, A_u)) {
+								c1 <- Chk.eval(pi_coe_v, line_v)
+								c2 <- Chk.eval(c1, rr0)
+								c3 <- Chk.eval(c2, rs0)
+								Chk.eval(c3, cm_a)
+							}
+							else if (is_former_v(A_u, "List") && Val.occurs(id, A_u)) {
+								c1 <- Chk.eval(list_coe_v, line_v)
+								c2 <- Chk.eval(c1, rr0)
+								c3 <- Chk.eval(c2, rs0)
+								Chk.eval(c3, cm_a)
+							}
+							else {
+								A_r0 <- Chk.sure(Chk.eval(line_v, rr0))
+								A_s  <- Chk.sure(Chk.eval(line_v, rs0))
+								Es   <- Chk.get_ev
+								let A_ru := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_r0))
+								let A_su := Eval.unbox_val(Es, Eval.deep_resolve(Es, A_s))
+								if (not(Val.occurs(id, A_u)) && val_eq(Es, A_u, A_ru) && val_eq(Es, A_u, A_su)) { Chk.pure(cm_a) }
+								else if (Val.occurs(id, A_u) && is_type_v(A_u) && not(is_former_v(A_u, "Abs"))) { Chk.fail(Why.unsure(Why.bad_form("Coe"))) }
+								else { Chk.fresh("coe", A_su) }
+							}
+						}
+					})
+					coe_mid(r_r, r_s, A_i, ma)
+				}
+			})
+			coe_go(rr, rs, A_line_v, x)
+		})
+	}
+
+	let rec coe_pair := {_u} => {
+		let mk_coe := {r, s, l} => {
+			let cp := coe_pair(is_leaf(r))
+			mk_prim(cp.fst, cp.snd, pair(r, pair(s, l)))
+		}
+		pair({x, p} => coe_rt_body(mk_coe, x, p), coe_chk_body(mk_coe))
+	}
+	let coe_pair_v := coe_pair(true)
+	let rt_coe := coe_pair_v.fst
+	let chk_coe := coe_pair_v.snd
 
 	impl Kan {
 		/// Type-directed Kan coercion `Kan.coe(r, s, A_line, a) : A_line(s)` (regular: `Kan.coe(r, r, A, a) = a`)
