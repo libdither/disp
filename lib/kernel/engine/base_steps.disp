@@ -18,7 +18,7 @@ raw {
 	mk_type_val_f : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 		Val.fork(Val.conc(drive_stem), Val.fork(Val.leaf, Val.fork(Val.conc(lvl), Val.fork(data_v, Val.conc(fns)))))
 	mk_type_val : {data_v : Tree, chk_fn : Tree, asm_fn : Tree} -> Val :=>
-		mk_type_val_f(0, data_v, pair(chk_fn, pair(asm_fn, pair("", pair("", pair(t, t))))))
+		mk_type_val_f(0, data_v, pair({_fns} => chk_fn, pair({_fns} => asm_fn, pair("", pair("", pair(t, t))))))
 
 	/// Result when the current evaluator context has been pruned (`Why.unsure(Why.stuck("Family"))` under `sure`, else `done(fl)`)
 	pruned_res : {E : Eval, fl : Nat} -> Tree :=> if (Eval.sure(E)) { Why.unsure(Why.stuck("Family")) } else { done(fl) }
@@ -104,34 +104,18 @@ raw {
 			on_app(pred_v, u, hit(pred_v, u), ws(u, spl(go, pred_v, u), with_raw(u, E))))
 	}
 
-	/// Unpack `(chk(d_v), asm(d_v))` from a `Val`-space `TypeVal`, or `nothing` if not a built kernel type
-	let try_type_pair := {T_v} =>
-		if (is_type_v(T_v)) {
-			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
-			if (Val.is_conc(fns_v)) {
-				let (chk_fn, asm_fn, _m) := Val.conc_val(fns_v)
-				found(pair(chk_fn(d_v), asm_fn(d_v)))
-			}
-			else { nothing }
-		}
-		else { nothing }
-
-	let pred_check_r := {run_fn, as_type_fn, T_v, E, fuel, next, v, k} => {
+	let pred_check_r := {run_fn, chk_fn, T_v, E, fuel, next, v, k} => {
 		let T_u := unbox_ty_v(E, T_v)
-		if (T_u != T_v && is_type_v(T_u)) {
-			as_type_fn(T_u).fst(E, fuel, next, v, k)
-		}
+		if (T_u != T_v && is_type_v(T_u)) { chk_fn(T_u)(E, fuel, next, v, k) }
 		else {
 			let allow_fast := Val.is_conc(T_v) && not(raw_occurs(drive_type, Val.conc_val(T_v)))
 			run_pred_check_r(run_fn, allow_fast, T_v, E, fuel, next, v, Eval.deep_resolve(E, v), k)
 		}
 	}
 
-	let pred_assume_r := {run_fn, as_type_fn, wd_fn, T_v, u, backing, E} => {
+	let pred_assume_r := {run_fn, asm_fn, wd_fn, T_v, u, backing, E} => {
 		let T_u := unbox_ty_v(E, T_v)
-		if (T_u != T_v && is_type_v(T_u)) {
-			as_type_fn(T_u).snd(u, backing, E)
-		}
+		if (T_u != T_v && is_type_v(T_u)) { asm_fn(T_u)(u, backing, E) }
 		else if (backing == "None") {
 			if (Val.is_conc(T_v) && raw_occurs(drive_type, Val.conc_val(T_v))) { with_fact_r(run_fn, T_v, u, Val.true, with_raw(u, E)) }
 			else {
@@ -144,19 +128,40 @@ raw {
 		else { refute_pred(T_v, backing.snd, E, {rc} => with_subst(u, rc, E)) }
 	}
 
-	let as_type_for := {run_fn} => {
+	let check_for := {run_fn} => fix({go, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); fns.fst(fns, d_v) }
+			else { pred_check_r(run_fn, go, T_v) }
+		}
+		else { pred_check_r(run_fn, go, T_v) })
+
+	let assume_for := {run_fn} => {
 		let wd_fn := with_data_for(run_fn)
-		let pred_fb := fix({fb, T_v} => {
-			let rec_at := {Tv} => { let hit := try_type_pair(Tv); if (is_found(hit)) { hit.snd } else { fb(Tv) } }
-			pair(pred_check_r(run_fn, rec_at, T_v), pred_assume_r(run_fn, rec_at, wd_fn, T_v))
-		})
-		{T_v} => { let hit := try_type_pair(T_v); if (is_found(hit)) { hit.snd } else { pred_fb(T_v) } }
+		fix({go, T_v} =>
+			if (is_type_v(T_v)) {
+				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+				if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); let (_c, asm, _m) := fns; asm(fns, d_v) }
+				else { pred_assume_r(run_fn, go, wd_fn, T_v) }
+			}
+			else { pred_assume_r(run_fn, go, wd_fn, T_v) })
 	}
 
-	let fast_as := {run_fn, T_v} => {
-		let hit := try_type_pair(T_v)
-		if (is_found(hit)) { hit.snd } else { as_type_for(run_fn)(T_v) }
-	}
+	let fast_check := {run_fn, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); fns.fst(fns, d_v) }
+			else { check_for(run_fn)(T_v) }
+		}
+		else { check_for(run_fn)(T_v) }
+
+	let fast_assume := {run_fn, T_v} =>
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			if (Val.is_conc(fns_v)) { let fns := Val.conc_val(fns_v); let (_c, asm, _m) := fns; asm(fns, d_v) }
+			else { assume_for(run_fn)(T_v) }
+		}
+		else { assume_for(run_fn)(T_v) }
 
 	/// `S` step applying a callable type `T = t(drive_type, K meta)` to `x`
 	let s_type_step := {run_fn, self, fuel, next, f, b, x, stack, k} => {
@@ -166,7 +171,7 @@ raw {
 			run_fn(self, fuel, next, Eval.deliver_m(self, Val.conc(drive_type(Val.conc_val(rx), Val.conc_val(meta_v))), stack), k)
 		}
 		else {
-			let r := fast_as(run_fn, f).fst(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
+			let r := fast_check(run_fn, f)(Eval.unchecked(self), fuel, next, x, {_E, fl, _nx, _res} => done(fl))
 			if (is_yes(r)) { run_fn(self, r.snd, next, Eval.deliver_m(self, Val.true, stack), k) }
 			else if (Why.is_wall(r)) { r }
 			else if (raw_safe(self, rx)) { run_fn(self, fuel, next, Eval.deliver_m(self, Val.call(f, x), stack), k) }
@@ -184,7 +189,7 @@ raw {
 		else {
 			let run_abs := {E_ok, fl_ok, nx_ok} => {
 				let u := Val.unk(pair("as", fn_v))
-				let E1 := fast_as(run_fn, T_v).snd(u, "None", E_ok)
+				let E1 := fast_assume(run_fn, T_v)(u, "None", E_ok)
 				let r := Eval.try_sym_head(E1, fl_ok, nx_ok, u, x, stack, k)
 				if (r == "Defer") { run_fn(E_ok, fl_ok, nx_ok, Machine.run(fn_v, x, stack), k) }
 				else { r }
@@ -193,7 +198,7 @@ raw {
 				let E_sub :=
 					if (Val.is_conc(T_v) && Val.is_conc(fn_v)) { Eval.set_depth(Eval.unchecked(E_in), CHECK_DEPTH) }
 					else { Eval.unchecked(E_in) }
-				Eval.sub_check(E_in, nx_in, fast_as(run_fn, T_v).fst(E_sub, fl_in, nx_in, fn_v), run_abs)
+				Eval.sub_check(E_in, nx_in, fast_check(run_fn, T_v)(E_sub, fl_in, nx_in, fn_v), run_abs)
 			}
 			let in_rec := is_fork(Eval.rec_ctx(self)) && Eval.rec_ctx(self).fst == fn_v
 			if (not(in_rec) && Val.is_conc(T_v) && Val.is_conc(fn_v)) {
@@ -272,7 +277,7 @@ raw {
 				both(with_subst(x, Val.true, with_eq(cf.snd, cx, self)), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (is_type_v(cf)) {
-				both(fast_as(run_fn, cf).snd(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
+				both(fast_assume(run_fn, cf)(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (not(Val.is_if_triage(f))) { Why.unsure(Why.stuck("Triage")) }
 			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), with_fact_r(run_fn, cf, cx, Val.false, self)) }
@@ -383,12 +388,12 @@ raw {
 	restore_step_cap : {E_saved : Eval, E_cur : Eval} -> Eval :=>
 		Eval.set_mode(Eval.set_cap(E_cur, Eval.cap(E_saved)), Eval.mode(E_saved))
 
-	as_type_v :: Tree -> Tree := as_type_for(Eval.run)
 	base_tok_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tok_r(Eval.run)
 	base_tri_step :: Eval -> Nat -> Nat -> Tree -> Tree -> List(Tree) -> Tree -> Tree := base_tri_r(Eval.run)
 	run_pred_check :: Bool -> Tree -> Eval -> Nat -> Nat -> Tree -> Tree -> Tree -> Tree := run_pred_check_r(Eval.run)
-	check_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).fst
-	assume_of_v :: {T_v : Tree} -> Tree :=> as_type_v(T_v).snd
+	check_of_v :: Tree -> Tree := check_for(Eval.run)
+	assume_of_v :: Tree -> Tree := assume_for(Eval.run)
+	as_type_v :: {T_v : Tree} -> Tree :=> pair(check_of_v(T_v), assume_of_v(T_v))
 	as_type :: {T : Tree} -> Tree :=> as_type_v(Val.conc(T))
 	check_of :: {T : Tree} -> Tree :=> check_of_v(Val.conc(T))
 	assume_of :: {T : Tree} -> Tree :=> assume_of_v(Val.conc(T))

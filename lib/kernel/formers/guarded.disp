@@ -93,9 +93,9 @@ raw {
 				check_of_v(Val.conc(Unit))(Eval.unchecked(self), fuel, next, x, {E_u, fl1, nx1, _ok} =>
 					call_backed(E_u, fl1, nx1, c_v, Val.leaf, A_v, "lref", stack, k)), E))
 
-	let later_fns := mk_former(later_chk, later_asm, "Later", "Fn", {d_v} => pair("Sub1", d_v))
-	Later : {A : TypeVal} -> TypeVal :=> mk_type_f_at(type_level(A), A, later_fns)
-	later_t_v : {A_v : Val} -> Val :=> mk_type_val_f(0, A_v, later_fns)
+	let later_fns := Former.mk(later_chk, later_asm, "Later", "Fn", {d_v} => pair("Sub1", d_v), t)
+	Later : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, later_fns)
+	later_t_v : {A_v : Val} -> Val :=> Former.val(0, A_v, later_fns)
 
 	/// Clock-closed global modality `Always(A)` (right adjoint `lim` over clocks):
 	/// forbids referencing outer guarded `Later` handles inside `v`, and unlocks forcing on assumed values.
@@ -123,66 +123,59 @@ raw {
 		},
 		{A_v, u, c_v, E} => assume_of_v(A_v)(u, pair("Some", c_v), E))
 
-	let always_fns := mk_former(always_chk, always_asm, "Always", "", {d_v} => pair("Sub1", d_v))
-	Always : {A : TypeVal} -> TypeVal :=> mk_type_f_at(type_level(A), A, always_fns)
-	always_t_v : {A_v : Val} -> Val :=> mk_type_val_f(0, A_v, always_fns)
+	let always_fns := Former.mk(always_chk, always_asm, "Always", "", {d_v} => pair("Sub1", d_v), t)
+	Always : {A : TypeVal} -> TypeVal :=> Former.at(type_level(A), A, always_fns)
+	always_t_v : {A_v : Val} -> Val :=> Former.val(0, A_v, always_fns)
 
 	/// Guarded coinductive fixed point `Nu(F)` satisfying `Nu(F) ~= F(Later(Nu(F)))`.
 	/// Intro: unfolds once to `F(Later(Nu(F)))`.
 	/// Elim: lazily unfolds one layer on triage or call (propagating `Always` openness to recursive `Later` slots).
-	let rec nu_dispatch : Pair(List(Nat), Val) -> Any := {req} => {
-		let (mode, F_v) := req
-		let fns := mk_former({d} => nu_dispatch(pair("chk", d)), {d} => nu_dispatch(pair("asm", d)), "Nu", "Inf", t)
-		let nu_t_v := {Fv} => mk_type_val_f(0, Fv, fns)
-		if (mode == "chk") {
-			{E_in, fuel, next, v, k} =>
-				Chk.if_tagged(pair("Nu", F_v), v, {
-					B_v <- Chk.apply_fam(F_v, later_t_v(nu_t_v(F_v)))
-					_   <- Chk.val(B_v, v)
-					Chk.pure(v)
-				})(E_in, fuel, next, k)
+	let nu_chk := {fns, F_v, E_in, fuel, next, v, k} =>
+		Chk.if_tagged(pair("Nu", F_v), v, {
+			B_v <- Chk.apply_fam(F_v, later_t_v(Former.val(0, F_v, fns)))
+			_   <- Chk.val(B_v, v)
+			Chk.pure(v)
+		})(E_in, fuel, next, k)
+	let nu_asm := {fns, F_v, u, backing, E} => {
+		let nu_v := Former.val(0, F_v, fns)
+		if (backing == "None") {
+			let is_open := get_always(E)
+			let rec_arg := if (is_open) { always_t_v(later_t_v(nu_v)) } else { later_t_v(nu_v) }
+			let unfold_and := {self, fuel, next, cont} => {
+				let finish := {E_s, fl1, nx1, B_v} => {
+					let u1 := mk_fresh(pair("nu", pair(u, nx1)))
+					let E1 := assume_of_v(B_v)(u1, "None", with_subst(u, u1, E_s))
+					cont(E1, fl1, succ(nx1), u1)
+				}
+				if (Val.is_conc(F_v) && Val.is_conc(rec_arg)) {
+					finish(self, fuel, next, Val.conc(Val.conc_val(F_v)(Val.conc_val(rec_arg))))
+				}
+				else { Eval.pure(self, fuel, next, F_v, rec_arg, finish) }
+			}
+			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (Val.is_tag_ask(f) && Val.sym_val(f) == pair("Nu", F_v)) { true }
+				else if (x == u && Val.is_triage(f)) {
+					unfold_and(self, fuel, next, {E1, fl1, nx1, u1} =>
+						Eval.exec(E1, fl1, nx1, Machine.run(f, u1, stack), k))
+				}
+				else if (f == u && not(Val.is_lazy_arg(x))) {
+					unfold_and(self, fuel, next, {E1, fl1, nx1, u1} =>
+						Eval.exec(E1, fl1, nx1, Machine.run(u1, x, stack), k))
+				}
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
 		}
 		else {
-			{u, backing, E} =>
-				if (backing == "None") {
-					let is_open := get_always(E)
-					let rec_arg := if (is_open) { always_t_v(later_t_v(nu_t_v(F_v))) } else { later_t_v(nu_t_v(F_v)) }
-					let unfold_and := {self, fuel, next, cont} => {
-						let finish := {E_s, fl1, nx1, B_v} => {
-							let u1 := mk_fresh(pair("nu", pair(u, nx1)))
-							let E1 := assume_of_v(B_v)(u1, "None", with_subst(u, u1, E_s))
-							cont(E1, fl1, succ(nx1), u1)
-						}
-						if (Val.is_conc(F_v) && Val.is_conc(rec_arg)) {
-							finish(self, fuel, next, Val.conc(Val.conc_val(F_v)(Val.conc_val(rec_arg))))
-						}
-						else { Eval.pure(self, fuel, next, F_v, rec_arg, finish) }
-					}
-					Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-						if (Val.is_tag_ask(f) && Val.sym_val(f) == pair("Nu", F_v)) { true }
-						else if (x == u && Val.is_triage(f)) {
-							unfold_and(self, fuel, next, {E1, fl1, nx1, u1} =>
-								Eval.exec(E1, fl1, nx1, Machine.run(f, u1, stack), k))
-						}
-						else if (f == u && not(Val.is_lazy_arg(x))) {
-							unfold_and(self, fuel, next, {E1, fl1, nx1, u1} =>
-								Eval.exec(E1, fl1, nx1, Machine.run(u1, x, stack), k))
-						}
-						else { prev(self, fuel, next, f, x, stack, k) }, E)
-				}
-				else {
-					let rec_arg := later_t_v(nu_t_v(F_v))
-					let rF := Eval.deep_resolve(E, F_v)
-					if (Val.is_conc(rF)) {
-						let B_v := Val.conc(Val.conc_val(rF)(Val.conc_val(rec_arg)))
-						assume_of_v(B_v)(u, backing, E)
-					}
-					else { E }
-				}
+			let rec_arg := later_t_v(nu_v)
+			let rF := Eval.deep_resolve(E, F_v)
+			if (Val.is_conc(rF)) {
+				let B_v := Val.conc(Val.conc_val(rF)(Val.conc_val(rec_arg)))
+				assume_of_v(B_v)(u, backing, E)
+			}
+			else { E }
 		}
 	}
-	let nu_fns := mk_former({d} => nu_dispatch(pair("chk", d)), {d} => nu_dispatch(pair("asm", d)), "Nu", "Inf", t)
-	Nu : {F : Any} -> Type_0 :=> mk_type_f(F, nu_fns)
+	let nu_fns := Former.self(nu_chk, nu_asm, "Nu", "Inf", t, t)
+	Nu : {F : Any} -> Type_0 :=> Former.of(F, nu_fns)
 
 	/// Runtime & check-mode Löb fixed point `gfix(T, body) : Later(T)` via generic `mk_prim` (zero engine hooks)
 	let rec rt_gfix := {_u, p} => {

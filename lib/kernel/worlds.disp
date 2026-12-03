@@ -148,11 +148,9 @@ raw {
 			with_sub_univ_tag(tag, supers, lvl, real_v, with_sub_univ_tag(tag, supers, lvl, u, with_abs_type(u, real_v, E)))
 		},
 		{payload, u, c_v, E} => refute_if_yes(sub_univ_chk, payload, u, c_v, E))
-	let sub_univ_fns := mk_leaf_former(sub_univ_chk, sub_univ_asm, "SubUniv", "")
+	let sub_univ_fns := Former.mk(sub_univ_chk, sub_univ_asm, "SubUniv", "", t, t)
 	SubUniverse : {tag : List(Nat), supers : List(List(Nat)), lvl : Nat, allow_fn : Any} -> TypeVal :=>
-		mk_type_f_at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
-
-	is_sub_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "SubUniv"
+		Former.at(succ(lvl), pair(tag, pair(supers, pair(lvl, allow_fn))), sub_univ_fns)
 
 	// ---------------------------------------------------------------- Built-in type worlds (sub-universes)
 	/// Which former families a built-in world admits

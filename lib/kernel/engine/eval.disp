@@ -367,8 +367,8 @@ raw {
 
 	/// Direct runtime driver for callable types: `T(v)` runs `T`'s checker on `Val.conc(v)` and returns `Bool`
 	drive_type := {v, meta_p} => {
-		let (_lvl, data, chk_fn, _rest) := meta_p
-		is_yes(chk_fn(Val.conc(data))(E_check_base, CHECK_FUEL, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
+		let (_lvl, data, fns) := meta_p
+		is_yes(fns.fst(fns, Val.conc(data))(E_check_base, CHECK_FUEL, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
 	}
 	drive_stem := t(drive_type)
 
@@ -525,7 +525,7 @@ raw {
 	}
 
 	/// Generic opaque barrier layer: blocks `Inspect`, optionally `Apply` (`blk_app`), and optionally `Compare` (`blk_eq`)
-	with_barrier : {tag : Tree, blk_app : Bool, blk_eq : Bool, wall_fn : Tree -> Tree, u : Tree, E : Eval} -> Eval :=>
+	with_barrier : {tag : Tree, blk_app : Bool, blk_eq : Bool, wall_fn : Tree, u : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (blk_eq && Val.is_eq_ask(f)) { wall_fn(Why.barrier("Compare", tag)) }
 			else if (blk_app && f == u && not(Val.is_lazy_arg(x))) { wall_fn(Why.barrier("Apply", tag)) }
