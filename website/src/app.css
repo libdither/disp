@@ -293,6 +293,17 @@
   color-scheme: dark;
 }
 
+/* scripts off: nothing writes data-theme or --mix, so the system's preference picks the end */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --mix: 1;
+    --grad-seasons: linear-gradient(90deg, #6ecf7e 0%, #43c08a 34%, #c8bd4f 62%, #edc264 80%, #e8916a 100%);
+    --shadow-soft: 0 2px 14px -4px rgba(0, 0, 0, 0.5);
+    --shadow-lift: 0 10px 30px -10px rgba(0, 0, 0, 0.66);
+    color-scheme: dark;
+  }
+}
+
 * { box-sizing: border-box; }
 
 html, body {

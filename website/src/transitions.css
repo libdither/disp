@@ -1,0 +1,89 @@
+/* Page-to-page motion, after dither.link's: the old page clears upward, then the next one rises
+   in; the header and the warning bar stay put, the active tab's sprout glides to its new tab,
+   and side panels leave and arrive by their own edge.
+
+   One set of rules serves both kinds of navigation: an in-page one (the layout wraps it in a
+   view transition and sets .vt-nav for its length) and a full page load with scripts off, where
+   <html> never gets .js. Names are scoped to those two cases because a named element becomes a
+   stacking context, which would otherwise hold pop-ups under the sticky header. The opt-in for
+   full page loads (@view-transition) is inline in app.html. */
+
+:root:is(.vt-nav, :not(.js)) {
+  & .warnbar { view-transition-name: site-warn; }
+  & .navlink.active .sprout { view-transition-name: nav-sprout; transition: none; }
+}
+@media (min-width: 981px) {
+  :root:is(.vt-nav, :not(.js)) {
+    & .learn > .sidebar { view-transition-name: learn-toc; }
+    & .compare aside.right { view-transition-name: compare-radar; }
+    & .wiki-page aside.toc-col { view-transition-name: wiki-toc; }
+    & .wiki-page aside.infobox-col { view-transition-name: wiki-info; }
+    & .sidepane { view-transition-name: play-side; }
+  }
+}
+
+@keyframes vt-rise-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes vt-rise-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes vt-from-left { from { opacity: 0; transform: translateX(-100%); } }
+@keyframes vt-to-left { to { opacity: 0; transform: translateX(-100%); } }
+@keyframes vt-from-right { from { opacity: 0; transform: translateX(48px); } }
+@keyframes vt-to-right { to { opacity: 0; transform: translateX(48px); } }
+@keyframes vt-sprout-in { from { opacity: 0; transform: scale(0); } }
+@keyframes vt-sprout-out { to { opacity: 0; transform: scale(0); } }
+
+/* a click during the motion reaches the page underneath */
+:root:is(.vt-nav, :not(.js))::view-transition { pointer-events: none; }
+
+/* out (0 to 150ms), then in (145 to 415ms); anything on one page only follows the page */
+:root:is(.vt-nav, :not(.js))::view-transition-old(root),
+:root:is(.vt-nav, :not(.js))::view-transition-old(*):only-child {
+  animation: vt-rise-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-new(root),
+:root:is(.vt-nav, :not(.js))::view-transition-new(*):only-child {
+  animation: vt-rise-in 270ms cubic-bezier(0.22, 1, 0.36, 1) 145ms both;
+}
+
+:root:is(.vt-nav, :not(.js))::view-transition-group(site-warn) { z-index: 100; }
+
+:root:is(.vt-nav, :not(.js))::view-transition-group(nav-sprout) {
+  z-index: 101;
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root:is(.vt-nav, :not(.js))::view-transition-old(nav-sprout):only-child {
+  animation: vt-sprout-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: 50% 100%;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-new(nav-sprout):only-child {
+  animation: vt-sprout-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) 145ms both;
+  transform-origin: 50% 100%;
+}
+
+/* panels on both pages (one wiki article to the next) stay pinned; otherwise they slide */
+:root:is(.vt-nav, :not(.js))::view-transition-group(learn-toc),
+:root:is(.vt-nav, :not(.js))::view-transition-group(wiki-toc),
+:root:is(.vt-nav, :not(.js))::view-transition-group(play-side),
+:root:is(.vt-nav, :not(.js))::view-transition-group(compare-radar),
+:root:is(.vt-nav, :not(.js))::view-transition-group(wiki-info) {
+  z-index: 10;
+  animation-duration: 140ms;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-old(learn-toc):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-old(wiki-toc):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-old(play-side):only-child {
+  animation: vt-to-left 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-new(learn-toc):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-new(wiki-toc):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-new(play-side):only-child {
+  animation: vt-from-left 340ms cubic-bezier(0.22, 1, 0.36, 1) 155ms both;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-old(compare-radar):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-old(wiki-info):only-child {
+  animation: vt-to-right 175ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+:root:is(.vt-nav, :not(.js))::view-transition-new(compare-radar):only-child,
+:root:is(.vt-nav, :not(.js))::view-transition-new(wiki-info):only-child {
+  animation: vt-from-right 340ms cubic-bezier(0.22, 1, 0.36, 1) 185ms both;
+}
