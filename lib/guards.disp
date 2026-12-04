@@ -4,6 +4,7 @@ raw {
 	open use raw "prelude.disp"
 	open use raw "kernel/engine.disp"
 	open use raw "kernel/formers.disp"
+	open use raw "kernel/types.disp"
 	open use raw "kernel/kernel.disp"
 	open use raw "kernel/surface.disp"
 

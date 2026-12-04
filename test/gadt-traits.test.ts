@@ -75,7 +75,7 @@ impl Vec {
 `
 
 const EXPR_DEFS = `
-let id_equiv : {A : Type_0} -> Path(Type_0, A, A) :=>
+let id_equiv : {A : SetType_0} -> Path(Type_0, A, A) :=>
 \tpair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
 
 let coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)

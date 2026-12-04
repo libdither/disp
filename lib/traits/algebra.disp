@@ -86,7 +86,7 @@ NatAddMonoid : Monoid := Monoid.new{
 let rec list_app : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
 	if (xs.is_nil) { ys } else { cons(xs.head, list_app(xs.tail, ys)) }
 
-ListMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
+ListMonoid : {A : SetType_0} -> Monoid :=> Monoid.new{
 	T := List(A)
 	zero := []
 	op := list_app
@@ -95,8 +95,8 @@ ListMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
 	assoc := fix({go, a, b, c} => if (a.is_nil) { t } else { go(a.tail, b, c) })
 }
 
-/// Endomorphism monoid `(A -> A, id, forward compose)` for any level-0 type `A`
-EndoMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
+/// Endomorphism monoid `(A -> A, id, forward compose)` for any 0-truncated set `A`
+EndoMonoid : {A : SetType_0} -> Monoid :=> Monoid.new{
 	T := A -> A
 	zero := {x} => x
 	op := {f, g} => {x} => g(f(x))
@@ -110,16 +110,16 @@ EndoMonoid : {A : Type_0} -> Monoid :=> Monoid.new{
 /// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Path` laws
 LawfulFunctor : {F : TypeFam} -> Type_1 :=> Record {
 	map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B)))
-	map_id : {A : Type_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx)
-	map_comp : {A : Type_0, B : Type_0, C : Type_0, fx : F(A), f : A -> B, g : B -> C} ->
+	map_id : {A : SetType_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx)
+	map_comp : {A : SetType_0, B : SetType_0, C : SetType_0, fx : F(A), f : A -> B, g : B -> C} ->
 		Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
 }
 
 impl LawfulFunctor {
 	new : {F : TypeFam,
 		map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))),
-		map_id : {A : Type_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx),
-		map_comp : {A : Type_0, B : Type_0, C : Type_0, fx : F(A), f : A -> B, g : B -> C} ->
+		map_id : {A : SetType_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx),
+		map_comp : {A : SetType_0, B : SetType_0, C : SetType_0, fx : F(A), f : A -> B, g : B -> C} ->
 			Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
 	} -> LawfulFunctor(F) :=> pair(map, pair(map_id, map_comp))
 
@@ -131,9 +131,9 @@ impl LawfulFunctor {
 LawfulMonad : {M : TypeFam} -> Type_1 :=> Record {
 	pure : Implicit({A} => A -> M(A))
 	flat_map : Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B)))
-	left_id : {A : Type_0, B : Type_0, x : A, f : A -> M(B)} -> Path(M(B), flat_map(pure(x), f), f(x))
-	right_id : {A : Type_0, mx : M(A)} -> Path(M(A), flat_map(mx, pure), mx)
-	assoc : {A : Type_0, B : Type_0, C : Type_0, mx : M(A), f : A -> M(B), g : B -> M(C)} ->
+	left_id : {A : SetType_0, B : SetType_0, x : A, f : A -> M(B)} -> Path(M(B), flat_map(pure(x), f), f(x))
+	right_id : {A : SetType_0, mx : M(A)} -> Path(M(A), flat_map(mx, pure), mx)
+	assoc : {A : SetType_0, B : SetType_0, C : SetType_0, mx : M(A), f : A -> M(B), g : B -> M(C)} ->
 		Path(M(C), flat_map(flat_map(mx, f), g), flat_map(mx, {x} => flat_map(f(x), g)))
 }
 
@@ -226,8 +226,8 @@ impl Monoid {
 					{_a, _b, _c, _d, f, g, h} => Monoid.assoc(m, f, g, h)))))
 }
 
-/// Category of level-0 types and total functions
-TypeCat : Category(Type_0, {A, B} => A -> B) := pair(
+/// Category of 0-truncated level-0 sets and total functions
+TypeCat : Category(SetType_0, {A, B} => A -> B) := pair(
 	{_A, x} => x,
 	pair(
 		{_A, _B, _C, f, g, x} => g(f(x)),
