@@ -504,7 +504,9 @@
        scrollable container, and any scroll-reveal (focus, find-in-page,
        automation) can wedge its content permanently out of view */
     overflow: clip;
-    padding: clamp(3rem, 9vh, 6.5rem) 0 2.5rem;
+    /* the wash runs up behind the row of links at the top of the page */
+    margin-top: calc(-1 * var(--nav-h));
+    padding: calc(clamp(3rem, 9vh, 6.5rem) + var(--nav-h) - 12px) 0 2.5rem;
   }
   /* dappled midmorning light through a canopy; it dims at dusk */
   .aurora {
