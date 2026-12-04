@@ -14,9 +14,11 @@ GC-free memory management with no annotations, no reference counting, and no
 binders; the compiler uses them to place duplication and erasure operations.
 
 Feature list: dependent types, row polymorphism, type classes, first-class linear
-types, open variants.
+types, open variants, and `@[extern]` C FFI / `ffi.*` pointer intrinsics on the
+LLVM compiler branch ([`base/src/ffi.soma`](https://github.com/gmntl/soma/blob/b8be70dfbdb6/base/src/ffi.soma#L46-L56)).
+Compare [Idris 2 / QTT](idris2-qtt.md), [Blight](blight.md), and [Vine / Ivy / IVM](vine.md).
 
-## Why it matters to disp: same three ingredients, opposite bet
+## Why disp should care: same three ingredients, opposite bet
 
 Soma combines *dependent types + QTT grading + interaction nets + native codegen* —
 which is, ingredient for ingredient, disp's G2 + G4 + §9 + §11. It is the closest
@@ -33,9 +35,9 @@ and HVM4 made the third (keep optimal sharing, lose attribution). Three projects
 three different points on the same tradeoff, and **disp has measured its own**:
 dropping memoization inflates work heavily (600× raw speed loss; the 4,000–67,000× on record has no benchmark in the repo).
 
-Bend 2 (Taelin's own product, September 2026) then made Soma's call — native code,
+[Bend 2](bend2.md) (Taelin's own product, September 2026) then made Soma's call — native code,
 unique ownership, no optimal sharing — and dropped its cost counter with it, leaving
-HVM4 dormant (`bend2.md`, `hvm4.md`). Two of the three points are now occupied by
+[HVM4](hvm4.md) dormant. Two of the three points are now occupied by
 people who tried the third first.
 
 Soma's tiering is the pragmatic engineering answer disp doesn't currently have:
@@ -58,7 +60,7 @@ engine. That is a genuinely different way to cash in the same theory.
 | G1 Substrate | ✗ 0% (none) | No programs-as-data; conventional [compiler pipeline](https://github.com/gmntl/soma/tree/2883df25496b/compiler). | 0 · 0 · 0 — conventional [compiler pipeline](https://github.com/gmntl/soma/tree/2883df25496b/compiler) in Lean and Rust |
 | G2 Specification | ◐ 45% (dependent+QTT) | Dependent types + QTT + row polymorphism ([README](https://github.com/gmntl/soma/blob/2883df25496b/README.md)). Real, though not a proof assistant. Equality: Not addressed. | 1 · 0 · 0 — dependent types + QTT + rows, not a proof assistant; quantities are a usage grade; equality not addressed |
 | G3 Trust | ✗ 0% (trusted compiler) | No LCF kernel; trust the compiler. | 0 · 0 · 0 — trust the compiler |
-| G4 Execution | ◐ 40%? (LLVM native) | LLVM native, GC-free, flat types at C cost ([README](https://github.com/gmntl/soma/blob/2883df25496b/README.md)). Best G4 among the dependently-typed indies. | 1 · 0 · ? — LLVM native, GC-free flat types at C cost; LLVM trusted; whether it can call out is not in the write-up |
+| G4 Execution | ◐ 55% (LLVM native) | LLVM native, GC-free, flat types at C cost ([README](https://github.com/gmntl/soma/blob/2883df25496b/README.md)), plus `@[extern]` C FFI and `ffi.*` intrinsics ([`base/src/ffi.soma`](https://github.com/gmntl/soma/blob/b8be70dfbdb6/base/src/ffi.soma#L46-L56)) returning outputs only. Best G4 among the dependently-typed indies. | 1 · 0 · ½(FFI) — LLVM native, GC-free flat types at C cost; LLVM trusted; `@[extern]` C FFI and `ffi.*` pointer intrinsics ([`base/src/ffi.soma`](https://github.com/gmntl/soma/blob/b8be70dfbdb6/base/src/ffi.soma#L46-L56)) return outputs only, no cost model |
 | G5 Search | ✗ 0% (none) | None. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal
@@ -72,10 +74,10 @@ engine. That is a genuinely different way to cash in the same theory.
   nets as the *search* substrate (superposition = candidate exploration). Soma
   shows the same nodes doing *memory management*. If disp's nets serve both roles,
   the cost model gets a second consumer, which strengthens §9.
-- **QTT quantities in binders as the grading carrier.** disp wants cost as one axis
-  of a graded semiring alongside usage/sharing/staging (§9). Soma ships the usage
-  axis in a real compiler with a native backend — the closest working precedent for
-  the ledger disp designed.
+- **QTT quantities in binders as the grading carrier.** disp now prototypes
+  `UsagePi`, sensitivity, stateful effects, and cost formers as Ring-2 plugins in
+  `lib/ext/resources.disp`; Soma lowers the usage axis directly into a native LLVM
+  backend — the closest working precedent for turning usage grades into zero-cost codegen.
 
 ## Where disp differs
 

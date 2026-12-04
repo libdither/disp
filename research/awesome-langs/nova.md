@@ -1,7 +1,7 @@
 # Nova — Russoul (solo)
 
 **Repo:** https://github.com/Russoul/Nova (4★, 473 files, pushed 2026-08-03 — committing daily)
-**Written in:** Idris 2. Docs at https://russoul.github.io/Nova
+**Written in:** [Idris 2](idris2-qtt.md). Docs at https://russoul.github.io/Nova
 **Verified:** 2026-08-03 (citations verified 2026-12-03 at commit `447ba7541c1b`)
 **Clone inspected:** yes — [`README.md`](https://github.com/Russoul/Nova/blob/447ba7541c1b/README.md), [`docs/`](https://github.com/Russoul/Nova/tree/447ba7541c1b/docs) ([`NovaFoundation.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaFoundation.txt), [`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt), [`NovaElaboration.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaElaboration.txt), [`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt))
 
@@ -16,9 +16,15 @@ with an architecture the README states precisely:
 That is disp's §12 architecture — untrusted clever producer, tiny trusted
 re-checker — applied to *elaboration* rather than optimization. Four separate
 specs: Foundation (the theory), Pipeline (architecture), Elaboration (surface
-syntax), Kernel (the rules).
+syntax), Kernel (the rules). [`docs/NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)
+draws the trust boundary explicitly: *"Everything above the kernel is UNTRUSTED.
+The elaborator may be arbitrarily clever; the discharge engine may search, rewrite,
+and heuristically match; none of it is believed."* Everything is re-checked by
+Nova's single Idris 2 kernel ([`docs/NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt));
+no second independent accepting checker exists (compare [Andromeda 2](andromeda.md)'s
+single-nucleus setup).
 
-## Why it matters to disp: the extensional choice
+## Why disp should care: the extensional choice
 
 Nova is the one project here that takes the **opposite** side of disp's crux (equality).
 
@@ -49,16 +55,16 @@ it looks like when applied to the whole type theory.
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | Standard elaborator/kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)); no programs-as-data. | 0 · 0 · 0 — standard elaborator and kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)), written in Idris 2 |
 | G2 Specification | ✅ 82% (extensional MLTT) | Full extensional MLTT ([`NovaFoundation.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaFoundation.txt)) — strictly stronger equality story than disp has. Equality: Extensional — the thing disp needs, obtained by paying undecidability and recovering it with certificates. | 1 · ½(no library) · 1 — extensional MLTT: anything provably equal is treated as equal and certificates recover decidability; solo, no library |
-| G3 Trust | ✅ 80%? (certificates) | Explicit small trusted kernel with its own spec document ([`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt)); certificate-carrying artifacts. Same shape as disp's. | 1 · 1 · ? — a small kernel with its own spec re-checks certificate-carrying artifacts; no independent checker is mentioned |
+| G3 Trust | ✅ 90% (certificates) | Explicit small trusted kernel with its own spec document ([`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt)) re-checking certificate-carrying artifacts from an untrusted elaborator ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)); no second independent checker exists. | 1 · 1 · ½(one core) — a small kernel ([`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt)) re-checks certificate-carrying artifacts from an untrusted elaborator ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)); no second independent checker exists |
 | G4 Execution | ✗ 0% (none) | Written in Idris 2, research-scale. No native codegen, no cost model, no systems ambition. | 0 · 0 · 0 — a research-scale Idris 2 program |
 | G5 Search | ✗ 0% (none) | No synthesis. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal
 
 - **The four-document discipline** (Foundation / Pipeline / Elaboration / Kernel as
-  separate specs). disp's docs table shows archive/live-kernel/TYPE_THEORY.typ at 5/10 quality and
-  several kernel files at 5/10; Nova's split is a model for what "the kernel is
-  source code written to be read" wants to become.
+  separate specs). disp's current evaluator-map kernel lives in `lib/kernel/`
+  (documented in `TYPE_SYSTEM.typ` and `TYPE_SYSTEM_GOALS.md`); Nova's four-way
+  split is a clean model for keeping kernel specs modular and readable.
 - **The certificate-carrying-artifact shape as a general answer to equality.** Worth
   reading `docs/NovaKernel.txt` specifically for what the kernel demands from the
   elaborator — that interface is the analogue of what disp's optimizer must emit.
@@ -68,14 +74,17 @@ it looks like when applied to the whole type theory.
 
 ## Where disp differs
 
-disp is trying to get extensional *power* on an intensional *substrate* by
-building a licensing relation (`~_T`) upward from cheap structural equality.
-Nova starts extensional and pays with certificates. disp's route buys O(1)
-conversion and a fast checker; Nova's buys the equality theory outright but has no
+disp gets extensional *power* on an intensional *substrate* by pairing O(1)
+hash-consed structural conversion with observational and cubical `Path`
+(`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`, compare
+[Narya](narya.md) and [Agda / Cubical](agda-cubical.md)) and kernel-certified
+morphism proofs (`lib/wasm/proofs.disp`). Nova starts extensional with equality
+reflection directly in the core and pays with certificates. disp's route buys O(1)
+conversion and a fast checker; Nova's buys equality reflection outright but has no
 performance story at all.
 
-The honest read: **Nova has already solved the half of equality that disp calls its
-make-or-break question — by choosing a theory where it isn't a question.** What
+The honest read: **Nova puts extensionality directly in the kernel via
+certificates — the opposite route from disp's observational/cubical `Path` layers.** What
 Nova cannot do is anything on G4/G5, which is most of why disp exists.
 
 ## Verdict

@@ -1,10 +1,10 @@
 # Bend 2 / BendTT / BendRT — Victor Taelin, Higher Order Co
 
-**Repo:** https://github.com/bendlang/bend (TypeScript + C, Apache-2.0; one squashed commit "Bend 2.0.4", 2026-09-17; 20,020★ inherited from the Bend 1 repo it was renamed from; verified 2026-09-17)
-**Verified:** 2026-09-17 (citations verified 2026-12-03 at commit `698b3c9094b8`)
-**Site:** https://bend-lang.com (higherorderco.com redirects there) · papers [`paper/BendTT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendTT.pdf), [`paper/BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf) (both written by an AI from the author's code, per their disclosure) · formalization [`bend2/bendtt.lean`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bendtt.lean) (originally `bend2/bend.lean`)
-**Predecessors:** Bend 1 (on HVM2, superseded, now `HigherOrderCO/Bend1`) and the runtime line in [`hvm4.md`](hvm4.md). The [README](https://github.com/bendlang/bend/blob/698b3c9094b8/README.md): "Bend 1 programs and HVM do not carry over."
-**Clone inspected:** yes — [`guide/GUIDE.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/GUIDE.md), both papers' Typst sources, [`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts) (3,734 lines, the checker), [`bend2/comp.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/comp.ts) (6,232, compiler + C/Metal/CUDA/JS runtimes), `bend2/bend.lean` (20,981), `bench/*/_pin_`, [`gates/`](https://github.com/bendlang/bend/tree/698b3c9094b8/gates), `tests/`, [`evals/`](https://github.com/bendlang/bend/tree/698b3c9094b8/evals), `demos/`
+**Repo:** https://github.com/bendlang/bend (TypeScript + C, Apache-2.0; 26,170★ inherited from Bend 1; launched from a squashed "Bend 2.0.4" commit on 2026-09-17 and since grown by 739 commits through release `v2.0.40` on 2026-11-06, HEAD pushed 2026-12-02)
+**Verified:** 2026-12-03 (commit `698b3c9094b8`)
+**Site:** https://bend-lang.com (higherorderco.com redirects there) · papers [`paper/BendTT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendTT.pdf), [`paper/BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf) (both written by an AI from the author's code, per their disclosure) · formalization [`bend2/bendtt.lean`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bendtt.lean) (originally `bend2/bend.lean`) · foreign effects [`guide/EFFECTS.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/EFFECTS.md)
+**Predecessors:** Bend 1 (on HVM2, superseded, now `HigherOrderCO/Bend1`) and the runtime line in [HVM4](hvm4.md) (compare [Vine / Ivy / IVM](vine.md), the one remaining general-purpose net language, and [Soma](soma.md)). The [README](https://github.com/bendlang/bend/blob/698b3c9094b8/README.md): "Bend 1 programs and HVM do not carry over."
+**Clone inspected:** yes — [`guide/GUIDE.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/GUIDE.md), [`guide/EFFECTS.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/EFFECTS.md), both papers' Typst sources, [`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts) (the checker), [`bend2/comp.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/comp.ts) (compiler + C/Metal/CUDA/JS runtimes), [`bend2/bendtt.lean`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bendtt.lean), [`CHANGELOG.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/CHANGELOG.md), `bench/*/_pin_`, [`gates/`](https://github.com/bendlang/bend/tree/698b3c9094b8/gates), `tests/`, [`evals/`](https://github.com/bendlang/bend/tree/698b3c9094b8/evals), `demos/`
 
 ## What it is
 
@@ -15,7 +15,7 @@ mistakes via proof": a human states claims in `LAWS.bend`, an AI writes the code
 and a `PROOF.bend` that fills each law with a def of the same name, and
 `bend PROOF.bend` is the merge gate. No tactics, no inference, no unification.
 
-## The three decisions that matter to disp
+## Why disp should care: three decisions
 
 **1. Consistency from affinity, not from universes.** `Type : Type` holds and
 there is no positivity check, and the theory is claimed consistent anyway. The
@@ -57,7 +57,11 @@ the CPU program and the GPU kernel. Self-reported on one Apple M4 Max:
 There is **no cost model**. The tests say it verbatim: "bend has no --stats"; the
 pre-release counter was dropped, and the cost and stats test directories are
 counter-less ports. Performance is policed instead by wall-time pins per machine
-with a 1.15× tolerance gate in CI.
+with a 1.15× tolerance gate in CI. Programs can call out to foreign C and JS
+through user-defined `IO(R)` effect imports
+([`guide/GUIDE.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/GUIDE.md#L28-L29),
+[`guide/EFFECTS.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/EFFECTS.md#L7-L34)),
+which splice C/JS handlers into the output and return outputs only.
 
 **3. The checker is fast because it does nothing clever.** One bidirectional pass
 with a usage counter per binder, everything annotated, nothing inferred. On
@@ -92,7 +96,7 @@ extra effort."
 | G1 Substrate | ✗ 0% (none) | No reflection: programs are never data, templates are textual, the checker ([`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts)) is TypeScript. | 0 · 0 · 0 — no reflection; templates re-parse closed source text at compile time; the checker ([`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts)) is TypeScript |
 | G2 Specification | ◐ 72% (affine dependent) | Dependent types with `Type : Type` ([`paper/BendTT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendTT.pdf), [`guide/GUIDE.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/GUIDE.md)), laws proven by defs over a small Base with the `Equal` lemmas; quantities `&0/&1/&2` are a usage grade, not cost; equality is intensional J with a written motive. | 1 · ½(small library) · ½(propositional) — affine dependent types with Type : Type, laws proven by defs over a small Base; quantities &0/&1/&2 are a usage grade; intensional J with a written motive, no extensionality |
 | G3 Trust | ◐ 40% (one-file kernel) | The kernel is one human-written file ([`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts)), about a thousand lines of checking logic inside 3,734; proofs are defs it checks, no certificate is minted, nothing re-checks, the [Lean model](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bendtt.lean) lags the checker, and the compiler's passes carry no evidence. | ½(one-file kernel) · ½(proof defs) · 0 — bend.ts is "the trusted kernel", one human-written file, checking in one pass; proofs are defs the kernel checks, no certificate minted; nothing re-checks, and the Lean model admittedly lags the checker |
-| G4 Execution | ◐ 40%? (native, GPU) | Near-C sequential, GPU through one C file ([`bend2/comp.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/comp.ts), [`paper/BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf)); clang, Metal and CUDA trusted and the C runtime unverified; the cost counter was dropped. | 1 · 0 · ? — 0.8–1.5× hand-written C sequential, 9–12× on 16 threads, up to 67× on the GPU, self-reported ([`BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf)); clang, Metal and CUDA trusted and the C runtime unverified; the pre-release interaction counter was dropped ("bend has no --stats"); whether it can call out is not in the write-up |
+| G4 Execution | ◐ 55% (native, GPU) | Near-C sequential, GPU through one C file ([`bend2/comp.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/comp.ts), [`paper/BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf)); clang, Metal and CUDA trusted and the C runtime unverified; user-defined foreign C/JS `IO` effects ([`guide/EFFECTS.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/EFFECTS.md#L7-L34)) return outputs only and the cost counter was dropped. | 1 · 0 · ½(FFI) — 0.8–1.5× hand-written C sequential, 9–12× on 16 threads, up to 67× on the GPU, self-reported ([`BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf)); clang, Metal and CUDA trusted and the C runtime unverified; user-defined foreign C/JS `IO` effects ([`EFFECTS.md`](https://github.com/bendlang/bend/blob/698b3c9094b8/guide/EFFECTS.md#L7-L34)) return outputs only and the pre-release `--stats` counter was dropped |
 | G5 Search | ◐ 35% (LLM loop) | Human `LAWS.bend`, AI-written `PROOF.bend`, checker as the gate ([`evals/`](https://github.com/bendlang/bend/tree/698b3c9094b8/evals)); Bender wraps commercial models; cost is never in the loop; no search of its own. | ½(external LLM loop) · ½(checker only) · 0 · 0 — the shipped loop is a human LAWS.bend, an AI-written PROOF.bend and the checker as the gate (Bender wraps Anthropic/OpenAI models); the checker scores, cost never does; no search of its own |
 
 ## What disp could steal
@@ -100,7 +104,7 @@ extra effort."
 1. **A whole-repo token budget as a CI gate.** `gates/repo.ts` allow-lists every
    tracked file and caps each at a token count (`bend.ts` 41k, `comp.ts` 61k, the
    guide 12k, each test 16k); anything else in the tree fails the build. Steal item
-   14 (Thermite's budget on a generated reference) applied to the entire repo, so an
+   14 ([Thermite](thermite.md)'s budget on a generated reference) applied to the entire repo, so an
    agent can hold it.
 2. **An eval arena in the tree.** `evals/` holds twenty law-proving tasks in five
    difficulty tiers, exempt from the caps ("the models' arena"). Steal item 4, a
@@ -123,29 +127,34 @@ extra effort."
 
 ## Where disp differs
 
-- **Types are programs in disp and syntax in Bend.** disp's checker is an ordinary
-  tree you apply; Bend's is one TypeScript file, and no Bend program can see or run
+- **Types are programs in disp and syntax in Bend.** disp's checker (`lib/kernel/`) is an ordinary
+  tree you apply (`accepts`, `why`, `refute_at`); Bend's is one TypeScript file, and no Bend program can see or run
   it. Bend's whole product loop lives outside the language.
-- **disp kept the cost counter; Bend threw it away.** disp's `--stats` steps and
-  `cold_equiv` are the one G4 asset disp has, and Bend's runtime paper argues that a
+- **disp kept the cost counter; Bend threw it away.** disp tracks deterministic `--stats` steps and
+  `cold_equiv` plus graded `(ops, misses)` returned by `wasm_exec` calibrated against Cranelift ns, whereas Bend's runtime paper argues that a
   readable cost model was *gained* by dropping nets, then ships without one.
-- **Equality.** Both are intensional. Bend accepts hand-written motives and no
-  extensionality as the price of a one-pass checker; disp's Q1 is whether a
-  decidable fragment can license enough rewrites to avoid that price.
+- **Equality.** Bend is strictly intensional with hand-written J motives and no
+  extensionality as the price of a one-pass checker; disp now ships both
+  observational `Path` (`lib/kernel/formers/path.disp`) and Cartesian cubical
+  `Path` (`lib/ext/cubical.disp`) with computable transport over its intensional
+  substrate.
 - **Search.** Bend's is a commercial LLM with the checker as the filter, and its
-  enumerative synthesizer never shipped. disp's optimizer is designed to be a
-  program in the language it optimizes.
+  enumerative synthesizer never shipped. disp's `evaluators/wasm-eval/flywheel/`
+  already combines enumerative search, learned templates, `egg` equality saturation,
+  and an optional LLM worker gated by kernel proofs and calibrated cost over Wasm-0/1
+  fragments (still TS-hosted, aimed at moving into disp).
 
 ## Verdict
 
 **The nearest shipped instance of the human-spec / AI-implementation / checker-gate
 loop, with an original consistency argument and a real mechanization, built by
 giving up the two things the old survey entry praised: the interaction-net runtime
-and the cost counter.** It is a data point against disp on equality (also
-intensional, shipped a proof language anyway) and for disp on cost (they dropped
-it, disp kept it). Caveats: one squashed commit, so no history to audit; the papers
-and the Lean proofs are AI-written by their own disclosure; the benchmarks are
+and the cost counter.** Since its squashed 2.0.4 launch it has matured rapidly
+(739 commits through `v2.0.40`, `bend-cache`, foreign C/JS effects), making it a
+live data point on intensional-only checking vs. disp's observational/cubical path
+equality and on cost (they dropped it, disp kept and calibrated it). Caveats: the papers
+and the [Lean](lean4.md) proofs are AI-written by their own disclosure; the benchmarks are
 unreproduced; the third-party notes site bend2.dev is stale and should not be
 cited.
 
-**Distance from disp's goals: ahead on G2 and on native speed, absent on G1, nothing on cost or on search of its own.**
+**Distance from disp's goals: ahead on general-program native/GPU speed, behind on G1 and equality, nothing on cost or on search of its own.**

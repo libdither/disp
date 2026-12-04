@@ -38,7 +38,7 @@ and an `agents/` folder, and
 [each of the 51 commits](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/blog/let-vx-handle-lean-proofs-for-you.html#L51)
 that added its 18,446 lines of Lean names an AI agent as a co-author.
 
-## The mechanism that matters to disp
+## Why disp should care
 
 **1. The type system reads a model of the hardware.** `GOALS.md` asks for "efficient deterministic
 models of the base hardware" encoded into the type system. Vx ships the memory half of that. A
@@ -105,13 +105,14 @@ to close.
   one at a time; the tests caught 93, and 11 of the 15 misses were rules no test checked. The z3
   post makes it the rule for the prover:
   [break each part on purpose and check its test fails](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/blog/what-compiling-against-z3-taught-us-about-trusting-provers.html#L268).
-  `lib/tests/rules.test.disp` already does this for the five rule lenses; Vx's miss rate is the
-  argument for doing it to `judge` and `lib/kernel/` too.
+  `lib/kernel/tests/exploits.test.disp` and `lib/kernel/tests/soundness_laws.disp`
+  already pin kernel soundness; Vx's miss rate is the argument for systematic
+  mutation testing across `lib/kernel/` too.
 - **The trust ledger as a compiler flag.** `vxc --audit` prints
   [each fact the compiler trusts without a proof](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/book/src/unsafe-and-ffi.md?plain=1#L246)
   and each use of trusted code, and `--no-trusted-code NAME` makes trusted code in a dependency an
-  error, so a new version of a package can't add any unnoticed. It is the axiom ledger of Thermite
-  and Verity, computed by the checker instead of kept beside it.
+  error, so a new version of a package can't add any unnoticed. It is the axiom ledger of [Thermite](thermite.md)
+  and [Verity](indie-ai-first-cluster.md), computed by the checker instead of kept beside it.
 - **A machine-file format, and citing every number in it.** When disp reaches the hardware bullet
   of `GOALS.md`, Vx's format (spaces with capacity and bandwidth, containment, edges, and a model
   that checks its own coherence before any program) is a working start. Its habit of stating the
@@ -130,7 +131,9 @@ a Rust program that no Vx program can read or call. The loop disp is after (a sp
 verdict, a search scored by it and by cost) has no counterpart: nothing in Vx searches programs,
 and its cost model ranks transfer routes, not candidates.
 
-On hardware Vx is far ahead. disp has no target model and runs on interpreters; Vx's checker
+On hardware Vx is far ahead. disp now models Wasm-0/1 in `lib/wasm/eval.disp` and JITs that
+fragment via Cranelift/V8 (`evaluators/wasm-eval/`), while general disp code still runs
+interpreted and disp has no GPU or memory-hierarchy model like Vx's; Vx's checker
 already rejects a program that doesn't fit a declared H100 and prices its data movement before it
 runs. That is half of what the hardware bullet of `GOALS.md` asks for, built for people writing
 GPU kernels rather than for a search.
@@ -138,7 +141,7 @@ GPU kernels rather than for a search.
 ## Verdict
 
 **The resource half of the hardware bullet of `GOALS.md`, shipped, and the best field report in
-this survey on how a solver-backed checker goes wrong.** Vx scores like Mojo on substrate, trust and search, and above
+this survey on how a solver-backed checker goes wrong.** Vx scores like [Mojo](mojo.md) on substrate, trust and search, and above
 it on specs and on reasoning about the target. Risk: it moves fast (3,320 commits in six months,
 mostly with agents, one main author, v0.0.5), and its speed numbers are self-reported on one
 machine each. Anything disp copies should name a commit.
