@@ -11,11 +11,23 @@
   import { encodeShared, decodeShared, isSharedHash } from '$lib/disp/share'
   import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
   import Inspector, { type InspectorError, type InspectorPanel } from '$lib/playground/Inspector.svelte'
-  import Sidebar, { type OutlineRow } from '$lib/playground/Sidebar.svelte'
+  import Sidebar, { type OutlineRow, type SidebarTab, type WorkspaceFileRow } from '$lib/playground/Sidebar.svelte'
   import Guide from '$lib/playground/Guide.svelte'
   import Palette, { type PaletteItem } from '$lib/playground/Palette.svelte'
   import ScreenshotModal from '$lib/playground/ScreenshotModal.svelte'
+  import SyntaxViewPane from '$lib/playground/SyntaxViewPane.svelte'
   import { lessons, lessonById, type LessonWatch } from '$lib/playground/curriculum'
+  import {
+    builtinPresets,
+    DEFAULT_PRESET_ID,
+    loadCustomPresets,
+    loadDefaultPresetId,
+    NATIVE_SYNTAX_PRESETS,
+    RAW_STARTER_SOURCE,
+    saveCustomPresets,
+    saveDefaultPresetId,
+    type PlaygroundPreset
+  } from '$lib/playground/presets'
   import type { Subject } from '$lib/playground/subject'
   import {
     indexBuffer,
@@ -38,35 +50,47 @@
     setActiveSynGrammar,
     synAnalyzerField
   } from '$lib/editor/syn-analyzer'
+  import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
   import { playgroundChrome } from '$lib/playground/chrome.svelte'
 
-  const SCRATCH_PATH = '/lib/tests/playground.disp'
+  const DEFAULT_WS_PATH = '/lib/tests/playground.disp'
   const LS_DOC = 'disp-playground-doc'
   const LS_LIVE = 'disp-playground-live'
   const LS_WELCOME = 'disp-playground-welcomed'
   const LS_TABS = 'disp-playground-tabs'
+  const LS_WS_TABS = 'disp-playground-ws-tabs-v1'
+  const LS_ACTIVE_TAB = 'disp-playground-active-tab-v1'
+  const LS_LESSON_DOCS = 'disp-playground-lesson-docs-v1'
   const LS_USER = 'disp-playground-userfiles'
   const LS_LAYOUT = 'disp-playground-layout'
   const LS_LESSON = 'disp-playground-lesson'
   const LS_DONE = 'disp-playground-completed'
   const LS_VERIFY = 'disp-playground-verify'
   const LS_INLAYS = 'disp-playground-inlays'
-  const LS_GUIDE_MIGRATED = 'disp-playground-guide-v1'
+  const LS_SYNTAX_VIEW = 'disp-playground-syntax-view-v1'
   const LS_FULLSCREEN = 'disp-playground-fullscreen'
 
   // svelte-ignore non_reactive_update
   let editorApi: EditorApi | undefined
   let currentDoc = $state('')
   let exampleId = $state('')
+  let activePresetId = $state(DEFAULT_PRESET_ID)
+  let defaultPresetId = $state(DEFAULT_PRESET_ID)
+  let customPresets = $state<PlaygroundPreset[]>([])
+  const allPresets = $derived<PlaygroundPreset[]>([...customPresets, ...builtinPresets()])
   let activeLessonId = $state(lessons[0].id)
   const activeLesson = $derived(lessonById(activeLessonId) ?? lessons[0])
+  let lessonDocs = $state<Record<string, string>>({})
   let completedLessons = $state<Set<string>>(new Set())
   let breakMode = $state(false)
   let checkTypes = $state(false)
   let showInlays = $state(true)
+  let welcomed = $state(true)
   let shotOpen = $state(false)
   let shotCode = $state('')
   let activeSyntaxId = $state('disp')
+  let syntaxView = $state<SyntaxViewId>('disp')
+  const isExternalView = $derived(activeSyntaxId === 'disp' && syntaxView !== 'disp')
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
   let liveSynDiagItems = $state<InspectorError[]>([])
@@ -80,7 +104,7 @@
   let autoErrorMode = false
   let prevErrCount = 0
   let synSyncSeq = 0
-  let initialDoc = lessons[0].starter
+  let initialDoc = RAW_STARTER_SOURCE
 
   function readLiveSynStatus() {
     const v = editorApi?.view()
@@ -197,42 +221,101 @@
     readLiveSynStatus()
   }
 
-  async function selectSyntax(id: string) {
-    const preset = SYNTAX_PRESETS.find((p) => p.id === id)
+  function setSyntaxView(id: SyntaxViewId, save = true) {
+    syntaxView = id
+    if (save)
+      try {
+        localStorage.setItem(LS_SYNTAX_VIEW, id)
+      } catch {}
+  }
+
+  function openNativeSyntaxTab(viewId: SyntaxViewId) {
+    const preset = NATIVE_SYNTAX_PRESETS.find((p) => p.id === `syn-${viewId}`)
     if (!preset) return
-    if (activeTabId !== 'scratch') activate('scratch')
-    const nextDoc = preset.id === 'disp' ? activeLesson.starter : preset.starter
-    currentDoc = nextDoc
-    tabs[0].doc = nextDoc
-    editorApi?.setDoc(nextDoc)
-    persist()
-    await syncSyntax(nextDoc)
-    if (canAutoRun(nextDoc)) void execute(nextDoc, 'checking')
+    setSyntaxView('disp')
+    void applyPreset(preset, { forceNewTab: true })
   }
 
   // ---- tabs -----------------------------------------------------------------
-  // The scratch buffer plus opened library files. Each tab runs at its own path
-  // and keeps its own editor state (undo, folds, cursor). A single-click open
-  // lands in one reusable preview slot, like VS Code.
-  type Tab = { id: string; title: string; path: string; doc: string; kind: 'scratch' | 'file'; dirty?: boolean; preview?: boolean }
-  let tabs = $state<Tab[]>([{ id: 'scratch', title: 'playground.disp', path: SCRATCH_PATH, doc: '', kind: 'scratch' }])
-  let activeTabId = $state('scratch')
+  // Real, non-clobbering tabs: workspace files (editable, persisted), lesson
+  // tabs (isolated per Guide lesson), and library files (read-only preview).
+  // Dirty tabs (doc !== baseline) are NEVER silently overwritten.
+  type TabKind = 'workspace' | 'lesson' | 'lib'
+  type Tab = {
+    id: string
+    title: string
+    path: string
+    doc: string
+    baseline: string
+    kind: TabKind
+    lessonId?: string
+    preview?: boolean
+  }
+  const isDirty = (t: Tab) => t.doc !== t.baseline
+  let tabs = $state<Tab[]>([
+    {
+      id: DEFAULT_WS_PATH,
+      title: 'playground.disp',
+      path: DEFAULT_WS_PATH,
+      doc: RAW_STARTER_SOURCE,
+      baseline: RAW_STARTER_SOURCE,
+      kind: 'workspace'
+    }
+  ])
+  let activeTabId = $state(DEFAULT_WS_PATH)
+  let lastWorkspaceTabId = DEFAULT_WS_PATH
+  let lastClosedTab: { tab: Tab; index: number } | null = null
   const activeTab = () => tabs.find((t) => t.id === activeTabId) ?? tabs[0]
   const tabStates = new Map<string, { state: EditorState; scroll: ReturnType<EditorView['scrollSnapshot']> }>()
+
+  function uniqueWorkspaceTarget(preferredName?: string): { path: string; title: string } {
+    const usedPaths = new Set([...tabs.map((t) => t.path), ...Object.keys(userFiles)])
+    let base = (preferredName?.trim() || 'playground.disp').replace(/^.*\//, '')
+    if (!base.endsWith('.disp')) base += '.disp'
+    const stem = base.slice(0, -5)
+    let candidate = `/lib/tests/${base}`
+    if (!usedPaths.has(candidate)) return { path: candidate, title: base }
+    for (let i = 2; i < 1000; i++) {
+      const name = `${stem === 'playground' ? 'scratch' : stem}-${i}.disp`
+      candidate = `/lib/tests/${name}`
+      if (!usedPaths.has(candidate)) return { path: candidate, title: name }
+    }
+    const fallback = `scratch-${Date.now()}.disp`
+    return { path: `/lib/tests/${fallback}`, title: fallback }
+  }
+
+  function defaultStarterDoc(): { name: string; content: string; checkTypes?: boolean } {
+    const p = allPresets.find((x) => x.id === defaultPresetId) ?? allPresets.find((x) => x.id === DEFAULT_PRESET_ID)
+    if (p && p.files.length > 0) {
+      const main = p.files[p.files.length - 1]
+      return { name: main.name, content: main.content, checkTypes: p.settings?.checkTypes }
+    }
+    return { name: 'playground.disp', content: RAW_STARTER_SOURCE, checkTypes: false }
+  }
 
   function activate(id: string) {
     const prev = activeTab()
     const view = editorApi?.view()
     const scroll = view?.scrollSnapshot()
+    if (prev && view) prev.doc = view.state.doc.toString()
     activeTabId = id
     const next = activeTab()
-    prev.doc = view?.state.doc.toString() ?? prev.doc
+    if (next.kind === 'workspace') lastWorkspaceTabId = next.id
     const saved = tabStates.get(id)
     const old = editorApi?.swapState(saved?.state ?? null, next.doc)
     editorMountSeq++
-    if (old && scroll) tabStates.set(prev.id, { state: old, scroll })
+    if (prev && old && scroll) tabStates.set(prev.id, { state: old, scroll })
     if (saved) view?.dispatch({ effects: [saved.scroll, setTypeInlaysEnabled.of(showInlays)] })
     else view?.dispatch({ effects: setTypeInlaysEnabled.of(showInlays) })
+    if (view) {
+      const head = view.state.selection.main.head
+      const ln = view.state.doc.lineAt(head)
+      cursorLine = ln.number
+      cursorCol = head - ln.from + 1
+    } else {
+      cursorLine = 1
+      cursorCol = 1
+    }
     currentDoc = next.doc
     index = bufferIndex()
     outcome = null
@@ -243,13 +326,98 @@
     if (live && canAutoRun(next.doc)) void execute(next.doc, 'checking')
   }
 
+  async function newWorkspaceTab(opts?: { name?: string; doc?: string; baseline?: string; activate?: boolean; checkTypes?: boolean }) {
+    const starter = defaultStarterDoc()
+    const target = uniqueWorkspaceTarget(opts?.name ?? starter.name)
+    const doc = opts?.doc ?? starter.content
+    const baseline = opts?.baseline ?? doc
+    const tab: Tab = {
+      id: target.path,
+      title: target.title,
+      path: target.path,
+      doc,
+      baseline,
+      kind: 'workspace'
+    }
+    tabs.push(tab)
+    userFiles[tab.path] = doc
+    persistUserFiles()
+    if (disp.status === 'ready') {
+      await disp.write(tab.path, doc)
+      void refreshFiles()
+    }
+    if (opts?.checkTypes != null) {
+      checkTypes = opts.checkTypes
+      persistVerify()
+    } else if (opts?.doc == null && starter.checkTypes != null) {
+      checkTypes = starter.checkTypes
+      persistVerify()
+    }
+    if (opts?.activate !== false) activate(tab.id)
+    else persistTabs()
+    return tab
+  }
+
+  function undoCloseTab() {
+    if (!lastClosedTab) return
+    const { tab, index: at } = lastClosedTab
+    lastClosedTab = null
+    const idx = Math.min(at, tabs.length)
+    tabs.splice(idx, 0, tab)
+    if (tab.kind === 'workspace') {
+      userFiles[tab.path] = tab.doc
+      persistUserFiles()
+      if (disp.status === 'ready') void disp.write(tab.path, tab.doc)
+    }
+    activate(tab.id)
+  }
+
   function closeTab(id: string) {
     const idx = tabs.findIndex((t) => t.id === id)
-    if (idx < 0 || tabs[idx].kind === 'scratch') return
-    if (id === activeTabId) activate(tabs[Math.max(0, idx - 1)].id)
-    tabs.splice(tabs.findIndex((t) => t.id === id), 1)
-    tabStates.delete(id)
-    persistTabs()
+    if (idx < 0) return
+    const closing = tabs[idx]
+    const wasDirty = isDirty(closing)
+    const snapshot: Tab = { ...closing }
+    if (tabs.length === 1) {
+      // Closing the last tab opens a clean fresh workspace tab.
+      const starter = defaultStarterDoc()
+      const fresh: Tab = {
+        id: DEFAULT_WS_PATH,
+        title: 'playground.disp',
+        path: DEFAULT_WS_PATH,
+        doc: starter.content,
+        baseline: starter.content,
+        kind: 'workspace'
+      }
+      tabStates.delete(id)
+      tabs = [fresh]
+      activeTabId = fresh.id
+      lastWorkspaceTabId = fresh.id
+      editorApi?.swapState(null, fresh.doc)
+      editorMountSeq++
+      editorApi?.view()?.dispatch({ effects: setTypeInlaysEnabled.of(showInlays) })
+      currentDoc = fresh.doc
+      outcome = null
+      subject = null
+      userFiles[fresh.path] = fresh.doc
+      persistUserFiles()
+      if (disp.status === 'ready') void disp.write(fresh.path, fresh.doc)
+      persistTabs()
+      void syncSyntax(fresh.doc)
+      if (live && canAutoRun(fresh.doc)) void execute(fresh.doc, 'checking')
+    } else {
+      if (id === activeTabId) {
+        const nextIdx = idx > 0 ? idx - 1 : 1
+        activate(tabs[nextIdx].id)
+      }
+      tabs.splice(tabs.findIndex((t) => t.id === id), 1)
+      tabStates.delete(id)
+      persistTabs()
+    }
+    if (wasDirty) {
+      lastClosedTab = { tab: snapshot, index: idx }
+      toast(`Closed ${snapshot.title}`, 'info', { label: 'Undo', run: undoCloseTab })
+    }
   }
 
   async function openFile(path: string, opts?: { permanent?: boolean; line?: number }) {
@@ -258,30 +426,33 @@
       if (opts?.permanent) existing.preview = false
       if (existing.id !== activeTabId) activate(existing.id)
     } else {
-      const text = await disp.read(path)
+      const text = path in userFiles ? userFiles[path] : await disp.read(path)
       if (text == null) {
         toast(`No such file in the library: ${path}`, 'warn')
         return
       }
+      const isUserWs = path in userFiles
       const title = path.split('/').pop() ?? path
-      const pv = tabs.find((t) => t.preview)
+      const kind: TabKind = isUserWs ? 'workspace' : 'lib'
+      // Only reuse a CLEAN preview library tab — never overwrite a dirty tab.
+      const pv = !isUserWs ? tabs.find((t) => t.kind === 'lib' && t.preview && !isDirty(t)) : undefined
       if (!opts?.permanent && pv && pv.id !== activeTabId) {
         tabStates.delete(pv.id)
         pv.id = path
         pv.path = path
         pv.title = title
         pv.doc = text
-        pv.dirty = false
+        pv.baseline = text
         activate(path)
       } else if (!opts?.permanent && pv) {
         tabStates.delete(pv.id)
-        const fresh: Tab = { id: path, title, path, doc: text, kind: 'file', preview: true }
+        const fresh: Tab = { id: path, title, path, doc: text, baseline: text, kind: 'lib', preview: true }
         const at = tabs.indexOf(pv)
         tabs.splice(at + 1, 0, fresh)
         activate(path)
         tabs.splice(tabs.indexOf(pv), 1)
       } else {
-        tabs.push({ id: path, title, path, doc: text, kind: 'file', preview: !opts?.permanent })
+        tabs.push({ id: path, title, path, doc: text, baseline: text, kind, preview: !isUserWs && !opts?.permanent })
         activate(path)
       }
     }
@@ -324,7 +495,7 @@
   }
   const goto = (line: number) => editorApi?.gotoLine(line)
 
-  // ---- the library ------------------------------------------------------------
+  // ---- the library & workspace files ----------------------------------------
   let filePaths = $state<string[] | null>(null)
   let userFiles = $state<Record<string, string>>({})
   async function refreshFiles() {
@@ -337,34 +508,75 @@
   }
   async function restoreUserFiles() {
     for (const [p, text] of Object.entries(userFiles)) await disp.write(p, text)
+    for (const t of tabs) {
+      if (t.kind === 'workspace') await disp.write(t.path, t.doc)
+    }
   }
   async function createFile(name: string) {
     let n = name.trim()
     if (!n) return
     if (!n.endsWith('.disp')) n += '.disp'
     const path = n.startsWith('/') ? n : `/lib/tests/${n}`
-    if ((await disp.read(path)) != null) {
-      void openFile(path)
+    if (path in userFiles || tabs.some((t) => t.path === path)) {
+      void openFile(path, { permanent: true })
       return
     }
-    const base = path.split('/').pop()
-    const text = `// ${base}: reach this file from the scratch buffer with use "./${base}"\n\nopen use raw "../prelude.disp" {}\n`
+    const base = path.split('/').pop() ?? n
+    const text = `// ${base}: import from sibling workspace files with \`open use raw "./${base}"\`\nraw {\n  open use raw "../prelude.disp"\n}\n`
     userFiles[path] = text
     persistUserFiles()
-    await disp.write(path, text)
-    await refreshFiles()
-    void openFile(path, { permanent: true })
+    if (disp.status === 'ready') {
+      await disp.write(path, text)
+      await refreshFiles()
+    }
+    tabs.push({ id: path, title: base, path, doc: text, baseline: text, kind: 'workspace' })
+    activate(path)
   }
   async function deleteFile(path: string) {
-    if (!(path in userFiles)) return
     const open = tabs.find((t) => t.path === path)
     if (open) closeTab(open.id)
-    delete userFiles[path]
-    persistUserFiles()
-    await disp.rm(path)
-    await refreshFiles()
+    if (path in userFiles) {
+      delete userFiles[path]
+      persistUserFiles()
+    }
+    if (disp.status === 'ready') {
+      await disp.rm(path)
+      await refreshFiles()
+    }
     toast(`Deleted ${path.split('/').pop()}`)
   }
+
+  const workspaceFiles = $derived.by<WorkspaceFileRow[]>(() => {
+    const rows: WorkspaceFileRow[] = []
+    const seen = new Set<string>()
+    const wsTabCount = tabs.filter((t) => t.kind === 'workspace').length
+    for (const t of tabs) {
+      if (t.kind !== 'workspace') continue
+      seen.add(t.path)
+      rows.push({
+        id: t.id,
+        title: t.title,
+        path: t.path,
+        dirty: isDirty(t),
+        active: t.id === activeTabId,
+        open: true,
+        canDelete: wsTabCount > 1 || Object.keys(userFiles).length > 1
+      })
+    }
+    for (const p of Object.keys(userFiles).sort()) {
+      if (seen.has(p)) continue
+      rows.push({
+        id: p,
+        title: p.split('/').pop() ?? p,
+        path: p,
+        dirty: false,
+        active: false,
+        open: false,
+        canDelete: true
+      })
+    }
+    return rows
+  })
 
   // ---- what the editor knows, kept instant --------------------------------------
   let cachedIndexDoc: unknown = null
@@ -464,12 +676,13 @@
   }
 
   // ---- toasts ---------------------------------------------------------------
-  let toasts = $state<{ id: number; text: string; kind: 'info' | 'warn' }[]>([])
+  type ToastItem = { id: number; text: string; kind: 'info' | 'warn'; action?: { label: string; run: () => void } }
+  let toasts = $state<ToastItem[]>([])
   let toastId = 0
-  function toast(text: string, kind: 'info' | 'warn' = 'info') {
+  function toast(text: string, kind: 'info' | 'warn' = 'info', action?: { label: string; run: () => void }) {
     const id = ++toastId
-    toasts.push({ id, text, kind })
-    setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), 5000)
+    toasts.push({ id, text, kind, action })
+    setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), action ? 7000 : 5000)
   }
 
   // ---- running --------------------------------------------------------------
@@ -555,7 +768,8 @@
     busy = true
     const seq = ++runSeq
     const forTab = activeTabId
-    const verify = checkTypes && activeTab().kind === 'scratch'
+    const kind = activeTab().kind
+    const verify = checkTypes && (kind === 'workspace' || kind === 'lesson')
     progress = { label: disp.kernelLoaded ? label : `${label}: the first run checks the kernel too`, count: 0, current: '' }
     try {
       const out = await disp.run(source, { wantDefPretty: true, path: activeTab().path, verifyTypes: verify })
@@ -595,17 +809,20 @@
     const tab = activeTab()
     if (doc !== tab.doc) {
       tab.doc = doc
-      if (tab.kind === 'file') {
-        tab.dirty = true
-        tab.preview = false
-        void disp.write(tab.path, doc)
-        if (tab.path in userFiles) {
-          userFiles[tab.path] = doc
-          persistUserFiles()
-        }
+      tab.preview = false
+      if (tab.kind === 'workspace') {
+        userFiles[tab.path] = doc
+        persistUserFiles()
+        if (disp.status === 'ready') void disp.write(tab.path, doc)
+        persistTabs()
+      } else if (tab.kind === 'lesson' && tab.lessonId) {
+        lessonDocs[tab.lessonId] = doc
+        persistLessonDocs()
+      } else if (tab.kind === 'lib') {
+        if (disp.status === 'ready') void disp.write(tab.path, doc)
+        persistTabs()
       }
     }
-    if (tab.kind === 'scratch') persist()
     clearTimeout(indexTimer)
     indexTimer = setTimeout(() => {
       index = bufferIndex()
@@ -692,28 +909,151 @@
     toast(disp.kernelLoaded ? 'Fresh session, with the precompiled kernel.' : 'Fresh session. The kernel cache is empty.')
   }
 
-  function loadExample(id: string) {
-    const ex = examples.find((x) => x.id === id)
-    if (!ex) return
-    exampleId = id
+  // ---- presets --------------------------------------------------------------
+  async function applyPreset(preset: PlaygroundPreset, opts?: { forceNewTab?: boolean }) {
+    activePresetId = preset.id
     breakMode = false
-    checkTypes = false
-    persistVerify()
-    if (activeTabId !== 'scratch') activate('scratch')
-    editorApi?.setDoc(ex.source)
-    currentDoc = ex.source
-    outcome = null
-    subject = null
-    index = bufferIndex()
-    void refreshScope()
-    persist()
-    if (live && canAutoRun(ex.source) && !busy) void execute(ex.source, 'checking the example')
+    if (preset.group === 'example') {
+      exampleId = preset.id.replace(/^ex-/, '')
+      try {
+        localStorage.setItem(EXAMPLE_STORAGE_KEY, exampleId)
+      } catch {}
+    } else {
+      exampleId = ''
+    }
+    if (preset.settings?.checkTypes != null) {
+      checkTypes = preset.settings.checkTypes
+      persistVerify()
+    } else if (preset.group === 'example' || preset.group === 'syntax') {
+      checkTypes = false
+      persistVerify()
+    }
+    if (preset.settings?.live != null && preset.settings.live !== live) {
+      live = preset.settings.live
+    }
+    if (preset.settings?.syntaxView != null) {
+      setSyntaxView(preset.settings.syntaxView)
+    }
+
+    const files = preset.files
+    if (files.length === 1) {
+      const f = files[0]
+      const cur = activeTab()
+      // Reuse active tab ONLY when it's clean (not dirty) and not a lesson tab (unless forceNewTab is set)
+      const canReuse = !opts?.forceNewTab && cur && cur.kind === 'workspace' && !isDirty(cur)
+      if (canReuse) {
+        const oldPath = cur.path
+        const target =
+          tabs.some((t) => t.id !== cur.id && t.path === `/lib/tests/${f.name}`)
+            ? uniqueWorkspaceTarget(f.name)
+            : { path: `/lib/tests/${f.name}`, title: f.name }
+        tabStates.delete(cur.id)
+        if (oldPath in userFiles && oldPath !== target.path) delete userFiles[oldPath]
+        cur.id = target.path
+        cur.path = target.path
+        cur.title = target.title
+        cur.doc = f.content
+        cur.baseline = f.content
+        activeTabId = cur.id
+        lastWorkspaceTabId = cur.id
+        userFiles[cur.path] = f.content
+        persistUserFiles()
+        if (disp.status === 'ready') {
+          await disp.write(cur.path, f.content)
+          void refreshFiles()
+        }
+        editorApi?.swapState(null, f.content)
+        editorMountSeq++
+        editorApi?.view()?.dispatch({ effects: setTypeInlaysEnabled.of(showInlays) })
+        currentDoc = f.content
+        outcome = null
+        subject = null
+        index = bufferIndex()
+        persistTabs()
+        void syncSyntax(f.content)
+        void refreshScope()
+        if (live && canAutoRun(f.content) && !busy) void execute(f.content, `checking ${preset.name}`)
+      } else {
+        await newWorkspaceTab({ name: f.name, doc: f.content, baseline: f.content, checkTypes: preset.settings?.checkTypes })
+      }
+      return
+    }
+
+    // Multi-file preset: write all files to workspace + VFS, never clobbering dirty tabs.
+    let lastTab: Tab | undefined
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i]
+      const exactPath = `/lib/tests/${f.name}`
+      const existing = tabs.find((t) => t.path === exactPath)
+      if (existing && !isDirty(existing) && existing.kind === 'workspace') {
+        existing.doc = f.content
+        existing.baseline = f.content
+        userFiles[existing.path] = f.content
+        if (disp.status === 'ready') await disp.write(existing.path, f.content)
+        lastTab = existing
+      } else {
+        lastTab = await newWorkspaceTab({
+          name: f.name,
+          doc: f.content,
+          baseline: f.content,
+          activate: false,
+          checkTypes: preset.settings?.checkTypes
+        })
+      }
+    }
+    persistUserFiles()
+    if (disp.status === 'ready') void refreshFiles()
+    if (lastTab) activate(lastTab.id)
+  }
+
+  function saveCurrentAsPreset(name: string) {
+    const wsTabs = tabs.filter((t) => t.kind === 'workspace')
+    const sourceTabs = wsTabs.length > 0 ? wsTabs : [activeTab()]
+    const preset: PlaygroundPreset = {
+      id: `custom-${Date.now()}`,
+      name,
+      detail: `${sourceTabs.length} ${sourceTabs.length === 1 ? 'file' : 'files'}${checkTypes ? ' · typed' : ''}`,
+      group: 'custom',
+      files: sourceTabs.map((t) => ({ name: t.title, content: t.id === activeTabId ? (editorApi?.getDoc() ?? t.doc) : t.doc })),
+      settings: { checkTypes, live, syntaxView }
+    }
+    customPresets = [preset, ...customPresets]
+    saveCustomPresets(customPresets)
+    activePresetId = preset.id
+    toast(`Saved preset “${name}”`)
+  }
+
+  function deleteCustomPreset(id: string) {
+    customPresets = customPresets.filter((p) => p.id !== id)
+    saveCustomPresets(customPresets)
+    if (defaultPresetId === id) {
+      defaultPresetId = DEFAULT_PRESET_ID
+      saveDefaultPresetId(defaultPresetId)
+    }
+    toast('Deleted preset')
+  }
+
+  function setDefaultPreset(id: string) {
+    defaultPresetId = id
+    saveDefaultPresetId(id)
+    const p = allPresets.find((x) => x.id === id)
+    if (p) toast(`“${p.name}” set as default for new tabs`)
+  }
+
+  function loadExample(id: string) {
+    const preset = allPresets.find((p) => p.id === `ex-${id}`)
+    if (preset) void applyPreset(preset)
   }
 
   // ---- guided curriculum ----------------------------------------------------
   function persistCompleted() {
     try {
       localStorage.setItem(LS_DONE, JSON.stringify([...completedLessons]))
+    } catch {}
+  }
+  function persistLessonDocs() {
+    try {
+      localStorage.setItem(LS_LESSON_DOCS, JSON.stringify(lessonDocs))
     } catch {}
   }
   function persistVerify() {
@@ -767,30 +1107,58 @@
   }
 
   let pendingFocusMatch: string | null = null
-  function loadLesson(id: string, opts?: { source?: string; breakIt?: boolean }) {
+  function loadLesson(id: string, opts?: { source?: string; breakIt?: boolean; reset?: boolean }) {
     const l = lessonById(id)
     if (!l) return
     activeLessonId = l.id
-    exampleId = ''
     breakMode = opts?.breakIt ?? false
     checkTypes = l.verifyTypes
     persistVerify()
-    const src = opts?.source ?? (breakMode && l.breakIt ? l.breakIt.snippet : l.starter)
-    if (activeTabId !== 'scratch') activate('scratch')
-    editorApi?.setDoc(src)
-    currentDoc = src
-    outcome = null
-    subject = null
+    const explicitSrc = opts?.source ?? (breakMode && l.breakIt ? l.breakIt.snippet : opts?.reset ? l.starter : undefined)
+    const src = explicitSrc ?? lessonDocs[l.id] ?? l.starter
+    const tabId = `lesson:${l.id}`
+    const title = `lesson-${l.number}.disp`
+    const path = `/lib/tests/lesson-${l.number}.disp`
+    let tab = tabs.find((t) => t.id === tabId)
+    if (!tab) {
+      tab = {
+        id: tabId,
+        title,
+        path,
+        doc: src,
+        baseline: l.starter,
+        kind: 'lesson',
+        lessonId: l.id
+      }
+      tabs.push(tab)
+    } else if (explicitSrc != null) {
+      tab.doc = src
+      if (opts?.reset) {
+        delete lessonDocs[l.id]
+        persistLessonDocs()
+      }
+      tabStates.delete(tabId)
+    }
+    if (activeTabId !== tabId) {
+      activate(tabId)
+    } else if (explicitSrc != null) {
+      editorApi?.swapState(null, src)
+      editorMountSeq++
+      editorApi?.view()?.dispatch({ effects: setTypeInlaysEnabled.of(showInlays) })
+      currentDoc = src
+      outcome = null
+      subject = null
+      index = bufferIndex()
+      void syncSyntax(src)
+      void refreshScope()
+      if (live && canAutoRun(src)) void execute(src, l.verifyTypes ? 'checking lesson' : 'running lesson')
+    }
     pinned = false
-    index = bufferIndex()
-    void refreshScope()
     try {
       localStorage.setItem(LS_LESSON, l.id)
     } catch {}
-    persist()
     const firstWatch = !breakMode ? l.watches[0] : undefined
     pendingFocusMatch = firstWatch && 'lineMatch' in firstWatch.target ? firstWatch.target.lineMatch : null
-    if (live && canAutoRun(src)) void execute(src, l.verifyTypes ? 'checking lesson' : 'running lesson')
   }
 
   const activeLessonIdx = $derived(lessons.findIndex((l) => l.id === activeLesson.id))
@@ -809,8 +1177,10 @@
     if (hasNextLesson) loadLesson(lessons[activeLessonIdx + 1].id)
   }
 
+  const isOnActiveLessonTab = $derived(activeTab().kind === 'lesson' && activeTab().lessonId === activeLesson.id)
+
   const goalMet = $derived.by(() => {
-    if (breakMode || activeTabId !== 'scratch' || !outcome || outcome.error || !outcome.ok) return false
+    if (breakMode || !isOnActiveLessonTab || !outcome || outcome.error || !outcome.ok) return false
     if (activeLesson.verifyTypes && outcome.typeChecked !== true) return false
     const g = activeLesson.goal
     if (g.minTests && passCount < g.minTests) return false
@@ -819,7 +1189,7 @@
   })
 
   const breakTriggered = $derived.by(() => {
-    if (!breakMode || !activeLesson.breakIt || !outcome) return false
+    if (!breakMode || !isOnActiveLessonTab || !activeLesson.breakIt || !outcome) return false
     const k = activeLesson.breakIt.expectKind
     if (k === 'type-error') return !!outcome.error && (outcome.typeChecked === false || (outcome.typeErrors?.length ?? 0) > 0)
     if (k === 'error') return !!outcome.error
@@ -1038,9 +1408,10 @@
 
   // ---- layout ---------------------------------------------------------------
   let sideOpen = $state(true)
-  let sideTab = $state<'guide' | 'outline' | 'files' | 'examples'>('guide')
+  let guideOpen = $state(false)
+  let sideTab = $state<SidebarTab>('files')
   let inspOpen = $state(true)
-  let sideW = $state(312)
+  let sideW = $state(288)
   let inspW = $state(0.4)
   // narrow screens show one pane at a time
   let pane = $state<'code' | 'tree' | 'side'>('code')
@@ -1048,9 +1419,40 @@
 
   function persistLayout() {
     try {
-      localStorage.setItem(LS_LAYOUT, JSON.stringify({ sideOpen, sideW, inspOpen, inspW, sideTab }))
+      localStorage.setItem(LS_LAYOUT, JSON.stringify({ sideOpen, guideOpen, sideW, inspOpen, inspW, sideTab }))
     } catch {}
   }
+  function openGuideMode(lessonId?: string) {
+    guideOpen = true
+    welcomed = true
+    try {
+      localStorage.setItem(LS_WELCOME, '1')
+    } catch {}
+    if (narrow) pane = 'side'
+    else sideOpen = true
+    persistLayout()
+    loadLesson(lessonId ?? activeLessonId)
+  }
+  function closeGuideMode() {
+    guideOpen = false
+    persistLayout()
+    // If we're on a lesson tab and a workspace tab exists, return focus to workspace without losing the lesson tab
+    if (activeTab().kind === 'lesson') {
+      const ws = tabs.find((t) => t.id === lastWorkspaceTabId) ?? tabs.find((t) => t.kind === 'workspace')
+      if (ws) activate(ws.id)
+    }
+  }
+  function toggleGuide() {
+    if (guideOpen) closeGuideMode()
+    else openGuideMode()
+  }
+  function dismissWelcome() {
+    welcomed = true
+    try {
+      localStorage.setItem(LS_WELCOME, '1')
+    } catch {}
+  }
+
   let shell = $state<HTMLDivElement>()
   function drag(which: 'side' | 'insp', e: PointerEvent) {
     e.preventDefault()
@@ -1076,14 +1478,16 @@
     return [
       { id: 'run', title: 'Run file', hint: `${mod}Enter`, run: runFile },
       { id: 'cursor', title: 'Run to cursor', hint: 'Shift+Enter', run: runToCursor },
+      { id: 'newtab', title: 'New workspace tab', detail: 'opens from your default preset without overwriting current tabs', run: () => void newWorkspaceTab() },
+      { id: 'guide', title: guideOpen ? 'Close interactive Guide' : 'Open interactive Guide', detail: 'lessons run in isolated tabs', run: toggleGuide },
       { id: 'live', title: live ? 'Turn off live checking' : 'Turn on live checking', run: () => setLive(!live) },
       { id: 'inlays', title: showInlays ? 'Hide inline type hints' : 'Show inline type hints', detail: 'inferred parameter and match-binder types', run: () => setShowInlays(!showInlays) },
       { id: 'types', title: checkTypes ? 'Turn off module typechecking' : 'Turn on module typechecking', detail: 'verify `:` annotations via the kernel', run: () => setCheckTypes(!checkTypes) },
-      ...SYNTAX_PRESETS.map((p) => ({
-        id: `syn-${p.id}`,
-        title: `Syntax: ${p.label}`,
-        detail: p.frontendPath ? `live Syn analyzer + ${p.frontendPath}` : 'native Disp syntax',
-        run: () => void selectSyntax(p.id)
+      ...SYNTAX_VIEWS.map((v) => ({
+        id: `view-${v.id}`,
+        title: `View: ${v.label}`,
+        detail: v.id === 'disp' ? 'editable canonical Disp buffer' : 'external read-only syntax projection (never clobbers Disp)',
+        run: () => setSyntaxView(v.id)
       })),
       { id: 'shot', title: 'Export screenshot…', detail: 'render this file as a styled PNG card', run: openScreenshot },
       { id: 'share', title: 'Copy a share link', detail: 'the code travels in the URL', run: () => void share() },
@@ -1139,14 +1543,15 @@
       id: `lesson:${l.id}`,
       title: `${l.track === 'trees' ? 'Track 1' : 'Track 2'} · ${l.number}. ${l.title}`,
       detail: 'guide lesson',
-      run: () => {
-        sideTab = 'guide'
-        sideOpen = true
-        loadLesson(l.id)
-      }
+      run: () => openGuideMode(l.id)
     }))
-    const exs = examples.map((x) => ({ id: `ex:${x.id}`, title: x.label, detail: 'example', run: () => loadExample(x.id) }))
-    return rank(q, paletteFilesFirst ? [...files, ...guideItems, ...exs, ...commands()] : [...commands(), ...guideItems, ...exs, ...files])
+    const presetItems = allPresets.map((p) => ({
+      id: `preset:${p.id}`,
+      title: p.name,
+      detail: p.detail ?? p.group,
+      run: () => void applyPreset(p)
+    }))
+    return rank(q, paletteFilesFirst ? [...files, ...presetItems, ...guideItems, ...commands()] : [...commands(), ...presetItems, ...guideItems, ...files])
   }
   // on a narrow screen these switch the one pane shown instead
   function toggleSide() {
@@ -1195,38 +1600,38 @@
     }
     if ((e.key === 'w' || e.key === 'W') && !e.shiftKey && (e.ctrlKey || e.metaKey || e.altKey)) {
       e.preventDefault()
-      const t = activeTab()
-      if (t.kind === 'file') closeTab(t.id)
+      closeTab(activeTab().id)
     }
   }
 
   // ---- persistence and boot -------------------------------------------------
-  function persist() {
-    try {
-      localStorage.setItem(LS_DOC, currentDoc)
-      localStorage.setItem(EXAMPLE_STORAGE_KEY, exampleId)
-    } catch {}
-  }
   function persistTabs() {
     try {
-      localStorage.setItem(LS_TABS, JSON.stringify(tabs.filter((t) => t.kind === 'file').map((t) => t.path)))
+      const wsTabs = tabs
+        .filter((t) => t.kind === 'workspace')
+        .map((t) => ({ id: t.id, title: t.title, path: t.path, doc: t.doc, baseline: t.baseline }))
+      localStorage.setItem(LS_WS_TABS, JSON.stringify(wsTabs))
+      localStorage.setItem(LS_ACTIVE_TAB, activeTabId)
+      localStorage.setItem(LS_TABS, JSON.stringify(tabs.filter((t) => t.kind === 'lib').map((t) => t.path)))
     } catch {}
   }
   let aboutOpen = $state(false)
   function dismissAbout() {
     aboutOpen = false
-    try {
-      localStorage.setItem(LS_WELCOME, '1')
-    } catch {}
+    dismissWelcome()
   }
 
   onMount(() => {
     void (async () => {
-      let firstGuideVisit = false
       try {
         live = localStorage.getItem(LS_LIVE) !== '0'
         aboutOpen = false
+        welcomed = localStorage.getItem(LS_WELCOME) === '1'
+        customPresets = loadCustomPresets()
+        defaultPresetId = loadDefaultPresetId()
         userFiles = JSON.parse(localStorage.getItem(LS_USER) ?? '{}') as Record<string, string>
+        const savedLessonDocs = JSON.parse(localStorage.getItem(LS_LESSON_DOCS) ?? '{}') as Record<string, string>
+        if (savedLessonDocs && typeof savedLessonDocs === 'object') lessonDocs = savedLessonDocs
         const done = JSON.parse(localStorage.getItem(LS_DONE) ?? '[]') as string[]
         if (Array.isArray(done)) completedLessons = new Set(done)
         const savedLesson = localStorage.getItem(LS_LESSON)
@@ -1235,74 +1640,115 @@
         if (savedVerify != null) checkTypes = savedVerify === '1'
         const savedInlays = localStorage.getItem(LS_INLAYS)
         if (savedInlays != null) setShowInlays(savedInlays !== '0', false)
+        const savedView = localStorage.getItem(LS_SYNTAX_VIEW) as SyntaxViewId | null
+        if (savedView && SYNTAX_VIEWS.some((v) => v.id === savedView)) syntaxView = savedView
         const savedFs = localStorage.getItem(LS_FULLSCREEN)
         if (savedFs === '1') playgroundChrome.set(true)
         const l = JSON.parse(localStorage.getItem(LS_LAYOUT) ?? '{}')
         sideOpen = l.sideOpen ?? true
-        sideW = l.sideW ?? 312
+        guideOpen = l.guideOpen ?? false
+        sideW = l.sideW ?? 288
         inspOpen = l.inspOpen ?? true
         inspW = l.inspW ?? 0.4
-        sideTab = l.sideTab ?? 'guide'
-        firstGuideVisit = !localStorage.getItem(LS_GUIDE_MIGRATED)
-        if (firstGuideVisit) {
-          localStorage.setItem(LS_GUIDE_MIGRATED, '1')
-          sideOpen = true
-          sideTab = 'guide'
-          sideW = Math.max(sideW, 312)
-          persistLayout()
+        const rawTab = l.sideTab as string | undefined
+        sideTab = rawTab === 'files' || rawTab === 'outline' || rawTab === 'presets' ? rawTab : 'files'
+      } catch {}
+
+      // Restore persisted workspace tabs first (or seed a clean default workspace tab)
+      let restoredWorkspace = false
+      try {
+        const rawWs = localStorage.getItem(LS_WS_TABS)
+        if (rawWs) {
+          const parsed = JSON.parse(rawWs) as Array<{ id: string; title: string; path: string; doc: string; baseline?: string }>
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            tabs = parsed.map((t) => ({
+              id: t.id,
+              title: t.title,
+              path: t.path,
+              doc: t.doc,
+              baseline: t.baseline ?? t.doc,
+              kind: 'workspace' as const
+            }))
+            const savedActive = localStorage.getItem(LS_ACTIVE_TAB)
+            const match = savedActive ? tabs.find((t) => t.id === savedActive) : undefined
+            activeTabId = match ? match.id : tabs[0].id
+            lastWorkspaceTabId = activeTabId
+            currentDoc = activeTab().doc
+            editorApi?.swapState(null, currentDoc)
+            editorMountSeq++
+            restoredWorkspace = true
+          }
         }
       } catch {}
+
+      if (!restoredWorkspace) {
+        // Backward-compat: migrate any custom edits from legacy LS_DOC unless it was an unmodified old starter
+        let migratedDoc: string | null = null
+        try {
+          const legacy = localStorage.getItem(LS_DOC)
+          const isOldStarter = legacy != null && (lessons.some((l) => l.starter === legacy) || examples.some((e) => e.source === legacy))
+          if (legacy && !isOldStarter) migratedDoc = legacy
+        } catch {}
+        const starter = defaultStarterDoc()
+        const doc = migratedDoc ?? starter.content
+        const base = migratedDoc != null ? '' : starter.content
+        tabs = [
+          {
+            id: DEFAULT_WS_PATH,
+            title: starter.name,
+            path: DEFAULT_WS_PATH,
+            doc,
+            baseline: base,
+            kind: 'workspace'
+          }
+        ]
+        activeTabId = DEFAULT_WS_PATH
+        lastWorkspaceTabId = DEFAULT_WS_PATH
+        if (migratedDoc == null && starter.checkTypes != null) checkTypes = starter.checkTypes
+        currentDoc = doc
+        editorApi?.swapState(null, doc)
+        editorMountSeq++
+        userFiles[DEFAULT_WS_PATH] = doc
+      }
+
+      // Handle explicit URL deep links (share hash, ?lesson=, ?example=) without clobbering dirty workspace tabs!
       const hash = location.hash.slice(1)
-      let loaded = false
+      let deepLinked = false
       if (isSharedHash(hash)) {
         const doc = await decodeShared(hash)
         if (doc != null) {
-          currentDoc = doc
-          editorApi?.setDoc(doc)
-          loaded = true
+          const cur = activeTab()
+          if (cur && cur.kind === 'workspace' && !isDirty(cur)) {
+            cur.doc = doc
+            cur.baseline = doc
+            currentDoc = doc
+            editorApi?.swapState(null, doc)
+            editorMountSeq++
+          } else {
+            await newWorkspaceTab({ name: 'shared.disp', doc, baseline: doc })
+          }
+          deepLinked = true
         }
       }
       const params = new URLSearchParams(location.search)
       const wantedLesson = params.get('lesson')
-      if (!loaded && wantedLesson && lessonById(wantedLesson)) {
-        sideTab = 'guide'
-        sideOpen = true
-        persistLayout()
-        loadLesson(wantedLesson)
-        loaded = true
+      if (!deepLinked && wantedLesson && lessonById(wantedLesson)) {
+        openGuideMode(wantedLesson)
+        deepLinked = true
       }
       const wanted = params.get('example')
-      if (!loaded && wanted && examples.some((x) => x.id === wanted)) {
+      if (!deepLinked && wanted && examples.some((x) => x.id === wanted)) {
+        guideOpen = false
         sideTab = 'outline'
         persistLayout()
         loadExample(wanted)
-        loaded = true
+        deepLinked = true
       }
-      if (!loaded) {
-        try {
-          const saved = localStorage.getItem(LS_DOC)
-          const savedEx = localStorage.getItem(EXAMPLE_STORAGE_KEY)
-          if (savedEx && examples.some((x) => x.id === savedEx)) exampleId = savedEx
-          const isUneditedOldExample = firstGuideVisit && saved != null && examples.some((x) => x.source === saved)
-          if (saved && !isUneditedOldExample) {
-            currentDoc = saved
-            editorApi?.setDoc(saved)
-          } else {
-            // Fresh visit (or migrating from an unmodified old example): start straight in Track 1, Lesson 1
-            const first = lessons[0]
-            activeLessonId = first.id
-            checkTypes = first.verifyTypes
-            sideTab = 'guide'
-            currentDoc = first.starter
-            editorApi?.setDoc(first.starter)
-            persist()
-            const w0 = first.watches[0]
-            if (w0 && 'lineMatch' in w0.target) pendingFocusMatch = w0.target.lineMatch
-          }
-        } catch {
-          currentDoc = initialDoc
-        }
+      if (!deepLinked && guideOpen) {
+        // User left Guide open on last visit — restore their lesson tab alongside workspace tabs
+        loadLesson(activeLessonId)
       }
+
       index = bufferIndex()
       try {
         await disp.init()
@@ -1317,7 +1763,7 @@
         for (const p of saved) {
           if (tabs.some((t) => t.path === p)) continue
           const text = await disp.read(p)
-          if (text != null) tabs.push({ id: p, title: p.split('/').pop() ?? p, path: p, doc: text, kind: 'file' })
+          if (text != null) tabs.push({ id: p, title: p.split('/').pop() ?? p, path: p, doc: text, baseline: text, kind: 'lib' })
         }
       } catch {}
       const doc = editorApi?.getDoc() ?? currentDoc
@@ -1450,27 +1896,35 @@
     <button class="ibtn" class:on={narrow ? pane === 'side' : sideOpen} onclick={toggleSide} title="Sidebar ({mod}B)" aria-label="toggle sidebar" aria-pressed={sideOpen}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M6 3v10" stroke="currentColor" stroke-width="1.3" /></svg>
     </button>
+    <button class="ibtn guide-btn" class:on={guideOpen} onclick={toggleGuide} title={guideOpen ? 'Back to Workspace sidebar' : 'Open interactive Guide (lessons stay in isolated tabs)'} aria-pressed={guideOpen}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2.5 3.2c1.8-.6 3.7-.3 5.5.8 1.8-1.1 3.7-1.4 5.5-.8v9.4c-1.8-.6-3.7-.3-5.5.8-1.8-1.1-3.7-1.4-5.5-.8V3.2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+        <path d="M8 4v9.4" stroke="currentColor" stroke-width="1.2" />
+      </svg>
+      <span>Guide</span>
+    </button>
     <div class="tabs" role="tablist">
       {#each tabs as tb (tb.id)}
         <div
           class="tab"
           class:active={tb.id === activeTabId}
           class:preview={tb.preview}
+          class:lesson={tb.kind === 'lesson'}
           role="tab"
           aria-selected={tb.id === activeTabId}
           tabindex="0"
-          title={tb.path}
+          title={tb.kind === 'lesson' ? `Interactive Guide lesson (${tb.title})` : tb.path}
           onclick={() => tb.id !== activeTabId && activate(tb.id)}
           ondblclick={() => (tb.preview = false)}
           onkeydown={(e) => e.key === 'Enter' && tb.id !== activeTabId && activate(tb.id)}
         >
+          {#if tb.kind === 'lesson'}<span class="tab-badge" aria-hidden="true">G</span>{/if}
           <span>{tb.title}</span>
-          {#if tb.dirty}<span class="dirty" title="Edited for this session only">●</span>{/if}
-          {#if tb.kind === 'file'}
-            <button class="x" onclick={(e) => { e.stopPropagation(); closeTab(tb.id) }} aria-label="close {tb.title}">×</button>
-          {/if}
+          {#if isDirty(tb)}<span class="dirty" title="Edited — will never be overwritten">●</span>{/if}
+          <button class="x" onclick={(e) => { e.stopPropagation(); closeTab(tb.id) }} aria-label="close {tb.title}">×</button>
         </div>
       {/each}
+      <button class="tab-add" onclick={() => void newWorkspaceTab()} title="New workspace tab (uses your default preset)" aria-label="new tab">+</button>
     </div>
     <div class="status">
       <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={liveSynDiags > 0 || !!outcome?.error || failCount > 0}><i></i></span>
@@ -1513,23 +1967,30 @@
     </div>
     <span class="grow"></span>
     <div class="actions">
-      <select
-        class="stsyn"
-        aria-label="Syntax frontend"
-        title="Switch playground syntax (carved from Disp's Syn algebra)"
-        value={activeSyntaxId}
-        onchange={(e) => void selectSyntax((e.currentTarget as HTMLSelectElement).value)}
-      >
-        {#each SYNTAX_PRESETS as p}
-          <option value={p.id}>Syntax: {p.label}</option>
-        {/each}
-      </select>
+      {#if activeSyntaxId === 'disp'}
+        <select
+          class="stsyn"
+          class:active-view={syntaxView !== 'disp'}
+          aria-label="External syntax view"
+          title="External read-only syntax projection (canonical source stays Disp — never clobbers your edits)"
+          value={syntaxView}
+          onchange={(e) => setSyntaxView((e.currentTarget as HTMLSelectElement).value as SyntaxViewId)}
+        >
+          {#each SYNTAX_VIEWS as v}
+            <option value={v.id}>View: {v.label}</option>
+          {/each}
+        </select>
+      {:else}
+        <span class="native-syn" title="This file uses a carved #syntax frontend (open from Presets). External View projection applies to Disp files.">
+          #syntax "{activeSyntaxId}"
+        </span>
+      {/if}
       {#if checkTypes || /\buse\s+(?!raw\b)/.test(code(currentDoc))}
         <button class="stlink stact" class:quiet={!checkTypes} onclick={() => setCheckTypes(!checkTypes)} title="Verify top-level `:` annotations with the kernel" aria-pressed={checkTypes}>
           <i class="livedot" class:on={checkTypes}></i>Types
         </button>
       {/if}
-      {#if activeSyntaxId === 'disp'}
+      {#if activeSyntaxId === 'disp' && !isExternalView}
         <button class="stlink stact" class:quiet={!showInlays} onclick={() => setShowInlays(!showInlays)} title="Show inferred inline type hints in the editor" aria-pressed={showInlays}>
           <i class="livedot" class:on={showInlays}></i>Hints
         </button>
@@ -1628,93 +2089,167 @@
   <div class="main">
     {#if sideOpen || (narrow && pane === 'side')}
       <div class="sidepane" style="width:{narrow ? '100%' : sideW + 'px'}">
-        <Sidebar
-          tab={sideTab}
-          rows={outline}
-          activeLine={cursorLine}
-          {filePaths}
-          openPaths={openTabPaths}
-          {userFiles}
-          activePath={activeTab().path}
-          {examples}
-          {exampleId}
-          onTab={(t) => {
-            sideTab = t
-            persistLayout()
-            if (t === 'files' && filePaths == null) void refreshFiles()
-          }}
-          onGoto={(l) => {
-            pane = 'code'
-            goto(l)
-          }}
-          onOpenFile={(p, permanent) => {
-            pane = 'code'
-            void openFile(p, { permanent })
-          }}
-          onNewFile={(n) => void createFile(n)}
-          onDeleteFile={(p) => void deleteFile(p)}
-          onExample={(id) => {
-            pane = 'code'
-            loadExample(id)
-          }}
-        >
-          {#snippet guide()}
-            <Guide
-              lesson={activeLesson}
-              completed={completedLessons}
-              {breakMode}
-              {breakTriggered}
-              {goalMet}
-              {busy}
-              onSelectLesson={(id) => {
-                pane = 'code'
-                loadLesson(id)
-              }}
-              onReset={() => loadLesson(activeLesson.id)}
-              onSolve={() => loadLesson(activeLesson.id, { source: activeLesson.solution })}
-              onBreakIt={() => loadLesson(activeLesson.id, { breakIt: true })}
-              onExitBreak={() => loadLesson(activeLesson.id)}
-              onWatch={watchTarget}
-              onNext={nextLesson}
-              onPrev={prevLesson}
-              hasPrev={hasPrevLesson}
-              hasNext={hasNextLesson}
-              nextLabel={nextLessonLabel}
-            />
-          {/snippet}
-        </Sidebar>
+        {#if guideOpen}
+          <div class="guide-drawer">
+            <div class="guide-hd">
+              <span class="guide-title">Interactive Guide</span>
+              <button class="guide-close" onclick={closeGuideMode} title="Return to Workspace sidebar (your lesson tab stays open)">Back to Workspace</button>
+            </div>
+            <div class="guide-body">
+              <Guide
+                lesson={activeLesson}
+                completed={completedLessons}
+                {breakMode}
+                {breakTriggered}
+                {goalMet}
+                {busy}
+                onSelectLesson={(id) => {
+                  pane = 'code'
+                  loadLesson(id)
+                }}
+                onReset={() => loadLesson(activeLesson.id, { reset: true })}
+                onSolve={() => loadLesson(activeLesson.id, { source: activeLesson.solution })}
+                onBreakIt={() => loadLesson(activeLesson.id, { breakIt: true })}
+                onExitBreak={() => loadLesson(activeLesson.id)}
+                onWatch={watchTarget}
+                onNext={nextLesson}
+                onPrev={prevLesson}
+                hasPrev={hasPrevLesson}
+                hasNext={hasNextLesson}
+                nextLabel={nextLessonLabel}
+              />
+            </div>
+          </div>
+        {:else}
+          <Sidebar
+            tab={sideTab}
+            rows={outline}
+            activeLine={cursorLine}
+            {workspaceFiles}
+            {filePaths}
+            openPaths={openTabPaths}
+            activePath={activeTab().path}
+            presets={allPresets}
+            {activePresetId}
+            {defaultPresetId}
+            onTab={(t) => {
+              sideTab = t
+              persistLayout()
+              if (t === 'files' && filePaths == null) void refreshFiles()
+            }}
+            onGoto={(l) => {
+              pane = 'code'
+              goto(l)
+            }}
+            onSelectWorkspaceFile={(wf) => {
+              pane = 'code'
+              const existing = tabs.find((t) => t.path === wf.path)
+              if (existing) {
+                if (existing.id !== activeTabId) activate(existing.id)
+              } else {
+                void openFile(wf.path, { permanent: true })
+              }
+            }}
+            onOpenFile={(p, permanent) => {
+              pane = 'code'
+              void openFile(p, { permanent })
+            }}
+            onNewFile={(n) => void createFile(n)}
+            onDeleteFile={(p) => void deleteFile(p)}
+            onApplyPreset={(p) => {
+              pane = 'code'
+              void applyPreset(p)
+            }}
+            onSavePreset={saveCurrentAsPreset}
+            onDeletePreset={deleteCustomPreset}
+            onSetDefaultPreset={setDefaultPreset}
+          />
+        {/if}
       </div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="grip" onpointerdown={(e) => drag('side', e)}></div>
     {/if}
     <div class="codepane">
-      <DispEditor
-        doc={currentDoc || initialDoc}
-        onDocChange={onEdit}
-        onRunFile={runFile}
-        onRunToCursor={runToCursor}
-        {expandValue}
-        onOpenPath={(rel) => void openFile(resolvePath(rel, activeTab().path))}
-        onJumpDef={(n) => void jumpDef(n)}
-        onResolveIdent={(n) => disp.def(n, activeTab().path, editorApi?.getDoc() ?? currentDoc).then((s) => s !== null)}
-        {extensions}
-        ownHover
-        {onCursor}
-        api={(a) => {
-          editorApi = a
-          editorMountSeq++
-        }}
-      />
-      {#if problems.length > 0 && editorApi}
-        <div class="ruler" aria-hidden="true">
-          {#each problems as p, idx (`${p.kind}-${p.line}-${idx}`)}
-            <button class="tick {p.kind}" tabindex="-1" style="top:{((p.line - 1) / Math.max(1, editorApi.view().state.doc.lines)) * 100}%" onclick={() => (p.err ? selectError(p.err, { openPanel: true }) : goto(p.line))} title="line {p.line}" aria-label="go to line {p.line}"></button>
-          {/each}
+      {#if !guideOpen && !welcomed && !isExternalView}
+        <div class="welcome-strip" role="note">
+          <span>New to disp? Try the interactive Guide — lessons open in separate tabs so your workspace stays untouched.</span>
+          <div class="welcome-acts">
+            <button class="welcome-go" onclick={() => openGuideMode()}>Open Guide →</button>
+            <button class="welcome-x" onclick={dismissWelcome} aria-label="dismiss guide banner">×</button>
+          </div>
         </div>
       {/if}
+      <div class="editor-stage">
+        <div class="editor-host" class:hidden={isExternalView}>
+          <DispEditor
+            doc={currentDoc || initialDoc}
+            onDocChange={onEdit}
+            onRunFile={runFile}
+            onRunToCursor={runToCursor}
+            {expandValue}
+            onOpenPath={(rel) => void openFile(resolvePath(rel, activeTab().path))}
+            onJumpDef={(n) => void jumpDef(n)}
+            onResolveIdent={(n) => disp.def(n, activeTab().path, editorApi?.getDoc() ?? currentDoc).then((s) => s !== null)}
+            {extensions}
+            ownHover
+            {onCursor}
+            api={(a) => {
+              editorApi = a
+              editorMountSeq++
+            }}
+          />
+        </div>
+        {#if isExternalView}
+          <SyntaxViewPane
+            source={currentDoc}
+            viewId={syntaxView}
+            filename={activeTab().title}
+            activeLine={cursorLine}
+            {outcome}
+            errors={inspectorErrors}
+            {activeErrorId}
+            hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
+            isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+            onSelectLine={(canonLine) => {
+              cursorLine = canonLine
+              editorApi?.gotoLine(canonLine)
+              setTimeout(updateSubject, 30)
+            }}
+            onEditInDisp={(canonLine) => {
+              setSyntaxView('disp')
+              setTimeout(() => {
+                editorApi?.gotoLine(canonLine)
+                editorApi?.view().focus()
+              }, 20)
+            }}
+            onOpenNativeSyntax={openNativeSyntaxTab}
+            onSelectError={(err) => selectError(err, { openPanel: true })}
+          />
+        {/if}
+        {#if problems.length > 0 && editorApi && !isExternalView}
+          <div class="ruler" aria-hidden="true">
+            {#each problems as p, idx (`${p.kind}-${p.line}-${idx}`)}
+              <button class="tick {p.kind}" tabindex="-1" style="top:{((p.line - 1) / Math.max(1, editorApi.view().state.doc.lines)) * 100}%" onclick={() => (p.err ? selectError(p.err, { openPanel: true }) : goto(p.line))} title="line {p.line}" aria-label="go to line {p.line}"></button>
+            {/each}
+          </div>
+        {/if}
+      </div>
       <div class="toasts">
         {#each toasts as t (t.id)}
-          <div class="toast" class:warn={t.kind === 'warn'}>{t.text}</div>
+          <div class="toast" class:warn={t.kind === 'warn'}>
+            <span>{t.text}</span>
+            {#if t.action}
+              <button
+                class="toast-act"
+                onclick={() => {
+                  t.action?.run()
+                  toasts = toasts.filter((x) => x.id !== t.id)
+                }}
+              >
+                {t.action.label}
+              </button>
+            {/if}
+          </div>
         {/each}
       </div>
     </div>
@@ -1752,7 +2287,7 @@
 
   {#if narrow}
     <nav class="panes" aria-label="panes">
-      <button class:on={pane === 'side'} onclick={() => (pane = 'side')}>Guide</button>
+      <button class:on={pane === 'side'} onclick={() => (pane = 'side')}>{guideOpen ? 'Guide' : 'Files'}</button>
       <button class:on={pane === 'code'} onclick={() => (pane = 'code')}>Code</button>
       <button class:on={pane === 'tree'} onclick={() => (pane = 'tree')}>Tree</button>
     </nav>
@@ -1928,13 +2463,28 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .tab {
+  .guide-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.35em;
-    padding: 0.28rem 0.7rem;
-    font-family: var(--font-mono);
+    gap: 0.3rem;
+    padding: 0 0.5rem;
     font-size: 0.75rem;
+    color: var(--fg-muted);
+    border: 1px solid transparent;
+  }
+  .guide-btn.on {
+    color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 12%, transparent);
+    border-color: color-mix(in oklab, var(--accent) 32%, transparent);
+  }
+  .tab {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    padding: 0.26rem 0.55rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
     color: var(--fg-muted);
     border: 1px solid transparent;
     border-bottom: none;
@@ -1955,6 +2505,38 @@
   }
   .tab.preview > span:first-child {
     font-style: italic;
+  }
+  .tab-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--accent) 18%, transparent);
+    color: var(--accent);
+    font-size: 0.63rem;
+    font-weight: 700;
+  }
+  .tab-add {
+    flex: none;
+    align-self: center;
+    margin: 0 0.1rem 0.18rem;
+    width: 1.45rem;
+    height: 1.45rem;
+    display: grid;
+    place-items: center;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: var(--fg-faint);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .tab-add:hover {
+    color: var(--fg);
+    background: var(--bg-panel-hover);
+    border-color: var(--border);
   }
   .dirty {
     color: var(--warn);
@@ -2022,11 +2604,105 @@
     flex: none;
     min-height: 0;
   }
+  .guide-drawer {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-elev);
+  }
+  .guide-hd {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.38rem 0.55rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .guide-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--fg);
+  }
+  .guide-close {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
+  .guide-close:hover {
+    color: var(--fg);
+    border-color: var(--border-strong);
+  }
+  .guide-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .codepane {
     flex: 1;
     min-width: 0;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
     position: relative;
+  }
+  .welcome-strip {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.32rem 0.75rem;
+    background: color-mix(in oklab, var(--accent) 8%, var(--bg-elev));
+    border-bottom: 1px solid var(--border);
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+  .welcome-acts {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .welcome-go {
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 5px;
+    padding: 0.14rem 0.52rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .welcome-x {
+    background: none;
+    border: none;
+    color: var(--fg-faint);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 0.2rem;
+  }
+  .welcome-x:hover {
+    color: var(--fg);
+  }
+  .editor-stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+  .editor-host {
+    position: absolute;
+    inset: 0;
+  }
+  .editor-host.hidden {
+    display: none;
   }
   .insppane {
     flex: none;
@@ -2089,6 +2765,10 @@
     max-width: min(26rem, calc(100% - 2rem));
   }
   .toast {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    pointer-events: auto;
     padding: 0.4rem 0.7rem;
     border: 1px solid var(--border-strong);
     border-radius: 8px;
@@ -2096,6 +2776,19 @@
     box-shadow: var(--shadow-soft);
     font-size: 0.78rem;
     color: var(--fg-muted);
+  }
+  .toast-act {
+    background: none;
+    border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
+    border-radius: 5px;
+    padding: 0.08rem 0.45rem;
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .toast-act:hover {
+    background: color-mix(in oklab, var(--accent) 14%, transparent);
   }
   .toast.warn {
     border-color: color-mix(in oklab, var(--err) 40%, transparent);
@@ -2224,16 +2917,21 @@
   .stsyn {
     align-self: center;
     margin-bottom: 0.2rem;
-    width: 12.5rem;
+    width: 9.2rem;
     background: var(--bg-panel);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 0.22rem 0.5rem;
+    padding: 0.2rem 0.45rem;
     color: var(--fg);
     font-family: var(--font-mono);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     cursor: pointer;
     outline: none;
+  }
+  .stsyn.active-view {
+    border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+    background: color-mix(in oklab, var(--accent) 12%, var(--bg-panel));
+    color: var(--accent);
   }
   .stsyn:hover,
   .stsyn:focus-visible {
@@ -2244,18 +2942,30 @@
     background: var(--bg-elev);
     color: var(--fg);
   }
-  @media (max-width: 1260px) {
+  .native-syn {
+    align-self: center;
+    margin-bottom: 0.2rem;
+    padding: 0.16rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid color-mix(in oklab, var(--ok) 40%, transparent);
+    background: color-mix(in oklab, var(--ok) 12%, transparent);
+    color: var(--ok);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    cursor: default;
+  }
+  @media (max-width: 1460px) {
     .stat-extra,
     .memw {
       display: none;
     }
   }
-  @media (max-width: 1060px) {
+  @media (max-width: 1220px) {
     .pos {
       display: none;
     }
     .stsyn {
-      width: 9.5rem;
+      width: 8.2rem;
     }
   }
   .about p {

@@ -1,0 +1,657 @@
+// External Syntax View projector — 100% separate from Disp's inline parser and evaluator.
+//
+// Canonical source stays Disp (so execution, typechecking, inline values, error spans,
+// and the Tree Inspector never break or get clobbered). This module projects any Disp
+// buffer into Haskell, Rust, Python, Scheme, or Elixir presentation syntax with exact
+// 1-to-1 line mapping (`viewToCanon` / `canonToView`) and lightweight semantic highlighting.
+
+import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from '../../../../src/parse.ts'
+
+export type SyntaxViewId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
+
+export interface SyntaxViewMeta {
+  id: SyntaxViewId
+  label: string
+  comment: string
+  ext: string
+}
+
+export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
+  { id: 'disp', label: 'Disp', comment: '//', ext: 'disp' },
+  { id: 'haskell', label: 'Haskell', comment: '--', ext: 'hs' },
+  { id: 'rust', label: 'Rust', comment: '//', ext: 'rs' },
+  { id: 'python', label: 'Python', comment: '#', ext: 'py' },
+  { id: 'scheme', label: 'Scheme', comment: ';', ext: 'scm' },
+  { id: 'elixir', label: 'Elixir', comment: '#', ext: 'ex' },
+]
+
+export type ViewTokenRole = 'kw' | 'punct' | 'num' | 'str' | 'var' | 'op' | 'cmt' | 'type' | 'def'
+
+export interface ViewToken {
+  role: ViewTokenRole
+  text: string
+}
+
+export interface ProjectedLine {
+  /** 1-based line number in the projected view */
+  viewLine: number
+  /** 1-based line number in the canonical Disp buffer */
+  canonLine: number
+  text: string
+  tokens: ViewToken[]
+}
+
+export interface ProjectedView {
+  id: SyntaxViewId
+  text: string
+  lines: ProjectedLine[]
+  /** 1-based canonical line -> 1-based view line */
+  canonToView: Map<number, number>
+  /** True when the canonical Disp buffer failed to parse and we fell back to line-level rendering */
+  fallback: boolean
+}
+
+const VIEW_META = new Map(SYNTAX_VIEWS.map((v) => [v.id, v]))
+
+// ---- AST helpers ------------------------------------------------------------
+
+function flattenApp(e: Expr): { head: Expr; args: Expr[] } {
+  const args: Expr[] = []
+  let cur = e
+  while (cur.tag === 'app') {
+    args.push(cur.x)
+    cur = cur.f
+  }
+  args.reverse()
+  return { head: cur, args }
+}
+
+function listElements(e: Expr): Expr[] | null {
+  if (!isListLiteral(e)) return null
+  const out: Expr[] = []
+  let cur = e
+  while (cur.tag === 'app' && cur.f.tag === 'app' && cur.f.f.tag === 'leaf') {
+    out.push(cur.f.x)
+    cur = cur.x
+  }
+  if (cur.tag === 'leaf') return out
+  return null
+}
+
+function peelFnSignature(typeExpr: Expr | null | undefined, arity: number): { paramTypes: (Expr | null)[]; retType: Expr | null } {
+  const paramTypes: (Expr | null)[] = []
+  let cur: Expr | null | undefined = typeExpr
+  while (cur && cur.tag === 'binder' && !cur.fat && paramTypes.length < arity) {
+    for (const p of cur.params) {
+      if (paramTypes.length < arity) paramTypes.push(p.type ?? null)
+    }
+    cur = cur.body
+  }
+  if (paramTypes.length === arity) return { paramTypes, retType: cur ?? null }
+  return { paramTypes: [], retType: typeExpr ?? null }
+}
+
+function collectBinders(e: Expr, wantFat: boolean): { params: Param[]; body: Expr } {
+  const params: Param[] = []
+  let cur = e
+  while (cur.tag === 'binder' && Boolean(cur.fat) === wantFat) {
+    params.push(...cur.params)
+    cur = cur.body
+  }
+  return { params, body: cur }
+}
+
+function isAtomExpr(e: Expr): boolean {
+  return e.tag === 'leaf' || e.tag === 'num' || e.tag === 'str' || e.tag === 'var' || e.tag === 'hole' || isListLiteral(e)
+}
+
+function formatStr(s: string): string {
+  return JSON.stringify(s)
+}
+
+// ---- Per-language expression formatters -------------------------------------
+
+function fmtParam(p: Param, lang: SyntaxViewId): string {
+  const nm = p.name ?? '_'
+  if (!p.type) return nm
+  const ty = fmtExpr(p.type, lang, 0)
+  switch (lang) {
+    case 'haskell':
+      return `(${nm} :: ${ty})`
+    case 'rust':
+    case 'python':
+      return `${nm}: ${ty}`
+    case 'scheme':
+      return `(${nm} : ${ty})`
+    case 'elixir':
+      return `${nm}`
+    default:
+      return `${nm} : ${ty}`
+  }
+}
+
+function fmtPi(params: Param[], body: Expr, lang: SyntaxViewId): string {
+  const ret = fmtExpr(body, lang, 0)
+  switch (lang) {
+    case 'haskell': {
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} :: ${fmtExpr(p.type, lang, 0)})` : p.type ? fmtExpr(p.type, lang, 1) : (p.name ?? '_')))
+      return `${parts.join(' -> ')} -> ${ret}`
+    }
+    case 'rust': {
+      const parts = params.map((p) => (p.name && p.type ? `${p.name}: ${fmtExpr(p.type, lang, 0)}` : p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      return `fn(${parts.join(', ')}) -> ${ret}`
+    }
+    case 'python': {
+      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? 'Any')))
+      return `Callable[[${parts.join(', ')}], ${ret}]`
+    }
+    case 'scheme': {
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} : ${fmtExpr(p.type, lang, 0)})` : p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      return `(-> ${parts.join(' ')} ${ret})`
+    }
+    case 'elixir': {
+      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      return `(${parts.join(', ')} -> ${ret})`
+    }
+    default:
+      return `{${params.map((p) => fmtParam(p, lang)).join(', ')}} -> ${ret}`
+  }
+}
+
+function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId): string {
+  const b = fmtExpr(body, lang, 0)
+  const names = params.map((p) => p.name ?? '_')
+  switch (lang) {
+    case 'haskell':
+      return `\\${names.join(' ')} -> ${b}`
+    case 'rust':
+      return `|${params.map((p) => fmtParam(p, lang)).join(', ')}| ${b}`
+    case 'python':
+      return `lambda ${names.join(', ')}: ${b}`
+    case 'scheme':
+      return `(lambda (${names.join(' ')}) ${b})`
+    case 'elixir':
+      return `fn ${names.join(', ')} -> ${b} end`
+    default:
+      return `{${names.join(', ')}} => ${b}`
+  }
+}
+
+function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
+  const list = listElements(e)
+  if (list) {
+    const inner = list.map((x) => fmtExpr(x, lang, 0))
+    if (lang === 'scheme') return list.length ? `(list ${inner.join(' ')})` : `'()`
+    return `[${inner.join(', ')}]`
+  }
+
+  switch (e.tag) {
+    case 'leaf':
+      return 't'
+    case 'num':
+      return String(e.value)
+    case 'str':
+      return formatStr(e.value)
+    case 'var':
+      return e.name
+    case 'hole':
+      return '_'
+    case 'use':
+      if (lang === 'scheme') return `(use${e.raw ? '_raw' : ''} ${formatStr(e.path)})`
+      return `${e.raw ? 'use raw' : 'use'} ${formatStr(e.path)}`
+    case 'proj':
+      if (lang === 'scheme') return `(get ${fmtExpr(e.target, lang, 2)} '${e.field})`
+      return `${fmtExpr(e.target, lang, 2)}.${e.field}`
+    case 'index':
+      if (lang === 'haskell') return `${fmtExpr(e.target, lang, 2)} !! ${fmtExpr(e.index, lang, 2)}`
+      if (lang === 'scheme') return `(list-ref ${fmtExpr(e.target, lang, 0)} ${fmtExpr(e.index, lang, 0)})`
+      return `${fmtExpr(e.target, lang, 2)}[${fmtExpr(e.index, lang, 0)}]`
+    case 'ann': {
+      const ex = fmtExpr(e.expr, lang, 0)
+      const ty = fmtExpr(e.type, lang, 0)
+      if (lang === 'haskell') return `(${ex} :: ${ty})`
+      if (lang === 'scheme') return `(: ${ex} ${ty})`
+      return `(${ex} : ${ty})`
+    }
+    case 'path': {
+      const l = fmtExpr(e.lhs, lang, 1)
+      const r = fmtExpr(e.rhs, lang, 1)
+      if (lang === 'scheme') return `(= ${l} ${r})`
+      return `${l} == ${r}`
+    }
+    case 'app': {
+      const { head, args } = flattenApp(e)
+      // Preserve clean binary operators if present as prefix names
+      if (head.tag === 'var' && args.length === 2 && ['add', 'sub', 'mul', 'eq'].includes(head.name)) {
+        const opMap: Record<string, string> = { add: '+', sub: '-', mul: '*', eq: '==' }
+        if (lang === 'scheme') return `(${opMap[head.name]} ${fmtExpr(args[0], lang, 0)} ${fmtExpr(args[1], lang, 0)})`
+      }
+      if (lang === 'haskell') {
+        const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2) : `(${fmtExpr(head, lang, 0)})`
+        const as = args.map((a) => (isAtomExpr(a) || a.tag === 'proj' ? fmtExpr(a, lang, 2) : `(${fmtExpr(a, lang, 0)})`))
+        const s = `${h} ${as.join(' ')}`
+        return prec > 1 ? `(${s})` : s
+      }
+      if (lang === 'scheme') {
+        return `(${[fmtExpr(head, lang, 0), ...args.map((a) => fmtExpr(a, lang, 0))].join(' ')})`
+      }
+      const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2) : `(${fmtExpr(head, lang, 0)})`
+      return `${h}(${args.map((a) => fmtExpr(a, lang, 0)).join(', ')})`
+    }
+    case 'binder': {
+      const { params, body } = collectBinders(e, Boolean(e.fat))
+      const out = e.fat ? fmtLambda(params, body, lang) : fmtPi(params, body, lang)
+      return prec > 0 && lang !== 'scheme' ? `(${out})` : out
+    }
+    case 'if': {
+      const c = fmtExpr(e.cond, lang, 0)
+      const a = fmtExpr(e.thenBody, lang, 0)
+      const b = fmtExpr(e.elseBody, lang, 0)
+      switch (lang) {
+        case 'haskell':
+          return `if ${c} then ${a} else ${b}`
+        case 'rust':
+          return `if ${c} { ${a} } else { ${b} }`
+        case 'python':
+          return `${a} if ${c} else ${b}`
+        case 'scheme':
+          return `(if ${c} ${a} ${b})`
+        case 'elixir':
+          return `if ${c}, do: ${a}, else: ${b}`
+        default:
+          return `if ${c} then ${a} else ${b}`
+      }
+    }
+    case 'match': {
+      const cond = fmtExpr(e.cond, lang, 0)
+      const arms = e.arms.map((arm) => {
+        const pat = arm.binders.length
+          ? lang === 'haskell'
+            ? `${arm.pat} ${arm.binders.join(' ')}`
+            : lang === 'scheme'
+              ? `(${arm.pat} ${arm.binders.join(' ')})`
+              : `${arm.pat}(${arm.binders.join(', ')})`
+          : arm.pat
+        const body = fmtExpr(arm.body, lang, 0)
+        switch (lang) {
+          case 'haskell':
+          case 'elixir':
+            return `${pat} -> ${body}`
+          case 'rust':
+            return `${pat} => ${body}`
+          case 'python':
+            return `case ${pat}: ${body}`
+          case 'scheme':
+            return `[${pat} ${body}]`
+          default:
+            return `${pat} => ${body}`
+        }
+      })
+      switch (lang) {
+        case 'haskell':
+          return `case ${cond} of { ${arms.join('; ')} }`
+        case 'rust':
+          return `match ${cond} { ${arms.join(', ')} }`
+        case 'python':
+          return `match ${cond}: ${arms.join(' | ')}`
+        case 'scheme':
+          return `(match ${cond} ${arms.join(' ')})`
+        case 'elixir':
+          return `case ${cond} do ${arms.join('; ')} end`
+        default:
+          return `match ${cond} { ${arms.join('; ')} }`
+      }
+    }
+    case 'recType': {
+      const fs = e.fields.map((f) => `${f.name}${f.type ? (lang === 'haskell' ? ` :: ${fmtExpr(f.type, lang, 0)}` : `: ${fmtExpr(f.type, lang, 0)}`) : ''}`)
+      if (lang === 'scheme') return `(record ${fs.map((f) => `(${f})`).join(' ')})`
+      if (lang === 'python') return `Record[{ ${fs.join(', ')} }]`
+      return `{ ${fs.join(', ')} }`
+    }
+    case 'sumType': {
+      const vs = e.variants.map((v) => {
+        if (v.types?.length) return `${v.name}(${v.types.map((t) => fmtExpr(t, lang, 0)).join(', ')})`
+        if (v.type) return lang === 'haskell' ? `${v.name} ${fmtExpr(v.type, lang, 2)}` : `${v.name}(${fmtExpr(v.type, lang, 0)})`
+        return v.name
+      })
+      if (lang === 'scheme') return `(enum ${vs.join(' ')})`
+      return vs.join(' | ')
+    }
+    case 'recValue': {
+      const fs = e.fields.map((f) => {
+        const val = fmtExpr(f.value, lang, 0)
+        if (lang === 'python') return `"${f.name}": ${val}`
+        if (lang === 'scheme') return `(${f.name} ${val})`
+        if (lang === 'elixir') return `${f.name}: ${val}`
+        if (lang === 'rust') return `${f.name}: ${val}`
+        return `${f.name} = ${val}`
+      })
+      if (lang === 'scheme') return `(dict ${fs.join(' ')})`
+      if (lang === 'elixir') return `%{${fs.join(', ')}}`
+      return `{ ${fs.join(', ')} }`
+    }
+  }
+}
+
+// ---- Top-level item formatter -----------------------------------------------
+
+function fmtMember(m: RecMember, lang: SyntaxViewId): string {
+  switch (m.tag) {
+    case 'open': {
+      const target = m.expr.tag === 'app' && m.expr.f.tag === 'use' ? m.expr.f : m.expr
+      if (target.tag === 'use') {
+        const path = formatStr(target.path)
+        switch (lang) {
+          case 'haskell':
+            return `import ${target.raw ? 'raw ' : ''}${path}`
+          case 'rust':
+            return `use ${target.raw ? 'raw ' : ''}${path};`
+          case 'python':
+            return `from ${path} import *${target.raw ? '  # raw' : ''}`
+          case 'scheme':
+            return `(open (use${target.raw ? '_raw' : ''} ${path}))`
+          case 'elixir':
+            return `import ${path}${target.raw ? ' # raw' : ''}`
+        }
+      }
+      return lang === 'scheme' ? `(open ${fmtExpr(m.expr, lang, 0)})` : `open ${fmtExpr(m.expr, lang, 0)}`
+    }
+    case 'test': {
+      // Disp's parser stores `test lhs = rhs` with the `test` marker applied to `lhs`; peel it for clean output.
+      const rawLhs = m.lhs.tag === 'app' && m.lhs.f.tag === 'var' && m.lhs.f.name === 'test' ? m.lhs.x : m.lhs
+      const l = fmtExpr(rawLhs, lang, 0)
+      const r = fmtExpr(m.rhs, lang, 0)
+      switch (lang) {
+        case 'haskell':
+          return `test ${l} == ${r}`
+        case 'rust':
+          return `assert_eq!(${l}, ${r});`
+        case 'python':
+          return `assert ${l} == ${r}`
+        case 'scheme':
+          return `(test ${l} ${r})`
+        case 'elixir':
+          return `assert ${l} == ${r}`
+        default:
+          return `test ${l} = ${r}`
+      }
+    }
+    case 'export': {
+      const ex = fmtExpr(m.expr, lang, 0)
+      return lang === 'scheme' ? `(export ${ex})` : `export ${ex}`
+    }
+    case 'let': {
+      const val = fmtExpr(m.body, lang, 0)
+      const ty = m.type ? fmtExpr(m.type, lang, 0) : null
+      switch (lang) {
+        case 'haskell':
+          return `${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
+        case 'rust':
+          return `let ${m.name}${ty ? `: ${ty}` : ''} = ${val};`
+        case 'python':
+          return `${m.name}${ty ? `: ${ty}` : ''} = ${val}`
+        case 'scheme':
+          return `(let ((${m.name} ${val})))`
+        case 'elixir':
+          return `${m.name} = ${val}`
+        default:
+          return `let ${m.name} := ${val}`
+      }
+    }
+    case 'bind': {
+      const val = fmtExpr(m.expr, lang, 0)
+      return lang === 'scheme' ? `(bind ${m.name} ${val})` : `${m.name} <- ${val}`
+    }
+    case 'field': {
+      const isPrivate = m.head?.tag === 'var' && m.head.name === 'let'
+      const headPrefix = m.head && !isPrivate ? `${fmtExpr(m.head, lang, 0)} ` : ''
+      const ty = m.type ? fmtExpr(m.type, lang, 0) : null
+      if (!m.value) {
+        if (lang === 'haskell') return `${headPrefix}${m.name} :: ${ty ?? '_'}`
+        if (lang === 'scheme') return `(decl ${m.name} ${ty ?? '_'})`
+        return `${headPrefix}${m.name}: ${ty ?? '_'}`
+      }
+      // Pretty-print top-level function definitions idiomatically when the RHS is a fat lambda
+      if (m.value.tag === 'binder' && m.value.fat) {
+        const { params, body } = collectBinders(m.value, true)
+        const names = params.map((p) => p.name ?? '_')
+        const { paramTypes, retType } = peelFnSignature(m.type, params.length)
+        const typedParams: Param[] = params.map((p, i) => ({
+          ...p,
+          type: p.type ?? paramTypes[i] ?? null
+        }))
+        const retStr = retType ? fmtExpr(retType, lang, 0) : null
+        const b = fmtExpr(body, lang, 0)
+        switch (lang) {
+          case 'haskell':
+            return ty
+              ? `${headPrefix}${m.name} :: ${ty}\n${headPrefix}${m.name} ${names.join(' ')} = ${b}`
+              : `${headPrefix}${m.name} ${names.join(' ')} = ${b}`
+          case 'rust':
+            return `${isPrivate ? '' : 'pub '}${headPrefix}fn ${m.name}(${typedParams.map((p) => fmtParam(p, lang)).join(', ')})${retStr ? ` -> ${retStr}` : ''} { ${b} }`
+          case 'python':
+            return `${headPrefix}def ${m.name}(${typedParams.map((p) => fmtParam(p, lang)).join(', ')})${retStr ? ` -> ${retStr}` : ''}: return ${b}`
+          case 'scheme':
+            return `(define (${m.name} ${names.join(' ')}) ${b})`
+          case 'elixir':
+            return `${isPrivate ? 'defp' : 'def'} ${m.name}(${names.join(', ')}), do: ${b}`
+        }
+      }
+      const val = fmtExpr(m.value, lang, 0)
+      switch (lang) {
+        case 'haskell':
+          return `${headPrefix}${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
+        case 'rust':
+          return `${isPrivate ? 'let' : 'const'} ${headPrefix}${m.name}${ty ? `: ${ty}` : ''} = ${val};`
+        case 'python':
+          return `${headPrefix}${m.name}${ty ? `: ${ty}` : ''} = ${val}`
+        case 'scheme':
+          return ty ? `(define ${m.name} (: ${val} ${ty}))` : `(define ${m.name} ${val})`
+        case 'elixir':
+          return `${headPrefix}${m.name} = ${val}`
+        default:
+          return `${m.name} := ${val}`
+      }
+    }
+  }
+}
+
+// ---- Lightweight per-language tokenizer for crisp view highlighting ---------
+
+const LANG_KEYWORDS: Record<SyntaxViewId, Set<string>> = {
+  disp: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'then', 'else', 'match', 'given', 'export', 'guard']),
+  haskell: new Set(['import', 'raw', 'test', 'if', 'then', 'else', 'case', 'of', 'let', 'in', 'where', 'export', 'open']),
+  rust: new Set(['use', 'raw', 'pub', 'fn', 'let', 'const', 'if', 'else', 'match', 'assert_eq', 'export', 'open']),
+  python: new Set(['from', 'import', 'def', 'return', 'lambda', 'if', 'else', 'assert', 'match', 'case', 'export', 'open']),
+  scheme: new Set(['open', 'use', 'use_raw', 'define', 'lambda', 'if', 'match', 'test', 'let', 'list', 'dict', 'record', 'enum', 'export', 'decl', 'get']),
+  elixir: new Set(['import', 'def', 'defp', 'fn', 'end', 'do', 'if', 'else', 'case', 'assert', 'export', 'open']),
+}
+
+export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] {
+  const meta = VIEW_META.get(lang)!
+  const kws = LANG_KEYWORDS[lang]
+  const out: ViewToken[] = []
+  let i = 0
+  const n = line.length
+
+  while (i < n) {
+    // Line comment
+    if (line.startsWith(meta.comment, i)) {
+      out.push({ role: 'cmt', text: line.slice(i) })
+      break
+    }
+    // Whitespace
+    if (line[i] === ' ' || line[i] === '\t') {
+      let j = i + 1
+      while (j < n && (line[j] === ' ' || line[j] === '\t')) j++
+      out.push({ role: 'var', text: line.slice(i, j) })
+      i = j
+      continue
+    }
+    // String literal
+    if (line[i] === '"') {
+      let j = i + 1
+      while (j < n && line[j] !== '"') {
+        if (line[j] === '\\' && j + 1 < n) j++
+        j++
+      }
+      if (j < n) j++
+      out.push({ role: 'str', text: line.slice(i, j) })
+      i = j
+      continue
+    }
+    // Number
+    if (/[0-9]/.test(line[i])) {
+      let j = i + 1
+      while (j < n && /[0-9_]/.test(line[j])) j++
+      out.push({ role: 'num', text: line.slice(i, j) })
+      i = j
+      continue
+    }
+    // Identifier / keyword / type
+    if (/[A-Za-z_]/.test(line[i])) {
+      let j = i + 1
+      while (j < n && /[A-Za-z0-9_'!?-]/.test(line[j]) && !(lang !== 'scheme' && line[j] === '-')) j++
+      const word = line.slice(i, j)
+      // Check if followed by `:` as a keyword-arg or `do:` in Elixir
+      const role: ViewTokenRole = kws.has(word)
+        ? 'kw'
+        : /^[A-Z]/.test(word)
+          ? 'type'
+          : out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text)
+            ? 'def'
+            : 'var'
+      out.push({ role, text: word })
+      i = j
+      continue
+    }
+    // Multi-char operators
+    const two = line.slice(i, i + 2)
+    if (['->', '=>', '::', ':=', '==', '!=', '<-', '!!'].includes(two)) {
+      out.push({ role: 'op', text: two })
+      i += 2
+      continue
+    }
+    // Punctuation vs operator
+    const ch = line[i]
+    const role: ViewTokenRole = /[()[\]{},;.]/.test(ch) ? 'punct' : 'op'
+    out.push({ role, text: ch })
+    i++
+  }
+  return out
+}
+
+// ---- Main projector ---------------------------------------------------------
+
+function translateComment(rawLine: string, lang: SyntaxViewId): string {
+  const meta = VIEW_META.get(lang)!
+  const m = rawLine.match(/^(\s*)\/\/\/?(.*)$/)
+  if (!m) return rawLine
+  return `${m[1]}${meta.comment}${m[2]}`
+}
+
+/// Project a canonical Disp buffer into an external syntax view with exact line mapping.
+export function projectDispToView(dispSource: string, viewId: SyntaxViewId): ProjectedView {
+  const rawLines = dispSource.split('\n')
+  if (viewId === 'disp') {
+    const canonToView = new Map<number, number>()
+    const lines: ProjectedLine[] = rawLines.map((text, i) => {
+      canonToView.set(i + 1, i + 1)
+      return { viewLine: i + 1, canonLine: i + 1, text, tokens: tokenizeViewLine(text, 'disp') }
+    })
+    return { id: 'disp', text: dispSource, lines, canonToView, fallback: false }
+  }
+
+  let items: RecMember[] = []
+  let fallback = false
+  try {
+    items = parseItems(dispSource)
+  } catch {
+    fallback = true
+  }
+
+  // Index top-level items by their 1-based start line.
+  const byStart = new Map<number, { member: RecMember; endLine: number }>()
+  if (!fallback) {
+    for (const m of items) {
+      const start = 'line' in m && m.line ? m.line : undefined
+      if (!start) continue
+      const end = 'endLine' in m && m.endLine ? m.endLine : start
+      if (!byStart.has(start)) byStart.set(start, { member: m, endLine: end })
+    }
+  }
+
+  // Also capture `open` items whose AST node doesn't store `line` by matching source lines
+  const openQueue = items.filter((m) => m.tag === 'open')
+  let openIdx = 0
+
+  const outLines: ProjectedLine[] = []
+  const canonToView = new Map<number, number>()
+
+  let ln = 1
+  while (ln <= rawLines.length) {
+    const raw = rawLines[ln - 1]
+    const trimmed = raw.trim()
+
+    // Blank line
+    if (!trimmed) {
+      const viewLine = outLines.length + 1
+      canonToView.set(ln, viewLine)
+      outLines.push({ viewLine, canonLine: ln, text: '', tokens: [] })
+      ln++
+      continue
+    }
+
+    // Comment line
+    if (trimmed.startsWith('//')) {
+      const text = translateComment(raw, viewId)
+      const viewLine = outLines.length + 1
+      canonToView.set(ln, viewLine)
+      outLines.push({ viewLine, canonLine: ln, text, tokens: tokenizeViewLine(text, viewId) })
+      ln++
+      continue
+    }
+
+    // Parsed item starting on this line
+    const hit = byStart.get(ln)
+    if (hit) {
+      const renderedLines = fmtMember(hit.member, viewId).split('\n')
+      const firstViewLine = outLines.length + 1
+      for (const rl of renderedLines) {
+        const viewLine = outLines.length + 1
+        outLines.push({ viewLine, canonLine: ln, text: rl, tokens: tokenizeViewLine(rl, viewId) })
+      }
+      // Map every canonical line covered by this item to its first projected line
+      for (let c = ln; c <= Math.min(hit.endLine, rawLines.length); c++) {
+        canonToView.set(c, firstViewLine)
+      }
+      ln = Math.max(ln + 1, hit.endLine + 1)
+      continue
+    }
+
+    // Open statement (parseItems omits `line` on `open`)
+    if (!fallback && /^open\b/.test(trimmed) && openIdx < openQueue.length) {
+      const rendered = fmtMember(openQueue[openIdx++], viewId)
+      const viewLine = outLines.length + 1
+      canonToView.set(ln, viewLine)
+      outLines.push({ viewLine, canonLine: ln, text: rendered, tokens: tokenizeViewLine(rendered, viewId) })
+      ln++
+      continue
+    }
+
+    // Fallback: preserve line with comment prefix translated so edits with transient syntax errors stay readable
+    const text = raw.replace(/\/\/(.*)$/, (_, rest) => `${VIEW_META.get(viewId)!.comment}${rest}`)
+    const viewLine = outLines.length + 1
+    canonToView.set(ln, viewLine)
+    outLines.push({ viewLine, canonLine: ln, text, tokens: tokenizeViewLine(text, viewId) })
+    ln++
+  }
+
+  return {
+    id: viewId,
+    text: outLines.map((l) => l.text).join('\n'),
+    lines: outLines,
+    canonToView,
+    fallback,
+  }
+}

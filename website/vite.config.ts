@@ -14,7 +14,9 @@ import { awesomeLangs } from './src/lib/langs/loader.server.ts'
 const repoSrc = fileURLToPath(new URL('../src', import.meta.url))
 const shims: Record<string, string> = {
   'node:fs': fileURLToPath(new URL('./src/lib/disp/shims/fs.ts', import.meta.url)),
-  'node:path': fileURLToPath(new URL('./src/lib/disp/shims/path.ts', import.meta.url))
+  'node:path': fileURLToPath(new URL('./src/lib/disp/shims/path.ts', import.meta.url)),
+  'node:url': fileURLToPath(new URL('./src/lib/disp/shims/url.ts', import.meta.url)),
+  'node:crypto': fileURLToPath(new URL('./src/lib/disp/shims/crypto.ts', import.meta.url))
 }
 
 function dispCompilerBridge(): Plugin {
