@@ -125,8 +125,9 @@ Three ways it stalls, to watch for on a ladder of targets (`Nat.add` → `Nat.mu
 | Proposer, refuter harness, verifier, library compression (word and tree targets) | `evaluators/wasm-eval/flywheel/` | built |
 | Bridge 1: winners as morphisms (run time) and as guarded `.opt.disp` overlays (source) | `flywheel/apply.ts` | built |
 | Bridge 4: 4-layer tropical `Score`/`Tower`/`Archive`/`Worker` spine, Rust `egg 0.11` e-graph, `claude --bare` (`fable`/`opus`) proposer, Enumo rule distillation, whole-`lib/` corpus & 3-way ablation | `crate/src/wasm/egraph.rs`, `flywheel/{score,archive,distill,llm-proposer,workers,corpus,optimize-lib}.ts`, `test/bridge4.test.ts` | built |
-| Kernel checking-time speedup (`G_k > 1`): keyed hooks + `advance_ev` Cranelift `WTFunc` morphism | `lib/kernel/engine.disp`, `flywheel/kernel-opt.ts` | built |
-| Disp-native `Score`/`Scorer`/`Evaluator`/`Optimizer` + external searcher bridge | `lib/search/{scorer,evaluator_machine,evaluator_wasm,scorer.test}.disp`, `flywheel/disp-loss.ts` | built |
+| Kernel checking-time speedup (`G_k > 1`): `advance_ev` (`T_1`), `seed_engine` `WTModule` (`T_0`, untouched `seed/seed.disp`), and `app_lookup`/`app_put`/`ext_get`/`ext_put` | `lib/kernel/engine.disp`, `flywheel/{kernel-opt,checker-opt}.ts`, `test/checker-opt.test.ts` | built |
+| Disp-native `Score`/`Scorer`/`Evaluator`/`Optimizer`/`View`/`Library`/`Refinement`, verified repr swaps (`DiffList`, `SnocList`, `BinNat`, cubical `Kan.coe`), kernel-certified `Nat <-> U64` views (`strictKernel`), and unboxed `U64` DAG fusion | `lib/search/{scorer,refine,repr_difflist,repr_binnat,repr_cubical}.disp`, `flywheel/{disp-loss,representations}.ts`, `test/repr-opt.test.ts` | built |
+| Track F: unified `SearchOpt = (Library, Policy)`, anti-overfitting `MetaTower`, Wake–Sleep MDL compressor, Levin ordering, and MAP-Elites weaning off external LLMs | [`../../FLYWHEEL_PLAN.md`](../../FLYWHEEL_PLAN.md) | planned |
 
 ## 7. Bridge 4: the 4-layer tropical search architecture
 

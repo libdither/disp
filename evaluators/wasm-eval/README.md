@@ -41,9 +41,9 @@ never a default), and the elaborator hands it `wasm_exec` with `tree_eq` and `m_
 
 ```sh
 tsx src/run.ts --evaluator=wasm-eval lib/wasm/wasm.test.disp    # 161 tests, ~7 s
-tsx src/run.ts --evaluator=wasm-eval lib/wasm/proofs.test.disp  # 18 kernel certs (~4 s with auto-installed advance_ev JIT)
+tsx src/run.ts --evaluator=wasm-eval --opt-objective=x86-latency lib/wasm/proofs.test.disp  # 40 kernel certs (~15 s cold with checker views)
 npx vitest run test/eval-wasm-eval.test.ts                      # pure eval.disp ↔ native ↔ Cranelift ↔ V8 (71 tests)
-npx vitest run test/flywheel.test.ts test/bridge4.test.ts       # Bridges 1–3 (12 tests) + Bridge 4 + Steps 1–4 (10 tests)
+npx vitest run test/flywheel.test.ts test/bridge4.test.ts test/repr-opt.test.ts test/checker-opt.test.ts  # Bridges 1–4 + Tracks B–E
 ```
 
 `src/eval/wasm-eval.ts`'s `WasmEvalSession` adds the measurement hooks below to a Session.
@@ -81,8 +81,11 @@ npx vitest run test/flywheel.test.ts                 # 12 tests, ~36 s
 | `kernel-opt.ts` | Part 1 hot-kernel `WTFunc` differential verifier (16 cases against pure disp `advance_ev`) and cold-session kernel speedup benchmark |
 | `disp-loss.ts` | Part 2 bridge wrapping disp-native `Scorer := Tree -> Option(Nat)` handles (and lists of them, as towers) from `lib/search/scorer.disp` directly as Bridge 4 `TowerLevel<WFunc>`s |
 | `meta-opt.ts` | Step 4 disp-native `meta_score` self-play loop over searcher `Strategy` configs + `egg 0.11` self-optimization of `wtAdvanceEv()` |
+| `representations.ts` | Tracks B, C, E2: representation registry (`DiffList`, `SnocList`, `BinNat`, guarded `Nat <-> U64`), `RepSwapWorker`, live isolated-session kernel certifier (`certifyU64ReprOpInKernel` across all 11 U64 ops), `emitReprOptDisp`, and unboxed multi-op `U64` DAG fusion (`compileUnboxedNatPipeline`) |
+| `checker-opt.ts` | Track D: 3-way verified (Disp == graded == Cranelift JIT) checker views for `T_0` (`seed_engine` 13-fn `WTModule`, zero edits to `seed/seed.disp`) and `T_1` (`app_lookup`, `app_put`, `ext_get`, `ext_put`), persisted to `RefinementStore` |
 | `inline.ts` | Milestone A1: all 16 L1 `Val.*` primitives (`lib/kernel/engine/val.disp`), `certifyValPrimitives` universal kernel certifier, `emitInlinedCall`, `composeAndInline`, and `inlineModuleHelpers` |
-| `kernel-modular.ts` | Milestone A3b: modular `WTModule`s for `hook_has`, recursive `Val.occurs`, and 6-fn `deliver_pure`+`settle_pure` (4-way verified across pure disp / graded / Cranelift / V8) plus certificate-gated `installModularKernel` |
+
+See [`../../FLYWHEEL_PLAN.md`](../../FLYWHEEL_PLAN.md) for the Track F roadmap (unifying `Library` + `Policy` in `SearchOpt`, Wake–Sleep MDL compression, Levin ordering, and MAP-Elites evolution toward an LLM-free optimizer).
 
 `certKind` says what proof a winner has, and never more than the kernel accepted:
 
