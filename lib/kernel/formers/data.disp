@@ -90,7 +90,7 @@ raw {
 		else {
 			let d_v := type_data_v(T_u)
 			let A_u := unbox_ty_v(E0, d_v)
-			let flat := is_former_v(A_u, "Abs") && is_zero(type_level_v(A_u))
+			let flat := is_former_v(A_u, "Abs") && Eval.has_tag(E0, pair("SubUniv", pair("Set", 0)), A_u)
 			let E1 := if (flat) { with_subst(u, Val.leaf, E0) } else { E0 }
 			let ra := Eval.deep_resolve(E0, a_v)
 			let rb := Eval.deep_resolve(E0, b_v)
@@ -296,54 +296,113 @@ raw {
 	RecordT : {fields : List(TypeVal)} -> TypeVal :=>
 		Former.at((max_type_level : List(TypeVal) -> Nat)(fields), fields, record_fns)
 
-	/// Strict positivity of the ADT `self_v` in a field type (`req = pair("one", T_v)`) or a list of them
-	/// (`pair("all", tys_v)`): dispatches generically on each former's `Shape` descriptor (`Pos`/`Dep`)
-	let rec strictly_pos := {self_v, req} =>
+	/// Strict positivity across direct and mutual `ADT` recursion (`seen : List(Pair(node, crossed_neg))`).
+	/// Crossing any contravariant position marks all active ancestors as negative; nested `ADT`s unfold up to
+	/// a fail-closed depth bound, and dependent families are evaluated on a fresh argument.
+	let mark_neg := {seen} => seen.map({e} => pair(e.fst, true))
+	let is_pos_barrier := {r} =>
+		Why.is_wall(r) || is_fork(r) && r.fst == "Open" && r.snd != Why.out_of("Fuel")
+	let rec strictly_pos_go := {E, seen, depth, req} =>
 		if (req.fst == "all") {
 			let tys_v := req.snd
 			if (Val.is_leaf(tys_v)) { true }
-			else if (strictly_pos(self_v, pair("one", Val.left(tys_v)))) { strictly_pos(self_v, pair("all", Val.right(tys_v))) }
+			else if (strictly_pos_go(E, seen, depth, pair("one", Val.left(tys_v)))) { strictly_pos_go(E, seen, depth, pair("all", Val.right(tys_v))) }
 			else { false }
 		}
 		else {
-			let T_v := req.snd
-			let absent := {x_v} => not(Val.has(self_v, x_v, true))
-			if (T_v == self_v) { true }
+			let T_v := Eval.deep_resolve(E, req.snd)
+			let neg_absent := {x_v} => not(seen.any({s} => Val.has(s.fst, x_v, true)))
+			if (is_former_v(T_v, "ADT")) {
+				let cf_v := type_data_v(T_v)
+				let cf_hit := lookup(seen, cf_v)
+				if (is_found(cf_hit)) { not(cf_hit.snd) }
+				else if (not(seen.any(pair_snd)) && nat_le(depth, 5) && neg_absent(cf_v)) { true }
+				else if (is_zero(depth)) { false }
+				else {
+					let fns_v := type_fns_v(T_v)
+					if (not(Val.is_conc(fns_v))) { false }
+					else {
+						let fns := Val.conc_val(fns_v)
+						let seen1 := cons(pair(cf_v, false), seen)
+						let d1 := nat_pred(depth)
+						let chk_cs := fix({go_cs, E_c, cs} =>
+							if (Val.is_leaf(cs)) { true }
+							else {
+								let (c_v, rest_v) := unpack_v2(cs)
+								if (strictly_pos_go(E_c, seen1, d1, pair("all", Val.right(c_v)))) { go_cs(E_c, rest_v) }
+								else { false }
+							})
+						if (Val.is_conc(cf_v)) {
+							let self_raw := Former.of(Val.conc_val(cf_v), fns)
+							chk_cs(E, Val.conc(Val.conc_val(cf_v)(self_raw)))
+						}
+						else {
+							let res := Eval.pure(Eval.set_depth(E, 0), CHECK_FUEL, pair("apos", d1), cf_v, T_v, {E1, fl1, _nx1, cs_v} =>
+								if (chk_cs(E1, Eval.deep_resolve(E1, cs_v))) { done(fl1) }
+								else { Why.fault(Why.bad_form("AdtPos")) })
+							if (is_yes(res)) { true }
+							else { is_pos_barrier(res) && not(seen.any(pair_snd)) && neg_absent(cf_v) }
+						}
+					}
+				}
+			}
 			else {
 				let meta := type_meta_v(T_v)
-				if (not(is_fork(meta))) { absent(T_v) }
+				if (not(is_fork(meta))) { neg_absent(T_v) }
 				else {
 					let (_tag, _cap, shape_fn, _fc) := meta
-					if (is_leaf(shape_fn)) { absent(T_v) }
+					if (is_leaf(shape_fn)) { neg_absent(type_data_v(T_v)) }
 					else {
 						let sh := shape_fn(type_data_v(T_v))
-						let pos := {x_v} => strictly_pos(self_v, pair("one", x_v))
-						let fam_pos := {fam_v} => if (Val.k_shaped(fam_v)) { pos(Val.right(fam_v)) } else { absent(fam_v) }
+						let pos := {s0, x_v} => strictly_pos_go(E, s0, depth, pair("one", x_v))
+						let fam_pos := {s0, A_v, fam_v} =>
+							if (Val.k_shaped(fam_v)) { pos(s0, Val.right(fam_v)) }
+							else if (not(neg_absent(fam_v))) { false }
+							else if (is_zero(depth)) { false }
+							else {
+								let u := mk_fresh(pair("apf", depth))
+								let E1 := Eval.set_depth(assume_of_v(A_v)(u, "None", E), 0)
+								let res := Eval.pure(E1, CHECK_FUEL, pair("apfn", depth), fam_v, u, {E2, fl2, _nx2, B_v} =>
+									if (strictly_pos_go(E2, s0, nat_pred(depth), pair("one", B_v))) { done(fl2) }
+									else { Why.fault(Why.bad_form("AdtPos")) })
+								if (is_yes(res)) { true }
+								else { is_pos_barrier(res) && not(s0.any(pair_snd)) && neg_absent(fam_v) }
+							}
 						if (sh.fst == "Pos") {
 							let (tys_v, neg_v) := sh.snd
-							if (absent(neg_v)) { strictly_pos(self_v, pair("all", tys_v)) } else { false }
+							if (neg_absent(neg_v)) { strictly_pos_go(E, seen, depth, pair("all", tys_v)) } else { false }
+						}
+						else if (sh.fst == "Sub") {
+							strictly_pos_go(E, mark_neg(seen), depth, pair("all", sh.snd))
 						}
 						else if (sh.fst == "Dep") {
 							let (A_v, fam_v, dom_pos, neg_v) := sh.snd
-							if (not(absent(neg_v))) { false }
-							else if (if (dom_pos) { pos(A_v) } else { absent(A_v) }) { fam_pos(fam_v) }
+							if (not(neg_absent(neg_v))) { false }
+							else if (if (dom_pos) { pos(seen, A_v) } else { pos(mark_neg(seen), A_v) }) { fam_pos(seen, A_v, fam_v) }
 							else { false }
 						}
-						else { absent(T_v) }
+						else { neg_absent(type_data_v(T_v)) }
 					}
 				}
 			}
 		}
-	let rec adt_positive := {self_v, cs_v} =>
+	let rec adt_positive_go := {E, seen, cs_v} =>
 		if (Val.is_leaf(cs_v)) { true }
 		else {
 			let (c_v, rest_v) := unpack_v2(cs_v)
-			if (strictly_pos(self_v, pair("all", Val.right(c_v)))) { adt_positive(self_v, rest_v) } else { false }
+			if (strictly_pos_go(E, seen, 6, pair("all", Val.right(c_v)))) { adt_positive_go(E, seen, rest_v) } else { false }
 		}
-	/// An ADT lives at level 0, so every constructor field type must too
+	let adt_positive := {E, cf_v, cs_v} =>
+		adt_positive_go(E, [pair(cf_v, false)], cs_v)
+	/// An ADT lives at level 0, so every constructor field type must honestly sit at level 0
 	ty_small := {E, T_v} =>
-		if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
-		else if (is_type_v(T_v)) { is_zero(type_level_v(T_v)) }
+		if (is_type_v(T_v)) {
+			let tag := type_former_v(T_v)
+			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv" || tag == "Implicit") { false }
+			else if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
+			else { is_zero(type_level_v(T_v)) }
+		}
+		else if (Val.is_conc(T_v)) { is_zero(type_level(Val.conc_val(T_v))) }
 		else { Eval.has_tag(E, pair("Univ", 0), T_v) }
 	let rec tys_small := {E, tys_v} =>
 		if (Val.is_leaf(tys_v)) { true }
@@ -363,11 +422,10 @@ raw {
 		}
 		else { Eval.pure(E, fuel, next, ctors_fn_v, Former.val(0, ctors_fn_v, fns), cont) }
 
-	let adt_well_formed := {fns, ctors_fn_v, cs_v} => {
-		let self_ty := if (Val.is_conc(ctors_fn_v)) { Val.conc(Former.of(Val.conc_val(ctors_fn_v), fns)) } else { Former.val(0, ctors_fn_v, fns) }
+	let adt_well_formed := {_fns, ctors_fn_v, cs_v} => {
 		E1 <- Chk.get_ev
 		let rcs := if (Val.is_conc(cs_v)) { cs_v } else { Eval.deep_resolve(E1, cs_v) }
-		_  <- Chk.guard(adt_positive(self_ty, rcs), {_} => Why.fault(Why.bad_form("AdtPos")))
+		_  <- Chk.guard(adt_positive(E1, ctors_fn_v, rcs), {_} => Why.fault(Why.bad_form("AdtPos")))
 		Chk.guard(adt_small(E1, rcs), {_} => Why.fault(Why.bad_form("AdtLvl")))
 	}
 
@@ -386,16 +444,21 @@ raw {
 		if (backing == "None") {
 			let split_adt := {self, fuel, next, cont} =>
 				adt_get_ctors(fns, ctors_fn_v, self, fuel, next, {E0, fl0, nx0, cs_v} => {
-					let rec_d := adt_has_fields(cs_v)
-					if (rec_d && is_zero(Eval.depth(E0))) { Why.unsure(Why.out_of("Depth")) }
+					let rcs := if (Val.is_conc(cs_v)) { cs_v } else { Eval.deep_resolve(E0, cs_v) }
+					if (not(adt_positive(E0, ctors_fn_v, rcs))) { Why.fault(Why.bad_form("AdtPos")) }
+					else if (not(adt_small(E0, rcs))) { Why.fault(Why.bad_form("AdtLvl")) }
 					else {
-						let E_d := if (rec_d) { Eval.deeper(E0) } else { E0 }
-						adt_each_v(cs_v, fl0, {c, fl} => {
-							let (c_tag, c_fields) := unpack_v2(c)
-							let (pay_sh, nx1, E_fields) := adt_build_shape(c_fields, nx0, E_d)
-							let shape := Val.fork(c_tag, pay_sh)
-							cont(with_subst(u, shape, E_fields), fl, nx1, shape)
-						})
+						let rec_d := adt_has_fields(cs_v)
+						if (rec_d && is_zero(Eval.depth(E0))) { Why.unsure(Why.out_of("Depth")) }
+						else {
+							let E_d := if (rec_d) { Eval.deeper(E0) } else { E0 }
+							adt_each_v(cs_v, fl0, {c, fl} => {
+								let (c_tag, c_fields) := unpack_v2(c)
+								let (pay_sh, nx1, E_fields) := adt_build_shape(c_fields, nx0, E_d)
+								let shape := Val.fork(c_tag, pay_sh)
+								cont(with_subst(u, shape, E_fields), fl, nx1, shape)
+							})
+						}
 					}
 				})
 			let adt_raw := {self, seen} =>

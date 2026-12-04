@@ -571,7 +571,9 @@ raw {
 				else { false }
 			_ <- Chk.guard(eqv_ok, {_} => Why.fault(Why.bad_form("Glue")))
 			if (Val.is_conc(eqv_ty_v) && Val.is_conc(e_v)) {
-				Chk.guard(Val.conc_val(eqv_ty_v)(Val.conc_val(e_v)), {_} => Why.fault(Why.bad_form("Glue")))
+				let tr := Eval.trusted(E0)
+				let ok_e := if (is_leaf(tr)) { Val.conc_val(eqv_ty_v)(Val.conc_val(e_v)) } else { tr.snd(Val.conc_val(eqv_ty_v), Val.conc_val(e_v)) }
+				Chk.guard(ok_e, {_} => Why.fault(Why.bad_form("Glue")))
 			}
 			else { Chk.with_ev(Eval.unchecked(E0), Chk.val(eqv_ty_v, e_v)) }
 		}
