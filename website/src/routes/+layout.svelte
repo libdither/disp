@@ -3,6 +3,8 @@
   import "@fontsource-variable/inter";
   import "@fontsource-variable/jetbrains-mono";
   import "../app.css";
+  import "../transitions.css";
+  import { onNavigate } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
   import { theme, type ThemePref } from "$lib/theme.svelte";
@@ -12,6 +14,24 @@
 
   // adopt the stored preference once hydrated, then follow OS changes
   $effect(() => theme.sync());
+
+  /// an in-page navigation animates (transitions.css); a browser without view transitions just swaps
+  onNavigate((navigation) => {
+    if (!document.startViewTransition) return;
+    if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const root = document.documentElement;
+    const done = () => root.classList.remove("vt-nav");
+    return new Promise((resolve) => {
+      root.classList.add("vt-nav");
+      document
+        .startViewTransition(async () => {
+          resolve();
+          await navigation.complete;
+        })
+        .finished.then(done, done);
+    });
+  });
 
   const THEME_LABEL = {
     system: "Theme: follows your system",
@@ -94,20 +114,20 @@
   const REPO = "https://github.com/libdither/disp";
 
   const links = [
-    { label: "Learn", href: `${base}/learn/` },
-    { label: "Playground", href: `${base}/playground/` },
-    { label: "Evaluators", href: `${base}/evaluators/` },
-    { label: "Compare", href: `${base}/compare/` },
+    { label: "Learn", href: `${base}/learn/`, route: "/learn" },
+    { label: "Playground", href: `${base}/playground/`, route: "/playground" },
+    { label: "Evaluators", href: `${base}/evaluators/`, route: "/evaluators" },
+    { label: "Compare", href: `${base}/compare/`, route: "/compare" },
     { label: "Git", href: REPO, external: true },
-    { label: "Funding", href: `${base}/funding/` },
+    { label: "Funding", href: `${base}/funding/`, route: "/funding" },
   ];
 
-  const isActive = (href: string) =>
-    !href.startsWith("http") && page.url.pathname === href;
+  // by route id, not by path: while prerendering `base` is a relative path, so a path never matches
+  const isActive = (route?: string) => !!route && page.route.id === route;
 
   // the playground is an APP surface: it owns the whole viewport below the
   // nav — no footer, no page scroll; fullscreen hides the site nav & banner too
-  const isApp = $derived(page.url.pathname.startsWith(`${base}/playground`));
+  const isApp = $derived(!!page.route.id?.startsWith("/playground"));
   const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
 
   let warnDismissed = $state(false);
@@ -204,7 +224,7 @@
               {l.label}
             </a>
           {:else}
-            <a class="navlink" class:active={isActive(l.href)} href={l.href}>
+            <a class="navlink" class:active={isActive(l.route)} href={l.href}>
               {l.label}
               <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
                 <path class="stem" d="M12 12 C12 8 12 7 12 5" />
@@ -286,6 +306,14 @@
   {/if}
 
   <main class="content">
+    {#if isApp}
+      <noscript>
+        <p class="nojs-note">
+          The playground runs the disp compiler in your browser, so it needs JavaScript.
+          <a href="{base}/learn/">Learn</a> and <a href="{base}/compare/">Compare</a> read fine without it.
+        </p>
+      </noscript>
+    {/if}
     {@render children()}
   </main>
 
@@ -644,6 +672,13 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+  }
+  .nojs-note {
+    margin: 0;
+    padding: 0.6rem 1rem;
+    text-align: center;
+    background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
+    border-bottom: 1px solid var(--border);
   }
 
   /* app pages (playground): the shell IS the viewport — content flexes to

@@ -3,6 +3,7 @@
   // with synchronized global Prev/Next/Ping-Pong/t-scrubbing across every reduction,
   // plus 1-click Single-View focus mode with full guide diagnostics.
   import { onDestroy } from 'svelte'
+  import { base } from '$app/paths'
   import AnimTile, { type GlobalSignal } from '$lib/playground/AnimTile.svelte'
   import type { TreeLook } from '$lib/playground/TreeCanvas.svelte'
   import { ANIM_CASES, type CaseGroup } from '$lib/playground/anim-cases.ts'
@@ -107,7 +108,7 @@
     <div class="bar-row">
       <div class="brand">
         <h1>Animation Dev</h1>
-        <a class="back" href="/playground/">← Playground</a>
+        <a class="back" href="{base}/playground/">← Playground</a>
         <div class="seg" role="group" aria-label="View mode">
           <button class:on={viewMode === 'grid'} onclick={() => (viewMode = 'grid')}>⊞ Multi-view ({visibleCases.length})</button>
           <button class:on={viewMode === 'single'} onclick={() => (viewMode = 'single')}>▢ Single</button>
