@@ -175,6 +175,30 @@ impl View {
 		}
 	}
 
+	/// Compose two verified representation-swapped stages `(f1, g1, comm1)` and `(f2, g2, comm2)` for arbitrary n-stage fusion
+	compose_stage : {A : SetType_0, B : SetType_0, e : Equiv(A, B),
+		s1 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a))))),
+		s2 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))))} ->
+		Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a))))) :=> {
+		let (f1, g1, c1) := s1
+		let (f2, g2, c2) := s2
+		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} => pair(c1(a), pair(c2(f1(a)), t).snd).snd))
+	}
+
+	/// Materialize any (possibly n-stage composed) verified stage `(f, g, comm)` into a `View(A -> A)` with one boundary round-trip
+	of_stage : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
+		s : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))))} -> View(A -> A) :=> {
+		let (to, from, l_inv, _) := e
+		let (f, g, comm) := s
+		View.new{
+			label := label
+			spec := f
+			value := {a} => from(g(to(a)))
+			code := t
+			proof := {a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
+		}
+	}
+
 	/// Tier-2 compiled target view: carries plain-data `code` (e.g. `WTFunc`), its semantic `meaning`, and proof to `spec`
 	compiled : {label : Tree, T : Type_0, spec : T, code : Tree, meaning : T, proof : Path(T, spec, meaning)} -> View(T) :=> View.new{
 		label := label
