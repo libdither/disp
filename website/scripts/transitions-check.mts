@@ -1,5 +1,5 @@
-// Page-to-page motion (src/transitions.css) and the pages with scripts off, checked in headless
-// Chromium against a build. Serves build/ itself on a free port; run `npm run build` first.
+// Page-to-page motion (src/transitions.css), the vine between tabs (src/lib/vine.ts) and the pages
+// with scripts off, checked in headless Chromium against a build. Serves build/ itself on a free port; run `npm run build` first.
 //   npm run transitions-check [-- --shots <dir>]     --shots also saves pictures of what it checks
 // env: BASE_PATH (the one the build was made with), CHROMIUM (headless shell binary)
 import { chromium, type Page } from 'playwright-core'
@@ -67,53 +67,94 @@ const slowStyles = (page: Page) =>
     await new Promise((r) => setTimeout(r, 200))
     await route.continue()
   })
-const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.navlink.active')?.textContent?.trim() ?? null)
+/// is a seed planted at this tab (the logo is home's)? Read as where its opacity is headed, so the
+/// answer is the same whether or not it has finished fading
+const seedPlanted = (page: Page, tab: string) =>
+  page.evaluate((tab) => {
+    const seed = document.querySelector(`[data-tab="${tab}"] .seed`)!
+    const fade = seed.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'opacity')
+    return ((fade?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)?.opacity ?? getComputedStyle(seed).opacity) === '1'
+  }, tab)
+/// the tab of the open page, by its route (the logo is home's); null on a page off the bar
+const activeTab = (page: Page) => page.evaluate(() => document.querySelector<HTMLElement>('.active[data-tab]')?.dataset.tab ?? null)
+
+/// runs in the page before its own scripts: records each view transition and each vine as it starts
+const watch = () => {
+  const w = window as any
+  w.__runs = []
+  w.__vines = []
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((r) => [...r.addedNodes])) {
+      if (!(node instanceof SVGSVGElement) || !node.classList.contains('vine')) continue
+      const stem = node.querySelector<SVGPathElement>('.stem')!
+      const box = node.getBoundingClientRect()
+      // where each tab's plant stands: the foot of its sprout, or for the logo the low end of its drawn stem
+      const feet = [...document.querySelectorAll<HTMLElement>('[data-tab]')].map((tab) => {
+        const sprout = tab.querySelector('.sprout')?.getBoundingClientRect()
+        const trunk = tab.querySelector<SVGPathElement>('.logo path')
+        const low = trunk && trunk.getPointAtLength(0).matrixTransform(trunk.getScreenCTM()!)
+        return { tab: tab.dataset.tab!, x: sprout ? (sprout.left + sprout.right) / 2 : low!.x, y: sprout ? sprout.bottom : low!.y }
+      })
+      w.__vines.push({
+        leaves: node.querySelectorAll('.leaf').length,
+        // the tab each end of the stem is nearest, and how far from its foot, in px
+        ends: [0, 1].map((i) => {
+          const end = stem.getPointAtLength(i * stem.getTotalLength())
+          const near = feet.map((f) => ({ tab: f.tab, off: Math.hypot(box.left + end.x - f.x, box.top + end.y - f.y) }))
+          return near.sort((a, b) => a.off - b.off)[0]
+        }),
+      })
+    }
+  }).observe(document, { childList: true, subtree: true })
+  const start = document.startViewTransition?.bind(document)
+  if (start)
+    document.startViewTransition = ((update: any) => {
+      const t = start(update)
+      const run = { t, names: [] as string[], marked: false, seen: null as Promise<void> | null }
+      // what moves is read the moment the transition is set up, so nothing can finish first
+      run.seen = t.ready.then(
+        () => {
+          run.marked = document.documentElement.classList.contains('vt-nav')
+          for (const a of document.getAnimations()) {
+            const m = (a.effect as KeyframeEffect)?.pseudoElement?.match(/^::view-transition-(?:old|new|group)\((.+)\)$/)
+            if (m && !run.names.includes(m[1])) run.names.push(m[1])
+            if (w.__hold != null) (a.pause(), (a.currentTime = w.__hold))
+          }
+        },
+        () => {},
+      )
+      w.__runs.push(run)
+      return t
+    }) as typeof document.startViewTransition
+  addEventListener('pagereveal', (e: any) => {
+    w.__reveal = e.viewTransition ? e.viewTransition.ready.then(() => 'ran', (err: Error) => 'dropped: ' + err.message) : 'none'
+  })
+}
 
 // ---- scripts on: a click on a link swaps the page in place, inside a view transition ----
 {
   const ctx = await browser.newContext({ viewport: VIEW })
-  await ctx.addInitScript(() => {
-    const w = window as any
-    w.__runs = []
-    const start = document.startViewTransition?.bind(document)
-    if (start)
-      document.startViewTransition = ((update: any) => {
-        const t = start(update)
-        const run = { t, names: [] as string[], marked: false, seen: null as Promise<void> | null }
-        // what moves is read the moment the transition is set up, so nothing can finish first
-        run.seen = t.ready.then(
-          () => {
-            run.marked = document.documentElement.classList.contains('vt-nav')
-            for (const a of document.getAnimations()) {
-              const m = (a.effect as KeyframeEffect)?.pseudoElement?.match(/^::view-transition-(?:old|new|group)\((.+)\)$/)
-              if (m && !run.names.includes(m[1])) run.names.push(m[1])
-              if (w.__hold != null) (a.pause(), (a.currentTime = w.__hold))
-            }
-          },
-          () => {},
-        )
-        w.__runs.push(run)
-        return t
-      }) as typeof document.startViewTransition
-    addEventListener('pagereveal', (e: any) => {
-      w.__reveal = e.viewTransition ? e.viewTransition.ready.then(() => 'ran', (err: Error) => 'dropped: ' + err.message) : 'none'
-    })
-  })
+  await ctx.addInitScript(watch)
   const page = await ctx.newPage()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(site, { waitUntil: 'load' })
   await page.evaluate(() => ((window as any).__same = true))
 
-  const HOPS: { to: string; click: string; tab: string | null; regions: string[] }[] = [
-    { to: 'learn/', click: '.navlink:text-is("Learn")', tab: 'Learn', regions: ['root', 'nav-sprout', 'learn-toc'] },
-    { to: 'compare/', click: '.navlink:text-is("Compare")', tab: 'Compare', regions: ['root', 'nav-sprout', 'learn-toc', 'compare-radar'] },
-    { to: 'playground/', click: '.navlink:text-is("Playground")', tab: 'Playground', regions: ['root', 'nav-sprout', 'compare-radar', 'play-side'] },
-    { to: '', click: '.brand', tab: null, regions: ['root', 'nav-sprout', 'play-side'] },
+  // `from` and `tab` are the tabs of the page left and the page reached (the logo is home's, a page
+  // off the bar has none): with one at each end, a vine carries the sprout across
+  const NAMES: Record<string, string> = { '/': 'the logo', '/learn': 'Learn', '/compare': 'Compare', '/playground': 'Playground' }
+  const HOPS: { to: string; click: string; from: string | null; tab: string | null; regions: string[] }[] = [
+    { to: 'learn/', click: '.navlink:text-is("Learn")', from: '/', tab: '/learn', regions: ['root', 'learn-toc'] },
+    { to: 'compare/', click: '.navlink:text-is("Compare")', from: '/learn', tab: '/compare', regions: ['root', 'learn-toc', 'compare-radar'] },
+    { to: 'playground/', click: '.navlink:text-is("Playground")', from: '/compare', tab: '/playground', regions: ['root', 'compare-radar', 'play-side'] },
+    { to: '', click: '.brand', from: '/playground', tab: '/', regions: ['root', 'play-side'] },
+    { to: 'pages/', click: '.footcol a:text-is("Pages")', from: '/', tab: null, regions: ['root'] },
   ]
   for (const hop of HOPS) {
     const film = shots && hop.to === 'compare/'
     const n = await page.evaluate((hold) => (((window as any).__hold = hold), (window as any).__runs.length), film ? 250 : null)
+    const vinesBefore = await page.evaluate(() => (window as any).__vines.length)
     await page.click(hop.click)
     await page.waitForURL(site + hop.to)
     const during = await page.evaluate(async (n) => {
@@ -133,6 +174,23 @@ const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.n
     const missing = hop.regions.filter((r) => !during?.names.includes(r))
     rule(`in-page hop to /${hop.to} animates`, !!during?.marked && missing.length === 0, during ? 'no motion on ' + missing.join(', ') : 'no view transition started')
     rule(`  and stays one document, ends unmarked, on the right tab`, after.same && !after.marked && after.path === `${base}/${hop.to}` && (await activeTab(page)) === hop.tab, JSON.stringify(after))
+
+    const grown = await page.evaluate((n) => (window as any).__vines.slice(n), vinesBefore)
+    if (!hop.from || !hop.tab) {
+      rule(`  and no vine grows, with a tab at one end only`, grown.length === 0, JSON.stringify(grown))
+      continue
+    }
+    const [v] = grown
+    const joins = grown.length === 1 && v.ends[0].tab === hop.from && v.ends[1].tab === hop.tab && v.ends.every((end: { off: number }) => end.off < 1)
+    rule(`  and a vine grows from ${NAMES[hop.from]} to the seed at ${NAMES[hop.tab]}`, joins && v.leaves >= 2, JSON.stringify(grown))
+    // it draws itself in once it has arrived, and what it reached stands at its full size
+    const settled = await page
+      .waitForFunction(() => {
+        const plant = document.querySelector('.navlink.active .sprout, .brand.active .glyph')
+        return !document.querySelector('.vine, .seeded, .rooted, .fed') && !!plant && Math.abs(new DOMMatrix(getComputedStyle(plant).transform).a - 1) < 0.01
+      })
+      .then(() => true, () => false)
+    rule(`  and the vine clears, leaving ${NAMES[hop.tab]} grown`, settled)
   }
 
   // a named element is a stacking context: were the page body named outside a hop, the header would cover this
@@ -149,6 +207,14 @@ const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.n
   })
   rule('a pop-up inside the page paints above the sticky header', onTop)
 
+  // on Learn: the pointer over another tab plants a seed there, the logo included; the open tab has its sprout and takes none
+  const planted: Record<string, boolean> = {}
+  for (const tab of ['/compare', '/', '/learn']) {
+    await page.hover(`[data-tab="${tab}"]`)
+    planted[tab] = await seedPlanted(page, tab)
+  }
+  rule('the pointer over a tab or the logo plants a seed there, and none under the open tab', planted['/compare'] && planted['/'] && !planted['/learn'], JSON.stringify(planted))
+
   // a full page load between two of our pages: the opt-in has to be seen before SvelteKit starts
   await slowStyles(page)
   const loads: string[] = []
@@ -158,6 +224,42 @@ const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.n
   }
   rule('full page loads animate with scripts on and a late stylesheet', loads.every((l) => l === 'ran'), loads.join(' | '))
   rule('no page errors', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+}
+
+// ---- scripts on, a phone: the tabs slide sideways in their strip ----
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await ctx.addInitScript(watch)
+  const page = await ctx.newPage()
+  await page.goto(site + 'learn/', { waitUntil: 'load' })
+  const slides = await page.evaluate(() => {
+    const strip = document.querySelector('.linkstrip')!
+    return strip.scrollWidth > strip.clientWidth
+  })
+  await page.click('.navlink:text-is("Compare")')
+  await page.waitForURL(site + 'compare/')
+  const moved = await page.evaluate(async () => {
+    const w = window as any
+    // a vine would be drawn as the transition starts: by its end there is one or there never will be
+    await w.__runs[0]?.t.finished.catch(() => {})
+    return { runs: w.__runs.length as number, vines: w.__vines.length as number }
+  })
+  rule('a phone: the tabs slide in their strip, and the page swaps with a transition and no vine', slides && moved.runs === 1 && moved.vines === 0, JSON.stringify({ slides, ...moved }))
+  await ctx.close()
+}
+
+// ---- scripts on, reduced motion asked for ----
+{
+  const ctx = await browser.newContext({ viewport: VIEW, reducedMotion: 'reduce' })
+  await ctx.addInitScript(watch)
+  const page = await ctx.newPage()
+  await page.goto(site + 'learn/', { waitUntil: 'load' })
+  await page.click('.navlink:text-is("Compare")')
+  await page.waitForURL(site + 'compare/')
+  await page.waitForFunction(() => document.querySelector('.navlink.active')?.textContent?.trim() === 'Compare')
+  const moved = await page.evaluate(() => (window as any).__runs.length + (window as any).__vines.length)
+  rule('reduced motion: the page swaps with no transition and no vine', moved === 0)
   await ctx.close()
 }
 
@@ -189,7 +291,9 @@ const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.n
     footer: !!document.querySelector('footer'),
   }))
   rule('scripts off: the playground says it needs JavaScript', play.note.includes('needs JavaScript') && play.app && !play.footer, JSON.stringify(play))
-  rule('scripts off: the tab of the open page is marked', (await activeTab(page)) === 'Playground')
+  rule('scripts off: the tab of the open page is marked', (await activeTab(page)) === '/playground')
+  await page.hover('.navlink[data-tab="/learn"]')
+  rule('scripts off: the pointer over a tab still plants a seed', await seedPlanted(page, '/learn'))
   await shot('noscript-playground.png')
 
   // page loads animate: the names of the keyframes that start in each new document
