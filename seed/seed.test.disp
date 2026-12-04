@@ -90,3 +90,20 @@ test ok(TPi(TFn(TAny, TAny), {f} => TFn(f(0), TEmpty)), {_f, _x} => 0) = false
 // Bug 2 class: 2-arg non-decreasing recursion wrapped in `seed_as` cannot launder termination
 rec bad_lex := {a, b} => seed_as(TFn(TNat, TEmpty), if (is_zero(b)) { bad_lex(a) } else { bad_lex(a) })(b)
 test ok(TFn(TNat, TFn(TNat, TEmpty)), bad_lex) = false
+
+// ---- 10. Soundness regressions found while proving `seed_check_sound`
+// A symbolic `Eq` payload must be a visible pair: projecting an opaque symbol read garbage as `a == b`.
+test ok(TPi(TPair(TAny, TAny), {d} => pair(6, d)), {_d} => t) = false
+test ok(TPi(TAny, {_a} => TPi(TPair(TAny, TAny), {d} => pair(6, d))), {_a, _d} => t) = false
+let all_eq := seed_as(TPi(TPair(TAny, TAny), {d} => pair(6, d)), {_d} => t)
+test ok(TFn(TUnit, TEmpty), {u} => all_eq(pair(u, 1))) = false
+// What follows a `Pi` check runs outside its binder: no assumption about the argument may leak out.
+test ok(TPair(TFn(TEmpty, TEmpty), TEmpty), pair(t, t)) = false
+test ok(TPair(TFn(TEmpty, TEmpty), TNat), pair(t, 2)) = true
+test ok(TPi(TAny, {p} => TPi(TAny, {q} => TPair(TFn(TEq(p, q), TAny), TEq(p, q)))), {_p, _q} => pair({_e} => t, t)) = false
+test ok(TPi(TAny, {p} => TPair(TFn(TEq(p, p), TAny), TEq(p, p))), {_p} => pair({_e} => t, t)) = true
+
+// `seed_check_module` must reject anything that is not a list of `pair(name, pair(T, v))`
+test seed_check_module(4, 256, t(pair(pair(0, pair(TAny, t)), pair(pair(0, pair(TAny, t)), t)))) = false
+test seed_check_module(4, 256, pair(t(pair(TAny, t)), t)) = false
+test seed_check_module(4, 256, pair(pair(0, t(TAny)), t)) = false
