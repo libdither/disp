@@ -28,6 +28,10 @@ npx tsx seed/export.ts
 # Run all 4 checks (export freshness, seed.test.disp, Lean 4, Rocq 9)
 ./seed/verify.sh
 
+# Intermediate kernel `T_0.5` (t05/): its tests, its T_0-checked laws (t05/laws/), and the
+# certificate (t05/soundness.disp) that grounds its module checker in T_0 (minutes, ~7G peak)
+./seed/verify.sh --t05
+
 # Enforce zero `sorryAx` and zero open Rocq axioms (once proofs are complete)
 ./seed/verify.sh --strict
 ```

@@ -16,12 +16,15 @@ import {
   getSessionProvenance,
   lookupCertChain,
   recordCertChain,
+  sessionHashTree,
   trustedSeedRootHash,
 } from "../src/elab/verify-cache.js"
 
 const REPO = resolve(import.meta.dirname, "..")
 const SEED_SURFACE = join(REPO, "seed", "surface.disp")
 const T05_SURFACE = join(REPO, "seed", "t05", "surface.disp")
+const T05_SOUNDNESS = join(REPO, "seed", "t05", "soundness.disp")
+const T05_TIER0 = join(REPO, "seed", "t05", "tier0_check.disp")
 const KERNEL_WORLD = join(REPO, "lib", "kernel", "world.disp")
 
 const tmpDirs: string[] = []
@@ -292,4 +295,54 @@ describe("seed world (T_0), given World parameterization, and verification cache
       s2.dispose?.()
     }
   })
+
+  it("promotes T_0.5 through its T_0-checked `soundness_cert`, grounding T_0.5-checked modules in T_0", () => {
+    const dir = mkTmp("disp-t05-cert-")
+    const cacheDir = mkTmp("disp-vcache-")
+    process.env.DISP_VERIFY_CACHE_DIR = cacheDir
+    const rootPath = join(dir, "root.disp")
+    const t0 = trustedSeedRootHash()!
+
+    let t05Hash: string | null = null
+    const s1 = makeSession()
+    try {
+      const decls = parseProgram([
+        `let S := use ${JSON.stringify(T05_SOUNDNESS)}`,
+        `let T05 := use raw ${JSON.stringify(T05_SURFACE)}`,
+        `chk := T05.check_module`,
+      ].join("\n"), rootPath, { session: s1 })
+      const chk = decls.find(d => d.kind === "Def" && d.name === "chk") as any
+      t05Hash = sessionHashTree(s1, chk.tree)
+      expect(t05Hash).toMatch(/^[0-9a-f]{64}$/)
+
+      const hit = getSessionProvenance(s1).find(p => p.label.includes("t05/soundness.disp"))
+      expect(hit).toBeDefined()
+      expect(hit!.tier).toBe("t0-root")
+      expect(hit!.checkerHash).toBe(t0)
+      expect(existsSync(join(cacheDir, "cert-chain.json"))).toBe(true)
+      expect(lookupCertChain(t05Hash!)?.checkedByHash).toBe(t0)
+    } finally {
+      s1.dispose?.()
+    }
+
+    const s2 = makeSession()
+    try {
+      const decls = parseProgram([
+        `let M := use ${JSON.stringify(T05_TIER0)}`,
+        `let P := use raw ${JSON.stringify(join(REPO, "lib", "prelude.disp"))}`,
+        `checked := M.prelude_nat_le`,
+        `raw_tree := P.nat_le`,
+      ].join("\n"), rootPath, { session: s2 })
+      const hit = getSessionProvenance(s2).find(p => p.label.includes("tier0_check.disp"))
+      expect(hit).toBeDefined()
+      expect(hit!.checkerHash).toBe(t05Hash)
+      expect(hit!.tier).toBe("t0-grounded")
+      expect(hit!.certChain).toEqual([t05Hash, t0])
+
+      const get = (n: string) => (decls.find(d => d.kind === "Def" && d.name === n) as any).tree
+      expect(s2.equal!(get("checked"), get("raw_tree"))).toBe(true)
+    } finally {
+      s2.dispose?.()
+    }
+  }, 300_000)
 })
