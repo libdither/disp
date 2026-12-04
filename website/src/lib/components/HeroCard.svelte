@@ -355,7 +355,7 @@
   }
   .face.back {
     background:
-      radial-gradient(60% 55% at 50% 88%, color-mix(in oklab, var(--g1) 10%, transparent), transparent 75%),
+      radial-gradient(60% 55% at 50% 88%, color-mix(in oklab, var(--g1) calc(10% * var(--flair)), transparent), transparent 75%),
       var(--bg-elev);
   }
   .hero-card:not(.theatre) .face.back {
