@@ -1,6 +1,7 @@
 /* Page-to-page motion, after dither.link's: the old page clears upward, then the next one rises
-   in; the header stays put, the active tab's sprout glides to its new tab, and side panels leave
-   and arrive by their own edge.
+   in; the header stays put, and side panels leave and arrive by their own edge. The active tab's
+   sprout moves too: carried by a vine on an in-page navigation (the layout draws it), gliding to
+   its new tab on a full page load with scripts off.
 
    One set of rules serves both kinds of navigation: an in-page one (the layout wraps it in a
    view transition and sets .vt-nav for its length) and a full page load with scripts off, where
@@ -8,7 +9,7 @@
    stacking context, which would otherwise hold pop-ups under the sticky header. The opt-in for
    full page loads (@view-transition) is inline in app.html. */
 
-:root:is(.vt-nav, :not(.js)) .navlink.active .sprout { view-transition-name: nav-sprout; transition: none; }
+:root:not(.js) .navlink.active .sprout { view-transition-name: nav-sprout; transition: none; }
 @media (min-width: 981px) {
   :root:is(.vt-nav, :not(.js)) {
     & .learn > .sidebar { view-transition-name: learn-toc; }
@@ -41,16 +42,21 @@
   animation: vt-rise-in 270ms cubic-bezier(0.22, 1, 0.36, 1) 145ms both;
 }
 
-:root:is(.vt-nav, :not(.js))::view-transition-group(nav-sprout) {
+/* with scripts on the header is shown live from the first frame, not as a picture cross-fading
+   into itself: the vine and the sprouts in it are what move */
+:root.js.vt-nav::view-transition-old(site-nav) { display: none; }
+:root.js.vt-nav::view-transition-new(site-nav) { animation: none; }
+
+:root:not(.js)::view-transition-group(nav-sprout) {
   z-index: 101;
   animation-duration: 320ms;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
-:root:is(.vt-nav, :not(.js))::view-transition-old(nav-sprout):only-child {
+:root:not(.js)::view-transition-old(nav-sprout):only-child {
   animation: vt-sprout-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
   transform-origin: 50% 100%;
 }
-:root:is(.vt-nav, :not(.js))::view-transition-new(nav-sprout):only-child {
+:root:not(.js)::view-transition-new(nav-sprout):only-child {
   animation: vt-sprout-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) 145ms both;
   transform-origin: 50% 100%;
 }

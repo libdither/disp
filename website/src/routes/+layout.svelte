@@ -9,6 +9,8 @@
   import { base } from "$app/paths";
   import { page } from "$app/state";
   import { theme, type ThemePref } from "$lib/theme.svelte";
+  import NavVine from "$lib/components/NavVine.svelte";
+  import { growMs, vine, type Vine } from "$lib/vine";
   import { playgroundChrome } from "$lib/playground/chrome.svelte";
 
   let { children } = $props();
@@ -16,21 +18,68 @@
   // adopt the stored preference once hydrated, then follow OS changes
   $effect(() => theme.sync());
 
-  /// an in-page navigation animates (transitions.css); a browser without view transitions just swaps
+  let navlinksEl: HTMLDivElement | undefined = $state();
+  /// the vine from one tab to the next, the logo being home's: planned when a navigation starts
+  /// (the old tab keeps its sprout and the new one waits as a seed), `started` once it is drawn,
+  /// `arrived` when its tip reaches the seed: then the seed sprouts and the vine draws in after itself
+  let growing = $state<{ id: number; from: string; to: string; vine: Vine; ms: number; started: boolean; arrived: boolean } | null>(null);
+  let vines = 0;
+
+  /// how far down the logo its stem ends
+  const STEM_FOOT = 26 / 32;
+
+  /// where a vine meets a tab, within `box`: the foot of the tab's sprout (scaled to nothing, the
+  /// sprout's own box is that point), or of the logo's stem
+  function foot(route: string, box: DOMRect) {
+    const plant = navEl?.querySelector(`[data-tab="${route}"] :is(.sprout, .glyph)`);
+    if (!plant?.getClientRects().length) return null; // not a tab, or the simple style hides it
+    const at = plant.getBoundingClientRect();
+    const y = plant.matches(".glyph") ? at.top + at.height * STEM_FOOT : at.bottom;
+    return { x: (at.left + at.right) / 2 - box.left, y: y - box.top };
+  }
+  function planVine(from?: string | null, to?: string | null) {
+    growing = null;
+    if (!navlinksEl || !from || !to || from === to) return 0;
+    // a phone slides its tabs under the strip's faded ends: the seed sprouts where it is
+    if (stripEl && stripEl.scrollWidth > stripEl.clientWidth) return 0;
+    const box = navlinksEl.getBoundingClientRect();
+    const a = foot(from, box);
+    const b = foot(to, box);
+    if (!a || !b) return 0;
+    const stem = vine(a.x, a.y, b.x, b.y);
+    growing = { id: ++vines, from, to, vine: stem, ms: growMs(stem.length), started: false, arrived: false };
+    return growing.id;
+  }
+  const startVine = (id: number) => {
+    if (growing?.id === id) growing.started = true;
+  };
+  function vineEnd() {
+    if (!growing) return;
+    if (growing.arrived) growing = null;
+    else growing.arrived = true;
+  }
+  /// is this tab the end of a vine that has yet to arrive?
+  const vineAt = (end: "from" | "to", route?: string) => !!growing && !growing.arrived && growing[end] === route;
+
+  /// an in-page navigation animates (transitions.css) and a vine carries the tab's sprout across;
+  /// a browser without view transitions swaps the page and still grows the vine
   onNavigate((navigation) => {
-    if (!document.startViewTransition) return;
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const vineId = planVine(navigation.from?.route.id, navigation.to?.route.id);
+    if (!document.startViewTransition) return startVine(vineId);
     const root = document.documentElement;
     const done = () => root.classList.remove("vt-nav");
     return new Promise((resolve) => {
       root.classList.add("vt-nav");
-      document
-        .startViewTransition(async () => {
-          resolve();
-          await navigation.complete;
-        })
-        .finished.then(done, done);
+      const transition = document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+      // the vine waits for the first frame of the transition, so none of its growth is lost to the swap
+      const grow = () => startVine(vineId);
+      transition.ready.then(grow, grow);
+      transition.finished.then(done, done);
     });
   });
 
@@ -130,6 +179,10 @@
   // nav — no footer, no page scroll; fullscreen hides the site nav too
   const isApp = $derived(!!page.route.id?.startsWith("/playground"));
   const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
+  // the nav is gone, and with it the vine that would have said when it arrived
+  $effect(() => {
+    if (hideChrome) growing = null;
+  });
 
   // The site bar. At the top of a page there is none: the row of links rests
   // on the page and scrolls off with it. Further down, scrolling up slides a
@@ -232,6 +285,11 @@
     <g class="rays"><path d="M4 6h16M4 12h11M4 18h14" /></g>
   </svg>
 {/snippet}
+{#snippet seed()}
+  <svg class="seed" viewBox="0 0 8 10" aria-hidden="true">
+    <path d="M4 0.7 C6.6 2.7 7.3 5.6 6.2 7.7 C5.3 9.4 2.7 9.4 1.8 7.7 C0.7 5.6 1.4 2.7 4 0.7 Z" />
+  </svg>
+{/snippet}
 
 <div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
   {#if !hideChrome}
@@ -243,32 +301,45 @@
     bind:this={navEl}
   >
     <nav class="container navbar">
-      <a class="brand" href="{base}/" aria-label="disp home">
-        <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true">
-          <defs>
-            <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="var(--g1)" />
-              <stop offset="0.55" stop-color="var(--g2)" />
-              <stop offset="1" stop-color="var(--g3)" />
-            </linearGradient>
-          </defs>
-          <g
-            stroke="var(--bark)"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            fill="none"
-          >
-            <path
-              d="M16 25 L16 15 M16 17 C16 13 11 12 9 9 M16 19 C16 15 21 14 23 11"
-            />
-          </g>
-          <circle cx="9" cy="9" r="3.2" fill="url(#bg1)" />
-          <circle cx="23" cy="11" r="3.2" fill="url(#bg1)" />
-          <circle cx="16" cy="13" r="2.6" fill="url(#bg1)" />
-        </svg>
+      <!-- the logo is home's tab and its sprout: a vine leaves from the foot of its stem, and one
+           coming home finds a seed there -->
+      <a
+        class="brand"
+        class:active={isActive("/")}
+        class:seeded={vineAt("to", "/")}
+        class:fed={!!growing?.arrived && growing.to === "/"}
+        data-tab="/"
+        href="{base}/"
+        aria-label="disp home"
+      >
+        <span class="glyph" style="--foot: {STEM_FOOT * 100}%">
+          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+            <defs>
+              <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="var(--g1)" />
+                <stop offset="0.55" stop-color="var(--g2)" />
+                <stop offset="1" stop-color="var(--g3)" />
+              </linearGradient>
+            </defs>
+            <g
+              stroke="var(--bark)"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              fill="none"
+            >
+              <path
+                d="M16 25 L16 15 M16 17 C16 13 11 12 9 9 M16 19 C16 15 21 14 23 11"
+              />
+            </g>
+            <circle cx="9" cy="9" r="3.2" fill="url(#bg1)" />
+            <circle cx="23" cy="11" r="3.2" fill="url(#bg1)" />
+            <circle cx="16" cy="13" r="2.6" fill="url(#bg1)" />
+          </svg>
+          {@render seed()}
+        </span>
         <span class="wordmark">disp</span>
       </a>
-      <div class="navlinks">
+      <div class="navlinks" bind:this={navlinksEl}>
         <!-- the links alone: on a phone this strip is what slides sideways -->
         <div class="linkstrip" bind:this={stripEl}>
           {#each links as l}
@@ -277,8 +348,16 @@
                 {l.label}
               </a>
             {:else}
-              <a class="navlink" class:active={isActive(l.route)} href={l.href}>
+              <a
+                class="navlink"
+                class:active={isActive(l.route)}
+                class:seeded={vineAt("to", l.route)}
+                class:rooted={vineAt("from", l.route)}
+                data-tab={l.route}
+                href={l.href}
+              >
                 {l.label}
+                {@render seed()}
                 <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
                   <path class="stem" d="M12 12 C12 8 12 7 12 5" />
                   <path
@@ -294,6 +373,11 @@
             {/if}
           {/each}
         </div>
+        {#if growing?.started}
+          {#key growing.id}
+            <NavVine vine={growing.vine} ms={growing.ms} leaving={growing.arrived} onend={vineEnd} />
+          {/key}
+        {/if}
 
         <div class="appearance">
           <button
@@ -476,15 +560,31 @@
     gap: 0.75rem;
   }
   .brand {
+    /* above the vine, whose end tucks in behind the logo's seed */
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: 0.4rem;
     text-decoration: none !important;
   }
+  /* it swells while it takes a vine in, and settles once the vine is gone */
   .glyph {
+    position: relative;
+    display: flex;
     width: 21px;
     height: 21px;
+    transform-origin: 50% var(--foot);
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .brand.fed .glyph {
+    transform: scale(1.15);
+    transition-duration: 0.12s;
+  }
+  .logo {
+    width: 100%;
+    height: 100%;
   }
   .wordmark {
     font-family: var(--font-display);
@@ -497,6 +597,7 @@
     letter-spacing: -0.01em;
   }
   .navlinks {
+    position: relative; /* the vine is laid over the row of tabs */
     display: flex;
     align-items: center;
     gap: clamp(0rem, 0.7vw, 0.4rem);
@@ -722,11 +823,38 @@
   .sprout .l2 {
     fill: var(--g2);
   }
-  .navlink:hover .sprout {
-    transform: translateX(-50%) scale(0.6);
-  }
-  .navlink.active .sprout {
+  /* while a vine is on its way the tab it left keeps its sprout, and the one it heads for waits as a seed */
+  .navlink.active:not(.seeded) .sprout,
+  .navlink.rooted .sprout {
     transform: translateX(-50%) scale(1);
+  }
+
+  /* a tab under the pointer (or the keyboard's focus) gets a seed: what would grow there */
+  .seed {
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 6px;
+    height: 7.5px;
+    fill: var(--bark);
+    opacity: 0;
+    transform: translate(-50%, -7px) rotate(-30deg) scale(0.4);
+    transform-origin: 50% 100%;
+    transition:
+      transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 0.12s ease;
+    pointer-events: none;
+  }
+  /* the logo's lies at the foot of its stem */
+  .glyph .seed {
+    top: calc(var(--foot) - 1.5px);
+    bottom: auto;
+  }
+  :is(.navlink, .brand):not(.active):hover .seed,
+  :is(.navlink, .brand):not(.active):focus-visible .seed,
+  :is(.navlink, .brand).seeded .seed {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(14deg);
   }
 
   .content {
@@ -856,9 +984,12 @@
       padding: 0.3rem 0.5rem;
       font-size: 0.86rem;
     }
-    /* the strip clips at the bar's edge: keep the sprout inside it */
+    /* the strip clips at the bar's edge: keep the sprout and the seed inside it */
     .sprout {
       bottom: -5px;
+    }
+    .seed {
+      bottom: -6px;
     }
     .wordmark {
       font-size: 1.08rem;

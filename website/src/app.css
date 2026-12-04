@@ -547,7 +547,7 @@ pre {
 :root[data-style='simple'] h3 { font-size: 1.17rem; }
 :root[data-style='simple'] :is(h1, h2, h3) { font-weight: 700; letter-spacing: normal; }
 :root[data-style='simple'] .grad-text { color: var(--fg); background: none; }
-:root[data-style='simple'] :is(.aurora, .glyph, .sprout, .treeline, .tipleaf) { display: none; }
+:root[data-style='simple'] :is(.aurora, .glyph, .sprout, .seed, .treeline, .tipleaf) { display: none; }
 :root[data-style='simple'] :is(.card, .btn, .defbox, .term, .teaser, .styletoggle) { border-radius: 0; box-shadow: none; }
 :root[data-style='simple'] .btn { background: var(--bg-panel); color: var(--fg); border: 1px solid var(--border-strong); }
 :root[data-style='simple'] .btn:hover { transform: none; }
