@@ -75,14 +75,36 @@ const seedPlanted = (page: Page, tab: string) =>
     const fade = seed.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'opacity')
     return ((fade?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)?.opacity ?? getComputedStyle(seed).opacity) === '1'
   }, tab)
+/// the bar comes to rest: no vine, seed or mark left over, and the open tab's plant at its full size
+const settles = (page: Page) =>
+  page
+    .waitForFunction(() => {
+      const plant = document.querySelector('.navlink.active .sprout, .brand.active .glyph')
+      const clear = !document.querySelector('.vine, .seeded, .rooted, .fed, .vt-nav, .vt-in')
+      return clear && !!plant && Math.abs(new DOMMatrix(getComputedStyle(plant).transform).a - 1) < 0.01
+    })
+    .then(() => true, () => false)
+/// the middle of a tab on screen, for a click that goes where the pointer is and no further
+const middle = async (page: Page, tab: string) => {
+  const box = (await page.locator(`[data-tab="${tab}"]`).boundingBox())!
+  return [box.x + box.width / 2, box.y + box.height / 2] as const
+}
+/// the page at this path opens, with this tab marked as the open one
+const opens = (page: Page, path: string, tab: string) =>
+  page
+    .waitForFunction(([path, tab]) => location.pathname.endsWith(path) && document.querySelector<HTMLElement>('.active[data-tab]')?.dataset.tab === tab, [path, tab])
+    .then(() => true, () => false)
 /// the tab of the open page, by its route (the logo is home's); null on a page off the bar
 const activeTab = (page: Page) => page.evaluate(() => document.querySelector<HTMLElement>('.active[data-tab]')?.dataset.tab ?? null)
 
-/// runs in the page before its own scripts: records each view transition and each vine as it starts
+/// runs in the page before its own scripts: records each view transition and each vine as it starts,
+/// and each click with the tab it reached (null when it reached none)
 const watch = () => {
   const w = window as any
   w.__runs = []
   w.__vines = []
+  w.__clicks = []
+  addEventListener('click', (e) => w.__clicks.push({ tab: (e.target as Element).closest<HTMLElement>('[data-tab]')?.dataset.tab ?? null, real: e.isTrusted }), true)
   new MutationObserver((records) => {
     for (const node of records.flatMap((r) => [...r.addedNodes])) {
       if (!(node instanceof SVGSVGElement) || !node.classList.contains('vine')) continue
@@ -109,7 +131,12 @@ const watch = () => {
   const start = document.startViewTransition?.bind(document)
   if (start)
     document.startViewTransition = ((update: any) => {
-      const t = start(update)
+      // with __freeze set, the browser is kept waiting for the new page after it is built
+      const t = start(async () => {
+        await update()
+        w.__built?.()
+        await w.__freeze
+      })
       const run = { t, names: [] as string[], marked: false, seen: null as Promise<void> | null }
       // what moves is read the moment the transition is set up, so nothing can finish first
       run.seen = t.ready.then(
@@ -145,12 +172,14 @@ const watch = () => {
   // off the bar has none): with one at each end, a vine carries the sprout across
   const NAMES: Record<string, string> = { '/': 'the logo', '/learn': 'Learn', '/compare': 'Compare', '/playground': 'Playground' }
   const HOPS: { to: string; click: string; from: string | null; tab: string | null; regions: string[] }[] = [
-    { to: 'learn/', click: '.navlink:text-is("Learn")', from: '/', tab: '/learn', regions: ['root', 'learn-toc'] },
-    { to: 'compare/', click: '.navlink:text-is("Compare")', from: '/learn', tab: '/compare', regions: ['root', 'learn-toc', 'compare-radar'] },
-    { to: 'playground/', click: '.navlink:text-is("Playground")', from: '/compare', tab: '/playground', regions: ['root', 'compare-radar', 'play-side'] },
-    { to: '', click: '.brand', from: '/playground', tab: '/', regions: ['root', 'play-side'] },
-    { to: 'pages/', click: '.footcol a:text-is("Pages")', from: '/', tab: null, regions: ['root'] },
+    { to: 'learn/', click: '.navlink:text-is("Learn")', from: '/', tab: '/learn', regions: ['page-old', 'foot-old', 'page', 'foot', 'learn-toc'] },
+    { to: 'compare/', click: '.navlink:text-is("Compare")', from: '/learn', tab: '/compare', regions: ['page-old', 'page', 'learn-toc', 'compare-radar'] },
+    { to: 'playground/', click: '.navlink:text-is("Playground")', from: '/compare', tab: '/playground', regions: ['page-old', 'foot-old', 'page', 'compare-radar', 'play-side'] },
+    { to: '', click: '.brand', from: '/playground', tab: '/', regions: ['page-old', 'page', 'foot', 'play-side'] },
+    { to: 'pages/', click: '.footcol a:text-is("Pages")', from: '/', tab: null, regions: ['page-old', 'page'] },
   ]
+  // what a transition captures takes no click until it ends: the bar must stay out, and the root with it
+  const LIVE = ['root', 'site-nav']
   for (const hop of HOPS) {
     const film = shots && hop.to === 'compare/'
     const n = await page.evaluate((hold) => (((window as any).__hold = hold), (window as any).__runs.length), film ? 250 : null)
@@ -169,10 +198,12 @@ const watch = () => {
     }
     const after = await page.evaluate(async (n) => {
       await (window as any).__runs[n]?.t.finished.catch(() => {})
-      return { same: (window as any).__same === true, marked: document.documentElement.classList.contains('vt-nav'), path: location.pathname }
+      return { same: (window as any).__same === true, marked: document.documentElement.matches('.vt-nav, .vt-in, [style*="--vt-"]'), path: location.pathname }
     }, n)
     const missing = hop.regions.filter((r) => !during?.names.includes(r))
+    const held = LIVE.filter((r) => during?.names.includes(r))
     rule(`in-page hop to /${hop.to} animates`, !!during?.marked && missing.length === 0, during ? 'no motion on ' + missing.join(', ') : 'no view transition started')
+    rule(`  and leaves the bar and the page's root out, live`, !!during && held.length === 0, 'captured: ' + held.join(', '))
     rule(`  and stays one document, ends unmarked, on the right tab`, after.same && !after.marked && after.path === `${base}/${hop.to}` && (await activeTab(page)) === hop.tab, JSON.stringify(after))
 
     const grown = await page.evaluate((n) => (window as any).__vines.slice(n), vinesBefore)
@@ -184,13 +215,7 @@ const watch = () => {
     const joins = grown.length === 1 && v.ends[0].tab === hop.from && v.ends[1].tab === hop.tab && v.ends.every((end: { off: number }) => end.off < 1)
     rule(`  and a vine grows from ${NAMES[hop.from]} to the seed at ${NAMES[hop.tab]}`, joins && v.leaves >= 2, JSON.stringify(grown))
     // it draws itself in once it has arrived, and what it reached stands at its full size
-    const settled = await page
-      .waitForFunction(() => {
-        const plant = document.querySelector('.navlink.active .sprout, .brand.active .glyph')
-        return !document.querySelector('.vine, .seeded, .rooted, .fed') && !!plant && Math.abs(new DOMMatrix(getComputedStyle(plant).transform).a - 1) < 0.01
-      })
-      .then(() => true, () => false)
-    rule(`  and the vine clears, leaving ${NAMES[hop.tab]} grown`, settled)
+    rule(`  and the vine clears, leaving ${NAMES[hop.tab]} grown`, await settles(page))
   }
 
   // a named element is a stacking context: were the page body named outside a hop, the header would cover this
@@ -214,6 +239,43 @@ const watch = () => {
     planted[tab] = await seedPlanted(page, tab)
   }
   rule('the pointer over a tab or the logo plants a seed there, and none under the open tab', planted['/compare'] && planted['/'] && !planted['/learn'], JSON.stringify(planted))
+
+  // Learn to Compare, stopped half way in (the old page gone, the new one arriving): the bar is live.
+  // These clicks go to a point on screen, as a hand's do; `page.click` would wait for the tab to be free
+  {
+    const n = await page.evaluate(() => (((window as any).__hold = 200), (window as any).__runs.length))
+    await page.mouse.click(...(await middle(page, '/compare')))
+    await page.waitForFunction((n) => (window as any).__runs.length > n, n)
+    await page.evaluate((n) => (((window as any).__hold = null), (window as any).__runs[n].seen), n)
+    await page.mouse.move(...(await middle(page, '/funding')))
+    const seeded = await seedPlanted(page, '/funding')
+    await page.mouse.click(...(await middle(page, '/funding')))
+    const click = await page.evaluate(() => (window as any).__clicks.at(-1))
+    const there = click.real && click.tab === '/funding' && (await opens(page, '/funding/', '/funding'))
+    rule('while a page is arriving, the pointer over another tab plants a seed and a click there opens it', seeded && there, JSON.stringify({ seeded, click }))
+    rule('  and the bar comes to rest on that tab', await settles(page))
+  }
+  // Funding to Learn, held at the point where the new page is built and the browser has yet to show
+  // it: a click then reaches no element, and has to open its tab all the same
+  {
+    await page.evaluate(() => {
+      const w = window as any
+      w.__built = null
+      w.__freeze = new Promise((thaw) => (w.__thaw = thaw))
+      w.__atBuilt = new Promise((built) => (w.__built = built))
+    })
+    await page.mouse.click(...(await middle(page, '/learn')))
+    await page.evaluate(() => (window as any).__atBuilt)
+    await page.mouse.click(...(await middle(page, '/compare')))
+    const click = await page.evaluate(() => {
+      const w = window as any
+      w.__built = w.__freeze = null
+      w.__thaw()
+      return w.__clicks.at(-1)
+    })
+    rule('a click on a tab while the browser holds the page between two still opens that tab', await opens(page, '/compare/', '/compare'), 'the click reached ' + (click.tab ?? 'no tab'))
+    rule('  and the bar comes to rest on that tab', await settles(page))
+  }
 
   // a full page load between two of our pages: the opt-in has to be seen before SvelteKit starts
   await slowStyles(page)
