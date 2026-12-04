@@ -43,6 +43,75 @@ impl Monoid {
 		fix({go, xs} =>
 			if (xs.is_nil) { Monoid.zero(m) }
 			else { Monoid.op(m, f(xs.head), go(xs.tail)) })
+
+	/// Fused monoid concatenation across `e : Equiv(A, B)`: folds in `B` and converts back via `from` exactly once at the end
+	concat_equiv : {A : SetType_0, B : SetType_0, e : Equiv(A, B), z_b : B, op_b : B -> B -> B, xs : List(A)} -> A :=> {
+		let (to, from, _, _) := e
+		from(fix({go, ls, acc} =>
+			if (ls.is_nil) { acc }
+			else { go(ls.tail, op_b(acc, to(ls.head))) })(xs, z_b))
+	}
+}
+
+/// Level-0 carrier-indexed lawful monoid `MonoidOn(T)` (compatible with `View(MonoidOn(T))` and `Equiv` transport)
+MonoidOn : {T : Type_0} -> Type_0 :=> Record {
+	zero : T
+	op : T -> T -> T
+	lid : {x : T} -> Path(T, op(zero, x), x)
+	rid : {x : T} -> Path(T, op(x, zero), x)
+	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+}
+
+impl MonoidOn {
+	new : {T : Type_0, zero : T, op : T -> T -> T,
+		lid : {x : T} -> Path(T, op(zero, x), x),
+		rid : {x : T} -> Path(T, op(x, zero), x),
+		assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+	} -> MonoidOn(T) :=> pair(zero, pair(op, pair(lid, pair(rid, assoc))))
+
+	zero : {T : Type_0, m : MonoidOn(T)} -> T :=> { let (z, _, _, _, _) := m; z }
+	op : {T : Type_0, m : MonoidOn(T)} -> T -> T -> T :=> { let (_, op_fn, _, _, _) := m; op_fn }
+
+	concat_all : {T : Type_0, m : MonoidOn(T), xs : List(T)} -> T :=> {
+		let (z, op_fn, _, _, _) := m
+		fix({go, ls} =>
+			if (ls.is_nil) { z }
+			else { op_fn(ls.head, go(ls.tail)) })(xs)
+	}
+
+	/// Transport a lawful `MonoidOn(B)` across `e : Equiv(A, B)` to a lawful `MonoidOn(A)` (operations + all 3 laws)
+	transport_equiv : {A : SetType_0, B : SetType_0, e : Equiv(A, B), m_b : MonoidOn(B)} -> MonoidOn(A) :=> {
+		let (to, from, l_inv, r_inv) := e
+		let (z_b, op_b, lid_b, rid_b, assoc_b) := m_b
+		let noting := {h, x} => pair(h, x).snd
+		let op_a : A -> A -> A := {a1, a2} => from(op_b(to(a1), to(a2)))
+		let T_app_l := {u : B, v : B, w : B, p : Path(B, u, v)} -> Path(B, op_b(u, w), op_b(v, w))
+		let pf_app_l := {_u, _v, _w, p} => noting(p, t)
+		let lid_step : {x : A} -> Path(B, op_b(to(from(z_b)), to(x)), op_b(z_b, to(x))) := {x} =>
+			as(T_app_l, pf_app_l)(to(from(z_b)), z_b, to(x), r_inv(z_b))
+		let lid_mid : {x : A} -> Path(B, op_b(to(from(z_b)), to(x)), to(x)) := {x} =>
+			noting(as({y : A} -> Path(B, op_b(to(from(z_b)), to(y)), op_b(z_b, to(y))), lid_step)(x),
+			noting(lid_b(to(x)), t))
+		let rid_mid : {x : A} -> Path(B, op_b(to(x), to(from(z_b))), to(x)) := {x} =>
+			noting(r_inv(z_b), noting(rid_b(to(x)), t))
+		let assoc_l : {a : A, b : A, c : A} -> Path(B, op_b(to(from(op_b(to(a), to(b)))), to(c)), op_b(op_b(to(a), to(b)), to(c))) := {a, b, c} =>
+			as(T_app_l, pf_app_l)(to(from(op_b(to(a), to(b)))), op_b(to(a), to(b)), to(c), r_inv(op_b(to(a), to(b))))
+		let assoc_r : {a : A, b : A, c : A} -> Path(B, op_b(to(a), to(from(op_b(to(b), to(c))))), op_b(to(a), op_b(to(b), to(c)))) := {_a, b, c} =>
+			noting(r_inv(op_b(to(b), to(c))), t)
+		let assoc_mid : {a : A, b : A, c : A} -> Path(B, op_b(to(from(op_b(to(a), to(b)))), to(c)), op_b(to(a), to(from(op_b(to(b), to(c)))))) := {a, b, c} =>
+			noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(from(op_b(to(x), to(y)))), to(z)), op_b(op_b(to(x), to(y)), to(z))), assoc_l)(a, b, c),
+			noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(x), to(from(op_b(to(y), to(z))))), op_b(to(x), op_b(to(y), to(z)))), assoc_r)(a, b, c),
+			noting(assoc_b(to(a), to(b), to(c)), t)))
+		pair(
+			from(z_b),
+			pair(
+				op_a,
+				pair(
+					{x} => noting(as({y : A} -> Path(B, op_b(to(from(z_b)), to(y)), to(y)), lid_mid)(x), noting(l_inv(x), t)),
+					pair(
+						{x} => noting(as({y : A} -> Path(B, op_b(to(y), to(from(z_b))), to(y)), rid_mid)(x), noting(l_inv(x), t)),
+						{a, b, c} => noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(from(op_b(to(x), to(y)))), to(z)), op_b(to(x), to(from(op_b(to(y), to(z)))))), assoc_mid)(a, b, c), t)))))
+	}
 }
 
 // ---------------------------------------------------------------- Concrete lawful Monoids

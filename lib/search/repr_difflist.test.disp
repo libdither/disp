@@ -1,0 +1,40 @@
+// Tests for `lib/search/repr_difflist.disp` (`List(Nat) <-> DiffList` & `List(Nat) <-> SnocList`):
+//   - kernel-checked O(n^2) -> O(n) `view_rev_difflist` & `view_flatten_difflist`
+//   - kernel-checked `list_snoc_equiv`, `view_append_snoc`, and `ListViaSnocMonoidOn`
+open use "../kernel/prelude.disp"
+open use "../traits/algebra.disp"
+open use "refine.disp"
+open use "repr_difflist.disp"
+
+// ---- 1. `DiffList` O(1) concat + verified O(n^2) -> O(n) `View`s
+test dl_to_list(Nat, dl_of_list(Nat, [1, 2, 3])) = [1, 2, 3]
+test dl_to_list(Nat, dl_concat(Nat, dl_of_list(Nat, [1, 2]), dl_of_list(Nat, [3, 4]))) = [1, 2, 3, 4]
+test dl_to_list(Bool, dl_concat(Bool, dl_singleton(Bool, true), dl_singleton(Bool, false))) = [true, false]
+
+let rev_fast := View.value(view_rev_difflist)
+test rev_fast([]) = []
+test rev_fast([1, 2, 3, 4]) = [4, 3, 2, 1]
+test rev_fast([1, 2, 3, 4]) = rev_spec_nat([1, 2, 3, 4])
+
+let flat_fast := View.value(view_flatten_difflist)
+test flat_fast([]) = []
+test flat_fast([[1, 2], [], [3], [4, 5]]) = [1, 2, 3, 4, 5]
+test flat_fast([[1, 2], [], [3], [4, 5]]) = flatten_left_spec([[1, 2], [], [3], [4, 5]])
+
+// ---- 2. `SnocList` `Equiv`, `View.of_equiv2`, and whole-structure `MonoidOn.transport_equiv`
+test snoc_to_list(snoc_of_list([1, 2, 3])) = [1, 2, 3]
+test snoc_to_list(snoc_push(snoc_of_list([1, 2]), 3)) = [1, 2, 3]
+
+let app_fast := View.value(view_append_snoc)
+test app_fast([1, 2], [3, 4, 5]) = [1, 2, 3, 4, 5]
+
+test MonoidOn.zero(List(Nat), ListViaSnocMonoidOn) = []
+test MonoidOn.op(List(Nat), ListViaSnocMonoidOn, [1, 2], [3, 4]) = [1, 2, 3, 4]
+test MonoidOn.concat_all(List(Nat), ListViaSnocMonoidOn, [[1], [2, 3], [], [4]]) = [1, 2, 3, 4]
+
+// ---- 3. `Entry` registration with `View`s
+let T_flat := List(List(Nat)) -> List(Nat)
+let e_flat := Entry.add_view(T_flat, Entry.from_spec(T_flat, "flatten_left", flatten_left_spec), view_flatten_difflist)
+test Entry.spec(e_flat) = flatten_left_spec
+test length(Entry.views(e_flat)) = 2
+test View.label(Entry.views(e_flat).head) = "difflist-flatten"

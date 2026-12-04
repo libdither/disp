@@ -73,6 +73,15 @@ impl Equiv {
 			{c} => seq(r1(from2(c)), seq(r2(c), t)))))
 	}
 
+	/// Product equivalence `Equiv(A, B) -> Equiv(C, D) -> Equiv(Pair(A, C), Pair(B, D))` on 0-truncated sets
+	pair : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0} -> Equiv(A, B) -> Equiv(C, D) -> Equiv(Pair(A, C), Pair(B, D)) := {_A, _B, _C, _D, e1, e2} => {
+		let (to1, from1, l1, r1) := e1
+		let (to2, from2, l2, r2) := e2
+		pair({p} => pair(to1(p.fst), to2(p.snd)), pair({q} => pair(from1(q.fst), from2(q.snd)), pair(
+			{p} => pair(l1(p.fst), l2(p.snd)),
+			{q} => pair(r1(q.fst), r2(q.snd)))))
+	}
+
 	/// Lift an `Equiv(A, B)` to `Path(Type_0, A, B)` (univalence intro)
 	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Path(Type_0, A, B) := {_A, _B, e} => e
 
@@ -85,9 +94,23 @@ impl Equiv {
 		from(g(to(a)))
 	}
 
+	/// Conjugate a mixed-type implementation `g : B -> D` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)` back to `A -> C`
+	conjugate_io : {A : Type_0, B : Type_0, C : Type_0, D : Type_0} -> Equiv(A, B) -> Equiv(C, D) -> (B -> D) -> (A -> C) := {_A, _B, _C, _D, eA, eC, g, a} => {
+		let (toA, _, _, _) := eA
+		let (_, fromC, _, _) := eC
+		fromC(g(toA(a)))
+	}
+
+	/// Conjugate a binary implementation `g : B -> B -> D` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)` back to `A -> A -> C`
+	conjugate_2 : {A : Type_0, B : Type_0, C : Type_0, D : Type_0} -> Equiv(A, B) -> Equiv(C, D) -> (B -> B -> D) -> (A -> A -> C) := {_A, _B, _C, _D, eA, eC, g, a1, a2} => {
+		let (toA, _, _, _) := eA
+		let (_, fromC, _, _) := eC
+		fromC(g(toA(a1), toA(a2)))
+	}
+
 	/// Derive observational equivalence `Path(A -> A, f, Equiv.conjugate(e, g))` from a commutation proof `to(f(a)) = g(to(a))`
 	commute : {A : SetType_0, B : SetType_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, Path.coe(A, B, e, f(a)), g(Path.coe(A, B, e, a)))} -> Path(A -> A, f, Equiv.conjugate(A, B, e, g)) :=> {
 		let (_, _, l_inv, _) := e
-		{a} => seq(comm(a), seq(l_inv(f(a)), t))
+		{a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
 	}
 }

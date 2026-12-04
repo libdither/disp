@@ -1,0 +1,172 @@
+// Cubical / observational representation swaps for `List(Nat)`:
+// lint-allow-file(no-tree-type)
+//   1. `DiffList(A)` (Cayley bare functions `List(A) -> List(A)` with O(1) composition `dl_concat`):
+//      turns O(n^2) `rev_spec_nat` and `flatten_left_spec` into O(n) via verified `View.of_path`.
+//   2. `SnocList` (reversed-order `List(Nat)` with O(1) back-append `snoc_push`):
+//      kernel-checked `Equiv(List(Nat), SnocList)`, `MonoidOn.transport_equiv`, `View.of_equiv`,
+//      `View.of_equiv2`, and `View.fuse_equiv`.
+open use "../kernel/prelude.disp"
+open use "../eq.disp"
+open use "../traits/algebra.disp"
+open use "refine.disp"
+
+/// Top-level structural list append (shared recursion handle for `Path` / `Eq` congruence)
+let rec app_raw := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_raw(xs.tail, ys)) }
+
+app_nat : List(Nat) -> List(Nat) -> List(Nat) := app_raw
+
+/// Right-identity & associativity of append (polymorphic over `A : SetType_0`)
+pf_app_nil : {A : SetType_0} -> {xs : List(A)} -> Path(List(A), app_raw(xs, []), xs) := {_A} =>
+	fix({go, xs} => if (xs.is_nil) { t } else { go(xs.tail) })
+
+pf_app_assoc : {A : SetType_0} -> {xs : List(A), ys : List(A), zs : List(A)} ->
+	Path(List(A), app_raw(app_raw(xs, ys), zs), app_raw(xs, app_raw(ys, zs))) := {_A} =>
+	fix({go, xs, ys, zs} => if (xs.is_nil) { t } else { go(xs.tail, ys, zs) })
+
+// ================================================================ 1. `DiffList(A)` (O(1) Cayley composition)
+
+/// Bare difference list `List(A) -> List(A)` (zero pair overhead at runtime)
+DiffList : {A : SetType_0} -> Type_0 :=> List(A) -> List(A)
+
+dl_empty : {A : SetType_0} -> DiffList(A) :=> {ys} => ys
+dl_singleton : {A : SetType_0} -> A -> DiffList(A) := {_A, x, ys} => cons(x, ys)
+dl_of_list : {A : SetType_0} -> List(A) -> DiffList(A) := {_A, xs, ys} => app_raw(xs, ys)
+dl_to_list : {A : SetType_0} -> DiffList(A) -> List(A) := {_A, d} => d([])
+/// O(1) difference-list concatenation (function composition)
+dl_concat : {A : SetType_0} -> DiffList(A) -> DiffList(A) -> DiffList(A) := {_A, d1, d2, ys} => d1(d2(ys))
+
+/// Tier-0 O(n^2) naive list reverse spec on `List(Nat)`
+rec rev_spec_nat : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { app_raw(rev_spec_nat(xs.tail), [xs.head]) }
+
+/// Tier-1 O(n) difference-list reverse (builds `DiffList(Nat)` via O(1) `dl_concat`)
+rec rev_dl_go : {xs : List(Nat)} -> DiffList(Nat) :=>
+	if (xs.is_nil) { dl_empty(Nat) }
+	else { dl_concat(Nat, rev_dl_go(xs.tail), dl_singleton(Nat, xs.head)) }
+
+rev_difflist : {xs : List(Nat)} -> List(Nat) :=> dl_to_list(Nat, rev_dl_go(xs))
+
+let T_rev_dl_eq := {xs : List(Nat), ys : List(Nat)} -> Eq(rev_dl_go(xs)(ys), app_raw(rev_spec_nat(xs), ys))
+let rec pf_rev_dl_eq := {xs, ys} =>
+	if (xs.is_nil) { t }
+	else {
+		seq(pf_rev_dl_eq(xs.tail, cons(xs.head, ys)),
+		as({a : List(Nat), b : List(Nat), c : List(Nat)} -> Eq(app_raw(app_raw(a, b), c), app_raw(a, app_raw(b, c))),
+			pf_app_assoc(Nat))(rev_spec_nat(xs.tail), [xs.head], ys))
+	}
+
+/// Verified `View(List(Nat) -> List(Nat))` swapping naive O(n^2) `rev_spec_nat` to O(n) `rev_difflist`
+view_rev_difflist : View(List(Nat) -> List(Nat)) := View.of_path(
+	"difflist-rev",
+	List(Nat) -> List(Nat),
+	rev_spec_nat,
+	rev_difflist,
+	{xs} =>
+		seq(as(T_rev_dl_eq, pf_rev_dl_eq)(xs, []),
+		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(rev_spec_nat(xs))))
+
+/// Tier-0 O(n^2) left-nested list flatten spec
+rec flat_left_go : {ls : List(List(Nat)), acc : List(Nat)} -> List(Nat) :=>
+	if (ls.is_nil) { acc } else { flat_left_go(ls.tail, app_raw(acc, ls.head)) }
+
+flatten_left_spec : {xss : List(List(Nat))} -> List(Nat) :=> flat_left_go(xss, [])
+
+/// Tier-1 O(n) fused `DiffList` flatten (`dl_to_list` runs once at exit)
+rec flat_dl_go : {xss : List(List(Nat))} -> DiffList(Nat) :=>
+	if (xss.is_nil) { dl_empty(Nat) }
+	else { dl_concat(Nat, dl_of_list(Nat, xss.head), flat_dl_go(xss.tail)) }
+
+flatten_difflist : {xss : List(List(Nat))} -> List(Nat) :=> dl_to_list(Nat, flat_dl_go(xss))
+
+let T_flat_inv := {xss : List(List(Nat)), acc : List(Nat)} ->
+	Eq(flat_left_go(xss, acc), app_raw(acc, flat_dl_go(xss)([])))
+
+let rec pf_flat_inv := {xss, acc} =>
+	if (xss.is_nil) {
+		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(acc)
+	}
+	else {
+		seq(pf_flat_inv(xss.tail, app_raw(acc, xss.head)),
+		as({a : List(Nat), b : List(Nat), c : List(Nat)} -> Eq(app_raw(app_raw(a, b), c), app_raw(a, app_raw(b, c))),
+			pf_app_assoc(Nat))(acc, xss.head, flat_dl_go(xss.tail)([])))
+	}
+
+/// Verified `View(List(List(Nat)) -> List(Nat))` swapping O(n^2) `flatten_left_spec` to O(n) fused `flatten_difflist`
+view_flatten_difflist : View(List(List(Nat)) -> List(Nat)) := View.of_path(
+	"difflist-flatten",
+	List(List(Nat)) -> List(Nat),
+	flatten_left_spec,
+	flatten_difflist,
+	{xss} => as(T_flat_inv, pf_flat_inv)(xss, []))
+
+// ================================================================ 2. `SnocList` (true `Equiv(List(Nat), SnocList)`)
+
+/// Reversed-order list representation (`SnocList`), making back-append (`snoc_push`) O(1)
+SnocList : Type_0 := List(Nat)
+
+let rec rev_acc_nat := {xs, acc} =>
+	if (xs.is_nil) { acc } else { rev_acc_nat(xs.tail, cons(xs.head, acc)) }
+
+/// O(n) conversion between `List(Nat)` and `SnocList`
+snoc_of_list : List(Nat) -> SnocList := {xs} => rev_acc_nat(xs, [])
+snoc_to_list : SnocList -> List(Nat) := {s} => rev_acc_nat(s, [])
+
+/// O(1) push-to-back on `SnocList` (corresponds to O(n) `xs ++ [x]` on `List(Nat)`)
+snoc_push : SnocList -> Nat -> SnocList := {s, x} => cons(x, s)
+
+/// SnocList append (`s1 ++ s2` in logical order = `s2 ++ s1` in reversed order)
+snoc_append : SnocList -> SnocList -> SnocList := {s1, s2} => app_raw(s2, s1)
+
+let T_rev_acc_app := {xs : List(Nat), acc : List(Nat), ys : List(Nat)} ->
+	Eq(app_raw(rev_acc_nat(xs, acc), ys), rev_acc_nat(xs, app_raw(acc, ys)))
+let rec pf_rev_acc_app := {xs, acc, ys} =>
+	if (xs.is_nil) { t } else { pf_rev_acc_app(xs.tail, cons(xs.head, acc), ys) }
+
+let T_rev_acc_invol := {xs : List(Nat), acc : List(Nat)} ->
+	Eq(rev_acc_nat(rev_acc_nat(xs, acc), []), app_raw(rev_acc_nat(acc, []), xs))
+let rec pf_rev_acc_invol := {xs, acc} =>
+	if (xs.is_nil) {
+		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(rev_acc_nat(acc, []))
+	}
+	else {
+		seq(pf_rev_acc_invol(xs.tail, cons(xs.head, acc)),
+		seq(as(T_rev_acc_app, pf_rev_acc_app)(acc, [xs.head], xs.tail),
+		as(T_rev_acc_app, pf_rev_acc_app)(acc, [], cons(xs.head, xs.tail))))
+	}
+
+let T_rev_acc_concat := {xs : List(Nat), ys : List(Nat), acc : List(Nat)} ->
+	Eq(rev_acc_nat(app_raw(xs, ys), acc), rev_acc_nat(ys, rev_acc_nat(xs, acc)))
+let rec pf_rev_acc_concat := {xs, ys, acc} =>
+	if (xs.is_nil) { t } else { pf_rev_acc_concat(xs.tail, ys, cons(xs.head, acc)) }
+
+/// Kernel-checked type equivalence `Equiv(List(Nat), SnocList)`
+snoc_equiv : Equiv(List(Nat), SnocList) := pair(
+	snoc_of_list,
+	pair(
+		snoc_to_list,
+		pair(
+			{xs} => as(T_rev_acc_invol, pf_rev_acc_invol)(xs, []),
+			{s} => as(T_rev_acc_invol, pf_rev_acc_invol)(s, []))))
+
+/// Verified binary `View(List(Nat) -> List(Nat) -> List(Nat))` for `app_nat` via `snoc_append`
+let T_snoc_app_comm := {xs : List(Nat), ys : List(Nat)} -> Path(SnocList, snoc_of_list(app_nat(xs, ys)), snoc_append(snoc_of_list(xs), snoc_of_list(ys)))
+let pf_snoc_app_comm := {xs, ys} =>
+	seq(as(T_rev_acc_concat, pf_rev_acc_concat)(xs, ys, []),
+	as(T_rev_acc_app, pf_rev_acc_app)(ys, [], rev_acc_nat(xs, [])))
+
+view_append_snoc : View(List(Nat) -> List(Nat) -> List(Nat)) := View.of_equiv2(
+	List(Nat), SnocList, List(Nat), SnocList,
+	"snoc-append", snoc_equiv, snoc_equiv, app_nat, snoc_append, as(T_snoc_app_comm, pf_snoc_app_comm))
+
+/// Lawful `MonoidOn(SnocList)` & whole-structure transported `ListViaSnocMonoidOn`
+SnocMonoidOn : MonoidOn(SnocList) := MonoidOn.new(
+	SnocList,
+	[],
+	snoc_append,
+	{s} => as({ls : List(Nat)} -> Path(List(Nat), app_raw(ls, []), ls), pf_app_nil(Nat))(s),
+	{_s} => t,
+	{a, b, c} => as({x : List(Nat), y : List(Nat), z : List(Nat)} -> Path(List(Nat), app_raw(app_raw(x, y), z), app_raw(x, app_raw(y, z))), pf_app_assoc(Nat))(c, b, a))
+
+ListViaSnocMonoidOn : MonoidOn(List(Nat)) :=
+	MonoidOn.transport_equiv(List(Nat), SnocList, snoc_equiv, SnocMonoidOn)
