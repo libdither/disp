@@ -6,15 +6,17 @@
 //
 // Design principles (every one eliminates an entire class of kernel bugs):
 //   1. Standalone: zero external `use` imports.
-//   2. Closed type universe: `check_ty` / `assume_ty` dispatch ONLY on tags 0..8
+//   2. Closed type universe: `chk_tag` / `assume_tag` dispatch ONLY on tags 0..8
 //      (`Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, `Eq`, `Sigma`, `Pi`).
 //      User trees are NEVER executed as kernel `(chk, asm)` closures.
-//   3. First-order environment: `Env` is a plain list of declarative `Layer`
-//      values (no higher-order `E.app` closures, no `TagQ` fast-paths).
+//   3. First-order state: `Env` is a plain list of declarative `Layer` values, and
+//      what is left to do is a plain list of frames (`KRet` .. `KSplit`), never a
+//      closure. One engine step (`seed_step`) handles one request (`RRun`, `RChk`,
+//      `RRet`), so fuel counts engine steps.
 //   4. No ambient shortcuts: no `s_type_step`, no `with_lex_guard`, no `S1`,
 //      no open `ADT`.
-//   5. Small, flat named helpers: every function is 3–25 lines so reverse-HOAS
-//      lifting (`lift_tree` in Lean 4 / Rocq 9) lifts each def bottom-up.
+//   5. Small, flat named helpers: `seed/lift.ts` lifts each def, bottom-up, to a
+//      host function with a checked derivation (`SeedLift.lean` / `SeedLift.v`).
 
 // ----------------------------------------------------------------------------
 // 1. Core Tree-Calculus Primitives
@@ -125,16 +127,17 @@ v_right := {v} =>
 
 v_k_shaped := {v} => v_is_fork(v) && v_is_leaf(v_left(v))
 
-// Strict structural subterm order on `Val` (well-founded termination measure)
-rec v_subterm_eq := {a, b} =>
-	if (a == b) { true }
-	else if (v_is_stem(b)) { v_subterm_eq(a, v_child(b)) }
-	else if (v_is_fork(b)) { v_subterm_eq(a, v_left(b)) || v_subterm_eq(a, v_right(b)) }
+// Structural subterm order on `Val` (well-founded termination measure, bounded by `fuel`)
+rec v_subterm_eq := {fuel, a, b} =>
+	if (is_zero(fuel)) { false }
+	else if (a == b) { true }
+	else if (v_is_stem(b)) { v_subterm_eq(nat_pred(fuel), a, v_child(b)) }
+	else if (v_is_fork(b)) { v_subterm_eq(nat_pred(fuel), a, v_left(b)) || v_subterm_eq(nat_pred(fuel), a, v_right(b)) }
 	else { false }
 
-v_strict_subterm := {a, b} =>
-	if (v_is_stem(b)) { v_subterm_eq(a, v_child(b)) }
-	else if (v_is_fork(b)) { v_subterm_eq(a, v_left(b)) || v_subterm_eq(a, v_right(b)) }
+v_strict_subterm := {fuel, a, b} =>
+	if (v_is_stem(b)) { v_subterm_eq(fuel, a, v_child(b)) }
+	else if (v_is_fork(b)) { v_subterm_eq(fuel, a, v_left(b)) || v_subterm_eq(fuel, a, v_right(b)) }
 	else { false }
 
 // ----------------------------------------------------------------------------
@@ -164,7 +167,7 @@ TFn := {A, B} => TPi(A, {_x} => B)
 //   pair(5, u)                = LTree(u)
 //   pair(6, (u, (A, fam)))    = LSigma(u, A, fam)
 //   pair(7, (u, (A, fam)))    = LPi(u, A, fam)
-//   pair(8, (f, (T, orig)))   = LRec(f, T, orig)   (armed recursive guard)
+//   pair(8, (f, ((A, fam), orig))) = LRec(f, (A, fam), orig)   (armed recursive guard)
 
 LPruned := pair(0, t)
 LSubst := {u, v} => pair(1, pair(u, v))
@@ -292,355 +295,279 @@ FS := {b, x} => pair(2, pair(b, x))
 MDone := {v} => pair(0, v)
 MRun := {f, x, st} => pair(1, pair(f, pair(x, st)))
 
-rec v_deliver := {v, st} =>
+rec v_deliver := {st, v} =>
 	if (is_nil(st)) { MDone(v) }
+	else if (st.fst.fst == 0) { MRun(v, st.fst.snd, st.snd) }
+	else if (st.fst.fst == 1) { MRun(st.fst.snd, v, st.snd) }
+	else if (v_k_shaped(v)) { v_deliver(st.snd, v_right(v)) }
+	else if (v_k_shaped(st.fst.snd.fst)) { MRun(v, v_right(st.fst.snd.fst), st.snd) }
+	else { MRun(st.fst.snd.fst, st.fst.snd.snd, cons(FRes(v), st.snd)) }
+
+/// `S` rule `fork(stem(c), b)(x) -> c(x)(b(x))` as one machine step.
+s_mach := {c, b, x, st} =>
+	if (v_k_shaped(c)) { v_deliver(cons(FS(b, x), st), v_right(c)) }
+	else { MRun(c, x, cons(FS(b, x), st)) }
+
+// ----------------------------------------------------------------------------
+// 6. Assumptions: `seed_assume(env, T_v, u)` extends `env` with `u : T_v`
+// ----------------------------------------------------------------------------
+// An unreadable descriptor adds nothing: assuming less is always sound.
+
+assume_eq := {env, a, b, u} =>
+	if (check_eq_go(32, env, a, b) == 1) { cons(LPruned, env) }
+	else { cons(LEq(a, b), cons(LSubst(u, v_leaf), env)) }
+
+assume_tag := {env, tag, dat, u} =>
+	if (tag == v_conc(1)) { cons(LPruned, env) }
+	else if (tag == v_conc(2)) { cons(LSubst(u, v_leaf), env) }
+	else if (tag == v_conc(3)) { cons(LBool(u), env) }
+	else if (tag == v_conc(4)) { cons(LNat(u), env) }
+	else if (tag == v_conc(5)) { cons(LTree(u), env) }
+	else if (not(v_is_fork(dat))) { env }
+	else if (tag == v_conc(6)) { assume_eq(env, v_left(dat), v_right(dat), u) }
+	else if (tag == v_conc(7)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) }
+	else if (tag == v_conc(8)) { cons(LPi(u, v_left(dat), v_right(dat)), env) }
+	else { env }
+
+assume_ty := {env, tv, u} =>
+	if (env_pruned(env)) { env }
+	else if (not(v_is_fork(tv))) { env }
+	else { assume_tag(env, v_left(tv), resolve_head(16, env, v_right(tv)), u) }
+
+seed_assume := {env, tv, u} => assume_ty(env, resolve_head(16, env, tv), u)
+
+// ----------------------------------------------------------------------------
+// 7. Requests & Continuation Frames (first-order: no closures anywhere)
+// ----------------------------------------------------------------------------
+//   RRun(env, depth, next, mach, k)   run `mach`, deliver its value to `k`
+//   RChk(env, depth, next, T_v, v, k) check `v : T_v`, deliver `v` to `k`
+//   RRet(env, next, v, k)             deliver `v` to the frame list `k` (`nil` = success)
+//
+//   KRet(v)              drop the delivered value, deliver `v`
+//   KRun(depth, mach)    drop the delivered value, run `mach`
+//   KChk(depth, v)       the delivered value is a type: check `v` against it
+//   KPi(depth, fam, x)   the delivered value is `f(x)`: check it against `fam(x)`
+//   KRes(depth, st)      the delivered value is a result type: resume `st` with a fresh symbol of it
+//   KSplit(u, u1, u2, o) the delivered value types `u2`: record `u = fork(u1, u2)`, deliver `o`
+
+RRun := {env, depth, next, mach, k} => pair(0, pair(env, pair(depth, pair(next, pair(mach, k)))))
+RChk := {env, depth, next, tv, v, k} => pair(1, pair(env, pair(depth, pair(next, pair(tv, pair(v, k))))))
+RRet := {env, next, v, k} => pair(2, pair(env, pair(next, pair(v, k))))
+
+KRet := {v} => pair(0, v)
+KRun := {depth, mach} => pair(1, pair(depth, mach))
+KChk := {depth, v} => pair(2, pair(depth, v))
+KPi := {depth, fam, x} => pair(3, pair(depth, pair(fam, x)))
+KRes := {depth, st} => pair(4, pair(depth, st))
+KSplit := {u, u1, u2, out} => pair(5, pair(u, pair(u1, pair(u2, out))))
+
+// Every helper below takes `go`: the engine at one less fuel.
+
+// ---- Ret: deliver `v` to the frame list `k` ----
+
+ret_frame := {go, env, next, v, tag, dat, k} =>
+	if (tag == 0) { go(RRet(env, next, dat, k)) }
+	else if (tag == 1) { go(RRun(env, dat.fst, next, dat.snd, k)) }
+	else if (tag == 2) { go(RChk(env, dat.fst, next, v, dat.snd, k)) }
+	else if (tag == 3) { go(RRun(env, dat.fst, next, MRun(dat.snd.fst, dat.snd.snd, nil), cons(KChk(dat.fst, v), k))) }
+	else if (tag == 4) { go(RRun(seed_assume(env, v, next), dat.fst, succ(next), v_deliver(dat.snd, v_sym(next)), k)) }
+	else if (tag == 5) {
+		go(RRet(cons(LSubst(dat.fst, v_fork(v_sym(dat.snd.fst), v_sym(dat.snd.snd.fst))), seed_assume(env, v, dat.snd.snd.fst)), next, dat.snd.snd.snd, k))
+	}
+	else { false }
+
+ret_step := {go, env, next, v, k} =>
+	if (is_nil(k)) { true }
+	else { ret_frame(go, env, next, v, k.fst.fst, k.fst.snd, k.snd) }
+
+// ---- Check: `v : T_v` over the closed tags 0..8 ----
+
+chk_bool := {env, v} =>
+	v_is_leaf(v) || (v_is_stem(v) && v_is_leaf(v_child(v))) || (v_is_sym(v) && env_has_tag(env, 3, v.snd))
+
+chk_nat := {go, env, depth, next, tv, v, k} =>
+	if (v_is_leaf(v)) { go(RRet(env, next, v, k)) }
+	else if (v_is_sym(v) && env_has_tag(env, 4, v.snd)) { go(RRet(env, next, v, k)) }
+	else if (v_is_fork(v) && v_is_leaf(v_left(v))) { go(RChk(env, depth, next, tv, v_right(v), cons(KRet(v), k))) }
+	else { false }
+
+/// Split a `Sigma`-typed symbol `u` into `fork(next, next + 1)`, then continue with `k`.
+split_sigma := {go, env, depth, next, u, hit, out, k} =>
+	if (is_stem(hit)) {
+		go(RRun(seed_assume(env, stem_child(hit).fst, next), depth, succ(succ(next)), MRun(stem_child(hit).snd, v_sym(next), nil),
+			cons(KSplit(u, next, succ(next), out), k)))
+	}
+	else { false }
+
+chk_sigma := {go, env, depth, next, tv, A, fam, v, k} =>
+	if (v_is_fork(v)) {
+		go(RChk(env, depth, next, A, v_left(v),
+			cons(KRun(depth, MRun(fam, v_left(v), nil)), cons(KChk(depth, v_right(v)), cons(KRet(v), k)))))
+	}
+	else if (v_is_sym(v) && not(is_zero(depth))) {
+		split_sigma(go, env, nat_pred(depth), next, v.snd, env_lookup_tagged(env, 6, v.snd), tv,
+			cons(KChk(nat_pred(depth), v_fork(v_sym(next), v_sym(succ(next)))), k))
+	}
+	else { false }
+
+/// Canonical `fix(...)` closure (and not `tree_eq`, which the machine answers natively).
+is_fix_val := {v} => v_is_fork(v) && v_left(v) == v_conc(fix_sig) && v != v_conc(tree_eq)
+
+pi_env := {env, A, fam, v, u} =>
+	if (is_fix_val(v)) { cons(LRec(v, pair(A, fam), v_sym(u)), seed_assume(env, A, u)) }
+	else { seed_assume(env, A, u) }
+
+/// A `fix` closure is unwound one `S` step so its own `LRec` guard only meets recursive calls.
+pi_mach := {v, x} =>
+	if (is_fix_val(v)) { s_mach(v_child(v_left(v)), v_right(v), x, nil) }
+	else { MRun(v, x, nil) }
+
+/// The body is checked under its binder with an empty frame list; `k` resumes in the outer `env`.
+chk_pi := {go, env, depth, next, A, fam, v, k} =>
+	if (go(RRun(pi_env(env, A, fam, v, next), depth, succ(next), pi_mach(v, v_sym(next)), cons(KPi(depth, fam, v_sym(next)), nil)))) {
+		go(RRet(env, next, v, k))
+	}
+	else { false }
+
+chk_tag := {go, fl, env, depth, next, tv, tag, dat, v, k} =>
+	if (tag == v_conc(0)) { go(RRet(env, next, v, k)) }
+	else if (tag == v_conc(1)) { false }
+	else if (tag == v_conc(2)) { if (v_is_leaf(v)) { go(RRet(env, next, v, k)) } else { false } }
+	else if (tag == v_conc(3)) { if (chk_bool(env, v)) { go(RRet(env, next, v, k)) } else { false } }
+	else if (tag == v_conc(4)) { chk_nat(go, env, depth, next, tv, v, k) }
+	else if (tag == v_conc(5)) { if (raw_safe(fl, env, v)) { go(RRet(env, next, v, k)) } else { false } }
+	else if (not(v_is_fork(dat))) { false }
+	else if (tag == v_conc(6)) {
+		if (v_is_leaf(v) && check_eq_go(fl, env, v_left(dat), v_right(dat)) == 0) { go(RRet(env, next, v, k)) } else { false }
+	}
+	else if (tag == v_conc(7)) { chk_sigma(go, env, depth, next, tv, v_left(dat), v_right(dat), v, k) }
+	else if (tag == v_conc(8)) { chk_pi(go, env, depth, next, v_left(dat), v_right(dat), v, k) }
+	else { false }
+
+chk_ty := {go, fl, env, depth, next, tv, v, k} =>
+	if (not(v_is_fork(tv))) { false }
+	else { chk_tag(go, fl, env, depth, next, tv, v_left(tv), resolve_head(16, env, v_right(tv)), v, k) }
+
+chk_step := {go, fl, env, depth, next, tv, v, k} =>
+	if (env_pruned(env)) { true }
+	else { chk_ty(go, fl, env, depth, next, resolve_head(16, env, tv), resolve_head(16, env, v), k) }
+
+// ---- Run: one symbolic machine step of `f(x)` under the stack `st` ----
+
+run_teq := {go, env, depth, next, eq, st, k} =>
+	if (eq == 0) { go(RRun(env, depth, next, v_deliver(st, v_true), k)) }
+	else if (eq == 1) { go(RRun(env, depth, next, v_deliver(st, v_false), k)) }
+	else { false }
+
+/// Call of a function known only by type: check `x : A`, then resume with a fresh symbol of `fam(x)`.
+run_call := {go, env, depth, next, A, fam, x, st, k} =>
+	go(RChk(env, depth, next, A, x, cons(KRun(depth, MRun(fam, x, nil)), cons(KRes(depth, st), k))))
+
+/// Recursive call guard (`LRec`): the argument must be a strict subterm of the original one.
+run_rec := {go, fl, env, depth, next, info, x, st, k} =>
+	if (v_strict_subterm(fl, deep_resolve(16, env, x), deep_resolve(16, env, info.snd))) {
+		run_call(go, env, depth, next, info.fst.fst, info.fst.snd, x, st, k)
+	}
+	else { false }
+
+run_sym := {go, env, depth, next, hit, x, st, k} =>
+	if (is_stem(hit)) { run_call(go, env, depth, next, stem_child(hit).fst, stem_child(hit).snd, x, st, k) }
+	else { false }
+
+is_cut := {f} =>
+	v_is_fork(f) && v_is_stem(v_left(f)) && v_child(v_left(f)) == v_conc(seed_as_apply) && v_k_shaped(v_right(f))
+
+/// Verified `seed_as(T, fn)` cut: `fn : T` is checked context-free in `nil`, then used by type only.
+run_cut_conc := {go, env, depth, next, cT, cf, x, st, k} =>
+	if (go(RChk(nil, depth, 0, v_conc(cT), v_conc(cf), nil))) {
+		go(RRun(seed_assume(env, v_conc(cT), next), depth, succ(next), MRun(v_sym(next), x, st), k))
+	}
+	else { false }
+
+run_cut := {go, env, depth, next, p, x, st, k} =>
+	if (v_is_conc(p)) { run_cut_conc(go, env, depth, next, v_conc_val(p).fst, v_conc_val(p).snd, x, st, k) }
+	else if (v_is_fork(p)) { go(RRun(env, depth, next, MRun(v_right(p), x, st), k)) }
+	else { false }
+
+run_split_tree := {go, env, depth, next, l, s, b, u, st, k} =>
+	go(RRun(cons(LSubst(u, v_leaf), env), depth, next, v_deliver(st, l), k)) &&
+	go(RRun(cons(LTree(next), cons(LSubst(u, v_stem(v_sym(next))), env)), depth, succ(next), MRun(s, v_sym(next), st), k)) &&
+	go(RRun(cons(LTree(succ(next)), cons(LTree(next), cons(LSubst(u, v_fork(v_sym(next), v_sym(succ(next)))), env))), depth, succ(succ(next)),
+		MRun(b, v_sym(next), cons(FTo(v_sym(succ(next))), st)), k))
+
+/// Case split on a typed symbol `u`: every branch must succeed.
+run_split := {go, env, depth, next, l, s, b, u, st, k} =>
+	if (env_has_tag(env, 3, u)) {
+		go(RRun(cons(LSubst(u, v_true), env), depth, next, v_deliver(st, l), k)) &&
+		go(RRun(cons(LSubst(u, v_false), env), depth, next, MRun(s, v_leaf, st), k))
+	}
+	else if (env_has_tag(env, 4, u)) {
+		go(RRun(cons(LSubst(u, v_leaf), env), depth, next, v_deliver(st, l), k)) &&
+		go(RRun(cons(LNat(next), cons(LSubst(u, v_fork(v_leaf, v_sym(next))), env)), depth, succ(next), MRun(b, v_leaf, cons(FTo(v_sym(next)), st)), k))
+	}
+	else if (env_has_tag(env, 5, u)) { run_split_tree(go, env, depth, next, l, s, b, u, st, k) }
 	else {
-		let fr := st.fst
-		let rest := st.snd
-		if (fr.fst == 0) { MRun(v, fr.snd, rest) }
-		else if (fr.fst == 1) { MRun(fr.snd, v, rest) }
-		else {
-			let b := fr.snd.fst
-			let x := fr.snd.snd
-			if (v_k_shaped(v)) { v_deliver(v_right(v), rest) }
-			else if (v_k_shaped(b)) { MRun(v, v_right(b), rest) }
-			else { MRun(b, x, cons(FRes(v), rest)) }
-		}
+		split_sigma(go, env, depth, next, u, env_lookup_tagged(env, 6, u), v_leaf,
+			cons(KRun(depth, MRun(b, v_sym(next), cons(FTo(v_sym(succ(next))), st))), k))
 	}
+
+/// Triage rule `fork(fork(l, s), b)(x)`.
+run_tri := {go, env, depth, next, f, l, s, b, x, st, k} =>
+	if (f == v_conc(id_comb)) { go(RRun(env, depth, next, v_deliver(st, x), k)) }
+	else if (v_is_leaf(x)) { go(RRun(env, depth, next, v_deliver(st, l), k)) }
+	else if (v_is_stem(x)) { go(RRun(env, depth, next, MRun(s, v_child(x), st), k)) }
+	else if (v_is_fork(x)) { go(RRun(env, depth, next, MRun(b, v_left(x), cons(FTo(v_right(x)), st)), k)) }
+	else if (v_is_sym(x) && not(is_zero(depth))) { run_split(go, env, nat_pred(depth), next, l, s, b, x.snd, st, k) }
+	else { false }
+
+/// Fork rules `fork(a, b)(x)`: K / S / Triage.
+run_fork := {go, env, depth, next, f, a, b, x, st, k} =>
+	if (v_is_leaf(a)) { go(RRun(env, depth, next, v_deliver(st, b), k)) }
+	else if (v_is_stem(a)) { go(RRun(env, depth, next, s_mach(v_child(a), b, x, st), k)) }
+	else if (v_is_fork(a)) { run_tri(go, env, depth, next, f, v_left(a), v_right(a), b, x, st, k) }
+	else { false }
+
+run_app := {go, fl, env, depth, next, f, x, st, k} =>
+	if (f == v_conc(tree_eq)) { go(RRun(env, depth, next, v_deliver(st, v_call(v_conc(tree_eq), x)), k)) }
+	else if (v_is_call(f) && f.snd.fst == v_conc(tree_eq)) { run_teq(go, env, depth, next, check_eq_go(fl, env, f.snd.snd, x), st, k) }
+	else if (is_stem(env_lookup_tagged(env, 8, f))) { run_rec(go, fl, env, depth, next, stem_child(env_lookup_tagged(env, 8, f)), x, st, k) }
+	else if (is_cut(f)) { run_cut(go, env, depth, next, v_right(v_right(f)), x, st, k) }
+	else if (v_is_sym(f)) { run_sym(go, env, depth, next, env_lookup_tagged(env, 7, f.snd), x, st, k) }
+	else if (v_is_leaf(f)) { go(RRun(env, depth, next, v_deliver(st, v_stem(x)), k)) }
+	else if (v_is_stem(f)) { go(RRun(env, depth, next, v_deliver(st, v_fork(v_child(f), x)), k)) }
+	else if (v_is_fork(f)) { run_fork(go, env, depth, next, f, v_left(f), v_right(f), x, st, k) }
+	else { false }
+
+run_step := {go, fl, env, depth, next, mach, k} =>
+	if (env_pruned(env)) { true }
+	else if (mach.fst == 0) { go(RRet(env, next, mach.snd, k)) }
+	else { run_app(go, fl, env, depth, next, resolve_head(16, env, mach.snd.fst), resolve_head(16, env, mach.snd.snd.fst), mach.snd.snd.snd, k) }
 
 // ----------------------------------------------------------------------------
-// 6. Core Mutual Stepper: `seed_engine(req)`
+// 8. Engine: every request spends one unit of `fuel`
 // ----------------------------------------------------------------------------
-// Single-arg tuple dispatch avoids eager multi-arg recursion hoisting:
-//   tag 0 = Run(env, depth, fuel, next, mach, cont)
-//   tag 1 = Check(env, depth, fuel, next, T_v, v, cont)
-//   tag 2 = Assume(env, T_v, u)  -> new env
 
-rec seed_engine := {req} => {
-	let kind := req.fst
-	let args := req.snd
-	let run_m := {e, d, fl, nx, m, k} => seed_engine(pair(0, pair(e, pair(d, pair(fl, pair(nx, pair(m, k)))))))
-	let chk_m := {e, d, fl, nx, tv, vv, k} => seed_engine(pair(1, pair(e, pair(d, pair(fl, pair(nx, pair(tv, pair(vv, k))))))))
-	let asm_m := {e, tv, u} => seed_engine(pair(2, pair(e, pair(tv, u))))
+seed_step := {go, fl, tag, a} =>
+	if (tag == 0) { run_step(go, fl, a.fst, a.snd.fst, a.snd.snd.fst, a.snd.snd.snd.fst, a.snd.snd.snd.snd) }
+	else if (tag == 1) { chk_step(go, fl, a.fst, a.snd.fst, a.snd.snd.fst, a.snd.snd.snd.fst, a.snd.snd.snd.snd.fst, a.snd.snd.snd.snd.snd) }
+	else if (tag == 2) { ret_step(go, a.fst, a.snd.fst, a.snd.snd.fst, a.snd.snd.snd) }
+	else { false }
 
-	if (kind == 2) {
-		// ---- Assume(env, T_v, u) -> Env ----
-		let env := args.fst
-		let tv := resolve_head(16, env, args.snd.fst)
-		let u := args.snd.snd
-		if (env_pruned(env)) { env }
-		else if (not(v_is_fork(tv))) { env }
-		else {
-			let tag := v_left(tv)
-			let dat := v_right(tv)
-			if (tag == v_conc(0)) { env }
-			else if (tag == v_conc(1)) { cons(LPruned, env) }
-			else if (tag == v_conc(2)) { cons(LSubst(u, v_leaf), env) }
-			else if (tag == v_conc(3)) { cons(LBool(u), env) }
-			else if (tag == v_conc(4)) { cons(LNat(u), env) }
-			else if (tag == v_conc(5)) { cons(LTree(u), env) }
-			else if (tag == v_conc(6)) {
-				let a := v_left(dat)
-				let b := v_right(dat)
-				let eq := check_eq_go(32, env, a, b)
-				if (eq == 1) { cons(LPruned, env) }
-				else { cons(LEq(a, b), cons(LSubst(u, v_leaf), env)) }
-			}
-			else if (tag == v_conc(7)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) }
-			else if (tag == v_conc(8)) { cons(LPi(u, v_left(dat), v_right(dat)), env) }
-			else { env }
-		}
-	}
-	else if (kind == 1) {
-		// ---- Check(env, depth, fuel, next, T_v, v, cont) -> Bool ----
-		let env := args.fst
-		let r1 := args.snd
-		let depth := r1.fst
-		let r2 := r1.snd
-		let fuel := r2.fst
-		let r3 := r2.snd
-		let next := r3.fst
-		let r4 := r3.snd
-		let tv0 := r4.fst
-		let r5 := r4.snd
-		let v0 := r5.fst
-		let k := r5.snd
-		if (env_pruned(env)) { true }
-		else if (is_zero(fuel)) { false }
-		else {
-			let tv := resolve_head(16, env, tv0)
-			let v := resolve_head(16, env, v0)
-			if (not(v_is_fork(tv))) { false }
-			else {
-				let tag := v_left(tv)
-				let dat := v_right(tv)
-				if (tag == v_conc(0)) { k(env, fuel, next, v) }
-				else if (tag == v_conc(1)) { false }
-				else if (tag == v_conc(2)) {
-					if (v_is_leaf(v)) { k(env, fuel, next, v) } else { false }
-				}
-				else if (tag == v_conc(3)) {
-					if (v_is_leaf(v) || (v_is_stem(v) && v_is_leaf(v_child(v)))) { k(env, fuel, next, v) }
-					else if (v_is_sym(v) && env_has_tag(env, 3, v.snd)) { k(env, fuel, next, v) }
-					else { false }
-				}
-				else if (tag == v_conc(4)) {
-					if (v_is_leaf(v)) { k(env, fuel, next, v) }
-					else if (v_is_sym(v) && env_has_tag(env, 4, v.snd)) { k(env, fuel, next, v) }
-					else if (v_is_fork(v) && v_is_leaf(v_left(v))) {
-						chk_m(env, depth, nat_pred(fuel), next, tv, v_right(v), {e1, fl1, nx1, _r} => k(e1, fl1, nx1, v))
-					}
-					else { false }
-				}
-				else if (tag == v_conc(5)) {
-					if (raw_safe(fuel, env, v)) { k(env, fuel, next, v) } else { false }
-				}
-				else if (tag == v_conc(6)) {
-					if (not(v_is_leaf(v))) { false }
-					else if (check_eq_go(fuel, env, v_left(dat), v_right(dat)) == 0) { k(env, fuel, next, v) }
-					else { false }
-				}
-				else if (tag == v_conc(7)) {
-					let A := v_left(dat)
-					let fam := v_right(dat)
-					if (v_is_fork(v)) {
-						let v1 := v_left(v)
-						let v2 := v_right(v)
-						chk_m(env, depth, nat_pred(fuel), next, A, v1, {e1, fl1, nx1, _a} =>
-							run_m(e1, depth, fl1, nx1, MRun(fam, v1, nil), {e2, fl2, nx2, B} =>
-								chk_m(e2, depth, fl2, nx2, B, v2, {e3, fl3, nx3, _b} => k(e3, fl3, nx3, v))))
-					}
-					else if (v_is_sym(v) && not(is_zero(depth))) {
-						let hit := env_lookup_tagged(env, 6, v.snd)
-						if (is_stem(hit)) {
-							let sA := stem_child(hit).fst
-							let sfam := stem_child(hit).snd
-							let u1 := next
-							let u2 := succ(next)
-							let e1 := asm_m(env, sA, u1)
-							run_m(e1, nat_pred(depth), nat_pred(fuel), succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
-								let e3 := cons(LSubst(v.snd, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
-								chk_m(e3, nat_pred(depth), fl2, nx2, tv, v_fork(v_sym(u1), v_sym(u2)), k)
-							})
-						}
-						else { false }
-					}
-					else { false }
-				}
-				else if (tag == v_conc(8)) {
-					let A := v_left(dat)
-					let fam := v_right(dat)
-					let u := next
-					let e1 := asm_m(env, A, u)
-					let is_fix_f := v_is_fork(v) && v_left(v) == v_conc(fix_sig) && v != v_conc(tree_eq)
-					if (is_fix_f) {
-						let e_rec := cons(LRec(v, tv, v_sym(u)), e1)
-						// Unwind `fix` one `S`-step (`fork(stem(c), fb)(u)`), then guard recursive calls with `LRec`
-						let c := v_child(v_left(v))
-						let fb := v_right(v)
-						let m0 :=
-							if (v_k_shaped(c)) { v_deliver(v_right(c), cons(FS(fb, v_sym(u)), nil)) }
-							else { MRun(c, v_sym(u), cons(FS(fb, v_sym(u)), nil)) }
-						run_m(e_rec, depth, nat_pred(fuel), succ(next), m0, {e2, fl2, nx2, res} =>
-							run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
-								chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
-					}
-					else {
-						run_m(e1, depth, nat_pred(fuel), succ(next), MRun(v, v_sym(u), nil), {e2, fl2, nx2, res} =>
-							run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
-								chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
-					}
-				}
-				else { false }
-			}
-		}
-	}
-	else {
-		// ---- Run(env, depth, fuel, next, mach, cont) -> Bool ----
-		let env := args.fst
-		let r1 := args.snd
-		let depth := r1.fst
-		let r2 := r1.snd
-		let fuel := r2.fst
-		let r3 := r2.snd
-		let next := r3.fst
-		let r4 := r3.snd
-		let mach := r4.fst
-		let k := r4.snd
-		if (env_pruned(env)) { true }
-		else if (is_zero(fuel)) { false }
-		else if (mach.fst == 0) { k(env, fuel, next, mach.snd) }
-		else {
-			let f0 := mach.snd.fst
-			let x0 := mach.snd.snd.fst
-			let st := mach.snd.snd.snd
-			let f := resolve_head(16, env, f0)
-			let x := resolve_head(16, env, x0)
-			let fl1 := nat_pred(fuel)
-
-			// 1. Concrete `tree_eq(a)(b)` partial/full application
-			if (f == v_conc(tree_eq)) {
-				run_m(env, depth, fl1, next, v_deliver(v_call(v_conc(tree_eq), x), st), k)
-			}
-			else if (v_is_call(f) && f.snd.fst == v_conc(tree_eq)) {
-				let eq := check_eq_go(fuel, env, f.snd.snd, x)
-				if (eq == 0) { run_m(env, depth, fl1, next, v_deliver(v_true, st), k) }
-				else if (eq == 1) { run_m(env, depth, fl1, next, v_deliver(v_false, st), k) }
-				else { false }
-			}
-			// 2. Recursive call guard (`LRec`)
-			else if (is_stem(env_lookup_tagged(env, 8, f))) {
-				let rec_info := stem_child(env_lookup_tagged(env, 8, f))
-				let rec_T := rec_info.fst
-				let orig := rec_info.snd
-				let rx := deep_resolve(16, env, x)
-				let ro := deep_resolve(16, env, orig)
-				if (v_strict_subterm(rx, ro)) {
-					let A := v_left(v_right(rec_T))
-					let fam := v_right(v_right(rec_T))
-					chk_m(env, depth, fl1, next, A, x, {e1, fl2, nx2, _a} =>
-						run_m(e1, depth, fl2, nx2, MRun(fam, x, nil), {e2, fl3, nx3, B} => {
-							let r := nx3
-							let e3 := asm_m(e2, B, r)
-							run_m(e3, depth, fl3, succ(nx3), v_deliver(v_sym(r), st), k)
-						}))
-				}
-				else { false }
-			}
-			// 3. Verified `seed_as(T, fn)` cut (checked context-free in `nil`!)
-			else if (v_is_fork(f) && v_is_stem(v_left(f)) && v_child(v_left(f)) == v_conc(seed_as_apply) && v_k_shaped(v_right(f))) {
-				let p := v_right(v_right(f))
-				let cut_T := v_left(p)
-				let cut_fn := v_right(p)
-				if (v_is_conc(cut_T) && v_is_conc(cut_fn)) {
-					if (chk_m(nil, depth, fl1, 0, cut_T, cut_fn, {_e, _fl, _nx, _v} => true)) {
-						let h := next
-						let e1 := asm_m(env, cut_T, h)
-						run_m(e1, depth, fl1, succ(next), MRun(v_sym(h), x, st), k)
-					}
-					else { false }
-				}
-				else { run_m(env, depth, fl1, next, MRun(cut_fn, x, st), k) }
-			}
-			// 4. Symbolic function call (`LPi`)
-			else if (v_is_sym(f)) {
-				let hit := env_lookup_tagged(env, 7, f.snd)
-				if (is_stem(hit)) {
-					let A := stem_child(hit).fst
-					let fam := stem_child(hit).snd
-					chk_m(env, depth, fl1, next, A, x, {e1, fl2, nx2, _a} =>
-						run_m(e1, depth, fl2, nx2, MRun(fam, x, nil), {e2, fl3, nx3, B} => {
-							let r := nx3
-							let e3 := asm_m(e2, B, r)
-							run_m(e3, depth, fl3, succ(nx3), v_deliver(v_sym(r), st), k)
-						}))
-				}
-				else { false }
-			}
-			// 5. Leaf / Stem construction rules
-			else if (v_is_leaf(f)) {
-				run_m(env, depth, fl1, next, v_deliver(v_stem(x), st), k)
-			}
-			else if (v_is_stem(f)) {
-				run_m(env, depth, fl1, next, v_deliver(v_fork(v_child(f), x), st), k)
-			}
-			// 6. Fork rules: K / S / Triage
-			else if (v_is_fork(f)) {
-				let a := v_left(f)
-				let b := v_right(f)
-				if (v_is_leaf(a)) {
-					// K rule: fork(leaf, b) x -> b
-					run_m(env, depth, fl1, next, v_deliver(b, st), k)
-				}
-				else if (v_is_stem(a)) {
-					// S rule: fork(stem(c), b) x -> c(x)(b(x))
-					let c := v_child(a)
-					if (v_k_shaped(c)) {
-						run_m(env, depth, fl1, next, v_deliver(v_right(c), cons(FS(b, x), st)), k)
-					}
-					else {
-						run_m(env, depth, fl1, next, MRun(c, x, cons(FS(b, x), st)), k)
-					}
-				}
-				else if (v_is_fork(a)) {
-					// Identity fast-path: `triage(leaf, leaf, leaf)(x) == x` for every tree `x`
-					if (f == v_conc(id_comb)) { run_m(env, depth, fl1, next, v_deliver(x, st), k) }
-					else {
-					// Triage rule: fork(fork(l, s), b) x
-					let l := v_left(a)
-					let s := v_right(a)
-					if (v_is_leaf(x)) { run_m(env, depth, fl1, next, v_deliver(l, st), k) }
-					else if (v_is_stem(x)) { run_m(env, depth, fl1, next, MRun(s, v_child(x), st), k) }
-					else if (v_is_fork(x)) { run_m(env, depth, fl1, next, MRun(b, v_left(x), cons(FTo(v_right(x)), st)), k) }
-					else if (v_is_sym(x) && not(is_zero(depth))) {
-						let u := x.snd
-						let d1 := nat_pred(depth)
-						if (env_has_tag(env, 3, u)) {
-							// Bool split: true (leaf) | false (stem(leaf))
-							let e_t := cons(LSubst(u, v_true), env)
-							let e_f := cons(LSubst(u, v_false), env)
-							run_m(e_t, d1, fl1, next, v_deliver(l, st), k) &&
-							run_m(e_f, d1, fl1, next, MRun(s, v_leaf, st), k)
-						}
-						else if (env_has_tag(env, 4, u)) {
-							// Nat split: 0 (leaf) | succ(n) (fork(leaf, n))
-							let e_0 := cons(LSubst(u, v_leaf), env)
-							let n1 := next
-							let e_s := cons(LNat(n1), cons(LSubst(u, v_fork(v_leaf, v_sym(n1))), env))
-							run_m(e_0, d1, fl1, next, v_deliver(l, st), k) &&
-							run_m(e_s, d1, fl1, succ(next), MRun(b, v_leaf, cons(FTo(v_sym(n1)), st)), k)
-						}
-						else if (env_has_tag(env, 5, u)) {
-							// Tree split: leaf | stem(c) | fork(u1, u2)
-							let e_l := cons(LSubst(u, v_leaf), env)
-							let c1 := next
-							let e_s := cons(LTree(c1), cons(LSubst(u, v_stem(v_sym(c1))), env))
-							let u1 := next
-							let u2 := succ(next)
-							let e_f := cons(LTree(u2), cons(LTree(u1), cons(LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env)))
-							run_m(e_l, d1, fl1, next, v_deliver(l, st), k) &&
-							run_m(e_s, d1, fl1, succ(next), MRun(s, v_sym(c1), st), k) &&
-							run_m(e_f, d1, fl1, succ(u2), MRun(b, v_sym(u1), cons(FTo(v_sym(u2)), st)), k)
-						}
-						else if (is_stem(env_lookup_tagged(env, 6, u))) {
-							// Sigma split: fork(u1, u2) with u1 : sA, u2 : sfam(u1)
-							let sig := stem_child(env_lookup_tagged(env, 6, u))
-							let sA := sig.fst
-							let sfam := sig.snd
-							let u1 := next
-							let u2 := succ(next)
-							let e1 := asm_m(env, sA, u1)
-							run_m(e1, d1, fl1, succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
-								let e3 := cons(LSubst(u, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
-								run_m(e3, d1, fl2, nx2, MRun(b, v_sym(u1), cons(FTo(v_sym(u2)), st)), k)
-							})
-						}
-						else { false }
-					}
-					else { false }
-					}
-				}
-				else { false }
-			}
-			else { false }
-		}
-	}
-}
+rec seed_engine := {fuel, req} =>
+	if (is_zero(fuel)) { false }
+	else { seed_step(seed_engine(nat_pred(fuel)), nat_pred(fuel), req.fst, req.snd) }
 
 // ----------------------------------------------------------------------------
-// 7. Public Entrypoints (`T_0`)
+// 9. Public Entrypoints (`T_0`)
 // ----------------------------------------------------------------------------
 
 /// Core seed checker: returns `true` iff `v` is proved to inhabit closed seed type `T`.
 seed_check := {depth, fuel, T, v} =>
-	seed_engine(pair(1, pair(nil, pair(depth, pair(fuel, pair(0, pair(v_conc(T), pair(v_conc(v), {_e, _fl, _nx, _r} => true))))))))
+	seed_engine(fuel, RChk(nil, depth, 0, v_conc(T), v_conc(v), nil))
 
 /// Module checker (`T_0`): checks a list of `pair(name, pair(T, v))` entries.
 rec seed_check_module := {depth, fuel, entries} =>
 	if (is_nil(entries)) { true }
-	else {
-		let entry := entries.fst
-		let tv := entry.snd
-		if (seed_check(depth, fuel, tv.fst, tv.snd)) { seed_check_module(depth, fuel, entries.snd) }
-		else { false }
-	}
+	else if (not(is_fork(entries) && is_fork(entries.fst) && is_fork(entries.fst.snd))) { false }
+	else if (seed_check(depth, fuel, entries.fst.snd.fst, entries.fst.snd.snd)) { seed_check_module(depth, fuel, entries.snd) }
+	else { false }

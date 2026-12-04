@@ -13,12 +13,15 @@ import { dirname, resolve } from "node:path"
 import { parseProgram } from "../src/compile.js"
 import { getBackend } from "../src/eval/registry.js"
 import type { Tree } from "../src/core/tree.js"
+import { generateLift } from "./lift.js"
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname))
 const SEED_DISP = resolve(ROOT, "seed.disp")
 const LEAN_OUT = resolve(ROOT, "Lean/SeedTree.lean")
 const ROCQ_OUT = resolve(ROOT, "Rocq/SeedTree.v")
 const LOCK_OUT = resolve(ROOT, "seed.lock.json")
+const LEAN_LIFT_OUT = resolve(ROOT, "Lean/SeedLift.lean")
+const ROCQ_LIFT_OUT = resolve(ROOT, "Rocq/SeedLift.v")
 
 const args = process.argv.slice(2)
 const checkOnly = args.includes("--check")
@@ -310,12 +313,40 @@ const leanContent = generateLean()
 const rocqContent = generateRocq()
 const lockContent = generateLock()
 
+const nameByHash = new Map<string, string>()
+const sizeMemo = new Map<number, number>()
+function treeSize(t0: Tree): number {
+  const t = forceTree(t0)
+  const hit = sizeMemo.get(t.id)
+  if (hit !== undefined) return hit
+  const n = t.tag === "leaf" ? 1 : t.tag === "stem" ? 1 + treeSize(t.child) : Math.min(1e9, 1 + treeSize(t.left) + treeSize(t.right))
+  sizeMemo.set(t.id, n)
+  return n
+}
+// Small trees are data (tags, numbers, booleans): the models print those structurally.
+for (const item of schedule) if (!item.aliasOf && treeSize(item.tree) > 16) nameByHash.set(canonicalHash(item.tree), item.name)
+const lift = generateLift({
+  defs: exportedDefs,
+  source: src,
+  force: forceTree,
+  hash: canonicalHash,
+  nameOfHash: h => nameByHash.get(h),
+  sha: s => createHash("sha256").update(s).digest("hex"),
+  applyNumeral: (f, n) => {
+    let t = session.leaf()
+    for (let i = 0; i < n; i++) t = session.fork(session.leaf(), t)
+    return forceTree(session.apply(f, t, { remaining: 10_000_000 }))
+  },
+})
+
 if (checkOnly) {
   let ok = true
   for (const [path, expected] of [
     [LEAN_OUT, leanContent],
     [ROCQ_OUT, rocqContent],
     [LOCK_OUT, lockContent],
+    [LEAN_LIFT_OUT, lift.lean],
+    [ROCQ_LIFT_OUT, lift.rocq],
   ] as const) {
     if (!existsSync(path)) {
       console.error(`seed/export.ts --check: missing ${path}`)
@@ -336,6 +367,8 @@ if (checkOnly) {
   writeFileSync(LEAN_OUT, leanContent)
   writeFileSync(ROCQ_OUT, rocqContent)
   writeFileSync(LOCK_OUT, lockContent)
+  writeFileSync(LEAN_LIFT_OUT, lift.lean)
+  writeFileSync(ROCQ_LIFT_OUT, lift.rocq)
   console.log(
     `seed/export.ts: exported ${exportedDefs.length} defs + ${dagNodes.length} shared DAG nodes ` +
     `(${uniqueNodeCount} unique nodes, ${targetRoot} sha256=${rootHash.slice(0, 16)}…)`,
