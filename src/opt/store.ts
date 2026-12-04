@@ -76,6 +76,21 @@ export interface ProofReceipt {
   verifiedByKernelHash?: string
 }
 
+export interface RepresentationInfo {
+  /// Source (Tier-0) Disp type name, e.g. `"Nat"` or `"List(Nat)"`
+  fromType: string
+  /// Target (Tier-1/2) representation type name, e.g. `"BinNat"`, `"DiffList(Nat)"`, `"U64"`
+  toType: string
+  /// Named `Equiv` or guarded-codec witness justifying the swap
+  equivName: string
+  /// Optional Merkle SHA-256 of the `Equiv` tree handle (enables cross-view boundary fusion checks)
+  equivHash?: string
+  /// Whether intermediate `to`/`from` conversions were fused away
+  fused?: boolean
+  /// True when the representation is bounded (e.g. `U64`) and traps on overflow to fall back to Tier 0
+  guardedOverflow?: boolean
+}
+
 export interface StoredView<TCode = unknown> {
   schemaVersion: 1
   viewHash: string
@@ -88,6 +103,8 @@ export interface StoredView<TCode = unknown> {
   code: TCode
   proof: ProofReceipt
   metrics: ViewMetrics
+  /// Optional cubical/observational representation swap metadata (`Equiv(A, B)` or guarded `U64`)
+  representation?: RepresentationInfo
   /// Optional pre-emitted target binary (e.g. `.wasm` bytes, base64-encoded)
   wasmBytesB64?: string
   createdAt: string
@@ -114,6 +131,8 @@ export interface QueryOpts {
   strictKernel?: boolean
   /// When set, ignore views whose `proof.verifiedByKernelHash` does not match this kernel digest
   requireKernelHash?: string
+  /// When set, match only views produced via this representation equivalence name
+  equivName?: string
 }
 
 export interface StoreInstallReport {
@@ -289,6 +308,7 @@ export function recordSpacetimeView<H>(
     arity: number
     argTuples: readonly (readonly H[])[]
     proof: ProofReceipt
+    representation?: RepresentationInfo
     codeLabel?: string
   },
 ): { view: StoredView<string>; results: string[] } {
@@ -307,8 +327,43 @@ export function recordSpacetimeView<H>(
       verifiedByKernelHash: opts.proof.verifiedByKernelHash ?? store.kernelHash,
     },
     metrics,
+    ...(opts.representation ? { representation: opts.representation } : {}),
   }) as StoredView<string>
   return { view, results }
+}
+
+/// Record a Tier-1 pure-Disp realization (e.g. a cubical `Equiv` representation swap) in `RefinementStore`
+/// under `specHandle`'s Merkle SHA-256, co-located with any Spacetime or Wasm views for the same spec.
+export function recordDispView<H>(
+  store: RefinementStore,
+  session: Pick<Session<H>, "classify" | "dumpTernary">,
+  opts: {
+    specName: string
+    specHandle: H
+    implHandle: H
+    arity: number
+    proof: ProofReceipt
+    metrics: ViewMetrics
+    representation?: RepresentationInfo
+    codeLabel?: string
+  },
+): StoredView<string> {
+  const specHash = hashTreeHandle(session, opts.specHandle)
+  const code = opts.codeLabel ?? session.dumpTernary(opts.implHandle)
+  return store.put({
+    specName: opts.specName,
+    specHash,
+    tier: 1,
+    target: "disp",
+    arity: opts.arity,
+    code,
+    proof: {
+      ...opts.proof,
+      verifiedByKernelHash: opts.proof.verifiedByKernelHash ?? store.kernelHash,
+    },
+    metrics: opts.metrics,
+    ...(opts.representation ? { representation: opts.representation } : {}),
+  }) as StoredView<string>
 }
 
 // ---- RefinementStore
@@ -361,6 +416,7 @@ export class RefinementStore {
       code: input.code,
       proof: { ...input.proof },
       metrics: { ...input.metrics },
+      ...(input.representation ? { representation: { ...input.representation } } : {}),
       ...(input.wasmBytesB64 ? { wasmBytesB64: input.wasmBytesB64 } : {}),
       createdAt: input.createdAt ?? new Date().toISOString(),
     }
@@ -394,6 +450,7 @@ export class RefinementStore {
       if (opts.tier && v.tier !== opts.tier) continue
       if (opts.strictKernel && v.proof.kind !== "kernel-certified") continue
       if (opts.requireKernelHash && v.proof.verifiedByKernelHash !== opts.requireKernelHash) continue
+      if (opts.equivName && v.representation?.equivName !== opts.equivName) continue
       out.push(v)
     }
     return out

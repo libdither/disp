@@ -140,3 +140,25 @@ test Score.min_le_r(Some(2), Some(5)) = t
 test Score.min_le_l(Some(5), Some(2)) = t
 test Entry.score_for(T_add, Entry.add_view(T_add, e_add_0, v_add_fast), sv_add_disp) =
 	Score.min(sv_add_disp(v_add_fast), Entry.score_for(T_add, e_add_0, sv_add_disp))
+
+// ---- 7. Multi-arity & fused `Equiv` views (`of_equiv_io`, `of_equiv2`, `fuse_equiv`, `fuse_equiv_io`)
+let bit_and : Bit01 -> Bit01 -> Bit01 := {a, b} => if (is_zero(a)) { 0 } else { b }
+let v_and_bit : View(Bool -> Bool -> Bool) := View.of_equiv2(
+	Bool, Bit01, Bool, Bit01, "iso2-bit01", bool_bit_equiv, bool_bit_equiv,
+	{a, b} => a && b, bit_and, {a, b} => if (a) { if (b) { t } else { t } } else { t })
+test View.value(v_and_bit)(true, true) = true
+test View.value(v_and_bit)(true, false) = false
+test View.value(v_and_bit)(false, true) = false
+
+let v_not2_fused : View(Bool -> Bool) := View.fuse_equiv(
+	Bool, Bit01, "fuse-bit01", bool_bit_equiv,
+	not, bit_flip, {b} => if (b) { t } else { t },
+	not, bit_flip, {b} => if (b) { t } else { t })
+test View.value(v_not2_fused)(true) = true
+test View.value(v_not2_fused)(false) = false
+
+let v_flip_io : View(Bool -> Bool) := View.of_equiv_io(
+	Bool, Bit01, Bool, Bit01, "io-bit01", bool_bit_equiv, bool_bit_equiv,
+	not, bit_flip, {b} => if (b) { t } else { t })
+test View.value(v_flip_io)(true) = false
+test View.value(v_flip_io)(false) = true

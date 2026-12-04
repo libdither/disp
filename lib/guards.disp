@@ -82,4 +82,40 @@ raw {
 				],
 				conj)
 		}
+
+	/// Mixed-type unary representation-changing guard (`A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`):
+	/// rebinds safely to `{a} => fromC(new(toA(a)))`.
+	iso_guard_io := {A, B, eA, C, D, eC} =>
+		if (not(is_fork(eA) && is_fork(eA.snd) && is_fork(eC) && is_fork(eC.snd))) { {_old, _req} => Err("invalid equiv") }
+		else {
+			let (toA, _, _, _) := eA
+			let (_, fromC, _, _) := eC
+			let conj := {g} => {a} => fromC(g(toA(a)))
+			checked_guard(
+				{old, g, pf} => [
+					pair("equiv_in", pair(Equiv(A, B), eA)),
+					pair("equiv_out", pair(Equiv(C, D), eC)),
+					pair("cand", pair(B -> D, g)),
+					pair("rewrite", pair(Path(A -> C, old, conj(g)), pf))
+				],
+				conj)
+		}
+
+	/// Mixed-type binary representation-changing guard (`A -> A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`):
+	/// rebinds safely to `{a, b} => fromC(new(toA(a), toA(b)))`.
+	iso_guard_2_io := {A, B, eA, C, D, eC} =>
+		if (not(is_fork(eA) && is_fork(eA.snd) && is_fork(eC) && is_fork(eC.snd))) { {_old, _req} => Err("invalid equiv") }
+		else {
+			let (toA, _, _, _) := eA
+			let (_, fromC, _, _) := eC
+			let conj := {g} => {a, b} => fromC(g(toA(a), toA(b)))
+			checked_guard(
+				{old, g, pf} => [
+					pair("equiv_in", pair(Equiv(A, B), eA)),
+					pair("equiv_out", pair(Equiv(C, D), eC)),
+					pair("cand", pair(B -> B -> D, g)),
+					pair("rewrite", pair(Path(A -> A -> C, old, conj(g)), pf))
+				],
+				conj)
+		}
 }

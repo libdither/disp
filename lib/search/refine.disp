@@ -107,7 +107,71 @@ impl View {
 			spec := f
 			value := {a} => from(g(to(a)))
 			code := t
-			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
+			proof := {a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
+		}
+	}
+
+	/// Tier-1 mixed-type representation-changing view (`A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`)
+	of_equiv_io : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0,
+		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
+		f : A -> C, g : B -> D, comm : {a : A} -> Path(D, eC.fst(f(a)), g(eA.fst(a)))} -> View(A -> C) :=> {
+		let (toA, _, _, _) := eA
+		let (_, fromC, l_invC, _) := eC
+		View.new{
+			label := label
+			spec := f
+			value := {a} => fromC(g(toA(a)))
+			code := t
+			proof := {a} => pair(comm(a), pair(l_invC(f(a)), t).snd).snd
+		}
+	}
+
+	/// Tier-1 binary representation-changing view (`A -> A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`)
+	of_equiv2 : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0,
+		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
+		f : A -> A -> C, g : B -> B -> D, comm : {a : A, b : A} -> Path(D, eC.fst(f(a, b)), g(eA.fst(a), eA.fst(b)))} -> View(A -> A -> C) :=> {
+		let (toA, _, _, _) := eA
+		let (_, fromC, l_invC, _) := eC
+		View.new{
+			label := label
+			spec := f
+			value := {a, b} => fromC(g(toA(a), toA(b)))
+			code := t
+			proof := {a, b} => pair(comm(a, b), pair(l_invC(f(a, b)), t).snd).snd
+		}
+	}
+
+	/// Fused two-stage representation-changing pipeline (`f2(f1(a))` realized as `from(g2(g1(to(a))))`, cancelling intermediate conversion)
+	fuse_equiv : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
+		f1 : A -> A, g1 : B -> B, comm1 : {a : A} -> Path(B, e.fst(f1(a)), g1(e.fst(a))),
+		f2 : A -> A, g2 : B -> B, comm2 : {a : A} -> Path(B, e.fst(f2(a)), g2(e.fst(a)))} -> View(A -> A) :=> {
+		let (to, from, l_inv, _) := e
+		let comm12 : {a : A} -> Path(B, to(f2(f1(a))), g2(g1(to(a)))) := {a} =>
+			pair(comm1(a), pair(comm2(f1(a)), t).snd).snd
+		View.new{
+			label := label
+			spec := {a} => f2(f1(a))
+			value := {a} => from(g2(g1(to(a))))
+			code := t
+			proof := {a} => pair(as({x : A} -> Path(B, to(f2(f1(x))), g2(g1(to(x)))), comm12)(a), pair(l_inv(f2(f1(a))), t).snd).snd
+		}
+	}
+
+	/// Generalized fused pipeline (`f2(f1(a)) : A -> C` across `eA`, `eB`, `eC`, running `toA` once at entry and `fromC` once at exit)
+	fuse_equiv_io : {A : SetType_0, A2 : SetType_0, B : SetType_0, B2 : SetType_0, C : SetType_0, C2 : SetType_0,
+		label : Tree, eA : Equiv(A, A2), eB : Equiv(B, B2), eC : Equiv(C, C2),
+		f1 : A -> B, g1 : A2 -> B2, comm1 : {a : A} -> Path(B2, eB.fst(f1(a)), g1(eA.fst(a))),
+		f2 : B -> C, g2 : B2 -> C2, comm2 : {b : B} -> Path(C2, eC.fst(f2(b)), g2(eB.fst(b)))} -> View(A -> C) :=> {
+		let (toA, _, _, _) := eA
+		let (toC, fromC, l_invC, _) := eC
+		let comm12 : {a : A} -> Path(C2, toC(f2(f1(a))), g2(g1(toA(a)))) := {a} =>
+			pair(comm1(a), pair(comm2(f1(a)), t).snd).snd
+		View.new{
+			label := label
+			spec := {a} => f2(f1(a))
+			value := {a} => fromC(g2(g1(toA(a))))
+			code := t
+			proof := {a} => pair(as({x : A} -> Path(C2, toC(f2(f1(x))), g2(g1(toA(x)))), comm12)(a), pair(l_invC(f2(f1(a))), t).snd).snd
 		}
 	}
 
