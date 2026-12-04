@@ -73,6 +73,7 @@
       color-mix(in oklab, var(--g4) 22%, transparent) 100%);
   /* the seasons gradient: a leaf aging as you read */
   --grad-seasons: linear-gradient(90deg, #58b368 0%, #2f9e6e 34%, #b5a83a 62%, #e2b04a 80%, #d97b4f 100%);
+  --d-grad-seasons: linear-gradient(90deg, #86c98f 0%, #6ab992 34%, #c4bd74 62%, #e3c485 80%, #d8997e 100%);
 
   --l-accent: #2f9e6e;
   --d-accent: #76c097;
@@ -99,7 +100,9 @@
   --radius: 12px;
 
   --shadow-soft: 0 2px 14px -4px rgba(47, 74, 55, 0.12);
+  --d-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-lift: 0 10px 30px -10px rgba(47, 74, 55, 0.22);
+  --d-shadow-lift: 0 8px 24px -12px rgba(0, 0, 0, 0.55);
 
   /* the brightest surface: .btn:hover, inline glosses, QR paper */
   --l-bg-hi: #ffffff;
@@ -300,9 +303,9 @@
 
 [data-theme='dark'] {
   /* the few values that cannot blend: they flip with the midpoint */
-  --grad-seasons: linear-gradient(90deg, #86c98f 0%, #6ab992 34%, #c4bd74 62%, #e3c485 80%, #d8997e 100%);
-  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-lift: 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+  --grad-seasons: var(--d-grad-seasons);
+  --shadow-soft: var(--d-shadow-soft);
+  --shadow-lift: var(--d-shadow-lift);
   color-scheme: dark;
 }
 
@@ -310,9 +313,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --mix: 1;
-    --grad-seasons: linear-gradient(90deg, #6ecf7e 0%, #43c08a 34%, #c8bd4f 62%, #edc264 80%, #e8916a 100%);
-    --shadow-soft: 0 2px 14px -4px rgba(0, 0, 0, 0.5);
-    --shadow-lift: 0 10px 30px -10px rgba(0, 0, 0, 0.66);
+    --grad-seasons: var(--d-grad-seasons);
+    --shadow-soft: var(--d-shadow-soft);
+    --shadow-lift: var(--d-shadow-lift);
     color-scheme: dark;
   }
 }
