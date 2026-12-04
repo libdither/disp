@@ -34,7 +34,8 @@ import {
 import { codeFolding, foldGutter, foldKeymap, foldService, indentOnInput } from '@codemirror/language'
 import { highlightSelectionMatches } from '@codemirror/search'
 import type { ScopeItem } from '$lib/disp/protocol'
-import { synAnalyzerExtensions, synCompletionSource } from '$lib/editor/syn-analyzer'
+import { synAnalyzerExtensions, synAnalyzerField, synCompletionSource } from '$lib/editor/syn-analyzer'
+import { computeTypeInlays } from '$lib/editor/inlays'
 
 export interface BufferDef {
   name: string
@@ -585,6 +586,71 @@ function hintPlugin(link: PlaygroundLink) {
   )
 }
 
+export const setTypeInlaysEnabled = StateEffect.define<boolean>()
+const typeInlaysEnabledField = StateField.define<boolean>({
+  create: () => true,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setTypeInlaysEnabled)) return e.value
+    return v
+  }
+})
+
+class TypeInlayWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super()
+  }
+  eq(o: TypeInlayWidget) {
+    return o.text === this.text
+  }
+  toDOM() {
+    const s = document.createElement('span')
+    s.className = 'disp-type-inlay'
+    s.setAttribute('aria-hidden', 'true')
+    s.textContent = this.text
+    return s
+  }
+  ignoreEvent() {
+    return true
+  }
+}
+
+const typeInlayPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet = Decoration.none
+    constructor(view: EditorView) {
+      this.rebuild(view.state)
+    }
+    update(u: ViewUpdate) {
+      const prevOn = u.startState.field(typeInlaysEnabledField)
+      const nextOn = u.state.field(typeInlaysEnabledField)
+      const prevSyn = Boolean(u.startState.field(synAnalyzerField, false)?.active)
+      const nextSyn = Boolean(u.state.field(synAnalyzerField, false)?.active)
+      if (!u.docChanged && prevOn === nextOn && prevSyn === nextSyn) return
+      this.rebuild(u.state, u.changes)
+    }
+    rebuild(state: EditorState, changes?: ViewUpdate['changes']) {
+      if (!state.field(typeInlaysEnabledField) || state.field(synAnalyzerField, false)?.active) {
+        this.decorations = Decoration.none
+        return
+      }
+      const inlays = computeTypeInlays(state.doc.toString())
+      if (!inlays) {
+        // Keep previous hints mapped across edits so typing doesn't flicker
+        if (changes) this.decorations = this.decorations.map(changes)
+        return
+      }
+      const b = new RangeSetBuilder<Decoration>()
+      const len = state.doc.length
+      for (const h of inlays) {
+        const at = Math.max(0, Math.min(len, h.pos))
+        b.add(at, at, Decoration.widget({ widget: new TypeInlayWidget(h.text), side: 1 }))
+      }
+      this.decorations = b.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
+
 // ---- folding ----------------------------------------------------------------
 
 const indentOf = (s: string) => s.search(/\S/)
@@ -1066,6 +1132,21 @@ const theme = EditorView.theme({
     userSelect: 'none',
     pointerEvents: 'none'
   },
+  '.disp-type-inlay': {
+    display: 'inline-block',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.82em',
+    lineHeight: '1.28',
+    color: 'color-mix(in oklab, var(--hl-type) 72%, var(--fg-muted))',
+    background: 'color-mix(in oklab, var(--accent) 9%, transparent)',
+    border: '1px solid color-mix(in oklab, var(--hl-type) 24%, var(--border))',
+    borderRadius: '5px',
+    padding: '0 4px',
+    margin: '0 2px 0 4px',
+    verticalAlign: '0.5px',
+    userSelect: 'none',
+    pointerEvents: 'none'
+  },
   '.disp-sig-help': { fontFamily: 'var(--font-mono)', fontSize: '12px', padding: '3px 8px', color: 'var(--fg-muted)' },
   '.disp-sig-head': { color: 'var(--hl-fn)' },
   '.disp-name-hover': { maxWidth: '62ch' },
@@ -1308,6 +1389,8 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     signatureField(link),
     nameHover(link),
     hintPlugin(link),
+    typeInlaysEnabledField,
+    typeInlayPlugin,
     theme,
     Prec.high(
       keymap.of([

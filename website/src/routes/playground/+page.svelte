@@ -14,6 +14,7 @@
   import Sidebar, { type OutlineRow } from '$lib/playground/Sidebar.svelte'
   import Guide from '$lib/playground/Guide.svelte'
   import Palette, { type PaletteItem } from '$lib/playground/Palette.svelte'
+  import ScreenshotModal from '$lib/playground/ScreenshotModal.svelte'
   import { lessons, lessonById, type LessonWatch } from '$lib/playground/curriculum'
   import type { Subject } from '$lib/playground/subject'
   import {
@@ -26,6 +27,7 @@
     setSubjectLines,
     setEditorDiags,
     setActiveDiag,
+    setTypeInlaysEnabled,
     type BufferIndex,
     type EditorDiag,
     type PlaygroundLink
@@ -48,6 +50,7 @@
   const LS_LESSON = 'disp-playground-lesson'
   const LS_DONE = 'disp-playground-completed'
   const LS_VERIFY = 'disp-playground-verify'
+  const LS_INLAYS = 'disp-playground-inlays'
   const LS_GUIDE_MIGRATED = 'disp-playground-guide-v1'
   const LS_FULLSCREEN = 'disp-playground-fullscreen'
 
@@ -60,6 +63,9 @@
   let completedLessons = $state<Set<string>>(new Set())
   let breakMode = $state(false)
   let checkTypes = $state(false)
+  let showInlays = $state(true)
+  let shotOpen = $state(false)
+  let shotCode = $state('')
   let activeSyntaxId = $state('disp')
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
@@ -225,7 +231,8 @@
     const old = editorApi?.swapState(saved?.state ?? null, next.doc)
     editorMountSeq++
     if (old && scroll) tabStates.set(prev.id, { state: old, scroll })
-    if (saved) view?.dispatch({ effects: saved.scroll })
+    if (saved) view?.dispatch({ effects: [saved.scroll, setTypeInlaysEnabled.of(showInlays)] })
+    else view?.dispatch({ effects: setTypeInlaysEnabled.of(showInlays) })
     currentDoc = next.doc
     index = bufferIndex()
     outcome = null
@@ -721,6 +728,20 @@
     if (!busy && canAutoRun(doc)) void execute(doc, v ? 'typechecking' : 'running')
   }
 
+  function setShowInlays(v: boolean, save = true) {
+    showInlays = v
+    if (save)
+      try {
+        localStorage.setItem(LS_INLAYS, v ? '1' : '0')
+      } catch {}
+    editorApi?.view()?.dispatch({ effects: setTypeInlaysEnabled.of(v) })
+  }
+
+  function openScreenshot() {
+    shotCode = editorApi?.getDoc() ?? currentDoc
+    shotOpen = true
+  }
+
   function findLineMatching(text: string, needle: string): number | null {
     const lines = text.split('\n')
     for (let i = 0; i < lines.length; i++) {
@@ -1056,6 +1077,7 @@
       { id: 'run', title: 'Run file', hint: `${mod}Enter`, run: runFile },
       { id: 'cursor', title: 'Run to cursor', hint: 'Shift+Enter', run: runToCursor },
       { id: 'live', title: live ? 'Turn off live checking' : 'Turn on live checking', run: () => setLive(!live) },
+      { id: 'inlays', title: showInlays ? 'Hide inline type hints' : 'Show inline type hints', detail: 'inferred parameter and match-binder types', run: () => setShowInlays(!showInlays) },
       { id: 'types', title: checkTypes ? 'Turn off module typechecking' : 'Turn on module typechecking', detail: 'verify `:` annotations via the kernel', run: () => setCheckTypes(!checkTypes) },
       ...SYNTAX_PRESETS.map((p) => ({
         id: `syn-${p.id}`,
@@ -1063,6 +1085,7 @@
         detail: p.frontendPath ? `live Syn analyzer + ${p.frontendPath}` : 'native Disp syntax',
         run: () => void selectSyntax(p.id)
       })),
+      { id: 'shot', title: 'Export screenshot…', detail: 'render this file as a styled PNG card', run: openScreenshot },
       { id: 'share', title: 'Copy a share link', detail: 'the code travels in the URL', run: () => void share() },
       { id: 'side', title: sideOpen ? 'Hide the sidebar' : 'Show the sidebar', hint: `${mod}B`, run: () => toggleSide() },
       { id: 'insp', title: inspOpen ? 'Hide the tree view' : 'Show the tree view', hint: `${mod}J`, run: () => toggleInsp() },
@@ -1210,6 +1233,8 @@
         if (savedLesson && lessonById(savedLesson)) activeLessonId = savedLesson
         const savedVerify = localStorage.getItem(LS_VERIFY)
         if (savedVerify != null) checkTypes = savedVerify === '1'
+        const savedInlays = localStorage.getItem(LS_INLAYS)
+        if (savedInlays != null) setShowInlays(savedInlays !== '0', false)
         const savedFs = localStorage.getItem(LS_FULLSCREEN)
         if (savedFs === '1') playgroundChrome.set(true)
         const l = JSON.parse(localStorage.getItem(LS_LAYOUT) ?? '{}')
@@ -1504,6 +1529,11 @@
           <i class="livedot" class:on={checkTypes}></i>Types
         </button>
       {/if}
+      {#if activeSyntaxId === 'disp'}
+        <button class="stlink stact" class:quiet={!showInlays} onclick={() => setShowInlays(!showInlays)} title="Show inferred inline type hints in the editor" aria-pressed={showInlays}>
+          <i class="livedot" class:on={showInlays}></i>Hints
+        </button>
+      {/if}
       <button class="stlink stact" class:quiet={live} onclick={() => setLive(!live)} title="Re-check as you type" aria-pressed={live}>
         <i class="livedot" class:on={live}></i>Live
       </button>
@@ -1512,6 +1542,7 @@
       {/if}
       <span class="dim pos">Ln {cursorLine}, Col {cursorCol}</span>
       <button class="btn-run" onclick={runFile} disabled={busy} title="Run ({mod}Enter)">▶ Run</button>
+      <button class="ibtn word" onclick={openScreenshot} title="Render this file as a styled PNG screenshot">Shot</button>
       <button class="ibtn word" onclick={() => void share()} title="Copy a link with this code in it">Share</button>
       <button class="ibtn word kbdish" onclick={() => openPalette('')} title="Everything else">{mod}K</button>
       <button class="ibtn word" onclick={() => (aboutOpen = !aboutOpen)} title="About this playground" aria-label="about this playground">?</button>
@@ -1728,6 +1759,16 @@
   {/if}
 
   <Palette open={paletteOpen} bind:query={paletteQuery} prompt={palettePrompt} search={paletteSearch} onClose={closePalette} />
+
+  <ScreenshotModal
+    open={shotOpen}
+    code={shotCode}
+    title={activeTab().title}
+    defaultShowInlays={showInlays}
+    onClose={() => (shotOpen = false)}
+    onCopyLink={share}
+    onToast={toast}
+  />
 
   {#if aboutOpen}
     <div class="about" role="dialog" aria-label="about this playground">
