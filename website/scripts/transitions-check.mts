@@ -67,14 +67,16 @@ const slowStyles = (page: Page) =>
     await new Promise((r) => setTimeout(r, 200))
     await route.continue()
   })
-/// the seed under a tab, once it has finished appearing. Asked from here, time and again, because a
-/// page with scripts off never answers a wait of its own
-const seedPlanted = async (page: Page, tab: string) => {
-  for (const until = Date.now() + 5000; Date.now() < until; await new Promise((r) => setTimeout(r, 50)))
-    if ((await page.evaluate((tab) => getComputedStyle(document.querySelector(`.navlink[data-tab="${tab}"] .seed`)!).opacity, tab)) === '1') return true
-  return false
-}
-const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.navlink.active')?.textContent?.trim() ?? null)
+/// is a seed planted at this tab (the logo is home's)? Read as where its opacity is headed, so the
+/// answer is the same whether or not it has finished fading
+const seedPlanted = (page: Page, tab: string) =>
+  page.evaluate((tab) => {
+    const seed = document.querySelector(`[data-tab="${tab}"] .seed`)!
+    const fade = seed.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'opacity')
+    return ((fade?.effect as KeyframeEffect | undefined)?.getKeyframes().at(-1)?.opacity ?? getComputedStyle(seed).opacity) === '1'
+  }, tab)
+/// the tab of the open page, by its route (the logo is home's); null on a page off the bar
+const activeTab = (page: Page) => page.evaluate(() => document.querySelector<HTMLElement>('.active[data-tab]')?.dataset.tab ?? null)
 
 /// runs in the page before its own scripts: records each view transition and each vine as it starts
 const watch = () => {
@@ -86,15 +88,20 @@ const watch = () => {
       if (!(node instanceof SVGSVGElement) || !node.classList.contains('vine')) continue
       const stem = node.querySelector<SVGPathElement>('.stem')!
       const box = node.getBoundingClientRect()
-      const tabs = ['.rooted', '.seeded'].map((sel) => document.querySelector('.navlink' + sel))
+      // where each tab's plant stands: the foot of its sprout, or for the logo the low end of its drawn stem
+      const feet = [...document.querySelectorAll<HTMLElement>('[data-tab]')].map((tab) => {
+        const sprout = tab.querySelector('.sprout')?.getBoundingClientRect()
+        const trunk = tab.querySelector<SVGPathElement>('.logo path')
+        const low = trunk && trunk.getPointAtLength(0).matrixTransform(trunk.getScreenCTM()!)
+        return { tab: tab.dataset.tab!, x: sprout ? (sprout.left + sprout.right) / 2 : low!.x, y: sprout ? sprout.bottom : low!.y }
+      })
       w.__vines.push({
-        tabs: tabs.map((tab) => tab?.textContent?.trim() ?? null),
         leaves: node.querySelectorAll('.leaf').length,
-        // how far each end of the stem is from the foot of its tab's sprout, in px
-        off: tabs.map((tab, i) => {
+        // the tab each end of the stem is nearest, and how far from its foot, in px
+        ends: [0, 1].map((i) => {
           const end = stem.getPointAtLength(i * stem.getTotalLength())
-          const foot = tab?.querySelector('.sprout')?.getBoundingClientRect()
-          return foot ? Math.hypot(box.left + end.x - (foot.left + foot.right) / 2, box.top + end.y - foot.bottom) : null
+          const near = feet.map((f) => ({ tab: f.tab, off: Math.hypot(box.left + end.x - f.x, box.top + end.y - f.y) }))
+          return near.sort((a, b) => a.off - b.off)[0]
         }),
       })
     }
@@ -134,12 +141,15 @@ const watch = () => {
   await page.goto(site, { waitUntil: 'load' })
   await page.evaluate(() => ((window as any).__same = true))
 
-  // `from` is the tab left behind: with one at each end, a vine carries the sprout across
+  // `from` and `tab` are the tabs of the page left and the page reached (the logo is home's, a page
+  // off the bar has none): with one at each end, a vine carries the sprout across
+  const NAMES: Record<string, string> = { '/': 'the logo', '/learn': 'Learn', '/compare': 'Compare', '/playground': 'Playground' }
   const HOPS: { to: string; click: string; from: string | null; tab: string | null; regions: string[] }[] = [
-    { to: 'learn/', click: '.navlink:text-is("Learn")', from: null, tab: 'Learn', regions: ['root', 'learn-toc'] },
-    { to: 'compare/', click: '.navlink:text-is("Compare")', from: 'Learn', tab: 'Compare', regions: ['root', 'learn-toc', 'compare-radar'] },
-    { to: 'playground/', click: '.navlink:text-is("Playground")', from: 'Compare', tab: 'Playground', regions: ['root', 'compare-radar', 'play-side'] },
-    { to: '', click: '.brand', from: 'Playground', tab: null, regions: ['root', 'play-side'] },
+    { to: 'learn/', click: '.navlink:text-is("Learn")', from: '/', tab: '/learn', regions: ['root', 'learn-toc'] },
+    { to: 'compare/', click: '.navlink:text-is("Compare")', from: '/learn', tab: '/compare', regions: ['root', 'learn-toc', 'compare-radar'] },
+    { to: 'playground/', click: '.navlink:text-is("Playground")', from: '/compare', tab: '/playground', regions: ['root', 'compare-radar', 'play-side'] },
+    { to: '', click: '.brand', from: '/playground', tab: '/', regions: ['root', 'play-side'] },
+    { to: 'pages/', click: '.footcol a:text-is("Pages")', from: '/', tab: null, regions: ['root'] },
   ]
   for (const hop of HOPS) {
     const film = shots && hop.to === 'compare/'
@@ -171,16 +181,16 @@ const watch = () => {
       continue
     }
     const [v] = grown
-    const joins = grown.length === 1 && v.tabs[0] === hop.from && v.tabs[1] === hop.tab && v.off.every((d: number | null) => d !== null && d < 1)
-    rule(`  and a vine grows from the sprout under ${hop.from} to the seed under ${hop.tab}`, joins && v.leaves >= 2, JSON.stringify(grown))
-    // it draws itself in once it has arrived, and the seed it reached has sprouted
+    const joins = grown.length === 1 && v.ends[0].tab === hop.from && v.ends[1].tab === hop.tab && v.ends.every((end: { off: number }) => end.off < 1)
+    rule(`  and a vine grows from ${NAMES[hop.from]} to the seed at ${NAMES[hop.tab]}`, joins && v.leaves >= 2, JSON.stringify(grown))
+    // it draws itself in once it has arrived, and what it reached stands at its full size
     const settled = await page
       .waitForFunction(() => {
-        const sprout = document.querySelector('.navlink.active .sprout')
-        return !document.querySelector('.vine, .navlink.seeded, .navlink.rooted') && !!sprout && new DOMMatrix(getComputedStyle(sprout).transform).a > 0.99
+        const plant = document.querySelector('.navlink.active .sprout, .brand.active .glyph')
+        return !document.querySelector('.vine, .seeded, .rooted, .fed') && !!plant && Math.abs(new DOMMatrix(getComputedStyle(plant).transform).a - 1) < 0.01
       })
       .then(() => true, () => false)
-    rule(`  and the vine clears, leaving the sprout under ${hop.tab}`, settled)
+    rule(`  and the vine clears, leaving ${NAMES[hop.tab]} grown`, settled)
   }
 
   // a named element is a stacking context: were the page body named outside a hop, the header would cover this
@@ -197,12 +207,13 @@ const watch = () => {
   })
   rule('a pop-up inside the page paints above the sticky header', onTop)
 
-  // on Learn: the pointer over another tab plants a seed there; the open tab has its sprout and takes none
-  await page.hover('.navlink[data-tab="/compare"]')
-  const planted = await seedPlanted(page, '/compare')
-  await page.hover('.navlink[data-tab="/learn"]')
-  const onOpenTab = await page.evaluate(() => getComputedStyle(document.querySelector('.navlink[data-tab="/learn"] .seed')!).opacity)
-  rule('the pointer over a tab plants a seed under it, and none under the open tab', planted && onOpenTab === '0')
+  // on Learn: the pointer over another tab plants a seed there, the logo included; the open tab has its sprout and takes none
+  const planted: Record<string, boolean> = {}
+  for (const tab of ['/compare', '/', '/learn']) {
+    await page.hover(`[data-tab="${tab}"]`)
+    planted[tab] = await seedPlanted(page, tab)
+  }
+  rule('the pointer over a tab or the logo plants a seed there, and none under the open tab', planted['/compare'] && planted['/'] && !planted['/learn'], JSON.stringify(planted))
 
   // a full page load between two of our pages: the opt-in has to be seen before SvelteKit starts
   await slowStyles(page)
@@ -213,6 +224,28 @@ const watch = () => {
   }
   rule('full page loads animate with scripts on and a late stylesheet', loads.every((l) => l === 'ran'), loads.join(' | '))
   rule('no page errors', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+}
+
+// ---- scripts on, a phone: the tabs slide sideways in their strip ----
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await ctx.addInitScript(watch)
+  const page = await ctx.newPage()
+  await page.goto(site + 'learn/', { waitUntil: 'load' })
+  const slides = await page.evaluate(() => {
+    const strip = document.querySelector('.linkstrip')!
+    return strip.scrollWidth > strip.clientWidth
+  })
+  await page.click('.navlink:text-is("Compare")')
+  await page.waitForURL(site + 'compare/')
+  const moved = await page.evaluate(async () => {
+    const w = window as any
+    // a vine would be drawn as the transition starts: by its end there is one or there never will be
+    await w.__runs[0]?.t.finished.catch(() => {})
+    return { runs: w.__runs.length as number, vines: w.__vines.length as number }
+  })
+  rule('a phone: the tabs slide in their strip, and the page swaps with a transition and no vine', slides && moved.runs === 1 && moved.vines === 0, JSON.stringify({ slides, ...moved }))
   await ctx.close()
 }
 
@@ -258,7 +291,7 @@ const watch = () => {
     footer: !!document.querySelector('footer'),
   }))
   rule('scripts off: the playground says it needs JavaScript', play.note.includes('needs JavaScript') && play.app && !play.footer, JSON.stringify(play))
-  rule('scripts off: the tab of the open page is marked', (await activeTab(page)) === 'Playground')
+  rule('scripts off: the tab of the open page is marked', (await activeTab(page)) === '/playground')
   await page.hover('.navlink[data-tab="/learn"]')
   rule('scripts off: the pointer over a tab still plants a seed', await seedPlanted(page, '/learn'))
   await shot('noscript-playground.png')
