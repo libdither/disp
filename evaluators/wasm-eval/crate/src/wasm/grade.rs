@@ -262,6 +262,10 @@ impl<V: Val> Machine<'_, V> {
                     self.arena()?;
                     self.stack.push(V::tree(LEAF_ID));
                 }
+                WInstr::TConst(h) => {
+                    self.arena()?;
+                    self.stack.push(V::tree(*h));
+                }
                 WInstr::TTag => {
                     let h = self.pop_tree()?;
                     let tag = match self.whnf_node(h)? {

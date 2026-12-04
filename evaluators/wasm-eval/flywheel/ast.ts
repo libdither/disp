@@ -41,6 +41,8 @@ export const W = {
   module: (fns: WFunc[], entry = fns.length - 1): WModule => ({ fns, entry }),
   tmodule: (fns: WFunc[], entry = fns.length - 1): WModule => ({ fns, entry, isTree: true }),
   tleaf: { op: "TLeaf" } as WInstr,
+  tconst: (ternary: string): WInstr => ({ op: "TConst", ternary }),
+  tstr: (text: string): WInstr => ({ op: "TConst", ternary: tStr(text) }),
   ttag: { op: "TTag" } as WInstr,
   tchild0: { op: "TChild0" } as WInstr,
   tchild1: { op: "TChild1" } as WInstr,
@@ -68,7 +70,7 @@ export function nodeCount(body: WInstr[]): number {
   let n = 0
   for (const i of body) {
     n++
-    if ("i" in i || "v" in i || "off" in i || "depth" in i || "idx" in i) n++
+    if ("i" in i || "v" in i || "off" in i || "depth" in i || "idx" in i || "ternary" in i) n++
     if (i.op === "Block" || i.op === "Loop") n += 1 + nodeCount(i.body)
     else if (i.op === "If") n += 2 + nodeCount(i.then) + nodeCount(i.else)
   }
@@ -79,6 +81,7 @@ const fmtWord = (v: bigint): string => (v === U64_MAX ? "max" : v.toString())
 export function formatInstr(i: WInstr): string {
   switch (i.op) {
     case "Const": return `const ${fmtWord(i.v)}`
+    case "TConst": return `tconst(${i.ternary.length > 16 ? i.ternary.slice(0, 14) + ".." : i.ternary})`
     case "LGet": case "LSet": case "LTee": return `${i.op.toLowerCase()} ${i.i}`
     case "Load": case "Store": return `${i.op.toLowerCase()} ${i.off}`
     case "Br": return `br ${i.depth}`
@@ -99,6 +102,7 @@ export function dispSource(fn: WFunc): string {
   const ins = (i: WInstr): string => {
     switch (i.op) {
       case "Const": return `WInstr.Const(${word(i.v)})`
+      case "TConst": return `WInstr.TConst(${ternaryToDispExpr(i.ternary)})`
       case "LGet": return `WInstr.LGet(${i.i})`
       case "LSet": return `WInstr.LSet(${i.i})`
       case "LTee": return `WInstr.LTee(${i.i})`
@@ -128,6 +132,17 @@ const tPair = (a: string, b: string) => "2" + a + b
 const tList = (xs: string[]) => xs.reduceRight((acc, x) => tPair(x, acc), "0")
 const tNat = (n: number) => "20".repeat(n) + "0"
 const tStr = (s: string) => tList([...s].map(c => tNat(c.codePointAt(0)!)))
+function ternaryToDispExpr(tern: string): string {
+  let pos = 0
+  const go = (): string => {
+    const ch = tern[pos++]
+    if (ch === "0") return "t"
+    if (ch === "1") return `t(${go()})`
+    if (ch === "2") return `pair(${go()}, ${go()})`
+    return "t"
+  }
+  return go()
+}
 function tWord(v: bigint, width: number): string {
   if (width === 1) return v & 1n ? "0" : "10"
   const h = width / 2
@@ -138,6 +153,7 @@ function tInstr(i: WInstr): string {
   const tag = (p: string) => tPair(tStr(i.op), p)
   switch (i.op) {
     case "Const": return tag(ternaryU64(i.v))
+    case "TConst": return tag(i.ternary)
     case "LGet": case "LSet": case "LTee": return tag(tNat(i.i))
     case "Load": case "Store": return tag(tNat(i.off))
     case "Br": case "BrIf": return tag(tNat(i.depth))
@@ -170,7 +186,7 @@ export class TreeBuilder {
     this.#zeros.push(z)
     for (let k = 1; k <= 6; k++) this.#zeros.push((z = s.fork(z, z)))
     this.#roots.push(this.#leaf, ...this.#zeros)
-    for (const op of ["WFunc", "WTFunc", "WModule", "WTModule", ...TREE_OPS, "Const", "LGet", "LSet", "LTee", "Drop", "Ret", "Trap", "Call", "Load", "Store", "Block", "Loop", "If", "Br", "BrIf", ...BIN_OPS]) this.str(op)
+    for (const op of ["WFunc", "WTFunc", "WModule", "WTModule", ...TREE_OPS, "Const", "TConst", "LGet", "LSet", "LTee", "Drop", "Ret", "Trap", "Call", "Load", "Store", "Block", "Loop", "If", "Br", "BrIf", ...BIN_OPS]) this.str(op)
     for (const v of [0n, 1n, 2n, 3n, U64_MAX]) this.u64(v)
     this.nat(16)
   }
@@ -226,10 +242,32 @@ export class TreeBuilder {
 
   u64List(vs: bigint[]): number { return this.list(vs.map(v => this.u64(v))) }
 
+  fromTernary(tern: string): number {
+    const stack: number[] = []
+    for (let i = tern.length - 1; i >= 0; i--) {
+      const ch = tern[i]
+      if (ch === "0") stack.push(this.#leaf)
+      else if (ch === "1") {
+        if (stack.length < 1) throw new Error(`TreeBuilder.fromTernary: stack underflow at ${i}`)
+        stack.push(this.s.stem(stack.pop()!))
+      } else if (ch === "2") {
+        if (stack.length < 2) throw new Error(`TreeBuilder.fromTernary: stack underflow at ${i}`)
+        const l = stack.pop()!
+        const r = stack.pop()!
+        stack.push(this.s.fork(l, r))
+      } else {
+        throw new Error(`TreeBuilder.fromTernary: unexpected '${ch}' at ${i}`)
+      }
+    }
+    if (stack.length !== 1) throw new Error(`TreeBuilder.fromTernary: malformed ternary (stack=${stack.length})`)
+    return stack[0]
+  }
+
   instr(i: WInstr): number {
     const tag = this.str(i.op)
     switch (i.op) {
       case "Const": return this.pair(tag, this.u64(i.v))
+      case "TConst": return this.pair(tag, this.fromTernary(i.ternary))
       case "LGet": case "LSet": case "LTee": return this.pair(tag, this.nat(i.i))
       case "Load": case "Store": return this.pair(tag, this.nat(i.off))
       case "Br": case "BrIf": return this.pair(tag, this.nat(i.depth))
@@ -373,6 +411,7 @@ export function readWFunc(s: WasmEvalSession, h: number): WFunc | null {
       if (!tag) return null
       switch (tag) {
         case "Const": out.push({ op: "Const", v: readU64(s, p[1]) }); break
+        case "TConst": out.push({ op: "TConst", ternary: s.dumpTernary!(p[1]) }); break
         case "LGet": case "LSet": case "LTee": {
           const i = b.readNat(p[1])
           if (i === null) return null
@@ -682,6 +721,17 @@ export function evalWTFunc(fn: WFunc, args: JsTree[], memInit: JsTree[], fuel: n
           break
         }
         case "TLeaf": stack.push(LEAF); break
+        case "TConst": {
+          let pos = 0
+          const parse = (): JsTree => {
+            const ch = i.ternary[pos++]
+            if (ch === "0") return LEAF
+            if (ch === "1") return J.stem(parse())
+            return J.fork(parse(), parse())
+          }
+          stack.push(parse())
+          break
+        }
         case "TTag": stack.push(BigInt(asTree(pop()).tag)); break
         case "TChild0": { const v = asTree(pop()); stack.push(v.a ?? LEAF); break }
         case "TChild1": { const v = asTree(pop()); stack.push(v.tag === 2 ? v.b! : LEAF); break }

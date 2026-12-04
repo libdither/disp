@@ -11,7 +11,7 @@
 //! Registration trusts the caller (the flywheel registers only what it has proved).
 
 use super::grade::run_module_in_arena;
-use super::jit::{self, FnInfo, TreeCtx};
+use super::jit::{self, CallMemo, FnInfo, TreeCtx};
 use super::{initial_memory_with, WFunc, WModule, WStatus, WVal};
 use crate::arena::{Arena, Node, LEAF_ID};
 use rustc_hash::FxHashMap;
@@ -36,6 +36,8 @@ pub(crate) struct MorphismEntry {
     pub(crate) arity: u8,
     pub(crate) is_tree: bool,
     pub(crate) mem_words: u32,
+    /// Pure recursive tree-walking module (`mem_words == 0 && has_calls`): memoize recursive `Call`s per invocation.
+    pub(crate) memoize_calls: bool,
     pub(crate) run: Run,
 }
 
@@ -85,7 +87,8 @@ impl Arena {
             Ok((_, id)) => Run::Jit(self.jit_info(id)),
             Err(_) => Run::Graded(m.clone()),
         };
-        let e = MorphismEntry { prog, arity: arity as u8, is_tree: m.is_tree, mem_words: f.mem_words, run };
+        let memoize_calls = m.is_tree && f.mem_words == 0 && m.has_calls();
+        let e = MorphismEntry { prog, arity: arity as u8, is_tree: m.is_tree, mem_words: f.mem_words, memoize_calls, run };
         self.morphisms.map.insert(spec, e);
         true
     }
@@ -95,22 +98,30 @@ impl Arena {
     }
 
     /// `apply(f, x)` when `f` is a registered definition: its partial application, its native
-    /// answer, or `None` (not one, or the run fell back: reduce `f` as usual).
+    /// answer (consults/populates the apply memo table), or `None` (not one, or the run fell back).
     #[inline]
     pub(crate) fn morphism_head(&mut self, f: u32, x: u32) -> Option<u32> {
         if self.morphisms.is_empty() {
             return None;
         }
-        let e = self.morphisms.map.get(&f)?;
+        let e = self.morphisms.map.get(&f)?.clone();
         if e.arity > 1 {
             return Some(self.susp(f, x));
         }
-        let e = e.clone();
-        self.morphism_call(&e, &[x])
+        if let Some(r) = self.memo_lookup(f, x) {
+            self.counters.memo_hits += 1;
+            self.morphisms.hits += 1;
+            return Some(r);
+        }
+        let r = self.morphism_call(&e, &[x])?;
+        let (pf, px) = self.open_memo.last().copied().unwrap_or((0, 0));
+        self.counters.memo_writes += 1;
+        self.memo.insert(f, x, r, 1, pf, px);
+        Some(r)
     }
 
     /// `apply(op, x)` when `op` is a suspension: a registered definition's partial application
-    /// takes one more argument, and the saturating one runs the program.
+    /// takes one more argument, and the saturating one runs the program (with apply-memo caching).
     pub(crate) fn morphism_susp(&mut self, op: u32, x: u32) -> Option<u32> {
         if self.morphisms.is_empty() {
             return None;
@@ -126,7 +137,7 @@ impl Arena {
             k += 1;
             f = g;
         }
-        let e = self.morphisms.map.get(&f)?;
+        let e = self.morphisms.map.get(&f)?.clone();
         let n = e.arity as usize;
         if k + 1 < n {
             return Some(self.susp(op, x));
@@ -134,10 +145,18 @@ impl Arena {
         if k + 1 > n {
             return None;
         }
+        if let Some(r) = self.memo_lookup(op, x) {
+            self.counters.memo_hits += 1;
+            self.morphisms.hits += 1;
+            return Some(r);
+        }
         args[..k].reverse();
         args[k] = x;
-        let e = e.clone();
-        self.morphism_call(&e, &args[..n])
+        let r = self.morphism_call(&e, &args[..n])?;
+        let (pf, px) = self.open_memo.last().copied().unwrap_or((0, 0));
+        self.counters.memo_writes += 1;
+        self.memo.insert(op, x, r, 1, pf, px);
+        Some(r)
     }
 
     /// Run `e` on `args`; `None` when it did not finish (or an argument is no U64 word).
@@ -159,7 +178,11 @@ impl Arena {
                     *w = if e.is_tree { h as u64 } else { self.decode_u64(h)? };
                 }
                 let mut mem = vec![info.default_word(); e.mem_words as usize];
-                let (s, v) = self.jit_call(*info, &words[..args.len()], &mut mem);
+                let (s, v) = if e.memoize_calls {
+                    self.jit_call_memo(*info, &words[..args.len()], &mut mem)
+                } else {
+                    self.jit_call(*info, &words[..args.len()], &mut mem)
+                };
                 if s != WStatus::Done {
                     return None;
                 }
@@ -188,6 +211,17 @@ impl Arena {
         // does not touch `self` until it returns; every handle in `args`/`mem` is live here.
         unsafe {
             let mut ctx = TreeCtx::new(ap);
+            jit::call(info, args, mem, &mut ctx)
+        }
+    }
+
+    /// Run compiled code over this arena with a per-call recursive `Call` memo map.
+    pub(crate) fn jit_call_memo(&mut self, info: FnInfo, args: &[u64], mem: &mut [u64]) -> (WStatus, u64) {
+        let ap: *mut Arena = self;
+        let mut call_memo: CallMemo = FxHashMap::default();
+        // SAFETY: `call_memo` lives on this stack frame for the entire duration of `jit::call`.
+        unsafe {
+            let mut ctx = TreeCtx::new_with_memo(ap, &mut call_memo);
             jit::call(info, args, mem, &mut ctx)
         }
     }

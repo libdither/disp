@@ -141,27 +141,22 @@ function emitNatLit(n: number): WInstr[] {
 // ---- 2. `T_1` Kernel Hot Helpers (`app_lookup`, `app_put`, `raw_occurs`)
 
 /// `lib/kernel/engine/eval.disp`: `app_lookup(xs, key)` -> `pair("Found", eh)` or `"Nothing"`.
-/// Arity 2 (`0: xs`, `1: key`), 1 tree scratch local (`2: entry`). Uses DAG-shared `"Found"`/`"Nothing"` tags.
+/// Arity 2 (`0: xs`, `1: key`), 1 tree scratch local (`2: entry`). Uses O(1) `WInstr.TConst` tags.
 export function buildWtAppLookup(foundTagTernary: string, nothingTagTernary: string): WFunc {
   const XS = 0
   const KEY = 1
   const ENT = 2
-  const foundDag = emitTreeDag(foundTagTernary, 0)
-  const nothingDag = emitTreeDag(nothingTagTernary, 0)
-  const memWords = Math.max(foundDag.memUsed, nothingDag.memUsed)
-  return W.tfunc(2, 1, memWords, [
+  return W.tfunc(2, 1, 0, [
     W.block([W.loop([
       // while is_fork(xs)
       W.lget(XS), W.ttag, W.const(2), W.bin("Eq"), W.if([], [W.br(2)]),
-      // ent := xs.fst; if is_fork(ent) -> ek = ent.fst, eh = ent.snd; else stem/leaf: let (ek, eh) := ent
-      // In Disp `let (ek, eh) := p` uses `pair_fst(p)` (leaf->leaf, stem(x)->x, fork(l,r)->l) and `pair_snd(p)` (leaf->leaf, stem(x)->x, fork(l,r)->r)
       W.lget(XS), W.tchild0, W.ltee(ENT),
       // ek := pair_fst(ent): leaf -> leaf, stem/fork -> tchild0
       W.ttag, W.if([W.lget(ENT), W.tchild0], [W.tleaf]),
       W.lget(KEY), W.teq,
       W.if([
         // found(eh): pair("Found", pair_snd(ent))
-        ...foundDag.instrs,
+        W.tconst(foundTagTernary),
         W.lget(ENT), W.ttag, W.const(2), W.bin("Eq"),
         W.if([W.lget(ENT), W.tchild1], [W.lget(ENT), W.ttag, W.if([W.lget(ENT), W.tchild0], [W.tleaf])]),
         W.tmkfork,
@@ -170,14 +165,14 @@ export function buildWtAppLookup(foundTagTernary: string, nothingTagTernary: str
       W.lget(XS), W.tchild1, W.lset(XS),
       W.br(0),
     ])]),
-    ...nothingDag.instrs,
+    W.tconst(nothingTagTernary),
   ])
 }
 
 /// `lib/kernel/engine/eval.disp`: `app_put(xs, key, wrap)` -> updated association list.
 /// Arity 3 (`0: xs`, `1: key`, `2: wrap`).
 /// Walks `xs` storing skipped entries in linear memory `[0..511]`, applies `wrap(eh)` or
-/// `wrap(defer_handler)` via `WInstr.TApply`, then rebuilds the list spine in reverse.
+/// `wrap(defer_handler)` (via O(1) `WInstr.TConst`) through `WInstr.TApply`, then rebuilds spine.
 /// Traps cleanly to Tier-0 if list length exceeds 512.
 export function buildWtAppPut(deferHandlerTernary: string): WFunc {
   const XS = 0
@@ -187,10 +182,8 @@ export function buildWtAppPut(deferHandlerTernary: string): WFunc {
   const RES = 4
   const SP = 5 // word: number of skipped entries pushed to memory
   const MAX_LEN = 512
-  const dag = emitTreeDag(deferHandlerTernary, MAX_LEN)
-  const memWords = MAX_LEN + Math.max(1, dag.memUsed)
 
-  return W.tfunc(3, 3, memWords, [
+  return W.tfunc(3, 3, MAX_LEN, [
     W.const(0), W.lset(SP),
     W.tleaf, W.lset(RES),
     // Walk `xs`: if key matches, build `cons(pair(key, wrap(eh)), xs.snd)` into RES and break;
@@ -201,7 +194,7 @@ export function buildWtAppPut(deferHandlerTernary: string): WFunc {
         // End of list: `[pair(key, wrap(defer_handler))]`
         W.lget(KEY),
         W.lget(WRAP),
-        ...dag.instrs,
+        W.tconst(deferHandlerTernary),
         W.tapply,
         W.tmkfork,
         W.tleaf,

@@ -301,6 +301,11 @@ impl Code {
                     sleb(&mut self.out, LEAF_ID as i64);
                     self.set(self.slot(*dst));
                 }
+                LInstr::TConst { dst, handle } => {
+                    self.out.push(op::I64_CONST);
+                    sleb(&mut self.out, *handle as i64);
+                    self.set(self.slot(*dst));
+                }
                 LInstr::TTag { dst, src } => self.call(T_TAG, &[*src], *dst),
                 LInstr::TChild { dst, src, right } => self.call(if *right { T_CHILD1 } else { T_CHILD0 }, &[*src], *dst),
                 LInstr::TMkStem { dst, src } => self.call(T_MK_STEM, &[*src], *dst),

@@ -42,8 +42,9 @@ define_language! {
         "le_u" = LeU([Id; 2]),
         // Pure value-producing branch: `(if cond then else)`
         "if" = If([Id; 3]),
-        // 8 tree ops (7 pure structural + TApply for higher-order tree-calculus calls)
+        // Tree ops (structural + constant handle + TApply for higher-order tree-calculus calls)
         "tleaf" = TLeaf,
+        "tconst" = TConst(Id),
         "ttag" = TTag(Id),
         "tchild0" = TChild0(Id),
         "tchild1" = TChild1(Id),
@@ -129,6 +130,7 @@ impl Analysis<WExpr> for WAnalysis {
                 }
             }
             WExpr::TLeaf => WData { constant: None, known_tag: Some(0), is_leaf: true, pure: true },
+            WExpr::TConst(_) => WData { constant: None, known_tag: None, is_leaf: false, pure: true },
             WExpr::TMkStem(c) => WData { constant: None, known_tag: Some(1), is_leaf: false, pure: d(c).pure },
             WExpr::TMkFork([l, r]) => {
                 WData { constant: None, known_tag: Some(2), is_leaf: false, pure: d(l).pure && d(r).pure }
@@ -365,8 +367,8 @@ impl CostFunction<WExpr> for GradedCost {
         C: FnMut(Id) -> Self::Cost,
     {
         let base = match enode {
-            // `LGet` wraps `Num(idx)` which already costs `w.op`, so `(lget i)` totals 1 op!
-            WExpr::LGet(_) => 0,
+            // `LGet` / `TConst` wrap `Num(...)` which already costs `w.op`, so they total 1 op!
+            WExpr::LGet(_) | WExpr::TConst(_) => 0,
             WExpr::Num(_) | WExpr::TLeaf => self.w.op,
             WExpr::Mul(_) => self.w.mul,
             WExpr::DivU(_) | WExpr::RemU(_) => self.w.div,
@@ -505,6 +507,12 @@ fn try_lift_single(body: &[WInstr]) -> Option<PendingExpr> {
                 let expr = push_node(RecExpr::default(), WExpr::TLeaf);
                 stack.push(PendingExpr { expr, orig: vec![WInstr::TLeaf] });
             }
+            WInstr::TConst(h) => {
+                let mut expr = RecExpr::default();
+                let nid = expr.add(WExpr::Num(*h as u64));
+                expr.add(WExpr::TConst(nid));
+                stack.push(PendingExpr { expr, orig: vec![i.clone()] });
+            }
             WInstr::TTag => {
                 let a = stack.pop()?;
                 stack.push(lift_unary(a, WExpr::TTag, WInstr::TTag));
@@ -599,6 +607,10 @@ fn lower_expr(expr: &RecExpr<WExpr>, id: Id, out: &mut Vec<WInstr>) -> Option<()
             out.push(WInstr::If(tb, eb));
         }
         WExpr::TLeaf => out.push(WInstr::TLeaf),
+        WExpr::TConst(hid) => match &nodes[usize::from(*hid)] {
+            WExpr::Num(h) => out.push(WInstr::TConst(*h as u32)),
+            _ => return None,
+        },
         WExpr::TTag(x) => { lower_expr(expr, *x, out)?; out.push(WInstr::TTag); }
         WExpr::TChild0(x) => { lower_expr(expr, *x, out)?; out.push(WInstr::TChild0); }
         WExpr::TChild1(x) => { lower_expr(expr, *x, out)?; out.push(WInstr::TChild1); }
@@ -712,6 +724,12 @@ fn optimize_body(
                 let expr = push_node(RecExpr::default(), WExpr::TLeaf);
                 pending.push(PendingExpr { expr, orig: vec![WInstr::TLeaf] });
             }
+            WInstr::TConst(h) => {
+                let mut expr = RecExpr::default();
+                let nid = expr.add(WExpr::Num(*h as u64));
+                expr.add(WExpr::TConst(nid));
+                pending.push(PendingExpr { expr, orig: vec![i.clone()] });
+            }
             WInstr::TTag if !pending.is_empty() => {
                 let a = pending.pop().unwrap();
                 pending.push(lift_unary(a, WExpr::TTag, WInstr::TTag));
@@ -806,7 +824,7 @@ fn has_branch(body: &[WInstr]) -> bool {
 }
 
 fn is_pure_push(i: &WInstr) -> bool {
-    matches!(i, WInstr::Const(_) | WInstr::LGet(_) | WInstr::TLeaf)
+    matches!(i, WInstr::Const(_) | WInstr::LGet(_) | WInstr::TLeaf | WInstr::TConst(_))
 }
 
 fn peephole_body(body: &[WInstr], top_level: bool, notes: &mut Vec<String>) -> Vec<WInstr> {
