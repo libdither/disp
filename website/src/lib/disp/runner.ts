@@ -32,13 +32,44 @@ const FAIL_BUDGET = 60
 // code occurrence in the buffer. Heuristic by design — the compiler has no
 // source-span diagnostics yet.
 function guessErrorLine(error: string, source: string): number | undefined {
-  const name = error.match(/free variable (\S+)/)?.[1] ?? error.match(/'([^']+)'/)?.[1]
+  const name = error.match(/free variable (\S+)/)?.[1] ?? error.match(/`([^`]+)`/)?.[1] ?? error.match(/'([^']+)'/)?.[1]
   if (!name || !/^[\w.]+$/.test(name)) return undefined
   const re = new RegExp(`(?:^|[^\\w])${name.replace(/\./g, '\\.')}(?:[^\\w]|$)`)
   const lines = source.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const code = lines[i].split('//')[0]
     if (re.test(code)) return i + 1
+  }
+  return undefined
+}
+
+/// Pinpoint 1-based `[col, endCol)` for a token or column offset on a 1-based source line.
+function spanForTokenAt(source: string, line: number, col?: number, token?: string): { col: number; endCol: number } | undefined {
+  const lines = source.split('\n')
+  const raw = lines[line - 1]
+  if (raw == null) return undefined
+  const code = raw.split('//')[0]
+  if (col != null && col >= 1) {
+    const idx = Math.max(0, Math.min(col - 1, raw.length))
+    if (token && raw.slice(idx, idx + token.length) === token) {
+      return { col: idx + 1, endCol: idx + 1 + token.length }
+    }
+    if (idx < raw.length) {
+      const rest = raw.slice(idx)
+      const tok = rest.match(/^[A-Za-z_][\w']*|\d+|"[^"]*"|[^\s\w]+/)?.[0]
+      if (tok) return { col: idx + 1, endCol: idx + 1 + tok.length }
+      return { col: idx + 1, endCol: Math.min(raw.length + 1, idx + 2) }
+    }
+    const back = raw.replace(/\s+$/, '').length
+    if (back > 0) return { col: back, endCol: back + 1 }
+    return { col: 1, endCol: 1 }
+  }
+  if (token) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const m = code.match(new RegExp(`(?<![\\w'])${escaped}(?![\\w'])`))
+    if (m && m.index != null) {
+      return { col: m.index + 1, endCol: m.index + 1 + token.length }
+    }
   }
   return undefined
 }
@@ -326,15 +357,42 @@ export class DispRunner {
     } catch (e) {
       outcome.ok = false
       outcome.error = e instanceof Error ? e.message : String(e)
-      const m = outcome.error.match(/line (\d+)/)
+      const effPath = path ?? PLAYGROUND_PATH
+      let errToken: string | undefined
+      const freeVar = outcome.error.match(/^cirToTree: unresolved free variable (\S+)/)
+      if (freeVar) {
+        errToken = freeVar[1]
+        outcome.error = outcome.error.replace(/^cirToTree: unresolved free variable (\S+)/, "`$1` isn't defined here")
+      }
+      const pathLoc = outcome.error.match(/\s+at\s+([^\s:]+):(\d+):(\d+)\b/)
+      const lineCol = outcome.error.match(/line\s+(\d+)(?:,\s*col(?:umn)?\s*(\d+))?/i)
       const off = outcome.error.match(/ at offset (\d+)/)
-      if (m) outcome.errorLine = Number(m[1])
-      else if (off) {
-        // the tokenizer counts characters; people count lines
-        outcome.errorLine = source.slice(0, Number(off[1])).split('\n').length
+      if (pathLoc) {
+        outcome.errorLine = Number(pathLoc[2])
+        outcome.errorCol = Number(pathLoc[3])
+        if (pathLoc[1] === effPath) {
+          outcome.error = outcome.error.replace(pathLoc[0], '').trim()
+        }
+      } else if (lineCol) {
+        outcome.errorLine = Number(lineCol[1])
+        if (lineCol[2]) outcome.errorCol = Number(lineCol[2])
+      } else if (off) {
+        // the tokenizer counts characters; people count lines and columns
+        const before = source.slice(0, Number(off[1]))
+        const lines = before.split('\n')
+        outcome.errorLine = lines.length
+        outcome.errorCol = lines[lines.length - 1].length + 1
         outcome.error = outcome.error.replace(off[0], ` on line ${outcome.errorLine}`)
-      } else outcome.errorLine = guessErrorLine(outcome.error, source)
-      outcome.error = outcome.error.replace(/^cirToTree: unresolved free variable (\S+)/, "`$1` isn't defined here")
+      } else {
+        outcome.errorLine = guessErrorLine(outcome.error, source)
+      }
+      if (outcome.errorLine) {
+        const span = spanForTokenAt(source, outcome.errorLine, outcome.errorCol, errToken)
+        if (span) {
+          outcome.errorCol = span.col
+          outcome.errorEndCol = span.endCol
+        }
+      }
     }
     // Names before pretty (the printer is name-aware); `__`-prefixed
     // scaffolding (the REPL's __it) stays out of the name table. Root defs
@@ -429,7 +487,7 @@ export class DispRunner {
             }
             parts.push(raw.slice(start))
 
-            const failures: { name: string; line?: number; reason?: string }[] = []
+            const failures: { name: string; line?: number; col?: number; endCol?: number; reason?: string }[] = []
             for (const part of parts) {
               const m = part.trim().match(/^([A-Za-z_][\w.']*)(?:\s*\((.*)\))?$/)
               if (!m) continue
@@ -439,11 +497,14 @@ export class DispRunner {
               const strReason = rawReason?.match(/^"([^"]+)"$/)?.[1]
               const reason = strReason && strReason !== 'Fault' ? strReason : undefined
               const line = rootDefs.get(name)?.line ?? guessErrorLine(`'${name}'`, source)
-              failures.push({ name, line, reason })
+              const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
+              failures.push({ name, line, col: span?.col, endCol: span?.endCol, reason })
             }
             outcome.typeErrors = failures
             const first = failures[0]
             outcome.errorLine = first?.line ?? guessErrorLine(msg, source)
+            outcome.errorCol = first?.col
+            outcome.errorEndCol = first?.endCol
             outcome.error =
               failures.length === 1
                 ? `Type check rejected \`${first.name}\`${first.reason ? `: ${first.reason}` : ': value does not satisfy its declared type'}`
