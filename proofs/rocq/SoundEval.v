@@ -4723,13 +4723,15 @@ Inductive WorldTag : Type :=
   | WTTotal  : WorldTag
   | WTPure   : WorldTag
   | WTLinear : WorldTag
-  | WTFin    : WorldTag.
+  | WTFin    : WorldTag
+  | WTSet    : WorldTag.
 
 Inductive UTy : nat -> Type :=
   | UTAny       : UTy 0
   | UTEmpty     : UTy 0
   | UTFin       : list Tree -> UTy 0
   | UTTree      : UTy 0
+  | UTHigher    : UTy 0
   | UTPi        : forall {i}, UTy i -> UTy i -> UTy i
   | UTPartialPi : forall {i}, UTy i -> UTy i -> UTy i
   | UTEffectPi  : forall {i}, UTy i -> UTy i -> UTy i
@@ -4744,6 +4746,7 @@ Fixpoint ElUTy {i : nat} (U : UTy i) : Tree -> Prop :=
   | UTEmpty            => fun _ => False
   | UTFin ms           => fun t => InList t ms
   | UTTree             => fun _ => True
+  | UTHigher           => fun _ => True
   | UTPi A B           => fun f => forall x, ElUTy A x -> exists y, EvalsTo f x y /\ ElUTy B y
   | UTPartialPi A B    => fun f => forall x y, ElUTy A x -> EvalsTo f x y -> ElUTy B y
   | UTEffectPi A B     => fun f => forall x, ElUTy A x -> exists y, EvalsTo f x y /\ ElUTy B y
@@ -4786,6 +4789,20 @@ Fixpoint IsLinearUTy {i : nat} (U : UTy i) : Prop :=
   | _                   => True
   end.
 
+(* 0-truncated set predicate (`SetType` / `is_set_type_v`): forbids `"Higher"` formers & universes *)
+Fixpoint IsSetUTy {i : nat} (U : UTy i) : Prop :=
+  match U with
+  | UTHigher          => False
+  | UTUniv _          => False
+  | UTPi _ B          => IsSetUTy B
+  | UTPartialPi _ B   => IsSetUTy B
+  | UTEffectPi _ B    => IsSetUTy B
+  | UTUsagePi _ _ _ B => IsSetUTy B
+  | UTSigma A B       => IsSetUTy A /\ IsSetUTy B
+  | UTLift _ U0       => IsSetUTy U0
+  | _                 => True
+  end.
+
 Fixpoint worldCheck (w : WorldTag) {i : nat} (U : UTy i) : bool :=
   match w with
   | WTTotal =>
@@ -4826,7 +4843,32 @@ Fixpoint worldCheck (w : WorldTag) {i : nat} (U : UTy i) : bool :=
     | UTLift _ U0 => worldCheck WTFin U0
     | _           => false
     end
+  | WTSet =>
+    match U with
+    | UTHigher          => false
+    | UTUniv _          => false
+    | UTPi _ B          => worldCheck WTSet B
+    | UTPartialPi _ B   => worldCheck WTSet B
+    | UTEffectPi _ B    => worldCheck WTSet B
+    | UTUsagePi _ _ _ B => worldCheck WTSet B
+    | UTSigma A B       => andb (worldCheck WTSet A) (worldCheck WTSet B)
+    | UTLift _ U0       => worldCheck WTSet U0
+    | _                 => true
+    end
   end.
+
+Theorem worldCheck_set_sound : forall {i} (U : UTy i), worldCheck WTSet U = true -> IsSetUTy U.
+Proof.
+  intros i U. induction U; simpl; intro H; try exact I; try discriminate; try (exact (IHU H));
+    try (exact (IHU2 H)).
+  apply andb_true_iff_n in H. destruct H. split; [apply IHU1 | apply IHU2]; assumption.
+Qed.
+
+Theorem set_pi_from_higher_ok :
+  worldCheck WTSet (UTPi UTHigher (UTFin (tTrue :: tFalse :: nil))) = true /\
+  worldCheck WTSet UTHigher = false /\
+  worldCheck WTSet (UTSigma (UTFin (tTrue :: nil)) UTHigher) = false.
+Proof. repeat split; reflexivity. Qed.
 
 Theorem worldCheck_total_sound : forall {i} (U : UTy i), worldCheck WTTotal U = true -> IsTotalUTy U.
 Proof.
@@ -5014,6 +5056,112 @@ Proof.
   exists outTree. split; [exact (Hrun x1 Hn1) | exact (Hrun x2 Hn2)].
 Qed.
 
+(* ================================================================ *)
+(* 15. Parametric Ring-2 `ObsEval` Combinator Soundness             *)
+(* ================================================================ *)
+
+Definition obsSeal (u : nat) : EvMap := withAbstract u.
+
+Definition obsExposeOp (op : Tree) (A B : Tree -> Prop) (u : nat) : EvMap :=
+  fun E => withAs op A B (withQuotSym op u E).
+
+Theorem obsSeal_valid : forall u, ValidMap (obsSeal u).
+Proof. intro u. exact (valid_with_abstract u). Qed.
+
+Theorem obsExposeOp_valid : forall op A B u, ValidMap (obsExposeOp op A B u).
+Proof. intros op A B u. exact (valid_map_comp _ _ (valid_with_quot_sym op u) (valid_with_as op A B)). Qed.
+
+Theorem obsExposeOp_sound : forall fuel op f outTree (A B : Tree -> Prop),
+  (forall x, A x -> exists r, EvalsTo op x r /\ B r) ->
+  (forall r, B r ->
+    runEv (withFact (VConc op) (VSym 0) (VConc r) (obsExposeOp op A B 0 E_base)) fuel 1
+      (VMRun (VConc f) (VSym 0) nil)
+      (fun _ _ _ res => if valEq res (VConc outTree) then RYes else RFail) = RYes) ->
+  (forall x, A x -> EvalsTo f x outTree) /\
+  (forall x1 x2 r, A x1 -> A x2 -> B r -> EvalsTo op x1 r -> EvalsTo op x2 r ->
+    exists y, EvalsTo f x1 y /\ EvalsTo f x2 y).
+Proof.
+  intros fuel op f outTree A B Hop Hchk.
+  assert (Hrun : forall x r, A x -> B r -> EvalsTo op x r -> EvalsTo f x outTree).
+  { intros x r _ HBr Hopx.
+    set (rho := fun (_ : nat) => x).
+    set (E := withFact (VConc op) (VSym 0) (VConc r) (obsExposeOp op A B 0 E_base)).
+    assert (Hsat : EnvSat rho E).
+    { apply envSat_cons; [exists op, x, r; repeat split; try constructor; exact Hopx |
+        apply envSat_cons; [exact Hop | apply envSat_cons; [exact I | apply envSat_base]]]. }
+    assert (HElt : evalLt 1 E).
+    { intros l [Hl | [Hl | [Hl | Hm]]];
+        [subst l; repeat split; try exact I; apply le_n
+        | subst l; exact I
+        | subst l; apply le_n
+        | destruct Hm]. }
+    assert (Hmlt : machineLt 1 (VMRun (VConc f) (VSym 0) nil))
+      by (split; [exact I | split; [apply le_n | intros fr H; destruct H]]).
+    assert (Hgm : GroundsMachine rho (VMRun (VConc f) (VSym 0) nil) (mStart f x))
+      by (constructor; [constructor | constructor | constructor]).
+    assert (Hk : ContSound (fun y => y = outTree) 1 rho
+        (fun _ _ _ res => if valEq res (VConc outTree) then RYes else RFail)).
+    { intros E' fl' next' v_s rho' v_c _ _ Hg Hyes.
+      destruct (valEq v_s (VConc outTree)) eqn:Heq; [| discriminate].
+      apply valEq_iff in Heq. subst v_s. inversion Hg. reflexivity. }
+    destruct (sound_eval_all fuel E fuel 1 _ _ _ _ rho (le_n fuel) HElt Hmlt Hsat Hgm Hk (Hchk r HBr))
+      as [vc [Hrc Heq]].
+    subst vc. exact Hrc. }
+  split.
+  - intros x HAx. destruct (Hop x HAx) as [r [Hopx HBr]]. exact (Hrun x r HAx HBr Hopx).
+  - intros x1 x2 r HA1 HA2 HBr H1 H2. exists outTree. split; [exact (Hrun x1 r HA1 HBr H1) | exact (Hrun x2 r HA2 HBr H2)].
+Qed.
+
+Definition runObsGuarded (allow : Ev -> VMachine -> bool) (E : Ev) (fuel next : nat)
+  (m : VMachine) (k : Ev -> nat -> nat -> Val -> Res) : Res :=
+  if allow E m then runEv E fuel next m k else RFail.
+
+Theorem obsGuardCall_sound : forall allow E fuel next m k,
+  runObsGuarded allow E fuel next m k = RYes ->
+  runEv E fuel next m k = RYes.
+Proof.
+  intros allow E fuel next m k H.
+  unfold runObsGuarded in H.
+  destruct (allow E m); [exact H | discriminate].
+Qed.
+
+Theorem obsGuardCall_preserves_soundness : forall allow E fl next m_s m_c P k rho,
+  evalLt next E -> machineLt next m_s -> EnvSat rho E ->
+  GroundsMachine rho m_s m_c -> ContSound P next rho k ->
+  runObsGuarded allow E fl next m_s k = RYes ->
+  exists v, Reaches m_c v /\ P v.
+Proof.
+  intros allow E fl next m_s m_c P k rho HElt Hmlt Hsat Hgm Hk Hchk.
+  exact (sound_eval_all fl E fl next m_s m_c P k rho (le_n fl) HElt Hmlt Hsat Hgm Hk
+    (obsGuardCall_sound allow E fl next m_s k Hchk)).
+Qed.
+
+Inductive ObsStep : Type :=
+  | OSSeal     : nat -> ObsStep
+  | OSExposeOp : Tree -> (Tree -> Prop) -> (Tree -> Prop) -> nat -> ObsStep.
+
+Definition applyObsStep (s : ObsStep) : EvMap :=
+  match s with
+  | OSSeal u => obsSeal u
+  | OSExposeOp op A B u => obsExposeOp op A B u
+  end.
+
+Fixpoint applyObsPipeline (steps : list ObsStep) : EvMap :=
+  match steps with
+  | nil => fun E => E
+  | s :: rest => fun E => applyObsPipeline rest (applyObsStep s E)
+  end.
+
+Theorem obsPipeline_valid : forall steps, ValidMap (applyObsPipeline steps).
+Proof.
+  induction steps as [|s rest IH].
+  - exact valid_map_id.
+  - simpl. apply valid_map_comp; [| exact IH].
+    destruct s as [u | op A B u].
+    + exact (obsSeal_valid u).
+    + exact (obsExposeOp_valid op A B u).
+Qed.
+
 End DispSound.
 
 (* Verify 100% constructive, axiom-free proofs: `Closed under the global context`! *)
@@ -5047,6 +5195,13 @@ Print Assumptions DispSound.worldCheck_total_sound.
 Print Assumptions DispSound.worldCheck_pure_sound.
 Print Assumptions DispSound.worldCheck_linear_sound.
 Print Assumptions DispSound.worldCheck_fin_sound.
+Print Assumptions DispSound.worldCheck_set_sound.
+Print Assumptions DispSound.set_pi_from_higher_ok.
 Print Assumptions DispSound.forall_free_theorem_id.
 Print Assumptions DispSound.abstract_parametric_preserves_rel.
 Print Assumptions DispSound.quot_respectful.
+Print Assumptions DispSound.obsSeal_valid.
+Print Assumptions DispSound.obsExposeOp_valid.
+Print Assumptions DispSound.obsExposeOp_sound.
+Print Assumptions DispSound.obsGuardCall_preserves_soundness.
+Print Assumptions DispSound.obsPipeline_valid.

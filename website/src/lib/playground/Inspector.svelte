@@ -40,6 +40,21 @@
     symbols: string[]
     verdict: string | null
   }
+  export type InspectorPanel = 'error' | 'build' | 'try'
+  export interface InspectorError {
+    id: string
+    kind: 'syntax' | 'type' | 'runtime'
+    title: string
+    detail?: string
+    line?: number
+    col?: number
+    endCol?: number
+    from?: number
+    to?: number
+    expected?: string[]
+    found?: string
+  }
+
   export interface ViewerApi {
     state: () => ViewerState
     seek: (at: number) => void
@@ -92,11 +107,21 @@
     notRunWhy?: string
     /// the file doesn't check, so no definition has a tree
     fileError?: { line?: number } | null
+    /// structured diagnostics (syntax, typecheck, elaboration/runtime) shown on the Errors slide
+    errors?: InspectorError[]
+    /// currently highlighted/focused error id synced with the editor
+    activeErrorId?: string | null
+    onSelectError?: (err: InspectorError) => void
+    onHoverError?: (err: InspectorError | null) => void
+    /// controlled right-pane slide from the playground toolbar
+    panel?: InspectorPanel
+    onPanelChange?: (p: InspectorPanel) => void
+    onHasParams?: (has: boolean) => void
     /// a function's parameter names, to label the arguments of its calls
     paramsOf?: (name: string) => string[] | undefined
     tour?: (a: ViewerApi) => void
   }
-  let { paramsOf, notRun = false, notRunWhy, fileError = null, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
+  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], activeErrorId = null, onSelectError, onHoverError, panel, onPanelChange, onHasParams, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
 
   // svelte-ignore non_reactive_update
   let store = new Store()
@@ -189,13 +214,29 @@
   let token = 0
   /// parameter names the current trace runs on; empty for an ordinary run
   let symbols = $state.raw<string[]>([])
+  /// active right-pane slide: Errors, Tree (build), or Tree (try)
+  let localPanel = $state<InspectorPanel>('build')
+  const activePanel = $derived(panel ?? localPanel)
   /// a function's own computation, or that function run on stand-ins, one symbol per parameter
   let tab = $state<'build' | 'try'>('build')
+
+  $effect(() => {
+    const p = activePanel
+    untrack(() => {
+      if ((p === 'build' || p === 'try') && tab !== p) {
+        tab = p
+        restart()
+      }
+    })
+  })
   /// what each part of the finished function does to which input, worked out by a run of Try it alongside it
   let roles = $state.raw<Roles | null>(null)
   let roleRun: RoleRun | null = null
   let roleFocus = $state<string | null>(null)
   let hasParams = $state(false)
+  $effect(() => {
+    onHasParams?.(hasParams)
+  })
   /// what's on the canvas instead of a frame: both sides of a failing test, or the real value
   let peek = $state.raw<{ roots: Id[]; note: string } | null>(null)
   let diffRoots = $state.raw<Id[]>([])
@@ -1094,10 +1135,18 @@
     sk = !sk
     draw(260)
   }
+  function setPanel(p: InspectorPanel) {
+    if (onPanelChange) onPanelChange(p)
+    else localPanel = p
+    if (p === 'build' || p === 'try') {
+      if (tab !== p) {
+        tab = p
+        restart()
+      }
+    }
+  }
   function setTab(t: 'build' | 'try') {
-    if (tab === t) return
-    tab = t
-    restart()
+    setPanel(t)
   }
   /// The whole run switches mode, from the same amount of work done: the end stays the end.
   function setMode(m: Mode) {
@@ -1181,7 +1230,8 @@
 />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<section class="insp" tabindex="0" onkeydown={onKey} onkeyup={letGo} aria-label="tree view" bind:this={rootEl}>
+<section class="insp" tabindex="0" onkeydown={onKey} onkeyup={letGo} aria-label={activePanel === 'error' ? 'errors' : 'tree view'} bind:this={rootEl}>
+  {#if activePanel !== 'error'}
   <header class="head">
     {#if subject}
       {#if subject.line && onGoto}
@@ -1190,12 +1240,6 @@
         </button>
       {:else}
         <span class="subj-title static" title={subject.title}><span class="kind">expr</span>{subject.title}</span>
-      {/if}
-      {#if hasParams && !tour}
-        <div class="tabs" role="tablist" aria-label="what to show">
-          <button role="tab" aria-selected={tab === 'build'} class:on={tab === 'build'} onclick={() => setTab('build')} title="The definition's own computation, ending at its finished tree">Build</button>
-          <button role="tab" aria-selected={tab === 'try'} class:on={tab === 'try'} onclick={() => setTab('try')} title="That tree run on stand-ins, one symbol per parameter, to show where each one goes">Try it</button>
-        </div>
       {/if}
       {#if subject.kind === 'test' && subject.pass != null}<span class={subject.pass ? 'pass' : 'fail'}>{subject.pass ? '✓' : '✗'}</span>{/if}
     {/if}
@@ -1241,7 +1285,64 @@
       </button>
     </div>
   </header>
+  {/if}
 
+  {#if activePanel === 'error'}
+    <div class="errpanel" role="region" aria-label="Errors">
+      {#if errors.length === 0}
+        <div class="err-empty">
+          <span class="err-ok-icon" aria-hidden="true">✓</span>
+          <p class="big">No errors</p>
+          <p>The buffer parses and checks cleanly. Switch back to <b>Build</b> or <b>Try</b> to step through trees.</p>
+        </div>
+      {:else}
+        <div class="err-head">
+          <span class="err-count">{errors.length} {errors.length === 1 ? 'error' : 'errors'}</span>
+          <span class="err-hint">Tree view resumes automatically once fixed</span>
+        </div>
+        <div class="err-list">
+          {#each errors as err (err.id)}
+            <button
+              class="err-card err-card-{err.kind}"
+              class:clickable={!!err.line && (!!onSelectError || !!onGoto)}
+              class:active={activeErrorId === err.id}
+              aria-current={activeErrorId === err.id ? 'true' : undefined}
+              onclick={() => (onSelectError ? onSelectError(err) : err.line && onGoto?.(err.line))}
+              onpointerenter={() => onHoverError?.(err)}
+              onpointerleave={() => onHoverError?.(null)}
+              disabled={!err.line || (!onSelectError && !onGoto)}
+            >
+              <div class="err-meta">
+                <span class="err-kind err-kind-{err.kind}">{err.kind}</span>
+                {#if err.line}
+                  <span class="err-loc">Ln {err.line}{#if err.col}, Col {err.col}{/if} <span class="err-jump" aria-hidden="true">↗</span></span>
+                {/if}
+              </div>
+              <div class="err-title">{err.title}</div>
+              {#if err.detail}
+                <div class="err-detail">{err.detail}</div>
+              {/if}
+              {#if err.expected && err.expected.length > 0}
+                <div class="err-syn">
+                  <span class="err-syn-lbl">Expected</span>
+                  <div class="err-chips">
+                    {#each err.expected.slice(0, 10) as tok}
+                      <code>{tok}</code>
+                    {/each}
+                    {#if err.expected.length > 10}<span class="err-more">+{err.expected.length - 10} more</span>{/if}
+                  </div>
+                  {#if err.found}
+                    <span class="err-syn-lbl">Found</span>
+                    <code class="err-found">{err.found}</code>
+                  {/if}
+                </div>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else}
   <div class="stagewrap" data-tour="tree">
     {#if subject && !error}
       <TreeCanvas {scene} {animMs} {animReverse} {glow} {varColor} {look} steady={playing} falling={!peek} onHover={handleHover} onClick={(n, _, onTag) => void handleClick(n, onTag)} roles={shownRoles} {roleFocus} onRoleHover={roleHover} onRoleClick={roleClick} api={(a) => (canvas = a)} />
@@ -1399,6 +1500,7 @@
         {/if}
       {/if}
     {/if}
+  {/if}
   {/if}
 </section>
 
@@ -1584,32 +1686,197 @@
     color: var(--fg-faint);
     margin-right: 0.3em;
   }
-  .tabs {
+  .errpanel {
+    flex: 1;
+    min-height: 0;
     display: flex;
-    flex: none;
-    padding: 2px;
-    gap: 2px;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--bg-panel);
+    flex-direction: column;
+    overflow: auto;
+    padding: 0.9rem 1rem;
+    gap: 0.7rem;
   }
-  .tabs button {
-    padding: 0.12rem 0.55rem;
-    border: none;
-    border-radius: 5px;
-    background: none;
-    font: 500 0.72rem var(--font-body);
-    color: var(--fg-muted);
+  .err-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .err-count {
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--err);
+  }
+  .err-hint {
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+  }
+  .err-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .err-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.7rem 0.8rem;
+    background: color-mix(in oklab, var(--err) 6%, var(--bg-panel));
+    border: 1px solid color-mix(in oklab, var(--err) 32%, var(--border));
+    border-radius: 9px;
+    color: var(--fg);
+    font: inherit;
+    cursor: default;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .err-card.clickable {
     cursor: pointer;
   }
-  .tabs button:hover {
+  .err-card.clickable:hover {
+    border-color: color-mix(in oklab, var(--err) 65%, var(--border));
+    background: color-mix(in oklab, var(--err) 11%, var(--bg-panel));
+  }
+  .err-card.active {
+    border-color: color-mix(in oklab, var(--err) 78%, var(--border));
+    background: color-mix(in oklab, var(--err) 14%, var(--bg-panel));
+    box-shadow: inset 3px 0 0 var(--err);
+  }
+  .err-card-type {
+    background: color-mix(in oklab, var(--warn) 6%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--warn) 35%, var(--border));
+  }
+  .err-card-type.clickable:hover {
+    border-color: color-mix(in oklab, var(--warn) 68%, var(--border));
+    background: color-mix(in oklab, var(--warn) 11%, var(--bg-panel));
+  }
+  .err-card-type.active {
+    border-color: color-mix(in oklab, var(--warn) 82%, var(--border));
+    background: color-mix(in oklab, var(--warn) 15%, var(--bg-panel));
+    box-shadow: inset 3px 0 0 var(--warn);
+  }
+  .err-jump {
+    opacity: 0.45;
+    margin-left: 0.15em;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .err-card.clickable:hover .err-jump,
+  .err-card.active .err-jump {
+    opacity: 1;
+    color: var(--err);
+  }
+  .err-card-type.clickable:hover .err-jump,
+  .err-card-type.active .err-jump {
+    color: var(--warn);
+  }
+  .err-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+  }
+  .err-kind {
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--err) 18%, transparent);
+    color: var(--err);
+  }
+  .err-kind-type {
+    background: color-mix(in oklab, var(--warn) 18%, transparent);
+    color: var(--warn);
+  }
+  .err-loc {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    margin-left: auto;
+  }
+  .err-title {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--fg);
+    word-break: break-word;
+  }
+  .err-detail {
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
+  }
+  .err-syn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+  }
+  .err-syn-lbl {
+    color: var(--fg-faint);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .err-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .err-chips code,
+  .err-found {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 0.06rem 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
     color: var(--fg);
   }
-  .tabs button.on {
-    background: var(--bg-elev);
-    color: var(--fg);
+  .err-found {
+    border-color: color-mix(in oklab, var(--err) 45%, var(--border));
+    color: var(--err);
+  }
+  .err-more {
+    font-size: 0.7rem;
+    color: var(--fg-faint);
+  }
+  .err-empty {
+    margin: auto;
+    max-width: 22rem;
+    text-align: center;
+    padding: 1.5rem 1rem;
+    color: var(--fg-muted);
+  }
+  .err-ok-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    margin-bottom: 0.5rem;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--ok) 15%, transparent);
+    color: var(--ok);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .err-empty .big {
+    margin: 0 0 0.35rem;
+    font-size: 0.96rem;
     font-weight: 600;
-    box-shadow: 0 0 0 1px var(--border-strong);
+    color: var(--fg);
+  }
+  .err-empty p {
+    margin: 0;
+    line-height: 1.5;
   }
   .inputs {
     position: absolute;

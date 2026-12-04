@@ -22,6 +22,7 @@ import {
 } from '@codemirror/view'
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from '@codemirror/state'
 import {
+  acceptCompletion,
   autocompletion,
   closeBracketsKeymap,
   completionKeymap,
@@ -33,7 +34,8 @@ import {
 import { codeFolding, foldGutter, foldKeymap, foldService, indentOnInput } from '@codemirror/language'
 import { highlightSelectionMatches } from '@codemirror/search'
 import type { ScopeItem } from '$lib/disp/protocol'
-import { synAnalyzerExtensions, synCompletionSource } from '$lib/editor/syn-analyzer'
+import { synAnalyzerExtensions, synAnalyzerField, synCompletionSource } from '$lib/editor/syn-analyzer'
+import { computeTypeInlays } from '$lib/editor/inlays'
 
 export interface BufferDef {
   name: string
@@ -240,6 +242,7 @@ export interface PlaygroundLink {
   back: () => void
   rename: () => void
   nextProblem: () => void
+  selectError?: (id: string) => void
 }
 
 function completionSource(link: PlaygroundLink) {
@@ -583,6 +586,71 @@ function hintPlugin(link: PlaygroundLink) {
   )
 }
 
+export const setTypeInlaysEnabled = StateEffect.define<boolean>()
+const typeInlaysEnabledField = StateField.define<boolean>({
+  create: () => true,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setTypeInlaysEnabled)) return e.value
+    return v
+  }
+})
+
+class TypeInlayWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super()
+  }
+  eq(o: TypeInlayWidget) {
+    return o.text === this.text
+  }
+  toDOM() {
+    const s = document.createElement('span')
+    s.className = 'disp-type-inlay'
+    s.setAttribute('aria-hidden', 'true')
+    s.textContent = this.text
+    return s
+  }
+  ignoreEvent() {
+    return true
+  }
+}
+
+const typeInlayPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet = Decoration.none
+    constructor(view: EditorView) {
+      this.rebuild(view.state)
+    }
+    update(u: ViewUpdate) {
+      const prevOn = u.startState.field(typeInlaysEnabledField)
+      const nextOn = u.state.field(typeInlaysEnabledField)
+      const prevSyn = Boolean(u.startState.field(synAnalyzerField, false)?.active)
+      const nextSyn = Boolean(u.state.field(synAnalyzerField, false)?.active)
+      if (!u.docChanged && prevOn === nextOn && prevSyn === nextSyn) return
+      this.rebuild(u.state, u.changes)
+    }
+    rebuild(state: EditorState, changes?: ViewUpdate['changes']) {
+      if (!state.field(typeInlaysEnabledField) || state.field(synAnalyzerField, false)?.active) {
+        this.decorations = Decoration.none
+        return
+      }
+      const inlays = computeTypeInlays(state.doc.toString())
+      if (!inlays) {
+        // Keep previous hints mapped across edits so typing doesn't flicker
+        if (changes) this.decorations = this.decorations.map(changes)
+        return
+      }
+      const b = new RangeSetBuilder<Decoration>()
+      const len = state.doc.length
+      for (const h of inlays) {
+        const at = Math.max(0, Math.min(len, h.pos))
+        b.add(at, at, Decoration.widget({ widget: new TypeInlayWidget(h.text), side: 1 }))
+      }
+      this.decorations = b.finish()
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
+
 // ---- folding ----------------------------------------------------------------
 
 const indentOf = (s: string) => s.search(/\S/)
@@ -699,6 +767,344 @@ const glowPlugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations }
 )
 
+// ---- unified diagnostics: exact squiggles, VS Code-style inline start hints, rich hover, and active spotlight ----
+
+export interface EditorDiag {
+  id: string
+  kind: 'syntax' | 'type' | 'runtime'
+  title: string
+  detail?: string
+  line: number
+  col?: number
+  endCol?: number
+  from?: number
+  to?: number
+  expected?: string[]
+  found?: string
+}
+
+export const setEditorDiags = StateEffect.define<EditorDiag[]>()
+export const setActiveDiag = StateEffect.define<{ id: string | null; pulse?: number }>()
+
+interface ResolvedDiag {
+  diag: EditorDiag
+  from: number
+  to: number
+  lineNum: number
+  lineFrom: number
+  lineTo: number
+}
+
+function resolveDiagRange(doc: Text, d: EditorDiag): ResolvedDiag | null {
+  if (doc.length === 0) return null
+  if (d.from != null && d.to != null) {
+    let from = Math.max(0, Math.min(d.from, doc.length))
+    let to = Math.max(from, Math.min(d.to, doc.length))
+    const ln = doc.lineAt(from)
+    if (to === from && ln.length > 0) {
+      if (from < ln.to) to = from + 1
+      else {
+        let back = from
+        while (back > ln.from && /\s/.test(doc.sliceString(back - 1, back))) back--
+        if (back > ln.from) {
+          from = back - 1
+          to = back
+        }
+      }
+    }
+    return { diag: d, from, to, lineNum: ln.number, lineFrom: ln.from, lineTo: ln.to }
+  }
+  if (!d.line || d.line < 1 || d.line > doc.lines) return null
+  const ln = doc.line(d.line)
+  let from = ln.from
+  let to = ln.to
+  if (d.col != null && d.col >= 1) {
+    from = Math.min(ln.to, ln.from + Math.max(0, d.col - 1))
+    to = d.endCol != null && d.endCol > d.col ? Math.min(ln.to, ln.from + Math.max(0, d.endCol - 1)) : from
+    if (to <= from) {
+      if (from < ln.to) {
+        const rest = ln.text.slice(from - ln.from)
+        const tok = rest.match(/^[A-Za-z_][\w']*|\d+|"[^"]*"|[^\s\w]+/)?.[0]
+        to = Math.min(ln.to, from + (tok ? tok.length : 1))
+      } else if (ln.length > 0) {
+        let back = ln.to
+        while (back > ln.from && /\s/.test(ln.text[back - ln.from - 1])) back--
+        if (back > ln.from) {
+          from = back - 1
+          to = back
+        }
+      }
+    }
+  } else {
+    const start = ln.text.search(/\S/)
+    if (start >= 0) {
+      from = ln.from + start
+      to = ln.from + ln.text.replace(/\s+$/, '').length
+    }
+  }
+  return { diag: d, from, to, lineNum: ln.number, lineFrom: ln.from, lineTo: ln.to }
+}
+
+function inlineDiagSummary(d: EditorDiag): string {
+  if (d.kind === 'syntax' && d.expected && d.expected.length > 0) {
+    const exp = d.expected.slice(0, 3).join(', ') + (d.expected.length > 3 ? ', …' : '')
+    return `${d.title} — expected ${exp}`
+  }
+  if (d.kind === 'type' && d.detail) {
+    return `${d.title}: ${d.detail}`
+  }
+  return d.title
+}
+
+class InlineDiagWidget extends WidgetType {
+  constructor(
+    readonly diag: EditorDiag,
+    readonly extraCount: number,
+    readonly active: boolean,
+    readonly onSelect?: (id: string) => void
+  ) {
+    super()
+  }
+  override eq(other: InlineDiagWidget): boolean {
+    return (
+      other.diag.id === this.diag.id &&
+      other.diag.title === this.diag.title &&
+      other.diag.detail === this.diag.detail &&
+      other.extraCount === this.extraCount &&
+      other.active === this.active
+    )
+  }
+  override toDOM(): HTMLElement {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `disp-diag-inline disp-diag-inline-${this.diag.kind}${this.active ? ' active' : ''}`
+    btn.dataset.diagId = this.diag.id
+    btn.title = `${inlineDiagSummary(this.diag)} (click to focus)`
+    const glyph = document.createElement('span')
+    glyph.className = 'disp-diag-inline-glyph'
+    glyph.textContent = '⊘'
+    btn.appendChild(glyph)
+    const msg = document.createElement('span')
+    msg.className = 'disp-diag-inline-msg'
+    msg.textContent = inlineDiagSummary(this.diag)
+    btn.appendChild(msg)
+    if (this.extraCount > 0) {
+      const more = document.createElement('span')
+      more.className = 'disp-diag-inline-more'
+      more.textContent = `+${this.extraCount}`
+      btn.appendChild(more)
+    }
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      this.onSelect?.(this.diag.id)
+    })
+    return btn
+  }
+  override ignoreEvent(e: Event): boolean {
+    return e.type === 'mousedown' || e.type === 'click'
+  }
+}
+
+interface EditorDiagState {
+  diags: EditorDiag[]
+  resolved: ResolvedDiag[]
+  activeId: string | null
+  pulse: number
+  deco: DecorationSet
+}
+
+function buildDiagDecorations(
+  doc: Text,
+  diags: EditorDiag[],
+  activeId: string | null,
+  pulse: number,
+  onSelect?: (id: string) => void
+): { resolved: ResolvedDiag[]; deco: DecorationSet } {
+  const resolved: ResolvedDiag[] = []
+  for (const d of diags) {
+    const r = resolveDiagRange(doc, d)
+    if (r) resolved.push(r)
+  }
+  if (resolved.length === 0) return { resolved, deco: Decoration.none }
+
+  const items: { from: number; to?: number; deco: Decoration }[] = []
+  const byLine = new Map<number, ResolvedDiag[]>()
+  for (const r of resolved) {
+    const arr = byLine.get(r.lineNum)
+    if (arr) arr.push(r)
+    else byLine.set(r.lineNum, [r])
+
+    if (r.to > r.from) {
+      items.push({
+        from: r.from,
+        to: r.to,
+        deco: Decoration.mark({ class: `disp-diag-squiggle disp-diag-squiggle-${r.diag.kind}` })
+      })
+    }
+    if (activeId && r.diag.id === activeId) {
+      const pulseClass = pulse % 2 === 0 ? 'disp-diag-pulse-a' : 'disp-diag-pulse-b'
+      items.push({
+        from: r.lineFrom,
+        deco: Decoration.line({ class: `disp-diag-line-active disp-diag-line-${r.diag.kind} ${pulseClass}` })
+      })
+      if (r.to > r.from) {
+        items.push({
+          from: r.from,
+          to: r.to,
+          deco: Decoration.mark({ class: `disp-diag-span-active disp-diag-span-${r.diag.kind}` })
+        })
+      }
+    }
+  }
+
+  // One compact VS Code-style inline start preview per errored line
+  for (const [, list] of byLine) {
+    const primary = (activeId ? list.find((r) => r.diag.id === activeId) : undefined) ?? list[0]
+    items.push({
+      from: primary.lineTo,
+      deco: Decoration.widget({
+        widget: new InlineDiagWidget(primary.diag, list.length - 1, primary.diag.id === activeId, onSelect),
+        side: 3
+      })
+    })
+  }
+
+  return {
+    resolved,
+    deco: Decoration.set(
+      items.map((it) => (it.to != null ? it.deco.range(it.from, it.to) : it.deco.range(it.from))),
+      true
+    )
+  }
+}
+
+function createDiagField(link: PlaygroundLink) {
+  const onSelect = (id: string) => link.selectError?.(id)
+  return StateField.define<EditorDiagState>({
+    create: () => ({ diags: [], resolved: [], activeId: null, pulse: 0, deco: Decoration.none }),
+    update(state, tr) {
+      let diags = state.diags
+      let activeId = state.activeId
+      let pulse = state.pulse
+      let dirty = false
+      for (const e of tr.effects) {
+        if (e.is(setEditorDiags)) {
+          diags = e.value
+          dirty = true
+        } else if (e.is(setActiveDiag)) {
+          if (activeId !== e.value.id || (e.value.pulse != null && e.value.pulse !== pulse)) {
+            activeId = e.value.id
+            if (e.value.pulse != null) pulse = e.value.pulse
+            dirty = true
+          }
+        }
+      }
+      if (dirty) {
+        const { resolved, deco } = buildDiagDecorations(tr.state.doc, diags, activeId, pulse, onSelect)
+        return { diags, resolved, activeId, pulse, deco }
+      }
+      if (tr.docChanged) {
+        const deco = state.deco.map(tr.changes)
+        const resolved = state.resolved.map((r) => {
+          const from = tr.changes.mapPos(r.from)
+          const to = Math.max(from, tr.changes.mapPos(r.to))
+          const ln = tr.state.doc.lineAt(Math.min(from, tr.state.doc.length))
+          return { ...r, from, to, lineNum: ln.number, lineFrom: ln.from, lineTo: ln.to }
+        })
+        return { ...state, resolved, deco }
+      }
+      return state
+    },
+    provide: (f) => EditorView.decorations.from(f, (s) => s.deco)
+  })
+}
+
+function diagHover(diagField: StateField<EditorDiagState>) {
+  return hoverTooltip((view, pos): Tooltip | null => {
+    const st = view.state.field(diagField, false)
+    if (!st || st.resolved.length === 0) return null
+    const line = view.state.doc.lineAt(pos)
+    let hits = st.resolved.filter((r) => pos >= Math.max(0, r.from - 1) && pos <= Math.max(r.to, r.from + 1))
+    if (hits.length === 0 && pos >= line.to - 1) {
+      // Hovering right at EOL / over the inline error preview shows all errors on this line
+      hits = st.resolved.filter((r) => r.lineNum === line.number)
+    }
+    if (hits.length === 0) return null
+    const anchor = hits[0]
+    return {
+      pos: anchor.from,
+      end: Math.max(anchor.to, anchor.from),
+      above: true,
+      create() {
+        const dom = document.createElement('div')
+        dom.className = hits.every((h) => h.diag.kind === 'type') ? 'disp-diag-hover disp-diag-hover-only-type' : 'disp-diag-hover'
+        for (const h of hits) {
+          const d = h.diag
+          const item = document.createElement('div')
+          item.className = `disp-diag-hover-item disp-diag-hover-${d.kind}`
+          const meta = document.createElement('div')
+          meta.className = 'disp-diag-hover-meta'
+          const badge = document.createElement('span')
+          badge.className = `disp-diag-hover-kind disp-diag-hover-kind-${d.kind}`
+          badge.textContent = d.kind
+          meta.appendChild(badge)
+          const loc = document.createElement('span')
+          loc.className = 'disp-diag-hover-loc'
+          loc.textContent = d.col ? `Ln ${d.line}, Col ${d.col}` : `Ln ${d.line}`
+          meta.appendChild(loc)
+          item.appendChild(meta)
+
+          const title = document.createElement('div')
+          title.className = 'disp-diag-hover-title'
+          title.textContent = d.title
+          item.appendChild(title)
+
+          if (d.detail) {
+            const detail = document.createElement('div')
+            detail.className = 'disp-diag-hover-detail'
+            detail.textContent = d.detail
+            item.appendChild(detail)
+          }
+
+          if (d.expected && d.expected.length > 0) {
+            const syn = document.createElement('div')
+            syn.className = 'disp-diag-hover-syn'
+            const expLbl = document.createElement('span')
+            expLbl.className = 'disp-diag-hover-lbl'
+            expLbl.textContent = 'Expected'
+            syn.appendChild(expLbl)
+            for (const tok of d.expected.slice(0, 8)) {
+              const code = document.createElement('code')
+              code.textContent = tok
+              syn.appendChild(code)
+            }
+            if (d.expected.length > 8) {
+              const more = document.createElement('span')
+              more.className = 'disp-diag-hover-more'
+              more.textContent = `+${d.expected.length - 8}`
+              syn.appendChild(more)
+            }
+            if (d.found) {
+              const fLbl = document.createElement('span')
+              fLbl.className = 'disp-diag-hover-lbl'
+              fLbl.textContent = 'Found'
+              syn.appendChild(fLbl)
+              const fc = document.createElement('code')
+              fc.className = 'disp-diag-hover-found'
+              fc.textContent = d.found
+              syn.appendChild(fc)
+            }
+            item.appendChild(syn)
+          }
+          dom.appendChild(item)
+        }
+        return { dom }
+      }
+    }
+  }, { hoverTime: 180 })
+}
+
 const theme = EditorView.theme({
   '.disp-cost-gutter': { width: '14px' },
   '.disp-cost': { height: '100%', position: 'relative', minHeight: '1em' },
@@ -723,6 +1129,21 @@ const theme = EditorView.theme({
     borderRadius: '3px',
     padding: '0 3px',
     marginRight: '3px',
+    userSelect: 'none',
+    pointerEvents: 'none'
+  },
+  '.disp-type-inlay': {
+    display: 'inline-block',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.82em',
+    lineHeight: '1.28',
+    color: 'color-mix(in oklab, var(--hl-type) 72%, var(--fg-muted))',
+    background: 'color-mix(in oklab, var(--accent) 9%, transparent)',
+    border: '1px solid color-mix(in oklab, var(--hl-type) 24%, var(--border))',
+    borderRadius: '5px',
+    padding: '0 4px',
+    margin: '0 2px 0 4px',
+    verticalAlign: '0.5px',
     userSelect: 'none',
     pointerEvents: 'none'
   },
@@ -757,9 +1178,189 @@ const theme = EditorView.theme({
   '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontFamily: 'var(--font-body)', fontSize: '12.5px' },
   '.cm-textfield': { background: 'var(--bg-panel)', border: '1px solid var(--border-strong)', borderRadius: '5px', color: 'var(--fg)' },
   '.cm-button': { background: 'var(--bg-panel)', backgroundImage: 'none', border: '1px solid var(--border-strong)', borderRadius: '5px', color: 'var(--fg)' },
+  // unified diagnostics: exact squiggles, inline Error-Lens preview, active spotlight, rich hover
+  '.disp-diag-squiggle': {
+    textDecorationLine: 'underline',
+    textDecorationStyle: 'wavy',
+    textDecorationColor: 'var(--err)',
+    textUnderlineOffset: '3px'
+  },
+  '.disp-diag-squiggle-type': {
+    textDecorationColor: 'var(--warn)'
+  },
+  '.cm-line.disp-diag-line-active': {
+    background: 'color-mix(in oklab, var(--err) 12%, transparent)',
+    boxShadow: 'inset 3px 0 0 var(--err)'
+  },
+  '.cm-line.disp-diag-line-active.disp-diag-line-type': {
+    background: 'color-mix(in oklab, var(--warn) 12%, transparent)',
+    boxShadow: 'inset 3px 0 0 var(--warn)'
+  },
+  '.cm-line.disp-diag-pulse-a': {
+    animation: 'dispDiagPulseA 0.75s ease-out'
+  },
+  '.cm-line.disp-diag-pulse-b': {
+    animation: 'dispDiagPulseB 0.75s ease-out'
+  },
+  '@keyframes dispDiagPulseA': {
+    '0%': { background: 'color-mix(in oklab, var(--err) 30%, transparent)' },
+    '100%': { background: 'color-mix(in oklab, var(--err) 12%, transparent)' }
+  },
+  '@keyframes dispDiagPulseB': {
+    '0%': { background: 'color-mix(in oklab, var(--err) 30%, transparent)' },
+    '100%': { background: 'color-mix(in oklab, var(--err) 12%, transparent)' }
+  },
+  '.disp-diag-span-active': {
+    background: 'color-mix(in oklab, var(--err) 26%, transparent)',
+    outline: '1px solid color-mix(in oklab, var(--err) 68%, transparent)',
+    borderRadius: '3px'
+  },
+  '.disp-diag-span-active.disp-diag-span-type': {
+    background: 'color-mix(in oklab, var(--warn) 24%, transparent)',
+    outline: '1px solid color-mix(in oklab, var(--warn) 65%, transparent)'
+  },
+  '.disp-diag-inline': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.32em',
+    marginLeft: '1.15em',
+    padding: '0 0.45em',
+    maxWidth: 'min(48ch, 50%)',
+    verticalAlign: 'baseline',
+    border: '1px solid color-mix(in oklab, var(--err) 22%, transparent)',
+    borderRadius: '4px',
+    background: 'color-mix(in oklab, var(--err) 8%, transparent)',
+    color: 'color-mix(in oklab, var(--err) 86%, var(--fg))',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.78em',
+    lineHeight: '1.35',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    transition: 'background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease'
+  },
+  '.disp-diag-inline:hover, .disp-diag-inline.active': {
+    background: 'color-mix(in oklab, var(--err) 17%, transparent)',
+    borderColor: 'color-mix(in oklab, var(--err) 52%, transparent)'
+  },
+  '.disp-diag-inline-type': {
+    borderColor: 'color-mix(in oklab, var(--warn) 26%, transparent)',
+    background: 'color-mix(in oklab, var(--warn) 9%, transparent)',
+    color: 'color-mix(in oklab, var(--warn) 88%, var(--fg))'
+  },
+  '.disp-diag-inline-type:hover, .disp-diag-inline-type.active': {
+    background: 'color-mix(in oklab, var(--warn) 18%, transparent)',
+    borderColor: 'color-mix(in oklab, var(--warn) 55%, transparent)'
+  },
+  '.disp-diag-inline-glyph': {
+    flex: 'none',
+    fontSize: '0.9em',
+    opacity: '0.85'
+  },
+  '.disp-diag-inline-msg': {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap'
+  },
+  '.disp-diag-inline-more': {
+    flex: 'none',
+    fontSize: '0.85em',
+    opacity: '0.75',
+    marginLeft: '0.15em'
+  },
+  '.disp-diag-hover': {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    padding: '8px 10px',
+    maxWidth: '54ch',
+    fontFamily: 'var(--font-body)',
+    fontSize: '12.5px',
+    borderLeft: '3px solid var(--err)',
+    borderRadius: '7px'
+  },
+  '.disp-diag-hover.disp-diag-hover-only-type': {
+    borderLeftColor: 'var(--warn)'
+  },
+  '.disp-diag-hover-item + .disp-diag-hover-item': {
+    paddingTop: '6px',
+    borderTop: '1px solid var(--border)'
+  },
+  '.disp-diag-hover-meta': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginBottom: '3px'
+  },
+  '.disp-diag-hover-kind': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '10px',
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: '0.06em',
+    padding: '1px 5px',
+    borderRadius: '4px',
+    background: 'color-mix(in oklab, var(--err) 18%, transparent)',
+    color: 'var(--err)'
+  },
+  '.disp-diag-hover-kind-type': {
+    background: 'color-mix(in oklab, var(--warn) 20%, transparent)',
+    color: 'var(--warn)'
+  },
+  '.disp-diag-hover-loc': {
+    marginLeft: 'auto',
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    color: 'var(--fg-faint)'
+  },
+  '.disp-diag-hover-title': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '12px',
+    lineHeight: '1.45',
+    color: 'var(--fg)',
+    wordBreak: 'break-word'
+  },
+  '.disp-diag-hover-detail': {
+    marginTop: '3px',
+    fontSize: '12px',
+    lineHeight: '1.4',
+    color: 'var(--fg-muted)'
+  },
+  '.disp-diag-hover-syn': {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '4px 5px',
+    marginTop: '5px'
+  },
+  '.disp-diag-hover-lbl': {
+    fontSize: '10.5px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    color: 'var(--fg-faint)'
+  },
+  '.disp-diag-hover-syn code': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '11px',
+    padding: '1px 5px',
+    borderRadius: '4px',
+    background: 'var(--bg-panel)',
+    border: '1px solid var(--border)',
+    color: 'var(--fg)'
+  },
+  '.disp-diag-hover-syn code.disp-diag-hover-found': {
+    borderColor: 'color-mix(in oklab, var(--err) 45%, var(--border))',
+    color: 'var(--err)'
+  },
+  '.disp-diag-hover-more': {
+    fontSize: '11px',
+    color: 'var(--fg-faint)'
+  }
 })
 
 export function playgroundExtensions(link: PlaygroundLink): Extension[] {
+  const diagField = createDiagField(link)
   return [
     highlightSpecialChars(),
     dropCursor(),
@@ -773,21 +1374,27 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     costGutter,
     subjectField,
     glowPlugin,
+    diagField,
+    diagHover(diagField),
     highlightSelectionMatches({ highlightWordAroundCursor: true, minSelectionLength: 2, wholeWords: true }),
     autocompletion({
       override: [synCompletionSource, completionSource(link)],
       activateOnTypingDelay: 40,
+      interactionDelay: 0,
       maxRenderedOptions: 60,
       icons: false,
       tooltipClass: () => 'disp-complete'
     }),
-    ...synAnalyzerExtensions(),
+    ...synAnalyzerExtensions({ hover: false, underline: false }),
     signatureField(link),
     nameHover(link),
     hintPlugin(link),
+    typeInlaysEnabledField,
+    typeInlayPlugin,
     theme,
     Prec.high(
       keymap.of([
+        { key: 'Tab', run: acceptCompletion },
         ...closeBracketsKeymap,
         ...completionKeymap,
         ...foldKeymap,
