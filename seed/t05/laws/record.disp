@@ -9,3 +9,7 @@ record_nil_only_nil : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} =>
 	Fn(Eq(t05_check(d, f, TRecord(nil), v), true), Eq(v, nil))))) := {_d, _f, _v, _p} => t
 record_empty_field : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {a} => Pi(Tree, {b} =>
 	Eq(t05_check(d, f, TRecord(cons(TEmpty, cons(TUnit, nil))), pair(a, b)), false))))) := {_d, _f, _a, _b} => t
+record_stem_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} =>
+	Eq(t05_check(d, f, TRecord(cons(TUnit, cons(TUnit, nil))), t(x)), false)))) := {_d, _f, _x} => t
+record_single_empty : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} =>
+	Eq(t05_check(d, f, TRecord(cons(TEmpty, nil)), v), false)))) := {_d, _f, _v} => t

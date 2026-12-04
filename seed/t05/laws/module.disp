@@ -1,0 +1,24 @@
+// `T_0`-checked laws: `t05_check_module` accepts only a list of `pair(name, pair(T, v))`
+// entries, rejecting a malformed list, entry, or claim anywhere in it, for every depth and fuel.
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+module_stem_list : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} => Eq(t05_check_module(d, f, t(x)), false)))) := {_d, _f, _x} => t
+module_leaf_entry : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {rest} => Eq(t05_check_module(d, f, cons(t, rest)), false)))) := {_d, _f, _rest} => t
+module_stem_entry : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} => Pi(Tree, {rest} =>
+	Eq(t05_check_module(d, f, cons(t(x), rest)), false))))) := {_d, _f, _x, _rest} => t
+module_leaf_claim : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} => Pi(Tree, {rest} =>
+	Eq(t05_check_module(d, f, cons(pair(n, t), rest)), false))))) := {_d, _f, _n, _rest} => t
+module_stem_claim : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} => Pi(Tree, {x} => Pi(Tree, {rest} =>
+	Eq(t05_check_module(d, f, cons(pair(n, t(x)), rest)), false)))))) := {_d, _f, _n, _x, _rest} => t
+
+// A good head does not excuse a malformed or failing tail.
+module_unit : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} =>
+	Eq(t05_check_module(d, succ(f), cons(pair(n, pair(TUnit, t)), nil)), true)))) := {_d, _f, _n} => t
+module_stem_tail : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} => Pi(Tree, {x} =>
+	Eq(t05_check_module(d, f, cons(pair(n, pair(TUnit, t)), t(x))), false))))) := {_d, _f, _n, _x} => t
+module_empty_tail : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} => Pi(Tree, {m} => Pi(Tree, {v} =>
+	Eq(t05_check_module(d, f, cons(pair(n, pair(TUnit, t)), cons(pair(m, pair(TEmpty, v)), nil))), false)))))) := {_d, _f, _n, _m, _v} => t
