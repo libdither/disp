@@ -58,14 +58,14 @@ jobs:
 
   seed-rocq:
     name: Seed Rocq 9 Verification
-    runs-on: ubuntu-latest
-    container:
-      image: rocq/rocq-prover:9.1
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Compile Rocq 9 seed Tree, SeedTree, Spec, Proofs
-        run: ./seed/verify.sh --rocq
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
+            bash -lc 'eval "$(opam env)" && ./seed/verify.sh --rocq'
 
   seed-check:
     name: Seed Verification Summary
