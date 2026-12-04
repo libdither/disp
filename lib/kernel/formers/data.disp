@@ -206,7 +206,8 @@ raw {
 				Chk.if_tagged(pair("Record", fields_v), p, {
 					(hd, tl) <- Chk.split_fork(p)
 					_        <- Chk.val(T1, hd)
-					record_check_fields(rest, tl)
+					_        <- record_check_fields(rest, tl)
+					Chk.pure(p)
 				})
 			}
 		}
