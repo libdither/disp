@@ -5,6 +5,7 @@
   // research/awesome-langs through the virtual:awesome-langs module.
   import { onMount } from 'svelte'
   import { replaceState } from '$app/navigation'
+  import { base } from '$app/paths'
   import Radar, { type RadarSeries } from './Radar.svelte'
   import ClauseDots, { parseClauses, splitClause } from './ClauseDots.svelte'
   import AxisIcon from './AxisIcon.svelte'
@@ -222,6 +223,11 @@
           <input type="checkbox" bind:checked={onlyAhead} />
           only ahead of disp {sortAxis && sortAxis !== 'frontier' ? `on ${sortAxis}` : '(any axis)'}
         </label>
+        <span class="wiki-links">
+          <a href="{base}/compare/wiki">Browse wiki</a>
+          <span aria-hidden="true">·</span>
+          <a href="{base}/compare/rubric">Rubric</a>
+        </span>
         <span class="hint"><strong>Hover for details</strong> · <strong>Click to sort</strong> · <strong>Check two to compare below</strong></span>
       </div>
       <div class="matrix-wrap" onscroll={hideTip}>
@@ -306,7 +312,7 @@
       {#if unscored.length}
         <p class="also">
           Also surveyed, unscored:
-          {#each unscored as l, i (l.slug)}{i ? ', ' : ''}<a href={l.sourceUrl} target="_blank" rel="noopener">{l.name}</a>{/each}.
+          {#each unscored as l, i (l.slug)}{i ? ', ' : ''}<a href="{base}/compare/{l.slug}">{l.name}</a>{/each}.
         </p>
       {/if}
     </div>
@@ -330,11 +336,12 @@
       {#if lang}
         <article class="card detail" style:--row-color={SLOT_COLORS[p.slot]}>
           <header>
-            <h3><i class="sw" aria-hidden="true"></i>{lang.name}</h3>
+            <h3><i class="sw" aria-hidden="true"></i><a class="detail-title-link" href="{base}/compare/{lang.slug}">{lang.name}</a></h3>
             {#if lang.author}<span class="author">{lang.author}</span>{/if}
             <span class="links">
+              <a class="wiki-art-link" href="{base}/compare/{lang.slug}">full article</a>
               {#if lang.repoUrl}<a href={lang.repoUrl} target="_blank" rel="noopener">repo</a>{/if}
-              <a href={lang.sourceUrl} target="_blank" rel="noopener">full write-up</a>
+              <a href={lang.sourceUrl} target="_blank" rel="noopener">source</a>
             </span>
             <button class="close" onclick={() => toggle(lang.slug)} aria-label="remove {lang.name} from the comparison">✕</button>
           </header>
@@ -447,6 +454,21 @@
     align-items: center;
     gap: 0.4em;
     cursor: pointer;
+  }
+  .wiki-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-left: auto;
+    font-size: 0.8rem;
+  }
+  .wiki-links a {
+    color: var(--accent);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .wiki-links a:hover {
+    text-decoration: underline;
   }
   .hint {
     color: var(--fg-faint);
@@ -722,6 +744,17 @@
     gap: 0.45em;
     margin: 0;
     font-size: 1.2rem;
+  }
+  .detail-title-link {
+    color: inherit;
+    text-decoration: none;
+  }
+  .detail-title-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .wiki-art-link {
+    font-weight: 600;
   }
   .author {
     color: var(--fg-muted);

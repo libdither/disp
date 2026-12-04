@@ -89,3 +89,73 @@ export interface LangsSummary {
 
 export const LEVEL_SYMBOL = ['✗', '◐', '✅'] as const
 export const LEVEL_WORD = ['absent', 'partial', 'has it'] as const
+
+export interface WikiTocItem {
+  id: string
+  text: string
+  level: 2 | 3
+}
+
+export interface WikiFootnote {
+  num: number
+  label: string
+  url: string
+  host: string
+  commit?: string
+  backIds: string[]
+}
+
+export interface DriftRepo {
+  repo: string
+  verifiedDate?: string
+  pushedAt?: string
+  commitsSince: number | null
+  driftDays: number | null
+  latestRelease?: string | null
+  latestReleaseDate?: string | null
+  stars?: number | null
+  archived?: boolean
+}
+
+export interface WikiPeer {
+  slug: string
+  name: string
+  average: number
+  frontier: boolean
+  closestOn: string
+}
+
+export interface WikiArticle {
+  slug: string
+  kind: 'lang' | 'graveyard' | 'rubric'
+  title: string
+  subtitle?: string
+  sourceUrl: string
+  metaLines: { key: string; html: string }[]
+  lang?: Lang
+  average?: number
+  frontierLayer?: number
+  toc: WikiTocItem[]
+  leadHtml: string
+  scorecard?: Record<AxisId, Score>
+  afterHtml: string
+  references: WikiFootnote[]
+  related: WikiPeer[]
+  driftCheckedAt?: string
+  drift?: DriftRepo[]
+}
+
+export interface WikiIndexEntry {
+  slug: string
+  kind: 'lang' | 'graveyard' | 'rubric'
+  name: string
+  author?: string
+  average: number | null
+  frontier: boolean
+  scores?: Record<AxisId, Score>
+  verifiedDate?: string
+  refCount: number
+  snippet: string
+  searchText: string
+  driftCommits?: number | null
+}
