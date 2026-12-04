@@ -24,7 +24,10 @@
     setCosts,
     setGlowName,
     setSubjectLines,
+    setEditorDiags,
+    setActiveDiag,
     type BufferIndex,
+    type EditorDiag,
     type PlaygroundLink
   } from '$lib/playground/editor-ext'
   import {
@@ -61,6 +64,10 @@
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
   let liveSynDiagItems = $state<InspectorError[]>([])
+  let selectedErrorId = $state<string | null>(null)
+  let hoveredErrorId = $state<string | null>(null)
+  let errorPulse = $state(0)
+  let editorMountSeq = $state(0)
   let inspPanel = $state<InspectorPanel>('build')
   let inspTreeTab = $state<'build' | 'try'>('build')
   let inspHasParams = $state(false)
@@ -78,13 +85,18 @@
       const doc = v.state.doc
       liveSynDiagItems = st.diags.map((d, idx) => {
         const pos = Math.max(0, Math.min(d.start, doc.length))
+        const endPos = Math.max(pos, Math.min(d.end, doc.length))
         const ln = doc.lineAt(pos)
+        const endCol = endPos <= ln.to ? endPos - ln.from + 1 : ln.length + 1
         return {
           id: `syn-${d.tokPos}-${idx}`,
           kind: 'syntax',
           title: `Unexpected ${d.found}`,
           line: ln.number,
           col: pos - ln.from + 1,
+          endCol,
+          from: pos,
+          to: endPos,
           expected: d.expected,
           found: d.found
         }
@@ -92,6 +104,26 @@
     } else {
       liveSynDiagItems = []
     }
+  }
+
+  function selectError(err: InspectorError, opts?: { openPanel?: boolean }) {
+    selectedErrorId = err.id
+    errorPulse++
+    if (opts?.openPanel) {
+      autoErrorMode = false
+      inspPanel = 'error'
+      if (!narrow && !inspOpen) {
+        inspOpen = true
+        persistLayout()
+      }
+    }
+    if (narrow && !opts?.openPanel) pane = 'code'
+    if (err.line) editorApi?.gotoPos(err.line, err.col)
+  }
+
+  function selectErrorById(id: string) {
+    const err = inspectorErrors.find((e) => e.id === id)
+    if (err) selectError(err, { openPanel: true })
   }
 
   function focusErrors(line?: number) {
@@ -102,7 +134,14 @@
       inspOpen = true
       persistLayout()
     }
-    if (line) goto(line)
+    const match = (line ? inspectorErrors.find((e) => e.line === line) : undefined) ?? inspectorErrors[0]
+    if (match) {
+      selectedErrorId = match.id
+      errorPulse++
+      if (match.line) editorApi?.gotoPos(match.line, match.col)
+    } else if (line) {
+      goto(line)
+    }
   }
 
   function selectInspSlide(p: InspectorPanel) {
@@ -184,6 +223,7 @@
     prev.doc = view?.state.doc.toString() ?? prev.doc
     const saved = tabStates.get(id)
     const old = editorApi?.swapState(saved?.state ?? null, next.doc)
+    editorMountSeq++
     if (old && scroll) tabStates.set(prev.id, { state: old, scroll })
     if (saved) view?.dispatch({ effects: saved.scroll })
     currentDoc = next.doc
@@ -354,7 +394,8 @@
     jumpDef: (name) => void jumpDef(name),
     back: navBack,
     rename: startRename,
-    nextProblem
+    nextProblem,
+    selectError: selectErrorById
   }
   const extensions = playgroundExtensions(link)
 
@@ -401,16 +442,18 @@
   }
 
   const problems = $derived.by(() => {
-    const out: { line: number; kind: 'fail' | 'error' }[] = []
-    if (outcome?.errorLine) out.push({ line: outcome.errorLine, kind: 'error' })
+    const out: { line: number; col?: number; kind: 'fail' | 'error'; err?: InspectorError }[] = []
+    for (const e of inspectorErrors) if (e.line) out.push({ line: e.line, col: e.col, kind: 'error', err: e })
     for (const t of outcome?.tests ?? []) if (!t.pass && t.line) out.push({ line: t.line, kind: 'fail' })
-    return out.sort((a, b) => a.line - b.line)
+    return out.sort((a, b) => a.line - b.line || (a.col ?? 0) - (b.col ?? 0))
   })
   function nextProblem() {
     if (problems.length === 0) return
     const v = editorApi?.view()
     const cur = v ? v.state.doc.lineAt(v.state.selection.main.head).number : 0
-    goto((problems.find((p) => p.line > cur) ?? problems[0]).line)
+    const next = problems.find((p) => p.line > cur) ?? problems[0]
+    if (next.err) selectError(next.err, { openPanel: true })
+    else goto(next.line)
   }
 
   // ---- toasts ---------------------------------------------------------------
@@ -465,15 +508,6 @@
           ]
         })
       else marks.push({ line, focusFrom: t.line, kind: 'fail', note: '✗', block: `got  ${t.lhs ?? '?'}\nwant ${t.rhs ?? '?'}` })
-    }
-    const markedErrLines = new Set<number>()
-    for (const te of out.typeErrors ?? []) {
-      if (!te.line) continue
-      markedErrLines.add(te.line)
-      marks.push({ line: te.line, kind: 'error' })
-    }
-    if (out.error && out.errorLine && !markedErrLines.has(out.errorLine)) {
-      marks.push({ line: out.errorLine, kind: 'error' })
     }
     return marks
   }
@@ -816,6 +850,10 @@
     const line = v.state.doc.lineAt(head)
     cursorLine = line.number
     cursorCol = head - line.from + 1
+    if (selectedErrorId) {
+      const sel = inspectorErrors.find((e) => e.id === selectedErrorId)
+      if (!sel || sel.line !== line.number) selectedErrorId = null
+    }
     clearTimeout(cursorTimer)
     cursorTimer = setTimeout(updateSubject, 70)
   }
@@ -1285,7 +1323,9 @@
           kind: 'type',
           title: `Type check rejected \`${te.name}\``,
           detail: te.reason ?? 'Value does not satisfy its declared type.',
-          line: te.line
+          line: te.line,
+          col: te.col,
+          endCol: te.endCol
         })
       }
     } else if (outcome?.error) {
@@ -1293,15 +1333,61 @@
         id: 'runtime-error',
         kind: 'runtime',
         title: outcome.error,
-        line: outcome.errorLine
+        line: outcome.errorLine,
+        col: outcome.errorCol,
+        endCol: outcome.errorEndCol
       })
     }
     return out
+  })
+  const cursorErrorId = $derived(inspectorErrors.find((e) => e.line === cursorLine)?.id ?? null)
+  const activeErrorId = $derived.by(() => {
+    if (hoveredErrorId && inspectorErrors.some((e) => e.id === hoveredErrorId)) return hoveredErrorId
+    if (selectedErrorId && inspectorErrors.some((e) => e.id === selectedErrorId)) return selectedErrorId
+    return cursorErrorId
   })
   const memPct = $derived(Math.min(100, (disp.memBytes / (4096 * 1024 * 1024)) * 100))
   const narrow = $derived(shellW < 820)
   const inspShowing = $derived(narrow ? pane === 'tree' : inspOpen)
   const inspSlideIdx = $derived(inspPanel === 'error' ? 0 : inspPanel === 'build' ? 1 : 2)
+
+  // Keep CodeMirror's unified diagnostics (exact squiggles, inline Error-Lens hints, hover tooltips, active spotlight) synced.
+  $effect(() => {
+    void editorMountSeq
+    const diags: EditorDiag[] = inspectorErrors
+      .filter((e): e is InspectorError & { line: number } => e.line != null)
+      .map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        title: e.title,
+        detail: e.detail,
+        line: e.line,
+        col: e.col,
+        endCol: e.endCol,
+        from: e.from,
+        to: e.to,
+        expected: e.expected,
+        found: e.found
+      }))
+    untrack(() => {
+      const v = editorApi?.view()
+      if (!v) return
+      v.dispatch({ effects: setEditorDiags.of(diags) })
+      if (selectedErrorId && !diags.some((d) => d.id === selectedErrorId)) selectedErrorId = null
+      if (hoveredErrorId && !diags.some((d) => d.id === hoveredErrorId)) hoveredErrorId = null
+    })
+  })
+
+  $effect(() => {
+    void editorMountSeq
+    const id = activeErrorId
+    const pulse = errorPulse
+    untrack(() => {
+      const v = editorApi?.view()
+      if (!v) return
+      v.dispatch({ effects: setActiveDiag.of({ id, pulse }) })
+    })
+  })
 
   // Temporarily slide to Errors while errors exist, then slide right back to the user's tree tab once fixed.
   $effect(() => {
@@ -1583,12 +1669,15 @@
         {extensions}
         ownHover
         {onCursor}
-        api={(a) => (editorApi = a)}
+        api={(a) => {
+          editorApi = a
+          editorMountSeq++
+        }}
       />
       {#if problems.length > 0 && editorApi}
         <div class="ruler" aria-hidden="true">
-          {#each problems as p (`${p.kind}${p.line}`)}
-            <button class="tick {p.kind}" tabindex="-1" style="top:{((p.line - 1) / Math.max(1, editorApi.view().state.doc.lines)) * 100}%" onclick={() => goto(p.line)} title="line {p.line}" aria-label="go to line {p.line}"></button>
+          {#each problems as p, idx (`${p.kind}-${p.line}-${idx}`)}
+            <button class="tick {p.kind}" tabindex="-1" style="top:{((p.line - 1) / Math.max(1, editorApi.view().state.doc.lines)) * 100}%" onclick={() => (p.err ? selectError(p.err, { openPanel: true }) : goto(p.line))} title="line {p.line}" aria-label="go to line {p.line}"></button>
           {/each}
         </div>
       {/if}
@@ -1615,6 +1704,9 @@
           notRunWhy={isDependent(currentDoc) ? "This file declares what it's given, so it only runs through a file that opens it, like playground.disp." : undefined}
           fileError={outcome?.error ? { line: outcome.errorLine } : null}
           errors={inspectorErrors}
+          {activeErrorId}
+          onSelectError={(err) => selectError(err)}
+          onHoverError={(err) => (hoveredErrorId = err?.id ?? null)}
           panel={inspPanel}
           onPanelChange={onInspectorPanelChange}
           onHasParams={(v) => (inspHasParams = v)}
