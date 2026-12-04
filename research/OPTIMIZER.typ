@@ -27,26 +27,38 @@
 #v(1em)
 
 #note[
-  *Status.* Active design proposal. (2026-08-17: the landed licensing layers this
-  document cites — relation objects, `license_guard` variants, the opt_q1 slice —
-  ride the kernel now archived at `archive/live-kernel/`; they have not yet been
-  re-landed on the promoted kernel at `lib/kernel/`.) This document *consolidates* the prior optimizer stack
-  into one coherent design and works out the connections between its layers. It folds and
-  replaces, in full:
-  `research/OPTIMIZER.md` (the reading-map + staging-axis framing),
-  `research/EQUALITY_FOR_VERIFIED_OPTIMIZATION.md` (the equality layer),
-  `research/OPERATIONAL_EQUIVALENCE_LICENSING.md` (the soundness/licensing relation),
-  `research/VERIFIED_OPTIMIZER_IMPLEMENTATION.md` (the build-on-current-code plan), and
-  `research/interaction-combinator/DISP_BACKPROP.typ` (synthesis-as-reverse-mode), plus the
-  empirical `research/SUPERPOSITION_FINDINGS.md`. Those files are *deleted*; their detailed
-  treatments — option-by-option equality analysis, the categorical/semiring development of
-  reverse-mode, the per-test superposition results — remain recoverable in git history and are
-  cited inline where this design compresses them. The *substrate* (the interaction-net
-  reducer) keeps its own spec: `research/interaction-combinator/{tc-net.typ, RUST_IC_NET_DESIGN.md}`.
-  Type-theory foundations stay in `archive/live-kernel/TYPE_THEORY.typ` and `research/effects-and-coeffects.typ`.
-  Open items are flagged inline and collected in §11.
+  *Status (2026-12-04).* Historical unified design for the materialized-net / reverse-mode
+  optimizer branch (still unbuilt on `rust-ic-net`). The *active, landed* optimization flywheel
+  instead runs over hash-consed `wasm-eval` (`evaluators/wasm-eval/flywheel/`, `lib/wasm/`,
+  `lib/search/{scorer,refine,repr_difflist,repr_binnat,repr_cubical}.disp`, `src/opt/store.ts`):
+  tropical-semiring `Score := Option(Nat)` towers (`L_0 <= L_1 <= L`), kernel-certified guarded
+  `Nat <-> U64` views (`strictKernel: true`), cubical `Kan.coe` and `Equiv` representation swaps,
+  unboxed multi-op `U64` DAG fusion, Rust `egg 0.11` equality saturation, and Tier-2 checker
+  acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`).
+  The Track F roadmap (folding `Library` + `Policy` into `SearchOpt`, anti-overfitting `MetaTower`,
+  Wake–Sleep MDL compression, Levin ordering, and MAP-Elites weaning off external LLMs) lives in
+  `FLYWHEEL_PLAN.md`.
 
-  *None of this is built.* Most of the *substrate* exists (§3, §10); the optimizer is research.
+  *Universal-optimizer lineage (folded from the retired `research/NATURE_OF_OPTIMIZERS.md`):*
+  formal spec-driven universal search — Levin search (1973), Schmidhuber's
+  #link("https://arxiv.org/pdf/cs/0207097#page=5")[Optimal Ordered Problem Solver (OOPS, 2004)],
+  and #link("https://arxiv.org/pdf/1811.10928#page=4")[Levin tree search (Orseau et al., 2018)] —
+  establishes that ordering candidates by `runtime / P(candidate | spec)` is bias-optimal, while
+  #link("https://arxiv.org/pdf/1111.3846#page=1")[Lattimore & Hutter (2011)] show compressibility /
+  bounded description length restores a free lunch over structured task distributions.
+  In program synthesis (#link("https://www.microsoft.com/en-us/research/publication/program-synthesis/")[Gulwani, Polozov & Singh 2017]),
+  intent (the type), search space (compressed e.g. via #link("https://arxiv.org/pdf/2206.07828#page=2")[ECTAs]),
+  and search technique (prior/policy) are distinct axes: the type alone does not supply the prior,
+  which is why `FLYWHEEL_PLAN.md` builds the prior explicitly via Wake–Sleep MDL library compression
+  (#link("https://arxiv.org/pdf/2006.08381#page=1")[DreamCoder],
+  #link("https://arxiv.org/pdf/2211.16605#page=1")[Stitch],
+  #link("https://arxiv.org/pdf/2212.04596#page=2")[babble]) rather than expecting raw tree search to find it.
+
+  The earlier documents folded into this spec (`OPTIMIZER.md`, `EQUALITY_FOR_VERIFIED_OPTIMIZATION.md`,
+  `OPERATIONAL_EQUIVALENCE_LICENSING.md`, `VERIFIED_OPTIMIZER_IMPLEMENTATION.md`,
+  `DISP_BACKPROP.typ`, `SUPERPOSITION_FINDINGS.md`, and `NATURE_OF_OPTIMIZERS.md`) remain
+  recoverable in git history. The interaction-net substrate keeps its spec in
+  `research/interaction-combinator/{tc-net.typ, RUST_IC_NET_DESIGN.md}`.
 ]
 
 = The design in one page
