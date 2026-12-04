@@ -6,6 +6,15 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
 		<meta name="color-scheme" content="light dark" />
 		<meta name="description" content="disp — a self-verifying dependently-typed language built on tree calculus. Types are programs; the checker checks itself." />
+		<style>
+			/* the opt-in for animated page loads (the motion itself is in transitions.css). It is inline
+			   because SvelteKit can start before the stylesheet arrives, and a browser that has not
+			   seen the opt-in by then drops the transition. */
+			@view-transition { navigation: auto; }
+			@media (prefers-reduced-motion: reduce) {
+				@view-transition { navigation: none; }
+			}
+		</style>
 		<script>
 			// resolve the theme before first paint, or the light palette flashes
 			// on a dark-mode load. The stored value is a word or a number between
@@ -13,6 +22,18 @@
 			// midpoint to data-theme. Keep in step with lib/theme.svelte.ts.
 			(function () {
 				var el = document.documentElement
+				// scripts are on; transitions.css keys its no-script rules on the absence of this
+				el.classList.add('js')
+				// a full page load between two of our pages (a reload link) animates like an in-page one
+				addEventListener('pageswap', function (e) {
+					if (e.viewTransition) el.classList.add('vt-nav')
+				})
+				addEventListener('pagereveal', function (e) {
+					var done = function () { el.classList.remove('vt-nav') }
+					if (!e.viewTransition) return done()
+					el.classList.add('vt-nav')
+					e.viewTransition.finished.then(done, done)
+				})
 				try {
 					var p = localStorage.getItem('disp-theme')
 					var m = p === 'light' ? 0 : p === 'dark' ? 1 : p ? Number(p) : NaN
@@ -38,6 +59,12 @@
 				}
 			})()
 		</script>
+		<noscript>
+			<style>
+				/* controls that only scripts can work */
+				.appearance { display: none !important; }
+			</style>
+		</noscript>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
