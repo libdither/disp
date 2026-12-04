@@ -6,9 +6,11 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { rustEagerNativeArtifactPath } from "./rust-eager-native.js"
+import { wasmEvalArtifactPath } from "./wasm-eval.js"
 import { findMainCheckoutRoot, repoRoot } from "./worktree.js"
 
 export interface SnapshotSession {
+  readonly backendName?: string
   loadSnapshot?(path: string, stamp: string): boolean
   saveSnapshot?(path: string, stamp: string, minCost?: number): number
   recordCosts?(minCost?: number): void
@@ -18,8 +20,7 @@ export interface SnapshotSession {
 const DEFAULT_MIN_COST = 1000
 const SHARD_RE = /^memo-\d+of\d+\.bin$/
 
-let cachedStampArtifact: string | undefined
-let cachedStampValue: string | null = null
+const cachedStamps = new Map<string, string | null>()
 
 /// Whether persistent reduction caching is enabled (opt out with `DISP_MEMO_CACHE=0`).
 export function memoCacheEnabled(): boolean {
@@ -32,22 +33,26 @@ export function memoMinCost(): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_MIN_COST
 }
 
-/// Snapshot stamp pinning the exact `rust_eager.node` binary (cached in-process).
-export function memoCacheStamp(): string | null {
+/// Snapshot stamp pinning the active native addon binary (`wasm_eval.node` or `rust_eager.node`).
+export function memoCacheStamp(backendName?: string): string | null {
   if (!memoCacheEnabled()) return null
-  const artifact = rustEagerNativeArtifactPath()
-  if (artifact === cachedStampArtifact) return cachedStampValue
-  cachedStampArtifact = artifact
+  const artifact = backendName === "wasm-eval"
+    ? wasmEvalArtifactPath()
+    : rustEagerNativeArtifactPath()
+  if (cachedStamps.has(artifact)) return cachedStamps.get(artifact)!
   if (!existsSync(artifact)) {
-    cachedStampValue = null
+    cachedStamps.set(artifact, null)
     return null
   }
   try {
-    cachedStampValue = `v3:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`
+    const tag = backendName === "wasm-eval" ? "wasm-eval-v3" : "v3"
+    const stamp = `${tag}:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`
+    cachedStamps.set(artifact, stamp)
+    return stamp
   } catch {
-    cachedStampValue = null
+    cachedStamps.set(artifact, null)
+    return null
   }
-  return cachedStampValue
 }
 
 /// Primary (write-target) cache directory: `DISP_MEMO_CACHE_DIR` or `<repo>/.disp-test-cache`.
@@ -122,7 +127,7 @@ export interface LoadMemoResult {
 
 /// Adopt the first valid reduction snapshot for `session`. Safe no-op when disabled or unsupported.
 export function loadMemoCache(session: SnapshotSession | undefined, opts: LoadMemoOpts = {}): LoadMemoResult {
-  const stamp = memoCacheStamp()
+  const stamp = memoCacheStamp(session?.backendName)
   if (!stamp || !session?.loadSnapshot) return { loaded: false, staleCandidates: 0 }
   if (opts.recordCosts) session.recordCosts?.(memoMinCost())
   const candidates = findMemoSnapshots(opts)
@@ -150,7 +155,7 @@ export function saveMemoCache(
   targetPath: string,
   minCost = memoMinCost(),
 ): SaveMemoResult {
-  const stamp = memoCacheStamp()
+  const stamp = memoCacheStamp(session?.backendName)
   if (!stamp || !session?.saveSnapshot) return { outcome: -1, path: targetPath, ms: 0 }
   mkdirSync(dirname(targetPath), { recursive: true })
   const t0 = Date.now()
