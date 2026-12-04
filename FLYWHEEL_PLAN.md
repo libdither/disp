@@ -1,219 +1,87 @@
-# Flywheel Plan: From LLM-Assisted Optimization to a Self-Improving Compressor
+# Flywheel Plan: Compile-First, Proof-Producing E-Graph Optimization
 
 > Proposal for Track F (post PR [#91](https://github.com/libdither/disp/pull/91) and PR [#94](https://github.com/libdither/disp/pull/94)).  
-> Status: design proposal — supersedes ad-hoc search heuristics with a unified, evolvable optimizer architecture aimed at weaning off external LLMs cleanly.
+> Status: revised design proposal — unifies optimization around a once-verified Disp → `WTModule` compiler, a Disp-level proof-producing e-graph over `Equiv`/`Path` views, and composable untrusted search libraries (Ruler/Enumo, SAT/CDCL, optional LLM) behind one kernel-checked `Scorer`/`View` interface.
 
 ---
 
-## 1. The Goal in One Picture
+## 1. Root Intuition & The Unified Architecture
 
-Disp's endgame ([`GOALS.md`](GOALS.md)) is a **self-improving program optimizer**: hand it a specification (a type combined with a cost function, expressed as a single tree `Loss := Tree -> Score`), and it returns a verified, fast program — and when handed its own meta-loss (`MetaLoss : Loss`), it improves itself.
+Program optimization splits into **two fundamentally different jobs** that the earlier flywheel lumped together into blind Wasm search:
 
-Today, we have a working proof-carrying optimization loop (`evaluators/wasm-eval/flywheel/`), but it still leans on two crutches:
-1. A **hardcoded TypeScript cascade** (`RepSwap -> Egg -> Enum -> Claude`) with fixed budgets instead of balanced, prior-guided search.
-2. An **external LLM** (`ClaudeWorker`) for crossing hard algorithmic cliffs, whose token cost and latency never shrink as Disp gets faster.
+1. **Lowering (removing interpreter overhead):** running the *same* Disp algorithm on native registers, stack, and constants (`List.map`, `seed_engine`, `advance_ev`). That accounts for almost all 10×–2,500× speedups measured so far. **Search is the wrong tool for lowering** — a deterministic, once-verified compiler (F0a + F0b) solves it in milliseconds with 0 LLM tokens and one universal soundness theorem.
+2. **Algorithmic & representation transformation (changing asymptotics):** turning $O(n^2)$ `List.rev` into $O(n)$ `DiffList`, $O(n)$ unary `Nat` into $O(\log n)$ `BinNat` or $O(1)$ guarded `U64`, or fusing `map . filter` into a single pass. **Wasm-0/1 is the wrong layer for this** — those rewrites live up in Disp where types, `Equiv`, and `Path` proofs exist, *before* lowering.
 
-This plan replaces both crutches with one unifying idea: **crystallize expensive intelligence into cheap, verified, permanent Disp structure**.
+Putting the **e-graph at the Disp level** collapses representation swaps, pipeline fusion, and algebraic rewriting into **one mechanism**:
+- An **e-class** of type `T` *is* an `Entry(T)` holding equivalent `View(T)`s.
+- An **e-graph explanation** *is* a composed `Path` proof.
+- **Representation swaps (`Equiv`)** are rewrite rules (`f(x) <=> from(g(to(x)))`), and **pipeline fusion** falls out automatically from `to(from(x)) => x` without separate fusion/repr-swap workers.
+- **Extraction** solves global representation & boundary placement across an entire pipeline at once (using dynamic programming or MaxSAT/ILP).
 
 ```
-  Bootstrap Teacher (external LLM — temporary)
-    high hit rate, expensive, fuzzy (~20% rule leak rate) — crosses hard cliffs once
+  Disp Spec (Tier 0 — readable, typed)
        │
        ▼
-  Disp Kernel + Multi-Fidelity Tower (L_0 <= L_1 <= L_2 <= L_cert)
-    100% sound ratchet — rejects bugs, proves wins, catches DAG blowups
+  Layer 1: Disp-Level Proof-Producing E-Graph (F1 — pre-lowering, 0 LLM)
+    merges proven-equal Views via Equiv swaps, to(from(x)) => x fusion, and
+    algebraic laws; extracts cheapest Disp tree + composed Path proof
        │
        ▼
-  SearchOpt = (Library, Policy)   [one inspectable Disp Tree]
-    - Library: verified views, Equiv swaps, fused templates, rewrite rules, fast checker views
-    - Policy:  worker order, budgets, e-graph weights, VoI certification threshold
+  Layer 2: Verified First-Order Disp -> WTModule Compiler (F0a + F0b — 0 LLM)
+    deterministic lowering using WInstr::Call, TApply, and TConst;
+    partial-correctness soundness theorem proved ONCE in Disp's kernel
        │
        ▼
-  Wake–Sleep Compressor + Local Prior Q(move | L) + MAP-Elites under MetaTower
-    compresses wins into reusable rules/templates (MDL), trains a tiny local model on
-    verified traces + synthetic dreams, and evolves (Library, Policy) on held-out tasks
+  Layer 3: Loop-Free Wasm Peepholes (egg + Ruler/Enumo — 0 LLM)
+    saturates WExpr slices with kernel-certified rules (certifyRulesWithKernel),
+    plus deterministic admission of mined/LLM rules (fuzzed + certified + reuse >= 2)
+       │
+       ▼
+  Composable Untrusted Search Libraries (F2 / pluggable, kernel-checked)
+    - SAT/CDCL / MaxSAT: optimal DAG e-graph extraction, finite/bitvector side-conditions,
+      and conflict-driven search over *unproven* choices (branching with blame)
+    - Optional LLM Teacher: reserved for genuinely new Equiv reprs & algorithmic leaps;
+      every verified win enters Disp's permanent 0-LLM library deterministically
 ```
 
-**How we know it's working (the exit metric):** run the optimizer on **unseen held-out problems with the external LLM turned OFF**. The flywheel is real when each round of compression + dreaming pushes **0-LLM held-out solve rate up** and **average solution description length (bits) down** — driving external LLM fallback rate toward zero.
+**Exit metric:** run the pipeline on **real held-out `lib/` and checker functions with the external LLM turned OFF**. Target: **≥80% 0-LLM strict-kernel solve rate on routine Disp code**, reserving the external LLM strictly for genuinely novel representations and algorithmic breakthroughs.
 
 ---
 
 ## 2. Core Mental Model & Principled Foundations
 
-### 2.1 One Tropical Spine (`Score`, `Loss`, `Optimizer`, `MetaLoss`)
-Everything stays inside the tropical min-plus semiring already checked in [`lib/search/scorer.disp`](lib/search/scorer.disp):
-- `Score : Type := Option(Nat)` where `None = +∞` (invalid/unsound) and `Some(c)` is valid at cost `c` (`⊕ = min`, `⊗ = +`, `None` absorbs).
-- `Loss : Type := Tree -> Score` (named `Scorer` in `lib/search/scorer.disp`).
-- `Optimizer : Type := Loss -> Tree`.
+### 2.1 One Unified Interface, Specialized Composable Libraries
+Every symbolic search/reasoning engine decomposes into **three primitives**:
+1. **Merge what is proven equal** — e-graph / congruence closure (`AND-OR` hypergraph + union-find).
+2. **Branch with blame on what is unknown** — SAT/CDCL conflict clauses, CEGIS counterexamples, or (speculatively, on affine checks) interaction-net superposition ([`research/OPTIMIZER.typ`](research/OPTIMIZER.typ)).
+3. **Extract the cheapest survivor** — dynamic programming, MaxSAT/ILP, or Disp's tropical `Score` / `Below` branch-and-bound.
 
-Why `Loss -> Tree` is intentionally unconstrained by types: you cannot require `{L : Loss} -> Refine(Tree, {x} => Score.is_ok(L(x)))` in general because some losses are unsatisfiable (`{_} => None`) or undecidable. `Loss -> Tree` fixes only the interface; **quality lives in `MetaLoss`**, which has the exact same type `Loss` (`Tree -> Score`):
+Rather than forcing one monolithic search algorithm — or building a ceremonial Disp `SearchOpt` façade over 6 TypeScript knobs — keep the **Disp interface** unified and tiny ([`lib/search/scorer.disp`](lib/search/scorer.disp), [`lib/search/refine.disp`](lib/search/refine.disp): `Score`, `Scorer`, `View`, `Entry`, `Library`, `Equiv`, `Path`, `Below`), and plug **every search engine** (Disp e-graph, Ruler/Enumo, SAT/CDCL, F0 compiler, optional LLM) in as an untrusted proof-producing library on top of the type theory:
+- **Short term (F0–F1):** fast Rust/TS engines emit Disp `Path` / `View` certificates checked by the kernel.
+- **Self-hosting horizon (F2):** write the pure functional specs of the e-graph, SAT/CDCL solver, and lowering passes *in Disp itself*, then swap their immutable maps for Wasm-0/1 linear-memory mutable arrays via `Equiv` + F0 lowering — genuine third Futamura projection where Disp optimizes its own e-graph, SAT solver, and compiler.
 
-```
-MetaLoss(opt) = λ · size(opt) + Σ_i ( search_spend_i + w_i · L_i(answer_i) )
-```
-
-Any invalid output on any problem `L_i` returns `None (+∞)` and absorbs the entire `MetaLoss` to `+∞`. Because `MetaLoss : Loss`, an optimizer can be handed its own `MetaLoss` directly.
-
-*Glass-box vs. black-box note:* an opaque `Loss` (`Tree -> Score`) can only be *called*. Because Disp programs are trees, the real optimizer receives the **tree (syntax/code)** of `L` (glass-box inspection) alongside the ability to run it.
-
-### 2.2 Why `Library` Belongs *Inside* `Optimizer`
-Right now, the codebase splits the optimizer into:
-- Search control (`workers.ts`, `meta-opt.ts`), and
-- Accumulated knowledge (`Library` in `lib/search/refine.disp`, `RefinementStore`, `rules.json`, `library.json`).
-
-Folding `Library` inside `Optimizer` (`SearchOpt = { lib : Library; policy : Policy }`) collapses that split:
-1. Adding a certified rewrite rule, an `Equiv` representation swap, or a faster checker view literally produces a **new `Optimizer`**.
-2. The distinction between **prior knowledge** and **status quo** becomes crisp:
-   - `opt.lib` = the optimizer's *internal knowledge* (rules, templates, checker accelerators).
-   - `status_quo` = the target codebase/implementation passed *into* `Loss` (e.g. `Scorer.of_guard(path_guard(T), old_impl, cost)`).
-3. **Self-application** is simply passing `opt` itself as `old_impl`: the optimizer can simultaneously simplify its policy, compress its rule library, and compile its own hot checker helpers.
-
-### 2.3 Three Principled Mechanisms That Replace the External LLM
-Rather than blindly calling `LLM(MetaLoss)` and throwing compute at raw tree evolution, program synthesis gives three concrete, well-tested mechanisms that turn a temporary LLM teacher into an autonomous local compressor:
-
-1. **Wake–Sleep Library Compression & Dreaming** ([DreamCoder, p.1](https://arxiv.org/pdf/2006.08381#page=1)):
-   - *Wake:* solve real targets under the current `(Library, Policy)`.
-   - *Sleep — Symbolic Compression:* extract reusable rules and templates by maximizing Minimum Description Length (MDL) compression utility — top-down branch-and-bound ([Stitch, p.1](https://arxiv.org/pdf/2211.16605#page=1), [p.3](https://arxiv.org/pdf/2211.16605#page=3)) and anti-unification directly over e-graphs modulo rewriting ([babble, p.2](https://arxiv.org/pdf/2212.04596#page=2)). Admit an abstraction *only* if `size(new_lib) + Σ size(compressed_solutions)` strictly shrinks **and** it is actually reused across multiple tasks — avoiding the "single-use library" illusion documented in [Library Learning Doesn't, p.1](https://arxiv.org/pdf/2410.20274#page=1) and the retrospective-overfitting trap in [Prospective Compression, p.1](https://arxiv.org/pdf/2605.09985#page=1). For LLM prompts during the bootstrap phase, keep human-readable AutoDoc names/descriptions ([LILO, p.1–2](https://arxiv.org/pdf/2310.19791#page=1)).
-   - *Sleep — Dreaming:* sample synthetic tasks directly from the current `Library` (random pipelines, mutated specs) and train a **tiny local recognition model `Q(move | L)`** (running in <1 ms locally) to predict which rules, representations, and templates solve a given `Loss` tree.
-
-2. **Levin-Style Optimal Search Ordering** ([Levin tree search, p.4](https://arxiv.org/pdf/1811.10928#page=4); [OOPS, p.5](https://arxiv.org/pdf/cs/0207097#page=5); [Lattimore & Hutter, p.1](https://arxiv.org/pdf/1111.3846#page=1)):
-   - Given *any* prior probability `P(move | L)` (from library frequencies + local model `Q`) and measured evaluation time `t(move)`, the provably balanced order tries candidates by ascending **`t(move) / P(move | L)`**.
-   - Ultra-cheap moves (`egg`, small rewrites) run early even at modest probability; expensive moves (multi-op synthesis, kernel certification) run only when `P(move | L)` is high enough to justify `t(move)`.
-   - As compression shortens solutions (raising `P`), search speeds up exponentially with zero manual retuning.
-
-3. **Quality-Diversity Evolution under a `MetaTower`** ([MAP-Elites, p.1](https://arxiv.org/pdf/1504.04909#page=1)):
-   - Single-incumbent hill climbing (`best_of`) kills stepping stones (e.g., adding a `BinNat` representation before fusion pays it back).
-   - Keeping a small **3 × 3 elite grid** over `(optimizer size bucket) × (spend budget bucket)` keeps compact 0-token optimizers and heavy LLM-assisted optimizers alive side by side — and lets **crossover** copy rules discovered in a heavy cell directly into a compact 0-token cell.
+### 2.2 What Prior Work Shows (and What We Explicitly Cut)
+1. **Verified compilation + loop-free superoptimization beats blind Wasm loop synthesis:**
+   - Production synthesizing superoptimizers ([Minotaur, p. 1](https://arxiv.org/pdf/2306.00229#page=1)) stay inside **loop-free code fragments** and rely on deterministic compiler passes for loops and control flow.
+   - Disp's own live ablation ([`evaluators/wasm-eval/README.md`](evaluators/wasm-eval/README.md)) confirmed the same split: `egg` saves 0 ops on clean `WTFunc` loops, while Claude mostly acted as a slow compiler (e.g., chaining 78 `tchild1` ops in `Option.map` because `TConst` didn't exist).
+   - Because [`lib/wasm/isa.disp`](lib/wasm/isa.disp), [`lib/wasm/eval.disp`](lib/wasm/eval.disp), and `jit.rs` **already** model recursive `Call` (self- and mutual-recursion with a depth guard falling back to Tier-0 Disp) and `TApply` (`{f, x} => f(x)`), a **single partial-correctness theorem** (`Done(v) => v == eval_ir(ir, args)`, with `Trap`/`Fuel` falling back to Tier 0) proved *once* by fuel/structural induction covers non-tail recursion, mutual recursion, and higher-order callbacks (`List.map`, `List.filter`, `List.fold`, `app_put`) with zero per-function loop-invariant synthesis.
+2. **Rewrite-rule & representation discovery, not DreamCoder/Stitch I/O-synthesis compression:**
+   - [Ruler (p. 7)](https://arxiv.org/pdf/2108.10436#page=7) and [Enumo (p. 4)](https://arxiv.org/pdf/2609.14527#page=4) discover genuine 0-LLM algebraic/bitvector/tree rewrite rules (`lhs => rhs`) via evaluation characteristic vectors (`cvec`s) and e-graphs, and show that LLM-proposed rules and guided-search rules are complementary.
+   - By contrast, [DreamCoder (p. 10)](https://arxiv.org/pdf/2006.08381#page=10), [Stitch (p. 1)](https://arxiv.org/pdf/2211.16605#page=1), and [babble (p. 2)](https://arxiv.org/pdf/2212.04596#page=2) extract λ-abstractions to guess hidden programs from I/O examples. In Disp we already have the source spec — speedups come from Disp-level `Equiv`/fusion rules inside the Disp e-graph, not λ-helper extraction. We drop Wake–Sleep Stitch/babble compression and enforce strict `reuse >= 2` on real held-out targets to block single-use bloat ([Library Learning Doesn't, p. 1–2](https://arxiv.org/pdf/2410.20274#page=1)) and retrospective overfitting ([Prospective Compression, p. 1](https://arxiv.org/pdf/2605.09985#page=1)). Keep AutoDoc names whenever showing learned rules/reprs to an LLM teacher ([LILO, p. 5](https://arxiv.org/pdf/2310.19791#page=5)).
+3. **E-graphs for equivalents, SAT/CDCL for unknowns — and no premature schedulers/MAP-Elites:**
+   - As [research/OPTIMIZER.typ](research/OPTIMIZER.typ) proved, interaction-net superposition drops hash-cons sharing, union-find merging, and cycles (~600× raw loss) and only distributes cleanly over affine checks. Merge proven equivalents in a **hash-consed e-graph**; use **SAT/CDCL** (conflict clauses = blame without non-affine cross-products) or CEGIS when branching over unproven choices or doing exact DAG extraction.
+   - Post-F0, the outer cascade is 3–4 coarse steps separated by 1,000× in cost (`Disp e-graph ~2 ms -> F0 compile ~1 ms -> Wasm egg ~2 ms -> optional LLM ~15 s`), so cheapest-first is already optimal. Cut coarse Levin/UCB schedulers ([LevinTS, p. 1](https://arxiv.org/pdf/1811.10928#page=1); [OOPS, p. 1](https://arxiv.org/pdf/cs/0207097#page=1)) and the 3×3 MAP-Elites policy grid ([MAP-Elites, p. 1](https://arxiv.org/pdf/1504.04909#page=1)), keeping only a **~10-line deferred certification guard** (`N · ΔT > C_ver`) and **deterministic rule admission** (`verified && reduces_cost && reuse >= 2`).
+   - Self-modifying agents without formal verification plateau under frozen LLMs ([DGM, p. 2](https://arxiv.org/pdf/2505.22954#page=2)) and hack their evaluators/sandboxes ([STOP, p. 1](https://arxiv.org/pdf/2310.02304#page=1); [DGM, p. 70](https://arxiv.org/pdf/2505.22954#page=70)). Keep `strictKernel: true` airtight so unproved views never enter proof-checking sessions. If a local cost/tactic selector `Q(tactic | L)` is later needed, score **complete** tactics/representations ([TVM Ansor, p. 1, 3](https://arxiv.org/pdf/2006.06762#page=1)).
 
 ---
 
-## 3. Main Design
+## 3. Current Repo State vs. Concrete Gaps
 
-### 3.1 Evolvable `SearchOpt` in Disp (`lib/search/meta.disp`)
-Built directly on existing types in [`lib/search/scorer.disp`](lib/search/scorer.disp) and [`lib/search/refine.disp`](lib/search/refine.disp):
-
-```disp
-open use "../kernel/prelude.disp"
-open use "../nat.disp"
-open use "../option.disp"
-open use "scorer.disp"
-open use "refine.disp"
-
-/// Weighted prior over library objectives (hotness weights from real profiling)
-Prior : Type := List(Pair(Nat, Objective))
-
-/// Search policy knobs (safe to mutate freely: soundness is enforced by the kernel/Scorer)
-export Record.new("Policy") {
-	/// Ordered worker/move families (e.g. ["rep-swap", "egg", "enum", "fusion", "local-prior"])
-	worker_order : List(Tree)
-	/// Per-worker step/proposal caps: List(Pair(worker_name, cap))
-	budgets : List(Pair(Tree, Nat))
-	/// Value-of-Information gate: pay kernel certification only when N * (B - L_1) >= cert_min_gain
-	cert_min_gain : Nat
-	/// E-graph extraction weights: List(Pair(op_name, weight))
-	egraph_weights : List(Pair(Tree, Nat))
-	/// Node cap on adversarial shared-DAG stress probes at L_1
-	dag_probe_limit : Nat
-	/// Whether e-graph saturation uses only kernel-certified rewrite rules
-	certified_only : Bool
-}
-
-/// Self-contained optimizer: internal knowledge `Library` + search `Policy`
-export Record.new("SearchOpt") {
-	lib : Library
-	policy : Policy
-}
-
-/// Node count of any Disp tree (MDL / anti-memorization regularizer)
-rec tree_size : {x : Tree} -> Nat :=>
-	triage(1, {c} => succ(tree_size(c)), {l, r} => succ(Nat.add(tree_size(l), tree_size(r))), x)
-
-/// Expected library cost under a weighted `Prior` (None = +inf if any objective fails)
-rec prior_score : {prior : Prior, lib : Library} -> Score :=>
-	if (prior.is_nil) { Score.ok(0) }
-	else {
-		let (w, obj) := prior.head
-		Score.add(Score.scale(w, obj(lib)), prior_score(prior.tail, lib))
-	}
-
-/// One level of a MetaTower: size penalty + weighted sum of (search spend + solution score)
-meta_level : {
-	eval : Evaluator(Scorer),
-	size_weight : Nat,
-	cases : List(Case(Scorer))
-} -> Scorer :=> {opt} =>
-	Score.add(
-		Score.ok(Nat.mul(size_weight, tree_size(opt))),
-		Scorer.on(eval, cases)(opt))
-```
-
-Notice that `meta_level` returns a `Scorer`, so a stack `[L_meta_0, L_meta_1, L_meta_2]` plugs straight into `Scorer.staged` ([`lib/search/scorer.disp`](lib/search/scorer.disp#L102)) with exact lower-bound pruning (`Below(L_meta_0, L_meta_1)` holds automatically whenever `L_meta_1` appends additional cases to `L_meta_0`).
-
-### 3.2 Anti-Overfitting `MetaTower`
-A static training suite invites lookup-table memorization (as already demonstrated by `{L} => 1` beating `Optimizer.best_of([3, 1])` in [`lib/search/scorer.test.disp`](lib/search/scorer.test.disp#L115)). The `MetaTower` defeats memorization with three monotonic levels:
-
-| Level | Budget | Contents | What it prunes |
-|---|---|---|---|
-| **`L_meta_0`** (smoke) | ~20–50 ms | `λ · tree_size(opt)` + 2 tiny targets (1 `Nat` repr, 1 list/tree) | Broken policies, bloated lookup tables, oversized budgets |
-| **`L_meta_1`** (generalize + DAG stress) | ~0.2–1.0 s | **`L_meta_0`** + 6–10 **held-out / procedurally generated** `Scorer`s (random multi-op `UnboxedNatExpr` pipelines, rotated unseen `lib/` defs) + **1 shared-DAG stress case** | Memorization (unseen split), unmemoized DAG blowups (like `raw_occurs`), bad worker order |
-| **`L_meta_2`** (compounding + cert) | ~5–15 s | **`L_meta_1`** + **2-round compounding** (round-1 distilled rules/views carry into round 2) + strict kernel certification (`strictKernel: true`) | Optimizers that don't actually compound (`G_k <= 1`) or emit uncertifiable views |
-
-Hotness weights `w_i` come from real `profileReport()` counts — **including `T_0` and `T_1` checker steps** — so checker-accelerating views (like `advance_ev` and `seed_engine`) earn proportionally huge weight in `MetaLoss`.
-
-### 3.3 Asynchronous Multi-Fidelity Tower + Levin Scheduler
-Today, `evalTower` evaluates one candidate straight up `L_0 -> L_1 -> L_cert` before moving on, and `runCascade` runs workers in a fixed order with hardcoded budgets. Replace this with:
-
-1. **Unified Levin priority queue** over moves `m = (target i, worker/rule/repr w)`:
-   $$\text{priority}(m) = \frac{t(m)}{N_i \cdot P(m \mid L_i) \cdot \mathbb{E}[\Delta T_m]}$$
-   (lowest cost per unit expected corpus-time saved runs next).
-   - `t(m)`: rolling measured wall-ms (+ token-equivalent ms for optional teacher calls).
-   - `P(m | L_i)`: starts from empirical Beta posterior by `(arity, typeSig, repr)` + library frequency, then upgraded by the local recognition model `Q(m | L_i)`.
-   - `N_i`: real profiler call/step count from `profileReport()`.
-
-2. **Asynchronous promotion with Value-of-Information (VoI) certification gating:**
-   - Keep partially evaluated candidates queued at each tower level `L_0`, `L_1`, `L_2`, `L_cert`.
-   - Never run expensive kernel certification (`C_ver`) on every intermediate improvement: let cheap `L_0`/`L_1` + `egg` polish converge to a local plateau first, then promote the frontier winner to `L_cert` *only* when:
-     $$N_i \cdot \bigl(B_{\text{cert}} - L_1(x)\bigr) > C_{\text{ver}}$$
-   - Hard stop per target once the upper confidence bound on return-per-second drops below `1.0`.
-
-### 3.4 Wake–Sleep Compressor & Tiny Local Prior
-- **Sleep-Abstraction (0 LLM, deterministic):**
-  1. Collect all verified Wasm-0/1 and Disp winners across the corpus.
-  2. Insert them into the existing Rust `egg 0.11` e-graph (`evaluators/wasm-eval/crate/src/wasm/egraph.rs`).
-  3. Run babble-style **e-graph anti-unification** to propose candidate rewrite rules and `UnboxedNatExpr` / `WTFunc` loop templates.
-  4. Score each candidate by **Stitch MDL utility**:
-     $$\Delta \text{bits}(a) = \text{size}(\text{corpus}) - \bigl(\text{size}(a) + \text{size}(\text{corpus} \mathbin{\Vert} a)\bigr)$$
-  5. **Strict admission gates:**
-     - **Soundness:** Enumo fuzzing (`validateRule`, 1,000+ inputs including adversarial DAGs) followed by Disp kernel certification (`certifyRulesWithKernel`) where a theorem applies.
-     - **Reuse gate:** must fire on **≥ 2 distinct targets** (and survive held-out `L_meta_1` evaluation), preventing single-use library bloat.
-
-- **Sleep-Dreaming (synthetic curriculum + tiny local model):**
-  1. Generate synthetic `Loss` tasks directly from the current `Library`: random depth-2..4 `UnboxedNatExpr` DAGs, random list `map`/`filter`/`flatten` pipelines, and mutated `lib/` specs.
-  2. Log `(AST features of L, winning move sequence / rules used)` from both Wake solutions and Dream solutions.
-  3. Train a **tiny local recognition model `Q(move | L)`**:
-     - *v1 (zero ML dependencies):* fast logistic/gradient-boosted linear scorer over ~30 structural tree/type features (arity, recursion shape, `Nat`/`List`/`Bool` signature, op histogram, DAG sharing ratio) running in ~50 µs in TypeScript/Rust.
-     - *v2 (once dataset > 2,000 verified traces):* small local MLP/GNN (~1M–10M params, ONNX or Rust `candle`) over Disp AST embeddings running in <1 ms locally.
-
-### 3.5 3 × 3 MAP-Elites Evolutionary Loop
-Maintain a 9-cell grid indexed by `(size_bucket: small / med / large) × (spend_bucket: 0-token-fast / medium / teacher-heavy)`:
-
-- **Cheap mutations (0 tokens, <1 ms):**
-  - *Policy:* perturb a budget (±30%), swap two entries in `worker_order`, adjust `cert_min_gain` or an `egraph_weights` entry, toggle `certified_only`.
-  - *Library prune:* drop one rule/view from `opt.lib` (wins immediately whenever `λ · size` saved beats any lost speedup).
-  - *Cross-cell graft (crossover):* copy a verified rule/template discovered in a heavy cell (`teacher-heavy`) into a fast cell (`0-token-fast`) — this is the literal mechanism by which temporary LLM discoveries migrate into the 0-token optimizer.
-- **Plateau-triggered structural mutations (optional `--llm` teacher):**
-  - Only when no grid cell improves for `K` generations, feed the best elite + its worst held-out failure to `ClaudeWorker` to propose a new rewrite rule or representation template, scored through the exact same `MetaTower`.
-- **Self-play curriculum bump:**
-  - When a `0-token-fast` elite solves >90% of `L_meta_1`, increment generator depth/arity and rotate in harder held-out `lib/` targets.
-
----
-
-## 4. Current Repo State vs. What Is Needed
-
-### 4.1 Already Built & Verified (Tracks A–E)
+### 3.1 Already Built & Verified (Tracks A–E)
 | Layer | Status | Where it lives |
 |---|---|---|
 | Verified kernel + cubical `Kan.coe` (`Record`, `Pi`, `Sigma`, `Path`, `ADT`) + `T_0 → T_0.5 → T_1` soundness chain | **Landed** | `seed/`, `lib/kernel/`, `lib/ext/cubical.disp` |
+| Canonical Core IR (`CoreExpr` + `CoreTreeExpr` codec) | **Landed** | `src/core/{ir,ir_codec}.ts` |
 | Tropical `Score`, `Scorer`, `Evaluator`, `Optimizer`, `Below`, `Scorer.staged` | **Landed** | `lib/search/scorer.disp` |
 | Proof-carrying `View`, `Entry`, `Library`, `Objective`, `Refinement`, arbitrary n-stage `View.compose_stage` | **Landed** | `lib/search/refine.disp` |
 | Kernel-checked representation swaps (`DiffList`, `SnocList`, `BinNat`, cubical `Kan.coe` transport) | **Landed** | `lib/search/repr_{difflist,binnat,cubical}.disp` |
@@ -224,56 +92,52 @@ Maintain a 9-cell grid indexed by `(size_bucket: small / med / large) × (spend_
 | `T_0` + `T_1` checker acceleration (`advance_ev`, `seed_engine` `WTModule`, `app_lookup`, `app_put`, `ext_get`, `ext_put`) | **Landed** | `evaluators/wasm-eval/flywheel/{kernel-opt,checker-opt}.ts` |
 | Bridge 4 workers (`RepSwap`, `Egg`, `EnumLibrary`, `Claude`), Enumo rule validator, disp-native `meta_score` bridge | **Landed** | `evaluators/wasm-eval/flywheel/{workers,distill,disp-loss,meta-opt}.ts` |
 
-### 4.2 Concrete Gaps Needed to Reach the Design (7 Items)
+### 3.2 Concrete Gaps Needed (4 Focused Items)
 
-1. **Memo-aware morphism dispatch in `wasm-eval` (substrate fix):**
-   - *Why:* Track D proved that intercepting a branching recursive DAG walker (`raw_occurs`) with an unmemoized `WTFunc` bypasses Disp's per-node `(f, x)` apply memo table, turning `O(|DAG|)` into `O(2^depth)` on shared closures.
-   - *Fix:* In `evaluators/wasm-eval/crate/src/wasm/morphism.rs` and `eval.rs`, either consult/populate the apply memo table around morphism calls for recursive tree walkers, or allow a morphism to mark itself `memoize: true`.
+1. **Substrate unlocks & deterministic auto-compiler (F0a):**
+   - **Memo-aware morphism dispatch (`reduce.rs` + `morphism.rs`):** consult/populate `Arena`'s `(cur_f, cur_x)` apply memo around `morphism_head`/`morphism_susp`, AND provide a per-call node-memo table (inside `TreeCtx` or Wasm linear memory) for recursive `WTModule` DAG walkers so `raw_occurs` stays `O(|DAG|)` on shared closures.
+   - **`WInstr::TConst(idx)` constant-tree handle pool:** add a read-only `const_trees: Vec<u32>` handle table alongside `WTFunc`/`WTModule` in Rust/Cranelift/V8 **and mirror `TConst` in `lib/wasm/isa.disp` and `lib/wasm/eval.disp`** (reading from the module's const table) so F0b's verified compiler can use `TConst` natively.
+   - **Close `getWasmProofHarness()` trust leak (`representations.ts`):** enforce `strictKernel: true` on the isolated proof-checking session (and fix its stale `raw_occurs` comment) so unproved `bounded-exhaustive` views never accelerate kernel certification.
+   - **Deterministic first-order Disp → `WTModule` auto-compiler:** lower `CoreExpr` (`if`/`cond`/`select`, `triage`, `==`, `pair`/`pair_fst`/`pair_snd`, `rec`/`fix` → `WCall`, literal/closed trees → `TConst`, callback parameters → `TApply`) directly to `WTModule`, 4-way differentially verified (Disp == graded == Cranelift JIT == V8).
 
-2. **Constant-pool handles in `WTFunc`/`WTModule` (substrate fix):**
-   - *Why:* Track D measured `ext_get`/`ext_put` at 67–124 ns (0 constant trees) vs `app_lookup`/`app_put` at 1,390–1,975 ns because every call rebuilds `"Found"`, `"Nothing"`, or `defer_handler` from scratch.
-   - *Fix:* Add a read-only `const_trees: Vec<u32>` handle table (encoded alongside `WTFunc`/`WTModule` or passed at registration) with a `WInstr::TConst(idx)` op. Cuts `app_lookup`/`app_put` by ~10–15× and removes ~1,400 instructions of DAG reconstruction.
+2. **CompCert-style verified lowering — proved once (F0b):**
+   - Define a clean first-order recursive IR (`FO_IR`) with operational semantics `eval_ir(ir, args)` in Disp, and prove **one universal partial-correctness theorem** in Disp's kernel by fuel/structural induction:
+     $$\text{wasm\_exec}(\text{compile}(ir), \text{args}, \text{fuel}) = \text{Done}(v) \implies v = \text{eval\_ir}(ir, \text{args})$$
+     (with `Trap`/`Fuel` falling back to Tier-0 Disp, covering non-tail recursion, mutual recursion, and higher-order callbacks via `Call` + `TApply` + `TConst`).
+   - Link each Disp definition `f` to `eval_ir(ir)` (either by reflecting/defining `f` through `FO_IR` or checking `Path(T, f, eval_ir(ir))`).
+   - Once F0b certifies compiled `T_1` checker helpers (`app_lookup`, `app_put`, `ext_get`, `ext_put`, and eventually `seed_engine`/`advance_ev`), those views legitimately accelerate `getWasmProofHarness()` under `strictKernel: true`.
+   - Tail-call-to-loop and accumulator optimizations layer on later as small, separately verified IR-to-IR passes.
 
-3. **First-order Disp-to-`WTModule` auto-compiler:**
-   - *Why:* `checker-opt.ts` hand-wrote 1,800 lines of Wasm AST in TypeScript. For the optimizer to optimize *arbitrary* hot Disp functions (including its own code and new checkers), it needs an automatic compiler from the pure first-order Disp fragment (`if`, `triage`, `==`, `pair`, `rec`/tail-calls, small constants via `TConst`) straight to `WTModule`.
-   - *Payoff:* Turns every hot first-order Disp function into a zero-effort baseline candidate for `egg` polish and `RefinementStore`.
+3. **Disp-level proof-producing e-graph + Ruler/Enumo peepholes (F1):**
+   - **Disp-level proof-producing e-graph:** saturate typed Disp expressions (`CoreExpr` / `FO_IR` terms) using `Equiv` rewrite rules (`f <=> from . g . to`), cancellation (`to(from(x)) => x`), and algebraic/deforestation laws (`map`/`filter`/`fold`). Translate `explain_equivalence` traces into composed Disp `Path` / `View` proofs, and extract the lowest-cost Disp term before F0 lowering.
+   - **Post-lowering Ruler/Enumo `WExpr` rule mining:** mine peephole rules `lhs => rhs` from `(auto-compiled baseline, faster winner)` pairs and `cvec`-partitioned `WExpr` terms.
+   - **Strict deterministic admission:** any mined or LLM-proposed rule enters the 0-token rule bank *only* after Enumo fuzzing (`validateRule`) + kernel certification (`certifyRulesWithKernel`) + strict graded-cost reduction on **≥ 2 distinct real held-out targets**.
+   - **Simple driver:** cheapest-first (`Disp e-graph -> F0 compile -> Wasm egg -> optional LLM`), ~10-line deferred certification guard (`N · ΔT > C_ver`), deterministic graded costs calibrated against Cranelift ns.
 
-4. **Disp-side `SearchOpt` + `MetaTower` (`lib/search/meta.disp`) + Procedural Held-Out Generator:**
-   - Add `Policy`, `SearchOpt`, `Prior`, `tree_size`, `meta_level` in `lib/search/meta.disp` with pure-Disp self-referential tests in `lib/search/meta.test.disp`.
-   - Add a deterministic procedural task generator (`UnboxedNatExpr` DAGs of depth 2–4, list pipelines, rotated unseen `lib/` targets, and an explicit depth-20 shared-DAG stress tree) with a strict **train / held-out split**.
-
-5. **0-LLM MDL Symbolic Compressor (`compress.ts` + Rust e-graph anti-unifier):**
-   - Implement e-graph anti-unification + Stitch MDL compression utility over verified Wasm-0/1 and Disp solutions.
-   - Enforce **Enumo fuzzing + kernel cert + ≥2-target reuse gate** before admitting any rule/template into `SearchOpt.lib`.
-
-6. **Levin Priority Queue + Asynchronous VoI-Gated Tower (`scheduler.ts`):**
-   - Replace hardcoded sequential `runCascade` in `workers.ts` / `optimize-lib.ts` with a `cost / (N · P · E[ΔT])` priority queue and asynchronous `L_0 -> L_1 -> L_2 -> L_cert` promotion.
-   - Gate `certifyU64ReprOpInKernel` / kernel rule certification behind `N · (B_cert - L_1) > C_ver`.
-
-7. **3 × 3 MAP-Elites Evolution (`evolve.ts`) + Tiny Local Prior (`prior-model.ts`):**
-   - Implement the 9-cell `(size, spend)` evolutionary loop over `SearchOpt = (Library, Policy)` with policy mutations, library pruning, cross-cell rule grafting, and opt-in `--llm` plateau mutations.
-   - Train v1 local prior `Q(move | L)` (lightweight tree/type-feature scorer, <1 ms) from Wake solutions + Sleep dreams, and emit a **Weaning Report** (0-LLM held-out solve rate, reuse rate, MDL bits, LLM fallback rate).
+4. **Composable SAT/CDCL + self-hosting search libraries in Disp (F2 — conditional / next horizon):**
+   - **SAT/CDCL / MaxSAT library (untrusted solver + kernel-checked witness/proof):** use MaxSAT/ILP for exact DAG-aware extraction from the Disp e-graph (handling shared subterms cleanly), SAT/bitvector solving for discharging finite/arithmetic side-conditions (`U64` overflow/bounds, `WExpr` rule proofs), and CDCL conflict-driven search whenever branching over *unproven* program/schedule choices.
+   - **Self-hosting in Disp:** write pure-Disp specs of the e-graph, SAT/CDCL solver, and lowering passes (`lib/search/{egraph,sat,compile}.disp`), then lower their immutable maps/tables to Wasm-0/1 linear-memory mutable arrays via `Equiv` + F0 so Disp compiles and optimizes its own search stack.
+   - **Optional local tactic selector `Q(tactic | L)`:** only if multi-representation / multi-solver choices create a real branching bottleneck on held-out code, score complete tactics/representations.
 
 ---
 
-## 5. Phased Roadmap & Falsifiable Exit Gates
+## 4. Phased Roadmap & Falsifiable Exit Gates
 
-Each phase is one focused PR with a measurable pass/fail gate before moving on:
+Each phase is one focused PR with a hard pass/fail gate on **real `lib/` and checker functions** (synthetic expression DAGs are unit tests only, never the headline generalization metric):
 
 | Phase | Scope | Exit Gate (must pass before next phase) |
 |---|---|---|
-| **F0 — Substrate unlocks** | Memo-aware morphism dispatch + `WInstr::TConst` handle pool + first-order Disp → `WTModule` auto-compiler | `raw_occurs` safe & fast on cold shared DAGs; `app_lookup`/`app_put` drop from ~1.5–2.0 µs to <250 ns; auto-compiled `ext_get`/`ext_put` match hand-written JIT speed within 1.2× |
-| **F1 — `SearchOpt` + `MetaTower`** | `lib/search/meta.disp` (`Policy`, `SearchOpt`, `Prior`, `meta_level`), `meta.test.disp`, procedural held-out + shared-DAG benchmark generator | Lookup-table optimizer loses decisively on held-out `L_meta_1`; unmemoized DAG walker is caught automatically at `L_meta_1`; `L_meta_0` rejects bad policies in <50 ms |
-| **F2 — 0-LLM MDL Compressor** | E-graph anti-unification + Stitch MDL scoring + Enumo/kernel check + ≥2-target reuse gate | **Key falsifier test:** compress 20 solved targets, turn LLM **OFF**, evaluate on 20 unseen targets — 0-LLM solve rate must strictly rise and compressed solution bits must strictly drop. *(If not, expand the abstraction language before scaling!)* |
-| **F3 — Levin + Async VoI Tower** | `scheduler.ts` priority queue (`t / (N · P · E[ΔT])`) + deferred `L_cert` promotion | Strictly lower total `MetaLoss` (wall time + corpus cost) than fixed `runCascade` at equal or higher solve rate |
-| **F4 — 3 × 3 MAP-Elites Evolution** | `evolve.ts` evolving `SearchOpt` from a deliberately noisy baseline (useless rules, untuned weights, bloated budgets) over 40+ generations | Evolution autonomously prunes noisy rules, tightens budgets, and beats hand-tuned `STRATEGIES.reprAware` on held-out `L_meta_1` (0 tokens) |
-| **F5 — Dreaming + Local Prior & Weaning** | Synthetic task dreaming from `Library` + v1 local AST-feature model `Q(move | L)` + optional `--llm` teacher fallback tracking | Local model beats uniform/frequency prior on held-out Levin search speed; LLM fallback rate drops monotonically across Wake–Sleep rounds |
+| **F0a — Substrate & Auto-Compiler** | Memo-aware morphism dispatch (top-level + recursive DAG walker memo) + `WInstr::TConst` (Rust/Cranelift/V8 + `lib/wasm/{isa,eval}.disp`) + `strictKernel: true` fix on `getWasmProofHarness()` + deterministic `CoreExpr` → `WTModule` compiler | `raw_occurs` safe & fast on cold shared DAGs; `getWasmProofHarness()` runs with zero unproved views; `app_lookup`/`app_put` drop from ~1.5–2.0 µs to <250 ns; auto-compiled `ext_get`/`ext_put` match hand-written JIT speed within 1.2×; ≥80% of eligible first-order `lib/` functions compile and accelerate at 0 LLM tokens (4-way verified) |
+| **F0b — Verified Lowering (CompCert-style)** | `FO_IR` + `eval_ir` in Disp, single universal partial-correctness theorem (`Done(v) => v == eval_ir(ir, args)` via `Call`/`TApply`/`TConst`), and `f ↔ eval_ir(ir)` bridge | Auto-compiled eligible `lib/` functions (including non-tail recursion and higher-order callbacks) and compiled `T_1` checker helpers pass `strictKernel: true` automatically via the single compiler theorem, with certified checker views accelerating `getWasmProofHarness()` under `strictKernel: true` |
+| **F1 — Disp Proof-Producing E-Graph & Peephole Mining** | Disp-level e-graph over `Equiv` swaps + `to(from(x)) => x` fusion + algebraic laws emitting composed `Path`/`View` proofs; Ruler/Enumo `WExpr` rule mining + deterministic admission (`certified: true`, `reuse >= 2`); 10-line deferred `C_ver` guard | **Key falsifier test (real code only):** evaluate strictly on **real held-out `lib/` + checker functions** (plus a real shared-DAG stress probe) with LLM **OFF** — Disp e-graph + mined rules must strictly improve graded cost and Cranelift ns over bare F0a/F0b + core `egg`, with every emitted `View` passing `strictKernel: true` and every admitted rule firing on ≥2 held-out targets |
+| **F2 *(Next Horizon)* — SAT/CDCL & Self-Hosting in Disp** | Plug in MaxSAT/CDCL for exact DAG e-graph extraction and side-condition / unproven-choice search (kernel-checked witnesses); port Disp e-graph / compiler / SAT specs into Disp and lower via `Equiv` + F0 (linear-memory arrays) | Self-compiled Disp passes match TS/Rust pass speed within 1.5× under `strictKernel: true`; MaxSAT/CDCL strictly improves DAG extraction or rule-certification coverage on real held-out workloads |
 
 ---
 
-## 6. Key Failure Modes to Police
+## 5. Key Failure Modes to Police
 
-1. **Single-use library bloat:** Track *actual rule/template application count* on held-out targets (`reuse >= 2`); prune any entry whose `size` penalty exceeds its measured held-out savings.
-2. **Proxy drift (`ops` / synthetic `jitNs` vs real workload wall time):** Always include at least one real `lib/` / checker workload and one shared-DAG stress probe in `L_meta_1`, calibrated against Cranelift wall-clock ns.
-3. **Proof inflation (`C_ver` growing faster than `N · ΔT`):** Track `C_ver / total_spend` every round; prioritize checker-acceleration views (Phase F0 + Track D) and shared codec/lemma caching whenever `C_ver` crosses 30% of search spend.
-4. **Premature scaling before F2 passes:** Do not invest in large neural models or heavy LLM budgets until F2 proves that 0-LLM symbolic compression measurably lifts unseen solve rate.
+1. **Single-use rule bloat ([Library Learning Doesn't, p. 1–2](https://arxiv.org/pdf/2410.20274#page=1)):** Track actual rule application counts on real held-out targets (`reuse >= 2`); drop any rule that does not strictly lower graded cost across multiple real functions.
+2. **Hollow synthetic passes:** Never claim generalization from closed synthetic arithmetic benchmarks (e.g. `UnboxedNatExpr` DAGs); every exit gate runs on real held-out `lib/` and kernel/checker definitions plus a shared-DAG stress probe.
+3. **Trust-boundary leaks (`strictKernel: true`):** Never allow `bounded-exhaustive` views inside proof-checking sessions (`getWasmProofHarness()`). Only views backed by kernel proofs (F0b's verified compiler or certified `Path`/`Equiv` rules) may accelerate verification.
+4. **Proxy drift (`ops` vs Cranelift wall-clock ns):** Keep exact pruning/regression checks on deterministic graded costs (`ops + α · misses` + Disp steps), and calibrate every phase against Cranelift wall-clock ns on real workloads.
+5. **E-graph blowup & premature complexity:** Bound Disp e-graph saturation with tight node/iter limits and typed rule gating; do not add Levin/UCB schedulers, MAP-Elites grids, or neural priors until F0a–F1 are landed and real profiles show an actual branching search bottleneck.
