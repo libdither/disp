@@ -16,13 +16,13 @@ import {
   classifyProvenance,
   getSessionProvenance,
   lookupCertChain,
-  recordCertChain,
   sessionHashTree,
   trustedSeedRootHash,
 } from "../src/elab/verify-cache.js"
 
 const REPO = resolve(import.meta.dirname, "..")
 const T05_SURFACE = join(REPO, "seed", "t05", "surface.disp")
+const T05_CERT = join(REPO, "seed", "t05", "soundness.disp")
 const KERNEL_WORLD = join(REPO, "lib", "kernel", "world.disp")
 const T1_CERT = join(REPO, "lib", "kernel", "soundness_cert.disp")
 
@@ -61,6 +61,7 @@ function loadCert(dir: string) {
 }
 
 afterEach(() => {
+  verifiedModules.delete(T05_CERT)
   verifiedModules.delete(T1_CERT)
   delete process.env.DISP_VERIFY_CACHE_DIR
   while (tmpDirs.length > 0) rmSync(tmpDirs.pop()!, { recursive: true, force: true })
@@ -88,11 +89,15 @@ describe("T_1 soundness certificate checked by T_0.5", () => {
     const { t05, t1 } = checkerHashes(dir)
     expect(new Set([t0, t05, t1]).size).toBe(3)
 
-    // Ground `T_0.5` in `T_0` (its own certificate, `seed/t05/soundness.disp`, lands separately).
-    recordCertChain({
-      checkerHash: t05, checkedByHash: t0, certVerifyKey: "0".repeat(64), groundedInT0: true,
-      label: "T_0.5 (recorded by test)", verifiedAt: new Date().toISOString(),
+    // Ground `T_0.5` in pinned `T_0` by actually checking `seed/t05/soundness.disp` under `T_0`.
+    verifiedModules.delete(T05_CERT)
+    const t05Prov = withSession(s => {
+      parseProgram(`let C := use ${JSON.stringify(T05_CERT)}\nx := C.soundness_cert\n`, join(dir, "t05_root.disp"), { session: s })
+      return getSessionProvenance(s).find(p => p.label.includes("soundness.disp"))
     })
+    expect(t05Prov?.tier).toBe("t0-root")
+    expect(t05Prov?.checkerHash).toBe(t0)
+    expect(lookupCertChain(t05)?.certVerifyKey).toBe(t05Prov!.verifyKey)
     expect(classifyProvenance(t05)).toEqual({ tier: "t0-grounded", certChain: [t05, t0] })
 
     const prov = loadCert(dir)

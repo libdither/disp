@@ -81,14 +81,17 @@ export function primaryVerifyCacheDir(root = repoRoot()): string {
     : join(root, ".disp-cache")
 }
 
-/// Ordered read directories: primary dir first, then main checkout's `.disp-cache` in a worktree.
+/// Ordered read directories: primary dir first, then main checkout's `.disp-cache` in a worktree
+/// (skipped when `DISP_VERIFY_CACHE_DIR` is explicitly set so tests/runs stay isolated).
 export function readVerifyCacheDirs(root = repoRoot()): string[] {
   const primary = primaryVerifyCacheDir(root)
   const dirs = [primary]
-  const main = findMainCheckoutRoot(root)
-  if (main) {
-    const mainCache = join(main, ".disp-cache")
-    if (mainCache !== primary) dirs.push(mainCache)
+  if (!process.env.DISP_VERIFY_CACHE_DIR) {
+    const main = findMainCheckoutRoot(root)
+    if (main) {
+      const mainCache = join(main, ".disp-cache")
+      if (mainCache !== primary) dirs.push(mainCache)
+    }
   }
   return dirs
 }

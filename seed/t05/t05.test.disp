@@ -59,3 +59,15 @@ let mod_ok := cons(pair(0, pair(TFn(TList(TNat), TNat), list_len)), cons(pair(1,
 let mod_bad := cons(pair(0, pair(TType0, TType0)), nil)
 test t05_check_module(4, 256, mod_ok) = true
 test t05_check_module(4, 256, mod_bad) = false
+
+// ---- 7. Soundness exploit regressions (ported from PR #90 seed.disp fixes)
+// Bug 1: opaque symbolic `Eq` payload must NOT project garbage or inhabit `Unit -> Empty`
+test ok(TPi(TAny, {x} => pair(6, x)), {_x} => t) = false
+test ok(TFn(TUnit, TEmpty), {_u} => t05_as(TPi(TAny, {x} => pair(6, x)), {_x} => t)(pair(0, 1))) = false
+// Bug 2: `Pi` binder scope must NOT leak into subsequent checks (`Pair(Empty -> Empty, Empty)`)
+test ok(TPair(TFn(TEmpty, TEmpty), TEmpty), pair({x} => x, t)) = false
+test ok(TPair(TFn(TEq(0, 1), TEmpty), TEmpty), pair({_p} => t, t)) = false
+// Bug 3: `t05_check_module` must reject malformed (non-list / non-triple) entry trees
+test t05_check_module(4, 256, t(t)) = false
+test t05_check_module(4, 256, cons(t(t), nil)) = false
+test t05_check_module(4, 256, cons(pair(0, t(t)), nil)) = false
