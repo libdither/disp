@@ -1,0 +1,19 @@
+// `T_0`-checked laws for the `T_0.5` helpers: constructor lookup, plain-data check, and the `t05_as` cut.
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+lookup_ctor_hit : Pi(Nat, {f} => Pi(Tree, {tag} => Pi(Tree, {fs} => Pi(Tree, {rest} =>
+	Eq(t05_lookup_ctor(succ(f), v_conc(cons(pair(tag, fs), rest)), v_conc(tag)), t(v_conc(fs))))))) := {_f, _tag, _fs, _rest} => t
+lookup_ctor_nil : Pi(Nat, {f} => Pi(Tree, {tag} => Eq(t05_lookup_ctor(f, v_conc(nil), tag), t))) := {_f, _tag} => t
+
+// Concrete trees are plain data; an assumed function never is.
+raw_safe_conc : Pi(Nat, {f} => Pi(Tree, {env} => Pi(Tree, {x} => Eq(t05_raw_safe(succ(f), env, v_conc(x)), true)))) := {_f, _env, _x} => t
+raw_safe_no_fuel : Pi(Tree, {env} => Pi(Tree, {v} => Eq(t05_raw_safe(0, env, v), false))) := {_env, _v} => t
+raw_safe_not_fn : Pi(Nat, {f} => Pi(Tree, {u} => Pi(Tree, {A} => Pi(Tree, {fam} =>
+	Eq(t05_raw_safe(succ(f), cons(LPi(u, A, fam), nil), v_sym(u)), false))))) := {_f, _u, _A, _fam} => t
+
+as_is_seed_as : Pi(Tree, {T} => Pi(Tree, {g} => Eq(t05_as(T, g), seed_as(T, g)))) := {_T, _g} => t
+as_identity : Pi(Tree, {T} => Pi(Tree, {x} => Eq(t05_as(T, {y} => pair(y, y))(x), pair(x, x)))) := {_T, _x} => t

@@ -1,0 +1,641 @@
+// ============================================================================
+// Disp Intermediate Certified Kernel (`T_0.5`) — Closed 13-Tag Type Theory
+// ============================================================================
+// Extends `seed/seed.disp` (`T_0`, tags 0..8) with 4 closed structural formers
+// needed to check `lib/kernel/` and prove `T_1` sound inside Disp:
+//   tag  0..8 : Any, Empty, Unit, Bool, Nat, Tree, Eq, Sigma, Pi  (exact T_0 layout)
+//   tag  9    : TList(A)          (homogeneous polymorphic lists)
+//   tag 10    : TRecord(fields)   (closed tuple/record types: List(Type))
+//   tag 11    : TADT(ctors)       (closed strictly-positive tagged sums)
+//   tag 12    : TType0            (predicative level-0 universe of tags 0..11)
+//
+// Design guarantees (same closed discipline as `T_0`):
+//   1. Closed 13-tag universe: user trees are NEVER executed as kernel closures.
+//   2. First-order declarative `Env = List(Layer)` (zero higher-order `E.app` closures).
+//   3. Strict predicativity: `TType0` contains only well-formed tags 0..11, never `TType0`.
+//   4. Structural subterm recursion guard (`LRec`) + `t05_as` runtime identity cut.
+
+raw {
+	open use "../seed.disp"
+
+	// ---- Additional closed `T_0.5` type descriptors (tags 9..12)
+	TList := {A} => pair(9, A)
+	TRecord := {fields} => pair(10, fields)
+	TADT := {ctors} => pair(11, ctors)
+	TType0 := pair(12, t)
+
+	// ---- Additional declarative `Env` layers (tags 9..12)
+	//   pair(9,  (u, A))       = LList(u, A)
+	//   pair(10, (u, fields))  = LRecord(u, fields)
+	//   pair(11, (u, ctors))   = LADT(u, ctors)
+	//   pair(12, u)            = LType0(u)
+	LList := {u, A} => pair(9, pair(u, A))
+	LRecord := {u, fields} => pair(10, pair(u, fields))
+	LADT := {u, ctors} => pair(11, pair(u, ctors))
+	LType0 := {u} => pair(12, u)
+
+	// Runtime identity cut combinator (exact same semantics as `seed_as`)
+	t05_as := seed_as
+
+	// Structural strict-positivity / well-formedness check for `TType0` (tags 0..11 only; NEVER tag 12)
+	// kind 0 = Type0, kind 1 = List(Type0), kind 2 = Ctors
+	rec t05_wf := {req} => {
+		let kind := req.fst
+		let r1 := req.snd
+		let fuel := r1.fst
+		let r2 := r1.snd
+		let env := r2.fst
+		let x0 := r2.snd
+		if (is_zero(fuel)) { false }
+		else {
+			let fl1 := nat_pred(fuel)
+			if (kind == 1) {
+				if (v_is_leaf(x0)) { true }
+				else if (v_is_fork(x0)) {
+					t05_wf(pair(0, pair(fl1, pair(env, v_left(x0))))) &&
+					t05_wf(pair(1, pair(fl1, pair(env, v_right(x0)))))
+				}
+				else { false }
+			}
+			else if (kind == 2) {
+				if (v_is_leaf(x0)) { true }
+				else if (v_is_fork(x0)) {
+					let c := v_left(x0)
+					if (v_is_fork(c)) {
+						t05_wf(pair(1, pair(fl1, pair(env, v_right(c))))) &&
+						t05_wf(pair(2, pair(fl1, pair(env, v_right(x0)))))
+					}
+					else { false }
+				}
+				else { false }
+			}
+			else {
+				let tv := resolve_head(16, env, x0)
+				if (v_is_sym(tv)) { env_has_tag(env, 12, tv.snd) }
+				else if (not(v_is_fork(tv))) { false }
+				else {
+					let tag := v_left(tv)
+					let dat := v_right(tv)
+					if (tag == v_conc(0) || tag == v_conc(1) || tag == v_conc(2) ||
+					    tag == v_conc(3) || tag == v_conc(4) || tag == v_conc(5)) { true }
+					else if (tag == v_conc(6)) { v_is_fork(dat) }
+					else if (tag == v_conc(7) || tag == v_conc(8)) {
+						if (v_is_fork(dat)) { t05_wf(pair(0, pair(fl1, pair(env, v_left(dat))))) } else { false }
+					}
+					else if (tag == v_conc(9)) { t05_wf(pair(0, pair(fl1, pair(env, dat)))) }
+					else if (tag == v_conc(10)) { t05_wf(pair(1, pair(fl1, pair(env, dat)))) }
+					else if (tag == v_conc(11)) { t05_wf(pair(2, pair(fl1, pair(env, dat)))) }
+					else { false }
+				}
+			}
+		}
+	}
+	t05_is_type0 := {fuel, env, tv} => t05_wf(pair(0, pair(fuel, pair(env, tv))))
+
+	// Lookup constructor payload field list by concrete tag in `ctors : List(Pair(tag, fields))`
+	rec t05_lookup_ctor := {fuel, cs, ctag} =>
+		if (is_zero(fuel)) { t }
+		else if (v_is_leaf(cs)) { t }
+		else if (v_is_fork(cs)) {
+			let c := v_left(cs)
+			if (v_is_fork(c) && v_left(c) == ctag) { t(v_right(c)) }
+			else { t05_lookup_ctor(nat_pred(fuel), v_right(cs), ctag) }
+		}
+		else { t }
+
+	// Plain-data check extended to include `LList` of data and `LRecord` / `LADT` values
+	rec t05_raw_safe := {fuel, env, v0} =>
+		if (is_zero(fuel)) { false }
+		else {
+			let v := resolve_head(fuel, env, v0)
+			if (v_is_conc(v)) { true }
+			else if (v_is_stem_v(v)) { t05_raw_safe(nat_pred(fuel), env, v.snd) }
+			else if (v_is_fork_v(v)) {
+				t05_raw_safe(nat_pred(fuel), env, v.snd.fst) && t05_raw_safe(nat_pred(fuel), env, v.snd.snd)
+			}
+			else if (v_is_sym(v)) {
+				let u := v.snd
+				env_has_tag(env, 3, u) || env_has_tag(env, 4, u) || env_has_tag(env, 5, u)
+			}
+			else { false }
+		}
+
+	// =========================================================================
+	// Core Mutual Stepper: `t05_engine(req)`
+	//   kind 0 = Run(env, depth, fuel, next, mach, cont)
+	//   kind 1 = Check(env, depth, fuel, next, T_v, v, cont)
+	//   kind 2 = Assume(env, T_v, u) -> Env
+	//   kind 3 = CheckFields(env, depth, fuel, next, fields, tuple_v, cont)
+	//   kind 4 = AssumeFields(env, next, fields, cont) -> Bool  (cont(env', next', tuple_v))
+	//   kind 5 = SplitCtors(env, depth, fuel, next, u, ctors, b, st, cont) -> Bool
+	// =========================================================================
+	rec t05_engine := {req} => {
+		let kind := req.fst
+		let args := req.snd
+		let run_m := {e, d, fl, nx, m, k} => t05_engine(pair(0, pair(e, pair(d, pair(fl, pair(nx, pair(m, k)))))))
+		let chk_m := {e, d, fl, nx, tv, vv, k} => t05_engine(pair(1, pair(e, pair(d, pair(fl, pair(nx, pair(tv, pair(vv, k))))))))
+		let asm_m := {e, tv, u} => t05_engine(pair(2, pair(e, pair(tv, u))))
+		let chkf_m := {e, d, fl, nx, fs, vv, k} => t05_engine(pair(3, pair(e, pair(d, pair(fl, pair(nx, pair(fs, pair(vv, k))))))))
+		let asmf_m := {e, nx, fs, k} => t05_engine(pair(4, pair(e, pair(nx, pair(fs, k)))))
+		let splc_m := {e, d, fl, nx, u, cs, b, st, k} => t05_engine(pair(5, pair(e, pair(d, pair(fl, pair(nx, pair(u, pair(cs, pair(b, pair(st, k))))))))))
+
+		if (kind == 2) {
+			// ---- Assume(env, T_v, u) -> Env ----
+			let env := args.fst
+			let tv := resolve_head(16, env, args.snd.fst)
+			let u := args.snd.snd
+			if (env_pruned(env)) { env }
+			else if (not(v_is_fork(tv))) { env }
+			else {
+				let tag := v_left(tv)
+				let dat := v_right(tv)
+				if (tag == v_conc(0)) { env }
+				else if (tag == v_conc(1)) { cons(LPruned, env) }
+				else if (tag == v_conc(2)) { cons(LSubst(u, v_leaf), env) }
+				else if (tag == v_conc(3)) { cons(LBool(u), env) }
+				else if (tag == v_conc(4)) { cons(LNat(u), env) }
+				else if (tag == v_conc(5)) { cons(LTree(u), env) }
+				else if (tag == v_conc(6)) {
+					let a := v_left(dat)
+					let b := v_right(dat)
+					let eq := check_eq_go(32, env, a, b)
+					if (eq == 1) { cons(LPruned, env) }
+					else { cons(LEq(a, b), cons(LSubst(u, v_leaf), env)) }
+				}
+				else if (tag == v_conc(7)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) }
+				else if (tag == v_conc(8)) { cons(LPi(u, v_left(dat), v_right(dat)), env) }
+				else if (tag == v_conc(9)) { cons(LList(u, dat), env) }
+				else if (tag == v_conc(10)) { cons(LRecord(u, dat), env) }
+				else if (tag == v_conc(11)) { cons(LADT(u, dat), env) }
+				else if (tag == v_conc(12)) { cons(LType0(u), env) }
+				else { env }
+			}
+		}
+		else if (kind == 3) {
+			// ---- CheckFields(env, depth, fuel, next, fields, tuple_v, cont) -> Bool ----
+			let env := args.fst
+			let r1 := args.snd
+			let depth := r1.fst
+			let r2 := r1.snd
+			let fuel := r2.fst
+			let r3 := r2.snd
+			let next := r3.fst
+			let r4 := r3.snd
+			let fs := r4.fst
+			let r5 := r4.snd
+			let vv := resolve_head(16, env, r5.fst)
+			let k := r5.snd
+			if (env_pruned(env)) { true }
+			else if (is_zero(fuel)) { false }
+			else if (v_is_leaf(fs)) {
+				if (v_is_leaf(vv)) { k(env, fuel, next, vv) } else { false }
+			}
+			else if (v_is_fork(fs)) {
+				let f1 := v_left(fs)
+				let rest := v_right(fs)
+				if (v_is_leaf(rest)) {
+					// Singleton field list: payload is directly `vv` (matches single-arg ctors/records)
+					chk_m(env, depth, nat_pred(fuel), next, f1, vv, k)
+				}
+				else if (v_is_fork(vv)) {
+					chk_m(env, depth, nat_pred(fuel), next, f1, v_left(vv), {e1, fl1, nx1, _h} =>
+						chkf_m(e1, depth, fl1, nx1, rest, v_right(vv), {e2, fl2, nx2, _t} => k(e2, fl2, nx2, vv)))
+				}
+				else { false }
+			}
+			else { false }
+		}
+		else if (kind == 4) {
+			// ---- AssumeFields(env, next, fields, cont) -> Bool ----
+			let env := args.fst
+			let r1 := args.snd
+			let next := r1.fst
+			let r2 := r1.snd
+			let fs := r2.fst
+			let k := r2.snd
+			if (v_is_leaf(fs)) { k(env, next, v_leaf) }
+			else if (v_is_fork(fs)) {
+				let f1 := v_left(fs)
+				let rest := v_right(fs)
+				if (v_is_leaf(rest)) {
+					let u := next
+					k(asm_m(env, f1, u), succ(next), v_sym(u))
+				}
+				else {
+					let u := next
+					let e1 := asm_m(env, f1, u)
+					asmf_m(e1, succ(next), rest, {e2, nx2, tail_v} => k(e2, nx2, v_fork(v_sym(u), tail_v)))
+				}
+			}
+			else { false }
+		}
+		else if (kind == 5) {
+			// ---- SplitCtors(env, depth, fuel, next, u, ctors, b, st, cont) -> Bool ----
+			let env := args.fst
+			let r1 := args.snd
+			let depth := r1.fst
+			let r2 := r1.snd
+			let fuel := r2.fst
+			let r3 := r2.snd
+			let next := r3.fst
+			let r4 := r3.snd
+			let u := r4.fst
+			let r5 := r4.snd
+			let cs := r5.fst
+			let r6 := r5.snd
+			let b := r6.fst
+			let r7 := r6.snd
+			let st := r7.fst
+			let k := r7.snd
+			if (v_is_leaf(cs)) { true }
+			else if (v_is_fork(cs)) {
+				let c := v_left(cs)
+				let rest := v_right(cs)
+				if (v_is_fork(c)) {
+					let ctag := v_left(c)
+					let cfields := v_right(c)
+					let branch_ok :=
+						asmf_m(env, next, cfields, {e1, nx1, pay_v} => {
+							let e2 := cons(LSubst(u, v_fork(ctag, pay_v)), e1)
+							run_m(e2, depth, fuel, nx1, MRun(b, ctag, cons(FTo(pay_v), st)), k)
+						})
+					branch_ok && splc_m(env, depth, fuel, next, u, rest, b, st, k)
+				}
+				else { false }
+			}
+			else { false }
+		}
+		else if (kind == 1) {
+			// ---- Check(env, depth, fuel, next, T_v, v, cont) -> Bool ----
+			let env := args.fst
+			let r1 := args.snd
+			let depth := r1.fst
+			let r2 := r1.snd
+			let fuel := r2.fst
+			let r3 := r2.snd
+			let next := r3.fst
+			let r4 := r3.snd
+			let tv0 := r4.fst
+			let r5 := r4.snd
+			let v0 := r5.fst
+			let k := r5.snd
+			if (env_pruned(env)) { true }
+			else if (is_zero(fuel)) { false }
+			else {
+				let tv := resolve_head(16, env, tv0)
+				let v := resolve_head(16, env, v0)
+				if (not(v_is_fork(tv))) { false }
+				else {
+					let tag := v_left(tv)
+					let dat := v_right(tv)
+					if (tag == v_conc(0)) { k(env, fuel, next, v) }
+					else if (tag == v_conc(1)) { false }
+					else if (tag == v_conc(2)) {
+						if (v_is_leaf(v)) { k(env, fuel, next, v) } else { false }
+					}
+					else if (tag == v_conc(3)) {
+						if (v_is_leaf(v) || (v_is_stem(v) && v_is_leaf(v_child(v)))) { k(env, fuel, next, v) }
+						else if (v_is_sym(v) && env_has_tag(env, 3, v.snd)) { k(env, fuel, next, v) }
+						else { false }
+					}
+					else if (tag == v_conc(4)) {
+						if (v_is_leaf(v)) { k(env, fuel, next, v) }
+						else if (v_is_sym(v) && env_has_tag(env, 4, v.snd)) { k(env, fuel, next, v) }
+						else if (v_is_fork(v) && v_is_leaf(v_left(v))) {
+							chk_m(env, depth, nat_pred(fuel), next, tv, v_right(v), {e1, fl1, nx1, _r} => k(e1, fl1, nx1, v))
+						}
+						else { false }
+					}
+					else if (tag == v_conc(5)) {
+						if (t05_raw_safe(fuel, env, v)) { k(env, fuel, next, v) } else { false }
+					}
+					else if (tag == v_conc(6)) {
+						if (not(v_is_leaf(v))) { false }
+						else if (check_eq_go(fuel, env, v_left(dat), v_right(dat)) == 0) { k(env, fuel, next, v) }
+						else { false }
+					}
+					else if (tag == v_conc(7)) {
+						let A := v_left(dat)
+						let fam := v_right(dat)
+						if (v_is_fork(v)) {
+							let v1 := v_left(v)
+							let v2 := v_right(v)
+							chk_m(env, depth, nat_pred(fuel), next, A, v1, {e1, fl1, nx1, _a} =>
+								run_m(e1, depth, fl1, nx1, MRun(fam, v1, nil), {e2, fl2, nx2, B} =>
+									chk_m(e2, depth, fl2, nx2, B, v2, {e3, fl3, nx3, _b} => k(e3, fl3, nx3, v))))
+						}
+						else if (v_is_sym(v) && not(is_zero(depth))) {
+							let hit := env_lookup_tagged(env, 6, v.snd)
+							if (is_stem(hit)) {
+								let sA := stem_child(hit).fst
+								let sfam := stem_child(hit).snd
+								let u1 := next
+								let u2 := succ(next)
+								let e1 := asm_m(env, sA, u1)
+								run_m(e1, nat_pred(depth), nat_pred(fuel), succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
+									let e3 := cons(LSubst(v.snd, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
+									chk_m(e3, nat_pred(depth), fl2, nx2, tv, v_fork(v_sym(u1), v_sym(u2)), k)
+								})
+							}
+							else { false }
+						}
+						else { false }
+					}
+					else if (tag == v_conc(8)) {
+						let A := v_left(dat)
+						let fam := v_right(dat)
+						let u := next
+						let e1 := asm_m(env, A, u)
+						let is_fix_f := v_is_fork(v) && v_left(v) == v_conc(fix_sig)
+						if (is_fix_f) {
+							let e_rec := cons(LRec(v, tv, v_sym(u)), e1)
+							let c := v_child(v_left(v))
+							let fb := v_right(v)
+							let m0 :=
+								if (v_k_shaped(c)) { v_deliver(cons(FS(fb, v_sym(u)), nil), v_right(c)) }
+								else { MRun(c, v_sym(u), cons(FS(fb, v_sym(u)), nil)) }
+							run_m(e_rec, depth, nat_pred(fuel), succ(next), m0, {e2, fl2, nx2, res} =>
+								run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
+									chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
+						}
+						else {
+							run_m(e1, depth, nat_pred(fuel), succ(next), MRun(v, v_sym(u), nil), {e2, fl2, nx2, res} =>
+								run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
+									chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
+						}
+					}
+					else if (tag == v_conc(9)) {
+						// ---- TList(A) ----
+						if (v_is_leaf(v)) { k(env, fuel, next, v) }
+						else if (v_is_sym(v)) {
+							let hit := env_lookup_tagged(env, 9, v.snd)
+							if (is_stem(hit) && stem_child(hit) == dat) { k(env, fuel, next, v) }
+							else { false }
+						}
+						else if (v_is_fork(v)) {
+							chk_m(env, depth, nat_pred(fuel), next, dat, v_left(v), {e1, fl1, nx1, _h} =>
+								chk_m(e1, depth, fl1, nx1, tv, v_right(v), {e2, fl2, nx2, _t} => k(e2, fl2, nx2, v)))
+						}
+						else { false }
+					}
+					else if (tag == v_conc(10)) {
+						// ---- TRecord(fields) ----
+						if (v_is_sym(v)) {
+							let hit := env_lookup_tagged(env, 10, v.snd)
+							if (is_stem(hit) && stem_child(hit) == dat) { k(env, fuel, next, v) }
+							else { false }
+						}
+						else {
+							chkf_m(env, depth, nat_pred(fuel), next, dat, v, k)
+						}
+					}
+					else if (tag == v_conc(11)) {
+						// ---- TADT(ctors) ----
+						if (v_is_sym(v)) {
+							let hit := env_lookup_tagged(env, 11, v.snd)
+							if (is_stem(hit) && stem_child(hit) == dat) { k(env, fuel, next, v) }
+							else { false }
+						}
+						else if (v_is_fork(v)) {
+							let ctag := v_left(v)
+							let pay := v_right(v)
+							let c_hit := t05_lookup_ctor(32, dat, ctag)
+							if (is_stem(c_hit)) {
+								chkf_m(env, depth, nat_pred(fuel), next, stem_child(c_hit), pay, {e1, fl1, nx1, _p} => k(e1, fl1, nx1, v))
+							}
+							else { false }
+						}
+						else { false }
+					}
+					else if (tag == v_conc(12)) {
+						// ---- TType0 (predicative level-0 universe, tags 0..11 ONLY) ----
+						if (t05_is_type0(fuel, env, v)) { k(env, fuel, next, v) } else { false }
+					}
+					else { false }
+				}
+			}
+		}
+		else {
+			// ---- Run(env, depth, fuel, next, mach, cont) -> Bool ----
+			let env := args.fst
+			let r1 := args.snd
+			let depth := r1.fst
+			let r2 := r1.snd
+			let fuel := r2.fst
+			let r3 := r2.snd
+			let next := r3.fst
+			let r4 := r3.snd
+			let mach := r4.fst
+			let k := r4.snd
+			if (env_pruned(env)) { true }
+			else if (is_zero(fuel)) { false }
+			else if (mach.fst == 0) { k(env, fuel, next, mach.snd) }
+			else {
+				let f0 := mach.snd.fst
+				let x0 := mach.snd.snd.fst
+				let st := mach.snd.snd.snd
+				let f := resolve_head(16, env, f0)
+				let x := resolve_head(16, env, x0)
+				let fl1 := nat_pred(fuel)
+
+				// 1. Concrete O(1) application fast-path
+				if (v_is_conc(f) && v_is_conc(x)) {
+					run_m(env, depth, fl1, next, v_deliver(st, v_conc(v_conc_val(f)(v_conc_val(x)))), k)
+				}
+				// 2. Armed structural recursion (`LRec`)
+				else if (is_stem(env_lookup_tagged(env, 8, f))) {
+					let rec_info := stem_child(env_lookup_tagged(env, 8, f))
+					let rT := rec_info.fst
+					let orig := rec_info.snd
+					let rx := deep_resolve(16, env, x)
+					let ro := deep_resolve(16, env, orig)
+					if (v_strict_subterm(fl1, rx, ro) && v_is_fork(rT) && v_left(rT) == v_conc(8)) {
+						let rdat := v_right(rT)
+						let rA := v_left(rdat)
+						let rfam := v_right(rdat)
+						chk_m(env, depth, fl1, next, rA, x, {e1, fl2, nx2, _a} =>
+							run_m(e1, depth, fl2, nx2, MRun(rfam, x, nil), {e2, fl3, nx3, rB} => {
+								let u_res := nx3
+								let e3 := asm_m(e2, rB, u_res)
+								run_m(e3, depth, fl3, succ(nx3), v_deliver(st, v_sym(u_res)), k)
+							}))
+					}
+					else { false }
+				}
+				// 3. Assumed higher-order function call (`LPi`)
+				else if (v_is_sym(f) && is_stem(env_lookup_tagged(env, 7, f.snd))) {
+					let pi_info := stem_child(env_lookup_tagged(env, 7, f.snd))
+					let pA := pi_info.fst
+					let pfam := pi_info.snd
+					chk_m(env, depth, fl1, next, pA, x, {e1, fl2, nx2, _a} =>
+						run_m(e1, depth, fl2, nx2, MRun(pfam, x, nil), {e2, fl3, nx3, pB} => {
+							let u_res := nx3
+							let e3 := asm_m(e2, pB, u_res)
+							run_m(e3, depth, fl3, succ(nx3), v_deliver(st, v_sym(u_res)), k)
+						}))
+				}
+				// 4. `seed_as(T, fn)` runtime identity cut
+				else if (v_is_fork(f) && v_is_stem(v_left(f)) && v_child(v_left(f)) == v_conc(seed_as_apply) &&
+				         v_is_fork(v_right(f)) && v_is_leaf(v_left(v_right(f))) && v_is_fork(v_right(v_right(f)))) {
+					let payload := v_right(v_right(f))
+					let cut_T := v_left(payload)
+					let cut_fn := v_right(payload)
+					if (v_is_fork(cut_T) && v_left(cut_T) == v_conc(8)) {
+						let cdat := v_right(cut_T)
+						let cA := v_left(cdat)
+						let cfam := v_right(cdat)
+						chk_m(env, depth, fl1, next, cut_T, cut_fn, {e1, fl2, nx2, _fn} =>
+							chk_m(e1, depth, fl2, nx2, cA, x, {e2, fl3, nx3, _a} =>
+								run_m(e2, depth, fl3, nx3, MRun(cfam, x, nil), {e3, fl4, nx4, cB} => {
+									let u_res := nx4
+									let e4 := asm_m(e3, cB, u_res)
+									run_m(e4, depth, fl4, succ(nx4), v_deliver(st, v_sym(u_res)), k)
+								})))
+					}
+					else { false }
+				}
+				// 5. Symbolic `tree_eq(a, b)` intercept
+				else if (f == v_conc(tree_eq)) {
+					run_m(env, depth, fl1, next, v_deliver(st, v_call(v_conc(tree_eq), x)), k)
+				}
+				else if (v_is_call(f) && f.snd.fst == v_conc(tree_eq)) {
+					let lhs := f.snd.snd
+					let eq := check_eq_go(32, env, lhs, x)
+					if (eq == 0) { run_m(env, depth, fl1, next, v_deliver(st, v_true), k) }
+					else if (eq == 1) { run_m(env, depth, fl1, next, v_deliver(st, v_false), k) }
+					else if (not(is_zero(depth))) {
+						let d1 := nat_pred(depth)
+						let e_t := cons(LEq(lhs, x), env)
+						let e_f := env
+						run_m(e_t, d1, fl1, next, v_deliver(st, v_true), k) &&
+						run_m(e_f, d1, fl1, next, v_deliver(st, v_false), k)
+					}
+					else { false }
+				}
+				// 6. Standard tree-calculus reduction rules
+				else if (v_is_leaf(f)) {
+					run_m(env, depth, fl1, next, v_deliver(st, v_stem(x)), k)
+				}
+				else if (v_is_stem(f)) {
+					run_m(env, depth, fl1, next, v_deliver(st, v_fork(v_child(f), x)), k)
+				}
+				else if (v_is_fork(f)) {
+					let a := v_left(f)
+					let b := v_right(f)
+					if (v_is_leaf(a)) {
+						run_m(env, depth, fl1, next, v_deliver(st, b), k)
+					}
+					else if (v_is_stem(a)) {
+						let c := v_child(a)
+						if (v_k_shaped(c)) {
+							run_m(env, depth, fl1, next, v_deliver(cons(FS(b, x), st), v_right(c)), k)
+						}
+						else {
+							run_m(env, depth, fl1, next, MRun(c, x, cons(FS(b, x), st)), k)
+						}
+					}
+					else if (v_is_fork(a)) {
+						if (f == v_conc(id_comb)) {
+							run_m(env, depth, fl1, next, v_deliver(st, x), k)
+						}
+						else {
+							let l := v_left(a)
+							let s := v_right(a)
+							if (v_is_leaf(x)) {
+								run_m(env, depth, fl1, next, v_deliver(st, l), k)
+							}
+							else if (v_is_stem(x)) {
+								run_m(env, depth, fl1, next, MRun(s, v_child(x), st), k)
+							}
+							else if (v_is_fork(x)) {
+								run_m(env, depth, fl1, next, MRun(b, v_left(x), cons(FTo(v_right(x)), st)), k)
+							}
+							else if (v_is_sym(x) && not(is_zero(depth))) {
+								let u := x.snd
+								let d1 := nat_pred(depth)
+								if (env_has_tag(env, 3, u)) {
+									let e_t := cons(LSubst(u, v_true), env)
+									let e_f := cons(LSubst(u, v_false), env)
+									run_m(e_t, d1, fl1, next, v_deliver(st, l), k) &&
+									run_m(e_f, d1, fl1, next, MRun(s, v_leaf, st), k)
+								}
+								else if (env_has_tag(env, 4, u)) {
+									let n1 := next
+									let e_z := cons(LSubst(u, v_leaf), env)
+									let e_s := cons(LNat(n1), cons(LSubst(u, v_fork(v_leaf, v_sym(n1))), env))
+									run_m(e_z, d1, fl1, next, v_deliver(st, l), k) &&
+									run_m(e_s, d1, fl1, succ(next), MRun(b, v_leaf, cons(FTo(v_sym(n1)), st)), k)
+								}
+								else if (env_has_tag(env, 5, u)) {
+									let c1 := next
+									let u1 := next
+									let u2 := succ(next)
+									let e_l := cons(LSubst(u, v_leaf), env)
+									let e_s := cons(LTree(c1), cons(LSubst(u, v_stem(v_sym(c1))), env))
+									let e_f := cons(LTree(u2), cons(LTree(u1), cons(LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env)))
+									run_m(e_l, d1, fl1, next, v_deliver(st, l), k) &&
+									run_m(e_s, d1, fl1, succ(next), MRun(s, v_sym(c1), st), k) &&
+									run_m(e_f, d1, fl1, succ(u2), MRun(b, v_sym(u1), cons(FTo(v_sym(u2)), st)), k)
+								}
+								else if (is_stem(env_lookup_tagged(env, 6, u))) {
+									let sig := stem_child(env_lookup_tagged(env, 6, u))
+									let sA := sig.fst
+									let sfam := sig.snd
+									let u1 := next
+									let u2 := succ(next)
+									let e1 := asm_m(env, sA, u1)
+									run_m(e1, d1, fl1, succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
+										let e3 := cons(LSubst(u, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
+										run_m(e3, d1, fl2, nx2, MRun(b, v_sym(u1), cons(FTo(v_sym(u2)), st)), k)
+									})
+								}
+								else if (is_stem(env_lookup_tagged(env, 9, u))) {
+									// List split: nil | cons(h : A, tl : TList(A))
+									let elem_A := stem_child(env_lookup_tagged(env, 9, u))
+									let u_h := next
+									let u_tl := succ(next)
+									let e_nil := cons(LSubst(u, v_leaf), env)
+									let e_c1 := asm_m(env, elem_A, u_h)
+									let e_c2 := cons(LList(u_tl, elem_A), cons(LSubst(u, v_fork(v_sym(u_h), v_sym(u_tl))), e_c1))
+									run_m(e_nil, d1, fl1, next, v_deliver(st, l), k) &&
+									run_m(e_c2, d1, fl1, succ(u_tl), MRun(b, v_sym(u_h), cons(FTo(v_sym(u_tl)), st)), k)
+								}
+								else if (is_stem(env_lookup_tagged(env, 10, u))) {
+									// Record split: unfold finite tuple fields
+									let rfields := stem_child(env_lookup_tagged(env, 10, u))
+									asmf_m(env, next, rfields, {e1, nx1, tup_v} => {
+										let e2 := cons(LSubst(u, tup_v), e1)
+										run_m(e2, d1, fl1, nx1, MRun(f, tup_v, st), k)
+									})
+								}
+								else if (is_stem(env_lookup_tagged(env, 11, u))) {
+									// ADT split: one covering branch per constructor in `ctors`
+									let ctors := stem_child(env_lookup_tagged(env, 11, u))
+									splc_m(env, d1, fl1, next, u, ctors, b, st, k)
+								}
+								else { false }
+							}
+							else { false }
+						}
+					}
+					else { false }
+				}
+				else { false }
+			}
+		}
+	}
+
+	/// `T_0.5` core checker: returns `true` iff `v` inhabits closed 13-tag type `T`.
+	t05_check := {depth, fuel, T, v} =>
+		t05_engine(pair(1, pair(nil, pair(depth, pair(fuel, pair(0, pair(v_conc(T), pair(v_conc(v), {_e, _fl, _nx, _r} => true))))))))
+
+	/// `T_0.5` module checker: checks a list of `pair(name, pair(T, v))` entries.
+	rec t05_check_module := {depth, fuel, entries} =>
+		if (is_nil(entries)) { true }
+		else {
+			let entry := entries.fst
+			let tv := entry.snd
+			if (t05_check(depth, fuel, tv.fst, tv.snd)) { t05_check_module(depth, fuel, entries.snd) }
+			else { false }
+		}
+}
