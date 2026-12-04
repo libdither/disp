@@ -52,23 +52,30 @@ function moduleTupleCir(entry: ScopeEntry, lookupEntry: (name: string) => ScopeE
   return { tag: "lit", t: mkRecord(["record", "typ"], [valuesRecord, typ]) }
 }
 
+type ResolveUseFn = (path: string, raw?: boolean, fills?: Map<string, Tree>, fillEntries?: Map<string, ScopeEntry>) => ScopeEntry
+
 // compileFills: the record literal of a module instantiation `use "f" { … }` —
 // plain `name := value` fields (puns included), each compiled in the CURRENT
 // scope. Members/trailing (a block in fill position) are rejected.
+// Also captures record/module `ScopeEntry` metadata per fill so `open <given>` works natively.
 function compileFills(
   rv: Extract<Expr, { tag: "recValue" }>,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
   sinks?: CompileSinks,
-): Map<string, Tree> {
+): { fills: Map<string, Tree>; fillEntries: Map<string, ScopeEntry> } {
   if ((rv.members && rv.members.some(m => m.tag !== "field")) || rv.trailing != null)
     throw new Error("use fills: the fill record must be plain `name := value` fields")
   const fills = new Map<string, Tree>()
+  const fillEntries = new Map<string, ScopeEntry>()
   for (const f of rv.fields) {
     if (f.value == null) throw new Error(`use fills: fill '${f.name}' has no value`)
-    fills.set(f.name, compileExpr(f.value, lookupEntry, resolveUse, sinks))
+    const tree = compileExpr(f.value, lookupEntry, resolveUse, sinks)
+    fills.set(f.name, tree)
+    const rec = resolveExprRecord(f.value, lookupEntry, resolveUse)
+    if (rec) fillEntries.set(f.name, { ...rec, tree })
   }
-  return fills
+  return { fills, fillEntries }
 }
 
 const atSpan = (e: Expr, msg: string): string => {
@@ -80,7 +87,7 @@ const atSpan = (e: Expr, msg: string): string => {
 export function exprToCir(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
   sinks?: CompileSinks,
 ): Cir {
   return copySpan(e, exprToCirInner(e, lookupEntry, resolveUse, sinks))
@@ -89,7 +96,7 @@ export function exprToCir(
 function exprToCirInner(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
   sinks?: CompileSinks,
 ): Cir {
   switch (e.tag) {
@@ -129,7 +136,8 @@ function exprToCirInner(
       // Detected structurally; resolveUse validates the fills against the
       // pre-scanned given list (unknown names / missing fills error there).
       if (e.f.tag === "use" && e.x.tag === "recValue") {
-        const entry = resolveUse(e.f.path, e.f.raw, compileFills(e.x, lookupEntry, resolveUse, sinks))
+        const { fills, fillEntries } = compileFills(e.x, lookupEntry, resolveUse, sinks)
+        const entry = resolveUse(e.f.path, e.f.raw, fills, fillEntries)
         return moduleTupleCir(entry, lookupEntry)
       }
       // S2: rewrite `select_lazy (\_ -> A) (\_ -> B) cond [args...]` to
@@ -915,7 +923,7 @@ function exprToCirInner(
 export function resolveExprRecord(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
 ): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerified?: boolean[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
   // fieldGuards/fieldCerts ride along so `open` can propagate a module export's
   // installed guard and license stamps (dropping them here silently un-guarded
@@ -932,7 +940,8 @@ export function resolveExprRecord(
   // lets `open use "f" { … }` and module-metadata propagation see the instantiated
   // export list.
   if (e.tag === "app" && e.f.tag === "use" && e.x.tag === "recValue") {
-    const entry = resolveUse(e.f.path, e.f.raw, compileFills(e.x, lookupEntry, resolveUse))
+    const { fills, fillEntries } = compileFills(e.x, lookupEntry, resolveUse)
+    const entry = resolveUse(e.f.path, e.f.raw, fills, fillEntries)
     return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   return undefined
@@ -941,7 +950,7 @@ export function resolveExprRecord(
 export function compileExpr(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
   sinks?: CompileSinks,
 ): Tree {
   return cirToTree(eliminateLams(exprToCir(e, lookupEntry, resolveUse, sinks)))
@@ -976,7 +985,7 @@ export function isUniverseTree(t: Tree, Type: Tree): boolean {
 export function compileType(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry,
+  resolveUse: ResolveUseFn,
 ): Tree {
   const desugared = sugarTree(lookupEntry, "Pi") ? binderToPi(e) : e
   return compileExpr(desugared, lookupEntry, resolveUse)
