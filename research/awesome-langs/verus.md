@@ -1,6 +1,7 @@
 # Verus — Microsoft Research / secure-foundations
 
 **Repo:** https://github.com/verus-lang/verus (2,806★, 95 contributors, rolling release 2026-08-03)
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commit `e0964d9157ea`)
 **Ecosystem (all verified active):** `verified-memory-allocator`, `verified-ironkv`,
 `verified-node-replication`, `secure-foundations/vest` (verified parsers),
 `microsoft/verismo` (verified AMD SEV-SNP security module), `anvil-verifier/anvil`
@@ -8,11 +9,12 @@
 
 ## What it is
 
-Verified Rust. You write ordinary Rust plus `requires`/`ensures`/`invariant`
+[Verified Rust](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/overview.md). You write ordinary Rust plus `requires`/`ensures`/`invariant`
 clauses and ghost code; an SMT solver (Z3) discharges the obligations; the result
 compiles with rustc and runs at native Rust speed. Specifications are written in
 Rust syntax, so there is **no extraction gap** — the verified artifact *is* the
-shipped binary.
+shipped binary. Calls into unverified Rust or C FFI code attach assumed
+specifications via [`#[verifier::external_body]` and `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md) (returning outputs only).
 
 ## Why it's the current best answer for "AI iterates on a spec"
 
@@ -24,7 +26,7 @@ This is the ecosystem where disp's G5 has actually been demonstrated end-to-end:
   critique phase.
 - **AutoVerus** (SOSP 2025) — correct proofs for **>90% of VerusBench**, half in
   <30s or ≤3 LLM calls. Microsoft ships `verus-proof-synthesis` (113★).
-- **Inductive Deductive Synthesis** (Berkeley + Google, arXiv:2605.23109, May 2026)
+- [**Inductive Deductive Synthesis**](https://arxiv.org/abs/2605.23109) (Berkeley + Google, arXiv:2605.23109, May 2026)
   — the single most disp-relevant result in this survey: joint code+proof synthesis
   with **performance benchmarks inside the verification loop**, autonomously
   producing verified distributed key-value stores for **7/7 consistency specs**
@@ -41,10 +43,10 @@ in existence that the FOUNDATIONS §15 paradigm works on systems code.
 | Axis | Verus | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (erased) | No programs-as-data. Ghost code is erased, not inspectable. The checker is not a Verus program. | 0 · 0 · 0 — ghost code is erased; the checker is not a Verus program |
-| G2 Specification | ◐ 50% (SMT) | Rich first-order + quantifiers + linear ghost state; **not** dependent types. Deliberately SMT-shaped ([P1] retreat). Equality: SMT-fragment equality; no rewrite-licensing relation, no optimizer. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — first-order contracts with ghost state, Z3-discharged, over a large verified codebase; SMT-fragment equalities |
+| G2 Specification | ◐ 50% (SMT) | Rich first-order + quantifiers + linear ghost state ([overview](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/overview.md)); **not** dependent types. Deliberately SMT-shaped ([P1] retreat). Equality: SMT-fragment equality; no rewrite-licensing relation, no optimizer. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — first-order contracts with ghost state, Z3-discharged, over a large verified codebase; SMT-fragment equalities |
 | G3 Trust | ✗ 0% (SMT TCB) | TCB = Verus + Z3 + rustc. No LCF discipline, no certificates. | 0 · 0 · 0 — TCB = Verus + Z3 + rustc |
-| G4 Execution | ◐ 70% (Rust) | *It is Rust.* Native, zero-overhead, real kernels and allocators verified and shipped. Best G4 in the survey. | 1 · ½(assumed specs)† · ½(FFI)† — it is Rust; rustc trusted, no cost model |
-| G5 Search | ◐ 52% (LLM, cost loop) | Best-demonstrated spec→implementation loop for systems code, with cost in the loop (IDS); the proposer is an external LLM. | ½(external LLM loop) · 1 · 0 · 0 — IDS synthesizes code and proofs with benchmarks inside the loop (7/7 KV-store specs); the proposer is an external LLM |
+| G4 Execution | ◐ 70% (Rust) | *It is Rust.* Native, zero-overhead, real kernels and allocators verified and shipped; external Rust/C FFI attaches assumed specs via [`external_body` / `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md) returning outputs only. | 1 · ½(assumed specs) · ½(FFI) — it is Rust (`extern "C"` FFI + [`external_body` / `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md)); rustc trusted, no cost model |
+| G5 Search | ◐ 52% (LLM, cost loop) | Best-demonstrated spec→implementation loop for systems code, with cost in the loop ([IDS, arXiv:2605.23109](https://arxiv.org/abs/2605.23109)); the proposer is an external LLM. | ½(external LLM loop) · 1 · 0 · 0 — IDS synthesizes code and proofs with benchmarks inside the loop (7/7 KV-store specs); the proposer is an external LLM |
 
 ## What disp could steal
 

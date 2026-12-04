@@ -1,9 +1,10 @@
 # F* / Low* / Pulse / KaRaMeL — Microsoft Research, Inria, Project Everest
 
 **Repos:** https://github.com/FStarLang/FStar (3,081★, release v2026.08.02),
-`FStarLang/pulse` (separation-logic DSL), `FStarLang/karamel` (extraction to C),
-`hacl-star/hacl-star` (verified crypto, 1,833★)
+[FStarLang/pulse](https://github.com/FStarLang/pulse) (separation-logic DSL), [FStarLang/karamel](https://github.com/FStarLang/karamel) (extraction to C),
+[hacl-star/hacl-star](https://github.com/hacl-star/hacl-star) (verified crypto, 1,833★)
 **Activity:** FStar pushed 2026-08-03, 100+ commits in 3 months, 136 contributors.
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `6c959fbd4225` FStar, `b661e7f4e34c` KaRaMeL, `c35460e00483` Pulse, `f557259007db` HACL*)
 
 ## Why this file matters most
 
@@ -16,11 +17,17 @@ both.* So this is the baseline disp must beat, and the clearest statement of wha
 ## What it is
 
 A dependently-typed language with **SMT-backed** verification (Z3 discharges proof
-obligations automatically), refinement types, and an effect system. **Low\*** is the
-C-like subset; **KaRaMeL** extracts Low* to readable, idiomatic C. **Pulse** is the
+obligations automatically), refinement types, and an effect system; the compiler and
+[typechecker](https://github.com/FStarLang/FStar/tree/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/typechecker)
+are self-hosted in F* itself (extracted to OCaml). **Low\***
+([Protzenko et al., ICFP 2017](https://arxiv.org/abs/1703.00053)) is the formally modeled
+C-like subset; [**KaRaMeL**](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/README.md)
+extracts Low* to readable, idiomatic C and exposes external C functions via
+[`krmllib/C.fst`](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/krmllib/C.fst).
+[**Pulse**](https://github.com/FStarLang/pulse/blob/c35460e00483be17a38397b1594c29a9bf29df15/README.md) is the
 newer concurrent-separation-logic DSL (PulseCore, PLDI 2025, impredicative CSL).
 
-The output ships: HACL*/EverCrypt verified crypto runs in Firefox, the Linux
+The output ships: [HACL\*/EverCrypt](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/README.md) verified crypto runs in Firefox, the Linux
 kernel, WireGuard, mbedTLS, and Python. This is dependent-spec → verified fast C,
 in production, at scale, for a decade.
 
@@ -38,8 +45,11 @@ the reason F* is usable where Coq/Agda are not. disp's kernel checks by *running
 These are different bets about where automation comes from, and F*'s has a
 15-year track record.
 
-**Meta-F\*** — tactics and metaprogramming *in F\* itself*, reflecting F* syntax,
-allowing user-written proof automation. This is G1-flavored, again via
+**Meta-F\*** — tactics and metaprogramming *in F\* itself*, reflecting F* syntax
+([`FStarC.Tactics.V2.Builtins.fst`](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/tactics/FStarC.Tactics.V2.Builtins.fst),
+[`FStar.Reflection.Typing.Builtins.fsti`](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/ulib/experimental/FStar.Reflection.Typing.Builtins.fsti)),
+allowing user-written proof automation that can invoke the F* typechecker directly from
+compile-time metaprograms. This is G1-flavored, again via
 quotation/deep embedding rather than native intensionality.
 
 **The ICSE 2025 dataset** (940 KLOC of F* for neural synthesis of SMT-assisted
@@ -50,10 +60,10 @@ evidence that G5 is being attacked from the F* side too.
 
 | Axis | F*/Low*/Pulse | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ◐ 67% (Meta-F*) | Meta-F* reflects F* syntax for tactics; deep embedding, not programs-as-data. | 1 · ½(solver verdict)† · ½(metaprograms)† — Meta-F* reflects syntax; F* is self-hosted but Z3 gives the verdicts; tactics can call the typechecker |
-| G2 Specification | ✅ 90% (dependent+SMT) | Full dependent types + refinements + effects + separation logic (Pulse). Production-proven expressiveness. Equality: SMT-decided equalities within its fragment — genuinely automates many rewrites, but it is "retreat to a decidable fragment" (FOUNDATIONS [P1]), not a general licensing relation. | 1 · 1 · ½(SMT-fragment) — dependent types, refinements, effects, Pulse, with HACL* as the library; SMT-fragment equality |
-| G3 Trust | ✗ 20% (big TCB) | Trusted base is much larger than LCF-ideal: the F* typechecker *and* Z3 *and* KaRaMeL extraction are trusted. Bigger TCB than disp targets. | 0 · ½(large checker) · 0 — typechecker, Z3 and KaRaMeL are all trusted; proof terms exist, SMT verdicts have none |
-| G4 Execution | ✅ 85% (via C) | Low*→C→native; HACL* is competitive with hand-optimized C. The proof that verified code can be fast. | 1 · 1† · ½(FFI)† — Low*→C competitive with hand-optimized C; KaRaMeL and the C compiler are trusted |
+| G1 Substrate | ◐ 67% (Meta-F*) | [Meta-F*](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/tactics/FStarC.Tactics.V2.Builtins.fst) reflects F* syntax for tactics and lets metaprograms call the typechecker; the [typechecker](https://github.com/FStarLang/FStar/tree/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/typechecker) is self-hosted in F* while Z3 gives SMT verdicts; deep embedding, not programs-as-data. | 1 · ½(solver verdict) · ½(metaprograms) — [Meta-F*](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/tactics/FStarC.Tactics.V2.Builtins.fst) reflects syntax; [F* is self-hosted](https://github.com/FStarLang/FStar/tree/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/typechecker) but Z3 gives the verdicts; tactics can call the typechecker |
+| G2 Specification | ✅ 90% (dependent+SMT) | Full dependent types + refinements + effects + separation logic ([Pulse](https://github.com/FStarLang/pulse/blob/c35460e00483be17a38397b1594c29a9bf29df15/README.md)), production-proven in [HACL*](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/README.md). Equality: SMT-decided equalities within its fragment — genuinely automates many rewrites, but it is "retreat to a decidable fragment" (FOUNDATIONS [P1]), not a general licensing relation. | 1 · 1 · ½(SMT-fragment) — dependent types, refinements, effects, Pulse, with HACL* as the library; SMT-fragment equality |
+| G3 Trust | ✗ 20% (big TCB) | Trusted base is much larger than LCF-ideal: the F* typechecker *and* Z3 *and* [KaRaMeL](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/README.md) extraction are trusted. Bigger TCB than disp targets. | 0 · ½(large checker) · 0 — typechecker, Z3 and KaRaMeL are all trusted; proof terms exist, SMT verdicts have none |
+| G4 Execution | ✅ 85% (via C) | [Low*](https://arxiv.org/abs/1703.00053)→C→native via [KaRaMeL](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/krmllib/C.fst) (with C FFI returning outputs only); [HACL*](https://github.com/hacl-star/hacl-star/blob/f557259007db9933442dde10aa995c1b00bd3446/README.md) is competitive with hand-optimized C. The proof that verified code can be fast. | 1 · 1 · ½(FFI) — [Low*](https://arxiv.org/abs/1703.00053)→C via [KaRaMeL](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/krmllib/C.fst) (with C FFI) competitive with hand-optimized C; KaRaMeL and the C compiler are trusted |
 | G5 Search | ✗ 0% (human-written) | Humans write the code and the proofs. This is precisely disp's identified delta. | 0 · 0 · 0 · 0 — humans write the code and the proofs |
 
 ## What disp could steal

@@ -29,12 +29,22 @@ export interface Score {
   noteHtml?: string // the per-language scorecard note
 }
 
+export interface Citation {
+  label: string // anchor text from the write-up
+  url: string // verified primary-source URL
+  host: string // compact host or GitHub owner/repo hint
+}
+
 export interface Lang {
   slug: string // file name without .md
   name: string
   author?: string
   repoUrl?: string
   sourceUrl: string // the markdown file on GitHub
+  verifiedDate?: string // ISO YYYY-MM-DD from `**Verified:**`
+  verifiedHtml?: string // rendered `**Verified:**` metadata line
+  pinnedCommits?: string[] // short commit SHAs pinned in the write-up
+  references: Citation[] // deduplicated primary-source links cited in the write-up
   closestHtml: string // "Closest to disp on" from the master table
   scores: Record<AxisId, Score>
   scored: boolean // false for the unscored entries (graveyard)

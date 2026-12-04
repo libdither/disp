@@ -2,7 +2,8 @@
 
 **Repo:** https://github.com/modular/modular (27,025★, ~875 MB monorepo, pushed 2026-08-18)
 **Written in:** C++ (KGEN, the MLIR-based compiler) + Mojo (stdlib, GPU kernels) + Python (tooling)
-**Clone inspected:** no; inspected via the GitHub API: `KGEN/lib/` layout, `std/reflection` sources, `roadmap.mdx`, release changelogs
+**Verified:** 2026-08-18 (citations verified 2026-12-03 at commit `1703828df72b`)
+**Clone inspected:** no; inspected via the GitHub API: `KGEN/lib/` layout (since reorganized under `Mojo/lib/`), `std/reflection` sources, `roadmap.mdx`, release changelogs
 
 ## What it is
 
@@ -18,8 +19,9 @@ Compiler contributions are not yet accepted (their target: end of 2026).
 
 The 1.0 feature set: a parameter system with `comptime if`/`for`, traits with
 compositions and default methods, `where` clauses, parametric raises, Rust-style
-ownership, explicitly-destroyed linear types, GPU programming abstractions, and a
-compile-time `std/reflection` module (`reflect[T].field_names()`, function name
+ownership, explicitly-destroyed linear types, GPU programming abstractions, C/C++
+FFI ([`std/ffi`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/ffi)), and a
+compile-time [`std/reflection`](https://github.com/modular/modular/blob/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/reflection/reflect.mojo) module (`reflect[T].field_names()`, function name
 introspection). Hundreds of thousands of lines of production GPU kernels are
 written in it (the MAX kernel library, in the same repo).
 
@@ -27,7 +29,7 @@ written in it (the MAX kernel library, in the same repo).
 
 **1. The staging half of G1, shipped at industrial scale.** Compile-time and
 runtime Mojo are the same language: the compiler embeds an interpreter
-(`KGEN/lib/Interpreter/`) that evaluates ordinary Mojo during elaboration, types
+([`Mojo/lib/Interpreter/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/lib/Interpreter), originally `KGEN/lib/Interpreter/`) that evaluates ordinary Mojo during elaboration, types
 are first-class compile-time values, and there is no quotation layer. This is the
 nearest any mainstream-audience language comes to disp's position that the
 metaprogram should be a program in the language. The boundary is just as
@@ -49,7 +51,7 @@ the ceiling of spec power an industrial audience will absorb.
 language primitives: fork a function over a parameter space, benchmark, keep the
 winner. v0.7.0 (January 2024) removed them for a redesign that never returned;
 production autotuning today is offline benchmark-sweep scripts over kernel
-parameter grids (`max/kernels/benchmarks/autotune/`), cost-only, correctness
+parameter grids ([`max/kernels/benchmarks/autotune/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/max/kernels/benchmarks/autotune)), cost-only, correctness
 assumed. A well-funded team tried cost-in-the-loop search inside the language and
 moved it out to tooling. disp's G5 differs on exactly the dimension Mojo dropped:
 a checker multiplying the cost score.
@@ -58,11 +60,11 @@ a checker multiplying the cost score.
 
 | Axis | Mojo | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (staging) | Same language at compile time, no quotation layer; `std/reflection` reads type structure. Terms are never data; the checker is C++. | ½(types only) · 0 · 0 — `reflect[T]` reads type structure only; the checker is C++ |
+| G1 Substrate | ✗ 17% (staging) | Same language at compile time ([`Mojo/lib/Interpreter/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/lib/Interpreter)), no quotation layer; [`std/reflection`](https://github.com/modular/modular/blob/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/reflection/reflect.mojo) reads type structure. Terms are never data; the checker is C++. | ½(types only) · 0 · 0 — [`reflect[T]`](https://github.com/modular/modular/blob/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/reflection/reflect.mojo) reads type structure only; the checker is C++ |
 | G2 Specification | ✗ 22% (comptime values) | Compile-time-value indexing, `where` clauses, conditional conformance, linear types. No propositions, no proofs, no runtime-value dependency. Equality: MLIR rewrites are unverified compiler transforms; no semantic licensing, no certificates. | ½(comptime values) · 0 · 0 — types indexed by compile-time values only; no propositions, no proofs, no equality |
-| G3 Trust | ✗ 0% (MLIR stack) | Trust is the whole MLIR/LLVM C++ stack. Now visible, never small; its rewrites are asserted transforms. | 0 · 0 · 0 — the whole MLIR/LLVM C++ stack; MLIR rewrites are asserted compiler transforms, unverified |
-| G4 Execution | ◐ 55% (MLIR codegen) | The strongest hardware story in this survey: MLIR codegen for CPU/GPU/accelerators, vendor-class kernels, zero-cost flat structs. | 1 · 0 · ½(FFI)† — MLIR codegen for CPU/GPU/accelerators |
-| G5 Search | ◐ 35% (param sweeps) | Offline benchmark sweeps over kernel parameter grids, cost only, no checker in the loop; the in-language `autotune` was removed in v0.7.0. | ½(sweeps) · ½(cost only) · 0 · 0 — offline parameter sweeps, cost only, correctness assumed |
+| G3 Trust | ✗ 0% (MLIR stack) | Trust is the whole MLIR/LLVM C++ stack ([`Mojo/lib/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/lib)). Now visible, never small; its rewrites are asserted transforms. | 0 · 0 · 0 — the whole MLIR/LLVM C++ stack; MLIR rewrites are asserted compiler transforms, unverified |
+| G4 Execution | ◐ 55% (MLIR codegen) | The strongest hardware story in this survey: MLIR codegen for CPU/GPU/accelerators, vendor-class kernels, zero-cost flat structs, plus C/C++ FFI via [`std/ffi`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/ffi) returning outputs only. | 1 · 0 · ½(FFI) — MLIR codegen for CPU/GPU/accelerators with [`std/ffi`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/ffi) |
+| G5 Search | ◐ 35% (param sweeps) | Offline benchmark sweeps over kernel parameter grids ([`max/kernels/benchmarks/autotune/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/max/kernels/benchmarks/autotune)), cost only, no checker in the loop; the in-language `autotune` was removed in v0.7.0. | ½(sweeps) · ½(cost only) · 0 · 0 — offline parameter sweeps, cost only, correctness assumed |
 
 ## What disp could steal
 

@@ -2,14 +2,15 @@
 
 **Repo:** https://github.com/Corvidae-Coding-Projects/Thermite (54★, created 2026-06-04, pushed 2026-08-08)
 **Active branch:** https://github.com/maxinelevesque/Thermite3-staging (0★, default branch `staging`, pushed 2026-09-13) — a declared staging fork for "Thermite 3", pending upstream review of RFC-6 (#128) and RFC-7 (#129); work merges upstream by PR
+**Verified:** 2026-09-13 (citations verified 2026-12-03 at commits `84d276e76ed0` upstream, `2ba6d2ac4b63` staging fork)
 **Authorship verified:** dollspace-gay 527 commits, maxine-at-forecast 171 upstream; maxinelevesque 200 more on the fork; the history is `codex/` agent branches end to end
 **Clone inspected:** yes (staging fork) — `README.md`, `thermite-design.md`, `RATIONALE.md`, `goal.md`, `lean/` (96 files, ~26,500 lines), `conformance/`, the RFC issue bodies
 
 ## What it is
 
 A contract-mandatory verification language lowered to [Verus](verus.md)-annotated
-Rust, designed explicitly so that **agents, not humans, are the authors**. The
-design doc's thesis is the cleanest statement of the agent-economics argument in
+Rust ([`thermite-design.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/thermite-design.md)), designed explicitly so that **agents, not humans, are the authors**. The
+[rationale](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/RATIONALE.md) and design doc's thesis is the cleanest statement of the agent-economics argument in
 this survey:
 
 > AI agents invert the economics… Thermite is the arbitrage: burn the cheap
@@ -29,7 +30,7 @@ shapes are named outcomes — "never laundered into a proof."
 
 Three things make it more than another contracts-on-Rust project:
 
-- **The Lean spine is real.** ~26,500 lines, sorry-free by enforced policy, with
+- **The Lean spine is real.** [`lean/`](https://github.com/maxinelevesque/Thermite3-staging/tree/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/lean) (~26,500 lines), sorry-free by enforced policy, with
   a CI axiom probe that fails unless every proof rests on exactly
   `{propext, Classical.choice, Quot.sound}`. It carries a denotational model,
   soundness proofs for the lowering fragment, and the certificate reconstruction.
@@ -86,10 +87,10 @@ inspected for this survey.
 | Axis | Thermite | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | No reflection at all: programs are never data, Forge is an external CLI, and the lowering target is Rust source. | 0 · 0 · 0 — Forge is an external tool and programs are never data |
-| G2 Specification | ◐ 50% (contracts, ladder) | First-order contracts + loop invariants + effect rows, discharged along the L4–L0 ladder. `measures` is a termination bound, not cost; the Lean spine proves the *toolchain's* metatheory, not user propositions. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — contracts and invariants, solver-discharged along a recorded ladder; termination measures but no cost or resource types; SMT-fragment equality |
-| G3 Trust | ◐ 50% (trust ledger) | No small core — L3 trusts Verus+Z3+rustc — but the L4 fragment replays solver certificates through axiom-probed Lean, and the audit chain (translation validation, independent replay, the `#[slag]` inventory) makes the trusted base enumerable per clause; no rewrite carries a license. | ½(L4 via Lean) · ½(fragment evidence) · ½(audit replay) — L3 trusts Verus+Z3+rustc while L4 replays certificates through axiom-probed Lean; the manifest is a report, the Lean proofs are evidence for a fragment; audit re-derives the chain with independent replay but SMT verdicts carry nothing |
-| G4 Execution | ◐ 70% (via rustc) | Native through rustc/LLVM; the lowering carries translation-validation batteries rather than a verified compiler; no cost accounting. | 1 · ½(validated fragment) · ½(FFI)† — native via rustc; translation-validated lowering for a fragment; no cost model |
-| G5 Search | ◐ 42% (agent loop) | `forge goal` / `forge fill` + the generated skill are a purpose-built external-LLM loop with the checker (and mutant-kill scoring) in it; no cost objective, not aimed at itself. | ½(agent loop) · ½(checker only) · ½(mutants) · 0 — a purpose-built external-agent loop with the checker and mutation scoring in it; no cost objective |
+| G2 Specification | ◐ 50% (contracts, ladder) | First-order contracts + loop invariants + effect rows ([`thermite-design.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/thermite-design.md)), discharged along the L4–L0 ladder. `measures` is a termination bound, not cost; the [Lean spine](https://github.com/maxinelevesque/Thermite3-staging/tree/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/lean) proves the *toolchain's* metatheory, not user propositions. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — contracts and invariants, solver-discharged along a recorded ladder; termination measures but no cost or resource types; SMT-fragment equality |
+| G3 Trust | ◐ 50% (trust ledger) | No small core — L3 trusts Verus+Z3+rustc — but the L4 fragment replays solver certificates through axiom-probed [Lean](https://github.com/maxinelevesque/Thermite3-staging/tree/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/lean), and the audit chain (translation validation, independent replay, the `#[slag]` inventory) makes the trusted base enumerable per clause; no rewrite carries a license. | ½(L4 via Lean) · ½(fragment evidence) · ½(audit replay) — L3 trusts Verus+Z3+rustc while L4 replays certificates through axiom-probed Lean; the manifest is a report, the Lean proofs are evidence for a fragment; audit re-derives the chain with independent replay but SMT verdicts carry nothing |
+| G4 Execution | ◐ 70% (via rustc) | Native through rustc/LLVM (inheriting Rust FFI via `#[slag]` trusted boundaries, returning outputs only; [`README.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/README.md)); the lowering carries translation-validation batteries rather than a verified compiler; no cost accounting. | 1 · ½(validated fragment) · ½(FFI) — native via rustc (Rust FFI via `#[slag]` boundaries, [`README.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/README.md)); translation-validated lowering for a fragment; no cost model |
+| G5 Search | ◐ 42% (agent loop) | `forge goal` / `forge fill` + the generated skill ([`README.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/README.md)) are a purpose-built external-LLM loop with the checker (and mutant-kill scoring) in it; no cost objective, not aimed at itself. | ½(agent loop) · ½(checker only) · ½(mutants) · 0 — a purpose-built external-agent loop with the checker and mutation scoring in it; no cost objective |
 
 ## What disp could steal
 
