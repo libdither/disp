@@ -8,6 +8,8 @@
   import { base } from "$app/paths";
   import { page } from "$app/state";
   import { theme, type ThemePref } from "$lib/theme.svelte";
+  import NavVine from "$lib/components/NavVine.svelte";
+  import { growMs, vine, type Vine } from "$lib/vine";
   import { playgroundChrome } from "$lib/playground/chrome.svelte";
 
   let { children } = $props();
@@ -15,21 +17,62 @@
   // adopt the stored preference once hydrated, then follow OS changes
   $effect(() => theme.sync());
 
-  /// an in-page navigation animates (transitions.css); a browser without view transitions just swaps
+  let navlinksEl: HTMLDivElement | undefined = $state();
+  /// the vine from one tab to the next: planned when a navigation starts (the old tab keeps its
+  /// sprout and the new one waits as a seed), `started` once it is drawn, `arrived` when its tip
+  /// reaches the seed: then the seed sprouts and the vine draws in after itself
+  let growing = $state<{ id: number; from: string; to: string; vine: Vine; ms: number; started: boolean; arrived: boolean } | null>(null);
+  let vines = 0;
+
+  /// where a tab's sprout stands in the nav; scaled to nothing, its box is the point it grows from
+  function sproutBase(route: string, nav: DOMRect) {
+    const sprout = navlinksEl?.querySelector(`[data-tab="${route}"] .sprout`);
+    if (!sprout?.getClientRects().length) return null; // not a tab, or the simple style hides it
+    const box = sprout.getBoundingClientRect();
+    return { x: (box.left + box.right) / 2 - nav.left, y: box.bottom - nav.top };
+  }
+  function planVine(from?: string | null, to?: string | null) {
+    growing = null;
+    if (!navlinksEl || !from || !to || from === to) return 0;
+    const nav = navlinksEl.getBoundingClientRect();
+    const a = sproutBase(from, nav);
+    const b = sproutBase(to, nav);
+    // tabs wrapped onto different rows (a narrow screen): the seed sprouts where it is
+    if (!a || !b || Math.abs(a.y - b.y) > 4) return 0;
+    const stem = vine(a.x, a.y, b.x, b.y);
+    growing = { id: ++vines, from, to, vine: stem, ms: growMs(stem.length), started: false, arrived: false };
+    return growing.id;
+  }
+  const startVine = (id: number) => {
+    if (growing?.id === id) growing.started = true;
+  };
+  function vineEnd() {
+    if (!growing) return;
+    if (growing.arrived) growing = null;
+    else growing.arrived = true;
+  }
+  /// is this tab the end of a vine that has yet to arrive?
+  const vineAt = (end: "from" | "to", route?: string) => !!growing && !growing.arrived && growing[end] === route;
+
+  /// an in-page navigation animates (transitions.css) and a vine carries the tab's sprout across;
+  /// a browser without view transitions swaps the page and still grows the vine
   onNavigate((navigation) => {
-    if (!document.startViewTransition) return;
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const vineId = planVine(navigation.from?.route.id, navigation.to?.route.id);
+    if (!document.startViewTransition) return startVine(vineId);
     const root = document.documentElement;
     const done = () => root.classList.remove("vt-nav");
     return new Promise((resolve) => {
       root.classList.add("vt-nav");
-      document
-        .startViewTransition(async () => {
-          resolve();
-          await navigation.complete;
-        })
-        .finished.then(done, done);
+      const transition = document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+      // the vine waits for the first frame of the transition, so none of its growth is lost to the swap
+      const grow = () => startVine(vineId);
+      transition.ready.then(grow, grow);
+      transition.finished.then(done, done);
     });
   });
 
@@ -129,6 +172,10 @@
   // nav — no footer, no page scroll; fullscreen hides the site nav & banner too
   const isApp = $derived(!!page.route.id?.startsWith("/playground"));
   const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
+  // the nav is gone, and with it the vine that would have said when it arrived
+  $effect(() => {
+    if (hideChrome) growing = null;
+  });
 
   let warnDismissed = $state(false);
 </script>
@@ -217,15 +264,25 @@
         </svg>
         <span class="wordmark">disp</span>
       </a>
-      <div class="navlinks">
+      <div class="navlinks" bind:this={navlinksEl}>
         {#each links as l}
           {#if l.external}
             <a class="navlink" href={l.href} target="_blank" rel="noopener">
               {l.label}
             </a>
           {:else}
-            <a class="navlink" class:active={isActive(l.route)} href={l.href}>
+            <a
+              class="navlink"
+              class:active={isActive(l.route)}
+              class:seeded={vineAt("to", l.route)}
+              class:rooted={vineAt("from", l.route)}
+              data-tab={l.route}
+              href={l.href}
+            >
               {l.label}
+              <svg class="seed" viewBox="0 0 8 10" aria-hidden="true">
+                <path d="M4 0.7 C6.6 2.7 7.3 5.6 6.2 7.7 C5.3 9.4 2.7 9.4 1.8 7.7 C0.7 5.6 1.4 2.7 4 0.7 Z" />
+              </svg>
               <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
                 <path class="stem" d="M12 12 C12 8 12 7 12 5" />
                 <path
@@ -240,6 +297,11 @@
             </a>
           {/if}
         {/each}
+        {#if growing?.started}
+          {#key growing.id}
+            <NavVine vine={growing.vine} ms={growing.ms} leaving={growing.arrived} onend={vineEnd} />
+          {/key}
+        {/if}
 
         <div class="appearance">
           <button
@@ -440,6 +502,7 @@
     letter-spacing: -0.01em;
   }
   .navlinks {
+    position: relative; /* the vine is laid over the row of tabs */
     display: flex;
     align-items: center;
     gap: clamp(0.2rem, 1.6vw, 0.9rem);
@@ -661,11 +724,33 @@
   .sprout .l2 {
     fill: var(--g2);
   }
-  .navlink:hover .sprout {
-    transform: translateX(-50%) scale(0.6);
-  }
-  .navlink.active .sprout {
+  /* while a vine is on its way the tab it left keeps its sprout, and the one it heads for waits as a seed */
+  .navlink.active:not(.seeded) .sprout,
+  .navlink.rooted .sprout {
     transform: translateX(-50%) scale(1);
+  }
+
+  /* a tab under the pointer (or the keyboard's focus) gets a seed: what would grow there */
+  .seed {
+    position: absolute;
+    left: 50%;
+    bottom: -8px;
+    width: 7px;
+    height: 8.75px;
+    fill: var(--bark);
+    opacity: 0;
+    transform: translate(-50%, -7px) rotate(-30deg) scale(0.4);
+    transform-origin: 50% 100%;
+    transition:
+      transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 0.12s ease;
+    pointer-events: none;
+  }
+  .navlink:not(.active):hover .seed,
+  .navlink:not(.active):focus-visible .seed,
+  .navlink.seeded .seed {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(14deg);
   }
 
   .content {
