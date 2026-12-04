@@ -4,7 +4,7 @@
   import "@fontsource-variable/jetbrains-mono";
   import "../app.css";
   import "../transitions.css";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { onNavigate } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
@@ -63,22 +63,65 @@
 
   /// an in-page navigation animates (transitions.css) and a vine carries the tab's sprout across;
   /// a browser without view transitions swaps the page and still grows the vine
+  let swapping: ViewTransition | null = null;
+  /// where a click fell that reached no element: a browser gives the page no clicks from the moment
+  /// it pictures the old page until the new one is built
+  let missed: { x: number; y: number } | null = null;
+  function onMissedClick(e: MouseEvent) {
+    const plain = e.isTrusted && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+    if (swapping && plain && e.target === document.documentElement) missed = { x: e.clientX, y: e.clientY };
+  }
+  /// what tells whether the bar is where it was: its edges, and how far a phone has slid its tabs
+  const barPlace = () => {
+    const bar = navEl?.getBoundingClientRect();
+    return bar ? `${bar.top} ${bar.bottom} ${stripEl?.scrollLeft}` : null;
+  };
+  /// px of the page's body that lie above the bar's lower edge, under a bar shown over a scrolled page
+  const underBar = () =>
+    Math.max(0, navEl?.getBoundingClientRect().bottom ?? 0) - (mainEl?.getBoundingClientRect().top ?? 0);
   onNavigate((navigation) => {
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const vineId = planVine(navigation.from?.route.id, navigation.to?.route.id);
     if (!document.startViewTransition) return startVine(vineId);
     const root = document.documentElement;
-    const done = () => root.classList.remove("vt-nav");
+    // the bar is live under the pictures of the two pages: neither may show what lay under the bar
+    const cut = (picture: string, px: number) =>
+      px > 0 ? root.style.setProperty(picture, `${px}px`) : root.style.removeProperty(picture);
+    const barWas = barPlace();
+    const underWas = underBar();
+    missed = null;
     return new Promise((resolve) => {
+      root.classList.remove("vt-in");
       root.classList.add("vt-nav");
-      const transition = document.startViewTransition(async () => {
+      const transition = (swapping = document.startViewTransition(async () => {
         resolve();
         await navigation.complete;
-      });
+        // the new page is in place: put the bar where it will rest before measuring it
+        onScroll();
+        await tick();
+        cut("--vt-cut-old", underWas);
+        cut("--vt-cut-new", underBar());
+        root.classList.add("vt-in");
+      }));
       // the vine waits for the first frame of the transition, so none of its growth is lost to the swap
-      const grow = () => startVine(vineId);
-      transition.ready.then(grow, grow);
+      const live = () => {
+        startVine(vineId);
+        // a click the bar missed goes to what was under it, if the bar still looks as it did then
+        const at = swapping === transition && barWas && barWas === barPlace() ? missed : null;
+        missed = null;
+        const hit = at && document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("a, button");
+        if (hit && navEl?.contains(hit)) hit.click();
+      };
+      const done = () => {
+        // a click on the bar while this page was arriving started the next: the marks are its to clear
+        if (swapping !== transition) return;
+        swapping = null;
+        root.classList.remove("vt-nav", "vt-in");
+        cut("--vt-cut-old", 0);
+        cut("--vt-cut-new", 0);
+      };
+      transition.ready.then(live, live);
       transition.finished.then(done, done);
     });
   });
@@ -193,6 +236,7 @@
   // only shown <-> away slides: leaving the resting row happens off screen
   let sliding = $state(false);
   let navEl: HTMLElement | undefined = $state();
+  let mainEl: HTMLElement | undefined = $state();
   const TRAVEL = 10; // px scrolled one way before the bar reacts
   let lastY = 0;
   let turnY = 0; // where the scroll last changed direction
@@ -244,7 +288,7 @@
   });
 </script>
 
-<svelte:window onscroll={onScroll} />
+<svelte:window onscroll={onScroll} onclickcapture={onMissedClick} />
 
 <!-- the appearance glyphs: sun, moon, half-and-half for "follow the system", plain lines for the simple style -->
 {#snippet sun()}
@@ -443,7 +487,7 @@
   </header>
   {/if}
 
-  <main class="content">
+  <main class="content" bind:this={mainEl}>
     {#if isApp}
       <noscript>
         <p class="nojs-note">
