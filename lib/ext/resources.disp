@@ -1,9 +1,8 @@
 // Resource, substructural, graded sensitivity, stateful effect protocol, and cost type formers
-// built purely on `engine.disp`'s extensible `meta.ext` state in `Val` space with zero changes to `run_ev`.
+// built exclusively on the Ring-2 safety boundary (`../kernel/plugin_api.disp`) — zero raw engine hooks.
 open use "../kernel/prelude.disp"
 open use "../machine.disp"
-open use "../kernel/engine.disp"
-open use "../kernel/formers.disp"
+open use "../kernel/plugin_api.disp"
 open use "extensions.disp"
 
 raw {
@@ -11,9 +10,7 @@ raw {
 	open use raw "../nat.disp"
 	open use raw "../list.disp"
 	open use raw "../machine.disp"
-	open use raw "../kernel/engine.disp"
-	open use raw "../kernel/formers.disp"
-	open use raw "../kernel/surface.disp"
+	open use raw "../kernel/plugin_api.disp"
 	open use raw "extensions.disp"
 
 	let eff_bind := Chk.bind
@@ -54,7 +51,7 @@ raw {
 	count_live_usage :: {E : Eval, needle : Val, v : Val} -> Nat :=>
 		count_occ_with({cf, cx} => cx == needle && Eval.get(E, pair("UseArgCharged", pair(cf, needle)), false) == true, needle, v)
 
-	/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting (dispatches dynamic `assume_of_v(A_v)`)
+	/// Usage-tracking assumption layer in `meta.ext`: enforces `<= max_u` eliminations in both checking and refuting (via `ObsEval.meter_val`)
 	with_usage :: {u : Val, max_u : Nat, A_v : Val, backing : Any, E : Eval} -> Eval :=> {
 		let key := pair("Use", u)
 		let min_key := pair("UseMin", u)
@@ -65,91 +62,33 @@ raw {
 			if (not(nat_le(next_max, max_u))) { fail_msg }
 			else { ok_k(Eval.put(Eval.put(self, key, next_max), min_key, next_min)) }
 		}
-		let attach_opaque := {E0} => {
-			let splits := Eval.has_tag(E0, "Splits", u)
-			let E_teq := Eval.on_val(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (f == Val.tree_eq && x == u) {
-					charge(self, 1, 1, {s1} => {
-						let r := prev(s1, fuel, next, f, x, stack, k)
-						if (r == "Defer") { Eval.deliver(s1, fuel, next, Val.teq(u), stack, k) } else { r }
-					})
+		ObsEval.meter_val(u, A_v, backing,
+			{E0} => Eval.put(E0, pair("UseMax", u), pair(max_u, fail_msg)),
+			{self, kind, f, x, stack, ok_k} =>
+				if (kind == "Lazy") {
+					let (b, ax) := Val.sym_val(x)
+					let extra :=
+						if (backing == "None") {
+							let b_occ :=
+								if (Val.k_shaped(b)) { count_occ_go(u, Eval.deep_resolve(self, Val.right(b))) }
+								else { count_occ_go(u, Eval.deep_resolve(self, b)).add(count_occ_go(u, Eval.deep_resolve(self, ax))) }
+							count_occ_stack(self, u, stack).add(b_occ)
+						}
+						else { 0 }
+					charge(self, 1, 1.add(extra), ok_k)
 				}
-				else { prev(self, fuel, next, f, x, stack, k) }, E0)
-			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-				if (f == u && Val.is_lazy_arg(x)) {
-					if (splits) {
-						let (b, ax) := Val.sym_val(x)
-						let extra :=
-							if (backing == "None") {
-								let b_occ :=
-									if (Val.k_shaped(b)) { count_occ_go(u, Eval.deep_resolve(self, Val.right(b))) }
-									else { count_occ_go(u, Eval.deep_resolve(self, b)).add(count_occ_go(u, Eval.deep_resolve(self, ax))) }
-								count_occ_stack(self, u, stack).add(b_occ)
-							}
-							else { 0 }
-						charge(self, 1, 1.add(extra), {s1} => prev(s1, fuel, next, f, x, stack, k))
-					}
-					else { prev(self, fuel, next, f, x, stack, k) }
+				else if (kind == "TeqR") {
+					if (Eval.get(self, pair("UseFn", f), "None") == "None") { charge(self, 1, 1, ok_k) }
+					else { ok_k(self) }
 				}
-				else if (f == u) {
-					charge(self, 1, 1, {s1} => {
-						let r := prev(s1, fuel, next, f, x, stack, k)
-						if (r == "Defer") { base_tok_step(s1, fuel, next, f, x, stack, k) } else { r }
-					})
-				}
-				else if (x == u && Val.is_teq(f) && Eval.get(self, pair("UseFn", f), "None") == "None") {
-					charge(self, 1, 1, {s1} => {
-						let r := prev(s1, fuel, next, f, x, stack, k)
-						if (r == "Defer") { base_tok_step(s1, fuel, next, f, x, stack, k) } else { r }
-					})
-				}
-				else if (x == u && Val.is_triage(f)) {
+				else if (kind == "Triage") {
 					let extra :=
 						if (backing == "None") { count_occ_stack(self, u, stack).add(count_occ_go(u, Eval.deep_resolve(self, f))) }
 						else { 0 }
-					charge(self, 1, 1.add(extra), {s1} => {
-						let r := prev(s1, fuel, next, f, x, stack, k)
-						if (r == "Defer") { base_tri_step(s1, fuel, next, f, x, stack, k) } else { r }
-					})
+					charge(self, 1, 1.add(extra), ok_k)
 				}
-				else { prev(self, fuel, next, f, x, stack, k) }, E_teq)
-		}
-		if (backing == "None") {
-			let E_base := assume_of_v(A_v)(u, backing, E)
-			attach_opaque(Eval.put(E_base, pair("UseMax", u), pair(max_u, fail_msg)))
-		}
-		else {
-			let u_in := mk_fresh(pair("uback", u))
-			let E_in := assume_of_v(A_v)(u_in, backing, E)
-			if (is_pruned(E_in)) { E_in }
-			else {
-				let val_u := Eval.res_val(E_in, u_in)
-				if (val_u == u_in) {
-					attach_opaque(assume_of_v(A_v)(u, backing, E))
-				}
-				else {
-					let E0 := Eval.put(E_in, pair("UseMax", u), pair(max_u, fail_msg))
-					let E_teq := Eval.on_val(Val.tree_eq, {prev} => {self, fuel, next, f, x, stack, k} =>
-						if (f == Val.tree_eq && x == u) {
-							charge(self, 1, 1, {s1} => Eval.deliver(s1, fuel, next, Val.teq(val_u), stack, k))
-						}
-						else { prev(self, fuel, next, f, x, stack, k) }, E0)
-					Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-						if (f == Val.unbox_ask) { pair("Unbox", val_u) }
-						else if (Val.is_eq_ask(f)) { pair("Subst", val_u) }
-						else if (f == u && not(Val.is_lazy_arg(x))) {
-							charge(self, 1, 1, {s1} => Eval.exec(s1, fuel, next, Machine.run(val_u, x, stack), k))
-						}
-						else if (x == u && Val.is_teq(f) && Eval.get(self, pair("UseFn", f), "None") == "None") {
-							charge(self, 1, 1, {s1} => base_tok_step(s1, fuel, next, f, val_u, stack, k))
-						}
-						else if (x == u && Val.is_triage(f)) {
-							charge(self, 1, 1, {s1} => Eval.exec(s1, fuel, next, Machine.run(f, val_u, stack), k))
-						}
-						else { prev(self, fuel, next, f, x, stack, k) }, E_teq)
-				}
-			}
-		}
+				else { charge(self, 1, 1, ok_k) },
+			E)
 	}
 
 	/// Substructural dependent function `UsagePi(min_u, max_u, A, fam)`
@@ -277,36 +216,17 @@ raw {
 	}
 	let with_sens_ops := {add_v, u, E} => {
 		let E0 := Eval.put(with_abstract(Val.conc("SensNat"), u, E), pair("Sens", u), 1)
-		let E1 := Eval.on_val(Val.conc(nat_pred), {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == Val.conc(nat_pred)) {
-				let g := sens_grade(self, x)
-				if (is_found(g) && not(Val.is_conc(x))) {
-					let h := mk_fresh(pair("spred", next))
-					let E_n := Eval.put(with_abstract(Val.conc("SensNat"), h, self), pair("Sens", h), g.snd)
-					Eval.exec(E_n, fuel, succ(next), Eval.ret(h, stack), k)
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E0)
-		Eval.on_val(add_v, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (f == add_v) {
-				let ga := sens_grade(self, x)
-				if (is_found(ga)) {
-					let pa := mk_fresh(pair("saddp", next))
-					let E_p := on_call(pa, {s2, fl2, nx2, y, st2, k2, _p2} => {
-						let gb := sens_grade(s2, y)
-						if (is_found(gb)) {
-							let h := mk_fresh(pair("sadd", nx2))
-							let E_n := Eval.put(with_abstract(Val.conc("SensNat"), h, s2), pair("Sens", h), ga.snd.add(gb.snd))
-							Eval.exec(E_n, fl2, succ(nx2), Eval.ret(h, st2), k2)
-						}
-						else { Why.unsure(Why.sensitivity("UntrackedOp", t)) }
-					}, self)
-					Eval.exec(E_p, fuel, succ(next), Eval.ret(pa, stack), k)
-				}
-				else { prev(self, fuel, next, f, x, stack, k) }
-			}
-			else { prev(self, fuel, next, f, x, stack, k) }, E1)
+		let E1 := ObsEval.seal_call(Val.conc(nat_pred), Val.conc("SensNat"), "Sens", {self, x} => {
+			let g := sens_grade(self, x)
+			if (is_found(g) && not(Val.is_conc(x))) { pair("Seal", g.snd) } else { "Pass" }
+		}, E0)
+		ObsEval.seal_binop(add_v, Val.conc("SensNat"), "Sens",
+			{self, x} => { let ga := sens_grade(self, x); if (is_found(ga)) { pair("Step", ga.snd) } else { "Pass" } },
+			{s2, ga, y} => {
+				let gb := sens_grade(s2, y)
+				if (is_found(gb)) { pair("Seal", ga.add(gb.snd)) }
+				else { pair("Fail", Why.unsure(Why.sensitivity("UntrackedOp", t))) }
+			}, E1)
 	}
 
 	/// Verify in `Chk` that `r_add` satisfies Peano addition on `Nat`:
@@ -396,20 +316,13 @@ raw {
 					let (t_r, t_nat) := t0.snd
 					t_nat == Nat_v && nat_le(r, t_r)
 				} else { false },
-			on_call(g, {self, fuel, next, x, stack, k, prev} => {
+			ObsEval.seal_call(g, Val.conc("SensNat"), "Sens", {self, x} => {
 				let gx := sens_grade(self, x)
 				if (is_found(gx)) {
-					let finish_sens := {E_ok, fl1, nx1} => {
-						let h := mk_fresh(pair("sg", nx1))
-						let E_n := Eval.put(with_abstract(Val.conc("SensNat"), h, assume_of_v(Nat_v)(h, "None", E_ok)), pair("Sens", h), r.mul(gx.snd))
-						Eval.exec(E_n, fl1, succ(nx1), Eval.ret(h, stack), k)
-					}
-					if (Val.is_conc(x)) {
-						check_of_v(Nat_v)(Eval.unchecked(self), fuel, next, x, {_Ea, fl1, nx1, _ok} => finish_sens(self, fl1, nx1))
-					}
-					else { finish_sens(self, fuel, next) }
+					if (Val.is_conc(x)) { pair("WrapPrev", r.mul(gx.snd)) }
+					else { pair("Seal", r.mul(gx.snd)) }
 				}
-				else { prev(self, fuel, next, g, x, stack, k) }
+				else { "Pass" }
 			}, E0))
 		}
 	}

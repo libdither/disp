@@ -52,6 +52,15 @@ export interface Lang {
   verdictHtml: string | null // "## Verdict"
 }
 
+export interface HistoryPoint {
+  date: string // "2026-12-03"
+  commit: string // "d9ede0c4a5e8"
+  commitUrl: string
+  milestone: string
+  noteHtml: string
+  scores: Record<AxisId, Score>
+}
+
 export interface LangsData {
   surveyed: string // "November 2026"
   introHtml: string // rendered from research/awesome-langs/_INTRO.md
@@ -59,6 +68,7 @@ export interface LangsData {
   disp: Record<AxisId, Score> // what the design could reach: "Where disp could get, in theory" in _AXES.md
   dispToday: Record<AxisId, Score> // what the repo has: "Where disp is today"
   dispCommit: string // the commit dispToday was checked at
+  history: HistoryPoint[] // disp progress checkpoints from research/awesome-langs/_HISTORY.md
   langs: Lang[] // master-table order
   footnotes: Record<string, string> // superscript letter → meaning
   surveyUrl: string

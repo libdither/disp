@@ -27,14 +27,19 @@ raw {
 
 	let eff_bind := Chk.bind
 
-	/// True iff `T_v` is 0-truncated (a set where OTT path witnesses collapse);
-	/// dispatches generically via `"Higher"` capability and `Shape` (`Pos`/`Dep`)
-	rec is_set_type_v :: {E : Eval, T_v : Val} -> Bool :=> {
+	/// Shared forbidden-capability list for 0-truncated set types (also used by `worlds.disp`'s `SetType`)
+	SET_FORBIDS := ["Higher"]
+
+	/// Generic truncation walk over `SET_FORBIDS` (`"Higher"`) and `Shape` (`Pos`/`Sub`/`Dep`/`ADT`/`Quant`).
+	/// When `allow_abs = false` (`is_set_type_v`): only provable 0-truncated sets (`SetType_0` and concrete set formers), never bare `A : Type_0`.
+	/// When `allow_abs = true` (`is_ott_type_v`): also admits bare level-0 `Abs` (excluding `Path` towers) for OTT `derive` congruence.
+	let rec is_set_type_go :: {allow_abs : Bool, E : Eval, T_v : Val} -> Bool :=> {
 		let T_u := unbox_ty_v(E, T_v)
 		if (not(is_type_v(T_u))) { true }
-		else if (has_cap_v(T_u, "Higher")) { false }
+		else if (SET_FORBIDS.any({c} => has_cap_v(T_u, c))) { false }
 		else if (Eval.has_tag(E, pair("SubUniv", pair("Set", 0)), T_u)) { true }
-		else if (is_former_v(T_u, "Abs")) { is_zero(type_level_v(T_u)) }
+		else if (is_former_v(T_u, "Abs")) { allow_abs && is_zero(type_level_v(T_u)) }
+		else if (allow_abs && is_former_v(T_u, "Path")) { is_set_type_go(false, E, Val.left(type_data_v(T_u))) }
 		else {
 			let meta := type_meta_v(T_u)
 			if (not(is_fork(meta))) { true }
@@ -42,25 +47,56 @@ raw {
 				let (_tag, _caps, shape_fn, _fc) := meta
 				if (is_leaf(shape_fn)) { true }
 				else {
+					let all_set := fix({go, E_in, ts} =>
+						if (Val.is_leaf(ts)) { true }
+						else if (is_set_type_go(allow_abs, E_in, Val.left(ts))) { go(E_in, Val.right(ts)) }
+						else { false })
 					let sh := shape_fn(type_data_v(T_u))
-					if (sh.fst == "Pos") {
-						let (tys_v, _neg) := sh.snd
-						fix({all_set, ts} =>
-							if (Val.is_leaf(ts)) { true }
-							else if (is_set_type_v(E, Val.left(ts))) { all_set(Val.right(ts)) }
-							else { false })(tys_v)
+					if (sh.fst == "Pos" || sh.fst == "Sub") {
+						let tys_v := if (sh.fst == "Pos") { let (ts, _neg) := sh.snd; ts } else { sh.snd }
+						all_set(E, tys_v)
 					}
 					else if (sh.fst == "Dep") {
 						let (A_v, fam_v, dom_pos, _neg) := sh.snd
-						if (dom_pos) { is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v))) }
-						else if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
+						if (dom_pos) { is_set_type_go(allow_abs, E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_go(allow_abs, E, Val.right(fam_v))) }
+						else if (Val.k_shaped(fam_v)) { is_set_type_go(allow_abs, E, Val.right(fam_v)) }
 						else { is_zero(type_level_v(T_u)) }
 					}
-					else { true }
+					else if (sh.fst == "ADT") {
+						let ctors_fn_v := sh.snd
+						if (Val.is_conc(ctors_fn_v)) {
+							let s_tag := Abs("SetADT")
+							let E_adt := with_tag(Val.conc(s_tag), pair("SubUniv", pair("Set", 0)), E)
+							let cs_v := Val.conc(Val.conc_val(ctors_fn_v)(s_tag))
+							fix({chk_cs, cs} =>
+								if (Val.is_leaf(cs)) { true }
+								else {
+									let (ctor, rest) := unpack_v2(cs)
+									if (all_set(E_adt, Val.right(ctor))) { chk_cs(rest) } else { false }
+								})(cs_v)
+						}
+						else { allow_abs }
+					}
+					else if (sh.fst == "Quant") {
+						let (U_v, F_v) := sh.snd
+						if (Val.is_conc(F_v)) {
+							let x_abs := Abs("SetQuant")
+							let E_q :=
+								if (is_former_v(U_v, "SubUniv") && Val.conc_val(Val.left(type_data_v(U_v))) == "Set") {
+									with_tag(Val.conc(x_abs), pair("SubUniv", pair("Set", 0)), E)
+								}
+								else { E }
+							is_set_type_go(allow_abs, E_q, Val.conc(Val.conc_val(F_v)(x_abs)))
+						}
+						else { allow_abs }
+					}
+					else { allow_abs }
 				}
 			}
 		}
 	}
+	/// True iff `T_v` is provably 0-truncated (a set where UIP and discrete `Kan.hcom` hold)
+	is_set_type_v :: {E : Eval, T_v : Val} -> Bool :=> is_set_type_go(false, E, T_v)
 
 	/// Build a line-based `PathFacet` (`chk` + `asm`) over any sealed dimension tag & endpoints `(tag, e0, e1)`
 	mk_line_path_facet :: {tag : Any, e0 : Val, e1 : Val} -> Any :=> {
@@ -296,7 +332,11 @@ raw {
 			else {
 				lvl_v <- if (kernel) { Chk.pure(Val.conc(type_level_v(T_u))) } else { Chk.eval(Val.conc(type_level), T_u) }
 				let abstract := not(kernel) || tag == "Abs"
-				let leaf_ok := if (not(Val.is_leaf(rv))) { false } else if (not(is_set_type_v(E, T_u))) { false } else if (abstract) { lvl_v == Val.conc(0) } else { true }
+				let leaf_ok :=
+					if (not(Val.is_leaf(rv))) { false }
+					else if (not(is_set_type_go(true, E, T_u))) { false }
+					else if (abstract) { lvl_v == Val.conc(0) }
+					else { true }
 				let derived := if (leaf_ok) { derive(E, T_u, a_v, b_v, 3) } else { false }
 				let pf := find_path_facet(E, T_u)
 				if (derived) {
@@ -357,7 +397,8 @@ raw {
 			let pf := find_path_facet(E0, T_u)
 			if (not(is_leaf(pf)) && not(is_leaf(pf.asm))) { pf.asm(path_t_v, T_u, a_v, b_v, u, E0) }
 			else if (not(kernel)) { E0 }
-			else if (tag == "Abs" && is_zero(type_level_v(T_u))) { with_subst(u, Val.leaf, E0) }
+			else if (tag == "Abs" && Eval.has_tag(E0, pair("SubUniv", pair("Set", 0)), T_u)) { with_subst(u, Val.leaf, E0) }
+			else if (tag == "Abs") { E0 }
 			else if (not(probe_raw(E0, [], T_u))) { E0 }
 			else if (Eval.check_eq(E0, a_v, b_v) == "False") { prune_ev(E) }
 			else { with_eq(a_v, b_v, with_subst(u, Val.leaf, E0)) }

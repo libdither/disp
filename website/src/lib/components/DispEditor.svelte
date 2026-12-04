@@ -301,6 +301,7 @@
     setDoc(d: string): void
     setMarks(marks: LineMark[]): void
     gotoLine(line: number): void
+    gotoPos(line: number, col?: number): void
     view(): EditorView
     // swap the whole editor state, so each tab keeps its own undo, folds and cursor
     swapState(next: EditorState | null, doc: string): EditorState
@@ -664,6 +665,14 @@
         const l = view!.state.doc.line(n)
         // a jump lands mid-screen, not on the bottom edge
         view!.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) })
+        view!.focus()
+      },
+      gotoPos: (n: number, col?: number) => {
+        if (n < 1 || n > view!.state.doc.lines) return
+        const l = view!.state.doc.line(n)
+        const offset = col != null ? Math.max(0, Math.min(col - 1, l.length)) : 0
+        const pos = l.from + offset
+        view!.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
         view!.focus()
       },
       view: () => view!,

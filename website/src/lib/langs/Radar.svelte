@@ -4,6 +4,7 @@
   // sits off-centre so an all-zero profile is still a visible hexagon. A
   // dashed ring on a vertex marks a project ahead of disp. Colours arrive as
   // CSS variables so a series keeps its hue across theme changes.
+  import { AXIS_COLOR } from './AxisIcon.svelte'
   import type { Axis } from './types'
 
   export interface RadarSeries {
@@ -57,7 +58,7 @@
       {@const [lx, ly] = pt(i, R + 16)}
       <line class="spoke" x1={CX} y1={CY} x2={x} y2={y} />
       <text class="ax-lbl" x={lx} y={ly + lift(i)} text-anchor={anchor(i)} dominant-baseline="middle">
-        <tspan class="ax-id">{ax.id}</tspan>
+        <tspan class="ax-id" style:fill={AXIS_COLOR[ax.id]}>{ax.id}</tspan>
         <tspan class="ax-name" x={lx} dy="1.2em">{ax.short}</tspan>
       </text>
     {/each}
