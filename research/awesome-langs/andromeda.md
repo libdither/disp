@@ -4,8 +4,9 @@
 2026-06-13; commits per year 395 / 132 / 15 / 0 / 0 / 8 / 28 / 14 for 2019–2026; 1,555
 all-time by Andrej Bauer)
 **Written in:** OCaml. Dates and commit counts verified via the GitHub API on 2026-09-30.
+**Verified:** 2026-09-30 (commit `1e2ad72423b5`, citations verified 2026-12-03)
 **Clone inspected:** yes. `README.md`, `book/src/` (introduction, language, type-theory),
-`lib/nucleus/`, `lib/equality/`, `stdlib/eq.m31`, `theories/`.
+[`lib/nucleus/`](https://github.com/Andromedans/andromeda/tree/1e2ad72423b5/lib/nucleus), [`lib/equality/`](https://github.com/Andromedans/andromeda/tree/1e2ad72423b5/lib/equality), `stdlib/eq.m31`, [`theories/`](https://github.com/Andromedans/andromeda/tree/1e2ad72423b5/theories).
 **Relevance:** the LCF design (a small core is the only thing that can make a theorem)
 carried over to dependent types, plus an equality checker the user extends with rules.
 
@@ -74,9 +75,9 @@ steal item wants.
 
 | Axis | Andromeda 2 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ◐ 50% (meta-language) | AML programs match on and build object-theory judgements and call the nucleus; AML code itself is never data. | ½(object judgements) · ½(theories as files) · ½(metaprograms) — AML matches object judgements and calls the nucleus; theories are user files over an OCaml nucleus |
-| G2 Specification | ✅ 82% (user theories) | Any finitary dependent type theory, the rules written by the user; only example theories, no library. Equality: reflection as a one-rule theory, with a sound user-extensible checker. | 1 · ½(no library) · 1 — user-defined dependent theories with example theories only; equality reflection is a one-rule theory and a sound extensible checker handles user equality rules |
-| G3 Trust | ◐ 70% (LCF nucleus) | A 4,189-line nucleus is the only maker of judgements; the equality checker and everything else is untrusted. No second checker. | ½(mid-size nucleus) · 1 · ½(one core) — a 4,189-line nucleus is the only maker of judgements; the equality checker and AML are untrusted; no second checker |
+| G1 Substrate | ◐ 50% (meta-language) | [AML](https://www.andromeda-prover.org/language.html#operations) programs match on and build object-theory judgements and call the nucleus; AML code itself is never data. | ½(object judgements) · ½(theories as files) · ½(metaprograms) — [AML](https://www.andromeda-prover.org/language.html#operations) matches object judgements and calls the nucleus; theories are user files over an OCaml nucleus |
+| G2 Specification | ✅ 82% (user theories) | Any finitary dependent type theory ([`theories/`](https://github.com/Andromedans/andromeda/tree/1e2ad72423b5/theories)), the rules written by the user; only example theories, no library. Equality: reflection as a one-rule theory, with a [sound user-extensible checker](https://arxiv.org/pdf/2103.07397#page=1). | 1 · ½(no library) · 1 — user-defined dependent theories with example theories only; equality reflection is a one-rule theory and a sound extensible checker handles user equality rules |
+| G3 Trust | ◐ 70% (LCF nucleus) | A 4,189-line nucleus ([`lib/nucleus/`](https://github.com/Andromedans/andromeda/tree/1e2ad72423b5/lib/nucleus), [arXiv:1802.06217](https://arxiv.org/pdf/1802.06217#page=1)) is the only maker of judgements; the equality checker and everything else is untrusted. No second checker. | ½(mid-size nucleus) · 1 · ½(one core) — a 4,189-line nucleus is the only maker of judgements; the equality checker and AML are untrusted; no second checker |
 | G4 Execution | ✗ 0% (none) | An interpreter for a proof checker. | 0 · 0 · 0 — an interpreter for a proof checker |
 | G5 Search | ✗ 0% (none) | Handlers direct hand-written proof procedures; no synthesis. | 0 · 0 · 0 · 0 — handlers direct hand-written proof procedures; no synthesis |
 

@@ -1,7 +1,8 @@
 # LogosLang — Thobias Knudsen (solo)
 
 **Repo:** https://github.com/ThobiasKnudsen/LogosLang (9★, 120 files, created 2026-06-17, pushed 2026-07-26)
-**Site:** logoslang.dev · **Clone inspected:** yes — README, `DESIGN.md`, `language_sketch.logos`, `seed/`
+**Site:** https://logoslang.dev · **Clone inspected:** yes — [`README.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/README.md), [`DESIGN.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/DESIGN.md), [`language_sketch.logos`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/language_sketch.logos), [`seed/`](https://github.com/ThobiasKnudsen/LogosLang/tree/6fc6e8098016/seed)
+**Verified:** 2026-07-26 (commit `6fc6e8098016`, citations verified 2026-12-03)
 
 ## What it is
 
@@ -51,10 +52,10 @@ Reflection is affordable **if you can drop out of it on demand**.
 
 | Axis | LogosLang | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (logic graph) | The Logic Graph is the design's centerpiece and is walkable today; self-rewriting is specified, not built. | ½(walk only) · 0 · 0 — the Logic Graph is walkable today; self-rewriting and the proof layer are unbuilt |
-| G2 Specification | ✗ 0% (designed) | A "proof layer" is specified. No type theory exists yet. Equality: The "rewriting engine" is named but unspecified. | 0 · 0 · 0 — the proof layer and the rewriting engine are design documents |
+| G1 Substrate | ✗ 17% (logic graph) | The Logic Graph ([`DESIGN.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/DESIGN.md), [`seed/`](https://github.com/ThobiasKnudsen/LogosLang/tree/6fc6e8098016/seed)) is the design's centerpiece and is walkable today; self-rewriting is specified, not built. | ½(walk only) · 0 · 0 — the Logic Graph ([`DESIGN.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/DESIGN.md)) is walkable today; self-rewriting and the proof layer are unbuilt |
+| G2 Specification | ✗ 0% (designed) | A "proof layer" is specified ([`DESIGN.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/DESIGN.md)). No type theory exists yet. Equality: The "rewriting engine" is named but unspecified. | 0 · 0 · 0 — the proof layer and the rewriting engine are design documents |
 | G3 Trust | ✗ 0% (none) | No kernel discipline described; `.compile()` lowers a function without licensing a replacement. | 0 · 0 · 0 — no kernel discipline described; `.compile()` lowers a function without licensing a replacement |
-| G4 Execution | ◐ 55% (Cranelift JIT) | Cranelift JIT, measured, 3× vectorized C. Ships binaries for three platforms. | 1 · 0 · ½(JIT call) — Cranelift JIT within 3× of vectorized C |
+| G4 Execution | ◐ 55% (Cranelift JIT) | Cranelift JIT, measured, 3× vectorized C ([`README.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/README.md)). Ships binaries for three platforms. | 1 · 0 · ½(JIT call) — Cranelift JIT within 3× of vectorized C ([`README.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/README.md)) |
 | G5 Search | ✗ 0% (none) | None. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal

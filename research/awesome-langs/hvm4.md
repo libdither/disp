@@ -1,13 +1,16 @@
 # HVM4 / Interaction Calculus — Victor Taelin, Higher Order Co
 
 **Repo:** https://github.com/HigherOrderCO/HVM4 (C, 121★; README still says "you're here before launch"; last pushed 2026-05-30; verified 2026-09-17)
+**Verified:** 2026-09-17 (commit `6defdfc7dae2`, citations verified 2026-12-03)
 **Lineage:** HVM1 (2022, Rust) → HVM2 (2024, Rust/CUDA, the runtime under Bend 1) → HVM3 (Haskell, last pushed 2026-01-29) → HVM4 (this repo) → `hvm5.c` (private; a port of it ships as a demo inside Bend 2). **Bend 2 runs on none of them** — it dropped interaction nets for compiled C; see [`bend2.md`](bend2.md).
 **Clone inspected:** yes — `docs/primer.md`, `docs/hvm/collapser.md`, `docs/theory/interaction_calculus.md`, `src/hvm.c`
 
 ## What it is
 
-A C runtime (single file, `src/hvm.c`) for the **Interaction Calculus** — Lafont
+A C runtime (single file, [`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c)) for the [**Interaction Calculus**](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/docs/theory/interaction_calculus.md) — Lafont
 interaction nets with explicit duplication (`DUP`) and superposition (`SUP`) nodes.
+The runtime tracks deterministic interaction counts via [`ITRS` / `ITRS_INC`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c#L171-L181)
+and prints them beside runs with `-s`.
 Variables are **affine** (used at most once); using one twice requires an explicit
 cloned binder `λ&x`, which inserts duplication nodes. It is untyped. The typed
 language the company built on top, Bend 2, does not use it: the runtime line and
@@ -31,7 +34,7 @@ duplication, which is where disp measured the conjecture failing (affine-only,
 provably false for any recognizer that projects twice). But the label discipline
 itself is a working artifact, not a proposal.
 
-**2. Search is a native runtime feature, not a tool on top.** From the primer:
+**2. Search is a native runtime feature, not a tool on top.** From [the primer](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/docs/primer.md):
 
 ```hvm
 @X = &N{0n, 1n+@X}                          -- an infinite superposition of ALL naturals
@@ -42,7 +45,7 @@ itself is a working artifact, not a proposal.
 An infinite superposed candidate space, collapsed against a predicate, with shared
 work across candidates. That is disp's optimizer loop (`GOALS.md`: "combinatorial
 search over programs") expressed in three lines at the substrate level. The
-**collapser** (CNF readback) is the enumeration engine: breadth-first with a
+[**collapser**](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/docs/hvm/collapser.md) (CNF readback) is the enumeration engine: breadth-first with a
 priority queue, `↑` to control ordering, `-C10` to limit output.
 
 What is shipped is search for a *value*. The program-hole filler built on the same
@@ -55,11 +58,11 @@ update, and Bend 2's own README says it has no proof search.
 
 | Axis | HVM4 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (graph nodes) | Terms are runtime graph nodes; no in-language checker-as-program discipline. Untyped core. | ½(runtime graphs) · 0 · 0 — terms are runtime graph nodes with no in-language inspection; untyped, no checker |
+| G1 Substrate | ✗ 17% (graph nodes) | Terms are runtime graph nodes ([`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c)); no in-language checker-as-program discipline. Untyped core. | ½(runtime graphs) · 0 · 0 — terms are runtime graph nodes ([`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c)) with no in-language inspection; untyped, no checker |
 | G2 Specification | ✗ 0% (untyped) | Untyped. The typed language became Bend 2, which does not run on this runtime. | 0 · 0 · 0 — untyped; the typed language became Bend 2, which does not run on this runtime |
-| G3 Trust | ✗ 0% (trust hvm.c) | No kernel, no evidence discipline. Trust = trust `hvm.c`. | 0 · 0 · 0 — trust is `hvm.c` |
-| G4 Execution | ◐ 55% (native, GPU) | Native C, AOT compilation of superposition-bearing functions to machine code, claimed 10–100× over interpretation; GPU lineage from HVM2; `-s` reports interaction counts. | 1 · 0 · ½(cost report)† — native C with GPU lineage; the runtime reports interaction counts; no verified path |
-| G5 Search | ✗ 18% (value enumeration) | The only runtime anywhere with superposition-based search built in; what ships enumerates values against an equation. The program synthesizer (SupGen/NeoGen) is unpublished. | ½(value enumeration) · 0 · 0 · 0 — the primer solves X + 2 = 4 by collapsing an infinite superposition of naturals; the program-hole filler (SupGen, NeoGen) was never published; equation testing only, neither formal verification nor a cost objective |
+| G3 Trust | ✗ 0% (trust hvm.c) | No kernel, no evidence discipline. Trust = trust [`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c). | 0 · 0 · 0 — trust is `hvm.c` |
+| G4 Execution | ◐ 55% (native, GPU) | Native C, AOT compilation of superposition-bearing functions to machine code, claimed 10–100× over interpretation; GPU lineage from HVM2; `-s` reports deterministic interaction counts ([`ITRS`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c#L171-L181)). | 1 · 0 · ½(cost report) — native C with GPU lineage; the runtime reports interaction counts ([`ITRS`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c#L171-L181)); no verified path |
+| G5 Search | ✗ 18% (value enumeration) | The only runtime anywhere with superposition-based search built in ([primer](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/docs/primer.md), [collapser](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/docs/hvm/collapser.md)); what ships enumerates values against an equation. The program synthesizer (SupGen/NeoGen) is unpublished. | ½(value enumeration) · 0 · 0 · 0 — the primer solves X + 2 = 4 by collapsing an infinite superposition of naturals; the program-hole filler (SupGen, NeoGen) was never published; equation testing only, neither formal verification nor a cost objective |
 
 ## What disp could steal
 

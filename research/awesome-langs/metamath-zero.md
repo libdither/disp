@@ -3,7 +3,8 @@
 **Repo:** https://github.com/digama0/mm0 (408★, 393 files, pushed 2026-08-02)
 **Recent:** x86 spec test suite (2026-08-01), "x86: correct the machine model against the Intel x86-64 SDM" (2026-07-28)
 **Sibling:** https://github.com/digama0/thinking-sand (created 2026-08-01) — "how to verify a computer down to physics"
-**Clone inspected:** yes — `README.md`, `mm0.md`, `examples/` (peano, x86, compiler, verifier)
+**Verified:** 2026-08-02 (citations verified 2026-12-03 at commits `0d414c0bfdaa` mm0, `5a24f5ea179f` thinking-sand)
+**Clone inspected:** yes — [`README.md`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/README.md), [`mm0.md`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/mm0.md), [`examples/`](https://github.com/digama0/mm0/tree/0d414c0bfdaa/examples) (peano, x86, compiler, verifier)
 
 ## What it is
 
@@ -53,10 +54,10 @@ by *specification minimalism* rather than by an in-repo harness.
 
 | Axis | MM0 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ◐ 50%? (deep embedding) | MM0 formalizes MM0, but via explicit deep embedding, not native programs-as-data. No tree-calculus-style intensionality. | 1 · ½(verifier stated in MM0) · ? — MM1 metaprograms manipulate terms; `verifier.mm0` states the verifier in MM0 while the running one is C; whether metaprograms can call it is not in the write-up |
-| G2 Specification | ◐ 35% (HOL subset) | Interpretable as a subset of HOL — deliberately *weaker* than dependent types. Expressiveness was traded away for verifier simplicity. Equality: Not addressed — MM0 is a proof format, not an optimizing calculus. No rewrite-licensing notion. | 0 · 1 · 0 — a HOL subset with explicit proof objects and a modest library; no dependent types, no resource types, equality not addressed |
-| G3 Trust | ✅ 100% (tiny C verifier) | The strongest trusted-core story in existence: a C verifier small enough to formalize, with the whole authoring layer untrusted and proof-producing; MMC's verified compilation is the one licensed rewrite. | 1 · 1 · 1 — a C verifier small enough to formalize; MMB proof objects; MM1 untrusted; independent verifiers in Rust and Kotlin; MMC's verified compilation is the one licensed rewrite |
-| G4 Execution | ◐ 50% (verified x86) | Checking is Metamath-fast (seconds for huge libraries). MMC compiles to verified x86. But MM0 is not a general-purpose systems language you'd write applications in. | ½(not general) · 1 · 0 — MMC compiles to a formal x86 model with the correctness proved; not a general systems language; no cost model |
+| G1 Substrate | ◐ 50%? (deep embedding) | MM0 formalizes MM0 ([`examples/mm0.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/mm0.mm0), [`examples/verifier.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/verifier.mm0)), via explicit deep embedding, not native programs-as-data. No tree-calculus-style intensionality. | 1 · ½(verifier stated in MM0) · ? — MM1 metaprograms manipulate terms; [`verifier.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/verifier.mm0) states the verifier in MM0 while the running one is C; whether metaprograms can call it is not in the write-up |
+| G2 Specification | ◐ 35% (HOL subset) | Interpretable as a subset of HOL ([`mm0.md`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/mm0.md)) — deliberately *weaker* than dependent types. Expressiveness was traded away for verifier simplicity. Equality: Not addressed — MM0 is a proof format, not an optimizing calculus. No rewrite-licensing notion. | 0 · 1 · 0 — a HOL subset with explicit proof objects and a modest library; no dependent types, no resource types, equality not addressed |
+| G3 Trust | ✅ 100% (tiny C verifier) | The strongest trusted-core story in existence: a C verifier ([`mm0-c/verifier.c`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/mm0-c/verifier.c)) small enough to formalize, with the whole authoring layer untrusted and proof-producing; MMC's verified compilation is the one licensed rewrite. | 1 · 1 · 1 — a C verifier small enough to formalize; MMB proof objects; MM1 untrusted; independent verifiers in Rust and Kotlin; MMC's verified compilation is the one licensed rewrite |
+| G4 Execution | ◐ 50% (verified x86) | Checking is Metamath-fast (seconds for huge libraries). MMC compiles to verified x86 ([`examples/x86.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/x86.mm0), [`thinking-sand`](https://github.com/digama0/thinking-sand/blob/5a24f5ea179f/README.md)). But MM0 is not a general-purpose systems language you'd write applications in. | ½(not general) · 1 · 0 — MMC compiles to a formal [x86 model](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/x86.mm0) with the correctness proved; not a general systems language; no cost model |
 | G5 Search | ✗ 0% (none) | No synthesis. MM1 tactics are human-written metaprogramming. | 0 · 0 · 0 · 0 — MM1 tactics are human-written |
 
 ## What disp could steal

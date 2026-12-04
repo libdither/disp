@@ -5,23 +5,27 @@
 - https://github.com/verse-lab/velvet (71★, pushed 2026-07-06) — the verifier
 - https://github.com/facebookresearch/wybecoder (36★, pushed 2026-05-06) — the agent
 **People:** Ilya Sergey's VERSE Lab; Velvet paper at CAV 2026.
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `78928abc9054` Loom, `ce0dc5c4082d` Velvet, `5cad973ddb19` WybeCoder)
 **Clone inspected:** yes — Velvet README, `Velvet/Syntax.lean`, `Velvet/VelvetTheory.lean`; Loom README.
 
 ## What it is: a three-layer stack
 
-**Loom** — a framework for generating *foundational multi-modal verifiers*, based on
-a monadic shallow embedding of executable program semantics into Lean 4. It does
+[**Loom**](https://github.com/verse-lab/loom/blob/78928abc9054b31d0bea85985496490baae95244/README.md) — a framework for generating *foundational multi-modal verifiers*, based on
+a monadic shallow embedding of executable program semantics into Lean 4 ([`Loom/`](https://github.com/verse-lab/loom/tree/78928abc9054b31d0bea85985496490baae95244/Loom)). It does
 **automated weakest-precondition generation** using monad transformer algebras, plus
-executable semantics and non-determinism semantics.
+executable semantics and non-determinism semantics. Because Loom and Velvet are Lean 4
+libraries, they inherit Lean 4's [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean)
+metaprogramming and [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md)
+(Lean's kernel written in Lean as an ordinary function).
 
-**Velvet** — a Dafny-style auto-active verifier for imperative programs, built on
-Loom. Specifications via `method`/`requires`/`ensures`/`invariant`/`decreasing`
+[**Velvet**](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/README.md) — a Dafny-style auto-active verifier for imperative programs, built on
+Loom ([`Velvet/Core.lean`](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/Velvet/Core.lean), [`Velvet/Frontend.lean`](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/Velvet/Frontend.lean)). Specifications via `method`/`requires`/`ensures`/`invariant`/`decreasing`
 macros; obligations discharged by cvc5 and z3; **when SMT fails, you finish
 interactively with Lean tactics** (`aesop`, `grind`) and you have all of mathlib
 available. Also: property-based testing of extracted executables, separate partial
 and total correctness, angelic/demonic non-determinism.
 
-**WybeCoder** (Meta) — an agentic *prove-as-you-generate* framework where "code,
+[**WybeCoder**](https://github.com/facebookresearch/wybecoder/blob/5cad973ddb1986125c9fceff4f4bee485c6bb8c2/README.md) (Meta) — an agentic *prove-as-you-generate* framework where "code,
 invariants, and proofs co-evolve," running Claude Opus 4.5 agents over Velvet.
 Results: **74.1% on Verina** (128 proved + 12 disproved, 32 turns × 16 agents) and
 **62.1% on Clever-Loom**. Strategies: a sequential refinement loop with pass@k, and
@@ -55,11 +59,11 @@ assignment (§13): blame flows from a failed whole back to the choices that made
 
 | Axis | Velvet/Loom/WybeCoder | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✅ 100% (Lean meta) | Inherits Lean metaprogramming; Loom generates verifiers *as* Lean developments, which is a real reflective move. | 1 · 1† · 1† — inherits Lean's `Expr` and lean4lean |
-| G2 Specification | ✅ 90% (Lean+mathlib) | Full Lean + mathlib behind a Dafny-style surface. Equality: Lean's, plus SMT within its fragment. Not a rewrite-licensing relation. | 1 · 1 · ½(SMT-fragment) — Lean + mathlib behind a Dafny-style surface; Lean's equality plus SMT in its fragment |
-| G3 Trust | ✅ 80% (Lean kernel) | Lean's kernel; Loom verifiers are *foundational* (proofs bottom out in Lean, not in a trusted VC generator). | ½(mid-size kernel) · 1 · 1 — Lean's kernel; Loom verifiers are foundational, no trusted VC generator |
+| G1 Substrate | ✅ 100% (Lean meta) | Inherits Lean 4's [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) metaprogramming and [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md); [Loom](https://github.com/verse-lab/loom/blob/78928abc9054b31d0bea85985496490baae95244/README.md) generates verifiers *as* Lean developments, which is a real reflective move. | 1 · 1 · 1 — inherits Lean's [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) and [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) |
+| G2 Specification | ✅ 90% (Lean+mathlib) | Full Lean + mathlib behind [Velvet](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/README.md)'s Dafny-style surface. Equality: Lean's, plus SMT within its fragment. Not a rewrite-licensing relation. | 1 · 1 · ½(SMT-fragment) — Lean + mathlib behind a Dafny-style surface; Lean's equality plus SMT in its fragment |
+| G3 Trust | ✅ 80% (Lean kernel) | Lean's kernel; [Loom](https://github.com/verse-lab/loom/tree/78928abc9054b31d0bea85985496490baae95244/Loom) verifiers are *foundational* (proofs bottom out in Lean, not in a trusted VC generator). | ½(mid-size kernel) · 1 · 1 — Lean's kernel; Loom verifiers are foundational, no trusted VC generator |
 | G4 Execution | ✗ 0% (none) | Imperative programs extracted for testing; no native systems backend, no cost model. | 0 · 0 · 0 — programs are extracted for testing only |
-| G5 Search | ◐ 35% (agentic loop) | Best-documented agentic verified-synthesis loop with published benchmark numbers; the proposer is an external LLM and cost is not scored. | ½(external LLM loop) · ½(checker only) · 0 · 0 — WybeCoder's agentic loop proves 74% of Verina; correctness only, no cost |
+| G5 Search | ◐ 35% (agentic loop) | [WybeCoder](https://github.com/facebookresearch/wybecoder/blob/5cad973ddb1986125c9fceff4f4bee485c6bb8c2/README.md): best-documented agentic verified-synthesis loop with published benchmark numbers (74.1% on Verina); the proposer is an external LLM and cost is not scored. | ½(external LLM loop) · ½(checker only) · 0 · 0 — WybeCoder's agentic loop proves 74% of Verina; correctness only, no cost |
 
 ## What disp could steal
 

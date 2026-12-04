@@ -1,7 +1,8 @@
 # Salt — "bneb" (anonymous)
 
-**Repo:** https://github.com/bneb/salt (4★) · **Site:** salt-lang.dev · Show HN playground 2026-03-02
-**Clone inspected:** yes — README, `salt-front/` (Rust), `salt-opt/` (C++ MLIR), `docs/`, `tests/z3_contracts/`
+**Repo:** https://github.com/bneb/salt (4★) · **Site:** https://salt-lang.dev · Show HN playground 2026-03-02
+**Verified:** 2026-03-02 (citations verified 2026-12-03 at commit `9879c5e53d1a`)
+**Clone inspected:** yes — [`README.md`](https://github.com/bneb/salt/blob/9879c5e53d1a/README.md), [`salt-front/`](https://github.com/bneb/salt/tree/9879c5e53d1a/salt-front) (Rust), [`salt-opt/`](https://github.com/bneb/salt/tree/9879c5e53d1a/salt-opt) (C++ MLIR), [`docs/`](https://github.com/bneb/salt/tree/9879c5e53d1a/docs), `tests/`
 
 ## ⚠️ Provenance caution
 
@@ -67,9 +68,9 @@ This matters to disp for two reasons:
 | Axis | Salt (claimed) | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | None. | 0 · 0 · 0 — none |
-| G2 Specification | ◐ 40% (SMT contracts) | Z3 contracts: bounds, postconditions, quantifiers, loop invariants, bitvectors. SMT-shaped, not dependent. Equality: Not addressed. | ½(contracts) · ½(solver-discharged) · 0 — Z3 contracts (claimed), no library, equality not addressed |
-| G3 Trust | ✗ 0% (SMT TCB) | TCB = saltc + Z3 + MLIR. | 0 · 0 · 0 — TCB = saltc + Z3 + MLIR (claimed) |
-| G4 Execution | ✗ 20%? (claimed) | MLIR→LLVM, claims `-O3` parity, compiler-checked arena regions. Plausible design; unverified claim. | ½(claimed) · 0 · ? — MLIR→LLVM with claimed `-O3` parity, unverified; whether it can call out is not in the write-up |
+| G2 Specification | ◐ 40% (SMT contracts) | Z3 contracts ([`README.md`](https://github.com/bneb/salt/blob/9879c5e53d1a/README.md)): bounds, postconditions, quantifiers, loop invariants, bitvectors. SMT-shaped, not dependent. Equality: Not addressed. | ½(contracts) · ½(solver-discharged) · 0 — Z3 contracts (claimed), no library, equality not addressed |
+| G3 Trust | ✗ 0% (SMT TCB) | TCB = `saltc` ([`salt-front/`](https://github.com/bneb/salt/tree/9879c5e53d1a/salt-front)) + Z3 + MLIR ([`salt-opt/`](https://github.com/bneb/salt/tree/9879c5e53d1a/salt-opt)). | 0 · 0 · 0 — TCB = saltc + Z3 + MLIR (claimed) |
+| G4 Execution | ✗ 20%? (claimed) | MLIR→LLVM ([`salt-opt/`](https://github.com/bneb/salt/tree/9879c5e53d1a/salt-opt)), claims `-O3` parity, compiler-checked arena regions. Plausible design; unverified claim. | ½(claimed) · 0 · ? — MLIR→LLVM with claimed `-O3` parity, unverified; whether it can call out is not in the write-up |
 | G5 Search | ✗ 0% (none) | Not agent-oriented; no synthesis. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal

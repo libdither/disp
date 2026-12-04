@@ -1,19 +1,20 @@
 # Acorn — Kevin Lacker
 
-**Repos:** https://github.com/acornprover/acorn (48★, ~4,600 commits since Oct 2024, last commit 2026-07-15) + `acornlib` (the library) + VS Code extension
-**Site:** acornprover.org (blog active through 2026-05-26)
+**Repos:** https://github.com/acornprover/acorn (48★, ~4,600 commits since Oct 2024, last commit 2026-07-15) + [`acornlib`](https://github.com/acornprover/acornlib) (the library) + VS Code extension
+**Site:** https://acornprover.org (blog active through 2026-05-26)
 **Author:** Parse co-founder (acquired by Facebook), ex-Google, two-time Putnam Fellow.
+**Verified:** 2026-07-15 (citations verified 2026-12-03 at commits `91f29ff1d25a` acorn, `3b5d205cd6eb` acornlib)
 **Clone inspected:** yes — `src/`, `python/` (model training), README, AGENTS.md
 
 ## What it is
 
-A theorem-proving language written in Rust with an **AI proof assistant built into
+A [theorem-proving language](https://github.com/acornprover/acorn/blob/91f29ff1d25a/README.md) written in Rust with an **AI proof assistant built into
 the prover itself**. The workflow: a human states the theorem and sketches the
 structure; the built-in model fills in the details; everything is verified by
-Acorn's own checker. The intended loop is self-reinforcing — as `acornlib` grows,
+Acorn's own checker. The intended loop is self-reinforcing — as [`acornlib`](https://github.com/acornprover/acornlib/blob/3b5d205cd6eb/README.md) grows,
 it becomes training data for the next model.
 
-Critically, the model is **local and embedded**: `python/` trains with PyTorch and
+Critically, the model is **local and embedded**: [`python/`](https://github.com/acornprover/acorn/tree/91f29ff1d25a/python) trains with PyTorch and
 exports **ONNX**, which the Rust prover loads at runtime. This is not an API call to
 a frontier lab; it is a learned proposer shipped inside the binary.
 
@@ -49,10 +50,10 @@ arguably a better fit for it than Lean's.
 | Axis | Acorn | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | None. | 0 · 0 · 0 — none |
-| G2 Specification | ◐ 35% (math prover) | A real theorem-proving language, but aimed at mathematics; not dependent-type-strength program specification. Equality: Not addressed for program rewriting. | 0 · 1 · 0 — a theorem-proving language for mathematics with a growing library; no program specifications |
-| G3 Trust | ✗ 0%? (own checker) | Has its own checker; TCB not characterized as an LCF kernel. | 0 · ? · 0 — has its own checker; the write-up does not characterize its TCB or proof objects |
+| G2 Specification | ◐ 35% (math prover) | A real theorem-proving language ([`acornlib`](https://github.com/acornprover/acornlib/blob/3b5d205cd6eb/README.md)), aimed at mathematics; not dependent-type-strength program specification. Equality: Not addressed for program rewriting. | 0 · 1 · 0 — a theorem-proving language for mathematics with a growing library; no program specifications |
+| G3 Trust | ✗ 0%? (own checker) | Has its own Rust checker ([`acorn`](https://github.com/acornprover/acorn/blob/91f29ff1d25a/README.md)); TCB not characterized as an LCF kernel. | 0 · ? · 0 — has its own checker; the write-up does not characterize its TCB or proof objects |
 | G4 Execution | ✗ 0% (none) | Not a systems language at all. | 0 · 0 · 0 — not a systems language |
-| G5 Search | ◐ 42% (local neural) | The only project here with a *locally-trained, embedded* neural proposer in the verification loop. | ½(local model) · ½(checker only) · 0 · ½(data flywheel) — an embedded local model fills in proofs with the checker in the loop; the library becomes the next model's training data |
+| G5 Search | ◐ 42% (local neural) | The only project here with a *locally-trained, embedded* neural proposer ([`python/`](https://github.com/acornprover/acorn/tree/91f29ff1d25a/python) → ONNX) in the verification loop. | ½(local model) · ½(checker only) · 0 · ½(data flywheel) — an embedded local model fills in proofs with the checker in the loop; the library becomes the next model's training data |
 
 ## What disp could steal
 
