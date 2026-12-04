@@ -156,14 +156,17 @@ raw {
 				else if (tag == v_conc(4)) { cons(LNat(u), env) }
 				else if (tag == v_conc(5)) { cons(LTree(u), env) }
 				else if (tag == v_conc(6)) {
-					let a := v_left(dat)
-					let b := v_right(dat)
-					let eq := check_eq_go(32, env, a, b)
-					if (eq == 1) { cons(LPruned, env) }
-					else { cons(LEq(a, b), cons(LSubst(u, v_leaf), env)) }
+					if (not(v_is_fork(dat))) { env }
+					else {
+						let a := v_left(dat)
+						let b := v_right(dat)
+						let eq := check_eq_go(32, env, a, b)
+						if (eq == 1) { cons(LPruned, env) }
+						else { cons(LEq(a, b), cons(LSubst(u, v_leaf), env)) }
+					}
 				}
-				else if (tag == v_conc(7)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) }
-				else if (tag == v_conc(8)) { cons(LPi(u, v_left(dat), v_right(dat)), env) }
+				else if (tag == v_conc(7)) { if (v_is_fork(dat)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) } else { env } }
+				else if (tag == v_conc(8)) { if (v_is_fork(dat)) { cons(LPi(u, v_left(dat), v_right(dat)), env) } else { env } }
 				else if (tag == v_conc(9)) { cons(LList(u, dat), env) }
 				else if (tag == v_conc(10)) { cons(LRecord(u, dat), env) }
 				else if (tag == v_conc(11)) { cons(LADT(u, dat), env) }
@@ -310,58 +313,66 @@ raw {
 						if (t05_raw_safe(fuel, env, v)) { k(env, fuel, next, v) } else { false }
 					}
 					else if (tag == v_conc(6)) {
-						if (not(v_is_leaf(v))) { false }
+						if (not(v_is_leaf(v)) || not(v_is_fork(dat))) { false }
 						else if (check_eq_go(fuel, env, v_left(dat), v_right(dat)) == 0) { k(env, fuel, next, v) }
 						else { false }
 					}
 					else if (tag == v_conc(7)) {
-						let A := v_left(dat)
-						let fam := v_right(dat)
-						if (v_is_fork(v)) {
-							let v1 := v_left(v)
-							let v2 := v_right(v)
-							chk_m(env, depth, nat_pred(fuel), next, A, v1, {e1, fl1, nx1, _a} =>
-								run_m(e1, depth, fl1, nx1, MRun(fam, v1, nil), {e2, fl2, nx2, B} =>
-									chk_m(e2, depth, fl2, nx2, B, v2, {e3, fl3, nx3, _b} => k(e3, fl3, nx3, v))))
-						}
-						else if (v_is_sym(v) && not(is_zero(depth))) {
-							let hit := env_lookup_tagged(env, 6, v.snd)
-							if (is_stem(hit)) {
-								let sA := stem_child(hit).fst
-								let sfam := stem_child(hit).snd
-								let u1 := next
-								let u2 := succ(next)
-								let e1 := asm_m(env, sA, u1)
-								run_m(e1, nat_pred(depth), nat_pred(fuel), succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
-									let e3 := cons(LSubst(v.snd, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
-									chk_m(e3, nat_pred(depth), fl2, nx2, tv, v_fork(v_sym(u1), v_sym(u2)), k)
-								})
+						if (not(v_is_fork(dat))) { false }
+						else {
+							let A := v_left(dat)
+							let fam := v_right(dat)
+							if (v_is_fork(v)) {
+								let v1 := v_left(v)
+								let v2 := v_right(v)
+								chk_m(env, depth, nat_pred(fuel), next, A, v1, {e1, fl1, nx1, _a} =>
+									run_m(e1, depth, fl1, nx1, MRun(fam, v1, nil), {e2, fl2, nx2, B} =>
+										chk_m(e2, depth, fl2, nx2, B, v2, {e3, fl3, nx3, _b} => k(e3, fl3, nx3, v))))
+							}
+							else if (v_is_sym(v) && not(is_zero(depth))) {
+								let hit := env_lookup_tagged(env, 6, v.snd)
+								if (is_stem(hit)) {
+									let sA := stem_child(hit).fst
+									let sfam := stem_child(hit).snd
+									let u1 := next
+									let u2 := succ(next)
+									let e1 := asm_m(env, sA, u1)
+									run_m(e1, nat_pred(depth), nat_pred(fuel), succ(u2), MRun(sfam, v_sym(u1), nil), {e2, fl2, nx2, sB} => {
+										let e3 := cons(LSubst(v.snd, v_fork(v_sym(u1), v_sym(u2))), asm_m(e2, sB, u2))
+										chk_m(e3, nat_pred(depth), fl2, nx2, tv, v_fork(v_sym(u1), v_sym(u2)), k)
+									})
+								}
+								else { false }
 							}
 							else { false }
 						}
-						else { false }
 					}
 					else if (tag == v_conc(8)) {
-						let A := v_left(dat)
-						let fam := v_right(dat)
-						let u := next
-						let e1 := asm_m(env, A, u)
-						let is_fix_f := v_is_fork(v) && v_left(v) == v_conc(fix_sig)
-						if (is_fix_f) {
-							let e_rec := cons(LRec(v, tv, v_sym(u)), e1)
-							let c := v_child(v_left(v))
-							let fb := v_right(v)
-							let m0 :=
-								if (v_k_shaped(c)) { v_deliver(cons(FS(fb, v_sym(u)), nil), v_right(c)) }
-								else { MRun(c, v_sym(u), cons(FS(fb, v_sym(u)), nil)) }
-							run_m(e_rec, depth, nat_pred(fuel), succ(next), m0, {e2, fl2, nx2, res} =>
-								run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
-									chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
-						}
+						if (not(v_is_fork(dat))) { false }
 						else {
-							run_m(e1, depth, nat_pred(fuel), succ(next), MRun(v, v_sym(u), nil), {e2, fl2, nx2, res} =>
-								run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
-									chk_m(e3, depth, fl3, nx3, B, res, {e4, fl4, nx4, _r} => k(e4, fl4, nx4, v))))
+							let A := v_left(dat)
+							let fam := v_right(dat)
+							let u := next
+							let e1 := asm_m(env, A, u)
+							let is_fix_f := v_is_fork(v) && v_left(v) == v_conc(fix_sig)
+							let body_ok :=
+								if (is_fix_f) {
+									let e_rec := cons(LRec(v, tv, v_sym(u)), e1)
+									let c := v_child(v_left(v))
+									let fb := v_right(v)
+									let m0 :=
+										if (v_k_shaped(c)) { v_deliver(cons(FS(fb, v_sym(u)), nil), v_right(c)) }
+										else { MRun(c, v_sym(u), cons(FS(fb, v_sym(u)), nil)) }
+									run_m(e_rec, depth, nat_pred(fuel), succ(next), m0, {e2, fl2, nx2, res} =>
+										run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
+											chk_m(e3, depth, fl3, nx3, B, res, {_e4, _fl4, _nx4, _r} => true)))
+								}
+								else {
+									run_m(e1, depth, nat_pred(fuel), succ(next), MRun(v, v_sym(u), nil), {e2, fl2, nx2, res} =>
+										run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
+											chk_m(e3, depth, fl3, nx3, B, res, {_e4, _fl4, _nx4, _r} => true)))
+								}
+							if (body_ok) { k(env, nat_pred(fuel), next, v) } else { false }
 						}
 					}
 					else if (tag == v_conc(9)) {
@@ -632,10 +643,15 @@ raw {
 	/// `T_0.5` module checker: checks a list of `pair(name, pair(T, v))` entries.
 	rec t05_check_module := {depth, fuel, entries} =>
 		if (is_nil(entries)) { true }
+		else if (not(is_fork(entries))) { false }
 		else {
 			let entry := entries.fst
-			let tv := entry.snd
-			if (t05_check(depth, fuel, tv.fst, tv.snd)) { t05_check_module(depth, fuel, entries.snd) }
-			else { false }
+			if (not(is_fork(entry))) { false }
+			else {
+				let tv := entry.snd
+				if (not(is_fork(tv))) { false }
+				else if (t05_check(depth, fuel, tv.fst, tv.snd)) { t05_check_module(depth, fuel, entries.snd) }
+				else { false }
+			}
 		}
 }

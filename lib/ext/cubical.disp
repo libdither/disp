@@ -368,6 +368,8 @@ raw {
 							let (dim, _Xg, _Yg, e_g) := type_data(T_m)
 							let (to_e, from_e, _inv) := e_g
 							if (dim != d_tok) { found({_j, v} => v) }
+							else if (from_end == "I0" && to_end == "I1") { found({_j, v} => to_e(v)) }
+							else if (from_end == "I1" && to_end == "I0") { found({_j, v} => from_e(v)) }
 							else if (from_end == "I1" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, chk_glue_in, pair(from_e(v), v))(j)) }
 							else if (from_end == "J" && to_end == "I1") { found({j, v} => mk_prim(rt_unglue, chk_unglue, pair(j, e_g))(v)) }
 							else if (from_end == "I0" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, chk_glue_in, pair(v, to_e(v)))(j)) }
@@ -445,32 +447,16 @@ raw {
 							if (k_shaped(fm)) {
 								let dom_ln := {j} => { let (_r0, X0, _f0) := type_data(cur_ln(j)); X0 }
 								let cod_ln := {j} => { let (_r0, _X0, f0) := type_data(cur_ln(j)); f0.snd }
-								let direct_fn := fix({df, dr, ds, T_m, ln_m} =>
-									if (dr == ds) { {v} => v }
-									else if (is_fork(T_m) && T_m.fst == "KanNeutral") { {v} => coe_mid(dr, ds, T_m, ln_m, v) }
-									else {
-										let tg := type_former(T_m)
-										if (tg == "Glue") {
-											let (dim, _Xg, _Yg, e_g) := type_data(T_m)
-											let (to_e, from_e, _inv) := e_g
-											if (dim != d_tok) { {v} => v }
-											else if (dr == I0 && ds == I1) { to_e }
-											else if (dr == I1 && ds == I0) { from_e }
-											else { {v} => coe_mid(dr, ds, T_m, ln_m, v) }
-										}
-										else if (tg == "Pi") {
-											let (_r1, X1, f1) := type_data(T_m)
-											if (k_shaped(f1)) {
-												let cd := df(ds, dr, X1, {j} => { let (_r2, X2, _f2) := type_data(ln_m(j)); X2 })
-												let cc := df(dr, ds, f1.snd, {j} => { let (_r2, _X2, f2) := type_data(ln_m(j)); f2.snd })
-												{f} => {arg} => cc(f(cd(arg)))
-											}
-											else { {v} => coe_mid(dr, ds, T_m, ln_m, v) }
-										}
-										else { {v} => coe_mid(dr, ds, T_m, ln_m, v) }
-									})
-								let cd := direct_fn(m_s, m_r, X_mid, dom_ln)
-								let cc := direct_fn(m_r, m_s, fm.snd, cod_ln)
+								let compile_end := {dr, ds, T_m, ln_m} => {
+									let opt :=
+										if (dr == I0 && ds == I1) { direct_glue_dir("I0", "I1", T_m) }
+										else if (dr == I1 && ds == I0) { direct_glue_dir("I1", "I0", T_m) }
+										else { nothing }
+									if (is_found(opt)) { {v} => opt.snd(t, v) }
+									else { {v} => coe_mid(dr, ds, T_m, ln_m, v) }
+								}
+								let cd := compile_end(m_s, m_r, X_mid, dom_ln)
+								let cc := compile_end(m_r, m_s, fm.snd, cod_ln)
 								{arg} => cc(m_a(cd(arg)))
 							}
 							else if (type_former(X_mid) == "Glue") {
