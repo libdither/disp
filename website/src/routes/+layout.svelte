@@ -19,27 +19,33 @@
   $effect(() => theme.sync());
 
   let navlinksEl: HTMLDivElement | undefined = $state();
-  /// the vine from one tab to the next: planned when a navigation starts (the old tab keeps its
-  /// sprout and the new one waits as a seed), `started` once it is drawn, `arrived` when its tip
-  /// reaches the seed: then the seed sprouts and the vine draws in after itself
+  /// the vine from one tab to the next, the logo being home's: planned when a navigation starts
+  /// (the old tab keeps its sprout and the new one waits as a seed), `started` once it is drawn,
+  /// `arrived` when its tip reaches the seed: then the seed sprouts and the vine draws in after itself
   let growing = $state<{ id: number; from: string; to: string; vine: Vine; ms: number; started: boolean; arrived: boolean } | null>(null);
   let vines = 0;
 
-  /// where a tab's sprout stands in the nav; scaled to nothing, its box is the point it grows from
-  function sproutBase(route: string, nav: DOMRect) {
-    const sprout = navlinksEl?.querySelector(`[data-tab="${route}"] .sprout`);
-    if (!sprout?.getClientRects().length) return null; // not a tab, or the simple style hides it
-    const box = sprout.getBoundingClientRect();
-    return { x: (box.left + box.right) / 2 - nav.left, y: box.bottom - nav.top };
+  /// how far down the logo its stem ends
+  const STEM_FOOT = 26 / 32;
+
+  /// where a vine meets a tab, within `box`: the foot of the tab's sprout (scaled to nothing, the
+  /// sprout's own box is that point), or of the logo's stem
+  function foot(route: string, box: DOMRect) {
+    const plant = navEl?.querySelector(`[data-tab="${route}"] :is(.sprout, .glyph)`);
+    if (!plant?.getClientRects().length) return null; // not a tab, or the simple style hides it
+    const at = plant.getBoundingClientRect();
+    const y = plant.matches(".glyph") ? at.top + at.height * STEM_FOOT : at.bottom;
+    return { x: (at.left + at.right) / 2 - box.left, y: y - box.top };
   }
   function planVine(from?: string | null, to?: string | null) {
     growing = null;
     if (!navlinksEl || !from || !to || from === to) return 0;
-    const nav = navlinksEl.getBoundingClientRect();
-    const a = sproutBase(from, nav);
-    const b = sproutBase(to, nav);
-    // tabs wrapped onto different rows (a narrow screen): the seed sprouts where it is
-    if (!a || !b || Math.abs(a.y - b.y) > 4) return 0;
+    // a phone slides its tabs under the strip's faded ends: the seed sprouts where it is
+    if (stripEl && stripEl.scrollWidth > stripEl.clientWidth) return 0;
+    const box = navlinksEl.getBoundingClientRect();
+    const a = foot(from, box);
+    const b = foot(to, box);
+    if (!a || !b) return 0;
     const stem = vine(a.x, a.y, b.x, b.y);
     growing = { id: ++vines, from, to, vine: stem, ms: growMs(stem.length), started: false, arrived: false };
     return growing.id;
@@ -279,6 +285,11 @@
     <g class="rays"><path d="M4 6h16M4 12h11M4 18h14" /></g>
   </svg>
 {/snippet}
+{#snippet seed()}
+  <svg class="seed" viewBox="0 0 8 10" aria-hidden="true">
+    <path d="M4 0.7 C6.6 2.7 7.3 5.6 6.2 7.7 C5.3 9.4 2.7 9.4 1.8 7.7 C0.7 5.6 1.4 2.7 4 0.7 Z" />
+  </svg>
+{/snippet}
 
 <div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
   {#if !hideChrome}
@@ -290,29 +301,42 @@
     bind:this={navEl}
   >
     <nav class="container navbar">
-      <a class="brand" href="{base}/" aria-label="disp home">
-        <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true">
-          <defs>
-            <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="var(--g1)" />
-              <stop offset="0.55" stop-color="var(--g2)" />
-              <stop offset="1" stop-color="var(--g3)" />
-            </linearGradient>
-          </defs>
-          <g
-            stroke="var(--bark)"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            fill="none"
-          >
-            <path
-              d="M16 25 L16 15 M16 17 C16 13 11 12 9 9 M16 19 C16 15 21 14 23 11"
-            />
-          </g>
-          <circle cx="9" cy="9" r="3.2" fill="url(#bg1)" />
-          <circle cx="23" cy="11" r="3.2" fill="url(#bg1)" />
-          <circle cx="16" cy="13" r="2.6" fill="url(#bg1)" />
-        </svg>
+      <!-- the logo is home's tab and its sprout: a vine leaves from the foot of its stem, and one
+           coming home finds a seed there -->
+      <a
+        class="brand"
+        class:active={isActive("/")}
+        class:seeded={vineAt("to", "/")}
+        class:fed={!!growing?.arrived && growing.to === "/"}
+        data-tab="/"
+        href="{base}/"
+        aria-label="disp home"
+      >
+        <span class="glyph" style="--foot: {STEM_FOOT * 100}%">
+          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+            <defs>
+              <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="var(--g1)" />
+                <stop offset="0.55" stop-color="var(--g2)" />
+                <stop offset="1" stop-color="var(--g3)" />
+              </linearGradient>
+            </defs>
+            <g
+              stroke="var(--bark)"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              fill="none"
+            >
+              <path
+                d="M16 25 L16 15 M16 17 C16 13 11 12 9 9 M16 19 C16 15 21 14 23 11"
+              />
+            </g>
+            <circle cx="9" cy="9" r="3.2" fill="url(#bg1)" />
+            <circle cx="23" cy="11" r="3.2" fill="url(#bg1)" />
+            <circle cx="16" cy="13" r="2.6" fill="url(#bg1)" />
+          </svg>
+          {@render seed()}
+        </span>
         <span class="wordmark">disp</span>
       </a>
       <div class="navlinks" bind:this={navlinksEl}>
@@ -333,9 +357,7 @@
                 href={l.href}
               >
                 {l.label}
-                <svg class="seed" viewBox="0 0 8 10" aria-hidden="true">
-                  <path d="M4 0.7 C6.6 2.7 7.3 5.6 6.2 7.7 C5.3 9.4 2.7 9.4 1.8 7.7 C0.7 5.6 1.4 2.7 4 0.7 Z" />
-                </svg>
+                {@render seed()}
                 <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
                   <path class="stem" d="M12 12 C12 8 12 7 12 5" />
                   <path
@@ -538,15 +560,31 @@
     gap: 0.75rem;
   }
   .brand {
+    /* above the vine, whose end tucks in behind the logo's seed */
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: 0.4rem;
     text-decoration: none !important;
   }
+  /* it swells while it takes a vine in, and settles once the vine is gone */
   .glyph {
+    position: relative;
+    display: flex;
     width: 21px;
     height: 21px;
+    transform-origin: 50% var(--foot);
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .brand.fed .glyph {
+    transform: scale(1.15);
+    transition-duration: 0.12s;
+  }
+  .logo {
+    width: 100%;
+    height: 100%;
   }
   .wordmark {
     font-family: var(--font-display);
@@ -795,9 +833,9 @@
   .seed {
     position: absolute;
     left: 50%;
-    bottom: -8px;
-    width: 7px;
-    height: 8.75px;
+    bottom: -7px;
+    width: 6px;
+    height: 7.5px;
     fill: var(--bark);
     opacity: 0;
     transform: translate(-50%, -7px) rotate(-30deg) scale(0.4);
@@ -807,9 +845,14 @@
       opacity 0.12s ease;
     pointer-events: none;
   }
-  .navlink:not(.active):hover .seed,
-  .navlink:not(.active):focus-visible .seed,
-  .navlink.seeded .seed {
+  /* the logo's lies at the foot of its stem */
+  .glyph .seed {
+    top: calc(var(--foot) - 1.5px);
+    bottom: auto;
+  }
+  :is(.navlink, .brand):not(.active):hover .seed,
+  :is(.navlink, .brand):not(.active):focus-visible .seed,
+  :is(.navlink, .brand).seeded .seed {
     opacity: 1;
     transform: translate(-50%, 0) rotate(14deg);
   }
@@ -941,9 +984,12 @@
       padding: 0.3rem 0.5rem;
       font-size: 0.86rem;
     }
-    /* the strip clips at the bar's edge: keep the sprout inside it */
+    /* the strip clips at the bar's edge: keep the sprout and the seed inside it */
     .sprout {
       bottom: -5px;
+    }
+    .seed {
+      bottom: -6px;
     }
     .wordmark {
       font-size: 1.08rem;

@@ -1,8 +1,8 @@
 <script lang="ts">
   // The vine between two tabs (lib/vine.ts). The stem draws itself from the old tab's sprout to
   // the new tab's seed, unfurling a leaf at each crest as it passes; once `leaving` it draws in
-  // after itself, tail first, and each leaf folds as the tail reaches it. `onend` fires when the
-  // stem gets there, and again when it is gone.
+  // after itself, tail first, and each leaf has folded by the time the tail reaches it. `onend`
+  // fires when the stem gets there, and again when it is gone.
   import type { Vine } from "$lib/vine";
 
   let { vine, ms, leaving, onend }: { vine: Vine; ms: number; leaving: boolean; onend: () => void } = $props();
@@ -36,7 +36,7 @@
   .stem {
     fill: none;
     stroke: var(--g2);
-    stroke-width: 1.6;
+    stroke-width: 1.3;
     stroke-linecap: round;
     stroke-dasharray: 1;
     /* these two curves are exactly t(2 - t) and t squared, which is what the leaves' delays invert */
@@ -54,7 +54,7 @@
     fill: var(--g2);
   }
   .leaving .leaf {
-    animation: fold 0.12s ease-in calc(var(--draw-in) * var(--in) - 0.06s) both;
+    animation: fold 0.12s ease-in calc(var(--draw-in) * var(--in) - 0.12s) both;
   }
   @keyframes grow {
     from {
