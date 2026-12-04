@@ -169,6 +169,8 @@ export interface TestResult {
 export interface TypeCheckFailure {
   name: string
   line?: number
+  col?: number
+  endCol?: number
   reason?: string
 }
 
@@ -176,6 +178,8 @@ export interface RunOutcome {
   ok: boolean
   error?: string
   errorLine?: number
+  errorCol?: number
+  errorEndCol?: number
   // True when the buffer's `:` annotations were verified via the module checker
   typeChecked?: boolean
   // Per-entry failures reported by the module checker (mapped back to buffer lines)
