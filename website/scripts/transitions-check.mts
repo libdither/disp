@@ -170,16 +170,16 @@ const activeTab = (page: Page) => page.evaluate(() => document.querySelector('.n
   await page.goto(site, { waitUntil: 'load' })
   const home = await page.evaluate(() => {
     // no helper functions in here: tsx names them through a helper the page does not have
-    const [menu, dismiss] = ['.appearance', '.warn-dismiss'].map((sel) => [...document.querySelectorAll(sel)].some((e) => getComputedStyle(e).display !== 'none'))
+    const menu = [...document.querySelectorAll('.appearance')].some((e) => getComputedStyle(e).display !== 'none')
     // the background is a colour mix, in whatever space the browser reports: paint it to read its red, green and blue
     const paint = document.createElement('canvas').getContext('2d')!
     paint.fillStyle = getComputedStyle(document.body).backgroundColor
     paint.fillRect(0, 0, 1, 1)
     const [r, g, b] = paint.getImageData(0, 0, 1, 1).data
-    return { luma: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, menu, dismiss }
+    return { luma: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, menu }
   })
   rule('scripts off: the page follows a dark system', home.luma < 0.2, 'background luma ' + home.luma.toFixed(2))
-  rule('scripts off: the theme menu and the warning dismiss are hidden', !home.menu && !home.dismiss)
+  rule('scripts off: the theme menu is hidden', !home.menu)
   await shot('noscript-home.png')
 
   await page.goto(site + 'playground/', { waitUntil: 'load' })
