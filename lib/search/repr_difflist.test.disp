@@ -21,6 +21,12 @@ test flat_fast([]) = []
 test flat_fast([[1, 2], [], [3], [4, 5]]) = [1, 2, 3, 4, 5]
 test flat_fast([[1, 2], [], [3], [4, 5]]) = flatten_left_spec([[1, 2], [], [3], [4, 5]])
 
+// Fused single-pass `map . filter` via `DiffList`
+let mf_fast := View.value(view_map_filter_difflist)
+test mf_fast({n} => succ(n), {n} => not(is_zero(n)), [0, 1, 0, 2, 3]) = [2, 3, 4]
+test mf_fast({n} => succ(n), {n} => not(is_zero(n)), [0, 1, 0, 2, 3]) = map_filter_spec({n} => succ(n), {n} => not(is_zero(n)), [0, 1, 0, 2, 3])
+test mf_fast({n} => succ(n), {_n} => false, [1, 2, 3]) = []
+
 // ---- 2. `SnocList` `Equiv`, `View.of_equiv2`, and whole-structure `MonoidOn.transport_equiv`
 test snoc_to_list(snoc_of_list([1, 2, 3])) = [1, 2, 3]
 test snoc_to_list(snoc_push(snoc_of_list([1, 2]), 3)) = [1, 2, 3]

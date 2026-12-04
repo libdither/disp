@@ -183,6 +183,7 @@ export interface Incumbent {
   rich: Extract<RichScore, { ok: true }>
   worker: string
   round: number
+  label?: string
 }
 
 export interface AttemptRecord {
@@ -195,6 +196,7 @@ export interface AttemptRecord {
   result: TowerResult
   ms: number
   tokens?: number
+  label?: string
 }
 
 export class Archive {
@@ -241,7 +243,7 @@ export class Archive {
     progHandle: number,
     result: TowerResult,
     ms: number,
-    meta: { opsBeforePolish?: number; polishRules?: string[]; tokens?: number } = {},
+    meta: { opsBeforePolish?: number; polishRules?: string[]; tokens?: number; label?: string } = {},
   ): boolean {
     this.totalMs += ms
     if (meta.tokens) this.totalTokens += meta.tokens
@@ -256,6 +258,7 @@ export class Archive {
       result,
       ms,
       tokens: meta.tokens,
+      ...(meta.label ? { label: meta.label } : {}),
     })
     if (!result.rich.ok && result.rich.counterexample) {
       this.addCounterexample(result.rich.counterexample)
@@ -268,6 +271,7 @@ export class Archive {
         rich: result.rich,
         worker,
         round,
+        ...(meta.label ? { label: meta.label } : {}),
       }
       return true
     }

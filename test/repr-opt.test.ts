@@ -236,6 +236,7 @@ _log2 := Nat.log2
       const store = new RefinementStore(storeDir)
       const report = await runCorpusStrategy(STRATEGIES.reprAware, {
         targetNames: ["Nat.mul", "Nat.le", "Nat.dist", "Nat.min"],
+        certifyReprViews: true,
         store,
       })
 
@@ -247,10 +248,13 @@ _log2 := Nat.log2
         const view = store.getObject(t.storedViewHash!)
         expect(view?.representation?.equivName).toBe("nat_u64_guarded")
         expect(view?.representation?.guardedOverflow).toBe(true)
+        // Track C: live Disp kernel certification promotes guarded Nat <-> U64 views to `kernel-certified`
+        expect(view?.proof.kind, `${t.name} kernel-certified`).toBe("kernel-certified")
+        expect(view?.proof.verifiedByKernelHash).toBe(store.kernelHash)
       }
 
-      // Fresh session picks up the representation-swapped Wasm views automatically by Tier-0 specHash
-      const s2 = wasmEvalBackend.createSession() as WasmEvalSession
+      // Fresh `strictKernel: true` session auto-installs ALL 4 kernel-certified representation-swapped Wasm views!
+      const s2 = wasmEvalBackend.createSession({ strictKernel: true }) as WasmEvalSession
       try {
         const installer = createOptInstaller(s2 as unknown as Session<Tree>, {
           objective: "x86-latency",
@@ -262,6 +266,7 @@ _log2 := Nat.log2
           resolve("_repropt_install.disp"),
           { session: s2 as unknown as Session<Tree>, onItem: installer!.onParseItem },
         )
+        expect(installer!.skippedStrict).toEqual([])
         expect(installer!.installed.length).toBeGreaterThanOrEqual(4)
         const byName = new Map(
           decls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => [d.name, d.tree as unknown as number]),

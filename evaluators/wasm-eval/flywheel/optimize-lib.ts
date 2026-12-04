@@ -27,7 +27,7 @@ import { ClaudeCliBackend, RecordingLlmBackend, type LlmBackend } from "./llm-pr
 import { computeMetaLoss, type MetaLossReport, type MetaProblemOutcome } from "./score.js"
 import { RefinementStore } from "../../../src/opt/store.js"
 import { buildStrategyWorkers, runCascade, type WorkerContext, type WorkerOutcome } from "./workers.js"
-import { RepSwapWorker, findRepresentation, recordReprWasmView } from "./representations.js"
+import { RepSwapWorker, certifyU64ReprOpInKernel, findRepresentation, recordReprWasmView } from "./representations.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const RULES_PATH = join(HERE, "rules.json")
@@ -79,6 +79,7 @@ export async function runCorpusStrategy(
     registerLive?: boolean
     fuzzRuleInputs?: number
     certifyDistilledRules?: boolean
+    certifyReprViews?: boolean
     store?: RefinementStore | null
     session?: WasmEvalSession
     corpus?: CorpusDiscovery
@@ -148,9 +149,21 @@ export async function runCorpusStrategy(
             instrCount: instrCount(inc.fn),
             ...(wasmBytes !== null ? { wasmBytes } : {}),
           }
-          const proof = {
+          const rulesUsed = bestAttempt ? bestAttempt.polishRules : []
+          let proof: import("../../../src/opt/store.js").ProofReceipt = {
             kind: "bounded-exhaustive" as const,
-            rulesUsed: bestAttempt ? bestAttempt.polishRules : [],
+            rulesUsed,
+          }
+          if (inc.worker === "rep-swap" && opts.certifyReprViews && inc.label) {
+            const cert = certifyU64ReprOpInKernel(session, inc.label)
+            if (cert.certified) {
+              proof = {
+                kind: "kernel-certified",
+                certName: cert.certName,
+                verifiedByKernelHash: opts.store.kernelHash,
+                rulesUsed,
+              }
+            }
           }
           const sv = inc.worker === "rep-swap"
             ? recordReprWasmView(opts.store, session, {
