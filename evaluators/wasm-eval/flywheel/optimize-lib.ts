@@ -27,6 +27,7 @@ import { ClaudeCliBackend, RecordingLlmBackend, type LlmBackend } from "./llm-pr
 import { computeMetaLoss, type MetaLossReport, type MetaProblemOutcome } from "./score.js"
 import { RefinementStore } from "../../../src/opt/store.js"
 import { buildStrategyWorkers, runCascade, type WorkerContext, type WorkerOutcome } from "./workers.js"
+import { RepSwapWorker, findRepresentation, recordReprWasmView } from "./representations.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const RULES_PATH = join(HERE, "rules.json")
@@ -115,7 +116,10 @@ export async function runCorpusStrategy(
         fuzzRuleInputs: opts.fuzzRuleInputs ?? 1000,
         certifyDistilledRules: opts.certifyDistilledRules ?? false,
       }
-      const workers = buildStrategyWorkers(strategy, opts.llm)
+      const workers = [
+        ...(strategy.useRepSwap ? [new RepSwapWorker()] : []),
+        ...buildStrategyWorkers(strategy, opts.llm),
+      ]
       const wOuts: WorkerOutcome[] = await runCascade(ctx, workers)
       const spendMs = wOuts.reduce((sum, o) => sum + o.ms, 0)
 
@@ -138,23 +142,36 @@ export async function runCorpusStrategy(
           morphismRegistered = session.registerWasmMorphism(def.handle, inc.progHandle, def.arity)
         }
         if (opts.store) {
-          const sv = recordWinnerToStore(opts.store, session, {
-            specName: def.name,
-            specHandle: def.handle,
-            code: inc.fn,
-            arity: def.arity,
-            proof: {
-              kind: "bounded-exhaustive",
-              rulesUsed: bestAttempt ? bestAttempt.polishRules : [],
-            },
-            metrics: {
-              jitNs: inc.score,
-              wasmOps: bestAttempt?.result.rich.ok ? bestAttempt.result.rich.ops : undefined,
-              instrCount: instrCount(inc.fn),
-              ...(wasmBytes !== null ? { wasmBytes } : {}),
-            },
-            cacheWasmBytes: true,
-          })
+          const metrics = {
+            jitNs: inc.score,
+            wasmOps: bestAttempt?.result.rich.ok ? bestAttempt.result.rich.ops : undefined,
+            instrCount: instrCount(inc.fn),
+            ...(wasmBytes !== null ? { wasmBytes } : {}),
+          }
+          const proof = {
+            kind: "bounded-exhaustive" as const,
+            rulesUsed: bestAttempt ? bestAttempt.polishRules : [],
+          }
+          const sv = inc.worker === "rep-swap"
+            ? recordReprWasmView(opts.store, session, {
+                specName: def.name,
+                specHandle: def.handle,
+                code: inc.fn,
+                arity: def.arity,
+                repr: findRepresentation("nat-u64-guarded")!,
+                proof,
+                metrics,
+                cacheWasmBytes: true,
+              })
+            : recordWinnerToStore(opts.store, session, {
+                specName: def.name,
+                specHandle: def.handle,
+                code: inc.fn,
+                arity: def.arity,
+                proof,
+                metrics,
+                cacheWasmBytes: true,
+              })
           storedViewHash = sv.viewHash
         }
       }

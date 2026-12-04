@@ -290,6 +290,26 @@ my_not := { new := {n} => if (is_zero(n)) { 1 } else { 0 }; proof := t }
 guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) my_and : Bool -> Bool -> Bool := {a, b} => a && b
 my_and := { new := {a, b} => if (is_zero(a)) { b } else { 1 }; proof := t }
 `)).toThrow(/rejected by its guard/)
+
+    // `iso_guard_io` and `iso_guard_2_io` accept honest mixed-type rewrites and reject non-commuting ones
+    expect(() => run(bitSetup + `
+id_bool_equiv := pair({b} => b, pair({b} => b, pair({_b} => t, {_b} => t)))
+guard(iso_guard_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_id_io : Bool -> Bool := not
+my_id_io := { new := {n} => is_zero(n); proof := {b} => if (b) { t } else { t } }
+test my_id_io(true) = false
+test my_id_io(false) = true
+
+guard(iso_guard_2_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_and_io : Bool -> Bool -> Bool := {a, b} => a && b
+my_and_io := { new := {a, b} => if (is_zero(a)) { false } else { not(is_zero(b)) }; proof := {a, b} => if (a) { if (b) { t } else { t } } else { t } }
+test my_and_io(true, true) = true
+test my_and_io(true, false) = false
+`)).not.toThrow()
+
+    expect(() => run(bitSetup + `
+id_bool_equiv := pair({b} => b, pair({b} => b, pair({_b} => t, {_b} => t)))
+guard(iso_guard_2_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_and_bad : Bool -> Bool -> Bool := {a, b} => a && b
+my_and_bad := { new := {_a, _b} => true; proof := t }
+`)).toThrow(/rejected by its guard/)
   }, 180000)
 
   it("open-splice reconciles path_opt_demo.disp and path_opt_demo.opt.disp in BOTH orders", () => {

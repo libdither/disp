@@ -100,6 +100,7 @@ export interface Strategy {
   useEnumLibrary: boolean
   enumMaxProposals?: number
   useEgraph: boolean
+  useRepSwap?: boolean
   useFable: boolean
   useOpus: boolean
   polishWithEgraph: boolean
@@ -152,6 +153,21 @@ export const STRATEGIES: Record<string, Strategy> = {
     certifiedRulesOnly: false,
     fableRounds: 2,
     opusRounds: 2,
+    egraphIterLimit: 20,
+    egraphNodeLimit: 4_000,
+    targetSpeedup: 1.5,
+  },
+  reprAware: {
+    name: "repr+egg",
+    useEnumLibrary: true,
+    useEgraph: true,
+    useRepSwap: true,
+    useFable: false,
+    useOpus: false,
+    polishWithEgraph: true,
+    certifiedRulesOnly: false,
+    fableRounds: 0,
+    opusRounds: 0,
     egraphIterLimit: 20,
     egraphNodeLimit: 4_000,
     targetSpeedup: 1.5,
