@@ -1,0 +1,15 @@
+// `T_0`-checked consistency laws for `t05_check` and `t05_check_module`, for every depth and fuel.
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+empty_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} => Eq(t05_check(d, f, TEmpty, v), false)))) := {_d, _f, _v} => t
+empty_absurd : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} => Fn(Eq(t05_check(d, f, TEmpty, v), true), Empty)))) := {_d, _f, _v, _p} => t
+false_eq_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} => Eq(t05_check(d, f, TEq(0, 1), v), false)))) := {_d, _f, _v} => t
+unit_to_empty_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Eq(t05_check(d, f, TFn(TUnit, TEmpty), {_u} => t), false))) := {_d, _f} => t
+
+module_nil : Pi(Nat, {d} => Pi(Nat, {f} => Eq(t05_check_module(d, f, nil), true))) := {_d, _f} => t
+module_empty_head : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {n} => Pi(Tree, {v} => Pi(Tree, {rest} =>
+	Eq(t05_check_module(d, f, cons(pair(n, pair(TEmpty, v)), rest)), false)))))) := {_d, _f, _n, _v, _rest} => t

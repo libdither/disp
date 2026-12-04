@@ -1,0 +1,24 @@
+// Certificate for the intermediate kernel `T_0.5`, checked directly by the pinned seed kernel
+// `T_0` (`../surface.disp`, `t0-root` provenance). `soundness_cert` is stated against the exact
+// `check_module` tree that `surface.disp` exports, so loading this module promotes that checker
+// to `t0-grounded` in `cert-chain.json`. The wider law library lives in `laws/`.
+open use "../surface.disp"
+let T05 := use raw "surface.disp"
+
+// `T_0` walks the `T_0.5` checker one tree-calculus step at a time, so it needs far more than
+// the default 512 steps.
+elab_settings := cons(pair("cert_chain", pair(T05.check_module, 0)),
+	cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings)))
+
+/// `check_module` on a module with the single export `name : T := v`.
+let check_one := {name, T, v} =>
+	T05.check_module(cons(pair(name, T), nil), T05.make_record(cons(name, nil), cons(v, nil)))
+
+// For every export name and value: a module exporting `Empty`, a false equation, or
+// `Type : Type` is rejected, and the empty module is accepted.
+soundness_cert : Pi(Tree, {name} => Pi(Tree, {v} =>
+	Pair(Eq(check_one(name, Empty, v), false),
+	Pair(Eq(check_one(name, Eq(0, 1), v), false),
+	Pair(Eq(check_one(name, T05.Type, T05.Type), false),
+	Eq(T05.check_module(nil, T05.make_record(nil, nil)), true)))))) :=
+	{_name, _v} => pair(t, pair(t, pair(t, t)))

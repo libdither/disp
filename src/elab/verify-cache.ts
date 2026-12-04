@@ -123,6 +123,28 @@ export function sessionHashTree<H>(session: Session<H>, handle: H): string | nul
   return hashTreeHandle(session as Session<H> & { classify: NonNullable<Session<H>["classify"]> }, handle, memo as Map<H, string>)
 }
 
+/// DAG-memoized structural containment check: does `needle` appear anywhere inside `haystack`?
+export function sessionTreeContains<H>(session: Session<H>, haystack: H, needle: H): boolean {
+  if (!session.classify || !session.equal) return false
+  const needleHash = sessionHashTree(session, needle)
+  if (!needleHash) return false
+  const visited = new Set<H>()
+  const stack: H[] = [haystack]
+  while (stack.length > 0) {
+    const cur = stack.pop()!
+    if (visited.has(cur)) continue
+    visited.add(cur)
+    if (session.equal(cur, needle)) return true
+    if (sessionHashTree(session, cur) === needleHash) return true
+    const c = session.classify(cur)
+    if (c.tag === "stem") stack.push(c.child)
+    else if (c.tag === "fork") {
+      stack.push(c.left, c.right)
+    }
+  }
+  return false
+}
+
 /// Decode a Disp Peano Nat tree (`leaf = 0`, `fork(leaf, n) = n + 1`) bounded by `max`.
 export function decodeSmallNat<H>(session: Session<H>, handle: H, fallback: number, max = 100_000): number {
   if (!session.classify) return fallback
