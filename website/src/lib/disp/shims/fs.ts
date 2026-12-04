@@ -51,4 +51,30 @@ export function existsSync(path: string): boolean {
   return vfs.has(p)
 }
 
-export default { readFileSync, existsSync }
+export function statSync(path: string) {
+  const p = path.startsWith('/') ? path : '/' + path
+  if (!vfs.has(p)) {
+    throw new Error(`ENOENT: no such file in the playground's virtual filesystem: ${p}`)
+  }
+  return { isFile: () => true, isDirectory: () => false }
+}
+
+export function readdirSync(_path: string): string[] {
+  return []
+}
+
+export function mkdirSync(_path: string, _opts?: unknown): void {}
+export function writeFileSync(_path: string, _data: unknown, _enc?: unknown): void {}
+export function renameSync(_from: string, _to: string): void {}
+export function unlinkSync(_path: string): void {}
+
+export default {
+  readFileSync,
+  existsSync,
+  statSync,
+  readdirSync,
+  mkdirSync,
+  writeFileSync,
+  renameSync,
+  unlinkSync
+}
