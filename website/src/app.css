@@ -8,6 +8,10 @@
    blend itself as --mix, so no prefers-color-scheme branch is needed
    here. Every color below must be a token: the CodeMirror theme
    in lib/editor/disp-language.ts reads these same vars.
+
+   Dark is the quieter one: --flair runs from 1 (light) down to
+   --flair-dusk (dark), and every decorative wash, tint and gradient
+   is scaled by it.
    ============================================================ */
 
 /* One number drives the palette: --mix is 0 for light and 1 for dark, and any
@@ -40,22 +44,28 @@
 
   /* ink — deep forest, never pure black */
   --l-fg: #253829;
-  --d-fg: #e2ebe0;
+  --d-fg: #edf3eb;
   --l-fg-muted: #55695b;
-  --d-fg-muted: #a3b7a6;
+  --d-fg-muted: #b9c9bb;
   --l-fg-faint: #7f927f;
-  --d-fg-faint: #788c7b;
+  --d-fg-faint: #8fa292;
 
-  /* the canopy gradient: spring leaf → deep leaf → teal moss → sunlight */
+  /* the canopy gradient: spring leaf → deep leaf → teal moss → sunlight;
+     the dark ends are sage, not neon */
   --l-g1: #58b368;
-  --d-g1: #6ecf7e;
+  --d-g1: #86c98f;
   --l-g2: #2f9e6e;
-  --d-g2: #43c08a;
+  --d-g2: #6ab992;
   --l-g3: #2e8f83;
-  --d-g3: #45b3a5;
+  --d-g3: #67aea3;
   --l-g4: #e2b04a;
-  --d-g4: #edc264;
-  --grad-brand: linear-gradient(118deg, var(--g1) 0%, var(--g2) 38%, var(--g3) 70%, var(--g4) 100%);
+  --d-g4: #e3c485;
+  /* gradient words: the full canopy in light, a hint of it in dark */
+  --grad-brand: linear-gradient(118deg,
+      color-mix(in oklab, var(--g1) calc(var(--flair) * 100%), var(--accent)) 0%,
+      color-mix(in oklab, var(--g2) calc(var(--flair) * 100%), var(--accent)) 38%,
+      color-mix(in oklab, var(--g3) calc(var(--flair) * 100%), var(--accent)) 70%,
+      color-mix(in oklab, var(--g4) calc(var(--flair) * 100%), var(--accent)) 100%);
   --grad-brand-soft: linear-gradient(118deg,
       color-mix(in oklab, var(--g1) 22%, transparent) 0%,
       color-mix(in oklab, var(--g2) 22%, transparent) 38%,
@@ -63,13 +73,14 @@
       color-mix(in oklab, var(--g4) 22%, transparent) 100%);
   /* the seasons gradient: a leaf aging as you read */
   --grad-seasons: linear-gradient(90deg, #58b368 0%, #2f9e6e 34%, #b5a83a 62%, #e2b04a 80%, #d97b4f 100%);
+  --d-grad-seasons: linear-gradient(90deg, #86c98f 0%, #6ab992 34%, #c4bd74 62%, #e3c485 80%, #d8997e 100%);
 
   --l-accent: #2f9e6e;
-  --d-accent: #56c78e;
+  --d-accent: #76c097;
   --l-accent-2: #2e8f83;
-  --d-accent-2: #48bdae;
+  --d-accent-2: #6db7ac;
   --l-ok: #3a9d63;
-  --d-ok: #5cc47f;
+  --d-ok: #78be8c;
   --l-err: #c95f6d;
   --d-err: #e8899a;
   --l-warn: #d99a2b;
@@ -85,11 +96,13 @@
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
 
   --maxw: 1160px;
-  --nav-h: 62px;
+  --nav-h: 44px;
   --radius: 12px;
 
   --shadow-soft: 0 2px 14px -4px rgba(47, 74, 55, 0.12);
+  --d-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-lift: 0 10px 30px -10px rgba(47, 74, 55, 0.22);
+  --d-shadow-lift: 0 8px 24px -12px rgba(0, 0, 0, 0.55);
 
   /* the brightest surface: .btn:hover, inline glosses, QR paper */
   --l-bg-hi: #ffffff;
@@ -173,6 +186,9 @@
      blend never jumps; inside the band contrast dips, to nothing at 0.5 */
   --mix-k0: clamp(0, calc((var(--mix) - 0.36) / 0.28), 1);
   --mix-k: calc(var(--mix-k0) * var(--mix-k0) * (3 - 2 * var(--mix-k0)));
+  /* how much decoration the page wears: all of it in light, --flair-dusk of it in dark */
+  --flair-dusk: 0.6;
+  --flair: calc(1 - (1 - var(--flair-dusk)) * var(--mix-w));
   transition: --mix 0.9s cubic-bezier(0.4, 0, 0.2, 1);
 
   --bg: color-mix(in oklab, var(--l-bg) calc(100% - var(--mix-w) * 100%), var(--d-bg));
@@ -281,15 +297,15 @@
 }
 
 /* ============================================================
-   dark — "a grove at dusk": forest-ink surfaces, the canopy
-   gradient pushed brighter so it still reads against them.
+   dark — "a grove at dusk": forest-ink surfaces, the greens
+   lifted to read against them and kept soft.
    ============================================================ */
 
 [data-theme='dark'] {
   /* the few values that cannot blend: they flip with the midpoint */
-  --grad-seasons: linear-gradient(90deg, #6ecf7e 0%, #43c08a 34%, #c8bd4f 62%, #edc264 80%, #e8916a 100%);
-  --shadow-soft: 0 2px 14px -4px rgba(0, 0, 0, 0.5);
-  --shadow-lift: 0 10px 30px -10px rgba(0, 0, 0, 0.66);
+  --grad-seasons: var(--d-grad-seasons);
+  --shadow-soft: var(--d-shadow-soft);
+  --shadow-lift: var(--d-shadow-lift);
   color-scheme: dark;
 }
 
@@ -297,9 +313,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --mix: 1;
-    --grad-seasons: linear-gradient(90deg, #6ecf7e 0%, #43c08a 34%, #c8bd4f 62%, #edc264 80%, #e8916a 100%);
-    --shadow-soft: 0 2px 14px -4px rgba(0, 0, 0, 0.5);
-    --shadow-lift: 0 10px 30px -10px rgba(0, 0, 0, 0.66);
+    --grad-seasons: var(--d-grad-seasons);
+    --shadow-soft: var(--d-shadow-soft);
+    --shadow-lift: var(--d-shadow-lift);
     color-scheme: dark;
   }
 }
@@ -401,14 +417,19 @@ pre {
 }
 .btn:hover { background: var(--bg-hi); border-color: var(--accent); transform: translateY(-1px); }
 
+/* a canopy gradient with pale text in light; a fainter one with dark text in dark */
 .btn.primary {
   border: none;
-  background: linear-gradient(118deg, var(--g1), var(--g2) 60%, var(--g3));
-  color: #f7fcf5;
+  background: linear-gradient(118deg,
+      color-mix(in oklab, var(--g1) calc(var(--flair) * 100%), var(--g2)),
+      var(--g2) 60%,
+      color-mix(in oklab, var(--g3) calc(var(--flair) * 100%), var(--g2)));
+  /* the label swaps sides where the inks do */
+  color: color-mix(in oklab, #f7fcf5 calc(100% - var(--mix-k) * 100%), var(--d-bg));
   font-weight: 650;
 }
 .btn.primary:hover {
-  box-shadow: 0 8px 26px -8px color-mix(in oklab, var(--g2) 65%, transparent);
+  box-shadow: 0 8px 26px -8px color-mix(in oklab, var(--g2) calc(65% * var(--flair)), transparent);
   transform: translateY(-1px);
 }
 
@@ -420,11 +441,15 @@ pre {
   box-shadow: var(--shadow-soft);
 }
 
-/* thin gradient keyline used as a section divider */
+/* thin gradient keyline used as a section divider; nearer a plain border in dark */
 .keyline {
   height: 1px;
   border: none;
-  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--g1) 45%, transparent), color-mix(in oklab, var(--g3) 45%, transparent), transparent);
+  background: linear-gradient(90deg,
+      transparent,
+      color-mix(in oklab, color-mix(in oklab, var(--g1) 45%, transparent) calc(var(--flair) * 100%), var(--border-strong)),
+      color-mix(in oklab, color-mix(in oklab, var(--g3) 45%, transparent) calc(var(--flair) * 100%), var(--border-strong)),
+      transparent);
 }
 
 /* ---- static disp syntax highlighting (highlight.ts output) ----
@@ -475,6 +500,7 @@ pre {
   --font-display: var(--font-body);
   --font-mono: ui-monospace, monospace;
   --maxw: 800px;
+  --nav-h: 62px;
   --radius: 0;
   --shadow-soft: none;
   --shadow-lift: none;
@@ -496,10 +522,21 @@ pre {
 :root[data-style='simple'] .container { max-width: var(--maxw); padding-inline: 1rem; }
 :root[data-style='simple'] .shell:not(.app) { padding-top: 2rem; }
 :root[data-style='simple'] .shell.app { --maxw: 1160px; }
-:root[data-style='simple'] .nav { position: static; background: var(--bg); }
-:root[data-style='simple'] .navbar { flex-wrap: wrap; height: auto; min-height: var(--nav-h); padding-block: 0.5rem; }
+/* a plain header that stays put: the wrapping row of links it always had, at its own sizes */
+:root[data-style='simple'] header.nav { position: static; transform: none; background: var(--bg); border-bottom: 1px solid var(--border); }
+:root[data-style='simple'] header.nav::before { display: none; }
+:root[data-style='simple'] .navbar { flex-wrap: wrap; height: auto; min-height: var(--nav-h); padding-block: 0.5rem; gap: 1rem; }
 :root[data-style='simple'] .navlinks { flex-wrap: wrap; gap: 0.2rem; }
-:root[data-style='simple'] .navlink { padding-inline: 0.4rem; }
+:root[data-style='simple'] .navlink { padding: 0.4rem; font-size: 0.95rem; font-weight: 520; }
+:root[data-style='simple'] .nav .wordmark { font-size: 1.45rem; }
+:root[data-style='simple'] .themetoggle { width: 32px; height: 32px; margin-left: 0.15rem; }
+@media (max-width: 720px) {
+  :root[data-style='simple'] .navbar { justify-content: center; row-gap: 0.1rem; }
+  :root[data-style='simple'] .navlinks { flex: 0 1 auto; min-width: auto; align-self: auto; justify-content: center; }
+  :root[data-style='simple'] .linkstrip { display: contents; }
+  :root[data-style='simple'] .navlink { padding: 0.3rem 0.4rem; font-size: 0.88rem; }
+  :root[data-style='simple'] .nav .wordmark { font-size: 1.25rem; }
+}
 :root[data-style='simple'] a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 :root[data-style='simple'] a:visited { color: var(--link-visited); }
 :root[data-style='simple'] .navlink { text-decoration: underline !important; }
@@ -517,13 +554,11 @@ pre {
 :root[data-style='simple'] .card { background: none; border: 0; padding: 1rem 0; }
 :root[data-style='simple'] .card p { font-size: 1rem; }
 :root[data-style='simple'] .keyline { background: var(--border); }
-:root[data-style='simple'] .warnbar { color: var(--fg); background: var(--bg); border-color: var(--border); }
-:root[data-style='simple'] .warnbar > span { max-width: 768px; }
 :root[data-style='simple'] .footer { background: none; margin-top: 2rem; padding-block: 2rem; }
 :root[data-style='simple'] .footgrid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 :root[data-style='simple'] .footcol { flex-direction: row; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; }
 
-:root[data-style='simple'] .hero { padding-block: 2rem 1rem; }
+:root[data-style='simple'] .hero { margin-top: 0; padding-block: 2rem 1rem; }
 :root[data-style='simple'] .hero-grid,
 :root[data-style='simple'] .hero-grid.theatre {
   grid-template-columns: minmax(0, 1fr);

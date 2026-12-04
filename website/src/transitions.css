@@ -1,7 +1,7 @@
 /* Page-to-page motion, after dither.link's: the old page clears upward, then the next one rises
-   in; the header and the warning bar stay put, and side panels leave and arrive by their own
-   edge. The active tab's sprout moves too: carried by a vine on an in-page navigation (the
-   layout draws it), gliding to its new tab on a full page load with scripts off.
+   in; the header stays put, and side panels leave and arrive by their own edge. The active tab's
+   sprout moves too: carried by a vine on an in-page navigation (the layout draws it), gliding to
+   its new tab on a full page load with scripts off.
 
    One set of rules serves both kinds of navigation: an in-page one (the layout wraps it in a
    view transition and sets .vt-nav for its length) and a full page load with scripts off, where
@@ -9,7 +9,6 @@
    stacking context, which would otherwise hold pop-ups under the sticky header. The opt-in for
    full page loads (@view-transition) is inline in app.html. */
 
-:root:is(.vt-nav, :not(.js)) .warnbar { view-transition-name: site-warn; }
 :root:not(.js) .navlink.active .sprout { view-transition-name: nav-sprout; transition: none; }
 @media (min-width: 981px) {
   :root:is(.vt-nav, :not(.js)) {
@@ -42,8 +41,6 @@
 :root:is(.vt-nav, :not(.js))::view-transition-new(*):only-child {
   animation: vt-rise-in 270ms cubic-bezier(0.22, 1, 0.36, 1) 145ms both;
 }
-
-:root:is(.vt-nav, :not(.js))::view-transition-group(site-warn) { z-index: 100; }
 
 /* with scripts on the header is shown live from the first frame, not as a picture cross-fading
    into itself: the vine and the sprouts in it are what move */
