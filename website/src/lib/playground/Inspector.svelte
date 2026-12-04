@@ -48,6 +48,9 @@
     detail?: string
     line?: number
     col?: number
+    endCol?: number
+    from?: number
+    to?: number
     expected?: string[]
     found?: string
   }
@@ -106,6 +109,10 @@
     fileError?: { line?: number } | null
     /// structured diagnostics (syntax, typecheck, elaboration/runtime) shown on the Errors slide
     errors?: InspectorError[]
+    /// currently highlighted/focused error id synced with the editor
+    activeErrorId?: string | null
+    onSelectError?: (err: InspectorError) => void
+    onHoverError?: (err: InspectorError | null) => void
     /// controlled right-pane slide from the playground toolbar
     panel?: InspectorPanel
     onPanelChange?: (p: InspectorPanel) => void
@@ -114,7 +121,7 @@
     paramsOf?: (name: string) => string[] | undefined
     tour?: (a: ViewerApi) => void
   }
-  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], panel, onPanelChange, onHasParams, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
+  let { paramsOf, notRun = false, notRunWhy, fileError = null, errors = [], activeErrorId = null, onSelectError, onHoverError, panel, onPanelChange, onHasParams, subject, runVersion, pinned, glow = null, onPinToggle, onExpr, onGlow, onGoto, suggest, tour }: Props = $props()
 
   // svelte-ignore non_reactive_update
   let store = new Store()
@@ -1296,15 +1303,19 @@
         <div class="err-list">
           {#each errors as err (err.id)}
             <button
-              class="err-card"
-              class:clickable={!!err.line && !!onGoto}
-              onclick={() => err.line && onGoto?.(err.line)}
-              disabled={!err.line || !onGoto}
+              class="err-card err-card-{err.kind}"
+              class:clickable={!!err.line && (!!onSelectError || !!onGoto)}
+              class:active={activeErrorId === err.id}
+              aria-current={activeErrorId === err.id ? 'true' : undefined}
+              onclick={() => (onSelectError ? onSelectError(err) : err.line && onGoto?.(err.line))}
+              onpointerenter={() => onHoverError?.(err)}
+              onpointerleave={() => onHoverError?.(null)}
+              disabled={!err.line || (!onSelectError && !onGoto)}
             >
               <div class="err-meta">
                 <span class="err-kind err-kind-{err.kind}">{err.kind}</span>
                 {#if err.line}
-                  <span class="err-loc">Ln {err.line}{#if err.col}, Col {err.col}{/if}</span>
+                  <span class="err-loc">Ln {err.line}{#if err.col}, Col {err.col}{/if} <span class="err-jump" aria-hidden="true">↗</span></span>
                 {/if}
               </div>
               <div class="err-title">{err.title}</div>
@@ -1728,7 +1739,39 @@
   }
   .err-card.clickable:hover {
     border-color: color-mix(in oklab, var(--err) 65%, var(--border));
-    background: color-mix(in oklab, var(--err) 10%, var(--bg-panel));
+    background: color-mix(in oklab, var(--err) 11%, var(--bg-panel));
+  }
+  .err-card.active {
+    border-color: color-mix(in oklab, var(--err) 78%, var(--border));
+    background: color-mix(in oklab, var(--err) 14%, var(--bg-panel));
+    box-shadow: inset 3px 0 0 var(--err);
+  }
+  .err-card-type {
+    background: color-mix(in oklab, var(--warn) 6%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--warn) 35%, var(--border));
+  }
+  .err-card-type.clickable:hover {
+    border-color: color-mix(in oklab, var(--warn) 68%, var(--border));
+    background: color-mix(in oklab, var(--warn) 11%, var(--bg-panel));
+  }
+  .err-card-type.active {
+    border-color: color-mix(in oklab, var(--warn) 82%, var(--border));
+    background: color-mix(in oklab, var(--warn) 15%, var(--bg-panel));
+    box-shadow: inset 3px 0 0 var(--warn);
+  }
+  .err-jump {
+    opacity: 0.45;
+    margin-left: 0.15em;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  .err-card.clickable:hover .err-jump,
+  .err-card.active .err-jump {
+    opacity: 1;
+    color: var(--err);
+  }
+  .err-card-type.clickable:hover .err-jump,
+  .err-card-type.active .err-jump {
+    color: var(--warn);
   }
   .err-meta {
     display: flex;

@@ -162,7 +162,7 @@ interface InternalSynState {
   deco: DecorationSet
 }
 
-function buildAnalysis(docText: string, active: ActiveSyntax | null): InternalSynState {
+function buildAnalysis(docText: string, active: ActiveSyntax | null, showUnderline = true): InternalSynState {
   if (!active) {
     return { active: null, diags: [], elapsedMs: 0, deco: Decoration.none }
   }
@@ -236,9 +236,11 @@ function buildAnalysis(docText: string, active: ActiveSyntax | null): InternalSy
     }
   }
 
-  for (const d of diags) {
-    if (d.end > d.start) {
-      items.push({ from: d.start, to: d.end, deco: Decoration.mark({ class: 'syn-diag-underline' }) })
+  if (showUnderline) {
+    for (const d of diags) {
+      if (d.end > d.start) {
+        items.push({ from: d.start, to: d.end, deco: Decoration.mark({ class: 'syn-diag-underline' }) })
+      }
     }
   }
 
@@ -254,6 +256,8 @@ function buildAnalysis(docText: string, active: ActiveSyntax | null): InternalSy
   }
 }
 
+let synShowUnderline = true
+
 export const synAnalyzerField = StateField.define<InternalSynState>({
   create: () => ({ active: null, diags: [], elapsedMs: 0, deco: Decoration.none }),
   update(state, tr) {
@@ -266,7 +270,7 @@ export const synAnalyzerField = StateField.define<InternalSynState>({
       }
     }
     if (!grammarChanged && !tr.docChanged) return state
-    return buildAnalysis(tr.state.doc.toString(), active)
+    return buildAnalysis(tr.state.doc.toString(), active, synShowUnderline)
   },
   provide: (f) => EditorView.decorations.from(f, (s) => s.deco)
 })
@@ -329,6 +333,7 @@ export function synCompletionSource(ctx: CompletionContext): CompletionResult | 
   return { from, validFor: /^[A-Za-z_][\w']*$/, options }
 }
 
-export function synAnalyzerExtensions(): Extension[] {
-  return [synAnalyzerField, synDiagHover]
+export function synAnalyzerExtensions(opts?: { hover?: boolean; underline?: boolean }): Extension[] {
+  synShowUnderline = opts?.underline !== false
+  return opts?.hover === false ? [synAnalyzerField] : [synAnalyzerField, synDiagHover]
 }
