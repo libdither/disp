@@ -19,7 +19,7 @@
   A current-kernel-typed, incremental design
 
   #v(4pt)
-  #text(size: 8.5pt, fill: luma(90))[Repository audit and prototype results: 2026-07-22]
+  #text(size: 8.5pt, fill: luma(90))[Repository audit and prototype results: 2026-07-22 — Status (2026-12-04): deferred behind the `T_0 -> T_0.5 -> T_1` soundness chain (`seed/`) and Track F flywheel (`FLYWHEEL_PLAN.md`).]
 ]
 
 #v(12pt)

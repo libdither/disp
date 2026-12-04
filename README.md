@@ -153,13 +153,13 @@ The TypeScript and Rust hosts only accelerate these in-language definitions and 
 Working today:
 
 - The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
-- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions and execution modes are composable `Eval -> Eval` morphisms on a minimal 4-field `Eval` (`app`, `resolve`, `eq`, `ext`) with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`), extensible `Eval.ext` state for substructural/effect/sensitivity/cost types (`lib/kernel/resources.disp`), stream-backed refutation (`lib/kernel/stream_refute.disp`), self-checking via `raw { ... }` (`lib/kernel/tests/bootstrap.test.disp`, `selfcheck.test.disp`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/kernel/tests/verified_opt*.disp`).
-- Machine-checked soundness proofs in Lean 4, Rocq 9, and Disp (`proofs/`).
-- Earlier kernels and prototypes, retired under `archive/`: `archive/live-kernel/` (the earlier two-op trusted core, still exercised by driver tests and website examples), `archive/provenance-kernel/` (the intermediate provenance-ledger kernel), and `archive/type-system-goals/` (the five prototypes leading up to `lib/kernel/`).
-- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native`, the fast hash-consed checker backend; and `rust-ic-net` M0-M2, the materialized interaction net, sequential, with parallel reduction under cargo tests. Beside them, `rust-ic-strands` runs the net on a lattice where wires are physical (CPU, GPU, a browser player, a chip design), on the rules in `tree-net`.
-- Verified rewrites in the promoted kernel (`lib/nat.opt.disp`, `lib/list.opt.disp`, and `lib/kernel/tests/verified_opt*.disp` via `fn_equiv_guard`), plus an earlier archived slice (map fusion among them) at `archive/live-kernel/tests/opt_q1_*.test.disp`.
+- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions and execution modes are composable `Eval -> Eval` morphisms on a minimal 4-field `Eval` (`app`, `resolve`, `eq`, `ext`) with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, Cartesian cubical extensions (`Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}` over `Record`, curried `Pi`, `Path`, `ADT`, `Sigma`, and circle HIT `S1` in `lib/ext/cubical.disp`), stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`, `SetType`), extensible `Eval.ext` state for substructural/effect/sensitivity/cost types (`lib/ext/resources.disp`), stream-backed refutation (`lib/ext/stream_refute.disp`), self-checking via `raw { ... }`, unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`).
+- Machine-checked soundness chain: Lean 4 and Rocq 9 proofs (`proofs/`) verify the pinned seed kernel `T_0` (`seed/seed.disp`), which checks `T_0.5` (`seed/t05/soundness.disp`), which in turn checks `T_1` (`lib/kernel/soundness_cert.disp`).
+- The Wasm-0/1 optimization flywheel (`lib/wasm/`, `lib/search/`, `evaluators/wasm-eval/`, `src/opt/store.ts`): tropical-semiring `Score`/`Scorer`/`View`/`Library`/`Refinement`, kernel-certified guarded `Nat <-> U64` views (`strictKernel: true`), representation swaps (`DiffList`, `SnocList`, `BinNat`, cubical `Kan.coe` transport), unboxed multi-op `U64` pipeline fusion, Rust `egg 0.11` e-graph rewriting, `RefinementStore` auto-install, and Tier-2 checker acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`). Next stage (Track F, weaning off the external LLM toward a local Wake–Sleep compressor) is laid out in [`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md).
+- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native` (default fast checker backend), `wasm-eval` (Wasm-0/1 graded interpreter + Cranelift JIT + `.wasm`/V8 emitter + `egg` e-graph), `rust-ic-net` M0-M2 (materialized interaction net), and `rust-ic-strands` (spatial strand lattice on `tree-net`).
+- Earlier archived kernel: [`archive/live-kernel/`](archive/live-kernel/) (the retired two-op trusted core, kept loadable for legacy host tests and website examples).
 
-Designed but not built: the optimizer itself ([`research/OPTIMIZER.typ`](research/OPTIMIZER.typ)), cubical/HoTT path types, and the neural proposer. The open research risks, most sharply whether a decidable fragment of behavioral equivalence is rich enough to license the rewrites an optimizer needs, are catalogued as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
+In progress / next: Track F of the flywheel ([`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md) — 0-LLM Wake–Sleep library compression, Levin search ordering, MAP-Elites evolution, and a tiny local recognition model), plus the native frontend bootstrap ([`research/NATIVE_BOOTSTRAP_PLAN.typ`](research/NATIVE_BOOTSTRAP_PLAN.typ)). Open research risks are tracked as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
 
 ## Getting Started 🤖
 
@@ -193,8 +193,9 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the promoted evaluator-map kernel (`lib/kernel/`): `(check, assume)` types, `Eval -> Eval` layers, totality, universes, and verified rewrites. | 🤖 | 8/10 |
-| [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 7/10 |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the promoted evaluator-map kernel (`lib/kernel/`): `(check, assume)` types, `Eval -> Eval` layers, totality, universes, cubical Kan ops, soundness chain, and verified rewrites. | 🤖 | 8/10 |
+| [`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md) | Track F proposal: unifying `Library` + `Policy` in `SearchOpt`, anti-overfitting `MetaTower`, Wake–Sleep MDL compression, Levin ordering, and MAP-Elites evolution toward an LLM-free optimizer. | 🤖 | 8/10 |
+| [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | The reduction-backend subsystem: the `Session` ABI, the five backends, the differential-oracle discipline. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
 | [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | The claim layer: a claim is a test on bounded runs under quantifiers over all trees; optimizations remove quantifiers; §9 the landed lens form. | 🤖 | 7/10 |
@@ -213,7 +214,7 @@ The kernel is source code written to be read: the type system is a library, so t
 | [`lib/kernel/prelude.disp`](lib/kernel/prelude.disp) | The kernel barrel: opens `prelude.disp`, `list.disp`, `enum.disp`, `engine.disp`, `formers.disp`, `resources.disp`, `worlds.disp`, `stream_refute.disp`, `kernel.disp`, and `surface.disp`. | 🤖 | 8/10 |
 | [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: the honest search, the finite check, the lens law, implication between claims, counterexample-guided search. | 🤖 | 7/10 |
 
-Earlier kernels live intact under [`archive/live-kernel/`](archive/live-kernel/) (the two-op trusted core) and [`archive/provenance-kernel/`](archive/provenance-kernel/) (the provenance-ledger kernel).
+The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/live-kernel/) for legacy host tests and website playground examples.
 
 `.typ` files are [Typst](https://typst.app/) sources; prebuilt PDFs (`SYNTAX.pdf`, `archive/live-kernel/TYPE_THEORY.pdf`) sit alongside them.
 
@@ -226,20 +227,25 @@ src/                        -- the host implementation (TypeScript; an accelerat
   compile.ts, elab/         --   elaborator: surface AST -> trees (bracket abstraction, sugar, driver)
   lint/                     --   Disp linter (`npm run lint`)
   eval/                     --   Session ABI + backend registry (eager / naive / rust / lambada)
-  run.ts                    --   file runner / CLI
+  opt/                      --   content-addressed `RefinementStore` (multi-objective Pareto views, `strictKernel`)
+  run.ts                    --   file runner / CLI (`--opt-objective`, `--strict-kernel`, `--stats`)
 
 lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
   prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
-  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `traits/`, `worlds/`, `*.opt.disp`)
-  kernel/                   --   the promoted evaluator-map kernel (`engine/`, `formers/`, `resources.disp`, `worlds.disp`, `stream_refute.disp`, `kernel.disp`, `surface.disp`, `prelude.disp`) and kernel test suites (`tests/`)
-  tests/                    --   substrate-level tests, the refuter, stream/growth tests, and `by_example.test.disp`
+  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `cubical`, `traits/`, `worlds/`, `*.opt.disp`)
+  kernel/                   --   the promoted evaluator-map kernel (`engine/`, `formers/`, `kernel.disp`, `surface.disp`, `prelude.disp`, `soundness_cert.disp`) and kernel test suites (`tests/`)
+  ext/                      --   kernel extensions (`cubical.disp`, `resources.disp`, `worlds.disp`, `guarded.disp`, `stream_refute.disp`)
+  wasm/                     --   Wasm-0/1 ISA, graded interpreter, `U64`, morphisms, and kernel certification theorems (`proofs.disp`)
+  search/                   --   tropical `Score`/`Scorer`/`View`/`Library`/`Refinement` and verified repr swaps (`repr_difflist`, `repr_binnat`, `repr_cubical`)
+  tests/                    --   substrate-level tests, cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
+seed/                       -- pinned `T_0` seed kernel (`seed.disp`) and `T_0.5` intermediate checker (`t05/`) bridging Lean/Rocq to `T_1`
 proofs/                     -- machine-checked soundness proofs (Lean 4, Rocq 9, Disp)
-evaluators/                 -- alternative reduction backends (Rust: rust-eager, rust-ic-net; lambada peers), and the strand lattice (rust-ic-strands, on tree-net)
-test/                       -- vitest harness + host unit tests
+evaluators/                 -- alternative reduction backends (`rust-eager`, `wasm-eval` + flywheel, `rust-ic-net`, `rust-ic-strands`, `lambada`)
+test/                       -- vitest harness + host, flywheel, and bootstrap-cert unit tests
 bench/                      -- evaluator benchmarks
-research/                   -- research notes and unbuilt designs (OPTIMIZER.typ, CLAIMS_OVER_TREES.md, NATIVE_BOOTSTRAP_PLAN.typ)
-archive/                    -- retired work kept for reference: judge/, live-kernel/, provenance-kernel/, type-system-goals/, superseded proposals (see archive/README.md)
+research/                   -- research notes and designs (`OPTIMIZER.typ`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
+archive/                    -- retired `live-kernel/` kept loadable for legacy tests and website examples (see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
 ```
