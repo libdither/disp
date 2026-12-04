@@ -29,7 +29,20 @@
 @keyframes vt-sprout-in { from { opacity: 0; transform: scale(0); } }
 @keyframes vt-sprout-out { to { opacity: 0; transform: scale(0); } }
 
-/* a click during the motion reaches the page underneath */
+/* What a transition has captured takes no click or hover until it ends. So with scripts on neither
+   the page's root nor its bar is captured: the bar is the live one throughout, with the vine and
+   the sprouts in it, and takes a click for the next page while this one is still arriving. What
+   leaves is the old page's body and footer, and what arrives is the new one's (.vt-in, once it is
+   in place). Their pictures lie over the bar, so each is cut where its body lay under one (the
+   layout measures how much). The home page's own names are for its theatre mode. */
+:root.vt-nav,
+:root.vt-nav :is(.nav, .head-words, .defbox, .hero-sub, .hero-code) { view-transition-name: none; }
+:root.vt-nav .shell > main { view-transition-name: page-old; }
+:root.vt-nav .shell > .footer { view-transition-name: foot-old; }
+:root.vt-in .shell > main { view-transition-name: page; }
+:root.vt-in .shell > .footer { view-transition-name: foot; }
+:root.vt-nav::view-transition-group(page-old) { clip-path: inset(var(--vt-cut-old, -100vh) -100vw -100vh -100vw); }
+:root.vt-nav::view-transition-group(page) { clip-path: inset(var(--vt-cut-new, -100vh) -100vw -100vh -100vw); }
 :root:is(.vt-nav, :not(.js))::view-transition { pointer-events: none; }
 
 /* out (0 to 150ms), then in (145 to 415ms); anything on one page only follows the page */
@@ -41,11 +54,6 @@
 :root:is(.vt-nav, :not(.js))::view-transition-new(*):only-child {
   animation: vt-rise-in 270ms cubic-bezier(0.22, 1, 0.36, 1) 145ms both;
 }
-
-/* with scripts on the header is shown live from the first frame, not as a picture cross-fading
-   into itself: the vine and the sprouts in it are what move */
-:root.js.vt-nav::view-transition-old(site-nav) { display: none; }
-:root.js.vt-nav::view-transition-new(site-nav) { animation: none; }
 
 :root:not(.js)::view-transition-group(nav-sprout) {
   z-index: 101;
