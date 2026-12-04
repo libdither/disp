@@ -1,0 +1,61 @@
+// Phase F2: Tiny Free-Monad Algebraic Effects (`Eff`) for composable search & oracle handlers
+// (live, deterministic replay, 0-LLM, and metered/budgeted execution share one pure program).
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+
+	impl Eff {
+		/// Pure completed value.
+		pure : Tree -> Tree := {v} => pair("Pure", v)
+		/// Perform effect `tag` with payload `arg` and continuation `k : Resp -> Eff`.
+		op : Tree -> Tree -> (Tree -> Tree) -> Tree := {tag, arg, k} => pair("Op", pair(tag, pair(arg, k)))
+
+		/// Monadic bind: sequence `m` with continuation `f`.
+		rec bind : Tree -> (Tree -> Tree) -> Tree := {m, f} =>
+			if (m.fst == "Pure") { f(m.snd) }
+			else {
+				let (tag, arg, k) := m.snd
+				Eff.op(tag, arg, {resp} => Eff.bind(k(resp), f))
+			}
+
+		/// Deep handler: `on_op(tag, arg, resume)` interprets each `Op`, `on_pure(v)` finishes `Pure`.
+		rec handle : (Tree -> Tree) -> (Tree -> Tree -> (Tree -> Tree) -> Tree) -> Tree -> Tree := {on_pure, on_op, m} =>
+			if (m.fst == "Pure") { on_pure(m.snd) }
+			else {
+				let (tag, arg, k) := m.snd
+				on_op(tag, arg, {resp} => Eff.handle(on_pure, on_op, k(resp)))
+			}
+
+		/// Run a pure `Eff` program (returns `Some(v)` if no effects are performed, else `None`).
+		run_pure : Tree -> Tree := {m} =>
+			if (m.fst == "Pure") { Some(m.snd) } else { None }
+
+		/// Deterministic replay handler: answers every `Op(tag, arg, k)` from an association table
+		/// `log : List(Pair(Pair(tag, arg), resp))`, returning `None` on cache miss.
+		rec handle_replay : List(Tree) -> Tree -> Tree := {log, m} =>
+			if (m.fst == "Pure") { Some(m.snd) }
+			else {
+				let (tag, arg, k) := m.snd
+				let hit := fix({go, xs} =>
+					if (xs.is_nil) { None }
+					else if (xs.head.fst == pair(tag, arg)) { Some(xs.head.snd) }
+					else { go(xs.tail) })(log)
+				if (hit.fst == "Some") { Eff.handle_replay(log, k(hit.snd)) } else { None }
+			}
+
+		/// Budgeted handler: allows at most `budget` ops matching `metered_tag` (0 = strict 0-LLM mode!).
+		rec handle_budget : Tree -> Nat -> (Tree -> Tree -> Tree) -> Tree -> Tree := {metered_tag, budget, eval_op, m} =>
+			if (m.fst == "Pure") { Some(m.snd) }
+			else {
+				let (tag, arg, k) := m.snd
+				if (tag == metered_tag) {
+					if (is_zero(budget)) { None }
+					else { Eff.handle_budget(metered_tag, nat_pred(budget), eval_op, k(eval_op(tag, arg))) }
+				} else {
+					Eff.handle_budget(metered_tag, budget, eval_op, k(eval_op(tag, arg)))
+				}
+			}
+	}
+}

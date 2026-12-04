@@ -1,0 +1,102 @@
+// Phase F2: Self-hosted pure-Disp SAT Solver specification (unit propagation + backtracking
+// + model verification). Written in clean first-order Disp so Phase F0a/F0b auto-compiles
+// its hot literal/clause/propagation loops directly to native `WTModule` code.
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+
+	// Literal representation: `pair(is_pos : Bool, var_id : Nat)`.
+	sat_pos : Nat -> Tree := {v} => pair(true, v)
+	sat_neg : Nat -> Tree := {v} => pair(false, v)
+
+	/// Look up variable `v` in partial assignment `assign : List(Pair(Nat, Bool))`.
+	rec sat_assign_get : List(Tree) -> Nat -> Tree := {assign, v} =>
+		if (assign.is_nil) { None }
+		else if (assign.head.fst == v) { Some(assign.head.snd) }
+		else { sat_assign_get(assign.tail, v) }
+
+	/// Evaluate literal `lit = pair(is_pos, v)` under `assign`: `Some(true)` / `Some(false)` / `None`.
+	sat_lit_val : List(Tree) -> Tree -> Tree := {assign, lit} => {
+		let cur := sat_assign_get(assign, lit.snd)
+		if (cur.fst == "Some") { Some(if (lit.fst) { cur.snd } else { not(cur.snd) }) }
+		else { None }
+	}
+
+	/// Classify a clause under `assign`:
+	///   `"Sat"` | `"Conflict"` | `pair("Unit", lit)` | `"Open"`
+	rec sat_clause_scan : List(Tree) -> List(Tree) -> Nat -> Tree -> Tree := {assign, lits, unassigned_cnt, last_u} =>
+		if (lits.is_nil) {
+			if (is_zero(unassigned_cnt)) { "Conflict" }
+			else if (is_zero(nat_pred(unassigned_cnt))) { pair("Unit", last_u) }
+			else { "Open" }
+		} else {
+			let lv := sat_lit_val(assign, lits.head)
+			if (lv.fst == "Some") {
+				if (lv.snd) { "Sat" }
+				else { sat_clause_scan(assign, lits.tail, unassigned_cnt, last_u) }
+			} else {
+				sat_clause_scan(assign, lits.tail, succ(unassigned_cnt), lits.head)
+			}
+		}
+
+	sat_clause_status : List(Tree) -> List(Tree) -> Tree := {assign, clause} =>
+		sat_clause_scan(assign, clause, zero, t)
+
+	/// Scan all clauses for either a `"Conflict"` or a `"Unit"` literal to propagate.
+	rec sat_find_unit : List(Tree) -> List(Tree) -> Tree := {assign, clauses} =>
+		if (clauses.is_nil) { "Done" }
+		else {
+			let st := sat_clause_status(assign, clauses.head)
+			if (st == "Conflict") { "Conflict" }
+			else if (st.fst == "Unit") { st }
+			else { sat_find_unit(assign, clauses.tail) }
+		}
+
+	/// Fuel-bounded unit propagation fixed point: returns `Some(assign')` or `None` on conflict.
+	rec sat_unit_prop : List(Tree) -> List(Tree) -> Nat -> Tree := {assign, clauses, fuel} =>
+		if (is_zero(fuel)) { Some(assign) }
+		else {
+			let step := sat_find_unit(assign, clauses)
+			if (step == "Conflict") { None }
+			else if (step.fst == "Unit") {
+				let lit := step.snd
+				sat_unit_prop(cons(pair(lit.snd, lit.fst), assign), clauses, nat_pred(fuel))
+			} else { Some(assign) }
+		}
+
+	/// Pick the first unassigned variable from `vars`.
+	rec sat_pick_var : List(Tree) -> List(Tree) -> Tree := {assign, vars} =>
+		if (vars.is_nil) { None }
+		else {
+			let cur := sat_assign_get(assign, vars.head)
+			if (cur.fst == "Some") { sat_pick_var(assign, vars.tail) } else { Some(vars.head) }
+		}
+
+	/// Pure-Disp DPLL/unit-propagation SAT solver returning `Some(model)` or `None` (UNSAT).
+	rec sat_solve_go : List(Tree) -> List(Tree) -> List(Tree) -> Nat -> Tree := {clauses, vars, assign, fuel} =>
+		if (is_zero(fuel)) { None }
+		else {
+			let prop := sat_unit_prop(assign, clauses, 64)
+			if (prop.fst == "Some") {
+				let a1 := prop.snd
+				let pick := sat_pick_var(a1, vars)
+				if (pick.fst == "Some") {
+					let v := pick.snd
+					let try_t := sat_solve_go(clauses, vars, cons(pair(v, true), a1), nat_pred(fuel))
+					if (try_t.fst == "Some") { try_t }
+					else { sat_solve_go(clauses, vars, cons(pair(v, false), a1), nat_pred(fuel)) }
+				} else { Some(a1) }
+			} else { None }
+		}
+
+	sat_solve : List(Tree) -> List(Tree) -> Tree := {clauses, vars} =>
+		sat_solve_go(clauses, vars, [], 64)
+
+	/// Independent model checker: returns `true` iff every clause in `clauses` is satisfied by `model`.
+	rec sat_verify : List(Tree) -> List(Tree) -> Bool := {clauses, model} =>
+		if (clauses.is_nil) { true }
+		else if (sat_clause_status(model, clauses.head) == "Sat") { sat_verify(clauses.tail, model) }
+		else { false }
+}
