@@ -16,7 +16,7 @@ EvalEndoCat : Category(Unit, {_a, _b} => Eval -> Eval) := Monoid.to_category(Eva
 /// Type family of Disp's CPS checking monad `Chk` (`(Eval, fuel, next, k) -> Tree`)
 ChkM : TypeFam := {A} => Eval -> Nat -> Nat -> (Eval -> Nat -> Nat -> A -> Tree) -> Tree
 
-let ap_cut := as({A : Type_0, B : Type_0, f : A -> B, a : A, b : A, p : Path(A, a, b)} -> Path(B, f(a), f(b)), Path.ap)
+let ap_cut := as({A : Type_0, B : SetType_0, f : A -> B, a : A, b : A, p : Path(A, a, b)} -> Path(B, f(a), f(b)), Path.ap)
 let id_cont := {_E, _fl, _nx, k_in} => k_in
 
 /// Kernel-verified `LawfulMonad` instance for `Chk.pure` and `Chk.bind`

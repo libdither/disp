@@ -7,8 +7,8 @@
 //   - `engine/layers.disp`     : high-level `Eval -> Eval` assumption maps (`with_sigma_sym`, `with_list_sym`, `with_rec`, ...)
 //   - `engine/protocol.disp`   : callable type protocol (`mk_type*`, `type_level`), `CheckM`, and pure mode morphisms
 open use "engine/val.disp"
-open use "engine/cases.disp"
 open use "engine/eval.disp"
+open use "engine/cases.disp"
 open use "engine/base_steps.disp"
 open use "engine/layers.disp"
 open use "engine/protocol.disp"
@@ -16,8 +16,8 @@ open use "engine/protocol.disp"
 raw {
 	open use raw "../nat.disp"
 	open use raw "engine/val.disp"
-	open use raw "engine/cases.disp"
 	open use raw "engine/eval.disp"
+	open use raw "engine/cases.disp"
 	open use raw "engine/base_steps.disp"
 	open use raw "engine/layers.disp"
 	open use raw "engine/protocol.disp"

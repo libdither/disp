@@ -2,7 +2,8 @@
 // lint-allow-file(require-export-annotation)
 open use raw "../prelude.disp"
 open use raw "../kernel/engine.disp"
-open use raw "../kernel/surface.disp"
+open use raw "../kernel/formers.disp"
+open use raw "../kernel/types.disp"
 let R := use raw "../ext/resources.disp"
 let W := use raw "../ext/worlds.disp"
 
