@@ -504,12 +504,15 @@
        scrollable container, and any scroll-reveal (focus, find-in-page,
        automation) can wedge its content permanently out of view */
     overflow: clip;
-    padding: clamp(3rem, 9vh, 6.5rem) 0 2.5rem;
+    /* the wash runs up behind the row of links at the top of the page */
+    margin-top: calc(-1 * var(--nav-h));
+    padding: calc(clamp(3rem, 9vh, 6.5rem) + var(--nav-h) - 12px) 0 2.5rem;
   }
-  /* dappled midmorning light through a canopy */
+  /* dappled midmorning light through a canopy; it dims at dusk */
   .aurora {
     position: absolute;
     inset: -20% -10%;
+    opacity: var(--flair);
     background: radial-gradient(
         38% 45% at 18% 22%,
         color-mix(in oklab, var(--g1) 20%, transparent),
@@ -660,7 +663,7 @@
     position: relative;
     width: 100%;
     max-width: 270px;
-    background: color-mix(in oklab, var(--g4) 5%, var(--bg-elev));
+    background: color-mix(in oklab, var(--g4) calc(5% * var(--flair)), var(--bg-elev));
     border: 1px solid var(--border-strong);
     border-radius: 12px;
     padding: 0.75rem 0.95rem;
