@@ -43,7 +43,7 @@ export interface ResolvedRecord {
 /// Environment passed by the core driver when lowering a frontend expression.
 export interface FrontendEnv {
   lookup: (name: string) => ScopeEntry | undefined
-  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>) => ScopeEntry
+  resolveUse: (path: string, raw?: boolean, fills?: Map<string, Tree>, fillEntries?: Map<string, ScopeEntry>) => ScopeEntry
   sinks?: CompileSinks
 }
 
