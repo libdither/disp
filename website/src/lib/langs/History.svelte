@@ -17,7 +17,7 @@
   type SeriesId = 'avg' | AxisId
 
   const SERIES: { id: SeriesId; label: string; color: string; avg?: boolean }[] = [
-    { id: 'avg', label: 'Avg', color: 'var(--cmp-0)', avg: true },
+    { id: 'avg', label: 'Avg', color: 'var(--fg)', avg: true },
     { id: 'G1', label: 'G1', color: AXIS_COLOR.G1 },
     { id: 'G2', label: 'G2', color: AXIS_COLOR.G2 },
     { id: 'G3', label: 'G3', color: AXIS_COLOR.G3 },
@@ -390,14 +390,14 @@
     font-weight: 600;
   }
   .theory-line {
-    stroke: var(--cmp-0);
+    stroke: var(--fg-faint);
     stroke-width: 1;
     stroke-dasharray: 4 3;
-    opacity: 0.45;
+    opacity: 0.55;
   }
   .avg-area {
-    fill: var(--cmp-0);
-    fill-opacity: 0.08;
+    fill: var(--fg);
+    fill-opacity: 0.05;
   }
   .cursor {
     stroke: var(--border-strong);
