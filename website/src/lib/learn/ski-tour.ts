@@ -60,7 +60,7 @@ export const steps: TourStep[] = [
     title: 'A shortcut',
     expr: '{x, y} => x',
     at: { binders: 1 },
-    text: `<code>{x} => K(x)</code> only passes <code>x</code> straight on, so it is just <code>K</code>. Disp's compiler takes this shortcut (η-reduction, §2.4) wherever it can.`,
+    text: `<code>{x} => K(x)</code> only passes <code>x</code> straight on, so it is just <code>K</code>. Disp's compiler takes this shortcut (η-reduction, §3.3) wherever it can.`,
     expect: { from: '{x} => K(x)', to: 'K', rewrites: 2 }
   },
   {
