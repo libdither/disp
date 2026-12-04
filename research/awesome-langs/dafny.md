@@ -2,11 +2,13 @@
 
 **Repo:** https://github.com/dafny-lang/dafny (3,488★, 111 contributors, pushed 2026-08-03)
 **Note:** commit velocity has slowed (14 commits in the last 3 months vs. 100+ for Verus/Lean/F*) — mature rather than fast-moving.
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commit `508befd3a35d`)
 
 ## What it is
 
-A verification-aware imperative language: `requires`/`ensures`/`invariant`/`decreases`,
-discharged by Z3, compiling to C#/Java/Go/JS/Python. A decade of production use at
+A [verification-aware imperative language](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/DafnyRef.md): `requires`/`ensures`/`invariant`/`decreases`,
+discharged by Z3, compiling to C#/Java/Go/JS/Python with foreign code interoperability
+via [`{:extern}` attributes](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/Attributes.md) (returning outputs only). A decade of production use at
 AWS (authorization, storage, cryptographic protocols).
 
 ## Why disp should care: Dafny is the empirical ceiling for "AI writes verified code"
@@ -16,11 +18,11 @@ disp's G5 proposer question:
 
 | Benchmark result | Language | Source |
 |---|---|---|
-| **82.2%** vericoding success (Claude Opus 4.1) | **Dafny** | arXiv:2509.22908, Sep 2025 |
+| **82.2%** vericoding success (Claude Opus 4.1) | **Dafny** | [arXiv:2509.22908](https://arxiv.org/abs/2509.22908), Sep 2025 |
 | 44.2% (GPT-5 best) | Verus | same |
 | 26.8% (GPT-5 best) | Lean | same |
-| **92.7%** DafnyBench (AxDafny, agentic) | Dafny | arXiv:2606.32007 |
-| 86% DafnyBench (DafnyPro, Claude Sonnet 3.5) | Dafny | arXiv:2601.05385 |
+| **92.7%** DafnyBench (AxDafny, agentic) | Dafny | [arXiv:2606.32007](https://arxiv.org/abs/2606.32007) |
+| 86% DafnyBench (DafnyPro, Claude Sonnet 3.5) | Dafny | [arXiv:2601.05385](https://arxiv.org/abs/2601.05385) |
 | Pure Dafny verification: **68% → 96% in one year** | Dafny | vericoding paper |
 
 Models are dramatically better at Dafny than at Verus or Lean. The vericoding
@@ -51,17 +53,17 @@ toward conventional languages.
   systems-performance endpoint. It fails G4 by construction.
 - The **midspiral/LemmaScript** experiment (annotated TypeScript → Dafny *or* Lean)
   is a live indie attempt to use Dafny as a verification IR behind a familiar
-  surface — the "verification-aware intermediate language" framing (arXiv:2501.06283).
+  surface — the "verification-aware intermediate language" framing ([arXiv:2501.06283](https://arxiv.org/abs/2501.06283)).
 
 ## Scorecard
 
 | Axis | Dafny | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | None. | 0 · 0 · 0 — none |
-| G2 Specification | ◐ 50% (SMT) | First-order + quantifiers; no dependent types. Deliberately SMT-shaped. Equality: SMT-fragment only. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — first-order + quantifiers over a decade of AWS specs; SMT-fragment equality |
+| G2 Specification | ◐ 50% (SMT) | First-order + quantifiers ([Dafny reference](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/DafnyRef.md)); no dependent types. Deliberately SMT-shaped. Equality: SMT-fragment only. | ½(contracts) · ½(solver-discharged) · ½(SMT-fragment) — first-order + quantifiers over a decade of AWS specs; SMT-fragment equality |
 | G3 Trust | ✗ 0% (SMT TCB) | TCB = Dafny + Boogie + Z3. Large. | 0 · 0 · 0 — TCB = Dafny + Boogie + Z3 |
-| G4 Execution | ✗ 15% (managed) | Managed backends. Not a systems language. | 0 · 0 · ½(FFI)† — managed backends |
-| G5 Search | ◐ 35% (LLM-written) | The best *LLM-writability* of any verification language, by a wide margin. | ½(external LLMs) · ½(checker only) · 0 · 0 — LLMs write it best (82–96% on benchmarks) but the search lives in external tools; correctness only |
+| G4 Execution | ✗ 15% (managed) | Managed backends (C#/Java/Go/JS/Python) with [`{:extern}` FFI](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/Attributes.md) returning outputs only. Not a systems language. | 0 · 0 · ½(FFI) — managed backends with [`{:extern}` FFI](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/Attributes.md) |
+| G5 Search | ◐ 35% (LLM-written) | The best *LLM-writability* of any verification language, by a wide margin ([vericoding, arXiv:2509.22908](https://arxiv.org/abs/2509.22908); [AxDafny, arXiv:2606.32007](https://arxiv.org/abs/2606.32007)). | ½(external LLMs) · ½(checker only) · 0 · 0 — LLMs write it best (82–96% on benchmarks) but the search lives in external tools; correctness only |
 
 ## What disp could steal
 

@@ -338,6 +338,9 @@
             </span>
             <button class="close" onclick={() => toggle(lang.slug)} aria-label="remove {lang.name} from the comparison">✕</button>
           </header>
+          {#if lang.verifiedHtml}
+            <p class="verified-line"><b>Verified:</b> {@html lang.verifiedHtml}</p>
+          {/if}
           {#if lang.closestHtml}
             <p class="closest-line"><b>Closest to disp on:</b> {@html lang.closestHtml}</p>
           {/if}
@@ -367,6 +370,19 @@
           {#if lang.verdictHtml}
             <h4>Verdict</h4>
             <div class="prose">{@html lang.verdictHtml}</div>
+          {/if}
+          {#if lang.references.length}
+            <details class="refs">
+              <summary>Primary sources &amp; references ({lang.references.length})</summary>
+              <ol>
+                {#each lang.references as ref (ref.url)}
+                  <li>
+                    <a href={ref.url} target="_blank" rel="noopener">{ref.label}</a>
+                    {#if ref.host}<span class="ref-host">{ref.host}</span>{/if}
+                  </li>
+                {/each}
+              </ol>
+            </details>
           {/if}
         </article>
       {/if}
@@ -731,10 +747,19 @@
     color: var(--fg);
     border-color: var(--border-strong);
   }
+  .verified-line {
+    font-size: 0.78rem;
+    color: var(--fg-faint);
+    margin: 0.45rem 0 0;
+  }
+  .verified-line :global(code) {
+    font-size: 0.9em;
+    color: var(--fg-muted);
+  }
   .closest-line {
     font-size: 0.88rem;
     color: var(--fg-muted);
-    margin: 0.7rem 0 0;
+    margin: 0.55rem 0 0;
   }
   .scorecard {
     margin: 0.9rem 0 0;
@@ -759,6 +784,21 @@
     margin: 0;
     color: var(--fg-muted);
   }
+  .sc dd :global(a),
+  .prose :global(a) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+    text-underline-offset: 2px;
+  }
+  .sc dd :global(a:hover),
+  .prose :global(a:hover) {
+    text-decoration-color: var(--accent);
+  }
+  .sc dd :global(a code),
+  .prose :global(a code) {
+    color: inherit;
+  }
   .clauses {
     margin-top: 0.2rem;
     font-size: 0.78rem;
@@ -767,6 +807,38 @@
   .clauses code {
     font-size: 0.85em;
     color: var(--fg-muted);
+  }
+  .refs {
+    margin-top: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.8rem;
+    color: var(--fg-muted);
+  }
+  .refs summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--fg);
+    user-select: none;
+  }
+  .refs summary:hover {
+    color: var(--accent);
+  }
+  .refs ol {
+    margin: 0.55rem 0 0;
+    padding-left: 1.4em;
+    display: grid;
+    gap: 0.22rem;
+    line-height: 1.45;
+  }
+  .refs li {
+    overflow-wrap: anywhere;
+  }
+  .ref-host {
+    margin-left: 0.4em;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--fg-faint);
   }
   .sym {
     font-family: var(--font-mono);

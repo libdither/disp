@@ -1,8 +1,9 @@
 # Nova — Russoul (solo)
 
 **Repo:** https://github.com/Russoul/Nova (4★, 473 files, pushed 2026-08-03 — committing daily)
-**Written in:** Idris 2. Docs at russoul.github.io/Nova
-**Clone inspected:** yes — `README.md`, `docs/` (NovaFoundation, NovaPipeline, NovaElaboration, NovaKernel)
+**Written in:** Idris 2. Docs at https://russoul.github.io/Nova
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commit `447ba7541c1b`)
+**Clone inspected:** yes — [`README.md`](https://github.com/Russoul/Nova/blob/447ba7541c1b/README.md), [`docs/`](https://github.com/Russoul/Nova/tree/447ba7541c1b/docs) ([`NovaFoundation.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaFoundation.txt), [`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt), [`NovaElaboration.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaElaboration.txt), [`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt))
 
 ## What it is
 
@@ -46,9 +47,9 @@ it looks like when applied to the whole type theory.
 
 | Axis | Nova | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 0% (none) | Standard elaborator/kernel pipeline; no programs-as-data. | 0 · 0 · 0 — standard elaborator and kernel pipeline, written in Idris 2 |
-| G2 Specification | ✅ 82% (extensional MLTT) | Full extensional MLTT — strictly stronger equality story than disp has. Equality: Extensional — the thing disp needs, obtained by paying undecidability and recovering it with certificates. | 1 · ½(no library) · 1 — extensional MLTT: anything provably equal is treated as equal and certificates recover decidability; solo, no library |
-| G3 Trust | ✅ 80%? (certificates) | Explicit small trusted kernel with its own spec document; certificate-carrying artifacts. Same shape as disp's. | 1 · 1 · ? — a small kernel with its own spec re-checks certificate-carrying artifacts; no independent checker is mentioned |
+| G1 Substrate | ✗ 0% (none) | Standard elaborator/kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)); no programs-as-data. | 0 · 0 · 0 — standard elaborator and kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)), written in Idris 2 |
+| G2 Specification | ✅ 82% (extensional MLTT) | Full extensional MLTT ([`NovaFoundation.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaFoundation.txt)) — strictly stronger equality story than disp has. Equality: Extensional — the thing disp needs, obtained by paying undecidability and recovering it with certificates. | 1 · ½(no library) · 1 — extensional MLTT: anything provably equal is treated as equal and certificates recover decidability; solo, no library |
+| G3 Trust | ✅ 80%? (certificates) | Explicit small trusted kernel with its own spec document ([`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt)); certificate-carrying artifacts. Same shape as disp's. | 1 · 1 · ? — a small kernel with its own spec re-checks certificate-carrying artifacts; no independent checker is mentioned |
 | G4 Execution | ✗ 0% (none) | Written in Idris 2, research-scale. No native codegen, no cost model, no systems ambition. | 0 · 0 · 0 — a research-scale Idris 2 program |
 | G5 Search | ✗ 0% (none) | No synthesis. | 0 · 0 · 0 · 0 — none |
 

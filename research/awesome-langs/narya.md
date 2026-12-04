@@ -1,6 +1,7 @@
 # Narya
 
 **Repo:** https://github.com/gwaithimirdain/narya (304★, pushed 2026-09-29)
+**Verified:** 2026-09-29 (citations verified 2026-12-03 at commit `20be0ae1aef5`)
 **Relevance:** the reference implementation of the *observational* pole of the
 three equality answers FOUNDATIONS §7 cites (Cedille φ / observational / cubical).
 The survey already covers the cubical pole (`agda-cubical.md`); this is the third
@@ -8,8 +9,8 @@ pole, and the one whose shape matches disp's per-type metadata architecture.
 
 ## What it is
 
-Mike Shulman's experimental proof assistant for higher observational type theory
-(HOTT, "third-generation" HoTT): identity types compute on each type former, with
+Mike Shulman's experimental proof assistant for [higher observational type theory](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/docs/source/hott.rst)
+(HOTT, "third-generation" HoTT; [`README.md`](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/README.md)): identity types compute on each type former, with
 no cubical interval, and univalence is a theorem rather than an axiom. Essentially
 solo (2,063 of ~2,126 commits), OCaml, GPL-3, near-daily commits since August
 2023. Real tooling: ProofGeneral holes and case-splitting, user-definable mixfix
@@ -85,8 +86,8 @@ discipline.
 | Axis | Narya | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 0% (none) | No programs-as-data at all; even Agda's quotation API has no analogue. | 0 · 0 · 0 — no reflection API; the checker is OCaml |
-| G2 Specification | ◐ 72% (HoTT) | Full HoTT + internal parametricity + modalities; beyond disp, and beyond Cubical Agda on the parametricity axis. Equality: The interval-free observational design FOUNDATIONS cites; univalence-as-theorem landed, but transport computes on only some formers so far. | 1 · ½(no library) · ½(some formers) — HoTT + parametricity + modalities, no library yet; observational Id per former, transport computing on some formers so far |
-| G3 Trust | ✗ 20% (big checker) | The typechecker is the trust base: tens of thousands of OCaml lines, NbE unproven (mitigated by an intrinsically-scoped GADT core). | 0 · ½(large checker) · 0 — tens of thousands of OCaml lines are the trust base; NbE unproven |
+| G2 Specification | ◐ 72% (HoTT) | Full [HoTT](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/docs/source/hott.rst) + internal parametricity ([`displayed.rst`](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/docs/source/displayed.rst)) + modalities; beyond disp, and beyond Cubical Agda on the parametricity axis. Equality: The interval-free observational design FOUNDATIONS cites ([`lib/core/EQUAL.md`](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/lib/core/EQUAL.md)); univalence-as-theorem landed, but transport computes on only some formers so far. | 1 · ½(no library) · ½(some formers) — HoTT + parametricity + modalities, no library yet; observational Id per former, transport computing on some formers so far |
+| G3 Trust | ✗ 20% (big checker) | The typechecker ([`lib/core/check.ml`](https://github.com/gwaithimirdain/narya/blob/20be0ae1aef5/lib/core/check.ml)) is the trust base: tens of thousands of OCaml lines, NbE unproven (mitigated by an intrinsically-scoped GADT core). | 0 · ½(large checker) · 0 — tens of thousands of OCaml lines are the trust base; NbE unproven |
 | G4 Execution | ✗ 0% (none) | No cost model, no performance story; correctness-first by design. | 0 · 0 · 0 — correctness-first, no performance story |
 | G5 Search | ✗ 0% (none) | No synthesis; no tactics even. | 0 · 0 · 0 · 0 — no tactics even |
 

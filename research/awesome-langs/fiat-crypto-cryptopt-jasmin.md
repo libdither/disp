@@ -5,6 +5,7 @@
 - https://github.com/0xADE1A1DE/CryptOpt (70★, **last pushed 2024-06-26** — unmaintained)
 - https://github.com/jasmin-lang/jasmin (362★, pushed 2026-08-03) + EasyCrypt — Formosa Crypto
 - https://github.com/mit-plv/bedrock2 (335★, pushed 2026-08-03) — verified low-level language in Rocq
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `5899c99a6573` fiat-crypto, `c089d8ce3cac` CryptOpt, `758eec503add` Jasmin, `f19f64759206` bedrock2)
 
 ## Why these get one file
 
@@ -19,12 +20,13 @@ disp's warning label.
 
 ## The pipeline that works
 
-**fiat-crypto**: you write a high-level specification of modular arithmetic in
+[**fiat-crypto**](https://github.com/mit-plv/fiat-crypto/blob/5899c99a657329d6453530345e23d5898f96dcf4/README.md): you write a high-level specification of modular arithmetic in
 Rocq/Coq; the framework *generates* field-arithmetic implementations
+([`src/Arithmetic`](https://github.com/mit-plv/fiat-crypto/tree/5899c99a657329d6453530345e23d5898f96dcf4/src/Arithmetic))
 correct-by-construction, with the correctness proof produced alongside the code.
 Output is deployed in **Google BoringSSL** — i.e. in Chrome and Android TLS.
 
-**CryptOpt**: takes fiat-crypto's output and runs **randomized search over x86-64
+[**CryptOpt**](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md): takes fiat-crypto's output and runs **randomized search over x86-64
 assembly** with **on-CPU benchmarking as the fitness function**, then connects the
 result back with a **formally verified (Coq) equivalence checker**. It beats GCC
 and Clang on field arithmetic. PLDI 2023 Distinguished Paper.
@@ -33,14 +35,23 @@ That is disp's architecture, exactly: *untrusted clever search + trusted
 re-checker + real measured cost as the objective*. It exists, it won an award,
 and its output runs on billions of devices.
 
-**Jasmin/EasyCrypt**: assembly-level language with a **formally verified compiler**
-(in Rocq) plus functional-correctness and constant-time proofs in EasyCrypt.
+[**Jasmin/EasyCrypt**](https://github.com/jasmin-lang/jasmin/blob/758eec503add88c097bcd0781cdd6cff1b1b51d7/README.md): assembly-level language with a **formally verified compiler**
+([`proofs/compiler`](https://github.com/jasmin-lang/jasmin/tree/758eec503add88c097bcd0781cdd6cff1b1b51d7/proofs/compiler) in Rocq) plus functional-correctness and constant-time proofs in EasyCrypt.
 libjade is a fully verified crypto library; this is the pipeline behind verified
 post-quantum ML-KEM. Here the "optimizer" is a human writing Jasmin — the verified
 compiler guarantees the assembly matches.
 
-**bedrock2**: a C-like language with a verified compiler and program logic
-*entirely inside Rocq*, targeting verified firmware down to RISC-V binaries.
+[**bedrock2**](https://github.com/mit-plv/bedrock2/blob/f19f64759206f7ddf6f255a97a35f29584c9e9a7/README.md): a C-like language with a verified compiler and program logic
+*entirely inside Rocq* ([`bedrock2/src/bedrock2`](https://github.com/mit-plv/bedrock2/tree/f19f64759206f7ddf6f255a97a35f29584c9e9a7/bedrock2/src/bedrock2)), targeting verified firmware down to RISC-V binaries.
+
+Because fiat-crypto, Jasmin's compiler proofs, and bedrock2 live inside Rocq, the
+underlying proof assistant supplies both reflective checking via
+[MetaRocq/MetaCoq's safe checker](https://github.com/MetaCoq/metacoq/blob/12e029c84d1113dc432f6865c6ae605237186fd8/README.md)
+(a verified typechecker for Rocq written in Rocq as an ordinary function,
+[`rocq-metarocq-safechecker.opam`](https://github.com/MetaCoq/metacoq/blob/12e029c84d1113dc432f6865c6ae605237186fd8/rocq-metarocq-safechecker.opam))
+and independent proof-object re-checking via Rocq's standalone checker
+([`checker/coqchk.ml`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/coqchk.ml)
+/ [`checker/rocqchk.ml`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/rocqchk.ml)).
 
 ## What this cluster proves, and what it doesn't
 
@@ -66,11 +77,11 @@ scope.
 
 | Axis | This cluster | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✅ 100% (Gallina meta) | fiat-crypto/bedrock2 live inside Rocq, so program synthesis is Gallina metaprogramming — reflective in the deep-embedding sense. | 1 · 1† · 1† — Gallina deep embeddings; MetaCoq's safe checker is Rocq's checker written in Rocq, an ordinary function |
-| G2 Specification | ✅ 90% (CIC) | Full CIC (Rocq). Specs are dependent types. Equality: A verified **equivalence checker** for straight-line assembly — a real, decidable, machine-checked licensing relation, but only for a tiny fragment. | 1 · 1 · ½(asm fragment) — full CIC with fiat-crypto and bedrock2 as the library; a verified equivalence checker for straight-line assembly is the equality story, a tiny fragment |
-| G3 Trust | ✅ 80% (Rocq kernel) | Rocq's kernel; CryptOpt's output is installed only on an equivalence check verified *in* Rocq. Textbook G3. | ½(mid-size kernel) · 1 · 1† — Rocq's kernel; CryptOpt's equivalence checker is verified in Rocq; coqchk re-checks; CryptOpt's output is installed only on that verified check |
-| G4 Execution | ✅ 85% (beats GCC) | Beats GCC/Clang. Cost is measured on-CPU, a report outside any model. Shipping in BoringSSL. The best G4 result in this survey. | 1 · 1 · ½(in the tool) — beats GCC/Clang; Jasmin and bedrock2 compile under verified compilers; cost is measured on the CPU inside the search rather than modelled |
-| G5 Search | ◐ 70% (randomized) | Randomized search with a real cost objective and a proof-carrying output. Narrow, but complete. | 1 · 1 · 0 · 0 — randomized search over assembly with measured cost and a verified equivalence check; straight-line only; unmaintained since 2024 |
+| G1 Substrate | ✅ 100% (Gallina meta) | [fiat-crypto](https://github.com/mit-plv/fiat-crypto/tree/5899c99a657329d6453530345e23d5898f96dcf4/src/Arithmetic)/[bedrock2](https://github.com/mit-plv/bedrock2/tree/f19f64759206f7ddf6f255a97a35f29584c9e9a7/bedrock2/src/bedrock2) live inside Rocq, so program synthesis is Gallina metaprogramming — reflective in the deep-embedding sense, with [MetaCoq's safe checker](https://github.com/MetaCoq/metacoq/blob/12e029c84d1113dc432f6865c6ae605237186fd8/README.md) written in Rocq itself as an ordinary function. | 1 · 1 · 1 — Gallina deep embeddings ([`fiat-crypto`](https://github.com/mit-plv/fiat-crypto/tree/5899c99a657329d6453530345e23d5898f96dcf4/src/Arithmetic)); [MetaCoq's safe checker](https://github.com/MetaCoq/metacoq/blob/12e029c84d1113dc432f6865c6ae605237186fd8/README.md) is Rocq's checker written in Rocq, an ordinary function |
+| G2 Specification | ✅ 90% (CIC) | Full CIC (Rocq). Specs are dependent types. Equality: A verified **equivalence checker** for straight-line assembly ([CryptOpt](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md)) — a real, decidable, machine-checked licensing relation, but only for a tiny fragment. | 1 · 1 · ½(asm fragment) — full CIC with fiat-crypto and bedrock2 as the library; a verified equivalence checker for straight-line assembly is the equality story, a tiny fragment |
+| G3 Trust | ✅ 80% (Rocq kernel) | [Rocq's kernel](https://github.com/rocq-prover/rocq/tree/c9b6569e436f7283f3fe612a256833398cc3bc19/kernel), independently re-checked by [`coqchk`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/coqchk.ml); CryptOpt's output is installed only on an equivalence check verified *in* Rocq. Textbook G3. | ½(mid-size kernel) · 1 · 1 — [Rocq's kernel](https://github.com/rocq-prover/rocq/tree/c9b6569e436f7283f3fe612a256833398cc3bc19/kernel); CryptOpt's equivalence checker is verified in Rocq; [`coqchk`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/coqchk.ml) re-checks; CryptOpt's output is installed only on that verified check |
+| G4 Execution | ✅ 85% (beats GCC) | Beats GCC/Clang ([CryptOpt](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md)); [Jasmin](https://github.com/jasmin-lang/jasmin/tree/758eec503add88c097bcd0781cdd6cff1b1b51d7/proofs/compiler) and bedrock2 compile under verified compilers. Cost is measured on-CPU, a report outside any model. Shipping in BoringSSL. The best G4 result in this survey. | 1 · 1 · ½(in the tool) — beats GCC/Clang ([CryptOpt](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md)); [Jasmin](https://github.com/jasmin-lang/jasmin/tree/758eec503add88c097bcd0781cdd6cff1b1b51d7/proofs/compiler) and bedrock2 compile under verified compilers; cost is measured on the CPU inside the search rather than modelled |
+| G5 Search | ◐ 70% (randomized) | [CryptOpt](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md): randomized search with a real cost objective and a proof-carrying output. Narrow, but complete. | 1 · 1 · 0 · 0 — randomized search over assembly with measured cost and a verified equivalence check; straight-line only; unmaintained since 2024 |
 
 ## What disp could steal
 
