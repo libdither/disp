@@ -8,21 +8,27 @@ Instead of trusting a hand-transcribed model of the kernel, the trust boundary i
 
 1. **[seed.disp](./seed.disp)** — Standalone Disp implementation (zero `use` imports):
    - Closed type descriptors only (tags `0..8`: `Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, `Eq`, `Sigma`, `Pi`). User trees are never executed as kernel closures.
-   - First-order declarative environment (`Env = List(Layer)`), no higher-order evaluator closures, no ambient shortcuts.
+   - First-order state: the environment is a plain list of layers (`Env = List(Layer)`) and the work left to do is a plain list of frames, never a closure. One engine step handles one request, so fuel counts engine steps.
    - Structural subterm termination guard (`LRec`) and runtime identity cut combinator (`seed_as`).
 2. **[export.ts](./export.ts)** — Compiles `seed.disp` with Disp's compiler and writes compact DAG-shared `Tree` definitions to:
    - [Lean/SeedTree.lean](./Lean/SeedTree.lean)
    - [Rocq/SeedTree.v](./Rocq/SeedTree.v)
-   - [seed.lock.json](./seed.lock.json) (SHA-256 of the root tree and all 92 exported definitions)
-3. **Clean Spec / Proof Separation** (both Lean 4.30 and Rocq 9.1, zero external libraries):
-   - [Lean/Tree.lean](./Lean/Tree.lean) / [Rocq/Tree.v](./Rocq/Tree.v) — Concrete tree-calculus abstract machine, determinism, stack composition (`reaches_append_iff`), and big-step combinator rules (100% proved).
-   - [Lean/Spec.lean](./Lean/Spec.lean) / [Rocq/Spec.v](./Rocq/Spec.v) — **Theorem statements only** (`SeedSpec` / `SEED_SPEC`) over the imported `SeedTree.t_seed_check` and `SeedTree.t_seed_T0`. Zero tactics, zero `sorry` / `Admitted`.
-   - [Lean/Proofs.lean](./Lean/Proofs.lean) / [Rocq/Proofs.v](./Rocq/Proofs.v) — All supporting structures, reverse-HOAS `Realizes` combinators and `lift_tree` tactic, live proved lifts of foundational `SeedTree` definitions (including `seed_as_identity` proved with zero axioms), consistency corollaries (`seed_no_empty`, `seed_no_unit_to_empty`, `seed_no_false_eq`), and the remaining open targets (`seed_check_sound`, `seed_check_module_sound`).
+   - [seed.lock.json](./seed.lock.json) (SHA-256 of the root tree and of every exported definition)
+
+   It also runs **[lift.ts](./lift.ts)**, which writes [Lean/SeedLift.lean](./Lean/SeedLift.lean) / [Rocq/SeedLift.v](./Rocq/SeedLift.v): every def of `seed.disp` as a plain host function (`foo_m`), with a derivation, checked by the prover, that the exported tree computes that function. The provers never trust the generator: a wrong model or derivation fails to compile.
+3. **Spec and proofs** (both Lean 4.30 and Rocq 9.1, zero external libraries, zero `sorry` / `Admitted`, zero added axioms):
+   - [Lean/Tree.lean](./Lean/Tree.lean) / [Rocq/Tree.v](./Rocq/Tree.v) — Concrete tree-calculus abstract machine, determinism, stack composition (`reaches_append_iff`), and big-step combinator rules.
+   - [Lean/Spec.lean](./Lean/Spec.lean) / [Rocq/Spec.v](./Rocq/Spec.v) — **Theorem statements only** (`SeedSpec` / `SEED_SPEC`) over the imported `SeedTree.t_seed_check` and `SeedTree.t_seed_T0`.
+   - [Lean/Lift.lean](./Lean/Lift.lean) / [Rocq/Lift.v](./Rocq/Lift.v) — The few hand-written rules the generated derivations use.
+   - [Lean/Sem.lean](./Lean/Sem.lean) / [Rocq/Sem.v](./Rocq/Sem.v) — A level-indexed reading of type codes, defined for every tree, that brackets the spec's `TySem` from both sides (`bridge`).
+   - [Lean/Model.lean](./Lean/Model.lean) / [Rocq/Model.v](./Rocq/Model.v) — What the checker's helpers mean: symbolic values under a grounding of their symbols, environments that hold under it, the equality and sub-term tests.
+   - [Lean/Sound.lean](./Lean/Sound.lean) / [Rocq/Sound.v](./Rocq/Sound.v) — The engine is sound, by induction on fuel: a successful run request means the concrete machine halts, a successful check request means the value is in the type.
+   - [Lean/Proofs.lean](./Lean/Proofs.lean) / [Rocq/Proofs.v](./Rocq/Proofs.v) — The spec's theorems: `seed_as_identity`, `seed_check_sound`, `seed_check_module_sound`, and the corollaries `seed_no_empty`, `seed_no_unit_to_empty`, `seed_no_false_eq`.
 
 ## Commands
 
 ```bash
-# Re-export SeedTree.lean, SeedTree.v, and seed.lock.json after editing seed.disp
+# Re-export SeedTree, SeedLift (Lean and Rocq) and seed.lock.json after editing seed.disp
 npx tsx seed/export.ts
 
 # Run all 4 checks (export freshness, seed.test.disp, Lean 4, Rocq 9)
@@ -32,7 +38,7 @@ npx tsx seed/export.ts
 # certificate (t05/soundness.disp) that grounds its module checker in T_0 (minutes, ~7G peak)
 ./seed/verify.sh --t05
 
-# Enforce zero `sorryAx` and zero open Rocq axioms (once proofs are complete)
+# Also fail unless every theorem is axiom-free (what CI runs)
 ./seed/verify.sh --strict
 ```
 
