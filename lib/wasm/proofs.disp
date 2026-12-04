@@ -154,6 +154,32 @@ mk_cert_wasm_max : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 5, later(go
 /// traps exactly when the sum is below a (the overflow test), else answers the sum
 mk_cert_wasm_add_checked : Tree := {go} => certify_wasm_bin_if("LtU", "Add", 8, later(go, Wasm.add_checked),
 	{lt, add, a, b} => if (lt(add(a, b), a)) { pair("Trap", U64.zero) } else { pair("Done", add(a, b)) })
+mk_cert_wasm_dbl_checked : Tree := {go} => certify_wasm_bin_if("LtU", "Add", 8, later(go, Wasm.dbl_checked),
+	{lt, add, a, _b} => if (lt(add(a, a), a)) { pair("Trap", U64.zero) } else { pair("Done", add(a, a)) })
+mk_cert_wasm_halve : Tree := {go} => certify_wasm_prim("ShrU", 3, later(go, Wasm.halve_u64),
+	{shr, a, _b} => pair("Done", shr(a, U64.one)))
+mk_cert_wasm_is_zero : Tree := {go} => certify_wasm_prim("Eq", 3, later(go, Wasm.is_zero_u64),
+	{eq, a, _b} => pair("Done", eq(a, U64.zero)))
+mk_cert_wasm_le : Tree := {go} => certify_wasm_prim("LeU", 3, later(go, Wasm.le_u64),
+	{le, a, b} => pair("Done", le(a, b)))
+mk_cert_wasm_lt : Tree := {go} => certify_wasm_prim("LtU", 3, later(go, Wasm.lt_u64),
+	{lt, a, b} => pair("Done", lt(a, b)))
+mk_cert_wasm_dist : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 7, later(go, Wasm.dist_u64),
+	{lt, sub, a, b} => pair("Done", if (lt(a, b)) { sub(b, a) } else { sub(a, b) }))
+mk_cert_wasm_mul_checked : Tree := {go} => {
+	let run := Wasm.load(later(go, Wasm.mul_checked))
+	let fuel_n := succs(16)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{eq : Tree -> Tree -> Bool} -> {mul : Tree -> Tree -> Tree} -> {div : Tree -> Tree -> Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(
+				cons(pair("Eq", cmp_prim(eq)), cons(pair("Mul", mul), cons(pair("DivU", div), Wasm.binops))),
+				pair(pair([a, b], []), fuel_n(extra)))),
+				if (eq(a, U64.zero)) { pair("Done", U64.zero) }
+				else if (eq(div(mul(a, b), a), b)) { pair("Done", mul(a, b)) }
+				else { pair("Trap", U64.zero) }),
+		{_eq, _mul, _div, _a, _b, _extra} => t)
+}
 
 // ---- Tree loops: one pass of the real loop body, on a symbolic state
 /// the decoded, linked body of the Loop a WTFunc starts with: what its Loop step runs
@@ -161,8 +187,72 @@ loop_body_of : Tree := {prog} => link(map(WFunc.body(prog).head.snd, decode), Wa
 /// a loop's state with an empty stack and no memory (ops and fuel any trees)
 loop_state : Tree := {locals, ops, fuel} => ws([], locals, mk_meter(ops, fuel), mk_store([], cache_empty, zero, U64.of_nat(0)))
 let s5 := succs(5)
+let s11 := succs(11)
 let s13 := succs(13)
 let s14 := succs(14)
+let s15 := succs(15)
+let s28 := succs(28)
+
+// ---- Track C: Guarded `Nat <-> U64` codec step, exit, and domain/overflow-trap certificates
+let dec_body_with := {prims} => link(map(WFunc.body(WTFunc.nat_decode_loop).head.snd, decode), prims)
+let enc_body_with := {prims} => link(map(WFunc.body(WTFunc.nat_encode_loop).head.snd, decode), prims)
+
+/// Guarded `Nat -> U64` decode step on `succ(tl)`: traps iff `lt(add(w, 1), w)`, else advances to `[tl, add(w, 1)]`
+mk_cert_u64_decode_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{lt : Tree -> Tree -> Bool} -> {add : Tree -> Tree -> Tree} ->
+	{tl : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(dec_body_with(if_prims("LtU", lt, "Add", add)), loop_state([succ(tl), w], ops, s28(fuel))),
+			if (lt(add(w, U64.one), w)) {
+				stop_o("Trap", loop_state([succ(tl), w], succs(21)(ops), succs(7)(fuel)))
+			}
+			else {
+				br_o(0, loop_state([tl, add(w, U64.one)], s28(ops), fuel))
+			}),
+	later(go, {_lt, _add, _tl, _w, _ops, _fuel} => t))
+
+/// Guarded `Nat -> U64` decode exit on `0` (`leaf`): leaves enclosing block (`Br 1`) in 5 ops
+mk_cert_u64_decode_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([zero, w], ops, s5(fuel))),
+			br_o(1, loop_state([zero, w], s5(ops), fuel))),
+	later(go, {_w, _ops, _fuel} => t))
+
+/// Guarded `Nat -> U64` decode domain guard: any stem `t(x)` traps cleanly in 11 ops
+mk_cert_u64_decode_trap_stem : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{x : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([t(x), w], ops, s11(fuel))),
+			stop_o("Trap", loop_state([t(x), w], s11(ops), fuel))),
+	later(go, {_x, _w, _ops, _fuel} => t))
+
+/// Guarded `Nat -> U64` decode domain guard: any fork with stem left child `pair(t(x), y)` traps cleanly in 15 ops
+mk_cert_u64_decode_trap_badfork : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{x : Tree} -> {y : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([pair(t(x), y), w], ops, s15(fuel))),
+			stop_o("Trap", loop_state([pair(t(x), y), w], s15(ops), fuel))),
+	later(go, {_x, _y, _w, _ops, _fuel} => t))
+
+/// Guarded `U64 -> Nat` encode step & exit: exits on `eq(w, 0)`, else wraps `succ(acc)` and decrements `w`
+mk_cert_u64_encode_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{eq : Tree -> Tree -> Bool} -> {sub : Tree -> Tree -> Tree} ->
+	{w : Tree} -> {acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(enc_body_with(if_prims("Eq", eq, "Sub", sub)), loop_state([w, acc], ops, s13(fuel))),
+			if (eq(w, U64.zero)) {
+				br_o(1, loop_state([w, acc], succs(4)(ops), succs(9)(fuel)))
+			}
+			else {
+				br_o(0, loop_state([sub(w, U64.one), succ(acc)], s13(ops), fuel))
+			}),
+	later(go, {_eq, _sub, _w, _acc, _ops, _fuel} => t))
+
+/// `U64 -> Bool` epilogue: `U64.of_bool(b)` encodes directly to Disp `Bool` (`true = leaf`, `false = stem(leaf)`)
+mk_cert_u64_bool_encode : Tree := {go} => {
+	let run := Wasm.load(later(go, WTFunc.u64_to_bool))
+	let fuel_n := succs(6)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
+		{b : Bool} -> {extra : Tree} ->
+			Eq(Wasm.answer(run(Wasm.binops, pair(pair([U64.of_bool(b)], []), fuel_n(extra)))), pair("Done", b)),
+		{_b, _extra} => t)
+}
 /// the loop of WTFunc.nat_add and of WTFunc.list_len (one body): while local 0 is a fork, drop its head
 /// and add a succ to local 1
 let peel_body := loop_body_of(WTFunc.nat_add)
@@ -351,6 +441,19 @@ impl Wasm {
 		pair("Wasm.min_u64", mk_cert_wasm_min(go)),
 		pair("Wasm.max_u64", mk_cert_wasm_max(go)),
 		pair("Wasm.add_checked", mk_cert_wasm_add_checked(go)),
+		pair("Wasm.dbl_checked", mk_cert_wasm_dbl_checked(go)),
+		pair("Wasm.halve_u64", mk_cert_wasm_halve(go)),
+		pair("Wasm.is_zero_u64", mk_cert_wasm_is_zero(go)),
+		pair("Wasm.le_u64", mk_cert_wasm_le(go)),
+		pair("Wasm.lt_u64", mk_cert_wasm_lt(go)),
+		pair("Wasm.dist_u64", mk_cert_wasm_dist(go)),
+		pair("Wasm.mul_checked", mk_cert_wasm_mul_checked(go)),
+		pair("u64 decode step", mk_cert_u64_decode_step(go)),
+		pair("u64 decode exit", mk_cert_u64_decode_exit(go)),
+		pair("u64 decode trap stem", mk_cert_u64_decode_trap_stem(go)),
+		pair("u64 decode trap badfork", mk_cert_u64_decode_trap_badfork(go)),
+		pair("u64 encode step", mk_cert_u64_encode_step(go)),
+		pair("u64 bool encode", mk_cert_u64_bool_encode(go)),
 		pair("peel loop step", mk_cert_peel_step(go)),
 		pair("peel loop exit", mk_cert_peel_exit(go)),
 		pair("rev loop step", mk_cert_rev_step(go)),
@@ -366,4 +469,48 @@ impl Wasm {
 		pair("WTModule inline equiv", mk_cert_inline_equiv(go)),
 		pair("wt pair_snd spec", mk_cert_wt_pair_snd(go))
 	]
+
+	/// Certify the shared guarded `Nat <-> U64` codec (decode step/exit/traps + Nat/Bool encode) once per session.
+	certify_u64_codec : Tree := {go} => {
+		let r1 := mk_cert_u64_decode_step(go)
+		if (r1 != YES) { r1 }
+		else {
+			let r2 := mk_cert_u64_decode_exit(go)
+			if (r2 != YES) { r2 }
+			else {
+				let r3 := mk_cert_u64_decode_trap_stem(go)
+				if (r3 != YES) { r3 }
+				else {
+					let r4 := mk_cert_u64_decode_trap_badfork(go)
+					if (r4 != YES) { r4 }
+					else {
+						let r5 := mk_cert_u64_encode_step(go)
+						if (r5 != YES) { r5 }
+						else { mk_cert_u64_bool_encode(go) }
+					}
+				}
+			}
+		}
+	}
+
+	/// Certify the U64 core operation for a guarded `Nat <-> U64` op name; returns `YES` iff accepted.
+	certify_u64_core : Tree := {op} =>
+		if (op == "add") { mk_cert_wasm_add_checked(t) }
+		else if (op == "dbl") { mk_cert_wasm_dbl_checked(t) }
+		else if (op == "halve") { mk_cert_wasm_halve(t) }
+		else if (op == "is_zero") { mk_cert_wasm_is_zero(t) }
+		else if (op == "le") { mk_cert_wasm_le(t) }
+		else if (op == "lt") { mk_cert_wasm_lt(t) }
+		else if (op == "min") { mk_cert_wasm_min(t) }
+		else if (op == "max") { mk_cert_wasm_max(t) }
+		else if (op == "dist") { mk_cert_wasm_dist(t) }
+		else if (op == "sat_sub") { mk_cert_wasm_sat_sub(t) }
+		else if (op == "mul") { mk_cert_wasm_mul_checked(t) }
+		else { "unknown-op" }
+
+	/// Run the full kernel certificate (codec + U64 core op) for a guarded `Nat <-> U64` op name; returns `YES` iff all pass.
+	certify_u64_repr_op : Tree := {op} => {
+		let core := Wasm.certify_u64_core(op)
+		if (core != YES) { core } else { Wasm.certify_u64_codec(t) }
+	}
 }

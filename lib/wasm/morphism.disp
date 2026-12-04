@@ -23,9 +23,30 @@ impl Wasm {
 	/// a + b, trapping on unsigned overflow (the sum wrapped iff it is below a)
 	add_checked : Tree := WFunc.new(2, 1, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add, WInstr.LTee(2), WInstr.LGet(0), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(2)])
 	dbl_u64 : Tree := WFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.LGet(0), WInstr.Add])
+	/// a + a, trapping on unsigned overflow (sum < a)
+	dbl_checked : Tree := WFunc.new(1, 1, 0, [WInstr.LGet(0), WInstr.LGet(0), WInstr.Add, WInstr.LTee(1), WInstr.LGet(0), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(1)])
+	/// a >> 1 (floor division by 2, never overflows)
+	halve_u64 : Tree := WFunc.new(1, 0, 0, [WInstr.LGet(0), k(1), WInstr.ShrU])
+	/// a == 0 (returns 1 for zero, 0 for nonzero)
+	is_zero_u64 : Tree := WFunc.new(1, 0, 0, [WInstr.LGet(0), k(0), WInstr.Eq])
+	/// a <= b (returns 1 or 0)
+	le_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LeU])
+	/// a < b (returns 1 or 0)
+	lt_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU])
+	/// |a - b| (never overflows)
+	dist_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.LGet(1), WInstr.LGet(0), WInstr.Sub], [WInstr.LGet(0), WInstr.LGet(1), WInstr.Sub])])
 	/// a - b, or 0 when b > a
 	sat_sub_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([k(0)], [WInstr.LGet(0), WInstr.LGet(1), WInstr.Sub])])
 	mul_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Mul])
+	/// a * b, trapping on unsigned 64-bit overflow (a != 0 && (a * b) / a != b)
+	mul_checked : Tree := WFunc.new(2, 1, 0, [
+		WInstr.LGet(0), k(0), WInstr.Eq,
+		WInstr.If([k(0)], [
+			WInstr.LGet(0), WInstr.LGet(1), WInstr.Mul, WInstr.LTee(2),
+			WInstr.LGet(0), WInstr.DivU, WInstr.LGet(1), WInstr.Eq,
+			WInstr.If([WInstr.LGet(2)], [WInstr.Trap])
+		])
+	])
 	min_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.LGet(0)], [WInstr.LGet(1)])])
 	max_u64 : Tree := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.LGet(1)], [WInstr.LGet(0)])])
 
@@ -85,6 +106,29 @@ impl WTFunc {
 	list_len : Tree := WTFunc.new(1, 1, 0, [while_do(is_fork_at(0), append(step_tail(0), step_succ(1))), WInstr.LGet(1)])
 	/// List.rev: cons each head onto the accumulator, O(n) with no memory
 	list_rev : Tree := WTFunc.new(1, 1, 0, [while_do(is_fork_at(0), [WInstr.LGet(0), WInstr.TChild0, WInstr.LGet(1), WInstr.TMkFork, WInstr.LSet(1), WInstr.LGet(0), WInstr.TChild1, WInstr.LSet(0)]), WInstr.LGet(1)])
+	/// Guarded `Nat -> U64` decode loop (local 0 = cursor tree, local 1 = u64 count; traps on stem, non-leaf left child, or u64 wrap)
+	nat_decode_loop : Tree := WTFunc.new(2, 0, 0, [
+		WInstr.Loop([
+			WInstr.LGet(0), WInstr.TTag, k(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.LGet(0), WInstr.TTag, k(2), WInstr.Eq, WInstr.If([], [WInstr.Trap]),
+			WInstr.LGet(0), WInstr.TChild0, WInstr.TTag, WInstr.If([WInstr.Trap], []),
+			WInstr.LGet(1), k(1), WInstr.Add, WInstr.LGet(1), WInstr.LtU, WInstr.If([WInstr.Trap], []),
+			WInstr.LGet(1), k(1), WInstr.Add, WInstr.LSet(1),
+			WInstr.LGet(0), WInstr.TChild1, WInstr.LSet(0),
+			WInstr.Br(0)
+		])
+	])
+	/// Guarded `U64 -> Nat` encode loop (local 0 = remaining u64 count, local 1 = accumulator Nat tree)
+	nat_encode_loop : Tree := WTFunc.new(2, 0, 0, [
+		WInstr.Loop([
+			WInstr.LGet(0), k(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.TLeaf, WInstr.LGet(1), WInstr.TMkFork, WInstr.LSet(1),
+			WInstr.LGet(0), k(1), WInstr.Sub, WInstr.LSet(0),
+			WInstr.Br(0)
+		])
+	])
+	/// `U64 -> Bool` epilogue (`1 -> leaf (true)`, `0 -> stem(leaf) (false)`)
+	u64_to_bool : Tree := WTFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.If([WInstr.TLeaf], [WInstr.TLeaf, WInstr.TMkStem])])
 	/// has_tag_spec(sig, v) with sig as argument 0: depth first, the right children waiting in
 	/// memory (local 2 counts them); "OOB" past 128 of them.
 	has_tok : Tree := WTFunc.new(2, 1, 128, [

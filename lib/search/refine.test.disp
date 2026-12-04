@@ -162,3 +162,10 @@ let v_flip_io : View(Bool -> Bool) := View.of_equiv_io(
 	not, bit_flip, {b} => if (b) { t } else { t })
 test View.value(v_flip_io)(true) = false
 test View.value(v_flip_io)(false) = true
+
+let flip_stage := pair(not, pair(bit_flip, {b} => if (b) { t } else { t }))
+let flip2_stage := View.compose_stage(Bool, Bit01, bool_bit_equiv, flip_stage, flip_stage)
+let flip3_stage := View.compose_stage(Bool, Bit01, bool_bit_equiv, flip2_stage, flip_stage)
+let v_not3_fused : View(Bool -> Bool) := View.of_stage(Bool, Bit01, "fuse3-bit01", bool_bit_equiv, flip3_stage)
+test View.value(v_not3_fused)(true) = false
+test View.value(v_not3_fused)(false) = true

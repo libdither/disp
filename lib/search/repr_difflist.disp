@@ -100,6 +100,43 @@ view_flatten_difflist : View(List(List(Nat)) -> List(Nat)) := View.of_path(
 	flatten_difflist,
 	{xss} => as(T_flat_inv, pf_flat_inv)(xss, []))
 
+/// Tier-0 two-pass `map(f, filter(p, xs))` spec (allocates intermediate list)
+let rec filter_nat_raw := {xs, p} =>
+	if (xs.is_nil) { [] }
+	else if (p(xs.head)) { cons(xs.head, filter_nat_raw(xs.tail, p)) }
+	else { filter_nat_raw(xs.tail, p) }
+
+let rec map_nat_raw := {xs, f} =>
+	if (xs.is_nil) { [] }
+	else { cons(f(xs.head), map_nat_raw(xs.tail, f)) }
+
+map_filter_spec : {f : Nat -> Nat, p : Nat -> Bool, xs : List(Nat)} -> List(Nat) :=>
+	map_nat_raw(filter_nat_raw(xs, p), f)
+
+/// Tier-1 single-pass fused `DiffList` map-filter (eliminates intermediate list allocation!)
+let rec map_filter_dl_go := {xs, f, p} =>
+	if (xs.is_nil) { dl_empty(Nat) }
+	else if (p(xs.head)) { dl_concat(Nat, dl_singleton(Nat, f(xs.head)), map_filter_dl_go(xs.tail, f, p)) }
+	else { map_filter_dl_go(xs.tail, f, p) }
+
+map_filter_difflist : {f : Nat -> Nat, p : Nat -> Bool, xs : List(Nat)} -> List(Nat) :=>
+	dl_to_list(Nat, map_filter_dl_go(xs, f, p))
+
+let T_mf_eq := {xs : List(Nat), f : Nat -> Nat, p : Nat -> Bool} ->
+	Eq(map_filter_spec(f, p, xs), map_filter_difflist(f, p, xs))
+let rec pf_mf_eq := {xs, f, p} =>
+	if (xs.is_nil) { t }
+	else if (p(xs.head)) { seq(pf_mf_eq(xs.tail, f, p), t) }
+	else { pf_mf_eq(xs.tail, f, p) }
+
+/// Verified `View` fusing two-pass `map . filter` into single-pass `DiffList` traversal
+view_map_filter_difflist : View((Nat -> Nat) -> (Nat -> Bool) -> List(Nat) -> List(Nat)) := View.of_path(
+	"difflist-map-filter-fused",
+	(Nat -> Nat) -> (Nat -> Bool) -> List(Nat) -> List(Nat),
+	map_filter_spec,
+	map_filter_difflist,
+	{f, p, xs} => as(T_mf_eq, pf_mf_eq)(xs, f, p))
+
 // ================================================================ 2. `SnocList` (true `Equiv(List(Nat), SnocList)`)
 
 /// Reversed-order list representation (`SnocList`), making back-append (`snoc_push`) O(1)

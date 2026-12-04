@@ -1,0 +1,40 @@
+// Tests for Track E1: Cubical `ua_line` + `Kan.coe` representation transport (`Bool <-> Bit01`, `List <-> SnocList`, lawful `Sigma`, `Nat <-> BinNat`).
+open use "../kernel/prelude.disp"
+open use "refine.disp"
+open use "repr_binnat.disp"
+open use "repr_difflist.disp"
+open use "repr_cubical.disp"
+
+// 1. `Bool <-> Bit01` unary, binary, and whole-`Record` `Kan.coe` transport
+test cubical_bit_not(true) = false
+test cubical_bit_not(false) = true
+test cubical_bit_and(true, true) = true
+test cubical_bit_and(true, false) = false
+test cubical_bit_and(false, true) = false
+let alg_ops := cubical_bool_alg.snd
+test cubical_bool_alg.fst = true
+test alg_ops.fst(true) = false
+test alg_ops.snd(true, false) = false
+test View.value(view_cubical_bit_not)(false) = true
+test View.value(view_cubical_bit_and)(true, true) = true
+
+// 2. Whole-record `MonoidRec(List(Nat))` transported from `SnocList` in one `Kan.coe` call
+test cubical_list_monoid.fst = []
+test cubical_list_monoid.snd([1, 2], [3, 4]) = [1, 2, 3, 4]
+test cubical_list_monoid.snd([], [9]) = [9]
+test View.value(view_cubical_list_append)([1, 2], [3]) = [1, 2, 3]
+
+// 3. Lawful `Sigma` (`MonoidRec` + `Path` left-identity law) transported via De Morgan `flip_equiv`
+let and_mon := cubical_and_magma.fst
+test and_mon.fst = true
+test and_mon.snd(true, true) = true
+test and_mon.snd(true, false) = false
+test and_mon.snd(false, true) = false
+test View.value(view_cubical_and)(true, false) = false
+test View.value(view_cubical_and)(true, true) = true
+
+// 4. `Nat <-> BinNat` univalence line coercion & generic `cubical_transport_back`
+test cubical_bin_to_nat([false, false]) = 3
+test cubical_bin_to_nat(bin_of_nat(9)) = 9
+test cubical_transport_back({i} => bit_line(i) -> bit_line(i), bit_flip)(true) = false
+test cubical_transport_back({i} => MonoidRec(snoc_line(i)), snoc_monoid_rec).snd([1], [2, 3]) = [1, 2, 3]

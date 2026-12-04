@@ -215,7 +215,13 @@ raw {
 		else if (kind == "BrIf") { fixed({s} => with_pop(s, {c, s1} => if (U64.is_zero(c)) { next_o(s1) } else { br_o(arg, s1) })) }
 		else if (kind == "Ret") { fixed(ret_o) }
 		else if (kind == "Call") { {_prims, call_fn} => {s} => call_fn(arg, s) }
-		else if (kind == "DivU") { fixed({s} => div_step(U64.div_u, s)) }
+		else if (kind == "DivU") {
+			{prims, _call_fn} => {
+				let bo := assoc("DivU", prims)
+				if (bo.fst == "Some") { {s} => with_pop2(s, {a, b, s1} => next_o(push(bo.snd(a, b), s1))) }
+				else { {s} => div_step(U64.div_u, s) }
+			}
+		}
 		else if (kind == "RemU") { fixed({s} => div_step(U64.rem_u, s)) }
 		else if (kind == "Load") { fixed({s} => load_step(arg, s)) }
 		else if (kind == "Store") { fixed({s} => store_step(arg, s)) }
