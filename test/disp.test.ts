@@ -3,9 +3,9 @@
 import { afterAll, describe, it, expect } from "vitest"
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
-import { runFile } from "../src/run.js"
+import { createOptInstaller, runFile } from "../src/run.js"
 import { collectSessionRoots } from "../src/compile.js"
-import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { getBackend, defaultBackendName, isCI } from "../src/eval/registry.js"
 import { loadMemoCache, memoCacheEnabled, memoCacheStamp, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
@@ -28,6 +28,12 @@ const backendName = process.env.DISP_EVALUATOR ?? defaultBackendName
 const sharedSession = SHARE_SESSIONS
   ? (getBackend(backendName).createSession({ noNativeIntercept: process.env.DISP_NO_NATIVE_INTERCEPT === "1" }) as unknown as Session<Tree>)
   : undefined
+// Locally on `wasm-eval`, install any matching cached Tier-2 views from `.disp-cache/refinements/`
+// (e.g. `advance_ev`); CI always runs pure `rust-eager-native`. Opt out via `DISP_OPT_OBJECTIVE=none`.
+const optObjective = !isCI && process.env.DISP_NO_NATIVE_INTERCEPT !== "1" && process.env.DISP_OPT_OBJECTIVE !== "none"
+  ? (process.env.DISP_OPT_OBJECTIVE ?? "x86-latency")
+  : undefined
+const optInstaller = createOptInstaller(sharedSession, { objective: optObjective, requireExisting: true })
 
 // Per-file scoped reclamation (rust-eager native + the eager TS backend): open a scope
 // before each file, close it after keeping only the module cache's cross-file roots — so
@@ -74,7 +80,7 @@ const testFiles = findTestFiles(testsDir).sort().filter((_, i) => i % shardCount
 // shards run disjoint suites); DISP_MEMO_CACHE=0 disables.
 const shardName = `memo-${shardIdx}of${shardCount}.bin`
 const memoPath = join(primaryMemoCacheDir(), shardName)
-const memoStamp = memoCacheEnabled() && sharedSession?.loadSnapshot ? memoCacheStamp() : null
+const memoStamp = memoCacheEnabled() && sharedSession?.loadSnapshot ? memoCacheStamp(backendName) : null
 const cacheLoad = memoStamp
   ? loadMemoCache(sharedSession, { preferredName: shardName, recordCosts: true })
   : { loaded: false, staleCandidates: 0 }
@@ -97,15 +103,24 @@ describe("disp", () => {
       // checking that bypasses the public boundary.
       const t0 = Date.now()
       if (USE_SCOPE) scoped?.beginScope?.()
-      const r = runFile(join(testsDir, file), sharedSession ? { session: sharedSession } : {})
+      const r = runFile(
+        join(testsDir, file),
+        sharedSession
+          ? { session: sharedSession, ...(optInstaller ? { onParseItem: optInstaller.onParseItem } : {}) }
+          : {},
+      )
       const peak = scoped?.stats?.().nodes ?? 0
       if (peak > peakNodes) peakNodes = peak
-      // Reclaim per-file garbage at the file boundary. endScope (rust-eager native) frees
-      // everything allocated this file EXCEPT the module cache's exported handles (the
-      // cross-file roots) — the kernel and any `use`d modules stay; the auto-verify scratch
+      // Reclaim per-file garbage at the file boundary. endScope (rust-eager native / wasm-eval) frees
+      // everything allocated this file EXCEPT the module cache's exported handles and any installed
+      // Wasm morphism programs — the kernel and any `use`d modules stay; the auto-verify scratch
       // and this file's elaboration go. Backends without scoped reclamation (wasm/eager) fall
       // back to the memo shed (the prior behavior). Both are pure-cache / live-tree-safe.
-      if (USE_SCOPE && scoped?.endScope) scoped.endScope(collectSessionRoots(sharedSession as Session<Tree>))
+      if (USE_SCOPE && scoped?.endScope) {
+        const roots = collectSessionRoots(sharedSession as Session<Tree>)
+        if (optInstaller) roots.push(...optInstaller.keepHandles())
+        scoped.endScope(roots)
+      }
       else scoped?.clearCaches?.()
       finalNodes = scoped?.stats?.().nodes ?? finalNodes
       finalFree = scoped?.stats?.().free ?? finalFree

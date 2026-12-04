@@ -124,6 +124,7 @@ function loadAddon(): RustEagerNativeAddon {
 }
 
 class RustEagerNativeSession implements Session<number> {
+  readonly backendName = "rust-eager-native"
   readonly canonicalHandles = false
   #s: EagerSessionNative
   #budget: number
