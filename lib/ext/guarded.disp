@@ -18,9 +18,9 @@ raw {
 	let get_tick := {E} => Eval.get_scope(E, "Tick", 0)
 	let get_clock := {E} => Eval.get_scope(E, "Clock", 0)
 	let get_always := {E} => Eval.get_scope(E, "AlwaysOpen", false)
-	let set_tick := {E, n} => if (is_leaf(E.ext) && is_zero(n)) { E } else { Eval.set_scope(E, "Tick", n) }
-	let set_clock := {E, g} => if (is_leaf(E.ext) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
-	let set_always := {E, b} => if (is_leaf(E.ext) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
+	let set_tick := {E, n} => if (not(is_fork(E.ext)) && is_zero(n)) { E } else { Eval.set_scope(E, "Tick", n) }
+	let set_clock := {E, g} => if (not(is_fork(E.ext)) && is_zero(g)) { E } else { Eval.set_scope(E, "Clock", g) }
+	let set_always := {E, b} => if (not(is_fork(E.ext)) && not(b)) { E } else { Eval.set_scope(E, "AlwaysOpen", b) }
 
 	/// Structural type equality modulo `Val.conc` vs `Val.fork` boxing and `Nu` closure identity
 	let rec same_type_v := {req} => {
@@ -78,8 +78,9 @@ raw {
 					if (is_open || get_clock(self) == gen && nat_le(req, get_tick(self))) {
 						check_of_v(Val.conc(Unit))(Eval.unchecked(self), fuel, next, x, {E_u, fl1, nx1, _ok} => {
 							let r := mk_fresh(pair("later", pair(u, nx1)))
-							let E_a := if (is_open) { set_always(E_u, true) } else { E_u }
-							let E_r := set_always(assume_of_v(A_v)(r, "None", E_a), get_always(E_u))
+							let E_r :=
+								if (is_open && not(get_always(E_u))) { Eval.keep_ext(E_u, assume_of_v(A_v)(r, "None", set_always(E_u, true))) }
+								else { assume_of_v(A_v)(r, "None", E_u) }
 							resume_with(E_r, fl1, succ(nx1), r, stack, k)
 						})
 					}
@@ -110,7 +111,6 @@ raw {
 
 	let always_asm := define_asm(
 		{A_v, u, E} => {
-			let prev_open := get_always(E)
 			let E_tag := Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 				if (Val.is_tag_ask(f)) {
 					let t0 := Val.sym_val(f)
@@ -118,8 +118,8 @@ raw {
 					else { prev(self, fuel, next, f, x, stack, k) }
 				}
 				else { prev(self, fuel, next, f, x, stack, k) }, E)
-			let E1 := assume_of_v(A_v)(u, "None", set_always(E_tag, true))
-			set_always(E1, prev_open)
+			if (get_always(E_tag)) { assume_of_v(A_v)(u, "None", E_tag) }
+			else { Eval.keep_ext(E_tag, assume_of_v(A_v)(u, "None", set_always(E_tag, true))) }
 		},
 		{A_v, u, c_v, E} => assume_of_v(A_v)(u, pair("Some", c_v), E))
 
