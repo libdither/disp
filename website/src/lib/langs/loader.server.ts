@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
 import type { Plugin } from 'vite'
-import { AXIS_IDS, type Axis, type AxisId, type HistoryPoint, type Lang, type LangsData, type LangsSummary, type Score } from './types.ts'
+import { AXIS_IDS, type Axis, type AxisId, type Citation, type HistoryPoint, type Lang, type LangsData, type LangsSummary, type Score } from './types.ts'
 
 const DIR = resolve(fileURLToPath(new URL('../../../../research/awesome-langs/', import.meta.url)))
 const GH = 'https://github.com/libdither/disp/blob/main/research/awesome-langs/'
@@ -118,7 +118,48 @@ function parseAxes(text: string): { axes: Axis[]; disp: Record<AxisId, Score>; d
   return { axes, disp: table('Where disp could get, in theory'), dispToday: table('Where disp is today'), dispCommit }
 }
 
-function parseLangFile(file: string): Pick<Lang, 'name' | 'author' | 'repoUrl' | 'differsHtml' | 'verdictHtml'> & {
+function citationHost(url: string): string {
+  try {
+    const u = new URL(url)
+    const host = u.hostname.replace(/^www\./, '')
+    if (host === 'github.com') {
+      const parts = u.pathname.split('/').filter(Boolean)
+      if (parts.length >= 2) return `${parts[0]}/${parts[1]}`
+    }
+    return host
+  } catch {
+    return ''
+  }
+}
+
+/// Extract deduplicated external markdown links `[label](https://...)`,
+/// ordering scorecard citations first so key evidence surfaces at the top.
+function extractReferences(text: string, scorecardText: string): Citation[] {
+  const seen = new Set<string>()
+  const out: Citation[] = []
+  const scan = (src: string) => {
+    for (const m of src.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) {
+      const url = m[2]
+      if (seen.has(url)) continue
+      seen.add(url)
+      const label =
+        m[1]
+          .replace(/\\([*_`])/g, '$1')
+          .replace(/`([^`]+)`/g, '$1')
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/(^|[\s(])\*([^*]+)\*(?=[\s).,;:]|$)/g, '$1$2')
+          .trim() || url
+      out.push({ label, url, host: citationHost(url) })
+    }
+  }
+  scan(scorecardText)
+  scan(text)
+  return out
+}
+
+function parseLangFile(
+  file: string
+): Pick<Lang, 'name' | 'author' | 'repoUrl' | 'verifiedDate' | 'verifiedHtml' | 'pinnedCommits' | 'references' | 'differsHtml' | 'verdictHtml'> & {
   notes: Partial<Record<AxisId, Score>>
 } {
   const text = read(file)
@@ -127,13 +168,28 @@ function parseLangFile(file: string): Pick<Lang, 'name' | 'author' | 'repoUrl' |
   const secs = sections(text)
   const differs = secs.get('Where disp differs')
   const verdict = secs.get('Verdict')
+  const scorecardText = secs.get('Scorecard') ?? secs.get('Scorecard (cluster-level)') ?? ''
+  const verifiedRaw = text.match(/^\*\*Verified:\*\*\s*(.+)$/m)?.[1]?.trim()
+  const verifiedDate = verifiedRaw?.match(/\b(20\d{2}-\d{2}-\d{2})\b/)?.[1]
+  const commitSet = new Set<string>()
+  if (verifiedRaw) {
+    for (const m of verifiedRaw.matchAll(/`([0-9a-f]{7,40})`/g)) commitSet.add(m[1].slice(0, 12))
+  }
+  for (const m of text.matchAll(/github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|tree|commit)\/([0-9a-f]{7,40})\b/g)) {
+    commitSet.add(m[1].slice(0, 12))
+  }
+  const pinnedCommits = commitSet.size ? [...commitSet] : undefined
   return {
     name: name.trim().replace(/\\([*_`])/g, '$1'),
     author: rest.length ? rest.join(' — ').trim() : undefined,
-    repoUrl: text.match(/^\*\*Repos?:\*\*.*?(https?:\/\/\S+)/m)?.[1],
+    repoUrl: text.match(/^\*\*Repos?:\*\*.*?(https?:\/\/[^\s)>,]+)/m)?.[1],
+    verifiedDate,
+    verifiedHtml: verifiedRaw ? inline(verifiedRaw) : undefined,
+    pinnedCommits,
+    references: extractReferences(text, scorecardText),
     differsHtml: differs ? html(differs) : null,
     verdictHtml: verdict ? html(verdict) : null,
-    notes: parseScorecard(secs.get('Scorecard') ?? secs.get('Scorecard (cluster-level)') ?? '')
+    notes: parseScorecard(scorecardText)
   }
 }
 
@@ -232,6 +288,10 @@ export function loadLangs(): LangsData {
         author: detail.author,
         repoUrl: detail.repoUrl,
         sourceUrl: GH + file,
+        verifiedDate: detail.verifiedDate,
+        verifiedHtml: detail.verifiedHtml,
+        pinnedCommits: detail.pinnedCommits,
+        references: detail.references,
         closestHtml: inline(rest[AXIS_IDS.length] ?? ''),
         scores,
         scored: AXIS_IDS.some((id) => scores[id].level != null),

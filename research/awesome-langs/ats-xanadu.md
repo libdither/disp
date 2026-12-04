@@ -1,18 +1,24 @@
 # ATS3 / Xanadu — Hongwei Xi (Boston University)
 
-**Repo:** https://github.com/githwxi/ATS-Xanadu (254★, 7,309 commits, 2,172 files, pushed 2026-08-03 — committing today)
+**Repo:** https://github.com/githwxi/ATS-Xanadu (254★, 7,309 commits, 2,172 files, pushed 2026-08-03 — committing today) · [ATS-Postiats (ATS2)](https://github.com/githwxi/ATS-Postiats)
 **Contributors:** 9 listed, but effectively a one-person effort spanning 25 years.
 **Site:** https://www.cs.bu.edu/~hwxi/atslangweb/ · First successful ATS3 bootstrap: 2025-03-29.
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `441e38379424` ATS-Xanadu, `d073977002be` ATS-Postiats)
 
 ## What it is
 
 ATS is the longest-running serious attempt at exactly disp's G2 + G4 combination:
-**dependent types + linear types at C-level performance**. ATS2 compiles to C,
+**dependent types + linear types at C-level performance** ([ATS2 book: dependent types](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_DEPTYPES)).
+ATS2 compiles to C with direct [C interoperability / FFI](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_CINTERACT) (`ext#`, inline `%{ ... %}` C blocks),
 runs with no runtime overhead, and has been used for embedded and kernel-adjacent
-work; its type system supports proving memory-safety and functional-correctness
-properties of low-level pointer code.
+work; its [explicit theorem-proving sublanguage](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING)
+(`dataprop`, `prfun`, linear views — checked by the typechecker and erased before C
+codegen) supports proving memory-safety and functional-correctness properties of
+low-level pointer code.
 
-**ATS3/Xanadu** is a ground-up redesign whose stated purpose is fixing the reason
+[**ATS3/Xanadu**](https://github.com/githwxi/ATS-Xanadu/blob/441e38379424e136f0febc5ed09c59bc2302573d/README.md) is a ground-up redesign implemented in ATS itself
+([`srcgen1/`](https://github.com/githwxi/ATS-Xanadu/tree/441e38379424e136f0febc5ed09c59bc2302573d/srcgen1),
+[`srcgen2/`](https://github.com/githwxi/ATS-Xanadu/tree/441e38379424e136f0febc5ed09c59bc2302573d/srcgen2)) whose stated purpose is fixing the reason
 ATS never spread: *"ML-like type-checking first, dependent type-checking second."*
 ATS2's notorious learning curve came from making programmers satisfy the dependent
 layer immediately; ATS3 stages it.
@@ -52,10 +58,10 @@ detail.
 
 | Axis | ATS3 | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ◐ 33% (none) | No programs-as-data. | 0 · 1† · 0 — no programs-as-data; the compiler is written in ATS |
-| G2 Specification | ✅ 80% (dependent+linear) | Dependent + linear types, natively, for low-level code. Equality: Not addressed as a rewrite-licensing problem. | 1 · 1† · 0 — dependent + linear types with an explicit proof language and a 25-year library; equality not addressed |
-| G3 Trust | ✗ 20% (trusted checker) | No LCF kernel; the typechecker is the TCB. | 0 · ½(large checker)† · 0 — the typechecker is the TCB; proof terms exist |
-| G4 Execution | ◐ 55% (to C) | Compiles to C, no GC, no runtime. Genuine systems performance with dependent types — rare. | 1 · 0 · ½(FFI)† — to C, no GC, no runtime; the C compiler trusted |
+| G1 Substrate | ◐ 33% (none) | No programs-as-data; the [compiler](https://github.com/githwxi/ATS-Xanadu/tree/441e38379424e136f0febc5ed09c59bc2302573d/srcgen2) is self-hosted in ATS. | 0 · 1 · 0 — no programs-as-data; the [compiler](https://github.com/githwxi/ATS-Xanadu/tree/441e38379424e136f0febc5ed09c59bc2302573d/srcgen2) is written in ATS |
+| G2 Specification | ✅ 80% (dependent+linear) | [Dependent](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_DEPTYPES) + linear types with an [explicit proof language](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) (`dataprop`/`prfun`, erased before codegen) and a 25-year library ([`prelude/`](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/prelude)), natively, for low-level code. Equality: Not addressed as a rewrite-licensing problem. | 1 · 1 · 0 — [dependent](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_DEPTYPES) + linear types with an [explicit proof language](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) and a 25-year library; equality not addressed |
+| G3 Trust | ✗ 20% (trusted checker) | No LCF kernel; the compiler's typechecker checks [explicit proof terms](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) and is the TCB. | 0 · ½(large checker) · 0 — the typechecker is the TCB; [explicit proof terms](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) exist |
+| G4 Execution | ◐ 55% (to C) | Compiles to C with direct [C FFI](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_CINTERACT), no GC, no runtime. Genuine systems performance with dependent types — rare. | 1 · 0 · ½(FFI) — to C with [direct C FFI](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_CINTERACT), no GC, no runtime; the C compiler trusted |
 | G5 Search | ✗ 0% (none) | None. | 0 · 0 · 0 · 0 — none |
 
 ## What disp could steal

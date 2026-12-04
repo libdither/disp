@@ -2,8 +2,9 @@
 
 **Repo:** https://github.com/vow-lang/vow (6★, 956 files, created 2026-02-25, pushed 2026-08-01)
 **Companion:** `pmatos/forseti` — "formal verifier inside the agent coding loop… Q.E.D. is the new LGTM"
+**Verified:** 2026-08-01 (citations verified 2026-12-03 at commit `a9f4a90822bd`)
 **Authorship verified:** Paulo Matos wrote 87 of the last 100 commits (rest: dependabot/semantic-release).
-**Clone inspected:** yes — `README.md`, `docs/vow_design.md`, `stdlib/`, `compiler/`
+**Clone inspected:** yes — [`README.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/README.md), [`docs/vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md), `stdlib/`, [`compiler/`](https://github.com/vow-lang/vow/tree/a9f4a90822bd/compiler)
 
 ## What it is
 
@@ -52,11 +53,11 @@ of a search procedure.
 
 | Axis | Vow | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (excluded) | Deliberately not: macros and metaprogramming are *excluded* to keep the verifier tractable. Directly opposed to disp's G1. | 0 · ½(solver verdict) · 0 — macros excluded on purpose; the compiler is self-hosted but ESBMC gives the verdicts |
-| G2 Specification | ◐ 40% (contracts, BMC) | Contracts + loop invariants. Not dependent types; **bounded** model checking, so guarantees are bounded-depth, not universal. Equality: Not addressed. | ½(contracts) · ½(BMC-discharged) · 0 — contracts + loop invariants under bounded model checking; young; equality not addressed |
+| G1 Substrate | ✗ 17% (excluded) | Deliberately not: macros and metaprogramming are *excluded* ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)) to keep the verifier tractable; the [compiler](https://github.com/vow-lang/vow/tree/a9f4a90822bd/compiler) is self-hosted while ESBMC gives the verdicts. Directly opposed to disp's G1. | 0 · ½(solver verdict) · 0 — macros excluded on purpose ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)); the compiler is self-hosted but ESBMC gives the verdicts |
+| G2 Specification | ◐ 40% (contracts, BMC) | Contracts + loop invariants ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)). Not dependent types; **bounded** model checking, so guarantees are bounded-depth, not universal. Equality: Not addressed. | ½(contracts) · ½(BMC-discharged) · 0 — contracts + loop invariants under bounded model checking; young; equality not addressed |
 | G3 Trust | ✗ 0% (BMC TCB) | TCB = vowc + ESBMC. No certificates, no LCF split. | 0 · 0 · 0 — TCB = vowc + ESBMC |
-| G4 Execution | ◐ 40%? (Cranelift) | Cranelift native codegen, linear types, self-hosted with byte-identical bootstrap. Real systems performance. | 1 · 0 · ? — Cranelift native with a byte-identical bootstrap; whether it can call out is not in the write-up |
-| G5 Search | ◐ 35% (CEGIS+LLM) | CEGIS with an external LLM as proposer. No internal search, no cost objective, no self-optimization. | ½(LLM loop) · ½(checker only) · 0 · 0 — CEGIS with an external LLM; no cost objective |
+| G4 Execution | ◐ 40%? (Cranelift) | Cranelift native codegen, linear types, self-hosted with byte-identical bootstrap ([`README.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/README.md)). Real systems performance. | 1 · 0 · ? — Cranelift native with a byte-identical bootstrap; whether it can call out is not in the write-up |
+| G5 Search | ◐ 35% (CEGIS+LLM) | CEGIS with an external LLM as proposer ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)). No internal search, no cost objective, no self-optimization. | ½(LLM loop) · ½(checker only) · 0 · 0 — CEGIS with an external LLM; no cost objective |
 
 ## What disp could steal
 

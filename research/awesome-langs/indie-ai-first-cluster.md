@@ -5,6 +5,8 @@ contract-carrying languages *for AI authors*. Catalogued at
 [agentlanguages.dev](https://agentlanguages.dev/) (Alasdair Allan, ~35 entries,
 July 2026), which is itself the best index of the space.
 
+**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `02f11081be3f` Vera, `bc0c7f999059` Aver, `7e2db115eb5e` LSTS, `320e281fbca8` CLR, `1a111d8803f6` Verity)
+
 Vow, NanoLang, Salt, and LogosLang have their own files. This covers the rest.
 
 | Project | Dev | ★ | Verification | Perf leg | Verdict |
@@ -16,17 +18,17 @@ Vow, NanoLang, Salt, and LogosLang have their own files. This covers the rest.
 | [Prove](https://code.botwork.se) | Magnus Knutas | — | Refinement types + **"refutation challenges"** | unknown | Self-hosted forge, hard to assess |
 | [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS) | Andrew Johnson | 125 | Language **and proof assistant**; proof concepts moved "entirely to libraries" | ✅ **compiles to C** | Closest to disp's G2+G3+G4 in this tier |
 | [CLR](https://github.com/ityonemo/clr) | Isaac Yonemoto | 277 | Lifetimes + refinement types for **Zig**, via AIR static analysis | ✅ Zig | A tool, not a language; high-credibility dev |
-| [Verity](https://github.com/Th0rgal/verity) | Thomas Marchand | 143 | Verified compiler in **Lean 4**, spec → proven-equivalent bytecode, **0 axioms, no `sorry`** | ✗ EVM only | Best executed; wrong target |
+| [Verity](https://github.com/lfglabs-dev/verity) | Thomas Marchand | 143 | Verified compiler in **Lean 4**, spec → proven-equivalent bytecode, **0 axioms, no `sorry`** (formerly `Th0rgal/verity`) | ✗ EVM only | Best executed; wrong target |
 
 ## Scorecard (cluster-level)
 
 | Axis | Cluster | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✗ 17% (none) | Contracts + SMT on a convenient host; nobody in the genre makes programs data. | 0 · ½(one member) · 0 — contracts + SMT on a host; LSTS's compiler is mostly written in LSTS |
-| G2 Specification | ◐ 40% (Z3 contracts) | Z3-discharged contracts are the genre default; Aver and Verity borrow Lean for real proofs. | ½(contracts) · ½(solver-discharged) · 0 — Z3 contracts throughout, Aver and Verity borrowing Lean proofs; no equality story |
-| G3 Trust | ✗ 0% (SMT TCB) | The solver and the host toolchain are trusted; Verity (Lean, zero axioms) is the lone exception. | 0 · 0 · 0 — contracts + SMT; Verity (Lean, zero axioms) is the exception |
-| G4 Execution | ◐ 50% (host legs) | Only LSTS (to C) and CLR (on Zig) touch native code; Verity compiles verified to EVM only. | ½(per member) · ½(one member) · ½(per member) — LSTS compiles to C and CLR rides on Zig; Verity is a verified compiler to EVM bytecode |
-| G5 Search | ◐ 42% (agent loops) | Agent loops around contracts throughout; Prove's refutation challenges are the novel move. | ½(agent loops) · ½(checker only) · ½(refutation challenges) · 0 — agent loops around contracts; Prove's refutation challenges |
+| G1 Substrate | ✗ 17% (none) | Contracts + SMT on a convenient host; nobody in the genre makes programs data; [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md)'s compiler is mostly written in LSTS. | 0 · ½(one member) · 0 — contracts + SMT on a host; [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md)'s compiler is mostly written in LSTS |
+| G2 Specification | ◐ 40% (Z3 contracts) | Z3-discharged contracts are the genre default ([Vera](https://github.com/aallan/vera/blob/02f11081be3f/README.md)); [Aver](https://github.com/jasisz/aver/blob/bc0c7f999059/README.md) and [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) borrow Lean for real proofs. | ½(contracts) · ½(solver-discharged) · 0 — Z3 contracts throughout, Aver and Verity borrowing Lean proofs; no equality story |
+| G3 Trust | ✗ 0% (SMT TCB) | The solver and the host toolchain are trusted; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) (Lean, zero axioms) is the lone exception. | 0 · 0 · 0 — contracts + SMT; Verity (Lean, zero axioms) is the exception |
+| G4 Execution | ◐ 50% (host legs) | Only [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) (to C) and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) (on Zig) touch native code; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) compiles verified to EVM only. | ½(per member) · ½(one member) · ½(per member) — [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) compiles to C and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) rides on Zig; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) is a verified compiler to EVM bytecode |
+| G5 Search | ◐ 42% (agent loops) | Agent loops around contracts throughout ([agentlanguages.dev](https://agentlanguages.dev/)); [Prove](https://code.botwork.se)'s refutation challenges are the novel move. | ½(agent loops) · ½(checker only) · ½(refutation challenges) · 0 — agent loops around contracts; Prove's refutation challenges |
 
 ## The three findings that matter to disp
 

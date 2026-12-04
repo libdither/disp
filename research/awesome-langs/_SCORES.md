@@ -19,39 +19,39 @@ Weights: 1 · 1 · 1
 |---|:-:|:-:|:-:|--:|---|
 | disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `lib/kernel/` is written in disp; `accepts`, `why` and `refute_at` are ordinary runtime functions returning verdicts |
 | disp (today) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `lib/kernel/` is written in disp; `accepts`, `why` and `refute_at` are ordinary runtime functions returning verdicts |
-| HVM4 / Interaction Calculus | ½(runtime graphs) | 0 | 0 | 17 | terms are runtime graph nodes with no in-language inspection; untyped, no checker |
-| Bend 2 / BendTT / BendRT | 0 | 0 | 0 | 0 | no reflection; templates re-parse closed source text at compile time; the checker is TypeScript |
-| Vine / Ivy / IVM | ½(types only) | 0 | 0 | 17 | built-in structure traits let library code take a type apart field by field (`Show`, `Eq`, `Fork` are derived that way), never code; the checker is Rust |
-| Metamath Zero | 1 | ½(verifier stated in MM0) | ? | 50? | MM1 metaprograms manipulate terms; `verifier.mm0` states the verifier in MM0 while the running one is C; whether metaprograms can call it is not in the write-up |
+| HVM4 / Interaction Calculus | ½(runtime graphs) | 0 | 0 | 17 | terms are runtime graph nodes ([`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c)) with no in-language inspection; untyped, no checker |
+| Bend 2 / BendTT / BendRT | 0 | 0 | 0 | 0 | no reflection; templates re-parse closed source text at compile time; the checker ([`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts)) is TypeScript |
+| Vine / Ivy / IVM | ½(types only) | 0 | 0 | 17 | built-in structure traits let library code take a type apart field by field ([`Show`](https://github.com/VineLang/vine/blob/cf0c325834d5bf4c8d43aa36f7fb76faf2496988/root/debug/Show.vi#L172), `Eq`, `Fork` are derived that way), never code; the checker is Rust |
+| Metamath Zero | 1 | ½(verifier stated in MM0) | ? | 50? | MM1 metaprograms manipulate terms; [`verifier.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/verifier.mm0) states the verifier in MM0 while the running one is C; whether metaprograms can call it is not in the write-up |
 | Verus | 0 | 0 | 0 | 0 | ghost code is erased; the checker is not a Verus program |
-| F* / Low* / Pulse | 1 | ½(solver verdict)† | ½(metaprograms)† | 67 | Meta-F* reflects syntax; F* is self-hosted but Z3 gives the verdicts; tactics can call the typechecker |
-| Lean 4 | 1 | 1 | 1 | 100 | `Expr` is programs-as-data; lean4lean is a checker for Lean written in Lean, an ordinary function |
-| Nova | 0 | 0 | 0 | 0 | standard elaborator and kernel pipeline, written in Idris 2 |
-| Blight | ? | 0 | 0 | 0? | s-expressions "invite metaprogramming" but the write-up does not say what a program can inspect; the kernel is Rust |
-| Soma | 0 | 0 | 0 | 0 | conventional compiler pipeline in Lean and Rust |
-| fiat-crypto + CryptOpt + Jasmin | 1 | 1† | 1† | 100 | Gallina deep embeddings; MetaCoq's safe checker is Rocq's checker written in Rocq, an ordinary function |
-| Velvet / Loom / WybeCoder | 1 | 1† | 1† | 100 | inherits Lean's `Expr` and lean4lean |
-| Agda / Cubical | 1 | 0 | ½(metaprograms)† | 50 | `quoteTerm`/`unquote`; the checker is Haskell, reachable through the TC monad |
+| F* / Low* / Pulse | 1 | ½(solver verdict) | ½(metaprograms) | 67 | [Meta-F*](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/tactics/FStarC.Tactics.V2.Builtins.fst) reflects syntax; [F* is self-hosted](https://github.com/FStarLang/FStar/tree/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/typechecker) but Z3 gives the verdicts; tactics can call the typechecker |
+| Lean 4 | 1 | 1 | 1 | 100 | [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) is programs-as-data; [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) is a checker for Lean written in Lean, an ordinary function |
+| Nova | 0 | 0 | 0 | 0 | standard elaborator and kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)), written in Idris 2 |
+| Blight | ? | 0 | 0 | 0? | s-expressions "invite metaprogramming" but the write-up does not say what a program can inspect; the kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-kernel)) is Rust |
+| Soma | 0 | 0 | 0 | 0 | conventional [compiler pipeline](https://github.com/gmntl/soma/tree/2883df25496b/compiler) in Lean and Rust |
+| fiat-crypto + CryptOpt + Jasmin | 1 | 1 | 1 | 100 | Gallina deep embeddings ([`fiat-crypto`](https://github.com/mit-plv/fiat-crypto/tree/5899c99a657329d6453530345e23d5898f96dcf4/src/Arithmetic)); [MetaCoq's safe checker](https://github.com/MetaCoq/metacoq/blob/12e029c84d1113dc432f6865c6ae605237186fd8/README.md) is Rocq's checker written in Rocq, an ordinary function |
+| Velvet / Loom / WybeCoder | 1 | 1 | 1 | 100 | inherits Lean's [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) and [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) |
+| Agda / Cubical | 1 | 0 | ½(metaprograms) | 50 | `quoteTerm`/`unquote` ([`Agda.Builtin.Reflection`](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/src/data/lib/prim/Agda/Builtin/Reflection.agda)); the checker is Haskell, reachable through the TC monad |
 | Narya | 0 | 0 | 0 | 0 | no reflection API; the checker is OCaml |
-| Dedukti / Lambdapi | ½(rewrite patterns) | ½(theories as files) | 0 | 33 | rules match unevaluated calls; each type theory is a library file but the checker is OCaml |
-| Andromeda 2 | ½(object judgements) | ½(theories as files) | ½(metaprograms) | 50 | AML matches object judgements and calls the nucleus; theories are user files over an OCaml nucleus |
-| Idris 2 / QTT | 1 | 1† | ½(metaprograms) | 83 | elaborator reflection; Idris 2 is written in Idris 2 |
+| Dedukti / Lambdapi | ½(rewrite patterns) | ½(theories as files) | 0 | 33 | rules match unevaluated calls; each type theory is a [library file](https://github.com/Deducteam/Dedukti/tree/b828866d2163/libraries/theories) but the checker is OCaml |
+| Andromeda 2 | ½(object judgements) | ½(theories as files) | ½(metaprograms) | 50 | [AML](https://www.andromeda-prover.org/language.html#operations) matches object judgements and calls the nucleus; theories are user files over an OCaml nucleus |
+| Idris 2 / QTT | 1 | 1 | ½(metaprograms) | 83 | [elaborator reflection](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/libs/base/Language/Reflection.idr); Idris 2 is [written in Idris 2](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/TT.idr) |
 | CakeML + Pancake | 0 | 0 | 0 | 0 | conventional verified compiler; the proofs live in HOL4 |
-| ATS3 / Xanadu | 0 | 1† | 0 | 33 | no programs-as-data; the compiler is written in ATS |
-| Vow | 0 | ½(solver verdict) | 0 | 17 | macros excluded on purpose; the compiler is self-hosted but ESBMC gives the verdicts |
+| ATS3 / Xanadu | 0 | 1 | 0 | 33 | no programs-as-data; the [compiler](https://github.com/githwxi/ATS-Xanadu/tree/441e38379424e136f0febc5ed09c59bc2302573d/srcgen2) is written in ATS |
+| Vow | 0 | ½(solver verdict) | 0 | 17 | macros excluded on purpose ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)); the compiler is self-hosted but ESBMC gives the verdicts |
 | Dafny | 0 | 0 | 0 | 0 | none |
 | NanoLang | 0 | 0 | 0 | 0 | none |
 | Rust cluster | 0 | 0 | 0 | 0 | the checkers are separate tools over Rust |
-| Mojo | ½(types only) | 0 | 0 | 17 | `reflect[T]` reads type structure only; the checker is C++ |
+| Mojo | ½(types only) | 0 | 0 | 17 | [`reflect[T]`](https://github.com/modular/modular/blob/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/reflection/reflect.mojo) reads type structure only; the checker is C++ |
 | Vx | 0 | 0 | 0 | 0 | no reflection on code or types; `comptime` runs Vx while compiling; the checker is Rust |
-| LogosLang | ½(walk only) | 0 | 0 | 17 | the Logic Graph is walkable today; self-rewriting and the proof layer are unbuilt |
+| LogosLang | ½(walk only) | 0 | 0 | 17 | the Logic Graph ([`DESIGN.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/DESIGN.md)) is walkable today; self-rewriting and the proof layer are unbuilt |
 | Acorn | 0 | 0 | 0 | 0 | none |
 | Salt | 0 | 0 | 0 | 0 | none |
-| Telomare (Stand-In Language) | ½(env only) | 0 | 0 | 17 | a closure's environment can be projected, its code cannot; every analysis is Haskell |
-| Stellogen | 1 | 1 | 1 | 100 | code is a term that shape checkers unify against; types are library constellations you can apply |
-| Nock / Hoon | 1 | 1 | 1 | 100 | formulas are nouns; Hoon's checker is written in Hoon, and `mint` and `nest` are ordinary gates |
+| Telomare (Stand-In Language) | ½(env only) | 0 | 0 | 17 | a closure's environment can be projected ([`Machine.hs`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Machine.hs)), its code cannot; every analysis is Haskell |
+| Stellogen | 1 | 1 | 1 | 100 | code is a term that shape checkers unify against ([`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md)); types are library constellations you can apply |
+| Nock / Hoon | 1 | 1 | 1 | 100 | formulas are nouns ([spec](https://docs.urbit.org/nock/definition)); Hoon's checker is written in Hoon ([`hoon.hoon`](https://github.com/urbit/urbit/blob/87d1772c31a5/pkg/arvo/sys/hoon.hoon)), and `mint` and `nest` are ordinary gates |
 | Thermite | 0 | 0 | 0 | 0 | Forge is an external tool and programs are never data |
-| Indie AI-first cluster | 0 | ½(one member) | 0 | 17 | contracts + SMT on a host; LSTS's compiler is mostly written in LSTS |
+| Indie AI-first cluster | 0 | ½(one member) | 0 | 17 | contracts + SMT on a host; [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md)'s compiler is mostly written in LSTS |
 
 ## G2 Specification
 
@@ -81,7 +81,7 @@ Weights: 45 · 35 · 20
 | Andromeda 2 | 1 | ½(no library) | 1 | 82 | user-defined dependent theories with example theories only; equality reflection is a one-rule theory and a sound extensible checker handles user equality rules |
 | Idris 2 / QTT | 1 | 1 | ½(propositional) | 90 | dependent types + QTT with a working standard library; quantities give erasure; intensional propositional equality |
 | CakeML + Pancake | ½(contracts) | ½(compiler-level) | ½(pass preservation) | 50 | Viper contracts for user code, HOL4 proofs about the compiler; per-pass semantics preservation is the equality, proved by humans |
-| ATS3 / Xanadu | 1 | 1† | 0 | 80 | dependent + linear types with an explicit proof language and a 25-year library; equality not addressed |
+| ATS3 / Xanadu | 1 | 1 | 0 | 80 | [dependent](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_DEPTYPES) + linear types with an [explicit proof language](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) and a 25-year library; equality not addressed |
 | Vow | ½(contracts) | ½(BMC-discharged) | 0 | 40 | contracts + loop invariants under bounded model checking; young; equality not addressed |
 | Dafny | ½(contracts) | ½(solver-discharged) | ½(SMT-fragment) | 50 | first-order + quantifiers over a decade of AWS specs; SMT-fragment equality |
 | NanoLang | 0 | 0 | 0 | 0 | no user-level spec language; the proofs are about the language |
@@ -117,15 +117,15 @@ Weights: 40 · 40 · 20
 | Nova | 1 | 1 | ? | 80? | a small kernel with its own spec re-checks certificate-carrying artifacts; no independent checker is mentioned |
 | Blight | 1 | 1 | 1 | 100 | a microscopic kernel is the only thing that can mint a `Proof`; the tower is untrusted; a second independently written re-checker |
 | Soma | 0 | 0 | 0 | 0 | trust the compiler |
-| fiat-crypto + CryptOpt + Jasmin | ½(mid-size kernel) | 1 | 1† | 80 | Rocq's kernel; CryptOpt's equivalence checker is verified in Rocq; coqchk re-checks; CryptOpt's output is installed only on that verified check |
+| fiat-crypto + CryptOpt + Jasmin | ½(mid-size kernel) | 1 | 1 | 80 | [Rocq's kernel](https://github.com/rocq-prover/rocq/tree/c9b6569e436f7283f3fe612a256833398cc3bc19/kernel); CryptOpt's equivalence checker is verified in Rocq; [`coqchk`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/coqchk.ml) re-checks; CryptOpt's output is installed only on that verified check |
 | Velvet / Loom / WybeCoder | ½(mid-size kernel) | 1 | 1 | 80 | Lean's kernel; Loom verifiers are foundational, no trusted VC generator |
 | Agda / Cubical | 0 | ½(large checker) | 0 | 20 | the large typechecker is the TCB; proof terms exist, nothing smaller re-checks them; `COMPILE` pragmas swap a definition for unchecked Haskell |
 | Narya | 0 | ½(large checker) | 0 | 20 | tens of thousands of OCaml lines are the trust base; NbE unproven |
 | Dedukti / Lambdapi | ½(mid-size kernel) | ½(unchecked rewrites) | 1 | 60 | a 4,389-line kernel; proof terms; Lambdapi and Kontroli re-check the same calculus, and re-checking other provers is the purpose; user rewrite rules are accepted on type preservation only, with confluence and termination assumed and nothing tying a rule to a proof |
 | Andromeda 2 | ½(mid-size nucleus) | 1 | ½(one core) | 70 | a 4,189-line nucleus is the only maker of judgements; the equality checker and AML are untrusted; no second checker |
 | Idris 2 / QTT | 0 | ½(large checker) | 0 | 20 | the typechecker is the TCB; `%transform` swaps a definition at codegen, unchecked |
-| CakeML + Pancake | 1 | 1 | 1† | 100 | HOL4's LCF kernel; theorems are the evidence; independent HOL checkers exist (OpenTheory, Candle); the compiler's proved passes are the only licensed rewrites, fixed rather than user-defined |
-| ATS3 / Xanadu | 0 | ½(large checker)† | 0 | 20 | the typechecker is the TCB; proof terms exist |
+| CakeML + Pancake | 1 | 1 | 1 | 100 | HOL4's LCF kernel; theorems are the evidence; independent HOL checkers exist ([OpenTheory](https://github.com/gilith/opentheory/blob/7a51b621eacd1bfa75600dac3827f1a1f6a89978/README.md), [Candle](https://github.com/CakeML/cakeml/tree/ef117676c5ab61bf966995c5808e4d13032ac1f7/candle)); the compiler's proved passes are the only licensed rewrites, fixed rather than user-defined |
+| ATS3 / Xanadu | 0 | ½(large checker) | 0 | 20 | the typechecker is the TCB; [explicit proof terms](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_THMPRVING) exist |
 | Vow | 0 | 0 | 0 | 0 | TCB = vowc + ESBMC |
 | Dafny | 0 | 0 | 0 | 0 | TCB = Dafny + Boogie + Z3 |
 | NanoLang | ½(soundness proof) | 0 | 0 | 20 | no kernel, but the core semantics are proved sound in Coq, `Admitted`-free |
@@ -151,39 +151,39 @@ Weights: 40 · 30 · 30
 |---|:-:|:-:|:-:|--:|---|
 | disp (theoretical) | 1 | 1 | 1 | 100 | partial today, full design in `evaluators/wasm-eval/FLYWHEEL_DESIGN.md` and `FOUNDATIONS.md` §8: formal target semantics inside disp (`lib/wasm/eval.disp`), compiled to native machine code (Cranelift/V8), returning outputs plus calibrated cost (`ops`, `misses`, native ns) as values |
 | disp (today) | ½(Wasm fragment) | ½(Wasm fragment) | 1 | 65 | Cranelift JIT and V8 run Wasm-0/1 word/tree routines at native speed while general disp code stays interpreted; `lib/wasm/eval.disp` models Wasm-0/1 in disp with end-to-end proofs for straight-line ops and single peel steps only; `wasm_exec` returns outputs plus `(ops, misses)` as disp values calibrated against Cranelift `wasmMeasure` ns |
-| HVM4 / Interaction Calculus | 1 | 0 | ½(cost report)† | 55 | native C with GPU lineage; the runtime reports interaction counts; no verified path |
-| Bend 2 / BendTT / BendRT | 1 | 0 | ? | 40? | 0.8–1.5× hand-written C sequential, 9–12× on 16 threads, up to 67× on the GPU, self-reported; clang, Metal and CUDA trusted and the C runtime unverified; the pre-release interaction counter was dropped ("bend has no --stats"); whether it can call out is not in the write-up |
-| Vine / Ivy / IVM | ½(net VM) | 0 | ½(cost report) | 35 | nets run on a parallel Rust virtual machine with native numbers, 63M interactions a second on one thread and 569M on 16 in the docs' own sample; host functions return outputs only; the CLI prints interactions, heap and time beside the run |
-| Metamath Zero | ½(not general) | 1 | 0 | 50 | MMC compiles to a formal x86 model with the correctness proved; not a general systems language; no cost model |
-| Verus | 1 | ½(assumed specs)† | ½(FFI)† | 70 | it is Rust; rustc trusted, no cost model |
-| F* / Low* / Pulse | 1 | 1† | ½(FFI)† | 85 | Low*→C competitive with hand-optimized C; KaRaMeL and the C compiler are trusted |
-| Lean 4 | ½(not systems) | 0 | ½(FFI)† | 35 | via C, reference-counted; fine for tooling, not systems class; `@[extern]` calls C and returns outputs only |
+| HVM4 / Interaction Calculus | 1 | 0 | ½(cost report) | 55 | native C with GPU lineage; the runtime reports interaction counts ([`ITRS`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c#L171-L181)); no verified path |
+| Bend 2 / BendTT / BendRT | 1 | 0 | ? | 40? | 0.8–1.5× hand-written C sequential, 9–12× on 16 threads, up to 67× on the GPU, self-reported ([`BendRT.pdf`](https://github.com/bendlang/bend/blob/698b3c9094b8/paper/BendRT.pdf)); clang, Metal and CUDA trusted and the C runtime unverified; the pre-release interaction counter was dropped ("bend has no --stats"); whether it can call out is not in the write-up |
+| Vine / Ivy / IVM | ½(net VM) | 0 | ½(cost report) | 35 | nets run on a parallel Rust virtual machine with native numbers, 63M interactions a second on one thread and 569M on 16 in [the docs' own sample](https://vine.dev/docs/ivy-ivm/statistics); host functions return outputs only; the CLI prints interactions, heap and time beside the run |
+| Metamath Zero | ½(not general) | 1 | 0 | 50 | MMC compiles to a formal [x86 model](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/x86.mm0) with the correctness proved; not a general systems language; no cost model |
+| Verus | 1 | ½(assumed specs) | ½(FFI) | 70 | it is Rust (`extern "C"` FFI + [`external_body` / `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md)); rustc trusted, no cost model |
+| F* / Low* / Pulse | 1 | 1 | ½(FFI) | 85 | [Low*](https://arxiv.org/abs/1703.00053)→C via [KaRaMeL](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/krmllib/C.fst) (with C FFI) competitive with hand-optimized C; KaRaMeL and the C compiler are trusted |
+| Lean 4 | ½(not systems) | 0 | ½(FFI) | 35 | via C, reference-counted; fine for tooling, not systems class; [`@[extern]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/doc/dev/ffi.md) calls C and returns outputs only |
 | Nova | 0 | 0 | 0 | 0 | a research-scale Idris 2 program |
 | Blight | 0 | 0 | 0 | 0 | no native backend, no cost model |
 | Soma | 1 | 0 | ? | 40? | LLVM native, GC-free flat types at C cost; LLVM trusted; whether it can call out is not in the write-up |
-| fiat-crypto + CryptOpt + Jasmin | 1 | 1 | ½(in the tool) | 85 | beats GCC/Clang; Jasmin and bedrock2 compile under verified compilers; cost is measured on the CPU inside the search rather than modelled |
+| fiat-crypto + CryptOpt + Jasmin | 1 | 1 | ½(in the tool) | 85 | beats GCC/Clang ([CryptOpt](https://github.com/0xADE1A1DE/CryptOpt/blob/c089d8ce3cac/Readme.md)); [Jasmin](https://github.com/jasmin-lang/jasmin/tree/758eec503add88c097bcd0781cdd6cff1b1b51d7/proofs/compiler) and bedrock2 compile under verified compilers; cost is measured on the CPU inside the search rather than modelled |
 | Velvet / Loom / WybeCoder | 0 | 0 | 0 | 0 | programs are extracted for testing only |
-| Agda / Cubical | 0 | 0 | ½(FFI)† | 15 | research-grade GHC/JS backends |
+| Agda / Cubical | 0 | 0 | ½(FFI) | 15 | research-grade [GHC/JS backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst) with [`FOREIGN` FFI](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst) |
 | Narya | 0 | 0 | 0 | 0 | correctness-first, no performance story |
 | Dedukti / Lambdapi | 0 | 0 | 0 | 0 | a proof checker: no compiled output, no cost model |
 | Andromeda 2 | 0 | 0 | 0 | 0 | an interpreter for a proof checker |
-| Idris 2 / QTT | ½(not systems) | 0 | ½(FFI)† | 35 | Chez backend; erasure is graded under Specification |
-| CakeML + Pancake | 1 | 1 | ½(FFI)† | 85 | verified native code, the compiler proved down to the binary; no cost model |
-| ATS3 / Xanadu | 1 | 0 | ½(FFI)† | 55 | to C, no GC, no runtime; the C compiler trusted |
+| Idris 2 / QTT | ½(not systems) | 0 | ½(FFI) | 35 | Chez backend with [`%foreign` FFI](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/ffi/ffi.rst); erasure is graded under Specification |
+| CakeML + Pancake | 1 | 1 | ½(FFI) | 85 | verified native code ([`compiler/`](https://github.com/CakeML/cakeml/tree/ef117676c5ab61bf966995c5808e4d13032ac1f7/compiler)), the compiler proved down to the binary, with [`#(ffi)`](https://github.com/CakeML/cakeml/tree/ef117676c5ab61bf966995c5808e4d13032ac1f7/semantics/ffi); no cost model |
+| ATS3 / Xanadu | 1 | 0 | ½(FFI) | 55 | to C with [direct C FFI](https://github.com/githwxi/ATS-Postiats/tree/d073977002bec8adf3ae1e86cc60eed00a973386/doc/BOOK/INT2PROGINATS/CHAP_CINTERACT), no GC, no runtime; the C compiler trusted |
 | Vow | 1 | 0 | ? | 40? | Cranelift native with a byte-identical bootstrap; whether it can call out is not in the write-up |
-| Dafny | 0 | 0 | ½(FFI)† | 15 | managed backends |
-| NanoLang | 1 | ½(modelled VM) | ½(FFI) | 70 | transpiles to C; NanoISA is a modelled VM whose semantics are proved, used to sandbox FFI |
-| Rust cluster | 1 | ½(assumed specs)† | ½(FFI)† | 70 | it is Rust |
-| Mojo | 1 | 0 | ½(FFI)† | 55 | MLIR codegen for CPU/GPU/accelerators |
-| Vx | 1 | ½(memory hierarchy) | ½(FFI) | 70 | native code through MLIR; GPU loops within 5% of llm.c's CUDA kernels on one A100, self-reported; the checker reads a declared model of memory and transfers, not of instructions; `extern "C"` returns outputs only |
-| LogosLang | 1 | 0 | ½(JIT call) | 55 | Cranelift JIT within 3× of vectorized C |
+| Dafny | 0 | 0 | ½(FFI) | 15 | managed backends with [`{:extern}` FFI](https://github.com/dafny-lang/dafny/blob/508befd3a35d4c28a608707fce93529ae74f5c4d/docs/DafnyRef/Attributes.md) |
+| NanoLang | 1 | ½(modelled VM) | ½(FFI) | 70 | transpiles to C; [NanoISA](https://github.com/jordanhubbard/nanolang/blob/82c0f4f8097b/docs/NANOISA.md) is a modelled VM whose semantics are proved, used to sandbox FFI |
+| Rust cluster | 1 | ½(assumed specs) | ½(FFI) | 70 | it is Rust (FFI + assumed specs via [Creusot `trusted`](https://github.com/creusot-rs/creusot/blob/bb2477c7424173a349f7b3eb8047a45e71942a8b/guide/src/trusted.md) / [Kani stubbing](https://github.com/model-checking/kani/blob/02261a064d757bbaa5dd10e51f35d26d957131c3/docs/src/reference/experimental/stubbing.md)) |
+| Mojo | 1 | 0 | ½(FFI) | 55 | MLIR codegen for CPU/GPU/accelerators with [`std/ffi`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/stdlib/std/ffi) |
+| Vx | 1 | ½(memory hierarchy) | ½(FFI) | 70 | native code through MLIR; GPU loops [within 5% of llm.c's CUDA kernels](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/blog/plain-loops-at-the-speed-of-cuda.html#L48) on one A100, self-reported; the checker reads a declared model of memory and transfers, not of instructions; `extern "C"` returns outputs only |
+| LogosLang | 1 | 0 | ½(JIT call) | 55 | Cranelift JIT within 3× of vectorized C ([`README.md`](https://github.com/ThobiasKnudsen/LogosLang/blob/6fc6e8098016/README.md)) |
 | Acorn | 0 | 0 | 0 | 0 | not a systems language |
 | Salt | ½(claimed) | 0 | ? | 20? | MLIR→LLVM with claimed `-O3` parity, unverified; whether it can call out is not in the write-up |
-| Telomare (Stand-In Language) | 0 | 0 | ½(cost report) | 15 | a Haskell tree-walker; `--meter` counts steps and nodes deterministically; the static bound is graded under Specification |
+| Telomare (Stand-In Language) | 0 | 0 | ½(cost report) | 15 | a Haskell tree-walker; [`--meter`](https://github.com/Stand-In-Language/stand-in-language/blob/4e97040795d6/src/Telomare/Eval/Meter.hs) counts steps and nodes deterministically; the static bound is graded under Specification |
 | Stellogen | 0 | 0 | 0 | 0 | execution has "a horrible complexity" |
-| Nock / Hoon | ½(jetted interpreter) | 0 | ½(jets) | 35 | C and Rust interpreters with jets; the frozen spec models Nock itself, not the machine, and no checker reasons about it; `%bout` timing hints, cost as a value forbidden; jets run in C and return outputs only |
-| Thermite | 1 | ½(validated fragment) | ½(FFI)† | 70 | native via rustc; translation-validated lowering for a fragment; no cost model |
-| Indie AI-first cluster | ½(per member) | ½(one member) | ½(per member) | 50 | LSTS compiles to C and CLR rides on Zig; Verity is a verified compiler to EVM bytecode |
+| Nock / Hoon | ½(jetted interpreter) | 0 | ½(jets) | 35 | C and Rust interpreters with [jets](https://github.com/urbit/vere/blob/5f539cc221f0/pkg/noun/jets.c); the frozen spec models Nock itself, not the machine, and no checker reasons about it; `%bout` timing hints, cost as a value forbidden; jets run in C and return outputs only |
+| Thermite | 1 | ½(validated fragment) | ½(FFI) | 70 | native via rustc (Rust FFI via `#[slag]` boundaries, [`README.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/README.md)); translation-validated lowering for a fragment; no cost model |
+| Indie AI-first cluster | ½(per member) | ½(one member) | ½(per member) | 50 | [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) compiles to C and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) rides on Zig; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) is a verified compiler to EVM bytecode |
 
 ## G5 Search
 
@@ -236,23 +236,23 @@ How each project builds things disp's way: disp's bets from `FOUNDATIONS.md`, no
 | Project | no quotation layer | cost in types | deterministic cost | licensed fast paths |
 |---|:-:|:-:|:-:|:-:|
 | disp | 1 | ½(ext formers) | 1 | ½(opt + Wasm subset) |
-| HVM4 / Interaction Calculus | ½(graphs only) | 0 | 1† | 0 |
+| HVM4 / Interaction Calculus | ½(graphs only) | 0 | 1 | 0 |
 | Bend 2 / BendTT / BendRT | 0 | ½(usage grade) | 0 | 0 |
 | Vine / Ivy / IVM | 0 | ½(usage grade) | 1 | ½(asserted) |
 | Metamath Zero | 0 | 0 | 0 | ½(compile only) |
 | Verus | 0 | 0 | 0 | 0 |
 | F* / Low* / Pulse | 0 | 0 | 0 | 0 |
-| Lean 4 | 0 | 0 | 0 | 1† |
+| Lean 4 | 0 | 0 | 0 | 1 |
 | Nova | 0 | 0 | 0 | — |
 | Blight | 0 | ½(usage grade) | 0 | — |
 | Soma | 0 | ½(usage grade) | 0 | 0 |
 | fiat-crypto + CryptOpt + Jasmin | 0 | 0 | ½(measured outside model) | 1 |
 | Velvet / Loom / WybeCoder | 0 | 0 | 0 | — |
-| Agda / Cubical | 0 | 0 | 0 | ½(asserted)† |
+| Agda / Cubical | 0 | 0 | 0 | ½(asserted) |
 | Narya | 0 | 0 | 0 | — |
 | Dedukti / Lambdapi | ½(patterns only) | 0 | 0 | ½(type-preservation only) |
 | Andromeda 2 | 0 | 0 | 0 | — |
-| Idris 2 / QTT | 0 | ½(erasure) | 0 | ½(asserted)† |
+| Idris 2 / QTT | 0 | ½(erasure) | 0 | ½(asserted) |
 | CakeML + Pancake | 0 | 0 | 0 | ½(fixed passes) |
 | ATS3 / Xanadu | 0 | 0 | 0 | 0 |
 | Vow | 0 | 0 | 0 | 0 |

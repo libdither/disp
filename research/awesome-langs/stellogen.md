@@ -2,8 +2,10 @@
 
 **Repo:** https://github.com/engboris/stellogen (134★, 13 forks, GPL-3.0, OCaml; created 2023-05-03,
 pushed 2026-08-07; 666 commits, 633 by Eng; commits per year 14 / 86 / 454 / 112 for 2023–2026;
-three beta releases in 2024, none since). **Clone inspected:** yes — `README.md`, `BASICS.md`,
-`KERNEL.md`, `examples/`, `ai/research/*.md`, `.claude/skills/write-stellogen/`. **Built:** yes,
+three beta releases in 2024, none since).
+**Verified:** 2026-08-07 (commit `bf992848b0ef`, citations verified 2026-12-03)
+**Clone inspected:** yes — [`README.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/README.md), [`BASICS.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/BASICS.md),
+[`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md), [`examples/`](https://github.com/engboris/stellogen/tree/bf992848b0ef/examples), `ai/research/*.md`, `.claude/skills/write-stellogen/`. **Built:** yes,
 `nix build .#stellogen-minimal`; stock examples (`naive_nat`, `proofnets/mll`, `relational/arithmetic`)
 run; two probes of our own below.
 **Relevance:** the only running implementation of Girard's transcendental syntax, the line
@@ -103,9 +105,9 @@ the linear fragment Eng's thesis proves (Theorem 70.5).
 
 | Axis | Stellogen | Note | Clauses |
 |---|---|---|---|
-| G1 Substrate | ✅ 100% (inert terms) | Code is inert first-order terms matched by unification; no `eval`, no self-evaluator. | 1 · 1 · 1 — code is a term that shape checkers unify against; types are library constellations you can apply |
-| G2 Specification | ✗ 22% (library types) | "Type system as library code" is the entire project; no dependent types, function types only for the linear λ fragment. Equality: `==` is syntactic, order- and variable-name-sensitive by specification; no behavioral equality. | ½(value tests) · 0 · 0 — types are user-space test galaxies over values; no dependent types, no proofs; `==` is syntactic |
-| G3 Trust | ◐ 40% (paper theorems) | Two-part kernel with a normative spec and two trusted observations; trust rests on per-system paper theorems, no evidence objects. | 1 · 0 · 0 — ~3,200 lines with a normative spec and two trusted observations; checkers are user space; trust rests on paper theorems, no evidence objects to re-check |
+| G1 Substrate | ✅ 100% (inert terms) | Code is inert first-order terms matched by unification ([`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md)); no `eval`, no self-evaluator. | 1 · 1 · 1 — code is a term that shape checkers unify against ([`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md)); types are library constellations you can apply |
+| G2 Specification | ✗ 22% (library types) | "Type system as library code" is the entire project ([`examples/proofnets/mll.sg`](https://github.com/engboris/stellogen/blob/bf992848b0ef/examples/proofnets/mll.sg)); no dependent types, function types only for the linear λ fragment. Equality: `==` is syntactic, order- and variable-name-sensitive by specification; no behavioral equality. | ½(value tests) · 0 · 0 — types are user-space test galaxies over values; no dependent types, no proofs; `==` is syntactic |
+| G3 Trust | ◐ 40% (paper theorems) | Two-part kernel with a normative spec ([`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md)) and two trusted observations; trust rests on per-system paper theorems, no evidence objects. | 1 · 0 · 0 — ~3,200 lines with a normative spec and two trusted observations; checkers are user space; trust rests on paper theorems, no evidence objects to re-check |
 | G4 Execution | ✗ 0% (none) | None; docs admit concrete execution "has a horrible complexity" (repeated graph isomorphism). | 0 · 0 · 0 — execution has "a horrible complexity" |
 | G5 Search | ✗ 0% (none) | None, and none intended. | 0 · 0 · 0 · 0 — none intended |
 
