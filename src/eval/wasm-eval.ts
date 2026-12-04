@@ -17,11 +17,16 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import type { Session, EvalBackend, SessionOpts, Budget, EvalStats, Classification } from "./types.js"
+import { resolveRepoArtifact } from "./worktree.js"
 
 export const DEFAULT_ARTIFACT =
   join(dirname(fileURLToPath(import.meta.url)), "..", "..", "evaluators", "wasm-eval", "artifacts", "wasm_eval.node")
-/// WASM_EVAL_ARTIFACT points at another build (A/B runs without a second checkout).
-const ARTIFACT = process.env.WASM_EVAL_ARTIFACT || DEFAULT_ARTIFACT
+/// WASM_EVAL_ARTIFACT points at another build (A/B runs without a second checkout);
+/// in a git worktree without a local build, falls back to the main checkout's artifact.
+const ARTIFACT = resolveRepoArtifact(
+  join("evaluators", "wasm-eval", "artifacts", "wasm_eval.node"),
+  process.env.WASM_EVAL_ARTIFACT,
+)
 
 export function wasmEvalArtifactPath(): string { return ARTIFACT }
 export function wasmEvalAvailable(): boolean { return existsSync(ARTIFACT) }
@@ -219,6 +224,7 @@ function loadAddon(): WasmEvalAddon {
 }
 
 class WasmEvalSessionImpl implements WasmEvalSession {
+  readonly backendName = "wasm-eval"
   readonly canonicalHandles = false
   readonly strictKernel: boolean
   #s: WasmSessionNative

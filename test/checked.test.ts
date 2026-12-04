@@ -7,7 +7,8 @@ import { join } from "node:path"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
-import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { createOptInstaller, type OptInstaller } from "../src/run.js"
+import { getBackend, defaultBackendName, isCI } from "../src/eval/registry.js"
 import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
@@ -23,15 +24,24 @@ type ScopedSession = Session<Tree> & {
 
 describe("kernel check_module rejections", () => {
   let session!: ScopedSession
+  let optInstaller: OptInstaller | null = null
 
   beforeAll(() => {
     session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
       .createSession() as unknown as ScopedSession
     loadMemoCache(session)
+    const obj = !isCI && process.env.DISP_OPT_OBJECTIVE !== "none"
+      ? (process.env.DISP_OPT_OBJECTIVE ?? "x86-latency")
+      : undefined
+    optInstaller = createOptInstaller(session, { objective: obj, requireExisting: true })
   })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {
-    if (session.endScope) session.endScope(collectSessionRoots(session))
+    if (session.endScope) {
+      const roots = collectSessionRoots(session)
+      if (optInstaller) roots.push(...optInstaller.keepHandles())
+      session.endScope(roots)
+    }
     else session.clearCaches?.()
   })
   afterAll(() => { session.dispose?.() })
@@ -41,7 +51,10 @@ describe("kernel check_module rejections", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-checked-"))
     const mod = join(dir, "mod.disp")
     writeFileSync(mod, `open use "${LIB}/kernel/prelude.disp"\n${body}\n`)
-    return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), { session })
+    return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), {
+      session,
+      ...(optInstaller ? { onItem: optInstaller.onParseItem } : {}),
+    })
   }
   it("a well-typed definition loads", () => {
     expect(load(`next : Nat -> Nat := {n} => succ(n)`)).not.toThrow()
