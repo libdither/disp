@@ -44,9 +44,9 @@ test LawfulMonad.flat_map(Option, OptionMonad, None, {n} => Some(succ(n))) = Non
 test Monoid.op(EndoMonoid(Nat), succ, {n} => succ(succ(n)))(3) = 6
 test Monoid.concat_all(EndoMonoid(Nat), [succ, succ, succ])(1) = 4
 
-test Category.id(Type_0, {A, B} => A -> B, TypeCat, Nat)(7) = 7
-test Category.comp(Type_0, {A, B} => A -> B, TypeCat, Nat, Nat, Bool, succ, is_zero)(0) = false
-test Category.comp3(Type_0, {A, B} => A -> B, TypeCat, Nat, Nat, Bool, Bool, succ, is_zero, not)(0) = true
+test Category.id(SetType_0, {A, B} => A -> B, TypeCat, Nat)(7) = 7
+test Category.comp(SetType_0, {A, B} => A -> B, TypeCat, Nat, Nat, Bool, succ, is_zero)(0) = false
+test Category.comp3(SetType_0, {A, B} => A -> B, TypeCat, Nat, Nat, Bool, Bool, succ, is_zero, not)(0) = true
 
 let NatAddCat := Monoid.to_category(NatAddMonoid)
 test Category.id(Unit, {_a, _b} => Nat, NatAddCat, t) = 0

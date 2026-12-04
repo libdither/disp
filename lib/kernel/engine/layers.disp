@@ -11,7 +11,6 @@ raw {
 	open use raw "../../list.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
-	open use raw "cases.disp"
 	open use raw "eval.disp"
 	open use raw "base_steps.disp"
 
@@ -37,31 +36,37 @@ raw {
 	}
 
 	rec with_lex_guard : {h : Tree, rest_origs : List(Tree), E : Eval} -> Eval :=>
-		on_call(h, {self, fuel, next, x, stack, k, prev} => {
-			let rx := Eval.deep_resolve(self, x)
-			let ox := Eval.deep_resolve(self, rest_origs.head)
-			if (strict_subterm(rx, ox)) { prev(self, fuel, next, h, x, stack, k) }
-			else if (rx == ox && not(rest_origs.tail.is_nil)) {
-				prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
-					Eval.deliver(with_lex_guard(res_h, rest_origs.tail, E2), fl2, nx2, res_h, stack, k))
-			}
-			else { Why.unsure(Why.non_dec) }
-		}, E)
-
-	rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : Eval} -> Eval :=>
-		on_call(h, {self, fuel, next, x, stack, k, prev} => {
-			let rx := Eval.deep_resolve(self, x)
-			let next_got := cons(rx, rev_got)
-			if (is_zero(nat_pred(rem))) {
-				let res_origs := origs.reverse.map({o} => Eval.deep_resolve(self, o))
-				if (lex_lt(next_got, res_origs)) { prev(self, fuel, next, h, x, stack, k) }
+		Eval.on_val(h, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) { false }
+			else if (f == h && not(Val.is_lazy_arg(x))) {
+				let rx := Eval.deep_resolve(self, x)
+				let ox := Eval.deep_resolve(self, rest_origs.head)
+				if (strict_subterm(rx, ox)) { prev(self, fuel, next, h, x, stack, k) }
+				else if (rx == ox && not(rest_origs.tail.is_nil)) {
+					prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
+						Eval.deliver(with_lex_guard(res_h, rest_origs.tail, E2), fl2, nx2, res_h, stack, k))
+				}
 				else { Why.unsure(Why.non_dec) }
 			}
-			else {
-				prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
-					Eval.deliver(with_rtl_guard(res_h, origs, next_got, nat_pred(rem), E2), fl2, nx2, res_h, stack, k))
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	rec with_rtl_guard : {h : Tree, origs : List(Tree), rev_got : List(Tree), rem : Nat, E : Eval} -> Eval :=>
+		Eval.on_val(h, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) { false }
+			else if (f == h && not(Val.is_lazy_arg(x))) {
+				let rx := Eval.deep_resolve(self, x)
+				let next_got := cons(rx, rev_got)
+				if (is_zero(nat_pred(rem))) {
+					let res_origs := origs.reverse.map({o} => Eval.deep_resolve(self, o))
+					if (lex_lt(next_got, res_origs)) { prev(self, fuel, next, h, x, stack, k) }
+					else { Why.unsure(Why.non_dec) }
+				}
+				else {
+					prev(self, fuel, next, h, x, [], {E2, fl2, nx2, res_h} =>
+						Eval.deliver(with_rtl_guard(res_h, origs, next_got, nat_pred(rem), E2), fl2, nx2, res_h, stack, k))
+				}
 			}
-		}, E)
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	with_rec : {subj : Tree, T_v : Tree, orig0 : Tree, mode : Tree, E : Eval} -> Eval :=>
 		Eval.on_val(subj, {prev} => {

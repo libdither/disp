@@ -449,16 +449,16 @@ raw {
       undistribute : [A, B, C] -> {e : (A * B) + (A * C)} -> A * (B + C) :=>
         match e { Either.Left(ab) => (ab.fst, Either.Left(ab.snd)), Either.Right(ac) => (ac.fst, Either.Right(ac.snd)) }
 
-      left_inv : [A, B, C] -> {p : A * (B + C)} -> undistribute(distribute(p)) <-> p :=>
+      left_inv : {A, B, C : SetType_0, p : A * (B + C)} -> undistribute(distribute(p)) <-> p :=>
         match p.snd { Either.Left(_b) => t, Either.Right(_c) => t }
 
-      right_inv : [A, B, C] -> {e : (A * B) + (A * C)} -> distribute(undistribute(e)) <-> e :=>
+      right_inv : {A, B, C : SetType_0, e : (A * B) + (A * C)} -> distribute(undistribute(e)) <-> e :=>
         match e { Either.Left(_ab) => t, Either.Right(_ac) => t }
 
       // Explicit carrier override <->[T] and inferred Bool / function / pair paths
       fn_path : ({b} => not(not(b))) <->[Bool -> Bool] ({b} => b) := t
       bool_eq_path : {b : Bool} -> (not(not(b)) == b) <-> true :=> if (b) { t } else { t }
-      pair_swap : {A, B : Type, p : A * B} -> ((p.fst, p.snd) <-> p) :=> t
+      pair_swap : {A, B : SetType_0, p : A * B} -> ((p.fst, p.snd) <-> p) :=> t
     `
     expect(load(good)).not.toThrow()
 

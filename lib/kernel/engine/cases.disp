@@ -4,7 +4,7 @@ open use "../prelude.disp"
 open use "../../machine.disp"
 open use "val.disp"
 
-/// Machine state for case derivation: `Run` carries `RunPayload`, `Done`/`DNeed` carry `Tree`
+/// Machine state for case derivation: `Run` carries `RunPayload`, `Done`/`Lazy` carry `Tree`
 DeriveMach : Type := Sigma(Tree, {tag} => if (tag == "Run") { RunPayload } else { Tree })
 
 /// Derived case list result: `found(cases)` and `nothing` both inhabit `Pair(Tree, List(Tree))`
@@ -13,17 +13,12 @@ FoundCases : Type := Pair(Tree, List(Tree))
 raw {
 	open use raw "../../prelude.disp"
 	open use raw "../../list.disp"
-	open use raw "../../enum.disp"
 	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
 
 	// ---------------------------------------------------------------- derived cases from predicates (in Val)
 	let DERIVE_ROOT := "DR"
-
-	export Enum.new("DeriveWait") <
-		DNeed : [Tree, List(MFrame)]
-	>
 
 	/// Case-derivation search context (`shape, facts, fuel, depth`)
 	export Record.new("DeriveCtx") {
@@ -75,7 +70,7 @@ raw {
 							if ((Val.is_leaf : Tree -> Bool)((Val.left : Tree -> Tree)(v))) { Derive.deliver((Val.right : Tree -> Tree)(v), rest) }
 							else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
 						}
-						else if ((Val.is_sym : Tree -> Bool)(v)) { DeriveWait.DNeed(v, stack) }
+						else if ((Val.is_sym : Tree -> Bool)(v)) { pair("Lazy", pair(v, stack)) }
 						else { Machine.run(fb, fx, cons(MFrame.Res(v), rest)) }
 				}
 			}
