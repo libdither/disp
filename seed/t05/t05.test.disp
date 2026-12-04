@@ -61,9 +61,14 @@ test t05_check_module(4, 256, mod_ok) = true
 test t05_check_module(4, 256, mod_bad) = false
 
 // ---- 7. Soundness exploit regressions (ported from PR #90 seed.disp fixes)
-// Bug 1: opaque symbolic `Eq` payload must NOT project garbage or inhabit `Unit -> Empty`
-test ok(TPi(TAny, {x} => pair(6, x)), {_x} => t) = false
-test ok(TFn(TUnit, TEmpty), {_u} => t05_as(TPi(TAny, {x} => pair(6, x)), {_x} => t)(pair(0, 1))) = false
+// Bug 1: an `Eq` with a non-pair payload must NOT be inhabited, else a module can export a
+// function into it next to that function's (true) refutation
+let OpaqueEq := TPi(TAny, {x} => pair(6, x))
+test ok(OpaqueEq, {_x} => t) = false
+test ok(pair(6, t), t) = false
+test ok(TFn(OpaqueEq, TEmpty), {g} => g(pair(0, 1))) = true
+test t05_check_module(4, 256, cons(pair(0, pair(OpaqueEq, {_x} => t)), cons(pair(1, pair(TFn(OpaqueEq, TEmpty), {g} => g(pair(0, 1)))), nil))) = false
+test ok(TFn(TUnit, TEmpty), {_u} => t05_as(OpaqueEq, {_x} => t)(pair(0, 1))) = false
 // Bug 2: `Pi` binder scope must NOT leak into subsequent checks (`Pair(Empty -> Empty, Empty)`)
 test ok(TPair(TFn(TEmpty, TEmpty), TEmpty), pair({x} => x, t)) = false
 test ok(TPair(TFn(TEq(0, 1), TEmpty), TEmpty), pair({_p} => t, t)) = false

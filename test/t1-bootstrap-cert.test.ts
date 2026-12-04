@@ -68,26 +68,23 @@ afterEach(() => {
 })
 
 describe("T_1 soundness certificate checked by T_0.5", () => {
-  it("typechecks under T_0.5 but cannot promote T_1 while T_0.5 is ungrounded", { timeout: 300_000 }, () => {
-    const dir = mkTmp("disp-t1-cert-")
-    process.env.DISP_VERIFY_CACHE_DIR = mkTmp("disp-vcache-")
-    const { t05, t1 } = checkerHashes(dir)
-
-    const prov = loadCert(dir)
-    expect(prov).toBeDefined()
-    expect(prov!.checkerHash).toBe(t05)
-    expect(prov!.tier).toBe("unverified")
-    expect(lookupCertChain(t1)).toBeNull()
-    expect(classifyProvenance(t1).tier).toBe("unverified")
-  })
-
-  it("promotes T_1 to a 3-link `t0-grounded` chain, inherited (and cached) by `given World` modules", { timeout: 300_000 }, () => {
+  // The `T_1` certificate is checked once: its verdict, cached while `T_0.5` is still
+  // ungrounded, promotes `T_1` on the cache-hit path once `T_0.5` is grounded.
+  it("promotes T_1 to a 3-link `t0-grounded` chain only once T_0.5 is grounded, inherited (and cached) by `given World` modules", { timeout: 300_000 }, () => {
     const dir = mkTmp("disp-t1-cert-")
     const cacheDir = mkTmp("disp-vcache-")
     process.env.DISP_VERIFY_CACHE_DIR = cacheDir
     const t0 = trustedSeedRootHash()!
     const { t05, t1 } = checkerHashes(dir)
     expect(new Set([t0, t05, t1]).size).toBe(3)
+
+    const ungrounded = loadCert(dir)
+    expect(ungrounded).toBeDefined()
+    expect(ungrounded!.checkerHash).toBe(t05)
+    expect(ungrounded!.tier).toBe("unverified")
+    expect(ungrounded!.fromCache).toBe(false)
+    expect(lookupCertChain(t1)).toBeNull()
+    expect(classifyProvenance(t1).tier).toBe("unverified")
 
     // Ground `T_0.5` in pinned `T_0` by actually checking `seed/t05/soundness.disp` under `T_0`.
     verifiedModules.delete(T05_CERT)
@@ -104,7 +101,8 @@ describe("T_1 soundness certificate checked by T_0.5", () => {
     expect(prov).toBeDefined()
     expect(prov!.checkerHash).toBe(t05)
     expect(prov!.tier).toBe("t0-grounded")
-    expect(prov!.fromCache).toBe(false)
+    expect(prov!.fromCache).toBe(true)
+    expect(prov!.verifyKey).toBe(ungrounded!.verifyKey)
 
     expect(existsSync(join(cacheDir, "cert-chain.json"))).toBe(true)
     const cert = lookupCertChain(t1)

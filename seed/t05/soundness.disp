@@ -2,23 +2,49 @@
 // `T_0` (`../surface.disp`, `t0-root` provenance). `soundness_cert` is stated against the exact
 // `check_module` tree that `surface.disp` exports, so loading this module promotes that checker
 // to `t0-grounded` in `cert-chain.json`. The wider law library lives in `laws/`.
+//
+// `T_0` has no concrete fast path: under a binder it walks the `T_0.5` checker one
+// tree-calculus step at a time, a few seconds per checker step. So the claims quantified over
+// `name` / `v` are those `T_0.5` refutes in one step, and the multi-step exploits are stated
+// on fixed instances (their quantified forms are in `laws/`).
 open use "../surface.disp"
 let T05 := use raw "surface.disp"
 
-// `T_0` walks the `T_0.5` checker one tree-calculus step at a time, so it needs far more than
-// the default 512 steps.
 elab_settings := cons(pair("cert_chain", pair(T05.check_module, 0)),
 	cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings)))
 
 /// `check_module` on a module with the single export `name : T := v`.
 let check_one := {name, T, v} =>
 	T05.check_module(cons(pair(name, T), nil), T05.make_record(cons(name, nil), cons(v, nil)))
+/// The entry-list checker under `check_module`, at the same depth and fuel.
+let check_entries := T05.t05_check_module(T05.T05_DEPTH, T05.T05_FUEL)
+/// A function type whose codomain is an `Eq` with a non-pair payload.
+let OpaqueEq := T05.Pi(T05.Any, {x} => pair(6, x))
+/// `OpaqueEq` exported next to its refutation: accepting both proves a claim and its negation.
+let contradiction := T05.check_module(
+	cons(pair("opaque", OpaqueEq), cons(pair("refute", T05.Fn(OpaqueEq, Empty)), nil)),
+	T05.make_record(cons("opaque", cons("refute", nil)), cons({_x} => t, cons({g} => g(pair(0, 1)), nil))))
 
-// For every export name and value: a module exporting `Empty`, a false equation, or
-// `Type : Type` is rejected, and the empty module is accepted.
-soundness_cert : Pi(Tree, {name} => Pi(Tree, {v} =>
+/// For every export name and trees `f`, `v`: a module exporting `Empty`, `Eq(0, 1)`,
+/// `Type : Type`, or a `t` proof of an `Eq` whose payload is not a pair is rejected, and so is
+/// any entry list that is not a list of `pair(name, pair(T, v))`. On fixed instances: `Eq`
+/// with a leaf payload and `Sigma` / `Pi` with a non-pair payload are rejected, the `Pi`
+/// binder's `Empty` assumption does not leak into `Pair(Empty -> Empty, Empty)`, and a function
+/// into an opaque `Eq` is rejected, alone and next to its refutation. The empty module is
+/// accepted.
+soundness_cert : Pi(Tree, {name} => Pi(Tree, {f} => Pi(Tree, {v} =>
 	Pair(Eq(check_one(name, Empty, v), false),
 	Pair(Eq(check_one(name, Eq(0, 1), v), false),
 	Pair(Eq(check_one(name, T05.Type, T05.Type), false),
-	Eq(T05.check_module(nil, T05.make_record(nil, nil)), true)))))) :=
-	{_name, _v} => pair(t, pair(t, pair(t, t)))
+	Pair(Eq(check_one(name, pair(6, t(f)), t), false),
+	Pair(Eq(check_entries(t(f)), false),
+	Pair(Eq(check_entries(cons(t(f), v)), false),
+	Pair(Eq(check_entries(cons(pair(name, t(f)), v)), false),
+	Pair(Eq(check_one("eq", pair(6, t), t), false),
+	Pair(Eq(check_one("sigma", pair(7, t(t)), pair(t, t)), false),
+	Pair(Eq(check_one("pi", pair(8, t(t)), {x} => x), false),
+	Pair(Eq(check_one("scope", T05.Pair(T05.Fn(Empty, Empty), Empty), pair({x} => x, t)), false),
+	Pair(Eq(check_one("opaque", OpaqueEq, {_x} => t), false),
+	Pair(Eq(contradiction, false),
+	Eq(T05.check_module(nil, T05.make_record(nil, nil)), true))))))))))))))))) :=
+	{_name, _f, _v} => pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, pair(t, t)))))))))))))

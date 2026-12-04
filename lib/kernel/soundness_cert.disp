@@ -4,9 +4,10 @@
 // checker verifies. Exporting `soundness_cert` under `cert_chain` promotes `W1.check_module`
 // to `t0-grounded` once `T_0.5` is itself grounded in `T_0` (`src/elab/driver.ts`).
 //
-// `T_0.5` runs at depth 6 / fuel 512, so a law quantifies over a symbolic argument only
-// where `T_0.5` can push it through the kernel's code; deeper evaluator laws are stated
-// on concrete instances. Binder order matters for `as` laws: an innermost binder that
+// `T_0.5` runs at depth 6 / fuel 4096 (`T05_DEPTH` / `T05_FUEL`), enough to push a symbolic
+// argument through one evaluator step, a few machine steps, or an evaluator-map lookup; the
+// verdicts of `T_1`'s whole `check_module` are stated on concrete claims, which `T_0.5` runs
+// on its concrete fast path. Binder order matters for `as` laws: an innermost binder that
 // leaves the payload constant compiles to a literal `seed_as` cut, which `T_0.5` only
 // admits at a `T_0.5` `Pi` type.
 // lint-allow-file(no-tree-type)
@@ -87,16 +88,18 @@ let ev_at := {fuel, f, x} =>
 	ev_run(E_check_base, fuel, 0, m_start(conc(f), conc(x)), {_E, _fl, _nx, v} => found(to_raw(v)))
 
 step_leaf_agrees : {x : Tree} -> Eq(ev_at(1, t, x), found(t(x))) := {_x} => t
-step_stem_agrees : Eq(ev_at(1, t(3), 7), found(pair(3, 7))) := t
-step_k_agrees : Eq(ev_at(1, pair(t, 5), 7), found(5)) := t
-step_s_k_discard_agrees : Eq(ev_at(1, pair(t(pair(t, pair(t, 4))), t), 6), found(4)) := t
-step_tri_leaf_agrees : Eq(ev_at(1, pair(pair(t(9), t), t), t), found(t(9))) := t
+step_stem_agrees : {a : Tree} -> {x : Tree} -> Eq(ev_at(1, t(a), x), found(pair(a, x))) := {_a, _x} => t
+step_k_agrees : {a : Tree} -> {x : Tree} -> Eq(ev_at(1, pair(t, a), x), found(a)) := {_a, _x} => t
+step_s_k_discard_agrees : {a : Tree} -> {x : Tree} -> Eq(ev_at(1, pair(t(pair(t, pair(t, a))), t), x), found(a)) :=
+	{_a, _x} => t
+step_tri_leaf_agrees : {l : Tree} -> {s : Tree} -> {b : Tree} -> Eq(ev_at(1, pair(pair(t(l), s), b), t), found(t(l))) :=
+	{_l, _s, _b} => t
 m_settle_done : {v : Tree} -> Eq(m_settle(m_done(v)), m_done(v)) := {_v} => t
 m_step_done : {v : Tree} -> Eq(m_step(m_done(v)), m_done(v)) := {_v} => t
 m_advance_zero : {m : Tree} -> Eq(m_advance(m, 0), m) := {_m} => t
 m_advance_done : {v : Tree} -> {n : Nat} -> Eq(m_advance(m_done(v), n), m_done(v)) := {_v, _n} => t
-m_advance_leaf : Eq(m_advance(m_start(t, 5), 3), m_done(t(5))) := t
-m_advance_stem : Eq(m_advance(m_start(t(2), 5), 3), m_done(pair(2, 5))) := t
+m_advance_leaf : {x : Tree} -> {n : Nat} -> Eq(m_advance(m_start(t, x), succ(n)), m_done(t(x))) := {_x, _n} => t
+m_advance_stem : {a : Tree} -> {x : Tree} -> Eq(m_advance(m_start(t(a), x), 3), m_done(pair(a, x))) := {_a, _x} => t
 
 // ================================================================ 4. Evaluator-map algebraic & wall laws
 let call_app := {E, f, x} => ev_run(E, 1, 0, m_run(f, x, nil), {_E, fl, _nx, _r} => done(fl))
@@ -111,8 +114,8 @@ with_subst_preserves_conc : {u : Tree} -> {val : Tree} -> {x : Tree} -> Eq(subst
 base_eq_refl : {x : Tree} -> Eq(base_eq(E_check_base, conc(x), conc(x)), "True") := {_x} => t
 with_eq_hits : Eq(ev_check_eq(with_eq(unk(1), unk(2), E_check_base), unk(1), unk(2)), "True") := t
 with_eq_sym : Eq(ev_check_eq(with_eq(unk(1), unk(2), E_check_base), unk(2), unk(1)), "True") := t
-with_abstract_blocks_app :
-	Eq(call_app(with_abstract(5, unk(1), E_check_base), unk(1), conc(3)), wall(barrier("Apply", "Abstract"))) := t
+with_abstract_blocks_app : {x : Tree} ->
+	Eq(call_app(with_abstract(5, unk(1), E_check_base), unk(1), conc(x)), wall(barrier("Apply", "Abstract"))) := {_x} => t
 let quot_ev := with_quot_sym(conc(W1.Nat), conc(W1.is_zero), unk(1), E_check_base)
 with_quot_blocks_tri : Eq(call_app(quot_ev, conc(W1.is_stem), unk(1)), wall(barrier("Inspect", "Quot"))) := t
 strict_subterm_leaf_false : {x : Tree} -> Eq(raw_strict_subterm(x, t), false) := {_x} => t
@@ -130,7 +133,8 @@ let FakeType := t(W1.Nat.fst, t(t, pair(0, pair(t, pair(
 )))))
 
 t1_accepts_unit : Eq(t1_verdict("unit", W1.Unit, t), true) := t
-t1_rejects_empty_leaf : Eq(t1_rejects("lie", W1.Empty, t), true) := t
+t1_rejects_empty : {name : Tree} -> {v : Tree} -> Eq(t1_rejects(name, W1.Empty, v), true) := {_name, _v} => t
+t1_rejects_false_eq : {name : Tree} -> Eq(t1_rejects(name, W1.Eq(0, 1), t), true) := {_name} => t
 t1_rejects_absurd_id : Eq(t1_rejects("absurd", UnitToEmpty, {u} => u), true) := t
 t1_rejects_type_in_type : Eq(t1_rejects("girard", W1.Type_0, W1.Type_0), true) := t
 t1_trusts_nat : Eq(is_trusted_fns(type_fns(W1.Nat)), true) := t
@@ -138,19 +142,36 @@ t1_untrusted_forgery : Eq(is_trusted_fns(type_fns(FakeType)), false) := t
 t1_rejects_forged_type : Eq(t1_rejects("forged", W1.Type_0, FakeType), true) := t
 t1_rejects_forged_absurd : Eq(t1_rejects("forged_absurd", W1.Pi(FakeType, {_x} => W1.Empty), {_x} => 0), true) := t
 
-/// The four false claims `pair(T, v)` the certificate refutes, selected by two `Bool`s
-let refuted := {b1, b2} =>
-	if (b1) { if (b2) { pair(W1.Empty, t) } else { pair(UnitToEmpty, {u} => u) } }
-	else { if (b2) { pair(W1.Type_0, W1.Type_0) } else { pair(W1.Type_0, FakeType) } }
+let EmptyToEmpty := W1.Pi(W1.Empty, {_x} => W1.Empty)
+/// A dependent law over a two-field record: its second field is `false`
+let RecLaw := W1.Sigma(W1.Record(cons(W1.Bool, cons(W1.Bool, nil))), {r} => W1.Eq(r.snd, false))
+t1_accepts_record_law : Eq(t1_verdict("law", RecLaw, pair(pair(true, false), t)), true) := t
+
+/// The eight false claims `pair(T, v)` the certificate refutes, selected by three `Bool`s
+let refuted := {b1, b2, b3} =>
+	if (b1) {
+		if (b2) { if (b3) { pair(W1.Empty, t) } else { pair(UnitToEmpty, {u} => u) } }
+		else { if (b3) { pair(W1.Eq(0, 1), t) } else { pair(W1.Type_0, W1.Type_0) } }
+	}
+	else {
+		if (b2) { if (b3) { pair(W1.Type_0, FakeType) } else { pair(W1.Pi(FakeType, {_x} => W1.Empty), {_x} => 0) } }
+		else {
+			if (b3) { pair(W1.Pair(EmptyToEmpty, W1.Empty), pair({x} => x, t)) }
+			else { pair(RecLaw, pair(pair(true, true), t)) }
+		}
+	}
 
 /// The certificate: `T_1`'s `check_module` refuses each claim `Empty`, `Unit -> Empty`,
-/// `Type_0 : Type_0`, and a forged trusted former, while still accepting `Unit`.
-/// `W1.check_module` is applied inside the `Bool` family so the type names that exact tree.
-soundness_cert : {b1 : Bool} -> {b2 : Bool} ->
+/// `Eq(0, 1)`, `Type_0 : Type_0`, a forged trusted former (as a type and as a domain),
+/// `Pair(Empty -> Empty, Empty)` (a binder's `Empty` must not leak into the second field),
+/// and a record-dependent law whose second field is `true` (`record_check_fields` must hand the
+/// whole record to the family), while still accepting `Unit`. `W1.check_module` is applied
+/// inside the `Bool` family so the type names that exact tree.
+soundness_cert : {b1 : Bool} -> {b2 : Bool} -> {b3 : Bool} ->
 	Pair(Eq(is_fork(W1.check_module(
-			cons(pair("claim", refuted(b1, b2).fst), nil),
-			W1.make_record(cons("claim", nil), cons(W1.list_const(refuted(b1, b2).snd), nil)))), true),
+			cons(pair("claim", refuted(b1, b2, b3).fst), nil),
+			W1.make_record(cons("claim", nil), cons(W1.list_const(refuted(b1, b2, b3).snd), nil)))), true),
 		Eq(t1_verdict("unit", W1.Unit, t), true)) :=
-	{_b1, _b2} => pair(t, t)
+	{_b1, _b2, _b3} => pair(t, t)
 
 elab_settings := cons(pair("cert_chain", pair(W1.check_module, 0)), elab_settings)

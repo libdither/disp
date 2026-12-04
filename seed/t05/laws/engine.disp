@@ -1,0 +1,28 @@
+// `T_0`-checked laws for the `T_0.5` stepper `t05_engine`: a pruned environment (an absurd
+// assumption) accepts outright, zero fuel rejects outright, and `Assume` turns `Empty` and
+// false equations into a pruned layer, for every depth, fuel, machine, and continuation.
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+let run_req := {env, d, f, nx, m, k} => t05_engine(pair(0, pair(env, pair(d, pair(f, pair(nx, pair(m, k)))))))
+let check_req := {env, d, f, nx, T, v, k} => t05_engine(pair(1, pair(env, pair(d, pair(f, pair(nx, pair(T, pair(v, k))))))))
+let assume := {env, T, u} => t05_engine(pair(2, pair(env, pair(T, u))))
+let pruned := cons(LPruned, nil)
+
+run_pruned : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {nx} => Pi(Tree, {m} => Pi(Tree, {k} =>
+	Eq(run_req(pruned, d, f, nx, m, k), true)))))) := {_d, _f, _nx, _m, _k} => t
+check_pruned : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {nx} => Pi(Tree, {T} => Pi(Tree, {v} => Pi(Tree, {k} =>
+	Eq(check_req(pruned, d, f, nx, T, v, k), true))))))) := {_d, _f, _nx, _T, _v, _k} => t
+run_no_fuel : Pi(Nat, {d} => Pi(Tree, {nx} => Pi(Tree, {m} => Pi(Tree, {k} =>
+	Eq(run_req(nil, d, 0, nx, m, k), false))))) := {_d, _nx, _m, _k} => t
+check_no_fuel : Pi(Nat, {d} => Pi(Tree, {nx} => Pi(Tree, {T} => Pi(Tree, {v} => Pi(Tree, {k} =>
+	Eq(check_req(nil, d, 0, nx, T, v, k), false)))))) := {_d, _nx, _T, _v, _k} => t
+run_done : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {nx} => Pi(Tree, {v} =>
+	Eq(run_req(nil, d, succ(f), nx, pair(0, v), {_e, _fl, _nx, r} => r == v), true))))) := {_d, _f, _nx, _v} => t
+
+assume_empty_prunes : Pi(Tree, {u} => Eq(assume(nil, v_conc(TEmpty), u), pruned)) := {_u} => t
+assume_false_eq_prunes : Pi(Tree, {u} => Eq(assume(nil, v_conc(TEq(0, 1)), u), pruned)) := {_u} => t
+assume_pruned_stays : Pi(Tree, {T} => Pi(Tree, {u} => Eq(assume(pruned, v_conc(T), u), pruned))) := {_T, _u} => t

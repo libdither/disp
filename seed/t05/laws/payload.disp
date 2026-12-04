@@ -1,0 +1,25 @@
+// `T_0`-checked laws: an `Eq` / `Sigma` / `Pi` type whose payload is not a pair is never
+// inhabited, never assumed into a layer, and never a level-0 type, for every depth and fuel.
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+let assume := {env, T, u} => t05_engine(pair(2, pair(env, pair(T, u))))
+
+eq_stem_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} => Pi(Tree, {v} =>
+	Eq(t05_check(d, f, pair(6, t(x)), v), false))))) := {_d, _f, _x, _v} => t
+eq_leaf_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {v} => Eq(t05_check(d, f, pair(6, t), v), false)))) := {_d, _f, _v} => t
+sigma_stem_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} => Pi(Tree, {v} =>
+	Eq(t05_check(d, f, pair(7, t(x)), v), false))))) := {_d, _f, _x, _v} => t
+pi_stem_rejects : Pi(Nat, {d} => Pi(Nat, {f} => Pi(Tree, {x} => Pi(Tree, {v} =>
+	Eq(t05_check(d, f, pair(8, t(x)), v), false))))) := {_d, _f, _x, _v} => t
+
+eq_stem_assumes_nothing : Pi(Tree, {x} => Pi(Tree, {u} => Eq(assume(nil, v_conc(pair(6, t(x))), u), nil))) := {_x, _u} => t
+sigma_stem_assumes_nothing : Pi(Tree, {x} => Pi(Tree, {u} => Eq(assume(nil, v_conc(pair(7, t(x))), u), nil))) := {_x, _u} => t
+pi_stem_assumes_nothing : Pi(Tree, {x} => Pi(Tree, {u} => Eq(assume(nil, v_conc(pair(8, t(x))), u), nil))) := {_x, _u} => t
+
+type0_rejects_eq_stem : Pi(Nat, {f} => Pi(Tree, {x} => Eq(t05_is_type0(f, nil, v_conc(pair(6, t(x)))), false))) := {_f, _x} => t
+type0_rejects_sigma_stem : Pi(Nat, {f} => Pi(Tree, {x} => Eq(t05_is_type0(f, nil, v_conc(pair(7, t(x)))), false))) := {_f, _x} => t
+type0_has_eq : Pi(Nat, {f} => Pi(Tree, {a} => Pi(Tree, {b} => Eq(t05_is_type0(succ(f), nil, v_conc(TEq(a, b))), true)))) := {_f, _a, _b} => t

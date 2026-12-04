@@ -17,3 +17,7 @@ raw_safe_not_fn : Pi(Nat, {f} => Pi(Tree, {u} => Pi(Tree, {A} => Pi(Tree, {fam} 
 
 as_is_seed_as : Pi(Tree, {T} => Pi(Tree, {g} => Eq(t05_as(T, g), seed_as(T, g)))) := {_T, _g} => t
 as_identity : Pi(Tree, {T} => Pi(Tree, {x} => Eq(t05_as(T, {y} => pair(y, y))(x), pair(x, x)))) := {_T, _x} => t
+
+// A symbol is plain data only when its layer says it is a `Bool`, `Nat`, or `Tree`.
+raw_safe_nat_sym : Pi(Nat, {f} => Pi(Tree, {u} => Eq(t05_raw_safe(succ(f), cons(LNat(u), nil), v_sym(u)), true))) := {_f, _u} => t
+raw_safe_unknown_sym : Pi(Nat, {f} => Pi(Tree, {u} => Eq(t05_raw_safe(f, nil, v_sym(u)), false))) := {_f, _u} => t
