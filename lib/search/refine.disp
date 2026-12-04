@@ -82,7 +82,7 @@ ViewScorer : Type_0 -> Type := {T} => View(T) -> Score
 
 impl View {
 	/// Tier-0 anchor view: the spec itself
-	refl : {T : Type_0, spec : T} -> View(T) :=> View.new{
+	refl : {T : SetType_0, spec : T} -> View(T) :=> View.new{
 		label := "spec"
 		spec := spec
 		value := spec
@@ -100,7 +100,7 @@ impl View {
 	}
 
 	/// Tier-1 representation-changing view across `e : Equiv(A, B)` (conjugates `g` back to `A -> A`)
-	of_equiv : {label : Tree, A : Type_0, B : Type_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))} -> View(A -> A) :=> {
+	of_equiv : {label : Tree, A : SetType_0, B : SetType_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))} -> View(A -> A) :=> {
 		let (to, from, l_inv, _) := e
 		View.new{
 			label := label
@@ -142,7 +142,7 @@ let views_best_go := {_T, vs, sv, cur} =>
 
 impl Entry {
 	/// Create a fresh library entry initialized with its Tier-0 `"spec"` view
-	from_spec : {T : Type_0, name : Tree, spec : T} -> Entry(T) :=> Entry.new{
+	from_spec : {T : SetType_0, name : Tree, spec : T} -> Entry(T) :=> Entry.new{
 		name := name
 		spec := spec
 		views := [View.refl(T, spec)]

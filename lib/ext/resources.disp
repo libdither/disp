@@ -99,13 +99,14 @@ raw {
 		let (domain, max_v) := unpack_v2(payload)
 		with_usage(u, Val.conc_val(max_v), domain, backing, E)
 	}
+	usage_dom_fns := Former.mk(usage_dom_chk, usage_dom_asm, "UsageDom", [], t, t)
 	let usage_fns := PiFormer{
 		tag := "UsagePi",
 		caps := ["Fn"],
 		shape := {d_v} => { let (_mn, _mx, A_v, fam_v) := unpack_v4(d_v); Shape.dep(A_v, fam_v, false, Val.leaf) },
 		unpack := {d_v} => {
 			let (_mn, max_v, A_v, fam_v) := unpack_v4(d_v)
-			pair(mk_type_val(Val.fork(A_v, max_v), usage_dom_chk, usage_dom_asm), pair(fam_v, A_v))
+			pair(Former.val(0, Val.fork(A_v, max_v), usage_dom_fns), pair(fam_v, A_v))
 		},
 		rec_mode := "Rec",
 		around_eval := {_d_v, arg, _backing, run_eval} => {
@@ -177,7 +178,7 @@ raw {
 		let (tag_v, domain, codomain, init_v, step_v) := unpack_v5(cap_data)
 		ObsEval.expose_cap(h, tag_v, domain, codomain, init_v, step_v, backing, E)
 	}
-	let eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "", [], t, t)
+	eff_cap_fns := Former.mk(eff_cap_chk, eff_cap_asm, "EffCap", [], t, t)
 	let eff_fns := PiFormer{
 		tag := "EffectFn",
 		caps := ["Fn", "Eff"],
@@ -263,11 +264,12 @@ raw {
 	let sens_dom_asm := define_asm(
 		{payload, u, E} => with_sens_ops(Val.right(payload), u, E),
 		{payload, u, c_v, E} => assume_of_v(Val.left(payload))(u, pair("Some", c_v), E))
+	sens_dom_fns := Former.mk(sens_dom_chk, sens_dom_asm, "SensDom", [], t, t)
 	let sens_fns := PiFormer{
 		tag := "Sens",
 		unpack := {d_v} => {
 			let (_r_v, Nat_v, add_v) := unpack_v3(d_v)
-			pair(mk_type_val(Val.fork(Nat_v, add_v), sens_dom_chk, sens_dom_asm), pair(Val.fork(Val.leaf, Nat_v), Nat_v))
+			pair(Former.val(0, Val.fork(Nat_v, add_v), sens_dom_fns), pair(Val.fork(Val.leaf, Nat_v), Nat_v))
 		},
 		tag_of := {d_v} => { let (r_v, Nat_v, _add) := unpack_v3(d_v); pair("Sens", pair(Val.conc_val(r_v), Nat_v)) },
 		around_eval := {d_v, _arg, backing, run_eval} =>

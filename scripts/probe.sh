@@ -79,6 +79,8 @@ if [ -n "$PRINT" ]; then
   grep -v '^\[memo\]\|^\[rss\]' <<<"$OUT" | annotate
 else
   grep -v '^\[memo\]\|^\[rss\]' <<<"$OUT" | grep -v -E 'mismatch:|^\s+(lhs|rhs) =' | tail -4
+  # surface any `error:` lines that `tail -4` may have clipped
+  grep -E '^error:' <<<"$OUT" | grep -v -F -x -f <(grep -v '^\[memo\]\|^\[rss\]' <<<"$OUT" | grep -v -E 'mismatch:|^\s+(lhs|rhs) =' | tail -4) | annotate || true
   # every failing equation, in snippet coordinates, with both sides
   grep -A2 -E '^\s*\[[^]]*:[0-9]+\] mismatch:' <<<"$OUT" | grep -v '^--$' | cut -c1-200 | annotate | sed 's/^/   /'
 fi

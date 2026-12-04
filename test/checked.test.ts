@@ -7,7 +7,8 @@ import { join } from "node:path"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
-import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { createOptInstaller, type OptInstaller } from "../src/run.js"
+import { getBackend, defaultBackendName, isCI } from "../src/eval/registry.js"
 import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
@@ -23,15 +24,24 @@ type ScopedSession = Session<Tree> & {
 
 describe("kernel check_module rejections", () => {
   let session!: ScopedSession
+  let optInstaller: OptInstaller | null = null
 
   beforeAll(() => {
     session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
       .createSession() as unknown as ScopedSession
     loadMemoCache(session)
+    const obj = !isCI && process.env.DISP_OPT_OBJECTIVE !== "none"
+      ? (process.env.DISP_OPT_OBJECTIVE ?? "x86-latency")
+      : undefined
+    optInstaller = createOptInstaller(session, { objective: obj, requireExisting: true })
   })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {
-    if (session.endScope) session.endScope(collectSessionRoots(session))
+    if (session.endScope) {
+      const roots = collectSessionRoots(session)
+      if (optInstaller) roots.push(...optInstaller.keepHandles())
+      session.endScope(roots)
+    }
     else session.clearCaches?.()
   })
   afterAll(() => { session.dispose?.() })
@@ -41,7 +51,10 @@ describe("kernel check_module rejections", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-checked-"))
     const mod = join(dir, "mod.disp")
     writeFileSync(mod, `open use "${LIB}/kernel/prelude.disp"\n${body}\n`)
-    return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), { session })
+    return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), {
+      session,
+      ...(optInstaller ? { onItem: optInstaller.onParseItem } : {}),
+    })
   }
   it("a well-typed definition loads", () => {
     expect(load(`next : Nat -> Nat := {n} => succ(n)`)).not.toThrow()
@@ -449,16 +462,16 @@ raw {
       undistribute : [A, B, C] -> {e : (A * B) + (A * C)} -> A * (B + C) :=>
         match e { Either.Left(ab) => (ab.fst, Either.Left(ab.snd)), Either.Right(ac) => (ac.fst, Either.Right(ac.snd)) }
 
-      left_inv : [A, B, C] -> {p : A * (B + C)} -> undistribute(distribute(p)) <-> p :=>
+      left_inv : {A, B, C : SetType_0, p : A * (B + C)} -> undistribute(distribute(p)) <-> p :=>
         match p.snd { Either.Left(_b) => t, Either.Right(_c) => t }
 
-      right_inv : [A, B, C] -> {e : (A * B) + (A * C)} -> distribute(undistribute(e)) <-> e :=>
+      right_inv : {A, B, C : SetType_0, e : (A * B) + (A * C)} -> distribute(undistribute(e)) <-> e :=>
         match e { Either.Left(_ab) => t, Either.Right(_ac) => t }
 
       // Explicit carrier override <->[T] and inferred Bool / function / pair paths
       fn_path : ({b} => not(not(b))) <->[Bool -> Bool] ({b} => b) := t
       bool_eq_path : {b : Bool} -> (not(not(b)) == b) <-> true :=> if (b) { t } else { t }
-      pair_swap : {A, B : Type, p : A * B} -> ((p.fst, p.snd) <-> p) :=> t
+      pair_swap : {A, B : SetType_0, p : A * B} -> ((p.fst, p.snd) <-> p) :=> t
     `
     expect(load(good)).not.toThrow()
 

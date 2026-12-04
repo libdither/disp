@@ -6,44 +6,16 @@ raw {
 	open use raw "../record.disp"
 	open use raw "engine.disp"
 	open use raw "formers.disp"
+	open use raw "types.disp"
 	open use raw "kernel.disp"
+	let _wld := use raw "../ext/worlds.disp"
 
-	// ---------------------------------------------------------------- standard base types
-	// lint-allow(no-tree-type)
-	rec NatP :: {v : Tree} -> Bool :=>
-		if (is_leaf(v)) { true }
-		else if (is_fork(v)) { if (is_leaf(v.fst)) { NatP(v.snd) } else { false } }
-		else { false }
-	// lint-allow(no-tree-type)
-	BoolP :: {v : Tree} -> Bool :=>
-		if (is_leaf(v)) { true }
-		else if (is_stem(v)) { is_leaf(stem_child(v)) }
-		else { false }
-
-	Nat := Data(NatP)
-	Bool := Data(BoolP)
-
-	// Stratified cumulative universes: `Type_0 : Type_1 : Type_2 : ...` (`Type := Type_0`)
-	Type_0 := Universe(0)
-	Type_1 := Universe(1)
-	Type_2 := Universe(2)
-	// lint-allow(no-trivial-alias)
-	Type := Type_0
-	TypeFam := UnivFam(0)
+	// ---------------------------------------------------------------- 0-truncated set sub-universe (`SetType_i ⊆ Type_i`)
+	SetType := _wld.SetType
+	SetType_0 := _wld.SetType_0
+	SetType_1 := _wld.SetType_1
 
 	// ---------------------------------------------------------------- surface wrappers over kernel formers
-	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(LinearPi)`).
-	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
-		if (is_zero(type_level(A))) { {fam} => fn_former(A, fam) }
-		else {
-			let tag := type_former(A)
-			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
-			else { {fam} => fn_former(A, fam) }
-		}
-	/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)`/`Pi(TotalType_i)` folds at compile time
-	Pi := mk_world_pi(PiRaw)
-	/// `A` seen from the universe level of the type `R` (how a dependent record's constructor takes its fields)
-	LiftTo := {R} => Lift(type_level(R))
 	Record := {spec} =>
 		if (is_stem(spec)) {
 			let inner := stem_child(spec)

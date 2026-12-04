@@ -29,28 +29,88 @@ raw {
 		if (is_zero(arity)) { AbsAt(lvl, key) }
 		else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
 
-	/// Formation rules that a type's header level alone does not show (shallow: the outermost former only).
-	/// A dependent `Sigma`/`Pi` is not walked here: its fiber levels are checked whenever a value is checked
-	let formation_chk := {T_v} => {
+	/// Honest minimum universe level implied by a built `TypeVal`'s former tag and payload (blocks forged low headers)
+	let honest_level_ok := {T_v} => {
+		let hdr := type_level_v(T_v)
 		let tag := type_former_v(T_v)
-		if (tag == "ADT") { adt_formation_chk(type_data_v(T_v)) }
-		else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(T_v)))), {_} => Why.fault(Why.bad_form("DataLvl"))) }
-		else { Chk.pure(t) }
+		let d_v := type_data_v(T_v)
+		if (tag == "Univ") { Val.is_conc(d_v) && nat_le(succ(Val.conc_val(d_v)), hdr) }
+		else if (tag == "UnivOp") {
+			let lv := Val.left(d_v)
+			Val.is_conc(lv) && nat_le(succ(Val.conc_val(lv)), hdr)
+		}
+		else if (tag == "SubUniv") {
+			let (_, _, ul_v, _) := unpack_v4(d_v)
+			Val.is_conc(ul_v) && nat_le(succ(Val.conc_val(ul_v)), hdr)
+		}
+		else if (tag == "Implicit") { nat_le(1, hdr) }
+		else if (tag == "Forall") { nat_le(type_level_v(Val.left(d_v)), hdr) }
+		else if (tag == "Path") {
+			let inner := Val.left(d_v)
+			let il := type_level_v(inner)
+			let pl := if (is_succ(il) && is_former_v(inner, "Univ")) { nat_pred(il) } else { il }
+			nat_le(pl, hdr)
+		}
+		else { true }
+	}
+
+	/// Recursive formation check over `Shape` (`Pos`/`Sub`/`Dep`/`ADT`) plus honest header levels
+	let rec formation_chk_go := {depth, max_lvl, T_v} => {
+		E <- Chk.get_ev
+		let rv := Eval.deep_resolve(E, T_v)
+		if (Eval.has_tag(E, pair("Univ", max_lvl), rv)) { Chk.pure(t) }
+		else if (not(is_trusted_type(E, rv))) { Chk.fail(Why.fault(Why.not_type(diag_val(E, rv)))) }
+		else if (not(nat_le(type_level_v(rv), max_lvl))) { Chk.fail(Why.fault(Why.level_high(type_level_v(rv), max_lvl))) }
+		else if (not(honest_level_ok(rv))) { Chk.fail(Why.fault(Why.level_high(type_level_v(rv), max_lvl))) }
+		else {
+			let tag := type_former_v(rv)
+			if (tag == "ADT") { adt_formation_chk(type_data_v(rv)) }
+			else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(rv)))), {_} => Why.fault(Why.bad_form("DataLvl"))) }
+			else if (is_zero(depth)) { Chk.pure(t) }
+			else {
+				let meta := type_meta_v(rv)
+				if (not(is_fork(meta))) { Chk.pure(t) }
+				else {
+					let (_t, _cap, shape_fn, _fc) := meta
+					if (is_leaf(shape_fn)) { Chk.pure(t) }
+					else {
+						let d1 := nat_pred(depth)
+						let hdr := type_level_v(rv)
+						let sh := shape_fn(type_data_v(rv))
+						let chk_list := fix({go_l, ts} =>
+							if (Val.is_leaf(ts)) { Chk.pure(t) }
+							else { _ <- formation_chk_go(d1, hdr, Val.left(ts)); go_l(Val.right(ts)) })
+						if (sh.fst == "Pos") {
+							let (tys_v, _neg) := sh.snd
+							if (tag == "Path" && not(Val.is_leaf(tys_v))) {
+								let inner := Eval.deep_resolve(E, Val.left(tys_v))
+								let ilim := if (is_former_v(inner, "Univ")) { succ(hdr) } else { hdr }
+								_ <- formation_chk_go(d1, ilim, inner)
+								chk_list(Val.right(tys_v))
+							} else { chk_list(tys_v) }
+						}
+						else if (sh.fst == "Sub") { chk_list(sh.snd) }
+						else if (sh.fst == "Quant") { let (U_v, _F_v) := sh.snd; formation_chk_go(d1, hdr, U_v) }
+						else if (sh.fst == "Dep") {
+							let (A_v, fam_v, _dom_pos, _neg) := sh.snd
+							_ <- formation_chk_go(d1, hdr, A_v)
+							if (Val.k_shaped(fam_v)) { formation_chk_go(d1, hdr, Val.right(fam_v)) }
+							else { Chk.pure(t) }
+						}
+						else { Chk.pure(t) }
+					}
+				}
+			}
+		}
 	}
 
 	/// Stratified, cumulative universe `Universe(lvl)` (`Type_lvl : Type_{lvl+1}`, preventing Girard's paradox)
-	/// Intro: accept any well-formed type with `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
+	/// Intro: accept any well-formed trusted type with honest `type_level <= lvl` | Elim: assume opaque type tagged `Univ(lvl)`
 	let univ_chk := Chk.from({lvl_v, v} => {
 		let lvl := Val.conc_val(lvl_v)
 		Chk.if_tagged(pair("Univ", lvl), v, {
-			E <- Chk.get_ev
-			let rv := Eval.deep_resolve(E, v)
-			if (not(is_type_v(rv))) { Chk.fail(Why.fault(Why.not_type(diag_val(E, rv)))) }
-			else if (not(nat_le(type_level_v(rv), lvl))) { Chk.fail(Why.fault(Why.level_high(type_level_v(rv), lvl))) }
-			else {
-				_ <- formation_chk(rv)
-				Chk.pure(v)
-			}
+			_ <- formation_chk_go(4, lvl, v)
+			Chk.pure(v)
 		})
 	})
 
@@ -176,6 +236,29 @@ raw {
 			_   <- Chk.val(B_v, f)
 			Chk.pure(f)
 		}))
+	/// Extract level-0 candidate type arguments from `T_x`'s `Shape` descriptor (for `Implicit` instantiation)
+	let rec val_list_to_list := {ts} =>
+		if (Val.is_leaf(ts)) { [] } else { cons(Val.left(ts), val_list_to_list(Val.right(ts))) }
+	let shape_inst_cands := {E, T_x} => {
+		let meta := type_meta_v(T_x)
+		if (not(is_fork(meta))) { [] }
+		else {
+			let (_tag, _cap, shape_fn, _fc) := meta
+			if (is_leaf(shape_fn)) { [] }
+			else {
+				let sh := shape_fn(type_data_v(T_x))
+				let raw :=
+					if (sh.fst == "Pos") { let (tys_v, _neg) := sh.snd; val_list_to_list(tys_v) }
+					else if (sh.fst == "Dep") {
+						let (A_v, fam_v, _dom_pos, _neg) := sh.snd
+						if (Val.k_shaped(fam_v)) { [Val.right(fam_v), A_v] } else { [A_v] }
+					}
+					else { [] }
+				raw.filter({c} => ty_small(E, c))
+			}
+		}
+	}
+
 	let erased_asm := define_asm(
 		{F_v, g, E} =>
 			with_tag(g, pair("Erased", F_v),
@@ -199,10 +282,15 @@ raw {
 					let T_x := a_opt.snd
 					let ans1 := try_inst(T_x)
 					if (is_yes(ans1)) { ans1 }
-					else if (is_former_v(T_x, "List")) {
-						try_inst(type_data_v(T_x))
+					else {
+						let try_cands := fix({go_c, cs} =>
+							if (cs.is_nil) { ans1 }
+							else {
+								let r := try_inst(cs.head)
+								if (is_yes(r)) { r } else { go_c(cs.tail) }
+							})
+						try_cands(shape_inst_cands(self, T_x))
 					}
-					else { ans1 }
 				}
 				else if (Val.is_conc(x)) { try_inst(Val.conc(The(Any, Val.conc_val(x)))) }
 				else { try_inst(the_t_v(Val.conc(Any), x)) }

@@ -38,6 +38,10 @@ export type SugarName =
   | "Either"        // `A + B` sum type former
   | "as"            // inline `(e : T)` verified type ascription combinator
   | "type_world"    // world sub-universe restricting legal type annotations in this scope
+  | "seed_root"     // pinned `T_0` (`seed_check_module`) tree verified against `seed/seed.lock.json`
+  | "seed_depth"    // optional depth override for `seed_root`
+  | "seed_fuel"     // optional fuel override for `seed_root`
+  | "cert_chain"    // certified checker hook (`pair(targetChecker, label)`) grounded in `T_0`
 
 // Desugars that emit a var (binder->Pi, match's prod, the parser's eff_bind)
 // mark it with this prefix; exprToCir resolves the mark through sugarTree so

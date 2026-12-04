@@ -19,6 +19,20 @@ import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { registerField, registerVariant } from "./fields.js"
 import { sugarTree } from "./vocab.js"
+import {
+  classifyProvenance,
+  computeVerifyKey,
+  decodeSmallNat,
+  encodeSmallNat,
+  lookupVerifyCache,
+  recordSessionProvenance,
+  recordVerifyCache,
+  sessionHashTree,
+  trustedSeedRootHash,
+  verifyCacheEnabled,
+  type ComputedVerifyKey,
+  type ProvenanceTier,
+} from "./verify-cache.js"
 import { printValue, formatWhy } from "../format/print.js"
 import type { Expr } from "../parse.js"
 
@@ -77,6 +91,7 @@ type FileCtx = {
   raw: boolean
   abs?: string
   fills: Map<string, Tree>
+  fillEntries?: Map<string, ScopeEntry>
   givens: CoreGiven<any>[]
   givenSeen: Set<string>
   abstract?: boolean
@@ -406,6 +421,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     label: string; verdict: Tree; okTT: Tree; markKey?: string; markSet?: Set<string>
     entries?: { name: string; ty: Tree; val: Tree }[]
     formers?: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree }
+    seedDirect?: { root: Tree; dTree: Tree; fTree: Tree }
+    verifyKey?: ComputedVerifyKey | null
+    provenanceTier?: ProvenanceTier
+    certChain?: string[]
     cacheRoots?: Tree[]
   }[] = []
   const scheduledForVerification = new Set<string>()
@@ -468,7 +487,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     return { fe, body: hdr.body }
   }
 
-  function resolveUse(path: string, raw = false, fills?: Map<string, Tree>): ScopeEntry {
+  function resolveUse(path: string, raw = false, fills?: Map<string, Tree>, fillEntries?: Map<string, ScopeEntry>): ScopeEntry {
     const abs = pathResolve(dirStack[dirStack.length - 1], path)
     const rawSrc = readFileSync(abs, "utf-8")
     const fallbackFe = resolveFrontend(abs, curFrontend)
@@ -544,16 +563,18 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const hasFields = raw
       ? activeItems.some(it => (it.tag === "declare" && it.headName !== "let" && it.headName !== "given") || it.tag === "export")
       : mod.hasExports
-    const ctx: FileCtx = { isRoot: false, raw, abs, fills: supplied, givens, givenSeen: new Set(), abstract, givenHyps: abstract ? [] : undefined, givenChecks: [] }
+    const ctx: FileCtx = { isRoot: false, raw, abs, fills: supplied, fillEntries, givens, givenSeen: new Set(), abstract, givenHyps: abstract ? [] : undefined, givenChecks: [] }
     // The module auto-verify hook, captured while the module's own scope is still on
     // the stack (popped in `finally`). ONE convention for every world: a scope that
     // binds `check_module` gets its annotated exports (and checked block-lets)
     // batched into `check_module [(name, typ)…] (make_record names values)`, expected
-    // to reduce to the scope's bare `true`. The live kernel wraps its walker entry
-    // (`tree_eq (param_apply (Record typs) rec) (Ok true)`); the promoted kernel's
-    // types are predicates, so its hook is literally its Record former. Null when the
-    // name is absent — verification is then skipped (no checkable annotations).
-    let cmFormers: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null } | null = null
+    // to reduce to the scope's bare `true`. When `elab_settings` carries a verified
+    // `seed_root` matching `seed/seed.lock.json`'s pinned SHA-256, the driver invokes
+    // that exact `T_0` tree directly (`t0-root` provenance).
+    let cmFormers: {
+      checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null
+      seedRoot: Tree | null; seedDepth: Tree | null; seedFuel: Tree | null
+    } | null = null
     // Formers for the functor face (abstract mode), captured from the MODULE's own
     // scope: the typ must be built by applying ITS Pi/Record (the surface route).
     // hyp_sig drives the extension-neutral decode in readback (null = skip it).
@@ -578,7 +599,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const mkr = lookupEntry("make_record")?.tree, lc = lookupEntry("list_const")?.tree
       const tt = lookupEntry("true")?.tree
       const tw = sugarTree(lookupEntry, "type_world") ?? null
-      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw }
+      const sr = sugarTree(lookupEntry, "seed_root") ?? null
+      const sd = sugarTree(lookupEntry, "seed_depth") ?? null
+      const sf = sugarTree(lookupEntry, "seed_fuel") ?? null
+      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf }
       if (abstract) {
         const pi = lookupEntry("Pi")?.tree
         const rec = lookupEntry("Record")?.tree
@@ -719,23 +743,63 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       }
       if (typEntries.length > 0) {
         const consList = (xs: Tree[]): Tree => xs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), elab.cs.leaf())
-        const recordVal = elab.cs.apply(elab.cs.apply(cmFormers.mkRecord, consList(batchNames.map(stringToTree)), B()),
-                                   consList(batchTrees.map(v => elab.cs.apply(cmFormers.listConst, v, B()))), B())
-        // Build the verdict (lazily by default — vApply); defer the force to the
-        // single end-of-parse batch (see pendingVerifications). Keeps the elegant
-        // whole-record form; the parallelism/laziness transfers to the final force.
-        // Live kernel: `param_apply typ record = Ok true`. Standalone twin: types
-        // are predicates, so the record type applies directly — `typ record = true`.
-        const typList = consList(typEntries)
-        const checkStep1 = vApply(cmFormers.checkModule, typList)
-        const verdict = vApply(checkStep1, recordVal)
-        const okTT = cmFormers.tt
-        pendingVerifications.push({
-          label: `module ${abs}`, verdict, okTT, markKey: verKey, markSet: verSet,
-          entries: checkedEntries, formers: cmFormers,
-          cacheRoots: [cmFormers.checkModule, typList, checkStep1, recordVal, verdict],
-        })
-        scheduledForVerification.add(verKey)
+        const label = `module ${abs}`
+        const t0Hash = trustedSeedRootHash()
+        const srHash = cmFormers.seedRoot != null ? sessionHashTree(elab.cs, cmFormers.seedRoot) : null
+        const isDirectT0 = cmFormers.seedRoot != null && t0Hash != null && srHash === t0Hash
+        if (isDirectT0) {
+          // Unforgeable direct `T_0` dispatch: invoke the exact pinned `seed_check_module`
+          // tree verified against `seed/seed.lock.json` on the plain `(name, (T, v))` list.
+          const depthN = cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 6) : 6
+          const fuelN = cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 512) : 512
+          const dTree = encodeSmallNat(elab.cs, depthN)
+          const fTree = encodeSmallNat(elab.cs, fuelN)
+          const seedEntries = consList(checkedEntries.map(e =>
+            elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val))))
+          const okTT = elab.cs.leaf()
+          const vKey = computeVerifyKey(elab.cs, cmFormers.seedRoot!, elab.cs.fork(dTree, fTree), seedEntries, okTT)
+          if (vKey && verifyCacheEnabled() && lookupVerifyCache(vKey.verifyKey)) {
+            verSet.add(verKey)
+            recordSessionProvenance(elab.cs, {
+              label, tier: "t0-root", checkerHash: srHash!, verifyKey: vKey.verifyKey, fromCache: true, certChain: [srHash!],
+            })
+          } else {
+            const s1 = vApply(cmFormers.seedRoot!, dTree)
+            const s2 = vApply(s1, fTree)
+            const verdict = vApply(s2, seedEntries)
+            pendingVerifications.push({
+              label, verdict, okTT, markKey: verKey, markSet: verSet,
+              entries: checkedEntries, formers: cmFormers,
+              seedDirect: { root: cmFormers.seedRoot!, dTree, fTree },
+              verifyKey: vKey, provenanceTier: "t0-root", certChain: [srHash!],
+              cacheRoots: [cmFormers.seedRoot!, dTree, fTree, seedEntries, s1, s2, verdict],
+            })
+            scheduledForVerification.add(verKey)
+          }
+        } else {
+          const recordVal = elab.cs.apply(elab.cs.apply(cmFormers.mkRecord, consList(batchNames.map(stringToTree)), B()),
+                                     consList(batchTrees.map(v => elab.cs.apply(cmFormers.listConst, v, B()))), B())
+          const typList = consList(typEntries)
+          const okTT = cmFormers.tt
+          const vKey = computeVerifyKey(elab.cs, cmFormers.checkModule, typList, recordVal, okTT)
+          const prov = vKey ? classifyProvenance(vKey.checkerHash) : { tier: "unverified" as ProvenanceTier }
+          if (vKey && verifyCacheEnabled() && lookupVerifyCache(vKey.verifyKey)) {
+            verSet.add(verKey)
+            recordSessionProvenance(elab.cs, {
+              label, tier: prov.tier, checkerHash: vKey.checkerHash, verifyKey: vKey.verifyKey, fromCache: true, certChain: prov.certChain,
+            })
+          } else {
+            const checkStep1 = vApply(cmFormers.checkModule, typList)
+            const verdict = vApply(checkStep1, recordVal)
+            pendingVerifications.push({
+              label, verdict, okTT, markKey: verKey, markSet: verSet,
+              entries: checkedEntries, formers: cmFormers,
+              verifyKey: vKey, provenanceTier: prov.tier, certChain: prov.certChain,
+              cacheRoots: [cmFormers.checkModule, typList, checkStep1, recordVal, verdict],
+            })
+            scheduledForVerification.add(verKey)
+          }
+        }
       }
     }
     // Church-encode: \sel. sel v1 v2 ... vn
@@ -1077,8 +1141,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       return
     }
     let fill = ctx.fills.get(it.name)
-    if (fill == null && it.value != null)
+    let fillEntry: ScopeEntry | undefined = ctx.fillEntries?.get(it.name)
+    if (fill == null && it.value != null) {
       fill = compileExpr(it.value, sinks) // the default, in module scope (raw included: defaults are values)
+      const rec = curFrontend.resolveRecord?.(it.value, makeEnv(sinks))
+      if (rec) fillEntry = { ...rec, tree: fill }
+    }
     if (fill == null) {
       if (!ctx.raw) throw new Error(`given '${it.name}': unfilled`) // pre-checked in resolveUse; defensive
       // Raw, no fill, no default: bind NOTHING. The dependency is simply not in
@@ -1086,12 +1154,15 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       // references it errors as unbound, attributed to this file.
       return
     }
+    const baseEntry: ScopeEntry = fillEntry
+      ? { ...fillEntry, tree: fill, typeExpr: (it.type as Expr | null | undefined) ?? null }
+      : { tree: fill, typeExpr: (it.type as Expr | null | undefined) ?? null }
     // The fill binds BEFORE the annotation compiles, so a given's type may reference
     // the given itself (the self-typed universe dependency `given Type : Type`
     // checks the fill against itself, which is R6) as well as earlier givens.
-    define(it.name, { tree: fill, typeExpr: (it.type as Expr | null | undefined) ?? null })
+    define(it.name, baseEntry)
     const typeTree = !ctx.raw && it.type != null ? compileType(it.type) : null
-    if (typeTree != null) define(it.name, { tree: fill, type: typeTree, typeExpr: (it.type as Expr | null | undefined) ?? null })
+    if (typeTree != null) define(it.name, { ...baseEntry, type: typeTree })
     if (!ctx.raw && typeTree != null) {
       const pa = lookupEntry("param_apply")?.tree, ok = lookupEntry("Ok")?.tree, tt = lookupEntry("true")?.tree
       if (pa && ok && tt) {
@@ -1103,7 +1174,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           okTT: elab.cs.apply(ok, tt, B()),
           cacheRoots: [pa, typeTree, pa1, fill, verdict],
         })
-      } else if (lookupEntry("check_module")?.tree) {
+      } else {
         ctx.givenChecks?.push({ name: it.name, ty: typeTree, val: fill })
       }
     }
@@ -1505,6 +1576,18 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       let detail = ""
       const report = p.entries ? worldReport(p.verdict, p.entries) : null
       if (report) detail = ` — failing entr${report.length === 1 ? "y" : "ies"}: ${report.join(", ")}`
+      else if (p.entries && p.seedDirect) {
+        const bad: string[] = []
+        const { root, dTree, fTree } = p.seedDirect
+        for (const e of p.entries) {
+          const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
+          const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), one, B())
+          if (!elab.cs.equal!(v, p.okTT)) bad.push(e.name)
+        }
+        detail = bad.length > 0
+          ? ` — failing entr${bad.length === 1 ? "y" : "ies"}: ${bad.join(", ")}`
+          : " — every entry passes individually (cross-entry interaction)"
+      }
       else if (p.entries && p.formers) {
         const bad: string[] = []
         for (const e of p.entries) {
@@ -1519,6 +1602,25 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           : " — every entry passes individually (cross-entry interaction)"
       }
       throw new Error(`type check failed for ${p.label}: the value does not inhabit its declared type (the verdict is not the accepting one)${detail}`)
+    }
+    if (!assumed && p.verifyKey) {
+      const tier = p.provenanceTier ?? "unverified"
+      recordVerifyCache(p.verifyKey.verifyKey, {
+        checkerHash: p.verifyKey.checkerHash,
+        typListHash: p.verifyKey.typListHash,
+        recordValHash: p.verifyKey.recordValHash,
+        okTTHash: p.verifyKey.okTTHash,
+        tier,
+        verifiedAt: new Date().toISOString(),
+      })
+      recordSessionProvenance(elab.cs, {
+        label: p.label,
+        tier,
+        checkerHash: p.verifyKey.checkerHash,
+        verifyKey: p.verifyKey.verifyKey,
+        fromCache: false,
+        certChain: p.certChain,
+      })
     }
     if (p.cacheRoots) registerVerifiedRoots(elab.cs, p.cacheRoots)
     if (p.markKey && p.markSet) p.markSet.add(p.markKey)
