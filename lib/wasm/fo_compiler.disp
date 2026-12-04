@@ -58,11 +58,11 @@ impl Fo {
 	fn : Tree := {arity, num_locals, body} => pair("FoFn", pair(pair(arity, num_locals), body))
 	mod : Tree := {fns, entry} => pair("FoMod", pair(fns, entry))
 
-	fn_arity : Tree := {f} => f.snd.fst.fst
-	fn_locals : Tree := {f} => f.snd.fst.snd
-	fn_body : Tree := {f} => f.snd.snd
-	mod_fns : Tree := {m} => m.snd.fst
-	mod_entry : Tree := {m} => m.snd.snd
+	fn_arity : Tree := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.fst }
+	fn_locals : Tree := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.snd }
+	fn_body : Tree := {f} => { let (_, payload) := f; payload.snd }
+	mod_fns : Tree := {m} => { let (_, payload) := m; payload.fst }
+	mod_entry : Tree := {m} => { let (_, payload) := m; payload.snd }
 }
 
 // ---- 2. Operational semantics (`Fo.eval_expr`, `Fo.eval_mod`, `Fo.eval_one_step`)
@@ -95,17 +95,17 @@ let fo_eval_expr_with_oracle := {call_oracle} =>
 		}
 		else if (tag == "Fst") {
 			let v := ev(env, arg)
-			if (v.fst == "Some") { Some(pair_fst(v.snd)) } else { None }
+			if (v.fst == "Some") { let inner := v.snd; Some(inner.fst) } else { None }
 		}
 		else if (tag == "Snd") {
 			let v := ev(env, arg)
-			if (v.fst == "Some") { Some(pair_snd(v.snd)) } else { None }
+			if (v.fst == "Some") { let inner := v.snd; Some(inner.snd) } else { None }
 		}
 		else if (tag == "Eq") {
 			let av := ev(env, arg.fst)
 			if (av.fst == "Some") {
 				let bv := ev(env, arg.snd)
-				if (bv.fst == "Some") { Some(tree_eq(av.snd, bv.snd)) } else { None }
+				if (bv.fst == "Some") { Some(av.snd == bv.snd) } else { None }
 			} else { None }
 		}
 		else if (tag == "IsTag") {
