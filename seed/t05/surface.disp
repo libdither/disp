@@ -24,7 +24,7 @@ raw {
 	as := t05_as
 
 	T05_DEPTH := 6
-	T05_FUEL := 512
+	T05_FUEL := 4096
 
 	make_record := {names, vals} => pair(names, vals)
 	list_const := {x} => x
