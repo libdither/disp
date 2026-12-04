@@ -106,11 +106,9 @@
     !href.startsWith("http") && page.url.pathname === href;
 
   // the playground is an APP surface: it owns the whole viewport below the
-  // nav — no footer, no page scroll; fullscreen hides the site nav & banner too
+  // nav — no footer, no page scroll; fullscreen hides the site nav too
   const isApp = $derived(page.url.pathname.startsWith(`${base}/playground`));
   const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
-
-  let warnDismissed = $state(false);
 </script>
 
 <!-- the appearance glyphs: sun, moon, half-and-half for "follow the system", plain lines for the simple style -->
@@ -154,21 +152,6 @@
 {/snippet}
 
 <div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
-  {#if !warnDismissed && !hideChrome}
-    <div class="warnbar" role="status">
-      <span>
-        disp is under heavy development and much of the codebase is
-        AI-written — explore this website at your peril :)
-      </span>
-      <button
-        class="warn-dismiss"
-        onclick={() => (warnDismissed = true)}
-        aria-label="Dismiss warning"
-      >
-        ✕
-      </button>
-    </div>
-  {/if}
   {#if !hideChrome}
   <header class="nav">
     <nav class="container navbar">
@@ -299,7 +282,7 @@
     >
       <path
         d="M0,46 L0,34 Q20,30 32,20 Q44,30 60,32 L70,26 Q84,32 100,33 Q114,12 128,10 Q142,12 152,32 L170,34 Q186,28 198,16 Q210,28 228,32 L250,33 Q268,24 278,8 Q290,22 306,30 L330,33 Q348,29 360,22 Q374,30 392,32 L410,30 Q424,14 436,12 Q450,16 462,31 L484,33 Q500,26 512,18 Q526,28 544,32 L566,33 Q580,24 592,10 Q606,22 620,30 L644,32 Q660,28 672,20 Q686,29 702,32 L724,33 Q740,16 752,13 Q766,17 776,31 L798,33 Q814,27 826,18 Q838,28 856,32 L878,33 Q894,25 904,9 Q918,21 934,30 L958,32 Q974,28 986,21 Q1000,29 1018,32 L1038,30 Q1052,14 1064,12 Q1078,16 1090,31 L1112,33 Q1128,26 1140,18 Q1154,28 1172,32 L1200,34 L1200,46 Z"
-        fill="color-mix(in oklab, var(--g2) 16%, var(--bg-elev))"
+        fill="color-mix(in oklab, var(--g2) calc(16% * var(--flair)), var(--bg-elev))"
       />
     </svg>
     <div class="container footgrid">
@@ -342,40 +325,13 @@
     flex-direction: column;
   }
 
-  .warnbar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    padding: 0.3rem 0.9rem;
-    font-size: 0.82rem;
-    text-align: center;
-    color: color-mix(in oklab, var(--warn) 65%, var(--fg));
-    background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
-    border-bottom: 1px solid color-mix(in oklab, var(--warn) 35%, transparent);
-  }
-  .warn-dismiss {
-    flex-shrink: 0;
-    border: none;
-    background: none;
-    padding: 0 0.2rem;
-    cursor: pointer;
-    font-size: 0.78rem;
-    line-height: 1;
-    color: inherit;
-    opacity: 0.65;
-  }
-  .warn-dismiss:hover {
-    opacity: 1;
-  }
-
   .nav {
     position: sticky;
     top: 0;
     z-index: 100;
     /* solid tint, no backdrop-filter: blur on a sticky bar makes Chrome's
        rasterizer crawl (screenshots time out, scrolling pays for it too) */
-    background: color-mix(in oklab, var(--bg-elev) 96%, var(--g1));
+    background: color-mix(in oklab, var(--bg-elev) calc(100% - 4% * var(--flair)), var(--g1));
     border-bottom: 1px solid var(--border);
     /* own view-transition layer: page morphs (theatre mode) must never
        animate OVER the nav — see the group z-index below */
@@ -680,10 +636,10 @@
     margin-top: 4rem;
     background: radial-gradient(
         60% 120% at 15% 100%,
-        color-mix(in oklab, var(--g1) 9%, transparent),
+        color-mix(in oklab, var(--g1) calc(9% * var(--flair)), transparent),
         transparent 70%
       ),
-      color-mix(in oklab, var(--g2) 5%, var(--bg-elev));
+      color-mix(in oklab, var(--g2) calc(5% * var(--flair)), var(--bg-elev));
   }
   .treeline {
     position: absolute;
