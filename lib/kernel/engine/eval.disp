@@ -10,7 +10,6 @@ raw {
 	open use raw "../../record.disp"
 	open use raw "../../machine.disp"
 	open use raw "val.disp"
-	open use raw "cases.disp"
 
 	/// 4-field `Eval` record: unified handler map, substitutions, relational equality, and per-run state
 	export Record.new("Eval") {
@@ -20,7 +19,7 @@ raw {
 		resolve : Tree
 		/// Relational equality oracle `(self, a, b) -> "True" | "False" | "Stuck" | Err` (`with_eq`, `with_path_cong`)
 		eq : Tree
-		/// Per-run state: `t` (all defaults) or `pair(user_ext, scope)`
+		/// Per-run state: `t` (all defaults), `t(tr)` (defaults + trusted registry), or `pair(scope, pair(tr, user_ext))`
 		ext : Tree
 	}
 
@@ -100,66 +99,106 @@ raw {
 			if (r == "Defer") { dflt(s1, fl1, nx1, f1, x1, st1, k1) } else { r }
 		}
 
+	/// Check concrete-value tag predicates stored in `Eval.scope("CTags")` (keeps `E.app.snd` empty for concrete steps)
+	let rec ctag_match :: {xs : List(Tree), E : Eval, tag : Tree, rv : Tree} -> Bool :=>
+		if (xs.is_nil) { false }
+		else {
+			let (k, pred) := xs.head
+			if (k == rv && pred(E, tag)) { true } else { ctag_match(xs.tail, E, tag, rv) }
+		}
+
 	impl Eval {
 		ret : {v : Tree, stack : List(Tree)} -> Tree :=> ret_m(v, stack)
 
-		user_ext : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { E.ext.fst }
-		has_ext : Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { not(is_leaf(E.ext.fst)) }
-		get_scope : {E : Eval, key : Tree, dflt : Tree} -> Tree :=> if (is_leaf(E.ext)) { dflt } else { ext_get(E.ext.snd, key, dflt) }
+		user_ext : Eval -> Tree := {E} => { let ex := E.ext; if (is_fork(ex)) { let (_, p) := ex; p.snd } else { [] } }
+		has_ext : Eval -> Bool := {E} => { let ex := E.ext; if (is_fork(ex)) { let (_, p) := ex; not(is_leaf(p.snd)) } else { false } }
+		get_scope : {E : Eval, key : Tree, dflt : Tree} -> Tree :=> {
+			let ex := E.ext
+			if (is_fork(ex)) { ext_get(ex.fst, key, dflt) } else { dflt }
+		}
 
-		cap : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "Cap", t) }
-		depth :: Eval -> Nat := {E} => if (is_leaf(E.ext)) { CHECK_DEPTH } else { ext_get(E.ext.snd, "Depth", CHECK_DEPTH) }
-		sure :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "Sure", false) }
-		rec_ctx : Eval -> Tree := {E} => if (is_leaf(E.ext)) { "None" } else { ext_get(E.ext.snd, "RecCtx", "None") }
-		arg_tys : Eval -> Tree := {E} => if (is_leaf(E.ext)) { [] } else { ext_get(E.ext.snd, "ArgTys", []) }
-		mode : Eval -> Tree := {E} => if (is_leaf(E.ext)) { t } else { ext_get(E.ext.snd, "Mode", t) }
+		cap : Eval -> Tree := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "Cap", t) } else { t } }
+		depth :: Eval -> Nat := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "Depth", CHECK_DEPTH) } else { CHECK_DEPTH } }
+		sure :: Eval -> Bool := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "Sure", false) } else { false } }
+		rec_ctx : Eval -> Tree := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "RecCtx", "None") } else { "None" } }
+		arg_tys : Eval -> Tree := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "ArgTys", []) } else { [] } }
+		mode : Eval -> Tree := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "Mode", t) } else { t } }
 		is_check : Eval -> Bool := {E} => {
 			let md := (Eval.mode : Eval -> Tree)(E)
 			if (is_leaf(md)) { true } else if (is_fork(md)) { is_leaf(md.snd) } else { false }
 		}
-		diag :: Eval -> Bool := {E} => if (is_leaf(E.ext)) { false } else { ext_get(E.ext.snd, "Diag", false) }
+		diag :: Eval -> Bool := {E} => { let ex := E.ext; if (is_fork(ex)) { ext_get(ex.fst, "Diag", false) } else { false } }
+		trusted : Eval -> Tree := {E} => {
+			let ex := E.ext
+			if (is_leaf(ex)) { t } else if (is_stem(ex)) { stem_child(ex) } else { let (_, p) := ex; p.fst }
+		}
 
-		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=>
-			if (is_leaf(E.ext)) { E.with_ext(pair([], [pair(key, val)])) }
-			else { let (uext, sc) := E.ext; E.with_ext(pair(uext, ext_put(sc, key, val))) }
+		set_scope : {E : Eval, key : Tree, val : Tree} -> Eval :=> {
+			let ex := E.ext
+			if (is_fork(ex)) { E.with_ext(pair(ext_put(ex.fst, key, val), ex.snd)) }
+			else {
+				let tr := if (is_stem(ex)) { stem_child(ex) } else { t }
+				E.with_ext(pair([pair(key, val)], pair(tr, [])))
+			}
+		}
+		set_trusted : {E : Eval, tr : Tree} -> Eval :=> {
+			let ex := E.ext
+			if (is_fork(ex)) { let (sc, p) := ex; E.with_ext(pair(sc, pair(tr, p.snd))) }
+			else if (is_leaf(tr)) { E.with_ext(t) }
+			else { E.with_ext(t(tr)) }
+		}
 		set_cap : {E : Eval, c : Tree} -> Eval :=>
-			if (is_leaf(E.ext) && is_leaf(c)) { E } else { Eval.set_scope(E, "Cap", c) }
+			if (is_leaf(c) && (not(is_fork(E.ext)) || is_leaf(Eval.cap(E)))) { E } else { Eval.set_scope(E, "Cap", c) }
 		set_depth : {E : Eval, d : Nat} -> Eval :=> Eval.set_scope(E, "Depth", d)
 		deeper :: {E : Eval} -> Eval :=> Eval.set_depth(E, nat_pred(Eval.depth(E)))
 		set_sure : {E : Eval, s : Bool} -> Eval :=>
-			if (is_leaf(E.ext) && not(s)) { E } else { Eval.set_scope(E, "Sure", s) }
+			if (not(is_fork(E.ext)) && not(s)) { E } else { Eval.set_scope(E, "Sure", s) }
 		set_rec : {E : Eval, rc : Tree} -> Eval :=> Eval.set_scope(E, "RecCtx", rc)
 		/// Forget the recursion being checked; a partial context stays partial (whatever runs inside one may not finish)
 		clear_rec :: {E : Eval} -> Eval :=>
-			if (is_leaf(E.ext)) { E }
+			if (not(is_fork(E.ext))) { E }
 			else {
 				let rc := Eval.rec_ctx(E)
 				if (rc == PARTIAL_CTX || rc == "None") { E } else { Eval.set_rec(E, "None") }
 			}
 		/// Clear step cap and recursion context for an independent side check
-		unchecked :: {E : Eval} -> Eval :=> if (is_leaf(E.ext)) { E } else { Eval.clear_rec(Eval.set_cap(E, t)) }
+		unchecked :: {E : Eval} -> Eval :=> if (not(is_fork(E.ext))) { E } else { Eval.clear_rec(Eval.set_cap(E, t)) }
 		add_arg_ty : {E : Eval, u : Tree, A : Tree} -> Eval :=>
 			Eval.set_scope(E, "ArgTys", cons(pair(u, A), Eval.arg_tys(E)))
 		set_mode : {E : Eval, m : Tree} -> Eval :=> Eval.set_scope(E, "Mode", m)
 
 		get : {E : Eval, key : Tree, dflt : Tree} -> Tree :=> ext_get(Eval.user_ext(E), key, dflt)
-		put : {E : Eval, key : Tree, val : Tree} -> Eval :=>
-			if (is_leaf(E.ext)) { E.with_ext(pair([pair(key, val)], [])) }
-			else { let (uext, sc) := E.ext; E.with_ext(pair(ext_put(uext, key, val), sc)) }
+		put : {E : Eval, key : Tree, val : Tree} -> Eval :=> {
+			let ex := E.ext
+			if (is_fork(ex)) {
+				let (sc, p) := ex
+				let (tr, uext) := p
+				E.with_ext(pair(sc, pair(tr, ext_put(uext, key, val))))
+			}
+			else {
+				let tr := if (is_stem(ex)) { stem_child(ex) } else { t }
+				E.with_ext(pair([], pair(tr, [pair(key, val)])))
+			}
+		}
 		upd : {E : Eval, key : Tree, dflt : Tree, f : Tree -> Tree} -> Eval :=> Eval.put(E, key, f(Eval.get(E, key, dflt)))
 
 		/// Copy threaded `user_ext` from `E_src` into `E_dst`, preserving `E_dst`'s handlers and lexically scoped state
-		carry_ext :: {E_dst : Eval, E_src : Eval} -> Eval :=>
-			if (is_leaf(E_src.ext)) {
-				if (is_leaf(E_dst.ext)) { E_dst } else { E_dst.with_ext(pair([], E_dst.ext.snd)) }
-			}
-			else {
-				let uext := E_src.ext.fst
-				if (is_leaf(E_dst.ext)) {
-					if (is_leaf(uext)) { E_dst } else { E_dst.with_ext(pair(uext, [])) }
+		carry_ext :: {E_dst : Eval, E_src : Eval} -> Eval :=> {
+			let uext := Eval.user_ext(E_src)
+			let ex := E_dst.ext
+			if (is_leaf(uext)) {
+				if (not(is_fork(ex))) { E_dst }
+				else {
+					let (sc, p) := ex
+					if (is_leaf(p.snd)) { E_dst } else { E_dst.with_ext(pair(sc, pair(p.fst, []))) }
 				}
-				else { E_dst.with_ext(pair(uext, E_dst.ext.snd)) }
 			}
+			else if (is_fork(ex)) {
+				let (sc, p) := ex
+				E_dst.with_ext(pair(sc, pair(p.fst, uext)))
+			}
+			else { E_dst.with_ext(pair([], pair(Eval.trusted(E_dst), uext))) }
+		}
 
 		/// Run sub-check `run_sub(k_sub)` and carry threaded `user_ext` back into `E` when active (fast `and_then` otherwise)
 		sub_check :: {E : Eval, nx : Nat, run_sub : Tree, on_ok : Tree} -> Tree :=>
@@ -174,9 +213,13 @@ raw {
 		keep_ext :: {E_scope : Eval, E_run : Eval} -> Eval :=>
 			if (not(Eval.has_ext(E_run))) { E_run.with_ext(E_scope.ext) }
 			else {
-				let uext := E_run.ext.fst
-				if (is_leaf(E_scope.ext)) { E_run.with_ext(pair(uext, [])) }
-				else { E_run.with_ext(pair(uext, E_scope.ext.snd)) }
+				let uext := Eval.user_ext(E_run)
+				let ex := E_scope.ext
+				if (is_fork(ex)) {
+					let (sc, p) := ex
+					E_run.with_ext(pair(sc, pair(p.fst, uext)))
+				}
+				else { E_run.with_ext(pair([], pair(Eval.trusted(E_scope), uext))) }
 			}
 
 		/// Relational equality layer combinator (used only for 2-place `with_eq` and `with_path_cong`)
@@ -222,12 +265,25 @@ raw {
 		/// Query a value's unified handler with `Val.tag_ask(tag)` (also answers `"Pruned"` on pruned evaluators)
 		has_tag :: {E : Eval, tag : Tree, v : Tree} -> Bool :=> {
 			let app := E.app
-			if (is_leaf(app)) { false }
-			else if (is_pruned_app(app)) { tag == "Pruned" }
+			if (is_pruned_app(app)) { tag == "Pruned" }
 			else {
 				let rv := Eval.res_val(E, v)
-				let hit := Eval.lookup_app(E, rv)
-				if (is_found(hit)) { hit.snd(E, 0, 0, Val.tag_ask(tag), rv, [], t) } else { false }
+				if (Val.is_sym(rv)) {
+					if (is_leaf(app)) { false }
+					else {
+						let hit := app_lookup(app_sym(app), rv)
+						if (is_found(hit)) { hit.snd(E, 0, 0, Val.tag_ask(tag), rv, [], t) } else { false }
+					}
+				}
+				else {
+					let ctags := Eval.get_scope(E, "CTags", [])
+					if (not(ctags.is_nil) && ctag_match(ctags, E, tag, rv)) { true }
+					else if (is_fork(app)) {
+						let hit := app_lookup(app.snd, rv)
+						if (is_found(hit)) { hit.snd(E, 0, 0, Val.tag_ask(tag), rv, [], t) } else { false }
+					}
+					else { false }
+				}
 			}
 		}
 
@@ -376,6 +432,30 @@ raw {
 	is_type_v : Tree -> Bool := {T_v} => (Val.is_fork : Tree -> Bool)(T_v) && (Val.left : Tree -> Tree)(T_v) == Val.conc(drive_stem) && (Val.k_shaped : Tree -> Bool)((Val.right : Tree -> Tree)(T_v))
 	type_data_v : Tree -> Tree := {T_v} => { let (_, _, _, d_v, _) := (unpack_v5 : Tree -> Tree)(T_v); d_v }
 	type_fns_v : Tree -> Tree := {T_v} => { let (_, _, _, _, fns_v) := (unpack_v5 : Tree -> Tree)(T_v); fns_v }
+	/// Canonical trusted former bundle `fns` for `fns_v` under `Eval.trusted(E)`, or `t` if untrusted
+	resolve_trusted_v :: {E : Eval, fns_v : Tree} -> Tree :=> {
+		let ex := E.ext
+		if (is_leaf(ex)) { Val.conc_val(fns_v) }
+		else {
+			let tr := if (is_stem(ex)) { stem_child(ex) } else { let (_, p) := ex; p.fst }
+			if (is_leaf(tr)) { Val.conc_val(fns_v) }
+			else if (Val.is_conc(fns_v)) { tr.fst(Val.conc_val(fns_v)) }
+			else { t }
+		}
+	}
+	/// Canonical trusted former bundle `fns` for `T_v` under `Eval.trusted(E)`, or `t` if untrusted or not a `TypeVal`
+	trusted_fns_v :: {E : Eval, T_v : Tree} -> Tree :=>
+		if (is_type_v(T_v)) { resolve_trusted_v(E, type_fns_v(T_v)) } else { t }
+	/// True iff `T_v` is a `TypeVal` whose former bundle `fns` is permitted by `Eval.trusted(E)`
+	is_trusted_type :: {E : Eval, T_v : Tree} -> Bool :=> not(is_leaf(trusted_fns_v(E, T_v)))
+	/// True iff `T_v` carries an exact raw trusted former bundle (no `as`-cut wrapper)
+	is_raw_trusted_type :: {E : Eval, T_v : Tree} -> Bool :=>
+		if (is_type_v(T_v)) {
+			let fns_v := type_fns_v(T_v)
+			let fns := resolve_trusted_v(E, fns_v)
+			not(is_leaf(fns)) && fns == Val.conc_val(fns_v)
+		}
+		else { false }
 	/// Former metadata `pair(tag, pair(caps, pair(shape_fn, facets)))` of a `Val`-space kernel type, or `t` if none
 	type_meta_v :: Tree -> Tree := {T_v} =>
 		if (is_type_v(T_v)) {
@@ -449,11 +529,14 @@ raw {
 		else { ov(f_key, wrap, E) }
 	}
 
-	/// Answer tag queries on `u` whenever `pred(self, tag)` returns `true`
+	/// Answer tag queries on `u` whenever `pred(self, tag)` returns `true` (routes concrete `u` to `CTags` to keep `fn_map` empty)
 	with_tag_when : {u : Tree, pred : Tree, E : Eval} -> Eval :=>
-		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
-			if (Val.is_tag_ask(f) && pred(self, Val.sym_val(f))) { true }
-			else { prev(self, fuel, next, f, x, stack, k) }, E)
+		if ((Val.is_sym : Tree -> Bool)(u)) {
+			Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+				if (Val.is_tag_ask(f) && pred(self, Val.sym_val(f))) { true }
+				else { prev(self, fuel, next, f, x, stack, k) }, E)
+		}
+		else { Eval.set_scope(E, "CTags", cons(pair(u, pred), Eval.get_scope(E, "CTags", []))) }
 
 	with_tag : {u : Tree, tag : Tree, E : Eval} -> Eval :=>
 		with_tag_when(u, {_self, t0} => t0 == tag, E)
@@ -514,15 +597,19 @@ raw {
 				else {
 					let ra := Eval.deep_resolve(self, a)
 					let rb := Eval.deep_resolve(self, b)
-					let via := {hit, p, q} => if (hit) { prev_eq(E, p, q) } else { "Stuck" }
-					let r1 := via(rx == ra, rb, ry)
-					let r2 := via(rx == rb, ra, ry)
-					let r3 := via(ry == ra, rx, rb)
-					let r4 := via(ry == rb, rx, ra)
 					if (rx == ra && ry == rb || rx == rb && ry == ra) { "True" }
-					else if (r1 == "True" || r2 == "True" || r3 == "True" || r4 == "True") { "True" }
-					else if (r1 == "False" || r2 == "False" || r3 == "False" || r4 == "False") { "False" }
-					else { prev_eq(self, x0, y0) }
+					else {
+						let try_via := {hit, p, q, rest} =>
+							if (hit) {
+								let r := prev_eq(E, p, q)
+								if (r == "True" || r == "False") { r } else { rest(t) }
+							}
+							else { rest(t) }
+						try_via(rx == ra, rb, ry, {_} =>
+						try_via(rx == rb, ra, ry, {_} =>
+						try_via(ry == ra, rx, rb, {_} =>
+						try_via(ry == rb, rx, ra, {_} => prev_eq(self, x0, y0)))))
+					}
 				}
 			}, E)
 		let ra := Eval.res_val(E, a)

@@ -20,23 +20,23 @@ open given {
 }
 
 // ---------------------------------------------------------------- The laws
-Refl : Type_1 := {A : Type_0, a : A} -> P(A, a, a)
-Sym : Type_1 := {A : Type_0, a : A, b : A, p : P(A, a, b)} -> P(A, b, a)
-Trans : Type_1 := {A : Type_0, a : A, b : A, c : A, p : P(A, a, b), q : P(A, b, c)} -> P(A, a, c)
-Ap : Type_1 := {A : Type_0, B : Type_0, f : A -> B, a : A, b : A, p : P(A, a, b)} -> P(B, f(a), f(b))
-Subst : Type_1 := {A : Type_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), c : Eq(C(a), true)} -> Eq(C(b), true)
+Refl : Type_1 := {A : SetType_0, a : A} -> P(A, a, a)
+Sym : Type_1 := {A : SetType_0, a : A, b : A, p : P(A, a, b)} -> P(A, b, a)
+Trans : Type_1 := {A : SetType_0, a : A, b : A, c : A, p : P(A, a, b), q : P(A, b, c)} -> P(A, a, c)
+Ap : Type_1 := {A : SetType_0, B : SetType_0, f : A -> B, a : A, b : A, p : P(A, a, b)} -> P(B, f(a), f(b))
+Subst : Type_1 := {A : SetType_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), c : Eq(C(a), true)} -> Eq(C(b), true)
 ToEq : Type_1 := {a : Nat, b : Nat, p : P(Nat, a, b)} -> Eq(a, b)
 OfEq : Type_1 := {a : Nat, b : Nat, e : Eq(a, b)} -> P(Nat, a, b)
-Funext : Type_1 := {A : Type_0, B : Type_0, f : A -> B, g : A -> B, h : {x : A} -> P(B, f(x), g(x))} -> P(A -> B, f, g)
-Happly : Type_1 := {A : Type_0, B : Type_0, f : A -> B, g : A -> B, p : P(A -> B, f, g), x : A} -> P(B, f(x), g(x))
-PairPath : Type_1 := {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(A, a1, a2), q : P(B, b1, b2)} -> P(Pair(A, B), pair(a1, b1), pair(a2, b2))
-FstPath : Type_1 := {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> P(A, a1, a2)
-SndPath : Type_1 := {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> P(B, b1, b2)
-QuotIntro : Type_1 := {A : Type_0, norm : A -> A, a : A, b : A, p : P(A, norm(a), norm(b))} -> P(Quotient(A, norm), a, b)
+Funext : Type_1 := {A : SetType_0, B : SetType_0, f : A -> B, g : A -> B, h : {x : A} -> P(B, f(x), g(x))} -> P(A -> B, f, g)
+Happly : Type_1 := {A : SetType_0, B : SetType_0, f : A -> B, g : A -> B, p : P(A -> B, f, g), x : A} -> P(B, f(x), g(x))
+PairPath : Type_1 := {A : SetType_0, B : SetType_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(A, a1, a2), q : P(B, b1, b2)} -> P(Pair(A, B), pair(a1, b1), pair(a2, b2))
+FstPath : Type_1 := {A : SetType_0, B : SetType_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> P(A, a1, a2)
+SndPath : Type_1 := {A : SetType_0, B : SetType_0, a1 : A, a2 : A, b1 : B, b2 : B, p : P(Pair(A, B), pair(a1, b1), pair(a2, b2))} -> P(B, b1, b2)
+QuotIntro : Type_1 := {A : SetType_0, norm : A -> A, a : A, b : A, p : P(A, norm(a), norm(b))} -> P(Quotient(A, norm), a, b)
 /// `A` and `B` are equivalent: maps both ways that undo each other up to `P`
-Equivalent : Type_0 -> Type_0 -> Type_1 := {A, B} => Sigma(A -> B, {to} => Sigma(B -> A, {from} => Pair({x : A} -> P(A, from(to(x)), x), {y : B} -> P(B, to(from(y)), y))))
-Ua : Type_1 := {A : Type_0, B : Type_0, e : Equivalent(A, B)} -> P(Type_0, A, B)
-Coe : Type_1 := {A : Type_0, B : Type_0, p : P(Type_0, A, B), a : A} -> B
+Equivalent : SetType_0 -> SetType_0 -> Type_1 := {A, B} => Sigma(A -> B, {to} => Sigma(B -> A, {from} => Pair({x : A} -> P(A, from(to(x)), x), {y : B} -> P(B, to(from(y)), y))))
+Ua : Type_1 := {A : SetType_0, B : SetType_0, e : Equivalent(A, B)} -> P(Type_0, A, B)
+Coe : Type_1 := {A : SetType_0, B : SetType_0, p : P(Type_0, A, B), a : A} -> B
 
 open given {
 	refl : Refl
@@ -55,7 +55,7 @@ open given {
 	ua : Ua
 	coe : Coe
 	/// Carrying a value across the path made from an equivalence applies the equivalence
-	coe_ua : {A : Type_0, B : Type_0, e : Equivalent(A, B), a : A} -> P(B, coe(A, B, ua(A, B, e), a), e.fst(a))
+	coe_ua : {A : SetType_0, B : SetType_0, e : Equivalent(A, B), a : A} -> P(B, coe(A, B, ua(A, B, e), a), e.fst(a))
 }
 
 // ---------------------------------------------------------------- What follows from the laws alone
@@ -67,11 +67,11 @@ open given {
 let late := {_h, x} => x
 
 /// No path joins two values that a true/false test tells apart
-separated : {A : Type_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), ca : Eq(C(a), true), cb : Eq(C(b), false)} -> Empty :=>
+separated : {A : SetType_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), ca : Eq(C(a), true), cb : Eq(C(b), false)} -> Empty :=>
 	(subst : Subst)(A, C, a, b, p, ca)
 
 /// A true/false property carries over against the direction of a path too
-subst_back : {A : Type_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), c : Eq(C(b), true)} -> Eq(C(a), true) :=>
+subst_back : {A : SetType_0, C : A -> Bool, a : A, b : A, p : P(A, a, b), c : Eq(C(b), true)} -> Eq(C(a), true) :=>
 	(subst : Subst)(A, C, b, a, (sym : Sym)(A, a, b, p), c)
 
 /// No path joins `0` and `1`

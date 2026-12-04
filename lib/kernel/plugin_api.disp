@@ -17,9 +17,8 @@ TypeFamK := TypeFamK
 raw {
 	open use raw "../prelude.disp"
 	open use raw "engine.disp"
-	open use raw "formers/core.disp"
-	open use raw "formers/data.disp"
-	open use raw "surface.disp"
+	open use raw "formers.disp"
+	open use raw "types.disp"
 
 	// Core types & universes (read-only values)
 	Any := Any
@@ -197,7 +196,6 @@ raw {
 	type_meta_v := type_meta_v
 	fam_level := fam_level
 	fn_t_v := fn_t_v
-	mk_type_val := mk_type_val
 	define_asm := define_asm
 	check_of_v := check_of_v
 	assume_of_v := assume_of_v

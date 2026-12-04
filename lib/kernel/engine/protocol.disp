@@ -24,7 +24,6 @@ raw {
 	open use raw "../../trees.disp"
 	let tried := Trees.tried
 	open use raw "val.disp"
-	open use raw "cases.disp"
 	open use raw "eval.disp"
 	open use raw "base_steps.disp"
 	open use raw "layers.disp"
@@ -80,9 +79,9 @@ raw {
 			pair(chk_fn, pair(asm_fn, pair(tag, pair(caps, pair(shape_fn, facets)))))
 		at : {lvl : Nat, data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
 			t(drive_stem, t(t, pair(lvl, pair(data, fns))))
-		of : {data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> Type_0 :=>
+		of : {data : Any, fns : Pair(Any, Pair(Any, Pair(List(Nat), Any)))} -> TypeVal :=>
 			Former.at(0, data, fns)
-		atom : {tag : List(Nat), caps : List(List(Nat)) := [], chk : Any, asm : Any, facets : Any := t} -> Type_0 :=>
+		atom : {tag : List(Nat), caps : List(List(Nat)) := [], chk : Any, asm : Any, facets : Any := t} -> TypeVal :=>
 			Former.at(0, t, Former.mk({_d} => chk, {_d} => asm, tag, caps, t, facets))
 		val : {lvl : Nat, data_v : Tree, fns : Tree} -> Val :=>
 			mk_type_val_f(lvl, data_v, fns)
@@ -91,13 +90,15 @@ raw {
 	is_type_val : Tree -> Bool := {T} => is_fork(T) && T.fst == drive_stem && k_shaped(T.snd)
 	mk_type_at : {lvl : Nat, chk : Any, asm : Any} -> TypeVal :=>
 		Former.at(lvl, t, pair({_fns, _d} => chk, pair({_fns, _d} => asm, DEFAULT_META)))
-	mk_type : {chk : Any, asm : Any} -> Type_0 :=>
+	mk_type : {chk : Any, asm : Any} -> TypeVal :=>
 		mk_type_at(0, chk, asm)
 
 	/// Single-triage universe-level extractor (hooks abstract types in `sym_map` so concrete `fn_map` stays empty)
 	type_level : TypeVal -> Nat := triage(0, {_c} => 0, {l, r} => if (l == drive_stem && k_shaped(r)) { let (lvl, _) := r.snd; lvl } else { 0 })
 	/// Single-triage payload extractor for built `TypeVal`s (e.g., level of `Universe(l)` even after `Lift`)
 	type_data : TypeVal -> Any := triage(t, {_c} => t, {l, r} => if (l == drive_stem && k_shaped(r)) { let (_lvl, d, _fns) := r.snd; d } else { t })
+	/// Single-triage former-bundle extractor for built `TypeVal`s (used to build the trusted-former registry)
+	type_fns : TypeVal -> Any := triage(t, {_c} => t, {l, r} => if (l == drive_stem && k_shaped(r)) { let (_lvl, _d, fns) := r.snd; fns } else { t })
 	/// A built type's plain-data former tag (`""` for anything else: an abstract type shows `""`).
 	/// Like `type_level` it is a single triage that names nothing outside the engine, so it is one and the same
 	/// tree in every load of the kernel, and an abstract type can answer it by identity

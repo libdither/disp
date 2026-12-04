@@ -216,7 +216,11 @@ raw {
 				Chk.val(mk_path(B_end, a2_tr, b2), w2)
 			}
 			else {
-				B_v <- Chk.eval(fam_v, a1)
+				B_v   <- Chk.eval(fam_v, a1)
+				B_end <- Chk.eval(fam_v, b1)
+				E_b   <- Chk.get_ev
+				_     <- Chk.guard(same_unboxed(E_b, B_v, B_end) || Eval.check_eq(E_b, B_v, B_end) == "True",
+					{_} => Why.fault(Why.mismatch("Path", diag_val(E_b, a_v), diag_val(E_b, b_v))))
 				Chk.val(mk_path(B_v, a2, b2), w2)
 			}
 		})
@@ -289,9 +293,14 @@ raw {
 			if (is_found(ty_opt)) {
 				let (T_fn, fl_a) := ty_opt.snd
 				let in_rec := is_fork(Eval.rec_ctx(E)) && Eval.rec_ctx(E).fst == fn_v
-				if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(Eval.has_tag(E, pair("TotalRecArmed", T_fn), fn_v)) && Val.conc_val(T_fn)(Val.conc_val(fn_v))) {
-					k_ok(fl_a, nx)
-				}
+				let tr := Eval.trusted(E)
+				let fast_ok :=
+					if (not(in_rec) && Val.is_conc(T_fn) && Val.is_conc(fn_v) && not(Eval.has_tag(E, pair("TotalRecArmed", T_fn), fn_v))) {
+						if (is_leaf(tr)) { Val.conc_val(T_fn)(Val.conc_val(fn_v)) }
+						else { tr.snd(Val.conc_val(T_fn), Val.conc_val(fn_v)) }
+					}
+					else { false }
+				if (fast_ok) { k_ok(fl_a, nx) }
 				else { check_of_v(T_fn)(Eval.clear_rec(E), fl_a, nx, fn_v, {_E4, fl4, nx4, _ok} => k_ok(fl4, nx4)) }
 			}
 			else { no }
