@@ -4,15 +4,16 @@
 // module; `virtual:awesome-langs/summary` is the landing page's small cut.
 // Node-only (the .server suffix keeps it out of client code); vite dev
 // reloads the page when any of the markdown files change.
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
 import type { Plugin } from 'vite'
-import { AXIS_IDS, type Axis, type AxisId, type Lang, type LangsData, type LangsSummary, type Score } from './types.ts'
+import { AXIS_IDS, type Axis, type AxisId, type HistoryPoint, type Lang, type LangsData, type LangsSummary, type Score } from './types.ts'
 
 const DIR = resolve(fileURLToPath(new URL('../../../../research/awesome-langs/', import.meta.url)))
 const GH = 'https://github.com/libdither/disp/blob/main/research/awesome-langs/'
+const GH_COMMIT = 'https://github.com/libdither/disp/commit/'
 const VIRTUAL = 'virtual:awesome-langs'
 const SUMMARY = VIRTUAL + '/summary'
 const RESOLVED = '\0' + VIRTUAL
@@ -136,9 +137,70 @@ function parseLangFile(file: string): Pick<Lang, 'name' | 'author' | 'repoUrl' |
   }
 }
 
+const CLAUSE_VAL: Record<string, number | null> = { '1': 1, '½': 0.5, '0': 0, '?': 0, '—': null }
+
+// Match Python's round() (round-half-to-even) used by scripts/awesome-scores.py
+function roundHalfEven(x: number): number {
+  const f = Math.floor(x)
+  const diff = x - f
+  if (Math.abs(diff - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1
+  return Math.round(x)
+}
+
+function parseHistory(axes: Axis[]): HistoryPoint[] {
+  const path = join(DIR, '_HISTORY.md')
+  if (!existsSync(path)) return []
+  const weights = Object.fromEntries(
+    axes.map((ax) => [
+      ax.id,
+      ax.clauses.map((c) => Number(c.match(/·\s*weight\s+(\d+(?:\.\d+)?)\s*$/)?.[1] ?? 1))
+    ])
+  ) as Record<AxisId, number[]>
+  const out: HistoryPoint[] = []
+  for (const line of readFileSync(path, 'utf-8').split('\n')) {
+    if (!/^\| \d{4}-\d{2}-\d{2} \|/.test(line)) continue
+    const [date, commitCell, milestone, ...rest] = cells(line)
+    const commit = commitCell.replaceAll('`', '').trim()
+    const note = rest[AXIS_IDS.length] ?? ''
+    const scores = {} as Record<AxisId, Score>
+    AXIS_IDS.forEach((id, idx) => {
+      const clauses = (rest[idx] ?? '').trim()
+      const parts = clauses.split('·').map((s) => s.trim()).filter(Boolean)
+      const ws = weights[id]
+      let num = 0
+      let den = 0
+      let provisional = false
+      parts.forEach((p, i) => {
+        const base = p.replace(/†/g, '').replace(/\([^)]*\)/g, '').trim()
+        if (base === '?') provisional = true
+        const v = CLAUSE_VAL[base]
+        if (v != null) {
+          const w = ws[i] ?? 1
+          num += v * w
+          den += w
+        }
+      })
+      const pct = den > 0 ? roundHalfEven((num / den) * 100) : 0
+      const level = levelOf(pct)
+      const raw = level === 2 ? '✅' : level === 1 ? '◐' : '✗'
+      scores[id] = { level, pct, provisional, ahead: false, raw, clauses }
+    })
+    out.push({
+      date,
+      commit,
+      commitUrl: GH_COMMIT + commit,
+      milestone,
+      noteHtml: inline(note),
+      scores
+    })
+  }
+  return out
+}
+
 export function loadLangs(): LangsData {
   const master = read('AWESOME-LANGS.md')
   const { axes, disp, dispToday, dispCommit } = parseAxes(read('_AXES.md'))
+  const history = parseHistory(axes)
   const langs: Lang[] = []
   const footnotes: Record<string, string> = {}
   for (const line of master.split('\n')) {
@@ -193,6 +255,7 @@ export function loadLangs(): LangsData {
     disp,
     dispToday,
     dispCommit,
+    history,
     langs,
     footnotes,
     surveyUrl: GH + 'AWESOME-LANGS.md'
