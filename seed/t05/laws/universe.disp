@@ -1,0 +1,14 @@
+// `T_0`-checked laws: the `T_0.5` universe `TType0` is predicative (`t05_wf` / `t05_is_type0`).
+open use "../../surface.disp"
+open use raw "../t05.disp"
+
+// `T_0` walks the `T_0.5` code one tree-calculus step at a time: raise its step and split budgets.
+elab_settings := cons(pair("seed_fuel", 100000), cons(pair("seed_depth", 128), elab_settings))
+
+type0_not_self : Pi(Nat, {f} => Pi(Tree, {env} => Eq(t05_is_type0(f, env, v_conc(TType0)), false))) := {_f, _env} => t
+type0_not_list_self : Pi(Nat, {f} => Pi(Tree, {env} => Eq(t05_is_type0(f, env, v_conc(TList(TType0))), false))) := {_f, _env} => t
+type0_has_nat : Pi(Nat, {f} => Pi(Tree, {env} => Eq(t05_is_type0(succ(f), env, v_conc(TNat)), true))) := {_f, _env} => t
+type0_no_fuel : Pi(Tree, {env} => Pi(Tree, {x} => Eq(t05_is_type0(0, env, x), false))) := {_env, _x} => t
+
+type0_not_type0 : Pi(Nat, {d} => Pi(Nat, {f} => Eq(t05_check(d, f, TType0, TType0), false))) := {_d, _f} => t
+type0_checks_nat : Pi(Nat, {d} => Pi(Nat, {f} => Eq(t05_check(d, succ(succ(f)), TType0, TNat), true))) := {_d, _f} => t

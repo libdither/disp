@@ -53,7 +53,7 @@ and independent proof-object re-checking via Rocq's standalone checker
 ([`checker/coqchk.ml`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/coqchk.ml)
 / [`checker/rocqchk.ml`](https://github.com/rocq-prover/rocq/blob/c9b6569e436f7283f3fe612a256833398cc3bc19/checker/rocqchk.ml)).
 
-## What this cluster proves, and what it doesn't
+## Why disp should care: what this cluster proves, and what it doesn't
 
 **Proves:** disp's §12 architecture is sound and practical. An arbitrarily clever,
 completely untrusted search procedure whose every output is re-validated by a small
@@ -86,20 +86,22 @@ scope.
 ## What disp could steal
 
 - **CryptOpt's structure, verbatim, as disp's first G5 milestone.** disp's
-  make-or-break Q1 asks for *one* certified `~_T`-licensed rewrite re-checked by
-  the trusted kernel. CryptOpt is the template: pick a domain small enough that
-  search terminates, make the equivalence checker verified and cheap, use measured
-  cost as the objective. disp should aim its first optimizer result at a
-  CryptOpt-shaped problem rather than at general programs.
+  `evaluators/wasm-eval/flywheel/` has now built this exact CryptOpt-shaped loop
+  for Wasm-0/1 word and tree routines: enumerator + learned templates + `egg`
+  saturation proposing candidates, `lib/kernel/` certifying morphism proofs
+  (`lib/wasm/proofs.disp`), and `(ops, misses)` calibrated against Cranelift ns
+  as the cost objective. CryptOpt's straight-line ceiling is the exact barrier
+  disp now faces when widening to loops and general control flow (compare [CakeML + Pancake](cakeml-pancake.md)
+  for whole-compiler verification and [Lean 4](lean4.md) for proof-search ecosystems).
 - **On-CPU benchmarking as the fitness function** — the direct answer to disp's Q4
-  (proxy vs. hardware fidelity): don't model the hardware, *run on it*, and let the
-  cost signal be measured rather than estimated. disp's GOALS bullet 2 (a primitive
-  that returns time/memory alongside results) is precisely the plumbing needed to
-  do this, and it is currently unbuilt.
+  (proxy vs. hardware fidelity): don't just model the hardware, *run on it*, and let the
+  cost signal be calibrated against real execution. disp's `wasm_exec` and Cranelift
+  `wasmMeasure` (`evaluators/wasm-eval/`) implement this for Wasm-0/1; extending it
+  to general programs and wider hardware targets remains open.
 - **The verified-equivalence-checker-as-a-component pattern**: the checker doesn't
   need to be general, only *sound and fast on the fragment the optimizer emits
-  rewrites in*. That reframing may make disp's Q1 much more tractable than "find a
-  decidable fragment of `~_T` rich enough for everything."
+  rewrites in*. That reframing is why disp's straight-line Wasm-0/1 morphism proofs
+  landed before general loop-chaining proofs.
 
 ## Where disp differs
 

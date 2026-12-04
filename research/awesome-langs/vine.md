@@ -12,8 +12,8 @@ A general-purpose language that compiles to interaction nets (graphs that rewrit
 nodes meet head on, so separate parts can reduce at the same time) and runs them on a parallel
 virtual machine. Vine reads like Rust: structs, enums, traits, generics, pattern matching,
 loops, mutable variables, references. It compiles to Ivy, a text format for nets, and IVM
-reduces them on one thread or many. With Bend 2 off interaction nets ([`bend2.md`](bend2.md)),
-Vine is the one general-purpose language in this survey that still runs on them.
+reduces them on one thread or many. With [Bend 2](bend2.md) off interaction nets,
+Vine is the one general-purpose language in this survey that still runs on them (compare [Soma](soma.md) and [Telomare](telomare.md)).
 
 Its types organize programs. They don't say what a program must do: no dependent types, no
 contracts, no proofs. Three features come from the nets:
@@ -44,7 +44,7 @@ foo(e);
 x // 123
 ```
 
-## The mechanism that matters to disp
+## Why disp should care
 
 **1. IVM is the runtime disp's net evaluator was modelled on.**
 `research/interaction-combinator/RUST_IC_NET_DESIGN.md` settles on "option (d): IVM/Vine-style"
@@ -64,8 +64,8 @@ not the body. A closure is not a node a copier walks through either: it compiles
 stage plus, when its type allows copying,
 [a fork stage](https://github.com/VineLang/vine/blob/cf0c325834d5bf4c8d43aa36f7fb76faf2496988/vine/src/features/fn_.rs#L489)
 that runs code to copy what it captured. So in safe code a copier passes through data and
-never through unevaluated code, and the labels HVM4 uses to pair copiers
-([`hvm4.md`](hvm4.md)) are not needed. Across the 112 committed `stats` snapshots, 3.49 billion interactions in all, a copier
+never through unevaluated code, and the labels [HVM4](hvm4.md) uses to pair copiers
+are not needed. Across the 112 committed `stats` snapshots, 3.49 billion interactions in all, a copier
 passing through another node (a commute) is 0.5% of the work, and 7% in the worst program.
 
 This is the property disp's reflective-net prototype states as "function bodies stay inert

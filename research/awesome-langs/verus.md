@@ -16,7 +16,7 @@ Rust syntax, so there is **no extraction gap** — the verified artifact *is* th
 shipped binary. Calls into unverified Rust or C FFI code attach assumed
 specifications via [`#[verifier::external_body]` and `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md) (returning outputs only).
 
-## Why it's the current best answer for "AI iterates on a spec"
+## Why disp should care: the current best answer for "AI iterates on a spec"
 
 This is the ecosystem where disp's G5 has actually been demonstrated end-to-end:
 
@@ -53,10 +53,13 @@ in existence that the FOUNDATIONS §15 paradigm works on systems code.
 - **The IDS loop design** (arXiv:2605.23109) is close to a blueprint for disp's
   external optimizer: a partial-proof oracle, a programmatic interface, executable
   extraction, and *performance measurement inside the scoring function*. Its
-  authors note the backend requirements are met by both Verus and Lean — disp
-  should check itself against that same requirements list.
-- **VerusBench-style evaluation.** disp has no benchmark for "did the optimizer
-  find something." Verus's benchmark culture is why its agentic results are
+  authors note the backend requirements are met by both Verus and [Lean](lean4.md) — disp
+  should check itself against that same requirements list (see also the
+  [Rust verification cluster](rust-verification-cluster.md), [F* / Low* / Pulse](fstar-lowstar-pulse.md),
+  [Dafny](dafny.md), and [Thermite](thermite.md)).
+- **VerusBench-style evaluation.** disp's `evaluators/wasm-eval/flywheel/` now
+  benchmarks Wasm-0/1 synthesis targets, though nothing yet at VerusBench's
+  systems-code scale. Verus's benchmark culture is why its agentic results are
   legible.
 - **Spec-gaming defenses.** AlphaVerus's critique phase exists because models
   learn to write vacuous specs that pass. disp's checker-as-0/1-score has exactly
@@ -74,8 +77,10 @@ verified code out," and Verus+LLM already does it for distributed KV stores, wha
 does the tree-calculus substrate buy?* disp's answer must be some combination of:
 (a) dependent specs express things SMT-shaped specs cannot; (b) the optimizer can
 be aimed at itself, which Verus's can never be (its "optimizer" is a frontier LLM
-in someone else's datacenter); (c) enumerative/superposition search is cheaper
-than $106/spec of LLM inference. All three are plausible; none is demonstrated.
+in someone else's datacenter); (c) combinatorial/enumerative search (`evaluators/wasm-eval/flywheel/`)
+is cheaper than $106/spec of LLM inference. disp's flywheel already demonstrates (c)
+and kernel self-optimization on small Wasm-0/1 targets; scaling to distributed
+systems remains undemonstrated.
 
 ## Verdict
 

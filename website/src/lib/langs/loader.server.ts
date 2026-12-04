@@ -5,28 +5,58 @@
 // Node-only (the .server suffix keeps it out of client code); vite dev
 // reloads the page when any of the markdown files change.
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
 import type { Plugin } from 'vite'
 import { AXIS_IDS, type Axis, type AxisId, type Citation, type HistoryPoint, type Lang, type LangsData, type LangsSummary, type Score } from './types.ts'
 
-const DIR = resolve(fileURLToPath(new URL('../../../../research/awesome-langs/', import.meta.url)))
+export function findSurveyDir(): string {
+  const starts = [dirname(fileURLToPath(import.meta.url)), process.cwd()]
+  for (const start of starts) {
+    let cur = resolve(start)
+    for (let i = 0; i < 8; i++) {
+      const cand = join(cur, 'research', 'awesome-langs')
+      if (existsSync(join(cand, 'AWESOME-LANGS.md'))) return cand
+      const parent = dirname(cur)
+      if (parent === cur) break
+      cur = parent
+    }
+  }
+  throw new Error('Could not locate research/awesome-langs/AWESOME-LANGS.md')
+}
+
+const DIR = findSurveyDir()
 const GH = 'https://github.com/libdither/disp/blob/main/research/awesome-langs/'
 const GH_COMMIT = 'https://github.com/libdither/disp/commit/'
+const BASE_PATH = process.env.BASE_PATH ?? ''
 const VIRTUAL = 'virtual:awesome-langs'
 const SUMMARY = VIRTUAL + '/summary'
 const RESOLVED = '\0' + VIRTUAL
 const RESOLVED_SUMMARY = '\0' + SUMMARY
 
-// links open in a new tab; relative "foo.md" links point at the file on GitHub
+export function resolveSurveyHref(href: string): { url: string; external: boolean } {
+  if (/^https?:/.test(href)) return { url: href, external: true }
+  const m = href.match(/^([A-Za-z0-9_.-]+)\.md(#.*)?$/)
+  if (m) {
+    const [, stem, hash = ''] = m
+    if (stem === 'AWESOME-LANGS') return { url: `${BASE_PATH}/compare${hash}`, external: false }
+    if (stem === '_AXES') return { url: `${BASE_PATH}/compare/rubric${hash}`, external: false }
+    if (stem.startsWith('_')) return { url: GH + href, external: true }
+    return { url: `${BASE_PATH}/compare/${stem}${hash}`, external: false }
+  }
+  return { url: href, external: false }
+}
+
+// external links open in a new tab; relative "foo.md" links stay inside the /compare wiki
 const md = new Marked({
   renderer: {
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens)
-      const url = /^https?:/.test(href) ? href : /\.md(#|$)/.test(href) ? GH + href : href
+      const { url, external } = resolveSurveyHref(href)
       const t = title ? ` title="${title}"` : ''
-      return `<a href="${url}"${t} target="_blank" rel="noopener">${text}</a>`
+      const ext = external ? ' target="_blank" rel="noopener"' : ''
+      return `<a href="${url}"${t}${ext}>${text}</a>`
     }
   }
 })

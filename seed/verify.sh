@@ -2,16 +2,22 @@
 # Verified seed (`T_0`) end-to-end verification runner:
 #   1. Export freshness (`npx tsx seed/export.ts --check`)
 #   2. Disp runtime & exploit test suite (`seed/seed.test.disp`)
-#   3. Lean 4 compilation (`Tree.lean`, `SeedTree.lean`, `Spec.lean`, `Proofs.lean`)
-#   4. Rocq 9 compilation (`Tree.v`, `SeedTree.v`, `Spec.v`, `Proofs.v`)
+#   3. Lean 4 compilation (`Tree`, `SeedTree`, `Lift`, `SeedLift`, `Spec`, `Sem`, `Model`,
+#      `Sound`, then `Proofs.lean`)
+#   4. Rocq 9 compilation (the same modules, then `Proofs.v`)
+#   5. (opt-in, `--t05`) `T_0.5` tests, and its `T_0`-checked law modules and certificate
+# Compiled files (`.olean`, `.vo`) go to a temp dir that is removed afterwards.
 #
 # Usage:
 #   ./seed/verify.sh                # run all 4 stages
-#   ./seed/verify.sh --strict       # also fail if any `sorryAx` or Rocq axioms remain
+#   ./seed/verify.sh --strict       # also fail unless every theorem is axiom-free: Lean
+#                                   # `seedProofs` on `propext` / `Quot.sound` at most, every
+#                                   # Rocq `Print Assumptions` closed under the global context
 #   ./seed/verify.sh --export       # export freshness check only
 #   ./seed/verify.sh --test         # seed.test.disp only
 #   ./seed/verify.sh --lean         # Lean 4 verification only
 #   ./seed/verify.sh --rocq         # Rocq 9 verification only
+#   ./seed/verify.sh --t05          # T_0.5 tests + T_0-checked laws (minutes, ~7G peak)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +28,7 @@ RUN_EXPORT=0
 RUN_TEST=0
 RUN_LEAN=0
 RUN_ROCQ=0
+RUN_T05=0
 SELECTED=0
 
 for arg in "$@"; do
@@ -31,6 +38,7 @@ for arg in "$@"; do
     --test)   RUN_TEST=1;   SELECTED=1 ;;
     --lean)   RUN_LEAN=1;   SELECTED=1 ;;
     --rocq)   RUN_ROCQ=1;   SELECTED=1 ;;
+    --t05)    RUN_T05=1;    SELECTED=1 ;;
     *)
       echo "Unknown flag: $arg" >&2
       exit 2
@@ -110,9 +118,10 @@ if [ "$RUN_LEAN" -eq 1 ]; then
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-seed-lean-XXXXXX")"
   trap 'rm -rf "$TMP_LEAN"' EXIT
-  "$LEAN_EXE" -o "$TMP_LEAN/Tree.olean" seed/Lean/Tree.lean
-  LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/SeedTree.olean" seed/Lean/SeedTree.lean
-  LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/Spec.olean" seed/Lean/Spec.lean
+  # Imports first: each module only needs the ones before it.
+  for m in Tree SeedTree Lift SeedLift Spec Sem Model Sound; do
+    LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "seed/Lean/$m.lean"
+  done
   LEAN_OUT="$(LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" seed/Lean/Proofs.lean 2>&1)"
   printf '%s\n' "$LEAN_OUT"
   rm -rf "$TMP_LEAN"
@@ -122,9 +131,28 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     echo "ERROR: seed_as_identity_proved must have zero sorryAx" >&2
     exit 1
   fi
-  if [ "$STRICT" = "1" ] && printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
-    echo "ERROR: SEED_STRICT=1 failed — sorryAx still present in Lean Proofs.lean" >&2
-    exit 1
+  if [ "$STRICT" = "1" ]; then
+    if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
+      echo "ERROR: SEED_STRICT=1 failed — sorryAx still present in Lean Proofs.lean" >&2
+      exit 1
+    fi
+    # The whole bundle may rest on `propext` and `Quot.sound` only.
+    LEAN_AXIOMS="$(printf '%s\n' "$LEAN_OUT" | tr '\n' ' ' \
+      | sed -n "s/.*'DispSeed.seedProofs' depends on axioms: \[\([^]]*\)\].*/\1/p")"
+    if [ -z "$LEAN_AXIOMS" ] && ! printf '%s\n' "$LEAN_OUT" \
+        | grep -q "'DispSeed.seedProofs' does not depend on any axioms"; then
+      echo "ERROR: SEED_STRICT=1 failed — no axiom report for DispSeed.seedProofs" >&2
+      exit 1
+    fi
+    for ax in $(printf '%s' "$LEAN_AXIOMS" | tr ',' ' '); do
+      case "$ax" in
+        propext|Quot.sound) ;;
+        *)
+          echo "ERROR: SEED_STRICT=1 failed — DispSeed.seedProofs depends on axiom $ax" >&2
+          exit 1
+          ;;
+      esac
+    done
   fi
 fi
 
@@ -157,9 +185,10 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-seed-rocq-XXXXXX")"
   trap 'rm -rf "$TMP_ROCQ"' EXIT
   cp seed/Rocq/*.v "$TMP_ROCQ/"
-  "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispSeed -noglob "$TMP_ROCQ/Tree.v"
-  "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispSeed -noglob "$TMP_ROCQ/SeedTree.v"
-  "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispSeed -noglob "$TMP_ROCQ/Spec.v"
+  # Imports first: each module only needs the ones before it.
+  for m in Tree SeedTree Lift SeedLift Spec Sem Model Sound; do
+    "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispSeed -noglob "$TMP_ROCQ/$m.v"
+  done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispSeed -noglob "$TMP_ROCQ/Proofs.v" 2>&1)"
   printf '%s\n' "$ROCQ_OUT"
   rm -rf "$TMP_ROCQ"
@@ -169,10 +198,35 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
     echo "ERROR: SeedProofs.seed_as_identity must be closed under the global context" >&2
     exit 1
   fi
-  if [ "$STRICT" = "1" ] && printf '%s\n' "$ROCQ_OUT" | grep -q "^Axioms:"; then
-    echo "ERROR: SEED_STRICT=1 failed — open Axioms/Admitted still present in Rocq Proofs.v" >&2
-    exit 1
+  if [ "$STRICT" = "1" ]; then
+    if printf '%s\n' "$ROCQ_OUT" | grep -q "^Axioms:"; then
+      echo "ERROR: SEED_STRICT=1 failed — open Axioms/Admitted still present in Rocq Proofs.v" >&2
+      exit 1
+    fi
+    # One `Closed under the global context` per `Print Assumptions` in Proofs.v.
+    ROCQ_WANT="$(grep -c '^Print Assumptions ' seed/Rocq/Proofs.v || true)"
+    ROCQ_GOT="$(printf '%s\n' "$ROCQ_OUT" | grep -c '^Closed under the global context' || true)"
+    if [ "$ROCQ_WANT" -lt 6 ] || [ "$ROCQ_GOT" != "$ROCQ_WANT" ]; then
+      echo "ERROR: SEED_STRICT=1 failed — $ROCQ_GOT of $ROCQ_WANT Rocq theorems are closed" >&2
+      exit 1
+    fi
   fi
+fi
+
+if [ "$RUN_T05" -eq 1 ]; then
+  echo "==> [t05] Running seed/t05/t05.test.disp and the T_0-checked law modules..."
+  timeout 120s npx tsx src/run.ts seed/t05/t05.test.disp
+  # A module's annotations are checked only when another file `use`s it, and each module runs
+  # in its own process so the evaluator's memory is freed between them.
+  TMP_T05="$(mktemp -d "${TMPDIR:-/tmp}/disp-seed-t05-XXXXXX")"
+  trap 'rm -rf "$TMP_T05"' EXIT
+  for mod in seed/t05/laws/*.disp seed/t05/soundness.disp; do
+    printf 'let M := use "%s"\nx := t\n' "$ROOT_DIR/$mod" > "$TMP_T05/root.disp"
+    echo "    $mod"
+    timeout 900s npx tsx src/run.ts "$TMP_T05/root.disp" >/dev/null
+  done
+  rm -rf "$TMP_T05"
+  trap - EXIT
 fi
 
 echo "==> All selected seed verification checks passed."

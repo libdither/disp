@@ -4,7 +4,7 @@
 // compiler modules load — hence the dynamic import of the runner.
 
 ;(globalThis as unknown as { process: unknown }).process ??= {
-  env: {},
+  env: { DISP_VERIFY_CACHE: '0' },
   cwd: () => '/',
   argv: [] as string[]
 }

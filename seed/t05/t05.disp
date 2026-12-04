@@ -352,7 +352,7 @@ raw {
 							let c := v_child(v_left(v))
 							let fb := v_right(v)
 							let m0 :=
-								if (v_k_shaped(c)) { v_deliver(v_right(c), cons(FS(fb, v_sym(u)), nil)) }
+								if (v_k_shaped(c)) { v_deliver(cons(FS(fb, v_sym(u)), nil), v_right(c)) }
 								else { MRun(c, v_sym(u), cons(FS(fb, v_sym(u)), nil)) }
 							run_m(e_rec, depth, nat_pred(fuel), succ(next), m0, {e2, fl2, nx2, res} =>
 								run_m(e2, depth, fl2, nx2, MRun(fam, v_sym(u), nil), {e3, fl3, nx3, B} =>
@@ -440,7 +440,7 @@ raw {
 
 				// 1. Concrete O(1) application fast-path
 				if (v_is_conc(f) && v_is_conc(x)) {
-					run_m(env, depth, fl1, next, v_deliver(v_conc(v_conc_val(f)(v_conc_val(x))), st), k)
+					run_m(env, depth, fl1, next, v_deliver(st, v_conc(v_conc_val(f)(v_conc_val(x)))), k)
 				}
 				// 2. Armed structural recursion (`LRec`)
 				else if (is_stem(env_lookup_tagged(env, 8, f))) {
@@ -449,7 +449,7 @@ raw {
 					let orig := rec_info.snd
 					let rx := deep_resolve(16, env, x)
 					let ro := deep_resolve(16, env, orig)
-					if (v_strict_subterm(rx, ro) && v_is_fork(rT) && v_left(rT) == v_conc(8)) {
+					if (v_strict_subterm(fl1, rx, ro) && v_is_fork(rT) && v_left(rT) == v_conc(8)) {
 						let rdat := v_right(rT)
 						let rA := v_left(rdat)
 						let rfam := v_right(rdat)
@@ -457,7 +457,7 @@ raw {
 							run_m(e1, depth, fl2, nx2, MRun(rfam, x, nil), {e2, fl3, nx3, rB} => {
 								let u_res := nx3
 								let e3 := asm_m(e2, rB, u_res)
-								run_m(e3, depth, fl3, succ(nx3), v_deliver(v_sym(u_res), st), k)
+								run_m(e3, depth, fl3, succ(nx3), v_deliver(st, v_sym(u_res)), k)
 							}))
 					}
 					else { false }
@@ -471,7 +471,7 @@ raw {
 						run_m(e1, depth, fl2, nx2, MRun(pfam, x, nil), {e2, fl3, nx3, pB} => {
 							let u_res := nx3
 							let e3 := asm_m(e2, pB, u_res)
-							run_m(e3, depth, fl3, succ(nx3), v_deliver(v_sym(u_res), st), k)
+							run_m(e3, depth, fl3, succ(nx3), v_deliver(st, v_sym(u_res)), k)
 						}))
 				}
 				// 4. `seed_as(T, fn)` runtime identity cut
@@ -489,46 +489,46 @@ raw {
 								run_m(e2, depth, fl3, nx3, MRun(cfam, x, nil), {e3, fl4, nx4, cB} => {
 									let u_res := nx4
 									let e4 := asm_m(e3, cB, u_res)
-									run_m(e4, depth, fl4, succ(nx4), v_deliver(v_sym(u_res), st), k)
+									run_m(e4, depth, fl4, succ(nx4), v_deliver(st, v_sym(u_res)), k)
 								})))
 					}
 					else { false }
 				}
 				// 5. Symbolic `tree_eq(a, b)` intercept
 				else if (f == v_conc(tree_eq)) {
-					run_m(env, depth, fl1, next, v_deliver(v_call(v_conc(tree_eq), x), st), k)
+					run_m(env, depth, fl1, next, v_deliver(st, v_call(v_conc(tree_eq), x)), k)
 				}
 				else if (v_is_call(f) && f.snd.fst == v_conc(tree_eq)) {
 					let lhs := f.snd.snd
 					let eq := check_eq_go(32, env, lhs, x)
-					if (eq == 0) { run_m(env, depth, fl1, next, v_deliver(v_true, st), k) }
-					else if (eq == 1) { run_m(env, depth, fl1, next, v_deliver(v_false, st), k) }
+					if (eq == 0) { run_m(env, depth, fl1, next, v_deliver(st, v_true), k) }
+					else if (eq == 1) { run_m(env, depth, fl1, next, v_deliver(st, v_false), k) }
 					else if (not(is_zero(depth))) {
 						let d1 := nat_pred(depth)
 						let e_t := cons(LEq(lhs, x), env)
 						let e_f := env
-						run_m(e_t, d1, fl1, next, v_deliver(v_true, st), k) &&
-						run_m(e_f, d1, fl1, next, v_deliver(v_false, st), k)
+						run_m(e_t, d1, fl1, next, v_deliver(st, v_true), k) &&
+						run_m(e_f, d1, fl1, next, v_deliver(st, v_false), k)
 					}
 					else { false }
 				}
 				// 6. Standard tree-calculus reduction rules
 				else if (v_is_leaf(f)) {
-					run_m(env, depth, fl1, next, v_deliver(v_stem(x), st), k)
+					run_m(env, depth, fl1, next, v_deliver(st, v_stem(x)), k)
 				}
 				else if (v_is_stem(f)) {
-					run_m(env, depth, fl1, next, v_deliver(v_fork(v_child(f), x), st), k)
+					run_m(env, depth, fl1, next, v_deliver(st, v_fork(v_child(f), x)), k)
 				}
 				else if (v_is_fork(f)) {
 					let a := v_left(f)
 					let b := v_right(f)
 					if (v_is_leaf(a)) {
-						run_m(env, depth, fl1, next, v_deliver(b, st), k)
+						run_m(env, depth, fl1, next, v_deliver(st, b), k)
 					}
 					else if (v_is_stem(a)) {
 						let c := v_child(a)
 						if (v_k_shaped(c)) {
-							run_m(env, depth, fl1, next, v_deliver(v_right(c), cons(FS(b, x), st)), k)
+							run_m(env, depth, fl1, next, v_deliver(cons(FS(b, x), st), v_right(c)), k)
 						}
 						else {
 							run_m(env, depth, fl1, next, MRun(c, x, cons(FS(b, x), st)), k)
@@ -536,13 +536,13 @@ raw {
 					}
 					else if (v_is_fork(a)) {
 						if (f == v_conc(id_comb)) {
-							run_m(env, depth, fl1, next, v_deliver(x, st), k)
+							run_m(env, depth, fl1, next, v_deliver(st, x), k)
 						}
 						else {
 							let l := v_left(a)
 							let s := v_right(a)
 							if (v_is_leaf(x)) {
-								run_m(env, depth, fl1, next, v_deliver(l, st), k)
+								run_m(env, depth, fl1, next, v_deliver(st, l), k)
 							}
 							else if (v_is_stem(x)) {
 								run_m(env, depth, fl1, next, MRun(s, v_child(x), st), k)
@@ -556,14 +556,14 @@ raw {
 								if (env_has_tag(env, 3, u)) {
 									let e_t := cons(LSubst(u, v_true), env)
 									let e_f := cons(LSubst(u, v_false), env)
-									run_m(e_t, d1, fl1, next, v_deliver(l, st), k) &&
+									run_m(e_t, d1, fl1, next, v_deliver(st, l), k) &&
 									run_m(e_f, d1, fl1, next, MRun(s, v_leaf, st), k)
 								}
 								else if (env_has_tag(env, 4, u)) {
 									let n1 := next
 									let e_z := cons(LSubst(u, v_leaf), env)
 									let e_s := cons(LNat(n1), cons(LSubst(u, v_fork(v_leaf, v_sym(n1))), env))
-									run_m(e_z, d1, fl1, next, v_deliver(l, st), k) &&
+									run_m(e_z, d1, fl1, next, v_deliver(st, l), k) &&
 									run_m(e_s, d1, fl1, succ(next), MRun(b, v_leaf, cons(FTo(v_sym(n1)), st)), k)
 								}
 								else if (env_has_tag(env, 5, u)) {
@@ -573,7 +573,7 @@ raw {
 									let e_l := cons(LSubst(u, v_leaf), env)
 									let e_s := cons(LTree(c1), cons(LSubst(u, v_stem(v_sym(c1))), env))
 									let e_f := cons(LTree(u2), cons(LTree(u1), cons(LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env)))
-									run_m(e_l, d1, fl1, next, v_deliver(l, st), k) &&
+									run_m(e_l, d1, fl1, next, v_deliver(st, l), k) &&
 									run_m(e_s, d1, fl1, succ(next), MRun(s, v_sym(c1), st), k) &&
 									run_m(e_f, d1, fl1, succ(u2), MRun(b, v_sym(u1), cons(FTo(v_sym(u2)), st)), k)
 								}
@@ -597,7 +597,7 @@ raw {
 									let e_nil := cons(LSubst(u, v_leaf), env)
 									let e_c1 := asm_m(env, elem_A, u_h)
 									let e_c2 := cons(LList(u_tl, elem_A), cons(LSubst(u, v_fork(v_sym(u_h), v_sym(u_tl))), e_c1))
-									run_m(e_nil, d1, fl1, next, v_deliver(l, st), k) &&
+									run_m(e_nil, d1, fl1, next, v_deliver(st, l), k) &&
 									run_m(e_c2, d1, fl1, succ(u_tl), MRun(b, v_sym(u_h), cons(FTo(v_sym(u_tl)), st)), k)
 								}
 								else if (is_stem(env_lookup_tagged(env, 10, u))) {

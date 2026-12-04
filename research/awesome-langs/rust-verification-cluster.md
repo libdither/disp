@@ -1,15 +1,15 @@
 # The Rust verification cluster — Creusot, Flux, Kani, Aeneas, hax, RefinedRust
 
-All verified active on GitHub as of 2026-08-03.
-**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `02261a064d75` Kani, `bb2477c74241` Creusot, `d1df86961db0` Flux, `bdd300bddcc9` Aeneas, `403e95bae91e` hax)
+All verified active on GitHub as of 2026-12-03 (see also [Verus](verus.md) for the flagship SMT-verified Rust tool).
+**Verified:** 2026-12-03 (HEADs `02261a064d75` Kani `kani-0.68.0`, `9c684846b798` Creusot `v0.16.0`, `f10081bb43a6` Flux, `bdd300bddcc9` Aeneas, `403e95bae91e` hax `cargo-hax-v0.5.0`; pinned citations verified at `02261a064d75` Kani, `bb2477c74241` Creusot, `d1df86961db0` Flux, `bdd300bddcc9` Aeneas, `403e95bae91e` hax)
 
 | Project | ★ | Pushed | Approach |
 |---|---|---|---|
-| [Kani](https://github.com/model-checking/kani) | 3,275 | 2026-08-03 | Bounded model checking (CBMC) for Rust; AWS |
-| [Creusot](https://github.com/creusot-rs/creusot) | 1,817 | 2026-08-03 | Deductive verification via Why3 + SMT; prophecy-based mutable borrows |
-| [Flux](https://github.com/flux-rs/flux) | 900 | 2026-08-03 | Refinement types on Rust, liquid-style inference |
-| [Aeneas](https://github.com/AeneasVerif/aeneas) | 888 | 2026-08-03 | Rust → pure functional model in **Lean**/F*/Rocq via Charon |
-| [hax](https://github.com/pereq-dev/hax) | 463 | 2026-08-03 | Rust → **F\***/Rocq/ProVerif; powers libcrux (ships in Firefox); formerly `cryspen/hax` |
+| [Kani](https://github.com/model-checking/kani) | 3,826 | 2026-11-30 | Bounded model checking (CBMC) for Rust (`kani-0.68.0`); AWS |
+| [Creusot](https://github.com/creusot-rs/creusot) | 2,002 | 2026-12-03 | Deductive verification via Why3 + SMT (`v0.16.0`); prophecy-based mutable borrows |
+| [Flux](https://github.com/flux-rs/flux) | 948 | 2026-12-04 | Refinement types on Rust, liquid-style inference |
+| [Aeneas](https://github.com/AeneasVerif/aeneas) | 1,338 | 2026-12-04 | Rust → pure functional model in **[Lean](lean4.md)**/[F*](fstar-lowstar-pulse.md)/[Rocq](fiat-crypto-cryptopt-jasmin.md) via Charon |
+| [hax](https://github.com/pereq-dev/hax) | 519 | 2026-12-03 | Rust → **[F\*](fstar-lowstar-pulse.md)**/[Rocq](fiat-crypto-cryptopt-jasmin.md)/ProVerif (`cargo-hax-v0.5.0`); powers libcrux (ships in Firefox); formerly `cryspen/hax` |
 | [RefinedRust](https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev) | — | 2026-08-03 | Refinement types + **Iris** separation logic, foundational proofs in Rocq; used by IBM's ACE-RISCV |
 
 ## Why they get one file
@@ -21,9 +21,9 @@ systems code" is not a new language — it is Rust plus a verification layer.**
 Six independent, well-funded, actively-developed attempts, all converging on the
 same architecture: keep the fast mainstream language, bolt on specs, discharge them
 either by SMT (Creusot, Flux, Kani) or by translating to a proof assistant
-(Aeneas → Lean, hax → F*, RefinedRust → Rocq/Iris).
+(Aeneas → [Lean](lean4.md), hax → [F*](fstar-lowstar-pulse.md), RefinedRust → Rocq/Iris).
 
-## What this means for disp
+## Why disp should care
 
 **1. The two-layer architecture won.** disp's FOUNDATIONS argues for a unified
 substrate where the type system, the checker, and the optimizer are all programs in

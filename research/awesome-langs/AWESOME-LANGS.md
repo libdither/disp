@@ -28,15 +28,15 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
 | *disp today* | ✅ 100% | ✅ 100% | ◐ 50% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `d9ede0c4a5e8` |
 | [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
-| [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 40%? | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
+| [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 55% | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
-| [**Metamath Zero**](metamath-zero.md) | ◐ 50%? | ◐ 35% | **✅ 100%** | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
+| [**Metamath Zero**](metamath-zero.md) | ◐ 67% | ◐ 35% | **✅ 100%** | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
 | [**Verus**](verus.md) | ✗ 0% | ◐ 50% | ✗ 0% | ◐ 70% | ◐ 52% | *delivered outcomes* — verified fast systems code from specs |
 | [**F\* / Low\* / Pulse**](fstar-lowstar-pulse.md) | ◐ 67% | ✅ 90% | ✗ 20% | ✅ 85% | ✗ 0% | the *shipping baseline*: dependent spec → verified fast C |
 | [**Lean 4**](lean4.md) | ✅ 100% | ✅ 90% | ✅ 80% | ◐ 35% | ◐ 35% | *spec power* + where the AI provers live |
-| [**Nova**](nova.md) | ✗ 0% | ✅ 82% | ✅ 80%? | ✗ 0% | ✗ 0% | the *equality* answer + certificate/kernel split |
-| [**Blight**](blight.md) | ✗ 0%? | ✅ 82% | **✅ 100%** | ✗ 0% | ✗ 0% | the *kernel architecture*, independently reinvented |
-| [**Soma**](soma.md) | ✗ 0% | ◐ 45% | ✗ 0% | ◐ 40%? | ✗ 0% | same four ingredients, assembled for speed |
+| [**Nova**](nova.md) | ✗ 0% | ✅ 82% | ✅ 90% | ✗ 0% | ✗ 0% | the *equality* answer + certificate/kernel split |
+| [**Blight**](blight.md) | ✗ 17% | ✅ 82% | **✅ 100%** | ✗ 0% | ✗ 0% | the *kernel architecture*, independently reinvented |
+| [**Soma**](soma.md) | ✗ 0% | ◐ 45% | ✗ 0% | ◐ 55% | ✗ 0% | same four ingredients, assembled for speed |
 | [**fiat-crypto + CryptOpt + Jasmin**](fiat-crypto-cryptopt-jasmin.md) | ✅ 100% | ✅ 90% | ✅ 80% | ✅ 85% | ◐ 70% | the *whole endgame*, at 1/1000th scope |
 | [**Velvet / Loom / WybeCoder**](velvet-loom-wybecoder.md) | ✅ 100% | ✅ 90% | ✅ 80% | ✗ 0% | ◐ 35% | the *agentic proof loop*, with numbers |
 | [**Agda / Cubical**](agda-cubical.md) | ◐ 50% | ✅ 100% | ✗ 20% | ✗ 15% | ✗ 0% | cubical equality; reflection-by-quotation contrast |
@@ -46,15 +46,15 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Idris 2 / QTT**](idris2-qtt.md) | ✅ 83% | ✅ 90% | ✗ 20% | ◐ 35% | ✗ 0% | the *grading* formalism disp's cost ledger uses |
 | [**CakeML + Pancake**](cakeml-pancake.md) | ✗ 0% | ◐ 50% | **✅ 100%** | ✅ 85% | ✗ 0% | verified *all the way to the binary* |
 | [**ATS3 / Xanadu**](ats-xanadu.md) | ◐ 33% | ✅ 80% | ✗ 20% | ◐ 55% | ✗ 0% | the 25-year prior attempt at G2+G4 |
-| [**Vow**](vow.md) | ✗ 17% | ◐ 40% | ✗ 0% | ◐ 40%? | ◐ 35% | the *agent-facing interface* |
+| [**Vow**](vow.md) | ✗ 17% | ◐ 40% | ✗ 0% | ◐ 55% | ◐ 35% | the *agent-facing interface* |
 | [**Dafny**](dafny.md) | ✗ 0% | ◐ 50% | ✗ 0% | ✗ 15% | ◐ 35% | calibration: what AI writes best |
 | [**NanoLang**](nanolang.md) | ✗ 0% | ✗ 0% | ✗ 20% | ◐ 70% | ✗ 0% | mechanized metatheory, solo |
 | [**Rust cluster**](rust-verification-cluster.md) | ✗ 0% | ✅ 90% | ◐ 50% | ◐ 70% | ◐ 35% | the competition, and the fallback |
 | [**Mojo**](mojo.md) | ✗ 17% | ✗ 22% | ✗ 0% | ◐ 55% | ◐ 35%ᶠ | one language at every stage, at industrial scale |
 | [**Vx**](vx.md) | ✗ 0% | ◐ 50% | ✗ 0% | ◐ 70% | ✗ 0% | the *hardware model in the type system*, and a field report on how a solver-backed checker goes wrong |
 | [**LogosLang**](logoslang.md) | ✗ 17% | ✗ 0%ᵈ | ✗ 0% | ◐ 55% | ✗ 0% | nearest indie statement of disp's thesis |
-| [**Acorn**](acorn.md) | ✗ 0% | ◐ 35% | ✗ 0%? | ✗ 0% | ◐ 42% | *local* neural proposer in the loop |
-| [**Salt**](salt.md) | ✗ 0% | ◐ 40% | ✗ 0% | ✗ 20%?ᶜ | ✗ 0% | proof-coverage as a continuous signal |
+| [**Acorn**](acorn.md) | ✗ 0% | ◐ 35% | ✗ 20% | ✗ 0% | ◐ 42% | *local* neural proposer in the loop |
+| [**Salt**](salt.md) | ✗ 0% | ◐ 40% | ✗ 0% | ◐ 35%ᶜ | ✗ 0% | proof-coverage as a continuous signal |
 | [**Telomare** (Stand-In Language)](telomare.md) | ✗ 17% | ✗ 22% | ✗ 0% | ✗ 15%ᵗ | ✗ 0% | the *static cost bound*: totality by inferred iteration counts, `--certificate`/`--meter` |
 | [**Stellogen**](stellogen.md) | ✅ 100% | ✗ 22% | ◐ 40% | ✗ 0% | ✗ 0% | *types as user-space test suites*; the usine/usage split `CHECK.disp` re-derives, with the same function-type gap |
 | [**Nock / Hoon**](nock-hoon.md) | ✅ 100% | ✗ 0% | ◐ 40% | ◐ 35% | ✗ 0% | the *substrate*: a frozen reflective combinator VM whose jets are `.opt.disp` overlays without licenses |
