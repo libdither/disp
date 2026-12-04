@@ -49,7 +49,11 @@
   #raw("lib/*.opt.disp") overlays), #raw("test/checked.test.ts"), and #raw("test/guards.test.ts").
   Core evaluator-map soundness (including `ext` ledgers, cumulative universes, and `drive_type`)
   is independently machine-checked in Disp, Lean 4 (#raw("proofs/lean/SoundEval.lean")), and
-  Rocq 9 (#raw("proofs/rocq/SoundEval.v")).
+  Rocq 9 (#raw("proofs/rocq/SoundEval.v")), anchored via the 3-link bootstrap chain
+  `T_0` (#raw("seed/seed.disp")) #sym.arrow.r `T_0.5` (#raw("seed/t05/soundness.disp")) #sym.arrow.r
+  `T_1` (#raw("lib/kernel/soundness_cert.disp")). Cartesian cubical coercion (#raw("Kan.coe") /
+  #raw("Kan.hcom") in #raw("lib/ext/cubical.disp")) covers `Record`, curried `Pi`, `Path`, `ADT`,
+  and `Sigma`, exercised in #raw("lib/tests/cubical.test.disp") and #raw("lib/search/repr_cubical.disp").
 ]
 
 = Overview & Design Principles
