@@ -18,11 +18,25 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Session } from "../eval/types.js"
 import { spacetimeBackend } from "../eval/spacetime.js"
+import { findMainCheckoutRoot } from "../eval/worktree.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, "..", "..")
 
 export const DEFAULT_STORE_DIR = join(REPO, ".disp-cache", "refinements")
+
+/// Resolve the read-side RefinementStore directory: explicit `storeDir` wins, then local
+/// `.disp-cache/refinements`, then the main checkout's `.disp-cache/refinements` in a worktree.
+export function resolveReadStoreDir(storeDir?: string): string {
+  if (storeDir) return resolve(storeDir)
+  if (existsSync(join(DEFAULT_STORE_DIR, "index.json"))) return DEFAULT_STORE_DIR
+  const main = findMainCheckoutRoot(REPO)
+  if (main) {
+    const mainStore = join(main, ".disp-cache", "refinements")
+    if (existsSync(join(mainStore, "index.json"))) return mainStore
+  }
+  return DEFAULT_STORE_DIR
+}
 
 export type TargetId = "disp" | "wasm-0" | "spacetime"
 export type ViewTier = 1 | 2

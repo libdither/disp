@@ -13,7 +13,62 @@ import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-c
 import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
-import { RefinementStore, hashTreeHandle, type ObjectiveId } from "./opt/store.js"
+import { RefinementStore, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
+
+export interface OptInstaller {
+  onParseItem: (item: ParseItemStats) => void
+  installed: string[]
+  skippedStrict: string[]
+  /// Handles of installed Wasm programs (keep alive across `endScope` in shared-session tests).
+  keepHandles: () => Tree[]
+}
+
+/// Build an `onParseItem` hook that installs verified Tier-2 Wasm-0/1 views from `RefinementStore`
+/// by Merkle SHA-256 (`hashTreeHandle`) as bindings elaborate. Returns `null` when the session is
+/// not a `WasmEvalSession`, `objective` is empty, or the store has no recorded specs.
+export function createOptInstaller(
+  session: Session<Tree> | undefined,
+  opts: { objective?: string; storeDir?: string; requireExisting?: boolean } = {},
+): OptInstaller | null {
+  if (!session || !opts.objective || !("registerWasmMorphism" in session)) return null
+  const wasmSess = session as unknown as WasmEvalSession
+  const dir = resolveReadStoreDir(opts.storeDir)
+  const store = new RefinementStore(dir)
+  if (opts.requireExisting && store.stats().specs === 0) return null
+  const hashMemo = new Map<number, string>()
+  const seen = new Set<number>()
+  const installed: string[] = []
+  const skippedStrict: string[] = []
+  const progHandles: number[] = []
+  const onParseItem = (item: ParseItemStats) => {
+    if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined) return
+    const handle = item.tree as unknown as number
+    if (seen.has(handle)) return
+    seen.add(handle)
+    const specHash = hashTreeHandle(wasmSess, handle, hashMemo)
+    const allWasm = store.viewsFor(specHash, { target: "wasm-0", tier: 2 })
+    if (allWasm.length === 0) return
+    const best = store.bestFor(specHash, opts.objective as ObjectiveId, {
+      target: "wasm-0",
+      tier: 2,
+      strictKernel: wasmSess.strictKernel,
+    })
+    if (!best) {
+      if (wasmSess.strictKernel) skippedStrict.push(item.name)
+      return
+    }
+    const { view } = best
+    if (!isWModule(view.code) && !isWFunc(view.code)) return
+    const progHandle = encodeWasmProgram(wasmSess, view.code)
+    if (wasmSess.registerWasmMorphism(handle, progHandle, view.arity, view.proof.kind)) {
+      progHandles.push(progHandle)
+      installed.push(`${item.name}(${view.viewHash.slice(0, 8)})`)
+    } else {
+      skippedStrict.push(item.name)
+    }
+  }
+  return { onParseItem, installed, skippedStrict, keepHandles: () => progHandles as unknown as Tree[] }
+}
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
 interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean }
@@ -120,6 +175,9 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       console.log(emitBlob(session, def.tree))
       process.exit(0)
     }
+    // --opt-objective=<obj>: install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
+    const optInstaller = optObjective ? createOptInstaller(session, { objective: optObjective, storeDir: optStoreDir }) : null
+    if (optObjective && !optInstaller) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
     // --print=<specs>: decoded human output for bindings — comma-separated names,
     // `*` globs, and `Def__local` block-internal probes (any `__` in the spec
     // turns on exposeLocals; see ParseProgramOptions).
@@ -132,6 +190,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       const onParseItem = (item: ParseItemStats) => {
         if ((item.kind === "field" || item.kind === "let") && item.name && item.tree !== undefined)
           defs.push({ name: item.name, tree: item.tree })
+        optInstaller?.onParseItem(item)
       }
       const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, exposeLocals, onItem: onParseItem })
       for (const d of decls) {
@@ -173,55 +232,20 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       session.profileLabel!(item.tree, centres.length, item.arity ?? 1)
       centres.push(`${item.name} (${where})`)
     }
-    // --opt-objective=<obj>: install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
-    const wasmSess = optObjective && "registerWasmMorphism" in session ? (session as unknown as WasmEvalSession) : null
-    if (optObjective && !wasmSess) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
-    const optStore = wasmSess ? new RefinementStore(optStoreDir ? resolve(optStoreDir) : undefined) : null
-    const optHashMemo = new Map<number, string>()
-    const optSeen = new Set<number>()
-    const optInstalled: string[] = []
-    const optSkippedStrict: string[] = []
-    const tryInstallOpt = (item: ParseItemStats) => {
-      if (!wasmSess || !optStore || !optObjective) return
-      if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined) return
-      const handle = item.tree as unknown as number
-      if (optSeen.has(handle)) return
-      optSeen.add(handle)
-      const specHash = hashTreeHandle(wasmSess, handle, optHashMemo)
-      const allWasm = optStore.viewsFor(specHash, { target: "wasm-0", tier: 2 })
-      if (allWasm.length === 0) return
-      const best = optStore.bestFor(specHash, optObjective as ObjectiveId, {
-        target: "wasm-0",
-        tier: 2,
-        strictKernel: wasmSess.strictKernel,
-      })
-      if (!best) {
-        if (wasmSess.strictKernel) optSkippedStrict.push(item.name)
-        return
-      }
-      const { view } = best
-      if (!isWModule(view.code) && !isWFunc(view.code)) return
-      const progHandle = encodeWasmProgram(wasmSess, view.code)
-      if (wasmSess.registerWasmMorphism(handle, progHandle, view.arity, view.proof.kind)) {
-        optInstalled.push(`${item.name}(${view.viewHash.slice(0, 8)})`)
-      } else {
-        optSkippedStrict.push(item.name)
-      }
-    }
-    const onParseItem = showStatsDetail || (showStatsDefs && session.profileLabel) || optStore
+    const onParseItem = showStatsDetail || (showStatsDefs && session.profileLabel) || optInstaller
       ? (item: ParseItemStats) => {
         if (showStatsDetail) itemStats.push(item)
         if (showStatsDefs && session.profileLabel) labelItem(item)
-        if (optStore) tryInstallOpt(item)
+        optInstaller?.onParseItem(item)
       }
       : undefined
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
     const r = runFile(file, { session, exposeLocals, onDecls: ds => { decls = ds }, onParseItem })
-    if (optStore && optObjective) {
-      const skipNote = optSkippedStrict.length > 0 ? `, skipped-strict=${optSkippedStrict.length}` : ""
-      console.error(`[opt] objective=${optObjective}: installed ${optInstalled.length} view(s)${skipNote}${optInstalled.length > 0 ? ` [${optInstalled.join(", ")}]` : ""}`)
+    if (optInstaller && optObjective) {
+      const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
+      console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)
     }
     console.log(`defs: ${r.defs}, tests: ${r.tests}, passed: ${r.passed}, failed: ${r.failed.length} [${backendName}]`)
     if (showStats) {

@@ -5,10 +5,11 @@
 
 import { describe, it, expect, afterEach } from "vitest"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
+import { defaultBackendName, isCI } from "../src/eval/registry.js"
 import { encodeWasmProgram, isWFunc, isWModule } from "../src/eval/wasm-ast.js"
 import { RefinementStore, hashTreeHandle } from "../src/opt/store.js"
 import { VAL_L1_PRIMITIVES, certifyValPrimitives } from "../evaluators/wasm-eval/flywheel/inline.js"
@@ -172,4 +173,26 @@ describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev Wasm-0/1 stepper & Refi
       s2.dispose()
     }
   }, 60_000)
+
+  it("defaults to wasm-eval locally when built, and falls back to rust-eager-native under CI=true", () => {
+    if (!isCI) expect(defaultBackendName).toBe("wasm-eval")
+    const dir = makeTempStoreDir()
+    const probe = join(dir, "tiny.disp")
+    writeFileSync(probe, `test t = t\n`)
+    const localRun = spawnSync(
+      process.execPath,
+      [resolve("node_modules/tsx/dist/cli.mjs"), resolve("src/run.ts"), probe],
+      { encoding: "utf-8", env: { ...process.env, CI: "", DISP_MEMO_CACHE: "0" } },
+    )
+    expect(localRun.status, localRun.stderr).toBe(0)
+    expect(localRun.stdout).toContain("passed: 1, failed: 0 [wasm-eval]")
+
+    const ciRun = spawnSync(
+      process.execPath,
+      [resolve("node_modules/tsx/dist/cli.mjs"), resolve("src/run.ts"), probe],
+      { encoding: "utf-8", env: { ...process.env, CI: "true", DISP_MEMO_CACHE: "0" } },
+    )
+    expect(ciRun.status, ciRun.stderr).toBe(0)
+    expect(ciRun.stdout).not.toContain("[wasm-eval]")
+  }, 30_000)
 })
