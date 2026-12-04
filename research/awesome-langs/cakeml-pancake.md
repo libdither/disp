@@ -1,9 +1,9 @@
 # CakeML + Pancake — Trustworthy Systems (UNSW), Chalmers, Cambridge
 
-**Repos:** https://github.com/CakeML/cakeml (1,177★, v3400 released 2026-06-19, pushed 2026-08-03)
+**Repos:** https://github.com/CakeML/cakeml (1,239★, `v3671` released 2026-11-07, pushed 2026-12-01)
 Pancake lives in the CakeML repo ([`pancake/`](https://github.com/CakeML/cakeml/tree/ef117676c5ab61bf966995c5808e4d13032ac1f7/pancake)). https://trustworthy.systems/projects/pancake/
 **Paper:** ["Verifying Device Drivers with Pancake"](https://arxiv.org/abs/2501.08249) (arXiv:2501.08249, revised May 2025)
-**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `ef117676c5ab` CakeML, `7a51b621eacd` OpenTheory)
+**Verified:** 2026-12-03 (commits `ef117676c5ab` CakeML, `7a51b621eacd` OpenTheory)
 
 ## What they are
 
@@ -26,8 +26,8 @@ PhD student ~3 person-months. New features landed February 2026 (function inlini
 ## Why disp should care: this is G4 taken seriously
 
 Everything else in this survey that claims systems performance either (a) trusts a
-compiler (Verus trusts rustc, F* trusts KaRaMeL + the C compiler, ATS trusts the C
-compiler) or (b) has no native backend at all. CakeML/Pancake is the only stack
+compiler ([Verus](verus.md) trusts rustc, [F*](fstar-lowstar-pulse.md) trusts KaRaMeL + the C compiler, [ATS](ats-xanadu.md) trusts the C
+compiler) or (b) has no native backend at all. CakeML/Pancake is the only general-purpose stack
 where **the compiler itself is verified end to end**, so the guarantee that reaches
 the running binary is not "we verified the source and hope the toolchain is
 honest."
@@ -36,10 +36,13 @@ disp's GOALS bullet about hardware — "deterministic models of the base hardwar
 encoded into the type system to generate programs that perfectly exploit available
 resources" — has two prerequisites, and this project supplies the first:
 
-1. **A verified path from source semantics to machine code.** CakeML has it.
-   (MM0/MMC has the other version of it; see `metamath-zero.md`.)
+1. **A verified path from source semantics to machine code.** CakeML has it for a
+   full language. ([Metamath Zero](metamath-zero.md)/MMC has the other version of it;
+   disp currently verifies straight-line Wasm-0/1 morphisms in `lib/wasm/proofs.disp`
+   over `lib/wasm/eval.disp` while general disp code stays interpreted.)
 2. **A cost model faithful to real hardware.** Neither CakeML nor MM0 has this;
-   it's disp's Q4 and nobody has answered it.
+   disp's `wasm_exec` calibrates graded `(ops, misses)` against Cranelift ns for
+   Wasm-0/1, while hardware-faithful cost models for general programs remain open.
 
 Pancake also demonstrates the *staging* strategy disp needs for G2: rather than
 requiring dependent types for everything, it uses a separation-logic frontend
@@ -66,8 +69,8 @@ requiring dependent types for everything, it uses a separation-logic frontend
   take. This is the most under-exploited resource for disp's Q1.
 - **Pancake's scoping decision**: pick one high-value domain (device drivers),
   restrict the language to what that domain needs, and use a decidable frontend.
-  This is the same lesson as CryptOpt's — disp's first real win should be
-  domain-scoped.
+  This is the same lesson as [CryptOpt](fiat-crypto-cryptopt-jasmin.md)'s — disp's
+  `wasm-eval` flywheel took the same domain-scoped route with Wasm-0/1 first.
 - **Bootstrapping-with-a-theorem** as the template for disp's §14 self-application
   milestone: the meaningful version of "the optimizer optimized itself" is "the
   artifact carries a proof that it is the compilation of its own source."
