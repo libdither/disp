@@ -134,6 +134,8 @@ pub enum WInstr {
     Call(u64),
     /// Push the leaf.
     TLeaf,
+    /// Push a constant arena tree handle directly (0 runtime reconstruction).
+    TConst(u32),
     /// Pop a tree, push its shape as a word: 0 leaf, 1 stem, 2 fork.
     TTag,
     /// Pop a tree, push its first child (stem child, fork left; the leaf's is the leaf).
@@ -205,6 +207,7 @@ impl WFunc {
             b.iter().any(|i| match i {
                 WInstr::Block(b) | WInstr::Loop(b) => any(b),
                 WInstr::If(t, e) => any(t) || any(e),
+                WInstr::TConst(_) => true,
                 i => i.tree_tag().is_some(),
             })
         }

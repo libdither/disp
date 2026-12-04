@@ -39,8 +39,10 @@ raw {
 		Br :: {depth : Nat} -> WInstr :=> pair("Br", depth)
 		BrIf :: {depth : Nat} -> WInstr :=> pair("BrIf", depth)
 
-		// ---- Tree ops (payload t): build, take apart and compare disp trees
+		// ---- Tree ops: build, take apart, compare, apply, and embed constant disp trees
 		TLeaf :: WInstr := pair("TLeaf", t)
+		/// push a constant disp tree directly (no runtime tree reconstruction)
+		TConst :: {v : Tree} -> WInstr :=> pair("TConst", v)
 		TTag :: WInstr := pair("TTag", t)
 		TChild0 :: WInstr := pair("TChild0", t)
 		TChild1 :: WInstr := pair("TChild1", t)
