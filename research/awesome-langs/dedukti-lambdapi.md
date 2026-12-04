@@ -103,16 +103,19 @@ quoting encodings (`--quoting lf | prod | ltyped`) for the cases where it must.
   overlays were emitted in those formats, disp would get third-party checkers for free.
 - **`ott.dk` as a reading.** 323 lines stating observational equality as rewrite rules
   on a universe of codes. The shortest complete statement of that equality I found, and
-  the same pole `narya.md` covers.
+  the same pole [Narya](narya.md) covers (compare [Andromeda 2](andromeda.md) for user-defined
+  theories and [Agda / Cubical](agda-cubical.md) for the cubical pole).
 - **A disp theory file.** Encoding disp's checker as a λΠ-modulo theory would put disp
-  proofs in front of three existing checkers and the Rocq/Lean exporters. Untested; the
-  obstacle is that disp's equality is pointer identity, which rules do not express.
+  proofs in front of three existing checkers and the [Rocq](fiat-crypto-cryptopt-jasmin.md)/[Lean](lean4.md) exporters. Untested; the
+  obstacle is that disp's fast conversion rests on hash-consed structural identity, which rewrite rules do not express directly.
 
 ## Where disp differs
 
 Dedukti extends equality by orienting equations left to right and trusting the result
-to be confluent and terminating. disp keeps equality at pointer identity and wants each
-replacement to carry its own evidence. Dedukti has no notion of cost, so a rule is never
+to be confluent and terminating. disp keeps fast conversion at hash-consed structural
+identity while carrying behavioral equivalence witnesses in observational and cubical
+`Path` (`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`) and requiring each
+`.opt.disp` or Wasm morphism replacement to carry its own kernel-checked evidence. Dedukti has no notion of cost, so a rule is never
 "the faster version" of anything; it is just what the symbol means. And the two layers
 stay apart: theories are data for an OCaml checker, never programs that run the checker.
 

@@ -1,0 +1,2443 @@
+{
+  "mode": "online",
+  "checked_at": "2026-12-03",
+  "repos": [
+    {
+      "slug": "acorn",
+      "project": "Acorn",
+      "repo": "acornprover/acornlib",
+      "verified_date": "2026-07-15",
+      "noted_date": null,
+      "pushed_at": "2026-09-04",
+      "head_sha": "3b5d205cd6eb",
+      "head_date": "2026-09-04",
+      "default_branch": "master",
+      "stars": 64,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 865,
+      "drift_days": 51,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "vow",
+      "project": "Vow",
+      "repo": "vow-lang/vow",
+      "verified_date": "2026-08-01",
+      "noted_date": "2026-08-01",
+      "pushed_at": "2026-12-03",
+      "head_sha": "a9f4a90822bd",
+      "head_date": "2026-11-13",
+      "default_branch": "main",
+      "stars": 9,
+      "archived": false,
+      "latest_release": "v0.11.0",
+      "latest_release_date": "2026-10-11",
+      "commits_since_verified": 601,
+      "drift_days": 124,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "verus",
+      "project": "Verus",
+      "repo": "verus-lang/verus",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-04",
+      "head_sha": "aa98558dfb62",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 4021,
+      "archived": false,
+      "latest_release": "release/0.2026.11.29.f823b28",
+      "latest_release_date": "2026-11-30",
+      "commits_since_verified": 500,
+      "drift_days": 123,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "narya",
+      "project": "Narya",
+      "repo": "gwaithimirdain/narya",
+      "verified_date": "2026-09-29",
+      "noted_date": "2026-09-29",
+      "pushed_at": "2026-12-04",
+      "head_sha": "900e3a04910c",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 326,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 402,
+      "drift_days": 66,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "ats-xanadu",
+      "project": "ATS3 / Xanadu",
+      "repo": "githwxi/ATS-Xanadu",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-01",
+      "head_sha": "441e38379424",
+      "head_date": "2026-12-01",
+      "default_branch": "master",
+      "stars": 270,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 372,
+      "drift_days": 120,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "agda-cubical",
+      "project": "Agda / Cubical",
+      "repo": "agda/agda",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-03",
+      "head_sha": "28ca9a480ff4",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 2986,
+      "archived": false,
+      "latest_release": "v2.9.0",
+      "latest_release_date": "2026-11-13",
+      "commits_since_verified": 313,
+      "drift_days": 122,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "nock-hoon",
+      "project": "Nock / Hoon",
+      "repo": "urbit/vere",
+      "verified_date": "2026-09-12",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "5f539cc221f0",
+      "head_date": "2026-12-03",
+      "default_branch": "develop",
+      "stars": 79,
+      "archived": false,
+      "latest_release": "vere-v4.6",
+      "latest_release_date": "2026-07-03",
+      "commits_since_verified": 287,
+      "drift_days": 82,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "vx",
+      "project": "Vx",
+      "repo": "vx-lang/Vx",
+      "verified_date": "2026-11-25",
+      "noted_date": "2026-05-14",
+      "pushed_at": "2026-12-04",
+      "head_sha": "c6b6f586fafd",
+      "head_date": "2026-12-04",
+      "default_branch": "main",
+      "stars": 302,
+      "archived": false,
+      "latest_release": "v0.0.6",
+      "latest_release_date": "2026-11-27",
+      "commits_since_verified": 250,
+      "drift_days": 9,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "nova",
+      "project": "Nova",
+      "repo": "Russoul/Nova",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-10-17",
+      "head_sha": "447ba7541c1b",
+      "head_date": "2026-09-10",
+      "default_branch": "main",
+      "stars": 7,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 245,
+      "drift_days": 75,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fiat-crypto-cryptopt-jasmin",
+      "project": "fiat-crypto + CryptOpt + Jasmin",
+      "repo": "jasmin-lang/jasmin",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-03",
+      "head_sha": "6e955cf51294",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 398,
+      "archived": false,
+      "latest_release": "v2026.09.0",
+      "latest_release_date": "2026-09-30",
+      "commits_since_verified": 227,
+      "drift_days": 122,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "salt",
+      "project": "Salt",
+      "repo": "bneb/salt",
+      "verified_date": "2026-03-02",
+      "noted_date": null,
+      "pushed_at": "2026-09-30",
+      "head_sha": "9879c5e53d1a",
+      "head_date": "2026-09-29",
+      "default_branch": "main",
+      "stars": 11,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 116,
+      "drift_days": 212,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "metamath-zero",
+      "project": "Metamath Zero",
+      "repo": "digama0/thinking-sand",
+      "verified_date": "2026-08-02",
+      "noted_date": null,
+      "pushed_at": "2026-09-02",
+      "head_sha": "5a24f5ea179f",
+      "head_date": "2026-09-02",
+      "default_branch": "master",
+      "stars": 19,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 93,
+      "drift_days": 31,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fiat-crypto-cryptopt-jasmin",
+      "project": "fiat-crypto + CryptOpt + Jasmin",
+      "repo": "mit-plv/fiat-crypto",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-11-30",
+      "head_sha": "5899c99a6573",
+      "head_date": "2026-11-30",
+      "default_branch": "master",
+      "stars": 855,
+      "archived": false,
+      "latest_release": "tag:v0.1.6",
+      "latest_release_date": null,
+      "commits_since_verified": 85,
+      "drift_days": 119,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "telomare",
+      "project": "Telomare (Stand-In Language)",
+      "repo": "Stand-In-Language/stand-in-language",
+      "verified_date": "2026-08-13",
+      "noted_date": "2026-08-13",
+      "pushed_at": "2026-11-19",
+      "head_sha": "4e97040795d6",
+      "head_date": "2026-11-19",
+      "default_branch": "master",
+      "stars": 10,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 80,
+      "drift_days": 98,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "velvet-loom-wybecoder",
+      "project": "Velvet / Loom / WybeCoder",
+      "repo": "verse-lab/velvet",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-07-06",
+      "pushed_at": "2026-12-02",
+      "head_sha": "ce0dc5c4082d",
+      "head_date": "2026-11-24",
+      "default_branch": "main",
+      "stars": 146,
+      "archived": false,
+      "latest_release": "v2.0",
+      "latest_release_date": "2026-09-18",
+      "commits_since_verified": 74,
+      "drift_days": 121,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "dedukti-lambdapi",
+      "project": "Dedukti / Lambdapi",
+      "repo": "Deducteam/lambdapi",
+      "verified_date": "2026-09-30",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "2e43aafa10f9",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 412,
+      "archived": false,
+      "latest_release": "4.0.0",
+      "latest_release_date": "2026-11-05",
+      "commits_since_verified": 73,
+      "drift_days": 64,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "dafny",
+      "project": "Dafny",
+      "repo": "dafny-lang/dafny",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-04",
+      "head_sha": "0562ec608587",
+      "head_date": "2026-12-04",
+      "default_branch": "master",
+      "stars": 3667,
+      "archived": false,
+      "latest_release": "v4.11.0",
+      "latest_release_date": "2025-08-25",
+      "commits_since_verified": 44,
+      "drift_days": 123,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "idris2-qtt",
+      "project": "Idris 2 / QTT",
+      "repo": "idris-lang/Idris2",
+      "verified_date": "2026-07-29",
+      "noted_date": "2025-10-31",
+      "pushed_at": "2026-12-03",
+      "head_sha": "c99e4ade741e",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 3132,
+      "archived": false,
+      "latest_release": "v0.8.0",
+      "latest_release_date": "2025-10-31",
+      "commits_since_verified": 41,
+      "drift_days": 127,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fiat-crypto-cryptopt-jasmin",
+      "project": "fiat-crypto + CryptOpt + Jasmin",
+      "repo": "mit-plv/bedrock2",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-12-01",
+      "head_sha": "f19f64759206",
+      "head_date": "2026-12-01",
+      "default_branch": "master",
+      "stars": 346,
+      "archived": false,
+      "latest_release": "tag:v0.0.9",
+      "latest_release_date": null,
+      "commits_since_verified": 40,
+      "drift_days": 120,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "soma",
+      "project": "Soma",
+      "repo": "gmntl/soma",
+      "verified_date": "2026-06-03",
+      "noted_date": "2026-06-03",
+      "pushed_at": "2026-11-19",
+      "head_sha": "2883df25496b",
+      "head_date": "2026-11-19",
+      "default_branch": "pavana",
+      "stars": 89,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 36,
+      "drift_days": 169,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "nock-hoon",
+      "project": "Nock / Hoon",
+      "repo": "urbit/urbit",
+      "verified_date": "2026-09-12",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "87d1772c31a5",
+      "head_date": "2026-11-30",
+      "default_branch": "develop",
+      "stars": 3631,
+      "archived": false,
+      "latest_release": "408k-2",
+      "latest_release_date": "2026-08-04",
+      "commits_since_verified": 36,
+      "drift_days": 82,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "metamath-zero",
+      "project": "Metamath Zero",
+      "repo": "digama0/mm0",
+      "verified_date": "2026-08-02",
+      "noted_date": "2026-08-02",
+      "pushed_at": "2026-09-30",
+      "head_sha": "0d414c0bfdaa",
+      "head_date": "2026-09-30",
+      "default_branch": "master",
+      "stars": 440,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 33,
+      "drift_days": 59,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "ats-xanadu",
+      "project": "ATS3 / Xanadu",
+      "repo": "githwxi/ATS-Postiats",
+      "verified_date": "2026-08-03",
+      "noted_date": null,
+      "pushed_at": "2026-11-01",
+      "head_sha": "d073977002be",
+      "head_date": "2026-11-01",
+      "default_branch": "master",
+      "stars": 399,
+      "archived": false,
+      "latest_release": "tag:v0.4.2",
+      "latest_release_date": null,
+      "commits_since_verified": 31,
+      "drift_days": 90,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "agda-cubical",
+      "project": "Agda / Cubical",
+      "repo": "agda/cubical",
+      "verified_date": "2026-08-03",
+      "noted_date": null,
+      "pushed_at": "2026-12-02",
+      "head_sha": "70f296ea47db",
+      "head_date": "2026-12-01",
+      "default_branch": "master",
+      "stars": 578,
+      "archived": false,
+      "latest_release": "v0.9",
+      "latest_release_date": "2025-07-30",
+      "commits_since_verified": 22,
+      "drift_days": 121,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "telomare",
+      "project": "Telomare (Stand-In Language)",
+      "repo": "sfultong/stand-in-language",
+      "verified_date": "2026-08-13",
+      "noted_date": null,
+      "pushed_at": "2026-11-13",
+      "head_sha": "db6396776b32",
+      "head_date": "2026-08-27",
+      "default_branch": "master",
+      "stars": 33,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 15,
+      "drift_days": 92,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "nock-hoon",
+      "project": "Nock / Hoon",
+      "repo": "nockchain/nockchain",
+      "verified_date": "2026-09-12",
+      "noted_date": null,
+      "pushed_at": "2026-10-26",
+      "head_sha": "ed1edfcc988d",
+      "head_date": "2026-10-26",
+      "default_branch": "master",
+      "stars": 501,
+      "archived": false,
+      "latest_release": "tag:stable-build-fe4f5870d0622031de900ac18ef93a8ed4e0b094",
+      "latest_release_date": null,
+      "commits_since_verified": 13,
+      "drift_days": 44,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "lfglabs-dev/verity",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-12-04",
+      "head_sha": "e2f993a64727",
+      "head_date": "2026-12-04",
+      "default_branch": "main",
+      "stars": 179,
+      "archived": false,
+      "latest_release": "v1.0.0",
+      "latest_release_date": "2026-10-03",
+      "commits_since_verified": 5,
+      "drift_days": 1,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "dedukti-lambdapi",
+      "project": "Dedukti / Lambdapi",
+      "repo": "Deducteam/Dedukti",
+      "verified_date": "2026-09-30",
+      "noted_date": "2026-07-01",
+      "pushed_at": "2026-11-11",
+      "head_sha": "b828866d2163",
+      "head_date": "2026-11-11",
+      "default_branch": "master",
+      "stars": 240,
+      "archived": false,
+      "latest_release": "v2.7",
+      "latest_release_date": "2022-06-18",
+      "commits_since_verified": 4,
+      "drift_days": 42,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fstar-lowstar-pulse",
+      "project": "F* / Low* / Pulse",
+      "repo": "FStarLang/FStar",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-12-04",
+      "pushed_at": "2026-12-04",
+      "head_sha": "d645bada07d7",
+      "head_date": "2026-12-04",
+      "default_branch": "master",
+      "stars": 3157,
+      "archived": false,
+      "latest_release": "v2026.11.29",
+      "latest_release_date": "2026-11-29",
+      "commits_since_verified": 1,
+      "drift_days": 1,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "project": "Rust cluster",
+      "repo": "flux-rs/flux",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-12-04",
+      "pushed_at": "2026-12-04",
+      "head_sha": "f10081bb43a6",
+      "head_date": "2026-12-04",
+      "default_branch": "main",
+      "stars": 948,
+      "archived": false,
+      "latest_release": "tag:wick-eval-base",
+      "latest_release_date": null,
+      "commits_since_verified": 1,
+      "drift_days": 1,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "logoslang",
+      "project": "LogosLang",
+      "repo": "ThobiasKnudsen/LogosLang",
+      "verified_date": "2026-07-26",
+      "noted_date": "2026-07-26",
+      "pushed_at": "2026-12-02",
+      "head_sha": "6fc6e8098016",
+      "head_date": "2026-07-26",
+      "default_branch": "main",
+      "stars": 17,
+      "archived": false,
+      "latest_release": "v0.0.4",
+      "latest_release_date": "2026-07-26",
+      "commits_since_verified": 0,
+      "drift_days": 129,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "velvet-loom-wybecoder",
+      "project": "Velvet / Loom / WybeCoder",
+      "repo": "verse-lab/loom",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-08-03",
+      "pushed_at": "2026-11-23",
+      "head_sha": "78928abc9054",
+      "head_date": "2026-02-21",
+      "default_branch": "master",
+      "stars": 175,
+      "archived": false,
+      "latest_release": "tag:v4.23.0",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": 112,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "thermite",
+      "project": "Thermite",
+      "repo": "maxinelevesque/Thermite3-staging",
+      "verified_date": "2026-09-13",
+      "noted_date": "2026-09-13",
+      "pushed_at": "2026-09-18",
+      "head_sha": "2ba6d2ac4b63",
+      "head_date": "2026-08-25",
+      "default_branch": "staging",
+      "stars": 0,
+      "archived": false,
+      "latest_release": "tag:v0.0.2",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": 5,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "cakeml-pancake",
+      "project": "CakeML + Pancake",
+      "repo": "CakeML/cakeml",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-11-07",
+      "pushed_at": "2026-12-04",
+      "head_sha": "ef117676c5ab",
+      "head_date": "2026-12-01",
+      "default_branch": "master",
+      "stars": 1239,
+      "archived": false,
+      "latest_release": "v3671",
+      "latest_release_date": "2026-11-07",
+      "commits_since_verified": 0,
+      "drift_days": 1,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "nanolang",
+      "project": "NanoLang",
+      "repo": "jordanhubbard/nanolang",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-09-04",
+      "pushed_at": "2026-12-04",
+      "head_sha": "82c0f4f8097b",
+      "head_date": "2026-11-04",
+      "default_branch": "main",
+      "stars": 636,
+      "archived": false,
+      "latest_release": "v5.0.0",
+      "latest_release_date": "2026-09-16",
+      "commits_since_verified": 0,
+      "drift_days": 1,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "project": "Rust cluster",
+      "repo": "AeneasVerif/aeneas",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-12-04",
+      "pushed_at": "2026-12-04",
+      "head_sha": "bdd300bddcc9",
+      "head_date": "2026-12-02",
+      "default_branch": "main",
+      "stars": 1338,
+      "archived": false,
+      "latest_release": "tag:nightly-2026.12.04-bdd300b",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": 1,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "acorn",
+      "project": "Acorn",
+      "repo": "acornprover/acorn",
+      "verified_date": "2026-07-15",
+      "noted_date": "2026-07-15",
+      "pushed_at": "2026-07-15",
+      "head_sha": "91f29ff1d25a",
+      "head_date": "2026-07-15",
+      "default_branch": "master",
+      "stars": 53,
+      "archived": false,
+      "latest_release": "v0.2.6",
+      "latest_release_date": "2026-07-15",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "blight",
+      "project": "Blight",
+      "repo": "sjqtentacles/blight",
+      "verified_date": "2026-07-09",
+      "noted_date": "2026-07-09",
+      "pushed_at": "2026-07-09",
+      "head_sha": "43fc6f56d1f7",
+      "head_date": "2026-07-09",
+      "default_branch": "main",
+      "stars": 1,
+      "archived": false,
+      "latest_release": "tag:v0.1.0",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fstar-lowstar-pulse",
+      "project": "F* / Low* / Pulse",
+      "repo": "FStarLang/karamel",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "b661e7f4e34c",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 528,
+      "archived": false,
+      "latest_release": "v0.9.6.0",
+      "latest_release_date": "2018-05-17",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "aallan/vera",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "02f11081be3f",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 427,
+      "archived": false,
+      "latest_release": "v0.2.9",
+      "latest_release_date": "2026-12-03",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "jasisz/aver",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-12-03",
+      "head_sha": "bc0c7f999059",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 77,
+      "archived": false,
+      "latest_release": "v0.38.0",
+      "latest_release_date": "2026-11-24",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "lean4",
+      "project": "Lean 4",
+      "repo": "leanprover/lean4",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-11-16",
+      "pushed_at": "2026-12-03",
+      "head_sha": "89f7d2bfc21e",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 10638,
+      "archived": false,
+      "latest_release": "v4.36.0",
+      "latest_release_date": "2026-11-16",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "mojo",
+      "project": "Mojo",
+      "repo": "modular/modular",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-10-22",
+      "pushed_at": "2026-12-03",
+      "head_sha": "1703828df72b",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 30255,
+      "archived": false,
+      "latest_release": "max/v26.7.0",
+      "latest_release_date": "2026-10-22",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "project": "Rust cluster",
+      "repo": "creusot-rs/creusot",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-12-03",
+      "pushed_at": "2026-12-03",
+      "head_sha": "9c684846b798",
+      "head_date": "2026-12-03",
+      "default_branch": "master",
+      "stars": 2002,
+      "archived": false,
+      "latest_release": "v0.16.0",
+      "latest_release_date": "2026-12-02",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": false,
+      "error": null
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "project": "Rust cluster",
+      "repo": "pereq-dev/hax",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-12-03",
+      "pushed_at": "2026-12-03",
+      "head_sha": "403e95bae91e",
+      "head_date": "2026-12-03",
+      "default_branch": "main",
+      "stars": 519,
+      "archived": false,
+      "latest_release": "cargo-hax-v0.5.0",
+      "latest_release_date": "2026-11-09",
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "stellogen",
+      "project": "Stellogen",
+      "repo": "engboris/stellogen",
+      "verified_date": "2026-08-07",
+      "noted_date": null,
+      "pushed_at": "2026-08-07",
+      "head_sha": "bf992848b0ef",
+      "head_date": "2026-08-07",
+      "default_branch": "master",
+      "stars": 139,
+      "archived": false,
+      "latest_release": "tag:v0.6-beta",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": 0,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "bend2",
+      "project": "Bend 2 / BendTT / BendRT",
+      "repo": "bendlang/bend",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-09-17",
+      "pushed_at": "2026-12-02",
+      "head_sha": "698b3c9094b8",
+      "head_date": "2026-12-02",
+      "default_branch": "main",
+      "stars": 26170,
+      "archived": false,
+      "latest_release": "v2.0.40",
+      "latest_release_date": "2026-11-06",
+      "commits_since_verified": 0,
+      "drift_days": -1,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "nock-hoon",
+      "project": "Nock / Hoon",
+      "repo": "urbit/benchmark",
+      "verified_date": "2026-09-12",
+      "noted_date": "2026-09-11",
+      "pushed_at": "2026-09-11",
+      "head_sha": "ae0e498e19be",
+      "head_date": "2026-09-11",
+      "default_branch": "main",
+      "stars": 6,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -1,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "project": "Rust cluster",
+      "repo": "model-checking/kani",
+      "verified_date": "2026-12-03",
+      "noted_date": "2026-11-30",
+      "pushed_at": "2026-11-30",
+      "head_sha": "02261a064d75",
+      "head_date": "2026-11-30",
+      "default_branch": "main",
+      "stars": 3826,
+      "archived": false,
+      "latest_release": "kani-0.68.0",
+      "latest_release_date": "2026-09-16",
+      "commits_since_verified": 0,
+      "drift_days": -3,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "fstar-lowstar-pulse",
+      "project": "F* / Low* / Pulse",
+      "repo": "hacl-star/hacl-star",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-11-29",
+      "head_sha": "f557259007db",
+      "head_date": "2026-10-29",
+      "default_branch": "main",
+      "stars": 1851,
+      "archived": false,
+      "latest_release": "ocaml-v0.4.5",
+      "latest_release_date": "2022-01-28",
+      "commits_since_verified": 0,
+      "drift_days": -4,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "vine",
+      "project": "Vine / Ivy / IVM",
+      "repo": "VineLang/vine",
+      "verified_date": "2026-11-11",
+      "noted_date": "2026-11-04",
+      "pushed_at": "2026-11-04",
+      "head_sha": "cf0c325834d5",
+      "head_date": "2026-08-24",
+      "default_branch": "main",
+      "stars": 506,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -7,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "thermite",
+      "project": "Thermite",
+      "repo": "Corvidae-Coding-Projects/Thermite",
+      "verified_date": "2026-09-13",
+      "noted_date": "2026-08-08",
+      "pushed_at": "2026-08-08",
+      "head_sha": "84d276e76ed0",
+      "head_date": "2026-08-01",
+      "default_branch": "main",
+      "stars": 56,
+      "archived": false,
+      "latest_release": "v0.0.2",
+      "latest_release_date": "2026-07-30",
+      "commits_since_verified": 0,
+      "drift_days": -36,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "fstar-lowstar-pulse",
+      "project": "F* / Low* / Pulse",
+      "repo": "FStarLang/pulse",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-09-21",
+      "head_sha": "c35460e00483",
+      "head_date": "2026-04-04",
+      "default_branch": "main",
+      "stars": 37,
+      "archived": false,
+      "latest_release": "v2024.06.02",
+      "latest_release_date": "2024-06-02",
+      "commits_since_verified": 0,
+      "drift_days": -73,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "velvet-loom-wybecoder",
+      "project": "Velvet / Loom / WybeCoder",
+      "repo": "facebookresearch/wybecoder",
+      "verified_date": "2026-08-03",
+      "noted_date": "2026-05-06",
+      "pushed_at": "2026-05-06",
+      "head_sha": "5cad973ddb19",
+      "head_date": "2026-04-16",
+      "default_branch": "main",
+      "stars": 44,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -89,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "andromeda",
+      "project": "Andromeda 2",
+      "repo": "Andromedans/andromeda",
+      "verified_date": "2026-09-30",
+      "noted_date": null,
+      "pushed_at": "2026-06-13",
+      "head_sha": "1e2ad72423b5",
+      "head_date": "2026-06-13",
+      "default_branch": "master",
+      "stars": 320,
+      "archived": false,
+      "latest_release": "TYPES2016",
+      "latest_release_date": "2016-04-14",
+      "commits_since_verified": 0,
+      "drift_days": -109,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "inerte/sigil",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-08-16",
+      "head_sha": "cfd99dc19c31",
+      "head_date": "2026-08-16",
+      "default_branch": "main",
+      "stars": 4,
+      "archived": false,
+      "latest_release": "2026-07-10T16-10-44Z",
+      "latest_release_date": "2026-07-10",
+      "commits_since_verified": 0,
+      "drift_days": -109,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "hvm4",
+      "project": "HVM4 / Interaction Calculus",
+      "repo": "HigherOrderCO/HVM4",
+      "verified_date": "2026-09-17",
+      "noted_date": "2026-05-30",
+      "pushed_at": "2026-05-30",
+      "head_sha": "6defdfc7dae2",
+      "head_date": "2026-05-30",
+      "default_branch": "main",
+      "stars": 133,
+      "archived": false,
+      "latest_release": "tag:ai-aot-bad-0",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -110,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "ityonemo/clr",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-07-31",
+      "head_sha": "320e281fbca8",
+      "head_date": "2026-07-31",
+      "default_branch": "main",
+      "stars": 281,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -125,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "nock-hoon",
+      "project": "Nock / Hoon",
+      "repo": "nockchain/jock-lang",
+      "verified_date": "2026-09-12",
+      "noted_date": "2026-03-12",
+      "pushed_at": "2026-03-12",
+      "head_sha": "6d0583c78233",
+      "head_date": "2026-03-12",
+      "default_branch": "master",
+      "stars": 55,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -184,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "Lambda-Mountain-Compiler-Backend/LSTS",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-04-03",
+      "head_sha": "7e2db115eb5e",
+      "head_date": "2026-04-03",
+      "default_branch": "main",
+      "stars": 127,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -244,
+      "pin_matches_head": true,
+      "error": null
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "project": "Indie AI-first cluster",
+      "repo": "jaggederest/locque",
+      "verified_date": "2026-12-03",
+      "noted_date": null,
+      "pushed_at": "2026-03-27",
+      "head_sha": "6c3445a78be1",
+      "head_date": "2026-03-25",
+      "default_branch": "main",
+      "stars": 4,
+      "archived": false,
+      "latest_release": null,
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -251,
+      "pin_matches_head": null,
+      "error": null
+    },
+    {
+      "slug": "fiat-crypto-cryptopt-jasmin",
+      "project": "fiat-crypto + CryptOpt + Jasmin",
+      "repo": "0xADE1A1DE/CryptOpt",
+      "verified_date": "2026-08-03",
+      "noted_date": "2024-06-26",
+      "pushed_at": "2024-06-26",
+      "head_sha": "c089d8ce3cac",
+      "head_date": "2023-11-16",
+      "default_branch": "main",
+      "stars": 75,
+      "archived": false,
+      "latest_release": "tag:0.0.1",
+      "latest_release_date": null,
+      "commits_since_verified": 0,
+      "drift_days": -768,
+      "pin_matches_head": true,
+      "error": null
+    }
+  ],
+  "writeups": [
+    {
+      "slug": "acorn",
+      "file": "acorn.md",
+      "project": "Acorn",
+      "verified_date": "2026-07-15",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "acornprover/acorn",
+          "url": "https://github.com/acornprover/acorn",
+          "noted_date": "2026-07-15"
+        },
+        {
+          "repo": "acornprover/acornlib",
+          "url": "https://github.com/acornprover/acornlib",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "91f29ff1d25a",
+          "repo": "acornprover/acorn",
+          "source": "permalink"
+        },
+        {
+          "sha": "3b5d205cd6eb",
+          "repo": "acornprover/acornlib",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 14,
+      "unique_link_count": 7,
+      "scorecard_link_count": 7,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "agda-cubical",
+      "file": "agda-cubical.md",
+      "project": "Agda / Cubical",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "agda/agda",
+          "url": "https://github.com/agda/agda",
+          "noted_date": "2026-08-03"
+        },
+        {
+          "repo": "agda/cubical",
+          "url": "https://github.com/agda/cubical",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "b2174cf23a0525d2bf17f45e51c5b7d6f03063d3",
+          "repo": "agda/agda",
+          "source": "permalink"
+        },
+        {
+          "sha": "70f296ea47dbe6bcce16706dd0f8c253907e45c4",
+          "repo": "agda/cubical",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 18,
+      "unique_link_count": 8,
+      "scorecard_link_count": 11,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "andromeda",
+      "file": "andromeda.md",
+      "project": "Andromeda 2",
+      "verified_date": "2026-09-30",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "Andromedans/andromeda",
+          "url": "https://github.com/Andromedans/andromeda",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "1e2ad72423b5",
+          "repo": "Andromedans/andromeda",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 15,
+      "unique_link_count": 9,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "ats-xanadu",
+      "file": "ats-xanadu.md",
+      "project": "ATS3 / Xanadu",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "githwxi/ATS-Xanadu",
+          "url": "https://github.com/githwxi/ATS-Xanadu",
+          "noted_date": "2026-08-03"
+        },
+        {
+          "repo": "githwxi/ATS-Postiats",
+          "url": "https://github.com/githwxi/ATS-Postiats",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "d073977002bec8adf3ae1e86cc60eed00a973386",
+          "repo": "githwxi/ATS-Postiats",
+          "source": "permalink"
+        },
+        {
+          "sha": "441e38379424e136f0febc5ed09c59bc2302573d",
+          "repo": "githwxi/ATS-Xanadu",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 18,
+      "unique_link_count": 8,
+      "scorecard_link_count": 11,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "bend2",
+      "file": "bend2.md",
+      "project": "Bend 2 / BendTT / BendRT",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "bendlang/bend",
+          "url": "https://github.com/bendlang/bend",
+          "noted_date": "2026-09-17"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "698b3c9094b8",
+          "repo": "bendlang/bend",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 27,
+      "unique_link_count": 13,
+      "scorecard_link_count": 12,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "blight",
+      "file": "blight.md",
+      "project": "Blight",
+      "verified_date": "2026-07-09",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "sjqtentacles/blight",
+          "url": "https://github.com/sjqtentacles/blight",
+          "noted_date": "2026-07-09"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "43fc6f56d1f7",
+          "repo": "sjqtentacles/blight",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 11,
+      "unique_link_count": 6,
+      "scorecard_link_count": 7,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "cakeml-pancake",
+      "file": "cakeml-pancake.md",
+      "project": "CakeML + Pancake",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "CakeML/cakeml",
+          "url": "https://github.com/CakeML/cakeml",
+          "noted_date": "2026-11-07"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "ef117676c5ab61bf966995c5808e4d13032ac1f7",
+          "repo": "CakeML/cakeml",
+          "source": "permalink"
+        },
+        {
+          "sha": "7a51b621eacd1bfa75600dac3827f1a1f6a89978",
+          "repo": "gilith/opentheory",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 21,
+      "unique_link_count": 8,
+      "scorecard_link_count": 11,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "dafny",
+      "file": "dafny.md",
+      "project": "Dafny",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "dafny-lang/dafny",
+          "url": "https://github.com/dafny-lang/dafny",
+          "noted_date": "2026-08-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "508befd3a35d4c28a608707fce93529ae74f5c4d",
+          "repo": "dafny-lang/dafny",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 11,
+      "unique_link_count": 6,
+      "scorecard_link_count": 5,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "dedukti-lambdapi",
+      "file": "dedukti-lambdapi.md",
+      "project": "Dedukti / Lambdapi",
+      "verified_date": "2026-09-30",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "Deducteam/Dedukti",
+          "url": "https://github.com/Deducteam/Dedukti",
+          "noted_date": "2026-07-01"
+        },
+        {
+          "repo": "Deducteam/lambdapi",
+          "url": "https://github.com/Deducteam/lambdapi",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "b828866d2163",
+          "repo": "Deducteam/Dedukti",
+          "source": "permalink"
+        },
+        {
+          "sha": "2e43aafa10f9",
+          "repo": "Deducteam/lambdapi",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 19,
+      "unique_link_count": 10,
+      "scorecard_link_count": 8,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "fiat-crypto-cryptopt-jasmin",
+      "file": "fiat-crypto-cryptopt-jasmin.md",
+      "project": "fiat-crypto + CryptOpt + Jasmin",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "mit-plv/fiat-crypto",
+          "url": "https://github.com/mit-plv/fiat-crypto",
+          "noted_date": "2026-08-03"
+        },
+        {
+          "repo": "0xADE1A1DE/CryptOpt",
+          "url": "https://github.com/0xADE1A1DE/CryptOpt",
+          "noted_date": "2024-06-26"
+        },
+        {
+          "repo": "jasmin-lang/jasmin",
+          "url": "https://github.com/jasmin-lang/jasmin",
+          "noted_date": "2026-08-03"
+        },
+        {
+          "repo": "mit-plv/bedrock2",
+          "url": "https://github.com/mit-plv/bedrock2",
+          "noted_date": "2026-08-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "5899c99a657329d6453530345e23d5898f96dcf4",
+          "repo": "mit-plv/fiat-crypto",
+          "source": "permalink"
+        },
+        {
+          "sha": "c089d8ce3cac",
+          "repo": "0xADE1A1DE/CryptOpt",
+          "source": "permalink"
+        },
+        {
+          "sha": "758eec503add88c097bcd0781cdd6cff1b1b51d7",
+          "repo": "jasmin-lang/jasmin",
+          "source": "permalink"
+        },
+        {
+          "sha": "f19f64759206f7ddf6f255a97a35f29584c9e9a7",
+          "repo": "mit-plv/bedrock2",
+          "source": "permalink"
+        },
+        {
+          "sha": "12e029c84d1113dc432f6865c6ae605237186fd8",
+          "repo": "MetaCoq/metacoq",
+          "source": "permalink"
+        },
+        {
+          "sha": "c9b6569e436f7283f3fe612a256833398cc3bc19",
+          "repo": "rocq-prover/rocq",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 26,
+      "unique_link_count": 12,
+      "scorecard_link_count": 15,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "fstar-lowstar-pulse",
+      "file": "fstar-lowstar-pulse.md",
+      "project": "F* / Low* / Pulse",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "FStarLang/FStar",
+          "url": "https://github.com/FStarLang/FStar",
+          "noted_date": "2026-12-04"
+        },
+        {
+          "repo": "FStarLang/pulse",
+          "url": "https://github.com/FStarLang/pulse",
+          "noted_date": null
+        },
+        {
+          "repo": "FStarLang/karamel",
+          "url": "https://github.com/FStarLang/karamel",
+          "noted_date": null
+        },
+        {
+          "repo": "hacl-star/hacl-star",
+          "url": "https://github.com/hacl-star/hacl-star",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "6c959fbd4225f64ac209e2f166308b7897f8b19b",
+          "repo": "FStarLang/FStar",
+          "source": "permalink"
+        },
+        {
+          "sha": "b661e7f4e34ce1d28afe89391c275e687afd1e14",
+          "repo": "FStarLang/karamel",
+          "source": "permalink"
+        },
+        {
+          "sha": "c35460e00483be17a38397b1594c29a9bf29df15",
+          "repo": "FStarLang/pulse",
+          "source": "permalink"
+        },
+        {
+          "sha": "f557259007db9933442dde10aa995c1b00bd3446",
+          "repo": "hacl-star/hacl-star",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 23,
+      "unique_link_count": 11,
+      "scorecard_link_count": 12,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "hvm4",
+      "file": "hvm4.md",
+      "project": "HVM4 / Interaction Calculus",
+      "verified_date": "2026-09-17",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "HigherOrderCO/HVM4",
+          "url": "https://github.com/HigherOrderCO/HVM4",
+          "noted_date": "2026-05-30"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "6defdfc7dae2a3cca5dd6e74ed0612385b5646a8",
+          "repo": "HigherOrderCO/HVM4",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 12,
+      "unique_link_count": 5,
+      "scorecard_link_count": 7,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "idris2-qtt",
+      "file": "idris2-qtt.md",
+      "project": "Idris 2 / QTT",
+      "verified_date": "2026-07-29",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "idris-lang/Idris2",
+          "url": "https://github.com/idris-lang/Idris2",
+          "noted_date": "2025-10-31"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "c99e4ade741e1568921f205461f0372a412c72f3",
+          "repo": "idris-lang/Idris2",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 14,
+      "unique_link_count": 6,
+      "scorecard_link_count": 8,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "indie-ai-first-cluster",
+      "file": "indie-ai-first-cluster.md",
+      "project": "Indie AI-first cluster",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "aallan/vera",
+          "url": "https://github.com/aallan/vera",
+          "noted_date": null
+        },
+        {
+          "repo": "jasisz/aver",
+          "url": "https://github.com/jasisz/aver",
+          "noted_date": null
+        },
+        {
+          "repo": "inerte/sigil",
+          "url": "https://github.com/inerte/sigil",
+          "noted_date": null
+        },
+        {
+          "repo": "jaggederest/locque",
+          "url": "https://github.com/jaggederest/locque",
+          "noted_date": null
+        },
+        {
+          "repo": "Lambda-Mountain-Compiler-Backend/LSTS",
+          "url": "https://github.com/Lambda-Mountain-Compiler-Backend/LSTS",
+          "noted_date": null
+        },
+        {
+          "repo": "ityonemo/clr",
+          "url": "https://github.com/ityonemo/clr",
+          "noted_date": null
+        },
+        {
+          "repo": "lfglabs-dev/verity",
+          "url": "https://github.com/lfglabs-dev/verity",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "7e2db115eb5e",
+          "repo": "Lambda-Mountain-Compiler-Backend/LSTS",
+          "source": "permalink"
+        },
+        {
+          "sha": "02f11081be3f",
+          "repo": "aallan/vera",
+          "source": "permalink"
+        },
+        {
+          "sha": "bc0c7f999059",
+          "repo": "jasisz/aver",
+          "source": "permalink"
+        },
+        {
+          "sha": "1a111d8803f6",
+          "repo": "lfglabs-dev/verity",
+          "source": "permalink"
+        },
+        {
+          "sha": "320e281fbca8",
+          "repo": "ityonemo/clr",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 23,
+      "unique_link_count": 14,
+      "scorecard_link_count": 14,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "lean4",
+      "file": "lean4.md",
+      "project": "Lean 4",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "leanprover/lean4",
+          "url": "https://github.com/leanprover/lean4",
+          "noted_date": "2026-11-16"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0",
+          "repo": "leanprover/lean4",
+          "source": "permalink"
+        },
+        {
+          "sha": "23fd0341e823a332ce5df21a1897c8afcbf34471",
+          "repo": "digama0/lean4lean",
+          "source": "permalink"
+        },
+        {
+          "sha": "26cd00e9c7aee06dffe313226ada0edafb58a717",
+          "repo": "leanprover/lean4export",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 8,
+      "unique_link_count": 3,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "logoslang",
+      "file": "logoslang.md",
+      "project": "LogosLang",
+      "verified_date": "2026-07-26",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "ThobiasKnudsen/LogosLang",
+          "url": "https://github.com/ThobiasKnudsen/LogosLang",
+          "noted_date": "2026-07-26"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "6fc6e8098016",
+          "repo": "ThobiasKnudsen/LogosLang",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 10,
+      "unique_link_count": 4,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "metamath-zero",
+      "file": "metamath-zero.md",
+      "project": "Metamath Zero",
+      "verified_date": "2026-08-02",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "digama0/mm0",
+          "url": "https://github.com/digama0/mm0",
+          "noted_date": "2026-08-02"
+        },
+        {
+          "repo": "digama0/thinking-sand",
+          "url": "https://github.com/digama0/thinking-sand",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "0d414c0bfdaa",
+          "repo": "digama0/mm0",
+          "source": "permalink"
+        },
+        {
+          "sha": "5a24f5ea179f",
+          "repo": "digama0/thinking-sand",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 17,
+      "unique_link_count": 10,
+      "scorecard_link_count": 12,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "mojo",
+      "file": "mojo.md",
+      "project": "Mojo",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "modular/modular",
+          "url": "https://github.com/modular/modular",
+          "noted_date": "2026-10-22"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "1703828df72bd26c507a15df149ad05dbb07df48",
+          "repo": "modular/modular",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 11,
+      "unique_link_count": 5,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "nanolang",
+      "file": "nanolang.md",
+      "project": "NanoLang",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "jordanhubbard/nanolang",
+          "url": "https://github.com/jordanhubbard/nanolang",
+          "noted_date": "2026-09-04"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "82c0f4f8097b",
+          "repo": "jordanhubbard/nanolang",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 9,
+      "unique_link_count": 6,
+      "scorecard_link_count": 5,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "narya",
+      "file": "narya.md",
+      "project": "Narya",
+      "verified_date": "2026-09-29",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "gwaithimirdain/narya",
+          "url": "https://github.com/gwaithimirdain/narya",
+          "noted_date": "2026-09-29"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "20be0ae1aef5",
+          "repo": "gwaithimirdain/narya",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 6,
+      "unique_link_count": 5,
+      "scorecard_link_count": 4,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "nock-hoon",
+      "file": "nock-hoon.md",
+      "project": "Nock / Hoon",
+      "verified_date": "2026-09-12",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "urbit/urbit",
+          "url": "https://github.com/urbit/urbit",
+          "noted_date": null
+        },
+        {
+          "repo": "urbit/vere",
+          "url": "https://github.com/urbit/vere",
+          "noted_date": null
+        },
+        {
+          "repo": "nockchain/nockchain",
+          "url": "https://github.com/nockchain/nockchain",
+          "noted_date": null
+        },
+        {
+          "repo": "nockchain/jock-lang",
+          "url": "https://github.com/nockchain/jock-lang",
+          "noted_date": "2026-03-12"
+        },
+        {
+          "repo": "urbit/benchmark",
+          "url": "https://github.com/urbit/benchmark",
+          "noted_date": "2026-09-11"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "87d1772c31a5",
+          "repo": "urbit/urbit",
+          "source": "permalink"
+        },
+        {
+          "sha": "5f539cc221f0",
+          "repo": "urbit/vere",
+          "source": "permalink"
+        },
+        {
+          "sha": "ed1edfcc988d",
+          "repo": "nockchain/nockchain",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 33,
+      "unique_link_count": 23,
+      "scorecard_link_count": 13,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "nova",
+      "file": "nova.md",
+      "project": "Nova",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "Russoul/Nova",
+          "url": "https://github.com/Russoul/Nova",
+          "noted_date": "2026-08-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "447ba7541c1b",
+          "repo": "Russoul/Nova",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 15,
+      "unique_link_count": 6,
+      "scorecard_link_count": 7,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "rust-verification-cluster",
+      "file": "rust-verification-cluster.md",
+      "project": "Rust cluster",
+      "verified_date": "2026-12-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "model-checking/kani",
+          "url": "https://github.com/model-checking/kani",
+          "noted_date": "2026-11-30"
+        },
+        {
+          "repo": "creusot-rs/creusot",
+          "url": "https://github.com/creusot-rs/creusot",
+          "noted_date": "2026-12-03"
+        },
+        {
+          "repo": "flux-rs/flux",
+          "url": "https://github.com/flux-rs/flux",
+          "noted_date": "2026-12-04"
+        },
+        {
+          "repo": "AeneasVerif/aeneas",
+          "url": "https://github.com/AeneasVerif/aeneas",
+          "noted_date": "2026-12-04"
+        },
+        {
+          "repo": "pereq-dev/hax",
+          "url": "https://github.com/pereq-dev/hax",
+          "noted_date": "2026-12-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "bdd300bddcc9704c6c46273d38478ed30af1c5f3",
+          "repo": "AeneasVerif/aeneas",
+          "source": "permalink"
+        },
+        {
+          "sha": "02261a064d757bbaa5dd10e51f35d26d957131c3",
+          "repo": "model-checking/kani",
+          "source": "permalink"
+        },
+        {
+          "sha": "bb2477c7424173a349f7b3eb8047a45e71942a8b",
+          "repo": "creusot-rs/creusot",
+          "source": "permalink"
+        },
+        {
+          "sha": "d1df86961db05fbba7f7c57e2f55e4399adfbc56",
+          "repo": "flux-rs/flux",
+          "source": "permalink"
+        },
+        {
+          "sha": "403e95bae91e3c8308c3e83c07a2841ffecc605f",
+          "repo": "pereq-dev/hax",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 23,
+      "unique_link_count": 15,
+      "scorecard_link_count": 11,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "salt",
+      "file": "salt.md",
+      "project": "Salt",
+      "verified_date": "2026-03-02",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "bneb/salt",
+          "url": "https://github.com/bneb/salt",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "9879c5e53d1a",
+          "repo": "bneb/salt",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 15,
+      "unique_link_count": 7,
+      "scorecard_link_count": 8,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "soma",
+      "file": "soma.md",
+      "project": "Soma",
+      "verified_date": "2026-06-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "gmntl/soma",
+          "url": "https://github.com/gmntl/soma",
+          "noted_date": "2026-06-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "2883df25496b",
+          "repo": "gmntl/soma",
+          "source": "permalink"
+        },
+        {
+          "sha": "b8be70dfbdb6",
+          "repo": "gmntl/soma",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 9,
+      "unique_link_count": 3,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "stellogen",
+      "file": "stellogen.md",
+      "project": "Stellogen",
+      "verified_date": "2026-08-07",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "engboris/stellogen",
+          "url": "https://github.com/engboris/stellogen",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "bf992848b0ef",
+          "repo": "engboris/stellogen",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 8,
+      "unique_link_count": 5,
+      "scorecard_link_count": 4,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "telomare",
+      "file": "telomare.md",
+      "project": "Telomare (Stand-In Language)",
+      "verified_date": "2026-08-13",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "Stand-In-Language/stand-in-language",
+          "url": "https://github.com/Stand-In-Language/stand-in-language",
+          "noted_date": "2026-08-13"
+        },
+        {
+          "repo": "sfultong/stand-in-language",
+          "url": "https://github.com/sfultong/stand-in-language",
+          "noted_date": null
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "4e97040795d6",
+          "repo": "Stand-In-Language/stand-in-language",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 9,
+      "unique_link_count": 6,
+      "scorecard_link_count": 7,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "thermite",
+      "file": "thermite.md",
+      "project": "Thermite",
+      "verified_date": "2026-09-13",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "Corvidae-Coding-Projects/Thermite",
+          "url": "https://github.com/Corvidae-Coding-Projects/Thermite",
+          "noted_date": "2026-08-08"
+        },
+        {
+          "repo": "maxinelevesque/Thermite3-staging",
+          "url": "https://github.com/maxinelevesque/Thermite3-staging",
+          "noted_date": "2026-09-13"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38",
+          "repo": "maxinelevesque/Thermite3-staging",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 9,
+      "unique_link_count": 4,
+      "scorecard_link_count": 6,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "velvet-loom-wybecoder",
+      "file": "velvet-loom-wybecoder.md",
+      "project": "Velvet / Loom / WybeCoder",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "verse-lab/loom",
+          "url": "https://github.com/verse-lab/loom",
+          "noted_date": "2026-08-03"
+        },
+        {
+          "repo": "verse-lab/velvet",
+          "url": "https://github.com/verse-lab/velvet",
+          "noted_date": "2026-07-06"
+        },
+        {
+          "repo": "facebookresearch/wybecoder",
+          "url": "https://github.com/facebookresearch/wybecoder",
+          "noted_date": "2026-05-06"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "78928abc9054b31d0bea85985496490baae95244",
+          "repo": "verse-lab/loom",
+          "source": "permalink"
+        },
+        {
+          "sha": "95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0",
+          "repo": "leanprover/lean4",
+          "source": "permalink"
+        },
+        {
+          "sha": "23fd0341e823a332ce5df21a1897c8afcbf34471",
+          "repo": "digama0/lean4lean",
+          "source": "permalink"
+        },
+        {
+          "sha": "ce0dc5c4082dfbeecdeb035b1884866627a9b1f8",
+          "repo": "verse-lab/velvet",
+          "source": "permalink"
+        },
+        {
+          "sha": "5cad973ddb1986125c9fceff4f4bee485c6bb8c2",
+          "repo": "facebookresearch/wybecoder",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 16,
+      "unique_link_count": 8,
+      "scorecard_link_count": 8,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "verus",
+      "file": "verus.md",
+      "project": "Verus",
+      "verified_date": "2026-08-03",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "verus-lang/verus",
+          "url": "https://github.com/verus-lang/verus",
+          "noted_date": "2026-08-03"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "e0964d9157ea2fb77196d07c5b0b29582d7e792c",
+          "repo": "verus-lang/verus",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 6,
+      "unique_link_count": 3,
+      "scorecard_link_count": 4,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "vine",
+      "file": "vine.md",
+      "project": "Vine / Ivy / IVM",
+      "verified_date": "2026-11-11",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "VineLang/vine",
+          "url": "https://github.com/VineLang/vine",
+          "noted_date": "2026-11-04"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "cf0c325834d5bf4c8d43aa36f7fb76faf2496988",
+          "repo": "VineLang/vine",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 15,
+      "unique_link_count": 13,
+      "scorecard_link_count": 3,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "vow",
+      "file": "vow.md",
+      "project": "Vow",
+      "verified_date": "2026-08-01",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "vow-lang/vow",
+          "url": "https://github.com/vow-lang/vow",
+          "noted_date": "2026-08-01"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "a9f4a90822bd",
+          "repo": "vow-lang/vow",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 15,
+      "unique_link_count": 5,
+      "scorecard_link_count": 10,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    },
+    {
+      "slug": "vx",
+      "file": "vx.md",
+      "project": "Vx",
+      "verified_date": "2026-11-25",
+      "has_verified_field": true,
+      "repos": [
+        {
+          "repo": "vx-lang/Vx",
+          "url": "https://github.com/vx-lang/Vx",
+          "noted_date": "2026-05-14"
+        }
+      ],
+      "pinned_shas": [
+        {
+          "sha": "1ae171cf5dccb5b67791ecbac44b9791413ee921",
+          "repo": "vx-lang/Vx",
+          "source": "permalink"
+        }
+      ],
+      "link_count": 18,
+      "unique_link_count": 17,
+      "scorecard_link_count": 3,
+      "dagger_cells": 0,
+      "dagger_axes": 0,
+      "open_cells": 0,
+      "open_axes": 0,
+      "approach_daggers": 0
+    }
+  ]
+}

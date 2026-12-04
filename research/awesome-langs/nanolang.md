@@ -1,30 +1,33 @@
 # NanoLang — Jordan Hubbard
 
-**Repo:** https://github.com/jordanhubbard/nanolang (613★, 1,985 files, created ~2025-09-30, pushed 2026-08-02)
+**Repo:** https://github.com/jordanhubbard/nanolang (636★, created ~2025-09-30, `v4.0.0` released 2026-09-04, `v5.0.0` released 2026-09-16, pushed 2026-12-04)
 **Author:** FreeBSD co-founder, ex-Apple Director of UNIX Technology, now NVIDIA.
-**Verified:** 2026-08-02 (citations verified 2026-12-03 at commit `82c0f4f8097b`)
+**Verified:** 2026-12-03 (commit `82c0f4f8097b`)
 **Clone inspected:** yes — [`README.md`](https://github.com/jordanhubbard/nanolang/blob/82c0f4f8097b/README.md), [`docs/SPECIFICATION.md`](https://github.com/jordanhubbard/nanolang/blob/82c0f4f8097b/docs/SPECIFICATION.md), [`docs/NANOISA.md`](https://github.com/jordanhubbard/nanolang/blob/82c0f4f8097b/docs/NANOISA.md), [`formal/`](https://github.com/jordanhubbard/nanolang/tree/82c0f4f8097b/formal)
 
 ## What it is
 
-> *"I am a minimal programming language designed for machines to write and humans
-> to read. I require tests, I use unambiguous syntax, and my core is formally
-> proved."*
+> *"I am a programming language designed for machines to write and humans to read,
+> and a secure runtime that hosts least-privilege agent code."*
 
 (The docs are written in first person, from the language's point of view — itself
 an agent-facing design choice.)
 
-Three legs, all real:
+Three legs, all real (expanded through `v4.0.0` NanoISA v2 / NanoVM v2 and
+`v5.0.0` with algebraic effects, `async`/`await`, and `-pg` JSON performance
+monitoring):
 
-1. **Transpiles to C** for native performance; also ships **NanoISA**, its own VM
-   that isolates dangerous external calls in a separate process.
+1. **Transpiles to C** for native performance; also ships **NanoISA** (v2, 161
+   portable opcodes), its own verified bytecode VM that isolates dangerous
+   external calls in a separate process.
 2. **Core semantics mechanically proved in Coq** — type soundness, progress,
    determinism, and big-step ↔ small-step equivalence, all complete and
-   **`Admitted`-free** (193 theorems, zero axioms).
-3. **Designed as an LLM target**: mandatory "shadow" test blocks, unambiguous
-   syntax, one canonical form. Self-hosting bootstrap in progress.
+   **`Admitted`-free** (zero axioms).
+3. **Designed as an LLM target**: shadow test blocks, unambiguous
+   prefix/infix syntax, one canonical form (compare [Vow](vow.md) and the
+   [indie AI-first cluster](indie-ai-first-cluster.md)). Self-hosting bootstrap in progress.
 
-## Why it matters to disp: the verification is one level off
+## Why disp should care: the verification is one level off
 
 This is the sharpest distinction in the whole directory, and it is worth being
 precise about because the project is easy to over-credit.
@@ -58,17 +61,17 @@ and Q5 explicitly flags open gaps).
 ## What disp could steal
 
 - **Mechanized metatheory as a deliverable.** disp's Q5 (self-verification without
-  a growing external anchor) is currently argued in prose and partially in-language.
-  A Coq/Lean development proving disp's *kernel* rules sound — even just the two
-  Σ-ops and the walker's escape check — would be the external anchor FOUNDATIONS
-  says the metacircular story needs, and NanoLang shows a solo dev can produce one.
-- **Mandatory tests as a synthesis gate.** NanoLang refuses to compile without test
-  blocks. For a language whose programs are machine-written, making the
-  specification artifact *non-optional* is a cheap structural defense against the
-  spec-gaming failure mode disp's 0/1 scoring invites.
-- **The sandboxed-FFI VM (NanoISA)** as a model for disp's GOALS bullet 2 — the
-  "outsource execution to an external faster language and return the cost"
-  primitive needs exactly this kind of isolation boundary to be measurable and safe.
+  a growing external anchor) is currently checked in-language (`lib/kernel/tests/soundness_laws.disp`)
+  plus differential suites. A Coq/Lean development proving disp's `lib/kernel/`
+  evaluator-map rules sound over the tree machine would be the external anchor
+  FOUNDATIONS says the metacircular story needs, and NanoLang shows a solo dev can produce one.
+- **Mandatory tests as a synthesis gate.** NanoLang's shadow tests make
+  specification checks part of every definition. For a language whose programs
+  are machine-written, making the specification artifact *non-optional* is a
+  cheap structural defense against the spec-gaming failure mode disp's 0/1 scoring invites.
+- **The sandboxed-FFI VM (NanoISA)** as a model for widening disp's `wasm_exec`
+  (`evaluators/wasm-eval/`) beyond Wasm-0/1 to general sandboxed native calls that
+  return measured cost safely.
 
 ## Where disp differs
 

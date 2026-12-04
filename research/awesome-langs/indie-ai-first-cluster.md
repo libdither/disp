@@ -5,20 +5,20 @@ contract-carrying languages *for AI authors*. Catalogued at
 [agentlanguages.dev](https://agentlanguages.dev/) (Alasdair Allan, ~35 entries,
 July 2026), which is itself the best index of the space.
 
-**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `02f11081be3f` Vera, `bc0c7f999059` Aver, `7e2db115eb5e` LSTS, `320e281fbca8` CLR, `1a111d8803f6` Verity)
+**Verified:** 2026-12-03 (commits `02f11081be3f` Vera `v0.2.9`, `bc0c7f999059` Aver `v0.38.0`, `7e2db115eb5e` LSTS, `320e281fbca8` CLR, `e2f993a64727` Verity `v1.0.0`, `cfd99dc19c31` Sigil, `6c3445a78be1` Locque)
 
-Vow, NanoLang, Salt, and LogosLang have their own files. This covers the rest.
+[Vow](vow.md), [NanoLang](nanolang.md), [Salt](salt.md), and [LogosLang](logoslang.md) have their own files. This covers the rest (see also [Thermite](thermite.md)).
 
 | Project | Dev | ★ | Verification | Perf leg | Verdict |
 |---|---|---|---|---|---|
-| [Vera](https://github.com/aallan/vera) | Alasdair Allan | 400 | Mandatory Z3-verified contracts on every function | ✗ unverified | Credible dev, no systems leg |
-| [Aver](https://github.com/jasisz/aver) | Szymon Teżewski | 58 | Intent blocks + **export to Lean 4 / Dafny** | ✗ | Real proofs, borrowed |
-| [Sigil](https://github.com/inerte/sigil) | Julio Nobrega | ~15 | Z3 refinement `where` clauses, requires/ensures across call boundaries, capability effects | ✗ **emits TypeScript** | Good ideas, wrong target |
-| [Locque](https://github.com/jaggederest/locque) | Justin George | 3 | Dependently typed, strict value/computation split | ✗ | **Stalled** (Mar 2026); "built almost entirely by LLMs" |
+| [Vera](https://github.com/aallan/vera) | Alasdair Allan | 427 | Mandatory Z3-verified contracts on every function (`v0.2.9`, 2026-12-03) | ✗ unverified | Credible dev, no systems leg |
+| [Aver](https://github.com/jasisz/aver) | Szymon Teżewski | 77 | Intent blocks + **export to [Lean 4](lean4.md) / [Dafny](dafny.md)** (`v0.38.0`, 2026-11-24) | ✗ | Real proofs, borrowed |
+| [Sigil](https://github.com/inerte/sigil) | Julio Nobrega | 4 | Z3 refinement `where` clauses, requires/ensures across call boundaries, capability effects | ✗ **emits TypeScript** | Good ideas, wrong target |
+| [Locque](https://github.com/jaggederest/locque) | Justin George | 4 | Dependently typed, strict value/computation split | ✗ | **Stalled** (Mar 2026); "built almost entirely by LLMs" |
 | [Prove](https://code.botwork.se) | Magnus Knutas | — | Refinement types + **"refutation challenges"** | unknown | Self-hosted forge, hard to assess |
-| [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS) | Andrew Johnson | 125 | Language **and proof assistant**; proof concepts moved "entirely to libraries" | ✅ **compiles to C** | Closest to disp's G2+G3+G4 in this tier |
-| [CLR](https://github.com/ityonemo/clr) | Isaac Yonemoto | 277 | Lifetimes + refinement types for **Zig**, via AIR static analysis | ✅ Zig | A tool, not a language; high-credibility dev |
-| [Verity](https://github.com/lfglabs-dev/verity) | Thomas Marchand | 143 | Verified compiler in **Lean 4**, spec → proven-equivalent bytecode, **0 axioms, no `sorry`** (formerly `Th0rgal/verity`) | ✗ EVM only | Best executed; wrong target |
+| [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS) | Andrew Johnson | 127 | Language **and proof assistant**; proof concepts moved "entirely to libraries" | ✅ **compiles to C** | Closest to disp's G2+G3+G4 in this tier |
+| [CLR](https://github.com/ityonemo/clr) | Isaac Yonemoto | 281 | Lifetimes + refinement types for **Zig**, via AIR static analysis | ✅ Zig | A tool, not a language; high-credibility dev |
+| [Verity](https://github.com/lfglabs-dev/verity) | Thomas Marchand | 179 | Verified compiler in **[Lean 4](lean4.md)**, spec → proven-equivalent bytecode, **0 axioms, no `sorry`** (`v1.0.0`, 2026-10-03; formerly `Th0rgal/verity`) | ✗ EVM only | Best executed; wrong target |
 
 ## Scorecard (cluster-level)
 
@@ -30,7 +30,7 @@ Vow, NanoLang, Salt, and LogosLang have their own files. This covers the rest.
 | G4 Execution | ◐ 50% (host legs) | Only [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) (to C) and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) (on Zig) touch native code; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) compiles verified to EVM only. | ½(per member) · ½(one member) · ½(per member) — [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) compiles to C and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) rides on Zig; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) is a verified compiler to EVM bytecode |
 | G5 Search | ◐ 42% (agent loops) | Agent loops around contracts throughout ([agentlanguages.dev](https://agentlanguages.dev/)); [Prove](https://code.botwork.se)'s refutation challenges are the novel move. | ½(agent loops) · ½(checker only) · ½(refutation challenges) · 0 — agent loops around contracts; Prove's refutation challenges |
 
-## The three findings that matter to disp
+## Why disp should care: three findings
 
 **1. Almost nobody has the performance leg.** Of the eight above, only LSTS and CLR
 touch native code, and CLR isn't a language. The pattern across the whole genre is
@@ -59,16 +59,16 @@ tiny. **That scoping is the lesson**: it is why Verity can actually finish proof
 ## What disp could steal
 
 - **`TRUST_ASSUMPTIONS.md` + `AXIOMS.md` as maintained, CI-enforced artifacts**
-  (Verity). disp's trust boundary lives in prose across FOUNDATIONS and
-  TYPE_THEORY; making it a checked file is cheap and forces honesty. Pairs with
-  MM0's axiom-ledger idea.
+  (Verity). disp's trust boundary lives across FOUNDATIONS, `TYPE_SYSTEM.typ`, and
+  `lib/kernel/` soundness suites; making it a checked file is cheap and forces honesty. Pairs with
+  [MM0](metamath-zero.md)'s axiom-ledger idea and [Thermite](thermite.md)'s audit manifest.
 - **Verification-status dashboards regenerated from the codebase** (Verity's
-  `docs/VERIFICATION_STATUS.md`) — disp's ~1,200 tests could produce the analogous
+  `docs/VERIFICATION_STATUS.md`) — disp's test and soundness suites could produce the analogous
   "what is actually proven" report.
 - **"Refutation challenges"** (Prove): the compiler generates mutations of your
   code and makes you annotate why each is wrong. This is mutation testing aimed at
   *specification completeness* — a direct defense against the vacuous-spec failure
-  mode disp's 0/1 scoring invites, and cheaper than AlphaVerus's critique phase.
+  mode disp's 0/1 scoring invites, and cheaper than [AlphaVerus](verus.md)'s critique phase.
 - **Aver's "export to Lean/Dafny" pattern** as a cheap way to borrow a proof
   ecosystem rather than build one — relevant if disp ever wants external validation
   of its kernel's verdicts.

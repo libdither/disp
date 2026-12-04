@@ -43,12 +43,15 @@ example. Alive, not moving.
 
 ### 1. The same trust shape, from the other direction
 
-disp's two-op core mints hypotheses that user code cannot forge; Andromeda's nucleus
+disp's evaluator-map kernel (`lib/kernel/`) isolates opaque symbolic values (`Val.unk`)
+behind inspection barriers that user code cannot forge; Andromeda's nucleus
 mints judgements the meta-language cannot forge. `fresh`/`abstract` is the same
-generative move as `bind_hyp`. Andromeda gets there with an abstract OCaml type and a
-separate meta-language; disp has one language and needs the walker to police
-reflection. Andromeda is the evidence that the LCF shape survives dependent types, at
-about 4,000 lines.
+generative isolation move (compare [Nova](nova.md) and [Blight](blight.md)).
+Andromeda gets there with an abstract OCaml type and a
+separate meta-language; disp has one language and relies on the kernel's evaluator-map
+barriers to police reflection. Andromeda is the evidence that the LCF shape survives
+dependent types, at about 4,000 lines (compare [Dedukti / Lambdapi](dedukti-lambdapi.md)
+and [Narya](narya.md) on user-extensible equality).
 
 ### 2. The equality checker is a worked answer to a Q1-shaped problem
 

@@ -2,8 +2,9 @@
 
 **Repo:** https://github.com/agda/agda (2,905★, pushed 2026-08-03) · [agda/cubical](https://github.com/agda/cubical) (cubical library)
 **Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `b2174cf23a05` agda, `70f296ea47db` cubical)
-**Relevance:** the reference implementation of the two things disp lists as
-"designed but not built" — cubical path types — and of *reflection done in a
+**Relevance:** the mature reference implementation of cubical path types (which
+disp now ships as a Ring-2 plugin in `lib/ext/cubical.disp` alongside observational
+`Path` in `lib/kernel/formers/path.disp`) and of *reflection done via quotation in a
 dependently-typed language*.
 
 ## Why disp should care: two mechanisms
@@ -17,16 +18,18 @@ computational univalence, higher inductive types, function extensionality as a
 theorem rather than an axiom. If two implementations are equivalent, univalence
 lets you transport everything proved about one to the other — which is exactly the
 "replace a program with a differently-written but behaviorally-identical one"
-capability disp's optimizer needs.
+capability disp's optimizer needs. (See also [Narya](narya.md) for the interval-free
+observational pole, and [Blight](blight.md) for cubical + QTT in one kernel.)
 
 disp's own note is the correct one: cubical is **heavyweight** — interval
 variables and Kan operations carry real performance cost. For a system whose
 central selling point is O(1) conversion via hash-consed structural identity,
-adopting cubical wholesale would eat the main advantage. The interesting question
-disp has not answered: can path types be added *selectively*, as library-level
-cells on the telescope walker (§5), so the cost is paid only where transport is
-actually used? disp's one-negative-former design is unusually well suited to
-trying this — a path is another cell kind.
+adopting cubical wholesale would eat the main advantage. disp answered this by
+keeping observational `Path` in `lib/kernel/formers/path.disp` and building
+Cartesian cubical `Path` (`Glue`, `Kan.{coe,hcom}`, and the `S1` HIT) as an
+opt-in Ring-2 plugin in `lib/ext/cubical.disp` over `lib/kernel/plugin_api.disp`,
+both passing the shared `lib/hott/spec.disp` law suite with computable transport
+while non-cubical code never touches interval machinery.
 
 ### 2. Agda's reflection = what G1 looks like without an intensional substrate
 
@@ -35,15 +38,16 @@ Agda has a full [reflection API](https://github.com/agda/agda/blob/b2174cf23a052
 `quoteTerm`, `unquote`, `Term`/`Name` as inspectable data, and macros in the `TC`
 monad that invoke Agda's Haskell typechecker (`inferType`, `checkType`, `unify`)
 at compile time. This is the mainstream way to get programs-as-data —
-and it is precisely the **quotation-based** approach disp's substrate avoids.
+and it is precisely the **quotation-based** approach disp's substrate avoids (as do
+[Lean 4](lean4.md) and [Idris 2](idris2-qtt.md)).
 
 The comparison is instructive. In Agda, to inspect a program you *quote* it,
 obtaining a different object (a `Term`) that represents it; you then work in a
 monad, and unquoting is a separate, partial operation. In disp, `shape_of` applies
 directly to any program because programs *are* trees:
 
-```
-let shape_of := t(t("leaf", {u} -> "stem"), {u, v} -> "fork")
+```disp
+let shape_of := t(t("leaf", {_u} => "stem"), {_u, _v} => "fork")
 test shape_of(t(t, t)) = "fork"
 ```
 
@@ -53,10 +57,11 @@ Agda's reflection is genuinely good, and it *still* requires the quotation dance
 
 The cost disp pays for this, which Agda does not: intensionality **breaks
 parametricity and extensionality** (FOUNDATIONS §1: "simultaneously its selling
-point and a soundness hazard"). Agda keeps both. disp's walker must actively
-*police* reflection — refusing to answer questions about a hypothesis's raw shape
-(`test param_apply (Pi Nat ({_} -> Bool)) ({x} -> is_fork x) = Err`) — to recover
-what Agda gets for free.
+point and a soundness hazard"). Agda keeps both. disp's evaluator-map kernel
+(`lib/kernel/`) must actively *police* reflection — rejecting shape inspection on
+opaque abstract or cubical values
+(`test accepts(Pi(Universe(0), {A} => Fn(A, A)), {A, x} => if (is_fork(A)) { x } else { t }) = false`)
+— to recover what Agda gets for free.
 
 For execution, Agda ships [GHC and JS compiler backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst)
 with a [Foreign Function Interface](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst)
@@ -75,15 +80,14 @@ outputs only and lets `COMPILE` pragmas swap definitions for unchecked Haskell.
 
 ## What disp could steal
 
-- **Path types as telescope cells.** The single highest-value experiment: does
-  disp's one-negative-former design (§5) let cubical paths enter as a cell op
-  rather than a kernel change? If yes, disp gets a principled equality story *without*
-  the wholesale performance cost, because non-cubical code never touches the
-  interval machinery. NEGATIVE_TYPES.md already argues new formers are library
-  code — this is the test case that matters.
-- **Cubical Agda's performance war stories.** The community has years of
-  documented experience about *where* cubical costs bite (transport in large
-  records, `hcomp` blowup). That is free reconnaissance for disp's Q6.
+- **Cubical Agda's performance war stories.** Now that disp ships opt-in Cartesian
+  cubical paths as a Ring-2 plugin (`lib/ext/cubical.disp` over
+  `lib/kernel/plugin_api.disp`), Agda's years of documented experience about *where*
+  cubical costs bite (transport in large records, `hcomp` blowup) are direct
+  reconnaissance for scaling disp's cubical library without losing checker speed.
+- **Library-scale cubical conventions.** `agda/cubical` has settled idioms for
+  higher inductive types, equivalences, and structure identity principles that disp's
+  `lib/hott/spec.disp` can draw on as its proof library grows beyond `S1`.
 - **The `TC` monad's design** as a cautionary contrast — a reminder of what disp
   is buying by not needing it.
 
@@ -91,14 +95,15 @@ outputs only and lets `COMPILE` pragmas swap definitions for unchecked Haskell.
 
 Agda is the "do the type theory properly, ignore performance" pole. disp is
 attempting a type theory *good enough* on a substrate chosen for speed and
-self-application. Agda will always have more expressive power; disp's bet is that
-O(1) conversion plus native reflection plus a tiny kernel buys automation that
-Agda's expressiveness cannot.
+self-application. Agda has a far larger cubical library; disp's bet is that
+O(1) conversion plus native reflection plus a small kernel (`lib/kernel/`) and
+a certified Wasm/Cranelift flywheel buys automation that Agda's expressiveness cannot.
 
 ## Verdict
 
-**The reference for disp's unbuilt equality work and the fairest benchmark for what
-native intensionality actually saves over quotation-based reflection.**
+**The mature-library benchmark for disp's cubical plugin (`lib/ext/cubical.disp`)
+and the fairest benchmark for what native intensionality actually saves over
+quotation-based reflection.**
 
 **Distance from disp's goals: ahead on G2 (equality included), absent on G4/G5, opposite approach
 on G1.**

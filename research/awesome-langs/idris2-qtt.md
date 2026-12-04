@@ -31,9 +31,11 @@ must be provably free.
 
 And FOUNDATIONS' honest caveat is confirmed by Idris 2's experience: **most
 implementations expose one grade (linearity/usage) and stop.** Idris 2 ships the
-usage axis. It does not ship cost, sharing, or staging as additional grades. disp's
-plan to unify four axes in one semiring with usable ergonomics *and* tractable
-metatheory is, as §9 says, unsolved — and Idris 2 is the evidence for how much work
+usage axis (compare [Soma](soma.md) and [Blight](blight.md) for other QTT implementations).
+It does not ship cost, sharing, or staging as additional grades. disp now prototypes
+substructural usage (`UsagePi`), sensitivity, stateful effects, and cost formers as
+Ring-2 plugins in `lib/ext/resources.disp`, while unifying all four axes ergonomically
+at compiler scale remains unsolved — and Idris 2 is the evidence for how much work
 one axis is.
 
 ## Other things Idris 2 does that disp's design touches
@@ -41,7 +43,7 @@ one axis is.
 - **Self-hosted compiler and elaborator reflection**: Idris 2 is implemented in Idris 2
   itself ([`src/Core/TT.idr`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/src/Core/TT.idr)),
   and exposes its elaborator through [`Language.Reflection`](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/libs/base/Language/Reflection.idr)
-  so users can write type-directed metaprograms — the same G1-by-quotation approach as Agda/Lean.
+  so users can write type-directed metaprograms — the same G1-by-quotation approach as [Agda](agda-cubical.md)/[Lean](lean4.md).
 - **Multiple backends and `%foreign` FFI** (Chez Scheme default, RefC, JS): a plurality discipline
   closer to disp's §10 than most languages, though without byte-identity demands;
   [`%foreign` declarations](https://github.com/idris-lang/Idris2/blob/c99e4ade741e1568921f205461f0372a412c72f3/docs/source/ffi/ffi.rst)
@@ -78,8 +80,9 @@ one axis is.
 
 Idris 2 is a conventional dependently-typed language with a good grading story and
 no ambitions on equality or G5. Its type system is built into the compiler, not written
-as library code over a two-op kernel; there is no reflective substrate, no rewrite
-licensing, no optimizer.
+as library code over a small evaluator-map kernel (`lib/kernel/`); there is no
+native reflective substrate, no observational/cubical path equality, and no
+flywheel optimizer.
 
 The interesting asymmetry: disp wants QTT-style grading *for the optimizer's
 benefit* (cost as a searchable objective), whereas Idris 2 uses it *for the

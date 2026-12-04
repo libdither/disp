@@ -2,7 +2,7 @@
 
 **Repo:** https://github.com/HigherOrderCO/HVM4 (C, 121★; README still says "you're here before launch"; last pushed 2026-05-30; verified 2026-09-17)
 **Verified:** 2026-09-17 (commit `6defdfc7dae2`, citations verified 2026-12-03)
-**Lineage:** HVM1 (2022, Rust) → HVM2 (2024, Rust/CUDA, the runtime under Bend 1) → HVM3 (Haskell, last pushed 2026-01-29) → HVM4 (this repo) → `hvm5.c` (private; a port of it ships as a demo inside Bend 2). **Bend 2 runs on none of them** — it dropped interaction nets for compiled C; see [`bend2.md`](bend2.md).
+**Lineage:** HVM1 (2022, Rust) → HVM2 (2024, Rust/CUDA, the runtime under Bend 1) → HVM3 (Haskell, last pushed 2026-01-29) → HVM4 (this repo) → `hvm5.c` (private; a port of it ships as a demo inside Bend 2). **[Bend 2](bend2.md) runs on none of them** — it dropped interaction nets for compiled C (compare [Vine / Ivy / IVM](vine.md) and [Soma](soma.md), plus [Telomare](telomare.md)'s abandoned net backend).
 **Clone inspected:** yes — `docs/primer.md`, `docs/hvm/collapser.md`, `docs/theory/interaction_calculus.md`, `src/hvm.c`
 
 ## What it is
@@ -16,7 +16,7 @@ cloned binder `λ&x`, which inserts duplication nodes. It is untyped. The typed
 language the company built on top, Bend 2, does not use it: the runtime line and
 the language line split in 2026, and this is the runtime line, dormant since May.
 
-## The mechanism that matters to disp
+## Why disp should care
 
 Two things, and they are exactly disp's §11 and §13.
 

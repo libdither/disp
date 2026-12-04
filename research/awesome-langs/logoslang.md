@@ -39,9 +39,9 @@ design documents, G4 is measured and real.
 This is a genuinely useful data point for disp, because it measures the exact
 tradeoff disp lives on: **a fully reflectable graph walk costs ~300× native**, and
 a JIT call to Cranelift recovers to within 3× of vectorized C. disp's interpreted
-tree-walking is in the same architectural class, and disp's own numbers (2× generic
-walker tax, 8 GB test heaps, ic-net's no-memo work inflation) suggest it is
-currently paying more than Logos does.
+tree-walking is in the same architectural class; disp now uses Cranelift JIT and
+V8 `.wasm` (`evaluators/wasm-eval/`) for certified Wasm-0/1 routines while general
+disp code still runs interpreted.
 
 The author's framing is also the right one: *"interpreted Logos sits in CPython's
 class while staying a graph walk over fully reflectable structure, and one
@@ -60,24 +60,25 @@ Reflection is affordable **if you can drop out of it on demand**.
 
 ## What disp could steal
 
-- **Source-directed `.compile()` as the reflection escape hatch.** disp's cost
-  problem is that everything runs through the generic walker. Logos makes
-  compilation an *explicit act in the source* ("compilation is directed in source,
-  never by compiler flags"), which is a clean way to have a fully reflective
-  substrate and native speed in the same program without a sufficiently-smart
-  compiler. For disp this maps onto GOALS bullet 2 (outsource execution to a faster
-  language and return the cost) — Logos shows the ergonomics of the user-facing
-  half.
+- **Source-directed `.compile()` as the reflection escape hatch.** disp now JITs
+  certified Wasm-0/1 fragments via Cranelift (`evaluators/wasm-eval/`), while
+  general disp functions still run interpreted. Logos makes compilation an
+  *explicit act in the source* ("compilation is directed in source, never by
+  compiler flags"), which is a clean ergonomic model for opting general functions
+  into native compilation on demand (compare [Vow](vow.md) and the [indie AI-first cluster](indie-ai-first-cluster.md)).
 - **Publishing a measured comparison table.** disp has `perf_logs/` and benchmarks
   but no public "here is what reflection costs and what we recover" statement.
   Logos's table is a model for how to make Q6 legible.
 
 ## Where disp differs
 
-disp has actually built the parts LogosLang has only specified: a real type system
-(G2), a kernel (G3), an equality story (equality, even if unfinished), and ~1,200 tests.
-LogosLang has built the part disp has not: a JIT that makes the reflective
-representation fast on demand.
+disp has actually built the parts LogosLang has only specified: a dependent type
+system (`lib/kernel/`), observational and cubical `Path` equality
+(`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`), a formal Wasm-0/1 target
+model (`lib/wasm/eval.disp`), and a Cranelift JIT + flywheel optimizer for that
+fragment. LogosLang lets arbitrary functions opt into Cranelift via `.compile()`
+without proofs, whereas disp currently restricts its Cranelift JIT to Wasm-0/1
+routines gated by kernel checks.
 
 The honest comparison is that LogosLang is at the stage disp was several years ago,
 with a better performance escape hatch and a much weaker foundation. Its trademark

@@ -27,8 +27,10 @@ for systems programmers" thesis, same solo-builder profile — and it died at th
 design stage after years of visible enthusiasm (835 stars is a lot for a project
 with no compiler). The failure mode was not a wrong technical bet; it was never
 converting vision into a running artifact. disp has already cleared that bar (a
-working pipeline, a kernel, ~1,200 tests, five evaluator backends), which is the
-single strongest thing to be said for disp's execution to date.
+working pipeline, the `lib/kernel/` evaluator-map kernel, observational and cubical
+`Path`, the `wasm-eval` Cranelift/V8 JIT and optimization flywheel, and a large
+multi-evaluator test suite), which is the single strongest thing to be said for
+disp's execution to date.
 
 ## Vale — generational references, then silence
 
@@ -36,7 +38,7 @@ single strongest thing to be said for disp's execution to date.
 
 Evan Ovadia's memory-safety-without-borrow-checker language (generational
 references, region borrowing). Org repo **last pushed 2024-05-14**. Ovadia then
-spent **July 2024 – December 2025 on Modular's Mojo compiler team** (linear types,
+spent **July 2024 – December 2025 on Modular's [Mojo](mojo.md) compiler team** (linear types,
 associated aliases, CPU/GPU type-checking), left at the end of 2025, and revived
 his fork in mid-2026 — June–July 2026 commits completed a full frontend migration
 from Scala to Rust ("Delete the legacy Scala Frontend — 569 files, ~90.8K lines").
@@ -67,9 +69,9 @@ it. A well-designed language that simply stopped.
 Taelin's dependently-typed language on the HVM runtime — i.e. *the exact
 combination disp wants*: proofs + optimal-reduction substrate. For two years the
 team's energy went to Bend 1 and HVM2 instead, which had **no proof system**. Then
-Bend 2 (September 2026, `bend2.md`) brought the proofs back — by dropping the
+[Bend 2](bend2.md) (September 2026) brought the proofs back — by dropping the
 interaction-net runtime instead: an affine type theory compiled to plain C, with
-the nets left behind in a dormant HVM4 (`hvm4.md`).
+the nets left behind in a dormant [HVM4](hvm4.md).
 
 **Relevance to disp:** the clearest evidence that "dependent types on an
 interaction-net substrate" is hard enough that the people best positioned to build
@@ -90,8 +92,7 @@ Three distinct failure modes, and disp is exposed to different amounts of each:
    yields none until it's finished. disp's ordering — build the type system first,
    optimizer second — is the opposite of the sequence that killed these, which is
    a point in disp's favor.
-3. **Technically fine, socially ignored** (Austral, ATS, Cedille). The risk disp
-   inherits if the optimizer never lands: a beautiful substrate nobody has a reason
-   to adopt. FOUNDATIONS Part V's framing — "settled modest foundation + unbuilt
-   everything-or-nothing endgame" — is precisely a statement that disp's fate is
-   avoiding this third mode.
+3. **Technically fine, socially ignored** (Austral, [ATS](ats-xanadu.md), Cedille). The risk disp
+   inherits if the optimizer never scales past Wasm-0/1 fragments: a beautiful substrate nobody has a reason
+   to adopt. FOUNDATIONS Part V's framing — "settled modest foundation + everything-or-nothing
+   endgame" — is precisely a statement that disp's fate is avoiding this third mode.

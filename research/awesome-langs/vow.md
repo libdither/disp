@@ -9,9 +9,12 @@
 ## What it is
 
 An **agent-first** systems language: Cranelift native codegen, linear types,
-self-hosted with a byte-identical bootstrap. Every function carries machine-checked
+self-hosted with a byte-identical bootstrap, and `extern "C"` FFI behind a
+verification boundary ([`docs/vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md#L309-L324),
+[`tests/run/extern_block_contracted.vow`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/tests/run/extern_block_contracted.vow);
+returning outputs only, with no cost model). Every function carries machine-checked
 contracts (preconditions, postconditions, loop invariants) discharged at compile
-time by **ESBMC** bounded model checking.
+time by **ESBMC** bounded model checking (compare [Thermite](thermite.md), [NanoLang](nanolang.md), [Salt](salt.md), and the [indie AI-first cluster](indie-ai-first-cluster.md)).
 
 The design document is unusually explicit about the thesis:
 
@@ -21,7 +24,7 @@ The design document is unusually explicit about the thesis:
 
 And the tagline: *"The syntax is not for you… Yours is only the product."*
 
-## Why it matters to disp: the loop is the product
+## Why disp should care: the loop is the product
 
 Vow is the only project in this survey that treats **the agent-facing interface as
 part of the language design**, and it is worth reading `docs/vow_design.md` §2 for
@@ -56,15 +59,17 @@ of a search procedure.
 | G1 Substrate | ✗ 17% (excluded) | Deliberately not: macros and metaprogramming are *excluded* ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)) to keep the verifier tractable; the [compiler](https://github.com/vow-lang/vow/tree/a9f4a90822bd/compiler) is self-hosted while ESBMC gives the verdicts. Directly opposed to disp's G1. | 0 · ½(solver verdict) · 0 — macros excluded on purpose ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)); the compiler is self-hosted but ESBMC gives the verdicts |
 | G2 Specification | ◐ 40% (contracts, BMC) | Contracts + loop invariants ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)). Not dependent types; **bounded** model checking, so guarantees are bounded-depth, not universal. Equality: Not addressed. | ½(contracts) · ½(BMC-discharged) · 0 — contracts + loop invariants under bounded model checking; young; equality not addressed |
 | G3 Trust | ✗ 0% (BMC TCB) | TCB = vowc + ESBMC. No certificates, no LCF split. | 0 · 0 · 0 — TCB = vowc + ESBMC |
-| G4 Execution | ◐ 40%? (Cranelift) | Cranelift native codegen, linear types, self-hosted with byte-identical bootstrap ([`README.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/README.md)). Real systems performance. | 1 · 0 · ? — Cranelift native with a byte-identical bootstrap; whether it can call out is not in the write-up |
+| G4 Execution | ◐ 55% (Cranelift) | Cranelift native codegen, linear types, self-hosted with byte-identical bootstrap ([`README.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/README.md)), plus `extern "C"` FFI ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md#L309-L324), [`extern_block_contracted.vow`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/tests/run/extern_block_contracted.vow)) returning outputs only. Real systems performance. | 1 · 0 · ½(FFI) — Cranelift native with a byte-identical bootstrap; `extern "C"` FFI ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md#L309-L324), [`extern_block_contracted.vow`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/tests/run/extern_block_contracted.vow)) returns outputs only, no cost model |
 | G5 Search | ◐ 35% (CEGIS+LLM) | CEGIS with an external LLM as proposer ([`vow_design.md`](https://github.com/vow-lang/vow/blob/a9f4a90822bd/docs/vow_design.md)). No internal search, no cost objective, no self-optimization. | ½(LLM loop) · ½(checker only) · 0 · 0 — CEGIS with an external LLM; no cost objective |
 
 ## What disp could steal
 
 - **Structured machine-readable verifier output as a first-class artifact.** disp's
-  checker returns `Ok true`/`Ok false`/`Err`. For any proposer — neural or
-  enumerative — the *counterexample* and the *reason* are the training signal.
-  Vow's JSON-for-agents is the cheapest idea here and disp has no equivalent.
+  `accepts(T, v)` returns a boolean while `why(T, v)` returns structured diagnostic
+  reasons and `refute_at(T, v, n)` finds concrete counterexamples. For any proposer
+  — neural or enumerative — the *counterexample* and the *reason* are the training
+  signal; standardizing Vow-style JSON repair output for external agents is still an
+  easy win for disp.
 - **"Single canonical way" as a synthesis-friendliness principle.** disp already
   has this property structurally (deterministic elaboration → same type, same
   tree, O(1) conversion) but has never stated it as a *search* advantage. It is
@@ -88,8 +93,9 @@ model to try again.
 
 **The best-executed "language designed for the agent loop" in existence, by a
 credible compiler engineer, and almost entirely disjoint from disp on substrate.**
-Its value to disp is the *interface* layer — what the verifier hands back to
-whatever is proposing — which disp has not designed at all.
+Its value to disp is the *interface* layer — a standardized JSON repair schema for
+what the verifier hands back to whatever is proposing — beyond disp's internal
+`why`/`refute_at` values.
 
 **Distance from disp's goals: shares the motivation and G4; opposite on G1;
 weaker G2/G3; G5 outsourced to an LLM.**

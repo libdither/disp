@@ -26,9 +26,9 @@ layer immediately; ATS3 stages it.
 ## Why disp should care
 
 **1. It is the closest thing to disp's G2+G4 intersection that actually exists and
-runs.** Not F* (which extracts to C through KaRaMeL), not Verus (which is Rust +
+runs.** Not [F*](fstar-lowstar-pulse.md) (which extracts to C through KaRaMeL), not [Verus](verus.md) (which is Rust +
 SMT, no dependent types) — ATS is *natively* a dependently-typed language whose
-compilation model is C with no GC and no runtime. If disp's claim is "dependent
+compilation model is C with no GC and no runtime (compare [Soma](soma.md) and [Idris 2](idris2-qtt.md)). If disp's claim is "dependent
 specs over C-speed code," ATS got there first, decades ago.
 
 **2. Its failure mode is the most important cautionary tale in this directory.**
@@ -47,10 +47,10 @@ every dependently-typed systems language has claimed, and the field's verdict is
 
 **3. Xanadu's staging insight is directly applicable.** "ML-like checking first,
 dependent second" is a usable strategy for disp: most code should typecheck with
-cheap structural checks, and the expensive predicate/hypothesis machinery should
+cheap structural checks, and the expensive evaluator-map / proof machinery should
 engage only where the programmer actually states a strong property. disp's
-`param_apply` dispatcher already draws a line like this (raw application never
-reaches the kernel; only dispatched checks mint hypotheses) — Xanadu suggests
+`raw { ... }` blocks and `lib/kernel/` checking already draw a sharp line between
+unchecked raw trees and kernel-verified annotations — Xanadu suggests
 making that line a deliberate *user-facing staging* rather than an implementation
 detail.
 
@@ -67,9 +67,8 @@ detail.
 ## What disp could steal
 
 - **Staged checking (cheap first, dependent second)** as an explicit user-facing
-  mode, and as the answer to disp's Q6 (does the whole edifice run fast enough to
-  be a tool?). disp's generic-walker tax (~2×) and 8 GB test heaps are the same
-  class of problem ATS3 was rebuilt to solve.
+  mode, and as an engineering lever for iteration speed when `lib/kernel/` checks
+  grow deep — the same class of problem ATS3 was rebuilt to solve.
 - **25 years of accumulated evidence about which dependent-type ergonomics
   actually deter users.** Xi has written extensively about why ATS2 was too hard;
   that is free user research for anyone building in this space.

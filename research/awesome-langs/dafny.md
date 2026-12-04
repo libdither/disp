@@ -25,7 +25,7 @@ disp's G5 proposer question:
 | 86% DafnyBench (DafnyPro, Claude Sonnet 3.5) | Dafny | [arXiv:2601.05385](https://arxiv.org/abs/2601.05385) |
 | Pure Dafny verification: **68% → 96% in one year** | Dafny | vericoding paper |
 
-Models are dramatically better at Dafny than at Verus or Lean. The vericoding
+Models are dramatically better at Dafny than at [Verus](verus.md) or [Lean](lean4.md) (see also [Velvet / Loom / WybeCoder](velvet-loom-wybecoder.md) for agentic Lean). The vericoding
 authors attribute the Lean gap to LLMs being trained on *math* theorem proving
 rather than *program* verification, and the Verus gap to ghost-vs-exec type
 mapping and machine-level obligations (overflow, etc.).
@@ -34,12 +34,13 @@ mapping and machine-level obligations (overflow, etc.).
 models write best are the *simplest, most conventional, most SMT-shaped* ones —
 not the most expressive. Dafny wins because its spec language is small, its
 failure modes are legible, and there are years of public examples. disp's tree
-calculus, types-as-predicates, and hypothesis-minting kernel are the opposite of
+calculus, types-as-predicates, and evaluator-map kernel (`lib/kernel/`) are the opposite of
 all three properties: novel, unusual, and with essentially zero training data.
 
 If disp's optimizer ever wants a neural proposer, this is a real cost — and it is
-an argument for the *enumerative/superposition* proposer (HVM4-style) over the
-neural one, since search doesn't care how unusual your syntax is. FOUNDATIONS §15
+an argument for combinatorial/enumerative search (`evaluators/wasm-eval/flywheel/`
+or [HVM4](hvm4.md)-style superposition) over relying solely on a
+neural proposer, since search doesn't care how unusual your syntax is. FOUNDATIONS §15
 treats the neural proposer as the newly-available component that makes the endgame
 thinkable; Dafny's numbers suggest that component arrives with a strong bias
 toward conventional languages.
@@ -68,12 +69,14 @@ toward conventional languages.
 ## What disp could steal
 
 - **The benchmark culture.** DafnyBench made progress measurable, and measurable
-  progress attracted the work that took it from 68% to 96% in a year. disp has no
-  benchmark for its optimizer. Building a small one — N specs, a scoring harness,
-  a public number — is probably worth more than any single feature.
+  progress attracted the work that took it from 68% to 96% in a year. disp's
+  `evaluators/wasm-eval/flywheel/` now benchmarks Wasm-0/1 synthesis targets, but
+  a broader general-program spec benchmark — N specs, a scoring harness,
+  a public number — is still worth more than any single feature.
 - **Legible failure modes as a design goal.** Dafny's advantage is partly that when
-  verification fails, the message is comprehensible and localized. disp's `Ok false`
-  is not.
+  verification fails, the message is comprehensible and localized. disp's `why(T, v)`
+  and `refute_at(T, v, n)` improve on boolean `accepts(T, v)` with diagnostic reasons
+  and concrete witnesses, but localized source-level failure reporting still lags Dafny.
 
 ## Where disp differs
 

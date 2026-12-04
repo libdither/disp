@@ -55,7 +55,7 @@ is the item), and its appendix honestly reports probes that contradict the
 docs, including a soundness-adjacent one: an effect row naming a nonexistent
 region still certifies at L3.
 
-## Why it matters to disp: two of the steal-list items, already built
+## Why disp should care: two of the steal-list items, already built
 
 Thermite is [Vow](vow.md)'s agent-first thesis executed with real verification
 machinery, and it is the existence proof for two recommendations this survey
@@ -99,10 +99,12 @@ inspected for this survey.
   reference from the elaborator's actual vocabulary, and let a token budget veto
   surface growth. The derivation-from-the-compiler half is what makes the budget
   honest — a hand-written doc under a budget just compresses prose.
-- **Per-clause trust profiles in the verdict.** disp's checker says accepted or
-  not; Thermite's manifest says *which engine, at which level, trusting what*
-  for every clause. When disp grows multiple discharge routes (kernel replay,
-  decidable fragments, `.opt.disp` licenses), a verdict that names its route per
+- **Per-clause trust profiles in the verdict.** disp's `accepts(T, v)` returns a
+  boolean and `why(T, v)` returns a failure reason, without per-obligation trust
+  profiles; Thermite's manifest says *which engine, at which level, trusting what*
+  for every clause (compare [Verity](indie-ai-first-cluster.md)'s `TRUST_ASSUMPTIONS.md`
+  and [Lean 4](lean4.md)'s axiom checks). When disp mixes kernel replay, `.opt.disp`
+  guards, and bounded checks on Wasm loops, a verdict that names its route per
   obligation is the difference between an auditable claim and a green light.
 - **Named degrade outcomes.** A timeout that is a first-class outcome, distinct
   from refutation and from acceptance, is the honest version of what any
@@ -120,7 +122,7 @@ no substrate — programs are never data, so nothing like disp's self-applied
 search is even expressible. And where disp wants one tiny kernel whose verdicts
 are cheap to believe, Thermite accepts a large heterogeneous trusted base and
 spends its effort making that base *legible* — an enumerated ledger where disp
-wants a two-op core. Both are trust stories; only one of them can ever aim a
+wants a small evaluator-map core (`lib/kernel/`). Both are trust stories; only one of them can ever aim a
 verified rewrite at its own implementation.
 
 ## Verdict

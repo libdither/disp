@@ -53,7 +53,7 @@ whose abort does not depend on the input (`StaticCheckError`); the rest run at r
 sizing pass mines them for input bounds. User-defined types are values branded with a hash of
 their defining term (`HashF`) and checked by a generated runtime validator.
 
-## Why it matters to disp
+## Why disp should care
 
 Three overlaps, one of them a built thing disp lacks, and one negative result.
 
@@ -61,8 +61,9 @@ Three overlaps, one of them a built thing disp lacks, and one negative result.
 coeffect: the *bound* a term demands and the *spend* a run incurs, linked by a soundness
 theorem. Telomare has the crudest possible form of this and it works: `--certificate` is the
 bound, inferred over every input and baked into the executable; `--meter` is the spend. disp
-measures spend (`ApplyStats.steps`) and has no static bound; its totality story (`wf_fix` /
-`Total`, `lib/prelude.disp:123`) is unbuilt. Telomare's bound is an iteration count, not a
+measures spend (`--stats`, `cold_equiv`, and calibrated `(ops, misses)` from `wasm_exec`) and
+prototypes static cost/resource formers in `lib/ext/resources.disp`, while automatic
+whole-program iteration-bound inference like Telomare's `--certificate` remains unbuilt. Telomare's bound is an iteration count, not a
 hardware cost — but it is a machine-inferred, input-universal, static number, and nothing else
 in this survey produces one.
 
@@ -77,8 +78,8 @@ not proof.
 **3. Superposition, aimed at analysis instead of search.** `Telomare.Size` is a superposition
 evaluator: an unknown at a gate becomes `EitherPF n doLeft doRight`, both branches proceed
 sharing the environment, results merge by shallow equality. That is the mechanism of disp's §13
-optimizer (`sup_λ`, `research/OPTIMIZER.typ` §8) and HVM4's `SUP` nodes, used to *prove a bound* rather
-than to *enumerate candidates*. Same tool, opposite direction: disp collapses a superposition to
+optimizer (`sup_λ`, `research/OPTIMIZER.typ` §8) and [HVM4](hvm4.md)'s `SUP` nodes, used to *prove a bound* rather
+than to *enumerate candidates* (compare [Vine / Ivy / IVM](vine.md) on interaction-net sharing tradeoffs). Same tool, opposite direction: disp collapses a superposition to
 find the cheapest candidate; Telomare collapses one to find the deepest recursion.
 
 **The negative result, for Q2.** The author's repo keeps the attempts, dated by their last
@@ -114,8 +115,9 @@ affine-only boundary disp measured.
   evaluation" is a concrete artifact. disp's `nat_rec`/`fix` sites are the analogue, and the
   promise machinery already does the symbolic part.
 - **Two failure kinds, named.** "Budget exhausted" is a statement about the search; "nothing
-  bounds this input" is a statement about the program. disp's `Ok false` and the optimizer's
-  future "no certified improvement found" both want this split (cf. `vow.md`).
+  bounds this input" is a statement about the program. disp's `why(T, v)` diagnostic reasons
+  and `evaluators/wasm-eval/flywheel/`'s search-budget outcomes both benefit from keeping
+  these failure kinds sharply separated (cf. [Vow](vow.md)).
 - **Refuse the dishonest metric.** The meter reports no memory figure and says why. disp's own
   proxies (interaction count, `steps`) deserve the same audit before they steer an optimizer (Q4).
 - **Compile-once artifacts.** A deterministic analysis over symbolic input runs once and is

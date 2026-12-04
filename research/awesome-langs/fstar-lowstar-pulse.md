@@ -1,10 +1,10 @@
 # F* / Low* / Pulse / KaRaMeL — Microsoft Research, Inria, Project Everest
 
-**Repos:** https://github.com/FStarLang/FStar (3,081★, release v2026.08.02),
+**Repos:** https://github.com/FStarLang/FStar (3,157★, release `v2026.11.29`, pushed 2026-12-04),
 [FStarLang/pulse](https://github.com/FStarLang/pulse) (separation-logic DSL), [FStarLang/karamel](https://github.com/FStarLang/karamel) (extraction to C),
-[hacl-star/hacl-star](https://github.com/hacl-star/hacl-star) (verified crypto, 1,833★)
-**Activity:** FStar pushed 2026-08-03, 100+ commits in 3 months, 136 contributors.
-**Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `6c959fbd4225` FStar, `b661e7f4e34c` KaRaMeL, `c35460e00483` Pulse, `f557259007db` HACL*)
+[hacl-star/hacl-star](https://github.com/hacl-star/hacl-star) (verified crypto, 1,851★)
+**Activity:** FStar pushed 2026-12-04 (1,668 commits since Aug 2026, ongoing Cherry/Custard extraction work), 136+ contributors.
+**Verified:** 2026-12-03 (HEAD `d645bada07d7` FStar; pinned citations at `6c959fbd4225` FStar, `b661e7f4e34c` KaRaMeL, `c35460e00483` Pulse, `f557259007db` HACL*)
 
 ## Why this file matters most
 
@@ -31,17 +31,18 @@ The output ships: [HACL\*/EverCrypt](https://github.com/hacl-star/hacl-star/blob
 kernel, WireGuard, mbedTLS, and Python. This is dependent-spec → verified fast C,
 in production, at scale, for a decade.
 
-## The parts that matter to disp
+## Why disp should care
 
 **The pipeline shape disp wants.** Write a high-level functional spec in F*, write
 a low-level implementation in Low*, prove the implementation refines the spec, and
-extract to C with performance comparable to hand-written assembly-adjacent code.
+extract to C with performance comparable to hand-written assembly-adjacent code
+(compare [Verus](verus.md), the [Rust verification cluster](rust-verification-cluster.md), and [CakeML + Pancake](cakeml-pancake.md)).
 disp's GOALS is this pipeline with the middle step automated.
 
 **SMT as the automation layer.** F* proved that "dependent types + an SMT solver
 doing the boring parts" is the ergonomically viable point in the design space —
-the reason F* is usable where Coq/Agda are not. disp's kernel checks by *running*
-(types are predicates, checking is application); F* checks by *encoding to SMT*.
+the reason F* is usable where Coq/[Agda](agda-cubical.md) are not. disp's kernel (`lib/kernel/`) checks by *running*
+(types are predicates/evaluator-maps, checking is application); F* checks by *encoding to SMT*.
 These are different bets about where automation comes from, and F*'s has a
 15-year track record.
 
@@ -76,7 +77,7 @@ evidence that G5 is being attacked from the F* side too.
   cleanly, and how you know the extraction is faithful).
 - **SMT as a *component*, not a philosophy.** disp's kernel checks by running, but
   nothing stops an untrusted SMT-backed tactic from *proposing* a rewrite that the
-  ~30-line trusted checker then re-validates (§12). F* shows how much mileage SMT
+  small trusted kernel (`lib/kernel/`) then re-validates. F* shows how much mileage SMT
   gives; disp's architecture lets it stay untrusted.
 
 ## Where disp differs
@@ -86,10 +87,13 @@ F* is the *ergonomic* answer and disp is the *automated* one. Concretely:
 - F*'s TCB includes Z3 — an enormous, actively-fuzzed C++ program. disp's design
   refuses that: clever things are untrusted and re-checked.
 - F* has no cost model and no optimizer. Performance comes from a human writing
-  Low* carefully; nothing searches for a faster equivalent program.
-- F*'s equality is SMT-fragment equality. disp needs a *composable, type-indexed*
-  relation (`~_T`) computed by the walker, precisely so an optimizer (not a human)
-  can chain rewrites.
+  Low* carefully; nothing searches for a faster equivalent program (whereas disp's
+  `evaluators/wasm-eval/flywheel/` searches Wasm-0/1 implementations against kernel
+  proofs and calibrated cost).
+- F*'s equality is SMT-fragment equality. disp pairs hash-consed structural
+  conversion with observational and cubical `Path` (`lib/kernel/formers/path.disp`,
+  `lib/ext/cubical.disp`) and kernel-certified morphism theorems (`lib/wasm/proofs.disp`),
+  precisely so an optimizer (not a human) can compose and certify rewrites.
 
 ## Verdict
 

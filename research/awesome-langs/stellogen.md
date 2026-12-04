@@ -12,7 +12,9 @@ run; two probes of our own below.
 `research/sequent.typ` names (via ludics) as the closest ancestor of disp's behavioral types. Its
 typing story is disp's bet stated verbatim — types are user-space test suites over an untyped
 substrate, the kernel judges nothing — and its author wrote the 2023 thesis that formalises the
-usine/usage split `CHECK.disp` and `IDEAS.disp` are re-deriving.
+usine/usage split disp's early `CHECK.disp` / `IDEAS.disp` prototypes (now superseded by the
+`lib/kernel/` evaluator-map kernel) explored. Compare [Nock / Hoon](nock-hoon.md) for the other
+quotation-free reflective substrate and [Dedukti / Lambdapi](dedukti-lambdapi.md) for types as library files.
 
 ## What it is
 
@@ -73,9 +75,9 @@ Its *run* side is absent: term-to-code `eval` was removed for kernel purity. dis
 has both halves natively; Stellogen shows what the inspect half looks like when it is the whole
 story.
 
-### 2. The function-type gap is disp's gap, reproduced in one afternoon
+### 2. The function-type gap, reproduced in one afternoon
 
-We repeated the `CHECK.disp` experiment. Usage by sample works and catches a bad function:
+We repeated disp's early `CHECK.disp` experiment in Stellogen. Usage by sample works and catches a bad function:
 
 ```stellogen
 (def suc [(-in X) (+out (s X))])
@@ -86,10 +88,10 @@ We repeated the `CHECK.disp` experiment. Usage by sample works and catches a bad
 
 Feeding a *symbolic* input (a bare variable) makes the Nat checker branch forever — timed out at
 20 s. With a ground guard on the checker's recursive ray (`(+out !N)`) the run stops and leaves the
-residue `(+out !N)`: that is `CHECK.disp`'s `stuck` verdict, except Stellogen puts it in the
-substrate as a modality while disp hand-codes it in a symbolic evaluator. Neither system has a
-finite certificate for a recursive function over Nat; Stellogen's only adequate function types are
-the linear fragment Eng's thesis proves (Theorem 70.5).
+residue `(+out !N)`: the same `stuck` verdict disp's early prototype hit, except Stellogen puts it in the
+substrate as a modality. disp has since moved past that wall with the `lib/kernel/` evaluator-map
+kernel (`accepts`, `why`, `refute_at` with structural induction over `Nat` and `List`), whereas
+Stellogen's only adequate function types remain the linear fragment Eng's thesis proves (Theorem 70.5).
 
 ### 3. Two design moves worth copying
 
@@ -97,9 +99,9 @@ the linear fragment Eng's thesis proves (Theorem 70.5).
   (`AGENTS.md`) is a footgun; Stellogen marks the phase per expression with `§` and reports
   cross-phase references as errors.
 - **The guarantee slot.** A Stellogen *system* names the adequacy theorem as a shippable artifact
-  next to the checker. disp's `.opt.disp` overlays carry licenses for rewrites but have no slot for
-  "why this shape check implies the behavior" — precisely what `check_by_induction`'s
-  decreasing-measure debt is missing.
+  next to the checker. disp's `.opt.disp` overlays carry kernel-checked guards for rewrites,
+  and `lib/kernel/tests/soundness_laws.disp` pins kernel soundness laws, but packaging each
+  checker former alongside an explicit adequacy obligation remains a clean design discipline.
 
 ## Scorecard
 
@@ -133,5 +135,5 @@ disp's behavioral types descend from, with the usine/usage split made explicit a
 function-type gap unsolved. Watch the shape-system (acyclic ⇒ terminating) and `logics/` work.**
 
 **Distance from disp's goals: overlaps on the G2 "types as library code" thesis and the G3 kernel
-discipline, near zero on equality, G4 and G5; load-bearing reconnaissance on exactly the question `CHECK.disp`
-is asking.**
+discipline, near zero on equality, G4 and G5; load-bearing reconnaissance on the transcendental-syntax
+question disp's `lib/kernel/` moved beyond.**

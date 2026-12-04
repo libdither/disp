@@ -11,14 +11,14 @@
 ## What it is: a three-layer stack
 
 [**Loom**](https://github.com/verse-lab/loom/blob/78928abc9054b31d0bea85985496490baae95244/README.md) — a framework for generating *foundational multi-modal verifiers*, based on
-a monadic shallow embedding of executable program semantics into Lean 4 ([`Loom/`](https://github.com/verse-lab/loom/tree/78928abc9054b31d0bea85985496490baae95244/Loom)). It does
+a monadic shallow embedding of executable program semantics into [Lean 4](lean4.md) ([`Loom/`](https://github.com/verse-lab/loom/tree/78928abc9054b31d0bea85985496490baae95244/Loom)). It does
 **automated weakest-precondition generation** using monad transformer algebras, plus
 executable semantics and non-determinism semantics. Because Loom and Velvet are Lean 4
 libraries, they inherit Lean 4's [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean)
 metaprogramming and [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md)
 (Lean's kernel written in Lean as an ordinary function).
 
-[**Velvet**](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/README.md) — a Dafny-style auto-active verifier for imperative programs, built on
+[**Velvet**](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/README.md) — a [Dafny](dafny.md)-style auto-active verifier for imperative programs, built on
 Loom ([`Velvet/Core.lean`](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/Velvet/Core.lean), [`Velvet/Frontend.lean`](https://github.com/verse-lab/velvet/blob/ce0dc5c4082dfbeecdeb035b1884866627a9b1f8/Velvet/Frontend.lean)). Specifications via `method`/`requires`/`ensures`/`invariant`/`decreasing`
 macros; obligations discharged by cvc5 and z3; **when SMT fails, you finish
 interactively with Lean tactics** (`aesop`, `grind`) and you have all of mathlib
@@ -33,21 +33,21 @@ Results: **74.1% on Verina** (128 proved + 12 disproved, 32 turns × 16 agents) 
 reconstruct the full proof, with conflict-driven method modification across
 iterations.
 
-## Why it matters to disp
+## Why disp should care
 
 **1. It is the clearest quantitative evidence for the §15 paradigm.** Verina's
 single-shot Lean proof success for o3 was **4.9%**. WybeCoder on the same benchmark
-gets **74.1%** with agentic scaffolding. That ~15× gap is the strongest available
+gets **74.1%** with agentic scaffolding (compare [Verus](verus.md)'s IDS loop for systems code). That ~15× gap is the strongest available
 answer to disp's Q3 ("can a proposer find certifiable improvements faster than
 checking junk costs?") — for *proofs*, on *benchmark-scale* problems, the answer is
 now clearly yes, and the improvement came from search structure, not model scale.
 
 **2. Multi-modal verification is a design disp should copy.** Velvet's key
 ergonomic move is the *fallback ladder*: SMT first, interactive tactics when SMT
-fails, property-based testing when you just want evidence. disp's checker is
-currently binary (`Ok true`/`Ok false`/`Err`). An optimizer that can only ever get
-"yes/no" wastes the enormous amount of information in *how* a check failed and
-*how close* it got. Velvet institutionalizes the gradient.
+fails, property-based testing when you just want evidence. disp's `accepts(T, v)`
+is boolean while `why(T, v)` returns diagnostic failure reasons and `refute_at(T, v, n)`
+finds concrete counterexamples — a start, though still short of Velvet's multi-modal
+gradient showing *how close* a candidate came. Velvet institutionalizes the gradient.
 
 **3. Subgoal decomposition is a search architecture, not a prompt.** WybeCoder
 extracts subgoals, proves them in parallel, and reconstructs — with
@@ -68,16 +68,17 @@ assignment (§13): blame flows from a failed whole back to the choices that made
 ## What disp could steal
 
 - **The fallback ladder** (automated → interactive → testing) as the checker's
-  external interface. Even inside disp's own architecture, "the check failed and
-  here is the stuck neutral term" is far more useful to a proposer than `Ok false`.
+  external interface. Even inside disp's own architecture, surfacing rich stuck-term
+  diagnostics from `why(T, v)` alongside `refute_at` witnesses is far more useful
+  to a proposer than boolean `accepts(T, v)`.
 - **Subgoal decomposition + conflict-driven revision** as the concrete algorithm to
   prototype before any neural work. It needs no model — it is a search strategy.
 - **Loom's WP-generation-via-monad-transformer-algebras** as the mechanism for
-  turning disp's effect/cost ledger (§8–9) into verification conditions
-  automatically, which disp currently has designed but unbuilt.
-- **Benchmark discipline.** Verina/Clever-Loom exist; disp has no analogue. Without
-  one, "the optimizer works" is unfalsifiable — which FOUNDATIONS Part V already
-  identifies as the project's evaluation problem.
+  turning disp's effect/cost formers (`lib/ext/resources.disp`) into verification
+  conditions automatically, which disp does not yet generate automatically.
+- **Benchmark discipline.** Verina/Clever-Loom exist; disp's `evaluators/wasm-eval/flywheel/`
+  now benchmarks Wasm-0/1 synthesis targets, but disp still lacks a general-program
+  verification benchmark like Verina.
 
 ## Where disp differs
 

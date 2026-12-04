@@ -1,9 +1,9 @@
 # Mojo (Modular, now Qualcomm)
 
-**Repo:** https://github.com/modular/modular (27,025★, ~875 MB monorepo, pushed 2026-08-18)
-**Written in:** C++ (KGEN, the MLIR-based compiler) + Mojo (stdlib, GPU kernels) + Python (tooling)
-**Verified:** 2026-08-18 (citations verified 2026-12-03 at commit `1703828df72b`)
-**Clone inspected:** no; inspected via the GitHub API: `KGEN/lib/` layout (since reorganized under `Mojo/lib/`), `std/reflection` sources, `roadmap.mdx`, release changelogs
+**Repo:** https://github.com/modular/modular (30,255★, ~875 MB monorepo, latest MAX release `max/v26.7.0` on 2026-10-22, dev head Mojo `1.3.0.dev` / MAX `26.8.0.dev`, pushed 2026-12-03)
+**Written in:** C++ (KGEN/Mojo MLIR compiler under `Mojo/lib/`) + Mojo (stdlib, GPU kernels) + Python (tooling)
+**Verified:** 2026-12-03 (commit `1703828df72b`)
+**Clone inspected:** no; inspected via the GitHub API: `Mojo/lib/` layout (reorganized from `KGEN/lib/`), `std/reflection` sources, `roadmap.mdx`, release changelogs
 
 ## What it is
 
@@ -13,9 +13,12 @@ status: Qualcomm's acquisition of Modular closed (July 29, with a stated
 commitment to continue Mojo and MAX), Mojo 1.0 shipped with source-stability
 guarantees (August 11), and the full compiler and toolchain went open source
 under Apache 2.0 with LLVM exceptions (August 18, with docs split out to
-mojolang.org). The compiler is in-tree: `KGEN/lib/` holds `MojoParser`,
-`Elaborator`, `Interpreter`, five MLIR dialects, and the LLVM lowering, all C++.
-Compiler contributions are not yet accepted (their target: end of 2026).
+mojolang.org). Since then, 7,300+ commits landed through `max/v26.7.0` and
+Mojo `1.3.0.dev`, moving most GPU programming APIs out of `std` into `max`
+(`max/v26.5.0`) and reorganizing compiler sources under `Mojo/lib/`
+(`MojoParser`, `Elaborator`, `Interpreter`, five MLIR dialects, and LLVM lowering,
+all C++). Compare [Vx](vx.md) for a systems language putting hardware memory
+topology and Z3 contracts into the type system.
 
 The 1.0 feature set: a parameter system with `comptime if`/`for`, traits with
 compositions and default methods, `where` clauses, parametric raises, Rust-style
@@ -25,7 +28,7 @@ compile-time [`std/reflection`](https://github.com/modular/modular/blob/1703828d
 introspection). Hundreds of thousands of lines of production GPU kernels are
 written in it (the MAX kernel library, in the same repo).
 
-## Why it matters to disp
+## Why disp should care
 
 **1. The staging half of G1, shipped at industrial scale.** Compile-time and
 runtime Mojo are the same language: the compiler embeds an interpreter
@@ -68,11 +71,11 @@ a checker multiplying the cost score.
 
 ## What disp could steal
 
-- **The comptime interpreter as readable engineering.** `KGEN/lib/Interpreter/`
-  is an industrial implementation of the job disp's elaborator does when it
-  reduces during checking: evaluate the object language at elaboration time,
-  fail compilation when a value will not resolve to a constant. Newly readable
-  as of this week.
+- **The comptime interpreter as readable engineering.** [`Mojo/lib/Interpreter/`](https://github.com/modular/modular/tree/1703828df72bd26c507a15df149ad05dbb07df48/Mojo/lib/Interpreter)
+  (formerly `KGEN/lib/Interpreter/`) is an industrial implementation of the job
+  disp's elaborator does when it reduces during checking: evaluate the object
+  language at elaboration time, fail compilation when a value will not resolve to
+  a constant.
 - **The reflection API surface.** `reflect[T]` in the prelude with `.name()`,
   `.field_count()`, `.field_names()`, and `comptime assert` building good error
   messages from it (their `constrained.mojo` does exactly this). A model for the
@@ -91,7 +94,7 @@ a checker multiplying the cost score.
 Verification is structurally out of scope: no propositions, no proofs, no
 kernel, no equality story, and the trusted base is the entire MLIR/LLVM C++
 stack. Mojo is the performance substrate of the two-layer world with no proof
-layer yet built on top; if one appears it will be another Rust-cluster-shaped
+layer yet built on top; if one appears it will be another [Rust-cluster](rust-verification-cluster.md)-shaped
 system, with the optimizer living outside the language it optimizes. Nothing
 here competes with disp's G1+G5 claim. The competition is for the audience:
 people who want one language for hosts and accelerators in the AI era.
