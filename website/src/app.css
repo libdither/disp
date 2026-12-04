@@ -95,7 +95,7 @@
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
 
   --maxw: 1160px;
-  --nav-h: 62px;
+  --nav-h: 44px;
   --radius: 12px;
 
   --shadow-soft: 0 2px 14px -4px rgba(47, 74, 55, 0.12);
@@ -486,6 +486,7 @@ pre {
   --font-display: var(--font-body);
   --font-mono: ui-monospace, monospace;
   --maxw: 800px;
+  --nav-h: 62px;
   --radius: 0;
   --shadow-soft: none;
   --shadow-lift: none;
@@ -507,10 +508,21 @@ pre {
 :root[data-style='simple'] .container { max-width: var(--maxw); padding-inline: 1rem; }
 :root[data-style='simple'] .shell:not(.app) { padding-top: 2rem; }
 :root[data-style='simple'] .shell.app { --maxw: 1160px; }
-:root[data-style='simple'] .nav { position: static; background: var(--bg); }
-:root[data-style='simple'] .navbar { flex-wrap: wrap; height: auto; min-height: var(--nav-h); padding-block: 0.5rem; }
+/* a plain header that stays put: the wrapping row of links it always had, at its own sizes */
+:root[data-style='simple'] header.nav { position: static; transform: none; background: var(--bg); border-bottom: 1px solid var(--border); }
+:root[data-style='simple'] header.nav::before { display: none; }
+:root[data-style='simple'] .navbar { flex-wrap: wrap; height: auto; min-height: var(--nav-h); padding-block: 0.5rem; gap: 1rem; }
 :root[data-style='simple'] .navlinks { flex-wrap: wrap; gap: 0.2rem; }
-:root[data-style='simple'] .navlink { padding-inline: 0.4rem; }
+:root[data-style='simple'] .navlink { padding: 0.4rem; font-size: 0.95rem; font-weight: 520; }
+:root[data-style='simple'] .nav .wordmark { font-size: 1.45rem; }
+:root[data-style='simple'] .themetoggle { width: 32px; height: 32px; margin-left: 0.15rem; }
+@media (max-width: 720px) {
+  :root[data-style='simple'] .navbar { justify-content: center; row-gap: 0.1rem; }
+  :root[data-style='simple'] .navlinks { flex: 0 1 auto; min-width: auto; align-self: auto; justify-content: center; }
+  :root[data-style='simple'] .linkstrip { display: contents; }
+  :root[data-style='simple'] .navlink { padding: 0.3rem 0.4rem; font-size: 0.88rem; }
+  :root[data-style='simple'] .nav .wordmark { font-size: 1.25rem; }
+}
 :root[data-style='simple'] a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 :root[data-style='simple'] a:visited { color: var(--link-visited); }
 :root[data-style='simple'] .navlink { text-decoration: underline !important; }
@@ -532,7 +544,7 @@ pre {
 :root[data-style='simple'] .footgrid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 :root[data-style='simple'] .footcol { flex-direction: row; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; }
 
-:root[data-style='simple'] .hero { padding-block: 2rem 1rem; }
+:root[data-style='simple'] .hero { margin-top: 0; padding-block: 2rem 1rem; }
 :root[data-style='simple'] .hero-grid,
 :root[data-style='simple'] .hero-grid.theatre {
   grid-template-columns: minmax(0, 1fr);

@@ -3,6 +3,7 @@
   import "@fontsource-variable/inter";
   import "@fontsource-variable/jetbrains-mono";
   import "../app.css";
+  import { onMount } from "svelte";
   import { base } from "$app/paths";
   import { page } from "$app/state";
   import { theme, type ThemePref } from "$lib/theme.svelte";
@@ -109,7 +110,68 @@
   // nav — no footer, no page scroll; fullscreen hides the site nav too
   const isApp = $derived(page.url.pathname.startsWith(`${base}/playground`));
   const hideChrome = $derived(isApp && playgroundChrome.fullscreen);
+
+  // The site bar. At the top of a page there is none: the row of links rests
+  // on the page and scrolls off with it. Further down, scrolling up slides a
+  // slim bar in from the top edge and scrolling down sends it away again.
+  // The playground and the simple style keep a plain row that never hides.
+  const hides = $derived(!isApp && theme.style !== "simple");
+  let bar = $state<"rest" | "away" | "shown">("rest");
+  // only shown <-> away slides: leaving the resting row happens off screen
+  let sliding = $state(false);
+  let navEl: HTMLElement | undefined = $state();
+  const TRAVEL = 10; // px scrolled one way before the bar reacts
+  let lastY = 0;
+  let turnY = 0; // where the scroll last changed direction
+  let dir = 0;
+  function onScroll() {
+    // clamped to the page: a rubber-band bounce off the bottom is not a scroll up
+    const end = document.documentElement.scrollHeight - window.innerHeight;
+    const y = Math.max(0, Math.min(window.scrollY, end));
+    if (y !== lastY) {
+      const d = y > lastY ? 1 : -1;
+      if (d !== dir) {
+        dir = d;
+        turnY = lastY;
+      }
+      lastY = y;
+    }
+    let next = bar;
+    if (y < 1) next = "rest";
+    else if (bar === "rest") {
+      if (y > (navEl?.offsetHeight ?? 0)) next = "away";
+    } else if (Math.abs(y - turnY) > TRAVEL) next = dir < 0 ? "shown" : "away";
+    if (next === bar) return;
+    sliding = bar !== "rest" && next !== "rest";
+    bar = next;
+    // a click leaves focus on the theme button, which holds its menu open:
+    // let go, or the menu comes back open with the bar
+    const held = document.activeElement;
+    if (next === "away" && held instanceof HTMLElement && navEl?.contains(held) && !held.matches(":focus-visible"))
+      held.blur();
+  }
+  // a reload half way down a page starts with the bar away
+  onMount(() => {
+    lastY = turnY = window.scrollY;
+    onScroll();
+  });
+
+  // on a phone the links slide sideways: keep the open page's link in view
+  let stripEl: HTMLDivElement | undefined = $state();
+  $effect(() => {
+    void page.url.pathname;
+    const strip = stripEl;
+    const link = strip?.querySelector<HTMLElement>(".active");
+    if (!strip || !link || strip.scrollWidth <= strip.clientWidth) return;
+    const edge = 24; // clear of the faded ends
+    const s = strip.getBoundingClientRect();
+    const l = link.getBoundingClientRect();
+    if (l.left < s.left + edge) strip.scrollLeft -= s.left + edge - l.left;
+    else if (l.right > s.right - edge) strip.scrollLeft += l.right - (s.right - edge);
+  });
 </script>
+
+<svelte:window onscroll={onScroll} />
 
 <!-- the appearance glyphs: sun, moon, half-and-half for "follow the system", plain lines for the simple style -->
 {#snippet sun()}
@@ -153,7 +215,13 @@
 
 <div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
   {#if !hideChrome}
-  <header class="nav">
+  <header
+    class="nav"
+    class:bare={hides && bar === "rest"}
+    class:away={hides && bar === "away"}
+    class:sliding={hides && sliding}
+    bind:this={navEl}
+  >
     <nav class="container navbar">
       <a class="brand" href="{base}/" aria-label="disp home">
         <svg class="glyph" viewBox="0 0 32 32" aria-hidden="true">
@@ -181,28 +249,31 @@
         <span class="wordmark">disp</span>
       </a>
       <div class="navlinks">
-        {#each links as l}
-          {#if l.external}
-            <a class="navlink" href={l.href} target="_blank" rel="noopener">
-              {l.label}
-            </a>
-          {:else}
-            <a class="navlink" class:active={isActive(l.href)} href={l.href}>
-              {l.label}
-              <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
-                <path class="stem" d="M12 12 C12 8 12 7 12 5" />
-                <path
-                  class="leaf l1"
-                  d="M12 7 C9.5 6.5 8 4.5 7.6 2.4 C10 2.8 11.7 4.4 12 7 Z"
-                />
-                <path
-                  class="leaf l2"
-                  d="M12 6 C14.3 5.4 15.7 3.8 16.2 1.6 C13.9 2 12.3 3.6 12 6 Z"
-                />
-              </svg>
-            </a>
-          {/if}
-        {/each}
+        <!-- the links alone: on a phone this strip is what slides sideways -->
+        <div class="linkstrip" bind:this={stripEl}>
+          {#each links as l}
+            {#if l.external}
+              <a class="navlink" href={l.href} target="_blank" rel="noopener">
+                {l.label}
+              </a>
+            {:else}
+              <a class="navlink" class:active={isActive(l.href)} href={l.href}>
+                {l.label}
+                <svg class="sprout" viewBox="0 0 24 12" aria-hidden="true">
+                  <path class="stem" d="M12 12 C12 8 12 7 12 5" />
+                  <path
+                    class="leaf l1"
+                    d="M12 7 C9.5 6.5 8 4.5 7.6 2.4 C10 2.8 11.7 4.4 12 7 Z"
+                  />
+                  <path
+                    class="leaf l2"
+                    d="M12 6 C14.3 5.4 15.7 3.8 16.2 1.6 C13.9 2 12.3 3.6 12 6 Z"
+                  />
+                </svg>
+              </a>
+            {/if}
+          {/each}
+        </div>
 
         <div class="appearance">
           <button
@@ -329,10 +400,6 @@
     position: sticky;
     top: 0;
     z-index: 100;
-    /* solid tint, no backdrop-filter: blur on a sticky bar makes Chrome's
-       rasterizer crawl (screenshots time out, scrolling pays for it too) */
-    background: color-mix(in oklab, var(--bg-elev) calc(100% - 4% * var(--flair)), var(--g1));
-    border-bottom: 1px solid var(--border);
     /* own view-transition layer: page morphs (theatre mode) must never
        animate OVER the nav — see the group z-index below */
     view-transition-name: site-nav;
@@ -340,22 +407,56 @@
   :global(::view-transition-group(site-nav)) {
     z-index: 100;
   }
+  /* the bar's surface is a layer of its own, so it can fade out without its
+     colours lagging a theme change. Solid, no backdrop-filter: blur on a
+     sticky bar makes Chrome's rasterizer crawl (screenshots time out,
+     scrolling pays for it too) */
+  .nav::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    transition: opacity 0.2s ease;
+  }
+  /* at the top of a page: no bar, a row of links that scrolls off with it */
+  .nav.bare {
+    position: relative;
+  }
+  .nav.bare::before {
+    opacity: 0;
+  }
+  /* further down: the bar waits above the top edge until you scroll up,
+     and takes its menu along. Keyboard focus inside holds it in view. */
+  .nav.away:not(:has(:global(:focus-visible))) {
+    transform: translateY(-100%);
+  }
+  .nav.away:not(:has(:global(:focus-visible))) .amenu {
+    opacity: 0;
+    visibility: hidden;
+    transition: none;
+  }
+  .nav.sliding {
+    transition: transform 0.2s ease;
+  }
   .navbar {
     height: var(--nav-h);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.75rem;
   }
   .brand {
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.4rem;
     text-decoration: none !important;
   }
   .glyph {
-    width: 27px;
-    height: 27px;
+    width: 21px;
+    height: 21px;
   }
   .wordmark {
     font-family: var(--font-display);
@@ -363,21 +464,25 @@
       "SOFT" 70,
       "WONK" 1;
     font-weight: 620;
-    font-size: 1.45rem;
+    font-size: 1.14rem;
     color: var(--fg);
     letter-spacing: -0.01em;
   }
   .navlinks {
     display: flex;
     align-items: center;
-    gap: clamp(0.2rem, 1.6vw, 0.9rem);
+    gap: clamp(0rem, 0.7vw, 0.4rem);
+  }
+  /* no box of its own until a phone turns it into a sideways scroller */
+  .linkstrip {
+    display: contents;
   }
   .navlink {
     position: relative;
     color: var(--fg-muted);
-    font-size: 0.95rem;
-    font-weight: 520;
-    padding: 0.4rem 0.65rem;
+    font-size: 0.87rem;
+    font-weight: 500;
+    padding: 0.24rem 0.55rem;
     border-radius: 8px;
     text-decoration: none !important;
     transition:
@@ -522,9 +627,9 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    margin-left: 0.15rem;
+    width: 28px;
+    height: 28px;
+    margin-left: 0.1rem;
     padding: 0;
     border: 1px solid transparent;
     border-radius: 8px;
@@ -569,9 +674,9 @@
   .sprout {
     position: absolute;
     left: 50%;
-    bottom: -7px;
-    width: 22px;
-    height: 11px;
+    bottom: -6px;
+    width: 18px;
+    height: 9px;
     transform: translateX(-50%) scale(0);
     transform-origin: 50% 100%;
     transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -625,7 +730,7 @@
       overflow: hidden;
     }
     .shell.app .nav {
-      position: static;
+      position: relative;
     }
   }
 
@@ -685,24 +790,43 @@
     .footgrid {
       grid-template-columns: 1fr;
     }
+    /* still one row: the links slide sideways under faded ends, and the
+       theme button stays where it is */
     .navbar {
-      flex-wrap: wrap;
-      height: auto;
-      min-height: var(--nav-h);
-      padding-block: 0.4rem;
-      justify-content: center;
-      row-gap: 0.1rem;
+      gap: 0.3rem;
     }
     .navlinks {
-      flex-wrap: wrap;
-      justify-content: center;
+      flex: 1;
+      min-width: 0;
+      align-self: stretch;
+      justify-content: flex-end;
+      gap: 0;
+    }
+    .linkstrip {
+      display: flex;
+      align-items: center;
+      align-self: stretch;
+      min-width: 0;
+      padding-inline: 10px 18px;
+      overflow: auto hidden;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent);
+    }
+    .linkstrip::-webkit-scrollbar {
+      display: none;
     }
     .navlink {
-      padding: 0.3rem 0.45rem;
-      font-size: 0.88rem;
+      flex: none;
+      padding: 0.3rem 0.5rem;
+      font-size: 0.86rem;
+    }
+    /* the strip clips at the bar's edge: keep the sprout inside it */
+    .sprout {
+      bottom: -5px;
     }
     .wordmark {
-      font-size: 1.25rem;
+      font-size: 1.08rem;
     }
   }
 </style>
