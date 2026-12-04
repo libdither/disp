@@ -39,7 +39,7 @@ jobs:
   seed-lean:
     name: Seed Lean 4 Verification
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v4
@@ -53,19 +53,19 @@ jobs:
               | sh -s -- -y --default-toolchain leanprover/lean4:v4.30.0
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Compile Lean 4 seed Tree, SeedTree, Spec, Proofs
-        run: ./seed/verify.sh --lean
+      - name: Compile Lean 4 seed proofs, zero sorry and zero custom axioms
+        run: ./seed/verify.sh --lean --strict
 
   seed-rocq:
     name: Seed Rocq 9 Verification
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Compile Rocq 9 seed Tree, SeedTree, Spec, Proofs
+      - name: Compile Rocq 9 seed proofs, zero Admitted and zero axioms
         run: |
           docker run --rm -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
-            bash -lc 'eval "$(opam env)" && ./seed/verify.sh --rocq'
+            bash -lc 'eval "$(opam env)" && ./seed/verify.sh --rocq --strict'
 
   seed-check:
     name: Seed Verification Summary
