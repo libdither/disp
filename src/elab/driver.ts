@@ -25,9 +25,11 @@ import {
   decodeSmallNat,
   encodeSmallNat,
   lookupVerifyCache,
+  recordCertChain,
   recordSessionProvenance,
   recordVerifyCache,
   sessionHashTree,
+  sessionTreeContains,
   trustedSeedRootHash,
   verifyCacheEnabled,
   type ComputedVerifyKey,
@@ -425,6 +427,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     verifyKey?: ComputedVerifyKey | null
     provenanceTier?: ProvenanceTier
     certChain?: string[]
+    certTarget?: { targetChecker: Tree; label?: string }
     cacheRoots?: Tree[]
   }[] = []
   const scheduledForVerification = new Set<string>()
@@ -573,7 +576,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // that exact `T_0` tree directly (`t0-root` provenance).
     let cmFormers: {
       checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null
-      seedRoot: Tree | null; seedDepth: Tree | null; seedFuel: Tree | null
+      seedRoot: Tree | null; seedDepth: Tree | null; seedFuel: Tree | null; certChain: Tree | null
     } | null = null
     // Formers for the functor face (abstract mode), captured from the MODULE's own
     // scope: the typ must be built by applying ITS Pi/Record (the surface route).
@@ -602,7 +605,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const sr = sugarTree(lookupEntry, "seed_root") ?? null
       const sd = sugarTree(lookupEntry, "seed_depth") ?? null
       const sf = sugarTree(lookupEntry, "seed_fuel") ?? null
-      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf }
+      const cc = sugarTree(lookupEntry, "cert_chain") ?? null
+      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf, certChain: cc }
       if (abstract) {
         const pi = lookupEntry("Pi")?.tree
         const rec = lookupEntry("Record")?.tree
@@ -747,6 +751,26 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         const t0Hash = trustedSeedRootHash()
         const srHash = cmFormers.seedRoot != null ? sessionHashTree(elab.cs, cmFormers.seedRoot) : null
         const isDirectT0 = cmFormers.seedRoot != null && t0Hash != null && srHash === t0Hash
+        // If the module declares `cert_chain := pair(targetChecker, label)` in `elab_settings`,
+        // require a verified export named `soundness_cert` whose top-level type is a `Pi`
+        // (tag 8 in `T_0`/`T_0.5`) referencing `targetChecker` (rejects trivial `Eq(C, C)` or
+        // `Any` spoofing). Only grounded checkers (`t0-root` / `t0-grounded`) can promote a
+        // target checker into `cert-chain.json`.
+        let certTarget: { targetChecker: Tree; label?: string } | undefined
+        if (cmFormers.certChain != null && elab.cs.classify) {
+          const cc = elab.cs.classify(cmFormers.certChain)
+          if (cc.tag === "fork") {
+            const targetChecker = cc.left
+            const certEntry = checkedEntries.find(e => e.name === "soundness_cert")
+            if (certEntry) {
+              const tyC = elab.cs.classify(certEntry.ty)
+              const isPiTag = tyC.tag === "fork" && decodeSmallNat(elab.cs, tyC.left, -1, 16) === 8
+              if (isPiTag && sessionTreeContains(elab.cs, certEntry.ty, targetChecker)) {
+                certTarget = { targetChecker, label: `certified by ${label}` }
+              }
+            }
+          }
+        }
         if (isDirectT0) {
           // Unforgeable direct `T_0` dispatch: invoke the exact pinned `seed_check_module`
           // tree verified against `seed/seed.lock.json` on the plain `(name, (T, v))` list.
@@ -763,6 +787,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             recordSessionProvenance(elab.cs, {
               label, tier: "t0-root", checkerHash: srHash!, verifyKey: vKey.verifyKey, fromCache: true, certChain: [srHash!],
             })
+            if (certTarget) {
+              const th = sessionHashTree(elab.cs, certTarget.targetChecker)
+              if (th) recordCertChain({ checkerHash: th, checkedByHash: srHash!, certVerifyKey: vKey.verifyKey, groundedInT0: true, label: certTarget.label, verifiedAt: new Date().toISOString() })
+            }
           } else {
             const s1 = vApply(cmFormers.seedRoot!, dTree)
             const s2 = vApply(s1, fTree)
@@ -772,6 +800,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               entries: checkedEntries, formers: cmFormers,
               seedDirect: { root: cmFormers.seedRoot!, dTree, fTree },
               verifyKey: vKey, provenanceTier: "t0-root", certChain: [srHash!],
+              certTarget,
               cacheRoots: [cmFormers.seedRoot!, dTree, fTree, seedEntries, s1, s2, verdict],
             })
             scheduledForVerification.add(verKey)
@@ -788,6 +817,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             recordSessionProvenance(elab.cs, {
               label, tier: prov.tier, checkerHash: vKey.checkerHash, verifyKey: vKey.verifyKey, fromCache: true, certChain: prov.certChain,
             })
+            if (certTarget && (prov.tier === "t0-root" || prov.tier === "t0-grounded")) {
+              const th = sessionHashTree(elab.cs, certTarget.targetChecker)
+              if (th) recordCertChain({ checkerHash: th, checkedByHash: vKey.checkerHash, certVerifyKey: vKey.verifyKey, groundedInT0: true, label: certTarget.label, verifiedAt: new Date().toISOString() })
+            }
           } else {
             const checkStep1 = vApply(cmFormers.checkModule, typList)
             const verdict = vApply(checkStep1, recordVal)
@@ -795,6 +828,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               label, verdict, okTT, markKey: verKey, markSet: verSet,
               entries: checkedEntries, formers: cmFormers,
               verifyKey: vKey, provenanceTier: prov.tier, certChain: prov.certChain,
+              certTarget,
               cacheRoots: [cmFormers.checkModule, typList, checkStep1, recordVal, verdict],
             })
             scheduledForVerification.add(verKey)
@@ -1621,6 +1655,19 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         fromCache: false,
         certChain: p.certChain,
       })
+      if (p.certTarget && (tier === "t0-root" || tier === "t0-grounded")) {
+        const th = sessionHashTree(elab.cs, p.certTarget.targetChecker)
+        if (th) {
+          recordCertChain({
+            checkerHash: th,
+            checkedByHash: p.verifyKey.checkerHash,
+            certVerifyKey: p.verifyKey.verifyKey,
+            groundedInT0: true,
+            label: p.certTarget.label,
+            verifiedAt: new Date().toISOString(),
+          })
+        }
+      }
     }
     if (p.cacheRoots) registerVerifiedRoots(elab.cs, p.cacheRoots)
     if (p.markKey && p.markSet) p.markSet.add(p.markKey)

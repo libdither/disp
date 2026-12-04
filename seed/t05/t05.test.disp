@@ -1,0 +1,61 @@
+// Runtime & soundness exploit tests for the `T_0.5` intermediate closed kernel (`seed/t05/t05.disp`).
+open use "../seed.disp"
+open use raw "t05.disp"
+
+let ok := {T, v} => t05_check(4, 256, T, v)
+
+// ---- 1. T_0 base formers preserved
+test ok(TUnit, t) = true
+test ok(TEmpty, t) = false
+test ok(TFn(TUnit, TEmpty), {_u} => t) = false
+test ok(TFn(TBool, TBool), not) = true
+
+// ---- 2. Tag 9: Polymorphic `TList(A)` (intro + structural recursion elim)
+test ok(TList(TNat), nil) = true
+test ok(TList(TNat), cons(0, cons(1, cons(2, nil)))) = true
+test ok(TList(TBool), cons(true, cons(false, nil))) = true
+test ok(TList(TNat), cons(false, nil)) = false
+
+rec list_len := {xs} => if (is_nil(xs)) { 0 } else { succ(list_len(xs.snd)) }
+test ok(TFn(TList(TNat), TNat), list_len) = true
+test ok(TFn(TList(TBool), TNat), list_len) = true
+test ok(TFn(TList(TNat), TEmpty), list_len) = false
+
+rec list_map_not := {xs} => if (is_nil(xs)) { nil } else { cons(not(xs.fst), list_map_not(xs.snd)) }
+test ok(TFn(TList(TBool), TList(TBool)), list_map_not) = true
+test ok(TFn(TList(TBool), TList(TNat)), list_map_not) = false
+
+// ---- 3. Tag 10: Closed `TRecord(fields)`
+let Pt := TRecord(cons(TNat, cons(TBool, nil)))
+test ok(Pt, pair(3, true)) = true
+test ok(Pt, pair(3, 4)) = false
+test ok(TFn(Pt, TBool), {p} => p.snd) = true
+test ok(TFn(Pt, TNat), {p} => p.fst) = true
+test ok(TFn(Pt, TEmpty), {p} => p.fst) = false
+
+// ---- 4. Tag 11: Closed `TADT(ctors)` (Option(Nat) & Either(Bool, Nat))
+let OptNat := TADT(cons(pair(0, nil), cons(pair(1, cons(TNat, nil)), nil)))
+test ok(OptNat, pair(0, t)) = true
+test ok(OptNat, pair(1, 5)) = true
+test ok(OptNat, pair(1, false)) = false
+test ok(OptNat, pair(2, t)) = false
+
+let opt_or_zero := {o} => if (o.fst == 0) { 0 } else { o.snd }
+test ok(TFn(OptNat, TNat), opt_or_zero) = true
+test ok(TFn(OptNat, TBool), opt_or_zero) = false
+
+// ---- 5. Tag 12: Predicative `TType0` (tags 0..11 inhabited; `TType0 : TType0` REJECTED!)
+test ok(TType0, TNat) = true
+test ok(TType0, TList(TNat)) = true
+test ok(TType0, Pt) = true
+test ok(TType0, OptNat) = true
+test ok(TType0, TType0) = false
+test ok(TType0, pair(99, t)) = false
+test ok(TFn(TType0, TType0), {A} => TList(A)) = true
+test ok(TFn(TType0, TEmpty), {_A} => t) = false
+
+// ---- 6. `t05_check_module`
+let mod_ok := cons(pair(0, pair(TFn(TList(TNat), TNat), list_len)), cons(pair(1, pair(TFn(OptNat, TNat), opt_or_zero)), nil))
+let mod_bad := cons(pair(0, pair(TType0, TType0)), nil)
+test t05_check_module(4, 256, mod_ok) = true
+test t05_check_module(4, 256, mod_bad) = false
