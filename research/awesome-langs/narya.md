@@ -4,8 +4,10 @@
 **Verified:** 2026-09-29 (citations verified 2026-12-03 at commit `20be0ae1aef5`)
 **Relevance:** the reference implementation of the *observational* pole of the
 three equality answers FOUNDATIONS §7 cites (Cedille φ / observational / cubical).
-The survey already covers the cubical pole (`agda-cubical.md`); this is the third
-pole, and the one whose shape matches disp's per-type metadata architecture.
+The survey also covers the cubical pole ([Agda / Cubical](agda-cubical.md)) and
+user-defined equality theories ([Dedukti / Lambdapi](dedukti-lambdapi.md),
+[Andromeda 2](andromeda.md)); this is the observational pole whose per-former
+shape matches disp's `lib/kernel/formers/path.disp`.
 
 ## What it is
 
@@ -66,12 +68,14 @@ disp's walker-computed logical relation.
 
 ### 4. Per-former equality fits disp better than an interval does
 
-`agda-cubical.md` asks whether path types can enter selectively as cells so only
-transport-using code pays. Narya answers differently: skip the interval entirely
-and let each type former carry its own Id computation. disp already stores
-per-type cubical operations in the `functor` metadata field (TYPE_THEORY §13);
-observational Id is per-type metadata *by construction*. If disp integrates a real
-equality theory, this shape is arguably the better match than CCHM cubical.
+[Agda / Cubical](agda-cubical.md) shows the interval-based cubical pole; Narya
+answers differently: skip the interval entirely and let each type former carry
+its own Id computation. disp now ships *both* poles against the same
+`lib/hott/spec.disp` law suite — observational `Path` in
+`lib/kernel/formers/path.disp` and opt-in Cartesian cubical `Path` in
+`lib/ext/cubical.disp` — confirming Narya's instinct that per-former
+observational equality sits naturally inside disp's core while cubical stays
+an opt-in plugin.
 
 Plus one instructive opposition: hash-consing makes branding impossible in disp
 (two identical trees are one object; the `Space` work re-confirmed shape-audit is

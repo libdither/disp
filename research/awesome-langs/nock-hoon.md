@@ -16,7 +16,7 @@ nixpkgs; `urbit eval` runs Nock without a ship, the 63 conformance vectors in `b
 and the timing probes below are ours. Read: the 2016 whitepaper, the 2020 Skew proposal, and seven Urbit
 Systems Technical Journal papers (free PDFs under `urbitsystems.tech/ustj/`).
 **Relevance:** the only other production system built on a frozen, tiny, quotation-free reflective
-combinator VM. Its jets are `.opt.disp` overlays without the license slot, its jet dashboard is disp's Q1
+combinator VM (compare [Stellogen](stellogen.md) for inert-term reflection and [Vine / Ivy / IVM](vine.md) for deterministic step counts). Its jets are `.opt.disp` overlays without the license slot, its jet dashboard is disp's Q1
 (intensional identity dispatching extensional claims) met in the wild, and kelvin freezing is the one
 substrate bet disp rejects outright.
 
