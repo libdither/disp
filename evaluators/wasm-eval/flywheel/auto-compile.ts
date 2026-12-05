@@ -463,8 +463,15 @@ export function extractFoModule(
     return { selfName, capturedForSelf, params, body }
   }
 
-  // Track active lifted recursive functions: varName -> { fnIdx, arity, captured }
-  type RecTarget = { fnIdx: number; arity: number; captured: string[] }
+  // Track active lifted recursive functions: varName -> { fnIdx, arity, captured, dropParam? }
+  // `dropParam` is set on self-recursive rec-specialized peers (e.g. `t05_split_ctors` passing `go`
+  // unchanged to itself): the self-call drops `args[idx]` when it equals `expectedVar` and forwards `captured`.
+  type RecTarget = {
+    fnIdx: number
+    arity: number
+    captured: string[]
+    dropParam?: { idx: number; expectedVar: string }
+  }
   // Memoized peer `FoFunc`s lifted from `opts.coreByHandle` (handle -> { fnIdx, arity } | null if unliftable)
   const peerByHandle = new Map<number, { fnIdx: number; arity: number } | null>()
   // Memoized rec-callback-specialized peers: key -> { fnIdx, arity } | null
@@ -479,6 +486,23 @@ export function extractFoModule(
       constCache.set(h, c)
     }
     return c
+  }
+
+  /// Roll back `fns` / `fnSpecs` AND evict any cached peer/spec indices pointing at or past `fromIdx`.
+  /// Without evicting cached indices, a later caller hitting `peerByHandle`/`specPeerByKey` could emit
+  /// a dangling `call` to a truncated `fnIdx` and crash `inlineSmallNonRecPeers`.
+  const rollbackFns = (fromIdx: number) => {
+    fns.length = fromIdx
+    fnSpecs.length = fromIdx
+    for (const [k, v] of peerByHandle) {
+      if (v && v.fnIdx >= fromIdx) peerByHandle.delete(k)
+    }
+    for (const [k, v] of specPeerByKey) {
+      if (v && v.fnIdx >= fromIdx) specPeerByKey.delete(k)
+    }
+    for (const k of [...specMeta.keys()]) {
+      if (k >= fromIdx) specMeta.delete(k)
+    }
   }
 
   const tryLiftPeer = (handle: number, inlineDepth: number): { fnIdx: number; arity: number } | null => {
@@ -506,9 +530,8 @@ export function extractFoModule(
     }
     const lowered = lowerExpr(top.body, new Set(top.params), recs, inlineDepth)
     if (!lowered) {
-      // Roll back this peer entry if lowering failed
-      fns.length = fnIdx
-      fnSpecs.length = fnIdx
+      // Roll back this peer and any child peers lifted during its failed lowering
+      rollbackFns(fnIdx)
       peerByHandle.set(handle, null)
       return null
     }
@@ -580,15 +603,18 @@ export function extractFoModule(
     specMeta.set(fnIdx, { peerHandle: handle, paramIdx, targetFnIdx, capCount, remArity, origArity: top.params.length })
     const childRecs = new Map<string, RecTarget>()
     childRecs.set(cbParam, { fnIdx: targetFnIdx, arity: remArity, captured: capParams })
-    if (top.selfName !== null) {
-      // Recursive self-call inside a specialized peer is rare; disallow unless captured matches.
-      childRecs.delete(top.selfName)
+    if (top.selfName !== null && top.capturedForSelf.length === 0) {
+      // Allow self-recursive specialized peers (e.g. `t05_split_ctors`) that forward `cbParam` unchanged!
+      childRecs.set(top.selfName, {
+        fnIdx,
+        arity: top.params.length,
+        captured: capParams,
+        dropParam: { idx: paramIdx, expectedVar: cbParam },
+      })
     }
     const lowered = lowerExpr(top.body, new Set(specParams), childRecs, inlineDepth)
     if (!lowered) {
-      fns.length = fnIdx
-      fnSpecs.length = fnIdx
-      specMeta.delete(fnIdx)
+      rollbackFns(fnIdx)
       specPeerByKey.set(key, null)
       return null
     }
@@ -668,7 +694,10 @@ export function extractFoModule(
         childRecs.set(selfName, { fnIdx, arity: innerParams.length, captured })
         const childScope = new Set<string>([...captured, ...innerParams])
         const loweredInner = lowerExpr(innerBody, childScope, childRecs, inlineDepth)
-        if (!loweredInner) return null
+        if (!loweredInner) {
+          rollbackFns(fnIdx)
+          return null
+        }
         fns[fnIdx].body = loweredInner
 
         const loweredCallArgs: FoExpr[] = captured.map(v => ({ tag: "var", name: v }))
@@ -691,8 +720,13 @@ export function extractFoModule(
     if (head.tag === "var" && recs.has(head.name)) {
       const rt = recs.get(head.name)!
       if (args.length >= rt.arity) {
+        if (rt.dropParam) {
+          const cbArg = args[rt.dropParam.idx]
+          if (cbArg.tag !== "var" || cbArg.name !== rt.dropParam.expectedVar) return null
+        }
         const callArgs: FoExpr[] = rt.captured.map(v => ({ tag: "var", name: v }))
         for (let i = 0; i < rt.arity; i++) {
+          if (rt.dropParam && i === rt.dropParam.idx) continue
           const a = lowerExpr(args[i], scope, recs, inlineDepth)
           if (!a) return null
           callArgs.push(a)

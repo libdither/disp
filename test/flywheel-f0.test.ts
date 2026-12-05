@@ -9,7 +9,7 @@
 //          without per-function loop-invariant synthesis.
 
 import { describe, expect, it } from "vitest"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { parseProgram, type Decl } from "../src/compile.js"
@@ -290,4 +290,83 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
     expect(by.get("c_map")).toBe(leaf)
     expect(by.get("c_ext_get")).toBe(leaf)
   }, 240000)
+
+  it("specializes self-recursive rec-callback peers (e.g. defunctionalized t05_engine) and rolls back failed peers cleanly", () => {
+    if (!wasmEvalAvailable()) return
+    const s = wasmEvalBackend.createSession()
+    const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-selfrec-"))
+    try {
+      // 1. Verify `seed_engine` in `seed/seed.disp` compiles cleanly with zero skipped!
+      const seedRes = autoCompileDispFiles(s, [resolve("seed/seed.disp")], {
+        raw: false,
+        filterNames: new Set(["seed_engine"]),
+      })
+      expect(seedRes.skipped).toEqual([])
+      const seedEng = seedRes.compiled.find(c => c.name === "seed_engine")
+      expect(seedEng).toBeDefined()
+      expect(seedEng!.arity).toBe(2)
+
+      // 2. Self-recursive helper passing `go` unchanged to itself (exact `t05_split_ctors` pattern)
+      //    plus a failed peer that lifts `good_child` before failing on an unapplied lambda —
+      //    exercising `rollbackFns` so `good_child` isn't left with a dangling `fnIdx`.
+      const prePath = resolve("lib/prelude.disp")
+      const listPath = resolve("lib/list.disp")
+      const src = `raw {
+	open use raw "${prePath}"
+	open use raw "${listPath}"
+
+	rec good_child := {x} => pair(x, x)
+	rec fail_peer := {x} => pair(good_child(x), {y} => pair(x, y))
+	rec rollback_trigger := {x} =>
+		if (is_leaf(x)) { fail_peer(x) } else { good_child(x) }
+
+	rec walk_ctors := {fl, go, xs, acc} =>
+		if (is_zero(fl)) { acc }
+		else if (is_nil(xs)) { acc }
+		else {
+			let v := go(xs.head)
+			walk_ctors(nat_pred(fl), go, xs.tail, pair(v, acc))
+		}
+
+	rec step_disp := {go, fl, tag, payload} =>
+		if (is_zero(tag)) { pair(1, payload) }
+		else { walk_ctors(fl, go, payload, t) }
+
+	rec mini_engine := {fuel, req} =>
+		if (is_zero(fuel)) { t }
+		else { step_disp(mini_engine(nat_pred(fuel)), nat_pred(fuel), req.fst, req.snd) }
+}
+`
+      const tmpPath = join(tmpDir, "mini_engine.disp")
+      writeFileSync(tmpPath, src)
+      const miniRes = autoCompileDispFiles(s, [tmpPath], {
+        raw: true,
+        filterNames: new Set(["mini_engine", "rollback_trigger"]),
+      })
+      expect(miniRes.skipped).toEqual([])
+      expect(miniRes.compiled.find(c => c.name === "rollback_trigger")).toBeDefined()
+      const miniDef = miniRes.compiled.find(c => c.name === "mini_engine")
+      expect(miniDef).toBeDefined()
+
+      const decls = parseProgram(src, tmpPath, { session: s as unknown as Session<Tree> })
+      const by = new Map(
+        decls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => [d.name, d.tree as unknown as number]),
+      )
+      const nat = (n: number) => {
+        let r = s.leaf()
+        for (let i = 0; i < n; i++) r = s.fork(s.leaf(), r)
+        return r
+      }
+      const req = s.fork(nat(1), s.fork(s.fork(nat(0), nat(2)), s.fork(s.fork(nat(0), nat(3)), s.leaf())))
+      const miniH = by.get("mini_engine")!
+      const expected = s.apply(s.apply(miniH, nat(8)), req)
+      expect(s.registerWasmMorphism(miniH, miniDef!.progHandle, miniDef!.arity, "bounded-exhaustive")).toBe(true)
+      const actual = s.apply(s.apply(miniH, nat(8)), req)
+      expect(actual).toBe(expected)
+      expect(s.wasmCounters().morphismHits).toBeGreaterThanOrEqual(1)
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true })
+      s.dispose()
+    }
+  }, 60000)
 })
