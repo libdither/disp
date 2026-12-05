@@ -265,6 +265,9 @@ export type ParseProgramOptions = {
   onItem?: (item: ParseItemStats) => void
   /// Optional hook receiving each value binding's lowered `CoreExpr` before bracket abstraction.
   onCoreExpr?: (info: ParseCoreExprInfo) => void
+  /// Optional opt-in proof-hole synthesizer for `name : T := auto` declarations; returned `Expr`
+  /// is compiled and verified normally by Disp's kernel (zero trust, zero cost when unset).
+  resolveAutoHole?: (info: { name: string; typeExpr: Expr; sourcePath?: string }) => Expr | null
   // The evaluator session to run elaboration + verification on (any backend).
   // Defaults to the eager defaultSession.
   session?: Session<Tree>
@@ -916,13 +919,29 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         : Boolean(Type || lookupEntry("Pi")?.tree || lookupEntry("check_module")?.tree)
     )
     if (!raw && canCompileType) {
+      // Optional `:= auto` hole synthesis: invoked only when `resolveAutoHole` is explicitly provided.
+      let effectiveBody = body
+      if (
+        options.resolveAutoHole &&
+        body != null &&
+        typeof body === "object" &&
+        (body as Expr).tag === "var" &&
+        (body as { name?: string }).name === "auto"
+      ) {
+        const synthesized = options.resolveAutoHole({
+          name: _name,
+          typeExpr: type as Expr,
+          sourcePath: sourceStack[sourceStack.length - 1],
+        })
+        if (synthesized) effectiveBody = synthesized
+      }
       // Build the annotation's type tree; if the annotation is the universe `Type`,
       // compile the body in type mode as well. Verifying the value inhabits the
       // type is the in-language kernel's job, never the host's.
       const type_tree = compileType(type)
       tree = (Type && elab.cs.equal!(type_tree, Type))
-        ? compileType(body)
-        : (options.onCoreExpr ? compileExprWithCir(_name, body, sinks) : compileExpr(body, sinks))
+        ? compileType(effectiveBody)
+        : (options.onCoreExpr ? compileExprWithCir(_name, effectiveBody, sinks) : compileExpr(effectiveBody, sinks))
       inferredType = type_tree
     } else if (raw && isTypeAlias) {
       // Raw load of a `: Type := …` alias: still run type-mode lowering on the body,

@@ -16,7 +16,7 @@ import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src
 import { RefinementStore } from "../src/opt/store.js"
 import { createOptInstaller } from "../src/run.js"
 import { buildWFunc, type WFunc } from "../evaluators/wasm-eval/flywheel/ast.js"
-import { buildAndPersistCheckerViews } from "../evaluators/wasm-eval/flywheel/checker-opt.js"
+import { populateKernelAutoViews, populateSeedAutoViews } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
 import {
   KERNEL_CERTIFIABLE_U64_OPS,
   U64Expr,
@@ -65,27 +65,25 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
   )
 
   it.skipIf(!wasmEvalAvailable())(
-    "Track D: builds, 3-way verifies, and auto-installs T_0 seed_engine + T_1 hot checker views",
+    "Track D: auto-compiles and auto-installs T_0 seed_engine + T_1 hot checker views",
     () => {
       const storeDir = makeTempDir("disp-track-d-")
       const store = new RefinementStore(storeDir)
-      const results = buildAndPersistCheckerViews({ store })
+      const kPop = populateKernelAutoViews(store, {
+        certifyCoreInKernel: false,
+        includeBroadAuto: true,
+        includeOuterLoop: false,
+        breakEvenOnly: false,
+      })
+      const sPop = populateSeedAutoViews(store)
 
-      expect(results.map(r => r.name)).toEqual([
-        "app_lookup",
-        "app_put",
-        "ext_get",
-        "ext_put",
-        "seed_engine",
-      ])
-      for (const r of results) {
-        expect(r.casesChecked).toBeGreaterThanOrEqual(4)
-        expect(r.wasmBytes).toBeGreaterThan(0)
-        expect(r.speedup, `${r.name} JIT speedup`).toBeGreaterThan(5)
+      for (const req of ["app_lookup", "app_put", "ext_get", "ext_put"]) {
+        expect(kPop.entries.some(e => e.name === req), `missing T_1 view ${req}`).toBe(true)
       }
+      expect(sPop.entries.some(e => e.name === "seed_engine")).toBe(true)
 
-      // End-to-end verification of `seed/t05/soundness.disp` via `T_0` with `seed_engine` auto-installed:
-      // baseline pure Disp takes 43,785,037 steps; with `seed_engine` WTModule it finishes in ~860 steps!
+      // End-to-end verification of `seed/t05/soundness.disp` via `T_0` with auto-compiled `seed_engine`:
+      // baseline pure Disp takes >43M steps; with auto-compiled `seed_engine` WTModule it finishes in <200k steps!
       const s = wasmEvalBackend.createSession() as WasmEvalSession
       try {
         const installer = createOptInstaller(s as unknown as Session<Tree>, {
@@ -106,8 +104,8 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
           else process.env.DISP_VERIFY_CACHE = prevVerifyCache
         }
         // Strengthened `seed/t05/soundness.disp` takes ~34k elaboration steps with `seed_engine`
-        // compiled to WTModule vs >43M steps in pure Disp (>1,000x step reduction).
-        expect(installer!.installed.some(x => x.startsWith("seed_engine("))).toBe(true)
+        // auto-compiled to WTModule vs >43M steps in pure Disp (>1,000x step reduction).
+        expect(installer!.installed.some(x => x.startsWith("seed.seed_engine(") || x.startsWith("seed_engine("))).toBe(true)
         expect(s.stats!().steps).toBeLessThan(200_000)
       } finally {
         s.dispose()

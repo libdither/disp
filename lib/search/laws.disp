@@ -1,0 +1,75 @@
+// Kernel-checked algebraic `Eq` laws for `Nat`, `List`, and `Bool`.
+// Each export is wrapped in `as(T, pf)` so calling any theorem directly inside `seq(...)`
+// immediately asserts its `Eq` fact in Disp's `T_1` kernel (zero inline `let T_...` boilerplate).
+// lint-allow-file(no-tree-type)
+open use "../kernel/prelude.disp"
+open use "../nat.disp"
+open use "../list.disp"
+
+// ---- List laws
+
+let T_append_nil_r := {xs : List(Tree)} -> Eq(append(xs, []), xs)
+let rec pf_append_nil_r := {xs} => if (xs.is_nil) { t } else { pf_append_nil_r(xs.tail) }
+append_nil_r : T_append_nil_r := as(T_append_nil_r, pf_append_nil_r)
+
+let T_append_nil_l := {xs : List(Tree)} -> Eq(append([], xs), xs)
+append_nil_l : T_append_nil_l := as(T_append_nil_l, {_xs} => t)
+
+let T_append_assoc := {xs : List(Tree), ys : List(Tree), zs : List(Tree)} ->
+	Eq(append(append(xs, ys), zs), append(xs, append(ys, zs)))
+let rec pf_append_assoc := {xs, ys, zs} => if (xs.is_nil) { t } else { pf_append_assoc(xs.tail, ys, zs) }
+append_assoc : T_append_assoc := as(T_append_assoc, pf_append_assoc)
+
+let T_map_map_fuse := {xs : List(Tree), f : Tree -> Tree, g : Tree -> Tree} ->
+	Eq(map(map(xs, f), g), map(xs, {x} => g(f(x))))
+let rec pf_map_map_fuse := {xs, f, g} => if (xs.is_nil) { t } else { pf_map_map_fuse(xs.tail, f, g) }
+map_map_fuse : T_map_map_fuse := as(T_map_map_fuse, pf_map_map_fuse)
+
+let T_len_map := {xs : List(Tree), f : Tree -> Tree} -> Eq(length(map(xs, f)), length(xs))
+let rec pf_len_map := {xs, f} => if (xs.is_nil) { t } else { pf_len_map(xs.tail, f) }
+len_map : T_len_map := as(T_len_map, pf_len_map)
+
+let T_len_append := {xs : List(Tree), ys : List(Tree)} ->
+	Eq(length(append(xs, ys)), Nat.add(length(xs), length(ys)))
+let rec pf_len_append := {xs, ys} => if (xs.is_nil) { t } else { pf_len_append(xs.tail, ys) }
+len_append : T_len_append := as(T_len_append, pf_len_append)
+
+// ---- Nat laws
+
+let T_add_zero_l := {x : Nat} -> Eq(Nat.add(zero, x), x)
+add_zero_l : T_add_zero_l := as(T_add_zero_l, {_x} => t)
+
+let T_add_zero_r := {x : Nat} -> Eq(Nat.add(x, zero), x)
+let rec pf_add_zero_r := {x} => if (is_zero(x)) { t } else { pf_add_zero_r(nat_pred(x)) }
+add_zero_r : T_add_zero_r := as(T_add_zero_r, pf_add_zero_r)
+
+let T_add_succ_r := {x : Nat, y : Nat} -> Eq(Nat.add(x, succ(y)), succ(Nat.add(x, y)))
+let rec pf_add_succ_r := {x, y} => if (is_zero(x)) { t } else { pf_add_succ_r(nat_pred(x), y) }
+add_succ_r : T_add_succ_r := as(T_add_succ_r, pf_add_succ_r)
+
+let T_add_assoc := {x : Nat, y : Nat, z : Nat} ->
+	Eq(Nat.add(Nat.add(x, y), z), Nat.add(x, Nat.add(y, z)))
+let rec pf_add_assoc := {x, y, z} => if (is_zero(x)) { t } else { pf_add_assoc(nat_pred(x), y, z) }
+add_assoc : T_add_assoc := as(T_add_assoc, pf_add_assoc)
+
+let T_add_comm := {x : Nat, y : Nat} -> Eq(Nat.add(x, y), Nat.add(y, x))
+let rec pf_add_comm := {x, y} =>
+	if (is_zero(x)) { add_zero_r(y) }
+	else { seq(pf_add_comm(nat_pred(x), y), seq(add_succ_r(y, nat_pred(x)), t)) }
+add_comm : T_add_comm := as(T_add_comm, pf_add_comm)
+
+let T_add_self_dbl := {x : Nat} -> Eq(Nat.add(x, x), Nat.dbl(x))
+add_self_dbl : T_add_self_dbl := as(T_add_self_dbl, {_x} => t)
+
+let T_mul_zero_r := {x : Nat} -> Eq(Nat.mul(x, zero), zero)
+let rec pf_mul_zero_r := {x} => if (is_zero(x)) { t } else { pf_mul_zero_r(nat_pred(x)) }
+mul_zero_r : T_mul_zero_r := as(T_mul_zero_r, pf_mul_zero_r)
+
+let T_mul_one_r := {x : Nat} -> Eq(Nat.mul(x, succ(zero)), x)
+let rec pf_mul_one_r := {x} => if (is_zero(x)) { t } else { pf_mul_one_r(nat_pred(x)) }
+mul_one_r : T_mul_one_r := as(T_mul_one_r, pf_mul_one_r)
+
+// ---- Bool laws
+
+let T_not_not := {b : Bool} -> Eq(not(not(b)), b)
+not_not : T_not_not := as(T_not_not, {b} => if (b) { t } else { t })

@@ -77,12 +77,12 @@ npx vitest run test/flywheel.test.ts                 # 12 tests, ~36 s
 | `workers.ts` | Bridge 4 Layer 3: `EggWorker`, `EnumLibraryWorker`, `ClaudeWorker` (CEGIS + `egg` polish + rule distillation + AutoDoc), and `runCascade` |
 | `corpus.ts` | Whole-`lib/` auto-discovery across `lib/{nat,list,option,result,cmp}.disp`, profiler ranking via `profileLabel`, and `L0-quick` → `L1-grid+v8+jit` Tower builder |
 | `optimize-lib.ts` | Whole-`lib/` CLI (`--live`, `--ablate`, `--limit N`) running the 4-layer cascade and 3-way ablation (`egg-only` vs `claude-only` vs `egg+claude`) |
-| `wt-kernel.ts` | Dependency-free `wtAdvanceEv` + `wtTwiceClean` builders auto-registered by `src/eval/wasm-eval.ts` whenever `advance_ev` loads (disable via `DISP_NO_KERNEL_JIT=1` or `--no-native-intercept`) |
-| `kernel-opt.ts` | Part 1 hot-kernel `WTFunc` differential verifier (16 cases against pure disp `advance_ev`) and cold-session kernel speedup benchmark |
+| `auto-compile.ts` | Deterministic `CoreExpr -> FO_IR -> WTModule` auto-compiler with small-peer inlining, DAG-safe `TConst`, and `lowerAssocListToLinearMem` (O(1) Wasm-1 linear-memory maps) |
+| `kernel-accel.ts` | Auto-compiled `T_1` (`advance_ev` + core helpers) & `T_0` (`seed_engine`) kernel views, live F0b `CoreExpr` certification under `strictKernel: true`, real `profileReport()` break-even admission, and F2 linear-memory view builder |
 | `disp-loss.ts` | Part 2 bridge wrapping disp-native `Scorer := Tree -> Option(Nat)` handles (and lists of them, as towers) from `lib/search/scorer.disp` directly as Bridge 4 `TowerLevel<WFunc>`s |
-| `meta-opt.ts` | Step 4 disp-native `meta_score` self-play loop over searcher `Strategy` configs + `egg 0.11` self-optimization of `wtAdvanceEv()` |
+| `meta-opt.ts` | Step 4 disp-native `meta_score` self-play loop over searcher `Strategy` configs + `egg 0.11` self-optimization |
 | `representations.ts` | Tracks B, C, E2: representation registry (`DiffList`, `SnocList`, `BinNat`, guarded `Nat <-> U64`), `RepSwapWorker`, live isolated-session kernel certifier (`certifyU64ReprOpInKernel` across all 11 U64 ops), `emitReprOptDisp`, and unboxed multi-op `U64` DAG fusion (`compileUnboxedNatPipeline`) |
-| `checker-opt.ts` | Track D: 3-way verified (Disp == graded == Cranelift JIT) checker views for `T_0` (`seed_engine` 13-fn `WTModule`, zero edits to `seed/seed.disp`) and `T_1` (`app_lookup`, `app_put`, `ext_get`, `ext_put`), persisted to `RefinementStore` |
+| `proof-tactic.ts` | Disp-native `:= auto` equality tactic using `src/parse.ts` AST, `lib/search/laws.disp`, and F0a-compiled `lib/search/tactic.disp` |
 | `inline.ts` | Milestone A1: all 16 L1 `Val.*` primitives (`lib/kernel/engine/val.disp`), `certifyValPrimitives` universal kernel certifier, `emitInlinedCall`, `composeAndInline`, and `inlineModuleHelpers` |
 
 See [`../../FLYWHEEL_PLAN.md`](../../FLYWHEEL_PLAN.md) for the Track F roadmap (unifying `Library` + `Policy` in `SearchOpt`, Wake–Sleep MDL compression, Levin ordering, and MAP-Elites evolution toward an LLM-free optimizer).
