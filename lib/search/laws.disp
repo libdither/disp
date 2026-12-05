@@ -34,6 +34,87 @@ let T_len_append := {xs : List(Tree), ys : List(Tree)} ->
 let rec pf_len_append := {xs, ys} => if (xs.is_nil) { t } else { pf_len_append(xs.tail, ys) }
 len_append : T_len_append := as(T_len_append, pf_len_append)
 
+let T_filter_filter_fuse := {xs : List(Tree), p : Tree -> Bool, q : Tree -> Bool} ->
+	Eq(filter(filter(xs, p), q), filter(xs, {x} => p(x) && q(x)))
+let rec pf_filter_filter_fuse := {xs, p, q} =>
+	if (xs.is_nil) { t }
+	else if (p(xs.head)) {
+		if (q(xs.head)) { pf_filter_filter_fuse(xs.tail, p, q) }
+		else { pf_filter_filter_fuse(xs.tail, p, q) }
+	}
+	else { pf_filter_filter_fuse(xs.tail, p, q) }
+filter_filter_fuse : T_filter_filter_fuse := as(T_filter_filter_fuse, pf_filter_filter_fuse)
+
+/// O(n) tail-recursive list reverse accumulator (Cayley `DiffList` lowering target)
+rec rev_acc : {xs : List(Tree), acc : List(Tree)} -> List(Tree) :=>
+	if (xs.is_nil) { acc } else { rev_acc(xs.tail, cons(xs.head, acc)) }
+
+let T_rev_acc_eq := {xs : List(Tree), acc : List(Tree)} ->
+	Eq(rev_acc(xs, acc), append(reverse(xs), acc))
+let rec pf_rev_acc_eq := {xs, acc} =>
+	if (xs.is_nil) { t }
+	else { seq(pf_rev_acc_eq(xs.tail, cons(xs.head, acc)), append_assoc(reverse(xs.tail), [xs.head], acc)) }
+rev_acc_eq : T_rev_acc_eq := as(T_rev_acc_eq, pf_rev_acc_eq)
+
+let T_rev_append_equiv := {xs : List(Tree)} -> Eq(reverse(xs), rev_acc(xs, []))
+rev_append_equiv : T_rev_append_equiv :=
+	as(T_rev_append_equiv, {xs} => seq(rev_acc_eq(xs, []), append_nil_r(reverse(xs))))
+
+let T_rev_acc_app := {xs : List(Tree), acc : List(Tree), ys : List(Tree)} ->
+	Eq(append(rev_acc(xs, acc), ys), rev_acc(xs, append(acc, ys)))
+let rec pf_rev_acc_app := {xs, acc, ys} =>
+	if (xs.is_nil) { t } else { pf_rev_acc_app(xs.tail, cons(xs.head, acc), ys) }
+rev_acc_app : T_rev_acc_app := as(T_rev_acc_app, pf_rev_acc_app)
+
+let T_rev_acc_invol := {xs : List(Tree), acc : List(Tree)} ->
+	Eq(rev_acc(rev_acc(xs, acc), []), append(rev_acc(acc, []), xs))
+let rec pf_rev_acc_invol := {xs, acc} =>
+	if (xs.is_nil) { append_nil_r(rev_acc(acc, [])) }
+	else {
+		seq(pf_rev_acc_invol(xs.tail, cons(xs.head, acc)),
+		seq(rev_acc_app(acc, [xs.head], xs.tail),
+		rev_acc_app(acc, [], cons(xs.head, xs.tail))))
+	}
+rev_acc_invol : T_rev_acc_invol := as(T_rev_acc_invol, pf_rev_acc_invol)
+
+let T_snoc_invol := {xs : List(Tree)} -> Eq(rev_acc(rev_acc(xs, []), []), xs)
+snoc_invol : T_snoc_invol := as(T_snoc_invol, {xs} => rev_acc_invol(xs, []))
+
+let T_rev_involutive := {xs : List(Tree)} -> Eq(reverse(reverse(xs)), xs)
+rev_involutive : T_rev_involutive :=
+	as(T_rev_involutive, {xs} =>
+		seq(rev_append_equiv(xs),
+		seq(rev_append_equiv(rev_acc(xs, [])), rev_acc_invol(xs, []))))
+
+// ---- Cayley DiffList laws (for Layer 1 e-graph certification)
+
+let dl_of_fn : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} => append(xs, ys)
+let dl_to_fn : (List(Tree) -> List(Tree)) -> List(Tree) := {d} => d([])
+let dl_app_fn : (List(Tree) -> List(Tree)) -> (List(Tree) -> List(Tree)) -> List(Tree) -> List(Tree) :=
+	{a, b, ys} => a(b(ys))
+
+let T_dl_left_inv := {xs : List(Tree)} -> Eq(dl_to_fn(dl_of_fn(xs)), xs)
+dl_left_inv : T_dl_left_inv := as(T_dl_left_inv, {xs} => append_nil_r(xs))
+
+let T_dl_right_inv := {xs : List(Tree), ys : List(Tree)} ->
+	Eq(dl_of_fn(dl_to_fn(dl_of_fn(xs)), ys), dl_of_fn(xs, ys))
+dl_right_inv : T_dl_right_inv := as(T_dl_right_inv, {xs, _ys} => append_nil_r(xs))
+
+let T_dl_nil_equiv := {ys : List(Tree)} -> Eq(dl_of_fn([], ys), ys)
+dl_nil_equiv : T_dl_nil_equiv := as(T_dl_nil_equiv, {_ys} => t)
+
+let T_dl_append_equiv := {xs : List(Tree), ys : List(Tree)} ->
+	Eq(append(xs, ys), dl_to_fn(dl_app_fn(dl_of_fn(xs), dl_of_fn(ys))))
+dl_append_equiv : T_dl_append_equiv := as(T_dl_append_equiv, {_xs, ys} => append_nil_r(ys))
+
+let T_dl_assoc := {
+	a : List(Tree) -> List(Tree),
+	b : List(Tree) -> List(Tree),
+	c : List(Tree) -> List(Tree),
+	ys : List(Tree)
+} -> Eq(dl_app_fn(dl_app_fn(a, b), c, ys), dl_app_fn(a, dl_app_fn(b, c), ys))
+dl_assoc : T_dl_assoc := as(T_dl_assoc, {_a, _b, _c, _ys} => t)
+
 // ---- Nat laws
 
 let T_add_zero_l := {x : Nat} -> Eq(Nat.add(zero, x), x)
@@ -68,6 +149,25 @@ mul_zero_r : T_mul_zero_r := as(T_mul_zero_r, pf_mul_zero_r)
 let T_mul_one_r := {x : Nat} -> Eq(Nat.mul(x, succ(zero)), x)
 let rec pf_mul_one_r := {x} => if (is_zero(x)) { t } else { pf_mul_one_r(nat_pred(x)) }
 mul_one_r : T_mul_one_r := as(T_mul_one_r, pf_mul_one_r)
+
+let T_mul_two_dbl := {x : Nat} -> Eq(Nat.mul(x, succ(succ(zero))), Nat.dbl(x))
+let rec pf_mul_two_dbl := {x} =>
+	if (is_zero(x)) { t }
+	else { seq(pf_mul_two_dbl(nat_pred(x)), add_succ_r(nat_pred(x), nat_pred(x))) }
+mul_two_dbl : T_mul_two_dbl := as(T_mul_two_dbl, pf_mul_two_dbl)
+
+let T_len_rev_acc := {xs : List(Tree), acc : List(Tree)} ->
+	Eq(length(rev_acc(xs, acc)), Nat.add(length(xs), length(acc)))
+let rec pf_len_rev_acc := {xs, acc} =>
+	if (xs.is_nil) { t }
+	else { seq(pf_len_rev_acc(xs.tail, cons(xs.head, acc)), add_succ_r(length(xs.tail), length(acc))) }
+len_rev_acc : T_len_rev_acc := as(T_len_rev_acc, pf_len_rev_acc)
+
+let T_len_rev := {xs : List(Tree)} -> Eq(length(reverse(xs)), length(xs))
+len_rev : T_len_rev :=
+	as(T_len_rev, {xs} =>
+		seq(rev_append_equiv(xs),
+		seq(len_rev_acc(xs, []), add_zero_r(length(xs)))))
 
 // ---- Bool laws
 

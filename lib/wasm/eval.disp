@@ -78,11 +78,13 @@ raw {
 	let ws_with_mem :: {s : WState, m : List(U64)} -> WState :=> ws_with_store(s, mk_store(m, s.store.cache, s.store.misses, s.store.limit))
 	let ws_tick :: {s : WState} -> WState :=> ws(s.stack, s.locals, mk_meter(succ(s.meter.ops), nat_pred(s.meter.fuel)), s.store)
 
-	// an outcome's tag is a small tree, cheap to tell apart (the kernel compares unequal trees node by node)
+	// an outcome's tag is a small tree, cheap to tell apart via direct triage (zero `tree_eq` calls!):
+	//   O_NEXT = leaf, O_BR = stem(leaf), O_RET = fork(leaf, leaf), O_STOP = fork(leaf, stem(leaf))
 	let O_NEXT := t
 	let O_BR := t(t)
 	let O_RET := t(t, t)
-	let O_STOP := t(t(t))
+	let O_STOP := t(t, t(t))
+	let is_stop_tag :: {tag : Tree} -> Bool :=> is_fork(tag) && is_stem(tag.snd)
 	record outcome :: {tag : Tree, info : Tree, state : WState} -> Outcome
 	next_o :: {s : WState} -> Outcome :=> outcome(O_NEXT, t, s)
 	br_o :: {d : Nat, s : WState} -> Outcome :=> outcome(O_BR, d, s)
@@ -146,27 +148,109 @@ raw {
 		else if (is_zero(s.meter.fuel)) { stop_o("Fuel", s) }
 		else {
 			let o := code.head(ws_tick(s))
-			if (o.tag == O_NEXT) { exec_seq(code.tail, o.state) } else { o }
+			if (is_leaf(o.tag)) { exec_seq(code.tail, o.state) } else { o }
+		}
+	/// stage a concrete `List(Step)` into a direct continuation (eliminates `exec_seq` recursion during `why_at`)
+	let rec stage_seq :: {code : List(Step)} -> WState -> Outcome :=>
+		if (code.is_nil) { next_o }
+		else {
+			let h := code.head
+			if (code.tail.is_nil) {
+				{s} => if (is_zero(s.meter.fuel)) { stop_o("Fuel", s) } else { h(ws_tick(s)) }
+			} else {
+				let rest := stage_seq(code.tail)
+				{s} =>
+					if (is_zero(s.meter.fuel)) { stop_o("Fuel", s) }
+					else {
+						let o := h(ws_tick(s))
+						if (is_leaf(o.tag)) { rest(o.state) } else { o }
+					}
+			}
 		}
 	/// a label's view of an outcome: Br 0 lands on it, a deeper Br loses one level
 	leave_label :: {o : Outcome} -> Outcome :=>
-		if (o.tag == O_BR) { if (is_zero(o.info)) { next_o(o.state) } else { br_o(nat_pred(o.info), o.state) } } else { o }
+		if (is_stem(o.tag)) { if (is_zero(o.info)) { next_o(o.state) } else { br_o(nat_pred(o.info), o.state) } } else { o }
 	rec run_loop :: {body : List(Step), s : WState} -> Outcome :=> {
 		let o := exec_seq(body, s)
-		if (o.tag == O_BR && is_zero(o.info)) { run_loop(body, o.state) } else { leave_label(o) }
+		if (is_stem(o.tag) && is_zero(o.info)) { run_loop(body, o.state) } else { leave_label(o) }
+	}
+	let rec run_loop_staged :: {run_body : WState -> Outcome, s : WState} -> Outcome :=> {
+		let o := run_body(s)
+		if (is_stem(o.tag) && is_zero(o.info)) { run_loop_staged(run_body, o.state) } else { leave_label(o) }
 	}
 
+	// ---- Staged local/arg helpers (concrete slot index / arity unfolded once at `Wasm.load` time!)
+	// Uses compact stem encoding (`t` = out-of-bounds, `t(v)` = found) for zero-allocation, zero-CPS `why_at`.
+	let rec stage_get_at :: {i : Nat} -> List(U64) -> Tree :=>
+		if (is_zero(i)) {
+			{ls} => if (ls.is_nil) { t } else { t(ls.head) }
+		} else {
+			let next := stage_get_at(nat_pred(i))
+			{ls} => if (ls.is_nil) { t } else { next(ls.tail) }
+		}
+	let rec stage_set_at :: {i : Nat} -> List(U64) -> U64 -> Tree :=>
+		if (is_zero(i)) {
+			{ls, v} => if (ls.is_nil) { t } else { t(cons(v, ls.tail)) }
+		} else {
+			let next := stage_set_at(nat_pred(i))
+			{ls, v} => if (ls.is_nil) { t } else {
+				let r := next(ls.tail, v)
+				if (is_leaf(r)) { t } else { t(cons(ls.head, r.fst)) }
+			}
+		}
+	let rec stage_fit_with :: {pad : Tree, n : Nat, suffix : List(Tree)} -> List(Tree) -> List(Tree) :=>
+		if (is_zero(n)) { {_xs} => suffix }
+		else {
+			let next := stage_fit_with(pad, nat_pred(n), suffix)
+			{xs} => {
+				let h := if (xs.is_nil) { pad } else { xs.head }
+				let tl := if (xs.is_nil) { [] } else { xs.tail }
+				cons(h, next(tl))
+			}
+		}
+	let rec stage_pop_n :: {n : Nat} -> List(Tree) -> WState -> (List(Tree) -> WState -> Outcome) -> Outcome :=>
+		if (is_zero(n)) { {acc, s, k} => k(acc, s) }
+		else {
+			let next := stage_pop_n(nat_pred(n))
+			{acc, s, k} => with_pop(s, {v, s1} => next(cons(v, acc), s1, k))
+		}
+
 	// ---- Steps
-	get_local :: {i : Nat, s : WState} -> Outcome :=>
-		if (has_index(s.locals, i)) { next_o(push(list_at(s.locals, i), s)) } else { stop_o("BadLocal", s) }
+	get_local :: {i : Nat, s : WState} -> Outcome :=> {
+		let r := stage_get_at(i, s.locals)
+		if (is_leaf(r)) { stop_o("BadLocal", s) } else { next_o(push(r.fst, s)) }
+	}
 	/// LSet, or LTee (`tee`) which pushes the value back
 	set_local :: {tee : Bool, i : Nat, s : WState} -> Outcome :=>
-		with_pop(s, {v, s1} =>
-			if (has_index(s1.locals, i)) {
-				let s2 := ws_with_locals(s1, list_put(s1.locals, i, v))
+		with_pop(s, {v, s1} => {
+			let r := stage_set_at(i, s1.locals, v)
+			if (is_leaf(r)) { stop_o("BadLocal", s1) }
+			else {
+				let s2 := ws_with_locals(s1, r.fst)
 				next_o(if (tee) { push(v, s2) } else { s2 })
 			}
-			else { stop_o("BadLocal", s1) })
+		})
+	let staged_get_local := {i} => {
+		let getter := stage_get_at(i)
+		{s} => {
+			let r := getter(s.locals)
+			if (is_leaf(r)) { stop_o("BadLocal", s) } else { next_o(push(r.fst, s)) }
+		}
+	}
+	let staged_set_local := {tee, i} => {
+		let setter := stage_set_at(i)
+		if (tee) {
+			{s} => with_pop(s, {v, s1} => {
+				let r := setter(s1.locals, v)
+				if (is_leaf(r)) { stop_o("BadLocal", s1) } else { next_o(push(v, ws_with_locals(s1, r.fst))) }
+			})
+		} else {
+			{s} => with_pop(s, {v, s1} => {
+				let r := setter(s1.locals, v)
+				if (is_leaf(r)) { stop_o("BadLocal", s1) } else { next_o(ws_with_locals(s1, r.fst)) }
+			})
+		}
+	}
 	div_step :: {f : U64 -> U64 -> U64, s : WState} -> Outcome :=>
 		with_pop2(s, {a, b, s1} => if (U64.is_zero(b)) { stop_o("DivZero", s1) } else { next_o(push(f(a, b), s1)) })
 	load_step :: {off : Nat, s : WState} -> Outcome :=>
@@ -205,9 +289,9 @@ raw {
 		let kind := ins.fst
 		let arg := ins.snd
 		let fixed := {step} => {_prims, _call_fn} => step
-		if (kind == "LGet") { fixed({s} => get_local(arg, s)) }
-		else if (kind == "LSet") { fixed({s} => set_local(false, arg, s)) }
-		else if (kind == "LTee") { fixed({s} => set_local(true, arg, s)) }
+		if (kind == "LGet") { fixed(staged_get_local(arg)) }
+		else if (kind == "LSet") { fixed(staged_set_local(false, arg)) }
+		else if (kind == "LTee") { fixed(staged_set_local(true, arg)) }
 		else if (kind == "Const") { fixed({s} => next_o(push(arg, s))) }
 		else if (kind == "TConst") { fixed({s} => next_o(push(arg, s))) }
 		else if (kind == "TLeaf") { fixed({s} => next_o(push(t, s))) }
@@ -228,19 +312,19 @@ raw {
 		else if (kind == "Store") { fixed({s} => store_step(arg, s)) }
 		else if (kind == "Block") {
 			let body := map(arg, decode)
-			{prims, call_fn} => { let b := link_m(body, prims, call_fn); {s} => leave_label(exec_seq(b, s)) }
+			{prims, call_fn} => { let run_b := stage_seq(link_m(body, prims, call_fn)); {s} => leave_label(run_b(s)) }
 		}
 		else if (kind == "Loop") {
 			let body := map(arg, decode)
-			{prims, call_fn} => { let b := link_m(body, prims, call_fn); {s} => run_loop(b, s) }
+			{prims, call_fn} => { let run_b := stage_seq(link_m(body, prims, call_fn)); {s} => run_loop_staged(run_b, s) }
 		}
 		else if (kind == "If") {
 			let then_body := map(arg.fst, decode)
 			let else_body := map(arg.snd, decode)
 			{prims, call_fn} => {
-				let th := link_m(then_body, prims, call_fn)
-				let el := link_m(else_body, prims, call_fn)
-				{s} => with_pop(s, {c, s1} => leave_label(exec_seq(if (U64.is_zero(c)) { el } else { th }, s1)))
+				let run_th := stage_seq(link_m(then_body, prims, call_fn))
+				let run_el := stage_seq(link_m(else_body, prims, call_fn))
+				{s} => with_pop(s, {c, s1} => leave_label(if (U64.is_zero(c)) { run_el(s1) } else { run_th(s1) }))
 			}
 		}
 		else {
@@ -261,19 +345,20 @@ raw {
 
 	let decode_fn_meta := {f} => {
 		let pad := w_func_pad(f)
-		pair(WFunc.arity(f), pair(fit_with(pad, WFunc.num_locals(f), []), map(WFunc.body(f), decode)))
+		let arity := WFunc.arity(f)
+		pair(stage_pop_n(arity), pair(fit_with(pad, WFunc.num_locals(f), []), map(WFunc.body(f), decode)))
 	}
 	let mk_call_fn := {decoded_fns, prims} =>
 		fix({self, idx, s} =>
 			if (not(has_index(decoded_fns, idx))) { stop_o("Trap", s) }
 			else {
-				let (arity, extra, code) := list_at(decoded_fns, idx)
-				let linked := link_m(code, prims, self)
-				pop_n_go(arity, [], s, {args, s1} => {
+				let (pop_args, extra, code) := list_at(decoded_fns, idx)
+				let run_body := stage_seq(link_m(code, prims, self))
+				pop_args([], s, {args, s1} => {
 					let cs0 := ws([], append(args, extra), s1.meter, s1.store)
-					let co := exec_seq(linked, cs0)
+					let co := run_body(cs0)
 					let cs := co.state
-					if (co.tag == O_STOP) { stop_o(co.info, ws(s1.stack, s1.locals, cs.meter, cs.store)) }
+					if (is_stop_tag(co.tag)) { stop_o(co.info, ws(s1.stack, s1.locals, cs.meter, cs.store)) }
 					else if (cs.stack.is_nil) { stop_o("Underflow", ws(s1.stack, s1.locals, cs.meter, cs.store)) }
 					else { next_o(ws(cons(cs.stack.head, s1.stack), s1.locals, cs.meter, cs.store)) }
 				})
@@ -288,21 +373,23 @@ raw {
 			if (is_mod) {
 				let (fns, entry) := prog.snd
 				let decoded_fns := map(fns, decode_fn_meta)
-				let entry_fn := if (has_index(fns, entry)) { list_at(fns, entry) } else { WTFunc.new(0, 0, 0, [WInstr.Trap]) }
+				let valid_entry := has_index(fns, entry)
+				let entry_fn := if (valid_entry) { list_at(fns, entry) } else { WTFunc.new(0, 0, 0, [WInstr.Trap]) }
 				let mw := WFunc.mem_words(entry_fn)
 				let limit := U64.of_nat(mw)
+				let (_, extra_locals, entry_code) := if (valid_entry) { list_at(decoded_fns, entry) } else { pair(stage_pop_n(0), pair([], map([WInstr.Trap], decode))) }
+				let build_locals := stage_fit_with(pad, WFunc.arity(entry_fn), extra_locals)
+				let build_mem := if (is_zero(mw)) { {_m} => [] } else { {m} => fit_with(pad, mw, m) }
 				{prims} => {
 					let call_fn := mk_call_fn(decoded_fns, prims)
-					let (_, extra_locals, entry_code) := if (has_index(decoded_fns, entry)) { list_at(decoded_fns, entry) } else { pair(0, pair([], map([WInstr.Trap], decode))) }
-					let linked := link_m(entry_code, prims, call_fn)
+					let run_entry := stage_seq(link_m(entry_code, prims, call_fn))
 					{input} => {
 						let (am, fuel) := input
 						let (args, mem_init) := am
-						let locals := append(fit_with(pad, WFunc.arity(entry_fn), args), extra_locals)
-						let s0 := ws([], locals, mk_meter(zero, fuel), mk_store(fit_with(pad, mw, mem_init), cache_empty, zero, limit))
-						let o := if (has_index(fns, entry)) { exec_seq(linked, s0) } else { stop_o("Trap", s0) }
+						let s0 := ws([], build_locals(args), mk_meter(zero, fuel), mk_store(build_mem(mem_init), cache_empty, zero, limit))
+						let o := if (valid_entry) { run_entry(s0) } else { stop_o("Trap", s0) }
 						let s := o.state
-						if (o.tag == O_STOP) { w_report(o.info, pad, s) }
+						if (is_stop_tag(o.tag)) { w_report(o.info, pad, s) }
 						else if (s.stack.is_nil) { w_report("Underflow", pad, s) }
 						else { w_report("Done", s.stack.head, s) }
 					}
@@ -313,18 +400,20 @@ raw {
 				let mw := WFunc.mem_words(prog)
 				let extra_locals := fit_with(pad, WFunc.num_locals(prog), [])
 				let limit := U64.of_nat(mw)
-				let decoded_fns := [pair(WFunc.arity(prog), pair(extra_locals, code))]
+				let arity := WFunc.arity(prog)
+				let decoded_fns := [pair(stage_pop_n(arity), pair(extra_locals, code))]
+				let build_locals := stage_fit_with(pad, arity, extra_locals)
+				let build_mem := if (is_zero(mw)) { {_m} => [] } else { {m} => fit_with(pad, mw, m) }
 				{prims} => {
 					let call_fn := mk_call_fn(decoded_fns, prims)
-					let linked := link_m(code, prims, call_fn)
+					let run_entry := stage_seq(link_m(code, prims, call_fn))
 					{input} => {
 						let (am, fuel) := input
 						let (args, mem_init) := am
-						let locals := append(fit_with(pad, WFunc.arity(prog), args), extra_locals)
-						let s0 := ws([], locals, mk_meter(zero, fuel), mk_store(fit_with(pad, mw, mem_init), cache_empty, zero, limit))
-						let o := exec_seq(linked, s0)
+						let s0 := ws([], build_locals(args), mk_meter(zero, fuel), mk_store(build_mem(mem_init), cache_empty, zero, limit))
+						let o := run_entry(s0)
 						let s := o.state
-						if (o.tag == O_STOP) { w_report(o.info, pad, s) }
+						if (is_stop_tag(o.tag)) { w_report(o.info, pad, s) }
 						else if (s.stack.is_nil) { w_report("Underflow", pad, s) }
 						else { w_report("Done", s.stack.head, s) }
 					}

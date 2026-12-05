@@ -129,6 +129,15 @@ impl WTFunc {
 	])
 	/// `U64 -> Bool` epilogue (`1 -> leaf (true)`, `0 -> stem(leaf) (false)`)
 	u64_to_bool : Tree := WTFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.If([WInstr.TLeaf], [WInstr.TLeaf, WInstr.TMkStem])])
+	/// Guarded `U64` floor-log2 loop (local 0 = remaining word `w`, local 1 = bit count `res`)
+	u64_log2_loop : Tree := WTFunc.new(2, 0, 0, [
+		WInstr.Loop([
+			WInstr.LGet(0), k(2), WInstr.LtU, WInstr.BrIf(1),
+			WInstr.LGet(0), k(1), WInstr.ShrU, WInstr.LSet(0),
+			WInstr.LGet(1), k(1), WInstr.Add, WInstr.LSet(1),
+			WInstr.Br(0)
+		])
+	])
 	/// has_tag_spec(sig, v) with sig as argument 0: depth first, the right children waiting in
 	/// memory (local 2 counts them); "OOB" past 128 of them.
 	has_tok : Tree := WTFunc.new(2, 1, 128, [
