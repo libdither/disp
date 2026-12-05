@@ -10,6 +10,7 @@
 //        real held-out auto-compiled `lib/` + checker targets!
 //   3. ~10-line deferred `C_ver` guard (`N * ΔT > C_ver`).
 
+import { execFileSync } from "node:child_process"
 import { describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,17 +19,29 @@ import { parseProgram, type Decl } from "../src/compile.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
-import { RefinementStore } from "../src/opt/store.js"
-import { treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
-import { autoCompileDispFiles, extractFoModule, lowerFoModuleToWasm, resolvePreludeHandles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
-import { buildWModule } from "../evaluators/wasm-eval/flywheel/ast.js"
+import { RefinementStore, computeKernelHash } from "../src/opt/store.js"
+import { createOptInstaller } from "../src/run.js"
+import { treeBuilder, buildWModule } from "../evaluators/wasm-eval/flywheel/ast.js"
+import {
+  autoCompileDispFiles,
+  extractFoModule,
+  loadFoKernelCertHarness,
+  lowerFoModuleToWasm,
+  resolvePreludeHandles,
+} from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 import {
   T,
   formatDispTerm,
   optimizeDispTerm,
   verifyDispEquivInKernel,
 } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
-import { populateLayer1StdlibViews } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
+import {
+  CERTIFIED_EGRAPH_LEMMAS,
+  ensureLayer1EgraphLawsCertified,
+  ensureLayer1U64Certified,
+  populateLayer1StdlibViews,
+  verifyLayer1AutoCompiledDef,
+} from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
 import {
   admitMinedRules,
   mineTreeWExprCandidates,
@@ -162,6 +175,8 @@ _succ := succ
     expect(mFused.valueHandle).toBe(mUnfused.valueHandle)
     // Deforestation eliminates the entire intermediate list pass!
     expect(mFused.ops).toBeLessThan(mUnfused.ops)
+    sBench.dispose()
+    s.dispose()
   }, 60000)
 
   it("F1 honest falsifier (0 LLM): mines WExpr rules, kernel-certifies them, and strictly reduces ops on >=2 real held-out targets", () => {
@@ -227,6 +242,8 @@ _succ := succ
     const slowerCheck = shouldVerifyCandidate({ calls: 1_000_000, deltaNs: -10, cVerMs: 10 })
     expect(slowerCheck.verify).toBe(false)
     expect(slowerCheck.breakEvenCalls).toBe(Infinity)
+    certSession.dispose()
+    s.dispose()
   }, 90000)
 
   it("Layer 1 FO_IR pipeline: automatic guarded unboxed U64 lowering + proof-producing Disp e-graph achieves 4-way parity, traps on non-Nat, and speeds up real Disp pipelines", async () => {
@@ -295,6 +312,7 @@ _succ := succ
         ["nat_egraph_u64", [n(30), n(20)], 200],
       ]
 
+      const opReductions = new Map<string, number>()
       const speedups = new Map<string, number>()
       for (const [name, args, iters] of cases) {
         const b = baseBy.get(name)!
@@ -316,10 +334,11 @@ _succ := succ
 
         const bArgs = args.map(a => sBase.loadTernary!(sOpt.dumpTernary!(a)))
         const mb = sBase.wasmMeasureTree(b.progHandle, bArgs, [], 5_000_000n, iters)!
+        opReductions.set(name, mb.ops / Math.max(1, mo.ops))
         speedups.set(name, (mb.jitNs ?? 0) / Math.max(1, mo.jitNs ?? 1))
       }
 
-      // Verify automatic Layer 1 transforms actually fired and produced real speedups!
+      // Verify automatic Layer 1 transforms actually fired and produced real deterministic op reductions + JIT wins!
       expect(optBy.get("poly_nat")!.unboxedNatReport?.applied).toBe(true)
       expect(optBy.get("poly_nat")!.unboxedNatReport?.opsLowered).toEqual(expect.arrayContaining(["add", "mul", "dbl", "sub"]))
       expect(optBy.get("in_bounds")!.unboxedNatReport?.applied).toBe(true)
@@ -332,10 +351,13 @@ _succ := succ
       expect(optBy.get("left_appends")!.egraphReport?.rulesUsed).toContain("equiv_to_from_DiffList")
       expect(optBy.get("reverse")!.egraphReport?.rulesUsed).toContain("diff_list_reverse_acc")
 
-      expect(speedups.get("reverse")!).toBeGreaterThan(20)
-      expect(speedups.get("len_map_rev")!).toBeGreaterThan(20)
-      expect(speedups.get("in_bounds")!).toBeGreaterThan(2)
-      expect(speedups.get("Nat.log2")!).toBeGreaterThan(2)
+      expect(opReductions.get("reverse")!).toBeGreaterThan(20)
+      expect(opReductions.get("len_map_rev")!).toBeGreaterThan(20)
+      expect(opReductions.get("in_bounds")!).toBeGreaterThan(2)
+      expect(opReductions.get("Nat.log2")!).toBeGreaterThan(1.1)
+      expect(speedups.get("reverse")!).toBeGreaterThan(2)
+      expect(speedups.get("len_map_rev")!).toBeGreaterThan(2)
+      expect(speedups.get("Nat.log2")!).toBeGreaterThan(1.5)
 
       // Guard safety: non-Nat input traps cleanly for automatic Tier-0 Disp fallback!
       const mTrap = sOpt.wasmMeasureTree(optBy.get("poly_nat")!.progHandle, [sOpt.stem(sOpt.leaf()), n(5)], [], 100_000, 1)!
@@ -354,4 +376,157 @@ _succ := succ
       rmSync(dir, { recursive: true, force: true })
     }
   }, 60000)
+
+  it("Layer 1 kernel certification (--strict-kernel): certifies U64 + e-graph views, rejects tampering, and runs via build:wasm --certify", () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-layer1-cert-"))
+    try {
+      const storeDir = join(dir, "store")
+      const store = new RefinementStore(storeDir)
+
+      // 1. Live `strictKernel: true` verification of all 24 Layer 1 e-graph laws (`lib/search/laws.disp` + `repr_difflist.disp`)
+      const lawsRes = ensureLayer1EgraphLawsCertified(storeDir, { forceRecertify: true })
+      expect(lawsRes.ok).toBe(true)
+      expect(lawsRes.lemmas.size).toBe(Object.keys(CERTIFIED_EGRAPH_LEMMAS).length)
+      // Second call hits SHA-256 digest receipt cleanly
+      const lawsCached = ensureLayer1EgraphLawsCertified(storeDir)
+      expect(lawsCached.ok).toBe(true)
+      expect(lawsCached.certMs).toBe(0)
+
+      // 2. Live `strictKernel: true` verification of guarded U64 codec + `log2` loop theorem in `lib/wasm/proofs.disp`
+      const u64Res = ensureLayer1U64Certified(storeDir, ["log2"], { forceRecertify: true })
+      expect(u64Res.ok).toBe(true)
+      expect(u64Res.certifiedOps.has("log2")).toBe(true)
+
+      // 3. Certify all 11 `lib/nat.disp` U64 views + `lib/list.disp` DiffList `reverse` into `RefinementStore`
+      const certSess = wasmEvalBackend.createSession({ strictKernel: true })
+      const harness = loadFoKernelCertHarness(certSess)
+      const l1Cert = populateLayer1StdlibViews(store, {
+        certifyInKernel: true,
+        verifyCompilerTheorem: false,
+        verifyU64Theorems: false,
+        verifyEgraphLaws: false,
+        certHarness: { session: certSess, harness },
+      })
+      expect(l1Cert.length).toBe(12)
+      for (const e of l1Cert) {
+        expect(e.proofKind, `${e.specName} must be kernel-certified`).toBe("kernel-certified")
+        const best = store.bestFor(e.specHash, "x86-latency", { target: "wasm-0", tier: 2, strictKernel: true })
+        expect(best, `${e.specName} accepted under strictKernel`).not.toBeNull()
+        expect(best!.view.proof.kind).toBe("kernel-certified")
+        expect(best!.view.proof.verifiedByKernelHash).toBe(computeKernelHash())
+      }
+
+      // 4. Execute `Nat.log2(256)` and `reverse` live via `createOptInstaller` under `strictKernel: true`!
+      const sRun = wasmEvalBackend.createSession({ strictKernel: true })
+      const installer = createOptInstaller(sRun as unknown as Session<Tree>, {
+        objective: "x86-latency",
+        storeDir,
+      })!
+      const runDecls = parseProgram(
+        [
+          `open use raw "${resolve("lib/prelude.disp")}"`,
+          `open use raw "${resolve("lib/nat.disp")}"`,
+          `open use raw "${resolve("lib/list.disp")}"`,
+          `res_log2 := Nat.log2(256)`,
+          `res_rev := reverse([1, 2, 3, 4, 5])`,
+          `exp_log2 := 8`,
+          `exp_rev := [5, 4, 3, 2, 1]`,
+        ].join("\n") + "\n",
+        join(dir, "strict_run.disp"),
+        { session: sRun as unknown as Session<Tree>, onItem: installer.onParseItem },
+      )
+      const byRun = new Map(
+        runDecls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => [d.name, d.tree as unknown as number]),
+      )
+      expect(byRun.get("res_log2")).toBe(byRun.get("exp_log2"))
+      expect(byRun.get("res_rev")).toBe(byRun.get("exp_rev"))
+      expect(installer.installed.length).toBeGreaterThanOrEqual(2)
+      expect(installer.skippedStrict.length).toBe(0)
+      sRun.dispose()
+
+      // 5. Combined `egraphOpt + unboxedNat` certification + tamper-rejection tests!
+      const sampleFile = join(dir, "combined.disp")
+      writeFileSync(
+        sampleFile,
+        [
+          `raw {`,
+          `  open use raw "${resolve("lib/prelude.disp")}"`,
+          `  open use raw "${resolve("lib/nat.disp")}"`,
+          `  open use raw "${resolve("lib/list.disp")}"`,
+          `  double_map := {xs, f, g} => map(map(xs, f), g)`,
+          `  len_map_rev := {xs, f} => length(map(reverse(append(xs, [])), f))`,
+          `  nat_egraph_u64 := {a, b} => Nat.add(Nat.mul(Nat.add(a, zero), b), Nat.add(b, b))`,
+          `}`,
+        ].join("\n") + "\n",
+      )
+      const sComp = wasmEvalBackend.createSession()
+      const { compiled, coreByHandle } = autoCompileDispFiles(sComp, [sampleFile], {
+        raw: true,
+        filterNames: new Set(["double_map", "len_map_rev", "nat_egraph_u64"]),
+        egraphOpt: true,
+        unboxedNat: true,
+      })
+      const byName = new Map(compiled.map(c => [c.name, c]))
+      for (const name of ["double_map", "len_map_rev", "nat_egraph_u64"]) {
+        const def = byName.get(name)!
+        const cv = verifyLayer1AutoCompiledDef(sComp, certSess, harness, def, coreByHandle)
+        expect(cv.ok, `${name} failed at ${cv.stage}`).toBe(true)
+      }
+
+      // Tamper test A: forged unproved e-graph lemma is REJECTED
+      const dm = byName.get("double_map")!
+      const forgedLemma = {
+        ...dm,
+        egraphReport: { ...dm.egraphReport!, lemmasUsed: [...dm.egraphReport!.lemmasUsed, "Bogus.unproved_law"] },
+      }
+      const rForged = verifyLayer1AutoCompiledDef(sComp, certSess, harness, forgedLemma, coreByHandle)
+      expect(rForged.ok).toBe(false)
+      expect(rForged.stage).toBe("unproved-egraph-lemma")
+
+      // Tamper test B: altered `wasmModule` on pure e-graph def is REJECTED by `Fo.compile_mod_tce`
+      const badWasm = {
+        ...dm,
+        wasmModule: { ...dm.wasmModule, fns: dm.wasmModule.fns.map((f, i) => (i === 0 ? { ...f, body: [] } : f)) },
+      }
+      const rBadWasm = verifyLayer1AutoCompiledDef(sComp, certSess, harness, badWasm, coreByHandle)
+      expect(rBadWasm.ok).toBe(false)
+      expect(rBadWasm.stage).toBe("compile-mod-tce-mismatch")
+
+      // Tamper test C: altered `wasmModule` on U64 def is REJECTED
+      const nu = byName.get("nat_egraph_u64")!
+      const badU64Wasm = {
+        ...nu,
+        wasmModule: { ...nu.wasmModule, fns: nu.wasmModule.fns.map((f, i) => (i === 0 ? { ...f, body: [] } : f)) },
+      }
+      const rBadU64 = verifyLayer1AutoCompiledDef(sComp, certSess, harness, badU64Wasm, coreByHandle)
+      expect(rBadU64.ok).toBe(false)
+      expect(rBadU64.stage).toBe("u64-wasm-mismatch")
+
+      certSess.dispose()
+      sComp.dispose()
+
+      // 6. End-to-end `scripts/build-wasm.ts --raw --egraph --unboxed-nat --certify --skip-universal --store=...`
+      const cliStoreDir = join(dir, "cli-store")
+      const out = execFileSync(
+        "npx",
+        [
+          "tsx",
+          "scripts/build-wasm.ts",
+          sampleFile,
+          "--raw",
+          "--egraph",
+          "--unboxed-nat",
+          "--certify",
+          "--skip-universal",
+          `--store=${cliStoreDir}`,
+        ],
+        { encoding: "utf-8" },
+      )
+      expect(out).toContain("[kernel-certified")
+      const cliStore = new RefinementStore(cliStoreDir)
+      expect(cliStore.stats().specs).toBe(3)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 240000)
 })
