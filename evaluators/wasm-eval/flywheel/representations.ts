@@ -697,6 +697,7 @@ export const KERNEL_CERTIFIABLE_U64_OPS = new Set([
   "dist",
   "sat_sub",
   "mul",
+  "log2",
 ])
 
 interface ProofHarness {

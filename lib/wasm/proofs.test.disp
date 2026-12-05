@@ -26,6 +26,7 @@ test mk_cert_u64_decode_trap_stem(t) = YES
 test mk_cert_u64_decode_trap_badfork(t) = YES
 test mk_cert_u64_encode_step(t) = YES
 test mk_cert_u64_bool_encode(t) = YES
+test mk_cert_u64_log2_step(t) = YES
 test Wasm.certify_u64_repr_op("mul") = YES
 test Wasm.certify_u64_repr_op("le") = YES
 test mk_cert_peel_step(t) = YES
