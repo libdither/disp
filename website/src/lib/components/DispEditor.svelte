@@ -290,6 +290,9 @@
     // host-supplied editor features; replaces the built-in doc hover when `ownHover`
     extensions?: Extension[]
     ownHover?: boolean
+    // embedded inline snippet (e.g. /learn): skip the floating mobile Edit pill
+    // and start directly editable so multiple blocks never stack fixed buttons
+    inline?: boolean
     // the cursor's line moved or the selection changed
     onCursor?: (v: EditorView) => void
     api?: (a: EditorApi) => void
@@ -307,15 +310,18 @@
     swapState(next: EditorState | null, doc: string): EditorState
   }
 
-  let { doc, onDocChange, onRunFile, onRunToCursor, expandValue, onVisualizeValue, onValueFoldChange, onOpenPath, onJumpDef, onResolveIdent, selectionAction, extensions = [], ownHover = false, onCursor, api }: Props = $props()
+  let { doc, onDocChange, onRunFile, onRunToCursor, expandValue, onVisualizeValue, onValueFoldChange, onOpenPath, onJumpDef, onResolveIdent, selectionAction, extensions = [], ownHover = false, inline = false, onCursor, api }: Props = $props()
 
   let host: HTMLDivElement
   let view: EditorView | undefined
 
-  // Touch screens open in READ mode: the buffer isn't editable, so a tap shows
-  // a name's docs instead of popping the keyboard. Edit / Done flips it.
+  // Touch screens open in READ mode on full-screen editors: a tap shows a
+  // name's docs instead of popping the keyboard. Inline snippets (/learn) stay
+  // directly editable and omit the fixed Edit pill so multiple blocks don't stack.
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
-  let reading = $state(coarse)
+  const useTouchToggle = $derived(coarse && !inline)
+  // svelte-ignore state_referenced_locally
+  let reading = $state(coarse && !inline)
   const editableComp = new Compartment()
   function setReading(r: boolean) {
     reading = r
@@ -705,8 +711,8 @@
   onDestroy(() => view?.destroy())
 </script>
 
-<div class="editor-host" class:marks-stale={stale} class:coarse bind:this={host}>
-  {#if coarse}
+<div class="editor-host" class:marks-stale={stale} class:coarse={useTouchToggle} bind:this={host}>
+  {#if useTouchToggle}
     <button
       class="mode-btn"
       class:editing={!reading}

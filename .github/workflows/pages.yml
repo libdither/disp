@@ -21,6 +21,8 @@ on:
       - 'research/linear-ic-net/table-player/**'
       - 'research/interaction-combinator/*.js'
       - 'research/STREAM_TYPES_ONTOLOGY.md'
+      # compiled Typst specifications served under /docs/ (website/scripts/build-pdfs.mts)
+      - '**.typ'
       - '.github/workflows/pages.yml'
   schedule:
     # weekly redeploy so the donation stats' 30-day window stays honest
@@ -49,6 +51,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: website/package-lock.json
+      - uses: typst-community/setup-typst@v5
       - name: Install
         working-directory: website
         run: npm ci
@@ -67,6 +70,8 @@ jobs:
       # path; github.io/disp URLs 301 there with the project prefix stripped
       - name: Build
         working-directory: website
+        env:
+          STRICT_PDFS: '1'
         run: npm run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

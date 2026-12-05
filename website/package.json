@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run pages && vite dev",
-    "dev:tailscale": "npm run pages && vite dev --host \"$(tailscale ip -4 | head -1)\" --port 5174",
-    "build": "npm run snapshot && npm run pages && vite build",
+    "dev": "npm run pages && npm run pdfs && vite dev",
+    "dev:tailscale": "npm run pages && npm run pdfs && vite dev --host \"$(tailscale ip -4 | head -1)\" --port 5174",
+    "build": "npm run snapshot && npm run pages && npm run pdfs && vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "snapshot": "tsx scripts/build-kernel-snapshot.mts",
@@ -24,6 +24,7 @@
     "pages": "tsx scripts/link-pages.mts",
     "lens-wasm": "tsx scripts/build-lens-wasm.mts",
     "lens-check": "tsx scripts/lens-check.mts",
+    "pdfs": "tsx scripts/build-pdfs.mts",
     "twoway-compiled-check": "tsx scripts/twoway-compiled-check.mts"
   },
   "devDependencies": {

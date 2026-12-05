@@ -3,3 +3,4 @@ node_modules
 /.svelte-kit
 vite.config.ts.timestamp-*
 /static/repo
+/static/docs
