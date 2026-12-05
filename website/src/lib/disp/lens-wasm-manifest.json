@@ -1,8 +1,8 @@
 {
   "source": "lib/syntax/lens.disp",
   "sourceSha": "b3f9f694f183cb31",
-  "wasmSha": "0d1ddf90473a1b8f",
-  "bytes": 9585,
+  "wasmSha": "49b99c8bd987cbaa",
+  "bytes": 9593,
   "tconsts": [
     {
       "dag": [

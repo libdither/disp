@@ -17,11 +17,12 @@ import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { RefinementStore } from "../src/opt/store.js"
-import { W, buildWFunc, readStr, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
+import { W, buildWFunc, buildWModule, readStr, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import {
   autoCompileDispFiles,
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
+  verifyAutoCompiledDefStructural,
 } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { v8TreeModule } from "../evaluators/wasm-eval/flywheel/verifier.js"
 
@@ -188,25 +189,65 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     }
   }, 30000)
 
-  it("F0b: certifies all 16 FO_IR -> WTModule compiler soundness theorems and non-tail / callback / checker functions live in Disp's kernel (strictKernel: true)", () => {
+  it("F0b: certifies all 45 end-to-end Core->FO->Opt/TCE->WTModule theorems, structural verifier, and negative tampering rejection live in Disp's kernel (strictKernel: true)", () => {
     const s = wasmEvalBackend.createSession({ strictKernel: true })
     const harness = loadFoKernelCertHarness(s)
 
-    // 1. Universal CompCert-style compiler soundness proof (proved ONCE in Disp's kernel!)
-    const compVerdict = s.apply(harness.certifyCompilerFn, s.leaf())
-    expect(compVerdict, readStr(s, compVerdict) ?? String(compVerdict)).toBe(harness.yesHandle)
+    // 1. Universal CompCert-style end-to-end compiler soundness proof (all 45 theorems proved ONCE in Disp's kernel!)
+    const allVerdict = s.apply(harness.certifyAllFn, s.leaf())
+    expect(allVerdict, readStr(s, allVerdict) ?? String(allVerdict)).toBe(harness.yesHandle)
 
-    // 2. Verify TS `encodeFoModuleToDisp` + Disp `Fo.compile_mod` matches Tier-0 Disp on auto-compiled `Nat.add`
+    // 2. Verify TS `encodeFoModuleToDisp` + Disp `Fo.compile_mod_tce` matches `buildWModule(lowerFoModuleToWasm)`
+    //    BIT-FOR-BIT (`===`), plus full structural certification & tamper rejection!
     const sAuto = wasmEvalBackend.createSession()
-    const { compiled } = autoCompileDispFiles(sAuto, ["lib/nat.disp"], { raw: true, filterNames: new Set(["Nat.add"]) })
-    const natAdd = compiled[0]
-    const { modHandle } = encodeFoModuleToDisp(s, natAdd.foModule)
-    const compiledProg = s.apply(harness.compileModFn, modHandle)
+    const { compiled, coreByHandle } = autoCompileDispFiles(
+      sAuto,
+      ["lib/nat.disp", "lib/kernel/engine/eval.disp"],
+      { raw: true, filterNames: new Set(["Nat.add", "ext_get"]) },
+    )
+    const natAdd = compiled.find(c => c.name === "Nat.add")!
+    const extGet = compiled.find(c => c.name === "ext_get")!
+    for (const def of [natAdd, extGet]) {
+      const { modHandle } = encodeFoModuleToDisp(s, def.foModule)
+      const dispProg = s.apply(harness.compileModTceFn, modHandle)
+      const tsProg = buildWModule(s, def.wasmModule)
+      expect(dispProg).toBe(tsProg)
+      const cert = verifyAutoCompiledDefStructural(sAuto, s, harness, def, coreByHandle)
+      expect(cert.ok).toBe(true)
+      expect(cert.stage).toBe("ok")
+    }
     const tb = treeBuilder(s)
-    const m = s.wasmMeasureTree(compiledProg, [tb.nat(4), tb.nat(7)], [], 100000, 1)!
+    const m = s.wasmMeasureTree(buildWModule(s, natAdd.wasmModule), [tb.nat(4), tb.nat(7)], [], 100000, 1)!
     expect(m.status).toBe("Done")
     expect(m.agree).toBe(true)
     expect(m.valueHandle).toBe(tb.nat(11))
+
+    // Negative check: tampering with `rawFoModule` or `foModule` is strictly rejected by `Fo.verify_core_mod` / `Fo.verify_opt_mod`
+    const tamperedCore = {
+      ...natAdd,
+      provenance: {
+        ...natAdd.provenance!,
+        rawFoModule: {
+          ...natAdd.provenance!.rawFoModule,
+          fns: [{ ...natAdd.provenance!.rawFoModule.fns[0], body: { tag: "leaf" as const } }],
+        },
+      },
+    }
+    const badCore = verifyAutoCompiledDefStructural(sAuto, s, harness, tamperedCore, coreByHandle)
+    expect(badCore.ok).toBe(false)
+    expect(badCore.stage).toBe("verify-core-mod")
+
+    const tamperedOpt = {
+      ...natAdd,
+      foModule: {
+        ...natAdd.foModule,
+        fns: [{ ...natAdd.foModule.fns[0], body: { tag: "leaf" as const } }],
+      },
+    }
+    const badOpt = verifyAutoCompiledDefStructural(sAuto, s, harness, tamperedOpt, coreByHandle)
+    expect(badOpt.ok).toBe(false)
+    expect(badOpt.stage).toBe("verify-opt-mod")
+    sAuto.dispose()
 
     // 3. Per-function kernel link certificates (`f <-> Fo.eval`) for straight-line, non-tail recursive,
     //    higher-order callback (`map`), and `T_1` checker helper (`ext_get`) — zero loop invariants!
@@ -248,5 +289,5 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
     expect(by.get("c_add")).toBe(leaf)
     expect(by.get("c_map")).toBe(leaf)
     expect(by.get("c_ext_get")).toBe(leaf)
-  }, 180000)
+  }, 240000)
 })

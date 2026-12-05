@@ -42,25 +42,31 @@ import {
 } from "../evaluators/wasm-eval/flywheel/proof-tactic.js"
 
 describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Acceleration, Disp Proof Tactic, and F2 Linear-Memory Self-Hosting", () => {
-  it("App 1 + Item 2: DAG-safe TConst compiles T_1 advance_ev + T_0 seed_engine, F0b certifies ext_get/ext_put/raw_occurs, and cold typechecking drops >5x steps", () => {
+  it("App 1 + Item 2: CompCert-style structural certification certifies T_1 advance_ev & T_0 seed_engine under strictKernel: true (>5x fewer steps on lib/option.disp and >10x on seed.test.disp, 0 fallbacks)", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-app1-"))
     try {
       const store = new RefinementStore(dir)
       const pop = populateKernelAutoViews(store, {
         certifyCoreInKernel: true,
-        verifyCompilerTheorem: false, // universal compiler theorem proved in flywheel-f0.test.ts
+        verifyCompilerTheorem: false, // all 45 universal `Fo.certify_all` theorems proved in flywheel-f0.test.ts
         includeBroadAuto: true,
         includeOuterLoop: true,
         breakEvenOnly: true,
       })
-      expect(pop.kernelCertifiedCount).toBe(5) // ext_get + ext_put + app_lookup + app_put + raw_occurs certified live from CoreExpr!
-      expect(pop.entries.some(e => e.name === "advance_ev")).toBe(true)
+      // All 10 break-even T_1 kernel helpers INCLUDING `advance_ev` are now genuinely `"kernel-certified"`!
+      expect(pop.kernelCertifiedCount).toBe(10)
+      const advEntry = pop.entries.find(e => e.name === "advance_ev")
+      expect(advEntry?.proofKind).toBe("kernel-certified")
 
-      const seedPop = populateSeedAutoViews(store)
+      const seedPop = populateSeedAutoViews(store, {
+        certifyInKernel: true,
+        verifyCompilerTheorem: false,
+      })
       expect(seedPop.entries.length).toBeGreaterThanOrEqual(8)
-      expect(seedPop.entries.some(e => e.name === "seed_engine")).toBe(true)
+      expect(seedPop.kernelCertifiedCount).toBe(seedPop.entries.length)
+      expect(seedPop.entries.find(e => e.name === "seed_engine")?.proofKind).toBe("kernel-certified")
 
-      // Cold typecheck `lib/option.disp`: pure Disp vs strictKernel F0b vs full F0a (`advance_ev`)
+      // Cold typecheck `lib/option.disp`: pure Disp vs `strictKernel: true` (now installs `advance_ev`!)
       const base = benchTypecheckWithStore("lib/option.disp", { label: "baseline", useStore: false })
       const strictF0b = benchTypecheckWithStore("lib/option.disp", {
         label: "strict-F0b",
@@ -68,28 +74,27 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
         strictKernel: true,
         useStore: true,
       })
-      const fullF0a = benchTypecheckWithStore("lib/option.disp", {
-        label: "full-F0a",
-        storeDir: dir,
-        strictKernel: false,
-        useStore: true,
-      })
 
       expect(strictF0b.decls).toBe(base.decls)
-      expect(fullF0a.decls).toBe(base.decls)
-      expect(strictF0b.installedViews.length).toBe(5)
+      expect(strictF0b.installedViews.length).toBe(10)
+      expect(strictF0b.installedViews.some(v => v.startsWith("advance_ev("))).toBe(true)
       expect(strictF0b.morphismFallbacks).toBe(0)
-      expect(strictF0b.interactions).toBeLessThan(base.interactions)
-      expect(fullF0a.morphismFallbacks).toBe(0)
-      expect(base.interactions / Math.max(1, fullF0a.interactions)).toBeGreaterThan(5)
+      expect(base.interactions / Math.max(1, strictF0b.interactions)).toBeGreaterThan(5)
 
-      // T_0 seed kernel test suite (`seed/seed.test.disp`): 64/64 pass + >2x step reduction
+      // T_0 seed kernel test suite (`seed/seed.test.disp`): 64/64 pass + >10x step reduction under `strictKernel: true`!
       const seedBase = benchRunFileWithStore("seed/seed.test.disp", { label: "seed-base", useStore: false })
-      const seedOpt = benchRunFileWithStore("seed/seed.test.disp", { label: "seed-opt", storeDir: dir, useStore: true })
-      expect(seedOpt.passed).toBe(seedBase.passed)
-      expect(seedOpt.failed).toBe(0)
-      expect(seedOpt.installed.length).toBeGreaterThanOrEqual(8)
-      expect(seedBase.steps / Math.max(1, seedOpt.steps)).toBeGreaterThan(2)
+      const seedStrict = benchRunFileWithStore("seed/seed.test.disp", {
+        label: "seed-strict",
+        storeDir: dir,
+        strictKernel: true,
+        useStore: true,
+      })
+      expect(seedStrict.passed).toBe(seedBase.passed)
+      expect(seedStrict.failed).toBe(0)
+      expect(seedStrict.fallbacks).toBe(0)
+      expect(seedStrict.installed.length).toBeGreaterThanOrEqual(8)
+      expect(seedStrict.installed.some(v => v.startsWith("seed_engine("))).toBe(true)
+      expect(seedBase.steps / Math.max(1, seedStrict.steps)).toBeGreaterThan(10)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

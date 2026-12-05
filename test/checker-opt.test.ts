@@ -75,16 +75,20 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
         includeOuterLoop: false,
         breakEvenOnly: false,
       })
-      const sPop = populateSeedAutoViews(store)
+      const sPop = populateSeedAutoViews(store, {
+        certifyInKernel: true,
+        verifyCompilerTheorem: false,
+      })
 
       for (const req of ["app_lookup", "app_put", "ext_get", "ext_put"]) {
         expect(kPop.entries.some(e => e.name === req), `missing T_1 view ${req}`).toBe(true)
       }
       expect(sPop.entries.some(e => e.name === "seed_engine")).toBe(true)
+      expect(sPop.entries.find(e => e.name === "seed_engine")?.proofKind).toBe("kernel-certified")
 
-      // End-to-end verification of `seed/t05/soundness.disp` via `T_0` with auto-compiled `seed_engine`:
-      // baseline pure Disp takes >43M steps; with auto-compiled `seed_engine` WTModule it finishes in <200k steps!
-      const s = wasmEvalBackend.createSession() as WasmEvalSession
+      // End-to-end verification of `seed/t05/soundness.disp` via `T_0` with kernel-certified `seed_engine`
+      // under `strictKernel: true`: pure Disp takes >43M steps; with certified `seed_engine` WTModule <200k steps!
+      const s = wasmEvalBackend.createSession({ strictKernel: true }) as WasmEvalSession
       try {
         const installer = createOptInstaller(s as unknown as Session<Tree>, {
           objective: "x86-latency",

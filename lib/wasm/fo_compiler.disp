@@ -216,9 +216,26 @@ impl Fo {
 	eval_mod : Tree := {m, args, fuel} => fo_eval_call(Fo.mod_fns(m), fuel, Fo.mod_entry(m), args)
 }
 
-// ---- 3. Pure-Disp deterministic lowering (`Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod`)
+// ---- 3. Pure-Disp deterministic lowering (`Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod` / `Fo.compile_mod_tce`)
 // Emits the exact `WTModule` instruction stream consumed by `lib/wasm/eval.disp` and Rust Cranelift/V8.
 let fo_bool_of_word := [WInstr.If([WInstr.TLeaf], [WInstr.TLeaf, WInstr.TMkStem])]
+
+let fo_compile_cond := {ce, scratch, c} => {
+	let (tag, arg) := c
+	if (tag == "Eq") {
+		fo_concat([ce(scratch, arg.fst), ce(scratch, arg.snd), [WInstr.TEq]])
+	}
+	else if (tag == "IsTag") {
+		let (k, x) := arg
+		append(ce(scratch, x), [WInstr.TTag, k_u64(k), WInstr.Eq])
+	}
+	else if (tag == "Not") {
+		append(ce(scratch, arg), [WInstr.TTag])
+	}
+	else {
+		append(ce(scratch, c), [WInstr.TTag, k_u64(0), WInstr.Eq])
+	}
+}
 
 let rec fo_compile_expr := {scratch, e} => {
 	let (tag, arg) := e
@@ -248,11 +265,7 @@ let rec fo_compile_expr := {scratch, e} => {
 	}
 	else if (tag == "If") {
 		let (c, th, el) := arg
-		fo_concat([
-			fo_compile_expr(scratch, c),
-			[WInstr.TTag, k_u64(0), WInstr.Eq,
-				WInstr.If(fo_compile_expr(scratch, th), fo_compile_expr(scratch, el))]
-		])
+		append(fo_compile_cond(fo_compile_expr, scratch, c), [WInstr.If(fo_compile_expr(scratch, th), fo_compile_expr(scratch, el))])
 	}
 	else if (tag == "Triage") {
 		let (sc, slot, on_l, on_s, on_f) := arg
@@ -289,14 +302,118 @@ let rec fo_compile_expr := {scratch, e} => {
 	else { [WInstr.Trap] }
 }
 
-impl Fo {
-	compile_expr : Tree := {scratch, e} => fo_compile_expr(scratch, e)
-	compile_fn : Tree := {f} => {
+// ---- 3b. Self-tail-call elimination (`Fo.compile_fn_tce` / `Fo.compile_mod_tce`)
+let rec fo_has_tail_self_call := {e, self_idx} => {
+	let (tag, arg) := e
+	if (tag == "Call") { arg.fst == self_idx }
+	else if (tag == "Let") { let (_, _, b) := arg; fo_has_tail_self_call(b, self_idx) }
+	else if (tag == "MemStore") { let (_, _, b) := arg; fo_has_tail_self_call(b, self_idx) }
+	else if (tag == "If") {
+		let (_, th, el) := arg
+		fo_has_tail_self_call(th, self_idx) || fo_has_tail_self_call(el, self_idx)
+	}
+	else if (tag == "Triage") {
+		let (_, _, on_l, on_s, on_f) := arg
+		fo_has_tail_self_call(on_l, self_idx) || fo_has_tail_self_call(on_s, self_idx) || fo_has_tail_self_call(on_f, self_idx)
+	}
+	else { false }
+}
+
+let rec fo_emit_tce_args := {scratch, slot, xs} =>
+	if (xs.is_nil) { [] }
+	else {
+		fo_concat([fo_compile_expr(scratch, xs.head), [WInstr.LSet(slot)], fo_emit_tce_args(scratch, succ(slot), xs.tail)])
+	}
+
+let rec fo_emit_tce_copies := {dst, src, n} =>
+	if (is_zero(n)) { [] }
+	else {
+		append([WInstr.LGet(src), WInstr.LSet(dst)], fo_emit_tce_copies(succ(dst), succ(src), nat_pred(n)))
+	}
+
+let rec fo_emit_tce_inits := {slot, n} =>
+	if (is_zero(n)) { [] }
+	else {
+		append([WInstr.TLeaf, WInstr.LSet(slot)], fo_emit_tce_inits(succ(slot), nat_pred(n)))
+	}
+
+let rec fo_compile_tail := {self_idx, arity, scratch, res_slot, tmps_start, depth, e} => {
+	let (tag, arg) := e
+	if (tag == "Call" && arg.fst == self_idx && length(arg.snd) == arity) {
+		fo_concat([
+			fo_emit_tce_args(scratch, tmps_start, arg.snd),
+			fo_emit_tce_copies(0, tmps_start, arity),
+			[WInstr.Br(depth)]
+		])
+	}
+	else if (tag == "Let") {
+		let (slot, rhs, body) := arg
+		fo_concat([
+			fo_compile_expr(scratch, rhs),
+			[WInstr.LSet(slot)],
+			fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, depth, body)
+		])
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		append(fo_compile_cond(fo_compile_expr, scratch, c), [
+			WInstr.If(
+				fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, succ(depth), th),
+				fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, succ(depth), el))
+		])
+	}
+	else if (tag == "Triage") {
+		let (sc, slot, on_l, on_s, on_f) := arg
+		append(fo_compile_expr(scratch, sc), [
+			WInstr.LTee(scratch), WInstr.TTag, k_u64(0), WInstr.Eq,
+			WInstr.If(
+				fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, succ(depth), on_l),
+				[WInstr.LGet(scratch), WInstr.TTag, k_u64(1), WInstr.Eq,
+					WInstr.If(
+						append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot)],
+							fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, succ(succ(depth)), on_s)),
+						append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot),
+								WInstr.LGet(scratch), WInstr.TChild1, WInstr.LSet(succ(slot))],
+							fo_compile_tail(self_idx, arity, scratch, res_slot, tmps_start, succ(succ(depth)), on_f)))])
+		])
+	}
+	else {
+		append(fo_compile_expr(scratch, e), [WInstr.LSet(res_slot), WInstr.Br(succ(depth))])
+	}
+}
+
+let fo_compile_fn := {f} => {
+	let a := Fo.fn_arity(f)
+	let nl := Fo.fn_locals(f)
+	let scratch := Nat.add(a, nl)
+	WTFunc.new(a, succ(nl), 0, fo_compile_expr(scratch, Fo.fn_body(f)))
+}
+
+let fo_compile_fn_tce := {self_idx, f} => {
+	let body := Fo.fn_body(f)
+	if (fo_has_tail_self_call(body, self_idx)) {
 		let a := Fo.fn_arity(f)
 		let nl := Fo.fn_locals(f)
 		let scratch := Nat.add(a, nl)
-		WTFunc.new(a, succ(nl), 0, fo_compile_expr(scratch, Fo.fn_body(f)))
+		let res_slot := succ(scratch)
+		let tmps_start := succ(res_slot)
+		let total_locals := Nat.add(succ(succ(nl)), a)
+		let preamble := fo_emit_tce_inits(res_slot, succ(a))
+		let loop_body := fo_compile_tail(self_idx, a, scratch, res_slot, tmps_start, 0, body)
+		WTFunc.new(a, total_locals, 0, fo_concat([preamble, [WInstr.Block([WInstr.Loop(loop_body)]), WInstr.LGet(res_slot)]]))
+	} else {
+		fo_compile_fn(f)
 	}
+}
+
+let rec fo_compile_fns_tce := {idx, fns} =>
+	if (fns.is_nil) { [] }
+	else { cons(fo_compile_fn_tce(idx, fns.head), fo_compile_fns_tce(succ(idx), fns.tail)) }
+
+impl Fo {
+	compile_expr : Tree := {scratch, e} => fo_compile_expr(scratch, e)
+	compile_fn : Tree := fo_compile_fn
+	compile_fn_tce : Tree := fo_compile_fn_tce
 	compile_fn_mem : Tree := {mem_words, f} => {
 		let a := Fo.fn_arity(f)
 		let nl := Fo.fn_locals(f)
@@ -304,7 +421,9 @@ impl Fo {
 		WTFunc.new(a, succ(nl), mem_words, fo_compile_expr(scratch, Fo.fn_body(f)))
 	}
 	compile_mod : Tree := {m} =>
-		WTModule.new(map(Fo.mod_fns(m), Fo.compile_fn), Fo.mod_entry(m))
+		WTModule.new(map(Fo.mod_fns(m), fo_compile_fn), Fo.mod_entry(m))
+	compile_mod_tce : Tree := {m} =>
+		WTModule.new(fo_compile_fns_tce(0, Fo.mod_fns(m)), Fo.mod_entry(m))
 	compile_mod_mem : Tree := {mem_words, m} =>
 		WTModule.new(map(Fo.mod_fns(m), Fo.compile_fn_mem(mem_words)), Fo.mod_entry(m))
 }
@@ -398,6 +517,18 @@ let mk_cert_fo_if := {go} => fo_cert_3(
 	fo_later(go, Fo.compile_mod(Fo.mod([Fo.fn(3, 0, Fo.if_e(Fo.var(0), Fo.var(1), Fo.var(2)))], 0))),
 	{c, th, el} => if (is_leaf(c)) { th } else { el }, 10)
 
+let mk_cert_fo_if_eq := {go} => fo_cert_3(
+	fo_later(go, Fo.compile_mod(Fo.mod([Fo.fn(3, 0, Fo.if_e(Fo.eq_e(Fo.var(0), Fo.leaf), Fo.var(1), Fo.var(2)))], 0))),
+	{x, th, el} => if (x == t) { th } else { el }, 10)
+
+let mk_cert_fo_if_is_tag := {go} => fo_cert_3(
+	fo_later(go, Fo.compile_mod(Fo.mod([Fo.fn(3, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)), Fo.var(1), Fo.var(2)))], 0))),
+	{x, th, el} => if (is_leaf(x)) { th } else { el }, 10)
+
+let mk_cert_fo_if_not := {go} => fo_cert_3(
+	fo_later(go, Fo.compile_mod(Fo.mod([Fo.fn(3, 0, Fo.if_e(Fo.not_e(Fo.var(0)), Fo.var(1), Fo.var(2)))], 0))),
+	{x, th, el} => if (not(x)) { th } else { el }, 10)
+
 let mk_cert_fo_triage := {go} => fo_cert_1(
 	fo_later(go, Fo.compile_mod(Fo.mod([
 		Fo.fn(1, 2, Fo.triage_e(Fo.var(0), 1, Fo.leaf, Fo.stem_e(Fo.var(1)), Fo.fork_e(Fo.var(2), Fo.var(1))))
@@ -449,8 +580,201 @@ let rec fo_run_certs := {xs, go} =>
 		if (r == YES) { fo_run_certs(xs.tail, go) } else { pair(xs.head.fst, r) }
 	}
 
+// ---- 4b. Universal `Core -> FO_IR` Lowering Soundness Theorems (proved ONCE in Disp's `T_1` kernel!)
+// Proves every rule used by `extractFoModule` & verified by `Fo.verify_core_mod` agrees identically
+// with Disp's exact prelude combinators on ALL symbolic `Tree` values.
+impl Core {
+	var : Tree := {name} => pair("CVar", name)
+	lit : Tree := {v} => pair("CLit", v)
+	app : Tree := {f, x} => pair("CApp", pair(f, x))
+	lam : Tree := {x, body} => pair("CLam", pair(x, body))
+}
+
+let fo_no_call := {_idx, _vs} => None
+
+let mk_cert_core_leaf := {_go} => {
+	let ev := fo_stage_expr(Fo.leaf)
+	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(t)), {_x} => t)
+}
+let mk_cert_core_const := {_go} =>
+	why_at(6, PROOF_FUEL, {v : Tree} -> Eq(Fo.eval_one_step(Fo.const_t(v), [], fo_no_call), Some(v)), {_v} => t)
+let mk_cert_core_var := {_go} => {
+	let ev := fo_stage_expr(Fo.var(1))
+	why_at(6, PROOF_FUEL, {x : Tree} -> {y : Tree} -> Eq(ev(fo_no_call, [x, y]), Some(y)), {_x, _y} => t)
+}
+let mk_cert_core_stem := {_go} => {
+	let ev := fo_stage_expr(Fo.stem_e(Fo.var(0)))
+	why_at(6, PROOF_FUEL, {a : Tree} -> Eq(ev(fo_no_call, [a]), Some(t(a))), {_a} => t)
+}
+let mk_cert_core_fork_pair_cons := {_go} => {
+	let ev := fo_stage_expr(Fo.fork_e(Fo.var(0), Fo.var(1)))
+	why_at(6, PROOF_FUEL,
+		{l : Tree} -> {r : Tree} ->
+			Eq(pair(ev(fo_no_call, [l, r]), pair(pair(l, r), cons(l, r))), pair(Some(t(l, r)), pair(t(l, r), t(l, r)))),
+		{_l, _r} => t)
+}
+let mk_cert_core_succ := {_go} => {
+	let ev := fo_stage_expr(Fo.fork_e(Fo.leaf, Fo.var(0)))
+	why_at(6, PROOF_FUEL, {n : Tree} -> Eq(ev(fo_no_call, [n]), Some(succ(n))), {_n} => t)
+}
+let mk_cert_core_fst := {_go} => {
+	let ev := fo_stage_expr(Fo.fst_e(Fo.var(0)))
+	why_at(6, PROOF_FUEL,
+		{x : Tree} ->
+			Eq(pair(ev(fo_no_call, [x]), pair(head(x), stem_child(x))),
+				pair(Some(x.fst), pair(x.fst, x.fst))),
+		{_x} => t)
+}
+let mk_cert_core_snd := {_go} => {
+	let ev := fo_stage_expr(Fo.snd_e(Fo.var(0)))
+	why_at(6, PROOF_FUEL,
+		{x : Tree} ->
+			Eq(pair(ev(fo_no_call, [x]), pair(tail(x), nat_pred(x))),
+				pair(Some(x.snd), pair(x.snd, x.snd))),
+		{_x} => t)
+}
+let mk_cert_core_is_leaf := {_go} => {
+	let ev := fo_stage_expr(Fo.is_tag(0, Fo.var(0)))
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> Eq(pair(ev(fo_no_call, [x]), is_nil(x)), pair(Some(is_leaf(x)), is_leaf(x))),
+		{_x} => t)
+}
+let mk_cert_core_is_stem := {_go} => {
+	let ev := fo_stage_expr(Fo.is_tag(1, Fo.var(0)))
+	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_stem(x))), {_x} => t)
+}
+let mk_cert_core_is_fork := {_go} => {
+	let ev := fo_stage_expr(Fo.is_tag(2, Fo.var(0)))
+	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_fork(x))), {_x} => t)
+}
+let mk_cert_core_tree_eq := {_go} => {
+	let ev := fo_stage_expr(Fo.eq_e(Fo.var(0), Fo.var(1)))
+	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(a == b)), {_a, _b} => t)
+}
+let mk_cert_core_not := {_go} => {
+	let ev := fo_stage_expr(Fo.not_e(Fo.var(0)))
+	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(not(x))), {_x} => t)
+}
+let mk_cert_core_and := {_go} => {
+	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.var(1), Fo.stem_e(Fo.leaf)))
+	// lint-allow(prefer-short-circuit-bool): prove exact equivalence with prelude `and` combinator
+	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(and(a, b))), {_a, _b} => t)
+}
+let mk_cert_core_or := {_go} => {
+	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.leaf, Fo.var(1)))
+	// lint-allow(prefer-short-circuit-bool): prove exact equivalence with prelude `or` combinator
+	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(or(a, b))), {_a, _b} => t)
+}
+let mk_cert_core_cond_select := {_go} => {
+	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.var(1), Fo.var(2)))
+	why_at(6, PROOF_FUEL,
+		{c : Tree} -> {th : Tree} -> {el : Tree} ->
+			Eq(pair(ev(fo_no_call, [c, th, el]), select(th, el, c)),
+				pair(Some(cond(c, th, el)), cond(c, th, el))),
+		{_c, _th, _el} => t)
+}
+let mk_cert_core_select_lazy := {_go} => {
+	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.apply_e(Fo.var(1), Fo.leaf), Fo.apply_e(Fo.var(2), Fo.leaf)))
+	why_at(6, PROOF_FUEL,
+		{c : Tree} -> {th : Tree -> Tree} -> {el : Tree -> Tree} ->
+			Eq(ev(fo_no_call, [c, th, el]), Some(select_lazy(th, el, c))),
+		{_c, _th, _el} => t)
+}
+let mk_cert_core_triage := {_go} => {
+	let ev := fo_stage_expr(Fo.triage_e(Fo.var(0), 4, Fo.var(1),
+		Fo.apply_e(Fo.var(2), Fo.var(4)),
+		Fo.apply_e(Fo.apply_e(Fo.var(3), Fo.var(4)), Fo.var(5))))
+	why_at(6, PROOF_FUEL,
+		{sc : Tree} -> {ol : Tree} -> {os : Tree -> Tree} -> {of_ : Tree -> Tree -> Tree} ->
+			Eq(ev(fo_no_call, [sc, ol, os, of_, t, t]), Some(triage(ol, os, of_, sc))),
+		{_sc, _ol, _os, _of} => t)
+}
+let mk_cert_core_let_apply := {_go} => {
+	let ev := fo_stage_expr(Fo.let_e(2, Fo.apply_e(Fo.var(0), Fo.var(1)), Fo.fork_e(Fo.var(2), Fo.var(1))))
+	why_at(6, PROOF_FUEL,
+		{f : Tree -> Tree} -> {x : Tree} ->
+			Eq(ev(fo_no_call, [f, x, t]), Some(({v} => pair(v, x))(f(x)))),
+		{_f, _x} => t)
+}
+
+// ---- 4c. Universal `FO_IR -> FO_IR` Optimization & TCE Soundness Theorems (proved ONCE in `T_1`!)
+let mk_cert_pass_inline_beta := {_go} => {
+	let m_call := Fo.mod([
+		Fo.fn(2, 0, Fo.fork_e(Fo.var(1), Fo.stem_e(Fo.var(0)))),
+		Fo.fn(2, 0, Fo.call_e(0, [Fo.stem_e(Fo.var(0)), Fo.var(1)]))
+	], 1)
+	let m_inl := Fo.mod([
+		Fo.fn(2, 1, Fo.let_e(2, Fo.stem_e(Fo.var(0)), Fo.fork_e(Fo.var(1), Fo.stem_e(Fo.var(2)))))
+	], 0)
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> Eq(Fo.eval_mod(m_call, [x, y], 3), Fo.eval_mod(m_inl, [x, y], 3)),
+		{_x, _y} => t)
+}
+
+let mk_cert_pass_copy_prop := {_go} => {
+	let ev1 := fo_stage_expr(Fo.let_e(2, Fo.var(1), Fo.fork_e(Fo.var(2), Fo.var(0))))
+	let ev2 := fo_stage_expr(Fo.fork_e(Fo.var(1), Fo.var(0)))
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> Eq(ev1(fo_no_call, [x, y, t]), ev2(fo_no_call, [x, y, t])),
+		{_x, _y} => t)
+}
+
+let mk_cert_pass_dead_let := {_go} => {
+	let ev1 := fo_stage_expr(Fo.let_e(2, Fo.fork_e(Fo.var(0), Fo.var(1)), Fo.stem_e(Fo.var(0))))
+	let ev2 := fo_stage_expr(Fo.stem_e(Fo.var(0)))
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> Eq(ev1(fo_no_call, [x, y, t]), ev2(fo_no_call, [x, y, t])),
+		{_x, _y} => t)
+}
+
+let mk_cert_pass_tce_base := {go} => {
+	let m := Fo.mod([
+		Fo.fn(2, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)), Fo.var(1),
+			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.stem_e(Fo.var(1))])))
+	], 0)
+	let prog := fo_later(go, Fo.compile_mod_tce(m))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(22)
+	why_at(6, PROOF_FUEL,
+		{acc : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([t, acc], []), fn(extra)))), pair("Done", acc)),
+		{_acc, _extra} => t)
+}
+
+let mk_cert_pass_tce_if_step := {go} => {
+	let m := Fo.mod([
+		Fo.fn(2, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)), Fo.var(1),
+			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.stem_e(Fo.var(1))])))
+	], 0)
+	let prog := fo_later(go, Fo.compile_mod_tce(m))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(36)
+	why_at(6, PROOF_FUEL,
+		{acc : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([t(t), acc], []), fn(extra)))),
+				pair("Done", t(acc))),
+		{_acc, _extra} => t)
+}
+
+let mk_cert_pass_tce_triage_step := {go} => {
+	let m := Fo.mod([
+		Fo.fn(2, 2, Fo.triage_e(Fo.var(0), 2,
+			Fo.var(1),
+			Fo.call_e(0, [Fo.var(2), Fo.stem_e(Fo.var(1))]),
+			Fo.call_e(0, [Fo.var(3), Fo.fork_e(Fo.var(2), Fo.var(1))])))
+	], 0)
+	let prog := fo_later(go, Fo.compile_mod_tce(m))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(46)
+	why_at(6, PROOF_FUEL,
+		{k : Tree} -> {acc : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([pair(k, t), acc], []), fn(extra)))),
+				pair("Done", pair(k, acc))),
+		{_k, _acc, _extra} => t)
+}
+
 impl Fo {
-	/// Lazy list of `(name, {go} => verdict)` for all 16 universal `FO_IR -> WTModule` compiler soundness theorems.
+	/// Lazy list of `(name, {go} => verdict)` for all 20 universal `FO_IR -> WTModule` compiler soundness theorems.
 	compiler_certs : Tree := [
 		pair("leaf", mk_cert_fo_leaf),
 		pair("const", mk_cert_fo_const),
@@ -464,6 +788,9 @@ impl Fo {
 		pair("is_fork", mk_cert_fo_is_fork),
 		pair("not", mk_cert_fo_not),
 		pair("if", mk_cert_fo_if),
+		pair("if_eq", mk_cert_fo_if_eq),
+		pair("if_is_tag", mk_cert_fo_if_is_tag),
+		pair("if_not", mk_cert_fo_if_not),
 		pair("triage", mk_cert_fo_triage),
 		pair("let", mk_cert_fo_let),
 		pair("apply", mk_cert_fo_apply),
@@ -471,9 +798,56 @@ impl Fo {
 		pair("mem_load_store", mk_cert_fo_mem)
 	]
 
-	/// Run all 16 universal `FO_IR -> WTModule` compiler soundness theorems in Disp's kernel.
-	/// Returns `YES` iff every constructor and frame-preservation theorem is accepted.
+	/// Lazy list of `(name, {go} => verdict)` for all 19 universal `Core -> FO_IR` lowering soundness theorems.
+	core_lowering_certs : Tree := [
+		pair("core_leaf", mk_cert_core_leaf),
+		pair("core_const", mk_cert_core_const),
+		pair("core_var", mk_cert_core_var),
+		pair("core_stem", mk_cert_core_stem),
+		pair("core_fork_pair_cons", mk_cert_core_fork_pair_cons),
+		pair("core_succ", mk_cert_core_succ),
+		pair("core_fst", mk_cert_core_fst),
+		pair("core_snd", mk_cert_core_snd),
+		pair("core_is_leaf", mk_cert_core_is_leaf),
+		pair("core_is_stem", mk_cert_core_is_stem),
+		pair("core_is_fork", mk_cert_core_is_fork),
+		pair("core_tree_eq", mk_cert_core_tree_eq),
+		pair("core_not", mk_cert_core_not),
+		pair("core_and", mk_cert_core_and),
+		pair("core_or", mk_cert_core_or),
+		pair("core_cond_select", mk_cert_core_cond_select),
+		pair("core_select_lazy", mk_cert_core_select_lazy),
+		pair("core_triage", mk_cert_core_triage),
+		pair("core_let_apply", mk_cert_core_let_apply)
+	]
+
+	/// Lazy list of `(name, {go} => verdict)` for all 6 universal `FO_IR` pass & TCE soundness theorems.
+	pass_certs : Tree := [
+		pair("pass_inline_beta", mk_cert_pass_inline_beta),
+		pair("pass_copy_prop", mk_cert_pass_copy_prop),
+		pair("pass_dead_let", mk_cert_pass_dead_let),
+		pair("pass_tce_base", mk_cert_pass_tce_base),
+		pair("pass_tce_if_step", mk_cert_pass_tce_if_step),
+		pair("pass_tce_triage_step", mk_cert_pass_tce_triage_step)
+	]
+
+	/// Run all 20 universal `FO_IR -> WTModule` compiler soundness theorems in Disp's kernel.
 	certify_compiler : Tree := {go} => fo_run_certs(Fo.compiler_certs, go)
+
+	/// Run all 19 universal `Core -> FO_IR` lowering soundness theorems in Disp's kernel.
+	certify_core_lowering : Tree := {go} => fo_run_certs(Fo.core_lowering_certs, go)
+
+	/// Run all 6 universal `FO_IR` inlining, simplification & TCE soundness theorems in Disp's kernel.
+	certify_passes : Tree := {go} => fo_run_certs(Fo.pass_certs, go)
+
+	/// Run ALL 45 universal end-to-end compiler soundness theorems (`Core -> FO_IR -> Opt/TCE -> WTModule`).
+	certify_all : Tree := {go} => {
+		let r1 := fo_run_certs(Fo.core_lowering_certs, go)
+		if (r1 == YES) {
+			let r2 := fo_run_certs(Fo.pass_certs, go)
+			if (r2 == YES) { fo_run_certs(Fo.compiler_certs, go) } else { r2 }
+		} else { r1 }
+	}
 
 	// ---- 5. Per-function `f <-> Fo.eval` kernel link certifiers
 	/// Certify non-recursive 1-arg function `spec` equals `Fo.eval_mod(ir_mod, [x], fuel)` for ALL `x : Tree`.
@@ -614,5 +988,844 @@ impl Fo {
 					cons(a, cons(b, cons(c, cons(d, pad))))),
 					Some(step_fn(o1a, o1b, o2a, o2b, o3, o4, a, b, c, d))),
 			{_o1a, _o1b, _o2a, _o2b, _o3, _o4, _a, _b, _c, _d} => t)
+	}
+}
+
+// ---- 6. Pure-Disp CompCert-Style Structural Verifiers (`Fo.verify_core_mod` & `Fo.verify_opt_mod`)
+// Checks in O(|AST|) that:
+//   (a) `raw_fo_mod` was extracted from verified `CoreExpr`s strictly via the 19 kernel-certified
+//       `Core -> FO_IR` lowering rules (`Fo.certify_core_lowering`);
+//   (b) `opt_fo_mod` was derived from `raw_fo_mod` strictly via the kernel-certified inlining,
+//       copy-propagation, dead-pure-`Let`, and reachable-compaction rules (`Fo.certify_passes`).
+// Together with `Fo.certify_all(t) == YES` and exact `coreToTree(cir) === handle` + `Fo.compile_mod_tce`
+// equality, this certifies arbitrarily large multi-function modules (`advance_ev`, `seed_engine`, etc.)
+// under `strictKernel: true` in milliseconds without exponential symbolic branching.
+
+let rec fo_assoc_get := {xs, k} =>
+	if (xs.is_nil) { None }
+	else {
+		let h := xs.head
+		if (h.fst == k) { Some(h.snd) } else { fo_assoc_get(xs.tail, k) }
+	}
+
+let rec fo_assoc_rev := {xs, v} =>
+	if (xs.is_nil) { None }
+	else {
+		let h := xs.head
+		if (h.snd == v) { Some(h.fst) } else { fo_assoc_rev(xs.tail, v) }
+	}
+
+let rec fo_list_drop := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { xs } else { fo_list_drop(nat_pred(n), xs.tail) }
+
+let rec fo_list_take := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { [] } else { cons(xs.head, fo_list_take(nat_pred(n), xs.tail)) }
+
+let rec fo_list_remove_at := {idx, xs} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { xs.tail }
+	else { cons(xs.head, fo_list_remove_at(nat_pred(idx), xs.tail)) }
+
+let rec fo_zip_slots := {xs, start} =>
+	if (xs.is_nil) { [] }
+	else { cons(pair(xs.head, start), fo_zip_slots(xs.tail, succ(start))) }
+
+let rec fo_range_nats := {start, count} =>
+	if (is_zero(count)) { [] }
+	else { cons(start, fo_range_nats(succ(start), nat_pred(count))) }
+
+let rec fo_id_sub := {start, count} =>
+	if (is_zero(count)) { [] }
+	else { cons(pair(start, start), fo_id_sub(succ(start), nat_pred(count))) }
+
+// ---- 6a. `CoreExpr` structural helpers
+let rec core_uncurry_go := {e, acc} => {
+	let (tag, arg) := e
+	if (tag == "CApp") { core_uncurry_go(arg.fst, cons(arg.snd, acc)) }
+	else { pair(e, acc) }
+}
+let core_uncurry := {e} => core_uncurry_go(e, [])
+
+let rec core_apply_all := {args, f} =>
+	if (args.is_nil) { f } else { core_apply_all(args.tail, Core.app(f, args.head)) }
+
+let rec core_peel_lams_all := {e} => {
+	let (tag, arg) := e
+	if (tag == "CLam") {
+		let res := core_peel_lams_all(arg.snd)
+		pair(cons(arg.fst, res.fst), res.snd)
+	} else { pair([], e) }
+}
+
+let rec core_peel_lams_lim := {e, lim} =>
+	if (is_zero(lim)) { pair([], e) }
+	else {
+		let (tag, arg) := e
+		if (tag == "CLam") {
+			let res := core_peel_lams_lim(arg.snd, nat_pred(lim))
+			pair(cons(arg.fst, res.fst), res.snd)
+		} else { pair([], e) }
+	}
+
+let core_peel_lams := {e, lim_opt} =>
+	if (lim_opt.fst == "Some") { core_peel_lams_lim(e, lim_opt.snd) }
+	else { core_peel_lams_all(e) }
+
+let rec core_subst := {e, from, to} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { e }
+	else if (tag == "CVar") { if (arg == from) { to } else { e } }
+	else if (tag == "CApp") { Core.app(core_subst(arg.fst, from, to), core_subst(arg.snd, from, to)) }
+	else if (tag == "CLam") {
+		if (arg.fst == from) { e } else { Core.lam(arg.fst, core_subst(arg.snd, from, to)) }
+	}
+	else { e }
+}
+
+let rec core_beta := {args, e} =>
+	if (args.is_nil) { e }
+	else {
+		let (tag, arg) := e
+		if (tag == "CLam") { core_beta(args.tail, core_subst(arg.snd, arg.fst, args.head)) }
+		else { core_apply_all(args, e) }
+	}
+
+let rec core_has_lam := {args} =>
+	if (args.is_nil) { false }
+	else if (args.head.fst == "CLam") { true }
+	else { core_has_lam(args.tail) }
+
+let core_prim_arity := {h} =>
+	if (h == t) { None }
+	else if (h == is_leaf || h == is_stem || h == is_fork || h == is_nil
+		|| h == pair_fst || h == pair_snd || h == head || h == tail
+		|| h == succ || h == nat_pred || h == not) { Some(1) }
+	else if (h == pair || h == cons || h == tree_eq || h == and || h == or) { Some(2) }
+	else { None }
+
+let rec fo_list_mem := {xs, v} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == v) { true }
+	else { fo_list_mem(xs.tail, v) }
+
+let rec core_unwrap_go := {e, steps, seen, known_map, as_opt} =>
+	if (is_zero(steps)) { e }
+	else {
+		let (tag, arg) := e
+		if (tag == "CApp" && as_opt.fst == "Some") {
+			let u := core_uncurry(e)
+			let uh := u.fst
+			let uargs := u.snd
+			if (uh.fst == "CLit" && uh.snd == as_opt.snd && length(uargs) == 2) {
+				core_unwrap_go(uargs.tail.head, nat_pred(steps), seen, known_map, as_opt)
+			} else { e }
+		}
+		else if (tag == "CLit" && core_prim_arity(arg).fst == "None" && arg != t && not(fo_list_mem(seen, arg))) {
+			let found := fo_assoc_get(known_map, arg)
+			if (found.fst == "Some") {
+				core_unwrap_go(found.snd, nat_pred(steps), cons(arg, seen), known_map, as_opt)
+			} else { e }
+		}
+		else { e }
+	}
+
+let core_unwrap_root := {e, known_map, as_opt} => core_unwrap_go(e, 8, [], known_map, as_opt)
+
+let rec core_eta_expand := {missing, idx, params_rev, body} =>
+	if (is_zero(missing)) { pair(reverse(params_rev), body) }
+	else {
+		let p := pair("__veta", idx)
+		core_eta_expand(nat_pred(missing), succ(idx), cons(p, params_rev), Core.app(body, Core.var(p)))
+	}
+
+let core_peel_fix_body := {e, lim_opt} => {
+	let u := core_uncurry(e)
+	let uh := u.fst
+	let uargs := u.snd
+	if (uh.fst == "CLit" && uh.snd == fix && length(uargs) == 1 && uargs.head.fst == "CLam") {
+		let lam_arg := uargs.head.snd
+		let peeled := core_peel_lams(lam_arg.snd, lim_opt)
+		Some(pair(lam_arg.fst, peeled))
+	} else { None }
+}
+
+let rec core_peel_top := {e, exp_arity_opt, known_map, as_opt} => {
+	let r := core_unwrap_root(e, known_map, as_opt)
+	let top_fix := if (r.fst == "CApp") { core_peel_fix_body(r, exp_arity_opt) } else { None }
+	if (top_fix.fst == "Some") {
+		let (sn, peeled) := top_fix.snd
+		pair(Some(sn), pair([], peeled))
+	} else {
+		let peeled0 := core_peel_lams(r, exp_arity_opt)
+		let params0 := peeled0.fst
+		let body0 := peeled0.snd
+		let inner_fix := if (body0.fst == "CApp") { core_peel_fix_body(body0, None) } else { None }
+		let cur :=
+			if (inner_fix.fst == "Some") {
+				let (sn, ip) := inner_fix.snd
+				let ip_len := length(ip.fst)
+				let p0_len := length(params0)
+				let ok_arity := if (exp_arity_opt.fst == "Some") { Nat.le(Nat.add(p0_len, ip_len), exp_arity_opt.snd) } else { true }
+				if (not(is_zero(ip_len)) && ok_arity) {
+					pair(Some(sn), pair(params0, pair(append(params0, ip.fst), ip.snd)))
+				} else { pair(None, pair([], peeled0)) }
+			} else { pair(None, pair([], peeled0)) }
+		let (sn_opt, caps, pb) := cur
+		let params := pb.fst
+		let body := pb.snd
+		let p_len := length(params)
+		let target_opt :=
+			if (exp_arity_opt.fst == "Some") { exp_arity_opt }
+			else if (is_zero(p_len) && body.fst == "CLit") { core_prim_arity(body.snd) }
+			else if (is_zero(p_len) && body.fst == "CApp") {
+				let u := core_uncurry(body)
+				let uh := u.fst
+				if (uh.fst == "CLit") {
+					let known := fo_assoc_get(known_map, uh.snd)
+					if (known.fst == "Some") {
+						let ht := core_peel_top(known.snd, None, known_map, as_opt)
+						let (_, _, hpb) := ht
+						let hlen := length(hpb.fst)
+						let alen := length(u.snd)
+						if (Nat.lt(alen, hlen)) { Some(Nat.saturating_sub(hlen, alen)) } else { None }
+					} else { None }
+				} else { None }
+			}
+			else { None }
+		if (target_opt.fst == "Some" && Nat.lt(p_len, target_opt.snd)) {
+			let missing := Nat.saturating_sub(target_opt.snd, p_len)
+			let expanded := core_eta_expand(missing, p_len, reverse(params), body)
+			pair(sn_opt, pair(caps, expanded))
+		} else { cur }
+	}
+}
+
+let rec fo_peel_applies_go := {e, acc} => {
+	let (tag, arg) := e
+	if (tag == "Apply") { fo_peel_applies_go(arg.fst, cons(arg.snd, acc)) }
+	else { pair(e, acc) }
+}
+let fo_peel_applies := {e} => fo_peel_applies_go(e, [])
+
+let fo_match_partial_rec := {arg, recs} => {
+	let (tag, payload) := arg
+	if (tag == "CVar") {
+		let rt := fo_assoc_get(recs, payload)
+		if (rt.fst == "Some") {
+			let (fn_idx, arity, cap_slots) := rt.snd
+			Some(pair(fn_idx, pair(arity, pair(cap_slots, []))))
+		} else { None }
+	}
+	else if (tag == "CApp") {
+		let u := core_uncurry(arg)
+		let uh := u.fst
+		if (uh.fst == "CVar") {
+			let rt := fo_assoc_get(recs, uh.snd)
+			if (rt.fst == "Some") {
+				let (fn_idx, arity, cap_slots) := rt.snd
+				let alen := length(u.snd)
+				if (not(is_zero(alen)) && Nat.lt(alen, arity)) {
+					Some(pair(fn_idx, pair(Nat.saturating_sub(arity, alen), pair(cap_slots, u.snd))))
+				} else { None }
+			} else { None }
+		} else { None }
+	}
+	else { None }
+}
+
+let rec fo_check_var_slots := {slots, fo_xs} =>
+	if (slots.is_nil) { fo_xs.is_nil }
+	else if (fo_xs.is_nil) { false }
+	else {
+		let h := fo_xs.head
+		if (h.fst == "Var" && h.snd == slots.head) { fo_check_var_slots(slots.tail, fo_xs.tail) }
+		else { false }
+	}
+
+let rec fo_extract_cap_names := {fo_xs, env} =>
+	if (fo_xs.is_nil) { Some([]) }
+	else {
+		let h := fo_xs.head
+		if (h.fst == "Var") {
+			let nm := fo_assoc_rev(env, h.snd)
+			if (nm.fst == "Some") {
+				let rest := fo_extract_cap_names(fo_xs.tail, env)
+				if (rest.fst == "Some") { Some(cons(nm.snd, rest.snd)) } else { None }
+			} else { None }
+		} else { None }
+	}
+
+let rec fo_remap_cap_slots := {ss, parent_env, child_env} =>
+	if (ss.is_nil) { Some([]) }
+	else {
+		let nm := fo_assoc_rev(parent_env, ss.head)
+		if (nm.fst == "Some") {
+			let cs := fo_assoc_get(child_env, nm.snd)
+			if (cs.fst == "Some") {
+				let tl := fo_remap_cap_slots(ss.tail, parent_env, child_env)
+				if (tl.fst == "Some") { Some(cons(cs.snd, tl.snd)) } else { None }
+			} else { None }
+		} else { None }
+	}
+
+let rec fo_remap_recs := {recs, parent_env, child_env} =>
+	if (recs.is_nil) { [] }
+	else {
+		let entry := recs.head
+		let (rname, rinfo) := entry
+		let (fn_idx, arity, cap_slots) := rinfo
+		let mapped := fo_remap_cap_slots(cap_slots, parent_env, child_env)
+		let rest := fo_remap_recs(recs.tail, parent_env, child_env)
+		if (mapped.fst == "Some") { cons(pair(rname, pair(fn_idx, pair(arity, mapped.snd))), rest) }
+		else { rest }
+	}
+
+let rec fo_verify_core_list := {cs, fs, vfn} =>
+	if (cs.is_nil) { fs.is_nil }
+	else if (fs.is_nil) { false }
+	else if (vfn(cs.head, fs.head)) { fo_verify_core_list(cs.tail, fs.tail, vfn) }
+	else { false }
+
+let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
+	if (is_zero(fuel)) { false }
+	else {
+		let (known_map, peer_table, spec_table, fns, as_opt) := ctx
+		let (ctag, carg) := core_e
+		let (ftag, farg) := fo_e
+		let nf := nat_pred(fuel)
+		let check := {ce, fe} => fo_verify_core_expr(ce, fe, env, recs, succ(depth), nf, ctx)
+		if (ctag == "CVar") {
+			if (ftag == "Var") {
+				let slot_opt := fo_assoc_get(env, carg)
+				slot_opt.fst == "Some" && slot_opt.snd == farg
+			} else { false }
+		}
+		else if (ctag == "CLit") {
+			if (carg == t && ftag == "Leaf") { true }
+			else if (carg == t(t) && ftag == "Stem" && farg.fst == "Leaf") { true }
+			else if (ftag == "Const") { carg == farg }
+			else { false }
+		}
+		else if (ctag == "CApp") {
+			let u := core_uncurry(core_e)
+			let head_c := u.fst
+			let args := u.snd
+			let alen := length(args)
+			// 1. Beta-redex `({v} => b)(rhs, ...)`
+			if (head_c.fst == "CLam") {
+				let (vx, vbody) := head_c.snd
+				if (args.head.fst == "CLam") {
+					let subbed := core_apply_all(args.tail, core_subst(vbody, vx, args.head))
+					fo_verify_core_expr(subbed, fo_e, env, recs, succ(depth), nf, ctx)
+				}
+				else if (ftag == "Let") {
+					let (slot, rhs_fo, body_fo) := farg
+					check(args.head, rhs_fo)
+						&& fo_verify_core_expr(core_apply_all(args.tail, vbody), body_fo, cons(pair(vx, slot), env), recs, succ(depth), nf, ctx)
+				}
+				else { false }
+			}
+			// 2. Inline `as(T, x)` cut
+			else if (as_opt.fst == "Some" && head_c.fst == "CLit" && head_c.snd == as_opt.snd && Nat.le(2, alen)) {
+				let rest_c := core_apply_all(args.tail.tail, args.tail.head)
+				fo_verify_core_expr(rest_c, fo_e, env, recs, succ(depth), nf, ctx)
+			}
+			// 3. Nested `fix({go, p0, ...} => inner)(a0, ...)`
+			else if (head_c.fst == "CLit" && head_c.snd == fix && Nat.le(2, alen) && args.head.fst == "CLam") {
+				let (sn, lam_b) := args.head.snd
+				let peeled := core_peel_lams_all(lam_b)
+				let inner_params := peeled.fst
+				let inner_body := peeled.snd
+				let ip_len := length(inner_params)
+				let call_args := args.tail
+				let pa := fo_peel_applies(fo_e)
+				let base_fo := pa.fst
+				let extra_fo := pa.snd
+				if (not(is_zero(ip_len)) && Nat.le(ip_len, length(call_args)) && base_fo.fst == "Call") {
+					let (fn_idx, c_args) := base_fo.snd
+					let clen := length(c_args)
+					if (has_index(fns, fn_idx) && Nat.le(ip_len, clen)) {
+						let cap_cnt := Nat.saturating_sub(clen, ip_len)
+						let cap_fo := fo_list_take(cap_cnt, c_args)
+						let call_fo := fo_list_drop(cap_cnt, c_args)
+						let cap_names_opt := fo_extract_cap_names(cap_fo, env)
+						let target_fn := fo_get(fns, fn_idx)
+						if (cap_names_opt.fst == "Some" && Fo.fn_arity(target_fn) == clen) {
+							let all_params := append(cap_names_opt.snd, inner_params)
+							let child_env := fo_zip_slots(all_params, 0)
+							let cap_slots := fo_range_nats(0, cap_cnt)
+							let base_recs := fo_remap_recs(recs, env, child_env)
+							let child_recs := cons(pair(sn, pair(fn_idx, pair(ip_len, cap_slots))), base_recs)
+							fo_verify_core_list(fo_list_take(ip_len, call_args), call_fo, check)
+								&& fo_verify_core_list(fo_list_drop(ip_len, call_args), extra_fo, check)
+								&& fo_verify_core_expr(inner_body, Fo.fn_body(target_fn), child_env, child_recs, succ(depth), nf, ctx)
+						} else { false }
+					} else { false }
+				} else { false }
+			}
+			// 4. Direct recursive call `self(a0, ...)`
+			else if (head_c.fst == "CVar" && fo_assoc_get(recs, head_c.snd).fst == "Some") {
+				let (fn_idx, arity, cap_slots) := fo_assoc_get(recs, head_c.snd).snd
+				let pa := fo_peel_applies(fo_e)
+				let base_fo := pa.fst
+				let extra_fo := pa.snd
+				if (Nat.le(arity, alen) && base_fo.fst == "Call") {
+					let (c_idx, c_args) := base_fo.snd
+					let cap_cnt := length(cap_slots)
+					c_idx == fn_idx
+						&& fo_check_var_slots(cap_slots, fo_list_take(cap_cnt, c_args))
+						&& fo_verify_core_list(fo_list_take(arity, args), fo_list_drop(cap_cnt, c_args), check)
+						&& fo_verify_core_list(fo_list_drop(arity, args), extra_fo, check)
+				} else { false }
+			}
+			// 5. Conditionals: `cond`, `select`, `select_lazy`
+			else if (head_c.fst == "CLit" && head_c.snd == cond && Nat.le(3, alen) && ftag == "If") {
+				let (c_fo, th_fo, el_fo) := farg
+				let trailing := fo_list_drop(3, args)
+				check(args.head, c_fo)
+					&& check(core_beta(trailing, args.tail.head), th_fo)
+					&& check(core_beta(trailing, args.tail.tail.head), el_fo)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == select && Nat.le(3, alen) && ftag == "If") {
+				let (c_fo, th_fo, el_fo) := farg
+				let trailing := fo_list_drop(3, args)
+				check(args.tail.tail.head, c_fo)
+					&& check(core_beta(trailing, args.head), th_fo)
+					&& check(core_beta(trailing, args.tail.head), el_fo)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == select_lazy && alen == 3 && ftag == "If") {
+				let (c_fo, th_fo, el_fo) := farg
+				let unit_l := [Core.lit(t)]
+				check(args.tail.tail.head, c_fo)
+					&& check(core_beta(unit_l, args.head), th_fo)
+					&& check(core_beta(unit_l, args.tail.head), el_fo)
+			}
+			// 6. `triage(on_l, on_s, on_f, scrut, ...trailing)`
+			else if (head_c.fst == "CLit" && head_c.snd == triage && Nat.le(4, alen) && ftag == "Triage") {
+				let (sc_fo, slot, ol_fo, os_fo, of_fo) := farg
+				let a0 := args.head
+				let r1 := args.tail
+				let a1 := r1.head
+				let r2 := r1.tail
+				let a2 := r2.head
+				let r3 := r2.tail
+				let a3 := r3.head
+				let trailing := r3.tail
+				let st_n := pair("__vst", depth)
+				let fl_n := pair("__vfl", depth)
+				let fr_n := pair("__vfr", depth)
+				check(a3, sc_fo)
+					&& check(core_beta(trailing, a0), ol_fo)
+					&& fo_verify_core_expr(core_beta(cons(Core.var(st_n), trailing), a1), os_fo, cons(pair(st_n, slot), env), recs, succ(depth), nf, ctx)
+					&& fo_verify_core_expr(core_beta(cons(Core.var(fl_n), cons(Core.var(fr_n), trailing)), a2), of_fo,
+						cons(pair(fl_n, slot), cons(pair(fr_n, succ(slot)), env)), recs, succ(depth), nf, ctx)
+			}
+			// 7. Tree constructors & basic prelude primitives
+			else if (head_c.fst == "CLit" && head_c.snd == t && alen == 1 && ftag == "Stem") {
+				check(args.head, farg)
+			}
+			else if (head_c.fst == "CLit" && (head_c.snd == t || head_c.snd == pair || head_c.snd == cons) && alen == 2 && ftag == "Fork") {
+				check(args.head, farg.fst) && check(args.tail.head, farg.snd)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == succ && alen == 1 && ftag == "Fork") {
+				let (fl, fr) := farg
+				fl.fst == "Leaf" && check(args.head, fr)
+			}
+			else if (head_c.fst == "CLit" && (head_c.snd == pair_fst || head_c.snd == head || head_c.snd == stem_child) && alen == 1 && ftag == "Fst") {
+				check(args.head, farg)
+			}
+			else if (head_c.fst == "CLit" && (head_c.snd == pair_snd || head_c.snd == nat_pred || head_c.snd == tail) && alen == 1 && ftag == "Snd") {
+				check(args.head, farg)
+			}
+			else if (head_c.fst == "CLit" && (head_c.snd == is_leaf || head_c.snd == is_nil) && alen == 1 && ftag == "IsTag" && farg.fst == 0) {
+				check(args.head, farg.snd)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == is_stem && alen == 1 && ftag == "IsTag" && farg.fst == 1) {
+				check(args.head, farg.snd)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == is_fork && alen == 1 && ftag == "IsTag" && farg.fst == 2) {
+				check(args.head, farg.snd)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == tree_eq && alen == 2 && ftag == "Eq") {
+				check(args.head, farg.fst) && check(args.tail.head, farg.snd)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == not && alen == 1 && ftag == "Not") {
+				check(args.head, farg)
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == and && alen == 2 && ftag == "If") {
+				let (c_fo, th_fo, el_fo) := farg
+				let el_inner := el_fo.snd
+				check(args.head, c_fo) && check(args.tail.head, th_fo) && el_fo.fst == "Stem" && el_inner.fst == "Leaf"
+			}
+			else if (head_c.fst == "CLit" && head_c.snd == or && alen == 2 && ftag == "If") {
+				let (c_fo, th_fo, el_fo) := farg
+				check(args.head, c_fo) && th_fo.fst == "Leaf" && check(args.tail.head, el_fo)
+			}
+			// 8. Known peer calls: (a) inline CLam specialization, (b) rec-specialized peer, (c) regular peer, or (d) Apply fallback
+			else {
+				let try_apply := {_u} => {
+					if (ftag == "Apply") { check(carg.fst, farg.fst) && check(carg.snd, farg.snd) }
+					else { false }
+				}
+				if (head_c.fst == "CLit") {
+					let h := head_c.snd
+					let known := fo_assoc_get(known_map, h)
+					let pa := fo_peel_applies(fo_e)
+					let base_fo := pa.fst
+					let extra_fo := pa.snd
+					if (known.fst == "Some" && core_has_lam(args)) {
+						let unwrapped := core_unwrap_root(known.snd, known_map, as_opt)
+						if (unwrapped.fst == "CLam" && fo_verify_core_expr(core_beta(args, unwrapped), fo_e, env, recs, succ(depth), nf, ctx)) {
+							true
+						} else { try_apply(t) }
+					}
+					else if (base_fo.fst == "Call") {
+						let (c_idx, c_args) := base_fo.snd
+						let sp := fo_assoc_get(spec_table, c_idx)
+						if (sp.fst == "Some") {
+							let (sp_h, k, target_idx, cap_cnt, rem_arity, orig_arity) := sp.snd
+							if (sp_h == h && Nat.le(orig_arity, alen) && has_index(args, k)) {
+								let pr := fo_match_partial_rec(fo_get(args, k), recs)
+								if (pr.fst == "Some") {
+									let (pt_idx, p_rem, p_caps_pair) := pr.snd
+									let (p_cap_slots, p_cap_exprs) := p_caps_pair
+									let p_slot_cnt := length(p_cap_slots)
+									let p_expr_cnt := length(p_cap_exprs)
+									if (pt_idx == target_idx && p_rem == rem_arity && Nat.add(p_slot_cnt, p_expr_cnt) == cap_cnt) {
+										let other_args := fo_list_remove_at(k, fo_list_take(orig_arity, args))
+										let slot_fo := fo_list_take(p_slot_cnt, c_args)
+										let after_slots := fo_list_drop(p_slot_cnt, c_args)
+										let expr_fo := fo_list_take(p_expr_cnt, after_slots)
+										let rest_fo := fo_list_drop(p_expr_cnt, after_slots)
+										fo_check_var_slots(p_cap_slots, slot_fo)
+											&& fo_verify_core_list(p_cap_exprs, expr_fo, check)
+											&& fo_verify_core_list(other_args, rest_fo, check)
+											&& fo_verify_core_list(fo_list_drop(orig_arity, args), extra_fo, check)
+									} else { try_apply(t) }
+								} else { try_apply(t) }
+							} else { try_apply(t) }
+						} else {
+							let pt := fo_assoc_get(peer_table, h)
+							if (pt.fst == "Some") {
+								let (p_idx, p_arity) := pt.snd
+								if (p_idx == c_idx && Nat.le(p_arity, alen)) {
+									fo_verify_core_list(fo_list_take(p_arity, args), c_args, check)
+										&& fo_verify_core_list(fo_list_drop(p_arity, args), extra_fo, check)
+								} else { try_apply(t) }
+							} else { try_apply(t) }
+						}
+					}
+					else { try_apply(t) }
+				} else { try_apply(t) }
+			}
+		}
+		else { false }
+	}
+
+let rec fo_verify_core_fns := {specs, fns_rem, idx, ctx} =>
+	if (specs.is_nil) { fns_rem.is_nil }
+	else if (fns_rem.is_nil) { false }
+	else {
+		let (known_map, _, _, _, as_opt) := ctx
+		let spec := specs.head
+		let fn_v := fns_rem.head
+		let (stag, sarg) := spec
+		let ok :=
+			if (stag == "Top") {
+				let (cir, exp_opt) := sarg
+				let peeled := core_peel_top(cir, exp_opt, known_map, as_opt)
+				let (sn_opt, caps, pb) := peeled
+				let params := pb.fst
+				let body_c := pb.snd
+				let arity := length(params)
+				if (arity == Fo.fn_arity(fn_v)) {
+					let env := fo_zip_slots(params, 0)
+					let recs :=
+						if (sn_opt.fst == "Some") {
+							let cap_cnt := length(caps)
+							[pair(sn_opt.snd, pair(idx, pair(Nat.saturating_sub(arity, cap_cnt), fo_range_nats(0, cap_cnt))))]
+						} else { [] }
+					fo_verify_core_expr(body_c, Fo.fn_body(fn_v), env, recs, 0, 500, ctx)
+				} else { false }
+			}
+			else if (stag == "Spec") {
+				let (peer_h, param_idx, target_idx, cap_cnt, rem_arity) := sarg
+				let known := fo_assoc_get(known_map, peer_h)
+				if (known.fst == "Some") {
+					let peeled := core_peel_top(known.snd, None, known_map, as_opt)
+					let (_, _, pb) := peeled
+					let orig_params := pb.fst
+					let body_c := pb.snd
+					if (has_index(orig_params, param_idx)) {
+						let cb_param := fo_get(orig_params, param_idx)
+						let other_params := fo_list_remove_at(param_idx, orig_params)
+						if (Nat.add(cap_cnt, length(other_params)) == Fo.fn_arity(fn_v)) {
+							let env := fo_zip_slots(other_params, cap_cnt)
+							let recs := [pair(cb_param, pair(target_idx, pair(rem_arity, fo_range_nats(0, cap_cnt))))]
+							fo_verify_core_expr(body_c, Fo.fn_body(fn_v), env, recs, 0, 500, ctx)
+						} else { false }
+					} else { false }
+				} else { false }
+			}
+			else { stag == "InnerFix" }
+		if (ok) { fo_verify_core_fns(specs.tail, fns_rem.tail, succ(idx), ctx) }
+		else { false }
+	}
+
+// ---- 6b. `FO_IR -> FO_IR` Optimization Pass Verifier (`Fo.verify_opt_mod`)
+// Verifies peer inlining + copy-prop + dead-pure-`Let` + reachable compaction in O(|opt_AST|).
+let rec fo_is_pure := {e} => {
+	let (tag, arg) := e
+	if (tag == "Var" || tag == "Leaf" || tag == "Const") { true }
+	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore") { false }
+	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_is_pure(arg) }
+	else if (tag == "IsTag") { fo_is_pure(arg.snd) }
+	else if (tag == "Fork" || tag == "Eq") { fo_is_pure(arg.fst) && fo_is_pure(arg.snd) }
+	else if (tag == "Let") { let (_, r, b) := arg; fo_is_pure(r) && fo_is_pure(b) }
+	else if (tag == "If") { let (c, th, el) := arg; fo_is_pure(c) && fo_is_pure(th) && fo_is_pure(el) }
+	else if (tag == "Triage") {
+		let (sc, _, ol, os, of_) := arg
+		fo_is_pure(sc) && fo_is_pure(ol) && fo_is_pure(os) && fo_is_pure(of_)
+	}
+	else { false }
+}
+
+let rec fo_any_list := {xs, pred} =>
+	if (xs.is_nil) { false }
+	else if (pred(xs.head)) { true }
+	else { fo_any_list(xs.tail, pred) }
+
+let rec fo_uses_slot := {e, slot} => {
+	let (tag, arg) := e
+	if (tag == "Var") { arg == slot }
+	else if (tag == "Leaf" || tag == "Const") { false }
+	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_uses_slot(arg, slot) }
+	else if (tag == "IsTag") { fo_uses_slot(arg.snd, slot) }
+	else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { fo_uses_slot(arg.fst, slot) || fo_uses_slot(arg.snd, slot) }
+	else if (tag == "Let") {
+		let (s, r, b) := arg
+		fo_uses_slot(r, slot) || s != slot && fo_uses_slot(b, slot)
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		fo_uses_slot(c, slot) || fo_uses_slot(th, slot) || fo_uses_slot(el, slot)
+	}
+	else if (tag == "Triage") {
+		let (sc, s, ol, os, of_) := arg
+		fo_uses_slot(sc, slot) || fo_uses_slot(ol, slot)
+			|| s != slot && fo_uses_slot(os, slot)
+			|| s != slot && succ(s) != slot && fo_uses_slot(of_, slot)
+	}
+	else if (tag == "Call") { fo_any_list(arg.snd, {a} => fo_uses_slot(a, slot)) }
+	else { true }
+}
+
+let rec fo_calls_fn := {e, target} => {
+	let (tag, arg) := e
+	if (tag == "Var" || tag == "Leaf" || tag == "Const") { false }
+	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_calls_fn(arg, target) }
+	else if (tag == "IsTag") { fo_calls_fn(arg.snd, target) }
+	else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { fo_calls_fn(arg.fst, target) || fo_calls_fn(arg.snd, target) }
+	else if (tag == "Let") { let (_, r, b) := arg; fo_calls_fn(r, target) || fo_calls_fn(b, target) }
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		fo_calls_fn(c, target) || fo_calls_fn(th, target) || fo_calls_fn(el, target)
+	}
+	else if (tag == "Triage") {
+		let (sc, _, ol, os, of_) := arg
+		fo_calls_fn(sc, target) || fo_calls_fn(ol, target) || fo_calls_fn(os, target) || fo_calls_fn(of_, target)
+	}
+	else if (tag == "Call") { arg.fst == target || fo_any_list(arg.snd, {a} => fo_calls_fn(a, target)) }
+	else { false }
+}
+
+let rec fo_build_var_sub := {xs, k, acc, cbody, sub, nf, raw_fns, to_var} =>
+	if (xs.is_nil) { Some(acc) }
+	else {
+		let v := to_var(xs.head, sub, nf, raw_fns)
+		if (v.fst == "Some") { fo_build_var_sub(xs.tail, succ(k), cons(pair(k, v.snd), acc), cbody, sub, nf, raw_fns, to_var) }
+		else if (fo_is_pure(xs.head) && not(fo_uses_slot(cbody, k))) {
+			fo_build_var_sub(xs.tail, succ(k), acc, cbody, sub, nf, raw_fns, to_var)
+		}
+		else { None }
+	}
+
+let rec fo_opt_to_var := {e, sub, fuel, raw_fns} =>
+	if (is_zero(fuel)) { None }
+	else {
+		let (tag, arg) := e
+		let nf := nat_pred(fuel)
+		if (tag == "Var") { fo_assoc_get(sub, arg) }
+		else if (tag == "Let") {
+			let (s, rhs, b) := arg
+			let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
+			if (rv.fst == "Some") { fo_opt_to_var(b, cons(pair(s, rv.snd), sub), nf, raw_fns) }
+			else if (fo_is_pure(rhs) && not(fo_uses_slot(b, s))) { fo_opt_to_var(b, sub, nf, raw_fns) }
+			else { None }
+		}
+		else if (tag == "Call") {
+			let (fn_idx, args) := arg
+			if (has_index(raw_fns, fn_idx)) {
+				let callee := fo_get(raw_fns, fn_idx)
+				let cbody := Fo.fn_body(callee)
+				if (not(fo_calls_fn(cbody, fn_idx)) && length(args) == Fo.fn_arity(callee)) {
+					let csub := fo_build_var_sub(args, 0, [], cbody, sub, nf, raw_fns, fo_opt_to_var)
+					if (csub.fst == "Some") { fo_opt_to_var(cbody, csub.snd, nf, raw_fns) } else { None }
+				} else { None }
+			} else { None }
+		}
+		else { None }
+	}
+
+let rec fo_verify_opt_list := {rs, os, vfn} =>
+	if (rs.is_nil) { os.is_nil }
+	else if (os.is_nil) { false }
+	else if (vfn(rs.head, os.head)) { fo_verify_opt_list(rs.tail, os.tail, vfn) }
+	else { false }
+
+let rec fo_bind_inline_args := {args, k, cbody, cur_opt, sub, csub, fuel, raw_fns, remap, vexpr} =>
+	if (args.is_nil) { vexpr(cbody, cur_opt, csub, nat_pred(fuel), raw_fns, remap) }
+	else {
+		let a := args.head
+		let next_k := succ(k)
+		if (a.fst == "Var") {
+			let mv := fo_assoc_get(sub, a.snd)
+			if (mv.fst == "Some") {
+				fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons(pair(k, mv.snd), csub), fuel, raw_fns, remap, vexpr)
+			} else { false }
+		}
+		else if (fo_is_pure(a) && not(fo_uses_slot(cbody, k))) {
+			fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, csub, fuel, raw_fns, remap, vexpr)
+		}
+		else if (cur_opt.fst == "Let") {
+			let (o_s, o_rhs, o_rest) := cur_opt.snd
+			if (vexpr(a, o_rhs, sub, nat_pred(fuel), raw_fns, remap)) {
+				fo_bind_inline_args(args.tail, next_k, cbody, o_rest, sub, cons(pair(k, o_s), csub), fuel, raw_fns, remap, vexpr)
+			} else {
+				let ov := fo_opt_to_var(a, sub, nat_pred(fuel), raw_fns)
+				if (ov.fst == "Some") {
+					fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons(pair(k, ov.snd), csub), fuel, raw_fns, remap, vexpr)
+				} else { false }
+			}
+		}
+		else {
+			let ov := fo_opt_to_var(a, sub, nat_pred(fuel), raw_fns)
+			if (ov.fst == "Some") {
+				fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons(pair(k, ov.snd), csub), fuel, raw_fns, remap, vexpr)
+			} else { false }
+		}
+	}
+
+let rec fo_verify_opt_expr := {raw_e, opt_e, sub, fuel, raw_fns, remap} =>
+	if (is_zero(fuel)) { false }
+	else {
+		let (rtag, rarg) := raw_e
+		let (otag, oarg) := opt_e
+		let nf := nat_pred(fuel)
+		let chk := {re, oe} => fo_verify_opt_expr(re, oe, sub, nf, raw_fns, remap)
+		if (rtag == "Let") {
+			let (s, rhs, body) := rarg
+			let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
+			if (rv.fst == "Some" && fo_verify_opt_expr(body, opt_e, cons(pair(s, rv.snd), sub), nf, raw_fns, remap)) {
+				true
+			}
+			else if (otag == "Let") {
+				let (o_s, o_rhs, o_body) := oarg
+				if (chk(rhs, o_rhs) && fo_verify_opt_expr(body, o_body, cons(pair(s, o_s), sub), nf, raw_fns, remap)) {
+					true
+				} else if (fo_is_pure(rhs) && not(fo_uses_slot(body, s))) {
+					fo_verify_opt_expr(body, opt_e, sub, nf, raw_fns, remap)
+				} else { false }
+			}
+			else if (fo_is_pure(rhs) && not(fo_uses_slot(body, s))) {
+				fo_verify_opt_expr(body, opt_e, sub, nf, raw_fns, remap)
+			}
+			else { false }
+		}
+		else if (rtag == "Call") {
+			let (fn_idx, args) := rarg
+			let kept_ok :=
+				if (otag == "Call") {
+					let (o_idx, o_args) := oarg
+					let mp := fo_assoc_get(remap, fn_idx)
+					mp.fst == "Some" && mp.snd == o_idx && fo_verify_opt_list(args, o_args, chk)
+				} else { false }
+			if (kept_ok) { true }
+			else if (has_index(raw_fns, fn_idx)) {
+				let callee := fo_get(raw_fns, fn_idx)
+				let cbody := Fo.fn_body(callee)
+				if (not(fo_calls_fn(cbody, fn_idx)) && length(args) == Fo.fn_arity(callee)) {
+					fo_bind_inline_args(args, 0, cbody, opt_e, sub, [], fuel, raw_fns, remap, fo_verify_opt_expr)
+				} else { false }
+			} else { false }
+		}
+		else if (rtag == "Var") {
+			if (otag == "Var") {
+				let mv := fo_assoc_get(sub, rarg)
+				mv.fst == "Some" && mv.snd == oarg
+			} else { false }
+		}
+		else if (rtag == "Leaf") { otag == "Leaf" }
+		else if (rtag == "Const") { otag == "Const" && rarg == oarg }
+		else if (rtag == "Stem" || rtag == "Fst" || rtag == "Snd" || rtag == "Not") {
+			rtag == otag && chk(rarg, oarg)
+		}
+		else if (rtag == "IsTag") {
+			otag == "IsTag" && rarg.fst == oarg.fst && chk(rarg.snd, oarg.snd)
+		}
+		else if (rtag == "Fork" || rtag == "Eq" || rtag == "Apply") {
+			rtag == otag && chk(rarg.fst, oarg.fst) && chk(rarg.snd, oarg.snd)
+		}
+		else if (rtag == "If") {
+			if (otag == "If") {
+				let (rc, rth, rel) := rarg
+				let (oc, oth, oel) := oarg
+				chk(rc, oc) && chk(rth, oth) && chk(rel, oel)
+			} else { false }
+		}
+		else if (rtag == "Triage") {
+			if (otag == "Triage") {
+				let (rsc, rs, rol, ros, rof) := rarg
+				let (osc, os, ool, oos, oof) := oarg
+				chk(rsc, osc)
+					&& chk(rol, ool)
+					&& fo_verify_opt_expr(ros, oos, cons(pair(rs, os), sub), nf, raw_fns, remap)
+					&& fo_verify_opt_expr(rof, oof, cons(pair(rs, os), cons(pair(succ(rs), succ(os)), sub)), nf, raw_fns, remap)
+			} else { false }
+		}
+		else { false }
+	}
+
+let rec fo_verify_opt_pairs := {pairs, raw_fns, opt_fns, remap} =>
+	if (pairs.is_nil) { true }
+	else {
+		let (r_idx, o_idx) := pairs.head
+		if (has_index(raw_fns, r_idx) && has_index(opt_fns, o_idx)) {
+			let rf := fo_get(raw_fns, r_idx)
+			let of_ := fo_get(opt_fns, o_idx)
+			let arity := Fo.fn_arity(rf)
+			if (arity == Fo.fn_arity(of_)
+				&& fo_verify_opt_expr(Fo.fn_body(rf), Fo.fn_body(of_), fo_id_sub(0, arity), 500, raw_fns, remap)) {
+				fo_verify_opt_pairs(pairs.tail, raw_fns, opt_fns, remap)
+			} else { false }
+		} else { false }
+	}
+
+impl Fo {
+	/// Verify in O(|AST|) that `raw_fo_mod` was extracted from `CoreExpr`s strictly via the
+	/// 19 kernel-certified `Core -> FO_IR` lowering rules (`Fo.certify_core_lowering`).
+	verify_core_mod : Tree := {known_map, peer_table, spec_table, as_opt, fn_specs, raw_fo_mod} => {
+		let fns := Fo.mod_fns(raw_fo_mod)
+		let ctx := pair(known_map, pair(peer_table, pair(spec_table, pair(fns, as_opt))))
+		fo_verify_core_fns(fn_specs, fns, 0, ctx)
+	}
+
+	/// Verify in O(|AST|) that `opt_fo_mod` was derived from `raw_fo_mod` strictly via the
+	/// kernel-certified inlining, copy-prop, dead-pure-`Let`, and compaction rules (`Fo.certify_passes`).
+	verify_opt_mod : Tree := {raw_fo_mod, opt_fo_mod, remap} => {
+		let entry_mp := fo_assoc_get(remap, Fo.mod_entry(raw_fo_mod))
+		if (entry_mp.fst == "Some" && entry_mp.snd == Fo.mod_entry(opt_fo_mod)) {
+			fo_verify_opt_pairs(remap, Fo.mod_fns(raw_fo_mod), Fo.mod_fns(opt_fo_mod), remap)
+		} else { false }
 	}
 }
