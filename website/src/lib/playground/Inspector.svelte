@@ -43,7 +43,7 @@
   export type InspectorPanel = 'error' | 'build' | 'try'
   export interface InspectorError {
     id: string
-    kind: 'syntax' | 'type' | 'runtime'
+    kind: 'syntax' | 'type' | 'runtime' | 'test'
     title: string
     detail?: string
     line?: number

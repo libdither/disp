@@ -22,7 +22,8 @@
   import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
   import { disp } from '$lib/disp/client.svelte'
   import type { RunOutcome } from '$lib/disp/protocol'
-  import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
+  import DispEditor, { type EditorApi } from '$lib/components/DispEditor.svelte'
+  import { editorDiagExtensions, setEditorDiags, type EditorDiag } from '$lib/playground/editor-ext'
   import {
     SYNTAX_VIEWS,
     tokenizeViewLine,
@@ -239,23 +240,58 @@ test swap({x, y} => x, 1, 2) = 2
     provide: (f) => EditorView.decorations.from(f)
   })
 
+  const dispExtensions = editorDiagExtensions()
+
+  function diagsFromOutcome(out: RunOutcome): EditorDiag[] {
+    const diags: EditorDiag[] = []
+    if (out.typeErrors && out.typeErrors.length > 0) {
+      for (let i = 0; i < out.typeErrors.length; i++) {
+        const te = out.typeErrors[i]
+        if (!te.line) continue
+        diags.push({
+          id: `type-${te.name}-${i}`,
+          kind: 'type',
+          title: `Type check rejected \`${te.name}\``,
+          detail: te.reason ?? 'Value does not satisfy its declared type.',
+          line: te.line,
+          col: te.col,
+          endCol: te.endCol
+        })
+      }
+    } else if (out.error && out.errorLine) {
+      diags.push({
+        id: 'runtime-error',
+        kind: 'runtime',
+        title: out.error,
+        line: out.errorLine,
+        col: out.errorCol,
+        endCol: out.errorEndCol
+      })
+    }
+    for (let i = 0; i < out.tests.length; i++) {
+      const t = out.tests[i]
+      if (t.pass) continue
+      const line = t.line ?? t.endLine
+      if (!line) continue
+      diags.push({
+        id: `test-${i}-${line}`,
+        kind: 'test',
+        title: 'Test failed',
+        detail: `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}`,
+        line
+      })
+    }
+    return diags
+  }
+
   function scheduleEval(src: string) {
     clearTimeout(runTimer)
     runTimer = setTimeout(() => {
       if (disp.status !== 'ready') return
       void disp.run(src, { wantDefPretty: true, path: '/lib/tests/projection_wb.disp' }).then((out) => {
         outcome = out
-        const marks: LineMark[] = []
-        for (const t of out.tests) {
-          const line = t.endLine ?? t.line
-          if (!line) continue
-          marks.push(
-            t.pass
-              ? { line, kind: 'pass', note: '✓' }
-              : { line, kind: 'fail', note: '✗', block: `got ${t.lhs ?? '?'}\nwant ${t.rhs ?? '?'}` }
-          )
-        }
-        dispApi?.setMarks(marks)
+        const v = dispApi?.view()
+        if (v) v.dispatch({ effects: setEditorDiags.of(diagsFromOutcome(out)) })
       })
     }, 120)
   }
@@ -287,6 +323,8 @@ test swap({x, y} => x, 1, 2) = 2
     lastPut = null
     lawCheck = null
     dispApi?.setDoc(sc.source)
+    const v = dispApi?.view()
+    if (v) v.dispatch({ effects: setEditorDiags.of([]) })
     scheduleEval(sc.source)
   }
 
@@ -515,6 +553,7 @@ test swap({x, y} => x, 1, 2) = 2
       <div class="wb-pane-ed">
         <DispEditor
           doc={dispSource}
+          extensions={dispExtensions}
           onDocChange={applyDispEdit}
           api={(a) => (dispApi = a)}
         />

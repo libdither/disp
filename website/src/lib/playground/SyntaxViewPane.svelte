@@ -132,7 +132,7 @@
 
   interface ViewBadgeSpec {
     line: number
-    kind: 'pass' | 'fail' | 'value' | 'error' | 'hole'
+    kind: 'value' | 'error' | 'hole'
     text: string
     detail?: string
     err?: InspectorError
@@ -184,9 +184,7 @@
           for (const sp of sorted) {
             if (sp.line < 1 || sp.line > tr.state.doc.lines) continue
             const ln = tr.state.doc.line(sp.line)
-            if (sp.kind === 'pass') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-pass' }))
-            else if (sp.kind === 'fail') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-fail' }))
-            else if (sp.kind === 'hole') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-hole' }))
+            if (sp.kind === 'hole') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-hole' }))
             else if (sp.kind === 'error') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-err' }))
             b.add(
               ln.to,
@@ -297,25 +295,13 @@
       if (!err.line) continue
       const vl = viewLineForCanon(err.line)
       if (vl != null && !usedLine.has(vl)) {
-        specs.push({ line: vl, kind: 'error', text: `⚠ ${err.title}`, err })
+        const label = err.kind === 'test' && err.detail ? `⊘ ${err.detail}` : `⚠ ${err.title}`
+        specs.push({ line: vl, kind: 'error', text: label, err })
         usedLine.add(vl)
       }
     }
 
     if (out) {
-      for (const t of out.tests) {
-        const cLine = t.endLine ?? t.line
-        if (!cLine) continue
-        const vl = viewLineForCanon(cLine)
-        if (vl == null || usedLine.has(vl)) continue
-        if (t.pass) {
-          specs.push({ line: vl, kind: 'pass', text: '✓' })
-        } else {
-          const detail = t.lhs || t.rhs ? `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}` : undefined
-          specs.push({ line: vl, kind: 'fail', text: '✗', detail })
-        }
-        usedLine.add(vl)
-      }
       for (const d of out.defs) {
         const cLine = d.endLine ?? d.line
         if (!cLine || !d.pretty || isFunctionName(d.name)) continue
