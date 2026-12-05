@@ -1,0 +1,67 @@
+// Kernel-certified algebraic proofs for progressive `SynExt` extensions (`lib/syntax/ext.disp`).
+// Every theorem is checked directly by Disp's self-verified kernel (`why_at` = YES).
+// lint-allow-file(no-tree-type)
+
+open use "../kernel/prelude.disp"
+open use raw "../prelude.disp"
+open use raw "../option.disp"
+open use raw "syn.disp"
+open use raw "ext.disp"
+
+let PROOF_FUEL := 100000
+
+// 1. Applying zero extensions is the identity on ANY grammar `g`.
+cert_apply_exts_nil : Tree :=
+	why_at(6, PROOF_FUEL,
+		{g : Tree} -> Eq(apply_exts(g, []), g),
+		{_g} => t)
+
+// 2. `syn_list_lit_iso` satisfies round-trip `from(to(xs)) == Some(xs)` for ALL `xs : Tree`.
+cert_list_lit_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{xs : Tree} ->
+			Eq(syn_list_lit_iso.snd(syn_list_lit_iso.fst(xs).snd), Some(xs)),
+		{_xs} => t)
+
+// 3. `pipe_expr_iso` satisfies round-trip `from(to(pair(x, f))) == Some(pair(x, f))` for ALL `x, f`.
+cert_pipe_expr_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> {f : Tree} ->
+			Eq(pipe_expr_iso.snd(pipe_expr_iso.fst(pair(x, f)).snd), Some(pair(x, f))),
+		{_x, _f} => t)
+
+// 4. `match_arm_iso` satisfies round-trip for ALL `(pat, body)`.
+cert_match_arm_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{p : Tree} -> {b : Tree} ->
+			Eq(match_arm_iso.snd(match_arm_iso.fst(pair(p, b)).snd), Some(pair(p, b))),
+		{_p, _b} => t)
+
+// 5. `match_expr_iso` satisfies round-trip for ALL `(scrutinee, arms)`.
+cert_match_expr_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{scr : Tree} -> {arms : Tree} ->
+			Eq(match_expr_iso.snd(match_expr_iso.fst(pair(scr, arms)).snd), Some(pair(scr, arms))),
+		{_scr, _arms} => t)
+
+// 6. `data_item_iso` satisfies round-trip for ALL `(name, ctors)`.
+cert_data_item_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{nm : Tree} -> {ctors : Tree} ->
+			Eq(data_item_iso.snd(data_item_iso.fst(pair(nm, ctors)).snd), Some(pair(nm, ctors))),
+		{_nm, _ctors} => t)
+
+// 7. `raw_block_iso` satisfies round-trip for ALL `items`.
+cert_raw_block_iso_rt : Tree :=
+	why_at(6, PROOF_FUEL,
+		{items : Tree} ->
+			Eq(raw_block_iso.snd(raw_block_iso.fst(items).snd), Some(items)),
+		{_items} => t)
+
+test cert_apply_exts_nil = YES
+test cert_list_lit_iso_rt = YES
+test cert_pipe_expr_iso_rt = YES
+test cert_match_arm_iso_rt = YES
+test cert_match_expr_iso_rt = YES
+test cert_data_item_iso_rt = YES
+test cert_raw_block_iso_rt = YES
