@@ -4,6 +4,7 @@
   // text says is what it shows (ski-tour.ts). In dev, or with ?tour-check in
   // the URL, a hidden second viewer checks every step on load.
   import { onMount } from 'svelte'
+  import { base } from '$app/paths'
   import { disp } from '$lib/disp/client.svelte'
   import Inspector, { type ViewerApi } from '$lib/playground/Inspector.svelte'
   import type { Subject } from '$lib/playground/subject'
@@ -141,7 +142,7 @@
   <div class="stage">
     <Inspector {subject} runVersion={0} pinned={false} onExpr={(e) => (subject = subjectFor(e))} tour={(a) => (viewer = a)} />
   </div>
-  <p class="foot">This is the <a href="../playground/">playground</a>'s tree viewer. Type your own expression in its box at the top.</p>
+  <p class="foot">This is the <a href="{base}/playground/">playground</a>'s tree viewer. Type your own expression in its box at the top.</p>
 
   {#if checking}
     <div class="offstage" aria-hidden="true">

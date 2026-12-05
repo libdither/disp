@@ -26,12 +26,26 @@ def main():
     regs = regions(SOURCE.read_text())
     readme = README.read_text()
     missing = []
+    markers = re.findall(r'^<!-- example: (\S+) -->$', readme, flags=re.M)
+    matched = 0
     def fill(m):
+        nonlocal matched
+        matched += 1
         name = m.group(1)
         if name not in regs: missing.append(name); return m.group(0)
         return f'<!-- example: {name} -->\n```rust\n{regs[name]}\n```'
-    new = re.sub(r'<!-- example: (\S+) -->\n```rust\n.*?\n```', fill, readme, flags=re.S)
+    new = re.sub(
+        r'^<!-- example: (\S+) -->\n```rust\n(?:(?!^```)[^\n]*\n)*```(?=\n|$)',
+        fill,
+        readme,
+        flags=re.M,
+    )
+    if matched != len(markers):
+        sys.exit(f'README has {len(markers)} example marker(s) but only {matched} valid ```rust ... ``` block(s)')
     if missing: sys.exit(f'README names regions that {SOURCE.name} lacks: {", ".join(missing)}')
+    fences = re.findall(r'^```', new, flags=re.M)
+    if len(fences) % 2 != 0:
+        sys.exit(f'README has unbalanced code fences ({len(fences)})')
     if '--check' in sys.argv:
         if new != readme: sys.exit('README examples differ from lib/tests/by_example.test.disp: run scripts/sync-examples.py')
         print('README examples match'); return
