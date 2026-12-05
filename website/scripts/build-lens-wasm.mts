@@ -16,6 +16,7 @@ import type { Session } from '../../src/eval/types.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
+process.chdir(REPO_ROOT)
 const LENS_FILE = resolve(REPO_ROOT, 'lib/syntax/lens.disp')
 const OUT_WASM = resolve(REPO_ROOT, 'website/static/lens_kernel.wasm')
 const OUT_MANIFEST = resolve(REPO_ROOT, 'website/src/lib/disp/lens-wasm-manifest.json')

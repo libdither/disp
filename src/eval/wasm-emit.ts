@@ -7,7 +7,10 @@
 // `RustEagerBrowserSession` or `rust-eager-native`).
 
 import type { Session } from "./types.js"
-import type { WFunc, WInstr, WModule } from "./wasm-ast.js"
+import { loadTreeDag, type TreeConstPayload, type WFunc, type WInstr, type WModule } from "./wasm-ast.js"
+
+/// Serialized tree constant entry: either a compact ternary string or a DAG-preserving `TreeConstPayload`.
+export type TreeConstEntry = string | TreeConstPayload
 
 const I32 = 0x7f
 const I64 = 0x7e
@@ -100,7 +103,7 @@ function section(out: number[], id: number, body: number[]): void {
 
 export interface EmittedWasm {
   bytes: Uint8Array
-  tconsts: string[]
+  tconsts: TreeConstEntry[]
   exports: Record<string, { arity: number }>
 }
 
@@ -129,15 +132,17 @@ export function emitMultiExportWasm(entries: readonly NamedWModule[]): EmittedWa
     })
   }
 
-  // Deduplicated `TConst` ternary pool
-  const tconsts: string[] = []
+  // Deduplicated `TConst` constant pool (supports both ternary strings and DAG-safe payloads)
+  const tconsts: TreeConstEntry[] = []
   const tconstIdx = new Map<string, number>()
-  const internTConst = (ternary: string): number => {
-    let idx = tconstIdx.get(ternary)
+  const internTConst = (c: TreeConstPayload): number => {
+    const entry: TreeConstEntry = c.dag && c.dag.length > 0 ? { dag: c.dag } : (c.ternary ?? "0")
+    const key = typeof entry === "string" ? `t:${entry}` : `d:${JSON.stringify(entry.dag)}`
+    let idx = tconstIdx.get(key)
     if (idx === undefined) {
       idx = tconsts.length
-      tconsts.push(ternary)
-      tconstIdx.set(ternary, idx)
+      tconsts.push(entry)
+      tconstIdx.set(key, idx)
     }
     return idx
   }
@@ -247,7 +252,7 @@ export function emitMultiExportWasm(entries: readonly NamedWModule[]): EmittedWa
           break
         case "TConst":
           out.push(OP.I32_CONST)
-          sleb32(out, internTConst(ins.ternary))
+          sleb32(out, internTConst(ins))
           out.push(OP.CALL)
           uleb(out, IMP_T_CONST)
           break
@@ -424,13 +429,19 @@ export interface TreeWasmRuntime {
 /// Instantiate a Flywheel-compiled tree-op WebAssembly binary directly over ANY Disp `Session<number>`.
 export function instantiateTreeWasm(
   bytes: Uint8Array | ArrayBuffer,
-  tconsts: readonly string[],
+  tconsts: readonly TreeConstEntry[],
   session: Session<number>,
 ): TreeWasmRuntime {
-  const leafH = BigInt(session.leaf())
+  const leafNum = session.leaf()
+  const leafH = BigInt(leafNum)
   const constCache = new BigInt64Array(tconsts.length)
   for (let i = 0; i < tconsts.length; i++) {
-    constCache[i] = BigInt(session.loadTernary(tconsts[i]))
+    const entry = tconsts[i]
+    const h =
+      typeof entry === "string"
+        ? session.loadTernary(entry)
+        : loadTreeDag(session, entry, leafNum)
+    constCache[i] = BigInt(h)
   }
 
   const env = {
