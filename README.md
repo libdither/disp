@@ -17,11 +17,11 @@ A language where all you write is the constraints, as detailed and rigorous as y
 
 For disp in its current state, AI is heavily used for development. AI is mostly good for writing code and idea generation / reflection but still needs a lot of oversight for design decisions, especially for the field of PL design where good design is rather rare. AI use should be rather obvious based on how it writes, but as of 7/7/26 nearly all of the TypeScript host, type system kernel, standard library, tests, evaluator backends and documentation were written using Claude Opus 4.8 and Fable 5.
 
-The [Documentation](#documentation) section below details important docs and source files, whether they are human or AI-written, and how important they might be to read for understanding. The website's Why page (`website/src/routes/why/`) explains what disp is trying to do and how, for a general technical reader.
+The [Documentation](#documentation) section below details important docs and source files, whether they are human or AI-written, and how important they might be to read for understanding. The website's Learn page (`website/src/routes/learn/`) walks through the language from first principles with live, editable examples.
 
 ## Disp by example 🤖
 
-This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)), and the test suite runs it. A `test lhs = rhs` passes when both sides reduce to the identical tree, so everything this section claims is machine-checked. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples in the browser and explains them at length.
+This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)), and the test suite runs and typechecks it. A `test lhs = rhs` passes when both sides reduce to the identical tree, and `:` annotations are checked by disp's self-hosted kernel (`lib/kernel/`). Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser, with interactive *Break it* counterexamples.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -29,142 +29,110 @@ This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/
 
 <!-- example: imports -->
 ```rust
-open use raw "../prelude.disp"
-open use raw "../option.disp"
-open use raw "../list.disp"
+open use "../std.disp"
 open use raw "../verdict.disp"
 open use raw "../stream.disp"
+open use raw "../trees.disp"
 open use raw "../claim.disp"
-open use raw "fixtures.disp"
-open use raw "../../IDEAS.disp"
-open use raw "../kernel/engine.disp"
-open use raw "../kernel/formers.disp"
-open use raw "../kernel/kernel.disp"
+```rust
+```
 
-eq_by_induction : {step_f : Tree, step_g : Tree} -> Verdict :=> {
-	let N := data_t(fix({P, v} => if (is_leaf(v)) { true } else if (is_fork(v)) { is_leaf(v.fst) && P(v.snd) } else { false }))
-	let step_eq := pi_t(fn_t(N, N), {ih} => pi_t(N, {n} => eq_t(step_f(ih, n), step_g(ih, n))))
-	if (accepts(step_eq, {_ih, _n} => t)) { "Proved" }
-	else {
-		let r := refute_at(pi_t(N, {n} => eq_t(fix(step_f)(n), fix(step_g)(n))), {_n} => t, 64)
-		if let Found(ce) = r { Verdict.refuted(ce.fst) } else { "Open" }
-	}
-}
+### Everyday syntax, records, and options
+
+<!-- example: everyday -->
+```rust
+// `let` is file-private; bare `:=` exports.
+// `:=>` binds the named parameters from the type; `rec` enables self-recursion.
+let inc := {n} => succ(n)
+rec count_down : {n : Nat} -> List(Nat) :=>
+	if (is_zero(n)) { [] } else { cons(n, count_down(nat_pred(n))) }
+test count_down(3) = [3, 2, 1]
+
+// Glued `.name(...)` passes the left value as the first argument.
+// `std.disp` gives Option, Result, Nat, and List Rust-style dot chains:
+test [1, 2, 3].map(inc) = [2, 3, 4]
+test Nat.checked_sub(5, 2).map(inc).unwrap_or(0) = 4
+test Nat.checked_sub(2, 5).map(inc).unwrap_or(0) = 0
+```rust
 ```
 
 ### Everything is a tree
 
 <!-- example: trees -->
 ```rust
-// Disp compiles to the tree calculus: five rewrite rules over binary trees grown
-// from a single leaf `t`. Numbers, functions and tests are all such trees.
+// Every value in disp is a binary tree built from one leaf `t`:
+test true = t                                // leaf
+test false = t(t)                            // stem
+test 3 = t(t, t(t, t(t, t)))                 // 0 = t, succ(n) = t(t, n)
+test [1, 2] = t(1, t(2, t))                  // [] = t, cons(h, tl) = t(h, tl)
 
-test true = t                                     // the leaf itself
-test false = t(t)                                 // a stem: one branch up
-test (3 == succ(succ(succ(zero)))) = true         // 3 is sugar, and the trees are identical
-
-// Three of the five rules dispatch on the shape of a tree (leaf, stem or fork),
-// so any program can take any other apart, with no quoting and no reflection API:
-
-let shape_of := t(t("leaf", {_u} => "stem"), {_u, _v} => "fork")
+// Rule 5 (triage) dispatches on leaf, stem, or fork — so programs can inspect
+// any value, including other functions, with no quoting and no reflection API:
+let shape_of := triage("leaf", {_u} => "stem", {_l, _r} => "fork")
 test shape_of(t) = "leaf"
 test shape_of(t(t)) = "stem"
 test shape_of(t(t, t)) = "fork"
 test shape_of(not) = "fork"
-```
-
-### A claim is a test, asked of every tree
-
-<!-- example: claim -->
 ```rust
-// A claim is a program from a witness and a challenge to a Bool. This one says a
-// function takes numbers to numbers. It says nothing about trees that are not numbers.
-
-nat_fn := {g, x} => if (NatR(x)) { NatR(g(x)) } else { true }
-
-// `Trees` is every tree there is, smallest first. The honest check searches it for
-// a challenge the witness fails, up to a budget.
-
-by_search := Claim.honest(Stream.as_items(Trees))
-test by_search(nat_fn, {n} => pair(n, n), 60) = Verdict.refuted(1)
-
-// A failure is final, but running out of budget proves nothing. Open only means
-// "no failure so far". This program is wrong on 3, the 65th tree:
-
-sneaky := {n} => if (n == 3) { t(t) } else { n }
-test by_search(nat_fn, sneaky, 64) = "Open"
-test by_search(nat_fn, sneaky, 65) = Verdict.refuted(3)
-test by_search(nat_fn, succ, 150) = "Open"
 ```
 
-### Proved needs a shortcut
-
-<!-- example: proved -->
+<!-- example: types-totality -->
 ```rust
-// The stream of trees never ends, so search can never say Proved. A finite list
-// of challenges can, when every tree is covered by something on the list:
+// Total recursion: every recursive call passes a strictly smaller sub-tree.
+rec is_even : Nat -> Bool := {n} =>
+	if (is_zero(n)) { true } else { not(is_even(nat_pred(n))) }
+test is_even(4) = true
+test is_even(3) = false
 
-bool_fn := {v, x} => if (Bool(x)) { Bool(v(x)) } else { true }
-test Claim.over(bool_fn, not, [true, false]) = "Proved"
-
-// The cover is a lens: it carries witnesses forward and challenges back. Its
-// promise is that a witness passing the pulled-back challenge passes the original.
-// That promise is itself a claim, so search can catch a bad shortcut. This one
-// sends every tree to `true`, and misses a program that fails only on `false`:
-
-half_bad := {x} => if (x) { true } else { pair(x, x) }
-bool_cover := lens({w} => w, {_w, x} => if (Bool(x)) { x } else { true })
-bad_cover := lens({w} => w, {_w, _x} => true)
-test by_search(Lens.holds(bool_fn, bool_fn, bool_cover), half_bad, 60) = "Open"
-test by_search(Lens.holds(bool_fn, bool_fn, bad_cover), half_bad, 60) = Verdict.refuted(false)
-```
-
-### Different programs, proved the same
-
-<!-- example: same -->
+// Non-structural recursion (like halving) opts into `PartialFn`:
+rec log2_floor : PartialFn(Nat, Nat) := {n} =>
+	if (is_zero(n)) { 0 }
+	else if (is_zero(nat_pred(n))) { 0 }
+	else { succ(log2_floor((Nat.halve : Nat -> Nat)(n))) }
+test log2_floor(8) = 3
 ```rust
-// This is what an optimizer needs: two different programs, known to do the same
-// thing. Comparing trees is instant, and too strict. These are different programs:
-
-dbl_add := {d2, n} => if (is_zero(n)) { zero } else { add(2, d2(nat_pred(n))) }
-test (dbl_step == dbl_add) = false
-
-// Two cases cover every number, zero and one more than some number, and each
-// program's recursive call on the smaller number is named by one token. Both cases
-// match, so the programs agree on every number:
-
-test eq_by_induction(dbl_step, dbl_add) = "Proved"
-
-// A wrong step disagrees on a case, and the checker returns a number to run:
-
-wrong_step := {d2, n} => if (is_zero(n)) { zero } else { succ(d2(nat_pred(n))) }
-test eq_by_induction(dbl_step, wrong_step) = Verdict.refuted(1)
-
-// Whether this reaches the rewrites that matter is the project's biggest open
-// question (FOUNDATIONS.md, Q1). Map fusion and strength reduction are not yet
-// attempted here. The rules for building shortcuts are the trusted part, and they
-// have not themselves been proved sound.
 ```
 
-The TypeScript and Rust hosts only accelerate these in-language definitions and are validated against them. Five evaluator backends sit behind one ABI and must agree byte for byte, so no single evaluator has to be trusted ([`EVALUATOR.md`](EVALUATOR.md)). Each decision above is argued against its historical precedents in [`FOUNDATIONS.md`](FOUNDATIONS.md).
+### Proofs and verified optimizations
 
-## Status 🤖
+<!-- example: proofs -->
+```rust
+// `Eq(a, b)` is inhabited by `t` when both sides reduce to the same tree.
+two_plus_two : Eq(Nat.add(2, 2), 4) := t
+not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
 
-Working today:
+// Induction is just structural recursion: recursing on `nat_pred(n)` supplies
+// the induction hypothesis for `n - 1`.
+rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
+	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }
+test add_zero_r(5) = t
+```rust
+```
 
-- The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
-- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions and execution modes are composable `Eval -> Eval` morphisms on a minimal 4-field `Eval` (`app`, `resolve`, `eq`, `ext`) with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, Cartesian cubical extensions (`Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}` over `Record`, curried `Pi`, `Path`, `ADT`, `Sigma`, and circle HIT `S1` in `lib/ext/cubical.disp`), stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`, `SetType`), extensible `Eval.ext` state for substructural/effect/sensitivity/cost types (`lib/ext/resources.disp`), stream-backed refutation (`lib/ext/stream_refute.disp`), self-checking via `raw { ... }`, unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`).
-- Machine-checked soundness chain: Lean 4 and Rocq 9 proofs (`proofs/`) verify the pinned seed kernel `T_0` (`seed/seed.disp`), which checks `T_0.5` (`seed/t05/soundness.disp`), which in turn checks `T_1` (`lib/kernel/soundness_cert.disp`).
-- The Wasm-0/1 optimization flywheel (`lib/wasm/`, `lib/search/`, `evaluators/wasm-eval/`, `src/opt/store.ts`): tropical-semiring `Score`/`Scorer`/`View`/`Library`/`Refinement`, kernel-certified guarded `Nat <-> U64` views (`strictKernel: true`), representation swaps (`DiffList`, `SnocList`, `BinNat`, cubical `Kan.coe` transport), unboxed multi-op `U64` pipeline fusion, Rust `egg 0.11` e-graph rewriting, `RefinementStore` auto-install, and Tier-2 checker acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`). Next stage (Track F, weaning off the external LLM toward a local Wake–Sleep compressor) is laid out in [`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md).
-- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native` (default fast checker backend), `wasm-eval` (Wasm-0/1 graded interpreter + Cranelift JIT + `.wasm`/V8 emitter + `egg` e-graph), `rust-ic-net` M0-M2 (materialized interaction net), and `rust-ic-strands` (spatial strand lattice on `tree-net`).
-- Earlier archived kernel: [`archive/live-kernel/`](archive/live-kernel/) (the retired two-op trusted core, kept loadable for legacy host tests and website examples).
+### Refutation and counterexample-guided search
 
-In progress / next: Track F of the flywheel ([`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md) — 0-LLM Wake–Sleep library compression, Levin search ordering, MAP-Elites evolution, and a tiny local recognition model), plus the native frontend bootstrap ([`research/NATIVE_BOOTSTRAP_PLAN.typ`](research/NATIVE_BOOTSTRAP_PLAN.typ)). Open research risks are tracked as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
+<!-- example: search -->
+```rust
+// A claim is a runnable test `{witness, challenge} => Bool`.
+// `Claim.honest` walks every tree (`Trees.all`), smallest first, up to a budget:
+let nat_fn := {g, x} => if (NatP(x)) { NatP(g(x)) } else { true }
+let search := Claim.honest(Stream.as_items(Trees.all))
 
-## Getting Started 🤖
+// Refuted is final; Open only means "no counterexample within budget":
+let sneaky_fn := {n} => if (n == 3) { false } else { n }
+test search(nat_fn, sneaky_fn, 64) = "Open"
+test search(nat_fn, sneaky_fn, 65) = Verdict.refuted(3)
 
-Requires Node.js. The Rust backends are optional; the test suite runs without a Rust toolchain.
-
+// `Claim.cegis` tries candidate programs and keeps every counterexample that
+// refuted an earlier candidate, so later wrong candidates fail fast:
+let pool := [t, {_x} => true, {x} => not(x), {x} => x]
+test Claim.cegis(
+	Stream.as_items(Trees.all),
+	{v, x} => if (BoolP(x)) { v(x) == x } else { true },
+	pool,
+	[],
+	30
+) = pair(Some({x} => x), [false, true])
 ```shell
 npm install
 npm test                                               # host + object-language suites (vitest)

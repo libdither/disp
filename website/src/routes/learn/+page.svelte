@@ -1,16 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { base } from '$app/paths'
   import { toc } from '$lib/learn/toc'
-  import Ch1Motivation from '$lib/learn/chapters/Ch1Motivation.svelte'
-  import Ch2Trees from '$lib/learn/chapters/Ch2Trees.svelte'
-  import Ch3Source from '$lib/learn/chapters/Ch3Source.svelte'
-  import Ch4Claims from '$lib/learn/chapters/Ch4Claims.svelte'
-  import Ch5Lenses from '$lib/learn/chapters/Ch5Lenses.svelte'
-  import Ch6Saying from '$lib/learn/chapters/Ch6Saying.svelte'
-  import Ch7Future from '$lib/learn/chapters/Ch7Future.svelte'
-  import Ch8References from '$lib/learn/chapters/Ch8References.svelte'
-  import Ch9Glossary from '$lib/learn/chapters/Ch9Glossary.svelte'
+  import Ch1Taste from '$lib/learn/chapters/Ch1Taste.svelte'
+  import Ch2Everyday from '$lib/learn/chapters/Ch2Everyday.svelte'
+  import Ch3Trees from '$lib/learn/chapters/Ch3Trees.svelte'
+  import Ch4Types from '$lib/learn/chapters/Ch4Types.svelte'
+  import Ch5ProofsOpt from '$lib/learn/chapters/Ch5ProofsOpt.svelte'
+  import Ch6Practice from '$lib/learn/chapters/Ch6Practice.svelte'
+  import Ch7Map from '$lib/learn/chapters/Ch7Map.svelte'
 
   let activeId = $state('')
   let progress = $state(0)
@@ -40,7 +37,7 @@
   <title>Learn · disp</title>
   <meta
     name="description"
-    content="A first-principles walkthrough of disp: from five rewrite rules over binary trees to claims, checkers as lenses, and programs proved equal."
+    content="Learn disp from first principles: everyday syntax, binary trees and five rewrite rules, the self-hosted evaluator-map type system, verified rewrites, and working with agents."
   />
 </svelte:head>
 
@@ -98,25 +95,25 @@
     <header class="art-head">
       <h1>disp, <span class="grad-text">from first principles</span></h1>
       <p class="subtitle">
-        From five rewrite rules over binary trees to claims, checkers that are lenses, and
-        programs proved equal. Code blocks marked <span class="runmark">▶</span> run against the
-        real compiler, in your tab.
+        A practical guide to writing disp and supervising agents that write it: everyday syntax,
+        binary trees and five rewrite rules, the self-hosted type checker, and proof-guarded
+        optimizations. Every code block is editable, checked by the real compiler in your tab, and
+        ready to open in the Playground.
       </p>
       <p class="provenance">
-        Every example is a region of <code>lib/tests/by_example.test.disp</code>, which the test
-        suite runs; the README shows the same file.
+        Every passing snippet is a region of <code>lib/tests/by_example.test.disp</code>, verified
+        by the test suite and synced with the README; every <em>Break it</em> counterexample is
+        machine-checked to fail as claimed.
       </p>
     </header>
 
-    <Ch1Motivation />
-    <Ch2Trees />
-    <Ch3Source />
-    <Ch4Claims />
-    <Ch5Lenses />
-    <Ch6Saying />
-    <Ch7Future />
-    <Ch8References />
-    <Ch9Glossary />
+    <Ch1Taste />
+    <Ch2Everyday />
+    <Ch3Trees />
+    <Ch4Types />
+    <Ch5ProofsOpt />
+    <Ch6Practice />
+    <Ch7Map />
   </article>
 </div>
 
@@ -214,7 +211,6 @@
     line-height: 1.1;
   }
   .subtitle { color: var(--fg-muted); font-size: 1.08rem; margin: 0 0 0.6rem; }
-  .runmark { color: var(--accent); font-weight: 700; }
   .provenance { color: var(--fg-faint); font-size: 0.85rem; font-style: italic; }
 
   .article :global(section) { margin-bottom: 3.2rem; }
@@ -258,6 +254,7 @@
   .article :global(th), .article :global(td) {
     border-bottom: 1px solid var(--border);
     padding: 0.5rem 0.7rem;
+    vertical-align: top;
   }
   .article :global(td:first-child), .article :global(th:first-child) { padding-left: 0; }
   .article :global(.math) {

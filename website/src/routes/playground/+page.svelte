@@ -1731,6 +1731,7 @@
         }
       }
       const params = new URLSearchParams(location.search)
+      if (params.get('verify') === '1') checkTypes = true
       const wantedLesson = params.get('lesson')
       if (!deepLinked && wantedLesson && lessonById(wantedLesson)) {
         openGuideMode(wantedLesson)
