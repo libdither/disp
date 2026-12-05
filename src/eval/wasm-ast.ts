@@ -17,6 +17,7 @@ export const isTreeOp = (op: string): op is TreeOp => (TREE_OPS as readonly stri
 
 export type WInstr =
   | { op: "Const"; v: bigint }
+  | { op: "TConst"; ternary: string }
   | { op: "LGet" | "LSet" | "LTee"; i: number }
   | { op: "Drop" | "Ret" | "Trap" }
   | { op: BinOp }
@@ -84,10 +85,31 @@ export function encodeWasmProgram<H>(s: Session<H>, prog: WFunc | WModule): H {
     }
     return go(BigInt.asUintN(64, v), 6)
   }
+  const parseTernary = (t: string): H => {
+    const stack: H[] = []
+    for (let i = t.length - 1; i >= 0; i--) {
+      const ch = t[i]
+      if (ch === "0") stack.push(leaf)
+      else if (ch === "1") {
+        if (stack.length < 1) throw new Error(`encodeWasmProgram: ternary underflow at ${i}`)
+        stack.push(s.stem(stack.pop()!))
+      } else if (ch === "2") {
+        if (stack.length < 2) throw new Error(`encodeWasmProgram: ternary underflow at ${i}`)
+        const l = stack.pop()!
+        const r = stack.pop()!
+        stack.push(s.fork(l, r))
+      } else {
+        throw new Error(`encodeWasmProgram: bad ternary char '${ch}' at ${i}`)
+      }
+    }
+    if (stack.length !== 1) throw new Error(`encodeWasmProgram: malformed ternary (stack=${stack.length})`)
+    return stack[0]
+  }
   const instr = (i: WInstr): H => {
     const tag = str(i.op)
     switch (i.op) {
       case "Const": return s.fork(tag, u64(i.v))
+      case "TConst": return s.fork(tag, parseTernary(i.ternary))
       case "LGet": case "LSet": case "LTee": return s.fork(tag, nat(i.i))
       case "Load": case "Store": return s.fork(tag, nat(i.off))
       case "Br": case "BrIf": return s.fork(tag, nat(i.depth))

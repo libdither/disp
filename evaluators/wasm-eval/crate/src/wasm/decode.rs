@@ -190,6 +190,7 @@ impl Arena {
             "Ret" => WInstr::Ret,
             "Trap" => WInstr::Trap,
             "Call" => WInstr::Call(nat(self)?),
+            "TConst" => WInstr::TConst(p),
             other => match BinOp::from_tag(other) {
                 Some(op) => WInstr::Bin(op),
                 None => WInstr::tree_from_tag(other).unwrap_or(WInstr::Trap),
@@ -237,6 +238,7 @@ impl Arena {
             WInstr::Ret => ("Ret", LEAF_ID),
             WInstr::Trap => ("Trap", LEAF_ID),
             WInstr::Call(n) => ("Call", self.encode_nat(*n)),
+            WInstr::TConst(h) => ("TConst", *h),
             t => (t.tree_tag().expect("every other instruction is a tree op"), LEAF_ID),
         };
         let tag = self.string_tree(tag);

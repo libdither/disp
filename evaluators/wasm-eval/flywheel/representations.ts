@@ -722,11 +722,12 @@ function encodeDispString(session: WasmEvalSession, str: string): number {
 }
 
 /// Clean isolated kernel-verification session for `lib/wasm/proofs.disp` (never shares state with
-/// profiled or candidate-registered sessions). Opportunistically accelerates checking with cached
-/// `x86-latency` kernel views (`advance_ev`, `raw_occurs`, `ext_get`, `ext_put`).
+/// profiled or candidate-registered sessions). Enforces `strictKernel: true` so ONLY formally
+/// `"kernel-certified"` views from `RefinementStore` may accelerate proof checking (never unproved
+/// `"bounded-exhaustive"` views).
 function getWasmProofHarness(): ProofHarness {
   if (sharedProofHarness) return sharedProofHarness
-  const session = wasmEvalBackend.createSession() as WasmEvalSession
+  const session = wasmEvalBackend.createSession({ strictKernel: true }) as WasmEvalSession
   const keptProgs: number[] = []
   let onParseItem: ((item: ParseItemStats) => void) | undefined
   try {
@@ -740,8 +741,8 @@ function getWasmProofHarness(): ProofHarness {
         if (seen.has(handle)) return
         seen.add(handle)
         const specHash = hashTreeHandle(session, handle, hashMemo)
-        const best = store.bestFor(specHash, "x86-latency", { target: "wasm-0", tier: 2 })
-        if (!best) return
+        const best = store.bestFor(specHash, "x86-latency", { target: "wasm-0", tier: 2, strictKernel: true })
+        if (!best || best.view.proof.kind !== "kernel-certified") return
         const { view } = best
         const progHandle = isWModule(view.code)
           ? buildWModule(session, view.code)

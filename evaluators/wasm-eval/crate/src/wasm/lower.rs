@@ -41,6 +41,8 @@ pub enum LInstr {
     Exit { status: WStatus },
     /// slot ← the leaf
     TLeaf { dst: u32 },
+    /// slot ← constant arena tree handle
+    TConst { dst: u32, handle: u32 },
     /// `dst = shape of tree src` (0 leaf, 1 stem, 2 fork)
     TTag { dst: u32, src: u32 },
     /// `dst = child of tree src` (`right`: a fork's right child, else the first child)
@@ -316,6 +318,10 @@ impl Lower<'_> {
                 }
                 WInstr::TLeaf => {
                     out.push(LInstr::TLeaf { dst: s.h });
+                    self.push(&mut s, Tree);
+                }
+                WInstr::TConst(handle) => {
+                    out.push(LInstr::TConst { dst: s.h, handle: *handle });
                     self.push(&mut s, Tree);
                 }
                 WInstr::TTag | WInstr::TChild0 | WInstr::TChild1 | WInstr::TMkStem => {

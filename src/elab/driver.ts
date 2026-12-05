@@ -11,6 +11,7 @@ import { dirname, resolve as pathResolve } from "node:path"
 import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
 import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven } from "../core/frontend.js"
+import type { CoreExpr } from "../core/ir.js"
 import { dispFrontend } from "../frontend/disp.js"
 import { sexpFrontend } from "../frontend/sexp.js"
 import { extractSyntaxHeader, makeDispHostedFrontend } from "../frontend/disp_hosted.js"
@@ -253,8 +254,17 @@ export type ParseItemStats = {
   stats: EvalStats
 }
 
+export type ParseCoreExprInfo = {
+  name: string
+  sourcePath?: string
+  tree: Tree
+  cir: CoreExpr
+}
+
 export type ParseProgramOptions = {
   onItem?: (item: ParseItemStats) => void
+  /// Optional hook receiving each value binding's lowered `CoreExpr` before bracket abstraction.
+  onCoreExpr?: (info: ParseCoreExprInfo) => void
   // The evaluator session to run elaboration + verification on (any backend).
   // Defaults to the eager defaultSession.
   session?: Session<Tree>
@@ -464,6 +474,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const makeEnv = (sinks?: CompileSinks): FrontendEnv => ({ lookup: lookupEntry, resolveUse, sinks })
   const compileExpr = (e: unknown, sinks?: CompileSinks): Tree =>
     coreToTree(curFrontend.lowerExpr(e, makeEnv(sinks)))
+  const compileExprWithCir = (name: string, e: unknown, sinks?: CompileSinks): Tree => {
+    const cir = curFrontend.lowerExpr(e, makeEnv(sinks))
+    const tree = coreToTree(cir)
+    options.onCoreExpr?.({ name, sourcePath: sourceStack[sourceStack.length - 1], tree, cir })
+    return tree
+  }
   const compileType = (e: unknown): Tree =>
     coreToTree((curFrontend.lowerType ?? curFrontend.lowerExpr)(e, makeEnv()))
 
@@ -906,7 +922,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const type_tree = compileType(type)
       tree = (Type && elab.cs.equal!(type_tree, Type))
         ? compileType(body)
-        : compileExpr(body, sinks)
+        : (options.onCoreExpr ? compileExprWithCir(_name, body, sinks) : compileExpr(body, sinks))
       inferredType = type_tree
     } else if (raw && isTypeAlias) {
       // Raw load of a `: Type := …` alias: still run type-mode lowering on the body,
@@ -914,7 +930,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       tree = compileType(body)
     } else {
       // Untyped, raw value, or no kernel — plain value compilation.
-      tree = compileExpr(body, sinks)
+      tree = options.onCoreExpr ? compileExprWithCir(_name, body, sinks) : compileExpr(body, sinks)
     }
     return { tree, type: inferredType }
   }

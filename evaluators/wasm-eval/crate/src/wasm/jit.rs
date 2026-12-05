@@ -22,7 +22,11 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::Module;
+use rustc_hash::FxHashMap;
 use std::mem::ManuallyDrop;
+
+/// Per-call memo table for pure recursive tree-walking `WTModule`s (`(func_idx, arg0, arg1) -> res`).
+pub(crate) type CallMemo = FxHashMap<(u32, u64, u64), u64>;
 
 type Code = unsafe extern "C" fn(*const u64, *mut u64, *mut u32, *mut TreeCtx) -> u64;
 
@@ -38,18 +42,34 @@ pub struct TreeCtx {
     /// `nodes` shifted down by `base_len`, so id `h >= base_len` is word `nodes_adj[h]`.
     pub(crate) nodes_adj: *const u64,
     pub(crate) base_len: u64,
+    /// Optional per-call memo map for pure recursive `WTModule`s (null when disabled).
+    pub(crate) call_memo: *mut CallMemo,
 }
 
 const CTX_BASE_PTR: i32 = 8;
 const CTX_NODES_ADJ: i32 = 16;
 const CTX_BASE_LEN: i32 = 24;
+const CTX_CALL_MEMO: i32 = 32;
 
 impl TreeCtx {
     /// A context over `arena`. SAFETY: `arena` stays valid, and is only reached through this
     /// context, while code runs with it.
     pub(crate) unsafe fn new(arena: *mut Arena) -> Self {
-        let mut c = TreeCtx { arena, base_ptr: std::ptr::null(), nodes_adj: std::ptr::null(), base_len: 0 };
+        let mut c = TreeCtx {
+            arena,
+            base_ptr: std::ptr::null(),
+            nodes_adj: std::ptr::null(),
+            base_len: 0,
+            call_memo: std::ptr::null_mut(),
+        };
         c.refresh();
+        c
+    }
+
+    /// A context over `arena` with an attached per-call recursive `Call` memo table.
+    pub(crate) unsafe fn new_with_memo(arena: *mut Arena, call_memo: *mut CallMemo) -> Self {
+        let mut c = Self::new(arena);
+        c.call_memo = call_memo;
         c
     }
 
@@ -121,6 +141,30 @@ extern "C" fn rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
         };
         (*ctx).refresh();
         r
+    }
+}
+
+/// Look up `(func_idx, a0, a1)` in `ctx.call_memo`; returns `STUCK` on miss.
+extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64) -> u64 {
+    // SAFETY: `call_memo` is either null or points to a live stack-allocated `CallMemo`.
+    unsafe {
+        let m = (*ctx).call_memo;
+        if m.is_null() {
+            return STUCK;
+        }
+        (*m).get(&(func_idx as u32, a0, a1)).copied().unwrap_or(STUCK)
+    }
+}
+
+/// Insert `(func_idx, a0, a1) -> val` into `ctx.call_memo` and return `val`.
+extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, val: u64) -> u64 {
+    // SAFETY: as `rt_memo_get`.
+    unsafe {
+        let m = (*ctx).call_memo;
+        if !m.is_null() {
+            (*m).insert((func_idx as u32, a0, a1), val);
+        }
+        val
     }
 }
 
@@ -346,8 +390,9 @@ struct Gen<'a> {
     tiers: Option<Tiers>,
     /// Scratch variable joining a tree op's fast and slow paths.
     scratch: Variable,
-    /// Helper signatures by argument count after the context (1 or 2).
-    sigs: [Option<SigRef>; 2],
+    /// Helper signatures by argument count after the context (1..=4).
+    sigs: [Option<SigRef>; 4],
+    is_tree: bool,
     mem_words: u64,
     /// Branch targets of the open labels, innermost last.
     labels: Vec<Block>,
@@ -437,7 +482,8 @@ impl<'a> Gen<'a> {
             call_conv: target.default_call_conv,
             tiers,
             scratch,
-            sigs: [None; 2],
+            sigs: [None; 4],
+            is_tree: f.is_tree,
             mem_words: f.mem_words as u64,
             labels: Vec::new(),
             exits: [None; 7],
@@ -743,27 +789,78 @@ impl<'a> Gen<'a> {
                     self.done = true;
                 }
                 LInstr::Call { func_idx, args, dst } => {
-                    let mut call_args: Vec<Value> = args.iter().map(|&a| self.slot(a)).collect();
-                    call_args.push(self.mem);
-                    call_args.push(self.status);
-                    call_args.push(self.ctx);
+                    let arg_vals: Vec<Value> = args.iter().map(|&a| self.slot(a)).collect();
+                    let can_memo = self.is_tree && self.mem_words == 0 && arg_vals.len() <= 2;
                     let depth = self.depth.expect("Call lowered with internal ABI");
                     let next_depth = self.b.ins().iadd_imm_u(depth, 1);
-                    call_args.push(next_depth);
                     let fref = self.callees[*func_idx as usize];
-                    let call = self.b.ins().call(fref, &call_args);
-                    let res = self.b.inst_results(call)[0];
-                    self.reload_tiers();
-                    let st = self.b.ins().load(I32, MemFlagsData::trusted(), self.status, 0);
-                    let failed = self.b.ins().icmp_imm_u(IntCC::NotEqual, st, 0);
-                    let fail_blk = self.b.create_block();
-                    let ok_blk = self.b.create_block();
-                    self.b.ins().brif(failed, fail_blk, NO, ok_blk, NO);
-                    self.b.switch_to_block(fail_blk);
-                    let zero = self.b.ins().iconst(I64, 0);
-                    self.b.ins().return_(&[zero]);
-                    self.b.switch_to_block(ok_blk);
-                    self.set_slot(*dst, res);
+
+                    if can_memo {
+                        let memo_ptr = self.b.ins().load(self.ptr, MemFlagsData::trusted(), self.ctx, CTX_CALL_MEMO);
+                        let has_memo = self.b.ins().icmp_imm_u(IntCC::NotEqual, memo_ptr, 0);
+                        let memo_chk = self.b.create_block();
+                        let do_call = self.b.create_block();
+                        let done_blk = self.b.create_block();
+                        self.b.append_block_param(done_blk, I64);
+                        self.b.ins().brif(has_memo, memo_chk, NO, do_call, NO);
+
+                        self.b.switch_to_block(memo_chk);
+                        let fidx_v = self.b.ins().iconst(I64, *func_idx as i64);
+                        let zero_v = self.b.ins().iconst(I64, 0);
+                        let a0 = arg_vals.first().copied().unwrap_or(zero_v);
+                        let a1 = arg_vals.get(1).copied().unwrap_or(zero_v);
+                        let cached = self.helper(rt_memo_get as *const () as usize, &[fidx_v, a0, a1]);
+                        let is_hit = self.b.ins().icmp_imm_u(IntCC::NotEqual, cached, STUCK as i64);
+                        self.b.ins().brif(is_hit, done_blk, &[BlockArg::Value(cached)], do_call, NO);
+
+                        self.b.switch_to_block(do_call);
+                        let mut call_args = arg_vals.clone();
+                        call_args.extend([self.mem, self.status, self.ctx, next_depth]);
+                        let call = self.b.ins().call(fref, &call_args);
+                        let res = self.b.inst_results(call)[0];
+                        self.reload_tiers();
+                        let st = self.b.ins().load(I32, MemFlagsData::trusted(), self.status, 0);
+                        let failed = self.b.ins().icmp_imm_u(IntCC::NotEqual, st, 0);
+                        let fail_blk = self.b.create_block();
+                        let ok_blk = self.b.create_block();
+                        self.b.ins().brif(failed, fail_blk, NO, ok_blk, NO);
+                        self.b.switch_to_block(fail_blk);
+                        let zero = self.b.ins().iconst(I64, 0);
+                        self.b.ins().return_(&[zero]);
+
+                        self.b.switch_to_block(ok_blk);
+                        let memo_ptr2 = self.b.ins().load(self.ptr, MemFlagsData::trusted(), self.ctx, CTX_CALL_MEMO);
+                        let has_memo2 = self.b.ins().icmp_imm_u(IntCC::NotEqual, memo_ptr2, 0);
+                        let store_blk = self.b.create_block();
+                        self.b.ins().brif(has_memo2, store_blk, NO, done_blk, &[BlockArg::Value(res)]);
+                        self.b.switch_to_block(store_blk);
+                        let fidx_v2 = self.b.ins().iconst(I64, *func_idx as i64);
+                        let zero_v2 = self.b.ins().iconst(I64, 0);
+                        let a0_2 = arg_vals.first().copied().unwrap_or(zero_v2);
+                        let a1_2 = arg_vals.get(1).copied().unwrap_or(zero_v2);
+                        let _ = self.helper(rt_memo_put as *const () as usize, &[fidx_v2, a0_2, a1_2, res]);
+                        self.b.ins().jump(done_blk, &[BlockArg::Value(res)]);
+
+                        self.b.switch_to_block(done_blk);
+                        let final_res = self.b.block_params(done_blk)[0];
+                        self.set_slot(*dst, final_res);
+                    } else {
+                        let mut call_args = arg_vals;
+                        call_args.extend([self.mem, self.status, self.ctx, next_depth]);
+                        let call = self.b.ins().call(fref, &call_args);
+                        let res = self.b.inst_results(call)[0];
+                        self.reload_tiers();
+                        let st = self.b.ins().load(I32, MemFlagsData::trusted(), self.status, 0);
+                        let failed = self.b.ins().icmp_imm_u(IntCC::NotEqual, st, 0);
+                        let fail_blk = self.b.create_block();
+                        let ok_blk = self.b.create_block();
+                        self.b.ins().brif(failed, fail_blk, NO, ok_blk, NO);
+                        self.b.switch_to_block(fail_blk);
+                        let zero = self.b.ins().iconst(I64, 0);
+                        self.b.ins().return_(&[zero]);
+                        self.b.switch_to_block(ok_blk);
+                        self.set_slot(*dst, res);
+                    }
                 }
                 LInstr::Exit { status } => {
                     let exit = self.exit_block(*status);
@@ -772,6 +869,10 @@ impl<'a> Gen<'a> {
                 }
                 LInstr::TLeaf { dst } => {
                     let c = self.b.ins().iconst(I64, LEAF_ID as i64);
+                    self.set_slot(*dst, c);
+                }
+                LInstr::TConst { dst, handle } => {
+                    let c = self.b.ins().iconst(I64, *handle as i64);
                     self.set_slot(*dst, c);
                 }
                 LInstr::TTag { dst, src } => {

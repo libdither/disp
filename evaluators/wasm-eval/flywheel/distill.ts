@@ -298,7 +298,18 @@ export function certifyRulesWithKernel(
   rules: RuleEntry[],
 ): RuleCertResult[] {
   const boot = parseProgram(
-    `open use "lib/kernel/prelude.disp"\nopen use "lib/wasm/proofs.disp"\n_r0 := certify_wt_rule0\n_r1 := certify_wt_rule1\n_r2 := certify_wt_rule2\n_r3 := certify_wt_rule3\n_yes := YES\n`,
+    [
+      `open use "lib/kernel/prelude.disp"`,
+      `open use raw "lib/prelude.disp"`,
+      `open use raw "lib/wasm/eval.disp"`,
+      `let rec _succs := {n} => if (is_zero(n)) { {e} => e } else { let m := _succs(nat_pred(n)); {e} => succ(m(e)) }`,
+      `let _ans := {r} => { let (st, res, _) := r; pair(st, res) }`,
+      `_r0 := {lhs, rhs, n} => { let rl := Wasm.load(lhs); let rr := Wasm.load(rhs); let fn := _succs(n); why_at(CHECK_DEPTH, 250000, {extra : Tree} -> Eq(_ans(rl(Wasm.binops, pair(pair([], []), fn(extra)))), _ans(rr(Wasm.binops, pair(pair([], []), fn(extra))))), {_extra} => t) }`,
+      `_r1 := {lhs, rhs, n} => { let rl := Wasm.load(lhs); let rr := Wasm.load(rhs); let fn := _succs(n); why_at(CHECK_DEPTH, 250000, {x : Tree} -> {extra : Tree} -> Eq(_ans(rl(Wasm.binops, pair(pair([x], []), fn(extra)))), _ans(rr(Wasm.binops, pair(pair([x], []), fn(extra))))), {_x, _extra} => t) }`,
+      `_r2 := {lhs, rhs, n} => { let rl := Wasm.load(lhs); let rr := Wasm.load(rhs); let fn := _succs(n); why_at(CHECK_DEPTH, 250000, {x : Tree} -> {y : Tree} -> {extra : Tree} -> Eq(_ans(rl(Wasm.binops, pair(pair([x, y], []), fn(extra)))), _ans(rr(Wasm.binops, pair(pair([x, y], []), fn(extra))))), {_x, _y, _extra} => t) }`,
+      `_r3 := {lhs, rhs, n} => { let rl := Wasm.load(lhs); let rr := Wasm.load(rhs); let fn := _succs(n); why_at(CHECK_DEPTH, 250000, {x : Tree} -> {y : Tree} -> {z : Tree} -> {extra : Tree} -> Eq(_ans(rl(Wasm.binops, pair(pair([x, y, z], []), fn(extra)))), _ans(rr(Wasm.binops, pair(pair([x, y, z], []), fn(extra))))), {_x, _y, _z, _extra} => t) }`,
+      `_yes := YES`,
+    ].join("\n") + "\n",
     resolve("cert_rules_boot.disp"),
     { session: session as unknown as Session<Tree> },
   )

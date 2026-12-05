@@ -10,7 +10,7 @@
 // Import from here (unchanged paths for run.ts/tests); reach into src/elab/
 // only for elaborator-internal work.
 
-export { parseProgram, type Decl, type ParseItemStats, type ParseProgramOptions } from "./elab/driver.js"
+export { parseProgram, type Decl, type ParseItemStats, type ParseCoreExprInfo, type ParseProgramOptions } from "./elab/driver.js"
 export { collectSessionRoots, type ScopeEntry, type SigParam, type CompileSinks, APPLY_BUDGET } from "./elab/state.js"
 export { stringToTree } from "./elab/literals.js"
 export { compileExpr, compileType, exprToCir } from "./elab/expr.js"
