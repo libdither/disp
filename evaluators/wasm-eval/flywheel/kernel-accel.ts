@@ -38,7 +38,9 @@ import {
   autoCompileDispFiles,
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
+  verifyAutoCompiledDefStructural,
   type AutoCompiledDef,
+  type FoKernelCertHarness,
   type PreludeHandles,
 } from "./auto-compile.js"
 import { shouldVerifyCandidate } from "./rule-miner.js"
@@ -246,6 +248,7 @@ function computeFoCompilerReceiptDigest(): string {
 }
 
 interface FoCompilerCertReceipt {
+  suite: "Fo.certify_all"
   digest: string
   certifiedAt: string
   certMs: number
@@ -255,7 +258,9 @@ function readCompilerReceipt(storeDir: string): FoCompilerCertReceipt | null {
   const p = join(storeDir, "fo_compiler_cert.json")
   if (!existsSync(p)) return null
   try {
-    return JSON.parse(readFileSync(p, "utf-8")) as FoCompilerCertReceipt
+    const parsed = JSON.parse(readFileSync(p, "utf-8")) as Partial<FoCompilerCertReceipt>
+    if (parsed.suite !== "Fo.certify_all" || typeof parsed.digest !== "string") return null
+    return parsed as FoCompilerCertReceipt
   } catch {
     return null
   }
@@ -264,6 +269,34 @@ function readCompilerReceipt(storeDir: string): FoCompilerCertReceipt | null {
 function writeCompilerReceipt(storeDir: string, receipt: FoCompilerCertReceipt): void {
   mkdirSync(storeDir, { recursive: true })
   writeFileSync(join(storeDir, "fo_compiler_cert.json"), JSON.stringify(receipt, null, 2) + "\n")
+}
+
+/// Ensure all 45 universal compiler soundness theorems (`Fo.certify_all(t) == YES`:
+/// `Core -> FO_IR` x19, `FO_IR` pass/TCE x6, `FO_IR -> WTModule` x20) are proved in Disp's `T_1`
+/// kernel (`strictKernel: true`), caching the receipt by SHA-256 digest of kernel + `fo_compiler.disp`.
+function ensureFoCompilerAllCertified(
+  storeDir: string,
+  certSess: WasmEvalSession,
+  harness: FoKernelCertHarness,
+  opts: { verifyCompilerTheorem?: boolean; forceRecertify?: boolean },
+): { ok: boolean; certMs: number } {
+  if (opts.verifyCompilerTheorem === false) return { ok: true, certMs: 0 }
+  const digest = computeFoCompilerReceiptDigest()
+  const cached = !opts.forceRecertify ? readCompilerReceipt(storeDir) : null
+  if (cached && cached.digest === digest) return { ok: true, certMs: 0 }
+  const tc = performance.now()
+  const v = certSess.apply(harness.certifyAllFn, certSess.leaf())
+  const certMs = performance.now() - tc
+  const ok = v === harness.yesHandle
+  if (ok) {
+    writeCompilerReceipt(storeDir, {
+      suite: "Fo.certify_all",
+      digest,
+      certifiedAt: new Date().toISOString(),
+      certMs,
+    })
+  }
+  return { ok, certMs }
 }
 
 export interface ProfiledHotDef {
@@ -353,7 +386,10 @@ export function populateKernelAutoViews(
   // Real measured call volume + inclusive step counts from `profileReport()` on a real cold typecheck
   const profileCounts = breakEvenOnly && opts.includeBroadAuto ? profileKernelHotDefs() : null
 
-  // Verify compiler theorem (cached by `fo_compiler.disp` + kernel digest) & core helpers in `strictKernel: true`
+  // Verify universal compiler theorems (`Fo.certify_all`, cached by `fo_compiler.disp` + kernel digest)
+  // & certify eligible helpers via CompCert-style structural verification (`Fo.verify_core_mod` +
+  // `Fo.verify_opt_mod` + `Fo.compile_mod_tce`) in `strictKernel: true` (falling back to symbolic
+  // `certifyKernelHelperStep` if any single-function helper lacks structural provenance).
   let compilerCertified = false
   let compilerCertMs = 0
   const certVerdicts = new Map<string, { ok: boolean; ms: number; certKind: string }>()
@@ -362,32 +398,33 @@ export function populateKernelAutoViews(
   if (opts.certifyCoreInKernel) {
     const certSess = wasmEvalBackend.createSession({ strictKernel: true })
     const harness = loadFoKernelCertHarness(certSess)
-    const digest = computeFoCompilerReceiptDigest()
-    const cached = !opts.forceRecertify ? readCompilerReceipt(store.dir) : null
-    if (opts.verifyCompilerTheorem === false) {
-      compilerCertified = true
-    } else if (cached && cached.digest === digest) {
-      compilerCertified = true
-      compilerCertMs = 0
-    } else {
-      const tc = performance.now()
-      const v = certSess.apply(harness.certifyCompilerFn, certSess.leaf())
-      compilerCertMs = performance.now() - tc
-      compilerCertified = v === harness.yesHandle
-      if (compilerCertified) {
-        writeCompilerReceipt(store.dir, {
-          digest,
-          certifiedAt: new Date().toISOString(),
-          certMs: compilerCertMs,
-        })
-      }
-    }
+    const comp = ensureFoCompilerAllCertified(store.dir, certSess, harness, {
+      verifyCompilerTheorem: opts.verifyCompilerTheorem,
+      forceRecertify: opts.forceRecertify,
+    })
+    compilerCertified = comp.ok
+    compilerCertMs = comp.certMs
     if (compilerCertified) {
-      for (const name of F0B_CERTIFIABLE_KERNEL_HELPERS) {
-        const def = byName.get(name)
-        const info = def ? coreByHandle.get(def.handle) : undefined
-        if (!def || !info) continue
-        certVerdicts.set(name, certifyKernelHelperStep(s, certSess, harness, def, info.cir, prelude))
+      const xferMemo = new Map<number, number>()
+      const verifiedHandles = new Set<number>()
+      for (const def of compiled) {
+        if (def.provenance) {
+          const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+          if (st.ok) {
+            certVerdicts.set(def.name, {
+              ok: true,
+              ms: st.ms,
+              certKind: "Fo.verify_core_mod + Fo.verify_opt_mod + Fo.compile_mod_tce",
+            })
+            continue
+          }
+        }
+        if ((F0B_CERTIFIABLE_KERNEL_HELPERS as readonly string[]).includes(def.name)) {
+          const info = coreByHandle.get(def.handle)
+          if (info) {
+            certVerdicts.set(def.name, certifyKernelHelperStep(s, certSess, harness, def, info.cir, prelude))
+          }
+        }
       }
     }
     certSess.dispose()
@@ -424,7 +461,7 @@ export function populateKernelAutoViews(
       code: def.wasmModule,
       proof: {
         kind: proofKind,
-        certName: isKernelCert ? `Fo.certify_compiler + ${cv!.certKind}(${def.name})` : "F0a.auto_compile",
+        certName: isKernelCert ? `Fo.certify_all + ${cv!.certKind}(${def.name})` : "F0a.auto_compile",
         verifiedByKernelHash: isKernelCert ? kernelHash : undefined,
       },
       metrics: {
@@ -520,20 +557,55 @@ export function populateSelfHostLinearMemViews(
 }
 
 /// Auto-compile `seed/seed.disp` (`T_0` seed kernel — `seed_engine` + hot `env_*`/`resolve_head`/
-/// `v_deliver`/`check_eq_go` helpers) via F0a and persist into `store` so `seed.disp` proof runs
-/// accelerate automatically via `--opt-objective=x86-latency` without hand-written JIT morphisms.
+/// `v_deliver`/`check_eq_go` helpers) via F0a + optional CompCert-style structural certification
+/// (`Fo.certify_all` + `Fo.verify_core_mod` + `Fo.verify_opt_mod` + `Fo.compile_mod_tce`) so
+/// `seed.disp` proof runs accelerate automatically under BOTH default and `--strict-kernel` runs!
 export function populateSeedAutoViews(
   store: RefinementStore,
-  opts: { filterNames?: ReadonlySet<string> } = {},
-): { entries: KernelCertEntry[]; compileMs: number } {
+  opts: {
+    filterNames?: ReadonlySet<string>
+    /// Run CompCert-style structural certification (`strictKernel: true`) on every `seed.disp` view (default: false).
+    certifyInKernel?: boolean
+    /// Run universal `Fo.certify_all(t) == YES` check if not already cached in `store.dir` (default: true when certifying).
+    verifyCompilerTheorem?: boolean
+    /// Force re-running `Fo.certify_all(t)` even when a matching digest receipt exists.
+    forceRecertify?: boolean
+  } = {},
+): { entries: KernelCertEntry[]; kernelCertifiedCount: number; compileMs: number } {
   const t0 = performance.now()
   const s = wasmEvalBackend.createSession()
   const filterNames = opts.filterNames ?? HOT_SEED_AUTO_HELPERS
-  const { compiled } = autoCompileDispFiles(s, ["seed/seed.disp"], { raw: false, filterNames })
+  const { compiled, coreByHandle } = autoCompileDispFiles(s, ["seed/seed.disp"], { raw: false, filterNames })
+  const certify = opts.certifyInKernel === true
+  const kernelHash = computeKernelHash()
+  const certVerdicts = new Map<string, { ok: boolean; ms: number }>()
+
+  if (certify) {
+    const certSess = wasmEvalBackend.createSession({ strictKernel: true })
+    const harness = loadFoKernelCertHarness(certSess)
+    const comp = ensureFoCompilerAllCertified(store.dir, certSess, harness, {
+      verifyCompilerTheorem: opts.verifyCompilerTheorem,
+      forceRecertify: opts.forceRecertify,
+    })
+    if (comp.ok) {
+      const xferMemo = new Map<number, number>()
+      const verifiedHandles = new Set<number>()
+      for (const def of compiled) {
+        const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+        certVerdicts.set(def.name, { ok: st.ok, ms: st.ms })
+      }
+    }
+    certSess.dispose()
+  }
+
   const hashMemo = new Map<number, string>()
   const entries: KernelCertEntry[] = []
+  let kernelCertifiedCount = 0
 
   for (const def of compiled) {
+    const cv = certVerdicts.get(def.name)
+    const isKernelCert = cv?.ok === true
+    const proofKind: CertKind = isKernelCert ? "kernel-certified" : "bounded-exhaustive"
     const specHash = hashTreeHandle(s, def.handle, hashMemo)
     const view = store.put({
       specName: `seed.${def.name}`,
@@ -543,8 +615,11 @@ export function populateSeedAutoViews(
       arity: def.arity,
       code: def.wasmModule,
       proof: {
-        kind: "bounded-exhaustive",
-        certName: "F0a.auto_compile(seed.disp)",
+        kind: proofKind,
+        certName: isKernelCert
+          ? `Fo.certify_all + Fo.verify_core_mod + Fo.verify_opt_mod + Fo.compile_mod_tce(seed.${def.name})`
+          : "F0a.auto_compile(seed.disp)",
+        verifiedByKernelHash: isKernelCert ? kernelHash : undefined,
       },
       metrics: {
         wasmOps: def.ops,
@@ -552,18 +627,20 @@ export function populateSeedAutoViews(
         jitNs: Math.max(10, def.ops * 4),
       },
     })
+    if (isKernelCert) kernelCertifiedCount++
     entries.push({
       name: def.name,
       arity: def.arity,
       ops: def.ops,
       specHash,
       viewHash: view.viewHash,
-      proofKind: "bounded-exhaustive",
-      certMs: 0,
+      proofKind,
+      certMs: cv?.ms ?? 0,
     })
   }
 
-  return { entries, compileMs: performance.now() - t0 }
+  s.dispose()
+  return { entries, kernelCertifiedCount, compileMs: performance.now() - t0 }
 }
 
 /// Benchmark a Disp test file (e.g. `seed/seed.test.disp`) with vs without stored views.

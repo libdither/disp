@@ -44,7 +44,7 @@ if (!wasmEvalAvailable()) {
 const storeDir = valOf("store") ?? DEFAULT_STORE_DIR
 const fast = hasFlag("--fast")
 const strictOnly = hasFlag("--strict-only")
-const includeSeed = !hasFlag("--no-seed") && !strictOnly
+const includeSeed = !hasFlag("--no-seed")
 const force = hasFlag("--force")
 
 const store = new RefinementStore(storeDir)
@@ -56,7 +56,7 @@ const kernelReport = populateKernelAutoViews(store, {
   verifyCompilerTheorem: !fast,
   forceRecertify: force,
   includeBroadAuto: !strictOnly,
-  includeOuterLoop: !strictOnly,
+  includeOuterLoop: true,
   breakEvenOnly: true,
 })
 console.log(
@@ -69,10 +69,16 @@ for (const e of kernelReport.entries) {
 }
 
 if (includeSeed) {
-  const seedReport = populateSeedAutoViews(store)
-  console.log(`[opt:build] T_0 seed:   ${seedReport.entries.length} view(s) in ${seedReport.compileMs.toFixed(0)}ms`)
+  const seedReport = populateSeedAutoViews(store, {
+    certifyInKernel: !fast,
+    verifyCompilerTheorem: !fast,
+  })
+  console.log(
+    `[opt:build] T_0 seed:   ${seedReport.entries.length} view(s) ` +
+    `(${seedReport.kernelCertifiedCount} kernel-certified) in ${(seedReport.compileMs / 1000).toFixed(1)}s`,
+  )
   for (const e of seedReport.entries) {
-    console.log(`  - seed.${e.name.padEnd(17)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.proofKind}]`)
+    console.log(`  - seed.${e.name.padEnd(17)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.proofKind}]${e.certMs > 0 ? ` (${(e.certMs / 1000).toFixed(1)}s)` : ""}`)
   }
 }
 
