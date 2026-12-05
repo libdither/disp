@@ -5,11 +5,13 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createLensWasmFromBytes } from '../src/lib/disp/lens-wasm.ts'
+import { createSynWasmFromBytes } from '../src/lib/disp/syn-wasm.ts'
 import { projectDispWithLens, putViewToCanonical } from '../src/lib/editor/bidirectional-lens.ts'
 import { SYNTAX_VIEWS } from '../src/lib/editor/syntax-view.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WASM_PATH = resolve(HERE, '../static/lens_kernel.wasm')
+const SYN_WASM_PATH = resolve(HERE, '../static/syn_engine.wasm')
 
 const SAMPLE = `// Header comment — must survive untouched!
 open use raw "../prelude.disp"
@@ -98,4 +100,38 @@ assert(
   'Haskell edit on valid sibling preserves broken Disp line verbatim'
 )
 
-console.log('\nAll bidirectional lens checks passed!')
+// Native `syn_engine.wasm` intra-expression recovery (PR 4/4):
+// Deleting `)` in `swap := {f, a, b} => f(a,b` STILL projects `swap f a b = f a b` cleanly
+// with inline `missing ')'` metadata and 0 `@disp` escape islands, while keeping GetPut byte-exact!
+const synEngine = createSynWasmFromBytes(readFileSync(SYN_WASM_PATH))
+const hsSyn = projectDispWithLens(BROKEN_DISP, 'haskell', engine, synEngine)
+assert(hsSyn.synRecoveryCount === 1, `syn_engine.wasm recovers 1 missing-delimiter item (got ${hsSyn.synRecoveryCount})`)
+assert(hsSyn.text.includes('swap f a b = f a b'), 'syn_engine.wasm projects recovered `swap f a b = f a b` cleanly in Haskell')
+assert(!hsSyn.text.includes('@disp'), 'syn_engine.wasm emits 0 @disp escape islands on missing `)`')
+const swapSpan = hsSyn.spans.find((s) => s.recoveredMissing && s.recoveredMissing.length > 0)
+assert(swapSpan?.recoveredMissing?.[0]?.expected === ')', 'syn_engine.wasm reports exact missing `)` delimiter')
+const hsSynPut = putViewToCanonical(BROKEN_DISP, hsSyn.text, 'haskell', engine, hsSyn.spans, synEngine)
+assert(hsSynPut.nextDispSource === BROKEN_DISP, 'syn_engine.wasm recovery preserves exact byte-for-byte GetPut')
+const hsSynSiblingEdit = hsSyn.text.replace('nums = [1, 2, 3]', 'nums = [1, 2, 3, 4]')
+const hsSynSiblingPut = putViewToCanonical(BROKEN_DISP, hsSynSiblingEdit, 'haskell', engine, hsSyn.spans, synEngine)
+assert(
+  hsSynSiblingPut.nextDispSource.includes('nums := [1, 2, 3, 4]') &&
+    hsSynSiblingPut.nextDispSource.includes('swap := {f, a, b} => f(a,b'),
+  'syn_engine.wasm sibling edit keeps untouched broken Disp line verbatim'
+)
+const hsSynHealEdit = hsSyn.text.replace('swap f a b = f a b', 'swap f a b = f b a')
+const hsSynHealPut = putViewToCanonical(BROKEN_DISP, hsSynHealEdit, 'haskell', engine, hsSyn.spans, synEngine)
+assert(
+  hsSynHealPut.nextDispSource.includes('swap := {f, a, b} => f(b, a)'),
+  'syn_engine.wasm view edit heals missing `)` back into valid Disp'
+)
+
+// Multi-dialect lossless CST round-trip in `syn_engine.wasm`
+const pyLossless = synEngine.verifyLossless(
+  'python',
+  'item',
+  'def nums = [1, 2, 3]\n# @disp guard(g) safe := {x} => x\nassert nums = [1, 2, 3]'
+)
+assert(pyLossless.ok, `syn_engine.wasm Python Tier-3 lossless round-trip (${pyLossless.elapsedMs.toFixed(2)}ms WASM)`)
+
+console.log('\nAll bidirectional lens + syn_engine.wasm checks passed!')
