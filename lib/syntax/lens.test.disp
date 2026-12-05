@@ -1,0 +1,87 @@
+// Tests for pure-Disp bidirectional retentive syntax lenses (`lib/syntax/lens.disp`):
+//   - Lens algebra (`lens_id`, `lens_comp`, `lens_from_iso`, `lens_retentive`)
+//   - StyleProfile inference (`infer_style`)
+//   - Bidirectional idiom normalization & style application (`ast_normalize`, `ast_apply_style`)
+//   - Retentive item alignment & minimal patch planning (`retentive_put_items`, `verify_get_put`)
+// lint-allow-file(no-tree-type)
+
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "lens.disp"
+
+// ---- 1. Lens algebra laws on concrete trees
+let swap_l := lens_from_iso(
+	{p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None },
+	{p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
+)
+test lens_get(swap_l, pair(1, 2)) = pair(2, 1)
+test lens_put(swap_l, pair(1, 2), pair(9, 8)) = pair(8, 9)
+test lens_put(swap_l, pair(1, 2), lens_get(swap_l, pair(1, 2))) = pair(1, 2)
+
+let double_swap := lens_comp(swap_l, swap_l)
+test lens_get(double_swap, pair(3, 4)) = pair(3, 4)
+test lens_put(double_swap, pair(3, 4), pair(5, 6)) = pair(5, 6)
+
+let ret_l := lens_retentive({x} => pair("V", x), {_s, v} => pair("Patched", v))
+test lens_put(ret_l, 42, lens_get(ret_l, 42)) = 42
+test lens_put(ret_l, 42, pair("V", 99)) = pair("Patched", pair("V", 99))
+
+// ---- 2. Idiom normalization & style application
+let app_fba := pair("App", [pair("App", [pair("Var", "f"), pair("Var", "b")]), pair("Var", "a")])
+let curried_swap := pair("Lam", [["f"], pair("Lam", [["a"], pair("Lam", [["b"], app_fba])])])
+let multi_swap := pair("Lam", [["f", "a", "b"], app_fba])
+
+test ast_normalize(curried_swap) = multi_swap
+test ast_normalize(multi_swap) = multi_swap
+
+let piped := pair("Pipe", [pair("Pipe", [pair("Var", "x"), pair("Var", "f")]), pair("Var", "g")])
+let nested := pair("App", [pair("Var", "g"), pair("App", [pair("Var", "f"), pair("Var", "x")])])
+test ast_normalize(piped) = nested
+
+let st_curried := mk_style(2, true, false, false, false)
+let st_pipe := mk_style(2, false, false, true, false)
+test ast_apply_style(st_curried, multi_swap) = curried_swap
+test ast_normalize(ast_apply_style(st_curried, multi_swap)) = multi_swap
+test ast_apply_style(st_pipe, nested) = piped
+test ast_normalize(ast_apply_style(st_pipe, nested)) = nested
+
+// ---- 3. StyleProfile inference from canonical file items
+let c0 := mk_citem(0, "", "open", pair("Open", "../prelude.disp"), false, false, false, false)
+let c1 := mk_citem(1, "not", "def", pair("Def", 101), false, true, false, false)
+let c2 := mk_citem(2, "swap", "def", pair("Def", 102), true, true, false, false)
+let c3 := mk_citem(3, "", "test", pair("Test", 103), false, false, false, false)
+let c4 := mk_citem(4, "", "raw", pair("Raw", 104), false, false, false, false)
+let canon_items := [c0, c1, c2, c3, c4]
+
+let inferred := infer_style(2, canon_items)
+test style_indent(inferred) = 2
+test style_typed(inferred) = true
+test style_curried(inferred) = true
+test style_use_let(inferred) = false
+test style_pipe(inferred) = false
+
+// ---- 4. GetPut law on full canonical module
+test verify_get_put(canon_items) = true
+
+// ---- 5. Selective retentive patching: edit `swap`, add `double`, break test mid-keystroke, keep rest verbatim!
+let v0 := mk_vitem(Some(0), "", "open", true, pair("Open", "../prelude.disp"), false, false, false)
+let v1 := mk_vitem(Some(1), "not", "def", true, pair("Def", 101), false, true, false)
+// `swap` edited in Python view (no type annotation -> keep_old_type = true, note = 2!)
+let v2 := mk_vitem(Some(2), "swap", "def", true, pair("Def", 999), false, false, false)
+// brand new function `double` inserted in view -> note = 4, inherits file style
+let v_new := mk_vitem(None, "double", "def", true, pair("Def", 555), false, false, false)
+// test mid-keystroke (unparseable!) -> PendingHole keeping old_id 3 buffered
+let v3_hole := mk_vitem(Some(3), "", "test", false, t, false, false, false)
+// untouched `@disp` escape island -> EscapeKeep(4)
+let v4_esc := mk_vitem(Some(4), "", "raw", true, pair("Raw", 104), true, false, false)
+
+let plan := retentive_put_items(inferred, canon_items, [v0, v1, v2, v_new, v3_hole, v4_esc])
+test plan = [
+	pair("Keep", [0, 0]),
+	pair("Keep", [1, 0]),
+	pair("Update", [2, false, true, true, 2]),
+	pair("Insert", [false, true, 4]),
+	pair("PendingHole", [Some(3), 6]),
+	pair("EscapeKeep", [4, 5])
+]

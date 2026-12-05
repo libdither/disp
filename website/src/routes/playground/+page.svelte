@@ -2211,9 +2211,21 @@
             {activeErrorId}
             hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
             isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+            onCanonicalPatch={(nextDisp) => {
+              const v = editorApi?.view()
+              if (v && v.state.doc.toString() !== nextDisp) {
+                v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
+              } else {
+                onEdit(nextDisp)
+              }
+            }}
             onSelectLine={(canonLine) => {
               cursorLine = canonLine
-              editorApi?.gotoLine(canonLine)
+              const v = editorApi?.view()
+              if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
+                const ln = v.state.doc.line(canonLine)
+                v.dispatch({ selection: { anchor: ln.from } })
+              }
               setTimeout(updateSubject, 30)
             }}
             onEditInDisp={(canonLine) => {
