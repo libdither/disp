@@ -242,45 +242,55 @@ export interface MultiSizeProfile {
 
 /// Measure a compiled `WFunc`/`WModule` across multiple input sizes (e.g. `n = 8, 32, 128`)
 /// to obtain BOTH real Cranelift `jitNs` AND empirical asymptotic scaling (`O(1)` vs `O(log n)`
-/// vs `O(n)` vs `O(n^2)`).
+/// vs `O(n)` vs `O(n log n)` vs `O(n^2)` vs `O(2^n)`).
 export function measureModuleMultiSize(
   session: WasmEvalSession,
   progHandle: number,
   makeArgs: (n: number) => number[],
-  opts: { sizes?: readonly number[]; reps?: number; fuel?: number } = {},
+  opts: { sizes?: readonly number[]; reps?: number; fuel?: number; memoize?: boolean } = {},
 ): MultiSizeProfile | null {
   const sizes = [...(opts.sizes ?? [8, 32, 128])]
   const reps = opts.reps ?? 50
-  const fuel = opts.fuel ?? 500_000
+  const memoize = opts.memoize ?? false
+  const fuel = opts.fuel ?? (memoize ? 0 : 500_000)
   const jitNsBySize: number[] = []
   const opsBySize: number[] = []
 
   for (const n of sizes) {
     const args = makeArgs(n)
-    const m = session.wasmMeasureTree(progHandle, args, [], fuel, reps)
+    const m = memoize && session.wasmMeasureTreeMemo
+      ? session.wasmMeasureTreeMemo(progHandle, args, [], fuel, reps)
+      : session.wasmMeasureTree(progHandle, args, [], fuel, reps)
     if (!m || m.status !== "Done" || m.jitNs == null) return null
     jitNsBySize.push(Number(m.jitNs.toFixed(1)))
     opsBySize.push(m.ops)
   }
 
-  // Fit scaling order primarily from exact deterministic `ops` growth ratio (immune to OS jitter)
-  const opSmall = Math.max(1, opsBySize[0])
-  const opLarge = Math.max(1, opsBySize[opsBySize.length - 1])
-  const sizeRatio = sizes[sizes.length - 1] / Math.max(1, sizes[0])
-  const opRatio = opLarge / opSmall
+  // Fit scaling order from exact deterministic `ops` growth ratio when available, else from `jitNs`.
+  const useOps = opsBySize[0] > 0 && opsBySize[opsBySize.length - 1] > 0
+  const vSmall = Math.max(1, useOps ? opsBySize[0] : jitNsBySize[0])
+  const vLarge = Math.max(1, useOps ? opsBySize[opsBySize.length - 1] : jitNsBySize[jitNsBySize.length - 1])
+  const sSmall = Math.max(1, sizes[0])
+  const sLarge = sizes[sizes.length - 1]
+  const sizeRatio = sLarge / sSmall
+  const growth = vLarge / vSmall
 
   let scalingOrder: NonNullable<ViewMetrics["scalingOrder"]>
-  if (opRatio < 1.35) {
+  if (growth < 1.35) {
     scalingOrder = "O(1)"
-  } else if (opRatio < sizeRatio * 0.45) {
+  } else if (growth < sizeRatio * 0.45) {
     scalingOrder = "O(log n)"
-  } else if (opRatio < sizeRatio * 2.5) {
+  } else if (growth < sizeRatio * 2.3) {
     scalingOrder = "O(n)"
+  } else if (growth < sizeRatio * sizeRatio * 0.45) {
+    scalingOrder = "O(n log n)"
+  } else if (growth > sizeRatio * sizeRatio * 3.5 && (sLarge - sSmall) >= 4) {
+    scalingOrder = "O(2^n)"
   } else {
     scalingOrder = "O(n^2)"
   }
 
-  const dN = Math.max(1, sizes[sizes.length - 1] - sizes[0])
+  const dN = Math.max(1, sLarge - sizes[0])
   const dNs = Math.max(0, jitNsBySize[jitNsBySize.length - 1] - jitNsBySize[0])
   const mid = jitNsBySize[Math.floor(jitNsBySize.length / 2)]
 
