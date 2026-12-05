@@ -157,11 +157,12 @@ extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2
 }
 
 /// Insert `(func_idx, a0, a1, a2) -> val` into `ctx.call_memo` and return `val`.
+/// Values equal to `STUCK` (`u64::MAX`) are skipped so `rt_memo_get` never confuses a stored word with a miss.
 extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64, val: u64) -> u64 {
     // SAFETY: as `rt_memo_get`.
     unsafe {
         let m = (*ctx).call_memo;
-        if !m.is_null() {
+        if !m.is_null() && val != STUCK {
             (*m).insert((func_idx as u32, a0, a1, a2), val);
         }
         val
@@ -299,6 +300,7 @@ impl WasmJit {
             Gen::build_internal(
                 FunctionBuilder::new(&mut ctx.func, &mut self.builder_ctx),
                 lf,
+                lm.is_tree,
                 &callees,
                 target,
             );
@@ -393,6 +395,8 @@ struct Gen<'a> {
     /// Helper signatures by argument count after the context (1..=5).
     sigs: [Option<SigRef>; 5],
     is_tree: bool,
+    /// True when the enclosing module is a `WTModule` (guaranteeing a valid `TreeCtx` even inside unboxed `WFunc` workers).
+    mod_is_tree: bool,
     mem_words: u64,
     /// Branch targets of the open labels, innermost last.
     labels: Vec<Block>,
@@ -418,12 +422,13 @@ impl<'a> Gen<'a> {
                 v
             })
             .collect();
-        Self::finish(b, f, locals, mem, status, ctx, None, &[], target);
+        Self::finish(b, f, f.is_tree, locals, mem, status, ctx, None, &[], target);
     }
 
     fn build_internal(
         mut b: FunctionBuilder<'a>,
         f: &LFunc,
+        mod_is_tree: bool,
         callees: &'a [FuncRef],
         target: cranelift_codegen::isa::TargetFrontendConfig,
     ) {
@@ -443,13 +448,14 @@ impl<'a> Gen<'a> {
                 v
             })
             .collect();
-        Self::finish(b, f, locals, mem, status, ctx, Some(depth), callees, target);
+        Self::finish(b, f, mod_is_tree, locals, mem, status, ctx, Some(depth), callees, target);
     }
 
     #[allow(clippy::too_many_arguments)]
     fn finish(
         mut b: FunctionBuilder<'a>,
         f: &LFunc,
+        mod_is_tree: bool,
         locals: Vec<Variable>,
         mem: Value,
         status: Value,
@@ -484,6 +490,7 @@ impl<'a> Gen<'a> {
             scratch,
             sigs: [None; 5],
             is_tree: f.is_tree,
+            mod_is_tree,
             mem_words: f.mem_words as u64,
             labels: Vec::new(),
             exits: [None; 7],
@@ -790,7 +797,7 @@ impl<'a> Gen<'a> {
                 }
                 LInstr::Call { func_idx, args, dst } => {
                     let arg_vals: Vec<Value> = args.iter().map(|&a| self.slot(a)).collect();
-                    let can_memo = self.is_tree && self.mem_words == 0 && arg_vals.len() <= 3;
+                    let can_memo = self.mod_is_tree && self.mem_words == 0 && arg_vals.len() <= 3;
                     let depth = self.depth.expect("Call lowered with internal ABI");
                     let next_depth = self.b.ins().iadd_imm_u(depth, 1);
                     let fref = self.callees[*func_idx as usize];

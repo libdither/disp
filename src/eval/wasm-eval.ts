@@ -158,6 +158,7 @@ interface WasmSessionNative {
   wasmRunJit(prog: number, args: string[], memInit: string[]): WasmRunResult | null
   wasmJitRunTrees(prog: number, argsList: number, memList: number): number | null
   wasmMeasureTree(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
+  wasmMeasureTreeMemo?(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
   registerWasmMorphism(spec: number, prog: number, arity: number): boolean
   clearWasmMorphisms(): void
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts | null): WasmEgraphResult | null
@@ -191,6 +192,9 @@ export interface WasmEvalSession extends Session<number> {
   /// Run any program `reps` times graded (over this session's arena) and natively, on tree
   /// handles: a `WTFunc`'s raw trees, a `WFunc`'s U64 trees.
   wasmMeasureTree(prog: number, args: number[], mem: number[], fuel: Word, reps?: number): WasmTreeMeasureResult | null
+  /// Like `wasmMeasureTree`, with per-call `CallMemo` enabled on the native JIT run.
+  /// Pass `fuel = 0` to time the memoized JIT directly without running the un-memoized graded interpreter.
+  wasmMeasureTreeMemo?(prog: number, args: number[], mem: number[], fuel: Word, reps?: number): WasmTreeMeasureResult | null
   /// Run word program `prog` natively: no fuel (it may not terminate) and no grade.
   wasmRunJit(prog: number, args: Word[], mem: Word[]): WasmRunResult | null
   /// A native run over trees: `argsList` and `memList` are lists (of U64 trees for a `WFunc`,
@@ -331,6 +335,12 @@ class WasmEvalSessionImpl implements WasmEvalSession {
     return this.#s.wasmJitRunTrees(prog, argsList, memList)
   }
   wasmMeasureTree(prog: number, args: number[], mem: number[], fuel: Word, reps = 1): WasmTreeMeasureResult | null {
+    return this.#s.wasmMeasureTree(prog, args, mem, fuel.toString(), reps)
+  }
+  wasmMeasureTreeMemo(prog: number, args: number[], mem: number[], fuel: Word, reps = 1): WasmTreeMeasureResult | null {
+    if (this.#s.wasmMeasureTreeMemo) {
+      return this.#s.wasmMeasureTreeMemo(prog, args, mem, fuel.toString(), reps)
+    }
     return this.#s.wasmMeasureTree(prog, args, mem, fuel.toString(), reps)
   }
   registerWasmMorphism(spec: number, prog: number, arity: number, certKind: MorphismCertKind = "bounded-exhaustive"): boolean {

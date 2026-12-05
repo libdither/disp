@@ -22,6 +22,12 @@ import {
   populateSeedAutoViews,
   populateSelfHostLinearMemViews,
 } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
+import { populateSelfHostBootstrapViews } from "../evaluators/wasm-eval/flywheel/self-host.js"
+import {
+  populateProfileGuidedProofViews,
+  profileProofWorkload,
+} from "../evaluators/wasm-eval/flywheel/proof-profile.js"
+import { autoOptimizeModule } from "../evaluators/wasm-eval/flywheel/auto-opt.js"
 
 const args = process.argv.slice(2)
 const hasFlag = (f: string) => args.includes(f)
@@ -31,11 +37,14 @@ const valOf = (name: string) => {
 }
 
 if (hasFlag("--help") || hasFlag("-h")) {
-  console.log("usage: npm run opt:build [-- --fast | --strict-only | --no-seed | --force | --allow-skipped | --store=<dir>]")
+  console.log("usage: npm run opt:build [-- --fast | --strict-only | --no-seed | --force | --self-host | --profile=<file> | --auto=<file> | --store=<dir>]")
   console.log("  --fast           skip F0b live kernel certification (auto-compile only, ~2s)")
   console.log("  --strict-only    store only F0b kernel-certified views")
   console.log("  --no-seed        skip seed/seed.disp (T_0) views")
   console.log("  --force          re-run Fo.certify_compiler even if cached receipt matches")
+  console.log("  --self-host      bootstrap native views for egraph.disp, linmem.disp, fo_opt.disp, and fo_compiler.disp")
+  console.log("  --profile=<file> profile a cold proof-checking file and populate its top hot views")
+  console.log("  --auto=<file>    auto-optimize a naive .disp module (replacing hand-written .opt.disp)")
   console.log("  --allow-skipped  do not exit non-zero if an expected hot helper is skipped")
   console.log("  --store=<dir>    target RefinementStore directory (default: .disp-cache/refinements)")
   process.exit(0)
@@ -51,6 +60,9 @@ const fast = hasFlag("--fast")
 const strictOnly = hasFlag("--strict-only")
 const includeSeed = !hasFlag("--no-seed")
 const force = hasFlag("--force")
+const includeSelfHost = hasFlag("--self-host")
+const profileFile = valOf("profile")
+const autoFile = valOf("auto")
 const allowSkipped = hasFlag("--allow-skipped")
 const missingExpected: string[] = []
 
@@ -127,6 +139,47 @@ if (!strictOnly) {
   console.log(`[opt:build] F2 linear-mem: ${memEntries.length} view(s) (O(1) Wasm-1 linear-memory maps)`)
   for (const e of memEntries) {
     console.log(`  - ${e.specName.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} mem=${e.memWords}w [LinearMemMap.equiv]`)
+  }
+}
+
+if (includeSelfHost && !strictOnly) {
+  const sh = populateSelfHostBootstrapViews(store)
+  console.log(
+    `[opt:build] self-host bootstrap: ${sh.storedViews} view(s) ` +
+    `(egraph=${sh.egraphCompiled} [${sh.egraphLinearMemFns.length} linear-mem], ` +
+    `linmem=${sh.linmemCompiled} [${sh.linmemLinearMemFns.length} linear-mem], ` +
+    `fo_opt=${sh.foOptCompiled}, fo_compiler=${sh.foCompilerCompiled}) in ${(sh.compileMs / 1000).toFixed(1)}s`,
+  )
+}
+
+if (profileFile) {
+  const prof = profileProofWorkload(profileFile, { profilePath: `${storeDir}/../profiles.json` })
+  const pg = populateProfileGuidedProofViews(store, {
+    profile: prof,
+    certifyInKernel: !fast,
+    verifyCompilerTheorem: !fast,
+    strictOnly,
+  })
+  console.log(
+    `[opt:build] profile-guided (${profileFile}): ${prof.totalSteps} steps in ${(prof.wallMs / 1000).toFixed(1)}s -> ` +
+    `${pg.compiledCount} hot view(s) (${pg.kernelCertifiedCount} kernel-certified)`,
+  )
+}
+
+if (autoFile) {
+  const ao = autoOptimizeModule(store, autoFile, {
+    certifyInKernel: !fast,
+    verifyCompilerTheorem: !fast,
+  })
+  console.log(
+    `[opt:build] auto-opt (${autoFile}): ${ao.compiledCount} view(s) ` +
+    `(${ao.kernelCertifiedCount} kernel-certified, ${ao.minedRulesCount} mined rules) in ${(ao.totalMs / 1000).toFixed(1)}s`,
+  )
+  for (const e of ao.entries) {
+    console.log(
+      `  - ${e.specName.padEnd(18)} arity=${e.arity} ops=${e.opsBefore}->${e.opsAfter} ` +
+      `[${e.proofKind}] [${e.passesApplied.join("+") || "F0a"}]`,
+    )
   }
 }
 
