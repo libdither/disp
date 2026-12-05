@@ -54,11 +54,9 @@ Synthesis, verification, library learning, cost calibration, and putting the win
 over Wasm-0 word programs and Wasm-1 tree programs (`WTFunc`s, the tree ops of `isa.disp`):
 
 ```sh
-tsx evaluators/wasm-eval/flywheel/run.ts             # Markdown tables, ~195 s (2.9 GB peak)
-tsx evaluators/wasm-eval/flywheel/run.ts --no-bench  # without bench-lib.ts, ~110 s
-tsx evaluators/wasm-eval/flywheel/run.ts --json      # the same numbers as JSON
-tsx evaluators/wasm-eval/flywheel/bench-lib.ts       # the two lib/ benchmarks alone
-npx vitest run test/flywheel.test.ts                 # 12 tests, ~36 s
+npm run opt:build                                    # build verified T_1/T_0/Layer-1/F2 RefinementStore
+npx tsx evaluators/wasm-eval/flywheel/bench-lib.ts   # the two lib/ benchmarks alone
+npx vitest run test/flywheel-f0.test.ts test/flywheel-apps.test.ts
 ```
 
 | File | What it holds |
@@ -69,7 +67,6 @@ npx vitest run test/flywheel.test.ts                 # 12 tests, ~36 s
 | `verifier.ts` | the targets and their disp specs, and the stages: propose; refute fast (quick probes on native `wasm_exec`, then edge and random ones graded beside Cranelift, `wasmMeasureTree` for trees); verify (a bounded grid on graded `wasm_exec` and on V8, tree programs with the session's trees behind `env.t_*` imports; then the kernel, below); calibrate |
 | `apply.ts` | Bridge 1. Path A: `applyMorphisms` (gated by `minCertKind`), `verifyReflectionInvariance`, `guardTreeDomain`, and `wtHasTokKernel`, a hand-written program for `kernel.disp`'s `has_tok`. Path B: `emitLibOptDisp` (a guarded `.opt.disp` overlay plus `wasm_morphism_manifest`), `applyOptManifest`, `emitU64CertDisp` |
 | `bench-lib.ts` | Benchmark A (real `lib/` at run time: spec, `.opt.disp`, morphism) and Benchmark B (the kernel's own checking time without and with morphisms) |
-| `run.ts` | Bridges 1–3 runner; writes `library.json` and `emitted/` |
 | `score.ts` | Bridge 4 Layer 0–1: tropical semiring `Score := Option(Nat)` (`null = +∞`), provenance `RichScore`, `evalTower` with unified `>= B` pruning, and tropical `computeMetaLoss` |
 | `archive.ts` | Bridge 4 Layer 2: per-Loss `Archive` blackboard (incumbent `B`, dedup, shared CEGIS counterexamples), persistent `KnowledgeState` (`rules.json` + AutoDoc `docs`), and serializable `STRATEGIES` |
 | `distill.ts` | `egg` s-expr parser & Enumo soundness validator (`validateRule` fuzz-tests `lhs` vs `rhs` on 1,000 word / 256 tree inputs via `wasm-eval`, rejecting unsound rules and tagging admitted ones `certified: false`) |
@@ -77,15 +74,16 @@ npx vitest run test/flywheel.test.ts                 # 12 tests, ~36 s
 | `workers.ts` | Bridge 4 Layer 3: `EggWorker`, `EnumLibraryWorker`, `ClaudeWorker` (CEGIS + `egg` polish + rule distillation + AutoDoc), and `runCascade` |
 | `corpus.ts` | Whole-`lib/` auto-discovery across `lib/{nat,list,option,result,cmp}.disp`, profiler ranking via `profileLabel`, and `L0-quick` → `L1-grid+v8+jit` Tower builder |
 | `optimize-lib.ts` | Whole-`lib/` CLI (`--live`, `--ablate`, `--limit N`) running the 4-layer cascade and 3-way ablation (`egg-only` vs `claude-only` vs `egg+claude`) |
-| `auto-compile.ts` | Deterministic `CoreExpr -> FO_IR -> WTModule` auto-compiler with small-peer inlining, DAG-safe `TConst`, and `lowerAssocListToLinearMem` (O(1) Wasm-1 linear-memory maps) |
-| `kernel-accel.ts` | Auto-compiled `T_1` (`advance_ev` + core helpers) & `T_0` (`seed_engine`) kernel views, live F0b `CoreExpr` certification under `strictKernel: true`, real `profileReport()` break-even admission, and F2 linear-memory view builder |
+| `auto-compile.ts` | CompCert-style verified `CoreExpr -> FO_IR -> WTModule` auto-compiler with small-peer/dispatch inlining, self-TCE (`W.block`/`W.loop`), DAG-safe `TConst`, `lowerAssocListToLinearMem`, guarded unboxed `U64` codegen, and structural verification (`verifyAutoCompiledDefStructural`) against `lib/wasm/fo_compiler.disp` |
+| `fo-layer1.ts` | Layer 1 pre-lowering passes over `FO_IR`: automatic guarded unboxed `U64` region fusion (`lowerUnboxedNatRegions`) and proof-producing Disp e-graph optimization (`optimizeFoWithEgraph`: `DiffList` `reverse`, `map . map`, `filter . filter`, `append` right-assoc, deforestation) |
+| `kernel-accel.ts` | CompCert-certified `T_1` (`advance_ev` + core helpers) & `T_0` (`seed_engine`) kernel views under `strictKernel: true`, Layer 1 stdlib view builder (`populateLayer1StdlibViews`), real `profileReport()` break-even admission, and F2 linear-memory view builder |
 | `disp-loss.ts` | Part 2 bridge wrapping disp-native `Scorer := Tree -> Option(Nat)` handles (and lists of them, as towers) from `lib/search/scorer.disp` directly as Bridge 4 `TowerLevel<WFunc>`s |
 | `meta-opt.ts` | Step 4 disp-native `meta_score` self-play loop over searcher `Strategy` configs + `egg 0.11` self-optimization |
 | `representations.ts` | Tracks B, C, E2: representation registry (`DiffList`, `SnocList`, `BinNat`, guarded `Nat <-> U64`), `RepSwapWorker`, live isolated-session kernel certifier (`certifyU64ReprOpInKernel` across all 11 U64 ops), `emitReprOptDisp`, and unboxed multi-op `U64` DAG fusion (`compileUnboxedNatPipeline`) |
 | `proof-tactic.ts` | Disp-native `:= auto` equality tactic using `src/parse.ts` AST, `lib/search/laws.disp`, and F0a-compiled `lib/search/tactic.disp` |
 | `inline.ts` | Milestone A1: all 16 L1 `Val.*` primitives (`lib/kernel/engine/val.disp`), `certifyValPrimitives` universal kernel certifier, `emitInlinedCall`, `composeAndInline`, and `inlineModuleHelpers` |
 
-See [`../../FLYWHEEL_PLAN.md`](../../FLYWHEEL_PLAN.md) for the Track F roadmap (unifying `Library` + `Policy` in `SearchOpt`, Wake–Sleep MDL compression, Levin ordering, and MAP-Elites evolution toward an LLM-free optimizer).
+See `lib/wasm/fo_compiler.disp`, `evaluators/wasm-eval/flywheel/auto-compile.ts`, and `evaluators/wasm-eval/flywheel/fo-layer1.ts` for the live verified compile-first + Layer 1 e-graph/U64 architecture.
 
 `certKind` says what proof a winner has, and never more than the kernel accepted:
 
