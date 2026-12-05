@@ -9,7 +9,7 @@
   import { bracketMatching } from '@codemirror/language'
   import { closeBrackets } from '@codemirror/autocomplete'
   import { Decoration, WidgetType, type DecorationSet } from '@codemirror/view'
-  import { dispLanguageExtensions } from '$lib/editor/disp-language'
+  import { dispLanguageExtensions, wrapEolSlot } from '$lib/editor/disp-language'
   import { docHover, docHoverTheme, docTap } from '$lib/editor/doc-hover'
 
   export interface LineMark {
@@ -44,7 +44,7 @@
       const s = document.createElement('span')
       s.className = `disp-note disp-note-${this.kind}`
       s.textContent = this.text
-      return s
+      return wrapEolSlot(s)
     }
     override ignoreEvent(): boolean {
       return true
@@ -118,7 +118,7 @@
           ctlRef: (c: TreeValueCtl) => (ctl = c)
         }
       })
-      return s
+      return wrapEolSlot(s)
     }
     override destroy(): void {
       if (this.#mounted) void unmount(this.#mounted)
