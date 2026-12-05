@@ -771,7 +771,7 @@ const glowPlugin = ViewPlugin.fromClass(
 
 export interface EditorDiag {
   id: string
-  kind: 'syntax' | 'type' | 'runtime'
+  kind: 'syntax' | 'type' | 'runtime' | 'test'
   title: string
   detail?: string
   line: number
@@ -852,6 +852,9 @@ function inlineDiagSummary(d: EditorDiag): string {
   }
   if (d.kind === 'type' && d.detail) {
     return `${d.title}: ${d.detail}`
+  }
+  if (d.kind === 'test' && d.detail) {
+    return d.detail
   }
   return d.title
 }
@@ -979,8 +982,7 @@ function buildDiagDecorations(
   }
 }
 
-function createDiagField(link: PlaygroundLink) {
-  const onSelect = (id: string) => link.selectError?.(id)
+function createDiagField(onSelect?: (id: string) => void) {
   return StateField.define<EditorDiagState>({
     create: () => ({ diags: [], resolved: [], activeId: null, pulse: 0, deco: Decoration.none }),
     update(state, tr) {
@@ -1177,7 +1179,17 @@ const theme = EditorView.theme({
   '.cm-panels': { background: 'var(--bg-elev)', color: 'var(--fg)', borderColor: 'var(--border)' },
   '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontFamily: 'var(--font-body)', fontSize: '12.5px' },
   '.cm-textfield': { background: 'var(--bg-panel)', border: '1px solid var(--border-strong)', borderRadius: '5px', color: 'var(--fg)' },
-  '.cm-button': { background: 'var(--bg-panel)', backgroundImage: 'none', border: '1px solid var(--border-strong)', borderRadius: '5px', color: 'var(--fg)' },
+  '.cm-button': { background: 'var(--bg-panel)', backgroundImage: 'none', border: '1px solid var(--border-strong)', borderRadius: '5px', color: 'var(--fg)' }
+})
+
+const diagTheme = EditorView.theme({
+  '.cm-tooltip': {
+    background: 'var(--bg-elev)',
+    border: '1px solid var(--border-strong)',
+    borderRadius: '8px',
+    boxShadow: 'var(--shadow-lift)',
+    color: 'var(--fg)'
+  },
   // unified diagnostics: exact squiggles, inline Error-Lens preview, active spotlight, rich hover
   '.disp-diag-squiggle': {
     textDecorationLine: 'underline',
@@ -1359,8 +1371,15 @@ const theme = EditorView.theme({
   }
 })
 
+/// Standalone unified diagnostics extension (squiggles, single-line EOL hint, hover card)
+/// reusable by both `/playground` and `/playground/projection`.
+export function editorDiagExtensions(onSelect?: (id: string) => void): Extension[] {
+  const diagField = createDiagField(onSelect)
+  return [diagField, diagHover(diagField), diagTheme]
+}
+
 export function playgroundExtensions(link: PlaygroundLink): Extension[] {
-  const diagField = createDiagField(link)
+  const diagField = createDiagField((id) => link.selectError?.(id))
   return [
     highlightSpecialChars(),
     dropCursor(),
@@ -1376,6 +1395,7 @@ export function playgroundExtensions(link: PlaygroundLink): Extension[] {
     glowPlugin,
     diagField,
     diagHover(diagField),
+    diagTheme,
     highlightSelectionMatches({ highlightWordAroundCursor: true, minSelectionLength: 2, wholeWords: true }),
     autocompletion({
       override: [synCompletionSource, completionSource(link)],
