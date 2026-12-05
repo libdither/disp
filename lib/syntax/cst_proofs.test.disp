@@ -1,0 +1,85 @@
+// Kernel-certified algebraic proofs for `lib/syntax/cst.disp` & `Syn` v2 (`lib/syntax/syn.disp`).
+// Every theorem below is verified directly by Disp's self-verified kernel (`why_at` = YES).
+// lint-allow-file(no-tree-type)
+
+open use "../kernel/prelude.disp"
+open use raw "../prelude.disp"
+open use raw "syn.disp"
+open use raw "interp.disp"
+open use raw "cst.disp"
+
+let PROOF_FUEL := 100000
+
+// 1. `GMissing` is 0-width: synthetic missing delimiters never alter source bytes for ANY (exp, off).
+cert_missing_zero_width : Tree :=
+	why_at(6, PROOF_FUEL,
+		{exp : Tree} -> {off : Tree} ->
+			Eq(flatten_green(g_missing(exp, off)), []),
+		{_exp, _off} => t)
+
+// 2. `GLeaf` flattens identically to `flatten_gtok` for ALL tokens `tk`.
+cert_leaf_flatten : Tree :=
+	why_at(6, PROOF_FUEL,
+		{tk : Tree} ->
+			Eq(flatten_green(g_leaf(tk)), flatten_gtok(tk)),
+		{_tk} => t)
+
+// 3. `GError` drops ZERO bytes: flattening `GError(toks, msg, off)` equals `flatten_gtoks(toks)` for ALL `toks`.
+cert_error_lossless : Tree :=
+	why_at(6, PROOF_FUEL,
+		{toks : Tree} -> {msg : Tree} -> {off : Tree} ->
+			Eq(flatten_green(g_error(toks, msg, off)), flatten_gtoks(toks)),
+		{_toks, _msg, _off} => t)
+
+// 4. `GEscape` drops ZERO bytes: flattening `GEscape(toks, cmt)` equals `flatten_gtoks(toks)` for ALL `toks`.
+cert_escape_lossless : Tree :=
+	why_at(6, PROOF_FUEL,
+		{toks : Tree} -> {cmt : Tree} ->
+			Eq(flatten_green(g_escape(toks, cmt)), flatten_gtoks(toks)),
+		{_toks, _cmt} => t)
+
+// 5. `GNode` with an empty child list flattens to empty string for ANY slot name.
+cert_node_empty_flatten : Tree :=
+	why_at(6, PROOF_FUEL,
+		{slot : Tree} ->
+			Eq(flatten_green(g_node(slot, [])), []),
+		{_slot} => t)
+
+// 6. `GNode` with a `GLeaf` + `GMissing` preserves the leaf's exact bytes (paired-delimiter recovery invariance!).
+cert_delim_missing_preserves_bytes : Tree :=
+	why_at(6, PROOF_FUEL,
+		{l_tok : Tree} -> {exp : Tree} -> {off : Tree} ->
+			Eq(
+				flatten_green(g_node("delim", [g_leaf(l_tok), g_missing(exp, off)])),
+				append(flatten_gtok(l_tok), [])
+			),
+		{_l_tok, _exp, _off} => t)
+
+// 7. Universal cokernel soundness: `escape_unhandled` closes ANY open `Op1`, `Op2`, or `Op3` with 0 remaining ops.
+cert_escape_closes_op1 : Tree :=
+	why_at(6, PROOF_FUEL,
+		{cmt : Tree} -> {tag : Tree} -> {x : Tree} ->
+			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op1(tag, x)))]), []),
+		{_cmt, _tag, _x} => t)
+
+cert_escape_closes_op2 : Tree :=
+	why_at(6, PROOF_FUEL,
+		{cmt : Tree} -> {tag : Tree} -> {a : Tree} -> {b : Tree} ->
+			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op2(tag, a, b)))]), []),
+		{_cmt, _tag, _a, _b} => t)
+
+cert_escape_closes_op3 : Tree :=
+	why_at(6, PROOF_FUEL,
+		{cmt : Tree} -> {tag : Tree} -> {a : Tree} -> {b : Tree} -> {c : Tree} ->
+			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op3(tag, a, b, c)))]), []),
+		{_cmt, _tag, _a, _b, _c} => t)
+
+test cert_missing_zero_width = YES
+test cert_leaf_flatten = YES
+test cert_error_lossless = YES
+test cert_escape_lossless = YES
+test cert_node_empty_flatten = YES
+test cert_delim_missing_preserves_bytes = YES
+test cert_escape_closes_op1 = YES
+test cert_escape_closes_op2 = YES
+test cert_escape_closes_op3 = YES

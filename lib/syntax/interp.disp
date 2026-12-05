@@ -174,6 +174,8 @@ raw {
 			Syn.Chain(b, _iso, tl) => append(syn_lits(b), syn_lits(tl))
 			Syn.Rpn(qo, qc, app_w) => [qo, qc, app_w, "if", "->"]
 			Syn.Local(_f, x) => syn_lits(x)
+			Syn.Delim(l, x, r) => cons(l, append(syn_lits(x), [r]))
+			Syn.Sync(_slot, x) => syn_lits(x)
 			Syn.Op1(_t, x) => syn_lits(x)
 			Syn.Op2(_t, a, b) => append(syn_lits(a), syn_lits(b))
 			Syn.Op3(_t, a, b, c) => append(syn_lits(a), append(syn_lits(b), syn_lits(c)))
@@ -192,6 +194,8 @@ raw {
 			Syn.Chain(b, _iso, tl) => append(syn_open_ops(b), syn_open_ops(tl))
 			Syn.Rpn(_qo, _qc, _aw) => []
 			Syn.Local(_f, x) => syn_open_ops(x)
+			Syn.Delim(_l, x, _r) => syn_open_ops(x)
+			Syn.Sync(_slot, x) => syn_open_ops(x)
 			Syn.Op1(t_name, x) => cons(t_name, syn_open_ops(x))
 			Syn.Op2(t_name, a, b) => cons(t_name, append(syn_open_ops(a), syn_open_ops(b)))
 			Syn.Op3(t_name, a, b, c) => cons(t_name, append(syn_open_ops(a), append(syn_open_ops(b), syn_open_ops(c))))
@@ -370,6 +374,16 @@ raw {
 				})
 			Syn.Rpn(qo, qc, app_w) => rpn_parse_seq(qo, qc, app_w, kws, false, [], toks)
 			Syn.Local(f, x) => parse_syn(g, kws, f(ctx), x, toks)
+			Syn.Delim(l, x, r) =>
+				if (not(is_nil(toks)) && (head(toks).fst == "id" || head(toks).fst == "sym") && head(toks).snd == l) {
+					opt_bind(parse_syn(g, kws, ctx, x, tail(toks)), {rx} => {
+						let (v, rem) := rx
+						if (not(is_nil(rem)) && (head(rem).fst == "id" || head(rem).fst == "sym") && head(rem).snd == r) {
+							Some(pair(v, tail(rem)))
+						} else { None }
+					})
+				} else { None }
+			Syn.Sync(_slot, x) => parse_syn(g, kws, ctx, x, toks)
 			Syn.Op1(_t, _x) => None
 			Syn.Op2(_t, _a, _b) => None
 			Syn.Op3(_t, _a, _b, _c) => None
@@ -414,6 +428,8 @@ raw {
 			}
 			Syn.Rpn(qo, qc, app_w) => rpn_pretty(qo, qc, app_w, val)
 			Syn.Local(f, x) => pretty_syn(g, f(ctx), x, val)
+			Syn.Delim(l, x, r) => opt_map(pretty_syn(g, ctx, x, val), {sx} => cons(l, append(sx, [r])))
+			Syn.Sync(_slot, x) => pretty_syn(g, ctx, x, val)
 			Syn.Op1(_t, _x) => None
 			Syn.Op2(_t, _a, _b) => None
 			Syn.Op3(_t, _a, _b, _c) => None
