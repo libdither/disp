@@ -1,0 +1,113 @@
+// Tests for PR 2/4: Progressive `SynExt` ladder, auto `@disp` escape cokernel,
+// and static grammar validation (`lib/syntax/ext.disp`).
+
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "syn.disp"
+	open use raw "interp.disp"
+	open use raw "cst.disp"
+	open use raw "ext.disp"
+
+	// ---- 1. Progressive Tier 0 -> Tier 1 -> Tier 2 -> Tier 3 grammar validation
+	let disp_t0 := carve_progressive(TIER0_EXTS, disp_ext_handlers, "//")
+	let disp_t1 := carve_progressive(tier1_exts, disp_ext_handlers, "//")
+	let disp_t2 := carve_progressive(tier2_exts, disp_ext_handlers, "//")
+	let disp_t3 := carve_progressive(tier3_exts, disp_ext_handlers, "//")
+
+	// All 4 Disp progressive tiers have ZERO unhandled ops and pass static grammar validation!
+	test disp_t0.snd = []
+	test disp_t1.snd = []
+	test disp_t2.snd = []
+	test disp_t3.snd = []
+	test validate_grammar(disp_t0.fst).fst = "Valid"
+	test validate_grammar(disp_t1.fst).fst = "Valid"
+	test validate_grammar(disp_t2.fst).fst = "Valid"
+	test validate_grammar(disp_t3.fst).fst = "Valid"
+
+	// ---- 2. Multi-lingual carvings of the FULL Tier-3 ladder + automatic `@disp` escape cokernel
+	let hs_t3  := carve_progressive(tier3_exts, haskell_ext_handlers, "--")
+	let rs_t3  := carve_progressive(tier3_exts, rust_ext_handlers, "//")
+	let py_t3  := carve_progressive(tier3_exts, python_ext_handlers, "#")
+	let scm_t3 := carve_progressive(tier3_exts, scheme_ext_handlers, ";")
+
+	// Every closed dialect grammar passes static validation (0 open ops, 0 missing refs, 0 left rec)!
+	test validate_grammar(hs_t3.fst).fst  = "Valid"
+	test validate_grammar(rs_t3.fst).fst  = "Valid"
+	test validate_grammar(py_t3.fst).fst  = "Valid"
+	test validate_grammar(scm_t3.fst).fst = "Valid"
+
+	// Unhandled ops are detected statically & cleanly per dialect!
+	test member(hs_t3.snd, "GuardItem")  = true
+	test member(hs_t3.snd, "RawBlock")   = true
+	test member(hs_t3.snd, "Match")      = false // Haskell carved Match!
+	test member(hs_t3.snd, "DataItem")   = false // Haskell carved DataItem!
+
+	test member(rs_t3.snd, "GuardItem")  = true
+	test member(rs_t3.snd, "Match")      = false // Rust carved Match!
+
+	test member(py_t3.snd, "GuardItem")  = true
+	test member(py_t3.snd, "Match")      = true  // Python didn't carve Match -> auto @disp escape!
+	test member(py_t3.snd, "RawBlock")   = true
+
+	// ---- 3. Static validator catches left-recursive & dangling-ref grammars!
+	let bad_left_rec := [
+		pair("expr", Syn.Alt(Syn.Seq(Syn.Ref("expr"), Syn.Lit("+")), Syn.Tok("num")))
+	]
+	test has_left_recursion(bad_left_rec) = true
+	test validate_grammar(bad_left_rec).fst = "Invalid"
+
+	let bad_mutual_rec := [
+		pair("a", Syn.Ref("b")),
+		pair("b", Syn.Ref("a"))
+	]
+	test has_left_recursion(bad_mutual_rec) = true
+
+	let bad_missing := [pair("expr", Syn.Ref("ghost_slot"))]
+	test missing_refs(bad_missing) = ["ghost_slot"]
+	test validate_grammar(bad_missing).fst = "Invalid"
+
+	// Delimited recursion (`(` expr `)`) IS guarded -> NOT left-recursive!
+	let ok_delim_rec := [pair("expr", Syn.Alt(Syn.Tok("num"), between("(", ")", Syn.Ref("expr"))))]
+	test has_left_recursion(ok_delim_rec) = false
+	test validate_grammar(ok_delim_rec).fst = "Valid"
+
+	// ---- 4. Live lossless CST parsing on progressive Disp Tier-3 features (Lists, Pipes, Match, Data, Guards)!
+	let cfg_d3 := lex_cfg_from_grammar(disp_t3.fst, collect_ext_tokens(tier3_exts), "//", "/*", "*/")
+	let nl := [10]
+	let disp_prog := append(
+		"// Tier-3 progressive Disp file",
+		append(nl, append(
+		"data Flag := On | Off",
+		append(nl, append(
+		"nums := [1, 2, 3]",
+		append(nl, append(
+		"piped := x |> f",
+		append(nl, append(
+		"pick := {k} => match k { On => 1 Off => 0 }",
+		append(nl,
+		"test pick(On) = 1"))))))))))
+	let r_d3 := parse_cst_items(disp_t3.fst, cfg_d3, "item", disp_prog)
+	test flatten_green(r_d3.fst) = disp_prog
+	test is_nil(r_d3.snd) = true
+
+	// ---- 5. Python Tier-3 parses native lists/defs AND auto-escaped `# @disp` guard cleanly!
+	let cfg_py3 := lex_cfg_from_grammar(py_t3.fst, collect_ext_tokens(tier3_exts), "#", "", "")
+	let py_prog := append(
+		"def nums = [1, 2, 3]",
+		append(nl, append(
+		"# @disp guard(g) safe := {x} => x",
+		append(nl,
+		"assert nums = [1, 2, 3]"))))
+	let r_py3 := parse_cst_items(py_t3.fst, cfg_py3, "item", py_prog)
+	test flatten_green(r_py3.fst) = py_prog
+	test is_nil(r_py3.snd) = true
+
+	// ---- 6. Extension `PartialIso` round-trip verification
+	test check_iso_roundtrip(syn_list_lit_iso, [[1, 2], []]) = true
+	test check_iso_roundtrip(pipe_expr_iso, [pair("x", "f")]) = true
+	test check_iso_roundtrip(match_arm_iso, [pair("On", 1)]) = true
+	test check_iso_roundtrip(match_expr_iso, [pair("k", [pair("Arm", pair("On", 1))])]) = true
+	test check_iso_roundtrip(data_item_iso, [pair("Flag", ["On", "Off"])]) = true
+}
