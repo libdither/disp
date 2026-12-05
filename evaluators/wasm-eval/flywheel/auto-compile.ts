@@ -12,14 +12,14 @@ import { parseProgram, type CoreExpr, type Decl, type ParseCoreExprInfo } from "
 import type { Tree } from "../../../src/eval/eager.js"
 import type { Session } from "../../../src/eval/types.js"
 import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
-import { W, buildWModule, instrCount, treeBuilder, type WFunc, type WInstr, type WModule } from "./ast.js"
+import { W, buildWModule, dumpTreeDag, instrCount, loadTreeDag, treeBuilder, type TreeConstPayload, type TreeDagNode, type WFunc, type WInstr, type WModule } from "./ast.js"
 
 // ---- 1. Clean First-Order Recursive IR (`FO_IR`) shared across F0a, F0b, and F1
 
 export type FoExpr =
   | { tag: "var"; name: string }
   | { tag: "leaf" }
-  | { tag: "const"; ternary: string }
+  | { tag: "const"; ternary?: string; dag?: TreeDagNode[] }
   | { tag: "stem"; a: FoExpr }
   | { tag: "fork"; l: FoExpr; r: FoExpr }
   | { tag: "let"; name: string; val: FoExpr; body: FoExpr }
@@ -215,6 +215,12 @@ export interface ExtractOpts {
   coreByHandle?: ReadonlyMap<number, { name: string; cir: CoreExpr }>
   /// Optional `as_apply` handle so inline `as(T, e)` cuts lower transparently to `e`.
   asApplyHandle?: number
+  /// Optional shared handle -> DAG/ternary constant cache across definitions.
+  constCache?: Map<number, TreeConstPayload>
+  /// Optional handle of the top-level definition being compiled (for mutual/named self-calls).
+  selfHandle?: number
+  /// Maximum total `FoFunc`s (entry + lifted peers) in one compiled `WTModule` (default 160).
+  maxFns?: number
 }
 
 /// Exact arity of direct prelude primitives when referenced as eta-contracted aliases.
@@ -361,15 +367,28 @@ export function extractFoModule(
   type RecTarget = { fnIdx: number; arity: number; captured: string[] }
   // Memoized peer `FoFunc`s lifted from `opts.coreByHandle` (handle -> { fnIdx, arity } | null if unliftable)
   const peerByHandle = new Map<number, { fnIdx: number; arity: number } | null>()
+  // Memoized rec-callback-specialized peers: key -> { fnIdx, arity } | null
+  const specPeerByKey = new Map<string, { fnIdx: number; arity: number } | null>()
+  const maxFns = opts.maxFns ?? 160
+  const constCache = opts.constCache ?? new Map<number, TreeConstPayload>()
+
+  const getConstPayload = (h: number): TreeConstPayload => {
+    let c = constCache.get(h)
+    if (!c) {
+      c = dumpTreeDag(session, h)
+      constCache.set(h, c)
+    }
+    return c
+  }
 
   const tryLiftPeer = (handle: number, inlineDepth: number): { fnIdx: number; arity: number } | null => {
     if (handle === prelude.leaf) return null
     if (peerByHandle.has(handle)) return peerByHandle.get(handle)!
-    if (!opts.coreByHandle || fns.length >= 24) return null
+    if (!opts.coreByHandle || fns.length >= maxFns) return null
     const info = opts.coreByHandle.get(handle)
     if (!info) return null
     const top = peelTopLevel(info.cir)
-    if (top.params.length === 0 || top.params.length > 6) {
+    if (top.params.length === 0 || top.params.length > 12) {
       peerByHandle.set(handle, null)
       return null
     }
@@ -394,6 +413,81 @@ export function extractFoModule(
     return entry
   }
 
+  /// Match a bare rec variable `go` or partial rec application `self(e0, ...)` (e.g. `seed_engine(nat_pred(fuel))`).
+  const matchPartialRecArg = (
+    arg: CoreExpr,
+    recs: ReadonlyMap<string, RecTarget>,
+  ): { targetFnIdx: number; remArity: number; capExprs: CoreExpr[] } | null => {
+    if (arg.tag === "var" && recs.has(arg.name)) {
+      const rt = recs.get(arg.name)!
+      return {
+        targetFnIdx: rt.fnIdx,
+        remArity: rt.arity,
+        capExprs: rt.captured.map(v => ({ tag: "var" as const, name: v })),
+      }
+    }
+    if (arg.tag === "app") {
+      const u = uncurryApp(arg)
+      if (u.head.tag === "var" && recs.has(u.head.name)) {
+        const rt = recs.get(u.head.name)!
+        if (u.args.length > 0 && u.args.length < rt.arity) {
+          return {
+            targetFnIdx: rt.fnIdx,
+            remArity: rt.arity - u.args.length,
+            capExprs: [...rt.captured.map(v => ({ tag: "var" as const, name: v })), ...u.args],
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  /// Lift a known peer specialized on a rec-callback argument at `paramIdx` (replacing that callback
+  /// parameter with its `capCount` captured `Tree` values so every `go(...)` lowers to a direct `WInstr::Call`).
+  const tryLiftRecSpecializedPeer = (
+    handle: number,
+    paramIdx: number,
+    targetFnIdx: number,
+    capCount: number,
+    remArity: number,
+    inlineDepth: number,
+  ): { fnIdx: number; arity: number } | null => {
+    const key = `${handle}:${paramIdx}:${targetFnIdx}:${capCount}:${remArity}`
+    if (specPeerByKey.has(key)) return specPeerByKey.get(key)!
+    if (!opts.coreByHandle || fns.length >= maxFns) return null
+    const info = opts.coreByHandle.get(handle)
+    if (!info) return null
+    const top = peelTopLevel(info.cir)
+    if (paramIdx >= top.params.length || top.params.length === 0 || top.params.length + capCount > 14) {
+      specPeerByKey.set(key, null)
+      return null
+    }
+    const cbParam = top.params[paramIdx]
+    const capParams: string[] = []
+    for (let i = 0; i < capCount; i++) capParams.push(fresh(`cap${i}`))
+    const otherParams = top.params.filter((_, idx) => idx !== paramIdx)
+    const specParams = [...capParams, ...otherParams]
+
+    const fnIdx = fns.length
+    const entry = { fnIdx, arity: top.params.length }
+    specPeerByKey.set(key, entry)
+    fns.push({ name: `${info.name}__spec_${fnIdx}`, params: specParams, body: { tag: "leaf" } })
+    const childRecs = new Map<string, RecTarget>()
+    childRecs.set(cbParam, { fnIdx: targetFnIdx, arity: remArity, captured: capParams })
+    if (top.selfName !== null) {
+      // Recursive self-call inside a specialized peer is rare; disallow unless captured matches.
+      childRecs.delete(top.selfName)
+    }
+    const lowered = lowerExpr(top.body, new Set(specParams), childRecs, inlineDepth)
+    if (!lowered) {
+      fns.length = fnIdx
+      specPeerByKey.set(key, null)
+      return null
+    }
+    fns[fnIdx].body = lowered
+    return entry
+  }
+
   const lowerExpr = (
     e: CoreExpr,
     scope: Set<string>,
@@ -407,9 +501,9 @@ export function extractFoModule(
     if (e.tag === "lit") {
       const h = e.t as unknown as number
       if (h === prelude.leaf) return { tag: "leaf" }
-      const tern = session.dumpTernary!(h)
-      if (tern === "10") return { tag: "stem", a: { tag: "leaf" } }
-      return { tag: "const", ternary: tern }
+      const c = getConstPayload(h)
+      if (c.ternary === "10") return { tag: "stem", a: { tag: "leaf" } }
+      return { tag: "const", ...c }
     }
     if (e.tag === "lam") {
       // Returning an unapplied lambda requires closure allocation; reject from FO_IR.
@@ -638,6 +732,41 @@ export function extractFoModule(
           const res = lowerExpr(specialized, scope, recs, inlineDepth + 1)
           if (res) return res
         }
+        // Specialize peers receiving a bare or partially-applied recursive callback (e.g.
+        // `seed_step(seed_engine(nat_pred(fuel)), ...)` or `run_dispatch(Eval.run, ...)`)
+        // into zero-closure direct-`Call` peer functions!
+        if (!hasLamArg && recs.size > 0) {
+          for (let k = 0; k < args.length; k++) {
+            const pr = matchPartialRecArg(args[k], recs)
+            if (!pr) continue
+            const spec = tryLiftRecSpecializedPeer(h, k, pr.targetFnIdx, pr.capExprs.length, pr.remArity, inlineDepth)
+            if (spec && args.length >= spec.arity) {
+              const callArgs: FoExpr[] = []
+              let ok = true
+              for (const ce of pr.capExprs) {
+                const lc = lowerExpr(ce, scope, recs, inlineDepth)
+                if (!lc) { ok = false; break }
+                callArgs.push(lc)
+              }
+              for (let i = 0; ok && i < spec.arity; i++) {
+                if (i === k) continue
+                const la = lowerExpr(args[i], scope, recs, inlineDepth)
+                if (!la) { ok = false; break }
+                callArgs.push(la)
+              }
+              if (ok) {
+                let res: FoExpr = { tag: "call", fnIdx: spec.fnIdx, args: callArgs }
+                for (let i = spec.arity; i < args.length; i++) {
+                  const extra = lowerExpr(args[i], scope, recs, inlineDepth)
+                  if (!extra) { ok = false; break }
+                  res = { tag: "apply", f: res, x: extra }
+                }
+                if (ok) return res
+              }
+            }
+            break
+          }
+        }
         if (!hasLamArg) {
           const peer = tryLiftPeer(h, inlineDepth)
           if (peer && args.length >= peer.arity) {
@@ -727,7 +856,7 @@ function lowerFoFunc(fn: FoFunc): WFunc {
       case "leaf":
         return [W.tleaf]
       case "const":
-        return [W.tconst(e.ternary)]
+        return [W.tconst(e.dag ? { dag: e.dag } : { ternary: e.ternary ?? "0" })]
       case "stem":
         return [...emitTree(e.a, env), W.tmkstem]
       case "fork":
@@ -861,6 +990,7 @@ export function autoCompileDispFiles(
   const compiled: AutoCompiledDef[] = []
   const skipped: string[] = []
   const seen = new Set<string>()
+  const constCache = new Map<number, TreeConstPayload>()
   for (const info of captured) {
     if (seen.has(info.name)) continue
     if (opts.filterNames && !opts.filterNames.has(info.name)) continue
@@ -870,6 +1000,8 @@ export function autoCompileDispFiles(
       name: info.name,
       arity,
       coreByHandle,
+      constCache,
+      selfHandle: info.tree as unknown as number,
     })
     if (!foModule) {
       skipped.push(info.name)
@@ -907,7 +1039,7 @@ export function encodeFoModuleToDisp(session: WasmEvalSession, mod: FoModule): {
       switch (e.tag) {
         case "var": return tb.pair(tb.str("Var"), tb.nat(env.get(e.name)!))
         case "leaf": return tb.pair(tb.str("Leaf"), session.leaf())
-        case "const": return tb.pair(tb.str("Const"), tb.fromTernary(e.ternary))
+        case "const": return tb.pair(tb.str("Const"), loadTreeDag(session, e, session.leaf()))
         case "stem": return tb.pair(tb.str("Stem"), enc(e.a, env))
         case "fork": return tb.pair(tb.str("Fork"), tb.pair(enc(e.l, env), enc(e.r, env)))
         case "fst": return tb.pair(tb.str("Fst"), enc(e.x, env))
@@ -961,6 +1093,7 @@ export interface FoKernelCertHarness {
   certifyFn3: number
   certifyRec1: number
   certifyRec2: number
+  certifyRecBool2: number
   certifyRecHo2: number
   certifyRec3: number
 }
@@ -980,6 +1113,7 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
       `_cert_fn3 := Fo.certify_fn_3`,
       `_cert_rec1 := Fo.certify_rec_1`,
       `_cert_rec2 := Fo.certify_rec_2`,
+      `_cert_rec_bool2 := Fo.certify_rec_bool_2`,
       `_cert_rec_ho2 := Fo.certify_rec_ho2`,
       `_cert_rec3 := Fo.certify_rec_3`,
     ].join("\n") + "\n",
@@ -1000,6 +1134,7 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
     certifyFn3: by.get("_cert_fn3")!,
     certifyRec1: by.get("_cert_rec1")!,
     certifyRec2: by.get("_cert_rec2")!,
+    certifyRecBool2: by.get("_cert_rec_bool2")!,
     certifyRecHo2: by.get("_cert_rec_ho2")!,
     certifyRec3: by.get("_cert_rec3")!,
   }
