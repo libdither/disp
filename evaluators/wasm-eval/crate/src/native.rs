@@ -256,6 +256,16 @@ impl WasmSession {
         }
         Ok(self.arena.wasm_measure_tree(prog, &args, &mem, fuel, reps).map(Into::into))
     }
+    /// Like `wasm_measure_tree`, with per-call `CallMemo` enabled on the native JIT run.
+    #[napi]
+    pub fn wasm_measure_tree_memo(&mut self, prog: u32, args: Vec<u32>, mem: Vec<u32>, fuel: String, reps: u32) -> napi::Result<Option<WasmTreeMeasureResult>> {
+        let fuel = words(&[fuel])?[0];
+        let n = self.arena.node_count();
+        if args.iter().chain(&mem).any(|&h| h == 0 || h >= n) {
+            return Ok(None);
+        }
+        Ok(self.arena.wasm_measure_tree_memo(prog, &args, &mem, fuel, reps).map(Into::into))
+    }
     /// Answer `spec`'s saturated applications with the program at `prog` (a `WFunc`/`WTFunc`
     /// of `arity` 1..=4), leaving `spec`'s tree untouched. `false`: not such a program.
     #[napi]

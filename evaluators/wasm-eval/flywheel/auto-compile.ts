@@ -1460,16 +1460,18 @@ function isSndOf(e: FoExpr, pred: (inner: FoExpr) => boolean): boolean {
 
 interface AssocLookupMatch {
   fnIdx: number
+  arity: number
   tableParam: string
   keyParam: string
   defaultExpr: FoExpr
   hitExprWithSlot: FoExpr
 }
 
-/// Detect canonical 2-arg assoc-list lookup peer:
-///   `if (isTag(0, table)) { D } else if (fst(fst(table)) == key) { H(snd(fst(table))) } else { self(snd(table), key) }`
+/// Detect canonical 2-or-3-arg assoc-list lookup peer:
+///   `if (isTag(0, table)) { D } else if (fst(fst(table)) == key) { H(snd(fst(table))) } else { self(snd(table), key, ...) }`
+/// Covers both 2-arg `get(table, key)` (like `uf_get`/`lm_get`) and 3-arg `get_or(table, key, dflt)` (like `lm_get_or`).
 function matchAssocLookupPeer(fn: FoFunc, fnIdx: number): AssocLookupMatch | null {
-  if (fn.params.length !== 2) return null
+  if (fn.params.length < 2 || fn.params.length > 3) return null
   const [tableParam, keyParam] = fn.params
   const b = fn.body
   if (b.tag !== "if" || b.cond.tag !== "isTag" || b.cond.target !== 0 || !isVar(b.cond.x, tableParam)) {
@@ -1488,16 +1490,19 @@ function matchAssocLookupPeer(fn: FoFunc, fnIdx: number): AssocLookupMatch | nul
     (isEntryKey(els.cond.b) && isVar(els.cond.a, keyParam))
   if (!keyMatches) return null
 
-  // Recursive fallback must be `call(fnIdx, [snd(table), key])`
+  // Recursive fallback must be `call(fnIdx, [snd(table), key, ...extraParams])`
   const rec = els.els
   if (
     rec.tag !== "call" ||
     rec.fnIdx !== fnIdx ||
-    rec.args.length !== 2 ||
+    rec.args.length !== fn.params.length ||
     !isSndOf(rec.args[0], x => isVar(x, tableParam)) ||
     !isVar(rec.args[1], keyParam)
   ) {
     return null
+  }
+  for (let k = 2; k < fn.params.length; k++) {
+    if (!isVar(rec.args[k], fn.params[k])) return null
   }
 
   // Replace `snd(fst(table))` in `els.then` with `fst(var("__mem_slot"))` (since mem stores `stem(val)`).
@@ -1542,7 +1547,7 @@ function matchAssocLookupPeer(fn: FoFunc, fnIdx: number): AssocLookupMatch | nul
   }
   const hitExprWithSlot = rewriteHit(els.then)
   if (!validHit) return null
-  return { fnIdx, tableParam, keyParam, defaultExpr, hitExprWithSlot }
+  return { fnIdx, arity: fn.params.length, tableParam, keyParam, defaultExpr, hitExprWithSlot }
 }
 
 /// Automatically lower pure-Disp assoc-list lookup/prepend loops (like `uf_find` in
@@ -1613,7 +1618,7 @@ export function lowerAssocListToLinearMem(mod: FoModule, memWords = 256): FoModu
             for (const a of e.args) checkExpr(a, false)
             if (e.fnIdx === match!.fnIdx) {
               sawLookupCall = true
-              if (e.args.length !== 2 || !isVar(e.args[0], mapVar)) sound = false
+              if (e.args.length !== match!.arity || !isVar(e.args[0], mapVar)) sound = false
               return
             }
             // Check if any arg passes `mapVar` directly or as a tail prepend `fork(fork(k, v), mapVar)`

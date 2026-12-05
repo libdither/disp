@@ -1080,9 +1080,25 @@ export function optimizeFoWithEgraph(
     }
 
     const lifted = lift(root)
-    const rules = opts.extraRules && opts.extraRules.length > 0
+    const allRules = opts.extraRules && opts.extraRules.length > 0
       ? [...FO_EGRAPH_RULES, ...opts.extraRules]
       : FO_EGRAPH_RULES
+    // Prevent circular definitional collapse (e.g. rewriting `Nat.dbl(n) := Nat.add(n, n)` into `Nat.dbl(n)`).
+    const ownNatOp = fnIdxToNatOp.get(currentFnIdx)
+    const ownListOp = fnIdxToListOp.get(currentFnIdx)
+    const forbiddenOps = new Set<string>()
+    if (ownNatOp) forbiddenOps.add(ownNatOp)
+    if (ownListOp) {
+      forbiddenOps.add(ownListOp === "reverse" ? "rev" : ownListOp === "length" ? "len" : ownListOp)
+    }
+    const patUsesForbidden = (p: DispRewriteRule["rhs"]): boolean => {
+      if (p.kind === "pvar") return false
+      if (forbiddenOps.has(p.op)) return true
+      return p.args.some(patUsesForbidden)
+    }
+    const rules = forbiddenOps.size > 0
+      ? allRules.filter(r => !patUsesForbidden(r.rhs) && !(r.bidirectional && patUsesForbidden(r.lhs)))
+      : allRules
     const opt = optimizeDispTerm(lifted, { rules, costFn: opts.costFn ?? defaultDispCost })
 
     // Optional MaxSAT DAG-aware extraction: when the saturated e-graph has shared non-trivial subterms
@@ -1334,6 +1350,7 @@ export function optimizeFoWithEgraph(
     return lowered
   }
 
+  let currentFnIdx = mod.entry
   const walk = (e: FoExpr, fnName: string): FoExpr => {
     if (isAlgebraicCall(e)) {
       const optRoot = optimizeRegion(e, fnName)
@@ -1370,6 +1387,7 @@ export function optimizeFoWithEgraph(
   const origLen = fns.length
   for (let i = 0; i < origLen; i++) {
     if (i !== mod.entry && (fnIdxToListOp.has(i) || fnIdxToNatOp.has(i))) continue
+    currentFnIdx = i
     fns[i] = { ...fns[i], body: walk(fns[i].body, fns[i].name) }
   }
 
