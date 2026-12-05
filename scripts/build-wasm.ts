@@ -2,12 +2,13 @@
 // Standalone Disp -> WebAssembly compiler CLI (`npm run build:wasm`):
 //   Compiles any eligible first-order Disp definition(s) via Phase F0a (`auto-compile.ts`)
 //   with optional Layer 1 pre-lowering passes (`--egraph`, `--unboxed-nat`, `--linear-mem`)
-//   and live zero-trust CompCert/Layer-1 kernel certification (`--certify`, `strictKernel: true`),
+//   and live zero-trust CompCert/Layer-1 kernel certification (on by default; opt out with
+//   `--no-certify`, `strictKernel: true`),
 //   emitting real `.wasm` binary bytes via `wasmEmitBytes` and/or persisting into `RefinementStore`.
 //
 // Usage:
 //   npm run build:wasm -- <file.disp> [--fn=<name>] [--out=<file.wasm>] [--raw]
-//     [--egraph] [--unboxed-nat] [--linear-mem] [--certify] [--skip-universal]
+//     [--egraph] [--unboxed-nat] [--linear-mem] [--no-certify] [--skip-universal]
 //     [--force-recertify] [--store=<dir>]
 
 import { writeFileSync } from "node:fs"
@@ -42,14 +43,15 @@ const valOf = (name: string) => {
 if (hasFlag("--help") || hasFlag("-h") || args.length === 0) {
   console.log(
     "usage: npm run build:wasm -- <file.disp> [--fn=<name>] [--out=<file.wasm>] [--raw] " +
-    "[--egraph] [--unboxed-nat] [--linear-mem] [--certify] [--skip-universal] [--force-recertify] [--store=<dir>]",
+    "[--egraph] [--unboxed-nat] [--linear-mem] [--no-certify] [--skip-universal] [--force-recertify] [--store=<dir>]",
   )
   console.log("  --egraph           enable Layer 1 proof-producing Disp e-graph (DiffList / deforestation / algebraic laws)")
   console.log("  --unboxed-nat      enable Layer 1 automatic guarded unboxed U64 lowering on Nat regions")
   console.log("  --linear-mem       enable F2 O(1) linear-memory assoc-list lowering")
-  console.log("  --certify          certify compiled definitions under strictKernel: true (writes kernel-certified views)")
-  console.log("  --skip-universal   with --certify, skip re-running universal theorems (structural per-def check only)")
-  console.log("  --force-recertify  with --certify, ignore cached universal theorem receipts")
+  console.log("  --certify          certify compiled definitions under strictKernel: true (default)")
+  console.log("  --no-certify       skip live kernel certification (faster iteration; emits uncertified views)")
+  console.log("  --skip-universal   skip re-running universal theorems (structural per-def check only)")
+  console.log("  --force-recertify  ignore cached universal theorem receipts")
   process.exit(0)
 }
 
@@ -71,7 +73,7 @@ const raw = hasFlag("--raw")
 const egraphOpt = hasFlag("--egraph")
 const unboxedNat = hasFlag("--unboxed-nat")
 const linearMemMaps = hasFlag("--linear-mem")
-const certify = hasFlag("--certify")
+const certify = !hasFlag("--no-certify")
 const skipUniversal = hasFlag("--skip-universal")
 const forceRecertify = hasFlag("--force-recertify")
 
@@ -224,6 +226,6 @@ for (const def of compiled) {
 certSess?.dispose()
 session.dispose()
 if (certFailures > 0) {
-  console.error(`[build:wasm] ${certFailures} function(s) failed --certify`)
+  console.error(`[build:wasm] ${certFailures} function(s) failed certification (pass --no-certify to skip)`)
   process.exit(1)
 }

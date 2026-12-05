@@ -14,6 +14,8 @@
 import { wasmEvalAvailable } from "../src/eval/wasm-eval.js"
 import { DEFAULT_STORE_DIR, RefinementStore } from "../src/opt/store.js"
 import {
+  F0B_CERTIFIABLE_KERNEL_HELPERS,
+  HOT_SEED_AUTO_HELPERS,
   populateKernelAutoViews,
   populateLayer1StdlibViews,
   populateSeedAutoViews,
@@ -28,12 +30,13 @@ const valOf = (name: string) => {
 }
 
 if (hasFlag("--help") || hasFlag("-h")) {
-  console.log("usage: npm run opt:build [-- --fast | --strict-only | --no-seed | --force | --store=<dir>]")
-  console.log("  --fast         skip F0b live kernel certification (auto-compile only, ~2s)")
-  console.log("  --strict-only  store only F0b kernel-certified views")
-  console.log("  --no-seed      skip seed/seed.disp (T_0) views")
-  console.log("  --force        re-run Fo.certify_compiler even if cached receipt matches")
-  console.log("  --store=<dir>  target RefinementStore directory (default: .disp-cache/refinements)")
+  console.log("usage: npm run opt:build [-- --fast | --strict-only | --no-seed | --force | --allow-skipped | --store=<dir>]")
+  console.log("  --fast           skip F0b live kernel certification (auto-compile only, ~2s)")
+  console.log("  --strict-only    store only F0b kernel-certified views")
+  console.log("  --no-seed        skip seed/seed.disp (T_0) views")
+  console.log("  --force          re-run Fo.certify_compiler even if cached receipt matches")
+  console.log("  --allow-skipped  do not exit non-zero if an expected hot helper is skipped")
+  console.log("  --store=<dir>    target RefinementStore directory (default: .disp-cache/refinements)")
   process.exit(0)
 }
 
@@ -47,6 +50,8 @@ const fast = hasFlag("--fast")
 const strictOnly = hasFlag("--strict-only")
 const includeSeed = !hasFlag("--no-seed")
 const force = hasFlag("--force")
+const allowSkipped = hasFlag("--allow-skipped")
+const missingExpected: string[] = []
 
 const store = new RefinementStore(storeDir)
 console.log(`[opt:build] store=${storeDir} fast=${fast} strictOnly=${strictOnly} seed=${includeSeed}`)
@@ -68,6 +73,14 @@ console.log(
 for (const e of kernelReport.entries) {
   console.log(`  - ${e.name.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.proofKind}]${e.certMs > 0 ? ` (${(e.certMs / 1000).toFixed(1)}s)` : ""}`)
 }
+const kernelBuilt = new Set(kernelReport.entries.map(e => e.name))
+const expectedKernel = [
+  ...(!strictOnly ? ["advance_ev"] : []),
+  ...(!fast ? [...F0B_CERTIFIABLE_KERNEL_HELPERS] : []),
+]
+for (const name of expectedKernel) {
+  if (!kernelBuilt.has(name)) missingExpected.push(`kernel.${name}`)
+}
 
 if (includeSeed) {
   const seedReport = populateSeedAutoViews(store, {
@@ -80,6 +93,10 @@ if (includeSeed) {
   )
   for (const e of seedReport.entries) {
     console.log(`  - seed.${e.name.padEnd(17)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.proofKind}]${e.certMs > 0 ? ` (${(e.certMs / 1000).toFixed(1)}s)` : ""}`)
+  }
+  const seedBuilt = new Set(seedReport.entries.map(e => e.name))
+  for (const name of HOT_SEED_AUTO_HELPERS) {
+    if (!seedBuilt.has(name)) missingExpected.push(`seed.${name}`)
   }
 }
 
@@ -114,4 +131,8 @@ if (!strictOnly) {
 
 const st = store.stats()
 console.log(`[opt:build] done in ${((performance.now() - t0) / 1000).toFixed(1)}s — store has ${st.specs} specs, ${st.objects} views`)
-console.log(`[opt:build] use with: npx tsx src/run.ts --evaluator=wasm-eval --opt-objective=x86-latency <file.disp>`)
+console.log(`[opt:build] src/run.ts auto-loads these views locally on wasm-eval (opt out: --opt-objective=none)`)
+if (missingExpected.length > 0) {
+  console.error(`[opt:build] WARNING: ${missingExpected.length} expected hot target(s) skipped: ${missingExpected.join(", ")}`)
+  if (!allowSkipped) process.exit(1)
+}
