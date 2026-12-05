@@ -22,7 +22,7 @@ export const toc: TocEntry[] = [
     title: 'Everyday disp',
     children: [
       { id: 'syntax-basics', title: 'Bindings, calls & tests' },
-      { id: 'data-records', title: 'Records, options & lists' },
+      { id: 'data-records', title: 'Records, sum types & match' },
       { id: 'modules', title: 'Hermetic modules' }
     ]
   },
@@ -51,8 +51,7 @@ export const toc: TocEntry[] = [
     title: 'Proofs & verified rewrites',
     children: [
       { id: 'eq-induction', title: 'Equality & induction' },
-      { id: 'guards-opt', title: 'Guards & .opt.disp swaps' },
-      { id: 'search', title: 'Refutation & search' }
+      { id: 'guards-opt', title: 'Guards & .opt.disp swaps' }
     ]
   },
   {
@@ -71,7 +70,7 @@ export const toc: TocEntry[] = [
       { id: 'beyond-basics', title: 'What else runs today' },
       { id: 'whats-open', title: 'What is still open' },
       { id: 'cheatsheet', title: 'Quick reference' },
-      { id: 'glossary', title: 'Glossary & further reading' }
+      { id: 'further-reading', title: 'Further reading' }
     ]
   }
 ]

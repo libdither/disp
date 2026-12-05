@@ -1,15 +1,14 @@
 <script lang="ts">
-  import Aside from '../Aside.svelte'
+  import Code from '../Code.svelte'
+  import { samples } from '../code-samples'
 </script>
 
 <section>
   <h2 id="practice"><span class="secnum">Section 6</span>Writing disp — and using it with agents</h2>
   <p>
-    Disp's separation between specs, guards, and fast implementations happens to be a great fit for
-    working with coding agents: you do not have to trust an agent's clever low-level rewrite if the
-    kernel refuses to load it without a proof. Still, a checker only enforces what you actually ask
-    it to check. This section is the field guide to writing disp locally and keeping agent output
-    honest.
+    Agents can write the fast code and proofs; the kernel will not load an optimization without a
+    checked proof. You still decide what gets checked — a checker only enforces the boundary you
+    give it.
   </p>
 
   <h3 id="agent-loop">6.1 · The Spec → Agent → Kernel loop</h3>
@@ -26,7 +25,7 @@
     <li>
       <strong>The agent writes the fast code and the proofs:</strong> single-triage loops in
       <code>.opt.disp</code>, helper lemmas via <code>as(T, pf)</code>, and inductive proofs. The
-      agent can iterate freely against the compiler, linter, and kernel until everything passes.
+      agent can iterate against the compiler, linter, and kernel until everything passes.
     </li>
     <li>
       <strong>You audit the boundary, not every line of triage:</strong> if the spec, guard, and
@@ -34,31 +33,47 @@
       verified that the implementation matches the spec.
     </li>
   </ol>
-  <pre>{`# Day-to-day CLI commands in the repo
-npm run disp -- path/to/file.disp             # run tests in a file
-scripts/probe.sh 'f : Nat -> Nat := {n} => n' # typecheck a snippet inside a used module
-npm run lint                                  # strict linter (catches raw Tree, fix, unused vars)
-npm test                                      # full host + disp test suite`}</pre>
+  <pre>{`# Run tests in a single file
+npm run disp -- path/to/file.disp
+
+# Typecheck a snippet inside a module loaded via use
+scripts/probe.sh 'f : Nat -> Nat := {n} => n'
+
+# Strict linter (flags ::, raw Tree, missing :, opt discipline)
+npm run lint
+
+# Full host + disp test suite
+npm test`}</pre>
 
   <h3 id="trust-checklist">6.2 · Trust boundaries and review red flags</h3>
   <p>
-    When reviewing a PR — written by a human or an agent — these six checks catch almost every way
-    a guarantee can quietly disappear:
+    Before reading the checklist, click <strong>See loopholes pass</strong> below to watch two
+    broken definitions load with zero kernel errors — one using unchecked <code>::</code> and one
+    weakened to <code>Tree -&gt; Tree</code>:
   </p>
-  <table>
+  <Code
+    code={samples['trust-redflag'].code}
+    runnable
+    context={samples['trust-redflag'].context}
+    verifyTypes={samples['trust-redflag'].verifyTypes}
+    breakIt={samples['trust-redflag'].breakIt}
+  />
+  <p>
+    When reviewing a PR — written by a human or an agent — check these six things:
+  </p>
+  <table class="two-col">
     <thead>
       <tr><th>What to check</th><th>Why it matters</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>Root file vs <code>use</code>d module</strong></td>
+        <td><strong>Root file vs module loaded via <code>use</code></strong></td>
         <td>
           <code>:</code> annotations in a root file passed straight to <code>src/run.ts</code> (or
-          a <code>.test.disp</code> file run directly) are <em>not</em> verified! Only modules
-          loaded with <code>use</code> run <code>check_module</code>. To verify a snippet or
-          library file, import it via <code>use</code> (or run <code>scripts/probe.sh</code>; on
-          this page and in the Playground, <em>Run &amp; check</em> wraps the buffer in a virtual
-          <code>use</code>d module for you).
+          a <code>.test.disp</code> file run directly) are <em>not</em> verified. Only modules
+          loaded with <code>use</code> run <code>check_module</code>. Verify snippets via
+          <code>use</code> or <code>scripts/probe.sh</code> (on this page and in the Playground,
+          <em>Run &amp; check</em> wraps the buffer in a virtual module loaded via <code>use</code>).
         </td>
       </tr>
       <tr>
@@ -66,17 +81,18 @@ npm test                                      # full host + disp test suite`}</p
         <td>
           <code>open use raw "foo.disp"</code> skips typechecking <code>foo.disp</code> entirely.
           By contrast, a <code>raw &#123; ... &#125;</code> block inside a file is still verified
-          whenever the file is loaded with normal <code>use</code> — it only tells raw bootstrap
-          callers which definitions can load before the kernel exists. Be suspicious if checked
-          user code adds <code>use raw</code>.
+          whenever the file is loaded with normal <code>use</code> — it only marks definitions
+          needed during bootstrap. Be suspicious if checked user code adds <code>use raw</code>.
         </td>
       </tr>
       <tr>
-        <td><strong><code>::</code> instead of <code>:</code></strong></td>
+        <td><strong><code>::</code> or missing <code>:</code></strong></td>
         <td>
-          A double-colon <code>::</code> is a <strong>doc-only annotation</strong> — parsed for
-          readers and never checked by the kernel. Always require single-colon <code>:</code> in
-          checked modules (<code>npm run lint:docs</code> flags stray <code>::</code>).
+          Double-colon <code>::</code> is a <strong>doc-only annotation</strong> — parsed for
+          readers and never checked by the kernel. Always require single-colon <code>:</code> on
+          checked exports. <code>npm run lint</code> enforces both
+          <code>no-doc-annotation-in-checked</code> and <code>require-export-annotation</code>
+          (and <code>npm run lint:docs</code> lists stray <code>::</code>).
         </td>
       </tr>
       <tr>
@@ -92,8 +108,8 @@ npm test                                      # full host + disp test suite`}</p
         <td><strong><code>PartialFn</code> where you wanted total</strong></td>
         <td>
           <code>PartialFn(A, B)</code> allows non-terminating recursion (so a looping proof could
-          inhabit <code>Eq</code>!). Fine for genuinely non-structural algorithms like
-          <code>Nat.log2</code>; never acceptable on a proof lemma.
+          inhabit <code>Eq</code>). Fine for genuinely non-structural algorithms like
+          <code>log2_floor</code>; never acceptable on a proof lemma.
         </td>
       </tr>
       <tr>
@@ -101,6 +117,8 @@ npm test                                      # full host + disp test suite`}</p
         <td>
           In an optimization PR, the original spec and its <code>guard(...)</code> should stay
           untouched — only the <code>.opt.disp</code> rebind and proof should change.
+          <code>npm run lint</code> enforces <code>opt-file-discipline</code> on every
+          <code>*.opt.disp</code> file.
         </td>
       </tr>
     </tbody>
@@ -108,8 +126,7 @@ npm test                                      # full host + disp test suite`}</p
 
   <h3 id="troubleshooting">6.3 · When the checker says no</h3>
   <p>
-    Most kernel rejections fall into four predictable patterns. Knowing them saves hours of guessing
-    — and lets you tell an agent the exact fix in one sentence:
+    Most kernel rejections fall into four predictable patterns, each with a direct fix:
   </p>
   <table>
     <thead>
@@ -138,12 +155,4 @@ npm test                                      # full host + disp test suite`}</p
       </tr>
     </tbody>
   </table>
-  <Aside title="Tip for local test runs.">
-    <p>
-      The native evaluator uses off-heap memory outside Node's JS heap limit, so when running heavy
-      local test suites (or asking an agent to iterate on proofs), wrap runs with a timeout and OS
-      memory cap (<code>systemd-run --user --scope -p MemoryMax=...</code>) and compare
-      <code>--stats</code> step counts rather than wall time.
-    </p>
-  </Aside>
 </section>

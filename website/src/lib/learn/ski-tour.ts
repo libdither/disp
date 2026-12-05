@@ -1,4 +1,4 @@
-// The SKI walkthrough in Learn §2.1: each step loads an expression into the
+// The SKI walkthrough in Learn §3.3: each step loads an expression into the
 // playground's tree viewer, moves to a spot in its reel, and says what is
 // there. `expect` is what the text claims the viewer shows; `mismatches`
 // checks it against the viewer itself, so a change to the viewer that makes

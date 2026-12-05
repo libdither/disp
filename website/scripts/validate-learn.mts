@@ -66,7 +66,12 @@ for (const s of list) {
     const bCtx = s.breakIt.context ?? s.context
     const bVerify = s.breakIt.verifyTypes ?? s.verifyTypes
     const br = runSnippet(`${s.id}_break`, bCtx + s.breakIt.code + '\n', bVerify)
-    if (br.ok) {
+    if (s.breakIt.expectKind === 'accepted') {
+      if (!br.ok) {
+        ok = false
+        notes.push(`BREAK-IT expected silent acceptance, got: ${br.error ?? 'test fail'}`)
+      }
+    } else if (br.ok) {
       ok = false
       notes.push('BREAK-IT UNEXPECTEDLY PASSED')
     } else if (s.breakIt.expectKind === 'type-error' && !br.typeErr) {
