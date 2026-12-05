@@ -1,28 +1,21 @@
-// Real-world Application 2: Automatic Disp `congruence` / `auto` Equality Proof Tactic.
+// Real-world Application 2: Disp-Native Automatic Equality Proof Tactic (`:= auto`).
 //
-// Combines Phase F1's proof-producing e-graph (`DispEGraph`), Phase F2's CDCL bitvector prover,
-// and Disp's kernel (`why_at` under `strictKernel: true`) to automatically synthesize and verify
-// standalone zero-trust Disp equality proofs — eliminating manual `seq(as(...), as(...))` chains
-// for multi-step `Nat.*` and `List.*` lemmas!
-//
-// Pipeline for a goal `{b0 : T0} -> ... -> Eq(lhs, rhs)`:
-//   1. Quick direct reflexivity check or single-variable structural induction (`Nat` / `List(Tree)`).
-//   2. E-graph congruence + equational rewrite search (`DispEGraph`) over kernel-checked base
-//      lemmas (`List.map_fusion`, `List.filter_fusion`, `List.append_nil_r`, `List.append_assoc`,
-//      `List.len_map`, `List.len_append`, `Nat.add_zero_r`, `Nat.add_zero_l`, `Nat.add_self_dbl`,
-//      `Nat.mul_zero_r`, `Nat.mul_one_r`, `Nat.mul_two_dbl`, etc.).
-//   3. Reconstructs concrete step-by-step lemma instantiations (`as(T_lemma, pf_lemma)(args...)`),
-//      composes them into a standalone Disp `seq(...)` proof term, and verifies the synthesized
-//      proof LIVE in Disp's kernel under `strictKernel: true`.
-//   4. For bitvector / `U64` goals, pre-checks with Phase F2 `proveBitvecEquivWithSat` to catch
-//      false conjectures with an instant counterexample in <2 ms.
+// Combines:
+//   - Disp's real surface parser (`parseExpr` & `parseItems` from `src/parse.ts` — zero hand-rolled parser or regex)
+//   - Kernel-checked algebraic library `lib/search/laws.disp` (clean 1-line `seq(...)` proofs, zero inline boilerplate)
+//   - F0a-compiled pure-Disp `lib/search/tactic.disp` (`tac_congruence`) for fast ground congruence pre-checks
+//   - E-graph + bidirectional AC BFS rewrite search + Bool splitting + automatic structural induction
+//   - Live verification in Disp's `T_1` kernel under `strictKernel: true` + opt-in `parseProgram(..., { resolveAutoHole })`
 
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { parseProgram, type Decl } from "../../../src/compile.js"
+import { parseExpr, parseItems, type Expr, type RecMember } from "../../../src/parse.js"
 import type { Tree } from "../../../src/eval/eager.js"
 import type { Session } from "../../../src/eval/types.js"
 import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
+import { treeBuilder } from "./ast.js"
+import { autoCompileDispFiles } from "./auto-compile.js"
 import {
   DISP_EQUIV_AND_LAW_RULES,
   DispEGraph,
@@ -35,210 +28,83 @@ import {
 } from "./disp-egraph.js"
 import { proveBitvecEquivWithSat, type BvExpr } from "./sat-cdcl.js"
 
-// ---- 1. Kernel-Verified Disp Base Lemma Library (each proved by tiny structural induction)
+// ---- 1. Kernel-Checked Disp Base Lemma Library (`lib/search/laws.disp`)
+
+export const LAWS_MODULE_PATH = "lib/search/laws.disp"
 
 export interface DispBaseLemma {
   name: string
   ruleName: string
-  /// Disp `let` declarations defining `T_<name>` and `pf_<name>` (checked via `as(T, pf)` cuts!).
-  /// Empty when the lemma is imported directly from an already-checked `.disp` module.
-  dispDefs: string
   /// Ordered parameter names matching the pattern variables in `lhsPat`.
   paramNames: string[]
   lhsPat: Pat
   rhsPat: Pat
   /// When true, the tactic may apply `rhs -> lhs` as well as `lhs -> rhs` (e.g. AC/involutive laws).
   bidirectional?: boolean
-  /// Optional module file path if discovered automatically from a `.disp` file.
-  importedFrom?: string
-  /// Optional direct Disp call expression template (defaults to `as(T_<name>, pf_<name>)`).
-  callHead?: string
+  /// Checked `.disp` module exporting this theorem (defaults to `lib/search/laws.disp`).
+  importedFrom: string
+  /// Direct Disp call head (e.g. `len_map`, `add_comm`, or a module-discovered theorem name).
+  callHead: string
 }
 
 const pv = (name: string): Pat => ({ kind: "pvar", name })
 const pn = (op: string, ...args: Pat[]): Pat => ({ kind: "node", op, args })
+const law = (
+  name: string,
+  paramNames: string[],
+  lhsPat: Pat,
+  rhsPat: Pat,
+  bidirectional = false,
+): DispBaseLemma => ({
+  name,
+  ruleName: name,
+  paramNames,
+  lhsPat,
+  rhsPat,
+  bidirectional,
+  importedFrom: resolve(LAWS_MODULE_PATH),
+  callHead: name,
+})
 
-/// Base library of Disp `Nat`, `Bool`, and `List` algebraic/deforestation lemmas whose `as(T, pf)`
-/// cuts are individually verified by Disp's kernel. Multi-step goals compose these automatically via `seq`.
+/// Pattern index over the 15 kernel-checked `Eq` theorems in `lib/search/laws.disp`.
+/// Every theorem is proved once in Disp (`lib/search/laws.disp`), so synthesized proofs are
+/// clean 1-line `seq(...)` chains with zero pasted `let T_... / let rec pf_...` boilerplate.
 export const KERNEL_BASE_LEMMAS: readonly DispBaseLemma[] = [
-  {
-    name: "append_nil_r",
-    ruleName: "append_nil_r",
-    paramNames: ["xs"],
-    lhsPat: pn("append", pv("xs"), pn("nil")),
-    rhsPat: pv("xs"),
-    dispDefs: [
-      `let T_append_nil_r := {xs : List(Tree)} -> Eq(append(xs, []), xs)`,
-      `let rec pf_append_nil_r := {xs} => if (xs.is_nil) { t } else { pf_append_nil_r(xs.tail) }`,
-    ].join("\n"),
-  },
-  {
-    name: "append_nil_l",
-    ruleName: "append_nil_l",
-    paramNames: ["xs"],
-    lhsPat: pn("append", pn("nil"), pv("xs")),
-    rhsPat: pv("xs"),
-    dispDefs: [
-      `let T_append_nil_l := {xs : List(Tree)} -> Eq(append([], xs), xs)`,
-      `let pf_append_nil_l := {_xs} => t`,
-    ].join("\n"),
-  },
-  {
-    name: "append_assoc",
-    ruleName: "append_assoc",
-    paramNames: ["xs", "ys", "zs"],
-    lhsPat: pn("append", pn("append", pv("xs"), pv("ys")), pv("zs")),
-    rhsPat: pn("append", pv("xs"), pn("append", pv("ys"), pv("zs"))),
-    bidirectional: true,
-    dispDefs: [
-      `let T_append_assoc := {xs : List(Tree)} -> {ys : List(Tree)} -> {zs : List(Tree)} -> Eq(append(append(xs, ys), zs), append(xs, append(ys, zs)))`,
-      `let rec pf_append_assoc := {xs, ys, zs} => if (xs.is_nil) { t } else { pf_append_assoc(xs.tail, ys, zs) }`,
-    ].join("\n"),
-  },
-  {
-    name: "map_map_fuse",
-    ruleName: "map_map_fuse",
-    paramNames: ["xs", "f", "g"],
-    lhsPat: pn("map", pn("map", pv("xs"), pv("f")), pv("g")),
-    rhsPat: pn("map", pv("xs"), pn("comp", pv("g"), pv("f"))),
-    dispDefs: [
-      `let T_map_map_fuse := {xs : List(Tree)} -> {f : Tree -> Tree} -> {g : Tree -> Tree} -> Eq(map(map(xs, f), g), map(xs, {__x} => g(f(__x))))`,
-      `let rec pf_map_map_fuse := {xs, f, g} => if (xs.is_nil) { t } else { pf_map_map_fuse(xs.tail, f, g) }`,
-    ].join("\n"),
-  },
-  {
-    name: "len_map",
-    ruleName: "len_map",
-    paramNames: ["xs", "f"],
-    lhsPat: pn("len", pn("map", pv("xs"), pv("f"))),
-    rhsPat: pn("len", pv("xs")),
-    dispDefs: [
-      `let T_len_map := {xs : List(Tree)} -> {f : Tree -> Tree} -> Eq(length(map(xs, f)), length(xs))`,
-      `let rec pf_len_map := {xs, f} => if (xs.is_nil) { t } else { pf_len_map(xs.tail, f) }`,
-    ].join("\n"),
-  },
-  {
-    name: "len_append",
-    ruleName: "len_append",
-    paramNames: ["xs", "ys"],
-    lhsPat: pn("len", pn("append", pv("xs"), pv("ys"))),
-    rhsPat: pn("add", pn("len", pv("xs")), pn("len", pv("ys"))),
-    dispDefs: [
-      `let T_len_append := {xs : List(Tree)} -> {ys : List(Tree)} -> Eq(length(append(xs, ys)), Nat.add(length(xs), length(ys)))`,
-      `let rec pf_len_append := {xs, ys} => if (xs.is_nil) { t } else { pf_len_append(xs.tail, ys) }`,
-    ].join("\n"),
-  },
-  {
-    name: "add_zero_l",
-    ruleName: "add_zero_l",
-    paramNames: ["x"],
-    lhsPat: pn("add", pn("zero"), pv("x")),
-    rhsPat: pv("x"),
-    dispDefs: [
-      `let T_add_zero_l := {x : Nat} -> Eq(Nat.add(zero, x), x)`,
-      `let pf_add_zero_l := {_x} => t`,
-    ].join("\n"),
-  },
-  {
-    name: "add_zero_r",
-    ruleName: "add_zero_r",
-    paramNames: ["x"],
-    lhsPat: pn("add", pv("x"), pn("zero")),
-    rhsPat: pv("x"),
-    dispDefs: [
-      `let T_add_zero_r := {x : Nat} -> Eq(Nat.add(x, zero), x)`,
-      `let rec pf_add_zero_r := {x} => if (is_zero(x)) { t } else { pf_add_zero_r(nat_pred(x)) }`,
-    ].join("\n"),
-  },
-  {
-    name: "add_succ_r",
-    ruleName: "add_succ_r",
-    paramNames: ["x", "y"],
-    lhsPat: pn("add", pv("x"), pn("succ", pv("y"))),
-    rhsPat: pn("succ", pn("add", pv("x"), pv("y"))),
-    bidirectional: true,
-    dispDefs: [
-      `let T_add_succ_r := {x : Nat} -> {y : Nat} -> Eq(Nat.add(x, succ(y)), succ(Nat.add(x, y)))`,
-      `let rec pf_add_succ_r := {x, y} => if (is_zero(x)) { t } else { pf_add_succ_r(nat_pred(x), y) }`,
-    ].join("\n"),
-  },
-  {
-    name: "add_assoc",
-    ruleName: "add_assoc",
-    paramNames: ["x", "y", "z"],
-    lhsPat: pn("add", pn("add", pv("x"), pv("y")), pv("z")),
-    rhsPat: pn("add", pv("x"), pn("add", pv("y"), pv("z"))),
-    bidirectional: true,
-    dispDefs: [
-      `let T_add_assoc := {x : Nat} -> {y : Nat} -> {z : Nat} -> Eq(Nat.add(Nat.add(x, y), z), Nat.add(x, Nat.add(y, z)))`,
-      `let rec pf_add_assoc := {x, y, z} => if (is_zero(x)) { t } else { pf_add_assoc(nat_pred(x), y, z) }`,
-    ].join("\n"),
-  },
-  {
-    name: "add_comm",
-    ruleName: "add_comm",
-    paramNames: ["x", "y"],
-    lhsPat: pn("add", pv("x"), pv("y")),
-    rhsPat: pn("add", pv("y"), pv("x")),
-    bidirectional: true,
-    dispDefs: [
-      `let T_add_comm_z := {y : Nat} -> Eq(Nat.add(y, zero), y)`,
-      `let rec pf_add_comm_z := {y} => if (is_zero(y)) { t } else { pf_add_comm_z(nat_pred(y)) }`,
-      `let T_add_comm_s := {y : Nat} -> {x : Nat} -> Eq(Nat.add(y, succ(x)), succ(Nat.add(y, x)))`,
-      `let rec pf_add_comm_s := {y, x} => if (is_zero(y)) { t } else { pf_add_comm_s(nat_pred(y), x) }`,
-      `let T_add_comm := {x : Nat} -> {y : Nat} -> Eq(Nat.add(x, y), Nat.add(y, x))`,
-      `let rec pf_add_comm := {x, y} => if (is_zero(x)) { as(T_add_comm_z, pf_add_comm_z)(y) } else { seq(pf_add_comm(nat_pred(x), y), seq(as(T_add_comm_s, pf_add_comm_s)(y, nat_pred(x)), t)) }`,
-    ].join("\n"),
-  },
-  {
-    name: "add_self_dbl",
-    ruleName: "add_self_dbl",
-    paramNames: ["x"],
-    lhsPat: pn("add", pv("x"), pv("x")),
-    rhsPat: pn("dbl", pv("x")),
-    bidirectional: true,
-    dispDefs: [
-      `let T_add_self_dbl := {x : Nat} -> Eq(Nat.add(x, x), Nat.dbl(x))`,
-      `let pf_add_self_dbl := {_x} => t`,
-    ].join("\n"),
-  },
-  {
-    name: "mul_zero_r",
-    ruleName: "mul_zero_r",
-    paramNames: ["x"],
-    lhsPat: pn("mul", pv("x"), pn("zero")),
-    rhsPat: pn("zero"),
-    dispDefs: [
-      `let T_mul_zero_r := {x : Nat} -> Eq(Nat.mul(x, zero), zero)`,
-      `let rec pf_mul_zero_r := {x} => if (is_zero(x)) { t } else { pf_mul_zero_r(nat_pred(x)) }`,
-    ].join("\n"),
-  },
-  {
-    name: "mul_one_r",
-    ruleName: "mul_one_r",
-    paramNames: ["x"],
-    lhsPat: pn("mul", pv("x"), pn("succ", pn("zero"))),
-    rhsPat: pv("x"),
-    dispDefs: [
-      `let T_mul_one_r := {x : Nat} -> Eq(Nat.mul(x, succ(zero)), x)`,
-      `let rec pf_mul_one_r := {x} => if (is_zero(x)) { t } else { pf_mul_one_r(nat_pred(x)) }`,
-    ].join("\n"),
-  },
-  {
-    name: "not_not",
-    ruleName: "not_not",
-    paramNames: ["b"],
-    lhsPat: pn("not", pn("not", pv("b"))),
-    rhsPat: pv("b"),
-    bidirectional: true,
-    dispDefs: [
-      `let T_not_not := {b : Bool} -> Eq(not(not(b)), b)`,
-      `let pf_not_not := {b} => if (b) { t } else { t }`,
-    ].join("\n"),
-  },
+  law("append_nil_r", ["xs"], pn("append", pv("xs"), pn("nil")), pv("xs")),
+  law("append_nil_l", ["xs"], pn("append", pn("nil"), pv("xs")), pv("xs")),
+  law(
+    "append_assoc",
+    ["xs", "ys", "zs"],
+    pn("append", pn("append", pv("xs"), pv("ys")), pv("zs")),
+    pn("append", pv("xs"), pn("append", pv("ys"), pv("zs"))),
+    true,
+  ),
+  law(
+    "map_map_fuse",
+    ["xs", "f", "g"],
+    pn("map", pn("map", pv("xs"), pv("f")), pv("g")),
+    pn("map", pv("xs"), pn("comp", pv("g"), pv("f"))),
+  ),
+  law("len_map", ["xs", "f"], pn("len", pn("map", pv("xs"), pv("f"))), pn("len", pv("xs"))),
+  law("len_append", ["xs", "ys"], pn("len", pn("append", pv("xs"), pv("ys"))), pn("add", pn("len", pv("xs")), pn("len", pv("ys")))),
+  law("add_zero_l", ["x"], pn("add", pn("zero"), pv("x")), pv("x")),
+  law("add_zero_r", ["x"], pn("add", pv("x"), pn("zero")), pv("x")),
+  law("add_succ_r", ["x", "y"], pn("add", pv("x"), pn("succ", pv("y"))), pn("succ", pn("add", pv("x"), pv("y"))), true),
+  law(
+    "add_assoc",
+    ["x", "y", "z"],
+    pn("add", pn("add", pv("x"), pv("y")), pv("z")),
+    pn("add", pv("x"), pn("add", pv("y"), pv("z"))),
+    true,
+  ),
+  law("add_comm", ["x", "y"], pn("add", pv("x"), pv("y")), pn("add", pv("y"), pv("x")), true),
+  law("add_self_dbl", ["x"], pn("add", pv("x"), pv("x")), pn("dbl", pv("x")), true),
+  law("mul_zero_r", ["x"], pn("mul", pv("x"), pn("zero")), pn("zero")),
+  law("mul_one_r", ["x"], pn("mul", pv("x"), pn("succ", pn("zero"))), pv("x")),
+  law("not_not", ["b"], pn("not", pn("not", pv("b"))), pv("b"), true),
 ]
 
-// ---- 2. Concrete Term Matching & Rewrite Chain Synthesis (E-Graph Guided)
+// ---- 2. Concrete Term Matching & Rewrite Chain Synthesis (E-Graph + Bidirectional BFS)
 
 function matchTermPat(pat: Pat, term: DispTerm, env: Map<string, DispTerm>): boolean {
   if (pat.kind === "pvar") {
@@ -269,12 +135,9 @@ export interface AppliedLemmaStep {
 
 function makeLemmaCutCall(lemma: DispBaseLemma, env: Map<string, DispTerm>): string {
   const callArgs = lemma.paramNames.map(p => dispTermToSource(env.get(p)!)).join(", ")
-  const head = lemma.callHead ?? `as(T_${lemma.name}, pf_${lemma.name})`
-  return callArgs.length > 0 ? `${head}(${callArgs})` : head
+  return callArgs.length > 0 ? `${lemma.callHead}(${callArgs})` : lemma.callHead
 }
 
-/// Enumerate all single-step rewrites (root + congruent subterms) of `term` under `lemmas`,
-/// applying bidirectional lemmas in both directions (`lhs -> rhs` and `rhs -> lhs`).
 function allOneStepRewrites(
   term: DispTerm,
   lemmas: readonly DispBaseLemma[],
@@ -309,14 +172,11 @@ function allOneStepRewrites(
   return out
 }
 
-/// Apply the first oriented matching base lemma anywhere (top-down) inside `term`,
-/// returning the rewritten term + the exact instantiated `as(T_lemma, pf_lemma)(...)` cut call.
 function rewriteOneStep(
   term: DispTerm,
   lemmas: readonly DispBaseLemma[],
 ): AppliedLemmaStep | null {
   for (const lemma of lemmas) {
-    // Skip purely commutative self-looping rules in greedy normalization (handled by BFS search!)
     if (lemma.name === "add_comm") continue
     const env = new Map<string, DispTerm>()
     if (matchTermPat(lemma.lhsPat, term, env)) {
@@ -335,7 +195,6 @@ function rewriteOneStep(
   return null
 }
 
-/// Normalize `term` using oriented rules in `lemmas` (recording every concrete lemma cut).
 function normalizeWithLemmaSteps(
   term: DispTerm,
   lemmas: readonly DispBaseLemma[] = KERNEL_BASE_LEMMAS,
@@ -352,8 +211,6 @@ function normalizeWithLemmaSteps(
   return { nf: cur, steps }
 }
 
-/// Bounded meet-in-the-middle BFS rewrite search over oriented + bidirectional/AC lemmas
-/// (handles `Nat.add_comm`, `Nat.add_assoc`, `append_assoc`, reverse-direction module lemmas, etc.).
 function searchBidirectionalLemmaChain(
   lhs: DispTerm,
   rhs: DispTerm,
@@ -374,7 +231,6 @@ function searchBidirectionalLemmaChain(
   let frontierR: DispTerm[] = [rhs]
 
   for (let depth = 0; depth < maxDepth; depth++) {
-    // Expand LHS side
     const nextL: DispTerm[] = []
     for (const t of frontierL) {
       const path = seenL.get(keyOf(t))!
@@ -382,9 +238,7 @@ function searchBidirectionalLemmaChain(
         const k = keyOf(st.after)
         if (seenL.has(k)) continue
         const nextPath = [...path, st]
-        if (seenR.has(k)) {
-          return [...nextPath, ...seenR.get(k)!.slice().reverse()]
-        }
+        if (seenR.has(k)) return [...nextPath, ...seenR.get(k)!.slice().reverse()]
         if (seenL.size < maxStates) {
           seenL.set(k, nextPath)
           nextL.push(st.after)
@@ -393,7 +247,6 @@ function searchBidirectionalLemmaChain(
     }
     frontierL = nextL
 
-    // Expand RHS side
     const nextR: DispTerm[] = []
     for (const t of frontierR) {
       const path = seenR.get(keyOf(t))!
@@ -401,9 +254,7 @@ function searchBidirectionalLemmaChain(
         const k = keyOf(st.after)
         if (seenR.has(k)) continue
         const nextPath = [...path, st]
-        if (seenL.has(k)) {
-          return [...seenL.get(k)!, ...nextPath.slice().reverse()]
-        }
+        if (seenL.has(k)) return [...seenL.get(k)!, ...nextPath.slice().reverse()]
         if (seenR.size < maxStates) {
           seenR.set(k, nextPath)
           nextR.push(st.after)
@@ -416,7 +267,7 @@ function searchBidirectionalLemmaChain(
   return null
 }
 
-// ---- 2b. Disp Surface Goal Parser & Automatic `.disp` Module Lemma Discovery
+// ---- 2b. Real Disp AST (`src/parse.ts`) -> `DispTerm` / `ProofGoal` / Module Lemma Discovery
 
 const SURFACE_OP_CANON: Record<string, string> = {
   "Nat.add": "add",
@@ -432,163 +283,155 @@ const SURFACE_OP_CANON: Record<string, string> = {
   length: "len",
 }
 
-/// Parse a Disp surface expression (e.g. `length(append(map(xs, f), []))`, `Nat.add(x, y)`,
-/// `{x} => g(f(x))`) into a `DispTerm` for e-graph / tactic search.
-export function parseDispTerm(src: string, boundVars: ReadonlySet<string> = new Set()): DispTerm {
-  const s = src.trim()
-  let pos = 0
+const KNOWN_TYPE_CONSTRUCTORS = new Set(["Nat", "List", "Bool", "Tree", "Option", "Pair", "U64"])
 
-  const skipWs = () => {
-    while (pos < s.length && /\s/.test(s[pos])) pos++
+function uncurrySurfaceApp(e: Expr): { head: Expr; args: Expr[] } {
+  const args: Expr[] = []
+  let cur = e
+  while (cur.tag === "app") {
+    args.push(cur.x)
+    cur = cur.f
   }
-  const peek = () => (skipWs(), s[pos] ?? "")
-  const consume = (ch: string) => {
-    skipWs()
-    if (s[pos] !== ch) throw new Error(`parseDispTerm: expected '${ch}' at ${pos} in '${src}'`)
-    pos++
-  }
+  args.reverse()
+  return { head: cur, args }
+}
 
-  const parseAtom = (): DispTerm => {
-    skipWs()
-    if (s.startsWith("[]", pos)) {
-      pos += 2
+function dottedName(e: Expr): string | null {
+  if (e.tag === "var") return e.name
+  if (e.tag === "proj") {
+    const base = dottedName(e.target)
+    return base ? `${base}.${e.field}` : null
+  }
+  return null
+}
+
+function exprToTypeString(e: Expr): string {
+  switch (e.tag) {
+    case "var": return e.name
+    case "leaf": return "t"
+    case "proj": return `${exprToTypeString(e.target)}.${e.field}`
+    case "app": {
+      const { head, args } = uncurrySurfaceApp(e)
+      return `${exprToTypeString(head)}(${args.map(exprToTypeString).join(", ")})`
+    }
+    case "binder": {
+      if (e.params.length === 1 && e.params[0].name === null && e.params[0].type) {
+        return `${exprToTypeString(e.params[0].type)} -> ${exprToTypeString(e.body)}`
+      }
+      const ps = e.params.map(p => (p.name && p.type ? `${p.name} : ${exprToTypeString(p.type)}` : p.name ?? "_")).join(", ")
+      return `{${ps}} -> ${exprToTypeString(e.body)}`
+    }
+    default:
+      throw new Error(`exprToTypeString: unsupported type AST '${e.tag}'`)
+  }
+}
+
+/// Convert a real Disp surface AST (`Expr` from `src/parse.ts`) into a `DispTerm` for e-graph / tactic search.
+export function exprToDispTerm(expr: Expr, boundVars: ReadonlySet<string> = new Set()): DispTerm {
+  switch (expr.tag) {
+    case "leaf":
       return { op: "nil", args: [] }
+    case "num": {
+      let n = expr.value
+      let cur: DispTerm = { op: "zero", args: [] }
+      while (n-- > 0) cur = { op: "succ", args: [cur] }
+      return cur
     }
-    if (s[pos] === "(") {
-      pos++
-      const inner = parseExpr()
-      consume(")")
-      return inner
+    case "var": {
+      if (expr.name === "zero") return { op: "zero", args: [] }
+      if (expr.name === "nil") return { op: "nil", args: [] }
+      if (expr.name === "true") return { op: "true", args: [] }
+      if (expr.name === "false") return { op: "false", args: [] }
+      return { op: `var:${expr.name}`, args: [] }
     }
-    // Simple composition lambda `{x} => g(f(x))` -> `comp(g, f)`
-    if (s[pos] === "{") {
-      const save = pos
-      pos++
-      skipWs()
-      const mVar = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(pos))
-      if (mVar) {
-        pos += mVar[0].length
-        skipWs()
-        if (s[pos] === "}") {
-          pos++
-          skipWs()
-          if (s.startsWith("=>", pos)) {
-            pos += 2
-            const body = parseExpr()
-            if (
-              body.args.length === 1 &&
-              body.args[0].args.length === 1 &&
-              body.args[0].args[0].op === `var:${mVar[0]}`
-            ) {
-              return {
-                op: "comp",
-                args: [{ op: `var:${body.op}`, args: [] }, { op: `var:${body.args[0].op}`, args: [] }],
-              }
-            }
+    case "binder": {
+      // Composition lambda `{x} => g(f(x))` -> `comp(g, f)`
+      if (expr.fat && expr.params.length === 1 && expr.params[0].name) {
+        const param = expr.params[0].name
+        const nextBound = new Set(boundVars); nextBound.add(param)
+        const body = exprToDispTerm(expr.body, nextBound)
+        if (
+          body.args.length === 1 &&
+          body.args[0].args.length === 1 &&
+          body.args[0].args[0].op === `var:${param}`
+        ) {
+          return {
+            op: "comp",
+            args: [{ op: `var:${body.op}`, args: [] }, { op: `var:${body.args[0].op}`, args: [] }],
           }
         }
       }
-      pos = save
-      throw new Error(`parseDispTerm: unsupported lambda syntax at ${pos} in '${src}'`)
+      throw new Error("exprToDispTerm: unsupported lambda form")
     }
-    // Natural number literal `0`, `1`, `2`, ...
-    const mNum = /^[0-9]+/.exec(s.slice(pos))
-    if (mNum) {
-      pos += mNum[0].length
-      let n = Number(mNum[0])
-      let t: DispTerm = { op: "zero", args: [] }
-      while (n-- > 0) t = { op: "succ", args: [t] }
-      return t
+    case "proj": {
+      // Zero-arg postfix method like `xs.length` or `xs.reverse`
+      const dn = dottedName(expr)
+      if (dn && SURFACE_OP_CANON[dn]) return { op: SURFACE_OP_CANON[dn], args: [] }
+      if (expr.target.tag === "var" && KNOWN_TYPE_CONSTRUCTORS.has(expr.target.name)) {
+        return { op: SURFACE_OP_CANON[`${expr.target.name}.${expr.field}`] ?? `${expr.target.name}.${expr.field}`, args: [] }
+      }
+      const op = SURFACE_OP_CANON[expr.field] ?? expr.field
+      return { op, args: [exprToDispTerm(expr.target, boundVars)] }
     }
-    const mId = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(s.slice(pos))
-    if (!mId) throw new Error(`parseDispTerm: unexpected token at ${pos} in '${src}'`)
-    pos += mId[0].length
-    const rawName = mId[0]
-    skipWs()
-    if (s[pos] === "(") {
-      pos++
-      const args: DispTerm[] = []
-      skipWs()
-      if (s[pos] !== ")") {
-        for (;;) {
-          args.push(parseExpr())
-          skipWs()
-          if (s[pos] === ",") { pos++; continue }
-          break
+    case "app": {
+      const { head, args } = uncurrySurfaceApp(expr)
+      // Method-call syntax `xs.append(ys)` / `xs.map(f)` -> `append(xs, ys)` / `map(xs, f)`
+      if (
+        head.tag === "proj" &&
+        !(head.target.tag === "var" && KNOWN_TYPE_CONSTRUCTORS.has(head.target.name))
+      ) {
+        const op = SURFACE_OP_CANON[head.field] ?? head.field
+        return {
+          op,
+          args: [exprToDispTerm(head.target, boundVars), ...args.map(a => exprToDispTerm(a, boundVars))],
         }
       }
-      consume(")")
+      const rawName = dottedName(head)
+      if (!rawName) throw new Error(`exprToDispTerm: unsupported call head '${head.tag}'`)
       const op = SURFACE_OP_CANON[rawName] ?? rawName
-      return { op, args }
+      return { op, args: args.map(a => exprToDispTerm(a, boundVars)) }
     }
-    if (rawName === "zero") return { op: "zero", args: [] }
-    if (rawName === "nil") return { op: "nil", args: [] }
-    if (rawName === "true") return { op: "true", args: [] }
-    if (rawName === "false") return { op: "false", args: [] }
-    if (boundVars.has(rawName)) return { op: `var:${rawName}`, args: [] }
-    // Bare lowercase identifier not in known constants -> treat as variable for convenience
-    return { op: `var:${rawName}`, args: [] }
+    default:
+      throw new Error(`exprToDispTerm: unsupported expression AST '${expr.tag}'`)
   }
-
-  const parseExpr = (): DispTerm => parseAtom()
-  const out = parseExpr()
-  skipWs()
-  if (pos !== s.length) throw new Error(`parseDispTerm: trailing input '${s.slice(pos)}' in '${src}'`)
-  return out
 }
 
-function splitTopLevel(src: string, sep: string): string[] {
-  const out: string[] = []
-  let depth = 0
-  let start = 0
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i]
-    if (ch === "(" || ch === "{" || ch === "[") depth++
-    else if (ch === ")" || ch === "}" || ch === "]") depth--
-    else if (depth === 0 && src.startsWith(sep, i)) {
-      out.push(src.slice(start, i))
-      start = i + sep.length
-      i += sep.length - 1
-    }
-  }
-  out.push(src.slice(start))
-  return out
+/// Parse a Disp surface expression using Disp's real parser (`src/parse.ts`) into a `DispTerm`.
+export function parseDispTerm(src: string, boundVars: ReadonlySet<string> = new Set()): DispTerm {
+  return exprToDispTerm(parseExpr(src), boundVars)
 }
 
-/// Parse a Disp equality theorem signature:
-///   `{xs : List(Tree), f : Tree -> Tree} -> Eq(length(map(xs, f)), length(xs))`
-/// or curried `{x : Nat} -> {y : Nat} -> Eq(Nat.add(x, y), Nat.add(y, x))`.
-export function parseDispEqGoal(sigSrc: string, name = "goal"): ProofGoal {
-  const s = sigSrc.trim()
-  const parts = splitTopLevel(s, "->").map(p => p.trim())
-  const eqPart = parts[parts.length - 1]
-  const mEq = /^Eq\s*\(([\s\S]+)\)$/.exec(eqPart)
-  if (!mEq) throw new Error(`parseDispEqGoal: expected 'Eq(lhs, rhs)' at end of '${sigSrc}'`)
-  const eqArgs = splitTopLevel(mEq[1], ",")
-  if (eqArgs.length !== 2) throw new Error(`parseDispEqGoal: expected 2 Eq args in '${eqPart}'`)
-
+/// Extract a `ProofGoal` directly from a parsed Disp Pi/Eq type AST (`Expr` from `src/parse.ts`).
+export function exprToProofGoal(typeExpr: Expr, name = "goal"): ProofGoal {
   const binders: ProofBinder[] = []
-  for (let i = 0; i < parts.length - 1; i++) {
-    const p = parts[i]
-    if (!p.startsWith("{") || !p.endsWith("}")) {
-      throw new Error(`parseDispEqGoal: expected '{name : Type}' binder, got '${p}'`)
+  let cur: Expr = typeExpr
+  while (cur.tag === "binder" && !cur.fat) {
+    for (const p of cur.params) {
+      if (!p.name || !p.type) {
+        throw new Error(`exprToProofGoal: expected named typed binder '{name : Type}' in '${name}'`)
+      }
+      binders.push({ name: p.name, type: exprToTypeString(p.type) })
     }
-    const inner = p.slice(1, -1)
-    for (const seg of splitTopLevel(inner, ",")) {
-      const colonIdx = seg.indexOf(":")
-      if (colonIdx === -1) throw new Error(`parseDispEqGoal: expected 'name : Type' in '${seg}'`)
-      const bName = seg.slice(0, colonIdx).trim()
-      const bType = seg.slice(colonIdx + 1).trim() as ProofBinder["type"]
-      binders.push({ name: bName, type: bType })
-    }
+    cur = cur.body
+  }
+  const { head, args } = uncurrySurfaceApp(cur)
+  if (head.tag !== "var" || head.name !== "Eq" || args.length !== 2) {
+    throw new Error(`exprToProofGoal: expected 'Eq(lhs, rhs)' return type in '${name}'`)
   }
   const boundSet = new Set(binders.map(b => b.name))
   return {
     name,
     binders,
-    lhs: parseDispTerm(eqArgs[0], boundSet),
-    rhs: parseDispTerm(eqArgs[1], boundSet),
+    lhs: exprToDispTerm(args[0], boundSet),
+    rhs: exprToDispTerm(args[1], boundSet),
   }
+}
+
+/// Parse a Disp equality theorem signature using Disp's real parser (`src/parse.ts`):
+///   `{xs : List(Tree), f : Tree -> Tree} -> Eq(length(map(xs, f)), length(xs))`
+/// or curried `{x : Nat} -> {y : Nat} -> Eq(Nat.add(x, y), Nat.add(y, x))`.
+export function parseDispEqGoal(sigSrc: string, name = "goal"): ProofGoal {
+  return exprToProofGoal(parseExpr(sigSrc), name)
 }
 
 function termToPat(t: DispTerm, paramSet: ReadonlySet<string>): Pat {
@@ -599,54 +442,65 @@ function termToPat(t: DispTerm, paramSet: ReadonlySet<string>): Pat {
   return { kind: "node", op: t.op, args: t.args.map(a => termToPat(a, paramSet)) }
 }
 
-/// Scan `.disp` source files (following relative `use`/`open use` imports) and auto-discover
-/// already-proved `Eq(lhs, rhs)` theorems as reusable `DispBaseLemma` rules!
+function isHoleExpr(e: Expr | null): boolean {
+  if (!e) return true
+  if (e.tag === "var" && (e.name === "auto" || e.name === "todo")) return true
+  if (e.tag === "app" && e.f.tag === "var" && e.f.name === "todo") return true
+  return false
+}
+
+/// Parse `.disp` source files via Disp's real parser (`parseItems` from `src/parse.ts`),
+/// following `open use` / `use` imports and auto-discovering already-proved `Eq(lhs, rhs)`
+/// theorems as reusable `DispBaseLemma` rules (zero regex scraping!).
 export function discoverModuleEqLemmas(filePaths: readonly string[]): DispBaseLemma[] {
   const visited = new Set<string>()
   const out: DispBaseLemma[] = []
   const seenNames = new Set<string>()
+  const lawsAbs = resolve(LAWS_MODULE_PATH)
 
   const scanFile = (filePath: string) => {
     const abs = resolve(filePath)
     if (visited.has(abs) || !existsSync(abs)) return
     visited.add(abs)
     const src = readFileSync(abs, "utf-8")
-
-    // Follow local `open use "..."` / `use "..."` imports
-    for (const m of src.matchAll(/(?:open\s+)?use\s+(?:raw\s+)?"([^"]+\.disp)"/g)) {
-      const dep = resolve(dirname(abs), m[1])
-      if (existsSync(dep)) scanFile(dep)
+    let items: RecMember[]
+    try {
+      items = parseItems(src, abs)
+    } catch {
+      return
     }
 
-    // Match top-level proved equality declarations: `name : { ... } -> Eq(lhs, rhs) := <proof>`
-    for (const line of src.split(/\r?\n/)) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith("//")) continue
-      const m = /^(?:export\s+)?(?:let\s+(?:rec\s+)?)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\{[\s\S]+?Eq\([\s\S]+?\))\s*:=\s*(.+)$/.exec(trimmed)
-      if (!m) continue
-      const [, name, sig, rhsBody] = m
-      const bodyTrim = rhsBody.trim()
-      // Skip unproved holes (`auto` / `todo`)
-      if (bodyTrim === "auto" || bodyTrim.startsWith("todo")) continue
-      if (seenNames.has(name)) continue
+    for (const item of items) {
+      if (item.tag === "open" && item.expr.tag === "use") {
+        const dep = resolve(dirname(abs), item.expr.path)
+        if (dep !== lawsAbs && existsSync(dep)) scanFile(dep)
+        continue
+      }
+      if (item.tag === "field" && item.value?.tag === "use") {
+        const dep = resolve(dirname(abs), item.value.path)
+        if (dep !== lawsAbs && existsSync(dep)) scanFile(dep)
+        continue
+      }
+      if (item.tag !== "field" || !item.type || isHoleExpr(item.value)) continue
+      if (abs === lawsAbs) continue
+      if (seenNames.has(item.name)) continue
       try {
-        const goal = parseDispEqGoal(sig, name)
+        const goal = exprToProofGoal(item.type, item.name)
         const paramNames = goal.binders.map(b => b.name)
         const paramSet = new Set(paramNames)
         const lhsPat = termToPat(goal.lhs, paramSet)
         const rhsPat = termToPat(goal.rhs, paramSet)
         if (lhsPat.kind === "pvar") continue
-        seenNames.add(name)
+        seenNames.add(item.name)
         out.push({
-          name: `mod_${name}`,
-          ruleName: `mod_${name}`,
-          dispDefs: "",
+          name: `mod_${item.name}`,
+          ruleName: `mod_${item.name}`,
           paramNames,
           lhsPat,
           rhsPat,
           bidirectional: rhsPat.kind !== "pvar",
           importedFrom: abs,
-          callHead: name,
+          callHead: item.name,
         })
       } catch {
         // Ignore complex dependent signatures outside first-order Eq patterns
@@ -656,6 +510,41 @@ export function discoverModuleEqLemmas(filePaths: readonly string[]): DispBaseLe
 
   for (const fp of filePaths) scanFile(fp)
   return out
+}
+
+// ---- 2c. Fast JIT-Compiled Pure-Disp `tac_congruence` Ground Pre-Check (`lib/search/tactic.disp`)
+
+interface CompiledDispCongruence {
+  session: WasmEvalSession
+  progHandle: number
+}
+
+function encodeDispTermForTactic(s: WasmEvalSession, t: DispTerm): number {
+  const tb = treeBuilder(s)
+  return tb.pair(tb.str(t.op), tb.list(t.args.map(a => encodeDispTermForTactic(s, a))))
+}
+
+/// Check ground equality `lhs == rhs` modulo `hyps` directly using F0a-compiled
+/// `lib/search/tactic.disp`'s `tac_congruence`.
+export function checkGroundCongruenceWithDispTactic(
+  compiled: CompiledDispCongruence,
+  hyps: readonly [DispTerm, DispTerm][],
+  lhs: DispTerm,
+  rhs: DispTerm,
+): boolean {
+  const s = compiled.session
+  const tb = treeBuilder(s)
+  const hypsH = tb.list(
+    hyps.map(([a, b]) => tb.pair(encodeDispTermForTactic(s, a), encodeDispTermForTactic(s, b))),
+  )
+  const m = s.wasmMeasureTree(
+    compiled.progHandle,
+    [hypsH, encodeDispTermForTactic(s, lhs), encodeDispTermForTactic(s, rhs)],
+    [],
+    200_000,
+    1,
+  )
+  return m !== null && m.status === "Done" && m.valueHandle === s.leaf()
 }
 
 // ---- 3. Automatic Equality Proof Tactic (`autoProveDispEq`)
@@ -679,6 +568,7 @@ export interface AutoProofResult {
   lemmasUsed: string[]
   steps: { before: string; after: string; lemma: string; cut: string }[]
   synthesizedDispProof: string
+  usesLawsModule: boolean
   kernelVerified: boolean
   ms: number
 }
@@ -686,11 +576,8 @@ export interface AutoProofResult {
 function renderProofChain(cuts: readonly string[], mode: "t1" | "t0"): string {
   if (cuts.length === 0) return "t"
   if (mode === "t0") {
-    // `T_0` (`seed.disp`) substitution chain via `if (is_leaf(h)) { ... } else { t }`
     return cuts.reduceRight((acc, cut) => `if (is_leaf(${cut})) { ${acc} } else { t }`, "t")
   }
-  // Finish with `t` so every cut (even deep subterm congruence steps) adds its `Eq` into `E.eq`
-  // before closing the outer goal by congruence closure.
   return cuts.reduceRight((acc, cut) => `seq(${cut}, ${acc})`, "t")
 }
 
@@ -699,20 +586,20 @@ function checkSynthesizedProofInKernel(
   binders: readonly ProofBinder[],
   lhs: DispTerm,
   rhs: DispTerm,
-  preludeDefs: readonly string[],
   proofTerm: string,
   fuel = 300000,
   extraImports: readonly string[] = [],
+  includeLaws = false,
 ): boolean {
   const piPrefix = binders.map(b => `{${b.name} : ${b.type}} -> `).join("")
-  const importLines = extraImports.map(p => `open use "${resolve(p)}"`)
+  const importSet = new Set<string>(extraImports.map(p => resolve(p)))
+  if (includeLaws) importSet.add(resolve(LAWS_MODULE_PATH))
+  const importLines = [...importSet].map(p => `open use "${p}"`)
   const src = [
     `open use "lib/kernel/prelude.disp"`,
-    `open use raw "lib/prelude.disp"`,
-    `open use raw "lib/nat.disp"`,
-    `open use raw "lib/list.disp"`,
+    `open use "lib/nat.disp"`,
+    `open use "lib/list.disp"`,
     ...importLines,
-    ...preludeDefs,
     `let _v := why_at(6, ${fuel}, ${piPrefix}Eq(${dispTermToSource(lhs)}, ${dispTermToSource(rhs)}), ${proofTerm})`,
     `_ok := _v == YES`,
   ].join("\n") + "\n"
@@ -724,27 +611,43 @@ function checkSynthesizedProofInKernel(
   return okDef !== undefined && (okDef.tree as unknown as number) === session.leaf()
 }
 
-/// Reusable warm tactic verifier: pre-loads and pre-checks the base lemma cuts once in a
-/// `strictKernel: true` session so subsequent goals verify in ~10–100 ms via apply memoization.
+/// Reusable warm tactic verifier: pre-loads `lib/search/laws.disp` once in `strictKernel: true`
+/// AND pre-compiles `lib/search/tactic.disp` (`tac_congruence`) via F0a for instant ground checks.
 export interface CachedTacticRunner {
   readonly session: WasmEvalSession
   prove: (goal: ProofGoal, opts?: AutoProveOpts) => AutoProofResult
+  checkGroundCongruence: (hyps: readonly [DispTerm, DispTerm][], lhs: DispTerm, rhs: DispTerm) => boolean
 }
 
 export function createCachedTacticRunner(session: WasmEvalSession): CachedTacticRunner {
-  // Warm up kernel + base lemma definitions once in this session's arena/memo table
+  // Warm up checked `lib/search/laws.disp` once in this session's arena/memo table
   const warmSrc = [
     `open use "lib/kernel/prelude.disp"`,
-    `open use raw "lib/prelude.disp"`,
-    `open use raw "lib/nat.disp"`,
-    `open use raw "lib/list.disp"`,
-    ...KERNEL_BASE_LEMMAS.map(l => l.dispDefs).filter(Boolean),
+    `open use "lib/nat.disp"`,
+    `open use "lib/list.disp"`,
+    `open use "${resolve(LAWS_MODULE_PATH)}"`,
     `_warm := true`,
   ].join("\n") + "\n"
   parseProgram(warmSrc, resolve("_tactic_warm.disp"), { session: session as unknown as Session<Tree> })
+
+  // Pre-compile pure-Disp `lib/search/tactic.disp` (`tac_congruence`) via F0a
+  let tacCompiled: CompiledDispCongruence | null = null
+  try {
+    const { compiled } = autoCompileDispFiles(session, ["lib/search/tactic.disp"], {
+      raw: true,
+      filterNames: new Set(["tac_congruence"]),
+    })
+    const tc = compiled.find(c => c.name === "tac_congruence")
+    if (tc) tacCompiled = { session, progHandle: tc.progHandle }
+  } catch {
+    tacCompiled = null
+  }
+
   return {
     session,
-    prove: (goal, opts) => autoProveDispEq(session, goal, opts),
+    prove: (goal, opts) => autoProveDispEq(session, goal, { ...opts, _tacCompiled: tacCompiled }),
+    checkGroundCongruence: (hyps, lhs, rhs) =>
+      tacCompiled ? checkGroundCongruenceWithDispTactic(tacCompiled, hyps, lhs, rhs) : termEquals(lhs, rhs),
   }
 }
 
@@ -754,17 +657,12 @@ export interface AutoProveOpts {
   extraImports?: readonly string[]
   mode?: "t1" | "t0"
   fuel?: number
+  /** @internal */
+  _tacCompiled?: CompiledDispCongruence | null
 }
 
-/// Automatically prove a Disp equational theorem `Eq(lhs, rhs)` and verify the synthesized proof
-/// term LIVE in Disp's kernel under `strictKernel: true`.
-///
-/// Tries in cheapest-first order:
-///   1. E-graph equivalence + oriented lemma chain (`seq(as(...), ...)`).
-///   2. Bidirectional / AC BFS lemma search (`add_comm`, `add_assoc`, `append_assoc`, module lemmas).
-///   3. Direct reflexivity (`{...} => t`).
-///   4. `Bool` case splitting (`if (b) { t } else { t }`).
-///   5. Automatic single-variable structural induction on `Nat` / `List(Tree)` binders.
+/// Automatically prove a Disp equational theorem `Eq(lhs, rhs)` and verify the synthesized 1-line
+/// proof term LIVE in Disp's kernel under `strictKernel: true`.
 export function autoProveDispEq(
   session: WasmEvalSession,
   goal: ProofGoal,
@@ -775,6 +673,25 @@ export function autoProveDispEq(
   const fuel = opts.fuel ?? 300000
   const mode = opts.mode ?? "t1"
   const lemmas: DispBaseLemma[] = [...(opts.extraLemmas ?? []), ...KERNEL_BASE_LEMMAS]
+  const lawsAbs = resolve(LAWS_MODULE_PATH)
+
+  // Step 0: Fast JIT-compiled pure-Disp `tac_congruence` ground pre-check (zero-hypothesis reflexivity)
+  if (opts._tacCompiled && checkGroundCongruenceWithDispTactic(opts._tacCompiled, [], goal.lhs, goal.rhs)) {
+    const directPf = `{${argNames.map(n => `_${n}`).join(", ")}} => t`
+    if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, directPf, fuel, opts.extraImports)) {
+      return {
+        name: goal.name,
+        proved: true,
+        strategy: "direct",
+        lemmasUsed: [],
+        steps: [],
+        synthesizedDispProof: directPf,
+        usesLawsModule: false,
+        kernelVerified: true,
+        ms: performance.now() - t0,
+      }
+    }
+  }
 
   const tryVerifySteps = (
     allSteps: readonly AppliedLemmaStep[],
@@ -782,11 +699,12 @@ export function autoProveDispEq(
   ): AutoProofResult | null => {
     const usedLemmas = new Map<string, DispBaseLemma>()
     const imports = new Set<string>(opts.extraImports ?? [])
+    let usesLawsModule = false
     for (const st of allSteps) {
       usedLemmas.set(st.lemma.name, st.lemma)
-      if (st.lemma.importedFrom) imports.add(st.lemma.importedFrom)
+      if (resolve(st.lemma.importedFrom) === lawsAbs) usesLawsModule = true
+      imports.add(st.lemma.importedFrom)
     }
-    const preludeDefs = [...usedLemmas.values()].map(l => l.dispDefs).filter(Boolean)
     const chain = renderProofChain(allSteps.map(s => s.dispCutCall), mode)
     const proofTerm = `{${argNames.join(", ")}} => ${chain}`
     const ok = checkSynthesizedProofInKernel(
@@ -794,10 +712,10 @@ export function autoProveDispEq(
       goal.binders,
       goal.lhs,
       goal.rhs,
-      preludeDefs,
       proofTerm,
       fuel,
       [...imports],
+      usesLawsModule,
     )
     if (!ok) return null
     return {
@@ -811,7 +729,8 @@ export function autoProveDispEq(
         lemma: s.lemma.name,
         cut: s.dispCutCall,
       })),
-      synthesizedDispProof: preludeDefs.length > 0 ? `${preludeDefs.join("\n")}\n${proofTerm}` : proofTerm,
+      synthesizedDispProof: proofTerm,
+      usesLawsModule,
       kernelVerified: true,
       ms: performance.now() - t0,
     }
@@ -854,7 +773,7 @@ export function autoProveDispEq(
 
   // Step 3: Direct reflexivity (`{_...} => t`)
   const directPf = `{${argNames.map(n => `_${n}`).join(", ")}} => t`
-  if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, [], directPf, fuel, opts.extraImports)) {
+  if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, directPf, fuel, opts.extraImports)) {
     return {
       name: goal.name,
       proved: true,
@@ -862,6 +781,7 @@ export function autoProveDispEq(
       lemmasUsed: [],
       steps: [],
       synthesizedDispProof: directPf,
+      usesLawsModule: false,
       kernelVerified: true,
       ms: performance.now() - t0,
     }
@@ -871,7 +791,7 @@ export function autoProveDispEq(
   for (const b of goal.binders) {
     if (b.type !== "Bool") continue
     const splitPf = `{${argNames.join(", ")}} => if (${b.name}) { t } else { t }`
-    if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, [], splitPf, fuel, opts.extraImports)) {
+    if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, splitPf, fuel, opts.extraImports)) {
       return {
         name: goal.name,
         proved: true,
@@ -879,6 +799,7 @@ export function autoProveDispEq(
         lemmasUsed: [`split(${b.name}:Bool)`],
         steps: [],
         synthesizedDispProof: splitPf,
+        usesLawsModule: false,
         kernelVerified: true,
         ms: performance.now() - t0,
       }
@@ -893,7 +814,7 @@ export function autoProveDispEq(
       .join(", ")
     const baseTest = b.type === "Nat" ? `is_zero(${b.name})` : `${b.name}.is_nil`
     const indPf = `fix({__pf, ${argNames.join(", ")}} => if (${baseTest}) { t } else { __pf(${recArgs}) })`
-    if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, [], indPf, fuel, opts.extraImports)) {
+    if (checkSynthesizedProofInKernel(session, goal.binders, goal.lhs, goal.rhs, indPf, fuel, opts.extraImports)) {
       return {
         name: goal.name,
         proved: true,
@@ -901,6 +822,7 @@ export function autoProveDispEq(
         lemmasUsed: [`ind(${b.name}:${b.type})`],
         steps: [],
         synthesizedDispProof: indPf,
+        usesLawsModule: false,
         kernelVerified: true,
         ms: performance.now() - t0,
       }
@@ -914,8 +836,33 @@ export function autoProveDispEq(
     lemmasUsed: [],
     steps: [],
     synthesizedDispProof: "",
+    usesLawsModule: false,
     kernelVerified: false,
     ms: performance.now() - t0,
+  }
+}
+
+/// Build an opt-in `resolveAutoHole` callback for `parseProgram(..., { resolveAutoHole })`.
+/// Whenever a checked Disp module declares `name : { ... } -> Eq(lhs, rhs) := auto`, synthesizes
+/// a clean 1-line proof `Expr` referencing `lib/search/laws.disp` (and discovered module lemmas)
+/// and returns it to Disp's elaborator so Disp's own `T_1` kernel verifies it with zero trust.
+export function createAutoHoleResolver(
+  runner: CachedTacticRunner,
+  opts: AutoProveOpts = {},
+): (info: { name: string; typeExpr: Expr; sourcePath?: string }) => Expr | null {
+  return ({ name, typeExpr, sourcePath }) => {
+    try {
+      const goal = exprToProofGoal(typeExpr, name)
+      const discovered = sourcePath && existsSync(sourcePath) ? discoverModuleEqLemmas([sourcePath]) : []
+      const res = runner.prove(goal, {
+        ...opts,
+        extraLemmas: [...(opts.extraLemmas ?? []), ...discovered],
+      })
+      if (!res.proved || !res.synthesizedDispProof) return null
+      return parseExpr(res.synthesizedDispProof)
+    } catch {
+      return null
+    }
   }
 }
 

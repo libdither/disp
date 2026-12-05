@@ -1,23 +1,24 @@
-// Tests for Tier-2 Wasm-0/1 `advance_ev` kernel stepper & `RefinementStore` integration:
-//   1. 4-way differential parity (pure Disp == graded == Cranelift JIT == V8) + `egg 0.11` polish
+// Tests for auto-compiled Tier-2 Wasm-0 `advance_ev` kernel stepper & `RefinementStore` integration:
+//   1. Auto-compiled `advance_ev` (`auto-compile.ts` + `inlineSmallNonRecPeers`) exact parity & compaction
 //   2. End-to-end `RefinementStore` -> `src/run.ts --opt-objective=x86-latency` acceleration & `--strict-kernel` gating
 //   3. Zero-fallback live Stage-3 certification (`certifyValPrimitives`) + Merkle-hash invalidation
+//   4. Local `wasm-eval` default vs `CI=true` fallback
 
 import { describe, it, expect, afterEach } from "vitest"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { parseProgram, type Decl } from "../src/compile.js"
+import type { Tree } from "../src/eval/eager.js"
+import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { defaultBackendName, isCI } from "../src/eval/registry.js"
 import { encodeWasmProgram, isWFunc, isWModule } from "../src/eval/wasm-ast.js"
 import { RefinementStore, hashTreeHandle } from "../src/opt/store.js"
 import { VAL_L1_PRIMITIVES, certifyValPrimitives } from "../evaluators/wasm-eval/flywheel/inline.js"
-import {
-  loadAdvanceEvHandles,
-  recordAdvanceEvToStore,
-  verifyAdvanceEvMorphism,
-} from "../evaluators/wasm-eval/flywheel/kernel-opt.js"
+import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { populateKernelAutoViews } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
 
 const tmpDirs: string[] = []
 function makeTempStoreDir(): string {
@@ -32,56 +33,42 @@ afterEach(() => {
   }
 })
 
-describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev Wasm-0/1 stepper & RefinementStore", () => {
-  it("passes 4-way differential verification (Disp == graded == Cranelift JIT == V8) with egg polish", async () => {
-    const s = wasmEvalBackend.createSession()
-    try {
-      const h = loadAdvanceEvHandles(s)
-      // Pin EV_FAST_CONSTS layout against live kernel handles
-      const c0 = s.classify!(h.evFastConsts)
-      expect(c0.tag).toBe("fork")
-      if (c0.tag === "fork") {
-        expect(s.equal!(c0.left, h.valTreeEq)).toBe(true)
-        const c1 = s.classify!(c0.right)
-        expect(c1.tag).toBe("fork")
-        if (c1.tag === "fork") {
-          expect(s.equal!(c1.left, h.vDriveType)).toBe(true)
-          const c2 = s.classify!(c1.right)
-          expect(c2.tag).toBe("fork")
-          if (c2.tag === "fork") {
-            expect(s.equal!(c2.left, h.valAsApply)).toBe(true)
-            const c3 = s.classify!(c2.right)
-            expect(c3.tag).toBe("fork")
-            if (c3.tag === "fork") {
-              expect(s.equal!(c3.left, h.valPrimApply)).toBe(true)
-            }
-          }
-        }
-      }
-
-      const report = await verifyAdvanceEvMorphism(s, { eggPolish: true })
-      expect(report.failures).toEqual([])
-      expect(report.casesChecked).toBeGreaterThanOrEqual(45)
-      expect(report.passed).toBe(report.casesChecked)
-      expect(report.wasmBytes).toBeGreaterThan(0)
-      expect(report.eggRulesUsed.length).toBeGreaterThan(0)
-    } finally {
-      s.dispose()
-    }
-  }, 60_000)
-
-  it("persists to RefinementStore, accelerates src/run.ts --opt-objective=x86-latency, and obeys --strict-kernel", async () => {
+describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev auto-compiled Wasm-0 stepper & RefinementStore", () => {
+  it("auto-compiles advance_ev with peer inlining, persists to RefinementStore, accelerates src/run.ts, and obeys --strict-kernel", () => {
     const dir = makeTempStoreDir()
     const store = new RefinementStore(dir)
+
+    // Populate store with auto-compiled `advance_ev` only (bounded-exhaustive)
     const s = wasmEvalBackend.createSession()
     let viewHash = ""
     try {
-      const rec = await recordAdvanceEvToStore(store, s, { eggPolish: true })
-      viewHash = rec.view.viewHash
-      expect(rec.view.specName).toBe("advance_ev")
-      expect(rec.view.arity).toBe(4)
-      expect(rec.view.proof.kind).toBe("bounded-exhaustive")
-      expect(rec.view.metrics.wasmBytes).toBeGreaterThan(0)
+      const { compiled } = autoCompileDispFiles(s, ["lib/kernel/engine/base_steps.disp"], {
+        raw: true,
+        filterNames: new Set(["advance_ev"]),
+      })
+      expect(compiled.length).toBe(1)
+      const adv = compiled[0]
+      expect(adv.arity).toBe(4)
+      // Small non-recursive peer inliner shrinks `advance_ev` from 27 peers to <= 10 recursive cores
+      expect(adv.foModule.fns.length).toBeLessThanOrEqual(10)
+      const wasmBytes = s.wasmEmitBytes(adv.progHandle)
+      expect(wasmBytes).not.toBeNull()
+      expect(wasmBytes!.length).toBeGreaterThan(0)
+
+      const specHash = hashTreeHandle(s, adv.handle)
+      const view = store.put({
+        specName: "advance_ev",
+        specHash,
+        tier: 2,
+        target: "wasm-0",
+        arity: 4,
+        code: adv.wasmModule,
+        proof: { kind: "bounded-exhaustive", certName: "F0a.auto_compile(advance_ev)" },
+        metrics: { wasmOps: adv.ops, instrCount: adv.ops, wasmBytes: wasmBytes!.length, jitNs: adv.ops * 4 },
+      })
+      viewHash = view.viewHash
+      expect(view.specName).toBe("advance_ev")
+      expect(view.proof.kind).toBe("bounded-exhaustive")
     } finally {
       s.dispose()
     }
@@ -127,28 +114,31 @@ describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev Wasm-0/1 stepper & Refi
     expect(runStrict.stderr).toContain("installed 0 view(s), skipped-strict=1")
   }, 90_000)
 
-  it("runs Stage-3 certifyValPrimitives via RefinementStore with zero morphism fallbacks", async () => {
+  it("runs Stage-3 certifyValPrimitives via RefinementStore with zero morphism fallbacks", () => {
     const dir = makeTempStoreDir()
     const store = new RefinementStore(dir)
+    const pop = populateKernelAutoViews(store, {
+      certifyCoreInKernel: false,
+      includeBroadAuto: true,
+      includeOuterLoop: true,
+      breakEvenOnly: true,
+    })
+    const advEntry = pop.entries.find(e => e.name === "advance_ev")
+    expect(advEntry).toBeDefined()
 
-    // Populate store in session 1
-    const s1 = wasmEvalBackend.createSession()
-    let expectedHash = ""
-    try {
-      const rec = await recordAdvanceEvToStore(store, s1, { eggPolish: true })
-      expectedHash = rec.specHash
-    } finally {
-      s1.dispose()
-    }
-
-    // Install by Merkle SHA-256 in a fresh session 2 and run Stage-3 Val.* certification
+    // Install by Merkle SHA-256 in a fresh session and run Stage-3 Val.* certification
     const s2 = wasmEvalBackend.createSession()
     try {
-      const h = loadAdvanceEvHandles(s2)
-      expect(hashTreeHandle(s2, h.advanceEv)).toBe(expectedHash)
+      const decls = parseProgram(
+        `open use raw "lib/kernel/engine/base_steps.disp"\n_adv := advance_ev\n`,
+        resolve("_kopt_stage3.disp"),
+        { session: s2 as unknown as Session<Tree> },
+      )
+      const advH = decls.find((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_adv")!.tree as unknown as number
+      expect(hashTreeHandle(s2, advH)).toBe(advEntry!.specHash)
       const rep = store.installForBindings(
         s2,
-        [{ name: "advance_ev", handle: h.advanceEv }],
+        [{ name: "advance_ev", handle: advH }],
         "x86-latency",
         (handle, view) => {
           if (!isWFunc(view.code) && !isWModule(view.code)) return false

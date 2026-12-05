@@ -16,8 +16,8 @@ import { DEFAULT_STORE_DIR, RefinementStore } from "../src/opt/store.js"
 import {
   populateKernelAutoViews,
   populateSeedAutoViews,
+  populateSelfHostLinearMemViews,
 } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
-import { populateSelfHostLinearMemViews } from "../evaluators/wasm-eval/flywheel/selfhost-mem.js"
 
 const args = process.argv.slice(2)
 const hasFlag = (f: string) => args.includes(f)
