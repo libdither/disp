@@ -109,7 +109,7 @@
     <li>
       <strong>Weaning optimization off external LLMs:</strong> moving from LLM-assisted rewrites to
       a local library compressor (discovering reusable helpers automatically), proof-producing
-      e-graphs, and guided search (<code>FLYWHEEL_PLAN.md</code>).
+      e-graphs, and guided search (<code>lib/wasm/fo_compiler.disp</code> &amp; <code>evaluators/wasm-eval/flywheel/</code>).
     </li>
     <li>
       <strong>Extending external proofs:</strong> extending the Lean 4 and Rocq 9 soundness proofs

@@ -15,6 +15,7 @@ import { wasmEvalAvailable } from "../src/eval/wasm-eval.js"
 import { DEFAULT_STORE_DIR, RefinementStore } from "../src/opt/store.js"
 import {
   populateKernelAutoViews,
+  populateLayer1StdlibViews,
   populateSeedAutoViews,
   populateSelfHostLinearMemViews,
 } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
@@ -83,6 +84,11 @@ if (includeSeed) {
 }
 
 if (!strictOnly) {
+  const layer1Entries = populateLayer1StdlibViews(store)
+  console.log(`[opt:build] Layer 1 stdlib: ${layer1Entries.length} view(s) (unboxed U64 + DiffList e-graph)`)
+  for (const e of layer1Entries) {
+    console.log(`  - ${e.specName.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.pass}: ${e.summary}]`)
+  }
   const memEntries = populateSelfHostLinearMemViews(store)
   console.log(`[opt:build] F2 linear-mem: ${memEntries.length} view(s) (O(1) Wasm-1 linear-memory maps)`)
   for (const e of memEntries) {

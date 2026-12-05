@@ -502,6 +502,124 @@ export interface SelfHostMemEntry {
   viewHash: string
 }
 
+export interface Layer1StdlibEntry {
+  specName: string
+  arity: number
+  ops: number
+  pass: "unboxed-u64" | "egraph-difflist"
+  summary: string
+  specHash: string
+  viewHash: string
+}
+
+/// Auto-compile high-leverage `lib/nat.disp` ops (`Nat.add`, `Nat.mul`, `Nat.saturating_sub`,
+/// `Nat.dbl`, `Nat.halve`, `Nat.dist`, `Nat.min`, `Nat.max`, `Nat.log2`, `Nat.le`, `Nat.lt`)
+/// through automatic guarded unboxed `U64` lowering, plus `lib/list.disp` `reverse` through
+/// the Layer 1 Disp e-graph (`O(n^2) reverse -> O(n) DiffList rev_append`), persisting into `store`.
+export function populateLayer1StdlibViews(
+  store: RefinementStore,
+): Layer1StdlibEntry[] {
+  const s = wasmEvalBackend.createSession()
+  const natTargets = new Set([
+    "Nat.add", "Nat.mul", "Nat.saturating_sub", "Nat.dbl", "Nat.halve",
+    "Nat.dist", "Nat.min", "Nat.max", "Nat.log2", "Nat.le", "Nat.lt",
+  ])
+  const { compiled: natDefs } = autoCompileDispFiles(s, ["lib/nat.disp"], {
+    raw: true,
+    filterNames: natTargets,
+    unboxedNat: true,
+  })
+  const sList = wasmEvalBackend.createSession()
+  const { compiled: listDefs } = autoCompileDispFiles(sList, ["lib/list.disp"], {
+    raw: true,
+    filterNames: new Set(["reverse"]),
+    egraphOpt: true,
+  })
+
+  const entries: Layer1StdlibEntry[] = []
+  const natMemo = new Map<number, string>()
+  for (const def of natDefs) {
+    if (!def.unboxedNatReport?.applied) continue
+    const specHash = hashTreeHandle(s, def.handle, natMemo)
+    const opsStr = def.unboxedNatReport.opsLowered.join(",")
+    const view = store.put({
+      specName: def.name,
+      specHash,
+      tier: 2,
+      target: "wasm-0",
+      arity: def.arity,
+      code: def.wasmModule,
+      proof: {
+        kind: "bounded-exhaustive",
+        certName: `Layer1.lowerUnboxedNatRegions(${opsStr})`,
+      },
+      representation: {
+        fromType: "Nat",
+        toType: "U64(guarded)",
+        equivName: `Wasm.certify_u64_repr_op:${opsStr}`,
+        guardedOverflow: true,
+      },
+      metrics: {
+        wasmOps: def.ops,
+        instrCount: def.ops,
+        jitNs: Math.max(10, def.ops * 2),
+      },
+    })
+    entries.push({
+      specName: def.name,
+      arity: def.arity,
+      ops: def.ops,
+      pass: "unboxed-u64",
+      summary: `u64:${opsStr}`,
+      specHash,
+      viewHash: view.viewHash,
+    })
+  }
+
+  const listMemo = new Map<number, string>()
+  for (const def of listDefs) {
+    if (!def.egraphReport?.improved) continue
+    const specHash = hashTreeHandle(sList, def.handle, listMemo)
+    const lemmasStr = def.egraphReport.lemmasUsed.join(",")
+    const view = store.put({
+      specName: def.name,
+      specHash,
+      tier: 2,
+      target: "wasm-0",
+      arity: def.arity,
+      code: def.wasmModule,
+      proof: {
+        kind: "bounded-exhaustive",
+        certName: `Layer1.optimizeFoWithEgraph(${lemmasStr})`,
+      },
+      representation: {
+        fromType: "List(Tree)",
+        toType: "DiffList(Tree)",
+        equivName: lemmasStr,
+        guardedOverflow: false,
+      },
+      metrics: {
+        wasmOps: def.ops,
+        instrCount: def.ops,
+        jitNs: Math.max(10, def.ops * 3),
+      },
+    })
+    entries.push({
+      specName: def.name,
+      arity: def.arity,
+      ops: def.ops,
+      pass: "egraph-difflist",
+      summary: lemmasStr,
+      specHash,
+      viewHash: view.viewHash,
+    })
+  }
+
+  s.dispose()
+  sList.dispose()
+  return entries
+}
+
 /// Auto-compile `lib/search/egraph.disp` (`uf_find`) and `lib/search/sat.disp` (`sat_unit_prop`)
 /// through the deterministic `FO_IR -> FO_IR` `lowerAssocListToLinearMem` pass (Wasm-1 `Load`/`Store`,
 /// `memWords = 256`, `Trap` fallback on non-Nat or >= 256 keys) and persist into `store`.

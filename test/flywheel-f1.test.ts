@@ -11,11 +11,14 @@
 //   3. ~10-line deferred `C_ver` guard (`N * ΔT > C_ver`).
 
 import { describe, expect, it } from "vitest"
-import { resolve } from "node:path"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { parseProgram, type Decl } from "../src/compile.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
+import { RefinementStore } from "../src/opt/store.js"
 import { treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import { autoCompileDispFiles, extractFoModule, lowerFoModuleToWasm, resolvePreludeHandles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { buildWModule } from "../evaluators/wasm-eval/flywheel/ast.js"
@@ -25,11 +28,13 @@ import {
   optimizeDispTerm,
   verifyDispEquivInKernel,
 } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
+import { populateLayer1StdlibViews } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
 import {
   admitMinedRules,
   mineTreeWExprCandidates,
   shouldVerifyCandidate,
 } from "../evaluators/wasm-eval/flywheel/rule-miner.js"
+import { v8TreeModule } from "../evaluators/wasm-eval/flywheel/verifier.js"
 
 describe.skipIf(!wasmEvalAvailable())("Phase F1: Disp-level proof-producing e-graph, Ruler/Enumo rule mining, and deferred C_ver guard", () => {
   it("fuses multi-op U64 & DiffList Equiv pipelines by cancelling interior to(from(x)) boundaries and emits proof steps", () => {
@@ -223,4 +228,130 @@ _succ := succ
     expect(slowerCheck.verify).toBe(false)
     expect(slowerCheck.breakEvenCalls).toBe(Infinity)
   }, 90000)
+
+  it("Layer 1 FO_IR pipeline: automatic guarded unboxed U64 lowering + proof-producing Disp e-graph achieves 4-way parity, traps on non-Nat, and speeds up real Disp pipelines", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-fo-layer1-"))
+    try {
+      const sampleFile = join(dir, "layer1_sample.disp")
+      writeFileSync(
+        sampleFile,
+        [
+          `raw {`,
+          `  open use raw "${resolve("lib/prelude.disp")}"`,
+          `  open use raw "${resolve("lib/nat.disp")}"`,
+          `  open use raw "${resolve("lib/list.disp")}"`,
+          `  poly_nat := {a, b} => Nat.add(Nat.mul(a, b), Nat.dbl(Nat.saturating_sub(a, b)))`,
+          `  in_bounds := {x, y} => if (Nat.le(Nat.mul(x, x), Nat.add(y, 10))) { Nat.dbl(x) } else { Nat.saturating_sub(y, x) }`,
+          `  double_map := {xs, f, g} => map(map(xs, f), g)`,
+          `  double_filter := {xs, p, q} => filter(filter(xs, p), q)`,
+          `  len_map_rev := {xs, f} => length(map(reverse(append(xs, [])), f))`,
+          `  left_appends := {a, b, c} => append(append(a, b), c)`,
+          `  nat_egraph_u64 := {a, b} => Nat.add(Nat.mul(Nat.add(a, zero), b), Nat.add(b, b))`,
+          `}`,
+        ].join("\n") + "\n",
+      )
+
+      const targets = new Set([
+        "poly_nat", "in_bounds", "double_map", "double_filter",
+        "len_map_rev", "left_appends", "nat_egraph_u64",
+        "Nat.mul", "Nat.log2", "Nat.dist", "Nat.min", "Nat.max", "reverse",
+      ])
+      const sBase = wasmEvalBackend.createSession()
+      const baseRes = autoCompileDispFiles(sBase, [sampleFile, "lib/nat.disp", "lib/list.disp"], {
+        raw: true,
+        filterNames: targets,
+      })
+      const sOpt = wasmEvalBackend.createSession()
+      const optRes = autoCompileDispFiles(sOpt, [sampleFile, "lib/nat.disp", "lib/list.disp"], {
+        raw: true,
+        filterNames: targets,
+        egraphOpt: true,
+        unboxedNat: true,
+      })
+
+      const baseBy = new Map(baseRes.compiled.map(c => [c.name, c]))
+      const optBy = new Map(optRes.compiled.map(c => [c.name, c]))
+      const tb = treeBuilder(sOpt)
+      const n = (k: number) => tb.nat(k)
+      const lst = (xs: number[]) => tb.list(xs.map(n))
+      const add1 = optRes.prelude.succ!
+      const isSucc = optRes.prelude.isFork!
+      const list80 = lst(Array.from({ length: 80 }, (_, i) => i % 7))
+
+      const cases: [string, number[], number][] = [
+        ["poly_nat", [n(40), n(25)], 200],
+        ["in_bounds", [n(20), n(350)], 200],
+        ["in_bounds", [n(20), n(500)], 200],
+        ["Nat.mul", [n(35), n(30)], 200],
+        ["Nat.log2", [n(256)], 200],
+        ["Nat.dist", [n(80), n(25)], 200],
+        ["Nat.min", [n(12), n(40)], 200],
+        ["Nat.max", [n(12), n(40)], 200],
+        ["reverse", [list80], 100],
+        ["double_map", [list80, add1, add1], 100],
+        ["double_filter", [list80, isSucc, isSucc], 100],
+        ["len_map_rev", [list80, add1], 100],
+        ["left_appends", [list80, list80, list80], 100],
+        ["nat_egraph_u64", [n(30), n(20)], 200],
+      ]
+
+      const speedups = new Map<string, number>()
+      for (const [name, args, iters] of cases) {
+        const b = baseBy.get(name)!
+        const o = optBy.get(name)!
+        expect(b, `missing base ${name}`).toBeDefined()
+        expect(o, `missing opt ${name}`).toBeDefined()
+        let dispOut = o.handle
+        for (const a of args) dispOut = sOpt.apply(dispOut, a)
+        const mo = sOpt.wasmMeasureTree(o.progHandle, args, [], 5_000_000n, iters)!
+        expect(mo.status, `${name} status`).toBe("Done")
+        expect(mo.agree, `${name} graded==JIT`).toBe(true)
+        expect(mo.valueHandle, `${name} == Disp`).toBe(dispOut)
+        expect(mo.jitValueHandle, `${name} JIT == Disp`).toBe(dispOut)
+        const bytes = sOpt.wasmEmitBytes(o.progHandle)!
+        const v8 = await v8TreeModule(sOpt, bytes)
+        const v8r = v8.run(args)
+        expect(v8r.status, `${name} V8 status`).toBe("Done")
+        expect(v8r.handle, `${name} V8 == Disp`).toBe(dispOut)
+
+        const bArgs = args.map(a => sBase.loadTernary!(sOpt.dumpTernary!(a)))
+        const mb = sBase.wasmMeasureTree(b.progHandle, bArgs, [], 5_000_000n, iters)!
+        speedups.set(name, (mb.jitNs ?? 0) / Math.max(1, mo.jitNs ?? 1))
+      }
+
+      // Verify automatic Layer 1 transforms actually fired and produced real speedups!
+      expect(optBy.get("poly_nat")!.unboxedNatReport?.applied).toBe(true)
+      expect(optBy.get("poly_nat")!.unboxedNatReport?.opsLowered).toEqual(expect.arrayContaining(["add", "mul", "dbl", "sub"]))
+      expect(optBy.get("in_bounds")!.unboxedNatReport?.applied).toBe(true)
+      expect(optBy.get("nat_egraph_u64")!.egraphReport?.improved).toBe(true)
+      expect(optBy.get("nat_egraph_u64")!.egraphReport?.rulesUsed).toEqual(expect.arrayContaining(["add_zero_r", "add_self_dbl"]))
+      expect(optBy.get("nat_egraph_u64")!.unboxedNatReport?.opsLowered).toEqual(expect.arrayContaining(["add", "mul", "dbl"]))
+      expect(optBy.get("double_map")!.egraphReport?.rulesUsed).toContain("map_map_fuse")
+      expect(optBy.get("double_filter")!.egraphReport?.rulesUsed).toContain("filter_filter_fuse")
+      expect(optBy.get("len_map_rev")!.egraphReport?.lemmasUsed).toEqual(expect.arrayContaining(["List.len_map", "List.len_rev"]))
+      expect(optBy.get("left_appends")!.egraphReport?.rulesUsed).toContain("equiv_to_from_DiffList")
+      expect(optBy.get("reverse")!.egraphReport?.rulesUsed).toContain("diff_list_reverse_acc")
+
+      expect(speedups.get("reverse")!).toBeGreaterThan(20)
+      expect(speedups.get("len_map_rev")!).toBeGreaterThan(20)
+      expect(speedups.get("in_bounds")!).toBeGreaterThan(2)
+      expect(speedups.get("Nat.log2")!).toBeGreaterThan(2)
+
+      // Guard safety: non-Nat input traps cleanly for automatic Tier-0 Disp fallback!
+      const mTrap = sOpt.wasmMeasureTree(optBy.get("poly_nat")!.progHandle, [sOpt.stem(sOpt.leaf()), n(5)], [], 100_000, 1)!
+      expect(mTrap.status).toBe("Trap")
+      expect(mTrap.agree).toBe(true)
+
+      // `populateLayer1StdlibViews` persists all 11 unboxed U64 `Nat.*` views + DiffList `reverse`
+      const store = new RefinementStore(join(dir, "store"))
+      const l1 = populateLayer1StdlibViews(store)
+      expect(l1.filter(e => e.pass === "unboxed-u64").length).toBe(11)
+      expect(l1.some(e => e.specName === "reverse" && e.pass === "egraph-difflist")).toBe(true)
+
+      sBase.dispose()
+      sOpt.dispose()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60000)
 })
