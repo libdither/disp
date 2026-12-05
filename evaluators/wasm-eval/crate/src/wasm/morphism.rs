@@ -18,7 +18,7 @@ use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
 /// Largest arity a morphism may have.
-pub const MAX_ARITY: u32 = 4;
+pub const MAX_ARITY: u32 = 8;
 /// Fuel for a morphism whose program the JIT declined (it then runs graded).
 const GRADED_FUEL: u64 = 1 << 26;
 

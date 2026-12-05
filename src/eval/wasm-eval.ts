@@ -35,8 +35,8 @@ export function wasmEvalAvailable(): boolean { return existsSync(ARTIFACT) }
 export type WasmStatus = "Done" | "Fuel" | "DivZero" | "OOB" | "Trap" | "Underflow" | "BadLocal"
 
 /// Provenance tier for a registered Wasm morphism. Under `--strict-kernel` / `DISP_STRICT_KERNEL=1`,
-/// only `"kernel-certified"` morphisms are accepted; `"bounded-exhaustive"` ones are refused.
-export type MorphismCertKind = "kernel-certified" | "bounded-exhaustive"
+/// only `"kernel-certified"` morphisms are accepted; `"ts-validated"` and `"bounded-exhaustive"` are refused.
+export type MorphismCertKind = "kernel-certified" | "ts-validated" | "bounded-exhaustive"
 
 /// `wasmMeasure`'s report: the graded run (status, value, ops, misses, memory) and, when the
 /// graded run finished, the native one beside it. Words are decimal strings; times are mean ns.
@@ -206,6 +206,7 @@ export interface WasmEvalSession extends Session<number> {
   /// Optimize `prog` via `egg 0.11` equality saturation + stack peepholes; returns optimized handle & proof explanations.
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null
   wasmCounters(): WasmCounters
+  clearCaches?(): void
 }
 
 const DEFAULT_BUDGET = 5_000_000_000

@@ -13,6 +13,7 @@
 
 import { wasmEvalAvailable } from "../src/eval/wasm-eval.js"
 import { DEFAULT_STORE_DIR, RefinementStore } from "../src/opt/store.js"
+import { loadProfileCache, rankHotDefsFromProfile } from "../src/opt/profile-cache.js"
 import {
   F0B_CERTIFIABLE_KERNEL_HELPERS,
   HOT_SEED_AUTO_HELPERS,
@@ -130,6 +131,13 @@ if (!strictOnly) {
 }
 
 const st = store.stats()
+const profData = loadProfileCache(`${storeDir}/../profiles.json`)
+const topHot = rankHotDefsFromProfile(profData).slice(0, 5)
+if (topHot.length > 0) {
+  console.log(
+    `[opt:build] profile top hot defs: ${topHot.map(h => `${h.name}(${h.calls}c/${h.estTotalSavingsMs.toFixed(1)}ms)`).join(", ")}`,
+  )
+}
 console.log(`[opt:build] done in ${((performance.now() - t0) / 1000).toFixed(1)}s — store has ${st.specs} specs, ${st.objects} views`)
 console.log(`[opt:build] src/run.ts auto-loads these views locally on wasm-eval (opt out: --opt-objective=none)`)
 if (missingExpected.length > 0) {
