@@ -7,9 +7,9 @@ A standalone, closed minimal typechecker ([seed.disp](./seed.disp)) whose exact 
 Instead of trusting a hand-transcribed model of the kernel, the trust boundary is a single pinned tree (`T_0 = seed_check_module`):
 
 1. **[seed.disp](./seed.disp)** — Standalone Disp implementation (zero `use` imports):
-   - Closed type descriptors only (tags `0..8`: `Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, `Eq`, `Sigma`, `Pi`). User trees are never executed as kernel closures.
-   - First-order state: the environment is a plain list of layers (`Env = List(Layer)`) and the work left to do is a plain list of frames, never a closure. One engine step handles one request, so fuel counts engine steps.
-   - Structural subterm termination guard (`LRec`) and runtime identity cut combinator (`seed_as`).
+   - Closed type descriptors only (tags `0..9`: `Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, `Eq`, `Sigma`, `Pi`, `Type`). User trees are never executed as kernel closures.
+   - First-order state: the local environment is a plain list of layers (`Env = List(Layer)`), module certificates (`certs = pair(totals, cuts)`) stay separate from local `Env` so local lookups never scan accumulated module exports, and the work left to do is a plain list of frames, never a closure. One engine step handles one request, so fuel counts engine steps.
+   - Structural subterm termination guard (`LRec`), direct concrete application stepping inside `seed_engine` (compiling to a single zero-stack Wasm loop), and runtime identity cut combinator (`seed_as`).
 2. **[export.ts](./export.ts)** — Compiles `seed.disp` with Disp's compiler and writes compact DAG-shared `Tree` definitions to:
    - [Lean/SeedTree.lean](./Lean/SeedTree.lean)
    - [Rocq/SeedTree.v](./Rocq/SeedTree.v)
@@ -33,10 +33,6 @@ npx tsx seed/export.ts
 
 # Run all 4 checks (export freshness, seed.test.disp, Lean 4, Rocq 9)
 ./seed/verify.sh
-
-# Intermediate kernel `T_0.5` (t05/): its tests, its T_0-checked laws (t05/laws/), and the
-# certificate (t05/soundness.disp) that grounds its module checker in T_0 (minutes, ~7G peak)
-./seed/verify.sh --t05
 
 # Also fail unless every theorem is axiom-free (what CI runs)
 ./seed/verify.sh --strict

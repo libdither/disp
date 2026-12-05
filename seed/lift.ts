@@ -58,7 +58,9 @@ type DefInfo = {
 const ALWAYS = new Set([
   "test", "triage", "select", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
   "v_conc", "v_sym", "v_call", "TEq", "TSigma", "TPi", "TPair", "TFn",
-  "LSubst", "LEq", "LBool", "LNat", "LTree", "LSigma", "LPi", "LRec", "FTo", "FRes", "FS", "MDone", "MRun",
+  "LSubst", "LEq", "LBool", "LNat", "LTree", "LSigma", "LPi", "LRec",
+  "LCall", "LTotal", "LCert", "LType", "LHas", "LNeq",
+  "FTo", "FRes", "FS", "MDone", "MRun",
   "RRun", "RChk", "RRet", "KRet", "KRun", "KChk", "KPi", "KRes", "KSplit",
 ])
 const CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
@@ -66,7 +68,9 @@ const SKIP = new Set(["seed_as_apply"])
 const EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
 }
-const REC_ARG: Record<string, number> = { seed_check_module: 2 }
+const REC_ARG: Record<string, number> = {
+  env_lookup_call: 1,
+}
 const RESERVED = new Set(["fun", "at", "end", "in", "fix", "as", "do", "return", "match", "with", "open", "from", "then", "else", "if", "let", "Type", "Prop", "Set", "next"])
 
 export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {

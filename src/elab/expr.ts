@@ -172,7 +172,7 @@ function exprToCirInner(
           const vfv: string[] = []
           collectFreeVars(inner, new Set(), vfv, new Set())
           if (vfv.length === 0) {
-            const tyCir = exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type, lookupEntry, resolveUse, sinks)
+            const tyCir = exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(e.type, Boolean(sugarTree(lookupEntry, "Arrow"))) : e.type, lookupEntry, resolveUse, sinks)
             const tfv: string[] = []
             collectFreeVars(tyCir, new Set(), tfv, new Set())
             if (tfv.length === 0)
@@ -184,7 +184,7 @@ function exprToCirInner(
       const asTree = sinks?.raw ? null : sugarTree(lookupEntry, "as")
       const twTree = sinks?.raw ? null : sugarTree(lookupEntry, "type_world")
       if (asTree || twTree) {
-        const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(e.type) : e.type
+        const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(e.type, Boolean(sugarTree(lookupEntry, "Arrow"))) : e.type
         const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
         if (twTree && sinks?.recordAnn) {
           const tfv: string[] = []
@@ -202,7 +202,7 @@ function exprToCirInner(
       // the legacy lambda reading of thin binders.
       if (!e.fat && sugarTree(lookupEntry, "Pi")) {
         if (e.params.every(p => p.type != null))
-          return exprToCir(binderToPi(e), lookupEntry, resolveUse, sinks)
+          return exprToCir(binderToPi(e, Boolean(sugarTree(lookupEntry, "Arrow"))), lookupEntry, resolveUse, sinks)
         throw new Error("a '->' binder is a Pi type (every parameter needs ': T'); write value lambdas as '{x} => body'")
       }
       // Shadow binder params so they don't resolve to scope entries.
@@ -255,7 +255,7 @@ function exprToCirInner(
                   exprToCir(f.value, shadowed, resolveUse, sinks))
             : cap(cap({ tag: "lit", t: projCellTree }, nameCir),
                   exprToCir(
-                    sugarTree(lookupEntry, "Pi") ? binderToPi(f.type ?? { tag: "var", name: "Tree" }) : (f.type ?? { tag: "var", name: "Tree" }),
+                    sugarTree(lookupEntry, "Pi") ? binderToPi(f.type ?? { tag: "var", name: "Tree" }, Boolean(sugarTree(lookupEntry, "Arrow"))) : (f.type ?? { tag: "var", name: "Tree" }),
                     shadowed, resolveUse, sinks))
           teleCir = cap(cap(leafCir, entryCir), { tag: "lam", x: f.name, body: teleCir })
         }
@@ -300,7 +300,7 @@ function exprToCirInner(
             )
             const shadowed = (n: string): ScopeEntry | undefined =>
               priorNames.has(n) ? undefined : lookupEntry(n)
-            const tyExpr = binderToPi(f.type ?? { tag: "var", name: "Tree" })
+            const tyExpr = binderToPi(f.type ?? { tag: "var", name: "Tree" }, Boolean(sugarTree(lookupEntry, "Arrow")))
             let tyFamCir: Cir = withLocals(priorLocals, () => exprToCir(tyExpr, shadowed, resolveUse, sinks))
             for (let j = i - 1; j >= 0; j--)
               tyFamCir = { tag: "lam", x: e.fields[j].name, body: tyFamCir }
@@ -313,7 +313,7 @@ function exprToCirInner(
         for (let i = e.fields.length - 1; i >= 0; i--) {
           const f = e.fields[i]
           const nameCir: Cir = { tag: "lit", t: stringToTree(f.name) }
-          const tyExpr = binderToPi(f.type ?? { tag: "var", name: "Tree" })
+          const tyExpr = binderToPi(f.type ?? { tag: "var", name: "Tree" }, Boolean(sugarTree(lookupEntry, "Arrow")))
           const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
           fieldsCir = forkCir(forkCir(nameCir, tyCir), fieldsCir)
         }
@@ -356,7 +356,7 @@ function exprToCirInner(
           let argsCir: Cir = leafCir
           for (let k = slots.length - 1; k >= 0; k--)
             argsCir = consCir(
-              exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(slots[k]) : slots[k], lookupEntry, resolveUse, sinks),
+              exprToCir(sugarTree(lookupEntry, "Pi") ? binderToPi(slots[k], Boolean(sugarTree(lookupEntry, "Arrow"))) : slots[k], lookupEntry, resolveUse, sinks),
               argsCir)
           variantsCir = consCir(cap(cap(pairCir, nameCir), argsCir), variantsCir)
         }
@@ -375,7 +375,7 @@ function exprToCirInner(
           const slots: Expr[] = v.types ?? (v.type != null ? [v.type] : [])
           let argsCir: Cir = leafCir
           for (let k = slots.length - 1; k >= 0; k--)
-            argsCir = consCir(exprToCir(binderToPi(slots[k]), lookupEntry, resolveUse, sinks), argsCir)
+            argsCir = consCir(exprToCir(binderToPi(slots[k], Boolean(sugarTree(lookupEntry, "Arrow"))), lookupEntry, resolveUse, sinks), argsCir)
           variantsCir = consCir(consCir(nameCir, argsCir), variantsCir)
         }
         const payload = consCir({ tag: "lit", t: ADTT }, consCir({ tag: "lit", t: ImpT }, consCir({ tag: "lit", t: PiT }, consCir({ tag: "lit", t: BoolT }, variantsCir))))
@@ -907,7 +907,7 @@ function exprToCirInner(
       if (!pathTree) throw new Error(atSpan(e, "'<->' requires 'Path' in scope"))
       const tyRaw = e.type ?? inferPathType(e.lhs, e.rhs, lookupEntry)
       if (!tyRaw) throw new Error(atSpan(e, "cannot infer type for '<->' — annotate a side or write 'a <->[T] b'"))
-      const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(tyRaw) : tyRaw
+      const tyExpr = sugarTree(lookupEntry, "Pi") ? binderToPi(tyRaw, Boolean(sugarTree(lookupEntry, "Arrow"))) : tyRaw
       const tyCir = exprToCir(tyExpr, lookupEntry, resolveUse, sinks)
       const lhsCir = exprToCir(e.lhs, lookupEntry, resolveUse, sinks)
       const rhsCir = exprToCir(e.rhs, lookupEntry, resolveUse, sinks)
@@ -924,17 +924,17 @@ export function resolveExprRecord(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
   resolveUse: ResolveUseFn,
-): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerified?: boolean[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
+): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerifiedBy?: (string | null)[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
   // fieldGuards/fieldCerts ride along so `open` can propagate a module export's
   // installed guard and license stamps (dropping them here silently un-guarded
   // opened names).
   if (e.tag === "var") {
     const entry = lookupEntry(e.name)
-    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   if (e.tag === "use") {
     const entry = resolveUse(e.path, e.raw)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   // A filled instantiation `use "f" { … }` resolves like a plain use — this is what
   // lets `open use "f" { … }` and module-metadata propagation see the instantiated
@@ -942,7 +942,7 @@ export function resolveExprRecord(
   if (e.tag === "app" && e.f.tag === "use" && e.x.tag === "recValue") {
     const { fills, fillEntries } = compileFills(e.x, lookupEntry, resolveUse)
     const entry = resolveUse(e.f.path, e.f.raw, fills, fillEntries)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   return undefined
 }
@@ -987,6 +987,6 @@ export function compileType(
   lookupEntry: (name: string) => ScopeEntry | undefined,
   resolveUse: ResolveUseFn,
 ): Tree {
-  const desugared = sugarTree(lookupEntry, "Pi") ? binderToPi(e) : e
+  const desugared = sugarTree(lookupEntry, "Pi") ? binderToPi(e, Boolean(sugarTree(lookupEntry, "Arrow"))) : e
   return compileExpr(desugared, lookupEntry, resolveUse)
 }

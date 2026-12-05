@@ -22,9 +22,6 @@ import {
 
 const REPO = resolve(import.meta.dirname, "..")
 const SEED_SURFACE = join(REPO, "seed", "surface.disp")
-const T05_SURFACE = join(REPO, "seed", "t05", "surface.disp")
-const T05_SOUNDNESS = join(REPO, "seed", "t05", "soundness.disp")
-const T05_TIER0 = join(REPO, "seed", "t05", "tier0_check.disp")
 const KERNEL_WORLD = join(REPO, "lib", "kernel", "world.disp")
 
 const tmpDirs: string[] = []
@@ -218,131 +215,60 @@ describe("seed world (T_0), given World parameterization, and verification cache
     expect(t0).toMatch(/^[0-9a-f]{64}$/)
     expect(classifyProvenance(t0).tier).toBe("t0-root")
 
-    const t05Hash = "a".repeat(64)
+    const midHash = "a".repeat(64)
     const t1Hash = "b".repeat(64)
-    expect(classifyProvenance(t05Hash).tier).toBe("unverified")
+    expect(classifyProvenance(midHash).tier).toBe("unverified")
 
     recordCertChain({
-      checkerHash: t05Hash,
+      checkerHash: midHash,
       checkedByHash: t0,
       certVerifyKey: "c".repeat(64),
       groundedInT0: true,
-      label: "T_0.5",
+      label: "T_mid",
       verifiedAt: new Date().toISOString(),
     })
     recordCertChain({
       checkerHash: t1Hash,
-      checkedByHash: t05Hash,
+      checkedByHash: midHash,
       certVerifyKey: "d".repeat(64),
       groundedInT0: true,
       label: "T_1",
       verifiedAt: new Date().toISOString(),
     })
 
-    expect(lookupCertChain(t05Hash)?.groundedInT0).toBe(true)
-    const p05 = classifyProvenance(t05Hash)
-    expect(p05.tier).toBe("t0-grounded")
-    expect(p05.certChain).toEqual([t05Hash, t0])
+    expect(lookupCertChain(midHash)?.groundedInT0).toBe(true)
+    const pMid = classifyProvenance(midHash)
+    expect(pMid.tier).toBe("t0-grounded")
+    expect(pMid.certChain).toEqual([midHash, t0])
 
     const p1 = classifyProvenance(t1Hash)
     expect(p1.tier).toBe("t0-grounded")
-    expect(p1.certChain).toEqual([t1Hash, t05Hash, t0])
+    expect(p1.certChain).toEqual([t1Hash, midHash, t0])
   })
 
-  it("checks a module under T_0.5 (`seed/t05/surface.disp`) and refuses spoofed `cert_chain` without `soundness_cert`", () => {
-    const dir = mkTmp("disp-t05-")
+  it("refuses spoofed `cert_chain` under `T_0` when `soundness_cert` is trivial", () => {
+    const dir = mkTmp("disp-spoof-cert-")
     const cacheDir = mkTmp("disp-vcache-")
     process.env.DISP_VERIFY_CACHE_DIR = cacheDir
-
-    const modPath = join(dir, "t05_mod.disp")
-    writeFileSync(modPath, [
-      `open use ${JSON.stringify(T05_SURFACE)}`,
-      `Pt := Record(cons(Nat, cons(Bool, nil)))`,
-      `mk_pt : Nat -> Bool -> Pt := {n, b} => pair(n, b)`,
-      `rec len : List(Nat) -> Nat := {xs} => if (is_nil(xs)) { 0 } else { succ(len(xs.snd)) }`,
-      `ok_ty : Type_0 := List(Nat)`,
-    ].join("\n"))
-
-    const rootPath = join(dir, "root.disp")
-    const s1 = makeSession()
-    try {
-      parseProgram(`let M := use ${JSON.stringify(modPath)}\nx := M.mk_pt\n`, rootPath, { session: s1 })
-      const hit = getSessionProvenance(s1).find(p => p.label.includes("t05_mod.disp"))
-      expect(hit).toBeDefined()
-      // Not yet certified in `cert-chain.json`, so provenance is `unverified` until `soundness_cert` runs.
-      expect(hit!.tier).toBe("unverified")
-    } finally {
-      s1.dispose?.()
-    }
 
     // Attempting to spoof `cert_chain` under `T_0` with a trivial `Eq` binding must NOT promote the target checker.
     const spoofPath = join(dir, "spoof_cert.disp")
     writeFileSync(spoofPath, [
       `open use ${JSON.stringify(SEED_SURFACE)}`,
-      `let T05 := use raw ${JSON.stringify(T05_SURFACE)}`,
-      `elab_settings := cons(pair("cert_chain", pair(T05.check_module, 0)), elab_settings)`,
-      `soundness_cert : Eq(T05.check_module, T05.check_module) := t`,
+      `let W1 := use raw ${JSON.stringify(KERNEL_WORLD)}`,
+      `elab_settings := cons(pair("cert_chain", pair(W1.check_module, 0)), elab_settings)`,
+      `soundness_cert : Eq(W1.check_module, W1.check_module) := t`,
     ].join("\n"))
 
-    const s2 = makeSession()
+    const rootPath = join(dir, "root.disp")
+    const s = makeSession()
     try {
-      parseProgram(`let S := use ${JSON.stringify(spoofPath)}\nx := S.soundness_cert\n`, rootPath, { session: s2 })
-      // `t05_mod`'s checker hash must STILL not be in `cert-chain.json` (no `TEmpty` in `soundness_cert`).
-      const hit2 = getSessionProvenance(s2).find(p => p.label.includes("spoof_cert.disp"))
-      expect(hit2?.tier).toBe("t0-root")
+      parseProgram(`let S := use ${JSON.stringify(spoofPath)}\nx := S.soundness_cert\n`, rootPath, { session: s })
+      const hit = getSessionProvenance(s).find(p => p.label.includes("spoof_cert.disp"))
+      expect(hit?.tier).toBe("t0-root")
       expect(existsSync(join(cacheDir, "cert-chain.json"))).toBe(false)
     } finally {
-      s2.dispose?.()
+      s.dispose?.()
     }
   })
-
-  it("promotes T_0.5 through its T_0-checked `soundness_cert`, grounding T_0.5-checked modules in T_0", () => {
-    const dir = mkTmp("disp-t05-cert-")
-    const cacheDir = mkTmp("disp-vcache-")
-    process.env.DISP_VERIFY_CACHE_DIR = cacheDir
-    const rootPath = join(dir, "root.disp")
-    const t0 = trustedSeedRootHash()!
-
-    let t05Hash: string | null = null
-    const s1 = makeSession()
-    try {
-      const decls = parseProgram([
-        `let S := use ${JSON.stringify(T05_SOUNDNESS)}`,
-        `let T05 := use raw ${JSON.stringify(T05_SURFACE)}`,
-        `chk := T05.check_module`,
-      ].join("\n"), rootPath, { session: s1 })
-      const chk = decls.find(d => d.kind === "Def" && d.name === "chk") as any
-      t05Hash = sessionHashTree(s1, chk.tree)
-      expect(t05Hash).toMatch(/^[0-9a-f]{64}$/)
-
-      const hit = getSessionProvenance(s1).find(p => p.label.includes("t05/soundness.disp"))
-      expect(hit).toBeDefined()
-      expect(hit!.tier).toBe("t0-root")
-      expect(hit!.checkerHash).toBe(t0)
-      expect(existsSync(join(cacheDir, "cert-chain.json"))).toBe(true)
-      expect(lookupCertChain(t05Hash!)?.checkedByHash).toBe(t0)
-    } finally {
-      s1.dispose?.()
-    }
-
-    const s2 = makeSession()
-    try {
-      const decls = parseProgram([
-        `let M := use ${JSON.stringify(T05_TIER0)}`,
-        `let P := use raw ${JSON.stringify(join(REPO, "lib", "prelude.disp"))}`,
-        `checked := M.prelude_nat_le`,
-        `raw_tree := P.nat_le`,
-      ].join("\n"), rootPath, { session: s2 })
-      const hit = getSessionProvenance(s2).find(p => p.label.includes("tier0_check.disp"))
-      expect(hit).toBeDefined()
-      expect(hit!.checkerHash).toBe(t05Hash)
-      expect(hit!.tier).toBe("t0-grounded")
-      expect(hit!.certChain).toEqual([t05Hash, t0])
-
-      const get = (n: string) => (decls.find(d => d.kind === "Def" && d.name === n) as any).tree
-      expect(s2.equal!(get("checked"), get("raw_tree"))).toBe(true)
-    } finally {
-      s2.dispose?.()
-    }
-  }, 300_000)
 })

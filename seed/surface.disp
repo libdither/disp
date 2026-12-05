@@ -5,7 +5,7 @@
 raw {
 	export use "seed.disp"
 
-	// ---- Closed 9-tag seed type universe (surface aliases)
+	// ---- Closed 10-tag seed type universe (surface aliases)
 	Any := TAny
 	Empty := TEmpty
 	Unit := TUnit
@@ -15,6 +15,7 @@ raw {
 	Eq := TEq
 	Sigma := TSigma
 	Pi := TPi
+	Type := TType
 	Pair := TPair
 	Fn := TFn
 	as := seed_as

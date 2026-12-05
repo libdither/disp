@@ -89,8 +89,9 @@ raw {
 			}
 	}
 	QuotPi : {A : TypeVal, norm : Any, fam : TypeFamK} -> TypeVal :=>
-		Former.at(type_level(A).max(fam_level(fam)), pair(A, pair(norm, fam)), quot_pi_fns)
-	QuotFn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=> QuotPi(A, norm, {_q} => B)
+		Former.at(type_level(A), pair(A, pair(norm, fam)), quot_pi_fns)
+	QuotFn : {A : TypeVal, norm : Any, B : TypeVal} -> TypeVal :=>
+		Former.at(type_level(A).max(type_level(B)), pair(A, pair(norm, {_q} => B)), quot_pi_fns)
 
 	/// Opaque type with a verified custom approved eliminator (`elim_fn : Fn(A, R)`)
 	let opaque_chk := {payload, E, fuel, next, v, k} => check_of_v(Val.left(payload))(E, fuel, next, v, k)
@@ -138,6 +139,7 @@ raw {
 		}
 	}
 	BoundedPi : {A : TypeVal, fam : TypeFamK, bound : Any} -> TypeVal :=>
-		Former.at(type_level(A).max(fam_level(fam)), pair(A, pair(fam, bound)), bounded_pi_fns)
-	Bounded : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=> BoundedPi(A, {_x} => B, bound)
+		Former.at(type_level(A), pair(A, pair(fam, bound)), bounded_pi_fns)
+	Bounded : {A : TypeVal, B : TypeVal, bound : Any} -> TypeVal :=>
+		Former.at(type_level(A).max(type_level(B)), pair(A, pair({_x} => B, bound)), bounded_pi_fns)
 }

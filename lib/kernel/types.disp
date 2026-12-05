@@ -33,13 +33,16 @@ raw {
 	/// Parameterized `Pi` surface builder for custom worlds (e.g., `LinearWorldPi := mk_world_pi(LinearPi)`).
 	mk_world_pi : {fn_former : Any} -> Any :=> {A} =>
 		if (is_zero(type_level(A))) { {fam} => fn_former(A, fam) }
-		else {
-			let tag := type_former(A)
-			if (tag == "Univ" || tag == "UnivOp" || tag == "SubUniv") { ForallIn(A) }
-			else { {fam} => fn_former(A, fam) }
-		}
-	/// Surface binder target (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)`/`Pi(TotalType_i)` folds at compile time
+		else if (is_univ_domain(A)) { ForallIn(A) }
+		else { {fam} => fn_former(A, fam) }
+	/// Parameterized non-dependent `A -> B` surface builder (`Arrow`), preserving exact `max(type_level(A), type_level(B))` without `fam_level`.
+	mk_world_arrow : {fn_former : Any} -> Any :=> {A} =>
+		if (is_zero(type_level(A))) { {B} => fn_former(A, B) }
+		else if (is_univ_domain(A)) { {B} => ForallIn(A, {_} => B) }
+		else { {B} => fn_former(A, B) }
+	/// Surface binder targets (`{x : A} -> B` / `A -> B`): curried on `A` so `Pi(Nat)`/`Pi(Type_i)`/`Pi(TotalType_i)` folds at compile time
 	Pi := mk_world_pi(PiRaw)
+	Arrow := mk_world_arrow(Fn)
 	/// `A` seen from the universe level of the type `R` (how a dependent record's constructor takes its fields)
 	LiftTo := {R} => Lift(type_level(R))
 }

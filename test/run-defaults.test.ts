@@ -1,7 +1,7 @@
 // Tests for PR "better defaults":
 //   1. `src/run.ts` auto-loads cached Tier-2 views locally on `wasm-eval` (`x86-latency`),
 //      respects `--opt-objective=none` / `DISP_OPT_OBJECTIVE=none`, and emits a 1-line stderr
-//      hint when a hot engine (`advance_ev`, `seed_engine`, `t05_engine`) misses the store.
+//      hint when a hot engine (`advance_ev`, `seed_engine`) misses the store.
 //   2. `scripts/build-wasm.ts` certifies by default (opt-out with `--no-certify`).
 //   3. `scripts/capped.sh` wraps locally and passes through cleanly under `CI=1` / `DISP_NO_CAP=1`.
 
@@ -129,12 +129,12 @@ describe.skipIf(!wasmEvalAvailable())("src/run.ts and build-wasm.ts defaults", (
       expect(inst).not.toBeNull()
       inst!.onParseItem({
         kind: "let",
-        name: "t05_engine",
+        name: "seed_engine",
         depth: 0,
         tree: s.leaf() as unknown as Tree,
         stats: { steps: 0, calls: 0, uniqueNodes: 0, memoWrites: 0, kRules: 0, sRules: 0, triageLeafRules: 0, triageStemRules: 0, triageForkRules: 0, treeEqRules: 0 },
       })
-      expect(inst!.missedWatched).toEqual(["t05_engine"])
+      expect(inst!.missedWatched).toEqual(["seed_engine"])
     } finally {
       s.dispose()
     }

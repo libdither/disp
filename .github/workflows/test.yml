@@ -166,6 +166,7 @@ jobs:
           test/flywheel-f0.test.ts
           test/run-defaults.test.ts
           test/native-frontend.test.ts
+          test/t1-bootstrap-cert.test.ts
 
   # Branch protection requires this job by name. It passes only when every job passed,
   # or was skipped solely because `changes` said the PR does not touch code/tests/evaluators.

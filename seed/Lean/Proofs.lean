@@ -147,22 +147,44 @@ theorem seed_no_false_eq_proved :
   have ⟨_, heq⟩ := hsem _ (TySem.eq (natToTree 0) (natToTree 1))
   cases heq
 
-theorem module_m_sound (depth fuel : Tree) :
-    ∀ entries, seed_check_module_m depth fuel entries = Tree.leaf → AllInhabit entries := by
+theorem add_cert_sound {n : Nat} {certs T v : Tree}
+    (hC : CertsSat n certs) (hlo : BLo (n + 1) T v) :
+    CertsSat n (add_cert_m certs T v) := by
+  have hup : BUp (n + 1) T v := BLo_BUp (n + 1) T v hlo
+  have hCuts1 : EnvSat [] n (Tree.fork (Tree.fork (natToTree 11) (Tree.fork (Tree.fork (Tree.stem T) (Tree.stem v)) Tree.leaf)) (pair_snd_m certs)) :=
+    EnvSat.cons (LayerSat.cert (Den.conc T) (Den.conc v) hup) hC.2
+  unfold add_cert_m
+  refine selT_ind (P := CertsSat n) (fun c => ?_) (fun _ => ⟨hC.1, hCuts1⟩)
+  obtain ⟨_, c⟩ := and_inv c
+  obtain ⟨c1, c⟩ := and_inv c
+  obtain ⟨c2, c3⟩ := and_inv c
+  obtain ⟨tg, td, rfl⟩ := is_fork_inv c1
+  have etg : tg = natToTree 8 := tree_eq_inv _ _ c2
+  subst etg
+  obtain ⟨TA, TF, rfl⟩ := is_fork_inv c3
+  have hpi : ∀ a, BLo n TA a → ∀ B, EvalsTo TF a B → ∃ y, EvalsTo v a y ∧ BUp n B y :=
+    BUp_to_UpK hup
+  exact ⟨EnvSat.cons (LayerSat.total (Den.conc v) (Den.conc TA) (Den.conc TF) hpi) hC.1, hCuts1⟩
+
+theorem module_go_sound (depth fuel : Tree) :
+    ∀ entries certs, CertsSat (flen fuel) certs →
+      seed_check_module_go_m entries certs depth fuel = Tree.leaf → AllInhabit entries := by
   intro entries
   induction entries with
   | leaf =>
-    intro _
+    intro _ _ _
     exact AllInhabit.nil
   | stem xs _ =>
-    intro h
+    intro _ _ h
     exact Tree.noConfusion h
   | fork xl xr _ ihr =>
-    intro h
+    intro certs hC h
     have h' : selT (selT (selT (is_fork_m xl) (is_fork_m (pair_snd_m xl)) (Tree.stem Tree.leaf))
           (Tree.stem Tree.leaf) Tree.leaf) (Tree.stem Tree.leaf)
-        (selT (seed_check_m depth fuel (pair_fst_m (pair_snd_m xl)) (pair_snd_m (pair_snd_m xl)))
-          (seed_check_module_m depth fuel xr) (Tree.stem Tree.leaf)) = Tree.leaf := h
+        (selT (seed_engine_m fuel certs (RChk Tree.leaf depth Tree.leaf (Tree.stem (pair_fst_m (pair_snd_m xl)))
+            (Tree.stem (pair_snd_m (pair_snd_m xl))) Tree.leaf))
+          (seed_check_module_go_m xr (add_cert_m certs (pair_fst_m (pair_snd_m xl)) (pair_snd_m (pair_snd_m xl))) depth fuel)
+          (Tree.stem Tree.leaf)) = Tree.leaf := h
     replace h' := selT_cases h'
     rcases h' with ⟨_, h'⟩ | ⟨hg, h'⟩
     · exact Tree.noConfusion h'
@@ -172,7 +194,13 @@ theorem module_m_sound (depth fuel : Tree) :
     have e' : tvp = Tree.fork T v := e
     subst e'
     obtain ⟨hchk, hrest⟩ := and_inv h'
-    exact AllInhabit.cons name T v xr (seed_check_m_sound hchk) (ihr hrest)
+    have hlo : BLo (flen fuel + 1) T v := engine_check_in_sound hC hchk
+    exact AllInhabit.cons name T v xr (fun P hP => (bridge hP _ v).1 hlo)
+      (ihr _ (add_cert_sound hC hlo) hrest)
+
+theorem module_m_sound (depth fuel : Tree) :
+    ∀ entries, seed_check_module_m depth fuel entries = Tree.leaf → AllInhabit entries :=
+  fun entries h => module_go_sound depth fuel entries (Tree.fork Tree.leaf Tree.leaf) (certsSat_nil _) h
 
 /-- Module soundness of exported `SeedTree.t_seed_T0`. -/
 theorem seed_check_module_sound_proved :

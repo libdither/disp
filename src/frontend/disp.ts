@@ -76,7 +76,7 @@ export const dispFrontend: Frontend<Expr> = {
   },
 
   lowerType(expr: Expr, env: FrontendEnv): CoreExpr {
-    const desugared = sugarTree(env.lookup, "Pi") ? binderToPi(expr) : expr
+    const desugared = sugarTree(env.lookup, "Pi") ? binderToPi(expr, Boolean(sugarTree(env.lookup, "Arrow"))) : expr
     return exprToCir(desugared, env.lookup, env.resolveUse, env.sinks)
   },
 

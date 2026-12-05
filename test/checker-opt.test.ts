@@ -1,7 +1,7 @@
 // Tests for Tracks C, D, and E2:
 //   - Track C: live Disp kernel certification (`Wasm.certify_u64_codec` + `Wasm.certify_u64_core`) across all 11 U64 ops
 //   - Track D: 3-way verified Tier-2 checker views (`T_0` `seed_engine` + `T_1` `app_lookup`, `app_put`, `raw_occurs`,
-//              `ext_get`, `ext_put`) and real end-to-end `T_0` checking of `seed/t05/soundness.disp`
+//              `ext_get`, `ext_put`) and real end-to-end `T_0` checking of `lib/kernel/soundness_cert.disp`
 //   - Track E2: unboxed `U64` multi-op DAG pipeline fusion (`compileUnboxedNatPipeline`) correctness, overflow/domain
 //               traps, and speedup over per-op `Nat <-> U64` round-trips.
 
@@ -86,8 +86,8 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
       expect(sPop.entries.some(e => e.name === "seed_engine")).toBe(true)
       expect(sPop.entries.find(e => e.name === "seed_engine")?.proofKind).toBe("kernel-certified")
 
-      // End-to-end verification of `seed/t05/soundness.disp` via `T_0` with kernel-certified `seed_engine`
-      // under `strictKernel: true`: pure Disp takes >43M steps; with certified `seed_engine` WTModule <200k steps!
+      // End-to-end verification of `lib/kernel/soundness_cert.disp` via `T_0` with kernel-certified `seed_engine`
+      // under `strictKernel: true`: pure Disp takes millions of steps; with certified `seed_engine` WTModule <200k steps!
       const s = wasmEvalBackend.createSession({ strictKernel: true }) as WasmEvalSession
       try {
         const installer = createOptInstaller(s as unknown as Session<Tree>, {
@@ -99,7 +99,7 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
         process.env.DISP_VERIFY_CACHE = "0"
         try {
           parseProgram(
-            `open use "${resolve("seed/t05/soundness.disp")}"\n`,
+            `open use "${resolve("lib/kernel/soundness_cert.disp")}"\n`,
             resolve("_track_d_t0_verify.disp"),
             { session: s as unknown as Session<Tree>, onItem: installer!.onParseItem },
           )
@@ -107,10 +107,11 @@ describe("Tracks C, D, E2: Kernel-certified U64 ops, checker acceleration, and u
           if (prevVerifyCache === undefined) delete process.env.DISP_VERIFY_CACHE
           else process.env.DISP_VERIFY_CACHE = prevVerifyCache
         }
-        // Strengthened `seed/t05/soundness.disp` takes ~34k elaboration steps with `seed_engine`
-        // auto-compiled to WTModule vs >43M steps in pure Disp (>1,000x step reduction).
         expect(installer!.installed.some(x => x.startsWith("seed.seed_engine(") || x.startsWith("seed_engine("))).toBe(true)
-        expect(s.stats!().steps).toBeLessThan(200_000)
+        // Loading `lib/kernel/{world,engine,kernel}.disp` + `extensions.disp` + concrete claims takes ~220k steps;
+        // `T_0` checking all 48 entries with certified zero-stack `seed_engine` adds ~15k steps with 0 fallbacks.
+        expect(s.wasmCounters().morphismFallbacks).toBe(0)
+        expect(s.stats!().steps).toBeLessThan(300_000)
       } finally {
         s.dispose()
       }
