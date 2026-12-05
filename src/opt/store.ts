@@ -40,7 +40,11 @@ export function resolveReadStoreDir(storeDir?: string): string {
 
 export type TargetId = "disp" | "wasm-0" | "spacetime"
 export type ViewTier = 1 | 2
-export type CertKind = "kernel-certified" | "bounded-exhaustive"
+/// Provenance tier for a stored refinement view:
+/// - `"kernel-certified"`: end-to-end verified in Disp's kernel under `--strict-kernel` (zero TS codegen trust).
+/// - `"ts-validated"`: checked via TS deterministic pass/replay or differential check, not yet pure-kernel end-to-end.
+/// - `"bounded-exhaustive"`: fuzzed / bounded-grid tested only.
+export type CertKind = "kernel-certified" | "ts-validated" | "bounded-exhaustive"
 export type ObjectiveId =
   | "x86-latency"
   | "wasm-compact"
@@ -55,6 +59,12 @@ export interface ViewMetrics {
   wasmOps?: number
   wasmBytes?: number
   jitNs?: number
+  /// Hardware-calibrated predicted latency (ns) from fitted op/alloc/callback weights
+  calibratedNs?: number
+  /// Measured asymptotic scaling across multi-size inputs
+  scalingOrder?: "O(1)" | "O(log n)" | "O(n)" | "O(n log n)" | "O(n^2)" | "O(2^n)"
+  /// Observed latency slope (ns per unit input size) from multi-size probes
+  nsPerUnit?: number
   instrCount?: number
   cacheMisses?: number
   spacetimeSteps?: number
@@ -224,7 +234,7 @@ export function objectiveScorer(obj: ObjectiveId | ObjectiveFn): ObjectiveFn {
   if (typeof obj === "function") return obj
   switch (obj) {
     case "x86-latency":
-      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.wasmOps ?? null)
+      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.calibratedNs ?? v.metrics.wasmOps ?? null)
     case "wasm-compact":
       return v => (v.metrics.wasmBytes !== undefined ? v.metrics.wasmBytes : v.metrics.instrCount ?? null)
     case "wasm-ops":

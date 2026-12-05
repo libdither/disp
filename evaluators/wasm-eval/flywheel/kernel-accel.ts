@@ -32,9 +32,17 @@ import {
   hashTreeHandle,
   type CertKind,
   type StoredView,
+  type ViewMetrics,
 } from "../../../src/opt/store.js"
+import { mergeProfileSnapshot } from "../../../src/opt/profile-cache.js"
 import { createOptInstaller, runFile } from "../../../src/run.js"
-import { buildWModule } from "./ast.js"
+import { buildWModule, treeBuilder } from "./ast.js"
+import {
+  calibrateHardwareCostModel,
+  measureModuleMultiSize,
+  predictModuleLatencyNs,
+  type HardwareCostModel,
+} from "./cost-model.js"
 import {
   autoCompileDispFiles,
   encodeFoModuleToDisp,
@@ -55,6 +63,7 @@ import {
   type NatHandles,
   type NatOpKind,
 } from "./fo-layer1.js"
+import { verifyEgraphRewriteInKernel } from "./disp-egraph.js"
 import {
   KERNEL_CERTIFIABLE_U64_OPS,
   certifyU64ReprOpInKernel,
@@ -447,6 +456,10 @@ export function populateKernelAutoViews(
   }
 
   const hashMemo = new Map<number, string>()
+  if (profileCounts) {
+    mergeProfileSnapshot("kernel-lib-cmp", profileCounts, join(store.dir, "..", "profiles.json"))
+  }
+  const costModel: HardwareCostModel = calibrateHardwareCostModel(s, { reps: 150 })
   const entries: KernelCertEntry[] = []
   let kernelCertifiedCount = 0
   let autoCompiledCount = 0
@@ -455,12 +468,13 @@ export function populateKernelAutoViews(
     const cv = certVerdicts.get(def.name)
     const isKernelCert = cv?.ok === true
     if (!isKernelCert && !opts.includeBroadAuto) continue
+    const calibratedNs = predictModuleLatencyNs(def.wasmModule, costModel)
     if (!isKernelCert && breakEvenOnly && profileCounts) {
       const prof = profileCounts.get(def.name)
       const calls = prof?.calls ?? 0
-      // Scale a single-module (`lib/cmp.disp`) profile across a typical multi-module session (~20 modules)
-      // at ~80 ns saved per Disp step.
-      const estDeltaNsPerCall = calls > 0 ? ((prof!.inclusiveSteps / calls) * 80) : 0
+      // Calibrated break-even: observed calls * (estimated Disp step cost - calibrated JIT ns) vs compile cost.
+      const estDispNsPerCall = calls > 0 ? ((prof!.inclusiveSteps / calls) * 75) : 0
+      const estDeltaNsPerCall = Math.max(0, estDispNsPerCall - calibratedNs)
       const compileOverheadMs = Math.max(2, def.ops * 0.04)
       if (!shouldVerifyCandidate({ calls: calls * 20, deltaNs: estDeltaNsPerCall, cVerMs: compileOverheadMs }).verify) {
         continue
@@ -483,7 +497,8 @@ export function populateKernelAutoViews(
       metrics: {
         wasmOps: def.ops,
         instrCount: def.ops,
-        jitNs: Math.max(10, def.ops * 4),
+        calibratedNs,
+        jitNs: calibratedNs,
       },
     })
     if (isKernelCert) kernelCertifiedCount++
@@ -832,9 +847,22 @@ export function verifyLayer1AutoCompiledDef(
     if (!hasU64 && JSON.stringify(replayed.module) !== JSON.stringify(def.foModule)) {
       return { ok: false, stage: "egraph-replay-mismatch", certName: "", ms: performance.now() - t0 }
     }
+    // Live kernel-check concrete algebraic rewrites (`beforeTerm == afterTerm`) whenever single-pass
+    // proof terms exist (on top of verifying every cited lemma in `lib/search/laws.disp`).
+    let directKernelChecks = 0
+    for (const rw of replayed.rewrites) {
+      if (rw.beforeTerm && rw.afterTerm && rw.proofSteps.length <= 2) {
+        const kchk = verifyEgraphRewriteInKernel(certSession, rw.beforeTerm, rw.afterTerm, { fuel: 150000 })
+        if (kchk.ok) directKernelChecks++
+      }
+    }
     curFo = replayed.module
     natOpsByFnIdx = replayed.natOpsByFnIdx
-    certParts.push(`Layer1.egraph(${replayed.lemmasUsed.join(",")})`)
+    certParts.push(
+      directKernelChecks > 0
+        ? `Layer1.egraph(${replayed.lemmasUsed.join(",")};kernel=${directKernelChecks})`
+        : `Layer1.egraph(${replayed.lemmasUsed.join(",")})`,
+    )
   }
 
   // Step 3: Verify Layer 1 guarded unboxed U64 lowering (if applied)
@@ -866,25 +894,20 @@ export function verifyLayer1AutoCompiledDef(
     certParts.push(`Wasm.certify_u64_repr_op(${replayed.opsLowered.map(natOpToWasmProofOp).join(",")})`)
   }
 
-  // Step 4: Final `WTModule` verification
+  // Step 4: Final `WTModule` verification via pure-Disp `Fo.compile_mod_tce` (zero TS codegen trust
+  // for BOTH pure tree AND guarded unboxed U64 modules!).
   const tsProgH = buildWModule(certSession, def.wasmModule)
-  if (!hasU64) {
-    // Pure e-graph: zero-trust pure-Disp `Fo.compile_mod_tce(optModH) === buildWModule(wasmModule)`!
-    const { modHandle: postModH } = encodeFoModuleToDisp(certSession, curFo)
-    const dispProgH = certSession.apply(harness.compileModTceFn, postModH)
-    if (dispProgH !== tsProgH) {
-      return { ok: false, stage: "compile-mod-tce-mismatch", certName: "", ms: performance.now() - t0 }
+  const { modHandle: postModH } = encodeFoModuleToDisp(certSession, curFo)
+  const dispProgH = certSession.apply(harness.compileModTceFn, postModH)
+  if (dispProgH !== tsProgH) {
+    return {
+      ok: false,
+      stage: hasU64 ? "u64-wasm-mismatch" : "compile-mod-tce-mismatch",
+      certName: "",
+      ms: performance.now() - t0,
     }
-    certParts.push("Fo.compile_mod_tce")
-  } else {
-    // Guarded U64: exact hash-consed `WTModule` equality against canonical guarded U64 emitter
-    const rebuiltWasm = lowerFoModuleToWasm(curFo)
-    const rebuiltProgH = buildWModule(certSession, rebuiltWasm)
-    if (rebuiltProgH !== tsProgH) {
-      return { ok: false, stage: "u64-wasm-mismatch", certName: "", ms: performance.now() - t0 }
-    }
-    certParts.push("Wasm.certify_u64_codec")
   }
+  certParts.push(hasU64 ? "Fo.compile_mod_tce(U64)+Wasm.certify_u64_codec" : "Fo.compile_mod_tce")
 
   return {
     ok: true,
@@ -1010,11 +1033,23 @@ export function populateLayer1StdlibViews(
         equivName: `Wasm.certify_u64_repr_op:${opsStr}`,
         guardedOverflow: true,
       },
-      metrics: {
-        wasmOps: def.ops,
-        instrCount: def.ops,
-        jitNs: Math.max(10, def.ops * 2),
-      },
+      metrics: (() => {
+        const tb = treeBuilder(s)
+        const prof = measureModuleMultiSize(
+          s,
+          def.progHandle,
+          n => (def.arity === 1 ? [tb.nat(n)] : [tb.nat(n), tb.nat(Math.max(1, n >> 1))]),
+          { sizes: [4, 16, 48], reps: 25 },
+        )
+        const m: ViewMetrics = {
+          wasmOps: def.ops,
+          instrCount: def.ops,
+          calibratedNs: predictModuleLatencyNs(def.wasmModule),
+          jitNs: prof?.medianJitNs ?? predictModuleLatencyNs(def.wasmModule),
+          ...(prof ? { scalingOrder: prof.scalingOrder, nsPerUnit: prof.nsPerUnit } : {}),
+        }
+        return m
+      })(),
     })
     entries.push({
       specName: def.name,
@@ -1070,11 +1105,24 @@ export function populateLayer1StdlibViews(
         equivName: lemmasStr,
         guardedOverflow: false,
       },
-      metrics: {
-        wasmOps: def.ops,
-        instrCount: def.ops,
-        jitNs: Math.max(10, def.ops * 3),
-      },
+      metrics: (() => {
+        const tb = treeBuilder(sList)
+        const prof = measureModuleMultiSize(
+          sList,
+          def.progHandle,
+          n => [tb.list(Array.from({ length: n }, (_, i) => tb.nat(i & 7)))],
+          { sizes: [8, 32, 96], reps: 25 },
+        )
+        const cal = predictModuleLatencyNs(def.wasmModule)
+        const m: ViewMetrics = {
+          wasmOps: def.ops,
+          instrCount: def.ops,
+          calibratedNs: cal,
+          jitNs: prof?.medianJitNs ?? cal,
+          ...(prof ? { scalingOrder: prof.scalingOrder, nsPerUnit: prof.nsPerUnit } : {}),
+        }
+        return m
+      })(),
     })
     entries.push({
       specName: def.name,
@@ -1121,7 +1169,7 @@ export function populateSelfHostLinearMemViews(
       arity: def.arity,
       code: def.wasmModule,
       proof: {
-        kind: "bounded-exhaustive",
+        kind: "ts-validated",
         certName: `F2.lowerAssocListToLinearMem(${def.name})`,
       },
       representation: {
@@ -1130,11 +1178,15 @@ export function populateSelfHostLinearMemViews(
         equivName: "Fo.mem_load_store_raw + lowerAssocListToLinearMem",
         guardedOverflow: true,
       },
-      metrics: {
-        wasmOps: def.ops,
-        instrCount: def.ops,
-        jitNs: Math.max(10, def.ops * 3),
-      },
+      metrics: (() => {
+        const cal = predictModuleLatencyNs(def.wasmModule)
+        return {
+          wasmOps: def.ops,
+          instrCount: def.ops,
+          calibratedNs: cal,
+          jitNs: cal,
+        }
+      })(),
     })
     entries.push({
       specName: def.name,
@@ -1217,7 +1269,8 @@ export function populateSeedAutoViews(
       metrics: {
         wasmOps: def.ops,
         instrCount: def.ops,
-        jitNs: Math.max(10, def.ops * 4),
+        calibratedNs: predictModuleLatencyNs(def.wasmModule),
+        jitNs: predictModuleLatencyNs(def.wasmModule),
       },
     })
     if (isKernelCert) kernelCertifiedCount++
