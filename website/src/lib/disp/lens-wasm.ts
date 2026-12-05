@@ -5,7 +5,7 @@
 // live keystrokes execute Disp's proven `infer_style`, `ast_normalize`, `ast_apply_style`,
 // `retentive_put_items`, and `verify_get_put` in <1ms synchronously on the main thread.
 
-import { instantiateTreeWasm, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
+import { instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
 import type { Session, Classification, EvalStats } from '../../../../src/eval/types.ts'
 import manifest from './lens-wasm-manifest.json'
 
@@ -471,7 +471,7 @@ export interface LensWasmEngine {
 
 export function createLensWasmFromBytes(bytes: Uint8Array | ArrayBuffer): LensWasmEngine {
   const arena = new CompactTreeArena()
-  const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts, arena)
+  const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new LensCodec(arena)
   const norm = (h: number) => rt.call('ast_normalize', h)
 

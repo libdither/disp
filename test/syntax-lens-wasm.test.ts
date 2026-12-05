@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
-import { emitMultiExportWasm, instantiateTreeWasm } from "../src/eval/wasm-emit.js"
+import { emitMultiExportWasm, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { eagerBackend } from "../src/eval/eager.js"
 import { rustEagerNativeAvailable, rustEagerNativeBackend } from "../src/eval/rust-eager-native.js"
 import type { Session } from "../src/eval/types.js"
@@ -50,7 +50,7 @@ describe("Bidirectional Syntax Lenses — Flywheel WASM Compilation", () => {
 
     // Verify shipped website/static/lens_kernel.wasm matches deterministic Flywheel output
     const shippedBytes = readFileSync(LENS_WASM)
-    const manifest = JSON.parse(readFileSync(LENS_MANIFEST, "utf8")) as { tconsts: string[] }
+    const manifest = JSON.parse(readFileSync(LENS_MANIFEST, "utf8")) as { tconsts: TreeConstEntry[] }
     expect(WebAssembly.validate(shippedBytes)).toBe(true)
     expect(shippedBytes.length).toBe(emitted.bytes.length)
 
