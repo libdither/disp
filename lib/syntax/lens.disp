@@ -1,0 +1,434 @@
+// Bidirectional Retentive Syntax Lenses, Style Inference & Idiom Rewrites in pure Disp.
+// lint-allow-file(no-tree-type)
+//
+// Designed for two roles simultaneously:
+//   1. Kernel-provable bidirectional lens algebra (`Lens`, `lens_id`, `lens_comp`,
+//      `lens_retentive`, `lens_from_iso`) whose `GetPut` / `PutGet` / `PutPut` laws are
+//      checked directly in Disp's kernel (`lib/syntax/lens_proofs.test.disp`).
+//   2. First-order (`FO_IR`-compatible) live projection engine (`infer_style`, `ast_normalize`,
+//      `ast_apply_style`, `retentive_put_items`, `project_canon_items`, `verify_get_put`)
+//      compiled via the Flywheel (`CoreExpr -> FO_IR -> WTModule -> WebAssembly 1.0`) and
+//      executed natively inside the browser playground over `RustEagerBrowserSession`.
+
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+
+	// =========================================================================
+	// 1. Bidirectional Lens Algebra (kernel-provable laws)
+	// =========================================================================
+
+	mk_lens := {get_fn, put_fn} => pair("Lens", pair(get_fn, put_fn))
+	lens_get := {l, s} => { let (_, gp) := l; let (g, _) := gp; g(s) }
+	lens_put := {l, s, v} => { let (_, gp) := l; let (_, p) := gp; p(s, v) }
+
+	/// Identity lens: GetPut, PutGet, PutPut hold unconditionally.
+	lens_id := mk_lens({s} => s, {_s, v} => v)
+
+	/// Sequential composition of lenses: `outer` views `s -> m`, `inner` views `m -> v`.
+	lens_comp := {outer, inner} => mk_lens(
+		{s} => lens_get(inner, lens_get(outer, s)),
+		{s, v} => lens_put(outer, s, lens_put(inner, lens_get(outer, s), v))
+	)
+
+	/// Lift a `PartialIso` (from `lib/syntax/syn.disp`) into a total fallback lens.
+	lens_from_iso := {to_fn, from_fn} => mk_lens(
+		{s} => {
+			let r := to_fn(s)
+			if (r.fst == "Some") { r.snd } else { s }
+		},
+		{s, v} => {
+			let r := from_fn(v)
+			if (r.fst == "Some") { r.snd } else { s }
+		}
+	)
+
+	/// Retentive lens combinator: if the edited view equals the original projection
+	/// `get_fn(s)`, return `s` verbatim — guarantees the `GetPut` law by construction.
+	lens_retentive := {get_fn, put_fn} => mk_lens(
+		get_fn,
+		{s, v} => if (get_fn(s) == v) { s } else { put_fn(s, v) }
+	)
+
+	// =========================================================================
+	// 2. Small FO_IR-friendly list & Nat helpers (no deep `.snd` chains)
+	// =========================================================================
+
+	let rec list_nth := {xs, i} =>
+		if (xs.is_nil) { t }
+		else if (is_zero(i)) { xs.head }
+		else { list_nth(xs.tail, nat_pred(i)) }
+
+	let rec list_len_fo := {xs} =>
+		if (xs.is_nil) { 0 } else { succ(list_len_fo(xs.tail)) }
+
+	let rec nat_ge_fo := {a, b} =>
+		if (is_zero(b)) { true }
+		else if (is_zero(a)) { false }
+		else { nat_ge_fo(nat_pred(a), nat_pred(b)) }
+
+	let rec nat_has_mem := {xs, target} =>
+		if (xs.is_nil) { false }
+		else if (xs.head == target) { true }
+		else { nat_has_mem(xs.tail, target) }
+
+	let rec list_append_fo := {xs, ys} =>
+		if (xs.is_nil) { ys } else { cons(xs.head, list_append_fo(xs.tail, ys)) }
+
+	// =========================================================================
+	// 3. StyleProfile inference from canonical items (`FO_IR`-compilable)
+	// =========================================================================
+	//
+	// CItem := pair("CItem", [id, name, kind, hash_sig, curried, has_type, is_let, has_pipe])
+	// Style := pair("Style", [indent, curried, typed_sigs, pipe_style, use_let])
+
+	mk_style := {indent, curried, typed_sigs, pipe_style, use_let} =>
+		pair("Style", [indent, curried, typed_sigs, pipe_style, use_let])
+
+	style_indent := {st} => { let (_, fs) := st; list_nth(fs, 0) }
+	style_curried := {st} => { let (_, fs) := st; list_nth(fs, 1) }
+	style_typed := {st} => { let (_, fs) := st; list_nth(fs, 2) }
+	style_pipe := {st} => { let (_, fs) := st; list_nth(fs, 3) }
+	style_use_let := {st} => { let (_, fs) := st; list_nth(fs, 4) }
+
+	mk_citem := {id, name, kind, hash_sig, curried, has_type, is_let, has_pipe} =>
+		pair("CItem", [id, name, kind, hash_sig, curried, has_type, is_let, has_pipe])
+
+	mk_vitem := {hint_id, name, kind, parsed_ok, hash_sig, is_escape, has_type, curried} =>
+		pair("VItem", [hint_id, name, kind, parsed_ok, hash_sig, is_escape, has_type, curried])
+
+	let citem_id := {it} => { let (_, fs) := it; list_nth(fs, 0) }
+	let citem_name := {it} => { let (_, fs) := it; list_nth(fs, 1) }
+	let citem_kind := {it} => { let (_, fs) := it; list_nth(fs, 2) }
+	let citem_hash := {it} => { let (_, fs) := it; list_nth(fs, 3) }
+	let citem_curried := {it} => { let (_, fs) := it; list_nth(fs, 4) }
+	let citem_has_type := {it} => { let (_, fs) := it; list_nth(fs, 5) }
+	let citem_is_let := {it} => { let (_, fs) := it; list_nth(fs, 6) }
+	let citem_has_pipe := {it} => { let (_, fs) := it; list_nth(fs, 7) }
+
+	let vitem_hint := {it} => { let (_, fs) := it; list_nth(fs, 0) }
+	let vitem_name := {it} => { let (_, fs) := it; list_nth(fs, 1) }
+	let vitem_kind := {it} => { let (_, fs) := it; list_nth(fs, 2) }
+	let vitem_ok := {it} => { let (_, fs) := it; list_nth(fs, 3) }
+	let vitem_hash := {it} => { let (_, fs) := it; list_nth(fs, 4) }
+	let vitem_escape := {it} => { let (_, fs) := it; list_nth(fs, 5) }
+	let vitem_has_type := {it} => { let (_, fs) := it; list_nth(fs, 6) }
+
+	let rec count_defs := {items} =>
+		if (items.is_nil) { 0 }
+		else {
+			let k := citem_kind(items.head)
+			let rest := count_defs(items.tail)
+			if (k == "def" || k == "let") { succ(rest) } else { rest }
+		}
+
+	let rec count_curried := {items} =>
+		if (items.is_nil) { 0 }
+		else {
+			let rest := count_curried(items.tail)
+			if (citem_curried(items.head)) { succ(rest) } else { rest }
+		}
+
+	let rec count_typed := {items} =>
+		if (items.is_nil) { 0 }
+		else {
+			let rest := count_typed(items.tail)
+			if (citem_has_type(items.head)) { succ(rest) } else { rest }
+		}
+
+	let rec count_let := {items} =>
+		if (items.is_nil) { 0 }
+		else {
+			let rest := count_let(items.tail)
+			if (citem_is_let(items.head)) { succ(rest) } else { rest }
+		}
+
+	let rec count_pipe := {items} =>
+		if (items.is_nil) { 0 }
+		else {
+			let rest := count_pipe(items.tail)
+			if (citem_has_pipe(items.head)) { succ(rest) } else { rest }
+		}
+
+	let rec nat_add_fo := {a, b} =>
+		if (is_zero(a)) { b } else { succ(nat_add_fo(nat_pred(a), b)) }
+
+	/// Infer a `StyleProfile` from the canonical file's items so newly inserted
+	/// or edited definitions automatically match the file's conventions.
+	infer_style := {indent, items} => {
+		let defs := count_defs(items)
+		let n_curried := count_curried(items)
+		let n_typed := count_typed(items)
+		let n_let := count_let(items)
+		let n_pipe := count_pipe(items)
+		let curried := not(is_zero(n_curried)) && nat_ge_fo(nat_add_fo(n_curried, n_curried), defs)
+		let typed := not(is_zero(n_typed)) && nat_ge_fo(nat_add_fo(n_typed, n_typed), defs)
+		let use_let := not(is_zero(n_let)) && nat_ge_fo(nat_add_fo(n_let, n_let), defs)
+		let pipe := not(is_zero(n_pipe))
+		mk_style(indent, curried, typed, pipe, use_let)
+	}
+
+	// =========================================================================
+	// 4. Bidirectional AST Idiom Normalizer & Style Applicator (`FO_IR`-compilable)
+	// =========================================================================
+	//
+	// Shared expression IR (subset covering Disp <-> Rust/Haskell/Python/Scheme/Elixir):
+	//   Leaf()                 := pair("Leaf", t)
+	//   Num(n)                 := pair("Num", n)
+	//   Str(s)                 := pair("Str", s)
+	//   Var(name)              := pair("Var", name)
+	//   App(f, x)              := pair("App", [f, x])
+	//   Pipe(x, f)             := pair("Pipe", [x, f])
+	//   Lam(params, body)      := pair("Lam", [params, body])
+	//   If(c, th, el)          := pair("If", [c, th, el])
+	//   ListLit(elems)         := pair("List", elems)
+	//   Bin(op, l, r)          := pair("Bin", [op, l, r])
+
+	let rec ast_norm_rec := {is_list, x} =>
+		if (is_list) {
+			if (x.is_nil) { [] } else { cons(ast_norm_rec(false, x.head), ast_norm_rec(true, x.tail)) }
+		} else {
+			let (tag, payload) := x
+			if (tag == "Pipe") {
+				let a := ast_norm_rec(false, list_nth(payload, 0))
+				let f := ast_norm_rec(false, list_nth(payload, 1))
+				pair("App", [f, a])
+			} else if (tag == "App") {
+				let f := ast_norm_rec(false, list_nth(payload, 0))
+				let a := ast_norm_rec(false, list_nth(payload, 1))
+				pair("App", [f, a])
+			} else if (tag == "Lam") {
+				let ps := list_nth(payload, 0)
+				let body := ast_norm_rec(false, list_nth(payload, 1))
+				let (btag, bpay) := body
+				if (btag == "Lam") {
+					let bps := list_nth(bpay, 0)
+					let bbody := list_nth(bpay, 1)
+					pair("Lam", [list_append_fo(ps, bps), bbody])
+				} else {
+					pair("Lam", [ps, body])
+				}
+			} else if (tag == "If") {
+				let c := ast_norm_rec(false, list_nth(payload, 0))
+				let th := ast_norm_rec(false, list_nth(payload, 1))
+				let el := ast_norm_rec(false, list_nth(payload, 2))
+				pair("If", [c, th, el])
+			} else if (tag == "Bin") {
+				let op := list_nth(payload, 0)
+				let l := ast_norm_rec(false, list_nth(payload, 1))
+				let r := ast_norm_rec(false, list_nth(payload, 2))
+				pair("Bin", [op, l, r])
+			} else if (tag == "List") {
+				pair("List", ast_norm_rec(true, payload))
+			} else {
+				x
+			}
+		}
+
+	/// Flatten nested single-argument lambdas `Lam([a], Lam([b], body))` -> `Lam([a, b], body)`,
+	/// desugar `Pipe(x, f)` -> `App(f, x)`, and canonicalize `ListLit` forms
+	/// so semantically identical expressions share one exact hash-consed fingerprint!
+	ast_normalize := {e} => ast_norm_rec(false, e)
+
+	let rec curry_params := {ps, body} =>
+		if (ps.is_nil) { body }
+		else if (ps.tail.is_nil) { pair("Lam", [[ps.head], body]) }
+		else { pair("Lam", [[ps.head], curry_params(ps.tail, body)]) }
+
+	let rec ast_style_rec := {st, is_list, x} =>
+		if (is_list) {
+			if (x.is_nil) { [] } else { cons(ast_style_rec(st, false, x.head), ast_style_rec(st, true, x.tail)) }
+		} else {
+			let (tag, payload) := x
+			let want_curried := style_curried(st)
+			let want_pipe := style_pipe(st)
+			if (tag == "Lam") {
+				let ps := list_nth(payload, 0)
+				let body := ast_style_rec(st, false, list_nth(payload, 1))
+				if (want_curried) { curry_params(ps, body) }
+				else { pair("Lam", [ps, body]) }
+			} else if (tag == "App") {
+				let f := ast_style_rec(st, false, list_nth(payload, 0))
+				let a := ast_style_rec(st, false, list_nth(payload, 1))
+				if (want_pipe) {
+					pair("Pipe", [a, f])
+				} else {
+					pair("App", [f, a])
+				}
+			} else if (tag == "If") {
+				let c := ast_style_rec(st, false, list_nth(payload, 0))
+				let th := ast_style_rec(st, false, list_nth(payload, 1))
+				let el := ast_style_rec(st, false, list_nth(payload, 2))
+				pair("If", [c, th, el])
+			} else if (tag == "Bin") {
+				let op := list_nth(payload, 0)
+				let l := ast_style_rec(st, false, list_nth(payload, 1))
+				let r := ast_style_rec(st, false, list_nth(payload, 2))
+				pair("Bin", [op, l, r])
+			} else if (tag == "List") {
+				pair("List", ast_style_rec(st, true, payload))
+			} else {
+				x
+			}
+		}
+
+	/// Apply a target `StyleProfile` to a normalized expression (e.g. curried vs multi-arg
+	/// lambdas, `|>` pipe chains vs nested calls).
+	ast_apply_style := {st, e} => ast_style_rec(st, false, e)
+
+	// =========================================================================
+	// 5. Retentive Item Alignment & Patch Planner (`FO_IR`-compilable)
+	// =========================================================================
+	//
+	// Note codes (compact Nat tags decoded by the editor UI into readable pills):
+	//   0 = exact match (kept verbatim)
+	//   1 = updated using existing item's style (currying / let / annotations preserved)
+	//   2 = updated and preserved original type annotation (view omitted types)
+	//   3 = updated with type signature reconstructed from view
+	//   4 = inserted using file's inferred StyleProfile
+	//   5 = escape island kept verbatim
+	//   6 = pending hole (mid-keystroke edit buffered in view)
+
+	let rec find_by_id := {items, target_id, used} =>
+		if (items.is_nil) { None }
+		else {
+			let it := items.head
+			let id := citem_id(it)
+			if (id == target_id && not(nat_has_mem(used, id))) { Some(it) }
+			else { find_by_id(items.tail, target_id, used) }
+		}
+
+	let rec find_by_name := {items, name, used} =>
+		if (items.is_nil) { None }
+		else {
+			let it := items.head
+			let id := citem_id(it)
+			let nm := citem_name(it)
+			if (nm != "" && nm == name && not(nat_has_mem(used, id))) { Some(it) }
+			else { find_by_name(items.tail, name, used) }
+		}
+
+	let rec find_by_kind_hash := {items, kind, h, used} =>
+		if (items.is_nil) { None }
+		else {
+			let it := items.head
+			let id := citem_id(it)
+			if (citem_kind(it) == kind && citem_hash(it) == h && not(nat_has_mem(used, id))) { Some(it) }
+			else { find_by_kind_hash(items.tail, kind, h, used) }
+		}
+
+	let match_old_item := {old_items, v, used} => {
+		let nm := vitem_name(v)
+		let m_name := if (nm != "") { find_by_name(old_items, nm, used) } else { None }
+		if (m_name.fst == "Some") { m_name }
+		else {
+			let hint := vitem_hint(v)
+			let m_hint := if (hint.fst == "Some") { find_by_id(old_items, hint.snd, used) } else { None }
+			let hint_ok :=
+				if (m_hint.fst == "Some") {
+					let old_nm := citem_name(m_hint.snd)
+					old_nm == "" || nm == "" || old_nm == nm
+				} else { false }
+			if (hint_ok) { m_hint }
+			else { find_by_kind_hash(old_items, vitem_kind(v), vitem_hash(v), used) }
+		}
+	}
+
+	let hash_body_matches := {old_h, v_h, v_typed} =>
+		if (old_h == v_h) { true }
+		else if (not(v_typed) && is_fork(old_h)) {
+			let (otag, opay) := old_h
+			if (otag == "Bin" && list_nth(opay, 0) == "typed") {
+				list_nth(opay, 2) == v_h
+			} else { false }
+		} else { false }
+
+	let plan_one_item := {st, old_opt, v} => {
+		let ok := vitem_ok(v)
+		let is_esc := vitem_escape(v)
+		if (not(ok)) {
+			let oid := if (old_opt.fst == "Some") { Some(citem_id(old_opt.snd)) } else { None }
+			pair("PendingHole", [oid, 6])
+		} else if (is_esc) {
+			if (old_opt.fst == "Some" && citem_hash(old_opt.snd) == vitem_hash(v)) {
+				pair("EscapeKeep", [citem_id(old_opt.snd), 5])
+			} else {
+				pair("EscapeRaw", [5])
+			}
+		} else if (old_opt.fst == "Some") {
+			let old := old_opt.snd
+			let oid := citem_id(old)
+			let same_kind := citem_kind(old) == vitem_kind(v)
+			let same_name := citem_name(old) == vitem_name(v)
+			let v_typed := vitem_has_type(v)
+			let same_hash := hash_body_matches(citem_hash(old), vitem_hash(v), v_typed)
+			if (same_kind && same_name && same_hash) {
+				// Retentive GetPut guarantee: semantically identical -> keep exact Disp bytes!
+				pair("Keep", [oid, 0])
+			} else {
+				let keep_let := citem_is_let(old)
+				let keep_curried := citem_curried(old)
+				let old_typed := citem_has_type(old)
+				let keep_old_type := old_typed && not(v_typed)
+				let note := if (keep_old_type) { 2 } else if (v_typed && not(old_typed)) { 3 } else { 1 }
+				pair("Update", [oid, keep_let, keep_curried, keep_old_type, note])
+			}
+		} else {
+			let use_let := if (vitem_kind(v) == "let") { true } else { style_use_let(st) }
+			let use_curried := style_curried(st)
+			pair("Insert", [use_let, use_curried, 4])
+		}
+	}
+
+	let rec put_items_loop := {st, old_items, view_items, used} =>
+		if (view_items.is_nil) { [] }
+		else {
+			let v := view_items.head
+			let m := match_old_item(old_items, v, used)
+			let action := plan_one_item(st, m, v)
+			let used2 := if (m.fst == "Some") { cons(citem_id(m.snd), used) } else { used }
+			cons(action, put_items_loop(st, old_items, view_items.tail, used2))
+		}
+
+	/// Retentive `put`: given inferred `StyleProfile`, old canonical items, and edited view items,
+	/// compute the exact minimal patch plan preserving untouched items byte-for-byte.
+	retentive_put_items := {st, old_items, view_items} =>
+		put_items_loop(st, old_items, view_items, [])
+
+	/// Project canonical items to their unedited view counterparts (used for `GetPut` verification).
+	rec project_canon_to_view := {items} =>
+		if (items.is_nil) { [] }
+		else {
+			let it := items.head
+			let esc := citem_kind(it) == "raw"
+			let v := mk_vitem(
+				Some(citem_id(it)),
+				citem_name(it),
+				citem_kind(it),
+				true,
+				citem_hash(it),
+				esc,
+				citem_has_type(it),
+				citem_curried(it)
+			)
+			cons(v, project_canon_to_view(items.tail))
+		}
+
+	let rec all_kept_or_esc := {actions} =>
+		if (actions.is_nil) { true }
+		else {
+			let (tag, _) := actions.head
+			if (tag == "Keep" || tag == "EscapeKeep") { all_kept_or_esc(actions.tail) }
+			else { false }
+		}
+
+	/// Executable `GetPut` check: projecting `items` and immediately calling `retentive_put_items`
+	/// must keep every single item verbatim (`Keep` / `EscapeKeep`) with zero churn.
+	verify_get_put := {items} => {
+		let st := infer_style(2, items)
+		let vs := project_canon_to_view(items)
+		let plan := retentive_put_items(st, items, vs)
+		all_kept_or_esc(plan) && list_len_fo(plan) == list_len_fo(items)
+	}
+}
