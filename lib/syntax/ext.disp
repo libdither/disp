@@ -135,10 +135,12 @@ raw {
 		pair("type_atom", Syn.Alt(e_var, between("(", ")", Syn.Ref("type")))),
 		pair("expr",     Syn.Op1("Root", Syn.Ref("expr_body"))),
 		pair("expr_body",
-			Syn.Alt(Syn.Op2("Lam", e_id, Syn.Ref("expr")),
+			Syn.Alt(Syn.Op2("Lam", Syn.Ref("lam_params"), Syn.Ref("expr")),
 				Syn.Ref("expr_base"))),
+		pair("lam_params", e_id),
 		pair("expr_base", Syn.Ref("call")),
-		pair("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+		pair("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("call_args"))),
+		pair("call_args", Syn.Ref("expr")),
 		pair("atom",
 			Syn.Alt(e_num,
 			Syn.Alt(e_str,
@@ -323,9 +325,27 @@ raw {
 		guard_untyped_iso
 	)
 
+	// Tier 1f: Multi-parameter lambdas (`{f, a, b} => ...`) and multi-arg calls (`f(a, b)`)
+	let param_list_comma := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, skip_l(",", p)))
+	let arg_list_comma   := handle1("ArgList", {a} => Syn.Chain(a, snoc_iso, skip_l(",", a)))
+	let param_list_space := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, p))
+	let arg_list_single  := handle1("ArgList", {a} => a)
+
+	ext_multi_args := mk_syn_ext(
+		"MultiArgs",
+		1,
+		[],
+		{g} => {
+			let g1 := define_slot(g, "lam_params", Syn.Op1("ParamList", e_id))
+			define_slot(g1, "call_args", Syn.Op1("ArgList", Syn.Ref("expr")))
+		},
+		[param_list_comma, arg_list_comma],
+		PartialIso.id
+	)
+
 	// Progressive Tier Bundles
 	TIER0_EXTS := []
-	tier1_exts := [ext_infix, ext_if, ext_lists, ext_pipes, ext_records]
+	tier1_exts := [ext_infix, ext_if, ext_lists, ext_pipes, ext_records, ext_multi_args]
 	tier2_exts := append(tier1_exts, [ext_type_sigs, ext_let_local, ext_raw_blocks])
 	tier3_exts := append(tier2_exts, [ext_match, ext_data_enum, ext_guards])
 
@@ -344,7 +364,7 @@ raw {
 			Syn.Map(def_untyped_iso, Syn.Seq(nm, skip_l("=", v)))))
 
 	haskell_ext_handlers := concat([
-		[root_std, app_juxt, bin_infix, lam_haskell, let_in, if_then_else],
+		[root_std, app_juxt, bin_infix, lam_haskell, let_in, if_then_else, param_list_space, arg_list_single],
 		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
 		[ty_pi_kw, ty_arrow_std, test_kw_eq("test", "="), let_item_kw("let", "::", "="), def_item_hs],
 		rec_brace_eq,
@@ -356,7 +376,7 @@ raw {
 	])
 
 	rust_ext_handlers := concat([
-		[root_std, app_paren, bin_infix, lam_rust, let_brace_eq, if_rust],
+		[root_std, app_paren, bin_infix, lam_rust, let_brace_eq, if_rust, param_list_comma, arg_list_comma],
 		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
 		[ty_pi_kw, ty_arrow_std, test_kw_semi("assert", "="), let_item_semi("let", ":", "="), def_item_semi("fn", ":", "=")],
 		rec_brace_colon,
@@ -366,7 +386,7 @@ raw {
 	])
 
 	python_ext_handlers := concat([
-		[root_std, app_paren, bin_infix, lam_python, let_paren_walrus, if_python],
+		[root_std, app_paren, bin_infix, lam_python, let_paren_walrus, if_python, param_list_comma, arg_list_comma],
 		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
 		[ty_pi_kw, ty_arrow_std, test_kw_eq("assert", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
 		rec_brace_colon,
@@ -375,7 +395,7 @@ raw {
 	])
 
 	scheme_ext_handlers := concat([
-		[root_std, app_sexp, mod_bin_sexp, lam_scheme, let_scheme, if_sexp],
+		[root_std, app_sexp, mod_bin_sexp, lam_scheme, let_scheme, if_sexp, param_list_space, arg_list_single],
 		[syn_list_sexp_h, handle1("ListSep", {x} => x)],
 		[ty_pi_sexp, ty_arrow_sexp, test_sexp, let_item_sexp, def_item_sexp],
 		rec_sexp,

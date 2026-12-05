@@ -24,6 +24,7 @@ import {
   type StyleProfile,
   type ViewItemMeta
 } from '../disp/lens-wasm.ts'
+import type { SynDiag, SynWasmEngine } from '../disp/syn-wasm.ts'
 
 // ---- 1. Canonical Disp Item CST (exact source preservation + trivia) --------
 
@@ -35,6 +36,12 @@ export interface CanonCstItem {
   endLine: number
   triviaBefore: string[]
   rawText: string
+  /** Synthesized valid Disp text when `syn_engine.wasm` recovered missing closing delimiters (`Syn.Delim`). */
+  repairedText?: string
+  /** Missing delimiters synthesized by `syn_engine.wasm` (`GMissing` nodes) for intra-expression recovery. */
+  recoveredMissing?: { expected: string; offset: number }[]
+  /** Diagnostics emitted by `syn_engine.wasm` on this item (if any). */
+  synDiags?: SynDiag[]
   typeText: string | null
   needsEscape: boolean
   meta: CanonItemMeta
@@ -45,6 +52,8 @@ export interface CanonCst {
   trailingTrivia: string[]
   indent: number
   parseFallback: boolean
+  synRecoveryCount: number
+  synWasmMs: number
 }
 
 function listElemsOf(e: Expr): Expr[] | null {
@@ -341,14 +350,19 @@ function memberToCanonItem(
 }
 
 /// Parse canonical Disp source into a lossless item-level CST preserving comments & exact bytes.
-/// When whole-file `parseItems` fails (e.g. a missing `)` mid-keystroke), falls back to
-/// per-item chunk recovery so only the broken item becomes a local `@disp` island while
-/// every other item in the file still parses and projects normally.
-export function parseCanonicalCst(dispSource: string): CanonCst {
+/// When whole-file `parseItems` fails (e.g. a missing `)` mid-keystroke):
+///   1. Valid sibling items parse independently so they keep projecting normally.
+///   2. Broken items run through Disp's Flywheel-compiled `syn_engine.wasm` (`Syn.Delim` / `Syn.Sync`).
+///      When `syn_engine.wasm` isolates missing closing delimiters (`GMissing`), we synthesize them
+///      for forward projection while keeping `rawText` byte-exact so `GetPut` stays 100% lossless!
+///   3. Truly unrecoverable chunks fall back to a local `@disp` escape island with WASM diagnostics.
+export function parseCanonicalCst(dispSource: string, synEngine?: SynWasmEngine | null): CanonCst {
   const lines = dispSource.split('\n')
   const indent = detectFileIndent(dispSource)
   let members: RecMember[] = []
   let parseFallback = false
+  let synRecoveryCount = 0
+  let synWasmMs = 0
   try {
     members = parseItems(dispSource)
   } catch {
@@ -466,6 +480,44 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
         ln = end + 1
         continue
       }
+
+      // Intra-expression recovery via Disp's Flywheel-compiled `syn_engine.wasm`:
+      // when `Syn.Delim` isolates missing closing delimiters (`)` / `}` / `]`) with 0 sync errors,
+      // synthesize them for AST projection while keeping `rawText` verbatim for byte-exact GetPut!
+      let synDiags: SynDiag[] | undefined
+      if (synEngine && synEngine.hasDialect('disp')) {
+        const synRes = synEngine.parseItems('disp', 'item', chunkText)
+        synWasmMs += synRes.elapsedMs
+        synDiags = synRes.diags
+        const closers = synRes.missing.filter((m) => m.expected === ')' || m.expected === '}' || m.expected === ']')
+        if (synRes.errorCount === 0 && closers.length > 0 && closers.length === synRes.missing.length) {
+          const repaired = chunkText + closers.map((m) => m.expected).join('')
+          try {
+            const parsedRepaired = parseItems(repaired)
+            if (parsedRepaired.length === 1) {
+              const recoveredItem = memberToCanonItem(
+                items.length,
+                parsedRepaired[0],
+                ln,
+                end,
+                pendingTrivia,
+                chunkText
+              )
+              recoveredItem.repairedText = repaired
+              recoveredItem.recoveredMissing = closers
+              recoveredItem.synDiags = synRes.diags
+              items.push(recoveredItem)
+              synRecoveryCount++
+              pendingTrivia = []
+              ln = end + 1
+              continue
+            }
+          } catch {
+            // Fall through to local `@disp` escape island with WASM diagnostics attached
+          }
+        }
+      }
+
       // Only this individual broken chunk falls back to a local `@disp` escape island
       const id = items.length
       items.push({
@@ -476,6 +528,7 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
         endLine: end,
         triviaBefore: pendingTrivia,
         rawText: chunkText,
+        synDiags,
         typeText: null,
         needsEscape: true,
         meta: {
@@ -521,7 +574,7 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
     ln++
   }
 
-  return { items, trailingTrivia: pendingTrivia, indent, parseFallback }
+  return { items, trailingTrivia: pendingTrivia, indent, parseFallback, synRecoveryCount, synWasmMs }
 }
 
 // ---- 2. Escape island formatting & parsing ----------------------------------
@@ -574,6 +627,8 @@ export interface ProjectedItemSpan {
   viewStartLine: number
   viewEndLine: number
   isEscape: boolean
+  recoveredMissing?: { expected: string; offset: number }[]
+  synDiags?: SynDiag[]
 }
 
 export interface LensProjection {
@@ -586,14 +641,17 @@ export interface LensProjection {
   viewToCanon: Map<number, number>
   getPutOk: boolean
   wasmMs: number
+  synRecoveryCount: number
+  synWasmMs: number
 }
 
 export function projectDispWithLens(
   dispSource: string,
   viewId: SyntaxViewId,
-  engine: LensWasmEngine
+  engine: LensWasmEngine,
+  synEngine?: SynWasmEngine | null
 ): LensProjection {
-  const cst = parseCanonicalCst(dispSource)
+  const cst = parseCanonicalCst(dispSource, synEngine)
   const metas = cst.items.map((it) => it.meta)
   const { style, elapsedMs: t1 } = engine.inferStyle(cst.indent, metas)
   const { ok: getPutOk, elapsedMs: t2 } = engine.verifyGetPut(metas)
@@ -617,12 +675,16 @@ export function projectDispWithLens(
         canonEndLine: it.endLine,
         viewStartLine: it.startLine,
         viewEndLine: it.endLine,
-        isEscape: it.needsEscape
+        isEscape: it.needsEscape,
+        recoveredMissing: it.recoveredMissing,
+        synDiags: it.synDiags
       })),
       canonToView,
       viewToCanon,
       getPutOk,
-      wasmMs: t1 + t2
+      wasmMs: t1 + t2,
+      synRecoveryCount: cst.synRecoveryCount,
+      synWasmMs: cst.synWasmMs
     }
   }
 
@@ -647,7 +709,7 @@ export function projectDispWithLens(
     if (it.needsEscape) {
       rendered = formatEscapeIsland(it.rawText, viewId)
     } else {
-      rendered = projectDispToView(it.rawText, viewId).text
+      rendered = projectDispToView(it.repairedText ?? it.rawText, viewId).text
     }
     const rLines = rendered.split('\n')
     for (const rl of rLines) {
@@ -666,7 +728,9 @@ export function projectDispWithLens(
       canonEndLine: it.endLine,
       viewStartLine,
       viewEndLine,
-      isEscape: it.needsEscape
+      isEscape: it.needsEscape,
+      recoveredMissing: it.recoveredMissing,
+      synDiags: it.synDiags
     })
   }
 
@@ -688,7 +752,9 @@ export function projectDispWithLens(
     canonToView,
     viewToCanon,
     getPutOk,
-    wasmMs: t1 + t2
+    wasmMs: t1 + t2,
+    synRecoveryCount: cst.synRecoveryCount,
+    synWasmMs: cst.synWasmMs
   }
 }
 
@@ -2116,13 +2182,28 @@ export function putViewToCanonical(
   editedViewText: string,
   viewId: SyntaxViewId,
   engine: LensWasmEngine,
-  prevSpans?: readonly ProjectedItemSpan[]
+  prevSpans?: readonly ProjectedItemSpan[],
+  synEngine?: SynWasmEngine | null
 ): ProjectionPutResult {
-  const oldCst = parseCanonicalCst(oldDispSource)
+  const oldCst = parseCanonicalCst(oldDispSource, synEngine)
   const canonMetas = oldCst.items.map((it) => it.meta)
   const { style, elapsedMs: tStyle } = engine.inferStyle(oldCst.indent, canonMetas)
 
   const parsed = parseViewBuffer(editedViewText, viewId, prevSpans, oldCst.items)
+  // Enrich mid-keystroke view holes with exact `syn_engine.wasm` missing-delimiter hints
+  let synDiagMs = 0
+  if (synEngine && synEngine.hasDialect(viewId)) {
+    for (const vi of parsed.items) {
+      if (!vi.meta.parsedOk && vi.rawViewText.trim()) {
+        const synRes = synEngine.parseItems(viewId, 'item', vi.rawViewText)
+        synDiagMs += synRes.elapsedMs
+        if (synRes.missing.length > 0) {
+          const uniq = [...new Set(synRes.missing.map((m) => m.expected))]
+          vi.parseError = `missing ${uniq.map((e) => `'${e}'`).join(', ')} (syn_engine.wasm)`
+        }
+      }
+    }
+  }
   const viewMetas = parsed.items.map((it) => it.meta)
   const { plan, elapsedMs: tPut } = engine.retentivePut(style, canonMetas, viewMetas)
 
@@ -2235,6 +2316,6 @@ export function putViewToCanonical(
     insertedCount,
     pendingHoleCount,
     escapeCount,
-    wasmMs: tStyle + tPut
+    wasmMs: tStyle + tPut + oldCst.synWasmMs + synDiagMs
   }
 }

@@ -12,6 +12,7 @@
   import {
     Decoration,
     EditorView,
+    WidgetType,
     highlightActiveLine,
     highlightActiveLineGutter,
     keymap,
@@ -34,6 +35,7 @@
     type ProjectionPutResult
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
+  import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
 
   interface Showcase {
     id: string
@@ -106,12 +108,30 @@ let twice := {f, x} => f(f(x))
 test flip(true) = false
 test twice(flip, true) = true
 `
+    },
+    {
+      id: 'recovery',
+      label: 'Error Recovery',
+      blurb: 'Missing `)` on line 5 is recovered intra-expression by syn_engine.wasm — Haskell still projects swap cleanly and keeps Disp bytes intact!',
+      defaultView: 'haskell',
+      source: `// Header comment — preserved byte-for-byte on untouched edits
+open use raw "../prelude.disp"
+
+not := {b} => if (b) { false } else { true }
+swap := {f, a, b} => f(a, b
+nums := [1, 2, 3]
+
+test not(true) = false
+test not(false) = true
+test swap({x, y} => x, 1, 2) = 2
+`
     }
   ]
 
   const VIEW_OPTIONS = SYNTAX_VIEWS.filter((v) => v.id !== 'disp')
 
   let engine = $state.raw<LensWasmEngine | null>(null)
+  let synEngine = $state.raw<SynWasmEngine | null>(null)
   let wasmErr = $state<string | null>(null)
   let showcaseId = $state(SHOWCASES[0].id)
   let viewId = $state<SyntaxViewId>(SHOWCASES[0].defaultView)
@@ -173,6 +193,52 @@ test twice(flip, true) = true
     provide: (f) => EditorView.decorations.from(f)
   })
 
+  interface WbInlineBadge {
+    line: number
+    text: string
+    detail?: string
+  }
+
+  class WbHintWidget extends WidgetType {
+    badge: WbInlineBadge
+    constructor(badge: WbInlineBadge) {
+      super()
+      this.badge = badge
+    }
+    override eq(other: WbHintWidget): boolean {
+      return this.badge.text === other.badge.text && this.badge.detail === other.badge.detail
+    }
+    override toDOM(): HTMLElement {
+      const el = document.createElement('span')
+      el.className = 'wb-cm-hint'
+      el.textContent = this.badge.detail ? `${this.badge.text} · ${this.badge.detail}` : this.badge.text
+      return el
+    }
+  }
+
+  const setHintsEff = StateEffect.define<WbInlineBadge[]>()
+  const hintsField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      let next = tr.docChanged ? deco.map(tr.changes) : deco
+      for (const e of tr.effects) {
+        if (e.is(setHintsEff)) {
+          const b = new RangeSetBuilder<Decoration>()
+          const sorted = [...e.value].sort((a, c) => a.line - c.line)
+          for (const sp of sorted) {
+            if (sp.line < 1 || sp.line > tr.state.doc.lines) continue
+            const ln = tr.state.doc.line(sp.line)
+            b.add(ln.from, ln.from, Decoration.line({ class: 'wb-cm-line-hint' }))
+            b.add(ln.to, ln.to, Decoration.widget({ widget: new WbHintWidget(sp), side: 1 }))
+          }
+          next = b.finish()
+        }
+      }
+      return next
+    },
+    provide: (f) => EditorView.decorations.from(f)
+  })
+
   function scheduleEval(src: string) {
     clearTimeout(runTimer)
     runTimer = setTimeout(() => {
@@ -201,7 +267,7 @@ test twice(flip, true) = true
 
   function applyViewEdit(editedView: string) {
     if (!engine) return
-    const res = putViewToCanonical(dispSource, editedView, viewId, engine, projection?.spans)
+    const res = putViewToCanonical(dispSource, editedView, viewId, engine, projection?.spans, synEngine)
     lastPut = res
     if (res.nextDispSource !== dispSource) {
       lastSyncedDisp = res.nextDispSource
@@ -227,12 +293,12 @@ test twice(flip, true) = true
   function runLawChecks() {
     if (!engine) return
     const t0 = performance.now()
-    const p1 = projectDispWithLens(dispSource, viewId, engine)
-    const put1 = putViewToCanonical(dispSource, p1.text, viewId, engine, p1.spans)
+    const p1 = projectDispWithLens(dispSource, viewId, engine, synEngine)
+    const put1 = putViewToCanonical(dispSource, p1.text, viewId, engine, p1.spans, synEngine)
     const exactBytes = put1.nextDispSource === dispSource
-    const p2 = projectDispWithLens(put1.nextDispSource, viewId, engine)
+    const p2 = projectDispWithLens(put1.nextDispSource, viewId, engine, synEngine)
     const putGet = p2.text === p1.text
-    const put2 = putViewToCanonical(put1.nextDispSource, p2.text, viewId, engine, p2.spans)
+    const put2 = putViewToCanonical(put1.nextDispSource, p2.text, viewId, engine, p2.spans, synEngine)
     const putPut = put2.nextDispSource === put1.nextDispSource
     lawCheck = {
       getPut: p1.getPutOk && exactBytes,
@@ -243,15 +309,21 @@ test twice(flip, true) = true
     }
   }
 
-  // Re-project Disp -> View whenever Disp changes externally OR viewId switches
+  // Re-project Disp -> View whenever Disp changes externally, viewId switches, or synEngine loads
   $effect(() => {
     const eng = engine
+    const sEng = synEngine
     const vid = viewId
     const src = dispSource
     if (!eng) return
-    const proj = projectDispWithLens(src, vid, eng)
+    const proj = projectDispWithLens(src, vid, eng, sEng)
     projection = proj
-    if ((vid !== lastSyncedView || src !== lastSyncedDisp) && viewCm) {
+    const curText = viewCm?.state.doc.toString() ?? ''
+    const needsSync =
+      vid !== lastSyncedView ||
+      src !== lastSyncedDisp ||
+      (proj.synRecoveryCount > 0 && curText !== proj.text)
+    if (needsSync && viewCm) {
       lastSyncedDisp = src
       lastSyncedView = vid
       lastPut = null
@@ -266,11 +338,11 @@ test twice(flip, true) = true
     }
     // Keep live law verification badges current for the active source & target view
     const t0 = performance.now()
-    const put1 = putViewToCanonical(src, proj.text, vid, eng, proj.spans)
+    const put1 = putViewToCanonical(src, proj.text, vid, eng, proj.spans, sEng)
     const exactBytes = put1.nextDispSource === src
-    const p2 = projectDispWithLens(put1.nextDispSource, vid, eng)
+    const p2 = projectDispWithLens(put1.nextDispSource, vid, eng, sEng)
     const putGet = p2.text === proj.text
-    const put2 = putViewToCanonical(put1.nextDispSource, p2.text, vid, eng, p2.spans)
+    const put2 = putViewToCanonical(put1.nextDispSource, p2.text, vid, eng, p2.spans, sEng)
     const putPut = put2.nextDispSource === put1.nextDispSource
     lawCheck = {
       getPut: proj.getPutOk && exactBytes,
@@ -279,6 +351,40 @@ test twice(flip, true) = true
       exactBytes,
       elapsedMs: performance.now() - t0
     }
+  })
+
+  // Render inline CodeMirror hints for `syn_engine.wasm` delimiter recoveries and pending holes
+  $effect(() => {
+    const cm = viewCm
+    const proj = projection
+    const put = lastPut
+    if (!cm || !proj) return
+    const badges: WbInlineBadge[] = []
+    const used = new Set<number>()
+    if (put) {
+      for (const r of put.reports) {
+        if (r.action.kind === 'PendingHole' && !used.has(r.viewStartLine)) {
+          badges.push({
+            line: r.viewStartLine,
+            text: '✎ buffering',
+            detail: r.parseError
+          })
+          used.add(r.viewStartLine)
+        }
+      }
+    }
+    for (const sp of proj.spans) {
+      if (sp.recoveredMissing && sp.recoveredMissing.length > 0 && !used.has(sp.viewEndLine)) {
+        const exp = sp.recoveredMissing.map((m) => `'${m.expected}'`).join(', ')
+        badges.push({
+          line: sp.viewEndLine,
+          text: `⚠ missing ${exp}`,
+          detail: 'recovered by syn_engine.wasm'
+        })
+        used.add(sp.viewEndLine)
+      }
+    }
+    cm.dispatch({ effects: setHintsEff.of(badges) })
   })
 
   onMount(() => {
@@ -293,6 +399,7 @@ test twice(flip, true) = true
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           langField,
           tokenField,
+          hintsField,
           EditorView.updateListener.of((upd) => {
             if (upd.docChanged && !suppressViewEvent) {
               applyViewEdit(upd.state.doc.toString())
@@ -310,6 +417,14 @@ test twice(flip, true) = true
       })
       .catch((e) => {
         wasmErr = e instanceof Error ? e.message : String(e)
+      })
+
+    void loadSynWasm(`${base}/syn_engine.wasm`)
+      .then((sEng) => {
+        synEngine = sEng
+      })
+      .catch(() => {
+        // Optional progressive CST recovery engine
       })
 
     void disp.init().then(() => {
@@ -345,6 +460,14 @@ test twice(flip, true) = true
         <span class="wb-pill err">{wasmErr}</span>
       {:else}
         <span class="wb-pill">Loading WASM…</span>
+      {/if}
+      {#if synEngine}
+        <span
+          class="wb-pill ok"
+          title="Compiled from {synEngine.manifest.source} ({synEngine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({synEngine.manifest.bytes} bytes, {synEngine.extensions.length} progressive SynExts)"
+        >
+          syn_engine.wasm · {(synEngine.manifest.bytes / 1024).toFixed(1)} KB · {synEngine.extensions.length} SynExts · {synEngine.dialects().length} dialects
+        </span>
       {/if}
     </div>
     <div class="wb-controls">
@@ -406,6 +529,10 @@ test twice(flip, true) = true
         <span class="wb-pane-sub">
           {#if lastPut && lastPut.pendingHoleCount > 0}
             <span class="wb-warn-txt">Buffering {lastPut.pendingHoleCount} mid-keystroke item…</span>
+          {:else if projection && projection.synRecoveryCount > 0}
+            <span class="wb-warn-txt">
+              Recovered {projection.synRecoveryCount} missing delimiter in {projection.synWasmMs.toFixed(1)}ms WASM · Disp bytes intact
+            </span>
           {:else if lastPut}
             Patched Disp in {lastPut.wasmMs.toFixed(2)}ms WASM
           {:else if projection}
@@ -463,10 +590,20 @@ test twice(flip, true) = true
           {/each}
         {:else if projection}
           {#each projection.cst.items as it (it.id)}
-            <span class="wb-act {it.needsEscape ? 'act-escapekeep' : 'act-keep'}">
-              <b>{it.needsEscape ? 'EscapeKeep' : 'Keep'}</b>
+            <span
+              class="wb-act {it.recoveredMissing?.length ? 'act-pendinghole' : it.needsEscape ? 'act-escapekeep' : 'act-keep'}"
+            >
+              <b>{it.recoveredMissing?.length ? 'SynRecover' : it.needsEscape ? 'EscapeKeep' : 'Keep'}</b>
               <code>{it.name || it.kind}</code>
-              <span class="wb-act-note">{it.needsEscape ? 'Verbatim @disp island' : 'Synced verbatim (GetPut ✓)'}</span>
+              <span class="wb-act-note">
+                {#if it.recoveredMissing?.length}
+                  Recovered missing {it.recoveredMissing.map((m) => `'${m.expected}'`).join(', ')} (GetPut ✓)
+                {:else if it.needsEscape}
+                  Verbatim @disp island
+                {:else}
+                  Synced verbatim (GetPut ✓)
+                {/if}
+              </span>
             </span>
           {/each}
         {/if}
@@ -860,5 +997,20 @@ test twice(flip, true) = true
   }
   .act-pendinghole b {
     color: var(--warn);
+  }
+  :global(.wb-cm-line-hint) {
+    background: color-mix(in oklab, var(--warn) 10%, transparent);
+  }
+  :global(.wb-cm-hint) {
+    display: inline-block;
+    margin-left: 0.75rem;
+    padding: 0.04rem 0.45rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--warn);
+    background: color-mix(in oklab, var(--warn) 14%, transparent);
+    border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
+    vertical-align: middle;
   }
 </style>

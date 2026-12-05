@@ -35,6 +35,7 @@
     type ProjectionPutResult
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
+  import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
   import type { RunOutcome } from '$lib/disp/protocol'
   import type { InspectorError } from '$lib/playground/Inspector.svelte'
 
@@ -73,6 +74,7 @@
   }: Props = $props()
 
   let engine = $state.raw<LensWasmEngine | null>(null)
+  let synEngine = $state.raw<SynWasmEngine | null>(null)
   let loadError = $state<string | null>(null)
   let projection = $state.raw<LensProjection | null>(null)
   let lastPut = $state.raw<ProjectionPutResult | null>(null)
@@ -205,7 +207,7 @@
 
   function handleViewEdit(editedText: string) {
     if (!engine) return
-    const res = putViewToCanonical(source, editedText, viewId, engine, projection?.spans)
+    const res = putViewToCanonical(source, editedText, viewId, engine, projection?.spans, synEngine)
     lastPut = res
     if (res.nextDispSource !== source) {
       lastSyncedDisp = res.nextDispSource
@@ -213,17 +215,23 @@
     }
   }
 
-  // Re-project whenever `engine`, `viewId`, or external `source` changes
+  // Re-project whenever `engine`, `synEngine`, `viewId`, or external `source` changes
   $effect(() => {
     const eng = engine
+    const sEng = synEngine
     const vid = viewId
     const src = source
     if (!eng) return
-    const proj = projectDispWithLens(src, vid, eng)
+    const proj = projectDispWithLens(src, vid, eng, sEng)
     projection = proj
 
-    // Only push projected text into CodeMirror when viewId changed OR Disp changed externally
-    const needsSync = vid !== lastSyncedViewId || src !== lastSyncedDisp
+    // Only push projected text into CodeMirror when viewId changed, Disp changed externally,
+    // or `syn_engine.wasm` finished loading and upgraded a broken item's recovery text!
+    const currentText = cmView?.state.doc.toString() ?? ''
+    const needsSync =
+      vid !== lastSyncedViewId ||
+      src !== lastSyncedDisp ||
+      (proj.synRecoveryCount > 0 && currentText !== proj.text)
     if (needsSync && cmView) {
       lastSyncedDisp = src
       lastSyncedViewId = vid
@@ -263,6 +271,19 @@
           })
           usedLine.add(r.viewStartLine)
         }
+      }
+    }
+
+    for (const sp of proj.spans) {
+      if (sp.recoveredMissing && sp.recoveredMissing.length > 0 && !usedLine.has(sp.viewEndLine)) {
+        const exp = sp.recoveredMissing.map((m) => `'${m.expected}'`).join(', ')
+        specs.push({
+          line: sp.viewEndLine,
+          kind: 'hole',
+          text: `⚠ missing ${exp}`,
+          detail: 'recovered by syn_engine.wasm'
+        })
+        usedLine.add(sp.viewEndLine)
       }
     }
 
@@ -345,6 +366,14 @@
       .catch((e) => {
         loadError = e instanceof Error ? e.message : String(e)
       })
+
+    void loadSynWasm(`${base}/syn_engine.wasm`)
+      .then((sEng) => {
+        synEngine = sEng
+      })
+      .catch(() => {
+        // Optional progressive recovery engine; lens_kernel.wasm still operates if unavailable
+      })
   })
 
   onDestroy(() => {
@@ -396,6 +425,13 @@
       {#if lastPut && lastPut.pendingHoleCount > 0}
         <span class="svp-warn">
           Editing · {lastPut.pendingHoleCount} {lastPut.pendingHoleCount === 1 ? 'item' : 'items'} buffered
+        </span>
+      {:else if projection && projection.synRecoveryCount > 0}
+        <span
+          class="svp-warn"
+          title="Disp's Flywheel-compiled syn_engine.wasm recovered missing delimiters intra-expression while keeping canonical bytes intact"
+        >
+          syn_engine.wasm · recovered {projection.synRecoveryCount} {projection.synRecoveryCount === 1 ? 'item' : 'items'}
         </span>
       {:else if styleSummary}
         <span class="svp-style" title="StyleProfile inferred by Disp's WASM lens from {filename}">
