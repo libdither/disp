@@ -33,6 +33,7 @@ import {
 } from '@codemirror/autocomplete'
 import { codeFolding, foldGutter, foldKeymap, foldService, indentOnInput } from '@codemirror/language'
 import { highlightSelectionMatches } from '@codemirror/search'
+import { wrapEolSlot } from '$lib/editor/disp-language'
 import type { ScopeItem } from '$lib/disp/protocol'
 import { synAnalyzerExtensions, synAnalyzerField, synCompletionSource } from '$lib/editor/syn-analyzer'
 import { computeTypeInlays } from '$lib/editor/inlays'
@@ -902,10 +903,10 @@ class InlineDiagWidget extends WidgetType {
       e.stopPropagation()
       this.onSelect?.(this.diag.id)
     })
-    return btn
+    return wrapEolSlot(btn)
   }
   override ignoreEvent(e: Event): boolean {
-    return e.type === 'mousedown' || e.type === 'click'
+    return (e.target as HTMLElement).closest('button') != null && (e.type === 'mousedown' || e.type === 'click')
   }
 }
 
@@ -1231,14 +1232,19 @@ const diagTheme = EditorView.theme({
     background: 'color-mix(in oklab, var(--warn) 24%, transparent)',
     outline: '1px solid color-mix(in oklab, var(--warn) 65%, transparent)'
   },
+  // When a line carries a diagnostic, suppress the inline value chip so the two zero-width overlays never stack
+  '.cm-line:has(.disp-diag-inline) .disp-ival': {
+    display: 'none'
+  },
   '.disp-diag-inline': {
+    position: 'absolute',
+    left: '1.0em',
+    bottom: '-0.2em',
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.32em',
-    marginLeft: '1.15em',
     padding: '0 0.45em',
-    maxWidth: 'min(48ch, 50%)',
-    verticalAlign: 'baseline',
+    maxWidth: 'min(48ch, max(0px, calc(var(--eol-avail, 48ch) - 1.25em)))',
     border: '1px solid color-mix(in oklab, var(--err) 22%, transparent)',
     borderRadius: '4px',
     background: 'color-mix(in oklab, var(--err) 8%, transparent)',
