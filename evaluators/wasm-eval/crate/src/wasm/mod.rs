@@ -557,22 +557,38 @@ impl Arena {
     /// Graded (over this arena) and native runs of any program at `prog`, side by side, on
     /// tree-handle arguments and memory. `None`: not a program, or a `WFunc` argument is no U64.
     pub(crate) fn wasm_measure_tree(&mut self, prog: u32, args: &[u32], mem_init: &[u32], fuel: u64, reps: u32) -> Option<TreeMeasure> {
+        self.wasm_measure_tree_impl(prog, args, mem_init, fuel, reps, false)
+    }
+
+    /// Like `wasm_measure_tree`, but runs the native JIT with per-call `CallMemo` enabled.
+    /// When `fuel == 0`, skips the un-memoized graded run so exponential recurrences can be timed directly.
+    pub(crate) fn wasm_measure_tree_memo(&mut self, prog: u32, args: &[u32], mem_init: &[u32], fuel: u64, reps: u32) -> Option<TreeMeasure> {
+        self.wasm_measure_tree_impl(prog, args, mem_init, fuel, reps, true)
+    }
+
+    fn wasm_measure_tree_impl(&mut self, prog: u32, args: &[u32], mem_init: &[u32], fuel: u64, reps: u32, memoize: bool) -> Option<TreeMeasure> {
         let m = self.wasm_module(prog)?;
         let f = m.entry_fn();
         let args = self.handle_vals(f, args)?;
         let mem_init = self.handle_vals(f, mem_init)?;
         let reps = reps.max(1);
-        let t0 = Instant::now();
-        let mut g = grade::run_module_in_arena(self, &m, &args, &mem_init, fuel);
-        for _ in 1..reps {
-            g = std::hint::black_box(grade::run_module_in_arena(self, &m, std::hint::black_box(&args), &mem_init, fuel));
-        }
-        let grade_ns = t0.elapsed().as_nanos() as f64 / reps as f64;
-        let value = self.val_tree(g.value);
-        let mem: Vec<u32> = g.mem.iter().map(|&v| self.val_tree(v)).collect();
+        let skip_grade = memoize && fuel == 0;
+        let (mut status, mut value, mut mem, ops, misses, grade_ns) = if skip_grade {
+            (WStatus::Done, crate::arena::LEAF_ID, vec![], 0u64, 0u64, 0.0)
+        } else {
+            let t0 = Instant::now();
+            let mut g = grade::run_module_in_arena(self, &m, &args, &mem_init, fuel);
+            for _ in 1..reps {
+                g = std::hint::black_box(grade::run_module_in_arena(self, &m, std::hint::black_box(&args), &mem_init, fuel));
+            }
+            let grade_ns = t0.elapsed().as_nanos() as f64 / reps as f64;
+            let value = self.val_tree(g.value);
+            let mem: Vec<u32> = g.mem.iter().map(|&v| self.val_tree(v)).collect();
+            (g.status, value, mem, g.ops, g.misses, grade_ns)
+        };
         let jit = match self.wasm_compiled(prog) {
             Err(e) => Err(e),
-            Ok(_) if g.status == WStatus::Fuel => Err("graded run ran out of fuel; native code has none, so it is not run".into()),
+            Ok(_) if !skip_grade && status == WStatus::Fuel => Err("graded run ran out of fuel; native code has none, so it is not run".into()),
             Ok((_, id)) => {
                 let info = self.jit_info(id);
                 let words: Option<Vec<u64>> = args.iter().map(|&v| self.native_word(f, v)).collect();
@@ -581,23 +597,36 @@ impl Arena {
                     (Some(words), Some(init)) => {
                         let init = Arena::initial_words(f, &init);
                         let mut mem_buf = init.clone();
-                        let mut out = self.jit_call(info, &words, &mut mem_buf);
+                        let mut out = if memoize {
+                            self.jit_call_memo(info, &words, &mut mem_buf)
+                        } else {
+                            self.jit_call(info, &words, &mut mem_buf)
+                        };
                         let t0 = Instant::now();
                         for _ in 0..reps {
                             mem_buf.copy_from_slice(&init);
-                            out = self.jit_call(info, std::hint::black_box(&words), &mut mem_buf);
+                            out = if memoize {
+                                self.jit_call_memo(info, std::hint::black_box(&words), &mut mem_buf)
+                            } else {
+                                self.jit_call(info, std::hint::black_box(&words), &mut mem_buf)
+                            };
                         }
                         let ns = t0.elapsed().as_nanos() as f64 / reps as f64;
                         let jv = if out.0 == WStatus::Done { self.native_tree(f, out.1) } else { value };
                         let jm: Vec<u32> = mem_buf.iter().map(|&w| self.native_tree(f, w)).collect();
-                        let agree = out.0 == g.status && (out.0 != WStatus::Done || jv == value) && jm == mem;
+                        if skip_grade {
+                            status = out.0;
+                            value = jv;
+                            mem = jm.clone();
+                        }
+                        let agree = skip_grade || (out.0 == status && (out.0 != WStatus::Done || jv == value) && jm == mem);
                         Ok(TreeJitMeasure { status: out.0, value: jv, ns, agree })
                     }
                     _ => Err("an argument does not fit the program's kind".into()),
                 }
             }
         };
-        Some(TreeMeasure { status: g.status, value, mem, ops: g.ops, misses: g.misses, grade_ns, jit })
+        Some(TreeMeasure { status, value, mem, ops, misses, grade_ns, jit })
     }
 
     /// The `.wasm` module for the program at `prog`.
