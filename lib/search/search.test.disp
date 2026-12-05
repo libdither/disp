@@ -6,6 +6,7 @@ open use raw "../option.disp"
 open use raw "eff.disp"
 open use raw "egraph.disp"
 open use raw "sat.disp"
+open use raw "tactic.disp"
 
 // ---- 1. Algebraic Effects (`Eff`): pure, replay, and 0-LLM budgeted handlers
 let eff_prog := Eff.bind(
@@ -59,3 +60,15 @@ let unsat_cnf := [
 	[sat_neg(0), sat_neg(1)]
 ]
 test sat_solve(unsat_cnf, [0, 1]) = None
+
+// ---- 4. Self-hosted Congruence-Closure Tactic (`tac_congruence`)
+let tac_hyps := [
+	pair(tac_atom("a"), tac_atom("b")),
+	pair(tac_atom("b"), tac_atom("c")),
+	pair(tac_atom("d"), tac_atom("e"))
+]
+let tac_lhs := tac_term("f", [tac_term("g", [tac_atom("a"), tac_atom("d")])])
+let tac_rhs := tac_term("f", [tac_term("g", [tac_atom("c"), tac_atom("e")])])
+let tac_bad := tac_term("f", [tac_term("g", [tac_atom("c"), tac_atom("z")])])
+test tac_congruence(tac_hyps, tac_lhs, tac_rhs) = true
+test tac_congruence(tac_hyps, tac_lhs, tac_bad) = false

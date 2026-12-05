@@ -446,6 +446,18 @@ impl Fo {
 			{_self, _x, _y} => t)
 	}
 
+	/// Certify recursive 2-arg predicate step (`self : Tree -> Tree -> Bool`, covers `raw_occurs`, `Nat.le`, etc.).
+	/// Splits `y` upfront so `y == x` facts match identically on both sides of the equality.
+	certify_rec_bool_2 : Tree := {ir_fn, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let body := Fo.fn_body(ir_fn)
+		why_at(6, PROOF_FUEL,
+			{self : Tree -> Tree -> Bool} -> {x : Tree} -> {y : Tree} ->
+				Eq(Fo.eval_one_step(body, cons(x, cons(y, pad)), {_idx, vs} => Some(self(vs.head, vs.tail.head))),
+					Some(step_fn(self, x, y))),
+			{_self, _x, y} => triage(t, {_c} => t, {_l, _r} => t, y))
+	}
+
 	/// Certify recursive 2-arg higher-order function step (covers `map(xs, f)`, `filter(xs, p)`!).
 	certify_rec_ho2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
