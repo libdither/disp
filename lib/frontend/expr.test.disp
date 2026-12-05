@@ -1,4 +1,5 @@
 // Phase B unit tests for `lib/frontend/expr.disp`.
+// lint-allow-file(max-line-length)
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "cir.disp"
@@ -30,11 +31,13 @@ let base_env := mk_elab_env(
 // Numeric literal, string literal, list literal
 let r_num := elab_expr_to_tree(base_env, pair("Num", 5))
 test r_num.fst = "Ok"
-test r_num.snd.fst = 5
+let r_num_pay := r_num.snd
+test r_num_pay.fst = 5
 
 let r_list := elab_expr_to_tree(base_env, pair("List", [pair("Num", 1), pair("Num", 2), pair("Num", 3)]))
 test r_list.fst = "Ok"
-test r_list.snd.fst = [1, 2, 3]
+let r_list_pay := r_list.snd
+test r_list_pay.fst = [1, 2, 3]
 
 // Lambda + FV-closed `If` + `==` + `.fst` + `.snd` + `LetPair`
 let swap_if_expr :=
@@ -45,7 +48,8 @@ let swap_if_expr :=
 				pair(pair("Var", "b"), pair("Var", "a")))))))))
 let r_swap := elab_expr_to_tree(base_env, swap_if_expr)
 test r_swap.fst = "Ok"
-let swap_fn := r_swap.snd.fst
+let r_swap_pay := r_swap.snd
+let swap_fn := r_swap_pay.fst
 test swap_fn(pair(0, 7)) = 7
 test swap_fn(pair(3, 7)) = 3
 
@@ -60,10 +64,13 @@ let len_expr :=
 					pair("App", pair(pair("Var", "succ"), pair("App", pair(pair("Var", "go"), pair("Field", pair(pair("Var", "xs"), "tail")))))))))))))
 let r_len := elab_expr_to_tree(base_env, len_expr)
 test r_len.fst = "Ok"
-test r_len.snd.fst([10, 20, 30, 40]) = 4
+let r_len_pay := r_len.snd
+test r_len_pay.fst([10, 20, 30, 40]) = 4
 
 // Static module field read logs `ReadField`
 let r_mod := elab_expr_to_tree(base_env, pair("Field", pair(pair("Var", "M"), "val")))
 test r_mod.fst = "Ok"
-test r_mod.snd.fst = 42
-test r_mod.snd.snd.head.fst = "ReadField"
+let r_mod_pay := r_mod.snd
+let r_mod_deps := r_mod_pay.snd
+test r_mod_pay.fst = 42
+test r_mod_deps.head.fst = "ReadField"

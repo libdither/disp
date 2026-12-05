@@ -1,4 +1,5 @@
 // Phase A unit tests for `lib/frontend/{cir,bracket,readback}.disp`.
+// lint-allow-file(inline-single-use-lambda)
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "cir.disp"

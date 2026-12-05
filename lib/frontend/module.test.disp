@@ -34,12 +34,15 @@ let st2 := front_start_source(cfg2, src2)
 test st2.fst = "Ok"
 let step2 := front_step(st2.snd)
 test step2.fst = "NeedFile"
-test step2.snd.fst.fst = "ModReq"
+let step2_pay := step2.snd
+let step2_req := step2_pay.fst
+let step2_next := step2_pay.snd
+test step2_req.fst = "ModReq"
 // Cycle detection rejects supplying "main.disp" (already on import_stack)
-let cyc := front_supply_module(step2.snd.snd, "main.disp", art1)
+let cyc := front_supply_module(step2_next, "main.disp", art1)
 test cyc.fst = "Err"
 // Supplying "dep.disp" succeeds and finishes the module!
-let resumed2 := front_supply_module(step2.snd.snd, "dep.disp", art1)
+let resumed2 := front_supply_module(step2_next, "dep.disp", art1)
 test resumed2.fst = "Ok"
 let done2 := front_run_local(resumed2.snd)
 test done2.fst = "Done"
@@ -84,8 +87,10 @@ id : T := {x} => x"
 let st5 := front_start_source(base_cfg, ann_src)
 let nv5 := front_run_local(st5.snd)
 test nv5.fst = "NeedVerify"
-test nv5.snd.fst.head.fst = "id"
-let done5 := front_run_local(front_verify_ok(nv5.snd.snd))
+let nv5_pay := nv5.snd
+let nv5_batch := nv5_pay.fst
+test nv5_batch.head.fst = "id"
+let done5 := front_run_local(front_verify_ok(nv5_pay.snd))
 test done5.fst = "Done"
 
 let raw_ann_src := "raw {

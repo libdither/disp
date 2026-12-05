@@ -32,10 +32,14 @@ let items := parsed.snd
 test items.head.fst = "RawBlock"
 let inner := items.head.snd
 test inner.head.fst = "Open"
-test inner.tail.head.fst = "Let"
-test inner.tail.head.snd.fst = "add_p"
-test inner.tail.tail.head.fst = "Def"
-test inner.tail.tail.head.snd.fst = "swap_p"
+let item2 := inner.tail.head
+let item2_pay := item2.snd
+test item2.fst = "Let"
+test item2_pay.fst = "add_p"
+let item3 := inner.tail.tail.head
+let item3_pay := item3.snd
+test item3.fst = "Def"
+test item3_pay.fst = "swap_p"
 test inner.tail.tail.tail.head.fst = "Test"
 
 // End-to-end: parse `swap_p` -> elaborate via Phase B -> lower via Phase A -> execute!
@@ -51,10 +55,12 @@ let base_env := mk_elab_env(
 	[],
 	true
 )
-let swap_expr := inner.tail.tail.head.snd.snd.snd
+let swap_ty_val := item3_pay.snd
+let swap_expr := swap_ty_val.snd
 let swap_compiled := elab_expr_to_tree(base_env, swap_expr)
 test swap_compiled.fst = "Ok"
-test swap_compiled.snd.fst(pair(10, 20)) = pair(20, 10)
+let swap_pay := swap_compiled.snd
+test swap_pay.fst(pair(10, 20)) = pair(20, 10)
 
 // Given header scan
 let givens_src := "given A : Type
