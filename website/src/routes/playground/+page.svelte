@@ -661,9 +661,8 @@
   }
 
   const problems = $derived.by(() => {
-    const out: { line: number; col?: number; kind: 'fail' | 'error'; err?: InspectorError }[] = []
+    const out: { line: number; col?: number; kind: 'error'; err: InspectorError }[] = []
     for (const e of inspectorErrors) if (e.line) out.push({ line: e.line, col: e.col, kind: 'error', err: e })
-    for (const t of outcome?.tests ?? []) if (!t.pass && t.line) out.push({ line: t.line, kind: 'fail' })
     return out.sort((a, b) => a.line - b.line || (a.col ?? 0) - (b.col ?? 0))
   })
   function nextProblem() {
@@ -671,8 +670,7 @@
     const v = editorApi?.view()
     const cur = v ? v.state.doc.lineAt(v.state.selection.main.head).number : 0
     const next = problems.find((p) => p.line > cur) ?? problems[0]
-    if (next.err) selectError(next.err, { openPanel: true })
-    else goto(next.line)
+    selectError(next.err, { openPanel: true })
   }
 
   // ---- toasts ---------------------------------------------------------------
@@ -711,23 +709,6 @@
       if (paramsOf(d.name)?.length || paramsOf(d.name.slice(d.name.lastIndexOf('.') + 1))?.length) continue
       if (d.value) marks.push({ line, focusFrom: d.line, kind: 'value', values: [{ node: d.value }] })
       else if (d.pretty) marks.push({ line, focusFrom: d.line, kind: 'value', block: d.pretty })
-    }
-    for (const t of out.tests) {
-      const line = t.endLine ?? t.line
-      if (!line) continue
-      if (t.pass) marks.push({ line, kind: 'pass', note: '✓' })
-      else if (t.lhsNode && t.rhsNode)
-        marks.push({
-          line,
-          focusFrom: t.line,
-          kind: 'fail',
-          note: '✗',
-          values: [
-            { label: 'got', node: t.lhsNode },
-            { label: 'want', node: t.rhsNode }
-          ]
-        })
-      else marks.push({ line, focusFrom: t.line, kind: 'fail', note: '✗', block: `got  ${t.lhs ?? '?'}\nwant ${t.rhs ?? '?'}` })
     }
     return marks
   }
@@ -1809,6 +1790,19 @@
         col: outcome.errorCol,
         endCol: outcome.errorEndCol
       })
+    }
+    if (outcome?.tests && outcome.tests.length > 0) {
+      for (let i = 0; i < outcome.tests.length; i++) {
+        const t = outcome.tests[i]
+        if (t.pass) continue
+        out.push({
+          id: `test-${i}-${t.line ?? 0}`,
+          kind: 'test',
+          title: 'Test failed',
+          detail: `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}`,
+          line: t.line ?? t.endLine
+        })
+      }
     }
     return out
   })
