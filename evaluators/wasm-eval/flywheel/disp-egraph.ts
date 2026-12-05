@@ -725,8 +725,11 @@ export function dispTermToSource(t: DispTerm): string {
     case "u64_mul": return `Nat.mul(${a[0]}, ${a[1]})`
     case "u64_dbl": return `Nat.dbl(${a[0]})`
     case "u64_sub": return `Nat.saturating_sub(${a[0]}, ${a[1]})`
+    case "true": return "true"
+    case "false": return "false"
+    case "not": return `not(${a[0]})`
     default:
-      throw new Error(`dispTermToSource: unknown op '${t.op}'`)
+      return a.length === 0 ? t.op : `${t.op}(${a.join(", ")})`
   }
 }
 

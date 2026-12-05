@@ -11,11 +11,12 @@
 import type { WasmEvalSession, WasmStatus } from "../../../src/eval/wasm-eval.js"
 export {
   U64_MAX, BIN_OPS, CMP_OPS, isCmp, TREE_OPS, isTreeOp, isWFunc, isWModule,
-  type BinOp, type TreeOp, type WInstr, type WFunc, type WModule,
+  dumpTreeDag, loadTreeDag,
+  type BinOp, type TreeOp, type TreeDagNode, type TreeConstPayload, type WInstr, type WFunc, type WModule,
 } from "../../../src/eval/wasm-ast.js"
 import {
-  U64_MAX, BIN_OPS, TREE_OPS, isTreeOp,
-  type BinOp, type WInstr, type WFunc, type WModule,
+  U64_MAX, BIN_OPS, TREE_OPS, isTreeOp, dumpTreeDag, loadTreeDag,
+  type BinOp, type TreeConstPayload, type WInstr, type WFunc, type WModule,
 } from "../../../src/eval/wasm-ast.js"
 
 /// Constructors named as in lib/wasm/isa.disp.
@@ -41,7 +42,8 @@ export const W = {
   module: (fns: WFunc[], entry = fns.length - 1): WModule => ({ fns, entry }),
   tmodule: (fns: WFunc[], entry = fns.length - 1): WModule => ({ fns, entry, isTree: true }),
   tleaf: { op: "TLeaf" } as WInstr,
-  tconst: (ternary: string): WInstr => ({ op: "TConst", ternary }),
+  tconst: (c: string | TreeConstPayload): WInstr =>
+    typeof c === "string" ? { op: "TConst", ternary: c } : { op: "TConst", ...c },
   tstr: (text: string): WInstr => ({ op: "TConst", ternary: tStr(text) }),
   ttag: { op: "TTag" } as WInstr,
   tchild0: { op: "TChild0" } as WInstr,
@@ -70,7 +72,7 @@ export function nodeCount(body: WInstr[]): number {
   let n = 0
   for (const i of body) {
     n++
-    if ("i" in i || "v" in i || "off" in i || "depth" in i || "idx" in i || "ternary" in i) n++
+    if ("i" in i || "v" in i || "off" in i || "depth" in i || "idx" in i || "ternary" in i || "dag" in i) n++
     if (i.op === "Block" || i.op === "Loop") n += 1 + nodeCount(i.body)
     else if (i.op === "If") n += 2 + nodeCount(i.then) + nodeCount(i.else)
   }
@@ -81,7 +83,9 @@ const fmtWord = (v: bigint): string => (v === U64_MAX ? "max" : v.toString())
 export function formatInstr(i: WInstr): string {
   switch (i.op) {
     case "Const": return `const ${fmtWord(i.v)}`
-    case "TConst": return `tconst(${i.ternary.length > 16 ? i.ternary.slice(0, 14) + ".." : i.ternary})`
+    case "TConst":
+      if (i.dag) return `tconst(dag:${i.dag.length})`
+      return `tconst(${(i.ternary ?? "0").length > 16 ? (i.ternary ?? "0").slice(0, 14) + ".." : (i.ternary ?? "0")})`
     case "LGet": case "LSet": case "LTee": return `${i.op.toLowerCase()} ${i.i}`
     case "Load": case "Store": return `${i.op.toLowerCase()} ${i.off}`
     case "Br": return `br ${i.depth}`
@@ -102,7 +106,7 @@ export function dispSource(fn: WFunc): string {
   const ins = (i: WInstr): string => {
     switch (i.op) {
       case "Const": return `WInstr.Const(${word(i.v)})`
-      case "TConst": return `WInstr.TConst(${ternaryToDispExpr(i.ternary)})`
+      case "TConst": return `WInstr.TConst(${i.ternary ? ternaryToDispExpr(i.ternary) : "t"})`
       case "LGet": return `WInstr.LGet(${i.i})`
       case "LSet": return `WInstr.LSet(${i.i})`
       case "LTee": return `WInstr.LTee(${i.i})`
@@ -153,7 +157,7 @@ function tInstr(i: WInstr): string {
   const tag = (p: string) => tPair(tStr(i.op), p)
   switch (i.op) {
     case "Const": return tag(ternaryU64(i.v))
-    case "TConst": return tag(i.ternary)
+    case "TConst": return tag(i.ternary ?? "0")
     case "LGet": case "LSet": case "LTee": return tag(tNat(i.i))
     case "Load": case "Store": return tag(tNat(i.off))
     case "Br": case "BrIf": return tag(tNat(i.depth))
@@ -267,7 +271,7 @@ export class TreeBuilder {
     const tag = this.str(i.op)
     switch (i.op) {
       case "Const": return this.pair(tag, this.u64(i.v))
-      case "TConst": return this.pair(tag, this.fromTernary(i.ternary))
+      case "TConst": return this.pair(tag, loadTreeDag(this.s, i, this.#leaf))
       case "LGet": case "LSet": case "LTee": return this.pair(tag, this.nat(i.i))
       case "Load": case "Store": return this.pair(tag, this.nat(i.off))
       case "Br": case "BrIf": return this.pair(tag, this.nat(i.depth))
@@ -411,7 +415,7 @@ export function readWFunc(s: WasmEvalSession, h: number): WFunc | null {
       if (!tag) return null
       switch (tag) {
         case "Const": out.push({ op: "Const", v: readU64(s, p[1]) }); break
-        case "TConst": out.push({ op: "TConst", ternary: s.dumpTernary!(p[1]) }); break
+        case "TConst": out.push({ op: "TConst", ...dumpTreeDag(s, p[1]) }); break
         case "LGet": case "LSet": case "LTee": {
           const i = b.readNat(p[1])
           if (i === null) return null
@@ -722,14 +726,26 @@ export function evalWTFunc(fn: WFunc, args: JsTree[], memInit: JsTree[], fuel: n
         }
         case "TLeaf": stack.push(LEAF); break
         case "TConst": {
-          let pos = 0
-          const parse = (): JsTree => {
-            const ch = i.ternary[pos++]
-            if (ch === "0") return LEAF
-            if (ch === "1") return J.stem(parse())
-            return J.fork(parse(), parse())
+          if (i.dag && i.dag.length > 0) {
+            const nodes: JsTree[] = new Array(i.dag.length)
+            for (let k = 0; k < i.dag.length; k++) {
+              const n = i.dag[k]
+              if (n === 0) nodes[k] = LEAF
+              else if (n[0] === 1) nodes[k] = J.stem(nodes[n[1]])
+              else nodes[k] = J.fork(nodes[n[1]], nodes[n[2]])
+            }
+            stack.push(nodes[nodes.length - 1])
+          } else {
+            const tern = i.ternary ?? "0"
+            let pos = 0
+            const parse = (): JsTree => {
+              const ch = tern[pos++]
+              if (ch === "0") return LEAF
+              if (ch === "1") return J.stem(parse())
+              return J.fork(parse(), parse())
+            }
+            stack.push(parse())
           }
-          stack.push(parse())
           break
         }
         case "TTag": stack.push(BigInt(asTree(pop()).tag)); break
