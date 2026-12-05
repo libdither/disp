@@ -1,6 +1,8 @@
-// Every runnable code block on the Learn page is a region of
-// lib/tests/by_example.test.disp, the file the test suite runs and README.md
-// copies from (`python scripts/sync-examples.py`).
+// Tutorial code blocks on the Learn page are regions of
+// lib/tests/by_example.test.disp, the file `npm test` runs and README.md
+// copies from (`python scripts/sync-examples.py`); standalone demos (such as
+// §6.2's loophole check) live in `extraSamples` below. Every sample and
+// `breakIt` entry is validated by `npm --prefix website run validate:learn`.
 //
 // Unlike earlier versions that prepended the entire file above each region
 // (which leaked mystery names and made blocks slow to check), each region here
@@ -10,9 +12,11 @@
 
 export interface BreakItSample {
   label: string
+  /** Optional custom button label (default: "⚡ Break it") */
+  buttonLabel?: string
   code: string
-  /** Expected failure kind validated by website/scripts/validate-learn.mts */
-  expectKind: 'type-error' | 'error' | 'test-fail'
+  /** Expected outcome validated by website/scripts/validate-learn.mts */
+  expectKind: 'type-error' | 'error' | 'test-fail' | 'accepted'
   /** One-sentence explanation shown when the reader clicks "Break it" */
   why: string
   /** Optional override for hidden context or verifyTypes */
@@ -26,7 +30,6 @@ export interface Sample {
   code: string
   verifyTypes: boolean
   breakIt?: BreakItSample
-  lesson?: string
 }
 
 const STD_CTX = 'open use "../std.disp"\n'
@@ -41,14 +44,12 @@ const SEARCH_CTX = [
 interface SampleMeta {
   context?: string
   verifyTypes?: boolean
-  lesson?: string
   breakIt?: BreakItSample
 }
 
 const META: Record<string, SampleMeta> = {
   taste: {
     verifyTypes: true,
-    lesson: 'y2-functions',
     breakIt: {
       label: 'A bug unit tests miss',
       code: [
@@ -62,30 +63,30 @@ const META: Record<string, SampleMeta> = {
     }
   },
   everyday: {
-    verifyTypes: true,
-    lesson: 'y3-sums-products'
+    verifyTypes: true
   },
   'data-types': {
     verifyTypes: true,
-    lesson: 'y3-sums-products',
     breakIt: {
-      label: 'Wrong branch type in Option',
+      label: 'Wrong arm type in match',
       code: [
-        '// Returning `false` in the `None` case violates `Nat`:',
-        'bad_unwrap : Option(Nat) -> Nat := {opt} =>',
-        '\tif (opt.is_some) { opt.snd } else { false }'
+        'data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)',
+        '// Returning `false` in the `Rect` arm violates `Nat`:',
+        'bad_size : Shape -> Nat := {s} =>',
+        '\tmatch s {',
+        '\t\tCircle r => r',
+        '\t\tRect _w _h => false',
+        '\t}'
       ].join('\n'),
       expectKind: 'type-error',
-      why: 'The kernel checks both `Some` and `None` branches of `Option(Nat)` and rejects `false` as a `Nat`.'
+      why: 'The kernel checks both `Circle` and `Rect` arms of `Shape` and rejects `false` as a `Nat`.'
     }
   },
   trees: {
-    verifyTypes: false,
-    lesson: 't3-triage'
+    verifyTypes: false
   },
   'types-dependent': {
     verifyTypes: true,
-    lesson: 'y5-dependent',
     breakIt: {
       label: 'Violate a refinement predicate',
       code: [
@@ -99,7 +100,6 @@ const META: Record<string, SampleMeta> = {
   },
   'types-totality': {
     verifyTypes: true,
-    lesson: 'y4-totality',
     breakIt: {
       label: 'Non-terminating recursion',
       code: [
@@ -113,7 +113,6 @@ const META: Record<string, SampleMeta> = {
   },
   'types-poly': {
     verifyTypes: true,
-    lesson: 'y6-polymorphism',
     breakIt: {
       label: 'Peek inside an abstract type',
       code: [
@@ -126,7 +125,6 @@ const META: Record<string, SampleMeta> = {
   },
   proofs: {
     verifyTypes: true,
-    lesson: 'y7-proofs',
     breakIt: {
       label: 'Claim a false theorem',
       code: [
@@ -139,7 +137,6 @@ const META: Record<string, SampleMeta> = {
   },
   'verified-opt': {
     verifyTypes: true,
-    lesson: 'y8-verified-opt',
     breakIt: {
       label: 'Sneak in a buggy "optimization"',
       code: [
@@ -162,8 +159,35 @@ const META: Record<string, SampleMeta> = {
   }
 }
 
+export const extraSamples: Record<string, Sample> = {
+  'trust-redflag': {
+    id: 'trust-redflag',
+    context: STD_CTX,
+    verifyTypes: true,
+    code: [
+      '// Checked with single `:` and concrete types — the kernel enforces both:',
+      'safe_to_nat : Bool -> Nat := {b} => if (b) { 1 } else { 0 }',
+      'test safe_to_nat(false) = 0'
+    ].join('\n'),
+    breakIt: {
+      label: 'Silent loopholes (`::` and `Tree`)',
+      buttonLabel: '⚡ See loopholes pass',
+      code: [
+        '// Both definitions load with ZERO kernel errors despite being broken:',
+        '// 1. `::` is doc-only — the kernel never checks `sneaky` at all:',
+        'sneaky :: Bool -> Nat := {b} => b',
+        '// 2. Widening `Nat -> Nat` to `Tree -> Tree` lets any return value through:',
+        'wide : Tree -> Tree := {_x} => false',
+        'test sneaky(true) = 0'
+      ].join('\n'),
+      expectKind: 'accepted',
+      why: 'The module passed `Run & check` cleanly because `::` skips checking and `Tree -> Tree` accepts every value. That is why PR review and `npm run lint` audit both.'
+    }
+  }
+}
+
 export function parseRegions(text: string): Record<string, Sample> {
-  const out: Record<string, Sample> = {}
+  const out: Record<string, Sample> = { ...extraSamples }
   const lines = text.split('\n')
   let start = -1
   let name = ''
@@ -175,8 +199,7 @@ export function parseRegions(text: string): Record<string, Sample> {
       context: meta.context ?? STD_CTX,
       code: lines.slice(start + 1, end).join('\n').trim(),
       verifyTypes: meta.verifyTypes ?? true,
-      breakIt: meta.breakIt,
-      lesson: meta.lesson
+      breakIt: meta.breakIt
     }
   }
   lines.forEach((line, i) => {
