@@ -52,7 +52,8 @@ test accepts(Bool -> LinearFn(NN, Nat), branch_use) = true
 pred_triage := {x} => triage(0, {_} => 0, {_z, n1} => n1, x)
 is_zero_const := {x} => if (is_zero(x)) { 0 } else { 1 }
 if_and_ret := {x} => if (is_zero(x)) { 0 } else { x }
-add_as := as(Nat -> NN, add_n)
+rec add_n_lin := {a, b} => triage(b, {_} => b, {_z, a1} => succ(add_n_lin(a1, b)), a)
+add_as := as(LinearFn(Nat, LinearFn(Nat, Nat)), add_n_lin)
 self_add := {x} => add_as(x, x)
 add_one := {x} => add_as(x, 1)
 self_eq := {x} => x == x

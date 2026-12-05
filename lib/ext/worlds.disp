@@ -50,6 +50,7 @@ raw {
 			let rv := Eval.deep_resolve(E0, v)
 			_  <- Chk.guard(is_trusted_type(E0, rv), {_} => Why.fault(Why.not_type(diag_val(E0, rv))))
 			_  <- Chk.guard(nat_le(type_level_v(rv), lvl), {_} => Why.fault(Why.level_high(type_level_v(rv), lvl)))
+			_  <- Chk.guard(honest_level_ok(rv), {_} => Why.fault(Why.level_high(type_level_v(rv), lvl)))
 			let meta := type_meta_v(rv)
 			let d_v := type_data_v(rv)
 			_  <- Chk.guard(is_fork(meta), {_} => Why.fault(Why.world_forbids(tag, "Dynamic")))
@@ -222,7 +223,7 @@ raw {
 
 	/// World-checked runtime identity `as_in_world(W, T, f)`: checks `T : W`, then delegates to `as(T, f)` via `mk_prim`.
 	let rt_as_in_world := {x, p} => { let (_W, _T, f) := p; f(x) }
-	let chk_as_in_world := Chk.prim({payload_v, x} => {
+	chk_as_in_world := Chk.prim({payload_v, x} => {
 		let (W_v, T_v, f_v) := unpack_v3(payload_v)
 		E0 <- Chk.get_ev
 		let as_v := Val.fork(Val.conc(t(as_apply)), Val.fork(Val.leaf, Val.fork(T_v, f_v)))

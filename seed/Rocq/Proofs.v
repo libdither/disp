@@ -132,17 +132,40 @@ Proof.
   exact (seed_check_m_sound (eq_sym (seed_check_eval h))).
 Qed.
 
-Lemma module_m_sound (depth fuel : Tree) :
-  forall entries, seed_check_module_m depth fuel entries = TLeaf -> AllInhabit entries.
+Lemma add_cert_sound {n : nat} {certs T v : Tree}
+  (hC : CertsSat n certs) (hlo : BLo (S n) T v) :
+  CertsSat n (add_cert_m certs T v).
 Proof.
-  induction entries as [| xs IH | xl IHl xr IHr].
+  pose proof (BLo_BUp (S n) T v hlo) as hup.
+  assert (hCuts1 : EnvSat nil n
+    (TFork (TFork (natToTree 11) (TFork (TFork (TStem T) (TStem v)) TLeaf)) (pair_snd_m certs)))
+    by exact (ECons (LCert (DConc T) (DConc v) hup) (proj2 hC)).
+  unfold add_cert_m.
+  apply (@selT_ind (CertsSat n)); [intro c | intros _; exact (conj (proj1 hC) hCuts1)].
+  destruct (and_inv c) as [_ c1].
+  destruct (and_inv c1) as [c2 c3].
+  destruct (and_inv c3) as [c4 c5].
+  destruct (is_fork_inv c2) as [tg [td eT]]. subst T.
+  assert (etg : tg = natToTree 8) by exact (tree_eq_inv _ _ c4). subst tg.
+  destruct (is_fork_inv c5) as [TA [TF ed]].
+  assert (ed' : td = TFork TA TF) by exact ed. subst td.
+  pose proof (BUp_to_UpK hup) as hpi.
+  exact (conj (ECons (LTotal (DConc v) (DConc TA) (DConc TF) hpi) (proj1 hC)) hCuts1).
+Qed.
+
+Lemma module_go_sound (depth fuel : Tree) :
+  forall entries certs, CertsSat (flen fuel) certs ->
+    seed_check_module_go_m entries certs depth fuel = TLeaf -> AllInhabit entries.
+Proof.
+  induction entries as [| xs IH | xl IHl xr IHr]; intros certs hC.
   - intros _. exact AllNil.
   - intro h. discriminate h.
   - change (selT (selT (selT (is_fork_m xl) (is_fork_m (pair_snd_m xl)) (TStem TLeaf))
           (TStem TLeaf) TLeaf) (TStem TLeaf)
-        (selT (seed_check_m depth fuel (pair_fst_m (pair_snd_m xl))
-            (pair_snd_m (pair_snd_m xl)))
-          (seed_check_module_m depth fuel xr) (TStem TLeaf)) = TLeaf ->
+        (selT (seed_engine_m fuel certs (TFork (TFork TLeaf TLeaf) (TFork TLeaf (TFork depth (TFork TLeaf
+            (TFork (TStem (pair_fst_m (pair_snd_m xl))) (TFork (TStem (pair_snd_m (pair_snd_m xl))) TLeaf)))))))
+          (seed_check_module_go_m xr (add_cert_m certs (pair_fst_m (pair_snd_m xl)) (pair_snd_m (pair_snd_m xl))) depth fuel)
+          (TStem TLeaf)) = TLeaf ->
       AllInhabit (TFork xl xr)).
     intro h.
     destruct (selT_cases h) as [[_ h2] | [hg h2]]; [discriminate h2 |].
@@ -151,8 +174,14 @@ Proof.
     destruct (is_fork_inv g2) as [T [v e]].
     assert (e' : tvp = TFork T v) by exact e. subst tvp.
     destruct (and_inv h2) as [hchk hrest].
-    exact (AllCons name T v xr (seed_check_m_sound hchk) (IHr hrest)).
+    pose proof (engine_check_in_sound certs hC hchk) as hlo.
+    exact (AllCons name T v xr (fun P hP => proj1 (bridge T P hP _ v) hlo)
+      (IHr _ (add_cert_sound hC hlo) hrest)).
 Qed.
+
+Lemma module_m_sound (depth fuel : Tree) :
+  forall entries, seed_check_module_m depth fuel entries = TLeaf -> AllInhabit entries.
+Proof. intros entries h. exact (module_go_sound depth fuel entries (TFork TLeaf TLeaf) (certsSat_nil _) h). Qed.
 
 (* Module soundness of exported `SeedTree.t_seed_T0`. *)
 Theorem seed_check_module_sound_proved :

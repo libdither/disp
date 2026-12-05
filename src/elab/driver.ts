@@ -63,7 +63,7 @@ const defaultResolveFrontend: FrontendResolver = (absPath, current) =>
   absPath.endsWith(".disp") ? dispFrontend : current
 
 export type Decl =
-  | { kind: "Def"; name: string; tree: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verified?: boolean }
+  | { kind: "Def"; name: string; tree: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verifiedBy?: string | null }
   // `line`/`endLine` are the equation's 1-based source extent (absent for tests
   // emitted by inline recValue blocks, which have no surface line of their own).
   | { kind: "Test"; lhs: Tree; rhs: Tree; line?: number; endLine?: number }
@@ -653,7 +653,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const fieldNames: string[] = []
     const fieldTrees: Tree[] = []
     const fieldTypes: (Tree | null)[] = []
-    const fieldVerified: boolean[] = []
+    const fieldVerifiedBy: (string | null)[] = []
     const fieldTypeExprs: (Expr | null)[] = []
     const fieldGuards: (Tree | null)[] = []
     const fieldCerts: (LicenseCert | null)[] = []
@@ -664,7 +664,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         fieldNames.push(d.name)
         fieldTrees.push(d.tree)
         fieldTypes.push(d.type ?? null)
-        fieldVerified.push(Boolean(d.verified))
+        fieldVerifiedBy.push(d.verifiedBy ?? null)
         fieldTypeExprs.push(d.typeExpr ?? null)
         fieldGuards.push(d.guard ?? null)
         fieldCerts.push(d.cert ?? null)
@@ -705,6 +705,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (!s) { s = new Set(); verifiedFilledBySession.set(elab.cs, s) }
       verSet = s
     } else verSet = verifiedModules
+    const t0Hash = trustedSeedRootHash()
+    const srHash = cmFormers?.seedRoot != null ? sessionHashTree(elab.cs, cmFormers.seedRoot) : null
+    const isDirectT0 = cmFormers?.seedRoot != null && t0Hash != null && srHash === t0Hash
+    const currentCheckerHash = !raw && cmFormers
+      ? (isDirectT0 ? srHash : sessionHashTree(elab.cs, cmFormers.checkModule))
+      : null
     if (!raw && cmFormers && !verSet.has(verKey) && !scheduledForVerification.has(verKey)) {
       const typEntries: Tree[] = []
       const checkedEntries: { name: string; ty: Tree; val: Tree }[] = []
@@ -725,7 +731,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         usedBatch.add(fieldNames[i])
         batchNames.push(fieldNames[i])
         batchTrees.push(fieldTrees[i])
-        if (fieldTypes[i] && (!fieldVerified[i] || cmFormers.typeWorld != null)) {
+        const sameChecker = fieldVerifiedBy[i] != null && currentCheckerHash != null && fieldVerifiedBy[i] === currentCheckerHash
+        if (fieldTypes[i] && (!sameChecker || cmFormers.typeWorld != null)) {
           typEntries.push(elab.cs.fork(stringToTree(fieldNames[i]), fieldTypes[i]!))
           checkedEntries.push({ name: fieldNames[i], ty: fieldTypes[i]!, val: fieldTrees[i] })
         }
@@ -767,14 +774,45 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (typEntries.length > 0) {
         const consList = (xs: Tree[]): Tree => xs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), elab.cs.leaf())
         const label = `module ${abs}`
-        const t0Hash = trustedSeedRootHash()
-        const srHash = cmFormers.seedRoot != null ? sessionHashTree(elab.cs, cmFormers.seedRoot) : null
-        const isDirectT0 = cmFormers.seedRoot != null && t0Hash != null && srHash === t0Hash
         // If the module declares `cert_chain := pair(targetChecker, label)` in `elab_settings`,
         // require a verified export named `soundness_cert` whose top-level type is a `Pi`
-        // (tag 8 in `T_0`/`T_0.5`) referencing `targetChecker` (rejects trivial `Eq(C, C)` or
-        // `Any` spoofing). Only grounded checkers (`t0-root` / `t0-grounded`) can promote a
-        // target checker into `cert-chain.json`.
+        // (tag 8) over `Nat`/`Tree` (tag 4/5) referencing `targetChecker` AND non-vacuous
+        // (refutes replacing `targetChecker` with a trivial accept-all mock `K(K(true))`).
+        // Only grounded checkers (`t0-root` / `t0-grounded`) can promote a target checker.
+        const substTree = (root: Tree, target: Tree, repl: Tree): Tree => {
+          const memo = new Map<Tree, Tree>()
+          type F = { t: Tree; kids?: Tree[]; i: number }
+          const st: F[] = [{ t: root, i: 0 }]
+          while (st.length > 0) {
+            const f = st[st.length - 1]
+            if (memo.has(f.t)) { st.pop(); continue }
+            if (elab.cs.equal!(f.t, target)) { memo.set(f.t, repl); st.pop(); continue }
+            if (f.kids === undefined) {
+              const c = elab.cs.classify!(f.t, B())
+              if (c.tag === "leaf") { memo.set(f.t, f.t); st.pop(); continue }
+              f.kids = c.tag === "stem" ? [c.child] : [c.left, c.right]
+            }
+            let descended = false
+            while (f.i < f.kids.length) {
+              const k = f.kids[f.i]
+              if (!memo.has(k)) { st.push({ t: k, i: 0 }); f.i++; descended = true; break }
+              f.i++
+            }
+            if (descended) continue
+            const c = elab.cs.classify!(f.t, B())
+            if (c.tag === "stem") {
+              const nc = memo.get(c.child)!
+              memo.set(f.t, nc === c.child ? f.t : elab.cs.stem(nc))
+            } else if (c.tag === "fork") {
+              const nl = memo.get(c.left)!, nr = memo.get(c.right)!
+              memo.set(f.t, (nl === c.left && nr === c.right) ? f.t : elab.cs.fork(nl, nr))
+            } else {
+              memo.set(f.t, f.t)
+            }
+            st.pop()
+          }
+          return memo.get(root)!
+        }
         let certTarget: { targetChecker: Tree; label?: string } | undefined
         if (cmFormers.certChain != null && elab.cs.classify) {
           const cc = elab.cs.classify(cmFormers.certChain)
@@ -784,8 +822,35 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             if (certEntry) {
               const tyC = elab.cs.classify(certEntry.ty)
               const isPiTag = tyC.tag === "fork" && decodeSmallNat(elab.cs, tyC.left, -1, 16) === 8
-              if (isPiTag && sessionTreeContains(elab.cs, certEntry.ty, targetChecker)) {
-                certTarget = { targetChecker, label: `certified by ${label}` }
+              let validDom = false
+              if (isPiTag && tyC.tag === "fork") {
+                const bodyC = elab.cs.classify(tyC.right)
+                if (bodyC.tag === "fork") {
+                  const domC = elab.cs.classify(bodyC.left)
+                  const domTag = domC.tag === "fork" ? decodeSmallNat(elab.cs, domC.left, -1, 16) : -1
+                  validDom = domTag === 3 || domTag === 4 || domTag === 5
+                }
+              }
+              if (validDom && sessionTreeContains(elab.cs, certEntry.ty, targetChecker)) {
+                const mockAccept = elab.cs.fork(elab.cs.leaf(), elab.cs.fork(elab.cs.leaf(), elab.cs.leaf()))
+                const mockTy = substTree(certEntry.ty, targetChecker, mockAccept)
+                let vacuous = true
+                if (isDirectT0) {
+                  const dTree = encodeSmallNat(elab.cs, 16)
+                  const fTree = encodeSmallNat(elab.cs, 4096)
+                  const one = consList([elab.cs.fork(stringToTree("soundness_cert"), elab.cs.fork(mockTy, certEntry.val))])
+                  const mv = elab.cs.apply(elab.cs.apply(elab.cs.apply(cmFormers.seedRoot!, dTree, B()), fTree, B()), one, B())
+                  vacuous = elab.cs.equal!(mv, elab.cs.leaf())
+                } else {
+                  const mTyp = consList([elab.cs.fork(stringToTree("soundness_cert"), mockTy)])
+                  const mRec = elab.cs.apply(elab.cs.apply(cmFormers.mkRecord, consList([stringToTree("soundness_cert")]), B()),
+                    consList([elab.cs.apply(cmFormers.listConst, certEntry.val, B())]), B())
+                  const mv = elab.cs.apply(elab.cs.apply(cmFormers.checkModule, mTyp, B()), mRec, B())
+                  vacuous = elab.cs.equal!(mv, cmFormers.tt)
+                }
+                if (!vacuous) {
+                  certTarget = { targetChecker, label: `certified by ${label}` }
+                }
               }
             }
           }
@@ -794,7 +859,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           // Unforgeable direct `T_0` dispatch: invoke the exact pinned `seed_check_module`
           // tree verified against `seed/seed.lock.json` on the plain `(name, (T, v))` list.
           const depthN = cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 6) : 6
-          const fuelN = cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 512) : 512
+          const fuelN = cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 512, 2_000_000) : 512
           const dTree = encodeSmallNat(elab.cs, depthN)
           const fTree = encodeSmallNat(elab.cs, fuelN)
           const seedEntries = consList(checkedEntries.map(e =>
@@ -868,8 +933,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     for (const ft of fieldTrees) body = cap(body, { tag: "lit", t: ft })
     const cir: Cir = { tag: "lam", x: selName, body }
     const tree = cirToTree(eliminateLams(cir))
-    const outVerified = fieldTypes.map((t, i) => Boolean(fieldVerified[i] || (t != null && !raw && cmFormers != null)))
-    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerified: outVerified, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams }
+    const outVerifiedBy = fieldTypes.map((t, i) => (t != null && !raw && currentCheckerHash != null) ? currentCheckerHash : (fieldVerifiedBy[i] ?? null))
+    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams }
     modCache.set(cacheKey, record)
     return record
   }
@@ -977,7 +1042,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (expr.tag === "var") params = lookupEntry(expr.name)?.params
       else if (expr.tag === "proj" && expr.target.tag === "var") params = lookupEntry(`${expr.target.name}.${expr.field}`)?.params
     }
-    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldVerified: record?.fieldVerified, fieldTypeExprs: record?.fieldTypeExprs, fieldGuards: record?.fieldGuards, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
+    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldVerifiedBy: record?.fieldVerifiedBy, fieldTypeExprs: record?.fieldTypeExprs, fieldGuards: record?.fieldGuards, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
   }
 
   function compileBinding(
@@ -1519,12 +1584,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
           const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes)
-          const inVerified = Boolean(record.fieldVerified?.[i])
+          const inVerifiedBy = record.fieldVerifiedBy?.[i] ?? null
           define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard, cert: inCert, params: inParams })
           if (isExport) {
-            // Barrel re-export: guard, cert, and verified flag ride along, so an owned/licensed
-            // name keeps its policy and its stamps through the re-export without re-checking it.
-            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, verified: inVerified })
+            // Barrel re-export: guard, cert, and verified-by checker hash ride along, so an owned/licensed
+            // name keeps its policy and skips re-check only when re-exported under the SAME checker hash.
+            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, verifiedBy: inVerifiedBy })
           }
         }
         recordItem("open")
@@ -1646,16 +1711,19 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const report = p.entries ? worldReport(p.verdict, p.entries) : null
       if (report) detail = ` — failing entr${report.length === 1 ? "y" : "ies"}: ${report.join(", ")}`
       else if (p.entries && p.seedDirect) {
-        const bad: string[] = []
+        // Binary-search the shortest failing prefix so earlier `LTotal` certs stay in `env`
+        // (re-checking a single lemma with `env = nil` causes `LTotal`-dependent helpers to diverge).
         const { root, dTree, fTree } = p.seedDirect
-        for (const e of p.entries) {
-          const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
-          const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), one, B())
-          if (!elab.cs.equal!(v, p.okTT)) bad.push(e.name)
+        const mkList = (es: typeof p.entries) =>
+          es.reduceRight<Tree>((acc, e) => elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), acc), elab.cs.leaf())
+        let lo = 0, hi = p.entries.length - 1
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1
+          const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), mkList(p.entries.slice(0, mid + 1)), B())
+          if (elab.cs.equal!(v, p.okTT)) lo = mid + 1
+          else hi = mid
         }
-        detail = bad.length > 0
-          ? ` — failing entr${bad.length === 1 ? "y" : "ies"}: ${bad.join(", ")}`
-          : " — every entry passes individually (cross-entry interaction)"
+        detail = ` — first failing entry: ${p.entries[lo].name} (index ${lo}/${p.entries.length})`
       }
       else if (p.entries && p.formers) {
         const bad: string[] = []

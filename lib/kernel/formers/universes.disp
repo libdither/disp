@@ -30,31 +30,35 @@ raw {
 		else { {a} => mk_abs_op_at(lvl, nat_pred(arity), pair(key, a)) }
 
 	/// Honest minimum universe level implied by a built `TypeVal`'s former tag and payload (blocks forged low headers)
-	let honest_level_ok := {T_v} => {
-		let hdr := type_level_v(T_v)
-		let tag := type_former_v(T_v)
-		let d_v := type_data_v(T_v)
-		if (tag == "Univ") { Val.is_conc(d_v) && nat_le(succ(Val.conc_val(d_v)), hdr) }
-		else if (tag == "UnivOp") {
-			let lv := Val.left(d_v)
-			Val.is_conc(lv) && nat_le(succ(Val.conc_val(lv)), hdr)
+	honest_level_ok := {T_v} => {
+		let (_, _, lv, _) := unpack_v4(T_v)
+		if (not(Val.is_conc(lv))) { false }
+		else {
+			let hdr := Val.conc_val(lv)
+			let tag := type_former_v(T_v)
+			let d_v := type_data_v(T_v)
+			if (tag == "Univ") { Val.is_conc(d_v) && nat_le(succ(Val.conc_val(d_v)), hdr) }
+			else if (tag == "UnivOp") {
+				let lv2 := Val.left(d_v)
+				Val.is_conc(lv2) && nat_le(succ(Val.conc_val(lv2)), hdr)
+			}
+			else if (tag == "SubUniv") {
+				let (_, _, ul_v, _) := unpack_v4(d_v)
+				Val.is_conc(ul_v) && nat_le(succ(Val.conc_val(ul_v)), hdr)
+			}
+			else if (tag == "Implicit") { nat_le(1, hdr) }
+			else if (tag == "Forall") { nat_le(type_level_v(Val.left(d_v)), hdr) }
+			else if (tag == "Path") {
+				let inner := Val.left(d_v)
+				let il := type_level_v(inner)
+				let pl := if (is_succ(il) && is_former_v(inner, "Univ")) { nat_pred(il) } else { il }
+				nat_le(pl, hdr)
+			}
+			else { true }
 		}
-		else if (tag == "SubUniv") {
-			let (_, _, ul_v, _) := unpack_v4(d_v)
-			Val.is_conc(ul_v) && nat_le(succ(Val.conc_val(ul_v)), hdr)
-		}
-		else if (tag == "Implicit") { nat_le(1, hdr) }
-		else if (tag == "Forall") { nat_le(type_level_v(Val.left(d_v)), hdr) }
-		else if (tag == "Path") {
-			let inner := Val.left(d_v)
-			let il := type_level_v(inner)
-			let pl := if (is_succ(il) && is_former_v(inner, "Univ")) { nat_pred(il) } else { il }
-			nat_le(pl, hdr)
-		}
-		else { true }
 	}
 
-	/// Recursive formation check over `Shape` (`Pos`/`Sub`/`Dep`/`ADT`) plus honest header levels
+	/// Recursive formation check over `Shape` (`Pos`/`Sub`/`Dep`/`Quant`/`ADT`) plus honest header levels
 	let rec formation_chk_go := {depth, max_lvl, T_v} => {
 		E <- Chk.get_ev
 		let rv := Eval.deep_resolve(E, T_v)
@@ -66,7 +70,7 @@ raw {
 			let tag := type_former_v(rv)
 			if (tag == "ADT") { adt_formation_chk(type_data_v(rv)) }
 			else if (tag == "Data") { Chk.guard(not(is_succ(type_level_v(type_data_v(rv)))), {_} => Why.fault(Why.bad_form("DataLvl"))) }
-			else if (is_zero(depth)) { Chk.pure(t) }
+			else if (is_zero(depth)) { Chk.fail(Why.unsure(Why.bad_form("FormDepth"))) }
 			else {
 				let meta := type_meta_v(rv)
 				if (not(is_fork(meta))) { Chk.pure(t) }
@@ -84,13 +88,27 @@ raw {
 							let (tys_v, _neg) := sh.snd
 							if (tag == "Path" && not(Val.is_leaf(tys_v))) {
 								let inner := Eval.deep_resolve(E, Val.left(tys_v))
-								let ilim := if (is_former_v(inner, "Univ")) { succ(hdr) } else { hdr }
+								let ilim := if (is_former_v(inner, "Univ") || Eval.has_tag(E, "IsUniv", inner)) { succ(hdr) } else { hdr }
 								_ <- formation_chk_go(d1, ilim, inner)
 								chk_list(Val.right(tys_v))
 							} else { chk_list(tys_v) }
 						}
 						else if (sh.fst == "Sub") { chk_list(sh.snd) }
-						else if (sh.fst == "Quant") { let (U_v, _F_v) := sh.snd; formation_chk_go(d1, hdr, U_v) }
+						else if (sh.fst == "Quant") {
+							let (U_v, F_v) := sh.snd
+							_ <- formation_chk_go(d1, hdr, U_v)
+							nx <- Chk.bump_next
+							E1 <- Chk.get_ev
+							let u := mk_fresh(pair("TyAbs", nx))
+							let E2 := assume_of_v(U_v)(u, "None", E1)
+							let X_real := Eval.unbox_one(E2, u)
+							let fam_arg := if (X_real != u && Val.is_conc(X_real) && is_zero(type_level(Val.conc_val(X_real)))) { X_real } else { u }
+							_  <- Chk.with_ev(E2, {
+								B_v <- Chk.apply_fam(F_v, fam_arg)
+								formation_chk_go(d1, hdr, B_v)
+							})
+							Chk.pure(t)
+						}
 						else if (sh.fst == "Dep") {
 							let (A_v, fam_v, _dom_pos, _neg) := sh.snd
 							_ <- formation_chk_go(d1, hdr, A_v)
@@ -109,28 +127,82 @@ raw {
 	let univ_chk := Chk.from({lvl_v, v} => {
 		let lvl := Val.conc_val(lvl_v)
 		Chk.if_tagged(pair("Univ", lvl), v, {
-			_ <- formation_chk_go(4, lvl, v)
+			_ <- formation_chk_go(16, lvl, v)
 			Chk.pure(v)
 		})
 	})
+
+	/// Single-triage test for whether a `TypeVal` is a `Universe(k)` former (exact `false` at `Type_0`, sound `Bool` split at `Type_{l+1}`)
+	is_univ_former : TypeVal -> Bool := triage(false, {_c} => false, {l, r} =>
+		if (l == drive_stem && k_shaped(r)) {
+			let (_lvl, _d, fns) := r.snd
+			if (is_fork(fns)) {
+				let (_c, rest) := fns
+				if (is_fork(rest)) {
+					let (_a, meta) := rest
+					if (is_fork(meta)) { meta.fst == "Univ" } else { false }
+				} else { false }
+			} else { false }
+		} else { false })
+
+	/// Single-triage test for whether a `TypeVal` is a universe-like domain (`Univ`, `UnivOp`, `SubUniv`) for `mk_world_pi`/`mk_world_arrow`
+	is_univ_domain : TypeVal -> Bool := triage(false, {_c} => false, {l, r} =>
+		if (l == drive_stem && k_shaped(r)) {
+			let (_lvl, _d, fns) := r.snd
+			if (is_fork(fns)) {
+				let (_c, rest) := fns
+				if (is_fork(rest)) {
+					let (_a, meta) := rest
+					if (is_fork(meta)) { meta.fst == "Univ" || meta.fst == "UnivOp" || meta.fst == "SubUniv" } else { false }
+				} else { false }
+			} else { false }
+		} else { false })
 
 	/// Universe level of `Path(T, a, b)`: a path between two types of `Type_l` is an equivalence, which lives in
 	/// `Type_l` itself (one below the universe); everywhere else a path lives where its type does
 	level_of_path : TypeVal -> Nat := {T} => {
 		let lvl := type_level(T)
-		if (is_succ(lvl) && type_former(T) == "Univ") { nat_pred(lvl) } else { lvl }
+		if (is_succ(lvl) && is_univ_former(T)) { nat_pred(lvl) } else { lvl }
 	}
 
-	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (answers `type_level(X)` with `lvl` and `type_former(X)` with `t`, without breaking opacity)
-	with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
+	let rec split_nat_le := {n, fuel, f} =>
+		if (is_zero(n)) { f(0, fuel) }
+		else { and_then(f(n, fuel), {f2} => split_nat_le(nat_pred(n), f2, f)) }
+
+	/// Pin `type_level(u) == l` after splitting `u : Type_lvl` into case `l <= lvl` (sound case assumption; avoids exponential re-splitting)
+	let with_exact_level := {l, u, E} =>
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f)) {
+				let t0 := Val.sym_val(f)
+				if (is_fork(t0) && t0.fst == "Univ" && nat_le(l, t0.snd)) { true }
+				else { prev(self, fuel, next, f, x, stack, k) }
+			}
+			else if (x == u && f == Val.conc(type_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(l), stack), k) }
+			else if (x == u && (f == Val.conc(is_univ_former) || f == Val.conc(is_univ_domain)) && is_zero(l)) {
+				Eval.exec(self, fuel, next, Eval.ret(Val.false, stack), k)
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
+	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (`type_level(X)` splits soundly over `0..lvl`, `is_univ_former`/`is_univ_domain` over `Bool` when `lvl > 0`, without leaking `type_former(X)`)
+	rec with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (Val.is_tag_ask(f)) {
 				let t0 := Val.sym_val(f)
 				if (is_fork(t0) && t0.fst == "Univ" && nat_le(lvl, t0.snd)) { true }
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
-			else if (x == u && f == Val.conc(type_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(lvl), stack), k) }
-			else if (x == u && f == Val.conc(type_former)) { Eval.exec(self, fuel, next, Eval.ret(Val.leaf, stack), k) }
+			else if (x == u && f == Val.conc(type_level)) {
+				split_nat_le(lvl, fuel, {l, fl} =>
+					Eval.exec(with_exact_level(l, u, self), fl, next, Eval.ret(Val.conc(l), stack), k))
+			}
+			else if (x == u && (f == Val.conc(is_univ_former) || f == Val.conc(is_univ_domain))) {
+				if (is_zero(lvl)) { Eval.exec(self, fuel, next, Eval.ret(Val.false, stack), k) }
+				else {
+					let pin := {b, E0} => with_fact(f, u, b, E0)
+					and_then(Eval.exec(pin(Val.true, with_tag(u, "IsUniv", self)), fuel, next, Eval.ret(Val.true, stack), k), {f2} =>
+						Eval.exec(pin(Val.false, self), f2, next, Eval.ret(Val.false, stack), k))
+				}
+			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
 	let univ_asm := define_asm(
@@ -175,11 +247,26 @@ raw {
 		let (lvl_v, arity_v) := unpack_v2(payload)
 		tyop_chk(Val.conc_val(lvl_v), Val.conc_val(arity_v), f)(E, fuel, next, k)
 	}
+	let rec with_univ_op : {lvl : Nat, arity : Nat, u : Val, E : Eval} -> Eval :=>
+		if (is_zero(arity)) {
+			let real_v :=
+				if (Val.is_unk(u) && is_fork(Val.sym_val(u)) && Val.sym_val(u).fst == "TyAbs") { Val.conc(AbsAt(lvl, pair("Abs", Val.sym_val(u).snd))) }
+				else { Former.val(lvl, Val.fork(Val.conc("Abs"), u), abs_fns) }
+			with_univ_tag(lvl, u, with_abs_type(u, real_v, E))
+		}
+		else {
+			let a1 := nat_pred(arity)
+			on_call(u, {self, fuel, next, x, stack, k, _prev} => {
+				let r := Val.call(u, Eval.deep_resolve(self, x))
+				let E1 := with_univ_op(lvl, a1, r, self)
+				Eval.exec(E1, fuel, next, Eval.ret(r, stack), k)
+			}, with_barrier("AbsType", false, true, Why.type_wall, u, E))
+		}
+
 	let univ_op_asm := define_asm(
 		{payload, u, E} => {
 			let (lvl_v, arity_v) := unpack_v2(payload)
-			let lvl := Val.conc_val(lvl_v)
-			with_univ_tag(lvl, u, with_abs_type(u, Val.conc(mk_abs_op_at(lvl, Val.conc_val(arity_v), pair("Abs", u))), E))
+			with_univ_op(Val.conc_val(lvl_v), Val.conc_val(arity_v), u, E)
 		},
 		{payload, u, c_v, E} => refute_if_yes(univ_op_chk, payload, u, c_v, E))
 	let univ_op_fns := Former.mk(univ_op_chk, univ_op_asm, "UnivOp", ["Higher"], t, t)
@@ -196,9 +283,10 @@ raw {
 		let X_unk := mk_fresh(pair("TyAbs", nx))
 		let E1 := assume_of_v(U_v)(X_unk, "None", E)
 		let X_real := Eval.unbox_one(E1, X_unk)
+		let fam_arg := if (X_real != X_unk && Val.is_conc(X_real) && is_zero(type_level(Val.conc_val(X_real)))) { X_real } else { X_unk }
 		_     <- Chk.put_ev(E1)
 		body  <- Chk.eval(f, X_unk)
-		B_v   <- Chk.apply_fam(F_v, X_real)
+		B_v   <- Chk.apply_fam(F_v, fam_arg)
 		_     <- Chk.val(B_v, body)
 		E_end <- Chk.get_ev
 		_     <- Chk.put_ev(Eval.carry_ext(E, E_end))
@@ -211,9 +299,10 @@ raw {
 				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
 					let r := mk_fresh(pair("inst", pair(g, nx1)))
 					let ux_v := Eval.unbox_val(self, x)
+					let fam_x := if (ux_v != x && Val.is_conc(ux_v) && is_zero(type_level(Val.conc_val(ux_v)))) { ux_v } else { x }
 					let finish := {E_s, fl2, nx2, B_v} => resume_with(assume_of_v(B_v)(r, "None", E_s), fl2, nx2, r, stack, k)
-					if (Val.is_conc(F_v) && Val.is_conc(ux_v)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(ux_v)))) }
-					else { Eval.pure(self, fl1, succ(nx1), F_v, ux_v, finish) }
+					if (Val.is_conc(F_v) && Val.is_conc(fam_x)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(fam_x)))) }
+					else { Eval.pure(self, fl1, succ(nx1), F_v, fam_x, finish) }
 				}), E)
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))
@@ -221,10 +310,10 @@ raw {
 	ForallIn : {U : TypeVal, F : Any} -> TypeVal :=> Former.at(type_level(U), pair(U, F), forall_fns)
 	ForallKAt : {lvl : Nat, arity : Nat, F : Any} -> TypeVal :=>
 		ForallIn(if (is_zero(arity)) { Universe(lvl) } else { UnivOp(lvl, arity) }, F)
-	ForallK : {arity : Nat, F : Any} -> Type_1 :=> ForallKAt(0, arity, F)
+	ForallK : {arity : Nat, F : Any} -> TypeVal :=> ForallKAt(0, arity, F)
 	ForallAt : {lvl : Nat, F : Any} -> TypeVal :=> ForallIn(Universe(lvl), F)
-	Forall : {F : Any} -> Type_1 :=> ForallIn(Universe(0), F)
-	ForallFam : {F : Any} -> Type_1 :=> ForallIn(UnivFam(0), F)
+	Forall : {F : Any} -> TypeVal :=> ForallIn(Universe(0), F)
+	ForallFam : {F : Any} -> TypeVal :=> ForallIn(UnivFam(0), F)
 
 	/// Implicitly polymorphic (erased type parameter) former `Implicit(F)`
 	/// Intro: invent fresh opaque `X` and check `f : F(X)` directly (no runtime type argument)
@@ -262,9 +351,8 @@ raw {
 	let erased_asm := define_asm(
 		{F_v, g, E} =>
 			with_tag(g, pair("Erased", F_v),
-			on_inspect(g, {self, fuel, next, f, stack, k, _prev} =>
-				if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-				else { Why.wall(Why.barrier("Inspect", "Callback")) },
+			on_inspect(g, {_self, _fuel, _next, _f, _stack, _k, _prev} =>
+				Why.wall(Why.barrier("Inspect", "Callback")),
 			on_call(g, {self, fuel, next, x, stack, k, _prev} => {
 				let try_inst := {T_v} => {
 					let gi := mk_fresh(pair("einst", pair(g, next)))
@@ -297,7 +385,7 @@ raw {
 			}, E))),
 		{F_v, g, c_v, E} => refute_if_yes(erased_chk, F_v, g, c_v, E))
 	let erased_fns := Former.mk(erased_chk, erased_asm, "Implicit", ["Fn"], {d_v} => Shape.quant(Val.conc(Universe(0)), d_v), t)
-	Implicit : {F : Any} -> Type_1 :=> Former.at(1, F, erased_fns)
+	Implicit : {F : Any} -> TypeVal :=> Former.at(1, F, erased_fns)
 
 	/// Recognize `Universe(lvl)` / `UnivOp(lvl, arity)` via plain-data former tags (short-circuits on level-0 types)
 	is_univ_val : TypeVal -> Bool := {T} => is_succ(type_level(T)) && type_former(T) == "Univ"

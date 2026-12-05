@@ -136,13 +136,17 @@ raw {
 	}
 
 	let check_for := {run_fn} => fix({go, T_v} => {E, fuel, next, v, k} =>
-		if (is_type_v(T_v)) {
-			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
-			let fns := resolve_trusted_v(E, fns_v)
-			if (is_leaf(fns)) { pred_check_r(run_fn, go, T_v, E, fuel, next, v, k) }
-			else { fns.fst(fns, d_v)(E, fuel, next, v, k) }
-		}
-		else { pred_check_r(run_fn, go, T_v, E, fuel, next, v, k) })
+		if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
+		else {
+			let fl1 := nat_pred(fuel)
+			if (is_type_v(T_v)) {
+				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+				let fns := resolve_trusted_v(E, fns_v)
+				if (is_leaf(fns)) { pred_check_r(run_fn, go, T_v, E, fl1, next, v, k) }
+				else { fns.fst(fns, d_v)(E, fl1, next, v, k) }
+			}
+			else { pred_check_r(run_fn, go, T_v, E, fl1, next, v, k) }
+		})
 
 	let assume_for := {run_fn} => {
 		let wd_fn := with_data_for(run_fn)
@@ -160,11 +164,12 @@ raw {
 	}
 
 	let fast_check := {run_fn, T_v} => {E, fuel, next, v, k} =>
-		if (is_type_v(T_v)) {
+		if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
+		else if (is_type_v(T_v)) {
 			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
 			let fns := resolve_trusted_v(E, fns_v)
 			if (is_leaf(fns)) { check_for(run_fn)(T_v)(E, fuel, next, v, k) }
-			else { fns.fst(fns, d_v)(E, fuel, next, v, k) }
+			else { fns.fst(fns, d_v)(E, nat_pred(fuel), next, v, k) }
 		}
 		else { check_for(run_fn)(T_v)(E, fuel, next, v, k) }
 
@@ -205,7 +210,10 @@ raw {
 	let s_as_step := {run_fn, self, fuel, next, b, x, stack, k} => {
 		let (T_v0, fn_v) := unpack_v2(Val.right(b))
 		let T_v := Eval.unbox_val(self, T_v0)
-		if (not(Eval.is_check(self)) || Eval.sure(self)) {
+		let meter_bypass :=
+			(not(is_leaf(Eval.user_ext(self))) && not(is_former_v(T_v, "UsagePi") || is_former_v(T_v, "EffectPi") || is_former_v(T_v, "SensNat"))) ||
+			(not(is_leaf(Eval.cap(self))) && not(is_former_v(T_v, "BoundedPi")))
+		if (not(Eval.is_check(self)) || Eval.sure(self) || meter_bypass) {
 			run_fn(self, fuel, next, Machine.run(fn_v, x, stack), k)
 		}
 		else {
@@ -235,11 +243,15 @@ raw {
 		}
 	}
 
-	/// `S` step hook for dual-mode primitives (`mk_prim(rt_fn, chk_step, payload)`)
+	/// `S` step hook for vetted dual-mode primitives (`mk_prim(rt_fn, chk_step, payload)`)
 	let s_prim_step := {run_fn, self, fuel, next, f, b, x, stack, k} => {
 		let (fns_v, payload_v) := unpack_v2(Val.right(b))
 		if (Val.is_fork(fns_v) && Val.is_conc(Val.right(fns_v))) {
-			Val.conc_val(Val.right(fns_v))(pair(run_fn, pair(self, pair(fuel, pair(next, pair(f, pair(payload_v, pair(x, pair(stack, k)))))))))
+			let chk_fn := resolve_trusted_prim_v(self, Val.right(fns_v))
+			if (not(is_leaf(chk_fn))) {
+				chk_fn(pair(run_fn, pair(self, pair(fuel, pair(next, pair(f, pair(payload_v, pair(x, pair(stack, k)))))))))
+			}
+			else { run_fn(self, fuel, next, Machine.run(Val.prim_apply, x, cons(MFrame.S(b, x), stack)), k) }
 		}
 		else { run_fn(self, fuel, next, Machine.run(Val.prim_apply, x, cons(MFrame.S(b, x), stack)), k) }
 	}
@@ -297,11 +309,11 @@ raw {
 			if (is_fork(cf) && cf.fst == "Eq") {
 				both(with_subst(x, Val.true, with_eq(cf.snd, cx, self)), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
-			else if (is_type_v(cf)) {
+			else if (is_trusted_type(self, cf)) {
 				both(fast_assume(run_fn, cf)(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (not(Val.is_if_triage(f))) { Why.unsure(Why.stuck("Triage")) }
-			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), with_fact_r(run_fn, cf, cx, Val.false, self)) }
+			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), self) }
 			else { Why.wall(Why.barrier("Inspect", "NonData")) }
 		}
 		else { Why.unsure(Why.stuck("Abstract")) }
@@ -475,7 +487,7 @@ raw {
 		else { advance_ev_step(E, fuel, m0) }
 	}
 
-	let run_res_yield :: {run_fn : Tree, E : Eval, fl : Nat, next : Nat, m0_s : Tree, k : Tree} -> Tree :=> {
+	run_res_yield :: {run_fn : Tree, E : Eval, fl : Nat, next : Nat, m0_s : Tree, k : Tree} -> Tree :=> {
 		let m := settle_entry(E, m0_s)
 		if (Machine.is_done(m)) { k(E, fl, next, Machine.unwrap_result(m)) }
 		else if (is_pruned_app(E.app)) { pruned_res(E, fl) }
@@ -484,7 +496,7 @@ raw {
 		else { run_step(run_fn, E, nat_pred(fl), next, m, k) }
 	}
 
-	let run_dispatch :: {run_fn : Tree, E : Eval, next : Nat, k : Tree, fm : Tree} -> Tree :=> {
+	run_dispatch :: {run_fn : Tree, E : Eval, next : Nat, k : Tree, fm : Tree} -> Tree :=> {
 		let (fl, m0_s) := fm
 		if (Machine.is_done(m0_s)) { k(E, fl, next, Machine.unwrap_result(m0_s)) }
 		else if (not(is_leaf(E.resolve))) { run_res_yield(run_fn, E, fl, next, m0_s, k) }

@@ -194,7 +194,6 @@ raw {
 	type_data_v := type_data_v
 	type_former_v := type_former_v
 	type_meta_v := type_meta_v
-	fam_level := fam_level
 	fn_t_v := fn_t_v
 	define_asm := define_asm
 	check_of_v := check_of_v

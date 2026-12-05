@@ -241,12 +241,11 @@ raw {
 	let sigma_fns := Former.mk(sigma_chk, sigma_asm, "Sigma", [],
 		{d_v} => { let (A_v, fam_v) := unpack_v2(d_v); Shape.dep(A_v, fam_v, true, Val.leaf) },
 		Facets.of_path(sigma_path_chk, sigma_path_asm))
-	/// Universe level of a constant family `K(B)` without inspecting symbolic callbacks
-	fam_level : TypeFamK -> Nat := triage(0, {_} => 0, {l, r} => if (is_leaf(l)) { type_level(r) } else { 0 })
 	Sigma : {A : TypeVal, fam : TypeFamK} -> TypeVal :=>
-		Former.at(type_level(A).max(fam_level(fam)), pair(A, fam), sigma_fns)
+		Former.at(type_level(A), pair(A, fam), sigma_fns)
 	sigma_t_v : {A_v : Val, fam_v : Val} -> Val :=> Former.val(0, Val.fork(A_v, fam_v), sigma_fns)
-	Pair : {A : TypeVal, B : TypeVal} -> TypeVal :=> Sigma(A, {_x} => B)
+	Pair : {A : TypeVal, B : TypeVal} -> TypeVal :=>
+		Former.at(type_level(A).max(type_level(B)), pair(A, {_x} => B), sigma_fns)
 	pair_t_v : {A_v : Val, B_v : Val} -> Val :=> sigma_t_v(A_v, Val.fork(Val.leaf, B_v))
 
 	/// Dependent function type `PiRaw(A, fam)` (`"Rec"` = total lexicographic, `"PartialRec"` = partial)
@@ -374,10 +373,7 @@ raw {
 				}
 			}
 			else if (x == g && Val.is_triage(f)) {
-				if (backing == "None") {
-					if (f == Val.conc(fam_level)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
-					else { Why.wall(Why.barrier("Inspect", "Callback")) }
-				}
+				if (backing == "None") { Why.wall(Why.barrier("Inspect", "Callback")) }
 				else { Eval.exec(self, fuel, next, Machine.run(f, backing.snd, stack), k) }
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
@@ -420,16 +416,18 @@ raw {
 		stuck_call_ok(pi_fns, Val.conc("Rec"), T_v, r, E, fl, nx, {fl1, nx1} => k(E, fl1, nx1, r), Why.unsure(Why.stuck("Call")))
 
 	mk_pi : {rec_tag : List(Nat), A : TypeVal, fam : TypeFamK} -> TypeVal :=>
-		Former.at(type_level(A).max(fam_level(fam)), pair(rec_tag, pair(A, fam)), pi_fns)
+		Former.at(type_level(A), pair(rec_tag, pair(A, fam)), pi_fns)
+	mk_fn : {rec_tag : List(Nat), A : TypeVal, B : TypeVal} -> TypeVal :=>
+		Former.at(type_level(A).max(type_level(B)), pair(rec_tag, pair(A, {_x} => B)), pi_fns)
 	mk_pi_v : {rec_tag : List(Nat), A_v : Val, fam_v : Val} -> Val :=>
 		Former.val(0, Val.fork(Val.conc(rec_tag), Val.fork(A_v, fam_v)), pi_fns)
 	pi_t_v : {A_v : Val, fam_v : Val} -> Val :=> mk_pi_v("Rec", A_v, fam_v)
 	fn_t_v : {A_v : Val, B_v : Val} -> Val :=> pi_t_v(A_v, Val.fork(Val.leaf, B_v))
 
 	PiRaw : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("Rec", A, fam)
-	Fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> PiRaw(A, {_x} => B)
+	Fn : {A : TypeVal, B : TypeVal} -> TypeVal :=> mk_fn("Rec", A, B)
 	PartialPi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> mk_pi("PartialRec", A, fam)
-	PartialFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> PartialPi(A, {_x} => B)
+	PartialFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> mk_fn("PartialRec", A, B)
 
 	/// Parameterized builder for extended `Pi`-like function formers (`QuotPi`, `BoundedPi`, `UsagePi`, `EffectPi`, `SensitiveNatOf`).
 	/// Shares tag fast-paths, `Chk.quant`, `fiber_level_ok`, `typed_chk` (recursive call tail typing), and base `pi_t_v` assumption/refutation.

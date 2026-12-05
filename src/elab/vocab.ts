@@ -13,6 +13,7 @@ import { stringToTree } from "./literals.js"
 
 export type SugarName =
   | "Pi"            // binder->Pi type desugar target + gate
+  | "Arrow"         // non-dependent `A -> B` type desugar target (optional; falls back to `Pi`)
   | "zero" | "succ" // numeric literals
   | "cond"          // if
   | "tree_eq"       // `==` infix equality and `if let` tag comparison

@@ -18,6 +18,7 @@ UsagePi := R.UsagePi
 
 elab_settings := [
 	pair("Pi", mk_world_pi(R.LinearPi)),
+	pair("Arrow", mk_world_arrow(R.LinearFn)),
 	pair("type_world", W.LinearType_1),
 	pair("as", W.as_in_world(W.LinearType_1))
 ]

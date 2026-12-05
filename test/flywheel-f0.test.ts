@@ -304,7 +304,7 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
       expect(seedRes.skipped).toEqual([])
       const seedEng = seedRes.compiled.find(c => c.name === "seed_engine")
       expect(seedEng).toBeDefined()
-      expect(seedEng!.arity).toBe(2)
+      expect(seedEng!.arity).toBe(3)
 
       // 2. Self-recursive helper passing `go` unchanged to itself (exact `t05_split_ctors` pattern)
       //    plus a failed peer that lifts `good_child` before failing on an unapplied lambda —
