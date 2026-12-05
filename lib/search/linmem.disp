@@ -1,0 +1,62 @@
+// Verified Linear-Memory Data Structures for Self-Hosted Disp Search/Optimization.
+// lint-allow-file(no-tree-type)
+//
+// Provides pure-Disp specifications of `Nat`-indexed linear maps & union-find whose hot
+// lookups (`lm_get`, `lm_uf_find`) follow the exact single-threaded assoc-list pattern that
+// `lowerAssocListToLinearMem` automatically lowers to O(1) Wasm-1 `Load`/`Store`, plus
+// kernel-verified read-after-write algebraic laws (`lm_law_get_set_same`, `lm_law_get_set_other`).
+open use "../kernel/prelude.disp"
+open use raw "../prelude.disp"
+open use raw "../nat.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+
+/// Empty linear-memory map (`List(Pair(Nat, Tree))` spec; lowers to zeroed Wasm-1 linear memory).
+LM_EMPTY : List(Tree) := []
+
+/// O(1) under Wasm-1 linear-memory lowering: lookup key `k : Nat`, returning `Some(v)` or `None`.
+rec lm_get : List(Tree) -> Nat -> Tree := {mem, k} =>
+	if (mem.is_nil) { None }
+	else if (mem.head.fst == k) { Some(mem.head.snd) }
+	else { lm_get(mem.tail, k) }
+
+/// Prepend `k -> v` binding (first binding wins; lowers to O(1) Wasm-1 `Store(k, stem(v))` in tail loops).
+lm_set : List(Tree) -> Nat -> Tree -> List(Tree) := {mem, k, v} =>
+	cons(pair(k, v), mem)
+
+/// Lookup `k` with default `dflt` (matches `uf_get` shape for direct O(1) linear-memory lowering).
+rec lm_get_or : List(Tree) -> Tree -> Tree -> Tree := {mem, k, dflt} =>
+	if (mem.is_nil) { dflt }
+	else if (mem.head.fst == k) { mem.head.snd }
+	else { lm_get_or(mem.tail, k, dflt) }
+
+/// Fuel-bounded union-find root lookup over `lm_get_or` (auto-lowers to O(1) Wasm-1 `Load` loop!).
+rec lm_uf_find_go : List(Tree) -> Tree -> Nat -> Tree := {parent, id, fuel} =>
+	if (is_zero(fuel)) { id }
+	else {
+		let p := lm_get_or(parent, id, id)
+		if (p == id) { id } else { lm_uf_find_go(parent, p, nat_pred(fuel)) }
+	}
+
+lm_uf_find : List(Tree) -> Tree -> Tree := {parent, id} => lm_uf_find_go(parent, id, 64)
+
+lm_uf_union : List(Tree) -> Tree -> Tree -> List(Tree) := {parent, a, b} => {
+	let ra := lm_uf_find(parent, a)
+	let rb := lm_uf_find(parent, b)
+	if (ra == rb) { parent } else { cons(pair(ra, rb), parent) }
+}
+
+lm_uf_same : List(Tree) -> Tree -> Tree -> Bool := {parent, a, b} =>
+	lm_uf_find(parent, a) == lm_uf_find(parent, b)
+
+// ---- Kernel-verified algebraic laws (checked under `--strict-kernel`)
+
+/// Read-after-write at the same key: `lm_get(lm_set(m, k, v), k) == Some(v)` for all `m, k, v`.
+lm_law_get_set_same : {m : List(Tree), k : Nat, v : Tree} -> Eq(lm_get(lm_set(m, k, v), k), Some(v)) :=> t
+
+/// Read-after-write at distinct keys: if `k1 != k2`, `lm_get(lm_set(m, k1, v), k2) == lm_get(m, k2)`.
+lm_law_get_set_other : {m : List(Tree), k1 : Nat, k2 : Nat, v : Tree, h : Eq(k1 == k2, false)} ->
+	Eq(lm_get(lm_set(m, k1, v), k2), lm_get(m, k2)) :=> t
+
+/// Empty map lookup always returns `None`.
+lm_law_get_empty : {k : Nat} -> Eq(lm_get(LM_EMPTY, k), None) :=> t

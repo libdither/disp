@@ -14,7 +14,7 @@ import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
-import { RefinementStore, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
+import { RefinementStore, computeKernelHash, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
 
 /// High-leverage engine loops that warrant a one-line stderr hint when missing from the cache.
 const HOT_WATCHED_ENGINE_NAMES = new Set(["advance_ev", "seed_engine", "t05_engine"])
@@ -34,7 +34,13 @@ export interface OptInstaller {
 /// `warnMissingHot` is set so watched hot engines can still report cache misses).
 export function createOptInstaller(
   session: Session<Tree> | undefined,
-  opts: { objective?: string; storeDir?: string; requireExisting?: boolean; warnMissingHot?: boolean } = {},
+  opts: {
+    objective?: string
+    storeDir?: string
+    requireExisting?: boolean
+    warnMissingHot?: boolean
+    requireKernelHash?: string
+  } = {},
 ): OptInstaller | null {
   if (!session || !opts.objective || !("registerWasmMorphism" in session)) return null
   const wasmSess = session as unknown as WasmEvalSession
@@ -42,6 +48,7 @@ export function createOptInstaller(
   const store = new RefinementStore(dir)
   const storeEmpty = store.stats().specs === 0
   if (opts.requireExisting && storeEmpty && !opts.warnMissingHot) return null
+  const expectedKernelHash = opts.requireKernelHash ?? (wasmSess.strictKernel ? computeKernelHash() : undefined)
   const hashMemo = new Map<number, string>()
   const seen = new Set<number>()
   const installed: string[] = []
@@ -71,6 +78,7 @@ export function createOptInstaller(
       target: "wasm-0",
       tier: 2,
       strictKernel: wasmSess.strictKernel,
+      requireKernelHash: expectedKernelHash,
     })
     if (!best) {
       if (wasmSess.strictKernel) skippedStrict.push(item.name)

@@ -32,6 +32,7 @@ import {
   ensureLayer1U64Certified,
   verifyLayer1AutoCompiledDef,
 } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
+import { calibrateHardwareCostModel, predictModuleLatencyNs } from "../evaluators/wasm-eval/flywheel/cost-model.js"
 
 const args = process.argv.slice(2)
 const hasFlag = (f: string) => args.includes(f)
@@ -96,6 +97,7 @@ if (compiled.length === 0) {
 
 const receiptDir = storeDir ?? DEFAULT_STORE_DIR
 const store = storeDir ? new RefinementStore(storeDir) : null
+const costModel = store ? calibrateHardwareCostModel(session, { reps: 100 }) : undefined
 const hashMemo = new Map<number, string>()
 const kernelHash = computeKernelHash()
 
@@ -216,7 +218,8 @@ for (const def of compiled) {
         wasmOps: def.ops,
         instrCount: def.ops,
         wasmBytes: bytes?.length,
-        jitNs: Math.max(10, def.ops * 4),
+        calibratedNs: predictModuleLatencyNs(def.wasmModule, costModel),
+        jitNs: predictModuleLatencyNs(def.wasmModule, costModel),
       },
       wasmBytesB64: bytes ? Buffer.from(bytes).toString("base64") : undefined,
     })
