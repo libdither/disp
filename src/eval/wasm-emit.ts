@@ -102,7 +102,7 @@ function section(out: number[], id: number, body: number[]): void {
 }
 
 export interface EmittedWasm {
-  bytes: Uint8Array
+  bytes: Uint8Array<ArrayBuffer>
   tconsts: TreeConstEntry[]
   exports: Record<string, { arity: number }>
 }
