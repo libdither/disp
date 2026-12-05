@@ -1,0 +1,42 @@
+// Phase A unit tests for `lib/frontend/{cir,bracket,readback}.disp`.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "cir.disp"
+open use raw "bracket.disp"
+open use raw "readback.disp"
+
+// Identity, K, flip, compose
+let id_cir := cir_lam("x", cir_var("x"))
+let k_cir := cir_lam("x", cir_lam("y", cir_var("x")))
+let eta_cir := cir_lam("f", cir_lam("x", cir_app(cir_var("f"), cir_var("x"))))
+let flip_cir := cir_lam("f", cir_lam("x", cir_lam("y", cir_app(cir_app(cir_var("f"), cir_var("y")), cir_var("x")))))
+
+test cir_core_to_tree(id_cir) = ({x} => x)
+test cir_core_to_tree(k_cir) = ({x, _y} => x)
+test cir_core_to_tree(eta_cir) = ({f, x} => f(x))
+test cir_core_to_tree(flip_cir) = ({f, x, y} => f(y, x))
+
+// 7-arg and 8-arg argument collector (`COLLECT_MIN = 7`) must match host `cir.ts` bit-for-bit!
+let f7_cir :=
+	cir_lam("a", cir_lam("b", cir_lam("c", cir_lam("d", cir_lam("e", cir_lam("f", cir_lam("g",
+		cir_app(cir_app(cir_lit(t), cir_var("a")), cir_app(cir_app(cir_lit(t), cir_var("d")), cir_var("g"))))))))))
+let f7_host := {a, _b, _c, d, _e, _f, g} => t(a, t(d, g))
+test cir_core_to_tree(f7_cir) = f7_host
+
+let f8_cir :=
+	cir_lam("a", cir_lam("b", cir_lam("c", cir_lam("d", cir_lam("e", cir_lam("f", cir_lam("g", cir_lam("h",
+		cir_app(cir_app(cir_lit(t), cir_var("b")),
+		cir_app(cir_app(cir_lit(t), cir_var("e")),
+		cir_app(cir_app(cir_lit(t), cir_var("a")), cir_var("h"))))))))))))
+let f8_host := {a, b, _c, _d, e, _f, _g, h} => t(b, t(e, t(a, h)))
+test cir_core_to_tree(f8_cir) = f8_host
+
+// Tree substitution & abstract module face readback
+let hyp_a := pair("__hyp", 1)
+let hyp_b := pair("__hyp", 2)
+let sample_tree := t(t(hyp_a), t(t, hyp_b))
+test tree_subst([pair(hyp_a, 3), pair(hyp_b, 5)], sample_tree) = t(t(3), t(t, 5))
+
+let face_fn := abstract_face(["a", "b"], [pair(hyp_a, "a"), pair(hyp_b, "b")], sample_tree)
+test face_fn(3, 5) = t(t(3), t(t, 5))
+test face_fn(t, t(t)) = t(t(t), t(t, t(t)))

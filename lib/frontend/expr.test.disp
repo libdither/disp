@@ -1,0 +1,69 @@
+// Phase B unit tests for `lib/frontend/expr.disp`.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "cir.disp"
+open use raw "bracket.disp"
+open use raw "expr.disp"
+
+let base_env := mk_elab_env(
+	[
+		pair("zero", zero),
+		pair("succ", succ),
+		pair("cond", cond),
+		pair("tree_eq", tree_eq),
+		pair("not", not),
+		pair("true", true),
+		pair("false", false),
+		pair("pair_fst", pair_fst),
+		pair("pair_snd", pair_snd),
+		pair("is_nil", is_nil),
+		pair("head", head),
+		pair("tail", tail),
+		pair("fix", fix),
+		pair("cons", cons),
+		pair("nil", nil)
+	],
+	[pair("M", [pair("val", 42)])],
+	true
+)
+
+// Numeric literal, string literal, list literal
+let r_num := elab_expr_to_tree(base_env, pair("Num", 5))
+test r_num.fst = "Ok"
+test r_num.snd.fst = 5
+
+let r_list := elab_expr_to_tree(base_env, pair("List", [pair("Num", 1), pair("Num", 2), pair("Num", 3)]))
+test r_list.fst = "Ok"
+test r_list.snd.fst = [1, 2, 3]
+
+// Lambda + FV-closed `If` + `==` + `.fst` + `.snd` + `LetPair`
+let swap_if_expr :=
+	pair("Lam", pair("p",
+		pair("LetPair", pair(pair("a", "b"), pair(pair("Var", "p"),
+			pair("If", pair(
+				pair("BinOp", pair("==", pair(pair("Var", "a"), pair("Num", 0)))),
+				pair(pair("Var", "b"), pair("Var", "a")))))))))
+let r_swap := elab_expr_to_tree(base_env, swap_if_expr)
+test r_swap.fst = "Ok"
+let swap_fn := r_swap.snd.fst
+test swap_fn(pair(0, 7)) = 7
+test swap_fn(pair(3, 7)) = 3
+
+// Recursive `Rec` list length (exact semantics!)
+let len_expr :=
+	pair("Rec", pair("go",
+		pair("Lam", pair("xs",
+			pair("If", pair(
+				pair("Field", pair(pair("Var", "xs"), "is_nil")),
+				pair(
+					pair("Num", 0),
+					pair("App", pair(pair("Var", "succ"), pair("App", pair(pair("Var", "go"), pair("Field", pair(pair("Var", "xs"), "tail")))))))))))))
+let r_len := elab_expr_to_tree(base_env, len_expr)
+test r_len.fst = "Ok"
+test r_len.snd.fst([10, 20, 30, 40]) = 4
+
+// Static module field read logs `ReadField`
+let r_mod := elab_expr_to_tree(base_env, pair("Field", pair(pair("Var", "M"), "val")))
+test r_mod.fst = "Ok"
+test r_mod.snd.fst = 42
+test r_mod.snd.snd.head.fst = "ReadField"
