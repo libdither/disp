@@ -209,6 +209,7 @@ raw {
 		else if (kind == "LSet") { fixed({s} => set_local(false, arg, s)) }
 		else if (kind == "LTee") { fixed({s} => set_local(true, arg, s)) }
 		else if (kind == "Const") { fixed({s} => next_o(push(arg, s))) }
+		else if (kind == "TConst") { fixed({s} => next_o(push(arg, s))) }
 		else if (kind == "TLeaf") { fixed({s} => next_o(push(t, s))) }
 		else if (kind == "Drop") { fixed({s} => with_pop(s, {_v, s1} => next_o(s1))) }
 		else if (kind == "Br") { fixed({s} => br_o(arg, s)) }

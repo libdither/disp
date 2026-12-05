@@ -254,4 +254,13 @@ test Wasm.result(Wasm.exec_tree(wtm_add, [4, 5], [], big)) = 9
 test Wasm.status(Wasm.exec_tree(wtm_add, [4, 5], [], big)) = "Done"
 // Out-of-bounds call target traps
 test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Call(5)]), [], [], 10)) = "Trap"
+
+// ---- TConst (9th tree op): O(1) constant-tree handle push
+let wt_tconst := WTFunc.new(1, 0, 0, [
+	WInstr.LGet(0), WInstr.TConst("Some"), WInstr.TEq,
+	WInstr.If([WInstr.TConst(pair("Ok", 42))], [WInstr.TConst("None")])
+])
+test Wasm.result(Wasm.exec_tree(wt_tconst, ["Some"], [], big)) = pair("Ok", 42)
+test Wasm.result(Wasm.exec_tree(wt_tconst, ["Other"], [], big)) = "None"
+test Wasm.ops(Wasm.exec_tree(wt_tconst, ["Some"], [], big)) = 5
 // the theorems themselves: proofs.test.disp

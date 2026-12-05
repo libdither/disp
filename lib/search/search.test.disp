@@ -1,0 +1,61 @@
+// Unit tests for Phase F2 self-hosted pure-Disp specs: `eff.disp`, `egraph.disp`, and `sat.disp`.
+// lint-allow-file(no-tree-type)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "eff.disp"
+open use raw "egraph.disp"
+open use raw "sat.disp"
+
+// ---- 1. Algebraic Effects (`Eff`): pure, replay, and 0-LLM budgeted handlers
+let eff_prog := Eff.bind(
+	Eff.op("Eval", 10, {v} => Eff.pure(v)),
+	{x} => Eff.bind(
+		Eff.op("Propose", x, {y} => Eff.pure(y)),
+		{z} => Eff.pure(pair(x, z))))
+
+test Eff.run_pure(Eff.pure(42)) = Some(42)
+test Eff.run_pure(eff_prog) = None
+
+let replay_log := [pair(pair("Eval", 10), 20), pair(pair("Propose", 20), 99)]
+test Eff.handle_replay(replay_log, eff_prog) = Some(pair(20, 99))
+
+// Budget 0 on "Propose" = strict 0-LLM mode (aborts before invoking LLM oracle)
+test Eff.handle_budget("Propose", 0, {_tag, arg} => succ(arg), eff_prog) = None
+// Budget 1 on "Propose" allows the single proposal cleanly
+test Eff.handle_budget("Propose", 1, {_tag, arg} => succ(arg), eff_prog) = Some(pair(11, 12))
+
+// ---- 2. Self-hosted E-Graph (`eg_empty`, `eg_add_node`, `eg_merge`, `eg_equiv`)
+let r_a := eg_add_node(eg_empty, pair("a", []))
+let r_b := eg_add_node(r_a.fst, pair("b", []))
+let r_fa := eg_add_node(r_b.fst, pair("f", [r_a.snd]))
+let r_fb := eg_add_node(r_fa.fst, pair("f", [r_b.snd]))
+let eg0 := r_fb.fst
+test eg_equiv(eg0, r_a.snd, r_b.snd) = false
+test eg_equiv(eg0, r_fa.snd, r_fb.snd) = false
+
+// Merging `a == b` must trigger congruence closure `f(a) == f(b)`!
+let eg1 := eg_merge(eg0, r_a.snd, r_b.snd)
+test eg_equiv(eg1, r_a.snd, r_b.snd) = true
+test eg_equiv(eg1, r_fa.snd, r_fb.snd) = true
+
+// ---- 3. Self-hosted SAT Solver (`sat_solve`, `sat_verify`)
+// SAT instance: (x0 \/ x1) /\ (~x0 \/ x2) /\ (~x1 \/ ~x2) /\ (x0)
+let sat_cnf := [
+	[sat_pos(0), sat_pos(1)],
+	[sat_neg(0), sat_pos(2)],
+	[sat_neg(1), sat_neg(2)],
+	[sat_pos(0)]
+]
+let sat_res := sat_solve(sat_cnf, [0, 1, 2])
+test sat_res.fst = "Some"
+test sat_verify(sat_cnf, sat_res.snd) = true
+
+// UNSAT instance: (x0 \/ x1) /\ (~x0 \/ x1) /\ (x0 \/ ~x1) /\ (~x0 \/ ~x1)
+let unsat_cnf := [
+	[sat_pos(0), sat_pos(1)],
+	[sat_neg(0), sat_pos(1)],
+	[sat_pos(0), sat_neg(1)],
+	[sat_neg(0), sat_neg(1)]
+]
+test sat_solve(unsat_cnf, [0, 1]) = None

@@ -1649,3 +1649,114 @@ fn module_call_traps_and_depth_guard() {
     let m1 = a.wasm_measure(h_opt, &[42], &[], 1000, 1).unwrap();
     assert_eq!((m0.graded.status, m0.graded.value), (m1.graded.status, m1.graded.value));
 }
+
+#[test]
+fn tconst_grade_jit_egraph_and_roundtrip() {
+    use crate::wasm::WInstr::TConst;
+    let mut a = Arena::new();
+    let tag_some = a.string_tree("Some");
+    let tag_none = a.string_tree("None");
+    let f = tfunc(
+        1,
+        0,
+        0,
+        vec![
+            LGet(0),
+            TChild0,
+            TConst(tag_some),
+            TEq,
+            If(vec![LGet(0), TChild1], vec![TConst(tag_none), TLeaf, TMkFork]),
+        ],
+    );
+    let h = a.encode_func(&f);
+    assert_eq!(a.decode_func(h).as_ref(), Some(&f), "TConst encode/decode round-trip");
+
+    let n7 = tnat(&mut a, 7);
+    let some7 = a.fork(tag_some, n7);
+    let none = a.fork(tag_none, LEAF_ID);
+    assert_eq!(both_tree(&mut a, &f, &[some7]), (WStatus::Done, n7));
+    assert_eq!(both_tree(&mut a, &f, &[none]), (WStatus::Done, none));
+
+    // E-graph lifts & lowers TConst cleanly (and simplifies `(tchild0 (tmkfork (tconst tag_some) x))` -> `(tconst tag_some)`)
+    let messy = tfunc(1, 0, 0, vec![TConst(tag_some), LGet(0), TMkFork, TChild0]);
+    let hm = a.encode_func(&messy);
+    let (hopt, rep) = a.wasm_egraph_optimize(hm, &crate::wasm::egraph::EgraphOpts::default()).unwrap();
+    assert!(rep.changed && rep.ops_after < rep.ops_before);
+    let opt_fn = a.decode_func(hopt).unwrap();
+    assert_eq!(both_tree(&mut a, &opt_fn, &[n7]), (WStatus::Done, tag_some));
+}
+
+#[test]
+fn memo_aware_recursive_morphism_handles_shared_dag() {
+    use crate::wasm::WModule;
+    let mut a = Arena::new();
+    // Recursive `occurs(haystack, needle)` over shared binary trees:
+    // if haystack == needle => tt; else if tag(haystack) == 1 => occurs(child0, needle);
+    // else if tag(haystack) == 2 => if occurs(child0, needle) == tt => tt else occurs(child1, needle); else ff.
+    let f_occurs = tfunc(
+        2,
+        0,
+        0,
+        vec![
+            LGet(0),
+            LGet(1),
+            TEq,
+            If(
+                vec![TLeaf],
+                vec![
+                    LGet(0),
+                    TTag,
+                    Const(1),
+                    Bin(BinOp::Eq),
+                    If(
+                        vec![LGet(0), TChild0, LGet(1), Call(0)],
+                        vec![
+                            LGet(0),
+                            TTag,
+                            Const(2),
+                            Bin(BinOp::Eq),
+                            If(
+                                vec![
+                                    LGet(0),
+                                    TChild0,
+                                    LGet(1),
+                                    Call(0),
+                                    TTag,
+                                    Const(0),
+                                    Bin(BinOp::Eq),
+                                    If(vec![TLeaf], vec![LGet(0), TChild1, LGet(1), Call(0)]),
+                                ],
+                                vec![TLeaf, TMkStem],
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    );
+    let m = WModule::single(f_occurs);
+    let prog = a.encode_module(&m);
+    // Build a depth-24 shared DAG (2^24 = 16.7M expanded paths, only 25 distinct nodes!)
+    let mut dag = LEAF_ID;
+    for _ in 0..24 {
+        dag = a.fork(dag, dag);
+    }
+    let s1 = a.stem(LEAF_ID);
+    let missing = a.stem(s1);
+    let spec = a.fork(LEAF_ID, s1); // dummy handle to register morphism on
+    assert!(a.register_wasm_morphism(spec, prog, 2));
+
+    let t0 = std::time::Instant::now();
+    let mut budget = 1i64 << 30;
+    let p = a.reduce(spec, dag, &mut budget).ok().unwrap();
+    let r = a.reduce(p, missing, &mut budget).ok().unwrap();
+    let elapsed_ms = t0.elapsed().as_millis();
+    assert_eq!(r, a.ff, "missing needle not found in depth-24 shared DAG");
+    assert!(elapsed_ms < 500, "memoized recursive DAG walk must stay O(|DAG|), took {elapsed_ms} ms");
+
+    // Second identical call hits the top-level apply memo table directly!
+    let memo_hits_before = a.counters.memo_hits;
+    let r2 = a.reduce(p, missing, &mut budget).ok().unwrap();
+    assert_eq!(r2, a.ff);
+    assert!(a.counters.memo_hits > memo_hits_before, "repeat morphism call must hit apply memo");
+}

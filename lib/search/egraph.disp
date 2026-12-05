@@ -1,0 +1,98 @@
+// Phase F2: Self-hosted pure-Disp Union-Find & E-Graph specification.
+// Written in clean first-order Disp so Phase F0a/F0b auto-compiles its hot lookup, union,
+// and congruence helpers directly to native `WTModule` code under `strictKernel: true`.
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "../option.disp"
+
+	// ---- First-order assoc-list map helpers (auto-compilable via F0a/F0b!)
+	rec uf_get : List(Tree) -> Tree -> Tree := {table, key} =>
+		if (table.is_nil) { key }
+		else if (table.head.fst == key) { table.head.snd }
+		else { uf_get(table.tail, key) }
+
+	rec uf_put : List(Tree) -> Tree -> Tree -> List(Tree) := {table, key, val} =>
+		if (table.is_nil) { [pair(key, val)] }
+		else if (table.head.fst == key) { cons(pair(key, val), table.tail) }
+		else { cons(table.head, uf_put(table.tail, key, val)) }
+
+	/// Fuel-bounded Union-Find root lookup (guaranteed total; auto-compilable to `WTModule`).
+	rec uf_find_go : List(Tree) -> Tree -> Nat -> Tree := {parent, id, fuel} =>
+		if (is_zero(fuel)) { id }
+		else {
+			let p := uf_get(parent, id)
+			if (p == id) { id } else { uf_find_go(parent, p, nat_pred(fuel)) }
+		}
+
+	uf_find : List(Tree) -> Tree -> Tree := {parent, id} => uf_find_go(parent, id, 64)
+
+	/// Union two e-class ids (points `find(a)` to `find(b)` when distinct).
+	uf_union : List(Tree) -> Tree -> Tree -> List(Tree) := {parent, a, b} => {
+		let ra := uf_find(parent, a)
+		let rb := uf_find(parent, b)
+		if (ra == rb) { parent } else { uf_put(parent, ra, rb) }
+	}
+
+	/// Are `a` and `b` in the same e-class?
+	uf_same : List(Tree) -> Tree -> Tree -> Bool := {parent, a, b} =>
+		uf_find(parent, a) == uf_find(parent, b)
+
+	/// Canonicalize an e-node `pair(op, children)` against union-find table `parent`.
+	rec eg_canon_list : List(Tree) -> List(Tree) -> List(Tree) := {parent, xs} =>
+		if (xs.is_nil) { [] } else { cons(uf_find(parent, xs.head), eg_canon_list(parent, xs.tail)) }
+
+	eg_canon_node : List(Tree) -> Tree -> Tree := {parent, node} =>
+		pair(node.fst, eg_canon_list(parent, node.snd))
+
+	/// Lookup a canonical e-node in `nodes : List(Pair(node, cid))`.
+	rec eg_lookup_node : List(Tree) -> Tree -> Tree := {nodes, key} =>
+		if (nodes.is_nil) { None }
+		else if (nodes.head.fst == key) { Some(nodes.head.snd) }
+		else { eg_lookup_node(nodes.tail, key) }
+
+	/// Single congruence rebuild pass over `nodes`: merges any two e-classes that share a
+	/// canonical e-node after prior unions.
+	rec eg_rebuild_go : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, seen, nodes} =>
+		if (nodes.is_nil) { parent }
+		else {
+			let cn := eg_canon_node(parent, nodes.head.fst)
+			let cid := uf_find(parent, nodes.head.snd)
+			let hit := eg_lookup_node(seen, cn)
+			if (hit.fst == "Some") {
+				let p2 := uf_union(parent, cid, hit.snd)
+				eg_rebuild_go(p2, seen, nodes.tail)
+			} else {
+				eg_rebuild_go(parent, cons(pair(cn, cid), seen), nodes.tail)
+			}
+		}
+
+	/// Empty e-graph state: `pair(parent_map, pair(node_table, next_id))`.
+	eg_empty : Tree := pair([], pair([], zero))
+
+	/// Add an e-node `pair(op, child_ids)` to the e-graph, returning `pair(egraph', cid)`.
+	eg_add_node : Tree -> Tree -> Tree := {eg, node} => {
+		let (parent, nodes, next_id) := eg
+		let cn := eg_canon_node(parent, node)
+		let hit := eg_lookup_node(nodes, cn)
+		if (hit.fst == "Some") { pair(eg, uf_find(parent, hit.snd)) }
+		else {
+			let id := next_id
+			let eg2 := pair(parent, pair(cons(pair(cn, id), nodes), succ(id)))
+			pair(eg2, id)
+		}
+	}
+
+	/// Merge two e-classes in `eg` and run congruence closure rebuild.
+	eg_merge : Tree -> Tree -> Tree -> Tree := {eg, a, b} => {
+		let (parent, nodes, next_id) := eg
+		let p1 := uf_union(parent, a, b)
+		let p2 := eg_rebuild_go(p1, [], nodes)
+		pair(p2, pair(nodes, next_id))
+	}
+
+	/// Check equivalence of two e-class ids in `eg`.
+	eg_equiv : Tree -> Tree -> Tree -> Bool := {eg, a, b} =>
+		uf_same(eg.fst, a, b)
+}
