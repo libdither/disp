@@ -1,14 +1,40 @@
 <script lang="ts">
-  // External read-only syntax view lens over a canonical Disp buffer.
+  // Live Bidirectional Syntax Lens Editor over a canonical Disp buffer.
   //
-  // Completely decoupled from Disp's inline parser and worker: canonical source stays
-  // Disp so execution, typechecking, error spans, undo history, and the Tree Inspector
-  // keep working without ever clobbering the user's code.
+  // Powered by Disp's Flywheel-compiled WebAssembly lens (`lens_kernel.wasm` from
+  // `lib/syntax/lens.disp`):
+  //   - Projects canonical Disp into editable Haskell, Rust, Python, Scheme, or Elixir
+  //     with item-level CST preservation, comment trivia, and verbatim `@disp` islands.
+  //   - Edits made directly in the target language run `retentive_put_items` in WASM:
+  //     unchanged items stay byte-for-byte untouched in Disp (`GetPut ✓`), modified or
+  //     inserted items adopt the file's inferred `StyleProfile`, and mid-keystroke
+  //     syntax errors stay safely buffered as `PendingHole` without clobbering Disp.
+  import { onDestroy, onMount } from 'svelte'
+  import { base } from '$app/paths'
+  import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state'
+  import {
+    Decoration,
+    EditorView,
+    WidgetType,
+    highlightActiveLine,
+    highlightActiveLineGutter,
+    keymap,
+    lineNumbers,
+    type DecorationSet
+  } from '@codemirror/view'
+  import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
   import {
     SYNTAX_VIEWS,
-    projectDispToView,
+    tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
+  import {
+    projectDispWithLens,
+    putViewToCanonical,
+    type LensProjection,
+    type ProjectionPutResult
+  } from '$lib/editor/bidirectional-lens'
+  import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import type { RunOutcome } from '$lib/disp/protocol'
   import type { InspectorError } from '$lib/playground/Inspector.svelte'
 
@@ -22,6 +48,7 @@
     activeErrorId: string | null
     hasNativePreset: boolean
     isFunctionName: (name: string) => boolean
+    onCanonicalPatch: (nextDispSource: string) => void
     onSelectLine: (canonLine: number) => void
     onEditInDisp: (canonLine: number) => void
     onOpenNativeSyntax: (viewId: SyntaxViewId) => void
@@ -38,104 +65,361 @@
     activeErrorId,
     hasNativePreset,
     isFunctionName,
+    onCanonicalPatch,
     onSelectLine,
     onEditInDisp,
     onOpenNativeSyntax,
     onSelectError
   }: Props = $props()
 
+  let engine = $state.raw<LensWasmEngine | null>(null)
+  let loadError = $state<string | null>(null)
+  let projection = $state.raw<LensProjection | null>(null)
+  let lastPut = $state.raw<ProjectionPutResult | null>(null)
+  let showSplitDisp = $state(false)
   let copied = $state(false)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
+  let editorHost: HTMLDivElement | undefined
+  let cmView: EditorView | undefined
+  let suppressDocChange = false
+  let lastSyncedDisp = ''
+  let lastSyncedViewId: SyntaxViewId | '' = ''
+
   const meta = $derived(SYNTAX_VIEWS.find((v) => v.id === viewId) ?? SYNTAX_VIEWS[0])
-  const projected = $derived(projectDispToView(source, viewId))
 
-  // Map canonical line -> last projected viewLine that came from that canonical line,
-  // so inline badges (→ value, ✓, ✗, error lens) attach once at the end of the item.
-  const lastViewLineForCanon = $derived.by(() => {
-    const m = new Map<number, number>()
-    for (const pl of projected.lines) {
-      m.set(pl.canonLine, pl.viewLine)
+  // ---- CodeMirror semantic highlighter + inline badges ----------------------
+
+  const setViewLangEffect = StateEffect.define<SyntaxViewId>()
+  const viewLangField = StateField.define<SyntaxViewId>({
+    create: () => 'rust',
+    update(val, tr) {
+      for (const e of tr.effects) if (e.is(setViewLangEffect)) val = e.value
+      return val
     }
-    return m
   })
 
-  type LineBadge =
-    | { kind: 'pass'; note: string }
-    | { kind: 'fail'; note: string; detail?: string }
-    | { kind: 'value'; text: string }
+  function buildTokenDecos(state: EditorState, lang: SyntaxViewId): DecorationSet {
+    const b = new RangeSetBuilder<Decoration>()
+    for (let ln = 1; ln <= state.doc.lines; ln++) {
+      const line = state.doc.line(ln)
+      const toks = tokenizeViewLine(line.text, lang)
+      let off = line.from
+      for (const tok of toks) {
+        const end = off + tok.text.length
+        if (tok.role !== 'var' && tok.text.trim()) {
+          b.add(off, end, Decoration.mark({ class: `svp-tok-${tok.role}` }))
+        }
+        off = end
+      }
+    }
+    return b.finish()
+  }
 
-  const badgesByViewLine = $derived.by(() => {
-    const map = new Map<number, LineBadge>()
-    if (!outcome) return map
-    for (const d of outcome.defs) {
-      const cLine = d.endLine ?? d.line
-      if (!cLine || !d.pretty) continue
-      // Skip function raw trees just like DispEditor (the Tree Inspector plays functions instead)
-      if (isFunctionName(d.name)) continue
-      const trimmed = d.pretty.trim()
-      if (!trimmed || trimmed.length > 72) continue
-      const vLine = lastViewLineForCanon.get(cLine) ?? projected.canonToView.get(cLine)
-      if (vLine != null && !map.has(vLine)) {
-        map.set(vLine, { kind: 'value', text: trimmed })
+  const tokenHighlightField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      if (tr.docChanged || tr.effects.some((e) => e.is(setViewLangEffect))) {
+        const lang = tr.state.field(viewLangField)
+        return buildTokenDecos(tr.state, lang)
       }
-    }
-    for (const t of outcome.tests) {
-      const cLine = t.endLine ?? t.line
-      if (!cLine) continue
-      const vLine = lastViewLineForCanon.get(cLine) ?? projected.canonToView.get(cLine)
-      if (vLine == null) continue
-      if (t.pass) {
-        map.set(vLine, { kind: 'pass', note: '✓' })
-      } else {
-        const detail = t.lhs || t.rhs ? `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}` : undefined
-        map.set(vLine, { kind: 'fail', note: '✗', detail })
-      }
-    }
-    return map
+      return deco
+    },
+    provide: (f) => EditorView.decorations.from(f)
   })
 
-  const errorsByViewLine = $derived.by(() => {
-    const map = new Map<number, InspectorError[]>()
-    for (const err of errors) {
+  interface ViewBadgeSpec {
+    line: number
+    kind: 'pass' | 'fail' | 'value' | 'error' | 'hole'
+    text: string
+    detail?: string
+    err?: InspectorError
+  }
+
+  class InlineBadgeWidget extends WidgetType {
+    spec: ViewBadgeSpec
+    onErr?: (err: InspectorError) => void
+    constructor(spec: ViewBadgeSpec, onErr?: (err: InspectorError) => void) {
+      super()
+      this.spec = spec
+      this.onErr = onErr
+    }
+    override eq(other: InlineBadgeWidget): boolean {
+      return (
+        this.spec.kind === other.spec.kind &&
+        this.spec.text === other.spec.text &&
+        this.spec.detail === other.spec.detail
+      )
+    }
+    override toDOM(): HTMLElement {
+      const el = document.createElement(this.spec.err ? 'button' : 'span')
+      el.className = `svp-cm-badge svp-cm-${this.spec.kind}`
+      el.textContent = this.spec.detail ? `${this.spec.text}  ${this.spec.detail}` : this.spec.text
+      if (this.spec.err && this.onErr) {
+        el.setAttribute('type', 'button')
+        const err = this.spec.err
+        el.onclick = (ev) => {
+          ev.stopPropagation()
+          this.onErr!(err)
+        }
+      }
+      return el
+    }
+    override ignoreEvent(): boolean {
+      return !this.spec.err
+    }
+  }
+
+  const setBadgesEffect = StateEffect.define<ViewBadgeSpec[]>()
+  const badgesField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      let next = tr.docChanged ? deco.map(tr.changes) : deco
+      for (const e of tr.effects) {
+        if (e.is(setBadgesEffect)) {
+          const b = new RangeSetBuilder<Decoration>()
+          const sorted = [...e.value].sort((a, c) => a.line - c.line)
+          for (const sp of sorted) {
+            if (sp.line < 1 || sp.line > tr.state.doc.lines) continue
+            const ln = tr.state.doc.line(sp.line)
+            if (sp.kind === 'pass') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-pass' }))
+            else if (sp.kind === 'fail') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-fail' }))
+            else if (sp.kind === 'hole') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-hole' }))
+            else if (sp.kind === 'error') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-err' }))
+            b.add(
+              ln.to,
+              ln.to,
+              Decoration.widget({
+                widget: new InlineBadgeWidget(sp, (err) => onSelectError(err)),
+                side: 1
+              })
+            )
+          }
+          next = b.finish()
+        }
+      }
+      return next
+    },
+    provide: (f) => EditorView.decorations.from(f)
+  })
+
+  function handleViewEdit(editedText: string) {
+    if (!engine) return
+    const res = putViewToCanonical(source, editedText, viewId, engine, projection?.spans)
+    lastPut = res
+    if (res.nextDispSource !== source) {
+      lastSyncedDisp = res.nextDispSource
+      onCanonicalPatch(res.nextDispSource)
+    }
+  }
+
+  // Re-project whenever `engine`, `viewId`, or external `source` changes
+  $effect(() => {
+    const eng = engine
+    const vid = viewId
+    const src = source
+    if (!eng) return
+    const proj = projectDispWithLens(src, vid, eng)
+    projection = proj
+
+    // Only push projected text into CodeMirror when viewId changed OR Disp changed externally
+    const needsSync = vid !== lastSyncedViewId || src !== lastSyncedDisp
+    if (needsSync && cmView) {
+      lastSyncedDisp = src
+      lastSyncedViewId = vid
+      lastPut = null
+      suppressDocChange = true
+      cmView.dispatch({
+        changes: { from: 0, to: cmView.state.doc.length, insert: proj.text },
+        effects: setViewLangEffect.of(vid)
+      })
+      suppressDocChange = false
+    } else if (cmView) {
+      cmView.dispatch({ effects: setViewLangEffect.of(vid) })
+    }
+  })
+
+  // Keep inline evaluation & pending-hole badges synced in CodeMirror
+  $effect(() => {
+    const v = cmView
+    const proj = projection
+    const out = outcome
+    const errs = errors
+    const put = lastPut
+    void activeErrorId
+    if (!v || !proj) return
+
+    const specs: ViewBadgeSpec[] = []
+    const usedLine = new Set<number>()
+
+    if (put) {
+      for (const r of put.reports) {
+        if (r.action.kind === 'PendingHole') {
+          specs.push({
+            line: r.viewStartLine,
+            kind: 'hole',
+            text: '✎ buffering',
+            detail: r.parseError
+          })
+          usedLine.add(r.viewStartLine)
+        }
+      }
+    }
+
+    const viewLineForCanon = (cLine: number): number | null => {
+      const span = proj.spans.find((s) => cLine >= s.canonStartLine && cLine <= s.canonEndLine)
+      if (span) return span.viewEndLine
+      return proj.canonToView.get(cLine) ?? null
+    }
+
+    for (const err of errs) {
       if (!err.line) continue
-      const vLine = projected.canonToView.get(err.line) ?? lastViewLineForCanon.get(err.line)
-      if (vLine == null) continue
-      const list = map.get(vLine)
-      if (list) list.push(err)
-      else map.set(vLine, [err])
+      const vl = viewLineForCanon(err.line)
+      if (vl != null && !usedLine.has(vl)) {
+        specs.push({ line: vl, kind: 'error', text: `⚠ ${err.title}`, err })
+        usedLine.add(vl)
+      }
     }
-    return map
+
+    if (out) {
+      for (const t of out.tests) {
+        const cLine = t.endLine ?? t.line
+        if (!cLine) continue
+        const vl = viewLineForCanon(cLine)
+        if (vl == null || usedLine.has(vl)) continue
+        if (t.pass) {
+          specs.push({ line: vl, kind: 'pass', text: '✓' })
+        } else {
+          const detail = t.lhs || t.rhs ? `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}` : undefined
+          specs.push({ line: vl, kind: 'fail', text: '✗', detail })
+        }
+        usedLine.add(vl)
+      }
+      for (const d of out.defs) {
+        const cLine = d.endLine ?? d.line
+        if (!cLine || !d.pretty || isFunctionName(d.name)) continue
+        const trimmed = d.pretty.trim()
+        if (!trimmed || trimmed.length > 72) continue
+        const vl = viewLineForCanon(cLine)
+        if (vl == null || usedLine.has(vl)) continue
+        specs.push({ line: vl, kind: 'value', text: `→ ${trimmed}` })
+        usedLine.add(vl)
+      }
+    }
+
+    v.dispatch({ effects: setBadgesEffect.of(specs) })
+  })
+
+  onMount(() => {
+    const startState = EditorState.create({
+      doc: '',
+      extensions: [
+        lineNumbers(),
+        highlightActiveLine(),
+        highlightActiveLineGutter(),
+        history(),
+        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        viewLangField,
+        tokenHighlightField,
+        badgesField,
+        EditorView.updateListener.of((upd) => {
+          if (upd.selectionSet && projection) {
+            const head = upd.state.selection.main.head
+            const vLine = upd.state.doc.lineAt(head).number
+            const span = projection.spans.find((s) => vLine >= s.viewStartLine && vLine <= s.viewEndLine)
+            const cLine = span?.canonStartLine ?? projection.viewToCanon.get(vLine) ?? 1
+            onSelectLine(cLine)
+          }
+          if (upd.docChanged && !suppressDocChange) {
+            handleViewEdit(upd.state.doc.toString())
+          }
+        })
+      ]
+    })
+    cmView = new EditorView({ state: startState, parent: editorHost })
+
+    void loadLensWasm(`${base}/lens_kernel.wasm`)
+      .then((eng) => {
+        engine = eng
+      })
+      .catch((e) => {
+        loadError = e instanceof Error ? e.message : String(e)
+      })
+  })
+
+  onDestroy(() => {
+    clearTimeout(copyTimer)
+    cmView?.destroy()
   })
 
   async function copyProjected() {
     try {
-      await navigator.clipboard.writeText(projected.text)
+      const text = cmView?.state.doc.toString() ?? projection?.text ?? ''
+      await navigator.clipboard.writeText(text)
       copied = true
       clearTimeout(copyTimer)
       copyTimer = setTimeout(() => (copied = false), 1600)
     } catch {}
   }
+
+  const styleSummary = $derived.by(() => {
+    const st = lastPut?.style ?? projection?.style
+    if (!st) return ''
+    const parts = [
+      st.indent === 0 ? 'tab' : `${st.indent}sp`,
+      st.curried ? 'curried' : 'multi-arg',
+      st.typedSigs ? 'typed' : 'untyped'
+    ]
+    if (st.useLet) parts.push('let')
+    if (st.pipeStyle) parts.push('pipe')
+    return parts.join(' · ')
+  })
 </script>
 
-<div class="svp" role="region" aria-label="{meta.label} external syntax view">
+<div class="svp" role="region" aria-label="{meta.label} bidirectional syntax lens">
   <div class="svp-bar">
     <div class="svp-info">
-      <span class="svp-badge">{meta.label} view</span>
-      <span class="svp-sub">Read-only projection of <code>{filename}</code></span>
-      {#if projected.fallback}
-        <span class="svp-warn" title="Canonical Disp buffer has a syntax error; showing raw lines until it parses cleanly">Partial parse</span>
+      <span class="svp-badge">{meta.label} lens</span>
+      {#if engine && projection}
+        <span
+          class="svp-wasm"
+          class:ok={projection.getPutOk}
+          title="Executed natively via Flywheel-compiled WebAssembly ({engine.manifest.source}, {engine.manifest.bytes}B, sha {engine.manifest.wasmSha})"
+        >
+          WASM · {projection.getPutOk ? 'GetPut ✓' : 'GetPut !'}
+        </span>
+      {:else if loadError}
+        <span class="svp-warn" title={loadError}>WASM load error</span>
+      {:else}
+        <span class="svp-sub">Loading WASM lens…</span>
+      {/if}
+      {#if lastPut && lastPut.pendingHoleCount > 0}
+        <span class="svp-warn">
+          Editing · {lastPut.pendingHoleCount} {lastPut.pendingHoleCount === 1 ? 'item' : 'items'} buffered
+        </span>
+      {:else if styleSummary}
+        <span class="svp-style" title="StyleProfile inferred by Disp's WASM lens from {filename}">
+          Style: {styleSummary}
+        </span>
       {/if}
     </div>
     <div class="svp-actions">
-      <button class="svp-btn" onclick={copyProjected} title="Copy projected {meta.label} code">
+      <button
+        class="svp-btn"
+        class:on={showSplitDisp}
+        onclick={() => (showSplitDisp = !showSplitDisp)}
+        title="Show canonical Disp side-by-side while editing in {meta.label}"
+      >
+        {showSplitDisp ? 'Hide Disp' : 'Split Disp'}
+      </button>
+      <button class="svp-btn" onclick={copyProjected} title="Copy {meta.label} code">
         {copied ? 'Copied' : 'Copy'}
       </button>
       {#if hasNativePreset}
         <button
           class="svp-btn"
           onclick={() => onOpenNativeSyntax(viewId)}
-          title="Open a new editable tab using Disp's carved #syntax frontend for {meta.label} (keeps your current tab untouched)"
+          title="Open a new editable tab using Disp's carved #syntax frontend for {meta.label}"
         >
           New #syntax tab
         </button>
@@ -143,79 +427,41 @@
       <button
         class="svp-btn primary"
         onclick={() => onEditInDisp(activeLine)}
-        title="Return to the editable canonical Disp buffer at line {activeLine}"
+        title="Switch back to full Disp editor at line {activeLine}"
       >
-        Edit in Disp
+        Disp view
       </button>
     </div>
   </div>
 
-  <div class="svp-code" role="list" aria-label="Projected {meta.label} source">
-    {#each projected.lines as pl (pl.viewLine)}
-      {@const badge = badgesByViewLine.get(pl.viewLine)}
-      {@const lineErrs = errorsByViewLine.get(pl.viewLine)}
-      {@const isActive = activeLine === pl.canonLine}
-      {@const hasActiveErr = !!lineErrs?.some((e) => e.id === activeErrorId)}
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <div
-        class="svp-line"
-        class:active={isActive}
-        class:pass={badge?.kind === 'pass'}
-        class:fail={badge?.kind === 'fail'}
-        class:err={!!lineErrs?.length}
-        class:err-active={hasActiveErr}
-        role="listitem"
-        data-view-line={pl.viewLine}
-        data-canon-line={pl.canonLine}
-        onclick={() => onSelectLine(pl.canonLine)}
-        ondblclick={() => onEditInDisp(pl.canonLine)}
-      >
-        <span
-          class="svp-gutter"
-          title={pl.canonLine !== pl.viewLine ? `View L${pl.viewLine} · Disp L${pl.canonLine}` : `Line ${pl.canonLine}`}
-        >
-          {pl.viewLine}
-        </span>
-        <span class="svp-text">
-          {#if pl.tokens.length === 0}
-            &nbsp;
-          {:else}
-            {#each pl.tokens as tok}
-              <span class="tok-{tok.role}">{tok.text}</span>
-            {/each}
+  <div class="svp-body" class:split={showSplitDisp}>
+    <div class="svp-cm-wrap" bind:this={editorHost}></div>
+    {#if showSplitDisp}
+      <div class="svp-canon">
+        <div class="svp-canon-hd">
+          <span>Canonical Disp · <code>{filename}</code></span>
+          {#if lastPut}
+            <span class="svp-canon-stat">
+              {lastPut.keptCount} kept · {lastPut.updatedCount} patched{#if lastPut.insertedCount > 0} · +{lastPut.insertedCount} new{/if}
+            </span>
           {/if}
-          {#if badge}
-            {#if badge.kind === 'pass'}
-              <span class="svp-note svp-pass" title="Test passed">{badge.note}</span>
-            {:else if badge.kind === 'fail'}
-              <span class="svp-note svp-fail" title={badge.detail ?? 'Test failed'}>
-                {badge.note}{#if badge.detail}&nbsp;<span class="svp-fail-detail">{badge.detail}</span>{/if}
-              </span>
-            {:else if badge.kind === 'value'}
-              <span class="svp-val">→ {badge.text}</span>
-            {/if}
-          {/if}
-          {#if lineErrs?.length}
-            <button
-              class="svp-errpill"
-              onclick={(e) => {
-                e.stopPropagation()
-                onSelectError(lineErrs[0])
-              }}
-              title={lineErrs[0].detail ?? lineErrs[0].title}
-            >
-              ⚠ {lineErrs[0].title}
-            </button>
-          {/if}
-        </span>
+        </div>
+        <pre class="svp-canon-code">{source}</pre>
       </div>
-    {/each}
+    {/if}
   </div>
 
   <div class="svp-foot">
-    <span>Click any line to inspect its tree · Double-click to edit in Disp</span>
-    <span>Canonical source: Disp ({source.split('\n').length} lines)</span>
+    <span>
+      {#if lastPut}
+        Live retentive put ({lastPut.wasmMs.toFixed(2)}ms WASM): {lastPut.keptCount} kept verbatim · {lastPut.updatedCount} patched{#if lastPut.insertedCount > 0} · {lastPut.insertedCount} inserted{/if}{#if lastPut.escapeCount > 0} · {lastPut.escapeCount} @disp island{/if}
+      {:else if projection}
+        Edit directly in {meta.label} · untouched Disp lines stay verbatim ({projection.wasmMs.toFixed(2)}ms WASM)
+      {:else}
+        Initializing Flywheel WASM lens…
+      {/if}
+    </span>
+    <a class="svp-link" href="{base}/playground/projection">Open Projection Workbench →</a>
   </div>
 </div>
 
@@ -235,18 +481,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.36rem 0.7rem;
+    gap: 0.5rem;
+    padding: 0.34rem 0.65rem;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     flex-wrap: wrap;
   }
   .svp-info {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     min-width: 0;
+    flex-wrap: wrap;
   }
   .svp-badge {
     font-family: var(--font-mono);
@@ -259,16 +506,29 @@
     border: 1px solid color-mix(in oklab, var(--accent) 34%, transparent);
     white-space: nowrap;
   }
-  .svp-sub {
+  .svp-wasm {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    padding: 0.08rem 0.4rem;
+    border-radius: 999px;
+    background: var(--bg-panel);
     color: var(--fg-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    border: 1px solid var(--border);
     white-space: nowrap;
   }
-  .svp-sub code {
+  .svp-wasm.ok {
+    background: color-mix(in oklab, var(--ok) 14%, transparent);
+    color: var(--ok);
+    border-color: color-mix(in oklab, var(--ok) 35%, transparent);
+  }
+  .svp-style {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--fg);
+    font-size: 0.69rem;
+    color: var(--fg-faint);
+    white-space: nowrap;
+  }
+  .svp-sub {
+    color: var(--fg-muted);
   }
   .svp-warn {
     font-size: 0.68rem;
@@ -282,15 +542,15 @@
   .svp-actions {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.32rem;
     flex: none;
   }
   .svp-btn {
     background: var(--bg-panel);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 0.16rem 0.52rem;
-    font-size: 0.73rem;
+    padding: 0.15rem 0.5rem;
+    font-size: 0.72rem;
     color: var(--fg-muted);
     cursor: pointer;
     white-space: nowrap;
@@ -300,145 +560,172 @@
     border-color: var(--border-strong);
     background: var(--bg-panel-hover);
   }
+  .svp-btn.on {
+    color: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 45%, transparent);
+    background: color-mix(in oklab, var(--accent) 12%, transparent);
+  }
   .svp-btn.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--bg);
     font-weight: 600;
   }
-  .svp-btn.primary:hover {
-    filter: brightness(1.06);
-  }
-  .svp-code {
+  .svp-body {
     flex: 1;
     min-height: 0;
-    overflow: auto;
-    padding: 0.65rem 0 1.5rem;
+    display: flex;
+  }
+  .svp-cm-wrap {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .svp-cm-wrap :global(.cm-editor) {
+    height: 100%;
+    background: var(--bg-code);
+    color: var(--fg);
     font-family: var(--font-mono);
     font-size: 0.87rem;
     line-height: 1.55;
-    scrollbar-width: thin;
   }
-  .svp-line {
-    display: flex;
-    align-items: baseline;
-    min-height: 1.55em;
-    padding-right: 1rem;
-    cursor: pointer;
-    transition: background 0.08s ease;
+  .svp-cm-wrap :global(.cm-scroller) {
+    overflow: auto;
+    font-family: var(--font-mono);
+    padding: 0.45rem 0;
   }
-  .svp-line:hover {
+  .svp-cm-wrap :global(.cm-gutters) {
+    background: var(--bg-code);
+    border-right: none;
+    color: var(--ed-gutter);
+    padding-left: 0.35rem;
+  }
+  .svp-cm-wrap :global(.cm-activeLine) {
     background: var(--ed-line);
   }
-  .svp-line.active {
-    background: color-mix(in oklab, var(--accent) 10%, var(--ed-line));
-  }
-  .svp-line.pass {
-    background: var(--ed-pass-line);
-  }
-  .svp-line.fail {
-    background: var(--ed-fail-line);
-  }
-  .svp-line.err {
-    background: color-mix(in oklab, var(--err) 11%, transparent);
-  }
-  .svp-line.err-active {
-    background: color-mix(in oklab, var(--err) 20%, transparent);
-  }
-  .svp-gutter {
-    flex: none;
-    width: 3.1rem;
-    padding-right: 0.85rem;
-    text-align: right;
-    color: var(--ed-gutter);
-    font-size: 0.78rem;
-    user-select: none;
-  }
-  .svp-line.active .svp-gutter {
+  .svp-cm-wrap :global(.cm-activeLineGutter) {
+    background: var(--ed-line-gutter);
     color: var(--accent);
-    font-weight: 600;
   }
-  .svp-text {
-    flex: 1;
-    min-width: 0;
-    white-space: pre-wrap;
-    word-break: break-word;
+  .svp-cm-wrap :global(.cm-cursor) {
+    border-left-color: var(--accent);
   }
-  .tok-kw {
+  .svp-cm-wrap :global(.cm-focused) {
+    outline: none;
+  }
+  .svp-cm-wrap :global(.svp-tok-kw) {
     color: var(--hl-kw);
     font-weight: 500;
   }
-  .tok-punct {
+  .svp-cm-wrap :global(.svp-tok-punct) {
     color: var(--hl-punct);
   }
-  .tok-num {
+  .svp-cm-wrap :global(.svp-tok-num) {
     color: var(--hl-number);
   }
-  .tok-str {
+  .svp-cm-wrap :global(.svp-tok-str) {
     color: var(--hl-string);
   }
-  .tok-var {
-    color: var(--hl-var);
-  }
-  .tok-op {
+  .svp-cm-wrap :global(.svp-tok-op) {
     color: var(--hl-op);
   }
-  .tok-cmt {
+  .svp-cm-wrap :global(.svp-tok-cmt) {
     color: var(--hl-comment);
     font-style: italic;
   }
-  .tok-type {
+  .svp-cm-wrap :global(.svp-tok-type) {
     color: var(--hl-type);
   }
-  .tok-def {
+  .svp-cm-wrap :global(.svp-tok-def) {
     color: var(--hl-fn);
     font-weight: 500;
   }
-  .svp-note {
-    display: inline-flex;
-    align-items: center;
-    margin-left: 0.85rem;
-    font-size: 0.76rem;
+  .svp-cm-wrap :global(.svp-cm-line-pass) {
+    background: var(--ed-pass-line);
+  }
+  .svp-cm-wrap :global(.svp-cm-line-fail),
+  .svp-cm-wrap :global(.svp-cm-line-err) {
+    background: var(--ed-fail-line);
+  }
+  .svp-cm-wrap :global(.svp-cm-line-hole) {
+    background: color-mix(in oklab, var(--warn) 12%, transparent);
+  }
+  .svp-cm-wrap :global(.svp-cm-badge) {
+    display: inline-block;
+    margin-left: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    vertical-align: baseline;
+  }
+  .svp-cm-wrap :global(.svp-cm-pass) {
+    color: var(--ok);
     font-weight: 600;
   }
-  .svp-pass {
-    color: var(--ok);
-  }
-  .svp-fail {
+  .svp-cm-wrap :global(.svp-cm-fail) {
     color: var(--err);
+    font-weight: 600;
   }
-  .svp-fail-detail {
-    font-weight: 400;
-    color: var(--ed-out-fail-fg);
-    background: var(--ed-out-fail-bg);
-    padding: 0.02rem 0.35rem;
-    border-radius: 4px;
-    font-size: 0.72rem;
-  }
-  .svp-val {
-    display: inline-block;
-    margin-left: 0.85rem;
-    padding: 0.02rem 0.42rem;
+  .svp-cm-wrap :global(.svp-cm-value) {
+    padding: 0.02rem 0.4rem;
     border-radius: 4px;
     background: var(--ed-out-bg);
     color: var(--ed-out-fg);
-    font-size: 0.76rem;
   }
-  .svp-errpill {
-    display: inline-flex;
-    align-items: center;
-    margin-left: 0.75rem;
-    padding: 0.02rem 0.45rem;
-    border: 1px solid color-mix(in oklab, var(--err) 40%, transparent);
+  .svp-cm-wrap :global(.svp-cm-hole) {
+    padding: 0.02rem 0.42rem;
     border-radius: 4px;
+    background: color-mix(in oklab, var(--warn) 18%, transparent);
+    color: var(--warn);
+    font-size: 0.7rem;
+  }
+  .svp-cm-wrap :global(.svp-cm-error) {
+    padding: 0.02rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid color-mix(in oklab, var(--err) 40%, transparent);
     background: var(--ed-out-fail-bg);
     color: var(--ed-out-fail-fg);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
     cursor: pointer;
   }
-  .svp-errpill:hover {
-    border-color: var(--err);
+  .svp-canon {
+    flex: 0 0 42%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: var(--bg-elev);
+  }
+  .svp-canon-hd {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.28rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.71rem;
+    color: var(--fg-muted);
+  }
+  .svp-canon-hd code {
+    font-family: var(--font-mono);
+    color: var(--fg);
+  }
+  .svp-canon-stat {
+    font-family: var(--font-mono);
+    color: var(--accent);
+    font-size: 0.68rem;
+  }
+  .svp-canon-code {
+    flex: 1;
+    margin: 0;
+    padding: 0.55rem 0.7rem;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--fg);
+    white-space: pre;
   }
   .svp-foot {
     flex: none;
@@ -446,10 +733,19 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    padding: 0.25rem 0.7rem;
+    padding: 0.25rem 0.65rem;
     background: var(--bg-elev);
     border-top: 1px solid var(--border);
     font-size: 0.7rem;
     color: var(--fg-faint);
+  }
+  .svp-link {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .svp-link:hover {
+    text-decoration: underline;
   }
 </style>

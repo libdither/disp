@@ -45,7 +45,6 @@
     runnable
     context={samples['trees'].context}
     verifyTypes={samples['trees'].verifyTypes}
-    lesson={samples['trees'].lesson}
   />
   <p>
     Look at the last line: <code>shape_of(not) = "fork"</code>. In the λ-calculus (or JavaScript,
@@ -58,13 +57,15 @@
   <p>
     Trees never reduce on their own; reduction only happens when you apply one tree <code>f</code>
     to another tree <code>x</code>. Five rules decide the result from the shape of <code>f</code> —
-    and for the fifth rule, from the shape of <code>x</code>:
+    and for the fifth rule, from the shape of <code>x</code>. The badge letters (<code>L</code>,
+    <code>s</code>, <code>K</code>, <code>S</code>, <code>F</code>) match the amber labels shown on
+    ready redexes in the lab below:
   </p>
   <table>
-    <thead><tr><th>Shape of f</th><th>Shape of x</th><th>Result</th><th>Role</th></tr></thead>
+    <thead><tr><th>Shape of f</th><th>Shape of x</th><th>Result</th><th>Rule (lab badge)</th></tr></thead>
     <tbody>
-      <tr><td><code>t</code></td><td>any</td><td><code>t(x)</code></td><td><strong>L</strong> — grow a stem</td></tr>
-      <tr><td><code>t(u)</code></td><td>any</td><td><code>t(u, x)</code></td><td><strong>s</strong> — grow a fork</td></tr>
+      <tr><td><code>t</code></td><td>any</td><td><code>t(x)</code></td><td><strong>L</strong> — leaf → stem</td></tr>
+      <tr><td><code>t(u)</code></td><td>any</td><td><code>t(u, x)</code></td><td><strong>s</strong> — stem → fork</td></tr>
       <tr><td><code>t(t, b)</code></td><td>any</td><td><code>b</code></td><td><strong>K</strong> — drop <code>x</code>, return <code>b</code></td></tr>
       <tr><td><code>t(t(c), b)</code></td><td>any</td><td><code>c(x)(b(x))</code></td><td><strong>S</strong> — share <code>x</code> across <code>c</code> and <code>b</code></td></tr>
       <tr><td><code>t(t(c, d), b)</code></td><td><code>t</code></td><td><code>c</code></td><td rowspan="3"><strong>F (triage)</strong> — branch on <code>x</code>'s shape</td></tr>
@@ -73,16 +74,17 @@
     </tbody>
   </table>
   <p>
-    Rules 1 and 2 just build data. Rules 3 and 4 (<code>K</code> and <code>S</code>) give you full
+    Rules 1 and 2 build data. Rules 3 and 4 (<code>K</code> and <code>S</code>) give you full
     Turing-complete computation. Rule 5 —
     <Gloss tip="the F rule: t(t(on_leaf, on_stem), on_fork)(x) inspects whether x is a leaf, stem, or fork and unpacks its children in one step">triage</Gloss>
-    — is the secret ingredient: it inspects the argument's shape and unpacks its children in a
-    single reduction step. <code>if</code>, <code>pair_fst</code>, <code>nat_pred</code>, and
-    <code>tree_eq</code> are all built out of triage.
+    — is the rule that makes reflection possible: it inspects the argument's shape and unpacks its
+    children in a single reduction step. <code>if</code>, <code>pair_fst</code>,
+    <code>nat_pred</code>, and <code>tree_eq</code> are all built out of triage.
   </p>
   <p>
-    Step through the lab below (space plays/pauses, ←/→ steps one rule at a time). Watch the amber
-    letter on the next
+    Step through the lab below (space plays/pauses, ←/→ steps one rule at a time; note that this
+    mini-lab accepts shorthand space-separated tree notation like <code>S f g x</code> for
+    <code>S(f, g, x)</code>). Watch the amber badge on the next
     <Gloss tip="a reducible application where one of the five rules is ready to fire">redex</Gloss>
     and see pruned subtrees drop off. Toggle <em>parallel</em> to watch independent redexes fire
     simultaneously, or turn <em>nature</em> off for a plain node diagram.
@@ -113,25 +115,21 @@
     <p>
       The compiler (<code>src/elab/cir.ts</code>) also applies
       <Gloss tip={'simplifying {x} => f(x) to f when x does not appear in f'}>η-reduction</Gloss>
-      (<span class="math">[x].(N x) = N</span>) and K-composition
-      (<span class="math">S (K p) (K q) → K (p q)</span>), which shrink compiled trees dramatically
-      without changing their behavior. For eager recursion without built-in VM loops,
-      <code>lib/prelude.disp</code> freezes self-application in a passive fork using
-      <code>wait</code> and <code>fix</code> (see the
+      (<code>[x].N(x) = N</code>) and K-composition
+      (<code>S(K(p), K(q))</code> → <code>K(p(q))</code>), which shrink compiled trees without changing their
+      behavior. For eager recursion without built-in VM loops, <code>lib/prelude.disp</code> freezes
+      self-application in a passive fork using <code>wait</code> and <code>fix</code> (see the
       <a href="{base}/playground/?lesson=t6-recursion">Recursion lesson</a> in the Playground).
     </p>
   </Deep>
 
   <h3 id="hash-consing">3.4 · Hash-consing and O(1) equality</h3>
   <p>
-    Every disp runtime (TypeScript, Rust, and WebAssembly) stores each distinct tree shape exactly
-    once in a deduplicated table (<Gloss tip="structural sharing: identical subtrees share a single integer ID, so deep tree equality is one integer compare">hash-consing</Gloss>).
-    That turns structural equality of arbitrarily deep trees into a single integer comparison:
+    The eager disp runtimes (TypeScript, Rust, and WebAssembly) store each distinct tree shape once
+    in a deduplicated table (<Gloss tip="structural sharing: identical subtrees share a single integer ID, so equality of reduced trees is one integer compare">hash-consing</Gloss>).
+    Identical reduced trees share one integer ID, so structural equality of arbitrarily deep trees is
+    one integer comparison — no traversal needed.
   </p>
-  <pre>{`// src/core/tree.ts — identical trees always share one ID
-export function treeEqual(a, b) {
-  return a.id === b.id   // O(1) — no traversal
-}`}</pre>
   <p>
     This matters constantly in practice: every <code>test</code>, every <code>==</code> comparison,
     and every definitional equality check inside the type checker reduces to an instant ID check
