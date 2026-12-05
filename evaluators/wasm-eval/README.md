@@ -83,6 +83,11 @@ npx vitest run test/flywheel-f0.test.ts test/flywheel-apps.test.ts
 | `representations.ts` | Tracks B, C, E2: representation registry (`DiffList`, `SnocList`, `BinNat`, guarded `Nat <-> U64`), `RepSwapWorker`, live isolated-session kernel certifier (`certifyU64ReprOpInKernel` across all 11 U64 ops), `emitReprOptDisp`, and unboxed multi-op `U64` DAG fusion (`compileUnboxedNatPipeline`) |
 | `proof-tactic.ts` | Disp-native `:= auto` equality tactic using `src/parse.ts` AST, `lib/search/laws.disp`, and F0a-compiled `lib/search/tactic.disp` |
 | `inline.ts` | Milestone A1: all 16 L1 `Val.*` primitives (`lib/kernel/engine/val.disp`), `certifyValPrimitives` universal kernel certifier, `emitInlinedCall`, `composeAndInline`, and `inlineModuleHelpers` |
+| `cost-model.ts` | Hardware-calibrated Cranelift microbenchmark cost model (`calibrateHardwareCostModel`, `predictModuleLatencyNs`) and multi-size asymptotic scaling profiler (`measureModuleMultiSize`: `O(1)`..`O(2^n)`) |
+| `self-host.ts` | Self-hosting bootstrap loop compiling `lib/search/{egraph,linmem}.disp` (with O(1) linear-memory UF), `lib/wasm/fo_opt.disp`, and `lib/wasm/fo_compiler.disp` (`Fo.compile_mod_tce`) into native Cranelift `WTModule`s |
+| `proof-profile.ts` | Profile-guided proof-checking accelerator: profiles cold Disp proof files into `.disp-cache/profiles.json`, populates hot native views, and benchmarks cold proof speedup |
+| `auto-opt.ts` | Automatic `.opt.disp` replacement pipeline (`autoOptimizeModule` + 3-way `benchmarkSpecVsHandOptVsAuto` parity/speedup check) combining rule mining, algorithmic rewrites, and unboxed `U64` workers |
+| `algo-opt.ts` | Scaling-guided complexity-class upgrades: multi-branch recursion → unboxed `CallMemo` DP (`O(2^n)→O(n)`), quadratic left-append → tail-recursive accumulator (`O(n^2)→O(n)`), and assoc-list → linear memory |
 
 See `lib/wasm/fo_compiler.disp`, `evaluators/wasm-eval/flywheel/auto-compile.ts`, and `evaluators/wasm-eval/flywheel/fo-layer1.ts` for the live verified compile-first + Layer 1 e-graph/U64 architecture.
 
