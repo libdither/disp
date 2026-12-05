@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { base } from '$app/paths'
   import Aside from '../Aside.svelte'
   import Deep from '../Deep.svelte'
   import Code from '../Code.svelte'
@@ -39,7 +40,7 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's checker is written in disp (<a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM_GOALS.md" target="_blank" rel="noopener">TYPE_SYSTEM_GOALS.md</a>,
-    <a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM.typ" target="_blank" rel="noopener">TYPE_SYSTEM.typ</a>):
+    <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>):
     <strong>it runs your program on symbolic unknowns using the exact same evaluator.</strong>
   </p>
 

@@ -151,8 +151,8 @@
     <p>
       <strong>Hands-on exercises:</strong> <a href="{base}/playground/?lesson=t1-leaf">Playground Guide</a> (Track 1: raw trees → algorithms; Track 2: type theory → verified rewrites).<br />
       <strong>Authoritative specs:</strong>
-      <a href="https://github.com/libdither/disp/blob/main/SYNTAX.typ" target="_blank" rel="noopener">SYNTAX.typ</a> (grammar),
-      <a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM.typ" target="_blank" rel="noopener">TYPE_SYSTEM.typ</a> (evaluator-map kernel),
+      <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">SYNTAX.pdf</a> (grammar),
+      <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a> (evaluator-map kernel),
       <a href="https://github.com/libdither/disp/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener">FOUNDATIONS.md</a> (historical lineage &amp; open questions).<br />
       <strong>Evaluators &amp; comparisons:</strong>
       <a href="{base}/evaluators/">Evaluators</a> · <a href="{base}/compare/">Language Comparison Wiki</a>.

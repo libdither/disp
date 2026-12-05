@@ -9,8 +9,8 @@
 <section>
   <h2 id="everyday"><span class="secnum">Section 2</span>Everyday disp</h2>
   <p>
-    The surface grammar fits in one short table; the full specification lives in
-    <a href="https://github.com/libdither/disp/blob/main/SYNTAX.typ" target="_blank" rel="noopener">SYNTAX.typ</a>.
+    The surface grammar fits in one short table; the full specification is compiled to
+    <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">SYNTAX.pdf</a>.
   </p>
 
   <h3 id="syntax-basics">2.1 · Bindings, calls, and tests</h3>
