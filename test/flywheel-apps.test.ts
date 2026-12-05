@@ -11,30 +11,35 @@
 import { describe, expect, it } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { parseProgram } from "../src/compile.js"
+import type { Tree } from "../src/eval/eager.js"
+import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { RefinementStore } from "../src/opt/store.js"
-import { buildWFunc, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { buildWModule, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
+import {
+  autoCompileDispFiles,
+  lowerAssocListToLinearMem,
+  lowerFoModuleToWasm,
+} from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { T } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
 import {
   benchRunFileWithStore,
   benchTypecheckWithStore,
   populateKernelAutoViews,
   populateSeedAutoViews,
+  populateSelfHostLinearMemViews,
 } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
 import {
+  LAWS_MODULE_PATH,
   autoProveDispEq,
+  createAutoHoleResolver,
   createCachedTacticRunner,
   discoverModuleEqLemmas,
   parseDispEqGoal,
   precheckBitvecGoal,
 } from "../evaluators/wasm-eval/flywheel/proof-tactic.js"
-import {
-  buildLinearMemSatUnitProp,
-  buildLinearMemUfFind,
-  populateSelfHostLinearMemViews,
-} from "../evaluators/wasm-eval/flywheel/selfhost-mem.js"
 
 describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Acceleration, Disp Proof Tactic, and F2 Linear-Memory Self-Hosting", () => {
   it("App 1 + Item 2: DAG-safe TConst compiles T_1 advance_ev + T_0 seed_engine, F0b certifies ext_get/ext_put/raw_occurs, and cold typechecking drops >5x steps", () => {
@@ -48,7 +53,7 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
         includeOuterLoop: true,
         breakEvenOnly: true,
       })
-      expect(pop.kernelCertifiedCount).toBe(3) // ext_get + ext_put + raw_occurs all certified live!
+      expect(pop.kernelCertifiedCount).toBe(5) // ext_get + ext_put + app_lookup + app_put + raw_occurs certified live from CoreExpr!
       expect(pop.entries.some(e => e.name === "advance_ev")).toBe(true)
 
       const seedPop = populateSeedAutoViews(store)
@@ -72,7 +77,7 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
 
       expect(strictF0b.decls).toBe(base.decls)
       expect(fullF0a.decls).toBe(base.decls)
-      expect(strictF0b.installedViews.length).toBe(3)
+      expect(strictF0b.installedViews.length).toBe(5)
       expect(strictF0b.morphismFallbacks).toBe(0)
       expect(strictF0b.interactions).toBeLessThan(base.interactions)
       expect(fullF0a.morphismFallbacks).toBe(0)
@@ -130,35 +135,67 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
     })
     expect(r1.proved).toBe(true)
     expect(r1.kernelVerified).toBe(true)
+    expect(r1.usesLawsModule).toBe(true)
+    expect(r1.synthesizedDispProof).not.toContain("let T_")
+    expect(r1.synthesizedDispProof.split("\n").length).toBe(1)
     expect(r1.lemmasUsed).toEqual(expect.arrayContaining(["map_map_fuse", "append_nil_r"]))
 
-    // Surface syntax parsing + AC Nat.add commutativity/associativity via BFS!
+    // Real Disp parser (`src/parse.ts`) dot-method syntax + AC Nat.add via BFS!
+    const rDot = runner.prove(
+      parseDispEqGoal("{xs : List(Tree), f : Tree -> Tree} -> Eq(length(xs.append([]).map(f)), length(xs))", "dot_len_map"),
+    )
+    expect(rDot.proved).toBe(true)
+    expect(rDot.kernelVerified).toBe(true)
+    expect(rDot.synthesizedDispProof.split("\n").length).toBe(1)
+
     const rAc = runner.prove(
       parseDispEqGoal("{x : Nat, y : Nat, z : Nat} -> Eq(Nat.add(Nat.add(x, y), z), Nat.add(z, Nat.add(y, x)))", "add_ac"),
     )
     expect(rAc.proved).toBe(true)
     expect(rAc.kernelVerified).toBe(true)
     expect(rAc.strategy).toBe("bfs-chain")
+    expect(rAc.synthesizedDispProof.split("\n").length).toBe(1)
+
+    // Fast JIT-compiled pure-Disp `tac_congruence` ground check via runner
+    expect(
+      runner.checkGroundCongruence(
+        [[T.v("a"), T.v("b")]],
+        { op: "f", args: [T.v("a")] },
+        { op: "f", args: [T.v("b")] },
+      ),
+    ).toBe(true)
 
     // Bool negation involution
     const rBool = runner.prove(parseDispEqGoal("{b : Bool} -> Eq(not(not(b)), b)", "bool_not_not"))
     expect(rBool.proved).toBe(true)
     expect(rBool.kernelVerified).toBe(true)
 
-    // Auto-discover proved Eq lemmas from a `.disp` file
+    // Auto-discover proved Eq lemmas via real `parseItems` AND verify live `:= auto` elaboration hook!
     const dir = mkdtempSync(join(tmpdir(), "disp-disc-"))
     try {
       const f = join(dir, "lemmas.disp")
       writeFileSync(
         f,
         [
+          `open use "${resolve("lib/kernel/prelude.disp")}"`,
+          `open use "${resolve("lib/nat.disp")}"`,
+          `open use "${resolve("lib/list.disp")}"`,
+          `open use "${resolve(LAWS_MODULE_PATH)}"`,
           `my_add_zero : {n : Nat} -> Eq(Nat.add(n, zero), n) := fix({pf, n} => if (is_zero(n)) { t } else { pf(nat_pred(n)) })`,
-          `open_hole : {n : Nat} -> Eq(Nat.add(zero, n), n) := auto`,
+          `open_hole : {xs : List(Tree), f : Tree -> Tree} -> Eq(length(map(append(xs, []), f)), length(xs)) := auto`,
         ].join("\n") + "\n",
       )
       const discovered = discoverModuleEqLemmas([f])
-      expect(discovered.length).toBe(1)
-      expect(discovered[0].callHead).toBe("my_add_zero")
+      expect(discovered.some(d => d.callHead === "my_add_zero")).toBe(true)
+      expect(discovered.some(d => d.callHead === "open_hole")).toBe(false)
+
+      // Live `parseProgram(..., { resolveAutoHole })` verifies the synthesized proof in Disp's `T_1` kernel!
+      const decls = parseProgram(
+        `open use "${f}"\n_chk := open_hole\n`,
+        resolve("_auto_hole_driver.disp"),
+        { session: s as unknown as Session<Tree>, resolveAutoHole: createAutoHoleResolver(runner) },
+      )
+      expect(decls.some(d => d.kind === "Def" && d.name === "_chk")).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -225,7 +262,9 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
       const fuelH = tb.nat(42)
 
       const mF0Sat = s.wasmMeasureTree(f0Sat.progHandle, [s.leaf(), clauses, fuelH], [], 5000000n, 10)!
-      const mMemSat = s.wasmMeasureTree(buildWFunc(s, buildLinearMemSatUnitProp()), [s.leaf(), clauses, fuelH], [], 5000000n, 10)!
+      const memSatFo = lowerAssocListToLinearMem(f0Sat.foModule)!
+      expect(memSatFo).not.toBeNull()
+      const mMemSat = s.wasmMeasureTree(buildWModule(s, lowerFoModuleToWasm(memSatFo)), [s.leaf(), clauses, fuelH], [], 5000000n, 10)!
       expect(mF0Sat.agree).toBe(true)
       expect(mMemSat.agree).toBe(true)
       expect(mMemSat.valueHandle).toBe(mF0Sat.valueHandle) // exact hash-consed Disp tree parity!
@@ -236,7 +275,9 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
       for (let i = 0; i < 45; i++) pPairs.push(tb.pair(tb.nat(i), tb.nat(i + 1)))
       const parentH = tb.list(pPairs)
       const mF0Uf = s.wasmMeasureTree(f0Uf.progHandle, [parentH, tb.nat(0)], [], 5000000n, 20)!
-      const mMemUf = s.wasmMeasureTree(buildWFunc(s, buildLinearMemUfFind()), [parentH, tb.nat(0)], [], 5000000n, 20)!
+      const memUfFo = lowerAssocListToLinearMem(f0Uf.foModule)!
+      expect(memUfFo).not.toBeNull()
+      const mMemUf = s.wasmMeasureTree(buildWModule(s, lowerFoModuleToWasm(memUfFo)), [parentH, tb.nat(0)], [], 5000000n, 20)!
       expect(mF0Uf.agree).toBe(true)
       expect(mMemUf.agree).toBe(true)
       expect(mMemUf.valueHandle).toBe(mF0Uf.valueHandle)

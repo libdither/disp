@@ -41,6 +41,9 @@ export type FoExpr =
   | { tag: "snd"; x: FoExpr }
   | { tag: "call"; fnIdx: number; args: FoExpr[] }
   | { tag: "apply"; f: FoExpr; x: FoExpr }
+  | { tag: "trap" }
+  | { tag: "memLoad"; idx: FoExpr }
+  | { tag: "memStore"; idx: FoExpr; val: FoExpr; body: FoExpr }
 
 export interface FoFunc {
   name: string
@@ -51,6 +54,8 @@ export interface FoFunc {
 export interface FoModule {
   fns: FoFunc[]
   entry: number
+  /// Optional Wasm-1 linear memory size in 64-bit tree-handle words (default 0 = pure Wasm-0).
+  memWords?: number
 }
 
 // ---- 2. Prelude combinator handle registry
@@ -816,14 +821,870 @@ export function extractFoModule(
   const lowered = lowerExpr(top.body, scope, recs, 0)
   if (!lowered) return null
   fns[entryIdx].body = lowered
-  return { fns, entry: entryIdx }
+  return inlineSmallNonRecPeers({ fns, entry: entryIdx })
+}
+
+// ---- 3b. Small non-recursive peer inliner (collapses tiny `Val.*`/`Machine.*` wrappers cleanly)
+
+function foExprSize(e: FoExpr): number {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": case "trap": return 1
+    case "stem": return 1 + foExprSize(e.a)
+    case "not": case "fst": case "snd": case "isTag": return 1 + foExprSize(e.x)
+    case "memLoad": return 1 + foExprSize(e.idx)
+    case "memStore": return 1 + foExprSize(e.idx) + foExprSize(e.val) + foExprSize(e.body)
+    case "fork": return 1 + foExprSize(e.l) + foExprSize(e.r)
+    case "eq": return 1 + foExprSize(e.a) + foExprSize(e.b)
+    case "apply": return 1 + foExprSize(e.f) + foExprSize(e.x)
+    case "let": return 1 + foExprSize(e.val) + foExprSize(e.body)
+    case "if": return 1 + foExprSize(e.cond) + foExprSize(e.then) + foExprSize(e.els)
+    case "triage": return 1 + foExprSize(e.scrut) + foExprSize(e.onLeaf) + foExprSize(e.onStem) + foExprSize(e.onFork)
+    case "call": return 1 + e.args.reduce((n, a) => n + foExprSize(a), 0)
+  }
+}
+
+function foCallees(e: FoExpr, out: Set<number>): void {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": case "trap": return
+    case "stem": foCallees(e.a, out); return
+    case "memLoad": foCallees(e.idx, out); return
+    case "memStore": foCallees(e.idx, out); foCallees(e.val, out); foCallees(e.body, out); return
+    case "not": case "fst": case "snd": case "isTag": foCallees(e.x, out); return
+    case "fork": foCallees(e.l, out); foCallees(e.r, out); return
+    case "eq": foCallees(e.a, out); foCallees(e.b, out); return
+    case "apply": foCallees(e.f, out); foCallees(e.x, out); return
+    case "let": foCallees(e.val, out); foCallees(e.body, out); return
+    case "if": foCallees(e.cond, out); foCallees(e.then, out); foCallees(e.els, out); return
+    case "triage":
+      foCallees(e.scrut, out); foCallees(e.onLeaf, out); foCallees(e.onStem, out); foCallees(e.onFork, out); return
+    case "call":
+      out.add(e.fnIdx)
+      for (const a of e.args) foCallees(a, out)
+      return
+  }
+}
+
+function alphaRenameFo(e: FoExpr, rename: ReadonlyMap<string, string>, fresh: (p: string) => string): FoExpr {
+  switch (e.tag) {
+    case "var": return { tag: "var", name: rename.get(e.name) ?? e.name }
+    case "leaf": case "const": case "trap": return e
+    case "stem": return { tag: "stem", a: alphaRenameFo(e.a, rename, fresh) }
+    case "memLoad": return { tag: "memLoad", idx: alphaRenameFo(e.idx, rename, fresh) }
+    case "memStore":
+      return {
+        tag: "memStore",
+        idx: alphaRenameFo(e.idx, rename, fresh),
+        val: alphaRenameFo(e.val, rename, fresh),
+        body: alphaRenameFo(e.body, rename, fresh),
+      }
+    case "fork": return { tag: "fork", l: alphaRenameFo(e.l, rename, fresh), r: alphaRenameFo(e.r, rename, fresh) }
+    case "eq": return { tag: "eq", a: alphaRenameFo(e.a, rename, fresh), b: alphaRenameFo(e.b, rename, fresh) }
+    case "isTag": return { tag: "isTag", target: e.target, x: alphaRenameFo(e.x, rename, fresh) }
+    case "not": return { tag: "not", x: alphaRenameFo(e.x, rename, fresh) }
+    case "fst": return { tag: "fst", x: alphaRenameFo(e.x, rename, fresh) }
+    case "snd": return { tag: "snd", x: alphaRenameFo(e.x, rename, fresh) }
+    case "apply": return { tag: "apply", f: alphaRenameFo(e.f, rename, fresh), x: alphaRenameFo(e.x, rename, fresh) }
+    case "call": return { tag: "call", fnIdx: e.fnIdx, args: e.args.map(a => alphaRenameFo(a, rename, fresh)) }
+    case "if":
+      return {
+        tag: "if",
+        cond: alphaRenameFo(e.cond, rename, fresh),
+        then: alphaRenameFo(e.then, rename, fresh),
+        els: alphaRenameFo(e.els, rename, fresh),
+      }
+    case "let": {
+      const nv = fresh(e.name)
+      const next = new Map(rename); next.set(e.name, nv)
+      return { tag: "let", name: nv, val: alphaRenameFo(e.val, rename, fresh), body: alphaRenameFo(e.body, next, fresh) }
+    }
+    case "triage": {
+      const sv = fresh(e.stemVar), fl = fresh(e.forkL), fr = fresh(e.forkR)
+      const sMap = new Map(rename); sMap.set(e.stemVar, sv)
+      const fMap = new Map(rename); fMap.set(e.forkL, fl); fMap.set(e.forkR, fr)
+      return {
+        tag: "triage",
+        scrut: alphaRenameFo(e.scrut, rename, fresh),
+        onLeaf: alphaRenameFo(e.onLeaf, rename, fresh),
+        stemVar: sv,
+        onStem: alphaRenameFo(e.onStem, sMap, fresh),
+        forkL: fl,
+        forkR: fr,
+        onFork: alphaRenameFo(e.onFork, fMap, fresh),
+      }
+    }
+  }
+}
+
+function foCallCounts(e: FoExpr, counts: number[]): void {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": case "trap": return
+    case "stem": foCallCounts(e.a, counts); return
+    case "memLoad": foCallCounts(e.idx, counts); return
+    case "memStore": foCallCounts(e.idx, counts); foCallCounts(e.val, counts); foCallCounts(e.body, counts); return
+    case "not": case "fst": case "snd": case "isTag": foCallCounts(e.x, counts); return
+    case "fork": foCallCounts(e.l, counts); foCallCounts(e.r, counts); return
+    case "eq": foCallCounts(e.a, counts); foCallCounts(e.b, counts); return
+    case "apply": foCallCounts(e.f, counts); foCallCounts(e.x, counts); return
+    case "let": foCallCounts(e.val, counts); foCallCounts(e.body, counts); return
+    case "if": foCallCounts(e.cond, counts); foCallCounts(e.then, counts); foCallCounts(e.els, counts); return
+    case "triage":
+      foCallCounts(e.scrut, counts); foCallCounts(e.onLeaf, counts); foCallCounts(e.onStem, counts); foCallCounts(e.onFork, counts); return
+    case "call":
+      if (e.fnIdx < counts.length) counts[e.fnIdx]++
+      for (const a of e.args) foCallCounts(a, counts)
+      return
+  }
+}
+
+/// Inline small non-recursive peer functions AND single-use non-self-recursive dispatch peers
+/// (using `Let` bindings so args are evaluated once), then drop unreachable peers.
+/// Collapses `advance_ev` from 27 peers to <= 8 cores and collapses mutual tail-dispatch chains
+/// (e.g. `seed_engine -> seed_step -> run_step -> run_app -> seed_engine`) into direct self-tail-calls!
+export function inlineSmallNonRecPeers(mod: FoModule, maxBodyNodes = 24): FoModule {
+  if (mod.fns.length <= 1) return mod
+  let fns = mod.fns.map(f => ({ ...f }))
+  let inlCounter = 0
+  const fresh = (p: string) => `__in_${p}_${inlCounter++}`
+
+  for (let pass = 0; pass < 24; pass++) {
+    const edges = fns.map(f => { const s = new Set<number>(); foCallees(f.body, s); return s })
+    // Only count callers among currently-reachable functions from `mod.entry` (ignore already-inlined dead peers!)
+    const live = new Set<number>([mod.entry])
+    const lq = [mod.entry]
+    while (lq.length > 0) {
+      const cur = lq.pop()!
+      for (const nxt of edges[cur]) {
+        if (!live.has(nxt)) { live.add(nxt); lq.push(nxt) }
+      }
+    }
+    const callCounts = new Array<number>(fns.length).fill(0)
+    for (const i of live) foCallCounts(fns[i].body, callCounts)
+
+    const isCyclic = (start: number): boolean => {
+      const seen = new Set<number>()
+      const stack = [...edges[start]]
+      while (stack.length > 0) {
+        const cur = stack.pop()!
+        if (cur === start) return true
+        if (seen.has(cur)) continue
+        seen.add(cur)
+        for (const nxt of edges[cur]) stack.push(nxt)
+      }
+      return false
+    }
+    const inlineable = new Set<number>()
+    for (const i of live) {
+      if (i === mod.entry) continue
+      const isSmallLeaf = edges[i].size === 0 && foExprSize(fns[i].body) <= maxBodyNodes && !isCyclic(i)
+      // Inline non-self-recursive `__spec_` dispatch peers: single-use peers inline with ZERO
+      // code-size blowup (moving the body into its sole caller), and <= 3-use peers <= 600 nodes
+      // collapse mutual tail-dispatch chains (e.g. `seed_engine -> run_fork -> seed_engine`)
+      // into direct self-tail-calls compiled to a zero-stack `W.loop`!
+      const isDispatchSpec =
+        fns[i].name.includes("__spec_") &&
+        !edges[i].has(i) &&
+        callCounts[i] >= 1 &&
+        (callCounts[i] === 1 || (callCounts[i] <= 3 && foExprSize(fns[i].body) <= 600))
+      if (isSmallLeaf) {
+        inlineable.add(i)
+      } else if (isDispatchSpec) {
+        let conflicts = false
+        for (const c of edges[i]) {
+          if (inlineable.has(c)) { conflicts = true; break }
+        }
+        for (const prev of inlineable) {
+          if (edges[prev].has(i)) { conflicts = true; break }
+        }
+        if (!conflicts) inlineable.add(i)
+      }
+    }
+    if (inlineable.size === 0) break
+
+    let changed = false
+    const rewrite = (e: FoExpr): FoExpr => {
+      switch (e.tag) {
+        case "var": case "leaf": case "const": case "trap": return e
+        case "stem": return { tag: "stem", a: rewrite(e.a) }
+        case "memLoad": return { tag: "memLoad", idx: rewrite(e.idx) }
+        case "memStore": return { tag: "memStore", idx: rewrite(e.idx), val: rewrite(e.val), body: rewrite(e.body) }
+        case "fork": return { tag: "fork", l: rewrite(e.l), r: rewrite(e.r) }
+        case "eq": return { tag: "eq", a: rewrite(e.a), b: rewrite(e.b) }
+        case "isTag": return { tag: "isTag", target: e.target, x: rewrite(e.x) }
+        case "not": return { tag: "not", x: rewrite(e.x) }
+        case "fst": return { tag: "fst", x: rewrite(e.x) }
+        case "snd": return { tag: "snd", x: rewrite(e.x) }
+        case "apply": return { tag: "apply", f: rewrite(e.f), x: rewrite(e.x) }
+        case "let": return { tag: "let", name: e.name, val: rewrite(e.val), body: rewrite(e.body) }
+        case "if": return { tag: "if", cond: rewrite(e.cond), then: rewrite(e.then), els: rewrite(e.els) }
+        case "triage":
+          return {
+            ...e,
+            scrut: rewrite(e.scrut),
+            onLeaf: rewrite(e.onLeaf),
+            onStem: rewrite(e.onStem),
+            onFork: rewrite(e.onFork),
+          }
+        case "call": {
+          const args = e.args.map(rewrite)
+          if (!inlineable.has(e.fnIdx)) return { tag: "call", fnIdx: e.fnIdx, args }
+          const callee = fns[e.fnIdx]
+          if (args.length !== callee.params.length) return { tag: "call", fnIdx: e.fnIdx, args }
+          changed = true
+          const rename = new Map<string, string>()
+          const binds: { name: string; val: FoExpr }[] = []
+          for (let k = 0; k < callee.params.length; k++) {
+            const a = args[k]
+            if (a.tag === "var") {
+              rename.set(callee.params[k], a.name)
+            } else {
+              const nv = fresh(callee.params[k])
+              rename.set(callee.params[k], nv)
+              binds.push({ name: nv, val: a })
+            }
+          }
+          let body = alphaRenameFo(callee.body, rename, fresh)
+          for (let k = binds.length - 1; k >= 0; k--) {
+            body = { tag: "let", name: binds[k].name, val: binds[k].val, body }
+          }
+          return body
+        }
+      }
+    }
+    fns = fns.map((f, idx) => (inlineable.has(idx) ? f : { ...f, body: rewrite(f.body) }))
+    if (!changed) break
+  }
+
+  // Compact to reachable functions from `mod.entry`
+  const reachable = new Set<number>([mod.entry])
+  const queue = [mod.entry]
+  while (queue.length > 0) {
+    const cur = queue.pop()!
+    const cs = new Set<number>()
+    foCallees(fns[cur].body, cs)
+    for (const c of cs) {
+      if (!reachable.has(c)) { reachable.add(c); queue.push(c) }
+    }
+  }
+  const kept = [...reachable].sort((a, b) => a - b)
+  const remap = new Map<number, number>(kept.map((oldIdx, newIdx) => [oldIdx, newIdx]))
+  const remapCalls = (e: FoExpr): FoExpr => {
+    switch (e.tag) {
+      case "var": case "leaf": case "const": case "trap": return e
+      case "stem": return { tag: "stem", a: remapCalls(e.a) }
+      case "memLoad": return { tag: "memLoad", idx: remapCalls(e.idx) }
+      case "memStore": return { tag: "memStore", idx: remapCalls(e.idx), val: remapCalls(e.val), body: remapCalls(e.body) }
+      case "fork": return { tag: "fork", l: remapCalls(e.l), r: remapCalls(e.r) }
+      case "eq": return { tag: "eq", a: remapCalls(e.a), b: remapCalls(e.b) }
+      case "isTag": return { tag: "isTag", target: e.target, x: remapCalls(e.x) }
+      case "not": return { tag: "not", x: remapCalls(e.x) }
+      case "fst": return { tag: "fst", x: remapCalls(e.x) }
+      case "snd": return { tag: "snd", x: remapCalls(e.x) }
+      case "apply": return { tag: "apply", f: remapCalls(e.f), x: remapCalls(e.x) }
+      case "let": return { tag: "let", name: e.name, val: remapCalls(e.val), body: remapCalls(e.body) }
+      case "if": return { tag: "if", cond: remapCalls(e.cond), then: remapCalls(e.then), els: remapCalls(e.els) }
+      case "triage":
+        return {
+          ...e,
+          scrut: remapCalls(e.scrut),
+          onLeaf: remapCalls(e.onLeaf),
+          onStem: remapCalls(e.onStem),
+          onFork: remapCalls(e.onFork),
+        }
+      case "call": return { tag: "call", fnIdx: remap.get(e.fnIdx)!, args: e.args.map(remapCalls) }
+    }
+  }
+  return {
+    fns: kept.map(i => ({ ...fns[i], body: simplifyFoExpr(remapCalls(fns[i].body)) })),
+    entry: remap.get(mod.entry)!,
+    memWords: mod.memWords,
+  }
+}
+
+function foFreeVars(e: FoExpr, out: Set<string>): void {
+  switch (e.tag) {
+    case "var": out.add(e.name); return
+    case "leaf": case "const": case "trap": return
+    case "stem": foFreeVars(e.a, out); return
+    case "memLoad": foFreeVars(e.idx, out); return
+    case "memStore": foFreeVars(e.idx, out); foFreeVars(e.val, out); foFreeVars(e.body, out); return
+    case "not": case "fst": case "snd": case "isTag": foFreeVars(e.x, out); return
+    case "fork": foFreeVars(e.l, out); foFreeVars(e.r, out); return
+    case "eq": foFreeVars(e.a, out); foFreeVars(e.b, out); return
+    case "apply": foFreeVars(e.f, out); foFreeVars(e.x, out); return
+    case "call": for (const a of e.args) foFreeVars(a, out); return
+    case "if": foFreeVars(e.cond, out); foFreeVars(e.then, out); foFreeVars(e.els, out); return
+    case "let": {
+      foFreeVars(e.val, out)
+      const sub = new Set<string>(); foFreeVars(e.body, sub); sub.delete(e.name)
+      for (const v of sub) out.add(v)
+      return
+    }
+    case "triage": {
+      foFreeVars(e.scrut, out); foFreeVars(e.onLeaf, out)
+      const s1 = new Set<string>(); foFreeVars(e.onStem, s1); s1.delete(e.stemVar)
+      for (const v of s1) out.add(v)
+      const s2 = new Set<string>(); foFreeVars(e.onFork, s2); s2.delete(e.forkL); s2.delete(e.forkR)
+      for (const v of s2) out.add(v)
+      return
+    }
+  }
+}
+
+function foHasEffect(e: FoExpr): boolean {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": return false
+    case "call": case "apply": case "trap": case "memLoad": case "memStore": return true
+    case "stem": return foHasEffect(e.a)
+    case "not": case "fst": case "snd": case "isTag": return foHasEffect(e.x)
+    case "fork": return foHasEffect(e.l) || foHasEffect(e.r)
+    case "eq": return foHasEffect(e.a) || foHasEffect(e.b)
+    case "let": return foHasEffect(e.val) || foHasEffect(e.body)
+    case "if": return foHasEffect(e.cond) || foHasEffect(e.then) || foHasEffect(e.els)
+    case "triage":
+      return foHasEffect(e.scrut) || foHasEffect(e.onLeaf) || foHasEffect(e.onStem) || foHasEffect(e.onFork)
+  }
+}
+
+/// Eliminate dead pure `Let` bindings (`let _ := x; body`) and propagate trivial variable copies
+/// (`let y := x; body` -> `body[y := x]`) so locals stay minimal for both JIT and F0b certification.
+export function simplifyFoExpr(e: FoExpr, env: ReadonlyMap<string, string> = new Map()): FoExpr {
+  switch (e.tag) {
+    case "var": return { tag: "var", name: env.get(e.name) ?? e.name }
+    case "leaf": case "const": case "trap": return e
+    case "stem": return { tag: "stem", a: simplifyFoExpr(e.a, env) }
+    case "memLoad": return { tag: "memLoad", idx: simplifyFoExpr(e.idx, env) }
+    case "memStore":
+      return {
+        tag: "memStore",
+        idx: simplifyFoExpr(e.idx, env),
+        val: simplifyFoExpr(e.val, env),
+        body: simplifyFoExpr(e.body, env),
+      }
+    case "fork": return { tag: "fork", l: simplifyFoExpr(e.l, env), r: simplifyFoExpr(e.r, env) }
+    case "eq": return { tag: "eq", a: simplifyFoExpr(e.a, env), b: simplifyFoExpr(e.b, env) }
+    case "isTag": return { tag: "isTag", target: e.target, x: simplifyFoExpr(e.x, env) }
+    case "not": return { tag: "not", x: simplifyFoExpr(e.x, env) }
+    case "fst": return { tag: "fst", x: simplifyFoExpr(e.x, env) }
+    case "snd": return { tag: "snd", x: simplifyFoExpr(e.x, env) }
+    case "apply": return { tag: "apply", f: simplifyFoExpr(e.f, env), x: simplifyFoExpr(e.x, env) }
+    case "call": return { tag: "call", fnIdx: e.fnIdx, args: e.args.map(a => simplifyFoExpr(a, env)) }
+    case "if":
+      return {
+        tag: "if",
+        cond: simplifyFoExpr(e.cond, env),
+        then: simplifyFoExpr(e.then, env),
+        els: simplifyFoExpr(e.els, env),
+      }
+    case "triage": {
+      const sEnv = new Map(env); sEnv.delete(e.stemVar)
+      const fEnv = new Map(env); fEnv.delete(e.forkL); fEnv.delete(e.forkR)
+      return {
+        ...e,
+        scrut: simplifyFoExpr(e.scrut, env),
+        onLeaf: simplifyFoExpr(e.onLeaf, env),
+        onStem: simplifyFoExpr(e.onStem, sEnv),
+        onFork: simplifyFoExpr(e.onFork, fEnv),
+      }
+    }
+    case "let": {
+      const val = simplifyFoExpr(e.val, env)
+      if (val.tag === "var") {
+        const nextEnv = new Map(env)
+        nextEnv.set(e.name, val.name)
+        return simplifyFoExpr(e.body, nextEnv)
+      }
+      const bodyEnv = new Map(env); bodyEnv.delete(e.name)
+      const body = simplifyFoExpr(e.body, bodyEnv)
+      const fvs = new Set<string>()
+      foFreeVars(body, fvs)
+      // Drop pure dead bindings (not containing `call`/`apply`/`trap`/`mem*`)
+      if (!fvs.has(e.name) && !foHasEffect(val)) return body
+      return { tag: "let", name: e.name, val, body }
+    }
+  }
+}
+
+// ---- 3c. Phase F2 Representation-Refinement Pass: Assoc-List Maps -> O(1) Wasm-1 Linear Memory
+
+function isVar(e: FoExpr, name: string): boolean {
+  return e.tag === "var" && e.name === name
+}
+
+function isFstOf(e: FoExpr, pred: (inner: FoExpr) => boolean): boolean {
+  return e.tag === "fst" && pred(e.x)
+}
+
+function isSndOf(e: FoExpr, pred: (inner: FoExpr) => boolean): boolean {
+  return e.tag === "snd" && pred(e.x)
+}
+
+interface AssocLookupMatch {
+  fnIdx: number
+  tableParam: string
+  keyParam: string
+  defaultExpr: FoExpr
+  hitExprWithSlot: FoExpr
+}
+
+/// Detect canonical 2-arg assoc-list lookup peer:
+///   `if (isTag(0, table)) { D } else if (fst(fst(table)) == key) { H(snd(fst(table))) } else { self(snd(table), key) }`
+function matchAssocLookupPeer(fn: FoFunc, fnIdx: number): AssocLookupMatch | null {
+  if (fn.params.length !== 2) return null
+  const [tableParam, keyParam] = fn.params
+  const b = fn.body
+  if (b.tag !== "if" || b.cond.tag !== "isTag" || b.cond.target !== 0 || !isVar(b.cond.x, tableParam)) {
+    return null
+  }
+  const defaultExpr = b.then
+  const dFvs = new Set<string>()
+  foFreeVars(defaultExpr, dFvs)
+  if (dFvs.has(tableParam)) return null
+
+  const els = b.els
+  if (els.tag !== "if" || els.cond.tag !== "eq") return null
+  const isEntryKey = (e: FoExpr) => isFstOf(e, inner => isFstOf(inner, x => isVar(x, tableParam)))
+  const keyMatches =
+    (isEntryKey(els.cond.a) && isVar(els.cond.b, keyParam)) ||
+    (isEntryKey(els.cond.b) && isVar(els.cond.a, keyParam))
+  if (!keyMatches) return null
+
+  // Recursive fallback must be `call(fnIdx, [snd(table), key])`
+  const rec = els.els
+  if (
+    rec.tag !== "call" ||
+    rec.fnIdx !== fnIdx ||
+    rec.args.length !== 2 ||
+    !isSndOf(rec.args[0], x => isVar(x, tableParam)) ||
+    !isVar(rec.args[1], keyParam)
+  ) {
+    return null
+  }
+
+  // Replace `snd(fst(table))` in `els.then` with `fst(var("__mem_slot"))` (since mem stores `stem(val)`).
+  // Reject if `tableParam` appears anywhere else in `els.then`.
+  let validHit = true
+  const rewriteHit = (e: FoExpr): FoExpr => {
+    if (isSndOf(e, inner => isFstOf(inner, x => isVar(x, tableParam)))) {
+      return { tag: "fst", x: { tag: "var", name: "__mem_slot" } }
+    }
+    switch (e.tag) {
+      case "var":
+        if (e.name === tableParam) validHit = false
+        return e
+      case "leaf": case "const": case "trap": return e
+      case "stem": return { tag: "stem", a: rewriteHit(e.a) }
+      case "fork": return { tag: "fork", l: rewriteHit(e.l), r: rewriteHit(e.r) }
+      case "eq": return { tag: "eq", a: rewriteHit(e.a), b: rewriteHit(e.b) }
+      case "isTag": return { tag: "isTag", target: e.target, x: rewriteHit(e.x) }
+      case "not": return { tag: "not", x: rewriteHit(e.x) }
+      case "fst": return { tag: "fst", x: rewriteHit(e.x) }
+      case "snd": return { tag: "snd", x: rewriteHit(e.x) }
+      case "apply": return { tag: "apply", f: rewriteHit(e.f), x: rewriteHit(e.x) }
+      case "call": return { tag: "call", fnIdx: e.fnIdx, args: e.args.map(rewriteHit) }
+      case "if": return { tag: "if", cond: rewriteHit(e.cond), then: rewriteHit(e.then), els: rewriteHit(e.els) }
+      case "let":
+        return { tag: "let", name: e.name, val: rewriteHit(e.val), body: e.name === tableParam ? e.body : rewriteHit(e.body) }
+      case "triage":
+        return {
+          ...e,
+          scrut: rewriteHit(e.scrut),
+          onLeaf: rewriteHit(e.onLeaf),
+          onStem: e.stemVar === tableParam ? e.onStem : rewriteHit(e.onStem),
+          onFork: (e.forkL === tableParam || e.forkR === tableParam) ? e.onFork : rewriteHit(e.onFork),
+        }
+      case "memLoad": return { tag: "memLoad", idx: rewriteHit(e.idx) }
+      case "memStore": return { tag: "memStore", idx: rewriteHit(e.idx), val: rewriteHit(e.val), body: rewriteHit(e.body) }
+    }
+  }
+  const hitExprWithSlot = rewriteHit(els.then)
+  if (!validHit) return null
+  return { fnIdx, tableParam, keyParam, defaultExpr, hitExprWithSlot }
+}
+
+/// Automatically lower pure-Disp assoc-list lookup/prepend loops (like `uf_find` in
+/// `lib/search/egraph.disp` and `sat_unit_prop` in `lib/search/sat.disp`) inside `FoModule`
+/// to O(1) Wasm-1 linear-memory `MemLoad`/`MemStore` (`memWords = 256`, `Trap` fallback on
+/// non-Nat or >= `memWords` keys). Returns `null` if the module does not have a single linear
+/// assoc-list map (e.g. backtracking callers like `sat_solve_go` stay untouched and sound).
+export function lowerAssocListToLinearMem(mod: FoModule, memWords = 256): FoModule | null {
+  if (mod.memWords && mod.memWords > 0) return null
+
+  // 1. Find assoc-list lookup peer
+  let match: AssocLookupMatch | null = null
+  for (let i = 0; i < mod.fns.length; i++) {
+    if (i === mod.entry) continue
+    const m = matchAssocLookupPeer(mod.fns[i], i)
+    if (m) { match = m; break }
+  }
+  if (!match) return null
+
+  const entryFn = mod.fns[mod.entry]
+  // 2. Try each parameter of `entry` as the linear map parameter
+  for (let entryParamIdx = 0; entryParamIdx < entryFn.params.length; entryParamIdx++) {
+    // Map: fnIdx -> tracked param index
+    const trackedParam = new Map<number, number>([[mod.entry, entryParamIdx], [match.fnIdx, 0]])
+    let sound = true
+    let sawLookupCall = false
+
+    // Fixed-point flow check: every call to `lookup` must pass the tracked map var;
+    // every `cons(pair(k, v), trackedVar)` update must be in tail position (single-threaded linearity).
+    const queue = [mod.entry]
+    const visited = new Set<number>()
+    while (queue.length > 0 && sound) {
+      const fnIdx = queue.pop()!
+      if (visited.has(fnIdx) || fnIdx === match.fnIdx) continue
+      visited.add(fnIdx)
+      const fn = mod.fns[fnIdx]
+      const mapVar = fn.params[trackedParam.get(fnIdx)!]
+
+      const checkExpr = (e: FoExpr, inTail: boolean): void => {
+        if (!sound) return
+        switch (e.tag) {
+          case "var": case "leaf": case "const": case "trap": return
+          case "stem": checkExpr(e.a, false); return
+          case "not": case "fst": case "snd": case "isTag": checkExpr(e.x, false); return
+          case "fork": checkExpr(e.l, false); checkExpr(e.r, false); return
+          case "eq": checkExpr(e.a, false); checkExpr(e.b, false); return
+          case "apply": checkExpr(e.f, false); checkExpr(e.x, false); return
+          case "memLoad": checkExpr(e.idx, false); return
+          case "memStore": checkExpr(e.idx, false); checkExpr(e.val, false); checkExpr(e.body, inTail); return
+          case "let":
+            checkExpr(e.val, false)
+            if (e.name !== mapVar) checkExpr(e.body, inTail)
+            return
+          case "if":
+            checkExpr(e.cond, false)
+            checkExpr(e.then, inTail)
+            checkExpr(e.els, inTail)
+            return
+          case "triage":
+            checkExpr(e.scrut, false)
+            checkExpr(e.onLeaf, inTail)
+            if (e.stemVar !== mapVar) checkExpr(e.onStem, inTail)
+            if (e.forkL !== mapVar && e.forkR !== mapVar) checkExpr(e.onFork, inTail)
+            return
+          case "call": {
+            for (const a of e.args) checkExpr(a, false)
+            if (e.fnIdx === match!.fnIdx) {
+              sawLookupCall = true
+              if (e.args.length !== 2 || !isVar(e.args[0], mapVar)) sound = false
+              return
+            }
+            // Check if any arg passes `mapVar` directly or as a tail prepend `fork(fork(k, v), mapVar)`
+            let calleeMapPos = -1
+            for (let j = 0; j < e.args.length; j++) {
+              const a = e.args[j]
+              if (isVar(a, mapVar)) {
+                calleeMapPos = j
+              } else if (a.tag === "fork" && a.l.tag === "fork" && isVar(a.r, mapVar)) {
+                if (!inTail) { sound = false; return }
+                calleeMapPos = j
+              } else {
+                // If `mapVar` is referenced inside a non-prepend expression passed to a peer that uses lookup, reject
+                const fvs = new Set<string>()
+                foFreeVars(a, fvs)
+                if (fvs.has(mapVar)) { sound = false; return }
+              }
+            }
+            if (calleeMapPos >= 0) {
+              const prev = trackedParam.get(e.fnIdx)
+              if (prev !== undefined && prev !== calleeMapPos) { sound = false; return }
+              if (prev === undefined) {
+                trackedParam.set(e.fnIdx, calleeMapPos)
+                queue.push(e.fnIdx)
+              }
+            } else {
+              // Ensure untracked callee cannot transitively reach `match.fnIdx`
+              const callees = new Set<number>()
+              const stk = [e.fnIdx]
+              while (stk.length > 0) {
+                const c = stk.pop()!
+                if (callees.has(c)) continue
+                callees.add(c)
+                if (c === match!.fnIdx) { sound = false; return }
+                const sub = new Set<number>()
+                foCallees(mod.fns[c].body, sub)
+                for (const s of sub) stk.push(s)
+              }
+            }
+            return
+          }
+        }
+      }
+      checkExpr(fn.body, true)
+    }
+
+    if (!sound || !sawLookupCall) continue
+
+    // 3. Rewrite the module cleanly!
+    const newFns: FoFunc[] = mod.fns.map((f, idx) => {
+      if (idx === match!.fnIdx) {
+        // O(1) linear-memory lookup replacing the O(N) assoc-list scan!
+        return {
+          ...f,
+          body: {
+            tag: "let",
+            name: "__mem_slot",
+            val: { tag: "memLoad", idx: { tag: "var", name: match!.keyParam } },
+            body: {
+              tag: "if",
+              cond: { tag: "isTag", target: 0, x: { tag: "var", name: "__mem_slot" } },
+              then: match!.defaultExpr,
+              els: match!.hitExprWithSlot,
+            },
+          },
+        }
+      }
+      const pIdx = trackedParam.get(idx)
+      if (pIdx === undefined) return { ...f }
+      const mapVar = f.params[pIdx]
+      let tmpCounter = 0
+      const rewriteTailPrepends = (e: FoExpr, inTail: boolean): FoExpr => {
+        switch (e.tag) {
+          case "var": case "leaf": case "const": case "trap": return e
+          case "stem": return { tag: "stem", a: rewriteTailPrepends(e.a, false) }
+          case "fork": return { tag: "fork", l: rewriteTailPrepends(e.l, false), r: rewriteTailPrepends(e.r, false) }
+          case "eq": return { tag: "eq", a: rewriteTailPrepends(e.a, false), b: rewriteTailPrepends(e.b, false) }
+          case "isTag": return { tag: "isTag", target: e.target, x: rewriteTailPrepends(e.x, false) }
+          case "not": return { tag: "not", x: rewriteTailPrepends(e.x, false) }
+          case "fst": return { tag: "fst", x: rewriteTailPrepends(e.x, false) }
+          case "snd": return { tag: "snd", x: rewriteTailPrepends(e.x, false) }
+          case "apply": return { tag: "apply", f: rewriteTailPrepends(e.f, false), x: rewriteTailPrepends(e.x, false) }
+          case "memLoad": return { tag: "memLoad", idx: rewriteTailPrepends(e.idx, false) }
+          case "memStore":
+            return {
+              tag: "memStore",
+              idx: rewriteTailPrepends(e.idx, false),
+              val: rewriteTailPrepends(e.val, false),
+              body: rewriteTailPrepends(e.body, inTail),
+            }
+          case "let":
+            return {
+              tag: "let",
+              name: e.name,
+              val: rewriteTailPrepends(e.val, false),
+              body: e.name === mapVar ? e.body : rewriteTailPrepends(e.body, inTail),
+            }
+          case "if":
+            return {
+              tag: "if",
+              cond: rewriteTailPrepends(e.cond, false),
+              then: rewriteTailPrepends(e.then, inTail),
+              els: rewriteTailPrepends(e.els, inTail),
+            }
+          case "triage":
+            return {
+              ...e,
+              scrut: rewriteTailPrepends(e.scrut, false),
+              onLeaf: rewriteTailPrepends(e.onLeaf, inTail),
+              onStem: e.stemVar === mapVar ? e.onStem : rewriteTailPrepends(e.onStem, inTail),
+              onFork: (e.forkL === mapVar || e.forkR === mapVar) ? e.onFork : rewriteTailPrepends(e.onFork, inTail),
+            }
+          case "call": {
+            const cPos = trackedParam.get(e.fnIdx)
+            if (inTail && cPos !== undefined && cPos < e.args.length) {
+              const a = e.args[cPos]
+              if (a.tag === "fork" && a.l.tag === "fork" && isVar(a.r, mapVar)) {
+                const kv = `__mk_${tmpCounter++}`
+                const vv = `__mv_${tmpCounter++}`
+                const newArgs = e.args.map((arg, j) =>
+                  j === cPos
+                    ? ({ tag: "fork", l: { tag: "fork", l: { tag: "var", name: kv }, r: { tag: "var", name: vv } }, r: { tag: "var", name: mapVar } } as FoExpr)
+                    : rewriteTailPrepends(arg, false),
+                )
+                return {
+                  tag: "let",
+                  name: kv,
+                  val: rewriteTailPrepends(a.l.l, false),
+                  body: {
+                    tag: "let",
+                    name: vv,
+                    val: rewriteTailPrepends(a.l.r, false),
+                    body: {
+                      tag: "memStore",
+                      idx: { tag: "var", name: kv },
+                      val: { tag: "stem", a: { tag: "var", name: vv } },
+                      body: { tag: "call", fnIdx: e.fnIdx, args: newArgs },
+                    },
+                  },
+                }
+              }
+            }
+            return { tag: "call", fnIdx: e.fnIdx, args: e.args.map(arg => rewriteTailPrepends(arg, false)) }
+          }
+        }
+      }
+      return { ...f, body: rewriteTailPrepends(f.body, true) }
+    })
+
+    // 4. Append `__mem_init(xs)` peer: loads assoc-list into `mem[k] = stem(v)` (first binding wins; traps on malformed/OOB)
+    const initIdx = newFns.length
+    newFns.push({
+      name: "__mem_init",
+      params: ["__xs"],
+      body: {
+        tag: "if",
+        cond: { tag: "isTag", target: 0, x: { tag: "var", name: "__xs" } },
+        then: { tag: "leaf" },
+        els: {
+          tag: "if",
+          cond: { tag: "isTag", target: 2, x: { tag: "var", name: "__xs" } },
+          then: {
+            tag: "let",
+            name: "__e",
+            val: { tag: "fst", x: { tag: "var", name: "__xs" } },
+            body: {
+              tag: "if",
+              cond: { tag: "isTag", target: 2, x: { tag: "var", name: "__e" } },
+              then: {
+                tag: "let",
+                name: "__k",
+                val: { tag: "fst", x: { tag: "var", name: "__e" } },
+                body: {
+                  tag: "let",
+                  name: "__v",
+                  val: { tag: "snd", x: { tag: "var", name: "__e" } },
+                  body: {
+                    tag: "if",
+                    cond: { tag: "isTag", target: 0, x: { tag: "memLoad", idx: { tag: "var", name: "__k" } } },
+                    then: {
+                      tag: "memStore",
+                      idx: { tag: "var", name: "__k" },
+                      val: { tag: "stem", a: { tag: "var", name: "__v" } },
+                      body: { tag: "call", fnIdx: initIdx, args: [{ tag: "snd", x: { tag: "var", name: "__xs" } }] },
+                    },
+                    els: { tag: "call", fnIdx: initIdx, args: [{ tag: "snd", x: { tag: "var", name: "__xs" } }] },
+                  },
+                },
+              },
+              els: { tag: "trap" },
+            },
+          },
+          els: { tag: "trap" },
+        },
+      },
+    })
+
+    // 5. Wrap entry so `__mem_init` runs ONCE on top-level call (never on recursive self-calls!)
+    const entryCalled = newFns.some(f => {
+      const cs = new Set<number>()
+      foCallees(f.body, cs)
+      return cs.has(mod.entry)
+    })
+    let finalEntry = mod.entry
+    if (entryCalled) {
+      finalEntry = newFns.length
+      newFns.push({
+        name: `${entryFn.name}__mem_entry`,
+        params: [...entryFn.params],
+        body: {
+          tag: "let",
+          name: "__mem_ready",
+          val: { tag: "call", fnIdx: initIdx, args: [{ tag: "var", name: entryFn.params[entryParamIdx] }] },
+          body: {
+            tag: "call",
+            fnIdx: mod.entry,
+            args: entryFn.params.map(p => ({ tag: "var", name: p } as FoExpr)),
+          },
+        },
+      })
+    } else {
+      newFns[mod.entry] = {
+        ...newFns[mod.entry],
+        body: {
+          tag: "let",
+          name: "__mem_ready",
+          val: { tag: "call", fnIdx: initIdx, args: [{ tag: "var", name: entryFn.params[entryParamIdx] }] },
+          body: newFns[mod.entry].body,
+        },
+      }
+    }
+
+    return { fns: newFns, entry: finalEntry, memWords }
+  }
+
+  return null
 }
 
 // ---- 4. `FoModule` -> `WTModule` deterministic codegen
 
+/// Decode a unary Disp `Nat` tree in local `tLocal` into a U64 word in `wLocal` (0..memCap-1),
+/// trapping cleanly (fallback to Tier-0 Disp) if the tree is not a valid Nat < `memCap`.
+function emitDecodeNatBounded(tLocal: number, wLocal: number, curLocal: number, memCap: number): WInstr[] {
+  return [
+    W.lget(tLocal),
+    W.lset(curLocal),
+    W.const(0),
+    W.lset(wLocal),
+    W.block([
+      W.loop([
+        W.lget(curLocal),
+        W.ttag,
+        W.const(0),
+        W.bin("Eq"),
+        W.brIf(1), // leaf = 0 -> done
+        // Must be fork(leaf, pred)
+        W.lget(curLocal),
+        W.ttag,
+        W.const(2),
+        W.bin("Eq"),
+        W.if([], [W.trap]),
+        W.lget(curLocal),
+        W.tchild0,
+        W.ttag,
+        W.const(0),
+        W.bin("Eq"),
+        W.if([], [W.trap]),
+        W.lget(wLocal),
+        W.const(1),
+        W.bin("Add"),
+        W.ltee(wLocal),
+        W.const(BigInt(memCap)),
+        W.bin("LtU"),
+        W.if([], [W.trap]),
+        W.lget(curLocal),
+        W.tchild1,
+        W.lset(curLocal),
+        W.br(0),
+      ]),
+    ]),
+  ]
+}
+
+function foUsesMem(e: FoExpr): boolean {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": case "trap": return false
+    case "memLoad": case "memStore": return true
+    case "stem": return foUsesMem(e.a)
+    case "not": case "fst": case "snd": case "isTag": return foUsesMem(e.x)
+    case "fork": return foUsesMem(e.l) || foUsesMem(e.r)
+    case "eq": return foUsesMem(e.a) || foUsesMem(e.b)
+    case "apply": return foUsesMem(e.f) || foUsesMem(e.x)
+    case "call": return e.args.some(foUsesMem)
+    case "let": return foUsesMem(e.val) || foUsesMem(e.body)
+    case "if": return foUsesMem(e.cond) || foUsesMem(e.then) || foUsesMem(e.els)
+    case "triage":
+      return foUsesMem(e.scrut) || foUsesMem(e.onLeaf) || foUsesMem(e.onStem) || foUsesMem(e.onFork)
+  }
+}
+
+function hasTailSelfCall(e: FoExpr, selfIdx: number): boolean {
+  switch (e.tag) {
+    case "call": return e.fnIdx === selfIdx
+    case "let": return hasTailSelfCall(e.body, selfIdx)
+    case "memStore": return hasTailSelfCall(e.body, selfIdx)
+    case "if": return hasTailSelfCall(e.then, selfIdx) || hasTailSelfCall(e.els, selfIdx)
+    case "triage":
+      return hasTailSelfCall(e.onLeaf, selfIdx) || hasTailSelfCall(e.onStem, selfIdx) || hasTailSelfCall(e.onFork, selfIdx)
+    default: return false
+  }
+}
+
 /// Lower a single `FoFunc` to a `WTFunc` (all locals & stack slots statically typed as `Tree`,
-/// with word-valued conditions kept inline inside `If` so zero stray Bool allocations occur).
-function lowerFoFunc(fn: FoFunc): WFunc {
+/// except the dedicated bounded-Nat word local when `memLoad`/`memStore` are used).
+/// Eliminates tail self-calls into a zero-stack `W.block([W.loop(...)])` so deep loops
+/// (`advance_go`, `seed_engine`, `sat_unit_prop`, `uf_find_go`) run in O(1) stack!
+function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
   const locals = new Map<string, number>()
   for (let i = 0; i < fn.params.length; i++) locals.set(fn.params[i], i)
   let nextLocal = fn.params.length
@@ -832,6 +1693,15 @@ function lowerFoFunc(fn: FoFunc): WFunc {
     if (name !== undefined) locals.set(name, idx)
     return idx
   }
+
+  const usesMem = foUsesMem(fn.body)
+  const memCap = memWords > 0 ? memWords : 256
+  const natArgTmp = usesMem ? allocLocal() : -1
+  const natCurTmp = usesMem ? allocLocal() : -1
+  const wordIdxLocal = usesMem ? allocLocal() : -1
+  const useTce = hasTailSelfCall(fn.body, fnIdx)
+  const resLocal = useTce ? allocLocal() : -1
+  const tailTmps = useTce ? fn.params.map(() => allocLocal()) : []
 
   /// Emit a word condition (`0` = false, nonzero = true) for `c` to feed directly into `WInstr::If`.
   const emitCondWord = (c: FoExpr, env: Map<string, number>): WInstr[] => {
@@ -857,6 +1727,31 @@ function lowerFoFunc(fn: FoFunc): WFunc {
         return [W.tleaf]
       case "const":
         return [W.tconst(e.dag ? { dag: e.dag } : { ternary: e.ternary ?? "0" })]
+      case "trap":
+        return [W.trap, W.tleaf]
+      case "memLoad":
+        return [
+          ...emitTree(e.idx, env),
+          W.lset(natArgTmp),
+          ...emitDecodeNatBounded(natArgTmp, wordIdxLocal, natCurTmp, memCap),
+          W.lget(wordIdxLocal),
+          W.load(0),
+        ]
+      case "memStore": {
+        // Evaluate `val` into a fresh local first so `val` may safely contain nested `memLoad`s
+        const valTmp = allocLocal()
+        return [
+          ...emitTree(e.val, env),
+          W.lset(valTmp),
+          ...emitTree(e.idx, env),
+          W.lset(natArgTmp),
+          ...emitDecodeNatBounded(natArgTmp, wordIdxLocal, natCurTmp, memCap),
+          W.lget(wordIdxLocal),
+          W.lget(valTmp),
+          W.store(0),
+          ...emitTree(e.body, env),
+        ]
+      }
       case "stem":
         return [...emitTree(e.a, env), W.tmkstem]
       case "fork":
@@ -939,14 +1834,96 @@ function lowerFoFunc(fn: FoFunc): WFunc {
     }
   }
 
-  const body = emitTree(fn.body, locals)
+  /// Emit tail-position instructions inside `W.block([W.loop([...])])`:
+  /// `loopDepth` jumps back to the loop header (tail self-call); `loopDepth + 1` exits the block with `resLocal`.
+  const emitTail = (e: FoExpr, env: Map<string, number>, loopDepth: number): WInstr[] => {
+    switch (e.tag) {
+      case "call":
+        if (e.fnIdx === fnIdx && e.args.length === fn.params.length) {
+          const out: WInstr[] = []
+          for (let i = 0; i < e.args.length; i++) {
+            out.push(...emitTree(e.args[i], env), W.lset(tailTmps[i]))
+          }
+          for (let i = 0; i < e.args.length; i++) {
+            out.push(W.lget(tailTmps[i]), W.lset(i))
+          }
+          out.push(W.br(loopDepth))
+          return out
+        }
+        return [...emitTree(e, env), W.lset(resLocal), W.br(loopDepth + 1)]
+      case "let": {
+        const valCode = emitTree(e.val, env)
+        const idx = allocLocal()
+        const nextEnv = new Map(env)
+        nextEnv.set(e.name, idx)
+        return [...valCode, W.lset(idx), ...emitTail(e.body, nextEnv, loopDepth)]
+      }
+      case "memStore": {
+        const valTmp = allocLocal()
+        return [
+          ...emitTree(e.val, env),
+          W.lset(valTmp),
+          ...emitTree(e.idx, env),
+          W.lset(natArgTmp),
+          ...emitDecodeNatBounded(natArgTmp, wordIdxLocal, natCurTmp, memCap),
+          W.lget(wordIdxLocal),
+          W.lget(valTmp),
+          W.store(0),
+          ...emitTail(e.body, env, loopDepth),
+        ]
+      }
+      case "if":
+        return [
+          ...emitCondWord(e.cond, env),
+          W.if(emitTail(e.then, env, loopDepth + 1), emitTail(e.els, env, loopDepth + 1)),
+        ]
+      case "triage": {
+        const tmp = allocLocal()
+        const stemIdx = allocLocal()
+        const flIdx = allocLocal()
+        const frIdx = allocLocal()
+        const stemEnv = new Map(env); stemEnv.set(e.stemVar, stemIdx)
+        const forkEnv = new Map(env); forkEnv.set(e.forkL, flIdx); forkEnv.set(e.forkR, frIdx)
+        return [
+          ...emitTree(e.scrut, env),
+          W.lset(tmp),
+          W.lget(tmp), W.ttag, W.const(0), W.bin("Eq"),
+          W.if(emitTail(e.onLeaf, env, loopDepth + 1), [
+            W.lget(tmp), W.ttag, W.const(1), W.bin("Eq"),
+            W.if(
+              [W.lget(tmp), W.tchild0, W.lset(stemIdx), ...emitTail(e.onStem, stemEnv, loopDepth + 2)],
+              [
+                W.lget(tmp), W.tchild0, W.lset(flIdx),
+                W.lget(tmp), W.tchild1, W.lset(frIdx),
+                ...emitTail(e.onFork, forkEnv, loopDepth + 2),
+              ],
+            ),
+          ]),
+        ]
+      }
+      default:
+        return [...emitTree(e, env), W.lset(resLocal), W.br(loopDepth + 1)]
+    }
+  }
+
+  const preamble: WInstr[] = []
+  if (usesMem) preamble.push(W.const(0), W.lset(wordIdxLocal))
+  let body: WInstr[]
+  if (useTce) {
+    preamble.push(W.tleaf, W.lset(resLocal))
+    for (const tmp of tailTmps) preamble.push(W.tleaf, W.lset(tmp))
+    body = [...preamble, W.block([W.loop(emitTail(fn.body, locals, 0))]), W.lget(resLocal)]
+  } else {
+    body = [...preamble, ...emitTree(fn.body, locals)]
+  }
   const numLocals = nextLocal - fn.params.length
-  return W.tfunc(fn.params.length, numLocals, 0, body)
+  return W.tfunc(fn.params.length, numLocals, memWords, body)
 }
 
 /// Lower an entire `FoModule` to a `WTModule` (100% deterministic, 0 LLM tokens).
 export function lowerFoModuleToWasm(mod: FoModule): WModule {
-  const fns = mod.fns.map(lowerFoFunc)
+  const mw = mod.memWords ?? 0
+  const fns = mod.fns.map((f, i) => lowerFoFunc(f, i, mw))
   return W.tmodule(fns, mod.entry)
 }
 
@@ -961,6 +1938,7 @@ export interface AutoCompiledDef {
   wasmModule: WModule
   progHandle: number
   ops: number
+  linearMemApplied?: boolean
 }
 
 /// Parse `moduleFiles` with `onCoreExpr`, extract `FoModule`s for every eligible definition,
@@ -968,7 +1946,7 @@ export interface AutoCompiledDef {
 export function autoCompileDispFiles(
   session: WasmEvalSession,
   moduleFiles: readonly string[],
-  opts: { filterNames?: ReadonlySet<string>; arities?: ReadonlyMap<string, number>; raw?: boolean } = {},
+  opts: { filterNames?: ReadonlySet<string>; arities?: ReadonlyMap<string, number>; raw?: boolean; linearMemMaps?: boolean } = {},
 ): { compiled: AutoCompiledDef[]; skipped: string[]; prelude: PreludeHandles; coreByHandle: Map<number, { name: string; cir: CoreExpr }> } {
   const captured: ParseCoreExprInfo[] = []
   const coreByHandle = new Map<number, { name: string; cir: CoreExpr }>()
@@ -996,17 +1974,19 @@ export function autoCompileDispFiles(
     if (opts.filterNames && !opts.filterNames.has(info.name)) continue
     seen.add(info.name)
     const arity = opts.arities?.get(info.name)
-    const foModule = extractFoModule(session, info.cir, prelude, {
+    const baseFo = extractFoModule(session, info.cir, prelude, {
       name: info.name,
       arity,
       coreByHandle,
       constCache,
       selfHandle: info.tree as unknown as number,
     })
-    if (!foModule) {
+    if (!baseFo) {
       skipped.push(info.name)
       continue
     }
+    const memFo = opts.linearMemMaps ? lowerAssocListToLinearMem(baseFo) : null
+    const foModule = memFo ?? baseFo
     const wasmModule = lowerFoModuleToWasm(foModule)
     const progHandle = buildWModule(session, wasmModule)
     const ops = wasmModule.fns.reduce((n, f) => n + instrCount(f), 0)
@@ -1019,6 +1999,7 @@ export function autoCompileDispFiles(
       wasmModule,
       progHandle,
       ops,
+      linearMemApplied: memFo !== null,
     })
   }
   return { compiled, skipped, prelude, coreByHandle }
@@ -1069,6 +2050,9 @@ export function encodeFoModuleToDisp(session: WasmEvalSession, mod: FoModule): {
         }
         case "call": return tb.pair(tb.str("Call"), tb.pair(tb.nat(e.fnIdx), tb.list(e.args.map(a => enc(a, env)))))
         case "apply": return tb.pair(tb.str("Apply"), tb.pair(enc(e.f, env), enc(e.x, env)))
+        case "memLoad": return tb.pair(tb.str("MemLoad"), enc(e.idx, env))
+        case "memStore": return tb.pair(tb.str("MemStore"), tb.pair(enc(e.idx, env), tb.pair(enc(e.val, env), enc(e.body, env))))
+        case "trap": return tb.pair(tb.str("Leaf"), session.leaf())
       }
     }
 
@@ -1096,6 +2080,11 @@ export interface FoKernelCertHarness {
   certifyRecBool2: number
   certifyRecHo2: number
   certifyRec3: number
+  certifyRecHo3: number
+  certifyMod2: number
+  certifyMod3: number
+  certifyMod4: number
+  certifyMod4P3: number
 }
 
 /// Load `lib/wasm/fo_compiler.disp` into a `strictKernel: true` session for Phase F0b certification.
@@ -1116,6 +2105,11 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
       `_cert_rec_bool2 := Fo.certify_rec_bool_2`,
       `_cert_rec_ho2 := Fo.certify_rec_ho2`,
       `_cert_rec3 := Fo.certify_rec_3`,
+      `_cert_rec_ho3 := Fo.certify_rec_ho3`,
+      `_cert_mod2 := Fo.certify_mod_2`,
+      `_cert_mod3 := Fo.certify_mod_3`,
+      `_cert_mod4 := Fo.certify_mod_4`,
+      `_cert_mod4_p3 := Fo.certify_mod_4_p3`,
     ].join("\n") + "\n",
     resolve("_fo_cert_harness.disp"),
     { session: session as unknown as Session<Tree> },
@@ -1137,5 +2131,10 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
     certifyRecBool2: by.get("_cert_rec_bool2")!,
     certifyRecHo2: by.get("_cert_rec_ho2")!,
     certifyRec3: by.get("_cert_rec3")!,
+    certifyRecHo3: by.get("_cert_rec_ho3")!,
+    certifyMod2: by.get("_cert_mod2")!,
+    certifyMod3: by.get("_cert_mod3")!,
+    certifyMod4: by.get("_cert_mod4")!,
+    certifyMod4P3: by.get("_cert_mod4_p3")!,
   }
 }

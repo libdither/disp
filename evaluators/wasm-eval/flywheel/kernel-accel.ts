@@ -13,8 +13,16 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { parseProgram, type Decl } from "../../../src/compile.js"
-import { verifiedModules } from "../../../src/elab/state.js"
+import {
+  coreApp,
+  coreLam,
+  coreToTree,
+  coreVar,
+  parseProgram,
+  type CoreExpr,
+  type Decl,
+} from "../../../src/compile.js"
+import { elab, verifiedModules } from "../../../src/elab/state.js"
 import type { Tree } from "../../../src/eval/eager.js"
 import type { Session } from "../../../src/eval/types.js"
 import { wasmEvalBackend, type WasmEvalSession } from "../../../src/eval/wasm-eval.js"
@@ -31,16 +39,20 @@ import {
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
   type AutoCompiledDef,
+  type PreludeHandles,
 } from "./auto-compile.js"
 import { shouldVerifyCandidate } from "./rule-miner.js"
 
 // ---- 1. Core `T_1` Kernel Helpers Certifiable via Phase F0b (`lib/wasm/fo_compiler.disp`)
 
-/// Core hot helpers in `lib/kernel/engine/{val,eval}.disp` certified via F0b one-step recursion
-/// (`Fo.certify_compiler(t) == YES` + `Fo.certify_rec_{2,3} == YES`).
+/// Core hot recursive helpers in `lib/kernel/engine/{val,eval}.disp` certified LIVE via F0b
+/// automatic `CoreExpr -> coreToTree` one-step recursion (`Fo.certify_compiler(t) == YES` +
+/// `Fo.certify_rec_{2,3,bool_2,ho3} == YES`), with zero hand-written `stepSrc` strings.
 export const F0B_CERTIFIABLE_KERNEL_HELPERS = [
   "ext_get",
   "ext_put",
+  "app_lookup",
+  "app_put",
   "raw_occurs",
 ] as const
 
@@ -144,45 +156,87 @@ export interface KernelStorePopulateReport {
   autoCompiledCount: number
 }
 
-/// Certify a single recursive `T_1` kernel helper (`ext_get`, `ext_put`, `raw_occurs`) in Disp's
-/// kernel via `Fo.certify_rec_{2,3}` using its auto-compiled `FoModule` encoded to `Fo.fn`.
+/// Extract a 1-step `CoreExpr` (`{__self, ...} => body`) directly from a captured recursive
+/// definition's `CoreExpr`, compile it in `compileSession`, and transfer the single handle into `certSession`.
+function buildAutoStepHandle(
+  compileSession: WasmEvalSession,
+  certSession: WasmEvalSession,
+  cir: CoreExpr,
+  prelude: PreludeHandles,
+): number {
+  let root = cir
+  let origSelf: string | null = null
+  if (
+    root.tag === "app" &&
+    root.f.tag === "lit" &&
+    (root.f.t as unknown as number) === prelude.fix &&
+    root.x.tag === "lam"
+  ) {
+    origSelf = root.x.x
+    root = root.x.body
+  }
+  const rewrite = (c: CoreExpr): CoreExpr => {
+    switch (c.tag) {
+      case "lit": return c
+      case "var": return origSelf && c.name === origSelf ? coreVar("__self") : c
+      case "app": return coreApp(rewrite(c.f), rewrite(c.x))
+      case "lam": return origSelf && c.x === origSelf ? c : coreLam(c.x, rewrite(c.body))
+    }
+  }
+  const stepCir = coreLam("__self", rewrite(root))
+  const prevCs = elab.cs
+  elab.cs = compileSession as unknown as Session<Tree>
+  let localStepH: number
+  try {
+    localStepH = coreToTree(stepCir) as unknown as number
+  } finally {
+    elab.cs = prevCs
+  }
+  return certSession.loadTernary!(compileSession.dumpTernary!(localStepH))
+}
+
+/// Certify a recursive `T_1` kernel helper LIVE in Disp's kernel (`strictKernel: true`) via
+/// automatic `CoreExpr -> coreToTree` extraction + `Fo.certify_rec_{2,3,bool_2,ho3}` (zero hand-written `stepSrc`).
 function certifyKernelHelperStep(
+  compileSession: WasmEvalSession,
   certSession: WasmEvalSession,
   harness: ReturnType<typeof loadFoKernelCertHarness>,
   def: AutoCompiledDef,
-): { ok: boolean; ms: number } {
+  cir: CoreExpr,
+  prelude: PreludeHandles,
+): { ok: boolean; ms: number; certKind: string } {
   const t0 = performance.now()
   const { fnHandles } = encodeFoModuleToDisp(certSession, def.foModule)
   const entryFnH = fnHandles[def.foModule.entry]
+  const stepH = buildAutoStepHandle(compileSession, certSession, cir, prelude)
 
-  let stepSrc: string
   let certFn: number
-  if (def.name === "ext_get") {
-    stepSrc = `{self, xs, k, dflt} => if (is_leaf(xs)) { dflt } else if (xs.fst.fst == k) { xs.fst.snd } else { self(xs.snd, k, dflt) }`
-    certFn = harness.certifyRec3
-  } else if (def.name === "ext_put") {
-    stepSrc = `{self, xs, k, v} => if (is_leaf(xs)) { pair(pair(k, v), t) } else if (xs.fst.fst == k) { pair(pair(k, v), xs.snd) } else { pair(xs.fst, self(xs.snd, k, v)) }`
-    certFn = harness.certifyRec3
-  } else if (def.name === "raw_occurs") {
-    // Matches `lib/kernel/engine/val.disp` (with `||` lowered to short-circuiting `if`, matching `FO_IR`).
-    stepSrc = `{self, u, v} => if (v == u) { true } else if (is_leaf(v)) { false } else if (is_stem(v)) { self(u, stem_child(v)) } else if (self(u, v.fst)) { true } else { self(u, v.snd) }`
+  let certKind: string
+  if (def.name === "raw_occurs") {
     certFn = harness.certifyRecBool2
+    certKind = "Fo.certify_rec_bool_2"
+  } else if (def.name === "app_put") {
+    certFn = harness.certifyRecHo3
+    certKind = "Fo.certify_rec_ho3"
+  } else if (def.arity === 1) {
+    certFn = harness.certifyRec1
+    certKind = "Fo.certify_rec_1"
+  } else if (def.arity === 2) {
+    certFn = harness.certifyRec2
+    certKind = "Fo.certify_rec_2"
+  } else if (def.arity === 3) {
+    certFn = harness.certifyRec3
+    certKind = "Fo.certify_rec_3"
   } else {
-    return { ok: false, ms: performance.now() - t0 }
+    return { ok: false, ms: performance.now() - t0, certKind: "unsupported" }
   }
 
-  const decls = parseProgram(
-    `open use raw "lib/prelude.disp"\n_step := ${stepSrc}\n`,
-    resolve(`_cert_step_${def.name}.disp`),
-    { session: certSession as unknown as Session<Tree> },
-  )
-  const stepH = decls.find((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_step")!.tree as unknown as number
   const verdict = certSession.apply(certSession.apply(certFn, entryFnH), stepH)
-  return { ok: verdict === harness.yesHandle, ms: performance.now() - t0 }
+  return { ok: verdict === harness.yesHandle, ms: performance.now() - t0, certKind }
 }
 
 /// Compute a SHA-256 digest of `lib/wasm/fo_compiler.disp` + current kernel sources so the
-/// ~60s universal `Fo.certify_compiler(t) == YES` theorem is cached cleanly across `opt:build` runs.
+/// universal `Fo.certify_compiler(t) == YES` theorem is cached cleanly across `opt:build` runs.
 function computeFoCompilerReceiptDigest(): string {
   const h = createHash("sha256")
   h.update(computeKernelHash())
@@ -212,19 +266,56 @@ function writeCompilerReceipt(storeDir: string, receipt: FoCompilerCertReceipt):
   writeFileSync(join(storeDir, "fo_compiler_cert.json"), JSON.stringify(receipt, null, 2) + "\n")
 }
 
-/// Estimated call volume + per-call step savings for `N * ΔT > C_ver` break-even admission.
-const EXPECTED_CALLS: Record<string, { calls: number; deltaMs: number }> = {
-  advance_ev: { calls: 1500, deltaMs: 4.5 },
-  seed_engine: { calls: 100, deltaMs: 8.0 },
-  ext_get: { calls: 4000, deltaMs: 0.08 },
-  ext_put: { calls: 1500, deltaMs: 0.12 },
-  app_lookup: { calls: 3000, deltaMs: 0.08 },
-  app_put: { calls: 800, deltaMs: 0.15 },
-  raw_occurs: { calls: 1200, deltaMs: 0.25 },
-  "Eval.res_val": { calls: 2500, deltaMs: 0.05 },
-  "Eval.get": { calls: 2000, deltaMs: 0.05 },
-  "Eval.put": { calls: 1000, deltaMs: 0.06 },
-  "Eval.lookup_app": { calls: 2000, deltaMs: 0.06 },
+export interface ProfiledHotDef {
+  calls: number
+  inclusiveSteps: number
+  selfSteps: number
+}
+
+/// Profile real call counts & inclusive step counts of `T_1` kernel definitions via
+/// `session.profileLabel` + `session.profileReport()` on a real cold typecheck (`lib/cmp.disp`),
+/// replacing hardcoded `EXPECTED_CALLS` estimates for `N * ΔT > C_ver` break-even admission.
+export function profileKernelHotDefs(
+  sampleFile = "lib/cmp.disp",
+): Map<string, ProfiledHotDef> {
+  const s = wasmEvalBackend.createSession()
+  const centres: { name: string; id: number }[] = []
+  const byName = new Map<string, number>()
+  const prevVerify = process.env.DISP_VERIFY_CACHE
+  const savedVerified = [...verifiedModules]
+  process.env.DISP_VERIFY_CACHE = "0"
+  verifiedModules.clear()
+  try {
+    parseProgram(`open use "${resolve(sampleFile)}"\n`, resolve("_profile_kernel_hot.disp"), {
+      session: s as unknown as Session<Tree>,
+      onItem: item => {
+        if (!item.name || byName.has(item.name)) return
+        const id = centres.length
+        byName.set(item.name, id)
+        centres.push({ name: item.name, id })
+        s.profileLabel?.(item.tree as unknown as number, id, item.arity ?? 1)
+      },
+    })
+  } finally {
+    if (prevVerify === undefined) delete process.env.DISP_VERIFY_CACHE
+    else process.env.DISP_VERIFY_CACHE = prevVerify
+    verifiedModules.clear()
+    for (const m of savedVerified) verifiedModules.add(m)
+  }
+  const flat = s.profileReport?.() ?? []
+  const out = new Map<string, ProfiledHotDef>()
+  for (const { name, id } of centres) {
+    const inclusiveSteps = flat[4 * id] ?? 0
+    const selfSteps = flat[4 * id + 1] ?? 0
+    const hits = flat[4 * id + 2] ?? 0
+    const misses = flat[4 * id + 3] ?? 0
+    const calls = hits + misses
+    if (calls > 0 || inclusiveSteps > 0) {
+      out.set(name, { calls, inclusiveSteps, selfSteps })
+    }
+  }
+  s.dispose()
+  return out
 }
 
 /// Auto-compile hot `T_1` kernel helpers (including `advance_ev` from `base_steps.disp` via
@@ -233,9 +324,9 @@ const EXPECTED_CALLS: Record<string, { calls: number; deltaMs: number }> = {
 export function populateKernelAutoViews(
   store: RefinementStore,
   opts: {
-    /// Run live Disp kernel certification (F0b) on `ext_get`, `ext_put`, `raw_occurs`.
+    /// Run live Disp kernel certification (F0b) on `ext_get`, `ext_put`, `app_lookup`, `app_put`, `raw_occurs`.
     certifyCoreInKernel?: boolean
-    /// Also include all 16 universal `Fo.certify_compiler(t)` proofs (cached by digest in `store.dir`).
+    /// Also include all 17 universal `Fo.certify_compiler(t)` proofs (cached by digest in `store.dir`).
     verifyCompilerTheorem?: boolean
     /// Force re-running `Fo.certify_compiler(t)` even when a matching digest receipt exists.
     forceRecertify?: boolean
@@ -243,7 +334,7 @@ export function populateKernelAutoViews(
     includeBroadAuto?: boolean
     /// Include outer-loop `advance_ev` from `lib/kernel/engine/base_steps.disp` (default: true).
     includeOuterLoop?: boolean
-    /// Only persist broad auto views that pass the `N * ΔT > C_ver` break-even gate (default: true).
+    /// Only persist broad auto views that pass the real-profiled `N * ΔT > C_ver` break-even gate (default: true).
     breakEvenOnly?: boolean
   } = {},
 ): KernelStorePopulateReport {
@@ -256,13 +347,16 @@ export function populateKernelAutoViews(
   const files = includeOuter
     ? ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp", "lib/kernel/engine/base_steps.disp"]
     : ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp"]
-  const { compiled } = autoCompileDispFiles(s, files, { raw: true, filterNames })
+  const { compiled, prelude, coreByHandle } = autoCompileDispFiles(s, files, { raw: true, filterNames })
   const byName = new Map(compiled.map(c => [c.name, c]))
+
+  // Real measured call volume + inclusive step counts from `profileReport()` on a real cold typecheck
+  const profileCounts = breakEvenOnly && opts.includeBroadAuto ? profileKernelHotDefs() : null
 
   // Verify compiler theorem (cached by `fo_compiler.disp` + kernel digest) & core helpers in `strictKernel: true`
   let compilerCertified = false
   let compilerCertMs = 0
-  const certVerdicts = new Map<string, { ok: boolean; ms: number }>()
+  const certVerdicts = new Map<string, { ok: boolean; ms: number; certKind: string }>()
   const kernelHash = computeKernelHash()
 
   if (opts.certifyCoreInKernel) {
@@ -291,10 +385,12 @@ export function populateKernelAutoViews(
     if (compilerCertified) {
       for (const name of F0B_CERTIFIABLE_KERNEL_HELPERS) {
         const def = byName.get(name)
-        if (!def) continue
-        certVerdicts.set(name, certifyKernelHelperStep(certSess, harness, def))
+        const info = def ? coreByHandle.get(def.handle) : undefined
+        if (!def || !info) continue
+        certVerdicts.set(name, certifyKernelHelperStep(s, certSess, harness, def, info.cir, prelude))
       }
     }
+    certSess.dispose()
   }
 
   const hashMemo = new Map<number, string>()
@@ -306,11 +402,16 @@ export function populateKernelAutoViews(
     const cv = certVerdicts.get(def.name)
     const isKernelCert = cv?.ok === true
     if (!isKernelCert && !opts.includeBroadAuto) continue
-    if (!isKernelCert && breakEvenOnly) {
-      const est = EXPECTED_CALLS[def.name] ?? { calls: 100, deltaMs: 0.01 }
-      // JIT compile overhead scales roughly ~0.08 ms/op
-      const compileOverheadMs = Math.max(5, def.ops * 0.08)
-      if (!shouldVerifyCandidate({ calls: est.calls, deltaNs: est.deltaMs * 1e6, cVerMs: compileOverheadMs }).verify) continue
+    if (!isKernelCert && breakEvenOnly && profileCounts) {
+      const prof = profileCounts.get(def.name)
+      const calls = prof?.calls ?? 0
+      // Scale a single-module (`lib/cmp.disp`) profile across a typical multi-module session (~20 modules)
+      // at ~80 ns saved per Disp step.
+      const estDeltaNsPerCall = calls > 0 ? ((prof!.inclusiveSteps / calls) * 80) : 0
+      const compileOverheadMs = Math.max(2, def.ops * 0.04)
+      if (!shouldVerifyCandidate({ calls: calls * 20, deltaNs: estDeltaNsPerCall, cVerMs: compileOverheadMs }).verify) {
+        continue
+      }
     }
     const proofKind: CertKind = isKernelCert ? "kernel-certified" : "bounded-exhaustive"
     const specHash = hashTreeHandle(s, def.handle, hashMemo)
@@ -323,7 +424,7 @@ export function populateKernelAutoViews(
       code: def.wasmModule,
       proof: {
         kind: proofKind,
-        certName: isKernelCert ? `Fo.certify_compiler + Fo.certify_rec(${def.name})` : "F0a.auto_compile",
+        certName: isKernelCert ? `Fo.certify_compiler + ${cv!.certKind}(${def.name})` : "F0a.auto_compile",
         verifiedByKernelHash: isKernelCert ? kernelHash : undefined,
       },
       metrics: {
@@ -345,6 +446,7 @@ export function populateKernelAutoViews(
     })
   }
 
+  s.dispose()
   return {
     compilerCertified,
     compilerCertMs,
@@ -352,6 +454,69 @@ export function populateKernelAutoViews(
     kernelCertifiedCount,
     autoCompiledCount,
   }
+}
+
+export interface SelfHostMemEntry {
+  specName: string
+  arity: number
+  ops: number
+  memWords: number
+  specHash: string
+  viewHash: string
+}
+
+/// Auto-compile `lib/search/egraph.disp` (`uf_find`) and `lib/search/sat.disp` (`sat_unit_prop`)
+/// through the deterministic `FO_IR -> FO_IR` `lowerAssocListToLinearMem` pass (Wasm-1 `Load`/`Store`,
+/// `memWords = 256`, `Trap` fallback on non-Nat or >= 256 keys) and persist into `store`.
+export function populateSelfHostLinearMemViews(
+  store: RefinementStore,
+): SelfHostMemEntry[] {
+  const s = wasmEvalBackend.createSession()
+  const { compiled } = autoCompileDispFiles(
+    s,
+    ["lib/search/egraph.disp", "lib/search/sat.disp"],
+    { raw: true, filterNames: new Set(["uf_find", "sat_unit_prop"]), linearMemMaps: true },
+  )
+  const hashMemo = new Map<number, string>()
+  const entries: SelfHostMemEntry[] = []
+  for (const def of compiled) {
+    if (!def.linearMemApplied) continue
+    const specHash = hashTreeHandle(s, def.handle, hashMemo)
+    const memWords = def.foModule.memWords ?? 256
+    const view = store.put({
+      specName: def.name,
+      specHash,
+      tier: 2,
+      target: "wasm-0",
+      arity: def.arity,
+      code: def.wasmModule,
+      proof: {
+        kind: "bounded-exhaustive",
+        certName: `F2.lowerAssocListToLinearMem(${def.name})`,
+      },
+      representation: {
+        fromType: "List(Pair(Nat, Tree))",
+        toType: `LinearMem(Tree, ${memWords})`,
+        equivName: "Fo.mem_load_store_raw + lowerAssocListToLinearMem",
+        guardedOverflow: true,
+      },
+      metrics: {
+        wasmOps: def.ops,
+        instrCount: def.ops,
+        jitNs: Math.max(10, def.ops * 3),
+      },
+    })
+    entries.push({
+      specName: def.name,
+      arity: def.arity,
+      ops: def.ops,
+      memWords,
+      specHash,
+      viewHash: view.viewHash,
+    })
+  }
+  s.dispose()
+  return entries
 }
 
 /// Auto-compile `seed/seed.disp` (`T_0` seed kernel — `seed_engine` + hot `env_*`/`resolve_head`/
