@@ -35,7 +35,7 @@ jobs:
           fi
           files=$(git diff --name-only HEAD^1 HEAD || true)
           echo "$files"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(src/|lib/|archive/live-kernel/|test/|evaluators/(rust-eager|rust-ic-net|lambada)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|rust-ic-net|lambada|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "code=true: code/test/evaluator paths changed"
           else
@@ -137,11 +137,41 @@ jobs:
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
 
+  # Native Cranelift JIT evaluator (`wasm-eval`), Flywheel F0a/F0b auto-compiler,
+  # CLI default checks, and self-hosting native frontend. Runs in parallel with
+  # `build-evaluators` / `disp-suite` while keeping `disp-suite` on pure `rust-eager-native`.
+  wasm-eval:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: evaluators/wasm-eval/crate
+      - name: Build wasm-eval (native Cranelift JIT addon)
+        run: ./evaluators/wasm-eval/build-native.sh --no-cli
+      - run: npm ci
+      - name: Test (wasm-eval, flywheel F0, defaults, native frontend)
+        env:
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/eval-wasm-eval.test.ts
+          test/flywheel-f0.test.ts
+          test/run-defaults.test.ts
+          test/native-frontend.test.ts
+
   # Branch protection requires this job by name. It passes only when every job passed,
   # or was skipped solely because `changes` said the PR does not touch code/tests/evaluators.
   # It runs on failure and cancellation too, so it never reads as skipped (which GitHub counts as passed).
   check:
-    needs: [changes, build-evaluators, unit, disp-suite]
+    needs: [changes, build-evaluators, unit, disp-suite, wasm-eval]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

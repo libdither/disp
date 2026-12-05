@@ -6,7 +6,7 @@ import { join, resolve } from "node:path"
 import { parseProgram, collectSessionRoots, type Decl, type ParseItemStats } from "./compile.js"
 import { prettyTree, type Tree } from "./eval/eager.js"
 import type { Session, EvalStats } from "./eval/types.js"
-import { getBackend, defaultBackendName } from "./eval/registry.js"
+import { getBackend, defaultBackendName, isCI } from "./eval/registry.js"
 import type { WasmEvalSession } from "./eval/wasm-eval.js"
 import { encodeWasmProgram, isWFunc, isWModule } from "./eval/wasm-ast.js"
 import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-cache.js"
@@ -16,39 +16,57 @@ import { driveMain, findMain } from "./driver.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
 
+/// High-leverage engine loops that warrant a one-line stderr hint when missing from the cache.
+const HOT_WATCHED_ENGINE_NAMES = new Set(["advance_ev", "seed_engine", "t05_engine"])
+
 export interface OptInstaller {
   onParseItem: (item: ParseItemStats) => void
   installed: string[]
   skippedStrict: string[]
+  missedWatched: string[]
   /// Handles of installed Wasm programs (keep alive across `endScope` in shared-session tests).
   keepHandles: () => Tree[]
 }
 
 /// Build an `onParseItem` hook that installs verified Tier-2 Wasm-0/1 views from `RefinementStore`
 /// by Merkle SHA-256 (`hashTreeHandle`) as bindings elaborate. Returns `null` when the session is
-/// not a `WasmEvalSession`, `objective` is empty, or the store has no recorded specs.
+/// not a `WasmEvalSession`, `objective` is empty, or the store has no recorded specs (unless
+/// `warnMissingHot` is set so watched hot engines can still report cache misses).
 export function createOptInstaller(
   session: Session<Tree> | undefined,
-  opts: { objective?: string; storeDir?: string; requireExisting?: boolean } = {},
+  opts: { objective?: string; storeDir?: string; requireExisting?: boolean; warnMissingHot?: boolean } = {},
 ): OptInstaller | null {
   if (!session || !opts.objective || !("registerWasmMorphism" in session)) return null
   const wasmSess = session as unknown as WasmEvalSession
   const dir = resolveReadStoreDir(opts.storeDir)
   const store = new RefinementStore(dir)
-  if (opts.requireExisting && store.stats().specs === 0) return null
+  const storeEmpty = store.stats().specs === 0
+  if (opts.requireExisting && storeEmpty && !opts.warnMissingHot) return null
   const hashMemo = new Map<number, string>()
   const seen = new Set<number>()
   const installed: string[] = []
   const skippedStrict: string[] = []
+  const missedWatched: string[] = []
   const progHandles: number[] = []
   const onParseItem = (item: ParseItemStats) => {
     if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined) return
+    if (storeEmpty) {
+      if (HOT_WATCHED_ENGINE_NAMES.has(item.name) && !missedWatched.includes(item.name)) {
+        missedWatched.push(item.name)
+      }
+      return
+    }
     const handle = item.tree as unknown as number
     if (seen.has(handle)) return
     seen.add(handle)
     const specHash = hashTreeHandle(wasmSess, handle, hashMemo)
     const allWasm = store.viewsFor(specHash, { target: "wasm-0", tier: 2 })
-    if (allWasm.length === 0) return
+    if (allWasm.length === 0) {
+      if (HOT_WATCHED_ENGINE_NAMES.has(item.name) && !missedWatched.includes(item.name)) {
+        missedWatched.push(item.name)
+      }
+      return
+    }
     const best = store.bestFor(specHash, opts.objective as ObjectiveId, {
       target: "wasm-0",
       tier: 2,
@@ -68,7 +86,7 @@ export function createOptInstaller(
       skippedStrict.push(item.name)
     }
   }
-  return { onParseItem, installed, skippedStrict, keepHandles: () => progHandles as unknown as Tree[] }
+  return { onParseItem, installed, skippedStrict, missedWatched, keepHandles: () => progHandles as unknown as Tree[] }
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
@@ -146,11 +164,16 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const noNativeIntercept = args.includes("--no-native-intercept")
   // Strict kernel verification: refuse uncertified runtime Wasm morphisms (`bounded-exhaustive`).
   const strictKernel = args.includes("--strict-kernel")
-  // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/` for this objective.
-  const optObjective = valOf("opt-objective")
+  // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/`.
+  // Auto-enabled locally on `wasm-eval` (`x86-latency`, matching test/disp.test.ts); opt out via
+  // `--opt-objective=none`, `DISP_OPT_OBJECTIVE=none`, `--no-native-intercept`, or `CI=true`.
+  const optObjectiveFlag = valOf("opt-objective") || undefined
+  const optObjectiveEnv = process.env.DISP_OPT_OBJECTIVE || undefined
+  const optDisabled = optObjectiveFlag === "none" || (!optObjectiveFlag && optObjectiveEnv === "none")
+  const explicitOptObjective = optDisabled ? undefined : (optObjectiveFlag ?? optObjectiveEnv)
   const optStoreDir = valOf("opt-store")
   const file = args.find((arg: string) => !arg.startsWith("--"))
-  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--opt-objective=<x86-latency|wasm-compact|wasm-ops>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--opt-objective=<x86-latency|wasm-compact|wasm-ops|none>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
   // Files targeting the archived live kernel use its dedicated snapshot (`memo-archive.bin`).
   let isArchiveKernel = false
   try { isArchiveKernel = readFileSync(resolve(file), "utf-8").includes("archive/live-kernel/") } catch {}
@@ -183,9 +206,18 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       console.log(emitBlob(session, def.tree))
       process.exit(0)
     }
-    // --opt-objective=<obj>: install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
-    const optInstaller = optObjective ? createOptInstaller(session, { objective: optObjective, storeDir: optStoreDir }) : null
-    if (optObjective && !optInstaller) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
+    // Install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
+    const optObjective = explicitOptObjective
+      ?? (!optDisabled && !isCI && !noNativeIntercept && "registerWasmMorphism" in session ? "x86-latency" : undefined)
+    const optInstaller = optObjective
+      ? createOptInstaller(session, {
+        objective: optObjective,
+        storeDir: optStoreDir,
+        requireExisting: !explicitOptObjective,
+        warnMissingHot: !isCI && !noNativeIntercept,
+      })
+      : null
+    if (explicitOptObjective && !optInstaller) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
     // --print=<specs>: decoded human output for bindings — comma-separated names,
     // `*` globs, and `Def__local` block-internal probes (any `__` in the spec
     // turns on exposeLocals; see ParseProgramOptions).
@@ -251,9 +283,12 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
     const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem })
-    if (optInstaller && optObjective) {
+    if (optInstaller && optObjective && (explicitOptObjective || optInstaller.installed.length > 0 || optInstaller.skippedStrict.length > 0)) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)
+    }
+    if (optInstaller && optInstaller.missedWatched.length > 0 && !strictKernel) {
+      console.error(`[opt] hint: no cached JIT view matched ${optInstaller.missedWatched.join(", ")} — run \`npm run opt:build\` to refresh .disp-cache/refinements/`)
     }
     console.log(`defs: ${r.defs}, tests: ${r.tests}, passed: ${r.passed}, failed: ${r.failed.length} [${backendName}]`)
     if (showStats) {
