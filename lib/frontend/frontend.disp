@@ -1,0 +1,52 @@
+// Native Disp Frontend Barrel (Phases A–D):
+//   Re-exports the complete self-hosting, first-order, kernel-certifiable Disp frontend:
+//     - Phase A (`cir.disp`, `bracket.disp`, `readback.disp`): CIR lowering + readback + functor abstraction
+//     - Phase B (`expr.disp`): core + surface expression elaborator with dependency logging
+//     - Phase C (`parse.disp`): lossless `vm_lex`-backed Disp parser + `green_to_disp_items` + `scan_givens`
+//     - Phase D (`state.disp`, `module.disp`): pull-driven module frontend state machine (`front_step`)
+// lint-allow-file(no-tree-type, no-trivial-alias)
+raw {
+	open use raw "cir.disp"
+	open use raw "bracket.disp"
+	open use raw "readback.disp"
+	open use raw "expr.disp"
+	open use raw "parse.disp"
+	open use raw "state.disp"
+	open use raw "module.disp"
+
+	// Phase A
+	cir_core_to_tree := cir_core_to_tree
+	cir_to_tree := cir_to_tree
+	cir_eliminate := cir_eliminate
+	tree_subst := tree_subst
+	tree_readback := tree_readback
+	abstract_face := abstract_face
+
+	// Phase B
+	mk_elab_env := mk_elab_env
+	elab_expr := elab_expr
+	elab_expr_to_tree := elab_expr_to_tree
+
+	// Phase C
+	disp_lex_table := disp_lex_table
+	disp_lex := disp_lex
+	parse_disp_tokens := parse_disp_tokens
+	parse_disp_source := parse_disp_source
+	scan_givens := scan_givens
+	green_to_disp_items := green_to_disp_items
+
+	// Phase D
+	mk_mod_art := mk_mod_art
+	art_exports := art_exports
+	art_rec_meta := art_rec_meta
+	art_tests := art_tests
+	art_deltas := art_deltas
+	mk_front_config := mk_front_config
+	mk_front_config_vocab := mk_front_config_vocab
+	front_start_items := front_start_items
+	front_start_source := front_start_source
+	front_step := front_step
+	front_supply_module := front_supply_module
+	front_verify_ok := front_verify_ok
+	front_run_local := front_run_local
+}

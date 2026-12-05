@@ -1,0 +1,405 @@
+// Phase B: Native First-Order Expression Elaborator (`FrontExpr -> (PreCir, DependencyLog)`).
+//
+// Lowers canonical `CoreTreeExpr` (`Leaf`, `Lit`, `Var`, `Sugar`, `App`, `Lam`, `Use`, `Span`)
+// plus surface Disp expression nodes (`Num`, `Str`, `List`, `If`, `BinOp`, `Pipe`, `Let`,
+// `LetPair`, `Field`, `Record`, `Pi`, `Arrow`, `Ann`, `Rec`, `Match`) into `PreCir` while
+// logging every positive and negative scope read (`DependencyLog`) for incremental replay.
+//
+// Written in pure first-order `FO_IR` (zero higher-order callbacks) so the Flywheel compiles
+// and kernel-certifies it directly to WebAssembly 1.0 / Cranelift JIT.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-nesting-depth)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "cir.disp"
+	open use raw "bracket.disp"
+
+	// ---- 1. Environment & Dependency Log constructors
+	let rec fo_nth := {xs, idx} =>
+		if (xs.is_nil) { t }
+		else if (is_zero(idx)) { xs.head }
+		else { fo_nth(xs.tail, nat_pred(idx)) }
+
+	let rec fo_append_e := {xs, ys} =>
+		if (xs.is_nil) { ys } else { cons(xs.head, fo_append_e(xs.tail, ys)) }
+
+	let rec fo_in_list := {xs, k} =>
+		if (xs.is_nil) { false }
+		else if (xs.head == k) { true }
+		else { fo_in_list(xs.tail, k) }
+
+	let rec assoc_find := {xs, key} =>
+		if (xs.is_nil) { pair("None", t) }
+		else {
+			let (k, v) := xs.head
+			if (k == key) { pair("Some", v) }
+			else { assoc_find(xs.tail, key) }
+		}
+
+	/// Build an `ElabEnv` from `(bindings, rec_meta, raw_mode)`.
+	mk_elab_env :: {bindings : List(Tree), rec_meta : List(Tree), raw_mode : Bool} -> Tree :=>
+		pair("Env", [bindings, rec_meta, raw_mode])
+
+	env_bindings :: {env : Tree} -> List(Tree) :=> fo_nth(env.snd, 0)
+	env_rec_meta :: {env : Tree} -> List(Tree) :=> fo_nth(env.snd, 1)
+	env_raw_mode :: {env : Tree} -> Bool :=> fo_nth(env.snd, 2)
+
+	dep_read_bind :: {nm : Tree, v : Tree} -> Tree :=> pair("ReadBind", pair(nm, v))
+	dep_absent_bind :: {nm : Tree} -> Tree :=> pair("AbsentBind", nm)
+	dep_read_sugar :: {nm : Tree, v : Tree} -> Tree :=> pair("ReadSugar", pair(nm, v))
+	dep_read_field :: {mod_nm : Tree, fld : Tree, v : Tree} -> Tree :=> pair("ReadField", pair(mod_nm, pair(fld, v)))
+
+	// ---- 2. Vocabulary & `elab_settings` lookup (matches `src/elab/vocab.ts:sugarTree`)
+
+	/// Walk `elab_settings` association pair-list (fork spine of `pair(name, payload)`).
+	let rec settings_lookup := {settings, key} =>
+		if (is_fork(settings)) {
+			let (entry, rest) := settings
+			if (is_fork(entry) && entry.fst == key) { pair("Some", entry.snd) }
+			else { settings_lookup(rest, key) }
+		} else { pair("None", t) }
+
+	/// Resolve a sugar vocabulary name through `elab_settings` first, then bare scope binding.
+	elab_sugar_lookup :: {env : Tree, name : Tree} -> Tree :=> {
+		let bs := env_bindings(env)
+		let st := assoc_find(bs, "elab_settings")
+		if (st.fst == "Some") {
+			let hit := settings_lookup(st.snd, name)
+			if (hit.fst == "Some") { hit }
+			else { assoc_find(bs, name) }
+		} else {
+			assoc_find(bs, name)
+		}
+	}
+
+	/// Resolve `.fst` / `.snd` pair accessor (matches `src/elab/vocab.ts:pairAccessor`).
+	elab_pair_accessor :: {env : Tree, which : Tree} -> Tree :=> {
+		let bs := env_bindings(env)
+		let raw_nm := if (which == "fst") { "pair_fst" } else { "pair_snd" }
+		let st := assoc_find(bs, "elab_settings")
+		if (st.fst == "Some") {
+			let hit := settings_lookup(st.snd, which)
+			if (hit.fst == "Some") { hit }
+			else { assoc_find(bs, raw_nm) }
+		} else {
+			assoc_find(bs, raw_nm)
+		}
+	}
+
+	// ---- 3. `PreCir` constructors for lowering helpers
+
+	let rec cir_lams_list := {params, body} =>
+		if (params.is_nil) { body }
+		else { cir_lam(params.head, cir_lams_list(params.tail, body)) }
+
+	let rec cir_apps_vars := {f, vars} =>
+		if (vars.is_nil) { f }
+		else { cir_apps_vars(cir_app(f, cir_var(vars.head)), vars.tail) }
+
+	let rec apply_succ_n := {succ_fn, n, acc} =>
+		if (is_zero(n)) { acc }
+		else { apply_succ_n(succ_fn, nat_pred(n), succ_fn(acc)) }
+
+	let rec cir_list_from := {elems} =>
+		if (elems.is_nil) { cir_lit(t) }
+		else { cir_app(cir_app(cir_lit(t), elems.head), cir_list_from(elems.tail)) }
+
+	let rec extract_field_names := {fs} =>
+		if (fs.is_nil) { [] } else { cons(fs.head.fst, extract_field_names(fs.tail)) }
+
+	let rec wrap_list_const := {lc_cir, vals} =>
+		if (vals.is_nil) { [] }
+		else { cons(cir_app(lc_cir, vals.head), wrap_list_const(lc_cir, vals.tail)) }
+
+	// ---- 4. Core first-order expression elaborator (`elab_expr_go`)
+	// `mode = 0`: elaborate one `FrontExpr` -> `Ok(pair(pre_cir, deps)) | Err(msg)`
+	// `mode = 1`: elaborate `List(FrontExpr)` -> `Ok(pair(List(PreCir), deps)) | Err(msg)`
+	// `mode = 2`: elaborate `List(Pair(Name, FrontExpr))` (record fields) -> `Ok(pair(List(PreCir), deps)) | Err(msg)`
+
+	let rec elab_expr_go := {mode, env, bound, node, deps} =>
+		if (is_zero(mode)) {
+			let (tag, pay) := node
+			if (tag == "Span") {
+				let (_, inner) := pay
+				elab_expr_go(0, env, bound, inner, deps)
+			}
+			else if (tag == "Leaf") {
+				pair("Ok", pair(cir_lit(t), deps))
+			}
+			else if (tag == "Lit") {
+				pair("Ok", pair(cir_lit(pay), deps))
+			}
+			else if (tag == "Str") {
+				pair("Ok", pair(cir_lit(pay), deps))
+			}
+			else if (tag == "Num") {
+				let z := elab_sugar_lookup(env, "zero")
+				let sc := elab_sugar_lookup(env, "succ")
+				if (z.fst == "Some" && sc.fst == "Some") {
+					let v := apply_succ_n(sc.snd, pay, z.snd)
+					let d1 := cons(dep_read_sugar("zero", z.snd), cons(dep_read_sugar("succ", sc.snd), deps))
+					pair("Ok", pair(cir_lit(v), d1))
+				} else {
+					pair("Err", "numeric literal requires zero and succ in scope")
+				}
+			}
+			else if (tag == "Var") {
+				if (fo_in_list(bound, pay)) {
+					pair("Ok", pair(cir_var(pay), deps))
+				} else {
+					let hit := assoc_find(env_bindings(env), pay)
+					if (hit.fst == "Some") {
+						pair("Ok", pair(cir_lit(hit.snd), cons(dep_read_bind(pay, hit.snd), deps)))
+					} else {
+						pair("Ok", pair(cir_var(pay), cons(dep_absent_bind(pay), deps)))
+					}
+				}
+			}
+			else if (tag == "Sugar") {
+				let hit := elab_sugar_lookup(env, pay)
+				if (hit.fst == "Some") {
+					pair("Ok", pair(cir_lit(hit.snd), cons(dep_read_sugar(pay, hit.snd), deps)))
+				} else {
+					pair("Err", "sugar target not in scope")
+				}
+			}
+			else if (tag == "App") {
+				let (f_e, x_e) := pay
+				let rf := elab_expr_go(0, env, bound, f_e, deps)
+				if (rf.fst != "Ok") { rf }
+				else {
+					let (fc, d1) := rf.snd
+					let rx := elab_expr_go(0, env, bound, x_e, d1)
+					if (rx.fst != "Ok") { rx }
+					else {
+						let (xc, d2) := rx.snd
+						pair("Ok", pair(cir_app(fc, xc), d2))
+					}
+				}
+			}
+			else if (tag == "Lam") {
+				let (nm, b_e) := pay
+				let rb := elab_expr_go(0, env, cons(nm, bound), b_e, deps)
+				if (rb.fst != "Ok") { rb }
+				else {
+					let (bc, d1) := rb.snd
+					pair("Ok", pair(cir_lam(nm, bc), d1))
+				}
+			}
+			else if (tag == "Pipe") {
+				let (x_e, f_e) := pay
+				elab_expr_go(0, env, bound, pair("App", pair(f_e, x_e)), deps)
+			}
+			else if (tag == "Let") {
+				let (nm, vb) := pay
+				let (v_e, b_e) := vb
+				elab_expr_go(0, env, bound, pair("App", pair(pair("Lam", pair(nm, b_e)), v_e)), deps)
+			}
+			else if (tag == "LetPair") {
+				let (ab, vb) := pay
+				let (a_nm, b_nm) := ab
+				let (v_e, body_e) := vb
+				let p_var := pair("Var", "__pair_tmp")
+				let a_val := pair("Field", pair(p_var, "fst"))
+				let b_val := pair("Field", pair(p_var, "snd"))
+				let after_b := if (b_nm == "_") { body_e } else { pair("Let", pair(b_nm, pair(b_val, body_e))) }
+				let inner := if (a_nm == "_") { after_b } else { pair("Let", pair(a_nm, pair(a_val, after_b))) }
+				elab_expr_go(0, env, bound, pair("Let", pair("__pair_tmp", pair(v_e, inner))), deps)
+			}
+			else if (tag == "List") {
+				let rs := elab_expr_go(1, env, bound, pay, deps)
+				if (rs.fst != "Ok") { rs }
+				else {
+					let (cs, d1) := rs.snd
+					pair("Ok", pair(cir_list_from(cs), d1))
+				}
+			}
+			else if (tag == "If") {
+				let (c_e, te) := pay
+				let (t_e, e_e) := te
+				let cond_hit := elab_sugar_lookup(env, "cond")
+				if (cond_hit.fst != "Some") { pair("Err", "if requires cond in scope") }
+				else {
+					let rc := elab_expr_go(0, env, bound, c_e, cons(dep_read_sugar("cond", cond_hit.snd), deps))
+					if (rc.fst != "Ok") { rc }
+					else {
+						let (cc, d1) := rc.snd
+						let rt := elab_expr_go(0, env, bound, t_e, d1)
+						if (rt.fst != "Ok") { rt }
+						else {
+							let (tc, d2) := rt.snd
+							let re := elab_expr_go(0, env, bound, e_e, d2)
+							if (re.fst != "Ok") { re }
+							else {
+								let (ec, d3) := re.snd
+								let fvs := cir_collect_free_vars(cir_app(tc, ec), [])
+								let th_fn := cir_lams_list(fvs, tc)
+								let el_fn := cir_lams_list(fvs, ec)
+								let sel := cir_app(cir_app(cir_app(cir_lit(cond_hit.snd), cc), th_fn), el_fn)
+								pair("Ok", pair(cir_apps_vars(sel, fvs), d3))
+							}
+						}
+					}
+				}
+			}
+			else if (tag == "BinOp") {
+				let (op, ab) := pay
+				let (a_e, b_e) := ab
+				if (op == "==") {
+					elab_expr_go(0, env, bound, pair("App", pair(pair("App", pair(pair("Sugar", "tree_eq"), a_e)), b_e)), deps)
+				} else if (op == "!=") {
+					let eq_e := pair("App", pair(pair("App", pair(pair("Sugar", "tree_eq"), a_e)), b_e))
+					elab_expr_go(0, env, bound, pair("If", pair(eq_e, pair(pair("Var", "false"), pair("Var", "true")))), deps)
+				} else if (op == "&&") {
+					elab_expr_go(0, env, bound, pair("If", pair(a_e, pair(b_e, pair("Var", "false")))), deps)
+				} else if (op == "||") {
+					elab_expr_go(0, env, bound, pair("If", pair(a_e, pair(pair("Var", "true"), b_e))), deps)
+				} else {
+					let op_fn :=
+						if (op == "+") { "add" }
+						else if (op == "-") { "sub" }
+						else if (op == "*") { "mul" }
+						else { op }
+					elab_expr_go(0, env, bound, pair("App", pair(pair("App", pair(pair("Var", op_fn), a_e)), b_e)), deps)
+				}
+			}
+			else if (tag == "Field") {
+				let (recv_e, fld) := pay
+				if (fld == "fst" || fld == "snd") {
+					let acc := elab_pair_accessor(env, fld)
+					if (acc.fst != "Some") { pair("Err", "pair accessor not in scope") }
+					else {
+						let rr := elab_expr_go(0, env, bound, recv_e, cons(dep_read_sugar(fld, acc.snd), deps))
+						if (rr.fst != "Ok") { rr }
+						else {
+							let (rc, d1) := rr.snd
+							pair("Ok", pair(cir_app(cir_lit(acc.snd), rc), d1))
+						}
+					}
+				} else {
+					// Check dotted top-level binding (e.g. `Nat.add`) then static module/record field lookup
+					let dot_hit :=
+						if (recv_e.fst == "Var" && not(fo_in_list(bound, recv_e.snd))) {
+							let full_nm := fo_append_e(recv_e.snd, cons(46, fld))
+							let bh := assoc_find(env_bindings(env), full_nm)
+							if (bh.fst == "Some") {
+								pair("Some", pair(bh.snd, dep_read_bind(full_nm, bh.snd)))
+							} else {
+								let rm := assoc_find(env_rec_meta(env), recv_e.snd)
+								if (rm.fst == "Some") {
+									let fh := assoc_find(rm.snd, fld)
+									if (fh.fst == "Some") {
+										pair("Some", pair(fh.snd, dep_read_field(recv_e.snd, fld, fh.snd)))
+									} else { pair("None", t) }
+								} else { pair("None", t) }
+							}
+						} else { pair("None", t) }
+					if (dot_hit.fst == "Some") {
+						let (v_tree, dep_ev) := dot_hit.snd
+						pair("Ok", pair(cir_lit(v_tree), cons(dep_ev, deps)))
+					} else {
+						// Dot-method call `recv.fld` -> `fld(recv)` (e.g. `xs.is_nil`, `xs.head`, `xs.tail`)
+						elab_expr_go(0, env, bound, pair("App", pair(pair("Var", fld), recv_e)), deps)
+					}
+				}
+			}
+			else if (tag == "Record") {
+				let mk_hit := elab_sugar_lookup(env, "make_record")
+				let lc_hit := elab_sugar_lookup(env, "list_const")
+				if (mk_hit.fst != "Some" || lc_hit.fst != "Some") {
+					pair("Err", "record literal requires make_record and list_const in scope")
+				} else {
+					let d_mk := dep_read_sugar("make_record", mk_hit.snd)
+					let d_lc := dep_read_sugar("list_const", lc_hit.snd)
+					let rv := elab_expr_go(2, env, bound, pay, cons(d_mk, cons(d_lc, deps)))
+					if (rv.fst != "Ok") { rv }
+					else {
+						let (val_cirs, d1) := rv.snd
+						let names := extract_field_names(pay)
+						let wrapped := wrap_list_const(cir_lit(lc_hit.snd), val_cirs)
+						let res := cir_app(cir_app(cir_lit(mk_hit.snd), cir_lit(names)), cir_list_from(wrapped))
+						pair("Ok", pair(res, d1))
+					}
+				}
+			}
+			else if (tag == "Pi") {
+				let (nm, dc) := pay
+				let (dom_e, cod_e) := dc
+				let pi_app := pair("App", pair(pair("Sugar", "Pi"), dom_e))
+				elab_expr_go(0, env, bound, pair("App", pair(pi_app, pair("Lam", pair(nm, cod_e)))), deps)
+			}
+			else if (tag == "Arrow") {
+				let (dom_e, cod_e) := pay
+				elab_expr_go(0, env, bound, pair("Pi", pair("_", pair(dom_e, cod_e))), deps)
+			}
+			else if (tag == "Rec") {
+				let (nm, b_e) := pay
+				elab_expr_go(0, env, bound, pair("App", pair(pair("Var", "fix"), pair("Lam", pair(nm, b_e)))), deps)
+			}
+			else if (tag == "Ann") {
+				let (inner_e, ty_e) := pay
+				if (env_raw_mode(env)) {
+					elab_expr_go(0, env, bound, inner_e, deps)
+				} else {
+					let as_hit := elab_sugar_lookup(env, "as")
+					if (as_hit.fst == "Some") {
+						let as_app := pair("App", pair(pair("Lit", as_hit.snd), ty_e))
+						let d1 := cons(dep_read_sugar("as", as_hit.snd), deps)
+						elab_expr_go(0, env, bound, pair("App", pair(as_app, inner_e)), d1)
+					} else {
+						elab_expr_go(0, env, bound, inner_e, deps)
+					}
+				}
+			}
+			else {
+				pair("Err", "unsupported FrontExpr tag")
+			}
+		} else if (is_zero(nat_pred(mode))) {
+			// `mode = 1`: `List(FrontExpr)`
+			if (node.is_nil) { pair("Ok", pair([], deps)) }
+			else {
+				let rh := elab_expr_go(0, env, bound, node.head, deps)
+				if (rh.fst != "Ok") { rh }
+				else {
+					let (hc, d1) := rh.snd
+					let rt := elab_expr_go(1, env, bound, node.tail, d1)
+					if (rt.fst != "Ok") { rt }
+					else {
+						let (tc, d2) := rt.snd
+						pair("Ok", pair(cons(hc, tc), d2))
+					}
+				}
+			}
+		} else {
+			// `mode = 2`: `List(Pair(Name, FrontExpr))` (record field values)
+			if (node.is_nil) { pair("Ok", pair([], deps)) }
+			else {
+				let (_, fv_e) := node.head
+				let rh := elab_expr_go(0, env, bound, fv_e, deps)
+				if (rh.fst != "Ok") { rh }
+				else {
+					let (hc, d1) := rh.snd
+					let rt := elab_expr_go(2, env, bound, node.tail, d1)
+					if (rt.fst != "Ok") { rt }
+					else {
+						let (tc, d2) := rt.snd
+						pair("Ok", pair(cons(hc, tc), d2))
+					}
+				}
+			}
+		}
+
+	/// Elaborate a `FrontExpr` into `Ok(pair(PreCir, DependencyLog)) | Err(msg)`.
+	elab_expr :: {env : Tree, expr : Tree} -> Tree :=>
+		elab_expr_go(0, env, [], expr, [])
+
+	/// End-to-end `FrontExpr -> Ok(pair(Tree, DependencyLog)) | Err(msg)` (Phase B + Phase A).
+	elab_expr_to_tree :: {env : Tree, expr : Tree} -> Tree :=> {
+		let r := elab_expr_go(0, env, [], expr, [])
+		if (r.fst != "Ok") { r }
+		else {
+			let (cir, deps) := r.snd
+			pair("Ok", pair(cir_core_to_tree(cir), deps))
+		}
+	}
+}

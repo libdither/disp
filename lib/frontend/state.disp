@@ -1,0 +1,167 @@
+// Phase D-1: Immutable Pull-Driven Frontend State & Step IR (`FrontState`, `FrontStep`, `ModArt`).
+//
+// Pure first-order data structures and accessors for the native Disp module frontend (`module.disp`).
+// Every step of `front_step : FrontState -> FrontStep` returns one of:
+//   - `NeedFile(ModReq(path, is_raw, fills), next_state)` — host resolves & compiles a dependency
+//   - `EmitItem(summary, next_state)`                     — item elaborated cleanly
+//   - `NeedVerify(verifs, next_state)`                    — host runs kernel typecheck batch
+//   - `Done(ModArt(exports, rec_meta, tests, deltas))`    — module finished
+//   - `Failed(msg)`                                       — structured diagnostic error
+//
+// Written 100% first-order `FO_IR` so the Flywheel compiles & kernel-certifies it to WebAssembly 1.0.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+
+	// ---- 1. First-order list & association helpers
+
+	let rec st_nth := {xs, idx} =>
+		if (xs.is_nil) { t }
+		else if (is_zero(idx)) { xs.head }
+		else { st_nth(xs.tail, nat_pred(idx)) }
+
+	let rec st_rev_acc := {xs, acc} =>
+		if (xs.is_nil) { acc } else { st_rev_acc(xs.tail, cons(xs.head, acc)) }
+
+	st_rev :: {xs : List(Tree)} -> List(Tree) :=> st_rev_acc(xs, [])
+
+	rec st_append :: {xs : List(Tree), ys : List(Tree)} -> List(Tree) :=>
+		if (xs.is_nil) { ys } else { cons(xs.head, st_append(xs.tail, ys)) }
+
+	rec st_lookup :: {alist : List(Tree), k : Tree} -> Tree :=>
+		if (alist.is_nil) { t }
+		else if (alist.head.fst == k) { t(alist.head.snd) }
+		else { st_lookup(alist.tail, k) }
+
+	rec st_mem :: {xs : List(Tree), x : Tree} -> Tree :=>
+		if (xs.is_nil) { false }
+		else if (xs.head == x) { true }
+		else { st_mem(xs.tail, x) }
+
+	/// Update or prepend `(k, v)` in an association list while preserving newest-first lookup.
+	let rec st_assoc_set := {alist, k, v} =>
+		if (alist.is_nil) { [pair(k, v)] }
+		else if (alist.head.fst == k) { cons(pair(k, v), alist.tail) }
+		else { cons(alist.head, st_assoc_set(alist.tail, k, v)) }
+
+	/// Prepend all entries from `src` (in order so `src`'s later entries win on lookup) onto `dst`.
+	rec st_splice_bindings :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
+		if (src.is_nil) { dst }
+		else { st_splice_bindings(src.tail, cons(src.head, dst)) }
+
+	/// Keep only the final binding for each name in a chronological export list (deduplicating rebinds).
+	let rec st_dedup_exports_rev := {rev_xs, seen, acc} =>
+		if (rev_xs.is_nil) { acc }
+		else {
+			let entry := rev_xs.head
+			if (st_mem(seen, entry.fst)) { st_dedup_exports_rev(rev_xs.tail, seen, acc) }
+			else { st_dedup_exports_rev(rev_xs.tail, cons(entry.fst, seen), cons(entry, acc)) }
+		}
+
+	st_finalize_exports :: {exports_rev : List(Tree)} -> List(Tree) :=>
+		st_dedup_exports_rev(exports_rev, [], [])
+
+	// ---- 2. Module Artifact (`ModArt`) & Import Request (`ModReq`) constructors / accessors
+
+	mk_mod_art :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree)} -> Tree :=>
+		pair("ModArt", [exports, rec_meta, tests, deltas])
+
+	art_exports  :: {a : Tree} -> List(Tree) :=> st_nth(a.snd, 0)
+	art_rec_meta :: {a : Tree} -> List(Tree) :=> st_nth(a.snd, 1)
+	art_tests    :: {a : Tree} -> List(Tree) :=> st_nth(a.snd, 2)
+	art_deltas   :: {a : Tree} -> List(Tree) :=> st_nth(a.snd, 3)
+
+	mk_mod_req :: {path : Tree, is_raw : Tree, fills : List(Tree)} -> Tree :=>
+		pair("ModReq", [path, is_raw, fills])
+
+	req_path   :: {r : Tree} -> Tree :=> st_nth(r.snd, 0)
+	req_is_raw :: {r : Tree} -> Tree :=> st_nth(r.snd, 1)
+	req_fills  :: {r : Tree} -> List(Tree) :=> st_nth(r.snd, 2)
+
+	// ---- 3. `FrontConfig` = `pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, vocab])`
+	// `vocab` = `pair(pristine_let_opt, pair(pristine_dg_opt, pristine_test_opt))`
+
+	mk_front_config :: {raw_mode : Tree, fills : List(Tree), is_abstract : Tree, import_stack : List(Tree), mod_cache : List(Tree)} -> Tree :=>
+		pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, pair(t, pair(t, t))])
+
+	mk_front_config_vocab :: {raw_mode : Tree, fills : List(Tree), is_abstract : Tree, import_stack : List(Tree), mod_cache : List(Tree), vocab : Tree} -> Tree :=>
+		pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, vocab])
+
+	cfg_raw_mode     :: {c : Tree} -> Tree :=> st_nth(c.snd, 0)
+	cfg_fills        :: {c : Tree} -> List(Tree) :=> st_nth(c.snd, 1)
+	cfg_is_abstract  :: {c : Tree} -> Tree :=> st_nth(c.snd, 2)
+	cfg_import_stack :: {c : Tree} -> List(Tree) :=> st_nth(c.snd, 3)
+	cfg_mod_cache    :: {c : Tree} -> List(Tree) :=> st_nth(c.snd, 4)
+	cfg_vocab        :: {c : Tree} -> Tree :=> st_nth(c.snd, 5)
+
+	// ---- 4. `FrontState` = `pair("FState", [0..13])`
+	//   0: bindings         (List(Pair(String, Tree)), newest first)
+	//   1: exports_rev      (List(Pair(String, Tree)), newest first)
+	//   2: rec_meta         (List(Pair(String, List(Pair(String, Tree)))))
+	//   3: guards           (List(Pair(String, Tree)))
+	//   4: raw_mode         (Bool)
+	//   5: items_rem        (List(FrontItem))
+	//   6: pending_verifs   (List(Pair(String, Pair(Tree, Tree))))
+	//   7: tests_rev        (List(Pair(Tree, Tree)))
+	//   8: deltas_rev       (List(StateDelta))
+	//   9: import_stack     (List(String))
+	//  10: mod_cache        (List(Pair(Tree, Tree)))
+	//  11: givens_ctx       (Pair(fills, Pair(is_abstract, hyp_specs_rev)))
+	//  12: suspended        (Tree: t | SuspOpen(...) | SuspDef(...))
+	//  13: vocab            (Pair(pristine_let_opt, Pair(pristine_dg_opt, pristine_test_opt)))
+
+	mk_front_state :: {fields : List(Tree)} -> Tree :=> pair("FState", fields)
+
+	fs_bindings       :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 0)
+	fs_exports_rev    :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 1)
+	fs_rec_meta       :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 2)
+	fs_guards         :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 3)
+	fs_raw_mode       :: {s : Tree} -> Tree :=> st_nth(s.snd, 4)
+	fs_items_rem      :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 5)
+	fs_pending_verifs :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 6)
+	fs_tests_rev      :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 7)
+	fs_deltas_rev     :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 8)
+	fs_import_stack   :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 9)
+	fs_mod_cache      :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 10)
+	fs_givens_ctx     :: {s : Tree} -> Tree :=> st_nth(s.snd, 11)
+	fs_suspended      :: {s : Tree} -> Tree :=> st_nth(s.snd, 12)
+	fs_vocab          :: {s : Tree} -> Tree :=> st_nth(s.snd, 13)
+
+	/// Functional field updater for `FrontState` (`st_set(fs, idx, new_val)`).
+	let rec list_set_at := {xs, idx, v} =>
+		if (xs.is_nil) { [] }
+		else if (is_zero(idx)) { cons(v, xs.tail) }
+		else { cons(xs.head, list_set_at(xs.tail, nat_pred(idx), v)) }
+
+	fs_set :: {s : Tree, idx : Nat, v : Tree} -> Tree :=>
+		pair("FState", list_set_at(s.snd, idx, v))
+
+	// ---- 5. `FrontStep` constructors
+
+	step_need_file   :: {req : Tree, next_st : Tree} -> Tree :=> pair("NeedFile", pair(req, next_st))
+	step_emit_item   :: {info : Tree, next_st : Tree} -> Tree :=> pair("EmitItem", pair(info, next_st))
+	step_need_verify :: {batch : List(Tree), next_st : Tree} -> Tree :=> pair("NeedVerify", pair(batch, next_st))
+	step_done        :: {art : Tree} -> Tree :=> pair("Done", art)
+	step_failed      :: {msg : Tree} -> Tree :=> pair("Failed", msg)
+
+	// ---- 6. State Delta constructors (for replay / diffing / debugging)
+
+	delta_bind   :: {nm : Tree, val : Tree} -> Tree :=> pair("DeltaBind", pair(nm, val))
+	delta_export :: {nm : Tree, val : Tree} -> Tree :=> pair("DeltaExport", pair(nm, val))
+	delta_guard  :: {nm : Tree, g : Tree} -> Tree :=> pair("DeltaGuard", pair(nm, g))
+	delta_open   :: {tag : Tree} -> Tree :=> pair("DeltaOpen", tag)
+	delta_test   :: {lhs : Tree, rhs : Tree} -> Tree :=> pair("DeltaTest", pair(lhs, rhs))
+	delta_verify :: {nm : Tree} -> Tree :=> pair("DeltaVerify", nm)
+
+	// ---- 7. Helpers for pristine vocabulary check (`let`, `default_guard`, `test`)
+
+	is_pristine_val :: {opt_pristine : Tree, cur_opt : Tree} -> Tree :=>
+		if (not(is_stem(cur_opt))) { true }
+		else if (not(is_stem(opt_pristine))) { true }
+		else { cur_opt.fst == opt_pristine.fst }
+
+	/// Set or replace a guard entry in `guards`.
+	set_guard :: {guards : List(Tree), nm : Tree, g : Tree} -> List(Tree) :=>
+		st_assoc_set(guards, nm, g)
+}

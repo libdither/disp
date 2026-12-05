@@ -1,0 +1,65 @@
+// Phase A: Pure Disp Tree Readback & Substitution for Functor Module Faces.
+//
+// Replaces the host `classify`-based tree walk in `src/elab/driver.ts` with canonical
+// first-order Disp tree recursion (`tree_subst`, `tree_readback`, `abstract_face`),
+// compilable directly to `"kernel-certified"` WebAssembly via the Flywheel.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "cir.disp"
+	open use raw "bracket.disp"
+
+	let rec assoc_tree := {env, v} =>
+		if (env.is_nil) { pair("None", t) }
+		else if (env.head.fst == v) { pair("Some", env.head.snd) }
+		else { assoc_tree(env.tail, v) }
+
+	/// Replace every subtree matching a key in `env : List(Pair(Tree, Tree))` with its mapped tree.
+	rec tree_subst :: {env : List(Tree), v : Tree} -> Tree :=> {
+		let hit := assoc_tree(env, v)
+		if (hit.fst == "Some") { hit.snd }
+		else {
+			triage(
+				t,
+				{c} => t(tree_subst(env, c)),
+				{l, r} => t(tree_subst(env, l), tree_subst(env, r)),
+				v
+			)
+		}
+	}
+
+	/// Read a compiled `Tree` back into `PreCir`, replacing each fresh hypothesis tree in
+	/// `hyp_map : List(Pair(Tree, Name))` with `CVar(name)` while collapsing untouched
+	/// subtrees back to `CLit(...)` so bracket abstraction preserves sharing.
+	rec tree_readback :: {hyp_map : List(Tree), v : Tree} -> Tree :=> {
+		let hit := assoc_tree(hyp_map, v)
+		if (hit.fst == "Some") { cir_var(hit.snd) }
+		else {
+			triage(
+				cir_lit(t),
+				{c} => {
+					let rc := tree_readback(hyp_map, c)
+					if (rc.fst == "CLit") { cir_lit(t(rc.snd)) }
+					else { cir_app(cir_lit(t), rc) }
+				},
+				{l, r} => {
+					let rl := tree_readback(hyp_map, l)
+					let rr := tree_readback(hyp_map, r)
+					if (rl.fst == "CLit" && rr.fst == "CLit") { cir_lit(t(rl.snd, rr.snd)) }
+					else { cir_app(cir_app(cir_lit(t), rl), rr) }
+				},
+				v
+			)
+		}
+	}
+
+	let rec wrap_lams := {names, body} =>
+		if (names.is_nil) { body }
+		else { cir_lam(names.head, wrap_lams(names.tail, body)) }
+
+	/// Abstract a compiled module export `v` over ordered functor givens
+	/// (`hyp_map : List(Pair(Tree, Name))`, `names : List(Name)`), producing the closed face function.
+	abstract_face :: {names : List(Tree), hyp_map : List(Tree), v : Tree} -> Tree :=>
+		cir_core_to_tree(wrap_lams(names, tree_readback(hyp_map, v)))
+}

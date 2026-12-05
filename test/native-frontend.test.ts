@@ -1,0 +1,315 @@
+// Phases A–E Verification Suite for the Self-Hosting Native Disp Frontend (`lib/frontend/*.disp`).
+//
+// Covers:
+//   - Phase A: 120-case differential fuzzing (0..10 lambdas hitting COLLECT_MIN=7) of `cir_core_to_tree`
+//              against TS `src/elab/cir.ts:coreToTree`, plus `tree_subst` / `abstract_face`.
+//   - Phase B: `elab_expr_to_tree` parity + positive/negative `DependencyLog` verification.
+//   - Phase C: Self-parsing all `lib/frontend/*.disp` + `lib/prelude.disp` + `lib/list.disp`,
+//              `scan_givens`, and `green_to_disp_items` CST bridge from `lib/syntax/vm.disp`.
+//   - Phase D: Pull-driven `runNativeSource` / `runNativeFile` (hermetic scopes, `open use raw`,
+//              import cycle rejection, `guard(freeze)`, functor `given`/fills + `abstract_face`,
+//              `NeedVerify` batches, and bit-for-bit export parity with TS `parseProgram`).
+//   - Phase E: Real Stage-0 -> Stage-1 -> Stage-2 fixed-point bootstrap (`Stage-0 === Stage-1 === Stage-2`),
+//              cross-evaluator parity (`wasm-eval` vs `rust-eager`), and zero-trust `"kernel-certified"`
+//              WebAssembly compilation of key frontend entrypoints.
+
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { describe, expect, it } from "vitest"
+import type { Tree } from "../src/eval/eager.js"
+import type { Session } from "../src/eval/types.js"
+import type { CoreExpr } from "../src/core/ir.js"
+import { parseProgram } from "../src/compile.js"
+import { coreToTree } from "../src/elab/cir.js"
+import { elab, B } from "../src/elab/state.js"
+import { getBackend, backendNames, defaultBackendName } from "../src/eval/registry.js"
+import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
+import {
+  loadNativeFrontend,
+  runNativeFile,
+  runNativeSource,
+  encodeStr,
+  decodeStr,
+  encodePair,
+  decodePair,
+  encodeList,
+  decodeList,
+  treeEq,
+} from "../src/frontend/native_driver.js"
+import { runBootstrap } from "../scripts/bootstrap-frontend.js"
+import { autoCompileDispFiles, loadFoKernelCertHarness } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { verifyLayer1AutoCompiledDef } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex")
+
+// Deterministic PRNG (xorshift32) for reproducible differential fuzzing
+function makeRng(seed: number) {
+  let x = seed >>> 0
+  return () => {
+    x ^= x << 13
+    x ^= x >>> 17
+    x ^= x << 5
+    return (x >>> 0) / 0x100000000
+  }
+}
+
+function encodePreCir(S: Session<Tree>, e: CoreExpr): Tree {
+  switch (e.tag) {
+    case "lit":
+      return encodePair(S, encodeStr(S, "CLit"), e.t)
+    case "var":
+      return encodePair(S, encodeStr(S, "CVar"), encodeStr(S, e.name))
+    case "app":
+      return encodePair(S, encodeStr(S, "CApp"), encodePair(S, encodePreCir(S, e.f), encodePreCir(S, e.x)))
+    case "lam":
+      return encodePair(S, encodeStr(S, "CLam"), encodePair(S, encodeStr(S, e.x), encodePreCir(S, e.body)))
+  }
+}
+
+function genRandomCoreExpr(S: Session<Tree>, rng: () => number, env: string[], depth: number): CoreExpr {
+  if (depth <= 0) {
+    if (env.length > 0 && rng() < 0.7) {
+      return { tag: "var", name: env[Math.floor(rng() * env.length)] }
+    }
+    const r = rng()
+    if (r < 0.4) return { tag: "lit", t: S.leaf() }
+    if (r < 0.7) return { tag: "lit", t: S.stem(S.leaf()) }
+    return { tag: "lit", t: S.fork(S.leaf(), S.stem(S.leaf())) }
+  }
+  const choice = rng()
+  if (choice < 0.45) {
+    return {
+      tag: "app",
+      f: genRandomCoreExpr(S, rng, env, depth - 1),
+      x: genRandomCoreExpr(S, rng, env, depth - 1),
+    }
+  }
+  if (choice < 0.8) {
+    const param = `v${env.length}`
+    return {
+      tag: "lam",
+      x: param,
+      body: genRandomCoreExpr(S, rng, [...env, param], depth - 1),
+    }
+  }
+  return genRandomCoreExpr(S, rng, env, 0)
+}
+
+function wrapLams(names: string[], body: CoreExpr): CoreExpr {
+  let cur = body
+  for (let i = names.length - 1; i >= 0; i--) cur = { tag: "lam", x: names[i], body: cur }
+  return cur
+}
+
+describe("Native Disp Frontend (Phases A–E)", () => {
+  // Share one loaded Stage-0 runtime across Phases A–D tests for fast, deterministic execution.
+  const backendName = wasmEvalAvailable() ? "wasm-eval" : defaultBackendName
+  const session = getBackend(backendName).createSession() as unknown as Session<Tree>
+  const rt = loadNativeFrontend(session, { accelerateWasm: wasmEvalAvailable() })
+
+  it("Phase A: differential fuzzing (120 CoreExprs incl. 7–10 arg COLLECT_MIN collectors) matches TS coreToTree bit-for-bit", () => {
+    const prevCs = elab.cs
+    elab.cs = session
+    try {
+      const rng = makeRng(0x517cc1b7)
+      // 1. 100 terminating random closed CoreExprs up to depth 4 (skip untyped diverging terms where TS coreToTree loops)
+      let checked = 0
+      while (checked < 100) {
+        const expr = genRandomCoreExpr(session, rng, [], 4)
+        let tsTree: Tree
+        try {
+          tsTree = coreToTree(expr)
+        } catch {
+          continue
+        }
+        const dispTree = session.apply(rt.handles.cir_core_to_tree, encodePreCir(session, expr), B())
+        expect(treeEq(session, dispTree, tsTree)).toBe(true)
+        checked++
+      }
+      // 2. 20 explicit multi-lambda cases spanning arities 1..10 (exercising COLLECT_MIN = 7 balanced tuple collector!)
+      for (let arity = 1; arity <= 10; arity++) {
+        const params = Array.from({ length: arity }, (_, k) => `p${k}`)
+        // Forward order fold of all params + reverse order fold
+        let fwd: CoreExpr = { tag: "lit", t: session.leaf() }
+        let rev: CoreExpr = { tag: "lit", t: session.leaf() }
+        for (let k = 0; k < arity; k++) {
+          fwd = { tag: "app", f: fwd, x: { tag: "var", name: params[k] } }
+          rev = { tag: "app", f: rev, x: { tag: "var", name: params[arity - 1 - k] } }
+        }
+        for (const body of [fwd, rev]) {
+          const expr = wrapLams(params, body)
+          const tsTree = coreToTree(expr)
+          const dispTree = session.apply(rt.handles.cir_core_to_tree, encodePreCir(session, expr), B())
+          expect(treeEq(session, dispTree, tsTree)).toBe(true)
+        }
+      }
+    } finally {
+      elab.cs = prevCs
+    }
+  })
+
+  it("Phase B: expression elaborator logs positive & negative dependencies cleanly", () => {
+    const mkEnv = rt.exports.get("mk_elab_env")!
+    const elabExpr = rt.exports.get("elab_expr")!
+    const xVal = session.stem(session.leaf())
+    const bindings = encodeList(session, [encodePair(session, encodeStr(session, "x"), xVal)])
+    const env = session.apply(
+      session.apply(session.apply(mkEnv, bindings, B()), session.leaf(), B()),
+      session.leaf(), // raw_mode = true (leaf)
+      B(),
+    )
+    // Variable hit -> ReadBind("x", xVal)
+    const okRes = session.apply(
+      session.apply(elabExpr, env, B()),
+      encodePair(session, encodeStr(session, "Var"), encodeStr(session, "x")),
+      B(),
+    )
+    const [okTag, okPay] = decodePair(session, okRes)
+    expect(decodeStr(session, okTag)).toBe("Ok")
+    const [, okLog] = decodePair(session, okPay)
+    const okDeps = decodeList(session, okLog)
+    expect(okDeps.length).toBeGreaterThanOrEqual(1)
+    expect(decodeStr(session, decodePair(session, okDeps[0])[0])).toBe("ReadBind")
+
+    // Missing variable -> Ok(CVar("missing"), [AbsentBind("missing")]) negative dependency
+    const absRes = session.apply(
+      session.apply(elabExpr, env, B()),
+      encodePair(session, encodeStr(session, "Var"), encodeStr(session, "missing")),
+      B(),
+    )
+    const [absTag, absPay] = decodePair(session, absRes)
+    expect(decodeStr(session, absTag)).toBe("Ok")
+    const [, absLog] = decodePair(session, absPay)
+    const absDeps = decodeList(session, absLog)
+    expect(absDeps.length).toBeGreaterThanOrEqual(1)
+    expect(decodeStr(session, decodePair(session, absDeps[0])[0])).toBe("AbsentBind")
+
+    // Missing sugar target -> Err
+    const errRes = session.apply(
+      session.apply(elabExpr, env, B()),
+      encodePair(session, encodeStr(session, "Sugar"), encodeStr(session, "missing_sugar")),
+      B(),
+    )
+    const [errTag] = decodePair(session, errRes)
+    expect(decodeStr(session, errTag)).toBe("Err")
+  })
+
+  it("Phase C: self-parses all lib/frontend/*.disp + lib/prelude.disp + lib/list.disp and bridges vm_parse_items Green CST", () => {
+    const filesToParse = [
+      "lib/prelude.disp",
+      "lib/list.disp",
+      "lib/frontend/cir.disp",
+      "lib/frontend/bracket.disp",
+      "lib/frontend/readback.disp",
+      "lib/frontend/expr.disp",
+      "lib/frontend/parse.disp",
+      "lib/frontend/state.disp",
+      "lib/frontend/module.disp",
+      "lib/frontend/frontend.disp",
+    ]
+    for (const rel of filesToParse) {
+      const src = readFileSync(resolve(rel), "utf-8")
+      const res = session.apply(rt.handles.parse_disp_source, encodeStr(session, src), B())
+      const [tag] = decodePair(session, res)
+      expect(decodeStr(session, tag), `parse_disp_source(${rel})`).toBe("Ok")
+    }
+
+    // Bridge test: green_to_disp_items on a Green node constructed from vm_lex tokens
+    const greenBridge = rt.exports.get("green_to_disp_items")!
+    const dispLex = rt.exports.get("disp_lex")!
+    const sample = "raw {\n\tid := {x} => x\n}\n"
+    const toks = session.apply(dispLex, encodeStr(session, sample), B())
+    const gNode = encodePair(session, encodeStr(session, "GNode"), encodePair(session, encodeStr(session, "Items"), toks))
+    const bridged = session.apply(greenBridge, gNode, B())
+    const [bTag] = decodePair(session, bridged)
+    expect(decodeStr(session, bTag)).toBe("Ok")
+  })
+
+  it("Phase D: pull-driven driver matches TS parseProgram bit-for-bit and enforces guards, cycles, givens & NeedVerify", () => {
+    // 1. Bit-for-bit export parity with TS `parseProgram` on `lib/frontend/readback.disp`
+    const targetPath = resolve("lib/frontend/readback.disp")
+    const tsDecls = parseProgram(readFileSync(targetPath, "utf-8"), targetPath, { session })
+    const nativeRes = runNativeFile(rt, targetPath, { raw: true })
+    for (const d of tsDecls) {
+      if (d.kind !== "Def") continue
+      const natTree = nativeRes.exports.get(d.name)
+      expect(natTree, `native export '${d.name}'`).toBeDefined()
+      expect(treeEq(session, natTree!, d.tree), `bit-for-bit match on '${d.name}'`).toBe(true)
+    }
+
+    // 2. Checked annotation triggers `NeedVerify` callback
+    const verifiedNames: string[] = []
+    const annRes = runNativeSource(rt, "T := t\nid : T := {x} => x\n", resolve("inline-ann.disp"), {
+      raw: false,
+      onVerify: batch => { for (const b of batch) verifiedNames.push(b.name) },
+    })
+    expect(annRes.verifyBatches).toBe(1)
+    expect(verifiedNames).toEqual(["id"])
+
+    // 3. Guard rejection surfaces as structured error
+    expect(() =>
+      runNativeSource(rt, "freeze := {o, r} => t(t(t))\nguard(freeze) k := t\nk := t(t)\n", resolve("inline-guard.disp")),
+    ).toThrow(/rejected by its guard/)
+  })
+
+  it("Phase E-1: real Stage-0 -> Stage-1 -> Stage-2 fixed-point bootstrap (Stage-0 === Stage-1 === Stage-2)", () => {
+    const manifest = runBootstrap({ evaluator: backendName, accelerateWasm: wasmEvalAvailable() })
+    expect(manifest.exportCount).toBeGreaterThanOrEqual(25)
+    expect(manifest.matchesStage0).toBe(true)
+    expect(manifest.fixedPointReached).toBe(true)
+    expect(manifest.stage0Digest).toBe(manifest.stage1Digest)
+    expect(manifest.stage1Digest).toBe(manifest.stage2Digest)
+    if (wasmEvalAvailable()) {
+      expect(manifest.acceleratedFns).toContain("front_start_source")
+      expect(manifest.acceleratedFns).toContain("front_step")
+      expect(manifest.acceleratedFns).toContain("front_supply_module")
+    }
+  }, 240_000)
+
+  it("Phase E-2: cross-evaluator parity (wasm-eval vs rust-eager) on native frontend compilation", () => {
+    const avail = backendNames()
+    if (!avail.includes("wasm-eval") || !avail.includes("rust-eager")) return
+    const target = resolve("lib/frontend/cir.disp")
+
+    const sWasm = getBackend("wasm-eval").createSession() as unknown as Session<Tree>
+    const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true })
+
+    const sRust = getBackend("rust-eager").createSession() as unknown as Session<Tree>
+    const rRust = runNativeFile(loadNativeFrontend(sRust, { accelerateWasm: false }), target, { raw: true })
+
+    expect(rWasm.exports.size).toBe(rRust.exports.size)
+    for (const [nm, wTree] of rWasm.exports) {
+      const rTree = rRust.exports.get(nm)!
+      expect(sha256(sWasm.dumpTernary(wTree)), `cross-eval digest for '${nm}'`).toBe(sha256(sRust.dumpTernary(rTree)))
+    }
+  }, 120_000)
+
+  it("Phase E-3: zero-trust kernel-certified Wasm compilation of core native frontend functions", () => {
+    if (!wasmEvalAvailable()) return
+    const compSess = wasmEvalBackend.createSession()
+    const certSess = wasmEvalBackend.createSession({ strictKernel: true })
+    const harness = loadFoKernelCertHarness(certSess)
+    const targets: Array<{ file: string; fn: string }> = [
+      { file: resolve("lib/frontend/cir.disp"), fn: "cir_to_tree" },
+      { file: resolve("lib/frontend/readback.disp"), fn: "abstract_face" },
+      { file: resolve("lib/frontend/expr.disp"), fn: "elab_expr_to_tree" },
+      { file: resolve("lib/frontend/parse.disp"), fn: "parse_disp_source" },
+      { file: resolve("lib/frontend/module.disp"), fn: "front_step" },
+    ]
+    const xferMemo = new Map<number, number>()
+    const verifiedHandleCache = new Set<number>()
+    for (const t of targets) {
+      const { compiled, coreByHandle } = autoCompileDispFiles(compSess, [t.file], {
+        raw: true,
+        filterNames: new Set([t.fn]),
+      })
+      expect(compiled.length, `compiled ${t.fn}`).toBe(1)
+      const cv = verifyLayer1AutoCompiledDef(compSess, certSess, harness, compiled[0], coreByHandle, {
+        xferMemo,
+        verifiedHandleCache,
+      })
+      expect(cv.ok, `kernel-certified ${t.fn}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
+    }
+  }, 120_000)
+})

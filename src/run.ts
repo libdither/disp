@@ -13,6 +13,7 @@ import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-c
 import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
+import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
 
 export interface OptInstaller {
@@ -71,7 +72,7 @@ export function createOptInstaller(
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
-interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean }
+interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native" }
 
 export function runFile(path: string, options: RunOptions = {}): RunResult {
   // One fresh session per file: isolates the apply memo / stats (replacing the
@@ -80,8 +81,9 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
   // (rust-eager when built, else eager) so the test harness gets rust-eager's OOM headroom.
   const session = options.session ?? (getBackend(defaultBackendName).createSession() as unknown as Session<Tree>)
   const abs = resolve(path)
-  const src = readFileSync(abs, "utf-8")
-  const decls = parseProgram(src, abs, { onItem: options.onParseItem, session, exposeLocals: options.exposeLocals })
+  const decls = options.frontendMode === "native"
+    ? parseProgramNative(abs, session)
+    : parseProgram(readFileSync(abs, "utf-8"), abs, { onItem: options.onParseItem, session, exposeLocals: options.exposeLocals })
   options.onDecls?.(decls)
   // Name registry: map each definition's tree (hash-cons id / handle) to its
   // name (first definition wins on collisions — many atoms share one leaf id).
@@ -129,6 +131,12 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     return f && f.includes("=") ? f.split("=")[1] : undefined
   }
   const backendName = valOf("evaluator") ?? defaultBackendName
+  const frontendArg = valOf("frontend") ?? "ts"
+  if (frontendArg !== "ts" && frontendArg !== "native") {
+    console.error(`unknown --frontend=${frontendArg} (expected 'ts' or 'native')`)
+    process.exit(1)
+  }
+  const frontendMode: "ts" | "native" = frontendArg
   const emitName = valOf("emit")
   const printSpec = valOf("print")
   // Block-internal probing (Def__local bindings): always on under --print, and
@@ -242,7 +250,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
-    const r = runFile(file, { session, exposeLocals, onDecls: ds => { decls = ds }, onParseItem })
+    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem })
     if (optInstaller && optObjective) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)

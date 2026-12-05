@@ -1,0 +1,185 @@
+// Phase A: Exact S/K/I Bracket Abstraction & Balanced-Tuple Argument Collector (`PreCir -> FlatCir -> Tree`).
+//
+// Produces bit-for-bit identical trees to `src/elab/cir.ts` (`abstractName`, `eliminateLams`,
+// `collect` for chains of `>= 7` binders, and `coreToTree`), using pure first-order `FO_IR`
+// recursion (zero closures) so the Flywheel compiles & kernel-certifies it to WebAssembly 1.0.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "cir.disp"
+
+	// ---- 1. Exact single-binder bracket abstraction (`FlatCir -> FlatCir`)
+	// Rewrites (every rule is part of definitional equality, matching `src/elab/cir.ts:89-114`):
+	//   x ∉ body             -> K body
+	//   [x]x                 -> I
+	//   [x](f x) with x ∉ f  -> f         (eta before recursing)
+	//   S (K p) I            -> p         (eta after recursing)
+	//   S (K p) (K q)        -> K (p q)   (K-composition)
+
+	/// Abstract a single variable `name` out of a lambda-free `FlatCir` term `body`.
+	rec cir_abstract_name :: {name : Tree, body : Tree} -> Tree :=>
+		if (not(cir_contains_free(body, name))) { cir_app(CIR_K, body) }
+		else {
+			let (tag, pay) := body
+			if (tag == "CVar") { CIR_I }
+			else if (tag == "CApp") {
+				let (bf, bx) := pay
+				if (bx.fst == "CVar" && bx.snd == name && not(cir_contains_free(bf, name))) {
+					bf
+				} else {
+					let af := cir_abstract_name(name, bf)
+					let ax := cir_abstract_name(name, bx)
+					let (aft, afpay) := af
+					let (axt, axpay) := ax
+					let (aff, afx) := afpay
+					let (axf, axx) := axpay
+					let af_is_k := aft == "CApp" && aff.fst == "CK"
+					let ax_is_k := axt == "CApp" && axf.fst == "CK"
+					if (af_is_k && axt == "CI") {
+						afx
+					} else if (af_is_k && ax_is_k) {
+						cir_app(CIR_K, cir_app(afx, axx))
+					} else {
+						cir_app(cir_app(CIR_S, af), ax)
+					}
+				}
+			}
+			else { cir_app(CIR_K, body) }
+		}
+
+	// ---- 2. Multi-binder currying & `COLLECT_MIN = 7` balanced-tuple argument collector
+
+	let rec fo_len := {xs} => if (xs.is_nil) { 0 } else { succ(fo_len(xs.tail)) }
+
+	let rec nat_ge := {a, b} =>
+		if (is_zero(b)) { true }
+		else if (is_zero(a)) { false }
+		else { nat_ge(nat_pred(a), nat_pred(b)) }
+
+	let rec nat_halve_fo := {n} =>
+		if (is_zero(n)) { 0 }
+		else if (is_zero(nat_pred(n))) { 0 }
+		else { succ(nat_halve_fo(nat_pred(nat_pred(n)))) }
+
+	let rec str_in := {xs, k} =>
+		if (xs.is_nil) { false }
+		else if (xs.head == k) { true }
+		else { str_in(xs.tail, k) }
+
+	let rec take_n := {xs, n} =>
+		if (is_zero(n) || xs.is_nil) { [] }
+		else { cons(xs.head, take_n(xs.tail, nat_pred(n))) }
+
+	let rec drop_n := {xs, n} =>
+		if (is_zero(n) || xs.is_nil) { xs }
+		else { drop_n(xs.tail, nat_pred(n)) }
+
+	/// Curry `rev_xs` (reversed binder list: innermost binder first) over `FlatCir` `body`.
+	let rec curry_rev := {rev_xs, body} =>
+		if (rev_xs.is_nil) { body }
+		else { curry_rev(rev_xs.tail, cir_abstract_name(rev_xs.head, body)) }
+
+	/// Strip trailing eta-reducible binders from `rev_xs` (matches `cir.ts:177-181`).
+	let rec strip_eta_rev := {rev_xs, body} =>
+		if (rev_xs.is_nil) { pair([], body) }
+		else {
+			let x := rev_xs.head
+			let (btag, bpay) := body
+			if (btag == "CApp") {
+				let (bf, bx) := bpay
+				if (bx.fst == "CVar" && bx.snd == x && not(cir_contains_free(bf, x))) {
+					strip_eta_rev(rev_xs.tail, bf)
+				} else {
+					pair(rev_xs, body)
+				}
+			} else {
+				pair(rev_xs, body)
+			}
+		}
+
+	/// Keep only the last binder of each name that is free in `body`, preserving outer-to-inner order.
+	let rec collect_used_rev := {rev_xs, body, seen_names, acc_used} =>
+		if (rev_xs.is_nil) { acc_used }
+		else {
+			let x := rev_xs.head
+			if (str_in(seen_names, x)) {
+				collect_used_rev(rev_xs.tail, body, seen_names, acc_used)
+			} else if (cir_contains_free(body, x)) {
+				collect_used_rev(rev_xs.tail, body, cons(x, seen_names), cons(x, acc_used))
+			} else {
+				collect_used_rev(rev_xs.tail, body, cons(x, seen_names), acc_used)
+			}
+		}
+
+	// Exact argument-collector projection trees matching `src/elab/cir.ts:152-153`:
+	//   tri = fork(leaf, leaf)
+	//   fst = fork(tri, stem(leaf))
+	//   snd = fork(tri, fork(leaf, I))
+	let PROJ_TRI := t(t, t)
+	let PROJ_FST := t(PROJ_TRI, t(t))
+	let PROJ_SND := t(PROJ_TRI, t(t, t(t(t, t), t)))
+	// Unforgeable sentinel binder name (cannot collide with any Disp string identifier)
+	let ENV_SYM := pair("__env", t)
+
+	/// Pack `used` (length >= 1) into a balanced binary tuple `FlatCir` while building
+	/// `read_env : List(Pair(Name, FlatCir))` mapping each used var to its `fst`/`snd` chain.
+	/// Returns `pair(tuple_cir, read_env)`.
+	let rec pack_balanced := {used, n, access_expr, read_acc} =>
+		if (is_zero(nat_pred(n))) {
+			let nm := used.head
+			pair(cir_var(nm), cons(pair(nm, access_expr), read_acc))
+		} else {
+			let mid := nat_halve_fo(n)
+			let left_xs := take_n(used, mid)
+			let right_xs := drop_n(used, mid)
+			let right_n := fo_len(right_xs)
+			let (l_cir, r1) := pack_balanced(left_xs, mid, cir_app(cir_lit(PROJ_FST), access_expr), read_acc)
+			let (r_cir, r2) := pack_balanced(right_xs, right_n, cir_app(cir_lit(PROJ_SND), access_expr), r1)
+			pair(cir_app(cir_app(cir_lit(t), l_cir), r_cir), r2)
+		}
+
+	/// Compile a `>= 7` binder chain as a balanced-tuple argument collector (matches `cir.ts:174-199`).
+	cir_collect_binders :: {rev_xs0 : List(Tree), body0 : Tree} -> Tree :=> {
+		let (rev_xs, body) := strip_eta_rev(rev_xs0, body0)
+		let used := collect_used_rev(rev_xs, body, [], [])
+		let used_n := fo_len(used)
+		if (not(nat_ge(used_n, 2))) {
+			curry_rev(rev_xs, body)
+		} else {
+			let (tuple_cir, read_env) := pack_balanced(used, used_n, cir_var(ENV_SYM), [])
+			let body_sub := cir_subst_flat(body, read_env)
+			let body_fn := cir_abstract_name(ENV_SYM, body_sub)
+			curry_rev(rev_xs, cir_app(body_fn, tuple_cir))
+		}
+	}
+
+	// ---- 3. Full lambda elimination (`PreCir -> FlatCir`) & end-to-end `cir_core_to_tree`
+
+	let rec peel_lams := {e, rev_acc} => {
+		let (tag, pay) := e
+		if (tag == "CLam") {
+			let (nm, b) := pay
+			peel_lams(b, cons(nm, rev_acc))
+		}
+		else { pair(rev_acc, e) }
+	}
+
+	/// Eliminate all lambdas from a `PreCir` term into a lambda-free `FlatCir` term.
+	rec cir_eliminate :: {e : Tree} -> Tree :=> {
+		let (tag, pay) := e
+		if (tag == "CApp") {
+			cir_app(cir_eliminate(pay.fst), cir_eliminate(pay.snd))
+		}
+		else if (tag == "CLam") {
+			let (rev_xs, inner) := peel_lams(e, [])
+			let flat_body := cir_eliminate(inner)
+			if (nat_ge(fo_len(rev_xs), 7)) { cir_collect_binders(rev_xs, flat_body) }
+			else { curry_rev(rev_xs, flat_body) }
+		}
+		else { e }
+	}
+
+	/// Canonical `PreCir -> Tree` lowering (exact hash-consed match to `src/elab/cir.ts:coreToTree`).
+	cir_core_to_tree :: {e : Tree} -> Tree :=> cir_to_tree(cir_eliminate(e))
+}
