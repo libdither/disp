@@ -1,0 +1,87 @@
+// Equivalence tests: verify defunctionalized first-order `lib/syntax/vm.disp`
+// matches reference `lib/syntax/cst.disp` bit-for-bit across Disp, Haskell, Python,
+// Scheme, missing-delimiter recovery, multi-item sync recovery, and Tier-3 `SynExt`s!
+
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "syn.disp"
+	open use raw "interp.disp"
+	open use raw "presets.disp"
+	open use raw "module_syn.disp"
+	open use raw "cst.disp"
+	open use raw "ext.disp"
+	open use raw "vm.disp"
+
+	let nl := [10]
+	let rec join_ls := {ls} =>
+		if (is_nil(ls)) { [] }
+		else if (is_nil(tail(ls))) { head(ls) }
+		else { append(head(ls), append(nl, join_ls(tail(ls)))) }
+
+	// Compile GrammarTables from Disp, Haskell, Scheme, and Tier-3 progressive grammars
+	let gt_disp := vm_compile_grammar(disp_syn, [], "//", "/*", "*/")
+	let gt_hs   := vm_compile_grammar(haskell_syn, [], "--", "{-", "-}")
+	let gt_scm  := vm_compile_grammar(scheme_syn, [], ";", "", "")
+	let disp_t3 := carve_progressive(tier3_exts, disp_ext_handlers, "//").fst
+	let gt_d3   := vm_compile_grammar(disp_t3, collect_ext_tokens(tier3_exts), "//", "/*", "*/")
+	let py_t3   := carve_progressive(tier3_exts, python_ext_handlers, "#").fst
+	let gt_py3  := vm_compile_grammar(py_t3, collect_ext_tokens(tier3_exts), "#", "", "")
+
+	let cfg_disp := lex_cfg_from_grammar(disp_syn, [], "//", "/*", "*/")
+	let cfg_hs   := lex_cfg_from_grammar(haskell_syn, [], "--", "{-", "-}")
+	let cfg_scm  := lex_cfg_from_grammar(scheme_syn, [], ";", "", "")
+	let cfg_d3   := lex_cfg_from_grammar(disp_t3, collect_ext_tokens(tier3_exts), "//", "/*", "*/")
+
+	// ---- 1. Exact `vm_lex` == `lex_cst` agreement!
+	let s_disp := join_ls(["  // cmt", "  {x} => if (x) { 1 } else { 2 }  "])
+	test vm_lex(gt_disp, s_disp) = lex_cst(cfg_disp, s_disp)
+
+	// ---- 2. Exact `vm_parse_slot` == `parse_cst_slot` agreement on valid code!
+	let r_vm_disp := vm_parse_slot(gt_disp, "expr", vm_lex(gt_disp, s_disp))
+	let r_ref_disp := parse_cst_slot(disp_syn, cfg_disp, "expr", s_disp)
+	test r_vm_disp = r_ref_disp
+	test vm_flatten_green(r_vm_disp.fst) = s_disp
+
+	let s_hs := join_ls(["-- haskell", cons(92, " x -> if x then 1 else 2")])
+	let r_vm_hs := vm_parse_slot(gt_hs, "expr", vm_lex(gt_hs, s_hs))
+	test r_vm_hs = parse_cst_slot(haskell_syn, cfg_hs, "expr", s_hs)
+	test vm_flatten_green(r_vm_hs.fst) = s_hs
+
+	// ---- 3. Exact agreement on paired-delimiter recovery (`f(x + 1` and Scheme `(+ 1 2`)!
+	let s_miss := "f(x + 1"
+	let r_vm_miss := vm_parse_slot(gt_disp, "expr", vm_lex(gt_disp, s_miss))
+	test r_vm_miss = parse_cst_slot(disp_syn, cfg_disp, "expr", s_miss)
+	test vm_flatten_green(r_vm_miss.fst) = s_miss
+	test collect_missing(r_vm_miss.fst) = [")"]
+
+	let s_scm := join_ls(["; scheme", "(+ 1 2"])
+	let r_vm_scm := vm_parse_slot(gt_scm, "expr", vm_lex(gt_scm, s_scm))
+	test r_vm_scm = parse_cst_slot(scheme_syn, cfg_scm, "expr", s_scm)
+	test vm_flatten_green(r_vm_scm.fst) = s_scm
+	test collect_missing(r_vm_scm.fst) = [")"]
+
+	// ---- 4. Exact agreement on multi-item Tier-3 Disp module with sync error recovery!
+	let s_d3 := join_ls([
+		"data Flag := On | Off",
+		"nums := [1, 2, 3]",
+		"@@oops",
+		"pick := {k} => match k { On => 1 Off => 0 }",
+		"test pick(On) = 1"
+	])
+	let r_vm_d3 := vm_parse_items(gt_d3, "item", vm_lex(gt_d3, s_d3))
+	test r_vm_d3 = parse_cst_items(disp_t3, cfg_d3, "item", s_d3)
+	test vm_flatten_green(r_vm_d3.fst) = s_d3
+	test count_errors(r_vm_d3.fst) = 1
+
+	// ---- 5. Python Tier-3 with auto `@disp` escape island!
+	let s_py3 := join_ls([
+		"def nums = [1, 2, 3]",
+		"# @disp guard(g) safe := {x} => x",
+		"assert nums = [1, 2, 3]"
+	])
+	let r_vm_py3 := vm_parse_items(gt_py3, "item", vm_lex(gt_py3, s_py3))
+	test vm_flatten_green(r_vm_py3.fst) = s_py3
+	test is_nil(r_vm_py3.snd) = true
+}
