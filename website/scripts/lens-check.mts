@@ -70,4 +70,32 @@ assert(
   'Elixir untyped edit retains existing Disp type annotation'
 )
 
+// Per-item Disp parse error recovery: a missing `)` on one line must NOT break sibling items
+const BROKEN_DISP = `// Header comment — preserved byte-for-byte on untouched edits
+open use raw "../prelude.disp"
+
+not := {b} => if (b) { false } else { true }
+swap := {f, a, b} => f(a,b
+nums := [1, 2, 3]
+
+test not(true) = false
+test not(false) = true
+test swap({x, y} => x, 1, 2) = 2
+`
+const hsBroken = projectDispWithLens(BROKEN_DISP, 'haskell', engine)
+assert(hsBroken.text.includes('not b = if b then false else true'), 'Haskell recovery keeps valid `not` projected')
+assert(hsBroken.text.includes('nums = [1, 2, 3]'), 'Haskell recovery keeps valid `nums` projected')
+assert(hsBroken.text.includes('{- @disp swap := {f, a, b} => f(a,b -}'), 'Haskell recovery isolates broken `swap` as local @disp island')
+const escapeCount = (hsBroken.text.match(/\{- @disp /g) ?? []).length
+assert(escapeCount === 1, `Haskell recovery emits exactly 1 local escape island (got ${escapeCount})`)
+const hsBrokenPut = putViewToCanonical(BROKEN_DISP, hsBroken.text, 'haskell', engine, hsBroken.spans)
+assert(hsBrokenPut.nextDispSource === BROKEN_DISP, 'Haskell recovery preserves exact byte-for-byte GetPut')
+const hsBrokenEdited = hsBroken.text.replace('nums = [1, 2, 3]', 'nums = [1, 2, 3, 4]')
+const hsBrokenEditPut = putViewToCanonical(BROKEN_DISP, hsBrokenEdited, 'haskell', engine, hsBroken.spans)
+assert(
+  hsBrokenEditPut.nextDispSource.includes('nums := [1, 2, 3, 4]') &&
+    hsBrokenEditPut.nextDispSource.includes('swap := {f, a, b} => f(a,b'),
+  'Haskell edit on valid sibling preserves broken Disp line verbatim'
+)
+
 console.log('\nAll bidirectional lens checks passed!')

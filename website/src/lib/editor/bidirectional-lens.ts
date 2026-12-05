@@ -243,7 +243,107 @@ function memberToSharedAst(m: RecMember, rawText: string): SharedAst {
   }
 }
 
+/// True when `rawLine` starts a new column-0 top-level Disp item (used for error-recovery chunking).
+function startsDispTopLevelItem(rawLine: string): boolean {
+  if (/^[ \t]/.test(rawLine)) return false
+  const trimmed = rawLine.trim()
+  if (!trimmed || trimmed.startsWith('//')) return false
+  if (/^(?:open\b|use\b|test\b|check\b|raw\s*\{|data\b|enum\b|record\b|guard\b|given\b|let\b|rec\b)/.test(trimmed)) {
+    return true
+  }
+  return /^[a-zA-Z_][a-zA-Z0-9_]*\s*(?::[^=]*)?:=/.test(trimmed)
+}
+
+function dispDelimiterDelta(line: string): number {
+  let delta = 0
+  let inStr = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (!inStr && ch === '/' && line[i + 1] === '/') break
+    if (ch === '"' && line[i - 1] !== '\\') {
+      inStr = !inStr
+      continue
+    }
+    if (inStr) continue
+    if (ch === '(' || ch === '{' || ch === '[') delta++
+    else if (ch === ')' || ch === '}' || ch === ']') delta--
+  }
+  return delta
+}
+
+/// Convert a parsed Disp `RecMember` into a `CanonCstItem`.
+function memberToCanonItem(
+  id: number,
+  m: RecMember,
+  startLine: number,
+  endLine: number,
+  triviaBefore: string[],
+  rawText: string
+): CanonCstItem {
+  if (m.tag === 'open') {
+    return {
+      id,
+      kind: 'open',
+      name: '',
+      startLine,
+      endLine,
+      triviaBefore,
+      rawText,
+      typeText: null,
+      needsEscape: false,
+      meta: {
+        id,
+        name: '',
+        kind: 'open',
+        ast: memberToSharedAst(m, rawText),
+        curried: false,
+        hasType: false,
+        isLet: false,
+        hasPipe: false
+      }
+    }
+  }
+  const needsEscape = memberNeedsEscape(m, rawText)
+  const isLet = m.tag === 'let' || (m.tag === 'field' && m.head?.tag === 'var' && m.head.name === 'let')
+  const kind: CanonCstItem['kind'] = needsEscape
+    ? 'raw'
+    : m.tag === 'test'
+      ? 'test'
+      : isLet
+        ? 'let'
+        : m.tag === 'field'
+          ? 'def'
+          : 'raw'
+  const name = m.tag === 'field' || m.tag === 'let' ? m.name : ''
+  const typeText = extractDispTypeText(rawText, m)
+  const curried = m.tag === 'field' ? exprIsCurried(m.value) : m.tag === 'let' ? exprIsCurried(m.body) : false
+  return {
+    id,
+    kind,
+    name,
+    startLine,
+    endLine,
+    triviaBefore,
+    rawText,
+    typeText,
+    needsEscape,
+    meta: {
+      id,
+      name,
+      kind,
+      ast: needsEscape ? { tag: 'Raw', key: rawText.trim() } : memberToSharedAst(m, rawText),
+      curried,
+      hasType: typeText != null,
+      isLet,
+      hasPipe: exprHasPipe(rawText)
+    }
+  }
+}
+
 /// Parse canonical Disp source into a lossless item-level CST preserving comments & exact bytes.
+/// When whole-file `parseItems` fails (e.g. a missing `)` mid-keystroke), falls back to
+/// per-item chunk recovery so only the broken item becomes a local `@disp` island while
+/// every other item in the file still parses and projects normally.
 export function parseCanonicalCst(dispSource: string): CanonCst {
   const lines = dispSource.split('\n')
   const indent = detectFileIndent(dispSource)
@@ -285,10 +385,7 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
       let depth = 0
       let end = ln
       for (let k = ln; k <= lines.length; k++) {
-        for (const ch of lines[k - 1]) {
-          if (ch === '{') depth++
-          else if (ch === '}') depth--
-        }
+        depth += dispDelimiterDelta(lines[k - 1])
         end = k
         if (depth <= 0) break
       }
@@ -324,43 +421,7 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
     if (hit) {
       const endLine = Math.min(hit.endLine, lines.length)
       const rawText = lines.slice(ln - 1, endLine).join('\n')
-      const m = hit.member
-      const needsEscape = memberNeedsEscape(m, rawText)
-      const isLet = m.tag === 'let' || (m.tag === 'field' && m.head?.tag === 'var' && m.head.name === 'let')
-      const kind: CanonCstItem['kind'] = needsEscape
-        ? 'raw'
-        : m.tag === 'test'
-          ? 'test'
-          : isLet
-            ? 'let'
-            : m.tag === 'field'
-              ? 'def'
-              : 'raw'
-      const name = m.tag === 'field' || m.tag === 'let' ? m.name : ''
-      const typeText = extractDispTypeText(rawText, m)
-      const curried = m.tag === 'field' ? exprIsCurried(m.value) : m.tag === 'let' ? exprIsCurried(m.body) : false
-      const id = items.length
-      items.push({
-        id,
-        kind,
-        name,
-        startLine: ln,
-        endLine,
-        triviaBefore: pendingTrivia,
-        rawText,
-        typeText,
-        needsEscape,
-        meta: {
-          id,
-          name,
-          kind,
-          ast: needsEscape ? { tag: 'Raw', key: rawText.trim() } : memberToSharedAst(m, rawText),
-          curried,
-          hasType: typeText != null,
-          isLet,
-          hasPipe: exprHasPipe(rawText)
-        }
-      })
+      items.push(memberToCanonItem(items.length, hit.member, ln, endLine, pendingTrivia, rawText))
       pendingTrivia = []
       ln = Math.max(ln + 1, endLine + 1)
       continue
@@ -368,22 +429,60 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
 
     if (!parseFallback && /^open\b/.test(trimmed) && openIdx < openQueue.length) {
       const m = openQueue[openIdx++]
+      items.push(memberToCanonItem(items.length, m, ln, ln, pendingTrivia, raw))
+      pendingTrivia = []
+      ln++
+      continue
+    }
+
+    // Per-item error recovery: when whole-file parse failed, isolate this item chunk
+    // and parse it independently so valid siblings stay cleanly projected.
+    if (parseFallback) {
+      let end = ln
+      let depth = dispDelimiterDelta(raw)
+      while (end < lines.length) {
+        const nextRaw = lines[end]
+        const nextTrim = nextRaw.trim()
+        if (!nextTrim) break
+        if (startsDispTopLevelItem(nextRaw)) break
+        if (depth > 0 || (/^[ \t]/.test(nextRaw) && !nextTrim.startsWith('//'))) {
+          end++
+          depth += dispDelimiterDelta(nextRaw)
+        } else {
+          break
+        }
+      }
+      const chunkText = lines.slice(ln - 1, end).join('\n')
+      let recovered: RecMember[] | null = null
+      try {
+        const parsedChunk = parseItems(chunkText)
+        if (parsedChunk.length === 1) recovered = parsedChunk
+      } catch {
+        recovered = null
+      }
+      if (recovered) {
+        items.push(memberToCanonItem(items.length, recovered[0], ln, end, pendingTrivia, chunkText))
+        pendingTrivia = []
+        ln = end + 1
+        continue
+      }
+      // Only this individual broken chunk falls back to a local `@disp` escape island
       const id = items.length
       items.push({
         id,
-        kind: 'open',
+        kind: 'raw',
         name: '',
         startLine: ln,
-        endLine: ln,
+        endLine: end,
         triviaBefore: pendingTrivia,
-        rawText: raw,
+        rawText: chunkText,
         typeText: null,
-        needsEscape: false,
+        needsEscape: true,
         meta: {
           id,
           name: '',
-          kind: 'open',
-          ast: memberToSharedAst(m, raw),
+          kind: 'raw',
+          ast: { tag: 'Raw', key: chunkText.trim() },
           curried: false,
           hasType: false,
           isLet: false,
@@ -391,7 +490,7 @@ export function parseCanonicalCst(dispSource: string): CanonCst {
         }
       })
       pendingTrivia = []
-      ln++
+      ln = end + 1
       continue
     }
 
