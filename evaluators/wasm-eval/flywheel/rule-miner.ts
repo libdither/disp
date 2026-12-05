@@ -15,8 +15,23 @@
 //            adding the rule strictly reduces `egg` extracted op count over core rules).
 //   4. Provides the ~10-line deferred `C_ver` break-even guard (`shouldVerifyCandidate`).
 
+import { resolve } from "node:path"
+import { parseProgram, type Decl } from "../../../src/compile.js"
+import type { Tree } from "../../../src/eval/eager.js"
+import type { Session } from "../../../src/eval/types.js"
 import type { WasmEgraphRule, WasmEvalSession } from "../../../src/eval/wasm-eval.js"
 import { W, buildWFunc, instrCount, treeBuilder, type WInstr } from "./ast.js"
+import {
+  T,
+  defaultDispCost,
+  dispTermToSource,
+  formatDispTerm,
+  termTreeCost,
+  verifyEgraphRewriteInKernel,
+  type DispRewriteRule,
+  type DispTerm,
+  type Pat,
+} from "./disp-egraph.js"
 import { certifyRulesWithKernel, validateRule, type CandidateRule } from "./distill.js"
 
 // ---- 1. ~10-line Deferred `C_ver` Verification Guard (`N * ΔT > C_ver`)
@@ -444,6 +459,244 @@ export function admitMinedRules(
     candidatesMined: candidates.length,
     passedFuzz: fuzzed.length,
     passedKernelCert,
+    admitted,
+    rejected,
+  }
+}
+
+// ---- 4. High-Level `DispTerm` / `FO_IR` `cvec` Rule Miner (Zero-LLM, Kernel-Certified)
+// Moves Stage 5 rule mining UP from low-level Wasm stack peepholes to high-level algebraic &
+// deforestation laws (`rev(rev(?x)) => ?x`, `len(rev(?x)) => len(?x)`, `append(?x, nil) => ?x`,
+// `add(?x, zero) => ?x`, `add(?x, ?x) => dbl(?x)`, `sub(?x, ?x) => zero`, etc.), verifying every
+// mined candidate LIVE in Disp's kernel (`strictKernel: true`) and returning `DispRewriteRule[]`
+// ready to plug straight into `DispEGraph` / `optimizeFoWithEgraph`.
+
+export interface MinedDispRule {
+  rule: DispRewriteRule
+  lhs: DispTerm
+  rhs: DispTerm
+  costBefore: number
+  costAfter: number
+  certified: boolean
+  inductOn?: string
+  certMs: number
+}
+
+export interface DispRuleMiningReport {
+  termsEnumerated: number
+  candidatesFound: number
+  admitted: MinedDispRule[]
+  rejected: { lhs: string; rhs: string; reason: string }[]
+}
+
+function dispTermToPat(t: DispTerm): Pat {
+  if (t.op.startsWith("var:")) return { kind: "pvar", name: t.op.slice(4) }
+  return { kind: "node", op: t.op, args: t.args.map(dispTermToPat) }
+}
+
+function dispTermVars(t: DispTerm, out = new Set<string>()): Set<string> {
+  if (t.op.startsWith("var:")) out.add(t.op.slice(4))
+  for (const a of t.args) dispTermVars(a, out)
+  return out
+}
+
+/// Mine high-level algebraic & deforestation `DispRewriteRule`s over `lib/nat.disp` and
+/// `lib/list.disp` via `cvec` partitioning (0 LLM tokens), then formally certify each candidate
+/// live in Disp's kernel (`strictKernel: true` via `verifyEgraphRewriteInKernel`).
+export function mineDispTermRules(
+  session: WasmEvalSession,
+  opts: {
+    domain?: "list" | "nat" | "both"
+    certSession?: WasmEvalSession
+    certifyInKernel?: boolean
+    maxRules?: number
+  } = {},
+): DispRuleMiningReport {
+  const domain = opts.domain ?? "both"
+  const certify = opts.certifyInKernel !== false
+  const tb = treeBuilder(session)
+
+  // Load `lib/nat.disp` and `lib/list.disp` primitives into `session` once for fast cvec evaluation
+  const decls = parseProgram(
+    [
+      `open use raw "lib/prelude.disp"`,
+      `open use raw "lib/nat.disp"`,
+      `open use raw "lib/list.disp"`,
+      `_add := Nat.add`,
+      `_mul := Nat.mul`,
+      `_dbl := Nat.dbl`,
+      `_sub := Nat.saturating_sub`,
+      `_append := append`,
+      `_rev := reverse`,
+      `_len := length`,
+      `_map := map`,
+      `_succ := succ`,
+    ].join("\n") + "\n",
+    resolve("_disp_rule_miner_env.disp"),
+    { session: session as unknown as Session<Tree> },
+  )
+  const hOf = new Map(
+    decls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => [d.name, d.tree as unknown as number]),
+  )
+
+  const evalTerm = (t: DispTerm, env: Record<string, number>): number => {
+    if (t.op.startsWith("var:")) return env[t.op.slice(4)]
+    switch (t.op) {
+      case "nil": case "zero": return session.leaf()
+      case "succ": return session.fork(session.leaf(), evalTerm(t.args[0], env))
+      case "cons": return session.fork(evalTerm(t.args[0], env), evalTerm(t.args[1], env))
+      case "add": return session.apply(session.apply(hOf.get("_add")!, evalTerm(t.args[0], env)), evalTerm(t.args[1], env))
+      case "mul": return session.apply(session.apply(hOf.get("_mul")!, evalTerm(t.args[0], env)), evalTerm(t.args[1], env))
+      case "dbl": return session.apply(hOf.get("_dbl")!, evalTerm(t.args[0], env))
+      case "sub": return session.apply(session.apply(hOf.get("_sub")!, evalTerm(t.args[0], env)), evalTerm(t.args[1], env))
+      case "append": return session.apply(session.apply(hOf.get("_append")!, evalTerm(t.args[0], env)), evalTerm(t.args[1], env))
+      case "rev": return session.apply(hOf.get("_rev")!, evalTerm(t.args[0], env))
+      case "len": return session.apply(hOf.get("_len")!, evalTerm(t.args[0], env))
+      case "map": return session.apply(session.apply(hOf.get("_map")!, evalTerm(t.args[0], env)), evalTerm(t.args[1], env))
+      default: return session.leaf()
+    }
+  }
+
+  const natProbes = [
+    { x: tb.nat(0), y: tb.nat(0) },
+    { x: tb.nat(0), y: tb.nat(3) },
+    { x: tb.nat(4), y: tb.nat(0) },
+    { x: tb.nat(1), y: tb.nat(5) },
+    { x: tb.nat(3), y: tb.nat(2) },
+    { x: tb.nat(5), y: tb.nat(5) },
+  ]
+  const fSucc = hOf.get("_succ")!
+  const listProbes = [
+    { xs: tb.list([]), ys: tb.list([]), f: fSucc },
+    { xs: tb.list([]), ys: tb.list([tb.nat(1), tb.nat(2)]), f: fSucc },
+    { xs: tb.list([tb.nat(2)]), ys: tb.list([]), f: fSucc },
+    { xs: tb.list([tb.nat(1), tb.nat(2), tb.nat(3)]), ys: tb.list([tb.nat(4)]), f: fSucc },
+    { xs: tb.list([tb.nat(3), tb.nat(1)]), ys: tb.list([tb.nat(2), tb.nat(5)]), f: fSucc },
+  ]
+
+  const allCands: { lhs: DispTerm; rhs: DispTerm; costBefore: number; costAfter: number; category: "deforestation" | "algebraic" }[] = []
+  let termsEnumerated = 0
+
+  const mineGroup = (
+    terms: DispTerm[],
+    probes: Record<string, number>[],
+    category: "deforestation" | "algebraic",
+  ) => {
+    termsEnumerated += terms.length
+    const buckets = new Map<string, { term: DispTerm; cost: number; vars: Set<string>; key: string }[]>()
+    const seen = new Set<string>()
+    for (const term of terms) {
+      const k = formatDispTerm(term)
+      if (seen.has(k)) continue
+      seen.add(k)
+      const cvec = probes.map(p => String(evalTerm(term, p))).join(",")
+      const list = buckets.get(cvec) ?? []
+      list.push({ term, cost: termTreeCost(term, defaultDispCost), vars: dispTermVars(term), key: k })
+      buckets.set(cvec, list)
+    }
+    for (const group of buckets.values()) {
+      if (group.length < 2) continue
+      group.sort((a, b) => a.cost - b.cost || a.key.length - b.key.length)
+      const canon = group[0]
+      for (let i = 1; i < group.length; i++) {
+        const lhs = group[i]
+        if (lhs.cost <= canon.cost) continue
+        let subset = true
+        for (const v of canon.vars) if (!lhs.vars.has(v)) { subset = false; break }
+        if (!subset) continue
+        allCands.push({
+          lhs: lhs.term,
+          rhs: canon.term,
+          costBefore: lhs.cost,
+          costAfter: canon.cost,
+          category,
+        })
+      }
+    }
+  }
+
+  if (domain === "nat" || domain === "both") {
+    const vx = T.v("x")
+    const vy = T.v("y")
+    const z = T.zero()
+    const one = T.succ(z)
+    const two = T.succ(one)
+    const natTerms: DispTerm[] = [
+      vx, z, T.dbl(vx),
+      T.add(z, vx), T.add(vx, z), T.add(vx, vx),
+      T.mul(z, vx), T.mul(vx, z), T.mul(one, vx), T.mul(vx, one), T.mul(vx, two), T.mul(two, vx),
+      T.sub(vx, z), T.sub(z, vx), T.sub(vx, vx),
+      T.add(vx, vy), T.sub(T.add(vx, vy), vy),
+    ]
+    mineGroup(natTerms, natProbes, "algebraic")
+  }
+
+  if (domain === "list" || domain === "both") {
+    const xs = T.v("xs")
+    const ys = T.v("ys")
+    const f = T.v("f")
+    const nil = T.nil()
+    const listTerms: DispTerm[] = [
+      xs, nil, T.rev(xs),
+      T.rev(T.rev(xs)), T.rev(nil),
+      T.append(nil, xs), T.append(xs, nil),
+      T.append(T.rev(T.rev(xs)), ys),
+      T.map(nil, f),
+    ]
+    mineGroup(listTerms, listProbes, "deforestation")
+
+    const listNatTerms: DispTerm[] = [
+      T.len(xs), T.zero(),
+      T.len(nil), T.len(T.rev(xs)), T.len(T.map(xs, f)),
+      T.len(T.append(xs, nil)), T.len(T.append(nil, xs)),
+      T.len(T.rev(T.map(xs, f))),
+    ]
+    mineGroup(listNatTerms, listProbes, "deforestation")
+  }
+
+  const admitted: MinedDispRule[] = []
+  const rejected: { lhs: string; rhs: string; reason: string }[] = []
+  let idx = 0
+  const certSess = opts.certSession ?? session
+  for (const c of allCands) {
+    if (opts.maxRules && admitted.length >= opts.maxRules) break
+    const t0 = performance.now()
+    let ok = true
+    let inductOn: string | undefined
+    let reason = "unverified"
+    if (certify) {
+      const res = verifyEgraphRewriteInKernel(certSess, c.lhs, c.rhs, { fuel: 250000 })
+      ok = res.ok
+      inductOn = res.inductOn
+      reason = res.reason
+    }
+    const certMs = performance.now() - t0
+    if (ok) {
+      const name = `mined_disp_${idx++}`
+      admitted.push({
+        rule: {
+          name,
+          lemma: `Mined.${name}(${dispTermToSource(c.lhs)} == ${dispTermToSource(c.rhs)})`,
+          category: c.category,
+          lhs: dispTermToPat(c.lhs),
+          rhs: dispTermToPat(c.rhs),
+        },
+        lhs: c.lhs,
+        rhs: c.rhs,
+        costBefore: c.costBefore,
+        costAfter: c.costAfter,
+        certified: certify,
+        inductOn,
+        certMs,
+      })
+    } else {
+      rejected.push({ lhs: formatDispTerm(c.lhs), rhs: formatDispTerm(c.rhs), reason })
+    }
+  }
+
+  return {
+    termsEnumerated,
+    candidatesFound: allCands.length,
     admitted,
     rejected,
   }

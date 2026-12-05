@@ -21,6 +21,7 @@ import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
 import type { TreeDagNode } from "./ast.js"
 import {
   mapU64Trees,
+  visitU64Callees,
   visitU64Trees,
   type FoExpr,
   type FoExtractProvenance,
@@ -38,6 +39,7 @@ import {
   type DispTerm,
   type ProofStep,
 } from "./disp-egraph.js"
+import { extractOptimalDagWithSat } from "./sat-cdcl.js"
 
 // ---- 1. Exact Hash-Cons Handle Registries for `lib/nat.disp` & `lib/list.disp`
 
@@ -167,10 +169,12 @@ function collectFoCallees(e: FoExpr, out: Set<number>): void {
     case "if": collectFoCallees(e.cond, out); collectFoCallees(e.then, out); collectFoCallees(e.els, out); return
     case "triage":
       collectFoCallees(e.scrut, out); collectFoCallees(e.onLeaf, out); collectFoCallees(e.onStem, out); collectFoCallees(e.onFork, out); return
-    case "u64Nat": visitU64Trees(e.expr, t => collectFoCallees(t, out)); return
+    case "u64Nat": case "u64Word": visitU64Trees(e.expr, t => collectFoCallees(t, out)); visitU64Callees(e.expr, out); return
     case "u64Bool":
       visitU64Trees(e.expr.a, t => collectFoCallees(t, out))
       visitU64Trees(e.expr.b, t => collectFoCallees(t, out))
+      visitU64Callees(e.expr.a, out)
+      visitU64Callees(e.expr.b, out)
       return
     case "call":
       out.add(e.fnIdx)
@@ -222,9 +226,17 @@ function compactReachableFoModule(
           onStem: remapExpr(e.onStem),
           onFork: remapExpr(e.onFork),
         }
-      case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, remapExpr) }
+      case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, remapExpr, idx => remap.get(idx) ?? idx) }
+      case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, remapExpr, idx => remap.get(idx) ?? idx) }
       case "u64Bool":
-        return { tag: "u64Bool", expr: { tag: e.expr.tag, a: mapU64Trees(e.expr.a, remapExpr), b: mapU64Trees(e.expr.b, remapExpr) } }
+        return {
+          tag: "u64Bool",
+          expr: {
+            tag: e.expr.tag,
+            a: mapU64Trees(e.expr.a, remapExpr, idx => remap.get(idx) ?? idx),
+            b: mapU64Trees(e.expr.b, remapExpr, idx => remap.get(idx) ?? idx),
+          },
+        }
       case "call": return { tag: "call", fnIdx: remap.get(e.fnIdx)!, args: e.args.map(remapExpr) }
     }
   }
@@ -450,7 +462,7 @@ export function lowerUnboxedNatRegions(
 
   const rewriteTree = (e: FoExpr): FoExpr => {
     switch (e.tag) {
-      case "var": case "leaf": case "const": case "trap": case "u64Nat": case "u64Bool": return e
+      case "var": case "leaf": case "const": case "trap": case "u64Nat": case "u64Word": case "u64Bool": return e
       case "stem": return { tag: "stem", a: rewriteTree(e.a) }
       case "fork": return { tag: "fork", l: rewriteTree(e.l), r: rewriteTree(e.r) }
       case "fst": return { tag: "fst", x: rewriteTree(e.x) }
@@ -487,12 +499,261 @@ export function lowerUnboxedNatRegions(
   if (opsLowered.size === 0) {
     return { module: mod, applied: false, opsLowered: [], fusedOps: 0 }
   }
+
+  // 3. Inter-procedural cross-function U64 region fusion: inline pure non-recursive `u64Nat` peer calls
+  //    directly into callers' `FoU64Expr` DAGs (`u64Decode(call(peer, args))` -> fused `FoU64Expr`),
+  //    eliminating intermediate unary `Nat` tree allocations across helper boundaries!
+  const pureU64Peers = new Map<number, { params: string[]; expr: FoU64Expr }>()
+  for (let i = 0; i < newFns.length; i++) {
+    if (i === mod.entry || fnIdxToNatOp.has(i)) continue
+    const b = newFns[i].body
+    if (b.tag === "u64Nat") {
+      const callees = new Set<number>()
+      collectFoCallees(b, callees)
+      if (!callees.has(i)) {
+        pureU64Peers.set(i, { params: newFns[i].params, expr: b.expr })
+      }
+    }
+  }
+  if (pureU64Peers.size > 0) {
+    const substU64 = (u: FoU64Expr, env: Map<string, FoU64Expr>): FoU64Expr => {
+      switch (u.tag) {
+        case "u64Const": return u
+        case "u64Var": return env.get(u.name) ?? u
+        case "u64Decode":
+          if (u.tree.tag === "var" && env.has(u.tree.name)) return env.get(u.tree.name)!
+          return u
+        case "u64Call": return { tag: "u64Call", fnIdx: u.fnIdx, args: u.args.map(a => substU64(a, env)) }
+        case "u64Dbl": return { tag: "u64Dbl", a: substU64(u.a, env) }
+        case "u64Halve": return { tag: "u64Halve", a: substU64(u.a, env) }
+        case "u64Log2": return { tag: "u64Log2", a: substU64(u.a, env) }
+        case "u64Succ": return { tag: "u64Succ", a: substU64(u.a, env) }
+        case "u64Pred": return { tag: "u64Pred", a: substU64(u.a, env) }
+        case "u64Add": return { tag: "u64Add", a: substU64(u.a, env), b: substU64(u.b, env) }
+        case "u64Sub": return { tag: "u64Sub", a: substU64(u.a, env), b: substU64(u.b, env) }
+        case "u64Mul": return { tag: "u64Mul", a: substU64(u.a, env), b: substU64(u.b, env) }
+        case "u64Dist": return { tag: "u64Dist", a: substU64(u.a, env), b: substU64(u.b, env) }
+        case "u64Min": return { tag: "u64Min", a: substU64(u.a, env), b: substU64(u.b, env) }
+        case "u64Max": return { tag: "u64Max", a: substU64(u.a, env), b: substU64(u.b, env) }
+      }
+    }
+    const fuseU64Calls = (u: FoU64Expr, depth: number): FoU64Expr => {
+      if (depth > 8) return u
+      if (u.tag === "u64Decode" && u.tree.tag === "call") {
+        const peer = pureU64Peers.get(u.tree.fnIdx)
+        if (peer && peer.params.length === u.tree.args.length) {
+          const env = new Map<string, FoU64Expr>()
+          for (let j = 0; j < peer.params.length; j++) {
+            const argE = u.tree.args[j]
+            const k = tryDecodeConstNat(argE)
+            const argU64: FoU64Expr =
+              k !== null ? { tag: "u64Const", value: k }
+                : argE.tag === "u64Nat" ? argE.expr
+                  : { tag: "u64Decode", tree: argE }
+            env.set(peer.params[j], fuseU64Calls(argU64, depth + 1))
+          }
+          fusedOps++
+          return fuseU64Calls(substU64(peer.expr, env), depth + 1)
+        }
+      }
+      if (u.tag === "u64Decode" && u.tree.tag === "u64Nat") {
+        return fuseU64Calls(u.tree.expr, depth + 1)
+      }
+      switch (u.tag) {
+        case "u64Const": case "u64Var": case "u64Decode": return u
+        case "u64Call": return { tag: "u64Call", fnIdx: u.fnIdx, args: u.args.map(a => fuseU64Calls(a, depth)) }
+        case "u64Dbl": return { tag: "u64Dbl", a: fuseU64Calls(u.a, depth) }
+        case "u64Halve": return { tag: "u64Halve", a: fuseU64Calls(u.a, depth) }
+        case "u64Log2": return { tag: "u64Log2", a: fuseU64Calls(u.a, depth) }
+        case "u64Succ": return { tag: "u64Succ", a: fuseU64Calls(u.a, depth) }
+        case "u64Pred": return { tag: "u64Pred", a: fuseU64Calls(u.a, depth) }
+        case "u64Add": return { tag: "u64Add", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+        case "u64Sub": return { tag: "u64Sub", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+        case "u64Mul": return { tag: "u64Mul", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+        case "u64Dist": return { tag: "u64Dist", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+        case "u64Min": return { tag: "u64Min", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+        case "u64Max": return { tag: "u64Max", a: fuseU64Calls(u.a, depth), b: fuseU64Calls(u.b, depth) }
+      }
+    }
+    const fuseInExpr = (e: FoExpr): FoExpr => {
+      switch (e.tag) {
+        case "var": case "leaf": case "const": case "trap": return e
+        case "u64Nat": return { tag: "u64Nat", expr: fuseU64Calls(e.expr, 0) }
+        case "u64Word": return { tag: "u64Word", expr: fuseU64Calls(e.expr, 0) }
+        case "u64Bool":
+          return {
+            tag: "u64Bool",
+            expr: { tag: e.expr.tag, a: fuseU64Calls(e.expr.a, 0), b: fuseU64Calls(e.expr.b, 0) },
+          }
+        case "stem": return { tag: "stem", a: fuseInExpr(e.a) }
+        case "fork": return { tag: "fork", l: fuseInExpr(e.l), r: fuseInExpr(e.r) }
+        case "fst": return { tag: "fst", x: fuseInExpr(e.x) }
+        case "snd": return { tag: "snd", x: fuseInExpr(e.x) }
+        case "not": return { tag: "not", x: fuseInExpr(e.x) }
+        case "isTag": return { tag: "isTag", target: e.target, x: fuseInExpr(e.x) }
+        case "eq": return { tag: "eq", a: fuseInExpr(e.a), b: fuseInExpr(e.b) }
+        case "apply": return { tag: "apply", f: fuseInExpr(e.f), x: fuseInExpr(e.x) }
+        case "memLoad": return { tag: "memLoad", idx: fuseInExpr(e.idx) }
+        case "memStore": return { tag: "memStore", idx: fuseInExpr(e.idx), val: fuseInExpr(e.val), body: fuseInExpr(e.body) }
+        case "let": return { tag: "let", name: e.name, val: fuseInExpr(e.val), body: fuseInExpr(e.body) }
+        case "if": return { tag: "if", cond: fuseInExpr(e.cond), then: fuseInExpr(e.then), els: fuseInExpr(e.els) }
+        case "triage":
+          return {
+            ...e,
+            scrut: fuseInExpr(e.scrut),
+            onLeaf: fuseInExpr(e.onLeaf),
+            onStem: fuseInExpr(e.onStem),
+            onFork: fuseInExpr(e.onFork),
+          }
+        case "call": return { tag: "call", fnIdx: e.fnIdx, args: e.args.map(fuseInExpr) }
+      }
+    }
+    for (let i = 0; i < newFns.length; i++) {
+      if (fnIdxToNatOp.has(i)) continue
+      newFns[i] = { ...newFns[i], body: fuseInExpr(newFns[i].body) }
+    }
+  }
+
   const compacted = compactReachableFoModule({ fns: newFns, entry: mod.entry, memWords: mod.memWords })
   return {
     module: compacted,
     applied: true,
     opsLowered: [...opsLowered],
     fusedOps,
+  }
+}
+
+/// Inter-procedural recursive `Nat -> Nat` worker/wrapper promotion (`promoteModuleUnboxedNat`):
+/// Detects self-recursive `Nat` functions (e.g. `sum_to_n`, `fact`, `fib`, tail-recursive `Nat` loops)
+/// inside a `FoModule`, lifts the recursion into an internal pure unboxed `WFunc` (`isWordFn: true`)
+/// worker running 100% in 64-bit registers with direct `WInstr.Call` / TCE loops, and wraps the outer
+/// entry `WTFunc` with ONE unary-Nat decode at entry and ONE unary-Nat encode at exit (trapping cleanly
+/// back to Tier-0 Disp on overflow or non-Nat input).
+export function promoteModuleUnboxedNat(mod: FoModule): {
+  module: FoModule
+  promoted: boolean
+  workerNames: string[]
+} {
+  const fns = mod.fns.map(f => ({ ...f }))
+  const workerNames: string[] = []
+
+  const tryPromoteSelfRec = (fnIdx: number): boolean => {
+    const fn = fns[fnIdx]
+    if (fn.isWordFn || fn.params.length === 0) return false
+    const paramSet = new Set(fn.params)
+    const workerIdx = fns.length
+    let sawSelfCall = false
+
+    const liftU64Arg = (e: FoExpr): FoU64Expr | null => {
+      const k = tryDecodeConstNat(e)
+      if (k !== null) return { tag: "u64Const", value: k }
+      if (e.tag === "var" && paramSet.has(e.name)) return { tag: "u64Var", name: e.name }
+      if (e.tag === "snd") {
+        const inner = liftU64Arg(e.x)
+        return inner ? { tag: "u64Pred", a: inner } : null
+      }
+      if (e.tag === "fork" && e.l.tag === "leaf") {
+        const inner = liftU64Arg(e.r)
+        return inner ? { tag: "u64Succ", a: inner } : null
+      }
+      if (e.tag === "call" && e.fnIdx === fnIdx && e.args.length === fn.params.length) {
+        const liftedArgs: FoU64Expr[] = []
+        for (const a of e.args) {
+          const la = liftU64Arg(a)
+          if (!la) return null
+          liftedArgs.push(la)
+        }
+        sawSelfCall = true
+        return { tag: "u64Call", fnIdx: workerIdx, args: liftedArgs }
+      }
+      if (e.tag === "u64Nat") return liftU64Expr(e.expr)
+      return null
+    }
+
+    const liftU64Expr = (u: FoU64Expr): FoU64Expr | null => {
+      switch (u.tag) {
+        case "u64Const": return u
+        case "u64Var": return paramSet.has(u.name) ? u : null
+        case "u64Decode": return liftU64Arg(u.tree)
+        case "u64Call": {
+          const args = u.args.map(liftU64Expr)
+          return args.every(Boolean) ? { tag: "u64Call", fnIdx: u.fnIdx, args: args as FoU64Expr[] } : null
+        }
+        case "u64Dbl": case "u64Halve": case "u64Log2": case "u64Succ": case "u64Pred": {
+          const a = liftU64Expr(u.a)
+          return a ? { tag: u.tag, a } : null
+        }
+        case "u64Add": case "u64Sub": case "u64Mul": case "u64Dist": case "u64Min": case "u64Max": {
+          const a = liftU64Expr(u.a)
+          const b = liftU64Expr(u.b)
+          return a && b ? { tag: u.tag, a, b } : null
+        }
+      }
+    }
+
+    const liftCond = (c: FoExpr): FoExpr | null => {
+      if (c.tag === "isTag" && c.target === 0) {
+        const a = liftU64Arg(c.x)
+        return a ? { tag: "u64Bool", expr: { tag: "u64Eq", a, b: { tag: "u64Const", value: 0n } } } : null
+      }
+      if (c.tag === "u64Bool") {
+        const a = liftU64Expr(c.expr.a)
+        const b = liftU64Expr(c.expr.b)
+        return a && b ? { tag: "u64Bool", expr: { tag: c.expr.tag, a, b } } : null
+      }
+      if (c.tag === "eq") {
+        const a = liftU64Arg(c.a)
+        const b = liftU64Arg(c.b)
+        return a && b ? { tag: "u64Bool", expr: { tag: "u64Eq", a, b } } : null
+      }
+      return null
+    }
+
+    const liftBody = (e: FoExpr): FoExpr | null => {
+      if (e.tag === "if") {
+        const c = liftCond(e.cond)
+        const th = liftBody(e.then)
+        const el = liftBody(e.els)
+        return c && th && el ? { tag: "if", cond: c, then: th, els: el } : null
+      }
+      const w = liftU64Arg(e)
+      return w ? { tag: "u64Word", expr: w } : null
+    }
+
+    const workerBody = liftBody(fn.body)
+    if (!workerBody || !sawSelfCall) return false
+
+    const workerName = `${fn.name}__u64_worker`
+    fns.push({
+      name: workerName,
+      params: [...fn.params],
+      body: workerBody,
+      isWordFn: true,
+    })
+    fns[fnIdx] = {
+      ...fn,
+      body: {
+        tag: "u64Nat",
+        expr: {
+          tag: "u64Call",
+          fnIdx: workerIdx,
+          args: fn.params.map(p => ({ tag: "u64Decode", tree: { tag: "var", name: p } })),
+        },
+      },
+    }
+    workerNames.push(workerName)
+    return true
+  }
+
+  const origLen = fns.length
+  for (let i = 0; i < origLen; i++) {
+    tryPromoteSelfRec(i)
+  }
+  if (workerNames.length === 0) return { module: mod, promoted: false, workerNames: [] }
+  return {
+    module: compactReachableFoModule({ fns, entry: mod.entry, memWords: mod.memWords }),
+    promoted: true,
+    workerNames,
   }
 }
 
@@ -523,6 +784,11 @@ export interface FoEgraphRewriteRecord {
   rulesUsed: string[]
   lemmasUsed: string[]
   proofSteps: ProofStep[]
+  /// Exact lifted source & extracted target `DispTerm`s for live Disp kernel proof verification.
+  beforeTerm?: DispTerm
+  afterTerm?: DispTerm
+  /// True when exact MaxSAT DAG extraction emitted `Let`-shared subterms.
+  dagSharedBindings?: number
 }
 
 export interface FoEgraphOptResult {
@@ -551,6 +817,12 @@ export function optimizeFoWithEgraph(
     provenance?: FoExtractProvenance
     /// Rewrite O(n^2) `reverse` into O(n) tail-recursive `DiffList` accumulator (`rev_append`, default: true).
     rewriteReverseToDiffList?: boolean
+    /// Enable exact MaxSAT DAG extraction (`extractOptimalDagWithSat`) for shared subterm `Let` sharing (default: true).
+    dagExtract?: boolean
+    /// Optional custom `DispRewriteRule[]` (e.g. rules mined via `mineDispTermRules`).
+    extraRules?: readonly DispRewriteRule[]
+    /// Optional calibrated cost function for e-graph extraction.
+    costFn?: (op: string, childCosts: number[]) => number
   } = {},
 ): FoEgraphOptResult {
   const fnIdxToListOp = new Map<number, ListOpKind>()
@@ -808,8 +1080,57 @@ export function optimizeFoWithEgraph(
     }
 
     const lifted = lift(root)
-    const opt = optimizeDispTerm(lifted, { rules: FO_EGRAPH_RULES, costFn: defaultDispCost })
-    if (!opt.improved) return root
+    const rules = opts.extraRules && opts.extraRules.length > 0
+      ? [...FO_EGRAPH_RULES, ...opts.extraRules]
+      : FO_EGRAPH_RULES
+    const opt = optimizeDispTerm(lifted, { rules, costFn: opts.costFn ?? defaultDispCost })
+
+    // Optional MaxSAT DAG-aware extraction: when the saturated e-graph has shared non-trivial subterms
+    // (`dag.sharedClasses > 0 && dag.dagCost < dag.unrolledTreeCost`), bind shared e-classes via `Let`
+    // so each shared subexpression evaluates ONCE instead of being duplicated!
+    let dagPlan: {
+      selected: Map<number, { op: string; children: number[] }>
+      rootClass: number
+      sharedIds: Set<number>
+      dagCost: number
+      term: DispTerm
+    } | null = null
+    if (opts.dagExtract !== false && opt.snapshot.classes.size > 1 && opt.snapshot.classes.size <= 48) {
+      try {
+        const dag = extractOptimalDagWithSat(opt.snapshot)
+        if (dag.sharedClasses > 0 && dag.dagCost < dag.unrolledTreeCost) {
+          const refCounts = new Map<number, number>()
+          const countRefs = (cid: number) => {
+            refCounts.set(cid, (refCounts.get(cid) ?? 0) + 1)
+            if (refCounts.get(cid)! > 1) return
+            const n = dag.selectedNodes.get(cid)
+            if (n) for (const ch of n.children) countRefs(ch)
+          }
+          countRefs(opt.snapshot.rootClass)
+          const nonTrivial = (op: string) =>
+            !op.startsWith("var:") && !op.startsWith("const:") &&
+            op !== "nil" && op !== "zero" && !op.startsWith("to:") && !op.startsWith("from:") &&
+            op !== "dl_nil" && op !== "comp" && op !== "and_pred"
+          const sharedIds = new Set<number>()
+          for (const [cid, cnt] of refCounts) {
+            const n = dag.selectedNodes.get(cid)
+            if (cnt > 1 && n && nonTrivial(n.op)) sharedIds.add(cid)
+          }
+          if (sharedIds.size > 0) {
+            dagPlan = {
+              selected: dag.selectedNodes,
+              rootClass: opt.snapshot.rootClass,
+              sharedIds,
+              dagCost: dag.dagCost,
+              term: dag.term,
+            }
+          }
+        }
+      } catch {
+        // Fall back cleanly to greedy tree extraction
+      }
+    }
+    if (!opt.improved && !dagPlan) return root
 
     // Lower extracted `DispTerm` back into zero-closure native `FO_IR`!
     const flattenComp = (t: DispTerm): FoExpr[] | null => {
@@ -955,15 +1276,60 @@ export function optimizeFoWithEgraph(
       }
     }
 
-    const lowered = lowerTerm(opt.optimized)
+    let lowered: FoExpr | null = null
+    let dagSharedBindings = 0
+    if (dagPlan) {
+      // Lower shared e-classes in topological post-order into `Let` bindings (`__dag_0`, ...).
+      const dagVarName = new Map<number, string>()
+      const bindings: { name: string; val: FoExpr }[] = []
+      let dagCounter = 0
+      const buildTermWithLets = (cid: number, skipRootBind = false): DispTerm => {
+        if (!skipRootBind && dagVarName.has(cid)) return T.v(dagVarName.get(cid)!)
+        const n = dagPlan!.selected.get(cid)!
+        return { op: n.op, args: n.children.map(ch => buildTermWithLets(ch, false)) }
+      }
+      const visitedDag = new Set<number>()
+      let dagOk = true
+      const emitBindings = (cid: number): void => {
+        if (visitedDag.has(cid) || !dagOk) return
+        visitedDag.add(cid)
+        const n = dagPlan!.selected.get(cid)
+        if (!n) { dagOk = false; return }
+        for (const ch of n.children) emitBindings(ch)
+        if (dagPlan!.sharedIds.has(cid) && cid !== dagPlan!.rootClass) {
+          const valTerm = buildTermWithLets(cid, true)
+          const valFo = lowerTerm(valTerm)
+          if (!valFo) { dagOk = false; return }
+          const vname = `__dag_${dagCounter++}`
+          dagVarName.set(cid, vname)
+          bindings.push({ name: vname, val: valFo })
+        }
+      }
+      emitBindings(dagPlan.rootClass)
+      if (dagOk && bindings.length > 0) {
+        const rootFo = lowerTerm(buildTermWithLets(dagPlan.rootClass, true))
+        if (rootFo) {
+          let cur: FoExpr = rootFo
+          for (let i = bindings.length - 1; i >= 0; i--) {
+            cur = { tag: "let", name: bindings[i].name, val: bindings[i].val, body: cur }
+          }
+          lowered = cur
+          dagSharedBindings = bindings.length
+        }
+      }
+    }
+    if (!lowered) lowered = lowerTerm(opt.optimized)
     if (!lowered) return root
     rewrites.push({
       fnName,
       costBefore: opt.costBefore,
-      costAfter: opt.costAfter,
-      rulesUsed: opt.rulesUsed,
+      costAfter: dagSharedBindings > 0 && dagPlan ? dagPlan.dagCost : opt.costAfter,
+      rulesUsed: dagSharedBindings > 0 ? [...new Set([...opt.rulesUsed, "maxsat_dag_share"])] : opt.rulesUsed,
       lemmasUsed: opt.lemmasUsed,
       proofSteps: opt.proof,
+      beforeTerm: lifted,
+      afterTerm: dagSharedBindings > 0 && dagPlan ? dagPlan.term : opt.optimized,
+      ...(dagSharedBindings > 0 ? { dagSharedBindings } : {}),
     })
     return lowered
   }
@@ -974,7 +1340,7 @@ export function optimizeFoWithEgraph(
       if (optRoot !== e) return optRoot
     }
     switch (e.tag) {
-      case "var": case "leaf": case "const": case "trap": case "u64Nat": case "u64Bool": return e
+      case "var": case "leaf": case "const": case "trap": case "u64Nat": case "u64Word": case "u64Bool": return e
       case "stem": return { tag: "stem", a: walk(e.a, fnName) }
       case "fork": return { tag: "fork", l: walk(e.l, fnName), r: walk(e.r, fnName) }
       case "fst": return { tag: "fst", x: walk(e.x, fnName) }

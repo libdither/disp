@@ -36,8 +36,9 @@ artifacts/wasm-cli egraph sum_to_n_closed             # egg 0.11 equality satura
 
 ## From the host
 
-`src/eval/registry.ts` registers the backend as `wasm-eval` once the addon is built (it is
-never a default), and the elaborator hands it `wasm_exec` with `tree_eq` and `m_advance`:
+`src/eval/registry.ts` registers the backend as `wasm-eval` once the addon is built (it is the
+local default when built; CI stays on pure `rust-eager-native`), and the elaborator hands it
+`wasm_exec` with `tree_eq` and `m_advance`:
 
 ```sh
 tsx src/run.ts --evaluator=wasm-eval lib/wasm/wasm.test.disp    # 161 tests, ~7 s
@@ -271,7 +272,7 @@ that four functions in `lib/kernel/engine.disp` (`run_ev` 51–52%, `mk_base_s_s
 to carry function-keyed target lists (`t` empty, `t(fn)` wildcard, `pair(targets, fn)` keyed) and
 factoring the pure multi-step Val-boxed loop `advance_ev` (analogous to `m_advance`) put **87.9%** of
 `kernel.test.disp` inside `advance_ev`. Compiling `advance_ev` + `twice` to native x86-64 via Cranelift
-(`flywheel/kernel-opt.ts`, 16/16 3-way differential verified, 0 fallbacks) gives:
+   (historical prototype `flywheel/kernel-opt.ts`, later replaced by `auto-compile.ts` + `kernel-accel.ts`, 16/16 3-way differential verified, 0 fallbacks) gives:
 
 | suite | tests | without steps | with steps | step ratio | without ms | with ms | speedup `G_k` | hits | fallbacks |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -351,7 +352,7 @@ disp `Scorer` handles (verified in `test/bridge4.test.ts`).
      composed kernel proofs `mk_cert_wt_nat_add_full` and `mk_cert_wt_list_rev_full`, plus universal
      `WCall` & link-time inlining congruence theorems (`mk_cert_wt_call_module`, `mk_cert_inline_equiv`,
      `mk_cert_wt_pair_snd`; **25/25** kernel-checked tests in `lib/wasm/proofs.test.disp`).
-   - Built modular `WTModule`s in `flywheel/kernel-modular.ts` for `hook_has` (2-fn), recursive
+   - Built modular `WTModule`s (historical prototype `flywheel/kernel-modular.ts`, later superseded by `auto-compile.ts`) for `hook_has` (2-fn), recursive
      `Val.occurs` (2-fn), and 6-fn `deliver_pure`+`settle_pure` composing certified L1 `Val.*` helpers
      via `WCall` (plus `inlineModuleHelpers` + `egg`), 4-way verified across pure disp, graded,
      Cranelift JIT, and V8.
