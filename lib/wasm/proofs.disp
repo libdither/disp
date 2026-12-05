@@ -196,6 +196,7 @@ let s28 := succs(28)
 // ---- Track C: Guarded `Nat <-> U64` codec step, exit, and domain/overflow-trap certificates
 let dec_body_with := {prims} => link(map(WFunc.body(WTFunc.nat_decode_loop).head.snd, decode), prims)
 let enc_body_with := {prims} => link(map(WFunc.body(WTFunc.nat_encode_loop).head.snd, decode), prims)
+let log2_body_with := {prims} => link(map(WFunc.body(WTFunc.u64_log2_loop).head.snd, decode), prims)
 
 /// Guarded `Nat -> U64` decode step on `succ(tl)`: traps iff `lt(add(w, 1), w)`, else advances to `[tl, add(w, 1)]`
 mk_cert_u64_decode_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
@@ -253,6 +254,20 @@ mk_cert_u64_bool_encode : Tree := {go} => {
 			Eq(Wasm.answer(run(Wasm.binops, pair(pair([U64.of_bool(b)], []), fuel_n(extra)))), pair("Done", b)),
 		{_b, _extra} => t)
 }
+/// Guarded `U64` floor-log2 loop step & exit: exits on `lt(w, 2)`, else shifts right by 1 and increments `res`
+mk_cert_u64_log2_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+	{lt : Tree -> Tree -> Bool} -> {shr : Tree -> Tree -> Tree} -> {add : Tree -> Tree -> Tree} ->
+	{w : Tree} -> {res : Tree} -> {ops : Tree} -> {fuel : Tree} ->
+		Eq(exec_seq(
+			log2_body_with(cons(pair("LtU", cmp_prim(lt)), cons(pair("ShrU", shr), cons(pair("Add", add), Wasm.binops)))),
+			loop_state([w, res], ops, s13(fuel))),
+			if (lt(w, U64.of_nat(2))) {
+				br_o(1, loop_state([w, res], succs(4)(ops), succs(9)(fuel)))
+			}
+			else {
+				br_o(0, loop_state([shr(w, U64.one), add(res, U64.one)], s13(ops), fuel))
+			}),
+	later(go, {_lt, _shr, _add, _w, _res, _ops, _fuel} => t))
 /// the loop of WTFunc.nat_add and of WTFunc.list_len (one body): while local 0 is a fork, drop its head
 /// and add a succ to local 1
 let peel_body := loop_body_of(WTFunc.nat_add)
@@ -494,23 +509,25 @@ impl Wasm {
 	}
 
 	/// Certify the U64 core operation for a guarded `Nat <-> U64` op name; returns `YES` iff accepted.
+	/// Passes `op` (not constant `t`) so each branch stays thunked until selected at call time.
 	certify_u64_core : Tree := {op} =>
-		if (op == "add") { mk_cert_wasm_add_checked(t) }
-		else if (op == "dbl") { mk_cert_wasm_dbl_checked(t) }
-		else if (op == "halve") { mk_cert_wasm_halve(t) }
-		else if (op == "is_zero") { mk_cert_wasm_is_zero(t) }
-		else if (op == "le") { mk_cert_wasm_le(t) }
-		else if (op == "lt") { mk_cert_wasm_lt(t) }
-		else if (op == "min") { mk_cert_wasm_min(t) }
-		else if (op == "max") { mk_cert_wasm_max(t) }
-		else if (op == "dist") { mk_cert_wasm_dist(t) }
-		else if (op == "sat_sub") { mk_cert_wasm_sat_sub(t) }
-		else if (op == "mul") { mk_cert_wasm_mul_checked(t) }
+		if (op == "add") { mk_cert_wasm_add_checked(op) }
+		else if (op == "dbl") { mk_cert_wasm_dbl_checked(op) }
+		else if (op == "halve") { mk_cert_wasm_halve(op) }
+		else if (op == "is_zero") { mk_cert_wasm_is_zero(op) }
+		else if (op == "le") { mk_cert_wasm_le(op) }
+		else if (op == "lt") { mk_cert_wasm_lt(op) }
+		else if (op == "min") { mk_cert_wasm_min(op) }
+		else if (op == "max") { mk_cert_wasm_max(op) }
+		else if (op == "dist") { mk_cert_wasm_dist(op) }
+		else if (op == "sat_sub") { mk_cert_wasm_sat_sub(op) }
+		else if (op == "mul") { mk_cert_wasm_mul_checked(op) }
+		else if (op == "log2") { mk_cert_u64_log2_step(op) }
 		else { "unknown-op" }
 
 	/// Run the full kernel certificate (codec + U64 core op) for a guarded `Nat <-> U64` op name; returns `YES` iff all pass.
 	certify_u64_repr_op : Tree := {op} => {
 		let core := Wasm.certify_u64_core(op)
-		if (core != YES) { core } else { Wasm.certify_u64_codec(t) }
+		if (core != YES) { core } else { Wasm.certify_u64_codec(op) }
 	}
 }

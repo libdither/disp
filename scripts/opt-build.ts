@@ -83,12 +83,28 @@ if (includeSeed) {
   }
 }
 
+const layer1Entries = populateLayer1StdlibViews(store, {
+  certifyInKernel: !fast,
+  verifyCompilerTheorem: !fast,
+  verifyU64Theorems: !fast,
+  verifyEgraphLaws: !fast,
+  forceRecertify: force,
+  strictOnly,
+})
+const layer1CertCount = layer1Entries.filter(e => e.proofKind === "kernel-certified").length
+console.log(
+  `[opt:build] Layer 1 stdlib: ${layer1Entries.length} view(s) ` +
+  `(${layer1CertCount} kernel-certified, unboxed U64 + DiffList e-graph)`,
+)
+for (const e of layer1Entries) {
+  console.log(
+    `  - ${e.specName.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} ` +
+    `[${e.proofKind}] [${e.pass}: ${e.summary}]` +
+    `${e.certMs > 0 ? ` (${(e.certMs / 1000).toFixed(1)}s)` : ""}`,
+  )
+}
+
 if (!strictOnly) {
-  const layer1Entries = populateLayer1StdlibViews(store)
-  console.log(`[opt:build] Layer 1 stdlib: ${layer1Entries.length} view(s) (unboxed U64 + DiffList e-graph)`)
-  for (const e of layer1Entries) {
-    console.log(`  - ${e.specName.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.pass}: ${e.summary}]`)
-  }
   const memEntries = populateSelfHostLinearMemViews(store)
   console.log(`[opt:build] F2 linear-mem: ${memEntries.length} view(s) (O(1) Wasm-1 linear-memory maps)`)
   for (const e of memEntries) {

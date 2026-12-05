@@ -2378,6 +2378,8 @@ export interface AutoCompiledDef {
   handle: number
   arity: number
   foModule: FoModule
+  /// Pre-Layer-1 `FO_IR` module directly extracted from `CoreExpr` (for zero-trust structural certification).
+  baseFoModule?: FoModule
   wasmModule: WModule
   progHandle: number
   ops: number
@@ -2490,13 +2492,14 @@ export function autoCompileDispFiles(
       handle: selfHandle,
       arity: foModule.fns[foModule.entry].params.length,
       foModule,
+      baseFoModule: baseFo,
       wasmModule,
       progHandle,
       ops,
       linearMemApplied: memFo !== null,
       unboxedNatReport,
       egraphReport,
-      provenance: transformed ? undefined : provenance,
+      provenance,
     })
   }
   return { compiled, skipped, prelude, coreByHandle }
@@ -2687,32 +2690,36 @@ export function encodeCoreExprToDisp(
 
 export interface StructuralCertResult {
   ok: boolean
-  stage: "ok" | "no-provenance" | "coreToTree-mismatch" | "verify-core-mod" | "verify-opt-mod" | "compile-mod-tce-mismatch"
+  stage:
+    | "ok"
+    | "no-provenance"
+    | "coreToTree-mismatch"
+    | "verify-core-mod"
+    | "verify-opt-mod"
+    | "compile-mod-tce-mismatch"
   ms: number
 }
 
-/// End-to-end CompCert-style structural certification of ANY `AutoCompiledDef` (including large
-/// multi-function modules like `advance_ev` and `seed_engine`) in O(|AST|):
-///   1. Zero-trust `coreToTree(cir) === handle` re-verification inside `compileSession` for entry + every peer.
-///   2. Pure-Disp `Fo.verify_core_mod` confirming `rawFoModule` was derived strictly by the 19 kernel-proved rules.
-///   3. Pure-Disp `Fo.verify_opt_mod` confirming `optFoModule` was derived strictly by the 6 kernel-proved pass rules.
-///   4. Pure-Disp `Fo.compile_mod_tce(optFoModule) === buildWModule(wasmModule)` confirming exact `WTModule` identity.
-export function verifyAutoCompiledDefStructural(
+/// Zero-trust structural verification of the base `Core -> rawFoModule -> baseFoModule` pipeline:
+///   1. Re-verifies `coreToTree(cir) === handle` inside `compileSession` for entry + every peer.
+///   2. Runs pure-Disp `Fo.verify_core_mod` confirming `rawFoModule` was derived by the 19 proved rules.
+///   3. Runs pure-Disp `Fo.verify_opt_mod` confirming `baseFoModule` was derived by the 6 proved pass rules.
+export function verifyBaseFoProvenance(
   compileSession: WasmEvalSession,
   certSession: WasmEvalSession,
   harness: FoKernelCertHarness,
   def: AutoCompiledDef,
+  baseFo: FoModule,
   coreByHandle: ReadonlyMap<number, { name: string; cir: CoreExpr }>,
   xferMemo: Map<number, number> = new Map(),
   verifiedHandleCache: Set<number> = new Set(),
-): StructuralCertResult {
+): { ok: boolean; stage: StructuralCertResult["stage"]; baseFoModH?: number; ms: number } {
   const t0 = performance.now()
   const prov = def.provenance
-  if (!prov || (def.foModule.memWords ?? 0) > 0) {
+  if (!prov || (baseFo.memWords ?? 0) > 0) {
     return { ok: false, stage: "no-provenance", ms: performance.now() - t0 }
   }
 
-  // Step 1: Zero-trust `coreToTree(cir) === handle` inside `compileSession` for entry + every referenced handle!
   const entrySpec = prov.fnSpecs[prov.rawFoModule.entry]
   if (!entrySpec || entrySpec.kind !== "top") {
     return { ok: false, stage: "no-provenance", ms: performance.now() - t0 }
@@ -2740,7 +2747,6 @@ export function verifyAutoCompiledDefStructural(
     }
   }
 
-  // Step 2: Encode verified `known_map`, `peer_table`, `spec_table`, `fn_specs`, `raw_fo_mod`, `opt_fo_mod`, `remap`
   const tb = treeBuilder(certSession)
   const leaf = certSession.leaf()
   const noneH = tb.pair(tb.str("None"), leaf)
@@ -2806,10 +2812,9 @@ export function verifyAutoCompiledDefStructural(
   )
 
   const { modHandle: rawModH } = encodeFoModuleToDisp(certSession, prov.rawFoModule)
-  const { modHandle: optModH } = encodeFoModuleToDisp(certSession, def.foModule)
+  const { modHandle: optModH } = encodeFoModuleToDisp(certSession, baseFo)
   const remapH = tb.list(prov.remap.map(([r, o]) => tb.pair(tb.nat(r), tb.nat(o))))
 
-  // Step 3: Pure-Disp `Fo.verify_core_mod` (verifies `Core -> rawFoModule`)
   let vc = certSession.apply(harness.verifyCoreModFn, knownMapH)
   vc = certSession.apply(vc, peerTableH)
   vc = certSession.apply(vc, specTableH)
@@ -2820,7 +2825,6 @@ export function verifyAutoCompiledDefStructural(
     return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
   }
 
-  // Step 4: Pure-Disp `Fo.verify_opt_mod` (verifies `rawFoModule -> optFoModule`)
   let vo = certSession.apply(harness.verifyOptModFn, rawModH)
   vo = certSession.apply(vo, optModH)
   vo = certSession.apply(vo, remapH)
@@ -2828,8 +2832,31 @@ export function verifyAutoCompiledDefStructural(
     return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
   }
 
-  // Step 5: Exact hash-consed `WTModule` equality `Fo.compile_mod_tce(optModH) === buildWModule(def.wasmModule)`!
-  const dispProgH = certSession.apply(harness.compileModTceFn, optModH)
+  return { ok: true, stage: "ok", baseFoModH: optModH, ms: performance.now() - t0 }
+}
+
+/// End-to-end CompCert-style structural certification of ANY un-transformed `AutoCompiledDef`
+/// (including large multi-function modules like `advance_ev` and `seed_engine`) in O(|AST|):
+///   1. Zero-trust `verifyBaseFoProvenance` (`coreToTree === handle` + `Fo.verify_core_mod` + `Fo.verify_opt_mod`).
+///   2. Pure-Disp `Fo.compile_mod_tce(optFoModule) === buildWModule(wasmModule)` confirming exact `WTModule` identity.
+export function verifyAutoCompiledDefStructural(
+  compileSession: WasmEvalSession,
+  certSession: WasmEvalSession,
+  harness: FoKernelCertHarness,
+  def: AutoCompiledDef,
+  coreByHandle: ReadonlyMap<number, { name: string; cir: CoreExpr }>,
+  xferMemo: Map<number, number> = new Map(),
+  verifiedHandleCache: Set<number> = new Set(),
+): StructuralCertResult {
+  const t0 = performance.now()
+  if (def.linearMemApplied || def.egraphReport?.improved || def.unboxedNatReport?.applied || (def.foModule.memWords ?? 0) > 0) {
+    return { ok: false, stage: "no-provenance", ms: performance.now() - t0 }
+  }
+  const base = verifyBaseFoProvenance(compileSession, certSession, harness, def, def.foModule, coreByHandle, xferMemo, verifiedHandleCache)
+  if (!base.ok) return { ok: false, stage: base.stage, ms: performance.now() - t0 }
+
+  // Exact hash-consed `WTModule` equality `Fo.compile_mod_tce(optModH) === buildWModule(def.wasmModule)`!
+  const dispProgH = certSession.apply(harness.compileModTceFn, base.baseFoModH!)
   const tsProgH = buildWModule(certSession, def.wasmModule)
   if (dispProgH !== tsProgH) {
     return { ok: false, stage: "compile-mod-tce-mismatch", ms: performance.now() - t0 }

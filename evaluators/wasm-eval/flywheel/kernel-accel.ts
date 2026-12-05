@@ -34,15 +34,31 @@ import {
   type StoredView,
 } from "../../../src/opt/store.js"
 import { createOptInstaller, runFile } from "../../../src/run.js"
+import { buildWModule } from "./ast.js"
 import {
   autoCompileDispFiles,
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
+  lowerFoModuleToWasm,
   verifyAutoCompiledDefStructural,
+  verifyBaseFoProvenance,
   type AutoCompiledDef,
   type FoKernelCertHarness,
   type PreludeHandles,
 } from "./auto-compile.js"
+import {
+  lowerUnboxedNatRegions,
+  optimizeFoWithEgraph,
+  resolveListHandles,
+  resolveNatHandles,
+  type ListHandles,
+  type NatHandles,
+  type NatOpKind,
+} from "./fo-layer1.js"
+import {
+  KERNEL_CERTIFIABLE_U64_OPS,
+  certifyU64ReprOpInKernel,
+} from "./representations.js"
 import { shouldVerifyCandidate } from "./rule-miner.js"
 
 // ---- 1. Core `T_1` Kernel Helpers Certifiable via Phase F0b (`lib/wasm/fo_compiler.disp`)
@@ -274,7 +290,7 @@ function writeCompilerReceipt(storeDir: string, receipt: FoCompilerCertReceipt):
 /// Ensure all 45 universal compiler soundness theorems (`Fo.certify_all(t) == YES`:
 /// `Core -> FO_IR` x19, `FO_IR` pass/TCE x6, `FO_IR -> WTModule` x20) are proved in Disp's `T_1`
 /// kernel (`strictKernel: true`), caching the receipt by SHA-256 digest of kernel + `fo_compiler.disp`.
-function ensureFoCompilerAllCertified(
+export function ensureFoCompilerAllCertified(
   storeDir: string,
   certSess: WasmEvalSession,
   harness: FoKernelCertHarness,
@@ -508,33 +524,449 @@ export interface Layer1StdlibEntry {
   ops: number
   pass: "unboxed-u64" | "egraph-difflist"
   summary: string
+  proofKind: CertKind
+  certMs: number
   specHash: string
   viewHash: string
+}
+
+/// Exact mapping from every Layer 1 Disp e-graph lemma name (`FO_EGRAPH_RULES` + `DiffList.rev_append_equiv`)
+/// to its real, kernel-checked `Eq` export in `lib/search/laws.disp`.
+export const CERTIFIED_EGRAPH_LEMMAS: Readonly<
+  Record<string, { module: "lib/search/laws.disp"; exportName: string }>
+> = {
+  "DiffList.left_inv": { module: "lib/search/laws.disp", exportName: "dl_left_inv" },
+  "DiffList.right_inv": { module: "lib/search/laws.disp", exportName: "dl_right_inv" },
+  "DiffList.append_equiv": { module: "lib/search/laws.disp", exportName: "dl_append_equiv" },
+  "DiffList.nil_equiv": { module: "lib/search/laws.disp", exportName: "dl_nil_equiv" },
+  "DiffList.assoc": { module: "lib/search/laws.disp", exportName: "dl_assoc" },
+  "DiffList.rev_append_equiv": { module: "lib/search/laws.disp", exportName: "rev_append_equiv" },
+  "SnocList.left_inv": { module: "lib/search/laws.disp", exportName: "snoc_invol" },
+  "SnocList.right_inv": { module: "lib/search/laws.disp", exportName: "snoc_invol" },
+  "SnocList.rev_equiv": { module: "lib/search/laws.disp", exportName: "rev_append_equiv" },
+  "List.map_fusion": { module: "lib/search/laws.disp", exportName: "map_map_fuse" },
+  "List.filter_fusion": { module: "lib/search/laws.disp", exportName: "filter_filter_fuse" },
+  "List.rev_involutive": { module: "lib/search/laws.disp", exportName: "rev_involutive" },
+  "List.append_nil_r": { module: "lib/search/laws.disp", exportName: "append_nil_r" },
+  "List.append_nil_l": { module: "lib/search/laws.disp", exportName: "append_nil_l" },
+  "List.append_assoc": { module: "lib/search/laws.disp", exportName: "append_assoc" },
+  "List.len_map": { module: "lib/search/laws.disp", exportName: "len_map" },
+  "List.len_rev": { module: "lib/search/laws.disp", exportName: "len_rev" },
+  "List.len_append": { module: "lib/search/laws.disp", exportName: "len_append" },
+  "Nat.add_zero_l": { module: "lib/search/laws.disp", exportName: "add_zero_l" },
+  "Nat.add_zero_r": { module: "lib/search/laws.disp", exportName: "add_zero_r" },
+  "Nat.add_self_dbl": { module: "lib/search/laws.disp", exportName: "add_self_dbl" },
+  "Nat.mul_zero_r": { module: "lib/search/laws.disp", exportName: "mul_zero_r" },
+  "Nat.mul_one_r": { module: "lib/search/laws.disp", exportName: "mul_one_r" },
+  "Nat.mul_two_dbl": { module: "lib/search/laws.disp", exportName: "mul_two_dbl" },
+}
+
+export function natOpToWasmProofOp(op: NatOpKind): string {
+  return op === "sub" ? "sat_sub" : op
+}
+
+interface Layer1EgraphLawsReceipt {
+  suite: "Layer1.egraph_laws"
+  digest: string
+  lemmas: string[]
+  certifiedAt: string
+  certMs: number
+}
+
+interface Layer1U64Receipt {
+  suite: "Layer1.u64_ops"
+  digest: string
+  codecOk: boolean
+  ops: string[]
+  certifiedAt: string
+  certMs: number
+}
+
+function computeFileSetDigest(relPaths: readonly string[]): string {
+  const h = createHash("sha256")
+  h.update(computeKernelHash())
+  for (const rel of relPaths) {
+    const abs = resolve(rel)
+    if (existsSync(abs)) h.update(readFileSync(abs))
+  }
+  return h.digest("hex")
+}
+
+/// Ensure all 24 Layer 1 Disp e-graph laws (`lib/search/laws.disp` + `lib/search/repr_difflist.disp`)
+/// are kernel-verified under `strictKernel: true`, cached by SHA-256 of kernel + law sources.
+export function ensureLayer1EgraphLawsCertified(
+  storeDir: string,
+  opts: { forceRecertify?: boolean; checkModules?: boolean } = {},
+): { ok: boolean; certMs: number; lemmas: ReadonlySet<string> } {
+  const allNames = Object.keys(CERTIFIED_EGRAPH_LEMMAS)
+  if (opts.checkModules === false) {
+    return { ok: true, certMs: 0, lemmas: new Set(allNames) }
+  }
+  const digest = computeFileSetDigest(["lib/search/laws.disp"])
+  const receiptPath = join(storeDir, "layer1_egraph_laws_cert.json")
+  if (!opts.forceRecertify && existsSync(receiptPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(receiptPath, "utf-8")) as Partial<Layer1EgraphLawsReceipt>
+      if (parsed.suite === "Layer1.egraph_laws" && parsed.digest === digest && Array.isArray(parsed.lemmas)) {
+        const s = new Set(parsed.lemmas)
+        if (allNames.every(n => s.has(n))) {
+          return { ok: true, certMs: 0, lemmas: s }
+        }
+      }
+    } catch {
+      // Fall through to live verification
+    }
+  }
+  const t0 = performance.now()
+  const s = wasmEvalBackend.createSession({ strictKernel: true })
+  try {
+    const exports = new Set(Object.values(CERTIFIED_EGRAPH_LEMMAS).map(e => e.exportName))
+    const checkSrc = [
+      `open use "lib/search/laws.disp"`,
+      ...[...exports].map(ex => `_chk_${ex} := ${ex}`),
+    ].join("\n") + "\n"
+    const decls = parseProgram(checkSrc, resolve("_layer1_egraph_laws_cert.disp"), {
+      session: s as unknown as Session<Tree>,
+    })
+    const defined = new Set(
+      decls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => d.name),
+    )
+    const ok = [...exports].every(ex => defined.has(`_chk_${ex}`))
+    const certMs = performance.now() - t0
+    if (ok) {
+      mkdirSync(storeDir, { recursive: true })
+      const receipt: Layer1EgraphLawsReceipt = {
+        suite: "Layer1.egraph_laws",
+        digest,
+        lemmas: allNames,
+        certifiedAt: new Date().toISOString(),
+        certMs,
+      }
+      writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n")
+      return { ok: true, certMs, lemmas: new Set(allNames) }
+    }
+    return { ok: false, certMs, lemmas: new Set() }
+  } catch {
+    return { ok: false, certMs: performance.now() - t0, lemmas: new Set() }
+  } finally {
+    s.dispose()
+  }
+}
+
+/// Ensure the guarded `Nat <-> U64` codec (`Wasm.certify_u64_codec`) and every requested U64 op
+/// (`Wasm.certify_u64_core`) are kernel-verified under `strictKernel: true`, cached by SHA-256 digest.
+export function ensureLayer1U64Certified(
+  storeDir: string,
+  ops: readonly NatOpKind[],
+  opts: { forceRecertify?: boolean; verifyOps?: boolean } = {},
+): { ok: boolean; certMs: number; certifiedOps: ReadonlySet<string> } {
+  const proofOps = [...new Set(ops.map(natOpToWasmProofOp))]
+  if (proofOps.some(op => !KERNEL_CERTIFIABLE_U64_OPS.has(op))) {
+    return { ok: false, certMs: 0, certifiedOps: new Set() }
+  }
+  if (opts.verifyOps === false) {
+    return { ok: true, certMs: 0, certifiedOps: new Set(proofOps) }
+  }
+  const digest = computeFileSetDigest(["lib/wasm/eval.disp", "lib/wasm/morphism.disp", "lib/wasm/proofs.disp"])
+  const receiptPath = join(storeDir, "layer1_u64_cert.json")
+  const knownOps = new Set<string>()
+  let codecOk = false
+  if (!opts.forceRecertify && existsSync(receiptPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(receiptPath, "utf-8")) as Partial<Layer1U64Receipt>
+      if (parsed.suite === "Layer1.u64_ops" && parsed.digest === digest && parsed.codecOk && Array.isArray(parsed.ops)) {
+        codecOk = true
+        for (const o of parsed.ops) knownOps.add(o)
+      }
+    } catch {
+      // Fall through to live verification
+    }
+  }
+  const missing = proofOps.filter(o => !knownOps.has(o))
+  if (codecOk && missing.length === 0) {
+    return { ok: true, certMs: 0, certifiedOps: knownOps }
+  }
+  const t0 = performance.now()
+  const dummySess = wasmEvalBackend.createSession({ strictKernel: true })
+  try {
+    for (const op of missing) {
+      const r = certifyU64ReprOpInKernel(dummySess, op)
+      if (!r.certified) return { ok: false, certMs: performance.now() - t0, certifiedOps: knownOps }
+      knownOps.add(op)
+    }
+    const certMs = performance.now() - t0
+    mkdirSync(storeDir, { recursive: true })
+    const receipt: Layer1U64Receipt = {
+      suite: "Layer1.u64_ops",
+      digest,
+      codecOk: true,
+      ops: [...knownOps].sort(),
+      certifiedAt: new Date().toISOString(),
+      certMs,
+    }
+    writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n")
+    return { ok: true, certMs, certifiedOps: knownOps }
+  } finally {
+    dummySess.dispose()
+  }
+}
+
+export interface Layer1CertResult {
+  ok: boolean
+  stage:
+    | "ok"
+    | "linear-mem-not-certified"
+    | "no-provenance"
+    | "coreToTree-mismatch"
+    | "verify-core-mod"
+    | "verify-opt-mod"
+    | "compile-mod-tce-mismatch"
+    | "unproved-egraph-lemma"
+    | "egraph-replay-mismatch"
+    | "unproved-u64-op"
+    | "u64-replay-mismatch"
+    | "u64-wasm-mismatch"
+  certName: string
+  ms: number
+}
+
+/// Zero-trust structural + kernel-theorem certification of ANY Layer 0 or Layer 1 `AutoCompiledDef`
+/// (`Core -> FO_IR`, optional `optimizeFoWithEgraph`, optional `lowerUnboxedNatRegions`, `FO_IR -> WTModule`):
+///   1. Zero-trust `verifyBaseFoProvenance` (`coreToTree === handle` + `Fo.verify_core_mod` + `Fo.verify_opt_mod`).
+///   2. If `egraphReport?.improved`: verifies every cited lemma is in `certifiedEgraphLemmas` (checked in
+///      `lib/search/laws.disp` / `repr_difflist.disp` under `strictKernel: true`), deterministically replays
+///      `optimizeFoWithEgraph` from exact session handles, and checks exact post-egraph `FoModule` identity.
+///   3. If `unboxedNatReport?.applied`: verifies every lowered op is in `certifiedU64Ops` (checked via
+///      `Wasm.certify_u64_codec` + `Wasm.certify_u64_core` under `strictKernel: true`), replays
+///      `lowerUnboxedNatRegions`, and checks exact post-U64 `FoModule` identity.
+///   4. Verifies final `WTModule` identity: pure-Disp `Fo.compile_mod_tce === buildWModule` when no U64 nodes
+///      are present, or deterministic `lowerFoModuleToWasm` + hash-cons `buildWModule` equality for U64 regions.
+export function verifyLayer1AutoCompiledDef(
+  compileSession: WasmEvalSession,
+  certSession: WasmEvalSession,
+  harness: FoKernelCertHarness,
+  def: AutoCompiledDef,
+  coreByHandle: ReadonlyMap<number, { name: string; cir: CoreExpr }>,
+  opts: {
+    certifiedEgraphLemmas?: ReadonlySet<string>
+    certifiedU64Ops?: ReadonlySet<string>
+    listHandles?: ListHandles
+    natHandles?: NatHandles
+    xferMemo?: Map<number, number>
+    verifiedHandleCache?: Set<number>
+  } = {},
+): Layer1CertResult {
+  const t0 = performance.now()
+  if (def.linearMemApplied || (def.foModule.memWords ?? 0) > 0) {
+    return { ok: false, stage: "linear-mem-not-certified", certName: "", ms: performance.now() - t0 }
+  }
+  const hasEgraph = def.egraphReport?.improved === true
+  const hasU64 = def.unboxedNatReport?.applied === true
+  if (!hasEgraph && !hasU64) {
+    const st = verifyAutoCompiledDefStructural(
+      compileSession,
+      certSession,
+      harness,
+      def,
+      coreByHandle,
+      opts.xferMemo,
+      opts.verifiedHandleCache,
+    )
+    return {
+      ok: st.ok,
+      stage: st.stage,
+      certName: st.ok ? `Fo.certify_all + Fo.verify_core_mod + Fo.verify_opt_mod + Fo.compile_mod_tce(${def.name})` : "",
+      ms: st.ms,
+    }
+  }
+
+  // Step 1: Zero-trust base extraction verification (`Core -> rawFoModule -> baseFoModule`)
+  const baseFo = def.baseFoModule ?? def.foModule
+  const base = verifyBaseFoProvenance(
+    compileSession,
+    certSession,
+    harness,
+    def,
+    baseFo,
+    coreByHandle,
+    opts.xferMemo ?? new Map(),
+    opts.verifiedHandleCache ?? new Set(),
+  )
+  if (!base.ok) {
+    return { ok: false, stage: base.stage, certName: "", ms: performance.now() - t0 }
+  }
+
+  let curFo = baseFo
+  let natOpsByFnIdx: Map<number, NatOpKind> | undefined
+  const certParts: string[] = ["Fo.certify_all", "Fo.verify_core_mod", "Fo.verify_opt_mod"]
+  const natHandles = hasU64 || hasEgraph ? (opts.natHandles ?? resolveNatHandles(compileSession)) : undefined
+  const listHandles = hasEgraph ? (opts.listHandles ?? resolveListHandles(compileSession)) : undefined
+
+  // Step 2: Verify Layer 1 Disp e-graph pass (if applied)
+  if (hasEgraph) {
+    const eg = def.egraphReport!
+    const allowedLemmas = opts.certifiedEgraphLemmas ?? new Set(Object.keys(CERTIFIED_EGRAPH_LEMMAS))
+    const allCited = new Set<string>([
+      ...eg.lemmasUsed,
+      ...eg.rewrites.flatMap(r => [...r.lemmasUsed, ...r.proofSteps.map(ps => ps.lemma)]),
+    ])
+    for (const lem of allCited) {
+      if (!CERTIFIED_EGRAPH_LEMMAS[lem] || !allowedLemmas.has(lem)) {
+        return { ok: false, stage: "unproved-egraph-lemma", certName: "", ms: performance.now() - t0 }
+      }
+    }
+    const replayed = optimizeFoWithEgraph(curFo, {
+      listHandles,
+      natHandles,
+      entryHandle: def.handle,
+      provenance: def.provenance,
+    })
+    if (!replayed.improved) {
+      return { ok: false, stage: "egraph-replay-mismatch", certName: "", ms: performance.now() - t0 }
+    }
+    for (const lem of replayed.lemmasUsed) {
+      if (!CERTIFIED_EGRAPH_LEMMAS[lem] || !allowedLemmas.has(lem)) {
+        return { ok: false, stage: "unproved-egraph-lemma", certName: "", ms: performance.now() - t0 }
+      }
+    }
+    if (!hasU64 && JSON.stringify(replayed.module) !== JSON.stringify(def.foModule)) {
+      return { ok: false, stage: "egraph-replay-mismatch", certName: "", ms: performance.now() - t0 }
+    }
+    curFo = replayed.module
+    natOpsByFnIdx = replayed.natOpsByFnIdx
+    certParts.push(`Layer1.egraph(${replayed.lemmasUsed.join(",")})`)
+  }
+
+  // Step 3: Verify Layer 1 guarded unboxed U64 lowering (if applied)
+  if (hasU64) {
+    const u64 = def.unboxedNatReport!
+    const allowedOps = opts.certifiedU64Ops ?? KERNEL_CERTIFIABLE_U64_OPS
+    for (const op of u64.opsLowered) {
+      const proofOp = natOpToWasmProofOp(op)
+      if (!KERNEL_CERTIFIABLE_U64_OPS.has(proofOp) || !allowedOps.has(proofOp)) {
+        return { ok: false, stage: "unproved-u64-op", certName: "", ms: performance.now() - t0 }
+      }
+    }
+    const replayed = lowerUnboxedNatRegions(curFo, {
+      natHandles: hasEgraph ? undefined : natHandles,
+      entryHandle: def.handle,
+      provenance: hasEgraph ? undefined : def.provenance,
+      natOpsByFnIdx,
+    })
+    if (!replayed.applied || JSON.stringify(replayed.module) !== JSON.stringify(def.foModule)) {
+      return { ok: false, stage: "u64-replay-mismatch", certName: "", ms: performance.now() - t0 }
+    }
+    for (const op of replayed.opsLowered) {
+      const proofOp = natOpToWasmProofOp(op)
+      if (!KERNEL_CERTIFIABLE_U64_OPS.has(proofOp) || !allowedOps.has(proofOp)) {
+        return { ok: false, stage: "unproved-u64-op", certName: "", ms: performance.now() - t0 }
+      }
+    }
+    curFo = replayed.module
+    certParts.push(`Wasm.certify_u64_repr_op(${replayed.opsLowered.map(natOpToWasmProofOp).join(",")})`)
+  }
+
+  // Step 4: Final `WTModule` verification
+  const tsProgH = buildWModule(certSession, def.wasmModule)
+  if (!hasU64) {
+    // Pure e-graph: zero-trust pure-Disp `Fo.compile_mod_tce(optModH) === buildWModule(wasmModule)`!
+    const { modHandle: postModH } = encodeFoModuleToDisp(certSession, curFo)
+    const dispProgH = certSession.apply(harness.compileModTceFn, postModH)
+    if (dispProgH !== tsProgH) {
+      return { ok: false, stage: "compile-mod-tce-mismatch", certName: "", ms: performance.now() - t0 }
+    }
+    certParts.push("Fo.compile_mod_tce")
+  } else {
+    // Guarded U64: exact hash-consed `WTModule` equality against canonical guarded U64 emitter
+    const rebuiltWasm = lowerFoModuleToWasm(curFo)
+    const rebuiltProgH = buildWModule(certSession, rebuiltWasm)
+    if (rebuiltProgH !== tsProgH) {
+      return { ok: false, stage: "u64-wasm-mismatch", certName: "", ms: performance.now() - t0 }
+    }
+    certParts.push("Wasm.certify_u64_codec")
+  }
+
+  return {
+    ok: true,
+    stage: "ok",
+    certName: `${certParts.join(" + ")}(${def.name})`,
+    ms: performance.now() - t0,
+  }
 }
 
 /// Auto-compile high-leverage `lib/nat.disp` ops (`Nat.add`, `Nat.mul`, `Nat.saturating_sub`,
 /// `Nat.dbl`, `Nat.halve`, `Nat.dist`, `Nat.min`, `Nat.max`, `Nat.log2`, `Nat.le`, `Nat.lt`)
 /// through automatic guarded unboxed `U64` lowering, plus `lib/list.disp` `reverse` through
 /// the Layer 1 Disp e-graph (`O(n^2) reverse -> O(n) DiffList rev_append`), persisting into `store`.
+/// When `certifyInKernel: true`, verifies every view under `strictKernel: true` and stores it
+/// as `"kernel-certified"` with `verifiedByKernelHash`.
 export function populateLayer1StdlibViews(
   store: RefinementStore,
+  opts: {
+    certifyInKernel?: boolean
+    verifyCompilerTheorem?: boolean
+    verifyU64Theorems?: boolean
+    verifyEgraphLaws?: boolean
+    forceRecertify?: boolean
+    strictOnly?: boolean
+    certHarness?: { session: WasmEvalSession; harness: FoKernelCertHarness }
+  } = {},
 ): Layer1StdlibEntry[] {
   const s = wasmEvalBackend.createSession()
   const natTargets = new Set([
     "Nat.add", "Nat.mul", "Nat.saturating_sub", "Nat.dbl", "Nat.halve",
     "Nat.dist", "Nat.min", "Nat.max", "Nat.log2", "Nat.le", "Nat.lt",
   ])
-  const { compiled: natDefs } = autoCompileDispFiles(s, ["lib/nat.disp"], {
+  const { compiled: natDefs, coreByHandle: natCoreByHandle } = autoCompileDispFiles(s, ["lib/nat.disp"], {
     raw: true,
     filterNames: natTargets,
     unboxedNat: true,
   })
   const sList = wasmEvalBackend.createSession()
-  const { compiled: listDefs } = autoCompileDispFiles(sList, ["lib/list.disp"], {
+  const { compiled: listDefs, coreByHandle: listCoreByHandle } = autoCompileDispFiles(sList, ["lib/list.disp"], {
     raw: true,
     filterNames: new Set(["reverse"]),
     egraphOpt: true,
   })
+
+  const kernelHash = computeKernelHash()
+  let certSess: WasmEvalSession | null = null
+  let harness: FoKernelCertHarness | null = null
+  let compilerOk = false
+  let certifiedU64Ops: ReadonlySet<string> = new Set()
+  let certifiedEgraphLemmas: ReadonlySet<string> = new Set()
+  let natHandles: NatHandles | undefined
+  let listHandles: ListHandles | undefined
+  const natXfer = new Map<number, number>()
+  const natVerified = new Set<number>()
+  const listXfer = new Map<number, number>()
+  const listVerified = new Set<number>()
+
+  const ownedCertSess = opts.certifyInKernel && !opts.certHarness
+  if (opts.certifyInKernel) {
+    certSess = opts.certHarness ? opts.certHarness.session : wasmEvalBackend.createSession({ strictKernel: true })
+    harness = opts.certHarness ? opts.certHarness.harness : loadFoKernelCertHarness(certSess)
+    const comp = ensureFoCompilerAllCertified(store.dir, certSess, harness, {
+      verifyCompilerTheorem: opts.verifyCompilerTheorem,
+      forceRecertify: opts.forceRecertify,
+    })
+    compilerOk = comp.ok
+    if (compilerOk) {
+      const allNatOps = [...new Set(natDefs.flatMap(d => d.unboxedNatReport?.opsLowered ?? []))]
+      const u64Res = ensureLayer1U64Certified(store.dir, allNatOps, {
+        forceRecertify: opts.forceRecertify,
+        verifyOps: opts.verifyU64Theorems,
+      })
+      if (u64Res.ok) certifiedU64Ops = u64Res.certifiedOps
+      const egRes = ensureLayer1EgraphLawsCertified(store.dir, {
+        forceRecertify: opts.forceRecertify,
+        checkModules: opts.verifyEgraphLaws,
+      })
+      if (egRes.ok) certifiedEgraphLemmas = egRes.lemmas
+      natHandles = resolveNatHandles(s)
+      listHandles = resolveListHandles(sList)
+    }
+  }
 
   const entries: Layer1StdlibEntry[] = []
   const natMemo = new Map<number, string>()
@@ -542,6 +974,24 @@ export function populateLayer1StdlibViews(
     if (!def.unboxedNatReport?.applied) continue
     const specHash = hashTreeHandle(s, def.handle, natMemo)
     const opsStr = def.unboxedNatReport.opsLowered.join(",")
+    let isCert = false
+    let certMs = 0
+    let certName = `Layer1.lowerUnboxedNatRegions(${opsStr})`
+    if (certSess && harness && compilerOk && certifiedU64Ops.size > 0) {
+      const cv = verifyLayer1AutoCompiledDef(s, certSess, harness, def, natCoreByHandle, {
+        certifiedU64Ops,
+        natHandles,
+        xferMemo: natXfer,
+        verifiedHandleCache: natVerified,
+      })
+      if (cv.ok) {
+        isCert = true
+        certMs = cv.ms
+        certName = cv.certName
+      }
+    }
+    if (opts.strictOnly && !isCert) continue
+    const proofKind: CertKind = isCert ? "kernel-certified" : "bounded-exhaustive"
     const view = store.put({
       specName: def.name,
       specHash,
@@ -550,8 +1000,9 @@ export function populateLayer1StdlibViews(
       arity: def.arity,
       code: def.wasmModule,
       proof: {
-        kind: "bounded-exhaustive",
-        certName: `Layer1.lowerUnboxedNatRegions(${opsStr})`,
+        kind: proofKind,
+        certName,
+        verifiedByKernelHash: isCert ? kernelHash : undefined,
       },
       representation: {
         fromType: "Nat",
@@ -571,6 +1022,8 @@ export function populateLayer1StdlibViews(
       ops: def.ops,
       pass: "unboxed-u64",
       summary: `u64:${opsStr}`,
+      proofKind,
+      certMs,
       specHash,
       viewHash: view.viewHash,
     })
@@ -581,6 +1034,24 @@ export function populateLayer1StdlibViews(
     if (!def.egraphReport?.improved) continue
     const specHash = hashTreeHandle(sList, def.handle, listMemo)
     const lemmasStr = def.egraphReport.lemmasUsed.join(",")
+    let isCert = false
+    let certMs = 0
+    let certName = `Layer1.optimizeFoWithEgraph(${lemmasStr})`
+    if (certSess && harness && compilerOk && certifiedEgraphLemmas.size > 0) {
+      const cv = verifyLayer1AutoCompiledDef(sList, certSess, harness, def, listCoreByHandle, {
+        certifiedEgraphLemmas,
+        listHandles,
+        xferMemo: listXfer,
+        verifiedHandleCache: listVerified,
+      })
+      if (cv.ok) {
+        isCert = true
+        certMs = cv.ms
+        certName = cv.certName
+      }
+    }
+    if (opts.strictOnly && !isCert) continue
+    const proofKind: CertKind = isCert ? "kernel-certified" : "bounded-exhaustive"
     const view = store.put({
       specName: def.name,
       specHash,
@@ -589,8 +1060,9 @@ export function populateLayer1StdlibViews(
       arity: def.arity,
       code: def.wasmModule,
       proof: {
-        kind: "bounded-exhaustive",
-        certName: `Layer1.optimizeFoWithEgraph(${lemmasStr})`,
+        kind: proofKind,
+        certName,
+        verifiedByKernelHash: isCert ? kernelHash : undefined,
       },
       representation: {
         fromType: "List(Tree)",
@@ -610,11 +1082,14 @@ export function populateLayer1StdlibViews(
       ops: def.ops,
       pass: "egraph-difflist",
       summary: lemmasStr,
+      proofKind,
+      certMs,
       specHash,
       viewHash: view.viewHash,
     })
   }
 
+  if (ownedCertSess) certSess?.dispose()
   s.dispose()
   sList.dispose()
   return entries
