@@ -21,6 +21,8 @@ export type SynNode =
   | { tag: "Chain"; base: SynNode; tail: SynNode }
   | { tag: "Rpn"; qo: string; qc: string; appW: string }
   | { tag: "Local"; x: SynNode }
+  | { tag: "Delim"; l: string; x: SynNode; r: string }
+  | { tag: "Sync"; slot: string; x: SynNode }
   | { tag: "Fail" }
 
 export type SynGrammar = Record<string, SynNode>
@@ -125,6 +127,15 @@ function decodeSynNode(s: Session<Tree>, t: Tree): SynNode {
     case "Local": {
       const [, x] = decodePair(s, pay)
       return { tag: "Local", x: decodeSynNode(s, x) }
+    }
+    case "Delim": {
+      const [l, rest] = decodePair(s, pay)
+      const [x, r] = decodePair(s, rest)
+      return { tag: "Delim", l: decodeStr(s, l), x: decodeSynNode(s, x), r: decodeStr(s, r) }
+    }
+    case "Sync": {
+      const [slot, x] = decodePair(s, pay)
+      return { tag: "Sync", slot: decodeStr(s, slot), x: decodeSynNode(s, x) }
     }
     default:
       return { tag: "Fail" }
@@ -250,7 +261,13 @@ export function collectLits(g: SynGrammar): Set<string> {
         break
       case "Map":
       case "Local":
+      case "Sync":
         visit(s.x)
+        break
+      case "Delim":
+        lits.add(s.l)
+        visit(s.x)
+        lits.add(s.r)
         break
       case "Chain":
         visit(s.base)
@@ -289,7 +306,9 @@ export function firstSet(g: SynGrammar, s: SynNode, seen = new Set<string>()): s
     case "Seq": return firstSet(g, s.a, seen)
     case "Alt": return dedup([...firstSet(g, s.a, seen), ...firstSet(g, s.b, seen)])
     case "Map":
-    case "Local": return firstSet(g, s.x, seen)
+    case "Local":
+    case "Sync": return firstSet(g, s.x, seen)
+    case "Delim": return [s.l]
     case "Ref": {
       if (seen.has(s.slot)) return []
       const target = g[s.slot]
@@ -401,7 +420,14 @@ export function validateSyn(g: SynGrammar, slot: string, code: string): boolean 
         return p1 != null ? p1 : go(s.b, pos)
       }
       case "Map":
-      case "Local": return go(s.x, pos)
+      case "Local":
+      case "Sync": return go(s.x, pos)
+      case "Delim": {
+        if (!matchLit(s.l, toks[pos])) return null
+        const p1 = go(s.x, pos + 1)
+        if (p1 == null || !matchLit(s.r, toks[p1])) return null
+        return p1 + 1
+      }
       case "Ref": {
         const target = g[s.slot]
         return target ? go(target, pos) : null
@@ -479,7 +505,15 @@ export function parseDiagSyn(
       }
       case "Map":
       case "Local":
+      case "Sync":
         return go(s.x, pos)
+      case "Delim": {
+        if (!matchLit(s.l, toks[pos])) return [null, mkErr(pos, [s.l])]
+        const [p1, e1] = go(s.x, pos + 1)
+        if (p1 == null) return [null, e1]
+        if (!matchLit(s.r, toks[p1])) return [null, mergeErr(e1, mkErr(p1, [s.r]))]
+        return [p1 + 1, e1]
+      }
       case "Ref": {
         const target = g[s.slot]
         return target ? go(target, pos) : [null, mkErr(pos, [s.slot])]
@@ -586,7 +620,35 @@ export function parseRecoverSyn(g: SynGrammar, slot: string, code: string): Reco
       }
       case "Map":
       case "Local":
+      case "Sync":
         return go(s.x, pos)
+      case "Delim": {
+        if (!matchLit(s.l, toks[pos])) return { pos: null, holes: [], diags: [] }
+        const r1 = go(s.x, pos + 1)
+        if (r1.pos != null) {
+          if (matchLit(s.r, toks[r1.pos])) return { pos: r1.pos + 1, holes: r1.holes, diags: r1.diags }
+          const tk = toks[r1.pos]
+          const diag: SynDiag = {
+            tokPos: r1.pos,
+            start: tk ? tk.start : code.length,
+            end: tk ? tk.end : code.length,
+            expected: [s.r],
+            found: tokLabel(tk)
+          }
+          return { pos: r1.pos, holes: r1.holes, diags: [...r1.diags, diag] }
+        }
+        const exp = firstSet(g, s.x)
+        const tk = toks[pos + 1]
+        const diag: SynDiag = {
+          tokPos: pos + 1,
+          start: tk ? tk.start : code.length,
+          end: tk ? tk.end : code.length,
+          expected: exp,
+          found: tokLabel(tk)
+        }
+        const closePos = matchLit(s.r, toks[pos + 1]) ? pos + 2 : pos + 1
+        return { pos: closePos, holes: [{ tokPos: pos + 1, expected: exp }], diags: [diag, ...r1.diags] }
+      }
       case "Ref": {
         const target = g[s.slot]
         return target ? go(target, pos) : { pos: null, holes: [], diags: [] }
@@ -697,7 +759,24 @@ export function highlightSyn(g: SynGrammar, slot: string, code: string): Highlig
       }
       case "Map":
       case "Local":
+      case "Sync":
         return go(s.x, pos)
+      case "Delim": {
+        const tkL = toks[pos]
+        if (!matchLit(s.l, tkL)) return null
+        const r1 = go(s.x, pos + 1)
+        if (!r1) return null
+        const tkR = toks[r1[1]]
+        if (!matchLit(s.r, tkR)) return null
+        return [
+          [
+            { role: litRole(s.l), start: tkL.start, end: tkL.end },
+            ...r1[0],
+            { role: litRole(s.r), start: tkR.start, end: tkR.end }
+          ],
+          r1[1] + 1
+        ]
+      }
       case "Ref": {
         const target = g[s.slot]
         return target ? go(target, pos) : null

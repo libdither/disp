@@ -188,6 +188,8 @@ raw {
 			Syn.Chain(b, _iso, _tl) => first_go(g, seen, b)
 			Syn.Rpn(qo, _qc, _aw) => [qo, "<number>", "<ident>"]
 			Syn.Local(_f, x) => first_go(g, seen, x)
+			Syn.Delim(l, _x, _r) => [l]
+			Syn.Sync(_slot, x) => first_go(g, seen, x)
 			Syn.Op1(_t, x) => first_go(g, seen, x)
 			Syn.Op2(_t, a, _b) => first_go(g, seen, a)
 			Syn.Op3(_t, a, _b, _c) => first_go(g, seen, a)
@@ -270,6 +272,14 @@ raw {
 			}
 			rpn := {qo, qc, app_w} => {toks} => rpn_val_go(qo, qc, app_w, false, 0, toks)
 			local := {_f, rx} => rx
+			delim := {l, _x_syn, r, rx} => {toks} =>
+				if (not(is_nil(toks)) && match_lit_tok(l, head(toks))) {
+					let r1 := rx(tail(toks))
+					if (r1.fst == "Some" && not(is_nil(r1.snd)) && match_lit_tok(r, head(r1.snd))) {
+						Some(tail(r1.snd))
+					} else { None }
+				} else { None }
+			sync := {_slot, _x_syn, rx} => rx
 			fail := {_toks} => None
 		})(t)
 
@@ -385,6 +395,22 @@ raw {
 				else { pair(None, mk_err(pos, [qo, "<number>", "<ident>", app_w, "if"], toks)) }
 			}
 			local := {_f, rx} => rx
+			delim := {l, _x_syn, r, rx} => {st} => {
+				let (pos, toks) := st
+				if (not(is_nil(toks)) && match_lit_tok(l, head(toks))) {
+					let (ok1, err1) := rx(pair(succ(pos), tail(toks)))
+					if (ok1.fst == "Some") {
+						let (v, st1) := ok1.snd
+						let (p1, t1) := st1
+						if (not(is_nil(t1)) && match_lit_tok(r, head(t1))) {
+							pair(Some(pair(v, pair(succ(p1), tail(t1)))), err1)
+						} else {
+							pair(None, merge_err(err1, mk_err(p1, [r], t1)))
+						}
+					} else { pair(None, err1) }
+				} else { pair(None, mk_err(pos, [l], toks)) }
+			}
+			sync := {_slot, _x_syn, rx} => rx
 			fail := {st} => pair(None, mk_err(st.fst, ["<handled-op>"], st.snd))
 		})(t)
 
@@ -507,6 +533,36 @@ raw {
 				}
 			}
 			local := {_f, rx} => rx
+			delim := {l, x_syn, r, rx} => {st} => {
+				let (pos, toks) := st
+				if (not(is_nil(toks)) && match_lit_tok(l, head(toks))) {
+					let st_in := pair(succ(pos), tail(toks))
+					let (ok1, d1) := rx(st_in)
+					if (ok1.fst == "Some") {
+						let (v, st1) := ok1.snd
+						let (p1, t1) := st1
+						if (not(is_nil(t1)) && match_lit_tok(r, head(t1))) {
+							pair(Some(pair(v, pair(succ(p1), tail(t1)))), d1)
+						} else {
+							// Paired-delimiter recovery: keep parsed `v`, emit missing `r` diagnostic!
+							let fnd := if (is_nil(t1)) { "<eof>" } else { tok_label(head(t1)) }
+							let diag := pair(p1, pair([r], fnd))
+							pair(Some(pair(v, st1)), append(d1, [diag]))
+						}
+					} else {
+						let exp := first_set(g, x_syn)
+						let (p_in, t_in) := st_in
+						let fnd := if (is_nil(t_in)) { "<eof>" } else { tok_label(head(t_in)) }
+						let diag := pair(p_in, pair(exp, fnd))
+						if (not(is_nil(t_in)) && match_lit_tok(r, head(t_in))) {
+							pair(Some(pair(Core.Hole(p_in, exp), pair(succ(p_in), tail(t_in)))), cons(diag, d1))
+						} else {
+							pair(Some(pair(Core.Hole(p_in, exp), st_in)), cons(diag, d1))
+						}
+					}
+				} else { pair(None, []) }
+			}
+			sync := {_slot, _x_syn, rx} => rx
 			fail := {_st} => pair(None, [])
 		})(t)
 
@@ -596,6 +652,19 @@ raw {
 			}
 			rpn := {qo, qc, app_w} => {stoks} => Some(pair(rpn_highlight(qo, qc, app_w, stoks), []))
 			local := {_f, rx} => rx
+			delim := {l, _x_syn, r, rx} => {stoks} =>
+				if (not(is_nil(stoks)) && match_lit_tok(l, head(stoks).fst)) {
+					let h_l := pair(lit_role(l), head(stoks).snd)
+					let r1 := rx(tail(stoks))
+					if (r1.fst == "Some") {
+						let (h_x, rem1) := r1.snd
+						if (not(is_nil(rem1)) && match_lit_tok(r, head(rem1).fst)) {
+							let h_r := pair(lit_role(r), head(rem1).snd)
+							Some(pair(cons(h_l, append(h_x, [h_r])), tail(rem1)))
+						} else { None }
+					} else { None }
+				} else { None }
+			sync := {_slot, _x_syn, rx} => rx
 			fail := {_stoks} => None
 		})(t)
 
@@ -707,6 +776,16 @@ raw {
 				collect([])
 			}
 			local := {_f, rx} => rx
+			delim := {l, _x_syn, r, rx} => {toks, eof} => {
+				let lit_fn := fix({go, want, ts, ef} =>
+					if (is_nil(ts)) { if (ef) { s_fail(want) } else { s_more({mt, me} => go(want, mt, me)) } }
+					else if (match_lit_tok(want, head(ts))) { s_done(t, tail(ts), ef) }
+					else { s_fail(want) })
+				step_bind(lit_fn(l, toks, eof), {_vl, r1, e1} =>
+					step_bind(rx(r1, e1), {vx, r2, e2} =>
+						step_bind(lit_fn(r, r2, e2), {_vr, r3, e3} => s_done(vx, r3, e3))))
+			}
+			sync := {_slot, _x_syn, rx} => rx
 			fail := {_toks, _eof} => s_fail("unhandled-op")
 		})(t)
 

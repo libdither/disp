@@ -186,12 +186,14 @@ raw {
 		Chain : [Self, PartialIso, Self]
 		Rpn   : [Str, Str, Str]
 		Local : [Tree -> Tree, Self]
+		Delim : [Str, Self, Str]
+		Sync  : [Str, Self]
 		Op1   : [Str, Self]
 		Op2   : [Str, Self, Self]
 		Op3   : [Str, Self, Self, Self]
 	>)
 
-	// Ergonomic bidirectional combinators built from `Lit`, `Seq`, `Map`
+	// Ergonomic bidirectional combinators built from `Lit`, `Seq`, `Map`, `Delim`, `Sync`
 	skip_l : {kw : Str, s : Syn} -> Syn :=>
 		Syn.Map(drop_l_iso, Syn.Seq(Syn.Lit(kw), s))
 
@@ -199,7 +201,10 @@ raw {
 		Syn.Map(drop_r_iso, Syn.Seq(s, Syn.Lit(kw)))
 
 	between : {l : Str, r : Str, s : Syn} -> Syn :=>
-		skip_l(l, skip_r(s, r))
+		Syn.Delim(l, s, r)
+
+	sync_on : {slot : Str, s : Syn} -> Syn :=>
+		Syn.Sync(slot, s)
 
 	seq3 : {a : Syn, b : Syn, c : Syn} -> Syn :=>
 		Syn.Seq(a, Syn.Seq(b, c))
@@ -217,6 +222,8 @@ raw {
 				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
 				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
 				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
+				Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 				Syn.Op1(t_name, x) => {
 					let x2 := go(x)
 					if (t_name == tag) { rw(x2) } else { Syn.Op1(t_name, x2) }
@@ -237,6 +244,8 @@ raw {
 				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
 				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
 				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
+				Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 				Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
 				Syn.Op2(t_name, a, b) => {
 					let a2 := go(a)
@@ -258,6 +267,8 @@ raw {
 				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
 				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
 				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
+				Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 				Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
 				Syn.Op2(t_name, a, b) => Syn.Op2(t_name, go(a), go(b))
 				Syn.Op3(t_name, a, b, c) => {
@@ -268,9 +279,33 @@ raw {
 				}
 			})
 
+	/// Universal cokernel handler: rewrites every unhandled open `Op` into a lossless `@disp` escape token.
+	escape_unhandled : {cmt : Str} -> Syn -> Syn :=>
+		fix({go, s} =>
+			match s {
+				Syn.Lit(txt) => Syn.Lit(txt)
+				Syn.Tok(k) => Syn.Tok(k)
+				Syn.Seq(a, b) => Syn.Seq(go(a), go(b))
+				Syn.Alt(a, b) => Syn.Alt(go(a), go(b))
+				Syn.Map(iso, x) => Syn.Map(iso, go(x))
+				Syn.Ref(r) => Syn.Ref(r)
+				Syn.Chain(b, iso, tl) => Syn.Chain(go(b), iso, go(tl))
+				Syn.Rpn(qo, qc, app_w) => Syn.Rpn(qo, qc, app_w)
+				Syn.Local(f, x) => Syn.Local(f, go(x))
+				Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
+				Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
+				Syn.Op1(_t, _x) => Syn.Tok("escape")
+				Syn.Op2(_t, _a, _b) => Syn.Tok("escape")
+				Syn.Op3(_t, _a, _b, _c) => Syn.Tok("escape")
+			})
+
 	// Apply a handler across every named slot of a grammar (`List(Pair(Str, Syn))`)
 	handle_grammar : {h : Syn -> Syn, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
 		map(g, {entry} => pair(entry.fst, h(entry.snd)))
+
+	/// Close a partially-carved grammar by routing all remaining open `Op`s to `@disp` escape islands.
+	close_with_escape : {cmt : Str, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
+		handle_grammar(escape_unhandled(cmt), g)
 
 	// ---- 5. Generic Parser Algebra (`ParseAlg`) & Single `Syn` Fold (`eval_syn`)
 	// Parameterizes forward parsing over any effect/mode: strict validator, furthest-failure
@@ -285,6 +320,8 @@ raw {
 		chain    : Tree -> PartialIso -> Tree -> Tree
 		rpn      : Str -> Str -> Str -> Tree
 		local    : (Tree -> Tree) -> Tree -> Tree
+		delim    : Str -> Syn -> Str -> Tree -> Tree
+		sync     : Str -> Syn -> Tree -> Tree
 		fail     : Tree
 	}
 
@@ -301,6 +338,8 @@ raw {
 				Syn.Chain(b, iso, tl) => alg.chain(go(b), iso, go(tl))
 				Syn.Rpn(qo, qc, app_w) => alg.rpn(qo, qc, app_w)
 				Syn.Local(f, x) => alg.local(f, go(x))
+				Syn.Delim(l, x, r) => alg.delim(l, x, r, go(x))
+				Syn.Sync(slot, x) => alg.sync(slot, x, go(x))
 				Syn.Op1(_t, _x) => alg.fail
 				Syn.Op2(_t, _a, _b) => alg.fail
 				Syn.Op3(_t, _a, _b, _c) => alg.fail
