@@ -21,7 +21,7 @@ The [Documentation](#documentation) section below details important docs and sou
 
 ## Disp by example 🤖
 
-This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)), and the test suite runs and typechecks it. A `test lhs = rhs` passes when both sides reduce to the identical tree, and `:` annotations are checked by disp's self-hosted kernel (`lib/kernel/`). Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser, with interactive *Break it* counterexamples.
+This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `npm test` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's self-hosted kernel `lib/kernel/`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -34,10 +34,22 @@ open use raw "../verdict.disp"
 open use raw "../stream.disp"
 open use raw "../trees.disp"
 open use raw "../claim.disp"
-```rust
 ```
 
-### Everyday syntax, records, and options
+<!-- example: taste -->
+```rust
+// A checked function and compile-time tests.
+// `:` is verified by disp's self-hosted kernel for EVERY input, not just tests.
+bool_to_nat : Bool -> Nat := {b} => if (b) { 1 } else { 0 }
+test bool_to_nat(true) = 1
+test bool_to_nat(false) = 0
+
+// Types are ordinary programs too — you can apply them directly to values:
+test Nat(3) = true
+test (Nat -> Nat)(succ) = true
+```
+
+### Everyday syntax, records, and sum types
 
 <!-- example: everyday -->
 ```rust
@@ -53,7 +65,35 @@ test count_down(3) = [3, 2, 1]
 test [1, 2, 3].map(inc) = [2, 3, 4]
 test Nat.checked_sub(5, 2).map(inc).unwrap_or(0) = 4
 test Nat.checked_sub(2, 5).map(inc).unwrap_or(0) = 0
+```
+
+<!-- example: data-types -->
 ```rust
+// Records compile to nested pairs; field names exist only at compile time.
+export Record.new("Point") {
+	x : Nat
+	y : Nat
+}
+test Point.new(3, 4).x = 3
+test Point.new{ y := 4, x := 3 } = Point.new(3, 4)
+
+// Algebraic data types (`data`) and pattern matching (`match`):
+data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
+shape_size : Shape -> Nat := {s} =>
+	match s {
+		Circle r => r
+		Rect w h => Nat.add(w, h)
+	}
+test shape_size(Circle(5)) = 5
+test shape_size(Rect(3, 4)) = 7
+
+// `Option` (`Some` / `None`) consumed with `if let`:
+safe_head : {xs : List(Nat)} -> Option(Nat) :=>
+	if (xs.is_nil) { None } else { Some(xs.head) }
+head_or_zero : List(Nat) -> Nat := {xs} =>
+	if let Some x = safe_head(xs) { x } else { 0 }
+test head_or_zero([10, 20]) = 10
+test head_or_zero([]) = 0
 ```
 
 ### Everything is a tree
@@ -73,8 +113,9 @@ test shape_of(t) = "leaf"
 test shape_of(t(t)) = "stem"
 test shape_of(t(t, t)) = "fork"
 test shape_of(not) = "fork"
-```rust
 ```
+
+### Types, totality, and recursion
 
 <!-- example: types-totality -->
 ```rust
@@ -90,7 +131,6 @@ rec log2_floor : PartialFn(Nat, Nat) := {n} =>
 	else if (is_zero(nat_pred(n))) { 0 }
 	else { succ(log2_floor((Nat.halve : Nat -> Nat)(n))) }
 test log2_floor(8) = 3
-```rust
 ```
 
 ### Proofs and verified optimizations
@@ -106,7 +146,33 @@ not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
 rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
 	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }
 test add_zero_r(5) = t
+
+// Reuse a proved lemma with `as(T, pf)` (memoized cut) and `seq(step, rest)`
+// (forces a lemma returning `t` so eager `K` cannot drop it):
+// First call strips the outer `+ 0`; second strips the inner `+ 0`.
+let T_add0 := {n : Nat} -> Eq(Nat.add(n, 0), n)
+add_zero_twice : {n : Nat} -> Eq(Nat.add(Nat.add(n, 0), 0), n) :=>
+	seq(as(T_add0, add_zero_r)(Nat.add(n, 0)), as(T_add0, add_zero_r)(n))
+test add_zero_twice(5) = t
+```
+
+<!-- example: verified-opt -->
 ```rust
+// 1. Write the obvious spec and lock it behind a pointwise-equivalence guard:
+let rec len_spec := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(len_spec(xs.tail)) }
+guard(fn_equiv_guard(List(Nat))) my_len : List(Nat) -> Nat := len_spec
+
+// 2. Write a faster single-triage implementation (one dispatch per node):
+let rec len_fast : List(Nat) -> Nat := {xs} =>
+	triage(0, {_} => 0, {_h, tl} => succ(len_fast(tl)), xs)
+
+// 3. Prove `len_fast(xs) == len_spec(xs)` for every list and swap it in place:
+let rec pf_len := {xs} =>
+	if (xs.is_nil) { t } else { pf_len(xs.tail) }
+my_len := { new := len_fast; proof := pf_len }
+
+test my_len([1, 2, 3, 4]) = 4
 ```
 
 ### Refutation and counterexample-guided search
@@ -133,6 +199,27 @@ test Claim.cegis(
 	[],
 	30
 ) = pair(Some({x} => x), [false, true])
+```
+
+The TypeScript and Rust hosts only accelerate these in-language definitions and are validated against them. Five evaluator backends sit behind one ABI and must agree byte for byte, so no single evaluator has to be trusted ([`EVALUATOR.md`](EVALUATOR.md)). Each decision above is argued against its historical precedents in [`FOUNDATIONS.md`](FOUNDATIONS.md).
+
+## Status 🤖
+
+Working today:
+
+- The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
+- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions and execution modes are composable `Eval -> Eval` morphisms on a minimal 4-field `Eval` (`app`, `resolve`, `eq`, `ext`) with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, Cartesian cubical extensions (`Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}` over `Record`, curried `Pi`, `Path`, `ADT`, `Sigma`, and circle HIT `S1` in `lib/ext/cubical.disp`), stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`, `SetType`), extensible `Eval.ext` state for substructural/effect/sensitivity/cost types (`lib/ext/resources.disp`), stream-backed refutation (`lib/ext/stream_refute.disp`), self-checking via `raw { ... }`, unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`).
+- Machine-checked soundness chain: Lean 4 and Rocq 9 proofs (`proofs/`) verify the pinned seed kernel `T_0` (`seed/seed.disp`), which checks `T_0.5` (`seed/t05/soundness.disp`), which in turn checks `T_1` (`lib/kernel/soundness_cert.disp`).
+- The Wasm-0/1 optimization flywheel (`lib/wasm/`, `lib/search/`, `evaluators/wasm-eval/`, `src/opt/store.ts`): tropical-semiring `Score`/`Scorer`/`View`/`Library`/`Refinement`, kernel-certified guarded `Nat <-> U64` views (`strictKernel: true`), representation swaps (`DiffList`, `SnocList`, `BinNat`, cubical `Kan.coe` transport), unboxed multi-op `U64` pipeline fusion, Rust `egg 0.11` e-graph rewriting, `RefinementStore` auto-install, and Tier-2 checker acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`). Next stage (Track F, weaning off the external LLM toward a local Wake–Sleep compressor) is laid out in [`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md).
+- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native` (default fast checker backend), `wasm-eval` (Wasm-0/1 graded interpreter + Cranelift JIT + `.wasm`/V8 emitter + `egg` e-graph), `rust-ic-net` M0-M2 (materialized interaction net), and `rust-ic-strands` (spatial strand lattice on `tree-net`).
+- Earlier archived kernel: [`archive/live-kernel/`](archive/live-kernel/) (the retired two-op trusted core, kept loadable for legacy host tests and website examples).
+
+In progress / next: Track F of the flywheel ([`FLYWHEEL_PLAN.md`](FLYWHEEL_PLAN.md) — 0-LLM Wake–Sleep library compression, Levin search ordering, MAP-Elites evolution, and a tiny local recognition model), plus the native frontend bootstrap ([`research/NATIVE_BOOTSTRAP_PLAN.typ`](research/NATIVE_BOOTSTRAP_PLAN.typ)). Open research risks are tracked as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
+
+## Getting Started 🤖
+
+Requires Node.js. The Rust backends are optional; the test suite runs without a Rust toolchain.
+
 ```shell
 npm install
 npm test                                               # host + object-language suites (vitest)

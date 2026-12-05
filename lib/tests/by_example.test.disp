@@ -43,11 +43,23 @@ export Record.new("Point") {
 test Point.new(3, 4).x = 3
 test Point.new{ y := 4, x := 3 } = Point.new(3, 4)
 
-// Tagged sums (`Option` is Some / None) with `if let` or `match`:
+// Algebraic data types (`data`) and pattern matching (`match`):
+data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
+shape_size : Shape -> Nat := {s} =>
+	match s {
+		Circle r => r
+		Rect w h => Nat.add(w, h)
+	}
+test shape_size(Circle(5)) = 5
+test shape_size(Rect(3, 4)) = 7
+
+// `Option` (`Some` / `None`) consumed with `if let`:
 safe_head : {xs : List(Nat)} -> Option(Nat) :=>
 	if (xs.is_nil) { None } else { Some(xs.head) }
-test safe_head([10, 20]) = Some(10)
-test safe_head([]) = None
+head_or_zero : List(Nat) -> Nat := {xs} =>
+	if let Some x = safe_head(xs) { x } else { 0 }
+test head_or_zero([10, 20]) = 10
+test head_or_zero([]) = 0
 
 //@ trees
 // Every value in disp is a binary tree built from one leaf `t`:
@@ -110,6 +122,14 @@ not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
 rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
 	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }
 test add_zero_r(5) = t
+
+// Reuse a proved lemma with `as(T, pf)` (memoized cut) and `seq(step, rest)`
+// (forces a lemma returning `t` so eager `K` cannot drop it):
+// First call strips the outer `+ 0`; second strips the inner `+ 0`.
+let T_add0 := {n : Nat} -> Eq(Nat.add(n, 0), n)
+add_zero_twice : {n : Nat} -> Eq(Nat.add(Nat.add(n, 0), 0), n) :=>
+	seq(as(T_add0, add_zero_r)(Nat.add(n, 0)), as(T_add0, add_zero_r)(n))
+test add_zero_twice(5) = t
 
 //@ verified-opt
 // 1. Write the obvious spec and lock it behind a pointwise-equivalence guard:
