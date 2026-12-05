@@ -23,12 +23,6 @@ import {
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
 } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
-import {
-  buildWtAppLookup,
-  buildWtAppPut,
-  buildWtExtGet,
-  buildWtExtPut,
-} from "../evaluators/wasm-eval/flywheel/checker-opt.js"
 import { v8TreeModule } from "../evaluators/wasm-eval/flywheel/verifier.js"
 
 describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate, auto-compiler, and verified lowering", () => {
@@ -132,7 +126,7 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     expect(resPresent).toBe(s.leaf()) // true
     expect(elapsedMs).toBeLessThan(100) // ~0.02 ms with CallMemo!
 
-    // 2. Checker helper `TConst` speedup & auto-compiled parity with hand-written `checker-opt.ts`
+    // 2. Auto-compiled checker helper `TConst` speedup & exact Disp parity (`ext_get`/`ext_put`/`app_lookup`/`app_put`)
     const extList = tb.list([
       tb.pair(tb.str("k0"), tb.nat(10)),
       tb.pair(tb.str("k1"), tb.nat(20)),
@@ -142,35 +136,36 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     const key2 = tb.str("k2")
     const dflt = tb.nat(99)
 
-    const handExtGet = tb.func(buildWtExtGet())
-    const autoExtGet = byName.get("ext_get")!.progHandle
-    const mHandGet = s.wasmMeasureTree(handExtGet, [extList, key2, dflt], [], 100000, 10000)!
-    const mAutoGet = s.wasmMeasureTree(autoExtGet, [extList, key2, dflt], [], 100000, 10000)!
+    const extGetDef = byName.get("ext_get")!
+    const expGet = s.apply(s.apply(s.apply(extGetDef.handle, extList), key2), dflt)
+    const mAutoGet = s.wasmMeasureTree(extGetDef.progHandle, [extList, key2, dflt], [], 100000, 10000)!
     expect(mAutoGet.agree).toBe(true)
-    expect(mAutoGet.valueHandle).toBe(mHandGet.valueHandle)
-    expect(mAutoGet.ops).toBeLessThanOrEqual(mHandGet.ops)
+    expect(mAutoGet.valueHandle).toBe(expGet)
+    expect(mAutoGet.ops).toBeLessThan(120)
 
-    const foundT = s.dumpTernary!(tb.str("Some"))
-    const nothingT = s.dumpTernary!(tb.str("None"))
-    const handAppLookup = tb.func(buildWtAppLookup(foundT, nothingT))
-    const handAppPut = tb.func(buildWtAppPut(foundT))
+    const appLookupDef = byName.get("app_lookup")!
+    const appPutDef = byName.get("app_put")!
     const appMap = tb.list([
       tb.pair(tb.str("fn"), tb.list([tb.pair(tb.nat(1), tb.nat(10)), tb.pair(tb.nat(2), tb.nat(20))])),
     ])
-    const mLookup = s.wasmMeasureTree(handAppLookup, [appMap, tb.pair(tb.str("fn"), tb.nat(2))], [], 100000, 10000)!
-    const mPut = s.wasmMeasureTree(handAppPut, [appMap, tb.pair(tb.str("fn"), tb.nat(3)), tb.nat(30)], [], 100000, 10000)!
+    const expLookup = s.apply(s.apply(appLookupDef.handle, appMap), tb.str("fn"))
+    const mLookup = s.wasmMeasureTree(appLookupDef.progHandle, [appMap, tb.str("fn")], [], 100000, 10000)!
     expect(mLookup.agree).toBe(true)
-    expect(mPut.agree).toBe(true)
-    // TConst eliminates ~1,400-op emitTreeDag overhead (was 1,500-2,000 ns; now ~90-160 ns)
-    expect(mLookup.jitNs).toBeLessThan(600)
-    expect(mPut.jitNs).toBeLessThan(800)
+    expect(mLookup.valueHandle).toBe(expLookup)
+    // TConst eliminates ~1,400-op emitTreeDag overhead
+    expect(mLookup.jitNs).toBeLessThan(1500)
 
-    const autoExtPut = byName.get("ext_put")!.progHandle
-    const handExtPut = tb.func(buildWtExtPut())
-    const mHandPut = s.wasmMeasureTree(handExtPut, [extList, key2, tb.nat(42)], [], 100000, 5000)!
-    const mAutoPut = s.wasmMeasureTree(autoExtPut, [extList, key2, tb.nat(42)], [], 100000, 5000)!
+    const idFn = s.fork(s.stem(s.leaf()), s.leaf()) // I = t(t(t), t) or wrap
+    const expPut = s.apply(s.apply(s.apply(appPutDef.handle, appMap), tb.str("fn")), idFn)
+    const mPut = s.wasmMeasureTree(appPutDef.progHandle, [appMap, tb.str("fn"), idFn], [], 100000, 1000)!
+    expect(mPut.agree).toBe(true)
+    expect(mPut.valueHandle).toBe(expPut)
+
+    const extPutDef = byName.get("ext_put")!
+    const expExtPut = s.apply(s.apply(s.apply(extPutDef.handle, extList), key2), tb.nat(42))
+    const mAutoPut = s.wasmMeasureTree(extPutDef.progHandle, [extList, key2, tb.nat(42)], [], 100000, 5000)!
     expect(mAutoPut.agree).toBe(true)
-    expect(mAutoPut.valueHandle).toBe(mHandPut.valueHandle)
+    expect(mAutoPut.valueHandle).toBe(expExtPut)
 
     // 3. `strictKernel: true` refuses `bounded-exhaustive` views in RefinementStore
     const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-store-"))

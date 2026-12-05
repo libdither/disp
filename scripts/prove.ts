@@ -2,17 +2,21 @@
 // Disp Proof Tactic CLI (`npm run prove`):
 //   1. Prove a standalone Disp equality goal directly from the command line:
 //        npm run prove -- --goal='{xs : List(Tree), f : Tree -> Tree} -> Eq(length(map(append(xs, []), f)), length(xs))'
-//   2. Scan a `.disp` file for `:= auto` equality theorem holes, auto-discover already-proved
-//      `Eq(...)` lemmas from the file and its imports, synthesize kernel-checked proofs under
-//      `strictKernel: true`, and optionally splice them in with `--write`:
+//   2. Parse a `.disp` file with Disp's real parser (`parseItems`) for `:= auto` equality holes,
+//      auto-discover already-proved `Eq(...)` lemmas from the file and its imports, synthesize
+//      clean 1-line proofs citing `lib/search/laws.disp` under `strictKernel: true`, and optionally
+//      splice them in with `--write`:
 //        npm run prove -- path/to/file.disp [--write] [--t0]
 
 import { readFileSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { relative, dirname, resolve } from "node:path"
+import { parseItems } from "../src/parse.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import {
+  LAWS_MODULE_PATH,
   createCachedTacticRunner,
   discoverModuleEqLemmas,
+  exprToProofGoal,
   parseDispEqGoal,
   type AutoProofResult,
 } from "../evaluators/wasm-eval/flywheel/proof-tactic.js"
@@ -80,19 +84,28 @@ if (!targetFile) {
 
 const absPath = resolve(targetFile)
 const src = readFileSync(absPath, "utf-8")
+const items = parseItems(src, absPath)
 const extraLemmas = discoverModuleEqLemmas([absPath, ...importFiles])
 const lines = src.split(/\r?\n/)
 let holes = 0
 let solved = 0
+let needsLawsImport = false
 const outLines = [...lines]
 
-for (let i = 0; i < lines.length; i++) {
-  const line = lines[i]
-  const m = /^(\s*(?:export\s+)?(?:let\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\{[\s\S]+?Eq\([\s\S]+?\))\s*:=\s*)auto\s*$/.exec(line)
-  if (!m) continue
+const hasLawsImport = items.some(
+  it => it.tag === "open" && it.expr.tag === "use" && resolve(dirname(absPath), it.expr.path) === resolve(LAWS_MODULE_PATH),
+)
+
+for (const item of items) {
+  if (item.tag !== "field" || !item.type || !item.value) continue
+  if (item.value.tag !== "var" || item.value.name !== "auto") continue
+  let goal
+  try {
+    goal = exprToProofGoal(item.type, item.name)
+  } catch {
+    continue
+  }
   holes++
-  const [, prefix, name, sig] = m
-  const goal = parseDispEqGoal(sig, name)
   const res = runner.prove(goal, {
     extraLemmas,
     extraImports: importFiles,
@@ -101,16 +114,10 @@ for (let i = 0; i < lines.length; i++) {
   printResult(res)
   if (res.proved) {
     solved++
-    if (writeBack) {
-      const indent = /^(\s*)/.exec(line)?.[1] ?? ""
-      const proofLines = res.synthesizedDispProof.split("\n")
-      if (proofLines.length === 1) {
-        outLines[i] = `${prefix}${proofLines[0]}`
-      } else {
-        const defs = proofLines.slice(0, -1).map(l => `${indent}\t${l}`).join("\n")
-        const term = proofLines[proofLines.length - 1]
-        outLines[i] = `${prefix}{\n${defs}\n${indent}\t${term}\n${indent}}`
-      }
+    if (res.usesLawsModule) needsLawsImport = true
+    if (writeBack && item.endLine != null) {
+      const idx = item.endLine - 1
+      outLines[idx] = outLines[idx].replace(/(:=\s*)auto\s*$/, `$1${res.synthesizedDispProof}`)
     }
   }
 }
@@ -120,8 +127,12 @@ if (holes === 0) {
 } else {
   console.log(`[prove] solved ${solved}/${holes} hole(s) in ${targetFile} (discovered ${extraLemmas.length} module lemma(s))`)
   if (writeBack && solved > 0) {
+    if (needsLawsImport && !hasLawsImport) {
+      const rel = relative(dirname(absPath), resolve(LAWS_MODULE_PATH)).replace(/\\/g, "/")
+      outLines.unshift(`open use "${rel}"`)
+    }
     writeFileSync(absPath, outLines.join("\n"))
-    console.log(`[prove] wrote verified proofs into ${targetFile}`)
+    console.log(`[prove] wrote verified 1-line proofs into ${targetFile}`)
   }
 }
 process.exit(solved === holes ? 0 : 1)

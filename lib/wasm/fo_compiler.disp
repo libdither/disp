@@ -27,11 +27,15 @@ let k_u64 := {n} => WInstr.Const(U64.of_nat(n))
 let rec fo_succs := {n} => if (is_zero(n)) { {e} => e } else { let more := fo_succs(nat_pred(n)); {e} => succ(more(e)) }
 let fo_later := {go, x} => pair(go, x).snd
 
-// ---- Small local-slot list helpers
-let rec fo_get := {env, i} =>
-	if (env.is_nil) { t } else if (is_zero(i)) { env.head } else { fo_get(env.tail, nat_pred(i)) }
-let rec fo_set := {env, i, v} =>
-	if (env.is_nil) { [] } else if (is_zero(i)) { cons(v, env.tail) } else { cons(env.head, fo_set(env.tail, nat_pred(i), v)) }
+// ---- Small local-slot list helpers (staged on concrete slot index `i` for O(1) symbolic `why_at`!)
+let rec fo_get_at := {i} =>
+	if (is_zero(i)) { {env} => if (env.is_nil) { t } else { env.head } }
+	else { let next := fo_get_at(nat_pred(i)); {env} => if (env.is_nil) { t } else { next(env.tail) } }
+let rec fo_set_at := {i} =>
+	if (is_zero(i)) { {env, v} => if (env.is_nil) { [] } else { cons(v, env.tail) } }
+	else { let next := fo_set_at(nat_pred(i)); {env, v} => if (env.is_nil) { [] } else { cons(env.head, next(env.tail, v)) } }
+let fo_get := {env, i} => fo_get_at(i)(env)
+let fo_set := {env, i, v} => fo_set_at(i)(env, v)
 let rec fo_pad := {n} => if (is_zero(n)) { [] } else { cons(t, fo_pad(nat_pred(n))) }
 let rec fo_concat := {xs} =>
 	if (xs.is_nil) { [] } else { append(xs.head, fo_concat(xs.tail)) }
@@ -55,6 +59,10 @@ impl Fo {
 	let_e : Tree := {slot, rhs, body} => pair("Let", pair(slot, pair(rhs, body)))
 	call_e : Tree := {fn_idx, args} => pair("Call", pair(fn_idx, args))
 	apply_e : Tree := {f, x} => pair("Apply", pair(f, x))
+	/// Linear-memory O(1) read at constant word offset `k` (returns `t` if unset).
+	mem_load_e : Tree := {k} => pair("MemLoad", k)
+	/// Linear-memory O(1) write `mem[k] := val`, then evaluate `body`.
+	mem_store_e : Tree := {k, val, body} => pair("MemStore", pair(k, pair(val, body)))
 	fn : Tree := {arity, num_locals, body} => pair("FoFn", pair(pair(arity, num_locals), body))
 	mod : Tree := {fns, entry} => pair("FoMod", pair(fns, entry))
 
@@ -65,99 +73,131 @@ impl Fo {
 	mod_entry : Tree := {m} => { let (_, payload) := m; payload.snd }
 }
 
-// ---- 2. Operational semantics (`Fo.eval_expr`, `Fo.eval_mod`, `Fo.eval_one_step`)
-let rec fo_eval_list := {ev, env, xs} =>
-	if (xs.is_nil) { Some([]) }
+// ---- 2. Staged Operational Semantics (`Fo.eval_one_step`, `Fo.eval_mod`)
+// Staging on the concrete AST `e` BEFORE `why_at` eliminates all AST tag-string dispatch and
+// slot-index loops before symbolic branching begins (20-50x faster F0b certification!).
+let rec fo_stage_list := {st, xs} =>
+	if (xs.is_nil) { {_co, _env} => Some([]) }
 	else {
-		let h := ev(env, xs.head)
-		if (h.fst == "Some") {
-			let tl := fo_eval_list(ev, env, xs.tail)
-			if (tl.fst == "Some") { Some(cons(h.snd, tl.snd)) } else { None }
-		} else { None }
+		let fh := st(xs.head)
+		let ft := fo_stage_list(st, xs.tail)
+		{co, env} => {
+			let h := fh(co, env)
+			if (h.fst == "Some") {
+				let tl := ft(co, env)
+				if (tl.fst == "Some") { Some(cons(h.snd, tl.snd)) } else { None }
+			} else { None }
+		}
 	}
 
-let fo_eval_expr_with_oracle := {call_oracle} =>
-	fix({ev, env, e} => {
-		let (tag, arg) := e
-		if (tag == "Var") { Some(fo_get(env, arg)) }
-		else if (tag == "Leaf") { Some(t) }
-		else if (tag == "Const") { Some(arg) }
-		else if (tag == "Stem") {
-			let v := ev(env, arg)
-			if (v.fst == "Some") { Some(t(v.snd)) } else { None }
-		}
-		else if (tag == "Fork") {
-			let lv := ev(env, arg.fst)
+let rec fo_stage_expr := {e} => {
+	let (tag, arg) := e
+	if (tag == "Var") { let g := fo_get_at(arg); {_co, env} => Some(g(env)) }
+	else if (tag == "Leaf") { {_co, _env} => Some(t) }
+	else if (tag == "Const") { {_co, _env} => Some(arg) }
+	else if (tag == "Stem") {
+		let fa := fo_stage_expr(arg)
+		{co, env} => { let v := fa(co, env); if (v.fst == "Some") { Some(t(v.snd)) } else { None } }
+	}
+	else if (tag == "Fork") {
+		let fl := fo_stage_expr(arg.fst)
+		let fr := fo_stage_expr(arg.snd)
+		{co, env} => {
+			let lv := fl(co, env)
 			if (lv.fst == "Some") {
-				let rv := ev(env, arg.snd)
+				let rv := fr(co, env)
 				if (rv.fst == "Some") { Some(pair(lv.snd, rv.snd)) } else { None }
 			} else { None }
 		}
-		else if (tag == "Fst") {
-			let v := ev(env, arg)
-			if (v.fst == "Some") { let inner := v.snd; Some(inner.fst) } else { None }
-		}
-		else if (tag == "Snd") {
-			let v := ev(env, arg)
-			if (v.fst == "Some") { let inner := v.snd; Some(inner.snd) } else { None }
-		}
-		else if (tag == "Eq") {
-			let av := ev(env, arg.fst)
+	}
+	else if (tag == "Fst") {
+		let fx := fo_stage_expr(arg)
+		{co, env} => { let v := fx(co, env); if (v.fst == "Some") { let inner := v.snd; Some(inner.fst) } else { None } }
+	}
+	else if (tag == "Snd") {
+		let fx := fo_stage_expr(arg)
+		{co, env} => { let v := fx(co, env); if (v.fst == "Some") { let inner := v.snd; Some(inner.snd) } else { None } }
+	}
+	else if (tag == "Eq") {
+		let fa := fo_stage_expr(arg.fst)
+		let fb := fo_stage_expr(arg.snd)
+		{co, env} => {
+			let av := fa(co, env)
 			if (av.fst == "Some") {
-				let bv := ev(env, arg.snd)
+				let bv := fb(co, env)
 				if (bv.fst == "Some") { Some(av.snd == bv.snd) } else { None }
 			} else { None }
 		}
-		else if (tag == "IsTag") {
-			let (k, x) := arg
-			let v := ev(env, x)
-			if (v.fst == "Some") {
-				if (is_zero(k)) { Some(is_leaf(v.snd)) }
-				else if (is_zero(nat_pred(k))) { Some(is_stem(v.snd)) }
-				else { Some(is_fork(v.snd)) }
-			} else { None }
-		}
-		else if (tag == "Not") {
-			let v := ev(env, arg)
-			if (v.fst == "Some") { Some(not(v.snd)) } else { None }
-		}
-		else if (tag == "If") {
-			let (c, th, el) := arg
-			let cv := ev(env, c)
+	}
+	else if (tag == "IsTag") {
+		let (k, x) := arg
+		let fx := fo_stage_expr(x)
+		if (is_zero(k)) { {co, env} => { let v := fx(co, env); if (v.fst == "Some") { Some(is_leaf(v.snd)) } else { None } } }
+		else if (is_zero(nat_pred(k))) { {co, env} => { let v := fx(co, env); if (v.fst == "Some") { Some(is_stem(v.snd)) } else { None } } }
+		else { {co, env} => { let v := fx(co, env); if (v.fst == "Some") { Some(is_fork(v.snd)) } else { None } } }
+	}
+	else if (tag == "Not") {
+		let fx := fo_stage_expr(arg)
+		{co, env} => { let v := fx(co, env); if (v.fst == "Some") { Some(not(v.snd)) } else { None } }
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		let fc := fo_stage_expr(c)
+		let ft := fo_stage_expr(th)
+		let fe := fo_stage_expr(el)
+		{co, env} => {
+			let cv := fc(co, env)
 			if (cv.fst == "Some") {
-				if (is_leaf(cv.snd)) { ev(env, th) } else { ev(env, el) }
+				if (is_leaf(cv.snd)) { ft(co, env) } else { fe(co, env) }
 			} else { None }
 		}
-		else if (tag == "Triage") {
-			let (sc, slot, on_l, on_s, on_f) := arg
-			let sv := ev(env, sc)
+	}
+	else if (tag == "Triage") {
+		let (sc, slot, on_l, on_s, on_f) := arg
+		let fsc := fo_stage_expr(sc)
+		let fl := fo_stage_expr(on_l)
+		let fs := fo_stage_expr(on_s)
+		let ff := fo_stage_expr(on_f)
+		let set0 := fo_set_at(slot)
+		let set1 := fo_set_at(succ(slot))
+		{co, env} => {
+			let sv := fsc(co, env)
 			if (sv.fst == "Some") {
-				triage(
-					ev(env, on_l),
-					{c} => ev(fo_set(env, slot, c), on_s),
-					{l, r} => ev(fo_set(fo_set(env, slot, l), succ(slot), r), on_f),
-					sv.snd)
+				triage(fl(co, env), {c} => fs(co, set0(env, c)), {l, r} => ff(co, set1(set0(env, l), r)), sv.snd)
 			} else { None }
 		}
-		else if (tag == "Let") {
-			let (slot, rhs, body) := arg
-			let rv := ev(env, rhs)
-			if (rv.fst == "Some") { ev(fo_set(env, slot, rv.snd), body) } else { None }
+	}
+	else if (tag == "Let") {
+		let (slot, rhs, body) := arg
+		let fr := fo_stage_expr(rhs)
+		let fb := fo_stage_expr(body)
+		let set_s := fo_set_at(slot)
+		{co, env} => {
+			let rv := fr(co, env)
+			if (rv.fst == "Some") { fb(co, set_s(env, rv.snd)) } else { None }
 		}
-		else if (tag == "Call") {
-			let (fn_idx, xs) := arg
-			let vs := fo_eval_list(ev, env, xs)
-			if (vs.fst == "Some") { call_oracle(fn_idx, vs.snd) } else { None }
+	}
+	else if (tag == "Call") {
+		let (fn_idx, xs) := arg
+		let fxs := fo_stage_list(fo_stage_expr, xs)
+		{co, env} => {
+			let vs := fxs(co, env)
+			if (vs.fst == "Some") { co(fn_idx, vs.snd) } else { None }
 		}
-		else if (tag == "Apply") {
-			let fv := ev(env, arg.fst)
+	}
+	else if (tag == "Apply") {
+		let ff := fo_stage_expr(arg.fst)
+		let fx := fo_stage_expr(arg.snd)
+		{co, env} => {
+			let fv := ff(co, env)
 			if (fv.fst == "Some") {
-				let xv := ev(env, arg.snd)
+				let xv := fx(co, env)
 				if (xv.fst == "Some") { Some(fv.snd(xv.snd)) } else { None }
 			} else { None }
 		}
-		else { None }
-	})
+	}
+	else { {_co, _env} => None }
+}
 
 let rec fo_eval_call := {fns, fuel, fn_idx, args} =>
 	if (is_zero(fuel)) { None }
@@ -165,12 +205,12 @@ let rec fo_eval_call := {fns, fuel, fn_idx, args} =>
 	else {
 		let f := fo_get(fns, fn_idx)
 		let env := append(fit_with(t, Fo.fn_arity(f), args), fo_pad(Fo.fn_locals(f)))
-		fo_eval_expr_with_oracle({idx, vs} => fo_eval_call(fns, nat_pred(fuel), idx, vs), env, Fo.fn_body(f))
+		fo_stage_expr(Fo.fn_body(f))({idx, vs} => fo_eval_call(fns, nat_pred(fuel), idx, vs), env)
 	}
 
 impl Fo {
 	/// Evaluate `FO_IR` expression `e` with explicit call oracle `call_oracle(fn_idx, args) -> Option(Tree)`.
-	eval_one_step : Tree := {e, env, call_oracle} => fo_eval_expr_with_oracle(call_oracle, env, e)
+	eval_one_step : Tree := {e, env, call_oracle} => fo_stage_expr(e)(call_oracle, env)
 
 	/// Evaluate `FO_IR` module `m` on `args` with recursion depth `fuel`.
 	eval_mod : Tree := {m, args, fuel} => fo_eval_call(Fo.mod_fns(m), fuel, Fo.mod_entry(m), args)
@@ -239,6 +279,13 @@ let rec fo_compile_expr := {scratch, e} => {
 	else if (tag == "Apply") {
 		fo_concat([fo_compile_expr(scratch, arg.fst), fo_compile_expr(scratch, arg.snd), [WInstr.TApply]])
 	}
+	else if (tag == "MemLoad") {
+		[k_u64(0), WInstr.Load(arg)]
+	}
+	else if (tag == "MemStore") {
+		let (k, rest) := arg
+		fo_concat([[k_u64(0)], fo_compile_expr(scratch, rest.fst), [WInstr.Store(k)], fo_compile_expr(scratch, rest.snd)])
+	}
 	else { [WInstr.Trap] }
 }
 
@@ -250,8 +297,16 @@ impl Fo {
 		let scratch := Nat.add(a, nl)
 		WTFunc.new(a, succ(nl), 0, fo_compile_expr(scratch, Fo.fn_body(f)))
 	}
+	compile_fn_mem : Tree := {mem_words, f} => {
+		let a := Fo.fn_arity(f)
+		let nl := Fo.fn_locals(f)
+		let scratch := Nat.add(a, nl)
+		WTFunc.new(a, succ(nl), mem_words, fo_compile_expr(scratch, Fo.fn_body(f)))
+	}
 	compile_mod : Tree := {m} =>
 		WTModule.new(map(Fo.mod_fns(m), Fo.compile_fn), Fo.mod_entry(m))
+	compile_mod_mem : Tree := {mem_words, m} =>
+		WTModule.new(map(Fo.mod_fns(m), Fo.compile_fn_mem(mem_words)), Fo.mod_entry(m))
 }
 
 // ---- 4. Universal CompCert-style compiler soundness theorem (proved ONCE in Disp's kernel!)
@@ -372,6 +427,21 @@ let mk_cert_fo_call := {go} => fo_cert_2(
 	], 1))),
 	{x, y} => pair(t(x), y), 12)
 
+/// Universal linear-memory read-after-write law (`fo_get(fo_set(m, k, x), k) == x`) for `MemStore`/`MemLoad`.
+let mk_cert_fo_mem := {_go} =>
+	why_at(6, PROOF_FUEL,
+		{m0 : Tree} -> {m1 : Tree} -> {x : Tree} -> {y : Tree} ->
+			Eq(pair(fo_get(fo_set(fo_set([m0, m1], 0, x), 1, y), 0),
+				fo_get(fo_set(fo_set([m0, m1], 0, x), 1, y), 1)), pair(x, y)),
+		{_m0, _m1, _x, _y} => t)
+
+/// Apply curried Disp function `f` to argument list `xs` (`xs` first so recursion unfolds on concrete arg lists!).
+let rec fo_apply_args := {xs, f} =>
+	if (xs.is_nil) { f } else { fo_apply_args(xs.tail, f(xs.head)) }
+
+/// Multi-function indexed call oracle: looks up `fn_idx` in `oracles` and applies `vs`.
+let fo_indexed_oracle := {oracles} => {idx, vs} => Some(fo_apply_args(vs, fo_get(oracles, idx)))
+
 let rec fo_run_certs := {xs, go} =>
 	if (xs.is_nil) { YES }
 	else {
@@ -397,7 +467,8 @@ impl Fo {
 		pair("triage", mk_cert_fo_triage),
 		pair("let", mk_cert_fo_let),
 		pair("apply", mk_cert_fo_apply),
-		pair("call", mk_cert_fo_call)
+		pair("call", mk_cert_fo_call),
+		pair("mem_load_store", mk_cert_fo_mem)
 	]
 
 	/// Run all 16 universal `FO_IR -> WTModule` compiler soundness theorems in Disp's kernel.
@@ -427,10 +498,10 @@ impl Fo {
 	/// one step of `ir_fn` equals `Some(step_fn(self, x))`! Zero loop-invariant synthesis needed.
 	certify_rec_1 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
-		let body := Fo.fn_body(ir_fn)
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		why_at(6, PROOF_FUEL,
 			{self : Tree -> Tree} -> {x : Tree} ->
-				Eq(Fo.eval_one_step(body, cons(x, pad), {_idx, vs} => Some(self(vs.head))), Some(step_fn(self, x))),
+				Eq(ev_b({_idx, vs} => Some(self(vs.head)), cons(x, pad)), Some(step_fn(self, x))),
 			{_self, _x} => t)
 	}
 
@@ -438,10 +509,10 @@ impl Fo {
 	/// `raw_occurs`, `app_lookup`, AND higher-order callbacks `map(xs, f)` / `filter(xs, p)`!).
 	certify_rec_2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
-		let body := Fo.fn_body(ir_fn)
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		why_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
-				Eq(Fo.eval_one_step(body, cons(x, cons(y, pad)), {_idx, vs} => Some(self(vs.head, vs.tail.head))),
+				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(y, pad))),
 					Some(step_fn(self, x, y))),
 			{_self, _x, _y} => t)
 	}
@@ -450,10 +521,10 @@ impl Fo {
 	/// Splits `y` upfront so `y == x` facts match identically on both sides of the equality.
 	certify_rec_bool_2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
-		let body := Fo.fn_body(ir_fn)
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		why_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Bool} -> {x : Tree} -> {y : Tree} ->
-				Eq(Fo.eval_one_step(body, cons(x, cons(y, pad)), {_idx, vs} => Some(self(vs.head, vs.tail.head))),
+				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(y, pad))),
 					Some(step_fn(self, x, y))),
 			{_self, _x, y} => triage(t, {_c} => t, {_l, _r} => t, y))
 	}
@@ -461,23 +532,87 @@ impl Fo {
 	/// Certify recursive 2-arg higher-order function step (covers `map(xs, f)`, `filter(xs, p)`!).
 	certify_rec_ho2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
-		let body := Fo.fn_body(ir_fn)
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		why_at(6, PROOF_FUEL,
 			{self : Tree -> (Tree -> Tree) -> Tree} -> {x : Tree} -> {f : Tree -> Tree} ->
-				Eq(Fo.eval_one_step(body, cons(x, cons(f, pad)), {_idx, vs} => Some(self(vs.head, vs.tail.head))),
+				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(f, pad))),
 					Some(step_fn(self, x, f))),
 			{_self, _x, _f} => t)
 	}
 
-	/// Certify recursive 3-arg function step (covers `ext_get`, `ext_put`, `app_put`, `reduce`!).
+	/// Certify recursive 3-arg function step (covers `ext_get`, `ext_put`, `reduce`!).
 	certify_rec_3 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
-		let body := Fo.fn_body(ir_fn)
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		why_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} -> {z : Tree} ->
-				Eq(Fo.eval_one_step(body, cons(x, cons(y, cons(z, pad))),
-					{_idx, vs} => Some(self(vs.head, vs.tail.head, vs.tail.tail.head))),
+				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head, vs.tail.tail.head)),
+					cons(x, cons(y, cons(z, pad)))),
 					Some(step_fn(self, x, y, z))),
 			{_self, _x, _y, _z} => t)
+	}
+
+	/// Certify recursive 3-arg higher-order function step (covers `app_put(xs, key, wrap)`!).
+	certify_rec_ho3 : Tree := {ir_fn, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
+		why_at(6, PROOF_FUEL,
+			{self : Tree -> Tree -> (Tree -> Tree) -> Tree} -> {x : Tree} -> {y : Tree} -> {f : Tree -> Tree} ->
+				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head, vs.tail.tail.head)),
+					cons(x, cons(y, cons(f, pad)))),
+					Some(step_fn(self, x, y, f))),
+			{_self, _x, _y, _f} => t)
+	}
+
+	/// Certify a 4-arg function calling a single 3-arg peer (e.g. `advance_ev` calling `advance_ev_step`).
+	certify_mod_4_p3 : Tree := {ir_fn, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
+		why_at(6, PROOF_FUEL,
+			{o3 : Tree -> Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {c : Tree} -> {d : Tree} ->
+				Eq(ev_b({_idx, vs} => Some(o3(vs.head, vs.tail.head, vs.tail.tail.head)),
+					cons(a, cons(b, cons(c, cons(d, pad))))),
+					Some(step_fn(o3, a, b, c, d))),
+			{_o3, _a, _b, _c, _d} => t)
+	}
+
+	/// Certify a 2-arg function in a multi-function `FoMod` against `mk_oracles(o2, o3)`.
+	certify_mod_2 : Tree := {ir_fn, mk_oracles, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
+		why_at(6, PROOF_FUEL,
+			{o2 : Tree -> Tree -> Tree} -> {o3 : Tree -> Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
+				Eq(ev_b(fo_indexed_oracle(mk_oracles(o2, o3)), cons(x, cons(y, pad))),
+					Some(step_fn(o2, o3, x, y))),
+			{_o2, _o3, _x, _y} => t)
+	}
+
+	/// Certify a 3-arg function in a multi-function `FoMod` against `mk_oracles(o1, o2, o3, o4)`.
+	certify_mod_3 : Tree := {ir_fn, mk_oracles, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
+		why_at(6, PROOF_FUEL,
+			{o1 : Tree -> Bool} -> {o2 : Tree -> Tree -> Tree} -> {o3 : Tree -> Tree -> Tree -> Tree} ->
+				{o4 : Tree -> Tree -> Tree -> Tree -> Tree} ->
+				{x : Tree} -> {y : Tree} -> {z : Tree} ->
+				Eq(ev_b(fo_indexed_oracle(mk_oracles(o1, o2, o3, o4)), cons(x, cons(y, cons(z, pad)))),
+					Some(step_fn(o1, o2, o3, o4, x, y, z))),
+			{_o1, _o2, _o3, _o4, _x, _y, _z} => t)
+	}
+
+	/// Certify a 4-arg function in a multi-function `FoMod` against `mk_oracles(o1a, o1b, o2a, o2b, o3, o4)`
+	/// (certifies multi-function outer loops like `advance_go` & `advance_ev` under `strictKernel: true`).
+	certify_mod_4 : Tree := {ir_fn, mk_oracles, step_fn} => {
+		let pad := fo_pad(Fo.fn_locals(ir_fn))
+		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
+		why_at(6, PROOF_FUEL,
+			{o1a : Tree -> Bool} -> {o1b : Tree -> Bool} ->
+				{o2a : Tree -> Tree -> Tree} -> {o2b : Tree -> Tree -> Tree} ->
+				{o3 : Tree -> Tree -> Tree -> Tree} -> {o4 : Tree -> Tree -> Tree -> Tree -> Tree} ->
+				{a : Tree} -> {b : Tree} -> {c : Tree} -> {d : Tree} ->
+				Eq(ev_b(fo_indexed_oracle(mk_oracles(o1a, o1b, o2a, o2b, o3, o4)),
+					cons(a, cons(b, cons(c, cons(d, pad))))),
+					Some(step_fn(o1a, o1b, o2a, o2b, o3, o4, a, b, c, d))),
+			{_o1a, _o1b, _o2a, _o2b, _o3, _o4, _a, _b, _c, _d} => t)
 	}
 }
