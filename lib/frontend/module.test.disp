@@ -1,0 +1,101 @@
+// Phase D unit tests for `lib/frontend/{state,module,frontend}.disp`.
+// Tests hermetic scopes, `raw { ... }`, `open use` pull-loop, import cycles,
+// private `let` vs public `Def`, `guard(freeze)` accept/reject, `given` fills &
+// abstract functor faces (`abstract_face`), `NeedVerify` batches, and `test` items.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "frontend.disp"
+
+let q := [34]
+let s_cat := {a, b} => append(a, b)
+let base_cfg := mk_front_config(false, [], false, [], [])
+
+// 1. Self-contained module with private `let`, public `Def`, and `test`
+let src1 := "let helper := {x} => t(x)
+pub_fn := {x} => helper(helper(x))
+test pub_fn(t) = t(t(t))"
+let st1 := front_start_source(base_cfg, src1)
+test st1.fst = "Ok"
+let res1 := front_run_local(st1.snd)
+test res1.fst = "Done"
+let art1 := res1.snd
+// Only `pub_fn` is exported (`helper` is private `let`)!
+test art_exports(art1).head.fst = "pub_fn"
+test art_exports(art1).tail.is_nil = true
+test art_exports(art1).head.snd(t) = t(t(t))
+// Test pair evaluated cleanly
+test art_tests(art1).head.fst = art_tests(art1).head.snd
+
+// 2. Pull-driven `open use` emits `NeedFile`, resumes cleanly via `front_supply_module`, and rejects cycles!
+let src2 := s_cat("open use ", s_cat(q, s_cat("dep.disp", s_cat(q, "
+ans := pub_fn(t)"))))
+let cfg2 := mk_front_config(false, [], false, ["main.disp"], [])
+let st2 := front_start_source(cfg2, src2)
+test st2.fst = "Ok"
+let step2 := front_step(st2.snd)
+test step2.fst = "NeedFile"
+let step2_pay := step2.snd
+let step2_req := step2_pay.fst
+let step2_next := step2_pay.snd
+test step2_req.fst = "ModReq"
+// Cycle detection rejects supplying "main.disp" (already on import_stack)
+let cyc := front_supply_module(step2_next, "main.disp", art1)
+test cyc.fst = "Err"
+// Supplying "dep.disp" succeeds and finishes the module!
+let resumed2 := front_supply_module(step2_next, "dep.disp", art1)
+test resumed2.fst = "Ok"
+let done2 := front_run_local(resumed2.snd)
+test done2.fst = "Done"
+test art_exports(done2.snd).head.snd = t(t(t))
+
+// 3. Guard protocol: `guard(freeze) x := t` installs `freeze`; rebinding `x := t(t)` is rejected, idempotent `x := t` accepted!
+let freeze_src := "freeze := {old, req} => t(t(t))
+guard(freeze) x := t
+x := t
+"
+let st3 := front_start_source(base_cfg, freeze_src)
+test st3.fst = "Ok"
+let done3 := front_run_local(st3.snd)
+test done3.fst = "Done"
+
+let freeze_rej_src := "freeze := {old, req} => t(t(t))
+guard(freeze) x := t
+x := t(t)
+"
+let st3b := front_start_source(base_cfg, freeze_rej_src)
+test st3b.fst = "Ok"
+let fail3b := front_run_local(st3b.snd)
+test fail3b.fst = "Failed"
+
+// 4. Functor `given`: explicit fill vs abstract functor face (`abstract_face`!)
+let functor_src := "given base
+wrap := {x} => t(base, x)"
+let cfg_fill := mk_front_config(false, [pair("base", t(t))], false, [], [])
+let done_fill := front_run_local(front_start_source(cfg_fill, functor_src).snd)
+test done_fill.fst = "Done"
+test art_exports(done_fill.snd).head.snd(t) = t(t(t), t)
+
+let cfg_abs := mk_front_config(false, [], true, [], [])
+let done_abs := front_run_local(front_start_source(cfg_abs, functor_src).snd)
+test done_abs.fst = "Done"
+// `wrap` was abstracted over `base`: applying `wrap(t(t))(t)` produces `t(t(t), t)`!
+test art_exports(done_abs.snd).head.snd(t(t))(t) = t(t(t), t)
+
+// 5. Checked annotation `:` emits `NeedVerify` outside `raw`, skipped inside `raw { ... }`!
+let ann_src := "T := t
+id : T := {x} => x"
+let st5 := front_start_source(base_cfg, ann_src)
+let nv5 := front_run_local(st5.snd)
+test nv5.fst = "NeedVerify"
+let nv5_pay := nv5.snd
+let nv5_batch := nv5_pay.fst
+test nv5_batch.head.fst = "id"
+let done5 := front_run_local(front_verify_ok(nv5_pay.snd))
+test done5.fst = "Done"
+
+let raw_ann_src := "raw {
+	T := t
+	id : T := {x} => x
+}"
+let done5r := front_run_local(front_start_source(base_cfg, raw_ann_src).snd)
+test done5r.fst = "Done"

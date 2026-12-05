@@ -1,0 +1,73 @@
+// Phase C unit tests for `lib/frontend/parse.disp` (parsing Disp via `vm_lex` + `parse_disp_tokens`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "cir.disp"
+open use raw "bracket.disp"
+open use raw "expr.disp"
+open use raw "parse.disp"
+
+let q := [34]
+let s_cat := {a, b} => append(a, b)
+
+// Parse a full Disp module with raw block, open use, doc-annotated `:=>`, let, if, pair destructuring, test
+let sample_src :=
+	s_cat("raw {
+	open use raw ",
+	s_cat(q,
+	s_cat("../prelude.disp",
+	s_cat(q,
+	"
+	let rec add_p := {a, b} => if (is_zero(a)) { b } else { succ(add_p(nat_pred(a), b)) }
+	swap_p :: {p : Tree} -> Tree :=> {
+		let (a, b) := p
+		pair(b, a)
+	}
+	test add_p(2, 3) = 5
+}
+"))))
+
+let parsed := parse_disp_source(sample_src)
+test parsed.fst = "Ok"
+let items := parsed.snd
+test items.head.fst = "RawBlock"
+let inner := items.head.snd
+test inner.head.fst = "Open"
+let item2 := inner.tail.head
+let item2_pay := item2.snd
+test item2.fst = "Let"
+test item2_pay.fst = "add_p"
+let item3 := inner.tail.tail.head
+let item3_pay := item3.snd
+test item3.fst = "Def"
+test item3_pay.fst = "swap_p"
+test inner.tail.tail.tail.head.fst = "Test"
+
+// End-to-end: parse `swap_p` -> elaborate via Phase B -> lower via Phase A -> execute!
+let base_env := mk_elab_env(
+	[
+		pair("pair", pair),
+		pair("pair_fst", pair_fst),
+		pair("pair_snd", pair_snd),
+		pair("zero", zero),
+		pair("succ", succ),
+		pair("cond", cond)
+	],
+	[],
+	true
+)
+let swap_ty_val := item3_pay.snd
+let swap_expr := swap_ty_val.snd
+let swap_compiled := elab_expr_to_tree(base_env, swap_expr)
+test swap_compiled.fst = "Ok"
+let swap_pay := swap_compiled.snd
+test swap_pay.fst(pair(10, 20)) = pair(20, 10)
+
+// Given header scan
+let givens_src := "given A : Type
+given n : Nat := 3
+val := n"
+let g_parsed := parse_disp_source(givens_src)
+test g_parsed.fst = "Ok"
+let gs := scan_givens(g_parsed.snd)
+test gs.head.fst = "A"
+test gs.tail.head.fst = "n"

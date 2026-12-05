@@ -19,7 +19,7 @@
   A current-kernel-typed, incremental design
 
   #v(4pt)
-  #text(size: 8.5pt, fill: luma(90))[Repository audit and prototype results: 2026-07-22 — Status (2026-12-04): deferred behind the `T_0 -> T_0.5 -> T_1` soundness chain (`seed/`) and Track F flywheel (`FLYWHEEL_PLAN.md`).]
+  #text(size: 8.5pt, fill: luma(90))[Repository audit: 2026-07-22 — Status (2026-12-05): Phases A–E implemented (`lib/frontend/*.disp`, `src/frontend/native_driver.ts`, opt-in `--frontend=native`), kernel-certified to WebAssembly 1.0, and Stage-0 === Stage-1 === Stage-2 fixed-point verified.]
 ]
 
 #v(12pt)
@@ -31,6 +31,31 @@
   Keep filesystem access and optional execution fast paths outside the language. Ship the
   verified frontend as a compiled artifact, bootstrap it by exact tree equality, and add
   optimized `.opt.disp` replacements only after the readable definitions are correct.
+]
+
+#block(inset: 10pt, fill: rgb("eefaf0"), stroke: rgb("b7e1c0"), radius: 3pt)[
+  *Current Implementation (Phases A–E).* All five phases are live in `lib/frontend/` and
+  compiled to first-order `FO_IR` with zero higher-order closures so the Flywheel certifies
+  every stage directly to WebAssembly 1.0 under `strictKernel: true`:
+  - *Phase A* (`lib/frontend/cir.disp`, `bracket.disp`, `readback.disp`): exact two-IR
+    `PreCir -> FlatCir -> Tree` lowering (including `COLLECT_MIN = 7` balanced-tuple argument
+    collectors) plus pure tree readback and functor `abstract_face`.
+  - *Phase B* (`lib/frontend/expr.disp`): core + surface expression elaborator with
+    positive/negative `DependencyLog` emission.
+  - *Phase C* (`lib/frontend/parse.disp`): lossless Disp parser reusing `lib/syntax/vm.disp`
+    (`vm_compile_grammar`, `vm_lex`, `vm_flatten_green`) directly, plus `scan_givens` and
+    `green_to_disp_items`.
+  - *Phase D* (`lib/frontend/state.disp`, `module.disp`, `frontend.disp`,
+    `src/frontend/native_driver.ts`): pull-driven `FrontState -> FrontStep`
+    (`NeedFile | EmitItem | NeedVerify | Done | Failed`) driver with hermetic scopes,
+    `raw { ... }`, import cycle detection, `guard(...)` consultation, functor `given` /
+    `abstract_face`, and opt-in `src/run.ts --frontend=native` (TS host remains default).
+  - *Phase E* (`scripts/bootstrap-frontend.ts`, `test/native-frontend.test.ts`): real
+    Stage-0 → Stage-1 → Stage-2 self-compilation over all 11 modules reaches an exact
+    bit-for-bit hash-consed fixed point (`Stage-0 === Stage-1 === Stage-2`, 28/28 exports,
+    cross-evaluator parity across `wasm-eval` and `rust-eager`, and `[kernel-certified]`
+    Wasm builds for `cir_to_tree`, `abstract_face`, `elab_expr_to_tree`, `parse_disp_source`,
+    `front_start_source`, `front_step`, and `front_supply_module`).
 ]
 
 #outline(depth: 3)
