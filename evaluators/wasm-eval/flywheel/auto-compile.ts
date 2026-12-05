@@ -8,7 +8,8 @@
 // `WTModule` (`WModule` with `isTree: true`).
 
 import { resolve } from "node:path"
-import { parseProgram, type CoreExpr, type Decl, type ParseCoreExprInfo } from "../../../src/compile.js"
+import { coreToTree, parseProgram, type CoreExpr, type Decl, type ParseCoreExprInfo } from "../../../src/compile.js"
+import { elab } from "../../../src/elab/state.js"
 import type { Tree } from "../../../src/eval/eager.js"
 import type { Session } from "../../../src/eval/types.js"
 import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
@@ -211,6 +212,21 @@ function betaReduceLams(lamExpr: CoreExpr, args: CoreExpr[]): CoreExpr {
   return cur
 }
 
+export type FoFnSpec =
+  | { kind: "top"; handle?: number; cir: CoreExpr; expectedArity?: number }
+  | { kind: "spec"; peerHandle: number; paramIdx: number; targetFnIdx: number; capCount: number; remArity: number }
+  | { kind: "innerFix" }
+
+export interface FoExtractProvenance {
+  rawFoModule: FoModule
+  remap: [number, number][]
+  peerTable: { handle: number; fnIdx: number; arity: number }[]
+  specTable: { fnIdx: number; peerHandle: number; paramIdx: number; targetFnIdx: number; capCount: number; remArity: number; origArity: number }[]
+  fnSpecs: FoFnSpec[]
+  usedHandles: number[]
+  asApplyHandle?: number
+}
+
 export interface ExtractOpts {
   name?: string
   /// Expected top-level arity (if known from signature; otherwise inferred from leading lambdas).
@@ -226,6 +242,8 @@ export interface ExtractOpts {
   selfHandle?: number
   /// Maximum total `FoFunc`s (entry + lifted peers) in one compiled `WTModule` (default 160).
   maxFns?: number
+  /// Optional callback invoked with full pre-inlining lowering provenance for CompCert-style certification.
+  onProvenance?: (prov: FoExtractProvenance) => void
 }
 
 /// Exact arity of direct prelude primitives when referenced as eta-contracted aliases.
@@ -267,6 +285,9 @@ export function extractFoModule(
   opts: ExtractOpts = {},
 ): FoModule | null {
   const fns: FoFunc[] = []
+  const fnSpecs: FoFnSpec[] = []
+  const usedHandles = new Set<number>()
+  const specMeta = new Map<number, { peerHandle: number; paramIdx: number; targetFnIdx: number; capCount: number; remArity: number; origArity: number }>()
   let freshId = 0
   const fresh = (p: string) => `__${p}_${freshId++}`
   const isLit = (e: CoreExpr, h: number | undefined): boolean =>
@@ -289,6 +310,7 @@ export function extractFoModule(
         if (h !== prelude.leaf && preludePrimitiveArity(h, prelude) === null && !seenAliases.has(h)) {
           const target = opts.coreByHandle.get(h)
           if (target) {
+            usedHandles.add(h)
             seenAliases.add(h)
             cur = target.cir
             continue
@@ -350,6 +372,7 @@ export function extractFoModule(
         const h = u.head.t as unknown as number
         const known = opts.coreByHandle.get(h)
         if (known) {
+          usedHandles.add(h)
           const headTop = peelTopLevel(known.cir)
           if (headTop.params.length > u.args.length) {
             targetArity = headTop.params.length - u.args.length
@@ -392,6 +415,7 @@ export function extractFoModule(
     if (!opts.coreByHandle || fns.length >= maxFns) return null
     const info = opts.coreByHandle.get(handle)
     if (!info) return null
+    usedHandles.add(handle)
     const top = peelTopLevel(info.cir)
     if (top.params.length === 0 || top.params.length > 12) {
       peerByHandle.set(handle, null)
@@ -402,6 +426,7 @@ export function extractFoModule(
     // Register BEFORE lowering body to support direct/mutual recursion!
     peerByHandle.set(handle, entry)
     fns.push({ name: info.name, params: top.params, body: { tag: "leaf" } })
+    fnSpecs.push({ kind: "top", handle, cir: info.cir })
     const recs = new Map<string, RecTarget>()
     if (top.selfName !== null) {
       const selfArity = top.params.length - top.capturedForSelf.length
@@ -411,6 +436,7 @@ export function extractFoModule(
     if (!lowered) {
       // Roll back this peer entry if lowering failed
       fns.length = fnIdx
+      fnSpecs.length = fnIdx
       peerByHandle.set(handle, null)
       return null
     }
@@ -462,6 +488,7 @@ export function extractFoModule(
     if (!opts.coreByHandle || fns.length >= maxFns) return null
     const info = opts.coreByHandle.get(handle)
     if (!info) return null
+    usedHandles.add(handle)
     const top = peelTopLevel(info.cir)
     if (paramIdx >= top.params.length || top.params.length === 0 || top.params.length + capCount > 14) {
       specPeerByKey.set(key, null)
@@ -477,6 +504,8 @@ export function extractFoModule(
     const entry = { fnIdx, arity: top.params.length }
     specPeerByKey.set(key, entry)
     fns.push({ name: `${info.name}__spec_${fnIdx}`, params: specParams, body: { tag: "leaf" } })
+    fnSpecs.push({ kind: "spec", peerHandle: handle, paramIdx, targetFnIdx, capCount, remArity })
+    specMeta.set(fnIdx, { peerHandle: handle, paramIdx, targetFnIdx, capCount, remArity, origArity: top.params.length })
     const childRecs = new Map<string, RecTarget>()
     childRecs.set(cbParam, { fnIdx: targetFnIdx, arity: remArity, captured: capParams })
     if (top.selfName !== null) {
@@ -486,6 +515,8 @@ export function extractFoModule(
     const lowered = lowerExpr(top.body, new Set(specParams), childRecs, inlineDepth)
     if (!lowered) {
       fns.length = fnIdx
+      fnSpecs.length = fnIdx
+      specMeta.delete(fnIdx)
       specPeerByKey.set(key, null)
       return null
     }
@@ -560,6 +591,7 @@ export function extractFoModule(
 
         const fnIdx = fns.length
         fns.push({ name: `${opts.name ?? "fn"}__${selfName}_${fnIdx}`, params: [...captured, ...innerParams], body: { tag: "leaf" } })
+        fnSpecs.push({ kind: "innerFix" })
         const childRecs = new Map(recs)
         childRecs.set(selfName, { fnIdx, arity: innerParams.length, captured })
         const childScope = new Set<string>([...captured, ...innerParams])
@@ -733,6 +765,7 @@ export function extractFoModule(
         const hasLamArg = args.some(a => a.tag === "lam")
         const unwrapped = unwrapRoot(known.cir)
         if (hasLamArg && unwrapped.tag === "lam" && inlineDepth < 6) {
+          usedHandles.add(h)
           const specialized = betaReduceLams(unwrapped, args)
           const res = lowerExpr(specialized, scope, recs, inlineDepth + 1)
           if (res) return res
@@ -812,6 +845,7 @@ export function extractFoModule(
 
   const entryIdx = fns.length
   fns.push({ name: opts.name ?? "entry", params: top.params, body: { tag: "leaf" } })
+  fnSpecs.push({ kind: "top", handle: opts.selfHandle, cir, expectedArity: opts.arity })
   const recs = new Map<string, RecTarget>()
   if (top.selfName !== null) {
     const selfArity = top.params.length - top.capturedForSelf.length
@@ -821,7 +855,29 @@ export function extractFoModule(
   const lowered = lowerExpr(top.body, scope, recs, 0)
   if (!lowered) return null
   fns[entryIdx].body = lowered
-  return inlineSmallNonRecPeers({ fns, entry: entryIdx })
+  const rawFoModule: FoModule = { fns: fns.map(f => ({ ...f })), entry: entryIdx }
+  let remapPairs: [number, number][] = fns.map((_, i) => [i, i])
+  const optMod = inlineSmallNonRecPeers(rawFoModule, 24, pairs => { remapPairs = pairs })
+  if (opts.onProvenance) {
+    const peerTable: { handle: number; fnIdx: number; arity: number }[] = []
+    for (const [h, p] of peerByHandle) {
+      if (p) peerTable.push({ handle: h, fnIdx: p.fnIdx, arity: p.arity })
+    }
+    const specTable: FoExtractProvenance["specTable"] = []
+    for (const [fnIdx, sm] of specMeta) {
+      specTable.push({ fnIdx, ...sm })
+    }
+    opts.onProvenance({
+      rawFoModule,
+      remap: remapPairs,
+      peerTable,
+      specTable,
+      fnSpecs,
+      usedHandles: [...usedHandles],
+      asApplyHandle: opts.asApplyHandle,
+    })
+  }
+  return optMod
 }
 
 // ---- 3b. Small non-recursive peer inliner (collapses tiny `Val.*`/`Machine.*` wrappers cleanly)
@@ -940,8 +996,15 @@ function foCallCounts(e: FoExpr, counts: number[]): void {
 /// (using `Let` bindings so args are evaluated once), then drop unreachable peers.
 /// Collapses `advance_ev` from 27 peers to <= 8 cores and collapses mutual tail-dispatch chains
 /// (e.g. `seed_engine -> seed_step -> run_step -> run_app -> seed_engine`) into direct self-tail-calls!
-export function inlineSmallNonRecPeers(mod: FoModule, maxBodyNodes = 24): FoModule {
-  if (mod.fns.length <= 1) return mod
+export function inlineSmallNonRecPeers(
+  mod: FoModule,
+  maxBodyNodes = 24,
+  onRemap?: (pairs: [number, number][]) => void,
+): FoModule {
+  if (mod.fns.length <= 1) {
+    onRemap?.(mod.fns.map((_, i) => [i, i]))
+    return mod
+  }
   let fns = mod.fns.map(f => ({ ...f }))
   let inlCounter = 0
   const fresh = (p: string) => `__in_${p}_${inlCounter++}`
@@ -1067,6 +1130,7 @@ export function inlineSmallNonRecPeers(mod: FoModule, maxBodyNodes = 24): FoModu
   }
   const kept = [...reachable].sort((a, b) => a - b)
   const remap = new Map<number, number>(kept.map((oldIdx, newIdx) => [oldIdx, newIdx]))
+  onRemap?.([...remap.entries()])
   const remapCalls = (e: FoExpr): FoExpr => {
     switch (e.tag) {
       case "var": case "leaf": case "const": case "trap": return e
@@ -1680,28 +1744,53 @@ function hasTailSelfCall(e: FoExpr, selfIdx: number): boolean {
   }
 }
 
+/// Count `Let` (1 slot) and `Triage` (2 slots) local bindings in `e`, matching `encodeFoModuleToDisp` / `Fo.compile_fn_tce`.
+function countFoLocalSlots(e: FoExpr): number {
+  switch (e.tag) {
+    case "var": case "leaf": case "const": case "trap": return 0
+    case "stem": return countFoLocalSlots(e.a)
+    case "not": case "fst": case "snd": case "isTag": return countFoLocalSlots(e.x)
+    case "memLoad": return countFoLocalSlots(e.idx)
+    case "memStore": return countFoLocalSlots(e.idx) + countFoLocalSlots(e.val) + countFoLocalSlots(e.body)
+    case "fork": return countFoLocalSlots(e.l) + countFoLocalSlots(e.r)
+    case "eq": return countFoLocalSlots(e.a) + countFoLocalSlots(e.b)
+    case "apply": return countFoLocalSlots(e.f) + countFoLocalSlots(e.x)
+    case "call": return e.args.reduce((n, a) => n + countFoLocalSlots(a), 0)
+    case "if": return countFoLocalSlots(e.cond) + countFoLocalSlots(e.then) + countFoLocalSlots(e.els)
+    case "let": return 1 + countFoLocalSlots(e.val) + countFoLocalSlots(e.body)
+    case "triage":
+      return 2 + countFoLocalSlots(e.scrut) + countFoLocalSlots(e.onLeaf) + countFoLocalSlots(e.onStem) + countFoLocalSlots(e.onFork)
+  }
+}
+
 /// Lower a single `FoFunc` to a `WTFunc` (all locals & stack slots statically typed as `Tree`,
 /// except the dedicated bounded-Nat word local when `memLoad`/`memStore` are used).
+/// When `usesMem` is false, matches pure-Disp `Fo.compile_fn_tce` (`lib/wasm/fo_compiler.disp`)
+/// instruction-for-instruction and local-for-local (`buildWModule === Fo.compile_mod_tce`).
 /// Eliminates tail self-calls into a zero-stack `W.block([W.loop(...)])` so deep loops
 /// (`advance_go`, `seed_engine`, `sat_unit_prop`, `uf_find_go`) run in O(1) stack!
 function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
   const locals = new Map<string, number>()
   for (let i = 0; i < fn.params.length; i++) locals.set(fn.params[i], i)
-  let nextLocal = fn.params.length
-  const allocLocal = (name?: string): number => {
-    const idx = nextLocal++
-    if (name !== undefined) locals.set(name, idx)
+  const nl = countFoLocalSlots(fn.body)
+  let nextBindSlot = fn.params.length
+  const allocBindSlot = (count = 1): number => {
+    const idx = nextBindSlot
+    nextBindSlot += count
     return idx
   }
 
   const usesMem = foUsesMem(fn.body)
   const memCap = memWords > 0 ? memWords : 256
-  const natArgTmp = usesMem ? allocLocal() : -1
-  const natCurTmp = usesMem ? allocLocal() : -1
-  const wordIdxLocal = usesMem ? allocLocal() : -1
+  let nextExtra = fn.params.length + nl
+  const allocExtra = (): number => nextExtra++
+  const scratchLocal = allocExtra()
   const useTce = hasTailSelfCall(fn.body, fnIdx)
-  const resLocal = useTce ? allocLocal() : -1
-  const tailTmps = useTce ? fn.params.map(() => allocLocal()) : []
+  const resLocal = useTce ? allocExtra() : -1
+  const tailTmps = useTce ? fn.params.map(() => allocExtra()) : []
+  const natArgTmp = usesMem ? allocExtra() : -1
+  const natCurTmp = usesMem ? allocExtra() : -1
+  const wordIdxLocal = usesMem ? allocExtra() : -1
 
   /// Emit a word condition (`0` = false, nonzero = true) for `c` to feed directly into `WInstr::If`.
   const emitCondWord = (c: FoExpr, env: Map<string, number>): WInstr[] => {
@@ -1739,7 +1828,7 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
         ]
       case "memStore": {
         // Evaluate `val` into a fresh local first so `val` may safely contain nested `memLoad`s
-        const valTmp = allocLocal()
+        const valTmp = allocExtra()
         return [
           ...emitTree(e.val, env),
           W.lset(valTmp),
@@ -1757,8 +1846,8 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
       case "fork":
         return [...emitTree(e.l, env), ...emitTree(e.r, env), W.tmkfork]
       case "let": {
+        const idx = allocBindSlot(1)
         const valCode = emitTree(e.val, env)
-        const idx = allocLocal()
         const nextEnv = new Map(env)
         nextEnv.set(e.name, idx)
         return [...valCode, W.lset(idx), ...emitTree(e.body, nextEnv)]
@@ -1766,36 +1855,33 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
       case "if":
         return [...emitCondWord(e.cond, env), W.if(emitTree(e.then, env), emitTree(e.els, env))]
       case "triage": {
-        const tmp = allocLocal()
-        const stemIdx = allocLocal()
-        const flIdx = allocLocal()
-        const frIdx = allocLocal()
+        const slot = allocBindSlot(2)
+        const scrutCode = emitTree(e.scrut, env)
         const stemEnv = new Map(env)
-        stemEnv.set(e.stemVar, stemIdx)
+        stemEnv.set(e.stemVar, slot)
         const forkEnv = new Map(env)
-        forkEnv.set(e.forkL, flIdx)
-        forkEnv.set(e.forkR, frIdx)
+        forkEnv.set(e.forkL, slot)
+        forkEnv.set(e.forkR, slot + 1)
         return [
-          ...emitTree(e.scrut, env),
-          W.lset(tmp),
-          W.lget(tmp),
+          ...scrutCode,
+          W.ltee(scratchLocal),
           W.ttag,
           W.const(0),
           W.bin("Eq"),
           W.if(emitTree(e.onLeaf, env), [
-            W.lget(tmp),
+            W.lget(scratchLocal),
             W.ttag,
             W.const(1),
             W.bin("Eq"),
             W.if(
-              [W.lget(tmp), W.tchild0, W.lset(stemIdx), ...emitTree(e.onStem, stemEnv)],
+              [W.lget(scratchLocal), W.tchild0, W.lset(slot), ...emitTree(e.onStem, stemEnv)],
               [
-                W.lget(tmp),
+                W.lget(scratchLocal),
                 W.tchild0,
-                W.lset(flIdx),
-                W.lget(tmp),
+                W.lset(slot),
+                W.lget(scratchLocal),
                 W.tchild1,
-                W.lset(frIdx),
+                W.lset(slot + 1),
                 ...emitTree(e.onFork, forkEnv),
               ],
             ),
@@ -1811,18 +1897,16 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
       case "fst":
         // `pair_fst` is exact `TChild0` on all trees (leaf->leaf, stem(c)->c, fork(l,r)->l)
         return [...emitTree(e.x, env), W.tchild0]
-      case "snd": {
+      case "snd":
         // `pair_snd`: fork(l,r)->r, stem(c)->c (= TChild0), leaf->leaf (= TChild0)
-        const tmp = allocLocal()
         return [
           ...emitTree(e.x, env),
-          W.ltee(tmp),
+          W.ltee(scratchLocal),
           W.ttag,
           W.const(2),
           W.bin("Eq"),
-          W.if([W.lget(tmp), W.tchild1], [W.lget(tmp), W.tchild0]),
+          W.if([W.lget(scratchLocal), W.tchild1], [W.lget(scratchLocal), W.tchild0]),
         ]
-      }
       case "call": {
         const out: WInstr[] = []
         for (const a of e.args) out.push(...emitTree(a, env))
@@ -1852,14 +1936,14 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
         }
         return [...emitTree(e, env), W.lset(resLocal), W.br(loopDepth + 1)]
       case "let": {
+        const idx = allocBindSlot(1)
         const valCode = emitTree(e.val, env)
-        const idx = allocLocal()
         const nextEnv = new Map(env)
         nextEnv.set(e.name, idx)
         return [...valCode, W.lset(idx), ...emitTail(e.body, nextEnv, loopDepth)]
       }
       case "memStore": {
-        const valTmp = allocLocal()
+        const valTmp = allocExtra()
         return [
           ...emitTree(e.val, env),
           W.lset(valTmp),
@@ -1878,23 +1962,21 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
           W.if(emitTail(e.then, env, loopDepth + 1), emitTail(e.els, env, loopDepth + 1)),
         ]
       case "triage": {
-        const tmp = allocLocal()
-        const stemIdx = allocLocal()
-        const flIdx = allocLocal()
-        const frIdx = allocLocal()
-        const stemEnv = new Map(env); stemEnv.set(e.stemVar, stemIdx)
-        const forkEnv = new Map(env); forkEnv.set(e.forkL, flIdx); forkEnv.set(e.forkR, frIdx)
+        const slot = allocBindSlot(2)
+        const scrutCode = emitTree(e.scrut, env)
+        const stemEnv = new Map(env); stemEnv.set(e.stemVar, slot)
+        const forkEnv = new Map(env); forkEnv.set(e.forkL, slot); forkEnv.set(e.forkR, slot + 1)
         return [
-          ...emitTree(e.scrut, env),
-          W.lset(tmp),
-          W.lget(tmp), W.ttag, W.const(0), W.bin("Eq"),
+          ...scrutCode,
+          W.ltee(scratchLocal),
+          W.ttag, W.const(0), W.bin("Eq"),
           W.if(emitTail(e.onLeaf, env, loopDepth + 1), [
-            W.lget(tmp), W.ttag, W.const(1), W.bin("Eq"),
+            W.lget(scratchLocal), W.ttag, W.const(1), W.bin("Eq"),
             W.if(
-              [W.lget(tmp), W.tchild0, W.lset(stemIdx), ...emitTail(e.onStem, stemEnv, loopDepth + 2)],
+              [W.lget(scratchLocal), W.tchild0, W.lset(slot), ...emitTail(e.onStem, stemEnv, loopDepth + 2)],
               [
-                W.lget(tmp), W.tchild0, W.lset(flIdx),
-                W.lget(tmp), W.tchild1, W.lset(frIdx),
+                W.lget(scratchLocal), W.tchild0, W.lset(slot),
+                W.lget(scratchLocal), W.tchild1, W.lset(slot + 1),
                 ...emitTail(e.onFork, forkEnv, loopDepth + 2),
               ],
             ),
@@ -1916,7 +1998,7 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
   } else {
     body = [...preamble, ...emitTree(fn.body, locals)]
   }
-  const numLocals = nextLocal - fn.params.length
+  const numLocals = nextExtra - fn.params.length
   return W.tfunc(fn.params.length, numLocals, memWords, body)
 }
 
@@ -1939,6 +2021,7 @@ export interface AutoCompiledDef {
   progHandle: number
   ops: number
   linearMemApplied?: boolean
+  provenance?: FoExtractProvenance
 }
 
 /// Parse `moduleFiles` with `onCoreExpr`, extract `FoModule`s for every eligible definition,
@@ -1974,12 +2057,14 @@ export function autoCompileDispFiles(
     if (opts.filterNames && !opts.filterNames.has(info.name)) continue
     seen.add(info.name)
     const arity = opts.arities?.get(info.name)
+    let provenance: FoExtractProvenance | undefined
     const baseFo = extractFoModule(session, info.cir, prelude, {
       name: info.name,
       arity,
       coreByHandle,
       constCache,
       selfHandle: info.tree as unknown as number,
+      onProvenance: p => { provenance = p },
     })
     if (!baseFo) {
       skipped.push(info.name)
@@ -2000,6 +2085,7 @@ export function autoCompileDispFiles(
       progHandle,
       ops,
       linearMemApplied: memFo !== null,
+      provenance: memFo ? undefined : provenance,
     })
   }
   return { compiled, skipped, prelude, coreByHandle }
@@ -2070,8 +2156,14 @@ export interface FoKernelCertHarness {
   session: WasmEvalSession
   yesHandle: number
   compileModFn: number
+  compileModTceFn: number
   evalModFn: number
   certifyCompilerFn: number
+  certifyCoreLoweringFn: number
+  certifyPassesFn: number
+  certifyAllFn: number
+  verifyCoreModFn: number
+  verifyOptModFn: number
   certifyFn1: number
   certifyFn2: number
   certifyFn3: number
@@ -2095,8 +2187,14 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
       `open use "lib/wasm/fo_compiler.disp"`,
       `_yes := YES`,
       `_compile_mod := Fo.compile_mod`,
+      `_compile_mod_tce := Fo.compile_mod_tce`,
       `_eval_mod := Fo.eval_mod`,
       `_cert_compiler := Fo.certify_compiler`,
+      `_cert_core_lowering := Fo.certify_core_lowering`,
+      `_cert_passes := Fo.certify_passes`,
+      `_cert_all := Fo.certify_all`,
+      `_verify_core_mod := Fo.verify_core_mod`,
+      `_verify_opt_mod := Fo.verify_opt_mod`,
       `_cert_fn1 := Fo.certify_fn_1`,
       `_cert_fn2 := Fo.certify_fn_2`,
       `_cert_fn3 := Fo.certify_fn_3`,
@@ -2121,8 +2219,14 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
     session,
     yesHandle: by.get("_yes")!,
     compileModFn: by.get("_compile_mod")!,
+    compileModTceFn: by.get("_compile_mod_tce")!,
     evalModFn: by.get("_eval_mod")!,
     certifyCompilerFn: by.get("_cert_compiler")!,
+    certifyCoreLoweringFn: by.get("_cert_core_lowering")!,
+    certifyPassesFn: by.get("_cert_passes")!,
+    certifyAllFn: by.get("_cert_all")!,
+    verifyCoreModFn: by.get("_verify_core_mod")!,
+    verifyOptModFn: by.get("_verify_opt_mod")!,
     certifyFn1: by.get("_cert_fn1")!,
     certifyFn2: by.get("_cert_fn2")!,
     certifyFn3: by.get("_cert_fn3")!,
@@ -2137,4 +2241,185 @@ export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertH
     certifyMod4: by.get("_cert_mod4")!,
     certifyMod4P3: by.get("_cert_mod4_p3")!,
   }
+}
+
+/// Encode a `CoreExpr` into `lib/wasm/fo_compiler.disp`'s `Core.*` tree representation inside `targetSess`,
+/// transferring literal handles from `srcSess` via hash-consed ternary transfer (memoized in `xferMemo`).
+export function encodeCoreExprToDisp(
+  srcSess: WasmEvalSession,
+  targetSess: WasmEvalSession,
+  cir: CoreExpr,
+  xferMemo: Map<number, number>,
+): number {
+  const tb = treeBuilder(targetSess)
+  const xfer = (h: number): number => {
+    let dst = xferMemo.get(h)
+    if (dst === undefined) {
+      dst = targetSess.loadTernary!(srcSess.dumpTernary!(h))
+      xferMemo.set(h, dst)
+    }
+    return dst
+  }
+  const enc = (e: CoreExpr): number => {
+    switch (e.tag) {
+      case "var": return tb.pair(tb.str("CVar"), tb.str(e.name))
+      case "lit": return tb.pair(tb.str("CLit"), xfer(e.t as unknown as number))
+      case "app": return tb.pair(tb.str("CApp"), tb.pair(enc(e.f), enc(e.x)))
+      case "lam": return tb.pair(tb.str("CLam"), tb.pair(tb.str(e.x), enc(e.body)))
+    }
+  }
+  return enc(cir)
+}
+
+export interface StructuralCertResult {
+  ok: boolean
+  stage: "ok" | "no-provenance" | "coreToTree-mismatch" | "verify-core-mod" | "verify-opt-mod" | "compile-mod-tce-mismatch"
+  ms: number
+}
+
+/// End-to-end CompCert-style structural certification of ANY `AutoCompiledDef` (including large
+/// multi-function modules like `advance_ev` and `seed_engine`) in O(|AST|):
+///   1. Zero-trust `coreToTree(cir) === handle` re-verification inside `compileSession` for entry + every peer.
+///   2. Pure-Disp `Fo.verify_core_mod` confirming `rawFoModule` was derived strictly by the 19 kernel-proved rules.
+///   3. Pure-Disp `Fo.verify_opt_mod` confirming `optFoModule` was derived strictly by the 6 kernel-proved pass rules.
+///   4. Pure-Disp `Fo.compile_mod_tce(optFoModule) === buildWModule(wasmModule)` confirming exact `WTModule` identity.
+export function verifyAutoCompiledDefStructural(
+  compileSession: WasmEvalSession,
+  certSession: WasmEvalSession,
+  harness: FoKernelCertHarness,
+  def: AutoCompiledDef,
+  coreByHandle: ReadonlyMap<number, { name: string; cir: CoreExpr }>,
+  xferMemo: Map<number, number> = new Map(),
+  verifiedHandleCache: Set<number> = new Set(),
+): StructuralCertResult {
+  const t0 = performance.now()
+  const prov = def.provenance
+  if (!prov || (def.foModule.memWords ?? 0) > 0) {
+    return { ok: false, stage: "no-provenance", ms: performance.now() - t0 }
+  }
+
+  // Step 1: Zero-trust `coreToTree(cir) === handle` inside `compileSession` for entry + every referenced handle!
+  const entrySpec = prov.fnSpecs[prov.rawFoModule.entry]
+  if (!entrySpec || entrySpec.kind !== "top") {
+    return { ok: false, stage: "no-provenance", ms: performance.now() - t0 }
+  }
+  const verifyHandleCir = (h: number, cir: CoreExpr): boolean => {
+    if (verifiedHandleCache.has(h)) return true
+    const prevCs = elab.cs
+    elab.cs = compileSession as unknown as Session<Tree>
+    try {
+      const rebuilt = coreToTree(cir) as unknown as number
+      if (rebuilt !== h) return false
+      verifiedHandleCache.add(h)
+      return true
+    } finally {
+      elab.cs = prevCs
+    }
+  }
+  if (!verifyHandleCir(def.handle, entrySpec.cir)) {
+    return { ok: false, stage: "coreToTree-mismatch", ms: performance.now() - t0 }
+  }
+  for (const h of prov.usedHandles) {
+    const info = coreByHandle.get(h)
+    if (!info || !verifyHandleCir(h, info.cir)) {
+      return { ok: false, stage: "coreToTree-mismatch", ms: performance.now() - t0 }
+    }
+  }
+
+  // Step 2: Encode verified `known_map`, `peer_table`, `spec_table`, `fn_specs`, `raw_fo_mod`, `opt_fo_mod`, `remap`
+  const tb = treeBuilder(certSession)
+  const leaf = certSession.leaf()
+  const noneH = tb.pair(tb.str("None"), leaf)
+  const someH = (v: number) => tb.pair(tb.str("Some"), v)
+  const xfer = (h: number): number => {
+    let dst = xferMemo.get(h)
+    if (dst === undefined) {
+      dst = certSession.loadTernary!(compileSession.dumpTernary!(h))
+      xferMemo.set(h, dst)
+    }
+    return dst
+  }
+
+  const knownEntries: number[] = []
+  for (const h of prov.usedHandles) {
+    const info = coreByHandle.get(h)!
+    knownEntries.push(tb.pair(xfer(h), encodeCoreExprToDisp(compileSession, certSession, info.cir, xferMemo)))
+  }
+  const knownMapH = tb.list(knownEntries)
+
+  const peerTableH = tb.list(
+    prov.peerTable.map(p => tb.pair(xfer(p.handle), tb.pair(tb.nat(p.fnIdx), tb.nat(p.arity)))),
+  )
+  const specTableH = tb.list(
+    prov.specTable.map(sp =>
+      tb.pair(
+        tb.nat(sp.fnIdx),
+        tb.pair(
+          xfer(sp.peerHandle),
+          tb.pair(
+            tb.nat(sp.paramIdx),
+            tb.pair(
+              tb.nat(sp.targetFnIdx),
+              tb.pair(tb.nat(sp.capCount), tb.pair(tb.nat(sp.remArity), tb.nat(sp.origArity))),
+            ),
+          ),
+        ),
+      ),
+    ),
+  )
+  const asOptH = prov.asApplyHandle !== undefined ? someH(xfer(prov.asApplyHandle)) : noneH
+  const fnSpecsH = tb.list(
+    prov.fnSpecs.map(sp => {
+      if (sp.kind === "top") {
+        const cirH = encodeCoreExprToDisp(compileSession, certSession, sp.cir, xferMemo)
+        const arOpt = sp.expectedArity !== undefined ? someH(tb.nat(sp.expectedArity)) : noneH
+        return tb.pair(tb.str("Top"), tb.pair(cirH, arOpt))
+      }
+      if (sp.kind === "spec") {
+        return tb.pair(
+          tb.str("Spec"),
+          tb.pair(
+            xfer(sp.peerHandle),
+            tb.pair(
+              tb.nat(sp.paramIdx),
+              tb.pair(tb.nat(sp.targetFnIdx), tb.pair(tb.nat(sp.capCount), tb.nat(sp.remArity))),
+            ),
+          ),
+        )
+      }
+      return tb.pair(tb.str("InnerFix"), leaf)
+    }),
+  )
+
+  const { modHandle: rawModH } = encodeFoModuleToDisp(certSession, prov.rawFoModule)
+  const { modHandle: optModH } = encodeFoModuleToDisp(certSession, def.foModule)
+  const remapH = tb.list(prov.remap.map(([r, o]) => tb.pair(tb.nat(r), tb.nat(o))))
+
+  // Step 3: Pure-Disp `Fo.verify_core_mod` (verifies `Core -> rawFoModule`)
+  let vc = certSession.apply(harness.verifyCoreModFn, knownMapH)
+  vc = certSession.apply(vc, peerTableH)
+  vc = certSession.apply(vc, specTableH)
+  vc = certSession.apply(vc, asOptH)
+  vc = certSession.apply(vc, fnSpecsH)
+  vc = certSession.apply(vc, rawModH)
+  if (vc !== leaf) {
+    return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
+  }
+
+  // Step 4: Pure-Disp `Fo.verify_opt_mod` (verifies `rawFoModule -> optFoModule`)
+  let vo = certSession.apply(harness.verifyOptModFn, rawModH)
+  vo = certSession.apply(vo, optModH)
+  vo = certSession.apply(vo, remapH)
+  if (vo !== leaf) {
+    return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
+  }
+
+  // Step 5: Exact hash-consed `WTModule` equality `Fo.compile_mod_tce(optModH) === buildWModule(def.wasmModule)`!
+  const dispProgH = certSession.apply(harness.compileModTceFn, optModH)
+  const tsProgH = buildWModule(certSession, def.wasmModule)
+  if (dispProgH !== tsProgH) {
+    return { ok: false, stage: "compile-mod-tce-mismatch", ms: performance.now() - t0 }
+  }
+
+  return { ok: true, stage: "ok", ms: performance.now() - t0 }
 }
