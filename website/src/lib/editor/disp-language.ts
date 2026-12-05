@@ -4,7 +4,7 @@
 
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
-import { EditorView } from '@codemirror/view'
+import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
 const KEYWORDS = new Set(['use', 'open', 'match', 'if', 'then', 'else', 'raw', 'given'])
 const DECORATORS = new Set(['let', 'test', 'guard', 'freeze', 'license_guard', 'sig', 'base', 'rec', 'record'])
@@ -182,7 +182,10 @@ export const dispEditorTheme = EditorView.theme(
     },
     // inline evaluation notes (LineMark.note) rendered after the line's text
     '.disp-note': {
-      marginLeft: '1.4em',
+      position: 'absolute',
+      left: '1.2em',
+      bottom: '-0.05em',
+      whiteSpace: 'nowrap',
       fontSize: '0.85em',
       fontStyle: 'italic',
       opacity: '0.9',
@@ -264,22 +267,24 @@ export const dispEditorTheme = EditorView.theme(
       background: 'var(--ed-out-fail-bg)',
       color: 'var(--ed-out-fail-fg)'
     },
-    // a def's value ON its line: [tree] → value, capped and ellipsized
+    // a def's value ON its line: zero-width overlay capped to remaining line space
     '.disp-ival': {
+      position: 'absolute',
+      left: '1.0em',
+      bottom: '-0.2em',
       display: 'inline-block',
-      verticalAlign: 'text-bottom',
-      maxWidth: '46ch',
+      maxWidth: 'min(46ch, max(0px, calc(var(--eol-avail, 46ch) - 1.25em)))',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
-      marginLeft: '1.1em',
       padding: '0 0.55em',
       borderRadius: '7px',
       background: 'var(--ed-chip)',
       fontFamily: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
       fontSize: '0.85em',
+      lineHeight: '1.35',
       color: 'var(--ed-out-fg)',
-      transition: 'opacity 0.15s ease, max-width 0.15s ease'
+      transition: 'opacity 0.15s ease'
     },
     '.disp-ival-arrow': {
       opacity: '0.5',
@@ -300,7 +305,7 @@ export const dispEditorTheme = EditorView.theme(
     '.disp-ival-viz svg': { width: '1.05em', height: '1.05em' },
     '.disp-ival.away': {
       opacity: '0.6',
-      maxWidth: '16ch'
+      maxWidth: 'min(16ch, max(0px, calc(var(--eol-avail, 16ch) - 1.25em)))'
     },
     '.disp-ival.away:hover': {
       opacity: '0.85'
@@ -354,4 +359,79 @@ export const dispEditorTheme = EditorView.theme(
   { dark: false }
 )
 
-export const dispLanguageExtensions = [dispStream, syntaxHighlighting(dispHighlight), dispEditorTheme]
+/// Wrap an end-of-line annotation pill inside a 0x0 inline anchor so it never widens
+/// the line, never forces extra line wraps, and never shifts vertical layout on edit.
+export function wrapEolSlot(inner: HTMLElement): HTMLElement {
+  const slot = document.createElement('span')
+  slot.className = 'disp-eol-slot'
+  slot.appendChild(inner)
+  return slot
+}
+
+const eolSlotTheme = EditorView.theme({
+  '.cm-line': {
+    position: 'relative',
+    overflowX: 'clip'
+  },
+  '.disp-eol-slot': {
+    display: 'inline-block',
+    width: '0',
+    height: '0',
+    overflow: 'visible',
+    position: 'relative',
+    verticalAlign: 'baseline'
+  },
+  '.disp-eol-slot.disp-eol-tight > *': {
+    display: 'none'
+  }
+})
+
+const eolMeasurePlugin = ViewPlugin.fromClass(
+  class {
+    private ro: ResizeObserver | null = null
+    constructor(private view: EditorView) {
+      this.schedule()
+      if (typeof ResizeObserver !== 'undefined') {
+        this.ro = new ResizeObserver(() => this.schedule())
+        this.ro.observe(view.scrollDOM)
+      }
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged || u.geometryChanged || u.transactions.some((tr) => tr.effects.length > 0)) {
+        this.schedule()
+      }
+    }
+    private schedule() {
+      this.view.requestMeasure({
+        key: eolMeasurePlugin,
+        read: (v) => {
+          const slots = v.contentDOM.querySelectorAll<HTMLElement>('.disp-eol-slot')
+          if (slots.length === 0) return null
+          const scRight = v.scrollDOM.getBoundingClientRect().right
+          const ctRight = v.contentDOM.getBoundingClientRect().right
+          const rightEdge = Math.min(scRight, ctRight) - 8
+          const out: { el: HTMLElement; avail: number }[] = []
+          for (const el of slots) {
+            const left = el.getBoundingClientRect().left
+            out.push({ el, avail: Math.max(0, Math.floor(rightEdge - left)) })
+          }
+          return out
+        },
+        write: (items) => {
+          if (!items) return
+          for (const { el, avail } of items) {
+            el.style.setProperty('--eol-avail', `${avail}px`)
+            el.classList.toggle('disp-eol-tight', avail < 44)
+          }
+        }
+      })
+    }
+    destroy() {
+      this.ro?.disconnect()
+    }
+  }
+)
+
+export const eolSlotExtension = [eolSlotTheme, eolMeasurePlugin]
+
+export const dispLanguageExtensions = [dispStream, syntaxHighlighting(dispHighlight), dispEditorTheme, ...eolSlotExtension]

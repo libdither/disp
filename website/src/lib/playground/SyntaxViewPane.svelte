@@ -36,6 +36,7 @@
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
+  import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
   import type { RunOutcome } from '$lib/disp/protocol'
   import type { InspectorError } from '$lib/playground/Inspector.svelte'
 
@@ -165,10 +166,10 @@
           this.onErr!(err)
         }
       }
-      return el
+      return wrapEolSlot(el)
     }
-    override ignoreEvent(): boolean {
-      return !this.spec.err
+    override ignoreEvent(e: Event): boolean {
+      return (e.target as HTMLElement).closest('button') != null
     }
   }
 
@@ -329,6 +330,7 @@
         viewLangField,
         tokenHighlightField,
         badgesField,
+        ...eolSlotExtension,
         EditorView.updateListener.of((upd) => {
           if (upd.selectionSet && projection) {
             const head = upd.state.selection.main.head
@@ -675,11 +677,17 @@
     background: color-mix(in oklab, var(--warn) 12%, transparent);
   }
   .svp-cm-wrap :global(.svp-cm-badge) {
+    position: absolute;
+    left: 0.75rem;
+    bottom: -0.2em;
     display: inline-block;
-    margin-left: 0.75rem;
+    max-width: max(0px, calc(var(--eol-avail, 44ch) - 1.1rem));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-mono);
     font-size: 0.74rem;
-    vertical-align: baseline;
+    line-height: 1.35;
   }
   .svp-cm-wrap :global(.svp-cm-pass) {
     color: var(--ok);

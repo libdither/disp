@@ -23,6 +23,7 @@
   import { disp } from '$lib/disp/client.svelte'
   import type { RunOutcome } from '$lib/disp/protocol'
   import DispEditor, { type EditorApi } from '$lib/components/DispEditor.svelte'
+  import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
   import { editorDiagExtensions, setEditorDiags, type EditorDiag } from '$lib/playground/editor-ext'
   import {
     SYNTAX_VIEWS,
@@ -213,7 +214,7 @@ test swap({x, y} => x, 1, 2) = 2
       const el = document.createElement('span')
       el.className = 'wb-cm-hint'
       el.textContent = this.badge.detail ? `${this.badge.text} · ${this.badge.detail}` : this.badge.text
-      return el
+      return wrapEolSlot(el)
     }
   }
 
@@ -438,6 +439,7 @@ test swap({x, y} => x, 1, 2) = 2
           langField,
           tokenField,
           hintsField,
+          ...eolSlotExtension,
           EditorView.updateListener.of((upd) => {
             if (upd.docChanged && !suppressViewEvent) {
               applyViewEdit(upd.state.doc.toString())
@@ -1041,15 +1043,21 @@ test swap({x, y} => x, 1, 2) = 2
     background: color-mix(in oklab, var(--warn) 10%, transparent);
   }
   :global(.wb-cm-hint) {
+    position: absolute;
+    left: 0.75rem;
+    bottom: -0.2em;
     display: inline-block;
-    margin-left: 0.75rem;
+    max-width: max(0px, calc(var(--eol-avail, 44ch) - 1.1rem));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     padding: 0.04rem 0.45rem;
     border-radius: 999px;
     font-family: var(--font-mono);
     font-size: 0.68rem;
+    line-height: 1.35;
     color: var(--warn);
     background: color-mix(in oklab, var(--warn) 14%, transparent);
     border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
-    vertical-align: middle;
   }
 </style>
