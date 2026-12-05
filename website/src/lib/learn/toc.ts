@@ -10,72 +10,68 @@ export interface TocEntry {
 
 export const toc: TocEntry[] = [
   {
-    id: 'motivation',
-    title: 'Motivation',
+    id: 'taste',
+    title: 'Disp in two minutes',
     children: [
-      { id: 'what-is-disp', title: 'What is disp?' },
-      { id: 'why-this-design', title: 'Why does this design exist?' }
+      { id: 'first-program', title: 'A real checked program' },
+      { id: 'the-bet', title: 'The idea behind disp' }
+    ]
+  },
+  {
+    id: 'everyday',
+    title: 'Everyday disp',
+    children: [
+      { id: 'syntax-basics', title: 'Bindings, calls & tests' },
+      { id: 'data-records', title: 'Records, options & lists' },
+      { id: 'modules', title: 'Hermetic modules' }
     ]
   },
   {
     id: 'trees',
-    title: 'From λ-calculus to trees',
+    title: 'One leaf, five rules',
     children: [
-      { id: 'ski', title: 'The SKI detour' },
-      { id: 'tree-calculus', title: 'Tree calculus' },
-      { id: 'five-rules', title: 'The five rules' },
-      { id: 'bracket', title: 'Bracket abstraction' },
+      { id: 'tree-shapes', title: 'Everything is a binary tree' },
+      { id: 'five-rules', title: 'The five rules & triage' },
+      { id: 'ski', title: 'How lambdas become trees' },
       { id: 'hash-consing', title: 'Hash-consing & O(1) equality' }
     ]
   },
   {
-    id: 'source',
-    title: 'A first look at disp',
+    id: 'types',
+    title: 'The type system',
     children: [
-      { id: 'binders', title: 'Binders & application' },
-      { id: 'declarations', title: 'Declarations & tests' },
-      { id: 'modules', title: 'Modules' }
+      { id: 'evaluator-map', title: 'Running code on unknowns' },
+      { id: 'dependent-refine', title: 'Refinements & dependent types' },
+      { id: 'totality', title: 'Totality & recursion' },
+      { id: 'polymorphism', title: 'Polymorphism & opacity' }
     ]
   },
   {
-    id: 'claims',
-    title: 'Claims: a type is a test',
+    id: 'proofs-opt',
+    title: 'Proofs & verified rewrites',
     children: [
-      { id: 'traditions', title: 'Four traditions' },
-      { id: 'booleans', title: 'Booleans are shapes' },
-      { id: 'honest', title: 'Asking every tree' }
+      { id: 'eq-induction', title: 'Equality & induction' },
+      { id: 'guards-opt', title: 'Guards & .opt.disp swaps' },
+      { id: 'search', title: 'Refutation & search' }
     ]
   },
   {
-    id: 'lenses',
-    title: 'Checkers are lenses',
+    id: 'practice',
+    title: 'Writing disp & using agents',
     children: [
-      { id: 'finite', title: 'Proved needs a finite list' },
-      { id: 'lens', title: 'Lenses and their law' },
-      { id: 'rules', title: 'The five rules you trust' },
-      { id: 'floor', title: "Why the floor can't go lower" },
-      { id: 'today', title: 'What runs today' }
+      { id: 'agent-loop', title: 'The Spec → Agent → Kernel loop' },
+      { id: 'trust-checklist', title: 'Trust boundaries & red flags' },
+      { id: 'troubleshooting', title: 'When the checker says no' }
     ]
   },
   {
-    id: 'saying',
-    title: 'What claims can say',
+    id: 'landscape',
+    title: 'Wider landscape & reference',
     children: [
-      { id: 'function-types', title: 'Function types' },
-      { id: 'equality', title: 'Equality' },
-      { id: 'induction', title: 'Induction' },
-      { id: 'search', title: 'Search' }
+      { id: 'beyond-basics', title: 'What else runs today' },
+      { id: 'whats-open', title: 'What is still open' },
+      { id: 'cheatsheet', title: 'Quick reference' },
+      { id: 'glossary', title: 'Glossary & further reading' }
     ]
-  },
-  {
-    id: 'future',
-    title: 'Where it is going',
-    children: [
-      { id: 'pinned', title: 'What runs' },
-      { id: 'designed', title: 'What is designed' },
-      { id: 'open', title: 'What has no argument yet' }
-    ]
-  },
-  { id: 'references', title: 'References' },
-  { id: 'glossary', title: 'Glossary' }
+  }
 ]
