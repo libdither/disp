@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { base } from '$app/paths'
   import { toc } from '$lib/learn/toc'
   import Ch1Taste from '$lib/learn/chapters/Ch1Taste.svelte'
   import Ch2Everyday from '$lib/learn/chapters/Ch2Everyday.svelte'
@@ -42,15 +43,17 @@
 </svelte:head>
 
 <!-- the leaf turns as you read: spring green → summer → gold → russet -->
-<div class="progressbar" style="width:{progress}%" aria-hidden="true">
-  <svg class="tipleaf" viewBox="0 0 16 16" style="transform: rotate({progress * 2.2 - 20}deg)">
-    <path
-      d="M8,1 C12.5,4 12.5,10 8,15 C3.5,10 3.5,4 8,1 Z"
-      fill={progress < 40 ? '#58b368' : progress < 65 ? '#2f9e6e' : progress < 85 ? '#e2b04a' : '#d97b4f'}
-    />
-    <path d="M8,4 L8,12" stroke="rgba(255,255,255,0.6)" stroke-width="1" />
-  </svg>
-</div>
+{#if progress >= 0.5}
+  <div class="progressbar" style="width:{progress}%" aria-hidden="true">
+    <svg class="tipleaf" viewBox="0 0 16 16" style="transform: rotate({progress * 2.2 - 20}deg)">
+      <path
+        d="M8,1 C12.5,4 12.5,10 8,15 C3.5,10 3.5,4 8,1 Z"
+        fill={progress < 40 ? '#58b368' : progress < 65 ? '#2f9e6e' : progress < 85 ? '#e2b04a' : '#d97b4f'}
+      />
+      <path d="M8,4 L8,12" stroke="rgba(255,255,255,0.6)" stroke-width="1" />
+    </svg>
+  </div>
+{/if}
 
 <div class="learn container">
   <button class="nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>
@@ -97,13 +100,14 @@
       <p class="subtitle">
         A practical guide to writing disp and supervising agents that write it: everyday syntax,
         binary trees and five rewrite rules, the self-hosted type checker, and proof-guarded
-        optimizations. Every code block is editable, checked by the real compiler in your tab, and
+        optimizations. Every disp example is editable, checked by the real compiler in your tab, and
         ready to open in the Playground.
       </p>
-      <p class="provenance">
-        Every passing snippet is a region of <code>lib/tests/by_example.test.disp</code>, verified
-        by the test suite and synced with the README; every <em>Break it</em> counterexample is
-        machine-checked to fail as claimed.
+      <p class="roadmap">
+        <strong>Writing disp?</strong> Read §1–§6 or jump into the
+        <a href="{base}/playground/?lesson=t1-leaf">Playground Guide</a>.
+        <strong>Reviewing agent PRs?</strong> Read §1, §2, §4.1, §5.2, and
+        <a href="#practice">§6 (trust boundaries &amp; red flags)</a>.
       </p>
     </header>
 
@@ -210,8 +214,25 @@
     margin: 0 0 0.6rem;
     line-height: 1.1;
   }
-  .subtitle { color: var(--fg-muted); font-size: 1.08rem; margin: 0 0 0.6rem; }
-  .provenance { color: var(--fg-faint); font-size: 0.85rem; font-style: italic; }
+  .subtitle { color: var(--fg-muted); font-size: 1.08rem; margin: 0 0 0.65rem; }
+  .roadmap {
+    color: var(--fg-muted);
+    font-size: 0.88rem;
+    margin: 0;
+    padding: 0.55rem 0.85rem;
+    border-left: 2px solid var(--accent);
+    background: var(--bg-panel);
+    border-radius: 0 8px 8px 0;
+  }
+
+  /* Disable programming ligatures across /learn (inherits into code, pre,
+     CodeMirror, TraceWidget, and embedded SkiTour/TreeVis viewers) so `==`
+     never collapses to `=` and `=>` never renders as invalid-in-disp `⇒`. */
+  .learn,
+  .learn :global(input) {
+    font-variant-ligatures: none;
+    font-feature-settings: 'liga' 0, 'calt' 0;
+  }
 
   .article :global(section) { margin-bottom: 3.2rem; }
   .article :global(h2) {
@@ -257,6 +278,11 @@
     vertical-align: top;
   }
   .article :global(td:first-child), .article :global(th:first-child) { padding-left: 0; }
+  .article :global(table.two-col td:first-child),
+  .article :global(table.two-col th:first-child) {
+    width: 28%;
+    min-width: 11.5rem;
+  }
   .article :global(.math) {
     font-family: 'STIX Two Math', 'Cambria Math', 'Times New Roman', serif;
     font-style: italic;

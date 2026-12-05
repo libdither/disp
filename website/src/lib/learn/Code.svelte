@@ -23,8 +23,6 @@
     verifyTypes?: boolean
     /** Optional counterexample snippet that demonstrates the kernel/guard catching a bug */
     breakIt?: BreakItSample
-    /** Optional Playground Guide lesson id for a follow-up exercise link */
-    lesson?: string
   }
 
   let {
@@ -32,9 +30,10 @@
     runnable = false,
     context = '',
     verifyTypes = false,
-    breakIt,
-    lesson
+    breakIt
   }: Props = $props()
+
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 
   let mounted = $state(false)
   let editor: EditorApi | undefined
@@ -44,12 +43,30 @@
   let outcome = $state<RunOutcome | null>(null)
   let error = $state<string | null>(null)
   let kernelNote = $state(false)
+  let playgroundHref = $state('')
 
   const baseline = $derived(broken && breakIt ? breakIt.code : code)
   const currentDoc = $derived(editedDoc ?? baseline)
   const edited = $derived(editedDoc !== null && editedDoc !== baseline)
   const activeContext = $derived(broken && breakIt?.context != null ? breakIt.context : context)
   const activeVerify = $derived(broken && breakIt?.verifyTypes != null ? breakIt.verifyTypes : verifyTypes)
+
+  // Is the reader currently looking at an unedited "Break it" snippet whose run
+  // behaved as expected (rejected by kernel/guard, or silently accepted for a loophole demo)?
+  const expectAccepted = $derived(broken && breakIt?.expectKind === 'accepted')
+  const expectedBreak = $derived(
+    broken &&
+      !edited &&
+      outcome !== null &&
+      (expectAccepted ? outcome.ok : !outcome.ok)
+  )
+  const fixedBroken = $derived(
+    broken && edited && !expectAccepted && outcome !== null && outcome.ok
+  )
+  const caughtLoophole = $derived(
+    broken && edited && expectAccepted && outcome !== null && (outcome.typeErrors?.length ?? 0) > 0
+  )
+  const resolved = $derived(fixedBroken || caughtLoophole)
 
   onMount(() => {
     mounted = true
@@ -63,6 +80,25 @@
       offset: trimmed.split('\n').length
     }
   }
+
+  // Keep Playground ↗ href synced with the exact current buffer so hover preview,
+  // middle-click, Cmd/Ctrl-click, and left-click all open the same code.
+  $effect(() => {
+    if (!runnable) return
+    const doc = currentDoc
+    const ctx = activeContext
+    const verify = activeVerify
+    let cancelled = false
+    const { src } = fullSource(doc, ctx)
+    void encodeShared(src.trimEnd() + '\n').then((hash) => {
+      if (cancelled) return
+      const q = verify ? '?verify=1' : ''
+      playgroundHref = `${base}/playground/${q}#${hash}`
+    })
+    return () => {
+      cancelled = true
+    }
+  })
 
   function applyMarks(out: RunOutcome, offset: number): void {
     if (!editor) return
@@ -83,8 +119,8 @@
         if (!te.line) continue
         const line = te.line - offset
         if (line < 1) continue
-        const detail = te.reason ? `${te.name}: ${te.reason}` : `${te.name} failed type check`
-        marks.push({ line, kind: 'error', note: '✗', block: detail })
+        const reason = te.reason || 'value does not satisfy its declared type'
+        marks.push({ line, kind: 'error', note: '✗', block: `${te.name}: ${reason}` })
       }
     } else if (out.error && out.errorLine) {
       const line = out.errorLine - offset
@@ -156,13 +192,23 @@
         : Math.max(1, Math.round(outcome.elapsedMs)) + 'ms'
       : ''
   )
+  const summaryParts = $derived.by(() => {
+    if (!outcome) return ''
+    const parts: string[] = []
+    if (outcome.tests.length > 0) parts.push(`${passCount}/${outcome.tests.length} tests`)
+    if (outcome.typeChecked) parts.push('types ✓')
+    if (elapsedLabel) parts.push(elapsedLabel)
+    return parts.join(' · ')
+  })
+  const errorDetail = $derived(error ?? (outcome?.error && !expectedBreak && !caughtLoophole ? outcome.error : null))
 </script>
 
-<div class="codeblock" class:editable={runnable} class:broken>
+<div class="codeblock" class:editable={runnable} class:broken={broken && !resolved} class:fixed={resolved}>
   {#if runnable && mounted}
     <div class="edwrap">
       <DispEditor
         doc={currentDoc}
+        inline
         onDocChange={(d) => (editedDoc = d)}
         onRunFile={() => void run()}
         api={(a) => (editor = a)}
@@ -178,28 +224,27 @@
         <button class="runbtn" onclick={() => void run()} disabled={running} title="Run (Ctrl/⌘-Enter)">
           {#if running}
             <span class="spin"></span>
-            {kernelNote ? 'waking kernel (once per session)…' : activeVerify ? 'checking…' : 'running…'}
+            {kernelNote ? 'waking kernel…' : activeVerify ? 'checking…' : 'running…'}
           {:else}
             ▶ {activeVerify ? 'Run & check' : 'Run'}
           {/if}
         </button>
 
-        {#if outcome}
-          {#if outcome.error}
-            <span class="res bad" title={outcome.error}>
-              ✗ {outcome.error.slice(0, 140)}
-            </span>
-          {:else}
-            <span class="res" class:ok={outcome.ok} class:bad={!outcome.ok}>
-              {#if outcome.tests.length > 0}{passCount}/{outcome.tests.length} tests{/if}{#if outcome.typeChecked}{outcome.tests.length > 0 ? ' · ' : ''}types ✓{/if}
-              · {elapsedLabel}
-            </span>
-          {/if}
-        {:else if error}
-          <span class="res bad" title={error}>✗ {error.slice(0, 140)}</span>
+        {#if expectedBreak}
+          <span class="res warn">
+            {expectAccepted ? '⚠ accepted silently' : '✓ rejected as expected'}{elapsedLabel ? ` · ${elapsedLabel}` : ''}
+          </span>
+        {:else if caughtLoophole}
+          <span class="res ok">✓ loophole caught{elapsedLabel ? ` · ${elapsedLabel}` : ''}</span>
+        {:else if outcome?.error || error}
+          <span class="res bad">✗ {activeVerify ? 'check failed' : 'error'}{elapsedLabel ? ` · ${elapsedLabel}` : ''}</span>
+        {:else if outcome}
+          <span class="res" class:ok={outcome.ok} class:bad={!outcome.ok}>
+            {summaryParts}
+          </span>
         {:else}
           <span class="hint">
-            {activeVerify ? 'kernel checked · editable' : 'editable · Ctrl/⌘-Enter'}
+            {activeVerify ? (coarse ? 'checks types' : 'checks types · Ctrl/⌘-Enter') : (coarse ? 'editable' : 'editable · Ctrl/⌘-Enter')}
           </span>
         {/if}
       </div>
@@ -216,12 +261,12 @@
             disabled={running}
             title={broken ? 'Switch back to the working example' : breakIt.label}
           >
-            {broken ? '↩ Working version' : '⚡ Break it'}
+            {broken ? '↩ Working version' : (breakIt.buttonLabel ?? '⚡ Break it')}
           </button>
         {/if}
         <a
           class="toolbtn pglink"
-          href="{base}/playground/{lesson ? `?lesson=${lesson}` : ''}"
+          href={playgroundHref || `${base}/playground/${activeVerify ? '?verify=1' : ''}`}
           onclick={openInPlayground}
           title="Open this code in the Playground"
         >
@@ -230,9 +275,21 @@
       </div>
     </div>
 
+    {#if errorDetail}
+      <div class="errstrip" role="alert">
+        {@html formatInlineCode(errorDetail.slice(0, 220))}
+      </div>
+    {/if}
+
     {#if broken && breakIt}
-      <div class="breaknote" role="status">
-        <strong>{breakIt.label}:</strong> {@html formatInlineCode(breakIt.why)}
+      <div class="breaknote" class:fixed={resolved} role="status">
+        {#if caughtLoophole}
+          <strong>Loophole closed:</strong> The kernel now catches the bug.
+        {:else if fixedBroken}
+          <strong>Fixed:</strong> {activeVerify ? 'Your edit passes the kernel.' : 'Your edit passes its tests.'}
+        {:else}
+          <strong>{@html formatInlineCode(breakIt.label)}:</strong> {@html formatInlineCode(breakIt.why)}
+        {/if}
       </div>
     {/if}
   {/if}
@@ -251,9 +308,14 @@
   .codeblock.broken {
     border-color: color-mix(in oklab, var(--warn) 65%, var(--border));
   }
+  .codeblock.fixed {
+    border-color: color-mix(in oklab, var(--ok) 65%, var(--border));
+  }
   .code-static {
     margin: 0;
     font-size: 0.82rem;
+    line-height: 1.55;
+    padding: 0.55rem 1rem;
   }
   .codeblock.editable .code-static {
     border: none;
@@ -287,9 +349,21 @@
   .edwrap :global(.cm-activeLine) {
     background: color-mix(in oklab, var(--g2) 5%, transparent);
   }
+  .edwrap :global(.cm-editor:not(.cm-focused) .cm-activeLine) {
+    background: transparent;
+  }
   .edwrap :global(.cm-activeLineGutter) {
     background: transparent;
     color: var(--fg-muted);
+  }
+  .edwrap :global(.cm-editor:not(.cm-focused) .cm-activeLineGutter) {
+    color: var(--fg-faint);
+  }
+  @media (max-width: 640px) {
+    .edwrap :global(.cm-line) {
+      padding-left: calc(1.5ch + 6px);
+      text-indent: -1.5ch;
+    }
   }
 
   .runbar {
@@ -299,7 +373,7 @@
     gap: 0.6rem;
     flex-wrap: wrap;
     border-top: 1px solid var(--border);
-    padding: 0.38rem 0.75rem;
+    padding: 0.42rem 0.75rem;
     background: var(--bg-elev);
     font-size: 0.78rem;
   }
@@ -307,28 +381,30 @@
   .bar-right {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.55rem;
     flex-wrap: wrap;
+    min-width: 0;
   }
   .runbtn {
     display: inline-flex;
     align-items: center;
-    gap: 0.45em;
-    background: none;
-    border: none;
-    color: var(--accent);
+    gap: 0.42em;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    color: var(--bg);
     font: inherit;
-    font-size: 0.78rem;
-    font-weight: 650;
+    font-size: 0.76rem;
+    font-weight: 620;
     cursor: pointer;
-    padding: 0.2em 0;
+    padding: 0.24em 0.72em;
+    transition: filter 0.12s ease, opacity 0.12s ease;
   }
   .runbtn:hover:not(:disabled) {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    filter: brightness(1.07);
   }
   .runbtn:disabled {
-    color: var(--fg-muted);
+    opacity: 0.72;
     cursor: wait;
   }
   .toolbtn {
@@ -339,7 +415,7 @@
     font: inherit;
     font-size: 0.74rem;
     font-weight: 550;
-    padding: 0.18em 0.58em;
+    padding: 0.22em 0.6em;
     cursor: pointer;
     text-decoration: none !important;
     transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
@@ -367,7 +443,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    border: 2px solid var(--accent);
+    border: 2px solid currentColor;
     border-top-color: transparent;
     animation: rot 0.8s linear infinite;
   }
@@ -386,6 +462,17 @@
   .res.bad {
     color: var(--err);
   }
+  .res.warn {
+    color: color-mix(in oklab, var(--warn) 75%, var(--fg));
+  }
+  .errstrip {
+    border-top: 1px solid color-mix(in oklab, var(--err) 30%, var(--border));
+    background: color-mix(in oklab, var(--err) 7%, var(--bg-elev));
+    padding: 0.45rem 0.85rem;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--err);
+  }
   .breaknote {
     border-top: 1px solid color-mix(in oklab, var(--warn) 35%, var(--border));
     background: color-mix(in oklab, var(--warn) 7%, var(--bg-elev));
@@ -393,5 +480,9 @@
     font-size: 0.84rem;
     line-height: 1.5;
     color: var(--fg);
+  }
+  .breaknote.fixed {
+    border-top-color: color-mix(in oklab, var(--ok) 35%, var(--border));
+    background: color-mix(in oklab, var(--ok) 8%, var(--bg-elev));
   }
 </style>

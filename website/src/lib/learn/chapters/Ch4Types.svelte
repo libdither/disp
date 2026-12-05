@@ -2,7 +2,6 @@
   import { base } from '$app/paths'
   import Aside from '../Aside.svelte'
   import Deep from '../Deep.svelte'
-  import Gloss from '../Gloss.svelte'
   import Code from '../Code.svelte'
   import TraceWidget, { type Frame } from '../TraceWidget.svelte'
   import { samples } from '../code-samples'
@@ -10,22 +9,27 @@
   const checkFrames: Frame[] = [
     {
       title: '1. Start with a symbolic unknown.',
+      state: 'env: u : Bool   (unforgeable handle)',
       html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the evaluator creates an unforgeable symbolic handle <code>u</code> and installs <code>Bool</code>\'s assumption layer on the evaluator.'
     },
     {
       title: '2. Run the body on the unknown.',
-      html: 'The evaluator runs <code>if (u) &#123; 1 &#125; else &#123; 0 &#125;</code> — which is a triage on <code>u</code>. Ordinary concrete trees never reach an unknown, so normal execution runs at full speed.'
+      state: 'eval: if (u) { 1 } else { 0 }   →   triage(..., u)',
+      html: 'The evaluator runs <code>if (u) &#123; 1 &#125; else &#123; 0 &#125;</code> — which is a triage on <code>u</code>.'
     },
     {
       title: '3. Triage triggers a sound split.',
+      state: 'branch 1: u := t (true)   |   branch 2: u := t(t) (false)',
       html: 'Because <code>u</code> carries <code>Bool</code>\'s assumption layer, triaging <code>u</code> forks evaluation into the two shapes <code>Bool</code> covers: <code>u := t</code> (<code>true</code>) and <code>u := t(t)</code> (<code>false</code>).'
     },
     {
       title: '4. Check every branch against the return type.',
+      state: 'branch 1: 1 : Nat ✓   |   branch 2: 0 : Nat ✓   ⇒   ACCEPT',
       html: 'Branch 1 reduces to <code>1</code> and passes <code>Nat</code>. Branch 2 reduces to <code>0</code> and passes <code>Nat</code>. Both branches succeeded, so the kernel accepts <code>bool_to_nat</code> for every possible <code>Bool</code>.'
     },
     {
       title: '5. What if a branch fails?',
+      state: 'sneaky(t(t)) = t(t)   →   Nat(t(t)) = false   ⇒   REJECT',
       html: 'For <code>sneaky : Bool -&gt; Nat := &#123;b&#125; =&gt; b</code>, branch 2 returns <code>t(t)</code> (<code>false</code>), which fails <code>Nat</code>\'s shape check — the kernel rejects it immediately instead of trusting unit tests.'
     }
   ]
@@ -35,50 +39,46 @@
   <h2 id="types"><span class="secnum">Section 4</span>The type system</h2>
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
-    outside the language. Disp takes a much simpler approach, laid out in
-    <a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM_GOALS.md" target="_blank" rel="noopener">TYPE_SYSTEM_GOALS.md</a>
-    and specified in
-    <a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM.typ" target="_blank" rel="noopener">TYPE_SYSTEM.typ</a>:
-    <strong>a type's meaning is operational refutation, and the type checker is the evaluator
-    itself, running your program on symbolic unknowns.</strong>
+    outside the language. Disp's checker is written in disp (<a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM_GOALS.md" target="_blank" rel="noopener">TYPE_SYSTEM_GOALS.md</a>,
+    <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>):
+    <strong>it runs your program on symbolic unknowns using the exact same evaluator.</strong>
   </p>
 
   <h3 id="evaluator-map">4.1 · Running code on unknowns</h3>
   <p>
-    What does it mean for a program <code>v</code> to have type <code>T</code>? Semantically,
-    <code>T</code> defines a search for a concrete counterexample — a value or input where
-    <code>v</code> produces a fault. Members of <code>T</code> are the programs that never fault.
+    To check <code>bool_to_nat : Bool -&gt; Nat</code> from Section 1, disp runs the body on a
+    symbolic stand-in for "some <code>Bool</code>". Step through what happens:
   </p>
+  <TraceWidget
+    title="Inside one typecheck"
+    codeTitle="bool_to_nat : Bool -> Nat"
+    intro="The kernel runs the tree-calculus evaluator upgraded with one assumption layer per argument."
+    frames={checkFrames}
+  />
   <p>
-    You cannot test infinitely many inputs one by one, so every built-in type in disp is a callable
-    <code>(check, assume)</code> pair written in disp itself (<code>lib/kernel/</code>):
+    That trace shows the two jobs every type performs. Semantically, a type <code>T</code> defines a
+    search for a concrete counterexample (a value or input where <code>v</code> faults); members of
+    <code>T</code> are the programs that never fault. Since you cannot test infinitely many inputs
+    one by one, every built-in type in <code>lib/kernel/</code> is a callable
+    <code>(check, assume)</code> pair written in disp:
   </p>
   <ul>
     <li>
-      <strong><code>check</code></strong> tests a candidate value inside the guarded evaluator (and
-      doubles as a direct boolean test when you call <code>Nat(3)</code> or
+      <strong><code>check</code></strong> tests a candidate value inside the guarded evaluator (step
+      4 above — and doubles as a direct boolean test when you call <code>Nat(3)</code> or
       <code>(Nat -&gt; Nat)(succ)</code>).
     </li>
     <li>
       <strong><code>assume</code></strong> is a map <code>Eval -&gt; Eval</code> that upgrades the
-      evaluator with sound shortcuts for a symbolic unknown of type <code>T</code> — for example,
-      teaching it that a <code>Bool</code> splits into <code>t</code> and <code>t(t)</code>, or
-      that a <code>Nat</code> splits into <code>0</code> and <code>succ(k)</code>.
+      evaluator with sound shortcuts for a symbolic unknown of type <code>T</code> (steps 1 and 3 —
+      teaching it that a <code>Bool</code> splits into <code>t</code> and <code>t(t)</code>, or that
+      a <code>Nat</code> splits into <code>0</code> and <code>succ(k)</code>).
     </li>
   </ul>
   <p>
-    Step through what actually happens inside the kernel when it checks
-    <code>bool_to_nat : Bool -&gt; Nat</code> from Section 1:
-  </p>
-  <TraceWidget
-    title="Inside one typecheck: bool_to_nat : Bool -> Nat"
-    intro="The kernel runs the exact same tree-calculus evaluator, upgraded with one assumption layer per argument."
-    frames={checkFrames}
-  />
-  <p>
-    Because every type is just a self-contained program with no closed grammar of types, any
-    ordinary boolean predicate works as a type too (the kernel falls back to running it directly
-    and deriving its constructor cases). Built-in formers simply carry faster, vetted shortcuts.
+    Because there is no closed grammar of types, any ordinary boolean predicate works as a type too
+    (the kernel falls back to running it directly and deriving its constructor cases). Built-in
+    formers simply carry faster, vetted shortcuts.
   </p>
   <Deep title="How the evaluator-map kernel stays sound (and how it is proved)">
     <p>
@@ -155,7 +155,6 @@
     context={samples['types-dependent'].context}
     verifyTypes={samples['types-dependent'].verifyTypes}
     breakIt={samples['types-dependent'].breakIt}
-    lesson={samples['types-dependent'].lesson}
   />
 
   <h3 id="totality">4.3 · Totality and recursion</h3>
@@ -171,8 +170,10 @@
     When you genuinely want general recursion that does not shrink structurally (like dividing by
     two in <code>log2_floor</code>), opt in explicitly with <code>PartialFn(A, B)</code>. That
     marks partial correctness clearly in the signature so neither a reader nor a proof can confuse
-    it with a total function. Hit <strong>Break it</strong> below to watch the kernel catch an
-    infinite loop:
+    it with a total function. In <code>log2_floor</code> below, the inline ascription
+    <code>(Nat.halve : Nat -&gt; Nat)</code> tells the checker to treat <code>Nat.halve(n)</code>
+    abstractly as a <code>Nat</code> instead of symbolically unfolding its loop body. Hit
+    <strong>Break it</strong> to watch the kernel catch an infinite loop:
   </p>
   <Code
     code={samples['types-totality'].code}
@@ -180,7 +181,6 @@
     context={samples['types-totality'].context}
     verifyTypes={samples['types-totality'].verifyTypes}
     breakIt={samples['types-totality'].breakIt}
-    lesson={samples['types-totality'].lesson}
   />
 
   <h3 id="polymorphism">4.4 · Polymorphism and opacity</h3>
@@ -203,7 +203,6 @@
     context={samples['types-poly'].context}
     verifyTypes={samples['types-poly'].verifyTypes}
     breakIt={samples['types-poly'].breakIt}
-    lesson={samples['types-poly'].lesson}
   />
   <Aside title="Universe levels without paradoxes.">
     <p>
