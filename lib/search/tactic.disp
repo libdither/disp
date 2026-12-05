@@ -1,0 +1,55 @@
+// Pure-Disp Congruence-Closure Proof Tactic built directly on `lib/search/egraph.disp`.
+// Decides ground equational goals `lhs == rhs` modulo hypotheses `[h_0 == k_0, ...]` by
+// inserting all terms into the e-graph and closing under union + congruence.
+// Auto-compiles to native `WTModule` via Phase F0a (`auto-compile.ts`).
+// lint-allow-file(no-tree-type)
+raw {
+	open use raw "../prelude.disp"
+	open use raw "../list.disp"
+	open use raw "egraph.disp"
+
+	/// Term constructor for congruence goals: `tac_term("f", [a, b])`.
+	tac_term : Tree -> List(Tree) -> Tree := {op, children} => pair(op, children)
+	tac_atom : Tree -> Tree := {name} => pair(name, [])
+
+	/// Intern a recursive term `pair(op, children)` into e-graph `eg`, returning `pair(eg', cid)`.
+	rec tac_intern : Tree -> Tree -> Tree := {eg, term} => {
+		let r_ch := fix({go, cur_eg, xs} =>
+			if (xs.is_nil) { pair(cur_eg, []) }
+			else {
+				let r1 := tac_intern(cur_eg, xs.head)
+				let r2 := go(r1.fst, xs.tail)
+				pair(r2.fst, cons(r1.snd, r2.snd))
+			})(eg, term.snd)
+		eg_add_node(r_ch.fst, pair(term.fst, r_ch.snd))
+	}
+
+	/// Repeatedly run congruence closure rebuild until fixed point (bounded by `fuel`).
+	rec tac_rebuild_fix : Tree -> Nat -> Tree := {eg, fuel} =>
+		if (is_zero(fuel)) { eg }
+		else {
+			let (parent, nodes, next_id) := eg
+			let p2 := eg_rebuild_go(parent, [], nodes)
+			if (p2 == parent) { eg }
+			else { tac_rebuild_fix(pair(p2, pair(nodes, next_id)), nat_pred(fuel)) }
+		}
+
+	/// Assert a list of ground equality hypotheses `hyps : List(Pair(Term, Term))` into `eg`.
+	rec tac_assume_all : Tree -> List(Tree) -> Tree := {eg, hyps} =>
+		if (hyps.is_nil) { tac_rebuild_fix(eg, 16) }
+		else {
+			let r1 := tac_intern(eg, hyps.head.fst)
+			let r2 := tac_intern(r1.fst, hyps.head.snd)
+			let eg2 := eg_merge(r2.fst, r1.snd, r2.snd)
+			tac_assume_all(eg2, hyps.tail)
+		}
+
+	/// Congruence-closure decision procedure: returns `true` iff `lhs == rhs` follows from
+	/// `hyps` by reflexivity, symmetry, transitivity, and congruence.
+	tac_congruence : List(Tree) -> Tree -> Tree -> Bool := {hyps, lhs, rhs} => {
+		let r1 := tac_intern(eg_empty, lhs)
+		let r2 := tac_intern(r1.fst, rhs)
+		let eg_closed := tac_assume_all(r2.fst, hyps)
+		eg_equiv(eg_closed, r1.snd, r2.snd)
+	}
+}
