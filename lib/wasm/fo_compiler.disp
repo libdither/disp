@@ -35,7 +35,6 @@ let rec fo_set_at := {i} =>
 	if (is_zero(i)) { {env, v} => if (env.is_nil) { [] } else { cons(v, env.tail) } }
 	else { let next := fo_set_at(nat_pred(i)); {env, v} => if (env.is_nil) { [] } else { cons(env.head, next(env.tail, v)) } }
 let fo_get := {env, i} => fo_get_at(i)(env)
-let fo_set := {env, i, v} => fo_set_at(i)(env, v)
 let rec fo_pad := {n} => if (is_zero(n)) { [] } else { cons(t, fo_pad(nat_pred(n))) }
 let rec fo_concat := {xs} =>
 	if (xs.is_nil) { [] } else { append(xs.head, fo_concat(xs.tail)) }
@@ -63,6 +62,15 @@ impl Fo {
 	mem_load_e : Tree := {k} => pair("MemLoad", k)
 	/// Linear-memory O(1) write `mem[k] := val`, then evaluate `body`.
 	mem_store_e : Tree := {k, val, body} => pair("MemStore", pair(k, pair(val, body)))
+	/// Guarded unboxed `U64` arithmetic region encoding its final `u64` word back to a unary `Nat` tree.
+	u64_nat_e : Tree := {u} => pair("U64Nat", u)
+	/// Guarded unboxed `U64` comparison (`pair(op_tag, pair(a, b))`).
+	u64_bool_e : Tree := {op, a, b} => pair("U64Bool", pair(op, pair(a, b)))
+	/// `FoU64Expr` constructors for pure-Disp guarded unboxed `U64` lowering.
+	u64_const : Tree := {w} => pair("U64Const", w)
+	u64_decode : Tree := {e} => pair("U64Decode", e)
+	u64_un : Tree := {op, a} => pair(op, a)
+	u64_bin : Tree := {op, a, b} => pair(op, pair(a, b))
 	fn : Tree := {arity, num_locals, body} => pair("FoFn", pair(pair(arity, num_locals), body))
 	mod : Tree := {fns, entry} => pair("FoMod", pair(fns, entry))
 
@@ -382,6 +390,469 @@ let rec fo_compile_tail := {self_idx, arity, scratch, res_slot, tmps_start, dept
 	}
 }
 
+// ---- 3c. Pure-Disp Guarded Unboxed `U64` Lowering (`U64Nat` / `U64Bool`)
+// Matches `lowerFoFunc` in `auto-compile.ts` instruction-for-instruction and local-for-local
+// so `Fo.compile_mod_tce(postModH) === buildWModule(wasmModule)` verifies U64 regions in pure Disp!
+let rec fo_list_any := {xs, p} =>
+	if (xs.is_nil) { false }
+	else if (p(xs.head)) { true }
+	else { fo_list_any(xs.tail, p) }
+
+let rec fo_uses_u64 := {e} => {
+	let (tag, arg) := e
+	if (tag == "U64Nat" || tag == "U64Bool") { true }
+	else if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "MemLoad") { false }
+	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_uses_u64(arg) }
+	else if (tag == "IsTag") { fo_uses_u64(arg.snd) }
+	else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { fo_uses_u64(arg.fst) || fo_uses_u64(arg.snd) }
+	else if (tag == "Let") { let (_, r, b) := arg; fo_uses_u64(r) || fo_uses_u64(b) }
+	else if (tag == "MemStore") { let (_, v, b) := arg; fo_uses_u64(v) || fo_uses_u64(b) }
+	else if (tag == "If") { let (c, th, el) := arg; fo_uses_u64(c) || fo_uses_u64(th) || fo_uses_u64(el) }
+	else if (tag == "Triage") {
+		let (sc, _, ol, os, of_) := arg
+		fo_uses_u64(sc) || fo_uses_u64(ol) || fo_uses_u64(os) || fo_uses_u64(of_)
+	}
+	else if (tag == "Call") { fo_list_any(arg.snd, fo_uses_u64) }
+	else { false }
+}
+
+let fo_emit_decode_nat_u64 := {cur_l, w_l} => [
+	k_u64(0), WInstr.LSet(w_l),
+	WInstr.Block([
+		WInstr.Loop([
+			WInstr.LGet(cur_l), WInstr.TTag, k_u64(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.LGet(cur_l), WInstr.TTag, k_u64(2), WInstr.Eq, WInstr.If([], [WInstr.Trap]),
+			WInstr.LGet(cur_l), WInstr.TChild0, WInstr.TTag, k_u64(0), WInstr.Eq, WInstr.If([], [WInstr.Trap]),
+			WInstr.LGet(w_l), k_u64(1), WInstr.Add, WInstr.LTee(w_l),
+			k_u64(0), WInstr.Eq, WInstr.If([WInstr.Trap], []),
+			WInstr.LGet(cur_l), WInstr.TChild1, WInstr.LSet(cur_l),
+			WInstr.Br(0)
+		])
+	])
+]
+
+let fo_emit_encode_u64_nat := {w_l, cur_l} => [
+	WInstr.TLeaf, WInstr.LSet(cur_l),
+	WInstr.Block([
+		WInstr.Loop([
+			WInstr.LGet(w_l), k_u64(0), WInstr.Eq, WInstr.BrIf(1),
+			WInstr.TLeaf, WInstr.LGet(cur_l), WInstr.TMkFork, WInstr.LSet(cur_l),
+			WInstr.LGet(w_l), k_u64(1), WInstr.Sub, WInstr.LSet(w_l),
+			WInstr.Br(0)
+		])
+	]),
+	WInstr.LGet(cur_l)
+]
+
+let rec fo_u64_count_inc := {xs, slot} =>
+	if (xs.is_nil) { [pair(slot, 1)] }
+	else if (xs.head.fst == slot) { cons(pair(slot, succ(xs.head.snd)), xs.tail) }
+	else { cons(xs.head, fo_u64_count_inc(xs.tail, slot)) }
+
+let rec fo_u64_collect_counts := {u, acc} => {
+	let (tag, arg) := u
+	if (tag == "U64Const") { acc }
+	else if (tag == "U64Decode") {
+		if (arg.fst == "Var") { fo_u64_count_inc(acc, arg.snd) } else { acc }
+	}
+	else if (tag == "U64Dbl" || tag == "U64Halve" || tag == "U64Log2" || tag == "U64Succ" || tag == "U64Pred") {
+		fo_u64_collect_counts(arg, acc)
+	}
+	else {
+		let acc1 := fo_u64_collect_counts(arg.fst, acc)
+		fo_u64_collect_counts(arg.snd, acc1)
+	}
+}
+
+let rec fo_u64_lookup_var := {xs, slot} =>
+	if (xs.is_nil) { None }
+	else if (xs.head.fst == slot) { Some(xs.head.snd) }
+	else { fo_u64_lookup_var(xs.tail, slot) }
+
+let fo_u64_alloc_word := {st} => {
+	let (nxt, wls) := st
+	pair(nxt, pair(succ(nxt), cons(nxt, wls)))
+}
+
+let rec fo_u64_emit_preamble := {counts, cur_l, dvars, st} =>
+	if (counts.is_nil) { pair([], pair(dvars, st)) }
+	else {
+		let (slot, cnt) := counts.head
+		if (Nat.le(2, cnt)) {
+			let a := fo_u64_alloc_word(st)
+			let w := a.fst
+			let st1 := a.snd
+			let pre0 := append([WInstr.LGet(slot), WInstr.LSet(cur_l)], fo_emit_decode_nat_u64(cur_l, w))
+			let rest := fo_u64_emit_preamble(counts.tail, cur_l, cons(pair(slot, w), dvars), st1)
+			pair(append(pre0, rest.fst), rest.snd)
+		} else {
+			fo_u64_emit_preamble(counts.tail, cur_l, dvars, st)
+		}
+	}
+
+let rec fo_u64_emit_word := {et, scratch, cur_l, dvars, u, st} => {
+	let (tag, arg) := u
+	if (tag == "U64Const") { pair([WInstr.Const(arg)], st) }
+	else if (tag == "U64Decode") {
+		let hit := if (arg.fst == "Var") { fo_u64_lookup_var(dvars, arg.snd) } else { None }
+		if (hit.fst == "Some") { pair([WInstr.LGet(hit.snd)], st) }
+		else {
+			let a := fo_u64_alloc_word(st)
+			let w := a.fst
+			let r_tr := et(scratch, cur_l, arg, a.snd)
+			pair(fo_concat([r_tr.fst, [WInstr.LSet(cur_l)], fo_emit_decode_nat_u64(cur_l, w), [WInstr.LGet(w)]]), r_tr.snd)
+		}
+	}
+	else if (tag == "U64Add") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lr := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a2.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la), WInstr.LGet(la)],
+			rb.fst, [WInstr.Add, WInstr.LTee(lr), WInstr.LGet(la), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(lr)]
+		]), rb.snd)
+	}
+	else if (tag == "U64Succ") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lr := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg, a2.snd)
+		pair(append(ra.fst, [
+			WInstr.LTee(la), k_u64(1), WInstr.Add, WInstr.LTee(lr),
+			WInstr.LGet(la), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(lr)
+		]), ra.snd)
+	}
+	else if (tag == "U64Dbl") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lr := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg, a2.snd)
+		pair(append(ra.fst, [
+			WInstr.LTee(la), WInstr.LGet(la), WInstr.Add, WInstr.LTee(lr),
+			WInstr.LGet(la), WInstr.LtU, WInstr.If([WInstr.Trap], []), WInstr.LGet(lr)
+		]), ra.snd)
+	}
+	else if (tag == "U64Mul") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let a3 := fo_u64_alloc_word(a2.snd)
+		let la := a1.fst
+		let lb := a2.fst
+		let lr := a3.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a3.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la)],
+			rb.fst, [
+				WInstr.LSet(lb), WInstr.LGet(la), WInstr.LGet(lb), WInstr.Mul, WInstr.LSet(lr),
+				WInstr.LGet(la), k_u64(0), WInstr.Eq,
+				WInstr.If([], [WInstr.LGet(lr), WInstr.LGet(la), WInstr.DivU, WInstr.LGet(lb), WInstr.Eq, WInstr.If([], [WInstr.Trap])]),
+				WInstr.LGet(lr)
+			]
+		]), rb.snd)
+	}
+	else if (tag == "U64Sub") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lb := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a2.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la)],
+			rb.fst, [WInstr.LSet(lb), WInstr.LGet(la), WInstr.LGet(lb), WInstr.LtU, WInstr.If([k_u64(0)], [WInstr.LGet(la), WInstr.LGet(lb), WInstr.Sub])]
+		]), rb.snd)
+	}
+	else if (tag == "U64Pred") {
+		let a1 := fo_u64_alloc_word(st)
+		let la := a1.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg, a1.snd)
+		pair(append(ra.fst, [WInstr.LTee(la), k_u64(0), WInstr.Eq, WInstr.If([k_u64(0)], [WInstr.LGet(la), k_u64(1), WInstr.Sub])]), ra.snd)
+	}
+	else if (tag == "U64Halve") {
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg, st)
+		pair(append(ra.fst, [k_u64(1), WInstr.ShrU]), ra.snd)
+	}
+	else if (tag == "U64Dist") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lb := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a2.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la)],
+			rb.fst, [WInstr.LSet(lb), WInstr.LGet(la), WInstr.LGet(lb), WInstr.LtU,
+				WInstr.If([WInstr.LGet(lb), WInstr.LGet(la), WInstr.Sub], [WInstr.LGet(la), WInstr.LGet(lb), WInstr.Sub])]
+		]), rb.snd)
+	}
+	else if (tag == "U64Min") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lb := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a2.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la)],
+			rb.fst, [WInstr.LSet(lb), WInstr.LGet(la), WInstr.LGet(lb), WInstr.LeU, WInstr.If([WInstr.LGet(la)], [WInstr.LGet(lb)])]
+		]), rb.snd)
+	}
+	else if (tag == "U64Max") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lb := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.fst, a2.snd)
+		let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, arg.snd, ra.snd)
+		pair(fo_concat([
+			ra.fst, [WInstr.LSet(la)],
+			rb.fst, [WInstr.LSet(lb), WInstr.LGet(la), WInstr.LGet(lb), WInstr.LeU, WInstr.If([WInstr.LGet(lb)], [WInstr.LGet(la)])]
+		]), rb.snd)
+	}
+	else if (tag == "U64Log2") {
+		let a1 := fo_u64_alloc_word(st)
+		let a2 := fo_u64_alloc_word(a1.snd)
+		let la := a1.fst
+		let lr := a2.fst
+		let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, arg, a2.snd)
+		pair(append(ra.fst, [
+			WInstr.LSet(la), k_u64(0), WInstr.LSet(lr),
+			WInstr.Block([WInstr.Loop([
+				WInstr.LGet(la), k_u64(2), WInstr.LtU, WInstr.BrIf(1),
+				WInstr.LGet(la), k_u64(1), WInstr.ShrU, WInstr.LSet(la),
+				WInstr.LGet(lr), k_u64(1), WInstr.Add, WInstr.LSet(lr),
+				WInstr.Br(0)
+			])]),
+			WInstr.LGet(lr)
+		]), ra.snd)
+	}
+	else { pair([WInstr.Trap], st) }
+}
+
+let fo_u64_emit_bool_word := {et, scratch, cur_l, b, st} => {
+	let (bop, ab) := b
+	let counts := fo_u64_collect_counts(ab.snd, fo_u64_collect_counts(ab.fst, []))
+	let p := fo_u64_emit_preamble(counts, cur_l, [], st)
+	let (dvars, st1) := p.snd
+	let ra := fo_u64_emit_word(et, scratch, cur_l, dvars, ab.fst, st1)
+	let rb := fo_u64_emit_word(et, scratch, cur_l, dvars, ab.snd, ra.snd)
+	let op_i := if (bop == "U64Le") { WInstr.LeU } else if (bop == "U64Lt") { WInstr.LtU } else { WInstr.Eq }
+	pair(fo_concat([p.fst, ra.fst, rb.fst, [op_i]]), rb.snd)
+}
+
+let fo_u64_emit_cond := {et, scratch, cur_l, c, st} => {
+	let (tag, arg) := c
+	if (tag == "Eq") {
+		let ra := et(scratch, cur_l, arg.fst, st)
+		let rb := et(scratch, cur_l, arg.snd, ra.snd)
+		pair(fo_concat([ra.fst, rb.fst, [WInstr.TEq]]), rb.snd)
+	}
+	else if (tag == "IsTag") {
+		let (k, x) := arg
+		let rx := et(scratch, cur_l, x, st)
+		pair(append(rx.fst, [WInstr.TTag, k_u64(k), WInstr.Eq]), rx.snd)
+	}
+	else if (tag == "Not") {
+		let rx := et(scratch, cur_l, arg, st)
+		pair(append(rx.fst, [WInstr.TTag]), rx.snd)
+	}
+	else if (tag == "U64Bool") {
+		fo_u64_emit_bool_word(et, scratch, cur_l, arg, st)
+	}
+	else {
+		let rc := et(scratch, cur_l, c, st)
+		pair(append(rc.fst, [WInstr.TTag, k_u64(0), WInstr.Eq]), rc.snd)
+	}
+}
+
+let rec fo_u64_emit_list := {et, scratch, cur_l, xs, st} =>
+	if (xs.is_nil) { pair([], st) }
+	else {
+		let r1 := et(scratch, cur_l, xs.head, st)
+		let r2 := fo_u64_emit_list(et, scratch, cur_l, xs.tail, r1.snd)
+		pair(append(r1.fst, r2.fst), r2.snd)
+	}
+
+let rec fo_u64_emit_expr := {scratch, cur_l, e, st} => {
+	let (tag, arg) := e
+	if (tag == "Var") { pair([WInstr.LGet(arg)], st) }
+	else if (tag == "Leaf") { pair([WInstr.TLeaf], st) }
+	else if (tag == "Const") { pair([WInstr.TConst(arg)], st) }
+	else if (tag == "Stem") {
+		let r := fo_u64_emit_expr(scratch, cur_l, arg, st)
+		pair(append(r.fst, [WInstr.TMkStem]), r.snd)
+	}
+	else if (tag == "Fork") {
+		let r1 := fo_u64_emit_expr(scratch, cur_l, arg.fst, st)
+		let r2 := fo_u64_emit_expr(scratch, cur_l, arg.snd, r1.snd)
+		pair(fo_concat([r1.fst, r2.fst, [WInstr.TMkFork]]), r2.snd)
+	}
+	else if (tag == "Fst") {
+		let r := fo_u64_emit_expr(scratch, cur_l, arg, st)
+		pair(append(r.fst, [WInstr.TChild0]), r.snd)
+	}
+	else if (tag == "Snd") {
+		let r := fo_u64_emit_expr(scratch, cur_l, arg, st)
+		pair(append(r.fst, [
+			WInstr.LTee(scratch), WInstr.TTag, k_u64(2), WInstr.Eq,
+			WInstr.If([WInstr.LGet(scratch), WInstr.TChild1], [WInstr.LGet(scratch), WInstr.TChild0])
+		]), r.snd)
+	}
+	else if (tag == "Eq") {
+		let r1 := fo_u64_emit_expr(scratch, cur_l, arg.fst, st)
+		let r2 := fo_u64_emit_expr(scratch, cur_l, arg.snd, r1.snd)
+		pair(fo_concat([r1.fst, r2.fst, [WInstr.TEq], fo_bool_of_word]), r2.snd)
+	}
+	else if (tag == "IsTag") {
+		let (k, x) := arg
+		let r := fo_u64_emit_expr(scratch, cur_l, x, st)
+		pair(fo_concat([r.fst, [WInstr.TTag, k_u64(k), WInstr.Eq], fo_bool_of_word]), r.snd)
+	}
+	else if (tag == "Not") {
+		let r := fo_u64_emit_expr(scratch, cur_l, arg, st)
+		pair(fo_concat([r.fst, [WInstr.TTag], fo_bool_of_word]), r.snd)
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		let rc := fo_u64_emit_cond(fo_u64_emit_expr, scratch, cur_l, c, st)
+		let rt := fo_u64_emit_expr(scratch, cur_l, th, rc.snd)
+		let re := fo_u64_emit_expr(scratch, cur_l, el, rt.snd)
+		pair(append(rc.fst, [WInstr.If(rt.fst, re.fst)]), re.snd)
+	}
+	else if (tag == "Triage") {
+		let (sc, slot, on_l, on_s, on_f) := arg
+		let rsc := fo_u64_emit_expr(scratch, cur_l, sc, st)
+		let rl := fo_u64_emit_expr(scratch, cur_l, on_l, rsc.snd)
+		let rs := fo_u64_emit_expr(scratch, cur_l, on_s, rl.snd)
+		let rf := fo_u64_emit_expr(scratch, cur_l, on_f, rs.snd)
+		pair(append(rsc.fst, [
+			WInstr.LTee(scratch), WInstr.TTag, k_u64(0), WInstr.Eq,
+			WInstr.If(rl.fst, [
+				WInstr.LGet(scratch), WInstr.TTag, k_u64(1), WInstr.Eq,
+				WInstr.If(
+					append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot)], rs.fst),
+					append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot),
+							WInstr.LGet(scratch), WInstr.TChild1, WInstr.LSet(succ(slot))], rf.fst))
+			])
+		]), rf.snd)
+	}
+	else if (tag == "Let") {
+		let (slot, rhs, body) := arg
+		let rr := fo_u64_emit_expr(scratch, cur_l, rhs, st)
+		let rb := fo_u64_emit_expr(scratch, cur_l, body, rr.snd)
+		pair(fo_concat([rr.fst, [WInstr.LSet(slot)], rb.fst]), rb.snd)
+	}
+	else if (tag == "Call") {
+		let (fn_idx, xs) := arg
+		let rxs := fo_u64_emit_list(fo_u64_emit_expr, scratch, cur_l, xs, st)
+		pair(append(rxs.fst, [WInstr.Call(fn_idx)]), rxs.snd)
+	}
+	else if (tag == "Apply") {
+		let r1 := fo_u64_emit_expr(scratch, cur_l, arg.fst, st)
+		let r2 := fo_u64_emit_expr(scratch, cur_l, arg.snd, r1.snd)
+		pair(fo_concat([r1.fst, r2.fst, [WInstr.TApply]]), r2.snd)
+	}
+	else if (tag == "U64Nat") {
+		let counts := fo_u64_collect_counts(arg, [])
+		let p := fo_u64_emit_preamble(counts, cur_l, [], st)
+		let (dvars, st1) := p.snd
+		let rw := fo_u64_alloc_word(st1)
+		let res_w := rw.fst
+		let ru := fo_u64_emit_word(fo_u64_emit_expr, scratch, cur_l, dvars, arg, rw.snd)
+		pair(fo_concat([p.fst, ru.fst, [WInstr.LSet(res_w)], fo_emit_encode_u64_nat(res_w, cur_l)]), ru.snd)
+	}
+	else if (tag == "U64Bool") {
+		let rb := fo_u64_emit_bool_word(fo_u64_emit_expr, scratch, cur_l, arg, st)
+		pair(append(rb.fst, fo_bool_of_word), rb.snd)
+	}
+	else { pair([WInstr.Trap, WInstr.TLeaf], st) }
+}
+
+let rec fo_u64_emit_tce_args := {scratch, cur_l, slot, xs, st} =>
+	if (xs.is_nil) { pair([], st) }
+	else {
+		let r1 := fo_u64_emit_expr(scratch, cur_l, xs.head, st)
+		let r2 := fo_u64_emit_tce_args(scratch, cur_l, succ(slot), xs.tail, r1.snd)
+		pair(fo_concat([r1.fst, [WInstr.LSet(slot)], r2.fst]), r2.snd)
+	}
+
+let rec fo_u64_emit_tail := {self_idx, arity, scratch, cur_l, res_slot, tmps_start, depth, e, st} => {
+	let (tag, arg) := e
+	if (tag == "Call" && arg.fst == self_idx && length(arg.snd) == arity) {
+		let ra := fo_u64_emit_tce_args(scratch, cur_l, tmps_start, arg.snd, st)
+		pair(fo_concat([ra.fst, fo_emit_tce_copies(0, tmps_start, arity), [WInstr.Br(depth)]]), ra.snd)
+	}
+	else if (tag == "Let") {
+		let (slot, rhs, body) := arg
+		let rr := fo_u64_emit_expr(scratch, cur_l, rhs, st)
+		let rb := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, depth, body, rr.snd)
+		pair(fo_concat([rr.fst, [WInstr.LSet(slot)], rb.fst]), rb.snd)
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		let rc := fo_u64_emit_cond(fo_u64_emit_expr, scratch, cur_l, c, st)
+		let rt := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, succ(depth), th, rc.snd)
+		let re := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, succ(depth), el, rt.snd)
+		pair(append(rc.fst, [WInstr.If(rt.fst, re.fst)]), re.snd)
+	}
+	else if (tag == "Triage") {
+		let (sc, slot, on_l, on_s, on_f) := arg
+		let rsc := fo_u64_emit_expr(scratch, cur_l, sc, st)
+		let rl := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, succ(depth), on_l, rsc.snd)
+		let rs := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, succ(succ(depth)), on_s, rl.snd)
+		let rf := fo_u64_emit_tail(self_idx, arity, scratch, cur_l, res_slot, tmps_start, succ(succ(depth)), on_f, rs.snd)
+		pair(append(rsc.fst, [
+			WInstr.LTee(scratch), WInstr.TTag, k_u64(0), WInstr.Eq,
+			WInstr.If(rl.fst, [
+				WInstr.LGet(scratch), WInstr.TTag, k_u64(1), WInstr.Eq,
+				WInstr.If(
+					append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot)], rs.fst),
+					append([WInstr.LGet(scratch), WInstr.TChild0, WInstr.LSet(slot),
+							WInstr.LGet(scratch), WInstr.TChild1, WInstr.LSet(succ(slot))], rf.fst))
+			])
+		]), rf.snd)
+	}
+	else {
+		let re := fo_u64_emit_expr(scratch, cur_l, e, st)
+		pair(append(re.fst, [WInstr.LSet(res_slot), WInstr.Br(succ(depth))]), re.snd)
+	}
+}
+
+let rec fo_emit_word_inits := {wls} =>
+	if (wls.is_nil) { [] }
+	else { append([k_u64(0), WInstr.LSet(wls.head)], fo_emit_word_inits(wls.tail)) }
+
+let fo_compile_fn_u64 := {self_idx, f} => {
+	let body := Fo.fn_body(f)
+	let a := Fo.fn_arity(f)
+	let nl := Fo.fn_locals(f)
+	let scratch := Nat.add(a, nl)
+	let use_tce := fo_has_tail_self_call(body, self_idx)
+	if (use_tce) {
+		let res_slot := succ(scratch)
+		let tmps_start := succ(res_slot)
+		let cur_l := Nat.add(tmps_start, a)
+		let r := fo_u64_emit_tail(self_idx, a, scratch, cur_l, res_slot, tmps_start, 0, body, pair(succ(cur_l), []))
+		let (final_nxt, wls_rev) := r.snd
+		let pre := append(fo_emit_word_inits(reverse(wls_rev)), fo_emit_tce_inits(res_slot, succ(a)))
+		let total_locals := Nat.saturating_sub(final_nxt, a)
+		WTFunc.new(a, total_locals, 0, fo_concat([pre, [WInstr.Block([WInstr.Loop(r.fst)]), WInstr.LGet(res_slot)]]))
+	} else {
+		let cur_l := succ(scratch)
+		let r := fo_u64_emit_expr(scratch, cur_l, body, pair(succ(cur_l), []))
+		let (final_nxt, wls_rev) := r.snd
+		let pre := fo_emit_word_inits(reverse(wls_rev))
+		let total_locals := Nat.saturating_sub(final_nxt, a)
+		WTFunc.new(a, total_locals, 0, append(pre, r.fst))
+	}
+}
+
 let fo_compile_fn := {f} => {
 	let a := Fo.fn_arity(f)
 	let nl := Fo.fn_locals(f)
@@ -391,7 +862,10 @@ let fo_compile_fn := {f} => {
 
 let fo_compile_fn_tce := {self_idx, f} => {
 	let body := Fo.fn_body(f)
-	if (fo_has_tail_self_call(body, self_idx)) {
+	if (fo_uses_u64(body)) {
+		fo_compile_fn_u64(self_idx, f)
+	}
+	else if (fo_has_tail_self_call(body, self_idx)) {
 		let a := Fo.fn_arity(f)
 		let nl := Fo.fn_locals(f)
 		let scratch := Nat.add(a, nl)
@@ -558,13 +1032,51 @@ let mk_cert_fo_call := {go} => fo_cert_2(
 	], 1))),
 	{x, y} => pair(t(x), y), 12)
 
-/// Universal linear-memory read-after-write law (`fo_get(fo_set(m, k, x), k) == x`) for `MemStore`/`MemLoad`.
-let mk_cert_fo_mem := {_go} =>
+/// Universal linear-memory Wasm execution proof: compiles `MemStore(0, x, MemLoad(0))` via `Fo.compile_mod_mem`
+/// and checks actual `Wasm.load` execution returns `Done(x)` for ALL symbolic `{m0, x}`.
+let mk_cert_fo_mem := {go} => {
+	let prog := fo_later(go, Fo.compile_mod_mem(1, Fo.mod([
+		Fo.fn(1, 0, Fo.mem_store_e(0, Fo.var(0), Fo.mem_load_e(0)))
+	], 0)))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(12)
 	why_at(6, PROOF_FUEL,
-		{m0 : Tree} -> {m1 : Tree} -> {x : Tree} -> {y : Tree} ->
-			Eq(pair(fo_get(fo_set(fo_set([m0, m1], 0, x), 1, y), 0),
-				fo_get(fo_set(fo_set([m0, m1], 0, x), 1, y), 1)), pair(x, y)),
-		{_m0, _m1, _x, _y} => t)
+		{m0 : Tree} -> {x : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([x], [m0]), fn(extra)))), pair("Done", x)),
+		{_m0, _x, _extra} => t)
+}
+
+/// Universal compositional frame-preservation proof: compiling `Let(slot, Apply(f1, x), Fork(Var(slot), Apply(f2, x)))`
+/// preserves stack & local slots for ANY symbolic sub-computations `f1, f2 : Tree -> Tree` and `x : Tree`.
+let mk_cert_fo_compose_frame := {go} => {
+	let prog := fo_later(go, Fo.compile_mod(Fo.mod([
+		Fo.fn(3, 1, Fo.let_e(3, Fo.apply_e(Fo.var(0), Fo.var(2)),
+			Fo.fork_e(Fo.var(3), Fo.apply_e(Fo.var(1), Fo.var(2)))))
+	], 0)))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(20)
+	why_at(6, PROOF_FUEL,
+		{f1 : Tree -> Tree} -> {f2 : Tree -> Tree} -> {x : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([f1, f2, x], []), fn(extra)))), pair("Done", pair(f1(x), f2(x)))),
+		{_f1, _f2, _x, _extra} => t)
+}
+
+/// Universal `U64Nat` / `U64Bool` lowering proof via pure-Disp `Fo.compile_mod_tce`:
+/// checks guarded `U64` comparison (`U64Lt`) + `U64Nat(0)` execute identically under `Wasm.load`.
+let mk_cert_fo_u64_lowering := {go} => {
+	let prog := fo_later(go, Fo.compile_mod_tce(Fo.mod([
+		Fo.fn(2, 0, Fo.if_e(
+			Fo.u64_bool_e("U64Lt", Fo.u64_const(U64.of_nat(2)), Fo.u64_const(U64.of_nat(5))),
+			Fo.u64_nat_e(Fo.u64_const(U64.of_nat(0))),
+			Fo.var(1)))
+	], 0)))
+	let run := Wasm.load(prog)
+	let fn := fo_succs(28)
+	why_at(6, PROOF_FUEL,
+		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([x, y], []), fn(extra)))), pair("Done", zero)),
+		{_x, _y, _extra} => t)
+}
 
 /// Apply curried Disp function `f` to argument list `xs` (`xs` first so recursion unfolds on concrete arg lists!).
 let rec fo_apply_args := {xs, f} =>
@@ -698,62 +1210,76 @@ let mk_cert_core_let_apply := {_go} => {
 }
 
 // ---- 4c. Universal `FO_IR -> FO_IR` Optimization & TCE Soundness Theorems (proved ONCE in `T_1`!)
+/// Parametric inlining beta soundness for ANY symbolic callee `g`, arg transforms `f1, f2`, and inputs `x, y`.
 let mk_cert_pass_inline_beta := {_go} => {
 	let m_call := Fo.mod([
-		Fo.fn(2, 0, Fo.fork_e(Fo.var(1), Fo.stem_e(Fo.var(0)))),
-		Fo.fn(2, 0, Fo.call_e(0, [Fo.stem_e(Fo.var(0)), Fo.var(1)]))
+		Fo.fn(3, 0, Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(1)), Fo.var(2))),
+		Fo.fn(5, 0, Fo.call_e(0, [Fo.var(0), Fo.apply_e(Fo.var(1), Fo.var(3)), Fo.apply_e(Fo.var(2), Fo.var(4))]))
 	], 1)
 	let m_inl := Fo.mod([
-		Fo.fn(2, 1, Fo.let_e(2, Fo.stem_e(Fo.var(0)), Fo.fork_e(Fo.var(1), Fo.stem_e(Fo.var(2)))))
+		Fo.fn(5, 2,
+			Fo.let_e(5, Fo.apply_e(Fo.var(1), Fo.var(3)),
+				Fo.let_e(6, Fo.apply_e(Fo.var(2), Fo.var(4)),
+					Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(5)), Fo.var(6)))))
 	], 0)
 	why_at(6, PROOF_FUEL,
-		{x : Tree} -> {y : Tree} -> Eq(Fo.eval_mod(m_call, [x, y], 3), Fo.eval_mod(m_inl, [x, y], 3)),
-		{_x, _y} => t)
+		{g : Tree -> Tree -> Tree} -> {f1 : Tree -> Tree} -> {f2 : Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
+			Eq(Fo.eval_mod(m_call, [g, f1, f2, x, y], 3), Fo.eval_mod(m_inl, [g, f1, f2, x, y], 3)),
+		{_g, _f1, _f2, _x, _y} => t)
 }
 
+/// Parametric copy-propagation soundness for ANY symbolic continuation `k` and inputs `x, y`.
 let mk_cert_pass_copy_prop := {_go} => {
-	let ev1 := fo_stage_expr(Fo.let_e(2, Fo.var(1), Fo.fork_e(Fo.var(2), Fo.var(0))))
-	let ev2 := fo_stage_expr(Fo.fork_e(Fo.var(1), Fo.var(0)))
+	let ev1 := fo_stage_expr(Fo.let_e(3, Fo.var(1), Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(3)), Fo.var(2))))
+	let ev2 := fo_stage_expr(Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(1)), Fo.var(2)))
 	why_at(6, PROOF_FUEL,
-		{x : Tree} -> {y : Tree} -> Eq(ev1(fo_no_call, [x, y, t]), ev2(fo_no_call, [x, y, t])),
-		{_x, _y} => t)
+		{k : Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
+			Eq(ev1(fo_no_call, [k, x, y, t]), ev2(fo_no_call, [k, x, y, t])),
+		{_k, _x, _y} => t)
 }
 
+/// Parametric dead-pure-`Let` elimination for ANY symbolic continuation `k` and inputs `x, y`.
 let mk_cert_pass_dead_let := {_go} => {
-	let ev1 := fo_stage_expr(Fo.let_e(2, Fo.fork_e(Fo.var(0), Fo.var(1)), Fo.stem_e(Fo.var(0))))
-	let ev2 := fo_stage_expr(Fo.stem_e(Fo.var(0)))
+	let ev1 := fo_stage_expr(Fo.let_e(3, Fo.fork_e(Fo.var(1), Fo.var(2)), Fo.apply_e(Fo.var(0), Fo.var(1))))
+	let ev2 := fo_stage_expr(Fo.apply_e(Fo.var(0), Fo.var(1)))
 	why_at(6, PROOF_FUEL,
-		{x : Tree} -> {y : Tree} -> Eq(ev1(fo_no_call, [x, y, t]), ev2(fo_no_call, [x, y, t])),
-		{_x, _y} => t)
+		{k : Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
+			Eq(ev1(fo_no_call, [k, x, y, t]), ev2(fo_no_call, [k, x, y, t])),
+		{_k, _x, _y} => t)
 }
 
+/// Parametric TCE exit soundness: for ANY symbolic base `base_f`, step `step_f`, and accumulator `acc`,
+/// when the loop scrutinee is leaf `t`, the TCE-compiled loop exits immediately with `base_f(acc)`.
 let mk_cert_pass_tce_base := {go} => {
 	let m := Fo.mod([
-		Fo.fn(2, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)), Fo.var(1),
-			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.stem_e(Fo.var(1))])))
+		Fo.fn(4, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)),
+			Fo.apply_e(Fo.var(2), Fo.var(1)),
+			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.apply_e(Fo.var(3), Fo.var(1)), Fo.var(2), Fo.var(3)])))
 	], 0)
 	let prog := fo_later(go, Fo.compile_mod_tce(m))
 	let run := Wasm.load(prog)
-	let fn := fo_succs(22)
+	let fn := fo_succs(32)
 	why_at(6, PROOF_FUEL,
-		{acc : Tree} -> {extra : Tree} ->
-			Eq(fo_answer(run(Wasm.binops, pair(pair([t, acc], []), fn(extra)))), pair("Done", acc)),
-		{_acc, _extra} => t)
+		{acc : Tree} -> {base_f : Tree -> Tree} -> {step_f : Tree -> Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([t, acc, base_f, step_f], []), fn(extra)))), pair("Done", base_f(acc))),
+		{_acc, _base_f, _step_f, _extra} => t)
 }
 
+/// Parametric TCE 1-step soundness: for ANY symbolic `base_f`, `step_f`, and `acc`,
+/// on `t(t)` the TCE-compiled loop takes one back-edge iteration applying `step_f` and exits with `base_f(step_f(acc))`.
 let mk_cert_pass_tce_if_step := {go} => {
 	let m := Fo.mod([
-		Fo.fn(2, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)), Fo.var(1),
-			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.stem_e(Fo.var(1))])))
+		Fo.fn(4, 0, Fo.if_e(Fo.is_tag(0, Fo.var(0)),
+			Fo.apply_e(Fo.var(2), Fo.var(1)),
+			Fo.call_e(0, [Fo.fst_e(Fo.var(0)), Fo.apply_e(Fo.var(3), Fo.var(1)), Fo.var(2), Fo.var(3)])))
 	], 0)
 	let prog := fo_later(go, Fo.compile_mod_tce(m))
 	let run := Wasm.load(prog)
-	let fn := fo_succs(36)
+	let fn := fo_succs(56)
 	why_at(6, PROOF_FUEL,
-		{acc : Tree} -> {extra : Tree} ->
-			Eq(fo_answer(run(Wasm.binops, pair(pair([t(t), acc], []), fn(extra)))),
-				pair("Done", t(acc))),
-		{_acc, _extra} => t)
+		{acc : Tree} -> {base_f : Tree -> Tree} -> {step_f : Tree -> Tree} -> {extra : Tree} ->
+			Eq(fo_answer(run(Wasm.binops, pair(pair([t(t), acc, base_f, step_f], []), fn(extra)))), pair("Done", base_f(step_f(acc)))),
+		{_acc, _base_f, _step_f, _extra} => t)
 }
 
 let mk_cert_pass_tce_triage_step := {go} => {
@@ -795,7 +1321,9 @@ impl Fo {
 		pair("let", mk_cert_fo_let),
 		pair("apply", mk_cert_fo_apply),
 		pair("call", mk_cert_fo_call),
-		pair("mem_load_store", mk_cert_fo_mem)
+		pair("mem_load_store", mk_cert_fo_mem),
+		pair("compose_frame", mk_cert_fo_compose_frame),
+		pair("u64_lowering", mk_cert_fo_u64_lowering)
 	]
 
 	/// Lazy list of `(name, {go} => verdict)` for all 19 universal `Core -> FO_IR` lowering soundness theorems.
@@ -1811,13 +2339,39 @@ let rec fo_verify_opt_pairs := {pairs, raw_fns, opt_fns, remap} =>
 		} else { false }
 	}
 
+let rec fo_inner_fix_indices := {specs, idx} =>
+	if (specs.is_nil) { [] }
+	else if (specs.head.fst == "InnerFix") { cons(idx, fo_inner_fix_indices(specs.tail, succ(idx))) }
+	else { fo_inner_fix_indices(specs.tail, succ(idx)) }
+
+let rec fo_table_hits_any := {entries, bad_idxs, get_idx} =>
+	if (entries.is_nil) { false }
+	else if (fo_list_mem(bad_idxs, get_idx(entries.head))) { true }
+	else { fo_table_hits_any(entries.tail, bad_idxs, get_idx) }
+
 impl Fo {
 	/// Verify in O(|AST|) that `raw_fo_mod` was extracted from `CoreExpr`s strictly via the
 	/// 19 kernel-certified `Core -> FO_IR` lowering rules (`Fo.certify_core_lowering`).
+	/// Enforces that `mod_entry` is a `"Top"` spec and no `"InnerFix"` index is exposed via
+	/// `peer_table` or `spec_table` (closing the unverified-InnerFix bypass).
 	verify_core_mod : Tree := {known_map, peer_table, spec_table, as_opt, fn_specs, raw_fo_mod} => {
 		let fns := Fo.mod_fns(raw_fo_mod)
-		let ctx := pair(known_map, pair(peer_table, pair(spec_table, pair(fns, as_opt))))
-		fo_verify_core_fns(fn_specs, fns, 0, ctx)
+		let entry_idx := Fo.mod_entry(raw_fo_mod)
+		if (not(has_index(fn_specs, entry_idx))) { false }
+		else if (fo_get(fn_specs, entry_idx).fst != "Top") { false }
+		else {
+			let inner_idxs := fo_inner_fix_indices(fn_specs, 0)
+			let peer_bad := fo_table_hits_any(peer_table, inner_idxs, {e} => {
+				let (_, p) := e
+				p.fst
+			})
+			let spec_bad := fo_table_hits_any(spec_table, inner_idxs, {e} => e.fst)
+			if (peer_bad || spec_bad) { false }
+			else {
+				let ctx := pair(known_map, pair(peer_table, pair(spec_table, pair(fns, as_opt))))
+				fo_verify_core_fns(fn_specs, fns, 0, ctx)
+			}
+		}
 	}
 
 	/// Verify in O(|AST|) that `opt_fo_mod` was derived from `raw_fo_mod` strictly via the

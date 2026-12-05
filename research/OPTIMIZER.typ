@@ -35,9 +35,10 @@
   `Nat <-> U64` views (`strictKernel: true`), cubical `Kan.coe` and `Equiv` representation swaps,
   unboxed multi-op `U64` DAG fusion, Rust `egg 0.11` equality saturation, and Tier-2 checker
   acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`).
-  The Track F roadmap (folding `Library` + `Policy` into `SearchOpt`, anti-overfitting `MetaTower`,
-  Wake–Sleep MDL compression, Levin ordering, and MAP-Elites weaning off external LLMs) lives in
-  `FLYWHEEL_PLAN.md`.
+  Self-hosted Disp e-graph saturation (`lib/search/egraph.disp`), `FO_IR` optimization
+  (`lib/wasm/fo_opt.disp`), verified linear-memory structures (`lib/search/linmem.disp`), and
+  hardware-calibrated cost/profile feedback (`flywheel/cost-model.ts`, `src/opt/profile-cache.ts`)
+  now extend this active compile-first + e-graph flywheel (replacing the retired `FLYWHEEL_PLAN.md`).
 
   *Universal-optimizer lineage (folded from the retired `research/NATURE_OF_OPTIMIZERS.md`):*
   formal spec-driven universal search — Levin search (1973), Schmidhuber's
@@ -49,7 +50,7 @@
   In program synthesis (#link("https://www.microsoft.com/en-us/research/publication/program-synthesis/")[Gulwani, Polozov & Singh 2017]),
   intent (the type), search space (compressed e.g. via #link("https://arxiv.org/pdf/2206.07828#page=2")[ECTAs]),
   and search technique (prior/policy) are distinct axes: the type alone does not supply the prior,
-  which is why `FLYWHEEL_PLAN.md` builds the prior explicitly via Wake–Sleep MDL library compression
+  which is why the flywheel builds the prior explicitly via Wake–Sleep MDL library compression
   (#link("https://arxiv.org/pdf/2006.08381#page=1")[DreamCoder],
   #link("https://arxiv.org/pdf/2211.16605#page=1")[Stitch],
   #link("https://arxiv.org/pdf/2212.04596#page=2")[babble]) rather than expecting raw tree search to find it.

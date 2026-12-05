@@ -25,8 +25,8 @@ use cranelift_module::Module;
 use rustc_hash::FxHashMap;
 use std::mem::ManuallyDrop;
 
-/// Per-call memo table for pure recursive tree-walking `WTModule`s (`(func_idx, arg0, arg1) -> res`).
-pub(crate) type CallMemo = FxHashMap<(u32, u64, u64), u64>;
+/// Per-call memo table for pure recursive tree-walking `WTModule`s (`(func_idx, arg0, arg1, arg2) -> res`).
+pub(crate) type CallMemo = FxHashMap<(u32, u64, u64, u64), u64>;
 
 type Code = unsafe extern "C" fn(*const u64, *mut u64, *mut u32, *mut TreeCtx) -> u64;
 
@@ -144,25 +144,25 @@ extern "C" fn rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
     }
 }
 
-/// Look up `(func_idx, a0, a1)` in `ctx.call_memo`; returns `STUCK` on miss.
-extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64) -> u64 {
+/// Look up `(func_idx, a0, a1, a2)` in `ctx.call_memo`; returns `STUCK` on miss.
+extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     // SAFETY: `call_memo` is either null or points to a live stack-allocated `CallMemo`.
     unsafe {
         let m = (*ctx).call_memo;
         if m.is_null() {
             return STUCK;
         }
-        (*m).get(&(func_idx as u32, a0, a1)).copied().unwrap_or(STUCK)
+        (*m).get(&(func_idx as u32, a0, a1, a2)).copied().unwrap_or(STUCK)
     }
 }
 
-/// Insert `(func_idx, a0, a1) -> val` into `ctx.call_memo` and return `val`.
-extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, val: u64) -> u64 {
+/// Insert `(func_idx, a0, a1, a2) -> val` into `ctx.call_memo` and return `val`.
+extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64, val: u64) -> u64 {
     // SAFETY: as `rt_memo_get`.
     unsafe {
         let m = (*ctx).call_memo;
         if !m.is_null() {
-            (*m).insert((func_idx as u32, a0, a1), val);
+            (*m).insert((func_idx as u32, a0, a1, a2), val);
         }
         val
     }
@@ -390,8 +390,8 @@ struct Gen<'a> {
     tiers: Option<Tiers>,
     /// Scratch variable joining a tree op's fast and slow paths.
     scratch: Variable,
-    /// Helper signatures by argument count after the context (1..=4).
-    sigs: [Option<SigRef>; 4],
+    /// Helper signatures by argument count after the context (1..=5).
+    sigs: [Option<SigRef>; 5],
     is_tree: bool,
     mem_words: u64,
     /// Branch targets of the open labels, innermost last.
@@ -482,7 +482,7 @@ impl<'a> Gen<'a> {
             call_conv: target.default_call_conv,
             tiers,
             scratch,
-            sigs: [None; 4],
+            sigs: [None; 5],
             is_tree: f.is_tree,
             mem_words: f.mem_words as u64,
             labels: Vec::new(),
@@ -790,7 +790,7 @@ impl<'a> Gen<'a> {
                 }
                 LInstr::Call { func_idx, args, dst } => {
                     let arg_vals: Vec<Value> = args.iter().map(|&a| self.slot(a)).collect();
-                    let can_memo = self.is_tree && self.mem_words == 0 && arg_vals.len() <= 2;
+                    let can_memo = self.is_tree && self.mem_words == 0 && arg_vals.len() <= 3;
                     let depth = self.depth.expect("Call lowered with internal ABI");
                     let next_depth = self.b.ins().iadd_imm_u(depth, 1);
                     let fref = self.callees[*func_idx as usize];
@@ -809,7 +809,8 @@ impl<'a> Gen<'a> {
                         let zero_v = self.b.ins().iconst(I64, 0);
                         let a0 = arg_vals.first().copied().unwrap_or(zero_v);
                         let a1 = arg_vals.get(1).copied().unwrap_or(zero_v);
-                        let cached = self.helper(rt_memo_get as *const () as usize, &[fidx_v, a0, a1]);
+                        let a2 = arg_vals.get(2).copied().unwrap_or(zero_v);
+                        let cached = self.helper(rt_memo_get as *const () as usize, &[fidx_v, a0, a1, a2]);
                         let is_hit = self.b.ins().icmp_imm_u(IntCC::NotEqual, cached, STUCK as i64);
                         self.b.ins().brif(is_hit, done_blk, &[BlockArg::Value(cached)], do_call, NO);
 
@@ -838,7 +839,8 @@ impl<'a> Gen<'a> {
                         let zero_v2 = self.b.ins().iconst(I64, 0);
                         let a0_2 = arg_vals.first().copied().unwrap_or(zero_v2);
                         let a1_2 = arg_vals.get(1).copied().unwrap_or(zero_v2);
-                        let _ = self.helper(rt_memo_put as *const () as usize, &[fidx_v2, a0_2, a1_2, res]);
+                        let a2_2 = arg_vals.get(2).copied().unwrap_or(zero_v2);
+                        let _ = self.helper(rt_memo_put as *const () as usize, &[fidx_v2, a0_2, a1_2, a2_2, res]);
                         self.b.ins().jump(done_blk, &[BlockArg::Value(res)]);
 
                         self.b.switch_to_block(done_blk);

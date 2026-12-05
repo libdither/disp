@@ -27,7 +27,9 @@ import {
 
 export type FoU64Expr =
   | { tag: "u64Const"; value: bigint }
+  | { tag: "u64Var"; name: string }
   | { tag: "u64Decode"; tree: FoExpr }
+  | { tag: "u64Call"; fnIdx: number; args: FoU64Expr[] }
   | { tag: "u64Add"; a: FoU64Expr; b: FoU64Expr }
   | { tag: "u64Sub"; a: FoU64Expr; b: FoU64Expr }
   | { tag: "u64Mul"; a: FoU64Expr; b: FoU64Expr }
@@ -75,13 +77,16 @@ export type FoExpr =
   | { tag: "memStore"; idx: FoExpr; val: FoExpr; body: FoExpr }
   /// Guarded unboxed `U64` arithmetic region encoding its final `u64` result back to a unary `Nat` tree once.
   | { tag: "u64Nat"; expr: FoU64Expr }
+  /// Raw unboxed `u64` word result (used inside `isWordFn: true` internal worker functions — zero boxing!).
+  | { tag: "u64Word"; expr: FoU64Expr }
   /// Guarded unboxed `U64` comparison returning a `Bool` (or raw word inside `If` cond with 0 boxing).
   | { tag: "u64Bool"; expr: FoU64BoolExpr }
 
 export function visitU64Trees(u: FoU64Expr, fn: (t: FoExpr) => void): void {
   switch (u.tag) {
-    case "u64Const": return
+    case "u64Const": case "u64Var": return
     case "u64Decode": fn(u.tree); return
+    case "u64Call": for (const a of u.args) visitU64Trees(a, fn); return
     case "u64Dbl": case "u64Halve": case "u64Log2": case "u64Succ": case "u64Pred":
       visitU64Trees(u.a, fn); return
     case "u64Add": case "u64Sub": case "u64Mul": case "u64Dist": case "u64Min": case "u64Max":
@@ -89,28 +94,53 @@ export function visitU64Trees(u: FoU64Expr, fn: (t: FoExpr) => void): void {
   }
 }
 
-export function mapU64Trees(u: FoU64Expr, fn: (t: FoExpr) => FoExpr): FoU64Expr {
+export function visitU64Callees(u: FoU64Expr, out: Set<number>): void {
   switch (u.tag) {
-    case "u64Const": return u
+    case "u64Const": case "u64Var": case "u64Decode": return
+    case "u64Call":
+      out.add(u.fnIdx)
+      for (const a of u.args) visitU64Callees(a, out)
+      return
+    case "u64Dbl": case "u64Halve": case "u64Log2": case "u64Succ": case "u64Pred":
+      visitU64Callees(u.a, out); return
+    case "u64Add": case "u64Sub": case "u64Mul": case "u64Dist": case "u64Min": case "u64Max":
+      visitU64Callees(u.a, out); visitU64Callees(u.b, out); return
+  }
+}
+
+export function mapU64Trees(
+  u: FoU64Expr,
+  fn: (t: FoExpr) => FoExpr,
+  remapCall?: (fnIdx: number) => number,
+): FoU64Expr {
+  switch (u.tag) {
+    case "u64Const": case "u64Var": return u
     case "u64Decode": return { tag: "u64Decode", tree: fn(u.tree) }
-    case "u64Dbl": return { tag: "u64Dbl", a: mapU64Trees(u.a, fn) }
-    case "u64Halve": return { tag: "u64Halve", a: mapU64Trees(u.a, fn) }
-    case "u64Log2": return { tag: "u64Log2", a: mapU64Trees(u.a, fn) }
-    case "u64Succ": return { tag: "u64Succ", a: mapU64Trees(u.a, fn) }
-    case "u64Pred": return { tag: "u64Pred", a: mapU64Trees(u.a, fn) }
-    case "u64Add": return { tag: "u64Add", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
-    case "u64Sub": return { tag: "u64Sub", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
-    case "u64Mul": return { tag: "u64Mul", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
-    case "u64Dist": return { tag: "u64Dist", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
-    case "u64Min": return { tag: "u64Min", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
-    case "u64Max": return { tag: "u64Max", a: mapU64Trees(u.a, fn), b: mapU64Trees(u.b, fn) }
+    case "u64Call":
+      return {
+        tag: "u64Call",
+        fnIdx: remapCall ? remapCall(u.fnIdx) : u.fnIdx,
+        args: u.args.map(a => mapU64Trees(a, fn, remapCall)),
+      }
+    case "u64Dbl": return { tag: "u64Dbl", a: mapU64Trees(u.a, fn, remapCall) }
+    case "u64Halve": return { tag: "u64Halve", a: mapU64Trees(u.a, fn, remapCall) }
+    case "u64Log2": return { tag: "u64Log2", a: mapU64Trees(u.a, fn, remapCall) }
+    case "u64Succ": return { tag: "u64Succ", a: mapU64Trees(u.a, fn, remapCall) }
+    case "u64Pred": return { tag: "u64Pred", a: mapU64Trees(u.a, fn, remapCall) }
+    case "u64Add": return { tag: "u64Add", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
+    case "u64Sub": return { tag: "u64Sub", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
+    case "u64Mul": return { tag: "u64Mul", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
+    case "u64Dist": return { tag: "u64Dist", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
+    case "u64Min": return { tag: "u64Min", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
+    case "u64Max": return { tag: "u64Max", a: mapU64Trees(u.a, fn, remapCall), b: mapU64Trees(u.b, fn, remapCall) }
   }
 }
 
 function u64Size(u: FoU64Expr): number {
   switch (u.tag) {
-    case "u64Const": return 1
+    case "u64Const": case "u64Var": return 1
     case "u64Decode": return 1 + foExprSize(u.tree)
+    case "u64Call": return 1 + u.args.reduce((s, a) => s + u64Size(a), 0)
     case "u64Dbl": case "u64Halve": case "u64Log2": case "u64Succ": case "u64Pred":
       return 1 + u64Size(u.a)
     case "u64Add": case "u64Sub": case "u64Mul": case "u64Dist": case "u64Min": case "u64Max":
@@ -122,6 +152,8 @@ export interface FoFunc {
   name: string
   params: string[]
   body: FoExpr
+  /// When true, lowers as a pure unboxed `WFunc` (`isTree: false`: raw `u64` args, locals, and return).
+  isWordFn?: boolean
 }
 
 export interface FoModule {
@@ -995,7 +1027,7 @@ function foExprSize(e: FoExpr): number {
     case "not": case "fst": case "snd": case "isTag": return 1 + foExprSize(e.x)
     case "memLoad": return 1 + foExprSize(e.idx)
     case "memStore": return 1 + foExprSize(e.idx) + foExprSize(e.val) + foExprSize(e.body)
-    case "u64Nat": return 1 + u64Size(e.expr)
+    case "u64Nat": case "u64Word": return 1 + u64Size(e.expr)
     case "u64Bool": return 1 + u64Size(e.expr.a) + u64Size(e.expr.b)
     case "fork": return 1 + foExprSize(e.l) + foExprSize(e.r)
     case "eq": return 1 + foExprSize(e.a) + foExprSize(e.b)
@@ -1013,7 +1045,7 @@ function foCallees(e: FoExpr, out: Set<number>): void {
     case "stem": foCallees(e.a, out); return
     case "memLoad": foCallees(e.idx, out); return
     case "memStore": foCallees(e.idx, out); foCallees(e.val, out); foCallees(e.body, out); return
-    case "u64Nat": visitU64Trees(e.expr, t => foCallees(t, out)); return
+    case "u64Nat": case "u64Word": visitU64Trees(e.expr, t => foCallees(t, out)); visitU64Callees(e.expr, out); return
     case "u64Bool": visitU64Trees(e.expr.a, t => foCallees(t, out)); visitU64Trees(e.expr.b, t => foCallees(t, out)); return
     case "not": case "fst": case "snd": case "isTag": foCallees(e.x, out); return
     case "fork": foCallees(e.l, out); foCallees(e.r, out); return
@@ -1044,6 +1076,7 @@ function alphaRenameFo(e: FoExpr, rename: ReadonlyMap<string, string>, fresh: (p
         body: alphaRenameFo(e.body, rename, fresh),
       }
     case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, t => alphaRenameFo(t, rename, fresh)) }
+    case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, t => alphaRenameFo(t, rename, fresh)) }
     case "u64Bool":
       return {
         tag: "u64Bool",
@@ -1097,7 +1130,7 @@ function foCallCounts(e: FoExpr, counts: number[]): void {
     case "stem": foCallCounts(e.a, counts); return
     case "memLoad": foCallCounts(e.idx, counts); return
     case "memStore": foCallCounts(e.idx, counts); foCallCounts(e.val, counts); foCallCounts(e.body, counts); return
-    case "u64Nat": visitU64Trees(e.expr, t => foCallCounts(t, counts)); return
+    case "u64Nat": case "u64Word": visitU64Trees(e.expr, t => foCallCounts(t, counts)); return
     case "u64Bool": visitU64Trees(e.expr.a, t => foCallCounts(t, counts)); visitU64Trees(e.expr.b, t => foCallCounts(t, counts)); return
     case "not": case "fst": case "snd": case "isTag": foCallCounts(e.x, counts); return
     case "fork": foCallCounts(e.l, counts); foCallCounts(e.r, counts); return
@@ -1193,6 +1226,7 @@ export function inlineSmallNonRecPeers(
         case "memLoad": return { tag: "memLoad", idx: rewrite(e.idx) }
         case "memStore": return { tag: "memStore", idx: rewrite(e.idx), val: rewrite(e.val), body: rewrite(e.body) }
         case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, rewrite) }
+        case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, rewrite) }
         case "u64Bool":
           return { tag: "u64Bool", expr: { tag: e.expr.tag, a: mapU64Trees(e.expr.a, rewrite), b: mapU64Trees(e.expr.b, rewrite) } }
         case "fork": return { tag: "fork", l: rewrite(e.l), r: rewrite(e.r) }
@@ -1262,7 +1296,8 @@ export function inlineSmallNonRecPeers(
       case "stem": return { tag: "stem", a: remapCalls(e.a) }
       case "memLoad": return { tag: "memLoad", idx: remapCalls(e.idx) }
       case "memStore": return { tag: "memStore", idx: remapCalls(e.idx), val: remapCalls(e.val), body: remapCalls(e.body) }
-      case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, remapCalls) }
+      case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, remapCalls, idx => remap.get(idx) ?? idx) }
+      case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, remapCalls, idx => remap.get(idx) ?? idx) }
       case "u64Bool":
         return { tag: "u64Bool", expr: { tag: e.expr.tag, a: mapU64Trees(e.expr.a, remapCalls), b: mapU64Trees(e.expr.b, remapCalls) } }
       case "fork": return { tag: "fork", l: remapCalls(e.l), r: remapCalls(e.r) }
@@ -1299,7 +1334,7 @@ function foFreeVars(e: FoExpr, out: Set<string>): void {
     case "stem": foFreeVars(e.a, out); return
     case "memLoad": foFreeVars(e.idx, out); return
     case "memStore": foFreeVars(e.idx, out); foFreeVars(e.val, out); foFreeVars(e.body, out); return
-    case "u64Nat": visitU64Trees(e.expr, t => foFreeVars(t, out)); return
+    case "u64Nat": case "u64Word": visitU64Trees(e.expr, t => foFreeVars(t, out)); return
     case "u64Bool": visitU64Trees(e.expr.a, t => foFreeVars(t, out)); visitU64Trees(e.expr.b, t => foFreeVars(t, out)); return
     case "not": case "fst": case "snd": case "isTag": foFreeVars(e.x, out); return
     case "fork": foFreeVars(e.l, out); foFreeVars(e.r, out); return
@@ -1327,7 +1362,7 @@ function foFreeVars(e: FoExpr, out: Set<string>): void {
 function foHasEffect(e: FoExpr): boolean {
   switch (e.tag) {
     case "var": case "leaf": case "const": return false
-    case "call": case "apply": case "trap": case "memLoad": case "memStore": case "u64Nat": case "u64Bool": return true
+    case "call": case "apply": case "trap": case "memLoad": case "memStore": case "u64Nat": case "u64Word": case "u64Bool": return true
     case "stem": return foHasEffect(e.a)
     case "not": case "fst": case "snd": case "isTag": return foHasEffect(e.x)
     case "fork": return foHasEffect(e.l) || foHasEffect(e.r)
@@ -1355,6 +1390,7 @@ export function simplifyFoExpr(e: FoExpr, env: ReadonlyMap<string, string> = new
         body: simplifyFoExpr(e.body, env),
       }
     case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, t => simplifyFoExpr(t, env)) }
+    case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, t => simplifyFoExpr(t, env)) }
     case "u64Bool":
       return {
         tag: "u64Bool",
@@ -1499,6 +1535,7 @@ function matchAssocLookupPeer(fn: FoFunc, fnIdx: number): AssocLookupMatch | nul
       case "memLoad": return { tag: "memLoad", idx: rewriteHit(e.idx) }
       case "memStore": return { tag: "memStore", idx: rewriteHit(e.idx), val: rewriteHit(e.val), body: rewriteHit(e.body) }
       case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, rewriteHit) }
+      case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, rewriteHit) }
       case "u64Bool":
         return { tag: "u64Bool", expr: { tag: e.expr.tag, a: mapU64Trees(e.expr.a, rewriteHit), b: mapU64Trees(e.expr.b, rewriteHit) } }
     }
@@ -1555,7 +1592,7 @@ export function lowerAssocListToLinearMem(mod: FoModule, memWords = 256): FoModu
           case "apply": checkExpr(e.f, false); checkExpr(e.x, false); return
           case "memLoad": checkExpr(e.idx, false); return
           case "memStore": checkExpr(e.idx, false); checkExpr(e.val, false); checkExpr(e.body, inTail); return
-          case "u64Nat": visitU64Trees(e.expr, t => checkExpr(t, false)); return
+          case "u64Nat": case "u64Word": visitU64Trees(e.expr, t => checkExpr(t, false)); return
           case "u64Bool": visitU64Trees(e.expr.a, t => checkExpr(t, false)); visitU64Trees(e.expr.b, t => checkExpr(t, false)); return
           case "let":
             checkExpr(e.val, false)
@@ -1668,6 +1705,7 @@ export function lowerAssocListToLinearMem(mod: FoModule, memWords = 256): FoModu
               body: rewriteTailPrepends(e.body, inTail),
             }
           case "u64Nat": return { tag: "u64Nat", expr: mapU64Trees(e.expr, t => rewriteTailPrepends(t, false)) }
+          case "u64Word": return { tag: "u64Word", expr: mapU64Trees(e.expr, t => rewriteTailPrepends(t, false)) }
           case "u64Bool":
             return {
               tag: "u64Bool",
@@ -1874,7 +1912,7 @@ function foUsesMem(e: FoExpr): boolean {
   switch (e.tag) {
     case "var": case "leaf": case "const": case "trap": return false
     case "memLoad": case "memStore": return true
-    case "u64Nat": { let u = false; visitU64Trees(e.expr, t => { if (foUsesMem(t)) u = true }); return u }
+    case "u64Nat": case "u64Word": { let u = false; visitU64Trees(e.expr, t => { if (foUsesMem(t)) u = true }); return u }
     case "u64Bool": {
       let u = false
       visitU64Trees(e.expr.a, t => { if (foUsesMem(t)) u = true })
@@ -1897,7 +1935,7 @@ function foUsesMem(e: FoExpr): boolean {
 function foUsesU64(e: FoExpr): boolean {
   switch (e.tag) {
     case "var": case "leaf": case "const": case "trap": return false
-    case "u64Nat": case "u64Bool": return true
+    case "u64Nat": case "u64Word": case "u64Bool": return true
     case "stem": return foUsesU64(e.a)
     case "memLoad": return foUsesU64(e.idx)
     case "memStore": return foUsesU64(e.idx) || foUsesU64(e.val) || foUsesU64(e.body)
@@ -1952,6 +1990,7 @@ function emitEncodeU64ToNat(wLocal: number, curLocal: number): WInstr[] {
 function hasTailSelfCall(e: FoExpr, selfIdx: number): boolean {
   switch (e.tag) {
     case "call": return e.fnIdx === selfIdx
+    case "u64Word": return e.expr.tag === "u64Call" && e.expr.fnIdx === selfIdx
     case "let": return hasTailSelfCall(e.body, selfIdx)
     case "memStore": return hasTailSelfCall(e.body, selfIdx)
     case "if": return hasTailSelfCall(e.then, selfIdx) || hasTailSelfCall(e.els, selfIdx)
@@ -1969,7 +2008,7 @@ function countFoLocalSlots(e: FoExpr): number {
     case "not": case "fst": case "snd": case "isTag": return countFoLocalSlots(e.x)
     case "memLoad": return countFoLocalSlots(e.idx)
     case "memStore": return countFoLocalSlots(e.idx) + countFoLocalSlots(e.val) + countFoLocalSlots(e.body)
-    case "u64Nat": { let n = 0; visitU64Trees(e.expr, t => { n += countFoLocalSlots(t) }); return n }
+    case "u64Nat": case "u64Word": { let n = 0; visitU64Trees(e.expr, t => { n += countFoLocalSlots(t) }); return n }
     case "u64Bool": {
       let n = 0
       visitU64Trees(e.expr.a, t => { n += countFoLocalSlots(t) })
@@ -2029,6 +2068,14 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
     switch (u.tag) {
       case "u64Const":
         return [W.const(u.value)]
+      case "u64Var":
+        return [W.lget(env.get(u.name)!)]
+      case "u64Call": {
+        const out: WInstr[] = []
+        for (const a of u.args) out.push(...emitU64Word(a, env, decodedVars))
+        out.push(W.call(u.fnIdx))
+        return out
+      }
       case "u64Decode": {
         if (u.tree.tag === "var" && decodedVars.has(u.tree.name)) {
           return [W.lget(decodedVars.get(u.tree.name)!)]
@@ -2308,6 +2355,10 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
         const resW = allocWordLocal()
         return [...pre, ...emitU64Word(e.expr, env, decodedVars), W.lset(resW), ...emitEncodeU64ToNat(resW, u64CurTree)]
       }
+      case "u64Word": {
+        const { pre, decodedVars } = emitRegionDecodePreamble([e.expr], env)
+        return [...pre, ...emitU64Word(e.expr, env, decodedVars)]
+      }
       case "u64Bool":
         return [...emitU64BoolWord(e.expr, env), W.if([W.tleaf], [W.tleaf, W.tmkstem])]
     }
@@ -2324,6 +2375,20 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
             out.push(...emitTree(e.args[i], env), W.lset(tailTmps[i]))
           }
           for (let i = 0; i < e.args.length; i++) {
+            out.push(W.lget(tailTmps[i]), W.lset(i))
+          }
+          out.push(W.br(loopDepth))
+          return out
+        }
+        return [...emitTree(e, env), W.lset(resLocal), W.br(loopDepth + 1)]
+      case "u64Word":
+        if (fn.isWordFn && e.expr.tag === "u64Call" && e.expr.fnIdx === fnIdx && e.expr.args.length === fn.params.length) {
+          const out: WInstr[] = []
+          const empty = new Map<string, number>()
+          for (let i = 0; i < e.expr.args.length; i++) {
+            out.push(...emitU64Word(e.expr.args[i], env, empty), W.lset(tailTmps[i]))
+          }
+          for (let i = 0; i < e.expr.args.length; i++) {
             out.push(W.lget(tailTmps[i]), W.lset(i))
           }
           out.push(W.br(loopDepth))
@@ -2387,6 +2452,11 @@ function lowerFoFunc(fn: FoFunc, fnIdx: number, memWords = 0): WFunc {
     ? [W.block([W.loop(emitTail(fn.body, locals, 0))]), W.lget(resLocal)]
     : emitTree(fn.body, locals)
   const preamble: WInstr[] = []
+  if (fn.isWordFn) {
+    // Pure unboxed word worker (`WFunc`): every local starts at word `0` automatically!
+    const numLocals = nextExtra - fn.params.length
+    return W.func(fn.params.length, numLocals, memWords, emittedBody)
+  }
   for (const wl of wordLocals) preamble.push(W.const(0), W.lset(wl))
   if (useTce) {
     preamble.push(W.tleaf, W.lset(resLocal))
@@ -2587,9 +2657,53 @@ export function encodeFoModuleToDisp(session: WasmEvalSession, mod: FoModule): {
         case "memLoad": return tb.pair(tb.str("MemLoad"), enc(e.idx, env))
         case "memStore": return tb.pair(tb.str("MemStore"), tb.pair(enc(e.idx, env), tb.pair(enc(e.val, env), enc(e.body, env))))
         case "trap":
+          return tb.pair(tb.str("Trap"), session.leaf())
         case "u64Nat":
-        case "u64Bool":
-          return tb.pair(tb.str("Leaf"), session.leaf())
+        case "u64Word": {
+          const encU64 = (u: FoU64Expr): number => {
+            switch (u.tag) {
+              case "u64Const": return tb.pair(tb.str("U64Const"), tb.u64(u.value))
+              case "u64Var": return tb.pair(tb.str("U64Var"), tb.nat(env.get(u.name)!))
+              case "u64Decode": return tb.pair(tb.str("U64Decode"), enc(u.tree, env))
+              case "u64Call": return tb.pair(tb.str("U64Call"), tb.pair(tb.nat(u.fnIdx), tb.list(u.args.map(encU64))))
+              case "u64Add": return tb.pair(tb.str("U64Add"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Sub": return tb.pair(tb.str("U64Sub"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Mul": return tb.pair(tb.str("U64Mul"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Dbl": return tb.pair(tb.str("U64Dbl"), encU64(u.a))
+              case "u64Halve": return tb.pair(tb.str("U64Halve"), encU64(u.a))
+              case "u64Dist": return tb.pair(tb.str("U64Dist"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Min": return tb.pair(tb.str("U64Min"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Max": return tb.pair(tb.str("U64Max"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Log2": return tb.pair(tb.str("U64Log2"), encU64(u.a))
+              case "u64Succ": return tb.pair(tb.str("U64Succ"), encU64(u.a))
+              case "u64Pred": return tb.pair(tb.str("U64Pred"), encU64(u.a))
+            }
+          }
+          return tb.pair(tb.str(e.tag === "u64Word" ? "U64Word" : "U64Nat"), encU64(e.expr))
+        }
+        case "u64Bool": {
+          const encU64 = (u: FoU64Expr): number => {
+            switch (u.tag) {
+              case "u64Const": return tb.pair(tb.str("U64Const"), tb.u64(u.value))
+              case "u64Var": return tb.pair(tb.str("U64Var"), tb.nat(env.get(u.name)!))
+              case "u64Decode": return tb.pair(tb.str("U64Decode"), enc(u.tree, env))
+              case "u64Call": return tb.pair(tb.str("U64Call"), tb.pair(tb.nat(u.fnIdx), tb.list(u.args.map(encU64))))
+              case "u64Add": return tb.pair(tb.str("U64Add"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Sub": return tb.pair(tb.str("U64Sub"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Mul": return tb.pair(tb.str("U64Mul"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Dbl": return tb.pair(tb.str("U64Dbl"), encU64(u.a))
+              case "u64Halve": return tb.pair(tb.str("U64Halve"), encU64(u.a))
+              case "u64Dist": return tb.pair(tb.str("U64Dist"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Min": return tb.pair(tb.str("U64Min"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Max": return tb.pair(tb.str("U64Max"), tb.pair(encU64(u.a), encU64(u.b)))
+              case "u64Log2": return tb.pair(tb.str("U64Log2"), encU64(u.a))
+              case "u64Succ": return tb.pair(tb.str("U64Succ"), encU64(u.a))
+              case "u64Pred": return tb.pair(tb.str("U64Pred"), encU64(u.a))
+            }
+          }
+          const bop = e.expr.tag === "u64Le" ? "U64Le" : e.expr.tag === "u64Lt" ? "U64Lt" : "U64Eq"
+          return tb.pair(tb.str("U64Bool"), tb.pair(tb.str(bop), tb.pair(encU64(e.expr.a), encU64(e.expr.b))))
+        }
       }
     }
 

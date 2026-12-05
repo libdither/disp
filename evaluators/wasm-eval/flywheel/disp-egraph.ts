@@ -780,3 +780,112 @@ export function verifyDispEquivInKernel(
   const ok = okDef !== undefined && (okDef.tree as unknown as number) === session.leaf()
   return { ok, reason: ok ? "YES" : "kernel-rejected" }
 }
+
+export type DispBinderType = "Nat" | "List(Tree)" | "Tree" | "Tree -> Tree" | "Tree -> Bool"
+
+/// Infer universal variable binders `(name, type)` and primary induction target from a `DispTerm` pair.
+export function inferDispTermBinders(
+  src: DispTerm,
+  dst: DispTerm,
+): { binders: { name: string; type: DispBinderType }[]; inductCandidates: string[] } {
+  const types = new Map<string, DispBinderType>()
+  const order: string[] = []
+  const priority: Record<DispBinderType, number> = {
+    Tree: 0,
+    Nat: 1,
+    "List(Tree)": 2,
+    "Tree -> Tree": 3,
+    "Tree -> Bool": 3,
+  }
+  const setTy = (name: string, ty: DispBinderType) => {
+    if (!types.has(name)) order.push(name)
+    const cur = types.get(name)
+    if (!cur || priority[ty] > priority[cur]) types.set(name, ty)
+  }
+  const visit = (t: DispTerm, expected: DispBinderType) => {
+    if (t.op.startsWith("var:") || t.op.startsWith("const:")) {
+      const nm = t.op.slice(t.op.indexOf(":") + 1)
+      setTy(nm, expected)
+      return
+    }
+    switch (t.op) {
+      case "map":
+        visit(t.args[0], "List(Tree)")
+        visit(t.args[1], "Tree -> Tree")
+        return
+      case "filter":
+        visit(t.args[0], "List(Tree)")
+        visit(t.args[1], "Tree -> Bool")
+        return
+      case "rev":
+      case "len":
+      case "to:DiffList":
+      case "to:SnocList":
+        visit(t.args[0], "List(Tree)")
+        return
+      case "append":
+        visit(t.args[0], "List(Tree)")
+        visit(t.args[1], "List(Tree)")
+        return
+      case "cons":
+        visit(t.args[0], "Tree")
+        visit(t.args[1], "List(Tree)")
+        return
+      case "add":
+      case "mul":
+      case "sub":
+      case "u64_add":
+      case "u64_mul":
+      case "u64_sub":
+        visit(t.args[0], "Nat")
+        visit(t.args[1], "Nat")
+        return
+      case "succ":
+      case "dbl":
+      case "u64_dbl":
+      case "to:U64":
+      case "to:BinNat":
+        visit(t.args[0], "Nat")
+        return
+      case "comp":
+        visit(t.args[0], "Tree -> Tree")
+        visit(t.args[1], "Tree -> Tree")
+        return
+      case "and_pred":
+        visit(t.args[0], "Tree -> Bool")
+        visit(t.args[1], "Tree -> Bool")
+        return
+      default:
+        for (const a of t.args) visit(a, "Tree")
+    }
+  }
+  visit(src, "Tree")
+  visit(dst, "Tree")
+  const binders = order.map(name => ({ name, type: types.get(name)! }))
+  const inductCandidates = binders
+    .filter(b => b.type === "List(Tree)" || b.type === "Nat")
+    .map(b => b.name)
+  return { binders, inductCandidates }
+}
+
+/// Live kernel-check an e-graph rewrite `src == dst` in Disp's `strictKernel: true` session,
+/// automatically trying direct `why_at` and structural induction on each `List(Tree)` / `Nat` binder.
+export function verifyEgraphRewriteInKernel(
+  session: WasmEvalSession,
+  src: DispTerm,
+  dst: DispTerm,
+  opts: { fuel?: number } = {},
+): { ok: boolean; inductOn?: string; reason: string } {
+  const { binders, inductCandidates } = inferDispTermBinders(src, dst)
+  if (binders.length === 0) {
+    const r = verifyDispEquivInKernel(session, src, dst, [], { fuel: opts.fuel })
+    return { ok: r.ok, reason: r.reason }
+  }
+  // Try primary induction variable first (covers `map . map`, `len(map)`, `append_assoc`, `add(x, 0)`, etc.), then direct.
+  for (const cand of inductCandidates) {
+    const r = verifyDispEquivInKernel(session, src, dst, binders, { inductOn: cand, fuel: opts.fuel })
+    if (r.ok) return { ok: true, inductOn: cand, reason: "YES" }
+  }
+  const direct = verifyDispEquivInKernel(session, src, dst, binders, { fuel: opts.fuel })
+  return { ok: direct.ok, reason: direct.reason }
+}
