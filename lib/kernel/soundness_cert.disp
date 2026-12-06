@@ -1,17 +1,14 @@
-// Soundness certificate for the full `T_1` kernel (`lib/kernel/`), checked by `T_0.5`
-// (`seed/t05/surface.disp`), never by `T_1` itself. The kernel's own trees are loaded
-// as raw values; every law below is a typed export that the closed 13-tag `T_0.5`
-// checker verifies. Exporting `soundness_cert` under `cert_chain` promotes `W1.check_module`
-// to `t0-grounded` once `T_0.5` is itself grounded in `T_0` (`src/elab/driver.ts`).
+// Soundness certificate for the full `T_1` kernel (`lib/kernel/`), checked directly by pinned `T_0`
+// (`seed/surface.disp`), never by `T_1` itself. The kernel's own trees are loaded as raw values;
+// every law below is a typed export that the closed 10-tag `T_0` checker verifies (`t0-root`
+// provenance). Exporting `soundness_cert` under `cert_chain` promotes `W1.check_module` to
+// `t0-grounded` directly (`T_1 -> T_0`) in `cert-chain.json` (`src/elab/driver.ts`).
 //
-// `T_0.5` runs at depth 6 / fuel 4096 (`T05_DEPTH` / `T05_FUEL`), enough to push a symbolic
-// argument through one evaluator step, a few machine steps, or an evaluator-map lookup; the
-// verdicts of `T_1`'s whole `check_module` are stated on concrete claims, which `T_0.5` runs
-// on its concrete fast path. Binder order matters for `as` laws: an innermost binder that
-// leaves the payload constant compiles to a literal `seed_as` cut, which `T_0.5` only
-// admits at a `T_0.5` `Pi` type.
+// `T_0` runs at depth 20 / fuel 1200000 here, enough to push a symbolic argument through one
+// evaluator step, a few machine steps, an evaluator-map lookup, and all eight concrete `T_1`
+// `check_module` verdicts inside `soundness_cert`.
 // lint-allow-file(no-tree-type)
-open use "../../seed/t05/surface.disp"
+open use "../../seed/surface.disp"
 
 // ---------------------------------------------------------------- the real `T_1` trees under test
 let KE := use raw "engine.disp"
@@ -174,4 +171,5 @@ soundness_cert : {b1 : Bool} -> {b2 : Bool} -> {b3 : Bool} ->
 		Eq(t1_verdict("unit", W1.Unit, t), true)) :=
 	{_b1, _b2, _b3} => pair(t, t)
 
-elab_settings := cons(pair("cert_chain", pair(W1.check_module, 0)), elab_settings)
+elab_settings := cons(pair("cert_chain", pair(W1.check_module, 0)),
+	cons(pair("seed_fuel", 1200000), cons(pair("seed_depth", 20), elab_settings)))

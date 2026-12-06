@@ -129,7 +129,7 @@ raw {
 		else { t }
 
 	/// Return canonical raw former bundle for `fns` (O(1) on raw bundles; strips `as` cuts for checked reloads), or `t` if untrusted
-	let resolve_trusted_fns := {fns} =>
+	resolve_trusted_fns := {fns} =>
 		if (is_raw_trusted(fns)) { fns }
 		else if (is_fork(fns)) {
 			let (_c, rest) := fns
@@ -147,11 +147,32 @@ raw {
 
 	is_trusted_fns :: {fns : Any} -> Bool :=> not(is_leaf(resolve_trusted_fns(fns)))
 
+	/// Vetted `mk_prim` check-step handlers minted by `lib/ext/*` (blocks arbitrary user `mk_prim` escape)
+	let p_as_world := _wld.prim_as_in_world
+	let p_gfix := _grd.prim_gfix
+	let p_glue := _cub.prim_glue
+	let p_glue_in := _cub.prim_glue_in
+	let p_unglue := _cub.prim_unglue
+	let p_hcom := _cub.prim_hcom
+	let p_coe := _cub.prim_coe
+	let p_s1_loop := _cub.prim_s1_loop
+	let p_s1_elim := _cub.prim_s1_elim
+	let match_raw_prim := {p} =>
+		if (p == p_as_world || p == p_gfix || p == p_glue || p == p_glue_in || p == p_unglue ||
+			p == p_hcom || p == p_coe || p == p_s1_loop || p == p_s1_elim) { p }
+		else { t }
+	resolve_trusted_prim := {p} => {
+		let r := match_raw_prim(p)
+		if (not(is_leaf(r))) { r } else { match_raw_prim(strip_as_tree(p)) }
+	}
+	is_trusted_prim :: {p : Any} -> Bool :=> not(is_leaf(resolve_trusted_prim(p)))
+
+	let trusted_reg := pair(resolve_trusted_fns, resolve_trusted_prim)
 	let rec fast_accept := {T, v} => {
-		let E_tr := Eval.set_trusted(E_check_base, pair(resolve_trusted_fns, fast_accept))
+		let E_tr := Eval.set_trusted(E_check_base, pair(trusted_reg, fast_accept))
 		is_yes(check_of(T)(E_tr, CHECK_FUEL, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl)))
 	}
-	let E_trusted_base := Eval.set_trusted(E_check_base, pair(resolve_trusted_fns, fast_accept))
+	E_trusted_base := Eval.set_trusted(E_check_base, pair(trusted_reg, fast_accept))
 
 	// ================================================================ ENTRYPOINTS
 	// Meta-circular entrypoints invoke `check_of(T)` / `Eval.run` on arbitrary `T : Any`, so they stay `::`.
@@ -165,20 +186,21 @@ raw {
 	why :: {T : Any, v : Any} -> Any :=> why_at(CHECK_DEPTH, CHECK_FUEL, T, v)
 	accepts :: {T : Any, v : Any} -> Bool :=> fast_accept(T, v)
 
-	let rec check_entries := {depth, fuel, entries} =>
-		if (entries.is_nil) { [] }
+	rec check_entries_go := {entries, depth, fuel} =>
+		if (not(is_fork(entries))) { [] }
 		else {
 			let (name, T, v) := entries.head
 			let ok :=
 				if (depth == CHECK_DEPTH && fuel == CHECK_FUEL) { fast_accept(T, v) }
 				else { false }
-			if (ok) { check_entries(depth, fuel, entries.tail) }
+			if (ok) { check_entries_go(entries.tail, depth, fuel) }
 			else {
 				let r := why_at(depth, fuel, T, v)
-				let rest := check_entries(depth, fuel, entries.tail)
+				let rest := check_entries_go(entries.tail, depth, fuel)
 				if (r == YES) { rest } else { cons(pair(name, r), rest) }
 			}
 		}
+	check_entries := {depth, fuel, entries} => check_entries_go(entries, depth, fuel)
 
 	/// Verify module entries independently (sharing `(T, v)` apply-memo with `as` and `accepts`):
 	/// returns `true` iff every entry checks, else list of `pair(name, reason)` failures.
@@ -189,13 +211,13 @@ raw {
 
 	refute_at :: {T : Any, v : Any, n : Nat} -> Any :=> {
 		let steps := n.dbl.dbl.dbl.dbl
-		let E0 := Eval.set_trusted(E_refute_base(n), pair(resolve_trusted_fns, fast_accept))
+		let E0 := Eval.set_trusted(E_refute_base(n), pair(trusted_reg, fast_accept))
 		let r := check_of(T)(E0, steps, 0, Val.conc(v), {_E, fl, _nx, _res} => done(fl))
 		if (Why.is_fault(r)) { found(Why.cause(r)) } else { nothing }
 	}
 
 	refute_with :: {A : Any, B : Any, f : Any, x : Any, steps : Nat} -> Any :=> {
-		let E0 := Eval.set_trusted(E_refute_base(16), pair(resolve_trusted_fns, fast_accept))
+		let E0 := Eval.set_trusted(E_refute_base(16), pair(trusted_reg, fast_accept))
 		let h := Val.unk("target")
 		let E1 := assume_of(A)(h, pair("Some", Val.conc(x)), E0)
 		if (is_pruned(E1)) { nothing }

@@ -439,7 +439,25 @@ raw {
 		else {
 			let tr := if (is_stem(ex)) { stem_child(ex) } else { let (_, p) := ex; p.fst }
 			if (is_leaf(tr)) { Val.conc_val(fns_v) }
-			else if (Val.is_conc(fns_v)) { tr.fst(Val.conc_val(fns_v)) }
+			else if (Val.is_conc(fns_v)) {
+				let (reg, _) := tr
+				let fn_reg := if (is_fork(reg)) { reg.fst } else { reg }
+				fn_reg(Val.conc_val(fns_v))
+			}
+			else { t }
+		}
+	}
+	/// Canonical trusted `mk_prim` check-step handler for `chk_v` under `Eval.trusted(E)`, or `t` if untrusted
+	resolve_trusted_prim_v :: {E : Eval, chk_v : Tree} -> Tree :=> {
+		let ex := E.ext
+		if (is_leaf(ex)) { Val.conc_val(chk_v) }
+		else {
+			let tr := if (is_stem(ex)) { stem_child(ex) } else { let (_, p) := ex; p.fst }
+			if (is_leaf(tr)) { Val.conc_val(chk_v) }
+			else if (Val.is_conc(chk_v)) {
+				let (reg, _) := tr
+				if (is_fork(reg)) { reg.snd(Val.conc_val(chk_v)) } else { t }
+			}
 			else { t }
 		}
 	}

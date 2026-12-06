@@ -30,8 +30,8 @@ test Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, fal
 test accepts(Bool -> Bool, Kan.coe(I0, I1, {i} => ua_line(Bool, Bool, flip_equiv)(i) -> Bool, {b} => b)) = true
 test accepts(List(Bool), Kan.coe(I0, I1, {i} => List(ua_line(Bool, Bool, flip_equiv)(i)), [true, false])) = true
 
-// `ua_line` inhabits `Path(Type_0, A, B)` alongside `Equiv(A, B)`
-test accepts(Path(Type_0, Bool, Bool), ua_line(Bool, Bool, flip_equiv)) = true
+// `ua_line` inhabits `Interval -> Type_0` (`Path(Type_0, A, B)` is strictly `Equiv(A, B)`)
+test accepts(Interval -> Type_0, ua_line(Bool, Bool, flip_equiv)) = true
 test accepts(Path(Type_0, Bool, Bool), flip_equiv) = true
 
 // ---------------------------------------------------------------- Positive: Circle HIT `S1`, DoubleCover, `loop != refl`, `winding`

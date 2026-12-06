@@ -174,7 +174,7 @@ raw {
 			else { E }
 		}
 	}
-	let nu_fns := Former.self(nu_chk, nu_asm, "Nu", ["Inf"], t, t)
+	let nu_fns := Former.self(nu_chk, nu_asm, "Nu", ["Inf", "Higher"], t, t)
 	Nu : {F : Any} -> Type_0 :=> Former.of(F, nu_fns)
 
 	/// Runtime & check-mode Löb fixed point `gfix(T, body) : Later(T)` via generic `mk_prim` (zero engine hooks)
@@ -182,7 +182,7 @@ raw {
 		let (_tys, body) := p
 		body(mk_prim(rt_gfix, t, p))
 	}
-	let chk_gfix := Chk.prim_self({f, payload_v, _x} => {
+	prim_gfix := Chk.prim_self({f, payload_v, _x} => {
 		let (tys_v, body_v) := unpack_v2(payload_v)
 		E0 <- Chk.get_ev
 		if (not(Eval.is_check(E0)) || Eval.sure(E0)) { Chk.eval(body_v, f) }
@@ -200,5 +200,5 @@ raw {
 		}
 	})
 	gfix : {T : TypeVal, body : Any} -> Any :=>
-		mk_prim(rt_gfix, chk_gfix, pair(pair(T, Fn(Later(T), T)), body))
+		mk_prim(rt_gfix, prim_gfix, pair(pair(T, Fn(Later(T), T)), body))
 }

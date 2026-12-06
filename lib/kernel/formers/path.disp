@@ -57,9 +57,9 @@ raw {
 					}
 					else if (sh.fst == "Dep") {
 						let (A_v, fam_v, dom_pos, _neg) := sh.snd
-						if (dom_pos) { is_set_type_v(E, A_v) && (not(Val.k_shaped(fam_v)) || is_set_type_v(E, Val.right(fam_v))) }
-						else if (Val.k_shaped(fam_v)) { is_set_type_v(E, Val.right(fam_v)) }
-						else { is_zero(type_level_v(T_u)) }
+						if (not(Val.k_shaped(fam_v))) { false }
+						else if (dom_pos) { is_set_type_v(E, A_v) && is_set_type_v(E, Val.right(fam_v)) }
+						else { is_set_type_v(E, Val.right(fam_v)) }
 					}
 					else if (sh.fst == "ADT") {
 						let ctors_fn_v := sh.snd
@@ -131,13 +131,19 @@ raw {
 		PathFacet.new(line_chk, line_asm)
 	}
 
-	/// Resolve `T_u`'s `PathFacet` (inheriting recursively across higher `Path(Path(...))` towers, excluding `Univ`)
+	/// Resolve `T_u`'s `PathFacet` (inheriting only across higher/cubical `Path(Path(...))` towers, never structural formers)
 	let rec find_path_facet := {E, T_u} => {
 		let fc := type_facets_v(T_u)
 		if (not(is_leaf(fc)) && not(is_leaf(fc.path))) { fc.path }
 		else if (is_former_v(T_u, "Path")) {
 			let T0 := unbox_ty_v(E, Val.left(type_data_v(T_u)))
-			if (is_former_v(T0, "Univ")) { t } else { find_path_facet(E, T0) }
+			if (is_former_v(T0, "Univ") || is_set_type_v(E, T0)) { t }
+			else {
+				let meta0 := type_meta_v(T0)
+				let has_higher := is_fork(meta0) && { let (_t, caps, _sh, _f) := meta0; caps.any({c} => c == "Higher") }
+				if (has_higher || is_former_v(T0, "Path")) { find_path_facet(E, T0) }
+				else { t }
+			}
 		}
 		else { t }
 	}
@@ -311,20 +317,10 @@ raw {
 			else if (tag == "Univ") {
 				let ra_u := unbox_ty_v(E, a_v)
 				let rb_u := unbox_ty_v(E, b_v)
-				let chk_eqv :=
-					if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
-						Chk.val(Val.conc(equiv_type_val(fns, Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
-					}
-					else { check_equiv_v(fns, ra_u, rb_u, v) }
-				let chk_line := mk_line_path_facet("Dim", Val.false, Val.true).chk(path_t_v, T_u, ra_u, rb_u, v)
-				{E_c, fl_c, nx_c, k_c} => {
-					let r_eqv := chk_eqv(E_c, fl_c, nx_c, k_c)
-					if (is_yes(r_eqv)) { r_eqv }
-					else {
-						let r_ln := chk_line(E_c, fl_c, nx_c, k_c)
-						if (is_yes(r_ln)) { r_ln } else { r_eqv }
-					}
+				if (Val.is_conc(ra_u) && Val.is_conc(rb_u)) {
+					Chk.val(Val.conc(equiv_type_val(fns, Val.conc_val(ra_u), Val.conc_val(rb_u))), v)
 				}
+				else { check_equiv_v(fns, ra_u, rb_u, v) }
 			}
 			else {
 				lvl_v <- if (kernel) { Chk.pure(Val.conc(type_level_v(T_u))) } else { Chk.eval(Val.conc(type_level), T_u) }

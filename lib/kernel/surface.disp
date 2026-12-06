@@ -60,10 +60,12 @@ raw {
 	// ---------------------------------------------------------------- module auto-verification hook
 	make_record := {names, vals} => pair(names, vals)
 	list_const := {x} => x
-	rec value_of := {name, names, vals} =>
-		if (not(is_fork(names)) || not(is_fork(vals))) { t }
+	rec value_of_go := {names, vals, name} =>
+		if (not(is_fork(names))) { t }
+		else if (not(is_fork(vals))) { t }
 		else if (names.fst == name) { vals.fst }
-		else { value_of(name, names.snd, vals.snd) }
+		else { value_of_go(names.snd, vals.snd, name) }
+	value_of := {name, names, vals} => value_of_go(names, vals, name)
 	rec has_field := {name, names} =>
 		if (not(is_fork(names))) { false }
 		else if (names.fst == name) { true }
@@ -72,7 +74,7 @@ raw {
 	field_or := {r, name, dflt} => if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
 
 	rec pair_entries := {typs, rec_val} =>
-		if (is_leaf(typs)) { [] }
+		if (not(is_fork(typs))) { [] }
 		else {
 			let (entry, rest) := typs
 			let (name, T) := entry

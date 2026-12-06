@@ -157,13 +157,15 @@ raw {
 		}
 	}
 	UsagePi : {min_u : Nat, max_u : Nat, A : TypeVal, fam : TypeFamK} -> TypeVal :=>
-		Former.at(type_level(A).max(fam_level(fam)), pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
+		Former.at(type_level(A), pair(min_u, pair(max_u, pair(A, fam))), usage_fns)
+	UsageFn : {min_u : Nat, max_u : Nat, A : TypeVal, B : TypeVal} -> TypeVal :=>
+		Former.at(type_level(A).max(type_level(B)), pair(min_u, pair(max_u, pair(A, {_x} => B))), usage_fns)
 	AffinePi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(0, 1, A, fam)
-	AffineFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> AffinePi(A, {_x} => B)
+	AffineFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> UsageFn(0, 1, A, B)
 	LinearPi : {A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(1, 1, A, fam)
-	LinearFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> LinearPi(A, {_x} => B)
+	LinearFn : {A : TypeVal, B : TypeVal} -> TypeVal :=> UsageFn(1, 1, A, B)
 	GradedPi : {max_u : Nat, A : TypeVal, fam : TypeFamK} -> TypeVal :=> UsagePi(0, max_u, A, fam)
-	GradedFn : {max_u : Nat, A : TypeVal, B : TypeVal} -> TypeVal :=> GradedPi(max_u, A, {_x} => B)
+	GradedFn : {max_u : Nat, A : TypeVal, B : TypeVal} -> TypeVal :=> UsageFn(0, max_u, A, B)
 
 	// ================================================================ 2. Stateful Capability / Effect Protocols (`EffectPi`)
 
@@ -201,9 +203,9 @@ raw {
 		on_refute := "Base"
 	}
 	EffectPi : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, fam : TypeFamK} -> TypeVal :=>
-		Former.at(type_level(in).max(type_level(out)).max(fam_level(fam)), pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
+		Former.at(type_level(in).max(type_level(out)), pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, fam)), eff_fns)
 	EffectFn : {tag : Any, in : TypeVal, out : TypeVal, init : Any := t, step_fn : Any := {_s, _x} => pair("Ok", t), post_fn : Any := {_s} => true, ret : TypeVal} -> TypeVal :=>
-		EffectPi(tag, in, out, init, step_fn, post_fn, {_h} => ret)
+		Former.at(type_level(in).max(type_level(out)).max(type_level(ret)), pair(pair(tag, pair(in, pair(out, pair(init, step_fn)))), pair(post_fn, {_h} => ret)), eff_fns)
 
 	// ================================================================ 3. Graded Lipschitz Sensitivity (`SensitiveNatOf`, Fuzz)
 

@@ -56,20 +56,21 @@ raw impl Machine {
 	arg : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.snd }
 	stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
 
-	rec deliver : Tree -> List(MFrame) -> Machine := {v, stack} =>
-		if (stack.is_nil) { Machine.Done(v) }
+	rec deliver_go : List(MFrame) -> Tree -> Machine := {stack, v} =>
+		if (not(is_fork(stack))) { Machine.Done(v) }
 		else {
-			let fr := stack.head
-			let rest := stack.tail
+			let fr := stack.fst
+			let rest := stack.snd
 			match fr {
 				MFrame.To(arg) => Machine.run(v, arg, rest)
 				MFrame.Res(func) => Machine.run(func, v, rest)
 				MFrame.S(b, x) =>
-					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver(v.snd, rest) }
+					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver_go(rest, v.snd) }
 					else if ((k_shaped : Tree -> Bool)(b)) { Machine.run(v, b.snd, rest) }
 					else { Machine.run(b, x, cons(MFrame.Res(v), rest)) }
 			}
 		}
+	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => Machine.deliver_go(stack, v)
 
 	rec settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := {held_fn, m} =>
 		match m {
@@ -89,21 +90,21 @@ raw impl Machine {
 
 	/// `settle(deliver(v, stack))` in one pass: leaf and stem heads only build a value, so each frame popped is
 	/// settled on the spot and the recursion is on the stack's tail alone (which is what makes `settle` total)
-	rec deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} =>
-		if (stack.is_nil) { Machine.Done(v) }
+	rec deliver_settled_go : List(MFrame) -> Tree -> Machine := {stack, v} =>
+		if (not(is_fork(stack))) { Machine.Done(v) }
 		else {
-			let rest := stack.tail
+			let rest := stack.snd
 			let build := {f, x} =>
 				match f {
-					Leaf => Machine.deliver_settled(t(x), rest)
-					Stem(c) => Machine.deliver_settled(t(c, x), rest)
+					Leaf => Machine.deliver_settled_go(rest, t(x))
+					Stem(c) => Machine.deliver_settled_go(rest, t(c, x))
 					Fork(_, _) => Machine.run(f, x, rest)
 				}
-			match stack.head {
+			match stack.fst {
 				MFrame.To(arg) => build(v, arg)
 				MFrame.Res(func) => build(func, v)
 				MFrame.S(b, x) =>
-					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver_settled(v.snd, rest) }
+					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver_settled_go(rest, v.snd) }
 					else if ((k_shaped : Tree -> Bool)(b)) { build(v, b.snd) }
 					else {
 						match b {
@@ -114,6 +115,7 @@ raw impl Machine {
 					}
 			}
 		}
+	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => Machine.deliver_settled_go(stack, v)
 
 	settle : Machine -> Machine := {m} =>
 		match m {
@@ -128,11 +130,7 @@ raw impl Machine {
 			}
 		}
 
-	rule : RunMachine -> Machine := {s} => {
-		let (_tag, state) := s
-		let (app, stack) := state
-		let (f, x) := app
-		let (a, b) := f
+	rule_app : Tree -> Tree -> Tree -> List(MFrame) -> Machine := {a, b, x, stack} =>
 		match a {
 			Leaf => (Machine.deliver : Tree -> List(MFrame) -> Machine)(b, stack)
 			Stem(c) =>
@@ -150,6 +148,13 @@ raw impl Machine {
 					Fork(xl, xr) => Machine.run(b, xl, cons(MFrame.To(xr), stack))
 				}
 		}
+
+	rule : RunMachine -> Machine := {s} => {
+		let (_tag, state) := s
+		let (app, stack) := state
+		let (f, x) := app
+		let (a, b) := f
+		Machine.rule_app(a, b, x, stack)
 	}
 
 	step : Machine -> Machine := {m} => {

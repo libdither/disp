@@ -253,7 +253,7 @@ export function lookupCertChain(checkerHash: string, root = repoRoot()): CertCha
   return null
 }
 
-/// Record a verified checker certificate (e.g. `T_0.5` certified by `T_0`, or `T_1` certified by `T_0.5`).
+/// Record a verified checker certificate (e.g. `T_1` certified directly by `T_0`).
 export function recordCertChain(entry: CertChainEntry, root = repoRoot()): void {
   const target = join(primaryVerifyCacheDir(root), CERT_CHAIN_FILENAME)
   const existing = readJsonFile<CertChainFile>(target)

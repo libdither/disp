@@ -326,14 +326,18 @@ export function tryNamedCall(e: Expr, lookupEntry: (name: string) => ScopeEntry 
 // and produces trees bit-identical to the explicit `Pi` form (the sugar and
 // `Pi A ({n} -> B)` are the same type); a binding's body is verified against its
 // type by the in-language kernel, never here.
-export function binderToPi(e: Expr): Expr {
+export function binderToPi(e: Expr, useArrow = false): Expr {
   if (e.tag !== "binder" || e.fat) return e
   const p = e.params[0]
   if (!p.type) throw new Error("Pi domain requires a type annotation")
-  const dom = binderToPi(p.type)
+  const dom = binderToPi(p.type, useArrow)
   const rest: Expr = e.params.length > 1
     ? { tag: "binder", params: e.params.slice(1), body: e.body }
     : e.body
-  const cod: Expr = { tag: "binder", fat: true, params: [{ name: p.name, type: null, doc: p.type }], body: binderToPi(rest) }
+  const restDesugared = binderToPi(rest, useArrow)
+  if (useArrow && (!p.name || p.name === "_" || !exprMentions(rest, p.name))) {
+    return copySpan(e, { tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Arrow") }, x: dom }, x: restDesugared })
+  }
+  const cod: Expr = { tag: "binder", fat: true, params: [{ name: p.name, type: null, doc: p.type }], body: restDesugared }
   return copySpan(e, { tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Pi") }, x: dom }, x: cod })
 }

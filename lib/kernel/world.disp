@@ -1,5 +1,5 @@
 // Compact `World` interface record for the full `T_1` kernel (`lib/kernel/`).
-// Mirrors the vocabulary of `seed/surface.disp` (`T_0`) and `seed/t05/surface.disp` (`T_0.5`)
+// Mirrors the vocabulary of `seed/surface.disp` (`T_0`)
 // so world-parameterized modules (`given World : World.Any := ...; open World`) only bind
 // ~40 surface symbols instead of the full 300-field `lib/kernel/prelude.disp` barrel.
 // lint-allow-file(no-trivial-alias)
