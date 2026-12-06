@@ -211,13 +211,19 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     // 2. Verify TS `encodeFoModuleToDisp` + Disp `Fo.compile_mod_tce` matches `buildWModule(lowerFoModuleToWasm)`
     //    BIT-FOR-BIT (`===`), plus full structural certification & tamper rejection!
     const sAuto = wasmEvalBackend.createSession()
-    const { compiled, coreByHandle } = autoCompileDispFiles(
+    const { compiled: natCompiled, coreByHandle: natCore } = autoCompileDispFiles(
       sAuto,
-      ["lib/nat.disp", "core/kernel.disp"],
-      { raw: true, filterNames: new Set(["Nat.add", "env_lookup_tagged"]) },
+      ["lib/nat.disp"],
+      { raw: true, filterNames: new Set(["Nat.add"]) },
     )
-    const natAdd = compiled.find(c => c.name === "Nat.add")!
-    const envLookup = compiled.find(c => c.name === "env_lookup_tagged")!
+    const { compiled: coreCompiled, coreByHandle: kernCore } = autoCompileDispFiles(
+      sAuto,
+      [resolve("core/kernel.disp")],
+      { raw: false, filterNames: new Set(["env_lookup_tagged"]) },
+    )
+    const coreByHandle = new Map([...natCore, ...kernCore])
+    const natAdd = natCompiled.find(c => c.name === "Nat.add")!
+    const envLookup = coreCompiled.find(c => c.name === "env_lookup_tagged")!
     for (const def of [natAdd, envLookup]) {
       const { modHandle } = encodeFoModuleToDisp(s, def.foModule)
       const dispProg = s.apply(harness.compileModTceFn, modHandle)

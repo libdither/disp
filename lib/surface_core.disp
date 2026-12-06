@@ -163,7 +163,8 @@ raw {
 			let inner := stem_child(T0)
 			if (is_fork(inner) && is_fork(inner.snd) && inner.fst == 0) {
 				let (lhs, rhs) := inner.snd
-				{v} => if (is_leaf(v)) { lhs == rhs } else { false }
+				// lint-allow(no-redundant-if-bool): triggers `inv_teq`'s `cond` path to record `LSubst` for GADT indices
+				{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
 			}
 			else { {_v} => true }
 		}
