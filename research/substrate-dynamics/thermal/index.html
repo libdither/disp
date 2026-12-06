@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heat per step against speed</title>
+<style>
+  html.standalone { --background:#fcfcfb; --foreground:#18181b; --muted-foreground:#6b6b76; --border:#dcdce2; --popover:#ffffff; --popover-foreground:#18181b; --radius:8px; --font-sans:system-ui,sans-serif; --font-mono:ui-monospace,monospace; }
+  @media (prefers-color-scheme: dark) {
+    html.standalone { --background:#1a1a19; --foreground:#ececf1; --muted-foreground:#9c9ca8; --border:#33333b; --popover:#1c1c21; --popover-foreground:#ececf1; }
+  }
+  html.standalone body { background:var(--background); color:var(--foreground); font-family:var(--font-sans); margin:0; padding:16px; }
+  .wrap { max-width:760px; font-size:14px; line-height:1.45; }
+  h1 { font-size:15px; font-weight:600; margin:0 0 2px; }
+  .sub { color:var(--muted-foreground); margin:0 0 10px; font-size:13px; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; margin:0 0 6px; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .legend i { display:inline-block; width:18px; height:0; border-top:2px solid; }
+  .legend i.dash { border-top-style:dashed; }
+  .plot { position:relative; height:400px; }
+  svg { display:block; width:100%; height:400px; overflow:visible; }
+  svg text { font-family:var(--font-sans); font-size:11.5px; fill:var(--muted-foreground); }
+  svg text.lab { fill:var(--foreground); font-size:12px; }
+  .tip { position:absolute; pointer-events:none; background:var(--popover); color:var(--popover-foreground); border:1px solid var(--border); border-radius:var(--radius); padding:6px 8px; font-size:12px; line-height:1.35; white-space:nowrap; display:none; z-index:2; }
+  .tip b { font-weight:600; }
+  .note { color:var(--muted-foreground); font-size:12.5px; margin:8px 0 0; }
+  details { margin-top:10px; font-size:12.5px; }
+  summary { cursor:pointer; color:var(--muted-foreground); }
+  table { border-collapse:collapse; margin-top:6px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:3px 10px 3px 0; border-bottom:1px solid var(--border); }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-weight:600; color:var(--muted-foreground); }
+  a { color:inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Heat per step against speed, for one particle on its track</h1>
+  <p class="sub">Same block rule every time. Only the noise, the push and the clock change. Both scales are logarithmic; heat is in units of kT.</p>
+  <div class="legend" id="legend"></div>
+  <div class="plot" id="plot"><svg id="svg" role="img" aria-label="Line chart of heat per step against speed for five settings"></svg><div class="tip" id="tip"></div></div>
+  <p class="note">With no noise at all the particle flies at speed 1 for zero heat, which a log scale cannot show. Curves are exact formulas for this model, checked against simulation; marked points are measured. The open point lost 29% of its steps.</p>
+  <details>
+    <summary>Table of the plotted values</summary>
+    <table id="tbl"></table>
+    <p class="note">Scripts that produced these numbers: <a href="chain.cjs">chain.cjs</a> (noise, random firing, switch, gate), <a href="heat.cjs">heat.cjs</a> (push and clock), <a href="timemarks.cjs">timemarks.cjs</a> (local step counters, timing spread).</p>
+  </details>
+</div>
+<script>
+if (!getComputedStyle(document.documentElement).getPropertyValue('--foreground').trim()) document.documentElement.classList.add('standalone');
+(function () {
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // is the surface dark? decide from the text colour (light text means dark surface)
+  function lum(c) { const d = document.createElement('i'); d.style.color = c; document.body.appendChild(d); const m = getComputedStyle(d).color.match(/[\d.]+/g).map(Number); d.remove(); return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; }
+  const dark = lum(css('--foreground') || '#000') > 0.5;
+  const C = dark
+    ? {n1: '#1c5cab', n2: '#3987e5', n3: '#9ec5f4', smooth: '#d95926', abrupt: '#199e70'}
+    : {n1: '#86b6ef', n2: '#2a78d6', n3: '#104281', smooth: '#eb6834', abrupt: '#1baf7a'};
+  const E = (eta, v) => { const a = 1 - eta, x = (a * (1 + v) - 2 * v) / (a * (1 - v)); return x > 0 ? -Math.log(x) : NaN; };
+  const curve = eta => { const vmax = (1 - eta) / (1 + eta), pts = []; for (let i = 0; i <= 160; i++) { const v = Math.min(0.003 * Math.pow(1 / 0.003, i / 160), vmax * 0.9995); const e = E(eta, v); if (e > 0 && e <= 12) pts.push([v, e]); if (v >= vmax * 0.9995) break; } return pts; };
+  const S = [
+    {id: 'n3', name: 'Push along the track, noise 0.5', short: 'push, noise 0.5', color: C.n3, pts: curve(0.5), marks: [0.01, 0.03, 0.1, 0.3].map(v => [v, E(0.5, v)])},
+    {id: 'n2', name: 'Push, noise 0.1', short: 'push, noise 0.1', color: C.n2, pts: curve(0.1), marks: [0.01, 0.03, 0.1, 0.3, 0.6].map(v => [v, E(0.1, v)])},
+    {id: 'n1', name: 'Push, noise 0.01', short: 'push, noise 0.01', color: C.n1, pts: curve(0.01), marks: [0.01, 0.03, 0.1, 0.3, 0.6].map(v => [v, E(0.01, v)])},
+    {id: 'smooth', name: 'Smooth clock, wells 16 kT deep, noise 0.5', short: 'smooth clock', color: C.smooth, dash: true, pts: [[0.003, 0.0311], [0.01, 0.0990], [0.03, 0.2991], [0.1, 1.0435], [0.3, 2.9352]], marks: [[0.003, 0.0311], [0.01, 0.0990], [0.03, 0.2991], [0.1, 1.0435], [0.3, 2.9352, 'lost 29% of steps']]},
+    {id: 'abrupt', name: 'Clock that jumps one cell at a time', short: 'jumping clock', color: C.abrupt, dash: true, pts: [[0.003, 2.2403], [0.01, 2.2407], [0.03, 2.2435], [0.1, 2.3806]], marks: [[0.003, 2.2403], [0.01, 2.2407], [0.03, 2.2435], [0.1, 2.3806]]},
+  ];
+  const fmt = x => x >= 1 ? x.toFixed(2) : x >= 0.01 ? x.toFixed(3) : x.toFixed(4);
+  document.getElementById('legend').innerHTML = S.map(s => `<span><i class="${s.dash ? 'dash' : ''}" style="border-color:${s.color}"></i>${s.name}</span>`).join('');
+  const vs = [0.003, 0.01, 0.03, 0.1, 0.3];
+  document.getElementById('tbl').innerHTML = '<tr><th>Setting</th>' + vs.map(v => `<th>speed ${v}</th>`).join('') + '</tr>' +
+    S.map(s => '<tr><td>' + s.name + '</td>' + vs.map(v => { const m = s.id[0] === 'n' ? [v, E({n1: 0.01, n2: 0.1, n3: 0.5}[s.id], v)] : s.marks.find(p => p[0] === v); return '<td>' + (m && m[1] > 0 ? fmt(m[1]) : 'not reachable') + '</td>'; }).join('') + '</tr>').join('');
+
+  const svg = document.getElementById('svg'), tip = document.getElementById('tip'), plot = document.getElementById('plot');
+  const X0 = 0.003, X1 = 1, Y0 = 0.00005, Y1 = 12, Hh = 400;
+  let hit = [];
+  function draw() {
+    const Wd = plot.clientWidth, narrow = Wd < 480, m = {l: 46, r: narrow ? 10 : 16, t: 10, b: 38};
+    const x = v => m.l + (Math.log10(v / X0) / Math.log10(X1 / X0)) * (Wd - m.l - m.r);
+    const y = e => Hh - m.b - (Math.log10(e / Y0) / Math.log10(Y1 / Y0)) * (Hh - m.t - m.b);
+    const fg = css('--foreground'), mu = css('--muted-foreground'), bd = css('--border');
+    let h = '';
+    for (const e of [0.0001, 0.001, 0.01, 0.1, 1, 10]) h += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${y(e)}" y2="${y(e)}" stroke="${bd}" stroke-width="1"/><text x="${m.l - 6}" y="${y(e) + 4}" text-anchor="end">${e}</text>`;
+    for (const v of [0.003, 0.01, 0.03, 0.1, 0.3, 1]) h += `<line x1="${x(v)}" x2="${x(v)}" y1="${Hh - m.b}" y2="${Hh - m.b + 4}" stroke="${mu}" stroke-width="1"/><text x="${x(v)}" y="${Hh - m.b + 17}" text-anchor="middle">${v}</text>`;
+    h += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${Hh - m.b}" y2="${Hh - m.b}" stroke="${mu}" stroke-width="1"/>`;
+    h += `<text x="${(m.l + Wd - m.r) / 2}" y="${Hh - 4}" text-anchor="middle">speed, cells per tick</text>`;
+    h += `<text x="12" y="${(m.t + Hh - m.b) / 2}" text-anchor="middle" transform="rotate(-90 12 ${(m.t + Hh - m.b) / 2})">heat per cell moved, kT</text>`;
+    // reference: kT ln 2
+    const yl = y(Math.LN2);
+    h += `<line x1="${m.l}" x2="${Wd - m.r}" y1="${yl}" y2="${yl}" stroke="${mu}" stroke-width="1" stroke-dasharray="2 4"/><text x="${m.l + 8}" y="${yl - 5}" text-anchor="start">${narrow ? 'erasing one bit' : 'cost of erasing one bit (kT ln 2)'}</text>`;
+    hit = [];
+    for (const s of S) {
+      h += `<path d="${s.pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join('')}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="6 4"' : ''} stroke-linejoin="round"/>`;
+      for (const p of s.marks) {
+        if (s.id === 'smooth' || s.id === 'abrupt') h += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${p[2] ? css('--background') || 'none' : s.color}" stroke="${s.color}" stroke-width="2"/>`;
+        hit.push({s, v: p[0], e: p[1], px: x(p[0]), py: y(p[1]), extra: p[2]});
+      }
+    }
+    // direct labels, placed just above the left end of each line
+    const lab = (s, v, e, dy, anchor) => `<text class="lab" x="${x(v)}" y="${y(e) + dy}" text-anchor="${anchor || 'start'}">${s.short}</text>`;
+    h += lab(S[4], 0.0032, 2.24, -8) + lab(S[3], 0.0032, 0.0311, -25) + lab(S[0], 0.0032, E(0.5, 0.0032), -25) + lab(S[1], 0.0032, E(0.1, 0.0032), -25) + lab(S[2], 0.0032, E(0.01, 0.0032), -25);
+    h += `<circle id="dot" r="5" fill="none" stroke="${fg}" stroke-width="2" style="display:none"/>`;
+    svg.innerHTML = h;
+  }
+  function move(ev) {
+    const r = plot.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    let best = null, bd = 1e9; for (const p of hit) { const d = Math.hypot(p.px - mx, p.py - my); if (d < bd) { bd = d; best = p; } }
+    const dot = document.getElementById('dot');
+    if (!best || bd > 60) { tip.style.display = 'none'; if (dot) dot.style.display = 'none'; return; }
+    dot.style.display = ''; dot.setAttribute('cx', best.px); dot.setAttribute('cy', best.py);
+    tip.innerHTML = `<b>${best.s.name}</b><br>speed ${best.v} cells per tick<br>heat ${fmt(best.e)} kT per cell${best.extra ? '<br>' + best.extra : ''}`;
+    tip.style.display = 'block';
+    const tw = tip.offsetWidth, left = Math.max(0, Math.min(r.width - tw, best.px + 12 + tw > r.width ? best.px - tw - 12 : best.px + 12));
+    tip.style.left = left + 'px'; tip.style.top = Math.max(0, best.py - tip.offsetHeight - 10) + 'px';
+  }
+  plot.addEventListener('pointermove', move); plot.addEventListener('pointerdown', move);
+  plot.addEventListener('pointerleave', () => { tip.style.display = 'none'; const d = document.getElementById('dot'); if (d) d.style.display = 'none'; });
+  window.addEventListener('resize', draw);
+  draw();
+})();
+</script>
+</body>
+</html>

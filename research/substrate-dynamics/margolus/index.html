@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Block automaton in space and time</title>
+<style>
+  html.standalone { --background:#ffffff; --foreground:#18181b; --muted-foreground:#6b6b76; --border:#dcdce2; --secondary:#f1f1f4; --secondary-foreground:#18181b; --popover:#ffffff; --popover-foreground:#18181b; --primary:#2a55d6; --destructive:#c8372d; --chart-1:#2a6fdb; --chart-2:#12936a; --chart-3:#b26a00; --radius:8px; --font-sans:system-ui,sans-serif; --font-mono:ui-monospace,monospace; }
+  @media (prefers-color-scheme: dark) {
+    html.standalone { --background:#131316; --foreground:#ececf1; --muted-foreground:#9c9ca8; --border:#33333b; --secondary:#232329; --secondary-foreground:#ececf1; --popover:#1c1c21; --popover-foreground:#ececf1; --primary:#7da2ff; --destructive:#ff6b5e; --chart-1:#6aa5ff; --chart-2:#3fcf9c; --chart-3:#f0a83a; }
+  }
+  html.standalone body { background:var(--background); color:var(--foreground); font-family:var(--font-sans); margin:0; padding:16px; }
+  .app { font-family:var(--font-sans); color:var(--foreground); font-size:13px; line-height:1.45; }
+  .bar, .transport { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .bar { margin-bottom:8px; }
+  .pick { display:flex; align-items:center; gap:6px; }
+  .pick span, .hint, .sub { color:var(--muted-foreground); }
+  select, button { font:inherit; color:var(--secondary-foreground); background:var(--secondary); border:1px solid var(--border); border-radius:var(--radius); padding:4px 10px; cursor:pointer; }
+  button:hover, select:hover { filter:brightness(1.08); }
+  button[aria-pressed="true"] { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary); }
+  .inputs { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .stage { position:relative; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+  canvas { display:block; width:100%; height:440px; cursor:grab; touch-action:pan-y; }
+  canvas.drag { cursor:grabbing; }
+  .viewbtns { position:absolute; right:8px; top:8px; display:flex; gap:4px; }
+  .viewbtns button { padding:2px 8px; }
+  .stage .hint { position:absolute; left:10px; right:10px; bottom:6px; font-size:12px; pointer-events:none; }
+  #tip { position:absolute; display:none; pointer-events:none; max-width:260px; background:var(--popover); color:var(--popover-foreground); border:1px solid var(--border); border-radius:var(--radius); padding:6px 8px; font-size:12px; z-index:5; }
+  .transport { margin:8px 0 12px; }
+  .transport input[type=range] { flex:1 1 160px; min-width:120px; accent-color:var(--primary); }
+  #clock { color:var(--muted-foreground); font-variant-numeric:tabular-nums; min-width:92px; text-align:right; }
+  #cell { position:relative; border:1px solid var(--border); border-radius:var(--radius); padding:8px 10px; margin:0 0 14px; }
+  #cell h4, h3 { margin:0 0 4px; font-size:13px; font-weight:600; }
+  #cell p { margin:0 0 8px; }
+  #cell .x { position:absolute; right:4px; top:4px; padding:0 7px; border:none; background:none; color:var(--muted-foreground); font-size:15px; }
+  .cases { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px; }
+  .case { display:flex; align-items:center; gap:8px; border:1px solid transparent; border-radius:6px; padding:4px 6px; }
+  .case.on { border-color:var(--primary); background:var(--secondary); }
+  .case .cap { font-size:12px; color:var(--muted-foreground); }
+  .case.on .cap { color:var(--foreground); }
+  .pair { display:inline-flex; align-items:center; gap:5px; flex:none; }
+  .blk { display:inline-grid; grid-template-columns:repeat(2, 11px); gap:2px; padding:2px; border:1.5px solid var(--muted-foreground); border-radius:3px; }
+  .blk i { width:11px; height:11px; border-radius:2px; background:transparent; box-shadow:inset 0 0 0 1px var(--border); }
+  .blk i.p { background:var(--chart-1); box-shadow:none; }
+  .blk i.m { background:var(--chart-3); box-shadow:none; }
+  .blk i.me { outline:2px solid var(--foreground); outline-offset:1px; }
+  .big .blk { grid-template-columns:repeat(2, 18px); }
+  .big .blk i { width:18px; height:18px; }
+  .sel { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-bottom:8px; }
+  .sel p { margin:0; flex:1 1 240px; }
+  .below { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px 24px; }
+  p { margin:0 0 8px; }
+  a { color:var(--primary); }
+  .bad { color:var(--destructive); }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--muted-foreground); font-size:12px; }
+  .legend span { display:inline-flex; align-items:center; gap:5px; }
+  .sw { width:9px; height:9px; border-radius:2px; display:inline-block; }
+  .ln { width:16px; border-top:2px solid var(--chart-1); display:inline-block; }
+  .ln.grid { border-top-color:var(--foreground); opacity:.5; }
+  #probe { position:absolute; width:0; height:0; overflow:hidden; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <label class="pick"><span>Example</span><select id="ex"></select></label>
+    <div class="inputs" id="inputs"></div>
+  </div>
+  <div class="stage">
+    <canvas id="scene"></canvas>
+    <div class="hint">The floor is space, height is time. Drag to turn. Click a cell on the bright layer to see its block.</div>
+    <div class="viewbtns"><button id="top" aria-pressed="false" title="Look straight down: the plain 2D grid">From above</button><button id="future" aria-pressed="false" title="Also draw the paths still to come">Future</button><button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="reset">Reset view</button></div>
+    <div id="tip"></div>
+  </div>
+  <div class="transport">
+    <button id="back">◀ Step</button>
+    <button id="play">Play</button>
+    <button id="fwd">Step ▶</button>
+    <button id="rev" aria-pressed="false">Run backward</button>
+    <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Time">
+    <span id="clock"></span>
+  </div>
+  <div id="cell"></div>
+  <div class="below">
+    <div>
+      <h3 id="exname"></h3>
+      <p id="blurb"></p>
+      <p id="check"></p>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--chart-1)"></i>moving particle</span>
+        <span><i class="ln"></i>its path so far</span>
+        <span><i class="sw" style="background:var(--chart-3)"></i>mirror (never moves)</span>
+        <span><i class="ln grid"></i>block edges for this step</span>
+      </div>
+    </div>
+    <div>
+      <h3>What the three directions are</h3>
+      <p>Two directions are real space: a flat grid of cells, each holding one bit. The third is time. Each layer is the whole grid one step later, so a particle draws a slanted line and a mirror draws a wall.</p>
+      <h3>One block as circuit steps</h3>
+      <p>A block step is a small reversible gate on 4 bits. In the terms of the <a href="../wires/index.html">wire view</a>: compute the 4 new bits onto blank wires, then uncompute the 4 old bits from the new ones. The rule undoes itself, so the same switches serve both.</p>
+    </div>
+  </div>
+  <div id="probe"></div>
+</div>
+<script id="model">
+// Margolus billiard-ball block automaton. Pure model: no DOM.
+// A block holds 4 bits: bit 0 = (0,0), bit 1 = (1,0), bit 2 = (0,1), bit 3 = (1,1).
+const COUNT = b => (b & 1) + (b >> 1 & 1) + (b >> 2 & 1) + (b >> 3 & 1);
+function rule(b) {
+  if (COUNT(b) === 1) return b === 1 ? 8 : b === 2 ? 4 : b === 4 ? 2 : 1;   // lone particle: opposite corner
+  if (b === 9 || b === 6) return 15 ^ b;                                    // diagonal pair: other diagonal
+  return b;                                                                 // everything else stays
+}
+const CASES = [
+  {id: 'empty', name: 'Empty', text: 'An empty block stays empty.', cap: 'Empty: stays empty', eg: 0},
+  {id: 'one', name: 'One particle', text: 'A lone particle jumps to the opposite corner.', cap: 'One: to the opposite corner', eg: 1},
+  {id: 'diag', name: 'Two on a diagonal', text: 'Two particles on a diagonal swap to the other diagonal.', cap: 'Two on a diagonal: to the other diagonal', eg: 9},
+  {id: 'side', name: 'Two side by side', text: 'Two particles side by side stay put.', cap: 'Two side by side: stay', eg: 3},
+  {id: 'three', name: 'Three', text: 'Three particles stay put.', cap: 'Three: stay', eg: 7},
+  {id: 'four', name: 'Four', text: 'A full block stays put.', cap: 'Four: stay', eg: 15},
+];
+const caseOf = b => { const n = COUNT(b); return n === 0 ? 'empty' : n === 1 ? 'one' : n === 2 ? (b === 9 || b === 6 ? 'diag' : 'side') : n === 3 ? 'three' : 'four'; };
+
+const mod = (a, n) => ((a % n) + n) % n;
+// The block that holds cell (x, y) in a step of the given phase (0: blocks start on even cells, 1: on odd cells).
+const blockOf = (x, y, phase) => [x - mod(x - phase, 2), y - mod(y - phase, 2)];
+function blockBits(g, W, H, bx, by) {
+  let b = 0;
+  for (let i = 0; i < 4; i++) if (g[mod(by + (i >> 1), H) * W + mod(bx + (i & 1), W)]) b |= 1 << i;
+  return b;
+}
+// One step on a W x H torus (both even). Returns the new grid and the blocks that changed.
+function stepGrid(g, W, H, phase) {
+  const out = new Uint8Array(W * H), moved = [];
+  for (let by = phase; by < H + phase; by += 2) for (let bx = phase; bx < W + phase; bx += 2) {
+    const b = blockBits(g, W, H, bx, by), a = rule(b);
+    for (let i = 0; i < 4; i++) if (a >> i & 1) out[mod(by + (i >> 1), H) * W + mod(bx + (i & 1), W)] = 1;
+    if (a !== b) moved.push({bx, by, b, a});
+  }
+  return {g: out, moved};
+}
+
+const rect = (x0, y0, x1, y1) => { const s = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) s.push([x, y]); return s; };
+// A ball is two particles in line along its direction of travel, one empty cell apart.
+const ball = (x, y, dx, dy) => [[x, y], [x + 2 * dx, y + 2 * dy]];
+
+const EXAMPLES = [
+  { id: 'fly', name: 'One particle', W: 12, H: 12, T: 8, inputs: [],
+    blurb: 'A lone particle jumps to the opposite corner of its block. The blocks then shift by one cell, so it is in the near corner again and jumps the same way. That makes a straight diagonal flight, one cell per step.',
+    cells: () => [[2, 2]] },
+  { id: 'meet', name: 'Two particles meet', W: 12, H: 12, T: 8, inputs: [],
+    blurb: 'Two particles fly at each other. When they share a block they sit on its diagonal, so the rule swaps them to the other diagonal, and each leaves at a right angle.',
+    cells: () => [[2, 2], [9, 9]] },
+  { id: 'back', name: 'Particle and mirror', W: 16, H: 12, T: 12, inputs: [],
+    blurb: 'A bar of particles two cells thick never moves: in every block it shows two side by side or four. That is a mirror. A lone particle that reaches it waits one step and then goes straight back the way it came.',
+    cells: () => [...rect(3, 2, 12, 3), [2, 9]] },
+  { id: 'ball', name: 'Ball and mirror', W: 18, H: 14, T: 12, inputs: [],
+    blurb: 'Two particles in line, one empty cell apart, act as one ball. Against a mirror the front particle waits for the back one, they swap around each other, and the pair leaves like a ball bouncing off a wall.',
+    cells: () => [...rect(3, 2, 14, 3), ...ball(2, 9, 1, -1)] },
+  { id: 'gate', name: 'Two balls collide (a logic gate)', W: 14, H: 16, T: 8, inputs: ['A', 'B'],
+    blurb: 'Ball A flies up, ball B flies down. Alone, each goes straight on. Together they bounce, and each leaves on a path shifted by two cells. So where a ball ends up tells you A and B, A and not B, or B and not A. This gate plus mirrors can build any reversible circuit.',
+    starts: [{id: 'A', at: [3, 5]}, {id: 'B', at: [3, 10]}],
+    cells: on => [...(on.A ? ball(2, 4, 1, 1) : []), ...(on.B ? ball(2, 11, 1, -1) : [])] },
+  { id: 'trap', name: 'Particle between two mirrors', W: 16, H: 14, T: 32, inputs: [],
+    blurb: 'A lone particle bounces straight back off a mirror, so two facing mirrors keep it going to and fro forever. In the stack it draws a zigzag: a bit that is stored by staying in motion.',
+    cells: () => [...rect(3, 2, 12, 3), ...rect(3, 10, 12, 11), [6, 7]] },
+  { id: 'gas', name: 'Scramble and unscramble', W: 16, H: 16, T: 36, inputs: [],
+    blurb: 'A tidy square of particles breaks up into what looks like noise. The edges wrap around. Run it backward and every particle returns: nothing was lost, it was only spread out.',
+    cells: () => rect(5, 5, 10, 10).filter(([x, y]) => (x + y) % 3 !== 0) },
+];
+
+// Run an example. frames[k] is the grid before step k; moved[k] lists the blocks step k changes;
+// segs[k] lists each particle's move in step k as {from, to, via?}; fixed marks cells that are never empty.
+function run(ex, on = {}) {
+  const {W, H, T} = ex, g0 = new Uint8Array(W * H);
+  for (const [x, y] of ex.cells(on)) g0[mod(y, H) * W + mod(x, W)] = 1;
+  const frames = [g0], moved = [], segs = [];
+  for (let k = 0; k < T; k++) {
+    const r = stepGrid(frames[k], W, H, k % 2);
+    frames.push(r.g); moved.push(r.moved);
+  }
+  const fixed = new Uint8Array(W * H).fill(1);
+  for (const f of frames) for (let i = 0; i < W * H; i++) if (!f[i]) fixed[i] = 0;
+  for (let k = 0; k < T; k++) {
+    const s = [], hit = new Set();
+    for (const m of moved[k]) {
+      const at = i => [m.bx + (i & 1), m.by + (i >> 1)];
+      for (let i = 0; i < 4; i++) hit.add(mod(m.by + (i >> 1), H) * W + mod(m.bx + (i & 1), W));
+      if (COUNT(m.b) === 1) { const i = Math.log2(m.b), j = Math.log2(m.a); s.push({from: at(i), to: at(j)}); }
+      else { const via = [m.bx + 0.5, m.by + 0.5]; const src = [0, 1, 2, 3].filter(i => m.b >> i & 1), dst = [0, 1, 2, 3].filter(i => m.a >> i & 1);
+        src.forEach((i, n) => s.push({from: at(i), to: at(dst[n]), via})); }
+    }
+    for (let i = 0; i < W * H; i++) if (frames[k][i] && !hit.has(i) && !fixed[i]) s.push({from: [i % W, (i / W) | 0], to: [i % W, (i / W) | 0]});
+    segs.push(s);
+  }
+  return {frames, moved, segs, fixed};
+}
+const cellsOf = (g, W, skip) => { const s = []; g.forEach((v, i) => { if (v && !(skip && skip[i])) s.push(`${i % W},${(i / W) | 0}`); }); return s; };
+
+// Checks: the rule is one-to-one, the run reverses exactly, and no particle appears or vanishes.
+function verify(ex) {
+  const combos = 1 << ex.inputs.length, res = {ok: true, notes: [], table: []};
+  for (let n = 0; n < combos; n++) {
+    const on = {}; ex.inputs.forEach((id, i) => on[id] = n >> i & 1);
+    const r = run(ex, on), {W, H, T} = ex;
+    let g = r.frames[T];
+    for (let k = T - 1; k >= 0; k--) g = stepGrid(g, W, H, k % 2).g;
+    if (g.join('') !== r.frames[0].join('')) { res.ok = false; res.notes.push('does not reverse'); }
+    const count = f => f.reduce((a, b) => a + b, 0);
+    if (r.frames.some(f => count(f) !== count(r.frames[0]))) { res.ok = false; res.notes.push('particle count changed'); }
+    res.count = count(r.frames[0]);
+    res.table.push({on, end: cellsOf(r.frames[T], W, r.fixed)});
+  }
+  return res;
+}
+// For the gate: where each answer shows up at the end, read off from the four runs. One entry per ball.
+function outputs(ex) {
+  if (ex.id !== 'gate') return [];
+  const t = verify(ex).table, end = (a, b) => t.find(r => r.on.A === a && r.on.B === b).end.map(c => c.split(',').map(Number)).sort((p, q) => p[1] - q[1]);
+  const both = end(1, 1);
+  return [{cells: end(1, 0), text: 'A and not B'}, {cells: end(0, 1), text: 'B and not A'}, {cells: both.slice(2), text: 'A and B'}, {cells: both.slice(0, 2), text: 'A and B'}];
+}
+const ruleIsOneToOne = new Set([...Array(16).keys()].map(rule)).size === 16 && [...Array(16).keys()].every(b => rule(rule(b)) === b);
+
+</script>
+<script>
+if (!getComputedStyle(document.documentElement).getPropertyValue('--foreground').trim()) document.documentElement.classList.add('standalone');
+const $ = id => document.getElementById(id);
+const cv = $('scene'), ctx = cv.getContext('2d'), tip = $('tip');
+const FOV = 0.6, SPEED = 3;
+const DEF = {yaw: -0.6, pitch: 0.4};
+const cam = {...DEF};
+let W = 0, HP = 440, dpr = 1, zoom = 1;
+let ex, sim, on = {}, outs = [], HT = 0.5, t = 0, playing = false, dir = 1, last = 0;
+let sel = null, showFuture = false, cells = [], stripKey = '';
+
+const now = () => { const k = Math.min(ex.T - 1, Math.floor(t)); return {k, phase: k % 2, frac: t - k}; };
+const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+// Where a particle is, a fraction f of the way through its move.
+const posAt = (s, f) => !s.via ? lerp(s.from, s.to, f) : f < 0.5 ? lerp(s.from, s.via, f * 2) : lerp(s.via, s.to, f * 2 - 1);
+
+function inQuad(x, y, q) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    if (c !== 0) { if (sign && Math.sign(c) !== sign) return false; sign = Math.sign(c); }
+  }
+  return true;
+}
+const pickCell = (x, y) => cells.find(c => inQuad(x, y, c.quad)) || null;
+
+function colors() {
+  const p = $('probe'), get = v => { p.style.color = `var(${v})`; return getComputedStyle(p).color; };
+  return {fg: get('--foreground'), muted: get('--muted-foreground'), border: get('--border'), bg: get('--background'),
+    part: get('--chart-1'), out: get('--chart-2'), mirror: get('--chart-3'), primary: get('--primary')};
+}
+
+function projector() {
+  const top = ex.T * HT, cen = {x: ex.W / 2, y: top * 0.5, z: -ex.H / 2};
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const f = (HP / 2) / Math.tan(FOV / 2);
+  const make = dist => (x, y, z) => {
+    const dx = x - cen.x, dy = y - cen.y, dz = z - cen.z;
+    const x1 = dx * cy + dz * sy, z1 = -dx * sy + dz * cy;
+    const y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
+    const d = Math.max(0.2, dist - z2);
+    return {x: W / 2 + f * x1 / d, y: HP / 2 - f * y2 / d, d, s: f / d};
+  };
+  const box = [];
+  for (const x of [-1, ex.W + 0.5]) for (const y of [0, top + 0.4]) for (const z of [-ex.H - 0.5, 1]) box.push([x, y, z]);
+  let lo = 2, hi = 400;
+  for (let i = 0; i < 26; i++) {
+    const mid = (lo + hi) / 2, P = make(mid);
+    const ok = box.every(c => { const q = P(...c); return q.x > 12 && q.x < W - 12 && q.y > 34 && q.y < HP - 26; });
+    if (ok) hi = mid; else lo = mid;
+  }
+  return make(hi / zoom);
+}
+
+function render() {
+  if (!W) return;
+  const C = colors(), P = projector(), prims = [], texts = [];
+  const {W: GW, H: GH, T} = ex, {k: kNow, phase, frac} = now();
+  // Grid corner (x, y) at time k, and the centre of cell (x, y) at time k.
+  const at = (x, y, k) => [x, k * HT, -y], mid = (p, k) => [p[0] + 0.5, k * HT, -(p[1] + 0.5)];
+  const line = (a, b, color, w, alpha = 1) => { const A = P(...a), B = P(...b); prims.push({o: 1, d: (A.d + B.d) / 2, A, B, color, w: Math.max(1, w * (A.s + B.s) / 2), alpha}); };
+  const quad = (pts, color, alpha, bias = 0) => { const q = pts.map(p => P(...p)); prims.push({o: 0, d: q.reduce((s, p) => s + p.d, 0) / q.length + bias, q, color, alpha}); };
+  const dot = (p, r, stroke, fill) => { const q = P(...p); prims.push({o: 2, d: q.d - 0.05, q, r: Math.max(2.5, r * q.s), stroke, fill}); };
+  const text = (p, s, color, opt = {}) => texts.push({q: P(...p), s, color, ...opt});
+  const square = (x0, y0, x1, y1, k, color, w, alpha) => { const c = [at(x0, y0, k), at(x1, y0, k), at(x1, y1, k), at(x0, y1, k)]; c.forEach((p, i) => line(p, c[(i + 1) % 4], color, w, alpha)); };
+
+  // The start layer and the time axis.
+  square(0, 0, GW, GH, 0, C.border, 0.03, 1);
+  sim.frames[0].forEach((v, i) => { if (v && !sim.fixed[i]) { const x = i % GW, y = (i / GW) | 0; square(x + 0.2, y + 0.2, x + 0.8, y + 0.8, 0, C.part, 0.05, 0.9); } });
+  line(at(-0.5, -0.5, 0), at(-0.5, -0.5, T), C.border, 0.03, 1);
+  const every = T <= 12 ? 2 : T <= 24 ? 4 : 6;
+  for (let k = 0; k <= T; k += every) text(at(-1.1, -0.9, k), String(k), C.muted, {small: true});
+  text(at(-0.9, -0.7, T + 0.9 / HT), 'time ↑', C.muted, {small: true});
+
+  // Paths: every particle's move in every step, as a line climbing one layer.
+  const path = (s, k, f0, f1, color, w, alpha) => {
+    const pts = [[posAt(s, f0), k + f0]];
+    if (s.via && f0 < 0.5 && f1 > 0.5) pts.push([s.via, k + 0.5]);
+    pts.push([posAt(s, f1), k + f1]);
+    for (let i = 0; i + 1 < pts.length; i++) line(mid(...pts[i]), mid(...pts[i + 1]), color, w, alpha);
+  };
+  for (let k = 0; k < T; k++) for (const s of sim.segs[k]) {
+    const done = k < kNow ? 1 : k === kNow ? frac : 0;
+    if (done > 0) path(s, k, 0, done, C.part, 0.16, 0.95);
+    if (showFuture && done < 1) path(s, k, done, 1, C.part, 0.07, 0.3);
+  }
+
+  // Mirrors: cells that are never empty. Walls up to the present, a cap on the present layer.
+  const fixed = (x, y) => sim.fixed[mod(y, GH) * GW + mod(x, GW)];
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (fixed(x, y)) {
+    const sides = [[x, y, x + 1, y, 0, -1], [x + 1, y, x + 1, y + 1, 1, 0], [x + 1, y + 1, x, y + 1, 0, 1], [x, y + 1, x, y, -1, 0]];
+    for (const [x0, y0, x1, y1, nx, ny] of sides) if (!fixed(x + nx, y + ny))
+      for (let k = 0; k < t; k++) { const k1 = Math.min(k + 1, t); quad([at(x0, y0, k), at(x1, y1, k), at(x1, y1, k1), at(x0, y0, k1)], C.mirror, 0.14); }
+    quad([at(x, y, t), at(x + 1, y, t), at(x + 1, y + 1, t), at(x, y + 1, t)], C.mirror, 0.9, -0.02);
+  }
+
+  // The present layer: the grid, this step's block edges, the blocks that change, the particles.
+  quad([at(0, 0, t), at(GW, 0, t), at(GW, GH, t), at(0, GH, t)], C.fg, 0.03, 0.05);
+  for (let x = 0; x <= GW; x++) { const edge = mod(x - phase, 2) === 0; line(at(x, 0, t), at(x, GH, t), C.fg, edge ? 0.03 : 0.012, edge ? 0.32 : 0.08); }
+  for (let y = 0; y <= GH; y++) { const edge = mod(y - phase, 2) === 0; line(at(0, y, t), at(GW, y, t), C.fg, edge ? 0.03 : 0.012, edge ? 0.32 : 0.08); }
+  for (const m of sim.moved[kNow]) quad([at(m.bx, m.by, t), at(m.bx + 2, m.by, t), at(m.bx + 2, m.by + 2, t), at(m.bx, m.by + 2, t)], C.primary, 0.2, 0.03);
+  for (const s of sim.segs[kNow]) dot(mid(posAt(s, frac), t), 0.36, C.bg, C.part);
+  text(at(GW + 0.5, -0.6, t), t === 0 ? 'start' : Number.isInteger(t) ? `after step ${t}` : `step ${kNow + 1}`, C.fg, {align: 'left', small: true});
+  if (sel) {
+    const [bx, by] = blockOf(sel.x, sel.y, phase);
+    quad([at(sel.x, sel.y, t), at(sel.x + 1, sel.y, t), at(sel.x + 1, sel.y + 1, t), at(sel.x, sel.y + 1, t)], C.fg, 0.25, -0.01);
+    square(bx, by, bx + 2, by + 2, t, C.fg, 0.09, 1);
+  }
+
+  // Labels for the gate: where each ball starts and where each answer shows up.
+  for (const s of ex.starts || []) text(mid([s.at[0] - 2.2, s.at[1]], 0), s.id, on[s.id] ? C.fg : C.muted, {bold: true});
+  for (const o of outs) {
+    for (const [x, y] of o.cells) square(x + 0.1, y + 0.1, x + 0.9, y + 0.9, T, C.out, 0.05, 0.9);
+    const full = o.cells.every(([x, y]) => sim.frames[T][y * GW + x]);
+    const xs = o.cells.map(c => c[0]), y = (o.cells[0][1] + o.cells[1][1]) / 2, left = o.text === 'A and B';
+    text(mid([left ? Math.min(...xs) - 1.1 : Math.max(...xs) + 1.1, y], T), o.text + (full ? ' ✓' : ''), full ? C.fg : C.muted, {bold: full, small: true, align: left ? 'right' : 'left'});
+  }
+
+  // Cells of the present layer, for picking.
+  cells = [];
+  const corner = [];
+  for (let y = 0; y <= GH; y++) for (let x = 0; x <= GW; x++) corner.push(P(...at(x, y, t)));
+  const cw = GW + 1;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) cells.push({x, y, quad: [corner[y * cw + x], corner[y * cw + x + 1], corner[(y + 1) * cw + x + 1], corner[(y + 1) * cw + x]]});
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, HP);
+  prims.sort((p, q) => q.d - p.d || p.o - q.o);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const p of prims) {
+    ctx.globalAlpha = p.alpha ?? 1;
+    if (p.o === 0) { ctx.beginPath(); p.q.forEach((v, i) => i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y)); ctx.closePath(); ctx.fillStyle = p.color; ctx.fill(); }
+    else if (p.o === 1) { ctx.beginPath(); ctx.moveTo(p.A.x, p.A.y); ctx.lineTo(p.B.x, p.B.y); ctx.strokeStyle = p.color; ctx.lineWidth = p.w; ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(p.q.x, p.q.y, p.r, 0, 7); ctx.fillStyle = p.fill; ctx.fill(); ctx.strokeStyle = p.stroke; ctx.lineWidth = 1; ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+  const fam = getComputedStyle(document.querySelector('.app')).fontFamily;
+  ctx.textBaseline = 'middle';
+  for (const s of texts) {
+    ctx.font = `${s.bold ? 600 : 400} ${s.small ? 11 : 13}px ${fam}`;
+    ctx.textAlign = s.align || 'center';
+    const y = s.q.y + (s.dy || 0);
+    ctx.lineWidth = 3; ctx.strokeStyle = C.bg; ctx.globalAlpha = 0.85; ctx.strokeText(s.s, s.q.x, y);
+    ctx.globalAlpha = 1; ctx.fillStyle = s.color; ctx.fillText(s.s, s.q.x, y);
+  }
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  W = Math.round(r.width); HP = Math.round(r.height) || 440; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(HP * dpr);
+  render();
+}
+
+// A 2x2 block as four squares, top row first. `me` rings one cell; `fm` marks mirror cells.
+function glyph(b, me = -1, fm = 0) {
+  return '<span class="blk">' + [2, 3, 0, 1].map(i => `<i class="${b >> i & 1 ? (fm >> i & 1 ? 'm' : 'p') : ''}${i === me ? ' me' : ''}"></i>`).join('') + '</span>';
+}
+function paintStrip() {
+  const {k, phase} = now(), key = [ex.id, k, sel ? sel.x + ',' + sel.y : '', JSON.stringify(on)].join('|');
+  if (key === stripKey) return;
+  stripKey = key;
+  const box = $('cell'), {W: GW, H: GH} = ex;
+  let head, active = null;
+  if (sel) {
+    const [bx, by] = blockOf(sel.x, sel.y, phase), b = blockBits(sim.frames[k], GW, GH, bx, by), a = rule(b);
+    const me = mod(sel.x - bx, 2) + 2 * mod(sel.y - by, 2);
+    let fm = 0;
+    for (let i = 0; i < 4; i++) if (sim.fixed[mod(by + (i >> 1), GH) * GW + mod(bx + (i & 1), GW)]) fm |= 1 << i;
+    active = caseOf(b);
+    const c = CASES.find(c => c.id === active);
+    head = `<button class="x" title="Close">×</button><div class="sel"><span class="pair big">${glyph(b, me, fm)} → ${glyph(a, -1, fm)}</span>`
+      + `<p><b>Step ${k + 1}: cell (${sel.x}, ${sel.y}) is in the block at columns ${mod(bx, GW)} and ${mod(bx + 1, GW)}, rows ${mod(by, GH)} and ${mod(by + 1, GH)}.</b> ${c.text} `
+      + `<span class="sub">The ringed square is the cell you picked. The next step cuts the grid on the other lines, so it gets three new block-mates.</span></p></div>`;
+  } else head = `<h4>The rule</h4><p class="sub">Each step cuts the grid into 2×2 blocks and applies this table to every block at once. The next step cuts on the other lines. Click a cell in the scene to see its block.</p>`;
+  box.innerHTML = head + '<div class="cases">' + CASES.map(c => `<div class="case${c.id === active ? ' on' : ''}"><span class="pair">${glyph(c.eg)} → ${glyph(rule(c.eg))}</span><span class="cap">${c.cap}</span></div>`).join('') + '</div>';
+  const x = box.querySelector('.x');
+  if (x) x.onclick = () => { sel = null; sync(); };
+}
+
+function buildPanels() {
+  $('exname').textContent = ex.name;
+  $('blurb').textContent = ex.blurb;
+  const v = verify(ex), chk = $('check'), runs = ex.inputs.length ? `for all ${1 << ex.inputs.length} input settings` : 'by script';
+  chk.className = v.ok ? 'sub' : 'bad';
+  chk.textContent = v.ok ? `Checked ${runs}: ${ex.T} steps forward and then ${ex.T} steps back give the start again exactly, and no particle appears or vanishes.` : `Check failed: ${v.notes.join(', ')}.`;
+  const box = $('inputs'); box.innerHTML = ex.inputs.length ? '<span class="hint">Inputs</span>' : '';
+  ex.inputs.forEach(id => {
+    const b = document.createElement('button');
+    b.onclick = () => { on[id] = on[id] ? 0 : 1; sim = run(ex, on); paintInputs(); sync(); };
+    b.dataset.id = id; box.appendChild(b);
+  });
+  paintInputs();
+  $('scrub').max = ex.T;
+}
+function paintInputs() {
+  document.querySelectorAll('#inputs button').forEach(b => { const v = on[b.dataset.id]; b.textContent = `ball ${b.dataset.id}: ${v ? 'sent' : 'not sent'}`; b.setAttribute('aria-pressed', v ? 'true' : 'false'); });
+}
+function sync() {
+  $('scrub').value = t;
+  const {k} = now();
+  $('clock').textContent = t === 0 ? 'start' : t === ex.T ? `end (${ex.T} steps)` : `step ${k + 1} of ${ex.T}`;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  paintStrip();
+  render();
+}
+function tick(ts) {
+  if (!playing) { last = 0; return; }
+  if (last) t = Math.min(ex.T, Math.max(0, t + dir * (ts - last) / 1000 * SPEED));
+  last = ts;
+  if ((dir > 0 && t >= ex.T) || (dir < 0 && t <= 0)) { playing = false; last = 0; }
+  sync();
+  if (playing) requestAnimationFrame(tick);
+}
+function load(i) {
+  ex = EXAMPLES[i]; on = {};
+  ex.inputs.forEach(id => on[id] = 1);
+  sim = run(ex, on); outs = outputs(ex); HT = Math.min(1.4, Math.max(0.35, 0.75 * Math.max(ex.W, ex.H) / ex.T));
+  playing = false; sel = null; t = ex.T;
+  buildPanels(); sync();
+}
+
+EXAMPLES.forEach((e, i) => { const o = document.createElement('option'); o.value = i; o.textContent = e.name; $('ex').appendChild(o); });
+$('ex').onchange = e => load(+e.target.value);
+$('play').onclick = () => {
+  if (playing) { playing = false; sync(); return; }
+  if (dir > 0 && t >= ex.T) t = 0;
+  if (dir < 0 && t <= 0) t = ex.T;
+  playing = true; last = 0; requestAnimationFrame(tick); sync();
+};
+$('fwd').onclick = () => { playing = false; t = Math.min(ex.T, Math.floor(t) + 1); sync(); };
+$('back').onclick = () => { playing = false; t = Math.max(0, Math.ceil(t) - 1); sync(); };
+$('rev').onclick = e => { dir = -dir; e.currentTarget.setAttribute('aria-pressed', dir < 0 ? 'true' : 'false'); };
+$('scrub').oninput = e => { playing = false; t = +e.target.value; sync(); };
+$('zin').onclick = () => { zoom = Math.min(3, zoom * 1.2); render(); };
+$('zout').onclick = () => { zoom = Math.max(0.5, zoom / 1.2); render(); };
+const setTop = v => { Object.assign(cam, v ? {yaw: 0, pitch: 1.5} : DEF); $('top').setAttribute('aria-pressed', v ? 'true' : 'false'); render(); };
+$('top').onclick = e => setTop(e.currentTarget.getAttribute('aria-pressed') !== 'true');
+$('future').onclick = e => { showFuture = !showFuture; e.currentTarget.setAttribute('aria-pressed', showFuture ? 'true' : 'false'); render(); };
+$('reset').onclick = () => { zoom = 1; setTop(false); };
+
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, moved: 0}; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); tip.style.display = 'none'; });
+cv.addEventListener('pointermove', e => {
+  if (drag) {
+    drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
+    if (drag.moved > 4) {
+      cam.yaw += (e.clientX - drag.x) * 0.008;
+      cam.pitch = Math.min(1.5, Math.max(0.05, cam.pitch + (e.clientY - drag.y) * 0.006));
+      $('top').setAttribute('aria-pressed', 'false');
+      render();
+    }
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, c = pickCell(x, y);
+  cv.style.cursor = c ? 'pointer' : '';
+  if (!c) { tip.style.display = 'none'; return; }
+  const i = c.y * ex.W + c.x, g = sim.frames[Math.round(t)];
+  tip.innerHTML = `Cell (${c.x}, ${c.y}): ${sim.fixed[i] ? 'part of a mirror' : g[i] ? 'a particle' : 'empty'}. Click to see its block.`;
+  tip.style.display = 'block';
+  tip.style.left = Math.max(4, Math.min(x + 14, W - tip.offsetWidth - 6)) + 'px';
+  tip.style.top = Math.max(4, Math.min(y + 14, HP - tip.offsetHeight - 6)) + 'px';
+});
+const endDrag = () => { drag = null; cv.classList.remove('drag'); };
+cv.addEventListener('pointerup', e => {
+  const wasClick = drag && drag.moved <= 4;
+  endDrag();
+  if (!wasClick) return;
+  const r = cv.getBoundingClientRect(), c = pickCell(e.clientX - r.left, e.clientY - r.top);
+  sel = !c || (sel && sel.x === c.x && sel.y === c.y) ? null : {x: c.x, y: c.y};
+  tip.style.display = 'none'; sync();
+});
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+cv.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); zoom = Math.min(3, Math.max(0.5, zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); render(); }, {passive: false});
+new ResizeObserver(resize).observe(cv);
+
+if (!ruleIsOneToOne) console.error('the block rule is not one-to-one');
+for (const e of EXAMPLES) { const v = verify(e); if (!v.ok) console.error('example failed its check:', e.id, v.notes.join()); }
+// Deep link: #example, or #example/x,y/time to open with a cell picked.
+const [hashEx, hashCell, hashT] = decodeURIComponent(location.hash.slice(1)).split('/');
+const startAt = hashEx ? Math.max(0, EXAMPLES.findIndex(e => e.id === hashEx)) : EXAMPLES.findIndex(e => e.id === 'gate');
+load(startAt);
+$('ex').value = startAt;
+if (hashT !== undefined && +hashT >= 0 && +hashT <= ex.T) t = +hashT;
+if (hashCell) { const [x, y] = hashCell.split(',').map(Number); if (x >= 0 && x < ex.W && y >= 0 && y < ex.H) sel = {x, y}; }
+sync();
+resize();
+</script>
+</body>
+</html>

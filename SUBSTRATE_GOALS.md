@@ -1,0 +1,33 @@
+# Substrate goals (draft)
+
+I want one chip that every other chip is a restricted case of, and one small calculus whose programs run on it, on each restriction of it, and fast on today's parallel hardware, with the same answer everywhere and the bill counted in one place.
+> I want the machine under disp to be a single thing: a grid of cells and one local rule that loses nothing. Whether a piece of the grid fires, and when, is not part of the rule: noise, a push and a clock decide that, and they are where time, heat and error come from. A clocked chip, a chip whose signals wait for each other and a chip driven by heat are then one chip at different settings, and a fixed circuit is the same chip with its program cells never written. On it I want a calculus as small as the tree calculus, where a step can be undone unless it says it forgets, a program can read any program, and the order of steps never changes the answer. Then one program runs at every setting, parallel hardware runs it by skipping the physics, and choosing a chip is choosing a restriction the program already meets.
+
+To hold a design (a rule, a chip model, a calculus, a compiler from the calculus to the chip) against this, whoever proposes it, the optimizer included, answer each Check:
+
+1. **The chip is one local rule that loses nothing.** A cell holds a few bits. The rule rewrites a bounded neighbourhood and is one-to-one, so every firing can be undone. What decides whether and when a piece fires (noise, an energy on each cell, a clock that moves the energies) is outside the rule and never changes what a firing does. Nothing is forgotten except by leaving the grid.
+   - *Check:* which two states does a firing send to one? Which setting changes what a firing does, rather than whether it happens?
+2. **Every cost is counted once, at the bottom.** Time is ticks, room is cells, heat is the energy that leaves the grid, error is the difference from the run with no noise. The cost of anything larger is the sum of what its cells paid. No gate, step or chip is given a cost of its own.
+   - *Check:* for each number a chip model reports, which cell events add up to it?
+3. **Every other chip is this chip restricted.** A restriction fixes three things and nothing else: which patterns may appear (the layout, and what may move), the range of each setting, and which groups of cells and ticks are read as one. A chip is a sub-case when the restricted runs, read that way, are that chip's runs, at a stated constant exchange rate for each cost. "Can be simulated somehow" does not count.
+   - *Check:* what are the exchange rates (cells per cell, ticks per tick, heat per step), and which known law of the real chip does the restricted one show (heat against speed, error against the energy a signal holds)? A chip with no constant rate is a counterexample to the chip, not an exception.
+4. **A restriction is a type.** Its meaning is a refuter: a run that leaves the allowed patterns or settings is the counterexample. A restriction is kept for what it buys, a guarantee that holds on every allowed run (with one moving signal, every firing order stays on the clean run). A tighter restriction keeps every guarantee of a looser one.
+   - *Check:* which bounded run shows a pattern is outside? Which guarantee does the restriction buy, and which allowed run would break it?
+5. **The calculus is small, local, and undoes unless it says it forgets.** A step rewrites a bounded piece. Where it applies it is one-to-one, and it may apply on some inputs only (write onto what is known blank, blank what is known). One step forgets, and no other: the bits it forgets are counted, and on the chip they are what leaves the grid. So how reversible a program is is a number read off its runs, zero for a two-way program.
+   - *Check:* how many rules are there, and is each a bounded number of firings in a bounded patch? For each step, what undoes it and where is it undefined? How many bits does a run forget, and where is each one counted?
+6. **Programs read programs.** A program is data like any other, and on the chip it is the same cells. Reading it is an ordinary step that copies onto blank cells and uses nothing up, and it reads code at rest, never a step half done. So a program's inverse, the checker of a restriction and the model of a chip are all programs, and loading a program needs nothing written from outside.
+   - *Check:* can a program read its own code and another's, with which steps? Can a read see a different thing in two orders of the same run? Is each restriction's checker written in the calculus?
+7. **Order never changes the answer.** Ready steps may fire in any order, alone or together, and be undone in any order that undoes consequences first; every run that finishes gives the same answer. This is what lets one program run at every setting: all ready steps on a clock, one at a time, or at random with a push. Only the bill differs.
+   - *Check:* which two orders of one program give different answers? Which state does a run with undoing reach that no forward run reaches?
+8. **Fast without the physics.** A second implementation fires all ready steps at once on today's parallel hardware and skips noise, energy and clock. It gives the chip's answer, and its counters (steps, rounds, room, bits forgotten, length of wire) give the chip's bill under a chosen restriction without stepping a cell. That hardware is itself a restriction of the chip, so the claim can be checked from inside.
+   - *Check:* on a small program, does the bill from the counters match the bill of the stepped grid? What does a step cost on the fast implementation, and what share of its work is copying code?
+
+## Not settled
+
+- **How far "every chip" goes.** With a rule that permutes states, a quantum chip is not a sub-case at any constant rate; it would need the rule widened to a rotation of states. A value held as an amount (charge, a stream of pulses) would be a count of particles read as one. Neither is tried.
+- **Programs that depend on timing.** Two signals that must meet on one tick, and races, run on the chip and break goal 7. Either they stay outside the calculus, or time becomes data a program holds.
+- **Wires.** The calculus joins things by a wire of no length; the chip joins them across cells. Goal 8 needs a counter for wire length and the calculus has none yet.
+- **Room.** A rule that loses nothing also makes nothing, so growing a structure uses blank cells already there. Blank cells are a supply to be counted, like heat.
+- **Untested links.** Heat kept as bits inside the grid, a clocked gate where two signals meet, and anything larger than a few cells.
+
+Evidence so far, and what was measured: `research/SUBSTRATE_DYNAMICS.md`.
