@@ -450,10 +450,11 @@ raw {
 	/// Canonical trusted `mk_prim` check-step handler for `chk_v` under `Eval.trusted(E)`, or `t` if untrusted
 	resolve_trusted_prim_v :: {E : Eval, chk_v : Tree} -> Tree :=> {
 		let ex := E.ext
-		if (is_leaf(ex)) { t }
+		if (is_leaf(ex)) { Val.conc_val(chk_v) }
 		else {
 			let tr := if (is_stem(ex)) { stem_child(ex) } else { let (_, p) := ex; p.fst }
-			if (is_fork(tr) && Val.is_conc(chk_v)) {
+			if (is_leaf(tr)) { Val.conc_val(chk_v) }
+			else if (Val.is_conc(chk_v)) {
 				let (reg, _) := tr
 				if (is_fork(reg)) { reg.snd(Val.conc_val(chk_v)) } else { t }
 			}
