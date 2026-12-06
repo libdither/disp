@@ -23,8 +23,8 @@ try {
   console.log(`vfs entries: ${fs.vfs.size}`)
   const expected = [
     '/lib/prelude.disp',
-    '/lib/kernel/prelude.disp',
-    '/lib/kernel/kernel.disp',
+    '/lib/surface.disp',
+    '/core/kernel.disp',
     '/archive/live-kernel/kernel/engine.disp',
     '/archive/live-kernel/std/nat.disp'
   ]
@@ -40,7 +40,8 @@ try {
   // opens resolve relative to its dirname
   const dir = path.dirname(path.resolve('/lib/tests/playground.disp'))
   const cases: [string, string][] = [
-    ['../kernel/prelude.disp', '/lib/kernel/prelude.disp'],
+    ['../surface.disp', '/lib/surface.disp'],
+    ['../../core/kernel.disp', '/core/kernel.disp'],
     ['../../archive/live-kernel/kernel/prelude.disp', '/archive/live-kernel/kernel/prelude.disp'],
     ['../../archive/live-kernel/std/nat.disp', '/archive/live-kernel/std/nat.disp'],
     ['../prelude.disp', '/lib/prelude.disp']
@@ -52,16 +53,16 @@ try {
     if (!ok) bad++
   }
 
-  // the kernel opens the parent prelude; the archived fragments reach it via
-  // the rewritten ../../../lib escape; simulate both
-  const kdir = path.dirname('/lib/kernel/kernel.disp')
-  const g1 = path.resolve(kdir, '../prelude.disp')
-  console.log(`${g1 === '/lib/prelude.disp' && fs.vfs.has(g1) ? 'OK  ' : 'FAIL'} kernel parent -> ${g1}`)
-  if (g1 !== '/lib/prelude.disp') bad++
+  // surface_core opens core/kernel.disp via ../core/kernel.disp; the archived
+  // fragments reach /lib/prelude.disp via the rewritten ../../../lib escape
+  const sdir = path.dirname('/lib/surface_core.disp')
+  const g1 = path.resolve(sdir, '../core/kernel.disp')
+  console.log(`${g1 === '/core/kernel.disp' && fs.vfs.has(g1) ? 'OK  ' : 'FAIL'} surface_core -> kernel -> ${g1}`)
+  if (g1 !== '/core/kernel.disp' || !fs.vfs.has(g1)) bad++
   const adir = path.dirname('/archive/live-kernel/kernel/cells.disp')
   const g2 = path.resolve(adir, '../../../lib/prelude.disp')
   console.log(`${g2 === '/lib/prelude.disp' && fs.vfs.has(g2) ? 'OK  ' : 'FAIL'} archived-kernel escape -> ${g2}`)
-  if (g2 !== '/lib/prelude.disp') bad++
+  if (g2 !== '/lib/prelude.disp' || !fs.vfs.has(g2)) bad++
 
   process.exit(bad ? 1 : 0)
 } finally {

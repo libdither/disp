@@ -644,7 +644,7 @@ disp_score_total := Score.total
     try {
       expect(strict.strictKernel).toBe(true)
       const decls = parseProgram(
-        `open use raw "${resolve("lib/kernel/engine/val.disp")}"\n_conc := Val.conc\n_is_conc := Val.is_conc\n`,
+        `open use "${resolve("core/kernel.disp")}"\n_conc := v_conc\n_is_conc := v_is_conc\n`,
         resolve("lib/_strict_gate_test.disp"),
         { session: strict as never },
       ) as unknown as { kind: string; name: string; tree: number }[]

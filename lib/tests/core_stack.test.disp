@@ -53,8 +53,7 @@ test fin_all(fin_unit, {u} => u == t) = true
 test bounded_run(Nat, Nat, 2, bounded_step(Nat, Nat, 1, succ), 4) = 5
 test bounded_run(Nat, Bool, 0, bounded_const(Nat, Bool, 0, true), 4) = true
 test effect_val(Nat, Nat, Nat, {_n} => Unit, {_n} => Unit, effect_id(Nat, Nat, {_n} => Unit), 0, t, 7) = 7
-test linear_comp(Nat, Nat, Nat, linear_lift(Nat, Nat, succ), linear_lift(Nat, Nat, succ), Nat, {x} => x, 10) = 12
-test usage_linear(Nat, Nat, succ).fst(6) = 7
+test cps_comp(Nat, Nat, Nat, cps_lift(Nat, Nat, succ), cps_lift(Nat, Nat, succ), Nat, {x} => x, 10) = 12
 test sensitive_const_bool(Nat, nat_dist, true).fst(3) = true
 
 // ---- 6. stream.disp & cubical.disp ----
@@ -94,3 +93,6 @@ test check(4, 512, {A : Type_0} -> A -> A, {_A, _x} => 0) = false
 test check(4, 512, SoundPredKernel, pair({_P, _v} => true, {_P, _v, _e} => t)) = false
 test check(4, 512, Equiv(Bool, Bool), pair({_b} => true, pair({_b} => true, pair({_a} => t, {_b} => t)))) = false
 test check(4, 512, BoundedFn(Nat, Nat, 0), {n} => pair(n, 1)) = false
+test check(4, 512, FinType, pair(Nat, pair([], {_x} => t))) = false
+test check(4, 512, FinType, pair(Bool, pair([false], {_x} => t))) = false
+test check(4, 512, PathI(Nat, 0, 1), pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false

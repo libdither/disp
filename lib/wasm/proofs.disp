@@ -328,41 +328,57 @@ mk_cert_rev_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {xs : LT} -> E
 	later(go, {xs} => seq(as(T_rev_onto, pf_rev_onto)(xs, []), as(T_app_nil, pf_app_nil)(reverse(xs)))))
 
 // ---- Generic fuel-indexed loop refinement & end-to-end loop proofs (Milestone A3a)
-/// Fuel schedule structured by `Nat` (with `n` first so symbolic `k` freezes as a `Val.call` without splitting!).
+/// Fuel schedule structured by `Nat` (exported `rec` is auto-cut via `b_as`, so symbolic `k` freezes without splitting).
 rec fuel_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, extra : Tree} -> Tree :=>
 	if (is_zero(n)) { s_exit(extra) } else { s_step(fuel_nat_sched(nat_pred(n), s_step, s_exit, extra)) }
 /// Op-counter schedule matching `fuel_nat_sched` (`n` first).
 rec ops_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
 	if (is_zero(n)) { s_exit(ops) } else { ops_nat_sched(nat_pred(n), s_step, s_exit, s_step(ops)) }
 
-/// Build a spine-indexed `Nat`-loop proof runner that steps `exec_seq(body, ...)` at each iteration
-/// and verifies the resulting state matches the next loop invariant before recursing.
-let mk_nat_loop_pf := {body, s_step, s_exit, inv, next_acc} =>
-	fix({go, n, acc, ops, extra} =>
+/// Build a fuel-scheduled multi-step loop runner for `body` indexed by `n : Nat`.
+/// Directly executes `exec_seq(body, ...)` on each iteration, checks that a `Br 0` back-edge lands in
+/// the exact next Wasm state (`stack == []`, `locals == inv(k, acc2)`, `fuel == f_next`), and threads `o.state`
+/// into the next iteration — extensionally matching `run_loop` on `fuel_nat_sched`.
+let T_nat_loop_runner := {n : Nat, acc : Tree, ops : Tree, extra : Tree} -> Tree
+mk_nat_loop_runner : Tree := {body, step_n, exit_n, inv} => {
+	let s_step := succs(step_n)
+	let s_exit := succs(exit_n)
+	as(T_nat_loop_runner, fix({go, n, acc, ops, extra} =>
 		if (is_zero(n)) {
-			pair(leave_label(exec_seq(body, loop_state(inv(zero, acc), ops, s_exit(extra)))), t)
+			leave_label(exec_seq(body, loop_state(inv(zero, acc), ops, s_exit(extra))))
 		}
 		else {
 			let k := nat_pred(n)
-			let o := exec_seq(body, loop_state(inv(n, acc), ops, s_step(fuel_nat_sched(k, s_step, s_exit, extra))))
-			let acc2 := next_acc(k, acc)
-			let ops2 := s_step(ops)
-			if (o.tag == t(t) && is_zero(o.info) && o.state == loop_state(inv(k, acc2), ops2, fuel_nat_sched(k, s_step, s_exit, extra))) {
-				go(k, acc2, ops2, extra)
+			let f_next := fuel_nat_sched(k, s_step, s_exit, extra)
+			let o := exec_seq(body, loop_state(inv(n, acc), ops, s_step(f_next)))
+			let st := o.state
+			let acc2 := st.locals.tail.head
+			if (is_stem(o.tag) && is_zero(o.info) && st.stack == [] && st.locals == inv(k, acc2) && st.meter.fuel == f_next) {
+				go(k, acc2, st.meter.ops, extra)
 			}
-			else { pair(leave_label(o), t) }
-		})
+			else { leave_label(o) }
+		}))
+}
 
 /// Generic fuel-indexed `Nat`-loop refinement certifier: proves by structural induction on `n : Nat`
-/// that running `body` from state `inv(n, acc)` with fuel `fuel_nat_sched` ends in
+/// that `mk_nat_loop_runner(body, ...)` reaches
 /// `next_o(loop_state(inv(0, spec(n, acc)), ops_nat_sched, extra))` for ALL `n : Nat`, `acc : Nat`, `ops`, `extra`.
 certify_wt_fuel_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
-	why_at(CHECK_DEPTH, 32768,
+	let run := mk_nat_loop_runner(body, step_n, exit_n, inv)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
 		{n : Nat} -> {acc : Nat} -> {ops : Tree} -> {extra : Tree} ->
-			Sigma(Tree, {r} => Eq(r, next_o(loop_state(inv(zero, spec(n, acc)), ops_nat_sched(n, s_step, s_exit, ops), extra)))),
-		mk_nat_loop_pf(body, s_step, s_exit, inv, next_acc))
+			Eq(
+				run(n, acc, ops, extra),
+				next_o(loop_state(inv(zero, spec(n, acc)), ops_nat_sched(n, s_step, s_exit, ops), extra))),
+		fix({go, n, acc, ops, extra} =>
+			seq(fuel_nat_sched(zero, {e} => e, {e} => e, zero),
+			seq(ops_nat_sched(zero, {e} => e, {e} => e, zero),
+			seq(spec(zero, zero),
+			seq(run(zero, zero, zero, zero),
+			if (is_zero(n)) { t }
+			else { go(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) }))))))
 }
 
 /// Fuel & op schedules structured by `List(Tree)` (`xs` first so symbolic tails freeze cleanly).
@@ -371,30 +387,45 @@ rec fuel_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> 
 rec ops_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
 	if (xs.is_nil) { s_exit(ops) } else { ops_list_sched(xs.tail, s_step, s_exit, s_step(ops)) }
 
-/// Build a spine-indexed `List(Tree)`-loop proof runner stepping `exec_seq(body, ...)` at each element.
-let mk_list_loop_pf := {body, s_step, s_exit, inv, next_acc} =>
-	fix({go, xs, acc, ops, extra} =>
+/// Build a fuel-scheduled multi-step loop runner for `body` indexed by `xs : List(Tree)`.
+let T_list_loop_runner := {xs : LT, acc : Tree, ops : Tree, extra : Tree} -> Tree
+mk_list_loop_runner : Tree := {body, step_n, exit_n, inv} => {
+	let s_step := succs(step_n)
+	let s_exit := succs(exit_n)
+	as(T_list_loop_runner, fix({go, xs, acc, ops, extra} =>
 		if (xs.is_nil) {
-			pair(leave_label(exec_seq(body, loop_state(inv([], acc), ops, s_exit(extra)))), t)
+			leave_label(exec_seq(body, loop_state(inv([], acc), ops, s_exit(extra))))
 		}
 		else {
-			let o := exec_seq(body, loop_state(inv(xs, acc), ops, s_step(fuel_list_sched(xs.tail, s_step, s_exit, extra))))
-			let acc2 := next_acc(xs.head, acc)
-			let ops2 := s_step(ops)
-			if (o.tag == t(t) && is_zero(o.info) && o.state == loop_state(inv(xs.tail, acc2), ops2, fuel_list_sched(xs.tail, s_step, s_exit, extra))) {
-				go(xs.tail, acc2, ops2, extra)
+			let tl := xs.tail
+			let f_next := fuel_list_sched(tl, s_step, s_exit, extra)
+			let o := exec_seq(body, loop_state(inv(xs, acc), ops, s_step(f_next)))
+			let st := o.state
+			let acc2 := st.locals.tail.head
+			if (is_stem(o.tag) && is_zero(o.info) && st.stack == [] && st.locals == inv(tl, acc2) && st.meter.fuel == f_next) {
+				go(tl, acc2, st.meter.ops, extra)
 			}
-			else { pair(leave_label(o), t) }
-		})
+			else { leave_label(o) }
+		}))
+}
 
-/// Generic fuel-indexed `List(Tree)`-loop refinement certifier: proves all iterations by structural induction on `xs : List(Tree)`.
+/// Generic fuel-indexed `List(Tree)`-loop refinement certifier: proves `mk_list_loop_runner(body, ...)` matches `spec`.
 certify_wt_list_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
-	why_at(CHECK_DEPTH, 32768,
+	let run := mk_list_loop_runner(body, step_n, exit_n, inv)
+	why_at(CHECK_DEPTH, PROOF_FUEL,
 		{xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
-			Sigma(Tree, {r} => Eq(r, next_o(loop_state(inv([], spec(xs, acc)), ops_list_sched(xs, s_step, s_exit, ops), extra)))),
-		mk_list_loop_pf(body, s_step, s_exit, inv, next_acc))
+			Eq(
+				run(xs, acc, ops, extra),
+				next_o(loop_state(inv([], spec(xs, acc)), ops_list_sched(xs, s_step, s_exit, ops), extra))),
+		fix({go, xs, acc, ops, extra} =>
+			seq(fuel_list_sched([], {e} => e, {e} => e, zero),
+			seq(ops_list_sched([], {e} => e, {e} => e, zero),
+			seq(spec([], []),
+			seq(run([], [], zero, zero),
+			if (xs.is_nil) { t }
+			else { go(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) }))))))
 }
 
 /// Full multi-step loop refinement for `WTFunc.nat_add`'s `peel_body` over ALL `a : Nat`.
@@ -405,34 +436,54 @@ mk_cert_peel_loop_full : Tree := {go} =>
 mk_cert_rev_loop_full : Tree := {go} =>
 	certify_wt_list_loop(later(go, rev_body), 14, 5, {xs, acc} => [xs, acc], {h, acc} => cons(h, acc), rev_onto)
 
-/// Composed kernel proof: running `WTFunc.nat_add`'s loop for all `a` steps reaches
+/// Composed kernel proof: running `WTFunc.nat_add`'s `peel_body` for all `a` steps reaches
 /// `next_o(loop_state([0, Nat.add(a, b)], ...))` for ALL `a : Nat`, `b : Nat`, `ops`, `extra`!
+let peel_runner := mk_nat_loop_runner(peel_body, 13, 5, {n, acc} => [n, acc])
 let T_peel_full := {a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
-	Sigma(Tree, {r} => Eq(r, next_o(loop_state([zero, add_acc(a, b)], ops_nat_sched(a, s13, s5, ops), extra))))
-let pf_peel_full := mk_nat_loop_pf(peel_body, s13, s5, {n, acc} => [n, acc], {_k, acc} => succ(acc))
+	Eq(
+		peel_runner(a, b, ops, extra),
+		next_o(loop_state([zero, add_acc(a, b)], ops_nat_sched(a, s13, s5, ops), extra)))
+let rec pf_peel_full := {a, b, ops, extra} =>
+	seq(fuel_nat_sched(zero, {e} => e, {e} => e, zero),
+	seq(ops_nat_sched(zero, {e} => e, {e} => e, zero),
+	seq(add_acc(zero, zero),
+	seq(peel_runner(zero, zero, zero, zero),
+	if (is_zero(a)) { t }
+	else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }))))
 let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(add_acc(a, b), Nat.add(a, b))
-mk_cert_wt_nat_add_full : Tree := {go} => why_at(CHECK_DEPTH, 32768,
+mk_cert_wt_nat_add_full : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
 	{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
-		Sigma(Tree, {r} => Eq(r, next_o(loop_state([zero, Nat.add(a, b)], ops_nat_sched(a, s13, s5, ops), extra)))),
-	later(go, {a, b, ops, extra} => {
-		let res := as(T_peel_full, pf_peel_full)(a, b, ops, extra)
-		pair(res.fst, seq(res.snd, seq(as(T_add_acc, pf_add_acc)(a, b), t)))
-	}))
+		Eq(
+			peel_runner(a, b, ops, extra),
+			next_o(loop_state([zero, Nat.add(a, b)], ops_nat_sched(a, s13, s5, ops), extra))),
+	later(go, {a, b, ops, extra} =>
+		seq(as(T_peel_full, pf_peel_full)(a, b, ops, extra),
+		seq(as(T_add_acc, pf_add_acc)(a, b), t))))
 
-/// Composed kernel proof: running `WTFunc.list_rev`'s loop for all `xs` steps reaches
+/// Composed kernel proof: running `WTFunc.list_rev`'s `rev_body` for all `xs` steps reaches
 /// `next_o(loop_state([[], reverse(xs)], ...))` for ALL `xs : List(Tree)`, `ops`, `extra`!
+let rev_runner := mk_list_loop_runner(rev_body, 14, 5, {xs, acc} => [xs, acc])
 let T_rev_full := {xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
-	Sigma(Tree, {r} => Eq(r, next_o(loop_state([[], rev_onto(xs, acc)], ops_list_sched(xs, s14, s5, ops), extra))))
-let pf_rev_full := mk_list_loop_pf(rev_body, s14, s5, {xs, acc} => [xs, acc], {h, acc} => cons(h, acc))
+	Eq(
+		rev_runner(xs, acc, ops, extra),
+		next_o(loop_state([[], rev_onto(xs, acc)], ops_list_sched(xs, s14, s5, ops), extra)))
+let rec pf_rev_full := {xs, acc, ops, extra} =>
+	seq(fuel_list_sched([], {e} => e, {e} => e, zero),
+	seq(ops_list_sched([], {e} => e, {e} => e, zero),
+	seq(rev_onto([], []),
+	seq(rev_runner([], [], zero, zero),
+	if (xs.is_nil) { t }
+	else { pf_rev_full(xs.tail, cons(xs.head, acc), s14(ops), extra) }))))
 let T_rev_spec := {xs : LT} -> Eq(rev_onto(xs, []), reverse(xs))
 let pf_rev_spec := {xs} => seq(as(T_rev_onto, pf_rev_onto)(xs, []), as(T_app_nil, pf_app_nil)(reverse(xs)))
-mk_cert_wt_list_rev_full : Tree := {go} => why_at(CHECK_DEPTH, 32768,
+mk_cert_wt_list_rev_full : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
 	{xs : LT} -> {ops : Tree} -> {extra : Tree} ->
-		Sigma(Tree, {r} => Eq(r, next_o(loop_state([[], reverse(xs)], ops_list_sched(xs, s14, s5, ops), extra)))),
-	later(go, {xs, ops, extra} => {
-		let res := as(T_rev_full, pf_rev_full)(xs, [], ops, extra)
-		pair(res.fst, seq(res.snd, seq(as(T_rev_spec, pf_rev_spec)(xs), t)))
-	}))
+		Eq(
+			rev_runner(xs, [], ops, extra),
+			next_o(loop_state([[], reverse(xs)], ops_list_sched(xs, s14, s5, ops), extra))),
+	later(go, {xs, ops, extra} =>
+		seq(as(T_rev_full, pf_rev_full)(xs, [], ops, extra),
+		seq(as(T_rev_spec, pf_rev_spec)(xs), t))))
 
 // ---- Multi-function `WTModule` + `WInstr.Call` & link-time inlining congruence (Milestone A3a)
 /// Helper fn 0: stem(x); entry fn 1: pair(call(0)(x), x)

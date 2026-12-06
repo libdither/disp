@@ -414,4 +414,30 @@ raw {
       uninferrable : t <-> t := t
     `)).toThrow(/cannot infer type for '<->'/)
   }, 120000)
+
+  it("List and recursive Enum fields fail closed on unsupported stem formers and check Pair fields recursively", () => {
+    // List(P) must reject non-predicate stem formers (Pi, Univ) rather than accepting arbitrary elements
+    expect(load(`bad_fn_list : List(Nat -> Nat) := [0, false]`)).toThrow(/failing entry: bad_fn_list \(/)
+    expect(load(`bad_ty_list : List(Type_0) := [0, false]`)).toThrow(/failing entry: bad_ty_list \(/)
+
+    // Recursive Enum with a Pair field must check both components recursively
+    const pairEnum = `
+      export Enum.new("PairList", {Self} => <
+        Nil
+        Cons : [Pair(Nat, Bool), Self]
+      >)
+    `
+    expect(load(`${pairEnum}\nok_pl : PairList := PairList.Cons(pair(1, true), PairList.Nil)`)).not.toThrow()
+    expect(load(`${pairEnum}\nbad_pl : PairList := PairList.Cons(pair(false, 1), PairList.Nil)`))
+      .toThrow(/failing entry: bad_pl \(/)
+
+    // Recursive Enum with an unsupported Pi field must fail closed instead of accepting garbage
+    expect(load(`
+      export Enum.new("FnList", {Self} => <
+        Nil
+        Cons : [Nat -> Nat, Self]
+      >)
+      bad_fl : FnList := FnList.Cons(0, FnList.Nil)
+    `)).toThrow(/bad_fl \(/)
+  }, 120000)
 })

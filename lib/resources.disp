@@ -1,5 +1,5 @@
 // ============================================================================
-// Resource, Effect, Substructural Usage, and Sensitivity Types (`lib/resources.disp`)
+// Resource, Effect, Parametric Erasure, CPS, and Sensitivity Types (`lib/resources.disp`)
 // lint-allow-file(prefer-impl-namespace)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
@@ -7,7 +7,7 @@ open use "surface.disp"
 open use "base.disp"
 open use "worlds.disp"
 
-// ---- 1. Cost-Bounded Functions (`BoundedFn`) ----
+// ---- 1. Declared-Cost Functions (`BoundedFn`: explicit cost witness `<= budget`) ----
 
 BoundedFn : Type_0 -> Type_0 -> Nat -> Type_0 :=
 	{A, B, budget} => A -> Sigma(B, {_b} => Refine(Nat, {cost} => nat_le(cost, budget)))
@@ -42,25 +42,18 @@ effect_val : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S ->
 	EffectFn(S, A, B, pre, post) -> {s : S} -> pre(s) -> A -> B :=
 	{_S, _A, _B, _pre, _post, f, s, p, a} => f(s, p, a).fst
 
-// ---- 3. Substructural & Graded Usage (`Erased`, `LinearFn`, `UsageFn`) ----
+// ---- 3. Parametric Erasure (`Erased`) and Continuation-Passing Functions (`CpsFn`) ----
 
+/// Parametrically erased value: `{R : Type_0} -> R -> R` cannot inspect the packed `A`.
 Erased : Type_0 -> Type_1 := {_A} => {R : Type_0} -> R -> R
 erased_pack : {A : Type_0} -> A -> Erased(A) := {_A, _x, _R, r} => r
 
-LinearFn : Type_0 -> Type_0 -> Type_1 := {A, B} => {R : Type_0} -> (B -> R) -> A -> R
-linear_id : {A : Type_0} -> LinearFn(A, A) := {_A, _R, k, a} => k(a)
-linear_lift : {A : Type_0, B : Type_0} -> (A -> B) -> LinearFn(A, B) := {_A, _B, f, _R, k, a} => k(f(a))
-linear_comp : {A : Type_0, B : Type_0, C : Type_0} -> LinearFn(A, B) -> LinearFn(B, C) -> LinearFn(A, C) :=
+/// Continuation-passing function `CpsFn(A, B)` (plain CPS; does not enforce substructural linearity).
+CpsFn : Type_0 -> Type_0 -> Type_1 := {A, B} => {R : Type_0} -> (B -> R) -> A -> R
+cps_id : {A : Type_0} -> CpsFn(A, A) := {_A, _R, k, a} => k(a)
+cps_lift : {A : Type_0, B : Type_0} -> (A -> B) -> CpsFn(A, B) := {_A, _B, f, _R, k, a} => k(f(a))
+cps_comp : {A : Type_0, B : Type_0, C : Type_0} -> CpsFn(A, B) -> CpsFn(B, C) -> CpsFn(A, C) :=
 	{_A, _B, _C, f, g, R, k, a} => f(R, {b} => g(R, k, b), a)
-
-UsageFn : Type_0 -> Type_0 -> Nat -> Type_0 :=
-	{A, B, max_u} => Sigma(A -> B, {_f} => Refine(Nat, {u} => nat_le(u, max_u)))
-
-usage_const : {A : Type_0, B : Type_0, max_u : Nat} -> B -> UsageFn(A, B, max_u) :=
-	{_A, _B, _max_u, b} => pair({_a} => b, 0)
-
-usage_linear : {A : Type_0, B : Type_0} -> (A -> B) -> UsageFn(A, B, 1) :=
-	{_A, _B, f} => pair(f, 1)
 
 // ---- 4. k-Lipschitz Metric Sensitivity (`SensitiveFn`) ----
 

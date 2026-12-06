@@ -113,7 +113,7 @@ raw {
 					} else { false }
 				}
 				else if (tag == 0) { is_leaf(v) && dat.fst == dat.snd }
-				else { true }
+				else { false }
 			}
 			else { false }
 		}
@@ -158,15 +158,24 @@ raw {
 			let rest := build_payload_fam(vs.snd)
 			{tag} => if (tag == t0) { ty0 } else { rest(tag) }
 		}
-	field_pred := {T0} =>
+	rec field_pred := {T0} =>
 		if (is_stem(T0)) {
 			let inner := stem_child(T0)
-			if (is_fork(inner) && is_fork(inner.snd) && inner.fst == 0) {
-				let (lhs, rhs) := inner.snd
-				// lint-allow(no-redundant-if-bool): triggers `inv_teq`'s `cond` path to record `LSubst` for GADT indices
-				{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
+			if (is_fork(inner) && is_fork(inner.snd)) {
+				let (tag, dat) := inner
+				if (tag == 0) {
+					let (lhs, rhs) := dat
+					// lint-allow(no-redundant-if-bool): triggers `inv_teq`'s `cond` path to record `LSubst` for GADT indices
+					{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
+				}
+				else if (tag == 1) {
+					let (A, fam) := dat
+					let pA := field_pred(A)
+					{v} => triage(false, {_} => false, {a, b} => if (pA(a)) { field_pred(fam(a))(b) } else { false }, v)
+				}
+				else { {_v} => false }
 			}
-			else { {_v} => true }
+			else { {_v} => false }
 		}
 		else { T0 }
 	rec build_tuple_pred := {tys} =>

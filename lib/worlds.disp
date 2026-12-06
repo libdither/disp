@@ -54,12 +54,19 @@ total_as_type : TotalPred -> Type_0 := {P} => Data(P)
 total_bool : TotalPred := Bool
 total_nat : TotalPred := Nat
 
-// ---- FinType: finite enumerable types with total decision procedures ----
+// ---- FinType: finite enumerable types with exhaustiveness proof ----
 
-FinType : Type_0 := Sigma(Tree -> Bool, {P} => ListP(P))
+rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
+	triage(false, {_c} => false, {hd, tl} => if (hd == x) { true } else { list_mem(tl, x) }, xs)
 
-fin_unit : FinType := pair(Unit, [t])
-fin_bool : FinType := pair(Bool, [false, true])
+/// A finite type carries a decidable carrier predicate `P`, an explicit list `xs : ListP(P)`,
+/// and a proof that every inhabitant of `Data(P)` appears in `xs`.
+FinType : Type_0 :=
+	Sigma(Tree -> Bool, {P} =>
+		Sigma(ListP(P), {xs} => {x : Data(P)} -> Eq(list_mem(xs, x), true)))
+
+fin_unit : FinType := pair(Unit, pair([t], {x} => triage(t, {_c} => t, {_l, _r} => t, x)))
+fin_bool : FinType := pair(Bool, pair([false, true], {x} => if (x) { t } else { t }))
 
 list_all : (Tree -> Bool) -> Tree -> Bool :=
 	{prop} => fix({self, xs} =>
@@ -72,8 +79,14 @@ list_any : (Tree -> Bool) -> Tree -> Bool :=
 list_all_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_all)
 list_any_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_any)
 
-fin_all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => list_all_c(prop, F.snd)
-fin_exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => list_any_c(prop, F.snd)
+fin_all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+	let (xs, _exh) := F.snd
+	list_all_c(prop, xs)
+}
+fin_exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+	let (xs, _exh) := F.snd
+	list_any_c(prop, xs)
+}
 
 /// Pure, total, and finite function worlds
 PureFn : Type_0 -> Type_0 -> Type_0 := {A, B} => A -> B

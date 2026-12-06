@@ -50,5 +50,6 @@ test mk_cert_wt_list_rev_full(t) = YES
 test mk_cert_wt_call_module(t) = YES
 test mk_cert_inline_equiv(t) = YES
 test mk_cert_wt_pair_snd(t) = YES
-// a wrong spec is refused
+// a wrong spec or bogus loop body is refused
 test Wasm.proof_ok(certify_wasm_prim("Add", 3, Wasm.dbl_u64, {_add, a, _b} => pair("Done", a))) = false
+test Wasm.proof_ok(certify_wt_fuel_loop([], 13, 5, {n, acc} => [n, acc], {_k, acc} => succ(acc), add_acc)) = false
