@@ -7,9 +7,7 @@
 //
 // Provenance invariant: `"t0-root"` is granted ONLY when the executed checker
 // tree's Merkle SHA-256 matches `core/kernel.lock.json`'s pinned `rootSha256`.
-// `"t0-grounded"` is granted ONLY when `cert-chain.json` holds a verified
-// certificate chain linking `checkerHash` back to `T_0`. Everything else is
-// `"unverified"`.
+// Everything else is `"unverified"`.
 
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
@@ -18,7 +16,7 @@ import type { Session } from "../eval/types.js"
 import { findMainCheckoutRoot, repoRoot } from "../eval/worktree.js"
 import { hashTreeHandle } from "../opt/store.js"
 
-export type ProvenanceTier = "t0-root" | "t0-grounded" | "unverified"
+export type ProvenanceTier = "t0-root" | "unverified"
 
 export interface ModuleProvenance {
   label: string
@@ -38,27 +36,12 @@ export interface VerifyCacheEntry {
   verifiedAt: string
 }
 
-export interface CertChainEntry {
-  checkerHash: string
-  checkedByHash: string
-  certVerifyKey: string
-  groundedInT0: boolean
-  label?: string
-  verifiedAt: string
-}
-
 interface VerifyCacheFile {
   schemaVersion: 1
   entries: Record<string, VerifyCacheEntry>
 }
 
-interface CertChainFile {
-  schemaVersion: 1
-  certs: Record<string, CertChainEntry>
-}
-
 const VERIFY_CACHE_FILENAME = "verify-cache.json"
-const CERT_CHAIN_FILENAME = "cert-chain.json"
 
 const seedHashCache = new Map<string, string | null>()
 const sessionProvenance = new WeakMap<object, ModuleProvenance[]>()
@@ -129,28 +112,6 @@ export function sessionHashTree<H>(session: Session<H>, handle: H): string | nul
     sessionHashMemo.set(session as unknown as object, memo)
   }
   return hashTreeHandle(session as Session<H> & { classify: NonNullable<Session<H>["classify"]> }, handle, memo as Map<H, string>)
-}
-
-/// DAG-memoized structural containment check: does `needle` appear anywhere inside `haystack`?
-export function sessionTreeContains<H>(session: Session<H>, haystack: H, needle: H): boolean {
-  if (!session.classify || !session.equal) return false
-  const needleHash = sessionHashTree(session, needle)
-  if (!needleHash) return false
-  const visited = new Set<H>()
-  const stack: H[] = [haystack]
-  while (stack.length > 0) {
-    const cur = stack.pop()!
-    if (visited.has(cur)) continue
-    visited.add(cur)
-    if (session.equal(cur, needle)) return true
-    if (sessionHashTree(session, cur) === needleHash) return true
-    const c = session.classify(cur)
-    if (c.tag === "stem") stack.push(c.child)
-    else if (c.tag === "fork") {
-      stack.push(c.left, c.right)
-    }
-  }
-  return false
 }
 
 /// Decode a Disp Peano Nat tree (`leaf = 0`, `fork(leaf, n) = n + 1`) bounded by `max`.
@@ -248,28 +209,7 @@ export function recordVerifyCache(verifyKey: string, entry: VerifyCacheEntry, ro
   writeJsonAtomic(target, data)
 }
 
-/// Look up a certified checker in `cert-chain.json` across primary + main-checkout cache dirs.
-export function lookupCertChain(checkerHash: string, root = repoRoot()): CertChainEntry | null {
-  for (const dir of readVerifyCacheDirs(root)) {
-    const file = readJsonFile<CertChainFile>(join(dir, CERT_CHAIN_FILENAME))
-    const hit = file?.schemaVersion === 1 ? file.certs?.[checkerHash] : undefined
-    if (hit) return hit
-  }
-  return null
-}
-
-/// Record a verified checker certificate (e.g. `T_0.5` certified by `T_0`, or `T_1` certified by `T_0.5`).
-export function recordCertChain(entry: CertChainEntry, root = repoRoot()): void {
-  const target = join(primaryVerifyCacheDir(root), CERT_CHAIN_FILENAME)
-  const existing = readJsonFile<CertChainFile>(target)
-  const data: CertChainFile = existing?.schemaVersion === 1 && existing.certs
-    ? existing
-    : { schemaVersion: 1, certs: {} }
-  data.certs[entry.checkerHash] = entry
-  writeJsonAtomic(target, data)
-}
-
-/// Resolve a checker's provenance tier and chain back to `T_0` (`core/kernel.lock.json`).
+/// Resolve a checker's provenance tier against `T_0` (`core/kernel.lock.json`).
 export function classifyProvenance(
   checkerHash: string,
   root = repoRoot(),
@@ -277,21 +217,6 @@ export function classifyProvenance(
   const t0 = trustedSeedRootHash(root)
   if (t0 && checkerHash === t0) {
     return { tier: "t0-root", certChain: [t0] }
-  }
-  // Walk certificate chain (cycle-guarded) back to `T_0`.
-  const chain: string[] = [checkerHash]
-  const seen = new Set<string>([checkerHash])
-  let cur = checkerHash
-  while (chain.length <= 16) {
-    const cert = lookupCertChain(cur, root)
-    if (!cert || !cert.groundedInT0) break
-    if (seen.has(cert.checkedByHash)) break
-    chain.push(cert.checkedByHash)
-    seen.add(cert.checkedByHash)
-    if (t0 && cert.checkedByHash === t0) {
-      return { tier: "t0-grounded", certChain: chain }
-    }
-    cur = cert.checkedByHash
   }
   return { tier: "unverified" }
 }

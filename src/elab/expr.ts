@@ -924,17 +924,17 @@ export function resolveExprRecord(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
   resolveUse: ResolveUseFn,
-): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerified?: boolean[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
+): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerifiedBy?: (string | null)[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
   // fieldGuards/fieldCerts ride along so `open` can propagate a module export's
   // installed guard and license stamps (dropping them here silently un-guarded
   // opened names).
   if (e.tag === "var") {
     const entry = lookupEntry(e.name)
-    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   if (e.tag === "use") {
     const entry = resolveUse(e.path, e.raw)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   // A filled instantiation `use "f" { … }` resolves like a plain use — this is what
   // lets `open use "f" { … }` and module-metadata propagation see the instantiated
@@ -942,7 +942,7 @@ export function resolveExprRecord(
   if (e.tag === "app" && e.f.tag === "use" && e.x.tag === "recValue") {
     const { fills, fillEntries } = compileFills(e.x, lookupEntry, resolveUse)
     const entry = resolveUse(e.f.path, e.f.raw, fills, fillEntries)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerified: entry.fieldVerified, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   return undefined
 }
