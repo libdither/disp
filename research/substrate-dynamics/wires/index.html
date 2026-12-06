@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reversible programs in 3D</title>
+<style>
+  html.standalone { --background:#ffffff; --foreground:#18181b; --muted-foreground:#6b6b76; --border:#dcdce2; --secondary:#f1f1f4; --secondary-foreground:#18181b; --popover:#ffffff; --popover-foreground:#18181b; --primary:#2a55d6; --destructive:#c8372d; --chart-1:#2a6fdb; --chart-2:#12936a; --chart-3:#b26a00; --radius:8px; --font-sans:system-ui,sans-serif; --font-mono:ui-monospace,monospace; }
+  @media (prefers-color-scheme: dark) {
+    html.standalone { --background:#131316; --foreground:#ececf1; --muted-foreground:#9c9ca8; --border:#33333b; --secondary:#232329; --secondary-foreground:#ececf1; --popover:#1c1c21; --popover-foreground:#ececf1; --primary:#7da2ff; --destructive:#ff6b5e; --chart-1:#6aa5ff; --chart-2:#3fcf9c; --chart-3:#f0a83a; }
+  }
+  html.standalone body { background:var(--background); color:var(--foreground); font-family:var(--font-sans); margin:0; padding:16px; }
+  .app { font-family:var(--font-sans); color:var(--foreground); font-size:13px; line-height:1.45; }
+  .bar, .transport { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .bar { margin-bottom:8px; }
+  .pick { display:flex; align-items:center; gap:6px; }
+  .pick span, .hint { color:var(--muted-foreground); }
+  select, button { font:inherit; color:var(--secondary-foreground); background:var(--secondary); border:1px solid var(--border); border-radius:var(--radius); padding:4px 10px; cursor:pointer; }
+  button:hover, select:hover { filter:brightness(1.08); }
+  button[aria-pressed="true"] { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary); }
+  .inputs { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .inputs button { font-family:var(--font-mono); padding:4px 8px; }
+  .stage { position:relative; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+  canvas { display:block; width:100%; height:400px; cursor:grab; touch-action:pan-y; }
+  canvas.drag { cursor:grabbing; }
+  .viewbtns { position:absolute; right:8px; top:8px; display:flex; gap:4px; }
+  .viewbtns button { padding:2px 8px; }
+  .stage .hint { position:absolute; left:10px; right:10px; bottom:6px; font-size:12px; pointer-events:none; }
+  #tip { position:absolute; display:none; pointer-events:none; max-width:260px; background:var(--popover); color:var(--popover-foreground); border:1px solid var(--border); border-radius:var(--radius); padding:6px 8px; font-size:12px; z-index:5; }
+  #cell { position:relative; border:1px solid var(--border); border-radius:var(--radius); padding:8px 10px; margin:0 0 14px; min-height:118px; box-sizing:border-box; }
+  #cell .head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; margin-right:26px; }
+  #cell h4 { margin:0; font-size:13px; font-weight:600; }
+  #cell .big { font-family:var(--font-mono); font-size:14px; font-weight:700; }
+  #cell .sub { color:var(--muted-foreground); }
+  #cell p { margin:4px 0 6px; }
+  #cell .x { position:absolute; right:4px; top:4px; padding:0 7px; border:none; background:none; color:var(--muted-foreground); font-size:15px; }
+  #cell .tbl { overflow-x:auto; }
+  #cell table { border-collapse:collapse; font-family:var(--font-mono); font-size:12px; }
+  #cell th { text-align:left; font-weight:400; color:var(--muted-foreground); font-family:var(--font-sans); padding:1px 12px 1px 0; }
+  #cell td { padding:1px 8px; text-align:center; min-width:20px; cursor:pointer; }
+  #cell tr.names td { font-weight:600; }
+  #cell td.me { background:var(--secondary); box-shadow:inset 0 0 0 1px var(--border); }
+  #cell td.chg { color:var(--primary); font-weight:700; }
+  .transport { margin:8px 0 12px; }
+  .transport input[type=range] { flex:1 1 160px; min-width:120px; accent-color:var(--primary); }
+  #clock { color:var(--muted-foreground); font-variant-numeric:tabular-nums; min-width:92px; text-align:right; }
+  .below { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px 24px; }
+  h3 { margin:0 0 6px; font-size:13px; font-weight:600; }
+  p { margin:0 0 8px; }
+  ol { margin:0; padding:0; list-style:none; }
+  ol li { display:grid; grid-template-columns:20px 16px 1fr; gap:4px; padding:3px 6px; border-radius:6px; cursor:pointer; border:1px solid transparent; }
+  ol li:hover { border-color:var(--border); }
+  ol li.now { background:var(--secondary); border-color:var(--border); }
+  ol li .n { color:var(--muted-foreground); font-variant-numeric:tabular-nums; }
+  ol li code, .chips code { font-family:var(--font-mono); font-size:12px; }
+  ol li .need { display:block; color:var(--muted-foreground); font-size:12px; }
+  ol li.heat code, .bad { color:var(--destructive); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+  .chips span { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--border); border-radius:999px; padding:1px 8px; }
+  .sw { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--muted-foreground); font-size:12px; }
+  .legend span { display:inline-flex; align-items:center; gap:5px; }
+  .ring { width:8px; height:8px; border-radius:50%; border:1.5px solid var(--foreground); display:inline-block; }
+  .ring.full { background:var(--foreground); }
+  .dash { width:16px; border-top:1.5px dashed var(--muted-foreground); display:inline-block; }
+  #probe { position:absolute; width:0; height:0; overflow:hidden; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <label class="pick"><span>Program</span><select id="ex"></select></label>
+    <div class="inputs" id="inputs"></div>
+  </div>
+  <div class="stage">
+    <canvas id="scene"></canvas>
+    <div class="hint">Drag to turn. Click a cell to see its state. Time runs left to right, height is voltage.</div>
+    <div class="viewbtns"><button id="bits" aria-pressed="false" title="Print each cell's bit in the scene">Bits</button><button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button><button id="reset">Reset view</button></div>
+    <div id="tip"></div>
+  </div>
+  <div class="transport">
+    <button id="back">◀ Step</button>
+    <button id="play">Play</button>
+    <button id="fwd">Step ▶</button>
+    <button id="rev" aria-pressed="false">Run backward</button>
+    <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Time">
+    <span id="clock"></span>
+  </div>
+  <div id="cell"></div>
+  <div class="below">
+    <div><h3>Steps</h3><ol id="steps"></ol></div>
+    <div>
+      <h3 id="exname"></h3>
+      <p id="blurb"></p>
+      <p id="check"></p>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--chart-1)"></i>input</span>
+        <span><i class="sw" style="background:var(--chart-3)"></i>scratch</span>
+        <span><i class="sw" style="background:var(--chart-2)"></i>output</span>
+        <span><i class="ring full"></i>control</span>
+        <span><i class="ring"></i>inverted control</span>
+        <span><i class="dash"></i>clock ramp</span>
+      </div>
+    </div>
+  </div>
+  <div id="probe"></div>
+</div>
+
+<script id="model">
+// Pure model: expressions, example programs, simulator. No DOM in this block.
+const lift = x => typeof x === 'string' ? {k:'v', id:x, a:[]} : x;
+const And = (...a) => ({k:'and', a:a.map(lift)});
+const Or  = (...a) => ({k:'or',  a:a.map(lift)});
+const Xor = (...a) => ({k:'xor', a:a.map(lift)});
+const Not = x => ({k:'not', a:[lift(x)]});
+const Maj = (...a) => ({k:'maj', a:a.map(lift)});
+const Mux = (c, t, e) => ({k:'mux', a:[c, t, e].map(lift)});
+const Zero = {k:'zero', a:[]};
+
+function ev(e, s) {
+  const v = e.a.map(x => ev(x, s));
+  switch (e.k) {
+    case 'v': return s[e.id];
+    case 'zero': return 0;
+    case 'not': return 1 - v[0];
+    case 'and': return v.every(x => x === 1) ? 1 : 0;
+    case 'or': return v.some(x => x === 1) ? 1 : 0;
+    case 'xor': return v.reduce((p, x) => p ^ x, 0);
+    case 'maj': return v[0] + v[1] + v[2] >= 2 ? 1 : 0;
+    case 'mux': return v[0] ? v[1] : v[2];
+  }
+}
+function show(e, top = true) {
+  const sub = x => show(x, false);
+  const wrap = s => top ? s : '(' + s + ')';
+  switch (e.k) {
+    case 'v': return e.id;
+    case 'zero': return '0';
+    case 'not': return '¬' + sub(e.a[0]);
+    case 'and': return wrap(e.a.map(sub).join(' ∧ '));
+    case 'or': return wrap(e.a.map(sub).join(' ∨ '));
+    case 'xor': return wrap(e.a.map(sub).join(' ⊕ '));
+    case 'maj': return 'maj(' + e.a.map(x => show(x)).join(', ') + ')';
+    case 'mux': return wrap(sub(e.a[0]) + ' ? ' + sub(e.a[1]) + ' : ' + sub(e.a[2]));
+  }
+}
+// Map wire id -> true when every use of it is directly under a NOT.
+function controls(e, neg = false, out = new Map()) {
+  if (e.k === 'v') out.set(e.id, out.has(e.id) ? out.get(e.id) && neg : neg);
+  else e.a.forEach(x => controls(x, e.k === 'not' && x.k === 'v', out));
+  return out;
+}
+
+const up = (target, f) => ({op:'up', target, f: lift(f)});
+const down = (target, f) => ({op:'down', target, f: lift(f)});
+const erase = target => ({op:'erase', target, f: Zero});
+
+const EXAMPLES = [
+  { id:'copy', name:'Copy and un-copy', inputs:['a'],
+    blurb:'Copy is a compute with one control. Un-copy is its mirror image, and any wire that still holds the value can be the witness: here c is cleared by a, not by b.',
+    steps:[ up('b', 'a'), up('c', 'b'), down('c', 'a') ],
+    check:(i, o) => o.a === i.a && o.b === i.a && !('c' in o) },
+  { id:'shift', name:'Shift register', inputs:['a'],
+    blurb:'A pipeline. Each stage is released by the next one, which uses the inverse function to clear it. Two NOT stages, so the bit comes out unchanged on w3.',
+    steps:[ up('w1', 'a'), down('a', 'w1'), up('w2', Not('w1')), down('w1', Not('w2')), up('w3', Not('w2')), down('w2', Not('w3')) ],
+    check:(i, o) => o.w3 === i.a && Object.keys(o).length === 1 },
+  { id:'and3', name:'AND of three, with cleanup', inputs:['a', 'b', 'c'],
+    blurb:'Compute forward, copy the answer out, then undo the scratch work in reverse order. The scratch wires end at 0, so they can be dropped.',
+    steps:[ up('t', And('a', 'b')), up('u', And('t', 'c')), up('out', 'u'), down('u', And('t', 'c')), down('t', And('a', 'b')) ],
+    check:(i, o) => o.out === (i.a & i.b & i.c) && Object.keys(o).length === 4 },
+  { id:'cnot', name:'XOR in place', inputs:['a', 'b'],
+    blurb:'An update in place is two steps. Compute the new value on a fresh wire, then clear the old wire with the new one as witness.',
+    steps:[ up('b′', Xor('a', 'b')), down('b', Xor('a', 'b′')) ],
+    check:(i, o) => o['b′'] === (i.a ^ i.b) && o.a === i.a && Object.keys(o).length === 2 },
+  { id:'toffoli', name:'Toffoli gate in place', inputs:['a', 'b', 'c'],
+    blurb:'The usual reversible gate is not a generator here. It is two steps: one compute and one uncompute, both through the same switch network.',
+    steps:[ up('c′', Xor('c', And('a', 'b'))), down('c', Xor('c′', And('a', 'b'))) ],
+    check:(i, o) => o['c′'] === (i.c ^ (i.a & i.b)) && Object.keys(o).length === 3 },
+  { id:'fredkin', name:'Controlled swap', inputs:['s', 'a', 'b'],
+    blurb:'When s is 1 the two bits trade places. Both new wires are computed first, then both old wires are cleared.',
+    steps:[ up('p', Mux('s', 'b', 'a')), up('q', Mux('s', 'a', 'b')), down('a', Mux('s', 'q', 'p')), down('b', Mux('s', 'p', 'q')) ],
+    check:(i, o) => o.p === (i.s ? i.b : i.a) && o.q === (i.s ? i.a : i.b) && Object.keys(o).length === 3 },
+  { id:'fulladd', name:'Full adder', inputs:['a', 'b', 'cin'],
+    blurb:'The inputs are kept, so only the scratch wire t needs cleaning up. sum + 2·cout = a + b + cin.',
+    steps:[ up('t', Xor('a', 'b')), up('sum', Xor('t', 'cin')), up('cout', Or(And('a', 'b'), And('t', 'cin'))), down('t', Xor('a', 'b')) ],
+    check:(i, o) => o.sum + 2 * o.cout === i.a + i.b + i.cin && !('t' in o) },
+  { id:'add2', name:'Two-bit adder in place', inputs:['a0', 'a1', 'b0', 'b1'],
+    blurb:'b is replaced by a + b (bits s0, s1, c2). The old b wires and the inner carry are cleared in an order where each still has a witness.',
+    steps:[ up('c1', And('a0', 'b0')), up('s0', Xor('a0', 'b0')), up('s1', Xor('a1', 'b1', 'c1')), up('c2', Maj('a1', 'b1', 'c1')),
+            down('b1', Xor('s1', 'a1', 'c1')), down('b0', Xor('s0', 'a0')), down('c1', And('a0', Not('s0'))) ],
+    check:(i, o) => o.s0 + 2 * o.s1 + 4 * o.c2 === i.a0 + 2 * i.a1 + i.b0 + 2 * i.b1 && Object.keys(o).length === 5 },
+  { id:'inc', name:'Add one to a 3-bit counter', inputs:['x0', 'x1', 'x2'],
+    blurb:'x is replaced by x + 1 (mod 8). New bits are computed low to high, old bits are cleared high to low.',
+    steps:[ up('n0', Not('x0')), up('n1', Xor('x1', 'x0')), up('n2', Xor('x2', And('x1', 'x0'))),
+            down('x2', Xor('n2', And('x1', 'x0'))), down('x1', Xor('n1', 'x0')), down('x0', Not('n0')) ],
+    check:(i, o) => o.n0 + 2 * o.n1 + 4 * o.n2 === (i.x0 + 2 * i.x1 + 4 * i.x2 + 1) % 8 && Object.keys(o).length === 3 },
+  { id:'parity', name:'Nested parity', inputs:['a', 'b', 'c', 'd'],
+    blurb:'Stages power up in order and power down in reverse, like brackets. Each stage is the witness for the one after it.',
+    steps:[ up('t1', Xor('a', 'b')), up('t2', Xor('t1', 'c')), up('t3', Xor('t2', 'd')), up('out', 't3'),
+            down('t3', Xor('t2', 'd')), down('t2', Xor('t1', 'c')), down('t1', Xor('a', 'b')) ],
+    check:(i, o) => o.out === (i.a ^ i.b ^ i.c ^ i.d) && Object.keys(o).length === 5 },
+  { id:'erase', name:'Not allowed: erase', inputs:['a', 'b'], illegal:true,
+    blurb:'Step 2 clears t with no witness. When t is 1, its charge is dumped as heat. The legal version is the mirror image of step 1: clear t through the a ∧ b network.',
+    steps:[ up('t', And('a', 'b')), erase('t') ],
+    check:() => true },
+];
+
+function simulate(ex, inBits) {
+  const state = {}, frames = [], info = [], errors = [];
+  ex.inputs.forEach(id => state[id] = inBits[id] ? 1 : 0);
+  frames.push({...state});
+  ex.steps.forEach((st, k) => {
+    const ctrl = [...controls(st.f).keys()];
+    ctrl.forEach(c => {
+      if (!(c in state)) errors.push(`step ${k + 1}: control ${c} is not alive`);
+      if (c === st.target) errors.push(`step ${k + 1}: ${c} controls itself`);
+    });
+    const fv = ctrl.every(c => c in state) ? ev(st.f, state) : 0;
+    let before, after, heat = false;
+    if (st.op === 'up') {
+      if (st.target in state) errors.push(`step ${k + 1}: ${st.target} is not a fresh wire`);
+      before = 0; after = fv; state[st.target] = fv;
+    } else {
+      if (!(st.target in state)) errors.push(`step ${k + 1}: ${st.target} is not alive`);
+      before = state[st.target] ?? 0; after = 0; heat = before !== fv; delete state[st.target];
+    }
+    info.push({fv, before, after, heat});
+    frames.push({...state});
+  });
+  return {frames, info, errors};
+}
+
+function verify(ex) {
+  const n = ex.inputs.length, seen = new Set();
+  let heatInputs = 0, wrong = 0, heatStep = -1;
+  const errors = [];
+  for (let m = 0; m < 1 << n; m++) {
+    const inBits = {};
+    ex.inputs.forEach((id, j) => inBits[id] = (m >> j) & 1);
+    const r = simulate(ex, inBits);
+    errors.push(...r.errors);
+    const h = r.info.findIndex(x => x.heat);
+    if (h >= 0) { heatInputs++; heatStep = h; }
+    const out = r.frames[r.frames.length - 1];
+    if (!ex.check(inBits, out)) wrong++;
+    seen.add(JSON.stringify(Object.keys(out).sort().map(key => [key, out[key]])));
+  }
+  return {total: 1 << n, heatInputs, heatStep, wrong, oneToOne: seen.size === 1 << n, errors};
+}
+</script>
+
+<script>
+if (!getComputedStyle(document.documentElement).getPropertyValue('--foreground').trim()) document.documentElement.classList.add('standalone');
+const $ = id => document.getElementById(id);
+const cv = $('scene'), ctx = cv.getContext('2d'), tip = $('tip');
+const SX = 1.5, SZ = 1.1, HY = 1.05, LEAD = 0.55, FOV = 0.6, SPEED = 0.9;
+const DEF = {yaw: -0.3, pitch: 0.62};
+const cam = {...DEF};
+let W = 0, HP = 400, dpr = 1, zoom = 1;
+let ex, lay, sim, inBits = {}, t = 0, playing = false, dir = 1, last = 0, hits = [], shownStep = -2;
+let sel = null, showBits = window.innerWidth >= 560, cells = [];
+
+function layout(e) {
+  const n = e.steps.length, wires = [], by = {};
+  const add = (id, birth, input) => { by[id] = {id, lane: wires.length, birth, death: n, input, alive: true}; wires.push(by[id]); };
+  e.inputs.forEach(id => add(id, 0, true));
+  e.steps.forEach((s, k) => { if (s.op === 'up') add(s.target, k, false); else { by[s.target].death = k + 1; by[s.target].alive = false; } });
+  wires.forEach(w => w.role = w.input ? 'in' : w.alive ? 'out' : 'tmp');
+  return {n, wires, by};
+}
+const prof = f => { const p = Math.min(1, Math.max(0, (f - 0.2) / 0.6)); return p * p * (3 - 2 * p); };
+function levelAt(w, tt) {
+  if (tt < w.birth || tt > w.death) return null;
+  if (!w.alive && tt === w.death) return 0;
+  const k = Math.min(lay.n - 1, Math.floor(tt)), f = tt - k, st = ex.steps[k], inf = sim.info[k];
+  if (st.target === w.id) return inf.heat ? (f < 0.5 ? inf.before : 0) : inf.before + (inf.after - inf.before) * prof(f);
+  return sim.frames[k][w.id];
+}
+
+// What one wire does during one step.
+function cellInfo(w, k) {
+  const st = ex.steps[k], inf = sim.info[k], live = k >= w.birth && k < w.death;
+  if (!live) return {live};
+  const mine = st.target === w.id, ctl = controls(st.f);
+  const vb = mine ? inf.before : sim.frames[k][w.id], va = mine ? inf.after : vb;
+  return {live, vb, va, role: mine ? 'target' : ctl.has(w.id) ? 'control' : 'idle', neg: ctl.get(w.id) === true};
+}
+function segDist(x, y, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+  const u = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+  return Math.hypot(x - a.x - u * dx, y - a.y - u * dy);
+}
+function inQuad(x, y, q) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    if (c !== 0) { if (sign && Math.sign(c) !== sign) return false; sign = Math.sign(c); }
+  }
+  return true;
+}
+function pickCell(x, y) {
+  let best = null, bd = 12;
+  for (const c of cells) if (c.live) { const d = segDist(x, y, c.A, c.B); if (d < bd) { bd = d; best = c; } }
+  return best || cells.find(c => inQuad(x, y, c.quad)) || null;
+}
+function paintCell() {
+  const box = $('cell'), n = lay.n;
+  const table = rows => `<div class="tbl"><table><tr class="names"><th></th>${lay.wires.map(x => `<td data-w="${x.id}" class="${sel && sel.id === x.id ? 'me' : ''}">${x.id}</td>`).join('')}</tr>`
+    + rows.map(([name, f, g]) => `<tr><th>${name}</th>${lay.wires.map(x => { const v = f(x), old = g ? g(x) : v; return `<td data-w="${x.id}" class="${sel && sel.id === x.id ? 'me' : ''}${v !== old ? ' chg' : ''}">${v ?? '·'}</td>`; }).join('')}</tr>`).join('') + '</table></div>';
+  if (!sel) {
+    const now = x => { const v = levelAt(x, t); return v === null || (!x.alive && t === x.death) ? undefined : v > 0.5 ? 1 : 0; };
+    box.innerHTML = `<div class="head"><h4>All wires at the playhead</h4></div><p class="sub">Click a cell in the scene, or a column here, to see what one wire does in one step. A dot means the wire does not exist then.</p>` + table([['now', now]]);
+  } else {
+    const w = lay.by[sel.id], k = sel.k, st = ex.steps[k], inf = sim.info[k], c = cellInfo(w, k), what = stepText(st)[0];
+    let head = '·', word = '', body;
+    if (!c.live) body = k < w.birth ? `${w.id} does not exist yet. It comes in as a blank wire at step ${w.birth + 1}.` : `${w.id} is gone. It was dropped at 0 after step ${w.death}.`;
+    else {
+      head = c.vb === c.va ? `${c.vb}` : `${c.vb} → ${c.va}`;
+      word = c.role === 'target' ? 'driven by this step' : c.role === 'control' ? 'read by this step' : 'holding its value';
+      if (c.role === 'target' && st.op === 'erase') body = inf.heat ? 'It is cleared with no witness while charged. That charge becomes heat.' : 'It is cleared with no witness. It is 0 already, so nothing is lost this time.';
+      else if (c.role === 'target') {
+        const reads = [...controls(st.f).keys()].map(id => `${id} = ${sim.frames[k][id]}`).join(', ');
+        body = `<code>${what}</code> reads ${reads}. ` + (inf.fv ? `The switches conduct, so ${w.id} follows the ramp ${st.op === 'up' ? 'up to 1' : 'down to 0'}.` : `The switches are open, so ${w.id} stays at 0.`) + (st.op === 'down' ? ' Then the wire is dropped.' : '');
+      } else if (c.role === 'control') body = `<code>${what}</code> reads it${c.neg ? `, inverted, so the step sees ${1 - c.vb}` : ''}. It must hold still while the ramp moves.`;
+      else body = `Step ${k + 1} (<code>${what}</code>) does not touch it.`;
+    }
+    box.innerHTML = `<button class="x" title="Close">×</button><div class="head"><h4>${w.id} in step ${k + 1}</h4><span class="big">${head}</span><span class="sub">${word}</span></div><p>${body}</p>`
+      + table([['before', x => cellInfo(x, k).vb], ['after', x => cellInfo(x, k).va, x => cellInfo(x, k).vb]]);
+    box.querySelector('.x').onclick = () => { sel = null; sync(); };
+  }
+  box.querySelectorAll('td[data-w]').forEach(td => td.onclick = () => {
+    const k = sel ? sel.k : Math.min(n - 1, Math.max(0, Math.ceil(t) - 1));
+    sel = sel && sel.id === td.dataset.w ? null : {id: td.dataset.w, k};
+    sync();
+  });
+}
+
+function colors() {
+  const p = $('probe'), get = v => { p.style.color = `var(${v})`; return getComputedStyle(p).color; };
+  return {fg: get('--foreground'), muted: get('--muted-foreground'), border: get('--border'), bg: get('--background'),
+    in: get('--chart-1'), out: get('--chart-2'), tmp: get('--chart-3'), heat: get('--destructive'), primary: get('--primary')};
+}
+
+function projector() {
+  const L = lay.wires.length, cen = {x: lay.n * SX / 2, y: HY * 0.45, z: -(L - 1) * SZ / 2};
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const f = (HP / 2) / Math.tan(FOV / 2);
+  const make = dist => (x, y, z) => {
+    const dx = x - cen.x, dy = y - cen.y, dz = z - cen.z;
+    const x1 = dx * cy + dz * sy, z1 = -dx * sy + dz * cy;
+    const y2 = dy * cp - z1 * sp, z2 = dy * sp + z1 * cp;
+    const d = Math.max(0.2, dist - z2);
+    return {x: W / 2 + f * x1 / d, y: HP / 2 - f * y2 / d, d, s: f / d};
+  };
+  const box = [];
+  for (const x of [-LEAD - 0.7, lay.n * SX + LEAD + 0.7]) for (const y of [0, HY * 1.35]) for (const z of [-(L - 1) * SZ - 0.6, 1.1]) box.push([x, y, z]);
+  let lo = 2, hi = 200;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2, P = make(mid);
+    const ok = box.every(c => { const q = P(...c); return q.x > 20 && q.x < W - 20 && q.y > 30 && q.y < HP - 14; });
+    if (ok) hi = mid; else lo = mid;
+  }
+  return make(hi / zoom);
+}
+
+function render() {
+  if (!W) return;
+  const C = colors(), P = projector(), prims = [], texts = [];
+  hits = []; cells = [];
+  const n = lay.n, L = lay.wires.length, zOf = w => -w.lane * SZ, zBack = -(L - 1) * SZ - SZ / 2, zFront = SZ / 2;
+  const line = (a, b, color, w, alpha = 1, dash = null) => { const A = P(...a), B = P(...b); prims.push({o: 1, d: (A.d + B.d) / 2, A, B, color, w: Math.max(1, w * (A.s + B.s) / 2), alpha, dash}); };
+  const quad = (pts, color, alpha) => { const q = pts.map(p => P(...p)); prims.push({o: 0, d: q.reduce((s, p) => s + p.d, 0) / q.length, q, color, alpha}); };
+  const dot = (p, r, stroke, fill, tipHtml) => { const q = P(...p); prims.push({o: 2, d: q.d - 0.01, q, r: Math.max(2.5, r * q.s), stroke, fill}); if (tipHtml) hits.push({x: q.x, y: q.y, html: tipHtml}); };
+  const text = (p, s, color, opt = {}) => { const q = P(...p); texts.push({q, s, color, ...opt}); };
+  const cur = t >= n ? n - 1 : Math.floor(t);
+
+  // Floor: lanes, step borders, the current step.
+  quad([[cur * SX, 0, zBack], [(cur + 1) * SX, 0, zBack], [(cur + 1) * SX, 0, zFront], [cur * SX, 0, zFront]], C.fg, 0.07);
+  for (let k = 0; k <= n; k++) line([k * SX, 0, zBack], [k * SX, 0, zFront], C.border, 0.012, 0.9);
+  for (let k = 0; k < n; k++) {
+    const st = ex.steps[k];
+    text([(k + 0.5) * SX, 0, zFront + 0.42], (k + 1) + (st.op === 'up' ? ' ↑' : ' ↓'), k === cur ? C.fg : C.muted, {bold: k === cur});
+  }
+  text([-LEAD, 0, zFront + 0.42], 'time →', C.muted, {align: 'left'});
+
+  // Cells: one per wire per step. Used for picking, the bit labels and the selection.
+  for (const w of lay.wires) for (let k = 0; k < n; k++) {
+    const z = zOf(w), c = cellInfo(w, k);
+    const q = [[k * SX, 0, z - SZ / 2], [(k + 1) * SX, 0, z - SZ / 2], [(k + 1) * SX, 0, z + SZ / 2], [k * SX, 0, z + SZ / 2]];
+    const cell = {id: w.id, k, live: c.live, quad: q.map(p => P(...p))};
+    if (c.live) { cell.A = P(k * SX, c.vb * HY, z); cell.B = P((k + 1) * SX, c.va * HY, z); cell.M = P((k + 0.5) * SX, (c.vb + c.va) / 2 * HY, z); }
+    else cell.M = P((k + 0.5) * SX, 0, z);
+    cells.push(cell);
+    if (sel && sel.id === w.id && sel.k === k) {
+      quad(q, C.primary, 0.32);
+      if (c.live) dot([(k + 0.5) * SX, (c.vb + c.va) / 2 * HY, z], 0.15, C.primary, null);
+      for (let i = 0; i < 4; i++) line(q[i], q[(i + 1) % 4], C.primary, 0.03);
+    }
+    if (showBits && c.live) text([(k + 0.5) * SX, Math.max(c.vb, c.va) * HY + 0.2, z], c.vb === c.va ? String(c.vb) : c.vb + '→' + c.va, C[w.role], {small: true, bold: c.vb !== c.va});
+  }
+
+  // Wires: one track per wire, height is its voltage.
+  for (const w of lay.wires) {
+    const z = zOf(w), col = C[w.role], pts = [];
+    const push = (x, y) => { const l = pts[pts.length - 1]; if (!l || Math.abs(l[0] - x) > 1e-9 || Math.abs(l[1] - y) > 1e-9) pts.push([x, y]); };
+    if (w.input) push(-LEAD, sim.frames[0][w.id] * HY);
+    for (let k = w.birth; k < w.death; k++) {
+      const st = ex.steps[k], inf = sim.info[k], mine = st.target === w.id;
+      const vb = mine ? inf.before : sim.frames[k][w.id], va = mine ? inf.after : vb, xm = (k + 0.5) * SX;
+      push(k * SX, vb * HY);
+      if (mine && inf.heat) {
+        push(xm, vb * HY);
+        line([xm, vb * HY, z], [xm, 0, z], C.heat, 0.07);
+        text([xm, HY * 0.5, z], '   heat', C.heat, {align: 'left', bold: true});
+        dot([xm, HY * 0.5, z], 0.16, C.heat, null, `<b>Step ${k + 1}</b> dumps a charged wire with no witness. About ½CV² becomes heat.`);
+        pts.push(null);
+        push(xm, 0);
+      } else if (vb !== va) {
+        for (let j = 0; j <= 10; j++) { const f = 0.2 + 0.6 * j / 10; push((k + f) * SX, (vb + (va - vb) * prof(f)) * HY); }
+      }
+      push((k + 1) * SX, va * HY);
+    }
+    if (w.alive) push(n * SX + LEAD, sim.frames[n][w.id] * HY);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (!a || !b) continue;
+      line([a[0], a[1], z], [b[0], b[1], z], col, 0.065);
+      if (a[1] > 0.01 || b[1] > 0.01) quad([[a[0], 0, z], [a[0], a[1], z], [b[0], b[1], z], [b[0], 0, z]], col, 0.16);
+    }
+    line([w.input ? -LEAD : w.birth * SX, 0, z], [w.alive ? n * SX + LEAD : w.death * SX, 0, z], C.border, 0.02);
+    const first = pts.find(Boolean), lastPt = pts[pts.length - 1];
+    text([first[0] - 0.12, first[1] + 0.02, z], w.id, col, {align: 'right', bold: true});
+    if (w.alive) text([lastPt[0] + 0.12, lastPt[1] + 0.02, z], w.id + ' = ' + sim.frames[n][w.id], col, {align: 'left', bold: true});
+    if (!w.input) dot([w.birth * SX, 0, z], 0.06, col, C.bg);
+    if (!w.alive) dot([w.death * SX, 0, z], 0.06, col, C.bg);
+  }
+
+  // Gates: at the middle of each step, controls link to the target's switch.
+  ex.steps.forEach((st, k) => {
+    const inf = sim.info[k], tw = lay.by[st.target], x = (k + 0.5) * SX, zt = zOf(tw);
+    if (st.op === 'erase') return;
+    const on = inf.fv === 1, col = on ? C.fg : C.muted;
+    const a = st.op === 'up' ? 0 : HY, b = st.op === 'up' ? HY : 0;
+    line([(k + 0.2) * SX, a, zt], [(k + 0.8) * SX, b, zt], C.muted, 0.02, 0.9, [4, 4]);
+    for (const [id, neg] of controls(st.f)) {
+      const cw = lay.by[id], y = sim.frames[k][id] * HY, zc = zOf(cw);
+      line([x, y, zc], [x, HY / 2, zt], col, on ? 0.035 : 0.02, on ? 0.95 : 0.6);
+      dot([x, y, zc], 0.075, col, neg ? C.bg : col);
+    }
+    const what = st.op === 'up' ? `${st.target} := ${show(st.f)}` : `${st.target} := 0`;
+    const need = st.op === 'up' ? `${st.target} = 0 (fresh wire)` : `${st.target} = ${show(st.f)}`;
+    const effect = on ? `The switches conduct, so ${st.target} follows the ramp ${st.op === 'up' ? 'up' : 'down'}.` : `The switches are open, so ${st.target} stays at 0.`;
+    dot([x, HY / 2, zt], 0.085, col, C.bg, `<b>Step ${k + 1}:</b> <code>${what}</code><br>Needs <code>${need}</code>.<br>${effect}`);
+  });
+
+  // Playhead: a plane at the current time, a ball on each live wire.
+  const xt = t * SX;
+  quad([[xt, 0, zBack], [xt, HY * 1.3, zBack], [xt, HY * 1.3, zFront], [xt, 0, zFront]], C.primary, 0.1);
+  line([xt, 0, zBack], [xt, 0, zFront], C.primary, 0.03);
+  line([xt, HY * 1.3, zBack], [xt, HY * 1.3, zFront], C.primary, 0.02, 0.6);
+  for (const w of lay.wires) {
+    const v = levelAt(w, t);
+    if (v === null) continue;
+    dot([xt, v * HY, zOf(w)], 0.11, C[w.role], v > 0.5 ? C[w.role] : C.bg, `<b>${w.id}</b> is ${v > 0.5 ? 1 : 0} (${w.role === 'in' ? 'input' : w.role === 'out' ? 'output' : 'scratch'})`);
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, HP);
+  prims.sort((p, q) => q.d - p.d || p.o - q.o);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const p of prims) {
+    ctx.globalAlpha = p.alpha ?? 1;
+    if (p.o === 0) { ctx.beginPath(); p.q.forEach((v, i) => i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y)); ctx.closePath(); ctx.fillStyle = p.color; ctx.fill(); }
+    else if (p.o === 1) { ctx.setLineDash(p.dash || []); ctx.beginPath(); ctx.moveTo(p.A.x, p.A.y); ctx.lineTo(p.B.x, p.B.y); ctx.strokeStyle = p.color; ctx.lineWidth = p.w; ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.beginPath(); ctx.arc(p.q.x, p.q.y, p.r, 0, 7); if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(); } ctx.strokeStyle = p.stroke; ctx.lineWidth = Math.max(1.5, p.r * 0.3); ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+  const fam = getComputedStyle(document.querySelector('.app')).fontFamily;
+  ctx.textBaseline = 'middle';
+  for (const s of texts) {
+    ctx.font = `${s.bold ? 600 : 400} ${s.small ? 11 : 12}px ${fam}`;
+    ctx.textAlign = s.align || 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = C.bg; ctx.globalAlpha = 0.85; ctx.strokeText(s.s, s.q.x, s.q.y);
+    ctx.globalAlpha = 1; ctx.fillStyle = s.color; ctx.fillText(s.s, s.q.x, s.q.y);
+  }
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  W = Math.round(r.width); HP = Math.round(r.height) || 400; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(HP * dpr);
+  render();
+}
+
+function stepText(st) {
+  if (st.op === 'up') return [`${st.target} := ${show(st.f)}`, `needs ${st.target} = 0 (a fresh wire)`];
+  if (st.op === 'down') return [`${st.target} := 0`, `needs ${st.target} = ${show(st.f)}`];
+  return [`${st.target} := 0`, 'no witness, so this is not a generator'];
+}
+function buildPanels() {
+  $('exname').textContent = ex.name;
+  $('blurb').textContent = ex.blurb;
+  const v = verify(ex), chk = $('check');
+  chk.className = v.heatInputs ? 'bad' : 'hint';
+  chk.textContent = v.heatInputs
+    ? `On ${v.heatInputs} of ${v.total} inputs, step ${v.heatStep + 1} makes heat.`
+    : `Checked on all ${v.total} inputs: every step meets its condition, and the result is one-to-one.`;
+  const ol = $('steps'); ol.innerHTML = '';
+  ex.steps.forEach((st, k) => {
+    const [what, need] = stepText(st), li = document.createElement('li');
+    if (st.op === 'erase') li.className = 'heat';
+    li.innerHTML = `<span class="n">${k + 1}</span><span>${st.op === 'up' ? '↑' : '↓'}</span><span><code></code><span class="need"></span></span>`;
+    li.querySelector('code').textContent = what; li.querySelector('.need').textContent = need;
+    li.onclick = () => { playing = false; t = k + 1; sync(); };
+    ol.appendChild(li);
+  });
+  const box = $('inputs'); box.innerHTML = '<span class="hint">Inputs</span>';
+  ex.inputs.forEach(id => {
+    const b = document.createElement('button');
+    b.onclick = () => { inBits[id] = inBits[id] ? 0 : 1; sim = simulate(ex, inBits); paintInputs(); shownStep = -2; sync(); };
+    b.dataset.id = id; box.appendChild(b);
+  });
+  paintInputs();
+  $('scrub').max = lay.n;
+}
+function paintInputs() {
+  document.querySelectorAll('#inputs button').forEach(b => { const v = inBits[b.dataset.id] ? 1 : 0; b.textContent = `${b.dataset.id} = ${v}`; b.setAttribute('aria-pressed', v ? 'true' : 'false'); });
+}
+function sync() {
+  $('scrub').value = t;
+  const cur = t >= lay.n ? lay.n - 1 : Math.floor(t);
+  $('clock').textContent = t === 0 ? 'start' : t === lay.n ? 'end' : `step ${cur + 1} of ${lay.n}`;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  const mark = t === 0 ? -1 : (Number.isInteger(t) ? t - 1 : cur);
+  if (mark !== shownStep || !playing) {
+    shownStep = mark;
+    [...$('steps').children].forEach((li, k) => li.classList.toggle('now', k === mark));
+  }
+  paintCell();
+  render();
+}
+function tick(ts) {
+  if (!playing) { last = 0; return; }
+  if (last) t = Math.min(lay.n, Math.max(0, t + dir * (ts - last) / 1000 * SPEED));
+  last = ts;
+  if ((dir > 0 && t >= lay.n) || (dir < 0 && t <= 0)) { playing = false; last = 0; }
+  sync();
+  if (playing) requestAnimationFrame(tick);
+}
+function load(i, keepTime) {
+  ex = EXAMPLES[i]; lay = layout(ex); inBits = {};
+  ex.inputs.forEach(id => inBits[id] = 1);
+  sim = simulate(ex, inBits); playing = false; shownStep = -2; sel = null;
+  if (!keepTime) t = lay.n;
+  buildPanels(); sync();
+}
+
+EXAMPLES.forEach((e, i) => { const o = document.createElement('option'); o.value = i; o.textContent = e.name; $('ex').appendChild(o); });
+$('ex').onchange = e => load(+e.target.value);
+$('play').onclick = () => {
+  if (playing) { playing = false; sync(); return; }
+  if (dir > 0 && t >= lay.n) t = 0;
+  if (dir < 0 && t <= 0) t = lay.n;
+  playing = true; last = 0; requestAnimationFrame(tick); sync();
+};
+$('fwd').onclick = () => { playing = false; t = Math.min(lay.n, Math.floor(t) + 1); sync(); };
+$('back').onclick = () => { playing = false; t = Math.max(0, Math.ceil(t) - 1); sync(); };
+$('rev').onclick = e => { dir = -dir; e.currentTarget.setAttribute('aria-pressed', dir < 0 ? 'true' : 'false'); };
+$('scrub').oninput = e => { playing = false; t = +e.target.value; sync(); };
+$('zin').onclick = () => { zoom = Math.min(3, zoom * 1.2); render(); };
+$('zout').onclick = () => { zoom = Math.max(0.5, zoom / 1.2); render(); };
+$('bits').onclick = e => { showBits = !showBits; e.currentTarget.setAttribute('aria-pressed', showBits ? 'true' : 'false'); render(); };
+$('reset').onclick = () => { Object.assign(cam, DEF); zoom = 1; render(); };
+
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, moved: 0}; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); tip.style.display = 'none'; });
+cv.addEventListener('pointermove', e => {
+  if (drag) {
+    drag.moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
+    if (drag.moved > 4) {
+      cam.yaw += (e.clientX - drag.x) * 0.008;
+      cam.pitch = Math.min(1.45, Math.max(0.05, cam.pitch + (e.clientY - drag.y) * 0.006));
+      render();
+    }
+    drag.x = e.clientX; drag.y = e.clientY; return;
+  }
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 16;
+  for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h; } }
+  const over = pickCell(x, y);
+  cv.style.cursor = over ? 'pointer' : '';
+  if (!best && over && over.live) {
+    const c = cellInfo(lay.by[over.id], over.k);
+    best = {html: `<b>${over.id}</b> in step ${over.k + 1}: ${c.vb === c.va ? c.vb : c.vb + ' → ' + c.va}. Click to pin it below.`};
+  }
+  if (!best) { tip.style.display = 'none'; return; }
+  tip.innerHTML = best.html; tip.style.display = 'block';
+  tip.style.left = Math.max(4, Math.min(x + 14, W - tip.offsetWidth - 6)) + 'px';
+  tip.style.top = Math.max(4, Math.min(y + 14, HP - tip.offsetHeight - 6)) + 'px';
+});
+const endDrag = () => { drag = null; cv.classList.remove('drag'); };
+cv.addEventListener('pointerup', e => {
+  const wasClick = drag && drag.moved <= 4;
+  endDrag();
+  if (!wasClick) return;
+  const r = cv.getBoundingClientRect(), c = pickCell(e.clientX - r.left, e.clientY - r.top);
+  sel = !c || (sel && sel.id === c.id && sel.k === c.k) ? null : {id: c.id, k: c.k};
+  tip.style.display = 'none'; sync();
+});
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+cv.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); zoom = Math.min(3, Math.max(0.5, zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); render(); }, {passive: false});
+new ResizeObserver(resize).observe(cv);
+
+for (const e of EXAMPLES) {
+  const v = verify(e);
+  if (v.errors.length || v.wrong || !v.oneToOne || (!e.illegal && v.heatInputs)) console.error('example failed its check:', e.id, JSON.stringify(v));
+}
+const [hashEx, hashWire, hashStep] = decodeURIComponent(location.hash.slice(1)).split('/');
+const startAt = hashEx ? Math.max(0, EXAMPLES.findIndex(e => e.id === hashEx)) : 7;
+load(startAt);
+$('ex').value = startAt;
+$('bits').setAttribute('aria-pressed', showBits ? 'true' : 'false');
+if (hashWire && lay.by[hashWire] && +hashStep >= 1 && +hashStep <= lay.n) { sel = {id: hashWire, k: +hashStep - 1}; sync(); }
+resize();
+</script>
+</body>
+</html>
