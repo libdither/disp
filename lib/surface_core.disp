@@ -106,9 +106,10 @@ raw {
 	FnLazy := {A, B} => A -> Unit -> B
 	PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
 	Implicit := {fam} => fam(Tree)
+	/// Takes `v` first so bracket abstraction does not hoist `is_stem(P)` out of `fix` on symbolic `P : Type_0`
+	let elem_ok := {v, P} => if (is_stem(P)) { false } else { P(v) }
 	List := {P} =>
-		if (is_stem(P)) { is_leaf }
-		else { fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs)) }
+		fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (elem_ok(hd, P)) { self(tl) } else { false }, xs))
 
 	rec Record_go := {tys} =>
 		if (is_nil(tys)) { Unit }
