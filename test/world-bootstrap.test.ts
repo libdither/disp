@@ -106,4 +106,56 @@ describe("verified core (t0-root) provenance and verification cache", () => {
     expect(classifyProvenance(rootHash)).toEqual({ tier: "t0-root", certChain: [rootHash] })
     expect(classifyProvenance("0".repeat(64)).tier).toBe("unverified")
   })
+
+  it("re-verifies barrel re-exports when the re-exporting module uses a different checker", () => {
+    const dir = mkTmp("disp-reexport-")
+    const cacheDir = mkTmp("disp-vcache-")
+    process.env.DISP_VERIFY_CACHE_DIR = cacheDir
+
+    // Weak module overrides `check_module` to accept anything, exporting a lie
+    const weakPath = join(dir, "weak_mod.disp")
+    writeFileSync(weakPath, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `let check_module := {_t, _r} => true`,
+      `lie : Nat := false`,
+    ].join("\n"))
+
+    // Barrel re-exports `weak_mod` under the pinned `core/kernel.disp` checker (`t0-root`)
+    const barrelPath = join(dir, "strict_barrel.disp")
+    writeFileSync(barrelPath, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(weakPath)}`,
+    ].join("\n"))
+
+    const s1 = makeSession()
+    try {
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(barrelPath)}\nx := lie\n`, join(dir, "root.disp"), { session: s1 })
+      ).toThrow(/strict_barrel\.disp.*failing entry: lie \(/)
+    } finally {
+      s1.dispose?.()
+    }
+
+    // Same-checker barrel re-export (`t0-root` -> `t0-root`) skips redundant re-verification
+    const goodPath = join(dir, "good_mod.disp")
+    writeFileSync(goodPath, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `one : Nat := 1`,
+    ].join("\n"))
+    const goodBarrelPath = join(dir, "good_barrel.disp")
+    writeFileSync(goodBarrelPath, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(goodPath)}`,
+    ].join("\n"))
+
+    const s2 = makeSession()
+    try {
+      parseProgram(`open use ${JSON.stringify(goodBarrelPath)}\nx := one\n`, join(dir, "root2.disp"), { session: s2 })
+      const provs = getSessionProvenance(s2)
+      expect(provs.some(p => p.label.includes("good_mod.disp") && p.tier === "t0-root")).toBe(true)
+      expect(provs.some(p => p.label.includes("good_barrel.disp"))).toBe(false)
+    } finally {
+      s2.dispose?.()
+    }
+  }, 60_000)
 })
