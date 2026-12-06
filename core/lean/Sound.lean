@@ -1026,7 +1026,8 @@ theorem run_step_sound {N0 : Nat} {go : Tree} {goM : Tree → Tree} {fl : Tree}
           (fun r hr => reaches_of_evalsTo _ _ _ _ _ hev_eq hr)
       | isFalse hne =>
         rw [tree_eq_ne hne] at hev_eq
-        exact run_via IH hgo (ext_refl ρ) rfl hbr2 hE0
+        exact run_via IH hgo (ext_refl ρ) rfl hbr2
+          (EnvSat.cons (LayerSat.neq (resolve_sound hE0 (natToTree 16) ha) (resolve_sound hE0 (natToTree 16) hx) hne) hE0)
           (sim_deliver hst (Den.conc (Tree.stem Tree.leaf)))
           (fun r hr => reaches_of_evalsTo _ _ _ _ _ hev_eq hr)
     -- 3. `LPred(x, f)` fast path

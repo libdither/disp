@@ -907,7 +907,8 @@ Proof.
               (sim_deliver hst (DConc rho TLeaf))
               (fun r hr => reaches_of_evalsTo _ _ _ _ _ hev_eq hr)).
           * rewrite (tree_eq_ne hne) in hev_eq.
-            exact (run_via IH hgo (ext_refl rho) eq_refl hbr2 hE0
+            exact (run_via IH hgo (ext_refl rho) eq_refl hbr2
+              (ESCons _ _ (LSNeq _ _ (resolve_sound hE0 (natToTree 16) ha) (resolve_sound hE0 (natToTree 16) hx) hne) hE0)
               (sim_deliver hst (DConc rho (TStem TLeaf)))
               (fun r hr => reaches_of_evalsTo _ _ _ _ _ hev_eq hr)). }
     (* 3. LPred fast path *)

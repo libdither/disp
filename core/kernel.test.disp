@@ -149,6 +149,10 @@ test chk(TPair(TFn(TEmpty, TEmpty), TEmpty), pair(t, t)) = false
 test chk(TPair(TFn(TEmpty, TEmpty), TNat), pair(t, 2)) = true
 test chk(TPi(TAny, {p} => TPi(TAny, {q} => TPair(TFn(TEq(p, q), TAny), TEq(p, q)))), {_p, _q} => pair({_e} => t, t)) = false
 test chk(TPi(TAny, {p} => TPair(TFn(TEq(p, p), TAny), TEq(p, p))), {_p} => pair({_e} => t, t)) = true
+// LNeq regression: `tree_eq` false branch records disequality so `a == b` agrees across both sides of `TEq`
+test chk(TPi(TAny, {a} => TPi(TAny, {b} => TEq(a == b, a == b))), {_a, _b} => t) = true
+test chk(TPi(TAny, {a} => TPi(TAny, {b} => TEq(if (a == b) { 1 } else { 2 }, if (a == b) { 1 } else { 2 }))), {_a, _b} => t) = true
+test chk(TPi(TAny, {a} => TPi(TAny, {b} => TEq(a == b, not(a == b)))), {_a, _b} => t) = false
 test b_check_module(4, 256, t(pair(pair(0, pair(TAny, t)), t))) = false
 test b_check_module(4, 256, pair(t(pair(TAny, t)), t)) = false
 test b_check_module(4, 256, pair(pair(0, t(TAny)), t)) = false

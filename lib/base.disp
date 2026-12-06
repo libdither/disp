@@ -1,5 +1,6 @@
 // ============================================================================
 // Base Combinators, Equality Laws, and Arithmetic (`lib/base.disp`)
+// lint-allow-file(prefer-impl-namespace)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 open use "surface.disp"
@@ -39,5 +40,5 @@ rec nat_mul : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { 0 } else { nat_add(b, nat_mul(nat_pred(a), b)) }
 
 add_zero_l : {n : Nat} -> Eq(nat_add(0, n), n) := {_n} => t
-rec add_zero_r : {n : Nat} -> Eq(nat_add(n, 0), n) := {n} =>
+rec add_zero_r : {n : Nat} -> Eq(nat_add(n, 0), n) :=>
 	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }

@@ -1,5 +1,6 @@
 // ============================================================================
 // Data Structures: Option, Either, Result, Lists, Records, Enums, ADTs
+// lint-allow-file(no-tree-type, prefer-impl-namespace)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 open use "surface.disp"
@@ -76,7 +77,7 @@ list_head_or : Nat -> NatList -> Nat := {dflt, xs} =>
 
 Record2 : Type_0 -> Type_0 -> Type_0 := {A, B} => Pair(A, B)
 Record3 : Type_0 -> Type_0 -> Type_0 -> Type_0 := {A, B, C} => Pair(A, Pair(B, C))
-DepRecord2 : {A : Type_0} -> (A -> Type_0) -> Type_0 := {A, B} => Sigma(A, B)
+DepRecord2 : {A : Type_0, B : A -> Type_0} -> Type_0 :=> Sigma(A, B)
 
 // ---- Strictly-Positive ADTs via Church/W-type encoding ----
 

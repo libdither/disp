@@ -123,6 +123,7 @@ LRec := {f, info, arg} => pair(6, pair(f, pair(info, arg)))
 LUniv := {u, k} => pair(7, pair(u, k))
 LAbs := {u, X} => pair(8, pair(u, X))
 LMemo := {fx, u} => pair(9, pair(fx, u))
+LNeq := {a, b} => pair(10, pair(a, b))
 
 rec env_pruned := {env} =>
 	if (is_nil(env)) { false }
@@ -143,6 +144,11 @@ rec env_has_eq := {env, a, b} =>
 	if (is_nil(env)) { false }
 	else if (env.fst.fst == 2 && ((env.fst.snd.fst == a && env.fst.snd.snd == b) || (env.fst.snd.fst == b && env.fst.snd.snd == a))) { true }
 	else { env_has_eq(env.snd, a, b) }
+
+rec env_has_neq := {env, a, b} =>
+	if (is_nil(env)) { false }
+	else if (env.fst.fst == 10 && ((env.fst.snd.fst == a && env.fst.snd.snd == b) || (env.fst.snd.fst == b && env.fst.snd.snd == a))) { true }
+	else { env_has_neq(env.snd, a, b) }
 
 rec resolve_head := {fuel, env, v} =>
 	if (is_zero(fuel) || not(v_is_sym(v))) { v }
@@ -182,6 +188,7 @@ rec check_eq_go := {fuel, env, a0, b0} =>
 		let b := resolve_head(fuel, env, b0)
 		if (a == b) { 0 }
 		else if (env_has_eq(env, a, b)) { 0 }
+		else if (env_has_neq(env, a, b)) { 1 }
 		else if (v_is_conc(a) && v_is_conc(b)) { 1 }
 		else if (v_is_leaf(a) && (v_is_stem(b) || v_is_fork(b))) { 1 }
 		else if (v_is_leaf(b) && (v_is_stem(a) || v_is_fork(a))) { 1 }
@@ -549,7 +556,7 @@ run_teq := {go, env, depth, next, a, b, eq, st, k} =>
 	else if (eq == 1) { go(RRun(env, depth, next, v_deliver(st, v_false), k)) }
 	else if (not(is_zero(depth)) && not(v_is_opaque(env, a)) && not(v_is_opaque(env, b))) {
 		go(RRun(assume_eq_pair(env, a, b), nat_pred(depth), next, v_deliver(st, v_true), k)) &&
-		go(RRun(env, nat_pred(depth), next, v_deliver(st, v_false), k))
+		go(RRun(cons(LNeq(resolve_head(16, env, a), resolve_head(16, env, b)), env), nat_pred(depth), next, v_deliver(st, v_false), k))
 	}
 	else { false }
 

@@ -1,5 +1,6 @@
 // ============================================================================
 // Sub-Universes & Worlds: SetType_0 (h-sets), TotalType_0, FinType (finite)
+// lint-allow-file(no-tree-type, prefer-impl-namespace)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 open use "surface.disp"
@@ -16,10 +17,10 @@ rec nat_eq : Nat -> Nat -> Bool := {a, b} =>
 	else if (is_zero(b)) { false }
 	else { nat_eq(nat_pred(a), nat_pred(b)) }
 
-rec nat_eq_refl : {x : Nat} -> Eq(nat_eq(x, x), true) := {x} =>
+rec nat_eq_refl : {x : Nat} -> Eq(nat_eq(x, x), true) :=>
 	if (is_zero(x)) { t } else { nat_eq_refl(nat_pred(x)) }
 
-rec nat_eq_sound : {x : Nat, y : Nat} -> Eq(nat_eq(x, y), true) -> Eq(x, y) := {x, y} =>
+rec nat_eq_sound : {x : Nat, y : Nat} -> Eq(nat_eq(x, y), true) -> Eq(x, y) :=>
 	if (is_zero(x)) {
 		if (is_zero(y)) { {_e} => t } else { {_e} => t }
 	}

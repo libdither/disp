@@ -106,67 +106,78 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     void tb
   }, 30000)
 
-  it("F0a: TConst checker helpers run <500ns, auto-compiled ext_get/ext_put match hand-written speed, and memoized raw_occurs handles depth-22 DAG", () => {
+  it("F0a: TConst checker helpers run <500ns, auto-compiled core/kernel helpers match hand-written speed, and memoized raw_occurs handles depth-22 DAG", () => {
     const s = wasmEvalBackend.createSession()
     const tb = treeBuilder(s)
-    const { compiled } = autoCompileDispFiles(s, ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp"], { raw: true })
-    const byName = new Map(compiled.map(c => [c.name, c]))
+    const tmpDagDir = mkdtempSync(join(tmpdir(), "disp-f0-dag-"))
+    try {
+      const rawOccursFile = join(tmpDagDir, "raw_occurs.disp")
+      writeFileSync(
+        rawOccursFile,
+        `raw {\n\topen use raw "${resolve("core/primitives.disp")}"\n\trec raw_occurs := {needle, x} =>\n\t\tif (x == needle) { true }\n\t\telse if (is_stem(x)) { raw_occurs(needle, stem_child(x)) }\n\t\telse if (is_fork(x)) { raw_occurs(needle, x.fst) || raw_occurs(needle, x.snd) }\n\t\telse { false }\n}\n`,
+      )
+      const { compiled: dagCompiled } = autoCompileDispFiles(s, [rawOccursFile], { raw: true, filterNames: new Set(["raw_occurs"]) })
+      const rawOccurs = dagCompiled.find(c => c.name === "raw_occurs")!
+      expect(rawOccurs).toBeDefined()
 
-    // 1. Shared-DAG depth-22 stress test for auto-compiled `raw_occurs` (4.19M paths!)
-    const rawOccurs = byName.get("raw_occurs")!
-    expect(rawOccurs).toBeDefined()
-    let dag = tb.nat(0)
-    for (let i = 0; i < 22; i++) dag = s.fork(dag, dag)
-    const absent = tb.str("absent_needle")
-    expect(s.registerWasmMorphism(rawOccurs.handle, rawOccurs.progHandle, 2)).toBe(true)
-    const t0 = performance.now()
-    const resAbsent = s.apply(s.apply(rawOccurs.handle, absent), dag)
-    const resPresent = s.apply(s.apply(rawOccurs.handle, tb.nat(0)), dag)
-    const elapsedMs = performance.now() - t0
-    expect(resAbsent).toBe(s.stem(s.leaf())) // false
-    expect(resPresent).toBe(s.leaf()) // true
-    expect(elapsedMs).toBeLessThan(100) // ~0.02 ms with CallMemo!
+      // 1. Shared-DAG depth-22 stress test for auto-compiled `raw_occurs` (4.19M paths!)
+      let dag = tb.nat(0)
+      for (let i = 0; i < 22; i++) dag = s.fork(dag, dag)
+      const absent = tb.str("absent_needle")
+      expect(s.registerWasmMorphism(rawOccurs.handle, rawOccurs.progHandle, 2)).toBe(true)
+      const t0 = performance.now()
+      const resAbsent = s.apply(s.apply(rawOccurs.handle, absent), dag)
+      const resPresent = s.apply(s.apply(rawOccurs.handle, tb.nat(0)), dag)
+      const elapsedMs = performance.now() - t0
+      expect(resAbsent).toBe(s.stem(s.leaf())) // false
+      expect(resPresent).toBe(s.leaf()) // true
+      expect(elapsedMs).toBeLessThan(100) // ~0.02 ms with CallMemo!
 
-    // 2. Auto-compiled checker helper `TConst` speedup & exact Disp parity (`ext_get`/`ext_put`/`app_lookup`/`app_put`)
-    const extList = tb.list([
-      tb.pair(tb.str("k0"), tb.nat(10)),
-      tb.pair(tb.str("k1"), tb.nat(20)),
-      tb.pair(tb.str("k2"), tb.nat(30)),
-      tb.pair(tb.str("k3"), tb.nat(40)),
-    ])
-    const key2 = tb.str("k2")
-    const dflt = tb.nat(99)
+      // 2. Auto-compiled `core/kernel.disp` checker helpers: `TConst` speedup & exact Disp parity
+      const { compiled } = autoCompileDispFiles(s, [resolve("core/kernel.disp")], {
+        raw: false,
+        filterNames: new Set(["env_lookup_tagged", "env_has_pair", "env_has_eq", "env_pruned"]),
+      })
+      const byName = new Map(compiled.map(c => [c.name, c]))
+      const envList = tb.list([
+        tb.pair(tb.nat(1), tb.pair(tb.str("k0"), tb.nat(10))),
+        tb.pair(tb.nat(2), tb.pair(tb.str("a"), tb.str("b"))),
+        tb.pair(tb.nat(1), tb.pair(tb.str("k2"), tb.nat(30))),
+        tb.pair(tb.nat(3), tb.pair(tb.str("k3"), tb.nat(40))),
+      ])
 
-    const extGetDef = byName.get("ext_get")!
-    const expGet = s.apply(s.apply(s.apply(extGetDef.handle, extList), key2), dflt)
-    const mAutoGet = s.wasmMeasureTree(extGetDef.progHandle, [extList, key2, dflt], [], 100000, 10000)!
-    expect(mAutoGet.agree).toBe(true)
-    expect(mAutoGet.valueHandle).toBe(expGet)
-    expect(mAutoGet.ops).toBeLessThan(120)
+      const envLookup = byName.get("env_lookup_tagged")!
+      expect(envLookup).toBeDefined()
+      const expLookup = s.apply(s.apply(s.apply(envLookup.handle, envList), tb.nat(1)), tb.str("k2"))
+      const mLookup = s.wasmMeasureTree(envLookup.progHandle, [envList, tb.nat(1), tb.str("k2")], [], 100000, 10000)!
+      expect(mLookup.agree).toBe(true)
+      expect(mLookup.valueHandle).toBe(expLookup)
+      expect(mLookup.ops).toBeLessThan(200)
+      expect(mLookup.jitNs).toBeLessThan(1500)
 
-    const appLookupDef = byName.get("app_lookup")!
-    const appPutDef = byName.get("app_put")!
-    const appMap = tb.list([
-      tb.pair(tb.str("fn"), tb.list([tb.pair(tb.nat(1), tb.nat(10)), tb.pair(tb.nat(2), tb.nat(20))])),
-    ])
-    const expLookup = s.apply(s.apply(appLookupDef.handle, appMap), tb.str("fn"))
-    const mLookup = s.wasmMeasureTree(appLookupDef.progHandle, [appMap, tb.str("fn")], [], 100000, 10000)!
-    expect(mLookup.agree).toBe(true)
-    expect(mLookup.valueHandle).toBe(expLookup)
-    // TConst eliminates ~1,400-op emitTreeDag overhead
-    expect(mLookup.jitNs).toBeLessThan(1500)
+      const envHasEq = byName.get("env_has_eq")!
+      expect(envHasEq).toBeDefined()
+      const expEq = s.apply(s.apply(s.apply(envHasEq.handle, envList), tb.str("b")), tb.str("a"))
+      const mEq = s.wasmMeasureTree(envHasEq.progHandle, [envList, tb.str("b"), tb.str("a")], [], 100000, 5000)!
+      expect(mEq.agree).toBe(true)
+      expect(mEq.valueHandle).toBe(expEq)
 
-    const idFn = s.fork(s.stem(s.leaf()), s.leaf()) // I = t(t(t), t) or wrap
-    const expPut = s.apply(s.apply(s.apply(appPutDef.handle, appMap), tb.str("fn")), idFn)
-    const mPut = s.wasmMeasureTree(appPutDef.progHandle, [appMap, tb.str("fn"), idFn], [], 100000, 1000)!
-    expect(mPut.agree).toBe(true)
-    expect(mPut.valueHandle).toBe(expPut)
+      const envHasPair = byName.get("env_has_pair")!
+      expect(envHasPair).toBeDefined()
+      const expPair = s.apply(s.apply(s.apply(s.apply(envHasPair.handle, envList), tb.nat(3)), tb.str("k3")), tb.nat(40))
+      const mPair = s.wasmMeasureTree(envHasPair.progHandle, [envList, tb.nat(3), tb.str("k3"), tb.nat(40)], [], 100000, 5000)!
+      expect(mPair.agree).toBe(true)
+      expect(mPair.valueHandle).toBe(expPair)
 
-    const extPutDef = byName.get("ext_put")!
-    const expExtPut = s.apply(s.apply(s.apply(extPutDef.handle, extList), key2), tb.nat(42))
-    const mAutoPut = s.wasmMeasureTree(extPutDef.progHandle, [extList, key2, tb.nat(42)], [], 100000, 5000)!
-    expect(mAutoPut.agree).toBe(true)
-    expect(mAutoPut.valueHandle).toBe(expExtPut)
+      const envPruned = byName.get("env_pruned")!
+      expect(envPruned).toBeDefined()
+      const expPruned = s.apply(envPruned.handle, envList)
+      const mPruned = s.wasmMeasureTree(envPruned.progHandle, [envList], [], 100000, 5000)!
+      expect(mPruned.agree).toBe(true)
+      expect(mPruned.valueHandle).toBe(expPruned)
+    } finally {
+      rmSync(tmpDagDir, { recursive: true, force: true })
+    }
 
     // 3. `strictKernel: true` refuses `bounded-exhaustive` views in RefinementStore
     const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-store-"))
@@ -202,12 +213,12 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     const sAuto = wasmEvalBackend.createSession()
     const { compiled, coreByHandle } = autoCompileDispFiles(
       sAuto,
-      ["lib/nat.disp", "lib/kernel/engine/eval.disp"],
-      { raw: true, filterNames: new Set(["Nat.add", "ext_get"]) },
+      ["lib/nat.disp", "core/kernel.disp"],
+      { raw: true, filterNames: new Set(["Nat.add", "env_lookup_tagged"]) },
     )
     const natAdd = compiled.find(c => c.name === "Nat.add")!
-    const extGet = compiled.find(c => c.name === "ext_get")!
-    for (const def of [natAdd, extGet]) {
+    const envLookup = compiled.find(c => c.name === "env_lookup_tagged")!
+    for (const def of [natAdd, envLookup]) {
       const { modHandle } = encodeFoModuleToDisp(s, def.foModule)
       const dispProg = s.apply(harness.compileModTceFn, modHandle)
       const tsProg = buildWModule(s, def.wasmModule)
@@ -296,15 +307,15 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
     const s = wasmEvalBackend.createSession()
     const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-selfrec-"))
     try {
-      // 1. Verify `seed_engine` in `seed/seed.disp` compiles cleanly with zero skipped!
-      const seedRes = autoCompileDispFiles(s, [resolve("seed/seed.disp")], {
+      // 1. Verify `b_engine` in `core/kernel.disp` compiles cleanly with zero skipped!
+      const coreRes = autoCompileDispFiles(s, [resolve("core/kernel.disp")], {
         raw: false,
-        filterNames: new Set(["seed_engine"]),
+        filterNames: new Set(["b_engine"]),
       })
-      expect(seedRes.skipped).toEqual([])
-      const seedEng = seedRes.compiled.find(c => c.name === "seed_engine")
-      expect(seedEng).toBeDefined()
-      expect(seedEng!.arity).toBe(2)
+      expect(coreRes.skipped).toEqual([])
+      const coreEng = coreRes.compiled.find(c => c.name === "b_engine")
+      expect(coreEng).toBeDefined()
+      expect(coreEng!.arity).toBe(2)
 
       // 2. Self-recursive helper passing `go` unchanged to itself (exact `t05_split_ctors` pattern)
       //    plus a failed peer that lifts `good_child` before failing on an unapplied lambda —

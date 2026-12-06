@@ -1,5 +1,6 @@
 // ============================================================================
 // Self-Certifying Kernels (`lib/cert.disp`) — Verified by `core/kernel.disp`
+// lint-allow-file(no-tree-type)
 // ============================================================================
 // User-written checkers carrying their own internal soundness proofs inside `B`.
 open use "surface.disp"

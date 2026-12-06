@@ -1,5 +1,6 @@
 // ============================================================================
 // Resource, Effect, Substructural Usage, and Sensitivity Types (`lib/resources.disp`)
+// lint-allow-file(prefer-impl-namespace)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 open use "surface.disp"
@@ -22,9 +23,8 @@ bounded_run : {A : Type_0, B : Type_0, budget : Nat} -> BoundedFn(A, B, budget) 
 
 // ---- 2. Stateful Effect Protocol (`EffectFn` with pre/post invariants) ----
 
-EffectFn : {S : Type_0} -> Type_0 -> Type_0 -> (S -> Type_0) -> (S -> Type_0) -> Type_0 :=
-	{S, A, B, pre, post} =>
-		{s : S} -> pre(s) -> A -> Sigma(B, {_b} => Sigma(S, {s2} => post(s2)))
+EffectFn : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S -> Type_0} -> Type_0 :=>
+	{s : S} -> pre(s) -> A -> Sigma(B, {_b} => Sigma(S, {s2} => post(s2)))
 
 effect_id : {S : Type_0, A : Type_0, inv : S -> Type_0} -> EffectFn(S, A, A, inv, inv) :=
 	{_S, _A, _inv, s, p, a} => pair(a, pair(s, p))
@@ -33,8 +33,9 @@ effect_comp : {S : Type_0, A : Type_0, B : Type_0, C : Type_0,
 	pre : S -> Type_0, mid : S -> Type_0, post : S -> Type_0} ->
 	EffectFn(S, A, B, pre, mid) -> EffectFn(S, B, C, mid, post) -> EffectFn(S, A, C, pre, post) :=
 	{_S, _A, _B, _C, _pre, _mid, _post, f, g, s, p, a} => {
-		let r1 := f(s, p, a)
-		g(r1.snd.fst, r1.snd.snd, r1.fst)
+		let (val1, st1) := f(s, p, a)
+		let (s1, p1) := st1
+		g(s1, p1, val1)
 	}
 
 effect_val : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S -> Type_0} ->
@@ -65,9 +66,8 @@ usage_linear : {A : Type_0, B : Type_0} -> (A -> B) -> UsageFn(A, B, 1) :=
 
 nat_le_c : Nat -> Nat -> Bool := as(Nat -> Nat -> Bool, nat_le)
 
-SensitiveFn : {A : Type_0, B : Type_0} -> (A -> A -> Nat) -> (B -> B -> Nat) -> Nat -> Type_0 :=
-	{A, B, dA, dB, k} =>
-		Sigma(A -> B, {f} => {x : A, y : A} -> Eq(nat_le_c(dB(f(x), f(y)), nat_mul(k, dA(x, y))), true))
+SensitiveFn : {A : Type_0, B : Type_0, dA : A -> A -> Nat, dB : B -> B -> Nat, k : Nat} -> Type_0 :=>
+	Sigma(A -> B, {f} => {x : A, y : A} -> Eq(nat_le_c(dB(f(x), f(y)), nat_mul(k, dA(x, y))), true))
 
 bool_dist : Bool -> Bool -> Nat := {x, y} => if (bool_eq(x, y)) { 0 } else { 1 }
 nat_dist : Nat -> Nat -> Nat := {x, y} => if (nat_eq(x, y)) { 0 } else { 1 }

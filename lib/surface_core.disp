@@ -1,5 +1,6 @@
 // ============================================================================
 // Core Surface Definitions over Verified Core (`core/kernel.disp`)
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace)
 // ============================================================================
 // Re-exported through the `lib/surface.disp` barrel alongside `enum.disp` and
 // `record.disp`. Wires Disp's `check_module` + direct `t0-root` provenance
@@ -92,7 +93,7 @@ raw {
 	Not := {A} => A -> Empty
 	Forall := {fam} => Pi(Type_0, fam)
 	Forall_1 := {fam} => Pi(Type_1, fam)
-	Data := {P} => {x} => if (P(x)) { true } else { false }
+	Data := {P} => {x} => P(x) == true
 	Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
 	The := {A, x} => Refine(A, {v} => v == x)
 	Lift := {A} => A
@@ -145,15 +146,15 @@ raw {
 	rec build_tag_pred := {vs} =>
 		if (is_nil(vs)) { {_tag} => false }
 		else {
-			let t0 := vs.fst.fst
+			let (t0, _) := vs.fst
 			let rest := build_tag_pred(vs.snd)
 			{tag} => if (tag == t0) { true } else { rest(tag) }
 		}
 	rec build_payload_fam := {vs} =>
 		if (is_nil(vs)) { {_tag} => Empty }
 		else {
-			let t0 := vs.fst.fst
-			let ty0 := adt_tuple_ty(vs.fst.snd)
+			let (t0, tys0) := vs.fst
+			let ty0 := adt_tuple_ty(tys0)
 			let rest := build_payload_fam(vs.snd)
 			{tag} => if (tag == t0) { ty0 } else { rest(tag) }
 		}
@@ -161,9 +162,8 @@ raw {
 		if (is_stem(T0)) {
 			let inner := stem_child(T0)
 			if (is_fork(inner) && is_fork(inner.snd) && inner.fst == 0) {
-				let lhs := inner.snd.fst
-				let rhs := inner.snd.snd
-				{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
+				let (lhs, rhs) := inner.snd
+				{v} => if (is_leaf(v)) { lhs == rhs } else { false }
 			}
 			else { {_v} => true }
 		}
@@ -179,8 +179,7 @@ raw {
 	rec build_vs_pred := {vs} =>
 		if (is_nil(vs)) { {_tag, _pay} => false }
 		else {
-			let t0 := vs.fst.fst
-			let tys0 := vs.fst.snd
+			let (t0, tys0) := vs.fst
 			let rest_vs := vs.snd
 			{tag} => if (tag == t0) { build_tuple_pred(tys0) } else { build_vs_pred(rest_vs)(tag) }
 		}
