@@ -1308,6 +1308,59 @@ theorem assume_eq_pair_sound {ρ : List Tree} {M : Nat} {env a0 b0 t : Tree}
       have hub : symAt ρ ub = some t := by cases hdb'; assumption
       exact EnvSat.cons (LayerSat.subst hub hda') hbaseEq
 
+theorem is_wait_of_sound {ρ : List Tree} {h tv T : Tree}
+    (hw : is_wait_of_m h tv = Tree.leaf) (hT : Den ρ tv T) :
+    ∃ p, T = Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) ∧ Den ρ (v_right_m (v_right_m tv)) p := by
+  unfold is_wait_of_m at hw
+  obtain ⟨hfk, h1⟩ := and_inv hw
+  obtain ⟨hst, h2⟩ := and_inv h1
+  obtain ⟨heq, hk⟩ := and_inv h2
+  obtain ⟨tl, tr, rfl, htl, htr⟩ := v_is_fork_sound hfk hT
+  obtain ⟨c, rfl, hc⟩ := v_is_stem_sound hst htl
+  have e1 := tree_eq_inv _ _ heq
+  rw [e1] at hc
+  have e2 := den_conc_inv hc; subst e2
+  obtain ⟨p, rfl, hp⟩ := v_k_shaped_sound hk htr
+  exact ⟨p, rfl, hp⟩
+
+theorem v_is_pred_shape_sound {ρ : List Tree} {fl tv T : Tree}
+    (hp : v_is_pred_shape_m fl tv = Tree.leaf) (hT : Den ρ tv T) : IsPredShape T := by
+  unfold v_is_pred_shape_m at hp
+  rcases or_inv hp with hl | hfk_rest
+  · rw [v_is_leaf_sound hl hT]
+    exact ⟨fun _ e => Tree.noConfusion e, fun _ e => Tree.noConfusion e, fun _ e => Tree.noConfusion e⟩
+  · obtain ⟨hfk, hdisj⟩ := and_inv hfk_rest
+    obtain ⟨tl, tr, rfl, htl, htr⟩ := v_is_fork_sound hfk hT
+    refine ⟨fun _ e => Tree.noConfusion e, ?_, ?_⟩
+    · intro p e
+      injection e with el er
+      rcases or_inv hdisj with hll | h1
+      · rw [v_is_leaf_sound hll htl] at el; exact Tree.noConfusion el
+      · rcases or_inv h1 with hlf | h2
+        · obtain ⟨_, _, el2, _, _⟩ := v_is_fork_sound hlf htl; rw [el2] at el; exact Tree.noConfusion el
+        · rcases or_inv h2 with hnk | h4
+          · exact v_not_k_sound hnk htr p er
+          · obtain ⟨hst, h4a⟩ := and_inv h4
+            obtain ⟨hne1, _⟩ := and_inv h4a
+            obtain ⟨c, ec, hc⟩ := v_is_stem_sound hst htl
+            rw [ec] at el; injection el with ec'
+            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_TEq_h)).2 (tree_eq_inv _ _ hne1)
+            exact hneq ec'
+    · intro p e
+      injection e with el er
+      rcases or_inv hdisj with hll | h1
+      · rw [v_is_leaf_sound hll htl] at el; exact Tree.noConfusion el
+      · rcases or_inv h1 with hlf | h2
+        · obtain ⟨_, _, el2, _, _⟩ := v_is_fork_sound hlf htl; rw [el2] at el; exact Tree.noConfusion el
+        · rcases or_inv h2 with hnk | h4
+          · exact v_not_k_sound hnk htr p er
+          · obtain ⟨hst, h4a⟩ := and_inv h4
+            obtain ⟨_, hne2⟩ := and_inv h4a
+            obtain ⟨c, ec, hc⟩ := v_is_stem_sound hst htl
+            rw [ec] at el; injection el with ec'
+            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_TSigma_h)).2 (tree_eq_inv _ _ hne2)
+            exact hneq ec'
+
 theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
     (hE : EnvSat ρ M env) (hu : symAt ρ u = some a) (hT : Den ρ tv T)
     (hB : BUp (M + 1) T a) : EnvSat ρ M (b_assume_m env tv u) := by
@@ -1319,6 +1372,27 @@ theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
   · obtain ⟨hsym, hlu⟩ := and_inv h1
     obtain ⟨X, rfl⟩ := v_is_sym_inv hsym
     exact EnvSat.cons (LayerSat.abs hu (den_sym_inv hT') (BUp_le (Nat.le_succ M) _ _ hB)) hE
+  refine selT_ind (P := EnvSat ρ M) (fun hwe => ?_) (fun _ => ?_)
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hwe hT'
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv')) = dat at hd' ⊢
+    refine selT_ind (P := EnvSat ρ M) (fun hfk => ?_) (fun _ => hE)
+    obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
+    have hUp := BUp_upK hB
+    rw [show Tree.fork (Tree.stem t_TEq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq] at hUp
+    obtain ⟨e3, e4⟩ : a = Tree.leaf ∧ ta = tb := hUp
+    unfold assume_eq_m
+    subst e3; subst e4
+    exact EnvSat.cons (LayerSat.subst hu (Den.conc _)) (assume_eq_pair_sound hE hda hdb)
+  refine selT_ind (P := EnvSat ρ M) (fun hws => ?_) (fun _ => ?_)
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hws hT'
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv')) = dat at hd' ⊢
+    refine selT_ind (P := EnvSat ρ M) (fun hfk => ?_) (fun _ => hE)
+    obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
+    have hUp := BUp_upK hB
+    rw [show Tree.fork (Tree.stem t_TSigma_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tSigma ta tb from rfl, tyKind_sigma] at hUp
+    exact EnvSat.cons (LayerSat.sigma hu hda hdb hUp) hE
   refine selT_ind (P := EnvSat ρ M) (fun hst => ?_) (fun _ => ?_)
   · obtain ⟨inner, rfl, hinner⟩ := v_is_stem_sound hst hT'
     have hi' := resolve_sound hE (natToTree 16) hinner
@@ -1342,31 +1416,15 @@ theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
       exact EnvSat.cons (LayerSat.univ hu hUp) hE
     refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun hnf => ?_)
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound (not_false_inv hnf) hd'
-    refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
-    · have e := tree_eq_inv _ _ h1; subst e
-      have e2 := den_conc_inv htg; subst e2
-      rw [show Tree.stem (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq] at hUp
-      obtain ⟨e3, e4⟩ : a = Tree.leaf ∧ ta = tb := hUp
-      unfold assume_eq_m
-      subst e3; subst e4
-      exact EnvSat.cons (LayerSat.subst hu (Den.conc _)) (assume_eq_pair_sound hE hda hdb)
-    refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
-    · have e := tree_eq_inv _ _ h1; subst e
-      have e2 := den_conc_inv htg; subst e2
-      rw [show Tree.stem (Tree.fork N1 (Tree.fork ta tb)) = tSigma ta tb from rfl, tyKind_sigma] at hUp
-      exact EnvSat.cons (LayerSat.sigma hu hda hdb hUp) hE
     refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => hE)
     have e := tree_eq_inv _ _ h1; subst e
     have e2 := den_conc_inv htg; subst e2
     rw [show Tree.stem (Tree.fork N2 (Tree.fork ta tb)) = tPi ta tb from rfl, tyKind_pi] at hUp
     exact EnvSat.cons (LayerSat.pi_sym hu hda hdb hUp) hE
-  · refine selT_ind (P := EnvSat ρ M) (fun hlf => ?_) (fun _ => hE)
-    have hns : ∀ c, T ≠ Tree.stem c := by
-      rcases or_inv hlf with hl | hf
-      · rw [v_is_leaf_sound hl hT']; intro c e; exact Tree.noConfusion e
-      · obtain ⟨_, _, rfl, _, _⟩ := v_is_fork_sound hf hT'; intro c e; exact Tree.noConfusion e
+  · refine selT_ind (P := EnvSat ρ M) (fun hps => ?_) (fun _ => hE)
+    have hpred := v_is_pred_shape_sound hps hT'
     have hUp := BUp_upK hB
-    rw [tyKind_pred hns] at hUp
+    rw [tyKind_pred hpred] at hUp
     unfold assume_pred_m
     refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
     · obtain ⟨hk, hf⟩ := and_inv h1

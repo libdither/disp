@@ -11,11 +11,11 @@
 From DispCore Require Import Tree KernelTree.
 
 (* ================================================================ *)
-(* The 4 Structured Type Formers (stems, disjoint from predicates)  *)
+(* Structured Type Formers (2 wait-forks + 2 stems)                 *)
 (* ================================================================ *)
 
-Definition tEq    (a b : Tree)   : Tree := TStem (TFork (natToTree 0) (TFork a b)).
-Definition tSigma (A fam : Tree) : Tree := TStem (TFork (natToTree 1) (TFork A fam)).
+Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf (TFork a b)).
+Definition tSigma (A fam : Tree) : Tree := TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf (TFork A fam)).
 Definition tPi    (A fam : Tree) : Tree := TStem (TFork (natToTree 2) (TFork A fam)).
 Definition tUniv  (k : nat)      : Tree := TStem (TFork (natToTree 3) (natToTree k)).
 
@@ -33,6 +33,8 @@ Definition tUnit  : Tree := KernelTree.t_TUnit.
 
 Inductive TySemLevel (isTy : nat -> Tree -> Prop) (lvl : nat) : Tree -> (Tree -> Prop) -> Prop :=
   | TyPred  : forall P, (forall c, P <> TStem c) ->
+      (forall p, P <> TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf p)) ->
+      (forall p, P <> TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf p)) ->
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | TyEq    : forall a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = TLeaf /\ a = b)

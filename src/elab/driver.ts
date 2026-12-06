@@ -37,7 +37,7 @@ import {
   type ProvenanceTier,
 } from "./verify-cache.js"
 import { printValue, formatWhy } from "../format/print.js"
-import { explainCoreFailure } from "./diag.js"
+import { explainCoreFailure, extractWaitHandler } from "./diag.js"
 import type { Expr } from "../parse.js"
 
 // Parsed-module cache keyed by (frontend name, absolute path) for pure-JS frontends.
@@ -435,7 +435,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const pendingVerifications: {
     label: string; verdict: Tree; okTT: Tree; markKey?: string; markSet?: Set<string>
     entries?: { name: string; ty: Tree; val: Tree }[]
-    formers?: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree }
+    formers?: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; eqFn?: Tree | null; sigmaFn?: Tree | null }
     seedDirect?: { root: Tree; dTree: Tree; fTree: Tree }
     verifyKey?: ComputedVerifyKey | null
     provenanceTier?: ProvenanceTier
@@ -599,6 +599,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     let cmFormers: {
       checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null
       seedRoot: Tree | null; seedDepth: Tree | null; seedFuel: Tree | null; certChain: Tree | null
+      eqFn: Tree | null; sigmaFn: Tree | null
     } | null = null
     // Formers for the functor face (abstract mode), captured from the MODULE's own
     // scope: the typ must be built by applying ITS Pi/Record (the surface route).
@@ -630,7 +631,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const sd = sugarTree(lookupEntry, "seed_depth") ?? null
       const sf = sugarTree(lookupEntry, "seed_fuel") ?? null
       const cc = sugarTree(lookupEntry, "cert_chain") ?? null
-      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf, certChain: cc }
+      const eqFn = lookupEntry("Eq")?.tree ?? lookupEntry("TEq")?.tree ?? null
+      const sigmaFn = lookupEntry("Sigma")?.tree ?? lookupEntry("TSigma")?.tree ?? null
+      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf, certChain: cc, eqFn, sigmaFn }
       if (abstract) {
         const pi = lookupEntry("Pi")?.tree
         const rec = lookupEntry("Record")?.tree
@@ -1708,11 +1711,15 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       else if (p.entries && p.seedDirect) {
         const bad: string[] = []
         const { root, dTree, fTree } = p.seedDirect
+        const diagFormers = p.formers ? {
+          eqH: extractWaitHandler(elab.cs, p.formers.eqFn),
+          sigmaH: extractWaitHandler(elab.cs, p.formers.sigmaFn),
+        } : undefined
         for (const e of p.entries) {
           const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
           const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), one, B())
           if (!elab.cs.equal!(v, p.okTT)) {
-            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val)})`)
+            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val, 6, diagFormers)})`)
           }
         }
         detail = bad.length > 0
@@ -1721,13 +1728,17 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       }
       else if (p.entries && p.formers) {
         const bad: string[] = []
+        const diagFormers = {
+          eqH: extractWaitHandler(elab.cs, p.formers.eqFn),
+          sigmaH: extractWaitHandler(elab.cs, p.formers.sigmaFn),
+        }
         for (const e of p.entries) {
           const typ = elab.cs.fork(elab.cs.fork(stringToTree(e.name), e.ty), elab.cs.leaf())
           const rec = elab.cs.apply(elab.cs.apply(p.formers.mkRecord, elab.cs.fork(stringToTree(e.name), elab.cs.leaf()), B()),
             elab.cs.fork(elab.cs.apply(p.formers.listConst, e.val, B()), elab.cs.leaf()), B())
           const v = elab.cs.apply(elab.cs.apply(p.formers.checkModule, typ, B()), rec, B())
           if (!elab.cs.equal!(v, p.okTT)) {
-            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val)})`)
+            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val, 6, diagFormers)})`)
           }
         }
         detail = bad.length > 0

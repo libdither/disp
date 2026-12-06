@@ -451,6 +451,21 @@ theorem chk_univ_core {N0 : Nat} {go : Tree} {goM : Tree → Tree} {ρ : List Tr
     rw [hkj] at hnlt
     have hle : j ≤ lvl := nat_not_lt_le (not_inv hnlt)
     exact ⟨⟨P, tySem_cumul hle hTy⟩, go_ret hgo rfl hret hE0 hv⟩
+  rcases selT_cases h with ⟨hwe, h1⟩ | ⟨_, h⟩
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hwe hv
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m v)) = dat at hd' h1
+    obtain ⟨hfk, hret⟩ := and_inv h1
+    obtain ⟨ta, tb, rfl, _, _⟩ := v_is_fork_sound hfk hd'
+    exact ⟨⟨_, TySemLevel.eq ta tb⟩, go_ret hgo rfl hret hE0 hv⟩
+  rcases selT_cases h with ⟨hws, h1⟩ | ⟨_, h⟩
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hws hv
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m v)) = dat at hd' h1
+    obtain ⟨hfk, hfam⟩ := and_inv h1
+    obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
+    obtain ⟨⟨PA, hTyA, htot, hB⟩, hc⟩ := chk_univ_fam_core IH hgo hE hda hdb hv hfam
+    exact ⟨tySem_sigma_of_pointwise hTyA htot hB, hc⟩
   rcases selT_cases h with ⟨hst, h1⟩ | ⟨_, h⟩
   · obtain ⟨inner, rfl, hinner⟩ := v_is_stem_sound hst hv
     have hi' := resolve_sound hE (natToTree 16) hinner
@@ -475,30 +490,20 @@ theorem chk_univ_core {N0 : Nat} {go : Tree} {goM : Tree → Tree} {ρ : List Tr
     rcases selT_cases h2 with ⟨_, hf⟩ | ⟨hnf, h2⟩
     · exact Tree.noConfusion hf
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound (not_false_inv hnf) hd'
-    rcases selT_cases h2 with ⟨ht0, hret⟩ | ⟨_, h2⟩
-    · have e1 := tree_eq_inv _ _ ht0; subst e1
-      have e2 := den_conc_inv htg; subst e2
-      exact ⟨⟨_, TySemLevel.eq ta tb⟩, go_ret hgo rfl hret hE0 hv⟩
-    obtain ⟨ht12, hfam⟩ := and_inv h2
+    obtain ⟨ht2, hfam⟩ := and_inv h2
+    have e1 := tree_eq_inv _ _ ht2; subst e1
+    have e2 := den_conc_inv htg; subst e2
     obtain ⟨⟨PA, hTyA, htot, hB⟩, hc⟩ := chk_univ_fam_core IH hgo hE hda hdb hv hfam
-    rcases or_inv ht12 with ht1 | ht2
-    · have e1 := tree_eq_inv _ _ ht1; subst e1
-      have e2 := den_conc_inv htg; subst e2
-      exact ⟨tySem_sigma_of_pointwise hTyA htot hB, hc⟩
-    · have e1 := tree_eq_inv _ _ ht2; subst e1
-      have e2 := den_conc_inv htg; subst e2
-      exact ⟨tySem_pi_of_pointwise hTyA htot hB, hc⟩
-  obtain ⟨hlf, hret⟩ := and_inv h
-  have hns : ∀ c, t ≠ Tree.stem c := by
-    rcases or_inv hlf with hl | hf
-    · rw [v_is_leaf_sound hl hv]; intro c e; exact Tree.noConfusion e
-    · obtain ⟨_, _, rfl, _, _⟩ := v_is_fork_sound hf hv; intro c e; exact Tree.noConfusion e
-  exact ⟨⟨_, TySemLevel.pred t hns⟩, go_ret hgo rfl hret hE0 hv⟩
+    exact ⟨tySem_pi_of_pointwise hTyA htot hB, hc⟩
+  obtain ⟨hps, hret⟩ := and_inv h
+  obtain ⟨hns, hne, hnsig⟩ := v_is_pred_shape_sound hps hv
+  exact ⟨⟨_, TySemLevel.pred t hns hne hnsig⟩, go_ret hgo rfl hret hE0 hv⟩
 
 theorem chk_pred_core {N0 : Nat} {go : Tree} {goM : Tree → Tree} {ρ : List Tree}
     {env depth P v k TP t : Tree}
     (IH : Below (N0 + 1)) (hgo : StepOk N0 goM)
     (hE : EnvSat ρ (N0 + 1) env) (hP : Den ρ P TP) (hv : Den ρ v t)
+    (hpred : IsPredShape TP)
     (h : chk_pred_m go goM env depth (lenT ρ) P v k = Tree.leaf) :
     BLo (N0 + 1 + 1) TP t ∧ Cont (N0 + 1) ρ t k := by
   have hE0 := envSat_le (Nat.le_succ N0) hE
@@ -510,7 +515,7 @@ theorem chk_pred_core {N0 : Nat} {go : Tree} {goM : Tree → Tree} {ρ : List Tr
     have e2 := den_conc_inv hw; subst e2
     have hev : EvalsTo (Tree.fork Tree.leaf Tree.leaf) t tTrue := K_eval_true t
     refine ⟨BLo_of_LoK ?_, go_ret hgo rfl hret hE0 hv⟩
-    rw [tyKind_of_evalsTo_true hev]; exact hev
+    rw [tyKind_pred hpred]; exact hev
   rcases selT_cases h with ⟨_, hf⟩ | ⟨_, h⟩
   · exact Tree.noConfusion hf
   rcases selT_cases h with ⟨c, hret⟩ | ⟨_, hrun⟩
@@ -523,12 +528,12 @@ theorem chk_pred_core {N0 : Nat} {go : Tree} {goM : Tree → Tree} {ρ : List Tr
     have et : t0 = t := Option.some.inj (hu0.symm.trans (den_sym_inv hv)); subst et
     have etP : tP0 = TP := den_det hP0 hP; subst etP
     refine ⟨BLo_of_LoK ?_, go_ret hgo rfl hret hE0 hv⟩
-    rw [tyKind_of_evalsTo_true hev]; exact hev
+    rw [tyKind_pred hpred]; exact hev
   obtain ⟨r, hr, hc⟩ := go_run IH hgo rfl hrun hE0 (sim_den (DenMach.run hP hv DenStack.nil))
   obtain ⟨er, hc2⟩ := cont_KTrue hc hv
   subst er
   refine ⟨BLo_of_LoK ?_, cont_le (Nat.le_succ N0) hc2⟩
-  rw [tyKind_of_evalsTo_true hr]; exact hr
+  rw [tyKind_pred hpred]; exact hr
 
 theorem reaches_done_inv {v r : Tree} (h : Reaches (Machine.done v) r) : v = r := by
   obtain ⟨n, hn⟩ := h
@@ -568,7 +573,25 @@ theorem chk_step_sound {N0 : Nat} {go : Tree} {goM : Tree → Tree} {fl : Tree}
     have ea : a0 = t := Option.some.inj (hu0.symm.trans (den_sym_inv hv')); subst a0
     have eT1 : T1 = T := Option.some.inj (hX1.symm.trans (den_sym_inv hT')); subst T1
     exact ⟨exact_transfer hTy hup, go_ret hgo rfl hret hE0 hv'⟩
-  rcases selT_cases h with ⟨hst, h1⟩ | ⟨_, hpred⟩
+  rcases selT_cases h with ⟨hwe, h1⟩ | ⟨_, h⟩
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hwe hT'
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv1)) = dat at hd' h1
+    obtain ⟨hc, hret⟩ := and_inv h1
+    obtain ⟨hfk, hc1⟩ := and_inv hc
+    obtain ⟨hlf, heq⟩ := and_inv hc1
+    obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
+    refine ⟨BLo_of_LoK ?_, go_ret hgo rfl hret hE0 hv'⟩
+    rw [show Tree.fork (Tree.stem t_TEq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq]
+    exact ⟨v_is_leaf_sound hlf hv', (check_eq_sound hE _ hda hdb).1 (tree_eq_inv _ _ heq)⟩
+  rcases selT_cases h with ⟨hws, h1⟩ | ⟨_, h⟩
+  · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hws hT'
+    have hd' := resolve_sound hE (natToTree 16) hp
+    generalize resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv1)) = dat at hd' h1
+    obtain ⟨hfk, hsig⟩ := and_inv h1
+    obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
+    exact chk_sigma_core IH hgo hE hT' rfl hda hdb hv' hsig
+  rcases selT_cases h with ⟨hst, h1⟩ | ⟨_, h⟩
   · obtain ⟨inner, rfl, hinner⟩ := v_is_stem_sound hst hT'
     have hi' := resolve_sound hE (natToTree 16) hinner
     generalize resolve_head_m (natToTree 16) env (v_child_m tv1) = iv at hi' h1
@@ -593,18 +616,6 @@ theorem chk_step_sound {N0 : Nat} {go : Tree} {goM : Tree → Tree} {fl : Tree}
     rcases selT_cases h2 with ⟨_, hf⟩ | ⟨hnf, h2⟩
     · exact Tree.noConfusion hf
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound (not_false_inv hnf) hd'
-    rcases selT_cases h2 with ⟨ht0, h3⟩ | ⟨_, h2⟩
-    · have e1 := tree_eq_inv _ _ ht0; subst e1
-      have e2 := den_conc_inv htg; subst e2
-      obtain ⟨hc, hret⟩ := and_inv h3
-      obtain ⟨hlf, heq⟩ := and_inv hc
-      refine ⟨BLo_of_LoK ?_, go_ret hgo rfl hret hE0 hv'⟩
-      rw [show Tree.stem (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq]
-      exact ⟨v_is_leaf_sound hlf hv', (check_eq_sound hE _ hda hdb).1 (tree_eq_inv _ _ heq)⟩
-    rcases selT_cases h2 with ⟨ht1, hsig⟩ | ⟨_, h2⟩
-    · have e1 := tree_eq_inv _ _ ht1; subst e1
-      have e2 := den_conc_inv htg; subst e2
-      exact chk_sigma_core IH hgo hE hT' rfl hda hdb hv' hsig
     obtain ⟨ht2, hpi⟩ := and_inv h2
     have e1 := tree_eq_inv _ _ ht2; subst e1
     have e2 := den_conc_inv htg; subst e2
@@ -612,7 +623,8 @@ theorem chk_step_sound {N0 : Nat} {go : Tree} {goM : Tree → Tree} {fl : Tree}
     refine ⟨BLo_of_LoK ?_, hcont⟩
     rw [show Tree.stem (Tree.fork N2 (Tree.fork ta tb)) = tPi ta tb from rfl, tyKind_pi]
     exact hf
-  exact chk_pred_core IH hgo hE hT' hv' hpred
+  obtain ⟨hps, hpred⟩ := and_inv h
+  exact chk_pred_core IH hgo hE hT' hv' (v_is_pred_shape_sound hps hT') hpred
 
 -- ================================================================
 -- Predicate inversion steps (`inv_step`)

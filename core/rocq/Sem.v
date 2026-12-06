@@ -93,9 +93,9 @@ Lemma tySemLevel_mono : forall isTy1 isTy2 l1 l2,
   forall T P, TySemLevel isTy1 l1 T P -> TySemLevel isTy2 l2 T P.
 Proof.
   intros isTy1 isTy2 l1 l2 Hle His T P H.
-  induction H as [P hns | a b | A fam PA PB hA IHA htot hB IHB
+  induction H as [P hns hne hnsig | a b | A fam PA PB hA IHA htot hB IHB
     | A fam PA PB hA IHA htot hB IHB | j hj | T P Q hT IHT he].
-  - exact (TyPred _ _ P hns).
+  - exact (TyPred _ _ P hns hne hnsig).
   - exact (TyEq _ _ a b).
   - exact (TySigma _ _ A fam PA PB IHA htot IHB).
   - exact (TyPi _ _ A fam PA PB IHA htot IHB).
@@ -118,41 +118,58 @@ Proof.
     exact (proj1 (isTyUpto_lt l2 j T0 (nat_le_trans _ _ _ hj Hle)) h0).
 Qed.
 
+Lemma treeEq_TEq_TSigma_false : treeEq KernelTree.t_TEq_h KernelTree.t_TSigma_h = false.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma t_TEq_h_ne_t_TSigma_h : KernelTree.t_TEq_h <> KernelTree.t_TSigma_h.
+Proof.
+  intro H. pose proof (proj2 (treeEq_iff _ _) H) as Ht.
+  rewrite treeEq_TEq_TSigma_false in Ht. discriminate.
+Qed.
+
+Lemma tEq_ne_tSigma : forall a b A F, tEq a b <> tSigma A F.
+Proof.
+  intros a b A F H. apply t_TEq_h_ne_t_TSigma_h.
+  change (match tEq a b with TFork (TStem h) _ => h | _ => TLeaf end =
+          match tSigma A F with TFork (TStem h) _ => h | _ => TLeaf end).
+  rewrite H. reflexivity.
+Qed.
+
 Lemma tySemLevel_det : forall isTy lvl T P1,
   TySemLevel isTy lvl T P1 ->
   forall T2 P2, T2 = T -> TySemLevel isTy lvl T2 P2 -> forall v, P1 v <-> P2 v.
 Proof.
   intros isTy lvl T P1 H1.
-  induction H1 as [P hns | a b | A fam PA PB hA IHA htot hB IHB
+  induction H1 as [P hns hne hnsig | a b | A fam PA PB hA IHA htot hB IHB
     | A fam PA PB hA IHA htot hB IHB | j hj | T P Q hT IHT he].
   - intros T2 P2 HT H2. revert HT.
-    induction H2 as [P2 hns2 | a b | A fam PA PB _ _ _ _ _
+    induction H2 as [P2 hns2 hne2 hnsig2 | a b | A fam PA PB _ _ _ _ _
       | A fam PA PB _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
     + subst P2. intro v. split; intro h; exact h.
-    + exfalso. exact (hns _ (eq_sym HT)).
-    + exfalso. exact (hns _ (eq_sym HT)).
+    + exfalso. exact (hne (TFork a b) (eq_sym HT)).
+    + exfalso. exact (hnsig (TFork A fam) (eq_sym HT)).
     + exfalso. exact (hns _ (eq_sym HT)).
     + exfalso. exact (hns _ (eq_sym HT)).
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
-    induction H2 as [P2 hns2 | a2 b2 | A fam PA PB _ _ _ _ _
+    induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A fam PA PB _ _ _ _ _
       | A fam PA PB _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
-    + exfalso. exact (hns2 _ HT).
+    + exfalso. exact (hne2 (TFork a b) HT).
     + unfold tEq in HT. injection HT as Ha Hb. subst a2 b2.
       intro v. split; intro h; exact h.
-    + unfold tEq, tSigma in HT. simpl in HT. discriminate.
-    + unfold tEq, tPi in HT. simpl in HT. discriminate.
-    + unfold tEq, tUniv in HT. simpl in HT. discriminate.
+    + exfalso. exact (tEq_ne_tSigma a b A fam (eq_sym HT)).
+    + unfold tEq, tPi in HT. discriminate.
+    + unfold tEq, tUniv in HT. discriminate.
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
-    induction H2 as [P2 hns2 | a2 b2 | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _
+    induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _
       | A2 fam2 PA2 PB2 _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
-    + exfalso. exact (hns2 _ HT).
-    + unfold tSigma, tEq in HT. simpl in HT. discriminate.
+    + exfalso. exact (hnsig2 (TFork A fam) HT).
+    + exfalso. exact (tEq_ne_tSigma a2 b2 A fam HT).
     + unfold tSigma in HT. injection HT as HA Hfam. subst A2 fam2.
       intro v. split.
       * intros [v1 [v2 [Hv [H1a H1b]]]].
@@ -165,17 +182,17 @@ Proof.
         destruct (htot v1 H1a) as [B Hfam].
         exists v1, v2. split; [exact Hv |]. split; [exact H1a |].
         exact (proj2 (IHB v1 B H1a Hfam _ _ eq_refl (hB2 v1 B H2a Hfam) v2) H2b).
-    + unfold tSigma, tPi in HT. simpl in HT. discriminate.
-    + unfold tSigma, tUniv in HT. simpl in HT. discriminate.
+    + unfold tSigma, tPi in HT. discriminate.
+    + unfold tSigma, tUniv in HT. discriminate.
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
-    induction H2 as [P2 hns2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
+    induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
       | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hns2 _ HT).
-    + unfold tPi, tEq in HT. simpl in HT. discriminate.
-    + unfold tPi, tSigma in HT. simpl in HT. discriminate.
+    + unfold tPi, tEq in HT. discriminate.
+    + unfold tPi, tSigma in HT. discriminate.
     + unfold tPi in HT. injection HT as HA Hfam. subst A2 fam2.
       intro f. split.
       * intros Hf a H2a.
@@ -195,11 +212,11 @@ Proof.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
-    induction H2 as [P2 hns2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
+    induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
       | A2 fam2 PA2 PB2 _ _ _ _ _ | j2 hj2 | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hns2 _ HT).
-    + unfold tUniv, tEq in HT. simpl in HT. discriminate.
-    + unfold tUniv, tSigma in HT. simpl in HT. discriminate.
+    + unfold tUniv, tEq in HT. discriminate.
+    + unfold tUniv, tSigma in HT. discriminate.
     + unfold tUniv, tPi in HT. simpl in HT. discriminate.
     + unfold tUniv in HT. injection HT as Hj. apply natToTree_inj in Hj. subst j2.
       intro v. split; intro h; exact h.
@@ -271,33 +288,59 @@ Proof.
   induction n as [| n IH]; simpl; [reflexivity | rewrite IH; reflexivity].
 Qed.
 
+Definition IsPredShape (T : Tree) : Prop :=
+  (forall c, T <> TStem c) /\
+  (forall p, T <> TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf p)) /\
+  (forall p, T <> TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf p)).
+
 Definition tyKind (T : Tree) : TyK :=
   match T with
   | TStem inner =>
     match inner with
     | TFork tag dat =>
       match natOfTree tag with
-      | Some 0 => match dat with TFork a b => KEq a b | _ => KJunk end
-      | Some 1 => match dat with TFork A F => KSigma A F | _ => KJunk end
       | Some 2 => match dat with TFork A F => KPi A F | _ => KJunk end
       | Some 3 => match natOfTree dat with Some k => KUniv k | None => KJunk end
       | _ => KJunk
       end
     | _ => KJunk
     end
+  | TFork (TStem h) (TFork TLeaf p) =>
+    if treeEq h KernelTree.t_TEq_h then
+      match p with TFork a b => KEq a b | _ => KJunk end
+    else if treeEq h KernelTree.t_TSigma_h then
+      match p with TFork A F => KSigma A F | _ => KJunk end
+    else KPred T
   | _ => KPred T
   end.
 
-Lemma tyKind_pred : forall P, (forall c, P <> TStem c) -> tyKind P = KPred P.
+Lemma tyKind_pred : forall P, IsPredShape P -> tyKind P = KPred P.
 Proof.
-  intros P hns. destruct P as [| c | l r]; try reflexivity.
-  exfalso. exact (hns c eq_refl).
+  intros P [hns [hne hnsig]].
+  destruct P as [| c | l r]; [reflexivity | exfalso; exact (hns c eq_refl) |].
+  destruct l as [| h | l1 l2]; [reflexivity | | reflexivity].
+  destruct r as [| rc | r1 r2]; [reflexivity | reflexivity |].
+  destruct r1; [| reflexivity | reflexivity].
+  simpl.
+  destruct (treeEq h KernelTree.t_TEq_h) eqn:he.
+  - exfalso. apply (proj1 (treeEq_iff _ _)) in he. subst h. exact (hne r2 eq_refl).
+  - destruct (treeEq h KernelTree.t_TSigma_h) eqn:hs.
+    + exfalso. apply (proj1 (treeEq_iff _ _)) in hs. subst h. exact (hnsig r2 eq_refl).
+    + reflexivity.
 Qed.
 
 Lemma tyKind_eq : forall a b, tyKind (tEq a b) = KEq a b.
-Proof. reflexivity. Qed.
+Proof. intros a b. unfold tyKind, tEq. rewrite treeEq_refl. reflexivity. Qed.
+
+Lemma treeEq_TSigma_TEq_false : treeEq KernelTree.t_TSigma_h KernelTree.t_TEq_h = false.
+Proof. vm_compute. reflexivity. Qed.
+
 Lemma tyKind_sigma : forall A F, tyKind (tSigma A F) = KSigma A F.
-Proof. reflexivity. Qed.
+Proof.
+  intros A F. unfold tyKind, tSigma.
+  rewrite treeEq_TSigma_TEq_false, treeEq_refl. reflexivity.
+Qed.
+
 Lemma tyKind_pi : forall A F, tyKind (tPi A F) = KPi A F.
 Proof. reflexivity. Qed.
 Lemma tyKind_univ : forall k, tyKind (tUniv k) = KUniv k.
@@ -428,11 +471,11 @@ Lemma bridge : forall n lvl T P,
 Proof.
   induction n as [| n IHn]; intros lvl T P hTy.
   - intro v. split; [exact (exactIn_to_P lvl T v P hTy) | exact (exactOut_of_P lvl T v P hTy)].
-  - induction hTy as [P0 hns | a b | A fam PA PB hA _ htot hB _
+  - induction hTy as [P0 hns hne hnsig | a b | A fam PA PB hA _ htot hB _
       | A fam PA PB hA _ htot hB _ | j hj | T0 P0 Q0 hT0 IHT0 he].
     + intro v.
-      assert (hP0 : TySem lvl P0 (fun x => EvalsTo P0 x tTrue)) by exact (TyPred _ _ P0 hns).
-      rewrite BLo_succ, BUp_succ, (tyKind_pred P0 hns). simpl.
+      assert (hP0 : TySem lvl P0 (fun x => EvalsTo P0 x tTrue)) by exact (TyPred _ _ P0 hns hne hnsig).
+      rewrite BLo_succ, BUp_succ, (tyKind_pred P0 (conj hns (conj hne hnsig))). simpl.
       split.
       * intros [hlo | hex]; [exact hlo | exact (exactIn_to_P lvl P0 v _ hP0 hex)].
       * intro hv. split; [exact hv | exact (exactOut_of_P lvl P0 v _ hP0 hv)].
@@ -502,11 +545,6 @@ Proof.
   assert (Hstem : EvalsTo (TStem c) v (TFork c v)).
   { unfold EvalsTo, mStart. rewrite reaches_iff_step. exists 0. reflexivity. }
   pose proof (evalsTo_det _ _ _ _ H Hstem) as Heq. discriminate.
-Qed.
-
-Lemma tyKind_of_evalsTo_true : forall P v, EvalsTo P v tTrue -> tyKind P = KPred P.
-Proof.
-  intros P v H. exact (tyKind_pred P (evalsTo_true_not_stem P v H)).
 Qed.
 
 Lemma BLo_univ_inv : forall n lvl T, BLo (S n) (tUniv lvl) T -> exists P, TySem lvl T P.

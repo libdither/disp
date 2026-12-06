@@ -119,10 +119,20 @@ Proof.
 Qed.
 
 Lemma tEmpty_tySem : TySem 0 tEmpty (fun v => EvalsTo tEmpty v tTrue).
-Proof. exact (TyPred _ _ tEmpty (fun _ e => ltac:(discriminate e))). Qed.
+Proof.
+  exact (TyPred _ _ tEmpty
+    (fun _ e => ltac:(discriminate e))
+    (fun _ e => ltac:(discriminate e))
+    (fun _ e => ltac:(discriminate e))).
+Qed.
 
 Lemma tUnit_tySem : TySem 0 tUnit (fun v => EvalsTo tUnit v tTrue).
-Proof. exact (TyPred _ _ tUnit (fun _ e => ltac:(discriminate e))). Qed.
+Proof.
+  exact (TyPred _ _ tUnit
+    (fun _ e => ltac:(discriminate e))
+    (fun _ e => ltac:(discriminate e))
+    (fun _ e => ltac:(discriminate e))).
+Qed.
 
 Theorem b_no_empty_proved :
   forall depth fuel v,

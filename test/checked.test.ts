@@ -439,5 +439,21 @@ raw {
       >)
       bad_fl : FnList := FnList.Cons(0, FnList.Nil)
     `)).toThrow(/bad_fl \(/)
+
+    // Wait-types: Eq and Pair/Sigma are directly runnable predicates (work in Refine, List, etc.)
+    expect(load(`
+      DiagNat := Refine(Pair(Nat, Nat), {p} => p.fst == p.snd)
+      ok_diag : DiagNat := pair(2, 2)
+      ok_pairs : List(Pair(Nat, Bool)) := [pair(1, true), pair(2, false)]
+      ok_eqs : List(Eq(1, 1)) := [t, t]
+    `)).not.toThrow()
+    expect(load(`
+      DiagNat := Refine(Pair(Nat, Nat), {p} => p.fst == p.snd)
+      bad_diag : DiagNat := pair(1, 2)
+    `)).toThrow(/failing entry: bad_diag \(/)
+    // Nested Pi inside a runtime Pair predicate must fail closed to false
+    expect(load(`
+      bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
+    `)).toThrow(/failing entry: bad_pair_fn \(/)
   }, 120000)
 })
