@@ -1,0 +1,96 @@
+// ============================================================================
+// Full Test Suite for the `core/kernel.disp`-Verified Library Stack (`lib/`)
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../data.disp"
+open use "../eq.disp"
+open use "../worlds.disp"
+open use "../resources.disp"
+open use "../guarded.disp"
+open use "../cubical.disp"
+open use "../cert.disp"
+open use raw "../guards.disp"
+
+// ---- 1. base.disp (with auto-cut `rec` exports) ----
+test nat_add(2, 3) = 5
+test nat_mul(3, 4) = 12
+test nat_sub(5, 2) = 3
+test nat_le(2, 5) = true
+test nat_le(5, 2) = false
+test id(Nat, 7) = 7
+test const(Nat, Bool, 4, false) = 4
+test compose(Nat, Nat, Nat, succ, succ, 3) = 5
+
+// ---- 2. data.disp ----
+test option_unwrap_or(Nat, 99, NoneT(Nat)) = 99
+test option_unwrap_or(Nat, 99, SomeT(Nat, 42)) = 42
+test option_unwrap_or(Nat, 0, option_map(Nat, Nat, succ, SomeT(Nat, 5))) = 6
+test either_elim(Nat, Bool, Nat, {n} => succ(n), {b} => if (b) { 10 } else { 20 }, LeftT(Nat, Bool, 3)) = 4
+test either_elim(Nat, Bool, Nat, {n} => succ(n), {b} => if (b) { 10 } else { 20 }, RightT(Nat, Bool, true)) = 10
+test list_len([1, 2, 3]) = 3
+test list_len(list_append([1, 2], [3, 4, 5])) = 5
+test list_head_or(0, list_map_nat(succ, [4, 5])) = 5
+test bt_size(Nat, bt_node(Nat, bt_leaf(Nat, 1), bt_node(Nat, bt_leaf(Nat, 2), bt_leaf(Nat, 3)))) = 3
+
+// ---- 3. eq.disp (Eq trans/cong, Leibniz Id, Setoid, Quotient, Opaque, Equiv) ----
+test is_even(4) = true
+test is_even(5) = false
+test quot_apply(Nat, parity_rel, Bool, parity_to_bool, 6) = true
+test opaque_use(Nat, Nat, opaque_pack(Nat, 7), succ) = 8
+test coe(Bool, Bool, bool_not_equiv, true) = false
+test coe_inv(Bool, Bool, bool_not_equiv, false) = true
+test conjugate(Bool, Bool, bool_not_equiv, not, true) = false
+test id_subst(Nat, {_n} => Nat, 3, 3, id_refl(Nat, 3), 9) = 9
+
+// ---- 4. worlds.disp ----
+test fin_all(fin_bool, {b} => not(not(b)) == b) = true
+test fin_all(fin_bool, {b} => b) = false
+test fin_exists(fin_bool, {b} => b) = true
+test fin_all(fin_unit, {u} => u == t) = true
+
+// ---- 5. resources.disp ----
+test bounded_run(Nat, Nat, 2, bounded_step(Nat, Nat, 1, succ), 4) = 5
+test bounded_run(Nat, Bool, 0, bounded_const(Nat, Bool, 0, true), 4) = true
+test effect_val(Nat, Nat, Nat, {_n} => Unit, {_n} => Unit, effect_id(Nat, Nat, {_n} => Unit), 0, t, 7) = 7
+test linear_comp(Nat, Nat, Nat, linear_lift(Nat, Nat, succ), linear_lift(Nat, Nat, succ), Nat, {x} => x, 10) = 12
+test usage_linear(Nat, Nat, succ).fst(6) = 7
+test sensitive_const_bool(Nat, nat_dist, true).fst(3) = true
+
+// ---- 6. stream.disp & cubical.disp ----
+test later_next(Nat, 42)(t) = 42
+test stream_head(Nat, stream_nats) = 0
+test stream_head(Nat, stream_tail(Nat, stream_nats)) = 1
+test stream_head(Nat, stream_cons(Nat, 9, stream_nats)) = 9
+test stream_map(Nat, Nat, succ, stream_nats)(4) = 5
+test option_unwrap_or(Nat, 99, stream_refute(Nat, 5, {n} => nat_le(n, 2), stream_nats)) = 3
+test option_unwrap_or(Nat, 99, stream_refute(Nat, 3, {n} => nat_le(n, 5), stream_nats)) = 99
+test pathI_eval(Nat, 7, 7, pathI_refl(Nat, 7), I0) = 7
+test pathI_eval(Nat, 7, 7, pathI_sym(Nat, 7, 7, pathI_refl(Nat, 7)), I1) = 7
+test S1_rec(Nat, 5, pathI_refl(Nat, 5), S1_base) = 5
+test unglue(Bool, Bool, glue_mk(Bool, Bool, bool_not_equiv, true)) = false
+
+// ---- 7. cert.disp & guards.disp ----
+test run_sound_kernel(direct_kernel, Nat, 3) = true
+test run_sound_kernel(direct_kernel, Nat, false) = false
+test run_sound_kernel(fast_leaf_kernel, Nat, 0) = true
+test run_sound_kernel(fast_leaf_kernel, Nat, 1) = false
+test run_sound_kernel(and_kernel(direct_kernel, fast_leaf_kernel), Bool, true) = true
+test run_sound_kernel(and_kernel(direct_kernel, fast_leaf_kernel), Bool, false) = false
+test fn_equiv_check(Bool, Bool, {b} => not(not(b)), {b} => b, {b} => if (b) { t } else { t }) = true
+test fn_equiv_check(Bool, Bool, {b} => not(b), {b} => b, {b} => if (b) { t } else { t }) = false
+
+guard(fn_equiv_guard(Bool)) opt_id_bool := {b} => not(not(b))
+opt_id_bool := { new := {b} => b; proof := {b} => if (b) { t } else { t } }
+test opt_id_bool(true) = true
+test opt_id_bool(false) = false
+
+// ---- 8. Soundness / Negative Rejection Checks (must all be `false`) ----
+test check(4, 512, Empty, t) = false
+test check(4, 512, Unit -> Empty, {_u} => t) = false
+test check(4, 512, Type_0, Type_0) = false
+test check(4, 512, Type_1, Type_1) = false
+test check(4, 512, {A : Type_0} -> A -> A, {_A, _x} => 0) = false
+test check(4, 512, SoundPredKernel, pair({_P, _v} => true, {_P, _v, _e} => t)) = false
+test check(4, 512, Equiv(Bool, Bool), pair({_b} => true, pair({_b} => true, pair({_a} => t, {_b} => t)))) = false
+test check(4, 512, BoundedFn(Nat, Nat, 0), {n} => pair(n, 1)) = false

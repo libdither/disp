@@ -1,30 +1,31 @@
 // The reference tree-calculus machine (lib/machine.disp) as a scorer `Evaluator`, costing its steps.
 // lint-allow-file(no-tree-type)
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
 open use "../machine.disp"
 open use "scorer.disp"
 
 let done := (Machine.is_finished : Machine -> Bool)
-let advance := (Machine.advance : Machine -> Nat -> Machine)
+let advance := Machine.advance
 
 let rec pow2 : Nat -> Nat := {k} =>
-	if (is_zero(k)) { 1 } else { (Nat.dbl : Nat -> Nat)(pow2(nat_pred(k))) }
+	if (is_zero(k)) { 1 } else { Nat.dbl(pow2(nat_pred(k))) }
 
 /// Moves unfinished `m` (at step `n`) as near its end as strides `2^(k-1)`, …, 2, 1 reach without finishing
-let rec approach : Machine -> Nat -> Nat -> Pair(Machine, Nat) := {m, n, k} =>
+let rec approach := {k, m, n} =>
 	if (is_zero(k)) { pair(m, n) }
 	else {
 		let stride := pow2(nat_pred(k))
 		let next := advance(m, stride)
-		if (done(next)) { approach(m, n, nat_pred(k)) }
-		else { approach(next, (Nat.add : Nat -> Nat -> Nat)(stride, n), nat_pred(k)) }
+		if (done(next)) { approach(nat_pred(k), m, n) }
+		else { approach(nat_pred(k), next, Nat.add(stride, n)) }
 	}
 
 /// Applies a candidate function to the input: one per machine step, giving up after `2^bits` steps
-Evaluator.machine : {bits : Nat} -> Evaluator(Tree) :=> {f, x} => {
-	let (m, n) := (approach : Machine -> Nat -> Nat -> Pair(Machine, Nat))((Machine.start : Tree -> Tree -> Machine)(f, x), 0, bits)
+// lint-allow(require-export-annotation)
+Evaluator.machine := {bits, f, x} => {
+	let (m, n) := approach(bits, Machine.start(f, x), 0)
 	let last := advance(m, 1)
-	if (done(last)) { Some(pair((Machine.unwrap_result : Machine -> Tree)(last), succ(n))) } else { None }
+	if (done(last)) { Some(pair(Machine.unwrap_result(last), succ(n))) } else { None }
 }

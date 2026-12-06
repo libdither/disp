@@ -20,7 +20,7 @@
 let modules: Record<string, string> = {}
 try {
   modules = import.meta.glob(
-    ['../../../../../lib/**/*.disp', '../../../../../IDEAS.disp', '../../../../../archive/live-kernel/**/*.disp', '!**/__site_example_*'],
+    ['../../../../../core/**/*.disp', '../../../../../lib/**/*.disp', '../../../../../IDEAS.disp', '../../../../../archive/live-kernel/**/*.disp', '!**/__site_example_*'],
     {
       query: '?raw',
       import: 'default',
@@ -33,7 +33,7 @@ try {
 
 export const vfs = new Map<string, string>()
 for (const [key, text] of Object.entries(modules)) {
-  // '../../../../../lib/kernel/prelude.disp'          -> '/lib/kernel/prelude.disp'
+  // '../../../../../lib/surface.disp'                 -> '/lib/surface.disp'
   // '../../../../../archive/live-kernel/std/nat.disp' -> '/archive/live-kernel/std/nat.disp'
   const rooted = key.replace(/^(\.\.\/)+/, '/')
   vfs.set(rooted, text)

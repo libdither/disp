@@ -3,7 +3,7 @@
 // machine-checked `map_law` proof that it agrees pointwise with `flat_map` + `pure`, so all
 // derived combinators automatically run on the optimized `map_impl`.
 // lint-allow-file(no-tree-type)
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use raw "../guards.disp"
 
 open given {
@@ -26,11 +26,11 @@ let map_tr := as(M(List(Tree)) -> (List(Tree) -> List(Tree)) -> M(List(Tree)), m
 
 guard(fn2_equiv_guard(M(Tree -> Tree), M(Tree))) ap : M(Tree -> Tree) -> M(Tree) -> M(Tree) :=
 	{mf, mx} => fm_ap(mf, {f} => map_ap(mx, f))
-guard(fn2_equiv_guard(List(Tree), Tree -> M(Tree))) traverse : List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)) :=
+guard(fn2_equiv_guard(List(Tree), Tree -> M(Tree))) rec traverse : List(Tree) -> (Tree -> M(Tree)) -> M(List(Tree)) :=
 	{xs, f} =>
-		fix({go, l} =>
-			if (l.is_nil) { pure([]) }
-			else { fm_tr(f(l.head), {y} => map_tr(go(l.tail), {ys} => cons(y, ys))) }
-		)(xs)
-guard(fn_equiv_guard(List(M(Tree)))) sequence : List(M(Tree)) -> M(List(Tree)) :=
-	{xs} => traverse(xs, {mx} => mx)
+		if (xs.is_nil) { pure([]) }
+		else { fm_tr(f(xs.head), {y} => map_tr(traverse(xs.tail, f), {ys} => cons(y, ys))) }
+guard(fn_equiv_guard(List(M(Tree)))) rec sequence : List(M(Tree)) -> M(List(Tree)) :=
+	{xs} =>
+		if (xs.is_nil) { pure([]) }
+		else { fm_tr(xs.head, {y} => map_tr(sequence(xs.tail), {ys} => cons(y, ys))) }

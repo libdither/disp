@@ -1,0 +1,163 @@
+// Tests for the verified Disp core (`core/kernel.disp`)
+open use raw "primitives.disp"
+open use "kernel.disp"
+
+let chk := {T, v} => b_check(4, 512, T, v)
+
+// ---- 1. Raw predicates: Any, Empty, Unit, Bool, Nat ----
+
+test chk(TAny, 0) = true
+test chk(TAny, {x} => x) = true
+test chk(TEmpty, 0) = false
+test chk(TEmpty, false) = false
+test chk(TFn(TEmpty, TNat), {x} => x) = true
+test chk(TFn(TEmpty, TEmpty), {x} => x) = true
+
+test chk(TUnit, t) = true
+test chk(TUnit, false) = false
+test chk(TUnit, 1) = false
+test chk(TFn(TUnit, TUnit), {u} => t) = true
+
+test chk(TBool, true) = true
+test chk(TBool, false) = true
+test chk(TBool, 1) = false
+test chk(TFn(TBool, TBool), not) = true
+test chk(TPi(TBool, {b} => TEq(not(not(b)), b)), {b} => if (b) { t } else { t }) = true
+test chk(TPi(TBool, {b} => TEq(not(b), b)), {_b} => t) = false
+
+test chk(TNat, 0) = true
+test chk(TNat, 3) = true
+test chk(TNat, false) = false
+test chk(TFn(TNat, TNat), succ) = true
+
+rec add := {a, b} => if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
+add_c := b_as(TFn(TNat, TFn(TNat, TNat)), add)
+test chk(TFn(TNat, TFn(TNat, TNat)), add) = true
+test chk(TPi(TNat, {n} => TEq(add(0, n), n)), {_n} => t) = true
+test chk(TPi(TNat, {n} => TEq(add_c(n, 0), n)), fix({ih, n} => if (is_zero(n)) { t } else { ih(nat_pred(n)) })) = true
+test chk(TPi(TFn(TNat, TNat), {f} => TPi(TNat, {n} => TEq(f(n), f(n)))), {_f, _n} => t) = true
+
+// ---- 2. Custom user-defined raw predicates (Option, List, Refine) ----
+
+OptionP := {P} => {v} => triage(true, P, {_l, _r} => false, v)
+none_v := t
+some_v := {x} => t(x)
+test chk(OptionP(TNat), none_v) = true
+test chk(OptionP(TNat), some_v(2)) = true
+test chk(OptionP(TNat), pair(1, 2)) = false
+test chk(TFn(OptionP(TNat), TNat), {o} => triage(0, {n} => succ(n), {_l, _r} => 0, o)) = true
+
+ListP := {P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs))
+test chk(ListP(TNat), nil) = true
+test chk(ListP(TNat), cons(1, cons(2, nil))) = true
+test chk(ListP(TNat), cons(false, nil)) = false
+
+rec list_len := {xs} => if (is_nil(xs)) { 0 } else { succ(list_len(xs.snd)) }
+test chk(TFn(ListP(TNat), TNat), list_len) = true
+
+Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
+PosNat := Refine(TNat, {n} => not(is_zero(n)))
+test chk(PosNat, 1) = true
+test chk(PosNat, 0) = false
+test chk(TFn(PosNat, TNat), {n} => if (is_zero(n)) { 0 } else { nat_pred(n) }) = true
+test chk(TFn(PosNat, TNat), nat_pred) = true
+
+// ---- 3. Equality, Sigma, Pi, Cuts ----
+
+test chk(TEq(0, 0), t) = true
+test chk(TEq(0, 1), t) = false
+test chk(TEq(0, 0), false) = false
+test chk(TFn(TEq(0, 1), TEmpty), {_p} => t) = true
+test chk(TPi(TNat, {n} => TEq(n, n)), {_n} => t) = true
+test chk(TPi(TNat, {a} => TPi(TNat, {b} => TFn(TEq(a, b), TEq(b, a)))), {_a, _b, _e} => t) = true
+test chk(TPi(TNat, {a} => TPi(TNat, {b} => TFn(TEq(a, b), TEq(succ(a), succ(b))))), {_a, _b, _e} => t) = true
+// Transitive `Eq` and arbitrary-function congruence via `LSubst` propagation in `assume_eq`
+test chk(TPi(TUniv(0), {A} => TPi(A, {x} => TPi(A, {y} => TPi(A, {z} => TFn(TEq(x, y), TFn(TEq(y, z), TEq(x, z))))))), {_A, _x, _y, _z, _p, _q} => t) = true
+test chk(TPi(TUniv(0), {A} => TPi(TUniv(0), {B} => TPi(A, {x} => TPi(A, {y} => TFn(TEq(x, y), TPi(TFn(A, B), {f} => TEq(f(x), f(y)))))))), {_A, _B, _x, _y, _e, _f} => t) = true
+// Deeply nested `Type_1` signature succeeds even at `depth = 0` (`chk_univ` decoupled from `run_split` depth)
+test b_check(0, 512, TUniv(1), TPi(TUniv(0), {A} => TPi(TUniv(0), {R} => TFn(TFn(A, R), TFn(TFn(R, TFn(R, R)), R))))) = true
+
+test chk(TPair(TNat, TBool), pair(2, true)) = true
+test chk(TPair(TNat, TBool), pair(2, 3)) = false
+test chk(TFn(TPair(TNat, TBool), TBool), {p} => p.snd) = true
+test chk(TSigma(TBool, {b} => if (b) { TNat } else { TUnit }), pair(true, 1)) = true
+test chk(TSigma(TBool, {b} => if (b) { TNat } else { TUnit }), pair(false, t)) = true
+test chk(TSigma(TBool, {b} => if (b) { TNat } else { TUnit }), pair(false, 1)) = false
+
+// b_as cut
+id_nat := b_as(TFn(TNat, TNat), {x} => x)
+test chk(TFn(TNat, TNat), {n} => id_nat(n)) = true
+
+// ---- 4. Stratified Cumulative Universes & Polymorphism ----
+
+Type0 := TUniv(0)
+Type1 := TUniv(1)
+Type2 := TUniv(2)
+
+test chk(Type0, TAny) = true
+test chk(Type0, TEmpty) = true
+test chk(Type0, TNat) = true
+test chk(Type0, TFn(TNat, TBool)) = true
+test chk(Type0, TPair(TNat, TBool)) = true
+test chk(Type0, TEq(0, 1)) = true
+test chk(Type1, Type0) = true
+test chk(Type2, Type1) = true
+test chk(Type2, Type0) = true
+test chk(Type1, TNat) = true
+
+// Polymorphic identity & function composition via unified TPi!
+PolyId := TPi(Type0, {A} => TFn(A, A))
+test chk(Type1, PolyId) = true
+test chk(PolyId, {_A, x} => x) = true
+
+PolyConst := TPi(Type0, {A} => TPi(Type0, {B} => TFn(A, TFn(B, A))))
+test chk(PolyConst, {_A, _B, x, _y} => x) = true
+
+// Polymorphic Church numerals
+Church := TPi(Type0, {A} => TFn(TFn(A, A), TFn(A, A)))
+test chk(Church, {_A, _f, x} => x) = true
+test chk(Church, {_A, f, x} => f(f(x))) = true
+
+// ---- 5. Soundness / Exploit Rejections ----
+
+// Girard's paradox blocked: Type_k : Type_k and Type_{k+1} : Type_k MUST fail!
+test chk(Type0, Type0) = false
+test chk(Type1, Type1) = false
+test chk(Type0, Type1) = false
+test chk(Type0, PolyId) = false
+
+// Parametricity barriers: cannot inspect opaque `A : Type0` or `x : A`
+test chk(TPi(Type0, {A} => TBool), {A} => is_leaf(A)) = false
+test chk(TPi(Type0, {A} => TBool), {A} => A == TNat) = false
+test chk(TPi(Type0, {A} => TFn(A, TBool)), {_A, x} => is_leaf(x)) = false
+test chk(TPi(Type0, {A} => TFn(A, TNat)), {_A, x} => x) = false
+test chk(TPi(Type0, {A} => TPi(Type0, {B} => TFn(A, B))), {_A, _B, x} => x) = false
+
+// Non-decreasing recursion & uninhabited types MUST fail
+test chk(TFn(TUnit, TEmpty), {_u} => t) = false
+test chk(TFn(TNat, TEmpty), fix({self, n} => self(n))) = false
+test chk(TFn(TNat, TEmpty), fix({self, n} => self(succ(n)))) = false
+rec bad_lex := {a, b} => b_as(TFn(TNat, TEmpty), if (is_zero(b)) { bad_lex(a) } else { bad_lex(a) })(b)
+test chk(TFn(TNat, TFn(TNat, TEmpty)), bad_lex) = false
+
+// Adversarial regressions: forged stems, non-leakage across Pi, higher-order opacity, malformed modules
+test chk(t(pair(99, t)), 0) = false
+test chk(TFn(t(pair(99, t)), TEmpty), {_x} => 0) = false
+test chk(TPi(TFn(TAny, TAny), {f} => TFn(f(0), TEmpty)), {_f, _x} => 0) = false
+test chk(TFn(TFn(TNat, TNat), TBool), {f} => is_leaf(f)) = false
+test chk(TPair(TFn(TEmpty, TEmpty), TEmpty), pair(t, t)) = false
+test chk(TPair(TFn(TEmpty, TEmpty), TNat), pair(t, 2)) = true
+test chk(TPi(TAny, {p} => TPi(TAny, {q} => TPair(TFn(TEq(p, q), TAny), TEq(p, q)))), {_p, _q} => pair({_e} => t, t)) = false
+test chk(TPi(TAny, {p} => TPair(TFn(TEq(p, p), TAny), TEq(p, p))), {_p} => pair({_e} => t, t)) = true
+test b_check_module(4, 256, t(pair(pair(0, pair(TAny, t)), t))) = false
+test b_check_module(4, 256, pair(t(pair(TAny, t)), t)) = false
+test b_check_module(4, 256, pair(pair(0, t(TAny)), t)) = false
+
+// ---- 6. Module checker `b_check_module` ----
+test b_check_module(4, 512,
+	cons(pair(0, pair(TFn(TNat, TNat), succ)),
+	cons(pair(1, pair(PolyId, {_A, x} => x)), nil))) = true
+
+test b_check_module(4, 512,
+	cons(pair(0, pair(TFn(TNat, TNat), succ)),
+	cons(pair(1, pair(Type0, Type0)), nil))) = false

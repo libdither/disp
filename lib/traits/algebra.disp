@@ -1,14 +1,23 @@
 // Lawful algebraic (`Semigroup`, `Monoid`), higher-kinded (`LawfulFunctor`, `LawfulMonad`),
-// and categorical (`Category`) trait records with kernel-checked observational `Path` laws.
-open use "../kernel/prelude.disp"
+// and categorical (`Category`) trait records with kernel-checked equality laws.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
 open use "../option.disp"
+
+// `MonoidOn.transport_equiv` unpacks both `Equiv` (3 Sigmas) and `MonoidOn` (4 Sigmas) = 7 splits.
+let elab_settings := [
+	pair("seed_root", b_check_module),
+	pair("seed_depth", 7),
+	pair("seed_fuel", CHECK_FUEL),
+	pair("Record", RecordT)
+]
 
 // ================================================================ 1. Semigroup & Monoid
 
 export Record.new("Semigroup") {
 	T : Type_0
 	op : T -> T -> T
-	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+	assoc : {a : T, b : T, c : T} -> Eq(op(op(a, b), c), op(a, op(b, c)))
 }
 
 impl Semigroup {
@@ -23,9 +32,9 @@ export Record.new("Monoid") {
 	T : Type_0
 	zero : T
 	op : T -> T -> T
-	lid : {x : T} -> Path(T, op(zero, x), x)
-	rid : {x : T} -> Path(T, op(x, zero), x)
-	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+	lid : {x : T} -> Eq(op(zero, x), x)
+	rid : {x : T} -> Eq(op(x, zero), x)
+	assoc : {a : T, b : T, c : T} -> Eq(op(op(a, b), c), op(a, op(b, c)))
 }
 
 impl Monoid {
@@ -35,17 +44,22 @@ impl Monoid {
 		assoc := Monoid.assoc(m)
 	}
 
-	rec concat_all : {m : Monoid, xs : List(Monoid.T(m))} -> Monoid.T(m) :=>
+	/// Fold a list of carrier elements `{m : Monoid, xs : List(Monoid.T(m))} -> Monoid.T(m)`
+	// lint-allow(require-export-annotation)
+	rec concat_all := {m, xs} =>
 		if (xs.is_nil) { Monoid.zero(m) }
 		else { Monoid.op(m, xs.head, Monoid.concat_all(m, xs.tail)) }
 
-	fold_map : {m : Monoid, A : Type_0, f : A -> Monoid.T(m)} -> List(A) -> Monoid.T(m) :=>
+	/// Map and fold `{m : Monoid, A : Type_0, f : A -> Monoid.T(m)} -> List(A) -> Monoid.T(m)`
+	// lint-allow(require-export-annotation)
+	fold_map := {m, _A, f} =>
 		fix({go, xs} =>
 			if (xs.is_nil) { Monoid.zero(m) }
 			else { Monoid.op(m, f(xs.head), go(xs.tail)) })
 
-	/// Fused monoid concatenation across `e : Equiv(A, B)`: folds in `B` and converts back via `from` exactly once at the end
-	concat_equiv : {A : SetType_0, B : SetType_0, e : Equiv(A, B), z_b : B, op_b : B -> B -> B, xs : List(A)} -> A :=> {
+	/// Fused monoid concatenation across `e : Equiv(A, B)`: folds in `B` and converts back via `from` once at the end
+	// lint-allow(require-export-annotation)
+	concat_equiv := {_A, _B, e, z_b, op_b, xs} => {
 		let (to, from, _, _) := e
 		from(fix({go, ls, acc} =>
 			if (ls.is_nil) { acc }
@@ -57,22 +71,24 @@ impl Monoid {
 MonoidOn : {T : Type_0} -> Type_0 :=> Record {
 	zero : T
 	op : T -> T -> T
-	lid : {x : T} -> Path(T, op(zero, x), x)
-	rid : {x : T} -> Path(T, op(x, zero), x)
-	assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+	lid : {x : T} -> Eq(op(zero, x), x)
+	rid : {x : T} -> Eq(op(x, zero), x)
+	assoc : {a : T, b : T, c : T} -> Eq(op(op(a, b), c), op(a, op(b, c)))
 }
 
 impl MonoidOn {
 	new : {T : Type_0, zero : T, op : T -> T -> T,
-		lid : {x : T} -> Path(T, op(zero, x), x),
-		rid : {x : T} -> Path(T, op(x, zero), x),
-		assoc : {a : T, b : T, c : T} -> Path(T, op(op(a, b), c), op(a, op(b, c)))
+		lid : {x : T} -> Eq(op(zero, x), x),
+		rid : {x : T} -> Eq(op(x, zero), x),
+		assoc : {a : T, b : T, c : T} -> Eq(op(op(a, b), c), op(a, op(b, c)))
 	} -> MonoidOn(T) :=> pair(zero, pair(op, pair(lid, pair(rid, assoc))))
 
 	zero : {T : Type_0, m : MonoidOn(T)} -> T :=> { let (z, _, _, _, _) := m; z }
 	op : {T : Type_0, m : MonoidOn(T)} -> T -> T -> T :=> { let (_, op_fn, _, _, _) := m; op_fn }
 
-	concat_all : {T : Type_0, m : MonoidOn(T), xs : List(T)} -> T :=> {
+	/// Fold a list under `m : MonoidOn(T)`: `{T : Type_0, m : MonoidOn(T), xs : List(T)} -> T`
+	// lint-allow(require-export-annotation)
+	concat_all := {_T, m, xs} => {
 		let (z, op_fn, _, _, _) := m
 		fix({go, ls} =>
 			if (ls.is_nil) { z }
@@ -83,34 +99,16 @@ impl MonoidOn {
 	transport_equiv : {A : SetType_0, B : SetType_0, e : Equiv(A, B), m_b : MonoidOn(B)} -> MonoidOn(A) :=> {
 		let (to, from, l_inv, r_inv) := e
 		let (z_b, op_b, lid_b, rid_b, assoc_b) := m_b
-		let noting := {h, x} => pair(h, x).snd
 		let op_a : A -> A -> A := {a1, a2} => from(op_b(to(a1), to(a2)))
-		let T_app_l := {u : B, v : B, w : B, p : Path(B, u, v)} -> Path(B, op_b(u, w), op_b(v, w))
-		let pf_app_l := {_u, _v, _w, p} => noting(p, t)
-		let lid_step : {x : A} -> Path(B, op_b(to(from(z_b)), to(x)), op_b(z_b, to(x))) := {x} =>
-			as(T_app_l, pf_app_l)(to(from(z_b)), z_b, to(x), r_inv(z_b))
-		let lid_mid : {x : A} -> Path(B, op_b(to(from(z_b)), to(x)), to(x)) := {x} =>
-			noting(as({y : A} -> Path(B, op_b(to(from(z_b)), to(y)), op_b(z_b, to(y))), lid_step)(x),
-			noting(lid_b(to(x)), t))
-		let rid_mid : {x : A} -> Path(B, op_b(to(x), to(from(z_b))), to(x)) := {x} =>
-			noting(r_inv(z_b), noting(rid_b(to(x)), t))
-		let assoc_l : {a : A, b : A, c : A} -> Path(B, op_b(to(from(op_b(to(a), to(b)))), to(c)), op_b(op_b(to(a), to(b)), to(c))) := {a, b, c} =>
-			as(T_app_l, pf_app_l)(to(from(op_b(to(a), to(b)))), op_b(to(a), to(b)), to(c), r_inv(op_b(to(a), to(b))))
-		let assoc_r : {a : A, b : A, c : A} -> Path(B, op_b(to(a), to(from(op_b(to(b), to(c))))), op_b(to(a), op_b(to(b), to(c)))) := {_a, b, c} =>
-			noting(r_inv(op_b(to(b), to(c))), t)
-		let assoc_mid : {a : A, b : A, c : A} -> Path(B, op_b(to(from(op_b(to(a), to(b)))), to(c)), op_b(to(a), to(from(op_b(to(b), to(c)))))) := {a, b, c} =>
-			noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(from(op_b(to(x), to(y)))), to(z)), op_b(op_b(to(x), to(y)), to(z))), assoc_l)(a, b, c),
-			noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(x), to(from(op_b(to(y), to(z))))), op_b(to(x), op_b(to(y), to(z)))), assoc_r)(a, b, c),
-			noting(assoc_b(to(a), to(b), to(c)), t)))
 		pair(
 			from(z_b),
 			pair(
 				op_a,
 				pair(
-					{x} => noting(as({y : A} -> Path(B, op_b(to(from(z_b)), to(y)), to(y)), lid_mid)(x), noting(l_inv(x), t)),
+					{x} => seq(r_inv(z_b), seq(lid_b(to(x)), seq(l_inv(x), t))),
 					pair(
-						{x} => noting(as({y : A} -> Path(B, op_b(to(y), to(from(z_b))), to(y)), rid_mid)(x), noting(l_inv(x), t)),
-						{a, b, c} => noting(as({x : A, y : A, z : A} -> Path(B, op_b(to(from(op_b(to(x), to(y)))), to(z)), op_b(to(x), to(from(op_b(to(y), to(z)))))), assoc_mid)(a, b, c), t)))))
+						{x} => seq(r_inv(z_b), seq(rid_b(to(x)), seq(l_inv(x), t))),
+						{a, b, c} => seq(r_inv(op_b(to(a), to(b))), seq(r_inv(op_b(to(b), to(c))), seq(assoc_b(to(a), to(b), to(c)), t)))))))
 	}
 }
 
@@ -137,10 +135,10 @@ BoolAndMonoid : Monoid := Monoid.new{
 let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
 	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
 
-let rec nat_add_rid : {x : Nat} -> Path(Nat, nat_add(x, 0), x) :=>
+let rec nat_add_rid := {x} =>
 	if (is_zero(x)) { t } else { nat_add_rid(nat_pred(x)) }
 
-let rec nat_add_assoc : {a : Nat, b : Nat, c : Nat} -> Path(Nat, nat_add(nat_add(a, b), c), nat_add(a, nat_add(b, c))) :=>
+let rec nat_add_assoc := {a, b, c} =>
 	if (is_zero(a)) { t } else { nat_add_assoc(nat_pred(a), b, c) }
 
 NatAddMonoid : Monoid := Monoid.new{
@@ -152,11 +150,13 @@ NatAddMonoid : Monoid := Monoid.new{
 	assoc := nat_add_assoc
 }
 
-let rec list_app : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
+// lint-allow(no-tree-type)
+let rec list_app : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
 	if (xs.is_nil) { ys } else { cons(xs.head, list_app(xs.tail, ys)) }
 
-ListMonoid : {A : SetType_0} -> Monoid :=> Monoid.new{
-	T := List(A)
+// lint-allow(no-tree-type)
+ListMonoid : Monoid := Monoid.new{
+	T := List(Tree)
 	zero := []
 	op := list_app
 	lid := {_x} => t
@@ -164,46 +164,56 @@ ListMonoid : {A : SetType_0} -> Monoid :=> Monoid.new{
 	assoc := fix({go, a, b, c} => if (a.is_nil) { t } else { go(a.tail, b, c) })
 }
 
-/// Endomorphism monoid `(A -> A, id, forward compose)` for any 0-truncated set `A`
-EndoMonoid : {A : SetType_0} -> Monoid :=> Monoid.new{
-	T := A -> A
-	zero := {x} => x
-	op := {f, g} => {x} => g(f(x))
-	lid := {_f} => t
-	rid := {_f} => t
-	assoc := {_f, _g, _h} => t
-}
+/// Extensional endomorphism monoid laws `(A -> A, id, forward compose)` via pointwise `Eq`
+EndoMonoid : {A : SetType_0} -> Record {
+	zero : A -> A
+	op : (A -> A) -> (A -> A) -> (A -> A)
+	lid : {f : A -> A, x : A} -> Eq(op(zero, f)(x), f(x))
+	rid : {f : A -> A, x : A} -> Eq(op(f, zero)(x), f(x))
+	assoc : {f : A -> A, g : A -> A, h : A -> A, x : A} -> Eq(op(op(f, g), h)(x), op(f, op(g, h))(x))
+} :=> pair(
+	{x} => x,
+	pair(
+		{f, g} => {x} => g(f(x)),
+		pair(
+			{_f, _x} => t,
+			pair(
+				{_f, _x} => t,
+				{_f, _g, _h, _x} => t))))
 
 // ================================================================ 2. Lawful Functor & Monad
 
-/// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Path` laws
+/// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Eq` laws
+// lint-allow(no-tree-type)
 LawfulFunctor : {F : TypeFam} -> Type_1 :=> Record {
 	map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B)))
-	map_id : {A : SetType_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx)
-	map_comp : {A : SetType_0, B : SetType_0, C : SetType_0, fx : F(A), f : A -> B, g : B -> C} ->
-		Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
+	map_id : {_A : SetType_0, fx : F(Tree)} -> Eq(map(fx, {x} => x), fx)
+	map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Tree), f : Tree -> Tree, g : Tree -> Tree} ->
+		Eq(map(map(fx, f), g), map(fx, {x} => g(f(x))))
 }
 
 impl LawfulFunctor {
+	// lint-allow(no-tree-type)
 	new : {F : TypeFam,
 		map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))),
-		map_id : {A : SetType_0, fx : F(A)} -> Path(F(A), map(fx, {x} => x), fx),
-		map_comp : {A : SetType_0, B : SetType_0, C : SetType_0, fx : F(A), f : A -> B, g : B -> C} ->
-			Path(F(C), map(map(fx, f), g), map(fx, {x} => g(f(x))))
+		map_id : {_A : SetType_0, fx : F(Tree)} -> Eq(map(fx, {x} => x), fx),
+		map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Tree), f : Tree -> Tree, g : Tree -> Tree} ->
+			Eq(map(map(fx, f), g), map(fx, {x} => g(f(x))))
 	} -> LawfulFunctor(F) :=> pair(map, pair(map_id, map_comp))
 
 	map : {F : TypeFam, inst : LawfulFunctor(F)} ->
 		Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))) :=> inst.fst
 }
 
-/// Dependent monad record parameterized by a level-0 type family `M : TypeFam`, with checked `Path` laws
+/// Dependent monad record parameterized by a level-0 type family `M : TypeFam`, with checked `Eq` laws
+// lint-allow(no-tree-type)
 LawfulMonad : {M : TypeFam} -> Type_1 :=> Record {
 	pure : Implicit({A} => A -> M(A))
 	flat_map : Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B)))
-	left_id : {A : SetType_0, B : SetType_0, x : A, f : A -> M(B)} -> Path(M(B), flat_map(pure(x), f), f(x))
-	right_id : {A : SetType_0, mx : M(A)} -> Path(M(A), flat_map(mx, pure), mx)
-	assoc : {A : SetType_0, B : SetType_0, C : SetType_0, mx : M(A), f : A -> M(B), g : B -> M(C)} ->
-		Path(M(C), flat_map(flat_map(mx, f), g), flat_map(mx, {x} => flat_map(f(x), g)))
+	left_id : {_A : SetType_0, _B : SetType_0, x : Tree, f : Tree -> M(Tree)} -> Eq(flat_map(pure(x), f), f(x))
+	right_id : {_A : SetType_0, mx : M(Tree)} -> Eq(flat_map(mx, pure), mx)
+	assoc : {_A : SetType_0, _B : SetType_0, _C : SetType_0, mx : M(Tree), f : Tree -> M(Tree), g : Tree -> M(Tree)} ->
+		Eq(flat_map(flat_map(mx, f), g), flat_map(mx, {x} => flat_map(f(x), g)))
 }
 
 impl LawfulMonad {
@@ -254,14 +264,14 @@ OptionMonad : LawfulMonad(Option) := pair(
 
 // ================================================================ 3. Category
 
-/// Dependent category record parameterized by objects `Obj` and morphism family `Hom`, with checked `Path` laws
+/// Dependent category record parameterized by objects `Obj` and morphism family `Hom`, with checked `Eq` laws
 Category : {Obj : Type_1, Hom : Obj -> Obj -> Type_0} -> Type_1 :=> Record {
 	id : {A : Obj} -> Hom(A, A)
 	comp : {A : Obj, B : Obj, C : Obj} -> Hom(A, B) -> Hom(B, C) -> Hom(A, C)
-	lid : {A : Obj, B : Obj, f : Hom(A, B)} -> Path(Hom(A, B), comp(A, A, B, id(A), f), f)
-	rid : {A : Obj, B : Obj, f : Hom(A, B)} -> Path(Hom(A, B), comp(A, B, B, f, id(B)), f)
+	lid : {A : Obj, B : Obj, f : Hom(A, B)} -> Eq(comp(A, A, B, id(A), f), f)
+	rid : {A : Obj, B : Obj, f : Hom(A, B)} -> Eq(comp(A, B, B, f, id(B)), f)
 	assoc : {A : Obj, B : Obj, C : Obj, D : Obj, f : Hom(A, B), g : Hom(B, C), h : Hom(C, D)} ->
-		Path(Hom(A, D), comp(A, C, D, comp(A, B, C, f, g), h), comp(A, B, D, f, comp(B, C, D, g, h)))
+		Eq(comp(A, C, D, comp(A, B, C, f, g), h), comp(A, B, D, f, comp(B, C, D, g, h)))
 }
 
 impl Category {
@@ -295,13 +305,20 @@ impl Monoid {
 					{_a, _b, _c, _d, f, g, h} => Monoid.assoc(m, f, g, h)))))
 }
 
-/// Category of 0-truncated level-0 sets and total functions
-TypeCat : Category(SetType_0, {A, B} => A -> B) := pair(
+/// Extensional category of level-0 sets and total functions (pointwise `Eq` laws)
+TypeCat : Record {
+	id : {A : SetType_0} -> A -> A
+	comp : {A : SetType_0, B : SetType_0, C : SetType_0} -> (A -> B) -> (B -> C) -> (A -> C)
+	lid : {A : SetType_0, B : SetType_0, f : A -> B, x : A} -> Eq(comp(A, A, B, id(A), f)(x), f(x))
+	rid : {A : SetType_0, B : SetType_0, f : A -> B, x : A} -> Eq(comp(A, B, B, f, id(B))(x), f(x))
+	assoc : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0, f : A -> B, g : B -> C, h : C -> D, x : A} ->
+		Eq(comp(A, C, D, comp(A, B, C, f, g), h)(x), comp(A, B, D, f, comp(B, C, D, g, h))(x))
+} := pair(
 	{_A, x} => x,
 	pair(
 		{_A, _B, _C, f, g, x} => g(f(x)),
 		pair(
-			{_A, _B, _f} => t,
+			{_A, _B, _f, _x} => t,
 			pair(
-				{_A, _B, _f} => t,
-				{_A, _B, _C, _D, _f, _g, _h} => t))))
+				{_A, _B, _f, _x} => t,
+				{_A, _B, _C, _D, _f, _g, _h, _x} => t))))

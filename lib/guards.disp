@@ -1,15 +1,18 @@
-// Verified rewrite guards (`rel_guard`, `equiv_guard`, `fn*_equiv_guard`, `path_guard`, `iso_guard`, `iso_guard_2`).
-// Built purely on `lib/kernel/surface.disp`'s declaration protocol and `check_all`.
+// ============================================================================
+// Verified Optimization & Rewrite Guards (`lib/guards.disp`)
+// ============================================================================
+// `.opt.disp`-style safe replacement guards backed directly by `core/kernel.disp`'s
+// `b_check` (proved sound externally in Lean 4 & Rocq 9).
 raw {
-	open use raw "prelude.disp"
-	open use raw "kernel/engine.disp"
-	open use raw "kernel/formers.disp"
-	open use raw "kernel/types.disp"
-	open use raw "kernel/kernel.disp"
-	open use raw "kernel/surface.disp"
+	open use raw "surface.disp"
 
-	/// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is the list of `(name, (Type, val))`
-	/// obligations verified via `check_all`, and `wrap(cand)` is the value bound on approval.
+	/// Returns `true` iff `core/kernel.disp` verifies proof `pf` of `∀ x : A, f(x) == g(x)`
+	fn_equiv_check := {A, _B, f, g, pf} =>
+		check(CHECK_DEPTH, CHECK_FUEL, {x : A} -> Eq(f(x), g(x)), pf)
+
+	/// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is a list of
+	/// `(name, (Type, val))` obligations verified by `b_check_module`, and `wrap(cand)`
+	/// is the value bound on approval. Rebind with `{ new := fast; proof := pf }`.
 	let checked_guard := {checks, wrap} => {old, req} =>
 		if (is_stem(field(req, "guard"))) { Err("guard proposal refused") }
 		else if (is_leaf(old)) {
@@ -23,35 +26,25 @@ raw {
 				let pf := field(u, "proof")
 				let d := field_or(u, "depth", CHECK_DEPTH)
 				let fl := field_or(u, "fuel", CHECK_FUEL)
-				if (check_all(d, fl, checks(stem_child(old), cand, pf)) == true) {
+				if (b_check_module(d, fl, checks(stem_child(old), cand, pf)) == true) {
 					Ok(Bind(wrap(cand)))
 				}
-				else { Err("proof rejected") }
+				else { Err("proof rejected by core/kernel.disp") }
 			}
 			else { Err("missing new/proof") }
 		}
 		else { Err("missing value") }
 
-	/// Relation-generic verified rewrite guard: `rel(old, new)` is the required proof type.
-	/// Rebind with `{ new := fast; proof := pf }` (optional `depth`, `fuel`).
 	rel_guard := {rel} =>
 		checked_guard({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand)
 
-	/// Direct equality rewrite guard: requires `Eq(new, old)`
 	equiv_guard := rel_guard({old, new} => Eq(new, old))
-	/// 1-arg function rewrite guard: requires `{x : A} -> Eq(new(x), old(x))`
 	fn_equiv_guard := {A} => rel_guard({old, new} => {x : A} -> Eq(new(x), old(x)))
-	/// 2-arg function rewrite guard: requires `{x : A} -> {y : B} -> Eq(new(x, y), old(x, y))`
 	fn2_equiv_guard := {A, B} => rel_guard({old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
-	/// 3-arg function rewrite guard: requires `{x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z))`
 	fn3_equiv_guard := {A, B, C} => rel_guard({old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
 
-	/// Type-indexed observational rewrite guard: requires `Path(T, old, new)` (ground, functions, pairs/records, quotients)
 	path_guard := {T} => rel_guard({old, new} => Path(T, old, new))
 
-	/// Representation-changing unary rewrite guard across `e : Equiv(A, B)`:
-	/// verifies `e : Equiv(A, B)`, `new : B -> B`, and `proof : Path(A -> A, old, {a} => from(new(to(a))))`,
-	/// then rebinds safely to `{a} => from(new(to(a)))`.
 	iso_guard := {A, B, e} =>
 		if (not(is_fork(e) && is_fork(e.snd))) { {_old, _req} => Err("invalid equiv") }
 		else {
@@ -66,9 +59,6 @@ raw {
 				conj)
 		}
 
-	/// Representation-changing binary rewrite guard across `e : Equiv(A, B)`:
-	/// verifies `e : Equiv(A, B)`, `new : B -> B -> B`, and `proof : Path(A -> A -> A, old, {a, b} => from(new(to(a), to(b))))`,
-	/// then rebinds safely to `{a, b} => from(new(to(a), to(b)))`.
 	iso_guard_2 := {A, B, e} =>
 		if (not(is_fork(e) && is_fork(e.snd))) { {_old, _req} => Err("invalid equiv") }
 		else {
@@ -83,8 +73,6 @@ raw {
 				conj)
 		}
 
-	/// Mixed-type unary representation-changing guard (`A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`):
-	/// rebinds safely to `{a} => fromC(new(toA(a)))`.
 	iso_guard_io := {A, B, eA, C, D, eC} =>
 		if (not(is_fork(eA) && is_fork(eA.snd) && is_fork(eC) && is_fork(eC.snd))) { {_old, _req} => Err("invalid equiv") }
 		else {
@@ -101,8 +89,6 @@ raw {
 				conj)
 		}
 
-	/// Mixed-type binary representation-changing guard (`A -> A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`):
-	/// rebinds safely to `{a, b} => fromC(new(toA(a), toA(b)))`.
 	iso_guard_2_io := {A, B, eA, C, D, eC} =>
 		if (not(is_fork(eA) && is_fork(eA.snd) && is_fork(eC) && is_fork(eC.snd))) { {_old, _req} => Err("invalid equiv") }
 		else {

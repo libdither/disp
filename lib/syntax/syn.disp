@@ -9,7 +9,7 @@
 //     one open `Op` tag into concrete `Syn` combinators (or finer sub-effects).
 
 // lint-allow-file(no-tree-type)
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../option.disp"
 
 let Str := List(Nat)

@@ -1,0 +1,35 @@
+// ============================================================================
+// Self-Certifying Kernels (`lib/cert.disp`) — Verified by `core/kernel.disp`
+// ============================================================================
+// User-written checkers carrying their own internal soundness proofs inside `B`.
+open use "surface.disp"
+open use "base.disp"
+
+/// Soundness spec: whenever `K(P, v) == true`, `P(v) == true` really holds
+IsSoundPredKernel : ((Tree -> Bool) -> Tree -> Bool) -> Type_0 :=
+	{K} => {P : Tree -> Bool, v : Tree} -> Eq(K(P, v), true) -> Eq(P(v), true)
+
+/// A certified custom checker bundled with its internal `B`-verified soundness proof
+SoundPredKernel : Type_0 :=
+	Sigma((Tree -> Bool) -> Tree -> Bool, IsSoundPredKernel)
+
+run_sound_kernel : SoundPredKernel -> (Tree -> Bool) -> Tree -> Bool :=
+	{K, P, v} => K.fst(P, v)
+
+/// Certified Kernel #1: direct predicate evaluator
+direct_kernel : SoundPredKernel :=
+	pair({P, v} => P(v), {_P, _v, _e} => t)
+
+/// Certified Kernel #2: fast leaf-only checker (only accepts `t` when `P(t) == true`)
+fast_leaf_kernel : SoundPredKernel :=
+	pair(
+		{P, v} => if (is_leaf(v)) { P(t) } else { false },
+		{P, v} => if (is_leaf(v)) { {_e} => t } else { {_e} => t }
+	)
+
+/// Certified Kernel #3: conjunction of two certified kernels is still certified
+and_kernel : SoundPredKernel -> SoundPredKernel -> SoundPredKernel :=
+	{K1, K2} => pair(
+		{P, v} => if (K1.fst(P, v)) { K2.fst(P, v) } else { false },
+		{P, v} => if (K1.fst(P, v)) { {e} => seq(K2.snd(P, v, e), t) } else { {_e} => t }
+	)

@@ -327,7 +327,7 @@ describe.skipIf(!wasmEvalAvailable())("Bridge 4: Rust egg 0.11, Enumo rule valid
     const s = wasmEvalBackend.createSession()
     try {
       const src = `
-open use "lib/kernel/prelude.disp"
+open use "lib/surface.disp"
 open use "lib/search/scorer.disp"
 open use "lib/search/evaluator_wasm.disp"
 open use raw "lib/wasm/u64.disp"
@@ -515,7 +515,7 @@ disp_score_total := Score.total
     const s = wasmEvalBackend.createSession()
     try {
       const decls = parseProgram(
-        `open use "${resolve("lib/kernel/prelude.disp")}"\nopen use "${resolve("lib/list.disp")}"\n_map := List.map\n_succ := succ\n`,
+        `open use "${resolve("lib/surface.disp")}"\nopen use "${resolve("lib/list.disp")}"\n_map := List.map\n_succ := succ\n`,
         resolve("lib/_tapply_test.disp"),
         { session: s as never },
       ) as unknown as { kind: string; name: string; tree: number }[]

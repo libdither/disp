@@ -1,0 +1,303 @@
+// ============================================================================
+// Core Surface Definitions over Verified Core (`core/kernel.disp`)
+// ============================================================================
+// Re-exported through the `lib/surface.disp` barrel alongside `enum.disp` and
+// `record.disp`. Wires Disp's `check_module` + direct `t0-root` provenance
+// straight to the Lean 4 & Rocq 9 pinned root `b_check_module`.
+
+raw {
+	open use raw "../core/primitives.disp"
+	open use "../core/kernel.disp"
+	open use raw "list.disp"
+	open use raw "record.disp"
+
+	// ---- Re-export universal primitives from `core/primitives.disp` ----
+	true := true
+	false := false
+	test := test
+	triage := triage
+	select := select
+	select_lazy := select_lazy
+	cond_t := cond_t
+	cond_f := cond_f
+	cond := cond
+	pair := pair
+	pair_fst := pair_fst
+	pair_snd := pair_snd
+	and := and
+	or := or
+	not := not
+	wait := wait
+	omega := omega
+	fix := fix
+	is_leaf := is_leaf
+	is_stem := is_stem
+	is_fork := is_fork
+	stem_child := stem_child
+	zero := zero
+	succ := succ
+	nat_pred := nat_pred
+	is_zero := is_zero
+	is_succ := is_succ
+	nil := nil
+	cons := cons
+	is_nil := is_nil
+	tree_eq := tree_eq
+	tree_lt := tree_lt
+	nat_le := nat_le
+	nat_lt := nat_lt
+
+	// ---- Core types: raw predicates + 4 stem formers from `core/kernel.disp` ----
+	Any := TAny
+	Empty := TEmpty
+	Unit := TUnit
+	Bool := TBool
+	BoolP := TBool
+	Nat := TNat
+	NatP := TNat
+	Tree := TTree
+
+	Eq := TEq
+	Sigma := TSigma
+	Pair := TPair
+	Pi := TPi
+	Fn := TFn
+
+	Universe := TUniv
+	Type_0 := TUniv(0)
+	Type_1 := TUniv(1)
+	Type_2 := TUniv(2)
+	Type := Type_0
+	SetType_0 := Type_0
+	TotalType_0 := Type_0
+	TypeFam := Type_0 -> Type_0
+
+	/// Equivalences (`A ≃ B`) and observational `Path` (funext, pair-eta, univalence)
+	Equiv := {A, B} =>
+		Sigma(A -> B, {f} =>
+			Sigma(B -> A, {g} =>
+				Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
+	rec Path := {T, x, y} =>
+		if (is_stem(T) && is_fork(stem_child(T))) {
+			let tag := stem_child(T).fst
+			let dat := stem_child(T).snd
+			if (tag == 3) { Equiv(x, y) }
+			else if (tag == 2) { Pi(dat.fst, {a} => Path(dat.snd(a), x(a), y(a))) }
+			else if (tag == 1) { Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd)) }
+			else { Eq(x, y) }
+		}
+		else { Eq(x, y) }
+
+	// ---- Derived core type combinators ----
+	Not := {A} => A -> Empty
+	Forall := {fam} => Pi(Type_0, fam)
+	Forall_1 := {fam} => Pi(Type_1, fam)
+	Data := {P} => {x} => if (P(x)) { true } else { false }
+	Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
+	The := {A, x} => Refine(A, {v} => v == x)
+	Lift := {A} => A
+	LiftTo := {_R} => {A} => A
+	FnLazy := {A, B} => A -> Unit -> B
+	PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
+	Implicit := {fam} => fam(Tree)
+	rec ty_pred_ok := {T, v} =>
+		if (is_stem(T)) {
+			let inner := stem_child(T)
+			if (is_fork(inner) && is_fork(inner.snd)) {
+				let tag := inner.fst
+				let dat := inner.snd
+				if (tag == 1) {
+					if (is_fork(v)) {
+						if (ty_pred_ok(dat.fst, v.fst)) { ty_pred_ok(dat.snd(v.fst), v.snd) } else { false }
+					} else { false }
+				}
+				else if (tag == 0) { is_leaf(v) && dat.fst == dat.snd }
+				else { true }
+			}
+			else { false }
+		}
+		else { T(v) }
+	let check_elem := {v, T} => ty_pred_ok(T, v)
+	List := {P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (check_elem(hd, P)) { self(tl) } else { false }, xs))
+
+	rec Record_go := {tys} =>
+		if (is_nil(tys)) { Unit }
+		else if (is_nil(tys.snd)) { tys.fst }
+		else { Pair(tys.fst, Record_go(tys.snd)) }
+	RecordT := {tys} => Record_go(tys)
+	Record := {spec} =>
+		if (is_stem(spec)) {
+			let inner := stem_child(spec)
+			if (is_fork(inner) && inner.fst == "CheckedRecSchema") {
+				let (_, _, _, _, fields) := inner.snd
+				RecordT(fields.map(pair_snd))
+			} else if (is_fork(inner) && inner.fst == "CheckedDepRecSchema") {
+				let (SigT, _, _, _, tele) := inner.snd
+				Record.dep_ty(SigT, tele)
+			} else { RecordT(spec) }
+		} else { RecordT(spec) }
+	record_def := Record.def_with(RecordT, Pi, Type)
+
+	rec adt_tuple_ty := {tys} =>
+		if (is_nil(tys)) { Unit }
+		else if (is_nil(tys.snd)) { tys.fst }
+		else { Pair(tys.fst, adt_tuple_ty(tys.snd)) }
+	rec build_tag_pred := {vs} =>
+		if (is_nil(vs)) { {_tag} => false }
+		else {
+			let t0 := vs.fst.fst
+			let rest := build_tag_pred(vs.snd)
+			{tag} => if (tag == t0) { true } else { rest(tag) }
+		}
+	rec build_payload_fam := {vs} =>
+		if (is_nil(vs)) { {_tag} => Empty }
+		else {
+			let t0 := vs.fst.fst
+			let ty0 := adt_tuple_ty(vs.fst.snd)
+			let rest := build_payload_fam(vs.snd)
+			{tag} => if (tag == t0) { ty0 } else { rest(tag) }
+		}
+	field_pred := {T0} =>
+		if (is_stem(T0)) {
+			let inner := stem_child(T0)
+			if (is_fork(inner) && is_fork(inner.snd) && inner.fst == 0) {
+				let lhs := inner.snd.fst
+				let rhs := inner.snd.snd
+				{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
+			}
+			else { {_v} => true }
+		}
+		else { T0 }
+	rec build_tuple_pred := {tys} =>
+		if (is_nil(tys)) { is_leaf }
+		else if (is_nil(tys.snd)) { field_pred(tys.fst) }
+		else {
+			let p0 := field_pred(tys.fst)
+			let rest := build_tuple_pred(tys.snd)
+			{v} => triage(false, {_} => false, {a, b} => if (p0(a)) { rest(b) } else { false }, v)
+		}
+	rec build_vs_pred := {vs} =>
+		if (is_nil(vs)) { {_tag, _pay} => false }
+		else {
+			let t0 := vs.fst.fst
+			let tys0 := vs.fst.snd
+			let rest_vs := vs.snd
+			{tag} => if (tag == t0) { build_tuple_pred(tys0) } else { build_vs_pred(rest_vs)(tag) }
+		}
+	ADT := {mk_vs} => {
+		let p0 := mk_vs(t)
+		if (not(is_nil(p0)) && p0 == mk_vs(false)) {
+			Sigma(build_tag_pred(p0), build_payload_fam(p0))
+		}
+		else {
+			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
+		}
+	}
+	Enum := {spec} =>
+		if (is_stem(spec)) {
+			let inner := stem_child(spec)
+			if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
+				let (ADTT, _, _, _, vs) := inner.snd
+				ADTT({_} => vs)
+			} else { ADT(spec) }
+		} else {
+			ADT({self} => {
+				let s := spec(self)
+				let inner := if (is_stem(s)) { stem_child(s) } else { s }
+				let (_, _, _, _, vs) := inner.snd
+				vs
+			})
+		}
+
+	b_as_apply := b_as_apply
+	as_apply := b_as_apply
+	b_as := b_as
+	as := b_as
+	b_check := b_check
+	b_check_module := b_check_module
+	check := b_check
+
+	/// Compatibility shims for proof modules (`why_at(...) == YES`, `accepts(T, v) == true`)
+	YES := true
+	why_at := b_check
+	check_all := b_check_module
+
+	/// Strict proof sequencing (prevents K-dropping unused equality witnesses)
+	seq := {a, b} => pair(a, b).snd
+
+	// ---- Module auto-verification hook (`check_module` + direct `t0-root` pin) ----
+	CHECK_DEPTH := 5
+	CHECK_FUEL := 16384
+
+	why := b_check(CHECK_DEPTH, CHECK_FUEL)
+	accepts := why
+
+	make_record := {names, vals} => pair(names, vals)
+	list_const := {x} => x
+
+	rec value_of := {name, names, vals} =>
+		if (not(is_fork(names)) || not(is_fork(vals))) { t }
+		else if (names.fst == name) { vals.fst }
+		else { value_of(name, names.snd, vals.snd) }
+
+	rec has_field := {name, names} =>
+		if (not(is_fork(names))) { false }
+		else if (names.fst == name) { true }
+		else { has_field(name, names.snd) }
+
+	field := {r, name} => if (is_fork(r)) { value_of(name, r.fst, r.snd) } else { t }
+	field_or := {r, name, dflt} =>
+		if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
+
+	rec pair_entries := {typs, rec_val} =>
+		if (is_leaf(typs)) { nil }
+		else {
+			let entry := typs.fst
+			let name := entry.fst
+			let T := entry.snd
+			let v := value_of(name, rec_val.fst, rec_val.snd)
+			cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
+		}
+
+	check_with := {depth, fuel, typs, rec_val} =>
+		b_check_module(depth, fuel, pair_entries(typs, rec_val))
+
+	check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
+
+	// Direct unforgeable `t0-root` dispatch matched against `core/kernel.lock.json`
+	// plus `Record` schema former (`sugarTree` reads an association list of `(name, val)` pairs).
+	elab_settings := [
+		pair("seed_root", b_check_module),
+		pair("seed_depth", CHECK_DEPTH),
+		pair("seed_fuel", CHECK_FUEL),
+		pair("Record", RecordT)
+	]
+
+	// ---- Declaration protocol & guards ----
+	Ok := {a} => pair("Ok", a)
+	Err := {e} => pair("Err", e)
+	Bind := {v} => pair("Bind", v)
+	Install := {g} => pair("Install", g)
+	Both := {v, g} => pair("Both", pair(v, g))
+
+	mk_req := {val, ty, g, priv, par} =>
+		make_record(["value", "ty", "guard", "private", "param"], [val, ty, g, priv, par])
+	base := {v} => mk_req(t(v), t, t, false, false)
+	let := {req} => mk_req(field(req, "value"), field(req, "ty"), field(req, "guard"), true, false)
+	sig := {T} => mk_req(t, t(T), t, false, false)
+	guard := {g} => {req} => mk_req(field(req, "value"), field(req, "ty"), t(g), field(req, "private"), field(req, "param"))
+	given := {req} => mk_req(field(req, "value"), field(req, "ty"), field(req, "guard"), true, true)
+
+	default_guard := {_old, req} => {
+		let g := field(req, "guard")
+		let v := field(req, "value")
+		if (is_stem(g)) {
+			if (is_stem(v)) { Ok(Both(stem_child(v), stem_child(g))) }
+			else { Ok(Install(stem_child(g))) }
+		}
+		else if (is_stem(v)) { Ok(Bind(stem_child(v))) }
+		else { Err("missing value") }
+	}
+
+	freeze := {_old, _req} => Err("frozen")
+}

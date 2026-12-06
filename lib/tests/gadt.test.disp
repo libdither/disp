@@ -1,5 +1,5 @@
 // Indexed ADTs and GADTs built with `Enum.indexed`: length-indexed `Vec(A, n)` and typed `Expr(T)`.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 
 // ================================================================ 1. Length-indexed Vec(A, n)
 

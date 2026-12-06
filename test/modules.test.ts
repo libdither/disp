@@ -179,7 +179,7 @@ checked_only : Nat -> Nat := {n} => base_fn(base_fn(n))
     const runFresh = (src: string) => parseProgram(src, HERE, { session: fresh })
     try {
       expect(() => runFresh(
-        `open use raw "${LIB}/prelude.disp"\nopen use "${LIB}/kernel/prelude.disp"\ncheck := Nat(2)\n`))
+        `open use raw "${LIB}/prelude.disp"\nopen use "${LIB}/surface.disp"\ncheck := Nat(2)\n`))
         .not.toThrow()
       expect(() => runFresh(K + `check := succ(zero)\n`)).not.toThrow()
     } finally {

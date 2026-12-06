@@ -9,7 +9,7 @@
 # the edit and the baseline, never raw steps or wall time: an edited kernel hits
 # the cache less, so warm timings are not comparable, cold_equiv is. -c forces a
 # truly cold run (DISP_MEMO_CACHE=0) when the estimate itself is in question. A
-# cold lib/kernel/kernel.test.disp needs ~4 GB / 30 s; the cap is sized from
+# cold core/kernel.test.disp needs ~1 GB / 2 s; the cap is sized from
 # `free` (available − headroom) and a cap below that is reported up front, never
 # hidden.
 #
@@ -20,8 +20,8 @@
 #               column-0 identifier or `//` comment
 #   -s OLD -r NEW  literal substring replacement (OLD must occur exactly once);
 #               repeatable, for edits inside a body (e.g. one walker branch)
-#   -f SUITE    suite to run (repeatable; default lib/kernel/prelude.disp, the
-#               checked barrel, then lib/kernel/kernel.test.disp)
+#   -f SUITE    suite to run (repeatable; default core/kernel.test.disp, then
+#               lib/tests/core_stack.test.disp)
 #   -c          run cold (DISP_MEMO_CACHE=0; default: warm, reporting cold_equiv)
 #   -t SECONDS  per-suite timeout (default 300)
 #   -m MEMORYMAX  cap override (default: min(`free` available − 1500M, 5G), floor 1G;
@@ -59,7 +59,7 @@ FILE="${1:-}"; NAME="${2:-}"
 [ -n "$FILE" ] && [ -f "$FILE" ] || { echo "usage: scripts/experiment.sh [opts] FILE [NAME] < replacement.disp" >&2; exit 2; }
 [ ${#OLDS[@]} -eq ${#NEWS[@]} ] || { echo "-s and -r must be paired" >&2; exit 2; }
 [ -n "$NAME" ] || [ ${#OLDS[@]} -gt 0 ] || { echo "nothing to patch: give NAME (stdin) and/or -s/-r pairs" >&2; exit 2; }
-[ ${#SUITES[@]} -gt 0 ] || SUITES=(lib/kernel/prelude.disp lib/kernel/tests/kernel.test.disp)
+[ ${#SUITES[@]} -gt 0 ] || SUITES=(core/kernel.test.disp lib/tests/core_stack.test.disp)
 BAK="$(bak_for "$FILE")"
 if [ -f "$BAK" ]; then
   echo "a previous experiment left a backup for $FILE — the file may still be patched." >&2

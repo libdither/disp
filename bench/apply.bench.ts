@@ -21,7 +21,7 @@ import {
 // in scope; binds them to bench_* names so they survive as Defs. Numeric
 // literals pre-compile to closed Nat trees.
 const WORKLOAD = `
-open use "kernel/prelude.disp"
+open use "surface.disp"
 
 bench_tree_eq := tree_eq
 bench_add := add

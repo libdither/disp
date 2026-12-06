@@ -1,9 +1,0 @@
-// Example module verified in the Linear type world:
-// `A -> B` automatically compiles to `LinearPi`; unrestricted `Fn`, `PartialFn`, and `EffectFn` are forbidden.
-open use "../../kernel/prelude.disp"
-open use "../linear.disp"
-
-id_lin : Nat -> Nat := {x} => x
-apply_lin : (Nat -> Nat) -> Nat -> Nat := {g, x} => g(x)
-is_zero_lin : Nat -> Bool := {n} => is_zero(n)
-poly_lin_id : {A : LinearType_0} -> A -> A := {_A, x} => x

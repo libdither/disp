@@ -60,9 +60,14 @@ export function lookupVariantFieldTypes(enumType: string | null, tag: string): (
   return null
 }
 
-/// True when `tag` is registered as an enum/data variant constructor.
-export function isRegisteredVariant(tag: string): boolean {
-  return variants.has(tag)
+/// True when `tag` is registered as an enum/data variant constructor in the current scope.
+export function isRegisteredVariant(tag: string, lookupEntry: (name: string) => ScopeEntry | undefined): boolean {
+  const byEnum = variants.get(tag)
+  if (!byEnum) return false
+  for (const enumType of byEnum.keys()) {
+    if (lookupEntry(qualified(enumType, tag))?.tree != null) return true
+  }
+  return false
 }
 
 /// the declared type of a qualified accessor, when one is registered

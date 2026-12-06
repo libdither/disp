@@ -1,0 +1,43 @@
+// ============================================================================
+// Base Combinators, Equality Laws, and Arithmetic (`lib/base.disp`)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "surface.disp"
+
+// ---- Equality & Ex Falso (all proved inside `core/kernel.disp`) ----
+
+absurd : {A : Type_0} -> Empty -> A := {_A, e} => e
+refl : {A : Type_0, x : A} -> Eq(x, x) := {_A, _x} => t
+sym : {A : Type_0, x : A, y : A} -> Eq(x, y) -> Eq(y, x) := {_A, _x, _y, _e} => t
+trans : {A : Type_0, x : A, y : A, z : A} -> Eq(x, y) -> Eq(y, z) -> Eq(x, z) :=
+	{_A, _x, _y, _z, _p, _q} => t
+cong : {A : Type_0, B : Type_0, x : A, y : A} -> Eq(x, y) -> {f : A -> B} -> Eq(f(x), f(y)) :=
+	{_A, _B, _x, _y, _e, _f} => t
+cong_succ : {x : Nat, y : Nat} -> Eq(x, y) -> Eq(succ(x), succ(y)) := {_x, _y, _e} => t
+cong_pair : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B} ->
+	Eq(a1, a2) -> Eq(b1, b2) -> Eq(pair(a1, b1), pair(a2, b2)) :=
+	{_A, _B, _a1, _a2, _b1, _b2, _e1, _e2} => t
+
+// ---- Polymorphic combinators ----
+
+id : {A : Type_0} -> A -> A := {_A, x} => x
+const : {A : Type_0, B : Type_0} -> A -> B -> A := {_A, _B, x, _y} => x
+compose : {A : Type_0, B : Type_0, C : Type_0} -> (B -> C) -> (A -> B) -> A -> C :=
+	{_A, _B, _C, g, f, x} => g(f(x))
+
+// ---- Natural number arithmetic & inductive laws (auto-cut `rec` exports!) ----
+
+rec nat_add : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+rec nat_sub : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(b)) { a }
+	else if (is_zero(a)) { 0 }
+	else { nat_sub(nat_pred(a), nat_pred(b)) }
+
+rec nat_mul : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { 0 } else { nat_add(b, nat_mul(nat_pred(a), b)) }
+
+add_zero_l : {n : Nat} -> Eq(nat_add(0, n), n) := {_n} => t
+rec add_zero_r : {n : Nat} -> Eq(nat_add(n, 0), n) := {n} =>
+	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }
