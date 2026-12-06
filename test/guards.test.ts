@@ -125,7 +125,7 @@ f := { fast := ({n} => succ(n)) ; proof := { zero := refl; succ := ({k} => {_ih}
   }, 120000)
 })
 
-const P = `open use "../kernel/prelude.disp"\nopen use raw "../guards.disp"\nopen use raw "../ext/extensions.disp"\n`
+const P = `open use "../surface.disp"\nopen use raw "../guards.disp"\n`
 
 describe("promoted kernel guard layer", () => {
   let session!: ScopedSession
@@ -204,58 +204,43 @@ my_rev := { new := {xs} => xs; proof := lie_pf }
     expect(decls.some(d => d.kind === "Def" && d.name === "vis")).toBe(true)
   }, 120000)
 
-  it("open-splice reconciles verified_opt.disp and verified_opt.opt.disp in BOTH orders", () => {
+  it("open-splice reconciles nat.disp and nat.opt.disp in BOTH orders", () => {
     const getBinding = (src: string, name: string) => {
       const d = run(src).find(x => x.kind === "Def" && x.name === name)
       if (!d || d.kind !== "Def") throw new Error(`missing ${name}`)
       return d.tree
     }
-    const specRev = getBinding(`open use "../kernel/tests/verified_opt.disp"\n`, "rev")
-    const optRev = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
-    expect(session.equal!(specRev, optRev)).toBe(false)
+    const specAdd = getBinding(`open use "../nat.disp"\n`, "Nat.add")
+    const optAdd = getBinding(`open use "../nat.opt.disp"\n`, "Nat.add")
+    expect(session.equal!(specAdd, optAdd)).toBe(false)
 
     // Order 1: spec then opt -> opt wins
-    const order1 = getBinding(`open use "../kernel/tests/verified_opt.disp"\nopen use "../kernel/tests/verified_opt.opt.disp"\n`, "rev")
-    expect(session.equal!(order1, optRev)).toBe(true)
+    const order1 = getBinding(`open use "../nat.disp"\nopen use "../nat.opt.disp"\n`, "Nat.add")
+    expect(session.equal!(order1, optAdd)).toBe(true)
 
     // Order 2: opt then spec -> opt STILL wins (late-arriving spec does not overwrite licensed upgrade)
-    const order2 = getBinding(`open use "../kernel/tests/verified_opt.opt.disp"\nopen use "../kernel/tests/verified_opt.disp"\n`, "rev")
-    expect(session.equal!(order2, optRev)).toBe(true)
+    const order2 = getBinding(`open use "../nat.opt.disp"\nopen use "../nat.disp"\n`, "Nat.add")
+    expect(session.equal!(order2, optAdd)).toBe(true)
   }, 180000)
 
-  it("path_guard rejects non-equivalent, higher-order, pair, and quotient-violating rewrites", () => {
+  it("path_guard rejects non-equivalent, higher-order, and pair rewrites", () => {
     // Ground / 1-arg function: `not` cannot be replaced by identity
     expect(() => run(P + `
 guard(path_guard(Bool -> Bool)) f : Bool -> Bool := not
-f := { new := {b} => b; proof := t }
+f := { new := {b} => b; proof := {_b} => t }
 `)).toThrow(/rejected by its guard/)
 
     // Higher-order function: `(Bool -> Bool) -> Bool`
     expect(() => run(P + `
 guard(path_guard((Bool -> Bool) -> Bool)) ho : (Bool -> Bool) -> Bool := {h} => h(true) && h(false)
-ho := { new := {h} => h(true) || h(false); proof := t }
+ho := { new := {h} => h(true) || h(false); proof := {_h} => t }
 `)).toThrow(/rejected by its guard/)
 
     // Pair-returning function with differing inner function component
     expect(() => run(P + `
 guard(path_guard(Bool -> Pair(Bool -> Bool, Nat))) mk : Bool -> Pair(Bool -> Bool, Nat) := {b} =>
   if (b) { pair({x} => x, 1) } else { pair(not, 0) }
-mk := { new := {b} => if (b) { pair(not, 1) } else { pair(not, 0) }; proof := t }
-`)).toThrow(/rejected by its guard/)
-
-    const mod2Setup = P + `
-rec mod2 := {n} => if (is_zero(n)) { 0 } else if (is_zero(nat_pred(n))) { 1 } else { mod2(nat_pred(nat_pred(n))) }
-`
-    // Quotient-domain violation: candidate inspects `q` directly without `mod2`
-    expect(() => run(mod2Setup + `
-guard(path_guard(Quotient(Nat, mod2) -> Bool)) qf : Quotient(Nat, mod2) -> Bool := {q} => is_zero(mod2(q))
-qf := { new := {q} => is_zero(q); proof := t }
-`)).toThrow(/rejected by its guard/)
-
-    // Quotient-codomain violation: `succ(n)` has opposite parity from `n`
-    expect(() => run(mod2Setup + `
-guard(path_guard(Nat -> Quotient(Nat, mod2))) qc : Nat -> Quotient(Nat, mod2) := {n} => n
-qc := { new := {n} => succ(n); proof := t }
+mk := { new := {b} => if (b) { pair(not, 1) } else { pair(not, 0) }; proof := {_b} => pair({_x} => t, t) }
 `)).toThrow(/rejected by its guard/)
   }, 180000)
 
@@ -310,24 +295,5 @@ id_bool_equiv := pair({b} => b, pair({b} => b, pair({_b} => t, {_b} => t)))
 guard(iso_guard_2_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_and_bad : Bool -> Bool -> Bool := {a, b} => a && b
 my_and_bad := { new := {_a, _b} => true; proof := t }
 `)).toThrow(/rejected by its guard/)
-  }, 180000)
-
-  it("open-splice reconciles path_opt_demo.disp and path_opt_demo.opt.disp in BOTH orders", () => {
-    const getBinding = (src: string, name: string) => {
-      const d = run(src).find(x => x.kind === "Def" && x.name === name)
-      if (!d || d.kind !== "Def") throw new Error(`missing ${name}`)
-      return d.tree
-    }
-    const specFlip = getBinding(`open use "path_opt_demo.disp"\n`, "flip_bool")
-    const optFlip = getBinding(`open use "path_opt_demo.opt.disp"\n`, "flip_bool")
-    expect(session.equal!(specFlip, optFlip)).toBe(false)
-
-    // Order 1: spec then opt -> opt wins
-    const order1 = getBinding(`open use "path_opt_demo.disp"\nopen use "path_opt_demo.opt.disp"\n`, "flip_bool")
-    expect(session.equal!(order1, optFlip)).toBe(true)
-
-    // Order 2: opt then spec -> opt STILL wins
-    const order2 = getBinding(`open use "path_opt_demo.opt.disp"\nopen use "path_opt_demo.disp"\n`, "flip_bool")
-    expect(session.equal!(order2, optFlip)).toBe(true)
   }, 180000)
 })

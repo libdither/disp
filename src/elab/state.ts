@@ -7,6 +7,7 @@ import type { Session, Budget } from "../eval/types.js"
 import type { Expr } from "../parse.js"
 import type { BundleMethodMeta, BundleVariantMeta } from "../core/frontend.js"
 import { projRoots } from "./cir.js"
+import { clearSessionHashMemo } from "./verify-cache.js"
 
 // The evaluator session the elaborator runs on. Set per-call by parseProgram
 // (defaults to the eager defaultSession so helpers called outside a parse — e.g.
@@ -175,6 +176,7 @@ export function registerVerifiedRoots(s: Session<Tree>, handles: readonly Tree[]
 }
 
 export function collectSessionRoots(session: Session<Tree>): Tree[] {
+  clearSessionHashMemo(session)
   const roots: Tree[] = [...projRoots(session)]
   const vocab = vocabBySession.get(session)
   if (vocab) for (const ids of vocab.values()) for (const t of ids.values()) roots.push(t)

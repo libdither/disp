@@ -40,25 +40,18 @@ raw impl Claim {
 	implies : Claim -> Claim -> Lens -> CallChallenge -> Bool := {A, B} => {fF, c} =>
 		if (A(c.arg, fF.back(c.arg, c.on_result))) { B(fF.fwd(c.arg), c.on_result) } else { true }
 
-	honest : PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))) := {source, claim, w, budget} =>
-		(Items.verdict : PartialFn(ItemCoalg(Budget(Tree), Tree), Verdict))(
-			(Items.bounded : ItemCoalg(Tree, Tree) -> Nat -> ItemCoalg(Budget(Tree), Tree))(
-				(Items.filter : AnyItemCoalg(Tree, Tree) -> (Tree -> Bool) -> ItemCoalg(Tree, Tree))(source, {c} => not(claim(w, c))),
-				budget))
+	honest :: AnyItemCoalg(Tree, Tree) -> Claim -> Tree -> Nat -> Verdict := {source, claim, w, budget} =>
+		Items.verdict(Items.bounded(Items.filter(source, {c} => not(claim(w, c))), budget))
 
-	over : PartialFn(Claim, PartialFn(Tree, PartialFn(List(Tree), Verdict))) := {claim, w, challenges} =>
-		(Items.verdict : PartialFn(ItemCoalg(Budget(List(Tree)), Tree), Verdict))(
-			(Stopping.settle : StoppingOf(List(Tree), Tree) -> ItemCoalg(Budget(List(Tree)), Tree))(
-				(Stopping.filter : AnyStoppingOf(List(Tree), Tree) -> (Tree -> Bool) -> StoppingOf(List(Tree), Tree))(
-					(Stopping.from_list : List(Tree) -> AnyStoppingOf(List(Tree), Tree))(challenges),
-					{c} => not(claim(w, c)))))
+	over :: Claim -> Tree -> List(Tree) -> Verdict := {claim, w, challenges} =>
+		Items.verdict(Stopping.settle(Stopping.filter(Stopping.from_list(challenges), {c} => not(claim(w, c)))))
 
-	rec cegis : PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(List(Tree), PartialFn(List(Tree), PartialFn(Nat, Pair(Option(Tree), List(Tree))))))) := {source, claim, pool, kept, budget} =>
+	rec cegis :: AnyItemCoalg(Tree, Tree) -> Claim -> List(Tree) -> List(Tree) -> Nat -> Pair(Option(Tree), List(Tree)) := {source, claim, pool, kept, budget} =>
 		if (pool.is_nil) { pair(None, kept) }
-		else if (not((all : List(Tree) -> (Tree -> Bool) -> Bool)(kept, {c} => claim(pool.head, c)))) { Claim.cegis(source, claim, pool.tail, kept, budget) }
+		else if (not(all(kept, {c} => claim(pool.head, c)))) { Claim.cegis(source, claim, pool.tail, kept, budget) }
 		else {
-			let v := (Claim.honest : PartialFn(AnyItemCoalg(Tree, Tree), PartialFn(Claim, PartialFn(Tree, PartialFn(Nat, Verdict)))))(source, claim, pool.head, budget)
-			let ce := (Verdict.counterexample : Verdict -> Option(Tree))(v)
+			let v := Claim.honest(source, claim, pool.head, budget)
+			let ce := Verdict.counterexample(v)
 			if (ce.fst == "Some") { Claim.cegis(source, claim, pool.tail, cons(ce.snd, kept), budget) }
 			else { pair(Some(pool.head), kept) }
 		}

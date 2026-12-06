@@ -3,7 +3,7 @@
 // `use "machine.disp"` checks the exact same definitions against `MFrame` / `Machine`
 // (inline `(e : T)` cuts erase under `use raw` and compile to `as(T, e)` when checked).
 // lint-allow-file(no-tree-type)
-open use "kernel/prelude.disp"
+open use "surface.disp"
 open use "option.disp"
 
 raw {
@@ -13,10 +13,12 @@ raw {
 }
 
 // Exact dependent machine & frame shapes (checked mode only)
-MFrame : Type := Sigma(Tree, {tag} => if (tag == "To" || tag == "Res") { Tree } else { Pair(Tree, Tree) })
+let MFrameTag := {tag} => tag == "To" || tag == "Res" || tag == "S"
+MFrame : Type := Sigma(MFrameTag, {tag} => if (tag == "To" || tag == "Res") { Tree } else { Pair(Tree, Tree) })
 RunPayload : Type := Pair(Pair(Tree, Tree), List(MFrame))
 RunMachine : Type := Pair(Tree, RunPayload)
-Machine : Type := Sigma(Tree, {tag} => if (tag == "Done") { Tree } else { RunPayload })
+let MachineTag := {tag} => tag == "Done" || tag == "Run" || tag == "Held"
+Machine : Type := Sigma(MachineTag, {tag} => if (tag == "Done") { Tree } else { RunPayload })
 
 // Raw emits constructors/predicates for boot; checked `enum_for` re-exports identical trees with checked `:` types
 raw export Enum.variants("MFrame", [
@@ -56,22 +58,26 @@ raw impl Machine {
 	arg : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.snd }
 	stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
 
-	rec deliver : Tree -> List(MFrame) -> Machine := {v, stack} =>
+	let rec deliver_go : List(MFrame) -> Tree -> Machine := {stack, v} =>
 		if (stack.is_nil) { Machine.Done(v) }
 		else {
 			let fr := stack.head
 			let rest := stack.tail
-			match fr {
-				MFrame.To(arg) => Machine.run(v, arg, rest)
-				MFrame.Res(func) => Machine.run(func, v, rest)
-				MFrame.S(b, x) =>
-					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver(v.snd, rest) }
-					else if ((k_shaped : Tree -> Bool)(b)) { Machine.run(v, b.snd, rest) }
-					else { Machine.run(b, x, cons(MFrame.Res(v), rest)) }
+			let kv := (k_shaped : Tree -> Bool)(v)
+			if (fr.fst == "To") { Machine.run(v, fr.snd, rest) }
+			else if (fr.fst == "Res") { Machine.run(fr.snd, v, rest) }
+			else {
+				let (b, x) := fr.snd
+				let kb := (k_shaped : Tree -> Bool)(b)
+				if (kv) { deliver_go(rest, v.snd) }
+				else if (kb) { Machine.run(v, b.snd, rest) }
+				else { Machine.run(b, x, cons(MFrame.Res(v), rest)) }
 			}
 		}
 
-	rec settle_by : PartialFn(Tree -> Tree -> Bool, PartialFn(Machine, Machine)) := {held_fn, m} =>
+	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_go(stack, v)
+
+	rec settle_by :: (Tree -> Tree -> Bool) -> Machine -> Machine := {held_fn, m} =>
 		match m {
 			Machine.Done(_) => m
 			Machine.Run(app, stack) => {
@@ -85,82 +91,91 @@ raw impl Machine {
 					}
 				}
 			}
+			Machine.Held(_, _) => m
 		}
 
 	/// `settle(deliver(v, stack))` in one pass: leaf and stem heads only build a value, so each frame popped is
 	/// settled on the spot and the recursion is on the stack's tail alone (which is what makes `settle` total)
-	rec deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} =>
+	let rec deliver_settled_go : List(MFrame) -> Tree -> Machine := {stack, v} =>
 		if (stack.is_nil) { Machine.Done(v) }
 		else {
 			let rest := stack.tail
 			let build := {f, x} =>
 				match f {
-					Leaf => Machine.deliver_settled(t(x), rest)
-					Stem(c) => Machine.deliver_settled(t(c, x), rest)
+					Leaf => deliver_settled_go(rest, t(x))
+					Stem(c) => deliver_settled_go(rest, t(c, x))
 					Fork(_, _) => Machine.run(f, x, rest)
 				}
-			match stack.head {
-				MFrame.To(arg) => build(v, arg)
-				MFrame.Res(func) => build(func, v)
-				MFrame.S(b, x) =>
-					if ((k_shaped : Tree -> Bool)(v)) { Machine.deliver_settled(v.snd, rest) }
-					else if ((k_shaped : Tree -> Bool)(b)) { build(v, b.snd) }
-					else {
-						match b {
-							Leaf => build(v, t(x))
-							Stem(c) => build(v, t(c, x))
-							Fork(_, _) => Machine.run(b, x, cons(MFrame.Res(v), rest))
-						}
+			let fr := stack.head
+			let kv := (k_shaped : Tree -> Bool)(v)
+			if (fr.fst == "To") { build(v, fr.snd) }
+			else if (fr.fst == "Res") { build(fr.snd, v) }
+			else {
+				let (b, x) := fr.snd
+				let kb := (k_shaped : Tree -> Bool)(b)
+				if (kv) { deliver_settled_go(rest, v.snd) }
+				else if (kb) { build(v, b.snd) }
+				else {
+					match b {
+						Leaf => build(v, t(x))
+						Stem(c) => build(v, t(c, x))
+						Fork(_, _) => Machine.run(b, x, cons(MFrame.Res(v), rest))
 					}
-			}
-		}
-
-	settle : Machine -> Machine := {m} =>
-		match m {
-			Machine.Done(_) => m
-			Machine.Run(app, stack) => {
-				let (f, x) := app
-				match f {
-					Leaf => (Machine.deliver_settled : Tree -> List(MFrame) -> Machine)(t(x), stack)
-					Stem(c) => (Machine.deliver_settled : Tree -> List(MFrame) -> Machine)(t(c, x), stack)
-					Fork(_, _) => m
 				}
 			}
 		}
 
-	rule : RunMachine -> Machine := {s} => {
+	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_settled_go(stack, v)
+
+	settle :: Machine -> Machine := {m} =>
+		if (m.fst == "Run") {
+			let (app, stack) := m.snd
+			let del := deliver_settled_go(stack)
+			let (f, x) := app
+			match f {
+				Leaf => del(t(x))
+				Stem(c) => del(t(c, x))
+				Fork(_, _) => m
+			}
+		}
+		else { m }
+
+	rule :: RunMachine -> Machine := {s} => {
 		let (_tag, state) := s
 		let (app, stack) := state
+		let del := deliver_go(stack)
 		let (f, x) := app
 		let (a, b) := f
 		match a {
-			Leaf => (Machine.deliver : Tree -> List(MFrame) -> Machine)(b, stack)
+			Leaf => del(b)
 			Stem(c) =>
 				if ((k_shaped : Tree -> Bool)(c)) {
 					let v := c.snd
-					if ((k_shaped : Tree -> Bool)(v)) { (Machine.deliver : Tree -> List(MFrame) -> Machine)(v.snd, stack) }
+					if ((k_shaped : Tree -> Bool)(v)) { del(v.snd) }
 					else if ((k_shaped : Tree -> Bool)(b)) { Machine.run(v, b.snd, stack) }
 					else { Machine.run(b, x, cons(MFrame.Res(v), stack)) }
 				}
 				else { Machine.run(c, x, cons(MFrame.S(b, x), stack)) }
 			Fork(al, ar) =>
 				match x {
-					Leaf => (Machine.deliver : Tree -> List(MFrame) -> Machine)(al, stack)
+					Leaf => del(al)
 					Stem(xc) => Machine.run(ar, xc, stack)
 					Fork(xl, xr) => Machine.run(b, xl, cons(MFrame.To(xr), stack))
 				}
 		}
 	}
 
-	step : Machine -> Machine := {m} => {
-		let s := (Machine.settle : Machine -> Machine)(m)
-		if (s.is_done) { s } else { (Machine.rule : RunMachine -> Machine)(s) }
+	step :: Machine -> Machine := {m} => {
+		let s := Machine.settle(m)
+		if (s.is_done) { s } else { Machine.rule(s) }
 	}
 
-	rec advance : Machine -> Nat -> Machine := {m, steps} =>
+	let rec advance_go :: Nat -> Machine -> Machine := {steps, m} =>
 		if (is_zero(steps)) { m }
 		else if (m.is_done) { m }
-		else { Machine.advance((Machine.step : Machine -> Machine)(m), nat_pred(steps)) }
+		else { advance_go(nat_pred(steps), Machine.step(m)) }
+
+	advance :: Machine -> Nat -> Machine := {m, steps} => advance_go(steps, m)
 }
 
 impl Machine {

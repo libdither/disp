@@ -114,8 +114,8 @@ describe.skipIf(!wasmEvalAvailable())("src/run.ts and build-wasm.ts defaults", (
   it("emits a 1-line stderr hint when a watched hot engine misses an empty store", () => {
     const dir = makeTempDir()
     const emptyStore = join(dir, "empty-store")
-    const srcFile = join(dir, "seed_miss.disp")
-    writeFileSync(srcFile, `seed_engine := {x} => x\ntest seed_engine(t) = t\n`)
+    const srcFile = join(dir, "core_miss.disp")
+    writeFileSync(srcFile, `b_engine := {x} => x\ntest b_engine(t) = t\n`)
 
     // Unit check on createOptInstaller
     const s = wasmEvalBackend.createSession()
@@ -129,12 +129,12 @@ describe.skipIf(!wasmEvalAvailable())("src/run.ts and build-wasm.ts defaults", (
       expect(inst).not.toBeNull()
       inst!.onParseItem({
         kind: "let",
-        name: "t05_engine",
+        name: "b_engine",
         depth: 0,
         tree: s.leaf() as unknown as Tree,
         stats: { steps: 0, calls: 0, uniqueNodes: 0, memoWrites: 0, kRules: 0, sRules: 0, triageLeafRules: 0, triageStemRules: 0, triageForkRules: 0, treeEqRules: 0 },
       })
-      expect(inst!.missedWatched).toEqual(["t05_engine"])
+      expect(inst!.missedWatched).toEqual(["b_engine"])
     } finally {
       s.dispose()
     }
@@ -146,7 +146,7 @@ describe.skipIf(!wasmEvalAvailable())("src/run.ts and build-wasm.ts defaults", (
       { encoding: "utf-8", env: { ...process.env, CI: "", DISP_MEMO_CACHE: "0", DISP_OPT_OBJECTIVE: "" } },
     )
     expect(r.status, r.stderr).toBe(0)
-    expect(r.stderr).toContain("[opt] hint: no cached JIT view matched seed_engine")
+    expect(r.stderr).toContain("[opt] hint: no cached JIT view matched b_engine")
     expect(r.stderr).toContain("npm run opt:build")
   }, 30_000)
 

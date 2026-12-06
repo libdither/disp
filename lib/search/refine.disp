@@ -1,26 +1,36 @@
 // Whole-library proof-carrying refinement graph (`View`, `Entry`, `Library`, `Objective`, `Refinement`).
 // lint-allow-file(no-tree-type)
+// lint-allow-file(require-export-annotation)
 // Connects Tier-0 readable specs, Tier-1 fast/Equiv Disp realizations, and Tier-2 target artifacts
 // (e.g. Wasm-0/1) through `Path` / `Equiv` proofs and monotonic `Score`-based iteration.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
 open use "scorer.disp"
 
+// `Refinement` unpacks 3 Record Sigmas + 2 Score Sigmas + `nat_le_c` = 7 splits.
+let elab_settings := [
+	pair("seed_root", b_check_module),
+	pair("seed_depth", 7),
+	pair("seed_fuel", CHECK_FUEL),
+	pair("Record", RecordT)
+]
+
 // ================================================================ 1. SCORE ORDER LAWS
-let T_nat_le_refl := {n : Nat} -> Eq(nat_le(n, n), true)
+let nat_le_c := as(Nat -> Nat -> Bool, nat_le)
+let T_nat_le_refl := {n : Nat} -> Eq(nat_le_c(n, n), true)
 let rec pf_nat_le_refl := {n} =>
 	if (is_zero(n)) { t } else { pf_nat_le_refl(nat_pred(n)) }
 
-let T_nat_le_trans := {a : Nat, b : Nat, c : Nat, ab : Eq(nat_le(a, b), true), bc : Eq(nat_le(b, c), true)} ->
-	Eq(nat_le(a, c), true)
+let T_nat_le_trans := {a : Nat, b : Nat, c : Nat, ab : Eq(nat_le_c(a, b), true), bc : Eq(nat_le_c(b, c), true)} ->
+	Eq(nat_le_c(a, c), true)
 let rec pf_nat_le_trans := {a, b, c, ab, bc} =>
 	if (is_zero(a)) { t }
 	else if (is_zero(b)) { ab }
 	else if (is_zero(c)) { bc }
 	else { pf_nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c), ab, bc) }
 
-let T_nat_le_tot := {a : Nat, b : Nat} -> Eq(if (nat_le(a, b)) { true } else { nat_le(b, a) }, true)
+let T_nat_le_tot := {a : Nat, b : Nat} -> Eq(if (nat_le_c(a, b)) { true } else { nat_le_c(b, a) }, true)
 let rec pf_nat_le_tot := {a, b} =>
 	if (is_zero(a)) { t }
 	else if (is_zero(b)) { t }
@@ -45,21 +55,37 @@ let pf_score_le_trans := {a, b, c, ab, bc} =>
 impl Score {
 	/// Reflexivity: `s <= s` for every `Score`
 	le_refl : {s : Score} -> Eq(Score.le(s, s), true) :=>
-		pf_score_le_refl(s)
+		if (s.fst == "Some") { as(T_nat_le_refl, pf_nat_le_refl)(s.snd) } else { t }
 
 	/// Transitivity: if `a <= b` and `b <= c`, then `a <= c`
 	le_trans : {a : Score, b : Score, c : Score, ab : Eq(Score.le(a, b), true), bc : Eq(Score.le(b, c), true)} -> Eq(Score.le(a, c), true) :=>
-		pf_score_le_trans(a, b, c, ab, bc)
+		if (c.fst == "Some") {
+			if (b.fst == "Some") {
+				if (a.fst == "Some") { as(T_nat_le_trans, pf_nat_le_trans)(a.snd, b.snd, c.snd, ab, bc) }
+				else { ab }
+			}
+			else { bc }
+		}
+		else { t }
 
 	/// `Score.min(a, b) <= b` for every `a, b : Score` (adding a view never regresses any objective!)
 	min_le_r : {a : Score, b : Score} -> Eq(Score.le(Score.min(a, b), b), true) :=>
-		if (Score.le(a, b)) { t } else { as(T_score_le_refl, pf_score_le_refl)(b) }
+		if (b.fst == "Some") {
+			let rb := as(T_nat_le_refl, pf_nat_le_refl)(b.snd)
+			if (a.fst == "Some") { if (nat_le_c(a.snd, b.snd)) { t } else { rb } }
+			else { rb }
+		}
+		else { t }
 
 	/// `Score.min(a, b) <= a` for every `a, b : Score`
 	min_le_l : {a : Score, b : Score} -> Eq(Score.le(Score.min(a, b), a), true) :=>
-		if (Score.le(a, b)) { as(T_score_le_refl, pf_score_le_refl)(a) }
-		else if (a.fst == "Some") {
-			if (b.fst == "Some") { as(T_nat_le_tot, pf_nat_le_tot)(a.snd, b.snd) } else { t }
+		if (a.fst == "Some") {
+			let ra := as(T_nat_le_refl, pf_nat_le_refl)(a.snd)
+			if (b.fst == "Some") {
+				let tot := as(T_nat_le_tot, pf_nat_le_tot)(a.snd, b.snd)
+				if (nat_le_c(a.snd, b.snd)) { ra } else { tot }
+			}
+			else { ra }
 		}
 		else { t }
 }
@@ -77,12 +103,28 @@ export Record.poly("View", {T} => {
 	proof : Path(T, spec, value)
 })
 
-/// Rates a single `View(T)` for a chosen target or cost context
-ViewScorer : Type_0 -> Type := {T} => View(T) -> Score
+let ViewFn := {A, C} => Record {
+	label : Tree
+	spec : A -> C
+	value : A -> C
+	code : Tree
+	proof : {a : A} -> Eq(spec(a), value(a))
+}
+
+let ViewFn2 := {A, C} => Record {
+	label : Tree
+	spec : A -> A -> C
+	value : A -> A -> C
+	code : Tree
+	proof : {a : A, b : A} -> Eq(spec(a, b), value(a, b))
+}
+
+/// Rates a single `View(T)` for a chosen target or cost context (`Type_0 -> Type`)
+ViewScorer := {T} => View(T) -> Score
 
 impl View {
-	/// Tier-0 anchor view: the spec itself
-	refl : {T : SetType_0, spec : T} -> View(T) :=> View.new{
+	/// Tier-0 anchor view: the spec itself (`{T : SetType_0, spec : T} -> View(T)`)
+	refl := {_T, spec} => View.new{
 		label := "spec"
 		spec := spec
 		value := spec
@@ -91,7 +133,7 @@ impl View {
 	}
 
 	/// Tier-1 pure-Disp optimization view backed by observational `Path(T, spec, fast)`
-	of_path : {label : Tree, T : Type_0, spec : T, fast : T, proof : Path(T, spec, fast)} -> View(T) :=> View.new{
+	of_path := {label, _T, spec, fast, proof} => View.new{
 		label := label
 		spec := spec
 		value := fast
@@ -100,21 +142,21 @@ impl View {
 	}
 
 	/// Tier-1 representation-changing view across `e : Equiv(A, B)` (conjugates `g` back to `A -> A`)
-	of_equiv : {label : Tree, A : SetType_0, B : SetType_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))} -> View(A -> A) :=> {
+	of_equiv : {label : Tree, A : SetType_0, B : SetType_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))} -> ViewFn(A, A) :=> {
 		let (to, from, l_inv, _) := e
 		View.new{
 			label := label
 			spec := f
 			value := {a} => from(g(to(a)))
 			code := t
-			proof := {a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
+			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
 		}
 	}
 
 	/// Tier-1 mixed-type representation-changing view (`A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`)
 	of_equiv_io : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0,
 		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
-		f : A -> C, g : B -> D, comm : {a : A} -> Path(D, eC.fst(f(a)), g(eA.fst(a)))} -> View(A -> C) :=> {
+		f : A -> C, g : B -> D, comm : {a : A} -> Eq(eC.fst(f(a)), g(eA.fst(a)))} -> ViewFn(A, C) :=> {
 		let (toA, _, _, _) := eA
 		let (_, fromC, l_invC, _) := eC
 		View.new{
@@ -122,14 +164,14 @@ impl View {
 			spec := f
 			value := {a} => fromC(g(toA(a)))
 			code := t
-			proof := {a} => pair(comm(a), pair(l_invC(f(a)), t).snd).snd
+			proof := {a} => seq(comm(a), seq(l_invC(f(a)), t))
 		}
 	}
 
 	/// Tier-1 binary representation-changing view (`A -> A -> C` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`)
 	of_equiv2 : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0,
 		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
-		f : A -> A -> C, g : B -> B -> D, comm : {a : A, b : A} -> Path(D, eC.fst(f(a, b)), g(eA.fst(a), eA.fst(b)))} -> View(A -> A -> C) :=> {
+		f : A -> A -> C, g : B -> B -> D, comm : {a : A, b : A} -> Eq(eC.fst(f(a, b)), g(eA.fst(a), eA.fst(b)))} -> ViewFn2(A, C) :=> {
 		let (toA, _, _, _) := eA
 		let (_, fromC, l_invC, _) := eC
 		View.new{
@@ -137,57 +179,53 @@ impl View {
 			spec := f
 			value := {a, b} => fromC(g(toA(a), toA(b)))
 			code := t
-			proof := {a, b} => pair(comm(a, b), pair(l_invC(f(a, b)), t).snd).snd
+			proof := {a, b} => seq(comm(a, b), seq(l_invC(f(a, b)), t))
 		}
 	}
 
 	/// Fused two-stage representation-changing pipeline (`f2(f1(a))` realized as `from(g2(g1(to(a))))`, cancelling intermediate conversion)
 	fuse_equiv : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
-		f1 : A -> A, g1 : B -> B, comm1 : {a : A} -> Path(B, e.fst(f1(a)), g1(e.fst(a))),
-		f2 : A -> A, g2 : B -> B, comm2 : {a : A} -> Path(B, e.fst(f2(a)), g2(e.fst(a)))} -> View(A -> A) :=> {
+		f1 : A -> A, g1 : B -> B, comm1 : {a : A} -> Eq(e.fst(f1(a)), g1(e.fst(a))),
+		f2 : A -> A, g2 : B -> B, comm2 : {a : A} -> Eq(e.fst(f2(a)), g2(e.fst(a)))} -> ViewFn(A, A) :=> {
 		let (to, from, l_inv, _) := e
-		let comm12 : {a : A} -> Path(B, to(f2(f1(a))), g2(g1(to(a)))) := {a} =>
-			pair(comm1(a), pair(comm2(f1(a)), t).snd).snd
 		View.new{
 			label := label
 			spec := {a} => f2(f1(a))
 			value := {a} => from(g2(g1(to(a))))
 			code := t
-			proof := {a} => pair(as({x : A} -> Path(B, to(f2(f1(x))), g2(g1(to(x)))), comm12)(a), pair(l_inv(f2(f1(a))), t).snd).snd
+			proof := {a} => seq(comm1(a), seq(comm2(f1(a)), seq(l_inv(f2(f1(a))), t)))
 		}
 	}
 
 	/// Generalized fused pipeline (`f2(f1(a)) : A -> C` across `eA`, `eB`, `eC`, running `toA` once at entry and `fromC` once at exit)
 	fuse_equiv_io : {A : SetType_0, A2 : SetType_0, B : SetType_0, B2 : SetType_0, C : SetType_0, C2 : SetType_0,
 		label : Tree, eA : Equiv(A, A2), eB : Equiv(B, B2), eC : Equiv(C, C2),
-		f1 : A -> B, g1 : A2 -> B2, comm1 : {a : A} -> Path(B2, eB.fst(f1(a)), g1(eA.fst(a))),
-		f2 : B -> C, g2 : B2 -> C2, comm2 : {b : B} -> Path(C2, eC.fst(f2(b)), g2(eB.fst(b)))} -> View(A -> C) :=> {
+		f1 : A -> B, g1 : A2 -> B2, comm1 : {a : A} -> Eq(eB.fst(f1(a)), g1(eA.fst(a))),
+		f2 : B -> C, g2 : B2 -> C2, comm2 : {b : B} -> Eq(eC.fst(f2(b)), g2(eB.fst(b)))} -> ViewFn(A, C) :=> {
 		let (toA, _, _, _) := eA
-		let (toC, fromC, l_invC, _) := eC
-		let comm12 : {a : A} -> Path(C2, toC(f2(f1(a))), g2(g1(toA(a)))) := {a} =>
-			pair(comm1(a), pair(comm2(f1(a)), t).snd).snd
+		let (_, fromC, l_invC, _) := eC
 		View.new{
 			label := label
 			spec := {a} => f2(f1(a))
 			value := {a} => fromC(g2(g1(toA(a))))
 			code := t
-			proof := {a} => pair(as({x : A} -> Path(C2, toC(f2(f1(x))), g2(g1(toA(x)))), comm12)(a), pair(l_invC(f2(f1(a))), t).snd).snd
+			proof := {a} => seq(comm1(a), seq(comm2(f1(a)), seq(l_invC(f2(f1(a))), t)))
 		}
 	}
 
 	/// Compose two verified representation-swapped stages `(f1, g1, comm1)` and `(f2, g2, comm2)` for arbitrary n-stage fusion
 	compose_stage : {A : SetType_0, B : SetType_0, e : Equiv(A, B),
-		s1 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a))))),
-		s2 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))))} ->
-		Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a))))) :=> {
+		s1 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a))))),
+		s2 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))))} ->
+		Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a))))) :=> {
 		let (f1, g1, c1) := s1
 		let (f2, g2, c2) := s2
-		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} => pair(c1(a), pair(c2(f1(a)), t).snd).snd))
+		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} => seq(c1(a), seq(c2(f1(a)), t))))
 	}
 
 	/// Materialize any (possibly n-stage composed) verified stage `(f, g, comm)` into a `View(A -> A)` with one boundary round-trip
 	of_stage : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
-		s : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Path(B, e.fst(f(a)), g(e.fst(a)))))} -> View(A -> A) :=> {
+		s : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))))} -> ViewFn(A, A) :=> {
 		let (to, from, l_inv, _) := e
 		let (f, g, comm) := s
 		View.new{
@@ -195,12 +233,12 @@ impl View {
 			spec := f
 			value := {a} => from(g(to(a)))
 			code := t
-			proof := {a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
+			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
 		}
 	}
 
 	/// Tier-2 compiled target view: carries plain-data `code` (e.g. `WTFunc`), its semantic `meaning`, and proof to `spec`
-	compiled : {label : Tree, T : Type_0, spec : T, code : Tree, meaning : T, proof : Path(T, spec, meaning)} -> View(T) :=> View.new{
+	compiled := {label, _T, spec, code, meaning, proof} => View.new{
 		label := label
 		spec := spec
 		value := meaning
@@ -214,14 +252,12 @@ impl View {
 export Record.poly("Entry", {T} => {
 	name : Tree
 	spec : T
-	views : List(View(T))
+	views : List(Any)
 })
 
-let T_views_min := {T : Type_0, sv : ViewScorer(T), vs : List(View(T))} -> Score
 let views_min_go := {_T, sv, vs} =>
 	fix({go, xs} => if (xs.is_nil) { None } else { Score.min(sv(xs.head), go(xs.tail)) })(vs)
 
-let T_views_best := {T : Type_0, vs : List(View(T)), sv : ViewScorer(T), cur : View(T)} -> View(T)
 let views_best_go := {_T, vs, sv, cur} =>
 	fix({go, xs, best} =>
 		if (xs.is_nil) { best }
@@ -230,28 +266,28 @@ let views_best_go := {_T, vs, sv, cur} =>
 
 impl Entry {
 	/// Create a fresh library entry initialized with its Tier-0 `"spec"` view
-	from_spec : {T : SetType_0, name : Tree, spec : T} -> Entry(T) :=> Entry.new{
+	from_spec := {T, name, spec} => Entry.new{
 		name := name
 		spec := spec
 		views := [View.refl(T, spec)]
 	}
 
 	/// Attach a newly proven `View(T)` to `e` (keeps `name` and `spec` immutable)
-	add_view : {T : Type_0, e : Entry(T), v : View(T)} -> Entry(T) :=>
+	add_view := {_T, e, v} =>
 		e.with_views(cons(v, Entry.views(e)))
 
 	/// Minimum score over a list of `View(T)`s under `sv`
-	views_min : {T : Type_0, sv : ViewScorer(T), vs : List(View(T))} -> Score :=>
-		as(T_views_min, views_min_go)(T, sv, vs)
+	views_min := {T, sv, vs} =>
+		views_min_go(T, sv, vs)
 
 	/// Best (minimum) score among all verified views of `e` under `sv`
-	score_for : {T : Type_0, e : Entry(T), sv : ViewScorer(T)} -> Score :=>
-		as(T_views_min, views_min_go)(T, sv, Entry.views(e))
+	score_for := {T, e, sv} =>
+		views_min_go(T, sv, Entry.views(e))
 
 	/// Select the winning verified `View(T)` of `e` under `sv`
-	best_for : {T : Type_0, e : Entry(T), sv : ViewScorer(T)} -> Option(View(T)) :=> {
+	best_for := {T, e, sv} => {
 		let vs := Entry.views(e)
-		if (vs.is_nil) { None } else { Some(as(T_views_best, views_best_go)(T, vs.tail, sv, vs.head)) }
+		if (vs.is_nil) { None } else { Some(views_best_go(T, vs.tail, sv, vs.head)) }
 	}
 }
 
@@ -283,7 +319,7 @@ impl Library {
 	empty : Library := Library.new{ entries := [], rules := [] }
 
 	/// Register or update a typed `Entry(T)` under its name
-	put_entry : {T : Type_0, lib : Library, e : Entry(T)} -> Library :=>
+	put_entry := {_T, lib, e} =>
 		lib.with_entries(as(T_entries_put, entries_put)(Library.entries(lib), Entry.name(e), e))
 
 	/// Look up an entry by name: `pair(true, entry)` when found, `pair(false, t)` when absent
@@ -297,13 +333,13 @@ impl Library {
 
 // ================================================================ 5. OBJECTIVE & REFINEMENT
 /// Rates an entire `Library` state (`None` = invalid/missing, `Some(c)` = finite weighted cost)
-Objective : Type := Library -> Score
+Objective : Type := Scorer
 
 /// One sound, non-regressing refinement step on a whole library toward an `Objective`
 export Record.new("Refinement") {
 	obj : Objective
-	before : Library
-	after : Library
+	before : Tree
+	after : Tree
 	no_regress : Eq(Score.le(obj(after), obj(before)), true)
 }
 

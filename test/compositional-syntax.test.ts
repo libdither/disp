@@ -97,17 +97,17 @@ describe("Compositional algebraic-effect bidirectional syntax (14 languages + 6 
     try {
       const goodRust = join(dir, "good_rust.disp")
       writeFileSync(goodRust, `#syntax "${FRONTENDS}/rust.disp"
-use "${LIB}/kernel/prelude.disp";
+use "${LIB}/surface.disp";
 fn id_nat : Nat -> Nat = |n| n;
 `)
       const goodHaskell = join(dir, "good_hs.disp")
       writeFileSync(goodHaskell, `#syntax "${FRONTENDS}/haskell.disp"
-import "${LIB}/kernel/prelude.disp"
+import "${LIB}/surface.disp"
 def id_nat :: Nat -> Nat = \\n -> n
 `)
       const badRust = join(dir, "bad_rust.disp")
       writeFileSync(badRust, `#syntax "${FRONTENDS}/rust.disp"
-use "${LIB}/kernel/prelude.disp";
+use "${LIB}/surface.disp";
 fn bad_nat : Nat -> Nat = |n| pair(n)(n);
 `)
       expect(() => parseProgram(`open use "${goodRust}"\n`, join(dir, "ok1.disp"), { session })).not.toThrow()

@@ -6,7 +6,7 @@
 // the Merkle hash and forces a full re-verification.
 //
 // Provenance invariant: `"t0-root"` is granted ONLY when the executed checker
-// tree's Merkle SHA-256 matches `seed/seed.lock.json`'s pinned `rootSha256`.
+// tree's Merkle SHA-256 matches `core/kernel.lock.json`'s pinned `rootSha256`.
 // `"t0-grounded"` is granted ONLY when `cert-chain.json` holds a verified
 // certificate chain linking `checkerHash` back to `T_0`. Everything else is
 // `"unverified"`.
@@ -96,10 +96,10 @@ export function readVerifyCacheDirs(root = repoRoot()): string[] {
   return dirs
 }
 
-/// Pinned SHA-256 of the verified seed root (`seed/seed.lock.json`), or `null` if absent.
+/// Pinned SHA-256 of the verified core root (`core/kernel.lock.json`), or `null` if absent.
 export function trustedSeedRootHash(root = repoRoot()): string | null {
   if (seedHashCache.has(root)) return seedHashCache.get(root)!
-  const lockPath = join(root, "seed", "seed.lock.json")
+  const lockPath = join(root, "core", "kernel.lock.json")
   let hash: string | null = null
   if (existsSync(lockPath)) {
     try {
@@ -115,7 +115,12 @@ export function trustedSeedRootHash(root = repoRoot()): string | null {
   return hash
 }
 
-/// DAG-memoized Merkle SHA-256 of a tree handle (bit-identical to `seed/export.ts` and `src/opt/store.ts`).
+/// Drop per-session Merkle hash memo (call before `endScope`, which may recycle arena handle IDs).
+export function clearSessionHashMemo(session: object): void {
+  sessionHashMemo.delete(session)
+}
+
+/// DAG-memoized Merkle SHA-256 of a tree handle (bit-identical to `core/export.ts` and `src/opt/store.ts`).
 export function sessionHashTree<H>(session: Session<H>, handle: H): string | null {
   if (!session.classify) return null
   let memo = sessionHashMemo.get(session as unknown as object)
@@ -264,7 +269,7 @@ export function recordCertChain(entry: CertChainEntry, root = repoRoot()): void 
   writeJsonAtomic(target, data)
 }
 
-/// Resolve a checker's provenance tier and chain back to `T_0` (`seed/seed.lock.json`).
+/// Resolve a checker's provenance tier and chain back to `T_0` (`core/kernel.lock.json`).
 export function classifyProvenance(
   checkerHash: string,
   root = repoRoot(),

@@ -1,7 +1,7 @@
 // Tests for `lib/search/repr_difflist.disp` (`List(Nat) <-> DiffList` & `List(Nat) <-> SnocList`):
 //   - kernel-checked O(n^2) -> O(n) `view_rev_difflist` & `view_flatten_difflist`
 //   - kernel-checked `list_snoc_equiv`, `view_append_snoc`, and `ListViaSnocMonoidOn`
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../traits/algebra.disp"
 open use "refine.disp"
 open use "repr_difflist.disp"

@@ -37,6 +37,7 @@ import {
   type ProvenanceTier,
 } from "./verify-cache.js"
 import { printValue, formatWhy } from "../format/print.js"
+import { explainCoreFailure } from "./diag.js"
 import type { Expr } from "../parse.js"
 
 // Parsed-module cache keyed by (frontend name, absolute path) for pure-JS frontends.
@@ -47,7 +48,6 @@ const parsedModuleCache = new Map<string, FrontendModule<any>>()
 // reconciliation in pure barrel modules (which don't open `surface.disp`) can
 // still strip inline `as(T, e)` cuts.
 const sessionAsApply = new WeakMap<Session<Tree>, Tree>()
-const sessionStripAsMemo = new WeakMap<Session<Tree>, Map<Tree, Map<Tree, Tree>>>()
 function parseModuleSource(src: string, abs: string, fe: Frontend<any>): FrontendModule<any> {
   if (fe.sessionScoped) return fe.parse(src, abs)
   const key = `${fe.name}\0${abs}`
@@ -63,7 +63,7 @@ const defaultResolveFrontend: FrontendResolver = (absPath, current) =>
   absPath.endsWith(".disp") ? dispFrontend : current
 
 export type Decl =
-  | { kind: "Def"; name: string; tree: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verified?: boolean }
+  | { kind: "Def"; name: string; tree: Tree; checkTree?: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verified?: boolean }
   // `line`/`endLine` are the equation's 1-based source extent (absent for tests
   // emitted by inline recValue blocks, which have no surface line of their own).
   | { kind: "Test"; lhs: Tree; rhs: Tree; line?: number; endLine?: number }
@@ -471,7 +471,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     return undefined
   }
   const define = (name: string, entry: ScopeEntry) => {
-    if (name === "as_apply" && entry.tree) sessionAsApply.set(elab.cs, entry.tree)
+    if (name === "as_apply" && entry.tree) {
+      sessionAsApply.set(elab.cs, entry.tree)
+      registerVerifiedRoots(elab.cs, [entry.tree])
+    }
     stack[stack.length - 1].set(name, entry)
   }
   const makeEnv = (sinks?: CompileSinks): FrontendEnv => ({ lookup: lookupEntry, resolveUse, sinks })
@@ -591,7 +594,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // binds `check_module` gets its annotated exports (and checked block-lets)
     // batched into `check_module [(name, typ)…] (make_record names values)`, expected
     // to reduce to the scope's bare `true`. When `elab_settings` carries a verified
-    // `seed_root` matching `seed/seed.lock.json`'s pinned SHA-256, the driver invokes
+    // `seed_root` matching `core/kernel.lock.json`'s pinned SHA-256, the driver invokes
     // that exact `T_0` tree directly (`t0-root` provenance).
     let cmFormers: {
       checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null
@@ -604,8 +607,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const savedLetAnns = currentLetAnns
     currentLetAnns = []
     let letAnns: { name: string; ty: Tree; val: Tree }[] = []
+    let localCheckModuleOverride = false
     try {
       for (const it of activeItems) {
+        if (it.tag === "declare" && it.name === "check_module") localCheckModuleOverride = true
         try {
           runItem(it, fileDecls, !hasFields, ctx)
         } catch (err) {
@@ -621,7 +626,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const mkr = lookupEntry("make_record")?.tree, lc = lookupEntry("list_const")?.tree
       const tt = lookupEntry("true")?.tree
       const tw = sugarTree(lookupEntry, "type_world") ?? null
-      const sr = sugarTree(lookupEntry, "seed_root") ?? null
+      const sr = localCheckModuleOverride ? null : (sugarTree(lookupEntry, "seed_root") ?? null)
       const sd = sugarTree(lookupEntry, "seed_depth") ?? null
       const sf = sugarTree(lookupEntry, "seed_fuel") ?? null
       const cc = sugarTree(lookupEntry, "cert_chain") ?? null
@@ -652,6 +657,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // Collect the file's top-level defs as a record.
     const fieldNames: string[] = []
     const fieldTrees: Tree[] = []
+    const fieldCheckTrees: (Tree | null)[] = []
     const fieldTypes: (Tree | null)[] = []
     const fieldVerified: boolean[] = []
     const fieldTypeExprs: (Expr | null)[] = []
@@ -663,6 +669,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         fieldParams.push(d.params)
         fieldNames.push(d.name)
         fieldTrees.push(d.tree)
+        fieldCheckTrees.push(d.checkTree ?? null)
         fieldTypes.push(d.type ?? null)
         fieldVerified.push(Boolean(d.verified))
         fieldTypeExprs.push(d.typeExpr ?? null)
@@ -723,11 +730,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       }
       for (let i = 0; i < fieldNames.length; i++) {
         usedBatch.add(fieldNames[i])
+        const checkVal = fieldCheckTrees[i] ?? fieldTrees[i]
         batchNames.push(fieldNames[i])
-        batchTrees.push(fieldTrees[i])
+        batchTrees.push(checkVal)
         if (fieldTypes[i] && (!fieldVerified[i] || cmFormers.typeWorld != null)) {
           typEntries.push(elab.cs.fork(stringToTree(fieldNames[i]), fieldTypes[i]!))
-          checkedEntries.push({ name: fieldNames[i], ty: fieldTypes[i]!, val: fieldTrees[i] })
+          checkedEntries.push({ name: fieldNames[i], ty: fieldTypes[i]!, val: checkVal })
         }
       }
       // Checked block-let annotations join the same batch as pseudo-entries
@@ -792,7 +800,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         }
         if (isDirectT0) {
           // Unforgeable direct `T_0` dispatch: invoke the exact pinned `seed_check_module`
-          // tree verified against `seed/seed.lock.json` on the plain `(name, (T, v))` list.
+          // tree verified against `core/kernel.lock.json` on the plain `(name, (T, v))` list.
           const depthN = cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 6) : 6
           const fuelN = cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 512) : 512
           const dTree = encodeSmallNat(elab.cs, depthN)
@@ -813,7 +821,49 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           } else {
             const s1 = vApply(cmFormers.seedRoot!, dTree)
             const s2 = vApply(s1, fTree)
-            const verdict = vApply(s2, seedEntries)
+            const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void; stats?(): { nodes?: number; free?: number } }
+            let verdict: Tree = okTT
+            const profileVerify = process.env.DISP_PROFILE_VERIFY === "1"
+            if (!lazyVerify && scoped.beginScope && scoped.endScope && scoped.stats) {
+              // Check each module entry via pinned `b_check_module(d, f, [entry])` inside a
+              // reclamation scope so verification scratch never accumulates across modules
+              // (nor inside giant proof modules once live scratch grows past ~10M nodes).
+              const liveNodes = () => {
+                const st = scoped.stats!()
+                return (st.nodes ?? 0) - (st.free ?? 0)
+              }
+              const RECLAIM_DELTA = 10_000_000
+              let scopeLive = liveNodes()
+              scoped.beginScope()
+              try {
+                for (let idx = 0; idx < checkedEntries.length; idx++) {
+                  const e = checkedEntries[idx]!
+                  const t0 = profileVerify ? performance.now() : 0
+                  const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
+                  const ev = vApply(s2, single)
+                  const ok = elab.cs.equal!(ev, okTT)
+                  const curLive = liveNodes()
+                  const reclaimed = ok && idx + 1 < checkedEntries.length && (curLive - scopeLive) >= RECLAIM_DELTA
+                  if (reclaimed) {
+                    scoped.endScope([ev])
+                    scoped.beginScope()
+                    scopeLive = liveNodes()
+                  }
+                  if (profileVerify) {
+                    const after = reclaimed ? scopeLive : curLive
+                    process.stderr.write(`[verify] ${((performance.now() - t0) / 1000).toFixed(2)}s ${abs.split("/").pop()}:${e.name} (${ok ? "ok" : "FAIL"}, live=${(after / 1e6).toFixed(1)}M${reclaimed ? ", reclaimed" : ""})\n`)
+                  }
+                  if (!ok) {
+                    verdict = ev
+                    break
+                  }
+                }
+              } finally {
+                scoped.endScope([verdict])
+              }
+            } else {
+              verdict = vApply(s2, seedEntries)
+            }
             pendingVerifications.push({
               label, verdict, okTT, markKey: verKey, markSet: verSet,
               entries: checkedEntries, formers: cmFormers,
@@ -1266,13 +1316,28 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           }
         }
         const r = declareBinding(it.name, it.type, it.value, it.head, it.headName, sinks, raw, it.docType)
+        // Auto-cut verified `rec` bindings under `core/kernel.disp`: bind & export
+        // `b_as(T, f)` (proved runtime-identical to `f` in Lean 4 & Rocq 9) while
+        // keeping the raw `fix` tree in `checkTree` for this binding's own check.
+        let exportedTree = r.tree
+        let checkTree: Tree | undefined
+        if (!raw && it.isRec && r.pushDef && r.type != null && r.tree != null && lookupEntry("b_as_apply")?.tree != null) {
+          const asFn = lookupEntry("as")?.tree ?? lookupEntry("b_as")?.tree
+          if (asFn != null) {
+            const cutTree = elab.cs.apply(elab.cs.apply(asFn, r.type, B()), r.tree, B())
+            const cur = lookupEntry(it.name)
+            if (cur) define(it.name, { ...cur, tree: cutTree })
+            checkTree = r.tree
+            exportedTree = cutTree
+          }
+        }
         if (r.pushDef && !r.priv) {
           // Redefinition of an exported field is guard-mediated (a rebind): the final
           // binding wins. An UNGUARDED (fast-path) duplicate is still the old accident
           // error, relocated here from the parser (the parser can't see guards).
           const idx = target.findIndex(d => d.kind === "Def" && d.name === it.name)
           const declTypeExpr = ((it.type ?? it.docType) as Expr | null | undefined) ?? null
-          const decl: Decl = { kind: "Def", name: it.name, tree: r.tree!, type: r.type, typeExpr: declTypeExpr, guard: r.guard ?? null, cert: r.cert ?? null, params: lookupEntry(it.name)?.params }
+          const decl: Decl = { kind: "Def", name: it.name, tree: exportedTree!, checkTree, type: r.type, typeExpr: declTypeExpr, guard: r.guard ?? null, cert: r.cert ?? null, params: lookupEntry(it.name)?.params }
           if (idx >= 0) {
             const prev = target[idx] as Extract<Decl, { kind: "Def" }>
             if (r.viaFast && !(prev.type == null && decl.type != null && elab.cs.equal!(prev.tree, r.tree!)))
@@ -1357,15 +1422,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           // memo, and rule (4) runs the incumbent's guard right here. An import still
           // cannot silently shadow anything: unguarded conflicts stay hard errors.
           const stripAsNode = (t: Tree): Tree => {
-            const asApply = lookupEntry("as_apply")?.tree ?? sessionAsApply.get(elab.cs)
+            const asApply = lookupEntry("as_apply")?.tree ?? lookupEntry("b_as_apply")?.tree ?? sessionAsApply.get(elab.cs)
             if (!asApply || !elab.cs.classify) return t
             const asHead = elab.cs.stem(asApply)
-            let byHead = sessionStripAsMemo.get(elab.cs)
-            if (!byHead) { byHead = new Map(); sessionStripAsMemo.set(elab.cs, byHead) }
-            let memo = byHead.get(asHead)
-            if (!memo) { memo = new Map(); byHead.set(asHead, memo) }
-            const hit0 = memo.get(t)
-            if (hit0 !== undefined) return hit0
+            const memo = new Map<Tree, Tree>()
             type Frame =
               | { node: Tree; tag: "visit" }
               | { node: Tree; tag: "stem"; child: Tree }
@@ -1651,7 +1711,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         for (const e of p.entries) {
           const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
           const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), one, B())
-          if (!elab.cs.equal!(v, p.okTT)) bad.push(e.name)
+          if (!elab.cs.equal!(v, p.okTT)) {
+            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val)})`)
+          }
         }
         detail = bad.length > 0
           ? ` — failing entr${bad.length === 1 ? "y" : "ies"}: ${bad.join(", ")}`
@@ -1664,7 +1726,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const rec = elab.cs.apply(elab.cs.apply(p.formers.mkRecord, elab.cs.fork(stringToTree(e.name), elab.cs.leaf()), B()),
             elab.cs.fork(elab.cs.apply(p.formers.listConst, e.val, B()), elab.cs.leaf()), B())
           const v = elab.cs.apply(elab.cs.apply(p.formers.checkModule, typ, B()), rec, B())
-          if (!elab.cs.equal!(v, p.okTT)) bad.push(e.name)
+          if (!elab.cs.equal!(v, p.okTT)) {
+            bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val)})`)
+          }
         }
         detail = bad.length > 0
           ? ` — failing entr${bad.length === 1 ? "y" : "ies"}: ${bad.join(", ")}`

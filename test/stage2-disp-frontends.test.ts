@@ -72,12 +72,12 @@ describe("Stage 2: #syntax headers & Disp-hosted frontends", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-stage2-chk-"))
     const badSexp = join(dir, "bad_sexp.disp")
     writeFileSync(badSexp, `#syntax "${LIB}/syntax/sexp.disp"
-(open (use "${LIB}/kernel/prelude.disp"))
+(open (use "${LIB}/surface.disp"))
 (def bad_fn : (arrow Nat Nat) (lam (n) (pair n n)))
 `)
     const badMl = join(dir, "bad_ml.disp")
     writeFileSync(badMl, `#syntax "${LIB}/syntax/ml.disp"
-open "${LIB}/kernel/prelude.disp"
+open "${LIB}/surface.disp"
 def bad_fn : Nat -> Nat = \\n -> pair n n
 `)
     expect(() => parseProgram(`open use "${badSexp}"\n`, join(dir, "r1.disp"), { session }))

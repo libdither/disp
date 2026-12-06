@@ -17,7 +17,7 @@ import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
 
 /// High-leverage engine loops that warrant a one-line stderr hint when missing from the cache.
-const HOT_WATCHED_ENGINE_NAMES = new Set(["advance_ev", "seed_engine", "t05_engine"])
+const HOT_WATCHED_ENGINE_NAMES = new Set(["b_engine"])
 
 export interface OptInstaller {
   onParseItem: (item: ParseItemStats) => void

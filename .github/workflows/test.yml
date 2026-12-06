@@ -35,7 +35,7 @@ jobs:
           fi
           files=$(git diff --name-only HEAD^1 HEAD || true)
           echo "$files"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|rust-ic-net|lambada|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|rust-ic-net|lambada|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "code=true: code/test/evaluator paths changed"
           else

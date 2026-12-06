@@ -1,0 +1,76 @@
+name: Verified Core (B)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - '.github/workflows/core.yml'
+  pull_request:
+    paths:
+      - 'core/**'
+      - '.github/workflows/core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core-export-test:
+    name: Core Export & Disp Tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify exported CoreTree files match core/kernel.disp
+        run: ./core/verify.sh --export
+      - name: Run core runtime and soundness tests
+        run: CORE_EAGER=1 ./core/verify.sh --test
+
+  core-lean:
+    name: Core Lean 4 Verification
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-lean4-v4.30.0-${{ runner.os }}-${{ runner.arch }}
+      - name: Install Lean 4.30.0 (via elan)
+        run: |
+          if [ ! -x "$HOME/.elan/bin/lean" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain leanprover/lean4:v4.30.0
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Compile Lean 4 core proofs, zero sorry and zero custom axioms
+        run: ./core/verify.sh --lean --strict
+
+  core-rocq:
+    name: Core Rocq 9 Verification
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile Rocq 9 core proofs, zero Admitted and zero axioms
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
+            bash -lc 'eval "$(opam env)" && ./core/verify.sh --rocq --strict'
+
+  core-check:
+    name: Core Verification Summary
+    needs: [core-export-test, core-lean, core-rocq]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "Core export, tests, Lean 4, and Rocq 9 checks passed."

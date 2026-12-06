@@ -2,7 +2,7 @@
 // grades (ops, cache misses), the Nat round trip, the tree ops and programs, morphism.disp's
 // kernel-checked theorem, and what proofs.disp's theorems are about. proofs.disp's
 // theorems themselves are checked in proofs.test.disp (slow).
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../list.disp"
 open use "../option.disp"

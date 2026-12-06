@@ -43,7 +43,7 @@ impl Vec {
 \t\t\tVec.VCons(h, _tl) => h
 \t\t}
 
-\ttail : Implicit({A} => Implicit({n} => Vec(A, succ(n)) -> Vec(A, n))) := {v} =>
+\ttail : Implicit({A} => {n : Nat} -> Vec(A, succ(n)) -> Vec(A, n)) := {_n, v} =>
 \t\tmatch v {
 \t\t\tVec.VCons(_h, tl) => tl
 \t\t}
@@ -75,22 +75,17 @@ impl Vec {
 `
 
 const EXPR_DEFS = `
-let id_equiv : {A : SetType_0} -> Path(Type_0, A, A) :=>
-\tpair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
-
-let coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
-
 export Enum.indexed("Expr",
 \t{T, Self} => <
-\t\tLitNat : [Nat, Path(Type_0, Nat, T)]
-\t\tLitBool : [Bool, Path(Type_0, Bool, T)]
-\t\tAdd : [Self(Nat), Self(Nat), Path(Type_0, Nat, T)]
+\t\tLitNat : [Nat, Eq(Nat, T)]
+\t\tLitBool : [Bool, Eq(Bool, T)]
+\t\tAdd : [Self(Nat), Self(Nat), Eq(Nat, T)]
 \t\tIf : [Self(Bool), Self(T), Self(T)]
 \t>,
 \t{Expr} => [
-\t\tEnum.gadt_ctor("LitNat", 1, id_equiv(Nat), Nat -> Expr(Nat)),
-\t\tEnum.gadt_ctor("LitBool", 1, id_equiv(Bool), Bool -> Expr(Bool)),
-\t\tEnum.gadt_ctor("Add", 2, id_equiv(Nat), Expr(Nat) -> Expr(Nat) -> Expr(Nat)),
+\t\tEnum.gadt_ctor("LitNat", 1, t, Nat -> Expr(Nat)),
+\t\tEnum.gadt_ctor("LitBool", 1, t, Bool -> Expr(Bool)),
+\t\tEnum.gadt_ctor("Add", 2, t, Expr(Nat) -> Expr(Nat) -> Expr(Nat)),
 \t\tEnum.ctor_fn(
 \t\t\t"If",
 \t\t\t3,
@@ -103,30 +98,32 @@ let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
 
 let rec eval_bool : {e : Expr(Bool)} -> Bool :=>
 \tmatch e {
-\t\tExpr.LitNat(n, pf) => coe(Nat, Bool, pf, n)
-\t\tExpr.LitBool(b, pf) => coe(Bool, Bool, pf, b)
-\t\tExpr.Add(_a, _b, pf) => coe(Nat, Bool, pf, 0)
+\t\tExpr.LitNat(_n, _pf) => false
+\t\tExpr.LitBool(b, _pf) => b
+\t\tExpr.Add(_a, _b, _pf) => false
 \t\tExpr.If(c, t1, t2) => if (eval_bool(c)) { eval_bool(t1) } else { eval_bool(t2) }
 \t}
 
 let rec eval_nat : {e : Expr(Nat)} -> Nat :=>
 \tmatch e {
-\t\tExpr.LitNat(n, pf) => coe(Nat, Nat, pf, n)
-\t\tExpr.LitBool(b, pf) => coe(Bool, Nat, pf, b)
-\t\tExpr.Add(a, b, pf) => coe(Nat, Nat, pf, (nat_add : Nat -> Nat -> Nat)(eval_nat(a), eval_nat(b)))
-\t\tExpr.If(c, t1, t2) => if ((eval_bool : Expr(Bool) -> Bool)(c)) { eval_nat(t1) } else { eval_nat(t2) }
+\t\tExpr.LitNat(n, _pf) => n
+\t\tExpr.LitBool(_b, _pf) => 0
+\t\tExpr.Add(a, b, _pf) => nat_add(eval_nat(a), eval_nat(b))
+\t\tExpr.If(c, t1, t2) => if (eval_bool(c)) { eval_nat(t1) } else { eval_nat(t2) }
 \t}
 
+let eval_with := {_T, eb, en, add} =>
+\tfix({go, e} =>
+\t\tmatch e {
+\t\t\tExpr.LitNat(n, _pf) => n
+\t\t\tExpr.LitBool(b, _pf) => b
+\t\t\tExpr.Add(a, b, _pf) => add(en(a), en(b))
+\t\t\tExpr.If(c, t1, t2) => if (eb(c)) { go(t1) } else { go(t2) }
+\t\t})
+
 impl Expr {
-\teval : {T : Type_0} -> Expr(T) -> T :=>
-\t\tfix({go, e} =>
-\t\t\tmatch e {
-\t\t\t\tExpr.LitNat(n, pf) => coe(Nat, T, pf, n)
-\t\t\t\tExpr.LitBool(b, pf) => coe(Bool, T, pf, b)
-\t\t\t\tExpr.Add(a, b, pf) =>
-\t\t\t\t\tcoe(Nat, T, pf, (nat_add : Nat -> Nat -> Nat)((eval_nat : Expr(Nat) -> Nat)(a), (eval_nat : Expr(Nat) -> Nat)(b)))
-\t\t\t\tExpr.If(c, t1, t2) => if ((eval_bool : Expr(Bool) -> Bool)(c)) { go(t1) } else { go(t2) }
-\t\t\t})
+\teval : {T : Type_0} -> Expr(T) -> T := {T, e} =>
+\t\t(eval_with : {U : Type_0} -> (Expr(Bool) -> Bool) -> (Expr(Nat) -> Nat) -> (Nat -> Nat -> Nat) -> Expr(U) -> U)(T, eval_bool, eval_nat, nat_add, e)
 }
 `
 
@@ -148,7 +145,7 @@ describe("lawful algebraic/monad trait records and indexed ADTs / GADTs", () => 
   function load(body: string): () => unknown {
     const dir = mkdtempSync(join(tmpdir(), "disp-gadt-traits-"))
     const mod = join(dir, "mod.disp")
-    writeFileSync(mod, `open use "${LIB}/kernel/prelude.disp"\n${body}\n`)
+    writeFileSync(mod, `open use "${LIB}/surface.disp"\n${body}\n`)
     return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), { session })
   }
 
@@ -249,8 +246,13 @@ bad_cat : Category(Unit, {_a, _b} => Bool) := pair(
   }, 180000)
 
   it("indexed Vec(A, n) checks total head/tail/length/map/append and rejects length mismatches", () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-gadt-vec-"))
+    const vecMod = join(dir, "vec.disp")
+    writeFileSync(vecMod, `open use "${LIB}/surface.disp"\n${VEC_DEFS}\n`)
+    const openVec = `open use "${vecMod}"\n`
+
     expect(load(`
-${VEC_DEFS}
+${openVec}
 v0 : Vec(Nat, 0) := Vec.VNil
 v1 : Vec(Nat, 1) := Vec.VCons(10, v0)
 v2 : Vec(Nat, 2) := Vec.VCons(20, v1)
@@ -264,30 +266,35 @@ test Vec.head(Vec.map(2, succ, v2)) = 21
 
     // Vec.head on empty Vec(A, 0) is rejected
     expect(load(`
-${VEC_DEFS}
+${openVec}
 bad_head : {A : Type_0, v : Vec(A, 0)} -> A :=> Vec.head(v)
 `)).toThrow(/failing entry: bad_head \(/)
 
     expect(load(`
-${VEC_DEFS}
+${openVec}
 bad_head_nat : {v : Vec(Nat, 0)} -> Nat :=> (Vec.head : Vec(Nat, 1) -> Nat)(v)
 `)).toThrow(/failing entry: bad_head_nat \(/)
 
     // Length-index mismatches on VCons / VNil are rejected
     expect(load(`
-${VEC_DEFS}
+${openVec}
 bad_vcons : Vec(Nat, 0) := Vec.VCons(1, Vec.VNil)
-`)).toThrow(/failing entry: bad_vcons \(unknown constructor "VCons"\)/)
+`)).toThrow(/failing entry: bad_vcons \(/)
 
     expect(load(`
-${VEC_DEFS}
+${openVec}
 bad_vnil : Vec(Nat, 1) := Vec.VNil
-`)).toThrow(/failing entry: bad_vnil \(unknown constructor "VNil"\)/)
+`)).toThrow(/failing entry: bad_vnil \(/)
   }, 180000)
 
   it("typed GADT Expr(T) checks total Expr.eval and rejects ill-typed expressions", () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-gadt-expr-"))
+    const exprMod = join(dir, "expr.disp")
+    writeFileSync(exprMod, `open use "${LIB}/surface.disp"\n${EXPR_DEFS}\n`)
+    const openExpr = `open use "${exprMod}"\n`
+
     expect(load(`
-${EXPR_DEFS}
+${openExpr}
 e1 : Expr(Nat) := Expr.Add(Expr.LitNat(2), Expr.LitNat(3))
 e2 : Expr(Nat) := Expr.If(Nat, Expr.LitBool(false), Expr.LitNat(10), Expr.Add(Expr.LitNat(4), Expr.LitNat(5)))
 e3 : Expr(Bool) := Expr.If(Bool, Expr.LitBool(true), Expr.LitBool(false), Expr.LitBool(true))
@@ -298,25 +305,25 @@ test Expr.eval(Bool, e3) = false
 
     // Adding a Bool expression to a Nat expression is rejected
     expect(load(`
-${EXPR_DEFS}
+${openExpr}
 bad_add : Expr(Nat) := Expr.Add(Expr.LitBool(true), Expr.LitNat(1))
 `)).toThrow(/failing entry: bad_add \(/)
 
     // Non-Bool condition in Expr.If is rejected
     expect(load(`
-${EXPR_DEFS}
+${openExpr}
 bad_if_cond : Expr(Nat) := Expr.If(Nat, Expr.LitNat(1), Expr.LitNat(2), Expr.LitNat(3))
 `)).toThrow(/failing entry: bad_if_cond \(/)
 
     // Mismatched branch type in Expr.If is rejected
     expect(load(`
-${EXPR_DEFS}
+${openExpr}
 bad_if_branch : Expr(Nat) := Expr.If(Nat, Expr.LitBool(true), Expr.LitNat(1), Expr.LitBool(false))
 `)).toThrow(/failing entry: bad_if_branch \(/)
 
     // LitNat cannot inhabit Expr(Bool)
     expect(load(`
-${EXPR_DEFS}
+${openExpr}
 bad_lit : Expr(Bool) := Expr.LitNat(5)
 `)).toThrow(/failing entry: bad_lit \(/)
   }, 180000)

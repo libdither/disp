@@ -66,15 +66,23 @@ raw {
 
 	flatten_gtoks := {tks} => str_concat_c(map(tks, flatten_gtok))
 
-	rec flatten_green := {node} => {
-		let (tag, pay) := node
-		if (tag == "GLeaf") { flatten_gtok(pay) }
-		else if (tag == "GNode") { str_concat_c(map(pay.snd, flatten_green)) }
-		else if (tag == "GMissing") { [] }
-		else if (tag == "GError") { flatten_gtoks(list_nth_c(pay, 0)) }
-		else if (tag == "GEscape") { flatten_gtoks(pay.fst) }
-		else { [] }
+	flatten_green_with := {app, ftok, ftoks} => {
+		let concat_with := fix({go, xs} =>
+			if (is_nil(xs)) { [] }
+			else if (is_nil(tail(xs))) { head(xs) }
+			else { app(head(xs), go(tail(xs))) })
+		fix({self, node} => {
+			let (tag, pay) := node
+			if (tag == "GLeaf") { ftok(pay) }
+			else if (tag == "GNode") { concat_with(map(pay.snd, self)) }
+			else if (tag == "GMissing") { [] }
+			else if (tag == "GError") { ftoks(list_nth_c(pay, 0)) }
+			else if (tag == "GEscape") { ftoks(pay.fst) }
+			else { [] }
+		})
 	}
+
+	flatten_green := flatten_green_with(append, flatten_gtok, flatten_gtoks)
 
 	/// Collect all `GMissing` expected strings inside a Green CST (useful for tests & diagnostics).
 	rec collect_missing := {node} => {

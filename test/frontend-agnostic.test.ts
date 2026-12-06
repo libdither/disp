@@ -90,13 +90,13 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-sexp-chk-"))
     const goodMod = join(dir, "good.sexp")
     writeFileSync(goodMod, `
-      (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/surface.disp"))
       (def inc : (arrow Nat Nat) (lam (n) (succ n)))
       (def poly_id : (pi (A Type) (arrow A A)) (lam (A x) x))
     `)
     const badMod = join(dir, "bad.sexp")
     writeFileSync(badMod, `
-      (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/surface.disp"))
       (def lie : (arrow Nat Nat) (lam (n) (pair n n)))
     `)
 
@@ -114,7 +114,7 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
 
   it("runs declaration guards (`equiv_guard`) identically from S-expression syntax", () => {
     const okSrc = `
-      (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/surface.disp"))
       (open (use "${LIB}/guards.disp"))
       (guard equiv_guard answer : Nat 3)
       (def answer (rec (new (succ (succ (succ zero)))) (proof t)))
@@ -126,7 +126,7 @@ describe("Stage 1: syntax-agnostic core driver + pluggable frontends", () => {
     expect(session.equal!(t.lhs, t.rhs)).toBe(true)
 
     const badSrc = `
-      (open (use "${LIB}/kernel/prelude.disp"))
+      (open (use "${LIB}/surface.disp"))
       (open (use "${LIB}/guards.disp"))
       (guard equiv_guard answer : Nat 3)
       (def answer (rec (new 4) (proof t)))

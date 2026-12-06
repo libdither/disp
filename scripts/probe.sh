@@ -41,7 +41,7 @@ trap 'rm -rf "$DIR"' EXIT
 if [ "$RAW" = 1 ]; then
   printf 'open use raw "%s/lib/prelude.disp"\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
 else
-  printf 'open use "%s/lib/kernel/prelude.disp"\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
+  printf 'open use "%s/lib/surface.disp"\n%s\n' "$REPO" "$SNIPPET" > "$DIR/module.disp"
 fi
 printf 'open use "%s/module.disp"\n' "$DIR" > "$DIR/root.disp"
 

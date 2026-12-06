@@ -1,6 +1,6 @@
 // The Wasm-0/1 interpreter (lib/wasm/eval.disp) as a scorer `Evaluator`, costing its graded ops.
 // lint-allow-file(no-tree-type)
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../option.disp"
 open use "scorer.disp"
 open use raw "../wasm/eval.disp"

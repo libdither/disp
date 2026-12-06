@@ -1,5 +1,5 @@
 // Total ordering (`Ordering`: `Less`, `Equal`, `Greater`) and structural tree comparison.
-open use "kernel/prelude.disp"
+open use "surface.disp"
 
 let OrderingP := {v} => v == "Less" || v == "Equal" || v == "Greater"
 // lint-allow(no-tree-type)
@@ -22,7 +22,10 @@ Ordering.then_cmp : Ordering -> Ordering -> Ordering := {a, b} =>
 	if (a == "Equal") { b } else { a }
 
 // lint-allow(no-tree-type)
+let tree_lt_c : Tree -> Tree -> Bool := as(Tree -> Tree -> Bool, tree_lt)
+
+// lint-allow(no-tree-type)
 tree_cmp : Tree -> Tree -> Ordering := {a, b} =>
 	if (a == b) { Equal }
-	else if (tree_lt(a, b)) { Less }
+	else if (tree_lt_c(a, b)) { Less }
 	else { Greater }

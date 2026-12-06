@@ -5,7 +5,7 @@
 //   - Unique representation for every Nat (zero trailing-zero ambiguity, zero `Option` wrapper!)
 // Proves `nat_bin_equiv : Equiv(Nat, BinNat)`, O(1) `bin_dbl1` (`2n+1`), O(log n) `bin_succ`, `bin_dbl`,
 // `bin_add`, `bin_mul`, `bin_le`, `View.of_equiv`, `View.of_equiv2`, `View.fuse_equiv`, and `BinNatAddMonoidOn`.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../eq.disp"
 open use "../traits/algebra.disp"
@@ -30,12 +30,12 @@ bin_dbl2 : {b : BinNat} -> BinNat :=> cons(true, b)
 /// O(log n) exact doubling `2b` on `BinNat`
 rec bin_dbl : {b : BinNat} -> BinNat :=>
 	if (b.is_nil) { [] }
-	else if (b.head) { cons(true, (bin_succ : BinNat -> BinNat)(bin_dbl(b.tail))) }
+	else if (b.head) { cons(true, bin_succ(bin_dbl(b.tail))) }
 	else { cons(true, bin_dbl(b.tail)) }
 
 /// Open tail-recursive `Nat -> BinNat` accumulator
-let rec nat_to_bin_acc := {n, acc} =>
-	if (is_zero(n)) { acc } else { nat_to_bin_acc(nat_pred(n), bin_succ(acc)) }
+rec bin_of_nat_acc : {n : Nat, acc : BinNat} -> BinNat :=>
+	if (is_zero(n)) { acc } else { bin_of_nat_acc(nat_pred(n), bin_succ(acc)) }
 
 /// Convert `BinNat` to unary `Nat`
 rec bin_to_nat : {b : BinNat} -> Nat :=>
@@ -43,8 +43,8 @@ rec bin_to_nat : {b : BinNat} -> Nat :=>
 	else if (b.head) { succ(succ(Nat.dbl(bin_to_nat(b.tail)))) }
 	else { succ(Nat.dbl(bin_to_nat(b.tail))) }
 
-/// Exported canonical `Nat -> BinNat` converter (`nat_to_bin_acc(n, [])`)
-bin_of_nat : Nat -> BinNat := {n} => nat_to_bin_acc(n, [])
+/// Exported canonical `Nat -> BinNat` converter (`bin_of_nat_acc(n, [])`)
+bin_of_nat : Nat -> BinNat := {n} => bin_of_nat_acc(n, [])
 
 // ---- 2. Arithmetic helpers & `Equiv(Nat, BinNat)`
 let T_add_succ_r := {a : Nat, b : Nat} -> Eq(Nat.add(a, succ(b)), succ(Nat.add(a, b)))
@@ -53,101 +53,80 @@ let rec pf_add_succ_r := {a, b} => if (is_zero(a)) { t } else { pf_add_succ_r(na
 let T_add_zero_r := {a : Nat} -> Eq(Nat.add(a, 0), a)
 let rec pf_add_zero_r := {a} => if (is_zero(a)) { t } else { pf_add_zero_r(nat_pred(a)) }
 
-let T_dbl_cong := {a : Tree, b : Tree, e : Eq(a, b)} -> Eq(Nat.dbl(a), Nat.dbl(b))
-let pf_dbl_cong := {_a, _b, _e} => t
-
-let T_cons_cong := {h : Tree, a : Tree, b : Tree, e : Eq(a, b)} -> Eq(cons(h, a), cons(h, b))
-let pf_cons_cong := {_h, _a, _b, _e} => t
-
-let T_eq_trans := {x : Tree, y : Tree, z : Tree, e1 : Eq(x, y), e2 : Eq(y, z)} -> Eq(x, z)
-let pf_eq_trans := {_x, _y, _z, _e1, _e2} => t
-
-let T_eq_sym := {x : Tree, y : Tree, e : Eq(x, y)} -> Eq(y, x)
-let pf_eq_sym := {_x, _y, _e} => t
-
-let T_bin_succ_cong := {a : Tree, b : Tree, e : Eq(a, b)} -> Eq(bin_succ(a), bin_succ(b))
-let pf_bin_succ_cong := {_a, _b, _e} => t
-
-let T_eq_to_path_nat := {a : Tree, b : Nat, e : Eq(a, b)} -> Path(Nat, a, b)
-let pf_eq_to_path_nat := {_a, _b, _e} => t
-
-let T_eq_to_path_bin := {a : Tree, b : BinNat, e : Eq(a, b)} -> Path(BinNat, a, b)
-let pf_eq_to_path_bin := {_a, _b, _e} => t
-
 let T_bin_succ_nat := {b : BinNat} -> Eq(bin_to_nat(bin_succ(b)), succ(bin_to_nat(b)))
 let rec pf_bin_succ_nat := {b} =>
+	seq(bin_succ([]),
+	seq(bin_to_nat([]),
 	if (b.is_nil) { t }
 	else if (b.head) {
-		seq(as(T_dbl_cong, pf_dbl_cong)(bin_to_nat(bin_succ(b.tail)), succ(bin_to_nat(b.tail)), pf_bin_succ_nat(b.tail)),
+		seq(pf_bin_succ_nat(b.tail),
 		seq(as(T_add_succ_r, pf_add_succ_r)(bin_to_nat(b.tail), bin_to_nat(b.tail)), t))
 	}
-	else { t }
+	else { t }))
 
-let T_ntb_acc_nat := {n : Nat, acc : BinNat} -> Eq(bin_to_nat(nat_to_bin_acc(n, acc)), Nat.add(n, bin_to_nat(acc)))
+let T_ntb_acc_nat := {n : Nat, acc : BinNat} -> Eq(bin_to_nat(bin_of_nat_acc(n, acc)), Nat.add(n, bin_to_nat(acc)))
 let rec pf_ntb_acc_nat := {n, acc} =>
+	seq(bin_succ([]),
+	seq(bin_to_nat([]),
+	seq(bin_of_nat_acc(0, []),
 	if (is_zero(n)) { t }
 	else {
 		seq(as(T_bin_succ_nat, pf_bin_succ_nat)(acc),
 		seq(as(T_add_succ_r, pf_add_succ_r)(nat_pred(n), bin_to_nat(acc)),
 		seq(pf_ntb_acc_nat(nat_pred(n), bin_succ(acc)), t)))
-	}
+	})))
 
 let T_linv_eq := {n : Nat} -> Eq(bin_to_nat(bin_of_nat(n)), n)
 let pf_linv_eq := {n} =>
 	seq(as(T_ntb_acc_nat, pf_ntb_acc_nat)(n, []), seq(as(T_add_zero_r, pf_add_zero_r)(n), t))
 
 /// Left inverse: `bin_to_nat(bin_of_nat(n)) = n`
-bin_linv : {n : Nat} -> Path(Nat, bin_to_nat(bin_of_nat(n)), n) :=>
-	as(T_eq_to_path_nat, pf_eq_to_path_nat)(bin_to_nat(bin_of_nat(n)), n, as(T_linv_eq, pf_linv_eq)(n))
+let bin_linv := as(T_linv_eq, pf_linv_eq)
 
-let T_ntb_cong_n := {a : Tree, b : Tree, e : Eq(a, b), acc : Tree} -> Eq(nat_to_bin_acc(a, acc), nat_to_bin_acc(b, acc))
-let pf_ntb_cong_n := {_a, _b, _e, _acc} => t
+let T_add_cong_r := {x : Nat, a : Nat, b : Nat, e : Eq(a, b)} -> if (is_leaf(e)) { Eq(Nat.add(x, a), Nat.add(x, b)) } else { Unit }
+let pf_add_cong_r := {_x, _a, _b, _e} => t
 
 /// Commutation of `2n + 1` with O(1) `cons(false, _)`
-let T_ntb_dbl1_acc := {n : Nat, acc : Tree} -> Eq(nat_to_bin_acc(Nat.dbl(n), cons(false, acc)), cons(false, nat_to_bin_acc(n, acc)))
+let T_ntb_dbl1_acc := {n : Nat, acc : BinNat} -> Eq(bin_of_nat_acc(Nat.dbl(n), cons(false, acc)), cons(false, bin_of_nat_acc(n, acc)))
 let rec pf_ntb_dbl1_acc := {n, acc} =>
+	seq(bin_succ([]),
+	seq(bin_of_nat_acc(0, []),
 	if (is_zero(n)) { t }
 	else {
 		let k := nat_pred(n)
-		seq(as(T_ntb_cong_n, pf_ntb_cong_n)(Nat.add(k, succ(k)), succ(Nat.add(k, k)), as(T_add_succ_r, pf_add_succ_r)(k, k), cons(true, acc)),
-		seq(pf_ntb_dbl1_acc(k, bin_succ(acc)), t))
-	}
+		seq(as(T_add_cong_r, pf_add_cong_r)(k, n, succ(k), t),
+		seq(as(T_add_succ_r, pf_add_succ_r)(k, k),
+		seq(pf_ntb_dbl1_acc(k, bin_succ(acc)), t)))
+	}))
 
 /// Commutation of `2n + 2` with O(1) `cons(true, _)`
-let T_ntb_dbl2_acc := {n : Nat, acc : Tree} -> Eq(nat_to_bin_acc(Nat.dbl(n), cons(true, acc)), cons(true, nat_to_bin_acc(n, acc)))
+let T_ntb_dbl2_acc := {n : Nat, acc : BinNat} -> Eq(bin_of_nat_acc(Nat.dbl(n), cons(true, acc)), cons(true, bin_of_nat_acc(n, acc)))
 let rec pf_ntb_dbl2_acc := {n, acc} =>
+	seq(bin_succ([]),
+	seq(bin_of_nat_acc(0, []),
 	if (is_zero(n)) { t }
 	else {
 		let k := nat_pred(n)
-		seq(as(T_ntb_cong_n, pf_ntb_cong_n)(Nat.add(k, succ(k)), succ(Nat.add(k, k)), as(T_add_succ_r, pf_add_succ_r)(k, k), cons(false, bin_succ(acc))),
-		seq(pf_ntb_dbl2_acc(k, bin_succ(acc)), t))
-	}
+		seq(as(T_add_cong_r, pf_add_cong_r)(k, n, succ(k), t),
+		seq(as(T_add_succ_r, pf_add_succ_r)(k, k),
+		seq(pf_ntb_dbl2_acc(k, bin_succ(acc)), t)))
+	}))
 
+/// Right inverse: `bin_of_nat(bin_to_nat(b)) = b`
 let T_rinv_eq := {b : BinNat} -> Eq(bin_of_nat(bin_to_nat(b)), b)
 let rec pf_rinv_eq := {b} =>
+	seq(bin_to_nat([]),
+	seq(bin_of_nat_acc(0, []),
 	if (b.is_nil) { t }
 	else if (b.head) {
 		seq(pf_rinv_eq(b.tail),
-		seq(as(T_ntb_dbl2_acc, pf_ntb_dbl2_acc)(bin_to_nat(b.tail), []),
-		seq(as(T_eq_trans, pf_eq_trans)(
-			nat_to_bin_acc(Nat.dbl(bin_to_nat(b.tail)), [true]),
-			cons(true, nat_to_bin_acc(bin_to_nat(b.tail), [])),
-			cons(true, b.tail),
-			t, t), t)))
+		seq(as(T_ntb_dbl2_acc, pf_ntb_dbl2_acc)(bin_to_nat(b.tail), []), t))
 	}
 	else {
 		seq(pf_rinv_eq(b.tail),
-		seq(as(T_ntb_dbl1_acc, pf_ntb_dbl1_acc)(bin_to_nat(b.tail), []),
-		seq(as(T_eq_trans, pf_eq_trans)(
-			nat_to_bin_acc(Nat.dbl(bin_to_nat(b.tail)), [false]),
-			cons(false, nat_to_bin_acc(bin_to_nat(b.tail), [])),
-			cons(false, b.tail),
-			t, t), t)))
-	}
-
-/// Right inverse: `bin_of_nat(bin_to_nat(b)) = b`
-bin_rinv : {b : BinNat} -> Path(BinNat, bin_of_nat(bin_to_nat(b)), b) :=>
-	as(T_eq_to_path_bin, pf_eq_to_path_bin)(bin_of_nat(bin_to_nat(b)), b, as(T_rinv_eq, pf_rinv_eq)(b))
+		seq(as(T_ntb_dbl1_acc, pf_ntb_dbl1_acc)(bin_to_nat(b.tail), []), t))
+	}))
+let bin_rinv := as(T_rinv_eq, pf_rinv_eq)
 
 /// Kernel-checked type equivalence `Equiv(Nat, BinNat)` (bijective base-2!)
 bin_equiv : Equiv(Nat, BinNat) := pair(
@@ -156,39 +135,27 @@ bin_equiv : Equiv(Nat, BinNat) := pair(
 
 // ---- 3. O(log n) Binary Addition, Multiplication, and Comparison
 
-/// Bijective base-2 addition with carry `c : BinNat` (`[]` = 0, `[false]` = 1 — all-`BinNat` args so zero `as` cuts needed)
-rec bin_add_c : {a : BinNat, b : BinNat, c : BinNat} -> BinNat :=>
-	if (a.is_nil) { if (c.is_nil) { b } else { bin_succ(b) } }
-	else if (b.is_nil) { if (c.is_nil) { a } else { bin_succ(a) } }
+/// Bijective base-2 addition on `BinNat`
+rec bin_add : {a : BinNat, b : BinNat} -> BinNat :=>
+	seq(bin_succ([]),
+	if (a.is_nil) { b }
+	else if (b.is_nil) { a }
 	else if (a.head) {
-		if (b.head) {
-			if (c.is_nil) { cons(true, bin_add_c(a.tail, b.tail, [false])) }
-			else { cons(false, bin_succ(bin_add_c(a.tail, b.tail, [false]))) }
-		}
-		else {
-			if (c.is_nil) { cons(false, bin_add_c(a.tail, b.tail, [false])) }
-			else { cons(true, bin_add_c(a.tail, b.tail, [false])) }
-		}
+		if (b.head) { cons(true, bin_succ(bin_add(a.tail, b.tail))) }
+		else { cons(false, bin_succ(bin_add(a.tail, b.tail))) }
 	}
 	else {
-		if (b.head) {
-			if (c.is_nil) { cons(false, bin_add_c(a.tail, b.tail, [false])) }
-			else { cons(true, bin_add_c(a.tail, b.tail, [false])) }
-		}
-		else {
-			if (c.is_nil) { cons(true, bin_add_c(a.tail, b.tail, [])) }
-			else { cons(false, bin_add_c(a.tail, b.tail, [false])) }
-		}
-	}
-
-/// O(log n) addition on `BinNat`
-bin_add : {a : BinNat, b : BinNat} -> BinNat :=> bin_add_c(a, b, [])
+		if (b.head) { cons(false, bin_succ(bin_add(a.tail, b.tail))) }
+		else { cons(true, bin_add(a.tail, b.tail)) }
+	})
 
 /// O(log a * log b) multiplication on `BinNat`
 rec bin_mul : {a : BinNat, b : BinNat} -> BinNat :=>
+	seq(bin_dbl([]),
+	seq(bin_add([], []),
 	if (a.is_nil) { [] }
-	else if (a.head) { (bin_add : BinNat -> BinNat -> BinNat)((bin_dbl : BinNat -> BinNat)(b), (bin_dbl : BinNat -> BinNat)(bin_mul(a.tail, b))) }
-	else { (bin_add : BinNat -> BinNat -> BinNat)(b, (bin_dbl : BinNat -> BinNat)(bin_mul(a.tail, b))) }
+	else if (a.head) { bin_add(bin_dbl(b), bin_dbl(bin_mul(a.tail, b))) }
+	else { bin_add(b, bin_dbl(bin_mul(a.tail, b))) }))
 
 /// O(log n) `<=` comparison on `BinNat` with tie-breaker `tie` (`true` = `<=`, `false` = `<`)
 rec bin_le_tie : {a : BinNat, b : BinNat, tie : Bool} -> Bool :=>
@@ -214,63 +181,33 @@ dbl1_spec : Nat -> Nat := {n} => succ(Nat.dbl(n))
 /// Commutation of `dbl1_spec` with O(1) `bin_dbl1` (`cons(false, _)`)
 let T_dbl1_comm_eq := {n : Nat} -> Eq(bin_of_nat(dbl1_spec(n)), bin_dbl1(bin_of_nat(n)))
 let pf_dbl1_comm_eq := {n} => seq(as(T_ntb_dbl1_acc, pf_ntb_dbl1_acc)(n, []), t)
-
-pf_bin_dbl1_comm : {n : Nat} -> Path(BinNat, bin_of_nat(dbl1_spec(n)), bin_dbl1(bin_of_nat(n))) :=> {
-	let ntb : Nat -> BinNat := bin_of_nat
-	as(T_eq_to_path_bin, pf_eq_to_path_bin)(bin_of_nat(dbl1_spec(n)), bin_dbl1(ntb(n)), as(T_dbl1_comm_eq, pf_dbl1_comm_eq)(n))
-}
+let pf_bin_dbl1_comm := as(T_dbl1_comm_eq, pf_dbl1_comm_eq)
 
 /// Direct `iso_guard`-ready proof: `Path(Nat -> Nat, succ, {a} => bin_to_nat(bin_succ(bin_of_nat(a))))`
-let T_btn_cong := {x : Tree, y : Tree, e : Eq(x, y)} -> Eq(bin_to_nat(x), bin_to_nat(y))
-let pf_btn_cong := {_x, _y, _e} => t
-
-let T_succ_cong := {x : Tree, y : Tree, e : Eq(x, y)} -> Eq(succ(x), succ(y))
-let pf_succ_cong := {_x, _y, _e} => t
-
-pf_succ_iso : Path(Nat -> Nat, succ, {a} => bin_to_nat(bin_succ(bin_of_nat(a)))) := {a} => {
-	let ntb : Nat -> BinNat := bin_of_nat
-	let e1 := as(T_bin_succ_nat, pf_bin_succ_nat)(ntb(a))
-	let e2 := as(T_succ_cong, pf_succ_cong)(bin_to_nat(ntb(a)), a, as(T_linv_eq, pf_linv_eq)(a))
-	let e12 := as(T_eq_trans, pf_eq_trans)(
-		bin_to_nat(bin_succ(ntb(a))),
-		succ(bin_to_nat(ntb(a))),
-		succ(a),
-		e1, e2)
-	as({x : Nat, y : Tree, e : Eq(y, x)} -> Path(Nat, x, y), {_x, _y, _e} => t)(
-		succ(a),
-		bin_to_nat(bin_succ(ntb(a))),
-		e12)
-}
+pf_succ_iso : Path(Nat -> Nat, succ, {a} => bin_to_nat(bin_succ(bin_of_nat(a)))) := {a} =>
+	seq(as(T_bin_succ_nat, pf_bin_succ_nat)(bin_of_nat(a)),
+	seq(bin_linv(a), t))
 
 /// Tier-1 `View(Nat -> Nat)` swapping O(n) `2n + 1` to O(1) `bin_dbl1`
-let T_of_equiv_nb := {u : Unit, label : Tree, e : Equiv(Nat, BinNat), f : Nat -> Nat, g : BinNat -> BinNat, comm : {a : Nat} -> Path(BinNat, e.fst(f(a)), g(e.fst(a)))} -> View(Nat -> Nat)
-view_dbl1_binnat : Unit -> View(Nat -> Nat) := {u} => as(T_of_equiv_nb, {_u, label, e, f, g, comm} => View.of_equiv(label, Nat, BinNat, e, f, g, comm))(
-	u, "binnat-dbl1", bin_equiv, dbl1_spec, bin_dbl1, pf_bin_dbl1_comm)
+view_dbl1_binnat : Unit -> View(Nat -> Nat) := {u} => {
+	let e := pair(bin_of_nat, pair(bin_to_nat, pair(as(Unit -> T_linv_eq, {_} => pf_linv_eq)(u), bin_rinv)))
+	View.of_equiv("binnat-dbl1", Nat, BinNat, e, dbl1_spec, bin_dbl1, pf_bin_dbl1_comm)
+}
 
 /// Tier-1 fused 2-stage pipeline (`2(2n+1)+1 = 4n+3` via `cons(false, cons(false, to(n)))`, zero intermediate round-trip!)
-let T_fuse_equiv_nb := {u : Unit, label : Tree, e : Equiv(Nat, BinNat),
-	f1 : Nat -> Nat, g1 : BinNat -> BinNat, comm1 : {a : Nat} -> Path(BinNat, e.fst(f1(a)), g1(e.fst(a))),
-	f2 : Nat -> Nat, g2 : BinNat -> BinNat, comm2 : {a : Nat} -> Path(BinNat, e.fst(f2(a)), g2(e.fst(a)))} -> View(Nat -> Nat)
-view_quad3_binnat_fused : Unit -> View(Nat -> Nat) := {u} => as(T_fuse_equiv_nb, {_u, label, e, f1, g1, c1, f2, g2, c2} => View.fuse_equiv(Nat, BinNat, label, e, f1, g1, c1, f2, g2, c2))(
-	u, "binnat-quad3-fused", bin_equiv,
-	dbl1_spec, bin_dbl1, pf_bin_dbl1_comm,
-	dbl1_spec, bin_dbl1, pf_bin_dbl1_comm)
+view_quad3_binnat_fused : Unit -> View(Nat -> Nat) := {u} => {
+	let e := pair(bin_of_nat, pair(bin_to_nat, pair(as(Unit -> T_linv_eq, {_} => pf_linv_eq)(u), bin_rinv)))
+	let comm := as(Unit -> T_dbl1_comm_eq, {_} => pf_dbl1_comm_eq)(u)
+	View.fuse_equiv(Nat, BinNat, "binnat-quad3-fused", e,
+		dbl1_spec, bin_dbl1, comm,
+		dbl1_spec, bin_dbl1, comm)
+}
 
-/// Carry & left-successor lemmas for `bin_add_c`
-let T_badd_carry := {a : BinNat, b : BinNat} -> Eq(bin_add_c(a, b, [false]), bin_succ(bin_add_c(a, b, [])))
-let rec pf_badd_carry := {a, b} =>
-	if (a.is_nil) { t }
-	else if (b.is_nil) { t }
-	else if (a.head) {
-		if (b.head) { t } else { t }
-	}
-	else {
-		if (b.head) { t }
-		else { seq(pf_badd_carry(a.tail, b.tail), t) }
-	}
-
-let T_badd_succ_l := {a : BinNat, b : BinNat} -> Eq(bin_add_c(bin_succ(a), b, []), bin_succ(bin_add_c(a, b, [])))
+/// Left-successor lemma for `bin_add`
+let T_badd_succ_l := {a : BinNat, b : BinNat} -> Eq(bin_add(bin_succ(a), b), bin_succ(bin_add(a, b)))
 let rec pf_badd_succ_l := {a, b} =>
+	seq(bin_succ([]),
+	seq(bin_add([], []),
 	if (a.is_nil) {
 		if (b.is_nil) { t } else if (b.head) { t } else { t }
 	}
@@ -278,101 +215,63 @@ let rec pf_badd_succ_l := {a, b} =>
 		if (a.head) { t } else { t }
 	}
 	else if (a.head) {
-		if (b.head) {
-			let u1 := bin_add_c(bin_succ(a.tail), b.tail, [false])
-			let u2 := bin_succ(bin_add_c(bin_succ(a.tail), b.tail, []))
-			let u3 := bin_succ(bin_succ(bin_add_c(a.tail, b.tail, [])))
-			let u4 := bin_succ(bin_add_c(a.tail, b.tail, [false]))
-			let e12 := as(T_badd_carry, pf_badd_carry)(bin_succ(a.tail), b.tail)
-			let e23 := as(T_bin_succ_cong, pf_bin_succ_cong)(
-				bin_add_c(bin_succ(a.tail), b.tail, []),
-				bin_succ(bin_add_c(a.tail, b.tail, [])),
-				pf_badd_succ_l(a.tail, b.tail))
-			let e43 := as(T_bin_succ_cong, pf_bin_succ_cong)(
-				bin_add_c(a.tail, b.tail, [false]),
-				bin_succ(bin_add_c(a.tail, b.tail, [])),
-				as(T_badd_carry, pf_badd_carry)(a.tail, b.tail))
-			let e13 := as(T_eq_trans, pf_eq_trans)(u1, u2, u3, e12, e23)
-			let e14 := as(T_eq_trans, pf_eq_trans)(u1, u3, u4, e13, as(T_eq_sym, pf_eq_sym)(u4, u3, e43))
-			as(T_cons_cong, pf_cons_cong)(false, u1, u4, e14)
-		}
-		else {
-			let u1 := bin_add_c(bin_succ(a.tail), b.tail, [])
-			let u2 := bin_succ(bin_add_c(a.tail, b.tail, []))
-			let u3 := bin_add_c(a.tail, b.tail, [false])
-			let e12 := pf_badd_succ_l(a.tail, b.tail)
-			let e32 := as(T_badd_carry, pf_badd_carry)(a.tail, b.tail)
-			let e13 := as(T_eq_trans, pf_eq_trans)(u1, u2, u3, e12, as(T_eq_sym, pf_eq_sym)(u3, u2, e32))
-			as(T_cons_cong, pf_cons_cong)(true, u1, u3, e13)
-		}
+		if (b.head) { seq(pf_badd_succ_l(a.tail, b.tail), t) }
+		else { seq(pf_badd_succ_l(a.tail, b.tail), t) }
 	}
 	else {
-		if (b.head) { t }
-		else { seq(as(T_badd_carry, pf_badd_carry)(a.tail, b.tail), t) }
-	}
+		if (b.head) { t } else { t }
+	}))
 
 let T_ntb_add_acc := {a : Nat, x : BinNat, y : BinNat} ->
-	Eq(nat_to_bin_acc(a, bin_add(x, y)), bin_add(nat_to_bin_acc(a, x), y))
+	Eq(bin_of_nat_acc(a, bin_add(x, y)), bin_add(bin_of_nat_acc(a, x), y))
 let rec pf_ntb_add_acc := {a, x, y} =>
+	seq(bin_succ([]),
+	seq(bin_add([], []),
+	seq(bin_of_nat_acc(0, []),
+	seq(as(T_badd_succ_l, pf_badd_succ_l)([], []),
 	if (is_zero(a)) { t }
 	else {
 		seq(as(T_badd_succ_l, pf_badd_succ_l)(x, y),
 		seq(pf_ntb_add_acc(nat_pred(a), bin_succ(x), y), t))
-	}
+	}))))
 
-let T_ntb_acc_split := {a : Nat, b : Nat, acc : Tree} ->
-	Eq(nat_to_bin_acc(Nat.add(a, b), acc), nat_to_bin_acc(b, nat_to_bin_acc(a, acc)))
+let T_ntb_acc_split := {a : Nat, b : Nat, acc : BinNat} ->
+	Eq(bin_of_nat_acc(Nat.add(a, b), acc), bin_of_nat_acc(b, bin_of_nat_acc(a, acc)))
 let rec pf_ntb_acc_split := {a, b, acc} =>
-	if (is_zero(a)) { t } else { pf_ntb_acc_split(nat_pred(a), b, bin_succ(acc)) }
+	seq(bin_succ([]),
+	seq(bin_of_nat_acc(0, []),
+	if (is_zero(a)) { t } else { pf_ntb_acc_split(nat_pred(a), b, bin_succ(acc)) }))
 
 let T_add_comm := {a : Nat, b : Nat} -> Eq(Nat.add(a, b), Nat.add(b, a))
 let rec pf_add_comm := {a, b} =>
 	if (is_zero(a)) { seq(as(T_add_zero_r, pf_add_zero_r)(b), t) }
-	else { seq(pf_add_comm(nat_pred(a), b), seq(as(T_add_succ_r, pf_add_succ_r)(b, nat_pred(a)), t)) }
+	else {
+		let k := nat_pred(a)
+		seq(as(T_add_cong_r, pf_add_cong_r)(b, a, succ(k), t),
+		seq(pf_add_comm(k, b),
+		seq(as(T_add_succ_r, pf_add_succ_r)(b, k), t)))
+	}
 
 let T_bin_add_comm_eq := {a : Nat, b : Nat} -> Eq(bin_of_nat(Nat.add(a, b)), bin_add(bin_of_nat(a), bin_of_nat(b)))
 let pf_bin_add_comm_eq := {a, b} =>
 	seq(as(T_add_comm, pf_add_comm)(a, b),
 	seq(as(T_ntb_acc_split, pf_ntb_acc_split)(b, a, []),
 	seq(as(T_ntb_add_acc, pf_ntb_add_acc)(a, [], bin_of_nat(b)), t)))
-
-pf_bin_add_comm : {a : Nat, b : Nat} -> Path(BinNat, bin_of_nat(Nat.add(a, b)), bin_add(bin_of_nat(a), bin_of_nat(b))) :=> {
-	let ntb : Nat -> BinNat := bin_of_nat
-	as(T_eq_to_path_bin, pf_eq_to_path_bin)(
-		bin_of_nat(Nat.add(a, b)),
-		bin_add(ntb(a), ntb(b)),
-		as(T_bin_add_comm_eq, pf_bin_add_comm_eq)(a, b))
-}
+let pf_bin_add_comm := as(T_bin_add_comm_eq, pf_bin_add_comm_eq)
 
 /// Direct `iso_guard_2`-ready proof: `Path(Nat -> Nat -> Nat, Nat.add, {a, b} => bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b))))`
-pf_add_iso : Path(Nat -> Nat -> Nat, Nat.add, {a, b} => bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b)))) := {a, b} => {
-	let e1 := as(T_bin_add_comm_eq, pf_bin_add_comm_eq)(a, b)
-	let e2 := as(T_btn_cong, pf_btn_cong)(
-		bin_add(bin_of_nat(a), bin_of_nat(b)),
-		bin_of_nat(Nat.add(a, b)),
-		as(T_eq_sym, pf_eq_sym)(bin_of_nat(Nat.add(a, b)), bin_add(bin_of_nat(a), bin_of_nat(b)), e1))
-	let e3 := as(T_linv_eq, pf_linv_eq)(Nat.add(a, b))
-	let e23 := as(T_eq_trans, pf_eq_trans)(
-		bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b))),
-		bin_to_nat(bin_of_nat(Nat.add(a, b))),
-		Nat.add(a, b),
-		e2, e3)
-	as({x : Nat, y : Tree, e : Eq(y, x)} -> Path(Nat, x, y), {_x, _y, _e} => t)(
-		Nat.add(a, b),
-		bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b))),
-		e23)
-}
+pf_add_iso : Path(Nat -> Nat -> Nat, Nat.add, {a, b} => bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b)))) := {a, b} =>
+	seq(pf_bin_add_comm(a, b),
+	seq(bin_linv(Nat.add(a, b)), t))
 
 /// Pure-`BinNat` conjugated addition (runtime runs `bin_of_nat`, `bin_add`, `bin_to_nat` directly)
-add_binnat_fast : Nat -> Nat -> Nat := {a, b} => (bin_to_nat : BinNat -> Nat)(bin_add((bin_of_nat : Nat -> BinNat)(a), (bin_of_nat : Nat -> BinNat)(b)))
+add_binnat_fast : Nat -> Nat -> Nat := {a, b} => bin_to_nat(bin_add(bin_of_nat(a), bin_of_nat(b)))
 
 /// Tier-1 `View(Nat -> Nat -> Nat)` swapping `Nat.add` to O(log n) `bin_add` via `View.of_equiv2`
-let T_of_equiv2_nb := {u : Unit,
-	label : Tree, eA : Equiv(Nat, BinNat), eC : Equiv(Nat, BinNat),
-	f : Nat -> Nat -> Nat, g : BinNat -> BinNat -> BinNat, comm : {a : Nat, b : Nat} -> Path(BinNat, eC.fst(f(a, b)), g(eA.fst(a), eA.fst(b)))} -> View(Nat -> Nat -> Nat)
-
-view_add_binnat : Unit -> View(Nat -> Nat -> Nat) := {u} => as(T_of_equiv2_nb, {_u, label, eA, eC, f, g, comm} => View.of_equiv2(Nat, BinNat, Nat, BinNat, label, eA, eC, f, g, comm))(
-	u, "binnat-add", bin_equiv, bin_equiv, Nat.add, bin_add, pf_bin_add_comm)
+view_add_binnat : Unit -> View(Nat -> Nat -> Nat) := {u} => {
+	let e := pair(bin_of_nat, pair(bin_to_nat, pair(as(Unit -> T_linv_eq, {_} => pf_linv_eq)(u), bin_rinv)))
+	View.of_equiv2(Nat, BinNat, Nat, BinNat, "binnat-add", e, e, Nat.add, bin_add, pf_bin_add_comm)
+}
 
 // ---- 5. Whole-Structure `MonoidOn` Transport (`NatAddMonoidOn` -> `BinNatAddMonoidOn`)
 let T_add_assoc := {a : Nat, b : Nat, c : Nat} -> Path(Nat, Nat.add(Nat.add(a, b), c), Nat.add(a, Nat.add(b, c)))
@@ -381,6 +280,9 @@ let rec pf_add_assoc := {a, b, c} => if (is_zero(a)) { t } else { pf_add_assoc(n
 NatAddMonoidOn : MonoidOn(Nat) := MonoidOn.new(
 	Nat, 0, Nat.add, {_x} => t, as(T_add_zero_r, pf_add_zero_r), as(T_add_assoc, pf_add_assoc))
 
-let T_transport_equiv := {u : Unit, e : Equiv(BinNat, Nat), m_b : MonoidOn(Nat)} -> MonoidOn(BinNat)
-BinNatAddMonoidOn : Unit -> MonoidOn(BinNat) := {u} =>
-	as(T_transport_equiv, {_u, e, m_b} => MonoidOn.transport_equiv(BinNat, Nat, e, m_b))(u, Equiv.sym(Nat, BinNat, bin_equiv), NatAddMonoidOn)
+BinNatAddMonoidOn : Unit -> MonoidOn(BinNat) := {u} => {
+	let e := pair(bin_of_nat, pair(bin_to_nat, pair(
+		as(Unit -> T_linv_eq, {_} => pf_linv_eq)(u),
+		as(Unit -> T_rinv_eq, {_} => pf_rinv_eq)(u))))
+	MonoidOn.transport_equiv(BinNat, Nat, Equiv.sym(Nat, BinNat, e), NatAddMonoidOn)
+}

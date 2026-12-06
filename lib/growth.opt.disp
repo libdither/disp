@@ -3,10 +3,12 @@ open use "std.disp"
 open use "growth.disp"
 
 let LN := List(Nat)
-let app_spec := List.append
+let raw_list := use raw "list.disp"
+let app_spec := (raw_list.append : LN -> LN -> LN)
+let len_spec := (raw_list.length : LN -> Nat)
 
 // 1. `sizes_upto`: O(k) single-triage descending accumulator vs O(k^2) `append([k])` spec
-let rec sizes_acc := {k, acc} =>
+let rec sizes_acc : Nat -> LN -> LN := {k, acc} =>
 	triage(acc, {_} => acc, {_l, p} => sizes_acc(p, cons(k, acc)), k)
 let sizes_fast : Nat -> LN := {k} => sizes_acc(k, [])
 
@@ -32,9 +34,9 @@ let rec pf_all_zero := {xs} =>
 all_zero := { new := all_zero_fast; proof := pf_all_zero }
 
 // 3. `degree`: single-triage length minus 1 (avoids triaging `len_fast` call)
-let rec len_fast := {xs} => triage(zero, {_} => zero, {_h, tl} => succ(len_fast(tl)), xs)
+let rec len_fast : LN -> Nat := {xs} => triage(zero, {_} => zero, {_h, tl} => succ(len_fast(tl)), xs)
 let degree_fast : LN -> Nat := {coeffs} => triage(zero, {_} => zero, {_h, tl} => len_fast(tl), coeffs)
 let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }
-let T_pf_len := {xs : LN} -> Eq(len_fast(xs), List.len(xs))
+let T_pf_len := {xs : LN} -> Eq(len_fast(xs), len_spec(xs))
 let pf_degree := {coeffs} => if (coeffs.is_nil) { t } else { as(T_pf_len, pf_len)(coeffs.tail) }
 degree := { new := degree_fast; proof := pf_degree }

@@ -1,7 +1,7 @@
 // Tests for `lib/search/repr_binnat.disp` (`Nat <-> BinNat` bijective base-2 binary naturals):
 //   - kernel-checked `Equiv(Nat, BinNat)`, O(1) `bin_dbl1`, O(log n) `bin_add`, `bin_mul`, `bin_le`
 //   - verified `View.of_equiv`, `View.of_equiv2`, fused `View.fuse_equiv`, and `BinNatAddMonoidOn`
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../traits/algebra.disp"
 open use "refine.disp"

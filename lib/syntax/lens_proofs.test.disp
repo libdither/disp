@@ -2,7 +2,7 @@
 // Every theorem below is checked directly by Disp's self-verified kernel (`why_at` = YES).
 // lint-allow-file(no-tree-type)
 
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use raw "../prelude.disp"
 open use raw "lens.disp"
 

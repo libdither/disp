@@ -1,7 +1,7 @@
 // Unified verification verdict (`Verdict`: `"Proved"`, `"Open"`, `Refuted(w)`, `OpenOn(reason)`).
 // `use raw "verdict.disp"` loads the bootstrap `Verdict.*` methods; `use "verdict.disp"`
 // checks them against `Verdict` and adds `Option`-returning accessors and PascalCase constructors.
-open use "kernel/prelude.disp"
+open use "surface.disp"
 open use "option.disp"
 
 raw {

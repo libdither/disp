@@ -1,0 +1,94 @@
+// ============================================================================
+// Sub-Universes & Worlds: SetType_0 (h-sets), TotalType_0, FinType (finite)
+// lint-allow-file(no-tree-type, prefer-impl-namespace)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "surface.disp"
+open use "base.disp"
+open use "data.disp"
+
+// ---- Decidable structural equality on `Unit`, `Bool`, `Nat` ----
+
+unit_eq : Unit -> Unit -> Bool := {_x, _y} => true
+bool_eq : Bool -> Bool -> Bool := {x, y} => if (x) { y } else { not(y) }
+
+rec nat_eq : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { is_zero(b) }
+	else if (is_zero(b)) { false }
+	else { nat_eq(nat_pred(a), nat_pred(b)) }
+
+rec nat_eq_refl : {x : Nat} -> Eq(nat_eq(x, x), true) :=>
+	if (is_zero(x)) { t } else { nat_eq_refl(nat_pred(x)) }
+
+rec nat_eq_sound : {x : Nat, y : Nat} -> Eq(nat_eq(x, y), true) -> Eq(x, y) :=>
+	if (is_zero(x)) {
+		if (is_zero(y)) { {_e} => t } else { {_e} => t }
+	}
+	else if (is_zero(y)) { {_e} => t }
+	else { {e} => seq(nat_eq_sound(nat_pred(x), nat_pred(y), e), t) }
+
+// ---- HSet: h-sets with decidable, sound equality ----
+
+HSet : Type_1 :=
+	Sigma(Type_0, {A} =>
+		Sigma(A -> A -> Bool, {eq} =>
+			Pair({x : A} -> Eq(eq(x, x), true), {x : A, y : A} -> Eq(eq(x, y), true) -> Eq(x, y))))
+
+set_unit : HSet :=
+	pair(Unit, pair(unit_eq, pair({_x} => t, {x, y} =>
+		triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))))
+
+set_bool : HSet :=
+	pair(Bool, pair(bool_eq, pair({x} => if (x) { t } else { t }, {x, y} =>
+		if (x) { if (y) { {_e} => t } else { {_e} => t } }
+		else { if (y) { {_e} => t } else { {_e} => t } })))
+
+set_nat : HSet :=
+	pair(Nat, pair(nat_eq, pair(nat_eq_refl, nat_eq_sound)))
+
+// ---- TotalPred: decidable tree-predicate types ----
+
+TotalPred : Type_0 := Tree -> Bool
+
+total_as_type : TotalPred -> Type_0 := {P} => Data(P)
+total_bool : TotalPred := Bool
+total_nat : TotalPred := Nat
+
+// ---- FinType: finite enumerable types with exhaustiveness proof ----
+
+rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
+	triage(false, {_c} => false, {hd, tl} => if (hd == x) { true } else { list_mem(tl, x) }, xs)
+
+/// A finite type carries a decidable carrier predicate `P`, an explicit list `xs : ListP(P)`,
+/// and a proof that every inhabitant of `Data(P)` appears in `xs`.
+FinType : Type_0 :=
+	Sigma(Tree -> Bool, {P} =>
+		Sigma(ListP(P), {xs} => {x : Data(P)} -> Eq(list_mem(xs, x), true)))
+
+fin_unit : FinType := pair(Unit, pair([t], {x} => triage(t, {_c} => t, {_l, _r} => t, x)))
+fin_bool : FinType := pair(Bool, pair([false, true], {x} => if (x) { t } else { t }))
+
+list_all : (Tree -> Bool) -> Tree -> Bool :=
+	{prop} => fix({self, xs} =>
+		triage(true, {_c} => true, {hd, tl} => if (prop(hd)) { self(tl) } else { false }, xs))
+
+list_any : (Tree -> Bool) -> Tree -> Bool :=
+	{prop} => fix({self, xs} =>
+		triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
+
+list_all_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_all)
+list_any_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_any)
+
+fin_all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+	let (xs, _exh) := F.snd
+	list_all_c(prop, xs)
+}
+fin_exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+	let (xs, _exh) := F.snd
+	list_any_c(prop, xs)
+}
+
+/// Pure, total, and finite function worlds
+PureFn : Type_0 -> Type_0 -> Type_0 := {A, B} => A -> B
+TotalFn : TotalPred -> TotalPred -> Type_0 := {P, Q} => Data(P) -> Data(Q)
+FinFn : FinType -> FinType -> Type_0 := {F, G} => Data(F.fst) -> Data(G.fst)

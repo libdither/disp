@@ -1,6 +1,6 @@
 // Standard natural number arithmetic & comparisons (`Nat.*`), unified across
 // raw kernel boot (`use raw "nat.disp"`) and checked user code (`use "nat.disp"`).
-open use "kernel/prelude.disp"
+open use "surface.disp"
 open use raw "guards.disp"
 open use "option.disp"
 open use "cmp.disp"
@@ -12,7 +12,7 @@ raw {
 	Nat.is_zero : Nat -> Bool := is_zero
 	Nat.is_succ : Nat -> Bool := is_succ
 	Nat.le : Nat -> Nat -> Bool := nat_le
-	Nat.lt : Nat -> Nat -> Bool := nat_lt
+	Nat.lt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(succ(a), b)
 
 	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.add : {a : Nat, b : Nat} -> Nat :=>
 		if (is_zero(a)) { b } else { succ(Nat.add(nat_pred(a), b)) }
@@ -20,11 +20,10 @@ raw {
 	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.saturating_sub : {a : Nat, b : Nat} -> Nat :=>
 		if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { Nat.saturating_sub(nat_pred(a), nat_pred(b)) }
 
-	let rec nat_chk_sub_spec := {a, b} =>
+	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.checked_sub : {a : Nat, b : Nat} -> Option(Nat) :=>
 		if (is_zero(b)) { Some(a) }
 		else if (is_zero(a)) { None }
-		else { nat_chk_sub_spec(nat_pred(a), nat_pred(b)) }
-	guard(fn2_equiv_guard(Nat, Nat)) Nat.checked_sub : Nat -> Nat -> Option(Nat) := nat_chk_sub_spec
+		else { Nat.checked_sub(nat_pred(a), nat_pred(b)) }
 
 	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.mul : {a : Nat, b : Nat} -> Nat :=>
 		if (is_zero(a)) { zero } else { Nat.add(b, Nat.mul(nat_pred(a), b)) }
@@ -37,16 +36,18 @@ raw {
 	rec Nat.halve : {n : Nat} -> Nat :=>
 		if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.halve(nat_pred(nat_pred(n)))) }
 
-	rec Nat.log2 : PartialFn(Nat, Nat) := {n} =>
-		if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.log2((Nat.halve : Nat -> Nat)(n))) }
+	rec log2_go : {fuel : Nat, n : Nat} -> Nat :=>
+		if (is_zero(fuel) || is_zero(n) || is_zero(nat_pred(n))) { zero }
+		else { succ(log2_go(nat_pred(fuel), Nat.halve(n))) }
+	Nat.log2 : Nat -> Nat := {n} => log2_go(n, n)
 
-	Nat.min : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { a } else { b }
-	Nat.max : {a : Nat, b : Nat} -> Nat :=> if (nat_le(a, b)) { b } else { a }
+	Nat.min : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { a } else { b }
+	Nat.max : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { b } else { a }
 }
 
-let rec nat_pow_spec := {base, exp} =>
-	if (is_zero(exp)) { 1 } else { Nat.mul(base, nat_pow_spec(base, nat_pred(exp))) }
+let nat_pow_spec := {base} => fix({self, exp} =>
+	if (is_zero(exp)) { 1 } else { Nat.mul(base, self(nat_pred(exp))) })
 guard(fn2_equiv_guard(Nat, Nat)) Nat.pow : Nat -> Nat -> Nat := nat_pow_spec
 
 Nat.cmp : Nat -> Nat -> Ordering := {a, b} =>
-	if (nat_le(a, b)) { if (nat_le(b, a)) { Equal } else { Less } } else { Greater }
+	if ((nat_le : Nat -> Nat -> Bool)(a, b)) { if ((nat_le : Nat -> Nat -> Bool)(b, a)) { Equal } else { Less } } else { Greater }

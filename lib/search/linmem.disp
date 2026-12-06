@@ -5,7 +5,7 @@
 // lookups (`lm_get`, `lm_uf_find`) follow the exact single-threaded assoc-list pattern that
 // `lowerAssocListToLinearMem` automatically lowers to O(1) Wasm-1 `Load`/`Store`, plus
 // kernel-verified read-after-write algebraic laws (`lm_law_get_set_same`, `lm_law_get_set_other`).
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use raw "../prelude.disp"
 open use raw "../nat.disp"
 open use raw "../list.disp"

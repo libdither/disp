@@ -103,27 +103,31 @@ describe("disp", () => {
       // checking that bypasses the public boundary.
       const t0 = Date.now()
       if (USE_SCOPE) scoped?.beginScope?.()
-      const r = runFile(
-        join(testsDir, file),
-        sharedSession
-          ? { session: sharedSession, ...(optInstaller ? { onParseItem: optInstaller.onParseItem } : {}) }
-          : {},
-      )
-      const peak = scoped?.stats?.().nodes ?? 0
-      if (peak > peakNodes) peakNodes = peak
-      // Reclaim per-file garbage at the file boundary. endScope (rust-eager native / wasm-eval) frees
-      // everything allocated this file EXCEPT the module cache's exported handles and any installed
-      // Wasm morphism programs — the kernel and any `use`d modules stay; the auto-verify scratch
-      // and this file's elaboration go. Backends without scoped reclamation (wasm/eager) fall
-      // back to the memo shed (the prior behavior). Both are pure-cache / live-tree-safe.
-      if (USE_SCOPE && scoped?.endScope) {
-        const roots = collectSessionRoots(sharedSession as Session<Tree>)
-        if (optInstaller) roots.push(...optInstaller.keepHandles())
-        scoped.endScope(roots)
+      let r: ReturnType<typeof runFile>
+      try {
+        r = runFile(
+          join(testsDir, file),
+          sharedSession
+            ? { session: sharedSession, ...(optInstaller ? { onParseItem: optInstaller.onParseItem } : {}) }
+            : {},
+        )
+      } finally {
+        const peak = scoped?.stats?.().nodes ?? 0
+        if (peak > peakNodes) peakNodes = peak
+        // Reclaim per-file garbage at the file boundary. endScope (rust-eager native / wasm-eval) frees
+        // everything allocated this file EXCEPT the module cache's exported handles and any installed
+        // Wasm morphism programs — the kernel and any `use`d modules stay; the auto-verify scratch
+        // and this file's elaboration go. Backends without scoped reclamation (wasm/eager) fall
+        // back to the memo shed (the prior behavior). Both are pure-cache / live-tree-safe.
+        if (USE_SCOPE && scoped?.endScope) {
+          const roots = collectSessionRoots(sharedSession as Session<Tree>)
+          if (optInstaller) roots.push(...optInstaller.keepHandles())
+          scoped.endScope(roots)
+        }
+        else scoped?.clearCaches?.()
+        finalNodes = scoped?.stats?.().nodes ?? finalNodes
+        finalFree = scoped?.stats?.().free ?? finalFree
       }
-      else scoped?.clearCaches?.()
-      finalNodes = scoped?.stats?.().nodes ?? finalNodes
-      finalFree = scoped?.stats?.().free ?? finalFree
       // Live progress. Vitest end-loads ALL worker console output in non-TTY runs
       // (flushed when the whole suite FILE completes — and this one file wraps the
       // ~80-file serial suite), so a long run is indistinguishable from a hang.

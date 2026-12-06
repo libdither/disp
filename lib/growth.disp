@@ -10,6 +10,7 @@ raw {
 	open use raw "prelude.disp"
 	open use raw "option.disp"
 	open use raw "nat.disp"
+	let raw_list := use raw "list.disp"
 	open use raw "list.disp"
 	open use raw "machine.disp"
 
@@ -21,42 +22,43 @@ raw {
 		} else { None }
 
 	// Step counting returning `Option(Nat)` (`Some(n)` when finished within `cap`, `None` on timeout)
-	rec count_steps : Machine -> Nat -> Nat -> Option(Nat) := {m, n, cap} =>
+	rec count_steps :: Machine -> Nat -> Nat -> Option(Nat) := {m, n, cap} =>
 		if ((Machine.is_finished : Machine -> Bool)(m)) { Some(n) }
 		else if (is_zero(cap)) { None }
-		else { count_steps((Machine.advance : Machine -> Nat -> Machine)(m, 1), succ(n), nat_pred(cap)) }
+		else { count_steps(Machine.advance(m, 1), succ(n), nat_pred(cap)) }
 
-	steps_of : Tree -> Tree -> Nat -> Option(Nat) := {f, x, cap} =>
-		(count_steps : Machine -> Nat -> Nat -> Option(Nat))((Machine.start : Tree -> Tree -> Machine)(f, x), zero, cap)
+	steps_of :: Tree -> Tree -> Nat -> Option(Nat) := {f, x, cap} =>
+		count_steps(Machine.start(f, x), zero, cap)
 
 	// Sizes 1..k (readable O(k^2) spec, guarded for O(k) rewrite in `lib/growth.opt.disp`)
-	let rec sizes_upto_spec := {k} =>
-		if (is_zero(k)) { [] } else { append(sizes_upto_spec(nat_pred(k)), [k]) }
-	guard(fn_equiv_guard(Nat)) sizes_upto : Nat -> List(Nat) := sizes_upto_spec
+	guard(fn_equiv_guard(Nat)) rec sizes_upto : Nat -> List(Nat) := {k} =>
+		if (is_zero(k)) { [] } else { (raw_list.append : List(Nat) -> List(Nat) -> List(Nat))(sizes_upto(nat_pred(k)), [k]) }
 
-	curve : Tree -> Nat -> Nat -> List(Option(Nat)) := {f, k, cap} =>
-		(map : List(Nat) -> (Nat -> Option(Nat)) -> List(Option(Nat)))((sizes_upto : Nat -> List(Nat))(k), {n} => (steps_of : Tree -> Tree -> Nat -> Option(Nat))(f, n, cap))
+	curve :: Tree -> Nat -> Nat -> List(Option(Nat)) := {f, k, cap} =>
+		map(sizes_upto(k), {n} => steps_of(f, n, cap))
 
 	// Finite differences via `Nat.checked_sub`: returns `None` if the curve dips
-	rec diffs : List(Nat) -> Option(List(Nat)) := {xs} =>
-		if (xs.is_nil || xs.tail.is_nil) { Some([]) }
+	let rec diffs_go : List(Nat) -> Nat -> Option(List(Nat)) := {tl, prev} =>
+		if (tl.is_nil) { Some([]) }
 		else {
-			let d := (Nat.checked_sub : Nat -> Nat -> Option(Nat))(xs.tail.head, xs.head)
+			let d := Nat.checked_sub(tl.head, prev)
 			if (d.fst == "Some") {
-				let rest := diffs(xs.tail)
+				let rest := diffs_go(tl.tail, tl.head)
 				if (rest.fst == "Some") { Some(cons(d.snd, rest.snd)) } else { None }
 			} else { None }
 		}
+	diffs : List(Nat) -> Option(List(Nat)) := {xs} =>
+		if (xs.is_nil) { Some([]) } else { diffs_go(xs.tail, xs.head) }
 
-	guard(fn_equiv_guard(List(Nat))) all_zero : List(Nat) -> Bool := {xs} => all(xs, is_zero)
+	guard(fn_equiv_guard(List(Nat))) all_zero : List(Nat) -> Bool := {xs} => (raw_list.all : List(Nat) -> (Nat -> Bool) -> Bool)(xs, is_zero)
 
 	// Newton polynomial coefficients until a difference row is all zero (`Option(List(Nat))`)
-	rec newton : PartialFn(List(Nat), Option(List(Nat))) := {xs} =>
+	rec newton :: List(Nat) -> Option(List(Nat)) := {xs} =>
 		if (xs.is_nil) { None }
-		else if ((all_zero : List(Nat) -> Bool)(xs)) { Some([]) }
+		else if (all_zero(xs)) { Some([]) }
 		else if (xs.tail.is_nil) { None }
 		else {
-			let ds := (diffs : List(Nat) -> Option(List(Nat)))(xs)
+			let ds := diffs(xs)
 			if (ds.fst == "Some") {
 				let rest := newton(ds.snd)
 				if (rest.fst == "Some") { Some(cons(xs.head, rest.snd)) } else { None }
@@ -64,26 +66,29 @@ raw {
 		}
 
 	guard(fn_equiv_guard(List(Nat))) degree : List(Nat) -> Nat := {coeffs} =>
-		if (coeffs.is_nil) { zero } else { length(coeffs.tail) }
+		if (coeffs.is_nil) { zero } else { (raw_list.length : List(Nat) -> Nat)(coeffs.tail) }
 
 	rec newton_step : List(Nat) -> List(Nat) := {row} =>
-		if (row.is_nil || row.tail.is_nil) { row }
-		else { cons((Nat.add : Nat -> Nat -> Nat)(row.head, row.tail.head), newton_step(row.tail)) }
+		if (row.is_nil) { row }
+		else if (row.tail.is_nil) { row }
+		else { cons(Nat.add(row.head, row.tail.head), newton_step(row.tail)) }
 
-	rec newton_at : List(Nat) -> Nat -> Nat := {row, n} =>
+	let rec newton_at_go : Nat -> List(Nat) -> Nat := {n, row} =>
 		if (is_zero(n)) { if (row.is_nil) { zero } else { row.head } }
-		else { newton_at((newton_step : List(Nat) -> List(Nat))(row), nat_pred(n)) }
+		else { newton_at_go(nat_pred(n), newton_step(row)) }
+	newton_at : List(Nat) -> Nat -> Nat := {row, n} => newton_at_go(n, row)
 
-	fit : PartialFn(Tree, PartialFn(Nat, PartialFn(Nat, Option(List(Nat))))) := {f, k, cap} => {
-		let samples := (all_some_nat : List(Option(Nat)) -> Option(List(Nat)))((curve : Tree -> Nat -> Nat -> List(Option(Nat)))(f, k, cap))
-		if (samples.fst == "Some") { (newton : PartialFn(List(Nat), Option(List(Nat))))(samples.snd) } else { None }
+	fit :: Tree -> Nat -> Nat -> Option(List(Nat)) := {f, k, cap} => {
+		let samples := all_some_nat(curve(f, k, cap))
+		if (samples.fst == "Some") { newton(samples.snd) } else { None }
 	}
 
-	bound_of : List(Nat) -> Nat -> Nat := {coeffs, n} => (newton_at : List(Nat) -> Nat -> Nat)(coeffs, nat_pred(n))
+	bound_of : List(Nat) -> Nat -> Nat := {coeffs, n} => newton_at(coeffs, nat_pred(n))
 
-	cheaper : List(Nat) -> List(Nat) -> Bool := {a, b} =>
-		if ((length : List(Nat) -> Nat)(a) != (length : List(Nat) -> Nat)(b)) {
-			(nat_lt : Nat -> Nat -> Bool)((length : List(Nat) -> Nat)(a), (length : List(Nat) -> Nat)(b))
-		}
+	cheaper : List(Nat) -> List(Nat) -> Bool := {a, b} => {
+		let la := (raw_list.length : List(Nat) -> Nat)(a)
+		let lb := (raw_list.length : List(Nat) -> Nat)(b)
+		if (la != lb) { (nat_le : Nat -> Nat -> Bool)(succ(la), lb) }
 		else { (nat_le : Nat -> Nat -> Bool)((newton_at : List(Nat) -> Nat -> Nat)(a, 64), (newton_at : List(Nat) -> Nat -> Nat)(b, 64)) }
+	}
 }

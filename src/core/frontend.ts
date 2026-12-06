@@ -71,6 +71,8 @@ export type CoreItem<SExpr = unknown> =
       endLine?: number
       /// True when declared inside a `raw` item/block (loaded by both `use` and `use raw`).
       raw?: boolean
+      /// True when declared with `rec` recursion sugar (eligible for verified `b_as` auto-cut).
+      isRec?: boolean
       /// Opaque frontend-private metadata forwarded to `onDeclared`.
       meta?: unknown
     }

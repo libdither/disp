@@ -1,5 +1,5 @@
 // Scorers, evaluators, optimizers and the meta-scorer, each shown on a real instance.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use raw "../guards.disp"
 open use "../option.disp"
 open use "../machine.disp"
@@ -48,7 +48,7 @@ let rec dbl := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) 
 let rec count_plain := {m, n} =>
 	if (Machine.is_finished(m)) { n } else { count_plain(Machine.advance(m, 1), succ(n)) }
 test Evaluator.machine(11)(dbl, 3) = Some(pair(6, count_plain(Machine.start(dbl, 3), 0)))
-test Evaluator.machine(7)(dbl, 3) = None
+test Evaluator.machine(6)(dbl, 3) = None
 
 let L_dbl := Scorer.on(Evaluator.machine(11), [Case.expect(0, 0), Case.expect(3, 6)])
 test Score.is_ok(L_dbl(dbl)) = true
@@ -71,26 +71,25 @@ test Scorer.staged(dbl_tower, Score.inf)(succ) = Score.inf
 test Scorer.staged(dbl_tower, best_dbl)(dbl) = Score.inf
 
 // ---- 4. An optimization is a member of a guard's scorer
-let rec add_spec := {a, b} => if (is_zero(a)) { b } else { succ(add_spec(nat_pred(a), b)) }
-let add_fast := {a, b} => fix({go, n} => triage(b, {_} => b, {_z, p} => succ(go(p)), n))(a)
-let T_add_fast := {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a, b))
+let rec add_spec : Nat -> Nat -> Nat := {a, b} => if (is_zero(a)) { b } else { succ(add_spec(nat_pred(a), b)) }
+let rec add_fast : Nat -> Nat -> Nat := {a, b} => triage(b, {_} => b, {_z, p} => succ(add_fast(p, b)), a)
 let rec pf_add_fast := {a, b} => if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
 
 let add_speed := Scorer.on(Evaluator.machine(12), [Case.expect(6, 12)])
 let L_add := Scorer.of_guard(path_guard(Nat -> Nat -> Nat), add_spec, {f} => add_speed({a} => f(a, 6)))
-let add_rewrite := { new := add_fast; proof := as(T_add_fast, pf_add_fast) }
+let add_rewrite := { new := add_fast; proof := pf_add_fast }
 test Score.is_ok(L_add(add_rewrite)) = true
-test Score.le(L_add(add_rewrite), L_add({ new := add_spec; proof := t })) = true
-test L_add({ new := {_a, b} => b; proof := t }) = Score.inf
-test L_add({ new := add_fast; proof := t }) = Score.inf
+test Score.le(L_add(add_rewrite), L_add({ new := add_spec; proof := {_a, _b} => t })) = true
+test L_add({ new := {_a, b} => b; proof := {_a, _b} => t }) = Score.inf
+test L_add({ new := add_fast; proof := {_a, _b} => t }) = Score.inf
 test L_add(add_fast) = Score.inf
 
 // A faster way to compute a scorer is a member of that scorer's own guard scorer
 let L_true_slow : Bool -> Score := {b} => if (not(not(b))) { Some(1) } else { None }
 let L_true_fast : Bool -> Score := {b} => if (b) { Some(1) } else { None }
 let L_scorer := Scorer.of_guard(path_guard(Bool -> Score), L_true_slow, {_L} => Some(0))
-test L_scorer({ new := L_true_fast; proof := t }) = Score.ok(0)
-test L_scorer({ new := {_b} => Some(1); proof := t }) = Score.inf
+test L_scorer({ new := L_true_fast; proof := {b} => if (b) { pair(t, t) } else { pair(t, t) } }) = Score.ok(0)
+test L_scorer({ new := {_b} => Some(1); proof := {b} => if (b) { pair(t, t) } else { pair(t, t) } }) = Score.inf
 
 // ---- 5. Optimizer, and the meta-scorer as a scorer over optimizers
 let L_ge3 := Scorer.of({n} => nat_le(3, n), {n} => n)
@@ -118,8 +117,9 @@ test Score.le(L_meta_steps({L} => 1), L_meta_steps(O_search)) = true
 test L_meta_steps({L} => 0) = Score.inf
 
 // ---- 6. Kernel-checked laws
+let nat_le_c := as(Nat -> Nat -> Bool, nat_le)
 let rec pf_nat_le_refl := {n} => if (is_zero(n)) { t } else { pf_nat_le_refl(nat_pred(n)) }
-let T_nat_le_refl := {n : Nat} -> Eq(nat_le(n, n), true)
+let T_nat_le_refl := {n : Nat} -> Eq(nat_le_c(n, n), true)
 test accepts(T_nat_le_refl, pf_nat_le_refl) = true
 
 let pf_score_le_refl := {s} =>
@@ -134,7 +134,10 @@ test accepts({s : Score} -> Eq(Score.min(s, Score.inf), s), {s} => if (s.fst == 
 // Any scorer is `Below` itself cut off at any bound
 let pf_below_under := {L, b, x} => {
 	let s := L(x)
-	if (Score.ge(s, b)) { t } else { as(T_score_le_refl, pf_score_le_refl)(s) }
+	if (s.fst == "Some") {
+		let r := as(T_nat_le_refl, pf_nat_le_refl)(s.snd)
+		if (Score.ge(s, b)) { t } else { r }
+	} else { t }
 }
 test accepts({L : Scorer, b : Score} -> Below(L, Scorer.under(b, L)), pf_below_under) = true
 
@@ -145,7 +148,7 @@ let rec pf_nat_le_trans := {a, b, c} =>
 	else if (is_zero(c)) { t }
 	else { pf_nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c)) }
 let T_nat_le_trans := {a : Nat} -> {b : Nat} -> {c : Nat} ->
-	Eq(if (nat_le(a, b)) { if (nat_le(b, c)) { nat_le(a, c) } else { true } } else { true }, true)
+	Eq(if (nat_le_c(a, b)) { if (nat_le_c(b, c)) { nat_le_c(a, c) } else { true } } else { true }, true)
 test accepts(T_nat_le_trans, pf_nat_le_trans) = true
 
 let pf_prune_sound := {lo, hi, b} =>

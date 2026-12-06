@@ -657,7 +657,7 @@ function exprToCirInner(
       const namedRaw = e.arms.filter(a => a.pat !== "_")
       const isTreeMatch = !e.matcher
         && namedRaw.length > 0
-        && namedRaw.every(a => !a.enumType && TREE_PATS.has(a.pat) && !isRegisteredVariant(a.pat))
+        && namedRaw.every(a => !a.enumType && TREE_PATS.has(a.pat) && !isRegisteredVariant(a.pat, lookupEntry))
         && isLeafTree != null && isStemTree != null && isForkTree != null
         && stemChildTree != null && pairFstTree != null && pairSndTree != null
 

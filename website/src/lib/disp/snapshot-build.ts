@@ -31,11 +31,11 @@ import {
 // open-collision semantics between them; the session's module cache is what
 // accumulates). The two kernel barrels are the self-verification cost; the
 // rest cache-hit their way through in seconds. The main kernel is
-// lib/kernel/ (warm so playground users get it instantly); the archived live
+// core/kernel.disp via lib/surface.disp (warm so playground users get it instantly); the archived live
 // kernel plus its std/nat stay warm because the playground's examples still
 // teach that surface; the claim layer the Learn page runs is warmed last.
 const WARMUP = [
-  'open use "../kernel/prelude.disp"\n',
+  'open use "../surface.disp"\n',
   'open use "../cmp.disp"\n',
   'open use "../option.disp"\n',
   'open use "../result.disp"\n',
@@ -60,7 +60,7 @@ export async function buildSnapshot(
   vfs: Map<string, string>
 ): Promise<Uint8Array> {
   const rootPath = `${repoRoot}/lib/tests/playground.disp`
-  const virtualRoots = ['/lib/', '/archive/live-kernel/', '/IDEAS.disp']
+  const virtualRoots = ['/core/', '/lib/', '/archive/live-kernel/', '/IDEAS.disp']
   const toVirtual = (key: string): string => {
     const [fe, abs, ...rest] = key.split('\0')
     if (!abs || !abs.startsWith(repoRoot + '/')) throw new Error(`snapshot: cache key outside the repo: ${key}`)

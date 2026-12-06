@@ -230,13 +230,24 @@ raw {
 		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT, _) := probe.snd
-			let ctors_of_list := fix({go, args, self} =>
-				if (is_leaf(self)) { [] }
+			let ty_fn :=
+				if (k == 1) {
+					let mk1 := fix({go, _u, a} => ADTT({s} => if (is_leaf(s)) { [] } else { sum_variants(spec(a, go(t))) }))
+					mk1(t)
+				}
+				else if (k == 2) {
+					let mk2 := fix({go, _u, a, b} => ADTT({s} => if (is_leaf(s)) { [] } else { sum_variants(spec(a, b, go(t))) }))
+					mk2(t)
+				}
 				else {
-					let self_fam := pack_enum_n(k, [], {iargs} => ADTT(go(iargs)))
-					sum_variants(apply_enum_list(spec, args.append([self_fam])))
-				})
-			let ty_fn := pack_enum_n(k, [], {args} => ADTT(ctors_of_list(args)))
+					let ctors_of_list := fix({go, args, self} =>
+						if (is_leaf(self)) { [] }
+						else {
+							let self_fam := pack_enum_n(k, [], {iargs} => ADTT(go(iargs)))
+							sum_variants(apply_enum_list(spec, args.append([self_fam])))
+						})
+					pack_enum_n(k, [], {args} => ADTT(ctors_of_list(args)))
+				}
 			let entries := build_indexed_entries(false, PiT, BoolT, ImpT, k, ty_fn, dot_prefix, type_name, ctors_fn(ty_fn))
 			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
 			bundle(cons(ty_entry, entries))

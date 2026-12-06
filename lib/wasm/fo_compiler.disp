@@ -13,7 +13,7 @@
 //   5. `Fo.certify_fn_{1,2,3}` & `Fo.certify_rec_{1,2,3}` — per-function `f <-> Fo.eval` kernel
 //      certificates composing with `Fo.certify_compiler` for zero-loop-invariant `"kernel-certified"`
 //      lowering of straight-line, non-tail-recursive, mutually-recursive, and callback functions.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use raw "../prelude.disp"
 open use raw "../nat.disp"
 open use raw "../list.disp"

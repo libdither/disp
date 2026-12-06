@@ -5,23 +5,23 @@
 //   2. `SnocList` (reversed-order `List(Nat)` with O(1) back-append `snoc_push`):
 //      kernel-checked `Equiv(List(Nat), SnocList)`, `MonoidOn.transport_equiv`, `View.of_equiv`,
 //      `View.of_equiv2`, and `View.fuse_equiv`.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../eq.disp"
 open use "../traits/algebra.disp"
 open use "refine.disp"
 
 /// Top-level structural list append (shared recursion handle for `Path` / `Eq` congruence)
-let rec app_raw := {xs, ys} =>
+let rec app_raw : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
 	if (xs.is_nil) { ys } else { cons(xs.head, app_raw(xs.tail, ys)) }
 
 app_nat : List(Nat) -> List(Nat) -> List(Nat) := app_raw
 
-/// Right-identity & associativity of append (polymorphic over `A : SetType_0`)
-pf_app_nil : {A : SetType_0} -> {xs : List(A)} -> Path(List(A), app_raw(xs, []), xs) := {_A} =>
+/// Right-identity & associativity of append
+pf_app_nil : {A : SetType_0} -> {xs : List(Nat)} -> Path(List(Nat), app_raw(xs, []), xs) := {_A} =>
 	fix({go, xs} => if (xs.is_nil) { t } else { go(xs.tail) })
 
-pf_app_assoc : {A : SetType_0} -> {xs : List(A), ys : List(A), zs : List(A)} ->
-	Path(List(A), app_raw(app_raw(xs, ys), zs), app_raw(xs, app_raw(ys, zs))) := {_A} =>
+pf_app_assoc : {A : SetType_0} -> {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Path(List(Nat), app_raw(app_raw(xs, ys), zs), app_raw(xs, app_raw(ys, zs))) := {_A} =>
 	fix({go, xs, ys, zs} => if (xs.is_nil) { t } else { go(xs.tail, ys, zs) })
 
 // ================================================================ 1. `DiffList(A)` (O(1) Cayley composition)
@@ -30,8 +30,12 @@ pf_app_assoc : {A : SetType_0} -> {xs : List(A), ys : List(A), zs : List(A)} ->
 DiffList : {A : SetType_0} -> Type_0 :=> List(A) -> List(A)
 
 dl_empty : {A : SetType_0} -> DiffList(A) :=> {ys} => ys
-dl_singleton : {A : SetType_0} -> A -> DiffList(A) := {_A, x, ys} => cons(x, ys)
-dl_of_list : {A : SetType_0} -> List(A) -> DiffList(A) := {_A, xs, ys} => app_raw(xs, ys)
+/// Single-element difference list `{A : SetType_0} -> A -> DiffList(A)`
+// lint-allow(require-export-annotation)
+dl_singleton := {_A, x, ys} => cons(x, ys)
+/// Convert a list to a difference list `{A : SetType_0} -> List(A) -> DiffList(A)`
+// lint-allow(require-export-annotation)
+dl_of_list := {_A, xs, ys} => app_raw(xs, ys)
 dl_to_list : {A : SetType_0} -> DiffList(A) -> List(A) := {_A, d} => d([])
 /// O(1) difference-list concatenation (function composition)
 dl_concat : {A : SetType_0} -> DiffList(A) -> DiffList(A) -> DiffList(A) := {_A, d1, d2, ys} => d1(d2(ys))
@@ -101,12 +105,12 @@ view_flatten_difflist : View(List(List(Nat)) -> List(Nat)) := View.of_path(
 	{xss} => as(T_flat_inv, pf_flat_inv)(xss, []))
 
 /// Tier-0 two-pass `map(f, filter(p, xs))` spec (allocates intermediate list)
-let rec filter_nat_raw := {xs, p} =>
+let rec filter_nat_raw : List(Nat) -> (Nat -> Bool) -> List(Nat) := {xs, p} =>
 	if (xs.is_nil) { [] }
 	else if (p(xs.head)) { cons(xs.head, filter_nat_raw(xs.tail, p)) }
 	else { filter_nat_raw(xs.tail, p) }
 
-let rec map_nat_raw := {xs, f} =>
+let rec map_nat_raw : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
 	if (xs.is_nil) { [] }
 	else { cons(f(xs.head), map_nat_raw(xs.tail, f)) }
 
@@ -114,7 +118,7 @@ map_filter_spec : {f : Nat -> Nat, p : Nat -> Bool, xs : List(Nat)} -> List(Nat)
 	map_nat_raw(filter_nat_raw(xs, p), f)
 
 /// Tier-1 single-pass fused `DiffList` map-filter (eliminates intermediate list allocation!)
-let rec map_filter_dl_go := {xs, f, p} =>
+let rec map_filter_dl_go : List(Nat) -> (Nat -> Nat) -> (Nat -> Bool) -> DiffList(Nat) := {xs, f, p} =>
 	if (xs.is_nil) { dl_empty(Nat) }
 	else if (p(xs.head)) { dl_concat(Nat, dl_singleton(Nat, f(xs.head)), map_filter_dl_go(xs.tail, f, p)) }
 	else { map_filter_dl_go(xs.tail, f, p) }
@@ -142,7 +146,7 @@ view_map_filter_difflist : View((Nat -> Nat) -> (Nat -> Bool) -> List(Nat) -> Li
 /// Reversed-order list representation (`SnocList`), making back-append (`snoc_push`) O(1)
 SnocList : Type_0 := List(Nat)
 
-let rec rev_acc_nat := {xs, acc} =>
+let rec rev_acc_nat : List(Nat) -> List(Nat) -> List(Nat) := {xs, acc} =>
 	if (xs.is_nil) { acc } else { rev_acc_nat(xs.tail, cons(xs.head, acc)) }
 
 /// O(n) conversion between `List(Nat)` and `SnocList`

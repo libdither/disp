@@ -1,6 +1,6 @@
 // Standard disjoint sum type (`Either(L, R)` with `Left` / `Right`), right-biased Monad ops, and conversions.
 // lint-allow-file(no-tree-type)
-open use "kernel/prelude.disp"
+open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
 open use "option.disp"
