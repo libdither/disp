@@ -131,7 +131,7 @@ raw {
 		let (a, b) := payload
 		if (x == false) { a } else if (x == true) { b } else { CubTerm.GlueIn(x, a, b) }
 	}
-	chk_glue_in := Chk.prim({payload_v, x} => {
+	prim_glue_in := Chk.prim({payload_v, x} => {
 		let (a_v, b_v) := unpack_v2(payload_v)
 		E0 <- Chk.get_ev
 		let rr := Eval.deep_resolve(E0, x)
@@ -147,7 +147,7 @@ raw {
 		else if (is_fork(x) && x.fst == "GlueIn") { let (_r0, _a0, b0) := x.snd; b0 }
 		else { x }
 	}
-	chk_unglue := Chk.prim({payload_v, x} => {
+	prim_unglue := Chk.prim({payload_v, x} => {
 		let (r_v, e_v) := unpack_v2(payload_v)
 		E0 <- Chk.get_ev
 		let rr := Eval.deep_resolve(E0, r_v)
@@ -201,7 +201,7 @@ raw {
 		i0 := Val.false,
 		i1 := Val.true,
 		wrap := cub_sym,
-		unglue_at := {r, e, a} => Chk.eval(mk_prim_v(rt_unglue, chk_unglue, Val.fork(r, e)), a),
+		unglue_at := {r, e, a} => Chk.eval(mk_prim_v(rt_unglue, prim_unglue, Val.fork(r, e)), a),
 		unpack3 := unpack_v3,
 		unpack4 := unpack_v4
 	}
@@ -222,7 +222,7 @@ raw {
 			}
 		}
 	}
-	chk_hcom := Chk.prim({payload_v, x} => {
+	prim_hcom := Chk.prim({payload_v, x} => {
 		let (A_v, r_v, s_v, faces_v) := unpack_v4(payload_v)
 		E0 <- Chk.get_ev
 		let A_u := Eval.unbox_val(E0, Eval.deep_resolve(E0, A_v))
@@ -349,7 +349,7 @@ raw {
 			let T_ln := {j} => type_data(ln(j)).fst
 			let a_ln := {j} => { let (_T, ab) := type_data(ln(j)); ab.fst }
 			let b_ln := {j} => { let (_T, ab) := type_data(ln(j)); ab.snd }
-			{k} => mk_prim(rt_hcom, chk_hcom, pair(T_ln(s_in), pair(r_in, pair(s_in, [
+			{k} => mk_prim(rt_hcom, prim_hcom, pair(T_ln(s_in), pair(r_in, pair(s_in, [
 				pair(pair(k, I0), {j} => mk_coe(j, s_in, T_ln)(a_ln(j))),
 				pair(pair(k, I1), {j} => mk_coe(j, s_in, T_ln)(b_ln(j)))
 			]))))(mk_coe(r_in, s_in, T_ln)(p_in(k)))
@@ -380,10 +380,10 @@ raw {
 							if (dim != d_tok) { found({_j, v} => v) }
 							else if (from_end == "I0" && to_end == "I1") { found({_j, v} => to_e(v)) }
 							else if (from_end == "I1" && to_end == "I0") { found({_j, v} => from_e(v)) }
-							else if (from_end == "I1" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, chk_glue_in, pair(from_e(v), v))(j)) }
-							else if (from_end == "J" && to_end == "I1") { found({j, v} => mk_prim(rt_unglue, chk_unglue, pair(j, e_g))(v)) }
-							else if (from_end == "I0" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, chk_glue_in, pair(v, to_e(v)))(j)) }
-							else if (from_end == "J" && to_end == "I0") { found({j, v} => from_e(mk_prim(rt_unglue, chk_unglue, pair(j, e_g))(v))) }
+							else if (from_end == "I1" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, prim_glue_in, pair(from_e(v), v))(j)) }
+							else if (from_end == "J" && to_end == "I1") { found({j, v} => mk_prim(rt_unglue, prim_unglue, pair(j, e_g))(v)) }
+							else if (from_end == "I0" && to_end == "J") { found({j, v} => mk_prim(rt_glue_in, prim_glue_in, pair(v, to_e(v)))(j)) }
+							else if (from_end == "J" && to_end == "I0") { found({j, v} => from_e(mk_prim(rt_unglue, prim_unglue, pair(j, e_g))(v))) }
 							else { nothing }
 						}
 						else if (tg == "Pi") {
@@ -475,14 +475,14 @@ raw {
 								if (dim_g == d_tok && m_r == I1 && m_s == I0) {
 									{arg} => {
 										let x_r := to_e(arg)
-										let arg_at := mk_prim(rt_glue_in, chk_glue_in, pair(arg, x_r))
+										let arg_at := mk_prim(rt_glue_in, prim_glue_in, pair(arg, x_r))
 										mk_coe(m_r, m_s, {j} => { let (_r0, _X0, f0) := type_data(cur_ln(j)); f0(arg_at(j)) })(m_a(x_r))
 									}
 								}
 								else if (dim_g == d_tok && m_r == I0 && m_s == I1) {
 									{arg} => {
 										let x_r := from_e(arg)
-										let arg_at := mk_prim(rt_glue_in, chk_glue_in, pair(x_r, arg))
+										let arg_at := mk_prim(rt_glue_in, prim_glue_in, pair(x_r, arg))
 										mk_coe(m_r, m_s, {j} => { let (_r0, _X0, f0) := type_data(cur_ln(j)); f0(arg_at(j)) })(m_a(x_r))
 									}
 								}
@@ -794,22 +794,22 @@ raw {
 	}
 	let coe_pair_v := coe_pair(true)
 	let rt_coe := coe_pair_v.fst
-	chk_coe := coe_pair_v.snd
+	prim_coe := coe_pair_v.snd
 
 	impl Kan {
 		/// Type-directed Kan coercion `Kan.coe(r, s, A_line, a) : A_line(s)` (regular: `Kan.coe(r, r, A, a) = a`)
 		coe :: {r : Any, s : Any, A_line : Any, a : Any} -> Any :=>
-			mk_prim(rt_coe, chk_coe, pair(r, pair(s, A_line)))(a)
+			mk_prim(rt_coe, prim_coe, pair(r, pair(s, A_line)))(a)
 		/// Homogeneous Kan composition `Kan.hcom(A, r, s, faces, cap) : A`
 		hcom :: {A : TypeVal, r : Any, s : Any, faces : Any, cap : Any} -> Any :=>
-			mk_prim(rt_hcom, chk_hcom, pair(A, pair(r, pair(s, faces))))(cap)
+			mk_prim(rt_hcom, prim_hcom, pair(A, pair(r, pair(s, faces))))(cap)
 	}
 
 	let cub_path_facet := mk_line_path_facet("Dim", Val.false, Val.true)
 	let cub_transport_facet := {fam_v, w1, a2} => {
 		c1     <- Chk.eval(Val.conc({fm, w_in} => {i} => fm(w_in(i))), fam_v)
 		line_f <- Chk.eval(c1, w1)
-		Chk.eval(mk_prim_v(rt_coe, chk_coe, Val.fork(Val.false, Val.fork(Val.true, line_f))), a2)
+		Chk.eval(mk_prim_v(rt_coe, prim_coe, Val.fork(Val.false, Val.fork(Val.true, line_f))), a2)
 	}
 
 	/// Dependent path `PathOver(P, p, a, b)` over a line `p : Interval -> A`
@@ -915,7 +915,7 @@ raw {
 		else if (x == true) { B }
 		else { Former.at(type_level(A).max(type_level(B)), pair(x, pair(A, pair(B, e))), glue_fns) }
 	}
-	chk_glue := Chk.prim({payload_v, x} => {
+	prim_glue := Chk.prim({payload_v, x} => {
 		let (eqv_ty_v, A_v, B_v, e_v) := unpack_v4(payload_v)
 		E0 <- Chk.get_ev
 		let rr := Eval.deep_resolve(E0, x)
@@ -946,10 +946,10 @@ raw {
 
 	/// Computational univalence line `ua_line(A, B, e) : Interval -> Type_0` (`I0 -> A`, `I1 -> B`, verified `e : Equiv(A, B)`)
 	ua_line :: {A : TypeVal, B : TypeVal, e : Any} -> Any :=>
-		mk_prim(rt_glue, chk_glue, pair(Equiv(A, B), pair(A, pair(B, e))))
+		mk_prim(rt_glue, prim_glue, pair(Equiv(A, B), pair(A, pair(B, e))))
 	Glue :: {r : Any, A : TypeVal, B : TypeVal, e : Any} -> TypeVal :=> ua_line(A, B, e)(r)
-	glue :: {r : Any, a : Any, b : Any} -> Any :=> mk_prim(rt_glue_in, chk_glue_in, pair(a, b))(r)
-	unglue :: {r : Any, e : Any, g : Any} -> Any :=> mk_prim(rt_unglue, chk_unglue, pair(r, e))(g)
+	glue :: {r : Any, a : Any, b : Any} -> Any :=> mk_prim(rt_glue_in, prim_glue_in, pair(a, b))(r)
+	unglue :: {r : Any, e : Any, g : Any} -> Any :=> mk_prim(rt_unglue, prim_unglue, pair(r, e))(g)
 
 	// ================================================================ 4. `S1` circle HIT plug-in
 	let s1_chk := {E, fuel, next, v, k} => {
@@ -978,7 +978,7 @@ raw {
 		KanFacet.new(t, {ops, A, r, s, fs, c} => ops.k_pure(ops.wrap(CubTerm.Hcom(A, r, s, fs, c))))))
 
 	let rt_s1_loop := {x, _pay} => if (x == false || x == true) { CubTerm.S1Base } else { CubTerm.S1Loop(x) }
-	chk_s1_loop := Chk.prim({_pay, x} => {
+	prim_s1_loop := Chk.prim({_pay, x} => {
 		E0 <- Chk.get_ev
 		let rr := Eval.deep_resolve(E0, x)
 		if (is_dim_end(rr)) { Chk.pure(s1_base_v) }
@@ -1019,7 +1019,7 @@ raw {
 		}
 		else { b }
 	}
-	rec chk_s1_elim := Chk.prim({payload_v, x} => {
+	rec prim_s1_elim := Chk.prim({payload_v, x} => {
 		let (P_v, b_v, l_v) := unpack_v3(payload_v)
 		E0 <- Chk.get_ev
 		let coe_hcom_chk := {coe_v, cm, id, rr0, rs0, line_v, ndata, cm_a} =>
@@ -1029,12 +1029,12 @@ raw {
 				{P_h, b_h, l_h, er, es, fopt, va} =>
 					if (not(is_found(fopt))) { Chk.pure(va) }
 					else {
-						let elim_fn := mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h)))
+						let elim_fn := mk_prim_v(rt_s1_elim, prim_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h)))
 						c1 <- Chk.eval(Val.conc({el, fv} => {j} => el(fv(j))), elim_fn)
 						el <- Chk.eval(c1, fopt.snd)
 						coe_v(er, es, el, va)
 					},
-				{P_h, b_h, l_h, hcap} => Chk.sure(Chk.eval(mk_prim_v(rt_s1_elim, chk_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h))), hcap)),
+				{P_h, b_h, l_h, hcap} => Chk.sure(Chk.eval(mk_prim_v(rt_s1_elim, prim_s1_elim, Val.fork(P_h, Val.fork(b_h, l_h))), hcap)),
 				{_va} => { A_s <- Chk.sure(Chk.eval(line_v, rs0)); Chk.fresh("coe", A_s) },
 				cm, id, rr0, rs0, ndata, cm_a)
 		_ <- if (Eval.sure(E0)) { Chk.pure(t) } else {
@@ -1079,9 +1079,9 @@ raw {
 		/// Base point constructor `S1.base : S1`
 		base : S1 := CubTerm.S1Base
 		/// Loop path constructor `S1.loop : Interval -> S1` (`S1.loop(I0) = S1.loop(I1) = S1.base`)
-		loop : Interval -> S1 := mk_prim(rt_s1_loop, chk_s1_loop, t)
+		loop : Interval -> S1 := mk_prim(rt_s1_loop, prim_s1_loop, t)
 		/// Dependent circle eliminator `S1.elim(P, b, l, x) : P(x)`
 		elim :: {P : Any, b : Any, l : Any, x : S1} -> Any :=>
-			mk_prim(rt_s1_elim, chk_s1_elim, pair(P, pair(b, l)))(x)
+			mk_prim(rt_s1_elim, prim_s1_elim, pair(P, pair(b, l)))(x)
 	}
 }
