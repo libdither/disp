@@ -5,14 +5,15 @@
 // exported and proved sound in Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`).
 //
 // Every type is a real tree-calculus tree:
-//   - Any non-stem tree `P` is a raw tree-calculus predicate (`P(v) == true`):
+//   - Any non-stem, non-wait-type tree `P` is a raw tree-calculus predicate (`P(v) == true`):
 //     `Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, `List`, `Option`, `ADT`, ...
-//   - Only 4 structured formers exist, tagged as stems `t(pair(tag, dat))`
-//     (disjoint from all callable predicates, since applying a stem gives a fork):
-//       0: TEq(a, b)      tree equality
-//       1: TSigma(A, F)   dependent pair
-//       2: TPi(A, F)      dependent function & polymorphic `Forall` (unified!)
-//       3: TUniv(k)       stratified cumulative universe `Type_0 : Type_1 : ...`
+//   - 2 wait-typed formers `t(t(handler), t(t, dat))` — inert forks at rest (recognized in O(1)
+//     by `core/kernel.disp`) AND directly callable as runtime predicates (`TEq(a, b)(v)`, `TSigma(A, F)(v)`):
+//       TEq(a, b)      tree equality
+//       TSigma(A, F)   dependent pair
+//   - 2 inert stem-tagged formers `t(pair(tag, dat))` (disjoint from all callable predicates):
+//       2: TPi(A, F)   dependent function & polymorphic `Forall` (unified!)
+//       3: TUniv(k)    stratified cumulative universe `Type_0 : Type_1 : ...`
 //
 // First-order engine: `Env` is a plain list of declarative layers, `k` is a plain
 // list of frames, and every step spends 1 unit of `fuel`.
@@ -80,11 +81,27 @@ v_k_shaped := {v} => v_is_fork(v) && v_is_leaf(v_left(v))
 v_not_k := {v} => v_is_leaf(v) || v_is_stem(v) || (v_is_fork(v) && (v_is_stem(v_left(v)) || v_is_fork(v_left(v))))
 
 // ----------------------------------------------------------------------------
-// 3. The 4 Structured Type Formers (Stems!) & Standard Raw Predicates
+// 3. Structured Type Formers (2 Wait-Forks + 2 Stems) & Standard Raw Predicates
 // ----------------------------------------------------------------------------
 
-TEq := {a, b} => t(pair(0, pair(a, b)))
-TSigma := {A, fam} => t(pair(1, pair(A, fam)))
+// Runtime predicate handlers for wait-typed `TEq` and `TSigma`:
+// - `TEq_h` triages `v` and `p` directly and uses explicit `if (a == b) { true } else { false }`
+//   so `inv_teq` hits its `cond` branch (recording `LSubst` for GADT indices).
+// - `TSigma_h` triages `v` and `p` directly and coerces to `Bool` so nested `TPi`/`TUniv` stems fail closed.
+TEq_h := {v, p} =>
+	triage(
+		triage(false, {_} => false, {a, b} => if (a == b) { true } else { false }, p),
+		{_} => false, {_l, _r} => false, v)
+TSigma_h := {v, p} =>
+	triage(
+		false, {_} => false,
+		{v1, v2} => triage(
+			false, {_} => false,
+			{A, fam} => if (A(v1)) { if (fam(v1)(v2)) { true } else { false } } else { false }, p),
+		v)
+
+TEq := {a, b} => t(t(TEq_h), t(t, pair(a, b)))
+TSigma := {A, fam} => t(t(TSigma_h), t(t, pair(A, fam)))
 TPi := {A, fam} => t(pair(2, pair(A, fam)))
 TUniv := {k} => t(pair(3, k))
 
@@ -212,6 +229,22 @@ rec check_eq_go := {fuel, env, a0, b0} =>
 is_opaque_sym := {env, u} =>
 	is_stem(env_lookup_tagged(env, 7, u)) || is_stem(env_lookup_tagged(env, 8, u)) || is_stem(env_lookup_tagged(env, 5, u))
 
+// Wait-type fork recognizer (mirrors `is_cut`): `t(t(h), t(t, dat))`
+is_wait_of := {h, tv} =>
+	v_is_fork(tv) && v_is_stem(v_left(tv)) && v_child(v_left(tv)) == v_conc(h) && v_k_shaped(v_right(tv))
+
+// Guaranteed NOT to denote a stem, `TEq`, or `TSigma` under any valuation (disjointness for raw predicates)
+v_is_pred_shape := {fl, tv} =>
+	v_is_leaf(tv) ||
+	(v_is_fork(tv) && (
+		v_is_leaf(v_left(tv)) ||
+		v_is_fork(v_left(tv)) ||
+		v_not_k(v_right(tv)) ||
+		(v_is_stem(v_left(tv)) &&
+			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(TEq_h)) == 1 &&
+			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(TSigma_h)) == 1)
+	))
+
 // ----------------------------------------------------------------------------
 // 5. Symbolic Tree-Calculus Machine (`VMachine` + `MFrame`)
 // ----------------------------------------------------------------------------
@@ -281,8 +314,6 @@ assume_stem_tag := {env, tag, dat, u} =>
 		if (v_is_conc(dat) && TNat(v_conc_val(dat))) { cons(LUniv(u, v_conc_val(dat)), env) } else { env }
 	}
 	else if (not(v_is_fork(dat))) { env }
-	else if (tag == v_conc(0)) { assume_eq(env, v_left(dat), v_right(dat), u) }
-	else if (tag == v_conc(1)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) }
 	else if (tag == v_conc(2)) { cons(LPi(u, v_left(dat), v_right(dat)), env) }
 	else { env }
 
@@ -294,12 +325,20 @@ assume_pred := {env, tv, u} =>
 assume_ty := {env, tv, u} =>
 	if (env_pruned(env)) { env }
 	else if (v_is_sym(tv) && is_stem(env_lookup_tagged(env, 7, tv.snd))) { cons(LAbs(u, tv.snd), env) }
+	else if (is_wait_of(TEq_h, tv)) {
+		let dat := resolve_head(16, env, v_right(v_right(tv)))
+		if (v_is_fork(dat)) { assume_eq(env, v_left(dat), v_right(dat), u) } else { env }
+	}
+	else if (is_wait_of(TSigma_h, tv)) {
+		let dat := resolve_head(16, env, v_right(v_right(tv)))
+		if (v_is_fork(dat)) { cons(LSigma(u, v_left(dat), v_right(dat)), env) } else { env }
+	}
 	else if (v_is_stem(tv)) {
 		let inner := resolve_head(16, env, v_child(tv))
 		if (v_is_fork(inner)) { assume_stem_tag(env, v_left(inner), resolve_head(16, env, v_right(inner)), u) }
 		else { env }
 	}
-	else if (v_is_leaf(tv) || v_is_fork(tv)) { assume_pred(env, tv, u) }
+	else if (v_is_pred_shape(8, tv)) { assume_pred(env, tv, u) }
 	else { env }
 
 b_assume := {env, tv, u} => assume_ty(env, resolve_head(16, env, tv), u)
@@ -410,8 +449,7 @@ chk_univ_stem := {go, env, depth, next, lvl, tag, dat, v, k} =>
 		if (v_is_conc(dat) && TNat(v_conc_val(dat)) && nat_lt(v_conc_val(dat), lvl)) { go(RRet(env, next, v, k)) } else { false }
 	}
 	else if (not(v_is_fork(dat))) { false }
-	else if (tag == v_conc(0)) { go(RRet(env, next, v, k)) }
-	else if (tag == v_conc(1) || tag == v_conc(2)) {
+	else if (tag == v_conc(2)) {
 		chk_univ_fam(go, env, depth, next, lvl, v_left(dat), v_right(dat), v, k)
 	}
 	else { false }
@@ -421,23 +459,27 @@ chk_univ := {go, env, depth, next, lvl, v, k} =>
 		let hit := env_lookup_tagged(env, 7, v.snd)
 		if (is_stem(hit) && not(nat_lt(lvl, stem_child(hit)))) { go(RRet(env, next, v, k)) } else { false }
 	}
+	else if (is_wait_of(TEq_h, v)) {
+		let dat := resolve_head(16, env, v_right(v_right(v)))
+		if (v_is_fork(dat)) { go(RRet(env, next, v, k)) } else { false }
+	}
+	else if (is_wait_of(TSigma_h, v)) {
+		let dat := resolve_head(16, env, v_right(v_right(v)))
+		if (v_is_fork(dat)) { chk_univ_fam(go, env, depth, next, lvl, v_left(dat), v_right(dat), v, k) } else { false }
+	}
 	else if (v_is_stem(v)) {
 		let inner := resolve_head(16, env, v_child(v))
 		if (v_is_fork(inner)) { chk_univ_stem(go, env, depth, next, lvl, v_left(inner), resolve_head(16, env, v_right(inner)), v, k) }
 		else { false }
 	}
-	else if (v_is_leaf(v) || v_is_fork(v)) { go(RRet(env, next, v, k)) }
+	else if (v_is_pred_shape(8, v)) { go(RRet(env, next, v, k)) }
 	else { false }
 
-chk_stem_tag := {go, fl, env, depth, next, tv, tag, dat, v, k} =>
+chk_stem_tag := {go, env, depth, next, tag, dat, v, k} =>
 	if (tag == v_conc(3)) {
 		if (v_is_conc(dat) && TNat(v_conc_val(dat))) { chk_univ(go, env, depth, next, v_conc_val(dat), v, k) } else { false }
 	}
 	else if (not(v_is_fork(dat))) { false }
-	else if (tag == v_conc(0)) {
-		if (v_is_leaf(v) && check_eq_go(fl, env, v_left(dat), v_right(dat)) == 0) { go(RRet(env, next, v, k)) } else { false }
-	}
-	else if (tag == v_conc(1)) { chk_sigma(go, env, depth, next, tv, v_left(dat), v_right(dat), v, k) }
 	else if (tag == v_conc(2)) { chk_pi(go, env, depth, next, v_left(dat), v_right(dat), v, k) }
 	else { false }
 
@@ -451,12 +493,24 @@ chk_ty := {go, fl, env, depth, next, tv, v, k} =>
 	if (v_is_sym(tv) && is_stem(env_lookup_tagged(env, 7, tv.snd))) {
 		if (v_is_sym(v) && env_has_pair(env, 8, v.snd, tv.snd)) { go(RRet(env, next, v, k)) } else { false }
 	}
-	else if (v_is_stem(tv)) {
-		let inner := resolve_head(16, env, v_child(tv))
-		if (v_is_fork(inner)) { chk_stem_tag(go, fl, env, depth, next, tv, v_left(inner), resolve_head(16, env, v_right(inner)), v, k) }
+	else if (is_wait_of(TEq_h, tv)) {
+		let dat := resolve_head(16, env, v_right(v_right(tv)))
+		if (v_is_fork(dat) && v_is_leaf(v) && check_eq_go(fl, env, v_left(dat), v_right(dat)) == 0) {
+			go(RRet(env, next, v, k))
+		}
 		else { false }
 	}
-	else { chk_pred(go, env, depth, next, tv, v, k) }
+	else if (is_wait_of(TSigma_h, tv)) {
+		let dat := resolve_head(16, env, v_right(v_right(tv)))
+		if (v_is_fork(dat)) { chk_sigma(go, env, depth, next, tv, v_left(dat), v_right(dat), v, k) } else { false }
+	}
+	else if (v_is_stem(tv)) {
+		let inner := resolve_head(16, env, v_child(tv))
+		if (v_is_fork(inner)) { chk_stem_tag(go, env, depth, next, v_left(inner), resolve_head(16, env, v_right(inner)), v, k) }
+		else { false }
+	}
+	else if (v_is_pred_shape(8, tv)) { chk_pred(go, env, depth, next, tv, v, k) }
+	else { false }
 
 chk_step := {go, fl, env, depth, next, tv, v, k} =>
 	if (env_pruned(env)) { true }

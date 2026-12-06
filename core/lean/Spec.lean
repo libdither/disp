@@ -13,11 +13,11 @@ import KernelTree
 namespace DispCore
 
 -- ================================================================
--- The 4 Structured Type Formers (stems, disjoint from predicates)
+-- Structured Type Formers (2 wait-forks + 2 stems, disjoint from predicates)
 -- ================================================================
 
-def tEq    (a b : Tree)   : Tree := Tree.stem (Tree.fork (natToTree 0) (Tree.fork a b))
-def tSigma (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 1) (Tree.fork A fam))
+def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_TEq_h) (Tree.fork Tree.leaf (Tree.fork a b))
+def tSigma (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_TSigma_h) (Tree.fork Tree.leaf (Tree.fork A fam))
 def tPi    (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 2) (Tree.fork A fam))
 def tUniv  (k : Nat)      : Tree := Tree.stem (Tree.fork (natToTree 3) (natToTree k))
 
@@ -35,6 +35,8 @@ def tUnit  : Tree := KernelTree.t_TUnit
 
 inductive TySemLevel (isTy : Nat → Tree → Prop) (lvl : Nat) : Tree → (Tree → Prop) → Prop where
   | pred  : ∀ P, (∀ c, P ≠ Tree.stem c) →
+      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TEq_h) (Tree.fork Tree.leaf p)) →
+      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TSigma_h) (Tree.fork Tree.leaf p)) →
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | eq    : ∀ a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = Tree.leaf ∧ a = b)

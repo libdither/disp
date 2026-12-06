@@ -157,7 +157,31 @@ test b_check_module(4, 256, t(pair(pair(0, pair(TAny, t)), t))) = false
 test b_check_module(4, 256, pair(t(pair(TAny, t)), t)) = false
 test b_check_module(4, 256, pair(pair(0, t(TAny)), t)) = false
 
-// ---- 6. Module checker `b_check_module` ----
+// ---- 6. Wait-type runtime predicate calls & universe/malformed-fork regressions ----
+test TEq(0, 0)(t) = true
+test TEq(0, 1)(t) = false
+test TEq(0, 0)(false) = false
+test TPair(TNat, TBool)(pair(2, true)) = true
+test TPair(TNat, TBool)(pair(2, 3)) = false
+test TPair(TNat, TBool)(0) = false
+test TSigma(TBool, {b} => if (b) { TNat } else { TUnit })(pair(true, 1)) = true
+test TSigma(TBool, {b} => if (b) { TNat } else { TUnit })(pair(false, 1)) = false
+// Nested TPi / TUniv inside TSigma fail closed to `false` (strict Bool) when called as predicates
+test TPair(TNat, TFn(TNat, TNat))(pair(1, succ)) = false
+test TPair(Type0, TAny)(pair(TNat, 0)) = false
+// Refine over TPair works directly now that TPair is a wait-type
+test chk(Refine(TPair(TNat, TNat), {p} => p.fst == p.snd), pair(2, 2)) = true
+test chk(Refine(TPair(TNat, TNat), {p} => p.fst == p.snd), pair(2, 3)) = false
+// Universe stratification on wait-type TSigma and rejection of malformed wait-forks
+test chk(Type0, TSigma(Type0, {_A} => TUnit)) = false
+test chk(Type1, TSigma(Type0, {_A} => TUnit)) = true
+test chk(Type0, t(t(TEq_h), t(t, t))) = false
+test chk(t(t(TEq_h), t(t, t)), t) = false
+test chk(Type0, t(t(TSigma_h), t(t, t))) = false
+test chk(t(t(TSigma_h), t(t, t)), pair(t, t)) = false
+test chk(TFn(t(t(TEq_h), t(t, t)), TEmpty), {_x} => 0) = false
+
+// ---- 7. Module checker `b_check_module` ----
 test b_check_module(4, 512,
 	cons(pair(0, pair(TFn(TNat, TNat), succ)),
 	cons(pair(1, pair(PolyId, {_A, x} => x)), nil))) = true

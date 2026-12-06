@@ -48,7 +48,7 @@ raw {
 	nat_le := nat_le
 	nat_lt := nat_lt
 
-	// ---- Core types: raw predicates + 4 stem formers from `core/kernel.disp` ----
+	// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 2 stem (`Pi`, `Univ`) formers ----
 	Any := TAny
 	Empty := TEmpty
 	Unit := TUnit
@@ -79,12 +79,17 @@ raw {
 			Sigma(B -> A, {g} =>
 				Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
 	rec Path := {T, x, y} =>
-		if (is_stem(T) && is_fork(stem_child(T))) {
+		if (is_fork(T) && T.fst == t(TSigma_h) && is_fork(T.snd)) {
+			let (k, dat) := T.snd
+			if (is_leaf(k) && is_fork(dat)) {
+				Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd))
+			} else { Eq(x, y) }
+		}
+		else if (is_stem(T) && is_fork(stem_child(T))) {
 			let tag := stem_child(T).fst
 			let dat := stem_child(T).snd
 			if (tag == 3) { Equiv(x, y) }
 			else if (tag == 2) { Pi(dat.fst, {a} => Path(dat.snd(a), x(a), y(a))) }
-			else if (tag == 1) { Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd)) }
 			else { Eq(x, y) }
 		}
 		else { Eq(x, y) }
@@ -101,25 +106,9 @@ raw {
 	FnLazy := {A, B} => A -> Unit -> B
 	PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
 	Implicit := {fam} => fam(Tree)
-	rec ty_pred_ok := {T, v} =>
-		if (is_stem(T)) {
-			let inner := stem_child(T)
-			if (is_fork(inner) && is_fork(inner.snd)) {
-				let tag := inner.fst
-				let dat := inner.snd
-				if (tag == 1) {
-					if (is_fork(v)) {
-						if (ty_pred_ok(dat.fst, v.fst)) { ty_pred_ok(dat.snd(v.fst), v.snd) } else { false }
-					} else { false }
-				}
-				else if (tag == 0) { is_leaf(v) && dat.fst == dat.snd }
-				else { false }
-			}
-			else { false }
-		}
-		else { T(v) }
-	let check_elem := {v, T} => ty_pred_ok(T, v)
-	List := {P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (check_elem(hd, P)) { self(tl) } else { false }, xs))
+	List := {P} =>
+		if (is_stem(P)) { is_leaf }
+		else { fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs)) }
 
 	rec Record_go := {tys} =>
 		if (is_nil(tys)) { Unit }
@@ -158,26 +147,7 @@ raw {
 			let rest := build_payload_fam(vs.snd)
 			{tag} => if (tag == t0) { ty0 } else { rest(tag) }
 		}
-	rec field_pred := {T0} =>
-		if (is_stem(T0)) {
-			let inner := stem_child(T0)
-			if (is_fork(inner) && is_fork(inner.snd)) {
-				let (tag, dat) := inner
-				if (tag == 0) {
-					let (lhs, rhs) := dat
-					// lint-allow(no-redundant-if-bool): triggers `inv_teq`'s `cond` path to record `LSubst` for GADT indices
-					{v} => if (is_leaf(v)) { if (lhs == rhs) { true } else { false } } else { false }
-				}
-				else if (tag == 1) {
-					let (A, fam) := dat
-					let pA := field_pred(A)
-					{v} => triage(false, {_} => false, {a, b} => if (pA(a)) { field_pred(fam(a))(b) } else { false }, v)
-				}
-				else { {_v} => false }
-			}
-			else { {_v} => false }
-		}
-		else { T0 }
+	field_pred := {T0} => if (is_stem(T0)) { {_v} => false } else { T0 }
 	rec build_tuple_pred := {tys} =>
 		if (is_nil(tys)) { is_leaf }
 		else if (is_nil(tys.snd)) { field_pred(tys.fst) }

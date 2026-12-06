@@ -102,9 +102,11 @@ theorem b_check_sound_proved :
 
 theorem tEmpty_tySem : TySem 0 tEmpty (fun v => EvalsTo tEmpty v tTrue) :=
   TySemLevel.pred tEmpty (fun _ e => Tree.noConfusion e)
+    (fun _ e => by cases e) (fun _ e => by cases e)
 
 theorem tUnit_tySem : TySem 0 tUnit (fun v => EvalsTo tUnit v tTrue) :=
   TySemLevel.pred tUnit (fun _ e => Tree.noConfusion e)
+    (fun _ e => by cases e) (fun _ e => by cases e)
 
 theorem b_no_empty_proved :
     ∀ depth fuel v,

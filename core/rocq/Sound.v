@@ -473,44 +473,52 @@ Proof.
     rewrite hkj in hnlt. simpl in hnlt.
     pose proof (nat_not_lt_le _ _ (not_inv hnlt)) as hle.
     split; [exists P; exact (tySem_cumul _ _ hle _ _ hTy) | exact (go_ret hgo eq_refl hret hE0 hv)].
-  - sel_hyp h1 hst h2.
-    + destruct (v_is_stem_sound hst hv) as [inner [-> hinner]].
-      pose proof (resolve_sound hE (natToTree 16) hinner) as hi'.
-      generalize dependent (resolve_head_m (natToTree 16) env (v_child_m v)). intros iv h2 hi'.
-      destruct (and_inv h2) as [hfk h3]. clear h2.
-      destruct (v_is_fork_sound hfk hi') as [tg [td [-> [htg htd]]]]. clear hfk.
-      pose proof (resolve_sound hE (natToTree 16) htd) as hd'.
-      generalize dependent (resolve_head_m (natToTree 16) env (v_right_m iv)). intros dat h3 hd'.
-      generalize dependent (v_left_m iv). intros tag htg h3.
-      unfold chk_univ_stem_m in h3. sel_hyp h3 ht3 h4.
-      * apply tree_eq_inv in ht3. subst tag. pose proof (den_conc_inv htg) as ->.
-        destruct (and_inv h4) as [hc hret]. destruct (and_inv hc) as [hds hc2].
-        destruct (and_inv hc2) as [hnat hlt]. destruct (is_stem_inv hds) as [dj ->].
-        pose proof (den_conc_inv hd') as ->. destruct (TNat_inv dj hnat) as [j ->].
-        split; [exists (IsTyUpto lvl j); exact (TyUniv _ _ j (nat_lt_sound _ _ hlt)) | exact (go_ret hgo eq_refl hret hE0 hv)].
-      * sel_hyp h4 hnotf h5; [discriminate h5 |].
-        destruct (v_is_fork_sound (not_false_inv hnotf) hd') as [ta [tb [-> [hda hdb]]]].
-        sel_hyp h5 ht0 h6.
-        -- apply tree_eq_inv in ht0. subst tag. pose proof (den_conc_inv htg) as ->.
-           split; [eexists; exact (TyEq _ _ ta tb) | exact (go_ret hgo eq_refl h6 hE0 hv)].
-        -- destruct (and_inv h6) as [ht12 hfam].
-           destruct (chk_univ_fam_core IH hgo hE hda hdb hv hfam) as [[PA [hTyA [htot hB]]] hc].
-           destruct (or_inv ht12) as [ht1 | ht2]; apply tree_eq_inv in ht1 || apply tree_eq_inv in ht2; subst tag;
-             pose proof (den_conc_inv htg) as ->.
-           ++ split; [exact (tySem_sigma_of_pointwise lvl ta tb PA hTyA htot hB) | exact hc].
-           ++ split; [exact (tySem_pi_of_pointwise lvl ta tb PA hTyA htot hB) | exact hc].
-    + destruct (and_inv h2) as [hlf hret].
-      assert (hns : forall c, t <> TStem c).
-      { intros c E. destruct (or_inv hlf) as [hl | hf].
-        - rewrite (v_is_leaf_sound hl hv) in E. discriminate E.
-        - destruct (v_is_fork_sound hf hv) as [? [? [-> _]]]. discriminate E. }
-      split; [eexists; exact (TyPred _ _ t hns) | exact (go_ret hgo eq_refl hret hE0 hv)].
+  - sel_hyp h1 hwe h2.
+    + destruct (is_wait_of_sound hwe hv) as [p [-> hp]].
+      pose proof (resolve_sound hE (natToTree 16) hp) as hd'.
+      generalize dependent (resolve_head_m (natToTree 16) env (v_right_m (v_right_m v))). intros dat h2 hd'.
+      destruct (and_inv h2) as [hfk hret].
+      destruct (v_is_fork_sound hfk hd') as [ta [tb [-> _]]].
+      split; [eexists; exact (TyEq _ _ ta tb) | exact (go_ret hgo eq_refl hret hE0 hv)].
+    + sel_hyp h2 hws h3.
+      * destruct (is_wait_of_sound hws hv) as [p [-> hp]].
+        pose proof (resolve_sound hE (natToTree 16) hp) as hd'.
+        generalize dependent (resolve_head_m (natToTree 16) env (v_right_m (v_right_m v))). intros dat h3 hd'.
+        destruct (and_inv h3) as [hfk hfam].
+        destruct (v_is_fork_sound hfk hd') as [ta [tb [-> [hda hdb]]]].
+        destruct (chk_univ_fam_core IH hgo hE hda hdb hv hfam) as [[PA [hTyA [htot hB]]] hc].
+        split; [exact (tySem_sigma_of_pointwise lvl ta tb PA hTyA htot hB) | exact hc].
+      * sel_hyp h3 hst h4.
+        -- destruct (v_is_stem_sound hst hv) as [inner [-> hinner]].
+           pose proof (resolve_sound hE (natToTree 16) hinner) as hi'.
+           generalize dependent (resolve_head_m (natToTree 16) env (v_child_m v)). intros iv h4 hi'.
+           destruct (and_inv h4) as [hfk h5]. clear h4.
+           destruct (v_is_fork_sound hfk hi') as [tg [td [-> [htg htd]]]]. clear hfk.
+           pose proof (resolve_sound hE (natToTree 16) htd) as hd'.
+           generalize dependent (resolve_head_m (natToTree 16) env (v_right_m iv)). intros dat h5 hd'.
+           generalize dependent (v_left_m iv). intros tag htg h5.
+           unfold chk_univ_stem_m in h5. sel_hyp h5 ht3 h6.
+           ++ apply tree_eq_inv in ht3. subst tag. pose proof (den_conc_inv htg) as ->.
+              destruct (and_inv h6) as [hc hret]. destruct (and_inv hc) as [hds hc2].
+              destruct (and_inv hc2) as [hnat hlt]. destruct (is_stem_inv hds) as [dj ->].
+              pose proof (den_conc_inv hd') as ->. destruct (TNat_inv dj hnat) as [j ->].
+              split; [exists (IsTyUpto lvl j); exact (TyUniv _ _ j (nat_lt_sound _ _ hlt)) | exact (go_ret hgo eq_refl hret hE0 hv)].
+           ++ sel_hyp h6 hnotf h7; [discriminate h7 |].
+              destruct (v_is_fork_sound (not_false_inv hnotf) hd') as [ta [tb [-> [hda hdb]]]].
+              destruct (and_inv h7) as [ht2 hfam].
+              apply tree_eq_inv in ht2. subst tag. pose proof (den_conc_inv htg) as ->.
+              destruct (chk_univ_fam_core IH hgo hE hda hdb hv hfam) as [[PA [hTyA [htot hB]]] hc].
+              split; [exact (tySem_pi_of_pointwise lvl ta tb PA hTyA htot hB) | exact hc].
+        -- destruct (and_inv h4) as [hps hret].
+           destruct (v_is_pred_shape_sound hps hv) as [hns [hne hnsig]].
+           split; [eexists; exact (TyPred _ _ t hns hne hnsig) | exact (go_ret hgo eq_refl hret hE0 hv)].
 Qed.
 
 Lemma chk_pred_core {N0 : nat} {go : Tree} {goM : Tree -> Tree} {rho : list Tree}
   {env depth P v k TP t : Tree}
   (IH : Below (S N0)) (hgo : StepOk N0 goM)
   (hE : EnvSat rho (S N0) env) (hP : Den rho P TP) (hv : Den rho v t)
+  (hpred : IsPredShape TP)
   (h : chk_pred_m go goM env depth (lenT rho) P v k = TLeaf) :
   BLo (S (S N0)) TP t /\ Cont (S N0) rho t k.
 Proof.
@@ -519,7 +527,7 @@ Proof.
   - destruct (and_inv c1) as [hk hr]. destruct (v_k_shaped_sound hk hP) as [w [-> hw]].
     apply tree_eq_inv in hr. rewrite hr in hw. pose proof (den_conc_inv hw) as ->.
     pose proof (K_eval_true t) as hev.
-    split; [apply BLo_of_LoK; rewrite (tyKind_of_evalsTo_true _ _ hev); exact hev | exact (go_ret hgo eq_refl h1 hE0 hv)].
+    split; [apply BLo_of_LoK; rewrite (tyKind_pred _ hpred); exact hev | exact (go_ret hgo eq_refl h1 hE0 hv)].
   - sel_hyp h1 c2 h2; [discriminate h2 |].
     sel_hyp h2 c3 h3.
     + destruct (and_inv c3) as [hsym hpair]. destruct (v_is_sym_inv hsym) as [u ->].
@@ -528,10 +536,10 @@ Proof.
       simpl in e2, e3. subst u0 P0.
       pose proof (den_sym_inv hv) as hu'. rewrite hu0 in hu'. injection hu' as <-.
       pose proof (den_det hP0 hP) as <-.
-      split; [apply BLo_of_LoK; rewrite (tyKind_of_evalsTo_true _ _ hev); exact hev | exact (go_ret hgo eq_refl h3 hE0 hv)].
+      split; [apply BLo_of_LoK; rewrite (tyKind_pred _ hpred); exact hev | exact (go_ret hgo eq_refl h3 hE0 hv)].
     + destruct (go_run IH hgo eq_refl h3 hE0 (sim_den (DMRun _ hP hv (DSNil _)))) as [r [hr hc]].
       destruct (cont_KTrue hc hv) as [-> hc2].
-      split; [apply BLo_of_LoK; rewrite (tyKind_of_evalsTo_true _ _ hr); exact hr | exact (cont_le (le_S _ _ (le_n N0)) hc2)].
+      split; [apply BLo_of_LoK; rewrite (tyKind_pred _ hpred); exact hr | exact (cont_le (le_S _ _ (le_n N0)) hc2)].
 Qed.
 
 Lemma chk_step_sound {N0 : nat} {go : Tree} {goM : Tree -> Tree} {fl : Tree}
@@ -562,36 +570,46 @@ Proof.
     pose proof (den_sym_inv hv') as hu'. rewrite hu0 in hu'. injection hu' as <-.
     rewrite hX0 in hX1. injection hX1 as <-.
     split; [exact (exact_transfer lvl (S N0) (S (S N0)) T0 a0 P hTy hup) | exact (go_ret hgo eq_refl hret hE0 hv')].
-  - sel_hyp h1 hst h2; [| exact (chk_pred_core IH hgo hE hT' hv' h2)].
-    destruct (v_is_stem_sound hst hT') as [inner [-> hinner]].
-    pose proof (resolve_sound hE (natToTree 16) hinner) as hi'.
-    generalize dependent (resolve_head_m (natToTree 16) env (v_child_m tv1)). intros iv h2 hi'.
-    destruct (and_inv h2) as [hfk h3]. clear h2.
-    destruct (v_is_fork_sound hfk hi') as [tg [td [-> [htg htd]]]]. clear hfk.
-    pose proof (resolve_sound hE (natToTree 16) htd) as hd'.
-    generalize dependent (resolve_head_m (natToTree 16) env (v_right_m iv)). intros dat h3 hd'.
-    generalize dependent (v_left_m iv). intros tag htg h3.
-    unfold chk_stem_tag_m in h3. sel_hyp h3 ht3 h4.
-    + apply tree_eq_inv in ht3. subst tag. pose proof (den_conc_inv htg) as ->.
-      destruct (and_inv h4) as [hc hu]. destruct (and_inv hc) as [hds hnat].
-      destruct (is_stem_inv hds) as [dk ->]. pose proof (den_conc_inv hd') as ->.
-      destruct (TNat_inv dk hnat) as [lvl ->].
-      destruct (chk_univ_core IH hgo hE hv' hu) as [hTy hc2].
-      split; [apply BLo_of_LoK; change (LoK (BLo (S N0)) (BUp (S N0)) (tyKind (tUniv lvl)) t); rewrite tyKind_univ; exact hTy | exact hc2].
-    + sel_hyp h4 hnotf h5; [discriminate h5 |].
-      destruct (v_is_fork_sound (not_false_inv hnotf) hd') as [ta [tb [-> [hda hdb]]]].
-      sel_hyp h5 ht0 h6.
-      * apply tree_eq_inv in ht0. subst tag. pose proof (den_conc_inv htg) as ->.
-        destruct (and_inv h6) as [hc hret]. destruct (and_inv hc) as [hlf heq].
-        split; [apply BLo_of_LoK; split; [exact (v_is_leaf_sound hlf hv') | exact (proj1 (check_eq_sound hE _ hda hdb) (tree_eq_inv _ _ heq))] |
-          exact (go_ret hgo eq_refl hret hE0 hv')].
-      * sel_hyp h6 ht1 h7.
-        -- apply tree_eq_inv in ht1. subst tag. pose proof (den_conc_inv htg) as ->.
-           exact (chk_sigma_core IH hgo hE hT' eq_refl hda hdb hv' h7).
-        -- destruct (and_inv h7) as [ht2 hpi].
-           apply tree_eq_inv in ht2. subst tag. pose proof (den_conc_inv htg) as ->.
-           destruct (chk_pi_core IH hgo hE hda hdb hv' hpi) as [hf hc].
-           split; [apply BLo_of_LoK; exact hf | exact hc].
+  - sel_hyp h1 hwe h2.
+    + destruct (is_wait_of_sound hwe hT') as [p [-> hp]].
+      pose proof (resolve_sound hE (natToTree 16) hp) as hd'.
+      generalize dependent (resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv1))). intros dat h2 hd'.
+      destruct (and_inv h2) as [hc hret]. destruct (and_inv hc) as [hfk hc1]. destruct (and_inv hc1) as [hlf heq].
+      destruct (v_is_fork_sound hfk hd') as [ta [tb [-> [hda hdb]]]].
+      split; [apply BLo_of_LoK; change (LoK (BLo (S N0)) (BUp (S N0)) (tyKind (tEq ta tb)) t); rewrite tyKind_eq;
+              split; [exact (v_is_leaf_sound hlf hv') | exact (proj1 (check_eq_sound hE _ hda hdb) (tree_eq_inv _ _ heq))] |
+              exact (go_ret hgo eq_refl hret hE0 hv')].
+    + sel_hyp h2 hws h3.
+      * destruct (is_wait_of_sound hws hT') as [p [-> hp]].
+        pose proof (resolve_sound hE (natToTree 16) hp) as hd'.
+        generalize dependent (resolve_head_m (natToTree 16) env (v_right_m (v_right_m tv1))). intros dat h3 hd'.
+        destruct (and_inv h3) as [hfk hsig].
+        destruct (v_is_fork_sound hfk hd') as [ta [tb [-> [hda hdb]]]].
+        exact (chk_sigma_core IH hgo hE hT' (tyKind_sigma ta tb) hda hdb hv' hsig).
+      * sel_hyp h3 hst h4.
+        -- destruct (v_is_stem_sound hst hT') as [inner [-> hinner]].
+           pose proof (resolve_sound hE (natToTree 16) hinner) as hi'.
+           generalize dependent (resolve_head_m (natToTree 16) env (v_child_m tv1)). intros iv h4 hi'.
+           destruct (and_inv h4) as [hfk h5]. clear h4.
+           destruct (v_is_fork_sound hfk hi') as [tg [td [-> [htg htd]]]]. clear hfk.
+           pose proof (resolve_sound hE (natToTree 16) htd) as hd'.
+           generalize dependent (resolve_head_m (natToTree 16) env (v_right_m iv)). intros dat h5 hd'.
+           generalize dependent (v_left_m iv). intros tag htg h5.
+           unfold chk_stem_tag_m in h5. sel_hyp h5 ht3 h6.
+           ++ apply tree_eq_inv in ht3. subst tag. pose proof (den_conc_inv htg) as ->.
+              destruct (and_inv h6) as [hc hu]. destruct (and_inv hc) as [hds hnat].
+              destruct (is_stem_inv hds) as [dk ->]. pose proof (den_conc_inv hd') as ->.
+              destruct (TNat_inv dk hnat) as [lvl ->].
+              destruct (chk_univ_core IH hgo hE hv' hu) as [hTy hc2].
+              split; [apply BLo_of_LoK; change (LoK (BLo (S N0)) (BUp (S N0)) (tyKind (tUniv lvl)) t); rewrite tyKind_univ; exact hTy | exact hc2].
+           ++ sel_hyp h6 hnotf h7; [discriminate h7 |].
+              destruct (v_is_fork_sound (not_false_inv hnotf) hd') as [ta [tb [-> [hda hdb]]]].
+              destruct (and_inv h7) as [ht2 hpi].
+              apply tree_eq_inv in ht2. subst tag. pose proof (den_conc_inv htg) as ->.
+              destruct (chk_pi_core IH hgo hE hda hdb hv' hpi) as [hf hc].
+              split; [apply BLo_of_LoK; exact hf | exact hc].
+        -- destruct (and_inv h4) as [hps hpred_chk].
+           exact (chk_pred_core IH hgo hE hT' hv' (v_is_pred_shape_sound hps hT') hpred_chk).
 Qed.
 
 (* ================================================================ *)
