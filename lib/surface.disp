@@ -1,0 +1,11 @@
+// ============================================================================
+// Disp Surface Barrel (`lib/surface.disp`) over Verified Core (`core/kernel.disp`)
+// ============================================================================
+// Re-exports all universal primitives, core types, `check_module` (`t0-root`),
+// declaration guards, and enum/record builders (`bundle`, `Enum`, `Record`, `record_def`).
+raw {
+	open use raw "surface_core.disp"
+	open use raw "list.disp"
+	open use raw "enum.disp"
+	open use raw "record.disp"
+}

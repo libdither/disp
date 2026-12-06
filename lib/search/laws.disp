@@ -2,7 +2,7 @@
 // Each export is wrapped in `as(T, pf)` so calling any theorem directly inside `seq(...)`
 // immediately asserts its `Eq` fact in Disp's `T_1` kernel (zero inline `let T_...` boilerplate).
 // lint-allow-file(no-tree-type)
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../list.disp"
 

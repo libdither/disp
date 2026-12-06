@@ -2,7 +2,7 @@
 // `Option.map`, `Option.flatten`, `Option.ap`, `Option.sequence`, and `Option.traverse` are
 // derived automatically via `export Monad.derive` (`lib/monad.disp`).
 // lint-allow-file(no-tree-type)
-open use "kernel/prelude.disp"
+open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
 

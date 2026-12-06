@@ -297,7 +297,7 @@ _log2 := Nat.log2
           requireExisting: true,
         })
         const decls = parseProgram(
-          `open use "${resolve("lib/kernel/prelude.disp")}"\nopen use "${overlayPath}"\ntest_flat := flatten_fast([[1, 2], [], [3]])\ntest_succ := succ_fast(11)\ntest_add := add_fast(13, 19)\ntest_snoc := snoc_app_fast([1, 2], [3, 4])\n`,
+          `open use "${resolve("lib/surface.disp")}"\nopen use "${overlayPath}"\ntest_flat := flatten_fast([[1, 2], [], [3]])\ntest_succ := succ_fast(11)\ntest_add := add_fast(13, 19)\ntest_snoc := snoc_app_fast([1, 2], [3, 4])\n`,
           join(outDir, "host.disp"),
           { session: s as unknown as Session<Tree>, onItem: installer?.onParseItem },
         )

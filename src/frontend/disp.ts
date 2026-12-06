@@ -36,6 +36,7 @@ function memberToCoreItem(it: RecMember): CoreItem<Expr> {
         line: it.line,
         endLine: it.endLine,
         raw: it.isRaw,
+        isRec: it.isRec,
         meta,
       }
     }

@@ -1,7 +1,8 @@
 // Verified single-triage optimization overlay for `lib/list.disp`.
 // Replaces `Foldable`- and `Monad`-derived list ops with single-triage 1-arg-`fix` loops
 // and an O(n) reverse accumulator, each backed by a machine-checked pointwise proof.
-open use "kernel/prelude.disp"
+// lint-allow-file(no-tree-type)
+open use "surface.disp"
 open use "list.disp"
 
 let LT := List(Tree)
@@ -21,20 +22,20 @@ let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }
 List.len := { new := len_fast; proof := pf_len }
 
 // 3. `List.append`: single-triage 1-arg fix (3.6x fewer steps)
-let app_fast : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
-	fix({go, l} => triage(ys, {_} => ys, {h, tl} => cons(h, go(tl)), l))(xs)
+let rec app_fast : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
+	triage(ys, {_} => ys, {h, tl} => cons(h, app_fast(tl, ys)), xs)
 let rec pf_app := {xs, ys} => if (xs.is_nil) { t } else { pf_app(xs.tail, ys) }
 List.append := { new := app_fast; proof := pf_app }
 
 // 4. `List.map`: single-triage 1-arg fix proven pointwise-equal to `Monad`'s `flat_map(xs, {x} => [f(x)])`!
-let map_fast : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := {xs, f} =>
-	fix({go, l} => triage([], {_} => [], {h, tl} => cons(f(h), go(tl)), l))(xs)
+let rec map_fast : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := {xs, f} =>
+	triage([], {_} => [], {h, tl} => cons(f(h), map_fast(tl, f)), xs)
 let rec pf_map := {xs, f} => if (xs.is_nil) { t } else { pf_map(xs.tail, f) }
 List.map := { new := map_fast; proof := pf_map }
 
 // 5. `List.filter`: single-triage 1-arg fix
-let filter_fast : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, pred} =>
-	fix({go, l} => triage([], {_} => [], {h, tl} => if (pred(h)) { cons(h, go(tl)) } else { go(tl) }, l))(xs)
+let rec filter_fast : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, pred} =>
+	triage([], {_} => [], {h, tl} => if (pred(h)) { cons(h, filter_fast(tl, pred)) } else { filter_fast(tl, pred) }, xs)
 let rec pf_filter := {xs, pred} =>
 	if (xs.is_nil) { t }
 	else if (pred(xs.head)) { pf_filter(xs.tail, pred) }
@@ -42,30 +43,28 @@ let rec pf_filter := {xs, pred} =>
 List.filter := { new := filter_fast; proof := pf_filter }
 
 // 6. `List.all` & `List.any`: single-triage short-circuiting 1-arg fix
-let all_fast : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, pred} =>
-	fix({go, l} => triage(true, {_} => true, {h, tl} => if (pred(h)) { go(tl) } else { false }, l))(xs)
+let rec all_fast : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, pred} =>
+	triage(true, {_} => true, {h, tl} => if (pred(h)) { all_fast(tl, pred) } else { false }, xs)
 let rec pf_all := {xs, pred} =>
 	if (xs.is_nil) { t }
 	else if (pred(xs.head)) { pf_all(xs.tail, pred) }
 	else { t }
 List.all := { new := all_fast; proof := pf_all }
 
-let any_fast : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, pred} =>
-	fix({go, l} => triage(false, {_} => false, {h, tl} => if (pred(h)) { true } else { go(tl) }, l))(xs)
+let any_spec := List.any
+let rec any_fast : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, pred} =>
+	triage(false, {_} => false, {h, tl} => if (pred(h)) { true } else { any_fast(tl, pred) }, xs)
 let rec pf_any := {xs, pred} =>
 	if (xs.is_nil) { t }
 	else if (pred(xs.head)) { t }
 	else { pf_any(xs.tail, pred) }
 List.any := { new := any_fast; proof := pf_any }
 
-// 7. `List.contains`: single-triage short-circuiting membership
+// 7. `List.contains`: single-triage short-circuiting membership via `any_fast`
 // lint-allow(no-tree-type)
-let contains_fast : LT -> Tree -> Bool := {xs, target} =>
-	fix({go, l} => triage(false, {_} => false, {h, tl} => if (target == h) { true } else { go(tl) }, l))(xs)
-let rec pf_contains := {xs, target} =>
-	if (xs.is_nil) { t }
-	else if (target == xs.head) { t }
-	else { pf_contains(xs.tail, target) }
+let contains_fast : LT -> Tree -> Bool := {xs, target} => any_fast(xs, tree_eq(target))
+let T_pf_any := {xs : LT, pred : Tree -> Bool} -> Eq(any_fast(xs, pred), any_spec(xs, pred))
+let pf_contains := {xs, target} => as(T_pf_any, pf_any)(xs, tree_eq(target))
 List.contains := { new := contains_fast; proof := pf_contains }
 
 // 8. `List.flatten`: single-triage using fast `app_fast`
@@ -78,7 +77,7 @@ let rec pf_flatten := {xss} =>
 List.flatten := { new := flatten_fast; proof := pf_flatten }
 
 // 9. `List.rev`: O(n) single-triage accumulator (8.5x fewer steps than O(n^2) `rfold` spec)
-let rec rev_acc := {xs, acc} => triage(acc, {_} => acc, {h, tl} => rev_acc(tl, cons(h, acc)), xs)
+let rec rev_acc : LT -> LT -> LT := {xs, acc} => triage(acc, {_} => acc, {h, tl} => rev_acc(tl, cons(h, acc)), xs)
 let rev_fast : Implicit({A} => List(A) -> List(A)) := {xs} => rev_acc(xs, [])
 
 let rev_spec := List.rev

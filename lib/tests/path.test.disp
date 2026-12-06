@@ -77,11 +77,12 @@ test BinTree.Leaf.is_leaf = true
 // ---------------------------------------------------------------- 3. Eq transport & J
 test Eq.refl(Nat, 3) = t
 test Eq.transport(Bool, {_} => Nat, true, true, t, 5) = 5
-test Eq.elim(Nat, 2, {_b, _e} => Nat, 9, 2, t) = 9
+test Eq.elim(Nat, 2, 2, t, {_b, _e} => Nat, 9) = 9
 
 // ---------------------------------------------------------------- 4. Observational Path & Equiv
-not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := t
-test not_not_path = t
+not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := {b} => if (b) { t } else { t }
+test not_not_path(true) = t
+test not_not_path(false) = t
 
 Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
 bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }

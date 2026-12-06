@@ -1,0 +1,93 @@
+// ============================================================================
+// Data Structures: Option, Either, Result, Lists, Records, Enums, ADTs
+// lint-allow-file(no-tree-type, prefer-impl-namespace)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "surface.disp"
+open use "base.disp"
+
+// ---- Predicate combinators (raw Tree -> Bool predicates are types in `B`) ----
+
+Union : (Tree -> Bool) -> (Tree -> Bool) -> Type_0 :=
+	{P, Q} => {x} => if (P(x)) { true } else { Q(x) }
+
+Inter : (Tree -> Bool) -> (Tree -> Bool) -> Type_0 :=
+	{P, Q} => {x} => if (P(x)) { Q(x) } else { false }
+
+Enum2 : Tree -> Tree -> Type_0 :=
+	{a, b} => {x} => if (x == a) { true } else { x == b }
+
+Enum3 : Tree -> Tree -> Tree -> Type_0 :=
+	{a, b, c} => {x} => if (x == a) { true } else if (x == b) { true } else { x == c }
+
+// ---- Polymorphic Option (tagged Sigma over Bool) ----
+
+OptionT : Type_0 -> Type_0 := {A} => Sigma(Bool, {b} => if (b) { A } else { Unit })
+
+NoneT : {A : Type_0} -> OptionT(A) := {_A} => pair(false, t)
+SomeT : {A : Type_0} -> A -> OptionT(A) := {_A, x} => pair(true, x)
+
+option_map : {A : Type_0, B : Type_0} -> (A -> B) -> OptionT(A) -> OptionT(B) :=
+	{_A, _B, f, opt} => if (opt.fst) { pair(true, f(opt.snd)) } else { pair(false, t) }
+
+option_unwrap_or : {A : Type_0} -> A -> OptionT(A) -> A :=
+	{_A, dflt, opt} => if (opt.fst) { opt.snd } else { dflt }
+
+/// Raw-tree Option predicate: leaf = none, stem(x) = some(x)
+OptionP : (Tree -> Bool) -> Type_0 :=
+	{P} => {v} => if (is_leaf(v)) { true } else if (is_stem(v)) { P(stem_child(v)) } else { false }
+
+// ---- Polymorphic Either & Result ----
+
+EitherT : Type_0 -> Type_0 -> Type_0 := {L, R} => Sigma(Bool, {b} => if (b) { R } else { L })
+
+LeftT : {L : Type_0, R : Type_0} -> L -> EitherT(L, R) := {_L, _R, x} => pair(false, x)
+RightT : {L : Type_0, R : Type_0} -> R -> EitherT(L, R) := {_L, _R, y} => pair(true, y)
+
+either_elim : {L : Type_0, R : Type_0, C : Type_0} -> (L -> C) -> (R -> C) -> EitherT(L, R) -> C :=
+	{_L, _R, _C, fl, fr, e} => if (e.fst) { fr(e.snd) } else { fl(e.snd) }
+
+ResultT : Type_0 -> Type_0 -> Type_0 := {T, E} => EitherT(E, T)
+ResOk : {T : Type_0, E : Type_0} -> T -> ResultT(T, E) := {_T, _E, x} => pair(true, x)
+ResErr : {T : Type_0, E : Type_0} -> E -> ResultT(T, E) := {_T, _E, e} => pair(false, e)
+
+result_map : {T : Type_0, U : Type_0, E : Type_0} -> (T -> U) -> ResultT(T, E) -> ResultT(U, E) :=
+	{_T, _U, _E, f, r} => if (r.fst) { pair(true, f(r.snd)) } else { pair(false, r.snd) }
+
+// ---- Lists (raw recursive tree predicate `ListP`) ----
+
+ListP : (Tree -> Bool) -> Type_0 :=
+	{P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs))
+
+NatList : Type_0 := ListP(Nat)
+
+rec list_len : NatList -> Nat := {xs} =>
+	if (is_nil(xs)) { 0 } else { succ(list_len(xs.snd)) }
+
+rec list_append : NatList -> NatList -> NatList := {xs, ys} =>
+	if (is_nil(xs)) { ys } else { cons(xs.fst, list_append(xs.snd, ys)) }
+
+list_map_nat : (Nat -> Nat) -> NatList -> NatList :=
+	{f} => fix({self, xs} => if (is_nil(xs)) { nil } else { cons(f(xs.fst), self(xs.snd)) })
+
+list_head_or : Nat -> NatList -> Nat := {dflt, xs} =>
+	if (is_nil(xs)) { dflt } else { xs.fst }
+
+// ---- Records & Dependent Telescopes ----
+
+Record2 : Type_0 -> Type_0 -> Type_0 := {A, B} => Pair(A, B)
+Record3 : Type_0 -> Type_0 -> Type_0 -> Type_0 := {A, B, C} => Pair(A, Pair(B, C))
+DepRecord2 : {A : Type_0, B : A -> Type_0} -> Type_0 :=> Sigma(A, B)
+
+// ---- Strictly-Positive ADTs via Church/W-type encoding ----
+
+BTree : Type_0 -> Type_1 := {A} => {R : Type_0} -> (A -> R) -> (R -> R -> R) -> R
+
+bt_leaf : {A : Type_0} -> A -> BTree(A) :=
+	{_A, a, _R, on_leaf, _on_node} => on_leaf(a)
+
+bt_node : {A : Type_0} -> BTree(A) -> BTree(A) -> BTree(A) :=
+	{_A, l, r, R, on_leaf, on_node} => on_node(l(R, on_leaf, on_node), r(R, on_leaf, on_node))
+
+bt_size : {A : Type_0} -> BTree(A) -> Nat :=
+	{_A, tr} => tr(Nat, {_a} => 1, {l, r} => nat_add(l, r))

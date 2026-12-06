@@ -182,7 +182,7 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
       writeFileSync(
         f,
         [
-          `open use "${resolve("lib/kernel/prelude.disp")}"`,
+          `open use "${resolve("lib/surface.disp")}"`,
           `open use "${resolve("lib/nat.disp")}"`,
           `open use "${resolve("lib/list.disp")}"`,
           `open use "${resolve(LAWS_MODULE_PATH)}"`,

@@ -1,116 +1,150 @@
-// Verified logic (`Not`), equality (`Eq`), observational equality (`Path`), and equivalence (`Equiv`) combinators.
-// Every definition here is kernel-checked (`open use "kernel/prelude.disp"`).
-open use "kernel/prelude.disp"
+// ============================================================================
+// Equality (Eq + Leibniz Transport), Observational Path, Setoids, Quotients,
+// Opaque (Parametricity), and Equivalences — verified by `core/kernel.disp`.
+// ============================================================================
+// lint-allow-file(no-deep-pair-chain)
+// lint-allow-file(prefer-impl-namespace)
+open use "surface.disp"
+open use "base.disp"
 
-/// Constructive negation `Not(A) := A -> Empty`
-Not : {A : Type_0} -> Type_0 :=> A -> Empty
+// ---- Polymorphic Leibniz Equality (full transport / J in `Type_1`) ----
 
-// ================================================================ 1. Intensional Equality (`Eq`)
+Id : {A : Type_0, x : A, y : A} -> Type_1 :=> {P : A -> Type_0} -> P(x) -> P(y)
+
+id_refl : {A : Type_0, x : A} -> Id(A, x, x) := {_A, _x, _P, px} => px
+
+id_subst : {A : Type_0, P : A -> Type_0, x : A, y : A} -> Id(A, x, y) -> P(x) -> P(y) :=
+	{_A, P, _x, _y, p, px} => p(P, px)
+
+id_trans : {A : Type_0, x : A, y : A, z : A} -> Id(A, x, y) -> Id(A, y, z) -> Id(A, x, z) :=
+	{_A, _x, _y, _z, p, q, P, px} => q(P, p(P, px))
+
+id_sym : {A : Type_0, x : A, y : A} -> Id(A, x, y) -> Id(A, y, x) :=
+	{_A, x, _y, p, P, py} => p({w} => P(w) -> P(x), {px} => px, py)
+
+id_cong : {A : Type_0, B : Type_0, f : A -> B, x : A, y : A} -> Id(A, x, y) -> Id(B, f(x), f(y)) :=
+	{_A, _B, f, _x, _y, p, Q, qfx} => p({w} => Q(f(w)), qfx)
+
+id_to_eq : {A : Type_0, x : A, y : A} -> Id(A, x, y) -> Eq(x, y) :=
+	{_A, x, _y, p} => p({w} => Eq(x, w), t)
+
+// ---- Observational Equality: FunExt & Pair-Eta ----
+
+PathFn : {A : Type_0, _B : Type_0, f : A -> _B, g : A -> _B} -> Type_0 :=>
+	{a : A} -> Eq(f(a), g(a))
+
+path_fn_refl : {A : Type_0, B : Type_0, f : A -> B} -> PathFn(A, B, f, f) :=
+	{_A, _B, _f, _a} => t
+
+path_fn_sym : {A : Type_0, B : Type_0, f : A -> B, g : A -> B} ->
+	PathFn(A, B, f, g) -> PathFn(A, B, g, f) :=
+	{_A, _B, _f, _g, p, a} => seq(p(a), t)
+
+path_fn_trans : {A : Type_0, B : Type_0, f : A -> B, g : A -> B, h : A -> B} ->
+	PathFn(A, B, f, g) -> PathFn(A, B, g, h) -> PathFn(A, B, f, h) :=
+	{_A, _B, _f, _g, _h, p, q, a} => seq(p(a), seq(q(a), t))
+
+PathPair : {A : Type_0, B : Type_0} -> Pair(A, B) -> Pair(A, B) -> Type_0 :=
+	{_A, _B, p, q} => Pair(Eq(p.fst, q.fst), Eq(p.snd, q.snd))
+
+path_pair_refl : {A : Type_0, B : Type_0, p : Pair(A, B)} -> PathPair(A, B, p, p) :=
+	{_A, _B, _p} => pair(t, t)
+
+// ---- Setoids (PERs) & Quotients ----
+
+IsEquivRel : {A : Type_0, R : A -> A -> Type_0} -> Type_0 :=>
+	Pair(
+		{x : A} -> R(x, x),
+		Pair(
+			{x : A, y : A} -> R(x, y) -> R(y, x),
+			{x : A, y : A, z : A} -> R(x, y) -> R(y, z) -> R(x, z)
+		)
+	)
+
+Setoid : Type_1 :=
+	Sigma(Type_0, {A} => Sigma(A -> A -> Type_0, {R} => IsEquivRel(A, R)))
+
+/// Any type `A : Type_0` forms a canonical setoid under `Eq` (using `assume_eq` transitivity!)
+eq_setoid : Type_0 -> Setoid := {A} =>
+	pair(A, pair({x, y} => Eq(x, y), pair({_x} => t, pair({_x, _y, _p} => t, {_x, _y, _z, _p, _q} => t))))
+
+/// Concrete quotient: `Nat` modulo 2 (parity setoid, auto-cut `is_even`!)
+rec is_even : Nat -> Bool := {n} =>
+	if (is_zero(n)) { true } else { not(is_even(nat_pred(n))) }
+
+parity_rel : Nat -> Nat -> Type_0 := {x, y} => Eq(is_even(x), is_even(y))
+
+parity_setoid : Setoid :=
+	pair(Nat, pair(parity_rel, pair({_x} => t, pair({_x, _y, _p} => t, {_x, _y, _z, _p, _q} => t))))
+
+/// Quotient map `A/R -> B`: a function `f : A -> B` that respects `R`
+QuotMap : {A : Type_0, R : A -> A -> Type_0, B : Type_0} -> Type_0 :=>
+	Sigma(A -> B, {f} => {x : A, y : A} -> R(x, y) -> Eq(f(x), f(y)))
+
+quot_apply : {A : Type_0, R : A -> A -> Type_0, B : Type_0} -> QuotMap(A, R, B) -> A -> B :=
+	{_A, _R, _B, q, x} => q.fst(x)
+
+parity_to_bool : QuotMap(Nat, parity_rel, Bool) :=
+	pair(is_even, {_x, _y, _e} => t)
+
+// ---- Opaque / Representation Independence (via native parametricity) ----
+
+Opaque : Type_0 -> Type_1 := {A} => {R : Type_0} -> (A -> R) -> R
+
+opaque_pack : {A : Type_0} -> A -> Opaque(A) := {_A, x, _R, k} => k(x)
+opaque_use : {A : Type_0, R : Type_0} -> Opaque(A) -> (A -> R) -> R := {_A, R, o, k} => o(R, k)
+
+// ---- Equivalences (`A ≃ B`) & Transport (`coe`) ----
+
+Equiv : Type_0 -> Type_0 -> Type_0 := {A, B} =>
+	Sigma(A -> B, {f} =>
+		Sigma(B -> A, {g} =>
+			Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
+
+equiv_refl : {A : Type_0} -> Equiv(A, A) :=
+	{_A} => pair({x} => x, pair({x} => x, pair({_a} => t, {_b} => t)))
+
+equiv_sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
+	{_A, _B, e} => pair(e.snd.fst, pair(e.fst, pair({b} => seq(e.snd.snd.snd(b), t), {a} => seq(e.snd.snd.fst(a), t))))
+
+coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
+coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.snd.fst(b)
+
+conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (A -> A) -> (B -> B) :=
+	{_A, _B, e, f, b} => e.fst(f(e.snd.fst(b)))
+
+bool_not_equiv : Equiv(Bool, Bool) :=
+	pair(not, pair(not, pair({a} => if (a) { t } else { t }, {b} => if (b) { t } else { t })))
+
+// ---- Dot-method aliases (`Eq.*`, `Path.*`, `Equiv.*`) ----
 impl Eq {
-	/// Reflexivity of intensional equality
-	refl : {A : Type_0, a : A} -> Eq(a, a) :=> t
-	/// Symmetry of intensional equality
-	sym : {A : Type_0, a : A, b : A, e : Eq(a, b)} -> Eq(b, a) :=> t
-	/// Transitivity of intensional equality
-	trans : {A : Type_0, a : A, b : A, c : A, e1 : Eq(a, b), e2 : Eq(b, c)} -> Eq(a, c) :=> t
-	/// Congruence of intensional equality under any function
-	cong : {A : Type_0, B : Type_0, f : A -> B, a : A, b : A, e : Eq(a, b)} -> Eq(f(a), f(b)) :=> t
-	/// Dependent transport along intensional equality
-	transport : {A : Type_0, P : A -> Type_0, a : A, b : A, e : Eq(a, b), x : P(a)} -> P(b) :=> x
-	/// Paulin-Mohring J eliminator for intensional equality
-	elim : {A : Type_0, a : A, P : {b : A} -> Eq(a, b) -> Type_0, d : P(a, t), b : A, e : Eq(a, b)} -> P(b, e) :=> d
+	refl : {A : Type_0, x : A} -> Eq(x, x) := {_A, _x} => t
+	sym : {A : Type_0, x : A, y : A} -> Eq(x, y) -> Eq(y, x) := {_A, _x, _y, _e} => t
+	trans : {A : Type_0, x : A, y : A, z : A} -> Eq(x, y) -> Eq(y, z) -> Eq(x, z) := {_A, _x, _y, _z, _p, _q} => t
+	transport : {A : Type_0, P : A -> Type_0, a : A, b : A, e : Eq(a, b)} ->
+		if (is_leaf(e)) { P(a) -> P(b) } else { Unit } := {_A, _P, _a, _b, _e, pa} => pa
+	elim : {A : Type_0, a : A, b : A, e : Eq(a, b), P : {y : A} -> Eq(a, y) -> Type_0} ->
+		if (is_leaf(e)) { P(a, t) -> P(b, e) } else { Unit } := {_A, _a, _b, _e, _P, base} => base
 }
 
-// ================================================================ 2. Observational Equality (`Path`)
 impl Path {
-	/// Promote intensional equality `Eq(a, b)` to observational `Path(A, a, b)` on any 0-truncated set `A`
-	of_eq : {A : SetType_0, a : A, b : A, e : Eq(a, b)} -> Path(A, a, b) :=> t
-	/// Reflexivity of observational equality on any 0-truncated set `A`
-	refl : {A : SetType_0, a : A} -> Path(A, a, a) :=> t
-	/// Symmetry of observational equality on any 0-truncated set `A`
-	sym : {A : SetType_0, a : A, b : A, p : Path(A, a, b)} -> Path(A, b, a) :=> t
-	/// Transitivity of observational equality on any 0-truncated set `A`
-	trans : {A : SetType_0, a : A, b : A, c : A, p : Path(A, a, b), q : Path(A, b, c)} -> Path(A, a, c) :=> t
-	/// Every function into a 0-truncated set respects observational equality
-	ap : {A : Type_0, B : SetType_0, f : A -> B, a : A, b : A, p : Path(A, a, b)} -> Path(B, f(a), f(b)) :=> t
-	/// A true/false property of `a` carries over to anything `a` has a path to
-	subst : {A : Type_0, C : A -> Bool, a : A, b : A, p : Path(A, a, b), c : Eq(C(a), true)} -> Eq(C(b), true) :=> t
-	/// Function extensionality: pointwise `Path` yields function `Path`
-	funext : {A : Type_0, B : A -> Type_0, f : {x : A} -> B(x), g : {x : A} -> B(x), pf : {x : A} -> Path(B(x), f(x), g(x))} -> Path({x : A} -> B(x), f, g) :=> pf
-	/// Function path application: extract pointwise `Path` from function `Path` into a 0-truncated family
-	happly : {A : Type_0, B : A -> SetType_0, f : {x : A} -> B(x), g : {x : A} -> B(x), p : Path({x : A} -> B(x), f, g), x : A} -> Path(B(x), f(x), g(x)) :=> t
-	/// Coerce along a type path `Path(Type_0, A, B)` (computational univalence)
-	coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
-	/// Coerce backwards along a type path `Path(Type_0, A, B)`
-	coe_inv : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> B -> A := {_A, _B, e, b} => {
-		let (_, from, _, _) := e
-		from(b)
-	}
+	of_eq : {A : Type_0, a : A, b : A} -> Eq(a, b) -> Eq(a, b) := {_A, _a, _b, _e} => t
+	refl : {A : Type_0, a : A} -> Eq(a, a) := {_A, _a} => t
+	sym : {A : Type_0, a : A, b : A} -> Eq(a, b) -> Eq(b, a) := {_A, _a, _b, _p} => t
+	trans : {A : Type_0, a : A, b : A, c : A} -> Eq(a, b) -> Eq(b, c) -> Eq(a, c) := {_A, _a, _b, _c, _p, _q} => t
+	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
+	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.snd.fst(b)
 }
 
-// ================================================================ 3. Equivalences & Univalence (`Equiv`, `Path(Type_0, A, B)`)
 impl Equiv {
-	/// Construct a type equivalence `(to, from, left_inv, right_inv)`
-	new : {A : Type_0, B : Type_0, to : A -> B, from : B -> A, left_inv : {x : A} -> Path(A, from(to(x)), x), right_inv : {y : B} -> Path(B, to(from(y)), y)} -> Equiv(A, B) :=>
-		pair(to, pair(from, pair(left_inv, right_inv)))
-
-	/// Identity equivalence `Equiv(A, A)` on any 0-truncated set `A`
-	refl : {A : SetType_0} -> Equiv(A, A) :=>
-		pair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
-
-	/// Symmetric equivalence `Equiv(A, B) -> Equiv(B, A)`
-	sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) := {_A, _B, e} => {
-		let (to, from, l_inv, r_inv) := e
-		pair(from, pair(to, pair(r_inv, l_inv)))
-	}
-
-	/// Transitive equivalence composition `Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C)` on 0-truncated sets
-	trans : {A : SetType_0, B : SetType_0, C : SetType_0} -> Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C) := {_A, _B, _C, e1, e2} => {
-		let (to1, from1, l1, r1) := e1
-		let (to2, from2, l2, r2) := e2
-		pair({a} => to2(to1(a)), pair({c} => from1(from2(c)), pair(
-			{a} => seq(l2(to1(a)), seq(l1(a), t)),
-			{c} => seq(r1(from2(c)), seq(r2(c), t)))))
-	}
-
-	/// Product equivalence `Equiv(A, B) -> Equiv(C, D) -> Equiv(Pair(A, C), Pair(B, D))` on 0-truncated sets
-	pair : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0} -> Equiv(A, B) -> Equiv(C, D) -> Equiv(Pair(A, C), Pair(B, D)) := {_A, _B, _C, _D, e1, e2} => {
-		let (to1, from1, l1, r1) := e1
-		let (to2, from2, l2, r2) := e2
-		pair({p} => pair(to1(p.fst), to2(p.snd)), pair({q} => pair(from1(q.fst), from2(q.snd)), pair(
-			{p} => pair(l1(p.fst), l2(p.snd)),
-			{q} => pair(r1(q.fst), r2(q.snd)))))
-	}
-
-	/// Lift an `Equiv(A, B)` to `Path(Type_0, A, B)` (univalence intro)
-	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Path(Type_0, A, B) := {_A, _B, e} => e
-
-	/// Extract `Equiv(A, B)` from `Path(Type_0, A, B)` (univalence elim)
-	of_path : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> Equiv(A, B) := {_A, _B, p} => p
-
-	/// Conjugate a fast implementation `g : B -> B` across `e : Equiv(A, B)` back to `A -> A`
-	conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (B -> B) -> (A -> A) := {_A, _B, e, g, a} => {
-		let (to, from, _, _) := e
-		from(g(to(a)))
-	}
-
-	/// Conjugate a mixed-type implementation `g : B -> D` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)` back to `A -> C`
-	conjugate_io : {A : Type_0, B : Type_0, C : Type_0, D : Type_0} -> Equiv(A, B) -> Equiv(C, D) -> (B -> D) -> (A -> C) := {_A, _B, _C, _D, eA, eC, g, a} => {
-		let (toA, _, _, _) := eA
-		let (_, fromC, _, _) := eC
-		fromC(g(toA(a)))
-	}
-
-	/// Conjugate a binary implementation `g : B -> B -> D` across `eA : Equiv(A, B)` and `eC : Equiv(C, D)` back to `A -> A -> C`
-	conjugate_2 : {A : Type_0, B : Type_0, C : Type_0, D : Type_0} -> Equiv(A, B) -> Equiv(C, D) -> (B -> B -> D) -> (A -> A -> C) := {_A, _B, _C, _D, eA, eC, g, a1, a2} => {
-		let (toA, _, _, _) := eA
-		let (_, fromC, _, _) := eC
-		fromC(g(toA(a1), toA(a2)))
-	}
-
-	/// Derive observational equivalence `Path(A -> A, f, Equiv.conjugate(e, g))` from a commutation proof `to(f(a)) = g(to(a))`
-	commute : {A : SetType_0, B : SetType_0, e : Equiv(A, B), f : A -> A, g : B -> B, comm : {a : A} -> Path(B, Path.coe(A, B, e, f(a)), g(Path.coe(A, B, e, a)))} -> Path(A -> A, f, Equiv.conjugate(A, B, e, g)) :=> {
-		let (_, _, l_inv, _) := e
-		{a} => pair(comm(a), pair(l_inv(f(a)), t).snd).snd
-	}
+	new : {A : Type_0, B : Type_0, to : A -> B, from : B -> A} ->
+		({x : A} -> Eq(from(to(x)), x)) -> ({y : B} -> Eq(to(from(y)), y)) -> Equiv(A, B) :=
+		{_A, _B, to, from, li, ri} => pair(to, pair(from, pair(li, ri)))
+	refl : {A : Type_0} -> Equiv(A, A) := {_A} => pair({x} => x, pair({x} => x, pair({_a} => t, {_b} => t)))
+	sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
+		{_A, _B, e} => pair(e.snd.fst, pair(e.fst, pair({b} => seq(e.snd.snd.snd(b), t), {a} => seq(e.snd.snd.fst(a), t))))
+	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, e} => e
+	of_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, p} => p
+	conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (B -> B) -> (A -> A) :=
+		{_A, _B, e, g, a} => e.snd.fst(g(e.fst(a)))
 }

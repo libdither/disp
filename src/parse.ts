@@ -207,7 +207,7 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
   | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
   | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
@@ -1982,7 +1982,7 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     if (value === null) throw new Error(`parse: 'rec' requires a value to take the fixpoint of`)
     value = { tag: "app", f: { tag: "var", name: "fix" }, x: { tag: "binder", fat: true, params: [{ name: declName, type: null }], body: value } }
   }
-  return ok({ tag: "field" as const, name: declName, type, docType, value, head, recordField, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
+  return ok({ tag: "field" as const, name: declName, type, docType, value, head, recordField, isRec: isRec || undefined, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
 }
 const headFieldP = makeHeadFieldP()
 

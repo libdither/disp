@@ -1,7 +1,7 @@
 // End-to-end tests for whole-library refinement (`lib/search/refine.disp`):
 //   Tier 0 (readable spec) -> Tier 1 (fast Disp `Path` + `Equiv` repr swap) -> Tier 2 (Wasm-0/1 target),
 //   multi-objective Pareto view selection, and kernel-checked non-regression & composition laws.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
 open use "scorer.disp"

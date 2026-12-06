@@ -1,7 +1,7 @@
 // Scorers, evaluators, optimizers and the meta-scorer of GOALS.md, all over plain trees.
 // lint-allow-file(no-tree-type)
 // Concrete evaluators live beside this file: `evaluator_machine.disp`, `evaluator_wasm.disp`.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
 
@@ -16,7 +16,7 @@ impl Score {
 
 	le : {a : Score, b : Score} -> Bool :=>
 		if (b.fst == "Some") {
-			if (a.fst == "Some") { nat_le(a.snd, b.snd) } else { false }
+			if (a.fst == "Some") { as(Nat -> Nat -> Bool, nat_le)(a.snd, b.snd) } else { false }
 		}
 		else { true }
 
@@ -27,16 +27,17 @@ impl Score {
 
 	add : {a : Score, b : Score} -> Score :=>
 		if (a.fst == "Some") {
-			if (b.fst == "Some") { Some(as(Nat -> Nat -> Nat, Nat.add)(a.snd, b.snd)) } else { None }
+			if (b.fst == "Some") { Some(Nat.add(a.snd, b.snd)) } else { None }
 		}
 		else { None }
 
 	/// `+∞` stays `+∞` even at weight 0
 	scale : {w : Nat, s : Score} -> Score :=>
-		if (s.fst == "Some") { Some(as(Nat -> Nat -> Nat, Nat.mul)(w, s.snd)) } else { None }
+		if (s.fst == "Some") { Some(Nat.mul(w, s.snd)) } else { None }
 
 	/// Weighted sum of `pair(weight, score)` parts, for outcomes measured outside disp
-	rec total : {parts : List(Pair(Nat, Score))} -> Score :=>
+	// lint-allow(require-export-annotation)
+	rec total := {parts} =>
 		if (parts.is_nil) { Some(0) }
 		else { Score.add(Score.scale(parts.head.fst, parts.head.snd), Score.total(parts.tail)) }
 }
@@ -76,7 +77,8 @@ impl Scorer {
 	}
 
 	/// Runs the candidate on every case: the run costs plus each case's score of the output
-	rec on : Implicit({I} => Evaluator(I) -> List(Case(I)) -> Scorer) := {run, cases, x} =>
+	// lint-allow(require-export-annotation)
+	rec on := {run, cases, x} =>
 		if (cases.is_nil) { Some(0) }
 		else {
 			let (inp, judge) := cases.head
@@ -99,7 +101,8 @@ impl Scorer {
 	}
 
 	/// Cheapest level first, giving up as soon as one reaches `bound`: the last level under `bound`
-	rec staged : {levels : List(Scorer), bound : Score} -> Scorer :=> {x} =>
+	// lint-allow(require-export-annotation)
+	rec staged := {levels, bound, x} =>
 		if (levels.is_nil) { Some(0) }
 		else {
 			let s := Scorer.under(bound, levels.head)(x)
@@ -121,13 +124,13 @@ impl Case {
 Below : {lo : Scorer, hi : Scorer} -> Type :=> {x : Tree} -> Eq(Score.le(lo(x), hi(x)), true)
 
 // ================================================================ OPTIMIZERS
-let rec best_from : Scorer -> List(Tree) -> Tree -> Tree := {L, cands, best} =>
+let rec best_from : List(Tree) -> Scorer -> Tree -> Tree := {cands, L, best} =>
 	if (cands.is_nil) { best }
-	else if (Score.le(L(best), L(cands.head))) { best_from(L, cands.tail, best) }
-	else { best_from(L, cands.tail, cands.head) }
+	else if (as(Score -> Score -> Bool, Score.le)(L(best), L(cands.head))) { best_from(cands.tail, L, best) }
+	else { best_from(cands.tail, L, cands.head) }
 
 impl Optimizer {
 	/// The best of a fixed list of guesses (`t` when the list is empty)
 	best_of : {cands : List(Tree)} -> Optimizer :=> {L} =>
-		if (cands.is_nil) { t } else { best_from(L, cands.tail, cands.head) }
+		if (cands.is_nil) { t } else { best_from(cands.tail, L, cands.head) }
 }

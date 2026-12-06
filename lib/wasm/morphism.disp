@@ -9,7 +9,7 @@
 // `Wasm.exec_raw` is `Wasm.exec_with(Wasm.binops, …)`, and Wasm.binops answers "Add" with U64.add,
 // so taking f := U64.add gives "Wasm.add_u64 agrees with U64.add" (wasm.test.disp pins that
 // lookup). The Nat round trip of Wasm.add_checked against Nat.add is tested, not proved.
-open use "../kernel/prelude.disp"
+open use "../surface.disp"
 open use "../option.disp"
 open use raw "u64.disp"
 open use raw "isa.disp"
@@ -88,12 +88,13 @@ let step_tail := {i} => [WInstr.LGet(i), WInstr.TChild1, WInstr.LSet(i)]
 let step_succ := {i} => [WInstr.TLeaf, WInstr.LGet(i), WInstr.TMkFork, WInstr.LSet(i)]
 
 /// does `sig` head any fork in v? Depth first through stems and both children of a fork
-rec has_tag_spec : {sig : Tree, v : Tree} -> Bool :=>
-	if (is_leaf(v)) { false }
-	else if (is_stem(v)) { has_tag_spec(sig, stem_child(v)) }
-	else if (v.fst == sig) { true }
-	else if (has_tag_spec(sig, v.fst)) { true }
-	else { has_tag_spec(sig, v.snd) }
+let rec has_tag_go : {v : Tree, sig : Tree} -> Bool :=>
+	match v {
+		Leaf => false
+		Stem(c) => has_tag_go(c, sig)
+		Fork(l, r) => if (l == sig) { true } else if (has_tag_go(l, sig)) { true } else { has_tag_go(r, sig) }
+	}
+has_tag_spec : {sig : Tree, v : Tree} -> Bool :=> has_tag_go(v, sig)
 
 impl WTFunc {
 	/// Nat.add: move a's succs onto b one at a time, 13a + 7 ops

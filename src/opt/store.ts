@@ -215,16 +215,13 @@ export function hashViewCode(target: TargetId, code: unknown): string {
   return sha256(`${target}:${canonicalJson(code)}`).slice(0, 24)
 }
 
-/// Stable digest of the Disp kernel sources (`lib/kernel/{engine,formers}/*.disp`).
+/// Stable digest of the Disp verified core sources (`core/primitives.disp`, `core/kernel.disp`).
 export function computeKernelHash(repoRoot: string = REPO): string {
-  const dirs = [join(repoRoot, "lib", "kernel", "engine"), join(repoRoot, "lib", "kernel", "formers")]
+  const files = [join(repoRoot, "core", "primitives.disp"), join(repoRoot, "core", "kernel.disp")]
   const hash = createHash("sha256")
-  for (const dir of dirs) {
-    if (!existsSync(dir)) continue
-    for (const f of readdirSync(dir).sort()) {
-      if (!f.endsWith(".disp")) continue
-      hash.update(f).update("\0").update(readFileSync(join(dir, f)))
-    }
+  for (const f of files) {
+    if (!existsSync(f)) continue
+    hash.update(f).update("\0").update(readFileSync(f))
   }
   return hash.digest("hex").slice(0, 24)
 }

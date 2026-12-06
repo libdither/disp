@@ -2753,7 +2753,7 @@ export interface FoKernelCertHarness {
 export function loadFoKernelCertHarness(session: WasmEvalSession): FoKernelCertHarness {
   const decls = parseProgram(
     [
-      `open use "lib/kernel/prelude.disp"`,
+      `open use "lib/surface.disp"`,
       `open use "lib/wasm/fo_compiler.disp"`,
       `_yes := YES`,
       `_compile_mod := Fo.compile_mod`,

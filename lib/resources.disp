@@ -1,0 +1,70 @@
+// ============================================================================
+// Resource, Effect, Parametric Erasure, CPS, and Sensitivity Types (`lib/resources.disp`)
+// lint-allow-file(prefer-impl-namespace)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "surface.disp"
+open use "base.disp"
+open use "worlds.disp"
+
+// ---- 1. Declared-Cost Functions (`BoundedFn`: explicit cost witness `<= budget`) ----
+
+BoundedFn : Type_0 -> Type_0 -> Nat -> Type_0 :=
+	{A, B, budget} => A -> Sigma(B, {_b} => Refine(Nat, {cost} => nat_le(cost, budget)))
+
+bounded_const : {A : Type_0, B : Type_0, budget : Nat} -> B -> BoundedFn(A, B, budget) :=
+	{_A, _B, _budget, b, _a} => pair(b, 0)
+
+bounded_step : {A : Type_0, B : Type_0, budget : Nat} -> (A -> B) -> BoundedFn(A, B, succ(budget)) :=
+	{_A, _B, _budget, f, a} => pair(f(a), 1)
+
+bounded_run : {A : Type_0, B : Type_0, budget : Nat} -> BoundedFn(A, B, budget) -> A -> B :=
+	{_A, _B, _budget, f, a} => f(a).fst
+
+// ---- 2. Stateful Effect Protocol (`EffectFn` with pre/post invariants) ----
+
+EffectFn : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S -> Type_0} -> Type_0 :=>
+	{s : S} -> pre(s) -> A -> Sigma(B, {_b} => Sigma(S, {s2} => post(s2)))
+
+effect_id : {S : Type_0, A : Type_0, inv : S -> Type_0} -> EffectFn(S, A, A, inv, inv) :=
+	{_S, _A, _inv, s, p, a} => pair(a, pair(s, p))
+
+effect_comp : {S : Type_0, A : Type_0, B : Type_0, C : Type_0,
+	pre : S -> Type_0, mid : S -> Type_0, post : S -> Type_0} ->
+	EffectFn(S, A, B, pre, mid) -> EffectFn(S, B, C, mid, post) -> EffectFn(S, A, C, pre, post) :=
+	{_S, _A, _B, _C, _pre, _mid, _post, f, g, s, p, a} => {
+		let (val1, st1) := f(s, p, a)
+		let (s1, p1) := st1
+		g(s1, p1, val1)
+	}
+
+effect_val : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S -> Type_0} ->
+	EffectFn(S, A, B, pre, post) -> {s : S} -> pre(s) -> A -> B :=
+	{_S, _A, _B, _pre, _post, f, s, p, a} => f(s, p, a).fst
+
+// ---- 3. Parametric Erasure (`Erased`) and Continuation-Passing Functions (`CpsFn`) ----
+
+/// Parametrically erased value: `{R : Type_0} -> R -> R` cannot inspect the packed `A`.
+Erased : Type_0 -> Type_1 := {_A} => {R : Type_0} -> R -> R
+erased_pack : {A : Type_0} -> A -> Erased(A) := {_A, _x, _R, r} => r
+
+/// Continuation-passing function `CpsFn(A, B)` (plain CPS; does not enforce substructural linearity).
+CpsFn : Type_0 -> Type_0 -> Type_1 := {A, B} => {R : Type_0} -> (B -> R) -> A -> R
+cps_id : {A : Type_0} -> CpsFn(A, A) := {_A, _R, k, a} => k(a)
+cps_lift : {A : Type_0, B : Type_0} -> (A -> B) -> CpsFn(A, B) := {_A, _B, f, _R, k, a} => k(f(a))
+cps_comp : {A : Type_0, B : Type_0, C : Type_0} -> CpsFn(A, B) -> CpsFn(B, C) -> CpsFn(A, C) :=
+	{_A, _B, _C, f, g, R, k, a} => f(R, {b} => g(R, k, b), a)
+
+// ---- 4. k-Lipschitz Metric Sensitivity (`SensitiveFn`) ----
+
+nat_le_c : Nat -> Nat -> Bool := as(Nat -> Nat -> Bool, nat_le)
+
+SensitiveFn : {A : Type_0, B : Type_0, dA : A -> A -> Nat, dB : B -> B -> Nat, k : Nat} -> Type_0 :=>
+	Sigma(A -> B, {f} => {x : A, y : A} -> Eq(nat_le_c(dB(f(x), f(y)), nat_mul(k, dA(x, y))), true))
+
+bool_dist : Bool -> Bool -> Nat := {x, y} => if (bool_eq(x, y)) { 0 } else { 1 }
+nat_dist : Nat -> Nat -> Nat := {x, y} => if (nat_eq(x, y)) { 0 } else { 1 }
+
+sensitive_const_bool : {A : Type_0, dA : A -> A -> Nat} -> Bool ->
+	SensitiveFn(A, Bool, dA, bool_dist, 0) :=
+	{_A, _dA, b} => pair({_a} => b, {_x, _y} => if (b) { t } else { t })

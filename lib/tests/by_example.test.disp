@@ -16,9 +16,10 @@ bool_to_nat : Bool -> Nat := {b} => if (b) { 1 } else { 0 }
 test bool_to_nat(true) = 1
 test bool_to_nat(false) = 0
 
-// Types are ordinary programs too — you can apply them directly to values:
+// Types are ordinary programs too — you can apply predicates directly to values,
+// or ask the verified checker `why(T, v)` for any function/dependent type:
 test Nat(3) = true
-test (Nat -> Nat)(succ) = true
+test why(Nat -> Nat, succ) = true
 
 //@ everyday
 // `let` is file-private; bare `:=` exports.
@@ -133,7 +134,7 @@ test add_zero_twice(5) = t
 
 //@ verified-opt
 // 1. Write the obvious spec and lock it behind a pointwise-equivalence guard:
-let rec len_spec := {xs} =>
+let rec len_spec : List(Nat) -> Nat := {xs} =>
 	if (xs.is_nil) { 0 } else { succ(len_spec(xs.tail)) }
 guard(fn_equiv_guard(List(Nat))) my_len : List(Nat) -> Nat := len_spec
 

@@ -1,7 +1,7 @@
 #syntax "../../lib/syntax/ml.disp"
 -- ML / Haskell-style module parsed by `lib/syntax/ml.disp` (written in Disp!).
--- Opens BOTH standard Disp (`lib/kernel/prelude.disp`) AND the Lisp module (`math_sexp.disp`)!
-open "../../lib/kernel/prelude.disp"
+-- Opens BOTH standard Disp (`lib/surface.disp`) AND the Lisp module (`math_sexp.disp`)!
+open "../../lib/surface.disp"
 open "../../lib/guards.disp"
 open "math_sexp.disp"
 
