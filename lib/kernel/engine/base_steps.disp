@@ -136,17 +136,13 @@ raw {
 	}
 
 	let check_for := {run_fn} => fix({go, T_v} => {E, fuel, next, v, k} =>
-		if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
-		else {
-			let fl1 := nat_pred(fuel)
-			if (is_type_v(T_v)) {
-				let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
-				let fns := resolve_trusted_v(E, fns_v)
-				if (is_leaf(fns)) { pred_check_r(run_fn, go, T_v, E, fl1, next, v, k) }
-				else { fns.fst(fns, d_v)(E, fl1, next, v, k) }
-			}
-			else { pred_check_r(run_fn, go, T_v, E, fl1, next, v, k) }
-		})
+		if (is_type_v(T_v)) {
+			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
+			let fns := resolve_trusted_v(E, fns_v)
+			if (is_leaf(fns)) { pred_check_r(run_fn, go, T_v, E, fuel, next, v, k) }
+			else { fns.fst(fns, d_v)(E, fuel, next, v, k) }
+		}
+		else { pred_check_r(run_fn, go, T_v, E, fuel, next, v, k) })
 
 	let assume_for := {run_fn} => {
 		let wd_fn := with_data_for(run_fn)
@@ -164,12 +160,11 @@ raw {
 	}
 
 	let fast_check := {run_fn, T_v} => {E, fuel, next, v, k} =>
-		if (is_zero(fuel)) { Why.unsure(Why.out_of("Fuel")) }
-		else if (is_type_v(T_v)) {
+		if (is_type_v(T_v)) {
 			let (_, _, _, d_v, fns_v) := unpack_v5(T_v)
 			let fns := resolve_trusted_v(E, fns_v)
 			if (is_leaf(fns)) { check_for(run_fn)(T_v)(E, fuel, next, v, k) }
-			else { fns.fst(fns, d_v)(E, nat_pred(fuel), next, v, k) }
+			else { fns.fst(fns, d_v)(E, fuel, next, v, k) }
 		}
 		else { check_for(run_fn)(T_v)(E, fuel, next, v, k) }
 
@@ -211,8 +206,8 @@ raw {
 		let (T_v0, fn_v) := unpack_v2(Val.right(b))
 		let T_v := Eval.unbox_val(self, T_v0)
 		let meter_bypass :=
-			(not(is_leaf(Eval.user_ext(self))) && not(is_former_v(T_v, "UsagePi") || is_former_v(T_v, "EffectPi") || is_former_v(T_v, "SensNat"))) ||
-			(not(is_leaf(Eval.cap(self))) && not(is_former_v(T_v, "BoundedPi")))
+			not(is_leaf(Eval.user_ext(self))) && not(is_former_v(T_v, "UsagePi") || is_former_v(T_v, "EffectPi") || is_former_v(T_v, "SensNat")) ||
+			not(is_leaf(Eval.cap(self))) && not(is_former_v(T_v, "BoundedPi"))
 		if (not(Eval.is_check(self)) || Eval.sure(self) || meter_bypass) {
 			run_fn(self, fuel, next, Machine.run(fn_v, x, stack), k)
 		}
@@ -313,7 +308,15 @@ raw {
 				both(fast_assume(run_fn, cf)(cx, "None", with_subst(x, Val.true, with_fact_r(run_fn, cf, cx, Val.true, self))), with_subst(x, Val.false, with_fact_r(run_fn, cf, cx, Val.false, self)))
 			}
 			else if (not(Val.is_if_triage(f))) { Why.unsure(Why.stuck("Triage")) }
-			else if (raw_safe(self, x)) { both(with_fact_r(run_fn, cf, cx, Val.true, self), self) }
+			else if (raw_safe(self, x)) {
+				let E_nl := Eval.on_val(x, {prev} => {s1, fl1, nx1, f1, x1, st1, k1} =>
+					if (x1 == x && Val.is_if_triage(f1)) {
+						let (_, fr1) := unpack_v2(Val.left(f1))
+						run_fn(s1, fl1, nx1, Machine.run(fr1, Val.leaf, st1), k1)
+					}
+					else { prev(s1, fl1, nx1, f1, x1, st1, k1) }, self)
+				both(with_fact_r(run_fn, cf, cx, Val.true, self), E_nl)
+			}
 			else { Why.wall(Why.barrier("Inspect", "NonData")) }
 		}
 		else { Why.unsure(Why.stuck("Abstract")) }

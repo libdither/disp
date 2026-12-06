@@ -167,7 +167,7 @@ raw {
 
 	let rec split_nat_le := {n, fuel, f} =>
 		if (is_zero(n)) { f(0, fuel) }
-		else { and_then(f(n, fuel), {f2} => split_nat_le(nat_pred(n), f2, f)) }
+		else { and_then(f(n, fuel), {_f1} => split_nat_le(nat_pred(n), fuel, f)) }
 
 	/// Pin `type_level(u) == l` after splitting `u : Type_lvl` into case `l <= lvl` (sound case assumption; avoids exponential re-splitting)
 	let with_exact_level := {l, u, E} =>
@@ -183,8 +183,19 @@ raw {
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
 
+	/// Pin `is_univ_former(u)` / `is_univ_domain(u)` on `u` (in `app_sym`, keeping `fn_map` empty)
+	let with_univ_kind := {pred, b, u, E} =>
+		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
+			if (Val.is_tag_ask(f) && b == Val.true && Val.sym_val(f) == "IsUniv") { true }
+			else if (x == u && (f == pred ||
+				b == Val.false && pred == Val.conc(is_univ_domain) && f == Val.conc(is_univ_former) ||
+				b == Val.true && pred == Val.conc(is_univ_former) && f == Val.conc(is_univ_domain))) {
+				Eval.exec(self, fuel, next, Eval.ret(b, stack), k)
+			}
+			else { prev(self, fuel, next, f, x, stack, k) }, E)
+
 	/// Cumulative universe tag for abstract type parameter `X : Type_lvl` (`type_level(X)` splits soundly over `0..lvl`, `is_univ_former`/`is_univ_domain` over `Bool` when `lvl > 0`, without leaking `type_former(X)`)
-	rec with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
+	with_univ_tag : {lvl : Nat, u : Val, E : Eval} -> Eval :=>
 		Eval.on_val(u, {prev} => {self, fuel, next, f, x, stack, k} =>
 			if (Val.is_tag_ask(f)) {
 				let t0 := Val.sym_val(f)
@@ -192,15 +203,19 @@ raw {
 				else { prev(self, fuel, next, f, x, stack, k) }
 			}
 			else if (x == u && f == Val.conc(type_level)) {
-				split_nat_le(lvl, fuel, {l, fl} =>
-					Eval.exec(with_exact_level(l, u, self), fl, next, Eval.ret(Val.conc(l), stack), k))
+				if (is_zero(lvl)) { Eval.exec(self, fuel, next, Eval.ret(Val.conc(0), stack), k) }
+				else {
+					split_nat_le(lvl, fuel, {l, fl} =>
+						Eval.exec(with_exact_level(l, u, self), fl, next, Eval.ret(Val.conc(l), stack), k))
+				}
 			}
 			else if (x == u && (f == Val.conc(is_univ_former) || f == Val.conc(is_univ_domain))) {
 				if (is_zero(lvl)) { Eval.exec(self, fuel, next, Eval.ret(Val.false, stack), k) }
 				else {
-					let pin := {b, E0} => with_fact(f, u, b, E0)
-					and_then(Eval.exec(pin(Val.true, with_tag(u, "IsUniv", self)), fuel, next, Eval.ret(Val.true, stack), k), {f2} =>
-						Eval.exec(pin(Val.false, self), f2, next, Eval.ret(Val.false, stack), k))
+					let E_t0 := with_univ_kind(f, Val.true, u, self)
+					let E_t := if (lvl == 1) { with_exact_level(1, u, E_t0) } else { E_t0 }
+					and_then(Eval.exec(E_t, fuel, next, Eval.ret(Val.true, stack), k), {_f2} =>
+						Eval.exec(with_univ_kind(f, Val.false, u, self), fuel, next, Eval.ret(Val.false, stack), k))
 				}
 			}
 			else { prev(self, fuel, next, f, x, stack, k) }, E)
@@ -276,33 +291,46 @@ raw {
 	/// Unified universal quantification `ForallIn(U, F)` over any universe `U` (`Universe(lvl)`, `UnivOp(lvl, arity)`, or `SubUniverse(...)`)
 	/// Intro: assume opaque `X_unk : U` (using `U`'s own assumption layer), instantiate `F(unbox(X_unk))`, check `f(X_unk)`
 	/// Elim: calling `g(T)` verifies `T : U` before instantiating `F(unbox(T))`
-	let forall_chk := Chk.from({payload, f} => {
+	let forall_chk := {payload, E, fuel, next, f, k} => {
 		let (U_v, F_v) := unpack_v2(payload)
-		nx    <- Chk.bump_next
-		E     <- Chk.get_ev
-		let X_unk := mk_fresh(pair("TyAbs", nx))
-		let E1 := assume_of_v(U_v)(X_unk, "None", E)
-		let X_real := Eval.unbox_one(E1, X_unk)
-		let fam_arg := if (X_real != X_unk && Val.is_conc(X_real) && is_zero(type_level(Val.conc_val(X_real)))) { X_real } else { X_unk }
-		_     <- Chk.put_ev(E1)
-		body  <- Chk.eval(f, X_unk)
-		B_v   <- Chk.apply_fam(F_v, fam_arg)
-		_     <- Chk.val(B_v, body)
-		E_end <- Chk.get_ev
-		_     <- Chk.put_ev(Eval.carry_ext(E, E_end))
-		Chk.pure(f)
-	})
+		let X_unk := mk_fresh(pair("TyAbs", next))
+		let nx1 := succ(next)
+		let run_case := {E_case, fam_arg, k_case} =>
+			Chk.bind(Chk.eval(f, X_unk), {body} =>
+			Chk.bind(Chk.apply_fam(F_v, fam_arg), {B_v} =>
+			Chk.bind(Chk.val(B_v, body), {_} =>
+			Chk.bind(Chk.get_ev, {E_end} =>
+			Chk.bind(Chk.put_ev(Eval.carry_ext(E, E_end)), {_} =>
+				Chk.pure(f))))))(E_case, fuel, nx1, k_case)
+		if (is_former_v(U_v, "Univ") && Val.is_conc(type_data_v(U_v)) && Val.conc_val(type_data_v(U_v)) == 1) {
+			let E_l0 := assume_of_v(Val.conc(Universe(0)))(X_unk, "None", E)
+			let E_1n := with_exact_level(1, X_unk, with_univ_kind(Val.conc(is_univ_domain), Val.false, X_unk,
+				with_abs_type(X_unk, Val.conc(AbsAt(1, pair("Abs", next))), E)))
+			let E_1u := with_exact_level(1, X_unk, with_univ_kind(Val.conc(is_univ_domain), Val.true, X_unk,
+				assume_of_v(U_v)(X_unk, "None", E)))
+			and_then(run_case(E_l0, Val.conc(AbsAt(0, pair("Abs", next))), {_E0, fl0, _nx0, _r0} => done(fl0)), {_fl_a} =>
+				and_then(run_case(E_1n, Val.conc(AbsAt(1, pair("Abs", next))), {_E1, fl1, _nx1, _r1} => done(fl1)), {_fl_b} =>
+					run_case(E_1u, X_unk, k)))
+		}
+		else {
+			let E1 := assume_of_v(U_v)(X_unk, "None", E)
+			let X_real := Eval.unbox_one(E1, X_unk)
+			let fam_arg := if (X_real != X_unk && Val.is_conc(X_real) && is_zero(type_level(Val.conc_val(X_real)))) { X_real } else { X_unk }
+			run_case(E1, fam_arg, k)
+		}
+	}
 	let forall_asm := define_asm(
 		{payload, g, E} => {
 			let (U_v, F_v) := unpack_v2(payload)
 			on_call(g, {self, fuel, next, x, stack, k, _prev} =>
 				check_of_v(U_v)(Eval.unchecked(self), fuel, next, x, {_Eu, fl1, nx1, _oku} => {
-					let r := mk_fresh(pair("inst", pair(g, nx1)))
+					let rx := Eval.deep_resolve(self, x)
+					let r := mk_fresh(pair("inst", pair(g, rx)))
 					let ux_v := Eval.unbox_val(self, x)
 					let fam_x := if (ux_v != x && Val.is_conc(ux_v) && is_zero(type_level(Val.conc_val(ux_v)))) { ux_v } else { x }
-					let finish := {E_s, fl2, nx2, B_v} => resume_with(assume_of_v(B_v)(r, "None", E_s), fl2, nx2, r, stack, k)
-					if (Val.is_conc(F_v) && Val.is_conc(fam_x)) { finish(self, fl1, succ(nx1), Val.conc(Val.conc_val(F_v)(Val.conc_val(fam_x)))) }
-					else { Eval.pure(self, fl1, succ(nx1), F_v, fam_x, finish) }
+					let finish := {E_s, fl2, nx2, B_v} => resume_with(with_fact(g, rx, r, assume_of_v(B_v)(r, "None", E_s)), fl2, nx2, r, stack, k)
+					if (Val.is_conc(F_v) && Val.is_conc(fam_x)) { finish(self, fl1, nx1, Val.conc(Val.conc_val(F_v)(Val.conc_val(fam_x)))) }
+					else { Eval.pure(self, fl1, nx1, F_v, fam_x, finish) }
 				}), E)
 		},
 		{payload, g, c_v, E} => refute_if_yes(forall_chk, payload, g, c_v, E))

@@ -182,7 +182,7 @@ raw {
 		let (_tys, body) := p
 		body(mk_prim(rt_gfix, t, p))
 	}
-	chk_gfix := Chk.prim_self({f, payload_v, _x} => {
+	prim_gfix := Chk.prim_self({f, payload_v, _x} => {
 		let (tys_v, body_v) := unpack_v2(payload_v)
 		E0 <- Chk.get_ev
 		if (not(Eval.is_check(E0)) || Eval.sure(E0)) { Chk.eval(body_v, f) }
@@ -200,5 +200,5 @@ raw {
 		}
 	})
 	gfix : {T : TypeVal, body : Any} -> Any :=>
-		mk_prim(rt_gfix, chk_gfix, pair(pair(T, Fn(Later(T), T)), body))
+		mk_prim(rt_gfix, prim_gfix, pair(pair(T, Fn(Later(T), T)), body))
 }

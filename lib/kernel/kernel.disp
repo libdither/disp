@@ -148,15 +148,15 @@ raw {
 	is_trusted_fns :: {fns : Any} -> Bool :=> not(is_leaf(resolve_trusted_fns(fns)))
 
 	/// Vetted `mk_prim` check-step handlers minted by `lib/ext/*` (blocks arbitrary user `mk_prim` escape)
-	let p_as_world := _wld.chk_as_in_world
-	let p_gfix := _grd.chk_gfix
-	let p_glue := _cub.chk_glue
-	let p_glue_in := _cub.chk_glue_in
-	let p_unglue := _cub.chk_unglue
-	let p_hcom := _cub.chk_hcom
-	let p_coe := _cub.chk_coe
-	let p_s1_loop := _cub.chk_s1_loop
-	let p_s1_elim := _cub.chk_s1_elim
+	let p_as_world := _wld.prim_as_in_world
+	let p_gfix := _grd.prim_gfix
+	let p_glue := _cub.prim_glue
+	let p_glue_in := _cub.prim_glue_in
+	let p_unglue := _cub.prim_unglue
+	let p_hcom := _cub.prim_hcom
+	let p_coe := _cub.prim_coe
+	let p_s1_loop := _cub.prim_s1_loop
+	let p_s1_elim := _cub.prim_s1_elim
 	let match_raw_prim := {p} =>
 		if (p == p_as_world || p == p_gfix || p == p_glue || p == p_glue_in || p == p_unglue ||
 			p == p_hcom || p == p_coe || p == p_s1_loop || p == p_s1_elim) { p }
