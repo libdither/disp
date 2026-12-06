@@ -292,7 +292,10 @@ theorem tyKind_eq (a b : Tree) : tyKind (tEq a b) = TyK.eq a b := by
   simp only [tyKind, tEq, ite_true]
 
 theorem tyKind_sigma (A F : Tree) : tyKind (tSigma A F) = TyK.sigma A F := by
-  simp only [tyKind, tSigma, ite_eq_right t_TEq_h_ne_t_TSigma_h.symm, ite_true]
+  simp only [tyKind, tSigma]
+  split
+  · exact absurd ‹_› t_TEq_h_ne_t_TSigma_h.symm
+  · simp only [ite_true]
 
 theorem tyKind_pi (A F : Tree) : tyKind (tPi A F) = TyK.pi A F := rfl
 theorem tyKind_univ (k : Nat) : tyKind (tUniv k) = TyK.univ k := by
