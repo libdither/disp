@@ -48,26 +48,28 @@ raw {
 	nat_le := nat_le
 	nat_lt := nat_lt
 
-	// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 2 stem (`Pi`, `Univ`) formers ----
-	Any := TAny
-	Empty := TEmpty
-	Unit := TUnit
-	Bool := TBool
-	BoolP := TBool
-	Nat := TNat
-	NatP := TNat
-	Tree := TTree
+	// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 3 stem (`Pi`, `Universe`, `W`) formers ----
+	Any := Any
+	Empty := Empty
+	Unit := Unit
+	Bool := Bool
+	BoolP := Bool
+	Nat := Nat
+	NatP := Nat
+	Tree := Tree
 
-	Eq := TEq
-	Sigma := TSigma
-	Pair := TPair
-	Pi := TPi
-	Fn := TFn
+	Eq := Eq
+	Sigma := Sigma
+	Pair := Pair
+	Pi := Pi
+	Fn := Fn
+	W := W
+	sup := {a, f} => pair(a, f)
 
-	Universe := TUniv
-	Type_0 := TUniv(0)
-	Type_1 := TUniv(1)
-	Type_2 := TUniv(2)
+	Universe := Universe
+	Type_0 := Type_0
+	Type_1 := Type_1
+	Type_2 := Type_2
 	Type := Type_0
 	SetType_0 := Type_0
 	TotalType_0 := Type_0
@@ -79,7 +81,7 @@ raw {
 			Sigma(B -> A, {g} =>
 				Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
 	rec Path := {T, x, y} =>
-		if (is_fork(T) && T.fst == t(TSigma_h) && is_fork(T.snd)) {
+		if (is_fork(T) && T.fst == t(Sigma_h) && is_fork(T.snd)) {
 			let (k, dat) := T.snd
 			if (is_leaf(k) && is_fork(dat)) {
 				Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd))
@@ -110,6 +112,16 @@ raw {
 	let elem_ok := {v, P} => if (is_stem(P)) { false } else { P(v) }
 	List := {P} =>
 		fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (elem_ok(hd, P)) { self(tl) } else { false }, xs))
+
+	/// Well-founded list over any `A : Type_k` (including functions `Nat -> Nat` and types `Type_0`)
+	WList := {A} => W(Sigma(Bool, {b} => if (b) { A } else { Unit }), {s} => if (s.fst) { Unit } else { Empty })
+	wnil := sup(pair(false, t), {_e} => t)
+	wcons := {x, xs} => sup(pair(true, x), {_u} => xs)
+	/// Well-founded algebraic effect tree (`Free` monad over `Op` with response family `Resp`)
+	Free := {Op, Resp, R} =>
+		W(Sigma(Bool, {is_op} => if (is_op) { Op } else { R }), {s} => if (s.fst) { Resp(s.snd) } else { Empty })
+	eff_pure := {r} => sup(pair(false, r), {_e} => t)
+	eff_op := {op, k} => sup(pair(true, op), k)
 
 	rec Record_go := {tys} =>
 		if (is_nil(tys)) { Unit }
@@ -173,27 +185,46 @@ raw {
 			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
 		}
 	}
+	let rec retag_sum_vs := {tag_of, vs, idx} =>
+		if (is_nil(vs)) { nil }
+		else {
+			let (name, tys) := vs.fst
+			cons(pair(tag_of(name, idx), tys), retag_sum_vs(tag_of, vs.snd, succ(idx)))
+		}
+	let unwrap_enum_vs := {s0} => {
+		let s1 := if (is_stem(s0)) { stem_child(s0) } else { s0 }
+		if (is_fork(s1) && s1.fst == "TaggedSumSchema") {
+			let (mode, inner0) := s1.snd
+			let inner := if (is_stem(inner0)) { stem_child(inner0) } else { inner0 }
+			let tag_of := if (mode == "idx") { {_n, i} => i } else if (mode == "name") { {n, _i} => n } else { mode }
+			let (_, _, _, _, vs) := inner.snd
+			retag_sum_vs(tag_of, vs, 0)
+		}
+		else {
+			let (_, _, _, _, vs) := s1.snd
+			vs
+		}
+	}
 	Enum := {spec} =>
 		if (is_stem(spec)) {
 			let inner := stem_child(spec)
-			if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
-				let (ADTT, _, _, _, vs) := inner.snd
-				ADTT({_} => vs)
+			if (is_fork(inner) && (inner.fst == "CheckedSumSchema" || inner.fst == "TaggedSumSchema")) {
+				ADT({_} => unwrap_enum_vs(spec))
 			} else { ADT(spec) }
 		} else {
-			ADT({self} => {
-				let s := spec(self)
-				let inner := if (is_stem(s)) { stem_child(s) } else { s }
-				let (_, _, _, _, vs) := inner.snd
-				vs
-			})
+			ADT({self} => unwrap_enum_vs(spec(self)))
 		}
 
 	b_as_apply := b_as_apply
 	as_apply := b_as_apply
 	b_as := b_as
 	as := b_as
+	ROW_PURE := ROW_PURE
+	ROW_BASE := ROW_BASE
+	ROW_FULL := ROW_FULL
+	b_check_row := b_check_row
 	b_check := b_check
+	b_check_module_row := b_check_module_row
 	b_check_module := b_check_module
 	check := b_check
 
@@ -238,6 +269,9 @@ raw {
 			let v := value_of(name, rec_val.fst, rec_val.snd)
 			cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
 		}
+
+	check_with_row := {row, depth, fuel, typs, rec_val} =>
+		b_check_module_row(row, depth, fuel, pair_entries(typs, rec_val))
 
 	check_with := {depth, fuel, typs, rec_val} =>
 		b_check_module(depth, fuel, pair_entries(typs, rec_val))

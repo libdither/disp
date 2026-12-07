@@ -456,4 +456,111 @@ raw {
       bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
     `)).toThrow(/failing entry: bad_pair_fn \(/)
   }, 120000)
+
+  it("W-types (WList over functions/types, Free effect trees) and effect-row checking tiers check and reject soundly", () => {
+    const good = `
+      // WList holds functions (Type_0) and types (Type_1), and supports W-structural recursion
+      wlist_fn_ty : Type_0 := WList(Nat -> Nat)
+      wlist_ty_ty : Type_1 := WList(Type_0)
+      wlist_poly : {A : Type_0} -> Type_0 := {A} => WList(A)
+      fn_list : WList(Nat -> Nat) := wcons({n} => succ(n), wcons({n} => n, wnil))
+      ty_list : WList(Type_0) := wcons(Nat, wcons(Nat -> Nat, wnil))
+      rec wlen_fn : {xs : WList(Nat -> Nat)} -> Nat :=>
+        if (xs.fst.fst) { succ(wlen_fn(xs.snd(t))) } else { 0 }
+
+      // Infinitely-branching Free algebraic effect tree (Ask : Unit -> Nat) + checked total handler
+      AskFree := Free(Unit, {_op} => Nat, Nat)
+      ask_prog : AskFree := eff_op(t, {n} => eff_pure(succ(n)))
+      rec handle_ask : {p : AskFree} -> Nat :=>
+        if (p.fst.fst) { handle_ask(p.snd(3)) } else { p.fst.snd }
+
+      // Coinductive W-type is uninhabited: W(Unit, {_} => Unit) -> Empty
+      WInf := W(Unit, {_} => Unit)
+      rec winf_empty : {x : WInf} -> Empty :=> winf_empty(x.snd(t))
+    `
+    expect(load(good)).not.toThrow()
+
+    // Non-fork W value gives a clear W diagnostic
+    expect(load(`bad_w : WList(Nat) := 0`)).toThrow(/failing entry: bad_w \(expected sup\(a, f\) pair for W/)
+
+    // Non-decreasing W-recursion is rejected
+    expect(load(`
+      rec w_loop : {xs : WList(Nat)} -> Nat :=> w_loop(xs)
+    `)).toThrow(/failing entry: w_loop \(/)
+
+    // Checking effect-row tiers: ROW_PURE < ROW_BASE < ROW_FULL
+    expect(load(`
+      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      ok_nat : Nat := 3
+      ok_eq : Eq(1, 1) := t
+      ok_pair : Pair(Nat, Bool) := pair(1, true)
+    `)).not.toThrow()
+
+    expect(load(`
+      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      no_pi : Nat -> Nat := {n} => succ(n)
+    `)).toThrow(/failing entry: no_pi \(/)
+
+    expect(load(`
+      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      ok_pi : Nat -> Nat := {n} => succ(n)
+      ok_u : Type_1 := Type_0
+    `)).not.toThrow()
+
+    expect(load(`
+      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      no_w : WList(Nat) := wnil
+    `)).toThrow(/failing entry: no_w \(/)
+  }, 120000)
+
+  it("Enum.idx, Enum.with_tags, and file-wide elab_settings enum_tag check cleanly with numeral-tagged match", () => {
+    const good = `
+      // Explicit Enum.idx (0, 1, 2)
+      export Enum.idx("Dir", < Up, Down, Left : [Nat] >)
+      dir_tag0 : Eq(Dir.Up, pair(0, t)) := t
+      dir_tag2 : Eq(Dir.Left(3), pair(2, 3)) := t
+      dir_val : {d : Dir} -> Nat :=>
+        match d {
+          Dir.Up => 0,
+          Dir.Down => 1,
+          Dir.Left(n) => succ(n),
+        }
+      dir_elim_ok : Eq(Dir_elim(Dir.Left(2), 0, 1, {n} => succ(n)), 3) := t
+
+      // Custom tagger via Enum.with_tags (offset by 2: 2, 3)
+      export Enum.with_tags({_n, i} => succ(succ(i)), "StemTag", < SPi : [Nat], SUniv : [Nat] >)
+      stem_tag0 : Eq(StemTag.SPi(1), pair(2, 1)) := t
+      stem_tag1 : Eq(StemTag.SUniv(0), pair(3, 0)) := t
+      stem_read : {s : StemTag} -> Nat :=>
+        match s {
+          StemTag.SPi(n) => n,
+          StemTag.SUniv(k) => succ(k),
+        }
+
+      // File-wide elab_settings: Enum.new and Enum.poly inherit "idx"
+      let elab_settings := cons(pair("enum_tag", "idx"), elab_settings)
+      export Enum.new("TinyExpr", {Self} => < Lit : [Nat], Inc : [Self] >)
+      expr_tag : Eq(TinyExpr.Inc(TinyExpr.Lit(1)), pair(1, pair(0, 1))) := t
+      rec eval_tiny : {e : TinyExpr} -> Nat :=>
+        match e {
+          TinyExpr.Lit(n) => n,
+          TinyExpr.Inc(x) => succ(eval_tiny(x)),
+        }
+      export Enum.poly("IdxOpt", {A} => < None, Some : [A] >)
+      opt_tag : Eq(IdxOpt.Some(4), pair(1, 4)) := t
+      opt_or0 : {o : IdxOpt(Nat)} -> Nat :=>
+        match o {
+          IdxOpt.None => 0,
+          IdxOpt.Some(n) => n,
+        }
+    `
+    expect(load(good)).not.toThrow()
+
+    // Ambiguous unqualified variant across string-tagged and numeral-tagged enums must error when scrutinee type is uninformative
+    expect(load(`
+      export Enum.new("StrE", < Same >)
+      export Enum.idx("IdxE", < Same >)
+      bad_match : {x : Any} -> Nat :=> match x { Same => 0, _ => 1 }
+    `)).toThrow(/ambiguous variant 'Same'/)
+  }, 120000)
 })

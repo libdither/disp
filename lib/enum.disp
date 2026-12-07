@@ -14,6 +14,8 @@ raw {
 		pair("Method", pair(owner, pair(field, pair(recv_desc, ret_desc))))
 	variant_meta :: {owner : Tree, tag : Tree, field_descs : List(Tree)} -> Tree :=>
 		pair("Variant", pair(owner, pair(tag, field_descs)))
+	tag_val_meta :: {tag_val : Tree} -> Tree :=>
+		pair("TagVal", tag_val)
 	type_expr_meta :: {desc : Tree} -> Tree :=> pair("TypeExpr", desc)
 	guard_meta :: {g : Tree} -> Tree :=> pair("Guard", g)
 
@@ -98,12 +100,95 @@ raw {
 		}
 
 	// ---------------------------------------------------------------- high-level enum bundle builders
-	/// Unchecked / raw-safe enum namespace: emits `Name.Tag` constructors and `Name.is_<snake>` predicates.
+	/// Taggers map `(variant_name, 0-based idx)` to the runtime tag tree.
+	let tag_by_name :: {name : Tree, _idx : Nat} -> Tree :=> name
+	let tag_by_idx :: {_name : Tree, idx : Nat} -> Tree :=> idx
+	let resolve_tagger :: {mode : Tree} -> Tree :=>
+		if (mode == "idx") { tag_by_idx }
+		else if (mode == "name") { tag_by_name }
+		else { mode }
+
 	let unwrap_schema :: {s : Tree} -> Tree :=> if (is_stem(s)) { stem_child(s) } else { s }
-	let sum_variants :: {s0 : Tree} -> Tree :=> {
+	let split_tagged_schema :: {s0 : Tree} -> Tree :=> {
 		let s := unwrap_schema(s0)
+		if (is_fork(s) && s.fst == "TaggedSumSchema") {
+			let (mode, inner) := s.snd
+			pair(t(resolve_tagger(mode)), unwrap_schema(inner))
+		}
+		else { pair(t, s) }
+	}
+	let pick_tagger :: {override_opt : Tree, schema_opt : Tree} -> Tree :=>
+		if (is_stem(override_opt)) { stem_child(override_opt) }
+		else if (is_stem(schema_opt)) { stem_child(schema_opt) }
+		else { tag_by_name }
+
+	let sum_variants :: {s0 : Tree} -> Tree :=> {
+		let (_opt, s) := split_tagged_schema(s0)
 		if (is_fork(s) && s.fst == "RawSumSchema") { s.snd }
 		else { let (_, _, _, _, vs) := s.snd; vs }
+	}
+
+	let rec retag_variants :: {tag_of : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (name, fields) := vs.head
+			cons(pair(tag_of(name, idx), fields), retag_variants(tag_of, vs.tail, succ(idx)))
+		}
+
+	let mk_variant_meta :: {owner : Tree, name : Tree, tag_val : Tree, descs : List(Tree), extra : List(Tree)} -> List(Tree) :=> {
+		let base := cons(variant_meta(owner, name, descs), extra)
+		if (tag_val == name) { base } else { cons(tag_val_meta(tag_val), base) }
+	}
+
+	let rec build_raw_variants :: {tag_of : Tree, dot_prefix : Tree, type_name : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (name, field_descs) := vs.head
+			let tag_val := tag_of(name, idx)
+			let is_field := "is_".append(to_snake(name))
+			let ctor_e := bundle_entry(
+				dot_prefix.append(name),
+				mk_variant_ctor(tag_val, field_descs.length),
+				t,
+				mk_variant_meta(type_name, name, tag_val, field_descs, [type_expr_meta(mk_fn_desc(field_descs, type_name))]))
+			let pred_e := bundle_entry(
+				dot_prefix.append(is_field),
+				mk_variant_pred(tag_val),
+				t,
+				[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+			cons(ctor_e, cons(pred_e, build_raw_variants(tag_of, dot_prefix, type_name, vs.tail, succ(idx))))
+		}
+
+	let rec build_for_entries :: {tag_of : Tree, Pi : Tree, Bool : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (name, field_types) := vs.head
+			let tag_val := tag_of(name, idx)
+			let is_field := "is_".append(to_snake(name))
+			let null_descs := field_types.map({_} => t)
+			let ctor_e := bundle_entry(
+				dot_prefix.append(name),
+				mk_variant_ctor(tag_val, field_types.length),
+				pair("Some", mk_fn_type(Pi, field_types, ty)),
+				mk_variant_meta(type_name, name, tag_val, null_descs, []))
+			let pred_e := bundle_entry(
+				dot_prefix.append(is_field),
+				mk_variant_pred(tag_val),
+				pair("Some", Pi(ty, {_} => Bool)),
+				[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+			cons(ctor_e, cons(pred_e, build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs.tail, succ(idx))))
+		}
+
+	let build_adt_rec :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree} -> Tree :=> {
+		let ty := ADT({self} => retag_variants(tag_of, variants_fn(self), 0))
+		let vs := variants_fn(ty)
+		let vs_tagged := retag_variants(tag_of, vs, 0)
+		let dot_prefix := type_name.append(".")
+		let entries := build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs, 0)
+		let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs_tagged, R)))
+		let ty_entry := bundle_entry(type_name, ty, t, [])
+		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), pair("Some", elim_ty), [])
+		bundle(cons(ty_entry, entries.append([elim_entry])))
 	}
 
 	let rec nth_elem :: {xs : List(Tree), idx : Nat, dflt : Tree} -> Tree :=>
@@ -126,56 +211,85 @@ raw {
 		if (is_zero(n)) { build(acc) }
 		else { ImpT({A} => wrap_enum_implicits(ImpT, nat_pred(n), acc.append([A]), build)) }
 
-	let rec build_poly_enum_entries :: {PiT : Tree, BoolT : Tree, ImpT : Tree, k : Nat, ty_fn : Tree, vs_of : List(Tree) -> List(Tree), dot_prefix : Tree, type_name : Tree, probe_vs : List(Tree), idx : Nat} -> List(Tree) :=>
+	let rec build_poly_enum_entries :: {tag_of : Tree, PiT : Tree, BoolT : Tree, ImpT : Tree, k : Nat, ty_fn : Tree, vs_of : List(Tree) -> List(Tree), dot_prefix : Tree, type_name : Tree, probe_vs : List(Tree), idx : Nat} -> List(Tree) :=>
 		if (probe_vs.is_nil) { [] }
 		else {
-			let (tag, pfields) := probe_vs.head
-			let is_field := "is_".append(to_snake(tag))
+			let (name, pfields) := probe_vs.head
+			let tag_val := tag_of(name, idx)
+			let is_field := "is_".append(to_snake(name))
 			let null_descs := pfields.map({_} => t)
 			let ctor_ty := wrap_enum_implicits(ImpT, k, [], {args} => {
-				let (_t, ftys) := nth_elem(vs_of(args), idx, pair(tag, []))
+				let (_t, ftys) := nth_elem(vs_of(args), idx, pair(name, []))
 				mk_fn_type(PiT, ftys, apply_enum_list(ty_fn, args))
 			})
 			let pred_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 				PiT(apply_enum_list(ty_fn, args), {_} => BoolT))
 			let ctor_e := bundle_entry(
-				dot_prefix.append(tag),
-				mk_variant_ctor(tag, pfields.length),
+				dot_prefix.append(name),
+				mk_variant_ctor(tag_val, pfields.length),
 				pair("Some", ctor_ty),
-				[variant_meta(type_name, tag, null_descs)])
+				mk_variant_meta(type_name, name, tag_val, null_descs, []))
 			let pred_e := bundle_entry(
 				dot_prefix.append(is_field),
-				mk_variant_pred(tag),
+				mk_variant_pred(tag_val),
 				pair("Some", pred_ty),
 				[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
-			cons(ctor_e, cons(pred_e, build_poly_enum_entries(PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs.tail, succ(idx))))
+			cons(ctor_e, cons(pred_e, build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs.tail, succ(idx))))
 		}
 
-	let build_poly_enum :: {variants_fn : Tree, is_rec : Bool, type_name : Tree, spec : Tree} -> Tree :=> {
-		let (total_p, probe) := count_enum_params(spec, 0)
+	let build_poly_enum :: {override_opt : Tree, is_rec : Bool, type_name : Tree, spec : Tree} -> Tree :=> {
+		let (total_p, probe0) := count_enum_params(spec, 0)
+		let (schema_opt, probe) := split_tagged_schema(probe0)
+		let tag_of := pick_tagger(override_opt, schema_opt)
 		let k := if (is_rec) { nat_pred(total_p) } else { total_p }
-		if (is_fork(probe) && probe.fst == "RawSumSchema") { variants_fn(type_name, probe.snd) }
+		let dot_prefix := type_name.append(".")
+		if (is_fork(probe) && probe.fst == "RawSumSchema") {
+			bundle(build_raw_variants(tag_of, dot_prefix, type_name, probe.snd, 0))
+		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT, probe_vs) := probe.snd
 			let ty_fn :=
 				if (is_rec) {
-					pack_enum_n(k, [], {args} => ADTT({self} => sum_variants(apply_enum_list(spec, args.append([self])))))
+					pack_enum_n(k, [], {args} => ADTT({self} => retag_variants(tag_of, sum_variants(apply_enum_list(spec, args.append([self]))), 0)))
 				}
 				else {
-					pack_enum_n(k, [], {args} => ADTT({_} => sum_variants(apply_enum_list(spec, args))))
+					pack_enum_n(k, [], {args} => ADTT({_} => retag_variants(tag_of, sum_variants(apply_enum_list(spec, args)), 0)))
 				}
 			let vs_of :=
 				if (is_rec) { {args} => sum_variants(apply_enum_list(spec, args.append([apply_enum_list(ty_fn, args)]))) }
 				else { {args} => sum_variants(apply_enum_list(spec, args)) }
-			let dot_prefix := type_name.append(".")
-			let entries := build_poly_enum_entries(PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs, 0)
+			let entries := build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs, 0)
 			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, vs_of(args), R))))
 			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
-			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(probe_vs), pair("Some", elim_ty), [])
+			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
 			bundle(cons(ty_entry, entries.append([elim_entry])))
 		}
 	}
+
+	let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=>
+		if (is_stem(spec)) {
+			let (schema_opt, s) := split_tagged_schema(spec)
+			let tag_of := pick_tagger(override_opt, schema_opt)
+			if (is_fork(s) && s.fst == "RawSumSchema") {
+				bundle(build_raw_variants(tag_of, type_name.append("."), type_name, s.snd, 0))
+			}
+			else {
+				let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
+				build_adt_rec(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs)
+			}
+		}
+		else {
+			let (schema_opt, probe) := split_tagged_schema(spec(t))
+			let tag_of := pick_tagger(override_opt, schema_opt)
+			if (is_fork(probe) && probe.fst == "RawSumSchema") {
+				bundle(build_raw_variants(tag_of, type_name.append("."), type_name, probe.snd, 0))
+			}
+			else {
+				let (ADTT, ImpT, PiT, BoolT, _) := probe.snd
+				build_adt_rec(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => sum_variants(spec(self)))
+			}
+		}
 
 	let rec pack_with_witness :: {n : Nat, witness : Tree, k : Tree -> Tree} -> Tree :=>
 		if (is_zero(n)) { k(witness) }
@@ -256,101 +370,56 @@ raw {
 
 	impl Enum {
 		/// Each variant carries type-name descriptors (e.g. `"Tree"`, `t_app("List", "MFrame")`, or `t`).
-		variants :: {type_name : Tree, variants : List(Tree)} -> Tree :=> {
-			let dot_prefix := type_name.append(".")
-			let entries := variants.map({vr} => {
-				let (tag, field_descs) := vr
-				let is_field := "is_".append(to_snake(tag))
-				let ctor_e := bundle_entry(
-					dot_prefix.append(tag),
-					mk_variant_ctor(tag, field_descs.length),
-					t,
-					[variant_meta(type_name, tag, field_descs), type_expr_meta(mk_fn_desc(field_descs, type_name))])
-				let pred_e := bundle_entry(
-					dot_prefix.append(is_field),
-					mk_variant_pred(tag),
-					t,
-					[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
-				[ctor_e, pred_e]
-			}).concat
-			bundle(entries)
-		}
+		variants :: {type_name : Tree, variants : List(Tree)} -> Tree :=>
+			bundle(build_raw_variants(tag_by_name, type_name.append("."), type_name, variants, 0))
 
 		/// Checked external-type enum namespace: emits `Name.Tag` and `Name.is_<snake>` with checked `Pi` types.
-		for_with :: {Pi : Tree, Bool : Tree, type_name : Tree, ty : Tree, variants : List(Tree)} -> Tree :=> {
-			let dot_prefix := type_name.append(".")
-			let entries := variants.map({vr} => {
-				let (tag, field_types) := vr
-				let is_field := "is_".append(to_snake(tag))
-				let null_descs := field_types.map({_} => t)
-				let ctor_e := bundle_entry(
-					dot_prefix.append(tag),
-					mk_variant_ctor(tag, field_types.length),
-					pair("Some", mk_fn_type(Pi, field_types, ty)),
-					[variant_meta(type_name, tag, null_descs)])
-				let pred_e := bundle_entry(
-					dot_prefix.append(is_field),
-					mk_variant_pred(tag),
-					pair("Some", Pi(ty, {_} => Bool)),
-					[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
-				[ctor_e, pred_e]
-			}).concat
-			bundle(entries)
-		}
+		for_with :: {Pi : Tree, Bool : Tree, type_name : Tree, ty : Tree, variants : List(Tree)} -> Tree :=>
+			bundle(build_for_entries(tag_by_name, Pi, Bool, type_name.append("."), type_name, ty, variants, 0))
 
 		/// Checked recursive ADT enum: emits `Name := ADT(...)`, `Name.Tag`, `Name.is_<snake>`, and `Name_elim`.
 		adt_rec_with :: {ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree} ->
-			{type_name : Tree, variants_fn : Tree} -> Tree :=> {
-			let ty := ADT(variants_fn)
-			let vs := variants_fn(ty)
-			let base := Enum.for_with(Pi, Bool, type_name, ty, vs)
-			let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs, R)))
-			let ty_entry := bundle_entry(type_name, ty, t, [])
-			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs), pair("Some", elim_ty), [])
-			bundle(cons(ty_entry, base.snd.append([elim_entry])))
-		}
+			{type_name : Tree, variants_fn : Tree} -> Tree :=>
+			build_adt_rec(tag_by_name, ADT, Implicit, Pi, Bool, type_name, variants_fn)
 
 		/// Checked non-recursive ADT enum: emits `Name := ADT(...)`, `Name.Tag`, `Name.is_<snake>`, and `Name_elim`.
 		adt_with :: {ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree} ->
 			{type_name : Tree, variants : List(Tree)} -> Tree :=>
-			Enum.adt_rec_with(ADT, Implicit, Pi, Bool, type_name, {_} => variants)
+			build_adt_rec(tag_by_name, ADT, Implicit, Pi, Bool, type_name, {_} => variants)
 
-		/// Declare a named enum from `< Tag : [T1, ...], ... >` (or recursive `{Self} => < ... >`)
+		/// Declare a named enum from `< Tag : [T1, ...], ... >` (or recursive `{Self} => < ... >`).
+		/// Honors `elab_settings` `pair("enum_tag", "idx" | "name" | tag_fn)` when set; defaults to string tags.
 		new :: {type_name : Tree, spec : Tree} -> Tree :=>
-			if (is_stem(spec)) {
-				let s := stem_child(spec)
-				if (is_fork(s) && s.fst == "RawSumSchema") { Enum.variants(type_name, s.snd) }
-				else {
-					let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
-					Enum.adt_with(ADTT, ImpT, PiT, BoolT, type_name, vs)
-				}
-			}
-			else {
-				let probe := unwrap_schema(spec(t))
-				if (is_fork(probe) && probe.fst == "RawSumSchema") { Enum.variants(type_name, probe.snd) }
-				else {
-					let (ADTT, ImpT, PiT, BoolT, _) := probe.snd
-					Enum.adt_rec_with(ADTT, ImpT, PiT, BoolT, type_name, {self} => sum_variants(spec(self)))
-				}
-			}
+			build_enum(t, type_name, spec)
+
+		/// Declare a compact 0-based numeral-tagged enum (`0, 1, 2, ...`), raw or checked.
+		idx :: {type_name : Tree, spec : Tree} -> Tree :=>
+			build_enum(t(tag_by_idx), type_name, spec)
+
+		/// Declare an enum with a custom tagger `{name, idx} => tag_tree`, raw or checked.
+		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=>
+			build_enum(t(tag_of), type_name, spec)
 
 		/// Declare constructors and predicates for an existing custom type `ty` (e.g. dependent `Sigma` enums)
 		for :: {type_name : Tree, ty : Tree, schema : Tree} -> Tree :=> {
-			let s := unwrap_schema(schema)
-			if (is_fork(s) && s.fst == "RawSumSchema") { Enum.variants(type_name, s.snd) }
+			let (schema_opt, s) := split_tagged_schema(schema)
+			let tag_of := pick_tagger(t, schema_opt)
+			if (is_fork(s) && s.fst == "RawSumSchema") {
+				bundle(build_raw_variants(tag_of, type_name.append("."), type_name, s.snd, 0))
+			}
 			else {
 				let (_, _, PiT, BoolT, vs) := s.snd
-				Enum.for_with(PiT, BoolT, type_name, ty, vs)
+				bundle(build_for_entries(tag_of, PiT, BoolT, type_name.append("."), type_name, ty, vs, 0))
 			}
 		}
 
 		/// Declare a non-recursive polymorphic enum: `export Enum.poly("Option", {A} => < None, Some : [A] >)`
 		poly :: {type_name : Tree, spec : Tree} -> Tree :=>
-			build_poly_enum(Enum.variants, false, type_name, spec)
+			build_poly_enum(t, false, type_name, spec)
 
 		/// Declare a recursive polymorphic enum (last binder is `Self`): `export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)`
 		poly_rec :: {type_name : Tree, spec : Tree} -> Tree :=>
-			build_poly_enum(Enum.variants, true, type_name, spec)
+			build_poly_enum(t, true, type_name, spec)
 
 		/// Constructor spec for `Enum.indexed`: standard tagged tuple constructor with `arity` payload fields and checked type `ctor_ty`
 		ctor :: {tag : Tree, arity : Nat, ctor_ty : Tree} -> Tree :=>

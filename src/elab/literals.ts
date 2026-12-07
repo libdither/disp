@@ -112,6 +112,7 @@ export function decodeTypeDesc(t: Tree): Expr | null {
 ///   - `meta_list` entries are:
 ///       * `pair("Method", pair(ownerType, pair(fieldName, pair(recvDesc, retDesc))))`
 ///       * `pair("Variant", pair(enumType, pair(tag, fieldDescsList)))`
+///       * `pair("TagVal", tagTree)` (optional runtime tag override for `match`, e.g. numeral `0, 1, ...`)
 ///       * `pair("TypeExpr", typeDesc)`
 ///       * `pair("Params", paramNamesList)`
 ///       * `pair("Guard", guardTree)`
@@ -141,12 +142,14 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
     let params: SigParam[] | undefined = undefined
     let method: BundleMethodMeta | null = null
     let variant: BundleVariantMeta | null = null
+    let tagVal: Tree | undefined = undefined
 
     let mCur = classifyFork(e3.right)
     while (mCur) {
       const mItem = mCur.left
       const mMethod = isTaggedFork(mItem, "Method")
       const mVariant = isTaggedFork(mItem, "Variant")
+      const mTagVal = isTaggedFork(mItem, "TagVal")
       const mTypeExpr = isTaggedFork(mItem, "TypeExpr")
       const mParams = isTaggedFork(mItem, "Params")
       const mGuard = isTaggedFork(mItem, "Guard")
@@ -176,6 +179,8 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
           }
           variant = { enumType: treeToString(vp1.left), tag: treeToString(vp2.left), fieldTypes: ftypes }
         }
+      } else if (mTagVal) {
+        tagVal = mTagVal
       } else if (mTypeExpr) {
         typeExpr = decodeTypeDesc(mTypeExpr)
       } else if (mParams) {
@@ -191,6 +196,7 @@ export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
       }
       mCur = classifyFork(mCur.right)
     }
+    if (variant && tagVal != null) variant.tagTree = tagVal
 
     fields.push(name)
     fieldTrees.push(value)

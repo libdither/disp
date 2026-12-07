@@ -358,6 +358,9 @@ Definition EvalsTo3 (f x1 x2 x3 v : Tree) : Prop :=
 Definition EvalsTo4 (f x1 x2 x3 x4 v : Tree) : Prop :=
   exists r3, EvalsTo3 f x1 x2 x3 r3 /\ EvalsTo r3 x4 v.
 
+Definition EvalsTo5 (f x1 x2 x3 x4 x5 v : Tree) : Prop :=
+  exists r4, EvalsTo4 f x1 x2 x3 x4 r4 /\ EvalsTo r4 x5 v.
+
 Lemma reaches_done : forall v, Reaches (MDone v) v.
 Proof. intro v. exists 0. reflexivity. Qed.
 

@@ -5,6 +5,8 @@
 // otherwise as an error asking for an annotation. Types come from annotations,
 // which are never checked, so a type only ever breaks a tie.
 import { isListLiteral, type Expr } from "../parse.js"
+import type { Tree } from "../eval/eager.js"
+import type { Session } from "../eval/types.js"
 import { elab, type ScopeEntry } from "./state.js"
 import { SUGAR_PREFIX } from "./vocab.js"
 
@@ -21,6 +23,18 @@ const owners = new Map<string, Map<string, FieldInfo>>()
 
 /// variant tag → enum type name → positional field types (for `match` / `if let` binder typing)
 const variants = new Map<string, Map<string, (Expr | null)[]>>()
+
+/// session-scoped variant tag → enum type name → runtime tag tree override (e.g. numerals `0, 1, ...`)
+const variantTagsBySession = new WeakMap<Session<Tree>, Map<string, Map<string, Tree>>>()
+
+/// Return all session-cached variant tag trees so `endScope` keeps them live.
+export function variantTagRoots(s: Session<Tree>): Tree[] {
+  const m = variantTagsBySession.get(s)
+  if (!m) return []
+  const out: Tree[] = []
+  for (const byEnum of m.values()) for (const t of byEnum.values()) out.push(t)
+  return out
+}
 
 export const qualified = (type: string, field: string): string => `${type}.${field}`
 
@@ -44,10 +58,61 @@ export function registerField(
   }
 }
 
-export function registerVariant(enumType: string, tag: string, fieldTypes: (Expr | null)[]): void {
+export function registerVariant(
+  enumType: string,
+  tag: string,
+  fieldTypes: (Expr | null)[],
+  tagTree?: Tree,
+): void {
   let byEnum = variants.get(tag)
   if (!byEnum) variants.set(tag, byEnum = new Map())
   byEnum.set(enumType, fieldTypes)
+  let sessMap = variantTagsBySession.get(elab.cs)
+  if (tagTree != null) {
+    if (!sessMap) variantTagsBySession.set(elab.cs, sessMap = new Map())
+    let byTag = sessMap.get(tag)
+    if (!byTag) sessMap.set(tag, byTag = new Map())
+    byTag.set(enumType, tagTree)
+  } else {
+    sessMap?.get(tag)?.delete(enumType)
+  }
+}
+
+/// Look up an enum variant's declared runtime tag tree override (e.g. numeral `0, 1, ...`),
+/// or `null` when the variant uses the default string tag `stringToTree(tag)`.
+export function lookupVariantTagTree(
+  enumType: string | null,
+  tag: string,
+  lookupEntry: (name: string) => ScopeEntry | undefined,
+): Tree | null {
+  const byTag = variantTagsBySession.get(elab.cs)?.get(tag)
+  const byField = variants.get(tag)
+  if (enumType != null && (byTag?.has(enumType) || byField?.has(enumType))) {
+    return byTag?.get(enumType) ?? null
+  }
+  const allEnums = new Set<string>()
+  if (byField) for (const en of byField.keys()) allEnums.add(en)
+  if (byTag) for (const en of byTag.keys()) allEnums.add(en)
+  const hits: { en: string; tagTree: Tree | null }[] = []
+  for (const en of allEnums) {
+    if (lookupEntry(qualified(en, tag))?.tree != null) {
+      hits.push({ en, tagTree: byTag?.get(en) ?? null })
+    }
+  }
+  if (hits.length === 0) return null
+  const first = hits[0].tagTree
+  for (let i = 1; i < hits.length; i++) {
+    const cur = hits[i].tagTree
+    const same = first == null && cur == null
+      ? true
+      : first != null && cur != null && elab.cs.equal != null && elab.cs.equal(first, cur)
+    if (!same) {
+      throw new Error(
+        `match: ambiguous variant '${tag}' across enums with different tag encodings (${hits.map(h => h.en).join(", ")}); qualify as '${hits[0].en}.${tag}'`,
+      )
+    }
+  }
+  return first
 }
 
 /// Look up an enum variant's declared field types by `(enumType, tag)`, falling back to

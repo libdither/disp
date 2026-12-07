@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve as pathResolve } from "node:path"
 import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
-import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven } from "../core/frontend.js"
+import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven, BundleVariantMeta } from "../core/frontend.js"
 import type { CoreExpr } from "../core/ir.js"
 import { dispFrontend } from "../frontend/disp.js"
 import { sexpFrontend } from "../frontend/sexp.js"
@@ -61,7 +61,7 @@ const defaultResolveFrontend: FrontendResolver = (absPath, current) =>
   absPath.endsWith(".disp") ? dispFrontend : current
 
 export type Decl =
-  | { kind: "Def"; name: string; tree: Tree; checkTree?: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; verifiedBy?: string | null }
+  | { kind: "Def"; name: string; tree: Tree; checkTree?: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; variant?: BundleVariantMeta | null; verifiedBy?: string | null }
   // `line`/`endLine` are the equation's 1-based source extent (absent for tests
   // emitted by inline recValue blocks, which have no surface line of their own).
   | { kind: "Test"; lhs: Tree; rhs: Tree; line?: number; endLine?: number }
@@ -663,9 +663,11 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const fieldGuards: (Tree | null)[] = []
     const fieldCerts: (LicenseCert | null)[] = []
     const fieldParams: (SigParam[] | undefined)[] = []
+    const fieldVariants: (BundleVariantMeta | null)[] = []
     for (const d of fileDecls) {
       if (d.kind === "Def") {
         fieldParams.push(d.params)
+        fieldVariants.push(d.variant ?? null)
         fieldNames.push(d.name)
         fieldTrees.push(d.tree)
         fieldCheckTrees.push(d.checkTree ?? null)
@@ -892,7 +894,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cir: Cir = { tag: "lam", x: selName, body }
     const tree = cirToTree(eliminateLams(cir))
     const outVerifiedBy = fieldTypes.map((t, i) => (t != null && !raw && currentCheckerHash != null ? currentCheckerHash : (fieldVerifiedBy[i] ?? null)))
-    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams }
+    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams, fieldVariants }
     modCache.set(cacheKey, record)
     return record
   }
@@ -1449,7 +1451,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               const fm = record.fieldMethods?.[i]
               if (fm) registerField(fm.type, fm.field, fm.fieldType, fm.fullType)
               const fv = record.fieldVariants?.[i]
-              if (fv) registerVariant(fv.enumType, fv.tag, fv.fieldTypes)
+              if (fv) registerVariant(fv.enumType, fv.tag, fv.fieldTypes, fv.tagTree)
             }
             // (1) same tree — dedupe, but ADOPT a late-arriving guard/cert (an
             //     owner's policy travels with its export; the dedupe must not
@@ -1551,13 +1553,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const fieldMethod = record.fieldMethods?.[i]
           if (fieldMethod) registerField(fieldMethod.type, fieldMethod.field, fieldMethod.fieldType, fieldMethod.fullType)
           const fieldVariant = record.fieldVariants?.[i]
-          if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes)
+          if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes, fieldVariant.tagTree)
           const inVerifiedBy = record.fieldVerifiedBy?.[i] ?? null
           define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard, cert: inCert, params: inParams })
           if (isExport) {
             // Barrel re-export: guard, cert, and checker hash ride along, so an owned/licensed
             // name keeps its policy and skips re-checking only under the same checker.
-            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, verifiedBy: inVerifiedBy })
+            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, variant: fieldVariant ?? null, verifiedBy: inVerifiedBy })
           }
         }
         recordItem("open")
@@ -1601,7 +1603,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           if (fieldVariant) {
             const hinted = variantAstHints.get(fieldVariant.tag)
             const fieldTypes = fieldVariant.fieldTypes.map((ft, k) => ft ?? hinted?.[k] ?? null)
-            registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldTypes)
+            registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldTypes, fieldVariant.tagTree)
             if (fieldTypeExpr == null) {
               const retTy: Expr = { tag: "var", name: fieldVariant.enumType }
               fieldTypeExpr = fieldTypes.length === 0
@@ -1631,6 +1633,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             guard: fieldGuard,
             cert: null,
             params: fieldParams,
+            variant: fieldVariant ?? null,
           }
           if (idx >= 0) {
             const prev = target[idx] as Extract<Decl, { kind: "Def" }>

@@ -44,7 +44,7 @@ for (const d of primDecls as any[]) {
   }
 }
 for (const d of kernelDecls as any[]) {
-  if (d.kind === "Def" && d.name && d.tree) defs.push({ name: d.name, tree: d.tree })
+  if (d.kind === "Def" && d.name && d.tree && !d.name.includes(".")) defs.push({ name: d.name, tree: d.tree })
 }
 
 const targetDef = defs.find(d => d.name === targetRoot)
@@ -279,18 +279,14 @@ for (const item of schedule) if (!item.aliasOf && treeSize(item.tree) > 16) name
 const KERNEL_ALWAYS = new Set([
   "test", "triage", "select", "cond_t", "cond_f", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
   "v_conc", "v_sym", "v_call",
-  "TEq", "TSigma", "TPi", "TUniv", "TPair", "TFn", "TAny", "TEmpty",
-  "LSubst", "LEq", "LPred", "LSigma", "LPi", "LRec", "LUniv", "LAbs", "LMemo",
-  "FTo", "FRes", "FS", "MDone", "MRun",
-  "RRun", "RChk", "RRet", "RInv",
-  "KRet", "KRun", "KChk", "KPi", "KRes", "KSplit", "KTrue", "KChkTy",
+  "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty",
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
-const KERNEL_SKIP = new Set(["b_as_apply", "TEq_h", "TSigma_h", "TBool"])
+const KERNEL_SKIP = new Set(["b_as_apply", "Eq_h", "Sigma_h", "Bool"])
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
 }
-const KERNEL_REC_ARG: Record<string, number> = { b_check_module: 2 }
+const KERNEL_REC_ARG: Record<string, number> = { b_engine: 1, b_check_module_row: 3 }
 
 const lift = generateLift({
   defs: exportedDefs,
