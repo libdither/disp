@@ -1,0 +1,201 @@
+// ============================================================================
+// Bidirectional Dependent Type Theory as a Cert-Generator
+// (`lib/theories/bidir.disp`) — UNTRUSTED
+// ============================================================================
+// Classic Pierce-Turner / Löh-McBride-Swierstra bidirectional `synth` / `check`
+// dependent typechecker emitting `H_IND` `Eff` certificates verified by the
+// pinned `core/kernel.disp` handler stack.
+
+raw {
+	open use raw "../../core/primitives.disp"
+	open use raw "../../core/eff.disp"
+	open use raw "../../core/sym_machine.disp"
+	open use "../../core/kernel.disp"
+	open use raw "../enum.disp"
+	open use raw "auto.disp"
+
+	let elab_settings := [pair("enum_tag", "idx")]
+
+	// ---- 1. Bidirectional Dependent Surface AST ----
+
+	export Enum.new("BTerm", <
+		BVar   : [Nat],                      // de Bruijn variable
+		BAnn   : [BTerm, BTerm],             // (e : T) — switches check -> synth
+		BType  : [Nat],                      // Universe(k)
+		BUnit,                               // t : Unit
+		BUnitT,                              // Unit : Type_0
+		BBoolT,                              // Bool : Type_0
+		BNatT,                               // Nat : Type_0
+		BBool  : [Bool],                     // true / false
+		BNat   : [Nat],                      // numeral
+		BSucc  : [BTerm],                    // succ(e)
+		BPi    : [BTerm, BTerm],             // Pi(A, {x} => B)
+		BSigma : [BTerm, BTerm],             // Sigma(A, {x} => B)
+		BEq    : [BTerm, BTerm],             // Eq(a, b)
+		BRefl,                               // t : Eq(a, a)
+		BLam   : [BTerm],                    // {x} => body (checked against Pi!)
+		BApp   : [BTerm, BTerm],             // f(a) (synthesized!)
+		BPair  : [BTerm, BTerm],             // pair(a, b) (checked against Sigma!)
+	>)
+
+	let rec nth := {xs, i} =>
+		if (is_nil(xs)) { t }
+		else if (is_zero(i)) { xs.fst }
+		else { nth(xs.snd, nat_pred(i)) }
+
+	/// Staged compiler: compiles `BTerm` into a direct tree-calculus term (no runtime AST interpreter)
+	rec bidir_stage := {tm} =>
+		match tm {
+			BTerm.BVar(i) => {env} => nth(env, i),
+			BTerm.BAnn(e, _T) => bidir_stage(e),
+			BTerm.BType(k) => {_env} => Universe(k),
+			BTerm.BUnit => {_env} => t,
+			BTerm.BUnitT => {_env} => Unit,
+			BTerm.BBoolT => {_env} => Bool,
+			BTerm.BNatT => {_env} => Nat,
+			BTerm.BBool(b) => {_env} => b,
+			BTerm.BNat(n) => {_env} => n,
+			BTerm.BSucc(e) => {
+				let fe := bidir_stage(e)
+				{env} => succ(fe(env))
+			},
+			BTerm.BPi(A, B) => {
+				let fA := bidir_stage(A)
+				let fB := bidir_stage(B)
+				{env} => Pi(fA(env), {x} => fB(cons(x, env)))
+			},
+			BTerm.BSigma(A, B) => {
+				let fA := bidir_stage(A)
+				let fB := bidir_stage(B)
+				{env} => Sigma(fA(env), {x} => fB(cons(x, env)))
+			},
+			BTerm.BEq(a, b) => {
+				let fa := bidir_stage(a)
+				let fb := bidir_stage(b)
+				{env} => Eq(fa(env), fb(env))
+			},
+			BTerm.BRefl => {_env} => t,
+			BTerm.BLam(body) => {
+				let fb := bidir_stage(body)
+				{env} => {x} => fb(cons(x, env))
+			},
+			BTerm.BApp(f, a) => {
+				let ff := bidir_stage(f)
+				let fa := bidir_stage(a)
+				{env} => ff(env)(fa(env))
+			},
+			BTerm.BPair(a, b) => {
+				let fa := bidir_stage(a)
+				let fb := bidir_stage(b)
+				{env} => pair(fa(env), fb(env))
+			},
+		}
+
+	bidir_eval := {env, tm} => bidir_stage(tm)(env)
+	bidir_compile := {tm} => bidir_stage(tm)(nil)
+
+	// ---- 2. Bidirectional `synth` / `check` Typechecker ----
+
+	/// Unified bidirectional `synth` (`is_chk = false`) / `check` (`is_chk = true`)
+	rec bidir_go := {is_chk, tenv, venv, tm, ty_v} =>
+		if (is_chk) {
+			let tv := v_conc(ty_v)
+			match tm {
+				BTerm.BLam(body) =>
+					if let Stem(af) = Ty.wait_pair(nil, Pi_h, tv) {
+						let A := v_conc_val(af.fst)
+						let fam := v_conc_val(af.snd)
+						let sample := if (A == Type_0) { Nat } else { t }
+						bidir_go(true, cons(t(A), tenv), cons(sample, venv), body, fam(sample))
+					}
+					else { false },
+				BTerm.BPair(a, b) =>
+					if let Stem(af) = Ty.wait_pair(nil, Sigma_h, tv) {
+						let A := v_conc_val(af.fst)
+						let fam := v_conc_val(af.snd)
+						bidir_go(true, tenv, venv, a, A) && bidir_go(true, tenv, venv, b, fam(bidir_eval(venv, a)))
+					}
+					else { false },
+				BTerm.BRefl =>
+					if let Stem(ab) = Ty.wait_pair(nil, Eq_h, tv) { ab.fst == ab.snd }
+					else { false },
+				_ => {
+					let inf := bidir_go(false, tenv, venv, tm, t)
+					is_stem(inf) && stem_child(inf) == ty_v
+				},
+			}
+		}
+		else {
+			match tm {
+				BTerm.BVar(i) => nth(tenv, i),
+				BTerm.BAnn(e, ty_tm) => {
+					let t_val := bidir_eval(venv, ty_tm)
+					if (bidir_go(true, tenv, venv, e, t_val)) { t(t_val) } else { t }
+				},
+				BTerm.BType(k) => t(Universe(succ(k))),
+				BTerm.BUnit => t(Unit),
+				BTerm.BUnitT => t(Type_0),
+				BTerm.BBoolT => t(Type_0),
+				BTerm.BNatT => t(Type_0),
+				BTerm.BBool(_) => t(Bool),
+				BTerm.BNat(_) => t(Nat),
+				BTerm.BSucc(e) => if (bidir_go(true, tenv, venv, e, Nat)) { t(Nat) } else { t },
+				BTerm.BEq(_a, _b) => t(Type_0),
+				BTerm.BPi(A, B) => {
+					let tA := bidir_go(false, tenv, venv, A, t)
+					if (is_stem(tA) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tA))))) {
+						let Av := bidir_eval(venv, A)
+						let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
+						if (is_stem(tB) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tB))))) { tA } else { t }
+					}
+					else { t }
+				},
+				BTerm.BSigma(A, B) => {
+					let tA := bidir_go(false, tenv, venv, A, t)
+					if (is_stem(tA) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tA))))) {
+						let Av := bidir_eval(venv, A)
+						let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
+						if (is_stem(tB) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tB))))) { tA } else { t }
+					}
+					else { t }
+				},
+				BTerm.BApp(f, a) => {
+					let tf := bidir_go(false, tenv, venv, f, t)
+					if (is_stem(tf)) {
+						if let Stem(af) = Ty.wait_pair(nil, Pi_h, v_conc(stem_child(tf))) {
+							let A := v_conc_val(af.fst)
+							let fam := v_conc_val(af.snd)
+							if (bidir_go(true, tenv, venv, a, A)) { t(fam(bidir_eval(venv, a))) } else { t }
+						}
+						else { t }
+					}
+					else { t }
+				},
+				_ => t,
+			}
+		}
+
+	bidir_synth := {tenv, venv, tm} => bidir_go(false, tenv, venv, tm, t)
+	bidir_check := {tenv, venv, tm, ty_v} => bidir_go(true, tenv, venv, tm, ty_v)
+
+	// ---- 3. `H_IND` Certificate Emission + Pinned Verification ----
+
+	/// Bidirectional cert-generator: runs bidirectional `check`, then emits an `H_IND` `Eff` cert!
+	bidir_cert := {tm, ty_tm} => {
+		let ty_v := bidir_compile(ty_tm)
+		let val_v := bidir_compile(tm)
+		if (bidir_check(nil, nil, tm, ty_v)) {
+			auto_cert_row(ROW_BASE, 4, 2048, ty_v, val_v)
+		}
+		else { t }
+	}
+
+	/// End-to-end bidirectional dependent check verified by pinned `H_IND` in `core/kernel.disp`!
+	bidir_check_verified := {tm, ty_tm} => {
+		let pf_o := bidir_cert(tm, ty_tm)
+		if (is_stem(pf_o)) {
+			check_eff(H_IND, 2048, bidir_compile(ty_tm), bidir_compile(tm), stem_child(pf_o))
+		}
+		else { false }
+	}
+}

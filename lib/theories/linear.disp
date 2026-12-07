@@ -1,0 +1,118 @@
+// ============================================================================
+// Linear / Affine / Graded Resource Types as a Cert-Generator
+// (`lib/theories/linear.disp`) — UNTRUSTED
+// ============================================================================
+// Enforces linear (=1), affine (<=1), and k-graded (<=k) resource usage
+// syntactically on a resource-term AST, compiles to a cost-metered Disp
+// `BoundedFn` returning `pair(result, steps_used)`, and emits an `H_BASE`
+// `Eff` certificate verified directly by pinned `core/kernel.disp`!
+
+raw {
+	open use raw "../../core/primitives.disp"
+	open use raw "../../core/eff.disp"
+	open use raw "../../core/sym_machine.disp"
+	open use "../../core/kernel.disp"
+	open use raw "../enum.disp"
+	open use raw "auto.disp"
+
+	let elab_settings := [pair("enum_tag", "idx")]
+
+	// ---- 1. Usage Grades & Resource Terms ----
+
+	export Enum.new("Grade", <
+		GLinear,          // exact 1 use
+		GAffine,          // at most 1 use (0 or 1)
+		GGraded : [Nat],  // at most k uses
+	>)
+
+	export Enum.new("LTerm", <
+		LVar,                       // the resource parameter `x` (costs 1 use)
+		LConst : [Nat],             // pure Nat constant (costs 0 uses)
+		LSucc  : [LTerm],           // increment (0 extra uses)
+		LPair  : [LTerm, LTerm],    // combine two sub-computations (sums uses!)
+		LAdd   : [LTerm, LTerm],    // add two Nat sub-computations (sums uses!)
+	>)
+
+	let rec nat_add_l := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_l(nat_pred(a), b)) }
+
+	/// Static usage-count analysis on an `LTerm`
+	rec count_uses := {tm} =>
+		match tm {
+			LTerm.LVar => 1,
+			LTerm.LConst(_) => 0,
+			LTerm.LSucc(e) => count_uses(e),
+			LTerm.LPair(a, b) => nat_add_l(count_uses(a), count_uses(b)),
+			LTerm.LAdd(a, b) => nat_add_l(count_uses(a), count_uses(b)),
+		}
+
+	/// Check whether usage count `u` satisfies discipline `g`
+	grade_ok := {g, u} =>
+		match g {
+			Grade.GLinear => u == 1,
+			Grade.GAffine => nat_le(u, 1),
+			Grade.GGraded(k) => nat_le(u, k),
+		}
+
+	grade_budget := {g} =>
+		match g {
+			Grade.GLinear => 1,
+			Grade.GAffine => 1,
+			Grade.GGraded(k) => k,
+		}
+
+	// ---- 2. Metered Semantic Type & Compilation ----
+
+	/// Semantic metered return type: `Sigma(B, {_} => Refine(Nat, {c} => grade_ok(g, c)))`
+	MeteredOut := {g, B} =>
+		Sigma(B, {_v} => {cost} => if (Nat(cost)) { grade_ok(g, cost) } else { false })
+
+	/// Semantic linear/affine/graded function type `A -o[g] B`
+	GradedFn := {A, g, B} => Fn(A, MeteredOut(g, B))
+
+	rec lterm_out_ty := {tm} =>
+		match tm {
+			LTerm.LVar => Nat,
+			LTerm.LConst(_) => Nat,
+			LTerm.LSucc(_) => Nat,
+			LTerm.LPair(a, b) => Pair(lterm_out_ty(a), lterm_out_ty(b)),
+			LTerm.LAdd(_, _) => Nat,
+		}
+
+	/// Compile `LTerm` into a metered value function `Nat -> pair(result, uses)`
+	rec lterm_eval_val := {x, tm} =>
+		match tm {
+			LTerm.LVar => x,
+			LTerm.LConst(n) => n,
+			LTerm.LSucc(e) => succ(lterm_eval_val(x, e)),
+			LTerm.LPair(a, b) => pair(lterm_eval_val(x, a), lterm_eval_val(x, b)),
+			LTerm.LAdd(a, b) => nat_add_l(lterm_eval_val(x, a), lterm_eval_val(x, b)),
+		}
+
+	linear_compile := {tm} => {
+		let uses := count_uses(tm)
+		{x} => pair(lterm_eval_val(x, tm), uses)
+	}
+
+	// ---- 3. Cert-Generator & Pinned Verification ----
+
+	/// Synthesize an `H_IND` `Eff` certificate iff `tm` satisfies its usage grade `g`!
+	linear_cert := {g, tm} => {
+		let uses := count_uses(tm)
+		if (grade_ok(g, uses)) {
+			let ty := GradedFn(Nat, g, lterm_out_ty(tm))
+			let fn_v := linear_compile(tm)
+			auto_cert_row(ROW_BASE, 5, 4096, ty, fn_v)
+		}
+		else { t }
+	}
+
+	/// End-to-end linear/affine/graded check backed by pinned `check_eff(H_IND, ...)`!
+	linear_check := {g, tm} => {
+		let pf_o := linear_cert(g, tm)
+		if (is_stem(pf_o)) {
+			let ty := GradedFn(Nat, g, lterm_out_ty(tm))
+			check_eff(H_IND, 4096, ty, linear_compile(tm), stem_child(pf_o))
+		}
+		else { false }
+	}
+}

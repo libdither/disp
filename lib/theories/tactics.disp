@@ -1,0 +1,101 @@
+// ============================================================================
+// Progressive Effect-Peeling Tactics (`lib/theories/tactics.disp`)
+// ============================================================================
+// Untrusted high-level proof tactics implemented as algebraic effect operations
+// peeled progressively into primitive `core/kernel.disp` `ProofOp`s via `peel`.
+//
+// Example progressive stack:
+//   pf_user  (uses TacOp.ByBool, TacOp.ByNat, ProofOp.*)
+//     |> peel(peel_bool)   -- eliminates ByBool
+//     |> peel(peel_nat)    -- eliminates ByNat
+//     |> check_eff(H_FULL) -- verified by pinned T_0 kernel!
+
+raw {
+	open use raw "../../core/primitives.disp"
+	open use raw "../../core/eff.disp"
+	open use raw "../../core/sym_machine.disp"
+	open use "../../core/kernel.disp"
+	open use raw "../enum.disp"
+
+	let elab_settings := [pair("enum_tag", "idx")]
+
+	/// Ergonomic `Eff` smart constructors for the 8 kernel `ProofOp`s (usable with `x <- op` do-notation)
+	p_check     := {steps} => perform(ProofOp.Check(steps))
+	p_check1    := {steps, pf} => eff_op(ProofOp.Check(steps), {_} => pf)
+	p_check2    := {steps, p1, p2} => eff_op(ProofOp.Check(steps), {b} => if (is_leaf(b)) { p1 } else { p2 })
+	p_app       := {f, x, steps, pf_x} => perform(ProofOp.App(f, x, steps, pf_x))
+	p_unpack    := {u, steps} => perform(ProofOp.Unpack(u, steps))
+	p_step_hyp  := {u, P, steps} => perform(ProofOp.StepHyp(u, P, steps))
+	p_split     := {u} => perform(ProofOp.Split(u))
+	p_split_eq  := {a, b} => perform(ProofOp.SplitEq(a, b))
+	p_cut       := {T_cut, v_cut, pf_cut} => perform(ProofOp.Cut(T_cut, v_cut, pf_cut))
+	p_step_goal := {st_t, st_v} => perform(ProofOp.StepGoal(st_t, st_v))
+
+	/// High-level tactic operations (stem tag `t(k)` is O(1) disjoint from `ProofOp` Nat tags)
+	TacByBool := {u, next_sym} => pair(t(0), pair(u, next_sym))
+	TacByNat  := {u, next_sym} => pair(t(1), pair(u, next_sym))
+	TacByUnit := {u} => pair(t(2), u)
+
+	by_bool := {u, next_sym} => perform(TacByBool(u, next_sym))
+	by_nat  := {u, next_sym} => perform(TacByNat(u, next_sym))
+	by_unit := {u} => perform(TacByUnit(u))
+
+	/// Peel `TacByBool(u, c)` into `Split(u)` + `Split(c)` + `Refute` on impossible shapes
+	/// Continuation `k` receives `true` (`u = leaf`) or `false` (`u = stem(leaf)`).
+	peel_bool := {op, k} =>
+		if (is_fork(op) && is_stem(op.fst) && is_zero(stem_child(op.fst))) {
+			let (u, c) := op.snd
+			t(eff_op(ProofOp.Split(u), {b} =>
+				if (is_leaf(b)) { k(true) }
+				else if (is_leaf(b.snd)) {
+					eff_op(ProofOp.Split(c), {b2} =>
+						if (is_leaf(b2)) { k(false) }
+						else { eff_op(ProofOp.StepHyp(u, v_conc(Bool), 128), {_} => eff_pure(t)) })
+				}
+				else { eff_op(ProofOp.StepHyp(u, v_conc(Bool), 128), {_} => eff_pure(t)) }))
+		}
+		else { t }
+
+	/// Peel `TacByNat(u, l)` into `Split(u)` + `Split(l)` + `StepHyp(u, Nat)` + `Refute`
+	/// Continuation `k` receives `t` (`u = 0`) or `t(r)` (`u = succ(r)` with `LPred(r, Nat)`).
+	peel_nat := {op, k} =>
+		if (is_fork(op) && is_stem(op.fst) && is_fork(stem_child(op.fst)) && is_zero(stem_child(op.fst).snd)) {
+			let (u, l) := op.snd
+			let r := succ(l)
+			t(eff_op(ProofOp.Split(u), {b} =>
+				if (is_leaf(b)) { k(t) }
+				else if (is_leaf(b.snd)) { eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => eff_pure(t)) }
+				else {
+					eff_op(ProofOp.Split(l), {bl} =>
+						if (is_leaf(bl)) {
+							eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => k(t(r)))
+						}
+						else { eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => eff_pure(t)) })
+				}))
+		}
+		else { t }
+
+	/// Peel `TacByUnit(u)` into `Split(u)` + `Refute` on stem/fork
+	peel_unit := {op, k} =>
+		if (is_fork(op) && is_stem(op.fst) && is_fork(stem_child(op.fst)) && is_fork(stem_child(op.fst).snd)) {
+			let u := op.snd
+			t(eff_op(ProofOp.Split(u), {b} =>
+				if (is_leaf(b)) { k(t) }
+				else { eff_op(ProofOp.StepHyp(u, v_conc(Unit), 128), {_} => eff_pure(t)) }))
+		}
+		else { t }
+
+	/// Single-pass composed tactic handler (1 peel traversal instead of 3 nested peels)
+	peel_tactics_h := {op, k} => {
+		let r1 := peel_bool(op, k)
+		if (is_stem(r1)) { r1 }
+		else {
+			let r2 := peel_nat(op, k)
+			if (is_stem(r2)) { r2 }
+			else { peel_unit(op, k) }
+		}
+	}
+
+	/// Composed peeling pipeline: strips all `Tac*` ops down to pure `ProofOp`s
+	peel_tactics := {pf} => peel(peel_tactics_h, pf)
+}

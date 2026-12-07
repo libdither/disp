@@ -38,7 +38,7 @@ theorem tySemLevel_mono {isTy1 isTy2 : Nat → Tree → Prop} {l1 l2 : Nat}
     {T : Tree} {P : Tree → Prop} (h : TySemLevel isTy1 l1 T P) :
     TySemLevel isTy2 l2 T P := by
   induction h with
-  | pred P hns hne hnsig => exact TySemLevel.pred P hns hne hnsig
+  | pred P hp => exact TySemLevel.pred P hp
   | eq a b => exact TySemLevel.eq a b
   | sigma A fam PA PB _ htot _ ihA ihB => exact TySemLevel.sigma A fam PA PB ihA htot ihB
   | pi A fam PA PB _ htot _ ihA ihB => exact TySemLevel.pi A fam PA PB ihA htot ihB
@@ -69,11 +69,26 @@ theorem natToTree_inj : ∀ {m n : Nat}, natToTree m = natToTree n → m = n := 
       have e : natToTree m = natToTree n := by injection h
       exact congrArg Nat.succ (ih e)
 
-theorem t_Eq_h_ne_t_Sigma_h : KernelTree.t_Eq_h ≠ KernelTree.t_Sigma_h := by
-  intro h
-  have : treeEq KernelTree.t_Eq_h KernelTree.t_Sigma_h = true :=
-    (treeEq_eq_true_iff _ _).2 h
-  revert this; decide
+private theorem wait_head_ne {a b : Tree} (h : treeEq a b = false) : a ≠ b :=
+  fun e => by rw [(treeEq_eq_true_iff a b).2 e] at h; exact Bool.noConfusion h
+
+theorem t_Eq_h_ne_t_Sigma_h : KernelTree.t_Eq_h    ≠ KernelTree.t_Sigma_h := wait_head_ne (by decide)
+theorem t_Eq_h_ne_t_Pi_h    : KernelTree.t_Eq_h    ≠ KernelTree.t_Pi_h    := wait_head_ne (by decide)
+theorem t_Eq_h_ne_t_Univ_h  : KernelTree.t_Eq_h    ≠ KernelTree.t_Univ_h  := wait_head_ne (by decide)
+theorem t_Eq_h_ne_t_W_h     : KernelTree.t_Eq_h    ≠ KernelTree.t_W_h     := wait_head_ne (by decide)
+theorem t_Sigma_h_ne_t_Pi_h   : KernelTree.t_Sigma_h ≠ KernelTree.t_Pi_h   := wait_head_ne (by decide)
+theorem t_Sigma_h_ne_t_Univ_h : KernelTree.t_Sigma_h ≠ KernelTree.t_Univ_h := wait_head_ne (by decide)
+theorem t_Sigma_h_ne_t_W_h    : KernelTree.t_Sigma_h ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
+theorem t_Pi_h_ne_t_Univ_h    : KernelTree.t_Pi_h    ≠ KernelTree.t_Univ_h := wait_head_ne (by decide)
+theorem t_Pi_h_ne_t_W_h       : KernelTree.t_Pi_h    ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
+theorem t_Univ_h_ne_t_W_h     : KernelTree.t_Univ_h  ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
+
+private theorem wait_fork_ne {h1 h2 d1 d2 : Tree} (hne : h1 ≠ h2)
+    (he : Tree.fork (Tree.stem h1) (Tree.fork Tree.leaf d1) =
+          Tree.fork (Tree.stem h2) (Tree.fork Tree.leaf d2)) : False := by
+  injection he with hL _
+  injection hL with hH
+  exact hne hH
 
 theorem wSem_imp {PA1 PA2 : Tree → Prop} {PB1 PB2 : Tree → Tree → Prop}
     (hA : ∀ a, PA1 a → PA2 a) (hB : ∀ a b, PA1 a → PB2 a b → PB1 a b) :
@@ -92,51 +107,39 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
   | ext T P Q _ he ih =>
     intro T2 P2 hT h2 v
     exact (he v).symm.trans (ih hT h2 v)
-  | pred P hns hne hnsig =>
+  | pred P hp =>
     intro T2 P2 hT h2
+    obtain ⟨hne, hnsig, hnpi, hnu, hnw⟩ := hp
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ _ _ _ => subst hT; intro _; exact Iff.rfl
+    | pred _ _ => subst hT; intro _; exact Iff.rfl
     | eq a b => exact absurd hT.symm (hne (Tree.fork a b))
     | sigma A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnsig (Tree.fork A fam))
-    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (hns _)
-    | univ _ _ => exact absurd hT.symm (hns _)
-    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (hns _)
+    | pi A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnpi (Tree.fork A fam))
+    | univ j _ => exact absurd hT.symm (hnu (natToTree j))
+    | w A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnw (Tree.fork A fam))
   | eq a b =>
     intro T2 P2 hT h2
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ _ hne _ => exact absurd hT (hne (Tree.fork a b))
-    | eq a2 b2 =>
-      unfold tEq at hT
-      cases hT
-      intro _; exact Iff.rfl
-    | sigma _ _ _ _ _ _ _ _ _ =>
-      unfold tEq tSigma at hT
-      injection hT with hL _
-      injection hL with hH
-      exact absurd hH.symm t_Eq_h_ne_t_Sigma_h
-    | pi _ _ _ _ _ _ _ _ _ => unfold tEq tPi at hT; cases hT
-    | univ _ _ => unfold tEq tUniv at hT; cases hT
-    | w _ _ _ _ _ _ _ _ _ => unfold tEq tW at hT; cases hT
+    | pred _ hp => exact absurd hT (hp.1 (Tree.fork a b))
+    | eq a2 b2 => unfold tEq at hT; cases hT; intro _; exact Iff.rfl
+    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Sigma_h)
+    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Pi_h)
+    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Univ_h)
+    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_W_h)
   | sigma A fam PA PB hA htot hB ihA ihB =>
     intro T2 P2 hT h2
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ _ _ hnsig => exact absurd hT (hnsig (Tree.fork A fam))
-    | eq _ _ =>
-      unfold tSigma tEq at hT
-      injection hT with hL _
-      injection hL with hH
-      exact absurd hH t_Eq_h_ne_t_Sigma_h
-    | pi _ _ _ _ _ _ _ _ _ => unfold tSigma tPi at hT; cases hT
-    | univ _ _ => unfold tSigma tUniv at hT; cases hT
-    | w _ _ _ _ _ _ _ _ _ => unfold tSigma tW at hT; cases hT
+    | pred _ hp => exact absurd hT (hp.2.1 (Tree.fork A fam))
+    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Sigma_h)
+    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_Pi_h)
+    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_Univ_h)
+    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_W_h)
     | sigma A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tSigma at hT
-      cases hT
-      intro v
-      constructor
+      unfold tSigma at hT; cases hT
+      intro v; constructor
       · rintro ⟨v1, v2, rfl, h1a, h1b⟩
         have h2a : PA2 v1 := (ihA rfl hA2 v1).1 h1a
         obtain ⟨B, hfam⟩ := htot v1 h1a
@@ -149,16 +152,14 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
     intro T2 P2 hT h2
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hns _ _ => exact absurd hT (hns _)
-    | eq _ _ => unfold tPi tEq at hT; cases hT
-    | sigma _ _ _ _ _ _ _ _ _ => unfold tPi tSigma at hT; cases hT
-    | univ _ _ => unfold tPi tUniv natToTree at hT; cases hT
-    | w _ _ _ _ _ _ _ _ _ => unfold tPi tW natToTree at hT; cases hT
+    | pred _ hp => exact absurd hT (hp.2.2.1 (Tree.fork A fam))
+    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Pi_h)
+    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_Pi_h)
+    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Pi_h_ne_t_Univ_h)
+    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Pi_h_ne_t_W_h)
     | pi A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tPi at hT
-      cases hT
-      intro f
-      constructor
+      unfold tPi at hT; cases hT
+      intro f; constructor
       · intro hf a h2a
         have h1a : PA a := (ihA rfl hA2 a).2 h2a
         obtain ⟨y, hy, h1b⟩ := hf a h1a
@@ -173,15 +174,15 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
     intro T2 P2 hT h2
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hns _ _ => exact absurd hT (hns _)
-    | eq _ _ => unfold tUniv tEq at hT; cases hT
-    | sigma _ _ _ _ _ _ _ _ _ => unfold tUniv tSigma at hT; cases hT
-    | pi _ _ _ _ _ _ _ _ _ => unfold tUniv tPi natToTree at hT; cases hT
-    | w _ _ _ _ _ _ _ _ _ => unfold tUniv tW natToTree at hT; cases hT
+    | pred _ hp => exact absurd hT (hp.2.2.2.1 (natToTree j))
+    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Univ_h)
+    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_Univ_h)
+    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Pi_h_ne_t_Univ_h)
+    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Univ_h_ne_t_W_h)
     | univ j2 hj2 =>
       unfold tUniv at hT
-      injection hT with h1
-      injection h1 with _ h2
+      injection hT with _ hR
+      injection hR with _ h2
       have ej := natToTree_inj h2
       subst ej
       intro _; exact Iff.rfl
@@ -189,16 +190,14 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
     intro T2 P2 hT h2
     induction h2 with
     | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hns _ _ => exact absurd hT (hns _)
-    | eq _ _ => unfold tW tEq at hT; cases hT
-    | sigma _ _ _ _ _ _ _ _ _ => unfold tW tSigma at hT; cases hT
-    | pi _ _ _ _ _ _ _ _ _ => unfold tW tPi natToTree at hT; cases hT
-    | univ _ _ => unfold tW tUniv natToTree at hT; cases hT
+    | pred _ hp => exact absurd hT (hp.2.2.2.2 (Tree.fork A fam))
+    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_W_h)
+    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_W_h)
+    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Pi_h_ne_t_W_h)
+    | univ _ _ => exact absurd hT (wait_fork_ne t_Univ_h_ne_t_W_h)
     | w A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tW at hT
-      cases hT
-      intro v
-      constructor
+      unfold tW at hT; cases hT
+      intro v; constructor
       · exact wSem_imp (fun a h1a => (ihA rfl hA2 a).1 h1a) (fun a b h1a h2b => by
           have h2a := (ihA rfl hA2 a).1 h1a
           obtain ⟨B, hfam⟩ := htot a h1a
@@ -281,35 +280,27 @@ theorem natOfTree_sound : ∀ {t : Tree} {n : Nat}, natOfTree t = some n → t =
     | stem _ => cases h
     | fork _ _ => cases h
 
-def IsPredShape (P : Tree) : Prop :=
-  (∀ c, P ≠ Tree.stem c) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p))
-
 def tyKind (T : Tree) : TyK :=
   match T with
-  | Tree.stem inner =>
-    match inner with
-    | Tree.fork tag dat =>
-      match natOfTree tag with
-      | some 2 => match dat with | Tree.fork A F => TyK.pi A F | _ => TyK.junk
-      | some 3 => match natOfTree dat with | some k => TyK.univ k | none => TyK.junk
-      | some 4 => match dat with | Tree.fork A F => TyK.w A F | _ => TyK.junk
-      | _ => TyK.junk
-    | _ => TyK.junk
   | Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) =>
     if h = KernelTree.t_Eq_h then
       match p with | Tree.fork a b => TyK.eq a b | _ => TyK.junk
     else if h = KernelTree.t_Sigma_h then
       match p with | Tree.fork A F => TyK.sigma A F | _ => TyK.junk
+    else if h = KernelTree.t_Pi_h then
+      match p with | Tree.fork A F => TyK.pi A F | _ => TyK.junk
+    else if h = KernelTree.t_Univ_h then
+      match natOfTree p with | some k => TyK.univ k | none => TyK.junk
+    else if h = KernelTree.t_W_h then
+      match p with | Tree.fork A F => TyK.w A F | _ => TyK.junk
     else TyK.pred T
   | _ => TyK.pred T
 
 theorem tyKind_pred {P : Tree} (hp : IsPredShape P) : tyKind P = TyK.pred P := by
-  obtain ⟨hns, hne, hnsig⟩ := hp
+  obtain ⟨hne, hnsig, hnpi, hnu, hnw⟩ := hp
   cases P with
   | leaf => rfl
-  | stem c => exact absurd rfl (hns c)
+  | stem _ => rfl
   | fork l r =>
     cases l with
     | leaf => rfl
@@ -324,23 +315,29 @@ theorem tyKind_pred {P : Tree} (hp : IsPredShape P) : tyKind P = TyK.pred P := b
         | fork _ _ => rfl
         | leaf =>
           simp only [tyKind]
-          have h1 : h ≠ KernelTree.t_Eq_h := fun e => hne rr (e ▸ rfl)
+          have h1 : h ≠ KernelTree.t_Eq_h    := fun e => hne   rr (e ▸ rfl)
           have h2 : h ≠ KernelTree.t_Sigma_h := fun e => hnsig rr (e ▸ rfl)
-          simp [h1, h2]
+          have h3 : h ≠ KernelTree.t_Pi_h    := fun e => hnpi  rr (e ▸ rfl)
+          have h4 : h ≠ KernelTree.t_Univ_h  := fun e => hnu   rr (e ▸ rfl)
+          have h5 : h ≠ KernelTree.t_W_h     := fun e => hnw   rr (e ▸ rfl)
+          simp [h1, h2, h3, h4, h5]
 
 theorem tyKind_eq (a b : Tree) : tyKind (tEq a b) = TyK.eq a b := by
   simp only [tyKind, tEq, ite_true]
 
 theorem tyKind_sigma (A F : Tree) : tyKind (tSigma A F) = TyK.sigma A F := by
-  simp only [tyKind, tSigma]
-  split
-  · exact absurd ‹_› t_Eq_h_ne_t_Sigma_h.symm
-  · simp only [ite_true]
+  simp only [tyKind, tSigma, t_Eq_h_ne_t_Sigma_h.symm, ite_false, ite_true]
 
-theorem tyKind_pi (A F : Tree) : tyKind (tPi A F) = TyK.pi A F := rfl
+theorem tyKind_pi (A F : Tree) : tyKind (tPi A F) = TyK.pi A F := by
+  simp only [tyKind, tPi, t_Eq_h_ne_t_Pi_h.symm, t_Sigma_h_ne_t_Pi_h.symm, ite_false, ite_true]
+
 theorem tyKind_univ (k : Nat) : tyKind (tUniv k) = TyK.univ k := by
-  simp only [tyKind, tUniv, natOfTree_natToTree]
-theorem tyKind_w (A F : Tree) : tyKind (tW A F) = TyK.w A F := rfl
+  simp only [tyKind, tUniv, t_Eq_h_ne_t_Univ_h.symm, t_Sigma_h_ne_t_Univ_h.symm,
+    t_Pi_h_ne_t_Univ_h.symm, ite_false, ite_true, natOfTree_natToTree]
+
+theorem tyKind_w (A F : Tree) : tyKind (tW A F) = TyK.w A F := by
+  simp only [tyKind, tW, t_Eq_h_ne_t_W_h.symm, t_Sigma_h_ne_t_W_h.symm,
+    t_Pi_h_ne_t_W_h.symm, t_Univ_h_ne_t_W_h.symm, ite_false, ite_true]
 
 inductive WLo (lo up : Tree → Tree → Prop) (A F : Tree) : Tree → Prop where
   | sup : ∀ v1 v2 B, lo A v1 → EvalsTo F v1 B →
@@ -575,10 +572,10 @@ theorem bridge : ∀ (n : Nat) {lvl : Nat} {T : Tree} {P : Tree → Prop},
     | ext T P Q _ he ihE =>
       intro v
       exact ⟨fun h => (he v).1 ((ihE v).1 h), fun hv => (ihE v).2 ((he v).2 hv)⟩
-    | pred P0 hns hne hnsig =>
+    | pred P0 hp =>
       intro v
-      have hP0 : TySem lvl P0 _ := TySemLevel.pred P0 hns hne hnsig
-      rw [BLo_succ, BUp_succ, tyKind_pred ⟨hns, hne, hnsig⟩]
+      have hP0 : TySem lvl P0 _ := TySemLevel.pred P0 hp
+      rw [BLo_succ, BUp_succ, tyKind_pred hp]
       refine ⟨fun h => ?_, fun hv => ⟨hv, exactOut_of_P hP0 hv⟩⟩
       rcases h with hlo | hex
       · exact hlo
@@ -752,11 +749,11 @@ theorem tySem_w_inv {lvl : Nat} {A fam : Tree} {P : Tree → Prop}
   | ext _ _ _ _ hiff ih =>
     obtain ⟨PA, PB, hA, htot, hB, hp⟩ := ih he
     exact ⟨PA, PB, hA, htot, hB, fun v => (hiff v).symm.trans (hp v)⟩
-  | pred _ hns _ _ => exact absurd he.symm (hns _)
-  | eq _ _ => unfold tW tEq at he; cases he
-  | sigma _ _ _ _ _ _ _ _ _ => unfold tW tSigma at he; cases he
-  | pi _ _ _ _ _ _ _ _ _ => unfold tW tPi natToTree at he; cases he
-  | univ _ _ => unfold tW tUniv natToTree at he; cases he
+  | pred _ hp => exact absurd he.symm (hp.2.2.2.2 (Tree.fork A fam))
+  | eq _ _ => exact absurd he (wait_fork_ne t_Eq_h_ne_t_W_h.symm)
+  | sigma _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Sigma_h_ne_t_W_h.symm)
+  | pi _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Pi_h_ne_t_W_h.symm)
+  | univ _ _ => exact absurd he (wait_fork_ne t_Univ_h_ne_t_W_h.symm)
   | w A' fam' PA PB hA htot hB _ _ =>
     unfold tW at he
     cases he
@@ -822,15 +819,15 @@ theorem tySem_univ_lt : ∀ {lvl j : Nat} {P : Tree → Prop},
   generalize he : tUniv j = T at h
   induction h with
   | ext _ _ _ _ _ ih => exact ih he
-  | pred _ hns => exact absurd he.symm (hns _)
-  | eq _ _ => unfold tUniv tEq natToTree at he; cases he
-  | sigma _ _ _ _ _ _ _ _ _ => unfold tUniv tSigma natToTree at he; cases he
-  | pi _ _ _ _ _ _ _ _ _ => unfold tUniv tPi natToTree at he; cases he
-  | w _ _ _ _ _ _ _ _ _ => unfold tUniv tW natToTree at he; cases he
+  | pred _ hp => exact absurd he.symm (hp.2.2.2.1 (natToTree j))
+  | eq _ _ => exact absurd he (wait_fork_ne t_Eq_h_ne_t_Univ_h.symm)
+  | sigma _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Sigma_h_ne_t_Univ_h.symm)
+  | pi _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Pi_h_ne_t_Univ_h.symm)
+  | w _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Univ_h_ne_t_W_h)
   | univ j' hj' =>
     unfold tUniv at he
-    injection he with h1
-    injection h1 with _ h2
+    injection he with _ hR
+    injection hR with _ h2
     have ej := natToTree_inj h2
     subst ej
     exact hj'

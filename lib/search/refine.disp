@@ -10,6 +10,10 @@ open use "scorer.disp"
 
 // `Refinement` unpacks 3 Record Sigmas + 2 Score Sigmas + `nat_le_c` = 7 splits.
 let elab_settings := [
+	pair("seed_eff_root", check_module_eff),
+	pair("seed_handler_stack", H_FULL),
+	pair("seed_cert_gen", auto_cert_module_row),
+	pair("seed_row", ROW_FULL),
 	pair("seed_root", b_check_module),
 	pair("seed_depth", 7),
 	pair("seed_fuel", CHECK_FUEL),

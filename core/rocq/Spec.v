@@ -1,24 +1,26 @@
 (*
-  Disp Blessed Core (`B`): Theorem Specification ONLY (Rocq 9)
-  ============================================================
+  Disp Verified Algebraic-Effect Core (`core/kernel.disp`): Theorem Specification ONLY (Rocq 9)
+  =============================================================================================
   THIS FILE CONTAINS ZERO TACTICS, ZERO PROOFS, AND ZERO `Admitted`.
-  It states the exact semantic model of `lib_new/B.disp` — raw tree-calculus
-  predicates plus the 4 stem-tagged formers (`Eq`, `Sigma`, `Pi`, `Univ`) —
-  and the master soundness contract (`B_SPEC`) over the exported trees
-  `KernelTree.t_B` (`b_check_module`) and `KernelTree.t_b_check`.
+  It states the exact semantic model of `core/kernel.disp` — where every type is a callable
+  tree-calculus program `T(v) -> Bool | Eff(Bool)` with 5 wait-closure formers (`Eq`, `Sigma`,
+  `Pi`, `Universe`, `W`, only the last 3 performing floor effects) — and the master modular
+  soundness contract (`B_SPEC`) over `KernelTree.t_check_eff`, `KernelTree.t_B`
+  (`check_module_eff`), and the 5 independently composable effect handlers (`h_pure`, `h_pi`,
+  `h_univ`, `h_ind`, `h_w` over `h_fail`).
 *)
 
 From DispCore Require Import Tree KernelTree.
 
 (* ================================================================ *)
-(* Structured Type Formers (2 wait-forks + 3 stems)                 *)
+(* Structured Type Formers (5 callable wait-closures)               *)
 (* ================================================================ *)
 
-Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_Eq_h) (TFork TLeaf (TFork a b)).
+Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_Eq_h)    (TFork TLeaf (TFork a b)).
 Definition tSigma (A fam : Tree) : Tree := TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf (TFork A fam)).
-Definition tPi    (A fam : Tree) : Tree := TStem (TFork (natToTree 2) (TFork A fam)).
-Definition tUniv  (k : nat)      : Tree := TStem (TFork (natToTree 3) (natToTree k)).
-Definition tW     (A fam : Tree) : Tree := TStem (TFork (natToTree 4) (TFork A fam)).
+Definition tPi    (A fam : Tree) : Tree := TFork (TStem KernelTree.t_Pi_h)    (TFork TLeaf (TFork A fam)).
+Definition tUniv  (k : nat)      : Tree := TFork (TStem KernelTree.t_Univ_h)  (TFork TLeaf (natToTree k)).
+Definition tW     (A fam : Tree) : Tree := TFork (TStem KernelTree.t_W_h)     (TFork TLeaf (TFork A fam)).
 
 Definition tPair (A B : Tree) : Tree := tSigma A (TFork TLeaf B).
 Definition tFn   (A B : Tree) : Tree := tPi    A (TFork TLeaf B).
@@ -28,25 +30,8 @@ Definition tAny   : Tree := KernelTree.t_Any.
 Definition tEmpty : Tree := KernelTree.t_Empty.
 Definition tUnit  : Tree := KernelTree.t_Unit.
 
-(* Checking effect-row ordering: `r1 <= r2` pointwise on `(allow_pi, (allow_univ, allow_w))` *)
-Definition tFst (t : Tree) : Tree :=
-  match t with
-  | TLeaf => TLeaf
-  | TStem x => x
-  | TFork l _ => l
-  end.
-
-Definition tSnd (t : Tree) : Tree :=
-  match t with
-  | TLeaf => TLeaf
-  | TStem x => x
-  | TFork _ r => r
-  end.
-
-Definition RowLe (r1 r2 : Tree) : Prop :=
-  (tFst r1 = tTrue -> tFst r2 = tTrue) /\
-  (tFst (tSnd r1) = tTrue -> tFst (tSnd r2) = tTrue) /\
-  (tSnd (tSnd r1) = tTrue -> tSnd (tSnd r2) = tTrue).
+(* Algebraic effect `eff_pure(x) = pair(0, x)` *)
+Definition tEffPure (x : Tree) : Tree := TFork TLeaf x.
 
 (* ================================================================ *)
 (* Stratified Semantic Realizability (strictly positive, cumulative)*)
@@ -58,10 +43,15 @@ Inductive WSem (PA : Tree -> Prop) (PB : Tree -> Tree -> Prop) : Tree -> Prop :=
       (forall b y, PB a b -> EvalsTo f b y -> WSem PA PB y) ->
       WSem PA PB (TFork a f).
 
+Definition IsPredShape (P : Tree) : Prop :=
+  (forall p, P <> TFork (TStem KernelTree.t_Eq_h)    (TFork TLeaf p)) /\
+  (forall p, P <> TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf p)) /\
+  (forall p, P <> TFork (TStem KernelTree.t_Pi_h)    (TFork TLeaf p)) /\
+  (forall p, P <> TFork (TStem KernelTree.t_Univ_h)  (TFork TLeaf p)) /\
+  (forall p, P <> TFork (TStem KernelTree.t_W_h)     (TFork TLeaf p)).
+
 Inductive TySemLevel (isTy : nat -> Tree -> Prop) (lvl : nat) : Tree -> (Tree -> Prop) -> Prop :=
-  | TyPred  : forall P, (forall c, P <> TStem c) ->
-      (forall p, P <> TFork (TStem KernelTree.t_Eq_h) (TFork TLeaf p)) ->
-      (forall p, P <> TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf p)) ->
+  | TyPred  : forall P, IsPredShape P ->
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | TyEq    : forall a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = TLeaf /\ a = b)
@@ -100,15 +90,28 @@ Definition TySem (lvl : nat) (T : Tree) (P : Tree -> Prop) : Prop :=
 Definition SemInhabits (T v : Tree) : Prop :=
   forall lvl P, TySem lvl T P -> P v.
 
-Inductive AllInhabit : Tree -> Prop :=
-  | AllNil  : AllInhabit TLeaf
-  | AllCons : forall name T v rest,
+(* Certified module entries: `List(pair(name, pair(T, pair(v, pf))))` *)
+Inductive AllInhabitCert : Tree -> Prop :=
+  | AllCertNil  : AllInhabitCert TLeaf
+  | AllCertCons : forall name T v pf rest,
       SemInhabits T v ->
-      AllInhabit rest ->
-      AllInhabit (TFork (TFork name (TFork T v)) rest).
+      AllInhabitCert rest ->
+      AllInhabitCert (TFork (TFork name (TFork T (TFork v pf))) rest).
 
 (* ================================================================ *)
-(* Master Soundness Specification for `KernelTree.t_B`                   *)
+(* Composable Handler Stacks (`ValidStack`)                         *)
+(* ================================================================ *)
+
+Inductive ValidStack : Tree -> Prop :=
+  | VSFail : ValidStack KernelTree.t_h_fail
+  | VSPure : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_pure h h' -> ValidStack h'
+  | VSPi   : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_pi   h h' -> ValidStack h'
+  | VSUniv : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_univ h h' -> ValidStack h'
+  | VSInd  : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_ind  h h' -> ValidStack h'
+  | VSW    : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w    h h' -> ValidStack h'.
+
+(* ================================================================ *)
+(* Master Modular Soundness Specification (`B_SPEC`)                *)
 (* ================================================================ *)
 
 Module Type B_SPEC.
@@ -117,46 +120,65 @@ Module Type B_SPEC.
       EvalsTo2 KernelTree.t_b_as T f cut ->
       (EvalsTo cut x v <-> EvalsTo f x v).
 
-  Parameter b_check_sound :
-    forall depth fuel T v,
-      EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) T v tTrue ->
+  Parameter valid_stacks :
+    ValidStack KernelTree.t_H_PURE /\
+    ValidStack KernelTree.t_H_BASE /\
+    ValidStack KernelTree.t_H_IND /\
+    ValidStack KernelTree.t_H_FULL /\
+    (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
+
+  Parameter check_eff_sound :
+    forall h fuel T v pf,
+      ValidStack h ->
+      EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue ->
       SemInhabits T v.
 
-  Parameter b_no_empty :
-    forall depth fuel v,
-      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) tEmpty v tTrue.
+  Parameter no_empty :
+    forall h fuel v pf,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue.
 
-  Parameter b_no_unit_to_empty :
-    forall depth fuel f,
-      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) (tFn tUnit tEmpty) f tTrue.
+  Parameter no_unit_to_empty :
+    forall h fuel f pf,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue.
 
-  Parameter b_no_false_eq :
-    forall depth fuel v,
-      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
-          (tEq (natToTree 0) (natToTree 1)) v tTrue.
+  Parameter no_false_eq :
+    forall h fuel v pf,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+          (tEq (natToTree 0) (natToTree 1)) v pf tTrue.
 
-  Parameter b_no_type_in_type :
-    forall depth fuel k,
-      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) (tUniv k) (tUniv k) tTrue.
+  Parameter no_type_in_type :
+    forall h fuel k pf,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue.
 
-  Parameter b_no_inf_w :
-    forall depth fuel v,
-      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
-          (tW tUnit (TFork TLeaf tUnit)) v tTrue.
+  Parameter no_inf_w :
+    forall h fuel v pf,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+          (tW tUnit (TFork TLeaf tUnit)) v pf tTrue.
 
-  Parameter b_check_row_sound :
-    forall row depth fuel T v,
-      EvalsTo5 KernelTree.t_b_check_row row (natToTree depth) (natToTree fuel) T v tTrue ->
-      SemInhabits T v.
+  Parameter no_eff_pure :
+    forall h fuel T v x,
+      ValidStack h ->
+      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue.
 
-  Parameter b_check_row_monotone :
-    forall r1 r2 depth fuel T v,
-      RowLe r1 r2 ->
-      EvalsTo5 KernelTree.t_b_check_row r1 (natToTree depth) (natToTree fuel) T v tTrue ->
-      EvalsTo5 KernelTree.t_b_check_row r2 (natToTree depth) (natToTree fuel) T v tTrue.
+  Parameter stack_monotone :
+    (forall fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue ->
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) /\
+    (forall fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue ->
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) /\
+    (forall fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue ->
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue).
 
-  Parameter b_check_module_sound :
-    forall depth fuel entries,
-      EvalsTo3 KernelTree.t_B (natToTree depth) (natToTree fuel) entries tTrue ->
-      AllInhabit entries.
+  Parameter check_module_eff_sound :
+    forall h fuel entries,
+      ValidStack h ->
+      EvalsTo3 KernelTree.t_B h (natToTree fuel) entries tTrue ->
+      AllInhabitCert entries.
 End B_SPEC.

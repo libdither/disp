@@ -1,0 +1,46 @@
+// ============================================================================
+// Disp Minimal Algebraic Effects (`core/eff.disp`)
+// ============================================================================
+// Unified `Free`-compatible algebraic effect representation shared by the
+// verified core kernel (`core/kernel.disp`), untrusted cert-generators
+// (`lib/theories/`), and Disp's native `x <- op` do-notation (`eff_bind`).
+//
+// Encoding (matches `Free(Op, Resp, R)` W-trees):
+//   eff_pure(r)   = pair(pair(false, r), {_e} => t)
+//   eff_op(op, k) = pair(pair(true, op), k)
+//
+// Disjoint from raw `Bool` (`true = leaf`, `false = stem(leaf)`), so raw
+// predicates (`T(v) -> Bool`) compose seamlessly with effectful types (`T(v) -> Eff(Bool)`).
+
+raw {
+	open use raw "primitives.disp"
+
+	eff_pure := {r} => pair(pair(false, r), {_e} => t)
+	eff_op := {op, k} => pair(pair(true, op), k)
+
+	is_eff_pure := {e} => is_fork(e) && is_fork(e.fst) && is_stem(e.fst.fst) && is_leaf(stem_child(e.fst.fst))
+	is_eff_op := {e} => is_fork(e) && is_fork(e.fst) && is_leaf(e.fst.fst)
+
+	eff_val := {e} => e.fst.snd
+	eff_op_val := {e} => e.fst.snd
+	eff_op_k := {e} => e.snd
+
+	perform := {op} => eff_op(op, {r} => eff_pure(r))
+
+	/// Monadic bind supporting Disp's native `x <- expr` do-notation.
+	/// Also lifts plain non-`Eff` values (e.g. raw `Bool` predicate results).
+	rec eff_bind := {m, f} =>
+		if (is_eff_pure(m)) { f(eff_val(m)) }
+		else if (is_eff_op(m)) { eff_op(eff_op_val(m), {r} => eff_bind(eff_op_k(m)(r), f)) }
+		else { f(m) }
+
+	/// Progressive effect-peeling handler: `h(op, k)` returns `t(m2)` (`Some`) to peel
+	/// an operation into a lower-level `Eff`, or `t` (`None`) to forward it untouched.
+	rec peel := {h, m} =>
+		if (is_eff_op(m)) {
+			let res := h(eff_op_val(m), eff_op_k(m))
+			if (is_stem(res)) { peel(h, stem_child(res)) }
+			else { eff_op(eff_op_val(m), {r} => peel(h, eff_op_k(m)(r))) }
+		}
+		else { m }
+}

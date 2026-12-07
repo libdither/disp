@@ -413,6 +413,25 @@ impl Arena {
                 break;
             }
         }
+        // Drop any inner-scope holes `>= base` from `free_list[0..free_avail]` before
+        // re-enumerating dead slots in `base..new_top` and truncating `nodes` to `new_top`.
+        // Without this, nested `end_scope` leaves stale holes `>= new_top` (out-of-bounds on
+        // next `mk`) or duplicates holes in `base..new_top`.
+        let mut kept_free = 0usize;
+        for i in 0..self.free_avail {
+            if self.free_list[i] < base {
+                self.free_list[kept_free] = self.free_list[i];
+                kept_free += 1;
+            }
+        }
+        let dropped_free = self.free_avail - kept_free;
+        if dropped_free > 0 {
+            self.free_list.drain(kept_free..self.free_avail);
+            self.free_avail = kept_free;
+            for (_, fm) in self.scopes.iter_mut() {
+                *fm -= dropped_free;
+            }
+        }
         // Interior dead pushed slots (< new_top, unmarked) become reusable holes.
         if self.scopes.is_empty() {
             for id in base..new_top {
