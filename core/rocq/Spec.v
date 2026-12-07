@@ -14,8 +14,8 @@ From DispCore Require Import Tree KernelTree.
 (* Structured Type Formers (2 wait-forks + 3 stems)                 *)
 (* ================================================================ *)
 
-Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf (TFork a b)).
-Definition tSigma (A fam : Tree) : Tree := TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf (TFork A fam)).
+Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_Eq_h) (TFork TLeaf (TFork a b)).
+Definition tSigma (A fam : Tree) : Tree := TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf (TFork A fam)).
 Definition tPi    (A fam : Tree) : Tree := TStem (TFork (natToTree 2) (TFork A fam)).
 Definition tUniv  (k : nat)      : Tree := TStem (TFork (natToTree 3) (natToTree k)).
 Definition tW     (A fam : Tree) : Tree := TStem (TFork (natToTree 4) (TFork A fam)).
@@ -24,9 +24,9 @@ Definition tPair (A B : Tree) : Tree := tSigma A (TFork TLeaf B).
 Definition tFn   (A B : Tree) : Tree := tPi    A (TFork TLeaf B).
 
 (* Standard base types are just ordinary unmarked raw tree-calculus predicates *)
-Definition tAny   : Tree := KernelTree.t_TAny.
-Definition tEmpty : Tree := KernelTree.t_TEmpty.
-Definition tUnit  : Tree := KernelTree.t_TUnit.
+Definition tAny   : Tree := KernelTree.t_Any.
+Definition tEmpty : Tree := KernelTree.t_Empty.
+Definition tUnit  : Tree := KernelTree.t_Unit.
 
 (* Checking effect-row ordering: `r1 <= r2` pointwise on `(allow_pi, (allow_univ, allow_w))` *)
 Definition tFst (t : Tree) : Tree :=
@@ -60,8 +60,8 @@ Inductive WSem (PA : Tree -> Prop) (PB : Tree -> Tree -> Prop) : Tree -> Prop :=
 
 Inductive TySemLevel (isTy : nat -> Tree -> Prop) (lvl : nat) : Tree -> (Tree -> Prop) -> Prop :=
   | TyPred  : forall P, (forall c, P <> TStem c) ->
-      (forall p, P <> TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf p)) ->
-      (forall p, P <> TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf p)) ->
+      (forall p, P <> TFork (TStem KernelTree.t_Eq_h) (TFork TLeaf p)) ->
+      (forall p, P <> TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf p)) ->
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | TyEq    : forall a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = TLeaf /\ a = b)

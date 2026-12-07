@@ -29,7 +29,7 @@ local notation "N13" => Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree
 local notation "N14" => Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf (Tree.fork Tree.leaf Tree.leaf)))))))))))))
 
 -- ================================================================
--- Booleans, selection, `TNat`, `nat_lt`, `tree_eq`
+-- Booleans, selection, `Nat`, `nat_lt`, `tree_eq`
 -- ================================================================
 
 theorem selT_cases {c a b r : Tree} (h : selT c a b = r) :
@@ -101,14 +101,14 @@ theorem is_fork_inv {v : Tree} (h : is_fork_m v = Tree.leaf) : ∃ a b, v = Tree
   | stem _ => exact Tree.noConfusion h
   | fork a b => exact ⟨a, b, rfl⟩
 
-theorem TNat_inv : ∀ {v : Tree}, TNat_m v = Tree.leaf → ∃ n : Nat, v = natToTree n := by
+theorem Nat_inv : ∀ {v : Tree}, Nat_m v = Tree.leaf → ∃ n : Nat, v = natToTree n := by
   intro v
   induction v with
   | leaf => intro _; exact ⟨0, rfl⟩
   | stem _ => intro h; exact Tree.noConfusion h
   | fork l r _ ihr =>
     intro h
-    obtain ⟨hl, hr⟩ := and_inv (c := is_leaf_m l) (x := TNat_m r) h
+    obtain ⟨hl, hr⟩ := and_inv (c := is_leaf_m l) (x := Nat_m r) h
     have el := is_leaf_inv hl
     subst el
     obtain ⟨n, rfl⟩ := ihr hr
@@ -1518,7 +1518,7 @@ theorem v_is_pred_shape_sound {ρ : List Tree} {fl tv T : Tree}
             obtain ⟨hne1, _⟩ := and_inv h4a
             obtain ⟨c, ec, hc⟩ := v_is_stem_sound hst htl
             rw [ec] at el; injection el with ec'
-            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_TEq_h)).2 (tree_eq_inv _ _ hne1)
+            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_Eq_h)).2 (tree_eq_inv _ _ hne1)
             exact hneq ec'
     · intro p e
       injection e with el er
@@ -1532,7 +1532,7 @@ theorem v_is_pred_shape_sound {ρ : List Tree} {fl tv T : Tree}
             obtain ⟨_, hne2⟩ := and_inv h4a
             obtain ⟨c, ec, hc⟩ := v_is_stem_sound hst htl
             rw [ec] at el; injection el with ec'
-            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_TSigma_h)).2 (tree_eq_inv _ _ hne2)
+            have hneq := (check_eq_sound (n := 0) EnvSat.nil fl hc (Den.conc t_Sigma_h)).2 (tree_eq_inv _ _ hne2)
             exact hneq ec'
 
 theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
@@ -1553,7 +1553,7 @@ theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
     refine selT_ind (P := EnvSat ρ M) (fun hfk => ?_) (fun _ => hE)
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
     have hUp := BUp_upK hB
-    rw [show Tree.fork (Tree.stem t_TEq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq] at hUp
+    rw [show Tree.fork (Tree.stem t_Eq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq] at hUp
     obtain ⟨e3, e4⟩ : a = Tree.leaf ∧ ta = tb := hUp
     unfold assume_eq_m
     subst e3; subst e4
@@ -1565,7 +1565,7 @@ theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
     refine selT_ind (P := EnvSat ρ M) (fun hfk => ?_) (fun _ => hE)
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
     have hUp := BUp_upK hB
-    rw [show Tree.fork (Tree.stem t_TSigma_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tSigma ta tb from rfl, tyKind_sigma] at hUp
+    rw [show Tree.fork (Tree.stem t_Sigma_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tSigma ta tb from rfl, tyKind_sigma] at hUp
     exact EnvSat.cons (LayerSat.sigma hu hda hdb hUp) hE
   refine selT_ind (P := EnvSat ρ M) (fun hst => ?_) (fun _ => ?_)
   · obtain ⟨inner, rfl, hinner⟩ := v_is_stem_sound hst hT'
@@ -1585,7 +1585,7 @@ theorem assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
       obtain ⟨hds, hnat⟩ := and_inv h2
       obtain ⟨dk, rfl⟩ := is_stem_inv hds
       have e3 := den_conc_inv hd'; subst e3
-      obtain ⟨k, rfl⟩ := TNat_inv hnat
+      obtain ⟨k, rfl⟩ := Nat_inv hnat
       rw [show Tree.stem (Tree.fork N3 (natToTree k)) = tUniv k from rfl, tyKind_univ] at hUp
       exact EnvSat.cons (LayerSat.univ hu hUp) hE
     refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun hnf => ?_)

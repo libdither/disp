@@ -279,14 +279,15 @@ for (const item of schedule) if (!item.aliasOf && treeSize(item.tree) > 16) name
 const KERNEL_ALWAYS = new Set([
   "test", "triage", "select", "cond_t", "cond_f", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
   "v_conc", "v_sym", "v_call",
-  "TEq", "TSigma", "TPi", "TUniv", "TW", "TPair", "TFn", "TAny", "TEmpty",
+  "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty",
+  "row_pi", "row_univ", "row_w",
   "LSubst", "LEq", "LPred", "LSigma", "LPi", "LRec", "LUniv", "LAbs", "LMemo", "LNeq", "LW", "LWSub", "LWRec", "LWF",
   "FTo", "FRes", "FS", "MDone", "MRun",
   "RRun", "RChk", "RRet", "RInv",
   "KRet", "KRun", "KChk", "KPi", "KRes", "KSplit", "KTrue", "KChkTy", "KWChk", "KSplitW",
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
-const KERNEL_SKIP = new Set(["b_as_apply", "TEq_h", "TSigma_h", "TBool"])
+const KERNEL_SKIP = new Set(["b_as_apply", "Eq_h", "Sigma_h", "Bool"])
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
 }

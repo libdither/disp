@@ -33,7 +33,7 @@ Local Notation N13 := (TFork TLeaf N12).
 Local Notation N14 := (TFork TLeaf N13).
 
 (* ================================================================ *)
-(* Booleans, selection, `TNat`, `nat_lt`, `tree_eq`, `Tree_eq_dec`  *)
+(* Booleans, selection, `Nat`, `nat_lt`, `tree_eq`, `Tree_eq_dec`  *)
 (* ================================================================ *)
 
 Lemma Tree_eq_dec : forall a b : Tree, {a = b} + {a <> b}.
@@ -83,7 +83,7 @@ Proof. destruct v as [| c | l r]; [discriminate h | exists c; reflexivity | disc
 Lemma is_fork_inv {v : Tree} (h : is_fork_m v = TLeaf) : exists a b, v = TFork a b.
 Proof. destruct v as [| c | a b]; [discriminate h | discriminate h | exists a, b; reflexivity]. Qed.
 
-Lemma TNat_inv : forall v, TNat_m v = TLeaf -> exists n : nat, v = natToTree n.
+Lemma Nat_inv : forall v, Nat_m v = TLeaf -> exists n : nat, v = natToTree n.
 Proof.
   induction v as [| c _ | l _ r IHr]; simpl; intro H.
   - exists 0. reflexivity.
@@ -1228,7 +1228,7 @@ Proof.
               destruct (and_inv h4a) as [hne1 _].
               destruct (v_is_stem_sound hst htl) as [c [ec hc]].
               rewrite ec in el. injection el as ec'.
-              pose proof (proj2 (check_eq_sound (@ESNil rho 0) fl hc (DConc rho t_TEq_h)) (tree_eq_inv _ _ hne1)) as hneq.
+              pose proof (proj2 (check_eq_sound (@ESNil rho 0) fl hc (DConc rho t_Eq_h)) (tree_eq_inv _ _ hne1)) as hneq.
               exact (hneq ec').
     + intros p e. injection e as el er.
       destruct (or_inv hdisj) as [hll | h1].
@@ -1242,7 +1242,7 @@ Proof.
               destruct (and_inv h4a) as [_ hne2].
               destruct (v_is_stem_sound hst htl) as [c [ec hc]].
               rewrite ec in el. injection el as ec'.
-              pose proof (proj2 (check_eq_sound (@ESNil rho 0) fl hc (DConc rho t_TSigma_h)) (tree_eq_inv _ _ hne2)) as hneq.
+              pose proof (proj2 (check_eq_sound (@ESNil rho 0) fl hc (DConc rho t_Sigma_h)) (tree_eq_inv _ _ hne2)) as hneq.
               exact (hneq ec').
 Qed.
 
@@ -1292,7 +1292,7 @@ Proof.
            ++ apply tree_eq_inv in ht3. subst tag. pose proof (den_conc_inv htg) as ->.
               sel_goal hds; [| exact hE].
               destruct (and_inv hds) as [hsd hnat]. destruct (is_stem_inv hsd) as [dk ->].
-              pose proof (den_conc_inv hd') as ->. destruct (TNat_inv dk hnat) as [k ->].
+              pose proof (den_conc_inv hd') as ->. destruct (Nat_inv dk hnat) as [k ->].
               change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
               rewrite tyKind_univ in hUp. exact (ESCons _ (LSUniv _ _ hu hUp) hE).
            ++ sel_goal hnotf; [exact hE |].

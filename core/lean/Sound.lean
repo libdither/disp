@@ -726,7 +726,7 @@ theorem chk_univ_core {row : Tree} {N0 : Nat} {go : Tree} {goM : Tree → Tree} 
       obtain ⟨hnat, hlt⟩ := and_inv hc2
       obtain ⟨dj, rfl⟩ := is_stem_inv hds
       have e3 := den_conc_inv hd'; subst e3
-      obtain ⟨j, rfl⟩ := TNat_inv hnat
+      obtain ⟨j, rfl⟩ := Nat_inv hnat
       have hj : j < lvl := nat_lt_sound hlt
       exact ⟨⟨IsTyUpto lvl j, TySemLevel.univ j hj⟩, go_ret hgo rfl hret hE0 hv⟩
     rcases selT_cases h2 with ⟨_, hf⟩ | ⟨hnf, h2⟩
@@ -832,7 +832,7 @@ theorem chk_step_sound {row : Tree} {N0 : Nat} {go : Tree} {goM : Tree → Tree}
     obtain ⟨hlf, heq⟩ := and_inv hc1
     obtain ⟨ta, tb, rfl, hda, hdb⟩ := v_is_fork_sound hfk hd'
     refine ⟨BLo_of_LoK ?_, go_ret hgo rfl hret hE0 hv'⟩
-    rw [show Tree.fork (Tree.stem t_TEq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq]
+    rw [show Tree.fork (Tree.stem t_Eq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq]
     exact ⟨v_is_leaf_sound hlf hv', (check_eq_sound hE _ hda hdb).1 (tree_eq_inv _ _ heq)⟩
   rcases selT_cases h with ⟨hws, h1⟩ | ⟨_, h⟩
   · obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hws hT'
@@ -859,7 +859,7 @@ theorem chk_step_sound {row : Tree} {N0 : Nat} {go : Tree} {goM : Tree → Tree}
       obtain ⟨hds, hnat⟩ := and_inv hc1
       obtain ⟨dk, rfl⟩ := is_stem_inv hds
       have e3 := den_conc_inv hd'; subst e3
-      obtain ⟨lvl, rfl⟩ := TNat_inv hnat
+      obtain ⟨lvl, rfl⟩ := Nat_inv hnat
       obtain ⟨hTy, hcont⟩ := chk_univ_core IH hgo hE hv' hu
       refine ⟨BLo_of_LoK ?_, hcont⟩
       rw [show Tree.stem (Tree.fork N3 (natToTree lvl)) = tUniv lvl from rfl, tyKind_univ]

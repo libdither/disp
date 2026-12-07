@@ -69,9 +69,9 @@ theorem natToTree_inj : ∀ {m n : Nat}, natToTree m = natToTree n → m = n := 
       have e : natToTree m = natToTree n := by injection h
       exact congrArg Nat.succ (ih e)
 
-theorem t_TEq_h_ne_t_TSigma_h : KernelTree.t_TEq_h ≠ KernelTree.t_TSigma_h := by
+theorem t_Eq_h_ne_t_Sigma_h : KernelTree.t_Eq_h ≠ KernelTree.t_Sigma_h := by
   intro h
-  have : treeEq KernelTree.t_TEq_h KernelTree.t_TSigma_h = true :=
+  have : treeEq KernelTree.t_Eq_h KernelTree.t_Sigma_h = true :=
     (treeEq_eq_true_iff _ _).2 h
   revert this; decide
 
@@ -115,7 +115,7 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
       unfold tEq tSigma at hT
       injection hT with hL _
       injection hL with hH
-      exact absurd hH.symm t_TEq_h_ne_t_TSigma_h
+      exact absurd hH.symm t_Eq_h_ne_t_Sigma_h
     | pi _ _ _ _ _ _ _ _ _ => unfold tEq tPi at hT; cases hT
     | univ _ _ => unfold tEq tUniv at hT; cases hT
     | w _ _ _ _ _ _ _ _ _ => unfold tEq tW at hT; cases hT
@@ -128,7 +128,7 @@ theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
       unfold tSigma tEq at hT
       injection hT with hL _
       injection hL with hH
-      exact absurd hH t_TEq_h_ne_t_TSigma_h
+      exact absurd hH t_Eq_h_ne_t_Sigma_h
     | pi _ _ _ _ _ _ _ _ _ => unfold tSigma tPi at hT; cases hT
     | univ _ _ => unfold tSigma tUniv at hT; cases hT
     | w _ _ _ _ _ _ _ _ _ => unfold tSigma tW at hT; cases hT
@@ -283,8 +283,8 @@ theorem natOfTree_sound : ∀ {t : Tree} {n : Nat}, natOfTree t = some n → t =
 
 def IsPredShape (P : Tree) : Prop :=
   (∀ c, P ≠ Tree.stem c) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TEq_h) (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TSigma_h) (Tree.fork Tree.leaf p))
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf p)) ∧
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p))
 
 def tyKind (T : Tree) : TyK :=
   match T with
@@ -298,9 +298,9 @@ def tyKind (T : Tree) : TyK :=
       | _ => TyK.junk
     | _ => TyK.junk
   | Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) =>
-    if h = KernelTree.t_TEq_h then
+    if h = KernelTree.t_Eq_h then
       match p with | Tree.fork a b => TyK.eq a b | _ => TyK.junk
-    else if h = KernelTree.t_TSigma_h then
+    else if h = KernelTree.t_Sigma_h then
       match p with | Tree.fork A F => TyK.sigma A F | _ => TyK.junk
     else TyK.pred T
   | _ => TyK.pred T
@@ -324,8 +324,8 @@ theorem tyKind_pred {P : Tree} (hp : IsPredShape P) : tyKind P = TyK.pred P := b
         | fork _ _ => rfl
         | leaf =>
           simp only [tyKind]
-          have h1 : h ≠ KernelTree.t_TEq_h := fun e => hne rr (e ▸ rfl)
-          have h2 : h ≠ KernelTree.t_TSigma_h := fun e => hnsig rr (e ▸ rfl)
+          have h1 : h ≠ KernelTree.t_Eq_h := fun e => hne rr (e ▸ rfl)
+          have h2 : h ≠ KernelTree.t_Sigma_h := fun e => hnsig rr (e ▸ rfl)
           simp [h1, h2]
 
 theorem tyKind_eq (a b : Tree) : tyKind (tEq a b) = TyK.eq a b := by
@@ -334,7 +334,7 @@ theorem tyKind_eq (a b : Tree) : tyKind (tEq a b) = TyK.eq a b := by
 theorem tyKind_sigma (A F : Tree) : tyKind (tSigma A F) = TyK.sigma A F := by
   simp only [tyKind, tSigma]
   split
-  · exact absurd ‹_› t_TEq_h_ne_t_TSigma_h.symm
+  · exact absurd ‹_› t_Eq_h_ne_t_Sigma_h.symm
   · simp only [ite_true]
 
 theorem tyKind_pi (A F : Tree) : tyKind (tPi A F) = TyK.pi A F := rfl

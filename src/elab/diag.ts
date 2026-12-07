@@ -123,7 +123,7 @@ export function explainCoreFailure(
   if (!s.classify || depth <= 0) return "ok"
   const tc = s.classify(ty)
 
-  // Wait-typed structured formers: `t(t(TEq_h), t(t, pair(a, b)))`, `t(t(TSigma_h), t(t, pair(A, F)))`
+  // Wait-typed structured formers: `t(t(Eq_h), t(t, pair(a, b)))`, `t(t(Sigma_h), t(t, pair(A, F)))`
   if (tc.tag === "fork" && s.equal && (formers?.eqH != null || formers?.sigmaH != null)) {
     const lc = s.classify(tc.left)
     const rc = s.classify(tc.right)

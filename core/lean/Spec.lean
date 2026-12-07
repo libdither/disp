@@ -16,8 +16,8 @@ namespace DispCore
 -- Structured Type Formers (2 wait-forks + 3 stems, disjoint from predicates)
 -- ================================================================
 
-def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_TEq_h) (Tree.fork Tree.leaf (Tree.fork a b))
-def tSigma (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_TSigma_h) (Tree.fork Tree.leaf (Tree.fork A fam))
+def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf (Tree.fork a b))
+def tSigma (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf (Tree.fork A fam))
 def tPi    (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 2) (Tree.fork A fam))
 def tUniv  (k : Nat)      : Tree := Tree.stem (Tree.fork (natToTree 3) (natToTree k))
 def tW     (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 4) (Tree.fork A fam))
@@ -26,9 +26,9 @@ def tPair (A B : Tree) : Tree := tSigma A (Tree.fork Tree.leaf B)
 def tFn   (A B : Tree) : Tree := tPi    A (Tree.fork Tree.leaf B)
 
 -- Standard base types are just ordinary unmarked raw tree-calculus predicates
-def tAny   : Tree := KernelTree.t_TAny
-def tEmpty : Tree := KernelTree.t_TEmpty
-def tUnit  : Tree := KernelTree.t_TUnit
+def tAny   : Tree := KernelTree.t_Any
+def tEmpty : Tree := KernelTree.t_Empty
+def tUnit  : Tree := KernelTree.t_Unit
 
 -- Checking effect-row ordering: `r1 ⊆ r2` pointwise on `(allow_pi, (allow_univ, allow_w))`
 def tFst : Tree → Tree
@@ -58,8 +58,8 @@ inductive WSem (PA : Tree → Prop) (PB : Tree → Tree → Prop) : Tree → Pro
 
 inductive TySemLevel (isTy : Nat → Tree → Prop) (lvl : Nat) : Tree → (Tree → Prop) → Prop where
   | pred  : ∀ P, (∀ c, P ≠ Tree.stem c) →
-      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TEq_h) (Tree.fork Tree.leaf p)) →
-      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_TSigma_h) (Tree.fork Tree.leaf p)) →
+      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf p)) →
+      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p)) →
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | eq    : ∀ a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = Tree.leaf ∧ a = b)

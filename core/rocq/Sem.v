@@ -119,18 +119,18 @@ Proof.
     exact (proj1 (isTyUpto_lt l2 j T0 (nat_le_trans _ _ _ hj Hle)) h0).
 Qed.
 
-Lemma treeEq_TEq_TSigma_false : treeEq KernelTree.t_TEq_h KernelTree.t_TSigma_h = false.
+Lemma treeEq_Eq_Sigma_false : treeEq KernelTree.t_Eq_h KernelTree.t_Sigma_h = false.
 Proof. vm_compute. reflexivity. Qed.
 
-Lemma t_TEq_h_ne_t_TSigma_h : KernelTree.t_TEq_h <> KernelTree.t_TSigma_h.
+Lemma t_Eq_h_ne_t_Sigma_h : KernelTree.t_Eq_h <> KernelTree.t_Sigma_h.
 Proof.
   intro H. pose proof (proj2 (treeEq_iff _ _) H) as Ht.
-  rewrite treeEq_TEq_TSigma_false in Ht. discriminate.
+  rewrite treeEq_Eq_Sigma_false in Ht. discriminate.
 Qed.
 
 Lemma tEq_ne_tSigma : forall a b A F, tEq a b <> tSigma A F.
 Proof.
-  intros a b A F H. apply t_TEq_h_ne_t_TSigma_h.
+  intros a b A F H. apply t_Eq_h_ne_t_Sigma_h.
   change (match tEq a b with TFork (TStem h) _ => h | _ => TLeaf end =
           match tSigma A F with TFork (TStem h) _ => h | _ => TLeaf end).
   rewrite H. reflexivity.
@@ -332,8 +332,8 @@ Qed.
 
 Definition IsPredShape (T : Tree) : Prop :=
   (forall c, T <> TStem c) /\
-  (forall p, T <> TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf p)) /\
-  (forall p, T <> TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf p)).
+  (forall p, T <> TFork (TStem KernelTree.t_Eq_h) (TFork TLeaf p)) /\
+  (forall p, T <> TFork (TStem KernelTree.t_Sigma_h) (TFork TLeaf p)).
 
 Definition tyKind (T : Tree) : TyK :=
   match T with
@@ -349,9 +349,9 @@ Definition tyKind (T : Tree) : TyK :=
     | _ => KJunk
     end
   | TFork (TStem h) (TFork TLeaf p) =>
-    if treeEq h KernelTree.t_TEq_h then
+    if treeEq h KernelTree.t_Eq_h then
       match p with TFork a b => KEq a b | _ => KJunk end
-    else if treeEq h KernelTree.t_TSigma_h then
+    else if treeEq h KernelTree.t_Sigma_h then
       match p with TFork A F => KSigma A F | _ => KJunk end
     else KPred T
   | _ => KPred T
@@ -365,9 +365,9 @@ Proof.
   destruct r as [| rc | r1 r2]; [reflexivity | reflexivity |].
   destruct r1; [| reflexivity | reflexivity].
   simpl.
-  destruct (treeEq h KernelTree.t_TEq_h) eqn:he.
+  destruct (treeEq h KernelTree.t_Eq_h) eqn:he.
   - exfalso. apply (proj1 (treeEq_iff _ _)) in he. subst h. exact (hne r2 eq_refl).
-  - destruct (treeEq h KernelTree.t_TSigma_h) eqn:hs.
+  - destruct (treeEq h KernelTree.t_Sigma_h) eqn:hs.
     + exfalso. apply (proj1 (treeEq_iff _ _)) in hs. subst h. exact (hnsig r2 eq_refl).
     + reflexivity.
 Qed.
@@ -375,13 +375,13 @@ Qed.
 Lemma tyKind_eq : forall a b, tyKind (tEq a b) = KEq a b.
 Proof. intros a b. unfold tyKind, tEq. rewrite treeEq_refl. reflexivity. Qed.
 
-Lemma treeEq_TSigma_TEq_false : treeEq KernelTree.t_TSigma_h KernelTree.t_TEq_h = false.
+Lemma treeEq_Sigma_Eq_false : treeEq KernelTree.t_Sigma_h KernelTree.t_Eq_h = false.
 Proof. vm_compute. reflexivity. Qed.
 
 Lemma tyKind_sigma : forall A F, tyKind (tSigma A F) = KSigma A F.
 Proof.
   intros A F. unfold tyKind, tSigma.
-  rewrite treeEq_TSigma_TEq_false, treeEq_refl. reflexivity.
+  rewrite treeEq_Sigma_Eq_false, treeEq_refl. reflexivity.
 Qed.
 
 Lemma tyKind_pi : forall A F, tyKind (tPi A F) = KPi A F.

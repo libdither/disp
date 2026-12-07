@@ -719,7 +719,7 @@ Proof.
               destruct (and_inv h6) as [hc hret]. destruct (and_inv hc) as [_ hc1].
               destruct (and_inv hc1) as [hds hc2].
               destruct (and_inv hc2) as [hnat hlt]. destruct (is_stem_inv hds) as [dj ->].
-              pose proof (den_conc_inv hd') as ->. destruct (TNat_inv dj hnat) as [j ->].
+              pose proof (den_conc_inv hd') as ->. destruct (Nat_inv dj hnat) as [j ->].
               split; [exists (IsTyUpto lvl j); exact (TyUniv _ _ j (nat_lt_sound _ _ hlt)) | exact (go_ret hgo eq_refl hret hE0 hv)].
            ++ sel_hyp h6 hnotf h7; [discriminate h7 |].
               destruct (v_is_fork_sound (not_false_inv hnotf) hd') as [ta [tb [-> [hda hdb]]]].
@@ -825,7 +825,7 @@ Proof.
               destruct (and_inv h6) as [hc hu]. destruct (and_inv hc) as [_ hc1].
               destruct (and_inv hc1) as [hds hnat].
               destruct (is_stem_inv hds) as [dk ->]. pose proof (den_conc_inv hd') as ->.
-              destruct (TNat_inv dk hnat) as [lvl ->].
+              destruct (Nat_inv dk hnat) as [lvl ->].
               destruct (chk_univ_core IH hgo hE hv' hu) as [hTy hc2].
               split; [apply BLo_of_LoK; change (LoK (BLo (S N0)) (BUp (S N0)) (tyKind (tUniv lvl)) t); rewrite tyKind_univ; exact hTy | exact hc2].
            ++ sel_hyp h6 hnotf h7; [discriminate h7 |].
