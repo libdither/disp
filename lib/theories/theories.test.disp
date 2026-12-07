@@ -87,7 +87,6 @@ test b_check(4, 2048, Eq(0, 1), t) = false
 let stlc_succ := STerm.SLam(STy.TNat, STerm.SSucc(STerm.SVar(0)))
 let stlc_not := STerm.SLam(STy.TBool, STerm.SIf(STerm.SVar(0), STerm.SBool(false), STerm.SBool(true)))
 let stlc_apply := STerm.SLam(STy.TFn(STy.TNat, STy.TNat), STerm.SLam(STy.TNat, STerm.SApp(STerm.SVar(1), STerm.SVar(0))))
-let stlc_pair_swap := STerm.SLam(STy.TPair(STy.TNat, STy.TBool), STerm.SPair(STerm.SSnd(STerm.SVar(0)), STerm.SFst(STerm.SVar(0))))
 
 test stlc_check(stlc_succ, STy.TFn(STy.TNat, STy.TNat)) = true
 test stlc_check(stlc_not, STy.TFn(STy.TBool, STy.TBool)) = true

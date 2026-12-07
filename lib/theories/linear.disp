@@ -17,9 +17,6 @@ raw {
 
 	let elab_settings := [pair("enum_tag", "idx")]
 
-	let is_some := is_stem
-	let from_some := stem_child
-
 	// ---- 1. Usage Grades & Resource Terms ----
 
 	export Enum.new("Grade", <
@@ -112,9 +109,9 @@ raw {
 	/// End-to-end linear/affine/graded check backed by pinned `check_eff(H_IND, ...)`!
 	linear_check := {g, tm} => {
 		let pf_o := linear_cert(g, tm)
-		if (is_some(pf_o)) {
+		if (is_stem(pf_o)) {
 			let ty := GradedFn(Nat, g, lterm_out_ty(tm))
-			check_eff(H_IND, 4096, ty, linear_compile(tm), from_some(pf_o))
+			check_eff(H_IND, 4096, ty, linear_compile(tm), stem_child(pf_o))
 		}
 		else { false }
 	}

@@ -238,7 +238,7 @@ raw {
 		if (not(is_nil(p0)) && p0 == mk_vs(false)) {
 			Sigma(build_tag_pred(p0), build_payload_fam(p0))
 		}
-		else {
+		else if (not(is_nil(p0))) {
 			let ps := mk_vs(SELF_SENTINEL)
 			if (adt_vs_simple(ps, p0)) {
 				let compiled := build_vs_pred_rec(ps)
@@ -247,6 +247,9 @@ raw {
 			else {
 				fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
 			}
+		}
+		else {
+			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
 		}
 	}
 	let rec retag_sum_vs := {tag_of, vs, idx} =>

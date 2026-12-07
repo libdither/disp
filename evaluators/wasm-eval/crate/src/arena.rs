@@ -401,6 +401,8 @@ impl Arena {
                 break;
             }
         }
+        // Drop any inner-scope holes `>= base` before re-enumerating `base..new_top` and truncating.
+        self.free_list.retain(|&id| id < base);
         // Interior dead slots (< new_top, unmarked) become reusable holes.
         for id in base..new_top {
             if !marked[(id - base) as usize] {

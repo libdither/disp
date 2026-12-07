@@ -24,6 +24,7 @@ import {
   allowUnverifiedEnabled,
   buildVerificationReceipt,
   classifyProvenance,
+  clearSessionHashMemo,
   computeVerifyKey,
   decodeSmallNat,
   encodeSmallNat,
@@ -1118,6 +1119,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
                 const curLive = liveNodes()
                 const reclaimed = ok && idx + 1 < checkedEntries.length && (curLive - scopeLive) >= RECLAIM_DELTA
                 if (reclaimed) {
+                  clearSessionHashMemo(elab.cs)
                   scoped.endScope([ev])
                   scoped.beginScope()
                   scopeLive = liveNodes()
@@ -1132,6 +1134,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
                 }
               }
             } finally {
+              clearSessionHashMemo(elab.cs)
               scoped.endScope([verdict])
             }
             return verdict
@@ -1510,6 +1513,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         gOld = S.apply(guardTree, oldOpt, B())
         answer = S.apply(gOld, request, B())
       } finally {
+        clearSessionHashMemo(S)
         scoped.endScope([gOld, answer])
       }
     } else {
@@ -1624,6 +1628,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         gOld = S.apply(g, oldOpt, B())
         answer = S.apply(gOld, request, B())
       } finally {
+        clearSessionHashMemo(S)
         scoped.endScope([gOld, answer])
       }
     } else {
