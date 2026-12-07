@@ -327,6 +327,9 @@ def EvalsTo3 (f x1 x2 x3 v : Tree) : Prop :=
 def EvalsTo4 (f x1 x2 x3 x4 v : Tree) : Prop :=
   ∃ r3, EvalsTo3 f x1 x2 x3 r3 ∧ EvalsTo r3 x4 v
 
+def EvalsTo5 (f x1 x2 x3 x4 x5 v : Tree) : Prop :=
+  ∃ r4, EvalsTo4 f x1 x2 x3 x4 r4 ∧ EvalsTo r4 x5 v
+
 theorem reaches_done (v : Tree) : Reaches (Machine.done v) v := ⟨0, rfl⟩
 
 theorem reaches_of_step {m : Machine} {v : Tree} (h : Reaches (mStep m) v) : Reaches m v := by

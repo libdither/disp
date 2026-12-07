@@ -94,7 +94,7 @@ Lemma tySemLevel_mono : forall isTy1 isTy2 l1 l2,
 Proof.
   intros isTy1 isTy2 l1 l2 Hle His T P H.
   induction H as [P hns hne hnsig | a b | A fam PA PB hA IHA htot hB IHB
-    | A fam PA PB hA IHA htot hB IHB | j hj | T P Q hT IHT he].
+    | A fam PA PB hA IHA htot hB IHB | j hj | A fam PA PB hA IHA htot hB IHB | T P Q hT IHT he].
   - exact (TyPred _ _ P hns hne hnsig).
   - exact (TyEq _ _ a b).
   - exact (TySigma _ _ A fam PA PB IHA htot IHB).
@@ -102,6 +102,7 @@ Proof.
   - refine (TyExt _ _ (tUniv j) (isTy2 j) (isTy1 j)
       (TyUniv _ _ j (nat_le_trans _ _ _ hj Hle)) _).
     intro T. split; intro HT; [apply (proj2 (His j T hj)); exact HT | apply (proj1 (His j T hj)); exact HT].
+  - exact (TyW _ _ A fam PA PB IHA htot IHB).
   - exact (TyExt _ _ T P Q IHT he).
 Qed.
 
@@ -135,19 +136,32 @@ Proof.
   rewrite H. reflexivity.
 Qed.
 
+Lemma wSem_imp : forall (PA1 PA2 : Tree -> Prop) (PB1 PB2 : Tree -> Tree -> Prop),
+  (forall a, PA1 a -> PA2 a) ->
+  (forall a b, PA1 a -> PB2 a b -> PB1 a b) ->
+  forall v, WSem PA1 PB1 v -> WSem PA2 PB2 v.
+Proof.
+  intros PA1 PA2 PB1 PB2 hA hB v H.
+  induction H as [a f ha htot _ IH].
+  exact (WSup PA2 PB2 a f (hA a ha)
+    (fun b hb2 => htot b (hB a b ha hb2))
+    (fun b y hb2 hy => IH b y (hB a b ha hb2) hy)).
+Qed.
+
 Lemma tySemLevel_det : forall isTy lvl T P1,
   TySemLevel isTy lvl T P1 ->
   forall T2 P2, T2 = T -> TySemLevel isTy lvl T2 P2 -> forall v, P1 v <-> P2 v.
 Proof.
   intros isTy lvl T P1 H1.
   induction H1 as [P hns hne hnsig | a b | A fam PA PB hA IHA htot hB IHB
-    | A fam PA PB hA IHA htot hB IHB | j hj | T P Q hT IHT he].
+    | A fam PA PB hA IHA htot hB IHB | j hj | A fam PA PB hA IHA htot hB IHB | T P Q hT IHT he].
   - intros T2 P2 HT H2. revert HT.
     induction H2 as [P2 hns2 hne2 hnsig2 | a b | A fam PA PB _ _ _ _ _
-      | A fam PA PB _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
+      | A fam PA PB _ _ _ _ _ | j hj | A fam PA PB _ _ _ _ _ | T2 P2 Q2 _ IH2 he2]; intro HT.
     + subst P2. intro v. split; intro h; exact h.
     + exfalso. exact (hne (TFork a b) (eq_sym HT)).
     + exfalso. exact (hnsig (TFork A fam) (eq_sym HT)).
+    + exfalso. exact (hns _ (eq_sym HT)).
     + exfalso. exact (hns _ (eq_sym HT)).
     + exfalso. exact (hns _ (eq_sym HT)).
     + intro v. split; intro hv.
@@ -155,19 +169,20 @@ Proof.
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
     induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A fam PA PB _ _ _ _ _
-      | A fam PA PB _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
+      | A fam PA PB _ _ _ _ _ | j hj | A fam PA PB _ _ _ _ _ | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hne2 (TFork a b) HT).
     + unfold tEq in HT. injection HT as Ha Hb. subst a2 b2.
       intro v. split; intro h; exact h.
     + exfalso. exact (tEq_ne_tSigma a b A fam (eq_sym HT)).
     + unfold tEq, tPi in HT. discriminate.
     + unfold tEq, tUniv in HT. discriminate.
+    + unfold tEq, tW in HT. discriminate.
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
     induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _
-      | A2 fam2 PA2 PB2 _ _ _ _ _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
+      | A2 fam2 PA2 PB2 _ _ _ _ _ | j hj | A2 fam2 PA2 PB2 _ _ _ _ _ | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hnsig2 (TFork A fam) HT).
     + exfalso. exact (tEq_ne_tSigma a2 b2 A fam HT).
     + unfold tSigma in HT. injection HT as HA Hfam. subst A2 fam2.
@@ -184,12 +199,13 @@ Proof.
         exact (proj2 (IHB v1 B H1a Hfam _ _ eq_refl (hB2 v1 B H2a Hfam) v2) H2b).
     + unfold tSigma, tPi in HT. discriminate.
     + unfold tSigma, tUniv in HT. discriminate.
+    + unfold tSigma, tW in HT. discriminate.
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
     induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
-      | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _ | j hj | T2 P2 Q2 _ IH2 he2]; intro HT.
+      | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _ | j hj | A2 fam2 PA2 PB2 _ _ _ _ _ | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hns2 _ HT).
     + unfold tPi, tEq in HT. discriminate.
     + unfold tPi, tSigma in HT. discriminate.
@@ -208,18 +224,43 @@ Proof.
         exists y. split; [exact Hy |].
         exact (proj2 (IHB a B H1a Hfam _ _ eq_refl (hB2 a B H2a Hfam) y) H2b).
     + unfold tPi, tUniv in HT. simpl in HT. discriminate.
+    + unfold tPi, tW in HT. simpl in HT. discriminate.
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
   - intros T2 P2 HT H2. revert HT.
     induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
-      | A2 fam2 PA2 PB2 _ _ _ _ _ | j2 hj2 | T2 P2 Q2 _ IH2 he2]; intro HT.
+      | A2 fam2 PA2 PB2 _ _ _ _ _ | j2 hj2 | A2 fam2 PA2 PB2 _ _ _ _ _ | T2 P2 Q2 _ IH2 he2]; intro HT.
     + exfalso. exact (hns2 _ HT).
     + unfold tUniv, tEq in HT. discriminate.
     + unfold tUniv, tSigma in HT. discriminate.
     + unfold tUniv, tPi in HT. simpl in HT. discriminate.
     + unfold tUniv in HT. injection HT as Hj. apply natToTree_inj in Hj. subst j2.
       intro v. split; intro h; exact h.
+    + unfold tUniv, tW in HT. simpl in HT. discriminate.
+    + intro v. split; intro hv.
+      * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
+      * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
+  - intros T2 P2 HT H2. revert HT.
+    induction H2 as [P2 hns2 hne2 hnsig2 | a2 b2 | A2 fam2 PA2 PB2 _ _ _ _ _
+      | A2 fam2 PA2 PB2 _ _ _ _ _ | j2 hj2 | A2 fam2 PA2 PB2 hA2 _ htot2 hB2 _ | T2 P2 Q2 _ IH2 he2]; intro HT.
+    + exfalso. exact (hns2 _ HT).
+    + unfold tW, tEq in HT. discriminate.
+    + unfold tW, tSigma in HT. discriminate.
+    + unfold tW, tPi in HT. simpl in HT. discriminate.
+    + unfold tW, tUniv in HT. simpl in HT. discriminate.
+    + unfold tW in HT. injection HT as HA Hfam. subst A2 fam2.
+      intro v. split.
+      * refine (wSem_imp PA PA2 PB PB2 (fun a h1a => proj1 (IHA _ _ eq_refl hA2 a) h1a) _ v).
+        intros a b h1a h2b.
+        assert (h2a : PA2 a) by exact (proj1 (IHA _ _ eq_refl hA2 a) h1a).
+        destruct (htot a h1a) as [B Hfam].
+        exact (proj2 (IHB a B h1a Hfam _ _ eq_refl (hB2 a B h2a Hfam) b) h2b).
+      * refine (wSem_imp PA2 PA PB2 PB (fun a h2a => proj2 (IHA _ _ eq_refl hA2 a) h2a) _ v).
+        intros a b h2a h1b.
+        assert (h1a : PA a) by exact (proj2 (IHA _ _ eq_refl hA2 a) h2a).
+        destruct (htot a h1a) as [B Hfam].
+        exact (proj1 (IHB a B h1a Hfam _ _ eq_refl (hB2 a B h2a Hfam) b) h1b).
     + intro v. split; intro hv.
       * exact (proj1 (he2 v) (proj1 (IH2 HT v) hv)).
       * exact (proj2 (IH2 HT v) (proj2 (he2 v) hv)).
@@ -270,6 +311,7 @@ Inductive TyK : Type :=
   | KSigma (A F : Tree)
   | KPi (A F : Tree)
   | KUniv (k : nat)
+  | KW (A F : Tree)
   | KJunk.
 
 Fixpoint natOfTree (t : Tree) : option nat :=
@@ -301,6 +343,7 @@ Definition tyKind (T : Tree) : TyK :=
       match natOfTree tag with
       | Some 2 => match dat with TFork A F => KPi A F | _ => KJunk end
       | Some 3 => match natOfTree dat with Some k => KUniv k | None => KJunk end
+      | Some 4 => match dat with TFork A F => KW A F | _ => KJunk end
       | _ => KJunk
       end
     | _ => KJunk
@@ -345,6 +388,106 @@ Lemma tyKind_pi : forall A F, tyKind (tPi A F) = KPi A F.
 Proof. reflexivity. Qed.
 Lemma tyKind_univ : forall k, tyKind (tUniv k) = KUniv k.
 Proof. intro k. unfold tyKind, tUniv. simpl. rewrite natOfTree_natToTree. reflexivity. Qed.
+Lemma tyKind_w : forall A F, tyKind (tW A F) = KW A F.
+Proof. reflexivity. Qed.
+
+Inductive WLo (lo up : Tree -> Tree -> Prop) (A F : Tree) : Tree -> Prop :=
+  | WLoSup : forall v1 v2 B, lo A v1 -> EvalsTo F v1 B ->
+      (forall b, up B b -> exists y, EvalsTo v2 b y) ->
+      (forall b y, up B b -> EvalsTo v2 b y -> WLo lo up A F y) ->
+      WLo lo up A F (TFork v1 v2).
+
+Inductive WUp (lo up : Tree -> Tree -> Prop) (A F : Tree) : Tree -> Prop :=
+  | WUpSup : forall v1 v2, up A v1 ->
+      (forall B, EvalsTo F v1 B -> forall b, lo B b -> exists y, EvalsTo v2 b y) ->
+      (forall B, EvalsTo F v1 B -> forall b y, lo B b -> EvalsTo v2 b y -> WUp lo up A F y) ->
+      WUp lo up A F (TFork v1 v2).
+
+Inductive WStep (lo : Tree -> Tree -> Prop) (F : Tree) : Tree -> Tree -> Prop :=
+  | WStepChild : forall v1 v2 B b y,
+      EvalsTo F v1 B -> lo B b -> EvalsTo v2 b y ->
+      WStep lo F y (TFork v1 v2).
+
+Inductive WDesc (lo : Tree -> Tree -> Prop) (F : Tree) : Tree -> Tree -> Prop :=
+  | WDescSingle : forall c p, WStep lo F c p -> WDesc lo F c p
+  | WDescSnoc : forall c m p, WDesc lo F c m -> WStep lo F m p -> WDesc lo F c p.
+
+Lemma WLo_mono : forall (lo lo' up up' : Tree -> Tree -> Prop),
+  (forall T v, lo T v -> lo' T v) -> (forall T v, up' T v -> up T v) ->
+  forall A F v, WLo lo up A F v -> WLo lo' up' A F v.
+Proof.
+  intros lo lo' up up' hl hu A F v H.
+  induction H as [v1 v2 B h1 hB htot _ IH].
+  exact (WLoSup _ _ _ _ v1 v2 B (hl _ _ h1) hB
+    (fun b hb => htot b (hu _ _ hb))
+    (fun b y hb hy => IH b y (hu _ _ hb) hy)).
+Qed.
+
+Lemma WUp_mono : forall (lo lo' up up' : Tree -> Tree -> Prop),
+  (forall T v, lo' T v -> lo T v) -> (forall T v, up T v -> up' T v) ->
+  forall A F v, WUp lo up A F v -> WUp lo' up' A F v.
+Proof.
+  intros lo lo' up up' hl hu A F v H.
+  induction H as [v1 v2 h1 htot _ IH].
+  exact (WUpSup _ _ _ _ v1 v2 (hu _ _ h1)
+    (fun B hB b hb => htot B hB b (hl _ _ hb))
+    (fun B hB b y hb hy => IH B hB b y (hl _ _ hb) hy)).
+Qed.
+
+Lemma WLo_WUp : forall (lo up : Tree -> Tree -> Prop),
+  (forall T v, lo T v -> up T v) ->
+  forall A F v, WLo lo up A F v -> WUp lo up A F v.
+Proof.
+  intros lo up hlu A F v H.
+  induction H as [v1 v2 B h1 hB htot _ IH].
+  refine (WUpSup _ _ _ _ v1 v2 (hlu _ _ h1) _ _).
+  - intros B' hB' b hb. rewrite <- (evalsTo_det _ _ _ _ hB hB') in hb. exact (htot b (hlu _ _ hb)).
+  - intros B' hB' b y hb hy. rewrite <- (evalsTo_det _ _ _ _ hB hB') in hb. exact (IH b y (hlu _ _ hb) hy).
+Qed.
+
+Lemma WStep_mono : forall (lo lo' : Tree -> Tree -> Prop),
+  (forall T v, lo T v -> lo' T v) ->
+  forall F c p, WStep lo F c p -> WStep lo' F c p.
+Proof.
+  intros lo lo' hl F c p H. destruct H as [v1 v2 B b y hB hb hy].
+  exact (WStepChild _ _ v1 v2 B b y hB (hl _ _ hb) hy).
+Qed.
+
+Lemma WDesc_mono : forall (lo lo' : Tree -> Tree -> Prop),
+  (forall T v, lo T v -> lo' T v) ->
+  forall F c p, WDesc lo F c p -> WDesc lo' F c p.
+Proof.
+  intros lo lo' hl F c p H.
+  induction H as [c p hs | c m p _ IH hs].
+  - exact (WDescSingle _ _ _ _ (WStep_mono _ _ hl _ _ _ hs)).
+  - exact (WDescSnoc _ _ _ _ _ IH (WStep_mono _ _ hl _ _ _ hs)).
+Qed.
+
+Lemma WDesc_trans : forall (lo : Tree -> Tree -> Prop) F c m p,
+  WDesc lo F c m -> WDesc lo F m p -> WDesc lo F c p.
+Proof.
+  intros lo F c m p h1 h2.
+  induction h2 as [m p hs | m m' p _ IH hs].
+  - exact (WDescSnoc _ _ _ _ _ h1 hs).
+  - exact (WDescSnoc _ _ _ _ _ (IH h1) hs).
+Qed.
+
+Lemma wUp_desc_ind : forall (lo up : Tree -> Tree -> Prop) A F (P : Tree -> Prop),
+  (forall a, WUp lo up A F a -> (forall c, WDesc lo F c a -> P c) -> P a) ->
+  forall a, WUp lo up A F a -> P a.
+Proof.
+  intros lo up A F P step.
+  assert (H : forall a, WUp lo up A F a -> P a /\ (forall c, WDesc lo F c a -> P c)).
+  { intros a ha. induction ha as [v1 v2 hv1 htot hch IH].
+    assert (hdesc : forall c, WDesc lo F c (TFork v1 v2) -> P c).
+    { intros c hd. remember (TFork v1 v2) as p eqn:Ep.
+      destruct hd as [c p hs | c m p hcm hs]; destruct hs as [v1' v2' B b y hB hb hy];
+        injection Ep as E1 E2; subst v1' v2'.
+      - exact (proj1 (IH B hB b y hb hy)).
+      - exact (proj2 (IH B hB b y hb hy) c hcm). }
+    split; [exact (step _ (WUpSup _ _ _ _ v1 v2 hv1 htot hch) hdesc) | exact hdesc]. }
+  intros a ha. exact (proj1 (H a ha)).
+Qed.
 
 Definition LoK (lo up : Tree -> Tree -> Prop) (k : TyK) (v : Tree) : Prop :=
   match k with
@@ -353,6 +496,7 @@ Definition LoK (lo up : Tree -> Tree -> Prop) (k : TyK) (v : Tree) : Prop :=
   | KSigma A F => exists v1 v2, v = TFork v1 v2 /\ lo A v1 /\ exists B, EvalsTo F v1 B /\ lo B v2
   | KPi A F => forall a, up A a -> exists B y, EvalsTo F a B /\ EvalsTo v a y /\ lo B y
   | KUniv j => exists P, TySem j v P
+  | KW A F => WLo lo up A F v
   | KJunk => False
   end.
 
@@ -363,6 +507,7 @@ Definition UpK (lo up : Tree -> Tree -> Prop) (k : TyK) (v : Tree) : Prop :=
   | KSigma A F => exists v1 v2, v = TFork v1 v2 /\ up A v1 /\ forall B, EvalsTo F v1 B -> up B v2
   | KPi A F => forall a, lo A a -> forall B, EvalsTo F a B -> exists y, EvalsTo v a y /\ up B y
   | KUniv j => exists P, TySem j v P
+  | KW A F => WUp lo up A F v
   | KJunk => True
   end.
 
@@ -412,6 +557,7 @@ Proof.
   - intros h a ha.
     destruct (h a (hu _ _ ha)) as [B [y [h1 [h2 h3]]]].
     exists B, y. split; [exact h1 |]. split; [exact h2 | apply hl; exact h3].
+  - exact (WLo_mono lo lo' up up' hl hu A F v).
 Qed.
 
 Lemma UpK_mono : forall (lo lo' up up' : Tree -> Tree -> Prop),
@@ -425,6 +571,7 @@ Proof.
   - intros h a ha B he.
     destruct (h a (hl _ _ ha) B he) as [y [h1 h2]].
     exists y. split; [exact h1 | apply hu; exact h2].
+  - exact (WUp_mono lo lo' up up' hl hu A F v).
 Qed.
 
 Lemma LoK_UpK : forall (lo up : Tree -> Tree -> Prop),
@@ -439,6 +586,7 @@ Proof.
     destruct (h a (hlu _ _ ha)) as [B' [y [h1 [h2 h3]]]].
     exists y. split; [exact h2 |].
     rewrite <- (evalsTo_det _ _ _ _ h1 he). apply hlu. exact h3.
+  - exact (WLo_WUp lo up hlu A F v).
   - intros _. exact I.
 Qed.
 
@@ -472,7 +620,7 @@ Proof.
   induction n as [| n IHn]; intros lvl T P hTy.
   - intro v. split; [exact (exactIn_to_P lvl T v P hTy) | exact (exactOut_of_P lvl T v P hTy)].
   - induction hTy as [P0 hns hne hnsig | a b | A fam PA PB hA _ htot hB _
-      | A fam PA PB hA _ htot hB _ | j hj | T0 P0 Q0 hT0 IHT0 he].
+      | A fam PA PB hA _ htot hB _ | j hj | A fam PA PB hA _ htot hB _ | T0 P0 Q0 hT0 IHT0 he].
     + intro v.
       assert (hP0 : TySem lvl P0 (fun x => EvalsTo P0 x tTrue)) by exact (TyPred _ _ P0 hns hne hnsig).
       rewrite BLo_succ, BUp_succ, (tyKind_pred P0 (conj hns (conj hne hnsig))). simpl.
@@ -524,6 +672,22 @@ Proof.
         -- exact (proj2 (isTyUpto_lt lvl j v hj) hlo).
         -- exact (exactIn_to_P lvl _ v _ hU hex).
       * intro hv. split; [exact (proj1 (isTyUpto_lt lvl j v hj) hv) | exact (exactOut_of_P lvl _ v _ hU hv)].
+    + intro v.
+      assert (hW : TySem lvl (tW A fam) (WSem PA PB)) by exact (TyW _ _ A fam PA PB hA htot hB).
+      rewrite BLo_succ, BUp_succ, tyKind_w. simpl.
+      split.
+      * intros [hlo | hex].
+        -- induction hlo as [v1 v2 B h1 he hftot _ ihW].
+           assert (h1' : PA v1) by exact (proj1 (IHn lvl A PA hA v1) h1).
+           exact (WSup PA PB v1 v2 h1'
+             (fun b hb => hftot b (proj2 (IHn lvl B (PB v1) (hB v1 B h1' he) b) hb))
+             (fun b y hb hy => ihW b y (proj2 (IHn lvl B (PB v1) (hB v1 B h1' he) b) hb) hy)).
+        -- exact (exactIn_to_P lvl _ v _ hW hex).
+      * intro hv. split; [| exact (exactOut_of_P lvl _ v _ hW hv)].
+        induction hv as [v1 v2 h1 hftot _ ihW].
+        exact (WUpSup _ _ _ _ v1 v2 (proj2 (IHn lvl A PA hA v1) h1)
+          (fun B he b hb => hftot b (proj1 (IHn lvl B (PB v1) (hB v1 B h1 he) b) hb))
+          (fun B he b y hb hy => ihW b y (proj1 (IHn lvl B (PB v1) (hB v1 B h1 he) b) hb) hy)).
     + intro v. split; intro hv.
       * exact (proj1 (he v) (proj1 (IHT0 v) hv)).
       * exact (proj2 (IHT0 v) (proj2 (he v) hv)).
@@ -594,15 +758,108 @@ Proof.
   - intro hp. exact (exactIn_to_P lvl B y Q hQ (hp B hf)).
 Qed.
 
+Lemma tySem_w_of_pointwise : forall lvl A fam PA,
+  TySem lvl A PA ->
+  (forall a, PA a -> exists B, EvalsTo fam a B) ->
+  (forall a B, PA a -> EvalsTo fam a B -> exists Q, TySem lvl B Q) ->
+  exists P, TySem lvl (tW A fam) P.
+Proof.
+  intros lvl A fam PA hA htot hB.
+  set (PB := fun a y => forall B, EvalsTo fam a B -> ExactIn B y).
+  eexists. refine (TyW _ _ A fam PA PB hA htot _).
+  intros a B ha hf. destruct (hB a B ha hf) as [Q hQ].
+  refine (TyExt _ _ B Q (PB a) hQ _).
+  intro y. split.
+  - intros hqy B' hf'. rewrite <- (evalsTo_det _ _ _ _ hf hf'). exists lvl, Q. split; [exact hQ | exact hqy].
+  - intro hp. exact (exactIn_to_P lvl B y Q hQ (hp B hf)).
+Qed.
+
+Lemma tySem_w_inv : forall lvl A fam P,
+  TySem lvl (tW A fam) P ->
+  exists PA PB, TySem lvl A PA /\
+    (forall a, PA a -> exists B, EvalsTo fam a B) /\
+    (forall a B, PA a -> EvalsTo fam a B -> TySem lvl B (PB a)) /\
+    (forall v, P v <-> WSem PA PB v).
+Proof.
+  intros lvl A fam P H. remember (tW A fam) as T eqn:HE.
+  induction H as [P0 hns | a b | A' fam' PA PB _ _ _ _ _
+    | A' fam' PA PB _ _ _ _ _ | j' hj' | A' fam' PA PB hA _ htot hB _ | T0 P0 Q0 _ IHT hiff].
+  - exfalso. exact (hns _ HE).
+  - unfold tW, tEq in HE. discriminate.
+  - unfold tW, tSigma in HE. discriminate.
+  - unfold tW, tPi in HE. simpl in HE. discriminate.
+  - unfold tW, tUniv in HE. simpl in HE. discriminate.
+  - unfold tW in HE. injection HE as HA HF. subst A' fam'.
+    exists PA, PB. split; [exact hA | split; [exact htot | split; [exact hB | intro w; split; intro h; exact h]]].
+  - destruct (IHT HE) as [PA [PB [hA [htot [hB hp]]]]].
+    exists PA, PB. split; [exact hA | split; [exact htot | split; [exact hB |]]].
+    intro w. split; intro hw; [exact (proj1 (hp w) (proj2 (hiff w) hw)) | exact (proj1 (hiff w) (proj2 (hp w) hw))].
+Qed.
+
+Lemma WSem_to_WLo : forall lvl n A F (PA : Tree -> Prop) (PB : Tree -> Tree -> Prop),
+  TySem lvl A PA ->
+  (forall a, PA a -> exists B, EvalsTo F a B) ->
+  (forall a B, PA a -> EvalsTo F a B -> TySem lvl B (PB a)) ->
+  forall v, WSem PA PB v -> WLo (BLo n) (BUp n) A F v.
+Proof.
+  intros lvl n A F PA PB hA htot hB v hw.
+  induction hw as [v1 v2 h1 hftot _ IH].
+  destruct (htot v1 h1) as [B he].
+  refine (WLoSup _ _ _ _ v1 v2 B (BLo_of_exact n A v1 (ex_intro _ lvl (ex_intro _ PA (conj hA h1)))) he _ _).
+  - intros b hb. exact (hftot b (BUp_exact n B b hb lvl (PB v1) (hB v1 B h1 he))).
+  - intros b y hb hy. exact (IH b y (BUp_exact n B b hb lvl (PB v1) (hB v1 B h1 he)) hy).
+Qed.
+
+Lemma BLo_w_to_WLo : forall n A F v, BLo n (tW A F) v -> WLo (BLo n) (BUp n) A F v.
+Proof.
+  intros [| n] A F v h.
+  - destruct h as [k [P [hTy hv]]].
+    destruct (tySem_w_inv k A F P hTy) as [PA [PB [hA [htot [hB hiff]]]]].
+    exact (WSem_to_WLo k 0 A F PA PB hA htot hB v (proj1 (hiff v) hv)).
+  - rewrite BLo_succ, tyKind_w in h.
+    destruct h as [hlo | [k [P [hTy hv]]]].
+    + exact (WLo_mono _ _ _ _ (proj1 (B_step n)) (proj2 (B_step n)) A F v hlo).
+    + destruct (tySem_w_inv k A F P hTy) as [PA [PB [hA [htot [hB hiff]]]]].
+      exact (WSem_to_WLo k (S n) A F PA PB hA htot hB v (proj1 (hiff v) hv)).
+Qed.
+
+Lemma WUp_to_WSem : forall lvl n A F (PA : Tree -> Prop) (PB : Tree -> Tree -> Prop),
+  TySem lvl A PA ->
+  (forall a, PA a -> exists B, EvalsTo F a B) ->
+  (forall a B, PA a -> EvalsTo F a B -> TySem lvl B (PB a)) ->
+  forall v, WUp (BLo n) (BUp n) A F v -> WSem PA PB v.
+Proof.
+  intros lvl n A F PA PB hA htot hB v hw.
+  induction hw as [v1 v2 h1 hftot _ IH].
+  assert (h1' : PA v1) by exact (BUp_exact n A v1 h1 lvl PA hA).
+  destruct (htot v1 h1') as [B he].
+  refine (WSup PA PB v1 v2 h1' _ _).
+  - intros b hb. exact (hftot B he b (BLo_of_exact n B b (ex_intro _ lvl (ex_intro _ (PB v1) (conj (hB v1 B h1' he) hb))))).
+  - intros b y hb hy. exact (IH B he b y (BLo_of_exact n B b (ex_intro _ lvl (ex_intro _ (PB v1) (conj (hB v1 B h1' he) hb)))) hy).
+Qed.
+
+Lemma WUp_to_BUp_w : forall n A F v, WUp (BLo n) (BUp n) A F v -> BUp n (tW A F) v.
+Proof.
+  intros n A F v h.
+  assert (hex : ExactOut (tW A F) v).
+  { intros k P hTy.
+    destruct (tySem_w_inv k A F P hTy) as [PA [PB [hA [htot [hB hiff]]]]].
+    exact (proj2 (hiff v) (WUp_to_WSem k n A F PA PB hA htot hB v h)). }
+  destruct n as [| n]; [exact hex |].
+  rewrite BUp_succ, tyKind_w.
+  split; [exact (WUp_mono _ _ _ _ (proj1 (B_step n)) (proj2 (B_step n)) A F v h) | exact hex].
+Qed.
+
 Lemma tySem_univ_lt : forall lvl j P, TySem lvl (tUniv j) P -> j < lvl.
 Proof.
   intros lvl j P H. remember (tUniv j) as T eqn:HE.
   induction H as [P0 hns | a b | A fam PA PB _ _ _ _ _
-    | A fam PA PB _ _ _ _ _ | j' hj' | T0 P0 Q0 _ IHT _].
+    | A fam PA PB _ _ _ _ _ | j' hj' | A fam PA PB _ _ _ _ _ | T0 P0 Q0 _ IHT _].
   - exfalso. exact (hns _ HE).
   - unfold tUniv, tEq in HE. simpl in HE. discriminate.
   - unfold tUniv, tSigma in HE. simpl in HE. discriminate.
   - unfold tUniv, tPi in HE. simpl in HE. discriminate.
   - unfold tUniv in HE. injection HE as Hj. apply natToTree_inj in Hj. subst j'. exact hj'.
+  - unfold tUniv, tW in HE. simpl in HE. discriminate.
   - exact (IHT HE).
 Qed.

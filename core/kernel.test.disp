@@ -189,3 +189,84 @@ test b_check_module(4, 512,
 test b_check_module(4, 512,
 	cons(pair(0, pair(TFn(TNat, TNat), succ)),
 	cons(pair(1, pair(Type0, Type0)), nil))) = false
+
+// ---- 8. W-types (`TW`), well-founded recursion, `WList`, `Free` effects, and row gating ----
+WNat := TW(TBool, {b} => if (b) { TUnit } else { TEmpty })
+w_zero := pair(false, {_} => t)
+w_succ := {n} => pair(true, {_} => n)
+
+// Construction, universe stratification, and identity on `TW`
+test chk(Type0, WNat) = true
+test chk(WNat, w_zero) = true
+test chk(WNat, w_succ(w_zero)) = true
+test chk(WNat, w_succ(w_succ(w_zero))) = true
+test chk(WNat, 0) = false
+test chk(WNat, pair(true, 0)) = false
+test chk(TFn(WNat, WNat), {w} => w) = true
+test chk(TFn(WNat, WNat), {w} => w_succ(w)) = true
+
+// Well-founded structural recursion on `WNat` (1-step and 2-step `LWSub`)
+rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { zero }
+test chk(TFn(WNat, TNat), w_to_nat) = true
+rec w_half := {w} => if (w.fst) { if (w.snd(t).fst) { succ(w_half(w.snd(t).snd(t))) } else { zero } } else { zero }
+test chk(TFn(WNat, TNat), w_half) = true
+
+// Adversarial W-type exploits: non-decreasing self-call, coinductive `W(Unit, K(Unit))`, universe collapse
+rec w_loop := {w} => w_loop(w)
+test chk(TFn(WNat, TEmpty), w_loop) = false
+rec w_grow := {w} => w_grow(w_succ(w))
+test chk(TFn(WNat, TEmpty), w_grow) = false
+WInf := TW(TUnit, {_} => TUnit)
+test chk(Type0, WInf) = true
+test chk(WInf, fix({self} => pair(t, {_} => self))) = false
+test chk(TFn(WInf, TEmpty), fix({go, w} => go(w.snd(t)))) = true
+
+// Boxed `WList(A)`: supports `Nat -> Nat`, `Type_0`, and opaque polymorphic `A : Type_0`!
+WList := {A} => TW(TSigma(TBool, {c} => if (c) { A } else { TUnit }), {a} => if (a.fst) { TUnit } else { TEmpty })
+wnil := pair(pair(false, t), {_} => t)
+wcons := {hd, tl} => pair(pair(true, hd), {_} => tl)
+test chk(Type0, WList(TFn(TNat, TNat))) = true
+test chk(Type0, WList(Type0)) = false
+test chk(Type1, WList(Type0)) = true
+test chk(WList(TFn(TNat, TNat)), wcons(succ, wcons({n} => succ(succ(n)), wnil))) = true
+test chk(WList(TFn(TNat, TNat)), wcons(0, wnil)) = false
+test chk(TFn(WList(TFn(TNat, TNat)), TNat), {xs} => if (xs.fst.fst) { xs.fst.snd(0) } else { 0 }) = true
+test chk(TFn(WList(TFn(TNat, TNat)), TFn(TNat, TNat)),
+	fix({go, xs, x} => if (xs.fst.fst) { go(xs.snd(t), xs.fst.snd(x)) } else { x })) = true
+test chk(TPi(Type0, {A} => TFn(A, TFn(WList(A), WList(A)))), {_A, hd, tl} => wcons(hd, tl)) = true
+test chk(TPi(Type0, {A} => TFn(WList(A), TNat)),
+	{_A} => fix({go, xs} => if (xs.fst.fst) { succ(go(xs.snd(t))) } else { zero })) = true
+test chk(TFn(WList(Type0), WList(Type0)), {xs} => xs) = true
+
+// Infinitely branching W-type: algebraic effect tree `Free(Op, Resp, R)` with `ReadNat` (`Resp = Nat`)!
+// Op = Unit (ReadNat), Resp(_) = Nat, R = Nat
+FreeNat := TW(TSigma(TBool, {is_op} => if (is_op) { TUnit } else { TNat }), {a} => if (a.fst) { TNat } else { TEmpty })
+eff_pure := {r} => pair(pair(false, r), {_} => t)
+eff_read := {k} => pair(pair(true, t), k)
+test chk(Type0, FreeNat) = true
+test chk(FreeNat, eff_read({n} => eff_read({m} => eff_pure(succ(n))))) = true
+// Total effect handler feeding constant input `x : Nat` to every `ReadNat`:
+test chk(TFn(FreeNat, TFn(TNat, TNat)),
+	fix({run, m, x} => if (m.fst.fst) { run(m.snd(x), x) } else { m.fst.snd })) = true
+
+// Effect-row gating (`ROW_PURE` ⊂ `ROW_BASE` ⊂ `ROW_FULL`)
+chk_r := {r, T, v} => b_check_row(r, 4, 2048, T, v)
+// Pure predicates + wait-typed `TEq`/`TSigma` pass at ALL rows including `ROW_PURE`
+test chk_r(ROW_PURE, TNat, 3) = true
+test chk_r(ROW_PURE, TEq(2, 2), t) = true
+test chk_r(ROW_PURE, TPair(TNat, TBool), pair(1, true)) = true
+// `TPi` & `TUniv` rejected at `ROW_PURE`, accepted at `ROW_BASE` and `ROW_FULL`
+test chk_r(ROW_PURE, TFn(TNat, TNat), succ) = false
+test chk_r(ROW_BASE, TFn(TNat, TNat), succ) = true
+test chk_r(ROW_FULL, TFn(TNat, TNat), succ) = true
+test chk_r(ROW_PURE, Type0, TNat) = false
+test chk_r(ROW_BASE, Type0, TNat) = true
+test chk_r(ROW_FULL, Type0, TNat) = true
+// `TW` rejected at `ROW_PURE` and `ROW_BASE`, accepted at `ROW_FULL`
+test chk_r(ROW_PURE, WNat, w_zero) = false
+test chk_r(ROW_BASE, WNat, w_zero) = false
+test chk_r(ROW_FULL, WNat, w_zero) = true
+test chk_r(ROW_BASE, Type0, WNat) = false
+test chk_r(ROW_FULL, Type0, WNat) = true
+test chk_r(ROW_BASE, TFn(WNat, TNat), w_to_nat) = false
+test chk_r(ROW_FULL, TFn(WNat, TNat), w_to_nat) = true

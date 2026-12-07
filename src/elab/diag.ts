@@ -137,7 +137,7 @@ export function explainCoreFailure(
     }
   }
 
-  // Stem-tagged structured formers: 2=Pi, 3=Univ (0=Eq, 1=Sigma kept for older/custom kernels)
+  // Stem-tagged structured formers: 2=Pi, 3=Univ, 4=W (0=Eq, 1=Sigma kept for older/custom kernels)
   if (tc.tag === "stem") {
     const inner = s.classify(tc.child)
     if (inner.tag !== "fork") return "malformed type tag"
@@ -186,6 +186,21 @@ export function explainCoreFailure(
         }
       }
       return k !== null ? `value is not a valid Type_${k}` : "value is not a valid Universe"
+    }
+
+    if (tag === 4) {
+      const dc = s.classify(dat)
+      if (dc.tag !== "fork") return "malformed W type"
+      const vc = s.classify(val)
+      if (vc.tag !== "fork") return `expected sup(a, f) pair for W, got ${shapeOf(s, val)}`
+      const aReason = explainCoreFailure(s, dc.left, vc.left, depth - 1, formers)
+      if (aReason !== "ok") return `W shape: ${aReason}`
+      const bTy = safeApply(s, dc.right, vc.left)
+      if (!bTy) return "W arity family evaluation exceeded budget"
+      const kTy = s.stem(s.fork(s.fork(s.leaf(), s.fork(s.leaf(), s.leaf())), s.fork(bTy, s.fork(s.leaf(), ty))))
+      const kReason = explainCoreFailure(s, kTy, vc.right, depth - 1, formers)
+      if (kReason !== "ok") return `W children: ${kReason}`
+      return "W value failed symbolic check"
     }
 
     return `unknown type tag ${tag ?? "?"}`

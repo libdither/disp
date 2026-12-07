@@ -456,4 +456,60 @@ raw {
       bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
     `)).toThrow(/failing entry: bad_pair_fn \(/)
   }, 120000)
+
+  it("W-types (WList over functions/types, Free effect trees) and effect-row checking tiers check and reject soundly", () => {
+    const good = `
+      // WList holds functions (Type_0) and types (Type_1), and supports W-structural recursion
+      wlist_fn_ty : Type_0 := WList(Nat -> Nat)
+      wlist_ty_ty : Type_1 := WList(Type_0)
+      wlist_poly : {A : Type_0} -> Type_0 := {A} => WList(A)
+      fn_list : WList(Nat -> Nat) := wcons({n} => succ(n), wcons({n} => n, wnil))
+      ty_list : WList(Type_0) := wcons(Nat, wcons(Nat -> Nat, wnil))
+      rec wlen_fn : {xs : WList(Nat -> Nat)} -> Nat :=>
+        if (xs.fst.fst) { succ(wlen_fn(xs.snd(t))) } else { 0 }
+
+      // Infinitely-branching Free algebraic effect tree (Ask : Unit -> Nat) + checked total handler
+      AskFree := Free(Unit, {_op} => Nat, Nat)
+      ask_prog : AskFree := eff_op(t, {n} => eff_pure(succ(n)))
+      rec handle_ask : {p : AskFree} -> Nat :=>
+        if (p.fst.fst) { handle_ask(p.snd(3)) } else { p.fst.snd }
+
+      // Coinductive W-type is uninhabited: W(Unit, {_} => Unit) -> Empty
+      WInf := W(Unit, {_} => Unit)
+      rec winf_empty : {x : WInf} -> Empty :=> winf_empty(x.snd(t))
+    `
+    expect(load(good)).not.toThrow()
+
+    // Non-fork W value gives a clear W diagnostic
+    expect(load(`bad_w : WList(Nat) := 0`)).toThrow(/failing entry: bad_w \(expected sup\(a, f\) pair for W/)
+
+    // Non-decreasing W-recursion is rejected
+    expect(load(`
+      rec w_loop : {xs : WList(Nat)} -> Nat :=> w_loop(xs)
+    `)).toThrow(/failing entry: w_loop \(/)
+
+    // Checking effect-row tiers: ROW_PURE < ROW_BASE < ROW_FULL
+    expect(load(`
+      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      ok_nat : Nat := 3
+      ok_eq : Eq(1, 1) := t
+      ok_pair : Pair(Nat, Bool) := pair(1, true)
+    `)).not.toThrow()
+
+    expect(load(`
+      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      no_pi : Nat -> Nat := {n} => succ(n)
+    `)).toThrow(/failing entry: no_pi \(/)
+
+    expect(load(`
+      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      ok_pi : Nat -> Nat := {n} => succ(n)
+      ok_u : Type_1 := Type_0
+    `)).not.toThrow()
+
+    expect(load(`
+      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      no_w : WList(Nat) := wnil
+    `)).toThrow(/failing entry: no_w \(/)
+  }, 120000)
 })

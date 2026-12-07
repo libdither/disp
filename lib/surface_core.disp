@@ -48,7 +48,7 @@ raw {
 	nat_le := nat_le
 	nat_lt := nat_lt
 
-	// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 2 stem (`Pi`, `Univ`) formers ----
+	// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 3 stem (`Pi`, `Univ`, `W`) formers ----
 	Any := TAny
 	Empty := TEmpty
 	Unit := TUnit
@@ -63,6 +63,8 @@ raw {
 	Pair := TPair
 	Pi := TPi
 	Fn := TFn
+	W := TW
+	sup := {a, f} => pair(a, f)
 
 	Universe := TUniv
 	Type_0 := TUniv(0)
@@ -110,6 +112,16 @@ raw {
 	let elem_ok := {v, P} => if (is_stem(P)) { false } else { P(v) }
 	List := {P} =>
 		fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (elem_ok(hd, P)) { self(tl) } else { false }, xs))
+
+	/// Well-founded list over any `A : Type_k` (including functions `Nat -> Nat` and types `Type_0`)
+	WList := {A} => W(Sigma(Bool, {b} => if (b) { A } else { Unit }), {s} => if (s.fst) { Unit } else { Empty })
+	wnil := sup(pair(false, t), {_e} => t)
+	wcons := {x, xs} => sup(pair(true, x), {_u} => xs)
+	/// Well-founded algebraic effect tree (`Free` monad over `Op` with response family `Resp`)
+	Free := {Op, Resp, R} =>
+		W(Sigma(Bool, {is_op} => if (is_op) { Op } else { R }), {s} => if (s.fst) { Resp(s.snd) } else { Empty })
+	eff_pure := {r} => sup(pair(false, r), {_e} => t)
+	eff_op := {op, k} => sup(pair(true, op), k)
 
 	rec Record_go := {tys} =>
 		if (is_nil(tys)) { Unit }
@@ -193,7 +205,12 @@ raw {
 	as_apply := b_as_apply
 	b_as := b_as
 	as := b_as
+	ROW_PURE := ROW_PURE
+	ROW_BASE := ROW_BASE
+	ROW_FULL := ROW_FULL
+	b_check_row := b_check_row
 	b_check := b_check
+	b_check_module_row := b_check_module_row
 	b_check_module := b_check_module
 	check := b_check
 
@@ -238,6 +255,9 @@ raw {
 			let v := value_of(name, rec_val.fst, rec_val.snd)
 			cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
 		}
+
+	check_with_row := {row, depth, fuel, typs, rec_val} =>
+		b_check_module_row(row, depth, fuel, pair_entries(typs, rec_val))
 
 	check_with := {depth, fuel, typs, rec_val} =>
 		b_check_module(depth, fuel, pair_entries(typs, rec_val))

@@ -11,13 +11,14 @@
 From DispCore Require Import Tree KernelTree.
 
 (* ================================================================ *)
-(* Structured Type Formers (2 wait-forks + 2 stems)                 *)
+(* Structured Type Formers (2 wait-forks + 3 stems)                 *)
 (* ================================================================ *)
 
 Definition tEq    (a b : Tree)   : Tree := TFork (TStem KernelTree.t_TEq_h) (TFork TLeaf (TFork a b)).
 Definition tSigma (A fam : Tree) : Tree := TFork (TStem KernelTree.t_TSigma_h) (TFork TLeaf (TFork A fam)).
 Definition tPi    (A fam : Tree) : Tree := TStem (TFork (natToTree 2) (TFork A fam)).
 Definition tUniv  (k : nat)      : Tree := TStem (TFork (natToTree 3) (natToTree k)).
+Definition tW     (A fam : Tree) : Tree := TStem (TFork (natToTree 4) (TFork A fam)).
 
 Definition tPair (A B : Tree) : Tree := tSigma A (TFork TLeaf B).
 Definition tFn   (A B : Tree) : Tree := tPi    A (TFork TLeaf B).
@@ -27,9 +28,35 @@ Definition tAny   : Tree := KernelTree.t_TAny.
 Definition tEmpty : Tree := KernelTree.t_TEmpty.
 Definition tUnit  : Tree := KernelTree.t_TUnit.
 
+(* Checking effect-row ordering: `r1 <= r2` pointwise on `(allow_pi, (allow_univ, allow_w))` *)
+Definition tFst (t : Tree) : Tree :=
+  match t with
+  | TLeaf => TLeaf
+  | TStem x => x
+  | TFork l _ => l
+  end.
+
+Definition tSnd (t : Tree) : Tree :=
+  match t with
+  | TLeaf => TLeaf
+  | TStem x => x
+  | TFork _ r => r
+  end.
+
+Definition RowLe (r1 r2 : Tree) : Prop :=
+  (tFst r1 = tTrue -> tFst r2 = tTrue) /\
+  (tFst (tSnd r1) = tTrue -> tFst (tSnd r2) = tTrue) /\
+  (tSnd (tSnd r1) = tTrue -> tSnd (tSnd r2) = tTrue).
+
 (* ================================================================ *)
 (* Stratified Semantic Realizability (strictly positive, cumulative)*)
 (* ================================================================ *)
+
+Inductive WSem (PA : Tree -> Prop) (PB : Tree -> Tree -> Prop) : Tree -> Prop :=
+  | WSup : forall a f, PA a ->
+      (forall b, PB a b -> exists y, EvalsTo f b y) ->
+      (forall b y, PB a b -> EvalsTo f b y -> WSem PA PB y) ->
+      WSem PA PB (TFork a f).
 
 Inductive TySemLevel (isTy : nat -> Tree -> Prop) (lvl : nat) : Tree -> (Tree -> Prop) -> Prop :=
   | TyPred  : forall P, (forall c, P <> TStem c) ->
@@ -52,6 +79,11 @@ Inductive TySemLevel (isTy : nat -> Tree -> Prop) (lvl : nat) : Tree -> (Tree ->
         (fun f => forall a, PA a -> exists y, EvalsTo f a y /\ PB a y)
   | TyUniv  : forall j, j < lvl ->
       TySemLevel isTy lvl (tUniv j) (isTy j)
+  | TyW     : forall A fam PA (PB : Tree -> Tree -> Prop),
+      TySemLevel isTy lvl A PA ->
+      (forall a, PA a -> exists B, EvalsTo fam a B) ->
+      (forall a B, PA a -> EvalsTo fam a B -> TySemLevel isTy lvl B (PB a)) ->
+      TySemLevel isTy lvl (tW A fam) (WSem PA PB)
   | TyExt   : forall T P Q,
       TySemLevel isTy lvl T P -> (forall v, P v <-> Q v) ->
       TySemLevel isTy lvl T Q.
@@ -106,6 +138,22 @@ Module Type B_SPEC.
   Parameter b_no_type_in_type :
     forall depth fuel k,
       ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) (tUniv k) (tUniv k) tTrue.
+
+  Parameter b_no_inf_w :
+    forall depth fuel v,
+      ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
+          (tW tUnit (TFork TLeaf tUnit)) v tTrue.
+
+  Parameter b_check_row_sound :
+    forall row depth fuel T v,
+      EvalsTo5 KernelTree.t_b_check_row row (natToTree depth) (natToTree fuel) T v tTrue ->
+      SemInhabits T v.
+
+  Parameter b_check_row_monotone :
+    forall r1 r2 depth fuel T v,
+      RowLe r1 r2 ->
+      EvalsTo5 KernelTree.t_b_check_row r1 (natToTree depth) (natToTree fuel) T v tTrue ->
+      EvalsTo5 KernelTree.t_b_check_row r2 (natToTree depth) (natToTree fuel) T v tTrue.
 
   Parameter b_check_module_sound :
     forall depth fuel entries,
