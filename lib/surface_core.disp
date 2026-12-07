@@ -185,20 +185,34 @@ raw {
 			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
 		}
 	}
+	let rec retag_sum_vs := {tag_of, vs, idx} =>
+		if (is_nil(vs)) { nil }
+		else {
+			let (name, tys) := vs.fst
+			cons(pair(tag_of(name, idx), tys), retag_sum_vs(tag_of, vs.snd, succ(idx)))
+		}
+	let unwrap_enum_vs := {s0} => {
+		let s1 := if (is_stem(s0)) { stem_child(s0) } else { s0 }
+		if (is_fork(s1) && s1.fst == "TaggedSumSchema") {
+			let (mode, inner0) := s1.snd
+			let inner := if (is_stem(inner0)) { stem_child(inner0) } else { inner0 }
+			let tag_of := if (mode == "idx") { {_n, i} => i } else if (mode == "name") { {n, _i} => n } else { mode }
+			let (_, _, _, _, vs) := inner.snd
+			retag_sum_vs(tag_of, vs, 0)
+		}
+		else {
+			let (_, _, _, _, vs) := s1.snd
+			vs
+		}
+	}
 	Enum := {spec} =>
 		if (is_stem(spec)) {
 			let inner := stem_child(spec)
-			if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
-				let (ADTT, _, _, _, vs) := inner.snd
-				ADTT({_} => vs)
+			if (is_fork(inner) && (inner.fst == "CheckedSumSchema" || inner.fst == "TaggedSumSchema")) {
+				ADT({_} => unwrap_enum_vs(spec))
 			} else { ADT(spec) }
 		} else {
-			ADT({self} => {
-				let s := spec(self)
-				let inner := if (is_stem(s)) { stem_child(s) } else { s }
-				let (_, _, _, _, vs) := inner.snd
-				vs
-			})
+			ADT({self} => unwrap_enum_vs(spec(self)))
 		}
 
 	b_as_apply := b_as_apply

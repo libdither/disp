@@ -512,4 +512,55 @@ raw {
       no_w : WList(Nat) := wnil
     `)).toThrow(/failing entry: no_w \(/)
   }, 120000)
+
+  it("Enum.idx, Enum.with_tags, and file-wide elab_settings enum_tag check cleanly with numeral-tagged match", () => {
+    const good = `
+      // Explicit Enum.idx (0, 1, 2)
+      export Enum.idx("Dir", < Up, Down, Left : [Nat] >)
+      dir_tag0 : Eq(Dir.Up, pair(0, t)) := t
+      dir_tag2 : Eq(Dir.Left(3), pair(2, 3)) := t
+      dir_val : {d : Dir} -> Nat :=>
+        match d {
+          Dir.Up => 0,
+          Dir.Down => 1,
+          Dir.Left(n) => succ(n),
+        }
+      dir_elim_ok : Eq(Dir_elim(Dir.Left(2), 0, 1, {n} => succ(n)), 3) := t
+
+      // Custom tagger via Enum.with_tags (offset by 2: 2, 3)
+      export Enum.with_tags({_n, i} => succ(succ(i)), "StemTag", < SPi : [Nat], SUniv : [Nat] >)
+      stem_tag0 : Eq(StemTag.SPi(1), pair(2, 1)) := t
+      stem_tag1 : Eq(StemTag.SUniv(0), pair(3, 0)) := t
+      stem_read : {s : StemTag} -> Nat :=>
+        match s {
+          StemTag.SPi(n) => n,
+          StemTag.SUniv(k) => succ(k),
+        }
+
+      // File-wide elab_settings: Enum.new and Enum.poly inherit "idx"
+      let elab_settings := cons(pair("enum_tag", "idx"), elab_settings)
+      export Enum.new("TinyExpr", {Self} => < Lit : [Nat], Inc : [Self] >)
+      expr_tag : Eq(TinyExpr.Inc(TinyExpr.Lit(1)), pair(1, pair(0, 1))) := t
+      rec eval_tiny : {e : TinyExpr} -> Nat :=>
+        match e {
+          TinyExpr.Lit(n) => n,
+          TinyExpr.Inc(x) => succ(eval_tiny(x)),
+        }
+      export Enum.poly("IdxOpt", {A} => < None, Some : [A] >)
+      opt_tag : Eq(IdxOpt.Some(4), pair(1, 4)) := t
+      opt_or0 : {o : IdxOpt(Nat)} -> Nat :=>
+        match o {
+          IdxOpt.None => 0,
+          IdxOpt.Some(n) => n,
+        }
+    `
+    expect(load(good)).not.toThrow()
+
+    // Ambiguous unqualified variant across string-tagged and numeral-tagged enums must error when scrutinee type is uninformative
+    expect(load(`
+      export Enum.new("StrE", < Same >)
+      export Enum.idx("IdxE", < Same >)
+      bad_match : {x : Any} -> Nat :=> match x { Same => 0, _ => 1 }
+    `)).toThrow(/ambiguous variant 'Same'/)
+  }, 120000)
 })

@@ -61,7 +61,7 @@ Definition StepOk (row : Tree) (N : nat) (goM : Tree -> Tree) : Prop :=
 
 Lemma okAt_inv {row : Tree} {N : nat} {req : Tree} (h : OkAt row N req) :
   exists N0 go goM fl, N0 < N /\ StepOk row N0 goM /\
-    b_step_m go goM row fl (pair_fst_m req) (pair_snd_m req) = TLeaf.
+    b_step_m go goM row fl req = TLeaf.
 Proof.
   destruct h as [f [hf he]]. destruct f as [| xs | xl xr].
   - discriminate he.
@@ -122,7 +122,7 @@ Proof. intros m n h. exact (nat_le_trans _ _ _ (le_S _ _ (le_n m)) h). Qed.
 Lemma ret_inv {row : Tree} {n : nat} {env nx v fr k : Tree}
   (h : OkAt row n (RRet env nx v (TFork fr k))) :
   exists m go goM, m < n /\ StepOk row m goM /\
-    ret_frame_m go goM env nx v (pair_fst_m fr) (pair_snd_m fr) k = TLeaf.
+    ret_frame_m go goM env nx v fr k = TLeaf.
 Proof.
   destruct (okAt_inv h) as [m [go [goM [fl [hlt [hgo hs]]]]]].
   exists m, go, goM. repeat split; assumption.
@@ -1518,11 +1518,11 @@ Proof. destruct t; reflexivity. Qed.
 Lemma tSnd_eq_pair_snd (t : Tree) : tSnd t = pair_snd_m t.
 Proof. destruct t; reflexivity. Qed.
 
-Lemma b_step_mono {go1 go2 : Tree} {goM1 goM2 : Tree -> Tree} {r1 r2 fl tag a : Tree}
+Lemma b_step_mono {go1 go2 : Tree} {goM1 goM2 : Tree -> Tree} {r1 r2 fl req : Tree}
   (hgo : forall req, goM1 req = TLeaf -> goM2 req = TLeaf)
   (hr : RowLe r1 r2)
-  (h : b_step_m go1 goM1 r1 fl tag a = TLeaf) :
-  b_step_m go2 goM2 r2 fl tag a = TLeaf.
+  (h : b_step_m go1 goM1 r1 fl req = TLeaf) :
+  b_step_m go2 goM2 r2 fl req = TLeaf.
 Proof.
   destruct hr as [hpi [huniv hw]].
   rewrite (tFst_eq_pair_fst r1), (tFst_eq_pair_fst r2) in hpi.

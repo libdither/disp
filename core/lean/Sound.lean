@@ -61,7 +61,7 @@ def StepOk (row : Tree) (N : Nat) (goM : Tree → Tree) : Prop :=
 
 theorem okAt_inv {row : Tree} {N : Nat} {req : Tree} (h : OkAt row N req) :
     ∃ N0 go goM fl, N0 < N ∧ StepOk row N0 goM ∧
-      b_step_m go goM row fl (pair_fst_m req) (pair_snd_m req) = Tree.leaf := by
+      b_step_m go goM row fl req = Tree.leaf := by
   obtain ⟨f, hf, he⟩ := h
   cases f with
   | leaf => exact Tree.noConfusion he
@@ -109,7 +109,7 @@ theorem cont_ext {row : Tree} {N : Nat} {ρ ρ0 : List Tree} {t k : Tree} (hx0 :
 theorem ret_inv {row : Tree} {n : Nat} {env nx v fr k : Tree}
     (h : OkAt row n (RRet env nx v (Tree.fork fr k))) :
     ∃ m go goM, m < n ∧ StepOk row m goM ∧
-      ret_frame_m go goM env nx v (pair_fst_m fr) (pair_snd_m fr) k = Tree.leaf := by
+      ret_frame_m go goM env nx v fr k = Tree.leaf := by
   obtain ⟨m, go, goM, fl, hlt, hgo, hs⟩ := okAt_inv h
   exact ⟨m, go, goM, hlt, hgo, hs⟩
 
@@ -1724,17 +1724,17 @@ theorem row_gate_mono {c1 c2 b1 b2 : Tree}
 theorem tFst_eq_pair_fst (t : Tree) : tFst t = pair_fst_m t := by cases t <;> rfl
 theorem tSnd_eq_pair_snd (t : Tree) : tSnd t = pair_snd_m t := by cases t <;> rfl
 
-theorem b_step_mono {go1 go2 : Tree} {goM1 goM2 : Tree → Tree} {r1 r2 fl tag a : Tree}
+theorem b_step_mono {go1 go2 : Tree} {goM1 goM2 : Tree → Tree} {r1 r2 fl req : Tree}
     (hgo : ∀ req, goM1 req = Tree.leaf → goM2 req = Tree.leaf)
     (hr : RowLe r1 r2)
-    (h : b_step_m go1 goM1 r1 fl tag a = Tree.leaf) :
-    b_step_m go2 goM2 r2 fl tag a = Tree.leaf := by
+    (h : b_step_m go1 goM1 r1 fl req = Tree.leaf) :
+    b_step_m go2 goM2 r2 fl req = Tree.leaf := by
   obtain ⟨hpi, huniv, hw⟩ := hr
   rw [tFst_eq_pair_fst, tFst_eq_pair_fst] at hpi
   rw [tFst_eq_pair_fst, tSnd_eq_pair_snd, tFst_eq_pair_fst, tSnd_eq_pair_snd] at huniv
   rw [tSnd_eq_pair_snd, tSnd_eq_pair_snd, tSnd_eq_pair_snd, tSnd_eq_pair_snd] at hw
   unfold b_step_m at h ⊢
-  refine selT_mono (fun h0 => ?_) (selT_mono (fun h1 => ?_) (selT_mono (fun h2 => ?_) (selT_mono (fun h3 => ?_) (fun hf => hf)))) h
+  refine selT_mono (selT_mono (fun h0 => ?_) (selT_mono (fun h1 => ?_) (selT_mono (fun h2 => ?_) (selT_mono (fun h3 => ?_) id)))) id h
   · -- run_step
     unfold run_step_m at h0 ⊢
     refine selT_mono id (selT_mono (hgo _) (fun ha => ?_)) h0
@@ -1814,9 +1814,9 @@ theorem b_step_mono {go1 go2 : Tree} {goM1 goM2 : Tree → Tree} {r1 r2 fl tag a
     unfold ret_step_m at h2 ⊢
     refine selT_mono id (fun hrf => ?_) h2
     unfold ret_frame_m at hrf ⊢
-    exact selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _)
+    exact selT_mono (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _)
       (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (selT_mono (hgo _) id)
-      (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _) id))))))))) hrf
+      (selT_mono (hgo _) (selT_mono (hgo _) (selT_mono (hgo _) id)))))))))) id hrf
   · -- inv_step
     unfold inv_step_m at h3 ⊢
     refine selT_mono id (selT_mono (selT_mono id (hgo _)) (selT_mono (fun hia => ?_) (hgo _))) h3

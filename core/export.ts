@@ -44,7 +44,7 @@ for (const d of primDecls as any[]) {
   }
 }
 for (const d of kernelDecls as any[]) {
-  if (d.kind === "Def" && d.name && d.tree) defs.push({ name: d.name, tree: d.tree })
+  if (d.kind === "Def" && d.name && d.tree && !d.name.includes(".")) defs.push({ name: d.name, tree: d.tree })
 }
 
 const targetDef = defs.find(d => d.name === targetRoot)
@@ -280,11 +280,6 @@ const KERNEL_ALWAYS = new Set([
   "test", "triage", "select", "cond_t", "cond_f", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
   "v_conc", "v_sym", "v_call",
   "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty",
-  "row_pi", "row_univ", "row_w",
-  "LSubst", "LEq", "LPred", "LSigma", "LPi", "LRec", "LUniv", "LAbs", "LMemo", "LNeq", "LW", "LWSub", "LWRec", "LWF",
-  "FTo", "FRes", "FS", "MDone", "MRun",
-  "RRun", "RChk", "RRet", "RInv",
-  "KRet", "KRun", "KChk", "KPi", "KRes", "KSplit", "KTrue", "KChkTy", "KWChk", "KSplitW",
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const KERNEL_SKIP = new Set(["b_as_apply", "Eq_h", "Sigma_h", "Bool"])
