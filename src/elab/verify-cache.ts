@@ -23,12 +23,14 @@ import { findMainCheckoutRoot, repoRoot } from "../eval/worktree.js"
 import { hashTreeHandle } from "../opt/store.js"
 import {
   isKernelTrusted,
+  type HandlerEntry,
+  type HandlerStackProvenance,
   type ModuleProvenanceTier,
   type ProvenanceRecord,
 } from "../core/provenance.js"
 
 export type ProvenanceTier = ModuleProvenanceTier
-export type { ProvenanceRecord }
+export type { HandlerEntry, HandlerStackProvenance, ProvenanceRecord }
 
 export interface ModuleProvenance {
   label: string
@@ -37,14 +39,18 @@ export interface ModuleProvenance {
   verifyKey: string
   fromCache: boolean
   certChain?: string[]
+  handlerStack?: HandlerStackProvenance
+  certGeneratorHash?: string
   provenance: ProvenanceRecord
 }
 
 export interface ReceiptReplayMeta {
-  kind: "t0-direct" | "t0-row" | "t1-certified" | "unverified"
+  kind: "t0-eff" | "t0-direct" | "t0-row" | "t1-certified" | "unverified"
   depth?: number
   fuel?: number
   row?: { pi: boolean; univ: boolean; w: boolean }
+  handlerStack?: HandlerStackProvenance
+  certGeneratorHash?: string
   certChain?: string[]
 }
 
@@ -58,6 +64,8 @@ export interface VerificationReceipt {
   tier: ProvenanceTier
   rootLockHash?: string
   certChain: string[]
+  handlerStack?: HandlerStackProvenance
+  certGeneratorHash?: string
   provenance: ProvenanceRecord
   replay?: ReceiptReplayMeta
   receiptDigest: string
@@ -72,9 +80,16 @@ interface VerifyCacheFile {
   entries: Record<string, VerificationReceipt>
 }
 
+export interface PinnedStackLock {
+  sha256: string
+  handlers: string[]
+}
+
 export interface TrustedKernelLocks {
   rootSha256: string
   rowRootSha256: string | null
+  handlers: Record<string, string>
+  stacks: Record<string, PinnedStackLock>
   defs: Record<string, string>
 }
 
@@ -127,7 +142,7 @@ export function readVerifyCacheDirs(root = repoRoot()): string[] {
   return dirs
 }
 
-/// Read all pinned SHA-256 hashes from `core/kernel.lock.json` (cached per repo root).
+/// Read all pinned SHA-256 hashes (root, individual handlers, composed stacks, defs) from `core/kernel.lock.json`.
 export function trustedKernelLocks(root = repoRoot()): TrustedKernelLocks | null {
   if (kernelLocksCache.has(root)) return kernelLocksCache.get(root)!
   const lockPath = join(root, "core", "kernel.lock.json")
@@ -136,6 +151,8 @@ export function trustedKernelLocks(root = repoRoot()): TrustedKernelLocks | null
     try {
       const parsed = JSON.parse(readFileSync(lockPath, "utf-8")) as {
         rootSha256?: unknown
+        handlers?: Record<string, unknown>
+        stacks?: Record<string, { sha256?: unknown; handlers?: unknown }>
         defs?: Record<string, unknown>
       }
       if (typeof parsed.rootSha256 === "string" && HEX64.test(parsed.rootSha256)) {
@@ -145,9 +162,26 @@ export function trustedKernelLocks(root = repoRoot()): TrustedKernelLocks | null
             if (typeof v === "string" && HEX64.test(v)) defs[k] = v
           }
         }
+        const handlers: Record<string, string> = {}
+        if (parsed.handlers && typeof parsed.handlers === "object") {
+          for (const [k, v] of Object.entries(parsed.handlers)) {
+            if (typeof v === "string" && HEX64.test(v)) handlers[k] = v
+          }
+        }
+        const stacks: Record<string, PinnedStackLock> = {}
+        if (parsed.stacks && typeof parsed.stacks === "object") {
+          for (const [k, v] of Object.entries(parsed.stacks)) {
+            if (v && typeof v.sha256 === "string" && HEX64.test(v.sha256) && Array.isArray(v.handlers)) {
+              const hs = v.handlers.filter((h): h is string => typeof h === "string")
+              stacks[k] = { sha256: v.sha256, handlers: hs }
+            }
+          }
+        }
         locks = {
           rootSha256: parsed.rootSha256,
-          rowRootSha256: defs.b_check_module_row ?? null,
+          rowRootSha256: defs.b_check_module_row ?? defs.check_module_eff ?? null,
+          handlers,
+          stacks,
           defs,
         }
       }
@@ -159,17 +193,48 @@ export function trustedKernelLocks(root = repoRoot()): TrustedKernelLocks | null
   return locks
 }
 
-/// Pinned SHA-256 of the verified core root (`b_check_module` in `core/kernel.lock.json`), or `null`.
+/// Clear the in-process lockfile cache (for tests or after regenerating `core/kernel.lock.json`).
+export function clearKernelLocksCache(): void {
+  kernelLocksCache.clear()
+}
+
+/// Pinned SHA-256 of the verified core root (`check_module_eff` in `core/kernel.lock.json`), or `null`.
 export function trustedSeedRootHash(root = repoRoot()): string | null {
   return trustedKernelLocks(root)?.rootSha256 ?? null
 }
 
-/// Pinned SHA-256 of `b_check_module_row` in `core/kernel.lock.json`, or `null`.
+/// Alias for `trustedSeedRootHash`: pinned SHA-256 of `check_module_eff`.
+export function trustedEffRootHash(root = repoRoot()): string | null {
+  return trustedKernelLocks(root)?.rootSha256 ?? null
+}
+
+/// Pinned SHA-256 of `b_check_module_row` / `check_module_eff` in `core/kernel.lock.json`, or `null`.
 export function trustedSeedRowRootHash(root = repoRoot()): string | null {
   return trustedKernelLocks(root)?.rowRootSha256 ?? null
 }
 
-/// True when `hash` matches either pinned T_0 root (`b_check_module` or `b_check_module_row`).
+/// Resolve a composed handler-stack SHA-256 against `core/kernel.lock.json`'s pinned stacks & handlers.
+/// Returns `null` if the stack or ANY of its constituent handlers is not pinned in `core/kernel.lock.json`.
+export function resolvePinnedHandlerStack(
+  stackHash: string,
+  root = repoRoot(),
+): HandlerStackProvenance | null {
+  const locks = trustedKernelLocks(root)
+  if (!locks) return null
+  for (const [name, spec] of Object.entries(locks.stacks)) {
+    if (spec.sha256 !== stackHash) continue
+    const entries: HandlerEntry[] = []
+    for (const hName of spec.handlers) {
+      const hHash = locks.handlers[hName]
+      if (!hHash) return null
+      entries.push({ name: hName, hash: hHash })
+    }
+    return { name, stackHash, handlers: entries }
+  }
+  return null
+}
+
+/// True when `hash` matches a pinned T_0 root (`check_module_eff` / `b_check_module_row`).
 export function isPinnedRootHash(hash: string, root = repoRoot()): boolean {
   const locks = trustedKernelLocks(root)
   if (!locks) return false
@@ -255,6 +320,8 @@ export function computeReceiptDigest(r: Omit<VerificationReceipt, "receiptDigest
     t: r.tier,
     l: r.rootLockHash ?? null,
     ch: r.certChain,
+    hs: r.handlerStack ?? null,
+    cg: r.certGeneratorHash ?? null,
     rp: r.replay ?? null,
   }))
 }
@@ -269,6 +336,8 @@ export function buildVerificationReceipt(input: {
   tier: ProvenanceTier
   rootLockHash?: string
   certChain?: string[]
+  handlerStack?: HandlerStackProvenance
+  certGeneratorHash?: string
   replay?: ReceiptReplayMeta
 }): VerificationReceipt {
   const certChain = input.certChain ? [...input.certChain] : []
@@ -276,6 +345,8 @@ export function buildVerificationReceipt(input: {
     tier: input.tier,
     certChain,
     ...(input.rootLockHash ? { rootLockHash: input.rootLockHash } : {}),
+    ...(input.handlerStack ? { handlerStack: input.handlerStack } : {}),
+    ...(input.certGeneratorHash ? { certGeneratorHash: input.certGeneratorHash } : {}),
   }
   const base = {
     schemaVersion: 2 as const,
@@ -287,6 +358,8 @@ export function buildVerificationReceipt(input: {
     tier: input.tier,
     ...(input.rootLockHash ? { rootLockHash: input.rootLockHash } : {}),
     certChain,
+    ...(input.handlerStack ? { handlerStack: input.handlerStack } : {}),
+    ...(input.certGeneratorHash ? { certGeneratorHash: input.certGeneratorHash } : {}),
     provenance,
     ...(input.replay ? { replay: input.replay } : {}),
   }
@@ -318,6 +391,12 @@ export function verifyReceiptIntegrity(
     }
     if (!Array.isArray(receipt.certChain) || receipt.certChain.length === 0 || !isPinnedRootHash(receipt.certChain[0]!, root)) {
       return { ok: false, reason: "certChain not anchored at pinned core/kernel.lock.json root" }
+    }
+    if (receipt.handlerStack) {
+      const pinned = resolvePinnedHandlerStack(receipt.handlerStack.stackHash, root)
+      if (!pinned || pinned.name !== receipt.handlerStack.name) {
+        return { ok: false, reason: "stale or unpinned handlerStack against core/kernel.lock.json" }
+      }
     }
   }
   return { ok: true }

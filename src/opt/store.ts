@@ -236,9 +236,14 @@ export function hashViewCode(target: TargetId, code: unknown): string {
   return sha256(`${target}:${canonicalJson(code)}`).slice(0, 24)
 }
 
-/// Stable digest of the Disp verified core sources (`core/primitives.disp`, `core/kernel.disp`).
+/// Stable digest of the Disp verified core sources (`core/primitives.disp`, `core/eff.disp`, `core/sym_machine.disp`, `core/kernel.disp`).
 export function computeKernelHash(repoRoot: string = REPO): string {
-  const files = [join(repoRoot, "core", "primitives.disp"), join(repoRoot, "core", "kernel.disp")]
+  const files = [
+    join(repoRoot, "core", "primitives.disp"),
+    join(repoRoot, "core", "eff.disp"),
+    join(repoRoot, "core", "sym_machine.disp"),
+    join(repoRoot, "core", "kernel.disp"),
+  ]
   const hash = createHash("sha256")
   for (const f of files) {
     if (!existsSync(f)) continue

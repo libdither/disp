@@ -313,13 +313,13 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
     const s = wasmEvalBackend.createSession()
     const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-selfrec-"))
     try {
-      // 1. Verify `b_engine` in `core/kernel.disp` compiles cleanly with zero skipped!
+      // 1. Verify `eff_engine` in `core/kernel.disp` compiles cleanly with zero skipped!
       const coreRes = autoCompileDispFiles(s, [resolve("core/kernel.disp")], {
         raw: false,
-        filterNames: new Set(["b_engine"]),
+        filterNames: new Set(["eff_engine"]),
       })
       expect(coreRes.skipped).toEqual([])
-      const coreEng = coreRes.compiled.find(c => c.name === "b_engine")
+      const coreEng = coreRes.compiled.find(c => c.name === "eff_engine")
       expect(coreEng).toBeDefined()
       expect(coreEng!.arity).toBe(3)
 
