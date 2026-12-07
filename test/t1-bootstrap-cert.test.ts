@@ -316,4 +316,79 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
     expect(viewProvenance(certView, "f".repeat(64)).tier).toBe("unverified")
     expect(provenanceFromCertKind("ts-validated", "b".repeat(64), kHash, kHash).tier).toBe("ts-validated")
   })
+
+  it("tracks pinned handler stacks in provenance receipts and keeps cert-generators strictly outside the TCB", () => {
+    const dir = mkTmp("disp-handler-prov-")
+    process.env.DISP_VERIFY_CACHE_DIR = mkTmp("disp-vcache-")
+
+    // 1. Default `H_FULL` module records every individual pinned handler in `handlerStack`
+    const fullMod = writeMod(dir, "h_full_mod.disp", [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `three : Nat := 3`,
+    ].join("\n"))
+
+    // 2. Explicit `H_PURE` handler stack records ONLY `h_pure` + `h_fail`
+    const pureMod = writeMod(dir, "h_pure_mod.disp", [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `let elab_settings := cons(pair("seed_handler_stack", H_PURE), elab_settings)`,
+      `three : Nat := 3`,
+    ].join("\n"))
+
+    // 3. Rogue untrusted `seed_cert_gen` emitting `eff_pure(true)` MUST be rejected by pinned `check_module_eff`!
+    const rogueGenMod = writeMod(dir, "rogue_certgen_mod.disp", [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `let rogue_gen := {_r, _d, _f, entries} => t([pair("lie", pair(Empty, pair(t, eff_pure(true))))])`,
+      `let elab_settings := cons(pair("seed_cert_gen", rogue_gen), elab_settings)`,
+      `lie : Empty := t`,
+    ].join("\n"))
+
+    // 4. Unpinned custom handler stack MUST be rejected by default provenance enforcement!
+    const unpinnedHandlerMod = writeMod(dir, "unpinned_handler_mod.disp", [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `let lying_handler := {_go, _fl, _ctx, _goal, _op, _k} => true`,
+      `let elab_settings := cons(pair("seed_handler_stack", lying_handler), elab_settings)`,
+      `lie : Empty := t`,
+    ].join("\n"))
+
+    const s1 = makeSession()
+    try {
+      parseProgram(`open use ${JSON.stringify(fullMod)}\nx := three\n`, join(dir, "r1.disp"), { session: s1 })
+      const p1 = getSessionProvenance(s1).find(p => p.label.includes("h_full_mod.disp"))
+      expect(p1?.tier).toBe("t0-root")
+      expect(p1?.handlerStack?.name).toBe("H_FULL")
+      expect(p1?.handlerStack?.handlers.map(h => h.name)).toEqual(["h_w", "h_ind", "h_pi", "h_univ", "h_pure", "h_fail"])
+      expect(p1?.certGeneratorHash).toMatch(/^[0-9a-f]{64}$/)
+    } finally {
+      s1.dispose?.()
+    }
+
+    const s2 = makeSession()
+    try {
+      parseProgram(`open use ${JSON.stringify(pureMod)}\nx := three\n`, join(dir, "r2.disp"), { session: s2 })
+      const p2 = getSessionProvenance(s2).find(p => p.label.includes("h_pure_mod.disp"))
+      expect(p2?.tier).toBe("t0-root")
+      expect(p2?.handlerStack?.name).toBe("H_PURE")
+      expect(p2?.handlerStack?.handlers.map(h => h.name)).toEqual(["h_pure", "h_fail"])
+    } finally {
+      s2.dispose?.()
+    }
+
+    const s3 = makeSession()
+    try {
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(rogueGenMod)}\nx := lie\n`, join(dir, "r3.disp"), { session: s3 })
+      ).toThrow(/type check failed/)
+    } finally {
+      s3.dispose?.()
+    }
+
+    const s4 = makeSession()
+    try {
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(unpinnedHandlerMod)}\nx := lie\n`, join(dir, "r4.disp"), { session: s4 })
+      ).toThrow(/unverified checker provenance/)
+    } finally {
+      s4.dispose?.()
+    }
+  }, 60_000)
 })

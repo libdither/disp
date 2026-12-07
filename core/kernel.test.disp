@@ -1,268 +1,307 @@
-// Tests for the verified Disp core (`core/kernel.disp`)
+// ============================================================================
+// Verified Algebraic-Effect Core Kernel Test Suite (`core/kernel.test.disp`)
+// ============================================================================
 open use raw "primitives.disp"
+open use raw "eff.disp"
+open use raw "sym_machine.disp"
 open use "kernel.disp"
 
-let chk := {T, v} => b_check(4, 512, T, v)
+// ---- Helpers ----
+chk_pure := {T, v, pf} => check_eff(H_PURE, 1024, T, v, pf)
+chk_base := {T, v, pf} => check_eff(H_BASE, 1024, T, v, pf)
+chk_ind  := {T, v, pf} => check_eff(H_IND, 2048, T, v, pf)
+chk_full := {T, v, pf} => check_eff(H_FULL, 2048, T, v, pf)
 
-// ---- 1. Raw predicates: Any, Empty, Unit, Bool, Nat ----
+// ---- 1. Callable Types Emit Exact 3 Floor Effects & Run Concretely ----
 
-test chk(Any, 0) = true
-test chk(Any, {x} => x) = true
-test chk(Empty, 0) = false
-test chk(Empty, false) = false
-test chk(Fn(Empty, Nat), {x} => x) = true
-test chk(Fn(Empty, Empty), {x} => x) = true
+// Plain predicates & Eq & pure Sigma perform ZERO type effects
+test Nat(3) = true
+test Nat(false) = false
+test Bool(true) = true
+test Bool(false) = true
+test Bool(1) = false
+test Eq(2, 2)(t) = true
+test Eq(2, 3)(t) = false
+test Eq(2, 2)(1) = false
+test Pair(Nat, Bool)(pair(3, true)) = true
+test Pair(Nat, Bool)(pair(3, 5)) = false
 
-test chk(Unit, t) = true
-test chk(Unit, false) = false
-test chk(Unit, 1) = false
-test chk(Fn(Unit, Unit), {u} => t) = true
-
-test chk(Bool, true) = true
-test chk(Bool, false) = true
-test chk(Bool, 1) = false
-test chk(Fn(Bool, Bool), not) = true
-test chk(Pi(Bool, {b} => Eq(not(not(b)), b)), {b} => if (b) { t } else { t }) = true
-test chk(Pi(Bool, {b} => Eq(not(b), b)), {_b} => t) = false
-
-test chk(Nat, 0) = true
-test chk(Nat, 3) = true
-test chk(Nat, false) = false
-test chk(Fn(Nat, Nat), succ) = true
-
-rec add := {a, b} => if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
-add_c := b_as(Fn(Nat, Fn(Nat, Nat)), add)
-test chk(Fn(Nat, Fn(Nat, Nat)), add) = true
-test chk(Pi(Nat, {n} => Eq(add(0, n), n)), {_n} => t) = true
-test chk(Pi(Nat, {n} => Eq(add_c(n, 0), n)), fix({ih, n} => if (is_zero(n)) { t } else { ih(nat_pred(n)) })) = true
-test chk(Pi(Fn(Nat, Nat), {f} => Pi(Nat, {n} => Eq(f(n), f(n)))), {_f, _n} => t) = true
-
-// ---- 2. Custom user-defined raw predicates (Option, List, Refine) ----
-
-OptionP := {P} => {v} => triage(true, P, {_l, _r} => false, v)
-none_v := t
-some_v := {x} => t(x)
-test chk(OptionP(Nat), none_v) = true
-test chk(OptionP(Nat), some_v(2)) = true
-test chk(OptionP(Nat), pair(1, 2)) = false
-test chk(Fn(OptionP(Nat), Nat), {o} => triage(0, {n} => succ(n), {_l, _r} => 0, o)) = true
-
-ListP := {P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs))
-test chk(ListP(Nat), nil) = true
-test chk(ListP(Nat), cons(1, cons(2, nil))) = true
-test chk(ListP(Nat), cons(false, nil)) = false
-
-rec list_len := {xs} => if (is_nil(xs)) { 0 } else { succ(list_len(xs.snd)) }
-test chk(Fn(ListP(Nat), Nat), list_len) = true
-
-Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
-PosNat := Refine(Nat, {n} => not(is_zero(n)))
-test chk(PosNat, 1) = true
-test chk(PosNat, 0) = false
-test chk(Fn(PosNat, Nat), {n} => if (is_zero(n)) { 0 } else { nat_pred(n) }) = true
-test chk(Fn(PosNat, Nat), nat_pred) = true
-
-// ---- 3. Equality, Sigma, Pi, Cuts ----
-
-test chk(Eq(0, 0), t) = true
-test chk(Eq(0, 1), t) = false
-test chk(Eq(0, 0), false) = false
-test chk(Fn(Eq(0, 1), Empty), {_p} => t) = true
-test chk(Pi(Nat, {n} => Eq(n, n)), {_n} => t) = true
-test chk(Pi(Nat, {a} => Pi(Nat, {b} => Fn(Eq(a, b), Eq(b, a)))), {_a, _b, _e} => t) = true
-test chk(Pi(Nat, {a} => Pi(Nat, {b} => Fn(Eq(a, b), Eq(succ(a), succ(b))))), {_a, _b, _e} => t) = true
-// Transitive `Eq` and arbitrary-function congruence via `LSubst` propagation in `assume_eq`
-test chk(Pi(Type_0, {A} => Pi(A, {x} => Pi(A, {y} => Pi(A, {z} => Fn(Eq(x, y), Fn(Eq(y, z), Eq(x, z))))))), {_A, _x, _y, _z, _p, _q} => t) = true
-test chk(Pi(Type_0, {A} => Pi(Type_0, {B} => Pi(A, {x} => Pi(A, {y} => Fn(Eq(x, y), Pi(Fn(A, B), {f} => Eq(f(x), f(y)))))))), {_A, _B, _x, _y, _e, _f} => t) = true
-// Deeply nested `Type_1` signature succeeds even at `depth = 0` (`chk_univ` decoupled from `run_split` depth)
-test b_check(0, 512, Type_1, Pi(Type_0, {A} => Pi(Type_0, {R} => Fn(Fn(A, R), Fn(Fn(R, Fn(R, R)), R))))) = true
-
-test chk(Pair(Nat, Bool), pair(2, true)) = true
-test chk(Pair(Nat, Bool), pair(2, 3)) = false
-test chk(Fn(Pair(Nat, Bool), Bool), {p} => p.snd) = true
-test chk(Sigma(Bool, {b} => if (b) { Nat } else { Unit }), pair(true, 1)) = true
-test chk(Sigma(Bool, {b} => if (b) { Nat } else { Unit }), pair(false, t)) = true
-test chk(Sigma(Bool, {b} => if (b) { Nat } else { Unit }), pair(false, 1)) = false
-
-// b_as cut
-id_nat := b_as(Fn(Nat, Nat), {x} => x)
-test chk(Fn(Nat, Nat), {n} => id_nat(n)) = true
-
-// ---- 4. Stratified Cumulative Universes & Polymorphism ----
-
-test chk(Type_0, Any) = true
-test chk(Type_0, Empty) = true
-test chk(Type_0, Nat) = true
-test chk(Type_0, Fn(Nat, Bool)) = true
-test chk(Type_0, Pair(Nat, Bool)) = true
-test chk(Type_0, Eq(0, 1)) = true
-test chk(Type_1, Type_0) = true
-test chk(Type_2, Type_1) = true
-test chk(Type_2, Type_0) = true
-test chk(Type_1, Nat) = true
-
-// Polymorphic identity & function composition via unified Pi!
-PolyId := Pi(Type_0, {A} => Fn(A, A))
-test chk(Type_1, PolyId) = true
-test chk(PolyId, {_A, x} => x) = true
-
-PolyConst := Pi(Type_0, {A} => Pi(Type_0, {B} => Fn(A, Fn(B, A))))
-test chk(PolyConst, {_A, _B, x, _y} => x) = true
-
-// Polymorphic Church numerals
-Church := Pi(Type_0, {A} => Fn(Fn(A, A), Fn(A, A)))
-test chk(Church, {_A, _f, x} => x) = true
-test chk(Church, {_A, f, x} => f(f(x))) = true
-
-// ---- 5. Soundness / Exploit Rejections ----
-
-// Girard's paradox blocked: Type_k : Type_k and Type_{k+1} : Type_k MUST fail!
-test chk(Type_0, Type_0) = false
-test chk(Type_1, Type_1) = false
-test chk(Type_0, Type_1) = false
-test chk(Type_0, PolyId) = false
-
-// Parametricity barriers: cannot inspect opaque `A : Type_0` or `x : A`
-test chk(Pi(Type_0, {A} => Bool), {A} => is_leaf(A)) = false
-test chk(Pi(Type_0, {A} => Bool), {A} => A == Nat) = false
-test chk(Pi(Type_0, {A} => Fn(A, Bool)), {_A, x} => is_leaf(x)) = false
-test chk(Pi(Type_0, {A} => Fn(A, Nat)), {_A, x} => x) = false
-test chk(Pi(Type_0, {A} => Pi(Type_0, {B} => Fn(A, B))), {_A, _B, x} => x) = false
-
-// Non-decreasing recursion & uninhabited types MUST fail
-test chk(Fn(Unit, Empty), {_u} => t) = false
-test chk(Fn(Nat, Empty), fix({self, n} => self(n))) = false
-test chk(Fn(Nat, Empty), fix({self, n} => self(succ(n)))) = false
-rec bad_lex := {a, b} => b_as(Fn(Nat, Empty), if (is_zero(b)) { bad_lex(a) } else { bad_lex(a) })(b)
-test chk(Fn(Nat, Fn(Nat, Empty)), bad_lex) = false
-
-// Adversarial regressions: forged stems, non-leakage across Pi, higher-order opacity, malformed modules
-test chk(t(pair(99, t)), 0) = false
-test chk(Fn(t(pair(99, t)), Empty), {_x} => 0) = false
-test chk(Pi(Fn(Any, Any), {f} => Fn(f(0), Empty)), {_f, _x} => 0) = false
-test chk(Fn(Fn(Nat, Nat), Bool), {f} => is_leaf(f)) = false
-test chk(Pair(Fn(Empty, Empty), Empty), pair(t, t)) = false
-test chk(Pair(Fn(Empty, Empty), Nat), pair(t, 2)) = true
-test chk(Pi(Any, {p} => Pi(Any, {q} => Pair(Fn(Eq(p, q), Any), Eq(p, q)))), {_p, _q} => pair({_e} => t, t)) = false
-test chk(Pi(Any, {p} => Pair(Fn(Eq(p, p), Any), Eq(p, p))), {_p} => pair({_e} => t, t)) = true
-// LNeq regression: `tree_eq` false branch records disequality so `a == b` agrees across both sides of `Eq`
-test chk(Pi(Any, {a} => Pi(Any, {b} => Eq(a == b, a == b))), {_a, _b} => t) = true
-test chk(Pi(Any, {a} => Pi(Any, {b} => Eq(if (a == b) { 1 } else { 2 }, if (a == b) { 1 } else { 2 }))), {_a, _b} => t) = true
-test chk(Pi(Any, {a} => Pi(Any, {b} => Eq(a == b, not(a == b)))), {_a, _b} => t) = false
-test b_check_module(4, 256, t(pair(pair(0, pair(Any, t)), t))) = false
-test b_check_module(4, 256, pair(t(pair(Any, t)), t)) = false
-test b_check_module(4, 256, pair(pair(0, t(Any)), t)) = false
-
-// ---- 6. Wait-type runtime predicate calls & universe/malformed-fork regressions ----
-test Eq(0, 0)(t) = true
-test Eq(0, 1)(t) = false
-test Eq(0, 0)(false) = false
-test Pair(Nat, Bool)(pair(2, true)) = true
-test Pair(Nat, Bool)(pair(2, 3)) = false
-test Pair(Nat, Bool)(0) = false
-test Sigma(Bool, {b} => if (b) { Nat } else { Unit })(pair(true, 1)) = true
-test Sigma(Bool, {b} => if (b) { Nat } else { Unit })(pair(false, 1)) = false
-// Nested Pi / Universe inside Sigma fail closed to `false` (strict Bool) when called as predicates
-test Pair(Nat, Fn(Nat, Nat))(pair(1, succ)) = false
-test Pair(Type_0, Any)(pair(Nat, 0)) = false
-// Refine over Pair works directly now that Pair is a wait-type
-test chk(Refine(Pair(Nat, Nat), {p} => p.fst == p.snd), pair(2, 2)) = true
-test chk(Refine(Pair(Nat, Nat), {p} => p.fst == p.snd), pair(2, 3)) = false
-// Universe stratification on wait-type Sigma and rejection of malformed wait-forks
-test chk(Type_0, Sigma(Type_0, {_A} => Unit)) = false
-test chk(Type_1, Sigma(Type_0, {_A} => Unit)) = true
-test chk(Type_0, t(t(Eq_h), t(t, t))) = false
-test chk(t(t(Eq_h), t(t, t)), t) = false
-test chk(Type_0, t(t(Sigma_h), t(t, t))) = false
-test chk(t(t(Sigma_h), t(t, t)), pair(t, t)) = false
-test chk(Fn(t(t(Eq_h), t(t, t)), Empty), {_x} => 0) = false
-
-// ---- 7. Module checker `b_check_module` ----
-test b_check_module(4, 512,
-	cons(pair(0, pair(Fn(Nat, Nat), succ)),
-	cons(pair(1, pair(PolyId, {_A, x} => x)), nil))) = true
-
-test b_check_module(4, 512,
-	cons(pair(0, pair(Fn(Nat, Nat), succ)),
-	cons(pair(1, pair(Type_0, Type_0)), nil))) = false
-
-// ---- 8. W-types (`W`), well-founded recursion, `WList`, `Free` effects, and row gating ----
+// `Pi`, `Universe`, `W` ARE callable programs emitting the 3 `TyOp` floor effects!
+test is_eff_op(Pi(Bool, {_} => Bool)(not)) = true
+test TyOp.is_forall(eff_op_val(Pi(Bool, {_} => Bool)(not))) = true
+test is_eff_op(Type_0(Nat)) = true
+test TyOp.is_in_univ(eff_op_val(Type_0(Nat))) = true
 WNat := W(Bool, {b} => if (b) { Unit } else { Empty })
-w_zero := pair(false, {_} => t)
-w_succ := {n} => pair(true, {_} => n)
+w_zero := sup(false, {_e} => t)
+w_succ := {n} => sup(true, {_u} => n)
+test is_eff_op(WNat(w_zero)) = true
+test TyOp.is_in_w(eff_op_val(WNat(w_zero))) = true
 
-// Construction, universe stratification, and identity on `W`
-test chk(Type_0, WNat) = true
-test chk(WNat, w_zero) = true
-test chk(WNat, w_succ(w_zero)) = true
-test chk(WNat, w_succ(w_succ(w_zero))) = true
-test chk(WNat, 0) = false
-test chk(WNat, pair(true, 0)) = false
-test chk(Fn(WNat, WNat), {w} => w) = true
-test chk(Fn(WNat, WNat), {w} => w_succ(w)) = true
+// Concrete refuter runs the EXACT same callable type trees!
+test eval_type_concrete(16, Nat, 3) = true
+test eval_type_concrete(16, Nat, false) = false
+test eval_type_concrete(16, Fn(Bool, Bool), not) = true
+test eval_type_concrete(16, Fn(Bool, Bool), {b} => if (b) { 2 } else { true }) = false
+test eval_type_concrete(16, Fn(Nat, Nat), succ) = true
+test eval_type_concrete(16, Fn(Nat, Nat), {_n} => false) = false
 
-// Well-founded structural recursion on `WNat` (1-step and 2-step `LWSub`)
-rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { zero }
-test chk(Fn(WNat, Nat), w_to_nat) = true
-rec w_half := {w} => if (w.fst) { if (w.snd(t).fst) { succ(w_half(w.snd(t).snd(t))) } else { zero } } else { zero }
-test chk(Fn(WNat, Nat), w_half) = true
+// ---- 2. Generic SymMachine with Pluggable `AppRule` ----
 
-// Adversarial W-type exploits: non-decreasing self-call, coinductive `W(Unit, K(Unit))`, universe collapse
-rec w_loop := {w} => w_loop(w)
-test chk(Fn(WNat, Empty), w_loop) = false
-rec w_grow := {w} => w_grow(w_succ(w))
-test chk(Fn(WNat, Empty), w_grow) = false
-WInf := W(Unit, {_} => Unit)
-test chk(Type_0, WInf) = true
-test chk(WInf, fix({self} => pair(t, {_} => self))) = false
-test chk(Fn(WInf, Empty), fix({go, w} => go(w.snd(t)))) = true
+let custom_f := v_sym(99)
+let custom_r := or_rule(rule_rw(custom_f, v_conc(3), v_conc(42)), base_rules(16, nil))
+test m_steps(custom_r, nil, 16, Mach.MRun(custom_f, v_conc(3), nil)) = Mach.MDone(v_conc(42))
+test m_steps(base_rules(16, nil), nil, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
 
-// Boxed `WList(A)`: supports `Nat -> Nat`, `Type_0`, and opaque polymorphic `A : Type_0`!
-WList := {A} => W(Sigma(Bool, {c} => if (c) { A } else { Unit }), {a} => if (a.fst) { Unit } else { Empty })
-wnil := pair(pair(false, t), {_} => t)
-wcons := {hd, tl} => pair(pair(true, hd), {_} => tl)
-test chk(Type_0, WList(Fn(Nat, Nat))) = true
-test chk(Type_0, WList(Type_0)) = false
-test chk(Type_1, WList(Type_0)) = true
-test chk(WList(Fn(Nat, Nat)), wcons(succ, wcons({n} => succ(succ(n)), wnil))) = true
-test chk(WList(Fn(Nat, Nat)), wcons(0, wnil)) = false
-test chk(Fn(WList(Fn(Nat, Nat)), Nat), {xs} => if (xs.fst.fst) { xs.fst.snd(0) } else { 0 }) = true
-test chk(Fn(WList(Fn(Nat, Nat)), Fn(Nat, Nat)),
-	fix({go, xs, x} => if (xs.fst.fst) { go(xs.snd(t), xs.fst.snd(x)) } else { x })) = true
-test chk(Pi(Type_0, {A} => Fn(A, Fn(WList(A), WList(A)))), {_A, hd, tl} => wcons(hd, tl)) = true
-test chk(Pi(Type_0, {A} => Fn(WList(A), Nat)),
-	{_A} => fix({go, xs} => if (xs.fst.fst) { succ(go(xs.snd(t))) } else { zero })) = true
-test chk(Fn(WList(Type_0), WList(Type_0)), {xs} => xs) = true
+// ---- 3. Handler 1 (`H_PURE`): Predicates, Eq, Sigma, Split, StepHyp, Refute ----
 
-// Infinitely branching W-type: algebraic effect tree `Free(Op, Resp, R)` with `ReadNat` (`Resp = Nat`)!
-// Op = Unit (ReadNat), Resp(_) = Nat, R = Nat
-FreeNat := W(Sigma(Bool, {is_op} => if (is_op) { Unit } else { Nat }), {a} => if (a.fst) { Nat } else { Empty })
-eff_pure := {r} => pair(pair(false, r), {_} => t)
-eff_read := {k} => pair(pair(true, t), k)
-test chk(Type_0, FreeNat) = true
-test chk(FreeNat, eff_read({n} => eff_read({m} => eff_pure(succ(n))))) = true
-// Total effect handler feeding constant input `x : Nat` to every `ReadNat`:
-test chk(Fn(FreeNat, Fn(Nat, Nat)),
-	fix({run, m, x} => if (m.fst.fst) { run(m.snd(x), x) } else { m.fst.snd })) = true
+test chk_pure(Any, 42, p_run(32)) = true
+test chk_pure(Unit, t, p_run(32)) = true
+test chk_pure(Bool, true, p_run(32)) = true
+test chk_pure(Bool, false, p_run(32)) = true
+test chk_pure(Nat, 3, p_run(256)) = true
+test chk_pure(Eq(2, 2), t, p_eq(32)) = true
+test chk_pure(Eq(2, 2), t, p_run(64)) = true
+test chk_pure(Pair(Nat, Bool), pair(2, true), p_sigma_intro(64, p_run(128), p_run(64))) = true
+test chk_pure(Pair(Nat, Bool), pair(2, true), p_run(256)) = false  // Sigma requires SigmaIntro in kernel
 
-// Effect-row gating (`ROW_PURE` ⊂ `ROW_BASE` ⊂ `ROW_FULL`)
-chk_r := {r, T, v} => b_check_row(r, 4, 2048, T, v)
-// Pure predicates + wait-typed `Eq`/`Sigma` pass at ALL rows including `ROW_PURE`
-test chk_r(ROW_PURE, Nat, 3) = true
-test chk_r(ROW_PURE, Eq(2, 2), t) = true
-test chk_r(ROW_PURE, Pair(Nat, Bool), pair(1, true)) = true
-// `Pi` & `Universe` rejected at `ROW_PURE`, accepted at `ROW_BASE` and `ROW_FULL`
-test chk_r(ROW_PURE, Fn(Nat, Nat), succ) = false
-test chk_r(ROW_BASE, Fn(Nat, Nat), succ) = true
-test chk_r(ROW_FULL, Fn(Nat, Nat), succ) = true
-test chk_r(ROW_PURE, Type_0, Nat) = false
-test chk_r(ROW_BASE, Type_0, Nat) = true
-test chk_r(ROW_FULL, Type_0, Nat) = true
-// `W` rejected at `ROW_PURE` and `ROW_BASE`, accepted at `ROW_FULL`
-test chk_r(ROW_PURE, WNat, w_zero) = false
-test chk_r(ROW_BASE, WNat, w_zero) = false
-test chk_r(ROW_FULL, WNat, w_zero) = true
-test chk_r(ROW_BASE, Type_0, WNat) = false
-test chk_r(ROW_FULL, Type_0, WNat) = true
-test chk_r(ROW_BASE, Fn(WNat, Nat), w_to_nat) = false
-test chk_r(ROW_FULL, Fn(WNat, Nat), w_to_nat) = true
+// ---- 4. Handler 2 & 3 (`H_BASE = h_pi(h_univ(H_PURE))`): Pi, Polymorphism, Universes ----
+
+// Native Disp do-notation (`<-`) for `not : Bool -> Bool`!
+pf_not_bool := {
+	u <- p_intro_pi(32)
+	b <- p_split(u)
+	if (b == 0) { p_run(64) }
+	else if (b == 1) {
+		_ <- p_step_hyp(u, v_conc(Bool), 64)
+		b2 <- p_split(succ(u))
+		if (b2 == 0) { p_run(64) }
+		else { p_refute(u, v_conc(Bool), 64) }
+	}
+	else { p_refute(u, v_conc(Bool), 64) }
+}
+test chk_base(Fn(Bool, Bool), not, pf_not_bool) = true
+// Progressive gating: `H_PURE` MUST reject `Pi`!
+test chk_pure(Fn(Bool, Bool), not, pf_not_bool) = false
+
+// `succ : Nat -> Nat`
+pf_succ := {
+	_u <- p_intro_pi(32)
+	p_run(128)
+}
+test chk_base(Fn(Nat, Nat), succ, pf_succ) = true
+test chk_pure(Fn(Nat, Nat), succ, pf_succ) = false
+
+// Polymorphic identity `{A : Type_0} -> A -> A`
+poly_id := {_A, x} => x
+pf_poly_id := {
+	_A <- p_intro_pi(32)
+	_x <- p_intro_pi(32)
+	p_abs_hit(64)
+}
+test chk_base(Pi(Type_0, {A} => Fn(A, A)), poly_id, pf_poly_id) = true
+
+// Polymorphic composition `{A, B, C : Type_0} -> (B -> C) -> (A -> B) -> A -> C`
+poly_comp := {_A, _B, _C, g, f, x} => g(f(x))
+pf_poly_comp := {
+	_A <- p_intro_pi(128)
+	_B <- p_intro_pi(128)
+	_C <- p_intro_pi(128)
+	g <- p_intro_pi(128)
+	f <- p_intro_pi(128)
+	x <- p_intro_pi(128)
+	fx <- p_app_pi(v_sym(f), v_sym(x), 64, p_abs_hit(64))
+	_gfx <- p_app_pi(v_sym(g), v_sym(fx), 64, p_abs_hit(64))
+	p_abs_hit(256)
+}
+test chk_base(
+	Pi(Type_0, {A} => Pi(Type_0, {B} => Pi(Type_0, {C} => Fn(Fn(B, C), Fn(Fn(A, B), Fn(A, C)))))),
+	poly_comp,
+	pf_poly_comp
+) = true
+
+// Equality symmetry & transitivity via `assume_ty` + `EqIntro`
+pf_sym := {
+	_A <- p_intro_pi(128)
+	_x <- p_intro_pi(128)
+	_y <- p_intro_pi(128)
+	_e <- p_intro_pi(128)
+	p_eq(128)
+}
+test chk_base(
+	Pi(Type_0, {A} => Pi(A, {x} => Pi(A, {y} => Fn(Eq(x, y), Eq(y, x))))),
+	{_A, _x, _y, _e} => t,
+	pf_sym
+) = true
+
+// Universe formation & cumulativity (`Type_0 : Type_1`, `Fn(Nat, Nat) : Type_0`, `Sigma : Type_0`)
+test chk_base(Type_0, Nat, p_univ_pred(32)) = true
+test chk_base(Type_0, Eq(0, 1), p_univ_eq(32)) = true
+test chk_base(Type_1, Type_0, p_univ_level(32)) = true
+test chk_base(Type_2, Type_1, p_univ_level(32)) = true
+test chk_base(Type_0, Fn(Nat, Nat), p_univ_pi(32, p_univ_pred(32), p_univ_pred(32))) = true
+test chk_base(Type_0, Pair(Nat, Bool), p_univ_sigma(32, p_univ_pred(32), p_univ_pred(32))) = true
+test chk_pure(Type_0, Nat, p_univ_pred(32)) = false
+test chk_pure(Type_1, Type_0, p_univ_level(32)) = false
+
+// ---- 5. Handler 4 (`H_IND = h_ind(H_BASE)`): Structural Recursion & Induction ----
+
+rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+pf_nat_add := {
+	a <- p_intro_rec(64)
+	br <- p_split(a)
+	if (br == 0) {
+		_b <- p_intro_pi(64)
+		p_run(128)
+	}
+	else if (br == 1) { p_refute(a, v_conc(Nat), 128) }
+	else {
+		// a = fork(u1, u2), u1 = succ(a), u2 = succ(succ(a))
+		let u1 := succ(a)
+		let u2 := succ(u1)
+		br_l <- p_split(u1)
+		if (br_l == 0) {
+			_ <- p_step_hyp(a, v_conc(Nat), 128)
+			b <- p_intro_pi(64)
+			fn_r <- p_app_ih(v_conc(nat_add), v_sym(u2), 64, p_run(32))
+			_res <- p_app_pi(v_sym(fn_r), v_sym(b), 64, p_run(32))
+			p_run(256)
+		}
+		else { p_refute(a, v_conc(Nat), 128) }
+	}
+}
+test chk_ind(Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = true
+// Progressive gating: `H_BASE` MUST reject `IntroRec`!
+test chk_base(Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = false
+
+// Cut / Lemma reuse: prove `succ : Nat -> Nat` as a closed cut, then call it!
+pf_twice_succ := {
+	_ <- p_cut(Fn(Nat, Nat), succ, pf_succ)
+	n <- p_intro_pi(32)
+	r1 <- p_app_pi(v_conc(succ), v_sym(n), 32, p_run(32))
+	_r2 <- p_app_pi(v_conc(succ), v_sym(r1), 32, p_run(32))
+	p_run(128)
+}
+test chk_base(Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_succ) = true
+
+// ---- 6. Handler 5 (`H_FULL = h_w(H_IND)`): W-Types & W-Induction ----
+
+pf_w_zero := p_intro_w(64, p_run(32), {
+	_e <- p_intro_pi(32)
+	p_refute(0, v_conc(Empty), 32)
+})
+test chk_full(WNat, w_zero, pf_w_zero) = true
+// Progressive gating: `H_IND` and `H_BASE` MUST reject `W`!
+test chk_ind(WNat, w_zero, pf_w_zero) = false
+test chk_base(WNat, w_zero, pf_w_zero) = false
+
+// `WNat : Type_0` via `UnivW`
+pf_wnat_ty_at := {u} => p_univ_w(32, p_univ_pred(32), {
+	br <- p_split(u)
+	if (br == 0) { p_univ_pred(64) }
+	else if (br == 1) {
+		_ <- p_step_hyp(u, v_conc(Bool), 64)
+		b2 <- p_split(succ(u))
+		if (b2 == 0) { p_univ_pred(64) }
+		else { p_refute(u, v_conc(Bool), 64) }
+	}
+	else { p_refute(u, v_conc(Bool), 64) }
+})
+pf_wnat_ty := pf_wnat_ty_at(0)
+test chk_full(Type_0, WNat, pf_wnat_ty) = true
+test chk_ind(Type_0, WNat, pf_wnat_ty) = false
+
+// W-induction: `w_to_nat : WNat -> Nat`
+rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { 0 }
+pf_w_to_nat := {
+	w <- p_intro_wrec(64)
+	uv <- p_split_w(w, 64)
+	let (u1, u2) := uv
+	br <- p_split(u1)
+	if (br == 0) {
+		// u1 = true (leaf): child `c = u2(t)` is strict W-descendant of `w`!
+		c <- p_w_child(v_sym(u2), v_leaf, 64, p_run(32))
+		_r <- p_app_wih(v_conc(w_to_nat), v_sym(c), 64, p_w_hit(64, pf_wnat_ty_at(succ(c))))
+		p_run(256)
+	}
+	else if (br == 1) {
+		_ <- p_step_hyp(u1, v_conc(Bool), 64)
+		b2 <- p_split(succ(u2))
+		if (b2 == 0) { p_run(128) }
+		else { p_refute(u1, v_conc(Bool), 64) }
+	}
+	else { p_refute(u1, v_conc(Bool), 64) }
+}
+test chk_full(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
+test chk_ind(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = false
+
+// ---- 7. Module Verification (`check_module_eff`) ----
+
+test check_module_eff(H_FULL, 1024, [
+	pair("three", pair(Nat, pair(3, p_run(256)))),
+	pair("succ", pair(Fn(Nat, Nat), pair(succ, pf_succ))),
+	pair("w_zero", pair(WNat, pair(w_zero, pf_w_zero)))
+]) = true
+
+test check_module_eff(H_FULL, 1024, [
+	pair("three", pair(Nat, pair(3, p_run(256)))),
+	pair("lie", pair(Empty, pair(t, eff_pure(true))))
+]) = false
+
+// ---- 8. Soundness & Anti-Forgery Exploit Suite (ALL MUST BE `false`) ----
+
+// `eff_pure(true)` NEVER closes ANY goal!
+test chk_full(Nat, 3, eff_pure(true)) = false
+test chk_full(Empty, t, eff_pure(true)) = false
+test chk_full(Eq(0, 1), t, eff_pure(true)) = false
+
+// Uninhabited types & false equalities
+test chk_full(Empty, t, p_run(64)) = false
+test chk_full(Fn(Unit, Empty), {_u} => t, { _u <- p_intro_pi(32); p_run(64) }) = false
+test chk_full(Eq(0, 1), t, p_eq(64)) = false
+test chk_full(Eq(0, 1), t, p_run(64)) = false
+
+// Unassumed `Refute` MUST fail (cannot refute `Empty` when `Empty` wasn't assumed!)
+test chk_full(Empty, t, p_refute(0, v_conc(Empty), 64)) = false
+
+// Girard's paradox (`Type_k : Type_k`) rejected at every level!
+test chk_full(Type_0, Type_0, p_univ_level(32)) = false
+test chk_full(Type_1, Type_1, p_univ_level(32)) = false
+test chk_full(Type_0, Type_1, p_univ_level(32)) = false
+
+// Girard's paradox by proxy: rogue closure wrapping `Universe(1)`!
+RogueUniv := {x} => if (is_leaf(x)) { true } else { Universe(1)(x) }
+// `RogueUniv : Type_0` is accepted ONLY as a raw predicate (whose meaning is `RogueUniv(v) == true`),
+test chk_full(Type_0, RogueUniv, p_univ_pred(32)) = true
+// so trying to inhabit `RogueUniv` with `Type_0` MUST FAIL under BOTH `UnivLevel` and `Run`!
+test chk_full(RogueUniv, Type_0, p_univ_level(64)) = false
+test chk_full(RogueUniv, Type_0, p_run(64)) = false
+
+// Opaque `Type_0` / parametricity barrier: cannot split an opaque `A : Type_0` or `x : A`!
+test chk_full(Pi(Type_0, {A} => Fn(A, Nat)), {_A, _x} => 0, {
+	_A <- p_intro_pi(32)
+	x <- p_intro_pi(32)
+	_b <- p_split(x)
+	p_run(64)
+}) = false
+test chk_full(Pi(Type_0, {A} => Fn(A, A)), {_A, _x} => 0, {
+	_A <- p_intro_pi(32)
+	_x <- p_intro_pi(32)
+	p_abs_hit(64)
+}) = false
+
+// Non-terminating `fix` rejected (`AppIH` enforces strict subterm!)
+rec spin := {n} => spin(n)
+test chk_full(Fn(Nat, Empty), spin, {
+	n <- p_intro_rec(64)
+	_r <- p_app_ih(v_conc(spin), v_sym(n), 64, p_run(32))
+	p_run(64)
+}) = false
+
+// Leaf-free infinite W-type `W(Unit, K(Unit))` rejected (inductive, not coinductive!)
+InfW := W(Unit, {_u} => Unit)
+rec inf_w := {u} => sup(t, inf_w)
+test chk_full(InfW, inf_w(t), p_intro_w(64, p_run(32), {
+	_u <- p_intro_pi(32)
+	p_run(64)
+})) = false

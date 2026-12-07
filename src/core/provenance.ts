@@ -21,6 +21,22 @@ export type ModuleProvenanceTier = "t0-root" | "t1-certified" | "unverified"
 /// Legacy / refinement-store certification kind (maps 1-to-1 into `TrustTier`).
 export type CertKind = "kernel-certified" | "ts-validated" | "bounded-exhaustive"
 
+/// A single pinned algebraic-effect handler layer in `core/kernel.lock.json`.
+export interface HandlerEntry {
+  name: string
+  hash: string
+}
+
+/// Composed handler stack manifest anchored in `core/kernel.lock.json`.
+export interface HandlerStackProvenance {
+  /// Named stack (`"H_PURE"` | `"H_BASE"` | `"H_IND"` | `"H_FULL"` | `"custom"`).
+  name: string
+  /// Merkle SHA-256 of the composed handler tree executed by `check_module_eff`.
+  stackHash: string
+  /// Ordered individual handler layers (outermost -> `h_fail`), each pinned in `core/kernel.lock.json`.
+  handlers: HandlerEntry[]
+}
+
 /// Canonical provenance record anchoring an artifact back to `core/kernel.lock.json`.
 export interface ProvenanceRecord {
   tier: TrustTier
@@ -29,6 +45,10 @@ export interface ProvenanceRecord {
   certChain: string[]
   /// Pinned `core/kernel.lock.json` hash anchoring `certChain[0]` (present iff `isKernelTrusted(tier)`).
   rootLockHash?: string
+  /// Pinned algebraic-effect handler stack verified by `check_module_eff` (when checked via effect core).
+  handlerStack?: HandlerStackProvenance
+  /// Informational SHA-256 of the UNTRUSTED cert-generator that synthesized the `Eff` proofs (NOT in TCB).
+  certGeneratorHash?: string
 }
 
 /// True iff `tier` is backed by a formal proof chain rooted at `core/kernel.lock.json`.
