@@ -1722,7 +1722,11 @@ theorem tEq_eval_true_inv {a b v : Tree} (h : EvalsTo (tEq a b) v tTrue) :
     evals_S (Eq_h_l1 v) (evals_K _ _) (Eq_h_l2 v (Tree.fork a b))
   have eq : Eq_h_m v (Tree.fork a b) = Tree.leaf := evalsTo_det hev h
   cases v with
-  | leaf => exact ⟨rfl, tree_eq_inv a b eq⟩
+  | leaf =>
+    have h2 : selT (tree_eq_m a b) Tree.leaf (Tree.stem Tree.leaf) = Tree.leaf := eq
+    rcases selT_cases h2 with ⟨ht, _⟩ | ⟨_, hf⟩
+    · exact ⟨rfl, tree_eq_inv a b ht⟩
+    · exact Tree.noConfusion hf
   | stem _ => exact Tree.noConfusion eq
   | fork _ _ => exact Tree.noConfusion eq
 

@@ -1440,8 +1440,9 @@ Lemma tEq_eval_true_inv {a b v : Tree} (h : EvalsTo (tEq a b) v tTrue) :
 Proof.
   pose proof (evals_S (Eq_h_l1 v) (evals_K _ _) (Eq_h_l2 v (TFork a b))) as hEq.
   pose proof (evalsTo_det _ _ _ _ hEq h) as heq.
-  destruct v; simpl in heq; try discriminate heq.
-  split; [reflexivity | exact (tree_eq_inv _ _ heq)].
+  unfold Eq_h_m in heq. simpl in heq.
+  destruct (and_inv heq) as [hl he].
+  split; [exact hl | exact (tree_eq_inv _ _ (proj1 (and_inv he)))].
 Qed.
 
 Lemma m_step_core_sim {rho : list Tree} {f x st tf tx : Tree} {fs : list Frame}

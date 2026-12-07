@@ -17,11 +17,12 @@ export Effect.new("TyOp", <
 	InW    : { dom : Tree, fam : Tree, val : Tree } -> Tree
 >)
 
-Eq_h    := {v, p} => if (is_leaf(v)) { if let Fork(a, b) = p { a == b } else { false } } else { false }
-Sigma_h := {v, p} => if let Fork(v1, v2) = v { if let Fork(A, fam) = p { if (A(v1)) { fam(v1)(v2) } else { false } } else { false } } else { false }
-Pi_h    := {f, p} => if let Fork(A, fam) = p { TyOp.Forall(A, fam, f) } else { false }
+/// Single-triage type-handler heads (executed directly inside symbolic `StepHyp`)
+Eq_h    := {v, p} => triage(triage(false, {_} => false, {a, b} => if (a == b) { true } else { false }, p), {_} => false, {_l, _r} => false, v)
+Sigma_h := {v, p} => triage(false, {_} => false, {v1, v2} => triage(false, {_} => false, {A, fam} => if (A(v1)) { fam(v1)(v2) } else { false }, p), v)
+Pi_h    := {f, p} => triage(false, {_} => false, {A, fam} => TyOp.Forall(A, fam, f), p)
 Univ_h  := {X, k} => TyOp.InUniv(k, X)
-W_h     := {v, p} => if let Fork(A, B) = p { TyOp.InW(A, B, v) } else { false }
+W_h     := {v, p} => triage(false, {_} => false, {A, B} => TyOp.InW(A, B, v), p)
 
 Eq       := {a, b}   => seal(Eq_h, pair(a, b))
 Sigma    := {A, fam} => seal(Sigma_h, pair(A, fam))
