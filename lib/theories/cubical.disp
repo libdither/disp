@@ -14,8 +14,6 @@ raw {
 	open use "../../core/kernel.disp"
 	open use raw "auto.disp"
 
-	let done_op := {op} => eff_op(op, {_} => eff_pure(t))
-
 	// ---- 1. Semantic Cubical & Observational Type Formers ----
 
 	Interval := {x} => Bool(x)
@@ -57,19 +55,19 @@ raw {
 
 	// ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
 
-	let check2 := {steps, p1, p2} => eff_op(ProofOp.Check(steps), {b} => if (is_leaf(b)) { p1 } else { p2 })
+	let check2 := {steps, p1, p2} => ProofOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
 
 	/// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
 	cert_pathI_refl := {_A, _x, pf_x} =>
 		check2(128,
-			eff_op(ProofOp.Check(64), {_i} => pf_x),
+			ProofOp.Check(64).with_k({_i} => pf_x),
 			check2(128,
-				done_op(ProofOp.Check(64)),
-				check2(128, done_op(ProofOp.Check(64)), done_op(ProofOp.Check(64)))))
+				ProofOp.Check(64),
+				check2(128, ProofOp.Check(64), ProofOp.Check(64))))
 
 	/// Cert-generator for any `Equiv(A, B)` witness `e`
 	cert_equiv := {A, B, e} =>
-		auto_cert_row(ROW_BASE, 5, 4096, Equiv(A, B), e)
+		auto_cert_row(ROW_IND, 5, 4096, Equiv(A, B), e)
 
 	check_equiv := {A, B, e} => {
 		let pf_o := cert_equiv(A, B, e)
@@ -79,7 +77,7 @@ raw {
 
 	/// Cert-generator for `ObsPath(T, x, y)` (funext / pair-eta / univalence `Equiv`)
 	cert_obs_path := {T, x, y, w} =>
-		auto_cert_row(ROW_BASE, 5, 4096, ObsPath(T, x, y), w)
+		auto_cert_row(ROW_IND, 5, 4096, ObsPath(T, x, y), w)
 
 	check_obs_path := {T, x, y, w} => {
 		let pf_o := cert_obs_path(T, x, y, w)
@@ -89,7 +87,7 @@ raw {
 
 	/// Cert-generator for `PathI(A, x, y)`
 	cert_pathI := {A, x, y, p} =>
-		auto_cert_row(ROW_BASE, 5, 4096, PathI(A, x, y), p)
+		auto_cert_row(ROW_IND, 5, 4096, PathI(A, x, y), p)
 
 	check_pathI := {A, x, y, p} => {
 		let pf_o := cert_pathI(A, x, y, p)

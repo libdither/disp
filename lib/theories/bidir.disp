@@ -185,7 +185,7 @@ raw {
 		let ty_v := bidir_compile(ty_tm)
 		let val_v := bidir_compile(tm)
 		if (bidir_check(nil, nil, tm, ty_v)) {
-			auto_cert_row(ROW_BASE, 4, 2048, ty_v, val_v)
+			auto_cert_row(ROW_IND, 4, 2048, ty_v, val_v)
 		}
 		else { t }
 	}

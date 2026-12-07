@@ -14,7 +14,6 @@ raw {
 	open use "../../core/kernel.disp"
 
 	let leaf_k := {pf} => {_} => pf
-	let done_op := {op} => eff_op(op, {_} => eff_pure(t))
 	let branch2 := {pt, pf} => {b} => if (is_leaf(b)) { pt } else { pf }
 	let branch3 := {p0, p1, p2} => {b} => if (is_leaf(b)) { p0 } else if (is_leaf(b.snd)) { p1 } else { p2 }
 
@@ -42,8 +41,8 @@ raw {
 					let mh := env_lookup_memo(env, fl, env, f, x)
 					if (is_stem(mh)) { m_deliver(st, v_sym(stem_child(mh))) }
 					else if (v_is_sym(x) && env_has_pair(env, ENV_PRED, x.snd, f)) { m_deliver(st, v_true) }
-					else if (is_fix_val(f) && is_stem(env_lookup_tagged(env, ENV_REC, f))) { Mach.MStuck(f, x, st) }
-					else if (row.w && is_fix_val(f) && is_stem(env_lookup_tagged(env, ENV_WREC, f))) { Mach.MStuck(f, x, st) }
+					else if (row_has(row, Cap.Ind) && is_fix_val(f) && is_stem(env_lookup_tagged(env, ENV_REC, f))) { Mach.MStuck(f, x, st) }
+					else if (row_has(row, Cap.W) && is_fix_val(f) && is_stem(env_lookup_tagged(env, ENV_WREC, f))) { Mach.MStuck(f, x, st) }
 					else if (is_cut(f)) {
 						let p := v_right(v_right(f))
 						if (v_is_conc(p) && is_fork(v_conc_val(p))) {
@@ -88,7 +87,7 @@ raw {
 		if (is_zero(st_t) && is_zero(st_v)) { cont(Goal.new(mt, mv)) }
 		else {
 			let r := cont(Goal.new(mt, mv))
-			if (is_stem(r)) { t(eff_op(ProofOp.StepGoal(st_t, st_v), leaf_k(stem_child(r)))) }
+			if (is_stem(r)) { t(ProofOp.StepGoal(st_t, st_v).with_k(leaf_k(stem_child(r)))) }
 			else { t }
 		}
 
@@ -128,7 +127,7 @@ raw {
 				if (is_stem(r1)) {
 					let r2 := refine_pred_hyp(u_p, P_p, nat_pred(d), f, c2, cont)
 					if (is_stem(r2)) {
-						t(eff_op(ProofOp.Split(u_s), branch3(stem_child(r0), stem_child(r1), stem_child(r2))))
+						t(ProofOp.Split(u_s).with_k(branch3(stem_child(r0), stem_child(r1), stem_child(r2))))
 					}
 					else { t }
 				}
@@ -150,7 +149,7 @@ raw {
 		match m {
 			Mach.MDone(rv) =>
 				if (resolve_head(16, ctx.env, rv) == v_false) {
-					t(done_op(ProofOp.StepHyp(u, P, fl)))
+					t(ProofOp.StepHyp(u, P, fl))
 				}
 				else { cont(ctx) },
 			Mach.MStuck(q, w, st) =>
@@ -160,7 +159,7 @@ raw {
 				else if (is_nil(st) && (is_tree_eq_call(q) || v_is_sym(w))) {
 					let env1 := learn_stuck(ctx.env, q, w)
 					let r := cont(Ctx.new(env1, ctx.next))
-					if (is_stem(r)) { t(eff_op(ProofOp.StepHyp(u, P, fl), leaf_k(stem_child(r)))) }
+					if (is_stem(r)) { t(ProofOp.StepHyp(u, P, fl).with_k(leaf_k(stem_child(r)))) }
 					else { t }
 				}
 				else if (not(is_zero(fl)) && is_tree_eq_call(q) &&
@@ -176,7 +175,7 @@ raw {
 						if (is_stem(rt)) {
 							let rf := refine_pred_hyp(u, P, next_d, nat_pred(fl), cf, cont)
 							if (is_stem(rf)) {
-								t(eff_op(ProofOp.SplitEq(a, b), branch2(stem_child(rt), stem_child(rf))))
+								t(ProofOp.SplitEq(a, b).with_k(branch2(stem_child(rt), stem_child(rf))))
 							}
 							else { t }
 						}
@@ -193,7 +192,7 @@ raw {
 						if (is_stem(rt)) {
 							let rf := finish_br(pf_dead, env_f2, tr_f)
 							if (is_stem(rf)) {
-								t(eff_op(ProofOp.StepHyp(u, P, fl), branch2(stem_child(rt), stem_child(rf))))
+								t(ProofOp.StepHyp(u, P, fl).with_k(branch2(stem_child(rt), stem_child(rf))))
 							}
 							else { t }
 						}
@@ -208,7 +207,7 @@ raw {
 						if (is_stem(rt)) {
 							let rf := finish_br(pf_dead, env_f2, tr_f)
 							if (is_stem(rf)) {
-								t(eff_op(ProofOp.StepHyp(u, P, fl), branch2(stem_child(rt), stem_child(rf))))
+								t(ProofOp.StepHyp(u, P, fl).with_k(branch2(stem_child(rt), stem_child(rf))))
 							}
 							else { t }
 						}
@@ -227,14 +226,14 @@ raw {
 		match m {
 			Mach.MDone(rv) =>
 				if (resolve_head(16, ctx.env, rv) == v_false) {
-					t(done_op(ProofOp.StepHyp(u, P, fl)))
+					t(ProofOp.StepHyp(u, P, fl))
 				}
 				else { cont(ctx) },
 			Mach.MStuck(q, w, st) =>
 				if (is_nil(st) && is_tree_eq_call(q)) {
 					let env1 := learn_stuck(ctx.env, q, w)
 					let r := cont(Ctx.new(env1, ctx.next))
-					if (is_stem(r)) { t(eff_op(ProofOp.StepHyp(u, P, fl), leaf_k(stem_child(r)))) }
+					if (is_stem(r)) { t(ProofOp.StepHyp(u, P, fl).with_k(leaf_k(stem_child(r)))) }
 					else { t }
 				}
 				else if (not(is_zero(fl)) && is_tree_eq_call(q) &&
@@ -247,7 +246,7 @@ raw {
 					if (is_stem(rt)) {
 						let rf := refine_tag_hyp(u, P, nat_pred(fl), cf, cont)
 						if (is_stem(rf)) {
-							t(eff_op(ProofOp.SplitEq(a, b), branch2(stem_child(rt), stem_child(rf))))
+							t(ProofOp.SplitEq(a, b).with_k(branch2(stem_child(rt), stem_child(rf))))
 						}
 						else { t }
 					}
@@ -268,7 +267,7 @@ raw {
 				let m := m_steps_hyp(fl, full_env, false, fl, P, u)
 				match m {
 					Mach.MDone(rv) =>
-						if (resolve_head(16, full_env, rv) == v_false) { t(done_op(ProofOp.StepHyp(u, P, fl))) }
+						if (resolve_head(16, full_env, rv) == v_false) { t(ProofOp.StepHyp(u, P, fl)) }
 						else { try_refute_env(fl, full_env, cur.snd) },
 					_ => try_refute_env(fl, full_env, cur.snd),
 				}
@@ -285,7 +284,7 @@ raw {
 				let (u2, fam, arg) := layer.snd
 				if (not(is_stem(env_lookup_tagged(full_env, ENV_ABS, u2))) &&
 					not(is_stem(env_lookup_tagged(full_env, ENV_PRED, u2))) &&
-					not(is_stem(env_lookup_tagged(full_env, ENV_PI, u2))) &&
+					not(is_stem(env_lookup_tagged(full_env, ENV_PI, v_sym(u2)))) &&
 					not(is_stem(env_lookup_tagged(full_env, ENV_SIGMA, u2))) &&
 					not(is_stem(env_lookup_tagged(full_env, ENV_UNIV, u2))) &&
 					not(is_stem(env_lookup_tagged(full_env, ENV_W, u2))) &&
@@ -300,7 +299,7 @@ raw {
 							else { t(pair(0, pair(u2, b_r))) }
 						},
 						Mach.MStuck(fs, xs, _) =>
-							if (row.pi && is_stem(env_lookup_tagged(full_env, ENV_PI, if (v_is_sym(fs)) { fs.snd } else { fs }))) {
+							if (row_has(row, Cap.Pi) && is_stem(env_lookup_tagged(full_env, ENV_PI, fs))) {
 								t(pair(1, pair(fs, xs)))
 							}
 							else if (is_cut(fs) && v_is_conc(v_right(v_right(fs))) && is_fork(v_conc_val(v_right(v_right(fs))))) {
@@ -330,7 +329,7 @@ raw {
 				let rt := go(next_d, ct, goal)
 				if (is_stem(rt)) {
 					let rf := go(next_d, cf, goal)
-					if (is_stem(rf)) { t(eff_op(ProofOp.SplitEq(a, b), branch2(stem_child(rt), stem_child(rf)))) }
+					if (is_stem(rf)) { t(ProofOp.SplitEq(a, b).with_k(branch2(stem_child(rt), stem_child(rf)))) }
 					else { t }
 				}
 				else { t }
@@ -338,7 +337,7 @@ raw {
 			else { t }
 		}
 		// 2. Structural recursion guard `LRec(f, (A, fam), orig)` -> `AppIH`
-		else if (is_fix_val(f) && is_stem(env_lookup_tagged(ctx.env, ENV_REC, f))) {
+		else if (row_has(row, Cap.Ind) && is_fix_val(f) && is_stem(env_lookup_tagged(ctx.env, ENV_REC, f))) {
 			let (sig, orig) := stem_child(env_lookup_tagged(ctx.env, ENV_REC, f))
 			let (A, fam) := sig
 			if (v_strict_subterm(fl, deep_resolve(16, ctx.env, x), deep_resolve(16, ctx.env, orig))) {
@@ -356,7 +355,7 @@ raw {
 							let env1 := cons(Layer.LMemo(pair(f, x), r), Ty.assume(ctx.env, resolve_head(16, ctx.env, rty0), r))
 							let rest := go(depth, Ctx.new(env1, succ(r)), goal)
 							if (is_stem(rest)) {
-								t(eff_op(ProofOp.App(f, x, fl, stem_child(rx)), leaf_k(stem_child(rest))))
+								t(ProofOp.App(f, x, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
 							}
 							else { t }
 						}
@@ -368,7 +367,7 @@ raw {
 			else { t }
 		}
 		// 3. W-recursion guard `LWRec` -> `AppWIH`
-		else if (row.w && is_fix_val(f) && is_stem(env_lookup_tagged(ctx.env, ENV_WREC, f))) {
+		else if (row_has(row, Cap.W) && is_fix_val(f) && is_stem(env_lookup_tagged(ctx.env, ENV_WREC, f))) {
 			let (sig, orig) := stem_child(env_lookup_tagged(ctx.env, ENV_WREC, f))
 			let (A, fam) := sig
 			let (parent, B) := orig
@@ -381,7 +380,7 @@ raw {
 						let env1 := cons(Layer.LMemo(pair(f, x), r), Ty.assume(ctx.env, stem_child(rty), r))
 						let rest := go(depth, Ctx.new(env1, succ(r)), goal)
 						if (is_stem(rest)) {
-							t(eff_op(ProofOp.App(f, x, fl, stem_child(rx)), leaf_k(stem_child(rest))))
+							t(ProofOp.App(f, x, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
 						}
 						else { t }
 					}
@@ -402,7 +401,7 @@ raw {
 					let env1 := cons(Layer.LPi(v_conc(cf), A, fam), ctx.env)
 					let rest := go(depth, Ctx.new(env1, ctx.next), goal)
 					if (is_stem(rest)) {
-						t(eff_op(ProofOp.Cut(cT, cf, stem_child(rcut)), leaf_k(stem_child(rest))))
+						t(ProofOp.Cut(cT, cf, stem_child(rcut)).with_k(leaf_k(stem_child(rest))))
 					}
 					else { t }
 				}
@@ -411,7 +410,7 @@ raw {
 			else { t }
 		}
 		// 5. W child-fn `LWF` -> `WChild`
-		else if (row.w && v_is_sym(f) && is_stem(env_lookup_tagged(ctx.env, ENV_WF, f.snd))) {
+		else if (row_has(row, Cap.W) && v_is_sym(f) && is_stem(env_lookup_tagged(ctx.env, ENV_WF, f.snd))) {
 			let (parent, shape_v, AB) := stem_child(env_lookup_tagged(ctx.env, ENV_WF, f.snd))
 			let (A, B) := AB
 			let b1_o := eval_mach(fl, ctx.env, fl, Mach.MRun(B, shape_v, nil))
@@ -422,7 +421,7 @@ raw {
 					let env1 := cons(Layer.LMemo(pair(f, x), c), cons(Layer.LWSub(c, parent, B), cons(Layer.LW(c, A, B), ctx.env)))
 					let rest := go(depth, Ctx.new(env1, succ(c)), goal)
 					if (is_stem(rest)) {
-						t(eff_op(ProofOp.App(f, x, fl, stem_child(rx)), leaf_k(stem_child(rest))))
+						t(ProofOp.App(f, x, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
 					}
 					else { t }
 				}
@@ -431,9 +430,8 @@ raw {
 			else { t }
 		}
 		// 6. Assumed `LPi(f, A, fam)` -> `AppPi`
-		else if (row.pi && is_stem(env_lookup_tagged(ctx.env, ENV_PI, if (v_is_sym(f)) { f.snd } else { f }))) {
-			let key := if (v_is_sym(f)) { f.snd } else { f }
-			let (A, fam) := stem_child(env_lookup_tagged(ctx.env, ENV_PI, key))
+		else if (row_has(row, Cap.Pi) && is_stem(env_lookup_tagged(ctx.env, ENV_PI, f))) {
+			let (A, fam) := stem_child(env_lookup_tagged(ctx.env, ENV_PI, f))
 			let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(fam, x, nil))
 			match mfam {
 				Mach.MStuck(ff, xf, _) =>
@@ -448,7 +446,7 @@ raw {
 						let env1 := cons(Layer.LMemo(pair(f, x), r), Ty.assume(ctx.env, resolve_head(16, ctx.env, rty0), r))
 						let rest := go(depth, Ctx.new(env1, succ(r)), goal)
 						if (is_stem(rest)) {
-							t(eff_op(ProofOp.App(f, x, fl, stem_child(rx)), leaf_k(stem_child(rest))))
+							t(ProofOp.App(f, x, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
 						}
 						else { t }
 					}
@@ -479,10 +477,10 @@ raw {
 						refine_tag_hyp(u1, stem_child(p_u1), fl, c_next, {c} => go(depth, c, goal))
 					}
 					else { go(depth, c_next, goal) }
-				if (is_stem(rest)) { t(eff_op(ProofOp.Unpack(u, fl), leaf_k(stem_child(rest)))) }
+				if (is_stem(rest)) { t(ProofOp.Unpack(u, fl).with_k(leaf_k(stem_child(rest)))) }
 				else { t }
 			}
-			else if (row.w && is_stem(w_h)) {
+			else if (row_has(row, Cap.W) && is_stem(w_h)) {
 				let AB := stem_child(w_h)
 				let u1 := ctx.next
 				let u2 := succ(u1)
@@ -490,7 +488,7 @@ raw {
 				let env2 := cons(Layer.LWF(u2, u, v_sym(u1), AB), env1)
 				let env3 := cons(Layer.LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env2)
 				let rest := go(nat_pred(depth), Ctx.new(env3, succ(u2)), goal)
-				if (is_stem(rest)) { t(eff_op(ProofOp.Unpack(u, fl), leaf_k(stem_child(rest)))) }
+				if (is_stem(rest)) { t(ProofOp.Unpack(u, fl).with_k(leaf_k(stem_child(rest)))) }
 				else { t }
 			}
 			else {
@@ -511,7 +509,7 @@ raw {
 					if (is_stem(r1)) {
 						let r2 := do_br(c2)
 						if (is_stem(r2)) {
-							t(eff_op(ProofOp.Split(u), branch3(stem_child(r0), stem_child(r1), stem_child(r2))))
+							t(ProofOp.Split(u).with_k(branch3(stem_child(r0), stem_child(r1), stem_child(r2))))
 						}
 						else { t }
 					}
@@ -534,7 +532,7 @@ raw {
 					let ctx1 := Ctx.new(Ty.assume(ctx.env, A, u), succ(u))
 					go(depth, ctx1, Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)))
 				}
-			if (is_stem(rB)) { t(eff_op(ProofOp.Check(fl), branch2(stem_child(rA), stem_child(rB)))) }
+			if (is_stem(rB)) { t(ProofOp.Check(fl).with_k(branch2(stem_child(rA), stem_child(rB)))) }
 			else { t }
 		}
 		else { t }
@@ -543,7 +541,7 @@ raw {
 	/// Main recursive proof synthesizer: `(row, fl, init_d, depth, allow_snd, ctx, goal) -> Option(Eff)`
 	let rec synth_goal := {row, fl, init_d, depth, allow_snd, ctx, goal} =>
 		if (is_zero(fl)) { t }
-		else if (env_pruned(ctx.env)) { t(done_op(ProofOp.Check(0))) }
+		else if (env_pruned(ctx.env)) { t(ProofOp.Check(0)) }
 		else {
 			let go := {d, c, g} => synth_goal(row, nat_pred(fl), init_d, if (is_nil(c.env)) { init_d } else { d }, true, c, g)
 			let go_nosnd := {d, c, g} => synth_goal(row, nat_pred(fl), init_d, d, false, c, g)
@@ -555,13 +553,12 @@ raw {
 					let (u2, b_ty) := payload
 					let env1 := Ty.assume(ctx.env, b_ty, u2)
 					let rest := go(depth, Ctx.new(env1, ctx.next), goal)
-					if (is_stem(rest)) { t(eff_op(ProofOp.Unpack(u2, fl), leaf_k(stem_child(rest)))) }
+					if (is_stem(rest)) { t(ProofOp.Unpack(u2, fl).with_k(leaf_k(stem_child(rest)))) }
 					else { t }
 				}
 				else if (kind == 1) {
 					let (fs, xs) := payload
-					let key := if (v_is_sym(fs)) { fs.snd } else { fs }
-					let (A_f, fam_f) := stem_child(env_lookup_tagged(ctx.env, ENV_PI, key))
+					let (A_f, fam_f) := stem_child(env_lookup_tagged(ctx.env, ENV_PI, fs))
 					let rx := go_nosnd(depth, ctx, Goal.new(Mach.MDone(A_f), Mach.MDone(xs)))
 					if (is_stem(rx)) {
 						let rty := eval_mach(fl, ctx.env, fl, Mach.MRun(fam_f, xs, nil))
@@ -570,7 +567,7 @@ raw {
 							let env1 := cons(Layer.LMemo(pair(fs, xs), r), Ty.assume(ctx.env, stem_child(rty), r))
 							let rest := go(depth, Ctx.new(env1, succ(r)), goal)
 							if (is_stem(rest)) {
-								t(eff_op(ProofOp.App(fs, xs, fl, stem_child(rx)), leaf_k(stem_child(rest))))
+								t(ProofOp.App(fs, xs, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
 							}
 							else { t }
 						}
@@ -587,7 +584,7 @@ raw {
 						let env1 := cons(Layer.LPi(v_conc(cf), A_c, fam_c), ctx.env)
 						let rest := go(depth, Ctx.new(env1, ctx.next), goal)
 						if (is_stem(rest)) {
-							t(eff_op(ProofOp.Cut(cT, cf, stem_child(rcut)), leaf_k(stem_child(rest))))
+							t(ProofOp.Cut(cT, cf, stem_child(rcut)).with_k(leaf_k(stem_child(rest))))
 						}
 						else { t }
 					}
@@ -605,7 +602,7 @@ raw {
 					_ => t,
 				}
 			if (is_stem(ty_pi)) {
-				if (not(row.pi)) { t }
+				if (not(row_has(row, Cap.Pi))) { t }
 				else {
 					let (A, fam) := stem_child(ty_pi)
 					let (st_v, mv) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
@@ -614,26 +611,26 @@ raw {
 						Mach.MDone(vv0) => {
 							let vv := resolve_head(16, ctx.env, vv0)
 							let Ar := resolve_head(16, ctx.env, A)
-							if (is_fix_val(vv) && row.w && is_stem(Ty.wait_pair(ctx.env, W_h, Ar))) {
+							if (is_fix_val(vv) && row_has(row, Cap.W) && is_stem(Ty.wait_pair(ctx.env, W_h, Ar))) {
 								let (_, wB) := stem_child(Ty.wait_pair(ctx.env, W_h, Ar))
 								let env1 := cons(Layer.LWRec(vv, pair(Ar, fam), pair(u, wB)), Ty.assume(ctx.env, Ar, u))
 								let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
 								let rb := go(depth, Ctx.new(env1, succ(u)), g1)
-								if (is_stem(rb)) { t(eff_op(ProofOp.Check(fl), leaf_k(stem_child(rb)))) }
+								if (is_stem(rb)) { t(ProofOp.Check(fl).with_k(leaf_k(stem_child(rb)))) }
 								else { t }
 							}
-							else if (is_fix_val(vv)) {
+							else if (is_fix_val(vv) && row_has(row, Cap.Ind)) {
 								let env1 := cons(Layer.LRec(vv, pair(A, fam), v_sym(u)), Ty.assume(ctx.env, A, u))
 								let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
 								let rb := go(depth, Ctx.new(env1, succ(u)), g1)
-								if (is_stem(rb)) { t(eff_op(ProofOp.Check(fl), leaf_k(stem_child(rb)))) }
+								if (is_stem(rb)) { t(ProofOp.Check(fl).with_k(leaf_k(stem_child(rb)))) }
 								else { t }
 							}
 							else {
 								let ctx1 := Ctx.new(Ty.assume(ctx.env, A, u), succ(u))
 								let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil))
 								let rb := go(depth, ctx1, g1)
-								if (is_stem(rb)) { t(eff_op(ProofOp.Check(fl), leaf_k(stem_child(rb)))) }
+								if (is_stem(rb)) { t(ProofOp.Check(fl).with_k(leaf_k(stem_child(rb)))) }
 								else { t }
 							}
 						},
@@ -659,15 +656,15 @@ raw {
 								let vv := resolve_head(16, ctx.env, vv0)
 								// 3a. Opaque type variable `X : Type_k`
 								if (v_is_sym(tv) && is_stem(env_lookup_tagged(ctx.env, ENV_UNIV, tv.snd))) {
-									if (row.univ && v_is_sym(vv) && env_has_pair(ctx.env, ENV_ABS, vv.snd, tv.snd)) {
-										t(done_op(ProofOp.Check(fl)))
+									if (row_has(row, Cap.Univ) && v_is_sym(vv) && env_has_pair(ctx.env, ENV_ABS, vv.snd, tv.snd)) {
+										t(ProofOp.Check(fl))
 									}
 									else { t }
 								}
 								// 3b. `Eq(a, b)`
 								else if let Stem(ab) = Ty.wait_pair(ctx.env, Eq_h, tv) {
 									if (v_is_leaf(vv) && check_eq_go(fl, ctx.env, ab.fst, ab.snd) == EQ_YES) {
-										t(done_op(ProofOp.Check(fl)))
+										t(ProofOp.Check(fl))
 									}
 									else { t }
 								}
@@ -679,7 +676,7 @@ raw {
 										let r1 := go(depth, ctx, Goal.new(Mach.MDone(A), Mach.MDone(v1)))
 										if (is_stem(r1)) {
 											let r2 := go(depth, ctx, Goal.new(Mach.MRun(fam, v1, nil), Mach.MDone(v2)))
-											if (is_stem(r2)) { t(eff_op(ProofOp.Check(fl), branch2(stem_child(r1), stem_child(r2)))) }
+											if (is_stem(r2)) { t(ProofOp.Check(fl).with_k(branch2(stem_child(r1), stem_child(r2)))) }
 											else { t }
 										}
 										else { t }
@@ -695,38 +692,38 @@ raw {
 											else { cons(Layer.LSigSnd(u2, fam2, v_sym(u1)), env1) }
 										let env3 := cons(Layer.LSubst(vv.snd, v_fork(v_sym(u1), v_sym(u2))), env2)
 										let rest := go(depth, Ctx.new(env3, succ(u2)), Goal.new(Mach.MDone(tv), Mach.MDone(v_fork(v_sym(u1), v_sym(u2)))))
-										if (is_stem(rest)) { t(eff_op(ProofOp.Unpack(vv.snd, fl), leaf_k(stem_child(rest)))) }
+										if (is_stem(rest)) { t(ProofOp.Unpack(vv.snd, fl).with_k(leaf_k(stem_child(rest)))) }
 										else { t }
 									}
 									else { t }
 								}
 								// 3d. `Universe(lvl)`
 								else if let Stem(lvl) = Ty.univ_level(ctx.env, tv) {
-									if (not(row.univ)) { t }
+									if (not(row_has(row, Cap.Univ))) { t }
 									else if (v_is_sym(vv)) {
 										let hit := env_lookup_tagged(ctx.env, ENV_UNIV, vv.snd)
-										if (is_stem(hit) && not(nat_lt(lvl, stem_child(hit)))) { t(done_op(ProofOp.Check(fl))) }
+										if (is_stem(hit) && not(nat_lt(lvl, stem_child(hit)))) { t(ProofOp.Check(fl)) }
 										else { t }
 									}
-									else if (is_stem(Ty.wait_pair(ctx.env, Eq_h, vv))) { t(done_op(ProofOp.Check(fl))) }
+									else if (is_stem(Ty.wait_pair(ctx.env, Eq_h, vv))) { t(ProofOp.Check(fl)) }
 									else if let Stem(af) = Ty.wait_pair(ctx.env, Sigma_h, vv) {
 										synth_univ_fam(go, fl, depth, ctx, lvl, af.fst, af.snd)
 									}
 									else if let Stem(af) = Ty.wait_pair(ctx.env, Pi_h, vv) {
-										if (row.pi) { synth_univ_fam(go, fl, depth, ctx, lvl, af.fst, af.snd) } else { t }
+										if (row_has(row, Cap.Pi)) { synth_univ_fam(go, fl, depth, ctx, lvl, af.fst, af.snd) } else { t }
 									}
 									else if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, vv) {
-										if (row.w) { synth_univ_fam(go, fl, depth, ctx, lvl, ab.fst, ab.snd) } else { t }
+										if (row_has(row, Cap.W)) { synth_univ_fam(go, fl, depth, ctx, lvl, ab.fst, ab.snd) } else { t }
 									}
 									else if let Stem(j) = Ty.univ_level(ctx.env, vv) {
-										if (nat_lt(j, lvl)) { t(done_op(ProofOp.Check(fl))) } else { t }
+										if (nat_lt(j, lvl)) { t(ProofOp.Check(fl)) } else { t }
 									}
-									else if (Ty.is_pred(8, vv)) { t(done_op(ProofOp.Check(fl))) }
+									else if (Ty.is_pred(vv)) { t(ProofOp.Check(fl)) }
 									else { t }
 								}
 								// 3e. `W(A, B)`
 								else if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, tv) {
-									if (not(row.w)) { t }
+									if (not(row_has(row, Cap.W))) { t }
 									else if (v_is_fork(vv)) {
 										let (A, B) := ab
 										let (a, f) := pair(v_left(vv), v_right(vv))
@@ -734,9 +731,8 @@ raw {
 										if (is_stem(ra)) {
 											let ba_o := eval_mach(fl, ctx.env, fl, Mach.MRun(B, a, nil))
 											if (is_stem(ba_o)) {
-												let k_ty := v_fork(v_stem(v_conc(Pi_h)), v_fork(v_leaf, v_fork(stem_child(ba_o), v_fork(v_leaf, tv))))
-												let rf := go(depth, ctx, Goal.new(Mach.MDone(k_ty), Mach.MDone(f)))
-												if (is_stem(rf)) { t(eff_op(ProofOp.Check(fl), branch2(stem_child(ra), stem_child(rf)))) }
+												let rf := go(depth, ctx, Goal.new(Mach.MDone(Ty.v_fn(stem_child(ba_o), tv)), Mach.MDone(f)))
+												if (is_stem(rf)) { t(ProofOp.Check(fl).with_k(branch2(stem_child(ra), stem_child(rf)))) }
 												else { t }
 											}
 											else { t }
@@ -756,7 +752,7 @@ raw {
 													if (is_stem(rt1)) { rt1 }
 													else { go(depth, ctx, Goal.new(Mach.MDone(v_conc(Type_2)), Mach.MDone(tv))) }
 												}
-											if (is_stem(rty)) { t(eff_op(ProofOp.Check(fl), leaf_k(stem_child(rty)))) }
+											if (is_stem(rty)) { t(ProofOp.Check(fl).with_k(leaf_k(stem_child(rty)))) }
 											else { t }
 										}
 										else { t }
@@ -764,15 +760,15 @@ raw {
 									else { t }
 								}
 								// 3f. Raw predicate `P(v)`
-								else if (Ty.is_pred(8, tv)) {
-									if (v_k_shaped(tv) && v_right(tv) == v_true) { t(done_op(ProofOp.Check(fl))) }
+								else if (Ty.is_pred(tv)) {
+									if (v_k_shaped(tv) && v_right(tv) == v_true) { t(ProofOp.Check(fl)) }
 									else if (v_k_shaped(tv) && v_right(tv) == v_false) { try_refute_env(fl, ctx.env, ctx.env) }
-									else if (v_is_sym(vv) && env_has_pair(ctx.env, ENV_PRED, vv.snd, tv)) { t(done_op(ProofOp.Check(fl))) }
+									else if (v_is_sym(vv) && env_has_pair(ctx.env, ENV_PRED, vv.snd, tv)) { t(ProofOp.Check(fl)) }
 									else {
 										let (_st_p, mp) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(tv, vv, nil))
 										match mp {
 											Mach.MDone(rv) =>
-												if (resolve_head(16, ctx.env, rv) == v_true) { t(done_op(ProofOp.Check(fl))) }
+												if (resolve_head(16, ctx.env, rv) == v_true) { t(ProofOp.Check(fl)) }
 												else { try_refute_env(fl, ctx.env, ctx.env) },
 											Mach.MStuck(fp, xp, _) => handle_stuck(go, row, depth, fl, ctx, goal, fp, xp),
 											_ => t,

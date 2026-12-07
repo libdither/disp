@@ -14,6 +14,8 @@
 
 raw {
 	open use raw "primitives.disp"
+	open use raw "../lib/list.disp"
+	open use raw "../lib/enum.disp"
 
 	eff_pure := {r} => pair(pair(false, r), {_e} => t)
 	eff_op := {op, k} => pair(pair(true, op), k)
@@ -43,4 +45,120 @@ raw {
 			else { eff_op(eff_op_val(m), {r} => peel(h, eff_op_k(m)(r))) }
 		}
 		else { m }
+
+	// ---- Native `Eff` methods, `Handler` combinators, and `Effect.new` builder ----
+	impl Eff {
+		pure :: {r : Tree} -> Eff :=> eff_pure(r)
+		op :: {op : Tree, k : Tree -> Tree} -> Eff :=> eff_op(op, k)
+		perform :: {op : Tree} -> Eff :=> perform(op)
+		bind :: {m : Eff, f : Tree -> Tree} -> Eff :=> eff_bind(m, f)
+		map_val :: {m : Eff, f : Tree -> Tree} -> Eff :=> eff_bind(m, {x} => eff_pure(f(x)))
+		/// Replace the continuation of an `eff_op` computation (e.g. `ProofOp.Split(u).with_k(...)`)
+		with_k :: {m : Eff, k : Tree -> Tree} -> Eff :=>
+			if (is_eff_op(m)) { eff_op(eff_op_val(m), k) } else { m }
+		/// Peel operations from `m` with progressive handler `h(op, k) -> Option(Eff)`
+		peel :: {m : Eff, h : Tree} -> Eff :=> peel(h, m)
+		/// Apply a handler `h` to computation `m`
+		handle :: {m : Eff, h : Tree} -> Tree :=> h(m)
+	}
+
+	let rec chain_handlers :: {hs : List(Tree)} -> Tree :=>
+		if (hs.is_nil) { {_self, _req} => t }
+		else if (hs.tail.is_nil) { hs.head }
+		else {
+			let h1 := hs.head
+			let h2 := chain_handlers(hs.tail)
+			{self, req} => {
+				let r := h1(self, req)
+				if (is_stem(r)) { r } else { h2(self, req) }
+			}
+		}
+
+	impl Handler {
+		/// Deep handler: `on_pure(r)` on pure, `on_op(op, resume)` on op (where `resume(v)` handles `k(v)`).
+		deep :: {on_pure : Tree, on_op : Tree} -> Tree :=>
+			fix({run, m} =>
+				if (is_eff_pure(m)) { on_pure(eff_val(m)) }
+				else if (is_eff_op(m)) { on_op(eff_op_val(m), {v} => run(eff_op_k(m)(v))) }
+				else { on_pure(m) })
+		/// Stateful deep handler: `on_pure(r, s)` on pure, `on_op(op, s, resume)` on op (`resume(v, s2)`).
+		state :: {init : Tree, on_pure : Tree, on_op : Tree} -> Tree :=> {
+			let go := fix({run, s, m} =>
+				if (is_eff_pure(m)) { on_pure(eff_val(m), s) }
+				else if (is_eff_op(m)) { on_op(eff_op_val(m), s, {v, s2} => run(s2, eff_op_k(m)(v))) }
+				else { on_pure(m, s) })
+			go(init)
+		}
+		/// Lift a progressive step `step(op, k) -> Option(Eff)` into a handler `m => peel(step, m)`.
+		peeler :: {step : Tree} -> Tree :=> {m} => peel(step, m)
+		/// Apply handler `h` to computation `m`.
+		apply :: {h : Tree, m : Tree} -> Tree :=> h(m)
+		/// Compose two handlers sequentially (`h1` runs first, then `h2` handles the result).
+		pipe :: {h1 : Tree, h2 : Tree} -> Tree :=> {m} => h2(h1(m))
+		/// Empty modular row-handler (`(self, req) -> Option(Tree)`): leaves every request unhandled.
+		fail :: {self : Tree, req : Tree} -> Tree :=> t
+		/// Modular row-handler fallback: try `h1`; if unhandled (`t`), fall back to `h2`.
+		or :: {h1 : Tree, h2 : Tree} -> Tree :=> {self, req} => {
+			let r := h1(self, req)
+			if (is_stem(r)) { r } else { h2(self, req) }
+		}
+		/// Combine a list of modular row-handlers left-to-right.
+		chain :: {hs : List(Tree)} -> Tree :=> chain_handlers(hs)
+	}
+
+	let mk_eff_ctor :: {tag : Tree, arity : Nat} -> Tree :=>
+		pack_args(arity, {payload} => perform(pair(tag, payload)))
+
+	let rec build_eff_variants :: {is_raw : Bool, tag_of : Tree, dot_prefix : Tree, type_name : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (name, fnames, opt_ret, raw_fields) := decode_variant(vs.head)
+			let unwrapped :=
+				if (is_raw && not(is_stem(opt_ret)) && fnames.is_nil && not(raw_fields.is_nil) && raw_fields.tail.is_nil && is_fork(raw_fields.head) && raw_fields.head.fst == "TFn") {
+					pair([raw_fields.head.snd.fst], raw_fields.head.snd.snd)
+				}
+				else {
+					let ret_desc := if (is_raw && is_stem(opt_ret)) { stem_child(opt_ret) } else { "Tree" }
+					pair(raw_fields, ret_desc)
+				}
+			let (field_descs0, ret_desc) := unwrapped
+			let field_descs := if (is_raw) { field_descs0 } else { field_descs0.map({_} => t) }
+			let fn_arg_descs := if (is_raw) { field_descs0 } else { field_descs0.map({_} => "Tree") }
+			let tag_val := tag_of(name, idx)
+			let is_field := "is_".append(to_snake(name))
+			let ctor_e := bundle_entry(
+				dot_prefix.append(name),
+				mk_eff_ctor(tag_val, field_descs0.length),
+				t,
+				mk_variant_meta(type_name, name, tag_val, fnames, field_descs, [type_expr_meta(mk_fn_desc(fn_arg_descs, t_app("Eff", ret_desc)))]))
+			let pred_e := bundle_entry(
+				dot_prefix.append(is_field),
+				mk_variant_pred(tag_val),
+				t,
+				[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
+			cons(ctor_e, cons(pred_e, build_eff_variants(is_raw, tag_of, dot_prefix, type_name, vs.tail, succ(idx))))
+		}
+
+	let build_effect :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=> {
+		let (schema_opt, s) := split_tagged_schema(spec)
+		let tag_of := pick_tagger(override_opt, schema_opt)
+		let dot_prefix := type_name.append(".")
+		if (is_fork(s) && s.fst == "RawSumSchema") {
+			bundle(build_eff_variants(true, tag_of, dot_prefix, type_name, s.snd, 0))
+		}
+		else {
+			let (_, _, _, _, vs) := s.snd
+			bundle(build_eff_variants(false, tag_of, dot_prefix, type_name, vs, 0))
+		}
+	}
+
+	impl Effect {
+		/// Declare an algebraic effect: auto-performing `Name.Op(...)` constructors (returning `Eff`),
+		/// `Name.is_<op>` predicates, and `match`-compatible variant tags. Honors `enum_tag` in `elab_settings`.
+		new :: {type_name : Tree, spec : Tree} -> Tree :=> build_effect(t, type_name, spec)
+		/// Declare a compact 0-based numeral-tagged effect (`0, 1, 2, ...`).
+		idx :: {type_name : Tree, spec : Tree} -> Tree :=> build_effect(t(tag_by_idx), type_name, spec)
+		/// Declare an effect with a custom tagger `{name, idx} => tag_tree`.
+		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=> build_effect(t(tag_of), type_name, spec)
+	}
 }

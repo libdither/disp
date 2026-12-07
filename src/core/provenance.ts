@@ -35,6 +35,8 @@ export interface HandlerStackProvenance {
   stackHash: string
   /// Ordered individual handler layers (outermost -> `h_fail`), each pinned in `core/kernel.lock.json`.
   handlers: HandlerEntry[]
+  /// Pinned `stack_of_row` SHA-256 from `core/kernel.lock.json` when `name === "custom"`.
+  stackOfRowHash?: string
 }
 
 /// Canonical provenance record anchoring an artifact back to `core/kernel.lock.json`.
