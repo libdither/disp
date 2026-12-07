@@ -296,10 +296,8 @@ theorem check_module_eff_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → 
   | stem _ => intro hr; exact Tree.noConfusion hr
   | fork xl xr _ ihr =>
     intro hr
-    rcases selT_cases hr with ⟨_, hf⟩ | ⟨hns, hrest⟩
-    · exact Tree.noConfusion hf
-    · have hshape := not_false_inv hns
-      obtain ⟨h1, hc1⟩ := and_inv hshape
+    rcases selT_cases hr with ⟨hshape, hrest⟩ | ⟨_, hf⟩
+    · obtain ⟨h1, hc1⟩ := and_inv hshape
       obtain ⟨h2, h3⟩ := and_inv hc1
       obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
       obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
@@ -307,6 +305,7 @@ theorem check_module_eff_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → 
       rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
       · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
       · exact Tree.noConfusion hf
+    · exact Tree.noConfusion hf
 
 theorem check_module_eff_sound_proved :
     ∀ h fuel entries,

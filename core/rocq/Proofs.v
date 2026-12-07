@@ -328,8 +328,7 @@ Proof.
   induction entries as [| s | xl _ xr ihr]; intro hr.
   - exact AllCertNil.
   - discriminate hr.
-  - sel_hyp hr hns hrest; [discriminate hrest |].
-    pose proof (not_false_inv hns) as hshape.
+  - sel_hyp hr hshape hrest; [| discriminate hrest].
     destruct (and_inv hshape) as [h1 hc1].
     destruct (and_inv hc1) as [h2 h3].
     destruct (is_fork_inv h1) as [nm [tvp ->]]. cbn_p_in h2. cbn_p_in h3. cbn_p_in hrest.

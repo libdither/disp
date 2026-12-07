@@ -37,14 +37,14 @@ raw {
 
 	/// Observational `Path(T, x, y)` (funext on `Pi`, pair-eta on `Sigma`, `Equiv` on `Universe`)
 	rec ObsPath := {T, x, y} =>
-		if (is_sigma_ty(v_conc(T))) {
-			let dat := v_conc_val(wait_dat(nil, v_conc(T)))
-			Pair(ObsPath(dat.fst, x.fst, y.fst), ObsPath(dat.snd(x.fst), x.snd, y.snd))
+		if let Stem(af) = Ty.wait_pair(nil, Sigma_h, v_conc(T)) {
+			let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
+			Pair(ObsPath(A, x.fst, y.fst), ObsPath(fam(x.fst), x.snd, y.snd))
 		}
-		else if (is_univ_ty(v_conc(T))) { Equiv(x, y) }
-		else if (is_pi_ty(v_conc(T))) {
-			let dat := v_conc_val(wait_dat(nil, v_conc(T)))
-			Pi(dat.fst, {a} => ObsPath(dat.snd(a), x(a), y(a)))
+		else if (is_stem(Ty.univ_level(nil, v_conc(T)))) { Equiv(x, y) }
+		else if let Stem(af) = Ty.wait_pair(nil, Pi_h, v_conc(T)) {
+			let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
+			Pi(A, {a} => ObsPath(fam(a), x(a), y(a)))
 		}
 		else { Eq(x, y) }
 
@@ -57,13 +57,15 @@ raw {
 
 	// ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
 
+	let check2 := {steps, p1, p2} => eff_op(ProofOp.Check(steps), {b} => if (is_leaf(b)) { p1 } else { p2 })
+
 	/// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
 	cert_pathI_refl := {_A, _x, pf_x} =>
-		done_op(ProofOp.SigmaIntro(128,
-			eff_op(ProofOp.IntroPi(64), {_i} => pf_x),
-			done_op(ProofOp.SigmaIntro(128,
-				done_op(ProofOp.EqIntro(64)),
-				done_op(ProofOp.SigmaIntro(128, done_op(ProofOp.EqIntro(64)), done_op(ProofOp.EqIntro(64))))))))
+		check2(128,
+			eff_op(ProofOp.Check(64), {_i} => pf_x),
+			check2(128,
+				done_op(ProofOp.Check(64)),
+				check2(128, done_op(ProofOp.Check(64)), done_op(ProofOp.Check(64)))))
 
 	/// Cert-generator for any `Equiv(A, B)` witness `e`
 	cert_equiv := {A, B, e} =>

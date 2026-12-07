@@ -20,29 +20,29 @@ open use raw "cubical.disp"
 // ---- 1. Progressive Peeling Tactics (`tactics.disp`) ----
 
 pf_not_tac := peel_tactics({
-	u <- p_intro_pi(64)
+	u <- p_check(64)
 	_b <- by_bool(u, succ(u))
-	p_run(128)
+	p_check(128)
 })
 test check_eff(H_BASE, 2048, Fn(Bool, Bool), not, pf_not_tac) = true
 
 pf_id_unit_tac := peel_tactics({
-	u <- p_intro_pi(64)
+	u <- p_check(64)
 	_ <- by_unit(u)
-	p_run(64)
+	p_check(64)
 })
 test check_eff(H_BASE, 2048, Fn(Unit, Unit), {x} => x, pf_id_unit_tac) = true
 
 rec dbl_t := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl_t(nat_pred(n)))) }
 pf_dbl_tac := peel_tactics({
-	n <- p_intro_rec(64)
+	n <- p_check(64)
 	m <- by_nat(n, succ(n))
 	if (is_stem(m)) {
 		let r := stem_child(m)
-		_ <- p_app_ih(v_conc(dbl_t), v_sym(r), 64, p_run(32))
-		p_run(256)
+		_ <- p_app(v_conc(dbl_t), v_sym(r), 64, p_check(32))
+		p_check(256)
 	}
-	else { p_run(128) }
+	else { p_check(128) }
 })
 test check_eff(H_IND, 2048, Fn(Nat, Nat), dbl_t, pf_dbl_tac) = true
 
@@ -138,7 +138,7 @@ test linear_check(Grade.GGraded(1), dup_pair) = false
 
 // ---- 7. Observational & Cubical Equality (`cubical.disp`) ----
 
-test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, eff_op(ProofOp.Run(128), {_} => eff_pure(t)))) = true
+test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, eff_op(ProofOp.Check(128), {_} => eff_pure(t)))) = true
 test check_pathI(Nat, 3, 3, cub_refl(3)) = true
 test check_pathI(Nat, 0, 1, pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false
 test check_equiv(Bool, Bool, cub_bool_not_equiv) = true
