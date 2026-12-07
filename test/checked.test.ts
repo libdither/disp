@@ -106,8 +106,8 @@ describe("kernel check_module rejections", () => {
     expect(load(`good_u : Type_1 := Type_0`)).not.toThrow()
   }, 120000)
 
-  it("search budgets are configurable via check_with: depth 0 rejects case-splitting recursion", () => {
-    expect(load(`check_module := check_with(0, CHECK_FUEL)
+  it("search budgets are configurable via seed_depth: depth 0 rejects case-splitting recursion", () => {
+    expect(load(`let elab_settings := cons(pair("seed_depth", 0), elab_settings)
 rec twice : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(twice(nat_pred(n)))) }`))
       .toThrow(/failing entry: twice \(/)
   }, 120000)
@@ -488,27 +488,27 @@ raw {
       rec w_loop : {xs : WList(Nat)} -> Nat :=> w_loop(xs)
     `)).toThrow(/failing entry: w_loop \(/)
 
-    // Checking effect-row tiers: ROW_PURE < ROW_BASE < ROW_FULL
+    // Checking effect-row tiers via `seed_row` (direct `t0-root` provenance): ROW_PURE < ROW_BASE < ROW_FULL
     expect(load(`
-      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
       ok_nat : Nat := 3
       ok_eq : Eq(1, 1) := t
       ok_pair : Pair(Nat, Bool) := pair(1, true)
     `)).not.toThrow()
 
     expect(load(`
-      check_module := check_with_row(ROW_PURE, CHECK_DEPTH, CHECK_FUEL)
+      let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
       no_pi : Nat -> Nat := {n} => succ(n)
     `)).toThrow(/failing entry: no_pi \(/)
 
     expect(load(`
-      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
       ok_pi : Nat -> Nat := {n} => succ(n)
       ok_u : Type_1 := Type_0
     `)).not.toThrow()
 
     expect(load(`
-      check_module := check_with_row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL)
+      let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
       no_w : WList(Nat) := wnil
     `)).toThrow(/failing entry: no_w \(/)
   }, 120000)

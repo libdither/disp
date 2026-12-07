@@ -19,6 +19,17 @@ import { fileURLToPath } from "node:url"
 import type { Session } from "../eval/types.js"
 import { spacetimeBackend } from "../eval/spacetime.js"
 import { findMainCheckoutRoot } from "../eval/worktree.js"
+import {
+  isKernelTrusted,
+  provenanceFromCertKind,
+  trustTierOfCertKind,
+  type CertKind,
+  type ProvenanceRecord,
+  type TrustTier,
+} from "../core/provenance.js"
+
+export type { CertKind, ProvenanceRecord, TrustTier }
+export { isKernelTrusted }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, "..", "..")
@@ -40,11 +51,6 @@ export function resolveReadStoreDir(storeDir?: string): string {
 
 export type TargetId = "disp" | "wasm-0" | "spacetime"
 export type ViewTier = 1 | 2
-/// Provenance tier for a stored refinement view:
-/// - `"kernel-certified"`: end-to-end verified in Disp's kernel under `--strict-kernel` (zero TS codegen trust).
-/// - `"ts-validated"`: checked via TS deterministic pass/replay or differential check, not yet pure-kernel end-to-end.
-/// - `"bounded-exhaustive"`: fuzzed / bounded-grid tested only.
-export type CertKind = "kernel-certified" | "ts-validated" | "bounded-exhaustive"
 export type ObjectiveId =
   | "x86-latency"
   | "wasm-compact"
@@ -84,6 +90,21 @@ export interface ProofReceipt {
   rulesUsed?: string[]
   /// Kernel source digest under which this proof was last verified
   verifiedByKernelHash?: string
+  /// Unified `T_0`-rooted provenance record (`src/core/provenance.ts`)
+  provenance?: ProvenanceRecord
+}
+
+/// Resolve a stored view's unified `ProvenanceRecord` (even for older views without `proof.provenance`).
+export function viewProvenance(v: StoredView, expectedKernelHash?: string): ProvenanceRecord {
+  if (expectedKernelHash != null) {
+    return provenanceFromCertKind(v.proof.kind, v.viewHash, v.proof.verifiedByKernelHash, expectedKernelHash)
+  }
+  if (v.proof.provenance) return v.proof.provenance
+  const tier = trustTierOfCertKind(v.proof.kind, true)
+  const kh = v.proof.verifiedByKernelHash
+  return isKernelTrusted(tier) && kh
+    ? { tier, certChain: [kh, v.viewHash], rootLockHash: kh }
+    : { tier, certChain: [] }
 }
 
 export interface RepresentationInfo {
@@ -421,7 +442,14 @@ export class RefinementStore {
       target: input.target,
       arity: input.arity,
       code: input.code,
-      proof: { ...input.proof },
+      proof: {
+        ...input.proof,
+        provenance: input.proof.provenance ?? (
+          input.proof.verifiedByKernelHash
+            ? provenanceFromCertKind(input.proof.kind, viewHash, input.proof.verifiedByKernelHash)
+            : { tier: trustTierOfCertKind(input.proof.kind, true), certChain: [] }
+        ),
+      },
       metrics: { ...input.metrics },
       ...(input.representation ? { representation: { ...input.representation } } : {}),
       ...(input.wasmBytesB64 ? { wasmBytesB64: input.wasmBytesB64 } : {}),
@@ -455,7 +483,7 @@ export class RefinementStore {
       if (!v) continue
       if (opts.target && v.target !== opts.target) continue
       if (opts.tier && v.tier !== opts.tier) continue
-      if (opts.strictKernel && v.proof.kind !== "kernel-certified") continue
+      if (opts.strictKernel && !isKernelTrusted(viewProvenance(v, opts.requireKernelHash).tier)) continue
       if (opts.requireKernelHash && v.proof.verifiedByKernelHash !== opts.requireKernelHash) continue
       if (opts.equivName && v.representation?.equivName !== opts.equivName) continue
       out.push(v)

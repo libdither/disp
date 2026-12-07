@@ -34,9 +34,12 @@ export function wasmEvalAvailable(): boolean { return existsSync(ARTIFACT) }
 /// A Wasm-0/1 run's status, as lib/wasm/eval.disp names it.
 export type WasmStatus = "Done" | "Fuel" | "DivZero" | "OOB" | "Trap" | "Underflow" | "BadLocal"
 
+import { isKernelTrusted, trustTierOfCertKind, type CertKind } from "../core/provenance.js"
+
 /// Provenance tier for a registered Wasm morphism. Under `--strict-kernel` / `DISP_STRICT_KERNEL=1`,
-/// only `"kernel-certified"` morphisms are accepted; `"ts-validated"` and `"bounded-exhaustive"` are refused.
-export type MorphismCertKind = "kernel-certified" | "ts-validated" | "bounded-exhaustive"
+/// only kernel-trusted (`"kernel-certified"` -> `"t1-certified"`) morphisms are accepted;
+/// `"ts-validated"` and `"bounded-exhaustive"` are refused.
+export type MorphismCertKind = CertKind
 
 /// `wasmMeasure`'s report: the graded run (status, value, ops, misses, memory) and, when the
 /// graded run finished, the native one beside it. Words are decimal strings; times are mean ns.
@@ -344,7 +347,7 @@ class WasmEvalSessionImpl implements WasmEvalSession {
     return this.#s.wasmMeasureTree(prog, args, mem, fuel.toString(), reps)
   }
   registerWasmMorphism(spec: number, prog: number, arity: number, certKind: MorphismCertKind = "bounded-exhaustive"): boolean {
-    if (this.strictKernel && certKind !== "kernel-certified") return false
+    if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
     return this.#s.registerWasmMorphism(spec, prog, arity)
   }
   clearWasmMorphisms(): void { this.#s.clearWasmMorphisms() }
