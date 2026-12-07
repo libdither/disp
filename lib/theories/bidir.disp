@@ -96,9 +96,6 @@ raw {
 
 	// ---- 2. Bidirectional `synth` / `check` Typechecker ----
 
-	let is_some := is_stem
-	let from_some := stem_child
-
 	/// Unified bidirectional `synth` (`is_chk = false`) / `check` (`is_chk = true`)
 	rec bidir_go := {is_chk, tenv, venv, tm, ty_v} =>
 		if (is_chk) {
@@ -129,7 +126,7 @@ raw {
 					else { false },
 				_ => {
 					let inf := bidir_go(false, tenv, venv, tm, t)
-					is_some(inf) && from_some(inf) == ty_v
+					is_stem(inf) && stem_child(inf) == ty_v
 				},
 			}
 		}
@@ -151,26 +148,26 @@ raw {
 				BTerm.BEq(_a, _b) => t(Type_0),
 				BTerm.BPi(A, B) => {
 					let tA := bidir_go(false, tenv, venv, A, t)
-					if (is_some(tA) && is_univ_ty(v_conc(from_some(tA)))) {
+					if (is_stem(tA) && is_univ_ty(v_conc(stem_child(tA)))) {
 						let Av := bidir_eval(venv, A)
 						let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
-						if (is_some(tB) && is_univ_ty(v_conc(from_some(tB)))) { tA } else { t }
+						if (is_stem(tB) && is_univ_ty(v_conc(stem_child(tB)))) { tA } else { t }
 					}
 					else { t }
 				},
 				BTerm.BSigma(A, B) => {
 					let tA := bidir_go(false, tenv, venv, A, t)
-					if (is_some(tA) && is_univ_ty(v_conc(from_some(tA)))) {
+					if (is_stem(tA) && is_univ_ty(v_conc(stem_child(tA)))) {
 						let Av := bidir_eval(venv, A)
 						let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
-						if (is_some(tB) && is_univ_ty(v_conc(from_some(tB)))) { tA } else { t }
+						if (is_stem(tB) && is_univ_ty(v_conc(stem_child(tB)))) { tA } else { t }
 					}
 					else { t }
 				},
 				BTerm.BApp(f, a) => {
 					let tf := bidir_go(false, tenv, venv, f, t)
-					if (is_some(tf)) {
-						let tfv := v_conc(from_some(tf))
+					if (is_stem(tf)) {
+						let tfv := v_conc(stem_child(tf))
 						if (is_pi_ty(tfv)) {
 							let dat := wait_dat(nil, tfv)
 							let A := v_conc_val(v_left(dat))
@@ -203,8 +200,8 @@ raw {
 	/// End-to-end bidirectional dependent check verified by pinned `H_IND` in `core/kernel.disp`!
 	bidir_check_verified := {tm, ty_tm} => {
 		let pf_o := bidir_cert(tm, ty_tm)
-		if (is_some(pf_o)) {
-			check_eff(H_IND, 2048, bidir_compile(ty_tm), bidir_compile(tm), from_some(pf_o))
+		if (is_stem(pf_o)) {
+			check_eff(H_IND, 2048, bidir_compile(ty_tm), bidir_compile(tm), stem_child(pf_o))
 		}
 		else { false }
 	}

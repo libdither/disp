@@ -23,8 +23,6 @@ raw {
 
 	let elab_settings := [pair("enum_tag", "idx")]
 
-	let is_some := is_stem
-	let from_some := stem_child
 	let done_op := {op} => eff_op(op, {_} => eff_pure(t))
 
 	// ---- 1. Refinement Predicate Vocabulary ----
@@ -52,7 +50,7 @@ raw {
 		REven,          // Even(n)
 	>)
 
-	nat_ref_ty := {r} =>
+	ref_nat_ty := {r} =>
 		match r {
 			NatRef.RTop => Nat,
 			NatRef.RPos => PosNat,
@@ -61,7 +59,7 @@ raw {
 		}
 
 	/// Decidable refinement subtyping check (`r1 <: r2`)
-	nat_ref_sub := {r1, r2} =>
+	ref_nat_sub := {r1, r2} =>
 		match r2 {
 			NatRef.RTop => true,
 			NatRef.RPos =>
@@ -93,21 +91,21 @@ raw {
 
 	ref_check_val := {A, P, v} => {
 		let pf_o := ref_cert_val(A, P, v)
-		if (is_some(pf_o)) { check_eff(H_PURE, 1024, Refine(A, P), v, from_some(pf_o)) }
+		if (is_stem(pf_o)) { check_eff(H_PURE, 1024, Refine(A, P), v, stem_child(pf_o)) }
 		else { false }
 	}
 
-	/// Generate an `H_IND` coercion cert `id : nat_ref_ty(r1) -> nat_ref_ty(r2)` whenever `nat_ref_sub(r1, r2)`
+	/// Generate an `H_IND` coercion cert `id : ref_nat_ty(r1) -> ref_nat_ty(r2)` whenever `ref_nat_sub(r1, r2)`
 	ref_cert_sub := {r1, r2} =>
-		if (nat_ref_sub(r1, r2)) {
-			auto_cert_row(ROW_BASE, 5, 4096, Fn(nat_ref_ty(r1), nat_ref_ty(r2)), {x} => x)
+		if (ref_nat_sub(r1, r2)) {
+			auto_cert_row(ROW_BASE, 5, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x)
 		}
 		else { t }
 
 	ref_check_sub := {r1, r2} => {
 		let pf_o := ref_cert_sub(r1, r2)
-		if (is_some(pf_o)) {
-			check_eff(H_IND, 4096, Fn(nat_ref_ty(r1), nat_ref_ty(r2)), {x} => x, from_some(pf_o))
+		if (is_stem(pf_o)) {
+			check_eff(H_IND, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x, stem_child(pf_o))
 		}
 		else { false }
 	}
@@ -118,8 +116,8 @@ raw {
 
 	ref_check_fn := {A, P, B, Q, f} => {
 		let pf_o := ref_cert_fn(A, P, B, Q, f)
-		if (is_some(pf_o)) {
-			check_eff(H_IND, 4096, Fn(Refine(A, P), Refine(B, Q)), f, from_some(pf_o))
+		if (is_stem(pf_o)) {
+			check_eff(H_IND, 4096, Fn(Refine(A, P), Refine(B, Q)), f, stem_child(pf_o))
 		}
 		else { false }
 	}
