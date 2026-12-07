@@ -5,6 +5,7 @@
 // declaration guards, and enum/record builders (`bundle`, `Enum`, `Record`, `record_def`).
 raw {
 	open use raw "surface_core.disp"
+	open use raw "../core/eff.disp"
 	open use raw "list.disp"
 	open use raw "enum.disp"
 	open use raw "record.disp"

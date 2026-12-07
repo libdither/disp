@@ -103,15 +103,20 @@ theorem valid_stacks_proved :
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h) := by
   refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_H_FULL, ?_⟩
   intro row h hev
-  have e : h = stack_of_row_c1 row := evalsTo_det hev (stack_of_row_l1 row)
+  have e : h = stack_of_row_m row := evalsTo_det hev (stack_of_row_lift row)
   subst e
-  unfold stack_of_row_c1
-  refine selT_ind (P := ValidStack) (fun _ => valid_H_FULL) (fun _ => ?_)
-  refine selT_ind (P := ValidStack) (fun _ => valid_H_IND) (fun _ => ?_)
-  refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ?_)
-  · exact ValidStack.pi valid_H_PURE (h_pi_l1 _ _ _ H_PURE_l1 H_PURE_l2)
-  · refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => valid_H_PURE)
-    exact ValidStack.univ valid_H_PURE (h_univ_l1 _ _ _ H_PURE_l1 H_PURE_l2)
+  clear hev
+  induction row with
+  | leaf => exact valid_H_PURE
+  | stem _ => exact valid_H_PURE
+  | fork xl xr _ ih =>
+    obtain ⟨hC1, hM, hh1, hh2, _⟩ := validStack_lifted_sound ih
+    unfold stack_of_row_m
+    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.pi ih (h_pi_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
 
 -- ================================================================
 -- 3. `check_eff` Evaluation Bridge & Compositional Soundness
@@ -296,14 +301,16 @@ theorem check_module_eff_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → 
   | stem _ => intro hr; exact Tree.noConfusion hr
   | fork xl xr _ ihr =>
     intro hr
-    rcases selT_cases hr with ⟨hshape, hrest⟩ | ⟨_, hf⟩
-    · obtain ⟨h1, hc1⟩ := and_inv hshape
-      obtain ⟨h2, h3⟩ := and_inv hc1
-      obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
-      obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
-      obtain ⟨v, pf, rfl⟩ := is_fork_inv h3
-      rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
-      · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
+    rcases selT_cases hr with ⟨h1, hr1⟩ | ⟨_, hf⟩
+    · obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
+      rcases selT_cases hr1 with ⟨h2, hr2⟩ | ⟨_, hf⟩
+      · obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
+        rcases selT_cases hr2 with ⟨h3, hrest⟩ | ⟨_, hf⟩
+        · obtain ⟨v, pf, rfl⟩ := is_fork_inv h3
+          rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
+          · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
+          · exact Tree.noConfusion hf
+        · exact Tree.noConfusion hf
       · exact Tree.noConfusion hf
     · exact Tree.noConfusion hf
 

@@ -331,6 +331,37 @@ function exprToCirInner(
     case "sumType": {
       const leafCir: Cir = { tag: "lit", t: elab.cs.leaf() }
       const consCir = (h: Cir, tl: Cir): Cir => cap(cap(leafCir, h), tl)
+      const strListTree = (xs: string[]): Tree => {
+        let cur: Tree = elab.cs.leaf()
+        for (let k = xs.length - 1; k >= 0; k--) cur = elab.cs.fork(stringToTree(xs[k]), cur)
+        return cur
+      }
+      const isEmptyBraces = (ex: Expr | null | undefined): boolean =>
+        ex?.tag === "recValue" && ex.fields.length === 0 && (!(ex as any).members || (ex as any).members.length === 0)
+      const classifyVariant = (v: typeof e.variants[number]): { kind: "pos" | "named" | "eff"; slots: Expr[]; fieldNames: string[]; ret?: Expr } => {
+        if (v.types) return { kind: "pos", slots: v.types, fieldNames: [] }
+        if (v.type == null) return { kind: "pos", slots: [], fieldNames: [] }
+        if (v.type.tag === "recType") {
+          return {
+            kind: "named",
+            slots: v.type.fields.map(f => f.type ?? { tag: "var", name: "Tree" }),
+            fieldNames: v.type.fields.map(f => f.name),
+          }
+        }
+        if (v.type.tag === "binder" && !v.type.fat) {
+          if (v.type.params.length === 1 && v.type.params[0].name == null && isEmptyBraces(v.type.params[0].type))
+            return { kind: "eff", slots: [], fieldNames: [], ret: v.type.body }
+          if (v.type.params.length > 0 && v.type.params.every(p => p.name != null)) {
+            return {
+              kind: "eff",
+              slots: v.type.params.map(p => p.type ?? { tag: "var", name: "Tree" }),
+              fieldNames: v.type.params.map(p => p.name!),
+              ret: v.type.body,
+            }
+          }
+        }
+        return { kind: "pos", slots: [v.type], fieldNames: [] }
+      }
       const descOf = (ty: Expr | null | undefined): Tree => {
         if (!ty) return stringToTree("Tree")
         if (ty.tag === "var") return stringToTree(ty.name.startsWith(SUGAR_PREFIX) ? ty.name.slice(SUGAR_PREFIX.length) : ty.name)
@@ -352,7 +383,7 @@ function exprToCirInner(
         for (let i = e.variants.length - 1; i >= 0; i--) {
           const v = e.variants[i]
           const nameCir: Cir = { tag: "lit", t: stringToTree(v.name) }
-          const slots: Expr[] = v.types ?? (v.type != null ? [v.type] : [])
+          const { slots } = classifyVariant(v)
           let argsCir: Cir = leafCir
           for (let k = slots.length - 1; k >= 0; k--)
             argsCir = consCir(
@@ -376,12 +407,20 @@ function exprToCirInner(
         let variantsCir: Cir = leafCir
         for (let i = e.variants.length - 1; i >= 0; i--) {
           const v = e.variants[i]
-          const nameCir: Cir = { tag: "lit", t: stringToTree(v.name) }
-          const slots: Expr[] = v.types ?? (v.type != null ? [v.type] : [])
+          const cv = classifyVariant(v)
+          let headCir: Cir = { tag: "lit", t: stringToTree(v.name) }
+          if (cv.kind === "named") {
+            headCir = { tag: "lit", t: elab.cs.fork(stringToTree("Named"), elab.cs.fork(stringToTree(v.name), strListTree(cv.fieldNames))) }
+          } else if (cv.kind === "eff") {
+            const retCir = exprToCir(binderToPi(cv.ret!), lookupEntry, resolveUse, sinks)
+            headCir = consCir(
+              { tag: "lit", t: stringToTree("EffOp") },
+              consCir({ tag: "lit", t: stringToTree(v.name) }, consCir({ tag: "lit", t: strListTree(cv.fieldNames) }, retCir)))
+          }
           let argsCir: Cir = leafCir
-          for (let k = slots.length - 1; k >= 0; k--)
-            argsCir = consCir(exprToCir(binderToPi(slots[k]), lookupEntry, resolveUse, sinks), argsCir)
-          variantsCir = consCir(consCir(nameCir, argsCir), variantsCir)
+          for (let k = cv.slots.length - 1; k >= 0; k--)
+            argsCir = consCir(exprToCir(binderToPi(cv.slots[k]), lookupEntry, resolveUse, sinks), argsCir)
+          variantsCir = consCir(consCir(headCir, argsCir), variantsCir)
         }
         const payload = consCir({ tag: "lit", t: ADTT }, consCir({ tag: "lit", t: ImpT }, consCir({ tag: "lit", t: PiT }, consCir({ tag: "lit", t: BoolT }, variantsCir))))
         return wrapTagMode(cap(leafCir, consCir({ tag: "lit", t: stringToTree("CheckedSumSchema") }, payload)))
@@ -390,11 +429,17 @@ function exprToCirInner(
       let rawVariants: Tree = elab.cs.leaf()
       for (let i = e.variants.length - 1; i >= 0; i--) {
         const v = e.variants[i]
-        const slots: Expr[] = v.types ?? (v.type != null ? [v.type] : [])
+        const cv = classifyVariant(v)
+        let headTree: Tree = stringToTree(v.name)
+        if (cv.kind === "named") {
+          headTree = elab.cs.fork(stringToTree("Named"), elab.cs.fork(stringToTree(v.name), strListTree(cv.fieldNames)))
+        } else if (cv.kind === "eff") {
+          headTree = elab.cs.fork(stringToTree("EffOp"), elab.cs.fork(stringToTree(v.name), elab.cs.fork(strListTree(cv.fieldNames), descOf(cv.ret))))
+        }
         let rawArgs: Tree = elab.cs.leaf()
-        for (let k = slots.length - 1; k >= 0; k--)
-          rawArgs = elab.cs.fork(descOf(slots[k]), rawArgs)
-        rawVariants = elab.cs.fork(elab.cs.fork(stringToTree(v.name), rawArgs), rawVariants)
+        for (let k = cv.slots.length - 1; k >= 0; k--)
+          rawArgs = elab.cs.fork(descOf(cv.slots[k]), rawArgs)
+        rawVariants = elab.cs.fork(elab.cs.fork(headTree, rawArgs), rawVariants)
       }
       const rawSchema = elab.cs.stem(elab.cs.fork(stringToTree("RawSumSchema"), rawVariants))
       if (enumTagMode != null) {

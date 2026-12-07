@@ -17,6 +17,7 @@ raw {
 	tag_val_meta :: {tag_val : Tree} -> Tree :=>
 		pair("TagVal", tag_val)
 	type_expr_meta :: {desc : Tree} -> Tree :=> pair("TypeExpr", desc)
+	params_meta :: {names : List(Tree)} -> Tree :=> pair("Params", names)
 	guard_meta :: {g : Tree} -> Tree :=> pair("Guard", g)
 
 	t_app :: {f : Tree, x : Tree} -> Tree :=> pair("TApp", pair(f, x))
@@ -44,7 +45,7 @@ raw {
 	to_snake :: {name : Tree} -> Tree :=> snake_go(true, false, name)
 
 	// ---------------------------------------------------------------- variant constructor, predicate, type & elim builders
-	let rec pack_args :: {n : Nat, k : Tree -> Tree} -> Tree :=>
+	rec pack_args :: {n : Nat, k : Tree -> Tree} -> Tree :=>
 		if (is_zero(n)) { k(t) }
 		else if (is_zero(nat_pred(n))) { {a} => k(a) }
 		else { {a} => pack_args(nat_pred(n), {rest} => k(pair(a, rest))) }
@@ -54,11 +55,11 @@ raw {
 
 	mk_variant_pred :: {tag : Tree} -> Tree :=> {x} => x.fst == tag
 
-	let rec mk_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
+	rec mk_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
 		if (args.is_nil) { ret }
 		else { Pi(args.head, {_} => mk_fn_type(Pi, args.tail, ret)) }
 
-	let rec mk_fn_desc :: {args : List(Tree), ret : Tree} -> Tree :=>
+	rec mk_fn_desc :: {args : List(Tree), ret : Tree} -> Tree :=>
 		if (args.is_nil) { ret }
 		else { t_fn(args.head, mk_fn_desc(args.tail, ret)) }
 
@@ -101,15 +102,15 @@ raw {
 
 	// ---------------------------------------------------------------- high-level enum bundle builders
 	/// Taggers map `(variant_name, 0-based idx)` to the runtime tag tree.
-	let tag_by_name :: {name : Tree, _idx : Nat} -> Tree :=> name
-	let tag_by_idx :: {_name : Tree, idx : Nat} -> Tree :=> idx
+	tag_by_name :: {name : Tree, _idx : Nat} -> Tree :=> name
+	tag_by_idx :: {_name : Tree, idx : Nat} -> Tree :=> idx
 	let resolve_tagger :: {mode : Tree} -> Tree :=>
 		if (mode == "idx") { tag_by_idx }
 		else if (mode == "name") { tag_by_name }
 		else { mode }
 
 	let unwrap_schema :: {s : Tree} -> Tree :=> if (is_stem(s)) { stem_child(s) } else { s }
-	let split_tagged_schema :: {s0 : Tree} -> Tree :=> {
+	split_tagged_schema :: {s0 : Tree} -> Tree :=> {
 		let s := unwrap_schema(s0)
 		if (is_fork(s) && s.fst == "TaggedSumSchema") {
 			let (mode, inner) := s.snd
@@ -117,10 +118,24 @@ raw {
 		}
 		else { pair(t, s) }
 	}
-	let pick_tagger :: {override_opt : Tree, schema_opt : Tree} -> Tree :=>
+	pick_tagger :: {override_opt : Tree, schema_opt : Tree} -> Tree :=>
 		if (is_stem(override_opt)) { stem_child(override_opt) }
 		else if (is_stem(schema_opt)) { stem_child(schema_opt) }
 		else { tag_by_name }
+
+	/// Decode a schema variant entry `(head, fields)` into `(name, field_names, opt_ret, fields)`.
+	decode_variant :: {v : Tree} -> Tree :=> {
+		let (hd, fields) := v
+		if (is_fork(hd) && hd.fst == "Named") {
+			let (name, fnames) := hd.snd
+			pair(name, pair(fnames, pair(t, fields)))
+		}
+		else if (is_fork(hd) && hd.fst == "EffOp") {
+			let (name, fnames, ret) := hd.snd
+			pair(name, pair(fnames, pair(t(ret), fields)))
+		}
+		else { pair(hd, pair([], pair(t, fields))) }
+	}
 
 	let sum_variants :: {s0 : Tree} -> Tree :=> {
 		let (_opt, s) := split_tagged_schema(s0)
@@ -131,26 +146,29 @@ raw {
 	let rec retag_variants :: {tag_of : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
 		if (vs.is_nil) { [] }
 		else {
-			let (name, fields) := vs.head
+			let (name, _fnames, _opt_ret, fields) := decode_variant(vs.head)
 			cons(pair(tag_of(name, idx), fields), retag_variants(tag_of, vs.tail, succ(idx)))
 		}
 
-	let mk_variant_meta :: {owner : Tree, name : Tree, tag_val : Tree, descs : List(Tree), extra : List(Tree)} -> List(Tree) :=> {
-		let base := cons(variant_meta(owner, name, descs), extra)
+	mk_variant_meta :: {owner : Tree, name : Tree, tag_val : Tree, fnames : List(Tree), descs : List(Tree), extra : List(Tree)} -> List(Tree) :=> {
+		let base0 := cons(variant_meta(owner, name, descs), extra)
+		let base := if (fnames.is_nil) { base0 } else { cons(params_meta(fnames), base0) }
 		if (tag_val == name) { base } else { cons(tag_val_meta(tag_val), base) }
 	}
 
 	let rec build_raw_variants :: {tag_of : Tree, dot_prefix : Tree, type_name : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
 		if (vs.is_nil) { [] }
 		else {
-			let (name, field_descs) := vs.head
+			let (name, fnames0, opt_ret, raw_descs) := decode_variant(vs.head)
+			let field_descs := if (is_stem(opt_ret)) { [mk_fn_desc(raw_descs, stem_child(opt_ret))] } else { raw_descs }
+			let fnames := if (is_stem(opt_ret)) { [] } else { fnames0 }
 			let tag_val := tag_of(name, idx)
 			let is_field := "is_".append(to_snake(name))
 			let ctor_e := bundle_entry(
 				dot_prefix.append(name),
 				mk_variant_ctor(tag_val, field_descs.length),
 				t,
-				mk_variant_meta(type_name, name, tag_val, field_descs, [type_expr_meta(mk_fn_desc(field_descs, type_name))]))
+				mk_variant_meta(type_name, name, tag_val, fnames, field_descs, [type_expr_meta(mk_fn_desc(field_descs, type_name))]))
 			let pred_e := bundle_entry(
 				dot_prefix.append(is_field),
 				mk_variant_pred(tag_val),
@@ -162,7 +180,9 @@ raw {
 	let rec build_for_entries :: {tag_of : Tree, Pi : Tree, Bool : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
 		if (vs.is_nil) { [] }
 		else {
-			let (name, field_types) := vs.head
+			let (name, fnames0, opt_ret, raw_types) := decode_variant(vs.head)
+			let field_types := if (is_stem(opt_ret)) { [mk_fn_type(Pi, raw_types, stem_child(opt_ret))] } else { raw_types }
+			let fnames := if (is_stem(opt_ret)) { [] } else { fnames0 }
 			let tag_val := tag_of(name, idx)
 			let is_field := "is_".append(to_snake(name))
 			let null_descs := field_types.map({_} => t)
@@ -170,7 +190,7 @@ raw {
 				dot_prefix.append(name),
 				mk_variant_ctor(tag_val, field_types.length),
 				pair("Some", mk_fn_type(Pi, field_types, ty)),
-				mk_variant_meta(type_name, name, tag_val, null_descs, []))
+				mk_variant_meta(type_name, name, tag_val, fnames, null_descs, []))
 			let pred_e := bundle_entry(
 				dot_prefix.append(is_field),
 				mk_variant_pred(tag_val),
@@ -214,12 +234,12 @@ raw {
 	let rec build_poly_enum_entries :: {tag_of : Tree, PiT : Tree, BoolT : Tree, ImpT : Tree, k : Nat, ty_fn : Tree, vs_of : List(Tree) -> List(Tree), dot_prefix : Tree, type_name : Tree, probe_vs : List(Tree), idx : Nat} -> List(Tree) :=>
 		if (probe_vs.is_nil) { [] }
 		else {
-			let (name, pfields) := probe_vs.head
+			let (name, fnames, _opt_ret, pfields) := decode_variant(probe_vs.head)
 			let tag_val := tag_of(name, idx)
 			let is_field := "is_".append(to_snake(name))
 			let null_descs := pfields.map({_} => t)
 			let ctor_ty := wrap_enum_implicits(ImpT, k, [], {args} => {
-				let (_t, ftys) := nth_elem(vs_of(args), idx, pair(name, []))
+				let (_t, _fn, _or, ftys) := decode_variant(nth_elem(vs_of(args), idx, pair(name, [])))
 				mk_fn_type(PiT, ftys, apply_enum_list(ty_fn, args))
 			})
 			let pred_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
@@ -228,7 +248,7 @@ raw {
 				dot_prefix.append(name),
 				mk_variant_ctor(tag_val, pfields.length),
 				pair("Some", ctor_ty),
-				mk_variant_meta(type_name, name, tag_val, null_descs, []))
+				mk_variant_meta(type_name, name, tag_val, fnames, null_descs, []))
 			let pred_e := bundle_entry(
 				dot_prefix.append(is_field),
 				mk_variant_pred(tag_val),

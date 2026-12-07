@@ -7,14 +7,14 @@ open use raw "sym_machine.disp"
 open use "kernel.disp"
 
 // ---- Local 8-Op Smart Constructors & Helpers ----
-p_check     := {steps} => perform(ProofOp.Check(steps))
-p_check1    := {steps, pf} => eff_op(ProofOp.Check(steps), {_} => pf)
-p_check2    := {steps, p1, p2} => eff_op(ProofOp.Check(steps), {b} => if (is_leaf(b)) { p1 } else { p2 })
-p_app       := {f, x, steps, pf_x} => perform(ProofOp.App(f, x, steps, pf_x))
-p_unpack    := {u, steps} => perform(ProofOp.Unpack(u, steps))
-p_step_hyp  := {u, P, steps} => perform(ProofOp.StepHyp(u, P, steps))
-p_split     := {u} => perform(ProofOp.Split(u))
-p_cut       := {T_cut, v_cut, pf_cut} => perform(ProofOp.Cut(T_cut, v_cut, pf_cut))
+p_check     := ProofOp.Check
+p_check1    := {steps, pf} => ProofOp.Check(steps).with_k({_} => pf)
+p_check2    := {steps, p1, p2} => ProofOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+p_app       := ProofOp.App
+p_unpack    := ProofOp.Unpack
+p_step_hyp  := ProofOp.StepHyp
+p_split     := ProofOp.Split
+p_cut       := ProofOp.Cut
 
 chk_pure := {T, v, pf} => check_eff(H_PURE, 1024, T, v, pf)
 chk_base := {T, v, pf} => check_eff(H_BASE, 1024, T, v, pf)

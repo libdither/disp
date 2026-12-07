@@ -234,6 +234,37 @@ export function resolvePinnedHandlerStack(
   return null
 }
 
+const CAP_INDEX_TO_HANDLER: Record<number, string> = {
+  0: "h_pi",
+  1: "h_univ",
+  2: "h_ind",
+  3: "h_w",
+}
+
+/// Build a pinned `HandlerStackProvenance` for a custom `List(Cap)` row evaluated through pinned `stack_of_row`.
+/// Soundness is guaranteed for EVERY row by Lean 4 + Rocq 9 `valid_stacks_proved`.
+export function resolveCustomRowHandlerStack(
+  stackHash: string,
+  capIndices: number[],
+  root = repoRoot(),
+): HandlerStackProvenance | null {
+  const locks = trustedKernelLocks(root)
+  if (!locks?.defs.stack_of_row) return null
+  const names: string[] = []
+  for (const idx of capIndices) {
+    const hName = CAP_INDEX_TO_HANDLER[idx]
+    if (hName) names.push(hName)
+  }
+  names.push("h_pure", "h_fail")
+  const entries: HandlerEntry[] = []
+  for (const hName of names) {
+    const hHash = locks.handlers[hName]
+    if (!hHash) return null
+    entries.push({ name: hName, hash: hHash })
+  }
+  return { name: "custom", stackHash, handlers: entries, stackOfRowHash: locks.defs.stack_of_row }
+}
+
 /// True when `hash` matches a pinned T_0 root (`check_module_eff` / `b_check_module_row`).
 export function isPinnedRootHash(hash: string, root = repoRoot()): boolean {
   const locks = trustedKernelLocks(root)
@@ -393,9 +424,22 @@ export function verifyReceiptIntegrity(
       return { ok: false, reason: "certChain not anchored at pinned core/kernel.lock.json root" }
     }
     if (receipt.handlerStack) {
-      const pinned = resolvePinnedHandlerStack(receipt.handlerStack.stackHash, root)
-      if (!pinned || pinned.name !== receipt.handlerStack.name) {
-        return { ok: false, reason: "stale or unpinned handlerStack against core/kernel.lock.json" }
+      if (receipt.handlerStack.name === "custom") {
+        const locks = trustedKernelLocks(root)
+        const ok =
+          locks != null &&
+          locks.defs.stack_of_row != null &&
+          receipt.handlerStack.stackOfRowHash === locks.defs.stack_of_row &&
+          receipt.handlerStack.handlers.length >= 2 &&
+          receipt.handlerStack.handlers.every((h) => locks.handlers[h.name] === h.hash)
+        if (!ok) {
+          return { ok: false, reason: "stale or unpinned custom handlerStack against core/kernel.lock.json" }
+        }
+      } else {
+        const pinned = resolvePinnedHandlerStack(receipt.handlerStack.stackHash, root)
+        if (!pinned || pinned.name !== receipt.handlerStack.name) {
+          return { ok: false, reason: "stale or unpinned handlerStack against core/kernel.lock.json" }
+        }
       }
     }
   }
