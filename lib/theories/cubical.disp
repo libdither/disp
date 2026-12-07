@@ -55,15 +55,15 @@ raw {
 
 	// ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
 
-	let check2 := {steps, p1, p2} => ProofOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+	let check2 := {steps, p1, p2} => PureOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
 
 	/// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
 	cert_pathI_refl := {_A, _x, pf_x} =>
 		check2(128,
-			ProofOp.Check(64).with_k({_i} => pf_x),
+			PiOp.Check(64).with_k({_i} => pf_x),
 			check2(128,
-				ProofOp.Check(64),
-				check2(128, ProofOp.Check(64), ProofOp.Check(64))))
+				PureOp.Check(64),
+				check2(128, PureOp.Check(64), PureOp.Check(64))))
 
 	/// Cert-generator for any `Equiv(A, B)` witness `e`
 	cert_equiv := {A, B, e} =>

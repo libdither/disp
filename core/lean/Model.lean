@@ -1991,26 +1991,6 @@ theorem eval_goal_sim {ρ : List Tree} {n : Nat} {fl env goal steps p : Tree} {M
     · exact Tree.noConfusion hf
   · exact Tree.noConfusion hf
 
-theorem done_goal_inv {goal p : Tree} (h : done_goal_m goal = Tree.stem p) :
-    ∃ tv vv, p = Tree.fork tv vv ∧
-      pair_fst_m goal = Tree.fork Tree.leaf tv ∧
-      pair_snd_m goal = Tree.fork Tree.leaf vv := by
-  unfold done_goal_m at h
-  rcases selT_cases h with ⟨h1, h2⟩ | ⟨_, hf⟩
-  · obtain ⟨hfk1, hl1⟩ := and_inv h1
-    obtain ⟨g1, tv, eg1⟩ := is_fork_inv hfk1
-    have eg1l : g1 = Tree.leaf := by rw [eg1] at hl1; exact tree_eq_inv _ _ hl1
-    subst eg1l
-    rcases selT_cases h2 with ⟨h3, h4⟩ | ⟨_, hf⟩
-    · obtain ⟨hfk2, hl2⟩ := and_inv h3
-      obtain ⟨g2, vv, eg2⟩ := is_fork_inv hfk2
-      have eg2l : g2 = Tree.leaf := by rw [eg2] at hl2; exact tree_eq_inv _ _ hl2
-      subst eg2l
-      rw [eg1, eg2] at h4; simp only [pair_snd_m] at h4
-      exact ⟨tv, vv, (Tree.stem.inj h4).symm, eg1, eg2⟩
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
-
 theorem unfold_fix_app_sim {ρ : List Tree} {f x tf tx : Tree}
     (hf : Den ρ f tf) (hx : Den ρ x tx) :
     Sim ρ (unfold_fix_app_m f x) (Machine.run tf tx []) := by

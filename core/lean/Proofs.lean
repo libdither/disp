@@ -83,17 +83,32 @@ theorem b_as_identity_proved :
 theorem valid_H_PURE : ValidStack KernelTree.t_H_PURE :=
   ValidStack.pure ValidStack.fail (h_pure_l1 _ _ _ h_fail_l1 h_fail_l2)
 
-theorem valid_H_BASE : ValidStack KernelTree.t_H_BASE := by
-  have h1 : ValidStack (h_univ_c1 t_H_PURE H_PURE_c1 H_PURE_m) :=
-    ValidStack.univ valid_H_PURE (h_univ_l1 _ _ _ H_PURE_l1 H_PURE_l2)
-  exact ValidStack.pi h1
-    (h_pi_l1 _ _ _ (h_univ_l2 _ _ _ H_PURE_l1 H_PURE_l2) (h_univ_l3 _ _ _ H_PURE_l1 H_PURE_l2))
+theorem valid_stack_caps (row : Tree) : ValidStack (stack_caps_m row) := by
+  induction row with
+  | leaf => exact ValidStack.fail
+  | stem _ => exact ValidStack.fail
+  | fork xl xr _ ih =>
+    obtain ⟨hC1, hM, hh1, hh2, _⟩ := validStack_lifted_sound ih
+    unfold stack_caps_m
+    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.pi ih (h_pi_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
+
+theorem valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row) := by
+  have hc := valid_stack_caps row
+  obtain ⟨hC1, hM, hh1, hh2, _⟩ := validStack_lifted_sound hc
+  exact ValidStack.pure hc (h_pure_l1 _ hC1 hM hh1 hh2)
+
+theorem valid_H_BASE : ValidStack KernelTree.t_H_BASE :=
+  valid_stack_of_row KernelTree.t_ROW_BASE
 
 theorem valid_H_IND : ValidStack KernelTree.t_H_IND :=
-  ValidStack.ind valid_H_BASE (h_ind_l1 _ _ _ H_BASE_l1 H_BASE_l2)
+  valid_stack_of_row KernelTree.t_ROW_IND
 
 theorem valid_H_FULL : ValidStack KernelTree.t_H_FULL :=
-  ValidStack.w valid_H_IND (h_w_l1 _ _ _ H_IND_l1 H_IND_l2)
+  valid_stack_of_row KernelTree.t_ROW_FULL
 
 theorem valid_stacks_proved :
     ValidStack KernelTree.t_H_PURE ∧
@@ -103,20 +118,9 @@ theorem valid_stacks_proved :
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h) := by
   refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_H_FULL, ?_⟩
   intro row h hev
-  have e : h = stack_of_row_m row := evalsTo_det hev (stack_of_row_lift row)
+  have e : h = stack_of_row_m row := evalsTo_det hev (stack_of_row_l1 row)
   subst e
-  clear hev
-  induction row with
-  | leaf => exact valid_H_PURE
-  | stem _ => exact valid_H_PURE
-  | fork xl xr _ ih =>
-    obtain ⟨hC1, hM, hh1, hh2, _⟩ := validStack_lifted_sound ih
-    unfold stack_of_row_m
-    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
-    refine selT_ind (P := ValidStack) (fun _ => ValidStack.pi ih (h_pi_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
+  exact valid_stack_of_row row
 
 -- ================================================================
 -- 3. `check_eff` Evaluation Bridge & Compositional Soundness
