@@ -19,11 +19,12 @@ export interface BundleMethodMeta {
   fullType: Expr | null
 }
 
-/// Variant field-type metadata carried by a computed declaration bundle entry.
+/// Variant field-type and optional runtime tag-tree metadata carried by a computed declaration bundle entry.
 export interface BundleVariantMeta {
   enumType: string
   tag: string
   fieldTypes: (Expr | null)[]
+  tagTree?: Tree
 }
 
 /// Static export/field metadata resolved from a module/record/bundle expression.

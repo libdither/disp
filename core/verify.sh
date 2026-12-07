@@ -148,8 +148,8 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    if [ "$CLOSED_COUNT" -ne 7 ]; then
-      echo "ERROR: --strict failed — expected 7 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
+    if [ "$CLOSED_COUNT" -ne 10 ]; then
+      echo "ERROR: --strict failed — expected 10 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1
     fi
   fi

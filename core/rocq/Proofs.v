@@ -178,6 +178,65 @@ Proof.
   exact (nat_lt_irrefl k (tySem_univ_lt k k P hP)).
 Qed.
 
+Theorem b_no_inf_w_proved :
+  forall depth fuel v,
+    ~ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
+        (tW tUnit (TFork TLeaf tUnit)) v tTrue.
+Proof.
+  intros depth fuel v h.
+  assert (hTy : TySem 0 (tW tUnit (TFork TLeaf tUnit))
+    (WSem (fun x => EvalsTo tUnit x tTrue) (fun _ y => EvalsTo tUnit y tTrue))).
+  { refine (TyW _ _ tUnit (TFork TLeaf tUnit) _ (fun _ y => EvalsTo tUnit y tTrue)
+      tUnit_tySem (fun a _ => ex_intro _ tUnit (evals_K tUnit a)) _).
+    intros a B _ he. rewrite (evalsTo_det _ _ _ _ he (evals_K tUnit a)). exact tUnit_tySem. }
+  pose proof (b_check_sound_proved depth fuel _ v h 0 _ hTy) as hw.
+  clear h.
+  induction hw as [a f _ htot _ IH].
+  destruct (htot TLeaf (is_leaf_l1 TLeaf)) as [y hy].
+  exact (IH TLeaf y (is_leaf_l1 TLeaf) hy).
+Qed.
+
+Lemma b_check_row_eval {row depth fuel T v r : Tree}
+  (h : EvalsTo5 t_b_check_row row depth fuel T v r) : r = b_check_row_m row depth fuel T v.
+Proof.
+  destruct h as [r4 [[r3 [[r2 [[r1 [h1 h2]] h3]] h4]] h5]].
+  rewrite (evalsTo_det _ _ _ _ h1 (b_check_row_l1 row)) in h2.
+  rewrite (evalsTo_det _ _ _ _ h2 (b_check_row_l2 row depth)) in h3.
+  rewrite (evalsTo_det _ _ _ _ h3 (b_check_row_l3 row depth fuel)) in h4.
+  rewrite (evalsTo_det _ _ _ _ h4 (b_check_row_l4 row depth fuel T)) in h5.
+  exact (evalsTo_det _ _ _ _ h5 (b_check_row_l5 row depth fuel T v)).
+Qed.
+
+Theorem b_check_row_sound_proved :
+  forall row depth fuel T v,
+    EvalsTo5 KernelTree.t_b_check_row row (natToTree depth) (natToTree fuel) T v tTrue ->
+    SemInhabits T v.
+Proof.
+  intros row depth fuel T v h lvl P hP.
+  exact (proj1 (bridge (S (flen (natToTree fuel))) lvl T P hP v)
+    (engine_check_row_sound (eq_sym (b_check_row_eval h)))).
+Qed.
+
+Theorem b_check_row_monotone_proved :
+  forall r1 r2 depth fuel T v,
+    RowLe r1 r2 ->
+    EvalsTo5 KernelTree.t_b_check_row r1 (natToTree depth) (natToTree fuel) T v tTrue ->
+    EvalsTo5 KernelTree.t_b_check_row r2 (natToTree depth) (natToTree fuel) T v tTrue.
+Proof.
+  intros r1 r2 depth fuel T v hr h.
+  pose proof (b_check_row_mono hr (eq_sym (b_check_row_eval h))) as hm.
+  exists (b_check_row_c4 r2 (natToTree depth) (natToTree fuel) T).
+  split.
+  - exists (b_check_row_c3 r2 (natToTree depth) (natToTree fuel)).
+    split.
+    + exists (b_check_row_c2 r2 (natToTree depth)).
+      split.
+      * exists (b_check_row_c1 r2). split; [exact (b_check_row_l1 r2) | exact (b_check_row_l2 r2 (natToTree depth))].
+      * exact (b_check_row_l3 r2 (natToTree depth) (natToTree fuel)).
+    + exact (b_check_row_l4 r2 (natToTree depth) (natToTree fuel) T).
+  - unfold tTrue. rewrite <- hm. exact (b_check_row_l5 r2 (natToTree depth) (natToTree fuel) T v).
+Qed.
+
 Lemma b_check_module_eval {depth fuel entries r : Tree}
   (h : EvalsTo3 t_b_check_module depth fuel entries r) :
   r = b_check_module_m depth fuel entries.
@@ -188,8 +247,8 @@ Proof.
   exact (evalsTo_det _ _ _ _ h3 (b_check_module_l3 depth fuel entries)).
 Qed.
 
-Lemma b_check_module_m_sound (depth fuel : Tree) :
-  forall entries, b_check_module_m depth fuel entries = TLeaf -> AllInhabit entries.
+Lemma b_check_module_row_m_sound (row depth fuel : Tree) :
+  forall entries, b_check_module_row_m row depth fuel entries = TLeaf -> AllInhabit entries.
 Proof.
   induction entries as [| c _ | xl _ xr IHr]; intro h.
   - exact AllNil.
@@ -200,7 +259,8 @@ Proof.
     destruct (is_fork_inv h1) as [nm [tv ->]].
     simpl in h2. destruct (is_fork_inv h2) as [T [v ->]].
     simpl in hrest. destruct (and_inv hrest) as [hc htail].
-    exact (AllCons nm T v xr (b_check_m_sound hc) (IHr htail)).
+    assert (hinh : SemInhabits T v) by (intros lvl P hP; exact (proj1 (bridge (S (flen fuel)) lvl T P hP v) (engine_check_row_sound hc))).
+    exact (AllCons nm T v xr hinh (IHr htail)).
 Qed.
 
 Theorem b_check_module_sound_proved :
@@ -209,7 +269,10 @@ Theorem b_check_module_sound_proved :
     AllInhabit entries.
 Proof.
   intros depth fuel entries h.
-  exact (b_check_module_m_sound _ _ entries (eq_sym (b_check_module_eval h))).
+  pose proof (eq_sym (b_check_module_eval h)) as hm.
+  assert (hrow : b_check_module_row_m (TFork TLeaf (TFork TLeaf TLeaf)) (natToTree depth) (natToTree fuel) entries = TLeaf).
+  { destruct entries; [reflexivity | discriminate hm | exact hm]. }
+  exact (b_check_module_row_m_sound _ _ _ entries hrow).
 Qed.
 
 (* ================================================================ *)
@@ -223,6 +286,9 @@ Module BProofs <: B_SPEC.
   Definition b_no_unit_to_empty   := b_no_unit_to_empty_proved.
   Definition b_no_false_eq        := b_no_false_eq_proved.
   Definition b_no_type_in_type    := b_no_type_in_type_proved.
+  Definition b_no_inf_w           := b_no_inf_w_proved.
+  Definition b_check_row_sound    := b_check_row_sound_proved.
+  Definition b_check_row_monotone := b_check_row_monotone_proved.
   Definition b_check_module_sound := b_check_module_sound_proved.
 End BProofs.
 
@@ -232,4 +298,7 @@ Print Assumptions BProofs.b_no_empty.
 Print Assumptions BProofs.b_no_unit_to_empty.
 Print Assumptions BProofs.b_no_false_eq.
 Print Assumptions BProofs.b_no_type_in_type.
+Print Assumptions BProofs.b_no_inf_w.
+Print Assumptions BProofs.b_check_row_sound.
+Print Assumptions BProofs.b_check_row_monotone.
 Print Assumptions BProofs.b_check_module_sound.

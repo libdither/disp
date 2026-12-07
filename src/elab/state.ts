@@ -7,6 +7,7 @@ import type { Session, Budget } from "../eval/types.js"
 import type { Expr } from "../parse.js"
 import type { BundleMethodMeta, BundleVariantMeta } from "../core/frontend.js"
 import { projRoots } from "./cir.js"
+import { variantTagRoots } from "./fields.js"
 import { clearSessionHashMemo } from "./verify-cache.js"
 
 // The evaluator session the elaborator runs on. Set per-call by parseProgram
@@ -177,7 +178,7 @@ export function registerVerifiedRoots(s: Session<Tree>, handles: readonly Tree[]
 
 export function collectSessionRoots(session: Session<Tree>): Tree[] {
   clearSessionHashMemo(session)
-  const roots: Tree[] = [...projRoots(session)]
+  const roots: Tree[] = [...projRoots(session), ...variantTagRoots(session)]
   const vocab = vocabBySession.get(session)
   if (vocab) for (const ids of vocab.values()) for (const t of ids.values()) roots.push(t)
   const verified = verifiedCallRootsBySession.get(session)
@@ -191,6 +192,7 @@ export function collectSessionRoots(session: Session<Tree>): Tree[] {
     if (e.fieldTrees) for (const t of e.fieldTrees) if (t != null) roots.push(t)
     if (e.fieldTypes) for (const t of e.fieldTypes) if (t != null) roots.push(t)
     if (e.fieldGuards) for (const t of e.fieldGuards) if (t != null) roots.push(t)
+    if (e.fieldVariants) for (const v of e.fieldVariants) if (v?.tagTree != null) roots.push(v.tagTree)
     if (e.cert) { roots.push(e.cert.old); roots.push(e.cert.payload) }
     if (e.fieldCerts) for (const c of e.fieldCerts) if (c != null) { roots.push(c.old); roots.push(c.payload) }
   }

@@ -41,6 +41,7 @@ export type SugarName =
   | "seed_root"     // pinned `T_0` (`b_check_module`) tree verified against `core/kernel.lock.json`
   | "seed_depth"    // optional depth override for `seed_root`
   | "seed_fuel"     // optional fuel override for `seed_root`
+  | "enum_tag"      // default enum tag encoding for `< ... >` ("name" | "idx" | custom `{name, idx} => tag`)
 
 // Desugars that emit a var (binder->Pi, match's prod, the parser's eff_bind)
 // mark it with this prefix; exprToCir resolves the mark through sugarTree so

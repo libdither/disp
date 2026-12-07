@@ -148,6 +148,57 @@ theorem b_no_type_in_type_proved :
   obtain ⟨P, hP⟩ := (isTyUpto_lt (Nat.lt_succ_self k)).1 h1
   exact Nat.lt_irrefl k (tySem_univ_lt hP)
 
+theorem b_no_inf_w_proved :
+    ∀ depth fuel v,
+      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
+          (tW tUnit (Tree.fork Tree.leaf tUnit)) v tTrue := by
+  intro depth fuel v h
+  have hTy : TySem 0 (tW tUnit (Tree.fork Tree.leaf tUnit))
+      (WSem (fun x => EvalsTo tUnit x tTrue) (fun _ y => EvalsTo tUnit y tTrue)) :=
+    TySemLevel.w tUnit (Tree.fork Tree.leaf tUnit) _ (fun _ y => EvalsTo tUnit y tTrue)
+      tUnit_tySem (fun a _ => ⟨tUnit, evals_K tUnit a⟩)
+      (fun a B _ he => by rw [evalsTo_det he (evals_K tUnit a)]; exact tUnit_tySem)
+  have hw := b_check_sound_proved depth fuel (tW tUnit (Tree.fork Tree.leaf tUnit)) v h 0 _ hTy
+  clear h
+  induction hw with
+  | sup a f _ htot _ ih =>
+    have hleaf : EvalsTo tUnit Tree.leaf tTrue := is_leaf_l1 Tree.leaf
+    obtain ⟨y, hy⟩ := htot Tree.leaf hleaf
+    exact ih Tree.leaf y hleaf hy
+
+theorem b_check_row_eval {row depth fuel T v r : Tree}
+    (h : EvalsTo5 t_b_check_row row depth fuel T v r) : r = b_check_row_m row depth fuel T v := by
+  obtain ⟨r4, ⟨r3, ⟨r2, ⟨r1, h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  have e1 := evalsTo_det h1 (b_check_row_l1 row); subst e1
+  have e2 := evalsTo_det h2 (b_check_row_l2 row depth); subst e2
+  have e3 := evalsTo_det h3 (b_check_row_l3 row depth fuel); subst e3
+  have e4 := evalsTo_det h4 (b_check_row_l4 row depth fuel T); subst e4
+  exact evalsTo_det h5 (b_check_row_l5 row depth fuel T v)
+
+theorem b_check_row_m_sound {row depth fuel T v : Tree}
+    (h : b_check_row_m row depth fuel T v = Tree.leaf) : SemInhabits T v := by
+  intro lvl P hP
+  exact (bridge (flen fuel + 1) hP v).1 (engine_check_row_sound h)
+
+theorem b_check_row_sound_proved :
+    ∀ row depth fuel T v,
+      EvalsTo5 KernelTree.t_b_check_row row (natToTree depth) (natToTree fuel) T v tTrue →
+      SemInhabits T v := by
+  intro row depth fuel T v h
+  exact b_check_row_m_sound (b_check_row_eval h).symm
+
+theorem b_check_row_monotone_proved :
+    ∀ r1 r2 depth fuel T v,
+      RowLe r1 r2 →
+      EvalsTo5 KernelTree.t_b_check_row r1 (natToTree depth) (natToTree fuel) T v tTrue →
+      EvalsTo5 KernelTree.t_b_check_row r2 (natToTree depth) (natToTree fuel) T v tTrue := by
+  intro r1 r2 depth fuel T v hr h1
+  have hm := b_check_row_mono hr (b_check_row_eval h1).symm
+  unfold tTrue
+  rw [← hm]
+  exact ⟨_, ⟨_, ⟨_, ⟨_, b_check_row_l1 r2, b_check_row_l2 r2 _⟩, b_check_row_l3 r2 _ _⟩,
+    b_check_row_l4 r2 _ _ T⟩, b_check_row_l5 r2 _ _ T v⟩
+
 theorem b_check_module_eval {depth fuel entries r : Tree}
     (h : EvalsTo3 t_b_check_module depth fuel entries r) :
     r = b_check_module_m depth fuel entries := by
@@ -156,8 +207,8 @@ theorem b_check_module_eval {depth fuel entries r : Tree}
   have e2 := evalsTo_det h2 (b_check_module_l2 depth fuel); subst e2
   exact evalsTo_det h3 (b_check_module_l3 depth fuel entries)
 
-theorem b_check_module_m_sound (depth fuel : Tree) :
-    ∀ entries, b_check_module_m depth fuel entries = Tree.leaf → AllInhabit entries := by
+theorem b_check_module_row_m_sound (row depth fuel : Tree) :
+    ∀ entries, b_check_module_row_m row depth fuel entries = Tree.leaf → AllInhabit entries := by
   intro entries
   induction entries with
   | leaf => intro _; exact AllInhabit.nil
@@ -171,14 +222,22 @@ theorem b_check_module_m_sound (depth fuel : Tree) :
       obtain ⟨nm, tv, rfl⟩ := is_fork_inv h1
       obtain ⟨T, v, rfl⟩ := is_fork_inv h2
       obtain ⟨hc, htail⟩ := and_inv hrest
-      exact AllInhabit.cons nm T v xr (b_check_m_sound hc) (ihr htail)
+      exact AllInhabit.cons nm T v xr (b_check_row_m_sound hc) (ihr htail)
 
 theorem b_check_module_sound_proved :
     ∀ depth fuel entries,
       EvalsTo3 KernelTree.t_B (natToTree depth) (natToTree fuel) entries tTrue →
       AllInhabit entries := by
   intro depth fuel entries h
-  exact b_check_module_m_sound _ _ entries (b_check_module_eval h).symm
+  have hm : b_check_module_m (natToTree depth) (natToTree fuel) entries = Tree.leaf :=
+    (b_check_module_eval h).symm
+  have hrow : b_check_module_row_m (Tree.fork Tree.leaf (Tree.fork Tree.leaf Tree.leaf))
+      (natToTree depth) (natToTree fuel) entries = Tree.leaf := by
+    cases entries with
+    | leaf => rfl
+    | stem _ => exact Tree.noConfusion hm
+    | fork _ _ => exact hm
+  exact b_check_module_row_m_sound _ _ _ entries hrow
 
 -- ================================================================
 -- 3. Complete `BSpec` bundle + axiom audit
@@ -191,6 +250,9 @@ theorem bProofs : BSpec where
   b_no_unit_to_empty   := b_no_unit_to_empty_proved
   b_no_false_eq        := b_no_false_eq_proved
   b_no_type_in_type    := b_no_type_in_type_proved
+  b_no_inf_w           := b_no_inf_w_proved
+  b_check_row_sound    := b_check_row_sound_proved
+  b_check_row_monotone := b_check_row_monotone_proved
   b_check_module_sound := b_check_module_sound_proved
 
 #print axioms b_as_identity_proved

@@ -12,7 +12,7 @@ import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.j
 import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker, exprMentions } from "./sugar.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
-import { qualified, pickOwner, typeOf, typeName, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, isRegisteredVariant } from "./fields.js"
+import { qualified, pickOwner, typeOf, typeName, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, lookupVariantTagTree, isRegisteredVariant } from "./fields.js"
 
 // Local aliases: exprToCir produces strictly S/K/I-free CoreExpr nodes.
 type Cir = CoreExpr
@@ -362,6 +362,11 @@ function exprToCirInner(
         }
         return cap({ tag: "lit", t: CoproductTree }, variantsCir)
       }
+      const enumTagMode = sugarTree(lookupEntry, "enum_tag")
+      const wrapTagMode = (schemaCir: Cir): Cir =>
+        enumTagMode != null
+          ? cap(leafCir, consCir({ tag: "lit", t: stringToTree("TaggedSumSchema") }, consCir({ tag: "lit", t: enumTagMode }, schemaCir)))
+          : schemaCir
       // Live kernel checked sum schema: carries `elab_settings`-resolved `(ADT, Implicit, Pi, Bool)` + compiled variants.
       const ADTT = sinks?.raw ? undefined : sugarTree(lookupEntry, "ADT")
       const ImpT = sinks?.raw ? undefined : sugarTree(lookupEntry, "Implicit")
@@ -379,7 +384,7 @@ function exprToCirInner(
           variantsCir = consCir(consCir(nameCir, argsCir), variantsCir)
         }
         const payload = consCir({ tag: "lit", t: ADTT }, consCir({ tag: "lit", t: ImpT }, consCir({ tag: "lit", t: PiT }, consCir({ tag: "lit", t: BoolT }, variantsCir))))
-        return cap(leafCir, consCir({ tag: "lit", t: stringToTree("CheckedSumSchema") }, payload))
+        return wrapTagMode(cap(leafCir, consCir({ tag: "lit", t: stringToTree("CheckedSumSchema") }, payload)))
       }
       // Raw / kernel-less sum schema: stringified slot descriptors without resolving unbound type names.
       let rawVariants: Tree = elab.cs.leaf()
@@ -391,7 +396,11 @@ function exprToCirInner(
           rawArgs = elab.cs.fork(descOf(slots[k]), rawArgs)
         rawVariants = elab.cs.fork(elab.cs.fork(stringToTree(v.name), rawArgs), rawVariants)
       }
-      return { tag: "lit", t: elab.cs.stem(elab.cs.fork(stringToTree("RawSumSchema"), rawVariants)) }
+      const rawSchema = elab.cs.stem(elab.cs.fork(stringToTree("RawSumSchema"), rawVariants))
+      if (enumTagMode != null) {
+        return { tag: "lit", t: elab.cs.stem(elab.cs.fork(stringToTree("TaggedSumSchema"), elab.cs.fork(enumTagMode, rawSchema))) }
+      }
+      return { tag: "lit", t: rawSchema }
     }
     case "recValue": {
       // If this recValue has members (let/test/open alongside fields),
@@ -675,6 +684,7 @@ function exprToCirInner(
         }
         return {
           pat: a.pat,
+          enumType: a.enumType ?? null,
           binders: a.binders,
           bound,
           bodyCir: withLocals(locals, () => exprToCir(a.body, look, resolveUse, sinks)),
@@ -831,45 +841,87 @@ function exprToCirInner(
       const pairFstLit: Cir = { tag: "lit", t: pairFstTree }
       const pairSndLit: Cir = { tag: "lit", t: pairSndTree }
 
+      const countTopUses = (c: Cir, target: string, underLam = false): { count: number; underLam: boolean } => {
+        switch (c.tag) {
+          case "lit": return { count: 0, underLam: false }
+          case "var": return c.name === target ? { count: 1, underLam } : { count: 0, underLam: false }
+          case "app": {
+            const l = countTopUses(c.f, target, underLam)
+            const r = countTopUses(c.x, target, underLam)
+            return { count: l.count + r.count, underLam: l.underLam || r.underLam }
+          }
+          case "lam":
+            if (c.x === target) return { count: 0, underLam: false }
+            return countTopUses(c.body, target, true)
+        }
+      }
+      const substTop = (c: Cir, subs: Map<string, Cir>): Cir => {
+        if (subs.size === 0) return c
+        switch (c.tag) {
+          case "lit": case "lam": return c
+          case "var": return subs.get(c.name) ?? c
+          case "app": return cap(substTop(c.f, subs), substTop(c.x, subs))
+        }
+      }
+
       const variantArmBody = (a: typeof arms[number]): Cir => {
         if (a.pat === "_") return a.bodyCir
         const active = a.binders.map((b, k) => ({ b, k })).filter(x => x.b !== "_")
         if (active.length === 0) return a.bodyCir
         const payload = cap(pairSndLit, sExpr)
-        if (a.binders.length === 1) {
-          return cap({ tag: "lam", x: active[0].b, body: a.bodyCir }, payload)
-        }
-        const pVar = freshFor("__mp", a.bodyCir)
-        let lam: Cir = a.bodyCir
-        for (let idx = active.length - 1; idx >= 0; idx--)
-          lam = { tag: "lam", x: active[idx].b, body: lam }
-        let appd: Cir = lam
-        for (const { k } of active) {
-          let cur: Cir = { tag: "var", name: pVar }
+        const projOf = (base: Cir, k: number): Cir => {
+          let cur = base
           for (let step = 0; step < k; step++) cur = cap(pairSndLit, cur)
           if (k < a.binders.length - 1) cur = cap(pairFstLit, cur)
-          appd = cap(appd, cur)
+          return cur
         }
-        return cap({ tag: "lam", x: pVar, body: appd }, payload)
+        // Inline single-use top-level projections directly (zero intermediate lambda / S-threading overhead).
+        const pVar = freshFor("__mp", a.bodyCir)
+        const pExpr: Cir = { tag: "var", name: pVar }
+        const subs = new Map<string, Cir>()
+        const remaining: { b: string; k: number }[] = []
+        for (const item of active) {
+          const u = countTopUses(a.bodyCir, item.b)
+          if (u.count === 0) continue
+          if (u.count === 1 && !u.underLam) subs.set(item.b, projOf(pExpr, item.k))
+          else remaining.push(item)
+        }
+        let body = substTop(a.bodyCir, subs)
+        if (remaining.length > 0) {
+          let lam: Cir = body
+          for (let idx = remaining.length - 1; idx >= 0; idx--)
+            lam = { tag: "lam", x: remaining[idx].b, body: lam }
+          let appd: Cir = lam
+          for (const { k } of remaining) appd = cap(appd, projOf(pExpr, k))
+          body = appd
+        }
+        const pUses = countTopUses(body, pVar)
+        if (pUses.count === 0) return body
+        if (!pUses.underLam && (pUses.count === 1 || pUses.count <= 6)) {
+          return substTop(body, new Map([[pVar, payload]]))
+        }
+        return cap({ tag: "lam", x: pVar, body }, payload)
       }
 
-      const tagEq = (pat: string): Cir =>
-        cap(cap(treeEqLit, cap(pairFstLit, sExpr)), { tag: "lit", t: stringToTree(pat) })
+      const tagEq = (arm: typeof arms[number]): Cir => {
+        const tagTree = lookupVariantTagTree(arm.enumType ?? scrutType, arm.pat, lookupEntry) ?? stringToTree(arm.pat)
+        return cap(cap(treeEqLit, cap(pairFstLit, sExpr)), { tag: "lit", t: tagTree })
+      }
 
       let chain: Cir
       if (!wildcard) {
         // Exhaustive match: last arm is the final else branch (zero extra overhead).
         chain = variantArmBody(named[named.length - 1])
         for (let k = named.length - 2; k >= 0; k--) {
-          chain = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), chain)
+          chain = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), chain)
         }
       } else if (named.length === 1) {
         // Single-arm match with fallback (includes all `if let`):
         // guard tag test with `is_fork(s)` when in scope so stems (`pair_fst(t(x)) == x`) never false-match.
         const falseTree = lookupEntry("false")?.tree ?? elab.cs.leaf()
         const test = isForkTree
-          ? mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), tagEq(named[0].pat), { tag: "lit", t: falseTree })
-          : tagEq(named[0].pat)
+          ? mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), tagEq(named[0]), { tag: "lit", t: falseTree })
+          : tagEq(named[0])
         chain = mkLazyIf(test, variantArmBody(named[0]), wildcard.bodyCir)
       } else {
         // Multi-arm match with fallback: hoist `is_fork(s)` once around the tag chain.
@@ -879,7 +931,7 @@ function exprToCirInner(
           if (tinyElse) {
             let inner: Cir = elseCir
             for (let k = named.length - 1; k >= 0; k--) {
-              inner = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), inner)
+              inner = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), inner)
             }
             chain = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, elseCir)
           } else {
@@ -887,7 +939,7 @@ function exprToCirInner(
             const fbCall: Cir = cap({ tag: "var", name: fbVar }, leafCir)
             let inner: Cir = fbCall
             for (let k = named.length - 1; k >= 0; k--) {
-              inner = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), inner)
+              inner = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), inner)
             }
             const wrapped = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, fbCall)
             chain = cap({ tag: "lam", x: fbVar, body: wrapped }, { tag: "lam", x: freshFor("_u", elseCir), body: elseCir })
@@ -895,7 +947,7 @@ function exprToCirInner(
         } else {
           chain = elseCir
           for (let k = named.length - 1; k >= 0; k--) {
-            chain = mkLazyIf(tagEq(named[k].pat), variantArmBody(named[k]), chain)
+            chain = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), chain)
           }
         }
       }
