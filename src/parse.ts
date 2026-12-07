@@ -907,11 +907,62 @@ const recTypeInner: P<Expr> = (ts, i) => {
   return ok({ tag: "recType" as const, fields }, r.pos)
 }
 
+// Nested right-paired tuple pattern shared by `let (a, (b, c)) := …`, `(a, b) <- …`,
+// and `match` / `if let` constructor binders like `Stem((a, b))`.
+type TuplePat = string | TuplePat[]
+
+const tuplePatElemP: P<TuplePat> = (ts, i) => {
+  const tup = tuplePatP(ts, i)
+  return tup.ok ? tup : idP(ts, i)
+}
+
+const tuplePatP: P<TuplePat[]> = (ts, i) => {
+  const r = seq(nl(punctP("(")), skipNl, sepBy1(nl(tuplePatElemP), commaP), nl(punctP(")")))(ts, i)
+  if (!r.ok || r.v[2].length < 2) return err("expected tuple pattern '(a, b, ...)'", i)
+  return ok(r.v[2], r.pos)
+}
+
+const emitPairBindings = (pat: TuplePat, src: Expr, out: { name: string; body: Expr }[], prefix: string): void => {
+  if (typeof pat === "string") {
+    if (pat !== "_") out.push({ name: pat, body: src })
+    return
+  }
+  for (let k = 0; k < pat.length; k++) {
+    const sub = pat[k]
+    if (sub === "_") continue
+    let cur: Expr = src
+    for (let j = 0; j < k; j++) cur = { tag: "proj", target: cur, field: "snd" }
+    if (k < pat.length - 1) cur = { tag: "proj", target: cur, field: "fst" }
+    if (typeof sub === "string") {
+      out.push({ name: sub, body: cur })
+    } else {
+      const tmp = `${prefix}_${k}`
+      out.push({ name: tmp, body: cur })
+      emitPairBindings(sub, { tag: "var", name: tmp }, out, tmp)
+    }
+  }
+}
+
+const wrapPatDestructs = (destructs: { tmp: string; pat: TuplePat[] }[], body: Expr): Expr => {
+  if (destructs.length === 0) return body
+  const lets: { name: string; body: Expr }[] = []
+  for (const d of destructs) emitPairBindings(d.pat, { tag: "var", name: d.tmp }, lets, d.tmp)
+  let result = body
+  for (let i = lets.length - 1; i >= 0; i--) {
+    result = {
+      tag: "app",
+      f: { tag: "binder", fat: true, params: [{ name: lets[i].name, type: null }], body: result },
+      x: lets[i].body,
+    }
+  }
+  return result
+}
+
 // Pattern shared by `match` arms and `if let`:
-//   `[Enum.]Ctor` | `[Enum.]Ctor b0 b1` | `[Enum.]Ctor(b0, b1)` | `_`
-// Each binder may be `_`. `pat` is the constructor tag string (`_` = wildcard).
+//   `[Enum.]Ctor` | `[Enum.]Ctor b0 b1` | `[Enum.]Ctor(b0, (a, b))` | `_`
+// Each binder may be `_` or a nested tuple `(a, (b, c))`. `pat` is the constructor tag string (`_` = wildcard).
 export type Arm = { pat: string; enumType?: string; binders: string[]; body: Expr }
-const patP: P<{ pat: string; enumType?: string; binders: string[] }> = (ts, i) => {
+const patP: P<{ pat: string; enumType?: string; binders: string[]; destructs: { tmp: string; pat: TuplePat[] }[] }> = (ts, i) => {
   const first = idP(ts, i)
   if (!first.ok) return first
   let pos = first.pos
@@ -922,16 +973,16 @@ const patP: P<{ pat: string; enumType?: string; binders: string[] }> = (ts, i) =
     pat = (ts[pos + 1] as any).v
     pos += 2
   }
-  const binders: string[] = []
+  const slots: TuplePat[] = []
   if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "call(") {
     pos++
     while (ts[pos]?.t === "nl") pos++
     if (ts[pos]?.t === "punct" && (ts[pos] as any).v === ")") {
       pos++
     } else {
-      const bs = sepBy1(nl(idP), commaP)(ts, pos)
+      const bs = sepBy1(nl(tuplePatElemP), commaP)(ts, pos)
       if (!bs.ok) return bs
-      binders.push(...bs.v)
+      slots.push(...bs.v)
       pos = bs.pos
       while (ts[pos]?.t === "nl") pos++
       const close = punctP(")")(ts, pos)
@@ -939,9 +990,28 @@ const patP: P<{ pat: string; enumType?: string; binders: string[] }> = (ts, i) =
       pos = close.pos
     }
   } else {
-    while (ts[pos]?.t === "id") { binders.push((ts[pos] as any).v as string); pos++ }
+    while (true) {
+      if (ts[pos]?.t === "id") { slots.push((ts[pos] as any).v as string); pos++; continue }
+      if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "(") {
+        const tup = tuplePatP(ts, pos)
+        if (tup.ok) { slots.push(tup.v); pos = tup.pos; continue }
+      }
+      break
+    }
   }
-  return ok(enumType ? { pat, enumType, binders } : { pat, binders }, pos)
+  const binders: string[] = []
+  const destructs: { tmp: string; pat: TuplePat[] }[] = []
+  for (let k = 0; k < slots.length; k++) {
+    const s = slots[k]
+    if (typeof s === "string") {
+      binders.push(s)
+    } else {
+      const tmp = `__pb_${i}_${k}`
+      binders.push(tmp)
+      destructs.push({ tmp, pat: s })
+    }
+  }
+  return ok(enumType ? { pat, enumType, binders, destructs } : { pat, binders, destructs }, pos)
 }
 
 const matchArmP: P<Arm> = nl((ts, i) => {
@@ -949,10 +1019,11 @@ const matchArmP: P<Arm> = nl((ts, i) => {
   if (!p.ok) return p
   const r = seq(nl(punctP("=>")), skipNl, lazy(() => matchExpr))(ts, p.pos)
   if (!r.ok) return r
+  const body = wrapPatDestructs(p.v.destructs, r.v[2])
   return ok(
     p.v.enumType
-      ? { pat: p.v.pat, enumType: p.v.enumType, binders: p.v.binders, body: r.v[2] }
-      : { pat: p.v.pat, binders: p.v.binders, body: r.v[2] },
+      ? { pat: p.v.pat, enumType: p.v.enumType, binders: p.v.binders, body }
+      : { pat: p.v.pat, binders: p.v.binders, body },
     r.pos,
   )
 })
@@ -1116,9 +1187,10 @@ const makeIfLet = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => 
     if (!r.ok) return r
     thenBody = r.v[2]; elseBody = r.v[5]; endPos = r.pos
   }
+  const wrappedThen = wrapPatDestructs(pat.destructs, thenBody)
   const arm: Arm = pat.enumType
-    ? { pat: pat.pat, enumType: pat.enumType, binders: pat.binders, body: thenBody }
-    : { pat: pat.pat, binders: pat.binders, body: thenBody }
+    ? { pat: pat.pat, enumType: pat.enumType, binders: pat.binders, body: wrappedThen }
+    : { pat: pat.pat, binders: pat.binders, body: wrappedThen }
   return ok(attachSpan({ tag: "match" as const, cond: scrut, arms: [arm, { pat: "_", binders: [], body: elseBody }], ifLet: true }, spanBetween(ts, i, endPos)), endPos)
 }
 const ifP: P<Expr> = alt(makeIfLet(() => app, () => condApp, () => matchExpr, () => ifP), makeIf(() => app, () => condApp, () => matchExpr, () => ifP))
@@ -1330,24 +1402,16 @@ const topFieldP = makeFieldP(lazy(() => expr), true)
 // --- Braced member combinators (let/test/open/field inside { ... }) ---
 // Each parses one member + trailing SEMI, returning a RecMember.
 
-// Expand right-nested pair destructuring `(a, b, ...)` over temporary binding `tmp`.
-const expandPairDestruct = (names: string[], tmp: string, first: RecMember): RecMember[] => {
+// Expand (possibly nested) right-paired tuple destructuring `(a, (b, c))` over temporary binding `tmp`.
+const expandPairDestruct = (pat: TuplePat[], tmp: string, first: RecMember): RecMember[] => {
   const out: RecMember[] = [first]
-  for (let k = 0; k < names.length; k++) {
-    if (names[k] === "_") continue
-    let cur: Expr = { tag: "var", name: tmp }
-    for (let j = 0; j < k; j++) cur = { tag: "proj", target: cur, field: "snd" }
-    if (k < names.length - 1) cur = { tag: "proj", target: cur, field: "fst" }
-    out.push({ tag: "let", name: names[k], type: null, body: cur })
-  }
+  const lets: { name: string; body: Expr }[] = []
+  emitPairBindings(pat, { tag: "var", name: tmp }, lets, tmp)
+  for (const l of lets) out.push({ tag: "let", name: l.name, type: null, body: l.body })
   return out
 }
 
-const tupleNamesP: P<string[]> = (ts, i) => {
-  const r = seq(nl(punctP("(")), skipNl, sepBy1(nl(idP), commaP), nl(punctP(")")))(ts, i)
-  if (!r.ok || r.v[2].length < 2) return err("expected tuple pattern '(a, b, ...)'", i)
-  return ok(r.v[2], r.pos)
-}
+const tupleNamesP: P<TuplePat[]> = tuplePatP
 
 // Braced `let` is the LEXICAL binding form (desugars to a lambda redex / a scoped
 // member); supports plain `let x [: T] := e` and right-nested pair destructuring
