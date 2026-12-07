@@ -20,6 +20,8 @@ import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { registerField, registerVariant } from "./fields.js"
 import { sugarTree } from "./vocab.js"
+import { hashTreeHandle, type GraphStore } from "../graph/store.js"
+import { loadModuleSnapshot, saveModuleSnapshot } from "../graph/unison.js"
 import {
   allowUnverifiedEnabled,
   buildVerificationReceipt,
@@ -294,6 +296,10 @@ export type ParseProgramOptions = {
   allowUnverified?: boolean
   /// Force zero-trust replay of module verification receipts (ignores `.disp-cache/verify-cache.json` hits).
   verifyReplay?: boolean
+  /// Optional content-addressed GraphStore for Unison-style persistent module/elaborator snapshots.
+  graphStore?: GraphStore
+  /// Optional callback invoked whenever `resolveUse` hydrates a module from `graphStore` without re-elaborating.
+  onGraphCacheHit?: (absPath: string, snapshotId: string) => void
 }
 
 // Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` calls
@@ -612,6 +618,39 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cacheKey = `${childFrontend.name}\0${abs}\0${raw ? "raw" : ""}\0${fillKey}`
     const hit = modCache.get(cacheKey)
     if (hit) return hit
+    // Persistent Unison module snapshot lookup in GraphStore (session-independent Merkle key)
+    let graphFillSig: string | null = null
+    if (options.graphStore && !abstract && elab.cs.classify) {
+      graphFillSig = givens.map(g =>
+        supplied.has(g.name) ? `#${hashTreeHandle(elab.cs, supplied.get(g.name)!)}` : (g.dflt != null ? "d" : "u"),
+      ).join(",")
+      const snapHit = loadModuleSnapshot(options.graphStore, elab.cs, {
+        absPath: abs,
+        sourceText: rawSrc,
+        frontendName: childFrontend.name,
+        raw,
+        fillSignature: graphFillSig,
+      })
+      if (snapHit) {
+        const entry = snapHit.entry
+        const fs = entry.fields ?? []
+        const fts = entry.fieldTrees ?? []
+        for (let i = 0; i < fs.length; i++) {
+          const nm = fs[i]!, ft = fts[i]!
+          if (NATIVE_ALIASES[nm]) elab.cs.recognizeNative?.(NATIVE_ALIASES[nm], ft)
+          if (VOCAB_NAMES.has(nm)) registerVocab(elab.cs, nm, ft)
+          const vm = entry.fieldVariants?.[i]
+          if (vm) registerVariant(vm.enumType, vm.tag, vm.fieldTypes, vm.tagTree)
+          const dot = nm.indexOf(".")
+          if (dot > 0 && entry.fieldTypeExprs?.[i]) {
+            registerField(nm.slice(0, dot), nm.slice(dot + 1), null, entry.fieldTypeExprs[i])
+          }
+        }
+        modCache.set(cacheKey, entry)
+        options.onGraphCacheHit?.(abs, snapHit.snapshot.id)
+        return entry
+      }
+    }
     const loadKey = `${abs}\0${raw ? "raw" : "checked"}`
     if (loadedFiles.has(loadKey)) throw new Error(`use: circular dependency on ${abs}`)
     loadedFiles.add(loadKey)
@@ -1402,6 +1441,16 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const outVerifiedBy = fieldTypes.map((t, i) => (t != null && !raw && currentCheckerHash != null ? currentCheckerHash : (fieldVerifiedBy[i] ?? null)))
     const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams, fieldVariants }
     modCache.set(cacheKey, record)
+    if (options.graphStore && !abstract && elab.cs.classify) {
+      saveModuleSnapshot(options.graphStore, elab.cs, {
+        absPath: abs,
+        sourceText: rawSrc,
+        frontendName: childFrontend.name,
+        raw,
+        fillSignature: graphFillSig ?? "",
+        entry: record,
+      })
+    }
     return record
   }
 

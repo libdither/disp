@@ -1,24 +1,17 @@
-/// Content-addressed refinement store keyed by `(specHash, target, objective)`.
+/// Content-addressed refinement store backed directly by the unified `GraphStore` (`src/graph/`).
 ///
-/// Separates git-tracked source (Tier 0 specs + Tier 1 readable Disp + certified rules) from
-/// Tier 1/2 realized views and proof receipts across the compression/speed curve:
-///   1. Rules / recipes (git source)
-///   2. Proof-carrying IR (`objects/<viewHash>.json`: target code + proof receipt)
-///   3. Kernel check cache (`verifiedByKernelHash` stamped against current kernel digest)
-///   4. Optional pre-compiled target blob (`blobB64`, instant load)
+/// Preserves the full `RefinementStore` API (`put`, `getObject`, `viewsFor`, `bestFor`,
+/// `paretoFrontier`, `pruneDominated`, `clearCheckCache`, `markVerified`, `installForBindings`,
+/// `recordSpacetimeView`, `recordDispView`) while storing every spec, target view, codec, and
+/// refinement edge inside `this.graph: GraphStore` alongside checkers, machines, simulations,
+/// and Unison module snapshots.
 ///
-/// Keyed by DAG-memoized Merkle SHA-256 of the spec's Disp tree, so editing one definition
-/// invalidates only that definition's hash, and multiple objectives (`x86-latency`,
-/// `wasm-compact`, `disp-steps`, `spacetime-heat`, `spacetime-wires`) coexist in one Pareto
-/// frontier per spec.
+/// Legacy v1 directories (`objects/<viewHash>.json` + v1 `index.json`) migrate transparently
+/// on load via `GraphStore`.
 
-import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 import type { Session } from "../eval/types.js"
 import { spacetimeBackend } from "../eval/spacetime.js"
-import { findMainCheckoutRoot } from "../eval/worktree.js"
 import {
   isKernelTrusted,
   provenanceFromCertKind,
@@ -27,57 +20,41 @@ import {
   type ProvenanceRecord,
   type TrustTier,
 } from "../core/provenance.js"
+import {
+  canonicalJson,
+  computeEdgeId,
+  computeKernelHash,
+  computeNodeId,
+  DEFAULT_STORE_DIR,
+  GraphStore,
+  hashTreeHandle,
+  hashViewCode,
+  parseCanonicalJson,
+  resolveReadStoreDir,
+} from "../graph/store.js"
+import type {
+  CodecNode,
+  EdgeStatus,
+  GraphEdge,
+  ObjectiveId,
+  TargetId,
+  TermNode,
+  ViewCodeNode,
+  ViewMetrics,
+  ViewTier,
+} from "../graph/types.js"
 
 export type { CertKind, ProvenanceRecord, TrustTier }
 export { isKernelTrusted }
-
-const HERE = dirname(fileURLToPath(import.meta.url))
-const REPO = join(HERE, "..", "..")
-
-export const DEFAULT_STORE_DIR = join(REPO, ".disp-cache", "refinements")
-
-/// Resolve the read-side RefinementStore directory: explicit `storeDir` wins, then local
-/// `.disp-cache/refinements`, then the main checkout's `.disp-cache/refinements` in a worktree.
-export function resolveReadStoreDir(storeDir?: string): string {
-  if (storeDir) return resolve(storeDir)
-  if (existsSync(join(DEFAULT_STORE_DIR, "index.json"))) return DEFAULT_STORE_DIR
-  const main = findMainCheckoutRoot(REPO)
-  if (main) {
-    const mainStore = join(main, ".disp-cache", "refinements")
-    if (existsSync(join(mainStore, "index.json"))) return mainStore
-  }
-  return DEFAULT_STORE_DIR
-}
-
-export type TargetId = "disp" | "wasm-0" | "spacetime"
-export type ViewTier = 1 | 2
-export type ObjectiveId =
-  | "x86-latency"
-  | "wasm-compact"
-  | "wasm-ops"
-  | "disp-steps"
-  | "spacetime-heat"
-  | "spacetime-wires"
-  | "spacetime-steps"
-
-export interface ViewMetrics {
-  dispSteps?: number
-  wasmOps?: number
-  wasmBytes?: number
-  jitNs?: number
-  /// Hardware-calibrated predicted latency (ns) from fitted op/alloc/callback weights
-  calibratedNs?: number
-  /// Measured asymptotic scaling across multi-size inputs
-  scalingOrder?: "O(1)" | "O(log n)" | "O(n)" | "O(n log n)" | "O(n^2)" | "O(2^n)"
-  /// Observed latency slope (ns per unit input size) from multi-size probes
-  nsPerUnit?: number
-  instrCount?: number
-  cacheMisses?: number
-  spacetimeSteps?: number
-  spacetimeCopies?: number
-  spacetimeWireHops?: number
-  spacetimeHeatFJ?: number
-  spacetimePeakNodes?: number
+export type { TargetId, ViewTier, ObjectiveId, ViewMetrics }
+export {
+  DEFAULT_STORE_DIR,
+  resolveReadStoreDir,
+  canonicalJson,
+  parseCanonicalJson,
+  hashTreeHandle,
+  hashViewCode,
+  computeKernelHash,
 }
 
 export interface ProofReceipt {
@@ -173,85 +150,6 @@ export interface StoreInstallReport {
   staleKernel: string[]
 }
 
-// ---- BigInt-safe canonical JSON
-
-const jsonReplacer = (_k: string, v: unknown) =>
-  typeof v === "bigint" ? { __bigint: v.toString() } : v
-
-const jsonReviver = (_k: string, v: unknown) => {
-  if (v && typeof v === "object" && "__bigint" in v && typeof (v as { __bigint: unknown }).__bigint === "string") {
-    return BigInt((v as { __bigint: string }).__bigint)
-  }
-  return v
-}
-
-export function canonicalJson(x: unknown): string {
-  return JSON.stringify(x, jsonReplacer)
-}
-
-export function parseCanonicalJson<T>(text: string): T {
-  return JSON.parse(text, jsonReviver) as T
-}
-
-function sha256(data: string | Uint8Array): string {
-  return createHash("sha256").update(data).digest("hex")
-}
-
-// ---- Content hashing (DAG-memoized Merkle tree hash + kernel digest)
-
-/// Compute a deterministic, session-independent SHA-256 Merkle hash of any Disp tree handle.
-/// Memoizes on session handles (numbers or interned `Tree` objects) so shared DAGs run in O(unique nodes).
-export function hashTreeHandle<H>(
-  session: Pick<Session<H>, "classify">,
-  handle: H,
-  memo: Map<H, string> = new Map(),
-): string {
-  if (!session.classify) throw new Error("hashTreeHandle: session does not implement classify")
-  const stack: [H, boolean][] = [[handle, false]]
-  while (stack.length > 0) {
-    const [h, expanded] = stack.pop()!
-    if (memo.has(h)) continue
-    const c = session.classify(h)
-    if (c.tag === "leaf") {
-      memo.set(h, sha256("L"))
-    } else if (c.tag === "stem") {
-      if (!expanded) {
-        stack.push([h, true], [c.child, false])
-      } else {
-        memo.set(h, sha256(`S:${memo.get(c.child)!}`))
-      }
-    } else {
-      if (!expanded) {
-        stack.push([h, true], [c.right, false], [c.left, false])
-      } else {
-        memo.set(h, sha256(`F:${memo.get(c.left)!}:${memo.get(c.right)!}`))
-      }
-    }
-  }
-  return memo.get(handle)!
-}
-
-/// Content hash of a view's target + code (deduplicates identical realizations).
-export function hashViewCode(target: TargetId, code: unknown): string {
-  return sha256(`${target}:${canonicalJson(code)}`).slice(0, 24)
-}
-
-/// Stable digest of the Disp verified core sources (`core/primitives.disp`, `core/eff.disp`, `core/sym_machine.disp`, `core/kernel.disp`).
-export function computeKernelHash(repoRoot: string = REPO): string {
-  const files = [
-    join(repoRoot, "core", "primitives.disp"),
-    join(repoRoot, "core", "eff.disp"),
-    join(repoRoot, "core", "sym_machine.disp"),
-    join(repoRoot, "core", "kernel.disp"),
-  ]
-  const hash = createHash("sha256")
-  for (const f of files) {
-    if (!existsSync(f)) continue
-    hash.update(f).update("\0").update(readFileSync(f))
-  }
-  return hash.digest("hex").slice(0, 24)
-}
-
 /// Built-in objective functions mapping a `StoredView` to a finite cost (`null` = inapplicable / +∞).
 export function objectiveScorer(obj: ObjectiveId | ObjectiveFn): ObjectiveFn {
   if (typeof obj === "function") return obj
@@ -345,12 +243,12 @@ export function recordSpacetimeView<H>(
     codeLabel?: string
   },
 ): { view: StoredView<string>; results: string[] } {
-  const specHash = hashTreeHandle(session, opts.specHandle)
+  const specNode = store.graph.putTerm(session, opts.specHandle, { label: opts.specName })
   const { results, metrics } = measureOnSpacetime(session, opts.implHandle, opts.argTuples)
   const code = opts.codeLabel ?? session.dumpTernary(opts.implHandle)
   const view = store.put({
     specName: opts.specName,
-    specHash,
+    specHash: specNode.id,
     tier: 1,
     target: "spacetime",
     arity: opts.arity,
@@ -381,11 +279,11 @@ export function recordDispView<H>(
     codeLabel?: string
   },
 ): StoredView<string> {
-  const specHash = hashTreeHandle(session, opts.specHandle)
+  const specNode = store.graph.putTerm(session, opts.specHandle, { label: opts.specName })
   const code = opts.codeLabel ?? session.dumpTernary(opts.implHandle)
   return store.put({
     specName: opts.specName,
-    specHash,
+    specHash: specNode.id,
     tier: 1,
     target: "disp",
     arity: opts.arity,
@@ -399,92 +297,238 @@ export function recordDispView<H>(
   }) as StoredView<string>
 }
 
-// ---- RefinementStore
+// ---- RefinementStore (GraphStore-backed projection) ----
 
 export class RefinementStore {
   readonly dir: string
-  readonly objectsDir: string
+  readonly graph: GraphStore
   readonly indexPath: string
-  #index: RefinementIndex
 
-  constructor(dir: string = DEFAULT_STORE_DIR, kernelHash: string = computeKernelHash()) {
-    this.dir = resolve(dir)
-    this.objectsDir = join(this.dir, "objects")
-    this.indexPath = join(this.dir, "index.json")
-    this.#index = this.#loadIndex(kernelHash)
-  }
-
-  get kernelHash(): string { return this.#index.kernelHash }
-
-  #loadIndex(defaultKernelHash: string): RefinementIndex {
-    if (existsSync(this.indexPath)) {
-      return parseCanonicalJson<RefinementIndex>(readFileSync(this.indexPath, "utf-8"))
+  constructor(dirOrGraph: string | GraphStore = DEFAULT_STORE_DIR, kernelHash: string = computeKernelHash()) {
+    if (dirOrGraph instanceof GraphStore) {
+      this.graph = dirOrGraph
+      this.dir = dirOrGraph.dir
+    } else {
+      this.dir = resolve(dirOrGraph)
+      this.graph = new GraphStore(this.dir, kernelHash)
     }
-    return { schemaVersion: 1, kernelHash: defaultKernelHash, entries: {} }
+    this.indexPath = this.graph.indexPath
   }
 
-  #saveIndex(): void {
-    mkdirSync(this.objectsDir, { recursive: true })
-    writeFileSync(this.indexPath, JSON.stringify(this.#index, null, 2) + "\n")
+  get kernelHash(): string { return this.graph.kernelHash }
+
+  /// Reconstruct a `StoredView` projection from a `refines` `GraphEdge` + its `ViewCodeNode` & optional `CodecNode`.
+  #edgeToView<TCode = unknown>(edge: GraphEdge): StoredView<TCode> | null {
+    if (edge.status.tag === "refuted") return null
+    const viewNode = this.graph.getNode<ViewCodeNode>(edge.src)
+    if (!viewNode || viewNode.kind !== "view_code") return null
+
+    const specName =
+      typeof edge.meta?.specName === "string"
+        ? edge.meta.specName
+        : this.graph.getNode<TermNode>(edge.dst)?.label ?? edge.dst
+
+    const st = edge.status
+    const certKind: CertKind =
+      (st.tag === "proved_by" || st.tag === "open") && st.certKind
+        ? st.certKind
+        : st.tag === "proved_by"
+          ? "kernel-certified"
+          : "bounded-exhaustive"
+
+    const verifiedByKernelHash =
+      st.tag === "proved_by" || st.tag === "open" ? st.verifiedByKernelHash : undefined
+    const proof: ProofReceipt = {
+      kind: certKind,
+      ...(st.tag === "proved_by" || st.tag === "open"
+        ? {
+            ...(st.dispProof ? { dispProof: st.dispProof } : {}),
+            ...(st.certName ? { certName: st.certName } : {}),
+            ...(st.rulesUsed ? { rulesUsed: st.rulesUsed } : {}),
+            ...(verifiedByKernelHash ? { verifiedByKernelHash } : {}),
+            ...(st.provenance ? { provenance: st.provenance } : {}),
+          }
+        : {}),
+    }
+
+    let representation: RepresentationInfo | undefined
+    if (edge.codecId) {
+      const c = this.graph.getNode<CodecNode>(edge.codecId)
+      if (c && c.kind === "codec") {
+        representation = {
+          fromType: c.fromType,
+          toType: c.toType,
+          equivName: c.equivName,
+          ...(c.equivHash ? { equivHash: c.equivHash } : {}),
+          ...(c.fused !== undefined ? { fused: c.fused } : {}),
+          ...(c.guardedOverflow !== undefined ? { guardedOverflow: c.guardedOverflow } : {}),
+        }
+      }
+    }
+
+    let wasmBytesB64: string | undefined
+    if (viewNode.wasmBlobRef) {
+      const bytes = this.graph.getBlob(viewNode.wasmBlobRef, ".wasm")
+      if (bytes) wasmBytesB64 = bytes.toString("base64")
+    }
+
+    return {
+      schemaVersion: 1,
+      viewHash: viewNode.id,
+      specName,
+      specHash: edge.dst,
+      tier: viewNode.tier,
+      target: viewNode.target,
+      arity: viewNode.arity,
+      code: viewNode.code as TCode,
+      proof,
+      metrics: { ...(edge.metrics ?? {}) },
+      ...(representation ? { representation } : {}),
+      ...(wasmBytesB64 ? { wasmBytesB64 } : {}),
+      createdAt: edge.createdAt,
+    }
   }
 
-  #objPath(viewHash: string): string {
-    return join(this.objectsDir, `${viewHash}.json`)
-  }
-
-  /// Store a verified view under its content hash `(specHash, viewHash)` without overwriting
-  /// incomparable Pareto peers (e.g. keeps both a fast x86 view and a compact `.wasm` view).
+  /// Store a verified view as a `ViewCodeNode` + optional `CodecNode` + `refines` `GraphEdge`
+  /// inside `this.graph`, without overwriting incomparable Pareto peers.
   put<TCode = unknown>(
     input: Omit<StoredView<TCode>, "schemaVersion" | "viewHash" | "createdAt"> & { viewHash?: string; createdAt?: string },
   ): StoredView<TCode> {
     const viewHash = input.viewHash ?? hashViewCode(input.target, input.code)
-    const view: StoredView<TCode> = {
-      schemaVersion: 1,
-      viewHash,
-      specName: input.specName,
-      specHash: input.specHash,
-      tier: input.tier,
+    const createdAt = input.createdAt ?? new Date().toISOString()
+
+    // Ensure spec TermNode exists & register Unison name
+    if (!this.graph.hasNode(input.specHash)) {
+      this.graph.putNode<TermNode>({
+        kind: "term",
+        id: input.specHash,
+        blobRef: input.specHash,
+        byteLen: 0,
+        label: input.specName,
+      })
+    }
+    this.graph.setName(input.specName, input.specHash)
+
+    // Store optional `.wasm` bytes in content-addressed blob store
+    let wasmBlobRef: string | undefined
+    if (input.wasmBytesB64) {
+      wasmBlobRef = this.graph.putBlob(Buffer.from(input.wasmBytesB64, "base64"), ".wasm")
+    }
+
+    // Store ViewCodeNode
+    const viewNode: ViewCodeNode = {
+      kind: "view_code",
+      id: viewHash,
       target: input.target,
+      tier: input.tier,
       arity: input.arity,
       code: input.code,
-      proof: {
-        ...input.proof,
-        provenance: input.proof.provenance ?? (
-          input.proof.verifiedByKernelHash
-            ? provenanceFromCertKind(input.proof.kind, viewHash, input.proof.verifiedByKernelHash)
-            : { tier: trustTierOfCertKind(input.proof.kind, true), certChain: [] }
-        ),
-      },
-      metrics: { ...input.metrics },
-      ...(input.representation ? { representation: { ...input.representation } } : {}),
-      ...(input.wasmBytesB64 ? { wasmBytesB64: input.wasmBytesB64 } : {}),
-      createdAt: input.createdAt ?? new Date().toISOString(),
+      ...(wasmBlobRef ? { wasmBlobRef } : {}),
+      label: `${input.specName}@${input.target}`,
     }
-    mkdirSync(this.objectsDir, { recursive: true })
-    writeFileSync(this.#objPath(viewHash), JSON.stringify(view, jsonReplacer, 2) + "\n")
+    this.graph.putNode(viewNode)
 
-    const entry = this.#index.entries[view.specHash] ?? { specName: view.specName, views: [] }
-    entry.specName = view.specName
-    if (!entry.views.includes(viewHash)) entry.views.push(viewHash)
-    this.#index.entries[view.specHash] = entry
-    this.#saveIndex()
-    return view
+    // Store optional CodecNode
+    let codecId: string | undefined
+    if (input.representation) {
+      codecId = computeNodeId("codec", input.representation)
+      this.graph.putNode<CodecNode>({
+        kind: "codec",
+        id: codecId,
+        fromType: input.representation.fromType,
+        toType: input.representation.toType,
+        equivName: input.representation.equivName,
+        ...(input.representation.equivHash ? { equivHash: input.representation.equivHash } : {}),
+        ...(input.representation.fused !== undefined ? { fused: input.representation.fused } : {}),
+        ...(input.representation.guardedOverflow !== undefined ? { guardedOverflow: input.representation.guardedOverflow } : {}),
+      })
+    }
+
+    const srcMachineId = this.graph.ensureExternalMachine(`target:${input.target}`, input.target).id
+    const dstMachineId = this.graph.ensureExternalMachine("target:disp", "disp").id
+    const kernelCheckerId = this.graph.ensureKernelChecker(
+      input.proof.verifiedByKernelHash ?? this.graph.kernelHash,
+    ).id
+
+    const prov = input.proof.provenance ?? (
+      input.proof.verifiedByKernelHash
+        ? provenanceFromCertKind(input.proof.kind, viewHash, input.proof.verifiedByKernelHash)
+        : { tier: trustTierOfCertKind(input.proof.kind, true), certChain: [] }
+    )
+
+    const status: EdgeStatus =
+      input.proof.kind === "kernel-certified" && input.proof.verifiedByKernelHash
+        ? {
+            tag: "proved_by",
+            metaCheckerId: kernelCheckerId,
+            verifiedByKernelHash: input.proof.verifiedByKernelHash,
+            certKind: input.proof.kind,
+            ...(input.proof.certName ? { certName: input.proof.certName } : {}),
+            ...(input.proof.dispProof ? { dispProof: input.proof.dispProof } : {}),
+            ...(input.proof.rulesUsed ? { rulesUsed: input.proof.rulesUsed } : {}),
+            provenance: prov,
+            verifiedAt: createdAt,
+          }
+        : {
+            tag: "open",
+            testsPassed: input.proof.kind === "bounded-exhaustive" ? 1 : 0,
+            certKind: input.proof.kind,
+            ...(input.proof.certName ? { certName: input.proof.certName } : {}),
+            ...(input.proof.dispProof ? { dispProof: input.proof.dispProof } : {}),
+            ...(input.proof.rulesUsed ? { rulesUsed: input.proof.rulesUsed } : {}),
+            ...(input.proof.verifiedByKernelHash ? { verifiedByKernelHash: input.proof.verifiedByKernelHash } : {}),
+            provenance: prov,
+            lastTestedAt: createdAt,
+          }
+
+    // If an older edge exists for the same `(viewHash, specHash)` with a different codecId, remove it so viewHash stays unique per spec.
+    for (const prev of this.graph.edgesFrom(viewHash, { kind: "refines", dst: input.specHash })) {
+      if (prev.codecId !== codecId) this.graph.deleteEdge(prev.id)
+    }
+
+    const edge = this.graph.putEdge(
+      {
+        id: computeEdgeId({
+          kind: "refines",
+          src: viewHash,
+          dst: input.specHash,
+          srcMachineId,
+          dstMachineId,
+          codecId,
+        }),
+        kind: "refines",
+        src: viewHash,
+        dst: input.specHash,
+        srcMachineId,
+        dstMachineId,
+        ...(codecId ? { codecId } : {}),
+        status,
+        metrics: { ...input.metrics },
+        createdAt,
+        meta: {
+          specName: input.specName,
+          viewHash,
+        },
+      },
+      input.specName,
+    )
+
+    return this.#edgeToView<TCode>(edge)!
   }
 
   /// Read one stored view object by its `viewHash`.
   getObject<TCode = unknown>(viewHash: string): StoredView<TCode> | null {
-    const p = this.#objPath(viewHash)
-    if (!existsSync(p)) return null
-    return parseCanonicalJson<StoredView<TCode>>(readFileSync(p, "utf-8"))
+    const edges = this.graph.edgesFrom(viewHash, { kind: "refines" })
+    if (edges.length === 0) return null
+    return this.#edgeToView<TCode>(edges[0]!)
   }
 
-  /// Return all stored views for `specHash`.
+  /// Return all stored (non-refuted) views for `specHash`.
   viewsFor(specHash: string, opts: QueryOpts = {}): StoredView[] {
-    const entry = this.#index.entries[specHash]
-    if (!entry) return []
+    const edges = this.graph.edgesTo(specHash, { kind: "refines" })
     const out: StoredView[] = []
-    for (const vh of entry.views) {
-      const v = this.getObject(vh)
+    for (const e of edges) {
+      const v = this.#edgeToView(e)
       if (!v) continue
       if (opts.target && v.target !== opts.target) continue
       if (opts.tier && v.tier !== opts.tier) continue
@@ -527,54 +571,97 @@ export class RefinementStore {
 
   /// Drop strictly dominated views from disk for `specHash` (compact storage without losing any objective winner).
   pruneDominated(specHash: string): number {
-    const entry = this.#index.entries[specHash]
-    if (!entry) return 0
+    const edges = this.graph.edgesTo(specHash, { kind: "refines" })
+    if (edges.length === 0) return 0
     const keep = new Set(this.paretoFrontier(specHash).map(v => v.viewHash))
     let removed = 0
-    const keptHashes: string[] = []
-    for (const vh of entry.views) {
-      if (keep.has(vh)) {
-        keptHashes.push(vh)
-      } else {
-        const p = this.#objPath(vh)
-        if (existsSync(p)) unlinkSync(p)
-        removed++
+    for (const e of edges) {
+      if (!keep.has(e.src)) {
+        if (this.graph.deleteEdge(e.id)) removed++
       }
     }
-    entry.views = keptHashes
-    this.#saveIndex()
     return removed
   }
 
   /// Clear cached check stamps (`verifiedByKernelHash`) and optional binary blobs — forces zero-trust re-verification.
   clearCheckCache(): number {
     let touched = 0
-    for (const entry of Object.values(this.#index.entries)) {
-      for (const vh of entry.views) {
-        const v = this.getObject(vh)
-        if (!v) continue
-        delete v.proof.verifiedByKernelHash
-        delete v.wasmBytesB64
-        writeFileSync(this.#objPath(vh), JSON.stringify(v, jsonReplacer, 2) + "\n")
-        touched++
+    for (const e of this.graph.allEdges({ kind: "refines" })) {
+      const st = e.status
+      if (st.tag === "proved_by") {
+        e.status = {
+          tag: "open",
+          testsPassed: 0,
+          certKind: st.certKind ?? "kernel-certified",
+          ...(st.certName ? { certName: st.certName } : {}),
+          ...(st.dispProof ? { dispProof: st.dispProof } : {}),
+          ...(st.rulesUsed ? { rulesUsed: st.rulesUsed } : {}),
+        }
+      } else if (st.tag === "open") {
+        const { verifiedByKernelHash: _drop, provenance: _dropP, ...rest } = st
+        e.status = rest
       }
+      this.graph.putEdge(e)
+      const vn = this.graph.getNode<ViewCodeNode>(e.src)
+      if (vn && vn.kind === "view_code" && vn.wasmBlobRef) {
+        delete vn.wasmBlobRef
+        this.graph.putNode(vn)
+      }
+      touched++
     }
     return touched
   }
 
   /// Stamp a view as verified under `kernelHash` (after running a real verifier).
   markVerified(viewHash: string, kernelHash: string, wasmBytes?: Uint8Array | null): StoredView | null {
-    const v = this.getObject(viewHash)
-    if (!v) return null
-    v.proof.verifiedByKernelHash = kernelHash
+    const edges = this.graph.edgesFrom(viewHash, { kind: "refines" })
+    if (edges.length === 0) return null
+    const vn = this.graph.getNode<ViewCodeNode>(viewHash)
+    if (!vn || vn.kind !== "view_code") return null
+
     if (wasmBytes) {
-      v.wasmBytesB64 = Buffer.from(wasmBytes).toString("base64")
-      v.metrics.wasmBytes = wasmBytes.length
+      vn.wasmBlobRef = this.graph.putBlob(wasmBytes, ".wasm")
+      this.graph.putNode(vn)
     }
-    writeFileSync(this.#objPath(viewHash), JSON.stringify(v, jsonReplacer, 2) + "\n")
-    this.#index.kernelHash = kernelHash
-    this.#saveIndex()
-    return v
+
+    const kernelCheckerId = this.graph.ensureKernelChecker(kernelHash).id
+    let firstView: StoredView | null = null
+    for (const e of edges) {
+      const st = e.status
+      const certKind: CertKind =
+        (st.tag === "proved_by" || st.tag === "open") && st.certKind ? st.certKind : "kernel-certified"
+      const prov = provenanceFromCertKind(certKind, viewHash, kernelHash)
+      if (certKind === "kernel-certified") {
+        e.status = {
+          tag: "proved_by",
+          metaCheckerId: kernelCheckerId,
+          verifiedByKernelHash: kernelHash,
+          certKind,
+          ...(st.tag === "proved_by" || st.tag === "open"
+            ? {
+                ...(st.certName ? { certName: st.certName } : {}),
+                ...(st.dispProof ? { dispProof: st.dispProof } : {}),
+                ...(st.rulesUsed ? { rulesUsed: st.rulesUsed } : {}),
+              }
+            : {}),
+          provenance: prov,
+          verifiedAt: new Date().toISOString(),
+        }
+      } else if (st.tag === "open") {
+        e.status = {
+          ...st,
+          verifiedByKernelHash: kernelHash,
+          provenance: prov,
+        }
+      }
+      if (wasmBytes) {
+        e.metrics = { ...(e.metrics ?? {}), wasmBytes: wasmBytes.length }
+      }
+      this.graph.putEdge(e)
+      if (!firstView) firstView = this.#edgeToView(e)
+    }
+    this.graph.setKernelHash(kernelHash)
+    return firstView
   }
 
   /// Match `(name, handle)` bindings against stored views for `objective` and invoke `install`
@@ -622,9 +709,11 @@ export class RefinementStore {
     return report
   }
 
-  stats(): { specs: number; objects: number; kernelHash: string } {
-    const specs = Object.keys(this.#index.entries).length
-    const objects = Object.values(this.#index.entries).reduce((n, e) => n + e.views.length, 0)
-    return { specs, objects, kernelHash: this.#index.kernelHash }
+  stats(): { specs: number; objects: number; kernelHash: string; nodes: number; edges: number } {
+    const bySpec = this.graph.refinesBySpecMap()
+    const specs = Object.values(bySpec).filter(e => e.edgeIds.length > 0).length
+    const objects = Object.values(bySpec).reduce((n, e) => n + e.edgeIds.length, 0)
+    const gs = this.graph.stats()
+    return { specs, objects, kernelHash: this.graph.kernelHash, nodes: gs.nodes, edges: gs.edges }
   }
 }
