@@ -282,6 +282,7 @@ raw {
 	// plus `Record` schema former (`sugarTree` reads an association list of `(name, val)` pairs).
 	elab_settings := [
 		pair("seed_root", b_check_module),
+		pair("seed_root_row", b_check_module_row),
 		pair("seed_depth", CHECK_DEPTH),
 		pair("seed_fuel", CHECK_FUEL),
 		pair("Record", RecordT)

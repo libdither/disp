@@ -2,15 +2,18 @@
 // Self-Certifying Kernels (`lib/cert.disp`) — Verified by `core/kernel.disp`
 // lint-allow-file(no-tree-type)
 // ============================================================================
-// User-written checkers carrying their own internal soundness proofs inside `B`.
+// User-written predicate checkers and `T_1+` module checkers carrying their own
+// soundness proofs inside `B` (`core/kernel.disp`).
 open use "surface.disp"
 open use "base.disp"
+
+// ---- 1. Predicate-level self-certifying kernels ----
 
 /// Soundness spec: whenever `K(P, v) == true`, `P(v) == true` really holds
 IsSoundPredKernel : ((Tree -> Bool) -> Tree -> Bool) -> Type_0 :=
 	{K} => {P : Tree -> Bool, v : Tree} -> Eq(K(P, v), true) -> Eq(P(v), true)
 
-/// A certified custom checker bundled with its internal `B`-verified soundness proof
+/// A certified custom predicate checker bundled with its internal `B`-verified soundness proof
 SoundPredKernel : Type_0 :=
 	Sigma((Tree -> Bool) -> Tree -> Bool, IsSoundPredKernel)
 
@@ -34,3 +37,47 @@ and_kernel : SoundPredKernel -> SoundPredKernel -> SoundPredKernel :=
 		{P, v} => if (K1.fst(P, v)) { K2.fst(P, v) } else { false },
 		{P, v} => if (K1.fst(P, v)) { {e} => seq(K2.snd(P, v, e), t) } else { {_e} => t }
 	)
+
+// ---- 2. Module-level `T_1+` certified checkers (`seed_cert` protocol) ----
+
+/// Soundness spec for a concrete module checker `K` relative to a parent checker `Parent`
+IsSoundModChecker : (Any -> Bool) -> (Any -> Bool) -> Type_0 :=
+	{Parent, K} => {entries : Any, e : Eq(K(entries), true)} -> if (is_leaf(e)) { Eq(Parent(entries), true) } else { Any }
+
+/// Soundness spec for a parametric module-checker wrapper `W` (sound over any parent `P`)
+IsSoundModWrapper : ((Any -> Bool) -> Any -> Bool) -> Type_0 :=
+	{W} => {P : Any -> Bool, entries : Any} -> Eq(W(P, entries), true) -> Eq(P(entries), true)
+
+/// Parent references recognized by the host `seed_cert` verifier
+ParentT0 : Nat -> Nat -> Any := {d, f} => pair("T0", pair(d, f))
+ParentT0Row : Any -> Nat -> Nat -> Any := {row, d, f} => pair("T0Row", pair(row, pair(d, f)))
+ParentCert : Any -> Any := {parent_cert} => pair("Cert", parent_cert)
+
+/// Bundle a concrete module checker + soundness proof into a `seed_cert` token
+cert_mod_direct : {parent_ref : Any, K : Any -> Bool, proof : Any} -> Any :=>
+	pair("SeedCertDirect", pair(parent_ref, pair(K, proof)))
+
+/// Bundle a parametric module-checker wrapper + soundness proof into a `seed_cert` token
+cert_mod_wrap : {parent_ref : Any, W : (Any -> Bool) -> Any -> Bool, proof : IsSoundModWrapper(W)} -> Any :=>
+	pair("SeedCertWrap", pair(parent_ref, pair(W, proof)))
+
+/// Fast shape-guard wrapper: rejects non-list/non-pair malformed module spines before delegating to `P`
+guard_mod_wrap : (Any -> Bool) -> Any -> Bool :=
+	{P, entries} =>
+		if (is_nil(entries)) { P(entries) }
+		else if (is_fork(entries) && is_fork(entries.fst)) { P(entries) }
+		else { false }
+
+guard_mod_wrap_sound : IsSoundModWrapper(guard_mod_wrap) :=
+	{P, entries} =>
+		if (is_nil(entries)) { {_e} => t }
+		else if (is_fork(entries) && is_fork(entries.fst)) { {_e} => t }
+		else { {_e} => t }
+
+/// Ready-to-use `T_1` certified module checker wrapping pinned `T_0` (`b_check_module`)
+guard_mod_cert : Any :=
+	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), guard_mod_wrap, guard_mod_wrap_sound)
+
+/// Ready-to-use `T_2` chained certified module checker (`t0 -> t1 -> t2`)
+chained_mod_cert : Any :=
+	cert_mod_wrap(ParentCert(guard_mod_cert), guard_mod_wrap, guard_mod_wrap_sound)

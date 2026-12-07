@@ -5,8 +5,10 @@
 import { describe, it, expect } from "vitest"
 import { execFileSync } from "node:child_process"
 
+// `examples/{hello,echo}.disp` still import the archived legacy kernel
+// (`archive/live-kernel/`), so opt in explicitly with `--allow-unverified`.
 const run = (file: string, input?: string) =>
-  execFileSync("npx", ["tsx", "src/run.ts", file], { encoding: "utf-8" as const, input, timeout: 180_000 })
+  execFileSync("npx", ["tsx", "src/run.ts", "--allow-unverified", file], { encoding: "utf-8" as const, input, timeout: 180_000 })
 
 describe("driver", () => {
   it("hello world prints to stdout", () => {

@@ -98,7 +98,7 @@ export function createOptInstaller(
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
-interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native" }
+interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean }
 
 export function runFile(path: string, options: RunOptions = {}): RunResult {
   // One fresh session per file: isolates the apply memo / stats (replacing the
@@ -109,7 +109,13 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
   const abs = resolve(path)
   const decls = options.frontendMode === "native"
     ? parseProgramNative(abs, session)
-    : parseProgram(readFileSync(abs, "utf-8"), abs, { onItem: options.onParseItem, session, exposeLocals: options.exposeLocals })
+    : parseProgram(readFileSync(abs, "utf-8"), abs, {
+        onItem: options.onParseItem,
+        session,
+        exposeLocals: options.exposeLocals,
+        allowUnverified: options.allowUnverified,
+        verifyReplay: options.verifyReplay,
+      })
   options.onDecls?.(decls)
   // Name registry: map each definition's tree (hash-cons id / handle) to its
   // name (first definition wins on collisions — many atoms share one leaf id).
@@ -172,6 +178,9 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const noNativeIntercept = args.includes("--no-native-intercept")
   // Strict kernel verification: refuse uncertified runtime Wasm morphisms (`bounded-exhaustive`).
   const strictKernel = args.includes("--strict-kernel")
+  // Provenance opt-out & zero-trust receipt replay flags.
+  const allowUnverified = args.includes("--allow-unverified")
+  const verifyReplay = args.includes("--verify-replay")
   // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/`.
   // Auto-enabled locally on `wasm-eval` (`x86-latency`, matching test/disp.test.ts); opt out via
   // `--opt-objective=none`, `DISP_OPT_OBJECTIVE=none`, `--no-native-intercept`, or `CI=true`.
@@ -181,7 +190,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const explicitOptObjective = optDisabled ? undefined : (optObjectiveFlag ?? optObjectiveEnv)
   const optStoreDir = valOf("opt-store")
   const file = args.find((arg: string) => !arg.startsWith("--"))
-  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--opt-objective=<x86-latency|wasm-compact|wasm-ops|none>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--allow-unverified] [--verify-replay] [--opt-objective=<x86-latency|wasm-compact|wasm-ops|none>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
   // Files targeting the archived live kernel use its dedicated snapshot (`memo-archive.bin`).
   let isArchiveKernel = false
   try { isArchiveKernel = readFileSync(resolve(file), "utf-8").includes("archive/live-kernel/") } catch {}
@@ -208,7 +217,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     // ternary blob (definitions inline by construction; see EVALUATOR.md), then exit.
     if (emitName) {
       const abs = resolve(file)
-      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session })
+      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, allowUnverified, verifyReplay })
       const def = decls.find(d => d.kind === "Def" && d.name === emitName)
       if (!def || def.kind !== "Def") { console.error(`emit: binding '${emitName}' not found in ${file}`); process.exit(1) }
       console.log(emitBlob(session, def.tree))
@@ -240,7 +249,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
           defs.push({ name: item.name, tree: item.tree })
         optInstaller?.onParseItem(item)
       }
-      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, exposeLocals, onItem: onParseItem })
+      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, exposeLocals, onItem: onParseItem, allowUnverified, verifyReplay })
       for (const d of decls) {
         if (d.kind === "Def" && !defs.some(x => x.name === d.name)) defs.push({ name: d.name, tree: d.tree })
       }
@@ -290,7 +299,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
-    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem })
+    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, allowUnverified, verifyReplay })
     if (optInstaller && optObjective && (explicitOptObjective || optInstaller.installed.length > 0 || optInstaller.skippedStrict.length > 0)) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)
