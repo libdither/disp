@@ -40,20 +40,57 @@ const targetRoot = defIdx >= 0 && args[defIdx + 1] ? args[defIdx + 1] : "check_m
 const session = getBackend("eager").createSession()
 const UNUSED_PRIMS = new Set(["select_lazy", "is_succ", "tree_lt"])
 
-type DefEntry = { name: string; tree: Tree }
+const leanId = (name: string): string => name.replace(/\./g, "_")
+
+/// Extract `Type.method` declarations inside `impl Type { ... }` blocks for exporting & lifting.
+function extractImplMethods(src: string): Map<string, { params: string[]; rec: boolean }> {
+  const out = new Map<string, { params: string[]; rec: boolean }>()
+  let curImpl: string | null = null
+  let depth = 0
+  for (const rawLine of src.split("\n")) {
+    const line = rawLine.replace(/\/\/.*$/, "").replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    if (!curImpl) {
+      const m = /^[ \t]*impl\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(line)
+      if (m) {
+        curImpl = m[1]!
+        depth = 0
+      }
+    }
+    if (curImpl) {
+      if (depth === 1) {
+        const dm = /^[ \t]*(rec\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*(?:\{([^}]*)\}\s*=>)?/.exec(line)
+        if (dm) {
+          const params = dm[3] ? dm[3].split(",").map(s => s.trim()).filter(Boolean) : []
+          out.set(`${curImpl}.${dm[2]!}`, { params, rec: Boolean(dm[1]) })
+        }
+      }
+      for (const ch of line) {
+        if (ch === "{") depth++
+        else if (ch === "}") depth--
+      }
+      if (depth <= 0) curImpl = null
+    }
+  }
+  return out
+}
+
+type DefEntry = { name: string; lockName: string; tree: Tree }
 const defs: DefEntry[] = []
 const seenNames = new Set<string>()
 const sources: string[] = []
+const implMethods = new Map<string, { params: string[]; rec: boolean }>()
 
 for (const filePath of CORE_FILES) {
   const src = readFileSync(filePath, "utf8")
   sources.push(src)
+  for (const [k, v] of extractImplMethods(src)) implMethods.set(k, v)
   const decls = parseProgram(src, filePath, { session })
   for (const d of decls as any[]) {
-    if (d.kind === "Def" && d.name && d.tree && !d.name.includes(".") && !UNUSED_PRIMS.has(d.name)) {
-      if (!seenNames.has(d.name)) {
-        seenNames.add(d.name)
-        defs.push({ name: d.name, tree: d.tree })
+    if (d.kind === "Def" && d.name && d.tree && (!d.name.includes(".") || implMethods.has(d.name)) && !UNUSED_PRIMS.has(d.name)) {
+      const idName = leanId(d.name)
+      if (!seenNames.has(idName)) {
+        seenNames.add(idName)
+        defs.push({ name: idName, lockName: d.name, tree: d.tree })
       }
     }
   }
@@ -263,7 +300,7 @@ const STACK_SPECS: Record<string, string[]> = {
 
 function generateLock(): string {
   const defHashes: Record<string, string> = {}
-  for (const d of exportedDefs) defHashes[d.name] = canonicalHash(d.tree)
+  for (const d of exportedDefs) defHashes[d.lockName] = canonicalHash(d.tree)
   const handlers: Record<string, string> = {}
   for (const h of HANDLER_NAMES) {
     if (defHashes[h]) handlers[h] = defHashes[h]
@@ -317,7 +354,7 @@ for (const item of schedule) if (!item.aliasOf && treeSize(item.tree) > 16) name
 
 const KERNEL_ALWAYS = new Set([
   "test", "triage", "select", "cond_t", "cond_f", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
-  "v_conc", "v_sym", "v_call", "mk_req",
+  "v_conc", "v_sym", "v_call", "Ops_mk_req",
   "eff_pure", "eff_op", "eff_val", "eff_op_val", "eff_op_k", "perform",
   "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty", "sup",
 ])
@@ -327,12 +364,11 @@ const KERNEL_SKIP = new Set([
   "eff_bind", "peel", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
   "rule_pause_fix", "rule_teq", "rule_env", "base_rules", "m_step", "m_steps",
   "chain_h",
-  "p_run", "p_eq", "p_refute", "p_step_hyp", "p_split", "p_split_eq", "p_sigma_intro",
-  "p_split_sigma", "p_cut", "p_step_goal", "p_resolve_snd", "p_intro_pi", "p_app_pi", "p_abs_hit",
-  "p_univ_pi", "p_univ_pred", "p_univ_eq", "p_univ_level", "p_univ_var", "p_univ_sigma",
-  "p_intro_rec", "p_app_ih", "p_intro_w", "p_w_hit", "p_split_w", "p_w_child",
-  "p_intro_wrec", "p_app_wih", "p_univ_w",
 ])
+const KERNEL_REC_ARG: Record<string, number> = {
+  eff_engine: 1,
+  check_module_eff: 2,
+}
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
   h_fail:  { params: ["go", "frame"], rec: null },
@@ -342,9 +378,11 @@ const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> 
   H_FULL:  { params: ["go", "frame"], rec: null },
   stack_of_row: { params: ["row", "go", "frame"], rec: null },
 }
-const KERNEL_REC_ARG: Record<string, number> = {
-  eff_engine: 1,
-  check_module_eff: 2,
+for (const [fullName, info] of implMethods) {
+  const idName = leanId(fullName)
+  if (!KERNEL_EXPLICIT[idName]) {
+    KERNEL_EXPLICIT[idName] = { params: info.params, rec: info.rec ? (KERNEL_REC_ARG[idName] ?? 0) : null }
+  }
 }
 
 const lift = skipLift

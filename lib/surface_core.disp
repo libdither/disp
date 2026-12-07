@@ -296,7 +296,33 @@ raw {
 	stack_of_row := stack_of_row
 	check_eff := check_eff
 	check_module_eff := check_module_eff
-	eval_type_concrete := eval_type_concrete
+
+	/// Concrete type refuter (outside TCB): runs any type `T` concretely on `v`, sampling `TyOp.Forall`
+	let sample_domain := {dom} =>
+		if (dom == Bool) { [true, false] }
+		else if (dom == Unit) { [t] }
+		else if (dom == Empty) { nil }
+		else if (dom == Nat) { [0, 1, 2, 3] }
+		else { [t, false, 1] }
+	let rec all_samples := {f, xs} =>
+		if (is_nil(xs)) { true } else if (f(xs.fst)) { all_samples(f, xs.snd) } else { false }
+	rec eval_type_concrete := {fuel, T, v} =>
+		if (is_zero(fuel)) { false }
+		else {
+			let raw_res := T(v)
+			if (raw_res == true) { true }
+			else if (raw_res == false) { false }
+			else if (is_eff_op(raw_res)) {
+				match eff_op_val(raw_res) {
+					TyOp.Forall(dom, fam, fn_v) =>
+						all_samples(
+							{x} => if (eval_type_concrete(nat_pred(fuel), dom, x)) { eval_type_concrete(nat_pred(fuel), fam(x), fn_v(x)) } else { true },
+							sample_domain(dom)),
+					_ => false,
+				}
+			}
+			else { false }
+		}
 
 	// ---- Untrusted Auto Cert-Generator Conveniences (verified via pinned `check_eff`) ----
 	auto_cert := auto_cert

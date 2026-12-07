@@ -11,8 +11,11 @@
 raw {
 	open use raw "primitives.disp"
 	open use raw "../lib/enum.disp"
+	open use raw "../lib/record.disp"
 
 	let elab_settings := [pair("enum_tag", "idx")]
+
+	rec Nat := {v} => triage(true, {_c} => false, {l, r} => is_leaf(l) && Nat(r), v)
 
 	// Runtime identity cut combinator: `b_as(T, f)(x) == f(x)`
 	b_as_apply := {x, p} => p.snd(x)
@@ -431,4 +434,54 @@ raw {
 			_ => t,
 		}
 	}
+
+	/// Step a `Mach` to a resolved `Val` (`Some(v)` or `None`)
+	eval_mach := {fl, env, steps, m0} =>
+		match m_steps_env(fl, env, false, steps, m_resume(m0)) {
+			Mach.MDone(v) => t(resolve_head(16, env, v)),
+			_ => t,
+		}
+
+	/// Step `P(u)` without short-circuiting on `LPred(u, P)` at step 0
+	m_steps_hyp := {fl, env, pause_fix, steps, P, u} =>
+		m_steps_env(fl, env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(16, env, P), resolve_head(16, env, v_sym(u)), nil))
+
+	export Record.new("Ctx",  { env : Tree, next : Nat })
+	export Record.new("Goal", { ty : Mach, val : Mach })
+
+	/// Well-scoped value check (guarantees a denotation under every valuation `ρ`)
+	rec v_wf := {fuel, nx, v} =>
+		if (is_zero(fuel)) { false }
+		else if (v_is_conc(v)) { true }
+		else if (v_is_stem_v(v)) { v_wf(nat_pred(fuel), nx, v.snd) }
+		else if (v_is_fork_v(v)) { is_fork(v.snd) && v_wf(nat_pred(fuel), nx, v.snd.fst) && v_wf(nat_pred(fuel), nx, v.snd.snd) }
+		else if (v_is_sym(v)) { Nat(v.snd) && nat_lt(v.snd, nx) }
+		else if (v_is_call(v)) { is_fork(v.snd) && v.snd.fst == v_conc(tree_eq) && v_wf(nat_pred(fuel), nx, v.snd.snd) }
+		else { false }
+
+	assume_eq_pair := {env, a0, b0} => {
+		let a := resolve_head(16, env, a0)
+		let b := resolve_head(16, env, b0)
+		if (check_eq_go(32, env, a, b) == EQ_NO) { cons(Layer.LPruned, env) }
+		else if (a == b) { env }
+		else if (v_is_sym(a) && not(v_subterm_eq(16, a, b))) { cons(Layer.LSubst(a.snd, b), cons(Layer.LEq(a, b), env)) }
+		else if (v_is_sym(b) && not(v_subterm_eq(16, b, a))) { cons(Layer.LSubst(b.snd, a), cons(Layer.LEq(a, b), env)) }
+		else { cons(Layer.LEq(a, b), env) }
+	}
+
+	learn_stuck := {env, q, w} =>
+		if (v_is_call(q) && q.snd.fst == v_conc(tree_eq)) { assume_eq_pair(env, q.snd.snd, w) }
+		else if (v_is_sym(w)) { cons(Layer.LPred(w.snd, q), env) }
+		else { env }
+
+	eval_goal := {fl, env, goal, steps} =>
+		if let Stem(tv) = eval_mach(fl, env, steps, goal.ty) {
+			if let Stem(vv) = eval_mach(fl, env, steps, goal.val) { t(pair(tv, vv)) } else { t }
+		} else { t }
+
+	done_goal := {goal} =>
+		match goal.ty {
+			Mach.MDone(tv) => match goal.val { Mach.MDone(vv) => t(pair(tv, vv)), _ => t },
+			_ => t,
+		}
 }

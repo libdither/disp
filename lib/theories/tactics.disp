@@ -19,6 +19,18 @@ raw {
 
 	let elab_settings := [pair("enum_tag", "idx")]
 
+	/// Ergonomic `Eff` smart constructors for the 8 kernel `ProofOp`s (usable with `x <- op` do-notation)
+	p_check     := {steps} => perform(ProofOp.Check(steps))
+	p_check1    := {steps, pf} => eff_op(ProofOp.Check(steps), {_} => pf)
+	p_check2    := {steps, p1, p2} => eff_op(ProofOp.Check(steps), {b} => if (is_leaf(b)) { p1 } else { p2 })
+	p_app       := {f, x, steps, pf_x} => perform(ProofOp.App(f, x, steps, pf_x))
+	p_unpack    := {u, steps} => perform(ProofOp.Unpack(u, steps))
+	p_step_hyp  := {u, P, steps} => perform(ProofOp.StepHyp(u, P, steps))
+	p_split     := {u} => perform(ProofOp.Split(u))
+	p_split_eq  := {a, b} => perform(ProofOp.SplitEq(a, b))
+	p_cut       := {T_cut, v_cut, pf_cut} => perform(ProofOp.Cut(T_cut, v_cut, pf_cut))
+	p_step_goal := {st_t, st_v} => perform(ProofOp.StepGoal(st_t, st_v))
+
 	/// High-level tactic operations (stem tag `t(k)` is O(1) disjoint from `ProofOp` Nat tags)
 	TacByBool := {u, next_sym} => pair(t(0), pair(u, next_sym))
 	TacByNat  := {u, next_sym} => pair(t(1), pair(u, next_sym))
@@ -38,9 +50,9 @@ raw {
 				else if (is_leaf(b.snd)) {
 					eff_op(ProofOp.Split(c), {b2} =>
 						if (is_leaf(b2)) { k(false) }
-						else { eff_op(ProofOp.Refute(u, v_conc(Bool), 128), {_} => eff_pure(t)) })
+						else { eff_op(ProofOp.StepHyp(u, v_conc(Bool), 128), {_} => eff_pure(t)) })
 				}
-				else { eff_op(ProofOp.Refute(u, v_conc(Bool), 128), {_} => eff_pure(t)) }))
+				else { eff_op(ProofOp.StepHyp(u, v_conc(Bool), 128), {_} => eff_pure(t)) }))
 		}
 		else { t }
 
@@ -52,13 +64,13 @@ raw {
 			let r := succ(l)
 			t(eff_op(ProofOp.Split(u), {b} =>
 				if (is_leaf(b)) { k(t) }
-				else if (is_leaf(b.snd)) { eff_op(ProofOp.Refute(u, v_conc(Nat), 128), {_} => eff_pure(t)) }
+				else if (is_leaf(b.snd)) { eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => eff_pure(t)) }
 				else {
 					eff_op(ProofOp.Split(l), {bl} =>
 						if (is_leaf(bl)) {
 							eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => k(t(r)))
 						}
-						else { eff_op(ProofOp.Refute(u, v_conc(Nat), 128), {_} => eff_pure(t)) })
+						else { eff_op(ProofOp.StepHyp(u, v_conc(Nat), 128), {_} => eff_pure(t)) })
 				}))
 		}
 		else { t }
@@ -69,7 +81,7 @@ raw {
 			let u := op.snd
 			t(eff_op(ProofOp.Split(u), {b} =>
 				if (is_leaf(b)) { k(t) }
-				else { eff_op(ProofOp.Refute(u, v_conc(Unit), 128), {_} => eff_pure(t)) }))
+				else { eff_op(ProofOp.StepHyp(u, v_conc(Unit), 128), {_} => eff_pure(t)) }))
 		}
 		else { t }
 

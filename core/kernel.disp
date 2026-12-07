@@ -1,29 +1,6 @@
-// ============================================================================
 // Disp Verified Algebraic-Effect Core Kernel (`core/kernel.disp`)
-// ============================================================================
-// Minimal, segmented, proof-checking kernel over tree calculus:
-//   - `core/primitives.disp`   tree-calculus combinators
-//   - `core/eff.disp`          algebraic effects (`Eff`, `eff_bind`, `peel`)
-//   - `core/sym_machine.disp`  generic boxed symbolic machine (`Val`, `Mach`, `AppRule`)
-//   - `core/kernel.disp`       callable types + 3 floor effects + 5 composable handlers
-//
-// Every type is a callable tree-calculus program `T(v) -> Bool | Eff(Bool)`:
-//   - Plain predicates (`Any`, `Empty`, `Unit`, `Bool`, `Nat`, `Tree`, user predicates)
-//     and wait-typed `Eq` / `Sigma` perform ZERO type effects on pure types.
-//   - Only 3 floor type effects (`TyOp`) exist:
-//       Forall  <- Pi(A, fam)(f)      dependent functions & polymorphism
-//       InUniv  <- Universe(k)(X)     stratified cumulative universes (j < k)
-//       InW     <- W(A, B)(v)         strictly-positive well-founded W-trees
-//
-// Progressive composable handler stack (`H_PURE ⊂ H_BASE ⊂ H_IND ⊂ H_FULL`):
-//   H_PURE := h_pure(h_fail)
-//   H_BASE := h_pi(h_univ(H_PURE))
-//   H_IND  := h_ind(H_BASE)
-//   H_FULL := h_w(H_IND)
-//
-// Soundness invariant: `eff_pure(_)` NEVER closes a branch. Only a handler-verified
-// closing op (`Run`, `EqIntro`, `Refute`, `AbsHit`, `Univ*`, `WHit`) can return `true`.
-// Proof search and other type theories live OUTSIDE this TCB as untrusted cert-generators.
+// Callable types + 3 floor effects (`TyOp`) + 8 proof ops (`ProofOp`) + 5 composable handlers
+// (`H_PURE ⊂ H_BASE ⊂ H_IND ⊂ H_FULL`). Soundness: `eff_pure(_)` never closes a branch.
 
 open use raw "primitives.disp"
 open use raw "../lib/enum.disp"
@@ -33,915 +10,312 @@ open use raw "sym_machine.disp"
 
 let elab_settings := [pair("enum_tag", "idx")]
 
-// ----------------------------------------------------------------------------
-// 1. Types as Callable Programs + The 3 Floor Type Effects (`TyOp`)
-// ----------------------------------------------------------------------------
+// --- 1. Callable Types & The 3 Floor Effects (`TyOp`) ---
+export Enum.new("TyOp", < Forall : [Tree, Tree, Tree], InUniv : [Nat, Tree], InW : [Tree, Tree, Tree] >)
 
-export Enum.new("TyOp", <
-	Forall : [Tree, Tree, Tree],   // Pi(A, fam)(f)
-	InUniv : [Nat, Tree],          // Universe(k)(X)
-	InW    : [Tree, Tree, Tree],   // W(A, B)(v)
->)
+Eq_h    := {v, p} => triage(triage(false, {_} => false, {a, b} => if (a == b) { true } else { false }, p), {_} => false, {_l, _r} => false, v)
+Sigma_h := {v, p} => triage(false, {_} => false, {v1, v2} => triage(false, {_} => false, {A, fam} => if (A(v1)) { fam(v1)(v2) } else { false }, p), v)
+Pi_h    := {f, p} => triage(false, {_} => false, {A, fam} => perform(TyOp.Forall(A, fam, f)), p)
+Univ_h  := {X, k} => perform(TyOp.InUniv(k, X))
+W_h     := {v, p} => triage(false, {_} => false, {A, B} => perform(TyOp.InW(A, B, v)), p)
 
-/// Sequential composition of pure (`Bool`) and effectful (`Eff(Bool)`) type checks
-and_ty := {e1, e2} =>
-	if (is_leaf(e1)) { e2 }
-	else if (is_eff_op(e1)) { eff_op(eff_op_val(e1), {x} => eff_bind(eff_op_k(e1)(x), {b} => if (is_leaf(b)) { e2 } else { false })) }
-	else { false }
-
-// Callable wait-closure handlers for the 5 structured formers (disjoint from predicates)
-Eq_h := {v, p} =>
-	triage(
-		triage(false, {_} => false, {a, b} => if (a == b) { true } else { false }, p),
-		{_} => false, {_l, _r} => false, v)
-
-Sigma_h := {v, p} =>
-	triage(
-		false, {_} => false,
-		{v1, v2} => triage(false, {_} => false, {A, fam} => if (A(v1)) { fam(v1)(v2) } else { false }, p),
-		v)
-
-Pi_h := {f, p} =>
-	triage(false, {_} => false, {A, fam} => perform(TyOp.Forall(A, fam, f)), p)
-
-Univ_h := {X, k} => perform(TyOp.InUniv(k, X))
-
-W_h := {v, p} =>
-	triage(false, {_} => false, {A, B} => perform(TyOp.InW(A, B, v)), p)
-
-// Structured type formers (callable wait-closures `t(t(h), t(t, dat))`)
-Eq := {a, b} => t(t(Eq_h), t(t, pair(a, b)))
-Sigma := {A, fam} => t(t(Sigma_h), t(t, pair(A, fam)))
-Pi := {A, fam} => t(t(Pi_h), t(t, pair(A, fam)))
+Eq       := {a, b} => t(t(Eq_h), t(t, pair(a, b)))
+Sigma    := {A, fam} => t(t(Sigma_h), t(t, pair(A, fam)))
+Pi       := {A, fam} => t(t(Pi_h), t(t, pair(A, fam)))
 Universe := {k} => t(t(Univ_h), t(t, k))
-W := {A, B} => t(t(W_h), t(t, pair(A, B)))
+W        := {A, B} => t(t(W_h), t(t, pair(A, B)))
 
 Pair := {A, B} => Sigma(A, pair(t, B))
-Fn := {A, B} => Pi(A, pair(t, B))
+Fn   := {A, B} => Pi(A, pair(t, B))
 Type_0 := Universe(0)
 Type_1 := Universe(1)
 Type_2 := Universe(2)
-sup := {a, f} => pair(a, f)
+sup  := {a, f} => pair(a, f)
 
-// Standard base types are ordinary unmarked tree-calculus predicates (`Tree -> Bool`)
-Any := {_v} => true
+Any   := {_v} => true
 Empty := {_v} => false
-Unit := is_leaf
-Bool := {v} => triage(true, is_leaf, {_l, _r} => false, v)
-rec Nat := {v} => triage(true, {_c} => false, {l, r} => is_leaf(l) && Nat(r), v)
-Tree := Any
+Unit  := is_leaf
+Bool  := {v} => triage(true, is_leaf, {_l, _r} => false, v)
+Tree  := Any
 
-// Floor checking effect rows (preserved for compatibility & stack selection)
-export Record.new("Row", { pi : Bool, univ : Bool, w : Bool })
+// --- 2. Rows, Frames & The 8-Op Proof Effect (`ProofOp`) ---
+export Record.new("Row",   { pi : Bool, univ : Bool, w : Bool })
+export Record.new("Frame", { fl : Nat, ctx : Ctx, goal : Goal, op : ProofOp, k : Tree })
 
 ROW_PURE := Row.new(false, false, false)
 ROW_BASE := Row.new(true, true, false)
 ROW_FULL := Row.new(true, true, true)
 
-// O(1) wait-former recognizers & disjoint predicate check (blocks Girard's paradox by proxy)
-is_eq_ty := {tv} => is_wait_of(Eq_h, tv)
-is_sigma_ty := {tv} => is_wait_of(Sigma_h, tv)
-is_pi_ty := {tv} => is_wait_of(Pi_h, tv)
-is_univ_ty := {tv} => is_wait_of(Univ_h, tv)
-is_w_ty := {tv} => is_wait_of(W_h, tv)
-
-wait_dat := {env, tv} => resolve_head(16, env, v_right(v_right(tv)))
-
-v_is_pred_shape := {fl, tv} =>
-	v_is_leaf(tv) || v_is_stem(tv) ||
-	(v_is_fork(tv) && (
-		v_is_leaf(v_left(tv)) ||
-		v_is_fork(v_left(tv)) ||
-		v_not_k(v_right(tv)) ||
-		(v_is_stem(v_left(tv)) &&
-			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Eq_h)) == EQ_NO &&
-			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Sigma_h)) == EQ_NO &&
-			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Pi_h)) == EQ_NO &&
-			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Univ_h)) == EQ_NO &&
-			check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(W_h)) == EQ_NO)
-	))
-
-// ----------------------------------------------------------------------------
-// 2. Context (`Ctx`), Goal (`Goal`), and Assumption Extension (`assume_ty`)
-// ----------------------------------------------------------------------------
-
-export Record.new("Ctx", { env : Tree, next : Nat })
-export Record.new("Goal", { ty : Mach, val : Mach })
-
-/// Well-scoped value check (guarantees a concrete denotation under every valuation `ρ`)
-rec v_wf := {fuel, nx, v} =>
-	if (is_zero(fuel)) { false }
-	else if (v_is_conc(v)) { true }
-	else if (v_is_stem_v(v)) { v_wf(nat_pred(fuel), nx, v.snd) }
-	else if (v_is_fork_v(v)) { is_fork(v.snd) && v_wf(nat_pred(fuel), nx, v.snd.fst) && v_wf(nat_pred(fuel), nx, v.snd.snd) }
-	else if (v_is_sym(v)) { Nat(v.snd) && nat_lt(v.snd, nx) }
-	else if (v_is_call(v)) { is_fork(v.snd) && v.snd.fst == v_conc(tree_eq) && v_wf(nat_pred(fuel), nx, v.snd.snd) }
-	else { false }
-
-assume_eq_pair := {env, a0, b0} => {
-	let a := resolve_head(16, env, a0)
-	let b := resolve_head(16, env, b0)
-	if (check_eq_go(32, env, a, b) == EQ_NO) { cons(Layer.LPruned, env) }
-	else if (a == b) { env }
-	else if (v_is_sym(a) && not(v_subterm_eq(16, a, b))) {
-		cons(Layer.LSubst(a.snd, b), cons(Layer.LEq(a, b), env))
-	}
-	else if (v_is_sym(b) && not(v_subterm_eq(16, b, a))) {
-		cons(Layer.LSubst(b.snd, a), cons(Layer.LEq(a, b), env))
-	}
-	else { cons(Layer.LEq(a, b), env) }
-}
-
-assume_pred := {env, tv, u} =>
-	if (v_k_shaped(tv) && v_right(tv) == v_false) { cons(Layer.LPruned, env) }
-	else if (v_k_shaped(tv) && v_right(tv) == v_true) { env }
-	else { cons(Layer.LPred(u, tv), env) }
-
-assume_ty := {env, tv0, u} =>
-	if (env_pruned(env)) { env }
-	else {
-		let tv := resolve_head(16, env, tv0)
-		if (v_is_sym(tv) && is_stem(env_lookup_tagged(env, ENV_UNIV, tv.snd))) {
-			cons(Layer.LAbs(u, tv.snd), env)
-		}
-		else if (is_eq_ty(tv)) {
-			let dat := wait_dat(env, tv)
-			if (v_is_fork(dat)) { cons(Layer.LSubst(u, v_leaf), assume_eq_pair(env, v_left(dat), v_right(dat))) }
-			else { env }
-		}
-		else if (is_sigma_ty(tv)) {
-			let dat := wait_dat(env, tv)
-			if (v_is_fork(dat)) { cons(Layer.LSigma(u, v_left(dat), v_right(dat)), env) }
-			else { env }
-		}
-		else if (is_pi_ty(tv)) {
-			let dat := wait_dat(env, tv)
-			if (v_is_fork(dat)) { cons(Layer.LPi(u, v_left(dat), v_right(dat)), env) }
-			else { env }
-		}
-		else if (is_univ_ty(tv)) {
-			let dat := wait_dat(env, tv)
-			if (v_is_conc(dat) && Nat(v_conc_val(dat))) { cons(Layer.LUniv(u, v_conc_val(dat)), env) }
-			else { env }
-		}
-		else if (is_w_ty(tv)) {
-			let dat := wait_dat(env, tv)
-			if (v_is_fork(dat)) { cons(Layer.LW(u, v_left(dat), v_right(dat)), env) }
-			else { env }
-		}
-		else if (v_is_pred_shape(8, tv)) { assume_pred(env, tv, u) }
-		else { env }
-	}
-
-// ----------------------------------------------------------------------------
-// 3. Proof Operations (`ProofOp`) — Handled Progressively by 5 Small Handlers
-// ----------------------------------------------------------------------------
-
 export Enum.new("ProofOp", <
-	// Pure layer (`h_pure`)
-	Run        : [Nat],                     // 0: step goal & run predicate `T(v)` -> `v_true`
-	EqIntro    : [Nat],                     // 1: prove `Eq(a, b)(leaf)` via `check_eq_go == EQ_YES`
-	Refute     : [Nat, Val, Nat],           // 2: refute via `env_pruned` or assumed `LPred(u, P)` -> `v_false`
-	StepHyp    : [Nat, Val, Nat],           // 3: step assumed `LPred(u, P)` (refutes, extracts facts, or 2-shot splits `cond`/`select`)
-	Split      : [Nat],                     // 4: 3-way tree split on non-opaque symbol `u` (`k(0)`, `k(1)`, `k(2)`)
-	SplitEq    : [Val, Val],                // 5: 2-way eq split on non-opaque `a, b` (`k(true)`, `k(false)`)
-	SigmaIntro : [Nat, Tree, Tree],         // 6: prove `Sigma(A, fam)(fork(v1, v2))` with `(pf_fst, pf_snd)`
-	SplitSigma : [Nat, Nat],                // 7: unpack `LSigma(u, A, fam)` -> `k(pair(u1, u2))`
-	Cut        : [Tree, Tree, Tree],        // 8: prove closed `(T_cut, v_cut)` via `pf_cut`, then assume it for `k(t)`
-	StepGoal   : [Nat, Nat],                // 9: step `goal.ty` (`st_t`) & `goal.val` (`st_v`), continue to `k(t)`
-	ResolveSnd : [Nat, Nat],                // 10: resolve deferred `LSigSnd(u2, fam, u1)` -> `assume_ty(fam(u1), u2)`
-	// Pi layer (`h_pi`)
-	IntroPi    : [Nat],                     // 10: peel `TyOp.Forall(A, fam, f)` -> mint `u : A`, `k(u)`
-	AppPi      : [Val, Val, Nat, Tree],     // 11: apply assumed `LPi(f, A, fam)` to `x` via `pf_arg` -> mint `r`, `k(r)`
-	AbsHit     : [Nat],                     // 12: close opaque `X(v)` via `LUniv(X, _)` & `LAbs(v, X)`
-	UnivPi     : [Nat, Tree, Tree],         // 13: prove `Universe(k)(Pi(A, fam))` via `(pf_A, pf_B)`
-	// Universe layer (`h_univ`)
-	UnivPred   : [Nat],                     // 14: prove `Universe(k)(P)` for disjoint predicate shape `P`
-	UnivEq     : [Nat],                     // 15: prove `Universe(k)(Eq(a, b))`
-	UnivLevel  : [Nat],                     // 16: prove `Universe(k)(Universe(j))` iff `j < k`
-	UnivVar    : [Nat],                     // 17: prove `Universe(k)(u)` via `LUniv(u, j)` with `j <= k`
-	UnivSigma  : [Nat, Tree, Tree],         // 18: prove `Universe(k)(Sigma(A, fam))` via `(pf_A, pf_B)`
-	// Induction layer (`h_ind`)
-	IntroRec   : [Nat],                     // 19: peel `TyOp.Forall(A, fam, fix_fn)` -> install `LRec`, unfold 1 step, `k(u)`
-	AppIH      : [Val, Val, Nat, Tree],     // 20: invoke `LRec` on strict subterm `x` via `pf_arg` -> mint `r`, `k(r)`
-	// W-type layer (`h_w`)
-	IntroW     : [Nat, Tree, Tree],         // 21: peel `TyOp.InW(A, B, sup(a, f))` via `(pf_a, pf_f)`
-	WHit       : [Nat, Tree],               // 22: close `W(A, B)(u)` via `LW(u, A, B)` & `pf_ty : W(A, B) : Type_k`
-	SplitW     : [Nat, Nat],                // 23: unpack `LW(u, A, B)` -> `k(pair(u1, u2))`
-	WChild     : [Val, Val, Nat, Tree],     // 24: call `LWF` child-fn on `b` via `pf_b` -> mint `c` + `LWSub`, `k(c)`
-	IntroWRec  : [Nat],                     // 25: peel `TyOp.Forall(W(A, B), fam, fix_fn)` -> install `LWRec`, `k(u)`
-	AppWIH     : [Val, Val, Nat, Tree],     // 26: invoke `LWRec` on strict W-descendant `child` via `pf_child` -> `k(r)`
-	UnivW      : [Nat, Tree, Tree],         // 27: prove `Universe(k)(W(A, B))` via `(pf_A, pf_B)`
+	Check    : [Nat],                  // close or decompose goal from (tv, vv)
+	App      : [Val, Val, Nat, Tree],  // apply LPi / LRec / LWRec / LWF in ctx.env
+	Unpack   : [Nat, Nat],             // unpack LSigma / LSigSnd / LW in ctx.env
+	StepHyp  : [Nat, Val, Nat],        // step or refute LPred(u, P) hypothesis
+	Split    : [Nat],                  // 3-way structural tree split on u
+	SplitEq  : [Val, Val],             // 2-way equality case split on a == b
+	Cut      : [Tree, Tree, Tree],     // proved lemma cut (T, v, pf)
+	StepGoal : [Nat, Nat],             // advance (goal.ty, goal.val) by (st_t, st_v)
 >)
 
-// Ergonomic `Eff` smart constructors (usable directly with Disp `x <- op` do-notation)
-p_run         := {steps} => perform(ProofOp.Run(steps))
-p_eq          := {steps} => perform(ProofOp.EqIntro(steps))
-p_refute      := {u, P, steps} => perform(ProofOp.Refute(u, P, steps))
-p_step_hyp    := {u, P, steps} => perform(ProofOp.StepHyp(u, P, steps))
-p_split       := {u} => perform(ProofOp.Split(u))
-p_split_eq    := {a, b} => perform(ProofOp.SplitEq(a, b))
-p_sigma_intro := {steps, p1, p2} => perform(ProofOp.SigmaIntro(steps, p1, p2))
-p_split_sigma := {u, steps} => perform(ProofOp.SplitSigma(u, steps))
-p_cut         := {T_cut, v_cut, pf_cut} => perform(ProofOp.Cut(T_cut, v_cut, pf_cut))
-p_step_goal   := {st_t, st_v} => perform(ProofOp.StepGoal(st_t, st_v))
-p_resolve_snd := {u2, steps} => perform(ProofOp.ResolveSnd(u2, steps))
-p_intro_pi    := {steps} => perform(ProofOp.IntroPi(steps))
-p_app_pi      := {f, x, steps, pf_x} => perform(ProofOp.AppPi(f, x, steps, pf_x))
-p_abs_hit     := {steps} => perform(ProofOp.AbsHit(steps))
-p_univ_pi     := {steps, pA, pB} => perform(ProofOp.UnivPi(steps, pA, pB))
-p_univ_pred   := {steps} => perform(ProofOp.UnivPred(steps))
-p_univ_eq     := {steps} => perform(ProofOp.UnivEq(steps))
-p_univ_level  := {steps} => perform(ProofOp.UnivLevel(steps))
-p_univ_var    := {steps} => perform(ProofOp.UnivVar(steps))
-p_univ_sigma  := {steps, pA, pB} => perform(ProofOp.UnivSigma(steps, pA, pB))
-p_intro_rec   := {steps} => perform(ProofOp.IntroRec(steps))
-p_app_ih      := {f, x, steps, pf_x} => perform(ProofOp.AppIH(f, x, steps, pf_x))
-p_intro_w     := {steps, pa, pf} => perform(ProofOp.IntroW(steps, pa, pf))
-p_w_hit       := {steps, pf_ty} => perform(ProofOp.WHit(steps, pf_ty))
-p_split_w     := {u, steps} => perform(ProofOp.SplitW(u, steps))
-p_w_child     := {f, b, steps, pf_b} => perform(ProofOp.WChild(f, b, steps, pf_b))
-p_intro_wrec  := {steps} => perform(ProofOp.IntroWRec(steps))
-p_app_wih     := {f, c, steps, pf_c} => perform(ProofOp.AppWIH(f, c, steps, pf_c))
-p_univ_w      := {steps, pA, pB} => perform(ProofOp.UnivW(steps, pA, pB))
+// --- 3. Type Inspection & Context Extension (`Ty`) ---
+impl Ty {
+	wait_dat := {env, tv} => resolve_head(16, env, v_right(v_right(tv)))
 
-// ----------------------------------------------------------------------------
-// 4. Shared Handler Helpers (Bounded Continuation, Goal Stepping, Family Check)
-// ----------------------------------------------------------------------------
+	wait_pair := {env, hd, tv} =>
+		if (is_wait_of(hd, tv)) {
+			let dat := Ty.wait_dat(env, tv)
+			if (v_is_fork(dat)) { t(pair(v_left(dat), v_right(dat))) } else { t }
+		} else { t }
 
-/// Append a single frame to the bottom of a machine continuation stack
-rec st_snoc := {st, fr} =>
-	if (is_nil(st)) { cons(fr, nil) }
-	else { cons(st.fst, st_snoc(st.snd, fr)) }
+	univ_level := {env, tv} =>
+		if (is_wait_of(Univ_h, tv)) {
+			let kv := Ty.wait_dat(env, tv)
+			if (v_is_conc(kv) && Nat(v_conc_val(kv))) { t(v_conc_val(kv)) } else { t }
+		} else { t }
 
-/// Apply a machine state `m` (finished or paused) to an argument `arg`
-m_apply_arg := {m, arg} =>
-	match m {
-		Mach.MDone(v) => Mach.MRun(v, arg, nil),
-		Mach.MRun(f, x, st) => Mach.MRun(f, x, st_snoc(st, MFrame.FTo(arg))),
-		Mach.MStuck(f, x, st) => Mach.MRun(f, x, st_snoc(st, MFrame.FTo(arg))),
-	}
+	/// Disjoint predicate-shape check (blocks Girard's paradox by proxy)
+	is_pred := {fl, tv} =>
+		v_is_leaf(tv) || v_is_stem(tv) ||
+		(v_is_fork(tv) && (v_is_leaf(v_left(tv)) || v_is_fork(v_left(tv)) || v_not_k(v_right(tv)) ||
+			(v_is_stem(v_left(tv)) &&
+				check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Eq_h)) == EQ_NO && check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Sigma_h)) == EQ_NO &&
+				check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Pi_h)) == EQ_NO && check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(Univ_h)) == EQ_NO &&
+				check_eq_go(fl, nil, v_child(v_left(tv)), v_conc(W_h)) == EQ_NO)))
 
-/// Single-argument engine request bundling `(ctx, goal, pf)` so `go : Req -> Bool` is unary
-mk_req := {ctx, goal, pf} => pair(ctx, pair(goal, pf))
-
-/// Invoke continuation `k(arg)` via bounded `SymMachine` (guarantees totality!)
-call_k := {go, fl, ctx, goal, k, arg} => {
-	let next_pf := eval_conc(fl, k, arg)
-	if (is_stem(next_pf)) { go(mk_req(ctx, goal, stem_child(next_pf))) }
-	else { false }
-}
-
-/// Step a `Mach` to a resolved `Val` (`Some(v)` or `None`)
-eval_mach := {fl, env, steps, m0} => {
-	let m := m_steps_env(fl, env, false, steps, m_resume(m0))
-	match m {
-		Mach.MDone(v) => t(resolve_head(16, env, v)),
-		_ => t,
-	}
-}
-
-/// Extract a fact from a paused predicate `MStuck(q, w, nil)`
-learn_stuck := {env, q, w} =>
-	if (v_is_call(q) && q.snd.fst == v_conc(tree_eq)) { assume_eq_pair(env, q.snd.snd, w) }
-	else if (v_is_sym(w)) { cons(Layer.LPred(w.snd, q), env) }
-	else { env }
-
-/// Finish one branch of `StepHyp` (`m_br` stepped with `pause_fix = true`)
-step_hyp_branch := {go, fl, ctx, goal, k, br_arg, env0, steps, m0} => {
-	let m := m_steps_env(fl, env0, true, steps, m0)
-	match m {
-		Mach.MDone(v) =>
-			if (resolve_head(16, env0, v) == v_false) { true }
-			else { call_k(go, fl, Ctx.new(env0, ctx.next), goal, k, br_arg) },
-		Mach.MStuck(q, w, st) => {
-			let env1 := if (is_nil(st)) { learn_stuck(env0, q, w) } else { env0 }
-			call_k(go, fl, Ctx.new(env1, ctx.next), goal, k, br_arg)
-		},
-		_ => call_k(go, fl, Ctx.new(env0, ctx.next), goal, k, br_arg),
-	}
-}
-
-/// Check universe formation of a dependent family `(A, fam)` at level `lvl`
-check_univ_fam := {go, ctx, lvl, A, fam, pA, pB} => {
-	let u_ty := Mach.MDone(v_conc(Universe(lvl)))
-	if (go(mk_req(ctx, Goal.new(u_ty, Mach.MDone(A)), pA))) {
-		if (v_k_shaped(fam)) { go(mk_req(ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), pB)) }
-		else {
-			let u := ctx.next
-			let ctx1 := Ctx.new(assume_ty(ctx.env, A, u), succ(u))
-			go(mk_req(ctx1, Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), pB))
+	assume := {env, tv0, u} =>
+		if (env_pruned(env)) { env }
+		else { let tv := resolve_head(16, env, tv0)
+			if (v_is_sym(tv) && is_stem(env_lookup_tagged(env, ENV_UNIV, tv.snd))) { cons(Layer.LAbs(u, tv.snd), env) }
+			else if let Stem(ab) = Ty.wait_pair(env, Eq_h, tv) { cons(Layer.LSubst(u, v_leaf), assume_eq_pair(env, ab.fst, ab.snd)) }
+			else if let Stem(af) = Ty.wait_pair(env, Sigma_h, tv) { cons(Layer.LSigma(u, af.fst, af.snd), env) }
+			else if let Stem(af) = Ty.wait_pair(env, Pi_h, tv) { cons(Layer.LPi(u, af.fst, af.snd), env) }
+			else if let Stem(k)  = Ty.univ_level(env, tv) { cons(Layer.LUniv(u, k), env) }
+			else if let Stem(ab) = Ty.wait_pair(env, W_h, tv) { cons(Layer.LW(u, ab.fst, ab.snd), env) }
+			else if (Ty.is_pred(8, tv)) {
+				if (v_k_shaped(tv) && v_right(tv) == v_false) { cons(Layer.LPruned, env) }
+				else if (v_k_shaped(tv) && v_right(tv) == v_true) { env } else { cons(Layer.LPred(u, tv), env) }
+			} else { env }
 		}
-	}
-	else { false }
 }
 
-/// Check a function-like call `(A, fam)` on `x`, memoize `(f, x) -> r`, continue to `k(r)`
-check_fn_call := {go, fl, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
-	if (v_wf(16, ctx.next, x) && go(mk_req(ctx, Goal.new(Mach.MDone(A), Mach.MDone(x)), pf_x))) {
-		let rty := eval_mach(fl, ctx.env, steps, Mach.MRun(fam, x, nil))
-		if (is_stem(rty)) {
+// --- 4. Shared Helpers & The 5 Composable Handler Steps (`Ops`) ---
+impl Ops {
+	mk_req := {ctx, goal, pf} => pair(ctx, pair(goal, pf))
+	call_k := {go, fl, ctx, goal, k, arg} => if let Stem(pf) = eval_conc(fl, k, arg) { go(Ops.mk_req(ctx, goal, pf)) } else { false }
+
+	hyp_branch := {go, fl, ctx, goal, k, br_arg, env0, steps, m0} =>
+		match m_steps_env(fl, env0, true, steps, m0) {
+			Mach.MDone(v) => if (resolve_head(16, env0, v) == v_false) { true } else { Ops.call_k(go, fl, Ctx.new(env0, ctx.next), goal, k, br_arg) },
+			Mach.MStuck(q, w, st) => Ops.call_k(go, fl, Ctx.new(if (is_nil(st)) { learn_stuck(env0, q, w) } else { env0 }, ctx.next), goal, k, br_arg),
+			_ => Ops.call_k(go, fl, Ctx.new(env0, ctx.next), goal, k, br_arg),
+		}
+
+	univ_fam := {go, fl, ctx, lvl, A, fam, k} => {
+		let u_ty := Mach.MDone(v_conc(Universe(lvl)))
+		Ops.call_k(go, fl, ctx, Goal.new(u_ty, Mach.MDone(A)), k, true) &&
+		if (v_k_shaped(fam)) { Ops.call_k(go, fl, ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), k, false) }
+		else { let u := ctx.next; Ops.call_k(go, fl, Ctx.new(Ty.assume(ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k, false) }
+	}
+
+	univ_of := {go, fl, ctx, k, hd, tv, vv} =>
+		if let Stem(lvl) = Ty.univ_level(ctx.env, tv) {
+			if let Stem(af) = Ty.wait_pair(ctx.env, hd, vv) { Ops.univ_fam(go, fl, ctx, lvl, af.fst, af.snd, k) } else { false }
+		} else { false }
+
+	fn_call := {go, fl, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
+		v_wf(16, ctx.next, x) && go(Ops.mk_req(ctx, Goal.new(Mach.MDone(A), Mach.MDone(x)), pf_x)) &&
+		if let Stem(rty) = eval_mach(fl, ctx.env, steps, Mach.MRun(fam, x, nil)) {
 			let r := ctx.next
-			let env1 := cons(Layer.LMemo(pair(f, x), r), assume_ty(ctx.env, stem_child(rty), r))
-			call_k(go, fl, Ctx.new(env1, succ(r)), goal, k, r)
-		}
-		else { false }
-	}
-	else { false }
+			Ops.call_k(go, fl, Ctx.new(cons(Layer.LMemo(pair(f, x), r), Ty.assume(ctx.env, rty, r)), succ(r)), goal, k, r)
+		} else { false }
 
-// ----------------------------------------------------------------------------
-// 5. The 5 Composable, Independently Provable Effect Handlers
-// ----------------------------------------------------------------------------
-// Every handler has the uniform 2-arg signature `(go, frame) -> Bool`, where
-// `frame := pair(fl, pair(ctx, pair(goal, pair(op, k))))`.
-// Each `h_*_step(go, frame)` returns `t(verdict)` (`Some(Bool)`) if it handles `op`,
-// or `t` (`None`) to delegate to the next handler via `chain_h`.
-
-// -- Pure-layer op helpers --
-op_run := {fl, ctx, goal, steps} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (not(v_is_pred_shape(8, tv) || is_eq_ty(tv))) { false }
-		else if (v_k_shaped(tv) && v_right(tv) == v_true) { true }
-		else if (v_is_sym(vv) && env_has_pair(ctx.env, ENV_PRED, vv.snd, tv)) { true }
-		else {
-			let res := m_steps_env(fl, ctx.env, false, steps, Mach.MRun(tv, vv, nil))
-			match res {
-				Mach.MDone(rv) => resolve_head(16, ctx.env, rv) == v_true,
-				_ => false,
-			}
-		}
-	}
-	else { false }
-}
-
-op_eq_intro := {fl, ctx, goal, steps} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_eq_ty(tv) && v_is_leaf(vv)) {
-			let dat := wait_dat(ctx.env, tv)
-			v_is_fork(dat) && check_eq_go(fl, ctx.env, v_left(dat), v_right(dat)) == EQ_YES
-		}
-		else { false }
-	}
-	else { false }
-}
-
-/// Step `P(u)` without short-circuiting on `LPred(u, P)` at step 0 (unfolds tag predicates on unsplit symbols)
-m_steps_hyp := {fl, env, pause_fix, steps, P, u} => {
-	let f := resolve_head(16, env, P)
-	let x := resolve_head(16, env, v_sym(u))
-	m_steps_env(fl, env, pause_fix, steps, m_step_core_go(pause_fix, f, x, nil))
-}
-
-op_refute := {fl, ctx, u, P, steps} =>
-	if (env_pruned(ctx.env)) { true }
-	else if (env_has_pair(ctx.env, ENV_PRED, u, P)) {
-		let res := m_steps_hyp(fl, ctx.env, false, steps, P, u)
-		match res {
-			Mach.MDone(rv) => resolve_head(16, ctx.env, rv) == v_false,
-			_ => false,
-		}
-	}
-	else { false }
-
-op_step_hyp := {go, fl, ctx, goal, k, u, P, steps} =>
-	if (not(env_has_pair(ctx.env, ENV_PRED, u, P))) { false }
-	else {
-		let m := m_steps_hyp(fl, ctx.env, true, steps, P, u)
-		match m {
-			Mach.MDone(rv) => resolve_head(16, ctx.env, rv) == v_false,
-			Mach.MStuck(q, w, st) =>
-				if (is_nil(st)) {
-					let env1 := learn_stuck(ctx.env, q, w)
-					call_k(go, fl, Ctx.new(env1, ctx.next), goal, k, true)
-				}
-				else if (MFrame.is_f_res(st.fst) && st.fst.snd == v_conc(cond)) {
-					let env_t := learn_stuck(ctx.env, q, w)
-					step_hyp_branch(go, fl, ctx, goal, k, true, env_t, steps, m_deliver_inv(st.snd, v_conc(cond_t))) &&
-					step_hyp_branch(go, fl, ctx, goal, k, false, ctx.env, steps, m_deliver_inv(st.snd, v_conc(cond_f)))
-				}
-				else if (MFrame.is_f_res(st.fst) && is_sel_fn(st.fst.snd)) {
-					let sf := st.fst.snd
-					let env_t := learn_stuck(ctx.env, q, w)
-					step_hyp_branch(go, fl, ctx, goal, k, true, env_t, steps, m_deliver_inv(st.snd, v_left(v_left(sf)))) &&
-					step_hyp_branch(go, fl, ctx, goal, k, false, ctx.env, steps, m_deliver_inv(st.snd, v_right(v_right(v_left(sf)))))
-				}
-				else { false },
+	/// Handler 1 (`h_pure`): raw predicates, `Eq`, `Sigma`, splits, `StepHyp`, `Cut`, `StepGoal`
+	pure_step := {go, frame} => {
+		let (fl, ctx, goal, op, k) := frame
+		match op {
+			ProofOp.Check(steps) => if let Stem(p) = done_goal(goal) { let (tv, vv) := p
+				if let Stem(ab) = Ty.wait_pair(ctx.env, Eq_h, tv) { v_is_leaf(vv) && check_eq_go(fl, ctx.env, ab.fst, ab.snd) == EQ_YES }
+				else if let Stem(af) = Ty.wait_pair(ctx.env, Sigma_h, tv) {
+					v_is_fork(vv) &&
+					Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(af.fst), Mach.MDone(v_left(vv))), k, true) &&
+					Ops.call_k(go, fl, ctx, Goal.new(Mach.MRun(af.snd, v_left(vv), nil), Mach.MDone(v_right(vv))), k, false)
+				} else if (Ty.is_pred(8, tv)) {
+					(v_k_shaped(tv) && v_right(tv) == v_true) || (v_is_sym(vv) && env_has_pair(ctx.env, ENV_PRED, vv.snd, tv)) ||
+					if let Stem(rv) = eval_mach(fl, ctx.env, steps, Mach.MRun(tv, vv, nil)) { rv == v_true } else { false }
+				} else { false }
+			} else { false },
+			ProofOp.Unpack(u, steps) =>
+				if let Stem(af) = env_lookup_tagged(ctx.env, ENV_SIGMA, u) {
+					let u1 := ctx.next; let u2 := succ(u1); let env1 := Ty.assume(ctx.env, af.fst, u1)
+					let env2 := if let Stem(b_ty) = eval_mach(fl, env1, steps, Mach.MRun(af.snd, v_sym(u1), nil)) { Ty.assume(env1, b_ty, u2) }
+						else { cons(Layer.LSigSnd(u2, af.snd, v_sym(u1)), env1) }
+					Ops.call_k(go, fl, Ctx.new(cons(Layer.LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env2), succ(u2)), goal, k, pair(u1, u2))
+				} else if let Stem(fa) = env_lookup_tagged(ctx.env, ENV_SIGSND, u) {
+					if let Stem(b_ty) = eval_mach(fl, ctx.env, steps, Mach.MRun(fa.fst, fa.snd, nil)) {
+						Ops.call_k(go, fl, Ctx.new(Ty.assume(ctx.env, b_ty, u), ctx.next), goal, k, t)
+					} else { false }
+				} else { false },
+			ProofOp.StepHyp(u, P, steps) => env_has_pair(ctx.env, ENV_PRED, u, P) &&
+				match m_steps_hyp(fl, ctx.env, true, steps, P, u) {
+					Mach.MDone(rv) => resolve_head(16, ctx.env, rv) == v_false,
+					Mach.MStuck(q, w, st) =>
+						if (is_nil(st)) { Ops.call_k(go, fl, Ctx.new(learn_stuck(ctx.env, q, w), ctx.next), goal, k, true) }
+						else if (MFrame.is_f_res(st.fst) && (st.fst.snd == v_conc(cond) || is_sel_fn(st.fst.snd))) { let sf := st.fst.snd
+							let tv_br := if (sf == v_conc(cond)) { v_conc(cond_t) } else { v_left(v_left(sf)) }
+							let fv_br := if (sf == v_conc(cond)) { v_conc(cond_f) } else { v_right(v_right(v_left(sf))) }
+							Ops.hyp_branch(go, fl, ctx, goal, k, true, learn_stuck(ctx.env, q, w), steps, m_deliver_inv(st.snd, tv_br)) &&
+							Ops.hyp_branch(go, fl, ctx, goal, k, false, ctx.env, steps, m_deliver_inv(st.snd, fv_br))
+						} else { false },
+					_ => false,
+				},
+			ProofOp.Split(u) => Nat(u) && nat_lt(u, ctx.next) && not(is_opaque_sym(ctx.env, u)) && { let n := ctx.next
+				Ops.call_k(go, fl, Ctx.new(cons(Layer.LSubst(u, v_leaf), ctx.env), n), goal, k, 0) &&
+				Ops.call_k(go, fl, Ctx.new(cons(Layer.LSubst(u, v_stem(v_sym(n))), ctx.env), succ(n)), goal, k, 1) &&
+				Ops.call_k(go, fl, Ctx.new(cons(Layer.LSubst(u, v_fork(v_sym(n), v_sym(succ(n)))), ctx.env), succ(succ(n))), goal, k, 2)
+			},
+			ProofOp.SplitEq(a0, b0) => not(v_is_opaque(ctx.env, a0)) && not(v_is_opaque(ctx.env, b0)) && {
+				let a := resolve_head(16, ctx.env, a0); let b := resolve_head(16, ctx.env, b0)
+				v_wf(16, ctx.next, a) && v_wf(16, ctx.next, b) &&
+				Ops.call_k(go, fl, Ctx.new(assume_eq_pair(ctx.env, a, b), ctx.next), goal, k, true) &&
+				Ops.call_k(go, fl, Ctx.new(cons(Layer.LNeq(a, b), ctx.env), ctx.next), goal, k, false)
+			},
+			ProofOp.Cut(T_cut, v_cut, pf_cut) =>
+				go(Ops.mk_req(Ctx.new(nil, 0), Goal.new(Mach.MDone(v_conc(T_cut)), Mach.MDone(v_conc(v_cut))), pf_cut)) && { let tv := v_conc(T_cut)
+					let env1 :=
+						if let Stem(af) = Ty.wait_pair(nil, Pi_h, tv) {
+							cons(Layer.LPi(v_conc(v_cut), af.fst, af.snd), cons(Layer.LPi(v_conc(b_as(T_cut, v_cut)), af.fst, af.snd), ctx.env))
+						} else if let Stem(ab) = Ty.wait_pair(nil, Eq_h, tv) { assume_eq_pair(ctx.env, ab.fst, ab.snd) } else { ctx.env }
+					Ops.call_k(go, fl, Ctx.new(env1, ctx.next), goal, k, t)
+				},
+			ProofOp.StepGoal(st_t, st_v) =>
+				Ops.call_k(go, fl, ctx, Goal.new(m_steps_env(fl, ctx.env, false, st_t, m_resume(goal.ty)), m_steps_env(fl, ctx.env, false, st_v, m_resume(goal.val))), k, t),
 			_ => false,
 		}
 	}
 
-op_split := {go, fl, ctx, goal, k, u} =>
-	if (not(Nat(u) && nat_lt(u, ctx.next)) || is_opaque_sym(ctx.env, u)) { false }
-	else {
-		let n := ctx.next
-		let c0 := Ctx.new(cons(Layer.LSubst(u, v_leaf), ctx.env), n)
-		let c1 := Ctx.new(cons(Layer.LSubst(u, v_stem(v_sym(n))), ctx.env), succ(n))
-		let c2 := Ctx.new(cons(Layer.LSubst(u, v_fork(v_sym(n), v_sym(succ(n)))), ctx.env), succ(succ(n)))
-		call_k(go, fl, c0, goal, k, 0) &&
-		call_k(go, fl, c1, goal, k, 1) &&
-		call_k(go, fl, c2, goal, k, 2)
-	}
-
-op_split_eq := {go, fl, ctx, goal, k, a0, b0} =>
-	if (v_is_opaque(ctx.env, a0) || v_is_opaque(ctx.env, b0)) { false }
-	else {
-		let a := resolve_head(16, ctx.env, a0)
-		let b := resolve_head(16, ctx.env, b0)
-		if (v_wf(16, ctx.next, a) && v_wf(16, ctx.next, b)) {
-			let ct := Ctx.new(assume_eq_pair(ctx.env, a, b), ctx.next)
-			let cf := Ctx.new(cons(Layer.LNeq(a, b), ctx.env), ctx.next)
-			call_k(go, fl, ct, goal, k, true) &&
-			call_k(go, fl, cf, goal, k, false)
+	/// Handler 2 (`h_univ`): floor effect `TyOp.InUniv` (cumulative universes & abstract types)
+	univ_step := {go, frame} => {
+		let (fl, ctx, goal, op, k) := frame
+		match op {
+			ProofOp.Check(_) => if let Stem(p) = done_goal(goal) { let (tv, vv) := p
+				if (v_is_sym(tv) && is_stem(env_lookup_tagged(ctx.env, ENV_UNIV, tv.snd))) { v_is_sym(vv) && env_has_pair(ctx.env, ENV_ABS, vv.snd, tv.snd) }
+				else if let Stem(lvl) = Ty.univ_level(ctx.env, tv) {
+					if (v_is_sym(vv)) { if let Stem(kv) = env_lookup_tagged(ctx.env, ENV_UNIV, vv.snd) { not(nat_lt(lvl, kv)) } else { false } }
+					else if (is_stem(Ty.wait_pair(ctx.env, Eq_h, vv))) { true }
+					else if let Stem(af) = Ty.wait_pair(ctx.env, Sigma_h, vv) { Ops.univ_fam(go, fl, ctx, lvl, af.fst, af.snd, k) }
+					else if let Stem(j) = Ty.univ_level(ctx.env, vv) { nat_lt(j, lvl) }
+					else { Ty.is_pred(8, vv) }
+				} else { false }
+			} else { false },
+			_ => false,
 		}
-		else { false }
 	}
 
-op_sigma_intro := {go, fl, ctx, goal, steps, pf_fst, pf_snd} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_sigma_ty(tv) && v_is_fork(vv)) {
-			let dat := wait_dat(ctx.env, tv)
-			if (v_is_fork(dat)) {
-				let (A, fam) := pair(v_left(dat), v_right(dat))
-				let (v1, v2) := pair(v_left(vv), v_right(vv))
-				go(mk_req(ctx, Goal.new(Mach.MDone(A), Mach.MDone(v1)), pf_fst)) &&
-				go(mk_req(ctx, Goal.new(Mach.MRun(fam, v1, nil), Mach.MDone(v2)), pf_snd))
-			}
-			else { false }
+	/// Handler 3 (`h_pi`): floor effect `TyOp.Forall` (dependent functions & Pi formation)
+	pi_step := {go, frame} => {
+		let (fl, ctx, goal, op, k) := frame
+		match op {
+			ProofOp.Check(_) => if let Stem(p) = done_goal(goal) { let (tv, vv) := p
+				if let Stem(af) = Ty.wait_pair(ctx.env, Pi_h, tv) { let u := ctx.next
+					Ops.call_k(go, fl, Ctx.new(Ty.assume(ctx.env, af.fst, u), succ(u)), Goal.new(Mach.MRun(af.snd, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k, u)
+				} else { Ops.univ_of(go, fl, ctx, k, Pi_h, tv, vv) }
+			} else { false },
+			ProofOp.App(f0, x0, steps, pf_x) => { let f := resolve_head(16, ctx.env, f0)
+				((v_is_sym(f) && Nat(f.snd)) || v_is_conc(f)) &&
+				if let Stem(af) = env_lookup_tagged(ctx.env, ENV_PI, if (v_is_sym(f)) { f.snd } else { f }) {
+					Ops.fn_call(go, fl, ctx, goal, f, af.fst, af.snd, resolve_head(16, ctx.env, x0), steps, pf_x, k)
+				} else { false }
+			},
+			_ => false,
 		}
-		else { false }
 	}
-	else { false }
-}
 
-op_split_sigma := {go, fl, ctx, goal, k, u, steps} => {
-	let hit := env_lookup_tagged(ctx.env, ENV_SIGMA, u)
-	if (is_stem(hit)) {
-		let (A, fam) := stem_child(hit)
-		let u1 := ctx.next
-		let u2 := succ(u1)
-		let env1 := assume_ty(ctx.env, A, u1)
-		let b_o := eval_mach(fl, env1, steps, Mach.MRun(fam, v_sym(u1), nil))
-		let env2 :=
-			if (is_stem(b_o)) { assume_ty(env1, stem_child(b_o), u2) }
-			else { cons(Layer.LSigSnd(u2, fam, v_sym(u1)), env1) }
-		let env3 := cons(Layer.LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env2)
-		call_k(go, fl, Ctx.new(env3, succ(u2)), goal, k, pair(u1, u2))
-	}
-	else { false }
-}
-
-op_resolve_snd := {go, fl, ctx, goal, k, u2, steps} => {
-	let hit := env_lookup_tagged(ctx.env, ENV_SIGSND, u2)
-	if (is_stem(hit)) {
-		let (fam, arg) := stem_child(hit)
-		let b_o := eval_mach(fl, ctx.env, steps, Mach.MRun(fam, arg, nil))
-		if (is_stem(b_o)) {
-			let env1 := assume_ty(ctx.env, stem_child(b_o), u2)
-			call_k(go, fl, Ctx.new(env1, ctx.next), goal, k, t)
+	/// Handler 4 (`h_ind`): structural recursion & induction over strict tree subterms
+	ind_step := {go, frame} => {
+		let (fl, ctx, goal, op, k) := frame
+		match op {
+			ProofOp.Check(_) => if let Stem(p) = done_goal(goal) { let (tv, vv) := p
+				is_fix_val(vv) && if let Stem(af) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					let u := ctx.next; let env1 := cons(Layer.LRec(vv, af, v_sym(u)), Ty.assume(ctx.env, af.fst, u))
+					Ops.call_k(go, fl, Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(af.snd, v_sym(u), nil), unfold_fix_app(vv, v_sym(u))), k, u)
+				} else { false }
+			} else { false },
+			ProofOp.App(f0, x0, steps, pf_x) => {
+				let f := resolve_head(16, ctx.env, f0); let x := resolve_head(16, ctx.env, x0)
+				if let Stem(rec_p) = env_lookup_tagged(ctx.env, ENV_REC, f) { let (af, orig) := rec_p
+					v_wf(16, ctx.next, x) && v_strict_subterm(fl, deep_resolve(16, ctx.env, x), deep_resolve(16, ctx.env, orig)) &&
+					Ops.fn_call(go, fl, ctx, goal, f, af.fst, af.snd, x, steps, pf_x, k)
+				} else { false }
+			},
+			_ => false,
 		}
-		else { false }
 	}
-	else { false }
-}
 
-op_cut := {go, fl, ctx, goal, k, T_cut, v_cut, pf_cut} =>
-	if (go(mk_req(Ctx.new(nil, 0), Goal.new(Mach.MDone(v_conc(T_cut)), Mach.MDone(v_conc(v_cut))), pf_cut))) {
-		let tv := v_conc(T_cut)
-		let env1 :=
-			if (is_pi_ty(tv) && v_is_fork(wait_dat(nil, tv))) {
-				let dat := wait_dat(nil, tv)
-				let e_cut := cons(Layer.LPi(v_conc(b_as(T_cut, v_cut)), v_left(dat), v_right(dat)), ctx.env)
-				cons(Layer.LPi(v_conc(v_cut), v_left(dat), v_right(dat)), e_cut)
-			}
-			else if (is_eq_ty(tv) && v_is_fork(wait_dat(nil, tv))) {
-				let dat := wait_dat(nil, tv)
-				assume_eq_pair(ctx.env, v_left(dat), v_right(dat))
-			}
-			else { ctx.env }
-		call_k(go, fl, Ctx.new(env1, ctx.next), goal, k, t)
-	}
-	else { false }
-
-op_step_goal := {go, fl, ctx, goal, k, st_t, st_v} => {
-	let m_t := m_steps_env(fl, ctx.env, false, st_t, m_resume(goal.ty))
-	let m_v := m_steps_env(fl, ctx.env, false, st_v, m_resume(goal.val))
-	call_k(go, fl, ctx, Goal.new(m_t, m_v), k, t)
-}
-
-/// Handler 1 step (`h_pure_step`): raw predicates, `Eq`, `Sigma`, splits, `StepHyp`, `Refute`, `Cut`
-h_pure_step := {go, frame} => {
-	let (fl, ctx, goal, op, k) := frame
-	match op {
-		ProofOp.Run(steps)                    => t(op_run(fl, ctx, goal, steps)),
-		ProofOp.EqIntro(steps)                => t(op_eq_intro(fl, ctx, goal, steps)),
-		ProofOp.Refute(u, P, steps)           => t(op_refute(fl, ctx, u, P, steps)),
-		ProofOp.StepHyp(u, P, steps)          => t(op_step_hyp(go, fl, ctx, goal, k, u, P, steps)),
-		ProofOp.Split(u)                      => t(op_split(go, fl, ctx, goal, k, u)),
-		ProofOp.SplitEq(a0, b0)               => t(op_split_eq(go, fl, ctx, goal, k, a0, b0)),
-		ProofOp.SigmaIntro(steps, pf1, pf2)   => t(op_sigma_intro(go, fl, ctx, goal, steps, pf1, pf2)),
-		ProofOp.SplitSigma(u, steps)          => t(op_split_sigma(go, fl, ctx, goal, k, u, steps)),
-		ProofOp.ResolveSnd(u2, steps)         => t(op_resolve_snd(go, fl, ctx, goal, k, u2, steps)),
-		ProofOp.Cut(T_cut, v_cut, pf_cut)     => t(op_cut(go, fl, ctx, goal, k, T_cut, v_cut, pf_cut)),
-		ProofOp.StepGoal(st_t, st_v)          => t(op_step_goal(go, fl, ctx, goal, k, st_t, st_v)),
-		_ => t,
-	}
-}
-
-/// Handler 2 step (`h_pi_step`): floor effect `TyOp.Forall` (`Pi` intro/elim, `AbsHit`, `UnivPi`)
-h_pi_step := {go, frame} => {
-	let (fl, ctx, goal, op, k) := frame
-	match op {
-		ProofOp.IntroPi(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_pi_ty(tv)) {
-					let dat := wait_dat(ctx.env, tv)
-					if (v_is_fork(dat)) {
-						let (A, fam) := pair(v_left(dat), v_right(dat))
-						let u := ctx.next
-						let ctx1 := Ctx.new(assume_ty(ctx.env, A, u), succ(u))
-						let goal1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil))
-						call_k(go, fl, ctx1, goal1, k, u)
-					}
-					else { false }
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.AppPi(f0, x0, steps, pf_x) => t({
-			let f := resolve_head(16, ctx.env, f0)
-			let x := resolve_head(16, ctx.env, x0)
-			if ((v_is_sym(f) && Nat(f.snd)) || v_is_conc(f)) {
-				let key := if (v_is_sym(f)) { f.snd } else { f }
-				let hit := env_lookup_tagged(ctx.env, ENV_PI, key)
-				if (is_stem(hit)) {
-					let (A, fam) := stem_child(hit)
-					check_fn_call(go, fl, ctx, goal, f, A, fam, x, steps, pf_x, k)
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.AbsHit(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				v_is_sym(tv) && v_is_sym(vv) &&
-				is_stem(env_lookup_tagged(ctx.env, ENV_UNIV, tv.snd)) &&
-				env_has_pair(ctx.env, ENV_ABS, vv.snd, tv.snd)
-			}
-			else { false }
-		}),
-		ProofOp.UnivPi(steps, pA, pB) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv) && is_pi_ty(vv)) {
-					let lvl_v := wait_dat(ctx.env, tv)
-					let dat := wait_dat(ctx.env, vv)
-					if (v_is_conc(lvl_v) && Nat(v_conc_val(lvl_v)) && v_is_fork(dat)) {
-						check_univ_fam(go, ctx, v_conc_val(lvl_v), v_left(dat), v_right(dat), pA, pB)
-					}
-					else { false }
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		_ => t,
-	}
-}
-
-/// Handler 3 step (`h_univ_step`): floor effect `TyOp.InUniv` (strictly stratified cumulative `Type_k`)
-h_univ_step := {go, frame} => {
-	let (fl, ctx, goal, op, _k) := frame
-	match op {
-		ProofOp.UnivPred(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv)) {
-					let lvl_v := wait_dat(ctx.env, tv)
-					v_is_conc(lvl_v) && Nat(v_conc_val(lvl_v)) && v_is_pred_shape(8, vv)
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.UnivEq(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv) && is_eq_ty(vv)) {
-					let lvl_v := wait_dat(ctx.env, tv)
-					v_is_conc(lvl_v) && Nat(v_conc_val(lvl_v)) && v_is_fork(wait_dat(ctx.env, vv))
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.UnivLevel(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv) && is_univ_ty(vv)) {
-					let kv := wait_dat(ctx.env, tv)
-					let jv := wait_dat(ctx.env, vv)
-					v_is_conc(kv) && Nat(v_conc_val(kv)) &&
-					v_is_conc(jv) && Nat(v_conc_val(jv)) &&
-					nat_lt(v_conc_val(jv), v_conc_val(kv))
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.UnivVar(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv) && v_is_sym(vv)) {
-					let kv := wait_dat(ctx.env, tv)
-					let hit := env_lookup_tagged(ctx.env, ENV_UNIV, vv.snd)
-					v_is_conc(kv) && Nat(v_conc_val(kv)) && is_stem(hit) && not(nat_lt(v_conc_val(kv), stem_child(hit)))
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.UnivSigma(steps, pA, pB) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_univ_ty(tv) && is_sigma_ty(vv)) {
-					let kv := wait_dat(ctx.env, tv)
-					let dat := wait_dat(ctx.env, vv)
-					if (v_is_conc(kv) && Nat(v_conc_val(kv)) && v_is_fork(dat)) {
-						check_univ_fam(go, ctx, v_conc_val(kv), v_left(dat), v_right(dat), pA, pB)
-					}
-					else { false }
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		_ => t,
-	}
-}
-
-/// Handler 4 step (`h_ind_step`): structural recursion & induction over strict tree subterms
-h_ind_step := {go, frame} => {
-	let (fl, ctx, goal, op, k) := frame
-	match op {
-		ProofOp.IntroRec(steps) => t({
-			let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-			let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-			if (is_stem(tv_o) && is_stem(vv_o)) {
-				let tv := stem_child(tv_o)
-				let vv := stem_child(vv_o)
-				if (is_pi_ty(tv) && is_fix_val(vv)) {
-					let dat := wait_dat(ctx.env, tv)
-					if (v_is_fork(dat)) {
-						let (A, fam) := pair(v_left(dat), v_right(dat))
-						let u := ctx.next
-						let env1 := cons(Layer.LRec(vv, pair(A, fam), v_sym(u)), assume_ty(ctx.env, A, u))
-						let goal1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
-						call_k(go, fl, Ctx.new(env1, succ(u)), goal1, k, u)
-					}
-					else { false }
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		ProofOp.AppIH(f0, x0, steps, pf_x) => t({
-			let f := resolve_head(16, ctx.env, f0)
-			let x := resolve_head(16, ctx.env, x0)
-			let hit := env_lookup_tagged(ctx.env, ENV_REC, f)
-			if (is_stem(hit) && v_wf(16, ctx.next, x)) {
-				let (sig, orig) := stem_child(hit)
-				let (A, fam) := sig
-				if (v_strict_subterm(fl, deep_resolve(16, ctx.env, x), deep_resolve(16, ctx.env, orig))) {
-					check_fn_call(go, fl, ctx, goal, f, A, fam, x, steps, pf_x, k)
-				}
-				else { false }
-			}
-			else { false }
-		}),
-		_ => t,
-	}
-}
-
-// -- W-layer op helpers --
-op_intro_w := {go, fl, ctx, goal, steps, pf_a, pf_f} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_w_ty(tv) && v_is_fork(vv)) {
-			let dat := wait_dat(ctx.env, tv)
-			if (v_is_fork(dat)) {
-				let (A, B) := pair(v_left(dat), v_right(dat))
-				let (a, f) := pair(v_left(vv), v_right(vv))
-				if (go(mk_req(ctx, Goal.new(Mach.MDone(A), Mach.MDone(a)), pf_a))) {
-					let ba_o := eval_mach(fl, ctx.env, steps, Mach.MRun(B, a, nil))
-					if (is_stem(ba_o)) {
-						let k_ty := v_fork(v_stem(v_conc(Pi_h)), v_fork(v_leaf, v_fork(stem_child(ba_o), v_fork(v_leaf, tv))))
-						go(mk_req(ctx, Goal.new(Mach.MDone(k_ty), Mach.MDone(f)), pf_f))
-					}
-					else { false }
-				}
-				else { false }
-			}
-			else { false }
+	/// Handler 5 (`h_w`): floor effect `TyOp.InW` (well-founded W-types & W-induction)
+	w_step := {go, frame} => {
+		let (fl, ctx, goal, op, k) := frame
+		match op {
+			ProofOp.Check(steps) => if let Stem(p) = done_goal(goal) { let (tv, vv) := p
+				if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, tv) {
+					if (v_is_fork(vv)) {
+						Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(ab.fst), Mach.MDone(v_left(vv))), k, true) &&
+						if let Stem(ba) = eval_mach(fl, ctx.env, steps, Mach.MRun(ab.snd, v_left(vv), nil)) {
+							let k_ty := v_fork(v_stem(v_conc(Pi_h)), v_fork(v_leaf, v_fork(ba, v_fork(v_leaf, tv))))
+							Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(k_ty), Mach.MDone(v_right(vv))), k, false)
+						} else { false }
+					} else if (v_is_sym(vv)) {
+						if let Stem(hit) = env_lookup_tagged(ctx.env, ENV_W, vv.snd) {
+							check_eq_go(fl, ctx.env, hit.fst, ab.fst) == EQ_YES && check_eq_go(fl, ctx.env, hit.snd, ab.snd) == EQ_YES &&
+							if let Stem(pf_ty) = eval_conc(fl, k, t) {
+								go(Ops.mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_0)), Mach.MDone(tv)), pf_ty)) ||
+								go(Ops.mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_1)), Mach.MDone(tv)), pf_ty)) ||
+								go(Ops.mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_2)), Mach.MDone(tv)), pf_ty))
+							} else { false }
+						} else { false }
+					} else { false }
+				} else if (is_fix_val(vv)) {
+					if let Stem(af) = Ty.wait_pair(ctx.env, Pi_h, tv) { let Ar := resolve_head(16, ctx.env, af.fst)
+						if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, Ar) {
+							let u := ctx.next; let env1 := cons(Layer.LWRec(vv, pair(Ar, af.snd), pair(u, ab.snd)), Ty.assume(ctx.env, Ar, u))
+							Ops.call_k(go, fl, Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(af.snd, v_sym(u), nil), unfold_fix_app(vv, v_sym(u))), k, u)
+						} else { false }
+					} else { false }
+				} else { Ops.univ_of(go, fl, ctx, k, W_h, tv, vv) }
+			} else { false },
+			ProofOp.Unpack(u, _steps) =>
+				if let Stem(ab) = env_lookup_tagged(ctx.env, ENV_W, u) { let u1 := ctx.next; let u2 := succ(u1)
+					let env1 := cons(Layer.LWF(u2, u, v_sym(u1), ab), Ty.assume(ctx.env, ab.fst, u1))
+					Ops.call_k(go, fl, Ctx.new(cons(Layer.LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env1), succ(u2)), goal, k, pair(u1, u2))
+				} else { false },
+			ProofOp.App(f0, x0, steps, pf_x) => {
+				let f := resolve_head(16, ctx.env, f0); let x := resolve_head(16, ctx.env, x0)
+				if let Stem(wrec_p) = env_lookup_tagged(ctx.env, ENV_WREC, f) { let (af, orig) := wrec_p
+					v_is_sym(x) && Nat(x.snd) && nat_lt(x.snd, ctx.next) && env_w_desc(ctx.env, f, orig.snd, x.snd, orig.fst) &&
+					Ops.fn_call(go, fl, ctx, goal, f, af.fst, af.snd, x, steps, pf_x, k)
+				} else if (v_is_sym(f) && v_wf(16, ctx.next, x)) {
+					if let Stem(wf_p) = env_lookup_tagged(ctx.env, ENV_WF, f.snd) { let (parent, shape_v, ab) := wf_p
+						if let Stem(b1) = eval_mach(fl, ctx.env, steps, Mach.MRun(ab.snd, shape_v, nil)) {
+							go(Ops.mk_req(ctx, Goal.new(Mach.MDone(b1), Mach.MDone(x)), pf_x)) && { let c := ctx.next
+								let env1 := cons(Layer.LMemo(pair(f, x), c), cons(Layer.LWSub(c, parent, ab.snd), cons(Layer.LW(c, ab.fst, ab.snd), ctx.env)))
+								Ops.call_k(go, fl, Ctx.new(env1, succ(c)), goal, k, c)
+							}
+						} else { false }
+					} else { false }
+				} else { false }
+			},
+			_ => false,
 		}
-		else { false }
-	}
-	else { false }
-}
-
-op_w_hit := {go, fl, ctx, goal, steps, pf_ty} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_w_ty(tv) && v_is_sym(vv)) {
-			let dat := wait_dat(ctx.env, tv)
-			let hit := env_lookup_tagged(ctx.env, ENV_W, vv.snd)
-			if (v_is_fork(dat) && is_stem(hit) &&
-				check_eq_go(fl, ctx.env, stem_child(hit).fst, v_left(dat)) == EQ_YES &&
-				check_eq_go(fl, ctx.env, stem_child(hit).snd, v_right(dat)) == EQ_YES) {
-				go(mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_0)), Mach.MDone(tv)), pf_ty)) ||
-				go(mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_1)), Mach.MDone(tv)), pf_ty)) ||
-				go(mk_req(ctx, Goal.new(Mach.MDone(v_conc(Type_2)), Mach.MDone(tv)), pf_ty))
-			}
-			else { false }
-		}
-		else { false }
-	}
-	else { false }
-}
-
-op_split_w := {go, fl, ctx, goal, k, u} => {
-	let hit := env_lookup_tagged(ctx.env, ENV_W, u)
-	if (is_stem(hit)) {
-		let AB := stem_child(hit)
-		let u1 := ctx.next
-		let u2 := succ(u1)
-		let env1 := assume_ty(ctx.env, AB.fst, u1)
-		let env2 := cons(Layer.LWF(u2, u, v_sym(u1), AB), env1)
-		let env3 := cons(Layer.LSubst(u, v_fork(v_sym(u1), v_sym(u2))), env2)
-		call_k(go, fl, Ctx.new(env3, succ(u2)), goal, k, pair(u1, u2))
-	}
-	else { false }
-}
-
-op_w_child := {go, fl, ctx, goal, k, f0, b0, steps, pf_b} => {
-	let f := resolve_head(16, ctx.env, f0)
-	let b := resolve_head(16, ctx.env, b0)
-	if (v_is_sym(f) && v_wf(16, ctx.next, b)) {
-		let hit := env_lookup_tagged(ctx.env, ENV_WF, f.snd)
-		if (is_stem(hit)) {
-			let (parent, shape_v, AB) := stem_child(hit)
-			let (A, B) := AB
-			let b1_o := eval_mach(fl, ctx.env, steps, Mach.MRun(B, shape_v, nil))
-			if (is_stem(b1_o) && go(mk_req(ctx, Goal.new(Mach.MDone(stem_child(b1_o)), Mach.MDone(b)), pf_b))) {
-				let c := ctx.next
-				let env1 := cons(Layer.LMemo(pair(f, b), c), cons(Layer.LWSub(c, parent, B), cons(Layer.LW(c, A, B), ctx.env)))
-				call_k(go, fl, Ctx.new(env1, succ(c)), goal, k, c)
-			}
-			else { false }
-		}
-		else { false }
-	}
-	else { false }
-}
-
-op_intro_wrec := {go, fl, ctx, goal, k, steps} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_pi_ty(tv) && is_fix_val(vv)) {
-			let dat := wait_dat(ctx.env, tv)
-			if (v_is_fork(dat)) {
-				let (A, fam) := pair(v_left(dat), v_right(dat))
-				let Ar := resolve_head(16, ctx.env, A)
-				if (is_w_ty(Ar) && v_is_fork(wait_dat(ctx.env, Ar))) {
-					let wB := v_right(wait_dat(ctx.env, Ar))
-					let u := ctx.next
-					let env1 := cons(Layer.LWRec(vv, pair(Ar, fam), pair(u, wB)), assume_ty(ctx.env, Ar, u))
-					let goal1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
-					call_k(go, fl, Ctx.new(env1, succ(u)), goal1, k, u)
-				}
-				else { false }
-			}
-			else { false }
-		}
-		else { false }
-	}
-	else { false }
-}
-
-op_app_wih := {go, fl, ctx, goal, k, f0, c0, steps, pf_c} => {
-	let f := resolve_head(16, ctx.env, f0)
-	let c := resolve_head(16, ctx.env, c0)
-	let hit := env_lookup_tagged(ctx.env, ENV_WREC, f)
-	if (is_stem(hit) && v_is_sym(c) && Nat(c.snd) && nat_lt(c.snd, ctx.next)) {
-		let (sig, orig) := stem_child(hit)
-		let (A, fam) := sig
-		let (parent, B) := orig
-		if (env_w_desc(ctx.env, f, B, c.snd, parent)) {
-			check_fn_call(go, fl, ctx, goal, f, A, fam, c, steps, pf_c, k)
-		}
-		else { false }
-	}
-	else { false }
-}
-
-op_univ_w := {go, fl, ctx, goal, steps, pA, pB} => {
-	let tv_o := eval_mach(fl, ctx.env, steps, goal.ty)
-	let vv_o := eval_mach(fl, ctx.env, steps, goal.val)
-	if (is_stem(tv_o) && is_stem(vv_o)) {
-		let tv := stem_child(tv_o)
-		let vv := stem_child(vv_o)
-		if (is_univ_ty(tv) && is_w_ty(vv)) {
-			let kv := wait_dat(ctx.env, tv)
-			let dat := wait_dat(ctx.env, vv)
-			if (v_is_conc(kv) && Nat(v_conc_val(kv)) && v_is_fork(dat)) {
-				check_univ_fam(go, ctx, v_conc_val(kv), v_left(dat), v_right(dat), pA, pB)
-			}
-			else { false }
-		}
-		else { false }
-	}
-	else { false }
-}
-
-/// Handler 5 step (`h_w_step`): floor effect `TyOp.InW` (well-founded W-types & W-induction)
-h_w_step := {go, frame} => {
-	let (fl, ctx, goal, op, k) := frame
-	match op {
-		ProofOp.IntroW(steps, pf_a, pf_f)     => t(op_intro_w(go, fl, ctx, goal, steps, pf_a, pf_f)),
-		ProofOp.WHit(steps, pf_ty)            => t(op_w_hit(go, fl, ctx, goal, steps, pf_ty)),
-		ProofOp.SplitW(u, _steps)             => t(op_split_w(go, fl, ctx, goal, k, u)),
-		ProofOp.WChild(f0, b0, steps, pf_b)   => t(op_w_child(go, fl, ctx, goal, k, f0, b0, steps, pf_b)),
-		ProofOp.IntroWRec(steps)              => t(op_intro_wrec(go, fl, ctx, goal, k, steps)),
-		ProofOp.AppWIH(f0, c0, steps, pf_c)   => t(op_app_wih(go, fl, ctx, goal, k, f0, c0, steps, pf_c)),
-		ProofOp.UnivW(steps, pA, pB)          => t(op_univ_w(go, fl, ctx, goal, steps, pA, pB)),
-		_ => t,
 	}
 }
 
-// ----------------------------------------------------------------------------
-// 6. Progressive Composed Handler Stacks & Trusted Entrypoints
-// ----------------------------------------------------------------------------
-
-/// Handler composition combinator: runs `step` first; on `None` (`t`), delegates to `h`
-chain_h := {step, h} => {go, frame} => {
-	let res := step(go, frame)
-	if (is_stem(res)) { stem_child(res) }
-	else { h(go, frame) }
-}
-
-h_fail := {_go, _frame} => false
-h_pure := {h, go, frame} => chain_h(h_pure_step, h, go, frame)
-h_pi   := {h, go, frame} => chain_h(h_pi_step, h, go, frame)
-h_univ := {h, go, frame} => chain_h(h_univ_step, h, go, frame)
-h_ind  := {h, go, frame} => chain_h(h_ind_step, h, go, frame)
-h_w    := {h, go, frame} => chain_h(h_w_step, h, go, frame)
+// --- 5. Progressive Handler Stacks & Trusted Entrypoints ---
+chain_h := {step, h} => {go, frame} => if (step(go, frame)) { true } else { h(go, frame) }
+h_fail  := {_go, _frame} => false
+h_pure  := {h, go, frame} => chain_h(Ops.pure_step, h, go, frame)
+h_pi    := {h, go, frame} => chain_h(Ops.pi_step,   h, go, frame)
+h_univ  := {h, go, frame} => chain_h(Ops.univ_step, h, go, frame)
+h_ind   := {h, go, frame} => chain_h(Ops.ind_step,  h, go, frame)
+h_w     := {h, go, frame} => chain_h(Ops.w_step,    h, go, frame)
 
 H_PURE := h_pure(h_fail)
 H_BASE := h_pi(h_univ(H_PURE))
@@ -949,77 +323,33 @@ H_IND  := h_ind(H_BASE)
 H_FULL := h_w(H_IND)
 
 stack_of_row := {row} =>
-	if (row.w) { H_FULL }
-	else if (row.pi && row.univ) { H_IND }
-	else if (row.pi) { h_pi(H_PURE) }
-	else if (row.univ) { h_univ(H_PURE) }
-	else { H_PURE }
+	if (row.w) { H_FULL } else if (row.pi && row.univ) { H_IND }
+	else if (row.pi) { h_pi(H_PURE) } else if (row.univ) { h_univ(H_PURE) } else { H_PURE }
 
-/// Core effect-handler proof interpreter (zero proof search!)
+/// Core effect-handler proof interpreter (zero proof search; single `eval_goal` on `Check`)
 rec eff_engine := {h, fl, req} =>
 	if (is_zero(fl)) { false }
 	else {
 		let (ctx, goal, pf) := req
 		if (env_pruned(ctx.env)) { true }
 		else if (is_eff_op(pf)) {
-			let fl1 := nat_pred(fl)
-			h(eff_engine(h, fl1), pair(fl1, pair(ctx, pair(goal, pair(eff_op_val(pf), eff_op_k(pf))))))
-		}
-		else { false }
+			let fl1 := nat_pred(fl); let op := eff_op_val(pf)
+			match op {
+				ProofOp.Check(steps) =>
+					if let Stem(p) = eval_goal(fl1, ctx.env, goal, steps) {
+						h(eff_engine(h, fl1), Frame.new(fl1, ctx, Goal.new(Mach.MDone(p.fst), Mach.MDone(p.snd)), op, eff_op_k(pf)))
+					} else { false },
+				_ => h(eff_engine(h, fl1), Frame.new(fl1, ctx, goal, op, eff_op_k(pf))),
+			}
+		} else { false }
 	}
 
-/// Core trusted checker: verifies `Eff` proof `pf` that `v : T` under handler stack `h`.
 check_eff := {h, fuel, T, v, pf} =>
-	eff_engine(h, fuel, mk_req(Ctx.new(nil, 0), Goal.new(Mach.MDone(v_conc(T)), Mach.MDone(v_conc(v))), pf))
+	eff_engine(h, fuel, Ops.mk_req(Ctx.new(nil, 0), Goal.new(Mach.MDone(v_conc(T)), Mach.MDone(v_conc(v))), pf))
 
-/// Certified module checker: verifies `List(pair(name, pair(T, pair(v, pf))))` under stack `h`.
 rec check_module_eff := {h, fuel, entries} =>
 	if (is_nil(entries)) { true }
-	else if (not(is_fork(entries) && is_fork(entries.fst) && is_fork(entries.fst.snd) && is_fork(entries.fst.snd.snd))) { false }
-	else {
-		let (entry, rest) := entries
-		let (_name, T, v, pf) := entry
-		if (check_eff(h, fuel, T, v, pf)) { check_module_eff(h, fuel, rest) }
-		else { false }
-	}
-
-// ----------------------------------------------------------------------------
-// 7. Concrete Type Refuter (Runs the Exact Same Type Trees Concretely!)
-// ----------------------------------------------------------------------------
-
-/// Finite sample generator for concrete refutation of `Pi(dom, fam)`
-sample_domain := {dom} =>
-	if (dom == Bool) { [true, false] }
-	else if (dom == Unit) { [t] }
-	else if (dom == Empty) { nil }
-	else if (dom == Nat) { [0, 1, 2, 3] }
-	else { [t, false, 1] }
-
-rec all_samples := {f, xs} =>
-	if (is_nil(xs)) { true }
-	else if (f(xs.fst)) { all_samples(f, xs.snd) }
-	else { false }
-
-/// Runs any type `T` concretely on `v`, interpreting `TyOp.Forall` over finite samples.
-/// Returns `false` whenever a concrete counterexample refutes `v : T`!
-rec eval_type_concrete := {fuel, T, v} =>
-	if (is_zero(fuel)) { false }
-	else {
-		let raw_res := T(v)
-		if (raw_res == true) { true }
-		else if (raw_res == false) { false }
-		else if (is_eff_op(raw_res)) {
-			match eff_op_val(raw_res) {
-				TyOp.Forall(dom, fam, fn_v) =>
-					all_samples(
-						{x} =>
-							if (eval_type_concrete(nat_pred(fuel), dom, x)) {
-								eval_type_concrete(nat_pred(fuel), fam(x), fn_v(x))
-							}
-							else { true },
-						sample_domain(dom)),
-				_ => false,
-			}
-		}
-		else { false }
-	}
+	else if (is_fork(entries) && is_fork(entries.fst) && is_fork(entries.fst.snd) && is_fork(entries.fst.snd.snd)) {
+		let (entry, rest) := entries; let (_name, T, v, pf) := entry
+		check_eff(h, fuel, T, v, pf) && check_module_eff(h, fuel, rest)
+	} else { false }

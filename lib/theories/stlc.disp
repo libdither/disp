@@ -191,7 +191,7 @@ raw {
 						if (dom == d2) {
 							let u := next
 							let pf_b := emit_stlc(cons(t(dom), gamma), cons(v_sym(u), syms), succ(u), body, cod)
-							if (is_stem(pf_b)) { t(eff_op(ProofOp.IntroPi(256), {_} => stem_child(pf_b))) }
+							if (is_stem(pf_b)) { t(eff_op(ProofOp.Check(256), {_} => stem_child(pf_b))) }
 							else { t }
 						}
 						else { t },
@@ -203,7 +203,7 @@ raw {
 						let pfa := emit_stlc(gamma, syms, next, a, ta)
 						let pfb := emit_stlc(gamma, syms, next, b, tb)
 						if (is_stem(pfa) && is_stem(pfb)) {
-							t(done_op(ProofOp.SigmaIntro(256, stem_child(pfa), stem_child(pfb))))
+							t(eff_op(ProofOp.Check(256), {br} => if (is_leaf(br)) { stem_child(pfa) } else { stem_child(pfb) }))
 						}
 						else { t }
 					},
@@ -221,7 +221,7 @@ raw {
 										if (is_stem(pfa)) {
 											let fv := env_nth(syms, fi)
 											let av := stlc_sym_val(syms, arg)
-											t(eff_op(ProofOp.AppPi(fv, av, 128, stem_child(pfa)), {_r} => done_op(ProofOp.Run(256))))
+											t(eff_op(ProofOp.App(fv, av, 128, stem_child(pfa)), {_r} => done_op(ProofOp.Check(256))))
 										}
 										else { t }
 									}
@@ -231,7 +231,7 @@ raw {
 						}
 						else { t }
 					},
-					_ => t(done_op(ProofOp.Run(512))),
+					_ => t(done_op(ProofOp.Check(512))),
 				},
 			STerm.SIf(cond_tm, e1, e2) =>
 				match cond_tm {
@@ -247,39 +247,39 @@ raw {
 									else if (is_leaf(b.snd)) {
 										eff_op(ProofOp.Split(next), {b2} =>
 											if (is_leaf(b2)) { stem_child(p2) }
-											else { done_op(ProofOp.Refute(c_id, v_conc(Bool), 128)) })
+											else { done_op(ProofOp.StepHyp(c_id, v_conc(Bool), 128)) })
 									}
-									else { done_op(ProofOp.Refute(c_id, v_conc(Bool), 128)) }))
+									else { done_op(ProofOp.StepHyp(c_id, v_conc(Bool), 128)) }))
 							}
 							else { t }
 						}
 						else { t }
 					},
-					_ => t(done_op(ProofOp.Run(512))),
+					_ => t(done_op(ProofOp.Check(512))),
 				},
 			STerm.SFst(p_tm) =>
 				match p_tm {
 					STerm.SVar(pi) => {
 						let pv := env_nth(syms, pi)
 						if (v_is_sym(pv)) {
-							t(eff_op(ProofOp.SplitSigma(pv.snd, 128), {_} => done_op(ProofOp.Run(256))))
+							t(eff_op(ProofOp.Unpack(pv.snd, 128), {_} => done_op(ProofOp.Check(256))))
 						}
-						else { t(done_op(ProofOp.Run(256))) }
+						else { t(done_op(ProofOp.Check(256))) }
 					},
-					_ => t(done_op(ProofOp.Run(256))),
+					_ => t(done_op(ProofOp.Check(256))),
 				},
 			STerm.SSnd(p_tm) =>
 				match p_tm {
 					STerm.SVar(pi) => {
 						let pv := env_nth(syms, pi)
 						if (v_is_sym(pv)) {
-							t(eff_op(ProofOp.SplitSigma(pv.snd, 128), {_} => done_op(ProofOp.Run(256))))
+							t(eff_op(ProofOp.Unpack(pv.snd, 128), {_} => done_op(ProofOp.Check(256))))
 						}
-						else { t(done_op(ProofOp.Run(256))) }
+						else { t(done_op(ProofOp.Check(256))) }
 					},
-					_ => t(done_op(ProofOp.Run(256))),
+					_ => t(done_op(ProofOp.Check(256))),
 				},
-			_ => t(done_op(ProofOp.Run(512))),
+			_ => t(done_op(ProofOp.Check(512))),
 		}
 
 	/// Full untrusted STLC cert-generator: checks `term : ty` in O(n) and returns `Some(Eff)`
