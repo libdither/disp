@@ -634,8 +634,8 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
               intro a ha B hB
               obtain ⟨y, hy, hBy⟩ := hUp a ha B hB
               exact ⟨y, cut_apply hy, hBy⟩
-            exact EnvSat.cons (LayerSat.pi_conc hA hF hUp)
-              (EnvSat.cons (LayerSat.pi_conc hA hF hcut_pi) hE0)
+            exact EnvSat.cons (LayerSat.pi (Den.conc _) hA hF hUp)
+              (EnvSat.cons (LayerSat.pi (Den.conc _) hA hF hcut_pi) hE0)
           · refine selT_ind (P := EnvSat ρ N0) (fun heq => ?_) (fun _ => hE0)
             obtain ⟨p, hp⟩ := is_stem_inv heq
             obtain ⟨va, vb, ta, tb, ep, eT, hda, hdb⟩ := Ty_wait_pair_sound (ρ := ρ) (n := N0) EnvSat.nil hp (Den.conc T_cut)
@@ -792,63 +792,15 @@ theorem Ops_pi_step_sound : SoundHandler Ops_pi_step_m := by
     -- ProofOp.App (1): AppPi
     rcases selT_cases h1 with ⟨_, happ⟩ | ⟨_, hf⟩
     · intro M_T M_v hE hST hSv
-      rcases selT_cases happ with ⟨hkey, hrest⟩ | ⟨_, hf⟩
-      · rcases selT_cases hrest with ⟨hhit, hcf⟩ | ⟨_, hf⟩
-        · obtain ⟨p, hp⟩ := is_stem_inv hhit
-          obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
-          have hfx : ∃ tf TA TF,
-              Den ρ (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))) tf ∧
-              p = Tree.fork (pair_fst_m p) (pair_snd_m p) ∧
-              Den ρ (pair_fst_m p) TA ∧ Den ρ (pair_snd_m p) TF ∧
-              (∀ a, BLo N TA a → ∀ B, EvalsTo TF a B → ∃ y, EvalsTo tf a y ∧ BUp N B y) := by
-            have hselL : ∀ a b : Tree, selT Tree.leaf a b = a := fun _ _ => rfl
-            by_cases hsym : v_is_sym_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))) = Tree.leaf
-            · have hsym' := hsym; simp only [pair_fst_m, pair_snd_m, triT] at hsym'
-              rw [hsym', hselL] at hkey hk
-              by_cases hnat : Nat_m (pair_snd_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)))) = Tree.leaf
-              · have hnat' := hnat; simp only [pair_fst_m, pair_snd_m, triT] at hnat'
-                rw [hnat', hselL] at hkey hk
-                obtain ⟨u, hfu⟩ := v_is_sym_inv hsym
-                simp only [pair_fst_m, pair_snd_m, triT] at hfu hk hnat ⊢
-                rw [hfu] at hk hnat ⊢
-                simp only [pair_fst_m, pair_snd_m, triT] at hk hnat ⊢
-                cases hlay with
-                | pi_sym hu hA hF hpi =>
-                  have eu : _ = u := hk; subst eu
-                  have ep : Tree.fork _ _ = p := hpp; subst p
-                  exact ⟨_, _, _, Den.sym hu, rfl, hA, hF, hpi⟩
-                | pi_conc _ _ _ =>
-                  have eu : Tree.stem _ = u := hk; rw [← eu] at hnat
-                  exact Tree.noConfusion hnat
-                | _ => simp [pair_fst_m, triT] at ht
-              · have hnat' := hnat; simp only [pair_fst_m, pair_snd_m, triT] at hnat'
-                rw [selT_ne hnat'] at hkey; exact Tree.noConfusion hkey
-            · have hsym' := hsym; simp only [pair_fst_m, pair_snd_m, triT] at hsym'
-              rw [selT_ne hsym'] at hkey hk
-              by_cases hconc : is_stem_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))) = Tree.leaf
-              · have hconc' := hconc; simp only [pair_fst_m, pair_snd_m, triT] at hconc'
-                rw [hconc', hselL] at hkey hk
-                obtain ⟨cf, hcf_eq⟩ := is_stem_inv hconc
-                simp only [pair_fst_m, pair_snd_m, triT] at hcf_eq hk ⊢
-                rw [hcf_eq] at hk ⊢
-                cases hlay with
-                | pi_sym hu _ _ _ =>
-                  simp only [pair_fst_m, pair_snd_m, triT] at hk
-                  have ef : _ = Tree.stem cf := hk; rw [ef] at hu
-                  cases ρ <;> simp [symAt] at hu
-                | pi_conc hA hF hpi =>
-                  simp only [pair_fst_m, pair_snd_m, triT] at hk hpp
-                  have ef : Tree.stem _ = Tree.stem cf := hk
-                  have ecf := Tree.stem.inj ef; subst ecf
-                  have ep : Tree.fork _ _ = p := hpp; subst p
-                  exact ⟨_, _, _, Den.conc _, rfl, hA, hF, hpi⟩
-                | _ => simp [pair_fst_m, triT] at ht
-              · have hconc' := hconc; simp only [pair_fst_m, pair_snd_m, triT] at hconc'
-                rw [selT_ne hconc'] at hkey; exact Tree.noConfusion hkey
-          obtain ⟨tf, TA, TF, hDf, _, hA, hF, hpi⟩ := hfx
-          rw [hp] at hcf; simp only [pair_fst_m, pair_snd_m, triT] at hcf
-          exact Ops_fn_call_sound hlt hgo hE hDf hA hF (fun tx _ => hpi tx) hcf M_T M_v hE hST hSv
-        · exact Tree.noConfusion hf
+      rcases selT_cases happ with ⟨hhit, hcf⟩ | ⟨_, hf⟩
+      · obtain ⟨p, hp⟩ := is_stem_inv hhit
+        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+        obtain ⟨f', A', F', tf, TA, TF, rfl, hDf, hA, hF, hpi⟩ := layer_inv5 hlay ht
+        have ef : f' = resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)) := hk
+        rw [ef] at hDf
+        have ep : Tree.fork A' F' = p := hpp; subst p
+        rw [hp] at hcf; simp only [pair_fst_m, pair_snd_m, triT] at hcf
+        exact Ops_fn_call_sound hlt hgo hE hDf hA hF (fun tx _ => hpi tx) hcf M_T M_v hE hST hSv
       · exact Tree.noConfusion hf
     · exact Tree.noConfusion hf
   · exact Tree.noConfusion hf
@@ -1547,10 +1499,8 @@ theorem Ops_pi_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m
         · rw [selT_ne hpi]; exact Ops_univ_of_mono (g2 := g2) hle huof
       · exact Tree.noConfusion hf
     · rw [selT_ne t0]; rcases selT_cases h1 with ⟨t1, hr⟩ | ⟨_, hf⟩
-      · rw [t1]; rcases selT_cases hr with ⟨hfc, hb⟩ | ⟨_, hf⟩
-        · rw [hfc]; rcases selT_cases hb with ⟨hhit, hcf⟩ | ⟨_, hf⟩
-          · rw [hhit]; exact Ops_fn_call_mono (g2 := g2) hle hcf
-          · exact Tree.noConfusion hf
+      · rw [t1]; rcases selT_cases hr with ⟨hhit, hcf⟩ | ⟨_, hf⟩
+        · rw [hhit]; exact Ops_fn_call_mono (g2 := g2) hle hcf
         · exact Tree.noConfusion hf
       · exact Tree.noConfusion hf
   · exact Tree.noConfusion hf

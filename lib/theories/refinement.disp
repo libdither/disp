@@ -96,7 +96,7 @@ raw {
 	/// Generate an `H_IND` coercion cert `id : ref_nat_ty(r1) -> ref_nat_ty(r2)` whenever `ref_nat_sub(r1, r2)`
 	ref_cert_sub := {r1, r2} =>
 		if (ref_nat_sub(r1, r2)) {
-			auto_cert_row(ROW_BASE, 5, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x)
+			auto_cert_row(ROW_IND, 5, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x)
 		}
 		else { t }
 
@@ -110,7 +110,7 @@ raw {
 
 	/// Generate an `H_IND` cert for any refined function `f : Refine(A, P) -> Refine(B, Q)`
 	ref_cert_fn := {A, P, B, Q, f} =>
-		auto_cert_row(ROW_BASE, 5, 4096, Fn(Refine(A, P), Refine(B, Q)), f)
+		auto_cert_row(ROW_IND, 5, 4096, Fn(Refine(A, P), Refine(B, Q)), f)
 
 	ref_check_fn := {A, P, B, Q, f} => {
 		let pf_o := ref_cert_fn(A, P, B, Q, f)

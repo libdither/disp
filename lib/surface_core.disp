@@ -32,6 +32,7 @@ raw {
 	or := or
 	not := not
 	wait := wait
+	seal := seal
 	omega := omega
 	fix := fix
 	is_leaf := is_leaf
@@ -333,8 +334,14 @@ raw {
 	as_apply := b_as_apply
 	b_as := b_as
 	as := b_as
+	Cap.Pi := Cap.Pi
+	Cap.Univ := Cap.Univ
+	Cap.Ind := Cap.Ind
+	Cap.W := Cap.W
+	row_has := row_has
 	ROW_PURE := ROW_PURE
 	ROW_BASE := ROW_BASE
+	ROW_IND := ROW_IND
 	ROW_FULL := ROW_FULL
 	b_check_row := b_check_row
 	b_check := b_check

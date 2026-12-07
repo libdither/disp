@@ -118,12 +118,18 @@ Theorem valid_stacks_proved :
 Proof.
   repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact valid_H_FULL |].
   intros row h hev.
-  pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_l1 row)) as ->.
-  unfold stack_of_row_c1.
-  sel_goal_; [exact valid_H_FULL |].
-  sel_goal_; [exact valid_H_IND |].
-  sel_goal_; [exact (VSPi _ _ valid_H_PURE (h_pi_l1 _ _ _ H_PURE_l1 H_PURE_l2)) |].
-  sel_goal_; [exact (VSUniv _ _ valid_H_PURE (h_univ_l1 _ _ _ H_PURE_l1 H_PURE_l2)) | exact valid_H_PURE].
+  pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_lift row)) as ->.
+  clear hev.
+  induction row as [| xs _ | xl _ xr ih].
+  - exact valid_H_PURE.
+  - exact valid_H_PURE.
+  - destruct (validStack_lifted_sound ih) as [hC1 [hM [hh1 [hh2 _]]]].
+    cbn [stack_of_row_m].
+    sel_goal_; [| exact ih].
+    sel_goal_; [exact (VSPi _ _ ih (h_pi_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) | exact ih].
 Qed.
 
 (* ================================================================ *)

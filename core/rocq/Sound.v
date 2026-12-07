@@ -14,7 +14,7 @@ Open Scope list_scope.
 Strategy opaque [
   v_wf_m resolve_head_m deep_resolve_m v_subterm_eq_m check_eq_go_m
   m_steps_env_go_m m_steps_env_m eval_mach_m eval_goal_m done_goal_m
-  Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m Ty_is_pred_m Ty_assume_m
+  Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m Ty_is_pred_go_m Ty_assume_m
   env_lookup_tagged_m env_has_pair_m env_has_eq_m env_has_neq_m env_w_desc_m env_pruned_m
   assume_eq_pair_m is_fix_val_m is_opaque_sym_m v_is_opaque_m v_k_shaped_m
 ].
@@ -605,7 +605,7 @@ Proof.
         { intros a ha B hB.
           destruct (hUp a ha B hB) as [y [hy hBy]].
           exists y. split; [exact (cut_apply (p := TFork T_cut v_cut) hy) | exact hBy]. }
-        exact (ESCons _ (LSPiConc _ _ hA hF hUp) (ESCons _ (LSPiConc _ _ hA hF hcut_pi) hE0)).
+        exact (ESCons _ (LSPi _ _ (DConc _ _) hA hF hUp) (ESCons _ (LSPi _ _ (DConc _ _) hA hF hcut_pi) hE0)).
       - sel_goal heq; [| exact hE0].
         destruct (is_stem_inv heq) as [p hp].
         destruct (Ty_wait_pair_sound (rho := rho) (n := N0) (ESNil _) hp (DConc _ T_cut))
@@ -756,39 +756,11 @@ Proof.
   (* ProofOp.App (1): AppPi *)
   sel_hyp_ h1 happ; [| discriminate happ].
   intros M_T M_v hE hST hSv.
-  sel_hyp happ hkey hrest; [| discriminate hrest].
-  sel_hyp hrest hhit hcf; [| discriminate hcf].
+  sel_hyp happ hhit hcf; [| discriminate hcf].
   destruct (is_stem_inv hhit) as [p hp].
   destruct (lookup_tagged_sat hE hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
-  assert (hfx : exists tf TA TF,
-      Den rho (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))) tf /\
-      Den rho (pair_fst_m p) TA /\ Den rho (pair_snd_m p) TF /\
-      (forall a, BLo N TA a -> forall B, EvalsTo TF a B -> exists y, EvalsTo tf a y /\ BUp N B y)).
-  { cbn_p_in hkey. cbn_p_in hk. cbn_p.
-    destruct (Tree_eq_dec (v_is_sym_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)))) TLeaf) as [hsym | hnsym].
-    - cbn_p_in hsym. rewrite hsym in hkey, hk. cbn [selT] in hkey, hk.
-      destruct (Tree_eq_dec (Nat_m (pair_snd_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))))) TLeaf) as [hnat | hnnat].
-      + cbn_p_in hnat. rewrite hnat in hkey, hk. cbn [selT] in hkey, hk.
-        destruct (v_is_sym_inv hsym) as [u hfu].
-        rewrite hfu in hk, hnat |- *.
-        cbn_p_in hk. cbn_p_in hnat.
-        destruct hlay; try discriminate ht.
-        * cbn_p_in hk. cbn_p_in hpp. subst.
-          eexists _, _, _. repeat split; [exact (DSym _ H) | exact H0 | exact H1 | exact H2].
-        * cbn_p_in hk. rewrite <- hk in hnat. discriminate hnat.
-      + cbn_p_in hnnat. rewrite (selT_ne hnnat) in hkey. discriminate hkey.
-    - cbn_p_in hnsym. rewrite (selT_ne hnsym) in hkey, hk.
-      destruct (Tree_eq_dec (is_stem_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)))) TLeaf) as [hconc | hnconc].
-      + cbn_p_in hconc. rewrite hconc in hkey, hk. cbn [selT] in hkey, hk.
-        destruct (is_stem_inv hconc) as [cf hcf_eq].
-        rewrite hcf_eq in hk |- *.
-        cbn_p_in hk.
-        destruct hlay; try discriminate ht.
-        * cbn_p_in hk. rewrite hk in H. destruct rho; discriminate H.
-        * cbn_p_in hk. cbn_p_in hpp. injection hk as ->. subst p.
-          eexists _, _, _. repeat split; [exact (DConc _ cf) | exact H | exact H0 | exact H1].
-      + cbn_p_in hnconc. rewrite (selT_ne hnconc) in hkey. discriminate hkey. }
-  destruct hfx as [tf [TA [TF [hDf [hA [hF hpi]]]]]].
+  destruct (layer_inv5 hlay ht) as [f' [A' [F' [tf [TA [TF [-> [hDf [hA [hF hpi]]]]]]]]]].
+  cbn_p_in hk. cbn_p_in hpp. rewrite hk in hDf. subst p.
   rewrite hp in hcf. cbn_p_in hcf.
   exact (Ops_fn_call_sound hlt hgo hE hDf hA hF (fun tx _ => hpi tx) hcf M_T M_v hE hST hSv).
 Qed.
@@ -1400,8 +1372,7 @@ Proof.
     sel_hyp hb hpi hck; [rewrite hpi; exact (Ops_call_k_mono hle hck) |].
     rewrite (selT_ne hpi). exact (Ops_univ_of_mono hle hck).
   - rewrite (selT_ne t0). sel_hyp hr t1 hr1; [| discriminate hr1]. rewrite t1.
-    sel_hyp hr1 hfc hb; [| discriminate hb]. rewrite hfc.
-    sel_hyp hb hhit hcf; [| discriminate hcf]. rewrite hhit.
+    sel_hyp hr1 hhit hcf; [| discriminate hcf]. rewrite hhit.
     exact (Ops_fn_call_mono hle hcf).
 Qed.
 
