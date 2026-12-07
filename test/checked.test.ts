@@ -488,7 +488,7 @@ raw {
       rec w_loop : {xs : WList(Nat)} -> Nat :=> w_loop(xs)
     `)).toThrow(/failing entry: w_loop \(/)
 
-    // Checking effect-row tiers via `seed_row` (direct `t0-root` provenance): ROW_PURE < ROW_BASE < ROW_FULL
+    // Checking effect-row tiers via `seed_row` (direct `t0-root` provenance): ROW_PURE < ROW_BASE < ROW_IND < ROW_FULL
     expect(load(`
       let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
       ok_nat : Nat := 3
@@ -509,8 +509,29 @@ raw {
 
     expect(load(`
       let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+      rec no_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(no_ind(nat_pred(n))) }
+    `)).toThrow(/failing entry: no_ind \(/)
+
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", ROW_IND), elab_settings)
+      rec ok_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(ok_ind(nat_pred(n))) }
+    `)).not.toThrow()
+
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", ROW_IND), elab_settings)
       no_w : WList(Nat) := wnil
     `)).toThrow(/failing entry: no_w \(/)
+
+    // Custom List(Cap) row: Pi without Univ
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", [Cap.Pi]), elab_settings)
+      ok_pi : Nat -> Nat := {n} => succ(n)
+    `)).not.toThrow()
+
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", [Cap.Pi]), elab_settings)
+      no_u : Type_1 := Type_0
+    `)).toThrow(/failing entry: no_u \(/)
   }, 120000)
 
   it("Enum.idx, Enum.with_tags, and file-wide elab_settings enum_tag check cleanly with numeral-tagged match", () => {

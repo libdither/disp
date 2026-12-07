@@ -67,7 +67,7 @@ raw {
 
 	/// Cert-generator for any `Equiv(A, B)` witness `e`
 	cert_equiv := {A, B, e} =>
-		auto_cert_row(ROW_BASE, 5, 4096, Equiv(A, B), e)
+		auto_cert_row(ROW_IND, 5, 4096, Equiv(A, B), e)
 
 	check_equiv := {A, B, e} => {
 		let pf_o := cert_equiv(A, B, e)
@@ -77,7 +77,7 @@ raw {
 
 	/// Cert-generator for `ObsPath(T, x, y)` (funext / pair-eta / univalence `Equiv`)
 	cert_obs_path := {T, x, y, w} =>
-		auto_cert_row(ROW_BASE, 5, 4096, ObsPath(T, x, y), w)
+		auto_cert_row(ROW_IND, 5, 4096, ObsPath(T, x, y), w)
 
 	check_obs_path := {T, x, y, w} => {
 		let pf_o := cert_obs_path(T, x, y, w)
@@ -87,7 +87,7 @@ raw {
 
 	/// Cert-generator for `PathI(A, x, y)`
 	cert_pathI := {A, x, y, p} =>
-		auto_cert_row(ROW_BASE, 5, 4096, PathI(A, x, y), p)
+		auto_cert_row(ROW_IND, 5, 4096, PathI(A, x, y), p)
 
 	check_pathI := {A, x, y, p} => {
 		let pf_o := cert_pathI(A, x, y, p)

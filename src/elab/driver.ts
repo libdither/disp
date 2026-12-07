@@ -31,6 +31,7 @@ import {
   lookupVerifyCache,
   recordSessionProvenance,
   recordVerifyCache,
+  resolveCustomRowHandlerStack,
   resolvePinnedHandlerStack,
   sessionHashTree,
   trustedEffRootHash,
@@ -801,15 +802,34 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     let effStackTree: Tree | null = null
     let effPinnedStack: HandlerStackProvenance | null = null
     if (!raw && cmFormers?.seedEffRoot != null && t0EffHash != null && effRootHash === t0EffHash) {
+      let viaPinnedStackOfRow = false
       if (cmFormers.seedRow != null && cmFormers.seedStackOfRow != null && locks &&
           sessionHashTree(elab.cs, cmFormers.seedStackOfRow) === locks.defs.stack_of_row) {
         effStackTree = vApply(cmFormers.seedStackOfRow, cmFormers.seedRow)
+        viaPinnedStackOfRow = true
       } else if (cmFormers.seedHandlerStack != null) {
         effStackTree = cmFormers.seedHandlerStack
       }
       if (effStackTree != null) {
         const sHash = sessionHashTree(elab.cs, effStackTree)
-        if (sHash) effPinnedStack = resolvePinnedHandlerStack(sHash)
+        if (sHash) {
+          effPinnedStack = resolvePinnedHandlerStack(sHash)
+          if (!effPinnedStack && viaPinnedStackOfRow && cmFormers.seedRow != null) {
+            const capIndices: number[] = []
+            let cur: Tree = cmFormers.seedRow
+            for (let i = 0; i < 32; i++) {
+              const cls = elab.cs.classify?.(cur)
+              if (!cls || cls.tag !== "fork") break
+              const hCls = elab.cs.classify?.(cls.left)
+              if (hCls && hCls.tag === "fork") {
+                const tag = decodeSmallNat(elab.cs, hCls.left, -1, 16)
+                if (tag >= 0) capIndices.push(tag)
+              }
+              cur = cls.right
+            }
+            effPinnedStack = resolveCustomRowHandlerStack(sHash, capIndices)
+          }
+        }
       }
     }
     const isDirectT0Eff =

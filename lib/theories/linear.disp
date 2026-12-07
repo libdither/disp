@@ -101,7 +101,7 @@ raw {
 		if (grade_ok(g, uses)) {
 			let ty := GradedFn(Nat, g, lterm_out_ty(tm))
 			let fn_v := linear_compile(tm)
-			auto_cert_row(ROW_BASE, 5, 4096, ty, fn_v)
+			auto_cert_row(ROW_IND, 5, 4096, ty, fn_v)
 		}
 		else { t }
 	}

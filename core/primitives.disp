@@ -30,8 +30,9 @@ raw {
 	or := {a, b} => select(true, b, a)
 	not := {a} => select(false, true, a)
 
-	// Tree-calculus recursion
+	// Tree-calculus recursion & reflective closures
 	wait := {a, b, c} => t(t(a), t(t, c), b)
+	seal := {h, p} => t(t(h), t(t, p))
 	omega := {x} => x(x)
 	fix := {f} => wait(omega, {x} => f(wait(omega, x)))
 
