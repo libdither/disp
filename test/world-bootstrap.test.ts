@@ -103,11 +103,11 @@ describe("verified core (t0-root) provenance and verification cache", () => {
   it("classifies the pinned root hash as `t0-root` and unknown hashes as `unverified`", () => {
     const rootHash = trustedSeedRootHash()!
     expect(rootHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(classifyProvenance(rootHash)).toEqual({ tier: "t0-root", certChain: [rootHash] })
+    expect(classifyProvenance(rootHash)).toEqual({ tier: "t0-root", certChain: [rootHash], rootLockHash: rootHash })
     expect(classifyProvenance("0".repeat(64)).tier).toBe("unverified")
   })
 
-  it("re-verifies barrel re-exports when the re-exporting module uses a different checker", () => {
+  it("rejects unverified custom check_module by default and re-verifies barrel re-exports when opted out", () => {
     const dir = mkTmp("disp-reexport-")
     const cacheDir = mkTmp("disp-vcache-")
     process.env.DISP_VERIFY_CACHE_DIR = cacheDir
@@ -120,6 +120,16 @@ describe("verified core (t0-root) provenance and verification cache", () => {
       `lie : Nat := false`,
     ].join("\n"))
 
+    // Default provenance enforcement rejects `weak_mod.disp` before it can even load
+    const s0 = makeSession()
+    try {
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(weakPath)}\nx := lie\n`, join(dir, "root0.disp"), { session: s0 })
+      ).toThrow(/unverified checker provenance/)
+    } finally {
+      s0.dispose?.()
+    }
+
     // Barrel re-exports `weak_mod` under the pinned `core/kernel.disp` checker (`t0-root`)
     const barrelPath = join(dir, "strict_barrel.disp")
     writeFileSync(barrelPath, [
@@ -127,10 +137,11 @@ describe("verified core (t0-root) provenance and verification cache", () => {
       `open use ${JSON.stringify(weakPath)}`,
     ].join("\n"))
 
+    // Even with `allowUnverified: true` allowing `weak_mod` to elaborate, the `t0-root` barrel still catches `lie`
     const s1 = makeSession()
     try {
       expect(() =>
-        parseProgram(`open use ${JSON.stringify(barrelPath)}\nx := lie\n`, join(dir, "root.disp"), { session: s1 })
+        parseProgram(`open use ${JSON.stringify(barrelPath)}\nx := lie\n`, join(dir, "root.disp"), { session: s1, allowUnverified: true })
       ).toThrow(/strict_barrel\.disp.*failing entry: lie \(/)
     } finally {
       s1.dispose?.()
