@@ -6,6 +6,10 @@ open use "../option.disp"
 
 // `MonoidOn.transport_equiv` unpacks both `Equiv` (3 Sigmas) and `MonoidOn` (4 Sigmas) = 7 splits.
 let elab_settings := [
+	pair("seed_eff_root", check_module_eff),
+	pair("seed_handler_stack", H_FULL),
+	pair("seed_cert_gen", auto_cert_module_row),
+	pair("seed_row", ROW_FULL),
 	pair("seed_root", b_check_module),
 	pair("seed_depth", 7),
 	pair("seed_fuel", CHECK_FUEL),

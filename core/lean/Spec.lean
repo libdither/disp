@@ -1,11 +1,15 @@
 /-
-  Disp Blessed Core (`B`): Theorem Specification ONLY (Lean 4)
-  ============================================================
+  Disp Verified Algebraic-Effect Core (`core/kernel.disp`): Specification ONLY (Lean 4)
+  ======================================================================================
   THIS FILE CONTAINS ZERO TACTICS, ZERO PROOFS, AND ZERO `sorry`.
-  It states the exact semantic model of `lib_new/B.disp` — raw tree-calculus
-  predicates plus the 4 stem-tagged formers (`Eq`, `Sigma`, `Pi`, `Univ`) —
-  and the master soundness contract (`BSpec`) over the exported trees
-  `KernelTree.t_B` (`b_check_module`) and `KernelTree.t_b_check`.
+
+  States the exact semantic model of `core/kernel.disp` — raw tree-calculus
+  predicates plus the 5 pairwise-disjoint callable wait-closure type formers
+  (`Eq`, `Sigma`, `Pi`, `Universe`, `W`) — and the modular soundness contract
+  (`BSpec`) over the exported trees:
+    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`
+    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_FULL`, `t_stack_of_row`
+    - `KernelTree.t_check_eff` and `KernelTree.t_B` (`t_check_module_eff`).
 -/
 import Tree
 import KernelTree
@@ -13,38 +17,25 @@ import KernelTree
 namespace DispCore
 
 -- ================================================================
--- Structured Type Formers (2 wait-forks + 3 stems, disjoint from predicates)
+-- Structured Type Formers (5 pairwise-disjoint callable wait-closures)
 -- ================================================================
 
-def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf (Tree.fork a b))
+def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_Eq_h)    (Tree.fork Tree.leaf (Tree.fork a b))
 def tSigma (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf (Tree.fork A fam))
-def tPi    (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 2) (Tree.fork A fam))
-def tUniv  (k : Nat)      : Tree := Tree.stem (Tree.fork (natToTree 3) (natToTree k))
-def tW     (A fam : Tree) : Tree := Tree.stem (Tree.fork (natToTree 4) (Tree.fork A fam))
+def tPi    (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_Pi_h)    (Tree.fork Tree.leaf (Tree.fork A fam))
+def tUniv  (k : Nat)      : Tree := Tree.fork (Tree.stem KernelTree.t_Univ_h)  (Tree.fork Tree.leaf (natToTree k))
+def tW     (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_W_h)     (Tree.fork Tree.leaf (Tree.fork A fam))
 
 def tPair (A B : Tree) : Tree := tSigma A (Tree.fork Tree.leaf B)
 def tFn   (A B : Tree) : Tree := tPi    A (Tree.fork Tree.leaf B)
 
--- Standard base types are just ordinary unmarked raw tree-calculus predicates
+-- Standard base types are ordinary unmarked raw tree-calculus predicates
 def tAny   : Tree := KernelTree.t_Any
 def tEmpty : Tree := KernelTree.t_Empty
 def tUnit  : Tree := KernelTree.t_Unit
 
--- Checking effect-row ordering: `r1 ⊆ r2` pointwise on `(allow_pi, (allow_univ, allow_w))`
-def tFst : Tree → Tree
-  | Tree.leaf => Tree.leaf
-  | Tree.stem x => x
-  | Tree.fork l _ => l
-
-def tSnd : Tree → Tree
-  | Tree.leaf => Tree.leaf
-  | Tree.stem x => x
-  | Tree.fork _ r => r
-
-def RowLe (r1 r2 : Tree) : Prop :=
-  (tFst r1 = tTrue → tFst r2 = tTrue) ∧
-  (tFst (tSnd r1) = tTrue → tFst (tSnd r2) = tTrue) ∧
-  (tSnd (tSnd r1) = tTrue → tSnd (tSnd r2) = tTrue)
+-- Algebraic effect `Eff` constructors (`eff_pure x = fork (fork (stem leaf) leaf) x`)
+def tEffPure (x : Tree) : Tree := Tree.fork (Tree.fork (Tree.stem Tree.leaf) Tree.leaf) x
 
 -- ================================================================
 -- Stratified Semantic Realizability (strictly positive, cumulative)
@@ -56,10 +47,15 @@ inductive WSem (PA : Tree → Prop) (PB : Tree → Tree → Prop) : Tree → Pro
       (∀ b y, PB a b → EvalsTo f b y → WSem PA PB y) →
       WSem PA PB (Tree.fork a f)
 
+def IsPredShape (P : Tree) : Prop :=
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h)    (Tree.fork Tree.leaf p)) ∧
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p)) ∧
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Pi_h)    (Tree.fork Tree.leaf p)) ∧
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Univ_h)  (Tree.fork Tree.leaf p)) ∧
+  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_W_h)     (Tree.fork Tree.leaf p))
+
 inductive TySemLevel (isTy : Nat → Tree → Prop) (lvl : Nat) : Tree → (Tree → Prop) → Prop where
-  | pred  : ∀ P, (∀ c, P ≠ Tree.stem c) →
-      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h) (Tree.fork Tree.leaf p)) →
-      (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p)) →
+  | pred  : ∀ P, IsPredShape P →
       TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
   | eq    : ∀ a b,
       TySemLevel isTy lvl (tEq a b) (fun v => v = Tree.leaf ∧ a = b)
@@ -96,15 +92,30 @@ def TySem (lvl : Nat) (T : Tree) (P : Tree → Prop) : Prop :=
 def SemInhabits (T v : Tree) : Prop :=
   ∀ lvl P, TySem lvl T P → P v
 
-inductive AllInhabit : Tree → Prop where
-  | nil  : AllInhabit Tree.leaf
-  | cons : ∀ name T v rest,
+/-- Certified module entries: `List(pair(name, pair(T, pair(v, pf))))`. -/
+inductive AllInhabitCert : Tree → Prop where
+  | nil  : AllInhabitCert Tree.leaf
+  | cons : ∀ name T v pf rest,
       SemInhabits T v →
-      AllInhabit rest →
-      AllInhabit (Tree.fork (Tree.fork name (Tree.fork T v)) rest)
+      AllInhabitCert rest →
+      AllInhabitCert (Tree.fork (Tree.fork name (Tree.fork T (Tree.fork v pf))) rest)
 
 -- ================================================================
--- Master Soundness Specification for `KernelTree.t_B`
+-- Composable Handler Stacks (`ValidStack`)
+-- ================================================================
+
+/-- Any handler stack built by composing any subset/order of the 5 exported
+    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over `h_fail`. -/
+inductive ValidStack : Tree → Prop where
+  | fail : ValidStack KernelTree.t_h_fail
+  | pure {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pure h h' → ValidStack h'
+  | pi   {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pi   h h' → ValidStack h'
+  | univ {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_univ h h' → ValidStack h'
+  | ind  {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_ind  h h' → ValidStack h'
+  | w    {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w    h h' → ValidStack h'
+
+-- ================================================================
+-- Master Modular Soundness Specification (`BSpec`)
 -- ================================================================
 
 structure BSpec : Prop where
@@ -114,56 +125,79 @@ structure BSpec : Prop where
       EvalsTo2 KernelTree.t_b_as T f cut →
       (EvalsTo cut x v ↔ EvalsTo f x v)
 
-  /-- Core soundness: if exported `t_b_check` returns `true`, `v` semantically inhabits `T`. -/
-  b_check_sound :
-    ∀ depth fuel T v,
-      EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) T v tTrue →
+  /-- All 4 canonical handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`) and
+      every row-selected stack (`stack_of_row row`) are valid compositions. -/
+  valid_stacks :
+    ValidStack KernelTree.t_H_PURE ∧
+    ValidStack KernelTree.t_H_BASE ∧
+    ValidStack KernelTree.t_H_IND ∧
+    ValidStack KernelTree.t_H_FULL ∧
+    (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h)
+
+  /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`
+      returns `true`, then `v` semantically inhabits `T`. -/
+  check_eff_sound :
+    ∀ h fuel T v pf,
+      ValidStack h →
+      EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue →
       SemInhabits T v
 
-  /-- Consistency: `Empty` is uninhabited. -/
-  b_no_empty :
-    ∀ depth fuel v,
-      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) tEmpty v tTrue
+  /-- Consistency: `Empty` is uninhabited under every valid handler stack. -/
+  no_empty :
+    ∀ h fuel v pf,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue
 
-  /-- Consistency: `Unit → Empty` is uninhabited. -/
-  b_no_unit_to_empty :
-    ∀ depth fuel f,
-      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) (tFn tUnit tEmpty) f tTrue
+  /-- Consistency: `Unit → Empty` is uninhabited under every valid handler stack. -/
+  no_unit_to_empty :
+    ∀ h fuel f pf,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue
 
-  /-- Consistency: `Eq(0, 1)` is uninhabited. -/
-  b_no_false_eq :
-    ∀ depth fuel v,
-      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
-          (tEq (natToTree 0) (natToTree 1)) v tTrue
+  /-- Consistency: `Eq(0, 1)` is uninhabited under every valid handler stack. -/
+  no_false_eq :
+    ∀ h fuel v pf,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+          (tEq (natToTree 0) (natToTree 1)) v pf tTrue
 
   /-- Stratification: Girard's paradox (`Type_k : Type_k`) is rejected at every level `k`. -/
-  b_no_type_in_type :
-    ∀ depth fuel k,
-      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel) (tUniv k) (tUniv k) tTrue
+  no_type_in_type :
+    ∀ h fuel k pf,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue
 
-  /-- Well-foundedness: the leaf-free W-type `W(Unit, K(Unit))` is uninhabited (inductive, not coinductive). -/
-  b_no_inf_w :
-    ∀ depth fuel v,
-      ¬ EvalsTo4 KernelTree.t_b_check (natToTree depth) (natToTree fuel)
-          (tW tUnit (Tree.fork Tree.leaf tUnit)) v tTrue
+  /-- Well-foundedness: leaf-free `W(Unit, K(Unit))` is uninhabited (inductive, not coinductive). -/
+  no_inf_w :
+    ∀ h fuel v pf,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+          (tW tUnit (Tree.fork Tree.leaf tUnit)) v pf tTrue
 
-  /-- Row-gated soundness: `b_check_row` is sound at EVERY effect row `row`. -/
-  b_check_row_sound :
-    ∀ row depth fuel T v,
-      EvalsTo5 KernelTree.t_b_check_row row (natToTree depth) (natToTree fuel) T v tTrue →
-      SemInhabits T v
+  /-- Anti-cheat invariant: `eff_pure(x)` NEVER closes any goal under any valid stack. -/
+  no_eff_pure :
+    ∀ h fuel T v x,
+      ValidStack h →
+      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue
 
-  /-- Row monotonicity: enlarging the checking effect row (`r1 ⊆ r2`) preserves all accepted judgments. -/
-  b_check_row_monotone :
-    ∀ r1 r2 depth fuel T v,
-      RowLe r1 r2 →
-      EvalsTo5 KernelTree.t_b_check_row r1 (natToTree depth) (natToTree fuel) T v tTrue →
-      EvalsTo5 KernelTree.t_b_check_row r2 (natToTree depth) (natToTree fuel) T v tTrue
+  /-- Stack monotonicity: `H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL` preserves every accepted proof. -/
+  stack_monotone :
+    (∀ fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue →
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) ∧
+    (∀ fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue →
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) ∧
+    (∀ fuel T v pf,
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue →
+      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue)
 
-  /-- Module entrypoint (`B`): if exported `t_B` returns `true`, every entry inhabits its type. -/
-  b_check_module_sound :
-    ∀ depth fuel entries,
-      EvalsTo3 KernelTree.t_B (natToTree depth) (natToTree fuel) entries tTrue →
-      AllInhabit entries
+  /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
+      under any valid handler stack `h`, every entry inhabits its type. -/
+  check_module_eff_sound :
+    ∀ h fuel entries,
+      ValidStack h →
+      EvalsTo3 KernelTree.t_B h (natToTree fuel) entries tTrue →
+      AllInhabitCert entries
 
 end DispCore

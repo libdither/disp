@@ -40,10 +40,16 @@ type Fn = {
   name: string        // printed name of the function this node applies
   lemma: string       // printed name of the lemma that steps this closure to the next stage
   next?: Fn           // the stage reached by one more argument (absent on a finished model)
-  go?: boolean        // first argument is the engine `go`, carried with its model and evidence
+  go?: boolean        // this stage takes a 1-arg function `go` (carried with its model and evidence)
+  ho?: boolean        // this stage takes a 2-arg handler `h` (carried with hC1, hM, hh1, hh2)
   local?: { global: string; prefix: string[]; sub: string } // an induction hypothesis of a `rec` def
 }
 type MFun = { k: "mfun"; fn: Fn | null; name: string; args: Arg[]; proof: Proof; key: string }
+type HFun = {
+  k: "hfun"
+  c1Name: string; c1Fn: Fn | null; mName: string; mFn: Fn | null
+  args: Arg[]; proof1: Proof; proof2: Proof; key: string
+}
 type SV =
   | { k: "lit"; t: Tree; key: string; closed: true }
   | { k: "var"; name: string; key: string; closed: false }
@@ -53,7 +59,7 @@ type SV =
   | { k: "fn"; f: Fn; args: Arg[]; key: string; closed: false }
   | { k: "sel"; c: SV; a: SV; b: SV; key: string; closed: false }
   | { k: "tri"; l: SV; cv: string; s: SV; uv: [string, string]; b: SV; x: SV; key: string; closed: false }
-type Arg = SV | MFun
+type Arg = SV | MFun | HFun
 type Proof =
   | { r: string; a: (Proof | Arg | string)[] }
   | { lam: string[]; body: Proof }
@@ -66,7 +72,8 @@ type DefInfo = {
   params: string[]
   policy: Policy
   rec: number | null
-  go: boolean
+  goArg: number       // index of `go : Tree -> Tree` param, or -1
+  ho: boolean         // param 0 is a 2-arg handler `h(go, frame)`
   stages?: Fn[]
 }
 
@@ -116,7 +123,16 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const policy: Policy =
       skipSet.has(d.name) ? "skip" : params.length === 0 || alwaysSet.has(d.name) ? "always" : ctorSet.has(d.name) ? "ctor" : "never"
     const clean = (p: string) => (p.startsWith("_") ? "u" + p : RESERVED.has(p) ? p + "_" : p)
-    infos.push({ name: d.name, tree: force(d.tree), params: params.map(clean), policy, rec, go: params[0] === "go" })
+    const cleaned = params.map(clean)
+    infos.push({
+      name: d.name,
+      tree: force(d.tree),
+      params: cleaned,
+      policy,
+      rec,
+      goArg: cleaned.indexOf("go"),
+      ho: cleaned[0] === "h",
+    })
   }
 
   // ---------- value constructors
@@ -156,6 +172,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   const registry = new Map<string, { d: DefInfo; pre: SV[] }>()
   let memo = new Map<string, Res>()
   let evidence = new Map<string, MFun>()      // function evidence for a tree value (the `go` hypothesis)
+  let hEvidence = new Map<string, HFun>()     // 2-arg handler evidence for a tree value (the `h` hypothesis)
   let ihRoot = new Map<string, Res>()          // induction hypotheses of the `rec` def being lifted
   let self: { hash: string; prefix: Fn | null; prefixArgs: string[] } | null = null
   let fresh = 0
@@ -164,16 +181,29 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   const stageApply = (f: Fn, args: Arg[], x: SV): Res => {
     const nx = f.next!
     let newArgs: Arg[]
-    if (f.go && args.length === 0) {
+    if (f.ho) {
+      const hev = handlerEvidence(x)
+      if (!hev) throw new Error(`lift: ${f.name} applied to an 'h' with no handler evidence (${x.key.slice(0, 60)})`)
+      newArgs = [...args, x, hev]
+    } else if (f.go) {
       const ev = funEvidence(x)
       if (!ev) throw new Error(`lift: ${f.name} applied to a 'go' with no evidence (${x.key.slice(0, 60)})`)
-      newArgs = [x, ev]
+      newArgs = [...args, x, ev]
     } else newArgs = [...args, x]
     return { v: mkFn(nx, newArgs), p: { r: f.lemma, a: lemmaArgs(newArgs) } }
   }
   const lemmaArgs = (args: Arg[]): (Proof | Arg | string)[] => {
     const out: (Proof | Arg | string)[] = []
-    for (const a of args) { out.push(a); if (a.k === "mfun") out.push(a.proof) }
+    for (const a of args) {
+      if (a.k === "hfun") {
+        out.push({ k: "mfun", fn: a.c1Fn, name: a.c1Name, args: a.args, proof: a.proof1, key: a.key + ":c1" })
+        out.push({ k: "mfun", fn: a.mFn, name: a.mName, args: a.args, proof: a.proof2, key: a.key + ":m" })
+        out.push(a.proof1, a.proof2)
+      } else {
+        out.push(a)
+        if (a.k === "mfun") out.push(a.proof)
+      }
+    }
     return out
   }
   /// Evidence that a tree value behaves as a host function `Tree -> Tree`.
@@ -183,6 +213,46 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     if (v.k === "fn" && v.f.next && !v.f.next.next) {
       const nx = v.f.next
       return { k: "mfun", fn: nx, name: nx.name, args: v.args, proof: { r: v.f.lemma, a: lemmaArgs(v.args) }, key: `M:${nx.name}(${v.args.map(a => a.key).join(",")})` }
+    }
+    return null
+  }
+  /// Evidence that a tree value behaves as a 2-arg handler `h(go, frame)`.
+  const handlerEvidence = (v: SV): HFun | null => {
+    const e = hEvidence.get(v.key)
+    if (e) return e
+    if (v.k === "fn" && v.f.go && v.f.next && v.f.next.next && !v.f.next.next.next) {
+      const n1 = v.f.next
+      const n2 = n1.next!
+      const la = lemmaArgs(v.args)
+      return {
+        k: "hfun",
+        c1Name: n1.name, c1Fn: n1,
+        mName: n2.name, mFn: n2,
+        args: v.args,
+        proof1: { r: v.f.lemma, a: la },
+        proof2: { r: n1.lemma, a: la },
+        key: `H:${n2.name}(${v.args.map(a => a.key).join(",")})`,
+      }
+    }
+    if (v.closed) {
+      const reg = registry.get(v.key)
+      if (reg && reg.d.stages) {
+        const st = reg.d.stages[reg.pre.length]
+        if (st && st.go && st.next && st.next.next && !st.next.next.next) {
+          const n1 = st.next
+          const n2 = n1.next!
+          const la = lemmaArgs(reg.pre)
+          return {
+            k: "hfun",
+            c1Name: n1.name, c1Fn: n1,
+            mName: n2.name, mFn: n2,
+            args: reg.pre,
+            proof1: { r: st.lemma, a: la },
+            proof2: { r: n1.lemma, a: la },
+            key: `H:${n2.name}(${reg.pre.map(a => a.key).join(",")})`,
+          }
+        }
+      }
     }
     return null
   }
@@ -202,6 +272,17 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     if (ih) return ih
     const ev = evidence.get(f.key)
     if (ev) return { v: mkFn({ name: ev.name, lemma: "" }, [x]), p: { r: "@app", a: [ev.proof, x] } }
+    const hev = hEvidence.get(f.key)
+    if (hev) {
+      const gev = funEvidence(x)
+      if (!gev) throw new Error(`lift: handler ${f.key} applied to a 'go' with no evidence (${x.key.slice(0, 60)})`)
+      const st2: Fn = { name: hev.mName, lemma: "" }
+      const st1: Fn = { name: hev.c1Name, lemma: "hh2", next: st2 }
+      return {
+        v: mkFn(st1, [x, gev]),
+        p: { r: "@app", a: [hev.proof1, x, gev, gev.proof] },
+      }
+    }
     if (f.k === "fn" && f.f.next) return stageApply(f.f, f.args, x)
     if (f.closed) {
       if (self && f.key === self.hash) {
@@ -211,7 +292,10 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         }
       } else {
         const e = registry.get(f.key)
-        if (e && (e.d.policy === "never" || (e.d.policy === "ctor" && view(x) === null))) return stageApply(e.d.stages![e.pre.length], e.pre, x)
+        if (e && (e.d.policy === "never" || (e.d.policy === "ctor" && view(x) === null))) {
+          const st = e.d.stages![e.pre.length]
+          if ((!st.go || funEvidence(x)) && (!st.ho || handlerEvidence(x))) return stageApply(st, e.pre, x)
+        }
       }
     }
     if (f.k === "sel") {
@@ -298,10 +382,20 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   const par = (xs: string[]) => (xs.length === 1 ? xs[0] : `(${xs.join(" ")})`)
   const pArg = (a: Arg, syn: Syn, mode: Mode): string => {
     if (a.k === "mfun") {
-      const args = a.args.map(x => pArg(x, syn, mode))
+      const args = a.args.flatMap(x => pArgList(x, syn, mode))
       return a.fn ? pFnHead(a.fn, args, mode) : par([a.name, ...args])
     }
+    if (a.k === "hfun") throw new Error("lift: unexpected bare hfun in pArg")
     return pSV(a, syn, mode)
+  }
+  const pArgList = (a: Arg, syn: Syn, mode: Mode): string[] => {
+    if (a.k === "hfun") {
+      const args = a.args.flatMap(x => pArgList(x, syn, mode))
+      const c1 = a.c1Fn ? pFnHead(a.c1Fn, args, mode) : par([a.c1Name, ...args])
+      const m = a.mFn ? pFnHead(a.mFn, args, mode) : par([a.mName, ...args])
+      return [c1, m]
+    }
+    return [pArg(a, syn, mode)]
   }
   const numOfSV = (v: SV): number | null => {
     let n = 0
@@ -321,7 +415,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       case "leaf": return syn.leaf
       case "stem": return (v.closed && named(v.key, v.c.key)) || `(${syn.stem} ${pSV(v.c, syn, mode)})`
       case "fork": return (v.closed && named(v.key, null)) || `(${syn.fork} ${pSV(v.l, syn, mode)} ${pSV(v.r, syn, mode)})`
-      case "fn": return pFnHead(v.f, v.args.map(a => pArg(a, syn, mode)), mode)
+      case "fn": return pFnHead(v.f, v.args.flatMap(a => pArgList(a, syn, mode)), mode)
       case "sel": return `(selT ${pSV(v.c, syn, mode)} ${pSV(v.a, syn, mode)} ${pSV(v.b, syn, mode)})`
       case "tri":
         return `(triT ${pSV(v.l, syn, mode)} (fun ${v.cv} => ${pSV(v.s, syn, mode)}) (fun ${v.uv[0]} ${v.uv[1]} => ${pSV(v.b, syn, mode)}) ${pSV(v.x, syn, mode)})`
@@ -345,43 +439,99 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   const evalsTo = (f: string, x: string, r: string) => `EvalsTo ${f} ${x} ${r}`
   const stats: string[] = []
 
-  const resetEval = () => { memo = new Map(); evidence = new Map(); ihRoot = new Map(); self = null; steps = 0 }
+  const resetEval = () => { memo = new Map(); evidence = new Map(); hEvidence = new Map(); ihRoot = new Map(); self = null; steps = 0 }
 
   /// Names of a def's closure after `i` arguments (the last one is the model).
   const stageName = (d: DefInfo, i: number) => (i === d.params.length ? `${d.name}_m` : `${d.name}_c${i}`)
   const buildStages = (d: DefInfo): Fn[] => {
     const fns: Fn[] = []
     for (let i = d.params.length; i >= 0; i--) {
-      const f: Fn = { name: i === 0 ? `t_${d.name}` : stageName(d, i), lemma: `${d.name}_l${i + 1}`, next: fns[0], go: d.go }
+      const f: Fn = {
+        name: i === 0 ? `t_${d.name}` : stageName(d, i),
+        lemma: `${d.name}_l${i + 1}`,
+        next: fns[0],
+        go: i === d.goArg,
+        ho: d.ho && i === 0,
+      }
       fns.unshift(f)
     }
     return fns
   }
-  /// Formal parameters of stage `i` of `d` as printed binders: a `go` def also carries `goM`.
+  const hC1Ty = (syn: Syn) => (syn.lean ? "Tree → (Tree → Tree) → Tree" : "Tree -> (Tree -> Tree) -> Tree")
+  const hMTy = (syn: Syn) => (syn.lean ? "Tree → (Tree → Tree) → Tree → Tree" : "Tree -> (Tree -> Tree) -> Tree -> Tree")
+  const hh1Ty = (syn: Syn) =>
+    syn.lean
+      ? "∀ go goM, (∀ r, EvalsTo go r (goM r)) → EvalsTo h go (hC1 go goM)"
+      : "forall go goM, (forall r, EvalsTo go r (goM r)) -> EvalsTo h go (hC1 go goM)"
+  const hh2Ty = (syn: Syn) =>
+    syn.lean
+      ? "∀ go goM, (∀ r, EvalsTo go r (goM r)) → ∀ fr, EvalsTo (hC1 go goM) fr (hM go goM fr)"
+      : "forall go goM, (forall r, EvalsTo go r (goM r)) -> forall fr, EvalsTo (hC1 go goM) fr (hM go goM fr)"
+  /// Formal parameters of stage `i` of `d` as printed binders: carries `hC1`/`hM` and/or `goM`.
   const defBinders = (d: DefInfo, i: number, syn: Syn): string => {
-    const ps = d.params.slice(0, i)
-    if (d.go && i >= 1) return `(go : Tree) (goM : ${arrowTy(1, syn)}) ${binders(ps.slice(1), "Tree", syn)}`.trim()
-    return binders(ps, "Tree", syn)
+    const parts: string[] = []
+    for (let k = 0; k < i; k++) {
+      const p = d.params[k]
+      if (d.ho && k === 0) parts.push(`(h : Tree) (hC1 : ${hC1Ty(syn)}) (hM : ${hMTy(syn)})`)
+      else if (k === d.goArg) parts.push(`(go : Tree) (goM : ${arrowTy(1, syn)})`)
+      else parts.push(`(${p} : Tree)`)
+    }
+    return parts.join(" ")
   }
   const defArgs = (d: DefInfo, i: number): string[] => {
-    const ps = d.params.slice(0, i)
-    return d.go && i >= 1 ? ["go", "goM", ...ps.slice(1)] : ps
+    const out: string[] = []
+    for (let k = 0; k < i; k++) {
+      if (d.ho && k === 0) out.push("h", "hC1", "hM")
+      else if (k === d.goArg) out.push("go", "goM")
+      else out.push(d.params[k])
+    }
+    return out
+  }
+  const lemArgs = (d: DefInfo, i: number): string[] => {
+    const out: string[] = []
+    for (let k = 0; k < i; k++) {
+      if (d.ho && k === 0) out.push("h", "hC1", "hM", "hh1", "hh2")
+      else if (k === d.goArg) out.push("go", "goM", "hgo")
+      else out.push(d.params[k])
+    }
+    return out
   }
   const lemBinders = (d: DefInfo, i: number, syn: Syn): string => {
-    const ps = d.params.slice(0, i)
-    if (d.go && i >= 1) {
-      const all = syn.lean ? "∀ r, EvalsTo go r (goM r)" : "forall r, EvalsTo go r (goM r)"
-      return `(go : Tree) (goM : ${arrowTy(1, syn)}) (hgo : ${all}) ${binders(ps.slice(1), "Tree", syn)}`.trim()
+    const parts: string[] = []
+    for (let k = 0; k < i; k++) {
+      const p = d.params[k]
+      if (d.ho && k === 0) {
+        parts.push(`(h : Tree) (hC1 : ${hC1Ty(syn)}) (hM : ${hMTy(syn)}) (hh1 : ${hh1Ty(syn)}) (hh2 : ${hh2Ty(syn)})`)
+      } else if (k === d.goArg) {
+        const all = syn.lean ? "∀ r, EvalsTo go r (goM r)" : "forall r, EvalsTo go r (goM r)"
+        parts.push(`(go : Tree) (goM : ${arrowTy(1, syn)}) (hgo : ${all})`)
+      } else parts.push(`(${p} : Tree)`)
     }
-    return binders(ps, "Tree", syn)
+    return parts.join(" ")
   }
   const setGo = (d: DefInfo) => {
-    if (d.go) evidence.set("v:go", { k: "mfun", fn: null, name: "goM", args: [], proof: "hgo" as unknown as Proof, key: "M:goM" })
+    if (d.goArg >= 0) evidence.set("v:go", { k: "mfun", fn: null, name: "goM", args: [], proof: "hgo" as unknown as Proof, key: "M:goM" })
+    if (d.ho) {
+      hEvidence.set("v:h", {
+        k: "hfun",
+        c1Name: "hC1", c1Fn: null,
+        mName: "hM", mFn: null,
+        args: [],
+        proof1: "hh1" as unknown as Proof,
+        proof2: "hh2" as unknown as Proof,
+        key: "H:hM",
+      })
+    }
   }
   const argSVs = (d: DefInfo, i: number): Arg[] => {
-    const ps = d.params.slice(0, i).map(mkVar)
-    if (d.go && i >= 1) return [ps[0], evidence.get("v:go")!, ...ps.slice(1)]
-    return ps
+    const out: Arg[] = []
+    for (let k = 0; k < i; k++) {
+      const v = mkVar(d.params[k])
+      if (d.ho && k === 0) out.push(v, hEvidence.get("v:h")!)
+      else if (k === d.goArg) out.push(v, evidence.get("v:go")!)
+      else out.push(v)
+    }
+    return out
   }
 
   const liftPlain = (d: DefInfo) => {
@@ -423,6 +573,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const Q = d.params.slice(r + 1)
     // prefix stages 1..r: plain closure building, no recursion allowed
     resetEval()
+    setGo(d)
     self = { hash: hash(d.tree), prefix: null, prefixArgs: P }
     let cur: SV = mkLit(d.tree)
     for (let i = 0; i < r; i++) {
@@ -445,8 +596,10 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       cur = res.v
     }
     const base = cur
-    const baseHyp: SV = r === 0 ? mkLit(d.tree) : mkFn(fns[r], P.map(mkVar))
-    const basePrint = (syn: Syn) => (r === 0 ? `t_${d.name}` : par([stageName(d, r), ...P]))
+    const PDef = defArgs(d, r)
+    const PLem = lemArgs(d, r)
+    const baseHyp: SV = r === 0 ? mkLit(d.tree) : mkFn(fns[r], argSVs(d, r))
+    const basePrint = (syn: Syn) => (r === 0 ? `t_${d.name}` : par([stageName(d, r), ...PDef]))
 
     type Case = { pat: (syn: Syn) => string; subs: string[]; patSV: SV; stages: Res[]; tag: string }
     const cases: Case[] = [
@@ -460,7 +613,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       for (let j = n; j >= r + 1; j--) {
         const f: Fn = {
           name: `${j === n ? "m" : "c" + j}_${sub}`, lemma: `h${j + 1}_${sub}`, next: out[0],
-          local: { global: stageName(d, j), prefix: P, sub },
+          local: { global: stageName(d, j), prefix: PDef, sub },
         }
         out.unshift(f)
       }
@@ -468,6 +621,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     }
     for (const c of cases) {
       resetEval()
+      setGo(d)
       self = { hash: hash(d.tree), prefix: r > 0 ? fns[0] : null, prefixArgs: P }
       for (const sub of c.subs) {
         const lf = localFns(sub)
@@ -514,7 +668,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
           const pr = pProof(c.stages[j - r - 1].p, syn)
           proofs.push(qs.length ? `(fun ${qs.join(" ")} => ${pr})` : pr)
         }
-        const bind = [binders([...P, ...c.subs], "Tree", syn), ...hyps].filter(Boolean).join(" ")
+        const bind = [lemBinders(d, r, syn), binders(c.subs, "Tree", syn), ...hyps].filter(Boolean).join(" ")
         const and = syn.lean ? " ∧ " : " /\\ "
         if (syn.lean) {
           out.push(`theorem ${d.name}_case_${c.tag} ${bind} :\n    ${concl.join(and)} :=\n  ${proofs.length === 1 ? proofs[0] : `⟨${proofs.join(", ")}⟩`}`)
@@ -536,12 +690,13 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         const nm = stageName(d, j)
         const qs = Q.slice(0, j - r - 1)
         const bs = bodies[j - r - 1]
+        const db = [defBinders(d, r, syn), binders([rv0, ...qs], "Tree", syn)].filter(Boolean).join(" ")
         if (syn.lean) {
-          out.push(`def ${nm} ${binders([...P, rv0, ...qs], "Tree", syn)} : Tree :=\n  match ${rv0} with`)
+          out.push(`def ${nm} ${db} : Tree :=\n  match ${rv0} with`)
           cases.forEach((c, ci) => out.push(`  | ${c.tag === "leaf" ? ".leaf" : c.tag === "stem" ? ".stem xs" : ".fork xl xr"} => ${bs[ci]}`))
           if (!mutual) out.push("")
         } else {
-          out.push(`${mutual && j > r + 1 ? "with" : "Fixpoint"} ${nm} ${binders([...P, rv0, ...qs], "Tree", syn)} {struct ${rv0}} : Tree :=\n  match ${rv0} with`)
+          out.push(`${mutual && j > r + 1 ? "with" : "Fixpoint"} ${nm} ${db} {struct ${rv0}} : Tree :=\n  match ${rv0} with`)
           cases.forEach((c, ci) => out.push(`  | ${c.tag === "leaf" ? "TLeaf" : c.tag === "stem" ? "TStem xs" : "TFork xl xr"} => ${bs[ci]}`))
           out.push(mutual && j < n ? "  end" : "  end.")
           if (!mutual) out.push("")
@@ -554,9 +709,9 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       const full: string[] = []
       for (let j = r + 1; j <= n; j++) {
         const qs = Q.slice(0, j - r - 1)
-        const prevE = j === r + 1 ? basePrint(syn) : par([stageName(d, j - 1), ...P, rv, ...qs.slice(0, -1)])
+        const prevE = j === r + 1 ? basePrint(syn) : par([stageName(d, j - 1), ...PDef, rv, ...qs.slice(0, -1)])
         const arg = j === r + 1 ? rv : qs[qs.length - 1]
-        full.push(`(${qs.length ? `${fa} (${qs.join(" ")} : Tree), ` : ""}${evalsTo(prevE, arg, par([stageName(d, j), ...P, rv, ...qs]))})`)
+        full.push(`(${qs.length ? `${fa} (${qs.join(" ")} : Tree), ` : ""}${evalsTo(prevE, arg, par([stageName(d, j), ...PDef, rv, ...qs]))})`)
       }
       const k = n - r
       const ihParts = (h: string): string[] => {
@@ -569,23 +724,24 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         return out
       }
       const callCase = (c: Case, ihs: string[]): string => {
-        const args: string[] = [...P, ...c.subs]
+        const args: string[] = [...PLem, ...c.subs]
         c.subs.forEach((sub, si) => {
-          for (let j = r + 1; j <= n; j++) args.push(par([stageName(d, j), ...P, sub]))
+          for (let j = r + 1; j <= n; j++) args.push(par([stageName(d, j), ...PDef, sub]))
           args.push(...ihParts(ihs[si]))
         })
         return par([`${d.name}_case_${c.tag}`, ...args])
       }
       const and = syn.lean ? " ∧ " : " /\\ "
+      const lbP = lemBinders(d, r, syn)
       if (syn.lean) {
-        out.push(`theorem ${d.name}_lift ${binders(P, "Tree", syn)} : ∀ ${rv} : Tree,\n    ${full.join(and)} := by`)
+        out.push(`theorem ${d.name}_lift ${lbP} : ∀ ${rv} : Tree,\n    ${full.join(and)} := by`)
         out.push(`  intro ${rv}`)
         out.push(`  induction ${rv} with`)
         out.push(`  | leaf => exact ${callCase(cases[0], [])}`)
         out.push(`  | stem xs ih => exact ${callCase(cases[1], ["ih"])}`)
         out.push(`  | fork xl xr ihl ihr => exact ${callCase(cases[2], ["ihl", "ihr"])}`)
       } else {
-        out.push(`Lemma ${d.name}_lift ${binders(P, "Tree", syn)} : forall ${rv} : Tree,\n    ${full.join(and)}.`)
+        out.push(`Lemma ${d.name}_lift ${lbP} : forall ${rv} : Tree,\n    ${full.join(and)}.`)
         out.push(`Proof.`)
         out.push(`  induction ${rv} as [| xs ih | xl ihl xr ihr].`)
         out.push(`  - exact ${callCase(cases[0], [])}.`)
@@ -597,13 +753,14 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       // stage lemmas
       for (let j = r + 1; j <= n; j++) {
         const qs = Q.slice(0, j - r - 1)
-        const prevE = j === r + 1 ? basePrint(syn) : par([stageName(d, j - 1), ...P, rv, ...qs.slice(0, -1)])
+        const prevE = j === r + 1 ? basePrint(syn) : par([stageName(d, j - 1), ...PDef, rv, ...qs.slice(0, -1)])
         const arg = j === r + 1 ? rv : qs[qs.length - 1]
-        const stmt = evalsTo(prevE, arg, par([stageName(d, j), ...P, rv, ...qs]))
-        const proj = ihParts(par([`${d.name}_lift`, ...P, rv]))[j - r - 1]
+        const stmt = evalsTo(prevE, arg, par([stageName(d, j), ...PDef, rv, ...qs]))
+        const proj = ihParts(par([`${d.name}_lift`, ...PLem, rv]))[j - r - 1]
         const pr = par([proj, ...qs])
-        if (syn.lean) out.push(`theorem ${d.name}_l${j} ${binders([...P, rv, ...qs], "Tree", syn)} : ${stmt} :=\n  ${pr}`)
-        else out.push(`Lemma ${d.name}_l${j} ${binders([...P, rv, ...qs], "Tree", syn)} : ${stmt}.\nProof. exact ${pr}. Qed.`)
+        const lbJ = [lbP, binders([rv, ...qs], "Tree", syn)].filter(Boolean).join(" ")
+        if (syn.lean) out.push(`theorem ${d.name}_l${j} ${lbJ} : ${stmt} :=\n  ${pr}`)
+        else out.push(`Lemma ${d.name}_l${j} ${lbJ} : ${stmt}.\nProof. exact ${pr}. Qed.`)
         out.push("")
       }
     }
@@ -653,7 +810,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     else liftPlain(d)
     registry.set(h, { d, pre: [] })
     // `foo(16)` is evaluated at compile time wherever the source writes it: recognise that closure
-    if (d.rec === 0 && d.params.length >= 2 && !d.go)
+    if (d.rec === 0 && d.params.length >= 2 && d.goArg < 0 && !d.ho)
       for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+),`, "g"))) {
         const t = force(ctx.applyNumeral(d.tree, Number(m[1])))
         if (!registry.has(hash(t))) registry.set(hash(t), { d, pre: [numeralSV(Number(m[1]))] })

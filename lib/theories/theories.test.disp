@@ -1,0 +1,147 @@
+// ============================================================================
+// Type-Theory Cert-Generators & Peeling Handlers Test Suite
+// (`lib/theories/theories.test.disp`)
+// ============================================================================
+// Every type theory below is UNTRUSTED: it emits an `Eff` certificate that
+// MUST pass the pinned `core/kernel.disp` handler stack (`H_PURE`..`H_FULL`).
+
+open use raw "../../core/primitives.disp"
+open use raw "../../core/eff.disp"
+open use raw "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use raw "tactics.disp"
+open use raw "auto.disp"
+open use raw "stlc.disp"
+open use raw "bidir.disp"
+open use raw "refinement.disp"
+open use raw "linear.disp"
+open use raw "cubical.disp"
+
+// ---- 1. Progressive Peeling Tactics (`tactics.disp`) ----
+
+pf_not_tac := peel_tactics({
+	u <- p_check(64)
+	_b <- by_bool(u, succ(u))
+	p_check(128)
+})
+test check_eff(H_BASE, 2048, Fn(Bool, Bool), not, pf_not_tac) = true
+
+pf_id_unit_tac := peel_tactics({
+	u <- p_check(64)
+	_ <- by_unit(u)
+	p_check(64)
+})
+test check_eff(H_BASE, 2048, Fn(Unit, Unit), {x} => x, pf_id_unit_tac) = true
+
+rec dbl_t := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl_t(nat_pred(n)))) }
+pf_dbl_tac := peel_tactics({
+	n <- p_check(64)
+	m <- by_nat(n, succ(n))
+	if (is_stem(m)) {
+		let r := stem_child(m)
+		_ <- p_app(v_conc(dbl_t), v_sym(r), 64, p_check(32))
+		p_check(256)
+	}
+	else { p_check(128) }
+})
+test check_eff(H_IND, 2048, Fn(Nat, Nat), dbl_t, pf_dbl_tac) = true
+
+// ---- 2. Auto Symbolic Cert-Generator (`auto.disp`) ----
+
+test b_check(4, 2048, Nat, 3) = true
+test b_check(4, 2048, Eq(2, 2), t) = true
+test b_check(4, 2048, Pair(Nat, Bool), pair(1, true)) = true
+test b_check(4, 2048, Fn(Bool, Bool), not) = true
+test b_check(4, 2048, Fn(Nat, Nat), succ) = true
+test b_check(4, 2048, Pi(Type_0, {A} => Fn(A, A)), {_A, x} => x) = true
+test b_check(4, 2048, Pi(Type_0, {A} => Pi(A, {x} => Pi(A, {y} => Fn(Eq(x, y), Eq(y, x))))), {_A, _x, _y, _e} => t) = true
+test b_check(4, 2048, Type_0, Nat) = true
+test b_check(4, 2048, Type_1, Type_0) = true
+test b_check(4, 2048, Type_0, Fn(Nat, Nat)) = true
+
+rec add_a_raw := {a, b} => if (is_zero(a)) { b } else { succ(add_a_raw(nat_pred(a), b)) }
+add_a := b_as(Fn(Nat, Fn(Nat, Nat)), add_a_raw)
+test b_check(4, 4096, Fn(Nat, Fn(Nat, Nat)), add_a_raw) = true
+
+rec add_zero_r_a := {n} => if (is_zero(n)) { t } else { add_zero_r_a(nat_pred(n)) }
+test b_check(4, 4096, Pi(Nat, {n} => Eq(add_a(n, 0), n)), add_zero_r_a) = true
+
+// W-types via `auto_cert` + `H_FULL`, rejected at `ROW_BASE`!
+WNat_a := W(Bool, {b} => if (b) { Unit } else { Empty })
+w_zero_a := sup(false, {_e} => t)
+rec w_to_nat_a := {w} => if (w.fst) { succ(w_to_nat_a(w.snd(t))) } else { 0 }
+test b_check_row(ROW_FULL, 4, 4096, WNat_a, w_zero_a) = true
+test b_check_row(ROW_BASE, 4, 4096, WNat_a, w_zero_a) = false
+test b_check_row(ROW_FULL, 4, 4096, Type_0, WNat_a) = true
+test b_check_row(ROW_FULL, 4, 4096, Fn(WNat_a, Nat), w_to_nat_a) = true
+
+// Row gating & negative checks via `auto.disp`
+test b_check_row(ROW_PURE, 4, 2048, Nat, 3) = true
+test b_check_row(ROW_PURE, 4, 2048, Fn(Nat, Nat), succ) = false
+test b_check(4, 2048, Empty, t) = false
+test b_check(4, 2048, Type_0, Type_0) = false
+test b_check(4, 2048, Eq(0, 1), t) = false
+
+// ---- 3. STLC O(n) Cert-Generator (`stlc.disp`) ----
+
+let stlc_succ := STerm.SLam(STy.TNat, STerm.SSucc(STerm.SVar(0)))
+let stlc_not := STerm.SLam(STy.TBool, STerm.SIf(STerm.SVar(0), STerm.SBool(false), STerm.SBool(true)))
+let stlc_apply := STerm.SLam(STy.TFn(STy.TNat, STy.TNat), STerm.SLam(STy.TNat, STerm.SApp(STerm.SVar(1), STerm.SVar(0))))
+
+test stlc_check(stlc_succ, STy.TFn(STy.TNat, STy.TNat)) = true
+test stlc_check(stlc_not, STy.TFn(STy.TBool, STy.TBool)) = true
+test stlc_check(stlc_apply, STy.TFn(STy.TFn(STy.TNat, STy.TNat), STy.TFn(STy.TNat, STy.TNat))) = true
+// Ill-typed STLC term MUST be rejected!
+test stlc_check(STerm.SLam(STy.TBool, STerm.SSucc(STerm.SVar(0))), STy.TFn(STy.TBool, STy.TNat)) = false
+
+// ---- 4. Bidirectional Dependent Type Theory (`bidir.disp`) ----
+
+let bidir_id_ty := BTerm.BPi(BTerm.BType(0), BTerm.BPi(BTerm.BVar(0), BTerm.BVar(1)))
+let bidir_id_tm := BTerm.BLam(BTerm.BLam(BTerm.BVar(0)))
+test bidir_check_verified(bidir_id_tm, bidir_id_ty) = true
+
+let bidir_pair_ty := BTerm.BSigma(BTerm.BNatT, BTerm.BEq(BTerm.BVar(0), BTerm.BVar(0)))
+let bidir_pair_tm := BTerm.BPair(BTerm.BNat(2), BTerm.BRefl)
+test bidir_check_verified(bidir_pair_tm, bidir_pair_ty) = true
+
+// Ill-typed bidirectional term rejected
+test bidir_check_verified(BTerm.BBool(false), BTerm.BNatT) = false
+test bidir_check_verified(BTerm.BType(0), BTerm.BType(0)) = false
+
+// ---- 5. Refinement / Liquid Types (`refinement.disp`) ----
+
+test ref_check_val(Nat, Pos, 3) = true
+test ref_check_val(Nat, Pos, 0) = false
+test ref_check_val(Nat, Even, 4) = true
+test ref_check_val(Nat, Even, 3) = false
+test ref_check_sub(NatRef.RGe(2), NatRef.RPos) = true
+test ref_check_sub(NatRef.RPos, NatRef.RTop) = true
+test ref_check_sub(NatRef.RTop, NatRef.RPos) = false
+test ref_check_fn(Nat, {_n} => true, Nat, Pos, succ) = true
+test ref_check_fn(Nat, Pos, Nat, Ge(2), succ) = true
+test ref_check_fn(Nat, {_n} => true, Nat, Ge(2), succ) = false
+
+// ---- 6. Linear / Affine / Graded Resource Types (`linear.disp`) ----
+
+let lin_inc := LTerm.LSucc(LTerm.LVar)
+let aff_drop := LTerm.LConst(5)
+let dup_pair := LTerm.LPair(LTerm.LVar, LTerm.LVar)
+
+test linear_check(Grade.GLinear, lin_inc) = true
+test linear_check(Grade.GLinear, aff_drop) = false
+test linear_check(Grade.GLinear, dup_pair) = false
+test linear_check(Grade.GAffine, aff_drop) = true
+test linear_check(Grade.GAffine, lin_inc) = true
+test linear_check(Grade.GAffine, dup_pair) = false
+test linear_check(Grade.GGraded(2), dup_pair) = true
+test linear_check(Grade.GGraded(1), dup_pair) = false
+
+// ---- 7. Observational & Cubical Equality (`cubical.disp`) ----
+
+test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, eff_op(ProofOp.Check(128), {_} => eff_pure(t)))) = true
+test check_pathI(Nat, 3, 3, cub_refl(3)) = true
+test check_pathI(Nat, 0, 1, pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false
+test check_equiv(Bool, Bool, cub_bool_not_equiv) = true
+test check_obs_path(Fn(Bool, Bool), {b} => not(not(b)), {b} => b, {_b} => t) = true
+test check_obs_path(Type_0, Bool, Bool, cub_bool_not_equiv) = true
+test check_obs_path(Fn(Bool, Bool), not, {b} => b, {_b} => t) = false

@@ -8,7 +8,10 @@
 
 raw {
 	open use raw "../core/primitives.disp"
+	open use raw "../core/eff.disp"
+	open use raw "../core/sym_machine.disp"
 	open use "../core/kernel.disp"
+	open use raw "theories/auto.disp"
 	open use raw "list.disp"
 	open use raw "record.disp"
 
@@ -81,17 +84,19 @@ raw {
 			Sigma(B -> A, {g} =>
 				Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
 	rec Path := {T, x, y} =>
-		if (is_fork(T) && T.fst == t(Sigma_h) && is_fork(T.snd)) {
-			let (k, dat) := T.snd
-			if (is_leaf(k) && is_fork(dat)) {
-				Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd))
-			} else { Eq(x, y) }
-		}
-		else if (is_stem(T) && is_fork(stem_child(T))) {
-			let tag := stem_child(T).fst
-			let dat := stem_child(T).snd
-			if (tag == 3) { Equiv(x, y) }
-			else if (tag == 2) { Pi(dat.fst, {a} => Path(dat.snd(a), x(a), y(a))) }
+		if (is_fork(T) && is_fork(T.snd)) {
+			let (tag, body) := T
+			let (b_tag, dat) := body
+			if (is_leaf(b_tag)) {
+				if (tag == t(Sigma_h) && is_fork(dat)) {
+					Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd))
+				}
+				else if (tag == t(Univ_h)) { Equiv(x, y) }
+				else if (tag == t(Pi_h) && is_fork(dat)) {
+					Pi(dat.fst, {a} => Path(dat.snd(a), x(a), y(a)))
+				}
+				else { Eq(x, y) }
+			}
 			else { Eq(x, y) }
 		}
 		else { Eq(x, y) }
@@ -108,8 +113,15 @@ raw {
 	FnLazy := {A, B} => A -> Unit -> B
 	PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
 	Implicit := {fam} => fam(Tree)
-	/// Takes `v` first so bracket abstraction does not hoist `is_stem(P)` out of `fix` on symbolic `P : Type_0`
-	let elem_ok := {v, P} => if (is_stem(P)) { false } else { P(v) }
+	/// Non-predicate floor-effect former guard (`Pi` / `Universe` / `W` wait-closures)
+	let is_eff_former := {P} =>
+		if (is_fork(P) && is_fork(P.snd)) {
+			let (tag, body) := P
+			is_leaf(body.fst) && (tag == t(Pi_h) || tag == t(Univ_h) || tag == t(W_h))
+		}
+		else { false }
+	/// Takes `v` first so bracket abstraction does not hoist `is_eff_former(P)` out of `fix` on symbolic `P : Type_0`
+	let elem_ok := {v, P} => if (is_eff_former(P)) { false } else { P(v) }
 	List := {P} =>
 		fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (elem_ok(hd, P)) { self(tl) } else { false }, xs))
 
@@ -120,8 +132,11 @@ raw {
 	/// Well-founded algebraic effect tree (`Free` monad over `Op` with response family `Resp`)
 	Free := {Op, Resp, R} =>
 		W(Sigma(Bool, {is_op} => if (is_op) { Op } else { R }), {s} => if (s.fst) { Resp(s.snd) } else { Empty })
-	eff_pure := {r} => sup(pair(false, r), {_e} => t)
-	eff_op := {op, k} => sup(pair(true, op), k)
+	eff_pure := eff_pure
+	eff_op := eff_op
+	perform := perform
+	eff_bind := eff_bind
+	peel := peel
 
 	rec Record_go := {tys} =>
 		if (is_nil(tys)) { Unit }
@@ -160,7 +175,7 @@ raw {
 			let rest := build_payload_fam(vs.snd)
 			{tag} => if (tag == t0) { ty0 } else { rest(tag) }
 		}
-	field_pred := {T0} => if (is_stem(T0)) { {_v} => false } else { T0 }
+	field_pred := {T0} => if (is_eff_former(T0)) { {_v} => false } else { T0 }
 	rec build_tuple_pred := {tys} =>
 		if (is_nil(tys)) { is_leaf }
 		else if (is_nil(tys.snd)) { field_pred(tys.fst) }
@@ -176,10 +191,62 @@ raw {
 			let rest_vs := vs.snd
 			{tag} => if (tag == t0) { build_tuple_pred(tys0) } else { build_vs_pred(rest_vs)(tag) }
 		}
+	let SELF_SENTINEL := pair("ADT_SELF", pair(t(t), t))
+	let rec adt_fields_simple := {tys_s, tys_0} =>
+		if (is_nil(tys_s)) { is_nil(tys_0) }
+		else if (is_nil(tys_0)) { false }
+		else {
+			(tys_s.fst == SELF_SENTINEL || tys_s.fst == tys_0.fst) &&
+			adt_fields_simple(tys_s.snd, tys_0.snd)
+		}
+	let rec adt_vs_simple := {vs_s, vs_0} =>
+		if (is_nil(vs_s)) { is_nil(vs_0) }
+		else if (is_nil(vs_0)) { false }
+		else {
+			let (t_s, tys_s) := vs_s.fst
+			let (t_0, tys_0) := vs_0.fst
+			t_s == t_0 && adt_fields_simple(tys_s, tys_0) && adt_vs_simple(vs_s.snd, vs_0.snd)
+		}
+	let rec build_tuple_pred_rec := {tys} =>
+		if (is_nil(tys)) { {_self} => is_leaf }
+		else if (is_nil(tys.snd)) {
+			let f0 := tys.fst
+			if (f0 == SELF_SENTINEL) { {self} => self }
+			else { let p0 := field_pred(f0); {_self} => p0 }
+		}
+		else {
+			let f0 := tys.fst
+			let rest := build_tuple_pred_rec(tys.snd)
+			if (f0 == SELF_SENTINEL) {
+				{self, v} => triage(false, {_} => false, {a, b} => if (self(a)) { rest(self)(b) } else { false }, v)
+			}
+			else {
+				let p0 := field_pred(f0)
+				{self, v} => triage(false, {_} => false, {a, b} => if (p0(a)) { rest(self)(b) } else { false }, v)
+			}
+		}
+	let rec build_vs_pred_rec := {vs} =>
+		if (is_nil(vs)) { {_self, _tag, _pay} => false }
+		else {
+			let (t0, tys0) := vs.fst
+			let p0 := build_tuple_pred_rec(tys0)
+			let rest := build_vs_pred_rec(vs.snd)
+			{self, tag} => if (tag == t0) { p0(self) } else { rest(self, tag) }
+		}
 	ADT := {mk_vs} => {
 		let p0 := mk_vs(t)
 		if (not(is_nil(p0)) && p0 == mk_vs(false)) {
 			Sigma(build_tag_pred(p0), build_payload_fam(p0))
+		}
+		else if (not(is_nil(p0))) {
+			let ps := mk_vs(SELF_SENTINEL)
+			if (adt_vs_simple(ps, p0)) {
+				let compiled := build_vs_pred_rec(ps)
+				fix({self, v} => triage(false, {_} => false, compiled(self), v))
+			}
+			else {
+				fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
+			}
 		}
 		else {
 			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
@@ -215,6 +282,53 @@ raw {
 			ADT({self} => unwrap_enum_vs(spec(self)))
 		}
 
+	// ---- Composable Algebraic-Effect Handler Stack & Trusted Verifiers ----
+	h_fail := h_fail
+	h_pure := h_pure
+	h_pi := h_pi
+	h_univ := h_univ
+	h_ind := h_ind
+	h_w := h_w
+	H_PURE := H_PURE
+	H_BASE := H_BASE
+	H_IND := H_IND
+	H_FULL := H_FULL
+	stack_of_row := stack_of_row
+	check_eff := check_eff
+	check_module_eff := check_module_eff
+
+	/// Concrete type refuter (outside TCB): runs any type `T` concretely on `v`, sampling `TyOp.Forall`
+	let sample_domain := {dom} =>
+		if (dom == Bool) { [true, false] }
+		else if (dom == Unit) { [t] }
+		else if (dom == Empty) { nil }
+		else if (dom == Nat) { [0, 1, 2, 3] }
+		else { [t, false, 1] }
+	let rec all_samples := {f, xs} =>
+		if (is_nil(xs)) { true } else if (f(xs.fst)) { all_samples(f, xs.snd) } else { false }
+	rec eval_type_concrete := {fuel, T, v} =>
+		if (is_zero(fuel)) { false }
+		else {
+			let raw_res := T(v)
+			if (raw_res == true) { true }
+			else if (raw_res == false) { false }
+			else if (is_eff_op(raw_res)) {
+				match eff_op_val(raw_res) {
+					TyOp.Forall(dom, fam, fn_v) =>
+						all_samples(
+							{x} => if (eval_type_concrete(nat_pred(fuel), dom, x)) { eval_type_concrete(nat_pred(fuel), fam(x), fn_v(x)) } else { true },
+							sample_domain(dom)),
+					_ => false,
+				}
+			}
+			else { false }
+		}
+
+	// ---- Untrusted Auto Cert-Generator Conveniences (verified via pinned `check_eff`) ----
+	auto_cert := auto_cert
+	auto_cert_row := auto_cert_row
+	auto_cert_module := auto_cert_module
+	auto_cert_module_row := auto_cert_module_row
 	b_as_apply := b_as_apply
 	as_apply := b_as_apply
 	b_as := b_as
@@ -278,9 +392,14 @@ raw {
 
 	check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 
-	// Direct unforgeable `t0-root` dispatch matched against `core/kernel.lock.json`
-	// plus `Record` schema former (`sugarTree` reads an association list of `(name, val)` pairs).
+	// Direct unforgeable `t0-root` dispatch matched against `core/kernel.lock.json`:
+	//   - `seed_eff_root` (`check_module_eff`) + `seed_handler_stack` (`H_FULL`) are PINNED in T_0.
+	//   - `seed_cert_gen` (`auto_cert_module_row`) is UNTRUSTED (runs first to emit `Eff` certs).
 	elab_settings := [
+		pair("seed_eff_root", check_module_eff),
+		pair("seed_handler_stack", H_FULL),
+		pair("seed_stack_of_row", stack_of_row),
+		pair("seed_cert_gen", auto_cert_module_row),
 		pair("seed_root", b_check_module),
 		pair("seed_root_row", b_check_module_row),
 		pair("seed_depth", CHECK_DEPTH),

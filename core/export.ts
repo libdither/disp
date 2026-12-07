@@ -1,11 +1,14 @@
-// Compiles `core/primitives.disp` + `core/kernel.disp` and exports the exact
-// binary tree of `b_check_module` as DAG-shared Lean 4 (`core/lean/KernelTree.lean`,
-// `KernelLift.lean`), Rocq 9 (`core/rocq/KernelTree.v`, `KernelLift.v`), and
-// content-addressed lockfile (`core/kernel.lock.json`).
+// Compiles the segmented verified core:
+//   `core/primitives.disp` + `core/eff.disp` + `core/sym_machine.disp` + `core/kernel.disp`
+// and exports the exact binary trees of `check_module_eff` (plus every pinned handler layer
+// `h_fail`/`h_pure`/`h_pi`/`h_univ`/`h_ind`/`h_w` and composed stack `H_PURE`/`H_BASE`/`H_IND`/`H_FULL`)
+// as DAG-shared Lean 4 (`core/lean/KernelTree.lean`, `KernelLift.lean`), Rocq 9
+// (`core/rocq/KernelTree.v`, `KernelLift.v`), and content-addressed lockfile (`core/kernel.lock.json`).
 //
 // Usage:
-//   npx tsx core/export.ts          # generate KernelTree/KernelLift + kernel.lock.json
-//   npx tsx core/export.ts --check  # fail if generated files are stale
+//   npx tsx core/export.ts            # generate KernelTree/KernelLift + kernel.lock.json
+//   npx tsx core/export.ts --check    # fail if generated files are stale
+//   npx tsx core/export.ts --no-lift  # export KernelTree + kernel.lock.json only
 
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs"
@@ -16,8 +19,12 @@ import type { Tree } from "../src/core/tree.js"
 import { generateLift } from "./lift.js"
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname))
-const PRIM_DISP = resolve(ROOT, "primitives.disp")
-const KERNEL_DISP = resolve(ROOT, "kernel.disp")
+const CORE_FILES = [
+  resolve(ROOT, "primitives.disp"),
+  resolve(ROOT, "eff.disp"),
+  resolve(ROOT, "sym_machine.disp"),
+  resolve(ROOT, "kernel.disp"),
+]
 const LEAN_OUT = resolve(ROOT, "lean/KernelTree.lean")
 const ROCQ_OUT = resolve(ROOT, "rocq/KernelTree.v")
 const LOCK_OUT = resolve(ROOT, "kernel.lock.json")
@@ -26,30 +33,72 @@ const ROCQ_LIFT_OUT = resolve(ROOT, "rocq/KernelLift.v")
 
 const args = process.argv.slice(2)
 const checkOnly = args.includes("--check")
+const skipLift = args.includes("--no-lift")
 const defIdx = args.indexOf("--def")
-const targetRoot = defIdx >= 0 && args[defIdx + 1] ? args[defIdx + 1] : "b_check_module"
+const targetRoot = defIdx >= 0 && args[defIdx + 1] ? args[defIdx + 1] : "check_module_eff"
 
 const session = getBackend("eager").createSession()
-const primSrc = readFileSync(PRIM_DISP, "utf8")
-const kernelSrc = readFileSync(KERNEL_DISP, "utf8")
-const primDecls = parseProgram(primSrc, PRIM_DISP, { session })
-const kernelDecls = parseProgram(kernelSrc, KERNEL_DISP, { session })
-
 const UNUSED_PRIMS = new Set(["select_lazy", "is_succ", "tree_lt"])
-type DefEntry = { name: string; tree: Tree }
-const defs: DefEntry[] = []
-for (const d of primDecls as any[]) {
-  if (d.kind === "Def" && d.name && d.tree && !UNUSED_PRIMS.has(d.name)) {
-    defs.push({ name: d.name, tree: d.tree })
+
+const leanId = (name: string): string => name.replace(/\./g, "_")
+
+/// Extract `Type.method` declarations inside `impl Type { ... }` blocks for exporting & lifting.
+function extractImplMethods(src: string): Map<string, { params: string[]; rec: boolean }> {
+  const out = new Map<string, { params: string[]; rec: boolean }>()
+  let curImpl: string | null = null
+  let depth = 0
+  for (const rawLine of src.split("\n")) {
+    const line = rawLine.replace(/\/\/.*$/, "").replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    if (!curImpl) {
+      const m = /^[ \t]*impl\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(line)
+      if (m) {
+        curImpl = m[1]!
+        depth = 0
+      }
+    }
+    if (curImpl) {
+      if (depth === 1) {
+        const dm = /^[ \t]*(rec\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*(?:\{([^}]*)\}\s*=>)?/.exec(line)
+        if (dm) {
+          const params = dm[3] ? dm[3].split(",").map(s => s.trim()).filter(Boolean) : []
+          out.set(`${curImpl}.${dm[2]!}`, { params, rec: Boolean(dm[1]) })
+        }
+      }
+      for (const ch of line) {
+        if (ch === "{") depth++
+        else if (ch === "}") depth--
+      }
+      if (depth <= 0) curImpl = null
+    }
   }
+  return out
 }
-for (const d of kernelDecls as any[]) {
-  if (d.kind === "Def" && d.name && d.tree && !d.name.includes(".")) defs.push({ name: d.name, tree: d.tree })
+
+type DefEntry = { name: string; lockName: string; tree: Tree }
+const defs: DefEntry[] = []
+const seenNames = new Set<string>()
+const sources: string[] = []
+const implMethods = new Map<string, { params: string[]; rec: boolean }>()
+
+for (const filePath of CORE_FILES) {
+  const src = readFileSync(filePath, "utf8")
+  sources.push(src)
+  for (const [k, v] of extractImplMethods(src)) implMethods.set(k, v)
+  const decls = parseProgram(src, filePath, { session })
+  for (const d of decls as any[]) {
+    if (d.kind === "Def" && d.name && d.tree && (!d.name.includes(".") || implMethods.has(d.name)) && !UNUSED_PRIMS.has(d.name)) {
+      const idName = leanId(d.name)
+      if (!seenNames.has(idName)) {
+        seenNames.add(idName)
+        defs.push({ name: idName, lockName: d.name, tree: d.tree })
+      }
+    }
+  }
 }
 
 const targetDef = defs.find(d => d.name === targetRoot)
 if (!targetDef) {
-  console.error(`core/export.ts: definition '${targetRoot}' not found in core/kernel.disp`)
+  console.error(`core/export.ts: definition '${targetRoot}' not found in core/`)
   process.exit(1)
 }
 
@@ -192,7 +241,7 @@ function generateLean(): string {
   const lines: string[] = [
     "/-",
     "  AUTO-GENERATED BY `core/export.ts` — DO NOT EDIT BY HAND.",
-    `  Source: core/primitives.disp + core/kernel.disp (root: ${targetRoot})`,
+    `  Sources: core/{primitives,eff,sym_machine,kernel}.disp (root: ${targetRoot})`,
     `  Root SHA-256: ${rootHash}`,
     `  Reachable unique DAG nodes: ${uniqueNodeCount} (${dagNodes.length} shared internal bindings, ${exportedDefs.length} exported defs)`,
     "-/",
@@ -220,7 +269,7 @@ function generateRocq(): string {
   const lines: string[] = [
     "(*",
     "  AUTO-GENERATED BY `core/export.ts` — DO NOT EDIT BY HAND.",
-    `  Source: core/primitives.disp + core/kernel.disp (root: ${targetRoot})`,
+    `  Sources: core/{primitives,eff,sym_machine,kernel}.disp (root: ${targetRoot})`,
     `  Root SHA-256: ${rootHash}`,
     `  Reachable unique DAG nodes: ${uniqueNodeCount} (${dagNodes.length} shared internal bindings, ${exportedDefs.length} exported defs)`,
     "*)",
@@ -241,15 +290,42 @@ function generateRocq(): string {
   return lines.join("\n")
 }
 
+const HANDLER_NAMES = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w"] as const
+const STACK_SPECS: Record<string, string[]> = {
+  H_PURE: ["h_pure", "h_fail"],
+  H_BASE: ["h_pi", "h_univ", "h_pure", "h_fail"],
+  H_IND:  ["h_ind", "h_pi", "h_univ", "h_pure", "h_fail"],
+  H_FULL: ["h_w", "h_ind", "h_pi", "h_univ", "h_pure", "h_fail"],
+}
+
 function generateLock(): string {
   const defHashes: Record<string, string> = {}
-  for (const d of exportedDefs) defHashes[d.name] = canonicalHash(d.tree)
+  for (const d of exportedDefs) defHashes[d.lockName] = canonicalHash(d.tree)
+  const handlers: Record<string, string> = {}
+  for (const h of HANDLER_NAMES) {
+    if (defHashes[h]) handlers[h] = defHashes[h]
+  }
+  const stacks: Record<string, { sha256: string; handlers: string[] }> = {}
+  for (const [stackName, list] of Object.entries(STACK_SPECS)) {
+    if (defHashes[stackName]) {
+      stacks[stackName] = { sha256: defHashes[stackName], handlers: list }
+    }
+  }
   return JSON.stringify(
     {
+      schemaVersion: 2,
       source: "core/kernel.disp",
+      sources: [
+        "core/primitives.disp",
+        "core/eff.disp",
+        "core/sym_machine.disp",
+        "core/kernel.disp",
+      ],
       primitives: "core/primitives.disp",
       root: targetRoot,
       rootSha256: rootHash,
+      handlers,
+      stacks,
       uniqueNodes: uniqueNodeCount,
       sharedDagBindings: dagNodes.length,
       exportedDefs: exportedDefs.length,
@@ -278,52 +354,77 @@ for (const item of schedule) if (!item.aliasOf && treeSize(item.tree) > 16) name
 
 const KERNEL_ALWAYS = new Set([
   "test", "triage", "select", "cond_t", "cond_f", "cond", "pair", "and", "or", "not", "wait", "omega", "fix", "succ", "cons",
-  "v_conc", "v_sym", "v_call",
-  "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty",
+  "v_conc", "v_sym", "v_call", "Ops_mk_req",
+  "eff_pure", "eff_op", "eff_val", "eff_op_val", "eff_op_k", "perform",
+  "Eq", "Sigma", "Pi", "Universe", "W", "Pair", "Fn", "Any", "Empty", "sup",
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
-const KERNEL_SKIP = new Set(["b_as_apply", "Eq_h", "Sigma_h", "Bool"])
+const KERNEL_SKIP = new Set([
+  "b_as_apply", "Sigma_h", "Bool",
+  "eff_bind", "peel", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
+  "rule_pause_fix", "rule_teq", "rule_env", "base_rules", "m_step", "m_steps",
+  "chain_h",
+])
+const KERNEL_REC_ARG: Record<string, number> = {
+  eff_engine: 1,
+  check_module_eff: 2,
+}
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
+  h_fail:  { params: ["go", "frame"], rec: null },
+  H_PURE:  { params: ["go", "frame"], rec: null },
+  H_BASE:  { params: ["go", "frame"], rec: null },
+  H_IND:   { params: ["go", "frame"], rec: null },
+  H_FULL:  { params: ["go", "frame"], rec: null },
+  stack_of_row: { params: ["row", "go", "frame"], rec: null },
 }
-const KERNEL_REC_ARG: Record<string, number> = { b_engine: 1, b_check_module_row: 3 }
+for (const [fullName, info] of implMethods) {
+  const idName = leanId(fullName)
+  if (!KERNEL_EXPLICIT[idName]) {
+    KERNEL_EXPLICIT[idName] = { params: info.params, rec: info.rec ? (KERNEL_REC_ARG[idName] ?? 0) : null }
+  }
+}
 
-const lift = generateLift({
-  defs: exportedDefs,
-  source: primSrc + "\n" + kernelSrc,
-  force: forceTree,
-  hash: canonicalHash,
-  nameOfHash: h => nameByHash.get(h),
-  sha: s => createHash("sha256").update(s).digest("hex"),
-  applyNumeral: (f, n) => {
-    let t = session.leaf()
-    for (let i = 0; i < n; i++) t = session.fork(session.leaf(), t)
-    return forceTree(session.apply(f, t, { remaining: 10_000_000 }))
-  },
-  opts: {
-    always: KERNEL_ALWAYS,
-    ctor: KERNEL_CTOR,
-    skip: KERNEL_SKIP,
-    explicit: KERNEL_EXPLICIT,
-    recArg: KERNEL_REC_ARG,
-    treeModule: "KernelTree",
-    liftModule: "KernelLift",
-    namespace: "DispCore",
-    rocqLibPkg: "DispCore",
-    rocqTreePkg: "DispCore",
-    sourceLabel: "core/kernel.disp",
-  },
-})
+const lift = skipLift
+  ? null
+  : generateLift({
+      defs: exportedDefs,
+      source: sources.join("\n"),
+      force: forceTree,
+      hash: canonicalHash,
+      nameOfHash: h => nameByHash.get(h),
+      sha: s => createHash("sha256").update(s).digest("hex"),
+      applyNumeral: (f, n) => {
+        let t = session.leaf()
+        for (let i = 0; i < n; i++) t = session.fork(session.leaf(), t)
+        return forceTree(session.apply(f, t, { remaining: 10_000_000 }))
+      },
+      opts: {
+        always: KERNEL_ALWAYS,
+        ctor: KERNEL_CTOR,
+        skip: KERNEL_SKIP,
+        explicit: KERNEL_EXPLICIT,
+        recArg: KERNEL_REC_ARG,
+        treeModule: "KernelTree",
+        liftModule: "KernelLift",
+        namespace: "DispCore",
+        rocqLibPkg: "DispCore",
+        rocqTreePkg: "DispCore",
+        sourceLabel: "core/{primitives,eff,sym_machine,kernel}.disp",
+      },
+    })
 
 if (checkOnly) {
   let ok = true
-  for (const [path, expected] of [
+  const pairs: [string, string][] = [
     [LEAN_OUT, leanContent],
     [ROCQ_OUT, rocqContent],
     [LOCK_OUT, lockContent],
-    [LEAN_LIFT_OUT, lift.lean],
-    [ROCQ_LIFT_OUT, lift.rocq],
-  ] as const) {
+  ]
+  if (lift) {
+    pairs.push([LEAN_LIFT_OUT, lift.lean], [ROCQ_LIFT_OUT, lift.rocq])
+  }
+  for (const [path, expected] of pairs) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== expected) {
       console.error(`core/export.ts --check: stale or missing ${path}`)
       ok = false
@@ -337,8 +438,10 @@ if (checkOnly) {
   writeFileSync(LEAN_OUT, leanContent)
   writeFileSync(ROCQ_OUT, rocqContent)
   writeFileSync(LOCK_OUT, lockContent)
-  writeFileSync(LEAN_LIFT_OUT, lift.lean)
-  writeFileSync(ROCQ_LIFT_OUT, lift.rocq)
+  if (lift) {
+    writeFileSync(LEAN_LIFT_OUT, lift.lean)
+    writeFileSync(ROCQ_LIFT_OUT, lift.rocq)
+  }
   console.log(
     `core/export.ts: exported ${exportedDefs.length} defs + ${dagNodes.length} shared DAG nodes ` +
     `(${uniqueNodeCount} unique nodes, ${targetRoot} sha256=${rootHash.slice(0, 16)}…)`,

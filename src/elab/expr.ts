@@ -935,14 +935,31 @@ function exprToCirInner(
             }
             chain = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, elseCir)
           } else {
-            const fbVar = freshFor("__fb", allBodiesDummy)
-            const fbCall: Cir = cap({ tag: "var", name: fbVar }, leafCir)
-            let inner: Cir = fbCall
-            for (let k = named.length - 1; k >= 0; k--) {
-              inner = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), inner)
+            const fbFvs: string[] = []
+            const fbSeen = new Set<string>()
+            collectFreeVars(elseCir, new Set(), fbFvs, fbSeen)
+            if (fbFvs.length === 0) {
+              // Closed fallback: compile without an eager K-thunk (shared by hash-consing).
+              let inner: Cir = elseCir
+              for (let k = named.length - 1; k >= 0; k--) {
+                inner = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), inner)
+              }
+              chain = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, elseCir)
+            } else {
+              // Open fallback: abstract over its free vars so `fbLam` is a closed combinator
+              // (never eagerly evaluated before the match) and share it across both fallback sites.
+              let fbLam: Cir = elseCir
+              for (let i = fbFvs.length - 1; i >= 0; i--) fbLam = { tag: "lam", x: fbFvs[i], body: fbLam }
+              const fbVar = freshFor("__fb", allBodiesDummy)
+              let fbCall: Cir = { tag: "var", name: fbVar }
+              for (const v of fbFvs) fbCall = cap(fbCall, { tag: "var", name: v })
+              let inner: Cir = fbCall
+              for (let k = named.length - 1; k >= 0; k--) {
+                inner = mkLazyIf(tagEq(named[k]), variantArmBody(named[k]), inner)
+              }
+              const wrapped = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, fbCall)
+              chain = cap({ tag: "lam", x: fbVar, body: wrapped }, fbLam)
             }
-            const wrapped = mkLazyIf(cap({ tag: "lit", t: isForkTree }, sExpr), inner, fbCall)
-            chain = cap({ tag: "lam", x: fbVar, body: wrapped }, { tag: "lam", x: freshFor("_u", elseCir), body: elseCir })
           }
         } else {
           chain = elseCir

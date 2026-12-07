@@ -133,9 +133,9 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
       expect(resPresent).toBe(s.leaf()) // true
       expect(elapsedMs).toBeLessThan(100) // ~0.02 ms with CallMemo!
 
-      // 2. Auto-compiled `core/kernel.disp` checker helpers: `TConst` speedup & exact Disp parity
-      const { compiled } = autoCompileDispFiles(s, [resolve("core/kernel.disp")], {
-        raw: false,
+      // 2. Auto-compiled `core/sym_machine.disp` checker helpers: `TConst` speedup & exact Disp parity
+      const { compiled } = autoCompileDispFiles(s, [resolve("core/sym_machine.disp")], {
+        raw: true,
         filterNames: new Set(["env_lookup_tagged", "env_has_pair", "env_has_eq", "env_pruned"]),
       })
       const byName = new Map(compiled.map(c => [c.name, c]))
@@ -218,8 +218,8 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     )
     const { compiled: coreCompiled, coreByHandle: kernCore } = autoCompileDispFiles(
       sAuto,
-      [resolve("core/kernel.disp")],
-      { raw: false, filterNames: new Set(["env_lookup_tagged"]) },
+      [resolve("core/sym_machine.disp")],
+      { raw: true, filterNames: new Set(["env_lookup_tagged"]) },
     )
     const coreByHandle = new Map([...natCore, ...kernCore])
     const natAdd = natCompiled.find(c => c.name === "Nat.add")!
@@ -313,15 +313,15 @@ c_ext_get := Fo.certify_rec_3(ir_ext_get, {self, xs, k, dflt} =>
     const s = wasmEvalBackend.createSession()
     const tmpDir = mkdtempSync(join(tmpdir(), "disp-f0-selfrec-"))
     try {
-      // 1. Verify `b_engine` in `core/kernel.disp` compiles cleanly with zero skipped!
-      const coreRes = autoCompileDispFiles(s, [resolve("core/kernel.disp")], {
-        raw: false,
-        filterNames: new Set(["b_engine"]),
+      // 1. Verify `m_steps_env_go` in `core/sym_machine.disp` compiles cleanly with zero skipped!
+      const coreRes = autoCompileDispFiles(s, [resolve("core/sym_machine.disp")], {
+        raw: true,
+        filterNames: new Set(["m_steps_env_go"]),
       })
       expect(coreRes.skipped).toEqual([])
-      const coreEng = coreRes.compiled.find(c => c.name === "b_engine")
+      const coreEng = coreRes.compiled.find(c => c.name === "m_steps_env_go")
       expect(coreEng).toBeDefined()
-      expect(coreEng!.arity).toBe(3)
+      expect(coreEng!.arity).toBe(5)
 
       // 2. Self-recursive helper passing `go` unchanged to itself (exact `t05_split_ctors` pattern)
       //    plus a failed peer that lifts `good_child` before failing on an unapplied lambda —
