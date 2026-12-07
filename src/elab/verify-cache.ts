@@ -1,13 +1,19 @@
-// Content-addressed persistent module verification cache & T_0 provenance tracking.
+// Content-addressed persistent module verification receipts & T_0/T_1 provenance tracking.
 //
-// Soundness invariant: a cached verification hit applies ONLY when the exact
-// Merkle SHA-256 of `(checkerTree, typListTree, recordValTree, okTTTree)` matches.
-// Editing any definition body, type annotation, or byte of the checker changes
-// the Merkle hash and forces a full re-verification.
+// Soundness invariant: a cached verification hit applies ONLY when:
+//   1. The exact Merkle SHA-256 of `(checkerTree, argsTree, entriesTree, okTTTree)` matches.
+//   2. The receipt's own integrity digest (`receiptDigest`) verifies.
+//   3. For kernel-trusted tiers (`t0-root` / `t1-certified`), `rootLockHash` and
+//      `certChain[0]` still match a currently pinned hash in `core/kernel.lock.json`.
+//   4. Zero-trust replay (`--verify-replay` / `DISP_VERIFY_REPLAY=1`) is not active.
 //
-// Provenance invariant: `"t0-root"` is granted ONLY when the executed checker
-// tree's Merkle SHA-256 matches `core/kernel.lock.json`'s pinned `rootSha256`.
-// Everything else is `"unverified"`.
+// Provenance invariant:
+//   - `"t0-root"` is granted ONLY when the executed checker tree's Merkle SHA-256 matches
+//     `core/kernel.lock.json`'s pinned `rootSha256` (`b_check_module`) or
+//     `defs.b_check_module_row`.
+//   - `"t1-certified"` is granted ONLY when the executed checker was certified via an
+//     unforgeable `T_0`-checked soundness proof chain anchored in `core/kernel.lock.json`.
+//   - Everything else is `"unverified"` (rejected by default unless opted out).
 
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
@@ -15,8 +21,14 @@ import { dirname, join, resolve } from "node:path"
 import type { Session } from "../eval/types.js"
 import { findMainCheckoutRoot, repoRoot } from "../eval/worktree.js"
 import { hashTreeHandle } from "../opt/store.js"
+import {
+  isKernelTrusted,
+  type ModuleProvenanceTier,
+  type ProvenanceRecord,
+} from "../core/provenance.js"
 
-export type ProvenanceTier = "t0-root" | "unverified"
+export type ProvenanceTier = ModuleProvenanceTier
+export type { ProvenanceRecord }
 
 export interface ModuleProvenance {
   label: string
@@ -25,25 +37,51 @@ export interface ModuleProvenance {
   verifyKey: string
   fromCache: boolean
   certChain?: string[]
+  provenance: ProvenanceRecord
 }
 
-export interface VerifyCacheEntry {
+export interface ReceiptReplayMeta {
+  kind: "t0-direct" | "t0-row" | "t1-certified" | "unverified"
+  depth?: number
+  fuel?: number
+  row?: { pi: boolean; univ: boolean; w: boolean }
+  certChain?: string[]
+}
+
+export interface VerificationReceipt {
+  schemaVersion: 2
+  verifyKey: string
   checkerHash: string
   typListHash: string
   recordValHash: string
   okTTHash: string
   tier: ProvenanceTier
+  rootLockHash?: string
+  certChain: string[]
+  provenance: ProvenanceRecord
+  replay?: ReceiptReplayMeta
+  receiptDigest: string
   verifiedAt: string
 }
 
+/// Alias kept for callers importing the previous name.
+export type VerifyCacheEntry = VerificationReceipt
+
 interface VerifyCacheFile {
-  schemaVersion: 1
-  entries: Record<string, VerifyCacheEntry>
+  schemaVersion: 2
+  entries: Record<string, VerificationReceipt>
+}
+
+export interface TrustedKernelLocks {
+  rootSha256: string
+  rowRootSha256: string | null
+  defs: Record<string, string>
 }
 
 const VERIFY_CACHE_FILENAME = "verify-cache.json"
+const HEX64 = /^[0-9a-f]{64}$/
 
-const seedHashCache = new Map<string, string | null>()
+const kernelLocksCache = new Map<string, TrustedKernelLocks | null>()
 const sessionProvenance = new WeakMap<object, ModuleProvenance[]>()
 // Per-session Merkle hash memo (identical tree handles hash once per session).
 const sessionHashMemo = new WeakMap<object, Map<unknown, string>>()
@@ -55,6 +93,16 @@ function sha256(s: string): string {
 /// Whether persistent module verification caching is enabled (opt out with `DISP_VERIFY_CACHE=0`).
 export function verifyCacheEnabled(): boolean {
   return process.env.DISP_VERIFY_CACHE !== "0"
+}
+
+/// Whether zero-trust receipt replay is active (`DISP_VERIFY_REPLAY=1`).
+export function verifyReplayEnabled(): boolean {
+  return process.env.DISP_VERIFY_REPLAY === "1"
+}
+
+/// Whether unverified custom checkers are permitted via env opt-out (`DISP_ALLOW_UNVERIFIED=1`).
+export function allowUnverifiedEnabled(): boolean {
+  return process.env.DISP_ALLOW_UNVERIFIED === "1"
 }
 
 /// Primary write-target cache directory (`DISP_VERIFY_CACHE_DIR` or `<repo>/.disp-cache`).
@@ -79,23 +127,53 @@ export function readVerifyCacheDirs(root = repoRoot()): string[] {
   return dirs
 }
 
-/// Pinned SHA-256 of the verified core root (`core/kernel.lock.json`), or `null` if absent.
-export function trustedSeedRootHash(root = repoRoot()): string | null {
-  if (seedHashCache.has(root)) return seedHashCache.get(root)!
+/// Read all pinned SHA-256 hashes from `core/kernel.lock.json` (cached per repo root).
+export function trustedKernelLocks(root = repoRoot()): TrustedKernelLocks | null {
+  if (kernelLocksCache.has(root)) return kernelLocksCache.get(root)!
   const lockPath = join(root, "core", "kernel.lock.json")
-  let hash: string | null = null
+  let locks: TrustedKernelLocks | null = null
   if (existsSync(lockPath)) {
     try {
-      const parsed = JSON.parse(readFileSync(lockPath, "utf-8")) as { rootSha256?: unknown }
-      if (typeof parsed.rootSha256 === "string" && /^[0-9a-f]{64}$/.test(parsed.rootSha256)) {
-        hash = parsed.rootSha256
+      const parsed = JSON.parse(readFileSync(lockPath, "utf-8")) as {
+        rootSha256?: unknown
+        defs?: Record<string, unknown>
+      }
+      if (typeof parsed.rootSha256 === "string" && HEX64.test(parsed.rootSha256)) {
+        const defs: Record<string, string> = {}
+        if (parsed.defs && typeof parsed.defs === "object") {
+          for (const [k, v] of Object.entries(parsed.defs)) {
+            if (typeof v === "string" && HEX64.test(v)) defs[k] = v
+          }
+        }
+        locks = {
+          rootSha256: parsed.rootSha256,
+          rowRootSha256: defs.b_check_module_row ?? null,
+          defs,
+        }
       }
     } catch {
-      hash = null
+      locks = null
     }
   }
-  seedHashCache.set(root, hash)
-  return hash
+  kernelLocksCache.set(root, locks)
+  return locks
+}
+
+/// Pinned SHA-256 of the verified core root (`b_check_module` in `core/kernel.lock.json`), or `null`.
+export function trustedSeedRootHash(root = repoRoot()): string | null {
+  return trustedKernelLocks(root)?.rootSha256 ?? null
+}
+
+/// Pinned SHA-256 of `b_check_module_row` in `core/kernel.lock.json`, or `null`.
+export function trustedSeedRowRootHash(root = repoRoot()): string | null {
+  return trustedKernelLocks(root)?.rowRootSha256 ?? null
+}
+
+/// True when `hash` matches either pinned T_0 root (`b_check_module` or `b_check_module_row`).
+export function isPinnedRootHash(hash: string, root = repoRoot()): boolean {
+  const locks = trustedKernelLocks(root)
+  if (!locks) return false
+  return hash === locks.rootSha256 || (locks.rowRootSha256 != null && hash === locks.rowRootSha256)
 }
 
 /// Drop per-session Merkle hash memo (call before `endScope`, which may recycle arena handle IDs).
@@ -148,7 +226,7 @@ export interface ComputedVerifyKey {
   okTTHash: string
 }
 
-/// Compute the content-addressed verification key for a `(checker, typList, recordVal, okTT)` check.
+/// Compute the content-addressed verification key for a `(checker, args, entries, okTT)` check.
 export function computeVerifyKey<H>(
   session: Session<H>,
   checker: H,
@@ -161,8 +239,88 @@ export function computeVerifyKey<H>(
   const recordValHash = sessionHashTree(session, recordVal)
   const okTTHash = sessionHashTree(session, okTT)
   if (!checkerHash || !typListHash || !recordValHash || !okTTHash) return null
-  const verifyKey = sha256(`vc1:${checkerHash}:${typListHash}:${recordValHash}:${okTTHash}`)
+  const verifyKey = sha256(`vc2:${checkerHash}:${typListHash}:${recordValHash}:${okTTHash}`)
   return { verifyKey, checkerHash, typListHash, recordValHash, okTTHash }
+}
+
+/// Compute the integrity digest binding every cryptographic field of a `VerificationReceipt`.
+export function computeReceiptDigest(r: Omit<VerificationReceipt, "receiptDigest" | "verifiedAt">): string {
+  return sha256(JSON.stringify({
+    v: r.schemaVersion,
+    k: r.verifyKey,
+    c: r.checkerHash,
+    a: r.typListHash,
+    e: r.recordValHash,
+    o: r.okTTHash,
+    t: r.tier,
+    l: r.rootLockHash ?? null,
+    ch: r.certChain,
+    rp: r.replay ?? null,
+  }))
+}
+
+/// Construct a signed-digest `VerificationReceipt` ready to persist or audit.
+export function buildVerificationReceipt(input: {
+  verifyKey: string
+  checkerHash: string
+  typListHash: string
+  recordValHash: string
+  okTTHash: string
+  tier: ProvenanceTier
+  rootLockHash?: string
+  certChain?: string[]
+  replay?: ReceiptReplayMeta
+}): VerificationReceipt {
+  const certChain = input.certChain ? [...input.certChain] : []
+  const provenance: ProvenanceRecord = {
+    tier: input.tier,
+    certChain,
+    ...(input.rootLockHash ? { rootLockHash: input.rootLockHash } : {}),
+  }
+  const base = {
+    schemaVersion: 2 as const,
+    verifyKey: input.verifyKey,
+    checkerHash: input.checkerHash,
+    typListHash: input.typListHash,
+    recordValHash: input.recordValHash,
+    okTTHash: input.okTTHash,
+    tier: input.tier,
+    ...(input.rootLockHash ? { rootLockHash: input.rootLockHash } : {}),
+    certChain,
+    provenance,
+    ...(input.replay ? { replay: input.replay } : {}),
+  }
+  return {
+    ...base,
+    receiptDigest: computeReceiptDigest(base),
+    verifiedAt: new Date().toISOString(),
+  }
+}
+
+/// Validate a `VerificationReceipt`'s internal digest, key consistency, and current lockfile anchor.
+export function verifyReceiptIntegrity(
+  receipt: VerificationReceipt,
+  expectedKey?: string,
+  root = repoRoot(),
+): { ok: true } | { ok: false; reason: string } {
+  if (!receipt || receipt.schemaVersion !== 2) return { ok: false, reason: "unsupported receipt schema" }
+  if (expectedKey && receipt.verifyKey !== expectedKey) return { ok: false, reason: "verifyKey mismatch" }
+  const recomputedKey = sha256(`vc2:${receipt.checkerHash}:${receipt.typListHash}:${receipt.recordValHash}:${receipt.okTTHash}`)
+  if (recomputedKey !== receipt.verifyKey) return { ok: false, reason: "verifyKey does not match component hashes" }
+  const expectedDigest = computeReceiptDigest(receipt)
+  if (receipt.receiptDigest !== expectedDigest) return { ok: false, reason: "receiptDigest mismatch (tampered or corrupted)" }
+  if (!receipt.provenance || receipt.provenance.tier !== receipt.tier) {
+    return { ok: false, reason: "provenance tier mismatch" }
+  }
+  if (isKernelTrusted(receipt.tier)) {
+    if (!receipt.rootLockHash || !isPinnedRootHash(receipt.rootLockHash, root)) {
+      return { ok: false, reason: "stale or unpinned rootLockHash against core/kernel.lock.json" }
+    }
+    if (!Array.isArray(receipt.certChain) || receipt.certChain.length === 0 || !isPinnedRootHash(receipt.certChain[0]!, root)) {
+      return { ok: false, reason: "certChain not anchored at pinned core/kernel.lock.json root" }
+    }
+  }
+  return { ok: true }
 }
 
 function readJsonFile<T>(path: string): T | null {
@@ -186,25 +344,30 @@ function writeJsonAtomic(path: string, value: unknown): void {
   }
 }
 
-/// Look up a cached verification pass across primary + main-checkout `.disp-cache` directories.
-export function lookupVerifyCache(verifyKey: string, root = repoRoot()): VerifyCacheEntry | null {
-  if (!verifyCacheEnabled()) return null
+/// Look up a cached verification receipt across primary + main-checkout `.disp-cache` directories.
+/// Rejects tampered, corrupted, or stale-lockfile receipts (and always misses under `--verify-replay`).
+export function lookupVerifyCache(
+  verifyKey: string,
+  root = repoRoot(),
+  opts?: { replay?: boolean },
+): VerificationReceipt | null {
+  if (!verifyCacheEnabled() || opts?.replay || verifyReplayEnabled()) return null
   for (const dir of readVerifyCacheDirs(root)) {
     const file = readJsonFile<VerifyCacheFile>(join(dir, VERIFY_CACHE_FILENAME))
-    const hit = file?.schemaVersion === 1 ? file.entries?.[verifyKey] : undefined
-    if (hit) return hit
+    const hit = file?.schemaVersion === 2 ? file.entries?.[verifyKey] : undefined
+    if (hit && verifyReceiptIntegrity(hit, verifyKey, root).ok) return hit
   }
   return null
 }
 
-/// Persist a verified module check atomically under the primary `.disp-cache` directory.
-export function recordVerifyCache(verifyKey: string, entry: VerifyCacheEntry, root = repoRoot()): void {
+/// Persist a verified module receipt atomically under the primary `.disp-cache` directory.
+export function recordVerifyCache(verifyKey: string, entry: VerificationReceipt, root = repoRoot()): void {
   if (!verifyCacheEnabled()) return
   const target = join(primaryVerifyCacheDir(root), VERIFY_CACHE_FILENAME)
   const existing = readJsonFile<VerifyCacheFile>(target)
-  const data: VerifyCacheFile = existing?.schemaVersion === 1 && existing.entries
+  const data: VerifyCacheFile = existing?.schemaVersion === 2 && existing.entries
     ? existing
-    : { schemaVersion: 1, entries: {} }
+    : { schemaVersion: 2, entries: {} }
   data.entries[verifyKey] = entry
   writeJsonAtomic(target, data)
 }
@@ -213,10 +376,10 @@ export function recordVerifyCache(verifyKey: string, entry: VerifyCacheEntry, ro
 export function classifyProvenance(
   checkerHash: string,
   root = repoRoot(),
-): { tier: ProvenanceTier; certChain?: string[] } {
-  const t0 = trustedSeedRootHash(root)
-  if (t0 && checkerHash === t0) {
-    return { tier: "t0-root", certChain: [t0] }
+): { tier: ProvenanceTier; certChain?: string[]; rootLockHash?: string } {
+  const locks = trustedKernelLocks(root)
+  if (locks && (checkerHash === locks.rootSha256 || (locks.rowRootSha256 != null && checkerHash === locks.rowRootSha256))) {
+    return { tier: "t0-root", certChain: [checkerHash], rootLockHash: checkerHash }
   }
   return { tier: "unverified" }
 }

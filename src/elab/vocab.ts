@@ -39,6 +39,9 @@ export type SugarName =
   | "as"            // inline `(e : T)` verified type ascription combinator
   | "type_world"    // world sub-universe restricting legal type annotations in this scope
   | "seed_root"     // pinned `T_0` (`b_check_module`) tree verified against `core/kernel.lock.json`
+  | "seed_root_row" // pinned `T_0` (`b_check_module_row`) tree verified against `core/kernel.lock.json`
+  | "seed_row"      // optional checking effect row (`ROW_PURE` / `ROW_BASE` / `ROW_FULL`) for `seed_root_row`
+  | "seed_cert"     // optional `T_1+` certified module checker (`SeedCertDirect` / `SeedCertWrap`)
   | "seed_depth"    // optional depth override for `seed_root`
   | "seed_fuel"     // optional fuel override for `seed_root`
   | "enum_tag"      // default enum tag encoding for `< ... >` ("name" | "idx" | custom `{name, idx} => tag`)

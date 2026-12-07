@@ -21,6 +21,8 @@ import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
 import { registerField, registerVariant } from "./fields.js"
 import { sugarTree } from "./vocab.js"
 import {
+  allowUnverifiedEnabled,
+  buildVerificationReceipt,
   classifyProvenance,
   computeVerifyKey,
   decodeSmallNat,
@@ -29,11 +31,16 @@ import {
   recordSessionProvenance,
   recordVerifyCache,
   sessionHashTree,
+  trustedKernelLocks,
   trustedSeedRootHash,
+  trustedSeedRowRootHash,
   verifyCacheEnabled,
+  verifyReplayEnabled,
   type ComputedVerifyKey,
   type ProvenanceTier,
+  type ReceiptReplayMeta,
 } from "./verify-cache.js"
+import { isKernelTrusted } from "../core/provenance.js"
 import { printValue, formatWhy } from "../format/print.js"
 import { explainCoreFailure, extractWaitHandler } from "./diag.js"
 import type { Expr } from "../parse.js"
@@ -278,6 +285,10 @@ export type ParseProgramOptions = {
   frontend?: Frontend<any>
   // Choose which frontend parses each `use`d file (defaults to `.disp` -> dispFrontend, else current).
   resolveFrontend?: FrontendResolver
+  /// Opt out of default provenance enforcement (permits `"unverified"` custom `check_module` checkers).
+  allowUnverified?: boolean
+  /// Force zero-trust replay of module verification receipts (ignores `.disp-cache/verify-cache.json` hits).
+  verifyReplay?: boolean
 }
 
 // Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` calls
@@ -434,12 +445,16 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     label: string; verdict: Tree; okTT: Tree; markKey?: string; markSet?: Set<string>
     entries?: { name: string; ty: Tree; val: Tree }[]
     formers?: { checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; eqFn?: Tree | null; sigmaFn?: Tree | null }
-    seedDirect?: { root: Tree; dTree: Tree; fTree: Tree }
+    directOne?: (oneEntryList: Tree) => Tree
     verifyKey?: ComputedVerifyKey | null
     provenanceTier?: ProvenanceTier
+    rootLockHash?: string
     certChain?: string[]
+    replay?: ReceiptReplayMeta
     cacheRoots?: Tree[]
   }[] = []
+  const allowUnverified = options.allowUnverified === true || allowUnverifiedEnabled()
+  const verifyReplay = options.verifyReplay === true || verifyReplayEnabled()
   const scheduledForVerification = new Set<string>()
   // Checked block-let annotations collected while the CURRENT file's items compile
   // (expr.ts "ann" via sinks.recordAnn); folded into that file's verify batch as
@@ -595,8 +610,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // that exact `T_0` tree directly (`t0-root` provenance).
     let cmFormers: {
       checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree; typeWorld: Tree | null
-      seedRoot: Tree | null; seedDepth: Tree | null; seedFuel: Tree | null
-      eqFn: Tree | null; sigmaFn: Tree | null
+      seedRoot: Tree | null; seedRootRow: Tree | null; seedRow: Tree | null; seedCert: Tree | null
+      seedDepth: Tree | null; seedFuel: Tree | null
+      piFn: Tree | null; eqFn: Tree | null; sigmaFn: Tree | null; anyFn: Tree | null; boolFn: Tree | null
+      condFn: Tree | null; isLeafFn: Tree | null
     } | null = null
     // Formers for the functor face (abstract mode), captured from the MODULE's own
     // scope: the typ must be built by applying ITS Pi/Record (the surface route).
@@ -625,11 +642,25 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const tt = lookupEntry("true")?.tree
       const tw = sugarTree(lookupEntry, "type_world") ?? null
       const sr = localCheckModuleOverride ? null : (sugarTree(lookupEntry, "seed_root") ?? null)
+      const srr = localCheckModuleOverride ? null : (sugarTree(lookupEntry, "seed_root_row") ?? null)
+      const srow = localCheckModuleOverride ? null : (sugarTree(lookupEntry, "seed_row") ?? null)
+      const scert = localCheckModuleOverride ? null : (sugarTree(lookupEntry, "seed_cert") ?? null)
       const sd = sugarTree(lookupEntry, "seed_depth") ?? null
       const sf = sugarTree(lookupEntry, "seed_fuel") ?? null
+      const piFn = lookupEntry("Pi")?.tree ?? null
       const eqFn = lookupEntry("Eq")?.tree ?? lookupEntry("TEq")?.tree ?? null
       const sigmaFn = lookupEntry("Sigma")?.tree ?? lookupEntry("TSigma")?.tree ?? null
-      if (cm && mkr && lc && tt) cmFormers = { checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw, seedRoot: sr, seedDepth: sd, seedFuel: sf, eqFn, sigmaFn }
+      const anyFn = lookupEntry("Any")?.tree ?? null
+      const boolFn = lookupEntry("Bool")?.tree ?? null
+      const condFn = lookupEntry("cond")?.tree ?? null
+      const isLeafFn = lookupEntry("is_leaf")?.tree ?? null
+      if (cm && mkr && lc && tt) {
+        cmFormers = {
+          checkModule: cm, mkRecord: mkr, listConst: lc, tt, typeWorld: tw,
+          seedRoot: sr, seedRootRow: srr, seedRow: srow, seedCert: scert,
+          seedDepth: sd, seedFuel: sf, piFn, eqFn, sigmaFn, anyFn, boolFn, condFn, isLeafFn,
+        }
+      }
       if (abstract) {
         const pi = lookupEntry("Pi")?.tree
         const rec = lookupEntry("Record")?.tree
@@ -713,11 +744,203 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (!s) { s = new Set(); verifiedFilledBySession.set(elab.cs, s) }
       verSet = s
     } else verSet = verifiedModules
+    const locks = trustedKernelLocks()
     const t0Hash = trustedSeedRootHash()
+    const t0RowHash = trustedSeedRowRootHash()
     const srHash = (!raw && cmFormers?.seedRoot != null) ? sessionHashTree(elab.cs, cmFormers.seedRoot) : null
+    const srrHash = (!raw && cmFormers?.seedRootRow != null) ? sessionHashTree(elab.cs, cmFormers.seedRootRow) : null
     const isDirectT0 = cmFormers?.seedRoot != null && t0Hash != null && srHash === t0Hash
+    const isDirectT0Row = cmFormers?.seedRow != null && cmFormers?.seedRootRow != null && t0RowHash != null && srrHash === t0RowHash
+
+    // Validate a `T_1+` certified module checker (`SeedCertDirect` or `SeedCertWrap`) by checking
+    // its soundness theorem directly under the pinned `T_0` root (`core/kernel.lock.json`).
+    type ValidatedSeedCert = {
+      checkerTree: Tree
+      checkerHash: string
+      rootLockHash: string
+      certChain: string[]
+      cacheRoots: Tree[]
+    }
+    const validateSeedCert = (certTree: Tree, label: string, depthLeft = 16): ValidatedSeedCert => {
+      if (!cmFormers || !isDirectT0 || !locks || !elab.cs.classify || !elab.cs.equal) {
+        throw new Error(`${label}: seed_cert requires pinned T_0 root (core/kernel.lock.json)`)
+      }
+      const piT = cmFormers.piFn, eqT = cmFormers.eqFn, anyT = cmFormers.anyFn, boolT = cmFormers.boolFn
+      const condT = cmFormers.condFn, isLeafT = cmFormers.isLeafFn
+      if (
+        !piT || !eqT || !anyT || !boolT || !condT || !isLeafT ||
+        sessionHashTree(elab.cs, piT) !== locks.defs.Pi ||
+        sessionHashTree(elab.cs, eqT) !== locks.defs.Eq ||
+        sessionHashTree(elab.cs, anyT) !== locks.defs.Any ||
+        sessionHashTree(elab.cs, boolT) !== locks.defs.Bool ||
+        sessionHashTree(elab.cs, condT) !== locks.defs.cond ||
+        sessionHashTree(elab.cs, isLeafT) !== locks.defs.is_leaf
+      ) {
+        throw new Error(`${label}: seed_cert rejected — Pi/Eq/Any/Bool do not match pinned core/kernel.lock.json`)
+      }
+      const cTop = elab.cs.classify(certTree)
+      if (cTop.tag !== "fork") throw new Error(`${label}: malformed seed_cert (expected tagged fork)`)
+      const isDirectTag = elab.cs.equal(cTop.left, stringToTree("SeedCertDirect"))
+      const isWrapTag = elab.cs.equal(cTop.left, stringToTree("SeedCertWrap"))
+      if (!isDirectTag && !isWrapTag) {
+        throw new Error(`${label}: malformed seed_cert (expected 'SeedCertDirect' or 'SeedCertWrap')`)
+      }
+      const p1 = elab.cs.classify(cTop.right)
+      if (p1.tag !== "fork") throw new Error(`${label}: malformed seed_cert payload`)
+      const parentRef = p1.left
+      const p2 = elab.cs.classify(p1.right)
+      if (p2.tag !== "fork") throw new Error(`${label}: malformed seed_cert (expected (fn, proof))`)
+      const fnTree = p2.left
+      const proofTree = p2.right
+
+      // Resolve parent checker back to a pinned T_0 root.
+      const pr = elab.cs.classify(parentRef)
+      if (pr.tag !== "fork") throw new Error(`${label}: malformed seed_cert parentRef`)
+      let parentChecker: Tree
+      let parentChain: string[]
+      let rootLockHash: string
+      const extraRoots: Tree[] = [certTree, fnTree, proofTree]
+      if (elab.cs.equal(pr.left, stringToTree("T0"))) {
+        const df = elab.cs.classify(pr.right)
+        if (df.tag !== "fork") throw new Error(`${label}: malformed ParentT0(depth, fuel)`)
+        parentChecker = vApply(vApply(cmFormers.seedRoot!, df.left), df.right)
+        parentChain = [locks.rootSha256]
+        rootLockHash = locks.rootSha256
+        extraRoots.push(df.left, df.right, parentChecker)
+      } else if (elab.cs.equal(pr.left, stringToTree("T0Row"))) {
+        if (!cmFormers.seedRootRow || !t0RowHash || srrHash !== t0RowHash) {
+          throw new Error(`${label}: ParentT0Row requires pinned b_check_module_row (core/kernel.lock.json)`)
+        }
+        const rdf = elab.cs.classify(pr.right)
+        if (rdf.tag !== "fork") throw new Error(`${label}: malformed ParentT0Row(row, depth, fuel)`)
+        const df = elab.cs.classify(rdf.right)
+        if (df.tag !== "fork") throw new Error(`${label}: malformed ParentT0Row(row, depth, fuel)`)
+        parentChecker = vApply(vApply(vApply(cmFormers.seedRootRow, rdf.left), df.left), df.right)
+        parentChain = [t0RowHash]
+        rootLockHash = t0RowHash
+        extraRoots.push(rdf.left, df.left, df.right, parentChecker)
+      } else if (elab.cs.equal(pr.left, stringToTree("Cert"))) {
+        if (depthLeft <= 0) throw new Error(`${label}: seed_cert chain exceeded maximum depth`)
+        const parentRes = validateSeedCert(pr.right, label, depthLeft - 1)
+        parentChecker = parentRes.checkerTree
+        parentChain = parentRes.certChain
+        rootLockHash = parentRes.rootLockHash
+        extraRoots.push(...parentRes.cacheRoots)
+      } else {
+        throw new Error(`${label}: unknown seed_cert parentRef tag (expected T0, T0Row, or Cert)`)
+      }
+
+      // Build exact soundness types using the pinned core formers (`Pi`, `Eq`, `Any`, `Bool`, `true = leaf`).
+      const lit = (t: Tree): Cir => ({ tag: "lit", t })
+      const leafCir: Cir = lit(elab.cs.leaf())
+      const mkPi = (dom: Cir, x: string, cod: Cir): Cir => cap(cap(lit(piT), dom), { tag: "lam", x, body: cod })
+      const mkFn = (dom: Cir, cod: Cir): Cir => mkPi(dom, "_u", cod)
+      const mkEq = (a: Cir, b: Cir): Cir => cap(cap(lit(eqT), a), b)
+      const anyToBool = mkFn(lit(anyT), lit(boolT))
+
+      let checkerTy: Tree
+      let soundTy: Tree
+      let checkerTree: Tree
+      if (isDirectTag) {
+        checkerTy = cirToTree(eliminateLams(anyToBool))
+        const eVar: Cir = { tag: "var", name: "__entries" }
+        const hVar: Cir = { tag: "var", name: "__e" }
+        // Defer `parentChecker(__entries)` behind `cond(is_leaf(__e), ...)` so false branches
+        // pruned by `Eq(K(__entries), true)` never eagerly unfold `parentChecker` on symbolic inputs.
+        const deferredCod = cap(
+          cap(
+            cap(cap(lit(condT), cap(lit(isLeafT), hVar)), {
+              tag: "lam",
+              x: "__entries",
+              body: mkEq(cap(lit(parentChecker), eVar), leafCir),
+            }),
+            { tag: "lam", x: "__entries", body: lit(anyT) },
+          ),
+          eVar,
+        )
+        const soundCir = mkPi(
+          lit(anyT),
+          "__entries",
+          mkPi(mkEq(cap(lit(fnTree), eVar), leafCir), "__e", deferredCod),
+        )
+        soundTy = cirToTree(eliminateLams(soundCir))
+        checkerTree = fnTree
+      } else {
+        checkerTy = cirToTree(eliminateLams(mkFn(anyToBool, anyToBool)))
+        const pVar: Cir = { tag: "var", name: "__P" }
+        const eVar: Cir = { tag: "var", name: "__entries" }
+        const soundCir = mkPi(
+          anyToBool,
+          "__P",
+          mkPi(
+            lit(anyT),
+            "__entries",
+            mkFn(
+              mkEq(cap(cap(lit(fnTree), pVar), eVar), leafCir),
+              mkEq(cap(pVar, eVar), leafCir),
+            ),
+          ),
+        )
+        soundTy = cirToTree(eliminateLams(soundCir))
+        checkerTree = vApply(fnTree, parentChecker)
+      }
+
+      // Verify `(checkerTy, fnTree)` and `(soundTy, proofTree)` directly under pinned `b_check_module`.
+      const okTT = elab.cs.leaf()
+      const certDepthN = Math.max(cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 5) : 5, 5)
+      const certFuelN = Math.max(cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 16384) : 16384, 16384)
+      const certDTree = encodeSmallNat(elab.cs, certDepthN)
+      const certFTree = encodeSmallNat(elab.cs, certFuelN)
+      const certEntries = elab.cs.fork(
+        elab.cs.fork(stringToTree("checker"), elab.cs.fork(checkerTy, fnTree)),
+        elab.cs.fork(elab.cs.fork(stringToTree("sound"), elab.cs.fork(soundTy, proofTree)), okTT),
+      )
+      const certVKey = computeVerifyKey(elab.cs, cmFormers.seedRoot!, elab.cs.fork(certDTree, certFTree), certEntries, okTT)
+      const certCacheHit = certVKey ? lookupVerifyCache(certVKey.verifyKey, undefined, { replay: verifyReplay }) : null
+      if (!certCacheHit) {
+        const res = vApply(vApply(vApply(cmFormers.seedRoot!, certDTree), certFTree), certEntries)
+        if (!elab.cs.equal(res, okTT)) {
+          throw new Error(`${label}: seed_cert soundness proof rejected by pinned T_0 root`)
+        }
+        if (certVKey) {
+          recordVerifyCache(certVKey.verifyKey, buildVerificationReceipt({
+            verifyKey: certVKey.verifyKey,
+            checkerHash: certVKey.checkerHash,
+            typListHash: certVKey.typListHash,
+            recordValHash: certVKey.recordValHash,
+            okTTHash: certVKey.okTTHash,
+            tier: "t0-root",
+            rootLockHash: locks.rootSha256,
+            certChain: [locks.rootSha256],
+            replay: { kind: "t0-direct", depth: certDepthN, fuel: certFuelN, certChain: [locks.rootSha256] },
+          }))
+        }
+        extraRoots.push(certDTree, certFTree, certEntries, res)
+      }
+      const certHash = sessionHashTree(elab.cs, certTree)!
+      const checkerHash = sessionHashTree(elab.cs, checkerTree)!
+      extraRoots.push(checkerTree)
+      return {
+        checkerTree,
+        checkerHash,
+        rootLockHash,
+        certChain: [...parentChain, certHash, checkerHash],
+        cacheRoots: extraRoots,
+      }
+    }
+
+    let validatedCert: ValidatedSeedCert | null = null
+    if (!raw && cmFormers?.seedCert != null) {
+      validatedCert = validateSeedCert(cmFormers.seedCert, `module ${abs}`)
+    }
+    const rowAppliedHash = isDirectT0Row
+      ? sessionHashTree(elab.cs, vApply(cmFormers!.seedRootRow!, cmFormers!.seedRow!))
+      : null
     const currentCheckerHash: string | null = (!raw && cmFormers)
-      ? (isDirectT0 ? srHash! : sessionHashTree(elab.cs, cmFormers.checkModule))
+      ? (validatedCert ? validatedCert.checkerHash
+        : isDirectT0Row ? rowAppliedHash
+        : isDirectT0 ? srHash!
+        : sessionHashTree(elab.cs, cmFormers.checkModule))
       : null
     if (!raw && cmFormers && !verSet.has(verKey) && !scheduledForVerification.has(verKey)) {
       const typEntries: Tree[] = []
@@ -783,7 +1006,134 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (typEntries.length > 0) {
         const consList = (xs: Tree[]): Tree => xs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), elab.cs.leaf())
         const label = `module ${abs}`
-        if (isDirectT0) {
+        const decodeRowFlags = (rowT: Tree): { pi: boolean; univ: boolean; w: boolean } | undefined => {
+          if (!elab.cs.classify) return undefined
+          const c1 = elab.cs.classify(rowT)
+          if (c1.tag !== "fork") return undefined
+          const c2 = elab.cs.classify(c1.right)
+          if (c2.tag !== "fork") return undefined
+          return {
+            pi: elab.cs.classify(c1.left).tag === "leaf",
+            univ: elab.cs.classify(c2.left).tag === "leaf",
+            w: elab.cs.classify(c2.right).tag === "leaf",
+          }
+        }
+        const runDirectScoped = (
+          runEntry: (singleList: Tree) => Tree,
+          runFull: () => Tree,
+          okTT: Tree,
+        ): Tree => {
+          const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void; stats?(): { nodes?: number; free?: number } }
+          const profileVerify = process.env.DISP_PROFILE_VERIFY === "1"
+          if (!lazyVerify && scoped.beginScope && scoped.endScope && scoped.stats) {
+            const liveNodes = () => {
+              const st = scoped.stats!()
+              return (st.nodes ?? 0) - (st.free ?? 0)
+            }
+            const RECLAIM_DELTA = 10_000_000
+            let scopeLive = liveNodes()
+            let verdict: Tree = okTT
+            scoped.beginScope()
+            try {
+              for (let idx = 0; idx < checkedEntries.length; idx++) {
+                const e = checkedEntries[idx]!
+                const t0 = profileVerify ? performance.now() : 0
+                const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
+                const ev = runEntry(single)
+                const ok = elab.cs.equal!(ev, okTT)
+                const curLive = liveNodes()
+                const reclaimed = ok && idx + 1 < checkedEntries.length && (curLive - scopeLive) >= RECLAIM_DELTA
+                if (reclaimed) {
+                  scoped.endScope([ev])
+                  scoped.beginScope()
+                  scopeLive = liveNodes()
+                }
+                if (profileVerify) {
+                  const after = reclaimed ? scopeLive : curLive
+                  process.stderr.write(`[verify] ${((performance.now() - t0) / 1000).toFixed(2)}s ${abs.split("/").pop()}:${e.name} (${ok ? "ok" : "FAIL"}, live=${(after / 1e6).toFixed(1)}M${reclaimed ? ", reclaimed" : ""})\n`)
+                }
+                if (!ok) {
+                  verdict = ev
+                  break
+                }
+              }
+            } finally {
+              scoped.endScope([verdict])
+            }
+            return verdict
+          }
+          return runFull()
+        }
+
+        if (validatedCert) {
+          // Unforgeable `T_1+` certified checker dispatch: soundness proof was verified under pinned `T_0`.
+          const seedEntries = consList(checkedEntries.map(e =>
+            elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val))))
+          const okTT = elab.cs.leaf()
+          const vKey = computeVerifyKey(elab.cs, validatedCert.checkerTree, okTT, seedEntries, okTT)
+          const cached = vKey ? lookupVerifyCache(vKey.verifyKey, undefined, { replay: verifyReplay }) : null
+          if (vKey && cached && cached.tier === "t1-certified") {
+            verSet.add(verKey)
+            recordSessionProvenance(elab.cs, {
+              label,
+              tier: "t1-certified",
+              checkerHash: validatedCert.checkerHash,
+              verifyKey: vKey.verifyKey,
+              fromCache: true,
+              certChain: validatedCert.certChain,
+              provenance: { tier: "t1-certified", certChain: validatedCert.certChain, rootLockHash: validatedCert.rootLockHash },
+            })
+          } else {
+            const verdict = vApply(validatedCert.checkerTree, seedEntries)
+            const ck = validatedCert.checkerTree
+            pendingVerifications.push({
+              label, verdict, okTT, markKey: verKey, markSet: verSet,
+              entries: checkedEntries, formers: cmFormers,
+              directOne: (one) => elab.cs.apply(ck, one, B()),
+              verifyKey: vKey, provenanceTier: "t1-certified",
+              rootLockHash: validatedCert.rootLockHash,
+              certChain: validatedCert.certChain,
+              replay: { kind: "t1-certified", certChain: validatedCert.certChain },
+              cacheRoots: [...validatedCert.cacheRoots, seedEntries, verdict],
+            })
+            scheduledForVerification.add(verKey)
+          }
+        } else if (isDirectT0Row) {
+          // Unforgeable direct `T_0` row-gated dispatch: pinned `b_check_module_row` from `core/kernel.lock.json`.
+          const depthN = cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 6) : 6
+          const fuelN = cmFormers.seedFuel ? decodeSmallNat(elab.cs, cmFormers.seedFuel, 512) : 512
+          const dTree = encodeSmallNat(elab.cs, depthN)
+          const fTree = encodeSmallNat(elab.cs, fuelN)
+          const rowTree = cmFormers.seedRow!
+          const seedEntries = consList(checkedEntries.map(e =>
+            elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val))))
+          const okTT = elab.cs.leaf()
+          const argsTree = elab.cs.fork(rowTree, elab.cs.fork(dTree, fTree))
+          const vKey = computeVerifyKey(elab.cs, cmFormers.seedRootRow!, argsTree, seedEntries, okTT)
+          const cached = vKey ? lookupVerifyCache(vKey.verifyKey, undefined, { replay: verifyReplay }) : null
+          if (vKey && cached && cached.tier === "t0-root") {
+            verSet.add(verKey)
+            recordSessionProvenance(elab.cs, {
+              label, tier: "t0-root", checkerHash: srrHash!, verifyKey: vKey.verifyKey, fromCache: true, certChain: [srrHash!],
+              provenance: { tier: "t0-root", certChain: [srrHash!], rootLockHash: srrHash! },
+            })
+          } else {
+            const s0 = vApply(cmFormers.seedRootRow!, rowTree)
+            const s1 = vApply(s0, dTree)
+            const s2 = vApply(s1, fTree)
+            const verdict = runDirectScoped((single) => vApply(s2, single), () => vApply(s2, seedEntries), okTT)
+            const rr = cmFormers.seedRootRow!
+            pendingVerifications.push({
+              label, verdict, okTT, markKey: verKey, markSet: verSet,
+              entries: checkedEntries, formers: cmFormers,
+              directOne: (one) => elab.cs.apply(elab.cs.apply(elab.cs.apply(elab.cs.apply(rr, rowTree, B()), dTree, B()), fTree, B()), one, B()),
+              verifyKey: vKey, provenanceTier: "t0-root", rootLockHash: srrHash!, certChain: [srrHash!],
+              replay: { kind: "t0-row", depth: depthN, fuel: fuelN, row: decodeRowFlags(rowTree), certChain: [srrHash!] },
+              cacheRoots: [rr, rowTree, dTree, fTree, seedEntries, s0, s1, s2, verdict],
+            })
+            scheduledForVerification.add(verKey)
+          }
+        } else if (isDirectT0) {
           // Unforgeable direct `T_0` dispatch: invoke the exact pinned `b_check_module`
           // tree verified against `core/kernel.lock.json` on the plain `(name, (T, v))` list.
           const depthN = cmFormers.seedDepth ? decodeSmallNat(elab.cs, cmFormers.seedDepth, 6) : 6
@@ -794,63 +1144,25 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val))))
           const okTT = elab.cs.leaf()
           const vKey = computeVerifyKey(elab.cs, cmFormers.seedRoot!, elab.cs.fork(dTree, fTree), seedEntries, okTT)
-          if (vKey && verifyCacheEnabled() && lookupVerifyCache(vKey.verifyKey)) {
+          const cached = vKey ? lookupVerifyCache(vKey.verifyKey, undefined, { replay: verifyReplay }) : null
+          if (vKey && cached && cached.tier === "t0-root") {
             verSet.add(verKey)
             recordSessionProvenance(elab.cs, {
               label, tier: "t0-root", checkerHash: srHash!, verifyKey: vKey.verifyKey, fromCache: true, certChain: [srHash!],
+              provenance: { tier: "t0-root", certChain: [srHash!], rootLockHash: srHash! },
             })
           } else {
             const s1 = vApply(cmFormers.seedRoot!, dTree)
             const s2 = vApply(s1, fTree)
-            const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void; stats?(): { nodes?: number; free?: number } }
-            let verdict: Tree = okTT
-            const profileVerify = process.env.DISP_PROFILE_VERIFY === "1"
-            if (!lazyVerify && scoped.beginScope && scoped.endScope && scoped.stats) {
-              // Check each module entry via pinned `b_check_module(d, f, [entry])` inside a
-              // reclamation scope so verification scratch never accumulates across modules
-              // (nor inside giant proof modules once live scratch grows past ~10M nodes).
-              const liveNodes = () => {
-                const st = scoped.stats!()
-                return (st.nodes ?? 0) - (st.free ?? 0)
-              }
-              const RECLAIM_DELTA = 10_000_000
-              let scopeLive = liveNodes()
-              scoped.beginScope()
-              try {
-                for (let idx = 0; idx < checkedEntries.length; idx++) {
-                  const e = checkedEntries[idx]!
-                  const t0 = profileVerify ? performance.now() : 0
-                  const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
-                  const ev = vApply(s2, single)
-                  const ok = elab.cs.equal!(ev, okTT)
-                  const curLive = liveNodes()
-                  const reclaimed = ok && idx + 1 < checkedEntries.length && (curLive - scopeLive) >= RECLAIM_DELTA
-                  if (reclaimed) {
-                    scoped.endScope([ev])
-                    scoped.beginScope()
-                    scopeLive = liveNodes()
-                  }
-                  if (profileVerify) {
-                    const after = reclaimed ? scopeLive : curLive
-                    process.stderr.write(`[verify] ${((performance.now() - t0) / 1000).toFixed(2)}s ${abs.split("/").pop()}:${e.name} (${ok ? "ok" : "FAIL"}, live=${(after / 1e6).toFixed(1)}M${reclaimed ? ", reclaimed" : ""})\n`)
-                  }
-                  if (!ok) {
-                    verdict = ev
-                    break
-                  }
-                }
-              } finally {
-                scoped.endScope([verdict])
-              }
-            } else {
-              verdict = vApply(s2, seedEntries)
-            }
+            const verdict = runDirectScoped((single) => vApply(s2, single), () => vApply(s2, seedEntries), okTT)
+            const sr = cmFormers.seedRoot!
             pendingVerifications.push({
               label, verdict, okTT, markKey: verKey, markSet: verSet,
               entries: checkedEntries, formers: cmFormers,
-              seedDirect: { root: cmFormers.seedRoot!, dTree, fTree },
-              verifyKey: vKey, provenanceTier: "t0-root", certChain: [srHash!],
-              cacheRoots: [cmFormers.seedRoot!, dTree, fTree, seedEntries, s1, s2, verdict],
+              directOne: (one) => elab.cs.apply(elab.cs.apply(elab.cs.apply(sr, dTree, B()), fTree, B()), one, B()),
+              verifyKey: vKey, provenanceTier: "t0-root", rootLockHash: srHash!, certChain: [srHash!],
+              replay: { kind: "t0-direct", depth: depthN, fuel: fuelN, certChain: [srHash!] },
+              cacheRoots: [sr, dTree, fTree, seedEntries, s1, s2, verdict],
             })
             scheduledForVerification.add(verKey)
           }
@@ -861,10 +1173,21 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const okTT = cmFormers.tt
           const vKey = computeVerifyKey(elab.cs, cmFormers.checkModule, typList, recordVal, okTT)
           const prov = vKey ? classifyProvenance(vKey.checkerHash) : { tier: "unverified" as ProvenanceTier }
-          if (vKey && verifyCacheEnabled() && lookupVerifyCache(vKey.verifyKey)) {
+          if (!isKernelTrusted(prov.tier) && !allowUnverified) {
+            const hashPreview = vKey?.checkerHash?.slice(0, 16) ?? "unknown"
+            throw new Error(
+              `unverified checker provenance for ${label} (checker ${hashPreview}… is not rooted in core/kernel.lock.json). ` +
+              `Use a pinned T_0 checker (seed_root/seed_row), supply a certified checker (seed_cert), ` +
+              `or opt out explicitly with --allow-unverified / DISP_ALLOW_UNVERIFIED=1.`,
+            )
+          }
+          const cached = vKey ? lookupVerifyCache(vKey.verifyKey, undefined, { replay: verifyReplay }) : null
+          if (vKey && cached && cached.tier === prov.tier) {
             verSet.add(verKey)
+            const chain = prov.certChain ?? []
             recordSessionProvenance(elab.cs, {
               label, tier: prov.tier, checkerHash: vKey.checkerHash, verifyKey: vKey.verifyKey, fromCache: true, certChain: prov.certChain,
+              provenance: { tier: prov.tier, certChain: chain, ...(prov.rootLockHash ? { rootLockHash: prov.rootLockHash } : {}) },
             })
           } else {
             const checkStep1 = vApply(cmFormers.checkModule, typList)
@@ -872,7 +1195,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             pendingVerifications.push({
               label, verdict, okTT, markKey: verKey, markSet: verSet,
               entries: checkedEntries, formers: cmFormers,
-              verifyKey: vKey, provenanceTier: prov.tier, certChain: prov.certChain,
+              verifyKey: vKey, provenanceTier: prov.tier, rootLockHash: prov.rootLockHash, certChain: prov.certChain,
+              replay: { kind: prov.tier === "t0-root" ? "t0-direct" : "unverified", certChain: prov.certChain },
               cacheRoots: [cmFormers.checkModule, typList, checkStep1, recordVal, verdict],
             })
             scheduledForVerification.add(verKey)
@@ -1681,16 +2005,15 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       let detail = ""
       const report = p.entries ? worldReport(p.verdict, p.entries) : null
       if (report) detail = ` — failing entr${report.length === 1 ? "y" : "ies"}: ${report.join(", ")}`
-      else if (p.entries && p.seedDirect) {
+      else if (p.entries && p.directOne) {
         const bad: string[] = []
-        const { root, dTree, fTree } = p.seedDirect
         const diagFormers = p.formers ? {
           eqH: extractWaitHandler(elab.cs, p.formers.eqFn),
           sigmaH: extractWaitHandler(elab.cs, p.formers.sigmaFn),
         } : undefined
         for (const e of p.entries) {
           const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
-          const v = elab.cs.apply(elab.cs.apply(elab.cs.apply(root, dTree, B()), fTree, B()), one, B())
+          const v = p.directOne(one)
           if (!elab.cs.equal!(v, p.okTT)) {
             bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val, 6, diagFormers)})`)
           }
@@ -1722,14 +2045,19 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     }
     if (!assumed && p.verifyKey) {
       const tier = p.provenanceTier ?? "unverified"
-      recordVerifyCache(p.verifyKey.verifyKey, {
+      const chain = p.certChain ?? []
+      const receipt = buildVerificationReceipt({
+        verifyKey: p.verifyKey.verifyKey,
         checkerHash: p.verifyKey.checkerHash,
         typListHash: p.verifyKey.typListHash,
         recordValHash: p.verifyKey.recordValHash,
         okTTHash: p.verifyKey.okTTHash,
         tier,
-        verifiedAt: new Date().toISOString(),
+        rootLockHash: p.rootLockHash,
+        certChain: chain,
+        replay: p.replay,
       })
+      recordVerifyCache(p.verifyKey.verifyKey, receipt)
       recordSessionProvenance(elab.cs, {
         label: p.label,
         tier,
@@ -1737,6 +2065,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         verifyKey: p.verifyKey.verifyKey,
         fromCache: false,
         certChain: p.certChain,
+        provenance: receipt.provenance,
       })
     }
     if (p.cacheRoots) registerVerifiedRoots(elab.cs, p.cacheRoots)

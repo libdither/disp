@@ -28,7 +28,7 @@ type ScopedSession = Session<Tree> & {
 // One shared native-backend session (the guards.test.ts pattern): the kernel is
 // elaborated once for all cases, warmed from `memo-archive.bin`.
 let session!: ScopedSession
-const run = (src: string) => parseProgram(src, HERE, { session })
+const run = (src: string) => parseProgram(src, HERE, { session, allowUnverified: true })
 
 beforeAll(() => {
   session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)

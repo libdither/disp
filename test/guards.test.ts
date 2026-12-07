@@ -32,7 +32,7 @@ describe("guard layer rejections", () => {
   // the kernel is elaborated once, per-test scratch is reclaimed via beginScope/endScope,
   // and the archived kernel's arena is disposed before the promoted-kernel block runs.
   let session!: ScopedSession
-  const run = (src: string) => parseProgram(src, HERE, { session })
+  const run = (src: string) => parseProgram(src, HERE, { session, allowUnverified: true })
   beforeAll(() => {
     session = makeSession()
     loadMemoCache(session, { exactName: ARCHIVE_MEMO, recordCosts: true })
@@ -129,7 +129,7 @@ const P = `open use "../surface.disp"\nopen use raw "../guards.disp"\n`
 
 describe("promoted kernel guard layer", () => {
   let session!: ScopedSession
-  const run = (src: string) => parseProgram(src, HERE, { session })
+  const run = (src: string) => parseProgram(src, HERE, { session, allowUnverified: true })
   beforeAll(() => {
     session = makeSession()
     loadMemoCache(session)
