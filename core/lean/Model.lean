@@ -1673,8 +1673,8 @@ theorem Ty_assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
   have hT' := resolve_sound hE (natToTree 16) hT
   generalize resolve_head_m (natToTree 16) env tv = tv' at hT' ⊢
   refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
-  · obtain ⟨hsym, _⟩ := and_inv h1
-    obtain ⟨X, rfl⟩ := v_is_sym_inv hsym
+  · obtain ⟨X, rfl⟩ := v_is_sym_inv h1
+    refine selT_ind (P := EnvSat ρ M) (fun _ => ?_) (fun _ => hE)
     exact EnvSat.cons (LayerSat.abs hu (den_sym_inv hT') (BUp_le (Nat.le_succ M) _ _ hB)) hE
   refine selT_ind (P := EnvSat ρ M) (fun hwe => ?_) (fun _ => ?_)
   · obtain ⟨ab, hab⟩ := is_stem_inv hwe

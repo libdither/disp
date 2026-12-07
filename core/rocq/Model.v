@@ -1357,8 +1357,9 @@ Proof.
   pose proof (resolve_sound hE (natToTree 16) hT) as hT'.
   generalize dependent (resolve_head_m (natToTree 16) env tv). intros tv' hT'.
   sel_goal hp; [exact hE |].
-  sel_goal hlu.
-  - destruct (and_inv hlu) as [hsym _]. destruct (v_is_sym_inv hsym) as [X ->].
+  sel_goal hsym.
+  - destruct (v_is_sym_inv hsym) as [X ->].
+    sel_goal hlu; [| exact hE].
     exact (ESCons _ (LSAbs _ _ hu (den_sym_inv hT') (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB)) hE).
   - sel_goal hwe.
     + destruct (is_stem_inv hwe) as [p hp'].

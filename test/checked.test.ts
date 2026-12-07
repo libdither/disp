@@ -563,4 +563,68 @@ raw {
       bad_match : {x : Any} -> Nat :=> match x { Same => 0, _ => 1 }
     `)).toThrow(/ambiguous variant 'Same'/)
   }, 120000)
+
+  it("named-field Enum.new variants and native Effect.new + Handler combinators check and run cleanly", () => {
+    const good = `
+      // Named-field enum variants: positional + named-arg construction, checked match, nested tuple destructuring
+      export Enum.new("Shape", <
+        Empty,
+        Rect : { width : Nat, height : Nat },
+        Tagged : { label : Bool, dims : Pair(Nat, Nat) },
+      >)
+      r_pos : Shape := Shape.Rect(3, 4)
+      r_kw  : Shape := Shape.Rect({ height := 4, width := 3 })
+      r_eq  : Eq(r_pos, r_kw) := t
+      r_area_w : {s : Shape} -> Nat :=>
+        match s {
+          Shape.Empty => 0,
+          Shape.Rect(w, _h) => w,
+          Shape.Tagged(_b, (w, _h)) => w,
+        }
+      r_tag_ok : Eq(r_area_w(Shape.Tagged({ dims := pair(5, 6), label := true })), 5) := t
+
+      // Native Effect.new + Handler.state + Handler.peeler + Handler.pipe (zero TS handler sugar)
+      export Effect.new("State", <
+        Get : {} -> Nat,
+        Put : { val : Nat } -> Tree,
+      >)
+      export Effect.idx("Log", <
+        Emit : Nat -> Tree,
+      >)
+
+      state_h := {init} => Handler.state(init, {r, s} => pair(r, s), {op, s, resume} =>
+        match op {
+          State.Get => resume(s, s),
+          State.Put(n) => resume(t, n),
+          _ => pair(t, s),
+        }
+      )
+      log_peel := Handler.peeler({op, k} =>
+        match op {
+          Log.Emit(n) => t({ _ <- State.Put(n); k(t) }),
+          _ => t,
+        }
+      )
+      prog :: Eff := {
+        x <- State.Get
+        _ <- State.Put({ val := succ(x) })
+        y <- State.Get
+        Eff.pure(pair(x, y))
+      }
+      prog_log :: Eff := {
+        _ <- Log.Emit(4)
+        x <- State.Get
+        Eff.pure(x)
+      }
+      eff_state_ok : Eq(prog.handle(state_h(5)), pair(pair(5, 6), 6)) := t
+      eff_peel_ok  : Eq(prog_log.handle(Handler.pipe(log_peel, state_h(0))), pair(4, 4)) := t
+    `
+    expect(load(good)).not.toThrow()
+
+    // Named-field enum rejects ill-typed named payload (`false` is stem(leaf), not a Nat)
+    expect(load(`
+      export Enum.new("Shape", < Rect : { width : Nat, height : Nat } >)
+      bad_rect : Shape := Shape.Rect({ height := false, width := 3 })
+    `)).toThrow(/failing entry: bad_rect \(/)
+  }, 120000)
 })

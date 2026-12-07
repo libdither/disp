@@ -449,7 +449,8 @@ Proof.
       destruct hI1 as [hhalt | [M' [hdm hreach]]].
       + unfold t_m_halt in hhalt. injection hhalt as hd0. rewrite hd0 in h3a.
         sel_hyp h3a hnil h4a; [discriminate hnil |].
-        sel_hyp h4a hres hf; [exact (False_ind _ (ltac:(destruct (and_inv hres) as [e _]; discriminate e))) | discriminate hf].
+        sel_hyp h4a hfk0 h5a; [| discriminate h5a].
+        sel_hyp h5a hres hf; [exact (False_ind _ (ltac:(destruct (and_inv hres) as [_ e]; discriminate e))) | discriminate hf].
       + inversion hdm as [| | q w st tq tw fs hq hw hst0]; subst.
         cbn_p_in h3a.
         sel_hyp h3a hnil h4a.
@@ -457,10 +458,12 @@ Proof.
           pose proof (learn_stuck_sound hE0 hq hw hreach) as hE1.
           destruct (Ops_call_k_sound hgo h4a M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
           exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-        * sel_hyp h4a hcondsel hbr; [| discriminate hbr].
-          destruct (and_inv hcondsel) as [hfres hcs].
+        * sel_hyp h4a hfk_st h5a; [| discriminate h5a].
+          sel_hyp h5a hfres h6a; [| discriminate h6a].
+          sel_hyp h6a hcs hbr; [| discriminate hbr].
           destruct (and_inv hbr) as [hbr1 hbr2].
-          destruct hst0 as [| | fn tfn st' fs' hfn hst' |]; try discriminate hfres.
+          destruct hst0 as [| | fn tfn st' fs' hfn hst' |];
+            [discriminate hfk_st | destruct (and_inv hfres) as [_ e]; discriminate e | | destruct (and_inv hfres) as [_ e]; discriminate e].
           cbn_p_in hcs. cbn_p_in hbr1. cbn_p_in hbr2.
           sel_hyp hcs heqc hisel.
           -- rewrite heqc in hbr1, hbr2.
@@ -641,9 +644,9 @@ Proof.
   destruct (done_goal_sim hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
   rewrite hp, ep in hbody. cbn_p_in hbody.
   (* Abstract type variable hit *)
-  sel_hyp hbody habs hhit.
-  - destruct (and_inv habs) as [h1s hlu].
-    destruct (and_inv hhit) as [h2s hhp].
+  sel_hyp hbody h1s h1b.
+  - sel_hyp h1b hlu h2b; [| discriminate h2b].
+    sel_hyp h2b h2s hhp; [| discriminate hhp].
     destruct (v_is_sym_inv h1s) as [X ->].
     destruct (v_is_sym_inv h2s) as [u ->].
     destruct (is_stem_inv hlu) as [k_t hk_t].
@@ -658,7 +661,7 @@ Proof.
     rewrite hX0 in hX1. injection hX1 as <-.
     exists T0, a0. repeat split; [exact hRT | exact hRt | exact (exact_transfer k0 N (S N) T0 a0 P hP hup)].
   - (* Universe formation *)
-    sel_hyp hhit hu hU; [| discriminate hU].
+    sel_hyp h1b hu hU; [| discriminate hU].
     destruct (is_stem_inv hu) as [lvl hlvl].
     destruct (Ty_univ_level_sound hE hlvl hDT) as [k0 [-> eT]].
     rewrite hlvl in hU. cbn_p_in hU.
@@ -753,7 +756,7 @@ Proof.
   (* ProofOp.App (1): AppPi *)
   sel_hyp_ h1 happ; [| discriminate happ].
   intros M_T M_v hE hST hSv.
-  sel_hyp happ hfc hrest; [| discriminate hrest].
+  sel_hyp happ hkey hrest; [| discriminate hrest].
   sel_hyp hrest hhit hcf; [| discriminate hcf].
   destruct (is_stem_inv hhit) as [p hp].
   destruct (lookup_tagged_sat hE hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
@@ -761,24 +764,30 @@ Proof.
       Den rho (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))) tf /\
       Den rho (pair_fst_m p) TA /\ Den rho (pair_snd_m p) TF /\
       (forall a, BLo N TA a -> forall B, EvalsTo TF a B -> exists y, EvalsTo tf a y /\ BUp N B y)).
-  { destruct (or_inv hfc) as [hsym_nat | hconc].
-    - destruct (and_inv hsym_nat) as [hsym hnat].
-      destruct (v_is_sym_inv hsym) as [u hfu].
-      cbn_p_in hfu. cbn_p_in hk. cbn_p_in hnat.
-      rewrite hfu in hk, hnat |- *.
-      cbn [v_is_sym_m is_fork_m is_leaf_m pair_fst_m pair_snd_m triT tree_eq_m selT] in hk, hnat |- *.
-      destruct hlay; try discriminate ht.
-      + cbn_p_in hk. cbn_p_in hpp. subst.
-        eexists _, _, _. repeat split; [exact (DSym _ H) | exact H0 | exact H1 | exact H2].
-      + cbn_p_in hk. rewrite <- hk in hnat. discriminate hnat.
-    - destruct (is_stem_inv hconc) as [cf hcf_eq].
-      cbn_p_in hcf_eq. cbn_p_in hk.
-      rewrite hcf_eq in hk |- *.
-      cbn [v_is_sym_m is_fork_m is_leaf_m pair_fst_m pair_snd_m triT tree_eq_m selT] in hk |- *.
-      destruct hlay; try discriminate ht.
-      + cbn_p_in hk. rewrite hk in H. destruct rho; discriminate H.
-      + cbn_p_in hk. cbn_p_in hpp. injection hk as ->. subst p.
-        eexists _, _, _. repeat split; [exact (DConc _ cf) | exact H | exact H0 | exact H1]. }
+  { cbn_p_in hkey. cbn_p_in hk. cbn_p.
+    destruct (Tree_eq_dec (v_is_sym_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)))) TLeaf) as [hsym | hnsym].
+    - cbn_p_in hsym. rewrite hsym in hkey, hk. cbn [selT] in hkey, hk.
+      destruct (Tree_eq_dec (Nat_m (pair_snd_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op))))) TLeaf) as [hnat | hnnat].
+      + cbn_p_in hnat. rewrite hnat in hkey, hk. cbn [selT] in hkey, hk.
+        destruct (v_is_sym_inv hsym) as [u hfu].
+        rewrite hfu in hk, hnat |- *.
+        cbn_p_in hk. cbn_p_in hnat.
+        destruct hlay; try discriminate ht.
+        * cbn_p_in hk. cbn_p_in hpp. subst.
+          eexists _, _, _. repeat split; [exact (DSym _ H) | exact H0 | exact H1 | exact H2].
+        * cbn_p_in hk. rewrite <- hk in hnat. discriminate hnat.
+      + cbn_p_in hnnat. rewrite (selT_ne hnnat) in hkey. discriminate hkey.
+    - cbn_p_in hnsym. rewrite (selT_ne hnsym) in hkey, hk.
+      destruct (Tree_eq_dec (is_stem_m (resolve_head_m (natToTree 16) env (pair_fst_m (pair_snd_m op)))) TLeaf) as [hconc | hnconc].
+      + cbn_p_in hconc. rewrite hconc in hkey, hk. cbn [selT] in hkey, hk.
+        destruct (is_stem_inv hconc) as [cf hcf_eq].
+        rewrite hcf_eq in hk |- *.
+        cbn_p_in hk.
+        destruct hlay; try discriminate ht.
+        * cbn_p_in hk. rewrite hk in H. destruct rho; discriminate H.
+        * cbn_p_in hk. cbn_p_in hpp. injection hk as ->. subst p.
+          eexists _, _, _. repeat split; [exact (DConc _ cf) | exact H | exact H0 | exact H1].
+      + cbn_p_in hnconc. rewrite (selT_ne hnconc) in hkey. discriminate hkey. }
   destruct hfx as [tf [TA [TF [hDf [hA [hF hpi]]]]]].
   rewrite hp in hcf. cbn_p_in hcf.
   exact (Ops_fn_call_sound hlt hgo hE hDf hA hF (fun tx _ => hpi tx) hcf M_T M_v hE hST hSv).
@@ -1090,10 +1099,10 @@ Proof.
         (hih tc hwd) tx (eq_sym (den_det hDx hDc)))
       hcf M_T M_v hE hST hSv).
   - (* WChild *)
-    sel_hyp hbody hc h1a; [| discriminate h1a].
-    destruct (and_inv hc) as [hsym hwf].
+    sel_hyp hbody hsym h1a; [| discriminate h1a].
+    sel_hyp h1a hwf h1b; [| discriminate h1b].
     destruct (v_wf_den _ _ hwf) as [tb hDb].
-    sel_hyp h1a hhit2 h2a; [| discriminate h2a].
+    sel_hyp h1b hhit2 h2a; [| discriminate h2a].
     destruct (is_stem_inv hhit2) as [p hp].
     destruct (lookup_tagged_sat hE hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
     destruct (layer_inv14 hlay ht) as [u2 [u [sv [A [B [t2 [tu [tv1 [TA [TB [-> [hu2 [hu [hsv [hA [hB [htu [htot hch]]]]]]]]]]]]]]]]]].
@@ -1333,8 +1342,10 @@ Proof.
         sel_hyp hb1 hd hb2; [rewrite hd; exact hb2 |]. rewrite (selT_ne hd).
         sel_hyp hb2 hst hb3; [| discriminate hb3]. rewrite hst.
         sel_hyp hb3 hnil hb4; [rewrite hnil; exact (Ops_call_k_mono hle hb4) |]. rewrite (selT_ne hnil).
-        sel_hyp hb4 hcs hb5; [| discriminate hb5]. rewrite hcs.
-        destruct (and_inv hb5) as [b1 b2].
+        sel_hyp hb4 hfk_st hb5; [| discriminate hb5]. rewrite hfk_st.
+        sel_hyp hb5 hfres hb6; [| discriminate hb6]. rewrite hfres.
+        sel_hyp hb6 hcs hb7; [| discriminate hb7]. rewrite hcs.
+        destruct (and_inv hb7) as [b1 b2].
         rewrite (Ops_hyp_branch_mono (g2 := g2) hle b1), (Ops_hyp_branch_mono (g2 := g2) hle b2). reflexivity.
       * rewrite (selT_ne t3).
         (* Split *)

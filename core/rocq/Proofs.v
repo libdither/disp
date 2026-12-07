@@ -328,11 +328,11 @@ Proof.
   induction entries as [| s | xl _ xr ihr]; intro hr.
   - exact AllCertNil.
   - discriminate hr.
-  - sel_hyp hr hshape hrest; [| discriminate hrest].
-    destruct (and_inv hshape) as [h1 hc1].
-    destruct (and_inv hc1) as [h2 h3].
-    destruct (is_fork_inv h1) as [nm [tvp ->]]. cbn_p_in h2. cbn_p_in h3. cbn_p_in hrest.
-    destruct (is_fork_inv h2) as [T [vp ->]]. cbn_p_in h3. cbn_p_in hrest.
+  - sel_hyp hr h1 hr1; [| discriminate hr1].
+    destruct (is_fork_inv h1) as [nm [tvp ->]]. cbn_p_in hr1.
+    sel_hyp hr1 h2 hr2; [| discriminate hr2].
+    destruct (is_fork_inv h2) as [T [vp ->]]. cbn_p_in hr2.
+    sel_hyp hr2 h3 hrest; [| discriminate hrest].
     destruct (is_fork_inv h3) as [v [pf ->]]. cbn_p_in hrest.
     sel_hyp hrest hc htail; [| discriminate htail].
     exact (AllCertCons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)).

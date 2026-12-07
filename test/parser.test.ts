@@ -1379,5 +1379,18 @@ test stem_check(t("Lit")) = 99
         { pat: "Right", enumType: "Either", binders: ["b"], body: ap(ap(v("@sugar:pair"), v("a")), v("b")) },
       ],
     })
+
+    // 7. Nested tuple destructuring in `if let`, `match`, and `let`
+    const src = `
+open use raw "lib/prelude.disp"
+test (if let Stem((a, b)) = t(pair(1, 2)) { b } else { 0 }) = 2
+test (if let Stem((a, (b, c))) = t(pair(1, pair(2, 3))) { c } else { 0 }) = 3
+test (match t(pair(4, pair(5, 6))) { Stem((_, (x, _))) => x, _ => 0 }) = 5
+test ({ let (a, (b, c)) := pair(7, pair(8, 9)); c }) = 9
+`
+    const decls = parseProgram(src, process.cwd() + "/nested-tup.disp")
+    const tests = decls.filter((d): d is Extract<typeof decls[number], { kind: "Test" }> => d.kind === "Test")
+    expect(tests.length).toBe(4)
+    for (const tc of tests) expect(treeEqual(tc.lhs, tc.rhs)).toBe(true)
   })
 })

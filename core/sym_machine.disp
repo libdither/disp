@@ -29,10 +29,10 @@ raw {
 	// symbolic values are numeral-tagged `Val` forks (0..3).
 
 	export Enum.new("Val", <
-		VStem : [Val],
-		VFork : [Val, Val],
-		VSym  : [Nat],
-		VCall : [Val, Val],
+		VStem : { child : Val },
+		VFork : { left : Val, right : Val },
+		VSym  : { id : Nat },
+		VCall : { fn : Val, arg : Val },
 	>)
 
 	v_conc := {x} => t(x)
@@ -95,23 +95,26 @@ raw {
 
 	// ---- 2. Assumption Layers (`Env` = `List(Layer)`) ----
 
+	export Record.new("Sig",   { dom : Val, fam : Val })
+	export Record.new("WOrig", { parent : Nat, pos : Val })
+
 	export Enum.new("Layer", <
-		LPruned,                        // 0:  contradiction reached
-		LSubst : [Nat, Val],            // 1:  u = v
-		LEq    : [Val, Val],            // 2:  a == b
-		LPred  : [Nat, Val],            // 3:  raw predicate P(u) == true
-		LSigma : [Nat, Val, Val],       // 4:  u : Sigma(A, fam)
-		LPi    : [Tree, Val, Val],      // 5:  f : Pi(A, fam) (keyed by symbol id or concrete Val)
-		LRec   : [Val, Tree, Val],      // 6:  structural recursion guard (f, (A, fam), orig)
-		LUniv  : [Nat, Nat],            // 7:  opaque type u : Universe(k)
-		LAbs   : [Nat, Nat],            // 8:  opaque value u : X
-		LMemo  : [Tree, Nat],           // 9:  cached call (f, x) = u
-		LNeq   : [Val, Val],            // 10: a != b
-		LW     : [Nat, Val, Val],       // 11: u : W(A, B)
-		LWSub  : [Nat, Nat, Val],       // 12: c is strict W-child of p under B
-		LWRec  : [Val, Tree, Tree],     // 13: W-recursion guard (f, (W(A,B), fam), (parent, B))
-		LWF    : [Nat, Nat, Val, Tree], // 14: child-fn u2 of W-node parent (B(u1), (A, B))
-		LSigSnd: [Nat, Val, Val],       // 15: deferred Sigma snd typing u2 : fam(u1)
+		LPruned,                                                    // 0:  contradiction reached
+		LSubst : { var : Nat, val : Val },                          // 1:  u = v
+		LEq    : { lhs : Val, rhs : Val },                          // 2:  a == b
+		LPred  : { var : Nat, pred : Val },                         // 3:  raw predicate P(u) == true
+		LSigma : { var : Nat, dom : Val, fam : Val },               // 4:  u : Sigma(A, fam)
+		LPi    : { key : Tree, dom : Val, fam : Val },              // 5:  f : Pi(A, fam) (keyed by symbol id or concrete Val)
+		LRec   : { fn : Val, sig : Sig, orig : Val },               // 6:  structural recursion guard (f, (A, fam), orig)
+		LUniv  : { var : Nat, lvl : Nat },                          // 7:  opaque type u : Universe(k)
+		LAbs   : { var : Nat, ty : Nat },                           // 8:  opaque value u : X
+		LMemo  : { call : Tree, res : Nat },                        // 9:  cached call (f, x) = u
+		LNeq   : { lhs : Val, rhs : Val },                          // 10: a != b
+		LW     : { var : Nat, shape : Val, pos : Val },             // 11: u : W(A, B)
+		LWSub  : { child : Nat, parent : Nat, pos : Val },          // 12: c is strict W-child of p under B
+		LWRec  : { fn : Val, sig : Sig, orig : WOrig },             // 13: W-recursion guard (f, (W(A,B), fam), (parent, B))
+		LWF    : { var : Nat, parent : Nat, shape : Val, w : Sig }, // 14: child-fn u2 of W-node parent (B(u1), (A, B))
+		LSigSnd: { var : Nat, fam : Val, arg : Val },               // 15: deferred Sigma snd typing u2 : fam(u1)
 	>)
 
 	ENV_SUBST := 1
@@ -255,15 +258,15 @@ raw {
 	// ---- 3. Generic Symbolic Machine (`MFrame`, `Mach`, `AppRule`) ----
 
 	export Enum.new("MFrame", <
-		FTo  : [Val],
-		FRes : [Val],
-		FS   : [Val, Val],
+		FTo  : { arg : Val },
+		FRes : { fn : Val },
+		FS   : { rhs : Val, arg : Val },
 	>)
 
 	export Enum.new("Mach", <
-		MDone  : [Val],
-		MRun   : [Val, Val, Tree],
-		MStuck : [Val, Val, Tree],
+		MDone  : { val : Val },
+		MRun   : { fn : Val, arg : Val, stack : Tree },
+		MStuck : { fn : Val, arg : Val, stack : Tree },
 	>)
 
 	/// Sentinel paused state for conservative backward-inversion halt (not `nil`, not `FRes`)
@@ -446,8 +449,9 @@ raw {
 	m_steps_hyp := {fl, env, pause_fix, steps, P, u} =>
 		m_steps_env(fl, env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(16, env, P), resolve_head(16, env, v_sym(u)), nil))
 
-	export Record.new("Ctx",  { env : Tree, next : Nat })
-	export Record.new("Goal", { ty : Mach, val : Mach })
+	export Record.new("Ctx",   { env : Tree, next : Nat })
+	export Record.new("Goal",  { ty : Mach, val : Mach })
+	export Record.new("Req",   { ctx : Ctx, goal : Goal, pf : Tree })
 
 	/// Well-scoped value check (guarantees a denotation under every valuation `ρ`)
 	rec v_wf := {fuel, nx, v} =>

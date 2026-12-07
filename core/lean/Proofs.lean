@@ -296,14 +296,16 @@ theorem check_module_eff_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → 
   | stem _ => intro hr; exact Tree.noConfusion hr
   | fork xl xr _ ihr =>
     intro hr
-    rcases selT_cases hr with ⟨hshape, hrest⟩ | ⟨_, hf⟩
-    · obtain ⟨h1, hc1⟩ := and_inv hshape
-      obtain ⟨h2, h3⟩ := and_inv hc1
-      obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
-      obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
-      obtain ⟨v, pf, rfl⟩ := is_fork_inv h3
-      rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
-      · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
+    rcases selT_cases hr with ⟨h1, hr1⟩ | ⟨_, hf⟩
+    · obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
+      rcases selT_cases hr1 with ⟨h2, hr2⟩ | ⟨_, hf⟩
+      · obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
+        rcases selT_cases hr2 with ⟨h3, hrest⟩ | ⟨_, hf⟩
+        · obtain ⟨v, pf, rfl⟩ := is_fork_inv h3
+          rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
+          · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
+          · exact Tree.noConfusion hf
+        · exact Tree.noConfusion hf
       · exact Tree.noConfusion hf
     · exact Tree.noConfusion hf
 

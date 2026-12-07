@@ -23,8 +23,6 @@ raw {
 
 	let elab_settings := [pair("enum_tag", "idx")]
 
-	let done_op := {op} => eff_op(op, {_} => eff_pure(t))
-
 	// ---- 1. Refinement Predicate Vocabulary ----
 
 	/// Core refinement type combinator (plain raw predicate — 0 floor effects!)
@@ -86,7 +84,7 @@ raw {
 
 	/// Generate a pure `H_PURE` cert that a concrete value `v` inhabits `Refine(A, P)`
 	ref_cert_val := {A, P, v} =>
-		if (Refine(A, P)(v) == true) { t(done_op(ProofOp.Check(512))) }
+		if (Refine(A, P)(v) == true) { t(ProofOp.Check(512)) }
 		else { t }
 
 	ref_check_val := {A, P, v} => {

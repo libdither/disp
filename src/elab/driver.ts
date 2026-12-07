@@ -310,13 +310,38 @@ function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
     }
     return cur.tag === "leaf" ? xs : null
   }
-  const visit = (node: unknown): void => {
+  const isEmptyBraces = (ex: Expr | null | undefined): boolean =>
+    ex?.tag === "recValue" && ex.fields.length === 0 && (!(ex as any).members || (ex as any).members.length === 0)
+  const isEffectCall = (e: Expr): boolean => {
+    let hd: Expr = e
+    while (hd.tag === "app") hd = hd.f
+    return hd.tag === "proj" && hd.target.tag === "var" && hd.target.name === "Effect"
+  }
+  const visit = (node: unknown, inEffect: boolean): void => {
     if (!node || typeof node !== "object") return
-    if (Array.isArray(node)) { for (const x of node) visit(x); return }
+    if (Array.isArray(node)) { for (const x of node) visit(x, inEffect); return }
     const e = node as Expr
+    const eff = inEffect || isEffectCall(e)
     if (e.tag === "sumType") {
       for (const vr of e.variants) {
-        const slots = vr.types ?? (vr.type != null ? [vr.type] : [])
+        let slots: Expr[]
+        if (vr.types) {
+          slots = vr.types
+        } else if (vr.type == null) {
+          slots = []
+        } else if (vr.type.tag === "recType") {
+          slots = vr.type.fields.map(f => f.type ?? { tag: "var", name: "Tree" })
+        } else if (vr.type.tag === "binder" && !vr.type.fat) {
+          if (vr.type.params.length === 1 && vr.type.params[0].name == null && isEmptyBraces(vr.type.params[0].type)) {
+            slots = []
+          } else if (vr.type.params.every(p => p.name != null) || eff) {
+            slots = vr.type.params.map(p => p.type ?? { tag: "var", name: "Tree" })
+          } else {
+            slots = [vr.type]
+          }
+        } else {
+          slots = [vr.type]
+        }
         out.set(vr.name, slots)
       }
     } else if (
@@ -327,9 +352,9 @@ function extractVariantAstHints(root: Expr): Map<string, Expr[]> {
       const elems = readConsList(e.x)
       if (elems && elems.every(el => el.tag !== "str")) out.set(e.f.x.value, elems)
     }
-    for (const v of Object.values(node)) if (v && typeof v === "object") visit(v)
+    for (const v of Object.values(node)) if (v && typeof v === "object") visit(v, eff)
   }
-  visit(root)
+  visit(root, false)
   return out
 }
 
@@ -2073,7 +2098,8 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const fieldGuard = raw ? null : (record.fieldGuards?.[i] ?? null)
           let fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
           const rawParams = record.fieldParams?.[i]
-          const fieldParams = rawParams?.map(p => ({ name: p.name, default: p.default ?? recordFieldDefaults.get(p.name) ?? null }))
+          const fieldVariant = record.fieldVariants?.[i]
+          const fieldParams = rawParams?.map(p => ({ name: p.name, default: p.default ?? (fieldVariant ? null : recordFieldDefaults.get(p.name)) ?? null }))
           const fieldMethod = record.fieldMethods?.[i]
           if (fieldMethod) {
             const hintedRet = fieldMethod.fieldType ?? recordFieldAstHints.get(fieldMethod.field) ?? null
@@ -2082,13 +2108,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               ?? (hintedRet ? { tag: "binder", fat: false, params: [{ name: null, type: recvExpr }], body: hintedRet } : null)
             registerField(fieldMethod.type, fieldMethod.field, hintedRet, fullTy)
             if (fieldTypeExpr == null && fullTy != null) fieldTypeExpr = fullTy
-          } else if (fieldParams && fieldTypeExpr == null && recordOwnerType) {
+          } else if (fieldParams && fieldTypeExpr == null && recordOwnerType && !fieldVariant) {
             const retTy: Expr = { tag: "var", name: recordOwnerType }
             fieldTypeExpr = fieldParams.length === 0
               ? retTy
               : { tag: "binder", fat: false, params: fieldParams.map(p => ({ name: p.name, type: recordFieldAstHints.get(p.name) ?? null })), body: retTy }
           }
-          const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) {
             const hinted = variantAstHints.get(fieldVariant.tag)
             const fieldTypes = fieldVariant.fieldTypes.map((ft, k) => ft ?? hinted?.[k] ?? null)
@@ -2097,7 +2122,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
               const retTy: Expr = { tag: "var", name: fieldVariant.enumType }
               fieldTypeExpr = fieldTypes.length === 0
                 ? retTy
-                : { tag: "binder", fat: false, params: fieldTypes.map((ft, k) => ({ name: `_${k}`, type: ft })), body: retTy }
+                : { tag: "binder", fat: false, params: fieldTypes.map((ft, k) => ({ name: fieldParams?.[k]?.name ?? `_${k}`, type: ft })), body: retTy }
             }
           }
           const existing = stack[stack.length - 1].get(name)

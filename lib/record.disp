@@ -7,7 +7,6 @@ raw {
 	open use raw "list.disp"
 	open use raw "enum.disp"
 
-	params_meta :: {names : List(Tree)} -> Tree :=> pair("Params", names)
 	rfield :: {name : Tree, ty : Tree} -> Tree :=> pair(name, ty)
 
 	let rec pack_record :: {n : Nat, k : Tree -> Tree} -> Tree :=>
