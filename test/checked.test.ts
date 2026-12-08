@@ -376,6 +376,9 @@ raw {
           Result.Err(b) => if (b) { 1 } else { 0 }
         }
       eq_ok : Eq(1, 1) := Eq.refl(Nat, 1)
+      eq_qed : Eq(1, 1) := qed
+      unit_ok : Unit := unit
+      opt_or_else_ok : Eq(Option.unwrap_or_else(None, {_u} => 7), 7) := qed
     `
     expect(load(good)).not.toThrow()
 
