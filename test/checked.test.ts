@@ -820,4 +820,70 @@ raw {
       { session },
     )).not.toThrow()
   }, 120000)
+
+  it("Early algebraic effect (`lib/early.disp`): unifies let?/unless/scoped-return, tuple `<-`, and `+` / Prism composition", () => {
+    const good = `
+      open use "${LIB}/std.disp"
+
+      // 1. Flat early-exit functions verified symbolically by core/kernel.disp:
+      //    tuple <-, Early.unwrap, Early.unless, Early.ret, and Early.unwrap_ok
+      sum_pair_unless : Option(Pair(Nat, Nat)) -> Nat := {op} => Early.run({
+        (a, b) <- Early.unwrap(op, 0)
+        _ <- Early.unless(not(is_zero(a)), 10)
+        Eff.pure(Nat.add(a, b))
+      })
+
+      check_ret : Nat -> Nat := {n} => Early.run({
+        _ <- if (is_zero(n)) { Early.ret(9) } else { Eff.pure(unit) }
+        Eff.pure(succ(n))
+      })
+
+      combine_res : Option(Nat) -> Result(Nat, Bool) -> Nat := {op, res} => Early.run({
+        a <- Early.unwrap(op, 0)
+        c <- Early.unwrap_ok(res, {flag} => if (flag) { 20 } else { 30 })
+        Eff.pure(Nat.add(a, c))
+      })
+
+      early_ok      : Eq(sum_pair_unless(Some((2, 3))), 5) := qed
+      early_none    : Eq(sum_pair_unless(None), 0) := qed
+      early_unless  : Eq(sum_pair_unless(Some((0, 3))), 10) := qed
+      early_ret0    : Eq(check_ret(0), 9) := qed
+      early_ret1    : Eq(check_ret(4), 5) := qed
+      early_res_ok  : Eq(combine_res(Some(2), Ok(4)), 6) := qed
+      early_err_t   : Eq(combine_res(Some(2), Err(true)), 20) := qed
+      early_err_f   : Eq(combine_res(Some(2), Err(false)), 30) := qed
+
+      // 2. Composing Early with a Log effect via '+' schema merge and Prism lifting
+      export Effect.idx("TickOp", < Tick : Nat -> Tree >)
+      export Effect.idx("TickEarly", TickOp.schema + Early.schema)
+      p_tick  := Enum.prism(TickOp.schema, TickEarly.schema)
+      p_early := Enum.prism(Early.schema, TickEarly.schema)
+
+      tick_or_abort := {flag} => {
+        _ <- Prism.lift_eff(p_tick, TickOp.Tick(1))
+        _ <- Prism.lift_eff(p_early, Early.unless(flag, 42))
+        _ <- Prism.lift_eff(p_tick, TickOp.Tick(2))
+        Eff.pure(7)
+      }
+      tick_early_h := Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
+        match op {
+          TickEarly.Tick(n) => resume(unit, Nat.add(acc, n))
+          TickEarly.Exit(v) => pair(v, acc)
+          _ => pair(unit, acc)
+        }
+      )
+      comp_pass  : Eq(Eff.handle(tick_or_abort(true), tick_early_h), pair(7, 3)) := qed
+      comp_abort : Eq(Eff.handle(tick_or_abort(false), tick_early_h), pair(42, 1)) := qed
+    `
+    expect(load(good)).not.toThrow()
+
+    // Negative check: an Early.Exit with the wrong return type is caught symbolically!
+    expect(load(`
+      open use "${LIB}/std.disp"
+      bad_early : Option(Nat) -> Nat := {op} => Early.run({
+        a <- Early.unwrap(op, false)
+        Eff.pure(succ(a))
+      })
+    `)).toThrow(/failing entry: bad_early \(/)
+  }, 120000)
 })
