@@ -45,4 +45,12 @@ export function basename(p: string): string {
   return i < 0 ? n : n.slice(i + 1)
 }
 
-export default { normalize, resolve, dirname, join, basename }
+export function relative(from: string, to: string): string {
+  const a = resolve(from).split('/').filter(Boolean)
+  const b = resolve(to).split('/').filter(Boolean)
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/')
+}
+
+export default { normalize, resolve, dirname, join, basename, relative }

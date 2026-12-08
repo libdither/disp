@@ -71,9 +71,9 @@ impl Morphisms {
 }
 
 impl Arena {
-    /// Register `prog` (a `WFunc`, `WTFunc`, `WModule`, or `WTModule` of `arity` 1..=4) as
-    /// `spec`'s morphism. `false` when it is not one; compiling happens now (a declined program
-    /// runs graded).
+    /// Register `prog` (a `WFunc`, `WTFunc`, `WModule`, or `WTModule` of `arity` 1..=8) as
+    /// `spec`'s morphism. `false` when it is not one or when Cranelift declines to compile it
+    /// (refusing to silently install a slow graded-interpreter fallback).
     pub(crate) fn register_wasm_morphism(&mut self, spec: u32, prog: u32, arity: u32) -> bool {
         if spec == 0 || spec >= self.node_count() || !(1..=MAX_ARITY).contains(&arity) {
             return false;
@@ -83,10 +83,10 @@ impl Arena {
         if f.arity != arity {
             return false;
         }
-        let run = match self.wasm_compiled(prog) {
-            Ok((_, id)) => Run::Jit(self.jit_info(id)),
-            Err(_) => Run::Graded(m.clone()),
+        let Ok((_, id)) = self.wasm_compiled(prog) else {
+            return false;
         };
+        let run = Run::Jit(self.jit_info(id));
         let memoize_calls = m.is_tree && f.mem_words == 0 && m.has_calls();
         let e = MorphismEntry { prog, arity: arity as u8, is_tree: m.is_tree, mem_words: f.mem_words, memoize_calls, run };
         self.morphisms.map.insert(spec, e);

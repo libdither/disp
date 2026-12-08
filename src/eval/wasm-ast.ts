@@ -8,8 +8,36 @@ export const U64_MAX = (1n << 64n) - 1n
 
 export const BIN_OPS = ["Add", "Sub", "Mul", "DivU", "RemU", "And", "Or", "Xor", "Shl", "ShrU", "Eq", "LtU", "LeU"] as const
 export type BinOp = (typeof BIN_OPS)[number]
+export const SIGNED_BIN_OPS = ["DivS", "RemS", "ShrS", "LtS", "LeS"] as const
+export type SignedBinOp = (typeof SIGNED_BIN_OPS)[number]
+export const F64_BIN_OPS = ["FAdd", "FSub", "FMul", "FDiv", "FMin", "FMax", "FEq", "FLt", "FLe"] as const
+export type F64BinOp = (typeof F64_BIN_OPS)[number]
+export const UNARY_OPS = ["FSqrt", "FAbs", "FNeg", "FFloor", "FConvertU", "FConvertS", "FTruncU", "FTruncS"] as const
+export type UnaryOp = (typeof UNARY_OPS)[number]
+export const VBIN_OPS = [
+  "VF64Add", "VF64Sub", "VF64Mul", "VF64Div", "VF64Min", "VF64Max", "VF64Eq", "VF64Lt", "VF64Le",
+  "VI64Add", "VI64Sub", "VI32Add", "VI32Sub", "VAnd", "VOr", "VXor", "VI8Swizzle",
+] as const
+export type VBinOp = (typeof VBIN_OPS)[number]
+export const VUN_OPS = ["VF64Sqrt", "VF64Abs", "VF64Neg", "VNot"] as const
+export type VUnOp = (typeof VUN_OPS)[number]
+export type AnyBinOp = BinOp | SignedBinOp | F64BinOp
 export const CMP_OPS: readonly BinOp[] = ["Eq", "LtU", "LeU"]
 export const isCmp = (op: BinOp): boolean => CMP_OPS.includes(op)
+
+const f64Buf = new ArrayBuffer(8)
+const f64View = new Float64Array(f64Buf)
+const u64View = new BigUint64Array(f64Buf)
+/// Bit-encode an IEEE-754 `f64` number into its unsigned 64-bit word pattern.
+export function f64ToBits(x: number): bigint {
+  f64View[0] = x
+  return u64View[0]!
+}
+/// Bit-decode an unsigned 64-bit word pattern back into an IEEE-754 `f64`.
+export function bitsToF64(bits: bigint): number {
+  u64View[0] = BigInt.asUintN(64, bits)
+  return f64View[0]!
+}
 
 export const TREE_OPS = ["TLeaf", "TTag", "TChild0", "TChild1", "TMkStem", "TMkFork", "TEq", "TApply"] as const
 export type TreeOp = (typeof TREE_OPS)[number]
@@ -29,9 +57,15 @@ export type WInstr =
   | { op: "TConst"; ternary?: string; dag?: TreeDagNode[] }
   | { op: "LGet" | "LSet" | "LTee"; i: number }
   | { op: "Drop" | "Ret" | "Trap" }
-  | { op: BinOp }
+  | { op: AnyBinOp }
+  | { op: UnaryOp }
   | { op: TreeOp }
-  | { op: "Load" | "Store"; off: number }
+  | { op: "Load" | "Store" | "Load8U" | "Store8"; off: number }
+  | { op: "VLoad" | "VStore"; reg: number; off: number }
+  | { op: "VSplatF64" | "VSplatI64" | "VBitmaskI64" | "VBitmaskI8"; reg: number }
+  | { op: "VExtractF64" | "VReplaceF64" | "VExtractI64" | "VReplaceI64"; reg: number; lane: 0 | 1 }
+  | { op: VBinOp; dst: number; a: number; b: number }
+  | { op: VUnOp; dst: number; src: number }
   | { op: "Block" | "Loop"; body: WInstr[] }
   | { op: "If"; then: WInstr[]; else: WInstr[] }
   | { op: "Br" | "BrIf"; depth: number }
@@ -213,12 +247,18 @@ export function encodeWasmProgram<H>(s: Session<H>, prog: WFunc | WModule): H {
       case "Const": return s.fork(tag, u64(i.v))
       case "TConst": return s.fork(tag, loadTreeDag(s, i, leaf))
       case "LGet": case "LSet": case "LTee": return s.fork(tag, nat(i.i))
-      case "Load": case "Store": return s.fork(tag, nat(i.off))
+      case "Load": case "Store": case "Load8U": case "Store8": return s.fork(tag, nat(i.off))
+      case "VLoad": case "VStore": return s.fork(tag, s.fork(nat(i.reg), nat(i.off)))
+      case "VSplatF64": case "VSplatI64": case "VBitmaskI64": case "VBitmaskI8": return s.fork(tag, nat(i.reg))
+      case "VExtractF64": case "VReplaceF64": case "VExtractI64": case "VReplaceI64": return s.fork(tag, s.fork(nat(i.reg), nat(i.lane)))
       case "Br": case "BrIf": return s.fork(tag, nat(i.depth))
       case "Call": return s.fork(tag, nat(i.idx))
       case "Block": case "Loop": return s.fork(tag, body(i.body))
       case "If": return s.fork(tag, s.fork(body(i.then), body(i.else)))
-      default: return s.fork(tag, leaf)
+      default:
+        if ("dst" in i && "a" in i && "b" in i) return s.fork(tag, s.fork(nat(i.dst), s.fork(nat(i.a), nat(i.b))))
+        if ("dst" in i && "src" in i) return s.fork(tag, s.fork(nat(i.dst), nat(i.src)))
+        return s.fork(tag, leaf)
     }
   }
   const body = (b: WInstr[]): H => list(b.map(instr))

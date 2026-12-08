@@ -83,6 +83,17 @@ export const F0B_CERTIFIABLE_KERNEL_HELPERS = [
   "raw_occurs",
 ] as const
 
+/// High-leverage verified break-even helpers in the flat ProofOp `core/` kernel
+/// (`core/sym_machine.disp`, `core/kernel.disp`, `core/eff.disp`).
+export const CORE_KERNEL_AUTO_HELPERS = new Set<string>([
+  "m_step_env",
+  "eval_conc",
+  "eval_goal",
+  "eval_mach",
+  "check_module_eff",
+  "row_has",
+])
+
 /// High-leverage break-even `T_1` kernel helpers (outer stepper `advance_ev` + hot recursive
 /// lookups/walkers that clear the `N * ΔT > C_ver` break-even bar without wasting JIT compile
 /// time on tiny one-line field accessors).
@@ -399,17 +410,22 @@ export function populateKernelAutoViews(
   const s = wasmEvalBackend.createSession()
   const includeOuter = opts.includeOuterLoop !== false
   const breakEvenOnly = opts.breakEvenOnly !== false
-  const filterNames = breakEvenOnly
-    ? new Set<string>([...BREAK_EVEN_KERNEL_HELPERS, ...F0B_CERTIFIABLE_KERNEL_HELPERS])
-    : new Set<string>([...HOT_KERNEL_AUTO_HELPERS, ...(includeOuter ? ["advance_ev"] : [])])
-  const files = includeOuter
-    ? ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp", "lib/kernel/engine/base_steps.disp"]
-    : ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp"]
-  const { compiled, prelude, coreByHandle } = autoCompileDispFiles(s, files, { raw: true, filterNames })
+  const hasLegacyEngine = existsSync(resolve("lib/kernel/engine/val.disp"))
+  const filterNames = !hasLegacyEngine
+    ? new Set<string>([...CORE_KERNEL_AUTO_HELPERS])
+    : breakEvenOnly
+      ? new Set<string>([...BREAK_EVEN_KERNEL_HELPERS, ...F0B_CERTIFIABLE_KERNEL_HELPERS])
+      : new Set<string>([...HOT_KERNEL_AUTO_HELPERS, ...(includeOuter ? ["advance_ev"] : [])])
+  const files = !hasLegacyEngine
+    ? ["core/primitives.disp", "core/sym_machine.disp", "core/eff.disp", "core/kernel.disp"]
+    : includeOuter
+      ? ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp", "lib/kernel/engine/base_steps.disp"]
+      : ["lib/kernel/engine/val.disp", "lib/kernel/engine/eval.disp"]
+  const { compiled, prelude, coreByHandle } = autoCompileDispFiles(s, files, { raw: hasLegacyEngine, filterNames })
   const byName = new Map(compiled.map(c => [c.name, c]))
 
   // Real measured call volume + inclusive step counts from `profileReport()` on a real cold typecheck
-  const profileCounts = breakEvenOnly && opts.includeBroadAuto ? profileKernelHotDefs() : null
+  const profileCounts = hasLegacyEngine && breakEvenOnly && opts.includeBroadAuto ? profileKernelHotDefs() : null
 
   // Verify universal compiler theorems (`Fo.certify_all`, cached by `fo_compiler.disp` + kernel digest)
   // & certify eligible helpers via CompCert-style structural verification (`Fo.verify_core_mod` +

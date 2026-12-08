@@ -10,25 +10,43 @@
 
 import type { WasmEvalSession, WasmStatus } from "../../../src/eval/wasm-eval.js"
 export {
-  U64_MAX, BIN_OPS, CMP_OPS, isCmp, TREE_OPS, isTreeOp, isWFunc, isWModule,
-  dumpTreeDag, loadTreeDag,
-  type BinOp, type TreeOp, type TreeDagNode, type TreeConstPayload, type WInstr, type WFunc, type WModule,
+  U64_MAX, BIN_OPS, SIGNED_BIN_OPS, F64_BIN_OPS, UNARY_OPS, VBIN_OPS, VUN_OPS,
+  CMP_OPS, isCmp, TREE_OPS, isTreeOp, isWFunc, isWModule,
+  f64ToBits, bitsToF64, dumpTreeDag, loadTreeDag,
+  type BinOp, type SignedBinOp, type F64BinOp, type UnaryOp, type VBinOp, type VUnOp, type AnyBinOp,
+  type TreeOp, type TreeDagNode, type TreeConstPayload, type WInstr, type WFunc, type WModule,
 } from "../../../src/eval/wasm-ast.js"
 import {
-  U64_MAX, BIN_OPS, TREE_OPS, isTreeOp, dumpTreeDag, loadTreeDag,
-  type BinOp, type TreeConstPayload, type WInstr, type WFunc, type WModule,
+  U64_MAX, BIN_OPS, TREE_OPS, isTreeOp, f64ToBits, dumpTreeDag, loadTreeDag,
+  type BinOp, type AnyBinOp, type UnaryOp, type VBinOp, type VUnOp, type TreeConstPayload, type WInstr, type WFunc, type WModule,
 } from "../../../src/eval/wasm-ast.js"
 
 /// Constructors named as in lib/wasm/isa.disp.
 export const W = {
   const: (v: bigint | number): WInstr => ({ op: "Const", v: BigInt.asUintN(64, BigInt(v)) }),
+  f64: (x: number): WInstr => ({ op: "Const", v: f64ToBits(x) }),
   lget: (i: number): WInstr => ({ op: "LGet", i }),
   lset: (i: number): WInstr => ({ op: "LSet", i }),
   ltee: (i: number): WInstr => ({ op: "LTee", i }),
   drop: { op: "Drop" } as WInstr,
-  bin: (op: BinOp): WInstr => ({ op }),
+  bin: (op: AnyBinOp): WInstr => ({ op }),
+  un: (op: UnaryOp): WInstr => ({ op }),
   load: (off: number): WInstr => ({ op: "Load", off }),
   store: (off: number): WInstr => ({ op: "Store", off }),
+  load8u: (off: number): WInstr => ({ op: "Load8U", off }),
+  store8: (off: number): WInstr => ({ op: "Store8", off }),
+  vload: (reg: number, off = 0): WInstr => ({ op: "VLoad", reg, off }),
+  vstore: (reg: number, off = 0): WInstr => ({ op: "VStore", reg, off }),
+  vsplatF64: (reg: number): WInstr => ({ op: "VSplatF64", reg }),
+  vextractF64: (reg: number, lane: 0 | 1): WInstr => ({ op: "VExtractF64", reg, lane }),
+  vreplaceF64: (reg: number, lane: 0 | 1): WInstr => ({ op: "VReplaceF64", reg, lane }),
+  vsplatI64: (reg: number): WInstr => ({ op: "VSplatI64", reg }),
+  vextractI64: (reg: number, lane: 0 | 1): WInstr => ({ op: "VExtractI64", reg, lane }),
+  vreplaceI64: (reg: number, lane: 0 | 1): WInstr => ({ op: "VReplaceI64", reg, lane }),
+  vbin: (op: VBinOp, dst: number, a: number, b: number): WInstr => ({ op, dst, a, b }),
+  vun: (op: VUnOp, dst: number, src: number): WInstr => ({ op, dst, src }),
+  vbitmaskI64: (reg: number): WInstr => ({ op: "VBitmaskI64", reg }),
+  vbitmaskI8: (reg: number): WInstr => ({ op: "VBitmaskI8", reg }),
   block: (body: WInstr[]): WInstr => ({ op: "Block", body }),
   loop: (body: WInstr[]): WInstr => ({ op: "Loop", body }),
   if: (then: WInstr[], els: WInstr[]): WInstr => ({ op: "If", then, else: els }),
@@ -273,12 +291,18 @@ export class TreeBuilder {
       case "Const": return this.pair(tag, this.u64(i.v))
       case "TConst": return this.pair(tag, loadTreeDag(this.s, i, this.#leaf))
       case "LGet": case "LSet": case "LTee": return this.pair(tag, this.nat(i.i))
-      case "Load": case "Store": return this.pair(tag, this.nat(i.off))
+      case "Load": case "Store": case "Load8U": case "Store8": return this.pair(tag, this.nat(i.off))
+      case "VLoad": case "VStore": return this.pair(tag, this.pair(this.nat(i.reg), this.nat(i.off)))
+      case "VSplatF64": case "VSplatI64": case "VBitmaskI64": case "VBitmaskI8": return this.pair(tag, this.nat(i.reg))
+      case "VExtractF64": case "VReplaceF64": case "VExtractI64": case "VReplaceI64": return this.pair(tag, this.pair(this.nat(i.reg), this.nat(i.lane)))
       case "Br": case "BrIf": return this.pair(tag, this.nat(i.depth))
       case "Call": return this.pair(tag, this.nat(i.idx))
       case "Block": case "Loop": return this.pair(tag, this.body(i.body))
       case "If": return this.pair(tag, this.pair(this.body(i.then), this.body(i.else)))
-      default: return this.pair(tag, this.#leaf)
+      default:
+        if ("dst" in i && "a" in i && "b" in i) return this.pair(tag, this.pair(this.nat(i.dst), this.pair(this.nat(i.a), this.nat(i.b))))
+        if ("dst" in i && "src" in i) return this.pair(tag, this.pair(this.nat(i.dst), this.nat(i.src)))
+        return this.pair(tag, this.#leaf)
     }
   }
 

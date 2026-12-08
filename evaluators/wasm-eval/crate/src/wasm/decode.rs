@@ -12,7 +12,7 @@
 //! the disp definition instead) and lenient where lib/wasm/eval.disp is: payloads it ignores
 //! (`Drop`'s `t`), and a pair with any other tag, which it runs as `Trap`.
 
-use super::{BinOp, GResult, WFunc, WInstr, WModule, WResult, WVal};
+use super::{BinOp, GResult, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WResult, WVal, NUM_VREGS};
 use crate::arena::{Arena, Node, LEAF_ID};
 use rustc_hash::FxHashMap;
 
@@ -179,6 +179,36 @@ impl Arena {
             "Drop" => WInstr::Drop,
             "Load" => WInstr::Load(nat(self)?),
             "Store" => WInstr::Store(nat(self)?),
+            "Load8U" => WInstr::Load8U(nat(self)?),
+            "Store8" => WInstr::Store8(nat(self)?),
+            "VLoad" => {
+                let (r, o) = self.fork_parts(p)?;
+                WInstr::VLoad { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, off: self.decode_nat(o, u64::MAX)? }
+            }
+            "VStore" => {
+                let (r, o) = self.fork_parts(p)?;
+                WInstr::VStore { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, off: self.decode_nat(o, u64::MAX)? }
+            }
+            "VSplatF64" => WInstr::VSplatF64(self.decode_nat(p, (NUM_VREGS - 1) as u64)? as u8),
+            "VExtractF64" => {
+                let (r, l) = self.fork_parts(p)?;
+                WInstr::VExtractF64 { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, lane: self.decode_nat(l, 1)? as u8 }
+            }
+            "VReplaceF64" => {
+                let (r, l) = self.fork_parts(p)?;
+                WInstr::VReplaceF64 { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, lane: self.decode_nat(l, 1)? as u8 }
+            }
+            "VSplatI64" => WInstr::VSplatI64(self.decode_nat(p, (NUM_VREGS - 1) as u64)? as u8),
+            "VExtractI64" => {
+                let (r, l) = self.fork_parts(p)?;
+                WInstr::VExtractI64 { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, lane: self.decode_nat(l, 1)? as u8 }
+            }
+            "VReplaceI64" => {
+                let (r, l) = self.fork_parts(p)?;
+                WInstr::VReplaceI64 { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, lane: self.decode_nat(l, 1)? as u8 }
+            }
+            "VBitmaskI64" => WInstr::VBitmask { wide: false, reg: self.decode_nat(p, (NUM_VREGS - 1) as u64)? as u8 },
+            "VBitmaskI8" => WInstr::VBitmask { wide: true, reg: self.decode_nat(p, (NUM_VREGS - 1) as u64)? as u8 },
             "Block" => WInstr::Block(self.decode_body(p, depth + 1, tags)?),
             "Loop" => WInstr::Loop(self.decode_body(p, depth + 1, tags)?),
             "If" => {
@@ -191,10 +221,31 @@ impl Arena {
             "Trap" => WInstr::Trap,
             "Call" => WInstr::Call(nat(self)?),
             "TConst" => WInstr::TConst(p),
-            other => match BinOp::from_tag(other) {
-                Some(op) => WInstr::Bin(op),
-                None => WInstr::tree_from_tag(other).unwrap_or(WInstr::Trap),
-            },
+            other => {
+                if let Some(op) = BinOp::from_tag(other) {
+                    WInstr::Bin(op)
+                } else if let Some(op) = UnaryOp::from_tag(other) {
+                    WInstr::Un(op)
+                } else if let Some(op) = VBinOp::from_tag(other) {
+                    let (d, ab) = self.fork_parts(p)?;
+                    let (a, b) = self.fork_parts(ab)?;
+                    WInstr::VBin {
+                        op,
+                        dst: self.decode_nat(d, (NUM_VREGS - 1) as u64)? as u8,
+                        a: self.decode_nat(a, (NUM_VREGS - 1) as u64)? as u8,
+                        b: self.decode_nat(b, (NUM_VREGS - 1) as u64)? as u8,
+                    }
+                } else if let Some(op) = VUnOp::from_tag(other) {
+                    let (d, s) = self.fork_parts(p)?;
+                    WInstr::VUn {
+                        op,
+                        dst: self.decode_nat(d, (NUM_VREGS - 1) as u64)? as u8,
+                        src: self.decode_nat(s, (NUM_VREGS - 1) as u64)? as u8,
+                    }
+                } else {
+                    WInstr::tree_from_tag(other).unwrap_or(WInstr::Trap)
+                }
+            }
         })
     }
 
@@ -224,8 +275,56 @@ impl Arena {
             WInstr::LTee(n) => ("LTee", self.encode_nat(*n)),
             WInstr::Drop => ("Drop", LEAF_ID),
             WInstr::Bin(op) => (op.tag(), LEAF_ID),
+            WInstr::Un(op) => (op.tag(), LEAF_ID),
             WInstr::Load(n) => ("Load", self.encode_nat(*n)),
             WInstr::Store(n) => ("Store", self.encode_nat(*n)),
+            WInstr::Load8U(n) => ("Load8U", self.encode_nat(*n)),
+            WInstr::Store8(n) => ("Store8", self.encode_nat(*n)),
+            WInstr::VLoad { reg, off } => {
+                let r = self.encode_nat(*reg as u64);
+                let o = self.encode_nat(*off);
+                ("VLoad", self.fork(r, o))
+            }
+            WInstr::VStore { reg, off } => {
+                let r = self.encode_nat(*reg as u64);
+                let o = self.encode_nat(*off);
+                ("VStore", self.fork(r, o))
+            }
+            WInstr::VSplatF64(r) => ("VSplatF64", self.encode_nat(*r as u64)),
+            WInstr::VExtractF64 { reg, lane } => {
+                let r = self.encode_nat(*reg as u64);
+                let l = self.encode_nat(*lane as u64);
+                ("VExtractF64", self.fork(r, l))
+            }
+            WInstr::VReplaceF64 { reg, lane } => {
+                let r = self.encode_nat(*reg as u64);
+                let l = self.encode_nat(*lane as u64);
+                ("VReplaceF64", self.fork(r, l))
+            }
+            WInstr::VSplatI64(r) => ("VSplatI64", self.encode_nat(*r as u64)),
+            WInstr::VExtractI64 { reg, lane } => {
+                let r = self.encode_nat(*reg as u64);
+                let l = self.encode_nat(*lane as u64);
+                ("VExtractI64", self.fork(r, l))
+            }
+            WInstr::VReplaceI64 { reg, lane } => {
+                let r = self.encode_nat(*reg as u64);
+                let l = self.encode_nat(*lane as u64);
+                ("VReplaceI64", self.fork(r, l))
+            }
+            WInstr::VBin { op, dst, a, b } => {
+                let d = self.encode_nat(*dst as u64);
+                let va = self.encode_nat(*a as u64);
+                let vb = self.encode_nat(*b as u64);
+                let ab = self.fork(va, vb);
+                (op.tag(), self.fork(d, ab))
+            }
+            WInstr::VUn { op, dst, src } => {
+                let d = self.encode_nat(*dst as u64);
+                let s = self.encode_nat(*src as u64);
+                (op.tag(), self.fork(d, s))
+            }
+            WInstr::VBitmask { wide, reg } => (if *wide { "VBitmaskI8" } else { "VBitmaskI64" }, self.encode_nat(*reg as u64)),
             WInstr::Block(b) => ("Block", self.encode_body(b)),
             WInstr::Loop(b) => ("Loop", self.encode_body(b)),
             WInstr::If(t, e) => {

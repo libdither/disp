@@ -43,14 +43,14 @@ if (icNetAvailable()) backends.set(icNetBackend.name, icNetBackend as unknown as
 export const isCI = Boolean(process.env.CI && process.env.CI !== "0" && process.env.CI !== "false")
 
 // Default to the fastest / most-capable backend whose artifact is built. Preference order:
-//   wasm-eval (local only, in-process N-API) — same hash-consed Rust arena plus native
-//                                              `wasm_exec` and opt-in `RefinementStore` views.
-//   rust-eager-native (in-process N-API)     — host RAM, no wasm32 4 GiB ceiling; default in CI.
+//   wasm-eval (in-process N-API)             — same hash-consed Rust arena plus native
+//                                              `wasm_exec` and certified `RefinementStore` views.
+//   rust-eager-native (in-process N-API)     — host RAM, no wasm32 4 GiB ceiling.
 //   rust-eager (Rust→WASM)                   — linear memory off the V8 heap, ~2× the TS eager.
 //   eager (TS reference)                     — always present; needs the multi-GB V8 heap.
-// Each foreign backend is gated on its artifact existing (an explicit build), so a fresh
-// checkout with no Rust toolchain still falls all the way back to eager.
-export const defaultBackendName = !isCI && wasmEvalAvailable()
+// Opt out for soundness auditing via `DISP_EVALUATOR=rust-eager-native` or `DISP_VERIFY_REPLAY=1`.
+const forcePureReducer = process.env.DISP_VERIFY_REPLAY === "1" || process.env.DISP_NO_NATIVE_INTERCEPT === "1"
+export const defaultBackendName = !forcePureReducer && wasmEvalAvailable()
   ? "wasm-eval"
   : rustEagerNativeAvailable()
     ? "rust-eager-native"

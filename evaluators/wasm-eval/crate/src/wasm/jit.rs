@@ -12,11 +12,11 @@
 
 use super::grade::MAX_CALL_DEPTH;
 use super::lower::{lower_module, LFunc, LInstr};
-use super::{BinOp, WFunc, WModule, WStatus};
+use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
 use crate::arena::{Arena, LEAF_ID};
-use cranelift_codegen::ir::condcodes::IntCC;
-use cranelift_codegen::ir::types::{I32, I64};
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature, Value};
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::types::{F64, F64X2, I32, I32X4, I64, I64X2, I8X16};
+use cranelift_codegen::ir::{AbiParam, Block, BlockArg, ConstantData, Endianness, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature, Value};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
@@ -382,6 +382,7 @@ struct Gen<'a> {
     b: FunctionBuilder<'a>,
     locals: Vec<Variable>,
     slots: Vec<Variable>,
+    vregs: Vec<Variable>,
     mem: Value,
     status: Value,
     ctx: Value,
@@ -472,6 +473,19 @@ impl<'a> Gen<'a> {
                 v
             })
             .collect();
+        let vregs: Vec<Variable> = if f.simd_ops {
+            let zc = b.func.dfg.constants.insert(ConstantData::from([0u8; 16].as_slice()));
+            let zv = b.ins().vconst(I8X16, zc);
+            (0..NUM_VREGS)
+                .map(|_| {
+                    let v = b.declare_var(I8X16);
+                    b.def_var(v, zv);
+                    v
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let scratch = b.declare_var(I64);
         let ptr = target.pointer_type();
         let tiers = f.tree_ops.then(|| Tiers { base_len: b.declare_var(I64), base_ptr: b.declare_var(ptr), nodes_adj: b.declare_var(ptr) });
@@ -479,6 +493,7 @@ impl<'a> Gen<'a> {
             b,
             locals,
             slots,
+            vregs,
             mem,
             status,
             ctx,
@@ -569,6 +584,37 @@ impl<'a> Gen<'a> {
         self.b.ins().iadd(self.mem, byte)
     }
 
+    /// Bounds-check 2 consecutive words (`addr + off` and `addr + off + 1`) for 128-bit SIMD.
+    fn word_ptr_2(&mut self, addr: Value, off: u64) -> Value {
+        if off.saturating_add(1) >= self.mem_words {
+            let exit = self.exit_block(WStatus::Oob);
+            self.b.ins().jump(exit, NO);
+            self.after_terminator();
+        } else {
+            let limit = self.mem_words - 1 - off;
+            let oob = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, addr, limit as i64);
+            self.exit_if(oob, WStatus::Oob);
+        }
+        let idx = self.b.ins().iadd_imm_u(addr, off as i64);
+        let byte = self.b.ins().ishl_imm_u(idx, 3);
+        self.b.ins().iadd(self.mem, byte)
+    }
+
+    /// Bounds-check byte `addr + off < mem_words * 8` and return the byte pointer.
+    fn byte_ptr(&mut self, addr: Value, off: u64) -> Value {
+        let mem_bytes = self.mem_words * 8;
+        if off >= mem_bytes {
+            let exit = self.exit_block(WStatus::Oob);
+            self.b.ins().jump(exit, NO);
+            self.after_terminator();
+        } else {
+            let oob = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, addr, (mem_bytes - off) as i64);
+            self.exit_if(oob, WStatus::Oob);
+        }
+        let byte = self.b.ins().iadd_imm_u(addr, off as i64);
+        self.b.ins().iadd(self.mem, byte)
+    }
+
     fn bin(&mut self, op: BinOp, a: Value, b: Value) -> Value {
         match op {
             BinOp::Add => self.b.ins().iadd(a, b),
@@ -583,6 +629,32 @@ impl<'a> Gen<'a> {
                     self.b.ins().urem(a, b)
                 }
             }
+            BinOp::DivS => {
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, b, 0);
+                self.exit_if(z, WStatus::DivZero);
+                let is_min = self.b.ins().icmp_imm_u(IntCC::Equal, a, i64::MIN);
+                let is_neg1 = self.b.ins().icmp_imm_u(IntCC::Equal, b, -1i64);
+                let ovf = self.b.ins().band(is_min, is_neg1);
+                self.exit_if(ovf, WStatus::Trap);
+                self.b.ins().sdiv(a, b)
+            }
+            BinOp::RemS => {
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, b, 0);
+                self.exit_if(z, WStatus::DivZero);
+                let is_min = self.b.ins().icmp_imm_u(IntCC::Equal, a, i64::MIN);
+                let is_neg1 = self.b.ins().icmp_imm_u(IntCC::Equal, b, -1i64);
+                let ovf = self.b.ins().band(is_min, is_neg1);
+                let safe_blk = self.b.create_block();
+                let join_blk = self.b.create_block();
+                self.b.append_block_param(join_blk, I64);
+                let zero = self.b.ins().iconst(I64, 0);
+                self.b.ins().brif(ovf, join_blk, &[BlockArg::Value(zero)], safe_blk, NO);
+                self.b.switch_to_block(safe_blk);
+                let r = self.b.ins().srem(a, b);
+                self.b.ins().jump(join_blk, &[BlockArg::Value(r)]);
+                self.b.switch_to_block(join_blk);
+                self.b.block_params(join_blk)[0]
+            }
             BinOp::And => self.b.ins().band(a, b),
             BinOp::Or => self.b.ins().bor(a, b),
             BinOp::Xor => self.b.ins().bxor(a, b),
@@ -594,15 +666,136 @@ impl<'a> Gen<'a> {
                 let n = self.b.ins().band_imm_u(b, 63);
                 self.b.ins().ushr(a, n)
             }
-            BinOp::Eq | BinOp::LtU | BinOp::LeU => {
+            BinOp::ShrS => {
+                let n = self.b.ins().band_imm_u(b, 63);
+                self.b.ins().sshr(a, n)
+            }
+            BinOp::Eq | BinOp::LtU | BinOp::LeU | BinOp::LtS | BinOp::LeS => {
                 let cc = match op {
                     BinOp::Eq => IntCC::Equal,
                     BinOp::LtU => IntCC::UnsignedLessThan,
-                    _ => IntCC::UnsignedLessThanOrEqual,
+                    BinOp::LeU => IntCC::UnsignedLessThanOrEqual,
+                    BinOp::LtS => IntCC::SignedLessThan,
+                    _ => IntCC::SignedLessThanOrEqual,
                 };
                 let c = self.b.ins().icmp(cc, a, b);
                 self.b.ins().uextend(I64, c)
             }
+            BinOp::FAdd | BinOp::FSub | BinOp::FMul | BinOp::FDiv | BinOp::FMin | BinOp::FMax => {
+                let fa = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let fb = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let fr = match op {
+                    BinOp::FAdd => self.b.ins().fadd(fa, fb),
+                    BinOp::FSub => self.b.ins().fsub(fa, fb),
+                    BinOp::FMul => self.b.ins().fmul(fa, fb),
+                    BinOp::FDiv => self.b.ins().fdiv(fa, fb),
+                    BinOp::FMin => self.b.ins().fmin(fa, fb),
+                    _ => self.b.ins().fmax(fa, fb),
+                };
+                self.b.ins().bitcast(I64, MemFlagsData::new().with_endianness(Endianness::Little), fr)
+            }
+            BinOp::FEq | BinOp::FLt | BinOp::FLe => {
+                let fa = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let fb = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let cc = match op {
+                    BinOp::FEq => FloatCC::Equal,
+                    BinOp::FLt => FloatCC::LessThan,
+                    _ => FloatCC::LessThanOrEqual,
+                };
+                let c = self.b.ins().fcmp(cc, fa, fb);
+                self.b.ins().uextend(I64, c)
+            }
+        }
+    }
+
+    fn un(&mut self, op: UnaryOp, a: Value) -> Value {
+        match op {
+            UnaryOp::FSqrt | UnaryOp::FAbs | UnaryOp::FNeg | UnaryOp::FFloor => {
+                let fa = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let fr = match op {
+                    UnaryOp::FSqrt => self.b.ins().sqrt(fa),
+                    UnaryOp::FAbs => self.b.ins().fabs(fa),
+                    UnaryOp::FNeg => self.b.ins().fneg(fa),
+                    _ => self.b.ins().floor(fa),
+                };
+                self.b.ins().bitcast(I64, MemFlagsData::new().with_endianness(Endianness::Little), fr)
+            }
+            UnaryOp::FConvertU => {
+                let fr = self.b.ins().fcvt_from_uint(F64, a);
+                self.b.ins().bitcast(I64, MemFlagsData::new().with_endianness(Endianness::Little), fr)
+            }
+            UnaryOp::FConvertS => {
+                let fr = self.b.ins().fcvt_from_sint(F64, a);
+                self.b.ins().bitcast(I64, MemFlagsData::new().with_endianness(Endianness::Little), fr)
+            }
+            UnaryOp::FTruncU => {
+                let fa = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                self.b.ins().fcvt_to_uint_sat(I64, fa)
+            }
+            UnaryOp::FTruncS => {
+                let fa = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                self.b.ins().fcvt_to_sint_sat(I64, fa)
+            }
+        }
+    }
+
+    fn vbin(&mut self, op: VBinOp, a: Value, b: Value) -> Value {
+        match op {
+            VBinOp::F64Add | VBinOp::F64Sub | VBinOp::F64Mul | VBinOp::F64Div | VBinOp::F64Min | VBinOp::F64Max => {
+                let va = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let vb = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let vr = match op {
+                    VBinOp::F64Add => self.b.ins().fadd(va, vb),
+                    VBinOp::F64Sub => self.b.ins().fsub(va, vb),
+                    VBinOp::F64Mul => self.b.ins().fmul(va, vb),
+                    VBinOp::F64Div => self.b.ins().fdiv(va, vb),
+                    VBinOp::F64Min => self.b.ins().fmin(va, vb),
+                    _ => self.b.ins().fmax(va, vb),
+                };
+                self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vr)
+            }
+            VBinOp::F64Eq | VBinOp::F64Lt | VBinOp::F64Le => {
+                let va = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let vb = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let cc = match op {
+                    VBinOp::F64Eq => FloatCC::Equal,
+                    VBinOp::F64Lt => FloatCC::LessThan,
+                    _ => FloatCC::LessThanOrEqual,
+                };
+                let vr = self.b.ins().fcmp(cc, va, vb);
+                self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vr)
+            }
+            VBinOp::I64Add | VBinOp::I64Sub => {
+                let va = self.b.ins().bitcast(I64X2, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let vb = self.b.ins().bitcast(I64X2, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let vr = if op == VBinOp::I64Add { self.b.ins().iadd(va, vb) } else { self.b.ins().isub(va, vb) };
+                self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vr)
+            }
+            VBinOp::I32Add | VBinOp::I32Sub => {
+                let va = self.b.ins().bitcast(I32X4, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let vb = self.b.ins().bitcast(I32X4, MemFlagsData::new().with_endianness(Endianness::Little), b);
+                let vr = if op == VBinOp::I32Add { self.b.ins().iadd(va, vb) } else { self.b.ins().isub(va, vb) };
+                self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vr)
+            }
+            VBinOp::And => self.b.ins().band(a, b),
+            VBinOp::Or => self.b.ins().bor(a, b),
+            VBinOp::Xor => self.b.ins().bxor(a, b),
+            VBinOp::I8Swizzle => self.b.ins().swizzle(a, b),
+        }
+    }
+
+    fn vun(&mut self, op: VUnOp, a: Value) -> Value {
+        match op {
+            VUnOp::F64Sqrt | VUnOp::F64Abs | VUnOp::F64Neg => {
+                let va = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), a);
+                let vr = match op {
+                    VUnOp::F64Sqrt => self.b.ins().sqrt(va),
+                    VUnOp::F64Abs => self.b.ins().fabs(va),
+                    _ => self.b.ins().fneg(va),
+                };
+                self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vr)
+            }
+            VUnOp::Not => self.b.ins().bnot(a),
         }
     }
 
@@ -731,6 +924,11 @@ impl<'a> Gen<'a> {
                     let r = self.bin(*op, x, y);
                     self.set_slot(*dst, r);
                 }
+                LInstr::Un { op, dst, src } => {
+                    let x = self.slot(*src);
+                    let r = self.un(*op, x);
+                    self.set_slot(*dst, r);
+                }
                 LInstr::Load { dst, addr, off } => {
                     let a = self.slot(*addr);
                     let p = self.word_ptr(a, *off);
@@ -741,6 +939,94 @@ impl<'a> Gen<'a> {
                     let (a, v) = (self.slot(*addr), self.slot(*val));
                     let p = self.word_ptr(a, *off);
                     self.b.ins().store(MemFlagsData::trusted(), v, p, 0);
+                }
+                LInstr::Load8U { dst, addr, off } => {
+                    let a = self.slot(*addr);
+                    let p = self.byte_ptr(a, *off);
+                    let v = self.b.ins().uload8(I64, MemFlagsData::trusted(), p, 0);
+                    self.set_slot(*dst, v);
+                }
+                LInstr::Store8 { addr, val, off } => {
+                    let (a, v) = (self.slot(*addr), self.slot(*val));
+                    let p = self.byte_ptr(a, *off);
+                    self.b.ins().istore8(MemFlagsData::trusted(), v, p, 0);
+                }
+                LInstr::VLoad { reg, addr, off } => {
+                    let a = self.slot(*addr);
+                    let p = self.word_ptr_2(a, *off);
+                    let v = self.b.ins().load(I8X16, MemFlagsData::trusted(), p, 0);
+                    self.b.def_var(self.vregs[*reg as usize], v);
+                }
+                LInstr::VStore { reg, addr, off } => {
+                    let a = self.slot(*addr);
+                    let p = self.word_ptr_2(a, *off);
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    self.b.ins().store(MemFlagsData::trusted(), v, p, 0);
+                }
+                LInstr::VSplatF64 { reg, src } => {
+                    let w = self.slot(*src);
+                    let f = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), w);
+                    let vf = self.b.ins().splat(F64X2, f);
+                    let v = self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vf);
+                    self.b.def_var(self.vregs[*reg as usize], v);
+                }
+                LInstr::VExtractF64 { reg, lane, dst } => {
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    let vf = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), v);
+                    let f = self.b.ins().extractlane(vf, *lane & 1);
+                    let w = self.b.ins().bitcast(I64, MemFlagsData::new().with_endianness(Endianness::Little), f);
+                    self.set_slot(*dst, w);
+                }
+                LInstr::VReplaceF64 { reg, lane, src } => {
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    let vf = self.b.ins().bitcast(F64X2, MemFlagsData::new().with_endianness(Endianness::Little), v);
+                    let w = self.slot(*src);
+                    let f = self.b.ins().bitcast(F64, MemFlagsData::new().with_endianness(Endianness::Little), w);
+                    let vf2 = self.b.ins().insertlane(vf, f, *lane & 1);
+                    let v2 = self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vf2);
+                    self.b.def_var(self.vregs[*reg as usize], v2);
+                }
+                LInstr::VSplatI64 { reg, src } => {
+                    let w = self.slot(*src);
+                    let vi = self.b.ins().splat(I64X2, w);
+                    let v = self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vi);
+                    self.b.def_var(self.vregs[*reg as usize], v);
+                }
+                LInstr::VExtractI64 { reg, lane, dst } => {
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    let vi = self.b.ins().bitcast(I64X2, MemFlagsData::new().with_endianness(Endianness::Little), v);
+                    let w = self.b.ins().extractlane(vi, *lane & 1);
+                    self.set_slot(*dst, w);
+                }
+                LInstr::VReplaceI64 { reg, lane, src } => {
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    let vi = self.b.ins().bitcast(I64X2, MemFlagsData::new().with_endianness(Endianness::Little), v);
+                    let w = self.slot(*src);
+                    let vi2 = self.b.ins().insertlane(vi, w, *lane & 1);
+                    let v2 = self.b.ins().bitcast(I8X16, MemFlagsData::new().with_endianness(Endianness::Little), vi2);
+                    self.b.def_var(self.vregs[*reg as usize], v2);
+                }
+                LInstr::VBin { op, dst, a, b } => {
+                    let va = self.b.use_var(self.vregs[*a as usize]);
+                    let vb = self.b.use_var(self.vregs[*b as usize]);
+                    let vr = self.vbin(*op, va, vb);
+                    self.b.def_var(self.vregs[*dst as usize], vr);
+                }
+                LInstr::VUn { op, dst, src } => {
+                    let va = self.b.use_var(self.vregs[*src as usize]);
+                    let vr = self.vun(*op, va);
+                    self.b.def_var(self.vregs[*dst as usize], vr);
+                }
+                LInstr::VBitmask { wide, reg, dst } => {
+                    let v = self.b.use_var(self.vregs[*reg as usize]);
+                    let bits = if *wide {
+                        self.b.ins().vhigh_bits(I32, v)
+                    } else {
+                        let vi = self.b.ins().bitcast(I64X2, MemFlagsData::new().with_endianness(Endianness::Little), v);
+                        self.b.ins().vhigh_bits(I32, vi)
+                    };
+                    let w = self.b.ins().uextend(I64, bits);
+                    self.set_slot(*dst, w);
                 }
                 LInstr::Block { looping: false, body } => {
                     let end = self.b.create_block();

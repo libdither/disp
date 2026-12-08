@@ -11,10 +11,12 @@
 // Usage:
 //   npm run opt:build [-- --fast | --strict-only | --no-seed | --force | --store=<dir>]
 
+import { existsSync } from "node:fs"
 import { wasmEvalAvailable } from "../src/eval/wasm-eval.js"
 import { DEFAULT_STORE_DIR, RefinementStore } from "../src/opt/store.js"
 import { loadProfileCache, rankHotDefsFromProfile } from "../src/opt/profile-cache.js"
 import {
+  CORE_KERNEL_AUTO_HELPERS,
   F0B_CERTIFIABLE_KERNEL_HELPERS,
   HOT_SEED_AUTO_HELPERS,
   populateKernelAutoViews,
@@ -87,10 +89,13 @@ for (const e of kernelReport.entries) {
   console.log(`  - ${e.name.padEnd(18)} arity=${e.arity} ops=${String(e.ops).padStart(4)} [${e.proofKind}]${e.certMs > 0 ? ` (${(e.certMs / 1000).toFixed(1)}s)` : ""}`)
 }
 const kernelBuilt = new Set(kernelReport.entries.map(e => e.name))
-const expectedKernel = [
-  ...(!strictOnly ? ["advance_ev"] : []),
-  ...(!fast ? [...F0B_CERTIFIABLE_KERNEL_HELPERS] : []),
-]
+const hasLegacyEngine = existsSync("lib/kernel/engine/val.disp")
+const expectedKernel = hasLegacyEngine
+  ? [
+      ...(!strictOnly ? ["advance_ev"] : []),
+      ...(!fast ? [...F0B_CERTIFIABLE_KERNEL_HELPERS] : []),
+    ]
+  : (!strictOnly ? [...CORE_KERNEL_AUTO_HELPERS] : [])
 for (const name of expectedKernel) {
   if (!kernelBuilt.has(name)) missingExpected.push(`kernel.${name}`)
 }

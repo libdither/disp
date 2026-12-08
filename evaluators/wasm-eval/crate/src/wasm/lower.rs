@@ -16,7 +16,7 @@
 //! The lowered tree keeps the source's labels one for one, so a `Br depth` means the same
 //! label in the lowered form and in any backend that opens one label per `Block`/`If`.
 
-use super::{BinOp, WFunc, WInstr, WModule, WStatus};
+use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LInstr {
@@ -27,8 +27,23 @@ pub enum LInstr {
     Set { local: u32, src: u32 },
     /// `dst = a op b`
     Bin { op: BinOp, dst: u32, a: u32, b: u32 },
+    /// `dst = op src`
+    Un { op: UnaryOp, dst: u32, src: u32 },
     Load { dst: u32, addr: u32, off: u64 },
     Store { addr: u32, val: u32, off: u64 },
+    Load8U { dst: u32, addr: u32, off: u64 },
+    Store8 { addr: u32, val: u32, off: u64 },
+    VLoad { reg: u8, addr: u32, off: u64 },
+    VStore { reg: u8, addr: u32, off: u64 },
+    VSplatF64 { reg: u8, src: u32 },
+    VExtractF64 { reg: u8, lane: u8, dst: u32 },
+    VReplaceF64 { reg: u8, lane: u8, src: u32 },
+    VSplatI64 { reg: u8, src: u32 },
+    VExtractI64 { reg: u8, lane: u8, dst: u32 },
+    VReplaceI64 { reg: u8, lane: u8, src: u32 },
+    VBin { op: VBinOp, dst: u8, a: u8, b: u8 },
+    VUn { op: VUnOp, dst: u8, src: u8 },
+    VBitmask { wide: bool, reg: u8, dst: u32 },
     Block { looping: bool, body: Vec<LInstr> },
     /// Runs `then` when slot `cond` is nonzero; one label, like `Block`.
     If { cond: u32, then: Vec<LInstr>, els: Vec<LInstr> },
@@ -67,6 +82,8 @@ pub struct LFunc {
     pub is_tree: bool,
     /// Some instruction is a tree op (the backends then need the arena's tree access).
     pub tree_ops: bool,
+    /// Some instruction is a 128-bit SIMD op (backends allocate the 16 `v128` registers).
+    pub simd_ops: bool,
 }
 
 /// A lowered multi-function module.
@@ -237,6 +254,12 @@ impl Lower<'_> {
                     self.pop_as(&mut s, Word, op.tag())?;
                     self.push(&mut s, Word);
                 }
+                WInstr::Un(op) => {
+                    need!(1);
+                    out.push(LInstr::Un { op: *op, dst: s.h - 1, src: s.h - 1 });
+                    self.pop_as(&mut s, Word, op.tag())?;
+                    self.push(&mut s, Word);
+                }
                 WInstr::Load(off) => {
                     need!(1);
                     out.push(LInstr::Load { dst: s.h - 1, addr: s.h - 1, off: *off });
@@ -248,6 +271,66 @@ impl Lower<'_> {
                     out.push(LInstr::Store { addr: s.h - 2, val: s.h - 1, off: *off });
                     self.pop_as(&mut s, self.mem_kind, "Store's value")?;
                     self.pop_as(&mut s, Word, "Store's address")?;
+                }
+                WInstr::Load8U(off) => {
+                    need!(1);
+                    out.push(LInstr::Load8U { dst: s.h - 1, addr: s.h - 1, off: *off });
+                    self.pop_as(&mut s, Word, "Load8U's address")?;
+                    self.push(&mut s, Word);
+                }
+                WInstr::Store8(off) => {
+                    need!(2);
+                    out.push(LInstr::Store8 { addr: s.h - 2, val: s.h - 1, off: *off });
+                    self.pop_as(&mut s, Word, "Store8's value")?;
+                    self.pop_as(&mut s, Word, "Store8's address")?;
+                }
+                WInstr::VLoad { reg, off } => {
+                    need!(1);
+                    out.push(LInstr::VLoad { reg: *reg, addr: s.h - 1, off: *off });
+                    self.pop_as(&mut s, Word, "VLoad's address")?;
+                }
+                WInstr::VStore { reg, off } => {
+                    need!(1);
+                    out.push(LInstr::VStore { reg: *reg, addr: s.h - 1, off: *off });
+                    self.pop_as(&mut s, Word, "VStore's address")?;
+                }
+                WInstr::VSplatF64(reg) => {
+                    need!(1);
+                    out.push(LInstr::VSplatF64 { reg: *reg, src: s.h - 1 });
+                    self.pop_as(&mut s, Word, "VSplatF64's value")?;
+                }
+                WInstr::VExtractF64 { reg, lane } => {
+                    out.push(LInstr::VExtractF64 { reg: *reg, lane: *lane, dst: s.h });
+                    self.push(&mut s, Word);
+                }
+                WInstr::VReplaceF64 { reg, lane } => {
+                    need!(1);
+                    out.push(LInstr::VReplaceF64 { reg: *reg, lane: *lane, src: s.h - 1 });
+                    self.pop_as(&mut s, Word, "VReplaceF64's value")?;
+                }
+                WInstr::VSplatI64(reg) => {
+                    need!(1);
+                    out.push(LInstr::VSplatI64 { reg: *reg, src: s.h - 1 });
+                    self.pop_as(&mut s, Word, "VSplatI64's value")?;
+                }
+                WInstr::VExtractI64 { reg, lane } => {
+                    out.push(LInstr::VExtractI64 { reg: *reg, lane: *lane, dst: s.h });
+                    self.push(&mut s, Word);
+                }
+                WInstr::VReplaceI64 { reg, lane } => {
+                    need!(1);
+                    out.push(LInstr::VReplaceI64 { reg: *reg, lane: *lane, src: s.h - 1 });
+                    self.pop_as(&mut s, Word, "VReplaceI64's value")?;
+                }
+                WInstr::VBin { op, dst, a, b } => {
+                    out.push(LInstr::VBin { op: *op, dst: *dst, a: *a, b: *b });
+                }
+                WInstr::VUn { op, dst, src } => {
+                    out.push(LInstr::VUn { op: *op, dst: *dst, src: *src });
+                }
+                WInstr::VBitmask { wide, reg } => {
+                    out.push(LInstr::VBitmask { wide: *wide, reg: *reg, dst: s.h });
+                    self.push(&mut s, Word);
                 }
                 WInstr::Block(b) | WInstr::Loop(b) => {
                     let looping = matches!(ins, WInstr::Loop(_));
@@ -406,6 +489,7 @@ pub fn lower_module(m: &WModule) -> Result<LModule, String> {
             body,
             is_tree: f.is_tree,
             tree_ops: f.uses_tree_ops(),
+            simd_ops: f.uses_simd(),
         });
     }
     Ok(LModule { fns, entry: m.entry, is_tree: m.is_tree, tree_ops, has_calls })

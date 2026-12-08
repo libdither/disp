@@ -561,6 +561,7 @@ fn try_lift_single(body: &[WInstr]) -> Option<PendingExpr> {
                     BinOp::Eq => WExpr::Eq,
                     BinOp::LtU => WExpr::LtU,
                     BinOp::LeU => WExpr::LeU,
+                    _ => return None,
                 };
                 stack.push(lift_binary(a, b, mk, WInstr::Bin(*op)));
             }
@@ -762,9 +763,7 @@ fn optimize_body(
                 pending.push(lift_binary(a, b, WExpr::TApply, WInstr::TApply));
             }
             WInstr::Bin(op) if pending.len() >= 2 => {
-                let b = pending.pop().unwrap();
-                let a = pending.pop().unwrap();
-                let mk: fn([Id; 2]) -> WExpr = match op {
+                let mk: Option<fn([Id; 2]) -> WExpr> = Some(match op {
                     BinOp::Add => WExpr::Add,
                     BinOp::Sub => WExpr::Sub,
                     BinOp::Mul => WExpr::Mul,
@@ -778,8 +777,15 @@ fn optimize_body(
                     BinOp::Eq => WExpr::Eq,
                     BinOp::LtU => WExpr::LtU,
                     BinOp::LeU => WExpr::LeU,
-                };
-                pending.push(lift_binary(a, b, mk, WInstr::Bin(*op)));
+                    _ => {
+                        flush(&mut pending, &mut out, stats);
+                        out.push(WInstr::Bin(*op));
+                        continue;
+                    }
+                });
+                let b = pending.pop().unwrap();
+                let a = pending.pop().unwrap();
+                pending.push(lift_binary(a, b, mk.unwrap(), WInstr::Bin(*op)));
             }
             WInstr::If(t, e) => {
                 if !pending.is_empty() {

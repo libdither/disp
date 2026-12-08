@@ -16,7 +16,8 @@ const shims: Record<string, string> = {
   'node:fs': fileURLToPath(new URL('./src/lib/disp/shims/fs.ts', import.meta.url)),
   'node:path': fileURLToPath(new URL('./src/lib/disp/shims/path.ts', import.meta.url)),
   'node:url': fileURLToPath(new URL('./src/lib/disp/shims/url.ts', import.meta.url)),
-  'node:crypto': fileURLToPath(new URL('./src/lib/disp/shims/crypto.ts', import.meta.url))
+  'node:crypto': fileURLToPath(new URL('./src/lib/disp/shims/crypto.ts', import.meta.url)),
+  'node:zlib': fileURLToPath(new URL('./src/lib/disp/shims/zlib.ts', import.meta.url))
 }
 
 function dispCompilerBridge(): Plugin {

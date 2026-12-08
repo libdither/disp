@@ -13,7 +13,7 @@
 //! One machine, two value types: `u64` for word programs (no arena, the same code as before
 //! the tree ops) and `WVal` for programs that need the session's arena.
 
-use super::{initial_memory_with, GResult, WFunc, WInstr, WModule, WResult, WStatus, WVal};
+use super::{initial_memory_with, GResult, WFunc, WInstr, WModule, WResult, WStatus, WVal, NUM_VREGS};
 use crate::arena::{Arena, Node, LEAF_ID};
 
 /// Lines in the simulated cache.
@@ -98,6 +98,7 @@ struct Machine<'a, V> {
     depth: u32,
     arena: Option<&'a mut Arena>,
     locals: Vec<V>,
+    vregs: Option<Box<[u128; NUM_VREGS]>>,
     stack: Vec<V>,
     mem: Vec<V>,
     fuel: u64,
@@ -154,6 +155,133 @@ impl<V: Val> Machine<'_, V> {
         Ok(idx as usize)
     }
 
+    #[inline]
+    fn vregs_mut(&mut self) -> &mut [u128; NUM_VREGS] {
+        self.vregs.get_or_insert_with(|| Box::new([0u128; NUM_VREGS]))
+    }
+
+    #[inline]
+    fn vreg_get(&self, r: u8) -> u128 {
+        self.vregs.as_deref().map_or(0, |v| v[r as usize])
+    }
+
+    /// Touch byte `addr + off` over `mem_words * 8` bytes, returning `(word_idx, bit_shift)`.
+    #[inline]
+    fn access_byte(&mut self, addr: u64, off: u64) -> Step<(usize, u32)> {
+        let byte_idx = addr.checked_add(off).filter(|&b| b < (self.mem_words as u64) * 8).ok_or(WStatus::Oob)?;
+        let word_idx = (byte_idx >> 3) as usize;
+        let line = (word_idx as u64) >> LINE_SHIFT;
+        let slot = (line as usize) & (CACHE_LINES - 1);
+        if self.cache[slot] != Some(line) {
+            self.misses += 1;
+            self.cache[slot] = Some(line);
+        }
+        Ok((word_idx, ((byte_idx & 7) * 8) as u32))
+    }
+
+    /// Touch 2 consecutive words (`addr + off`, `addr + off + 1`) for 128-bit SIMD load/store.
+    #[inline]
+    fn access_v128(&mut self, addr: u64, off: u64) -> Step<usize> {
+        let idx = addr
+            .checked_add(off)
+            .filter(|&i| i.checked_add(1).is_some_and(|i1| i1 < self.mem_words as u64))
+            .ok_or(WStatus::Oob)?;
+        for w in [idx, idx + 1] {
+            let line = w >> LINE_SHIFT;
+            let slot = (line as usize) & (CACHE_LINES - 1);
+            if self.cache[slot] != Some(line) {
+                self.misses += 1;
+                self.cache[slot] = Some(line);
+            }
+        }
+        Ok(idx as usize)
+    }
+
+    /// Out-of-line SIMD/byte-memory step so `exec()`'s debug stack frame stays tiny across deep `Call` recursion.
+    #[inline(never)]
+    fn exec_ext(&mut self, ins: &WInstr) -> Step<()> {
+        match ins {
+            WInstr::Un(op) => {
+                let a = self.pop_word()?;
+                self.stack.push(V::word(op.eval(a)));
+            }
+            WInstr::Load8U(off) => {
+                let addr = self.pop_word()?;
+                let (wi, sh) = self.access_byte(addr, *off)?;
+                let w = self.mem[wi].as_word(&mut self.arena)?;
+                self.stack.push(V::word((w >> sh) & 0xff));
+            }
+            WInstr::Store8(off) => {
+                let v = self.pop_word()? & 0xff;
+                let addr = self.pop_word()?;
+                let (wi, sh) = self.access_byte(addr, *off)?;
+                let w = self.mem[wi].as_word(&mut self.arena)?;
+                let next = (w & !(0xffu64 << sh)) | (v << sh);
+                self.mem[wi] = V::word(next);
+            }
+            WInstr::VLoad { reg, off } => {
+                let addr = self.pop_word()?;
+                let wi = self.access_v128(addr, *off)?;
+                let lo = self.mem[wi].as_word(&mut self.arena)?;
+                let hi = self.mem[wi + 1].as_word(&mut self.arena)?;
+                self.vregs_mut()[*reg as usize] = (lo as u128) | ((hi as u128) << 64);
+            }
+            WInstr::VStore { reg, off } => {
+                let addr = self.pop_word()?;
+                let wi = self.access_v128(addr, *off)?;
+                let v = self.vreg_get(*reg);
+                self.mem[wi] = V::word(v as u64);
+                self.mem[wi + 1] = V::word((v >> 64) as u64);
+            }
+            WInstr::VSplatF64(reg) | WInstr::VSplatI64(reg) => {
+                let w = self.pop_word()?;
+                self.vregs_mut()[*reg as usize] = (w as u128) | ((w as u128) << 64);
+            }
+            WInstr::VExtractF64 { reg, lane } | WInstr::VExtractI64 { reg, lane } => {
+                let v = self.vreg_get(*reg);
+                let w = if (*lane & 1) == 0 { v as u64 } else { (v >> 64) as u64 };
+                self.stack.push(V::word(w));
+            }
+            WInstr::VReplaceF64 { reg, lane } | WInstr::VReplaceI64 { reg, lane } => {
+                let w = self.pop_word()?;
+                let v = self.vreg_get(*reg);
+                self.vregs_mut()[*reg as usize] = if (*lane & 1) == 0 {
+                    (v & !0xffff_ffff_ffff_ffffu128) | (w as u128)
+                } else {
+                    (v & 0xffff_ffff_ffff_ffffu128) | ((w as u128) << 64)
+                };
+            }
+            WInstr::VBin { op, dst, a, b } => {
+                let (va, vb) = (self.vreg_get(*a), self.vreg_get(*b));
+                self.vregs_mut()[*dst as usize] = op.eval(va, vb);
+            }
+            WInstr::VUn { op, dst, src } => {
+                let va = self.vreg_get(*src);
+                self.vregs_mut()[*dst as usize] = op.eval(va);
+            }
+            WInstr::VBitmask { wide, reg } => {
+                let v = self.vreg_get(*reg);
+                let mask = if *wide {
+                    let bytes = v.to_le_bytes();
+                    let mut m = 0u64;
+                    for (i, &b) in bytes.iter().enumerate() {
+                        if (b & 0x80) != 0 {
+                            m |= 1u64 << i;
+                        }
+                    }
+                    m
+                } else {
+                    let b0 = ((v as u64) >> 63) & 1;
+                    let b1 = (((v >> 64) as u64) >> 63) & 1;
+                    b0 | (b1 << 1)
+                };
+                self.stack.push(V::word(mask));
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
     /// A labelled body (`Block`, `If`): a branch to it lands after it.
     fn labelled(&mut self, body: &[WInstr]) -> Step<Flow<V>> {
         Ok(match self.exec(body)? {
@@ -190,7 +318,7 @@ impl<V: Val> Machine<'_, V> {
                 WInstr::Bin(op) => {
                     let b = self.pop_word()?;
                     let a = self.pop_word()?;
-                    self.stack.push(V::word(op.eval(a, b).ok_or(WStatus::DivZero)?));
+                    self.stack.push(V::word(op.eval_checked(a, b)?));
                 }
                 WInstr::Load(off) => {
                     let addr = self.pop_word()?;
@@ -202,6 +330,22 @@ impl<V: Val> Machine<'_, V> {
                     let addr = self.pop_word()?;
                     let i = self.access(addr, *off)?;
                     self.mem[i] = v;
+                }
+                WInstr::Un(_)
+                | WInstr::Load8U(_)
+                | WInstr::Store8(_)
+                | WInstr::VLoad { .. }
+                | WInstr::VStore { .. }
+                | WInstr::VSplatF64(_)
+                | WInstr::VExtractF64 { .. }
+                | WInstr::VReplaceF64 { .. }
+                | WInstr::VSplatI64(_)
+                | WInstr::VExtractI64 { .. }
+                | WInstr::VReplaceI64 { .. }
+                | WInstr::VBin { .. }
+                | WInstr::VUn { .. }
+                | WInstr::VBitmask { .. } => {
+                    self.exec_ext(ins)?;
                 }
                 WInstr::Block(b) => match self.labelled(b)? {
                     Flow::Next => {}
@@ -245,6 +389,7 @@ impl<V: Val> Machine<'_, V> {
                     callee_locals[..arity].copy_from_slice(&self.stack[start..]);
                     self.stack.truncate(start);
                     let saved_locals = std::mem::replace(&mut self.locals, callee_locals);
+                    let saved_vregs = self.vregs.take();
                     let saved_stack = std::mem::replace(&mut self.stack, Vec::with_capacity(16));
                     self.depth += 1;
                     let res = match self.exec(&callee.body) {
@@ -254,6 +399,7 @@ impl<V: Val> Machine<'_, V> {
                     };
                     self.depth -= 1;
                     self.locals = saved_locals;
+                    self.vregs = saved_vregs;
                     self.stack = saved_stack;
                     let v = res?;
                     self.stack.push(v);
@@ -325,6 +471,7 @@ fn run<V: Val>(fns: &[WFunc], entry: usize, arena: Option<&mut Arena>, locals: V
         depth: 0,
         arena,
         locals,
+        vregs: None,
         stack: Vec::with_capacity(16),
         mem,
         fuel,
