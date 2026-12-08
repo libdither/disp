@@ -802,6 +802,11 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     `Module ${liftMod}.`,
     "",
   )
+  // Recognise named numeral constants (`FOO := 16`) when scanning partial applications like `foo(FOO, ...)`
+  const numeralConsts = new Map<string, number>()
+  for (const m of ctx.source.matchAll(/^[ \t]*(?:let\s+)?([A-Z][A-Z0-9_]*)\s*:=\s*(\d+)\b/gm)) {
+    numeralConsts.set(m[1]!, Number(m[2]!))
+  }
   for (const d of infos) {
     if (d.policy === "always" || d.policy === "skip") continue
     const h = hash(d.tree)
@@ -811,9 +816,11 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     registry.set(h, { d, pre: [] })
     // `foo(16)` is evaluated at compile time wherever the source writes it: recognise that closure
     if (d.rec === 0 && d.params.length >= 2 && d.goArg < 0 && !d.ho)
-      for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+),`, "g"))) {
-        const t = force(ctx.applyNumeral(d.tree, Number(m[1])))
-        if (!registry.has(hash(t))) registry.set(hash(t), { d, pre: [numeralSV(Number(m[1]))] })
+      for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+|[A-Z][A-Z0-9_]*),`, "g"))) {
+        const n = /^\d+$/.test(m[1]!) ? Number(m[1]!) : numeralConsts.get(m[1]!)
+        if (n === undefined) continue
+        const t = force(ctx.applyNumeral(d.tree, n))
+        if (!registry.has(hash(t))) registry.set(hash(t), { d, pre: [numeralSV(n)] })
       }
   }
   lean.push(`end ${liftMod}`, `end ${ns}`, "")

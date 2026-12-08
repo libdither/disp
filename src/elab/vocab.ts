@@ -35,7 +35,8 @@ export type SugarName =
   | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators and `[A] -> ...`
   | "Path"          // `a <-> b` / `a <->[T] b` cubical path type former
   | "Pair"          // `A * B` product type former
-  | "Either"        // `A + B` sum type former
+  | "Either"        // `A + B` sum type former (dispatches to `enum_merge` on schemas)
+  | "enum_merge"    // `s1 + s2` enum/effect schema merge target
   | "as"            // inline `(e : T)` verified type ascription combinator
   | "type_world"    // world sub-universe restricting legal type annotations in this scope
   | "seed_eff_root"      // pinned `T_0` algebraic-effect verifier (`check_module_eff`) in `core/kernel.lock.json`

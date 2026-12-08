@@ -105,6 +105,18 @@ export function decodeTypeDesc(t: Tree): Expr | null {
   return s.length > 0 ? { tag: "var", name: s } : null
 }
 
+const SCHEMA_TAGS = new Set(["RawSumSchema", "CheckedSumSchema", "TaggedSumSchema", "EnumSchema", "RecEnumSchema", "SchemaError"])
+
+/// Recognize a stem-wrapped enum/effect schema value (`t(pair("<tag>", ...))`).
+export function isSchemaTree(tree: Tree): boolean {
+  const c = elab.cs.classify?.(tree)
+  if (!c || c.tag !== "stem") return false
+  const f = classifyFork(c.child)
+  if (!f) return false
+  const tag = treeToString(f.left)
+  return tag !== undefined && SCHEMA_TAGS.has(tag)
+}
+
 /// Decode a native Disp declaration bundle:
 ///   `pair("Bundle", [pair(name, pair(value, pair(opt_type, meta_list))), ...])`
 /// where:
@@ -117,6 +129,8 @@ export function decodeTypeDesc(t: Tree): Expr | null {
 ///       * `pair("Params", paramNamesList)`
 ///       * `pair("Guard", guardTree)`
 export function bundleFromTree(tree: Tree): ResolvedRecord | undefined {
+  const errMsg = isTaggedFork(tree, "BundleError")
+  if (errMsg) throw new Error(treeToString(errMsg) ?? "export bundle error")
   const entries = isTaggedFork(tree, "Bundle")
   if (!entries) return undefined
   const fields: string[] = []

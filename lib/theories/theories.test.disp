@@ -138,7 +138,7 @@ test linear_check(Grade.GGraded(1), dup_pair) = false
 
 // ---- 7. Observational & Cubical Equality (`cubical.disp`) ----
 
-test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, PureOp.Check(128))) = true
+test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, ProofOp.Pure_Check(128))) = true
 test check_pathI(Nat, 3, 3, cub_refl(3)) = true
 test check_pathI(Nat, 0, 1, pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false
 test check_equiv(Bool, Bool, cub_bool_not_equiv) = true

@@ -610,6 +610,38 @@ Proof.
   - exact (evals_triage_fork (evals_K _ a) (evals_K t_cond_f b)).
 Qed.
 
+Lemma decode_branch_fn_sound {rho : list Tree} {sf tsf tv_br fv_br : Tree}
+  (h : decode_branch_fn_m sf = TStem (TFork tv_br fv_br)) (hsf : Den rho sf tsf) :
+  exists tth tel,
+    Den rho tv_br tth /\ Den rho fv_br tel /\
+    EvalsTo tsf TLeaf tth /\ (forall r, r <> TLeaf -> EvalsTo tsf r tel).
+Proof.
+  unfold decode_branch_fn_m in h.
+  sel_hyp h heq h1.
+  - injection h1 as <- <-.
+    apply tree_eq_inv in heq. rewrite heq in hsf. pose proof (den_conc_inv hsf) as ->.
+    exists t_cond_t, t_cond_f. repeat split; try (exact (DConc _ _)).
+    + exact cond_eval_true.
+    + intros r hr. exact (cond_eval_false hr).
+  - sel_hyp h1 hisel h2; [| discriminate h2].
+    injection h2 as <- <-. exact (is_sel_fn_sound hisel hsf).
+Qed.
+
+Lemma v_teq_lhs_sound {rho : list Tree} {v tv lhs : Tree}
+  (h : v_teq_lhs_m v = TStem lhs) (hv : Den rho v tv) :
+  exists tb, Den rho lhs tb /\ tv = tree_eq_c1 tb.
+Proof.
+  unfold v_teq_lhs_m in h.
+  sel_hyp h hc h1; [| discriminate h1].
+  sel_hyp h1 heqc h2; [| discriminate h2].
+  destruct (v_is_call_inv hc) as [p ->].
+  destruct (den_call_inv hv) as [fa [fb [ta [tb [-> [hfa [hfb heva]]]]]]].
+  simpl in heqc, h2. injection h2 as <-.
+  apply tree_eq_inv in heqc. rewrite heqc in hfa.
+  pose proof (den_conc_inv hfa) as ->.
+  exists tb. split; [exact hfb | exact (evalsTo_det _ _ _ _ heva (tree_eq_l1 tb))].
+Qed.
+
 Lemma K_eval_true (v : Tree) : EvalsTo (TFork TLeaf TLeaf) v tTrue.
 Proof. exact (evals_K TLeaf v). Qed.
 
@@ -1179,11 +1211,13 @@ Proof.
   - set (hbaseEq := ESCons _ (LSEq _ _ hda' hdb') hE).
     sel_goal heq; [exact hE |].
     sel_goal ha.
-    + destruct (and_inv ha) as [hsa _]. destruct (v_is_sym_inv hsa) as [ua ->].
+    + sel_goal hsub; [| exact hbaseEq].
+      destruct (v_is_sym_inv ha) as [ua ->].
       inversion hda'; subst.
       exact (ESCons _ (LSSubst _ _ H0 hdb') hbaseEq).
     + sel_goal hb; [| exact hbaseEq].
-      destruct (and_inv hb) as [hsb _]. destruct (v_is_sym_inv hsb) as [ub ->].
+      sel_goal hsub; [| exact hbaseEq].
+      destruct (v_is_sym_inv hb) as [ub ->].
       inversion hdb'; subst.
       exact (ESCons _ (LSSubst _ _ H0 hda') hbaseEq).
 Qed.
@@ -1563,12 +1597,9 @@ Proof.
               refine (sim_trans (sim_deliver hst (DCall _ (DConc _ _) hx' (tree_eq_l1 tx))) _).
               intros r hr. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (tree_eq_l1 tx) hr)).
            ++ sel_goal hteq2.
-              ** destruct (and_inv hteq2) as [hc heqc].
-                 destruct (v_is_call_inv hc) as [p ->].
-                 destruct (den_call_inv hf') as [fa [fb [ta [tb [-> [hfa [hfb heva]]]]]]].
-                 simpl in heqc. apply tree_eq_inv in heqc. rewrite heqc in hfa.
-                 pose proof (den_conc_inv hfa) as ->.
-                 pose proof (evalsTo_det _ _ _ _ heva (tree_eq_l1 tb)) as ->.
+              ** destruct (is_stem_inv hteq2) as [lhs hlhs].
+                 destruct (v_teq_lhs_sound hlhs hf') as [tb [hfb ->]].
+                 rewrite hlhs. simpl.
                  sel_goal heq1.
                  --- pose proof (proj1 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq1)) as ->.
                      refine (sim_trans (sim_deliver hst (DConc _ _)) _).
@@ -1633,12 +1664,9 @@ Proof.
               pose proof (evalsTo_det _ _ _ _ hy (tree_eq_l1 tx)) as ->.
               exact (inv_deliver hst (DCall _ (DConc _ _) hx' (tree_eq_l1 tx)) hd).
            ++ sel_goal hteq2.
-              ** destruct (and_inv hteq2) as [hc heqc].
-                 destruct (v_is_call_inv hc) as [p ->].
-                 destruct (den_call_inv hf') as [fa [fb [ta [tb [-> [hfa [hfb heva]]]]]]].
-                 simpl in heqc. apply tree_eq_inv in heqc. rewrite heqc in hfa.
-                 pose proof (den_conc_inv hfa) as ->.
-                 pose proof (evalsTo_det _ _ _ _ heva (tree_eq_l1 tb)) as ->.
+              ** destruct (is_stem_inv hteq2) as [lhs hlhs].
+                 destruct (v_teq_lhs_sound hlhs hf') as [tb [hfb ->]].
+                 rewrite hlhs. simpl.
                  sel_goal heq1.
                  --- pose proof (proj1 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq1)) as ->.
                      destruct (reaches_evals_inv hreach) as [y [hy hd]].
@@ -1750,12 +1778,9 @@ Lemma learn_stuck_sound {rho : list Tree} {M : nat} {env q w tq tw : Tree}
   EnvSat rho M (learn_stuck_m env q w).
 Proof.
   unfold learn_stuck_m. sel_goal hteq.
-  - destruct (and_inv hteq) as [hc heqc].
-    destruct (v_is_call_inv hc) as [p ->].
-    destruct (den_call_inv hq) as [fa [fb [ta [tb [-> [hfa [hfb heva]]]]]]].
-    simpl in heqc. apply tree_eq_inv in heqc. rewrite heqc in hfa.
-    pose proof (den_conc_inv hfa) as ->.
-    pose proof (evalsTo_det _ _ _ _ heva (tree_eq_l1 tb)) as ->.
+  - destruct (is_stem_inv hteq) as [lhs hlhs].
+    destruct (v_teq_lhs_sound hlhs hq) as [tb [hfb ->]].
+    rewrite hlhs. simpl.
     pose proof (evalsTo_det _ _ _ _ hev (tree_eq_l2 tb tw)) as htr.
     pose proof (tree_eq_inv _ _ (eq_sym htr)) as ->.
     exact (assume_eq_pair_sound hE hfb hw).

@@ -47,6 +47,11 @@ raw {
 		}
 		else { m }
 
+	/// Map every emitted op in an `Eff` computation through `f` (used by `Prism.lift_eff`).
+	rec eff_map_op := {m, f} =>
+		if (is_eff_op(m)) { eff_op(f(eff_op_val(m)), {r} => eff_map_op(eff_op_k(m)(r), f)) }
+		else { m }
+
 	// ---- Native `Eff` methods, `Handler` combinators, and `Effect.new` builder ----
 	impl Eff {
 		pure :: {r : Tree} -> Eff :=> eff_pure(r)
@@ -54,13 +59,20 @@ raw {
 		perform :: {op : Tree} -> Eff :=> perform(op)
 		bind :: {m : Eff, f : Tree -> Tree} -> Eff :=> eff_bind(m, f)
 		map_val :: {m : Eff, f : Tree -> Tree} -> Eff :=> eff_bind(m, {x} => eff_pure(f(x)))
-		/// Replace the continuation of an `eff_op` computation (e.g. `PureOp.Split(u).with_k(...)`)
+		/// Transform every op in `m` with `f` (e.g. lift an `Eff` via a `Prism`'s injection)
+		map_op :: {m : Eff, f : Tree -> Tree} -> Eff :=> eff_map_op(m, f)
+		/// Replace the continuation of an `eff_op` computation (e.g. `ProofOp.Pure_Split(u).with_k(...)`)
 		with_k :: {m : Eff, k : Tree -> Tree} -> Eff :=>
 			if (is_eff_op(m)) { eff_op(eff_op_val(m), k) } else { m }
 		/// Peel operations from `m` with progressive handler `h(op, k) -> Option(Eff)`
 		peel :: {m : Eff, h : Tree} -> Eff :=> peel(h, m)
 		/// Apply a handler `h` to computation `m`
 		handle :: {m : Eff, h : Tree} -> Tree :=> h(m)
+	}
+
+	impl Prism {
+		/// Lift an `Eff` computation/proof from a sub-effect into a union effect via `p.inj`
+		lift_eff :: {p : Tree, m : Eff} -> Eff :=> eff_map_op(m, p.fst)
 	}
 
 	let rec chain_handlers :: {hs : List(Tree)} -> Tree :=>
@@ -141,15 +153,16 @@ raw {
 		}
 
 	let build_effect :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=> {
-		let (schema_opt, s) := split_tagged_schema(spec)
-		let tag_of := pick_tagger(override_opt, schema_opt)
+		let norm := stem_child(normalize_schema(spec))
 		let dot_prefix := type_name.append(".")
-		if (is_fork(s) && s.fst == "RawSumSchema") {
-			bundle(build_eff_variants(true, tag_of, dot_prefix, type_name, s.snd, 0))
-		}
+		if (norm.fst == "SchemaError") { bundle_error(norm.snd) }
 		else {
-			let (_, _, _, _, vs) := s.snd
-			bundle(build_eff_variants(false, tag_of, dot_prefix, type_name, vs, 0))
+			let (is_raw, meta, schema_opt, vs) := norm.snd
+			let tag_of := pick_tagger(override_opt, schema_opt)
+			let stamped := stamp_variants(type_name, vs)
+			let schema_val := mk_enum_schema(is_raw, meta, t(tag_of), stamped)
+			let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			bundle(cons(schema_e, build_eff_variants(is_raw, tag_of, dot_prefix, type_name, vs, 0)))
 		}
 	}
 
