@@ -5,45 +5,43 @@ open use raw "guards.disp"
 open use "option.disp"
 open use "cmp.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "option.disp"
+raw open use raw "prelude.disp"
+raw open use raw "option.disp"
 
-	Nat.is_zero : Nat -> Bool := is_zero
-	Nat.is_succ : Nat -> Bool := is_succ
-	Nat.le : Nat -> Nat -> Bool := nat_le
-	Nat.lt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(succ(a), b)
+raw Nat.is_zero : Nat -> Bool := is_zero
+raw Nat.is_succ : Nat -> Bool := is_succ
+raw Nat.le : Nat -> Nat -> Bool := nat_le
+raw Nat.lt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(succ(a), b)
 
-	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.add : {a : Nat, b : Nat} -> Nat :=>
-		if (is_zero(a)) { b } else { succ(Nat.add(nat_pred(a), b)) }
+raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(Nat.add(nat_pred(a), b)) }
 
-	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.saturating_sub : {a : Nat, b : Nat} -> Nat :=>
-		if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { Nat.saturating_sub(nat_pred(a), nat_pred(b)) }
+raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.saturating_sub : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { Nat.saturating_sub(nat_pred(a), nat_pred(b)) }
 
-	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.checked_sub : {a : Nat, b : Nat} -> Option(Nat) :=>
-		if (is_zero(b)) { Some(a) }
-		else if (is_zero(a)) { None }
-		else { Nat.checked_sub(nat_pred(a), nat_pred(b)) }
+raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.checked_sub : {a : Nat, b : Nat} -> Option(Nat) :=>
+	if (is_zero(b)) { Some(a) }
+	else if (is_zero(a)) { None }
+	else { Nat.checked_sub(nat_pred(a), nat_pred(b)) }
 
-	guard(fn2_equiv_guard(Nat, Nat)) rec Nat.mul : {a : Nat, b : Nat} -> Nat :=>
-		if (is_zero(a)) { zero } else { Nat.add(b, Nat.mul(nat_pred(a), b)) }
+raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.mul : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { zero } else { Nat.add(b, Nat.mul(nat_pred(a), b)) }
 
-	rec Nat.dist : {a : Nat, b : Nat} -> Nat :=>
-		if (is_zero(a)) { b } else if (is_zero(b)) { a } else { Nat.dist(nat_pred(a), nat_pred(b)) }
+raw rec Nat.dist : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else if (is_zero(b)) { a } else { Nat.dist(nat_pred(a), nat_pred(b)) }
 
-	guard(fn_equiv_guard(Nat)) Nat.dbl : Nat -> Nat := {n} => Nat.add(n, n)
+raw guard(fn_equiv_guard(Nat)) Nat.dbl : Nat -> Nat := {n} => Nat.add(n, n)
 
-	rec Nat.halve : {n : Nat} -> Nat :=>
-		if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.halve(nat_pred(nat_pred(n)))) }
+raw rec Nat.halve : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { zero } else if (is_zero(nat_pred(n))) { zero } else { succ(Nat.halve(nat_pred(nat_pred(n)))) }
 
-	rec log2_go : {fuel : Nat, n : Nat} -> Nat :=>
-		if (is_zero(fuel) || is_zero(n) || is_zero(nat_pred(n))) { zero }
-		else { succ(log2_go(nat_pred(fuel), Nat.halve(n))) }
-	Nat.log2 : Nat -> Nat := {n} => log2_go(n, n)
+raw rec log2_go : {fuel : Nat, n : Nat} -> Nat :=>
+	if (is_zero(fuel) || is_zero(n) || is_zero(nat_pred(n))) { zero }
+	else { succ(log2_go(nat_pred(fuel), Nat.halve(n))) }
+raw Nat.log2 : Nat -> Nat := {n} => log2_go(n, n)
 
-	Nat.min : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { a } else { b }
-	Nat.max : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { b } else { a }
-}
+raw Nat.min : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { a } else { b }
+raw Nat.max : {a : Nat, b : Nat} -> Nat :=> if ((nat_le : Nat -> Nat -> Bool)(a, b)) { b } else { a }
 
 let nat_pow_spec := {base} => fix({self, exp} =>
 	if (is_zero(exp)) { 1 } else { Nat.mul(base, self(nat_pred(exp))) })

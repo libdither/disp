@@ -1205,6 +1205,15 @@ describe("export bundles, native enum, impl, match patterns, and method type pro
       { name: "Bag.put", isRaw: true },
       { name: "Bag.extra", isRaw: false },
     ])
+
+    // Single-record `open given K : T := d` desugars to `[given K : T := d, open K]`
+    const og = parseItems(`open given K : K.Any := use raw "typeset.disp" {}`)
+    expect(og.length).toBe(2)
+    expect(og[0].tag).toBe("field")
+    expect((og[0] as any).name).toBe("K")
+    expect((og[0] as any).head?.name).toBe("given")
+    expect(og[1].tag).toBe("open")
+    expect((og[1] as any).expr?.name).toBe("K")
   })
 
   it("parses impl Type { ... } blocks (prefixing methods, keeping lets private, and keeping `impl` usable as an identifier)", () => {

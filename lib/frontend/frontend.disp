@@ -5,48 +5,46 @@
 //     - Phase C (`parse.disp`): lossless `vm_lex`-backed Disp parser + `green_to_disp_items` + `scan_givens`
 //     - Phase D (`state.disp`, `module.disp`): pull-driven module frontend state machine (`front_step`)
 // lint-allow-file(no-tree-type, no-trivial-alias)
-raw {
-	open use raw "cir.disp"
-	open use raw "bracket.disp"
-	open use raw "readback.disp"
-	open use raw "expr.disp"
-	open use raw "parse.disp"
-	open use raw "state.disp"
-	open use raw "module.disp"
+raw open use raw "cir.disp"
+raw open use raw "bracket.disp"
+raw open use raw "readback.disp"
+raw open use raw "expr.disp"
+raw open use raw "parse.disp"
+raw open use raw "state.disp"
+raw open use raw "module.disp"
 
-	// Phase A
-	cir_core_to_tree := cir_core_to_tree
-	cir_to_tree := cir_to_tree
-	cir_eliminate := cir_eliminate
-	tree_subst := tree_subst
-	tree_readback := tree_readback
-	abstract_face := abstract_face
+// Phase A
+raw cir_core_to_tree := cir_core_to_tree
+raw cir_to_tree := cir_to_tree
+raw cir_eliminate := cir_eliminate
+raw tree_subst := tree_subst
+raw tree_readback := tree_readback
+raw abstract_face := abstract_face
 
-	// Phase B
-	mk_elab_env := mk_elab_env
-	elab_expr := elab_expr
-	elab_expr_to_tree := elab_expr_to_tree
+// Phase B
+raw mk_elab_env := mk_elab_env
+raw elab_expr := elab_expr
+raw elab_expr_to_tree := elab_expr_to_tree
 
-	// Phase C
-	disp_lex_table := disp_lex_table
-	disp_lex := disp_lex
-	parse_disp_tokens := parse_disp_tokens
-	parse_disp_source := parse_disp_source
-	scan_givens := scan_givens
-	green_to_disp_items := green_to_disp_items
+// Phase C
+raw disp_lex_table := disp_lex_table
+raw disp_lex := disp_lex
+raw parse_disp_tokens := parse_disp_tokens
+raw parse_disp_source := parse_disp_source
+raw scan_givens := scan_givens
+raw green_to_disp_items := green_to_disp_items
 
-	// Phase D
-	mk_mod_art := mk_mod_art
-	art_exports := art_exports
-	art_rec_meta := art_rec_meta
-	art_tests := art_tests
-	art_deltas := art_deltas
-	mk_front_config := mk_front_config
-	mk_front_config_vocab := mk_front_config_vocab
-	front_start_items := front_start_items
-	front_start_source := front_start_source
-	front_step := front_step
-	front_supply_module := front_supply_module
-	front_verify_ok := front_verify_ok
-	front_run_local := front_run_local
-}
+// Phase D
+raw mk_mod_art := mk_mod_art
+raw art_exports := art_exports
+raw art_rec_meta := art_rec_meta
+raw art_tests := art_tests
+raw art_deltas := art_deltas
+raw mk_front_config := mk_front_config
+raw mk_front_config_vocab := mk_front_config_vocab
+raw front_start_items := front_start_items
+raw front_start_source := front_start_source
+raw front_step := front_step
+raw front_supply_module := front_supply_module
+raw front_verify_ok := front_verify_ok
+raw front_run_local := front_run_local

@@ -7,91 +7,89 @@
 // providing dedicated cert-generators emitting `H_BASE`/`H_IND` `Eff` proofs
 // verified directly by the pinned `T_0` handler stack.
 
-raw {
-	open use raw "../../core/primitives.disp"
-	open use raw "../../core/eff.disp"
-	open use raw "../../core/sym_machine.disp"
-	open use "../../core/kernel.disp"
-	open use raw "auto.disp"
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "auto.disp"
 
-	// ---- 1. Semantic Cubical & Observational Type Formers ----
+// ---- 1. Semantic Cubical & Observational Type Formers ----
 
-	Interval := {x} => Bool(x)
-	I0 := false
-	I1 := true
+raw Interval := {x} => Bool(x)
+raw I0 := false
+raw I1 := true
 
-	/// Equivalence `A ≃ B`: `(to, from, left_inv, right_inv)`
-	Equiv := {A, B} =>
-		Sigma(Fn(A, B), {f} =>
-			Sigma(Fn(B, A), {g} =>
-				Pair(Pi(A, {a} => Eq(g(f(a)), a)), Pi(B, {b} => Eq(f(g(b)), b)))))
+/// Equivalence `A ≃ B`: `(to, from, left_inv, right_inv)`
+raw Equiv := {A, B} =>
+	Sigma(Fn(A, B), {f} =>
+		Sigma(Fn(B, A), {g} =>
+			Pair(Pi(A, {a} => Eq(g(f(a)), a)), Pi(B, {b} => Eq(f(g(b)), b)))))
 
-	/// Endpoint-indexed interval path `PathI(A, x, y)`
-	PathI := {A, x, y} =>
-		Sigma(Fn(Interval, A), {p} => Pair(Eq(p(I0), x), Pair(Eq(p(I1), y), Eq(x, y))))
+/// Endpoint-indexed interval path `PathI(A, x, y)`
+raw PathI := {A, x, y} =>
+	Sigma(Fn(Interval, A), {p} => Pair(Eq(p(I0), x), Pair(Eq(p(I1), y), Eq(x, y))))
 
-	/// Pointwise function path (observational funext)
-	PathFn := {A, _B, f, g} => Pi(A, {a} => Eq(f(a), g(a)))
+/// Pointwise function path (observational funext)
+raw PathFn := {A, _B, f, g} => Pi(A, {a} => Eq(f(a), g(a)))
 
-	/// Observational `Path(T, x, y)` (funext on `Pi`, pair-eta on `Sigma`, `Equiv` on `Universe`)
-	rec ObsPath := {T, x, y} =>
-		if let Stem(af) = Ty.wait_pair(nil, Sigma_h, v_conc(T)) {
-			let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
-			Pair(ObsPath(A, x.fst, y.fst), ObsPath(fam(x.fst), x.snd, y.snd))
-		}
-		else if (is_stem(Ty.univ_level(nil, v_conc(T)))) { Equiv(x, y) }
-		else if let Stem(af) = Ty.wait_pair(nil, Pi_h, v_conc(T)) {
-			let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
-			Pi(A, {a} => ObsPath(fam(a), x(a), y(a)))
-		}
-		else { Eq(x, y) }
+/// Observational `Path(T, x, y)` (funext on `Pi`, pair-eta on `Sigma`, `Equiv` on `Universe`)
+raw rec ObsPath := {T, x, y} =>
+	if let Stem(af) = Ty.wait_pair(nil, Sigma_h, v_conc(T)) {
+		let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
+		Pair(ObsPath(A, x.fst, y.fst), ObsPath(fam(x.fst), x.snd, y.snd))
+	}
+	else if (is_stem(Ty.univ_level(nil, v_conc(T)))) { Equiv(x, y) }
+	else if let Stem(af) = Ty.wait_pair(nil, Pi_h, v_conc(T)) {
+		let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
+		Pi(A, {a} => ObsPath(fam(a), x(a), y(a)))
+	}
+	else { Eq(x, y) }
 
-	// ---- 2. Standard Cubical Combinators ----
+// ---- 2. Standard Cubical Combinators ----
 
-	cub_refl := {x} => pair({_i} => x, pair(t, pair(t, t)))
-	cub_id_equiv := pair({x} => x, pair({x} => x, pair({_a} => t, {_b} => t)))
-	cub_bool_not_equiv := pair(not, pair(not, pair({_a} => t, {_b} => t)))
-	cub_coe := {e, a} => e.fst(a)
+raw cub_refl := {x} => pair({_i} => x, pair(t, pair(t, t)))
+raw cub_id_equiv := pair({x} => x, pair({x} => x, pair({_a} => t, {_b} => t)))
+raw cub_bool_not_equiv := pair(not, pair(not, pair({_a} => t, {_b} => t)))
+raw cub_coe := {e, a} => e.fst(a)
 
-	// ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
+// ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
 
-	let check2 := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+raw let check2 := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
 
-	/// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
-	cert_pathI_refl := {_A, _x, pf_x} =>
+/// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
+raw cert_pathI_refl := {_A, _x, pf_x} =>
+	check2(128,
+		ProofOp.Pi_Check(64).with_k({_i} => pf_x),
 		check2(128,
-			ProofOp.Pi_Check(64).with_k({_i} => pf_x),
-			check2(128,
-				ProofOp.Pure_Check(64),
-				check2(128, ProofOp.Pure_Check(64), ProofOp.Pure_Check(64))))
+			ProofOp.Pure_Check(64),
+			check2(128, ProofOp.Pure_Check(64), ProofOp.Pure_Check(64))))
 
-	/// Cert-generator for any `Equiv(A, B)` witness `e`
-	cert_equiv := {A, B, e} =>
-		auto_cert_row(ROW_IND, 5, 4096, Equiv(A, B), e)
+/// Cert-generator for any `Equiv(A, B)` witness `e`
+raw cert_equiv := {A, B, e} =>
+	auto_cert_row(ROW_IND, 5, 4096, Equiv(A, B), e)
 
-	check_equiv := {A, B, e} => {
-		let pf_o := cert_equiv(A, B, e)
-		if (is_stem(pf_o)) { check_eff(H_IND, 4096, Equiv(A, B), e, stem_child(pf_o)) }
-		else { false }
-	}
+raw check_equiv := {A, B, e} => {
+	let pf_o := cert_equiv(A, B, e)
+	if (is_stem(pf_o)) { check_eff(H_IND, 4096, Equiv(A, B), e, stem_child(pf_o)) }
+	else { false }
+}
 
-	/// Cert-generator for `ObsPath(T, x, y)` (funext / pair-eta / univalence `Equiv`)
-	cert_obs_path := {T, x, y, w} =>
-		auto_cert_row(ROW_IND, 5, 4096, ObsPath(T, x, y), w)
+/// Cert-generator for `ObsPath(T, x, y)` (funext / pair-eta / univalence `Equiv`)
+raw cert_obs_path := {T, x, y, w} =>
+	auto_cert_row(ROW_IND, 5, 4096, ObsPath(T, x, y), w)
 
-	check_obs_path := {T, x, y, w} => {
-		let pf_o := cert_obs_path(T, x, y, w)
-		if (is_stem(pf_o)) { check_eff(H_IND, 4096, ObsPath(T, x, y), w, stem_child(pf_o)) }
-		else { false }
-	}
+raw check_obs_path := {T, x, y, w} => {
+	let pf_o := cert_obs_path(T, x, y, w)
+	if (is_stem(pf_o)) { check_eff(H_IND, 4096, ObsPath(T, x, y), w, stem_child(pf_o)) }
+	else { false }
+}
 
-	/// Cert-generator for `PathI(A, x, y)`
-	cert_pathI := {A, x, y, p} =>
-		auto_cert_row(ROW_IND, 5, 4096, PathI(A, x, y), p)
+/// Cert-generator for `PathI(A, x, y)`
+raw cert_pathI := {A, x, y, p} =>
+	auto_cert_row(ROW_IND, 5, 4096, PathI(A, x, y), p)
 
-	check_pathI := {A, x, y, p} => {
-		let pf_o := cert_pathI(A, x, y, p)
-		if (is_stem(pf_o)) { check_eff(H_IND, 4096, PathI(A, x, y), p, stem_child(pf_o)) }
-		else { false }
-	}
+raw check_pathI := {A, x, y, p} => {
+	let pf_o := cert_pathI(A, x, y, p)
+	if (is_stem(pf_o)) { check_eff(H_IND, 4096, PathI(A, x, y), p, stem_child(pf_o)) }
+	else { false }
 }

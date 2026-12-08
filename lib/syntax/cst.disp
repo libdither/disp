@@ -10,557 +10,555 @@
 // multi-char symbols come from `collect_lits(g)` and sync boundaries come from `first_set(g, slot)`.
 
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../list.disp"
-	open use raw "../option.disp"
-	open use raw "syn.disp"
-	open use raw "interp.disp"
-	open use raw "alg.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "syn.disp"
+raw open use raw "interp.disp"
+raw open use raw "alg.disp"
 
-	// ---- 1. Lossless Trivia, Green Tokens, Green CST, and Diagnostics
+// ---- 1. Lossless Trivia, Green Tokens, Green CST, and Diagnostics
 
-	/// Trivia piece: whitespace, line comment, or block comment (exact raw bytes).
-	triv_ws        := {s} => pair("Ws", s)
-	triv_line_cmt  := {s} => pair("LineCmt", s)
-	triv_block_cmt := {s} => pair("BlockCmt", s)
+/// Trivia piece: whitespace, line comment, or block comment (exact raw bytes).
+raw triv_ws        := {s} => pair("Ws", s)
+raw triv_line_cmt  := {s} => pair("LineCmt", s)
+raw triv_block_cmt := {s} => pair("BlockCmt", s)
 
-	triv_text := {tr} => tr.snd
+raw triv_text := {tr} => tr.snd
 
-	/// Concrete lossless token: `pair("GTok", [lead_trivia, kind, raw_text, trail_trivia, start, end])`.
-	gtok := {lead, kind, text, trail, s_off, e_off} =>
-		pair("GTok", [lead, kind, text, trail, s_off, e_off])
+/// Concrete lossless token: `pair("GTok", [lead_trivia, kind, raw_text, trail_trivia, start, end])`.
+raw gtok := {lead, kind, text, trail, s_off, e_off} =>
+	pair("GTok", [lead, kind, text, trail, s_off, e_off])
 
-	let rec list_nth_c := {xs, idx} =>
-		if (is_nil(xs)) { t }
-		else if (is_zero(idx)) { head(xs) }
-		else { list_nth_c(tail(xs), nat_pred(idx)) }
+raw let rec list_nth_c := {xs, idx} =>
+	if (is_nil(xs)) { t }
+	else if (is_zero(idx)) { head(xs) }
+	else { list_nth_c(tail(xs), nat_pred(idx)) }
 
-	gtok_lead  := {tk} => list_nth_c(tk.snd, 0)
-	gtok_kind  := {tk} => list_nth_c(tk.snd, 1)
-	gtok_text  := {tk} => list_nth_c(tk.snd, 2)
-	gtok_trail := {tk} => list_nth_c(tk.snd, 3)
-	gtok_start := {tk} => list_nth_c(tk.snd, 4)
-	gtok_end   := {tk} => list_nth_c(tk.snd, 5)
+raw gtok_lead  := {tk} => list_nth_c(tk.snd, 0)
+raw gtok_kind  := {tk} => list_nth_c(tk.snd, 1)
+raw gtok_text  := {tk} => list_nth_c(tk.snd, 2)
+raw gtok_trail := {tk} => list_nth_c(tk.snd, 3)
+raw gtok_start := {tk} => list_nth_c(tk.snd, 4)
+raw gtok_end   := {tk} => list_nth_c(tk.snd, 5)
 
-	/// Green CST nodes (every source byte lives in `GLeaf`, `GError`, or `GEscape`; `GMissing` is 0-width).
-	g_leaf    := {tok} => pair("GLeaf", tok)
-	g_node    := {slot, children} => pair("GNode", pair(slot, children))
-	g_missing := {expected, off} => pair("GMissing", pair(expected, off))
-	g_error   := {toks, msg, off} => pair("GError", [toks, msg, off])
-	g_escape  := {toks, cmt} => pair("GEscape", pair(toks, cmt))
+/// Green CST nodes (every source byte lives in `GLeaf`, `GError`, or `GEscape`; `GMissing` is 0-width).
+raw g_leaf    := {tok} => pair("GLeaf", tok)
+raw g_node    := {slot, children} => pair("GNode", pair(slot, children))
+raw g_missing := {expected, off} => pair("GMissing", pair(expected, off))
+raw g_error   := {toks, msg, off} => pair("GError", [toks, msg, off])
+raw g_escape  := {toks, cmt} => pair("GEscape", pair(toks, cmt))
 
-	/// Diagnostic record: `pair("Diag", [offset, expected_list, found_str, msg])`.
-	cst_diag := {off, exp, fnd, msg} => pair("Diag", [off, exp, fnd, msg])
+/// Diagnostic record: `pair("Diag", [offset, expected_list, found_str, msg])`.
+raw cst_diag := {off, exp, fnd, msg} => pair("Diag", [off, exp, fnd, msg])
 
-	// ---- 2. Total Flattening (`Green -> Str`)
+// ---- 2. Total Flattening (`Green -> Str`)
 
-	let rec str_concat_c := {xs} =>
+raw let rec str_concat_c := {xs} =>
+	if (is_nil(xs)) { [] }
+	else { append(head(xs), str_concat_c(tail(xs))) }
+
+raw flatten_trivia := {ts} => str_concat_c(map(ts, triv_text))
+
+raw flatten_gtok := {tk} =>
+	append(flatten_trivia(gtok_lead(tk)), append(gtok_text(tk), flatten_trivia(gtok_trail(tk))))
+
+raw flatten_gtoks := {tks} => str_concat_c(map(tks, flatten_gtok))
+
+raw flatten_green_with := {app, ftok, ftoks} => {
+	let concat_with := fix({go, xs} =>
 		if (is_nil(xs)) { [] }
-		else { append(head(xs), str_concat_c(tail(xs))) }
-
-	flatten_trivia := {ts} => str_concat_c(map(ts, triv_text))
-
-	flatten_gtok := {tk} =>
-		append(flatten_trivia(gtok_lead(tk)), append(gtok_text(tk), flatten_trivia(gtok_trail(tk))))
-
-	flatten_gtoks := {tks} => str_concat_c(map(tks, flatten_gtok))
-
-	flatten_green_with := {app, ftok, ftoks} => {
-		let concat_with := fix({go, xs} =>
-			if (is_nil(xs)) { [] }
-			else if (is_nil(tail(xs))) { head(xs) }
-			else { app(head(xs), go(tail(xs))) })
-		fix({self, node} => {
-			let (tag, pay) := node
-			if (tag == "GLeaf") { ftok(pay) }
-			else if (tag == "GNode") { concat_with(map(pay.snd, self)) }
-			else if (tag == "GMissing") { [] }
-			else if (tag == "GError") { ftoks(list_nth_c(pay, 0)) }
-			else if (tag == "GEscape") { ftoks(pay.fst) }
-			else { [] }
-		})
-	}
-
-	flatten_green := flatten_green_with(append, flatten_gtok, flatten_gtoks)
-
-	/// Collect all `GMissing` expected strings inside a Green CST (useful for tests & diagnostics).
-	rec collect_missing := {node} => {
+		else if (is_nil(tail(xs))) { head(xs) }
+		else { app(head(xs), go(tail(xs))) })
+	fix({self, node} => {
 		let (tag, pay) := node
-		if (tag == "GMissing") { [pay.fst] }
-		else if (tag == "GNode") { concat(map(pay.snd, collect_missing)) }
+		if (tag == "GLeaf") { ftok(pay) }
+		else if (tag == "GNode") { concat_with(map(pay.snd, self)) }
+		else if (tag == "GMissing") { [] }
+		else if (tag == "GError") { ftoks(list_nth_c(pay, 0)) }
+		else if (tag == "GEscape") { ftoks(pay.fst) }
 		else { [] }
+	})
+}
+
+raw flatten_green := flatten_green_with(append, flatten_gtok, flatten_gtoks)
+
+/// Collect all `GMissing` expected strings inside a Green CST (useful for tests & diagnostics).
+raw rec collect_missing := {node} => {
+	let (tag, pay) := node
+	if (tag == "GMissing") { [pay.fst] }
+	else if (tag == "GNode") { concat(map(pay.snd, collect_missing)) }
+	else { [] }
+}
+
+/// Count `GError` nodes inside a Green CST.
+raw let rec nat_add_c := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_c(nat_pred(a), b)) }
+raw let rec sum_nats := {xs} => if (is_nil(xs)) { 0 } else { nat_add_c(head(xs), sum_nats(tail(xs))) }
+
+raw rec count_errors := {node} => {
+	let (tag, pay) := node
+	if (tag == "GError") { 1 }
+	else if (tag == "GNode") { sum_nats(map(pay.snd, count_errors)) }
+	else { 0 }
+}
+
+// ---- 3. Character & Prefix Helpers
+
+raw let is_ws_c := {c} => c == 32 || c == 10 || c == 9 || c == 13
+
+raw let is_digit_c := {c} =>
+	c == 48 || c == 49 || c == 50 || c == 51 || c == 52
+	|| c == 53 || c == 54 || c == 55 || c == 56 || c == 57
+
+raw let is_alpha_c := {c} =>
+	c == 95
+	|| c == 97 || c == 98 || c == 99 || c == 100 || c == 101
+	|| c == 102 || c == 103 || c == 104 || c == 105 || c == 106
+	|| c == 107 || c == 108 || c == 109 || c == 110 || c == 111
+	|| c == 112 || c == 113 || c == 114 || c == 115 || c == 116
+	|| c == 117 || c == 118 || c == 119 || c == 120 || c == 121 || c == 122
+	|| c == 65 || c == 66 || c == 67 || c == 68 || c == 69
+	|| c == 70 || c == 71 || c == 72 || c == 73 || c == 74
+	|| c == 75 || c == 76 || c == 77 || c == 78 || c == 79
+	|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
+	|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
+
+raw let is_id_cont_c := {c} => is_alpha_c(c) || is_digit_c(c) || c == 46
+
+raw let rec nat_gt_c := {a, b} =>
+	if (is_zero(a)) { false }
+	else if (is_zero(b)) { true }
+	else { nat_gt_c(nat_pred(a), nat_pred(b)) }
+
+raw let rec str_len_c := {s} => if (is_nil(s)) { 0 } else { succ(str_len_c(tail(s))) }
+
+raw let rec strip_prefix := {pre, cs} =>
+	if (is_nil(pre)) { Some(cs) }
+	else if (is_nil(cs)) { None }
+	else if (head(pre) == head(cs)) { strip_prefix(tail(pre), tail(cs)) }
+	else { None }
+
+raw let is_symbol_lit := {lit} =>
+	not(is_nil(lit)) && not(is_alpha_c(head(lit))) && not(is_digit_c(head(lit)))
+
+raw let rec insert_by_len_desc := {s, xs} =>
+	if (is_nil(xs)) { [s] }
+	else if (nat_gt_c(str_len_c(s), str_len_c(head(xs)))) { cons(s, xs) }
+	else { cons(head(xs), insert_by_len_desc(s, tail(xs))) }
+
+raw let rec sort_by_len_desc := {xs} =>
+	if (is_nil(xs)) { [] }
+	else { insert_by_len_desc(head(xs), sort_by_len_desc(tail(xs))) }
+
+raw let rec filter_multi_syms := {xs} =>
+	if (is_nil(xs)) { [] }
+	else {
+		let h := head(xs)
+		if (is_symbol_lit(h) && nat_gt_c(str_len_c(h), 1)) {
+			cons(h, filter_multi_syms(tail(xs)))
+		} else { filter_multi_syms(tail(xs)) }
 	}
 
-	/// Count `GError` nodes inside a Green CST.
-	let rec nat_add_c := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_c(nat_pred(a), b)) }
-	let rec sum_nats := {xs} => if (is_nil(xs)) { 0 } else { nat_add_c(head(xs), sum_nats(tail(xs))) }
+// ---- 4. Grammar-Derived Lexer Config (`LexCfg`) & Lossless Lexer (`lex_cst`)
 
-	rec count_errors := {node} => {
-		let (tag, pay) := node
-		if (tag == "GError") { 1 }
-		else if (tag == "GNode") { sum_nats(map(pay.snd, count_errors)) }
-		else { 0 }
-	}
+/// Lexer configuration derived from a grammar + language comment delimiters.
+raw mk_lex_cfg := {syms_desc, line_cmt, block_open, block_close} =>
+	pair("LexCfg", [syms_desc, line_cmt, block_open, block_close])
 
-	// ---- 3. Character & Prefix Helpers
+raw lex_cfg_syms  := {cfg} => list_nth_c(cfg.snd, 0)
+raw lex_cfg_lcmt  := {cfg} => list_nth_c(cfg.snd, 1)
+raw lex_cfg_bopen := {cfg} => list_nth_c(cfg.snd, 2)
+raw lex_cfg_bclose := {cfg} => list_nth_c(cfg.snd, 3)
 
-	let is_ws_c := {c} => c == 32 || c == 10 || c == 9 || c == 13
+/// Derive a maximal-munch `LexCfg` directly from any `Syn` grammar + extra extension tokens.
+raw lex_cfg_from_grammar := {g, extra_syms, line_cmt, block_open, block_close} => {
+	let all_lits := dedup(append(collect_lits(g), extra_syms))
+	let syms := sort_by_len_desc(filter_multi_syms(all_lits))
+	mk_lex_cfg(syms, line_cmt, block_open, block_close)
+}
 
-	let is_digit_c := {c} =>
-		c == 48 || c == 49 || c == 50 || c == 51 || c == 52
-		|| c == 53 || c == 54 || c == 55 || c == 56 || c == 57
+raw let rec take_ws := {cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (is_ws_c(head(cs))) { take_ws(tail(cs), succ(pos), cons(head(cs), acc)) }
+	else { pair(pair(reverse(acc), pos), cs) }
 
-	let is_alpha_c := {c} =>
-		c == 95
-		|| c == 97 || c == 98 || c == 99 || c == 100 || c == 101
-		|| c == 102 || c == 103 || c == 104 || c == 105 || c == 106
-		|| c == 107 || c == 108 || c == 109 || c == 110 || c == 111
-		|| c == 112 || c == 113 || c == 114 || c == 115 || c == 116
-		|| c == 117 || c == 118 || c == 119 || c == 120 || c == 121 || c == 122
-		|| c == 65 || c == 66 || c == 67 || c == 68 || c == 69
-		|| c == 70 || c == 71 || c == 72 || c == 73 || c == 74
-		|| c == 75 || c == 76 || c == 77 || c == 78 || c == 79
-		|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
-		|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
+raw let rec take_until_nl := {cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (head(cs) == 10) { pair(pair(reverse(acc), pos), cs) }
+	else { take_until_nl(tail(cs), succ(pos), cons(head(cs), acc)) }
 
-	let is_id_cont_c := {c} => is_alpha_c(c) || is_digit_c(c) || c == 46
-
-	let rec nat_gt_c := {a, b} =>
-		if (is_zero(a)) { false }
-		else if (is_zero(b)) { true }
-		else { nat_gt_c(nat_pred(a), nat_pred(b)) }
-
-	let rec str_len_c := {s} => if (is_nil(s)) { 0 } else { succ(str_len_c(tail(s))) }
-
-	let rec strip_prefix := {pre, cs} =>
-		if (is_nil(pre)) { Some(cs) }
-		else if (is_nil(cs)) { None }
-		else if (head(pre) == head(cs)) { strip_prefix(tail(pre), tail(cs)) }
-		else { None }
-
-	let is_symbol_lit := {lit} =>
-		not(is_nil(lit)) && not(is_alpha_c(head(lit))) && not(is_digit_c(head(lit)))
-
-	let rec insert_by_len_desc := {s, xs} =>
-		if (is_nil(xs)) { [s] }
-		else if (nat_gt_c(str_len_c(s), str_len_c(head(xs)))) { cons(s, xs) }
-		else { cons(head(xs), insert_by_len_desc(s, tail(xs))) }
-
-	let rec sort_by_len_desc := {xs} =>
-		if (is_nil(xs)) { [] }
-		else { insert_by_len_desc(head(xs), sort_by_len_desc(tail(xs))) }
-
-	let rec filter_multi_syms := {xs} =>
-		if (is_nil(xs)) { [] }
-		else {
-			let h := head(xs)
-			if (is_symbol_lit(h) && nat_gt_c(str_len_c(h), 1)) {
-				cons(h, filter_multi_syms(tail(xs)))
-			} else { filter_multi_syms(tail(xs)) }
+raw let rec take_until_close := {bclose, cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else {
+		let hit := strip_prefix(bclose, cs)
+		if (hit.fst == "Some") {
+			let end_p := nat_add_c(pos, str_len_c(bclose))
+			pair(pair(append(reverse(acc), bclose), end_p), hit.snd)
+		} else {
+			take_until_close(bclose, tail(cs), succ(pos), cons(head(cs), acc))
 		}
-
-	// ---- 4. Grammar-Derived Lexer Config (`LexCfg`) & Lossless Lexer (`lex_cst`)
-
-	/// Lexer configuration derived from a grammar + language comment delimiters.
-	mk_lex_cfg := {syms_desc, line_cmt, block_open, block_close} =>
-		pair("LexCfg", [syms_desc, line_cmt, block_open, block_close])
-
-	lex_cfg_syms  := {cfg} => list_nth_c(cfg.snd, 0)
-	lex_cfg_lcmt  := {cfg} => list_nth_c(cfg.snd, 1)
-	lex_cfg_bopen := {cfg} => list_nth_c(cfg.snd, 2)
-	lex_cfg_bclose := {cfg} => list_nth_c(cfg.snd, 3)
-
-	/// Derive a maximal-munch `LexCfg` directly from any `Syn` grammar + extra extension tokens.
-	lex_cfg_from_grammar := {g, extra_syms, line_cmt, block_open, block_close} => {
-		let all_lits := dedup(append(collect_lits(g), extra_syms))
-		let syms := sort_by_len_desc(filter_multi_syms(all_lits))
-		mk_lex_cfg(syms, line_cmt, block_open, block_close)
 	}
 
-	let rec take_ws := {cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (is_ws_c(head(cs))) { take_ws(tail(cs), succ(pos), cons(head(cs), acc)) }
-		else { pair(pair(reverse(acc), pos), cs) }
+raw let rec starts_with_disp_marker := {cs} =>
+	if (is_nil(cs)) { false }
+	else if (is_ws_c(head(cs))) { starts_with_disp_marker(tail(cs)) }
+	else { strip_prefix("@disp", cs).fst == "Some" }
 
-	let rec take_until_nl := {cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (head(cs) == 10) { pair(pair(reverse(acc), pos), cs) }
-		else { take_until_nl(tail(cs), succ(pos), cons(head(cs), acc)) }
-
-	let rec take_until_close := {bclose, cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else {
-			let hit := strip_prefix(bclose, cs)
-			if (hit.fst == "Some") {
-				let end_p := nat_add_c(pos, str_len_c(bclose))
-				pair(pair(append(reverse(acc), bclose), end_p), hit.snd)
+raw let rec lex_trivia := {cfg, cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (is_ws_c(head(cs))) {
+		let wr := take_ws(cs, pos, [])
+		let (txt, p1) := wr.fst
+		lex_trivia(cfg, wr.snd, p1, cons(triv_ws(txt), acc))
+	} else {
+		let lcmt := lex_cfg_lcmt(cfg)
+		let bopen := lex_cfg_bopen(cfg)
+		let bclose := lex_cfg_bclose(cfg)
+		let hit_l := if (not(is_nil(lcmt))) { strip_prefix(lcmt, cs) } else { None }
+		if (hit_l.fst == "Some" && not(starts_with_disp_marker(hit_l.snd))) {
+			let cr := take_until_nl(hit_l.snd, nat_add_c(pos, str_len_c(lcmt)), reverse(lcmt))
+			let (txt, p1) := cr.fst
+			lex_trivia(cfg, cr.snd, p1, cons(triv_line_cmt(txt), acc))
+		} else {
+			let hit_b := if (not(is_nil(bopen))) { strip_prefix(bopen, cs) } else { None }
+			if (hit_b.fst == "Some" && not(starts_with_disp_marker(hit_b.snd))) {
+				let br := take_until_close(bclose, hit_b.snd, nat_add_c(pos, str_len_c(bopen)), reverse(bopen))
+				let (txt, p1) := br.fst
+				lex_trivia(cfg, br.snd, p1, cons(triv_block_cmt(txt), acc))
 			} else {
-				take_until_close(bclose, tail(cs), succ(pos), cons(head(cs), acc))
+				pair(pair(reverse(acc), pos), cs)
 			}
 		}
+	}
 
-	let rec starts_with_disp_marker := {cs} =>
-		if (is_nil(cs)) { false }
-		else if (is_ws_c(head(cs))) { starts_with_disp_marker(tail(cs)) }
-		else { strip_prefix("@disp", cs).fst == "Some" }
+raw let rec match_multi_sym := {syms, cs} =>
+	if (is_nil(syms)) { None }
+	else {
+		let s := head(syms)
+		let hit := strip_prefix(s, cs)
+		if (hit.fst == "Some") { Some(pair(s, hit.snd)) }
+		else { match_multi_sym(tail(syms), cs) }
+	}
 
-	let rec lex_trivia := {cfg, cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (is_ws_c(head(cs))) {
-			let wr := take_ws(cs, pos, [])
-			let (txt, p1) := wr.fst
-			lex_trivia(cfg, wr.snd, p1, cons(triv_ws(txt), acc))
+raw let rec take_digits := {cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (is_digit_c(head(cs))) { take_digits(tail(cs), succ(pos), cons(head(cs), acc)) }
+	else { pair(pair(reverse(acc), pos), cs) }
+
+raw let rec take_ident := {cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (is_id_cont_c(head(cs))) { take_ident(tail(cs), succ(pos), cons(head(cs), acc)) }
+	else { pair(pair(reverse(acc), pos), cs) }
+
+raw let rec take_str_lit := {cs, pos, acc} =>
+	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
+	else if (head(cs) == 92 && not(is_nil(tail(cs)))) {
+		let c1 := head(cs)
+		let c2 := head(tail(cs))
+		take_str_lit(tail(tail(cs)), succ(succ(pos)), cons(c2, cons(c1, acc)))
+	} else if (head(cs) == 34) {
+		pair(pair(reverse(cons(34, acc)), succ(pos)), tail(cs))
+	} else {
+		take_str_lit(tail(cs), succ(pos), cons(head(cs), acc))
+	}
+
+raw let rec lex_cst_go := {cfg, cs, pos} => {
+	let tr := lex_trivia(cfg, cs, pos, [])
+	let (lead, p0) := tr.fst
+	let rem := tr.snd
+	if (is_nil(rem)) {
+		if (is_nil(lead)) { [] }
+		else { [gtok(lead, "eof", [], [], p0, p0)] }
+	} else {
+		let lcmt := lex_cfg_lcmt(cfg)
+		let bopen := lex_cfg_bopen(cfg)
+		let bclose := lex_cfg_bclose(cfg)
+		let hit_l := if (not(is_nil(lcmt))) { strip_prefix(lcmt, rem) } else { None }
+		if (hit_l.fst == "Some" && starts_with_disp_marker(hit_l.snd)) {
+			let cr := take_until_nl(hit_l.snd, nat_add_c(p0, str_len_c(lcmt)), reverse(lcmt))
+			let (txt, p1) := cr.fst
+			cons(gtok(lead, "escape", txt, [], p0, p1), lex_cst_go(cfg, cr.snd, p1))
 		} else {
-			let lcmt := lex_cfg_lcmt(cfg)
-			let bopen := lex_cfg_bopen(cfg)
-			let bclose := lex_cfg_bclose(cfg)
-			let hit_l := if (not(is_nil(lcmt))) { strip_prefix(lcmt, cs) } else { None }
-			if (hit_l.fst == "Some" && not(starts_with_disp_marker(hit_l.snd))) {
-				let cr := take_until_nl(hit_l.snd, nat_add_c(pos, str_len_c(lcmt)), reverse(lcmt))
-				let (txt, p1) := cr.fst
-				lex_trivia(cfg, cr.snd, p1, cons(triv_line_cmt(txt), acc))
+			let hit_b := if (not(is_nil(bopen))) { strip_prefix(bopen, rem) } else { None }
+			if (hit_b.fst == "Some" && starts_with_disp_marker(hit_b.snd)) {
+				let br := take_until_close(bclose, hit_b.snd, nat_add_c(p0, str_len_c(bopen)), reverse(bopen))
+				let (txt, p1) := br.fst
+				cons(gtok(lead, "escape", txt, [], p0, p1), lex_cst_go(cfg, br.snd, p1))
 			} else {
-				let hit_b := if (not(is_nil(bopen))) { strip_prefix(bopen, cs) } else { None }
-				if (hit_b.fst == "Some" && not(starts_with_disp_marker(hit_b.snd))) {
-					let br := take_until_close(bclose, hit_b.snd, nat_add_c(pos, str_len_c(bopen)), reverse(bopen))
-					let (txt, p1) := br.fst
-					lex_trivia(cfg, br.snd, p1, cons(triv_block_cmt(txt), acc))
+				let c := head(rem)
+				let r := tail(rem)
+				if (c == 34) {
+					let sr := take_str_lit(r, succ(p0), [34])
+					let (txt, p1) := sr.fst
+					cons(gtok(lead, "str", txt, [], p0, p1), lex_cst_go(cfg, sr.snd, p1))
+				} else if (is_digit_c(c)) {
+					let nr := take_digits(r, succ(p0), [c])
+					let (txt, p1) := nr.fst
+					cons(gtok(lead, "num", txt, [], p0, p1), lex_cst_go(cfg, nr.snd, p1))
+				} else if (is_alpha_c(c)) {
+					let ir := take_ident(r, succ(p0), [c])
+					let (txt, p1) := ir.fst
+					cons(gtok(lead, "id", txt, [], p0, p1), lex_cst_go(cfg, ir.snd, p1))
 				} else {
-					pair(pair(reverse(acc), pos), cs)
+					let ms := match_multi_sym(lex_cfg_syms(cfg), rem)
+					if (ms.fst == "Some") {
+						let (sym_txt, rem2) := ms.snd
+						let p1 := nat_add_c(p0, str_len_c(sym_txt))
+						cons(gtok(lead, "sym", sym_txt, [], p0, p1), lex_cst_go(cfg, rem2, p1))
+					} else {
+						let p1 := succ(p0)
+						cons(gtok(lead, "sym", [c], [], p0, p1), lex_cst_go(cfg, r, p1))
+					}
 				}
 			}
 		}
+	}
+}
 
-	let rec match_multi_sym := {syms, cs} =>
-		if (is_nil(syms)) { None }
-		else {
-			let s := head(syms)
-			let hit := strip_prefix(s, cs)
-			if (hit.fst == "Some") { Some(pair(s, hit.snd)) }
-			else { match_multi_sym(tail(syms), cs) }
-		}
+/// Lossless tokenization: `flatten_gtoks(lex_cst(cfg, src)) == src` for every `src`.
+raw lex_cst := {cfg, src} => lex_cst_go(cfg, src, 0)
 
-	let rec take_digits := {cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (is_digit_c(head(cs))) { take_digits(tail(cs), succ(pos), cons(head(cs), acc)) }
-		else { pair(pair(reverse(acc), pos), cs) }
+// ---- 5. Total Lossless CST Parser with `Syn.Delim` & `Syn.Sync` Recovery
 
-	let rec take_ident := {cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (is_id_cont_c(head(cs))) { take_ident(tail(cs), succ(pos), cons(head(cs), acc)) }
-		else { pair(pair(reverse(acc), pos), cs) }
+raw let rec lookup_g_c := {g, name} =>
+	if (is_nil(g)) { None }
+	else if (head(g).fst == name) { Some(head(g).snd) }
+	else { lookup_g_c(tail(g), name) }
 
-	let rec take_str_lit := {cs, pos, acc} =>
-		if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-		else if (head(cs) == 92 && not(is_nil(tail(cs)))) {
-			let c1 := head(cs)
-			let c2 := head(tail(cs))
-			take_str_lit(tail(tail(cs)), succ(succ(pos)), cons(c2, cons(c1, acc)))
-		} else if (head(cs) == 34) {
-			pair(pair(reverse(cons(34, acc)), succ(pos)), tail(cs))
-		} else {
-			take_str_lit(tail(cs), succ(pos), cons(head(cs), acc))
-		}
+raw let rec split_eof_go := {xs, acc} =>
+	if (is_nil(xs)) { pair(reverse(acc), None) }
+	else if (is_nil(tail(xs)) && gtok_kind(head(xs)) == "eof") {
+		pair(reverse(acc), Some(head(xs)))
+	} else { split_eof_go(tail(xs), cons(head(xs), acc)) }
 
-	let rec lex_cst_go := {cfg, cs, pos} => {
-		let tr := lex_trivia(cfg, cs, pos, [])
-		let (lead, p0) := tr.fst
-		let rem := tr.snd
-		if (is_nil(rem)) {
-			if (is_nil(lead)) { [] }
-			else { [gtok(lead, "eof", [], [], p0, p0)] }
-		} else {
-			let lcmt := lex_cfg_lcmt(cfg)
-			let bopen := lex_cfg_bopen(cfg)
-			let bclose := lex_cfg_bclose(cfg)
-			let hit_l := if (not(is_nil(lcmt))) { strip_prefix(lcmt, rem) } else { None }
-			if (hit_l.fst == "Some" && starts_with_disp_marker(hit_l.snd)) {
-				let cr := take_until_nl(hit_l.snd, nat_add_c(p0, str_len_c(lcmt)), reverse(lcmt))
-				let (txt, p1) := cr.fst
-				cons(gtok(lead, "escape", txt, [], p0, p1), lex_cst_go(cfg, cr.snd, p1))
-			} else {
-				let hit_b := if (not(is_nil(bopen))) { strip_prefix(bopen, rem) } else { None }
-				if (hit_b.fst == "Some" && starts_with_disp_marker(hit_b.snd)) {
-					let br := take_until_close(bclose, hit_b.snd, nat_add_c(p0, str_len_c(bopen)), reverse(bopen))
-					let (txt, p1) := br.fst
-					cons(gtok(lead, "escape", txt, [], p0, p1), lex_cst_go(cfg, br.snd, p1))
-				} else {
-					let c := head(rem)
-					let r := tail(rem)
-					if (c == 34) {
-						let sr := take_str_lit(r, succ(p0), [34])
-						let (txt, p1) := sr.fst
-						cons(gtok(lead, "str", txt, [], p0, p1), lex_cst_go(cfg, sr.snd, p1))
-					} else if (is_digit_c(c)) {
-						let nr := take_digits(r, succ(p0), [c])
-						let (txt, p1) := nr.fst
-						cons(gtok(lead, "num", txt, [], p0, p1), lex_cst_go(cfg, nr.snd, p1))
-					} else if (is_alpha_c(c)) {
-						let ir := take_ident(r, succ(p0), [c])
-						let (txt, p1) := ir.fst
-						cons(gtok(lead, "id", txt, [], p0, p1), lex_cst_go(cfg, ir.snd, p1))
-					} else {
-						let ms := match_multi_sym(lex_cfg_syms(cfg), rem)
-						if (ms.fst == "Some") {
-							let (sym_txt, rem2) := ms.snd
-							let p1 := nat_add_c(p0, str_len_c(sym_txt))
-							cons(gtok(lead, "sym", sym_txt, [], p0, p1), lex_cst_go(cfg, rem2, p1))
-						} else {
-							let p1 := succ(p0)
-							cons(gtok(lead, "sym", [c], [], p0, p1), lex_cst_go(cfg, r, p1))
-						}
-					}
-				}
-			}
-		}
+raw let split_eof_tok := {toks} => split_eof_go(toks, [])
+
+raw let gtok_matches_lit := {txt, tk} =>
+	(gtok_kind(tk) == "id" || gtok_kind(tk) == "sym") && gtok_text(tk) == txt
+
+raw let is_bin_c := {s} => s == "+" || s == "-" || s == "*" || s == "=="
+
+raw let gtok_matches_kind := {kws, k, tk} => {
+	let kind := gtok_kind(tk)
+	let txt := gtok_text(tk)
+	if (k == "num") { kind == "num" }
+	else if (k == "str") { kind == "str" }
+	else if (k == "escape") { kind == "escape" }
+	else if (k == "ident") { kind == "id" && not(member(kws, txt)) }
+	else if (k == "op_add") { kind == "sym" && (txt == "+" || txt == "-") }
+	else if (k == "op_mul") { kind == "sym" && txt == "*" }
+	else if (k == "op_eq") { kind == "sym" && txt == "==" }
+	else if (k == "op_any") { kind == "sym" && is_bin_c(txt) }
+	else { false }
+}
+
+raw let tok_in_sync := {sync_lits, tk} => {
+	let kind := gtok_kind(tk)
+	let txt := gtok_text(tk)
+	if (kind == "escape") { true }
+	else if (member(sync_lits, txt)) { true }
+	else if (kind == "id" && member(sync_lits, "<ident>")) { true }
+	else if (kind == "num" && member(sync_lits, "<number>")) { true }
+	else { kind == "str" && member(sync_lits, "<string>") }
+}
+
+raw let rec skip_until_sync := {sync_lits, toks, acc} =>
+	if (is_nil(toks)) { pair(reverse(acc), []) }
+	else if (not(is_nil(acc)) && tok_in_sync(sync_lits, head(toks))) {
+		pair(reverse(acc), toks)
+	} else {
+		skip_until_sync(sync_lits, tail(toks), cons(head(toks), acc))
 	}
 
-	/// Lossless tokenization: `flatten_gtoks(lex_cst(cfg, src)) == src` for every `src`.
-	lex_cst := {cfg, src} => lex_cst_go(cfg, src, 0)
+raw let cur_off := {toks} => if (is_nil(toks)) { 0 } else { gtok_start(head(toks)) }
+raw let cur_fnd := {toks} => if (is_nil(toks)) { "<eof>" } else { gtok_text(head(toks)) }
 
-	// ---- 5. Total Lossless CST Parser with `Syn.Delim` & `Syn.Sync` Recovery
-
-	let rec lookup_g_c := {g, name} =>
-		if (is_nil(g)) { None }
-		else if (head(g).fst == name) { Some(head(g).snd) }
-		else { lookup_g_c(tail(g), name) }
-
-	let rec split_eof_go := {xs, acc} =>
-		if (is_nil(xs)) { pair(reverse(acc), None) }
-		else if (is_nil(tail(xs)) && gtok_kind(head(xs)) == "eof") {
-			pair(reverse(acc), Some(head(xs)))
-		} else { split_eof_go(tail(xs), cons(head(xs), acc)) }
-
-	let split_eof_tok := {toks} => split_eof_go(toks, [])
-
-	let gtok_matches_lit := {txt, tk} =>
-		(gtok_kind(tk) == "id" || gtok_kind(tk) == "sym") && gtok_text(tk) == txt
-
-	let is_bin_c := {s} => s == "+" || s == "-" || s == "*" || s == "=="
-
-	let gtok_matches_kind := {kws, k, tk} => {
-		let kind := gtok_kind(tk)
-		let txt := gtok_text(tk)
-		if (k == "num") { kind == "num" }
-		else if (k == "str") { kind == "str" }
-		else if (k == "escape") { kind == "escape" }
-		else if (k == "ident") { kind == "id" && not(member(kws, txt)) }
-		else if (k == "op_add") { kind == "sym" && (txt == "+" || txt == "-") }
-		else if (k == "op_mul") { kind == "sym" && txt == "*" }
-		else if (k == "op_eq") { kind == "sym" && txt == "==" }
-		else if (k == "op_any") { kind == "sym" && is_bin_c(txt) }
-		else { false }
-	}
-
-	let tok_in_sync := {sync_lits, tk} => {
-		let kind := gtok_kind(tk)
-		let txt := gtok_text(tk)
-		if (kind == "escape") { true }
-		else if (member(sync_lits, txt)) { true }
-		else if (kind == "id" && member(sync_lits, "<ident>")) { true }
-		else if (kind == "num" && member(sync_lits, "<number>")) { true }
-		else { kind == "str" && member(sync_lits, "<string>") }
-	}
-
-	let rec skip_until_sync := {sync_lits, toks, acc} =>
-		if (is_nil(toks)) { pair(reverse(acc), []) }
-		else if (not(is_nil(acc)) && tok_in_sync(sync_lits, head(toks))) {
-			pair(reverse(acc), toks)
-		} else {
-			skip_until_sync(sync_lits, tail(toks), cons(head(toks), acc))
+/// Return `pair(Option(pair(Green, rem_toks)), List(Diag))`.
+raw let rec parse_green := {g, kws, cmt, s, toks} =>
+	match s {
+		Syn.Lit(txt) =>
+			if (not(is_nil(toks)) && gtok_matches_lit(txt, head(toks))) {
+				pair(Some(pair(g_leaf(head(toks)), tail(toks))), [])
+			} else { pair(None, []) }
+		Syn.Tok(k) =>
+			if (not(is_nil(toks)) && gtok_matches_kind(kws, k, head(toks))) {
+				let tk := head(toks)
+				let nd := if (k == "escape") { g_escape([tk], cmt) } else { g_leaf(tk) }
+				pair(Some(pair(nd, tail(toks))), [])
+			} else { pair(None, []) }
+		Syn.Seq(a, b) => {
+			let (ok1, d1) := parse_green(g, kws, cmt, a, toks)
+			if (ok1.fst == "Some") {
+				let (ga, rem1) := ok1.snd
+				let (ok2, d2) := parse_green(g, kws, cmt, b, rem1)
+				if (ok2.fst == "Some") {
+					let (gb, rem2) := ok2.snd
+					pair(Some(pair(g_node("seq", [ga, gb]), rem2)), append(d1, d2))
+				} else if (rem1 != toks) {
+					// Commit-on-progress: keep `ga`, emit 0-width `GMissing` + diag!
+					let exp := first_set(g, b)
+					let off := cur_off(rem1)
+					let exp_lbl := if (is_nil(exp)) { "<expr>" } else { head(exp) }
+					let dg := cst_diag(off, exp, cur_fnd(rem1), "expected token")
+					pair(Some(pair(g_node("seq", [ga, g_missing(exp_lbl, off)]), rem1)), append(d1, cons(dg, d2)))
+				} else { pair(None, []) }
+			} else { pair(None, []) }
 		}
-
-	let cur_off := {toks} => if (is_nil(toks)) { 0 } else { gtok_start(head(toks)) }
-	let cur_fnd := {toks} => if (is_nil(toks)) { "<eof>" } else { gtok_text(head(toks)) }
-
-	/// Return `pair(Option(pair(Green, rem_toks)), List(Diag))`.
-	let rec parse_green := {g, kws, cmt, s, toks} =>
-		match s {
-			Syn.Lit(txt) =>
-				if (not(is_nil(toks)) && gtok_matches_lit(txt, head(toks))) {
-					pair(Some(pair(g_leaf(head(toks)), tail(toks))), [])
-				} else { pair(None, []) }
-			Syn.Tok(k) =>
-				if (not(is_nil(toks)) && gtok_matches_kind(kws, k, head(toks))) {
-					let tk := head(toks)
-					let nd := if (k == "escape") { g_escape([tk], cmt) } else { g_leaf(tk) }
-					pair(Some(pair(nd, tail(toks))), [])
-				} else { pair(None, []) }
-			Syn.Seq(a, b) => {
-				let (ok1, d1) := parse_green(g, kws, cmt, a, toks)
-				if (ok1.fst == "Some") {
-					let (ga, rem1) := ok1.snd
-					let (ok2, d2) := parse_green(g, kws, cmt, b, rem1)
-					if (ok2.fst == "Some") {
-						let (gb, rem2) := ok2.snd
-						pair(Some(pair(g_node("seq", [ga, gb]), rem2)), append(d1, d2))
-					} else if (rem1 != toks) {
-						// Commit-on-progress: keep `ga`, emit 0-width `GMissing` + diag!
-						let exp := first_set(g, b)
-						let off := cur_off(rem1)
-						let exp_lbl := if (is_nil(exp)) { "<expr>" } else { head(exp) }
-						let dg := cst_diag(off, exp, cur_fnd(rem1), "expected token")
-						pair(Some(pair(g_node("seq", [ga, g_missing(exp_lbl, off)]), rem1)), append(d1, cons(dg, d2)))
-					} else { pair(None, []) }
-				} else { pair(None, []) }
-			}
-			Syn.Alt(a, b) => {
-				let (ok1, d1) := parse_green(g, kws, cmt, a, toks)
-				if (ok1.fst == "Some") {
-					if (is_nil(d1)) { pair(ok1, d1) }
-					else {
-						let (ok2, d2) := parse_green(g, kws, cmt, b, toks)
-						if (ok2.fst == "Some") {
-							if (is_nil(d2)) { pair(ok2, d2) }
-							else {
-								let (_g1, rem1) := ok1.snd
-								let (_g2, rem2) := ok2.snd
-								let rem1_len := length(rem1)
-								let rem2_len := length(rem2)
-								if (nat_gt_c(rem1_len, rem2_len)) { pair(ok2, d2) }
-								else if (rem1_len == rem2_len && nat_gt_c(length(d1), length(d2))) { pair(ok2, d2) }
-								else { pair(ok1, d1) }
-							}
-						} else { pair(ok1, d1) }
-					}
-				} else { parse_green(g, kws, cmt, b, toks) }
-			}
-			Syn.Map(_iso, x) => parse_green(g, kws, cmt, x, toks)
-			Syn.Ref(slot) => {
-				let hit := lookup_g_c(g, slot)
-				if (hit.fst == "Some") {
-					let (ok1, d1) := parse_green(g, kws, cmt, hit.snd, toks)
-					if (ok1.fst == "Some") {
-						let (gx, rem) := ok1.snd
-						pair(Some(pair(g_node(slot, [gx]), rem)), d1)
-					} else { pair(None, d1) }
-				} else { pair(None, []) }
-			}
-			Syn.Chain(base, _iso, tl) => {
-				let (ok0, d0) := parse_green(g, kws, cmt, base, toks)
-				if (ok0.fst == "Some") {
-					let (g0, rem0) := ok0.snd
-					let loop := fix({go, acc_rev, cur_rem, cur_d} => {
-						let (okt, dt) := parse_green(g, kws, cmt, tl, cur_rem)
-						if (okt.fst == "Some") {
-							let (gt, rem1) := okt.snd
-							if (rem1 == cur_rem) { pair(reverse(acc_rev), pair(cur_rem, cur_d)) }
-							else { go(cons(gt, acc_rev), rem1, append(cur_d, dt)) }
-						} else { pair(reverse(acc_rev), pair(cur_rem, cur_d)) }
-					})
-					let r := loop([g0], rem0, d0)
-					let (children, rr) := r
-					pair(Some(pair(g_node("chain", children), rr.fst)), rr.snd)
-				} else { pair(None, []) }
-			}
-			Syn.Delim(l, x, r) =>
-				if (not(is_nil(toks)) && gtok_matches_lit(l, head(toks))) {
-					let gl := g_leaf(head(toks))
-					let rem0 := tail(toks)
-					let (ok1, d1) := parse_green(g, kws, cmt, x, rem0)
-					if (ok1.fst == "Some") {
-						let (gx, rem1) := ok1.snd
-						if (not(is_nil(rem1)) && gtok_matches_lit(r, head(rem1))) {
-							pair(Some(pair(g_node("delim", [gl, gx, g_leaf(head(rem1))]), tail(rem1))), d1)
-						} else {
-							// Paired-delimiter recovery: keep `gx`, emit 0-width `GMissing(r)`!
-							let off := cur_off(rem1)
-							let dg := cst_diag(off, [r], cur_fnd(rem1), "missing closing delimiter")
-							pair(Some(pair(g_node("delim", [gl, gx, g_missing(r, off)]), rem1)), append(d1, [dg]))
-						}
-					} else {
-						let exp := first_set(g, x)
-						let off := cur_off(rem0)
-						let exp_lbl := if (is_nil(exp)) { "<expr>" } else { head(exp) }
-						let dg := cst_diag(off, exp, cur_fnd(rem0), "expected delimited body")
-						if (not(is_nil(rem0)) && gtok_matches_lit(r, head(rem0))) {
-							pair(Some(pair(g_node("delim", [gl, g_missing(exp_lbl, off), g_leaf(head(rem0))]), tail(rem0))), cons(dg, d1))
-						} else {
-							pair(Some(pair(g_node("delim", [gl, g_missing(exp_lbl, off), g_missing(r, off)]), rem0)), cons(dg, d1))
-						}
-					}
-				} else { pair(None, []) }
-			Syn.Sync(sync_slot, x) => {
-				let (ok1, d1) := parse_green(g, kws, cmt, x, toks)
-				if (ok1.fst == "Some") { pair(ok1, d1) }
-				else if (is_nil(toks)) { pair(None, d1) }
+		Syn.Alt(a, b) => {
+			let (ok1, d1) := parse_green(g, kws, cmt, a, toks)
+			if (ok1.fst == "Some") {
+				if (is_nil(d1)) { pair(ok1, d1) }
 				else {
-					let sync_lits := first_set(g, Syn.Ref(sync_slot))
-					let sk := skip_until_sync(sync_lits, toks, [])
-					let (bad_toks, rem) := sk
-					let off := cur_off(bad_toks)
-					let dg := cst_diag(off, sync_lits, cur_fnd(bad_toks), "recovered at sync boundary")
-					pair(Some(pair(g_error(bad_toks, "sync-error", off), rem)), append(d1, [dg]))
+					let (ok2, d2) := parse_green(g, kws, cmt, b, toks)
+					if (ok2.fst == "Some") {
+						if (is_nil(d2)) { pair(ok2, d2) }
+						else {
+							let (_g1, rem1) := ok1.snd
+							let (_g2, rem2) := ok2.snd
+							let rem1_len := length(rem1)
+							let rem2_len := length(rem2)
+							if (nat_gt_c(rem1_len, rem2_len)) { pair(ok2, d2) }
+							else if (rem1_len == rem2_len && nat_gt_c(length(d1), length(d2))) { pair(ok2, d2) }
+							else { pair(ok1, d1) }
+						}
+					} else { pair(ok1, d1) }
 				}
-			}
-			Syn.Rpn(_qo, _qc, _aw) => pair(Some(pair(g_node("rpn", map(toks, g_leaf)), [])), [])
-			Syn.Local(_f, x) => parse_green(g, kws, cmt, x, toks)
-			Syn.Op1(_t, _x) => pair(None, [])
-			Syn.Op2(_t, _a, _b) => pair(None, [])
-			Syn.Op3(_t, _a, _b, _c) => pair(None, [])
+			} else { parse_green(g, kws, cmt, b, toks) }
 		}
-
-	/// Total single-slot CST parser: ALWAYS returns `pair(GreenCst, List(Diag))` with
-	/// `flatten_green(cst) == src` for every input string `src`.
-	parse_cst_slot := {g, cfg, slot, src} => {
-		let kws := collect_lits(g)
-		let cmt := lex_cfg_lcmt(cfg)
-		let all_toks := lex_cst(cfg, src)
-		let (toks, eof_opt) := split_eof_tok(all_toks)
-		let eof_nodes := if (eof_opt.fst == "Some") { [g_leaf(eof_opt.snd)] } else { [] }
-		let (ok1, d1) := parse_green(g, kws, cmt, Syn.Ref(slot), toks)
-		if (ok1.fst == "Some") {
-			let (gx, rem) := ok1.snd
-			if (is_nil(rem)) {
-				let root := if (is_nil(eof_nodes)) { gx } else { g_node("root", cons(gx, eof_nodes)) }
-				pair(root, d1)
-			} else {
-				let off := cur_off(rem)
-				let dg := cst_diag(off, ["<eof>"], cur_fnd(rem), "unexpected trailing tokens")
-				let err_n := g_error(rem, "trailing", off)
-				pair(g_node("root", cons(gx, cons(err_n, eof_nodes))), append(d1, [dg]))
-			}
-		} else if (is_nil(toks)) {
-			pair(g_node("root", eof_nodes), [])
-		} else {
-			let off := cur_off(toks)
-			let exp := first_set(g, Syn.Ref(slot))
-			let dg := cst_diag(off, exp, cur_fnd(toks), "unparsed input")
-			pair(g_node("root", cons(g_error(toks, "unparsed", off), eof_nodes)), append(d1, [dg]))
-		}
-	}
-
-	/// Total multi-item CST parser with automatic `first_set(g, item_slot)` sync recovery!
-	/// Isolated broken items become `GError` nodes while every valid sibling parses cleanly.
-	parse_cst_items := {g, cfg, item_slot, src} => {
-		let kws := collect_lits(g)
-		let cmt := lex_cfg_lcmt(cfg)
-		let all_toks := lex_cst(cfg, src)
-		let (toks, eof_opt) := split_eof_tok(all_toks)
-		let eof_nodes := if (eof_opt.fst == "Some") { [g_leaf(eof_opt.snd)] } else { [] }
-		let item_syn := Syn.Sync(item_slot, Syn.Ref(item_slot))
-		let loop := fix({go, rem, acc_rev, d_acc} =>
-			if (is_nil(rem)) { pair(reverse(acc_rev), d_acc) }
-			else {
-				let (ok1, d1) := parse_green(g, kws, cmt, item_syn, rem)
+		Syn.Map(_iso, x) => parse_green(g, kws, cmt, x, toks)
+		Syn.Ref(slot) => {
+			let hit := lookup_g_c(g, slot)
+			if (hit.fst == "Some") {
+				let (ok1, d1) := parse_green(g, kws, cmt, hit.snd, toks)
 				if (ok1.fst == "Some") {
-					let (gi, rem1) := ok1.snd
-					if (rem1 == rem) {
-						// Safety progress guard: consume 1 token into `GError` so termination is guaranteed
-						let off := cur_off(rem)
-						let dg := cst_diag(off, first_set(g, Syn.Ref(item_slot)), cur_fnd(rem), "unexpected token")
-						go(tail(rem), cons(g_error([head(rem)], "progress", off), acc_rev), append(d_acc, [dg]))
+					let (gx, rem) := ok1.snd
+					pair(Some(pair(g_node(slot, [gx]), rem)), d1)
+				} else { pair(None, d1) }
+			} else { pair(None, []) }
+		}
+		Syn.Chain(base, _iso, tl) => {
+			let (ok0, d0) := parse_green(g, kws, cmt, base, toks)
+			if (ok0.fst == "Some") {
+				let (g0, rem0) := ok0.snd
+				let loop := fix({go, acc_rev, cur_rem, cur_d} => {
+					let (okt, dt) := parse_green(g, kws, cmt, tl, cur_rem)
+					if (okt.fst == "Some") {
+						let (gt, rem1) := okt.snd
+						if (rem1 == cur_rem) { pair(reverse(acc_rev), pair(cur_rem, cur_d)) }
+						else { go(cons(gt, acc_rev), rem1, append(cur_d, dt)) }
+					} else { pair(reverse(acc_rev), pair(cur_rem, cur_d)) }
+				})
+				let r := loop([g0], rem0, d0)
+				let (children, rr) := r
+				pair(Some(pair(g_node("chain", children), rr.fst)), rr.snd)
+			} else { pair(None, []) }
+		}
+		Syn.Delim(l, x, r) =>
+			if (not(is_nil(toks)) && gtok_matches_lit(l, head(toks))) {
+				let gl := g_leaf(head(toks))
+				let rem0 := tail(toks)
+				let (ok1, d1) := parse_green(g, kws, cmt, x, rem0)
+				if (ok1.fst == "Some") {
+					let (gx, rem1) := ok1.snd
+					if (not(is_nil(rem1)) && gtok_matches_lit(r, head(rem1))) {
+						pair(Some(pair(g_node("delim", [gl, gx, g_leaf(head(rem1))]), tail(rem1))), d1)
 					} else {
-						go(rem1, cons(gi, acc_rev), append(d_acc, d1))
+						// Paired-delimiter recovery: keep `gx`, emit 0-width `GMissing(r)`!
+						let off := cur_off(rem1)
+						let dg := cst_diag(off, [r], cur_fnd(rem1), "missing closing delimiter")
+						pair(Some(pair(g_node("delim", [gl, gx, g_missing(r, off)]), rem1)), append(d1, [dg]))
 					}
 				} else {
+					let exp := first_set(g, x)
+					let off := cur_off(rem0)
+					let exp_lbl := if (is_nil(exp)) { "<expr>" } else { head(exp) }
+					let dg := cst_diag(off, exp, cur_fnd(rem0), "expected delimited body")
+					if (not(is_nil(rem0)) && gtok_matches_lit(r, head(rem0))) {
+						pair(Some(pair(g_node("delim", [gl, g_missing(exp_lbl, off), g_leaf(head(rem0))]), tail(rem0))), cons(dg, d1))
+					} else {
+						pair(Some(pair(g_node("delim", [gl, g_missing(exp_lbl, off), g_missing(r, off)]), rem0)), cons(dg, d1))
+					}
+				}
+			} else { pair(None, []) }
+		Syn.Sync(sync_slot, x) => {
+			let (ok1, d1) := parse_green(g, kws, cmt, x, toks)
+			if (ok1.fst == "Some") { pair(ok1, d1) }
+			else if (is_nil(toks)) { pair(None, d1) }
+			else {
+				let sync_lits := first_set(g, Syn.Ref(sync_slot))
+				let sk := skip_until_sync(sync_lits, toks, [])
+				let (bad_toks, rem) := sk
+				let off := cur_off(bad_toks)
+				let dg := cst_diag(off, sync_lits, cur_fnd(bad_toks), "recovered at sync boundary")
+				pair(Some(pair(g_error(bad_toks, "sync-error", off), rem)), append(d1, [dg]))
+			}
+		}
+		Syn.Rpn(_qo, _qc, _aw) => pair(Some(pair(g_node("rpn", map(toks, g_leaf)), [])), [])
+		Syn.Local(_f, x) => parse_green(g, kws, cmt, x, toks)
+		Syn.Op1(_t, _x) => pair(None, [])
+		Syn.Op2(_t, _a, _b) => pair(None, [])
+		Syn.Op3(_t, _a, _b, _c) => pair(None, [])
+	}
+
+/// Total single-slot CST parser: ALWAYS returns `pair(GreenCst, List(Diag))` with
+/// `flatten_green(cst) == src` for every input string `src`.
+raw parse_cst_slot := {g, cfg, slot, src} => {
+	let kws := collect_lits(g)
+	let cmt := lex_cfg_lcmt(cfg)
+	let all_toks := lex_cst(cfg, src)
+	let (toks, eof_opt) := split_eof_tok(all_toks)
+	let eof_nodes := if (eof_opt.fst == "Some") { [g_leaf(eof_opt.snd)] } else { [] }
+	let (ok1, d1) := parse_green(g, kws, cmt, Syn.Ref(slot), toks)
+	if (ok1.fst == "Some") {
+		let (gx, rem) := ok1.snd
+		if (is_nil(rem)) {
+			let root := if (is_nil(eof_nodes)) { gx } else { g_node("root", cons(gx, eof_nodes)) }
+			pair(root, d1)
+		} else {
+			let off := cur_off(rem)
+			let dg := cst_diag(off, ["<eof>"], cur_fnd(rem), "unexpected trailing tokens")
+			let err_n := g_error(rem, "trailing", off)
+			pair(g_node("root", cons(gx, cons(err_n, eof_nodes))), append(d1, [dg]))
+		}
+	} else if (is_nil(toks)) {
+		pair(g_node("root", eof_nodes), [])
+	} else {
+		let off := cur_off(toks)
+		let exp := first_set(g, Syn.Ref(slot))
+		let dg := cst_diag(off, exp, cur_fnd(toks), "unparsed input")
+		pair(g_node("root", cons(g_error(toks, "unparsed", off), eof_nodes)), append(d1, [dg]))
+	}
+}
+
+/// Total multi-item CST parser with automatic `first_set(g, item_slot)` sync recovery!
+/// Isolated broken items become `GError` nodes while every valid sibling parses cleanly.
+raw parse_cst_items := {g, cfg, item_slot, src} => {
+	let kws := collect_lits(g)
+	let cmt := lex_cfg_lcmt(cfg)
+	let all_toks := lex_cst(cfg, src)
+	let (toks, eof_opt) := split_eof_tok(all_toks)
+	let eof_nodes := if (eof_opt.fst == "Some") { [g_leaf(eof_opt.snd)] } else { [] }
+	let item_syn := Syn.Sync(item_slot, Syn.Ref(item_slot))
+	let loop := fix({go, rem, acc_rev, d_acc} =>
+		if (is_nil(rem)) { pair(reverse(acc_rev), d_acc) }
+		else {
+			let (ok1, d1) := parse_green(g, kws, cmt, item_syn, rem)
+			if (ok1.fst == "Some") {
+				let (gi, rem1) := ok1.snd
+				if (rem1 == rem) {
+					// Safety progress guard: consume 1 token into `GError` so termination is guaranteed
 					let off := cur_off(rem)
 					let dg := cst_diag(off, first_set(g, Syn.Ref(item_slot)), cur_fnd(rem), "unexpected token")
-					go(tail(rem), cons(g_error([head(rem)], "skip", off), acc_rev), append(d_acc, [dg]))
+					go(tail(rem), cons(g_error([head(rem)], "progress", off), acc_rev), append(d_acc, [dg]))
+				} else {
+					go(rem1, cons(gi, acc_rev), append(d_acc, d1))
 				}
-			})
-		let (nodes, diags) := loop(toks, [], [])
-		pair(g_node("module", append(nodes, eof_nodes)), diags)
-	}
+			} else {
+				let off := cur_off(rem)
+				let dg := cst_diag(off, first_set(g, Syn.Ref(item_slot)), cur_fnd(rem), "unexpected token")
+				go(tail(rem), cons(g_error([head(rem)], "skip", off), acc_rev), append(d_acc, [dg]))
+			}
+		})
+	let (nodes, diags) := loop(toks, [], [])
+	pair(g_node("module", append(nodes, eof_nodes)), diags)
 }
