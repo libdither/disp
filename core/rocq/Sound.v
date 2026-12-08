@@ -91,13 +91,19 @@ Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h. discriminate h.
 Qed.
 
-Theorem dispatch_h_sound {c : Tree -> Tree} {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
+Theorem dispatch_h_sound {proj : Tree -> Tree} {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hs : SoundHandler stepM) (hn : SoundHandler nextM) :
-  SoundHandler (fun go goM fr => selT (c fr) (stepM go goM fr) (nextM go goM fr)).
+  SoundHandler (fun go goM fr =>
+    selT (is_stem_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
+      (stepM go goM (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
+        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
+          (TFork (pair_fst_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
+            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+      (nextM go goM fr)).
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   sel_hyp_ h h1.
-  - exact (hs N0 N go goM fl1 rho env goal op k hlt hgo h1).
+  - cbn_p_in h1. exact (hs N0 N go goM fl1 rho env goal _ k hlt hgo h1).
   - exact (hn N0 N go goM fl1 rho env goal op k hlt hgo h1).
 Qed.
 
@@ -1382,29 +1388,29 @@ Theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2
 Proof.
   unfold H_PURE_m in h. unfold H_BASE_m.
   sel_hyp h hc h1; [| discriminate h1].
-  rewrite hc. exact (Ops_pure_step_mono hle fr h1).
+  rewrite hc. exact (Ops_pure_step_mono hle _ h1).
 Qed.
 
 Theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_BASE_m g1 f1 fr = TLeaf) : H_IND_m g2 f2 fr = TLeaf.
 Proof.
   unfold H_BASE_m in h. unfold H_IND_m.
-  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle fr h1) |].
+  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
   rewrite (selT_ne hc1).
-  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle fr h3) |].
+  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
   rewrite (selT_ne hc2).
-  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle fr h5) | discriminate h5].
+  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) | discriminate h5].
 Qed.
 
 Theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_IND_m g1 f1 fr = TLeaf) : H_FULL_m g2 f2 fr = TLeaf.
 Proof.
   unfold H_IND_m in h. unfold H_FULL_m.
-  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle fr h1) |].
+  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
   rewrite (selT_ne hc1).
-  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle fr h3) |].
+  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
   rewrite (selT_ne hc2).
-  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle fr h5) |].
+  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) |].
   rewrite (selT_ne hc3).
-  sel_hyp h5 hc4 h7; [rewrite hc4; exact (Ops_ind_step_mono hle fr h7) | discriminate h7].
+  sel_hyp h5 hc4 h7; [rewrite hc4; exact (Ops_ind_step_mono hle _ h7) | discriminate h7].
 Qed.

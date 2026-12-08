@@ -1,6 +1,6 @@
 // Disp Verified Algebraic-Effect Core Kernel (`core/kernel.disp`)
-// Callable types + 3 floor effects (`TyOp`) + 5 disjoint scoped proof effects
-// (`PureOp | UnivOp | PiOp | IndOp | WOp`) + 5 order-independent handlers.
+// Callable types + 3 floor effects (`TyOp`) + 5 standalone proof effects
+// (`PureOp + PiOp + UnivOp + IndOp + WOp = ProofOp`) + 5 prism-lifted handlers.
 // Soundness: `eff_pure(_)` never closes a branch.
 
 open use raw "primitives.disp"
@@ -61,13 +61,7 @@ ROW_BASE := [Cap.Pi, Cap.Univ]
 ROW_IND  := [Cap.Pi, Cap.Univ, Cap.Ind]
 ROW_FULL := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W]
 
-NS_PURE := 0
-NS_UNIV := 1
-NS_PI   := 2
-NS_IND  := 3
-NS_W    := 4
-
-export Effect.scoped(NS_PURE, "PureOp", <
+export Effect.idx("PureOp", <
 	Check    : { steps : Nat } -> Tree                         // close/decompose Eq, Sigma, or raw predicate
 	Unpack   : { var : Nat, steps : Nat } -> Tree              // unpack LSigma / LSigSnd in ctx.env
 	StepHyp  : { var : Nat, pred : Val, steps : Nat } -> Bool  // step or refute LPred(u, P) hypothesis
@@ -77,25 +71,33 @@ export Effect.scoped(NS_PURE, "PureOp", <
 	StepGoal : { ty_steps : Nat, val_steps : Nat } -> Tree     // advance (goal.ty, goal.val) by (st_t, st_v)
 >)
 
-export Effect.scoped(NS_UNIV, "UnivOp", <
-	Check : { steps : Nat } -> Tree                            // abstract var X : Type_k or Universe(lvl) formation
->)
-
-export Effect.scoped(NS_PI, "PiOp", <
+export Effect.idx("PiOp", <
 	Check : { steps : Nat } -> Tree                            // Pi introduction or Pi formation in Universe
 	App   : { fn : Val, arg : Val, steps : Nat, pf : Tree } -> Nat // apply assumed/cut LPi in ctx.env
 >)
 
-export Effect.scoped(NS_IND, "IndOp", <
+export Effect.idx("UnivOp", <
+	Check : { steps : Nat } -> Tree                            // abstract var X : Type_k or Universe(lvl) formation
+>)
+
+export Effect.idx("IndOp", <
 	Check : { steps : Nat } -> Tree                            // structural fixpoint induction over Pi
 	App   : { fn : Val, arg : Val, steps : Nat, pf : Tree } -> Nat // guarded LRec call on strict subterm
 >)
 
-export Effect.scoped(NS_W, "WOp", <
+export Effect.idx("WOp", <
 	Check  : { steps : Nat } -> Tree                           // W intro, W var, W-induction, or W formation
 	Unpack : { var : Nat } -> Tree                             // unpack LW into (shape, child-fn LWF)
 	App    : { fn : Val, arg : Val, steps : Nat, pf : Tree } -> Nat // guarded LWRec or LWF child call
 >)
+
+/// Flat 0..14 union of the 5 independent proof effects (zero tag collisions, zero manual namespaces)
+export Effect.idx("ProofOp",
+	Enum.prefix("Pure", PureOp.schema) +
+	Enum.prefix("Pi",   PiOp.schema)   +
+	Enum.prefix("Univ", UnivOp.schema) +
+	Enum.prefix("Ind",  IndOp.schema)  +
+	Enum.prefix("W",    WOp.schema))
 
 // --- 3. Type Inspection & Context Extension (`Ty`) ---
 impl Ty {
@@ -402,14 +404,22 @@ impl Ops {
 	}
 }
 
-// --- 5. Order-Independent Handler Stacks & Op-Agnostic Interpreter ---
-handle_ns := {ns, step, h} => {go, frame} => if (is_ns_op(ns, Frame.op(frame))) { step(go, frame) } else { h(go, frame) }
+// --- 5. Order-Independent Prism-Lifted Handler Stacks & Op-Agnostic Interpreter ---
+proj_pure := Prism.proj(Enum.prism(PureOp.schema, ProofOp.schema))
+proj_pi   := Prism.proj(Enum.prism(PiOp.schema,   ProofOp.schema))
+proj_univ := Prism.proj(Enum.prism(UnivOp.schema, ProofOp.schema))
+proj_ind  := Prism.proj(Enum.prism(IndOp.schema,  ProofOp.schema))
+proj_w    := Prism.proj(Enum.prism(WOp.schema,    ProofOp.schema))
+
+handle_prism := {proj, step, h} => {go, frame} =>
+	if let Stem(local_op) = proj(Frame.op(frame)) { step(go, Frame.with_op(frame, local_op)) }
+	else { h(go, frame) }
 h_fail  := {_go, _frame} => false
-h_pure  := {h, go, frame} => handle_ns(NS_PURE, Ops.pure_step, h, go, frame)
-h_pi    := {h, go, frame} => handle_ns(NS_PI,   Ops.pi_step,   h, go, frame)
-h_univ  := {h, go, frame} => handle_ns(NS_UNIV, Ops.univ_step, h, go, frame)
-h_ind   := {h, go, frame} => handle_ns(NS_IND,  Ops.ind_step,  h, go, frame)
-h_w     := {h, go, frame} => handle_ns(NS_W,    Ops.w_step,    h, go, frame)
+h_pure  := {h, go, frame} => handle_prism(proj_pure, Ops.pure_step, h, go, frame)
+h_pi    := {h, go, frame} => handle_prism(proj_pi,   Ops.pi_step,   h, go, frame)
+h_univ  := {h, go, frame} => handle_prism(proj_univ, Ops.univ_step, h, go, frame)
+h_ind   := {h, go, frame} => handle_prism(proj_ind,  Ops.ind_step,  h, go, frame)
+h_w     := {h, go, frame} => handle_prism(proj_w,    Ops.w_step,    h, go, frame)
 
 H_PURE := h_pure(h_fail)
 H_BASE := h_pure(h_pi(h_univ(h_fail)))

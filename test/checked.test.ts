@@ -686,4 +686,115 @@ raw {
       bad_rect : Shape := Shape.Rect({ height := false, width := 3 })
     `)).toThrow(/failing entry: bad_rect \(/)
   }, 120000)
+
+  it("Enum/Effect unions via '+', Prism lifting, Equiv/Either transport, open recursion, and collision failure", () => {
+    const good = `
+      open use "${LIB}/either.disp"
+      open use "${LIB}/nat.disp"
+
+      // 1. Flat enum union via '+' + zero-cost identity Prism + inline extension
+      export Enum.new("Color", < Red, Green >)
+      export Enum.new("Shape", < Circle : [Nat], Box : [Nat, Nat] >)
+      export Enum.new("ColorOrShape", Color.schema + Shape.schema)
+      export Enum.new("ExtColor", Color.schema + < Cyan, Magenta >)
+      export Enum.new("BigColor", ExtColor.schema + < Yellow >)
+
+      // Name-tagged disjoint union has zero-cost identity injection
+      p_col := Enum.prism(Color.schema, ColorOrShape.schema)
+      p_shp := Enum.prism(Shape.schema, ColorOrShape.schema)
+      p_big := Enum.prism(Color.schema, BigColor.schema)
+      inj_id_ok : Eq(Prism.inj(p_col)(Color.Red), ColorOrShape.Red) := t
+      proj_hit  : Eq(Prism.proj(p_col)(ColorOrShape.Green), t(Color.Green)) := t
+      proj_miss : Eq(Prism.proj(p_col)(ColorOrShape.Circle(5)), t) := t
+      trans_ok  : Eq(Prism.proj(p_big)(BigColor.Red), t(Color.Red)) := t
+
+      // Lift Color-only consumer & endomorphism onto ColorOrShape via Prism
+      color_code := {c} => match c { Color.Red => 1, Color.Green => 2 }
+      flip_color := {c} => match c { Color.Red => Color.Green, Color.Green => Color.Red }
+      cs_code := Prism.handle(p_col, color_code, {_other} => 99)
+      cs_flip := Prism.map_endo(p_col, flip_color)
+      prism_lift_ok : Eq(
+        pair(cs_code(ColorOrShape.Green), cs_code(ColorOrShape.Circle(3))),
+        pair(2, 99)
+      ) := t
+      prism_endo_ok : Eq(
+        pair(cs_flip(ColorOrShape.Red), cs_flip(ColorOrShape.Circle(3))),
+        pair(ColorOrShape.Green, ColorOrShape.Circle(3))
+      ) := t
+
+      // 2. '+' on types still builds Either(A, B), and Enum.either_equiv bridges Either <-> flat union
+      e_either := Enum.either_equiv(Color.schema, Shape.schema, ColorOrShape.schema)
+      either_to := e_either.fst
+      either_from := e_either.snd.fst
+      either_val : Color + Shape := Either.Left(Color.Red)
+      either_rt_ok : Eq(
+        pair(either_to(either_val), either_from(ColorOrShape.Circle(4))),
+        pair(ColorOrShape.Red, Either.Right(Shape.Circle(4)))
+      ) := t
+
+      // 3. Reordering & re-tagging Equiv (name <-> idx, A+B <-> B+A)
+      export Enum.idx("ShapeOrColorIdx", Shape.schema + Color.schema)
+      e_retag := Enum.equiv(ColorOrShape.schema, ShapeOrColorIdx.schema)
+      retag_to := e_retag.fst
+      retag_from := e_retag.snd.fst
+      equiv_rt_ok : Eq(
+        pair(retag_from(retag_to(ColorOrShape.Red)), retag_from(retag_to(ColorOrShape.Box(2, 3)))),
+        pair(ColorOrShape.Red, ColorOrShape.Box(2, 3))
+      ) := t
+
+      // 4. Explicit Enum.prefix resolves colliding variant names while preserving Prism provenance
+      export Enum.idx("OpA", < Check : [Nat], Done >)
+      export Enum.idx("OpB", < Check : [Bool], Ping >)
+      export Enum.idx("OpAB", Enum.prefix("A", OpA.schema) + Enum.prefix("B", OpB.schema))
+      p_opa := Enum.prism(OpA.schema, OpAB.schema)
+      p_opb := Enum.prism(OpB.schema, OpAB.schema)
+      prefix_prism_ok : Eq(
+        pair(Prism.inj(p_opa)(OpA.Check(7)), Prism.inj(p_opb)(OpB.Check(true))),
+        pair(OpAB.A_Check(7), OpAB.B_Check(true))
+      ) := t
+      prefix_proj_ok : Eq(
+        pair(Prism.proj(p_opb)(OpAB.B_Ping), Prism.proj(p_opb)(OpAB.A_Done)),
+        pair(t(OpB.Ping), t)
+      ) := t
+
+      // 5. Open-recursive enum union (Expression Problem): ties Self across both schemas
+      export Enum.new("ExprA", {Self} => < Lit : [Nat], Add : [Self, Self] >)
+      export Enum.new("ExprB", {Self} => < Inc : [Self] >)
+      export Enum.new("ExprAB", ExprA.schema + ExprB.schema)
+      rec eval_expr : ExprAB -> Nat := {e} => match e {
+        ExprAB.Lit(n) => n,
+        ExprAB.Add(a, b) => Nat.add(eval_expr(a), eval_expr(b)),
+        ExprAB.Inc(x) => succ(eval_expr(x)),
+      }
+      open_rec_ok : Eq(eval_expr(ExprAB.Add(ExprAB.Inc(ExprAB.Lit(2)), ExprAB.Lit(3))), 6) := t
+
+      // 6. Effect union via '+' + Prism.lift_eff (no manual namespaces!)
+      export Effect.idx("AskEff", < Ask : {} -> Nat >)
+      export Effect.idx("TellEff", < Tell : Nat -> Tree >)
+      export Effect.idx("AskTellEff", AskEff.schema + TellEff.schema)
+      p_ask  := Enum.prism(AskEff.schema, AskTellEff.schema)
+      p_tell := Enum.prism(TellEff.schema, AskTellEff.schema)
+      eff_union_prog :: Eff := {
+        a <- Prism.lift_eff(p_ask, AskEff.Ask)
+        _ <- Prism.lift_eff(p_tell, TellEff.Tell(succ(a)))
+        Eff.pure(a)
+      }
+      ask_tell_h := {env_v} => Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
+        match op {
+          AskTellEff.Ask => resume(env_v, acc),
+          AskTellEff.Tell(n) => resume(t, n),
+          _ => pair(t, acc),
+        }
+      )
+      eff_union_ok : Eq(eff_union_prog.handle(ask_tell_h(9)), pair(9, 10)) := t
+    `
+    expect(load(good)).not.toThrow()
+
+    // Duplicate variant name fails closed and asks for Enum.prefix
+    expect(load(`
+      export Enum.new("DupA", < Check : [Nat] >)
+      export Enum.new("DupB", < Check : [Bool] >)
+      export Enum.new("DupAB", DupA.schema + DupB.schema)
+    `)).toThrow(/Enum\.merge: duplicate variant 'Check'/)
+  }, 120000)
 })

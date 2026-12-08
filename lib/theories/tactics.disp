@@ -18,26 +18,26 @@ raw {
 	open use raw "../enum.disp"
 
 	/// Ergonomic `Eff` smart constructors for kernel open-union proof ops
-	p_check     := PureOp.Check
-	p_check1    := {steps, pf} => PureOp.Check(steps).with_k({_} => pf)
-	p_check2    := {steps, p1, p2} => PureOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
-	p_unpack    := PureOp.Unpack
-	p_step_hyp  := PureOp.StepHyp
-	p_split     := PureOp.Split
-	p_split_eq  := PureOp.SplitEq
-	p_cut       := PureOp.Cut
-	p_step_goal := PureOp.StepGoal
-	u_check     := UnivOp.Check
-	pi_check    := PiOp.Check
-	pi_app      := PiOp.App
-	ind_check   := IndOp.Check
-	ind_app     := IndOp.App
-	wop_check   := WOp.Check
-	wop_unpack  := WOp.Unpack
-	wop_app     := WOp.App
+	p_check     := ProofOp.Pure_Check
+	p_check1    := {steps, pf} => ProofOp.Pure_Check(steps).with_k({_} => pf)
+	p_check2    := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+	p_unpack    := ProofOp.Pure_Unpack
+	p_step_hyp  := ProofOp.Pure_StepHyp
+	p_split     := ProofOp.Pure_Split
+	p_split_eq  := ProofOp.Pure_SplitEq
+	p_cut       := ProofOp.Pure_Cut
+	p_step_goal := ProofOp.Pure_StepGoal
+	u_check     := ProofOp.Univ_Check
+	pi_check    := ProofOp.Pi_Check
+	pi_app      := ProofOp.Pi_App
+	ind_check   := ProofOp.Ind_Check
+	ind_app     := ProofOp.Ind_App
+	wop_check   := ProofOp.W_Check
+	wop_unpack  := ProofOp.W_Unpack
+	wop_app     := ProofOp.W_App
 
-	/// High-level tactic effect (namespaced `"Tac"` is disjoint from all core `0..4` namespaces!)
-	export Effect.scoped("Tac", "TacOp", <
+	/// High-level tactic effect (string tags never collide with numeral-tagged `ProofOp` `0..14`)
+	export Effect.new("TacOp", <
 		ByBool : { var : Nat, next_sym : Nat } -> Bool
 		ByNat  : { var : Nat, next_sym : Nat } -> Tree
 		ByUnit : { var : Nat } -> Tree
@@ -51,14 +51,14 @@ raw {
 	/// Continuation `k` receives `true` (`u = leaf`) or `false` (`u = stem(leaf)`).
 	peel_bool := {op, k} =>
 		if let TacOp.ByBool(u, c) = op {
-			t(PureOp.Split(u).with_k({b} =>
+			t(ProofOp.Pure_Split(u).with_k({b} =>
 				if (is_leaf(b)) { k(true) }
 				else if (is_leaf(b.snd)) {
-					PureOp.Split(c).with_k({b2} =>
+					ProofOp.Pure_Split(c).with_k({b2} =>
 						if (is_leaf(b2)) { k(false) }
-						else { PureOp.StepHyp(u, v_conc(Bool), 128) })
+						else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) })
 				}
-				else { PureOp.StepHyp(u, v_conc(Bool), 128) }))
+				else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) }))
 		}
 		else { t }
 
@@ -67,13 +67,13 @@ raw {
 	peel_nat := {op, k} =>
 		if let TacOp.ByNat(u, l) = op {
 			let r := succ(l)
-			t(PureOp.Split(u).with_k({b} =>
+			t(ProofOp.Pure_Split(u).with_k({b} =>
 				if (is_leaf(b)) { k(t) }
-				else if (is_leaf(b.snd)) { PureOp.StepHyp(u, v_conc(Nat), 128) }
+				else if (is_leaf(b.snd)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) }
 				else {
-					PureOp.Split(l).with_k({bl} =>
-						if (is_leaf(bl)) { PureOp.StepHyp(u, v_conc(Nat), 128).with_k({_} => k(t(r))) }
-						else { PureOp.StepHyp(u, v_conc(Nat), 128) })
+					ProofOp.Pure_Split(l).with_k({bl} =>
+						if (is_leaf(bl)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128).with_k({_} => k(t(r))) }
+						else { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) })
 				}))
 		}
 		else { t }
@@ -81,9 +81,9 @@ raw {
 	/// Peel `TacOp.ByUnit(u)` into `Split(u)` + `StepHyp` refutation on stem/fork.
 	peel_unit := {op, k} =>
 		if let TacOp.ByUnit(u) = op {
-			t(PureOp.Split(u).with_k({b} =>
+			t(ProofOp.Pure_Split(u).with_k({b} =>
 				if (is_leaf(b)) { k(t) }
-				else { PureOp.StepHyp(u, v_conc(Unit), 128) }))
+				else { ProofOp.Pure_StepHyp(u, v_conc(Unit), 128) }))
 		}
 		else { t }
 

@@ -84,7 +84,7 @@ raw {
 
 	/// Generate a pure `H_PURE` cert that a concrete value `v` inhabits `Refine(A, P)`
 	ref_cert_val := {A, P, v} =>
-		if (Refine(A, P)(v) == true) { t(PureOp.Check(512)) }
+		if (Refine(A, P)(v) == true) { t(ProofOp.Pure_Check(512)) }
 		else { t }
 
 	ref_check_val := {A, P, v} => {
