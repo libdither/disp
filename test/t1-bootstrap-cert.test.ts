@@ -356,7 +356,7 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
       const p1 = getSessionProvenance(s1).find(p => p.label.includes("h_full_mod.disp"))
       expect(p1?.tier).toBe("t0-root")
       expect(p1?.handlerStack?.name).toBe("H_FULL")
-      expect(p1?.handlerStack?.handlers.map(h => h.name)).toEqual(["h_w", "h_ind", "h_pi", "h_univ", "h_pure", "h_fail"])
+      expect(p1?.handlerStack?.handlers.map(h => h.name)).toEqual(["h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_fail"])
       expect(p1?.certGeneratorHash).toMatch(/^[0-9a-f]{64}$/)
     } finally {
       s1.dispose?.()

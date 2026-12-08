@@ -95,19 +95,35 @@ Qed.
 Lemma valid_H_PURE : ValidStack KernelTree.t_H_PURE.
 Proof. exact (VSPure _ _ VSFail (h_pure_l1 _ _ _ h_fail_l1 h_fail_l2)). Qed.
 
-Lemma valid_H_BASE : ValidStack KernelTree.t_H_BASE.
+Lemma valid_stack_caps (row : Tree) : ValidStack (stack_caps_m row).
 Proof.
-  assert (h1 : ValidStack (h_univ_c1 t_H_PURE H_PURE_c1 H_PURE_m))
-    by exact (VSUniv _ _ valid_H_PURE (h_univ_l1 _ _ _ H_PURE_l1 H_PURE_l2)).
-  exact (VSPi _ _ h1
-    (h_pi_l1 _ _ _ (h_univ_l2 _ _ _ H_PURE_l1 H_PURE_l2) (h_univ_l3 _ _ _ H_PURE_l1 H_PURE_l2))).
+  induction row as [| xs _ | xl _ xr ih].
+  - exact VSFail.
+  - exact VSFail.
+  - destruct (validStack_lifted_sound ih) as [hC1 [hM [hh1 [hh2 _]]]].
+    cbn [stack_caps_m].
+    sel_goal_; [| exact ih].
+    sel_goal_; [exact (VSPi _ _ ih (h_pi_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) | exact ih].
 Qed.
 
+Lemma valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row).
+Proof.
+  pose proof (valid_stack_caps row) as hc.
+  destruct (validStack_lifted_sound hc) as [hC1 [hM [hh1 [hh2 _]]]].
+  exact (VSPure _ _ hc (h_pure_l1 _ hC1 hM hh1 hh2)).
+Qed.
+
+Lemma valid_H_BASE : ValidStack KernelTree.t_H_BASE.
+Proof. exact (valid_stack_of_row KernelTree.t_ROW_BASE). Qed.
+
 Lemma valid_H_IND : ValidStack KernelTree.t_H_IND.
-Proof. exact (VSInd _ _ valid_H_BASE (h_ind_l1 _ _ _ H_BASE_l1 H_BASE_l2)). Qed.
+Proof. exact (valid_stack_of_row KernelTree.t_ROW_IND). Qed.
 
 Lemma valid_H_FULL : ValidStack KernelTree.t_H_FULL.
-Proof. exact (VSW _ _ valid_H_IND (h_w_l1 _ _ _ H_IND_l1 H_IND_l2)). Qed.
+Proof. exact (valid_stack_of_row KernelTree.t_ROW_FULL). Qed.
 
 Theorem valid_stacks_proved :
   ValidStack KernelTree.t_H_PURE /\
@@ -118,18 +134,8 @@ Theorem valid_stacks_proved :
 Proof.
   repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact valid_H_FULL |].
   intros row h hev.
-  pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_lift row)) as ->.
-  clear hev.
-  induction row as [| xs _ | xl _ xr ih].
-  - exact valid_H_PURE.
-  - exact valid_H_PURE.
-  - destruct (validStack_lifted_sound ih) as [hC1 [hM [hh1 [hh2 _]]]].
-    cbn [stack_of_row_m].
-    sel_goal_; [| exact ih].
-    sel_goal_; [exact (VSPi _ _ ih (h_pi_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) | exact ih].
+  pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_l1 row)) as ->.
+  exact (valid_stack_of_row row).
 Qed.
 
 (* ================================================================ *)
