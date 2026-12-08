@@ -46,4 +46,4 @@ Option.ok_or : Implicit({T} => Implicit({E} => Option(T) -> E -> Result(T, E))) 
 	if (opt.fst == "Some") { Ok(opt.snd) } else { Err(err) }
 
 Option.ok_or_else : Implicit({T} => Implicit({E} => Option(T) -> (Unit -> E) -> Result(T, E))) := {opt, mk} =>
-	if (opt.fst == "Some") { Ok(opt.snd) } else { Err(mk(t)) }
+	if (opt.fst == "Some") { Ok(opt.snd) } else { Err(mk(unit)) }

@@ -24,17 +24,18 @@ Enum3 : Tree -> Tree -> Tree -> Type_0 :=
 
 OptionT : Type_0 -> Type_0 := {A} => Sigma(Bool, {b} => if (b) { A } else { Unit })
 
-NoneT : {A : Type_0} -> OptionT(A) := {_A} => pair(false, t)
+NoneT : {A : Type_0} -> OptionT(A) := {_A} => pair(false, unit)
 SomeT : {A : Type_0} -> A -> OptionT(A) := {_A, x} => pair(true, x)
 
 option_map : {A : Type_0, B : Type_0} -> (A -> B) -> OptionT(A) -> OptionT(B) :=
-	{_A, _B, f, opt} => if (opt.fst) { pair(true, f(opt.snd)) } else { pair(false, t) }
+	{_A, _B, f, opt} => if (opt.fst) { pair(true, f(opt.snd)) } else { pair(false, unit) }
 
 option_unwrap_or : {A : Type_0} -> A -> OptionT(A) -> A :=
 	{_A, dflt, opt} => if (opt.fst) { opt.snd } else { dflt }
 
 /// Raw-tree Option predicate: leaf = none, stem(x) = some(x)
 OptionP : (Tree -> Bool) -> Type_0 :=
+	// lint-allow(no-raw-stem-option)
 	{P} => {v} => if (is_leaf(v)) { true } else if (is_stem(v)) { P(stem_child(v)) } else { false }
 
 // ---- Polymorphic Either & Result ----
