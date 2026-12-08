@@ -81,8 +81,12 @@ export async function buildSnapshot(
   let items = 0
   for (const src of WARMUP) {
     const t = performance.now()
+    // Promoted `lib/*` modules stay under strict `core/kernel.lock.json` provenance
+    // enforcement; archived legacy live-kernel warmup entries opt out explicitly.
+    const allowUnverified = src.includes('archive/live-kernel/')
     parseProgram(src, rootPath, {
       session: asTree(sa),
+      allowUnverified,
       onItem: () => {
         items++
         if (items % 100 === 0) process.stdout.write(`\r  elaborated ${items} items…`)
@@ -127,6 +131,7 @@ export async function buildSnapshot(
   const tHero = performance.now()
   const decls = parseProgram(heroSource, rootPath, {
     session: asTree(sb),
+    allowUnverified: heroSource.includes('archive/live-kernel/'),
     onItem: (i) => {
       if (i.depth > 0) moduleItems++
     }

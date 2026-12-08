@@ -332,9 +332,12 @@ export class DispRunner {
     const costs: { line: number; steps: number }[] = []
     let lastSteps = steps0
     let decls: Decl[] = []
+    const allowUnverified =
+      source.includes('archive/live-kernel/') || (path?.includes('/archive/live-kernel/') ?? false)
     try {
       decls = parseProgram(source, path ?? PLAYGROUND_PATH, {
         session,
+        allowUnverified,
         onItem: (item: ParseItemStats) => {
           if (item.depth === 0 && (item.kind === 'field' || item.kind === 'let') && item.name && item.tree != null)
             rootDefs.set(item.name, { handle: item.tree as unknown as number, line: item.line, endLine: item.endLine, local: item.kind === 'let' })
@@ -458,7 +461,7 @@ export class DispRunner {
         const modPath = `${dir}/${modName}`
         this.writeFile(modPath, source)
         try {
-          parseProgram(`open use "./${modName}"\n`, effPath, { session })
+          parseProgram(`open use "./${modName}"\n`, effPath, { session, allowUnverified })
           outcome.typeChecked = true
           outcome.typeErrors = []
         } catch (e) {
