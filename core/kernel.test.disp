@@ -6,15 +6,23 @@ open use raw "eff.disp"
 open use raw "sym_machine.disp"
 open use "kernel.disp"
 
-// ---- Local 8-Op Smart Constructors & Helpers ----
-p_check     := ProofOp.Check
-p_check1    := {steps, pf} => ProofOp.Check(steps).with_k({_} => pf)
-p_check2    := {steps, p1, p2} => ProofOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
-p_app       := ProofOp.App
-p_unpack    := ProofOp.Unpack
-p_step_hyp  := ProofOp.StepHyp
-p_split     := ProofOp.Split
-p_cut       := ProofOp.Cut
+// ---- Local Open-Effect Helpers ----
+p_check     := PureOp.Check
+p_check2    := {steps, p1, p2} => PureOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+p_step_hyp  := PureOp.StepHyp
+p_split     := PureOp.Split
+p_cut       := PureOp.Cut
+u_check     := UnivOp.Check
+u_check2    := {steps, p1, p2} => UnivOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+pi_check    := PiOp.Check
+pi_check2   := {steps, p1, p2} => PiOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+pi_app      := PiOp.App
+ind_check   := IndOp.Check
+ind_app     := IndOp.App
+w_check1    := {steps, pf} => WOp.Check(steps).with_k({_} => pf)
+w_check2    := {steps, p1, p2} => WOp.Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+w_unpack    := WOp.Unpack
+w_app       := WOp.App
 
 chk_pure := {T, v, pf} => check_eff(H_PURE, 1024, T, v, pf)
 chk_base := {T, v, pf} => check_eff(H_BASE, 1024, T, v, pf)
@@ -63,10 +71,10 @@ test chk_pure(Eq(2, 2), t, p_check(32)) = true
 test chk_pure(Pair(Nat, Bool), pair(2, true), p_check2(64, p_check(128), p_check(64))) = true
 test chk_pure(Pair(Nat, Bool), pair(2, true), p_check(256)) = false  // Sigma requires subproofs via k
 
-// ---- 4. Handler 2 & 3 (`H_BASE = h_pi(h_univ(H_PURE))`): Pi, Polymorphism, Universes ----
+// ---- 4. Handler 2 & 3 (`H_BASE = h_pure(h_pi(h_univ(h_fail)))`): Pi, Polymorphism, Universes ----
 
 pf_not_bool := {
-	u <- p_check(32)
+	u <- pi_check(32)
 	b <- p_split(u)
 	if (b == 0) { p_check(64) }
 	else if (b == 1) {
@@ -81,7 +89,7 @@ test chk_base(Fn(Bool, Bool), not, pf_not_bool) = true
 test chk_pure(Fn(Bool, Bool), not, pf_not_bool) = false
 
 pf_succ := {
-	_u <- p_check(32)
+	_u <- pi_check(32)
 	p_check(128)
 }
 test chk_base(Fn(Nat, Nat), succ, pf_succ) = true
@@ -89,23 +97,23 @@ test chk_pure(Fn(Nat, Nat), succ, pf_succ) = false
 
 poly_id := {_A, x} => x
 pf_poly_id := {
-	_A <- p_check(32)
-	_x <- p_check(32)
-	p_check(64)
+	_A <- pi_check(32)
+	_x <- pi_check(32)
+	u_check(64)
 }
 test chk_base(Pi(Type_0, {A} => Fn(A, A)), poly_id, pf_poly_id) = true
 
 poly_comp := {_A, _B, _C, g, f, x} => g(f(x))
 pf_poly_comp := {
-	_A <- p_check(128)
-	_B <- p_check(128)
-	_C <- p_check(128)
-	g <- p_check(128)
-	f <- p_check(128)
-	x <- p_check(128)
-	fx <- p_app(v_sym(f), v_sym(x), 64, p_check(64))
-	_gfx <- p_app(v_sym(g), v_sym(fx), 64, p_check(64))
-	p_check(256)
+	_A <- pi_check(128)
+	_B <- pi_check(128)
+	_C <- pi_check(128)
+	g <- pi_check(128)
+	f <- pi_check(128)
+	x <- pi_check(128)
+	fx <- pi_app(v_sym(f), v_sym(x), 64, u_check(64))
+	_gfx <- pi_app(v_sym(g), v_sym(fx), 64, u_check(64))
+	u_check(256)
 }
 test chk_base(
 	Pi(Type_0, {A} => Pi(Type_0, {B} => Pi(Type_0, {C} => Fn(Fn(B, C), Fn(Fn(A, B), Fn(A, C)))))),
@@ -114,10 +122,10 @@ test chk_base(
 ) = true
 
 pf_sym := {
-	_A <- p_check(128)
-	_x <- p_check(128)
-	_y <- p_check(128)
-	_e <- p_check(128)
+	_A <- pi_check(128)
+	_x <- pi_check(128)
+	_y <- pi_check(128)
+	_e <- pi_check(128)
 	p_check(128)
 }
 test chk_base(
@@ -127,24 +135,24 @@ test chk_base(
 ) = true
 
 // Universe formation & cumulativity
-test chk_base(Type_0, Nat, p_check(32)) = true
-test chk_base(Type_0, Eq(0, 1), p_check(32)) = true
-test chk_base(Type_1, Type_0, p_check(32)) = true
-test chk_base(Type_2, Type_1, p_check(32)) = true
-test chk_base(Type_0, Fn(Nat, Nat), p_check2(32, p_check(32), p_check(32))) = true
-test chk_base(Type_0, Pair(Nat, Bool), p_check2(32, p_check(32), p_check(32))) = true
-test chk_pure(Type_0, Nat, p_check(32)) = false
-test chk_pure(Type_1, Type_0, p_check(32)) = false
+test chk_base(Type_0, Nat, u_check(32)) = true
+test chk_base(Type_0, Eq(0, 1), u_check(32)) = true
+test chk_base(Type_1, Type_0, u_check(32)) = true
+test chk_base(Type_2, Type_1, u_check(32)) = true
+test chk_base(Type_0, Fn(Nat, Nat), pi_check2(32, u_check(32), u_check(32))) = true
+test chk_base(Type_0, Pair(Nat, Bool), u_check2(32, u_check(32), u_check(32))) = true
+test chk_pure(Type_0, Nat, u_check(32)) = false
+test chk_pure(Type_1, Type_0, u_check(32)) = false
 
-// ---- 5. Handler 4 (`H_IND = h_ind(H_BASE)`): Structural Recursion & Induction ----
+// ---- 5. Handler 4 (`H_IND`): Structural Recursion & Induction ----
 
 rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
 
 pf_nat_add := {
-	a <- p_check(64)
+	a <- ind_check(64)
 	br <- p_split(a)
 	if (br == 0) {
-		_b <- p_check(64)
+		_b <- pi_check(64)
 		p_check(128)
 	}
 	else if (br == 1) { p_step_hyp(a, v_conc(Nat), 128) }
@@ -154,9 +162,9 @@ pf_nat_add := {
 		br_l <- p_split(u1)
 		if (br_l == 0) {
 			_ <- p_step_hyp(a, v_conc(Nat), 128)
-			b <- p_check(64)
-			fn_r <- p_app(v_conc(nat_add), v_sym(u2), 64, p_check(32))
-			_res <- p_app(v_sym(fn_r), v_sym(b), 64, p_check(32))
+			b <- pi_check(64)
+			fn_r <- ind_app(v_conc(nat_add), v_sym(u2), 64, p_check(32))
+			_res <- pi_app(v_sym(fn_r), v_sym(b), 64, p_check(32))
 			p_check(256)
 		}
 		else { p_step_hyp(a, v_conc(Nat), 128) }
@@ -167,30 +175,33 @@ test chk_base(Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = false
 
 pf_twice_succ := {
 	_ <- p_cut(Fn(Nat, Nat), succ, pf_succ)
-	n <- p_check(32)
-	r1 <- p_app(v_conc(succ), v_sym(n), 32, p_check(32))
-	_r2 <- p_app(v_conc(succ), v_sym(r1), 32, p_check(32))
+	n <- pi_check(32)
+	r1 <- pi_app(v_conc(succ), v_sym(n), 32, p_check(32))
+	_r2 <- pi_app(v_conc(succ), v_sym(r1), 32, p_check(32))
 	p_check(128)
 }
 test chk_base(Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_succ) = true
 
-// ---- 6. Handler 5 (`H_FULL = h_w(H_IND)`): W-Types & W-Induction ----
+// ---- 6. Handler 5 (`H_FULL`): W-Types & W-Induction (Order-Independent Stacks!) ----
 
-pf_w_zero := p_check2(64, p_check(32), {
-	_e <- p_check(32)
+pf_w_zero := w_check2(64, p_check(32), {
+	_e <- pi_check(32)
 	p_step_hyp(0, v_conc(Empty), 32)
 })
 test chk_full(WNat, w_zero, pf_w_zero) = true
 test chk_ind(WNat, w_zero, pf_w_zero) = false
 test chk_base(WNat, w_zero, pf_w_zero) = false
+// Handler commutativity: `[Cap.W, Cap.Pi]` and `[Cap.Pi, Cap.W]` both accept `w_zero`!
+test check_eff(stack_of_row([Cap.W, Cap.Pi]), 2048, WNat, w_zero, pf_w_zero) = true
+test check_eff(stack_of_row([Cap.Pi, Cap.W]), 2048, WNat, w_zero, pf_w_zero) = true
 
-pf_wnat_ty_at := {u} => p_check2(32, p_check(32), {
+pf_wnat_ty_at := {u} => w_check2(32, u_check(32), {
 	br <- p_split(u)
-	if (br == 0) { p_check(64) }
+	if (br == 0) { u_check(64) }
 	else if (br == 1) {
 		_ <- p_step_hyp(u, v_conc(Bool), 64)
 		b2 <- p_split(succ(u))
-		if (b2 == 0) { p_check(64) }
+		if (b2 == 0) { u_check(64) }
 		else { p_step_hyp(u, v_conc(Bool), 64) }
 	}
 	else { p_step_hyp(u, v_conc(Bool), 64) }
@@ -201,13 +212,13 @@ test chk_ind(Type_0, WNat, pf_wnat_ty) = false
 
 rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { 0 }
 pf_w_to_nat := {
-	w <- p_check(64)
-	uv <- p_unpack(w, 64)
+	w <- WOp.Check(64)
+	uv <- w_unpack(w)
 	let (u1, u2) := uv
 	br <- p_split(u1)
 	if (br == 0) {
-		c <- p_app(v_sym(u2), v_leaf, 64, p_check(32))
-		_r <- p_app(v_conc(w_to_nat), v_sym(c), 64, p_check1(64, pf_wnat_ty_at(succ(c))))
+		c <- w_app(v_sym(u2), v_leaf, 64, p_check(32))
+		_r <- w_app(v_conc(w_to_nat), v_sym(c), 64, w_check1(64, pf_wnat_ty_at(succ(c))))
 		p_check(256)
 	}
 	else if (br == 1) {
@@ -220,6 +231,7 @@ pf_w_to_nat := {
 }
 test chk_full(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
 test chk_ind(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = false
+test check_eff(stack_of_row([Cap.W, Cap.Univ, Cap.Ind, Cap.Pi]), 2048, Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
 
 // ---- 7. Module Verification (`check_module_eff`) ----
 
@@ -241,41 +253,41 @@ test chk_full(Empty, t, eff_pure(true)) = false
 test chk_full(Eq(0, 1), t, eff_pure(true)) = false
 
 test chk_full(Empty, t, p_check(64)) = false
-test chk_full(Fn(Unit, Empty), {_u} => t, { _u <- p_check(32); p_check(64) }) = false
+test chk_full(Fn(Unit, Empty), {_u} => t, { _u <- pi_check(32); p_check(64) }) = false
 test chk_full(Eq(0, 1), t, p_check(64)) = false
 
 test chk_full(Empty, t, p_step_hyp(0, v_conc(Empty), 64)) = false
 
-test chk_full(Type_0, Type_0, p_check(32)) = false
-test chk_full(Type_1, Type_1, p_check(32)) = false
-test chk_full(Type_0, Type_1, p_check(32)) = false
+test chk_full(Type_0, Type_0, u_check(32)) = false
+test chk_full(Type_1, Type_1, u_check(32)) = false
+test chk_full(Type_0, Type_1, u_check(32)) = false
 
 RogueUniv := {x} => if (is_leaf(x)) { true } else { Universe(1)(x) }
-test chk_full(Type_0, RogueUniv, p_check(32)) = true
+test chk_full(Type_0, RogueUniv, u_check(32)) = true
 test chk_full(RogueUniv, Type_0, p_check(64)) = false
 
 test chk_full(Pi(Type_0, {A} => Fn(A, Nat)), {_A, _x} => 0, {
-	_A <- p_check(32)
-	x <- p_check(32)
+	_A <- pi_check(32)
+	x <- pi_check(32)
 	_b <- p_split(x)
 	p_check(64)
 }) = false
 test chk_full(Pi(Type_0, {A} => Fn(A, A)), {_A, _x} => 0, {
-	_A <- p_check(32)
-	_x <- p_check(32)
-	p_check(64)
+	_A <- pi_check(32)
+	_x <- pi_check(32)
+	u_check(64)
 }) = false
 
 rec spin := {n} => spin(n)
 test chk_full(Fn(Nat, Empty), spin, {
-	n <- p_check(64)
-	_r <- p_app(v_conc(spin), v_sym(n), 64, p_check(32))
+	n <- ind_check(64)
+	_r <- ind_app(v_conc(spin), v_sym(n), 64, p_check(32))
 	p_check(64)
 }) = false
 
 InfW := W(Unit, {_u} => Unit)
 rec inf_w := {u} => sup(t, inf_w)
-test chk_full(InfW, inf_w(t), p_check2(64, p_check(32), {
-	_u <- p_check(32)
+test chk_full(InfW, inf_w(t), w_check2(64, p_check(32), {
+	_u <- pi_check(32)
 	p_check(64)
 })) = false

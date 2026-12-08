@@ -13,7 +13,7 @@ Import KernelTree KernelLift.
 Open Scope list_scope.
 Strategy opaque [
   v_wf_m resolve_head_m deep_resolve_m v_subterm_eq_m check_eq_go_m
-  m_steps_env_go_m m_steps_env_m eval_mach_m eval_goal_m done_goal_m
+  m_steps_env_go_m m_steps_env_m eval_mach_m eval_goal_m
   Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m Ty_is_pred_go_m Ty_assume_m
   env_lookup_tagged_m env_has_pair_m env_has_eq_m env_has_neq_m env_w_desc_m env_pruned_m
   assume_eq_pair_m is_fix_val_m is_opaque_sym_m v_is_opaque_m v_k_shaped_m
@@ -108,18 +108,6 @@ Proof.
   destruct h as [M' [hd hr]].
   inversion hd as [v0 t hD | |]; subst.
   exists t. split; [exact (hr t (reaches_done t)) | exact hD].
-Qed.
-
-Lemma done_goal_sim {rho : list Tree} {goal p : Tree} {M_T M_v : Machine}
-  (hST : Sim rho (pair_fst_m goal) M_T) (hSv : Sim rho (pair_snd_m goal) M_v)
-  (h : done_goal_m goal = TStem p) :
-  exists tv vv T t, p = TFork tv vv /\ Reaches M_T T /\ Den rho tv T /\ Reaches M_v t /\ Den rho vv t.
-Proof.
-  destruct (done_goal_inv h) as [tv [vv [ep [eg1 eg2]]]].
-  rewrite eg1 in hST. rewrite eg2 in hSv.
-  destruct (sim_done_inv hST) as [T [hRT hDT]].
-  destruct (sim_done_inv hSv) as [t [hRt hDt]].
-  exists tv, vv, T, t. repeat split; assumption.
 Qed.
 
 (* ================================================================ *)
@@ -294,13 +282,14 @@ Theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m.
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_pure_step_m in h. cbn_p_in h.
-  sel_hyp_ h h0; [| discriminate h0].
-  (* ProofOp.Check (0) *)
+  sel_hyp_ h hns; [| discriminate hns].
+  sel_hyp_ hns h0; [| discriminate h0].
+  (* PureOp.Check (0) *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
     sel_hyp h1 hdg hbody; [| discriminate hbody].
     destruct (is_stem_inv hdg) as [p hp].
-    destruct (done_goal_sim hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
+    destruct (eval_goal_sim hE hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
     rewrite hp, ep in hbody. cbn_p_in hbody.
     (* Eq_h *)
     sel_hyp hbody heq_p hEq.
@@ -641,7 +630,7 @@ Proof.
   intros M_T M_v hE hST hSv.
   sel_hyp h0 hdg hbody; [| discriminate hbody].
   destruct (is_stem_inv hdg) as [p hp].
-  destruct (done_goal_sim hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
+  destruct (eval_goal_sim hE hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
   rewrite hp, ep in hbody. cbn_p_in hbody.
   (* Abstract type variable hit *)
   sel_hyp hbody h1s h1b.
@@ -722,12 +711,12 @@ Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_pi_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
-  (* ProofOp.Check (0): IntroPi or UnivPi *)
+  (* PiOp.Check (0): IntroPi or UnivPi *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
     sel_hyp h1 hdg hbody; [| discriminate hbody].
     destruct (is_stem_inv hdg) as [p hp].
-    destruct (done_goal_sim hST hSv hp) as [tv [vv [T [f [ep [hRT [hDT [hRf hDf]]]]]]]].
+    destruct (eval_goal_sim hE hST hSv hp) as [tv [vv [T [f [ep [hRT [hDT [hRf hDf]]]]]]]].
     rewrite hp, ep in hbody. cbn_p_in hbody.
     sel_hyp hbody hpi_p hck.
     - destruct (is_stem_inv hpi_p) as [af haf].
@@ -774,12 +763,12 @@ Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_ind_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
-  (* ProofOp.Check (0): IntroRec *)
+  (* IndOp.Check (0): IntroRec *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
     sel_hyp h1 hdg hbody; [| discriminate hbody].
     destruct (is_stem_inv hdg) as [p hp].
-    destruct (done_goal_sim hST hSv hp) as [tv [vv [T [f [ep [hRT [hDT [hRf hDf]]]]]]]].
+    destruct (eval_goal_sim hE hST hSv hp) as [tv [vv [T [f [ep [hRT [hDT [hRf hDf]]]]]]]].
     rewrite hp, ep in hbody. cbn_p_in hbody.
     sel_hyp_ hbody hpi; [| discriminate hpi].
     sel_hyp hpi hpi_p hck; [| discriminate hck].
@@ -841,13 +830,14 @@ Theorem Ops_w_step_sound : SoundHandler Ops_w_step_m.
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_w_step_m in h. cbn_p_in h.
-  sel_hyp_ h h0; [| discriminate h0].
-  (* ProofOp.Check (0): IntroW, WHit, IntroWRec, UnivW *)
+  sel_hyp_ h hns; [| discriminate hns].
+  sel_hyp_ hns h0; [| discriminate h0].
+  (* WOp.Check (0): IntroW, WHit, IntroWRec, UnivW *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
     sel_hyp h1 hdg hbody; [| discriminate hbody].
     destruct (is_stem_inv hdg) as [p hp].
-    destruct (done_goal_sim hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
+    destruct (eval_goal_sim hE hST hSv hp) as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
     rewrite hp, ep in hbody. cbn_p_in hbody.
     sel_hyp hbody hw_p hW.
     - destruct (is_stem_inv hw_p) as [ab hab].
@@ -1032,14 +1022,14 @@ Proof.
     { exact (Ty_assume_sound (envSat_ext hext hE0) hrho1 (den_ext hext hA) (BUp_le _ _ hlt TA ta hta)). }
     assert (hWF : LayerSat (rho ++ ta :: tf :: nil) N0
         (TFork N14 (TFork (TFork TLeaf (lenT rho))
-          (TFork (pair_fst_m (pair_snd_m op)) (TFork (TFork N2 (lenT rho)) (TFork A0 B0)))))).
+          (TFork (pair_snd_m op) (TFork (TFork N2 (lenT rho)) (TFork A0 B0)))))).
     { refine (LSWF _ _ hrho2 (symAt_ext hext hu0) (DSym _ hrho1) (den_ext hext hA) (den_ext hext hB) eq_refl _ _).
       - intros TB1 hTB1 b hb. exact (htot TB1 hTB1 b (BLo_le _ _ (le_of_lt_n hlt) TB1 b hb)).
       - intros TB1 hTB1 b y hb hfy.
         exact (WUp_mono _ _ _ _ (BLo_le _ _ (le_of_lt_n hlt)) (BUp_le _ _ (le_of_lt_n hlt)) TA TB y
           (hch TB1 hTB1 b y (BLo_le _ _ (le_of_lt_n hlt) TB1 b hb) hfy)). }
     assert (hSub : LayerSat (rho ++ ta :: tf :: nil) N0
-        (TFork N1 (TFork (pair_fst_m (pair_snd_m op)) (v_fork_m (TFork N2 (lenT rho)) (TFork N2 (TFork TLeaf (lenT rho))))))).
+        (TFork N1 (TFork (pair_snd_m op) (v_fork_m (TFork N2 (lenT rho)) (TFork N2 (TFork TLeaf (lenT rho))))))).
     { exact (LSSubst _ _ (symAt_ext hext hu0) (den_v_fork (DSym _ hrho1) (DSym _ hrho2))). }
     pose proof (ESCons _ hSub (ESCons _ hWF hE1)) as hE3.
     rewrite <- (lenT_snoc2 rho ta tf) in hck.
@@ -1126,38 +1116,16 @@ Lemma eff_engine_step_sound {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {rho : list Tree} {env goal pf : Tree}
   (hr : selT (env_pruned_m env) TLeaf
     (selT (is_eff_op_m pf)
-      (selT (v_is_stem_v_m (pair_snd_m (pair_fst_m pf)))
-        (selT (is_stem_m (eval_goal_m fl1 env goal (pair_snd_m (pair_snd_m (pair_fst_m pf)))))
-          (hM (eff_engine_c2 h hC1 hM fl1) (eff_engine_m h hC1 hM fl1)
-            (TFork fl1 (TFork (TFork env (lenT rho))
-              (TFork (TFork
-                (TFork TLeaf (pair_fst_m (pair_fst_m (eval_goal_m fl1 env goal (pair_snd_m (pair_snd_m (pair_fst_m pf)))))))
-                (TFork TLeaf (pair_snd_m (pair_fst_m (eval_goal_m fl1 env goal (pair_snd_m (pair_snd_m (pair_fst_m pf))))))))
-                (TFork (pair_snd_m (pair_fst_m pf)) (pair_snd_m pf))))))
-          (TStem TLeaf))
-        (hM (eff_engine_c2 h hC1 hM fl1) (eff_engine_m h hC1 hM fl1)
-          (TFork fl1 (TFork (TFork env (lenT rho))
-            (TFork goal (TFork (pair_snd_m (pair_fst_m pf)) (pair_snd_m pf)))))))
+      (hM (eff_engine_c2 h hC1 hM fl1) (eff_engine_m h hC1 hM fl1)
+        (TFork fl1 (TFork (TFork env (lenT rho))
+          (TFork goal (TFork (pair_snd_m (pair_fst_m pf)) (pair_snd_m pf))))))
       (TStem TLeaf)) = TLeaf) :
   GoalOk (S (flen fl1)) rho env goal.
 Proof.
   sel_hyp hr hp hr1.
   - intros M_T M_v hE _ _. exfalso. exact (env_not_pruned hE hp).
-  - sel_hyp_ hr1 hr2; [| discriminate hr2].
-    sel_hyp_ hr2 hr3.
-    + sel_hyp hr3 heg hh; [| discriminate hh].
-      destruct (is_stem_inv heg) as [p hp'].
-      rewrite hp' in hh. cbn_p_in hh.
-      pose proof (hsound (flen fl1) (S (flen fl1)) _ _ fl1 rho env _ _ _ (nat_lt_succ_self _) ih hh) as hgd.
-      intros M_T M_v hE hST hSv.
-      destruct (eval_goal_sim hE hST hSv hp') as [tv [vv [T [t [ep [hRT [hDT [hRt hDt]]]]]]]].
-      rewrite ep in hgd. cbn_p_in hgd.
-      destruct (hgd (MDone T) (MDone t) hE (sim_den (DMDone _ hDT)) (sim_den (DMDone _ hDt)))
-        as [T' [t' [hT' [ht' hlo]]]].
-      pose proof (mAdvance_det _ _ _ hT' (reaches_done _)) as ->.
-      pose proof (mAdvance_det _ _ _ ht' (reaches_done _)) as ->.
-      exists T, t. repeat split; [exact hRT | exact hRt | exact hlo].
-    + exact (hsound (flen fl1) (S (flen fl1)) _ _ fl1 rho env goal _ _ (nat_lt_succ_self _) ih hr3).
+  - sel_hyp_ hr1 hh; [| discriminate hh].
+    exact (hsound (flen fl1) (S (flen fl1)) _ _ fl1 rho env goal _ _ (nat_lt_succ_self _) ih hh).
 Qed.
 
 Theorem eff_engine_sound (h : Tree) (hC1 : Tree -> (Tree -> Tree) -> Tree)
@@ -1291,7 +1259,8 @@ Lemma Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2
   Ops_pure_step_m g1 m1 fr = TLeaf -> Ops_pure_step_m g2 m2 fr = TLeaf.
 Proof.
   intro h. unfold Ops_pure_step_m in h |- *.
-  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
+  sel_hyp h hns h'; [| discriminate h']. rewrite hns.
+  sel_hyp h' hfk h0; [| discriminate h0]. rewrite hfk.
   (* Check *)
   sel_hyp h0 t0 hr.
   - rewrite t0. sel_hyp hr hdg hb; [| discriminate hb]. rewrite hdg.
@@ -1395,35 +1364,21 @@ Qed.
 
 Lemma eff_engine_mono_step
   {m1 m2 : Tree -> (Tree -> Tree) -> Tree -> Tree}
-  {g1 g2 : Tree} {f1 f2 : Tree -> Tree} {fr1 fr2 : Tree}
+  {g1 g2 : Tree} {f1 f2 : Tree -> Tree} {fr1 : Tree}
   (hstep : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 ->
     forall fr, m1 g1 f1 fr = TLeaf -> m2 g2 f2 fr = TLeaf)
-  (ih : GoLe f1 f2) {fl1 r : Tree}
+  (ih : GoLe f1 f2) {r : Tree}
   (h : selT (env_pruned_m (pair_fst_m (pair_fst_m r))) TLeaf
     (selT (is_eff_op_m (pair_snd_m (pair_snd_m r)))
-      (selT (v_is_stem_v_m (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m r)))))
-        (selT (is_stem_m (eval_goal_m fl1 (pair_fst_m (pair_fst_m r)) (pair_fst_m (pair_snd_m r))
-            (pair_snd_m (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m r)))))))
-          (m1 g1 f1 fr1) (TStem TLeaf))
-        (m1 g1 f1 fr2))
-      (TStem TLeaf)) = TLeaf) :
+      (m1 g1 f1 fr1) (TStem TLeaf)) = TLeaf) :
   selT (env_pruned_m (pair_fst_m (pair_fst_m r))) TLeaf
     (selT (is_eff_op_m (pair_snd_m (pair_snd_m r)))
-      (selT (v_is_stem_v_m (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m r)))))
-        (selT (is_stem_m (eval_goal_m fl1 (pair_fst_m (pair_fst_m r)) (pair_fst_m (pair_snd_m r))
-            (pair_snd_m (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m r)))))))
-          (m2 g2 f2 fr1) (TStem TLeaf))
-        (m2 g2 f2 fr2))
-      (TStem TLeaf)) = TLeaf.
+      (m2 g2 f2 fr1) (TStem TLeaf)) = TLeaf.
 Proof.
   sel_hyp h hp h1; [rewrite hp; reflexivity |].
   rewrite (selT_ne hp).
-  sel_hyp h1 hop h2; [| discriminate h2].
-  rewrite hop.
-  sel_hyp h2 hchk h3.
-  - rewrite hchk. sel_hyp h3 heg hm; [| discriminate hm].
-    rewrite heg. exact (hstep g1 g2 f1 f2 ih _ hm).
-  - rewrite (selT_ne hchk). exact (hstep g1 g2 f1 f2 ih _ h3).
+  sel_hyp h1 hop hm; [| discriminate hm].
+  rewrite hop. exact (hstep g1 g2 f1 f2 ih _ hm).
 Qed.
 
 Theorem eff_engine_mono (h1 h2 : Tree)
@@ -1443,37 +1398,31 @@ Qed.
 Theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_PURE_m g1 f1 fr = TLeaf) : H_BASE_m g2 f2 fr = TLeaf.
 Proof.
-  unfold H_PURE_m in h. unfold H_BASE_m, H_PURE_m.
+  unfold H_PURE_m in h. unfold H_BASE_m.
   sel_hyp h h1 hf; [| discriminate hf].
-  apply selT_or_right, selT_or_right.
   rewrite (Ops_pure_step_mono hle fr h1). reflexivity.
 Qed.
 
 Theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_BASE_m g1 f1 fr = TLeaf) : H_IND_m g2 f2 fr = TLeaf.
 Proof.
-  unfold H_BASE_m in h. unfold H_IND_m, H_BASE_m.
+  unfold H_BASE_m in h. unfold H_IND_m.
+  sel_hyp h h1 h2; [rewrite (Ops_pure_step_mono hle fr h1); reflexivity |].
   apply selT_or_right.
-  sel_hyp h h1 h2; [rewrite (Ops_pi_step_mono hle fr h1); reflexivity |].
+  sel_hyp h2 h3 h4; [rewrite (Ops_pi_step_mono hle fr h3); reflexivity |].
   apply selT_or_right.
-  sel_hyp h2 h3 h4; [rewrite (Ops_univ_step_mono hle fr h3); reflexivity |].
-  apply selT_or_right.
-  unfold H_PURE_m in h4 |- *.
-  sel_hyp h4 h5 hf; [rewrite (Ops_pure_step_mono hle fr h5); reflexivity | discriminate hf].
+  sel_hyp h4 h5 hf; [rewrite (Ops_univ_step_mono hle fr h5); reflexivity | discriminate hf].
 Qed.
 
 Theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_IND_m g1 f1 fr = TLeaf) : H_FULL_m g2 f2 fr = TLeaf.
 Proof.
-  unfold H_IND_m in h. unfold H_FULL_m, H_IND_m.
+  unfold H_IND_m in h. unfold H_FULL_m.
+  sel_hyp h h1 h2; [rewrite (Ops_pure_step_mono hle fr h1); reflexivity |].
   apply selT_or_right.
-  sel_hyp h h1 h2; [rewrite (Ops_ind_step_mono hle fr h1); reflexivity |].
+  sel_hyp h2 h3 h4; [rewrite (Ops_pi_step_mono hle fr h3); reflexivity |].
   apply selT_or_right.
-  unfold H_BASE_m in h2 |- *.
-  sel_hyp h2 ha hb; [rewrite (Ops_pi_step_mono hle fr ha); reflexivity |].
+  sel_hyp h4 h5 h6; [rewrite (Ops_univ_step_mono hle fr h5); reflexivity |].
   apply selT_or_right.
-  sel_hyp hb hc hd; [rewrite (Ops_univ_step_mono hle fr hc); reflexivity |].
-  apply selT_or_right.
-  unfold H_PURE_m in hd |- *.
-  sel_hyp hd he hf; [rewrite (Ops_pure_step_mono hle fr he); reflexivity | discriminate hf].
+  sel_hyp h6 h7 hf; [rewrite (Ops_ind_step_mono hle fr h7); reflexivity | discriminate hf].
 Qed.

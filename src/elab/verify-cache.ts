@@ -250,12 +250,12 @@ export function resolveCustomRowHandlerStack(
 ): HandlerStackProvenance | null {
   const locks = trustedKernelLocks(root)
   if (!locks?.defs.stack_of_row) return null
-  const names: string[] = []
+  const names: string[] = ["h_pure"]
   for (const idx of capIndices) {
     const hName = CAP_INDEX_TO_HANDLER[idx]
     if (hName) names.push(hName)
   }
-  names.push("h_pure", "h_fail")
+  names.push("h_fail")
   const entries: HandlerEntry[] = []
   for (const hName of names) {
     const hHash = locks.handlers[hName]

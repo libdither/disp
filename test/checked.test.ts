@@ -532,6 +532,17 @@ raw {
       let elab_settings := cons(pair("seed_row", [Cap.Pi]), elab_settings)
       no_u : Type_1 := Type_0
     `)).toThrow(/failing entry: no_u \(/)
+
+    // Order-independent (commutative) capability rows under open effect unions
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", [Cap.W, Cap.Pi]), elab_settings)
+      ok_w1 : WList(Nat) := wnil
+    `)).not.toThrow()
+
+    expect(load(`
+      let elab_settings := cons(pair("seed_row", [Cap.Pi, Cap.W]), elab_settings)
+      ok_w2 : WList(Nat) := wnil
+    `)).not.toThrow()
   }, 120000)
 
   it("Enum.idx, Enum.with_tags, and file-wide elab_settings enum_tag check cleanly with numeral-tagged match", () => {
@@ -639,6 +650,23 @@ raw {
       }
       eff_state_ok : Eq(prog.handle(state_h(5)), pair(pair(5, 6), 6)) := t
       eff_peel_ok  : Eq(prog_log.handle(Handler.pipe(log_peel, state_h(0))), pair(4, 4)) := t
+
+      // Open effect unions via Effect.scoped: independent effects with same local op index 0 never collide
+      export Effect.scoped("Reader", "ReaderOp", < Ask : {} -> Nat >)
+      export Effect.scoped("Writer", "WriterOp", < Tell : Nat -> Tree >)
+      rw_prog :: Eff := {
+        a <- ReaderOp.Ask
+        _ <- WriterOp.Tell(succ(a))
+        Eff.pure(a)
+      }
+      rw_h := {env_v} => Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
+        match op {
+          ReaderOp.Ask => resume(env_v, acc),
+          WriterOp.Tell(n) => resume(t, n),
+          _ => pair(t, acc),
+        }
+      )
+      eff_scoped_ok : Eq(rw_prog.handle(rw_h(7)), pair(7, 8)) := t
     `
     expect(load(good)).not.toThrow()
 

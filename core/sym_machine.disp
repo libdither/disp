@@ -526,10 +526,4 @@ raw {
 		if let Stem(tv) = eval_mach(fl, env, steps, goal.ty) {
 			if let Stem(vv) = eval_mach(fl, env, steps, goal.val) { t(pair(tv, vv)) } else { t }
 		} else { t }
-
-	done_goal := {goal} =>
-		match goal.ty {
-			Mach.MDone(tv) => match goal.val { Mach.MDone(vv) => t(pair(tv, vv)), _ => t },
-			_ => t,
-		}
 }

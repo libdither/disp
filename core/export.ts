@@ -293,9 +293,9 @@ function generateRocq(): string {
 const HANDLER_NAMES = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w"] as const
 const STACK_SPECS: Record<string, string[]> = {
   H_PURE: ["h_pure", "h_fail"],
-  H_BASE: ["h_pi", "h_univ", "h_pure", "h_fail"],
-  H_IND:  ["h_ind", "h_pi", "h_univ", "h_pure", "h_fail"],
-  H_FULL: ["h_w", "h_ind", "h_pi", "h_univ", "h_pure", "h_fail"],
+  H_BASE: ["h_pure", "h_pi", "h_univ", "h_fail"],
+  H_IND:  ["h_pure", "h_pi", "h_univ", "h_ind", "h_fail"],
+  H_FULL: ["h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_fail"],
 }
 
 function generateLock(): string {
@@ -360,13 +360,13 @@ const KERNEL_ALWAYS = new Set([
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const KERNEL_SKIP = new Set([
-  "seal", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn", "Ty.is_pred",
+  "seal", "is_ns_op", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn", "Ty.is_pred",
   "eff_bind", "peel", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
   "rule_pause_fix", "rule_teq", "rule_env", "base_rules", "m_step", "m_steps",
   "chain_h",
 ])
 const KERNEL_REC_ARG: Record<string, number> = {
-  stack_of_row: 0,
+  stack_caps: 0,
   eff_engine: 1,
   check_module_eff: 2,
 }
@@ -377,7 +377,8 @@ const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> 
   H_BASE:  { params: ["go", "frame"], rec: null },
   H_IND:   { params: ["go", "frame"], rec: null },
   H_FULL:  { params: ["go", "frame"], rec: null },
-  stack_of_row: { params: ["row"], rec: 0 },
+  stack_caps: { params: ["row"], rec: 0 },
+  stack_of_row: { params: ["row"], rec: null },
 }
 for (const [fullName, info] of implMethods) {
   const idName = leanId(fullName)

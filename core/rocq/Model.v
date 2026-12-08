@@ -1727,25 +1727,6 @@ Proof.
   exists tv, vv, T, t. repeat split; assumption.
 Qed.
 
-Lemma done_goal_inv {goal p : Tree} (h : done_goal_m goal = TStem p) :
-  exists tv vv, p = TFork tv vv /\
-    pair_fst_m goal = TFork TLeaf tv /\
-    pair_snd_m goal = TFork TLeaf vv.
-Proof.
-  unfold done_goal_m in h.
-  sel_hyp h h1 h2; [| discriminate h2].
-  destruct (and_inv h1) as [hfk1 hl1].
-  destruct (is_fork_inv hfk1) as [g1 [tv eg1]].
-  rewrite eg1 in hl1. simpl in hl1. apply tree_eq_inv in hl1. subst g1.
-  sel_hyp h2 h3 h4; [| discriminate h4].
-  destruct (and_inv h3) as [hfk2 hl2].
-  destruct (is_fork_inv hfk2) as [g2 [vv eg2]].
-  rewrite eg2 in hl2. simpl in hl2. apply tree_eq_inv in hl2. subst g2.
-  rewrite eg1, eg2 in h4. simpl in h4.
-  injection h4 as <-.
-  exists tv, vv. repeat split; assumption.
-Qed.
-
 Lemma unfold_fix_app_sim {rho : list Tree} {f x tf tx : Tree}
   (hf : Den rho f tf) (hx : Den rho x tx) :
   Sim rho (unfold_fix_app_m f x) (MRun tf tx nil).
