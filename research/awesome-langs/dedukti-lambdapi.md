@@ -114,7 +114,7 @@ quoting encodings (`--quoting lf | prod | ltyped`) for the cases where it must.
 Dedukti extends equality by orienting equations left to right and trusting the result
 to be confluent and terminating. disp keeps fast conversion at hash-consed structural
 identity while carrying behavioral equivalence witnesses in observational and cubical
-`Path` (`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`) and requiring each
+observational/endpoint paths (`lib/eq.disp`, `lib/cubical.disp`) and requiring each
 `.opt.disp` or Wasm morphism replacement to carry its own kernel-checked evidence. Dedukti has no notion of cost, so a rule is never
 "the faster version" of anything; it is just what the symbol means. And the two layers
 stay apart: theories are data for an OCaml checker, never programs that run the checker.

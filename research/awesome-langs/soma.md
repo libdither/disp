@@ -75,8 +75,8 @@ engine. That is a genuinely different way to cash in the same theory.
   shows the same nodes doing *memory management*. If disp's nets serve both roles,
   the cost model gets a second consumer, which strengthens §9.
 - **QTT quantities in binders as the grading carrier.** disp now prototypes
-  `UsagePi`, sensitivity, stateful effects, and cost formers as Ring-2 plugins in
-  `lib/ext/resources.disp`; Soma lowers the usage axis directly into a native LLVM
+  `UsagePi`, sensitivity, stateful effects, and cost formers as checked libraries in
+  `lib/resources.disp`; Soma lowers the usage axis directly into a native LLVM
   backend — the closest working precedent for turning usage grades into zero-cost codegen.
 
 ## Where disp differs

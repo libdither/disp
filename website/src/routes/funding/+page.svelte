@@ -7,8 +7,7 @@
     "87ErQFwijiDCqcPs1yy8qGdaLBA2BG1BqAy93aE4pGYe2KFbZuxJDiGjjgLtDrzgxFaK98YHv7rctYfyCfptAvmHDWN8MGv";
   const XMR_VIEW_KEY =
     "e6cf097d491f78f5a8443436c43b54985a0c5a0702e683f2515a57ff29942306"; // view-only, published for transparency
-  // the committed JSON currently has an empty tx array, which TS infers as
-  // never[] — give it the schema the stats script writes
+  // give the imported JSON tx list its explicit schema
   const XMR_TXS = stats.xmr.txs as {
     hash: string;
     xmr: number;

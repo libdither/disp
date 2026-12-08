@@ -16,12 +16,15 @@
   <h3 id="syntax-basics">2.1 · Bindings, calls, and tests</h3>
   <pre>{`name := expr                  // exported definition
 let helper := expr            // file-private definition
+raw name := expr              // per-item bootstrap/raw definition
 name : Type := expr           // checked type signature
 name : {x : A} -> B :=> body  // :=> binds named params from type
 rec f : {n : Nat} -> B :=> …  // rec lets body call f recursively
+impl Point { dist := ... }    // method namespace (Point.dist)
 {x, y} => body                // curried value lambda
 f(a, b)                       // call (same tree as f(a)(b))
 xs.map(succ)                  // glued .name(...) passes xs first
+x <- effect_op                // algebraic effect bind (do-notation)
 test lhs = rhs                // compile-time equality check`}</pre>
   <p>
     Notice the two arrows: fat <code>=&gt;</code> builds a function value; thin <code>-&gt;</code>
@@ -63,14 +66,16 @@ test lhs = rhs                // compile-time equality check`}</pre>
     </p>
   </Deep>
 
-  <h3 id="data-records">2.2 · Records, sum types, and pattern matching</h3>
+  <h3 id="data-records">2.2 · Records, sum types, and algebraic effects</h3>
   <p>
-    Opening <code>lib/std.disp</code> brings in the kernel plus <code>Record</code>,
-    <code>Enum</code>, <code>Nat</code>, <code>Bool</code>, <code>Pair</code>, <code>List</code>,
+    Opening <code>lib/std.disp</code> brings in the verified core plus <code>Record</code>,
+    <code>Enum</code>, <code>Eq</code>/<code>Equiv</code>, <code>Ordering</code>,
+    <code>Monad</code>, <code>Nat</code>, <code>Bool</code>, <code>Pair</code>, <code>List</code>,
     <code>Option</code> (<code>Some</code> / <code>None</code>), <code>Result</code>
-    (<code>Ok</code> / <code>Err</code>), and <code>Either</code>. Methods live under their type
-    name (<code>Nat.checked_sub</code>, <code>Option.map</code>, <code>List.map</code>) so
-    dot-chaining reads left to right without name clashes.
+    (<code>Ok</code> / <code>Err</code>), <code>Either</code>, and the <code>Early</code> algebraic
+    effect. Methods live in <code>impl Type &#123; ... &#125;</code> blocks
+    (<code>Nat.checked_sub</code>, <code>Option.map</code>, <code>List.map</code>) so dot-chaining
+    reads left to right without name clashes.
   </p>
   <Code
     code={samples['data-types'].code}
@@ -81,21 +86,37 @@ test lhs = rhs                // compile-time equality check`}</pre>
   />
   <ul>
     <li>
-      <strong>Records:</strong> <code>export Record.new("Point") &#123; x : Nat; y : Nat &#125;</code>
+      <strong>Records &amp; tuple patterns:</strong> <code>export Record.new("Point") &#123; x : Nat; y : Nat &#125;</code>
       generates positional (<code>Point.new(3, 4)</code>) and named-argument
       (<code>Point.new&#123; y := 4, x := 3 &#125;</code>) constructors that compile to the exact
       same tree, plus accessors (<code>p.x</code>) and updaters (<code>p.with_x(9)</code>). Field
-      names disappear at compile time; at runtime a record is just nested pairs.
+      names disappear at compile time; at runtime a record is nested pairs, which you can also
+      destructure directly with nested tuple patterns like <code>let (x, (y, z)) := p</code>.
     </li>
     <li>
-      <strong>Sum types &amp; matching:</strong> <code>data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)</code>
-      generates a checked algebraic type, its constructors, and an eliminator (<code>Shape_elim</code>).
-      Consume variants with <code>match s &#123; Circle r =&gt; ... &#125;</code> or
-      <code>if let Some x = opt &#123; ... &#125; else &#123; ... &#125;</code>. For polymorphic or
-      indexed variants (such as length-indexed vectors), <code>lib/std.disp</code> also provides
-      <code>Enum.poly</code> and <code>Enum.indexed</code>.
+      <strong>Sum types, unions &amp; matching:</strong> <code>data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)</code>
+      generates a checked algebraic type, its constructors, and an eliminator. Consume variants with
+      <code>match s &#123; Circle(r) =&gt; ... &#125;</code> or
+      <code>if let Some(x) = opt &#123; ... &#125; else &#123; ... &#125;</code> (or match raw tree
+      shapes with <code>Leaf</code>, <code>Stem(c)</code>, <code>Fork(l, r)</code>).
+      <code>Enum.new</code> / <code>Enum.idx</code> also support named-field variants and general
+      <code>+</code> schema unions with generated <code>Prism</code> / <code>Equiv</code> transport,
+      and <code>Enum.poly</code> / <code>Enum.indexed</code> cover polymorphic and indexed types.
+    </li>
+    <li>
+      <strong>Algebraic effects &amp; <code>Early</code>:</strong> Effects are declared with
+      <code>Effect.new</code> / <code>Effect.idx</code>, composed with <code>+</code>, bound with
+      <code>x &lt;- expr</code>, and handled with <code>Handler.deep</code> / <code>Handler.state</code>.
+      The standard <code>Early</code> effect (<code>lib/early.disp</code>) unifies <code>let?</code>,
+      <code>unless</code>, and scoped <code>return</code> with zero extra syntax keywords:
     </li>
   </ul>
+  <Code
+    code={samples['effects'].code}
+    runnable
+    context={samples['effects'].context}
+    verifyTypes={samples['effects'].verifyTypes}
+  />
   <p>
     Try the interactive
     <a href="{base}/playground/?lesson=y3-sums-products">Products &amp; Sums lesson</a> in the
@@ -111,9 +132,11 @@ test lhs = rhs                // compile-time equality check`}</pre>
   </p>
   <p>
     Modules are <strong>hermetic</strong>: a loaded file never inherits its caller's scope. If a
-    module needs an external dependency, it declares it explicitly with
-    <code>open given &#123; add : Nat -&gt; Nat -&gt; Nat &#125;</code>, and callers supply it at
-    import time: <code>use "mod.disp" &#123; add := my_add &#125;</code>.
+    module needs an external dependency — or wants to be parameterized over a kernel capability row
+    via <code>lib/typeset.disp</code> — it declares it explicitly with
+    <code>open given &#123; add : Nat -&gt; Nat -&gt; Nat &#125;</code> (or
+    <code>open given K : K.Any := use raw "../lib/typeset.disp" &#123;&#125;</code>), and callers
+    supply it at import time: <code>use "mod.disp" &#123; add := my_add &#125;</code>.
   </p>
   <Aside kind="warn" title="One important rule to remember early.">
     <p>

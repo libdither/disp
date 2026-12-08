@@ -34,7 +34,7 @@ implementations expose one grade (linearity/usage) and stop.** Idris 2 ships the
 usage axis (compare [Soma](soma.md) and [Blight](blight.md) for other QTT implementations).
 It does not ship cost, sharing, or staging as additional grades. disp now prototypes
 substructural usage (`UsagePi`), sensitivity, stateful effects, and cost formers as
-Ring-2 plugins in `lib/ext/resources.disp`, while unifying all four axes ergonomically
+checked libraries in `lib/resources.disp`, while unifying all four axes ergonomically
 at compiler scale remains unsolved — and Idris 2 is the evidence for how much work
 one axis is.
 
@@ -80,7 +80,7 @@ one axis is.
 
 Idris 2 is a conventional dependently-typed language with a good grading story and
 no ambitions on equality or G5. Its type system is built into the compiler, not written
-as library code over a small evaluator-map kernel (`lib/kernel/`); there is no
+as library code over a 471-line verified core (`core/kernel.disp`); there is no
 native reflective substrate, no observational/cubical path equality, and no
 flywheel optimizer.
 

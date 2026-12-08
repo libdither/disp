@@ -51,6 +51,6 @@ let leaker := {x} => is_fork(x)
 test check(Arrow(is_bool, is_bool), leaker) = true       // fooled: it saw the fork
 // leaker computes on the promise's ENCODING, not its meaning — so this
 // "Bool -> Bool" tells encodings apart and parametricity is gone. The real
-// kernel's hypotheses refuse the peek (try the Proofs example: the same
-// trick answers Err there). That policing, plus recursion in types,
-// records, and equality, is most of what lib/kernel is.
+// kernel's opacity barriers refuse the peek (try the Proofs example:
+// `{A : Type} -> A -> Bool` returns false there). That policing, plus
+// recursion, records, and equality, is what `core/kernel.disp` + `lib/surface.disp` provide.

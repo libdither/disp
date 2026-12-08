@@ -11,8 +11,8 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 4-field evaluator and binary-tree substrate
-    with zero custom runtime opcodes:
+    Everything else in the repository builds on the same 471-line verified core
+    (<code>core/kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">
     <thead>
@@ -20,51 +20,67 @@
     </thead>
     <tbody>
       <tr>
-        <td><strong>Resource &amp; effect types</strong></td>
+        <td><strong>Algebraic effects &amp; <code>Early</code></strong></td>
         <td>
-          <code>lib/ext/resources.disp</code> threads usage counts and protocols through the
-          evaluator's <code>ext</code> slot for linear/affine functions (<code>LinearFn</code>,
-          <code>AffineFn</code>), stateful effects (<code>EffectPi</code>), and step-capped
-          functions (<code>BoundedPi</code>).
+          <code>core/eff.disp</code> and <code>lib/early.disp</code> provide free-monad effects
+          (<code>Effect.new</code> / <code>Effect.idx</code>, <code>x &lt;- op</code> do-notation,
+          <code>+</code> schema unions with generated <code>Prism</code> / <code>Equiv</code>
+          transport, composable <code>Handler.deep</code> / <code>Handler.state</code>) plus
+          <code>Early.run</code> unifying <code>let?</code>, <code>unless</code>, and scoped
+          <code>return</code>.
         </td>
       </tr>
       <tr>
-        <td><strong>Type worlds</strong></td>
+        <td><strong>Resources, worlds &amp; equality</strong></td>
         <td>
-          <code>lib/worlds/</code> defines stricter sub-universes (<code>TotalType</code>,
-          <code>PureType</code>, <code>LinearType</code>, <code>FinType</code>,
-          <code>SetType</code>) on the same kernel.
+          <code>lib/resources.disp</code> (bounded-cost and pre/post stateful protocols),
+          <code>lib/worlds.disp</code> (decidable equality &amp; finite worlds),
+          <code>lib/guarded.disp</code> (guarded recursion), and <code>lib/eq.disp</code> /
+          <code>lib/cubical.disp</code> / <code>lib/theories/cubical.disp</code> (Leibniz
+          <code>Id</code>, observational <code>ObsPath</code> / <code>PathFn</code>, setoids,
+          <code>Equiv</code>/<code>coe</code>, and two-point <code>PathI</code> over
+          <code>Interval := Bool</code>), all verified directly by <code>core/kernel.disp</code>.
         </td>
       </tr>
       <tr>
-        <td><strong>Cubical equality</strong></td>
+        <td><strong>Syn v2 &amp; bidirectional lenses</strong></td>
         <td>
-          <code>lib/ext/cubical.disp</code> adds path equality (<code>Path</code>, giving function
-          extensionality) and transport across equivalent representations.
+          <code>lib/syntax/</code> implements a lossless green CST, progressive grammar VM compiled
+          to <code>syn_engine.wasm</code>, <code>#syntax "..."</code> custom frontends (14
+          expression syntaxes), and kernel-verified retentive bidirectional syntax lenses
+          (<code>lens_kernel.wasm</code>) — live in the
+          <a href="{base}/playground/">Playground</a> and
+          <a href="{base}/playground/projection/">Projection Workbench</a>.
         </td>
       </tr>
       <tr>
-        <td><strong>User-definable syntax</strong></td>
+        <td><strong>Self-hosted optimization flywheel</strong></td>
         <td>
-          <code>lib/syntax/</code> implements 14 expression syntaxes (Disp, Haskell, Rust, Python,
-          Scheme, Elixir, ML, and more) over one shared core — with 6 live views you can switch
-          between in the <a href="{base}/playground/">Playground</a>.
+          <code>lib/wasm/fo_compiler.disp</code>, <code>lib/wasm/proofs.disp</code>,
+          <code>lib/search/egraph.disp</code>, and <code>evaluators/wasm-eval/flywheel/</code> pair
+          a CompCert-style verified <code>FO_IR → WTModule → Wasm</code> compiler, Layer 1 guarded
+          unboxed <code>U64</code> lowering, a proof-producing Disp e-graph, and Cranelift / V8 SIMD
+          codegen (running all 10 CLBG benchmarks at ~2× of C and self-compiling Disp's own pure-Disp
+          optimizer — live on <a href="{base}/status/">Status</a>).
         </td>
       </tr>
       <tr>
-        <td><strong>Optimizer flywheel</strong></td>
+        <td><strong>Content-addressed <code>GraphStore</code></strong></td>
         <td>
-          <code>lib/wasm/</code>, <code>lib/search/</code>, and <code>evaluators/wasm-eval/</code>
-          pair kernel-certified <code>Nat ↔ U64</code> views, representation swaps (difference
-          lists, binary naturals), rewrite search, and a Wasm interpreter/JIT.
+          <code>src/graph/</code> and <code>src/opt/store.ts</code> store content-addressed terms,
+          Unison-style module snapshots, checker provenance chains, and Pareto-frontier optimization
+          views (<code>--opt-objective</code>, <code>--strict-kernel</code>, <code>npm run opt:build</code>).
         </td>
       </tr>
       <tr>
-        <td><strong>Five evaluator backends</strong></td>
+        <td><strong>Seven evaluator backends</strong></td>
         <td>
-          TypeScript, native/WASM Rust (<code>rust-eager</code>), Wasm-eval, and experimental
-          interaction-net evaluators (<code>rust-ic-net</code>, <code>rust-ic-strands</code>),
-          cross-checked byte for byte behind one ABI (<a href="{base}/evaluators/">Evaluators</a>).
+          <code>wasm-eval</code> (default local backend), <code>rust-eager-native</code>,
+          <code>rust-eager</code> (browser playground), TypeScript <code>eager</code> /
+          <code>naive</code>, memo-free spatial <code>spacetime</code>, and interaction-net
+          <code>rust-ic-net</code> (plus <code>rust-ic-strands</code> and 11 external
+          <code>lambada</code> peers), cross-checked behind one ABI
+          (<a href="{base}/evaluators/">Evaluators</a>).
         </td>
       </tr>
     </tbody>
@@ -73,10 +89,9 @@
   <Deep title="Bonus: refutation, CEGIS search, and why soundness is anchored externally">
     <p>
       Before proving an optimization equivalent, you can also <em>search</em> for counterexamples
-      over every binary tree (<code>lib/claim.disp</code>, <code>lib/trees.disp</code>). Note that
-      the stream/claim layer loads via <code>use raw</code> (it sits below the kernel) and uses raw
-      boolean predicates like <code>NatP</code> and <code>BoolP</code>, so this block runs without
-      <code>verifyTypes</code>:
+      over every binary tree (<code>lib/claim.disp</code>, <code>lib/trees.disp</code>). All four
+      modules support checked <code>open use</code> as well as fast raw bootstrap imports; this
+      demo loads them raw so it runs instantaneously in the browser:
     </p>
     <Code
       code={samples['search'].code}
@@ -92,8 +107,9 @@
     <p>
       Why anchor kernel soundness externally in Lean 4 and Rocq 9 instead of proving the checker
       sound inside itself? By <strong>Löb's theorem</strong>, no consistent checker can prove its
-      own soundness (<code>research/LOB_AND_CURRY.md</code>). External proofs anchor the base seed
-      <code>T_0</code>, and the bootstrap chain propagates trust upward.
+      own soundness (<code>research/LOB_AND_CURRY.md</code>). Exporting the exact binary trees of
+      <code>core/kernel.disp</code> into <code>core/lean/</code> and <code>core/rocq/</code>
+      (<code>./core/verify.sh --strict</code>) gives the external anchor directly.
     </p>
   </Deep>
 
@@ -103,22 +119,26 @@
     <a href="https://github.com/libdither/disp/blob/main/GOALS.md" target="_blank" rel="noopener">GOALS.md</a>
     is a self-improving optimizer that derives fast, formally verified low-level code from
     specifications alone. The <a href="{base}/compare/">comparison wiki</a> grades disp against
-    neighboring languages on five axes. Open frontiers today:
+    neighboring languages on five axes, and <a href="{base}/status/">Status</a> tracks live
+    benchmarks and trust graphs. Open frontiers today:
   </p>
   <ul>
     <li>
-      <strong>Weaning optimization off external LLMs:</strong> moving from LLM-assisted rewrites to
-      a local library compressor (discovering reusable helpers automatically), proof-producing
-      e-graphs, and guided search (<code>lib/wasm/fo_compiler.disp</code> &amp; <code>evaluators/wasm-eval/flywheel/</code>).
+      <strong>Scaling synthesis beyond first-order fragments:</strong> widening the flywheel from
+      first-order / Wasm-0/1 functions and <code>.opt.disp</code> rewrites to general higher-order
+      programs, moving orchestration from TypeScript into disp itself, and discovering new practice
+      specs automatically.
     </li>
     <li>
-      <strong>Extending external proofs:</strong> extending the Lean 4 and Rocq 9 soundness proofs
-      beyond the core evaluator-map formers to cover cubical extensions, mutual ADT positivity, and
-      the trusted-former registry.
+      <strong>Closing the remaining verification &amp; equality gaps:</strong> adding a second
+      independent accepting checker, verifying lowering past <code>WTModule</code> into native
+      machine code, and deciding whether to add a primitive cubical interval beyond library-encoded
+      observational/setoid paths.
     </li>
     <li>
-      <strong>Native frontend bootstrap:</strong> replacing the TypeScript host parser/elaborator
-      with the self-hosted syntax layer so the entire toolchain lives inside disp.
+      <strong>Completing the native frontend bootstrap:</strong> replacing the remaining TypeScript
+      host driver with the self-hosted frontend in <code>lib/frontend/</code> so the entire
+      toolchain lives inside disp.
     </li>
   </ul>
 
@@ -129,17 +149,21 @@
     </thead>
     <tbody>
       <tr><td><code>x := e</code> / <code>let x := e</code></td><td>Exported definition / file-private definition</td></tr>
+      <tr><td><code>raw x := e</code></td><td>Per-item raw marker (exposed on <code>use raw</code>, still checked on <code>use</code>)</td></tr>
       <tr><td><code>x : T := e</code></td><td>Kernel-checked type annotation (verified on <code>use</code>)</td></tr>
       <tr><td><code>x :: T := e</code></td><td>Unchecked doc-only annotation (avoid in checked modules)</td></tr>
       <tr><td><code>&#123;x : A&#125; -&gt; B :=&gt; body</code></td><td>Bind named params from signature directly into <code>body</code></td></tr>
-      <tr><td><code>rec f : T := ...</code></td><td>Recursive definition (must decrease structurally unless <code>PartialFn</code>)</td></tr>
+      <tr><td><code>rec f : T := ...</code></td><td>Structurally decreasing recursion (use <code>PartialFn</code> for fuel-indexed recursion)</td></tr>
+      <tr><td><code>impl Type &#123; m := ... &#125;</code></td><td>Scoped method namespace enabling <code>val.m(...)</code> dot calls</td></tr>
       <tr><td><code>&#123;x, y&#125; =&gt; body</code></td><td>Curried value lambda (compiles away via bracket abstraction)</td></tr>
       <tr><td><code>A -&gt; B</code> / <code>&#123;x : A&#125; -&gt; B</code></td><td>Function type / dependent Pi type</td></tr>
       <tr><td><code>[A, B] -&gt; T</code></td><td>Erased implicit type parameters (<code>Implicit</code>)</td></tr>
       <tr><td><code>data T := A | B(x : Nat)</code></td><td>Algebraic sum type with checked constructors and eliminator</td></tr>
-      <tr><td><code>match x &#123; A =&gt; ... &#125;</code> / <code>if let</code></td><td>Pattern match on tagged variants</td></tr>
+      <tr><td><code>Effect.idx("E", &lt; Op : A -&gt; B &gt;)</code></td><td>Algebraic effect declaration (compose with <code>+</code>, bind with <code>x &lt;- op</code>, handle via <code>Handler</code> / <code>Early.run</code>)</td></tr>
+      <tr><td><code>match x &#123; A =&gt; ... &#125;</code> / <code>if let</code></td><td>Pattern match on variants, tree shapes (<code>Leaf</code>/<code>Stem</code>/<code>Fork</code>), or nested tuples</td></tr>
+      <tr><td><code>unit</code> / <code>qed</code></td><td>Readable leaf aliases for <code>Unit</code> values and <code>Eq</code> proofs</td></tr>
       <tr><td><code>test a = b</code></td><td>Compile-time hash-cons equality assertion</td></tr>
-      <tr><td><code>a == b</code> / <code>Eq(a, b)</code></td><td>Runtime boolean tree equality / type of equality proofs (witnessed by <code>t</code>)</td></tr>
+      <tr><td><code>a == b</code> / <code>Eq(a, b)</code></td><td>Runtime boolean tree equality / type of equality proofs (witnessed by <code>qed</code>)</td></tr>
       <tr><td><code>(e : T)</code> / <code>as(T, e)</code></td><td>Memoized inline type cut</td></tr>
       <tr><td><code>guard(fn_equiv_guard(A)) f : ...</code></td><td>Lock <code>f</code> so rebinds require a verified equivalence proof</td></tr>
       <tr><td><code>open use "f.disp"</code> / <code>open use raw "f.disp"</code></td><td>Checked hermetic import / unchecked raw import</td></tr>
@@ -150,12 +174,15 @@
   <Aside title="Primary docs & next stops.">
     <p>
       <strong>Hands-on exercises:</strong> <a href="{base}/playground/?lesson=t1-leaf">Playground Guide</a> (Track 1: raw trees → algorithms; Track 2: type theory → verified rewrites).<br />
-      <strong>Authoritative specs:</strong>
+      <strong>Core specs &amp; proofs:</strong>
+      <a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a> &amp;
+      <a href="https://github.com/libdither/disp/blob/main/core/lean/Spec.lean" target="_blank" rel="noopener">core/lean/Spec.lean</a> (verified core),
       <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">SYNTAX.pdf</a> (grammar),
-      <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a> (evaluator-map kernel),
       <a href="https://github.com/libdither/disp/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener">FOUNDATIONS.md</a> (historical lineage &amp; open questions).<br />
-      <strong>Evaluators &amp; comparisons:</strong>
-      <a href="{base}/evaluators/">Evaluators</a> · <a href="{base}/compare/">Language Comparison Wiki</a>.
+      <strong>Status, evaluators &amp; comparisons:</strong>
+      <a href="{base}/status/">Status &amp; Benchmarks</a> ·
+      <a href="{base}/evaluators/">Evaluators</a> ·
+      <a href="{base}/compare/">Language Comparison Wiki</a>.
     </p>
   </Aside>
 
@@ -166,6 +193,7 @@
       <li><strong>Constable, R. L., et al.</strong> (1986). <em>Implementing Mathematics with the Nuprl Proof Development System</em>. Computational type theory: types as predicates over untyped terms.</li>
       <li><strong>Martin-Löf, P.</strong> (1984). <em>Intuitionistic Type Theory</em>. Dependent functions, dependent pairs, and equality.</li>
       <li><strong>Reynolds, J. C.</strong> (1983). <em>Types, abstraction and parametric polymorphism</em>. Parametricity and representation independence.</li>
+      <li><strong>Plotkin, G., &amp; Pretnar, M.</strong> (2009). <em>Handlers of Algebraic Effects</em>. Composable effect handlers powering <code>core/kernel.disp</code> and <code>Early</code>.</li>
       <li><strong>Cohen, C., Coquand, T., Huber, S., &amp; Mörtberg, A.</strong> (2018). <a href="https://arxiv.org/abs/1611.02108" target="_blank" rel="noopener"><em>Cubical Type Theory</em></a>. Computational univalence and path types.</li>
       <li><strong>Curry, H. B., &amp; Feys, R.</strong> (1958). <em>Combinatory Logic, Vol. I</em>. Combinators and bracket abstraction.</li>
     </ol>
@@ -174,9 +202,9 @@
   <p class="provenance-foot">
     Tutorial examples on this page are regions of <code>lib/tests/by_example.test.disp</code> (run
     by <code>npm test</code> and synced to <code>README.md</code> via
-    <code>scripts/sync-examples.py</code>); §6.2's loophole demo and all <em>Break it</em> samples
-    live in <code>website/src/lib/learn/code-samples.ts</code> and are checked by
-    <code>npm --prefix website run validate:learn</code>.
+    <code>scripts/sync-examples.py</code>); §2.2's effects demo, §6.2's loophole demo, and all
+    <em>Break it</em> samples live in <code>website/src/lib/learn/code-samples.ts</code> and are
+    checked by <code>npm --prefix website run validate:learn</code>.
   </p>
 </section>
 

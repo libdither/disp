@@ -2,10 +2,11 @@
 //   - solution MUST pass all tests (and module typecheck if verifyTypes = true)
 //   - starter MUST NOT already satisfy the solution (so the exercise is genuine)
 //   - breakIt (when present) MUST fail in the expected way
-import { readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseProgram } from '../../src/compile.ts'
-import { RustEagerBrowserSession } from '../src/lib/disp/rust-eager-browser.ts'
+import { getBackend, defaultBackendName } from '../../src/eval/registry.ts'
+import { loadMemoCache } from '../../src/eval/memo-cache.ts'
 import type { Session } from '../../src/eval/types.ts'
 import type { Tree } from '../../src/eval/eager.ts'
 import { lessons } from '../src/lib/playground/curriculum.ts'
@@ -14,8 +15,8 @@ const repo = fileURLToPath(new URL('../..', import.meta.url))
 const only = process.argv[2]
 const list = lessons.filter((l) => !only || l.id.includes(only) || l.track === only)
 
-const wasm = readFileSync(new URL('../static/rust_eager.wasm', import.meta.url))
-const session = new RustEagerBrowserSession(wasm) as unknown as Session<Tree>
+const session = getBackend(defaultBackendName).createSession() as unknown as Session<Tree>
+loadMemoCache(session, { preferredName: 'memo-1of1.bin' })
 
 function runSnippet(name: string, src: string, verifyTypes: boolean): { ok: boolean; testsPass: boolean; typeErr: boolean; error?: string; ms: number } {
   const t0 = performance.now()

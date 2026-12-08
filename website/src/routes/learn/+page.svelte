@@ -83,7 +83,7 @@
   <title>Learn · disp</title>
   <meta
     name="description"
-    content="Learn disp from first principles: everyday syntax, binary trees and five rewrite rules, the self-hosted evaluator-map type system, verified rewrites, and working with agents."
+    content="Learn disp from first principles: everyday syntax, binary trees and five rewrite rules, the Lean/Rocq-verified algebraic-effect type system, verified rewrites, and working with agents."
   />
 </svelte:head>
 

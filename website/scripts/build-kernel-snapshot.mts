@@ -1,8 +1,8 @@
 // Build the precompiled-kernel snapshot the site ships (static/kernel.snap).
 // Runs under plain tsx against the real repo (see snapshot-build.ts for why
 // not Vite SSR); the vfs handed to the hash is the same file set the browser
-// bundle globs (lib/**/*.disp + IDEAS.disp + archive/live-kernel/**/*.disp, keyed
-// '/lib/...' / '/archive/...'). Always rebuilds — the snapshot depends on the
+// bundle globs (core/**/*.disp + lib/**/*.disp + IDEAS.disp + archive/live-kernel/**/*.disp,
+// keyed '/core/...', '/lib/...', '/archive/...'). Always rebuilds — the snapshot depends on the
 // compiler as well as the library, so there is deliberately no content-hash
 // skip; the cost is the kernels genuinely self-verifying once per build
 // instead of once per visitor.
@@ -13,8 +13,8 @@ import { buildSnapshot } from '../src/lib/disp/snapshot-build.ts'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
 
-// Mirror the browser's import.meta.glob roots: every .disp file under lib/
-// and archive/live-kernel/, keyed by its virtual (repo-relative) path.
+// Mirror the browser's import.meta.glob roots: every .disp file under core/,
+// lib/, and archive/live-kernel/, keyed by its virtual (repo-relative) path.
 const vfs = new Map<string, string>()
 const walk = (dir: string): void => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -25,6 +25,7 @@ const walk = (dir: string): void => {
       vfs.set(p.slice(repoRoot.length), readFileSync(p, 'utf-8'))
   }
 }
+walk(join(repoRoot, 'core'))
 walk(join(repoRoot, 'lib'))
 walk(join(repoRoot, 'archive', 'live-kernel'))
 vfs.set('/IDEAS.disp', readFileSync(join(repoRoot, 'IDEAS.disp'), 'utf-8'))

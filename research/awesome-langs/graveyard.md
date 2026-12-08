@@ -27,7 +27,7 @@ for systems programmers" thesis, same solo-builder profile — and it died at th
 design stage after years of visible enthusiasm (835 stars is a lot for a project
 with no compiler). The failure mode was not a wrong technical bet; it was never
 converting vision into a running artifact. disp has already cleared that bar (a
-working pipeline, the `lib/kernel/` evaluator-map kernel, observational and cubical
+working pipeline, the Lean/Rocq-verified `core/kernel.disp` core, library-encoded observational/setoid
 `Path`, the `wasm-eval` Cranelift/V8 JIT and optimization flywheel, and a large
 multi-evaluator test suite), which is the single strongest thing to be said for
 disp's execution to date.

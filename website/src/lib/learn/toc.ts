@@ -22,7 +22,7 @@ export const toc: TocEntry[] = [
     title: 'Everyday disp',
     children: [
       { id: 'syntax-basics', title: 'Bindings, calls & tests' },
-      { id: 'data-records', title: 'Records, sum types & match' },
+      { id: 'data-records', title: 'Records, sum types & effects' },
       { id: 'modules', title: 'Hermetic modules' }
     ]
   },

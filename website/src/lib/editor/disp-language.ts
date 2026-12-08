@@ -6,9 +6,9 @@ import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/
 import { tags as t } from '@lezer/highlight'
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
-const KEYWORDS = new Set(['use', 'open', 'match', 'if', 'then', 'else', 'raw', 'given'])
-const DECORATORS = new Set(['let', 'test', 'guard', 'freeze', 'license_guard', 'sig', 'base', 'rec', 'record'])
-const CONSTANTS = new Set(['true', 'false', 't'])
+const KEYWORDS = new Set(['use', 'open', 'match', 'if', 'then', 'else', 'raw', 'given', 'data', 'impl', 'export'])
+const DECORATORS = new Set(['let', 'test', 'guard', 'freeze', 'license_guard', 'rec', 'record'])
+const CONSTANTS = new Set(['true', 'false', 't', 'unit', 'qed'])
 
 interface S {
   exprStart: boolean
@@ -52,11 +52,25 @@ export const dispStream = StreamLanguage.define<S>({
       state.exprStart = false
       return 'number'
     }
-    if (stream.match(':=>') || stream.match(':=') || stream.match('<->') || stream.match('=>') || stream.match('->') || stream.match('→')) {
+    if (
+      stream.match(':=>') ||
+      stream.match(':=') ||
+      stream.match('::') ||
+      stream.match('<->[') ||
+      stream.match('<->') ||
+      stream.match('==') ||
+      stream.match('!=') ||
+      stream.match('&&') ||
+      stream.match('||') ||
+      stream.match('=>') ||
+      stream.match('->') ||
+      stream.match('<-') ||
+      stream.match('→')
+    ) {
       state.exprStart = true
       return 'operator'
     }
-    if (stream.match(/^[=:*+]/)) {
+    if (stream.match(/^[=:*+|#<>]/)) {
       state.exprStart = true
       return 'operator'
     }
