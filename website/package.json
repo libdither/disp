@@ -18,6 +18,7 @@
     "vfs-check": "tsx scripts/vfs-check.mts",
     "motion-check": "tsx scripts/motion-check.mts",
     "transitions-check": "tsx scripts/transitions-check.mts",
+    "transitions-perf": "tsx scripts/transitions-perf.mts",
     "twoway-check": "tsx scripts/twoway-check.mts",
     "twoway-inet-check": "tsx scripts/twoway-inet-check.mts",
     "dono-stats": "tsx scripts/build-dono-stats.mts",

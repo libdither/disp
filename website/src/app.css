@@ -160,36 +160,194 @@
 
   color-scheme: light;
 
-  /* The blend. Surfaces glide from their light value to their dark one along
-     --mix-w, a curve of --mix bent so the page background reaches mid
-     lightness exactly at --mix 0.5 (the numbers are the two backgrounds'
-     oklab L; the simple style overrides them). --bg-l is that lightness.
-     Inks track it: on the light side an ink keeps its own hue and chroma and
-     its lightness shrinks toward black as the background darkens, on the dark
-     side it grows toward white as the background lightens, so contrast is
-     held on either side and both ends are the old palette exactly. The
-     polarity crosses over a band around the middle (--mix-k): a continuous
-     blend has to pass through the point where ink and background match, so
-     the band trades a dip in contrast near 0.5 for no jump anywhere; the
-     tape steers a release away from that dip. Brand hues keep a floor of
-     their own lightness so they stay coloured. */
+  /* At rest (pure light or pure dark), resolve every token directly to its
+     static palette value so style recalculation never re-evaluates 45 nested
+     oklch()/color-mix()/pow() expressions on every element in the DOM. The
+     continuous blend formulas activate only while fading or scrubbing --mix. */
   --bgl-l: 0.9747;
   --bgl-d: 0.1922;
   --mix-gamma: 0.7211;
+  --flair-dusk: 0.6;
+  --mix-w: 0;
+  --mix-k: 0;
+  --flair: 1;
+  transition: --mix 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+
+  --bg: var(--l-bg);
+  --bg-elev: var(--l-bg-elev);
+  --bg-panel: var(--l-bg-panel);
+  --bg-panel-hover: var(--l-bg-panel-hover);
+  --bg-code: var(--l-bg-code);
+  --border: var(--l-border);
+  --border-strong: var(--l-border-strong);
+  --fg: var(--l-fg);
+  --fg-muted: var(--l-fg-muted);
+  --fg-faint: var(--l-fg-faint);
+  --g1: var(--l-g1);
+  --g2: var(--l-g2);
+  --g3: var(--l-g3);
+  --g4: var(--l-g4);
+  --accent: var(--l-accent);
+  --accent-2: var(--l-accent-2);
+  --ok: var(--l-ok);
+  --err: var(--l-err);
+  --warn: var(--l-warn);
+  --bark: var(--l-bark);
+  --blossom: var(--l-blossom);
+  --bg-hi: var(--l-bg-hi);
+  --hl-comment: var(--l-hl-comment);
+  --hl-string: var(--l-hl-string);
+  --hl-number: var(--l-hl-number);
+  --hl-kw: var(--l-hl-kw);
+  --hl-op: var(--l-hl-op);
+  --hl-punct: var(--l-hl-punct);
+  --hl-atom: var(--l-hl-atom);
+  --hl-type: var(--l-hl-type);
+  --hl-fn: var(--l-hl-fn);
+  --hl-var: var(--l-hl-var);
+  --ed-gutter: var(--l-ed-gutter);
+  --ed-line: var(--l-ed-line);
+  --ed-line-gutter: var(--l-ed-line-gutter);
+  --ed-sel: var(--l-ed-sel);
+  --ed-out-fg: var(--l-ed-out-fg);
+  --ed-out-bg: var(--l-ed-out-bg);
+  --ed-out-rule: var(--l-ed-out-rule);
+  --ed-out-fail-fg: var(--l-ed-out-fail-fg);
+  --ed-out-fail-bg: var(--l-ed-out-fail-bg);
+  --ed-out-fail-rule: var(--l-ed-out-fail-rule);
+  --ed-chip: var(--l-ed-chip);
+  --ed-pass-line: var(--l-ed-pass-line);
+  --ed-fail-line: var(--l-ed-fail-line);
+}
+
+/* ============================================================
+   dark — "a grove at dusk": forest-ink surfaces, the greens
+   lifted to read against them and kept soft.
+   ============================================================ */
+
+:root[data-theme='dark'] {
+  --mix-w: 1;
+  --mix-k: 1;
+  --flair: var(--flair-dusk);
+  --bg: var(--d-bg);
+  --bg-elev: var(--d-bg-elev);
+  --bg-panel: var(--d-bg-panel);
+  --bg-panel-hover: var(--d-bg-panel-hover);
+  --bg-code: var(--d-bg-code);
+  --border: var(--d-border);
+  --border-strong: var(--d-border-strong);
+  --fg: var(--d-fg);
+  --fg-muted: var(--d-fg-muted);
+  --fg-faint: var(--d-fg-faint);
+  --g1: var(--d-g1);
+  --g2: var(--d-g2);
+  --g3: var(--d-g3);
+  --g4: var(--d-g4);
+  --accent: var(--d-accent);
+  --accent-2: var(--d-accent-2);
+  --ok: var(--d-ok);
+  --err: var(--d-err);
+  --warn: var(--d-warn);
+  --bark: var(--d-bark);
+  --blossom: var(--d-blossom);
+  --bg-hi: var(--d-bg-hi);
+  --hl-comment: var(--d-hl-comment);
+  --hl-string: var(--d-hl-string);
+  --hl-number: var(--d-hl-number);
+  --hl-kw: var(--d-hl-kw);
+  --hl-op: var(--d-hl-op);
+  --hl-punct: var(--d-hl-punct);
+  --hl-atom: var(--d-hl-atom);
+  --hl-type: var(--d-hl-type);
+  --hl-fn: var(--d-hl-fn);
+  --hl-var: var(--d-hl-var);
+  --ed-gutter: var(--d-ed-gutter);
+  --ed-line: var(--d-ed-line);
+  --ed-line-gutter: var(--d-ed-line-gutter);
+  --ed-sel: var(--d-ed-sel);
+  --ed-out-fg: var(--d-ed-out-fg);
+  --ed-out-bg: var(--d-ed-out-bg);
+  --ed-out-rule: var(--d-ed-out-rule);
+  --ed-out-fail-fg: var(--d-ed-out-fail-fg);
+  --ed-out-fail-bg: var(--d-ed-out-fail-bg);
+  --ed-out-fail-rule: var(--d-ed-out-fail-rule);
+  --ed-chip: var(--d-ed-chip);
+  --ed-pass-line: var(--d-ed-pass-line);
+  --ed-fail-line: var(--d-ed-fail-line);
+  --grad-seasons: var(--d-grad-seasons);
+  --shadow-soft: var(--d-shadow-soft);
+  --shadow-lift: var(--d-shadow-lift);
+  color-scheme: dark;
+}
+
+/* scripts off: nothing writes data-theme or --mix, so the system's preference picks the end */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --mix: 1;
+    --mix-w: 1;
+    --mix-k: 1;
+    --flair: var(--flair-dusk);
+    --bg: var(--d-bg);
+    --bg-elev: var(--d-bg-elev);
+    --bg-panel: var(--d-bg-panel);
+    --bg-panel-hover: var(--d-bg-panel-hover);
+    --bg-code: var(--d-bg-code);
+    --border: var(--d-border);
+    --border-strong: var(--d-border-strong);
+    --fg: var(--d-fg);
+    --fg-muted: var(--d-fg-muted);
+    --fg-faint: var(--d-fg-faint);
+    --g1: var(--d-g1);
+    --g2: var(--d-g2);
+    --g3: var(--d-g3);
+    --g4: var(--d-g4);
+    --accent: var(--d-accent);
+    --accent-2: var(--d-accent-2);
+    --ok: var(--d-ok);
+    --err: var(--d-err);
+    --warn: var(--d-warn);
+    --bark: var(--d-bark);
+    --blossom: var(--d-blossom);
+    --bg-hi: var(--d-bg-hi);
+    --hl-comment: var(--d-hl-comment);
+    --hl-string: var(--d-hl-string);
+    --hl-number: var(--d-hl-number);
+    --hl-kw: var(--d-hl-kw);
+    --hl-op: var(--d-hl-op);
+    --hl-punct: var(--d-hl-punct);
+    --hl-atom: var(--d-hl-atom);
+    --hl-type: var(--d-hl-type);
+    --hl-fn: var(--d-hl-fn);
+    --hl-var: var(--d-hl-var);
+    --ed-gutter: var(--d-ed-gutter);
+    --ed-line: var(--d-ed-line);
+    --ed-line-gutter: var(--d-ed-line-gutter);
+    --ed-sel: var(--d-ed-sel);
+    --ed-out-fg: var(--d-ed-out-fg);
+    --ed-out-bg: var(--d-ed-out-bg);
+    --ed-out-rule: var(--d-ed-out-rule);
+    --ed-out-fail-fg: var(--d-ed-out-fail-fg);
+    --ed-out-fail-bg: var(--d-ed-out-fail-bg);
+    --ed-out-fail-rule: var(--d-ed-out-fail-rule);
+    --ed-chip: var(--d-ed-chip);
+    --ed-pass-line: var(--d-ed-pass-line);
+    --ed-fail-line: var(--d-ed-fail-line);
+    --grad-seasons: var(--d-grad-seasons);
+    --shadow-soft: var(--d-shadow-soft);
+    --shadow-lift: var(--d-shadow-lift);
+    color-scheme: dark;
+  }
+}
+
+/* Continuous blend: active only while fading between themes, scrubbing, or holding an intermediate --mix */
+:root:is(.theme-blending, .scrubbing, [data-theme-mix]) {
   --mix-w: pow(var(--mix), var(--mix-gamma));
   --bg-l: calc(var(--bgl-l) + (var(--bgl-d) - var(--bgl-l)) * var(--mix-w));
   --mix-r: calc((var(--bg-l) - 0.5) / (var(--bgl-l) - 0.5));
   --mix-rd: calc((0.5 - var(--bg-l)) / (0.5 - var(--bgl-d)));
-  /* the dark inks below write 1 - r + l * r, not 1 - (1 - l) * r: at exactly r = 1,
-     Chromium 148 resolves the shorter form to black */
-  /* the inks cross polarity over a band around the middle, eased, so a
-     blend never jumps; inside the band contrast dips, to nothing at 0.5 */
   --mix-k0: clamp(0, calc((var(--mix) - 0.36) / 0.28), 1);
   --mix-k: calc(var(--mix-k0) * var(--mix-k0) * (3 - 2 * var(--mix-k0)));
-  /* how much decoration the page wears: all of it in light, --flair-dusk of it in dark */
-  --flair-dusk: 0.6;
   --flair: calc(1 - (1 - var(--flair-dusk)) * var(--mix-w));
-  transition: --mix 0.9s cubic-bezier(0.4, 0, 0.2, 1);
 
   --bg: color-mix(in oklab, var(--l-bg) calc(100% - var(--mix-w) * 100%), var(--d-bg));
   --bg-elev: color-mix(in oklab, var(--l-bg-elev) calc(100% - var(--mix-w) * 100%), var(--d-bg-elev));
@@ -294,30 +452,6 @@
 /* a scrub drags --mix by hand: the page follows the pointer, no easing */
 :root.scrubbing {
   transition: none;
-}
-
-/* ============================================================
-   dark — "a grove at dusk": forest-ink surfaces, the greens
-   lifted to read against them and kept soft.
-   ============================================================ */
-
-[data-theme='dark'] {
-  /* the few values that cannot blend: they flip with the midpoint */
-  --grad-seasons: var(--d-grad-seasons);
-  --shadow-soft: var(--d-shadow-soft);
-  --shadow-lift: var(--d-shadow-lift);
-  color-scheme: dark;
-}
-
-/* scripts off: nothing writes data-theme or --mix, so the system's preference picks the end */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --mix: 1;
-    --grad-seasons: var(--d-grad-seasons);
-    --shadow-soft: var(--d-shadow-soft);
-    --shadow-lift: var(--d-shadow-lift);
-    color-scheme: dark;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -507,6 +641,12 @@ pre {
   --bgl-l: 0.9970;
   --bgl-d: 0.1776;
   --mix-gamma: 0.7212;
+  --link-visited: var(--l-link-visited);
+}
+:root[data-style='simple'][data-theme='dark'] {
+  --link-visited: var(--d-link-visited);
+}
+:root[data-style='simple']:is(.theme-blending, .scrubbing, [data-theme-mix]) {
   --link-visited: color-mix(in oklab,
     oklch(from var(--l-link-visited) clamp(0, calc(l * (var(--mix-r))), 1) c h) calc(100% - var(--mix-k) * 100%),
     oklch(from var(--d-link-visited) clamp(0, calc(1 - (var(--mix-rd)) + l * (var(--mix-rd))), 1) c h));

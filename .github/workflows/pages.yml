@@ -73,6 +73,18 @@ jobs:
         env:
           STRICT_PDFS: '1'
         run: npm run build
+      - name: Ensure headless Chromium
+        working-directory: website
+        run: |
+          BIN=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)
+          if [ -n "$BIN" ]; then
+            echo "CHROMIUM=$BIN" >> "$GITHUB_ENV"
+          else
+            npx playwright-core install --with-deps chromium-headless-shell
+          fi
+      - name: Page transitions performance (low-end 4x CPU)
+        working-directory: website
+        run: npm run transitions-perf
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
