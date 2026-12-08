@@ -16,11 +16,12 @@
 
 use super::grade::MAX_CALL_DEPTH;
 use super::lower::{lower, lower_module, LInstr};
-use super::{BinOp, WFunc, WModule, WStatus};
+use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
 use crate::arena::LEAF_ID;
 
 const I32: u8 = 0x7f;
 const I64: u8 = 0x7e;
+const V128: u8 = 0x7b;
 const EMPTY: u8 = 0x40;
 const PAGE_BYTES: u64 = 65536;
 
@@ -40,31 +41,58 @@ mod op {
     pub const GLOBAL_GET: u8 = 0x23;
     pub const GLOBAL_SET: u8 = 0x24;
     pub const I64_LOAD: u8 = 0x29;
+    pub const I64_LOAD8_U: u8 = 0x31;
     pub const I64_STORE: u8 = 0x37;
+    pub const I64_STORE8: u8 = 0x3c;
     pub const I32_CONST: u8 = 0x41;
     pub const I64_CONST: u8 = 0x42;
+    pub const I32_GE_U: u8 = 0x4f;
     pub const I64_EQZ: u8 = 0x50;
     pub const I64_EQ: u8 = 0x51;
     pub const I64_NE: u8 = 0x52;
+    pub const I64_LT_S: u8 = 0x53;
     pub const I64_LT_U: u8 = 0x54;
+    pub const I64_LE_S: u8 = 0x57;
     pub const I64_LE_U: u8 = 0x58;
     pub const I64_GE_U: u8 = 0x5a;
+    pub const F64_EQ: u8 = 0x61;
+    pub const F64_LT: u8 = 0x63;
+    pub const F64_LE: u8 = 0x65;
     pub const I32_ADD: u8 = 0x6a;
     pub const I32_SUB: u8 = 0x6b;
-    pub const I32_GE_U: u8 = 0x4f;
+    pub const I32_AND: u8 = 0x71;
     pub const I32_SHL: u8 = 0x74;
     pub const I64_ADD: u8 = 0x7c;
     pub const I64_SUB: u8 = 0x7d;
     pub const I64_MUL: u8 = 0x7e;
+    pub const I64_DIV_S: u8 = 0x7f;
     pub const I64_DIV_U: u8 = 0x80;
+    pub const I64_REM_S: u8 = 0x81;
     pub const I64_REM_U: u8 = 0x82;
     pub const I64_AND: u8 = 0x83;
     pub const I64_OR: u8 = 0x84;
     pub const I64_XOR: u8 = 0x85;
     pub const I64_SHL: u8 = 0x86;
+    pub const I64_SHR_S: u8 = 0x87;
     pub const I64_SHR_U: u8 = 0x88;
+    pub const F64_ABS: u8 = 0x99;
+    pub const F64_NEG: u8 = 0x9a;
+    pub const F64_FLOOR: u8 = 0x9c;
+    pub const F64_SQRT: u8 = 0x9f;
+    pub const F64_ADD: u8 = 0xa0;
+    pub const F64_SUB: u8 = 0xa1;
+    pub const F64_MUL: u8 = 0xa2;
+    pub const F64_DIV: u8 = 0xa3;
+    pub const F64_MIN: u8 = 0xa4;
+    pub const F64_MAX: u8 = 0xa5;
     pub const I32_WRAP_I64: u8 = 0xa7;
     pub const I64_EXTEND_I32_U: u8 = 0xad;
+    pub const F64_CONVERT_I64_S: u8 = 0xb9;
+    pub const F64_CONVERT_I64_U: u8 = 0xba;
+    pub const I64_REINTERPRET_F64: u8 = 0xbd;
+    pub const F64_REINTERPRET_I64: u8 = 0xbf;
+    pub const FC_PREFIX: u8 = 0xfc;
+    pub const SIMD_PREFIX: u8 = 0xfd;
 }
 
 fn uleb(out: &mut Vec<u8>, mut v: u64) {
@@ -125,6 +153,8 @@ struct Code {
     out: Vec<u8>,
     /// First wasm local holding a stack slot.
     slot0: u32,
+    /// First wasm local holding `v0..v15` (valid when `lf.simd_ops`).
+    vreg0: u32,
     mem_words: u64,
     /// First defined function index (after any host imports).
     call_base: u32,
@@ -145,6 +175,15 @@ impl Code {
 
     fn slot(&self, k: u32) -> u32 {
         self.slot0 + k
+    }
+
+    fn vreg(&self, r: u8) -> u32 {
+        self.vreg0 + r as u32
+    }
+
+    fn simd(&mut self, subop: u64) {
+        self.out.push(op::SIMD_PREFIX);
+        uleb(&mut self.out, subop);
     }
 
     fn exit(&mut self, s: WStatus) {
@@ -174,6 +213,39 @@ impl Code {
         self.exit_if(WStatus::Oob);
         self.get(self.slot(addr));
         self.out.extend([op::I32_WRAP_I64, op::I32_CONST, 3, op::I32_SHL]);
+        true
+    }
+
+    /// Bounds-check 2 consecutive words (`addr + off` and `addr + off + 1`) for 128-bit SIMD load/store.
+    fn address_v128(&mut self, addr: u32, off: u64) -> bool {
+        if off.saturating_add(1) >= self.mem_words {
+            self.exit(WStatus::Oob);
+            return false;
+        }
+        self.get(self.slot(addr));
+        self.out.push(op::I64_CONST);
+        sleb(&mut self.out, (self.mem_words - 1 - off) as i64);
+        self.out.push(op::I64_GE_U);
+        self.exit_if(WStatus::Oob);
+        self.get(self.slot(addr));
+        self.out.extend([op::I32_WRAP_I64, op::I32_CONST, 3, op::I32_SHL]);
+        true
+    }
+
+    /// Bounds-check byte `addr + off < mem_words * 8`, push i32 byte address.
+    fn address_byte(&mut self, addr: u32, off: u64) -> bool {
+        let mem_bytes = self.mem_words * 8;
+        if off >= mem_bytes {
+            self.exit(WStatus::Oob);
+            return false;
+        }
+        self.get(self.slot(addr));
+        self.out.push(op::I64_CONST);
+        sleb(&mut self.out, (mem_bytes - off) as i64);
+        self.out.push(op::I64_GE_U);
+        self.exit_if(WStatus::Oob);
+        self.get(self.slot(addr));
+        self.out.push(op::I32_WRAP_I64);
         true
     }
 
@@ -214,30 +286,107 @@ impl Code {
                     self.set(*local);
                 }
                 LInstr::Bin { op: o, dst, a, b } => {
-                    if matches!(o, BinOp::DivU | BinOp::RemU) {
+                    if matches!(o, BinOp::DivU | BinOp::RemU | BinOp::DivS | BinOp::RemS) {
                         self.get(self.slot(*b));
                         self.out.push(op::I64_EQZ);
                         self.exit_if(WStatus::DivZero);
                     }
-                    self.get(self.slot(*a));
-                    self.get(self.slot(*b));
-                    self.out.push(match o {
-                        BinOp::Add => op::I64_ADD,
-                        BinOp::Sub => op::I64_SUB,
-                        BinOp::Mul => op::I64_MUL,
-                        BinOp::DivU => op::I64_DIV_U,
-                        BinOp::RemU => op::I64_REM_U,
-                        BinOp::And => op::I64_AND,
-                        BinOp::Or => op::I64_OR,
-                        BinOp::Xor => op::I64_XOR,
-                        BinOp::Shl => op::I64_SHL,
-                        BinOp::ShrU => op::I64_SHR_U,
-                        BinOp::Eq => op::I64_EQ,
-                        BinOp::LtU => op::I64_LT_U,
-                        BinOp::LeU => op::I64_LE_U,
-                    });
-                    if matches!(o, BinOp::Eq | BinOp::LtU | BinOp::LeU) {
-                        self.out.push(op::I64_EXTEND_I32_U);
+                    if matches!(o, BinOp::DivS) {
+                        self.get(self.slot(*a));
+                        self.out.push(op::I64_CONST);
+                        sleb(&mut self.out, i64::MIN);
+                        self.out.push(op::I64_EQ);
+                        self.get(self.slot(*b));
+                        self.out.push(op::I64_CONST);
+                        sleb(&mut self.out, -1);
+                        self.out.push(op::I64_EQ);
+                        self.out.push(op::I32_AND);
+                        self.exit_if(WStatus::Trap);
+                    }
+                    match o {
+                        BinOp::FAdd | BinOp::FSub | BinOp::FMul | BinOp::FDiv | BinOp::FMin | BinOp::FMax => {
+                            self.get(self.slot(*a));
+                            self.out.push(op::F64_REINTERPRET_I64);
+                            self.get(self.slot(*b));
+                            self.out.push(op::F64_REINTERPRET_I64);
+                            self.out.push(match o {
+                                BinOp::FAdd => op::F64_ADD,
+                                BinOp::FSub => op::F64_SUB,
+                                BinOp::FMul => op::F64_MUL,
+                                BinOp::FDiv => op::F64_DIV,
+                                BinOp::FMin => op::F64_MIN,
+                                _ => op::F64_MAX,
+                            });
+                            self.out.push(op::I64_REINTERPRET_F64);
+                        }
+                        BinOp::FEq | BinOp::FLt | BinOp::FLe => {
+                            self.get(self.slot(*a));
+                            self.out.push(op::F64_REINTERPRET_I64);
+                            self.get(self.slot(*b));
+                            self.out.push(op::F64_REINTERPRET_I64);
+                            self.out.push(match o {
+                                BinOp::FEq => op::F64_EQ,
+                                BinOp::FLt => op::F64_LT,
+                                _ => op::F64_LE,
+                            });
+                            self.out.push(op::I64_EXTEND_I32_U);
+                        }
+                        _ => {
+                            self.get(self.slot(*a));
+                            self.get(self.slot(*b));
+                            self.out.push(match o {
+                                BinOp::Add => op::I64_ADD,
+                                BinOp::Sub => op::I64_SUB,
+                                BinOp::Mul => op::I64_MUL,
+                                BinOp::DivU => op::I64_DIV_U,
+                                BinOp::RemU => op::I64_REM_U,
+                                BinOp::DivS => op::I64_DIV_S,
+                                BinOp::RemS => op::I64_REM_S,
+                                BinOp::And => op::I64_AND,
+                                BinOp::Or => op::I64_OR,
+                                BinOp::Xor => op::I64_XOR,
+                                BinOp::Shl => op::I64_SHL,
+                                BinOp::ShrU => op::I64_SHR_U,
+                                BinOp::ShrS => op::I64_SHR_S,
+                                BinOp::Eq => op::I64_EQ,
+                                BinOp::LtU => op::I64_LT_U,
+                                BinOp::LeU => op::I64_LE_U,
+                                BinOp::LtS => op::I64_LT_S,
+                                BinOp::LeS => op::I64_LE_S,
+                                _ => unreachable!(),
+                            });
+                            if matches!(o, BinOp::Eq | BinOp::LtU | BinOp::LeU | BinOp::LtS | BinOp::LeS) {
+                                self.out.push(op::I64_EXTEND_I32_U);
+                            }
+                        }
+                    }
+                    self.set(self.slot(*dst));
+                }
+                LInstr::Un { op: o, dst, src } => {
+                    self.get(self.slot(*src));
+                    match o {
+                        UnaryOp::FSqrt | UnaryOp::FAbs | UnaryOp::FNeg | UnaryOp::FFloor => {
+                            self.out.push(op::F64_REINTERPRET_I64);
+                            self.out.push(match o {
+                                UnaryOp::FSqrt => op::F64_SQRT,
+                                UnaryOp::FAbs => op::F64_ABS,
+                                UnaryOp::FNeg => op::F64_NEG,
+                                _ => op::F64_FLOOR,
+                            });
+                            self.out.push(op::I64_REINTERPRET_F64);
+                        }
+                        UnaryOp::FConvertU => {
+                            self.out.extend([op::F64_CONVERT_I64_U, op::I64_REINTERPRET_F64]);
+                        }
+                        UnaryOp::FConvertS => {
+                            self.out.extend([op::F64_CONVERT_I64_S, op::I64_REINTERPRET_F64]);
+                        }
+                        UnaryOp::FTruncU => {
+                            self.out.extend([op::F64_REINTERPRET_I64, op::FC_PREFIX, 7]);
+                        }
+                        UnaryOp::FTruncS => {
+                            self.out.extend([op::F64_REINTERPRET_I64, op::FC_PREFIX, 6]);
+                        }
                     }
                     self.set(self.slot(*dst));
                 }
@@ -254,6 +403,117 @@ impl Code {
                         self.out.push(op::I64_STORE);
                         self.memarg(*off);
                     }
+                }
+                LInstr::Load8U { dst, addr, off } => {
+                    if self.address_byte(*addr, *off) {
+                        self.out.push(op::I64_LOAD8_U);
+                        self.out.push(0); // align 2^0
+                        uleb(&mut self.out, *off);
+                        self.set(self.slot(*dst));
+                    }
+                }
+                LInstr::Store8 { addr, val, off } => {
+                    if self.address_byte(*addr, *off) {
+                        self.get(self.slot(*val));
+                        self.out.push(op::I64_STORE8);
+                        self.out.push(0);
+                        uleb(&mut self.out, *off);
+                    }
+                }
+                LInstr::VLoad { reg, addr, off } => {
+                    if self.address_v128(*addr, *off) {
+                        self.simd(0x00); // v128.load
+                        self.memarg(*off);
+                        self.set(self.vreg(*reg));
+                    }
+                }
+                LInstr::VStore { reg, addr, off } => {
+                    if self.address_v128(*addr, *off) {
+                        self.get(self.vreg(*reg));
+                        self.simd(0x0b); // v128.store
+                        self.memarg(*off);
+                    }
+                }
+                LInstr::VSplatF64 { reg, src } => {
+                    self.get(self.slot(*src));
+                    self.out.push(op::F64_REINTERPRET_I64);
+                    self.simd(0x14); // f64x2.splat
+                    self.set(self.vreg(*reg));
+                }
+                LInstr::VExtractF64 { reg, lane, dst } => {
+                    self.get(self.vreg(*reg));
+                    self.simd(0x21); // f64x2.extract_lane
+                    self.out.push(*lane & 1);
+                    self.out.push(op::I64_REINTERPRET_F64);
+                    self.set(self.slot(*dst));
+                }
+                LInstr::VReplaceF64 { reg, lane, src } => {
+                    self.get(self.vreg(*reg));
+                    self.get(self.slot(*src));
+                    self.out.push(op::F64_REINTERPRET_I64);
+                    self.simd(0x22); // f64x2.replace_lane
+                    self.out.push(*lane & 1);
+                    self.set(self.vreg(*reg));
+                }
+                LInstr::VSplatI64 { reg, src } => {
+                    self.get(self.slot(*src));
+                    self.simd(0x12); // i64x2.splat
+                    self.set(self.vreg(*reg));
+                }
+                LInstr::VExtractI64 { reg, lane, dst } => {
+                    self.get(self.vreg(*reg));
+                    self.simd(0x1d); // i64x2.extract_lane
+                    self.out.push(*lane & 1);
+                    self.set(self.slot(*dst));
+                }
+                LInstr::VReplaceI64 { reg, lane, src } => {
+                    self.get(self.vreg(*reg));
+                    self.get(self.slot(*src));
+                    self.simd(0x1e); // i64x2.replace_lane
+                    self.out.push(*lane & 1);
+                    self.set(self.vreg(*reg));
+                }
+                LInstr::VBin { op: o, dst, a, b } => {
+                    self.get(self.vreg(*a));
+                    self.get(self.vreg(*b));
+                    let subop: u64 = match o {
+                        VBinOp::F64Add => 240,
+                        VBinOp::F64Sub => 241,
+                        VBinOp::F64Mul => 242,
+                        VBinOp::F64Div => 243,
+                        VBinOp::F64Min => 244,
+                        VBinOp::F64Max => 245,
+                        VBinOp::F64Eq => 65,
+                        VBinOp::F64Lt => 67,
+                        VBinOp::F64Le => 69,
+                        VBinOp::I64Add => 206,
+                        VBinOp::I64Sub => 209,
+                        VBinOp::I32Add => 174,
+                        VBinOp::I32Sub => 177,
+                        VBinOp::And => 78,
+                        VBinOp::Or => 80,
+                        VBinOp::Xor => 81,
+                        VBinOp::I8Swizzle => 14,
+                    };
+                    self.simd(subop);
+                    self.set(self.vreg(*dst));
+                }
+                LInstr::VUn { op: o, dst, src } => {
+                    self.get(self.vreg(*src));
+                    let subop: u64 = match o {
+                        VUnOp::F64Sqrt => 239,
+                        VUnOp::F64Abs => 236,
+                        VUnOp::F64Neg => 237,
+                        VUnOp::Not => 77,
+                    };
+                    self.simd(subop);
+                    self.set(self.vreg(*dst));
+                }
+                LInstr::VBitmask { wide, reg, dst } => {
+                    self.get(self.vreg(*reg));
+                    self.simd(if *wide { 100 } else { 196 }); // i8x16.bitmask (0x64) / i64x2.bitmask (0xc4)
+                    self.out.push(op::I64_EXTEND_I32_U);
+                    self.set(self.slot(*dst));
                 }
                 LInstr::Block { looping, body } => {
                     self.out.extend([if *looping { op::LOOP } else { op::BLOCK }, EMPTY]);
@@ -387,14 +647,24 @@ pub fn emit_wasm_bytes(f: &WFunc) -> Result<Vec<u8>, String> {
         exports.extend([0x02, 0]);
     }
 
-    let mut code = Code { out: Vec::new(), slot0: lf.locals, mem_words: lf.mem_words as u64, call_base: n_imports as u32, track_depth: false };
+    let mut code = Code {
+        out: Vec::new(),
+        slot0: lf.locals,
+        vreg0: lf.locals + lf.slots,
+        mem_words: lf.mem_words as u64,
+        call_base: n_imports as u32,
+        track_depth: false,
+    };
     let extra = (lf.locals - lf.arity) as u64 + lf.slots as u64;
+    let groups = (extra > 0) as u64 + (lf.simd_ops as u64);
+    uleb(&mut code.out, groups);
     if extra > 0 {
-        uleb(&mut code.out, 1);
         uleb(&mut code.out, extra);
         code.out.push(I64);
-    } else {
-        uleb(&mut code.out, 0);
+    }
+    if lf.simd_ops {
+        uleb(&mut code.out, NUM_VREGS as u64);
+        code.out.push(V128);
     }
     code.out.extend([op::I32_CONST, 0, op::GLOBAL_SET, 0]);
     if lf.is_tree {
@@ -537,17 +807,21 @@ pub fn emit_module_bytes(m: &WModule) -> Result<Vec<u8>, String> {
         let mut code = Code {
             out: Vec::new(),
             slot0: lf.locals,
+            vreg0: lf.locals + lf.slots,
             mem_words: mem_words as u64,
             call_base: n_imports,
             track_depth: true,
         };
         let extra = (lf.locals - lf.arity) as u64 + lf.slots as u64;
+        let groups = (extra > 0) as u64 + (lf.simd_ops as u64);
+        uleb(&mut code.out, groups);
         if extra > 0 {
-            uleb(&mut code.out, 1);
             uleb(&mut code.out, extra);
             code.out.push(I64);
-        } else {
-            uleb(&mut code.out, 0);
+        }
+        if lf.simd_ops {
+            uleb(&mut code.out, NUM_VREGS as u64);
+            code.out.push(V128);
         }
         // Recursion guard: depth >= MAX_CALL_DEPTH ⇒ exit(Trap); else depth += 1.
         code.out.extend([op::GLOBAL_GET, 1, op::I32_CONST]);

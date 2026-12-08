@@ -18,8 +18,10 @@ import { extractSyntaxHeader, makeDispHostedFrontend } from "../frontend/disp_ho
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
-import { registerField, registerVariant } from "./fields.js"
+import { registerField, registerVariant, lookupRegisteredFieldType } from "./fields.js"
 import { sugarTree } from "./vocab.js"
+import { hashTreeHandle, type GraphStore } from "../graph/store.js"
+import { loadModuleSnapshot, saveModuleSnapshot } from "../graph/unison.js"
 import {
   allowUnverifiedEnabled,
   buildVerificationReceipt,
@@ -294,6 +296,10 @@ export type ParseProgramOptions = {
   allowUnverified?: boolean
   /// Force zero-trust replay of module verification receipts (ignores `.disp-cache/verify-cache.json` hits).
   verifyReplay?: boolean
+  /// Optional content-addressed GraphStore for Unison-style persistent module/elaborator snapshots.
+  graphStore?: GraphStore
+  /// Optional callback invoked whenever `resolveUse` hydrates a module from `graphStore` without re-elaborating.
+  onGraphCacheHit?: (absPath: string, snapshotId: string) => void
   /// Elaborate only `raw`-marked items of the root source (same filter as `use raw`, used by `core/export.ts`).
   raw?: boolean
 }
@@ -490,6 +496,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     replay?: ReceiptReplayMeta
     cacheRoots?: Tree[]
   }[] = []
+  const pendingGraphSaves: (() => void)[] = []
   const allowUnverified = options.allowUnverified === true || allowUnverifiedEnabled()
   const verifyReplay = options.verifyReplay === true || verifyReplayEnabled()
   const scheduledForVerification = new Set<string>()
@@ -614,6 +621,45 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cacheKey = `${childFrontend.name}\0${abs}\0${raw ? "raw" : ""}\0${fillKey}`
     const hit = modCache.get(cacheKey)
     if (hit) return hit
+    // Persistent Unison module snapshot lookup in GraphStore (session-independent Merkle key).
+    // Bypassed when `--verify-replay` (`verifyReplay`) is active so zero-trust replay never trusts cached blobs.
+    let graphFillSig: string | null = null
+    if (options.graphStore && !abstract && elab.cs.classify && !verifyReplay) {
+      graphFillSig = givens.map(g =>
+        supplied.has(g.name) ? `#${hashTreeHandle(elab.cs, supplied.get(g.name)!)}` : (g.dflt != null ? "d" : "u"),
+      ).join(",")
+      const snapHit = loadModuleSnapshot(options.graphStore, elab.cs, {
+        absPath: abs,
+        sourceText: rawSrc,
+        frontendName: childFrontend.name,
+        raw,
+        fillSignature: graphFillSig,
+      })
+      if (snapHit) {
+        const entry = snapHit.entry
+        const fs = entry.fields ?? []
+        const fts = entry.fieldTrees ?? []
+        for (let i = 0; i < fs.length; i++) {
+          const nm = fs[i]!, ft = fts[i]!
+          if (NATIVE_ALIASES[nm]) elab.cs.recognizeNative?.(NATIVE_ALIASES[nm], ft)
+          if (VOCAB_NAMES.has(nm)) registerVocab(elab.cs, nm, ft)
+          const vm = entry.fieldVariants?.[i]
+          if (vm) registerVariant(vm.enumType, vm.tag, vm.fieldTypes, vm.tagTree)
+          const fm = entry.fieldMethods?.[i]
+          if (fm) {
+            registerField(fm.type, fm.field, fm.fieldType, fm.fullType)
+          } else {
+            const dot = nm.indexOf(".")
+            if (dot > 0 && entry.fieldTypeExprs?.[i]) {
+              registerField(nm.slice(0, dot), nm.slice(dot + 1), null, entry.fieldTypeExprs[i])
+            }
+          }
+        }
+        modCache.set(cacheKey, entry)
+        options.onGraphCacheHit?.(abs, snapHit.snapshot.id)
+        return entry
+      }
+    }
     const loadKey = `${abs}\0${raw ? "raw" : "checked"}`
     if (loadedFiles.has(loadKey)) throw new Error(`use: circular dependency on ${abs}`)
     loadedFiles.add(loadKey)
@@ -741,10 +787,22 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const fieldGuards: (Tree | null)[] = []
     const fieldCerts: (LicenseCert | null)[] = []
     const fieldParams: (SigParam[] | undefined)[] = []
+    const fieldMethods: (import("../core/frontend.js").BundleMethodMeta | null)[] = []
     const fieldVariants: (BundleVariantMeta | null)[] = []
     for (const d of fileDecls) {
       if (d.kind === "Def") {
         fieldParams.push(d.params)
+        const dot = d.name.indexOf(".")
+        if (dot > 0) {
+          const tyName = d.name.slice(0, dot)
+          const fldName = d.name.slice(dot + 1)
+          const regFieldType = lookupRegisteredFieldType(tyName, fldName)
+          fieldMethods.push(regFieldType != null || d.typeExpr != null
+            ? { type: tyName, field: fldName, fieldType: regFieldType, fullType: d.typeExpr ?? null }
+            : null)
+        } else {
+          fieldMethods.push(null)
+        }
         fieldVariants.push(d.variant ?? null)
         fieldNames.push(d.name)
         fieldTrees.push(d.tree)
@@ -1402,8 +1460,27 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cir: Cir = { tag: "lam", x: selName, body }
     const tree = cirToTree(eliminateLams(cir))
     const outVerifiedBy = fieldTypes.map((t, i) => (t != null && !raw && currentCheckerHash != null ? currentCheckerHash : (fieldVerifiedBy[i] ?? null)))
-    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams, fieldVariants }
+    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams, fieldMethods, fieldVariants }
     modCache.set(cacheKey, record)
+    if (options.graphStore && !abstract && elab.cs.classify) {
+      const store = options.graphStore
+      const cs = elab.cs
+      const saveFillSig = graphFillSig ?? ""
+      const saveCheckerHash = currentCheckerHash
+      // Defer persisting into GraphStore until ALL pendingVerifications succeed so
+      // ill-typed/rejected modules are NEVER cached as valid snapshots!
+      pendingGraphSaves.push(() => {
+        saveModuleSnapshot(store, cs, {
+          absPath: abs,
+          sourceText: rawSrc,
+          frontendName: childFrontend.name,
+          raw,
+          fillSignature: saveFillSig,
+          entry: record,
+          verifiedCheckerHash: saveCheckerHash,
+        })
+      })
+    }
     return record
   }
 
@@ -2297,5 +2374,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     if (p.cacheRoots) registerVerifiedRoots(elab.cs, p.cacheRoots)
     if (p.markKey && p.markSet) p.markSet.add(p.markKey)
   }
+  // Persist elaborated module snapshots into GraphStore ONLY after all pending kernel checks pass.
+  for (const save of pendingGraphSaves) save()
   return decls
 }

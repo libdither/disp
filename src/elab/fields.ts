@@ -58,6 +58,10 @@ export function registerField(
   }
 }
 
+export function lookupRegisteredFieldType(type: string, field: string): Expr | null {
+  return owners.get(field)?.get(type)?.fieldType ?? null
+}
+
 export function registerVariant(
   enumType: string,
   tag: string,

@@ -8,7 +8,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { parseProgram, collectSessionRoots } from "../src/compile.js"
 import { createOptInstaller, type OptInstaller } from "../src/run.js"
-import { getBackend, defaultBackendName, isCI } from "../src/eval/registry.js"
+import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { GraphStore, DEFAULT_GRAPH_DIR } from "../src/graph/store.js"
 import { loadMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
@@ -25,15 +26,20 @@ type ScopedSession = Session<Tree> & {
 describe("kernel check_module rejections", () => {
   let session!: ScopedSession
   let optInstaller: OptInstaller | null = null
+  let graphStore: GraphStore | undefined
+  const verifyReplay = process.env.DISP_VERIFY_REPLAY === "1"
 
   beforeAll(() => {
     session = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
       .createSession() as unknown as ScopedSession
     loadMemoCache(session)
-    const obj = !isCI && process.env.DISP_OPT_OBJECTIVE !== "none"
+    const obj = !verifyReplay && process.env.DISP_OPT_OBJECTIVE !== "none"
       ? (process.env.DISP_OPT_OBJECTIVE ?? "x86-latency")
       : undefined
     optInstaller = createOptInstaller(session, { objective: obj, requireExisting: true })
+    if (!verifyReplay && process.env.DISP_GRAPH_CACHE !== "0") {
+      graphStore = new GraphStore(process.env.DISP_GRAPH_DIR ?? DEFAULT_GRAPH_DIR)
+    }
   })
   beforeEach(() => { session.beginScope?.() })
   afterEach(() => {
@@ -54,6 +60,8 @@ describe("kernel check_module rejections", () => {
     return () => parseProgram(`open use "${mod}"\n`, join(dir, "root.disp"), {
       session,
       ...(optInstaller ? { onItem: optInstaller.onParseItem } : {}),
+      ...(graphStore ? { graphStore } : {}),
+      verifyReplay,
     })
   }
   it("a well-typed definition loads", () => {
