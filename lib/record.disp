@@ -2,346 +2,344 @@
 // generating the constructor, dot-access getters (`Type.field`), and functional updaters (`Type.with_<field>`).
 // Zero kernel dependency in `raw` mode; `lib/kernel/surface.disp` binds `record_def := record_def_with(Record, Pi, Type)`.
 // lint-allow-file(no-tree-type)
-raw {
-	open use raw "prelude.disp"
-	open use raw "list.disp"
-	open use raw "enum.disp"
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "enum.disp"
 
-	rfield :: {name : Tree, ty : Tree} -> Tree :=> pair(name, ty)
+raw rfield :: {name : Tree, ty : Tree} -> Tree :=> pair(name, ty)
 
-	let rec pack_record :: {n : Nat, k : Tree -> Tree} -> Tree :=>
-		if (is_zero(n)) { k(t) }
-		else if (is_zero(nat_pred(n))) { {a} => k(a) }
-		else { {a} => pack_record(nat_pred(n), {rest} => k(pair(a, rest))) }
+raw let rec pack_record :: {n : Nat, k : Tree -> Tree} -> Tree :=>
+	if (is_zero(n)) { k(t) }
+	else if (is_zero(nat_pred(n))) { {a} => k(a) }
+	else { {a} => pack_record(nat_pred(n), {rest} => k(pair(a, rest))) }
 
-	/// Positional record constructor `{f1, ..., fn} => pair(f1, pair(f2, ... fn))`
-	mk_record_ctor :: {arity : Nat} -> Tree :=> pack_record(arity, {x} => x)
+/// Positional record constructor `{f1, ..., fn} => pair(f1, pair(f2, ... fn))`
+raw mk_record_ctor :: {arity : Nat} -> Tree :=> pack_record(arity, {x} => x)
 
-	/// Positional field getter `{r} => r.snd...fst` (last field without `.fst`; 1-field is `{r} => r`)
-	rec mk_record_getter :: {idx : Nat, total : Nat} -> Tree :=>
-		if (is_zero(nat_pred(total))) { {r} => r }
-		else if (is_zero(idx)) { {r} => r.fst }
-		else {
-			let sub := mk_record_getter(nat_pred(idx), nat_pred(total))
-			{r} => sub(r.snd)
-		}
-
-	/// Functional single-slot updater `{r, v} => ...`, sharing every untouched prefix/suffix node
-	rec mk_record_updater :: {idx : Nat, total : Nat} -> Tree :=>
-		if (is_zero(nat_pred(total))) { {_r, v} => v }
-		else if (is_zero(idx)) { {r, v} => pair(v, r.snd) }
-		else {
-			let sub := mk_record_updater(nat_pred(idx), nat_pred(total))
-			{r, v} => pair(r.fst, sub(r.snd, v))
-		}
-
-	let rec mk_rec_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
-		if (args.is_nil) { ret }
-		else { Pi(args.head, {_} => mk_rec_fn_type(Pi, args.tail, ret)) }
-
-	let rec mk_rec_fn_desc :: {args : List(Tree), ret : Tree} -> Tree :=>
-		if (args.is_nil) { ret }
-		else { t_fn(args.head, mk_rec_fn_desc(args.tail, ret)) }
-
-	let rec build_record_raw_accessors :: {dot_prefix : Tree, type_name : Tree, fields : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
-		if (fields.is_nil) { [] }
-		else {
-			let (fname, fdesc) := fields.head
-			let with_name := "with_".append(fname)
-			let getter_e := bundle_entry(
-				dot_prefix.append(fname),
-				mk_record_getter(idx, total),
-				t,
-				[method_meta(type_name, fname, type_name, fdesc), type_expr_meta(t_fn(type_name, fdesc))])
-			let updater_e := bundle_entry(
-				dot_prefix.append(with_name),
-				mk_record_updater(idx, total),
-				t,
-				[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(fdesc, type_name)))])
-			cons(getter_e, cons(updater_e, build_record_raw_accessors(dot_prefix, type_name, fields.tail, succ(idx), total)))
-		}
-
-	/// Unchecked / raw-safe record bundle: emits constructor `ctor_name`, getters `Type.field`, and updaters `Type.with_<field>`.
-	let record_raw :: {ctor_name : Tree, type_name : Tree, fields : List(Tree)} -> Tree :=> {
-		let total := fields.length
-		let names := fields.map(pair_fst)
-		let descs := fields.map(pair_snd)
-		let dot_prefix := type_name.append(".")
-		let ctor_e := bundle_entry(
-			ctor_name,
-			mk_record_ctor(total),
-			t,
-			[params_meta(names), type_expr_meta(mk_rec_fn_desc(descs, type_name))])
-		bundle(cons(ctor_e, build_record_raw_accessors(dot_prefix, type_name, fields, 0, total)))
+/// Positional field getter `{r} => r.snd...fst` (last field without `.fst`; 1-field is `{r} => r`)
+raw rec mk_record_getter :: {idx : Nat, total : Nat} -> Tree :=>
+	if (is_zero(nat_pred(total))) { {r} => r }
+	else if (is_zero(idx)) { {r} => r.fst }
+	else {
+		let sub := mk_record_getter(nat_pred(idx), nat_pred(total))
+		{r} => sub(r.snd)
 	}
 
-	let rec build_record_def_accessors :: {Pi : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, fields : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
-		if (fields.is_nil) { [] }
+/// Functional single-slot updater `{r, v} => ...`, sharing every untouched prefix/suffix node
+raw rec mk_record_updater :: {idx : Nat, total : Nat} -> Tree :=>
+	if (is_zero(nat_pred(total))) { {_r, v} => v }
+	else if (is_zero(idx)) { {r, v} => pair(v, r.snd) }
+	else {
+		let sub := mk_record_updater(nat_pred(idx), nat_pred(total))
+		{r, v} => pair(r.fst, sub(r.snd, v))
+	}
+
+raw let rec mk_rec_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
+	if (args.is_nil) { ret }
+	else { Pi(args.head, {_} => mk_rec_fn_type(Pi, args.tail, ret)) }
+
+raw let rec mk_rec_fn_desc :: {args : List(Tree), ret : Tree} -> Tree :=>
+	if (args.is_nil) { ret }
+	else { t_fn(args.head, mk_rec_fn_desc(args.tail, ret)) }
+
+raw let rec build_record_raw_accessors :: {dot_prefix : Tree, type_name : Tree, fields : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
+	if (fields.is_nil) { [] }
+	else {
+		let (fname, fdesc) := fields.head
+		let with_name := "with_".append(fname)
+		let getter_e := bundle_entry(
+			dot_prefix.append(fname),
+			mk_record_getter(idx, total),
+			t,
+			[method_meta(type_name, fname, type_name, fdesc), type_expr_meta(t_fn(type_name, fdesc))])
+		let updater_e := bundle_entry(
+			dot_prefix.append(with_name),
+			mk_record_updater(idx, total),
+			t,
+			[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(fdesc, type_name)))])
+		cons(getter_e, cons(updater_e, build_record_raw_accessors(dot_prefix, type_name, fields.tail, succ(idx), total)))
+	}
+
+/// Unchecked / raw-safe record bundle: emits constructor `ctor_name`, getters `Type.field`, and updaters `Type.with_<field>`.
+raw let record_raw :: {ctor_name : Tree, type_name : Tree, fields : List(Tree)} -> Tree :=> {
+	let total := fields.length
+	let names := fields.map(pair_fst)
+	let descs := fields.map(pair_snd)
+	let dot_prefix := type_name.append(".")
+	let ctor_e := bundle_entry(
+		ctor_name,
+		mk_record_ctor(total),
+		t,
+		[params_meta(names), type_expr_meta(mk_rec_fn_desc(descs, type_name))])
+	bundle(cons(ctor_e, build_record_raw_accessors(dot_prefix, type_name, fields, 0, total)))
+}
+
+raw let rec build_record_def_accessors :: {Pi : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, fields : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
+	if (fields.is_nil) { [] }
+	else {
+		let (fname, fty) := fields.head
+		let with_name := "with_".append(fname)
+		let getter_e := bundle_entry(
+			dot_prefix.append(fname),
+			mk_record_getter(idx, total),
+			pair("Some", Pi(ty, {_} => fty)),
+			[method_meta(type_name, fname, type_name, t)])
+		let updater_e := bundle_entry(
+			dot_prefix.append(with_name),
+			mk_record_updater(idx, total),
+			pair("Some", Pi(ty, {_} => Pi(fty, {_} => ty))),
+			[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
+		cons(getter_e, cons(updater_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields.tail, succ(idx), total)))
+	}
+
+raw let rec nth_elem :: {xs : List(Tree), idx : Nat, dflt : Tree} -> Tree :=>
+	if (xs.is_nil) { dflt }
+	else if (is_zero(idx)) { xs.head }
+	else { nth_elem(xs.tail, nat_pred(idx), dflt) }
+
+raw let rec apply_list :: {f : Tree, xs : List(Tree)} -> Tree :=>
+	if (xs.is_nil) { f } else { apply_list(f(xs.head), xs.tail) }
+
+raw let rec replace_at :: {xs : List(Tree), idx : Nat, val : Tree} -> List(Tree) :=>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { cons(val, xs.tail) }
+	else { cons(xs.head, replace_at(xs.tail, nat_pred(idx), val)) }
+
+raw let rec pack_n :: {n : Nat, acc : List(Tree), k : List(Tree) -> Tree} -> Tree :=>
+	if (is_zero(n)) { k(acc) }
+	else { {a} => pack_n(nat_pred(n), acc.append([a]), k) }
+
+raw let rec count_schema_params :: {cur : Tree, n : Nat} -> Tree :=>
+	if (is_stem(cur)) { pair(n, stem_child(cur)) }
+	else { count_schema_params(cur(t), succ(n)) }
+
+raw let rec wrap_implicits :: {ImpT : Tree, n : Nat, acc : List(Tree), build : List(Tree) -> Tree} -> Tree :=>
+	if (is_zero(n)) { build(acc) }
+	else { ImpT({A} => wrap_implicits(ImpT, nat_pred(n), acc.append([A]), build)) }
+
+raw let rec mk_type_ctor_ty :: {PiT : Tree, TyT : Tree, n : Nat} -> Tree :=>
+	if (is_zero(n)) { TyT }
+	else { PiT(TyT, {_} => mk_type_ctor_ty(PiT, TyT, nat_pred(n))) }
+
+raw let rec build_dep_ty_go :: {SigmaT : Tree, fields : List(Tree)} -> Tree :=>
+	if (fields.is_nil) { {_env} => t }
+	else {
+		let (_, _, fam) := fields.head
+		if (fields.tail.is_nil) { {env} => env(fam) }
 		else {
-			let (fname, fty) := fields.head
+			let rest_fn := build_dep_ty_go(SigmaT, fields.tail)
+			{env} => SigmaT(env(fam), {v} => rest_fn({g} => env(g)(v)))
+		}
+	}
+
+raw let build_dep_ty :: {SigmaT : Tree, fields : List(Tree)} -> Tree :=>
+	build_dep_ty_go(SigmaT, fields)({g} => g)
+
+/// A field no later field depends on gives a constant family (its slot is filled with `t`, which nothing reads).
+/// A depended-on field's type is seen from the record's universe level (`lift`), so a small field may come
+/// before a dependent rest that is as big as the record
+raw let rec build_dep_ctor_ty_go :: {PiT : Tree, lift : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
+	if (fields.is_nil) { {_env} => ret_ty }
+	else {
+		let (_, is_dep, fam) := fields.head
+		let rest_fn := build_dep_ctor_ty_go(PiT, lift, fields.tail, ret_ty)
+		if (is_dep) { {env} => PiT(lift(env(fam)), {v} => rest_fn({g} => env(g)(v))) }
+		else { {env} => PiT(env(fam), {_v} => rest_fn({g} => env(g)(t))) }
+	}
+
+raw let build_dep_ctor_ty :: {PiT : Tree, LiftTo : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
+	build_dep_ctor_ty_go(PiT, LiftTo(ret_ty), fields, ret_ty)({g} => g)
+
+raw let rec build_dep_accessors :: {PiT : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, fields : List(Tree), idx : Nat, total : Nat, env_r : Tree} -> List(Tree) :=>
+	if (fields.is_nil) { [] }
+	else {
+		let (fname, is_dep, fam) := fields.head
+		let g := mk_record_getter(idx, total)
+		let next_env_r := {r, f} => env_r(r, f)(g(r))
+		let getter_e := bundle_entry(
+			dot_prefix.append(fname),
+			g,
+			pair("Some", PiT(ty, {r} => env_r(r, fam))),
+			[method_meta(type_name, fname, type_name, t)])
+		let rest := build_dep_accessors(PiT, dot_prefix, type_name, ty, fields.tail, succ(idx), total, next_env_r)
+		if (is_dep) { cons(getter_e, rest) }
+		else {
 			let with_name := "with_".append(fname)
-			let getter_e := bundle_entry(
-				dot_prefix.append(fname),
-				mk_record_getter(idx, total),
-				pair("Some", Pi(ty, {_} => fty)),
-				[method_meta(type_name, fname, type_name, t)])
 			let updater_e := bundle_entry(
 				dot_prefix.append(with_name),
 				mk_record_updater(idx, total),
-				pair("Some", Pi(ty, {_} => Pi(fty, {_} => ty))),
+				pair("Some", PiT(ty, {r} => PiT(env_r(r, fam), {_} => ty))),
 				[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
-			cons(getter_e, cons(updater_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields.tail, succ(idx), total)))
+			cons(getter_e, cons(updater_e, rest))
 		}
+	}
 
-	let rec nth_elem :: {xs : List(Tree), idx : Nat, dflt : Tree} -> Tree :=>
-		if (xs.is_nil) { dflt }
-		else if (is_zero(idx)) { xs.head }
-		else { nth_elem(xs.tail, nat_pred(idx), dflt) }
-
-	let rec apply_list :: {f : Tree, xs : List(Tree)} -> Tree :=>
-		if (xs.is_nil) { f } else { apply_list(f(xs.head), xs.tail) }
-
-	let rec replace_at :: {xs : List(Tree), idx : Nat, val : Tree} -> List(Tree) :=>
-		if (xs.is_nil) { [] }
-		else if (is_zero(idx)) { cons(val, xs.tail) }
-		else { cons(xs.head, replace_at(xs.tail, nat_pred(idx), val)) }
-
-	let rec pack_n :: {n : Nat, acc : List(Tree), k : List(Tree) -> Tree} -> Tree :=>
-		if (is_zero(n)) { k(acc) }
-		else { {a} => pack_n(nat_pred(n), acc.append([a]), k) }
-
-	let rec count_schema_params :: {cur : Tree, n : Nat} -> Tree :=>
-		if (is_stem(cur)) { pair(n, stem_child(cur)) }
-		else { count_schema_params(cur(t), succ(n)) }
-
-	let rec wrap_implicits :: {ImpT : Tree, n : Nat, acc : List(Tree), build : List(Tree) -> Tree} -> Tree :=>
-		if (is_zero(n)) { build(acc) }
-		else { ImpT({A} => wrap_implicits(ImpT, nat_pred(n), acc.append([A]), build)) }
-
-	let rec mk_type_ctor_ty :: {PiT : Tree, TyT : Tree, n : Nat} -> Tree :=>
-		if (is_zero(n)) { TyT }
-		else { PiT(TyT, {_} => mk_type_ctor_ty(PiT, TyT, nat_pred(n))) }
-
-	let rec build_dep_ty_go :: {SigmaT : Tree, fields : List(Tree)} -> Tree :=>
-		if (fields.is_nil) { {_env} => t }
-		else {
-			let (_, _, fam) := fields.head
-			if (fields.tail.is_nil) { {env} => env(fam) }
-			else {
-				let rest_fn := build_dep_ty_go(SigmaT, fields.tail)
-				{env} => SigmaT(env(fam), {v} => rest_fn({g} => env(g)(v)))
-			}
+raw let rec build_poly_rec_accessors :: {RecT : Tree, PiT : Tree, ImpT : Tree, k : Nat, spec : Tree, ty_fn : Tree, dot_prefix : Tree, type_name : Tree, names : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
+	if (names.is_nil) { [] }
+	else {
+		let fname := names.head
+		let with_name := "with_".append(fname)
+		let field_tys_of := {args} => {
+			let s := stem_child(apply_list(spec, args))
+			let (_, _, _, _, fs) := s.snd
+			fs.map(pair_snd)
 		}
+		let getter_ty := wrap_implicits(ImpT, k, [], {args} => {
+			let ftys := field_tys_of(args)
+			PiT(apply_list(ty_fn, args), {_} => nth_elem(ftys, idx, t))
+		})
+		let updater_ty := wrap_implicits(ImpT, k, [], {args} => {
+			let ftys := field_tys_of(args)
+			ImpT({V} => PiT(apply_list(ty_fn, args), {_} => PiT(V, {_} => RecT(replace_at(ftys, idx, V)))))
+		})
+		let getter_e := bundle_entry(
+			dot_prefix.append(fname),
+			mk_record_getter(idx, total),
+			pair("Some", getter_ty),
+			[method_meta(type_name, fname, type_name, t)])
+		let updater_e := bundle_entry(
+			dot_prefix.append(with_name),
+			mk_record_updater(idx, total),
+			pair("Some", updater_ty),
+			[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
+		cons(getter_e, cons(updater_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names.tail, succ(idx), total)))
+	}
 
-	let build_dep_ty :: {SigmaT : Tree, fields : List(Tree)} -> Tree :=>
-		build_dep_ty_go(SigmaT, fields)({g} => g)
-
-	/// A field no later field depends on gives a constant family (its slot is filled with `t`, which nothing reads).
-	/// A depended-on field's type is seen from the record's universe level (`lift`), so a small field may come
-	/// before a dependent rest that is as big as the record
-	let rec build_dep_ctor_ty_go :: {PiT : Tree, lift : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
-		if (fields.is_nil) { {_env} => ret_ty }
-		else {
-			let (_, is_dep, fam) := fields.head
-			let rest_fn := build_dep_ctor_ty_go(PiT, lift, fields.tail, ret_ty)
-			if (is_dep) { {env} => PiT(lift(env(fam)), {v} => rest_fn({g} => env(g)(v))) }
-			else { {env} => PiT(env(fam), {_v} => rest_fn({g} => env(g)(t))) }
+raw let rec build_poly_dep_accessors :: {SigmaT : Tree, PiT : Tree, ImpT : Tree, k : Nat, spec : Tree, ty_fn : Tree, dot_prefix : Tree, type_name : Tree, probe_fields : List(Tree), idx : Nat, total : Nat, env_r : Tree} -> List(Tree) :=>
+	if (probe_fields.is_nil) { [] }
+	else {
+		let (fname, is_dep, _) := probe_fields.head
+		let g := mk_record_getter(idx, total)
+		let next_env_r := {r, f} => env_r(r, f)(g(r))
+		let fam_of := {args} => {
+			let s := stem_child(apply_list(spec, args))
+			let (_, _, _, _, fs) := s.snd
+			let (_, _, fam) := nth_elem(fs, idx, t)
+			fam
 		}
-
-	let build_dep_ctor_ty :: {PiT : Tree, LiftTo : Tree, fields : List(Tree), ret_ty : Tree} -> Tree :=>
-		build_dep_ctor_ty_go(PiT, LiftTo(ret_ty), fields, ret_ty)({g} => g)
-
-	let rec build_dep_accessors :: {PiT : Tree, dot_prefix : Tree, type_name : Tree, ty : Tree, fields : List(Tree), idx : Nat, total : Nat, env_r : Tree} -> List(Tree) :=>
-		if (fields.is_nil) { [] }
+		let getter_ty := wrap_implicits(ImpT, k, [], {args} =>
+			PiT(apply_list(ty_fn, args), {r} => env_r(r, fam_of(args))))
+		let getter_e := bundle_entry(
+			dot_prefix.append(fname),
+			g,
+			pair("Some", getter_ty),
+			[method_meta(type_name, fname, type_name, t)])
+		let rest := build_poly_dep_accessors(SigmaT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, probe_fields.tail, succ(idx), total, next_env_r)
+		if (is_dep) { cons(getter_e, rest) }
 		else {
-			let (fname, is_dep, fam) := fields.head
-			let g := mk_record_getter(idx, total)
-			let next_env_r := {r, f} => env_r(r, f)(g(r))
-			let getter_e := bundle_entry(
-				dot_prefix.append(fname),
-				g,
-				pair("Some", PiT(ty, {r} => env_r(r, fam))),
-				[method_meta(type_name, fname, type_name, t)])
-			let rest := build_dep_accessors(PiT, dot_prefix, type_name, ty, fields.tail, succ(idx), total, next_env_r)
-			if (is_dep) { cons(getter_e, rest) }
-			else {
-				let with_name := "with_".append(fname)
-				let updater_e := bundle_entry(
-					dot_prefix.append(with_name),
-					mk_record_updater(idx, total),
-					pair("Some", PiT(ty, {r} => PiT(env_r(r, fam), {_} => ty))),
-					[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
-				cons(getter_e, cons(updater_e, rest))
-			}
-		}
-
-	let rec build_poly_rec_accessors :: {RecT : Tree, PiT : Tree, ImpT : Tree, k : Nat, spec : Tree, ty_fn : Tree, dot_prefix : Tree, type_name : Tree, names : List(Tree), idx : Nat, total : Nat} -> List(Tree) :=>
-		if (names.is_nil) { [] }
-		else {
-			let fname := names.head
 			let with_name := "with_".append(fname)
-			let field_tys_of := {args} => {
-				let s := stem_child(apply_list(spec, args))
-				let (_, _, _, _, fs) := s.snd
-				fs.map(pair_snd)
-			}
-			let getter_ty := wrap_implicits(ImpT, k, [], {args} => {
-				let ftys := field_tys_of(args)
-				PiT(apply_list(ty_fn, args), {_} => nth_elem(ftys, idx, t))
-			})
 			let updater_ty := wrap_implicits(ImpT, k, [], {args} => {
-				let ftys := field_tys_of(args)
-				ImpT({V} => PiT(apply_list(ty_fn, args), {_} => PiT(V, {_} => RecT(replace_at(ftys, idx, V)))))
+				let ty := apply_list(ty_fn, args)
+				PiT(ty, {r} => PiT(env_r(r, fam_of(args)), {_} => ty))
 			})
-			let getter_e := bundle_entry(
-				dot_prefix.append(fname),
-				mk_record_getter(idx, total),
-				pair("Some", getter_ty),
-				[method_meta(type_name, fname, type_name, t)])
 			let updater_e := bundle_entry(
 				dot_prefix.append(with_name),
 				mk_record_updater(idx, total),
 				pair("Some", updater_ty),
 				[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
-			cons(getter_e, cons(updater_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names.tail, succ(idx), total)))
+			cons(getter_e, cons(updater_e, rest))
 		}
+	}
 
-	let rec build_poly_dep_accessors :: {SigmaT : Tree, PiT : Tree, ImpT : Tree, k : Nat, spec : Tree, ty_fn : Tree, dot_prefix : Tree, type_name : Tree, probe_fields : List(Tree), idx : Nat, total : Nat, env_r : Tree} -> List(Tree) :=>
-		if (probe_fields.is_nil) { [] }
+raw impl Record {
+	/// Build a `Sigma`-spine type from a dependent record telescope
+	dep_ty :: {SigmaT : Tree, tele_fields : List(Tree)} -> Tree :=>
+		build_dep_ty(SigmaT, tele_fields)
+
+	/// Checked single-source record bundle: emits `Type : Type := Record(...)`, constructor `ctor_name`,
+	/// checked getters `Type.field : Type -> Tk`, and checked updaters `Type.with_<field> : Type -> Tk -> Type`.
+	def_with :: {RecordT : Tree, Pi : Tree, Type : Tree} -> {ctor_name : Tree, type_name : Tree, fields : List(Tree)} -> Tree :=> {
+		let total := fields.length
+		let names := fields.map(pair_fst)
+		let tys := fields.map(pair_snd)
+		let ty := RecordT(tys)
+		let dot_prefix := type_name.append(".")
+		let ty_e := bundle_entry(type_name, ty, pair("Some", Type), [])
+		let ctor_e := bundle_entry(
+			ctor_name,
+			mk_record_ctor(total),
+			pair("Some", mk_rec_fn_type(Pi, tys, ty)),
+			[params_meta(names)])
+		bundle(cons(ty_e, cons(ctor_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields, 0, total))))
+	}
+
+	/// Checked dependent record bundle: emits `Sigma`-spine `Type`, dependent `ctor_name`,
+	/// dependent getters `Type.field`, and safe `Type.with_<field>` updaters for non-depended-on fields.
+	dep_def_with :: {SigmaT : Tree, PiT : Tree, LiftTo : Tree, ctor_name : Tree, type_name : Tree, tele_fields : List(Tree)} -> Tree :=> {
+		let total := tele_fields.length
+		let names := tele_fields.map(pair_fst)
+		let ty := build_dep_ty(SigmaT, tele_fields)
+		let dot_prefix := type_name.append(".")
+		let ty_e := bundle_entry(type_name, ty, t, [])
+		let ctor_e := bundle_entry(
+			ctor_name,
+			mk_record_ctor(total),
+			pair("Some", build_dep_ctor_ty(PiT, LiftTo, tele_fields, ty)),
+			[params_meta(names)])
+		bundle(cons(ty_e, cons(ctor_e, build_dep_accessors(PiT, dot_prefix, type_name, ty, tele_fields, 0, total, {_r, f} => f))))
+	}
+
+	/// Declare a named positional or dependent record with custom constructor name `ctor_name` from `{ field : Type, ... }`
+	named :: {type_name : Tree, ctor_name : Tree, schema : Tree} -> Tree :=> {
+		let s := if (is_stem(schema)) { stem_child(schema) } else { schema }
+		if (is_fork(s) && s.fst == "RawRecSchema") { record_raw(ctor_name, type_name, s.snd) }
+		else if (is_fork(s) && s.fst == "CheckedDepRecSchema") {
+			let (SigT, PiT, LiftTo, _ImpT, tele) := s.snd
+			Record.dep_def_with(SigT, PiT, LiftTo, ctor_name, type_name, tele)
+		}
 		else {
-			let (fname, is_dep, _) := probe_fields.head
-			let g := mk_record_getter(idx, total)
-			let next_env_r := {r, f} => env_r(r, f)(g(r))
-			let fam_of := {args} => {
+			let (RecT, PiT, TyT, _ImpT, fields) := s.snd
+			Record.def_with(RecT, PiT, TyT, ctor_name, type_name, fields)
+		}
+	}
+	/// Declare a named positional or dependent record with autogenerated `<Type>.new`, getters, and safe updaters
+	new :: {type_name : Tree, schema : Tree} -> Tree :=>
+		Record.named(type_name, type_name.append(".new"), schema)
+
+	/// Declare a polymorphic record `export Record.poly_named("PairBox", "PairBox.new", {A, B} => { first : A, second : B })`
+	poly_named :: {type_name : Tree, ctor_name : Tree, spec : Tree} -> Tree :=> {
+		let (k, probe) := count_schema_params(spec, 0)
+		let dot_prefix := type_name.append(".")
+		if (is_fork(probe) && probe.fst == "RawRecSchema") { record_raw(ctor_name, type_name, probe.snd) }
+		else if (is_fork(probe) && probe.fst == "CheckedDepRecSchema") {
+			let (SigT, PiT, LiftTo, ImpT, pfields) := probe.snd
+			let total := pfields.length
+			let names := pfields.map(pair_fst)
+			let ty_fn := pack_n(k, [], {args} => {
 				let s := stem_child(apply_list(spec, args))
 				let (_, _, _, _, fs) := s.snd
-				let (_, _, fam) := nth_elem(fs, idx, t)
-				fam
-			}
-			let getter_ty := wrap_implicits(ImpT, k, [], {args} =>
-				PiT(apply_list(ty_fn, args), {r} => env_r(r, fam_of(args))))
-			let getter_e := bundle_entry(
-				dot_prefix.append(fname),
-				g,
-				pair("Some", getter_ty),
-				[method_meta(type_name, fname, type_name, t)])
-			let rest := build_poly_dep_accessors(SigmaT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, probe_fields.tail, succ(idx), total, next_env_r)
-			if (is_dep) { cons(getter_e, rest) }
-			else {
-				let with_name := "with_".append(fname)
-				let updater_ty := wrap_implicits(ImpT, k, [], {args} => {
-					let ty := apply_list(ty_fn, args)
-					PiT(ty, {r} => PiT(env_r(r, fam_of(args)), {_} => ty))
-				})
-				let updater_e := bundle_entry(
-					dot_prefix.append(with_name),
-					mk_record_updater(idx, total),
-					pair("Some", updater_ty),
-					[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
-				cons(getter_e, cons(updater_e, rest))
-			}
+				build_dep_ty(SigT, fs)
+			})
+			let ty_e := bundle_entry(type_name, ty_fn, t, [])
+			let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
+				let s := stem_child(apply_list(spec, args))
+				let (_, _, _, _, fs) := s.snd
+				build_dep_ctor_ty(PiT, LiftTo, fs, apply_list(ty_fn, args))
+			})
+			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
+			bundle(cons(ty_e, cons(ctor_e, build_poly_dep_accessors(SigT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, pfields, 0, total, {_r, f} => f))))
 		}
-
-	impl Record {
-		/// Build a `Sigma`-spine type from a dependent record telescope
-		dep_ty :: {SigmaT : Tree, tele_fields : List(Tree)} -> Tree :=>
-			build_dep_ty(SigmaT, tele_fields)
-
-		/// Checked single-source record bundle: emits `Type : Type := Record(...)`, constructor `ctor_name`,
-		/// checked getters `Type.field : Type -> Tk`, and checked updaters `Type.with_<field> : Type -> Tk -> Type`.
-		def_with :: {RecordT : Tree, Pi : Tree, Type : Tree} -> {ctor_name : Tree, type_name : Tree, fields : List(Tree)} -> Tree :=> {
-			let total := fields.length
-			let names := fields.map(pair_fst)
-			let tys := fields.map(pair_snd)
-			let ty := RecordT(tys)
-			let dot_prefix := type_name.append(".")
-			let ty_e := bundle_entry(type_name, ty, pair("Some", Type), [])
-			let ctor_e := bundle_entry(
-				ctor_name,
-				mk_record_ctor(total),
-				pair("Some", mk_rec_fn_type(Pi, tys, ty)),
-				[params_meta(names)])
-			bundle(cons(ty_e, cons(ctor_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields, 0, total))))
+		else {
+			let (RecT, PiT, TyT, ImpT, pfields) := probe.snd
+			let total := pfields.length
+			let names := pfields.map(pair_fst)
+			let ty_fn := pack_n(k, [], {args} => {
+				let s := stem_child(apply_list(spec, args))
+				let (_, _, _, _, fs) := s.snd
+				RecT(fs.map(pair_snd))
+			})
+			let ty_e := bundle_entry(type_name, ty_fn, pair("Some", mk_type_ctor_ty(PiT, TyT, k)), [])
+			let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
+				let s := stem_child(apply_list(spec, args))
+				let (_, _, _, _, fs) := s.snd
+				mk_rec_fn_type(PiT, fs.map(pair_snd), apply_list(ty_fn, args))
+			})
+			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
+			bundle(cons(ty_e, cons(ctor_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names, 0, total))))
 		}
-
-		/// Checked dependent record bundle: emits `Sigma`-spine `Type`, dependent `ctor_name`,
-		/// dependent getters `Type.field`, and safe `Type.with_<field>` updaters for non-depended-on fields.
-		dep_def_with :: {SigmaT : Tree, PiT : Tree, LiftTo : Tree, ctor_name : Tree, type_name : Tree, tele_fields : List(Tree)} -> Tree :=> {
-			let total := tele_fields.length
-			let names := tele_fields.map(pair_fst)
-			let ty := build_dep_ty(SigmaT, tele_fields)
-			let dot_prefix := type_name.append(".")
-			let ty_e := bundle_entry(type_name, ty, t, [])
-			let ctor_e := bundle_entry(
-				ctor_name,
-				mk_record_ctor(total),
-				pair("Some", build_dep_ctor_ty(PiT, LiftTo, tele_fields, ty)),
-				[params_meta(names)])
-			bundle(cons(ty_e, cons(ctor_e, build_dep_accessors(PiT, dot_prefix, type_name, ty, tele_fields, 0, total, {_r, f} => f))))
-		}
-
-		/// Declare a named positional or dependent record with custom constructor name `ctor_name` from `{ field : Type, ... }`
-		named :: {type_name : Tree, ctor_name : Tree, schema : Tree} -> Tree :=> {
-			let s := if (is_stem(schema)) { stem_child(schema) } else { schema }
-			if (is_fork(s) && s.fst == "RawRecSchema") { record_raw(ctor_name, type_name, s.snd) }
-			else if (is_fork(s) && s.fst == "CheckedDepRecSchema") {
-				let (SigT, PiT, LiftTo, _ImpT, tele) := s.snd
-				Record.dep_def_with(SigT, PiT, LiftTo, ctor_name, type_name, tele)
-			}
-			else {
-				let (RecT, PiT, TyT, _ImpT, fields) := s.snd
-				Record.def_with(RecT, PiT, TyT, ctor_name, type_name, fields)
-			}
-		}
-		/// Declare a named positional or dependent record with autogenerated `<Type>.new`, getters, and safe updaters
-		new :: {type_name : Tree, schema : Tree} -> Tree :=>
-			Record.named(type_name, type_name.append(".new"), schema)
-
-		/// Declare a polymorphic record `export Record.poly_named("PairBox", "PairBox.new", {A, B} => { first : A, second : B })`
-		poly_named :: {type_name : Tree, ctor_name : Tree, spec : Tree} -> Tree :=> {
-			let (k, probe) := count_schema_params(spec, 0)
-			let dot_prefix := type_name.append(".")
-			if (is_fork(probe) && probe.fst == "RawRecSchema") { record_raw(ctor_name, type_name, probe.snd) }
-			else if (is_fork(probe) && probe.fst == "CheckedDepRecSchema") {
-				let (SigT, PiT, LiftTo, ImpT, pfields) := probe.snd
-				let total := pfields.length
-				let names := pfields.map(pair_fst)
-				let ty_fn := pack_n(k, [], {args} => {
-					let s := stem_child(apply_list(spec, args))
-					let (_, _, _, _, fs) := s.snd
-					build_dep_ty(SigT, fs)
-				})
-				let ty_e := bundle_entry(type_name, ty_fn, t, [])
-				let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
-					let s := stem_child(apply_list(spec, args))
-					let (_, _, _, _, fs) := s.snd
-					build_dep_ctor_ty(PiT, LiftTo, fs, apply_list(ty_fn, args))
-				})
-				let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
-				bundle(cons(ty_e, cons(ctor_e, build_poly_dep_accessors(SigT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, pfields, 0, total, {_r, f} => f))))
-			}
-			else {
-				let (RecT, PiT, TyT, ImpT, pfields) := probe.snd
-				let total := pfields.length
-				let names := pfields.map(pair_fst)
-				let ty_fn := pack_n(k, [], {args} => {
-					let s := stem_child(apply_list(spec, args))
-					let (_, _, _, _, fs) := s.snd
-					RecT(fs.map(pair_snd))
-				})
-				let ty_e := bundle_entry(type_name, ty_fn, pair("Some", mk_type_ctor_ty(PiT, TyT, k)), [])
-				let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
-					let s := stem_child(apply_list(spec, args))
-					let (_, _, _, _, fs) := s.snd
-					mk_rec_fn_type(PiT, fs.map(pair_snd), apply_list(ty_fn, args))
-				})
-				let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
-				bundle(cons(ty_e, cons(ctor_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names, 0, total))))
-			}
-		}
-
-		/// Declare a polymorphic record with autogenerated `<Type>.new`, `Implicit`-polymorphic getters, and type-changing updaters
-		poly :: {type_name : Tree, spec : Tree} -> Tree :=>
-			Record.poly_named(type_name, type_name.append(".new"), spec)
 	}
+
+	/// Declare a polymorphic record with autogenerated `<Type>.new`, `Implicit`-polymorphic getters, and type-changing updaters
+	poly :: {type_name : Tree, spec : Tree} -> Tree :=>
+		Record.poly_named(type_name, type_name.append(".new"), spec)
 }

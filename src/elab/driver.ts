@@ -294,6 +294,8 @@ export type ParseProgramOptions = {
   allowUnverified?: boolean
   /// Force zero-trust replay of module verification receipts (ignores `.disp-cache/verify-cache.json` hits).
   verifyReplay?: boolean
+  /// Elaborate only `raw`-marked items of the root source (same filter as `use raw`, used by `core/export.ts`).
+  raw?: boolean
 }
 
 // Extract static field-type Expr hints from `variant("Tag", [T1, T2, ...])` calls
@@ -2195,9 +2197,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const { fe: rootFe, body: rootBody } = resolveHeaderFrontend(src, dirStack[0], curFrontend)
   curFrontend = rootFe
   const rootMod = curFrontend.parse(rootBody, sourceStack[0])
-  const hasFields = rootMod.hasExports
-  const rc = rootCtx()
-  for (const it of rootMod.items) runItem(it, decls, !hasFields, rc)
+  const rootRaw = Boolean(options.raw)
+  const rootItems = rootRaw ? rootMod.items.filter(it => it.raw) : rootMod.items
+  const hasFields = rootRaw
+    ? rootItems.some(it => (it.tag === "declare" && it.headName !== "let" && it.headName !== "given") || it.tag === "export")
+    : rootMod.hasExports
+  const rc = { ...rootCtx(), raw: rootRaw }
+  for (const it of rootItems) runItem(it, decls, !hasFields, rc)
   // Force ALL deferred verifications at once (module exports + given fills). On a
   // lazy backend this is where the kernel verification walks actually run — one
   // end-of-parse batch over a shared hash-consed arena, so identical sub-checks

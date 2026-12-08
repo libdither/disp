@@ -6,13 +6,11 @@ open use "std.disp"
 open use "verdict.disp"
 open use "stream.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "option.disp"
-	open use raw "list.disp"
-	open use raw "verdict.disp"
-	open use raw "stream.disp"
-}
+raw open use raw "prelude.disp"
+raw open use raw "option.disp"
+raw open use raw "list.disp"
+raw open use raw "verdict.disp"
+raw open use raw "stream.disp"
 
 Claim : Type := Tree -> Tree -> Bool
 Lens : Type := Pair(Tree -> Tree, Tree -> Tree -> Tree)

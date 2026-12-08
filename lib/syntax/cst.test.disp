@@ -7,130 +7,128 @@
 //   - Universal cokernel escape handler (`close_with_escape` => `open_ops == []`)
 
 // lint-allow-file(no-tree-type)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../list.disp"
-	open use raw "syn.disp"
-	open use raw "interp.disp"
-	open use raw "presets.disp"
-	open use raw "module_syn.disp"
-	open use raw "alg.disp"
-	open use raw "cst.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "syn.disp"
+raw open use raw "interp.disp"
+raw open use raw "presets.disp"
+raw open use raw "module_syn.disp"
+raw open use raw "alg.disp"
+raw open use raw "cst.disp"
 
-	let nl := [10]
-	let qq := {s} => cons(34, append(s, [34]))
-	let rec join_lines := {ls} =>
-		if (is_nil(ls)) { [] }
-		else if (is_nil(tail(ls))) { head(ls) }
-		else { append(head(ls), append(nl, join_lines(tail(ls)))) }
+raw let nl := [10]
+raw let qq := {s} => cons(34, append(s, [34]))
+raw let rec join_lines := {ls} =>
+	if (is_nil(ls)) { [] }
+	else if (is_nil(tail(ls))) { head(ls) }
+	else { append(head(ls), append(nl, join_lines(tail(ls)))) }
 
-	// ---- 1. Grammar-derived maximal-munch lexer (zero hardcoded symbol tables)
-	let cfg_disp := lex_cfg_from_grammar(disp_syn, [], "//", "/*", "*/")
-	let cfg_hs   := lex_cfg_from_grammar(haskell_syn, [], "--", "{-", "-}")
-	let cfg_py   := lex_cfg_from_grammar(python_syn, [], "#", "", "")
-	let cfg_mod  := lex_cfg_from_grammar(disp_mod_syn, [], "//", "/*", "*/")
-	let cfg_hmod := lex_cfg_from_grammar(haskell_mod_syn, [], "--", "{-", "-}")
+// ---- 1. Grammar-derived maximal-munch lexer (zero hardcoded symbol tables)
+raw let cfg_disp := lex_cfg_from_grammar(disp_syn, [], "//", "/*", "*/")
+raw let cfg_hs   := lex_cfg_from_grammar(haskell_syn, [], "--", "{-", "-}")
+raw let cfg_py   := lex_cfg_from_grammar(python_syn, [], "#", "", "")
+raw let cfg_mod  := lex_cfg_from_grammar(disp_mod_syn, [], "//", "/*", "*/")
+raw let cfg_hmod := lex_cfg_from_grammar(haskell_mod_syn, [], "--", "{-", "-}")
 
-	// Custom 3-char operator `::=` and `<->` derived dynamically from a tiny grammar!
-	let custom_g := [pair("expr", Syn.Seq(Syn.Lit("::="), Syn.Lit("<->")))]
-	let cfg_custom := lex_cfg_from_grammar(custom_g, [], "//", "", "")
-	let custom_toks := lex_cst(cfg_custom, "  ::=  <->  ")
+// Custom 3-char operator `::=` and `<->` derived dynamically from a tiny grammar!
+raw let custom_g := [pair("expr", Syn.Seq(Syn.Lit("::="), Syn.Lit("<->")))]
+raw let cfg_custom := lex_cfg_from_grammar(custom_g, [], "//", "", "")
+raw let custom_toks := lex_cst(cfg_custom, "  ::=  <->  ")
 
-	test length(custom_toks) = 3 // `::=`, `<->`, trailing ws `eof`
-	test gtok_text(head(custom_toks)) = "::="
-	test gtok_text(head(tail(custom_toks))) = "<->"
-	test flatten_gtoks(custom_toks) = "  ::=  <->  "
+raw test length(custom_toks) = 3 // `::=`, `<->`, trailing ws `eof`
+raw test gtok_text(head(custom_toks)) = "::="
+raw test gtok_text(head(tail(custom_toks))) = "<->"
+raw test flatten_gtoks(custom_toks) = "  ::=  <->  "
 
-	// ---- 2. Byte-exact lossless CST round-trip on valid + commented + weirdly spaced code
-	let s_disp_ok := join_lines([
-		"  // leading comment",
-		"  {x} => if (x) { 1 } else { 2 }  // trailing",
-		""
-	])
-	let r_disp_ok := parse_cst_slot(disp_syn, cfg_disp, "expr", s_disp_ok)
-	test flatten_green(r_disp_ok.fst) = s_disp_ok
-	test is_nil(r_disp_ok.snd) = true
+// ---- 2. Byte-exact lossless CST round-trip on valid + commented + weirdly spaced code
+raw let s_disp_ok := join_lines([
+	"  // leading comment",
+	"  {x} => if (x) { 1 } else { 2 }  // trailing",
+	""
+])
+raw let r_disp_ok := parse_cst_slot(disp_syn, cfg_disp, "expr", s_disp_ok)
+raw test flatten_green(r_disp_ok.fst) = s_disp_ok
+raw test is_nil(r_disp_ok.snd) = true
 
-	let s_hs_ok := join_lines([
-		"-- haskell comment",
-		cons(92, " x -> if x then 1 else 2"),
-		""
-	])
-	let r_hs_ok := parse_cst_slot(haskell_syn, cfg_hs, "expr", s_hs_ok)
-	test flatten_green(r_hs_ok.fst) = s_hs_ok
-	test is_nil(r_hs_ok.snd) = true
+raw let s_hs_ok := join_lines([
+	"-- haskell comment",
+	cons(92, " x -> if x then 1 else 2"),
+	""
+])
+raw let r_hs_ok := parse_cst_slot(haskell_syn, cfg_hs, "expr", s_hs_ok)
+raw test flatten_green(r_hs_ok.fst) = s_hs_ok
+raw test is_nil(r_hs_ok.snd) = true
 
-	let s_py_ok := join_lines([
-		"# python comment",
-		"lambda x : (1 if x else 2)",
-		""
-	])
-	let r_py_ok := parse_cst_slot(python_syn, cfg_py, "expr", s_py_ok)
-	test flatten_green(r_py_ok.fst) = s_py_ok
-	test is_nil(r_py_ok.snd) = true
+raw let s_py_ok := join_lines([
+	"# python comment",
+	"lambda x : (1 if x else 2)",
+	""
+])
+raw let r_py_ok := parse_cst_slot(python_syn, cfg_py, "expr", s_py_ok)
+raw test flatten_green(r_py_ok.fst) = s_py_ok
+raw test is_nil(r_py_ok.snd) = true
 
-	// ---- 3. Paired-delimiter recovery (`Syn.Delim`): missing `)` keeps inner CST + emits GMissing(")")!
-	let s_missing_rparen := "f(x + 1"
-	let r_missing := parse_cst_slot(disp_syn, cfg_disp, "expr", s_missing_rparen)
-	test flatten_green(r_missing.fst) = s_missing_rparen
-	test collect_missing(r_missing.fst) = [")"]
-	test length(r_missing.snd) = 1
+// ---- 3. Paired-delimiter recovery (`Syn.Delim`): missing `)` keeps inner CST + emits GMissing(")")!
+raw let s_missing_rparen := "f(x + 1"
+raw let r_missing := parse_cst_slot(disp_syn, cfg_disp, "expr", s_missing_rparen)
+raw test flatten_green(r_missing.fst) = s_missing_rparen
+raw test collect_missing(r_missing.fst) = [")"]
+raw test length(r_missing.snd) = 1
 
-	// Also works in `alg.disp`'s `parse_recover`: missing `)` STILL recovers `Core.App(Var("f"), Bin("+", Var("x"), Num(1)))`!
-	let rec_alg_res := parse_recover(disp_syn, "f(x + 1")
-	test rec_alg_res.fst = Core.App(Core.Var("f"), Core.Bin("+", Core.Var("x"), Core.Num(1)))
-	test length(rec_alg_res.snd) = 1
+// Also works in `alg.disp`'s `parse_recover`: missing `)` STILL recovers `Core.App(Var("f"), Bin("+", Var("x"), Num(1)))`!
+raw let rec_alg_res := parse_recover(disp_syn, "f(x + 1")
+raw test rec_alg_res.fst = Core.App(Core.Var("f"), Core.Bin("+", Core.Var("x"), Core.Num(1)))
+raw test length(rec_alg_res.snd) = 1
 
-	// Missing `)` in Scheme s-expr `(+ 1 2` still recovers cleanly and preserves exact bytes!
-	let cfg_scm := lex_cfg_from_grammar(scheme_syn, [], ";", "", "")
-	let s_scm_broken := join_lines(["; half-typed scheme", "(+ 1 2"])
-	let r_scm_broken := parse_cst_slot(scheme_syn, cfg_scm, "expr", s_scm_broken)
-	test flatten_green(r_scm_broken.fst) = s_scm_broken
-	test collect_missing(r_scm_broken.fst) = [")"]
+// Missing `)` in Scheme s-expr `(+ 1 2` still recovers cleanly and preserves exact bytes!
+raw let cfg_scm := lex_cfg_from_grammar(scheme_syn, [], ";", "", "")
+raw let s_scm_broken := join_lines(["; half-typed scheme", "(+ 1 2"])
+raw let r_scm_broken := parse_cst_slot(scheme_syn, cfg_scm, "expr", s_scm_broken)
+raw test flatten_green(r_scm_broken.fst) = s_scm_broken
+raw test collect_missing(r_scm_broken.fst) = [")"]
 
-	// ---- 4. Total losslessness on empty, comment-only, and pure garbage inputs
-	test flatten_green(parse_cst_slot(disp_syn, cfg_disp, "expr", "").fst) = ""
-	let s_cmt_only := append("  // just a comment", nl)
-	test flatten_green(parse_cst_slot(disp_syn, cfg_disp, "expr", s_cmt_only).fst) = s_cmt_only
-	let s_garbage := "))) ??? )("
-	let r_garbage := parse_cst_slot(disp_syn, cfg_disp, "expr", s_garbage)
-	test flatten_green(r_garbage.fst) = s_garbage
-	test count_errors(r_garbage.fst) = 1
+// ---- 4. Total losslessness on empty, comment-only, and pure garbage inputs
+raw test flatten_green(parse_cst_slot(disp_syn, cfg_disp, "expr", "").fst) = ""
+raw let s_cmt_only := append("  // just a comment", nl)
+raw test flatten_green(parse_cst_slot(disp_syn, cfg_disp, "expr", s_cmt_only).fst) = s_cmt_only
+raw let s_garbage := "))) ??? )("
+raw let r_garbage := parse_cst_slot(disp_syn, cfg_disp, "expr", s_garbage)
+raw test flatten_green(r_garbage.fst) = s_garbage
+raw test count_errors(r_garbage.fst) = 1
 
-	// ---- 5. Multi-item `Syn.Sync` recovery (automatic `first_set` boundary, zero hardcoded regexes!)
-	let s_mod_broken := join_lines([
-		append("open use raw ", qq("p.disp")),
-		"not := {b} => if (b) { 0 } else { 1 }",
-		"@@broken",
-		"test not(1) = 0",
-		""
-	])
-	let r_mod := parse_cst_items(disp_mod_syn, cfg_mod, "item", s_mod_broken)
-	test flatten_green(r_mod.fst) = s_mod_broken
-	test count_errors(r_mod.fst) = 1
+// ---- 5. Multi-item `Syn.Sync` recovery (automatic `first_set` boundary, zero hardcoded regexes!)
+raw let s_mod_broken := join_lines([
+	append("open use raw ", qq("p.disp")),
+	"not := {b} => if (b) { 0 } else { 1 }",
+	"@@broken",
+	"test not(1) = 0",
+	""
+])
+raw let r_mod := parse_cst_items(disp_mod_syn, cfg_mod, "item", s_mod_broken)
+raw test flatten_green(r_mod.fst) = s_mod_broken
+raw test count_errors(r_mod.fst) = 1
 
-	// Multi-item Haskell module with a broken item still preserves exact bytes and isolates only 1 error!
-	let s_hmod_broken := join_lines([
-		"-- header",
-		append("id := ", cons(92, " x -> x")),
-		"@@oops",
-		"test id 1 = 1",
-		""
-	])
-	let r_hmod := parse_cst_items(haskell_mod_syn, cfg_hmod, "item", s_hmod_broken)
-	test flatten_green(r_hmod.fst) = s_hmod_broken
-	test count_errors(r_hmod.fst) = 1
+// Multi-item Haskell module with a broken item still preserves exact bytes and isolates only 1 error!
+raw let s_hmod_broken := join_lines([
+	"-- header",
+	append("id := ", cons(92, " x -> x")),
+	"@@oops",
+	"test id 1 = 1",
+	""
+])
+raw let r_hmod := parse_cst_items(haskell_mod_syn, cfg_hmod, "item", s_hmod_broken)
+raw test flatten_green(r_hmod.fst) = s_hmod_broken
+raw test count_errors(r_hmod.fst) = 1
 
-	// ---- 6. Universal escape cokernel (`close_with_escape`): unhandled `Op`s close cleanly!
-	// Partially carved grammar (`infix_base` leaves `Lam`, `Let`, `If`, `App` open!)
-	test is_nil(open_ops(infix_base)) = false
-	let closed_py := close_with_escape("#", infix_base)
-	test open_ops(closed_py) = []
+// ---- 6. Universal escape cokernel (`close_with_escape`): unhandled `Op`s close cleanly!
+// Partially carved grammar (`infix_base` leaves `Lam`, `Let`, `If`, `App` open!)
+raw test is_nil(open_ops(infix_base)) = false
+raw let closed_py := close_with_escape("#", infix_base)
+raw test open_ops(closed_py) = []
 
-	// Escape comment token (`# @disp ...`) parses directly into a `GEscape` node with exact bytes!
-	let cfg_closed_py := lex_cfg_from_grammar(closed_py, [], "#", "", "")
-	let s_esc := append("  # @disp raw { secret := 1 }", nl)
-	let r_esc := parse_cst_slot(closed_py, cfg_closed_py, "expr", s_esc)
-	test flatten_green(r_esc.fst) = s_esc
-	test is_nil(r_esc.snd) = true
-}
+// Escape comment token (`# @disp ...`) parses directly into a `GEscape` node with exact bytes!
+raw let cfg_closed_py := lex_cfg_from_grammar(closed_py, [], "#", "", "")
+raw let s_esc := append("  # @disp raw { secret := 1 }", nl)
+raw let r_esc := parse_cst_slot(closed_py, cfg_closed_py, "expr", s_esc)
+raw test flatten_green(r_esc.fst) = s_esc
+raw test is_nil(r_esc.snd) = true

@@ -1,0 +1,70 @@
+// Preconfigured kernel typesets (`lib/typeset.disp`).
+// Parameterized by capability row (`ROW_PURE`, `ROW_BASE`, `ROW_IND`, `ROW_FULL`)
+// and optional `T_1+` certified checker (`CERT : Option(Tree)`).
+// Load via `use raw "lib/typeset.disp" {}` (or `{ ROW := ROW_BASE }`, `{ CERT := Some(cert) }`)
+// and pass as `K` to any kernel-agnostic module taking `open given K : K.Any := ...`.
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace, no-tree-type, require-export-annotation)
+
+raw open use raw "surface.disp"
+raw open use raw "option.disp"
+
+raw given ROW : Any := ROW_FULL
+raw given CERT : Any := None
+
+// ---- Core typeset surface ----
+raw Any := Any
+raw Empty := Empty
+raw Unit := Unit
+raw unit := unit
+raw qed := qed
+raw Bool := Bool
+raw Nat := Nat
+raw Tree := Tree
+raw Eq := Eq
+raw Sigma := Sigma
+raw Pair := Pair
+raw Pi := Pi
+raw Fn := Fn
+raw W := W
+raw Universe := Universe
+raw Type_0 := Type_0
+raw Type_1 := Type_1
+raw Type_2 := Type_2
+raw Type := Type
+raw List := List
+raw Some := Some
+raw None := None
+raw Refine := Refine
+raw The := The
+raw Implicit := Implicit
+raw as := as
+
+// ---- Module verification & declaration protocol ----
+raw true := true
+raw false := false
+raw cond := cond
+raw pair := pair
+raw is_leaf := is_leaf
+raw ROW_PURE := ROW_PURE
+raw ROW_BASE := ROW_BASE
+raw ROW_IND := ROW_IND
+raw ROW_FULL := ROW_FULL
+raw check_module := check_module
+raw make_record := make_record
+raw list_const := list_const
+raw elab_settings := {
+	let with_row := if (ROW == ROW_FULL) { elab_settings } else { cons(pair("seed_row", ROW), elab_settings) }
+	if (CERT.fst == "Some") { cons(pair("seed_cert", CERT.snd), with_row) } else { with_row }
+}
+raw Ok := Ok
+raw Err := Err
+raw Bind := Bind
+raw Install := Install
+raw Both := Both
+raw base := base
+raw let := let
+raw sig := sig
+raw guard := guard
+raw given := given
+raw default_guard := default_guard
+raw freeze := freeze

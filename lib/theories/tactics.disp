@@ -10,86 +10,84 @@
 //     |> peel(peel_nat)    -- eliminates ByNat
 //     |> check_eff(H_FULL) -- verified by pinned T_0 kernel!
 
-raw {
-	open use raw "../../core/primitives.disp"
-	open use raw "../../core/eff.disp"
-	open use raw "../../core/sym_machine.disp"
-	open use "../../core/kernel.disp"
-	open use raw "../enum.disp"
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "../enum.disp"
 
-	/// Ergonomic `Eff` smart constructors for kernel open-union proof ops
-	p_check     := ProofOp.Pure_Check
-	p_check1    := {steps, pf} => ProofOp.Pure_Check(steps).with_k({_} => pf)
-	p_check2    := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
-	p_unpack    := ProofOp.Pure_Unpack
-	p_step_hyp  := ProofOp.Pure_StepHyp
-	p_split     := ProofOp.Pure_Split
-	p_split_eq  := ProofOp.Pure_SplitEq
-	p_cut       := ProofOp.Pure_Cut
-	p_step_goal := ProofOp.Pure_StepGoal
-	u_check     := ProofOp.Univ_Check
-	pi_check    := ProofOp.Pi_Check
-	pi_app      := ProofOp.Pi_App
-	ind_check   := ProofOp.Ind_Check
-	ind_app     := ProofOp.Ind_App
-	wop_check   := ProofOp.W_Check
-	wop_unpack  := ProofOp.W_Unpack
-	wop_app     := ProofOp.W_App
+/// Ergonomic `Eff` smart constructors for kernel open-union proof ops
+raw p_check     := ProofOp.Pure_Check
+raw p_check1    := {steps, pf} => ProofOp.Pure_Check(steps).with_k({_} => pf)
+raw p_check2    := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k({b} => if (is_leaf(b)) { p1 } else { p2 })
+raw p_unpack    := ProofOp.Pure_Unpack
+raw p_step_hyp  := ProofOp.Pure_StepHyp
+raw p_split     := ProofOp.Pure_Split
+raw p_split_eq  := ProofOp.Pure_SplitEq
+raw p_cut       := ProofOp.Pure_Cut
+raw p_step_goal := ProofOp.Pure_StepGoal
+raw u_check     := ProofOp.Univ_Check
+raw pi_check    := ProofOp.Pi_Check
+raw pi_app      := ProofOp.Pi_App
+raw ind_check   := ProofOp.Ind_Check
+raw ind_app     := ProofOp.Ind_App
+raw wop_check   := ProofOp.W_Check
+raw wop_unpack  := ProofOp.W_Unpack
+raw wop_app     := ProofOp.W_App
 
-	/// High-level tactic effect (string tags never collide with numeral-tagged `ProofOp` `0..14`)
-	export Effect.new("TacOp", <
-		ByBool : { var : Nat, next_sym : Nat } -> Bool
-		ByNat  : { var : Nat, next_sym : Nat } -> Tree
-		ByUnit : { var : Nat } -> Tree
-	>)
+/// High-level tactic effect (string tags never collide with numeral-tagged `ProofOp` `0..14`)
+raw export Effect.new("TacOp", <
+	ByBool : { var : Nat, next_sym : Nat } -> Bool
+	ByNat  : { var : Nat, next_sym : Nat } -> Tree
+	ByUnit : { var : Nat } -> Tree
+>)
 
-	by_bool := TacOp.ByBool
-	by_nat  := TacOp.ByNat
-	by_unit := TacOp.ByUnit
+raw by_bool := TacOp.ByBool
+raw by_nat  := TacOp.ByNat
+raw by_unit := TacOp.ByUnit
 
-	/// Peel `TacOp.ByBool(u, c)` into `Split(u)` + `Split(c)` + `StepHyp` refutation on impossible shapes.
-	/// Continuation `k` receives `true` (`u = leaf`) or `false` (`u = stem(leaf)`).
-	peel_bool := {op, k} =>
-		if let TacOp.ByBool(u, c) = op {
-			t(ProofOp.Pure_Split(u).with_k({b} =>
-				if (is_leaf(b)) { k(true) }
-				else if (is_leaf(b.snd)) {
-					ProofOp.Pure_Split(c).with_k({b2} =>
-						if (is_leaf(b2)) { k(false) }
-						else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) })
-				}
-				else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) }))
-		}
-		else { t }
+/// Peel `TacOp.ByBool(u, c)` into `Split(u)` + `Split(c)` + `StepHyp` refutation on impossible shapes.
+/// Continuation `k` receives `true` (`u = leaf`) or `false` (`u = stem(leaf)`).
+raw peel_bool := {op, k} =>
+	if let TacOp.ByBool(u, c) = op {
+		t(ProofOp.Pure_Split(u).with_k({b} =>
+			if (is_leaf(b)) { k(true) }
+			else if (is_leaf(b.snd)) {
+				ProofOp.Pure_Split(c).with_k({b2} =>
+					if (is_leaf(b2)) { k(false) }
+					else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) })
+			}
+			else { ProofOp.Pure_StepHyp(u, v_conc(Bool), 128) }))
+	}
+	else { t }
 
-	/// Peel `TacOp.ByNat(u, l)` into `Split(u)` + `Split(l)` + `StepHyp(u, Nat)` refutation.
-	/// Continuation `k` receives `t` (`u = 0`) or `t(r)` (`u = succ(r)` with `LPred(r, Nat)`).
-	peel_nat := {op, k} =>
-		if let TacOp.ByNat(u, l) = op {
-			let r := succ(l)
-			t(ProofOp.Pure_Split(u).with_k({b} =>
-				if (is_leaf(b)) { k(t) }
-				else if (is_leaf(b.snd)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) }
-				else {
-					ProofOp.Pure_Split(l).with_k({bl} =>
-						if (is_leaf(bl)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128).with_k({_} => k(t(r))) }
-						else { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) })
-				}))
-		}
-		else { t }
+/// Peel `TacOp.ByNat(u, l)` into `Split(u)` + `Split(l)` + `StepHyp(u, Nat)` refutation.
+/// Continuation `k` receives `t` (`u = 0`) or `t(r)` (`u = succ(r)` with `LPred(r, Nat)`).
+raw peel_nat := {op, k} =>
+	if let TacOp.ByNat(u, l) = op {
+		let r := succ(l)
+		t(ProofOp.Pure_Split(u).with_k({b} =>
+			if (is_leaf(b)) { k(t) }
+			else if (is_leaf(b.snd)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) }
+			else {
+				ProofOp.Pure_Split(l).with_k({bl} =>
+					if (is_leaf(bl)) { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128).with_k({_} => k(t(r))) }
+					else { ProofOp.Pure_StepHyp(u, v_conc(Nat), 128) })
+			}))
+	}
+	else { t }
 
-	/// Peel `TacOp.ByUnit(u)` into `Split(u)` + `StepHyp` refutation on stem/fork.
-	peel_unit := {op, k} =>
-		if let TacOp.ByUnit(u) = op {
-			t(ProofOp.Pure_Split(u).with_k({b} =>
-				if (is_leaf(b)) { k(t) }
-				else { ProofOp.Pure_StepHyp(u, v_conc(Unit), 128) }))
-		}
-		else { t }
+/// Peel `TacOp.ByUnit(u)` into `Split(u)` + `StepHyp` refutation on stem/fork.
+raw peel_unit := {op, k} =>
+	if let TacOp.ByUnit(u) = op {
+		t(ProofOp.Pure_Split(u).with_k({b} =>
+			if (is_leaf(b)) { k(t) }
+			else { ProofOp.Pure_StepHyp(u, v_conc(Unit), 128) }))
+	}
+	else { t }
 
-	/// Single-pass composed tactic handler (1 peel traversal instead of 3 nested peels)
-	peel_tactics_h := Handler.chain([peel_bool, peel_nat, peel_unit])
+/// Single-pass composed tactic handler (1 peel traversal instead of 3 nested peels)
+raw peel_tactics_h := Handler.chain([peel_bool, peel_nat, peel_unit])
 
-	/// Composed peeling pipeline: strips all `TacOp` ops down to pure kernel ops
-	peel_tactics := Handler.peeler(peel_tactics_h)
-}
+/// Composed peeling pipeline: strips all `TacOp` ops down to pure kernel ops
+raw peel_tactics := Handler.peeler(peel_tactics_h)

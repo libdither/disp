@@ -1930,21 +1930,43 @@ const openItem: P<RecMember> = map(
   ([, expr]) => ({ tag: "open" as const, expr }),
 )
 
-// `open given { a : A, b : B := d }` — the module-dependency header block
-// (MODULES.md § Surface). Pure sugar: each entry desugars to the line form
-// `given a : A (:= d)`, a decorated declaration with head `given`, so the
-// given pre-scan, fills, and driver semantics are untouched. Entry order is
-// binder order; entries separate by newline/','/';'; types and defaults are
-// line-local (parenthesize to span lines). `given` is a library value matched
-// structurally, so `open given` without a following '{' falls through to the
-// plain open item. Once the '{' is seen the form is committed: a malformed
-// entry is a parse error, not a fall-through to an open-expression reading.
+// `open given { a : A, b : B := d }` or `open given K : T := d` — the module-dependency
+// header block (MODULES.md § Surface). Pure sugar:
+//   - braced form desugars each entry to `given a : A (:= d)`;
+//   - single-record form `open given K : T (:= d)` desugars to `given K : T (:= d)` + `open K`.
+// `given` is a library value matched structurally, so `open given` without a following '{'
+// or `NAME :` falls through to the plain open item.
 const openGivenItem: P<RecMember[]> = (ts, i) => {
-  const kw = seq(kwP("open"), idVarP("given"), nl(punctP("{")))(ts, i)
-  if (!kw.ok) return kw
+  const kwHead = seq(kwP("open"), idVarP("given"))(ts, i)
+  if (!kwHead.ok) return kwHead
+  const brace = nl(punctP("{"))(ts, kwHead.pos)
   const head: Expr = { tag: "var", name: "given" }
+  if (!brace.ok) {
+    // Single-record form: `open given NAME : T (:= d)` → `[given NAME : T (:= d), open NAME]`
+    const n = idP(ts, kwHead.pos)
+    if (!n.ok) return brace
+    const c = punctP(":")(ts, n.pos)
+    if (!c.ok) return brace
+    const ty = seq(skipNl, lazy(() => lineExpr))(ts, c.pos)
+    if (!ty.ok) throw new Error(`open given: dependency '${n.v}': ${ty.msg}`)
+    let pos = ty.pos
+    let value: Expr | null = null
+    const asn = punctP(":=")(ts, pos)
+    if (asn.ok) {
+      const dflt = seq(skipNl, lazy(() => lineExpr))(ts, asn.pos)
+      if (!dflt.ok) throw new Error(`open given: default for '${n.v}': ${dflt.msg}`)
+      value = dflt.v[1]
+      pos = dflt.pos
+    }
+    const line = tokLine(ts, n.pos - 1)
+    const givenField: RecMember = { tag: "field", name: n.v, type: ty.v[1], value, head, line }
+    const openVar: Expr = { tag: "var", name: n.v }
+    attachSpan(openVar, spanBetween(ts, kwHead.pos, n.pos))
+    const openDecl: RecMember = { tag: "open", expr: openVar }
+    return ok([givenField, openDecl], pos)
+  }
   const out: RecMember[] = []
-  let pos = kw.pos
+  let pos = brace.pos
   for (;;) {
     while (ts[pos].t === "nl" || (ts[pos].t === "punct" && (((ts[pos] as any).v === ",") || ((ts[pos] as any).v === ";")))) pos++
     if (ts[pos].t === "punct" && (ts[pos] as any).v === "}") { pos++; break }
@@ -2419,7 +2441,10 @@ const rawItemP: P<RecMember[]> = (ts, i) => {
     return err("not a raw item", i)
   const inner = itemP(ts, i + 1)
   if (!inner.ok) return err("not a raw item", i)
-  return ok(markRaw(inner.v), inner.pos)
+  const innerSpan = spanBetween(ts, i + 1, inner.pos)
+  const marked = markRaw(inner.v)
+  for (const it of marked) if (!spanOf(it)) attachSpan(it, innerSpan)
+  return ok(marked, inner.pos)
 }
 
 const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(rawItemP, openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))

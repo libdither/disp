@@ -3,41 +3,39 @@
 // `lib/`, the native frontend, and the Wasm compiler.
 // lint-allow-file(no-trivial-alias)
 // lint-allow-file(prefer-impl-namespace)
-raw {
-	open use raw "../core/primitives.disp"
+raw open use raw "../core/primitives.disp"
 
-	true := true
-	false := false
-	test := test
-	triage := triage
-	select := select
-	select_lazy := select_lazy
-	cond_t := cond_t
-	cond_f := cond_f
-	cond := cond
-	pair := pair
-	pair_fst := pair_fst
-	pair_snd := pair_snd
-	and := and
-	or := or
-	not := not
-	wait := wait
-	omega := omega
-	fix := fix
-	is_leaf := is_leaf
-	is_stem := is_stem
-	is_fork := is_fork
-	stem_child := stem_child
-	zero := zero
-	succ := succ
-	nat_pred := nat_pred
-	is_zero := is_zero
-	is_succ := is_succ
-	nil := nil
-	cons := cons
-	is_nil := is_nil
-	tree_eq := tree_eq
-	tree_lt := tree_lt
-	nat_le := nat_le
-	nat_lt := nat_lt
-}
+raw true := true
+raw false := false
+raw test := test
+raw triage := triage
+raw select := select
+raw select_lazy := select_lazy
+raw cond_t := cond_t
+raw cond_f := cond_f
+raw cond := cond
+raw pair := pair
+raw pair_fst := pair_fst
+raw pair_snd := pair_snd
+raw and := and
+raw or := or
+raw not := not
+raw wait := wait
+raw omega := omega
+raw fix := fix
+raw is_leaf := is_leaf
+raw is_stem := is_stem
+raw is_fork := is_fork
+raw stem_child := stem_child
+raw zero := zero
+raw succ := succ
+raw nat_pred := nat_pred
+raw is_zero := is_zero
+raw is_succ := is_succ
+raw nil := nil
+raw cons := cons
+raw is_nil := is_nil
+raw tree_eq := tree_eq
+raw tree_lt := tree_lt
+raw nat_le := nat_le
+raw nat_lt := nat_lt

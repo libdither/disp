@@ -114,7 +114,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const ex = explicitMap[d.name]
     if (ex) { params = ex.params; rec = ex.rec }
     else {
-      const m = new RegExp(`^[ \\t]*(rec\\s+)?${d.name}\\s*:=\\s*\\{([^}]*)\\}\\s*=>`, "m").exec(ctx.source)
+      const m = new RegExp(`^[ \\t]*(?:raw\\s+)?(rec\\s+)?${d.name}(?:\\s*:[^:=\\n]+)?\\s*:=\\s*\\{([^}]*)\\}\\s*=>`, "m").exec(ctx.source)
       if (m) {
         params = m[2].split(",").map(s => s.trim()).filter(Boolean)
         if (m[1]) rec = recArgMap[d.name] ?? 0
@@ -804,7 +804,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   )
   // Recognise named numeral constants (`FOO := 16`) when scanning partial applications like `foo(FOO, ...)`
   const numeralConsts = new Map<string, number>()
-  for (const m of ctx.source.matchAll(/^[ \t]*(?:let\s+)?([A-Z][A-Z0-9_]*)\s*:=\s*(\d+)\b/gm)) {
+  for (const m of ctx.source.matchAll(/^[ \t]*(?:raw\s+)?(?:let\s+)?([A-Z][A-Z0-9_]*)(?:\s*:[^:=\n]+)?\s*:=\s*(\d+)\b/gm)) {
     numeralConsts.set(m[1]!, Number(m[2]!))
   }
   for (const d of infos) {

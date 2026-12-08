@@ -6,53 +6,51 @@ open use "surface.disp"
 open use "nat.disp"
 open use "stream.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "nat.disp"
-	open use raw "list.disp"
-	open use raw "stream.disp"
+raw open use raw "prelude.disp"
+raw open use raw "nat.disp"
+raw open use raw "list.disp"
+raw open use raw "stream.disp"
 
-	let rec app_lt : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
-		if (xs.is_nil) { ys } else { cons(xs.head, app_lt(xs.tail, ys)) }
-	let rec app_ll : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, ys} =>
-		if (xs.is_nil) { ys } else { cons(xs.head, app_ll(xs.tail, ys)) }
-	let rec rev_ll : List(List(Tree)) -> List(List(Tree)) := {xs} =>
-		if (xs.is_nil) { [] } else { app_ll(rev_ll(xs.tail), [xs.head]) }
-	let rec concat_lt : List(List(Tree)) -> List(Tree) := {xss} =>
-		if (xss.is_nil) { [] } else { app_lt(xss.head, concat_lt(xss.tail)) }
-	let rec map_stems : List(Tree) -> List(Tree) := {xs} =>
-		if (xs.is_nil) { [] } else { cons(t(xs.head), map_stems(xs.tail)) }
-	let rec pair_onto : List(Tree) -> Tree -> List(Tree) -> List(Tree) := {ys, a, acc} =>
-		if (ys.is_nil) { acc } else { cons(pair(a, ys.head), pair_onto(ys.tail, a, acc)) }
-	let rec cross_pair : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
-		if (xs.is_nil) { [] } else { pair_onto(ys, xs.head, cross_pair(xs.tail, ys)) }
-	let rec zip_cross : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, ys} =>
-		if (xs.is_nil) { [] } else if (ys.is_nil) { [] } else { cons(cross_pair(xs.head, ys.head), zip_cross(xs.tail, ys.tail)) }
+raw let rec app_lt : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_lt(xs.tail, ys)) }
+raw let rec app_ll : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_ll(xs.tail, ys)) }
+raw let rec rev_ll : List(List(Tree)) -> List(List(Tree)) := {xs} =>
+	if (xs.is_nil) { [] } else { app_ll(rev_ll(xs.tail), [xs.head]) }
+raw let rec concat_lt : List(List(Tree)) -> List(Tree) := {xss} =>
+	if (xss.is_nil) { [] } else { app_lt(xss.head, concat_lt(xss.tail)) }
+raw let rec map_stems : List(Tree) -> List(Tree) := {xs} =>
+	if (xs.is_nil) { [] } else { cons(t(xs.head), map_stems(xs.tail)) }
+raw let rec pair_onto : List(Tree) -> Tree -> List(Tree) -> List(Tree) := {ys, a, acc} =>
+	if (ys.is_nil) { acc } else { cons(pair(a, ys.head), pair_onto(ys.tail, a, acc)) }
+raw let rec cross_pair : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
+	if (xs.is_nil) { [] } else { pair_onto(ys, xs.head, cross_pair(xs.tail, ys)) }
+raw let rec zip_cross : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, ys} =>
+	if (xs.is_nil) { [] } else if (ys.is_nil) { [] } else { cons(cross_pair(xs.head, ys.head), zip_cross(xs.tail, ys.tail)) }
 
-	impl Trees {
-		is_bool : Tree -> Bool := triage(true, is_leaf, {_l, _r} => false)
-		next_level : List(List(Tree)) -> List(Tree) := {levels} =>
-			if (levels.is_nil) { [] }
-			else {
-				let stems := map_stems(levels.head)
-				let forks := concat_lt(zip_cross(rev_ll(levels), levels.tail))
-				app_lt(stems, forks)
-			}
-		step : Pair(List(List(Tree)), List(Tree)) -> Emit(Tree, Pair(List(List(Tree)), List(Tree))) := {state} => {
-			let levels := state.fst
-			let pending := state.snd
-			if (pending.is_nil) {
-				let grown := (Trees.next_level : List(List(Tree)) -> List(Tree))(levels)
-				Emit.new(if (grown.is_nil) { t } else { grown.head }, pair(cons(grown, levels), if (grown.is_nil) { [] } else { grown.tail }))
-			} else {
-				Emit.new(pending.head, pair(levels, pending.tail))
-			}
+raw impl Trees {
+	is_bool : Tree -> Bool := triage(true, is_leaf, {_l, _r} => false)
+	next_level : List(List(Tree)) -> List(Tree) := {levels} =>
+		if (levels.is_nil) { [] }
+		else {
+			let stems := map_stems(levels.head)
+			let forks := concat_lt(zip_cross(rev_ll(levels), levels.tail))
+			app_lt(stems, forks)
 		}
-		all : Tree := Stream.new(Trees.step, pair([[t]], [t]))
-		rec size_levels : Nat -> List(List(Tree)) := {k} =>
-			if (is_zero(k)) { [[t]] } else { let ls := Trees.size_levels(nat_pred(k)); cons((Trees.next_level : List(List(Tree)) -> List(Tree))(ls), ls) }
-		/// Trees of at most `log2(n) / 2 + 1` nodes, smallest first
-		tried : Nat -> List(Tree) := {n} =>
-			concat_lt(rev_ll(Trees.size_levels(Nat.halve(Nat.log2(n)))))
+	step : Pair(List(List(Tree)), List(Tree)) -> Emit(Tree, Pair(List(List(Tree)), List(Tree))) := {state} => {
+		let levels := state.fst
+		let pending := state.snd
+		if (pending.is_nil) {
+			let grown := (Trees.next_level : List(List(Tree)) -> List(Tree))(levels)
+			Emit.new(if (grown.is_nil) { t } else { grown.head }, pair(cons(grown, levels), if (grown.is_nil) { [] } else { grown.tail }))
+		} else {
+			Emit.new(pending.head, pair(levels, pending.tail))
+		}
 	}
+	all : Tree := Stream.new(Trees.step, pair([[t]], [t]))
+	rec size_levels : Nat -> List(List(Tree)) := {k} =>
+		if (is_zero(k)) { [[t]] } else { let ls := Trees.size_levels(nat_pred(k)); cons((Trees.next_level : List(List(Tree)) -> List(Tree))(ls), ls) }
+	/// Trees of at most `log2(n) / 2 + 1` nodes, smallest first
+	tried : Nat -> List(Tree) := {n} =>
+		concat_lt(rev_ll(Trees.size_levels(Nat.halve(Nat.log2(n)))))
 }
