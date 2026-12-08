@@ -24,6 +24,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync, gzipSync } from "node:zlib"
 import type { Session } from "../eval/types.js"
+import { dumpTreeDag, loadTreeDag, type TreeDagNode } from "../eval/wasm-ast.js"
 import { findMainCheckoutRoot } from "../eval/worktree.js"
 import {
   provenanceFromCertKind,
@@ -529,6 +530,34 @@ export class GraphStore {
     return null
   }
 
+  /// Store a shared `TreeDagNode[]` blob (`.dag` / `.dag.gz`), avoiding exponential blowup on heavily shared DAGs.
+  putDagBlob(dag: TreeDagNode[], explicitId?: NodeId): { blobRef: NodeId; byteLen: number; gzipped: boolean } {
+    const raw = Buffer.from(JSON.stringify(dag), "utf-8")
+    const id = explicitId ?? sha256(raw)
+    const plainPath = this.#shard(this.blobsDir, id, ".dag")
+    const gzPath = this.#shard(this.blobsDir, id, ".dag.gz")
+    if (existsSync(plainPath)) return { blobRef: id, byteLen: raw.length, gzipped: false }
+    if (existsSync(gzPath)) return { blobRef: id, byteLen: raw.length, gzipped: true }
+
+    if (raw.length >= GZIP_THRESHOLD_BYTES) {
+      const gz = gzipSync(raw, { level: 6 })
+      if (gz.length < raw.length) {
+        atomicWrite(gzPath, gz)
+        return { blobRef: id, byteLen: raw.length, gzipped: true }
+      }
+    }
+    atomicWrite(plainPath, raw)
+    return { blobRef: id, byteLen: raw.length, gzipped: false }
+  }
+
+  getDagBlob(blobRef: NodeId): TreeDagNode[] | null {
+    const plainPath = this.#shard(this.blobsDir, blobRef, ".dag")
+    if (existsSync(plainPath)) return JSON.parse(readFileSync(plainPath, "utf-8")) as TreeDagNode[]
+    const gzPath = this.#shard(this.blobsDir, blobRef, ".dag.gz")
+    if (existsSync(gzPath)) return JSON.parse(gunzipSync(readFileSync(gzPath)).toString("utf-8")) as TreeDagNode[]
+    return null
+  }
+
   getBlob(blobRef: NodeId, ext: ".tern" | ".wasm" | ".disp" | ".bin" = ".bin"): Buffer | null {
     if (ext === ".tern") {
       const s = this.getTernaryBlob(blobRef)
@@ -586,27 +615,48 @@ export class GraphStore {
   }
 
   /// Intern a live Disp tree handle into the graph as a content-addressed `TermNode` (keyed by Merkle SHA-256).
+  /// Uses `dumpTreeDag` in O(|unique DAG nodes|) time: stores readable `.tern` for compact trees
+  /// (<= 16 KB unshared) and deduplicated `.dag`/`.dag.gz` for large shared DAGs (like `lib/surface.disp`).
   putTerm<H>(
     session: Pick<Session<H>, "classify" | "dumpTernary">,
     handle: H,
-    opts: { label?: string; memo?: Map<H, string> } = {},
+    opts: { label?: string; memo?: Map<H, string>; maxTernaryChars?: number } = {},
   ): TermNode {
     const id = hashTreeHandle(session, handle, opts.memo)
     const existing = this.getNode<TermNode>(id)
     if (existing && existing.byteLen > 0) {
-      // Cache handle in session hydration map so future hydrations hit O(1)
       let hm = hydratedBySession.get(session as unknown as object)
       if (!hm) { hm = new Map(); hydratedBySession.set(session as unknown as object, hm) }
       hm.set(id, handle)
       return existing
     }
-    const tern = session.dumpTernary(handle)
-    const { blobRef, byteLen, gzipped } = this.putTernaryBlob(tern, id)
+
+    const payload = dumpTreeDag(session, handle, opts.maxTernaryChars ?? 16_384)
+    let blobRef: NodeId
+    let byteLen: number
+    let gzipped: boolean
+    let blobFormat: "tern" | "dag"
+
+    if (payload.ternary !== undefined) {
+      const saved = this.putTernaryBlob(payload.ternary, id)
+      blobRef = saved.blobRef
+      byteLen = saved.byteLen
+      gzipped = saved.gzipped
+      blobFormat = "tern"
+    } else {
+      const saved = this.putDagBlob(payload.dag!, id)
+      blobRef = saved.blobRef
+      byteLen = saved.byteLen
+      gzipped = saved.gzipped
+      blobFormat = "dag"
+    }
+
     const node: TermNode = {
       kind: "term",
       id,
       blobRef,
       byteLen,
+      ...(blobFormat === "dag" ? { blobFormat } : {}),
       ...(gzipped ? { gzipped: true } : {}),
       ...(opts.label ? { label: opts.label } : {}),
     }
@@ -618,14 +668,29 @@ export class GraphStore {
   }
 
   /// Hydrate a stored `TermNode` back into a live `Session` handle (memoized per `Session`).
-  hydrateTerm<H>(session: Pick<Session<H>, "loadTernary">, id: NodeId): H | null {
+  /// Transparently loads both `.tern`/`.tern.gz` and shared `.dag`/`.dag.gz` blobs.
+  hydrateTerm<H>(session: Pick<Session<H>, "loadTernary" | "leaf" | "stem" | "fork">, id: NodeId): H | null {
     let hm = hydratedBySession.get(session as unknown as object)
     if (hm?.has(id)) return hm.get(id) as H
     const node = this.getNode<TermNode>(id)
     if (!node || node.kind !== "term") return null
-    const tern = this.getTernaryBlob(node.blobRef)
-    if (tern === null) return null
-    const h = session.loadTernary(tern)
+
+    let h: H | null = null
+    if (node.blobFormat === "dag") {
+      const dag = this.getDagBlob(node.blobRef)
+      if (dag === null) return null
+      h = loadTreeDag(session as Session<H>, { dag })
+    } else {
+      const tern = this.getTernaryBlob(node.blobRef)
+      if (tern !== null) {
+        h = session.loadTernary(tern)
+      } else {
+        const dag = this.getDagBlob(node.blobRef)
+        if (dag === null) return null
+        h = loadTreeDag(session as Session<H>, { dag })
+      }
+    }
+
     if (!hm) { hm = new Map(); hydratedBySession.set(session as unknown as object, hm) }
     hm.set(id, h)
     return h

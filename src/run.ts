@@ -1,7 +1,7 @@
 // Driver: load a .disp file, parse + compile, run tests.
 // Tests pass iff lhs.id === rhs.id (hash-cons identity).
 
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { parseProgram, collectSessionRoots, type Decl, type ParseItemStats } from "./compile.js"
 import { prettyTree, type Tree } from "./eval/eager.js"
@@ -15,6 +15,14 @@ import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
+import {
+  GraphStore,
+  auditGraph,
+  materializeToDisp,
+  satisfiesPolicy,
+  seedRepoGraph,
+  type TrustPolicy,
+} from "./graph/index.js"
 
 /// High-leverage engine loops that warrant a one-line stderr hint when missing from the cache.
 const HOT_WATCHED_ENGINE_NAMES = new Set(["eff_engine", "m_steps_env_go", "b_engine"])
@@ -40,6 +48,7 @@ export function createOptInstaller(
     requireExisting?: boolean
     warnMissingHot?: boolean
     requireKernelHash?: string
+    trustPolicy?: TrustPolicy
   } = {},
 ): OptInstaller | null {
   if (!session || !opts.objective || !("registerWasmMorphism" in session)) return null
@@ -49,6 +58,7 @@ export function createOptInstaller(
   const storeEmpty = store.stats().specs === 0
   if (opts.requireExisting && storeEmpty && !opts.warnMissingHot) return null
   const expectedKernelHash = opts.requireKernelHash ?? (wasmSess.strictKernel ? computeKernelHash() : undefined)
+  const policy: TrustPolicy | null = opts.trustPolicy ?? null
   const hashMemo = new Map<number, string>()
   const seen = new Set<number>()
   const installed: string[] = []
@@ -77,14 +87,21 @@ export function createOptInstaller(
     const best = store.bestFor(specHash, opts.objective as ObjectiveId, {
       target: "wasm-0",
       tier: 2,
-      strictKernel: wasmSess.strictKernel,
-      requireKernelHash: expectedKernelHash,
+      strictKernel: wasmSess.strictKernel || policy?.strictKernel,
+      requireKernelHash: expectedKernelHash ?? policy?.requireKernelHash,
     })
     if (!best) {
-      if (wasmSess.strictKernel) skippedStrict.push(item.name)
+      if (wasmSess.strictKernel || policy?.strictKernel) skippedStrict.push(item.name)
       return
     }
     const { view } = best
+    if (policy) {
+      const refEdge = store.graph.edgesFrom(view.viewHash, { kind: "refines", dst: specHash })[0]
+      if (refEdge && !satisfiesPolicy(store.graph, refEdge.id, policy).ok) {
+        skippedStrict.push(item.name)
+        return
+      }
+    }
     if (!isWModule(view.code) && !isWFunc(view.code)) return
     const progHandle = encodeWasmProgram(wasmSess, view.code)
     if (wasmSess.registerWasmMorphism(handle, progHandle, view.arity, view.proof.kind)) {
@@ -98,7 +115,7 @@ export function createOptInstaller(
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
-interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean }
+interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean; graphStore?: GraphStore }
 
 export function runFile(path: string, options: RunOptions = {}): RunResult {
   // One fresh session per file: isolates the apply memo / stats (replacing the
@@ -115,6 +132,7 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
         exposeLocals: options.exposeLocals,
         allowUnverified: options.allowUnverified,
         verifyReplay: options.verifyReplay,
+        graphStore: options.graphStore,
       })
   options.onDecls?.(decls)
   // Name registry: map each definition's tree (hash-cons id / handle) to its
@@ -154,14 +172,68 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
 
 if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const args = process.argv.slice(2)
-  const showStats = args.includes("--stats")
-  const showStatsDetail = args.includes("--stats-detail")
-  const showStatsAll = args.includes("--stats-all")
-  const showStatsDefs = args.includes("--stats-defs")
   const valOf = (name: string): string | undefined => {
     const f = args.find(a => a === `--${name}` || a.startsWith(`--${name}=`))
     return f && f.includes("=") ? f.split("=")[1] : undefined
   }
+  // Subcommand: `tsx src/run.ts graph <audit|ls|export-json|materialize> [--graph-dir=<dir>] [--seed]`
+  if (args[0] === "graph") {
+    const sub = args[1] ?? "audit"
+    const dir = resolveReadStoreDir(valOf("graph-dir") ?? valOf("opt-store"))
+    const store = new GraphStore(dir)
+    if (args.includes("--seed")) seedRepoGraph(store)
+    if (sub === "audit") {
+      const rep = auditGraph(store)
+      console.log(JSON.stringify(rep, null, 2))
+      process.exit(rep.acyclic ? 0 : 1)
+    } else if (sub === "ls") {
+      console.log(JSON.stringify({ dir, stats: store.stats(), names: store.listNames(), files: store.listFiles() }, null, 2))
+      process.exit(0)
+    } else if (sub === "export-json") {
+      const outPath = args.slice(2).find(a => !a.startsWith("--"))
+      const payload = {
+        dir,
+        stats: store.stats(),
+        audit: auditGraph(store),
+        names: store.listNames(),
+        files: store.listFiles(),
+        nodes: store.allNodes(),
+        edges: store.allEdges(),
+      }
+      const text = JSON.stringify(payload, null, 2) + "\n"
+      if (outPath) {
+        writeFileSync(resolve(outPath), text)
+        console.error(`wrote ${outPath} (${payload.nodes.length} nodes, ${payload.edges.length} edges)`)
+      } else {
+        process.stdout.write(text)
+      }
+      process.exit(0)
+    } else if (sub === "materialize") {
+      const namesArg = args.slice(2).find(a => !a.startsWith("--"))
+      if (!namesArg) { console.error("usage: tsx src/run.ts graph materialize <name1,name2,...> [--graph-dir=<dir>]"); process.exit(1) }
+      const sess = getBackend(defaultBackendName).createSession() as unknown as Session<Tree>
+      try {
+        const bindings = namesArg.split(",").map(n => n.trim()).filter(Boolean).map(name => {
+          const id = store.getName(name)
+          if (!id) throw new Error(`graph materialize: unknown name '${name}'`)
+          return { name: name.replace(/[^a-zA-Z0-9_]/g, "_"), termId: id }
+        })
+        process.stdout.write(materializeToDisp(store, sess, { bindings, includeDispRefinements: true }))
+      } finally {
+        sess.dispose?.()
+      }
+      process.exit(0)
+    } else {
+      console.error(`unknown graph subcommand '${sub}' (expected: audit | ls | export-json | materialize)`)
+      process.exit(1)
+    }
+  }
+  const showStats = args.includes("--stats")
+  const showStatsDetail = args.includes("--stats-detail")
+  const showStatsAll = args.includes("--stats-all")
+  const showStatsDefs = args.includes("--stats-defs")
+  const graphCacheEnabled = args.includes("--graph-cache") || valOf("graph-dir") !== undefined
+  const graphDir = valOf("graph-dir") ?? valOf("opt-store")
   const backendName = valOf("evaluator") ?? defaultBackendName
   const frontendArg = valOf("frontend") ?? "ts"
   if (frontendArg !== "ts" && frontendArg !== "native") {
@@ -213,11 +285,12 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       recordCosts: Boolean(saveCachePath),
     })
     if (cacheLoad.loaded) console.error(`[memo] warm: ${cacheLoad.path}`)
+    const activeGraphStore = graphCacheEnabled ? new GraphStore(resolveReadStoreDir(graphDir)) : undefined
     // --emit=<binding>: compile the file and print the binding's self-contained
     // ternary blob (definitions inline by construction; see EVALUATOR.md), then exit.
     if (emitName) {
       const abs = resolve(file)
-      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, allowUnverified, verifyReplay })
+      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, allowUnverified, verifyReplay, graphStore: activeGraphStore })
       const def = decls.find(d => d.kind === "Def" && d.name === emitName)
       if (!def || def.kind !== "Def") { console.error(`emit: binding '${emitName}' not found in ${file}`); process.exit(1) }
       console.log(emitBlob(session, def.tree))
@@ -249,7 +322,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
           defs.push({ name: item.name, tree: item.tree })
         optInstaller?.onParseItem(item)
       }
-      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, exposeLocals, onItem: onParseItem, allowUnverified, verifyReplay })
+      const decls = parseProgram(readFileSync(abs, "utf-8"), abs, { session, exposeLocals, onItem: onParseItem, allowUnverified, verifyReplay, graphStore: activeGraphStore })
       for (const d of decls) {
         if (d.kind === "Def" && !defs.some(x => x.name === d.name)) defs.push({ name: d.name, tree: d.tree })
       }
@@ -299,7 +372,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
-    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, allowUnverified, verifyReplay })
+    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, allowUnverified, verifyReplay, graphStore: activeGraphStore })
     if (optInstaller && optObjective && (explicitOptObjective || optInstaller.installed.length > 0 || optInstaller.skippedStrict.length > 0)) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)

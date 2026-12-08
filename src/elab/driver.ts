@@ -619,9 +619,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const hit = modCache.get(cacheKey)
     if (hit) return hit
     // Persistent Unison module snapshot lookup in GraphStore (session-independent Merkle key).
-    // Bypassed when `--verify-replay` (`options.verifyReplay`) is active for checked modules!
+    // Bypassed when `--verify-replay` (`verifyReplay`) is active so zero-trust replay never trusts cached blobs.
     let graphFillSig: string | null = null
-    if (options.graphStore && !abstract && elab.cs.classify && !(options.verifyReplay && !raw)) {
+    if (options.graphStore && !abstract && elab.cs.classify && !verifyReplay) {
       graphFillSig = givens.map(g =>
         supplied.has(g.name) ? `#${hashTreeHandle(elab.cs, supplied.get(g.name)!)}` : (g.dflt != null ? "d" : "u"),
       ).join(",")

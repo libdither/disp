@@ -87,6 +87,8 @@ export interface TermNode {
   id: NodeId
   blobRef: NodeId
   byteLen: number
+  /** `"tern"` (default) stores preorder ternary text; `"dag"` stores O(|unique nodes|) shared TreeDagNode[]. */
+  blobFormat?: "tern" | "dag"
   gzipped?: boolean
   label?: string
 }

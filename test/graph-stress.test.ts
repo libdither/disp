@@ -22,6 +22,8 @@ import { naiveBackend } from "../src/eval/naive.js"
 import { spacetimeBackend } from "../src/eval/spacetime.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { W, type WFunc } from "../evaluators/wasm-eval/flywheel/ast.js"
+import { T as ET } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
+import { runEgraphIntoGraph } from "../evaluators/wasm-eval/flywheel/graph-bridge.js"
 import {
   auditEdge,
   auditGraph,
@@ -400,6 +402,53 @@ describe("Stress Test 3: Bidirectional Store <-> .disp file round-trip & verifyR
       s2.dispose?.()
     }
   })
+
+  it("caches checked lib/nat.disp (pulling in lib/surface.disp) via .dag.gz blobs and honors verifyReplay", () => {
+    const dir = makeTempDir("disp-gstress-dag-")
+    const store = new GraphStore(dir)
+    const modSrc = `open use "lib/nat.disp"\n_a := Nat.add\n`
+
+    const s1 = newSession()
+    let h1 = ""
+    try {
+      const d1 = parseProgram(modSrc, resolve("_gstress_chk1.disp"), { session: s1, graphStore: store })
+      h1 = hashTreeHandle(s1, d1.find((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_a")!.tree)
+      expect(store.allNodes("term").some(n => n.kind === "term" && n.blobFormat === "dag")).toBe(true)
+    } finally {
+      s1.dispose?.()
+    }
+
+    // Fresh Session: MUST hit GraphStore cache and return identical Merkle hash!
+    const s2 = newSession()
+    let hits2 = 0
+    try {
+      const d2 = parseProgram(modSrc, resolve("_gstress_chk2.disp"), {
+        session: s2,
+        graphStore: store,
+        onGraphCacheHit: () => { hits2++ },
+      })
+      const h2 = hashTreeHandle(s2, d2.find((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_a")!.tree)
+      expect(hits2).toBeGreaterThanOrEqual(1)
+      expect(h2).toBe(h1)
+    } finally {
+      s2.dispose?.()
+    }
+
+    // verifyReplay: true MUST bypass GraphStore hydration for checked modules!
+    const s3 = newSession()
+    let hits3 = 0
+    try {
+      parseProgram(modSrc, resolve("_gstress_chk3.disp"), {
+        session: s3,
+        graphStore: store,
+        verifyReplay: true,
+        onGraphCacheHit: () => { hits3++ },
+      })
+      expect(hits3).toBe(0)
+    } finally {
+      s3.dispose?.()
+    }
+  })
 })
 
 const wtTrapFunc: WFunc = W.tfunc(1, 0, 0, [W.trap])
@@ -490,6 +539,21 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
       expect(spot.usedFastPath).toBe(true)
       expect(spot.runnerKey).toBe("wasm-cranelift")
       expect(decodeNatHandle(s, spot.value)).toBe(14n)
+
+      // Flywheel e-graph bridge: rewrite `Nat.add(zero, n)` -> `n` via DispEGraph and certify straight into GraphStore!
+      const idDefs = loadDefs(s, `open use raw "lib/prelude.disp"\nopen use raw "lib/nat.disp"\n_add0 := {n} => Nat.add(zero, n)\n_id := {n} => n\n`, "egbridge")
+      const add0Node = store.putTerm(s, idDefs.get("_add0")!, { label: "add_zero_left" })
+      const egRes = runEgraphIntoGraph(store, registry, s, {
+        specName: "add_zero_left",
+        specTerm: ET.add(ET.zero(), ET.v("n")),
+        specNodeId: add0Node.id,
+        specMachineId: seeded.machines.dispMachine.id,
+        metaCheckerId: seeded.checkers.H_FULL.id,
+        compileTerm: () => idDefs.get("_id")!,
+        testTuples: [0n, 2n, 5n].map(n => [encodeNatHandle(s, n)!]),
+      })
+      expect(egRes.egraph.improved).toBe(true)
+      expect(egRes.graphReport?.certifiedEdges.length).toBe(1)
     } finally {
       s.dispose?.()
     }

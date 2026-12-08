@@ -436,6 +436,8 @@ export function materializeToDisp(
   opts: {
     /** Named bindings `(exportName -> TermNode ID)` to emit. */
     bindings: ReadonlyArray<{ name: string; termId: NodeId; comment?: string }>
+    /** Optional ambient names already in scope (`name -> TermNode ID`) to reuse as readable identifiers. */
+    knownNames?: Record<string, NodeId>
     /** Wrap in `raw { ... }` so the file is loadable via both `use` and `use raw` (default: true). */
     raw?: boolean
     /** Optional header comment. */
@@ -446,6 +448,16 @@ export function materializeToDisp(
 ): string {
   if (!session.classify) throw new Error("materializeToDisp: session does not implement classify()")
   const classify = session.classify.bind(session)
+
+  // Optional external handle -> human identifier map from `knownNames` (ambient scope bindings)
+  const ambientNameByHandle = new Map<Tree, string>()
+  if (opts.knownNames) {
+    for (const [nm, id] of Object.entries(opts.knownNames)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(nm)) continue
+      const h = store.hydrateTerm<Tree>(session, id)
+      if (h !== null && !ambientNameByHandle.has(h)) ambientNameByHandle.set(h, nm)
+    }
+  }
 
   // Hydrate all root handles (plus optional Tier-1 Disp refinements)
   const roots: { name: string; handle: Tree; comment?: string }[] = []
@@ -470,7 +482,7 @@ export function materializeToDisp(
     }
   }
 
-  // Pass 1: count parent references across the shared DAG (iterative post-order)
+  // Pass 1: count parent references across the shared DAG (stopping at ambient named handles)
   const refCount = new Map<Tree, number>()
   const visited = new Set<Tree>()
   const topo: Tree[] = []
@@ -487,6 +499,9 @@ export function materializeToDisp(
       }
       if (visited.has(h)) continue
       visited.add(h)
+      // Don't descend into subtrees already bound by an ambient name (unless `h` is itself a root being defined!)
+      const isRootDef = roots.some(rt => rt.handle === h)
+      if (!isRootDef && ambientNameByHandle.has(h)) continue
       const c = classify(h)
       stack.push([h, true])
       if (c.tag === "stem") {
@@ -501,13 +516,18 @@ export function materializeToDisp(
     }
   }
 
-  // Pass 2: assign `let _nK` bindings to non-leaf nodes referenced >= 2 times
+  // Pass 2: assign `let _nK` bindings to non-leaf shared nodes (reusing ambient names when available)
   const letNames = new Map<Tree, string>()
   const letLines: string[] = []
   let nextId = 0
 
-  const renderExpr = (h: Tree, allowLetRef: boolean): string => {
-    if (allowLetRef && letNames.has(h)) return letNames.get(h)!
+  const renderExpr = (h: Tree, allowRef: boolean): string => {
+    if (allowRef) {
+      const amb = ambientNameByHandle.get(h)
+      if (amb) return amb
+      const ln = letNames.get(h)
+      if (ln) return ln
+    }
     const c = classify(h)
     if (c.tag === "leaf") return "t"
     if (c.tag === "stem") return `t(${renderExpr(c.child, true)})`
@@ -517,6 +537,7 @@ export function materializeToDisp(
   for (const h of topo) {
     const c = classify(h)
     if (c.tag === "leaf") continue
+    if (ambientNameByHandle.has(h)) continue
     if ((refCount.get(h) ?? 0) >= 2) {
       const nm = `_n${nextId++}`
       const rhs = renderExpr(h, false)
@@ -530,9 +551,16 @@ export function materializeToDisp(
   else lines.push("// Materialized from Disp GraphStore (content-addressed DAG)")
 
   const bodyLines: string[] = [...letLines]
+  const emittedByHandle = new Map<Tree, string>()
   for (const r of roots) {
     if (r.comment) bodyLines.push(`// ${r.comment}`)
-    bodyLines.push(`${r.name} := ${renderExpr(r.handle, true)}`)
+    const prevSibling = emittedByHandle.get(r.handle)
+    if (prevSibling) {
+      bodyLines.push(`${r.name} := ${prevSibling}`)
+    } else {
+      bodyLines.push(`${r.name} := ${renderExpr(r.handle, !ambientNameByHandle.has(r.handle))}`)
+      emittedByHandle.set(r.handle, r.name)
+    }
   }
 
   if (opts.raw ?? true) {
