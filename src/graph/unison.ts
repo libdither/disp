@@ -28,7 +28,7 @@ import type {
 } from "./types.js"
 
 /// Bump whenever parser/elaborator semantics or `ScopeEntry` encoding changes.
-export const PARSER_SNAPSHOT_VERSION = "disp-elab-v2"
+export const PARSER_SNAPSHOT_VERSION = "disp-elab-v3"
 
 /// Serialize a compiled module's `ScopeEntry` into content-addressed `TermNode`s + `SerializedExport[]`.
 export function serializeScopeEntry(
