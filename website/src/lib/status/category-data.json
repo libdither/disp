@@ -1,0 +1,5397 @@
+{
+  "generatedAt": "2026-12-08T09:10:22.803Z",
+  "stats": {
+    "filesParsed": 92,
+    "totalObjects": 94,
+    "coreObjects": 23,
+    "totalMorphisms": 490,
+    "homBundles": 175,
+    "optRewrites": 17,
+    "optProofs": 36,
+    "eqProofs": 31,
+    "twoCells": 11
+  },
+  "objects": [
+    {
+      "id": "Nat",
+      "kind": "ground",
+      "stratum": 0,
+      "file": "core/sym_machine.disp",
+      "equivClass": "eq:Nat",
+      "degree": 91,
+      "inCore": true
+    },
+    {
+      "id": "Bool",
+      "kind": "ground",
+      "stratum": 0,
+      "file": "core/sym_machine.disp",
+      "equivClass": null,
+      "degree": 85,
+      "inCore": true
+    },
+    {
+      "id": "BinNat",
+      "kind": "repr",
+      "stratum": 0,
+      "file": "lib/search/repr_binnat.disp",
+      "equivClass": "eq:Nat",
+      "degree": 18,
+      "inCore": true
+    },
+    {
+      "id": "Ordering",
+      "kind": "ground",
+      "stratum": 0,
+      "file": "lib/cmp.disp",
+      "equivClass": null,
+      "degree": 9,
+      "inCore": true
+    },
+    {
+      "id": "Str",
+      "kind": "ground",
+      "stratum": 0,
+      "file": "lib/syntax/syn.disp",
+      "equivClass": null,
+      "degree": 8,
+      "inCore": true
+    },
+    {
+      "id": "DiffList",
+      "kind": "repr",
+      "stratum": 0,
+      "file": "lib/search/repr_difflist.disp",
+      "equivClass": "eq:List",
+      "degree": 7,
+      "inCore": true
+    },
+    {
+      "id": "SnocList",
+      "kind": "repr",
+      "stratum": 0,
+      "file": "lib/search/repr_difflist.disp",
+      "equivClass": "eq:List",
+      "degree": 7,
+      "inCore": true
+    },
+    {
+      "id": "Unit",
+      "kind": "ground",
+      "stratum": 0,
+      "file": "lib/search/repr_binnat.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "U64",
+      "kind": "repr",
+      "stratum": 0,
+      "file": "lib/wasm/u64.disp",
+      "equivClass": "eq:Nat",
+      "degree": 2,
+      "inCore": true
+    },
+    {
+      "id": "List",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/growth.disp",
+      "equivClass": "eq:List",
+      "degree": 218,
+      "inCore": true
+    },
+    {
+      "id": "Option",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/early.disp",
+      "equivClass": null,
+      "degree": 37,
+      "inCore": true
+    },
+    {
+      "id": "Result",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/early.disp",
+      "equivClass": null,
+      "degree": 20,
+      "inCore": true
+    },
+    {
+      "id": "Either",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/either.disp",
+      "equivClass": null,
+      "degree": 16,
+      "inCore": true
+    },
+    {
+      "id": "Score",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 10,
+      "inCore": false
+    },
+    {
+      "id": "Emit",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 9,
+      "inCore": false
+    },
+    {
+      "id": "Stream",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/guarded.disp",
+      "equivClass": null,
+      "degree": 8,
+      "inCore": true
+    },
+    {
+      "id": "Id",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/eq.disp",
+      "equivClass": null,
+      "degree": 7,
+      "inCore": false
+    },
+    {
+      "id": "ItemsOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 7,
+      "inCore": false
+    },
+    {
+      "id": "Pair",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 6,
+      "inCore": true
+    },
+    {
+      "id": "Scorer",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 6,
+      "inCore": false
+    },
+    {
+      "id": "NatList",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "OptionT",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "St",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "ViewFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "Budget",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "CallChallenge",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/claim.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "Category",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "ItemStep",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "MergeStateOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "Outcome",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "PartialIso",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/syntax/syn.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "PathFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/eq.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "RoundOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "BTree",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "Hom",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "Library",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "LT",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/list.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "PathI",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "Semigroup",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "SoundPredKernel",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/cert.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "StoppingOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "The",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "View",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/repr_binnat.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "BoundedFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/resources.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Case",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "CpsFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/resources.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "EffectFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/resources.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "EmitCoalg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "FinType",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/worlds.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "ItemCoalg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "L",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Later",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/guarded.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Monoid",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "MonoidOn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/repr_binnat.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "NonEmpty",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/list.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Objective",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Refinement",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "ResultT",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "T",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "V",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "AnyItemCoalg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "AnyStoppingOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "EitherT",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Glue",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Implicit",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Interval",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "LawfulFunctor",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/traits/algebra.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Optimizer",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "P",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/eq.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "ParseAlg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/syntax/syn.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "PathPair",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/eq.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "RunningItemStep",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "S1",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "SensitiveFn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/resources.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Sigma",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "TakenOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "TaskCoalg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "UntilItemCoalg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "ViewFn2",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "YieldPoll",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Verdict",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 15,
+      "inCore": true
+    },
+    {
+      "id": "Ending",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "Claim",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/claim.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "Equiv",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": true
+    },
+    {
+      "id": "Lens",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/claim.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Early",
+      "kind": "effect",
+      "stratum": 2,
+      "file": "lib/early.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": true
+    },
+    {
+      "id": "Tree",
+      "kind": "hub",
+      "stratum": 3,
+      "file": "core/sym_machine.disp",
+      "equivClass": null,
+      "degree": 180,
+      "inCore": true
+    },
+    {
+      "id": "Poll",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 13,
+      "inCore": true
+    },
+    {
+      "id": "Machine",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "lib/machine.disp",
+      "equivClass": null,
+      "degree": 12,
+      "inCore": true
+    },
+    {
+      "id": "Syn",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "lib/syntax/syn.disp",
+      "equivClass": null,
+      "degree": 11,
+      "inCore": true
+    },
+    {
+      "id": "Step",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 10,
+      "inCore": true
+    },
+    {
+      "id": "Val",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "core/sym_machine.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "RunMachine",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "lib/machine.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "ModuleAST",
+      "kind": "machine",
+      "stratum": 3,
+      "file": "core/kernel.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": true
+    }
+  ],
+  "homBundles": [
+    {
+      "id": "hom:List:List:fn",
+      "dom": "List",
+      "cod": "List",
+      "kind": "fn",
+      "count": 43,
+      "label": "newton_step, dedup (43)",
+      "morphisms": [
+        {
+          "name": "newton_step",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> List(Nat)"
+        },
+        {
+          "name": "dedup",
+          "file": "lib/list.disp",
+          "typeSig": "List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "uf_put",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
+        },
+        {
+          "name": "uf_union",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
+        },
+        {
+          "name": "eg_canon_list",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "eg_rebuild_go",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "eg_class_nodes",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree -> List(Tree)"
+        },
+        {
+          "name": "eg_ematch_pat",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree -> Tree -> …(…) -> …(…)"
+        },
+        {
+          "name": "eg_unique_classes",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "eg_cost_put",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
+        },
+        {
+          "name": "eg_cost_pass",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "eg_cost_fix",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Nat -> List(Tree)"
+        },
+        {
+          "name": "rev_acc",
+          "file": "lib/search/laws.disp",
+          "typeSig": "(xs: List(Tree)) -> (acc: List(Tree)) -> List(Tree)"
+        },
+        {
+          "name": "dl_of_fn",
+          "file": "lib/search/laws.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "dl_app_fn",
+          "file": "lib/search/laws.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "lm_set",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Nat -> Tree -> List(Tree)"
+        },
+        {
+          "name": "lm_uf_union",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
+        },
+        {
+          "name": "app_raw",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "List(Nat) -> List(Nat) -> List(Nat)"
+        },
+        {
+          "name": "app_nat",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "List(Nat) -> List(Nat) -> List(Nat)"
+        },
+        {
+          "name": "rev_spec_nat",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xs: List(Nat)) -> List(Nat)"
+        },
+        {
+          "name": "rev_difflist",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xs: List(Nat)) -> List(Nat)"
+        },
+        {
+          "name": "flat_left_go",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(ls: List(List(Nat))) -> (acc: List(Nat)) -> List(Nat)"
+        },
+        {
+          "name": "flatten_left_spec",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xss: List(List(Nat))) -> List(Nat)"
+        },
+        {
+          "name": "flatten_difflist",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xss: List(List(Nat))) -> List(Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Tree:fn",
+      "dom": "Tree",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 38,
+      "label": "handler, run (38)",
+      "morphisms": [
+        {
+          "name": "Early.handler",
+          "file": "lib/early.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "Early.run",
+          "file": "lib/early.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "Early.ret",
+          "file": "lib/early.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "Early.unwrap_stem",
+          "file": "lib/early.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "Eff.pure",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "Eff.op",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "Eff.bind",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "Eff.handle",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree -> … -> … -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "Eff.run_pure",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "Eff.handle_budget",
+          "file": "lib/search/eff.disp",
+          "typeSig": "Tree -> Nat -> Tree -> Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_add_node",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_merge",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_pvar",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "eg_pnode",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> List(Tree) -> Tree"
+        },
+        {
+          "name": "eg_rule",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_add_term",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_instantiate",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> List(Tree) -> Tree"
+        },
+        {
+          "name": "eg_apply_matches",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree -> List(Tree) -> Tree"
+        },
+        {
+          "name": "eg_apply_rule_classes",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> List(Tree) -> List(Tree) -> Tree -> …(…) -> Tree"
+        },
+        {
+          "name": "eg_apply_rules",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> List(Tree) -> List(Tree) -> List(Tree) -> …(…) -> Tree"
+        },
+        {
+          "name": "eg_saturate",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "eg_extract_best",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "eg_optimize_term",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "tac_term",
+          "file": "lib/search/tactic.disp",
+          "typeSig": "Tree -> List(Tree) -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Bool:fn",
+      "dom": "Tree",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 30,
+      "label": "v_is_conc, v_is_stem_v (30)",
+      "morphisms": [
+        {
+          "name": "v_is_conc",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_stem_v",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_fork_v",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_sym",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_call",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_leaf",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_stem",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_fork",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_k_shaped",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_not_k",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "is_fix_val",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "tree_lt_c",
+          "file": "lib/cmp.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "k_shaped",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "Machine.k_shaped",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "eg_equiv",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "NatR",
+          "file": "lib/tests/fixtures.disp",
+          "typeSig": "(v: Tree) -> Bool"
+        },
+        {
+          "name": "LoopR",
+          "file": "lib/tests/fixtures.disp",
+          "typeSig": "(v: Tree) -> Bool"
+        },
+        {
+          "name": "rel_of",
+          "file": "lib/tests/fixtures.disp",
+          "typeSig": "(recognize: Tree -> Bool) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "contains",
+          "file": "lib/traits/foldable.disp",
+          "typeSig": "F(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "Trees.is_bool",
+          "file": "lib/trees.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "fo_opt_is_pure",
+          "file": "lib/wasm/fo_opt.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "fo_opt_uses_slot",
+          "file": "lib/wasm/fo_opt.disp",
+          "typeSig": "Tree -> Nat -> Bool"
+        },
+        {
+          "name": "has_tag_go",
+          "file": "lib/wasm/morphism.disp",
+          "typeSig": "(v: Tree) -> (sig: Tree) -> Bool"
+        },
+        {
+          "name": "has_tag_spec",
+          "file": "lib/wasm/morphism.disp",
+          "typeSig": "(sig: Tree) -> (v: Tree) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Tree:fn",
+      "dom": "List",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 27,
+      "label": "handle_replay, uf_get (27)",
+      "morphisms": [
+        {
+          "name": "Eff.handle_replay",
+          "file": "lib/search/eff.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "uf_get",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "uf_find_go",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Nat -> Tree"
+        },
+        {
+          "name": "uf_find",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "eg_canon_node",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "eg_lookup_node",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "eg_sub_get",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "eg_cost_get",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "eg_sum_child_costs",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Tree"
+        },
+        {
+          "name": "eg_build_term",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree -> Nat -> Tree"
+        },
+        {
+          "name": "lm_get",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "lm_get_or",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "lm_uf_find_go",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Nat -> Tree"
+        },
+        {
+          "name": "lm_uf_find",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "sat_assign_get",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "sat_lit_val",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "sat_clause_scan",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Nat -> Tree -> Tree"
+        },
+        {
+          "name": "sat_clause_status",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree"
+        },
+        {
+          "name": "sat_find_unit",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree"
+        },
+        {
+          "name": "sat_unit_prop",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "sat_pick_var",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree"
+        },
+        {
+          "name": "sat_solve_go",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Nat -> Tree"
+        },
+        {
+          "name": "sat_solve",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Tree"
+        },
+        {
+          "name": "best_from",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "List(Tree) -> Scorer -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:List:functor",
+      "dom": "List",
+      "cod": "List",
+      "kind": "functor",
+      "count": 23,
+      "label": "cons, map (23)",
+      "morphisms": [
+        {
+          "name": "cons",
+          "file": "lib/list.disp",
+          "typeSig": "[A] A -> List(A) -> List(A)"
+        },
+        {
+          "name": "map",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> A -> B -> List(B)"
+        },
+        {
+          "name": "append",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(A) -> List(A)"
+        },
+        {
+          "name": "concat",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(List(A)) -> List(A)"
+        },
+        {
+          "name": "reverse",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(A)"
+        },
+        {
+          "name": "filter",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> List(A)"
+        },
+        {
+          "name": "cross_row",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] [C] List(B) -> A -> … -> …"
+        },
+        {
+          "name": "cross",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] [C] List(A) -> …(…) -> … -> …"
+        },
+        {
+          "name": "zip",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> List(B) -> List(…(…))"
+        },
+        {
+          "name": "list_append",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(A) -> List(A)"
+        },
+        {
+          "name": "List.append",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(A) -> List(A)"
+        },
+        {
+          "name": "list_flat_map",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> A -> …(…) -> List(B)"
+        },
+        {
+          "name": "List.flat_map",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> A -> …(…) -> List(B)"
+        },
+        {
+          "name": "List.push_front",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> List(A)"
+        },
+        {
+          "name": "List.rev",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(A)"
+        },
+        {
+          "name": "List.filter",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> List(A)"
+        },
+        {
+          "name": "List.filter_map",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> A -> …(…) -> List(B)"
+        },
+        {
+          "name": "List.take",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Nat -> List(A)"
+        },
+        {
+          "name": "List.skip",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Nat -> List(A)"
+        },
+        {
+          "name": "List.zip",
+          "file": "lib/list.disp",
+          "typeSig": "[A] [B] List(A) -> List(B) -> List(…(…))"
+        },
+        {
+          "name": "bump_idx",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(Pair(Nat)(A)) -> List(Pair(Nat)(A))"
+        },
+        {
+          "name": "list_enum_spec",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(Pair(Nat)(A))"
+        },
+        {
+          "name": "List.enumerate",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> List(Pair(Nat)(A))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Nat:fn",
+      "dom": "Nat",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 22,
+      "label": "nat_add, nat_sub (22)",
+      "morphisms": [
+        {
+          "name": "nat_add",
+          "file": "lib/base.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "nat_sub",
+          "file": "lib/base.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "nat_mul",
+          "file": "lib/base.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "list_head_or",
+          "file": "lib/data.disp",
+          "typeSig": "Nat -> NatList -> Nat"
+        },
+        {
+          "name": "newton_at_go",
+          "file": "lib/growth.disp",
+          "typeSig": "Nat -> List(Nat) -> Nat"
+        },
+        {
+          "name": "Nat.add",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.saturating_sub",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.mul",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.dist",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.dbl",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat"
+        },
+        {
+          "name": "Nat.halve",
+          "file": "lib/nat.disp",
+          "typeSig": "(n: Nat) -> Nat"
+        },
+        {
+          "name": "log2_go",
+          "file": "lib/nat.disp",
+          "typeSig": "(fuel: Nat) -> (n: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.log2",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat"
+        },
+        {
+          "name": "Nat.min",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.max",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "Nat.pow",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "nat_dist",
+          "file": "lib/resources.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "pow2",
+          "file": "lib/search/evaluator_machine.disp",
+          "typeSig": "Nat -> Nat"
+        },
+        {
+          "name": "dbl1_spec",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Nat -> Nat"
+        },
+        {
+          "name": "add_binnat_fast",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "nat_add",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        },
+        {
+          "name": "add_acc",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Bool:fn",
+      "dom": "List",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 14,
+      "label": "all_zero, cheaper (14)",
+      "morphisms": [
+        {
+          "name": "all_zero",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Bool"
+        },
+        {
+          "name": "cheaper",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> List(Nat) -> Bool"
+        },
+        {
+          "name": "is_nil",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Bool"
+        },
+        {
+          "name": "all",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "any",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "member",
+          "file": "lib/list.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "List.is_empty",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Bool"
+        },
+        {
+          "name": "List.all",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "List.any",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "uf_same",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "eg_list_has",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "lm_uf_same",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "sat_verify",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Bool"
+        },
+        {
+          "name": "tac_congruence",
+          "file": "lib/search/tactic.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Bool:fn",
+      "dom": "Nat",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 7,
+      "label": "is_even, is_zero (7)",
+      "morphisms": [
+        {
+          "name": "is_even",
+          "file": "lib/eq.disp",
+          "typeSig": "Nat -> Bool"
+        },
+        {
+          "name": "Nat.is_zero",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Bool"
+        },
+        {
+          "name": "Nat.is_succ",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Bool"
+        },
+        {
+          "name": "Nat.le",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat -> Bool"
+        },
+        {
+          "name": "Nat.lt",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat -> Bool"
+        },
+        {
+          "name": "nat_le_c",
+          "file": "lib/resources.disp",
+          "typeSig": "Nat -> Nat -> Bool"
+        },
+        {
+          "name": "nat_eq",
+          "file": "lib/worlds.disp",
+          "typeSig": "Nat -> Nat -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Option:Option:functor",
+      "dom": "Option",
+      "cod": "Option",
+      "kind": "functor",
+      "count": 7,
+      "label": "opt_and_then, and_then (7)",
+      "morphisms": [
+        {
+          "name": "opt_and_then",
+          "file": "lib/option.disp",
+          "typeSig": "[A] [B] Option(A) -> A -> …(…) -> Option(B)"
+        },
+        {
+          "name": "Option.and_then",
+          "file": "lib/option.disp",
+          "typeSig": "[A] [B] Option(A) -> A -> …(…) -> Option(B)"
+        },
+        {
+          "name": "Option.filter",
+          "file": "lib/option.disp",
+          "typeSig": "[A] Option(A) -> A -> Bool -> Option(A)"
+        },
+        {
+          "name": "Option.or",
+          "file": "lib/option.disp",
+          "typeSig": "[A] Option(A) -> Option(A) -> Option(A)"
+        },
+        {
+          "name": "Option.or_else",
+          "file": "lib/option.disp",
+          "typeSig": "[A] Option(A) -> Unit -> Option(A) -> Option(A)"
+        },
+        {
+          "name": "Option.zip",
+          "file": "lib/option.disp",
+          "typeSig": "[A] [B] Option(A) -> Option(B) -> Option(…(…))"
+        },
+        {
+          "name": "opt_bind",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "[A] [B] Option(A) -> A -> …(…) -> Option(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Str:Syn:fn",
+      "dom": "Str",
+      "cod": "Syn",
+      "kind": "fn",
+      "count": 7,
+      "label": "skip_l, between (7)",
+      "morphisms": [
+        {
+          "name": "skip_l",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(kw: Str) -> (s: Syn) -> Syn"
+        },
+        {
+          "name": "between",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(l: Str) -> (r: Str) -> (s: Syn) -> Syn"
+        },
+        {
+          "name": "sync_on",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(slot: Str) -> (s: Syn) -> Syn"
+        },
+        {
+          "name": "handle1",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(tag: Str) -> (rw: Syn -> Syn) -> Syn -> Syn"
+        },
+        {
+          "name": "handle2",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(tag: Str) -> (rw: Syn -> Syn -> Syn) -> Syn -> Syn"
+        },
+        {
+          "name": "handle3",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(tag: Str) -> (rw: Syn -> Syn -> Syn -> Syn) -> Syn -> Syn"
+        },
+        {
+          "name": "escape_unhandled",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(cmt: Str) -> Syn -> Syn"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BinNat:BinNat:fn",
+      "dom": "BinNat",
+      "cod": "BinNat",
+      "kind": "fn",
+      "count": 6,
+      "label": "bin_succ, bin_dbl1 (6)",
+      "morphisms": [
+        {
+          "name": "bin_succ",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(b: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_dbl1",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(b: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_dbl2",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(b: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_dbl",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(b: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_add",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(a: BinNat) -> (b: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_mul",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(a: BinNat) -> (b: BinNat) -> BinNat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Nat:fn",
+      "dom": "List",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 6,
+      "label": "degree, newton_at (6)",
+      "morphisms": [
+        {
+          "name": "degree",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Nat"
+        },
+        {
+          "name": "newton_at",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat"
+        },
+        {
+          "name": "bound_of",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat"
+        },
+        {
+          "name": "length",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Nat"
+        },
+        {
+          "name": "List.len",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Nat"
+        },
+        {
+          "name": "len_acc",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(xs: List(Tree)) -> (n: Nat) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Either:Either:functor",
+      "dom": "Either",
+      "cod": "Either",
+      "kind": "functor",
+      "count": 5,
+      "label": "either_and_then, and_then (5)",
+      "morphisms": [
+        {
+          "name": "either_and_then",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [A] [B] …(…)(A) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Either.and_then",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [A] [B] …(…)(A) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Either.map_left",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [M] [R] …(…)(R) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Either.bimap",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] [L2] [R2] …(…) -> … -> …"
+        },
+        {
+          "name": "Either.swap",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] Either(L)(R) -> Either(R)(L)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Option:functor",
+      "dom": "List",
+      "cod": "Option",
+      "kind": "functor",
+      "count": 5,
+      "label": "first, split_first (5)",
+      "morphisms": [
+        {
+          "name": "List.first",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Option(A)"
+        },
+        {
+          "name": "List.split_first",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Option(Pair(A)(List(A)))"
+        },
+        {
+          "name": "List.last",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Option(A)"
+        },
+        {
+          "name": "List.get",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Nat -> Option(A)"
+        },
+        {
+          "name": "List.find",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Option(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Tree:fn",
+      "dom": "Nat",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 5,
+      "label": "sat_pos, sat_neg (5)",
+      "morphisms": [
+        {
+          "name": "sat_pos",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "sat_neg",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "succs",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> Tree"
+        },
+        {
+          "name": "fuel_nat_sched",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (extra: Tree) -> Tree"
+        },
+        {
+          "name": "ops_nat_sched",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (ops: Tree) -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Result:Result:functor",
+      "dom": "Result",
+      "cod": "Result",
+      "kind": "functor",
+      "count": 5,
+      "label": "result_and_then, and_then (5)",
+      "morphisms": [
+        {
+          "name": "result_and_then",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [U] [E] …(…)(E) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Result.and_then",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [U] [E] …(…)(E) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Result.map_err",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] [F] …(…)(E) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Result.or",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] [F] …(…)(E) -> …(…) -> …(…)"
+        },
+        {
+          "name": "Result.or_else",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] [F] …(…)(E) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Machine:fn",
+      "dom": "Tree",
+      "cod": "Machine",
+      "kind": "fn",
+      "count": 5,
+      "label": "run, held (5)",
+      "morphisms": [
+        {
+          "name": "Machine.run",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> Tree -> List(MFrame) -> Machine"
+        },
+        {
+          "name": "Machine.held",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> Tree -> List(MFrame) -> Machine"
+        },
+        {
+          "name": "Machine.start",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> Tree -> Machine"
+        },
+        {
+          "name": "Machine.deliver",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> List(MFrame) -> Machine"
+        },
+        {
+          "name": "Machine.deliver_settled",
+          "file": "lib/machine.disp",
+          "typeSig": "Tree -> List(MFrame) -> Machine"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:ViewFn:fn",
+      "dom": "Tree",
+      "cod": "ViewFn",
+      "kind": "fn",
+      "count": 5,
+      "label": "of_equiv, of_equiv_io (5)",
+      "morphisms": [
+        {
+          "name": "View.of_equiv",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(label: Tree) -> (A: SetType_0) -> (B: SetType_0) -> (e: Equiv(A)(B)) -> (f: A -> A) -> (g: B -> B) -> (comm: (a: A) -> Eq(….fst(…(…)))(g(….fst(a)))) -> ViewFn(A)(A)"
+        },
+        {
+          "name": "View.of_equiv_io",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (C: SetType_0) -> (D: SetType_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> C) -> (g: B -> D) -> (comm: (a: A) -> Eq(….fst(…(…)))(g(….fst(a)))) -> ViewFn(A)(C)"
+        },
+        {
+          "name": "View.fuse_equiv",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (label: Tree) -> (e: Equiv(A)(B)) -> (f1: A -> A) -> (g1: B -> B) -> (comm1: (a: A) -> Eq(….fst(…(…)))(g1(….fst(a)))) -> (f2: A -> A) -> (g2: B -> B) -> (comm2: (a: A) -> Eq(….fst(…(…)))(g2(….fst(a)))) -> ViewFn(A)(A)"
+        },
+        {
+          "name": "View.fuse_equiv_io",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (A2: SetType_0) -> (B: SetType_0) -> (B2: SetType_0) -> (C: SetType_0) -> (C2: SetType_0) -> (label: Tree) -> (eA: Equiv(A)(A2)) -> (eB: Equiv(B)(B2)) -> (eC: Equiv(C)(C2)) -> (f1: A -> B) -> (g1: A2 -> B2) -> (comm1: (a: A) -> Eq(….fst(…(…)))(g1(….fst(a)))) -> (f2: B -> C) -> (g2: B2 -> C2) -> (comm2: (b: B) -> Eq(….fst(…(…)))(g2(….fst(b)))) -> ViewFn(A)(C)"
+        },
+        {
+          "name": "View.of_stage",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (label: Tree) -> (e: Equiv(A)(B)) -> (s: Sigma(A -> A)(f -> Sigma(… -> …)(g -> (a: …) -> …))) -> ViewFn(A)(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Verdict:Bool:fn",
+      "dom": "Verdict",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 5,
+      "label": "is_proved, is_refuted (5)",
+      "morphisms": [
+        {
+          "name": "Verdict.is_proved",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Bool"
+        },
+        {
+          "name": "Verdict.is_refuted",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Bool"
+        },
+        {
+          "name": "Verdict.is_open",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Bool"
+        },
+        {
+          "name": "Verdict.agrees_with",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Bool -> Bool"
+        },
+        {
+          "name": "Verdict.agrees",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Verdict -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Emit:Emit:fn",
+      "dom": "Emit",
+      "cod": "Emit",
+      "kind": "fn",
+      "count": 4,
+      "label": "fmap, fmap_item (4)",
+      "morphisms": [
+        {
+          "name": "Emit.fmap",
+          "file": "lib/stream.disp",
+          "typeSig": "[T] [X] [Y] X -> Y -> …(…) -> …(…)"
+        },
+        {
+          "name": "Emit.fmap_item",
+          "file": "lib/stream.disp",
+          "typeSig": "[T] [U] [X] T -> U -> …(…) -> …(…)"
+        },
+        {
+          "name": "Emit.map",
+          "file": "lib/stream.disp",
+          "typeSig": "[T] [X] [Y] …(…)(X) -> … -> … -> …(…)"
+        },
+        {
+          "name": "Emit.map_item",
+          "file": "lib/stream.disp",
+          "typeSig": "[T] [U] [X] …(…)(X) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Poll:Poll:fn",
+      "dom": "Poll",
+      "cod": "Poll",
+      "kind": "fn",
+      "count": 4,
+      "label": "fmap, ffilter (4)",
+      "morphisms": [
+        {
+          "name": "Poll.fmap",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [W] V -> W -> Poll(V) -> Poll(W)"
+        },
+        {
+          "name": "Poll.ffilter",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] V -> Bool -> Poll(V) -> Poll(V)"
+        },
+        {
+          "name": "Poll.map",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [W] Poll(V) -> V -> W -> Poll(W)"
+        },
+        {
+          "name": "Poll.filter",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] Poll(V) -> V -> Bool -> Poll(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Val:fn",
+      "dom": "Tree",
+      "cod": "Val",
+      "kind": "fn",
+      "count": 4,
+      "label": "v_conc, v_stem (4)",
+      "morphisms": [
+        {
+          "name": "v_conc",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Val"
+        },
+        {
+          "name": "v_stem",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Val"
+        },
+        {
+          "name": "v_fork",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Tree -> Val"
+        },
+        {
+          "name": "v_call",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Tree -> Val"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Verdict:fn",
+      "dom": "Tree",
+      "cod": "Verdict",
+      "kind": "fn",
+      "count": 4,
+      "label": "Refuted, OpenOn (4)",
+      "morphisms": [
+        {
+          "name": "Refuted",
+          "file": "lib/verdict.disp",
+          "typeSig": "Tree -> Verdict"
+        },
+        {
+          "name": "OpenOn",
+          "file": "lib/verdict.disp",
+          "typeSig": "Tree -> Verdict"
+        },
+        {
+          "name": "Verdict.refuted",
+          "file": "lib/verdict.disp",
+          "typeSig": "(witness: Tree) -> Verdict"
+        },
+        {
+          "name": "Verdict.open_on",
+          "file": "lib/verdict.disp",
+          "typeSig": "(reason: Tree) -> Verdict"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Category:Hom:fn",
+      "dom": "Category",
+      "cod": "Hom",
+      "kind": "fn",
+      "count": 3,
+      "label": "id, comp (3)",
+      "morphisms": [
+        {
+          "name": "Category.id",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(Obj: Type_1) -> (Hom: Obj -> Obj -> Type_0) -> (C: Category(Obj)(Hom)) -> (A: Obj) -> Hom(A)(A)"
+        },
+        {
+          "name": "Category.comp",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(Obj: Type_1) -> (Hom: Obj -> Obj -> Type_0) -> (C: Category(Obj)(Hom)) -> (A: Obj) -> (B: Obj) -> (D: Obj) -> (f: Hom(A)(B)) -> (g: Hom(B)(D)) -> Hom(A)(D)"
+        },
+        {
+          "name": "Category.comp3",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(Obj: Type_1) -> (Hom: Obj -> Obj -> Type_0) -> (C: Category(Obj)(Hom)) -> (A: Obj) -> (B: Obj) -> (D: Obj) -> (E: Obj) -> (f: Hom(A)(B)) -> (g: Hom(B)(D)) -> (h: Hom(D)(E)) -> Hom(A)(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Id:Id:fn",
+      "dom": "Id",
+      "cod": "Id",
+      "kind": "fn",
+      "count": 3,
+      "label": "id_trans, id_sym (3)",
+      "morphisms": [
+        {
+          "name": "id_trans",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (x: A) -> (y: A) -> (z: A) -> Id(A)(x)(y) -> …(…)(y)(z) -> …(…)(x)(z)"
+        },
+        {
+          "name": "id_sym",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (x: A) -> (y: A) -> Id(A)(x)(y) -> Id(A)(y)(x)"
+        },
+        {
+          "name": "id_cong",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (f: A -> B) -> (x: A) -> (y: A) -> Id(A)(x)(y) -> Id(B)(f(x))(f(y))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:DiffList:fn",
+      "dom": "List",
+      "cod": "DiffList",
+      "kind": "fn",
+      "count": 3,
+      "label": "rev_dl_go, flat_dl_go (3)",
+      "morphisms": [
+        {
+          "name": "rev_dl_go",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xs: List(Nat)) -> DiffList(Nat)"
+        },
+        {
+          "name": "flat_dl_go",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(xss: List(List(Nat))) -> DiffList(Nat)"
+        },
+        {
+          "name": "map_filter_dl_go",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat -> Nat -> Bool -> DiffList(Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Option:fn",
+      "dom": "List",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 3,
+      "label": "all_some_nat, diffs_go (3)",
+      "morphisms": [
+        {
+          "name": "all_some_nat",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Option(Nat)) -> Option(List(Nat))"
+        },
+        {
+          "name": "diffs_go",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Option(List(Nat))"
+        },
+        {
+          "name": "diffs",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Option(List(Nat))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:List:fn",
+      "dom": "Nat",
+      "cod": "List",
+      "kind": "fn",
+      "count": 3,
+      "label": "sizes_upto, size_levels (3)",
+      "morphisms": [
+        {
+          "name": "sizes_upto",
+          "file": "lib/growth.disp",
+          "typeSig": "Nat -> List(Nat)"
+        },
+        {
+          "name": "Trees.size_levels",
+          "file": "lib/trees.disp",
+          "typeSig": "Nat -> List(List(Tree))"
+        },
+        {
+          "name": "Trees.tried",
+          "file": "lib/trees.disp",
+          "typeSig": "Nat -> List(Tree)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Option:Result:functor",
+      "dom": "Option",
+      "cod": "Result",
+      "kind": "functor",
+      "count": 3,
+      "label": "ok_or, ok_or_else (3)",
+      "morphisms": [
+        {
+          "name": "Option.ok_or",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] Option(T) -> E -> …(…)(E)"
+        },
+        {
+          "name": "Option.ok_or_else",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] Option(T) -> Unit -> E -> …(…)(E)"
+        },
+        {
+          "name": "Option.ok_or",
+          "file": "lib/result.disp",
+          "typeSig": "Option(A) -> E -> Result(A, E)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:early-unify"
+      ]
+    },
+    {
+      "id": "hom:Ordering:Bool:fn",
+      "dom": "Ordering",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 3,
+      "label": "is_less, is_equal (3)",
+      "morphisms": [
+        {
+          "name": "Ordering.is_less",
+          "file": "lib/cmp.disp",
+          "typeSig": "Ordering -> Bool"
+        },
+        {
+          "name": "Ordering.is_equal",
+          "file": "lib/cmp.disp",
+          "typeSig": "Ordering -> Bool"
+        },
+        {
+          "name": "Ordering.is_greater",
+          "file": "lib/cmp.disp",
+          "typeSig": "Ordering -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Score:Bool:fn",
+      "dom": "Score",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 3,
+      "label": "is_ok, le (3)",
+      "morphisms": [
+        {
+          "name": "Score.is_ok",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(s: Score) -> Bool"
+        },
+        {
+          "name": "Score.le",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(a: Score) -> (b: Score) -> Bool"
+        },
+        {
+          "name": "Score.ge",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(a: Score) -> (b: Score) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Stream:Stream:fn",
+      "dom": "Stream",
+      "cod": "Stream",
+      "kind": "fn",
+      "count": 3,
+      "label": "stream_tail, stream_cons (3)",
+      "morphisms": [
+        {
+          "name": "stream_tail",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> Stream(A) -> Stream(A)"
+        },
+        {
+          "name": "stream_cons",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> A -> Stream(A) -> Stream(A)"
+        },
+        {
+          "name": "stream_map",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> A -> B -> Stream(A) -> Stream(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Unit:View:fn",
+      "dom": "Unit",
+      "cod": "View",
+      "kind": "fn",
+      "count": 3,
+      "label": "view_dbl1_binnat, view_quad3_binnat_fused (3)",
+      "morphisms": [
+        {
+          "name": "view_dbl1_binnat",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Unit -> View(Nat -> Nat)"
+        },
+        {
+          "name": "view_quad3_binnat_fused",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Unit -> View(Nat -> Nat)"
+        },
+        {
+          "name": "view_add_binnat",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Unit -> View(Nat -> Nat -> Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BinNat:Bool:fn",
+      "dom": "BinNat",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "bin_le_tie, bin_le (2)",
+      "morphisms": [
+        {
+          "name": "bin_le_tie",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(a: BinNat) -> (b: BinNat) -> (tie: Bool) -> Bool"
+        },
+        {
+          "name": "bin_le",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(a: BinNat) -> (b: BinNat) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CallChallenge:Tree:fn",
+      "dom": "CallChallenge",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 2,
+      "label": "CallChallenge.arg, CallChallenge.on_result (2)",
+      "morphisms": [
+        {
+          "name": "CallChallenge.arg",
+          "file": "lib/claim.disp",
+          "typeSig": "CallChallenge -> Tree"
+        },
+        {
+          "name": "CallChallenge.on_result",
+          "file": "lib/claim.disp",
+          "typeSig": "CallChallenge -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Either:Option:functor",
+      "dom": "Either",
+      "cod": "Option",
+      "kind": "functor",
+      "count": 2,
+      "label": "left, right (2)",
+      "morphisms": [
+        {
+          "name": "Either.left",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] Either(L)(R) -> Option(L)"
+        },
+        {
+          "name": "Either.right",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] Either(L)(R) -> Option(R)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Either:Result:functor",
+      "dom": "Either",
+      "cod": "Result",
+      "kind": "functor",
+      "count": 2,
+      "label": "to_result, to_result (2)",
+      "morphisms": [
+        {
+          "name": "Either.to_result",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] Either(L)(R) -> Result(R)(L)"
+        },
+        {
+          "name": "Either.to_result",
+          "file": "lib/either.disp",
+          "typeSig": "Either(L, R) -> Result(R, L)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:early-unify"
+      ]
+    },
+    {
+      "id": "hom:Ending:Bool:fn",
+      "dom": "Ending",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "is_exhausted, is_spent (2)",
+      "morphisms": [
+        {
+          "name": "Ending.is_exhausted",
+          "file": "lib/stream.disp",
+          "typeSig": "Ending -> Bool"
+        },
+        {
+          "name": "Ending.is_spent",
+          "file": "lib/stream.disp",
+          "typeSig": "Ending -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:FinType:Bool:fn",
+      "dom": "FinType",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "fin_all, fin_exists (2)",
+      "morphisms": [
+        {
+          "name": "fin_all",
+          "file": "lib/worlds.disp",
+          "typeSig": "FinType -> Tree -> Bool -> Bool"
+        },
+        {
+          "name": "fin_exists",
+          "file": "lib/worlds.disp",
+          "typeSig": "FinType -> Tree -> Bool -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Lens:Tree:fn",
+      "dom": "Lens",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 2,
+      "label": "fwd, back (2)",
+      "morphisms": [
+        {
+          "name": "Lens.fwd",
+          "file": "lib/claim.disp",
+          "typeSig": "Lens -> Tree -> Tree"
+        },
+        {
+          "name": "Lens.back",
+          "file": "lib/claim.disp",
+          "typeSig": "Lens -> Tree -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Machine:fn",
+      "dom": "List",
+      "cod": "Machine",
+      "kind": "fn",
+      "count": 2,
+      "label": "deliver_go, deliver_settled_go (2)",
+      "morphisms": [
+        {
+          "name": "deliver_go",
+          "file": "lib/machine.disp",
+          "typeSig": "List(MFrame) -> Tree -> Machine"
+        },
+        {
+          "name": "deliver_settled_go",
+          "file": "lib/machine.disp",
+          "typeSig": "List(MFrame) -> Tree -> Machine"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Outcome:fn",
+      "dom": "List",
+      "cod": "Outcome",
+      "kind": "fn",
+      "count": 2,
+      "label": "split_into, SplitInto (2)",
+      "morphisms": [
+        {
+          "name": "Outcome.split_into",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [I] List(I) -> Outcome(V)(I)"
+        },
+        {
+          "name": "SplitInto",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [I] List(I) -> Outcome(V)(I)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:MergeStateOf:List:fn",
+      "dom": "MergeStateOf",
+      "cod": "List",
+      "kind": "fn",
+      "count": 2,
+      "label": "MergeState.live, MergeState.buffer (2)",
+      "morphisms": [
+        {
+          "name": "MergeState.live",
+          "file": "lib/stream.disp",
+          "typeSig": "[S1] [S2] [V] …(…)(V) -> List(…(…))"
+        },
+        {
+          "name": "MergeState.buffer",
+          "file": "lib/stream.disp",
+          "typeSig": "[S1] [S2] [V] …(…)(V) -> List(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:BinNat:fn",
+      "dom": "Nat",
+      "cod": "BinNat",
+      "kind": "fn",
+      "count": 2,
+      "label": "bin_of_nat_acc, bin_of_nat (2)",
+      "morphisms": [
+        {
+          "name": "bin_of_nat_acc",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(n: Nat) -> (acc: BinNat) -> BinNat"
+        },
+        {
+          "name": "bin_of_nat",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Nat -> BinNat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:BoundedFn:fn",
+      "dom": "Nat",
+      "cod": "BoundedFn",
+      "kind": "fn",
+      "count": 2,
+      "label": "bounded_const, bounded_step (2)",
+      "morphisms": [
+        {
+          "name": "bounded_const",
+          "file": "lib/resources.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (budget: Nat) -> B -> BoundedFn(A)(B)(budget)"
+        },
+        {
+          "name": "bounded_step",
+          "file": "lib/resources.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (budget: Nat) -> A -> B -> BoundedFn(A)(B)(succ(budget))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Score:fn",
+      "dom": "Nat",
+      "cod": "Score",
+      "kind": "fn",
+      "count": 2,
+      "label": "ok, scale (2)",
+      "morphisms": [
+        {
+          "name": "Score.ok",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(c: Nat) -> Score"
+        },
+        {
+          "name": "Score.scale",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(w: Nat) -> (s: Score) -> Score"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:NatList:NatList:fn",
+      "dom": "NatList",
+      "cod": "NatList",
+      "kind": "fn",
+      "count": 2,
+      "label": "list_append, list_map_nat (2)",
+      "morphisms": [
+        {
+          "name": "list_append",
+          "file": "lib/data.disp",
+          "typeSig": "NatList -> NatList -> NatList"
+        },
+        {
+          "name": "list_map_nat",
+          "file": "lib/data.disp",
+          "typeSig": "Nat -> Nat -> NatList -> NatList"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:NonEmpty:List:functor",
+      "dom": "NonEmpty",
+      "cod": "List",
+      "kind": "functor",
+      "count": 2,
+      "label": "tail, tail (2)",
+      "morphisms": [
+        {
+          "name": "tail",
+          "file": "lib/list.disp",
+          "typeSig": "[A] NonEmpty(A) -> List(A)"
+        },
+        {
+          "name": "List.tail",
+          "file": "lib/list.disp",
+          "typeSig": "[A] NonEmpty(A) -> List(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Objective:Refinement:fn",
+      "dom": "Objective",
+      "cod": "Refinement",
+      "kind": "fn",
+      "count": 2,
+      "label": "id, compose (2)",
+      "morphisms": [
+        {
+          "name": "Refinement.id",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(obj: Objective) -> (lib: Library) -> Refinement"
+        },
+        {
+          "name": "Refinement.compose",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(obj: Objective) -> (l0: Library) -> (l1: Library) -> (l2: Library) -> (r1: Eq(….le(…(…))(obj(l0)))(true)) -> (r2: Eq(….le(…(…))(obj(l1)))(true)) -> Refinement"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Ordering:Ordering:fn",
+      "dom": "Ordering",
+      "cod": "Ordering",
+      "kind": "fn",
+      "count": 2,
+      "label": "reverse, then_cmp (2)",
+      "morphisms": [
+        {
+          "name": "Ordering.reverse",
+          "file": "lib/cmp.disp",
+          "typeSig": "Ordering -> Ordering"
+        },
+        {
+          "name": "Ordering.then_cmp",
+          "file": "lib/cmp.disp",
+          "typeSig": "Ordering -> Ordering -> Ordering"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:PartialIso:PartialIso:fn",
+      "dom": "PartialIso",
+      "cod": "PartialIso",
+      "kind": "fn",
+      "count": 2,
+      "label": "PartialIso.sym, PartialIso.comp (2)",
+      "morphisms": [
+        {
+          "name": "PartialIso.sym",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(i: PartialIso) -> PartialIso"
+        },
+        {
+          "name": "PartialIso.comp",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(f: PartialIso) -> (g: PartialIso) -> PartialIso"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:PathFn:PathFn:fn",
+      "dom": "PathFn",
+      "cod": "PathFn",
+      "kind": "fn",
+      "count": 2,
+      "label": "path_fn_sym, path_fn_trans (2)",
+      "morphisms": [
+        {
+          "name": "path_fn_sym",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (f: A -> B) -> (g: A -> B) -> …(…)(B)(f)(g) -> …(…)(B)(g)(f)"
+        },
+        {
+          "name": "path_fn_trans",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (f: A -> B) -> (g: A -> B) -> (h: A -> B) -> …(…)(B)(f)(g) -> …(…)(g)(h) -> …(…)(f)(h)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Poll:Bool:fn",
+      "dom": "Poll",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "is_yield, is_skip (2)",
+      "morphisms": [
+        {
+          "name": "Poll.is_yield",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] Poll(V) -> Bool"
+        },
+        {
+          "name": "Poll.is_skip",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] Poll(V) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Result:Option:functor",
+      "dom": "Result",
+      "cod": "Option",
+      "kind": "functor",
+      "count": 2,
+      "label": "ok, err (2)",
+      "morphisms": [
+        {
+          "name": "Result.ok",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] Result(T)(E) -> Option(T)"
+        },
+        {
+          "name": "Result.err",
+          "file": "lib/result.disp",
+          "typeSig": "[T] [E] Result(T)(E) -> Option(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RoundOf:List:fn",
+      "dom": "RoundOf",
+      "cod": "List",
+      "kind": "fn",
+      "count": 2,
+      "label": "found, survivors (2)",
+      "morphisms": [
+        {
+          "name": "Round.found",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] RoundOf(St)(V) -> List(V)"
+        },
+        {
+          "name": "Round.survivors",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] RoundOf(St)(V) -> List(…(…)(V))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RunMachine:Tree:fn",
+      "dom": "RunMachine",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 2,
+      "label": "fn, arg (2)",
+      "morphisms": [
+        {
+          "name": "Machine.fn",
+          "file": "lib/machine.disp",
+          "typeSig": "RunMachine -> Tree"
+        },
+        {
+          "name": "Machine.arg",
+          "file": "lib/machine.disp",
+          "typeSig": "RunMachine -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Score:Score:fn",
+      "dom": "Score",
+      "cod": "Score",
+      "kind": "fn",
+      "count": 2,
+      "label": "min, add (2)",
+      "morphisms": [
+        {
+          "name": "Score.min",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(a: Score) -> (b: Score) -> Score"
+        },
+        {
+          "name": "Score.add",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(a: Score) -> (b: Score) -> Score"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Semigroup:T:fn",
+      "dom": "Semigroup",
+      "cod": "T",
+      "kind": "fn",
+      "count": 2,
+      "label": "combine3, combine_pair (2)",
+      "morphisms": [
+        {
+          "name": "Semigroup.combine3",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(s: Semigroup) -> (a: Semigroup.T(s)) -> (b: Semigroup.T(s)) -> (c: Semigroup.T(s)) -> Semigroup.T(s)"
+        },
+        {
+          "name": "Semigroup.combine_pair",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(s: Semigroup) -> (p: Pair(Semigroup.T(s))(Semigroup.T(s))) -> Semigroup.T(s)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:SnocList:SnocList:fn",
+      "dom": "SnocList",
+      "cod": "SnocList",
+      "kind": "fn",
+      "count": 2,
+      "label": "snoc_push, snoc_append (2)",
+      "morphisms": [
+        {
+          "name": "snoc_push",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "SnocList -> Nat -> SnocList"
+        },
+        {
+          "name": "snoc_append",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "SnocList -> SnocList -> SnocList"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Step:Option:fn",
+      "dom": "Step",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 2,
+      "label": "result, next (2)",
+      "morphisms": [
+        {
+          "name": "Step.result",
+          "file": "lib/stream.disp",
+          "typeSig": "[R] [X] Step(R)(X) -> Option(R)"
+        },
+        {
+          "name": "Step.next",
+          "file": "lib/stream.disp",
+          "typeSig": "[R] [X] Step(R)(X) -> Option(X)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Step:Step:fn",
+      "dom": "Step",
+      "cod": "Step",
+      "kind": "fn",
+      "count": 2,
+      "label": "halt_map, map (2)",
+      "morphisms": [
+        {
+          "name": "Step.halt_map",
+          "file": "lib/stream.disp",
+          "typeSig": "[R] [X] [Y] X -> Y -> …(…) -> …(…)"
+        },
+        {
+          "name": "Step.map",
+          "file": "lib/stream.disp",
+          "typeSig": "[R] [X] [Y] …(…)(X) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:StoppingOf:Nat:fn",
+      "dom": "StoppingOf",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 2,
+      "label": "measure, fuel (2)",
+      "morphisms": [
+        {
+          "name": "Stopping.measure",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] StoppingOf(St)(V) -> St -> Nat"
+        },
+        {
+          "name": "Stopping.fuel",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] StoppingOf(St)(V) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Stream:OptionT:fn",
+      "dom": "Stream",
+      "cod": "OptionT",
+      "kind": "fn",
+      "count": 2,
+      "label": "stream_refute_go, stream_refute_go_c (2)",
+      "morphisms": [
+        {
+          "name": "stream_refute_go",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> A -> Bool -> Stream(A) -> Nat -> Nat -> …(…)"
+        },
+        {
+          "name": "stream_refute_go_c",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> A -> Bool -> Stream(A) -> Nat -> Nat -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Syn:Syn:fn",
+      "dom": "Syn",
+      "cod": "Syn",
+      "kind": "fn",
+      "count": 2,
+      "label": "skip_r, seq3 (2)",
+      "morphisms": [
+        {
+          "name": "skip_r",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(s: Syn) -> (kw: Str) -> Syn"
+        },
+        {
+          "name": "seq3",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(a: Syn) -> (b: Syn) -> (c: Syn) -> Syn"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:The:ItemsOf:fn",
+      "dom": "The",
+      "cod": "ItemsOf",
+      "kind": "fn",
+      "count": 2,
+      "label": "new, hoist (2)",
+      "morphisms": [
+        {
+          "name": "Coalg.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] The(Tree)(Items.item_map) -> St -> …(…) -> St -> …(…)"
+        },
+        {
+          "name": "Coalg.hoist",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] [W] …(…)(….item_map) -> … -> … -> … -> …"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:CallChallenge:fn",
+      "dom": "Tree",
+      "cod": "CallChallenge",
+      "kind": "fn",
+      "count": 2,
+      "label": "CallChallenge.new, call_with (2)",
+      "morphisms": [
+        {
+          "name": "CallChallenge.new",
+          "file": "lib/claim.disp",
+          "typeSig": "Tree -> Tree -> CallChallenge"
+        },
+        {
+          "name": "call_with",
+          "file": "lib/claim.disp",
+          "typeSig": "Tree -> Tree -> CallChallenge"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Ending:fn",
+      "dom": "Tree",
+      "cod": "Ending",
+      "kind": "fn",
+      "count": 2,
+      "label": "spent_on, SpentOn (2)",
+      "morphisms": [
+        {
+          "name": "Ending.spent_on",
+          "file": "lib/stream.disp",
+          "typeSig": "Tree -> Ending"
+        },
+        {
+          "name": "SpentOn",
+          "file": "lib/stream.disp",
+          "typeSig": "Tree -> Ending"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Outcome:fn",
+      "dom": "Tree",
+      "cod": "Outcome",
+      "kind": "fn",
+      "count": 2,
+      "label": "Noted, SplitOn (2)",
+      "morphisms": [
+        {
+          "name": "Noted",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [I] Tree -> Outcome(V)(I)"
+        },
+        {
+          "name": "SplitOn",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [I] Tree -> List(I) -> …(…)(I)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Scorer:fn",
+      "dom": "Tree",
+      "cod": "Scorer",
+      "kind": "fn",
+      "count": 2,
+      "label": "exactly, of_guard (2)",
+      "morphisms": [
+        {
+          "name": "Scorer.exactly",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(want: Tree) -> Scorer"
+        },
+        {
+          "name": "Scorer.of_guard",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(g: Tree -> Tree -> Tree) -> (old: Tree) -> (cost: Scorer) -> Scorer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Verdict:Option:fn",
+      "dom": "Verdict",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 2,
+      "label": "counterexample, reason (2)",
+      "morphisms": [
+        {
+          "name": "Verdict.counterexample",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Option(Any)"
+        },
+        {
+          "name": "Verdict.reason",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Option(Any)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:AnyItemCoalg:ItemCoalg:fn",
+      "dom": "AnyItemCoalg",
+      "cod": "ItemCoalg",
+      "kind": "fn",
+      "count": 1,
+      "label": "Items.map",
+      "morphisms": [
+        {
+          "name": "Items.map",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] [W] …(…)(V) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:AnyStoppingOf:StoppingOf:fn",
+      "dom": "AnyStoppingOf",
+      "cod": "StoppingOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "Stopping.map",
+      "morphisms": [
+        {
+          "name": "Stopping.map",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] [W] …(…)(V) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BinNat:Nat:fn",
+      "dom": "BinNat",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "bin_to_nat",
+      "morphisms": [
+        {
+          "name": "bin_to_nat",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "(b: BinNat) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bool:Bool:equiv",
+      "dom": "Bool",
+      "cod": "Bool",
+      "kind": "equiv",
+      "count": 1,
+      "label": "bool_not_equiv (≃)",
+      "morphisms": [
+        {
+          "name": "bool_not_equiv",
+          "file": "lib/eq.disp",
+          "typeSig": "Equiv(Bool)(Bool)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bool:Bool:fn",
+      "dom": "Bool",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "bool_eq",
+      "morphisms": [
+        {
+          "name": "bool_eq",
+          "file": "lib/worlds.disp",
+          "typeSig": "Bool -> Bool -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bool:Nat:fn",
+      "dom": "Bool",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "bool_dist",
+      "morphisms": [
+        {
+          "name": "bool_dist",
+          "file": "lib/resources.disp",
+          "typeSig": "Bool -> Bool -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bool:SensitiveFn:fn",
+      "dom": "Bool",
+      "cod": "SensitiveFn",
+      "kind": "fn",
+      "count": 1,
+      "label": "sensitive_const_bool",
+      "morphisms": [
+        {
+          "name": "sensitive_const_bool",
+          "file": "lib/resources.disp",
+          "typeSig": "(A: Type_0) -> (dA: A -> A -> Nat) -> Bool -> …(…)(dA)(bool_dist)(num)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bool:Tree:fn",
+      "dom": "Bool",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "Early.unless",
+      "morphisms": [
+        {
+          "name": "Early.unless",
+          "file": "lib/early.disp",
+          "typeSig": "Bool -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BTree:BTree:fn",
+      "dom": "BTree",
+      "cod": "BTree",
+      "kind": "fn",
+      "count": 1,
+      "label": "bt_node",
+      "morphisms": [
+        {
+          "name": "bt_node",
+          "file": "lib/data.disp",
+          "typeSig": "(A: Type_0) -> BTree(A) -> BTree(A) -> BTree(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BTree:Nat:fn",
+      "dom": "BTree",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "bt_size",
+      "morphisms": [
+        {
+          "name": "bt_size",
+          "file": "lib/data.disp",
+          "typeSig": "(A: Type_0) -> BTree(A) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Budget:Nat:fn",
+      "dom": "Budget",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "Budget.fuel",
+      "morphisms": [
+        {
+          "name": "Budget.fuel",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] Budget(St) -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Budget:St:fn",
+      "dom": "Budget",
+      "cod": "St",
+      "kind": "fn",
+      "count": 1,
+      "label": "Budget.state",
+      "morphisms": [
+        {
+          "name": "Budget.state",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] Budget(St) -> St"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Budget:Step:fn",
+      "dom": "Budget",
+      "cod": "Step",
+      "kind": "fn",
+      "count": 1,
+      "label": "Budget.out_of_fuel",
+      "morphisms": [
+        {
+          "name": "Budget.out_of_fuel",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] Budget(St) -> Step(Unit)(Unit)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Claim:Bool:fn",
+      "dom": "Claim",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "Claim.implies",
+      "morphisms": [
+        {
+          "name": "Claim.implies",
+          "file": "lib/claim.disp",
+          "typeSig": "Claim -> Claim -> Lens -> CallChallenge -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Claim:Claim:fn",
+      "dom": "Claim",
+      "cod": "Claim",
+      "kind": "fn",
+      "count": 1,
+      "label": "Lens.holds",
+      "morphisms": [
+        {
+          "name": "Lens.holds",
+          "file": "lib/claim.disp",
+          "typeSig": "Claim -> Claim -> Lens -> Claim"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CpsFn:CpsFn:fn",
+      "dom": "CpsFn",
+      "cod": "CpsFn",
+      "kind": "fn",
+      "count": 1,
+      "label": "cps_comp",
+      "morphisms": [
+        {
+          "name": "cps_comp",
+          "file": "lib/resources.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> CpsFn(A)(B) -> CpsFn(B)(C) -> CpsFn(A)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:DiffList:DiffList:fn",
+      "dom": "DiffList",
+      "cod": "DiffList",
+      "kind": "fn",
+      "count": 1,
+      "label": "dl_concat",
+      "morphisms": [
+        {
+          "name": "dl_concat",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(A: SetType_0) -> DiffList(A) -> DiffList(A) -> DiffList(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:DiffList:List:fn",
+      "dom": "DiffList",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "dl_to_list",
+      "morphisms": [
+        {
+          "name": "dl_to_list",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "(A: SetType_0) -> DiffList(A) -> List(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:EffectFn:EffectFn:fn",
+      "dom": "EffectFn",
+      "cod": "EffectFn",
+      "kind": "fn",
+      "count": 1,
+      "label": "effect_comp",
+      "morphisms": [
+        {
+          "name": "effect_comp",
+          "file": "lib/resources.disp",
+          "typeSig": "(S: Type_0) -> (A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (pre: S -> Type_0) -> (mid: S -> Type_0) -> (post: S -> Type_0) -> …(…)(B)(pre)(mid) -> …(…)(mid)(post) -> …(…)(pre)(post)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:EmitCoalg:ItemCoalg:fn",
+      "dom": "EmitCoalg",
+      "cod": "ItemCoalg",
+      "kind": "fn",
+      "count": 1,
+      "label": "Stream.as_items",
+      "morphisms": [
+        {
+          "name": "Stream.as_items",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] EmitCoalg(St)(V) -> ItemCoalg(St)(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Ending:Verdict:fn",
+      "dom": "Ending",
+      "cod": "Verdict",
+      "kind": "fn",
+      "count": 1,
+      "label": "Ending.to_verdict",
+      "morphisms": [
+        {
+          "name": "Ending.to_verdict",
+          "file": "lib/stream.disp",
+          "typeSig": "Ending -> Verdict"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Equiv:Glue:fn",
+      "dom": "Equiv",
+      "cod": "Glue",
+      "kind": "fn",
+      "count": 1,
+      "label": "glue_mk",
+      "morphisms": [
+        {
+          "name": "glue_mk",
+          "file": "lib/cubical.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> Equiv(A)(B) -> A -> Glue(A)(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Equiv:MonoidOn:fn",
+      "dom": "Equiv",
+      "cod": "MonoidOn",
+      "kind": "fn",
+      "count": 1,
+      "label": "MonoidOn.transport_equiv",
+      "morphisms": [
+        {
+          "name": "MonoidOn.transport_equiv",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (e: Equiv(A)(B)) -> (m_b: MonoidOn(B)) -> MonoidOn(A)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Equiv:Sigma:fn",
+      "dom": "Equiv",
+      "cod": "Sigma",
+      "kind": "fn",
+      "count": 1,
+      "label": "View.compose_stage",
+      "morphisms": [
+        {
+          "name": "View.compose_stage",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (e: Equiv(A)(B)) -> (s1: Sigma(A -> A)(f -> Sigma(… -> …)(g -> (a: …) -> …))) -> (s2: Sigma(A -> A)(f -> Sigma(… -> …)(g -> (a: …) -> …))) -> Sigma(A -> A)(f -> Sigma(… -> …)(g -> (a: …) -> …))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Id:P:fn",
+      "dom": "Id",
+      "cod": "P",
+      "kind": "fn",
+      "count": 1,
+      "label": "id_subst",
+      "morphisms": [
+        {
+          "name": "id_subst",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (P: A -> Type_0) -> (x: A) -> (y: A) -> Id(A)(x)(y) -> P(x) -> P(y)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Implicit:LawfulFunctor:fn",
+      "dom": "Implicit",
+      "cod": "LawfulFunctor",
+      "kind": "fn",
+      "count": 1,
+      "label": "LawfulFunctor.new",
+      "morphisms": [
+        {
+          "name": "LawfulFunctor.new",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(F: TypeFam) -> (map: [A] [B] F(A) -> … -> … -> …(…)) -> (map_id: (_A: SetType_0) -> (fx: F(Tree)) -> Eq(…(…)(x -> …))(fx)) -> (map_comp: (_A: SetType_0) -> (_B: SetType_0) -> (_C: SetType_0) -> (fx: F(Tree)) -> (f: Tree -> Tree) -> (g: Tree -> Tree) -> Eq(…(…)(g))(map(fx)(x -> …(…)))) -> LawfulFunctor(F)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Interval:S1:fn",
+      "dom": "Interval",
+      "cod": "S1",
+      "kind": "fn",
+      "count": 1,
+      "label": "S1_loop",
+      "morphisms": [
+        {
+          "name": "S1_loop",
+          "file": "lib/cubical.disp",
+          "typeSig": "Interval -> S1"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ItemsOf:ItemsOf:fn",
+      "dom": "ItemsOf",
+      "cod": "ItemsOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "Coalg.with_state",
+      "morphisms": [
+        {
+          "name": "Coalg.with_state",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] ItemsOf(St)(V) -> St -> …(…)(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ItemsOf:ItemStep:fn",
+      "dom": "ItemsOf",
+      "cod": "ItemStep",
+      "kind": "fn",
+      "count": 1,
+      "label": "Coalg.stepper",
+      "morphisms": [
+        {
+          "name": "Coalg.stepper",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] ItemsOf(St)(V) -> St -> …(…)(St)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ItemsOf:St:fn",
+      "dom": "ItemsOf",
+      "cod": "St",
+      "kind": "fn",
+      "count": 1,
+      "label": "Coalg.state",
+      "morphisms": [
+        {
+          "name": "Coalg.state",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] ItemsOf(St)(V) -> St"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ItemsOf:The:fn",
+      "dom": "ItemsOf",
+      "cod": "The",
+      "kind": "fn",
+      "count": 1,
+      "label": "Coalg.fmap",
+      "morphisms": [
+        {
+          "name": "Coalg.fmap",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] ItemsOf(St)(V) -> The(Tree)(Items.item_map)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ItemStep:ItemStep:fn",
+      "dom": "ItemStep",
+      "cod": "ItemStep",
+      "kind": "fn",
+      "count": 1,
+      "label": "Items.item_map",
+      "morphisms": [
+        {
+          "name": "Items.item_map",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [X] [Y] X -> Y -> …(…) -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:L:Either:fn",
+      "dom": "L",
+      "cod": "Either",
+      "kind": "fn",
+      "count": 1,
+      "label": "Left",
+      "morphisms": [
+        {
+          "name": "Left",
+          "file": "lib/either.disp",
+          "typeSig": "[L] [R] L -> Either(L)(R)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:L:EitherT:fn",
+      "dom": "L",
+      "cod": "EitherT",
+      "kind": "fn",
+      "count": 1,
+      "label": "LeftT",
+      "morphisms": [
+        {
+          "name": "LeftT",
+          "file": "lib/data.disp",
+          "typeSig": "(L: Type_0) -> (R: Type_0) -> L -> EitherT(L)(R)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Later:Later:fn",
+      "dom": "Later",
+      "cod": "Later",
+      "kind": "fn",
+      "count": 1,
+      "label": "later_ap",
+      "morphisms": [
+        {
+          "name": "later_ap",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> Later(A -> B) -> Later(A) -> Later(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Library:Library:fn",
+      "dom": "Library",
+      "cod": "Library",
+      "kind": "fn",
+      "count": 1,
+      "label": "Library.add_rule",
+      "morphisms": [
+        {
+          "name": "Library.add_rule",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(lib: Library) -> (rule: Tree) -> Library"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Library:Pair:fn",
+      "dom": "Library",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "Library.find",
+      "morphisms": [
+        {
+          "name": "Library.find",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(lib: Library) -> (name: Tree) -> Pair(Bool)(Any)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:DiffList:equiv",
+      "dom": "List",
+      "cod": "DiffList",
+      "kind": "equiv",
+      "count": 1,
+      "label": "dl_equiv (≃)",
+      "morphisms": [
+        {
+          "name": "dl_equiv",
+          "file": "lib/search/laws.disp",
+          "typeSig": "Equiv(List(A), DiffList(A))"
+        }
+      ],
+      "twoCellIds": [
+        "tc:list-difflist"
+      ]
+    },
+    {
+      "id": "hom:List:List:opt",
+      "dom": "List",
+      "cod": "List",
+      "kind": "opt",
+      "count": 1,
+      "label": "List.opt (10)",
+      "morphisms": [
+        {
+          "name": "List.opt (10)",
+          "file": "lib/list.opt.disp",
+          "typeSig": "List.rev · map · filter · append · …"
+        }
+      ],
+      "twoCellIds": [
+        "tc:list-opt"
+      ]
+    },
+    {
+      "id": "hom:List:Nat:opt",
+      "dom": "List",
+      "cod": "Nat",
+      "kind": "opt",
+      "count": 1,
+      "label": "Growth.opt (3)",
+      "morphisms": [
+        {
+          "name": "Growth.opt (3)",
+          "file": "lib/growth.opt.disp",
+          "typeSig": "sizes_upto · degree · all_zero"
+        }
+      ],
+      "twoCellIds": [
+        "tc:growth-opt"
+      ]
+    },
+    {
+      "id": "hom:List:Optimizer:fn",
+      "dom": "List",
+      "cod": "Optimizer",
+      "kind": "fn",
+      "count": 1,
+      "label": "Optimizer.best_of",
+      "morphisms": [
+        {
+          "name": "Optimizer.best_of",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(cands: List(Tree)) -> Optimizer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Pair:fn",
+      "dom": "List",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "Stopping.from_list",
+      "morphisms": [
+        {
+          "name": "Stopping.from_list",
+          "file": "lib/stream.disp",
+          "typeSig": "List(Tree) -> Pair(List(Tree) -> Nat)(UntilItemCoalg(List(Tree))(Tree))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:RoundOf:fn",
+      "dom": "List",
+      "cod": "RoundOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "Round.new",
+      "morphisms": [
+        {
+          "name": "Round.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] List(V) -> List(…(…)) -> Bool -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:SnocList:equiv",
+      "dom": "List",
+      "cod": "SnocList",
+      "kind": "equiv",
+      "count": 1,
+      "label": "snoc_equiv (≃)",
+      "morphisms": [
+        {
+          "name": "snoc_equiv",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "Equiv(List(Nat))(SnocList)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:list-snoc"
+      ]
+    },
+    {
+      "id": "hom:List:SnocList:fn",
+      "dom": "List",
+      "cod": "SnocList",
+      "kind": "fn",
+      "count": 1,
+      "label": "snoc_of_list",
+      "morphisms": [
+        {
+          "name": "snoc_of_list",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "List(Nat) -> SnocList"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:UntilItemCoalg:fn",
+      "dom": "List",
+      "cod": "UntilItemCoalg",
+      "kind": "fn",
+      "count": 1,
+      "label": "Items.from_list",
+      "morphisms": [
+        {
+          "name": "Items.from_list",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] List(V) -> UntilItemCoalg(List(V))(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:LT:Bool:fn",
+      "dom": "LT",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "List.contains",
+      "morphisms": [
+        {
+          "name": "List.contains",
+          "file": "lib/list.disp",
+          "typeSig": "LT -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:LT:LT:fn",
+      "dom": "LT",
+      "cod": "LT",
+      "kind": "fn",
+      "count": 1,
+      "label": "List.dedup",
+      "morphisms": [
+        {
+          "name": "List.dedup",
+          "file": "lib/list.disp",
+          "typeSig": "LT -> LT"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Machine:Bool:fn",
+      "dom": "Machine",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "Machine.is_finished",
+      "morphisms": [
+        {
+          "name": "Machine.is_finished",
+          "file": "lib/machine.disp",
+          "typeSig": "Machine -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Machine:Option:fn",
+      "dom": "Machine",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 1,
+      "label": "Machine.result",
+      "morphisms": [
+        {
+          "name": "Machine.result",
+          "file": "lib/machine.disp",
+          "typeSig": "Machine -> Option(Tree)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Machine:Tree:fn",
+      "dom": "Machine",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "Machine.unwrap_result",
+      "morphisms": [
+        {
+          "name": "Machine.unwrap_result",
+          "file": "lib/machine.disp",
+          "typeSig": "Machine -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:MergeStateOf:Bool:fn",
+      "dom": "MergeStateOf",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "MergeState.tainted",
+      "morphisms": [
+        {
+          "name": "MergeState.tainted",
+          "file": "lib/stream.disp",
+          "typeSig": "[S1] [S2] [V] …(…)(V) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:MergeStateOf:Step:fn",
+      "dom": "MergeStateOf",
+      "cod": "Step",
+      "kind": "fn",
+      "count": 1,
+      "label": "MergeState.ending",
+      "morphisms": [
+        {
+          "name": "MergeState.ending",
+          "file": "lib/stream.disp",
+          "typeSig": "[S1] [S2] [V] …(…)(V) -> …(…)(Unit)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModuleAST:Verdict:opt",
+      "dom": "ModuleAST",
+      "cod": "Verdict",
+      "kind": "opt",
+      "count": 1,
+      "label": "check_module_eff",
+      "morphisms": [
+        {
+          "name": "check_module_eff",
+          "file": "core/kernel.disp",
+          "typeSig": "ModuleAST -> Verdict (WTModule)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:kernel-jit"
+      ]
+    },
+    {
+      "id": "hom:Monoid:Category:fn",
+      "dom": "Monoid",
+      "cod": "Category",
+      "kind": "fn",
+      "count": 1,
+      "label": "Monoid.to_category",
+      "morphisms": [
+        {
+          "name": "Monoid.to_category",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(m: Monoid) -> Category(Unit)(_a -> _b -> Monoid.T(m))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Monoid:Semigroup:fn",
+      "dom": "Monoid",
+      "cod": "Semigroup",
+      "kind": "fn",
+      "count": 1,
+      "label": "Monoid.to_semigroup",
+      "morphisms": [
+        {
+          "name": "Monoid.to_semigroup",
+          "file": "lib/traits/algebra.disp",
+          "typeSig": "(m: Monoid) -> Semigroup"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:BinNat:equiv",
+      "dom": "Nat",
+      "cod": "BinNat",
+      "kind": "equiv",
+      "count": 1,
+      "label": "bin_equiv (≃)",
+      "morphisms": [
+        {
+          "name": "bin_equiv",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Equiv(Nat)(BinNat)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:nat-binnat"
+      ]
+    },
+    {
+      "id": "hom:Nat:Budget:fn",
+      "dom": "Nat",
+      "cod": "Budget",
+      "kind": "fn",
+      "count": 1,
+      "label": "Budget.new",
+      "morphisms": [
+        {
+          "name": "Budget.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] Nat -> St -> Budget(St)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Case:fn",
+      "dom": "Nat",
+      "cod": "Case",
+      "kind": "fn",
+      "count": 1,
+      "label": "Case.solve",
+      "morphisms": [
+        {
+          "name": "Case.solve",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(w: Nat) -> (L: Scorer) -> Case(Scorer)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Nat:opt",
+      "dom": "Nat",
+      "cod": "Nat",
+      "kind": "opt",
+      "count": 1,
+      "label": "Nat.opt (4)",
+      "morphisms": [
+        {
+          "name": "Nat.opt (4)",
+          "file": "lib/nat.opt.disp",
+          "typeSig": "Nat.add · dbl · sat_sub · chk_sub"
+        }
+      ],
+      "twoCellIds": [
+        "tc:nat-opt"
+      ]
+    },
+    {
+      "id": "hom:Nat:Option:fn",
+      "dom": "Nat",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 1,
+      "label": "Nat.checked_sub",
+      "morphisms": [
+        {
+          "name": "Nat.checked_sub",
+          "file": "lib/nat.disp",
+          "typeSig": "(a: Nat) -> (b: Nat) -> Option(Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:OptionT:fn",
+      "dom": "Nat",
+      "cod": "OptionT",
+      "kind": "fn",
+      "count": 1,
+      "label": "stream_refute",
+      "morphisms": [
+        {
+          "name": "stream_refute",
+          "file": "lib/guarded.disp",
+          "typeSig": "(A: Type_0) -> (fuel: Nat) -> (prop: A -> Bool) -> (s: Stream(A)) -> OptionT(Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Ordering:fn",
+      "dom": "Nat",
+      "cod": "Ordering",
+      "kind": "fn",
+      "count": 1,
+      "label": "Nat.cmp",
+      "morphisms": [
+        {
+          "name": "Nat.cmp",
+          "file": "lib/nat.disp",
+          "typeSig": "Nat -> Nat -> Ordering"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Scorer:fn",
+      "dom": "Nat",
+      "cod": "Scorer",
+      "kind": "fn",
+      "count": 1,
+      "label": "Scorer.scale",
+      "morphisms": [
+        {
+          "name": "Scorer.scale",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(w: Nat) -> (L: Scorer) -> Scorer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:U64:equiv",
+      "dom": "Nat",
+      "cod": "U64",
+      "kind": "equiv",
+      "count": 1,
+      "label": "u64_codec (≃)",
+      "morphisms": [
+        {
+          "name": "u64_codec",
+          "file": "lib/wasm/u64.disp",
+          "typeSig": "Codec(Nat, U64)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:nat-u64"
+      ]
+    },
+    {
+      "id": "hom:Nat:Val:fn",
+      "dom": "Nat",
+      "cod": "Val",
+      "kind": "fn",
+      "count": 1,
+      "label": "v_sym",
+      "morphisms": [
+        {
+          "name": "v_sym",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Nat -> Val"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:NatList:Nat:fn",
+      "dom": "NatList",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "list_len",
+      "morphisms": [
+        {
+          "name": "list_len",
+          "file": "lib/data.disp",
+          "typeSig": "NatList -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Option:Tree:fn",
+      "dom": "Option",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "Early.unwrap",
+      "morphisms": [
+        {
+          "name": "Early.unwrap",
+          "file": "lib/early.disp",
+          "typeSig": "[A] [R] Option(A) -> R -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:OptionT:OptionT:fn",
+      "dom": "OptionT",
+      "cod": "OptionT",
+      "kind": "fn",
+      "count": 1,
+      "label": "option_map",
+      "morphisms": [
+        {
+          "name": "option_map",
+          "file": "lib/data.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> A -> B -> OptionT(A) -> OptionT(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Pair:Emit:fn",
+      "dom": "Pair",
+      "cod": "Emit",
+      "kind": "fn",
+      "count": 1,
+      "label": "Trees.step",
+      "morphisms": [
+        {
+          "name": "Trees.step",
+          "file": "lib/trees.disp",
+          "typeSig": "Pair(List(List(Tree)))(List(Tree)) -> Emit(Tree)(Pair(List(…(…)))(List(Tree)))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Pair:PathPair:fn",
+      "dom": "Pair",
+      "cod": "PathPair",
+      "kind": "fn",
+      "count": 1,
+      "label": "path_pair_refl",
+      "morphisms": [
+        {
+          "name": "path_pair_refl",
+          "file": "lib/eq.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (p: Pair(A)(B)) -> PathPair(A)(B)(p)(p)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ParseAlg:Tree:fn",
+      "dom": "ParseAlg",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "eval_syn",
+      "morphisms": [
+        {
+          "name": "eval_syn",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(alg: ParseAlg) -> Syn -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:PathI:Pair:fn",
+      "dom": "PathI",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "S1_loop_endpoints",
+      "morphisms": [
+        {
+          "name": "S1_loop_endpoints",
+          "file": "lib/cubical.disp",
+          "typeSig": "(C: Type_0) -> (base: C) -> (loop: PathI(C)(base)(base)) -> Pair(Eq(…(…))(base))(Eq(…(…)(loop))(base))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:PathI:PathI:fn",
+      "dom": "PathI",
+      "cod": "PathI",
+      "kind": "fn",
+      "count": 1,
+      "label": "pathI_sym",
+      "morphisms": [
+        {
+          "name": "pathI_sym",
+          "file": "lib/cubical.disp",
+          "typeSig": "(A: Type_0) -> (x: A) -> (y: A) -> PathI(A)(x)(y) -> PathI(A)(y)(x)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Poll:Option:fn",
+      "dom": "Poll",
+      "cod": "Option",
+      "kind": "fn",
+      "count": 1,
+      "label": "Poll.value",
+      "morphisms": [
+        {
+          "name": "Poll.value",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] Poll(V) -> Option(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Result:Early:functor",
+      "dom": "Result",
+      "cod": "Early",
+      "kind": "functor",
+      "count": 1,
+      "label": "Early.lift",
+      "morphisms": [
+        {
+          "name": "Early.lift",
+          "file": "lib/early.disp",
+          "typeSig": "Result(A, E) -> Early(A)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:early-unify"
+      ]
+    },
+    {
+      "id": "hom:Result:Either:functor",
+      "dom": "Result",
+      "cod": "Either",
+      "kind": "functor",
+      "count": 1,
+      "label": "Result.to_either",
+      "morphisms": [
+        {
+          "name": "Result.to_either",
+          "file": "lib/either.disp",
+          "typeSig": "[T] [E] Result(T)(E) -> Either(E)(T)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Result:Tree:fn",
+      "dom": "Result",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "Early.unwrap_ok",
+      "morphisms": [
+        {
+          "name": "Early.unwrap_ok",
+          "file": "lib/early.disp",
+          "typeSig": "[T] [E] [R] …(…)(E) -> … -> … -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ResultT:ResultT:fn",
+      "dom": "ResultT",
+      "cod": "ResultT",
+      "kind": "fn",
+      "count": 1,
+      "label": "result_map",
+      "morphisms": [
+        {
+          "name": "result_map",
+          "file": "lib/data.disp",
+          "typeSig": "(T: Type_0) -> (U: Type_0) -> (E: Type_0) -> T -> U -> ResultT(T)(E) -> ResultT(U)(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RoundOf:Bool:fn",
+      "dom": "RoundOf",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "Round.dropped_spent",
+      "morphisms": [
+        {
+          "name": "Round.dropped_spent",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] RoundOf(St)(V) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RunMachine:List:fn",
+      "dom": "RunMachine",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "Machine.stack",
+      "morphisms": [
+        {
+          "name": "Machine.stack",
+          "file": "lib/machine.disp",
+          "typeSig": "RunMachine -> List(MFrame)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RunningItemStep:Poll:fn",
+      "dom": "RunningItemStep",
+      "cod": "Poll",
+      "kind": "fn",
+      "count": 1,
+      "label": "Items.step_draw",
+      "morphisms": [
+        {
+          "name": "Items.step_draw",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [X] RunningItemStep(V)(X) -> Poll(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Score:Scorer:fn",
+      "dom": "Score",
+      "cod": "Scorer",
+      "kind": "fn",
+      "count": 1,
+      "label": "Scorer.under",
+      "morphisms": [
+        {
+          "name": "Scorer.under",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(bound: Score) -> (L: Scorer) -> Scorer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Scorer:Scorer:fn",
+      "dom": "Scorer",
+      "cod": "Scorer",
+      "kind": "fn",
+      "count": 1,
+      "label": "Scorer.add",
+      "morphisms": [
+        {
+          "name": "Scorer.add",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(a: Scorer) -> (b: Scorer) -> Scorer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:SnocList:List:fn",
+      "dom": "SnocList",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "snoc_to_list",
+      "morphisms": [
+        {
+          "name": "snoc_to_list",
+          "file": "lib/search/repr_difflist.disp",
+          "typeSig": "SnocList -> List(Nat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:SoundPredKernel:Bool:fn",
+      "dom": "SoundPredKernel",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "run_sound_kernel",
+      "morphisms": [
+        {
+          "name": "run_sound_kernel",
+          "file": "lib/cert.disp",
+          "typeSig": "SoundPredKernel -> Tree -> Bool -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:SoundPredKernel:SoundPredKernel:fn",
+      "dom": "SoundPredKernel",
+      "cod": "SoundPredKernel",
+      "kind": "fn",
+      "count": 1,
+      "label": "and_kernel",
+      "morphisms": [
+        {
+          "name": "and_kernel",
+          "file": "lib/cert.disp",
+          "typeSig": "SoundPredKernel -> SoundPredKernel -> SoundPredKernel"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:St:EmitCoalg:fn",
+      "dom": "St",
+      "cod": "EmitCoalg",
+      "kind": "fn",
+      "count": 1,
+      "label": "Stream.new",
+      "morphisms": [
+        {
+          "name": "Stream.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [T] St -> …(…)(St) -> St -> …(…)(T)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:St:Pair:fn",
+      "dom": "St",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "Items.new",
+      "morphisms": [
+        {
+          "name": "Items.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] St -> …(…)(St) -> St -> …(…)(…(…))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:St:TaskCoalg:fn",
+      "dom": "St",
+      "cod": "TaskCoalg",
+      "kind": "fn",
+      "count": 1,
+      "label": "Task.new",
+      "morphisms": [
+        {
+          "name": "Task.new",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [R] St -> …(…)(St) -> St -> …(…)(R)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Step:Bool:fn",
+      "dom": "Step",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "Step.is_finished",
+      "morphisms": [
+        {
+          "name": "Step.is_finished",
+          "file": "lib/stream.disp",
+          "typeSig": "[R] [X] Step(R)(X) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Step:ItemStep:fn",
+      "dom": "Step",
+      "cod": "ItemStep",
+      "kind": "fn",
+      "count": 1,
+      "label": "Budget.ending",
+      "morphisms": [
+        {
+          "name": "Budget.ending",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] [X] Step(Unit)(…(…)(X)) -> ItemStep(V)(X)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Str:List:fn",
+      "dom": "Str",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "close_with_escape",
+      "morphisms": [
+        {
+          "name": "close_with_escape",
+          "file": "lib/syntax/syn.disp",
+          "typeSig": "(cmt: Str) -> (g: List(Pair(Str)(Syn))) -> List(Pair(Str)(Syn))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:TakenOf:List:fn",
+      "dom": "TakenOf",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "Taken.items",
+      "morphisms": [
+        {
+          "name": "Taken.items",
+          "file": "lib/stream.disp",
+          "typeSig": "[St] [V] TakenOf(St)(V) -> List(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Case:fn",
+      "dom": "Tree",
+      "cod": "Case",
+      "kind": "fn",
+      "count": 1,
+      "label": "Case.expect",
+      "morphisms": [
+        {
+          "name": "Case.expect",
+          "file": "lib/search/scorer.disp",
+          "typeSig": "(input: Tree) -> (output: Tree) -> Case(Tree)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Machine:opt",
+      "dom": "Tree",
+      "cod": "Machine",
+      "kind": "opt",
+      "count": 1,
+      "label": "m_step_env",
+      "morphisms": [
+        {
+          "name": "m_step_env",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Machine (CallMemo JIT)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:sym-machine"
+      ]
+    },
+    {
+      "id": "hom:Tree:Nat:fn",
+      "dom": "Tree",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "eg_op_cost",
+      "morphisms": [
+        {
+          "name": "eg_op_cost",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "Tree -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Ordering:fn",
+      "dom": "Tree",
+      "cod": "Ordering",
+      "kind": "fn",
+      "count": 1,
+      "label": "tree_cmp",
+      "morphisms": [
+        {
+          "name": "tree_cmp",
+          "file": "lib/cmp.disp",
+          "typeSig": "Tree -> Tree -> Ordering"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:ViewFn2:fn",
+      "dom": "Tree",
+      "cod": "ViewFn2",
+      "kind": "fn",
+      "count": 1,
+      "label": "View.of_equiv2",
+      "morphisms": [
+        {
+          "name": "View.of_equiv2",
+          "file": "lib/search/refine.disp",
+          "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (C: SetType_0) -> (D: SetType_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> A -> C) -> (g: B -> B -> D) -> (comm: (a: A) -> (b: A) -> Eq(….fst(…(…)))(g(…(…))(….fst(b)))) -> ViewFn2(A)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:U64:Machine:opt",
+      "dom": "U64",
+      "cod": "Machine",
+      "kind": "opt",
+      "count": 1,
+      "label": "Cranelift JIT (20)",
+      "morphisms": [
+        {
+          "name": "Cranelift JIT (20)",
+          "file": "scripts/opt-build.ts",
+          "typeSig": "WInstr -> Cranelift native (v128)"
+        }
+      ],
+      "twoCellIds": [
+        "tc:cranelift-jit"
+      ]
+    },
+    {
+      "id": "hom:Unit:Bool:fn",
+      "dom": "Unit",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "unit_eq",
+      "morphisms": [
+        {
+          "name": "unit_eq",
+          "file": "lib/worlds.disp",
+          "typeSig": "Unit -> Unit -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Unit:MonoidOn:fn",
+      "dom": "Unit",
+      "cod": "MonoidOn",
+      "kind": "fn",
+      "count": 1,
+      "label": "BinNatAddMonoidOn",
+      "morphisms": [
+        {
+          "name": "BinNatAddMonoidOn",
+          "file": "lib/search/repr_binnat.disp",
+          "typeSig": "Unit -> MonoidOn(BinNat)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:V:Poll:fn",
+      "dom": "V",
+      "cod": "Poll",
+      "kind": "fn",
+      "count": 1,
+      "label": "Yield",
+      "morphisms": [
+        {
+          "name": "Yield",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] V -> Poll(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Verdict:Verdict:fn",
+      "dom": "Verdict",
+      "cod": "Verdict",
+      "kind": "fn",
+      "count": 1,
+      "label": "Verdict.flat",
+      "morphisms": [
+        {
+          "name": "Verdict.flat",
+          "file": "lib/verdict.disp",
+          "typeSig": "Verdict -> Verdict"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:YieldPoll:V:fn",
+      "dom": "YieldPoll",
+      "cod": "V",
+      "kind": "fn",
+      "count": 1,
+      "label": "Poll.unwrap",
+      "morphisms": [
+        {
+          "name": "Poll.unwrap",
+          "file": "lib/stream.disp",
+          "typeSig": "[V] YieldPoll(V) -> V"
+        }
+      ],
+      "twoCellIds": []
+    }
+  ],
+  "twoCells": [
+    {
+      "id": "tc:nat-u64",
+      "name": "Nat.add ⇒ Wasm.add_checked",
+      "category": "repr-codec",
+      "dom": "Nat",
+      "cod": "U64",
+      "trust": "PROVED",
+      "speedup": "7,500×–1.6M× (6 ns)",
+      "witness": "certify_u64_codec (lib/wasm/proofs.disp)",
+      "file": "lib/wasm/proofs.disp",
+      "square": {
+        "tl": "Nat × Nat",
+        "tr": "Nat",
+        "bl": "U64 × U64",
+        "br": "U64",
+        "top": "Nat.add (Peano spec)",
+        "bot": "Wasm.add_checked (ovf trap)",
+        "left": "nat_to_u64 ≃",
+        "right": "u64_to_nat ≃"
+      },
+      "specCode": "rec add : Nat -> Nat -> Nat := {a, b} => match a { Z => b, S(n) => S(add(n, b)) }",
+      "optCode": "WInstr.AddU64 (Cranelift native JIT) with overflow trap → exact Peano fallback"
+    },
+    {
+      "id": "tc:nat-opt",
+      "name": "Nat.opt (add · dbl · sat_sub · chk_sub)",
+      "category": "opt-rewrite",
+      "dom": "Nat",
+      "cod": "Nat",
+      "trust": "PROVED",
+      "speedup": "4 verified .opt.disp rewrites",
+      "witness": "pf_nat_add · pf_nat_dbl · pf_nat_sat_sub · pf_nat_chk_sub",
+      "file": "lib/nat.opt.disp",
+      "square": {
+        "tl": "Nat × Nat",
+        "tr": "Nat",
+        "bl": "Nat × Nat",
+        "br": "Nat",
+        "top": "Nat.{add, dbl, sub} (spec)",
+        "bot": "nat_*_fast (lib/nat.opt.disp)",
+        "left": "id",
+        "right": "id"
+      },
+      "specCode": "lib/nat.disp :: Nat.add, Nat.dbl, Nat.saturating_sub, Nat.checked_sub",
+      "optCode": "lib/nat.opt.disp :: guard-checked verified replacements (pf_nat_add, pf_nat_dbl, …)"
+    },
+    {
+      "id": "tc:nat-binnat",
+      "name": "Nat ≃ BinNat Transport",
+      "category": "equiv-transport",
+      "dom": "Nat",
+      "cod": "BinNat",
+      "trust": "PROVED",
+      "speedup": "O(n) → O(log n) arithmetic",
+      "witness": "bin_equiv : Equiv(Nat, BinNat)",
+      "file": "lib/search/repr_binnat.disp",
+      "square": {
+        "tl": "Nat",
+        "tr": "Nat",
+        "bl": "BinNat",
+        "br": "BinNat",
+        "top": "Nat.dbl (unary O(n))",
+        "bot": "bin_dbl (bit-shift O(1))",
+        "left": "to_bin ≃",
+        "right": "from_bin ≃"
+      },
+      "specCode": "bin_equiv : Equiv(Nat, BinNat)   // lib/search/repr_binnat.disp",
+      "optCode": "conjugate(bin_equiv, bin_dbl) == Nat.dbl  (transported across isomorphism)"
+    },
+    {
+      "id": "tc:list-difflist",
+      "name": "List.rev ⇒ DiffList / rev_acc",
+      "category": "repr-codec",
+      "dom": "List",
+      "cod": "DiffList",
+      "trust": "PROVED",
+      "speedup": "11.8×–581× (O(n²) → O(n))",
+      "witness": "T_dl_append_equiv · pf_rev (lib/list.opt.disp)",
+      "file": "lib/search/laws.disp",
+      "square": {
+        "tl": "List(A)",
+        "tr": "List(A)",
+        "bl": "DiffList(A)",
+        "br": "List(A)",
+        "top": "List.rev (append spec)",
+        "bot": "rev_acc / DiffList (O(n))",
+        "left": "dl_from ≃",
+        "right": "dl_to ≃"
+      },
+      "specCode": "List.rev(cons(x, xs)) = List.append(List.rev(xs), [x])   // O(n²)",
+      "optCode": "rev_fast(xs) = rev_acc(xs, [])  [proved via pf_rev + T_rev_inv + e-graph DiffList]"
+    },
+    {
+      "id": "tc:list-snoc",
+      "name": "List ≃ SnocList Isomorphism",
+      "category": "equiv-transport",
+      "dom": "List",
+      "cod": "SnocList",
+      "trust": "PROVED",
+      "speedup": "O(n) → O(1) snoc append",
+      "witness": "snoc_equiv : Equiv(List(Nat), SnocList)",
+      "file": "lib/search/repr_difflist.disp",
+      "square": {
+        "tl": "List(Nat)",
+        "tr": "List(Nat)",
+        "bl": "SnocList",
+        "br": "SnocList",
+        "top": "List.snoc (O(n) traversal)",
+        "bot": "Snoc(xs, x) (O(1) ctor)",
+        "left": "list_to_snoc ≃",
+        "right": "snoc_to_list ≃"
+      },
+      "specCode": "snoc_equiv : Equiv(List(Nat), SnocList)  // lib/search/repr_difflist.disp",
+      "optCode": "snoc_to_list(Snoc(xs, x)) == List.append(snoc_to_list(xs), [x])"
+    },
+    {
+      "id": "tc:list-opt",
+      "name": "List.opt (10 verified rewrites)",
+      "category": "opt-rewrite",
+      "dom": "List",
+      "cod": "List",
+      "trust": "PROVED",
+      "speedup": "10 guard-verified .opt.disp rewrites",
+      "witness": "pf_rev · pf_map · pf_filter · pf_app · pf_flatten · pf_len",
+      "file": "lib/list.opt.disp",
+      "square": {
+        "tl": "List(A)",
+        "tr": "List(B)",
+        "bl": "List(A)",
+        "br": "List(B)",
+        "top": "List.{map, filter, append, rev, flatten}",
+        "bot": "*_fast (lib/list.opt.disp)",
+        "left": "id",
+        "right": "id"
+      },
+      "specCode": "lib/list.disp :: declarative structural recursion specs",
+      "optCode": "lib/list.opt.disp :: 10 guard-proved fast implementations (all, any, contains, rev, …)"
+    },
+    {
+      "id": "tc:growth-opt",
+      "name": "Growth.opt (sizes_upto · degree · all_zero)",
+      "category": "opt-rewrite",
+      "dom": "List",
+      "cod": "Nat",
+      "trust": "PROVED",
+      "speedup": "3 accumulator-fused rewrites",
+      "witness": "pf_sizes · pf_degree · pf_all_zero (lib/growth.opt.disp)",
+      "file": "lib/growth.opt.disp",
+      "square": {
+        "tl": "List(Nat)",
+        "tr": "Nat",
+        "bl": "List(Nat)",
+        "br": "Nat",
+        "top": "degree / sizes_upto (spec)",
+        "bot": "degree_fast / sizes_fast",
+        "left": "id",
+        "right": "id"
+      },
+      "specCode": "lib/growth.disp :: polynomial degree & growth-size specs",
+      "optCode": "lib/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof"
+    },
+    {
+      "id": "tc:cranelift-jit",
+      "name": "U64 / Wasm ⇒ Cranelift Native JIT (20 views)",
+      "category": "jit-refinement",
+      "dom": "U64",
+      "cod": "Machine",
+      "trust": "TESTED",
+      "speedup": "1.4×–336× vs JS (6.1× v128 SIMD)",
+      "witness": "disp:Wasm.exec ~ ext:wasm-cranelift (opt:build 3.1s)",
+      "file": "scripts/opt-build.ts",
+      "square": {
+        "tl": "WInstr (Disp AST)",
+        "tr": "U64 / f64",
+        "bl": "Cranelift IR",
+        "br": "x86_64 / v128",
+        "top": "Wasm.exec (graded spec)",
+        "bot": "Cranelift JIT (scalar + v128 SIMD)",
+        "left": "lower_ssa",
+        "right": "readback"
+      },
+      "specCode": "lib/wasm/eval.disp :: graded Wasm interpreter (reference semantics)",
+      "optCode": "evaluators/wasm-eval/crate/src/wasm/jit.rs :: Cranelift 0.138 JIT + 16-reg v128 SIMD"
+    },
+    {
+      "id": "tc:kernel-jit",
+      "name": "check_module_eff ⇒ Cranelift WTModule + .dag.gz",
+      "category": "jit-refinement",
+      "dom": "ModuleAST",
+      "cod": "Verdict",
+      "trust": "TESTED",
+      "speedup": "1.16× uncached · 221× cached snapshot",
+      "witness": "Merkle SHA-256 + core/kernel.lock.json",
+      "file": "core/kernel.disp",
+      "square": {
+        "tl": "ModuleAST",
+        "tr": "Verdict",
+        "bl": "TreeHandle (.dag.gz)",
+        "br": "WTResult",
+        "top": "check_module_eff (core/kernel)",
+        "bot": "Cranelift WTModule + GraphStore cache",
+        "left": "intern_dag",
+        "right": "readback"
+      },
+      "specCode": "core/kernel.disp :: check_module_eff (stratified effect-row typechecker)",
+      "optCode": "scripts/opt-build.ts + src/graph/unison.ts (.dag.gz snapshot hydration in 34ms)"
+    },
+    {
+      "id": "tc:sym-machine",
+      "name": "m_step_env ⇒ Cranelift CallMemo",
+      "category": "jit-refinement",
+      "dom": "Tree",
+      "cod": "Machine",
+      "trust": "TESTED",
+      "speedup": "-23% reducer steps",
+      "witness": "disp:Machine ~ ext:wasm-cranelift",
+      "file": "core/sym_machine.disp",
+      "square": {
+        "tl": "Tree (Env × Term)",
+        "tr": "Machine (Val)",
+        "bl": "TreeHandle",
+        "br": "WTVal",
+        "top": "m_step_env / eval_goal",
+        "bot": "Cranelift WTModule (CallMemo)",
+        "left": "tree_handle",
+        "right": "readback"
+      },
+      "specCode": "core/sym_machine.disp :: symbolic evaluator step & goal solver",
+      "optCode": "evaluators/wasm-eval/flywheel/kernel-accel.ts :: compiled WTModule view"
+    },
+    {
+      "id": "tc:early-unify",
+      "name": "Option / Result ⇒ Early Effect Unification",
+      "category": "eq-law",
+      "dom": "Result",
+      "cod": "Early",
+      "trust": "PROVED",
+      "speedup": "Unified let? / unless / scoped return",
+      "witness": "Prism lifting + Handler composition (lib/early.disp)",
+      "file": "lib/early.disp",
+      "square": {
+        "tl": "Option(A) / Result(A, E)",
+        "tr": "Option(B) / Result(B, E)",
+        "bl": "Free(Early, A)",
+        "br": "Free(Early, B)",
+        "top": "opt_and_then / result_and_then",
+        "bot": "Early.run (handle + Prism lift)",
+        "left": "Early.ret / lift",
+        "right": "Early.handler"
+      },
+      "specCode": "lib/option.disp & lib/result.disp :: nested match / and_then chains",
+      "optCode": "lib/early.disp :: algebraic Early effect with `+` union & Prism lifting"
+    }
+  ],
+  "optEntries": [
+    {
+      "name": "sizes_upto",
+      "file": "lib/growth.opt.disp",
+      "line": 25
+    },
+    {
+      "name": "all_zero",
+      "file": "lib/growth.opt.disp",
+      "line": 34
+    },
+    {
+      "name": "degree",
+      "file": "lib/growth.opt.disp",
+      "line": 42
+    },
+    {
+      "name": "List.is_empty",
+      "file": "lib/list.opt.disp",
+      "line": 16
+    },
+    {
+      "name": "List.len",
+      "file": "lib/list.opt.disp",
+      "line": 22
+    },
+    {
+      "name": "List.append",
+      "file": "lib/list.opt.disp",
+      "line": 28
+    },
+    {
+      "name": "List.map",
+      "file": "lib/list.opt.disp",
+      "line": 34
+    },
+    {
+      "name": "List.filter",
+      "file": "lib/list.opt.disp",
+      "line": 43
+    },
+    {
+      "name": "List.all",
+      "file": "lib/list.opt.disp",
+      "line": 52
+    },
+    {
+      "name": "List.any",
+      "file": "lib/list.opt.disp",
+      "line": 61
+    },
+    {
+      "name": "List.contains",
+      "file": "lib/list.opt.disp",
+      "line": 68
+    },
+    {
+      "name": "List.flatten",
+      "file": "lib/list.opt.disp",
+      "line": 77
+    },
+    {
+      "name": "List.rev",
+      "file": "lib/list.opt.disp",
+      "line": 93
+    },
+    {
+      "name": "Nat.add",
+      "file": "lib/nat.opt.disp",
+      "line": 14
+    },
+    {
+      "name": "Nat.dbl",
+      "file": "lib/nat.opt.disp",
+      "line": 30
+    },
+    {
+      "name": "Nat.saturating_sub",
+      "file": "lib/nat.opt.disp",
+      "line": 39
+    },
+    {
+      "name": "Nat.checked_sub",
+      "file": "lib/nat.opt.disp",
+      "line": 48
+    }
+  ]
+}

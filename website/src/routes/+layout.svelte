@@ -266,6 +266,7 @@
   const links = [
     { label: "Learn", href: `${base}/learn/`, route: "/learn" },
     { label: "Playground", href: `${base}/playground/`, route: "/playground" },
+    { label: "Status", href: `${base}/status/`, route: "/status" },
     { label: "Evaluators", href: `${base}/evaluators/`, route: "/evaluators" },
     { label: "Compare", href: `${base}/compare/`, route: "/compare" },
     { label: "Git", href: REPO, external: true },
@@ -584,6 +585,7 @@
         <h4>Explore</h4>
         <a href="{base}/learn/">Learn</a>
         <a href="{base}/playground/">Playground</a>
+        <a href="{base}/status/">Status</a>
         <a href="{base}/evaluators/">Evaluators</a>
         <a href="{base}/compare/">Compare</a>
       </div>
