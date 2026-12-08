@@ -8,123 +8,121 @@
 // Flywheel compiles and kernel-certifies every export to native WebAssembly 1.0 / Cranelift JIT.
 // Matches `src/elab/cir.ts` tag-for-tag and combinator-for-combinator.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../list.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
 
-	// ---- 1. Constructors (shared between `PreCir` and `FlatCir`; `CLam` is only in `PreCir`)
-	cir_lit :: {v : Tree} -> Tree :=> pair("CLit", v)
-	cir_var :: {name : Tree} -> Tree :=> pair("CVar", name)
-	cir_app :: {f : Tree, x : Tree} -> Tree :=> pair("CApp", pair(f, x))
-	cir_lam :: {name : Tree, body : Tree} -> Tree :=> pair("CLam", pair(name, body))
-	CIR_S :: Tree := pair("CS", t)
-	CIR_K :: Tree := pair("CK", t)
-	CIR_I :: Tree := pair("CI", t)
+// ---- 1. Constructors (shared between `PreCir` and `FlatCir`; `CLam` is only in `PreCir`)
+raw cir_lit :: {v : Tree} -> Tree :=> pair("CLit", v)
+raw cir_var :: {name : Tree} -> Tree :=> pair("CVar", name)
+raw cir_app :: {f : Tree, x : Tree} -> Tree :=> pair("CApp", pair(f, x))
+raw cir_lam :: {name : Tree, body : Tree} -> Tree :=> pair("CLam", pair(name, body))
+raw CIR_S :: Tree := pair("CS", t)
+raw CIR_K :: Tree := pair("CK", t)
+raw CIR_I :: Tree := pair("CI", t)
 
-	// ---- 2. First-order list helpers (`FO_IR` clean, zero `map`/`any` closures)
-	let rec str_in_list := {xs, target} =>
-		if (xs.is_nil) { false }
-		else if (xs.head == target) { true }
-		else { str_in_list(xs.tail, target) }
+// ---- 2. First-order list helpers (`FO_IR` clean, zero `map`/`any` closures)
+raw let rec str_in_list := {xs, target} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == target) { true }
+	else { str_in_list(xs.tail, target) }
 
-	let rec fo_rev_acc := {xs, acc} =>
-		if (xs.is_nil) { acc } else { fo_rev_acc(xs.tail, cons(xs.head, acc)) }
+raw let rec fo_rev_acc := {xs, acc} =>
+	if (xs.is_nil) { acc } else { fo_rev_acc(xs.tail, cons(xs.head, acc)) }
 
-	let rec assoc_get := {env, key} =>
-		if (env.is_nil) { pair("None", t) }
-		else if (env.head.fst == key) { pair("Some", env.head.snd) }
-		else { assoc_get(env.tail, key) }
+raw let rec assoc_get := {env, key} =>
+	if (env.is_nil) { pair("None", t) }
+	else if (env.head.fst == key) { pair("Some", env.head.snd) }
+	else { assoc_get(env.tail, key) }
 
-	// ---- 3. Free-variable queries (`cir_contains_free`, `cir_collect_free_vars`)
+// ---- 3. Free-variable queries (`cir_contains_free`, `cir_collect_free_vars`)
 
-	/// True iff `name` occurs free in `e` (`PreCir` or `FlatCir`).
-	rec cir_contains_free :: {e : Tree, name : Tree} -> Bool :=> {
-		let (tag, pay) := e
-		if (tag == "CVar") { pay == name }
-		else if (tag == "CApp") {
-			if (cir_contains_free(pay.fst, name)) { true }
-			else { cir_contains_free(pay.snd, name) }
-		}
-		else if (tag == "CLam") {
-			if (pay.fst == name) { false }
-			else { cir_contains_free(pay.snd, name) }
-		}
-		else { false }
+/// True iff `name` occurs free in `e` (`PreCir` or `FlatCir`).
+raw rec cir_contains_free :: {e : Tree, name : Tree} -> Bool :=> {
+	let (tag, pay) := e
+	if (tag == "CVar") { pay == name }
+	else if (tag == "CApp") {
+		if (cir_contains_free(pay.fst, name)) { true }
+		else { cir_contains_free(pay.snd, name) }
 	}
-
-	let rec collect_fvs_go := {e, bound, seen_rev} => {
-		let (tag, pay) := e
-		if (tag == "CVar") {
-			if (str_in_list(bound, pay) || str_in_list(seen_rev, pay)) { seen_rev }
-			else { cons(pay, seen_rev) }
-		}
-		else if (tag == "CApp") {
-			let s1 := collect_fvs_go(pay.fst, bound, seen_rev)
-			collect_fvs_go(pay.snd, bound, s1)
-		}
-		else if (tag == "CLam") {
-			collect_fvs_go(pay.snd, cons(pay.fst, bound), seen_rev)
-		}
-		else { seen_rev }
+	else if (tag == "CLam") {
+		if (pay.fst == name) { false }
+		else { cir_contains_free(pay.snd, name) }
 	}
+	else { false }
+}
 
-	/// Collect free variable names of `e` in stable first-occurrence order (matches `cir.ts:collectFreeVars`).
-	cir_collect_free_vars :: {e : Tree, bound : List(Tree)} -> List(Tree) :=>
-		fo_rev_acc(collect_fvs_go(e, bound, []), [])
-
-	// ---- 4. Simultaneous variable substitution on `FlatCir` (lambda-free)
-
-	/// Replace each free `CVar(k)` bound in `env : List(Pair(Name, FlatCir))` with its mapped `FlatCir`.
-	rec cir_subst_flat :: {e : Tree, env : List(Tree)} -> Tree :=> {
-		let (tag, pay) := e
-		if (tag == "CVar") {
-			let hit := assoc_get(env, pay)
-			if (hit.fst == "Some") { hit.snd } else { e }
-		}
-		else if (tag == "CApp") {
-			cir_app(cir_subst_flat(pay.fst, env), cir_subst_flat(pay.snd, env))
-		}
-		else { e }
+raw let rec collect_fvs_go := {e, bound, seen_rev} => {
+	let (tag, pay) := e
+	if (tag == "CVar") {
+		if (str_in_list(bound, pay) || str_in_list(seen_rev, pay)) { seen_rev }
+		else { cons(pay, seen_rev) }
 	}
+	else if (tag == "CApp") {
+		let s1 := collect_fvs_go(pay.fst, bound, seen_rev)
+		collect_fvs_go(pay.snd, bound, s1)
+	}
+	else if (tag == "CLam") {
+		collect_fvs_go(pay.snd, cons(pay.fst, bound), seen_rev)
+	}
+	else { seen_rev }
+}
 
-	// ---- 5. Canonical Tree-Calculus Combinator Emission (`FlatCir -> Tree`)
-	// Matches `src/elab/cir.ts:cirToTree` bit-for-bit:
-	//   I = fork(fork(leaf, leaf), leaf)
-	//   K = stem(leaf)
-	//   S = fork(stem(fork(leaf, leaf)), leaf)
-	//   App(App(S, x), y) -> fork(stem(emit(x)), emit(y))
-	//   App(App(K, x), y) -> emit(x)
-	//   App(K, x)         -> fork(leaf, emit(x))
-	//   App(I, x)         -> emit(x)
-	//   App(S, x)         -> stem(stem(emit(x)))
-	//   App(f, x)         -> emit(f)(emit(x))
+/// Collect free variable names of `e` in stable first-occurrence order (matches `cir.ts:collectFreeVars`).
+raw cir_collect_free_vars :: {e : Tree, bound : List(Tree)} -> List(Tree) :=>
+	fo_rev_acc(collect_fvs_go(e, bound, []), [])
 
-	let TREE_I := t(t(t, t), t)
-	let TREE_K := t(t)
-	let TREE_S := t(t(t(t, t)), t)
+// ---- 4. Simultaneous variable substitution on `FlatCir` (lambda-free)
 
-	/// Lower a lambda-free `FlatCir` term to its exact canonical tree-calculus `Tree`.
-	rec cir_to_tree :: {e : Tree} -> Tree :=> {
-		let (tag, pay) := e
-		if (tag == "CLit") { pay }
-		else if (tag == "CI") { TREE_I }
-		else if (tag == "CK") { TREE_K }
-		else if (tag == "CS") { TREE_S }
-		else if (tag == "CApp") {
-			let (f, x) := pay
-			let (ft, fpay) := f
-			if (ft == "CApp") {
-				let (ff, fx) := fpay
-				let fft := ff.fst
-				if (fft == "CS") { t(t(cir_to_tree(fx)), cir_to_tree(x)) }
-				else if (fft == "CK") { cir_to_tree(fx) }
-				else { cir_to_tree(f)(cir_to_tree(x)) }
-			}
-			else if (ft == "CK") { t(t, cir_to_tree(x)) }
-			else if (ft == "CI") { cir_to_tree(x) }
-			else if (ft == "CS") { t(t(cir_to_tree(x))) }
+/// Replace each free `CVar(k)` bound in `env : List(Pair(Name, FlatCir))` with its mapped `FlatCir`.
+raw rec cir_subst_flat :: {e : Tree, env : List(Tree)} -> Tree :=> {
+	let (tag, pay) := e
+	if (tag == "CVar") {
+		let hit := assoc_get(env, pay)
+		if (hit.fst == "Some") { hit.snd } else { e }
+	}
+	else if (tag == "CApp") {
+		cir_app(cir_subst_flat(pay.fst, env), cir_subst_flat(pay.snd, env))
+	}
+	else { e }
+}
+
+// ---- 5. Canonical Tree-Calculus Combinator Emission (`FlatCir -> Tree`)
+// Matches `src/elab/cir.ts:cirToTree` bit-for-bit:
+//   I = fork(fork(leaf, leaf), leaf)
+//   K = stem(leaf)
+//   S = fork(stem(fork(leaf, leaf)), leaf)
+//   App(App(S, x), y) -> fork(stem(emit(x)), emit(y))
+//   App(App(K, x), y) -> emit(x)
+//   App(K, x)         -> fork(leaf, emit(x))
+//   App(I, x)         -> emit(x)
+//   App(S, x)         -> stem(stem(emit(x)))
+//   App(f, x)         -> emit(f)(emit(x))
+
+raw let TREE_I := t(t(t, t), t)
+raw let TREE_K := t(t)
+raw let TREE_S := t(t(t(t, t)), t)
+
+/// Lower a lambda-free `FlatCir` term to its exact canonical tree-calculus `Tree`.
+raw rec cir_to_tree :: {e : Tree} -> Tree :=> {
+	let (tag, pay) := e
+	if (tag == "CLit") { pay }
+	else if (tag == "CI") { TREE_I }
+	else if (tag == "CK") { TREE_K }
+	else if (tag == "CS") { TREE_S }
+	else if (tag == "CApp") {
+		let (f, x) := pay
+		let (ft, fpay) := f
+		if (ft == "CApp") {
+			let (ff, fx) := fpay
+			let fft := ff.fst
+			if (fft == "CS") { t(t(cir_to_tree(fx)), cir_to_tree(x)) }
+			else if (fft == "CK") { cir_to_tree(fx) }
 			else { cir_to_tree(f)(cir_to_tree(x)) }
 		}
-		else { t }
+		else if (ft == "CK") { t(t, cir_to_tree(x)) }
+		else if (ft == "CI") { cir_to_tree(x) }
+		else if (ft == "CS") { t(t(cir_to_tree(x))) }
+		else { cir_to_tree(f)(cir_to_tree(x)) }
 	}
+	else { t }
 }

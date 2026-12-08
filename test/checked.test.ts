@@ -796,4 +796,28 @@ raw {
       eq_err_ok : Eq(pair(bad_eq.fst, bad_ei.fst), pair("EquivError", "EquivError")) := t
     `)).not.toThrow()
   }, 120000)
+
+  it("kernel-agnostic typeset preconfigs (`lib/typeset.disp`): verifies `core/sym_machine.disp` under ROW_FULL, ROW_BASE, and T_1 certified kernels", () => {
+    const CORE = join(process.cwd(), "core")
+    // 1. Default typeset (`ROW_FULL`, direct `t0-root`)
+    expect(() => parseProgram(
+      `open use "${CORE}/sym_machine.disp" {}\n`,
+      join(CORE, "sym_full_check.disp"),
+      { session },
+    )).not.toThrow()
+
+    // 2. Minimal `ROW_BASE` preconfig (direct `t0-root` without Universe/Ind/W)
+    expect(() => parseProgram(
+      `open use raw "${LIB}/surface.disp"\nlet base_k := use raw "${LIB}/typeset.disp" { ROW := ROW_BASE }\nopen use "${CORE}/sym_machine.disp" { K := base_k }\n`,
+      join(CORE, "sym_base_check.disp"),
+      { session },
+    )).not.toThrow()
+
+    // 3. `T_1` certified kernel preconfig (`guard_mod_cert`)
+    expect(() => parseProgram(
+      `open use "${LIB}/surface.disp"\nopen use "${LIB}/option.disp"\nopen use "${LIB}/cert.disp"\nlet t1_k := use raw "${LIB}/typeset.disp" { CERT := Some(guard_mod_cert) }\nopen use "${CORE}/sym_machine.disp" { K := t1_k }\n`,
+      join(CORE, "sym_t1_check.disp"),
+      { session },
+    )).not.toThrow()
+  }, 120000)
 })

@@ -7,13 +7,11 @@ open use "std.disp"
 open use "verdict.disp"
 open use "machine.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "list.disp"
-	open use raw "enum.disp"
-	open use raw "machine.disp"
-	open use raw "verdict.disp"
-}
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "enum.disp"
+raw open use raw "machine.disp"
+raw open use raw "verdict.disp"
 
 // ---------------------------------------------------------------- exact dependent types (checked mode)
 Step : Type -> Type -> Type := {R, X} => Sigma(Tree, {tag} => if (tag == "Finished") { R } else { X })
