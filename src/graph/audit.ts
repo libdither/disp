@@ -1,232 +1,279 @@
 /// Graph Trust Auditor & Epistemic Analyzer (`src/graph/audit.ts`).
 ///
 /// Enforces the Gödel–Löb / Veltman graph invariants over a `GraphStore`:
-///   1. Acyclicity of the vertical trust-certification subgraph (`ProvedBy` / `Reduces` / `Simulates`
-///      justification chains must never form a cycle — no checker may certify its own soundness).
-///   2. Minimal anchor cut: computes the exact logical anchors (`Lean 4`, `Rocq 9`, `H_FULL`) and
-///      execution anchors (`ext:rust-eager`, `ext:wasm-cranelift`) plus any `Open`/`Refuted`
-///      dependencies underlying any edge.
+///   1. Acyclicity of vertical trust certification: a node is justified iff AT LEAST ONE
+///      outgoing `reduces`/`simulates` path reaches trusted anchors acyclically (OR-choice
+///      across outgoing edges, AND-requirement across `(dst, metaCheckerId, runOnMachineId)`
+///      within one edge). This permits valid horizontal mutual equivalences (`A ⇔ B` both
+///      proved by `H_FULL`) and strict separation witnesses (`stlc ⊄ H_PURE` refuted while
+///      `stlc ⟹ H_BASE` is proved) while strictly rejecting circular trust (`C` certifying
+///      itself or `A`/`B` certifying each other with no acyclic anchor).
+///   2. Minimal anchor cut: computes separate logical (`Lean 4`, `Rocq 9`, `H_FULL`) and
+///      execution (`ext:rust-eager`, `ext:wasm-cranelift`) anchors plus any `Open`/`Refuted`
+///      dependencies underlying an edge.
 ///   3. Policy evaluation (`satisfiesPolicy`): gates spotwise execution and checker selection.
 
 import type {
   AnchorCut,
   EdgeId,
   GraphAuditReport,
-  GraphEdge,
   NodeId,
   TrustPolicy,
 } from "./types.js"
 import type { GraphStore } from "./store.js"
 
-/// Extract directed trust-justification dependencies for one edge:
-///   - `proved_by`: depends on `metaCheckerId` (logical) and optionally `runOnMachineId` (execution)
-///   - `refines` / `reduces` / `simulates`: also inherits `srcMachineId` / `dstMachineId` when present
-interface NodeJustification {
-  logicalDeps: NodeId[]
-  executionDeps: NodeId[]
-  viaEdges: EdgeId[]
-  isLogicalAnchor: boolean
-  isExecutionAnchor: boolean
-  openEdges: EdgeId[]
-  refutedEdges: EdgeId[]
+interface EvalResult {
+  valid: boolean
+  isOpenOnly: boolean
+  logicalAnchors: Set<NodeId>
+  executionAnchors: Set<NodeId>
+  openEdges: Set<EdgeId>
+  refutedEdges: Set<EdgeId>
+  missingNodes: Set<NodeId>
+  cycles: NodeId[][]
 }
 
-/// Inspect how a node `nodeId` is justified in `store` (as a checker or machine):
-///   - A `checker` node is justified by outgoing `reduces` edges (e.g. `K -> H_FULL`) OR
-///     incoming/outgoing `anchor` / `proved_by` edges (e.g. `H_FULL <- Lean 4`).
-///   - A `machine` node is justified by outgoing `simulates` edges (e.g. `ext:wasm-cranelift -> disp:Wasm.exec`).
-///   - If a checker/machine has no non-anchor justification edges, it is itself a root anchor on its axis!
-function nodeJustification(store: GraphStore, nodeId: NodeId): NodeJustification {
-  const out: NodeJustification = {
-    logicalDeps: [],
-    executionDeps: [],
-    viaEdges: [],
-    isLogicalAnchor: false,
-    isExecutionAnchor: false,
-    openEdges: [],
-    refutedEdges: [],
+function emptyResult(valid = true): EvalResult {
+  return {
+    valid,
+    isOpenOnly: false,
+    logicalAnchors: new Set(),
+    executionAnchors: new Set(),
+    openEdges: new Set(),
+    refutedEdges: new Set(),
+    missingNodes: new Set(),
+    cycles: [],
   }
-  const node = store.getNode(nodeId)
-  if (!node) return out
+}
 
-  if (node.kind === "checker") {
-    // External checkers (e.g. Lean 4, Rocq 9) with no outgoing reduces edges are logical anchors.
-    const outReduces = store.edgesFrom(nodeId, { kind: "reduces" })
-    if (outReduces.length === 0) {
-      out.isLogicalAnchor = true
-      return out
+function mergeInto(dst: EvalResult, src: EvalResult): void {
+  for (const x of src.logicalAnchors) dst.logicalAnchors.add(x)
+  for (const x of src.executionAnchors) dst.executionAnchors.add(x)
+  for (const x of src.openEdges) dst.openEdges.add(x)
+  for (const x of src.refutedEdges) dst.refutedEdges.add(x)
+  for (const x of src.missingNodes) dst.missingNodes.add(x)
+  for (const c of src.cycles) dst.cycles.push(c)
+}
+
+function dedupCycles(cycles: NodeId[][]): NodeId[][] {
+  const seen = new Set<string>()
+  const out: NodeId[][] = []
+  for (const c of cycles) {
+    const k = c.join("->")
+    if (!seen.has(k)) {
+      seen.add(k)
+      out.push(c)
     }
-    for (const e of outReduces) {
-      out.viaEdges.push(e.id)
-      if (e.status.tag === "refuted") {
-        out.refutedEdges.push(e.id)
-      } else if (e.status.tag === "anchor") {
-        if (e.status.trustAxis === "logical") out.logicalDeps.push(e.dst)
-        else out.executionDeps.push(e.dst)
-      } else if (e.status.tag === "proved_by") {
-        // Proving `nodeId reduces to e.dst` via `metaCheckerId` relies on BOTH `e.dst` and `metaCheckerId`!
-        out.logicalDeps.push(e.dst)
-        if (e.status.metaCheckerId !== e.dst) out.logicalDeps.push(e.status.metaCheckerId)
-        if (e.status.runOnMachineId) out.executionDeps.push(e.status.runOnMachineId)
-      } else if (e.status.tag === "open") {
-        out.openEdges.push(e.id)
-        out.logicalDeps.push(e.dst)
-      }
-    }
-    return out
   }
-
-  if (node.kind === "machine") {
-    const outSims = store.edgesFrom(nodeId, { kind: "simulates" })
-    if (outSims.length === 0) {
-      out.isExecutionAnchor = true
-      return out
-    }
-    for (const e of outSims) {
-      out.viaEdges.push(e.id)
-      if (e.status.tag === "refuted") {
-        out.refutedEdges.push(e.id)
-      } else if (e.status.tag === "anchor") {
-        out.isExecutionAnchor = true
-        out.executionDeps.push(e.dst)
-      } else if (e.status.tag === "proved_by") {
-        out.logicalDeps.push(e.status.metaCheckerId)
-        out.executionDeps.push(e.dst)
-        if (e.status.runOnMachineId) out.executionDeps.push(e.status.runOnMachineId)
-      } else if (e.status.tag === "open") {
-        out.openEdges.push(e.id)
-        out.executionDeps.push(e.dst)
-      }
-    }
-    return out
-  }
-
   return out
 }
 
-/// Compute the minimal anchor cut and detect any circular-trust cycles reachable from `edgeId`.
-export function auditEdge(store: GraphStore, edgeId: EdgeId): AnchorCut {
+/// Evaluate whether `nodeId` has at least one acyclic justification path (OR over outgoing
+/// `reduces`/`simulates` edges; AND over dependencies inside each edge).
+function evalNode(
+  store: GraphStore,
+  nodeId: NodeId,
+  expectedAxis: "logical" | "execution",
+  onNodeStack: NodeId[],
+  nodeStackSet: Set<NodeId>,
+  usedEdgeIds: Set<EdgeId>,
+): EvalResult {
+  if (nodeStackSet.has(nodeId)) {
+    const idx = onNodeStack.indexOf(nodeId)
+    const r = emptyResult(false)
+    r.cycles.push([...onNodeStack.slice(idx), nodeId])
+    return r
+  }
+
+  const node = store.getNode(nodeId)
+  if (!node) {
+    const r = emptyResult(false)
+    r.missingNodes.add(nodeId)
+    return r
+  }
+
+  // Non-checker / non-machine nodes act as leaf anchors on the expected axis
+  if (node.kind !== "checker" && node.kind !== "machine") {
+    const r = emptyResult(true)
+    if (expectedAxis === "logical") r.logicalAnchors.add(nodeId)
+    else r.executionAnchors.add(nodeId)
+    return r
+  }
+
+  const edgeKind = node.kind === "checker" ? "reduces" : "simulates"
+  const outEdges = store.edgesFrom(nodeId, { kind: edgeKind })
+
+  // Root anchor: no outgoing reduces/simulates edges
+  if (outEdges.length === 0) {
+    const r = emptyResult(true)
+    if (node.kind === "checker") r.logicalAnchors.add(nodeId)
+    else r.executionAnchors.add(nodeId)
+    return r
+  }
+
+  onNodeStack.push(nodeId)
+  nodeStackSet.add(nodeId)
+
+  const strongBranches: EvalResult[] = [] // proved_by / anchor branches (no open edges introduced here)
+  const openBranches: EvalResult[] = []   // valid acyclic branches that go through an open edge
+  const failedBranches: EvalResult[] = []
+
+  for (const e of outEdges) {
+    if (usedEdgeIds.has(e.id)) {
+      const cyc = emptyResult(false)
+      cyc.cycles.push([nodeId, e.dst, nodeId])
+      failedBranches.push(cyc)
+      continue
+    }
+    const branch = evalEdgeBody(store, e.id, onNodeStack, nodeStackSet, usedEdgeIds, false)
+    if (branch.valid) {
+      // External machine nodes still count as execution anchors even when simulating a ref machine
+      if (node.kind === "machine" && node.impl.tag === "external") {
+        branch.executionAnchors.add(nodeId)
+      }
+      if (branch.openEdges.size === 0) strongBranches.push(branch)
+      else openBranches.push(branch)
+    } else {
+      failedBranches.push(branch)
+    }
+  }
+
+  onNodeStack.pop()
+  nodeStackSet.delete(nodeId)
+
+  // Prefer acyclic proved/anchor branches over open branches; merge all valid strong branches
+  // so multi-anchor corroboration (e.g. Lean 4 + Rocq 9 both proving H_FULL) is visible.
+  const winners = strongBranches.length > 0 ? strongBranches : openBranches
+  if (winners.length > 0) {
+    const combined = emptyResult(true)
+    combined.isOpenOnly = strongBranches.length === 0
+    for (const w of winners) mergeInto(combined, w)
+    return combined
+  }
+
+  // No valid branch survived: aggregate failure diagnostics (cycles / refuted / missing)
+  const failed = emptyResult(false)
+  for (const f of failedBranches) mergeInto(failed, f)
+  failed.cycles = dedupCycles(failed.cycles)
+  return failed
+}
+
+/// Evaluate one edge's AND-requirements (`metaCheckerId`, `runOnMachineId`, and `dst` for
+/// `reduces`/`simulates`).
+///   - Gödel–Löb rule: `metaCheckerId` is evaluated with `edge.src` on the node stack, so no
+///     checker may certify its own soundness directly or transitively.
+///   - Veltman rule: `dst` is evaluated with `edge.id` on `usedEdgeIds` (without blocking `edge.src`
+///     at top level), so a valid mutual equivalence `A ⇔ B` grounded via `A ⟹ H_FULL` succeeds,
+///     while an ungrounded `A ⇔ B` loop has no exit edge and fails as a cycle.
+function evalEdgeBody(
+  store: GraphStore,
+  edgeId: EdgeId,
+  onNodeStack: NodeId[],
+  nodeStackSet: Set<NodeId>,
+  usedEdgeIds: Set<EdgeId>,
+  isTopEdge: boolean,
+): EvalResult {
   const edge = store.getEdge(edgeId)
   if (!edge) {
-    return {
-      sound: false,
-      cycles: [],
-      logicalAnchors: [],
-      executionAnchors: [],
-      openEdges: [],
-      refutedEdges: [],
-      missingNodes: [edgeId],
-    }
-  }
-
-  const logicalAnchors = new Set<NodeId>()
-  const executionAnchors = new Set<NodeId>()
-  const openEdges = new Set<EdgeId>()
-  const refutedEdges = new Set<EdgeId>()
-  const missingNodes = new Set<NodeId>()
-  const cycles: NodeId[][] = []
-
-  const visited = new Set<NodeId>()
-  const onStack: NodeId[] = []
-  const stackSet = new Set<NodeId>()
-
-  const visitNode = (nodeId: NodeId, expectedAxis: "logical" | "execution") => {
-    if (stackSet.has(nodeId)) {
-      const idx = onStack.indexOf(nodeId)
-      cycles.push([...onStack.slice(idx), nodeId])
-      return
-    }
-    if (visited.has(nodeId)) return
-    const node = store.getNode(nodeId)
-    if (!node) {
-      missingNodes.add(nodeId)
-      return
-    }
-
-    onStack.push(nodeId)
-    stackSet.add(nodeId)
-
-    const just = nodeJustification(store, nodeId)
-    for (const oe of just.openEdges) openEdges.add(oe)
-    for (const re of just.refutedEdges) refutedEdges.add(re)
-
-    if (just.isLogicalAnchor) logicalAnchors.add(nodeId)
-    if (just.isExecutionAnchor) executionAnchors.add(nodeId)
-
-    // External machine/checker anchor that still simulates/reduces to a ref machine counts as its own execution anchor
-    if (node.kind === "machine" && node.impl.tag === "external") {
-      executionAnchors.add(nodeId)
-    }
-    if (node.kind === "checker" && node.impl.tag === "external" && just.logicalDeps.length === 0) {
-      logicalAnchors.add(nodeId)
-    }
-
-    for (const dep of just.logicalDeps) visitNode(dep, "logical")
-    for (const dep of just.executionDeps) visitNode(dep, "execution")
-
-    // If a non-checker/non-machine node was referenced as a trust dep, record it on expectedAxis
-    if (node.kind !== "checker" && node.kind !== "machine") {
-      if (expectedAxis === "logical") logicalAnchors.add(nodeId)
-      else executionAnchors.add(nodeId)
-    }
-
-    onStack.pop()
-    stackSet.delete(nodeId)
-    visited.add(nodeId)
-  }
-
-  // Seed traversal from the edge itself.
-  // Important Gödel–Löb check: if `edge` is `reduces(A -> B)` with `ProvedBy(M)`,
-  // put `edge.src` (`A`) on the stack first so `M === A` (or `M` depending on `A`) is caught as a self-cycle!
-  const seedSelfNode = edge.kind === "reduces" || edge.kind === "simulates" ? edge.src : null
-  if (seedSelfNode) {
-    onStack.push(seedSelfNode)
-    stackSet.add(seedSelfNode)
+    const r = emptyResult(false)
+    r.missingNodes.add(edgeId)
+    return r
   }
 
   if (edge.status.tag === "refuted") {
-    refutedEdges.add(edge.id)
-  } else if (edge.status.tag === "open") {
-    openEdges.add(edge.id)
-    if (edge.kind === "reduces") visitNode(edge.dst, "logical")
-    if (edge.kind === "simulates") {
-      if (store.getNode(edge.src)?.kind === "machine") executionAnchors.add(edge.src)
-      visitNode(edge.dst, "execution")
+    const r = emptyResult(false)
+    r.refutedEdges.add(edge.id)
+    return r
+  }
+
+  usedEdgeIds.add(edge.id)
+  const acc = emptyResult(true)
+
+  const requireDep = (depId: NodeId, axis: "logical" | "execution", forbidSrc: boolean) => {
+    const pushSrc = forbidSrc && (edge.kind === "reduces" || edge.kind === "simulates") && !nodeStackSet.has(edge.src)
+    if (pushSrc) {
+      onNodeStack.push(edge.src)
+      nodeStackSet.add(edge.src)
+    }
+    const sub = evalNode(store, depId, axis, onNodeStack, nodeStackSet, usedEdgeIds)
+    if (pushSrc) {
+      onNodeStack.pop()
+      nodeStackSet.delete(edge.src)
+    }
+    mergeInto(acc, sub)
+    if (!sub.valid) acc.valid = false
+  }
+
+  if (edge.status.tag === "open") {
+    acc.openEdges.add(edge.id)
+    if (edge.kind === "reduces") {
+      requireDep(edge.dst, "logical", !isTopEdge)
+    } else if (edge.kind === "simulates") {
+      if (store.getNode(edge.src)?.kind === "machine") acc.executionAnchors.add(edge.src)
+      requireDep(edge.dst, "execution", !isTopEdge)
     }
   } else if (edge.status.tag === "anchor") {
     if (edge.status.trustAxis === "logical") {
-      logicalAnchors.add(edge.dst)
-      visitNode(edge.dst, "logical")
+      acc.logicalAnchors.add(edge.dst)
+      requireDep(edge.dst, "logical", !isTopEdge)
     } else {
-      executionAnchors.add(edge.src)
-      visitNode(edge.dst, "execution")
+      acc.executionAnchors.add(edge.src)
+      requireDep(edge.dst, "execution", !isTopEdge)
     }
   } else if (edge.status.tag === "proved_by") {
-    visitNode(edge.status.metaCheckerId, "logical")
-    if (edge.status.runOnMachineId) visitNode(edge.status.runOnMachineId, "execution")
-    if (edge.kind === "reduces") visitNode(edge.dst, "logical")
-    if (edge.kind === "simulates") visitNode(edge.dst, "execution")
+    // Gödel–Löb: metaChecker must NEVER depend on `edge.src`!
+    requireDep(edge.status.metaCheckerId, "logical", true)
+    if (edge.status.runOnMachineId) requireDep(edge.status.runOnMachineId, "execution", false)
+    if (edge.kind === "reduces" && edge.dst !== edge.status.metaCheckerId) {
+      // Veltman: `dst` may transit through `edge.src` only if an independent acyclic exit exists (not reusing `edge.id`)
+      requireDep(edge.dst, "logical", !isTopEdge)
+    } else if (edge.kind === "simulates") {
+      requireDep(edge.dst, "execution", !isTopEdge)
+    }
   }
 
-  if (seedSelfNode) {
-    onStack.pop()
-    stackSet.delete(seedSelfNode)
-  }
+  usedEdgeIds.delete(edge.id)
 
-  const sound = cycles.length === 0 && refutedEdges.size === 0 && missingNodes.size === 0
+  acc.cycles = dedupCycles(acc.cycles)
+  if (acc.cycles.length > 0 || acc.refutedEdges.size > 0 || acc.missingNodes.size > 0) {
+    acc.valid = false
+  }
+  return acc
+}
+
+/// Compute the minimal anchor cut and detect circular-trust violations reachable from `edgeId`.
+export function auditEdge(store: GraphStore, edgeId: EdgeId): AnchorCut {
+  const res = evalEdgeBody(store, edgeId, [], new Set(), new Set(), true)
   return {
-    sound,
-    cycles,
-    logicalAnchors: [...logicalAnchors],
-    executionAnchors: [...executionAnchors],
-    openEdges: [...openEdges],
-    refutedEdges: [...refutedEdges],
-    missingNodes: [...missingNodes],
+    sound: res.valid,
+    cycles: res.cycles,
+    logicalAnchors: [...res.logicalAnchors],
+    executionAnchors: [...res.executionAnchors],
+    openEdges: [...res.openEdges],
+    refutedEdges: [...res.refutedEdges],
+    missingNodes: [...res.missingNodes],
   }
 }
 
-/// Audit the entire `GraphStore`: detect all circular trust cycles across every checker & machine,
-/// classify edge statuses, and compute the global minimal logical & execution anchor cuts.
+/// Audit a specific checker or machine node directly (useful for verifying whether a node has
+/// at least one acyclic justification path to anchors, even alongside separation witnesses).
+export function auditNode(store: GraphStore, nodeId: NodeId): AnchorCut {
+  const node = store.getNode(nodeId)
+  const axis: "logical" | "execution" = node?.kind === "machine" ? "execution" : "logical"
+  const res = evalNode(store, nodeId, axis, [], new Set(), new Set())
+  return {
+    sound: res.valid,
+    cycles: res.cycles,
+    logicalAnchors: [...res.logicalAnchors],
+    executionAnchors: [...res.executionAnchors],
+    openEdges: [...res.openEdges],
+    refutedEdges: [...res.refutedEdges],
+    missingNodes: [...res.missingNodes],
+  }
+}
+
+/// Audit the entire `GraphStore`: detect all ungrounded circular-trust cycles across every
+/// checker & machine, classify edge statuses, and compute the global logical & execution anchor cuts.
 export function auditGraph(store: GraphStore): GraphAuditReport {
   const edges = store.allEdges()
   const cycles: NodeId[][] = []
@@ -253,8 +300,10 @@ export function auditGraph(store: GraphStore): GraphAuditReport {
           cycles.push(c)
         }
       }
-      for (const a of cut.logicalAnchors) logicalAnchors.add(a)
-      for (const a of cut.executionAnchors) executionAnchors.add(a)
+      if (cut.sound) {
+        for (const a of cut.logicalAnchors) logicalAnchors.add(a)
+        for (const a of cut.executionAnchors) executionAnchors.add(a)
+      }
     }
   }
 

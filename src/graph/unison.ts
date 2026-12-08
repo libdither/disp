@@ -245,6 +245,7 @@ export interface SaveModuleOpts {
   entry: ScopeEntry
   repoRoot?: string
   parserVersion?: string
+  verifiedCheckerHash?: string | null
   memo?: Map<Tree, string>
 }
 
@@ -327,6 +328,25 @@ export function saveModuleSnapshot(
       },
     })
     store.setName(`mod:${pathHint}`, snapshot.moduleRecordId)
+
+    // For checked (non-raw) modules with typed exports, record an explicit `inhabits` edge
+    // so cached hydration enforces kernel-hash freshness and respects `--verify-replay`.
+    const hasTypedExports = snapshot.exports.some(e => e.typeId != null)
+    if (!opts.raw && hasTypedExports && opts.verifiedCheckerHash) {
+      const checkerNode = store.ensureKernelChecker(opts.verifiedCheckerHash)
+      store.putEdge({
+        kind: "inhabits",
+        src: snapshot.moduleRecordId,
+        dst: checkerNode.id,
+        status: {
+          tag: "proved_by",
+          metaCheckerId: checkerNode.id,
+          verifiedByKernelHash: store.kernelHash,
+          certName: `module_check:${pathHint}`,
+          verifiedAt: new Date().toISOString(),
+        },
+      })
+    }
   }
 
   // Update Unison namespace for each exported definition (points to immutable TermNode Merkle hash)
@@ -369,7 +389,159 @@ export function loadModuleSnapshot(
 
   const snap = store.getNode<ElabSnapshotNode>(snapId)
   if (!snap || snap.kind !== "elab") return null
+
+  // For checked (non-raw) modules with typed exports, verify a non-refuted, fresh `inhabits` edge exists!
+  if (!opts.raw && snap.exports.some(e => e.typeId != null)) {
+    if (!snap.moduleRecordId) return null
+    const inhabEdges = store.edgesFrom(snap.moduleRecordId, { kind: "inhabits" })
+    const validInhab = inhabEdges.some(
+      e =>
+        e.status.tag === "proved_by" &&
+        (!e.status.verifiedByKernelHash || e.status.verifiedByKernelHash === store.kernelHash),
+    )
+    if (!validInhab) return null
+  }
+
   const entry = hydrateScopeEntry(store, session, snap)
   if (!entry) return null
   return { snapshot: snap, entry }
+}
+
+// ---- Store -> .disp File Recovery & DAG-Shared Materialization ----
+
+/// Recover the exact `.disp` source text for a `SourceNode` ID or a Unison `files` path.
+export function recoverSourceFromGraph(store: GraphStore, sourceIdOrPath: string): string | null {
+  const direct = store.getNode<SourceNode>(sourceIdOrPath)
+  const srcNode =
+    direct && direct.kind === "source"
+      ? direct
+      : (() => {
+          const byFile = store.getFileSource(sourceIdOrPath)
+          if (!byFile) return null
+          const n = store.getNode<SourceNode>(byFile)
+          return n && n.kind === "source" ? n : null
+        })()
+  if (!srcNode) return null
+  const buf = store.getBlob(srcNode.textBlobRef, ".disp")
+  return buf ? buf.toString("utf-8") : null
+}
+
+/// Emit a valid, DAG-shared `.disp` module directly from graph `TermNode`s (or an `ElabSnapshotNode`),
+/// preserving bit-identical Merkle hashes when re-parsed into a fresh `Session`.
+/// Shared subtrees (refcount >= 2) are lifted into private `let _nK := ...` bindings so output
+/// stays $O(|\text{unique nodes}|)$ instead of expanding exponentially.
+export function materializeToDisp(
+  store: GraphStore,
+  session: Session<Tree>,
+  opts: {
+    /** Named bindings `(exportName -> TermNode ID)` to emit. */
+    bindings: ReadonlyArray<{ name: string; termId: NodeId; comment?: string }>
+    /** Wrap in `raw { ... }` so the file is loadable via both `use` and `use raw` (default: true). */
+    raw?: boolean
+    /** Optional header comment. */
+    header?: string
+    /** Also emit certified Tier-1 `disp` refinement views as `<name>_opt` siblings when present. */
+    includeDispRefinements?: boolean
+  },
+): string {
+  if (!session.classify) throw new Error("materializeToDisp: session does not implement classify()")
+  const classify = session.classify.bind(session)
+
+  // Hydrate all root handles (plus optional Tier-1 Disp refinements)
+  const roots: { name: string; handle: Tree; comment?: string }[] = []
+  for (const b of opts.bindings) {
+    const h = store.hydrateTerm<Tree>(session, b.termId)
+    if (h === null) throw new Error(`materializeToDisp: missing term blob for '${b.name}' (${b.termId})`)
+    roots.push({ name: b.name, handle: h, comment: b.comment })
+
+    if (opts.includeDispRefinements) {
+      for (const e of store.edgesTo(b.termId, { kind: "refines", status: "proved_by" })) {
+        const vn = store.getNode(e.src)
+        if (vn && vn.kind === "view_code" && vn.target === "disp" && typeof vn.code === "string") {
+          const optH = session.loadTernary(vn.code)
+          roots.push({
+            name: `${b.name}_opt`,
+            handle: optH,
+            comment: `certified refinement (${e.id.slice(0, 12)})`,
+          })
+          break
+        }
+      }
+    }
+  }
+
+  // Pass 1: count parent references across the shared DAG (iterative post-order)
+  const refCount = new Map<Tree, number>()
+  const visited = new Set<Tree>()
+  const topo: Tree[] = []
+
+  for (const r of roots) {
+    refCount.set(r.handle, (refCount.get(r.handle) ?? 0) + 1)
+    if (visited.has(r.handle)) continue
+    const stack: [Tree, boolean][] = [[r.handle, false]]
+    while (stack.length > 0) {
+      const [h, expanded] = stack.pop()!
+      if (expanded) {
+        topo.push(h)
+        continue
+      }
+      if (visited.has(h)) continue
+      visited.add(h)
+      const c = classify(h)
+      stack.push([h, true])
+      if (c.tag === "stem") {
+        refCount.set(c.child, (refCount.get(c.child) ?? 0) + 1)
+        if (!visited.has(c.child)) stack.push([c.child, false])
+      } else if (c.tag === "fork") {
+        refCount.set(c.left, (refCount.get(c.left) ?? 0) + 1)
+        refCount.set(c.right, (refCount.get(c.right) ?? 0) + 1)
+        if (!visited.has(c.right)) stack.push([c.right, false])
+        if (!visited.has(c.left)) stack.push([c.left, false])
+      }
+    }
+  }
+
+  // Pass 2: assign `let _nK` bindings to non-leaf nodes referenced >= 2 times
+  const letNames = new Map<Tree, string>()
+  const letLines: string[] = []
+  let nextId = 0
+
+  const renderExpr = (h: Tree, allowLetRef: boolean): string => {
+    if (allowLetRef && letNames.has(h)) return letNames.get(h)!
+    const c = classify(h)
+    if (c.tag === "leaf") return "t"
+    if (c.tag === "stem") return `t(${renderExpr(c.child, true)})`
+    return `t(${renderExpr(c.left, true)}, ${renderExpr(c.right, true)})`
+  }
+
+  for (const h of topo) {
+    const c = classify(h)
+    if (c.tag === "leaf") continue
+    if ((refCount.get(h) ?? 0) >= 2) {
+      const nm = `_n${nextId++}`
+      const rhs = renderExpr(h, false)
+      letNames.set(h, nm)
+      letLines.push(`let ${nm} := ${rhs}`)
+    }
+  }
+
+  const lines: string[] = []
+  if (opts.header) lines.push(`// ${opts.header}`)
+  else lines.push("// Materialized from Disp GraphStore (content-addressed DAG)")
+
+  const bodyLines: string[] = [...letLines]
+  for (const r of roots) {
+    if (r.comment) bodyLines.push(`// ${r.comment}`)
+    bodyLines.push(`${r.name} := ${renderExpr(r.handle, true)}`)
+  }
+
+  if (opts.raw ?? true) {
+    lines.push("raw {")
+    for (const l of bodyLines) lines.push(`\t${l}`)
+    lines.push("}")
+  } else {
+    lines.push(...bodyLines)
+  }
+
+  return lines.join("\n") + "\n"
 }

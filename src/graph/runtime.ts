@@ -14,6 +14,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Session } from "../eval/types.js"
+import type { Tree } from "../eval/eager.js"
+import { parseProgram, type Decl } from "../compile.js"
 import { encodeWasmProgram, isWFunc, isWModule, U64_MAX } from "../eval/wasm-ast.js"
 import type { WasmEvalSession } from "../eval/wasm-eval.js"
 import { auditEdge, satisfiesPolicy } from "./audit.js"
@@ -169,6 +171,24 @@ export function createSessionRunner<H>(runnerKey: string, targetSession?: Sessio
 export function createWasmJitRunner(wasmSession: WasmEvalSession): HostRunner<any> {
   const encodedCache = new Map<NodeId, number>()
 
+  // Encode Disp string `"Done"` (list of Nat ASCII codes) once to verify WTFunc completion status
+  const encodeDispString = (text: string): number => {
+    const leaf = wasmSession.leaf()
+    const nat = (n: number): number => {
+      let cur = leaf
+      for (let i = 0; i < n; i++) cur = wasmSession.fork(leaf, cur)
+      return cur
+    }
+    let list = leaf
+    for (let i = text.length - 1; i >= 0; i--) {
+      list = wasmSession.fork(nat(text.codePointAt(i)!), list)
+    }
+    return list
+  }
+  const doneStatusHandle = encodeDispString("Done")
+  const trapStatusHandle = encodeDispString("Trap")
+  const fuelStatusHandle = encodeDispString("Fuel")
+
   return {
     runnerKey: "wasm-cranelift",
     exec(program, args, callerSession, _store, codec) {
@@ -204,9 +224,20 @@ export function createWasmJitRunner(wasmSession: WasmEvalSession): HostRunner<an
         if (res === null) return { ok: false, reason: "error", detail: "wasmJitRunTrees returned null" }
         const c = wasmSession.classify!(res)
         if (c.tag !== "fork") return { ok: false, reason: "error", detail: "unexpected wasmJitRunTrees result shape" }
+        const isDone = wasmSession.equal
+          ? wasmSession.equal(c.left, doneStatusHandle)
+          : wasmSession.dumpTernary(c.left) === wasmSession.dumpTernary(doneStatusHandle)
+        if (!isDone) {
+          const isTrap = wasmSession.equal?.(c.left, trapStatusHandle) ?? false
+          const isFuel = wasmSession.equal?.(c.left, fuelStatusHandle) ?? false
+          return {
+            ok: false,
+            reason: isTrap ? "trap_overflow" : isFuel ? "budget" : "error",
+            detail: `WTFunc non-Done status (${isTrap ? "Trap" : isFuel ? "Fuel" : "other"})`,
+          }
+        }
         const payloadC = wasmSession.classify!(c.right)
         if (payloadC.tag !== "fork") return { ok: false, reason: "error", detail: "unexpected payload shape" }
-        // Status `Done` is leaf/tag check — verify status via dump or classify: Done is string "Done"
         const outH = sameSession
           ? (payloadC.left as unknown)
           : callerSession.loadTernary(wasmSession.dumpTernary(payloadC.left))
@@ -347,7 +378,15 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
   })
 
   // Monotone handler stack ladder (`stack_monotone` proved in Lean 4 + Rocq 9)
-  for (const [lo, hi] of [[H_PURE, H_BASE], [H_BASE, H_IND], [H_IND, H_FULL], [checkModuleEff, H_FULL]] as const) {
+  // Also bridge `RefinementStore.put`'s `disp-kernel:<kernelHash>` checker node into `H_FULL`!
+  const kernelDigestChecker = store.ensureKernelChecker(store.kernelHash)
+  for (const [lo, hi] of [
+    [H_PURE, H_BASE],
+    [H_BASE, H_IND],
+    [H_IND, H_FULL],
+    [checkModuleEff, H_FULL],
+    [kernelDigestChecker, H_FULL],
+  ] as const) {
     store.putEdge({
       kind: "reduces",
       src: lo.id,
@@ -356,7 +395,7 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
         tag: "proved_by",
         metaCheckerId: lean4.id,
         verifiedByKernelHash: store.kernelHash,
-        certName: "stack_monotone",
+        certName: lo.id === kernelDigestChecker.id ? "kernel_digest_lock" : "stack_monotone",
         verifiedAt: now,
       },
     })
@@ -412,6 +451,7 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
 
   // Also link legacy target:wasm-0 / target:disp aliases to disp:Wasm.exec / disp:Machine
   const targetWasm0 = store.ensureExternalMachine("target:wasm-0", "wasm-0")
+  const targetDisp = store.ensureExternalMachine("target:disp", "disp")
   store.putEdge({
     kind: "simulates",
     src: extWasmCranelift.id,
@@ -420,6 +460,26 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
       tag: "anchor",
       trustAxis: "execution",
       note: "Cranelift Wasm-0/1 JIT executes target:wasm-0 view nodes",
+    },
+  })
+  store.putEdge({
+    kind: "simulates",
+    src: targetWasm0.id,
+    dst: dispWasmExec.id,
+    status: {
+      tag: "anchor",
+      trustAxis: "execution",
+      note: "target:wasm-0 refines disp:Wasm.exec semantics",
+    },
+  })
+  store.putEdge({
+    kind: "simulates",
+    src: targetDisp.id,
+    dst: dispMachine.id,
+    status: {
+      tag: "anchor",
+      trustAxis: "execution",
+      note: "target:disp refines disp:Machine semantics",
     },
   })
 
@@ -716,4 +776,159 @@ export function replayEdge<H>(
   }
 
   return { ok: true, detail: `edge status is ${edge.status.tag}` }
+}
+
+// ---- Live Kernel Hydration & Best-Checker Selection ----
+
+export interface HydratedKernelReport {
+  hydrated: Record<string, NodeId>
+  verifiedLockMatches: Record<string, boolean>
+}
+
+/// Elaborate `core/kernel.disp`, verify Merkle SHA-256 of pinned defs (`check_module_eff`,
+/// `check_eff`, `H_PURE`, `H_BASE`, `H_IND`, `H_FULL`) against `core/kernel.lock.json`, and
+/// store their real `.tern`/`.tern.gz` blobs into `GraphStore` for zero-trust `replayEdge`.
+export function hydrateKernelIntoGraph(
+  store: GraphStore,
+  session: Session<Tree>,
+  repoRoot: string = REPO,
+): HydratedKernelReport {
+  const kernelPath = join(repoRoot, "core", "kernel.disp")
+  const lockPath = join(repoRoot, "core", "kernel.lock.json")
+  const src = readFileSync(kernelPath, "utf-8")
+  const lock: {
+    rootSha256?: string
+    stacks?: Record<string, { sha256: string }>
+    defs?: Record<string, string>
+  } = existsSync(lockPath) ? JSON.parse(readFileSync(lockPath, "utf-8")) : {}
+
+  const decls = parseProgram(src, kernelPath, { session })
+  const byName = new Map<string, Tree>()
+  for (const d of decls) {
+    if (d.kind === "Def") byName.set(d.name, d.tree)
+  }
+
+  const wanted = ["check_module_eff", "check_eff", "H_PURE", "H_BASE", "H_IND", "H_FULL"]
+  const hydrated: Record<string, NodeId> = {}
+  const verifiedLockMatches: Record<string, boolean> = {}
+  const memo = new Map<Tree, string>()
+
+  for (const name of wanted) {
+    const h = byName.get(name)
+    if (!h) continue
+    const node = store.putTerm(session, h, { label: `core/kernel/${name}`, memo })
+    hydrated[name] = node.id
+    const expected =
+      name === "check_module_eff"
+        ? lock.rootSha256
+        : lock.stacks?.[name]?.sha256 ?? lock.defs?.[name]
+    if (expected) {
+      verifiedLockMatches[name] = node.id === expected
+    }
+    const checker = store.ensureTermChecker(name, node.id)
+    store.setName(`core/kernel/${name}`, checker.id)
+  }
+
+  return { hydrated, verifiedLockMatches }
+}
+
+export interface BestCheckerMatch {
+  checker: CheckerNode
+  /** Sequence of `reduces` edge IDs proving `checker ⟹ ... ⟹ targetCheckerId` (empty when `checker === targetCheckerId`). */
+  reducesPath: EdgeId[]
+  /** Optional accelerated realization (`refines` edge on `checker.impl.termId`) + `simulates` runner. */
+  refinesEdgeId?: EdgeId
+  simulatesEdgeId?: EdgeId
+  runnerKey?: string
+  score: number
+}
+
+/// Select the lowest-cost policy-admissible checker that reduces to `targetCheckerId`
+/// (either directly via `reduces` edges with metrics, or via an accelerated `refines` + `simulates`
+/// realization of a reducing checker's term).
+export function bestCheckerFor(
+  store: GraphStore,
+  registry: HostRegistry,
+  policy: TrustPolicy,
+  targetCheckerId: NodeId,
+): BestCheckerMatch | null {
+  const target = store.getNode<CheckerNode>(targetCheckerId)
+  if (!target || target.kind !== "checker") return null
+
+  // BFS backwards along policy-valid `reduces` edges into `targetCheckerId`
+  const visited = new Map<NodeId, { path: EdgeId[]; edgeScore: number }>()
+  visited.set(targetCheckerId, { path: [], edgeScore: Number.MAX_SAFE_INTEGER })
+  const queue: NodeId[] = [targetCheckerId]
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    const curInfo = visited.get(cur)!
+    for (const e of store.edgesTo(cur, { kind: "reduces" })) {
+      const check = satisfiesPolicy(store, e.id, policy)
+      if (!check.ok) continue
+      const s = scoreEdgeMetric(e, policy.objective) ?? Number.MAX_SAFE_INTEGER
+      const nextPath = [e.id, ...curInfo.path]
+      const prev = visited.get(e.src)
+      if (!prev || s < prev.edgeScore) {
+        visited.set(e.src, { path: nextPath, edgeScore: s })
+        queue.push(e.src)
+      }
+    }
+  }
+
+  let best: BestCheckerMatch | null = null
+  for (const [checkerId, info] of visited) {
+    const checker = store.getNode<CheckerNode>(checkerId)
+    if (!checker || checker.kind !== "checker") continue
+
+    // Candidate 1: run the checker directly (scored by its incoming reduces edge metric, if any)
+    if (info.edgeScore < Number.MAX_SAFE_INTEGER) {
+      if (!best || info.edgeScore < best.score) {
+        best = { checker, reducesPath: info.path, score: info.edgeScore }
+      }
+    }
+
+    // Candidate 2: check if `checker.impl.termId` itself has a faster policy-valid `refines` + `simulates` view!
+    if (checker.impl.tag === "term") {
+      for (const refEdge of store.edgesTo(checker.impl.termId, { kind: "refines" })) {
+        if (!satisfiesPolicy(store, refEdge.id, policy).ok) continue
+        const s = scoreEdgeMetric(refEdge, policy.objective)
+        if (s === null || !Number.isFinite(s)) continue
+        const mId = refEdge.srcMachineId
+        if (!mId) continue
+
+        // Direct runner on `mId`
+        const direct = registry.getForMachine(store, mId)
+        if (direct && (policy.allowedExecutionAnchors.size === 0 || policy.allowedExecutionAnchors.has(mId))) {
+          if (!best || s < best.score) {
+            best = {
+              checker,
+              reducesPath: info.path,
+              refinesEdgeId: refEdge.id,
+              runnerKey: direct.runnerKey,
+              score: s,
+            }
+          }
+        }
+        // 2-hop `M_ext —simulates—> mId`
+        for (const simEdge of store.edgesTo(mId, { kind: "simulates" })) {
+          if (!satisfiesPolicy(store, simEdge.id, policy).ok) continue
+          const extRunner = registry.getForMachine(store, simEdge.src)
+          if (!extRunner) continue
+          if (!best || s < best.score) {
+            best = {
+              checker,
+              reducesPath: info.path,
+              refinesEdgeId: refEdge.id,
+              simulatesEdgeId: simEdge.id,
+              runnerKey: extRunner.runnerKey,
+              score: s,
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return best ?? { checker: target, reducesPath: [], score: Number.MAX_SAFE_INTEGER }
 }

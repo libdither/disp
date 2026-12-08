@@ -618,9 +618,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cacheKey = `${childFrontend.name}\0${abs}\0${raw ? "raw" : ""}\0${fillKey}`
     const hit = modCache.get(cacheKey)
     if (hit) return hit
-    // Persistent Unison module snapshot lookup in GraphStore (session-independent Merkle key)
+    // Persistent Unison module snapshot lookup in GraphStore (session-independent Merkle key).
+    // Bypassed when `--verify-replay` (`options.verifyReplay`) is active for checked modules!
     let graphFillSig: string | null = null
-    if (options.graphStore && !abstract && elab.cs.classify) {
+    if (options.graphStore && !abstract && elab.cs.classify && !(options.verifyReplay && !raw)) {
       graphFillSig = givens.map(g =>
         supplied.has(g.name) ? `#${hashTreeHandle(elab.cs, supplied.get(g.name)!)}` : (g.dflt != null ? "d" : "u"),
       ).join(",")
@@ -1449,6 +1450,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         raw,
         fillSignature: graphFillSig ?? "",
         entry: record,
+        verifiedCheckerHash: currentCheckerHash,
       })
     }
     return record

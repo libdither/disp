@@ -20,7 +20,7 @@ import {
   replayEdge,
   type HostRegistry,
 } from "./runtime.js"
-import type { GraphStore } from "./store.js"
+import { computeEdgeId, type GraphStore } from "./store.js"
 import type {
   CheckerNode,
   CodecNode,
@@ -31,6 +31,8 @@ import type {
   GraphNode,
   NodeId,
   TermNode,
+  ViewCodeNode,
+  ViewMetrics,
 } from "./types.js"
 
 export interface FrontierItem {
@@ -218,6 +220,8 @@ export interface MachineProbeSpec<H> {
 export interface GraphFlywheelRoundOpts<H> {
   /** Shared CEGIS pool of concrete goal probes for Red-team checker falsification. */
   checkerProbes?: readonly H[]
+  /** Automatically prepend historical counterexamples from all `Refuted` edges in `store` (default: true). */
+  usePersistentCounterexamples?: boolean
   /** Optional differential test suites for Open `simulates` edges. */
   machineProbes?: readonly MachineProbeSpec<H>[]
   /** Blue-team prover callback attempting to certify surviving Open edges. */
@@ -228,6 +232,31 @@ export interface GraphFlywheelRoundOpts<H> {
   maxEdges?: number
   /** Machine node ID to record on red-team/blue-team runs. */
   runOnMachineId?: NodeId
+}
+
+/// Collect and hydrate every persisted counterexample from `Refuted` edges in `store`
+/// so Red-team falsification compounds permanently across rounds and sessions.
+export function loadCounterexamplePool<H>(
+  store: GraphStore,
+  session: Session<H>,
+  opts: { kinds?: readonly EdgeKind[] } = {},
+): { handles: H[]; ids: NodeId[] } {
+  const allowed = opts.kinds ? new Set<EdgeKind>(opts.kinds) : null
+  const seen = new Set<NodeId>()
+  const handles: H[] = []
+  const ids: NodeId[] = []
+  for (const e of store.allEdges({ status: "refuted" })) {
+    if (allowed && !allowed.has(e.kind)) continue
+    if (e.status.tag !== "refuted") continue
+    const ceId = e.status.counterexampleId
+    if (seen.has(ceId)) continue
+    const h = store.hydrateTerm<H>(session, ceId)
+    if (h === null) continue
+    seen.add(ceId)
+    handles.push(h)
+    ids.push(ceId)
+  }
+  return { handles, ids }
 }
 
 export interface GraphFlywheelRoundReport {
@@ -249,7 +278,11 @@ export function runGraphFlywheelRound<H>(
 ): GraphFlywheelRoundReport {
   const before = auditGraph(store)
   const frontier = queryOpenFrontier(store, { limit: opts.maxEdges })
-  const sharedPool: H[] = [...(opts.checkerProbes ?? [])]
+  const persisted =
+    opts.usePersistentCounterexamples === false
+      ? []
+      : loadCounterexamplePool(store, session, { kinds: ["reduces"] }).handles
+  const sharedPool: H[] = [...persisted, ...(opts.checkerProbes ?? [])]
   const machineProbeByEdge = new Map<EdgeId, MachineProbeSpec<H>>(
     (opts.machineProbes ?? []).map(m => [m.simEdgeId, m]),
   )
@@ -318,5 +351,215 @@ export function runGraphFlywheelRound<H>(
     proved,
     rejectedCycles,
     counterexamples,
+  }
+}
+
+// ---- End-to-End Optimizer Loop Over Graph TermNodes ----
+
+export interface CandidateProposal<H> {
+  label: string
+  node: TermNode | ViewCodeNode
+  machineId: NodeId
+  codec?: CodecNode | null
+  /** Optional static or pre-measured metrics (merged with measured step/time metrics). */
+  metrics?: ViewMetrics
+  /** Optional custom evaluator for this candidate; defaults to `registry.getForMachine(machineId)`. */
+  evalArgs?: (args: readonly H[]) => { ok: true; value: H; metrics?: Partial<ViewMetrics> } | { ok: false; reason: string }
+}
+
+export interface OptimizeTermOpts<H> {
+  specName: string
+  specNodeId: NodeId
+  specMachineId: NodeId
+  candidates: readonly CandidateProposal<H>[]
+  /** Concrete input tuples used by the Red-team falsifier and benchmark scorer. */
+  testTuples: readonly (readonly H[])[]
+  /** Blue-team certifier callback for surviving candidates. */
+  certify?: (cand: CandidateProposal<H>, edge: GraphEdge, store: GraphStore) => ProposedProof | null
+  /** Cost selector (lower is better; defaults to `dispSteps ?? jitNs ?? wasmOps`). */
+  score?: (metrics: ViewMetrics) => number | null
+  verifyReplay?: boolean
+}
+
+export interface OptimizeTermReport {
+  specNodeId: NodeId
+  refutedEdges: EdgeId[]
+  survivingEdges: EdgeId[]
+  certifiedEdges: EdgeId[]
+  bestEdgeId: EdgeId | null
+  bestScore: number | null
+}
+
+function encodeArgList<H>(session: Session<H>, args: readonly H[]): H {
+  let cur = session.leaf()
+  for (let i = args.length - 1; i >= 0; i--) cur = session.fork(args[i]!, cur)
+  return cur
+}
+
+/// Run a Red-team + Benchmark + Blue-team optimization round directly over a `TermNode` in `GraphStore`.
+///   - Buggy candidates are immediately recorded as `Refuted(counterexampleId)` `refines` edges.
+///   - Surviving candidates are stored with measured metrics and upgraded via `blueTeamCertifyEdge`.
+///   - Returns the lowest-cost certified (or surviving) `refines` edge.
+export function optimizeTermInGraph<H>(
+  store: GraphStore,
+  registry: HostRegistry,
+  session: Session<H>,
+  opts: OptimizeTermOpts<H>,
+): OptimizeTermReport {
+  const specNode = store.getNode<TermNode>(opts.specNodeId)
+  if (!specNode || specNode.kind !== "term") {
+    throw new Error(`optimizeTermInGraph: spec TermNode ${opts.specNodeId} not found`)
+  }
+  const refRunner = registry.getForMachine<H>(store, opts.specMachineId) ?? createSessionRunner("spec-ref", session)
+
+  // Compute reference outputs on `testTuples` once
+  const expectedOutputs: H[] = []
+  for (const args of opts.testTuples) {
+    const r = refRunner.exec(specNode, args, session, store)
+    if (!r.ok) throw new Error(`optimizeTermInGraph: spec failed on test tuple (${r.reason})`)
+    expectedOutputs.push(r.value)
+  }
+
+  const scoreFn =
+    opts.score ??
+    ((m: ViewMetrics) => m.dispSteps ?? m.jitNs ?? m.wasmOps ?? m.spacetimeHeatFJ ?? null)
+
+  const refutedEdges: EdgeId[] = []
+  const survivingEdges: EdgeId[] = []
+  const certifiedEdges: EdgeId[] = []
+  let bestEdgeId: EdgeId | null = null
+  let bestScore: number | null = null
+
+  for (const cand of opts.candidates) {
+    const candRunner = registry.getForMachine<H>(store, cand.machineId) ?? createSessionRunner("cand-ref", session)
+    let failedAt = -1
+    let failReason = ""
+    let totalSteps = 0
+    let totalNs = 0
+
+    for (let i = 0; i < opts.testTuples.length; i++) {
+      const args = opts.testTuples[i]!
+      const stepsBefore = session.stats?.().steps ?? 0
+      const t0 = performance.now()
+      const res = cand.evalArgs
+        ? cand.evalArgs(args)
+        : candRunner.exec(cand.node, args, session, store, cand.codec)
+      const dtNs = Math.round((performance.now() - t0) * 1e6)
+      const stepsAfter = session.stats?.().steps ?? stepsBefore
+      totalSteps += Math.max(0, stepsAfter - stepsBefore)
+      totalNs += dtNs
+
+      if (!res.ok) {
+        failedAt = i
+        failReason = `candidate failed: ${res.reason}`
+        break
+      }
+      const eq = session.equal
+        ? session.equal(res.value, expectedOutputs[i]!)
+        : session.dumpTernary(res.value) === session.dumpTernary(expectedOutputs[i]!)
+      if (!eq) {
+        failedAt = i
+        failReason = `output mismatch on test tuple #${i}`
+        break
+      }
+    }
+
+    const edgeId = computeEdgeId({
+      kind: "refines",
+      src: cand.node.id,
+      dst: opts.specNodeId,
+      srcMachineId: cand.machineId,
+      dstMachineId: opts.specMachineId,
+      codecId: cand.codec?.id,
+    })
+
+    if (failedAt >= 0) {
+      const ceHandle = encodeArgList(session, opts.testTuples[failedAt]!)
+      const ceNode = store.putTerm(session, ceHandle, { label: `opt-ce:${cand.label}` })
+      store.putEdge(
+        {
+          id: edgeId,
+          kind: "refines",
+          src: cand.node.id,
+          dst: opts.specNodeId,
+          srcMachineId: cand.machineId,
+          dstMachineId: opts.specMachineId,
+          ...(cand.codec ? { codecId: cand.codec.id } : {}),
+          status: {
+            tag: "refuted",
+            counterexampleId: ceNode.id,
+            runOnMachineId: cand.machineId,
+            note: failReason,
+            refutedAt: new Date().toISOString(),
+          },
+          meta: { specName: opts.specName, candidateLabel: cand.label },
+        },
+        opts.specName,
+      )
+      refutedEdges.push(edgeId)
+      continue
+    }
+
+    const metrics: ViewMetrics = {
+      ...(totalSteps > 0 ? { dispSteps: totalSteps } : {}),
+      jitNs: Math.max(1, Math.round(totalNs / Math.max(1, opts.testTuples.length))),
+      ...(cand.metrics ?? {}),
+    }
+
+    const edge = store.putEdge(
+      {
+        id: edgeId,
+        kind: "refines",
+        src: cand.node.id,
+        dst: opts.specNodeId,
+        srcMachineId: cand.machineId,
+        dstMachineId: opts.specMachineId,
+        ...(cand.codec ? { codecId: cand.codec.id } : {}),
+        status: {
+          tag: "open",
+          testsPassed: opts.testTuples.length,
+          certKind: "bounded-exhaustive",
+          lastTestedAt: new Date().toISOString(),
+        },
+        metrics,
+        meta: { specName: opts.specName, candidateLabel: cand.label },
+      },
+      opts.specName,
+    )
+    survivingEdges.push(edge.id)
+
+    let isCertified = false
+    if (opts.certify) {
+      const prop = opts.certify(cand, edge, store)
+      if (prop) {
+        const res = blueTeamCertifyEdge(store, registry, edge.id, session, prop, {
+          verifyReplay: opts.verifyReplay ?? false,
+        })
+        if (res.ok) {
+          certifiedEdges.push(edge.id)
+          isCertified = true
+        }
+      }
+    }
+
+    const sc = scoreFn(metrics)
+    if (sc !== null && Number.isFinite(sc)) {
+      const preferCert = certifiedEdges.length > 0
+      if (!preferCert || isCertified) {
+        if (bestScore === null || sc < bestScore) {
+          bestScore = sc
+          bestEdgeId = edge.id
+        }
+      }
+    }
+  }
+
+  return {
+    specNodeId: opts.specNodeId,
+    refutedEdges,
+    survivingEdges,
+    certifiedEdges,
+    bestEdgeId,
+    bestScore,
   }
 }
