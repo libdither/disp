@@ -1,5 +1,5 @@
 // Kernel-checked theorems about Wasm-0 programs run by lib/wasm/eval.disp.
-// lint-allow-file(no-tree-type)
+// lint-allow-file(no-tree-type, no-raw-stem-option)
 //
 // Every theorem is about `Wasm.load(prog, prims, input)`, which IS `Wasm.exec_with(prims, prog,
 // input)` (eval.disp defines one as the other), written with the program part known: the kernel

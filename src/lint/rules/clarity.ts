@@ -577,4 +577,94 @@ export const clarityRules: LintRule[] = [
       }
     },
   },
+
+  {
+    id: "no-raw-stem-option",
+    category: "clarity",
+    severity: "error",
+    description: "Disallow raw stem-encoded option ops (`t(x)`, `if let Stem(...)`, `is_stem`, `stem_child`) in checked modules — use `Option` (`Some`/`None`).",
+    check(ctx) {
+      if (ctx.load !== "checked") return
+      for (const it of ctx.items) {
+        if (it.isRaw) continue
+        if (isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
+        const appliedFns = new Set<Expr>()
+        walkAst(it, n => {
+          if (n.tag === "app") appliedFns.add(n.f)
+        })
+        walkAst(it, n => {
+          if (n.tag === "app" && n.f.tag === "leaf" && !appliedFns.has(n)) {
+            const fsp = spanOf(n.f)
+            const k = fsp ? firstTokInSpan(ctx.toks, fsp) : -1
+            if (k >= 0 && ctx.toks[k].t === "leaf") {
+              const sp = spanOf(n) ?? fsp
+              if (sp) {
+                ctx.report({
+                  line: sp.line,
+                  col: sp.col,
+                  message: "raw stem 't(x)' in checked module — use 'Some(x)' (or opt in via '// lint-allow(no-raw-stem-option)')",
+                })
+              }
+            }
+          } else if (
+            n.tag === "match"
+            && n.arms.some(a => a.pat === "Stem")
+            && !n.arms.some(a => a.pat === "Fork")
+          ) {
+            const sp = spanOf(n)
+            if (sp) {
+              ctx.report({
+                line: sp.line,
+                col: sp.col,
+                message: "raw 'Stem(...)' match in checked module — use 'Option' ('Some'/'None') instead",
+              })
+            }
+          } else if (
+            n.tag === "app" && n.f.tag === "var"
+            && (n.f.name === "is_stem" || n.f.name === "stem_child")
+          ) {
+            const sp = spanOf(n)
+            if (sp) {
+              ctx.report({
+                line: sp.line,
+                col: sp.col,
+                message: `raw '${n.f.name}(...)' in checked module — use 'Option' ('Some'/'None') instead`,
+              })
+            }
+          }
+        })
+      }
+    },
+  },
+
+  {
+    id: "no-bare-leaf",
+    category: "clarity",
+    severity: "warning",
+    description: "Avoid bare leaf `t` in checked modules — use `unit`, `qed`, `None`, `true`, `0`, or `[]` so intent is explicit.",
+    check(ctx) {
+      if (ctx.load !== "checked") return
+      for (const it of ctx.items) {
+        if (it.isRaw) continue
+        if (isGeneratedBy(it, ctx.toks, "record") || isGeneratedBy(it, ctx.toks, "data") || isGeneratedBy(it, ctx.toks, "enum")) continue
+        const appliedLeaves = new Set<Expr>()
+        walkAst(it, n => {
+          if (n.tag === "app" && n.f.tag === "leaf") appliedLeaves.add(n.f)
+        })
+        walkAst(it, n => {
+          if (n.tag !== "leaf" || appliedLeaves.has(n)) return
+          const sp = spanOf(n)
+          if (!sp) return
+          const k = firstTokInSpan(ctx.toks, sp)
+          if (k >= 0 && ctx.toks[k].t === "leaf") {
+            ctx.report({
+              line: sp.line,
+              col: sp.col,
+              message: "bare leaf 't' in checked module — use 'unit', 'qed', 'None', 'true', '0', or '[]' to make intent explicit",
+            })
+          }
+        })
+      }
+    },
+  },
 ]

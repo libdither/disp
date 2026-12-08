@@ -4,7 +4,7 @@ import type { LintRule } from "../types.js"
 
 const MAX_LINE_LENGTH = 120
 const MAX_NESTING_DEPTH = 6
-const PRIMITIVE_CONSTANTS = new Set(["true", "false", "zero", "nil", "elab_settings"])
+const PRIMITIVE_CONSTANTS = new Set(["true", "false", "zero", "nil", "unit", "qed", "elab_settings"])
 
 /// True when `e` is a pure literal constant (number, string, `t`, `true`/`false`, or `t`/`pair`/`cons` tree of them).
 function isConstantExpr(e: Expr | null | undefined): boolean {
