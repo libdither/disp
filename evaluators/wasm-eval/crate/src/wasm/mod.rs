@@ -33,6 +33,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 /// A two-operand instruction: pops `b` (top) then `a`, pushes `a op b`.
+/// Floating-point ops interpret the 64-bit word slots as IEEE-754 `f64` bit patterns.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BinOp {
     Add,
@@ -40,31 +41,59 @@ pub enum BinOp {
     Mul,
     DivU,
     RemU,
+    DivS,
+    RemS,
     And,
     Or,
     Xor,
     Shl,
     ShrU,
+    ShrS,
     Eq,
     LtU,
     LeU,
+    LtS,
+    LeS,
+    FAdd,
+    FSub,
+    FMul,
+    FDiv,
+    FMin,
+    FMax,
+    FEq,
+    FLt,
+    FLe,
 }
 
 impl BinOp {
-    pub const ALL: [BinOp; 13] = [
+    pub const ALL: [BinOp; 27] = [
         BinOp::Add,
         BinOp::Sub,
         BinOp::Mul,
         BinOp::DivU,
         BinOp::RemU,
+        BinOp::DivS,
+        BinOp::RemS,
         BinOp::And,
         BinOp::Or,
         BinOp::Xor,
         BinOp::Shl,
         BinOp::ShrU,
+        BinOp::ShrS,
         BinOp::Eq,
         BinOp::LtU,
         BinOp::LeU,
+        BinOp::LtS,
+        BinOp::LeS,
+        BinOp::FAdd,
+        BinOp::FSub,
+        BinOp::FMul,
+        BinOp::FDiv,
+        BinOp::FMin,
+        BinOp::FMax,
+        BinOp::FEq,
+        BinOp::FLt,
+        BinOp::FLe,
     ];
 
     /// The instruction's tag string in the tree encoding.
@@ -75,14 +104,28 @@ impl BinOp {
             BinOp::Mul => "Mul",
             BinOp::DivU => "DivU",
             BinOp::RemU => "RemU",
+            BinOp::DivS => "DivS",
+            BinOp::RemS => "RemS",
             BinOp::And => "And",
             BinOp::Or => "Or",
             BinOp::Xor => "Xor",
             BinOp::Shl => "Shl",
             BinOp::ShrU => "ShrU",
+            BinOp::ShrS => "ShrS",
             BinOp::Eq => "Eq",
             BinOp::LtU => "LtU",
             BinOp::LeU => "LeU",
+            BinOp::LtS => "LtS",
+            BinOp::LeS => "LeS",
+            BinOp::FAdd => "FAdd",
+            BinOp::FSub => "FSub",
+            BinOp::FMul => "FMul",
+            BinOp::FDiv => "FDiv",
+            BinOp::FMin => "FMin",
+            BinOp::FMax => "FMax",
+            BinOp::FEq => "FEq",
+            BinOp::FLt => "FLt",
+            BinOp::FLe => "FLe",
         }
     }
 
@@ -90,24 +133,303 @@ impl BinOp {
         BinOp::ALL.into_iter().find(|op| op.tag() == s)
     }
 
-    /// `a op b`; `None` is a division by zero.
+    /// `a op b`; `Err(WStatus)` on division by zero or signed `i64::MIN / -1` trap.
     #[inline]
-    pub fn eval(self, a: u64, b: u64) -> Option<u64> {
-        Some(match self {
+    pub fn eval_checked(self, a: u64, b: u64) -> Result<u64, WStatus> {
+        Ok(match self {
             BinOp::Add => a.wrapping_add(b),
             BinOp::Sub => a.wrapping_sub(b),
             BinOp::Mul => a.wrapping_mul(b),
-            BinOp::DivU => a.checked_div(b)?,
-            BinOp::RemU => a.checked_rem(b)?,
+            BinOp::DivU => a.checked_div(b).ok_or(WStatus::DivZero)?,
+            BinOp::RemU => a.checked_rem(b).ok_or(WStatus::DivZero)?,
+            BinOp::DivS => {
+                let (sa, sb) = (a as i64, b as i64);
+                if sb == 0 {
+                    return Err(WStatus::DivZero);
+                }
+                if sa == i64::MIN && sb == -1 {
+                    return Err(WStatus::Trap);
+                }
+                sa.wrapping_div(sb) as u64
+            }
+            BinOp::RemS => {
+                let (sa, sb) = (a as i64, b as i64);
+                if sb == 0 {
+                    return Err(WStatus::DivZero);
+                }
+                if sa == i64::MIN && sb == -1 {
+                    0
+                } else {
+                    sa.wrapping_rem(sb) as u64
+                }
+            }
             BinOp::And => a & b,
             BinOp::Or => a | b,
             BinOp::Xor => a ^ b,
             BinOp::Shl => a << (b & 63),
             BinOp::ShrU => a >> (b & 63),
+            BinOp::ShrS => ((a as i64) >> (b & 63)) as u64,
             BinOp::Eq => (a == b) as u64,
             BinOp::LtU => (a < b) as u64,
             BinOp::LeU => (a <= b) as u64,
+            BinOp::LtS => ((a as i64) < (b as i64)) as u64,
+            BinOp::LeS => ((a as i64) <= (b as i64)) as u64,
+            BinOp::FAdd => (f64::from_bits(a) + f64::from_bits(b)).to_bits(),
+            BinOp::FSub => (f64::from_bits(a) - f64::from_bits(b)).to_bits(),
+            BinOp::FMul => (f64::from_bits(a) * f64::from_bits(b)).to_bits(),
+            BinOp::FDiv => (f64::from_bits(a) / f64::from_bits(b)).to_bits(),
+            BinOp::FMin => wasm_f64_min(f64::from_bits(a), f64::from_bits(b)).to_bits(),
+            BinOp::FMax => wasm_f64_max(f64::from_bits(a), f64::from_bits(b)).to_bits(),
+            BinOp::FEq => (f64::from_bits(a) == f64::from_bits(b)) as u64,
+            BinOp::FLt => (f64::from_bits(a) < f64::from_bits(b)) as u64,
+            BinOp::FLe => (f64::from_bits(a) <= f64::from_bits(b)) as u64,
         })
+    }
+
+    /// `a op b`; `None` on division by zero or trap.
+    #[inline]
+    pub fn eval(self, a: u64, b: u64) -> Option<u64> {
+        self.eval_checked(a, b).ok()
+    }
+}
+
+#[inline]
+pub(crate) fn wasm_f64_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        if a.is_sign_negative() || b.is_sign_negative() { -0.0 } else { 0.0 }
+    } else if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline]
+pub(crate) fn wasm_f64_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == 0.0 && b == 0.0 {
+        if a.is_sign_positive() || b.is_sign_positive() { 0.0 } else { -0.0 }
+    } else if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// Unary `f64` & integer↔float conversion ops over 64-bit word slots.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UnaryOp {
+    FSqrt,
+    FAbs,
+    FNeg,
+    FFloor,
+    FConvertU,
+    FConvertS,
+    FTruncU,
+    FTruncS,
+}
+
+impl UnaryOp {
+    pub const ALL: [UnaryOp; 8] = [
+        UnaryOp::FSqrt,
+        UnaryOp::FAbs,
+        UnaryOp::FNeg,
+        UnaryOp::FFloor,
+        UnaryOp::FConvertU,
+        UnaryOp::FConvertS,
+        UnaryOp::FTruncU,
+        UnaryOp::FTruncS,
+    ];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            UnaryOp::FSqrt => "FSqrt",
+            UnaryOp::FAbs => "FAbs",
+            UnaryOp::FNeg => "FNeg",
+            UnaryOp::FFloor => "FFloor",
+            UnaryOp::FConvertU => "FConvertU",
+            UnaryOp::FConvertS => "FConvertS",
+            UnaryOp::FTruncU => "FTruncU",
+            UnaryOp::FTruncS => "FTruncS",
+        }
+    }
+
+    pub fn from_tag(s: &str) -> Option<UnaryOp> {
+        UnaryOp::ALL.into_iter().find(|op| op.tag() == s)
+    }
+
+    #[inline]
+    pub fn eval(self, a: u64) -> u64 {
+        match self {
+            UnaryOp::FSqrt => f64::from_bits(a).sqrt().to_bits(),
+            UnaryOp::FAbs => f64::from_bits(a).abs().to_bits(),
+            UnaryOp::FNeg => (-f64::from_bits(a)).to_bits(),
+            UnaryOp::FFloor => f64::from_bits(a).floor().to_bits(),
+            UnaryOp::FConvertU => (a as f64).to_bits(),
+            UnaryOp::FConvertS => ((a as i64) as f64).to_bits(),
+            UnaryOp::FTruncU => f64::from_bits(a) as u64,
+            UnaryOp::FTruncS => (f64::from_bits(a) as i64) as u64,
+        }
+    }
+}
+
+/// Number of dedicated 128-bit Wasm SIMD vector registers (`v0..v15`).
+pub const NUM_VREGS: usize = 16;
+
+/// Binary 128-bit Wasm SIMD register ops: `v[dst] = v[a] op v[b]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VBinOp {
+    F64Add,
+    F64Sub,
+    F64Mul,
+    F64Div,
+    F64Min,
+    F64Max,
+    F64Eq,
+    F64Lt,
+    F64Le,
+    I64Add,
+    I64Sub,
+    I32Add,
+    I32Sub,
+    And,
+    Or,
+    Xor,
+    I8Swizzle,
+}
+
+impl VBinOp {
+    pub const ALL: [VBinOp; 17] = [
+        VBinOp::F64Add,
+        VBinOp::F64Sub,
+        VBinOp::F64Mul,
+        VBinOp::F64Div,
+        VBinOp::F64Min,
+        VBinOp::F64Max,
+        VBinOp::F64Eq,
+        VBinOp::F64Lt,
+        VBinOp::F64Le,
+        VBinOp::I64Add,
+        VBinOp::I64Sub,
+        VBinOp::I32Add,
+        VBinOp::I32Sub,
+        VBinOp::And,
+        VBinOp::Or,
+        VBinOp::Xor,
+        VBinOp::I8Swizzle,
+    ];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            VBinOp::F64Add => "VF64Add",
+            VBinOp::F64Sub => "VF64Sub",
+            VBinOp::F64Mul => "VF64Mul",
+            VBinOp::F64Div => "VF64Div",
+            VBinOp::F64Min => "VF64Min",
+            VBinOp::F64Max => "VF64Max",
+            VBinOp::F64Eq => "VF64Eq",
+            VBinOp::F64Lt => "VF64Lt",
+            VBinOp::F64Le => "VF64Le",
+            VBinOp::I64Add => "VI64Add",
+            VBinOp::I64Sub => "VI64Sub",
+            VBinOp::I32Add => "VI32Add",
+            VBinOp::I32Sub => "VI32Sub",
+            VBinOp::And => "VAnd",
+            VBinOp::Or => "VOr",
+            VBinOp::Xor => "VXor",
+            VBinOp::I8Swizzle => "VI8Swizzle",
+        }
+    }
+
+    pub fn from_tag(s: &str) -> Option<VBinOp> {
+        VBinOp::ALL.into_iter().find(|op| op.tag() == s)
+    }
+
+    #[inline]
+    pub fn eval(self, a: u128, b: u128) -> u128 {
+        let a_f64 = [f64::from_bits(a as u64), f64::from_bits((a >> 64) as u64)];
+        let b_f64 = [f64::from_bits(b as u64), f64::from_bits((b >> 64) as u64)];
+        let pack_f64 = |lo: f64, hi: f64| (lo.to_bits() as u128) | ((hi.to_bits() as u128) << 64);
+        let pack_u64 = |lo: u64, hi: u64| (lo as u128) | ((hi as u128) << 64);
+        match self {
+            VBinOp::F64Add => pack_f64(a_f64[0] + b_f64[0], a_f64[1] + b_f64[1]),
+            VBinOp::F64Sub => pack_f64(a_f64[0] - b_f64[0], a_f64[1] - b_f64[1]),
+            VBinOp::F64Mul => pack_f64(a_f64[0] * b_f64[0], a_f64[1] * b_f64[1]),
+            VBinOp::F64Div => pack_f64(a_f64[0] / b_f64[0], a_f64[1] / b_f64[1]),
+            VBinOp::F64Min => pack_f64(wasm_f64_min(a_f64[0], b_f64[0]), wasm_f64_min(a_f64[1], b_f64[1])),
+            VBinOp::F64Max => pack_f64(wasm_f64_max(a_f64[0], b_f64[0]), wasm_f64_max(a_f64[1], b_f64[1])),
+            VBinOp::F64Eq => pack_u64(if a_f64[0] == b_f64[0] { u64::MAX } else { 0 }, if a_f64[1] == b_f64[1] { u64::MAX } else { 0 }),
+            VBinOp::F64Lt => pack_u64(if a_f64[0] < b_f64[0] { u64::MAX } else { 0 }, if a_f64[1] < b_f64[1] { u64::MAX } else { 0 }),
+            VBinOp::F64Le => pack_u64(if a_f64[0] <= b_f64[0] { u64::MAX } else { 0 }, if a_f64[1] <= b_f64[1] { u64::MAX } else { 0 }),
+            VBinOp::I64Add => pack_u64((a as u64).wrapping_add(b as u64), ((a >> 64) as u64).wrapping_add((b >> 64) as u64)),
+            VBinOp::I64Sub => pack_u64((a as u64).wrapping_sub(b as u64), ((a >> 64) as u64).wrapping_sub((b >> 64) as u64)),
+            VBinOp::I32Add | VBinOp::I32Sub => {
+                let mut out = 0u128;
+                for lane in 0..4 {
+                    let sh = lane * 32;
+                    let la = (a >> sh) as u32;
+                    let lb = (b >> sh) as u32;
+                    let r = if self == VBinOp::I32Add { la.wrapping_add(lb) } else { la.wrapping_sub(lb) };
+                    out |= (r as u128) << sh;
+                }
+                out
+            }
+            VBinOp::And => a & b,
+            VBinOp::Or => a | b,
+            VBinOp::Xor => a ^ b,
+            VBinOp::I8Swizzle => {
+                let ab = a.to_le_bytes();
+                let bb = b.to_le_bytes();
+                let mut out = [0u8; 16];
+                for i in 0..16 {
+                    let idx = bb[i] as usize;
+                    out[i] = if idx < 16 { ab[idx] } else { 0 };
+                }
+                u128::from_le_bytes(out)
+            }
+        }
+    }
+}
+
+/// Unary 128-bit Wasm SIMD register ops: `v[dst] = op v[src]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VUnOp {
+    F64Sqrt,
+    F64Abs,
+    F64Neg,
+    Not,
+}
+
+impl VUnOp {
+    pub const ALL: [VUnOp; 4] = [VUnOp::F64Sqrt, VUnOp::F64Abs, VUnOp::F64Neg, VUnOp::Not];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            VUnOp::F64Sqrt => "VF64Sqrt",
+            VUnOp::F64Abs => "VF64Abs",
+            VUnOp::F64Neg => "VF64Neg",
+            VUnOp::Not => "VNot",
+        }
+    }
+
+    pub fn from_tag(s: &str) -> Option<VUnOp> {
+        VUnOp::ALL.into_iter().find(|op| op.tag() == s)
+    }
+
+    #[inline]
+    pub fn eval(self, a: u128) -> u128 {
+        let lo = f64::from_bits(a as u64);
+        let hi = f64::from_bits((a >> 64) as u64);
+        let pack = |x: f64, y: f64| (x.to_bits() as u128) | ((y.to_bits() as u128) << 64);
+        match self {
+            VUnOp::F64Sqrt => pack(lo.sqrt(), hi.sqrt()),
+            VUnOp::F64Abs => pack(lo.abs(), hi.abs()),
+            VUnOp::F64Neg => pack(-lo, -hi),
+            VUnOp::Not => !a,
+        }
     }
 }
 
@@ -121,8 +443,25 @@ pub enum WInstr {
     LTee(u64),
     Drop,
     Bin(BinOp),
+    Un(UnaryOp),
     Load(u64),
     Store(u64),
+    /// Byte-addressed load (zero-extended to u64) / store over `mem_words * 8` bytes.
+    Load8U(u64),
+    Store8(u64),
+    /// 128-bit Wasm SIMD register-file ops (`reg` in `0..16`).
+    VLoad { reg: u8, off: u64 },
+    VStore { reg: u8, off: u64 },
+    VSplatF64(u8),
+    VExtractF64 { reg: u8, lane: u8 },
+    VReplaceF64 { reg: u8, lane: u8 },
+    VSplatI64(u8),
+    VExtractI64 { reg: u8, lane: u8 },
+    VReplaceI64 { reg: u8, lane: u8 },
+    VBin { op: VBinOp, dst: u8, a: u8, b: u8 },
+    VUn { op: VUnOp, dst: u8, src: u8 },
+    /// Push high-bit mask of `v[reg]`: `wide=false` => `i64x2.bitmask` (2 bits), `wide=true` => `i8x16.bitmask` (16 bits).
+    VBitmask { wide: bool, reg: u8 },
     Block(Vec<WInstr>),
     Loop(Vec<WInstr>),
     If(Vec<WInstr>, Vec<WInstr>),
@@ -217,6 +556,29 @@ impl WFunc {
     /// Needs the session's arena to run (a `WTFunc`, or a `WFunc` with tree ops).
     pub fn needs_arena(&self) -> bool {
         self.is_tree || self.uses_tree_ops()
+    }
+
+    /// Some instruction, however deeply nested, is a 128-bit SIMD op.
+    pub fn uses_simd(&self) -> bool {
+        fn any(b: &[WInstr]) -> bool {
+            b.iter().any(|i| match i {
+                WInstr::Block(b) | WInstr::Loop(b) => any(b),
+                WInstr::If(t, e) => any(t) || any(e),
+                WInstr::VLoad { .. }
+                | WInstr::VStore { .. }
+                | WInstr::VSplatF64(_)
+                | WInstr::VExtractF64 { .. }
+                | WInstr::VReplaceF64 { .. }
+                | WInstr::VSplatI64(_)
+                | WInstr::VExtractI64 { .. }
+                | WInstr::VReplaceI64 { .. }
+                | WInstr::VBin { .. }
+                | WInstr::VUn { .. }
+                | WInstr::VBitmask { .. } => true,
+                _ => false,
+            })
+        }
+        any(&self.body)
     }
 
     /// Some instruction, however deeply nested, is a direct `Call`.

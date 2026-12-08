@@ -231,6 +231,36 @@ export function emitMultiExportWasm(entries: readonly NamedWModule[]): EmittedWa
       case "Trap":
       case "Br":
         return 0
+      case "VExtractF64":
+      case "VExtractI64":
+      case "VBitmaskI64":
+      case "VBitmaskI8":
+        return 1
+      case "VLoad":
+      case "VStore":
+      case "VSplatF64":
+      case "VReplaceF64":
+      case "VSplatI64":
+      case "VReplaceI64":
+      case "DivS":
+      case "RemS":
+      case "ShrS":
+      case "LtS":
+      case "LeS":
+      case "FAdd":
+      case "FSub":
+      case "FMul":
+      case "FDiv":
+      case "FMin":
+      case "FMax":
+      case "FEq":
+      case "FLt":
+      case "FLe":
+        return -1
+      case "Store8":
+        return -2
+      default:
+        return 0
     }
   }
   const seqDelta = (seq: readonly WInstr[], callBase: number): number => {
