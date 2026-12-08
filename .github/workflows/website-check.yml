@@ -32,6 +32,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: website/package-lock.json
+      - uses: typst-community/setup-typst@v5
       - name: Install
         working-directory: website
         run: npm ci
@@ -40,7 +41,7 @@ jobs:
         run: npx svelte-kit sync && npm run check
       - name: Build site
         working-directory: website
-        run: npm run pages && npx vite build
+        run: npm run pages && npm run pdfs && npx vite build
       - name: Ensure headless Chromium
         working-directory: website
         run: |
