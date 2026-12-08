@@ -7,478 +7,476 @@
 // Written 100% first-order `FO_IR` (zero higher-order closures) so the Flywheel compiles & kernel-certifies
 // the entire module frontend directly to WebAssembly 1.0 / Cranelift JIT!
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain, max-nesting-depth, prefer-match, inline-single-use-lambda)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../list.disp"
-	open use raw "cir.disp"
-	open use raw "bracket.disp"
-	open use raw "readback.disp"
-	open use raw "expr.disp"
-	open use raw "parse.disp"
-	open use raw "state.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "cir.disp"
+raw open use raw "bracket.disp"
+raw open use raw "readback.disp"
+raw open use raw "expr.disp"
+raw open use raw "parse.disp"
+raw open use raw "state.disp"
 
-	// ---- 1. Pure expression & record-value helpers in the current `FrontState`
+// ---- 1. Pure expression & record-value helpers in the current `FrontState`
 
-	let eval_expr_in := {fs, e} => {
-		let env := mk_elab_env(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs))
-		elab_expr_to_tree(env, e)
+raw let eval_expr_in := {fs, e} => {
+	let env := mk_elab_env(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs))
+	elab_expr_to_tree(env, e)
+}
+
+raw let rec eval_field_list := {fs, pairs, acc_rev} =>
+	if (pairs.is_nil) { pair("Ok", st_rev(acc_rev)) }
+	else {
+		let (k, e) := pairs.head
+		let r := eval_expr_in(fs, e)
+		if (r.fst != "Ok") { r }
+		else { eval_field_list(fs, pairs.tail, cons(pair(k, r.snd.fst), acc_rev)) }
 	}
 
-	let rec eval_field_list := {fs, pairs, acc_rev} =>
-		if (pairs.is_nil) { pair("Ok", st_rev(acc_rev)) }
-		else {
-			let (k, e) := pairs.head
-			let r := eval_expr_in(fs, e)
-			if (r.fst != "Ok") { r }
-			else { eval_field_list(fs, pairs.tail, cons(pair(k, r.snd.fst), acc_rev)) }
-		}
-
-	/// Build a Disp record tree from an evaluated `List(Pair(String, Tree))` via Phase B + Phase A
-	/// (keeps `module.disp` 100% first-order `FO_IR` with zero embedded closures).
-	let rec vals_to_lit_fields := {kvs} =>
-		if (kvs.is_nil) { [] }
-		else {
-			let (k, v) := kvs.head
-			cons(pair(k, pair("Lit", v)), vals_to_lit_fields(kvs.tail))
-		}
-
-	let build_record_val := {fs, kvs} => {
-		let r := eval_expr_in(fs, pair("Record", vals_to_lit_fields(kvs)))
-		if (r.fst != "Ok") { t } else { r.snd.fst }
+/// Build a Disp record tree from an evaluated `List(Pair(String, Tree))` via Phase B + Phase A
+/// (keeps `module.disp` 100% first-order `FO_IR` with zero embedded closures).
+raw let rec vals_to_lit_fields := {kvs} =>
+	if (kvs.is_nil) { [] }
+	else {
+		let (k, v) := kvs.head
+		cons(pair(k, pair("Lit", v)), vals_to_lit_fields(kvs.tail))
 	}
 
-	/// Build a `surface.disp`-compatible declaration request record `{ value, ty, guard, private, param }`.
-	let build_decl_req := {fs, val_opt, ty_opt, g_opt, is_priv} =>
-		build_record_val(fs, [
-			pair("value", val_opt),
-			pair("ty", ty_opt),
-			pair("guard", g_opt),
-			pair("private", is_priv),
-			pair("param", false)
-		])
+raw let build_record_val := {fs, kvs} => {
+	let r := eval_expr_in(fs, pair("Record", vals_to_lit_fields(kvs)))
+	if (r.fst != "Ok") { t } else { r.snd.fst }
+}
 
-	let rec hyp_names := {hyps} =>
-		if (hyps.is_nil) { [] } else { cons(hyps.head.fst, hyp_names(hyps.tail)) }
+/// Build a `surface.disp`-compatible declaration request record `{ value, ty, guard, private, param }`.
+raw let build_decl_req := {fs, val_opt, ty_opt, g_opt, is_priv} =>
+	build_record_val(fs, [
+		pair("value", val_opt),
+		pair("ty", ty_opt),
+		pair("guard", g_opt),
+		pair("private", is_priv),
+		pair("param", false)
+	])
 
-	let rec hyp_map_from := {hyps} =>
-		if (hyps.is_nil) { [] } else { cons(pair(hyps.head.snd, hyps.head.fst), hyp_map_from(hyps.tail)) }
+raw let rec hyp_names := {hyps} =>
+	if (hyps.is_nil) { [] } else { cons(hyps.head.fst, hyp_names(hyps.tail)) }
 
-	/// Abstract all exports over minted functor-face hypotheses `hyps` (`List(Pair(name, hyp_tree))`).
-	let rec abstract_exports_go := {hyps, exps} =>
-		if (exps.is_nil) { [] }
-		else {
-			let (nm, v) := exps.head
-			let abstracted := abstract_face(hyp_names(hyps), hyp_map_from(hyps), v)
-			cons(pair(nm, abstracted), abstract_exports_go(hyps, exps.tail))
-		}
+raw let rec hyp_map_from := {hyps} =>
+	if (hyps.is_nil) { [] } else { cons(pair(hyps.head.snd, hyps.head.fst), hyp_map_from(hyps.tail)) }
 
-	// ---- 2. Guard protocol + binding commit helper (`commit_decl`)
+/// Abstract all exports over minted functor-face hypotheses `hyps` (`List(Pair(name, hyp_tree))`).
+raw let rec abstract_exports_go := {hyps, exps} =>
+	if (exps.is_nil) { [] }
+	else {
+		let (nm, v) := exps.head
+		let abstracted := abstract_face(hyp_names(hyps), hyp_map_from(hyps), v)
+		cons(pair(nm, abstracted), abstract_exports_go(hyps, exps.tail))
+	}
 
-	/// Commit a declaration `(nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree)` into `fs`.
-	/// Handles fast-path raw/pristine bindings AND full guard consultation (`Ok(Bind | Install | Both)`).
-	let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree, rest_items} => {
-		let bindings := fs_bindings(fs)
-		let guards := fs_guards(fs)
-		let vocab := fs_vocab(fs)
-		let (p_let, p_dg_test) := vocab
-		let (p_dg, _p_test) := p_dg_test
+// ---- 2. Guard protocol + binding commit helper (`commit_decl`)
 
-		let existing_val := st_lookup(bindings, nm)
-		let existing_g := st_lookup(guards, nm)
-		let cur_let := st_lookup(bindings, "let")
-		let cur_dg := st_lookup(bindings, "default_guard")
+/// Commit a declaration `(nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree)` into `fs`.
+/// Handles fast-path raw/pristine bindings AND full guard consultation (`Ok(Bind | Install | Both)`).
+raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree, rest_items} => {
+	let bindings := fs_bindings(fs)
+	let guards := fs_guards(fs)
+	let vocab := fs_vocab(fs)
+	let (p_let, p_dg_test) := vocab
+	let (p_dg, _p_test) := p_dg_test
 
-		let let_shadowed := is_priv && not(is_pristine_val(p_let, cur_let))
-		let dg_shadowed := not(is_pristine_val(p_dg, cur_dg))
-		let needs_guard :=
-			not(fs_raw_mode(fs)) &&
-			(is_stem(existing_g) || is_stem(opt_guard_tree) || dg_shadowed || let_shadowed)
+	let existing_val := st_lookup(bindings, nm)
+	let existing_g := st_lookup(guards, nm)
+	let cur_let := st_lookup(bindings, "let")
+	let cur_dg := st_lookup(bindings, "default_guard")
 
-		// Optional type expression compilation (only when checked `:` and not `raw_mode`)
-		let r_ty :=
-			if (not(fs_raw_mode(fs)) && is_stem(opt_ty_e)) {
-				let rt := eval_expr_in(fs, opt_ty_e.fst)
-				if (rt.fst != "Ok") { rt } else { pair("Ok", t(rt.snd.fst)) }
-			} else { pair("Ok", t) }
+	let let_shadowed := is_priv && not(is_pristine_val(p_let, cur_let))
+	let dg_shadowed := not(is_pristine_val(p_dg, cur_dg))
+	let needs_guard :=
+		not(fs_raw_mode(fs)) &&
+		(is_stem(existing_g) || is_stem(opt_guard_tree) || dg_shadowed || let_shadowed)
 
-		if (r_ty.fst != "Ok") { step_failed(r_ty.snd) }
-		else {
-			let ty_opt := r_ty.snd
-			let finish_commit :=
-				if (needs_guard) {
-					// Idempotence: headless, tree-identical rebind with no guard install changes nothing.
-					if (not(is_stem(opt_guard_tree)) && not(let_shadowed) && is_stem(existing_val) && existing_val.fst == val_tree) {
-						pair("Ok", pair(pair("BindOnly", val_tree), existing_g))
-					} else {
-						let base_req := build_decl_req(fs, t(val_tree), ty_opt, opt_guard_tree, is_priv)
-						let req :=
-							if (let_shadowed && is_stem(cur_let)) { cur_let.fst(base_req) }
-							else { base_req }
-						let active_g_opt :=
-							if (is_stem(existing_g)) { existing_g }
-							else { cur_dg }
-						if (not(is_stem(active_g_opt))) {
-							// Standalone guard(g) without surface.disp in scope: bind + install directly.
-							if (is_stem(opt_guard_tree)) { pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree)) }
-							else { pair("Ok", pair(pair("BindOnly", val_tree), existing_g)) }
-						} else {
-							let ans := active_g_opt.fst(existing_val, req)
-							if (ans.fst != "Ok") { pair("Err", "declaration rejected by its guard") }
-							else {
-								let (act_tag, act_pay) := ans.snd
-								if (act_tag == "Bind") { pair("Ok", pair(pair("BindOnly", act_pay), existing_g)) }
-								else if (act_tag == "Install") { pair("Ok", pair(pair("InstallOnly", t), t(act_pay))) }
-								else if (act_tag == "Both") { pair("Ok", pair(pair("BindAndGuard", act_pay.fst), t(act_pay.snd))) }
-								else { pair("Err", "guard returned unknown action") }
-							}
-						}
-					}
-				} else if (is_stem(opt_guard_tree)) {
-					// Inside raw_mode with explicit guard(g): install guard alongside binding
-					pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree))
-				} else {
+	// Optional type expression compilation (only when checked `:` and not `raw_mode`)
+	let r_ty :=
+		if (not(fs_raw_mode(fs)) && is_stem(opt_ty_e)) {
+			let rt := eval_expr_in(fs, opt_ty_e.fst)
+			if (rt.fst != "Ok") { rt } else { pair("Ok", t(rt.snd.fst)) }
+		} else { pair("Ok", t) }
+
+	if (r_ty.fst != "Ok") { step_failed(r_ty.snd) }
+	else {
+		let ty_opt := r_ty.snd
+		let finish_commit :=
+			if (needs_guard) {
+				// Idempotence: headless, tree-identical rebind with no guard install changes nothing.
+				if (not(is_stem(opt_guard_tree)) && not(let_shadowed) && is_stem(existing_val) && existing_val.fst == val_tree) {
 					pair("Ok", pair(pair("BindOnly", val_tree), existing_g))
-				}
-
-			if (finish_commit.fst != "Ok") { step_failed(finish_commit.snd) }
-			else {
-				let (act_res, new_g_opt) := finish_commit.snd
-				let (act_k, bound_v) := act_res
-				let did_bind := act_k != "InstallOnly"
-
-				let bindings1 := if (did_bind) { cons(pair(nm, bound_v), bindings) } else { bindings }
-				let exports1 :=
-					if (did_bind && not(is_priv)) { cons(pair(nm, bound_v), fs_exports_rev(fs)) }
-					else { fs_exports_rev(fs) }
-				let rec_meta1 :=
-					if (did_bind && is_stem(opt_rec_fields)) { cons(pair(nm, opt_rec_fields.fst), fs_rec_meta(fs)) }
-					else { fs_rec_meta(fs) }
-				let guards1 :=
-					if (is_stem(new_g_opt)) { set_guard(guards, nm, new_g_opt.fst) }
-					else { guards }
-				let verifs1 :=
-					if (did_bind && is_stem(ty_opt)) { cons(pair(nm, pair(bound_v, ty_opt.fst)), fs_pending_verifs(fs)) }
-					else { fs_pending_verifs(fs) }
-				let d1 :=
-					if (not(did_bind)) {
-						if (is_stem(new_g_opt)) { cons(delta_guard(nm, new_g_opt.fst), fs_deltas_rev(fs)) }
-						else { fs_deltas_rev(fs) }
-					} else if (is_priv) {
-						cons(delta_bind(nm, bound_v), fs_deltas_rev(fs))
+				} else {
+					let base_req := build_decl_req(fs, t(val_tree), ty_opt, opt_guard_tree, is_priv)
+					let req :=
+						if (let_shadowed && is_stem(cur_let)) { cur_let.fst(base_req) }
+						else { base_req }
+					let active_g_opt :=
+						if (is_stem(existing_g)) { existing_g }
+						else { cur_dg }
+					if (not(is_stem(active_g_opt))) {
+						// Standalone guard(g) without surface.disp in scope: bind + install directly.
+						if (is_stem(opt_guard_tree)) { pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree)) }
+						else { pair("Ok", pair(pair("BindOnly", val_tree), existing_g)) }
 					} else {
-						cons(delta_export(nm, bound_v), fs_deltas_rev(fs))
+						let ans := active_g_opt.fst(existing_val, req)
+						if (ans.fst != "Ok") { pair("Err", "declaration rejected by its guard") }
+						else {
+							let (act_tag, act_pay) := ans.snd
+							if (act_tag == "Bind") { pair("Ok", pair(pair("BindOnly", act_pay), existing_g)) }
+							else if (act_tag == "Install") { pair("Ok", pair(pair("InstallOnly", t), t(act_pay))) }
+							else if (act_tag == "Both") { pair("Ok", pair(pair("BindAndGuard", act_pay.fst), t(act_pay.snd))) }
+							else { pair("Err", "guard returned unknown action") }
+						}
 					}
-				let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), d1) } else { d1 }
-
-				let next_fs := mk_front_state([
-					bindings1,
-					exports1,
-					rec_meta1,
-					guards1,
-					fs_raw_mode(fs),
-					rest_items,
-					verifs1,
-					fs_tests_rev(fs),
-					d2,
-					fs_import_stack(fs),
-					fs_mod_cache(fs),
-					fs_givens_ctx(fs),
-					t,
-					vocab
-				])
-				step_emit_item(pair(if (is_priv) { "Let" } else { "Def" }, nm), next_fs)
+				}
+			} else if (is_stem(opt_guard_tree)) {
+				// Inside raw_mode with explicit guard(g): install guard alongside binding
+				pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree))
+			} else {
+				pair("Ok", pair(pair("BindOnly", val_tree), existing_g))
 			}
+
+		if (finish_commit.fst != "Ok") { step_failed(finish_commit.snd) }
+		else {
+			let (act_res, new_g_opt) := finish_commit.snd
+			let (act_k, bound_v) := act_res
+			let did_bind := act_k != "InstallOnly"
+
+			let bindings1 := if (did_bind) { cons(pair(nm, bound_v), bindings) } else { bindings }
+			let exports1 :=
+				if (did_bind && not(is_priv)) { cons(pair(nm, bound_v), fs_exports_rev(fs)) }
+				else { fs_exports_rev(fs) }
+			let rec_meta1 :=
+				if (did_bind && is_stem(opt_rec_fields)) { cons(pair(nm, opt_rec_fields.fst), fs_rec_meta(fs)) }
+				else { fs_rec_meta(fs) }
+			let guards1 :=
+				if (is_stem(new_g_opt)) { set_guard(guards, nm, new_g_opt.fst) }
+				else { guards }
+			let verifs1 :=
+				if (did_bind && is_stem(ty_opt)) { cons(pair(nm, pair(bound_v, ty_opt.fst)), fs_pending_verifs(fs)) }
+				else { fs_pending_verifs(fs) }
+			let d1 :=
+				if (not(did_bind)) {
+					if (is_stem(new_g_opt)) { cons(delta_guard(nm, new_g_opt.fst), fs_deltas_rev(fs)) }
+					else { fs_deltas_rev(fs) }
+				} else if (is_priv) {
+					cons(delta_bind(nm, bound_v), fs_deltas_rev(fs))
+				} else {
+					cons(delta_export(nm, bound_v), fs_deltas_rev(fs))
+				}
+			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), d1) } else { d1 }
+
+			let next_fs := mk_front_state([
+				bindings1,
+				exports1,
+				rec_meta1,
+				guards1,
+				fs_raw_mode(fs),
+				rest_items,
+				verifs1,
+				fs_tests_rev(fs),
+				d2,
+				fs_import_stack(fs),
+				fs_mod_cache(fs),
+				fs_givens_ctx(fs),
+				t,
+				vocab
+			])
+			step_emit_item(pair(if (is_priv) { "Let" } else { "Def" }, nm), next_fs)
 		}
 	}
+}
 
-	/// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
-	let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
-		let bindings1 := st_splice_bindings(art_exports(mod_art), fs_bindings(fs))
-		let rec_meta1 := st_splice_bindings(art_rec_meta(mod_art), fs_rec_meta(fs))
-		let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
-		let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
-		mk_front_state([
-			bindings1,
-			fs_exports_rev(fs),
-			rec_meta1,
-			fs_guards(fs),
-			fs_raw_mode(fs),
-			rest_items,
-			fs_pending_verifs(fs),
-			fs_tests_rev(fs),
-			deltas1,
-			fs_import_stack(fs),
-			cache1,
-			fs_givens_ctx(fs),
-			t,
-			fs_vocab(fs)
-		])
-	}
+/// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
+raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
+	let bindings1 := st_splice_bindings(art_exports(mod_art), fs_bindings(fs))
+	let rec_meta1 := st_splice_bindings(art_rec_meta(mod_art), fs_rec_meta(fs))
+	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
+	let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
+	mk_front_state([
+		bindings1,
+		fs_exports_rev(fs),
+		rec_meta1,
+		fs_guards(fs),
+		fs_raw_mode(fs),
+		rest_items,
+		fs_pending_verifs(fs),
+		fs_tests_rev(fs),
+		deltas1,
+		fs_import_stack(fs),
+		cache1,
+		fs_givens_ctx(fs),
+		t,
+		fs_vocab(fs)
+	])
+}
 
-	/// Filter top-level items to only `RawBlock`s when loaded via `use raw` (matching `src/elab/driver.ts`).
-	let rec filter_raw_items := {items} =>
-		if (items.is_nil) { [] }
-		else if (items.head.fst == "RawBlock") { cons(items.head, filter_raw_items(items.tail)) }
-		else { filter_raw_items(items.tail) }
+/// Filter top-level items to only `RawBlock`s when loaded via `use raw` (matching `src/elab/driver.ts`).
+raw let rec filter_raw_items := {items} =>
+	if (items.is_nil) { [] }
+	else if (items.head.fst == "RawBlock") { cons(items.head, filter_raw_items(items.tail)) }
+	else { filter_raw_items(items.tail) }
 
-	// ---- 3. Public State-Machine Entrypoints
+// ---- 3. Public State-Machine Entrypoints
 
-	/// Initialize a fresh hermetic `FrontState` from a `FrontConfig` and parsed `List(FrontItem)`.
-	front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
-		let active := if (cfg_raw_mode(cfg)) { filter_raw_items(items) } else { items }
-		mk_front_state([
-			[],
-			[],
-			[],
-			[],
-			cfg_raw_mode(cfg),
-			active,
-			[],
-			[],
-			[],
-			cfg_import_stack(cfg),
-			cfg_mod_cache(cfg),
-			pair(cfg_fills(cfg), pair(cfg_is_abstract(cfg), [])),
-			t,
-			cfg_vocab(cfg)
-		])
-	}
+/// Initialize a fresh hermetic `FrontState` from a `FrontConfig` and parsed `List(FrontItem)`.
+raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
+	let active := if (cfg_raw_mode(cfg)) { filter_raw_items(items) } else { items }
+	mk_front_state([
+		[],
+		[],
+		[],
+		[],
+		cfg_raw_mode(cfg),
+		active,
+		[],
+		[],
+		[],
+		cfg_import_stack(cfg),
+		cfg_mod_cache(cfg),
+		pair(cfg_fills(cfg), pair(cfg_is_abstract(cfg), [])),
+		t,
+		cfg_vocab(cfg)
+	])
+}
 
-	/// Parse raw Disp source codepoints (`List(Nat)`) via Phase C and initialize `FrontState`.
-	/// Returns `Ok(FrontState) | Err(msg)`.
-	front_start_source :: {cfg : Tree, src : Tree} -> Tree :=> {
-		let parsed := parse_disp_source(src)
-		if (parsed.fst != "Ok") { parsed }
-		else { pair("Ok", front_start_items(cfg, parsed.snd)) }
-	}
+/// Parse raw Disp source codepoints (`List(Nat)`) via Phase C and initialize `FrontState`.
+/// Returns `Ok(FrontState) | Err(msg)`.
+raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=> {
+	let parsed := parse_disp_source(src)
+	if (parsed.fst != "Ok") { parsed }
+	else { pair("Ok", front_start_items(cfg, parsed.snd)) }
+}
 
-	/// Advance the frontend by one step: returns `NeedFile | EmitItem | NeedVerify | Done | Failed`.
-	front_step :: {fs : Tree} -> Tree :=>
-		if (fs_suspended(fs) != t) {
-			step_failed("front_step called while suspended on NeedFile")
-		} else {
-			let items := fs_items_rem(fs)
-			if (items.is_nil) {
-				let verifs := fs_pending_verifs(fs)
-				if (not(verifs.is_nil)) {
-					step_need_verify(st_rev(verifs), fs_set(fs, 6, []))
-				} else {
-					let raw_exports := st_finalize_exports(fs_exports_rev(fs))
-					let gctx := fs_givens_ctx(fs)
-					let is_abs := gctx.snd.fst
-					let hyps_rev := gctx.snd.snd
-					let final_exports :=
-						if (is_abs && not(hyps_rev.is_nil)) {
-							abstract_exports_go(st_rev(hyps_rev), raw_exports)
-						} else { raw_exports }
-					let art := mk_mod_art(
-						final_exports,
-						fs_rec_meta(fs),
-						st_rev(fs_tests_rev(fs)),
-						st_rev(fs_deltas_rev(fs))
-					)
-					step_done(art)
-				}
+/// Advance the frontend by one step: returns `NeedFile | EmitItem | NeedVerify | Done | Failed`.
+raw front_step :: {fs : Tree} -> Tree :=>
+	if (fs_suspended(fs) != t) {
+		step_failed("front_step called while suspended on NeedFile")
+	} else {
+		let items := fs_items_rem(fs)
+		if (items.is_nil) {
+			let verifs := fs_pending_verifs(fs)
+			if (not(verifs.is_nil)) {
+				step_need_verify(st_rev(verifs), fs_set(fs, 6, []))
 			} else {
-				let (tag, pay) := items.head
-				let rest := items.tail
-				if (tag == "RawBlock") {
-					let prev_raw := fs_raw_mode(fs)
-					let items1 := st_append(pay, cons(pair("RestoreRaw", prev_raw), rest))
-					let fs1 := fs_set(fs_set(fs, 4, true), 5, items1)
-					step_emit_item(pair("RawBlock", t), fs1)
-				} else if (tag == "RestoreRaw") {
-					let fs1 := fs_set(fs_set(fs, 4, pay), 5, rest)
-					step_emit_item(pair("RestoreRaw", pay), fs1)
-				} else if (tag == "Open") {
-					if (pay.fst == "Use") {
-						let (path, rf) := pay.snd
-						let (is_r, opt_fills_e) := rf
-						let r_fills :=
-							if (is_stem(opt_fills_e)) { eval_field_list(fs, opt_fills_e.fst, []) }
-							else { pair("Ok", []) }
-						if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
-						else {
-							let fills := r_fills.snd
-							let eff_raw := is_r || fs_raw_mode(fs)
-							let cache_key := pair(path, pair(eff_raw, fills))
-							let hit := st_lookup(fs_mod_cache(fs), cache_key)
-							if (is_stem(hit)) {
-								let fs1 := splice_open_art(fs, path, hit.fst, cache_key, rest)
-								step_emit_item(pair("Open", path), fs1)
-							} else {
-								let susp := pair("SuspOpen", pair(path, pair(eff_raw, fills)))
-								let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
-								step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
-							}
+				let raw_exports := st_finalize_exports(fs_exports_rev(fs))
+				let gctx := fs_givens_ctx(fs)
+				let is_abs := gctx.snd.fst
+				let hyps_rev := gctx.snd.snd
+				let final_exports :=
+					if (is_abs && not(hyps_rev.is_nil)) {
+						abstract_exports_go(st_rev(hyps_rev), raw_exports)
+					} else { raw_exports }
+				let art := mk_mod_art(
+					final_exports,
+					fs_rec_meta(fs),
+					st_rev(fs_tests_rev(fs)),
+					st_rev(fs_deltas_rev(fs))
+				)
+				step_done(art)
+			}
+		} else {
+			let (tag, pay) := items.head
+			let rest := items.tail
+			if (tag == "RawBlock") {
+				let prev_raw := fs_raw_mode(fs)
+				let items1 := st_append(pay, cons(pair("RestoreRaw", prev_raw), rest))
+				let fs1 := fs_set(fs_set(fs, 4, true), 5, items1)
+				step_emit_item(pair("RawBlock", t), fs1)
+			} else if (tag == "RestoreRaw") {
+				let fs1 := fs_set(fs_set(fs, 4, pay), 5, rest)
+				step_emit_item(pair("RestoreRaw", pay), fs1)
+			} else if (tag == "Open") {
+				if (pay.fst == "Use") {
+					let (path, rf) := pay.snd
+					let (is_r, opt_fills_e) := rf
+					let r_fills :=
+						if (is_stem(opt_fills_e)) { eval_field_list(fs, opt_fills_e.fst, []) }
+						else { pair("Ok", []) }
+					if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
+					else {
+						let fills := r_fills.snd
+						let eff_raw := is_r || fs_raw_mode(fs)
+						let cache_key := pair(path, pair(eff_raw, fills))
+						let hit := st_lookup(fs_mod_cache(fs), cache_key)
+						if (is_stem(hit)) {
+							let fs1 := splice_open_art(fs, path, hit.fst, cache_key, rest)
+							step_emit_item(pair("Open", path), fs1)
+						} else {
+							let susp := pair("SuspOpen", pair(path, pair(eff_raw, fills)))
+							let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
+							step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
 						}
-					} else if (pay.fst == "Var") {
-						let hit := st_lookup(fs_rec_meta(fs), pay.snd)
-						if (not(is_stem(hit))) { step_failed("open: unknown record binding") }
-						else {
-							let bindings1 := st_splice_bindings(hit.fst, fs_bindings(fs))
-							let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
-							step_emit_item(pair("Open", pay.snd), fs1)
-						}
-					} else { step_failed("open: unsupported target expression") }
-				} else if (tag == "Export") {
-					if (pay.fst == "Var") {
-						let hit := st_lookup(fs_rec_meta(fs), pay.snd)
-						if (not(is_stem(hit))) { step_failed("export: unknown record binding") }
-						else {
-							let exports1 := st_splice_bindings(hit.fst, fs_exports_rev(fs))
-							let fs1 := fs_set(fs_set(fs, 1, exports1), 5, rest)
-							step_emit_item(pair("Export", pay.snd), fs1)
-						}
-					} else if (pay.fst == "Record") {
-						let rf := eval_field_list(fs, pay.snd, [])
-						if (rf.fst != "Ok") { step_failed(rf.snd) }
-						else {
-							let exports1 := st_splice_bindings(rf.snd, fs_exports_rev(fs))
-							let fs1 := fs_set(fs_set(fs, 1, exports1), 5, rest)
-							step_emit_item(pair("Export", "record"), fs1)
-						}
-					} else { step_failed("export: unsupported target expression") }
-				} else if (tag == "Given") {
-					let (nm, td) := pay
-					let (_opt_ty_e, opt_dflt_e) := td
-					let gctx := fs_givens_ctx(fs)
-					let fills := gctx.fst
-					let (is_abs, hyps_rev) := gctx.snd
-					let fill_hit := st_lookup(fills, nm)
-					if (is_stem(fill_hit)) {
-						let bindings1 := cons(pair(nm, fill_hit.fst), fs_bindings(fs))
-						let deltas1 := cons(delta_bind(nm, fill_hit.fst), fs_deltas_rev(fs))
+					}
+				} else if (pay.fst == "Var") {
+					let hit := st_lookup(fs_rec_meta(fs), pay.snd)
+					if (not(is_stem(hit))) { step_failed("open: unknown record binding") }
+					else {
+						let bindings1 := st_splice_bindings(hit.fst, fs_bindings(fs))
+						let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
 						let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
-						step_emit_item(pair("Given", nm), fs1)
-					} else if (is_abs) {
-						let hyp := pair("__given_hyp__", nm)
-						let bindings1 := cons(pair(nm, hyp), fs_bindings(fs))
-						let gctx1 := pair(fills, pair(is_abs, cons(pair(nm, hyp), hyps_rev)))
-						let deltas1 := cons(delta_bind(nm, hyp), fs_deltas_rev(fs))
-						let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1), 11, gctx1)
-						step_emit_item(pair("GivenAbs", nm), fs1)
-					} else if (is_stem(opt_dflt_e)) {
-						let rd := eval_expr_in(fs, opt_dflt_e.fst)
-						if (rd.fst != "Ok") { step_failed(rd.snd) }
-						else {
-							let bindings1 := cons(pair(nm, rd.snd.fst), fs_bindings(fs))
-							let deltas1 := cons(delta_bind(nm, rd.snd.fst), fs_deltas_rev(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
-							step_emit_item(pair("GivenDefault", nm), fs1)
-						}
-					} else {
-						step_failed("missing required given fill")
+						step_emit_item(pair("Open", pay.snd), fs1)
 					}
-				} else if (tag == "Let" || tag == "Def") {
-					let is_priv := tag == "Let"
-					let (nm, tv) := pay
-					let (opt_ty_e, val_e) := tv
-					if (val_e.fst == "Use") {
-						let (path, rf) := val_e.snd
-						let (is_r, opt_fills_e) := rf
-						let r_fills :=
-							if (is_stem(opt_fills_e)) { eval_field_list(fs, opt_fills_e.fst, []) }
-							else { pair("Ok", []) }
-						if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
-						else {
-							let fills := r_fills.snd
-							let eff_raw := is_r || fs_raw_mode(fs)
-							let cache_key := pair(path, pair(eff_raw, fills))
-							let hit := st_lookup(fs_mod_cache(fs), cache_key)
-							if (is_stem(hit)) {
-								let exps := art_exports(hit.fst)
-								let rec_v := build_record_val(fs, exps)
-								commit_decl(fs, nm, opt_ty_e, rec_v, t(exps), is_priv, t, rest)
-							} else {
-								let susp := pair("SuspDef", pair(nm, pair(opt_ty_e, pair(is_priv, pair(t, cache_key)))))
-								let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
-								step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
-							}
-						}
-					} else if (val_e.fst == "Record") {
-						let rf := eval_field_list(fs, val_e.snd, [])
-						if (rf.fst != "Ok") { step_failed(rf.snd) }
-						else {
-							let rec_v := build_record_val(fs, rf.snd)
-							commit_decl(fs, nm, opt_ty_e, rec_v, t(rf.snd), is_priv, t, rest)
-						}
-					} else {
-						let rv := eval_expr_in(fs, val_e)
-						if (rv.fst != "Ok") { step_failed(rv.snd) }
-						else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, is_priv, t, rest) }
-					}
-				} else if (tag == "GuardDef") {
-					let (g_e, ntv) := pay
-					let (nm, tv) := ntv
-					let (opt_ty_e, val_e) := tv
-					let rg := eval_expr_in(fs, g_e)
-					if (rg.fst != "Ok") { step_failed(rg.snd) }
+				} else { step_failed("open: unsupported target expression") }
+			} else if (tag == "Export") {
+				if (pay.fst == "Var") {
+					let hit := st_lookup(fs_rec_meta(fs), pay.snd)
+					if (not(is_stem(hit))) { step_failed("export: unknown record binding") }
 					else {
-						let rv := eval_expr_in(fs, val_e)
-						if (rv.fst != "Ok") { step_failed(rv.snd) }
-						else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, false, t(rg.snd.fst), rest) }
+						let exports1 := st_splice_bindings(hit.fst, fs_exports_rev(fs))
+						let fs1 := fs_set(fs_set(fs, 1, exports1), 5, rest)
+						step_emit_item(pair("Export", pay.snd), fs1)
 					}
-				} else if (tag == "Test") {
-					let (lhs_e, rhs_e) := pay
-					let rl := eval_expr_in(fs, lhs_e)
-					if (rl.fst != "Ok") { step_failed(rl.snd) }
+				} else if (pay.fst == "Record") {
+					let rf := eval_field_list(fs, pay.snd, [])
+					if (rf.fst != "Ok") { step_failed(rf.snd) }
 					else {
-						let rr := eval_expr_in(fs, rhs_e)
-						if (rr.fst != "Ok") { step_failed(rr.snd) }
-						else {
-							let tests1 := cons(pair(rl.snd.fst, rr.snd.fst), fs_tests_rev(fs))
-							let deltas1 := cons(delta_test(rl.snd.fst, rr.snd.fst), fs_deltas_rev(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs, 5, rest), 7, tests1), 8, deltas1)
-							step_emit_item(pair("Test", t), fs1)
-						}
+						let exports1 := st_splice_bindings(rf.snd, fs_exports_rev(fs))
+						let fs1 := fs_set(fs_set(fs, 1, exports1), 5, rest)
+						step_emit_item(pair("Export", "record"), fs1)
+					}
+				} else { step_failed("export: unsupported target expression") }
+			} else if (tag == "Given") {
+				let (nm, td) := pay
+				let (_opt_ty_e, opt_dflt_e) := td
+				let gctx := fs_givens_ctx(fs)
+				let fills := gctx.fst
+				let (is_abs, hyps_rev) := gctx.snd
+				let fill_hit := st_lookup(fills, nm)
+				if (is_stem(fill_hit)) {
+					let bindings1 := cons(pair(nm, fill_hit.fst), fs_bindings(fs))
+					let deltas1 := cons(delta_bind(nm, fill_hit.fst), fs_deltas_rev(fs))
+					let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
+					step_emit_item(pair("Given", nm), fs1)
+				} else if (is_abs) {
+					let hyp := pair("__given_hyp__", nm)
+					let bindings1 := cons(pair(nm, hyp), fs_bindings(fs))
+					let gctx1 := pair(fills, pair(is_abs, cons(pair(nm, hyp), hyps_rev)))
+					let deltas1 := cons(delta_bind(nm, hyp), fs_deltas_rev(fs))
+					let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1), 11, gctx1)
+					step_emit_item(pair("GivenAbs", nm), fs1)
+				} else if (is_stem(opt_dflt_e)) {
+					let rd := eval_expr_in(fs, opt_dflt_e.fst)
+					if (rd.fst != "Ok") { step_failed(rd.snd) }
+					else {
+						let bindings1 := cons(pair(nm, rd.snd.fst), fs_bindings(fs))
+						let deltas1 := cons(delta_bind(nm, rd.snd.fst), fs_deltas_rev(fs))
+						let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
+						step_emit_item(pair("GivenDefault", nm), fs1)
 					}
 				} else {
-					step_failed("unknown module item tag")
+					step_failed("missing required given fill")
 				}
-			}
-		}
-
-	/// Supply a resolved dependency `ModArt` back to a suspended `FrontState` after `NeedFile`.
-	/// Checks `import_stack` for cycles and resumes the suspended `Open` or `Def`/`Let`.
-	/// Returns `Ok(next_state) | Err(msg)`.
-	front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> Tree :=>
-		if (st_mem(fs_import_stack(fs), canonical_id)) {
-			pair("Err", "import cycle detected")
-		} else {
-			let susp := fs_suspended(fs)
-			if (susp == t) {
-				pair("Err", "front_supply_module called when not awaiting a module")
-			} else if (susp.fst == "SuspOpen") {
-				let cache_key := susp.snd
-				let path := cache_key.fst
-				let next_fs := splice_open_art(fs, path, mod_art, cache_key, fs_items_rem(fs))
-				pair("Ok", next_fs)
-			} else if (susp.fst == "SuspDef") {
-				let (nm, rest1) := susp.snd
-				let (opt_ty_e, rest2) := rest1
-				let (is_priv, rest3) := rest2
-				let (opt_g, cache_key) := rest3
-				let exps := art_exports(mod_art)
-				let rec_v := build_record_val(fs, exps)
-				let fs_cached := fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t)
-				let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t(exps), is_priv, opt_g, fs_items_rem(fs))
-				if (step_res.fst == "EmitItem") { pair("Ok", step_res.snd.snd) }
-				else if (step_res.fst == "Failed") { pair("Err", step_res.snd) }
-				else { pair("Err", "unexpected step result in front_supply_module") }
+			} else if (tag == "Let" || tag == "Def") {
+				let is_priv := tag == "Let"
+				let (nm, tv) := pay
+				let (opt_ty_e, val_e) := tv
+				if (val_e.fst == "Use") {
+					let (path, rf) := val_e.snd
+					let (is_r, opt_fills_e) := rf
+					let r_fills :=
+						if (is_stem(opt_fills_e)) { eval_field_list(fs, opt_fills_e.fst, []) }
+						else { pair("Ok", []) }
+					if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
+					else {
+						let fills := r_fills.snd
+						let eff_raw := is_r || fs_raw_mode(fs)
+						let cache_key := pair(path, pair(eff_raw, fills))
+						let hit := st_lookup(fs_mod_cache(fs), cache_key)
+						if (is_stem(hit)) {
+							let exps := art_exports(hit.fst)
+							let rec_v := build_record_val(fs, exps)
+							commit_decl(fs, nm, opt_ty_e, rec_v, t(exps), is_priv, t, rest)
+						} else {
+							let susp := pair("SuspDef", pair(nm, pair(opt_ty_e, pair(is_priv, pair(t, cache_key)))))
+							let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
+							step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
+						}
+					}
+				} else if (val_e.fst == "Record") {
+					let rf := eval_field_list(fs, val_e.snd, [])
+					if (rf.fst != "Ok") { step_failed(rf.snd) }
+					else {
+						let rec_v := build_record_val(fs, rf.snd)
+						commit_decl(fs, nm, opt_ty_e, rec_v, t(rf.snd), is_priv, t, rest)
+					}
+				} else {
+					let rv := eval_expr_in(fs, val_e)
+					if (rv.fst != "Ok") { step_failed(rv.snd) }
+					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, is_priv, t, rest) }
+				}
+			} else if (tag == "GuardDef") {
+				let (g_e, ntv) := pay
+				let (nm, tv) := ntv
+				let (opt_ty_e, val_e) := tv
+				let rg := eval_expr_in(fs, g_e)
+				if (rg.fst != "Ok") { step_failed(rg.snd) }
+				else {
+					let rv := eval_expr_in(fs, val_e)
+					if (rv.fst != "Ok") { step_failed(rv.snd) }
+					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, false, t(rg.snd.fst), rest) }
+				}
+			} else if (tag == "Test") {
+				let (lhs_e, rhs_e) := pay
+				let rl := eval_expr_in(fs, lhs_e)
+				if (rl.fst != "Ok") { step_failed(rl.snd) }
+				else {
+					let rr := eval_expr_in(fs, rhs_e)
+					if (rr.fst != "Ok") { step_failed(rr.snd) }
+					else {
+						let tests1 := cons(pair(rl.snd.fst, rr.snd.fst), fs_tests_rev(fs))
+						let deltas1 := cons(delta_test(rl.snd.fst, rr.snd.fst), fs_deltas_rev(fs))
+						let fs1 := fs_set(fs_set(fs_set(fs, 5, rest), 7, tests1), 8, deltas1)
+						step_emit_item(pair("Test", t), fs1)
+					}
+				}
 			} else {
-				pair("Err", "unknown suspension kind")
+				step_failed("unknown module item tag")
 			}
 		}
-
-	/// Acknowledge a completed `NeedVerify` batch from the host kernel verifier.
-	front_verify_ok :: {fs : Tree} -> Tree :=> fs
-
-	/// Pure helper: run a self-contained (import-free) `FrontState` to completion (`Done | Failed | NeedFile | NeedVerify`).
-	rec front_run_local :: {fs : Tree} -> Tree :=> {
-		let s := front_step(fs)
-		if (s.fst == "EmitItem") { front_run_local(s.snd.snd) }
-		else { s }
 	}
+
+/// Supply a resolved dependency `ModArt` back to a suspended `FrontState` after `NeedFile`.
+/// Checks `import_stack` for cycles and resumes the suspended `Open` or `Def`/`Let`.
+/// Returns `Ok(next_state) | Err(msg)`.
+raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> Tree :=>
+	if (st_mem(fs_import_stack(fs), canonical_id)) {
+		pair("Err", "import cycle detected")
+	} else {
+		let susp := fs_suspended(fs)
+		if (susp == t) {
+			pair("Err", "front_supply_module called when not awaiting a module")
+		} else if (susp.fst == "SuspOpen") {
+			let cache_key := susp.snd
+			let path := cache_key.fst
+			let next_fs := splice_open_art(fs, path, mod_art, cache_key, fs_items_rem(fs))
+			pair("Ok", next_fs)
+		} else if (susp.fst == "SuspDef") {
+			let (nm, rest1) := susp.snd
+			let (opt_ty_e, rest2) := rest1
+			let (is_priv, rest3) := rest2
+			let (opt_g, cache_key) := rest3
+			let exps := art_exports(mod_art)
+			let rec_v := build_record_val(fs, exps)
+			let fs_cached := fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t)
+			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t(exps), is_priv, opt_g, fs_items_rem(fs))
+			if (step_res.fst == "EmitItem") { pair("Ok", step_res.snd.snd) }
+			else if (step_res.fst == "Failed") { pair("Err", step_res.snd) }
+			else { pair("Err", "unexpected step result in front_supply_module") }
+		} else {
+			pair("Err", "unknown suspension kind")
+		}
+	}
+
+/// Acknowledge a completed `NeedVerify` batch from the host kernel verifier.
+raw front_verify_ok :: {fs : Tree} -> Tree :=> fs
+
+/// Pure helper: run a self-contained (import-free) `FrontState` to completion (`Done | Failed | NeedFile | NeedVerify`).
+raw rec front_run_local :: {fs : Tree} -> Tree :=> {
+	let s := front_step(fs)
+	if (s.fst == "EmitItem") { front_run_local(s.snd.snd) }
+	else { s }
 }

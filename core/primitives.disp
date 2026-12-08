@@ -6,76 +6,74 @@
 // and the Wasm compiler. Every value here is pure substrate with no type-system
 // dependencies so `open use raw` and `open use` produce identical trees.
 
-raw {
-	// Booleans (leaf = true, stem(leaf) = false) and test marker
-	true := t
-	false := t(t)
-	test := {x} => x
+// Booleans (leaf = true, stem(leaf) = false) and test marker
+raw true := t
+raw false := t(t)
+raw test := {x} => x
 
-	// Triage and consumer-driven conditionals
-	triage := {on_leaf, on_stem, on_fork} => t(t(on_leaf, on_stem), on_fork)
-	select := {then_v, else_v, c} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
-	select_lazy := {then_thunk, else_thunk, c} => triage(then_thunk, {_} => else_thunk, {_l, _r} => else_thunk, c, t)
-	cond_t := {a, _b} => a
-	cond_f := {_a, b} => b
-	cond := {c} => triage(cond_t, {_} => cond_f, {_l, _r} => cond_f, c)
+// Triage and consumer-driven conditionals
+raw triage := {on_leaf, on_stem, on_fork} => t(t(on_leaf, on_stem), on_fork)
+raw select := {then_v, else_v, c} => triage(then_v, {_} => else_v, {_l, _r} => else_v, c)
+raw select_lazy := {then_thunk, else_thunk, c} => triage(then_thunk, {_} => else_thunk, {_l, _r} => else_thunk, c, t)
+raw cond_t := {a, _b} => a
+raw cond_f := {_a, b} => b
+raw cond := {c} => triage(cond_t, {_} => cond_f, {_l, _r} => cond_f, c)
 
-	// Pairs
-	pair := {a, b} => t(a, b)
-	pair_fst := {p} => triage(t, {x} => x, {l, _r} => l, p)
-	pair_snd := {p} => triage(t, {x} => x, {_l, r} => r, p)
+// Pairs
+raw pair := {a, b} => t(a, b)
+raw pair_fst := {p} => triage(t, {x} => x, {l, _r} => l, p)
+raw pair_snd := {p} => triage(t, {x} => x, {_l, r} => r, p)
 
-	// Boolean logic
-	and := {a, b} => select(b, false, a)
-	or := {a, b} => select(true, b, a)
-	not := {a} => select(false, true, a)
+// Boolean logic
+raw and := {a, b} => select(b, false, a)
+raw or := {a, b} => select(true, b, a)
+raw not := {a} => select(false, true, a)
 
-	// Tree-calculus recursion & reflective closures
-	wait := {a, b, c} => t(t(a), t(t, c), b)
-	seal := {h, p} => t(t(h), t(t, p))
-	omega := {x} => x(x)
-	fix := {f} => wait(omega, {x} => f(wait(omega, x)))
+// Tree-calculus recursion & reflective closures
+raw wait := {a, b, c} => t(t(a), t(t, c), b)
+raw seal := {h, p} => t(t(h), t(t, p))
+raw omega := {x} => x(x)
+raw fix := {f} => wait(omega, {x} => f(wait(omega, x)))
 
-	// Tree shape recognizers & stem child
-	is_leaf := {v} => triage(true, {_} => false, {_l, _r} => false, v)
-	is_stem := {v} => triage(false, {_} => true, {_l, _r} => false, v)
-	is_fork := {v} => triage(false, {_} => false, {_l, _r} => true, v)
-	stem_child := {v} => triage(t, {c} => c, {l, _r} => l, v)
+// Tree shape recognizers & stem child
+raw is_leaf := {v} => triage(true, {_} => false, {_l, _r} => false, v)
+raw is_stem := {v} => triage(false, {_} => true, {_l, _r} => false, v)
+raw is_fork := {v} => triage(false, {_} => false, {_l, _r} => true, v)
+raw stem_child := {v} => triage(t, {c} => c, {l, _r} => l, v)
 
-	// Natural numbers (0 = leaf, succ(n) = fork(leaf, n))
-	zero := t
-	succ := {n} => t(t, n)
-	nat_pred := {n} => n.snd
-	is_zero := is_leaf
-	is_succ := is_fork
+// Natural numbers (0 = leaf, succ(n) = fork(leaf, n))
+raw zero := t
+raw succ := {n} => t(t, n)
+raw nat_pred := {n} => n.snd
+raw is_zero := is_leaf
+raw is_succ := is_fork
 
-	// Lists (nil = leaf, cons(h, tl) = pair(h, tl))
-	nil := t
-	cons := {h, tl} => pair(h, tl)
-	is_nil := is_leaf
+// Lists (nil = leaf, cons(h, tl) = pair(h, tl))
+raw nil := t
+raw cons := {h, tl} => pair(h, tl)
+raw is_nil := is_leaf
 
-	// Canonical structural equality on trees (matched by host O(1) fast path)
-	tree_eq := fix({self, a, b} =>
-		triage(
-			triage(true, {_} => false, {_l, _r} => false, b),
-			{ax} => triage(false, self(ax), {_l, _r} => false, b),
-			{ax, ay} => triage(false, {_} => false, {bx, by} => and(self(ax, bx), self(ay, by)), b),
-			a))
+// Canonical structural equality on trees (matched by host O(1) fast path)
+raw tree_eq := fix({self, a, b} =>
+	triage(
+		triage(true, {_} => false, {_l, _r} => false, b),
+		{ax} => triage(false, self(ax), {_l, _r} => false, b),
+		{ax, ay} => triage(false, {_} => false, {bx, by} => and(self(ax, bx), self(ay, by)), b),
+		a))
 
-	// Strict structural total order on trees (leaf < stem < fork, lexicographic)
-	rec tree_lt := {a, b} =>
-		triage(
-			triage(false, {_} => true, {_l, _r} => true, b),
-			{ax} => triage(false, {bx} => tree_lt(ax, bx), {_l, _r} => true, b),
-			{ax, ay} => triage(false, {_} => false,
-				{bx, by} => tree_lt(ax, bx) || ax == bx && tree_lt(ay, by), b),
-			a)
+// Strict structural total order on trees (leaf < stem < fork, lexicographic)
+raw rec tree_lt := {a, b} =>
+	triage(
+		triage(false, {_} => true, {_l, _r} => true, b),
+		{ax} => triage(false, {bx} => tree_lt(ax, bx), {_l, _r} => true, b),
+		{ax, ay} => triage(false, {_} => false,
+			{bx, by} => tree_lt(ax, bx) || ax == bx && tree_lt(ay, by), b),
+		a)
 
-	// Natural number order (inspects `a` first for structural induction)
-	rec nat_le := {a, b} =>
-		if (is_leaf(a)) { true }
-		else if (is_fork(a) && is_fork(b)) { nat_le(a.snd, b.snd) }
-		else { false }
+// Natural number order (inspects `a` first for structural induction)
+raw rec nat_le := {a, b} =>
+	if (is_leaf(a)) { true }
+	else if (is_fork(a) && is_fork(b)) { nat_le(a.snd, b.snd) }
+	else { false }
 
-	nat_lt := {a, b} => nat_le(t(t, a), b)
-}
+raw nat_lt := {a, b} => nat_le(t(t, a), b)
