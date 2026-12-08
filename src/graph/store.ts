@@ -201,6 +201,8 @@ function emptyIndex(kernelHash: string): GraphIndex {
       codec: [],
       source: [],
       elab: [],
+      rewrite_rule: [],
+      library_entry: [],
     },
     edgesBySrc: {},
     edgesByDst: {},
@@ -574,10 +576,10 @@ export class GraphStore {
     const p = this.#nodePath(node.id)
     const existed = this.#nodeMem.has(node.id) || existsSync(p)
     this.#nodeMem.set(node.id, node)
-    if (!existed || node.kind === "view_code" || node.kind === "term") {
+    if (!existed || node.kind === "view_code" || node.kind === "term" || node.kind === "rewrite_rule" || node.kind === "library_entry") {
       atomicWrite(p, JSON.stringify(node, jsonReplacer, 2) + "\n")
     }
-    const bucket = this.#index.nodesByKind[node.kind]
+    const bucket = (this.#index.nodesByKind[node.kind] ??= [])
     if (!bucket.includes(node.id)) bucket.push(node.id)
     return node
   }
@@ -604,7 +606,7 @@ export class GraphStore {
 
   allNodes(kind?: NodeKind): GraphNode[] {
     const ids = kind
-      ? this.#index.nodesByKind[kind]
+      ? (this.#index.nodesByKind[kind] ?? [])
       : Object.values(this.#index.nodesByKind).flat()
     const out: GraphNode[] = []
     for (const id of ids) {

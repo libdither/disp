@@ -80,6 +80,72 @@ export interface WasmRunResult {
   memOut: string[]
 }
 
+/// `wasmRunParallel`'s result: per-thread return values + final shared memory.
+export interface WasmParallelResult {
+  status: WasmStatus
+  values: string[]
+  memOut: string[]
+}
+
+/// `wasmMeasureParallel`'s report: multi-core timing, optional 1-thread baseline, and agreement.
+export interface WasmParallelMeasureResult {
+  status: WasmStatus
+  values: string[]
+  memOut: string[]
+  numThreads: number
+  parallelNs: number
+  serialNs?: number | null
+  agree?: boolean | null
+}
+
+/// Outcome of `wasmEvalBatchParallel`: parallel candidate/vector screening across CPU cores.
+export interface WasmBatchEvalResult {
+  statuses: WasmStatus[]
+  values: string[]
+  elapsedNs: number
+}
+
+/// One trace step captured or replayed by the native Rust IO executor.
+export interface WasmIoTraceEntry {
+  op: string
+  arg: string
+  response: string
+}
+
+/// Options for executing a Disp `Eff` tree natively inside Rust's `Arena`.
+export interface WasmDispIoOpts {
+  platform?: string
+  cwd?: string
+  stdinLines?: string[]
+  filePaths?: string[]
+  fileContents?: string[]
+  envKeys?: string[]
+  envValues?: string[]
+  nowMs?: string
+  seed?: string
+  fsReadRoots?: string[]
+  fsWriteRoots?: string[]
+  allowAllRead?: boolean
+  allowAllWrite?: boolean
+  allowEnvVars?: string[]
+  allowAllEnv?: boolean
+  allowRandom?: boolean
+  captureStdio?: boolean
+  recordTrace?: boolean
+  replayTrace?: WasmIoTraceEntry[]
+  maxOps?: number
+}
+
+/// Outcome of executing a Disp `Eff` tree natively inside Rust's `Arena`.
+export interface WasmDispIoResult {
+  performed: number
+  exitTree: number
+  exitCode: number
+  stdout: string
+  stderr: string
+  trace: WasmIoTraceEntry[]
+}
+
 /// One dynamic rewrite rule for `wasmEgraphOptimize` (two-tier: `certified` vs speculative).
 export interface WasmEgraphRule {
   name: string
@@ -157,6 +223,12 @@ interface WasmSessionNative {
   recognizeMachine(handle: number): void
   recognizeWasmExec(handle: number): void
   wasmEmitBytes(prog: number): Buffer | null
+  wasmEmitSharedBytes?(prog: number, maxPages?: number | null): Buffer | null
+  wasmRunParallel?(prog: number, numThreads: number, extraArgs: string[], memInit: string[]): WasmParallelResult | null
+  wasmMeasureParallel?(prog: number, numThreads: number, extraArgs: string[], memInit: string[], reps: number, compareSerial?: boolean | null): WasmParallelMeasureResult | null
+  wasmEvalBatchParallel?(prog: number, argBatches: string[][], memInit: string[], numThreads: number): WasmBatchEvalResult | null
+  wasmExecDispIoMemory?(rootTree: number, opts?: WasmDispIoOpts | null): WasmDispIoResult
+  wasmExecDispIoOs?(rootTree: number, opts?: WasmDispIoOpts | null): WasmDispIoResult
   wasmMeasure(prog: number, args: string[], memInit: string[], fuel: string, reps: number): WasmMeasureResult | null
   wasmRunJit(prog: number, args: string[], memInit: string[]): WasmRunResult | null
   wasmJitRunTrees(prog: number, argsList: number, memList: number): number | null
@@ -189,6 +261,18 @@ export interface WasmEvalSession extends Session<number> {
   /// The `.wasm` module (exports `run`, `status` and, with memory, `memory`). A program with
   /// tree ops imports `env.t_tag`, `t_child0`, `t_child1`, `t_mk_stem`, `t_mk_fork`, `t_eq`.
   wasmEmitBytes(prog: number): Uint8Array<ArrayBuffer> | null
+  /// Emit a WebAssembly Threads (`0xfe` + imported shared `env.memory`) binary for Node `worker_threads` / Web Workers.
+  wasmEmitSharedBytes?(prog: number, maxPages?: number): Uint8Array<ArrayBuffer> | null
+  /// Execute `prog` across `numThreads` OS threads sharing one linear memory (`args = [tid, numThreads, ...extraArgs]`).
+  wasmRunParallel?(prog: number, numThreads: number, extraArgs: Word[], mem: Word[]): WasmParallelResult | null
+  /// Time `reps` parallel runs of `prog` across `numThreads` OS threads, optionally comparing against 1-thread serial.
+  wasmMeasureParallel?(prog: number, numThreads: number, extraArgs: Word[], mem: Word[], reps?: number, compareSerial?: boolean): WasmParallelMeasureResult | null
+  /// Evaluate a batch of independent argument vectors against `prog` across `numThreads` OS threads.
+  wasmEvalBatchParallel?(prog: number, argBatches: Word[][], mem: Word[], numThreads?: number): WasmBatchEvalResult | null
+  /// Execute a Disp `Eff` tree directly inside Rust's `Arena` against a capability-guarded in-memory / replay host.
+  wasmExecDispIoMemory?(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null
+  /// Execute a Disp `Eff` tree directly inside Rust's `Arena` against a capability-guarded native OS host.
+  wasmExecDispIoOs?(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null
   /// Run word program `prog` `reps` times graded and natively, and check they agree (`null`
   /// for a `WTFunc` or a program with tree ops: use `wasmMeasureTree`).
   wasmMeasure(prog: number, args: Word[], mem: Word[], fuel: Word, reps?: number): WasmMeasureResult | null
@@ -327,6 +411,43 @@ class WasmEvalSessionImpl implements WasmEvalSession {
   wasmEmitBytes(prog: number): Uint8Array<ArrayBuffer> | null {
     const b = this.#s.wasmEmitBytes(prog)
     return b === null ? null : new Uint8Array(b)
+  }
+  wasmEmitSharedBytes(prog: number, maxPages?: number): Uint8Array<ArrayBuffer> | null {
+    if (!this.#s.wasmEmitSharedBytes) return null
+    const b = this.#s.wasmEmitSharedBytes(prog, maxPages ?? null)
+    return b === null ? null : new Uint8Array(b)
+  }
+  wasmRunParallel(prog: number, numThreads: number, extraArgs: Word[], mem: Word[]): WasmParallelResult | null {
+    if (!this.#s.wasmRunParallel) return null
+    return this.#s.wasmRunParallel(prog, numThreads, words(extraArgs), words(mem))
+  }
+  wasmMeasureParallel(
+    prog: number,
+    numThreads: number,
+    extraArgs: Word[],
+    mem: Word[],
+    reps = 1,
+    compareSerial = true,
+  ): WasmParallelMeasureResult | null {
+    if (!this.#s.wasmMeasureParallel) return null
+    return this.#s.wasmMeasureParallel(prog, numThreads, words(extraArgs), words(mem), reps, compareSerial)
+  }
+  wasmEvalBatchParallel(
+    prog: number,
+    argBatches: Word[][],
+    mem: Word[],
+    numThreads = 4,
+  ): WasmBatchEvalResult | null {
+    if (!this.#s.wasmEvalBatchParallel) return null
+    return this.#s.wasmEvalBatchParallel(prog, argBatches.map(words), words(mem), numThreads)
+  }
+  wasmExecDispIoMemory(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null {
+    if (!this.#s.wasmExecDispIoMemory) return null
+    return this.#s.wasmExecDispIoMemory(rootTree, opts ?? null)
+  }
+  wasmExecDispIoOs(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null {
+    if (!this.#s.wasmExecDispIoOs) return null
+    return this.#s.wasmExecDispIoOs(rootTree, opts ?? null)
   }
   wasmMeasure(prog: number, args: Word[], mem: Word[], fuel: Word, reps = 1): WasmMeasureResult | null {
     return this.#s.wasmMeasure(prog, words(args), words(mem), fuel.toString(), reps)

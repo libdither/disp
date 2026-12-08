@@ -23,6 +23,7 @@ pub mod grade;
 pub mod jit;
 pub mod lower;
 pub mod morphism;
+pub mod parallel;
 pub mod programs;
 #[path = "u64.rs"]
 pub mod u64_tree;
@@ -433,6 +434,55 @@ impl VUnOp {
     }
 }
 
+/// Atomic read-modify-write operations on 64-bit shared linear memory words (Wasm Threads `0xfe`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AtomicRmwOp {
+    Add,
+    Sub,
+    And,
+    Or,
+    Xor,
+    Xchg,
+}
+
+impl AtomicRmwOp {
+    pub const ALL: [AtomicRmwOp; 6] = [
+        AtomicRmwOp::Add,
+        AtomicRmwOp::Sub,
+        AtomicRmwOp::And,
+        AtomicRmwOp::Or,
+        AtomicRmwOp::Xor,
+        AtomicRmwOp::Xchg,
+    ];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            AtomicRmwOp::Add => "AtomicAdd",
+            AtomicRmwOp::Sub => "AtomicSub",
+            AtomicRmwOp::And => "AtomicAnd",
+            AtomicRmwOp::Or => "AtomicOr",
+            AtomicRmwOp::Xor => "AtomicXor",
+            AtomicRmwOp::Xchg => "AtomicXchg",
+        }
+    }
+
+    pub fn from_tag(s: &str) -> Option<AtomicRmwOp> {
+        AtomicRmwOp::ALL.into_iter().find(|op| op.tag() == s)
+    }
+
+    #[inline]
+    pub fn eval(self, old: u64, val: u64) -> u64 {
+        match self {
+            AtomicRmwOp::Add => old.wrapping_add(val),
+            AtomicRmwOp::Sub => old.wrapping_sub(val),
+            AtomicRmwOp::And => old & val,
+            AtomicRmwOp::Or => old | val,
+            AtomicRmwOp::Xor => old ^ val,
+            AtomicRmwOp::Xchg => val,
+        }
+    }
+}
+
 /// One Wasm-0/1 instruction. Local indices, offsets and depths keep the Nat's full range, so
 /// an out-of-range one is a runtime status (`BadLocal`, `OOB`, `Trap`), not a decode failure.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -449,6 +499,14 @@ pub enum WInstr {
     /// Byte-addressed load (zero-extended to u64) / store over `mem_words * 8` bytes.
     Load8U(u64),
     Store8(u64),
+    /// Wasm Threads (`0xfe`) shared-memory 64-bit atomics (SeqCst, word-addressed).
+    AtomicLoad(u64),
+    AtomicStore(u64),
+    AtomicRmw { op: AtomicRmwOp, off: u64 },
+    /// Pops `replacement` (top), `expected`, `addr`; atomically swaps if equal and pushes old word.
+    AtomicCmpxchg(u64),
+    /// Full sequential-consistency memory fence (`atomic.fence`).
+    AtomicFence,
     /// 128-bit Wasm SIMD register-file ops (`reg` in `0..16`).
     VLoad { reg: u8, off: u64 },
     VStore { reg: u8, off: u64 },
@@ -881,6 +939,87 @@ impl Arena {
         Ok((s, if s == WStatus::Done { v } else { 0 }, mem))
     }
 
+    /// Emit a WebAssembly Threads (`0xfe` + imported shared memory) binary for `prog`.
+    pub(crate) fn wasm_emit_shared(&mut self, prog: u32, max_pages: Option<u32>) -> Result<Vec<u8>, String> {
+        let m = self.wasm_module(prog).ok_or_else(|| "not a WFunc/WModule".to_string())?;
+        emit::emit_module_shared_bytes(&m, max_pages)
+    }
+
+    /// Execute the compiled word/SIMD/atomic program at `prog` across `num_threads` OS threads
+    /// sharing one linear memory (`args = [tid, num_threads, ...extra_args]`).
+    pub(crate) fn wasm_run_parallel(
+        &mut self,
+        prog: u32,
+        num_threads: usize,
+        extra_args: &[u64],
+        mem_init: &[u64],
+    ) -> Result<parallel::ParallelRun, String> {
+        let (m, id) = self.wasm_compiled(prog)?;
+        if m.needs_arena() {
+            return Err("parallel Wasm execution supports word/SIMD/atomic modules only".into());
+        }
+        let info = self.jit_info(id);
+        let mut mem = initial_memory(m.entry_fn(), mem_init);
+        let (status, values) = parallel::run_parallel_jit(info, num_threads, extra_args, &mut mem)?;
+        Ok(parallel::ParallelRun { status, values, mem })
+    }
+
+    /// Time `reps` parallel executions of `prog` across `num_threads` OS threads (reusing the
+    /// cached Cranelift compilation), optionally verifying bit-for-bit equality against 1 thread.
+    pub(crate) fn wasm_measure_parallel(
+        &mut self,
+        prog: u32,
+        num_threads: usize,
+        extra_args: &[u64],
+        mem_init: &[u64],
+        reps: usize,
+        compare_serial: bool,
+    ) -> Result<parallel::ParallelMeasure, String> {
+        let (m, id) = self.wasm_compiled(prog)?;
+        if m.needs_arena() {
+            return Err("parallel Wasm execution supports word/SIMD/atomic modules only".into());
+        }
+        let info = self.jit_info(id);
+        let n = num_threads.max(1);
+        let reps = reps.max(1);
+        let base_mem = initial_memory(m.entry_fn(), mem_init);
+        let mut mem = base_mem.clone();
+        let (status, values) = parallel::run_parallel_jit(info, n, extra_args, &mut mem)?;
+        let final_mem = mem.clone();
+
+        let t0 = Instant::now();
+        for _ in 0..reps {
+            mem.copy_from_slice(&base_mem);
+            let _ = parallel::run_parallel_jit(info, n, extra_args, &mut mem)?;
+        }
+        let parallel_ns = t0.elapsed().as_nanos() as f64 / reps as f64;
+
+        let (serial_ns, agree) = if compare_serial {
+            let mut smem = base_mem.clone();
+            let (sst, _) = parallel::run_parallel_jit(info, 1, extra_args, &mut smem)?;
+            let s_final = smem.clone();
+            let ts0 = Instant::now();
+            for _ in 0..reps {
+                smem.copy_from_slice(&base_mem);
+                let _ = parallel::run_parallel_jit(info, 1, extra_args, &mut smem)?;
+            }
+            let s_ns = ts0.elapsed().as_nanos() as f64 / reps as f64;
+            (Some(s_ns), Some(sst == status && s_final == final_mem))
+        } else {
+            (None, None)
+        };
+
+        Ok(parallel::ParallelMeasure {
+            status,
+            values,
+            mem: final_mem,
+            num_threads: n,
+            parallel_ns,
+            serial_ns,
+            agree,
+        })
+    }
+
     /// Graded and native runs of the word program at `prog`, side by side (`None`: not a
     /// word program; one that needs the arena is measured by `wasm_measure_tree`).
     pub(crate) fn wasm_measure(&mut self, prog: u32, args: &[u64], mem_init: &[u64], fuel: u64, reps: u32) -> Option<Measure> {
@@ -995,6 +1134,20 @@ impl Arena {
     pub(crate) fn wasm_emit(&mut self, prog: u32) -> Result<Vec<u8>, String> {
         let m = self.wasm_module(prog).ok_or("not a well-formed WFunc/WModule")?;
         emit::emit_module_bytes(&m)
+    }
+
+    /// Evaluate a batch of independent argument vectors against the compiled program at `prog`
+    /// in parallel across `num_threads` OS threads (reuses cached Cranelift compilation).
+    pub(crate) fn wasm_eval_batch_parallel(
+        &mut self,
+        prog: u32,
+        arg_batches: &[Vec<u64>],
+        mem_init: &[u64],
+        num_threads: usize,
+    ) -> Result<parallel::BatchEvalResult, String> {
+        let (_, id) = self.wasm_compiled(prog)?;
+        let info = self.jit_info(id);
+        parallel::eval_batch_parallel_jit(info, arg_batches, mem_init, num_threads)
     }
 
     /// Optimize the `WFunc`/`WTFunc`/`WModule`/`WTModule` at `prog` via `egg` equality saturation +
