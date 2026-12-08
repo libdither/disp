@@ -8,6 +8,7 @@
   import { onMount, onDestroy } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { backOut } from "svelte/easing";
+  import { afterViewTransition, isInViewTransition } from "$lib/afterTransition";
   import {
     parseTree,
     stepOnce,
@@ -1175,8 +1176,18 @@
     }
   }
 
+  let cancelVtWait: (() => void) | undefined;
   function schedule() {
     clearTimeout(timer);
+    cancelVtWait?.();
+    cancelVtWait = undefined;
+    if (isInViewTransition()) {
+      cancelVtWait = afterViewTransition(() => {
+        cancelVtWait = undefined;
+        if (running) schedule();
+      });
+      return;
+    }
     timer = setTimeout(() => {
       if (!running) return;
       void (async () => {
@@ -1257,7 +1268,10 @@
     });
     load(input, { keepAuto: autoCycle });
   });
-  onDestroy(() => clearTimeout(timer));
+  onDestroy(() => {
+    clearTimeout(timer);
+    cancelVtWait?.();
+  });
 </script>
 
 <svelte:document
@@ -1869,6 +1883,7 @@
     width: 100%;
     outline: none;
     border-radius: var(--radius, 12px);
+    contain: layout style;
   }
   /* the widget grabs keyboard focus for space/arrow drive, but stays visually
      quiet — no selection ring around the whole thing */

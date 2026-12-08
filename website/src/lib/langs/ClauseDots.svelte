@@ -52,70 +52,51 @@
   const dots = $derived(
     parseClauses(clauses).map((c, i) => ({
       ...c,
-      title: labels[i] ? `${splitClause(labels[i]).label} — ${c.word}` : c.word
+      cls: c.v === '1' ? 'met' : c.v === '½' ? 'half' : c.v === '?' ? 'open' : c.v === '—' ? 'na' : 'no',
+      title: titles ? (labels[i] ? `${splitClause(labels[i]).label} — ${c.word}` : c.word) : undefined
     }))
   )
   const summary = $derived(`clauses: ${dots.map((d) => WORD[d.v] ?? d.v).join(', ')}`)
-
-  // one 12×12 cell per dot; r leaves room for the stroke
-  const U = 12
-  const GAP = 3.5
-  const R = 4.9
 </script>
 
-<svg
-  class="clause-dots"
-  width={((dots.length * (U + GAP) - GAP) * size) / U}
-  height={size}
-  viewBox="0 0 {dots.length * (U + GAP) - GAP} {U}"
-  role="img"
-  aria-label={summary}
->
+<span class="clause-dots" style:--dot-sz="{size}px" role="img" aria-label={summary}>
   {#each dots as d, i (i)}
-    {@const x = i * (U + GAP) + U / 2}
-    <g class="dot {d.v === '1' ? 'met' : d.v === '½' ? 'half' : d.v === '?' ? 'open' : d.v === '—' ? 'na' : 'no'}">
-      {#if titles}<title>{d.title}</title>{/if}
-      {#if d.v === '—'}
-        <line x1={x - R + 1.5} y1={U / 2} x2={x + R - 1.5} y2={U / 2} />
-      {:else}
-        <circle cx={x} cy={U / 2} r={R} />
-        {#if d.v === '½'}
-          <path d="M {x} {U / 2 - R} A {R} {R} 0 0 0 {x} {U / 2 + R} Z" class="fillhalf" />
-        {/if}
-      {/if}
-    </g>
+    <i class="dot {d.cls}" title={d.title}></i>
   {/each}
-</svg>
+</span>
 
 <style>
   .clause-dots {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--dot-sz, 9px) * 0.32);
     vertical-align: middle;
-    overflow: visible;
+    line-height: 0;
   }
-  .dot circle {
-    fill: none;
-    stroke: var(--fg-faint);
-    stroke-width: 1.6;
+  .dot {
+    display: inline-block;
+    width: var(--dot-sz, 9px);
+    height: var(--dot-sz, 9px);
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.4px solid var(--fg-faint);
+    flex: none;
   }
-  .dot.met circle {
-    fill: var(--accent);
-    stroke: var(--accent);
+  .dot.met {
+    background: var(--accent);
+    border-color: var(--accent);
   }
-  .dot.half circle {
-    stroke: var(--accent);
+  .dot.half {
+    border-color: var(--accent);
+    background: linear-gradient(90deg, var(--accent) 50%, transparent 50%);
   }
-  .dot .fillhalf {
-    fill: var(--accent);
-    stroke: none;
+  .dot.open {
+    border-style: dashed;
   }
-  .dot.open circle {
-    stroke-dasharray: 2.4 2;
-    stroke-linecap: round;
-  }
-  .dot.na line {
-    stroke: var(--fg-faint);
-    stroke-width: 1.6;
-    stroke-linecap: round;
+  .dot.na {
+    border: 0;
+    border-radius: 1px;
+    height: 1.5px;
+    background: var(--fg-faint);
   }
 </style>
