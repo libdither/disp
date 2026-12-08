@@ -1,3 +1,34 @@
+<script lang="ts" module>
+  // Stagger CodeMirror editor mounts (1 per animation frame, never while a page
+  // view transition is running) so /learn/ renders its static highlighted code
+  // immediately without a 1s+ main-thread stall on low-end devices.
+  const mountQueue: (() => void)[] = []
+  let draining = false
+
+  function drainMountQueue() {
+    if (!mountQueue.length) {
+      draining = false
+      return
+    }
+    if (document.documentElement.classList.contains('vt-nav')) {
+      setTimeout(drainMountQueue, 60)
+      return
+    }
+    const next = mountQueue.shift()
+    next?.()
+    if (mountQueue.length) requestAnimationFrame(drainMountQueue)
+    else draining = false
+  }
+
+  function enqueueEditorMount(fn: () => void) {
+    mountQueue.push(fn)
+    if (!draining) {
+      draining = true
+      requestAnimationFrame(drainMountQueue)
+    }
+  }
+</script>
+
 <script lang="ts">
   // An inline-editable disp code block wired to the shared in-browser compiler
   // worker (the same session the Playground uses). Supports kernel typechecking
@@ -35,6 +66,7 @@
 
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 
+  let hostEl: HTMLDivElement | undefined = $state()
   let mounted = $state(false)
   let editor: EditorApi | undefined
   let broken = $state(false)
@@ -68,8 +100,39 @@
   )
   const resolved = $derived(fixedBroken || caughtLoophole)
 
-  onMount(() => {
+  function activateEditor(): void {
+    if (!runnable || mounted) return
     mounted = true
+  }
+
+  onMount(() => {
+    if (!runnable || mounted) return
+    let cancelled = false
+    const schedule = () => {
+      enqueueEditorMount(() => {
+        if (!cancelled) mounted = true
+      })
+    }
+    if (typeof IntersectionObserver === 'undefined' || !hostEl) {
+      schedule()
+      return () => {
+        cancelled = true
+      }
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          obs.disconnect()
+          schedule()
+        }
+      },
+      { rootMargin: '240px 0px' }
+    )
+    obs.observe(hostEl)
+    return () => {
+      cancelled = true
+      obs.disconnect()
+    }
   })
 
   function fullSource(body: string, ctx: string): { src: string; offset: number } {
@@ -81,24 +144,22 @@
     }
   }
 
-  // Keep Playground ↗ href synced with the exact current buffer so hover preview,
-  // middle-click, Cmd/Ctrl-click, and left-click all open the same code.
-  $effect(() => {
+  // Compute the share-hash href lazily on hover/focus instead of gzip-compressing
+  // all 11 examples synchronously when /learn/ mounts.
+  let hrefKey = ''
+  function warmPlaygroundHref(): void {
     if (!runnable) return
-    const doc = currentDoc
-    const ctx = activeContext
-    const verify = activeVerify
-    let cancelled = false
-    const { src } = fullSource(doc, ctx)
+    const doc = editor ? editor.getDoc() : currentDoc
+    const key = `${activeVerify ? '1' : '0'}:${activeContext}\0${doc}`
+    if (key === hrefKey && playgroundHref) return
+    hrefKey = key
+    const { src } = fullSource(doc, activeContext)
     void encodeShared(src.trimEnd() + '\n').then((hash) => {
-      if (cancelled) return
-      const q = verify ? '?verify=1' : ''
+      if (hrefKey !== key) return
+      const q = activeVerify ? '?verify=1' : ''
       playgroundHref = `${base}/playground/${q}#${hash}`
     })
-    return () => {
-      cancelled = true
-    }
-  })
+  }
 
   function applyMarks(out: RunOutcome, offset: number): void {
     if (!editor) return
@@ -131,6 +192,7 @@
 
   async function run(): Promise<void> {
     if (running) return
+    activateEditor()
     running = true
     error = null
     outcome = null
@@ -151,6 +213,7 @@
 
   function toggleBreakIt(): void {
     if (!breakIt) return
+    activateEditor()
     broken = !broken
     const next = broken ? breakIt.code : code
     editedDoc = null
@@ -203,7 +266,7 @@
   const errorDetail = $derived(error ?? (outcome?.error && !expectedBreak && !caughtLoophole ? outcome.error : null))
 </script>
 
-<div class="codeblock" class:editable={runnable} class:broken={broken && !resolved} class:fixed={resolved}>
+<div class="codeblock" class:editable={runnable} class:broken={broken && !resolved} class:fixed={resolved} bind:this={hostEl}>
   {#if runnable && mounted}
     <div class="edwrap">
       <DispEditor
@@ -214,6 +277,9 @@
         api={(a) => (editor = a)}
       />
     </div>
+  {:else if runnable}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <pre class="code-static" onpointerdown={activateEditor}>{@html highlightDisp(currentDoc)}</pre>
   {:else}
     <pre class="code-static">{@html highlightDisp(currentDoc)}</pre>
   {/if}
@@ -267,6 +333,8 @@
         <a
           class="toolbtn pglink"
           href={playgroundHref || `${base}/playground/${activeVerify ? '?verify=1' : ''}`}
+          onpointerenter={warmPlaygroundHref}
+          onfocus={warmPlaygroundHref}
           onclick={openInPlayground}
           title="Open this code in the Playground"
         >

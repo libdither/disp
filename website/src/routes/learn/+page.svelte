@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { base } from '$app/paths'
+  import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import { toc } from '$lib/learn/toc'
   import Ch1Taste from '$lib/learn/chapters/Ch1Taste.svelte'
   import Ch2Everyday from '$lib/learn/chapters/Ch2Everyday.svelte'
@@ -13,10 +14,31 @@
   let activeId = $state('')
   let progress = $state(0)
   let navOpen = $state(false)
+  // During an in-app page transition (with no #hash target), Ch1Taste already fills
+  // more than the initial viewport; mount Ch2–Ch7 one per rAF once the transition
+  // clears so the swap doesn't lay out ~2,500 off-screen nodes. SSR/direct/hash loads
+  // render all 7 chapters immediately.
+  let mountedChapters = $state(
+    isInViewTransition() && typeof location !== 'undefined' && !location.hash ? 1 : 7
+  )
+  function mountAllChapters(): void {
+    mountedChapters = 7
+  }
 
   onMount(() => {
-    const headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+    let headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
     const onScroll = () => {
+      if (mountedChapters < 7 && window.scrollY > 200) {
+        mountedChapters = 7
+      }
+      if (window.scrollY <= 0) {
+        activeId = headings[0]?.id ?? ''
+        progress = 0
+        return
+      }
+      if (headings.length < 10) {
+        headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+      }
       const y = window.scrollY + 120
       let current = ''
       for (const h of headings) if (h.offsetTop <= y) current = h.id
@@ -27,7 +49,30 @@
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     onScroll()
-    return () => window.removeEventListener('scroll', onScroll)
+    let cancelled = false
+    let raf = 0
+    let cancelWait: (() => void) | undefined
+    if (mountedChapters < 7) {
+      const pump = () => {
+        if (cancelled || mountedChapters >= 7) return
+        if (isInViewTransition()) return
+        mountedChapters += 1
+        if (mountedChapters < 7) {
+          raf = requestAnimationFrame(pump)
+        } else {
+          raf = requestAnimationFrame(() => {
+            if (!cancelled) headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+          })
+        }
+      }
+      cancelWait = afterViewTransition(pump)
+    }
+    return () => {
+      cancelled = true
+      cancelWait?.()
+      cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', onScroll)
+    }
   })
 
   const isActiveSection = (id: string, children?: { id: string }[]) =>
@@ -69,7 +114,8 @@
             <a
               href="#{entry.id}"
               class:active={activeId === entry.id}
-              onclick={() => (navOpen = false)}
+              onpointerdown={mountAllChapters}
+              onclick={() => { mountAllChapters(); navOpen = false }}
             >
               <span class="num">{i + 1}</span>
               {entry.title}
@@ -78,7 +124,7 @@
               <ol class="sub">
                 {#each entry.children as c}
                   <li>
-                    <a href="#{c.id}" class:active={activeId === c.id} onclick={() => (navOpen = false)}>
+                    <a href="#{c.id}" class:active={activeId === c.id} onpointerdown={mountAllChapters} onclick={() => { mountAllChapters(); navOpen = false }}>
                       {c.title}
                     </a>
                   </li>
@@ -112,12 +158,12 @@
     </header>
 
     <Ch1Taste />
-    <Ch2Everyday />
-    <Ch3Trees />
-    <Ch4Types />
-    <Ch5ProofsOpt />
-    <Ch6Practice />
-    <Ch7Map />
+    {#if mountedChapters >= 2}<Ch2Everyday />{/if}
+    {#if mountedChapters >= 3}<Ch3Trees />{/if}
+    {#if mountedChapters >= 4}<Ch4Types />{/if}
+    {#if mountedChapters >= 5}<Ch5ProofsOpt />{/if}
+    {#if mountedChapters >= 6}<Ch6Practice />{/if}
+    {#if mountedChapters >= 7}<Ch7Map />{/if}
   </article>
 </div>
 

@@ -9,9 +9,22 @@
    stacking context, which would otherwise hold pop-ups under the sticky header. The opt-in for
    full page loads (@view-transition) is inline in app.html. */
 
+/* Non-inherited clip lengths: setting --vt-cut-* on :root only updates :root
+   rather than forcing inherited style recalculation across every node in the page. */
+@property --vt-cut-old {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: -100vh;
+}
+@property --vt-cut-new {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: -100vh;
+}
+
 :root:not(.js) .navlink.active .sprout { view-transition-name: nav-sprout; transition: none; }
 @media (min-width: 981px) {
-  :root:is(.vt-nav, :not(.js)) {
+  :root:is(.vt-mpa, :not(.js)) {
     & .learn > .sidebar { view-transition-name: learn-toc; }
     & .compare aside.right { view-transition-name: compare-radar; }
     & .wiki-page aside.toc-col { view-transition-name: wiki-toc; }
@@ -35,12 +48,10 @@
    leaves is the old page's body and footer, and what arrives is the new one's (.vt-in, once it is
    in place). Their pictures lie over the bar, so each is cut where its body lay under one (the
    layout measures how much). The home page's own names are for its theatre mode. */
-:root.vt-nav,
-:root.vt-nav :is(.nav, .head-words, .defbox, .hero-sub, .hero-code) { view-transition-name: none; }
-:root.vt-nav .shell > main { view-transition-name: page-old; }
-:root.vt-nav .shell > .footer { view-transition-name: foot-old; }
-:root.vt-in .shell > main { view-transition-name: page; }
-:root.vt-in .shell > .footer { view-transition-name: foot; }
+/* With scripts on, +layout.svelte assigns view-transition-name directly to the
+   3-5 participating elements (main, footer, nav, side panels) instead of toggling
+   descendant selectors under :root.vt-nav, avoiding full-document style recalcs. */
+:root.vt-nav { view-transition-name: none; }
 :root.vt-nav::view-transition-group(page-old) { clip-path: inset(var(--vt-cut-old, -100vh) -100vw -100vh -100vw); }
 :root.vt-nav::view-transition-group(page) { clip-path: inset(var(--vt-cut-new, -100vh) -100vw -100vh -100vw); }
 :root:is(.vt-nav, :not(.js))::view-transition { pointer-events: none; }
