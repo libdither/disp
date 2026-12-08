@@ -135,7 +135,6 @@ raw {
 		W(Sigma(Bool, {is_op} => if (is_op) { Op } else { R }), {s} => if (s.fst) { Resp(s.snd) } else { Empty })
 	eff_pure := eff_pure
 	eff_op := eff_op
-	is_ns_op := is_ns_op
 	perform := perform
 	eff_bind := eff_bind
 	peel := peel

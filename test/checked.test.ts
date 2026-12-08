@@ -650,33 +650,6 @@ raw {
       }
       eff_state_ok : Eq(prog.handle(state_h(5)), pair(pair(5, 6), 6)) := t
       eff_peel_ok  : Eq(prog_log.handle(Handler.pipe(log_peel, state_h(0))), pair(4, 4)) := t
-
-      // Open effect unions via Effect.scoped: independent effects with same local op index 0 never collide
-      export Effect.scoped("Reader", "ReaderOp", < Ask : {} -> Nat >)
-      export Effect.scoped("Writer", "WriterOp", < Tell : Nat -> Tree >)
-      rw_prog :: Eff := {
-        a <- ReaderOp.Ask
-        _ <- WriterOp.Tell(succ(a))
-        Eff.pure(a)
-      }
-      rw_h := {env_v} => Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
-        match op {
-          ReaderOp.Ask => resume(env_v, acc),
-          WriterOp.Tell(n) => resume(t, n),
-          _ => pair(t, acc),
-        }
-      )
-      eff_scoped_ok : Eq(rw_prog.handle(rw_h(7)), pair(7, 8)) := t
-
-      // Open tagged unions via Enum.scoped: independent enums with same local index 0 never collide
-      export Enum.scoped("FactA", "FactA", < Tag : { val : Nat } >)
-      export Enum.scoped("FactB", "FactB", < Tag : { val : Nat } >)
-      read_fact := {f} => match f {
-        FactA.Tag(n) => n,
-        FactB.Tag(n) => succ(n),
-        _ => 0,
-      }
-      enum_scoped_ok : Eq(pair(read_fact(FactA.Tag(3)), read_fact(FactB.Tag(3))), pair(3, 4)) := t
     `
     expect(load(good)).not.toThrow()
 

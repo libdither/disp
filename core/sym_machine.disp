@@ -1,12 +1,8 @@
 // ============================================================================
-// Disp Generic Symbolic Tree-Calculus Machine (`core/sym_machine.disp`)
+// Disp Symbolic Tree-Calculus Machine (`core/sym_machine.disp`)
 // ============================================================================
 // Boxed concrete/symbolic values (`Val`), abstract-evaluation environment layers
-// (`Layer`), and a generic single-step tree-calculus CESK machine (`Mach`) with
-// pluggable `AppRule` hooks (`on_app(f, x, st) -> Option(Mach)`).
-//
-// Soundness contract (`SoundAppRule`): any plugged `on_app` rule must preserve
-// denotation under every concrete valuation `ρ` satisfying the active `env`.
+// (`Layer`), and a single-step tree-calculus CESK machine (`Mach`).
 
 raw {
 	open use raw "primitives.disp"
@@ -331,53 +327,7 @@ raw {
 		if (is_fix_val(f)) { m_s_mach(v_child(v_left(f)), v_right(f), x, nil) }
 		else { Mach.MRun(f, x, nil) }
 
-	// ---- Pluggable `AppRule` combinators (`(f, x, st) -> Option(Mach)`) ----
-
-	rule_none := {_f, _x, _st} => t
-
-	or_rule := {r1, r2} => {f, x, st} => {
-		let res := r1(f, x, st)
-		if (is_stem(res)) { res } else { r2(f, x, st) }
-	}
-
-	rule_id := {f, x, st} =>
-		if (f == v_conc(id_comb)) { t(m_deliver(st, x)) } else { t }
-
-	rule_rw := {fn_v, arg_v, res_v} => {f, x, st} =>
-		if (f == fn_v && x == arg_v) { t(m_deliver(st, res_v)) } else { t }
-
-	rule_cut_elim := {f, x, st} =>
-		if (is_cut(f)) {
-			let p := v_right(v_right(f))
-			if (v_is_fork(p)) { t(Mach.MRun(v_right(p), x, st)) } else { t }
-		}
-		else { t }
-
-	rule_pause_fix := {f, x, st} =>
-		if (is_fix_val(f) && v_is_sym(x)) { t(Mach.MStuck(f, x, st)) } else { t }
-
-	rule_teq := {fl, env} => {f, x, st} =>
-		if (f == v_conc(tree_eq)) { t(m_deliver(st, v_call(v_conc(tree_eq), x))) }
-		else if let Stem(lhs) = v_teq_lhs(f) {
-			let eq := check_eq_go(fl, env, lhs, x)
-			if (eq == EQ_YES) { t(m_deliver(st, v_true)) }
-			else if (eq == EQ_NO) { t(m_deliver(st, v_false)) }
-			else { t(Mach.MStuck(f, x, st)) }
-		}
-		else { t }
-
-	rule_env := {fl, env} => {f, x, st} =>
-		if let Stem(mh) = env_lookup_memo(env, fl, env, f, x) { t(m_deliver(st, v_sym(mh))) }
-		else if let Val.VSym(u) = x {
-			if (env_has_pair(env, ENV_PRED, u, f)) { t(m_deliver(st, v_true)) }
-			else { rule_teq(fl, env)(f, x, st) }
-		}
-		else { rule_teq(fl, env)(f, x, st) }
-
-	base_rules := {fl, env} =>
-		or_rule(rule_id, or_rule(rule_cut_elim, rule_env(fl, env)))
-
-	/// Standard tree-calculus reduction (fallback when `on_app` returns `None`)
+	/// Standard tree-calculus reduction (pure 5-rule core)
 	m_step_core_go := {inv_mode, f, x, st} =>
 		if (v_is_leaf(f)) { m_deliver_go(st, inv_mode, v_stem(x)) }
 		else if (v_is_stem(f)) { m_deliver_go(st, inv_mode, v_fork(v_child(f), x)) }
@@ -400,26 +350,7 @@ raw {
 
 	m_step_core := {f, x, st} => m_step_core_go(false, f, x, st)
 
-	/// One generic symbolic machine step with pluggable abstract-evaluation rule `on_app`
-	m_step := {on_app, env, m} =>
-		match m {
-			Mach.MRun(f0, x0, st) => {
-				let f := resolve_head(RESOLVE_FUEL, env, f0)
-				let x := resolve_head(RESOLVE_FUEL, env, x0)
-				let custom := on_app(f, x, st)
-				if (is_stem(custom)) { stem_child(custom) }
-				else { m_step_core(f, x, st) }
-			},
-			_ => m,
-		}
-
-	/// Bounded generic symbolic execution: runs up to `n` steps under `on_app`
-	rec m_steps := {on_app, env, n, m} =>
-		if (is_zero(n)) { m }
-		else if (Mach.is_m_run(m)) { m_steps(on_app, env, nat_pred(n), m_step(on_app, env, m)) }
-		else { m }
-
-	/// Specialized 1st-order stepper for `env` (used by `core/kernel.disp` & Lean/Rocq lifting)
+	/// 1st-order symbolic stepper for `env` (used by `core/kernel.disp` & Lean/Rocq lifting)
 	m_step_env := {fl, env, pause_fix, m} =>
 		match m {
 			Mach.MRun(f0, x0, st) => {
