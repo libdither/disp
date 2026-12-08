@@ -667,6 +667,16 @@ raw {
         }
       )
       eff_scoped_ok : Eq(rw_prog.handle(rw_h(7)), pair(7, 8)) := t
+
+      // Open tagged unions via Enum.scoped: independent enums with same local index 0 never collide
+      export Enum.scoped("FactA", "FactA", < Tag : { val : Nat } >)
+      export Enum.scoped("FactB", "FactB", < Tag : { val : Nat } >)
+      read_fact := {f} => match f {
+        FactA.Tag(n) => n,
+        FactB.Tag(n) => succ(n),
+        _ => 0,
+      }
+      enum_scoped_ok : Eq(pair(read_fact(FactA.Tag(3)), read_fact(FactB.Tag(3))), pair(3, 4)) := t
     `
     expect(load(good)).not.toThrow()
 

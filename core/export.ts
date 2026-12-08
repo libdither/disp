@@ -363,7 +363,7 @@ const KERNEL_SKIP = new Set([
   "seal", "is_ns_op", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn", "Ty.is_pred",
   "eff_bind", "peel", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
   "rule_pause_fix", "rule_teq", "rule_env", "base_rules", "m_step", "m_steps",
-  "chain_h",
+  "handle_ns",
 ])
 const KERNEL_REC_ARG: Record<string, number> = {
   stack_caps: 0,

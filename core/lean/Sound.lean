@@ -82,11 +82,11 @@ theorem h_fail_sound : SoundHandler h_fail_m := by
   intro _ _ _ _ _ _ _ _ _ _ _ _ h
   exact Tree.noConfusion h
 
-theorem chain_h_sound {stepM nextM : Tree → (Tree → Tree) → Tree → Tree}
+theorem dispatch_h_sound {c : Tree → Tree} {stepM nextM : Tree → (Tree → Tree) → Tree → Tree}
     (hs : SoundHandler stepM) (hn : SoundHandler nextM) :
-    SoundHandler (fun go goM fr => selT (stepM go goM fr) Tree.leaf (nextM go goM fr)) := by
+    SoundHandler (fun go goM fr => selT (c fr) (stepM go goM fr) (nextM go goM fr)) := by
   intro N0 N go goM fl1 ρ env goal op k hlt hgo h
-  rcases selT_cases h with ⟨h1, _⟩ | ⟨_, h2⟩
+  rcases selT_cases h with ⟨_, h1⟩ | ⟨_, h2⟩
   · exact hs N0 N go goM fl1 ρ env goal op k hlt hgo h1
   · exact hn N0 N go goM fl1 ρ env goal op k hlt hgo h2
 
@@ -279,7 +279,6 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
   intro N0 N go goM fl1 ρ env goal op k hlt hgo h
   unfold Ops_pure_step_m at h
   simp only [pair_fst_m, pair_snd_m, triT] at h
-  obtain ⟨_, h⟩ := selT_false_inv h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · -- PureOp.Check (0)
     rcases selT_cases h0 with ⟨_, hchk⟩ | ⟨_, h1⟩
@@ -470,52 +469,37 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                           | s _ _ _ => exact Tree.noConfusion (and_inv hfres).2
                           | res hfn hst' =>
                             simp only [pair_fst_m, pair_snd_m, triT] at hcs hbr1 hbr2
-                            rcases selT_cases hcs with ⟨heqc, _⟩ | ⟨hne_c, hisel⟩
-                            · rw [heqc] at hbr1 hbr2
-                              have ec := tree_eq_inv _ _ heqc; rw [ec] at hfn
-                              have ec2 := den_conc_inv hfn; subst ec2
-                              obtain ⟨r, hr, hd'⟩ := reaches_evals_inv hreach
-                              rw [mDeliver_res] at hd'
-                              obtain ⟨y, hy, hd2⟩ := reaches_evals_inv hd'
-                              cases r with
-                              | leaf =>
-                                have ey := evalsTo_det hy cond_eval_true; subst ey
-                                have hE1 := learn_stuck_sound hE0 hq hw hr
-                                have hIbr := inv_deliver hst' (Den.conc t_cond_t) hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
-                              | stem _ =>
-                                have ey := evalsTo_det hy (cond_eval_false (fun e => Tree.noConfusion e)); subst ey
-                                have hIbr := inv_deliver hst' (Den.conc t_cond_f) hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
-                              | fork _ _ =>
-                                have ey := evalsTo_det hy (cond_eval_false (fun e => Tree.noConfusion e)); subst ey
-                                have hIbr := inv_deliver hst' (Den.conc t_cond_f) hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
-                            · rw [selT_ne hne_c] at hbr1 hbr2
-                              obtain ⟨tth, tel, hdth, hdel, hevT, hevF⟩ := is_sel_fn_sound hisel hfn
-                              obtain ⟨r, hr, hd'⟩ := reaches_evals_inv hreach
-                              rw [mDeliver_res] at hd'
-                              obtain ⟨y, hy, hd2⟩ := reaches_evals_inv hd'
-                              cases r with
-                              | leaf =>
-                                have ey := evalsTo_det hy hevT; subst ey
-                                have hE1 := learn_stuck_sound hE0 hq hw hr
-                                have hIbr := inv_deliver hst' hdth hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
-                              | stem _ =>
-                                have ey := evalsTo_det hy (hevF _ (fun e => Tree.noConfusion e)); subst ey
-                                have hIbr := inv_deliver hst' hdel hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
-                              | fork _ _ =>
-                                have ey := evalsTo_det hy (hevF _ (fun e => Tree.noConfusion e)); subst ey
-                                have hIbr := inv_deliver hst' hdel hd2
-                                obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
-                                exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                            obtain ⟨bp, hbp⟩ := is_stem_inv hcs
+                            have hbp_fk : ∃ tv_br fv_br, bp = Tree.fork tv_br fv_br := by
+                              unfold decode_branch_fn_m at hbp
+                              rcases selT_cases hbp with ⟨_, h1⟩ | ⟨_, h2⟩
+                              · injection h1 with h1; exact ⟨_, _, h1.symm⟩
+                              · rcases selT_cases h2 with ⟨_, h3⟩ | ⟨_, hf⟩
+                                · injection h3 with h3; exact ⟨_, _, h3.symm⟩
+                                · exact Tree.noConfusion hf
+                            obtain ⟨tv_br, fv_br, rfl⟩ := hbp_fk
+                            rw [hbp] at hbr1 hbr2; simp only [pair_fst_m, pair_snd_m, triT] at hbr1 hbr2
+                            obtain ⟨tth, tel, hdth, hdel, hevT, hevF⟩ := decode_branch_fn_sound hbp hfn
+                            obtain ⟨r, hr, hd'⟩ := reaches_evals_inv hreach
+                            rw [mDeliver_res] at hd'
+                            obtain ⟨y, hy, hd2⟩ := reaches_evals_inv hd'
+                            cases r with
+                            | leaf =>
+                              have ey := evalsTo_det hy hevT; subst ey
+                              have hE1 := learn_stuck_sound hE0 hq hw hr
+                              have hIbr := inv_deliver hst' hdth hd2
+                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv
+                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                            | stem _ =>
+                              have ey := evalsTo_det hy (hevF _ (fun e => Tree.noConfusion e)); subst ey
+                              have hIbr := inv_deliver hst' hdel hd2
+                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
+                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                            | fork _ _ =>
+                              have ey := evalsTo_det hy (hevF _ (fun e => Tree.noConfusion e)); subst ey
+                              have hIbr := inv_deliver hst' hdel hd2
+                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
+                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                         · exact Tree.noConfusion hf
                       · exact Tree.noConfusion hf
                     · exact Tree.noConfusion hf
@@ -891,7 +875,6 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
   intro N0 N go goM fl1 ρ env goal op k hlt hgo h
   unfold Ops_w_step_m at h
   simp only [pair_fst_m, pair_snd_m, triT] at h
-  obtain ⟨_, h⟩ := selT_false_inv h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · -- WOp.Check (0): IntroW, WHit, IntroWRec, UnivW
     rcases selT_cases h0 with ⟨_, hchk⟩ | ⟨_, h1⟩
@@ -1265,35 +1248,35 @@ theorem validStack_lifted_sound {h : Tree} (hv : ValidStack h) :
     subst e
     exact ⟨h_pure_c2 h0 c1 m, h_pure_m h0 c1 m,
       h_pure_l2 h0 c1 m hl1 hl2, h_pure_l3 h0 c1 m hl1 hl2,
-      chain_h_sound Ops_pure_step_sound hs⟩
+      dispatch_h_sound Ops_pure_step_sound hs⟩
   | @pi h0 h' _ hev ih =>
     obtain ⟨c1, m, hl1, hl2, hs⟩ := ih
     have e : h' = h_pi_c1 h0 c1 m := evalsTo_det hev (h_pi_l1 h0 c1 m hl1 hl2)
     subst e
     exact ⟨h_pi_c2 h0 c1 m, h_pi_m h0 c1 m,
       h_pi_l2 h0 c1 m hl1 hl2, h_pi_l3 h0 c1 m hl1 hl2,
-      chain_h_sound Ops_pi_step_sound hs⟩
+      dispatch_h_sound Ops_pi_step_sound hs⟩
   | @univ h0 h' _ hev ih =>
     obtain ⟨c1, m, hl1, hl2, hs⟩ := ih
     have e : h' = h_univ_c1 h0 c1 m := evalsTo_det hev (h_univ_l1 h0 c1 m hl1 hl2)
     subst e
     exact ⟨h_univ_c2 h0 c1 m, h_univ_m h0 c1 m,
       h_univ_l2 h0 c1 m hl1 hl2, h_univ_l3 h0 c1 m hl1 hl2,
-      chain_h_sound Ops_univ_step_sound hs⟩
+      dispatch_h_sound Ops_univ_step_sound hs⟩
   | @ind h0 h' _ hev ih =>
     obtain ⟨c1, m, hl1, hl2, hs⟩ := ih
     have e : h' = h_ind_c1 h0 c1 m := evalsTo_det hev (h_ind_l1 h0 c1 m hl1 hl2)
     subst e
     exact ⟨h_ind_c2 h0 c1 m, h_ind_m h0 c1 m,
       h_ind_l2 h0 c1 m hl1 hl2, h_ind_l3 h0 c1 m hl1 hl2,
-      chain_h_sound Ops_ind_step_sound hs⟩
+      dispatch_h_sound Ops_ind_step_sound hs⟩
   | @w h0 h' _ hev ih =>
     obtain ⟨c1, m, hl1, hl2, hs⟩ := ih
     have e : h' = h_w_c1 h0 c1 m := evalsTo_det hev (h_w_l1 h0 c1 m hl1 hl2)
     subst e
     exact ⟨h_w_c2 h0 c1 m, h_w_m h0 c1 m,
       h_w_l2 h0 c1 m hl1 hl2, h_w_l3 h0 c1 m hl1 hl2,
-      chain_h_sound Ops_w_step_sound hs⟩
+      dispatch_h_sound Ops_w_step_sound hs⟩
 
 -- ================================================================
 -- 9. Stack Monotonicity (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`)
@@ -1367,7 +1350,6 @@ theorem Ops_fn_call_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m
 theorem Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_pure_step_m g1 m1 fr = Tree.leaf → Ops_pure_step_m g2 m2 fr = Tree.leaf := by
   intro h; unfold Ops_pure_step_m at h ⊢
-  obtain ⟨hns, h⟩ := selT_false_inv h; rw [hns]
   rcases selT_cases h with ⟨hfk, h0⟩ | ⟨_, hf⟩
   · rw [hfk]
     -- Check (0)
@@ -1538,37 +1520,37 @@ theorem eff_engine_mono (h1 h2 : Tree)
 theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
     (h : H_PURE_m g1 f1 fr = Tree.leaf) : H_BASE_m g2 f2 fr = Tree.leaf := by
   unfold H_PURE_m at h; unfold H_BASE_m
-  rcases selT_cases h with ⟨h1, _⟩ | ⟨_, hf⟩
-  · rw [Ops_pure_step_mono hle fr h1]; rfl
+  rcases selT_cases h with ⟨hc, h1⟩ | ⟨_, hf⟩
+  · rw [hc]; exact Ops_pure_step_mono hle fr h1
   · exact Tree.noConfusion hf
 
 theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
     (h : H_BASE_m g1 f1 fr = Tree.leaf) : H_IND_m g2 f2 fr = Tree.leaf := by
   unfold H_BASE_m at h; unfold H_IND_m
-  rcases selT_cases h with ⟨h1, _⟩ | ⟨_, h2⟩
-  · rw [Ops_pure_step_mono hle fr h1]; rfl
-  · refine selT_or_right _ ?_
-    rcases selT_cases h2 with ⟨h3, _⟩ | ⟨_, h4⟩
-    · rw [Ops_pi_step_mono hle fr h3]; rfl
-    · refine selT_or_right _ ?_
-      rcases selT_cases h4 with ⟨h5, _⟩ | ⟨_, hf⟩
-      · rw [Ops_univ_step_mono hle fr h5]; rfl
+  rcases selT_cases h with ⟨hc1, h1⟩ | ⟨hc1, h2⟩
+  · rw [hc1]; exact Ops_pure_step_mono hle fr h1
+  · rw [selT_ne hc1]
+    rcases selT_cases h2 with ⟨hc2, h3⟩ | ⟨hc2, h4⟩
+    · rw [hc2]; exact Ops_pi_step_mono hle fr h3
+    · rw [selT_ne hc2]
+      rcases selT_cases h4 with ⟨hc3, h5⟩ | ⟨_, hf⟩
+      · rw [hc3]; exact Ops_univ_step_mono hle fr h5
       · exact Tree.noConfusion hf
 
 theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
     (h : H_IND_m g1 f1 fr = Tree.leaf) : H_FULL_m g2 f2 fr = Tree.leaf := by
   unfold H_IND_m at h; unfold H_FULL_m
-  rcases selT_cases h with ⟨h1, _⟩ | ⟨_, h2⟩
-  · rw [Ops_pure_step_mono hle fr h1]; rfl
-  · refine selT_or_right _ ?_
-    rcases selT_cases h2 with ⟨h3, _⟩ | ⟨_, h4⟩
-    · rw [Ops_pi_step_mono hle fr h3]; rfl
-    · refine selT_or_right _ ?_
-      rcases selT_cases h4 with ⟨h5, _⟩ | ⟨_, h6⟩
-      · rw [Ops_univ_step_mono hle fr h5]; rfl
-      · refine selT_or_right _ ?_
-        rcases selT_cases h6 with ⟨h7, _⟩ | ⟨_, hf⟩
-        · rw [Ops_ind_step_mono hle fr h7]; rfl
+  rcases selT_cases h with ⟨hc1, h1⟩ | ⟨hc1, h2⟩
+  · rw [hc1]; exact Ops_pure_step_mono hle fr h1
+  · rw [selT_ne hc1]
+    rcases selT_cases h2 with ⟨hc2, h3⟩ | ⟨hc2, h4⟩
+    · rw [hc2]; exact Ops_pi_step_mono hle fr h3
+    · rw [selT_ne hc2]
+      rcases selT_cases h4 with ⟨hc3, h5⟩ | ⟨hc3, h6⟩
+      · rw [hc3]; exact Ops_univ_step_mono hle fr h5
+      · rw [selT_ne hc3]
+        rcases selT_cases h6 with ⟨hc4, h7⟩ | ⟨_, hf⟩
+        · rw [hc4]; exact Ops_ind_step_mono hle fr h7
         · exact Tree.noConfusion hf
 
 end DispCore

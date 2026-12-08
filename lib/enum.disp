@@ -420,6 +420,11 @@ raw {
 		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=>
 			build_enum(t(tag_of), type_name, spec)
 
+		/// Declare a namespace-scoped enum for open tagged unions (`pair(ns, idx)` tags).
+		/// Enums with distinct `ns` compose freely in one list/union with zero tag collisions.
+		scoped :: {ns : Tree, type_name : Tree, spec : Tree} -> Tree :=>
+			build_enum(t({_name, i} => pair(ns, i)), type_name, spec)
+
 		/// Declare constructors and predicates for an existing custom type `ty` (e.g. dependent `Sigma` enums)
 		for :: {type_name : Tree, ty : Tree, schema : Tree} -> Tree :=> {
 			let (schema_opt, s) := split_tagged_schema(schema)
