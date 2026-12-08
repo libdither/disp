@@ -14,6 +14,8 @@ raw {
 	open use raw "../lib/record.disp"
 
 	let elab_settings := [pair("enum_tag", "idx")]
+	RESOLVE_FUEL := 16
+	EQ_FUEL := 32
 
 	rec Nat := {v} => triage(true, {_c} => false, {l, r} => is_leaf(l) && Nat(r), v)
 
@@ -93,6 +95,18 @@ raw {
 		v_k_shaped(v_right(v_left(f))) && v_k_shaped(v_right(f)) &&
 		v_k_shaped(v_right(v_right(f))) &&
 		v_right(v_right(v_left(f))) == v_right(v_right(v_right(f)))
+
+	/// Decode a `cond` or `select(then_v, else_v, _)` branch function into `Some((then_v, else_v))`
+	decode_branch_fn := {sf} =>
+		if (sf == v_conc(cond)) { t(pair(v_conc(cond_t), v_conc(cond_f))) }
+		else if (is_sel_fn(sf)) { t(pair(v_left(v_left(sf)), v_right(v_right(v_left(sf))))) }
+		else { t }
+
+	/// Extract `lhs` from a partial `tree_eq(lhs)` call value, or `t` (`None`)
+	v_teq_lhs := {v} =>
+		if let Val.VCall(fn, lhs) = v {
+			if (fn == v_conc(tree_eq)) { t(lhs) } else { t }
+		} else { t }
 
 	// ---- 2. Assumption Layers (`Env` = `List(Layer)`) ----
 
@@ -270,7 +284,7 @@ raw {
 		is_stem(env_lookup_tagged(env, ENV_PI, v_sym(u)))
 
 	v_is_opaque := {env, v0} =>
-		if let Val.VSym(u) = resolve_head(16, env, v0) { is_opaque_sym(env, u) } else { false }
+		if let Val.VSym(u) = resolve_head(RESOLVE_FUEL, env, v0) { is_opaque_sym(env, u) } else { false }
 
 	// ---- 3. Generic Symbolic Machine (`MFrame`, `Mach`, `AppRule`) ----
 
@@ -344,13 +358,11 @@ raw {
 
 	rule_teq := {fl, env} => {f, x, st} =>
 		if (f == v_conc(tree_eq)) { t(m_deliver(st, v_call(v_conc(tree_eq), x))) }
-		else if let Val.VCall(fn, lhs) = f {
-			if (fn == v_conc(tree_eq)) {
-				let eq := check_eq_go(fl, env, lhs, x)
-				if (eq == EQ_YES) { t(m_deliver(st, v_true)) }
-				else if (eq == EQ_NO) { t(m_deliver(st, v_false)) }
-				else { t(Mach.MStuck(f, x, st)) }
-			} else { t }
+		else if let Stem(lhs) = v_teq_lhs(f) {
+			let eq := check_eq_go(fl, env, lhs, x)
+			if (eq == EQ_YES) { t(m_deliver(st, v_true)) }
+			else if (eq == EQ_NO) { t(m_deliver(st, v_false)) }
+			else { t(Mach.MStuck(f, x, st)) }
 		}
 		else { t }
 
@@ -392,8 +404,8 @@ raw {
 	m_step := {on_app, env, m} =>
 		match m {
 			Mach.MRun(f0, x0, st) => {
-				let f := resolve_head(16, env, f0)
-				let x := resolve_head(16, env, x0)
+				let f := resolve_head(RESOLVE_FUEL, env, f0)
+				let x := resolve_head(RESOLVE_FUEL, env, x0)
 				let custom := on_app(f, x, st)
 				if (is_stem(custom)) { stem_child(custom) }
 				else { m_step_core(f, x, st) }
@@ -411,8 +423,8 @@ raw {
 	m_step_env := {fl, env, pause_fix, m} =>
 		match m {
 			Mach.MRun(f0, x0, st) => {
-				let f := resolve_head(16, env, f0)
-				let x := resolve_head(16, env, x0)
+				let f := resolve_head(RESOLVE_FUEL, env, f0)
+				let x := resolve_head(RESOLVE_FUEL, env, x0)
 				if (f == v_conc(id_comb)) { m_deliver_go(st, pause_fix, x) }
 				else if let Stem(mh) = env_lookup_memo(env, fl, env, f, x) { m_deliver_go(st, pause_fix, v_sym(mh)) }
 				else if (is_cut(f) && v_is_fork(v_right(v_right(f)))) {
@@ -422,8 +434,8 @@ raw {
 					m_deliver_go(st, pause_fix, v_true)
 				}
 				else if (f == v_conc(tree_eq)) { m_deliver_go(st, pause_fix, v_call(v_conc(tree_eq), x)) }
-				else if (if let Val.VCall(fn, _) = f { fn == v_conc(tree_eq) } else { false }) {
-					let eq := check_eq_go(fl, env, f.snd.snd, x)
+				else if let Stem(lhs) = v_teq_lhs(f) {
+					let eq := check_eq_go(fl, env, lhs, x)
 					if (eq == EQ_YES) { m_deliver_go(st, pause_fix, v_true) }
 					else if (eq == EQ_NO) { m_deliver_go(st, pause_fix, v_false) }
 					else { Mach.MStuck(f, x, st) }
@@ -450,7 +462,7 @@ raw {
 
 	/// Concrete bounded application `f(x)` via `SymMachine` (guarantees total termination!)
 	eval_conc := {fuel, f, x} => {
-		let res := m_steps_env(16, nil, false, fuel, Mach.MRun(v_conc(f), v_conc(x), nil))
+		let res := m_steps_env(RESOLVE_FUEL, nil, false, fuel, Mach.MRun(v_conc(f), v_conc(x), nil))
 		match res {
 			Mach.MDone(v) => if (v_is_conc(v)) { t(v_conc_val(v)) } else { t },
 			_ => t,
@@ -460,13 +472,13 @@ raw {
 	/// Step a `Mach` to a resolved `Val` (`Some(v)` or `None`)
 	eval_mach := {fl, env, steps, m0} =>
 		match m_steps_env(fl, env, false, steps, m_resume(m0)) {
-			Mach.MDone(v) => t(resolve_head(16, env, v)),
+			Mach.MDone(v) => t(resolve_head(RESOLVE_FUEL, env, v)),
 			_ => t,
 		}
 
 	/// Step `P(u)` without short-circuiting on `LPred(u, P)` at step 0
 	m_steps_hyp := {fl, env, pause_fix, steps, P, u} =>
-		m_steps_env(fl, env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(16, env, P), resolve_head(16, env, v_sym(u)), nil))
+		m_steps_env(fl, env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(RESOLVE_FUEL, env, P), resolve_head(RESOLVE_FUEL, env, v_sym(u)), nil))
 
 	export Record.new("Ctx",   { env : Tree, next : Nat })
 	export Record.new("Goal",  { ty : Mach, val : Mach })
@@ -483,33 +495,35 @@ raw {
 		else { false }
 
 	assume_eq_pair := {env, a0, b0} => {
-		let a := resolve_head(16, env, a0)
-		let b := resolve_head(16, env, b0)
-		if (check_eq_go(32, env, a, b) == EQ_NO) { cons(Layer.LPruned, env) }
+		let a := resolve_head(RESOLVE_FUEL, env, a0)
+		let b := resolve_head(RESOLVE_FUEL, env, b0)
+		if (check_eq_go(EQ_FUEL, env, a, b) == EQ_NO) { cons(Layer.LPruned, env) }
 		else if (a == b) { env }
-		else if (if let Val.VSym(_) = a { not(v_subterm_eq(16, a, b)) } else { false }) {
-			cons(Layer.LSubst(a.snd, b), cons(Layer.LEq(a, b), env))
+		else if let Val.VSym(u) = a {
+			if (not(v_subterm_eq(RESOLVE_FUEL, a, b))) { cons(Layer.LSubst(u, b), cons(Layer.LEq(a, b), env)) }
+			else { cons(Layer.LEq(a, b), env) }
 		}
-		else if (if let Val.VSym(_) = b { not(v_subterm_eq(16, b, a)) } else { false }) {
-			cons(Layer.LSubst(b.snd, a), cons(Layer.LEq(a, b), env))
+		else if let Val.VSym(u) = b {
+			if (not(v_subterm_eq(RESOLVE_FUEL, b, a))) { cons(Layer.LSubst(u, a), cons(Layer.LEq(a, b), env)) }
+			else { cons(Layer.LEq(a, b), env) }
 		}
 		else { cons(Layer.LEq(a, b), env) }
 	}
 
 	learn_stuck := {env, q, w} =>
-		if (if let Val.VCall(fn, _) = q { fn == v_conc(tree_eq) } else { false }) { assume_eq_pair(env, q.snd.snd, w) }
+		if let Stem(lhs) = v_teq_lhs(q) { assume_eq_pair(env, lhs, w) }
 		else if let Val.VSym(u) = w { cons(Layer.LPred(u, q), env) }
 		else { env }
 
 	/// Ergonomic inlined helpers on `Ctx` and `Env` (zero extra lifted defs)
 	impl Ctx {
 		push_layer :: {ctx : Ctx, layer : Layer} -> Ctx :=> ctx.with_env(cons(layer, ctx.env))
-		wf_val     :: {ctx : Ctx, v : Val} -> Bool      :=> v_wf(16, ctx.next, v)
+		wf_val     :: {ctx : Ctx, v : Val} -> Bool      :=> v_wf(RESOLVE_FUEL, ctx.next, v)
 	}
 
 	impl Env {
-		resolve   :: {env : Tree, v : Val} -> Val          :=> resolve_head(16, env, v)
-		deep_val  :: {env : Tree, v : Val} -> Val          :=> deep_resolve(16, env, v)
+		resolve   :: {env : Tree, v : Val} -> Val          :=> resolve_head(RESOLVE_FUEL, env, v)
+		deep_val  :: {env : Tree, v : Val} -> Val          :=> deep_resolve(RESOLVE_FUEL, env, v)
 		sigma     :: {env : Tree, u : Nat} -> Tree         :=> env_lookup_tagged(env, ENV_SIGMA, u)
 		sigsnd    :: {env : Tree, u : Nat} -> Tree         :=> env_lookup_tagged(env, ENV_SIGSND, u)
 		pi        :: {env : Tree, f : Val} -> Tree         :=> env_lookup_tagged(env, ENV_PI, f)

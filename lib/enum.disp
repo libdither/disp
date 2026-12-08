@@ -8,6 +8,7 @@ raw {
 
 	// ---------------------------------------------------------------- bundle & type-descriptor constructors
 	bundle :: {entries : List(Tree)} -> Tree :=> pair("Bundle", entries)
+	bundle_error :: {msg : Tree} -> Tree :=> pair("BundleError", msg)
 	bundle_entry :: {name : Tree, value : Tree, opt_type : Tree, meta : List(Tree)} -> Tree :=>
 		pair(name, pair(value, pair(opt_type, meta)))
 	method_meta :: {owner : Tree, field : Tree, recv_desc : Tree, ret_desc : Tree} -> Tree :=>
@@ -124,8 +125,10 @@ raw {
 		else { tag_by_name }
 
 	/// Decode a schema variant entry `(head, fields)` into `(name, field_names, opt_ret, fields)`.
+	/// Transparently unwraps `Origin(origin_id, inner_head)` provenance tags.
 	decode_variant :: {v : Tree} -> Tree :=> {
-		let (hd, fields) := v
+		let (hd0, fields) := v
+		let hd := if (is_fork(hd0) && hd0.fst == "Origin") { let (_oid, inner) := hd0.snd; inner } else { hd0 }
 		if (is_fork(hd) && hd.fst == "Named") {
 			let (name, fnames) := hd.snd
 			pair(name, pair(fnames, pair(t, fields)))
@@ -137,10 +140,316 @@ raw {
 		else { pair(hd, pair([], pair(t, fields))) }
 	}
 
+	let variant_name :: {v : Tree} -> Tree :=> {
+		let (name, _, _, _) := decode_variant(v)
+		name
+	}
+
+	let variant_origin :: {v : Tree} -> Tree :=> {
+		let hd0 := v.fst
+		if (is_fork(hd0) && hd0.fst == "Origin") { let (oid, _inner) := hd0.snd; oid }
+		else { pair(t, variant_name(v)) }
+	}
+
+	rec stamp_variants :: {owner : Tree, vs : List(Tree)} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (hd0, fields) := vs.head
+			let v1 :=
+				if (is_fork(hd0) && hd0.fst == "Origin") {
+					let (oid, inner) := hd0.snd
+					if (is_leaf(oid.fst)) { pair(pair("Origin", pair(pair(owner, oid.snd), inner)), fields) }
+					else { vs.head }
+				}
+				else { pair(pair("Origin", pair(pair(owner, variant_name(vs.head)), hd0)), fields) }
+			cons(v1, stamp_variants(owner, vs.tail))
+		}
+
+	let prefix_inner_head :: {pfx : Tree, hd : Tree} -> Tree :=> {
+		let pre := pfx.append("_")
+		if (is_fork(hd) && hd.fst == "Named") {
+			let (name, fnames) := hd.snd
+			pair("Named", pair(pre.append(name), fnames))
+		}
+		else if (is_fork(hd) && hd.fst == "EffOp") {
+			let (name, fnames, ret) := hd.snd
+			pair("EffOp", pair(pre.append(name), pair(fnames, ret)))
+		}
+		else { pre.append(hd) }
+	}
+
+	let rec prefix_variants :: {pfx : Tree, vs : List(Tree)} -> List(Tree) :=>
+		if (vs.is_nil) { [] }
+		else {
+			let (hd0, fields) := vs.head
+			let v1 :=
+				if (is_fork(hd0) && hd0.fst == "Origin") {
+					let (oid, inner) := hd0.snd
+					pair(pair("Origin", pair(oid, prefix_inner_head(pfx, inner))), fields)
+				}
+				else {
+					let oid := pair(t, variant_name(vs.head))
+					pair(pair("Origin", pair(oid, prefix_inner_head(pfx, hd0))), fields)
+				}
+			cons(v1, prefix_variants(pfx, vs.tail))
+		}
+
+	let rec has_variant_name :: {vs : List(Tree), name : Tree} -> Bool :=>
+		if (vs.is_nil) { false }
+		else if (variant_name(vs.head) == name) { true }
+		else { has_variant_name(vs.tail, name) }
+
+	let rec find_dup_variant :: {vs1 : List(Tree), vs2 : List(Tree)} -> Tree :=>
+		if (vs2.is_nil) { t }
+		else {
+			let nm := variant_name(vs2.head)
+			if (has_variant_name(vs1, nm)) { t(nm) }
+			else { find_dup_variant(vs1, vs2.tail) }
+		}
+
+	/// Build a normalized schema value: `t(pair("EnumSchema", (is_raw, meta_types, tag_opt, vs)))`.
+	mk_enum_schema :: {is_raw : Bool, meta_types : Tree, tag_opt : Tree, vs : List(Tree)} -> Tree :=>
+		t(pair("EnumSchema", pair(is_raw, pair(meta_types, pair(tag_opt, vs)))))
+
+	mk_rec_enum_schema :: {is_raw : Bool, tag_opt : Tree, mk_spec : Tree} -> Tree :=>
+		t(pair("RecEnumSchema", pair(is_raw, pair(tag_opt, mk_spec))))
+
+	let mk_schema_error :: {msg : Tree} -> Tree :=> t(pair("SchemaError", msg))
+
+	/// Normalize any raw/checked/tagged/reflected/recursive schema into `EnumSchema`, `RecEnumSchema`, or `SchemaError`.
+	normalize_schema :: {spec0 : Tree} -> Tree :=>
+		if (is_stem(spec0)) {
+			let (tag_opt, s) := split_tagged_schema(spec0)
+			if (is_fork(s) && (s.fst == "EnumSchema" || s.fst == "RecEnumSchema" || s.fst == "SchemaError")) {
+				t(s)
+			}
+			else if (is_fork(s) && s.fst == "RawSumSchema") {
+				mk_enum_schema(true, t, tag_opt, s.snd)
+			}
+			else {
+				let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
+				mk_enum_schema(false, pair(ADTT, pair(ImpT, pair(PiT, BoolT))), tag_opt, vs)
+			}
+		}
+		else {
+			let (tag_opt, probe) := split_tagged_schema(spec0(t))
+			if (is_fork(probe) && probe.fst == "SchemaError") { t(probe) }
+			else if (is_fork(probe) && probe.fst == "RawSumSchema") {
+				mk_rec_enum_schema(true, tag_opt, {self} => {
+					let (_, s) := split_tagged_schema(spec0(self))
+					mk_enum_schema(true, t, tag_opt, s.snd)
+				})
+			}
+			else {
+				mk_rec_enum_schema(false, tag_opt, {self} => {
+					let (_, s) := split_tagged_schema(spec0(self))
+					let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
+					mk_enum_schema(false, pair(ADTT, pair(ImpT, pair(PiT, BoolT))), tag_opt, vs)
+				})
+			}
+		}
+
 	let sum_variants :: {s0 : Tree} -> Tree :=> {
-		let (_opt, s) := split_tagged_schema(s0)
-		if (is_fork(s) && s.fst == "RawSumSchema") { s.snd }
-		else { let (_, _, _, _, vs) := s.snd; vs }
+		let norm := stem_child(normalize_schema(s0))
+		if (norm.fst == "EnumSchema") {
+			let (_, _, _, vs) := norm.snd
+			vs
+		}
+		else { [] }
+	}
+
+	/// Merge two non-recursive normalized `EnumSchema` payloads, failing on duplicate variant names or raw/checked mismatch.
+	let merge_flat_schemas :: {s1 : Tree, s2 : Tree} -> Tree :=> {
+		let (raw1, meta1, topt1, vs1) := s1
+		let (raw2, _meta2, topt2, vs2) := s2
+		if (raw1 != raw2) {
+			mk_schema_error("Enum.merge: cannot merge raw and checked schemas")
+		}
+		else if let Stem(dup) = find_dup_variant(vs1, vs2) {
+			mk_schema_error("Enum.merge: duplicate variant '".append(dup).append("' (use Enum.prefix to disambiguate)"))
+		}
+		else {
+			let topt := if (is_stem(topt1) && topt1 == topt2) { topt1 } else { t }
+			mk_enum_schema(raw1, meta1, topt, vs1.append(vs2))
+		}
+	}
+
+	/// Merge two enum/effect schemas (supports non-recursive, open-recursive `{Self} => < ... >`, and mixed).
+	/// Fails with a compile-time `SchemaError` if any variant name collides.
+	let merge_schemas :: {a0 : Tree, b0 : Tree} -> Tree :=> {
+		let a := stem_child(normalize_schema(a0))
+		let b := stem_child(normalize_schema(b0))
+		if (a.fst == "SchemaError") { t(a) }
+		else if (b.fst == "SchemaError") { t(b) }
+		else if (a.fst == "EnumSchema" && b.fst == "EnumSchema") {
+			merge_flat_schemas(a.snd, b.snd)
+		}
+		else {
+			let mk1 := if (a.fst == "RecEnumSchema") { let (_, _, f) := a.snd; f } else { {_self} => t(a) }
+			let mk2 := if (b.fst == "RecEnumSchema") { let (_, _, f) := b.snd; f } else { {_self} => t(b) }
+			let probe := stem_child(merge_flat_schemas(stem_child(mk1(t)).snd, stem_child(mk2(t)).snd))
+			if (probe.fst == "SchemaError") { t(probe) }
+			else {
+				let (is_raw, _, topt, _) := probe.snd
+				mk_rec_enum_schema(is_raw, topt, {self} =>
+					merge_flat_schemas(stem_child(mk1(self)).snd, stem_child(mk2(self)).snd))
+			}
+		}
+	}
+
+	/// Prefix every variant name in a schema with `<pfx>_` while preserving variant provenance for `Enum.prism`.
+	let prefix_schema :: {pfx : Tree, s0 : Tree} -> Tree :=> {
+		let s := stem_child(normalize_schema(s0))
+		if (s.fst == "SchemaError") { t(s) }
+		else if (s.fst == "EnumSchema") {
+			let (is_raw, meta, topt, vs) := s.snd
+			mk_enum_schema(is_raw, meta, topt, prefix_variants(pfx, vs))
+		}
+		else {
+			let (is_raw, topt, mk) := s.snd
+			mk_rec_enum_schema(is_raw, topt, {self} => {
+				let (r, m, to, vs) := stem_child(mk(self)).snd
+				mk_enum_schema(r, m, to, prefix_variants(pfx, vs))
+			})
+		}
+	}
+
+	// ---------------------------------------------------------------- Prism & Equiv synthesis from schemas
+	let rec schema_tag_entries_go :: {tag_of : Tree, xs : List(Tree), idx : Nat} -> List(Tree) :=>
+		if (xs.is_nil) { [] }
+		else {
+			let v := xs.head
+			let nm := variant_name(v)
+			let oid := variant_origin(v)
+			cons(pair(oid, pair(nm, tag_of(nm, idx))), schema_tag_entries_go(tag_of, xs.tail, succ(idx)))
+		}
+
+	let schema_tag_entries :: {s0 : Tree} -> List(Tree) :=> {
+		let n0 := stem_child(normalize_schema(s0))
+		let flat :=
+			if (n0.fst == "RecEnumSchema") { let (_, _, mk) := n0.snd; stem_child(mk(t)) }
+			else { n0 }
+		let (_, _, topt, vs) := flat.snd
+		schema_tag_entries_go(pick_tagger(t, topt), vs, 0)
+	}
+
+	let rec lookup_sup_tag :: {sup : List(Tree), oid : Tree, nm : Tree} -> Tree :=>
+		if (sup.is_nil) { t }
+		else {
+			let (s_oid, s_nm, s_tag) := sup.head
+			let hit :=
+				if (not(is_leaf(oid.fst)) && not(is_leaf(s_oid.fst))) { oid == s_oid }
+				else { nm == s_nm }
+			if (hit) { t(s_tag) } else { lookup_sup_tag(sup.tail, oid, nm) }
+		}
+
+	let rec match_tag_pairs :: {sub : List(Tree), sup : List(Tree)} -> Tree :=>
+		if (sub.is_nil) { t([]) }
+		else {
+			let (oid, nm, sub_tag) := sub.head
+			if let Stem(sup_tag) = lookup_sup_tag(sup, oid, nm) {
+				if let Stem(rest) = match_tag_pairs(sub.tail, sup) {
+					t(cons(pair(sub_tag, sup_tag), rest))
+				} else { t }
+			} else { t }
+		}
+
+	let rec all_tags_identical :: {pairs : List(Tree)} -> Bool :=>
+		if (pairs.is_nil) { true }
+		else if (pairs.head.fst == pairs.head.snd) { all_tags_identical(pairs.tail) }
+		else { false }
+
+	let rec mk_tag_inj_go :: {pairs : List(Tree)} -> Tree :=>
+		if (pairs.tail.is_nil) {
+			let (_sub_t, sup_t) := pairs.head
+			{x} => pair(sup_t, x.snd)
+		}
+		else {
+			let (sub_t, sup_t) := pairs.head
+			let next := mk_tag_inj_go(pairs.tail)
+			{x} => if (x.fst == sub_t) { pair(sup_t, x.snd) } else { next(x) }
+		}
+
+	let mk_tag_inj :: {pairs : List(Tree)} -> Tree :=>
+		if (pairs.is_nil || all_tags_identical(pairs)) { {x} => x }
+		else { mk_tag_inj_go(pairs) }
+
+	let rec mk_tag_proj_go :: {pairs : List(Tree)} -> Tree :=>
+		if (pairs.is_nil) { {_x} => t }
+		else {
+			let (sub_t, sup_t) := pairs.head
+			let next := mk_tag_proj_go(pairs.tail)
+			if (sub_t == sup_t) {
+				{x} => if (x.fst == sup_t) { t(x) } else { next(x) }
+			}
+			else {
+				{x} => if (x.fst == sup_t) { t(pair(sub_t, x.snd)) } else { next(x) }
+			}
+		}
+
+	let mk_tag_proj :: {pairs : List(Tree)} -> Tree :=> {
+		let body := mk_tag_proj_go(pairs)
+		{x} => if (is_fork(x)) { body(x) } else { t }
+	}
+
+	/// Synthesize a split-injection `Prism(inj, proj)` from subset schema `sub_s` into superset schema `sup_s`.
+	/// Fast-paths `inj = {x} => x` whenever tags already match; compiles `proj` to a flat `if`-chain.
+	let build_prism :: {sub_s : Tree, sup_s : Tree} -> Tree :=> {
+		let sub_n := stem_child(normalize_schema(sub_s))
+		let sup_n := stem_child(normalize_schema(sup_s))
+		let is_rec := sub_n.fst == "RecEnumSchema" || sup_n.fst == "RecEnumSchema"
+		let sub_es := schema_tag_entries(sub_s)
+		let sup_es := schema_tag_entries(sup_s)
+		if let Stem(pairs) = match_tag_pairs(sub_es, sup_es) {
+			if (is_rec && not(all_tags_identical(pairs))) {
+				pair("PrismError", "Enum.prism: re-tagging recursive enum schemas requires matching tags")
+			}
+			else { pair(mk_tag_inj(pairs), mk_tag_proj(pairs)) }
+		}
+		else { pair("PrismError", "Enum.prism: source schema is not a subset of target schema") }
+	}
+
+	let is_prism_error :: {p : Tree} -> Bool :=> is_fork(p) && p.fst == "PrismError"
+
+	/// Synthesize a full `Equiv(S1, S2)` bijection `(to, from, left_inv, right_inv)` between two schemas with identical variant sets.
+	let build_equiv :: {s1 : Tree, s2 : Tree} -> Tree :=> {
+		let p12 := build_prism(s1, s2)
+		let p21 := build_prism(s2, s1)
+		if (is_prism_error(p12) || is_prism_error(p21)) {
+			pair("EquivError", "Enum.equiv: schemas must have the same variant set")
+		}
+		else { pair(p12.fst, pair(p21.fst, pair({_a} => t, {_b} => t))) }
+	}
+
+	/// Synthesize `Equiv(Either(A, B), AB)` connecting `A + B` (`Either`) with a flat enum union `AB = A.schema + B.schema`.
+	let build_either_equiv :: {s1 : Tree, s2 : Tree, sum_s : Tree} -> Tree :=> {
+		let p1 := build_prism(s1, sum_s)
+		let p2 := build_prism(s2, sum_s)
+		let merged := merge_schemas(s1, s2)
+		let rev := if (stem_child(merged).fst == "SchemaError") { pair("PrismError", "") } else { build_prism(sum_s, merged) }
+		if (is_prism_error(p1) || is_prism_error(p2) || is_prism_error(rev)) {
+			pair("EquivError", "Enum.either_equiv: target schema must be the disjoint union of the two source schemas")
+		}
+		else {
+			let to := {e} => if (e.fst == "Left") { p1.fst(e.snd) } else { p2.fst(e.snd) }
+			let from := {x} =>
+				if let Stem(a) = p1.snd(x) { pair("Left", a) }
+				else if let Stem(b) = p2.snd(x) { pair("Right", b) }
+				else { t }
+			pair(to, pair(from, pair({_a} => t, {_b} => t)))
+		}
+	}
+
+	impl Prism {
+		new :: {inj : Tree, proj : Tree} -> Tree :=> pair(inj, proj)
+		inj :: {p : Tree} -> Tree :=> p.fst
+		proj :: {p : Tree} -> Tree :=> p.snd
+		compose :: {p1 : Tree, p2 : Tree} -> Tree :=>
+			pair({a} => p2.fst(p1.fst(a)), {c} => if let Stem(b) = p2.snd(c) { p1.snd(b) } else { t })
+		handle :: {p : Tree, h_sub : Tree, fallback : Tree} -> Tree :=>
+			{x} => if let Stem(a) = p.snd(x) { h_sub(a) } else { fallback(x) }
+		map_endo :: {p : Tree, f : Tree} -> Tree :=>
+			{x} => if let Stem(a) = p.snd(x) { p.fst(f(a)) } else { x }
 	}
 
 	let rec retag_variants :: {tag_of : Tree, vs : List(Tree), idx : Nat} -> List(Tree) :=>
@@ -199,7 +508,7 @@ raw {
 			cons(ctor_e, cons(pred_e, build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs.tail, succ(idx))))
 		}
 
-	let build_adt_rec :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree} -> Tree :=> {
+	let build_adt_rec_opt :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree, opt_schema : Tree} -> Tree :=> {
 		let ty := ADT({self} => retag_variants(tag_of, variants_fn(self), 0))
 		let vs := variants_fn(ty)
 		let vs_tagged := retag_variants(tag_of, vs, 0)
@@ -208,8 +517,16 @@ raw {
 		let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs_tagged, R)))
 		let ty_entry := bundle_entry(type_name, ty, t, [])
 		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), pair("Some", elim_ty), [])
-		bundle(cons(ty_entry, entries.append([elim_entry])))
+		let body := entries.append([elim_entry])
+		if let Stem(schema_val) = opt_schema {
+			let schema_entry := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			bundle(cons(ty_entry, cons(schema_entry, body)))
+		}
+		else { bundle(cons(ty_entry, body)) }
 	}
+
+	let build_adt_rec :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree} -> Tree :=>
+		build_adt_rec_opt(tag_of, ADT, Implicit, Pi, Bool, type_name, variants_fn, t)
 
 	let rec nth_elem :: {xs : List(Tree), idx : Nat, dflt : Tree} -> Tree :=>
 		if (xs.is_nil) { dflt }
@@ -287,29 +604,46 @@ raw {
 		}
 	}
 
-	let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=>
-		if (is_stem(spec)) {
-			let (schema_opt, s) := split_tagged_schema(spec)
+	let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=> {
+		let norm := stem_child(normalize_schema(spec))
+		let dot_prefix := type_name.append(".")
+		if (norm.fst == "SchemaError") { bundle_error(norm.snd) }
+		else if (norm.fst == "EnumSchema") {
+			let (is_raw, meta, schema_opt, vs) := norm.snd
 			let tag_of := pick_tagger(override_opt, schema_opt)
-			if (is_fork(s) && s.fst == "RawSumSchema") {
-				bundle(build_raw_variants(tag_of, type_name.append("."), type_name, s.snd, 0))
+			let stamped := stamp_variants(type_name, vs)
+			let schema_val := mk_enum_schema(is_raw, meta, t(tag_of), stamped)
+			let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			if (is_raw) {
+				bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, vs, 0)))
 			}
 			else {
-				let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
-				build_adt_rec(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs)
+				let (ADTT, ImpT, PiT, BoolT) := meta
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs, t(schema_val))
 			}
 		}
 		else {
-			let (schema_opt, probe) := split_tagged_schema(spec(t))
+			let (is_raw, schema_opt, mk_spec) := norm.snd
 			let tag_of := pick_tagger(override_opt, schema_opt)
-			if (is_fork(probe) && probe.fst == "RawSumSchema") {
-				bundle(build_raw_variants(tag_of, type_name.append("."), type_name, probe.snd, 0))
+			let probe := stem_child(mk_spec(t))
+			let (_, meta, _, probe_vs) := probe.snd
+			let schema_val := mk_rec_enum_schema(is_raw, t(tag_of), {self} => {
+				let (r, m, _, svs) := stem_child(mk_spec(self)).snd
+				mk_enum_schema(r, m, t(tag_of), stamp_variants(type_name, svs))
+			})
+			let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			if (is_raw) {
+				bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, probe_vs, 0)))
 			}
 			else {
-				let (ADTT, ImpT, PiT, BoolT, _) := probe.snd
-				build_adt_rec(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => sum_variants(spec(self)))
+				let (ADTT, ImpT, PiT, BoolT) := meta
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => {
+					let (_, _, _, svs) := stem_child(mk_spec(self)).snd
+					svs
+				}, t(schema_val))
 			}
 		}
+	}
 
 	let rec pack_with_witness :: {n : Nat, witness : Tree, k : Tree -> Tree} -> Tree :=>
 		if (is_zero(n)) { k(witness) }
@@ -419,6 +753,26 @@ raw {
 		/// Declare an enum with a custom tagger `{name, idx} => tag_tree`, raw or checked.
 		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=>
 			build_enum(t(tag_of), type_name, spec)
+
+		/// Declare a namespace-scoped enum for open tagged unions (`pair(ns, idx)` tags).
+		/// Enums with distinct `ns` compose freely in one list/union with zero tag collisions.
+		scoped :: {ns : Tree, type_name : Tree, spec : Tree} -> Tree :=>
+			build_enum(t({_name, i} => pair(ns, i)), type_name, spec)
+
+		/// Merge two enum/effect schemas (`s1 + s2` sugar). Fails on duplicate variant names.
+		merge :: {s1 : Tree, s2 : Tree} -> Tree :=> merge_schemas(s1, s2)
+
+		/// Prefix every variant name in a schema with `<pfx>_` while preserving provenance for `Enum.prism`.
+		prefix :: {pfx : Tree, s : Tree} -> Tree :=> prefix_schema(pfx, s)
+
+		/// Synthesize a `Prism(inj, proj)` from subset schema `sub_s` into superset schema `sup_s`.
+		prism :: {sub_s : Tree, sup_s : Tree} -> Tree :=> build_prism(sub_s, sup_s)
+
+		/// Synthesize `Equiv(S1, S2)` between two schemas with the same variant set in any order/tag encoding.
+		equiv :: {s1 : Tree, s2 : Tree} -> Tree :=> build_equiv(s1, s2)
+
+		/// Synthesize `Equiv(Either(A, B), AB)` connecting `A + B` (`Either`) with a flat enum union `AB`.
+		either_equiv :: {s1 : Tree, s2 : Tree, sum_s : Tree} -> Tree :=> build_either_equiv(s1, s2, sum_s)
 
 		/// Declare constructors and predicates for an existing custom type `ty` (e.g. dependent `Sigma` enums)
 		for :: {type_name : Tree, ty : Tree, schema : Tree} -> Tree :=> {

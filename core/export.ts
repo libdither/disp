@@ -361,9 +361,9 @@ const KERNEL_ALWAYS = new Set([
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const KERNEL_SKIP = new Set([
   "seal", "is_ns_op", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn", "Ty.is_pred",
-  "eff_bind", "peel", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
+  "eff_bind", "peel", "eff_map_op", "or_rule", "rule_none", "rule_id", "rule_rw", "rule_cut_elim",
   "rule_pause_fix", "rule_teq", "rule_env", "base_rules", "m_step", "m_steps",
-  "chain_h",
+  "handle_prism",
 ])
 const KERNEL_REC_ARG: Record<string, number> = {
   stack_caps: 0,
@@ -372,6 +372,11 @@ const KERNEL_REC_ARG: Record<string, number> = {
 }
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
+  proj_pure: { params: ["op"], rec: null },
+  proj_pi:   { params: ["op"], rec: null },
+  proj_univ: { params: ["op"], rec: null },
+  proj_ind:  { params: ["op"], rec: null },
+  proj_w:    { params: ["op"], rec: null },
   h_fail:  { params: ["go", "frame"], rec: null },
   H_PURE:  { params: ["go", "frame"], rec: null },
   H_BASE:  { params: ["go", "frame"], rec: null },

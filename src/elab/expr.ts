@@ -10,7 +10,7 @@ import { type CoreExpr, coreApp, copySpan, spanOf, formatSpan } from "../core/ir
 import { elab, B, isPristineVocab, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.js"
 import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker, exprMentions } from "./sugar.js"
-import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
+import { stringToTree, accTree, recordFieldsFromTree, isSchemaTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
 import { qualified, pickOwner, typeOf, typeName, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, lookupVariantTagTree, isRegisteredVariant } from "./fields.js"
 
@@ -146,6 +146,37 @@ function exprToCirInner(
       // tryRewriteSelectLazy for details.
       const rewritten = tryRewriteSelectLazy(e, lookupEntry)
       if (rewritten !== null) return exprToCir(rewritten, lookupEntry, resolveUse, sinks)
+      // Sum `+`: on enum/effect schemas (`A.schema + B.schema`, `Color.schema + < Cyan >`,
+      // `Enum.prefix(...) + ...`), route to `Enum.merge`; on types (`Nat + Bool`, `L + R`),
+      // keep `Either(L, R)` untouched.
+      if (e.f.tag === "app" && e.f.f.tag === "var" && e.f.f.name === sugarVarName("Either")) {
+        const mergeTree = sugarTree(lookupEntry, "enum_merge") ?? lookupEntry("Enum.merge")?.tree
+        if (mergeTree) {
+          const aCir = exprToCir(e.f.x, lookupEntry, resolveUse, sinks)
+          const bCir = exprToCir(e.x, lookupEntry, resolveUse, sinks)
+          const schemaHeads = [mergeTree, lookupEntry("Enum.merge")?.tree, lookupEntry("Enum.prefix")?.tree]
+            .filter((t): t is Tree => t != null)
+          const isSchemaHead = (c: Cir): boolean => {
+            let cur: Cir = c
+            while (cur.tag === "app") cur = cur.f
+            return cur.tag === "lit" && schemaHeads.some(h => elab.cs.equal?.(cur.t, h))
+          }
+          const isSchemaSide = (c: Cir, orig: Expr): boolean =>
+            orig.tag === "sumType"
+            || (orig.tag === "binder" && orig.body.tag === "sumType")
+            || (c.tag === "lit" && isSchemaTree(c.t))
+            || (c.tag === "app" && isSchemaHead(c))
+          const aIsSchema = isSchemaSide(aCir, e.f.x)
+          const bIsSchema = isSchemaSide(bCir, e.x)
+          if (aIsSchema && bIsSchema) {
+            return cap(cap({ tag: "lit", t: mergeTree }, aCir), bCir)
+          }
+          if (aIsSchema !== bIsSchema) {
+            throw new Error(atSpan(e, "cannot combine an enum/effect schema with a non-schema using '+' — use '.schema' on both sides"))
+          }
+          return cap(cap(exprToCir(e.f.f, lookupEntry, resolveUse, sinks), aCir), bCir)
+        }
+      }
       // Named / default / reorderable arguments: if the head has a tracked
       // signature and the first arg is a matching record, rewrite to the
       // canonical positional/partial call (see § named-arg resolution).

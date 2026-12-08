@@ -91,14 +91,20 @@ Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h. discriminate h.
 Qed.
 
-Theorem chain_h_sound {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
+Theorem dispatch_h_sound {proj : Tree -> Tree} {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hs : SoundHandler stepM) (hn : SoundHandler nextM) :
-  SoundHandler (fun go goM fr => selT (stepM go goM fr) TLeaf (nextM go goM fr)).
+  SoundHandler (fun go goM fr =>
+    selT (is_stem_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
+      (stepM go goM (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
+        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
+          (TFork (pair_fst_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
+            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+      (nextM go goM fr)).
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
-  sel_hyp h h1 h2.
-  - exact (hs N0 N go goM fl1 rho env goal op k hlt hgo h1).
-  - exact (hn N0 N go goM fl1 rho env goal op k hlt hgo h2).
+  sel_hyp_ h h1.
+  - cbn_p_in h1. exact (hs N0 N go goM fl1 rho env goal _ k hlt hgo h1).
+  - exact (hn N0 N go goM fl1 rho env goal op k hlt hgo h1).
 Qed.
 
 Lemma sim_done_inv {rho : list Tree} {v : Tree} {M : Machine}
@@ -282,8 +288,7 @@ Theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m.
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_pure_step_m in h. cbn_p_in h.
-  sel_hyp_ h hns; [| discriminate hns].
-  sel_hyp_ hns h0; [| discriminate h0].
+  sel_hyp_ h h0; [| discriminate h0].
   (* PureOp.Check (0) *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
@@ -454,46 +459,31 @@ Proof.
           destruct hst0 as [| | fn tfn st' fs' hfn hst' |];
             [discriminate hfk_st | destruct (and_inv hfres) as [_ e]; discriminate e | | destruct (and_inv hfres) as [_ e]; discriminate e].
           cbn_p_in hcs. cbn_p_in hbr1. cbn_p_in hbr2.
-          sel_hyp hcs heqc hisel.
-          -- rewrite heqc in hbr1, hbr2.
-             rewrite (tree_eq_inv _ _ heqc) in hfn.
-             pose proof (den_conc_inv hfn) as ->.
-             destruct (reaches_evals_inv hreach) as [r [hr hd']].
-             cbn [mDeliver] in hd'.
-             destruct (reaches_evals_inv hd') as [y [hy hd2]].
-             destruct r as [| rc | ra rb].
-             ++ pose proof (evalsTo_det _ _ _ _ hy cond_eval_true) as ->.
-                pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
-                pose proof (inv_deliver hst' (DConc _ t_cond_t) hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-             ++ pose proof (evalsTo_det _ _ _ _ hy (cond_eval_false (r := TStem rc) ltac:(discriminate))) as ->.
-                pose proof (inv_deliver hst' (DConc _ t_cond_f) hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-             ++ pose proof (evalsTo_det _ _ _ _ hy (cond_eval_false (r := TFork ra rb) ltac:(discriminate))) as ->.
-                pose proof (inv_deliver hst' (DConc _ t_cond_f) hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-          -- rewrite (selT_ne heqc) in hbr1. rewrite (selT_ne heqc) in hbr2.
-             destruct (is_sel_fn_sound hisel hfn) as [tth [tel [hdth [hdel [hevT hevF]]]]].
-             destruct (reaches_evals_inv hreach) as [r [hr hd']].
-             cbn [mDeliver] in hd'.
-             destruct (reaches_evals_inv hd') as [y [hy hd2]].
-             destruct r as [| rc | ra rb].
-             ++ pose proof (evalsTo_det _ _ _ _ hy hevT) as ->.
-                pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
-                pose proof (inv_deliver hst' hdth hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-             ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TStem rc) ltac:(discriminate))) as ->.
-                pose proof (inv_deliver hst' hdel hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-             ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TFork ra rb) ltac:(discriminate))) as ->.
-                pose proof (inv_deliver hst' hdel hd2) as hIbr.
-                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)]. }
+          destruct (is_stem_inv hcs) as [bp hbp].
+          assert (hbp_fk : exists tv_br fv_br, bp = TFork tv_br fv_br).
+          { unfold decode_branch_fn_m in hbp.
+            sel_hyp_ hbp h1; [injection h1 as <-; eauto |].
+            sel_hyp_ h1 h2; [injection h2 as <-; eauto | discriminate h2]. }
+          destruct hbp_fk as [tv_br [fv_br ->]].
+          rewrite hbp in hbr1, hbr2. cbn_p_in hbr1. cbn_p_in hbr2.
+          destruct (decode_branch_fn_sound hbp hfn) as [tth [tel [hdth [hdel [hevT hevF]]]]].
+          destruct (reaches_evals_inv hreach) as [r [hr hd']].
+          cbn [mDeliver] in hd'.
+          destruct (reaches_evals_inv hd') as [y [hy hd2]].
+          destruct r as [| rc | ra rb].
+          ++ pose proof (evalsTo_det _ _ _ _ hy hevT) as ->.
+             pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
+             pose proof (inv_deliver hst' hdth hd2) as hIbr.
+             destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
+             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+          ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TStem rc) ltac:(discriminate))) as ->.
+             pose proof (inv_deliver hst' hdel hd2) as hIbr.
+             destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+          ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TFork ra rb) ltac:(discriminate))) as ->.
+             pose proof (inv_deliver hst' hdel hd2) as hIbr.
+             destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)]. }
   (* ProofOp.Split (4) *)
   sel_hyp_ h3 h4.
   { intros M_T M_v hE hST hSv.
@@ -830,8 +820,7 @@ Theorem Ops_w_step_sound : SoundHandler Ops_w_step_m.
 Proof.
   intros N0 N go goM fl1 rho env goal op k hlt hgo h.
   unfold Ops_w_step_m in h. cbn_p_in h.
-  sel_hyp_ h hns; [| discriminate hns].
-  sel_hyp_ hns h0; [| discriminate h0].
+  sel_hyp_ h h0; [| discriminate h0].
   (* WOp.Check (0): IntroW, WHit, IntroWRec, UnivW *)
   sel_hyp_ h0 h1.
   { intros M_T M_v hE hST hSv.
@@ -1171,23 +1160,23 @@ Proof.
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_pure_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_pure_c2 h0 c1 m), (h_pure_m h0 c1 m).
-    repeat split; [exact (h_pure_l2 h0 c1 m hl1 hl2) | exact (h_pure_l3 h0 c1 m hl1 hl2) | exact (chain_h_sound Ops_pure_step_sound hs)].
+    repeat split; [exact (h_pure_l2 h0 c1 m hl1 hl2) | exact (h_pure_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_pure_step_sound hs)].
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_pi_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_pi_c2 h0 c1 m), (h_pi_m h0 c1 m).
-    repeat split; [exact (h_pi_l2 h0 c1 m hl1 hl2) | exact (h_pi_l3 h0 c1 m hl1 hl2) | exact (chain_h_sound Ops_pi_step_sound hs)].
+    repeat split; [exact (h_pi_l2 h0 c1 m hl1 hl2) | exact (h_pi_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_pi_step_sound hs)].
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_univ_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_univ_c2 h0 c1 m), (h_univ_m h0 c1 m).
-    repeat split; [exact (h_univ_l2 h0 c1 m hl1 hl2) | exact (h_univ_l3 h0 c1 m hl1 hl2) | exact (chain_h_sound Ops_univ_step_sound hs)].
+    repeat split; [exact (h_univ_l2 h0 c1 m hl1 hl2) | exact (h_univ_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_univ_step_sound hs)].
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_ind_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_ind_c2 h0 c1 m), (h_ind_m h0 c1 m).
-    repeat split; [exact (h_ind_l2 h0 c1 m hl1 hl2) | exact (h_ind_l3 h0 c1 m hl1 hl2) | exact (chain_h_sound Ops_ind_step_sound hs)].
+    repeat split; [exact (h_ind_l2 h0 c1 m hl1 hl2) | exact (h_ind_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_ind_step_sound hs)].
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_w_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_w_c2 h0 c1 m), (h_w_m h0 c1 m).
-    repeat split; [exact (h_w_l2 h0 c1 m hl1 hl2) | exact (h_w_l3 h0 c1 m hl1 hl2) | exact (chain_h_sound Ops_w_step_sound hs)].
+    repeat split; [exact (h_w_l2 h0 c1 m hl1 hl2) | exact (h_w_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_w_step_sound hs)].
 Qed.
 
 (* ================================================================ *)
@@ -1259,8 +1248,7 @@ Lemma Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2
   Ops_pure_step_m g1 m1 fr = TLeaf -> Ops_pure_step_m g2 m2 fr = TLeaf.
 Proof.
   intro h. unfold Ops_pure_step_m in h |- *.
-  sel_hyp h hns h'; [| discriminate h']. rewrite hns.
-  sel_hyp h' hfk h0; [| discriminate h0]. rewrite hfk.
+  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
   (* Check *)
   sel_hyp h0 t0 hr.
   - rewrite t0. sel_hyp hr hdg hb; [| discriminate hb]. rewrite hdg.
@@ -1399,30 +1387,30 @@ Theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2
   (h : H_PURE_m g1 f1 fr = TLeaf) : H_BASE_m g2 f2 fr = TLeaf.
 Proof.
   unfold H_PURE_m in h. unfold H_BASE_m.
-  sel_hyp h h1 hf; [| discriminate hf].
-  rewrite (Ops_pure_step_mono hle fr h1). reflexivity.
+  sel_hyp h hc h1; [| discriminate h1].
+  rewrite hc. exact (Ops_pure_step_mono hle _ h1).
 Qed.
 
 Theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_BASE_m g1 f1 fr = TLeaf) : H_IND_m g2 f2 fr = TLeaf.
 Proof.
   unfold H_BASE_m in h. unfold H_IND_m.
-  sel_hyp h h1 h2; [rewrite (Ops_pure_step_mono hle fr h1); reflexivity |].
-  apply selT_or_right.
-  sel_hyp h2 h3 h4; [rewrite (Ops_pi_step_mono hle fr h3); reflexivity |].
-  apply selT_or_right.
-  sel_hyp h4 h5 hf; [rewrite (Ops_univ_step_mono hle fr h5); reflexivity | discriminate hf].
+  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
+  rewrite (selT_ne hc1).
+  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
+  rewrite (selT_ne hc2).
+  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) | discriminate h5].
 Qed.
 
 Theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
   (h : H_IND_m g1 f1 fr = TLeaf) : H_FULL_m g2 f2 fr = TLeaf.
 Proof.
   unfold H_IND_m in h. unfold H_FULL_m.
-  sel_hyp h h1 h2; [rewrite (Ops_pure_step_mono hle fr h1); reflexivity |].
-  apply selT_or_right.
-  sel_hyp h2 h3 h4; [rewrite (Ops_pi_step_mono hle fr h3); reflexivity |].
-  apply selT_or_right.
-  sel_hyp h4 h5 h6; [rewrite (Ops_univ_step_mono hle fr h5); reflexivity |].
-  apply selT_or_right.
-  sel_hyp h6 h7 hf; [rewrite (Ops_ind_step_mono hle fr h7); reflexivity | discriminate hf].
+  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
+  rewrite (selT_ne hc1).
+  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
+  rewrite (selT_ne hc2).
+  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) |].
+  rewrite (selT_ne hc3).
+  sel_hyp h5 hc4 h7; [rewrite hc4; exact (Ops_ind_step_mono hle _ h7) | discriminate h7].
 Qed.
