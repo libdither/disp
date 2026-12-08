@@ -26,9 +26,11 @@
   </p>
   <ul>
     <li>
-      <strong>Types are ordinary runnable values.</strong> <code>Nat(3)</code> evaluates to
-      <code>true</code>; <code>(Nat -&gt; Nat)(succ)</code> evaluates to <code>true</code>. There is
-      no separate type language trapped inside a host compiler — types live in disp itself.
+      <strong>Types are ordinary values in disp.</strong> Data predicates run directly
+      (<code>Nat(3)</code> evaluates to <code>true</code>), and function or dependent types check
+      through the self-hosted verifier (<code>why(Nat -&gt; Nat, succ)</code> evaluates to
+      <code>true</code>). There is no separate type language trapped inside a host compiler — types
+      and the checker live in disp itself.
     </li>
     <li>
       <strong><code>test</code> checks examples; <code>:</code> checks every input at once.</strong>

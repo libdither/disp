@@ -34,7 +34,7 @@ mapping and machine-level obligations (overflow, etc.).
 models write best are the *simplest, most conventional, most SMT-shaped* ones —
 not the most expressive. Dafny wins because its spec language is small, its
 failure modes are legible, and there are years of public examples. disp's tree
-calculus, types-as-predicates, and evaluator-map kernel (`lib/kernel/`) are the opposite of
+calculus, types-as-predicates, and verified algebraic-effect core (`core/kernel.disp`) are the opposite of
 all three properties: novel, unusual, and with essentially zero training data.
 
 If disp's optimizer ever wants a neural proposer, this is a real cost — and it is

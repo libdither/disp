@@ -27,8 +27,8 @@ pattern matching, traits, functors, effect handlers, tactics, stdlib, package
 manager) is *tower* code: untrusted, explicitly re-checked. A tower bug "at worst
 *fails to produce* a `Proof` — it is caught — and can never mint a false one."
 
-That is disp's `lib/kernel/` evaluator-map core and Ring-2 plugin boundary
-(`lib/kernel/plugin_api.disp`, FOUNDATIONS §4's "clever-and-untrusted around
+That is disp's `core/kernel.disp` verified core and untrusted cert-generator boundary
+(`lib/theories/auto.disp`, FOUNDATIONS §4's "clever-and-untrusted around
 tiny-and-trusted"), described in different vocabulary.
 
 **The differential oracle, as a soundness argument.** Blight ships a *second,
@@ -50,7 +50,7 @@ than most academic kernels manage.
 | Axis | Blight | Note | Clauses |
 |---|---|---|---|
 | G1 Substrate | ✗ 17% (s-expressions) | Pre-elaboration hygienic `syntax-rules` macros rewrite raw s-expressions ([`macros.rs`](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/crates/blight-elab/src/macros.rs#L1-L14)), with no runtime quotation or term inspection; the kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/crates/blight-kernel/src/lib.rs#L1-L34)) is Rust. | ½(syntax-rules macros) · 0 · 0 — compile-time `syntax-rules` macros rewrite raw s-expressions before elaboration ([`macros.rs`](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/crates/blight-elab/src/macros.rs#L1-L14)) with no runtime quotation or term inspection; the kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/crates/blight-kernel/src/lib.rs#L1-L34)) is Rust |
-| G2 Specification | ✅ 82% (cubical+QTT) | Cubical + QTT + effects in one Rust kernel ([README](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/README.md)); young, no library yet. Equality: Cubical with computational univalence and higher inductive types — an interesting contrast with disp's Ring-2 plugin split (`lib/ext/cubical.disp` + `lib/ext/resources.disp`). | 1 · ½(no library) · 1 — cubical + QTT + effects: computational univalence and quantities in the kernel; two months old, no library |
+| G2 Specification | ✅ 82% (cubical+QTT) | Cubical + QTT + effects in one Rust kernel ([README](https://github.com/sjqtentacles/blight/blob/43fc6f56d1f7/README.md)); young, no library yet. Equality: Cubical with computational univalence and higher inductive types — an interesting contrast with disp's library split (`lib/cubical.disp` + `lib/resources.disp` over `core/kernel.disp`). | 1 · ½(no library) · 1 — cubical + QTT + effects: computational univalence and quantities in the kernel; two months old, no library |
 | G3 Trust | ✅ 100% (LCF, two checkers) | Microscopic kernel ([`blight-kernel`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-kernel)) plus an independent second checker ([`blight-recheck`](https://github.com/sjqtentacles/blight/tree/43fc6f56d1f7/crates/blight-recheck)). | 1 · 1 · 1 — a microscopic kernel is the only thing that can mint a `Proof`; the tower is untrusted; a second independently written re-checker |
 | G4 Execution | ✗ 0% (none) | No native backend, no cost model. Rust host, research-scale. | 0 · 0 · 0 — no native backend, no cost model |
 | G5 Search | ✗ 0% (tactics) | Tactics are human-written. No synthesis. | 0 · 0 · 0 · 0 — tactics are human-written |
@@ -61,9 +61,9 @@ than most academic kernels manage.
   disagreement as a bug; a three-valued (agree / decline / disagree) contract is
   strictly more useful when backends have different completeness (e.g. Wasm-0/1
   Cranelift/V8 vs. general tree evaluators).
-- **Cubical + QTT in one kernel.** disp puts Cartesian cubical paths
-  (`lib/ext/cubical.disp`) and substructural/usage/effect/cost formers
-  (`lib/ext/resources.disp`) in Ring-2 plugins over `lib/kernel/` rather than inside
+- **Cubical + QTT in one kernel.** disp puts endpoint/observational paths
+  (`lib/cubical.disp`, `lib/eq.disp`) and resource/effect/cost formers
+  (`lib/resources.disp`) in checked libraries over a tiny `core/kernel.disp` rather than inside
   one monolithic Rust kernel; Blight bakes all three into `blight-kernel`, so watching
   how the combined metatheory interacts is still useful reconnaissance.
 - **The README itself** as a model for explaining a kernel/tower split to readers

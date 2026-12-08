@@ -77,12 +77,13 @@ npm test`}</pre>
         </td>
       </tr>
       <tr>
-        <td><strong><code>use raw</code> vs <code>raw &#123; ... &#125;</code></strong></td>
+        <td><strong><code>use raw</code> vs per-item <code>raw</code></strong></td>
         <td>
           <code>open use raw "foo.disp"</code> skips typechecking <code>foo.disp</code> entirely.
-          By contrast, a <code>raw &#123; ... &#125;</code> block inside a file is still verified
+          By contrast, a per-item <code>raw f := ...</code> marker inside a file is still verified
           whenever the file is loaded with normal <code>use</code> — it only marks definitions
-          needed during bootstrap. Be suspicious if checked user code adds <code>use raw</code>.
+          visible when another module imports the file raw during bootstrap. Be suspicious if
+          checked user code adds <code>use raw</code>.
         </td>
       </tr>
       <tr>
@@ -90,8 +91,10 @@ npm test`}</pre>
         <td>
           Double-colon <code>::</code> is a <strong>doc-only annotation</strong> — parsed for
           readers and never checked by the kernel. Always require single-colon <code>:</code> on
-          checked exports. <code>npm run lint</code> enforces both
-          <code>no-doc-annotation-in-checked</code> and <code>require-export-annotation</code>
+          checked exports. <code>npm run lint</code> enforces
+          <code>no-doc-annotation-in-checked</code>, <code>require-export-annotation</code>,
+          <code>no-raw-stem-option</code>, <code>no-bare-leaf</code> (prefer <code>unit</code> /
+          <code>qed</code> over bare <code>t</code>), and <code>prefer-impl-namespace</code>
           (and <code>npm run lint:docs</code> lists stray <code>::</code>).
         </td>
       </tr>
@@ -105,11 +108,11 @@ npm test`}</pre>
         </td>
       </tr>
       <tr>
-        <td><strong><code>PartialFn</code> where you wanted total</strong></td>
+        <td><strong><code>--allow-unverified</code> or provenance bypasses</strong></td>
         <td>
-          <code>PartialFn(A, B)</code> allows non-terminating recursion (so a looping proof could
-          inhabit <code>Eq</code>). Fine for genuinely non-structural algorithms like
-          <code>log2_floor</code>; never acceptable on a proof lemma.
+          Strict provenance (<code>core/kernel.lock.json</code>) is on by default so every checked
+          module traces back to the Lean/Rocq-verified core (<code>t0-root</code>). Audit any flag
+          like <code>--allow-unverified</code> or uncertified optimization view in a PR.
         </td>
       </tr>
       <tr>
@@ -134,23 +137,23 @@ npm test`}</pre>
     </thead>
     <tbody>
       <tr>
-        <td>Non-decreasing recursion (<code>NonDec</code>)</td>
-        <td>A recursive call in a total <code>-&gt;</code> function did not pass a strictly smaller sub-tree.</td>
-        <td>Recurse on <code>nat_pred(n)</code> or <code>xs.tail</code>, factor an inner structural helper, or mark the function <code>PartialFn</code> if non-structural.</td>
+        <td>Non-decreasing recursion</td>
+        <td>A recursive call in a total <code>-&gt;</code> function did not pass a strictly smaller sub-tree of the guarded parameter.</td>
+        <td>Recurse on <code>nat_pred(n)</code> or <code>xs.tail</code>, factor an inner structural helper, or add an explicit <code>fuel : Nat</code> via <code>PartialFn</code>.</td>
       </tr>
       <tr>
-        <td>Stuck <code>Eq(lhs, rhs)</code></td>
-        <td>The evaluator did not split a variable or could not see an intermediate rewrite.</td>
+        <td><code>Eq mismatch</code> / stuck symbolic check</td>
+        <td>The symbolic machine did not split a variable or could not see an intermediate rewrite.</td>
         <td>Branch on the input (<code>if (is_zero(n))</code>), prove the helper identity as a separate lemma, and invoke it via <code>as(T_lemma, pf)(...)</code>.</td>
       </tr>
       <tr>
         <td>Lemma had no effect</td>
-        <td>A helper proof returned <code>t</code>, and an unused binding was dropped by the <code>K</code> combinator.</td>
-        <td>Sequence the proof explicitly with <code>seq(lemma_call, rest)</code> so the evaluator forces it and installs its equality.</td>
+        <td>A helper proof returned <code>qed</code>, and an unused binding was dropped by the <code>K</code> combinator.</td>
+        <td>Sequence the proof explicitly with <code>seq(lemma_call, rest)</code> so the symbolic machine forces it and installs its equality.</td>
       </tr>
       <tr>
-        <td>Opacity wall (<code>Inspect</code> / <code>Apply</code>)</td>
-        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> or a <code>Quotient</code>.</td>
+        <td>Opacity wall / abstract <code>A : Type</code></td>
+        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> (protected by <code>LAbs</code> / <code>LUniv</code>).</td>
         <td>Pass the needed operation as a parameter or use the type's exposed eliminator instead of inspecting raw tree structure.</td>
       </tr>
     </tbody>

@@ -122,7 +122,7 @@ no substrate — programs are never data, so nothing like disp's self-applied
 search is even expressible. And where disp wants one tiny kernel whose verdicts
 are cheap to believe, Thermite accepts a large heterogeneous trusted base and
 spends its effort making that base *legible* — an enumerated ledger where disp
-wants a small evaluator-map core (`lib/kernel/`). Both are trust stories; only one of them can ever aim a
+uses a 471-line Lean/Rocq-verified core (`core/kernel.disp`). Both are trust stories; only one of them can ever aim a
 verified rewrite at its own implementation.
 
 ## Verdict

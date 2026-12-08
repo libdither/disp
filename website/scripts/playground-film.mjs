@@ -17,7 +17,7 @@ if (!name || !lineRe) {
   process.exit(1)
 }
 const out = process.env.FILM_OUT ?? '/tmp/playground-film'
-const url = process.env.PLAYGROUND_URL ?? 'http://functor.ts.zyancraft.net:5174/playground/'
+const url = process.env.PLAYGROUND_URL ?? 'http://127.0.0.1:5174/playground/'
 const steps = Number(stepsArg ?? 6)
 const times = (timesArg ?? '0,120,240,380,620').split(',').map(Number)
 const prog = progFile ? readFileSync(progFile, 'utf8') : 'open use raw "../prelude.disp" {}\nswap := {f, x, y} => f(y, x)\n'

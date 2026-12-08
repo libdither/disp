@@ -7,7 +7,7 @@ three equality answers FOUNDATIONS §7 cites (Cedille φ / observational / cubic
 The survey also covers the cubical pole ([Agda / Cubical](agda-cubical.md)) and
 user-defined equality theories ([Dedukti / Lambdapi](dedukti-lambdapi.md),
 [Andromeda 2](andromeda.md)); this is the observational pole whose per-former
-shape matches disp's `lib/kernel/formers/path.disp`.
+shape matches disp's `ObsPath` in `lib/theories/cubical.disp` and `lib/eq.disp`.
 
 ## What it is
 
@@ -70,12 +70,10 @@ disp's walker-computed logical relation.
 
 [Agda / Cubical](agda-cubical.md) shows the interval-based cubical pole; Narya
 answers differently: skip the interval entirely and let each type former carry
-its own Id computation. disp now ships *both* poles against the same
-`lib/hott/spec.disp` law suite — observational `Path` in
-`lib/kernel/formers/path.disp` and opt-in Cartesian cubical `Path` in
-`lib/ext/cubical.disp` — confirming Narya's instinct that per-former
-observational equality sits naturally inside disp's core while cubical stays
-an opt-in plugin.
+its own Id computation. disp encodes observational `ObsPath` / `PathFn` / `Equiv`
+(`lib/eq.disp`, `lib/theories/cubical.disp`) and two-point `PathI` (`lib/cubical.disp`)
+as checked libraries over `core/kernel.disp`, echoing Narya's instinct that
+per-former observational equality avoids interval machinery inside the core.
 
 Plus one instructive opposition: hash-consing makes branding impossible in disp
 (two identical trees are one object; the `Space` work re-confirmed shape-audit is

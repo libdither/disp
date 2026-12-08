@@ -74,8 +74,8 @@ const META: Record<string, SampleMeta> = {
         '// Returning `false` in the `Rect` arm violates `Nat`:',
         'bad_size : Shape -> Nat := {s} =>',
         '\tmatch s {',
-        '\t\tCircle r => r',
-        '\t\tRect _w _h => false',
+        '\t\tCircle(r) => r',
+        '\t\tRect(_w, _h) => false',
         '\t}'
       ].join('\n'),
       expectKind: 'type-error',
@@ -129,10 +129,10 @@ const META: Record<string, SampleMeta> = {
       label: 'Claim a false theorem',
       code: [
         '// No natural number equals its own successor:',
-        'bogus : {n : Nat} -> Eq(n, succ(n)) := {_n} => t'
+        'bogus : {n : Nat} -> Eq(n, succ(n)) := {_n} => qed'
       ].join('\n'),
       expectKind: 'type-error',
-      why: 'The evaluator reduces `n` and `succ(n)` to distinct shapes, so `Eq(n, succ(n))` rejects the reflexivity witness `t`.'
+      why: 'The core symbolic machine reduces `n` and `succ(n)` to distinct shapes, so `Eq(n, succ(n))` rejects `qed`.'
     }
   },
   'verified-opt': {
@@ -146,7 +146,7 @@ const META: Record<string, SampleMeta> = {
         '',
         '// Buggy shortcut: returns 0 for every list!',
         'let len_buggy : List(Nat) -> Nat := {_xs} => 0',
-        'let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }',
+        'let rec pf_len := {xs} => if (xs.is_nil) { qed } else { pf_len(xs.tail) }',
         'my_len := { new := len_buggy; proof := pf_len }'
       ].join('\n'),
       expectKind: 'error',
@@ -160,6 +160,23 @@ const META: Record<string, SampleMeta> = {
 }
 
 export const extraSamples: Record<string, Sample> = {
+  effects: {
+    id: 'effects',
+    context: STD_CTX,
+    verifyTypes: false,
+    code: [
+      '// `Early` is an algebraic effect in `lib/early.disp` (re-exported by `std.disp`):',
+      '// `x <- ...` binds an effect step, unifying `let?`, `unless`, and scoped `return`.',
+      'sub_twice : Nat -> Nat -> Nat -> Option(Nat) := {a, b, c} =>',
+      '\tEarly.run({',
+      '\t\tx <- Early.unwrap(Nat.checked_sub(a, b), None)',
+      '\t\ty <- Early.unwrap(Nat.checked_sub(x, c), None)',
+      '\t\tEff.pure(Some(y))',
+      '\t})',
+      'test sub_twice(10, 3, 2) = Some(5)',
+      'test sub_twice(4, 7, 1) = None'
+    ].join('\n')
+  },
   'trust-redflag': {
     id: 'trust-redflag',
     context: STD_CTX,
