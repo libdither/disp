@@ -67,7 +67,9 @@ function findTestFiles(dir: string, rel = ""): string[] {
 // Relative runtime weights for LPT (longest-processing-time-first) sharding so CI shards
 // finish evenly instead of stacking heavy proof files onto one shard.
 const FILE_WEIGHTS: Record<string, number> = {
-  "wasm/proofs.test.disp": 100,
+  "wasm/proofs.test.disp": 790,
+  "search/repr_binnat.test.disp": 290,
+  "domain.test.disp": 85,
   "tests/core_stack.test.disp": 65,
   "theories/theories.test.disp": 60,
   "syntax/lens_proofs.test.disp": 55,
