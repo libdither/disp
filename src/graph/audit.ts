@@ -307,6 +307,15 @@ export function auditGraph(store: GraphStore): GraphAuditReport {
     }
   }
 
+  const certifiedRules: NodeId[] = []
+  const uncertifiedRules: NodeId[] = []
+  for (const n of store.allNodes("rewrite_rule")) {
+    if (n.kind === "rewrite_rule") {
+      if (n.certified) certifiedRules.push(n.id)
+      else uncertifiedRules.push(n.id)
+    }
+  }
+
   return {
     nodes: store.stats().nodes,
     edges: edges.length,
@@ -318,6 +327,8 @@ export function auditGraph(store: GraphStore): GraphAuditReport {
     anchorEdges,
     logicalAnchors: [...logicalAnchors],
     executionAnchors: [...executionAnchors],
+    certifiedRules,
+    uncertifiedRules,
   }
 }
 

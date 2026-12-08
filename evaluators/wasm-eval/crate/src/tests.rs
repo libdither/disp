@@ -1885,3 +1885,242 @@ fn f64_byte_and_simd_three_way_graded_jit_v8() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn wasm_atomics_and_multithreading_parity() {
+    use crate::wasm::{parallel, AtomicRmwOp, WModule};
+    use BinOp::*;
+    use WInstr::*;
+
+    // 1. All atomic instructions round-trip through trees & match Graded == Cranelift == V8 Shared Wasm!
+    let f_atomics = func(
+        0,
+        1,
+        4,
+        vec![
+            Const(0), Const(10), AtomicStore(0),
+            AtomicFence,
+            Const(0), Const(5), AtomicRmw { op: AtomicRmwOp::Add, off: 0 }, Drop,
+            Const(0), Const(3), AtomicRmw { op: AtomicRmwOp::Sub, off: 0 }, Drop,
+            Const(0), Const(0xff), AtomicRmw { op: AtomicRmwOp::And, off: 0 }, Drop,
+            Const(0), Const(0x10), AtomicRmw { op: AtomicRmwOp::Or, off: 0 }, Drop,
+            Const(0), Const(0x04), AtomicRmw { op: AtomicRmwOp::Xor, off: 0 }, Drop,
+            // Now mem[0] == ((10 + 5 - 3) & 0xff | 0x10) ^ 0x04 == (12 | 16) ^ 4 == 28 ^ 4 == 24
+            Const(0), Const(24), Const(99), AtomicCmpxchg(0), LSet(0), // old = 24, mem[0] = 99
+            Const(0), Const(100), AtomicRmw { op: AtomicRmwOp::Xchg, off: 0 }, // returns 99, mem[0] = 100
+            LGet(0), Bin(Add), // 99 + 24 = 123
+            Const(0), AtomicLoad(0), Bin(Add), // 123 + 100 = 223
+        ],
+    );
+    let mut j = WasmJit::new().unwrap();
+    let g = both(&mut j, &f_atomics, &[], &[0, 0, 0, 0]);
+    assert_eq!(g.value, 223);
+    assert_eq!(g.mem[0], 100);
+
+    // Tree encode/decode round-trip
+    let mut a = Arena::new();
+    let h = a.encode_func(&f_atomics);
+    assert_eq!(a.decode_func(h).as_ref(), Some(&f_atomics));
+
+    // Verify emitted shared-memory Wasm Threads (`0xfe`) binary instantiates and runs in V8 with SharedArrayBuffer!
+    let shared_bytes = emit::emit_module_shared_bytes(&WModule::single(f_atomics.clone()), Some(4)).unwrap();
+    let dir = std::env::temp_dir().join(format!("wasm-mt-v8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("atomics.wasm");
+    std::fs::write(&p, &shared_bytes).unwrap();
+    let js = format!(
+        "const fs=require('fs');const mem=new WebAssembly.Memory({{initial:1,maximum:4,shared:true}});const m=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync({:?})),{{env:{{memory:mem}}}});const r=BigInt.asUintN(64,m.exports.run());const v=new BigUint64Array(mem.buffer)[0];console.log(m.exports.status()+' '+r+' '+v);",
+        p.to_str().unwrap(),
+    );
+    let out = std::process::Command::new("node").arg("-e").arg(js).output().unwrap();
+    assert!(out.status.success(), "v8 shared atomics: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "0 223 100");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. Real 8-thread contention test: each thread does 10,000 atomic adds to mem[0] + CAS max(tid+1) into mem[1]!
+    // args: (tid=0, num_threads=1, iters=2); locals: i=3, old=4, want=5
+    let f_mt = func(
+        3,
+        3,
+        4,
+        vec![
+            Const(0), LSet(3),
+            Block(vec![Loop(vec![
+                LGet(3), LGet(2), Bin(LtU),
+                If(vec![], vec![Br(2)]),
+                Const(0), Const(1), AtomicRmw { op: AtomicRmwOp::Add, off: 0 }, Drop,
+                LGet(3), Const(1), Bin(Add), LSet(3),
+                Br(0),
+            ])]),
+            // CAS loop: mem[1] = max(mem[1], (tid + 1) * 10)
+            LGet(0), Const(1), Bin(Add), Const(10), Bin(Mul), LSet(5),
+            Block(vec![Loop(vec![
+                Const(1), AtomicLoad(0), LSet(4),
+                LGet(4), LGet(5), Bin(LtU),
+                If(vec![], vec![Br(2)]),
+                Const(1), LGet(4), LGet(5), AtomicCmpxchg(0), LGet(4), Bin(Eq),
+                BrIf(1),
+                Br(0),
+            ])]),
+            LGet(0),
+        ],
+    );
+    let pr = parallel::run_parallel_module(&WModule::single(f_mt), 8, &[10_000], &[0, 0, 0, 0]).unwrap();
+    assert_eq!(pr.status, WStatus::Done);
+    assert_eq!(pr.values, vec![0, 1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(pr.mem[0], 80_000);
+    assert_eq!(pr.mem[1], 80);
+}
+
+#[test]
+fn wasm_eval_batch_parallel_parity() {
+    use crate::wasm::BinOp::*;
+    use crate::wasm::WInstr::*;
+    use crate::wasm::WModule;
+    // f(x, y) = (x * x + y * 3) ^ (x + 7)
+    let f = func(
+        2,
+        0,
+        0,
+        vec![
+            LGet(0), LGet(0), Bin(Mul),
+            LGet(1), Const(3), Bin(Mul), Bin(Add),
+            LGet(0), Const(7), Bin(Add), Bin(Xor),
+        ],
+    );
+    let mut a = Arena::new();
+    let h = a.encode_func(&f);
+    let batches: Vec<Vec<u64>> = (0..500u64).map(|i| vec![i, i * 2 + 1]).collect();
+    let res = a.wasm_eval_batch_parallel(h, &batches, &[], 8).unwrap();
+    assert_eq!(res.values.len(), 500);
+    for (i, &val) in res.values.iter().enumerate() {
+        let x = i as u64;
+        let y = x * 2 + 1;
+        let want = (x.wrapping_mul(x).wrapping_add(y.wrapping_mul(3))) ^ x.wrapping_add(7);
+        assert_eq!(res.statuses[i], WStatus::Done);
+        assert_eq!(val, want);
+    }
+    let _ = WModule::single(f);
+}
+
+#[test]
+fn rust_io_executor_memory_capabilities_os_and_replay() {
+    use crate::io::{
+        is_path_within_roots, normalize_virtual_path, CapabilityGuardedHost, IoCapabilities,
+        IoError, IoHost, MemoryIoHost, OsIoHost, RecordingIoHost, ReplayIoHost,
+    };
+
+    // 1. Cross-platform path normalization (POSIX + Windows + traversal escape)
+    assert_eq!(normalize_virtual_path("/a/b/../c/./d.txt"), "/a/c/d.txt");
+    assert_eq!(normalize_virtual_path(r"C:\Users\alice\..\bob\file.txt"), "/C:/Users/bob/file.txt");
+    assert!(is_path_within_roots("/sandbox/sub/a.txt", &["/sandbox".into()]));
+    assert!(!is_path_within_roots("/sandbox/../etc/passwd", &["/sandbox".into()]));
+    assert!(is_path_within_roots(r"C:\work\proj\a.txt", &["C:/work".into()]));
+    assert!(!is_path_within_roots(r"C:\work\..\secret.txt", &["C:/work".into()]));
+
+    // 2. Build a Disp Eff program in Arena:
+    //    Op(pair("IO","read_line"), unit, \line ->
+    //      Op(pair("FS","write_file"), pair("/app/out.txt", line), \_ ->
+    //        Op(pair("IO","print"), line, \_ -> Pure(line))))
+    let mut a = Arena::new();
+    let str_pure = a.encode_disp_string("Pure");
+    let str_op = a.encode_disp_string("Op");
+    let tag_read = {
+        let e = a.encode_disp_string("IO");
+        let o = a.encode_disp_string("read_line");
+        a.fork(e, o)
+    };
+    let tag_print = {
+        let e = a.encode_disp_string("IO");
+        let o = a.encode_disp_string("print");
+        a.fork(e, o)
+    };
+    let tag_write = {
+        let e = a.encode_disp_string("FS");
+        let o = a.encode_disp_string("write_file");
+        a.fork(e, o)
+    };
+    let path_h = a.encode_disp_string("/app/out.txt");
+    let unit = a.fork(LEAF_ID, LEAF_ID);
+    let pair_tm = |l: Tm, r: Tm| ap2(Tr(LEAF_ID), l, r); // fork(l, r) = △ l r
+
+    let prog_tm = pair_tm(
+        Tr(str_op),
+        pair_tm(
+            Tr(tag_read),
+            pair_tm(
+                Tr(unit),
+                lam(
+                    "line",
+                    pair_tm(
+                        Tr(str_op),
+                        pair_tm(
+                            Tr(tag_write),
+                            pair_tm(
+                                pair_tm(Tr(path_h), Var("line")),
+                                lam(
+                                    "_w",
+                                    pair_tm(
+                                        Tr(str_op),
+                                        pair_tm(
+                                            Tr(tag_print),
+                                            pair_tm(
+                                                Var("line"),
+                                                lam("_p", pair_tm(Tr(str_pure), Var("line"))),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    );
+    let root = compile(&mut a, prog_tm);
+
+    // 3. Default stdio-only capability rejects FS/write_file
+    let mut mem_denied = MemoryIoHost::default();
+    mem_denied.stdin_lines = vec!["hello rust io".into()];
+    let mut guarded_denied = CapabilityGuardedHost::new(mem_denied, IoCapabilities::default_stdio(), "/app");
+    let err = a.exec_disp_io(root, &mut guarded_denied, 1000, 1i64 << 30).unwrap_err();
+    assert!(matches!(err, IoError::CapabilityDenied { .. }));
+
+    // 4. Scoped FS write root succeeds + records trace
+    let mut mem = MemoryIoHost::default();
+    mem.stdin_lines = vec!["hello rust io".into()];
+    let mut caps = IoCapabilities::default_stdio();
+    caps.fs_write_roots = vec!["/app".into()];
+    let guarded = CapabilityGuardedHost::new(mem, caps, "/app");
+    let mut rec = RecordingIoHost::new(guarded);
+    let res = a.exec_disp_io(root, &mut rec, 1000, 1i64 << 30).unwrap();
+    assert_eq!(res.performed, 3);
+    assert_eq!(res.exit_code, 0);
+    assert_eq!(a.decode_disp_string(res.exit_tree).as_deref(), Some("hello rust io"));
+    assert_eq!(rec.inner.inner.stdout_text(), "hello rust io\n");
+    assert_eq!(rec.inner.inner.files.get("/app/out.txt").map(String::as_str), Some("hello rust io"));
+
+    // 5. Offline replay reproduces identical result with zero real IO
+    let mut replay = ReplayIoHost::new(rec.trace.clone(), "memory");
+    let res_rep = a.exec_disp_io(root, &mut replay, 1000, 1i64 << 30).unwrap();
+    assert_eq!(res_rep.performed, 3);
+    assert_eq!(a.decode_disp_string(res_rep.exit_tree).as_deref(), Some("hello rust io"));
+    assert_eq!(replay.remaining(), 0);
+
+    // 6. Real OsIoHost sandboxed to a temp directory
+    let tmp = std::env::temp_dir().join(format!("disp-rust-io-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let os_host = OsIoHost::new(Some(tmp.clone()), true, Some(vec!["os line".into()]));
+    let mut os_caps = IoCapabilities::default_stdio();
+    os_caps.fs_write_roots = vec![tmp.to_string_lossy().into_owned()];
+    os_caps.fs_read_roots = vec![tmp.to_string_lossy().into_owned()];
+    let mut os_guarded = CapabilityGuardedHost::new(os_host, os_caps, tmp.to_string_lossy().into_owned());
+    // Note: test direct trait calls via OsIoHost
+    let p = tmp.join("written.txt").to_string_lossy().into_owned();
+    os_guarded.write_file(&p, "hello os").unwrap();
+    assert_eq!(os_guarded.read_file(&p).unwrap(), "hello os");
+    assert!(matches!(os_guarded.read_file("/etc/passwd"), Err(IoError::CapabilityDenied { .. })));
+    let _ = std::fs::remove_dir_all(&tmp);
+}

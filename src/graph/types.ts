@@ -161,6 +161,32 @@ export interface ElabSnapshotNode {
   importElabIds: Record<string, NodeId>
 }
 
+export interface RuleNode {
+  kind: "rewrite_rule"
+  id: NodeId
+  name: string
+  lhs: string
+  rhs: string
+  domain: "u64" | "tree" | "mixed" | "f64"
+  certified: boolean
+  doc?: string
+  origin?: string
+  testedInputs?: number
+  proofWitness?: string
+  verifiedByKernelHash?: string
+  addedAt?: string
+}
+
+export interface LibraryEntryNode {
+  kind: "library_entry"
+  id: NodeId
+  entryKind: "skeleton" | "fragment"
+  name: string
+  payload: unknown
+  uses: number
+  isTree?: boolean
+}
+
 export type GraphNode =
   | TermNode
   | ViewCodeNode
@@ -169,6 +195,8 @@ export type GraphNode =
   | CodecNode
   | SourceNode
   | ElabSnapshotNode
+  | RuleNode
+  | LibraryEntryNode
 
 export type NodeKind = GraphNode["kind"]
 
@@ -287,6 +315,8 @@ export interface GraphAuditReport {
   anchorEdges: EdgeId[]
   logicalAnchors: NodeId[]
   executionAnchors: NodeId[]
+  certifiedRules?: NodeId[]
+  uncertifiedRules?: NodeId[]
 }
 
 // ---- Mutable Unison namespace & derived index ----

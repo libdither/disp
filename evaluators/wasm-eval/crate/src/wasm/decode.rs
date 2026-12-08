@@ -12,7 +12,7 @@
 //! the disp definition instead) and lenient where lib/wasm/eval.disp is: payloads it ignores
 //! (`Drop`'s `t`), and a pair with any other tag, which it runs as `Trap`.
 
-use super::{BinOp, GResult, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WResult, WVal, NUM_VREGS};
+use super::{AtomicRmwOp, BinOp, GResult, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WResult, WVal, NUM_VREGS};
 use crate::arena::{Arena, Node, LEAF_ID};
 use rustc_hash::FxHashMap;
 
@@ -181,6 +181,10 @@ impl Arena {
             "Store" => WInstr::Store(nat(self)?),
             "Load8U" => WInstr::Load8U(nat(self)?),
             "Store8" => WInstr::Store8(nat(self)?),
+            "AtomicLoad" => WInstr::AtomicLoad(nat(self)?),
+            "AtomicStore" => WInstr::AtomicStore(nat(self)?),
+            "AtomicCmpxchg" => WInstr::AtomicCmpxchg(nat(self)?),
+            "AtomicFence" => WInstr::AtomicFence,
             "VLoad" => {
                 let (r, o) = self.fork_parts(p)?;
                 WInstr::VLoad { reg: self.decode_nat(r, (NUM_VREGS - 1) as u64)? as u8, off: self.decode_nat(o, u64::MAX)? }
@@ -242,6 +246,8 @@ impl Arena {
                         dst: self.decode_nat(d, (NUM_VREGS - 1) as u64)? as u8,
                         src: self.decode_nat(s, (NUM_VREGS - 1) as u64)? as u8,
                     }
+                } else if let Some(op) = AtomicRmwOp::from_tag(other) {
+                    WInstr::AtomicRmw { op, off: nat(self)? }
                 } else {
                     WInstr::tree_from_tag(other).unwrap_or(WInstr::Trap)
                 }
@@ -280,6 +286,11 @@ impl Arena {
             WInstr::Store(n) => ("Store", self.encode_nat(*n)),
             WInstr::Load8U(n) => ("Load8U", self.encode_nat(*n)),
             WInstr::Store8(n) => ("Store8", self.encode_nat(*n)),
+            WInstr::AtomicLoad(n) => ("AtomicLoad", self.encode_nat(*n)),
+            WInstr::AtomicStore(n) => ("AtomicStore", self.encode_nat(*n)),
+            WInstr::AtomicRmw { op, off } => (op.tag(), self.encode_nat(*off)),
+            WInstr::AtomicCmpxchg(n) => ("AtomicCmpxchg", self.encode_nat(*n)),
+            WInstr::AtomicFence => ("AtomicFence", LEAF_ID),
             WInstr::VLoad { reg, off } => {
                 let r = self.encode_nat(*reg as u64);
                 let o = self.encode_nat(*off);

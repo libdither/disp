@@ -79,6 +79,26 @@ pub struct WasmRunResult {
     pub mem_out: Vec<String>,
 }
 
+/// `wasmRunParallel`'s result: per-thread return values + final shared memory.
+#[napi(object)]
+pub struct WasmParallelResult {
+    pub status: String,
+    pub values: Vec<String>,
+    pub mem_out: Vec<String>,
+}
+
+/// `wasmMeasureParallel`'s report: multi-core timing, optional 1-thread baseline, and agreement.
+#[napi(object)]
+pub struct WasmParallelMeasureResult {
+    pub status: String,
+    pub values: Vec<String>,
+    pub mem_out: Vec<String>,
+    pub num_threads: u32,
+    pub parallel_ns: f64,
+    pub serial_ns: Option<f64>,
+    pub agree: Option<bool>,
+}
+
 /// One dynamic rewrite rule passed into `wasmEgraphOptimize` (from `rules.json`).
 #[napi(object)]
 pub struct WasmEgraphRule {
@@ -101,6 +121,58 @@ pub struct WasmEgraphOpts {
     pub if_weight: Option<u32>,
     pub tree_alloc_weight: Option<u32>,
     pub tree_eq_weight: Option<u32>,
+}
+
+/// Report returned by `wasmEvalBatchParallel`.
+#[napi(object)]
+pub struct WasmBatchEvalResult {
+    pub statuses: Vec<String>,
+    pub values: Vec<String>,
+    pub elapsed_ns: f64,
+}
+
+/// One trace step captured or replayed by the native Rust IO executor.
+#[napi(object)]
+pub struct WasmIoTraceEntry {
+    pub op: String,
+    pub arg: String,
+    pub response: String,
+}
+
+/// Options for executing a Disp `Eff` computation tree natively inside Rust's `Arena`.
+#[napi(object)]
+pub struct WasmDispIoOpts {
+    pub platform: Option<String>,
+    pub cwd: Option<String>,
+    pub stdin_lines: Option<Vec<String>>,
+    pub file_paths: Option<Vec<String>>,
+    pub file_contents: Option<Vec<String>>,
+    pub env_keys: Option<Vec<String>>,
+    pub env_values: Option<Vec<String>>,
+    pub now_ms: Option<String>,
+    pub seed: Option<String>,
+    pub fs_read_roots: Option<Vec<String>>,
+    pub fs_write_roots: Option<Vec<String>>,
+    pub allow_all_read: Option<bool>,
+    pub allow_all_write: Option<bool>,
+    pub allow_env_vars: Option<Vec<String>>,
+    pub allow_all_env: Option<bool>,
+    pub allow_random: Option<bool>,
+    pub capture_stdio: Option<bool>,
+    pub record_trace: Option<bool>,
+    pub replay_trace: Option<Vec<WasmIoTraceEntry>>,
+    pub max_ops: Option<u32>,
+}
+
+/// Outcome of executing a Disp `Eff` tree natively inside Rust (`wasmExecDispIo*`).
+#[napi(object)]
+pub struct WasmDispIoResult {
+    pub performed: u32,
+    pub exit_tree: u32,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub trace: Vec<WasmIoTraceEntry>,
 }
 
 /// Report returned by `wasmEgraphOptimize`.
@@ -219,6 +291,339 @@ impl WasmSession {
     #[napi]
     pub fn wasm_emit_bytes(&mut self, prog: u32) -> Option<Buffer> {
         self.arena.wasm_emit(prog).ok().map(Buffer::from)
+    }
+    /// Emit a WebAssembly Threads (`0xfe` + imported shared `env.memory`) binary for `prog`.
+    #[napi]
+    pub fn wasm_emit_shared_bytes(&mut self, prog: u32, max_pages: Option<u32>) -> Option<Buffer> {
+        self.arena.wasm_emit_shared(prog, max_pages).ok().map(Buffer::from)
+    }
+    /// Run the compiled word/SIMD/atomic program at `prog` across `num_threads` OS threads
+    /// sharing one linear memory (`args = [tid, num_threads, ...extra_args]`).
+    #[napi]
+    pub fn wasm_run_parallel(
+        &mut self,
+        prog: u32,
+        num_threads: u32,
+        extra_args: Vec<String>,
+        mem_init: Vec<String>,
+    ) -> napi::Result<Option<WasmParallelResult>> {
+        let (extra, mem) = (words(&extra_args)?, words(&mem_init)?);
+        Ok(self.arena.wasm_run_parallel(prog, num_threads as usize, &extra, &mem).ok().map(|r| {
+            WasmParallelResult {
+                status: r.status.name().to_string(),
+                values: strings(&r.values),
+                mem_out: strings(&r.mem),
+            }
+        }))
+    }
+    /// Time `reps` parallel runs of `prog` across `num_threads` OS threads over shared memory,
+    /// optionally comparing bit-for-bit against 1-thread serial execution.
+    #[napi]
+    pub fn wasm_measure_parallel(
+        &mut self,
+        prog: u32,
+        num_threads: u32,
+        extra_args: Vec<String>,
+        mem_init: Vec<String>,
+        reps: u32,
+        compare_serial: Option<bool>,
+    ) -> napi::Result<Option<WasmParallelMeasureResult>> {
+        let (extra, mem) = (words(&extra_args)?, words(&mem_init)?);
+        Ok(self
+            .arena
+            .wasm_measure_parallel(prog, num_threads as usize, &extra, &mem, reps as usize, compare_serial.unwrap_or(true))
+            .ok()
+            .map(|r| WasmParallelMeasureResult {
+                status: r.status.name().to_string(),
+                values: strings(&r.values),
+                mem_out: strings(&r.mem),
+                num_threads: r.num_threads as u32,
+                parallel_ns: r.parallel_ns,
+                serial_ns: r.serial_ns,
+                agree: r.agree,
+            }))
+    }
+    /// Evaluate a batch of independent argument vectors against `prog` across `num_threads` OS threads.
+    #[napi]
+    pub fn wasm_eval_batch_parallel(
+        &mut self,
+        prog: u32,
+        arg_batches: Vec<Vec<String>>,
+        mem_init: Vec<String>,
+        num_threads: u32,
+    ) -> napi::Result<Option<WasmBatchEvalResult>> {
+        let mut parsed_batches = Vec::with_capacity(arg_batches.len());
+        for batch in &arg_batches {
+            parsed_batches.push(words(batch)?);
+        }
+        let mem = words(&mem_init)?;
+        Ok(self
+            .arena
+            .wasm_eval_batch_parallel(prog, &parsed_batches, &mem, num_threads as usize)
+            .ok()
+            .map(|r| WasmBatchEvalResult {
+                statuses: r.statuses.iter().map(|s| s.name().to_string()).collect(),
+                values: strings(&r.values),
+                elapsed_ns: r.elapsed_ns,
+            }))
+    }
+    /// Execute a Disp `Eff` tree directly inside Rust's `Arena` against a deterministic
+    /// capability-guarded in-memory (or replay) host — zero JS↔Rust tree round-trips per IO op.
+    #[napi]
+    pub fn wasm_exec_disp_io_memory(
+        &mut self,
+        root_tree: u32,
+        opts: Option<WasmDispIoOpts>,
+    ) -> napi::Result<WasmDispIoResult> {
+        use crate::io::{
+            CapabilityGuardedHost, IoCapabilities, IoTraceRecord, MemoryIoHost, RecordingIoHost,
+            ReplayIoHost,
+        };
+        let o = opts.unwrap_or(WasmDispIoOpts {
+            platform: None,
+            cwd: None,
+            stdin_lines: None,
+            file_paths: None,
+            file_contents: None,
+            env_keys: None,
+            env_values: None,
+            now_ms: None,
+            seed: None,
+            fs_read_roots: None,
+            fs_write_roots: None,
+            allow_all_read: None,
+            allow_all_write: None,
+            allow_env_vars: None,
+            allow_all_env: None,
+            allow_random: None,
+            capture_stdio: None,
+            record_trace: None,
+            replay_trace: None,
+            max_ops: None,
+        });
+        let max_ops = o.max_ops.unwrap_or(1_000_000) as u64;
+        let budget = 2_000_000_000i64;
+
+        if let Some(replay_entries) = o.replay_trace {
+            let records: Vec<IoTraceRecord> = replay_entries
+                .into_iter()
+                .map(|e| IoTraceRecord { op: e.op, arg: e.arg, response: e.response })
+                .collect();
+            let plat: &'static str = match o.platform.as_deref() {
+                Some("linux") => "linux",
+                Some("darwin") => "darwin",
+                Some("win32") => "win32",
+                Some("browser") => "browser",
+                _ => "memory",
+            };
+            let mut host = ReplayIoHost::new(records, plat);
+            let res = self
+                .arena
+                .exec_disp_io(root_tree, &mut host, max_ops, budget)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+            return Ok(WasmDispIoResult {
+                performed: res.performed as u32,
+                exit_tree: res.exit_tree,
+                exit_code: res.exit_code,
+                stdout: String::new(),
+                stderr: String::new(),
+                trace: Vec::new(),
+            });
+        }
+
+        let mut mem = MemoryIoHost::default();
+        if let Some(p) = o.platform.as_deref() {
+            mem.platform = match p {
+                "linux" => "linux",
+                "darwin" => "darwin",
+                "win32" => "win32",
+                "browser" => "browser",
+                "wasi" => "wasi",
+                _ => "memory",
+            };
+        }
+        if let Some(cwd) = o.cwd.clone() {
+            mem.cwd = cwd;
+        }
+        if let Some(lines) = o.stdin_lines {
+            mem.stdin_lines = lines;
+        }
+        if let (Some(paths), Some(contents)) = (o.file_paths, o.file_contents) {
+            for (p, c) in paths.into_iter().zip(contents.into_iter()) {
+                let _ = crate::io::IoHost::write_file(&mut mem, &p, &c);
+            }
+        }
+        if let (Some(ks), Some(vs)) = (o.env_keys, o.env_values) {
+            for (k, v) in ks.into_iter().zip(vs.into_iter()) {
+                mem.env.insert(k, v);
+            }
+        }
+        if let Some(ms) = o.now_ms.and_then(|s| s.parse::<u64>().ok()) {
+            mem.now_ms = ms;
+        }
+        if let Some(seed) = o.seed.and_then(|s| s.parse::<u64>().ok()) {
+            mem = mem.with_seed(seed);
+        }
+
+        let mut caps = IoCapabilities::default_stdio();
+        if let Some(r) = o.fs_read_roots { caps.fs_read_roots = r; }
+        if let Some(w) = o.fs_write_roots { caps.fs_write_roots = w; }
+        if let Some(b) = o.allow_all_read { caps.allow_all_read = b; }
+        if let Some(b) = o.allow_all_write { caps.allow_all_write = b; }
+        if let Some(v) = o.allow_env_vars { caps.allow_env_vars = v; }
+        if let Some(b) = o.allow_all_env { caps.allow_all_env = b; }
+        if let Some(b) = o.allow_random { caps.allow_random = b; }
+
+        let cwd_hint = mem.cwd.clone();
+        let guarded = CapabilityGuardedHost::new(mem, caps, cwd_hint);
+        if o.record_trace.unwrap_or(false) {
+            let mut rec = RecordingIoHost::new(guarded);
+            let res = self
+                .arena
+                .exec_disp_io(root_tree, &mut rec, max_ops, budget)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+            let trace = rec
+                .trace
+                .into_iter()
+                .map(|r| WasmIoTraceEntry { op: r.op, arg: r.arg, response: r.response })
+                .collect();
+            Ok(WasmDispIoResult {
+                performed: res.performed as u32,
+                exit_tree: res.exit_tree,
+                exit_code: res.exit_code,
+                stdout: rec.inner.inner.stdout_text(),
+                stderr: rec.inner.inner.stderr_text(),
+                trace,
+            })
+        } else {
+            let mut guarded = guarded;
+            let res = self
+                .arena
+                .exec_disp_io(root_tree, &mut guarded, max_ops, budget)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+            Ok(WasmDispIoResult {
+                performed: res.performed as u32,
+                exit_tree: res.exit_tree,
+                exit_code: res.exit_code,
+                stdout: guarded.inner.stdout_text(),
+                stderr: guarded.inner.stderr_text(),
+                trace: Vec::new(),
+            })
+        }
+    }
+    /// Execute a Disp `Eff` tree directly inside Rust's `Arena` against the native OS host
+    /// (Linux / macOS / Windows) with capability sandboxing and optional trace recording.
+    #[napi]
+    pub fn wasm_exec_disp_io_os(
+        &mut self,
+        root_tree: u32,
+        opts: Option<WasmDispIoOpts>,
+    ) -> napi::Result<WasmDispIoResult> {
+        use crate::io::{CapabilityGuardedHost, IoCapabilities, OsIoHost, RecordingIoHost};
+        let o = opts.unwrap_or(WasmDispIoOpts {
+            platform: None,
+            cwd: None,
+            stdin_lines: None,
+            file_paths: None,
+            file_contents: None,
+            env_keys: None,
+            env_values: None,
+            now_ms: None,
+            seed: None,
+            fs_read_roots: None,
+            fs_write_roots: None,
+            allow_all_read: None,
+            allow_all_write: None,
+            allow_env_vars: None,
+            allow_all_env: None,
+            allow_random: None,
+            capture_stdio: None,
+            record_trace: None,
+            replay_trace: None,
+            max_ops: None,
+        });
+        let cwd_pb = o.cwd.as_deref().map(std::path::PathBuf::from);
+        let cwd_str = cwd_pb
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| ".".into())
+            });
+        let os_host = OsIoHost::new(cwd_pb, o.capture_stdio.unwrap_or(false), o.stdin_lines);
+        let mut caps = IoCapabilities::default_stdio();
+        if let Some(r) = o.fs_read_roots { caps.fs_read_roots = r; }
+        if let Some(w) = o.fs_write_roots { caps.fs_write_roots = w; }
+        if let Some(b) = o.allow_all_read { caps.allow_all_read = b; }
+        if let Some(b) = o.allow_all_write { caps.allow_all_write = b; }
+        if let Some(v) = o.allow_env_vars { caps.allow_env_vars = v; }
+        if let Some(b) = o.allow_all_env { caps.allow_all_env = b; }
+        if let Some(b) = o.allow_random { caps.allow_random = b; }
+
+        let max_ops = o.max_ops.unwrap_or(1_000_000) as u64;
+        let budget = 2_000_000_000i64;
+        let guarded = CapabilityGuardedHost::new(os_host, caps, cwd_str);
+        if o.record_trace.unwrap_or(false) {
+            let mut rec = RecordingIoHost::new(guarded);
+            let res = self
+                .arena
+                .exec_disp_io(root_tree, &mut rec, max_ops, budget)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+            let stdout = rec
+                .inner
+                .inner
+                .captured_stdout
+                .as_deref()
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+                .unwrap_or_default();
+            let stderr = rec
+                .inner
+                .inner
+                .captured_stderr
+                .as_deref()
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+                .unwrap_or_default();
+            let trace = rec
+                .trace
+                .into_iter()
+                .map(|r| WasmIoTraceEntry { op: r.op, arg: r.arg, response: r.response })
+                .collect();
+            Ok(WasmDispIoResult {
+                performed: res.performed as u32,
+                exit_tree: res.exit_tree,
+                exit_code: res.exit_code,
+                stdout,
+                stderr,
+                trace,
+            })
+        } else {
+            let mut guarded = guarded;
+            let res = self
+                .arena
+                .exec_disp_io(root_tree, &mut guarded, max_ops, budget)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+            let stdout = guarded
+                .inner
+                .captured_stdout
+                .as_deref()
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+                .unwrap_or_default();
+            let stderr = guarded
+                .inner
+                .captured_stderr
+                .as_deref()
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+                .unwrap_or_default();
+            Ok(WasmDispIoResult {
+                performed: res.performed as u32,
+                exit_tree: res.exit_tree,
+                exit_code: res.exit_code,
+                stdout,
+                stderr,
+                trace: Vec::new(),
+            })
+        }
     }
     /// Run the `WFunc` at `prog` `reps` times graded and natively, checking they agree.
     /// `null` when `prog` is not a WFunc.

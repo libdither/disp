@@ -1,0 +1,142 @@
+// Cross-platform IO effect combinators + pure Disp-side custom effect evaluators over `Eff`.
+// Pure in-language representation: Disp programs can interpret IO effects directly with
+// `IO.handle`, `IO.run_sandbox`, `IO.handle_trace`, or `IO.handle_replay`, while the native
+// Rust executor (`evaluators/wasm-eval/crate/src/io.rs`) and browser/WASI bridge (`src/io/`)
+// perform the same effects against real OS/browser/replay hosts.
+// lint-allow-file(no-tree-type, prefer-if-let)
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "option.disp"
+raw open use raw "search/eff.disp"
+
+raw let IO_UNIT := pair(t, t)
+raw let io_op := {eff, op, arg} => Eff.op(pair(eff, op), arg, Eff.pure)
+raw let io_tag := {tag, v} => pair(tag, v)
+raw let io_lookup := {k, tbl} =>
+	fix({go, xs} =>
+		if (is_nil(xs)) { None }
+		else if (head(xs).fst == k) { Some(head(xs).snd) }
+		else { go(tail(xs)) })(tbl)
+
+raw impl IO {
+	pure : Tree -> Tree := Eff.pure
+	bind : Tree -> (Tree -> Tree) -> Tree := Eff.bind
+	perform : Tree -> Tree -> Tree -> Tree := io_op
+
+	// Stdio
+	print : Tree -> Tree := {msg} => io_op("IO", "print", msg)
+	eprint : Tree -> Tree := {msg} => io_op("IO", "eprint", msg)
+	write_stdout : Tree -> Tree := {text} => io_op("IO", "write_stdout", text)
+	read_line : Tree := io_op("IO", "read_line", IO_UNIT)
+	read_all : Tree := io_op("IO", "read_all", IO_UNIT)
+
+	// Filesystem
+	read_file : Tree -> Tree := {path} => io_op("FS", "read_file", path)
+	write_file : Tree -> Tree -> Tree := {path, content} => io_op("FS", "write_file", pair(path, content))
+	exists : Tree -> Tree := {path} => io_op("FS", "exists", path)
+	list_dir : Tree -> Tree := {path} => io_op("FS", "list_dir", path)
+	mkdir : Tree -> Tree := {path} => io_op("FS", "mkdir", path)
+	remove : Tree -> Tree := {path} => io_op("FS", "remove", path)
+
+	// Clock
+	now_ms : Tree := io_op("Clock", "now_ms", IO_UNIT)
+	monotonic_ns : Tree := io_op("Clock", "monotonic_ns", IO_UNIT)
+	sleep_ms : Tree -> Tree := {ms} => io_op("Clock", "sleep_ms", ms)
+
+	// Environment & Process
+	get_env : Tree -> Tree := {key} => io_op("Env", "get", key)
+	args : Tree := io_op("Env", "args", IO_UNIT)
+	cwd : Tree := io_op("Env", "cwd", IO_UNIT)
+	platform : Tree := io_op("Env", "platform", IO_UNIT)
+	exit : Tree -> Tree := {code} => io_op("Proc", "exit", code)
+
+	// Random & Network
+	random_u64 : Tree := io_op("Rand", "u64", IO_UNIT)
+	http_get : Tree -> Tree := {url} => io_op("Net", "http_get", url)
+
+	// Pure Disp-side custom effect evaluators
+
+	/// Custom deep IO effect evaluator: `on_op(eff, op, arg, resume)` handles every performed op.
+	handle : (Tree -> Tree) -> (Tree -> Tree -> Tree -> (Tree -> Tree) -> Tree) -> Tree -> Tree := {on_pure, on_op, m} =>
+		Eff.handle(on_pure, {tag, arg, resume} => on_op(tag.fst, tag.snd, arg, resume), m)
+
+	/// Build an initial pure sandbox state: `stdin_lines`, `files` (assoc), `env` (assoc), `clock_ms`.
+	sandbox_state : List(Tree) -> List(Tree) -> List(Tree) -> Tree -> Tree := {stdin_lines, files, env, clock_ms} =>
+		pair(stdin_lines, pair(files, pair(env, pair(nil, clock_ms))))
+
+	/// Pure in-Disp stateful IO evaluator returning `pair(result_val, pair(stdout_lines, final_files))`.
+	rec run_sandbox : Tree -> Tree -> Tree := {st, m} =>
+		if (m.fst == "Pure") {
+			let (_in, files, _env, out_rev, _clk) := st
+			pair(m.snd, pair(reverse(out_rev), files))
+		} else {
+			let (tag, arg, k) := m.snd
+			let (stdin_l, files, env, out_rev, clk) := st
+			let eff := tag.fst
+			let op := tag.snd
+			if (eff == "IO") {
+				if (op == "print") {
+					let st1 := pair(stdin_l, pair(files, pair(env, pair(cons(arg, out_rev), clk))))
+					IO.run_sandbox(st1, k(IO_UNIT))
+				} else if (op == "read_line") {
+					if (is_nil(stdin_l)) {
+						IO.run_sandbox(st, k(""))
+					} else {
+						let st1 := pair(tail(stdin_l), pair(files, pair(env, pair(out_rev, clk))))
+						IO.run_sandbox(st1, k(head(stdin_l)))
+					}
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else if (eff == "FS") {
+				if (op == "write_file") {
+					let st1 := pair(stdin_l, pair(cons(arg, files), pair(env, pair(out_rev, clk))))
+					IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+				} else if (op == "read_file") {
+					let hit := io_lookup(arg, files)
+					let resp := if (hit.fst == "Some") { io_tag("Ok", hit.snd) } else { io_tag("Err", "not found") }
+					IO.run_sandbox(st, k(resp))
+				} else if (op == "exists") {
+					let hit := io_lookup(arg, files)
+					IO.run_sandbox(st, k(hit.fst == "Some"))
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else if (eff == "Env") {
+				if (op == "get") {
+					IO.run_sandbox(st, k(io_lookup(arg, env)))
+				} else if (op == "platform") {
+					IO.run_sandbox(st, k("disp-sandbox"))
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else if (eff == "Clock") {
+				if (op == "now_ms") {
+					IO.run_sandbox(st, k(clk))
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else if (eff == "Proc") {
+				if (op == "exit") {
+					pair(arg, pair(reverse(out_rev), files))
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else {
+				IO.run_sandbox(st, k(IO_UNIT))
+			}
+		}
+
+	/// Pure tracing evaluator: evaluates each op via `eval_op(tag, arg)` and returns `pair(val, trace)`.
+	handle_trace : (Tree -> Tree -> Tree) -> Tree -> Tree := {eval_op, m} =>
+		fix({go, acc, cur} =>
+			if (cur.fst == "Pure") { pair(cur.snd, reverse(acc)) }
+			else {
+				let (tag, arg, k) := cur.snd
+				let resp := eval_op(tag, arg)
+				go(cons(pair(pair(tag, arg), resp), acc), k(resp))
+			})(nil, m)
+
+	/// Pure deterministic replay evaluator (delegates to `Eff.handle_replay`).
+	handle_replay : List(Tree) -> Tree -> Tree := Eff.handle_replay
+}
