@@ -16,7 +16,7 @@
 //! The lowered tree keeps the source's labels one for one, so a `Br depth` means the same
 //! label in the lowered form and in any backend that opens one label per `Block`/`If`.
 
-use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WStatus};
+use super::{AtomicRmwOp, BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WInstr, WModule, WStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LInstr {
@@ -33,6 +33,11 @@ pub enum LInstr {
     Store { addr: u32, val: u32, off: u64 },
     Load8U { dst: u32, addr: u32, off: u64 },
     Store8 { addr: u32, val: u32, off: u64 },
+    AtomicLoad { dst: u32, addr: u32, off: u64 },
+    AtomicStore { addr: u32, val: u32, off: u64 },
+    AtomicRmw { op: AtomicRmwOp, dst: u32, addr: u32, val: u32, off: u64 },
+    AtomicCmpxchg { dst: u32, addr: u32, expected: u32, replacement: u32, off: u64 },
+    AtomicFence,
     VLoad { reg: u8, addr: u32, off: u64 },
     VStore { reg: u8, addr: u32, off: u64 },
     VSplatF64 { reg: u8, src: u32 },
@@ -327,6 +332,44 @@ impl Lower<'_> {
                 }
                 WInstr::VUn { op, dst, src } => {
                     out.push(LInstr::VUn { op: *op, dst: *dst, src: *src });
+                }
+                WInstr::AtomicLoad(off) => {
+                    need!(1);
+                    let addr = s.h - 1;
+                    self.pop_as(&mut s, Word, "AtomicLoad's address")?;
+                    out.push(LInstr::AtomicLoad { dst: addr, addr, off: *off });
+                    self.push(&mut s, Word);
+                }
+                WInstr::AtomicStore(off) => {
+                    need!(2);
+                    let val = s.h - 1;
+                    let addr = s.h - 2;
+                    self.pop_as(&mut s, Word, "AtomicStore's value")?;
+                    self.pop_as(&mut s, Word, "AtomicStore's address")?;
+                    out.push(LInstr::AtomicStore { addr, val, off: *off });
+                }
+                WInstr::AtomicRmw { op, off } => {
+                    need!(2);
+                    let val = s.h - 1;
+                    let addr = s.h - 2;
+                    self.pop_as(&mut s, Word, "AtomicRmw's value")?;
+                    self.pop_as(&mut s, Word, "AtomicRmw's address")?;
+                    out.push(LInstr::AtomicRmw { op: *op, dst: addr, addr, val, off: *off });
+                    self.push(&mut s, Word);
+                }
+                WInstr::AtomicCmpxchg(off) => {
+                    need!(3);
+                    let replacement = s.h - 1;
+                    let expected = s.h - 2;
+                    let addr = s.h - 3;
+                    self.pop_as(&mut s, Word, "AtomicCmpxchg's replacement")?;
+                    self.pop_as(&mut s, Word, "AtomicCmpxchg's expected")?;
+                    self.pop_as(&mut s, Word, "AtomicCmpxchg's address")?;
+                    out.push(LInstr::AtomicCmpxchg { dst: addr, addr, expected, replacement, off: *off });
+                    self.push(&mut s, Word);
+                }
+                WInstr::AtomicFence => {
+                    out.push(LInstr::AtomicFence);
                 }
                 WInstr::VBitmask { wide, reg } => {
                     out.push(LInstr::VBitmask { wide: *wide, reg: *reg, dst: s.h });

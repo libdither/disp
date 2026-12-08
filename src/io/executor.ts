@@ -1,0 +1,579 @@
+/// General Cross-Platform IO-Supporting Executor (`src/io/executor.ts`).
+///
+/// Zero `node:*` imports — works identically in Node.js (Linux/macOS/Windows), browsers,
+/// and deterministic test sandboxes. Executes BOTH:
+///   1. Disp algebraic-effect (`Eff` / `Free`) programs (`executeDispEffTree`, `executeDispMain`),
+///      supporting full kernel-checked `main : Eff io_row X` AND lightweight `lib/io.disp` /
+///      `lib/search/eff.disp` computations against any `IoHost`.
+///   2. WebAssembly modules (`executeWasmWithIo`) using WASI-preview1 (`wasi_snapshot_preview1`)
+///      and Disp host-IO (`disp_io`) imports backed by the exact same `IoHost`.
+
+import type { Tree } from "../eval/eager.js"
+import type { Session } from "../eval/types.js"
+import type { Decl } from "../compile.js"
+import { elab, B, moduleCacheBySession } from "../elab/state.js"
+import { stringToTree, treeToString, treePairFst, accTree } from "../elab/literals.js"
+import { IoExitSignal, type IoHost } from "./host.js"
+
+const ENC = new TextEncoder()
+const DEC = new TextDecoder()
+
+export interface DispIoResult {
+  performed: number
+  exit: Tree
+  exitCode: number
+}
+
+export interface DispEffExecOptions {
+  /** Optional declared effect row tree (checked via `label_in_row` when kernel is loaded). */
+  row?: Tree
+  /** Require closed arguments on every performed op (`is_closed` when kernel is loaded). Default: true. */
+  checkClosed?: boolean
+  /** Maximum number of IO operations before aborting (prevents runaway effect loops). */
+  maxOps?: number
+  /** Optional extra custom `(effect, op)` handlers extending the standard cross-platform op table. */
+  extraOps?: Record<string, (arg: Tree, helpers: DispTreeCodec) => Promise<Tree>>
+}
+
+export interface DispTreeCodec {
+  readonly session: Session<Tree>
+  readonly leaf: Tree
+  readonly unit: Tree
+  encodeStr(s: string): Tree
+  decodeStr(t: Tree): string
+  encodeNat(n: number | bigint): Tree
+  decodeNat(t: Tree): bigint
+  encodeBool(b: boolean): Tree
+  encodeList(items: Tree[]): Tree
+  encodeSome(v: Tree): Tree
+  encodeNone(): Tree
+  encodeOk(v: Tree): Tree
+  encodeErr(msg: string): Tree
+  decodePair(t: Tree): [Tree, Tree] | null
+}
+
+function makeCodec(session: Session<Tree>): DispTreeCodec {
+  const leaf = session.leaf()
+  const unit = session.fork(leaf, leaf)
+  const boolTrue = leaf
+  const boolFalse = session.stem(leaf)
+  const strSome = stringToTree("Some")
+  const strNone = stringToTree("None")
+  const strOk = stringToTree("Ok")
+  const strErr = stringToTree("Err")
+
+  const encodeNat = (n: number | bigint): Tree => {
+    let cur = leaf
+    let k = typeof n === "bigint" ? n : BigInt(Math.max(0, Math.floor(n)))
+    // Cap unary Peano encoding at 1_000_000 to avoid runaway allocation if a huge timestamp is passed;
+    // large integers like epoch ms/u64 can also be decoded/encoded cleanly as strings or bounded nats.
+    if (k > 1_000_000n) return stringToTree(k.toString())
+    while (k > 0n) {
+      cur = session.fork(leaf, cur)
+      k--
+    }
+    return cur
+  }
+  const decodeNat = (t: Tree): bigint => {
+    let cur = t
+    let n = 0n
+    for (let i = 0; i < 1_000_000; i++) {
+      const c = session.classify!(cur)
+      if (c.tag === "leaf") return n
+      if (c.tag === "fork" && session.classify!(c.left).tag === "leaf") {
+        n++
+        cur = c.right
+      } else {
+        // Fallback: accept decimal string representation for >64-bit / large numbers
+        try {
+          const s = treeToString(t)
+          if (/^\d+$/.test(s)) return BigInt(s)
+        } catch {}
+        return n
+      }
+    }
+    return n
+  }
+  const encodeList = (items: Tree[]): Tree => {
+    let cur = leaf
+    for (let i = items.length - 1; i >= 0; i--) cur = session.fork(items[i]!, cur)
+    return cur
+  }
+  const decodePair = (t: Tree): [Tree, Tree] | null => {
+    const c = session.classify!(t)
+    return c.tag === "fork" ? [c.left, c.right] : null
+  }
+  return {
+    session,
+    leaf,
+    unit,
+    encodeStr: s => stringToTree(s),
+    decodeStr: t => treeToString(t),
+    encodeNat,
+    decodeNat,
+    encodeBool: b => (b ? boolTrue : boolFalse),
+    encodeList,
+    encodeSome: v => session.fork(strSome, v),
+    encodeNone: () => session.fork(strNone, leaf),
+    encodeOk: v => session.fork(strOk, v),
+    encodeErr: msg => session.fork(strErr, stringToTree(msg)),
+    decodePair,
+  }
+}
+
+function findExport(session: Session<Tree>, name: string): Tree | undefined {
+  const cache = moduleCacheBySession.get(session)
+  if (!cache) return undefined
+  for (const e of cache.values()) {
+    const i = e.fields?.indexOf(name) ?? -1
+    if (i >= 0 && e.fieldTrees?.[i] != null) return e.fieldTrees[i]
+  }
+  return undefined
+}
+
+/// Build the standard cross-platform `(effect/op) -> handler` table backed by `host`.
+function buildStandardOpHandlers(
+  host: IoHost,
+  c: DispTreeCodec,
+): Record<string, (arg: Tree) => Promise<Tree>> {
+  const safeResult = async (fn: () => Promise<Tree>): Promise<Tree> => {
+    try {
+      return c.encodeOk(await fn())
+    } catch (err) {
+      // Never swallow capability or exit errors as ordinary IO errors!
+      if (err instanceof IoExitSignal || (err instanceof Error && err.name === "IoCapabilityError")) throw err
+      return c.encodeErr(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return {
+    // ── Stdio ──
+    "IO/print": async arg => { await host.print(c.decodeStr(arg)); return c.unit },
+    "IO/eprint": async arg => { await host.eprint(c.decodeStr(arg)); return c.unit },
+    "IO/write_stdout": async arg => {
+      const n = await host.writeStdout(ENC.encode(c.decodeStr(arg)))
+      return c.encodeNat(n)
+    },
+    "IO/read_line": async () => c.encodeStr(await host.readLine()),
+    "IO/read_all": async () => c.encodeStr(await host.readStdinAll()),
+
+    // ── Filesystem ──
+    "FS/read_file": async arg => safeResult(async () => c.encodeStr(await host.readFile(c.decodeStr(arg)))),
+    "FS/write_file": async arg => safeResult(async () => {
+      const p = c.decodePair(arg)
+      if (!p) throw new Error("FS/write_file expects pair(path, content)")
+      await host.writeFile(c.decodeStr(p[0]), c.decodeStr(p[1]))
+      return c.unit
+    }),
+    "FS/exists": async arg => c.encodeBool(await host.exists(c.decodeStr(arg))),
+    "FS/list_dir": async arg => safeResult(async () => {
+      const entries = await host.listDir(c.decodeStr(arg))
+      return c.encodeList(entries.map(e => c.encodeStr(e)))
+    }),
+    "FS/mkdir": async arg => safeResult(async () => { await host.mkdir(c.decodeStr(arg)); return c.unit }),
+    "FS/remove": async arg => safeResult(async () => { await host.remove(c.decodeStr(arg)); return c.unit }),
+    "FS/stat": async arg => safeResult(async () => {
+      const st = await host.stat(c.decodeStr(arg))
+      return c.session.fork(c.encodeStr(String(st.size)), c.encodeBool(st.isDir))
+    }),
+
+    // ── Clock ──
+    "Clock/now_ms": async () => c.encodeStr(String(await host.nowMs())),
+    "Clock/monotonic_ns": async () => c.encodeStr((await host.monotonicNs()).toString()),
+    "Clock/sleep_ms": async arg => { await host.sleepMs(Number(c.decodeNat(arg))); return c.unit },
+
+    // ── Environment & Process ──
+    "Env/get": async arg => {
+      const v = await host.getEnv(c.decodeStr(arg))
+      return v === null ? c.encodeNone() : c.encodeSome(c.encodeStr(v))
+    },
+    "Env/args": async () => c.encodeList((await host.args()).map(a => c.encodeStr(a))),
+    "Env/cwd": async () => c.encodeStr(await host.cwd()),
+    "Env/platform": async () => c.encodeStr(host.platformName),
+    "Proc/exit": async arg => {
+      const code = Number(c.decodeNat(arg))
+      host.exit(code)
+    },
+
+    // ── Randomness ──
+    "Rand/u64": async () => c.encodeStr((await host.randomU64()).toString()),
+
+    // ── Network ──
+    "Net/http_get": async arg => safeResult(async () => {
+      const res = await host.httpGet(c.decodeStr(arg))
+      return c.session.fork(c.encodeNat(res.status), c.encodeStr(res.body))
+    }),
+  }
+}
+
+/// Execute any Disp `Eff` computation tree (`Pure(v)` | `Op(op, pair(arg, k))`) against `host`.
+/// Accepts BOTH record-shaped op values (`op.label = pair(eff, op)`) and direct `pair(eff, op)`
+/// tags (as produced by `lib/io.disp` and `lib/search/eff.disp`).
+export async function executeDispEffTree(
+  session: Session<Tree>,
+  rootTree: Tree,
+  host: IoHost,
+  opts: DispEffExecOptions = {},
+): Promise<DispIoResult> {
+  const prevCs = elab.cs
+  elab.cs = session
+  try {
+    const codec = makeCodec(session)
+    const isTrue = (h: Tree) => session.classify!(h).tag === "leaf"
+    const fork = (h: Tree) => {
+      const c = session.classify!(h)
+      return c.tag === "fork" ? c : null
+    }
+    const labelInRow = opts.row != null ? findExport(session, "label_in_row") : undefined
+    const isClosed = opts.checkClosed !== false ? findExport(session, "is_closed") : undefined
+    const maxOps = opts.maxOps ?? 1_000_000
+
+    const handlers = buildStandardOpHandlers(host, codec)
+    if (opts.extraOps) {
+      for (const [k, fn] of Object.entries(opts.extraOps)) {
+        handlers[k] = arg => fn(arg, codec)
+      }
+    }
+
+    const strPure = stringToTree("Pure")
+    const strOp = stringToTree("Op")
+
+    const decodeLabel = (opNode: Tree): { eff: string; op: string; effTree: Tree } => {
+      // First check if opNode is already a direct pair(strEff, strOp) (lib/io.disp / lib/search/eff.disp)
+      const direct = fork(opNode)
+      if (direct) {
+        try {
+          const eff = treeToString(direct.left)
+          const op = treeToString(direct.right)
+          if (eff.length > 0 && op.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(eff) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(op)) {
+            return { eff, op, effTree: direct.left }
+          }
+        } catch {}
+      }
+      // Otherwise read record field `op.label` (std/effect.disp)
+      const lbl = session.apply(opNode, accTree("label"), B())
+      const lp = fork(lbl)
+      if (!lp) throw new Error("io-executor: unreadable op label")
+      return { eff: treeToString(lp.left), op: treeToString(lp.right), effTree: lp.left }
+    }
+
+    let cur = rootTree
+    let performed = 0
+    for (;;) {
+      const node = fork(cur)
+      if (!node) throw new Error("driver: program node is not Pure/Op (main did not evaluate to a computation)")
+      if (session.equal!(node.left, strPure)) return { performed, exit: node.right, exitCode: 0 }
+      if (!session.equal!(node.left, strOp)) throw new Error("driver: unknown program node tag")
+      if (performed >= maxOps) throw new Error(`io-executor: exceeded maxOps limit (${maxOps})`)
+
+      const p1 = fork(node.right)
+      const p2 = p1 && fork(p1.right)
+      if (!p1 || !p2) throw new Error("driver: malformed Op node")
+      const opNode = p1.left
+      const arg = p2.left
+      const k = p2.right
+
+      const { eff, op, effTree } = decodeLabel(opNode)
+      const fullKey = `${eff}/${op}`
+
+      if (labelInRow && opts.row != null && !isTrue(session.apply(session.apply(labelInRow, effTree, B()), opts.row, B()))) {
+        throw new Error(`driver: op ${fullKey} is outside main's declared row`)
+      }
+      if (isClosed && !isTrue(session.apply(isClosed, arg, B()))) {
+        throw new Error(`driver: op ${fullKey} carries an open value (a checking artifact leaked to the boundary)`)
+      }
+
+      const handler = handlers[fullKey]
+      if (!handler) throw new Error(`driver: no host handler for op ${fullKey}`)
+
+      let resp: Tree
+      try {
+        resp = await handler(arg)
+      } catch (err) {
+        if (err instanceof IoExitSignal) {
+          return { performed: performed + 1, exit: codec.encodeNat(err.exitCode), exitCode: err.exitCode }
+        }
+        throw err
+      }
+      performed++
+      cur = session.apply(k, resp, B())
+    }
+  } finally {
+    await host.close?.()
+    elab.cs = prevCs
+  }
+}
+
+/// Find `main` in elaborated declarations.
+export function findMainDecl(decls: Decl[]): Extract<Decl, { kind: "Def" }> | undefined {
+  const d = decls.find(x => x.kind === "Def" && x.name === "main")
+  return d && d.kind === "Def" ? d : undefined
+}
+
+/// Execute a kernel-checked `main : Eff io_row X` export against any cross-platform `IoHost`.
+/// Preserves the exact static + operational soundness contract of `src/driver.ts`.
+export async function executeDispMain(
+  session: Session<Tree>,
+  decls: Decl[],
+  host: IoHost,
+  opts: { allowUntypedMain?: boolean; maxOps?: number; extraOps?: DispEffExecOptions["extraOps"] } = {},
+): Promise<DispIoResult> {
+  const main = findMainDecl(decls)
+  if (!main) throw new Error("driver: no `main` export in this file")
+  if (main.type == null && !opts.allowUntypedMain) {
+    throw new Error("driver: `main` must carry an Eff annotation (main : Eff io_row X := ...)")
+  }
+
+  let row: Tree | undefined
+  if (main.type != null) {
+    const prevCs = elab.cs
+    elab.cs = session
+    try {
+      const leaf = session.leaf()
+      const fork = (h: Tree) => {
+        const c = session.classify!(h)
+        return c.tag === "fork" ? c : null
+      }
+      const sigOf = (t: Tree | undefined) => (t == null ? null : treePairFst(session.apply(session.apply(t, leaf, B()), leaf, B())))
+      const mainSig = treePairFst(main.type)
+      const effSig = sigOf(findExport(session, "Eff"))
+      const isEff = mainSig != null && effSig != null && session.equal!(mainSig, effSig)
+      if (!isEff && !opts.allowUntypedMain) {
+        throw new Error("driver: `main`'s annotation is not an Eff type (open std/effect.disp and annotate main : Eff io_row X)")
+      }
+      if (isEff) {
+        const w1 = fork(main.type)
+        const w2 = w1 && fork(w1.right)
+        if (!w2) throw new Error("driver: cannot read main's type metadata")
+        const rp = session.apply(w2.right, accTree("recognizer_params"), B())
+        row = session.apply(rp, accTree("row"), B())
+
+        const paramApply = findExport(session, "param_apply")
+        const okTree = findExport(session, "Ok")
+        const trueTree = findExport(session, "true")
+        if (paramApply && okTree && trueTree) {
+          const verdict = session.apply(session.apply(paramApply, main.type, B()), main.tree, B())
+          if (!session.equal!(verdict, session.apply(okTree, trueTree, B()))) {
+            throw new Error("driver: main does not inhabit its declared Eff type (the kernel's deep row certificate failed)")
+          }
+        }
+      }
+    } finally {
+      elab.cs = prevCs
+    }
+  }
+
+  return executeDispEffTree(session, main.tree, host, {
+    row,
+    checkClosed: true,
+    maxOps: opts.maxOps,
+    extraOps: opts.extraOps,
+  })
+}
+
+// ─── Cross-Platform WebAssembly + WASI-preview1 + Disp-IO Executor ───────────
+
+export interface WasmIoResult {
+  exitCode: number
+  returnValue: bigint | number | undefined
+  exports: WebAssembly.Exports
+}
+
+/// Execute any `.wasm` module (standard WASI preview1 `_start`, or Disp `run` export) backed by
+/// ANY cross-platform `IoHost` (`NodeIoHost`, `MemoryIoHost`, `RecordingIoHost`, `ReplayIoHost`).
+///
+/// Pre-snapshots async host data (args, env, random entropy, clock epoch) before synchronous Wasm
+/// execution and flushes buffered stdout/stderr writes into `host` on completion, so the exact
+/// same `.wasm` binary runs cleanly on Node.js (Linux/macOS/Windows) AND browsers with zero JSPI!
+export async function executeWasmWithIo(
+  wasmBytes: Uint8Array,
+  host: IoHost,
+  opts: {
+    entry?: string
+    args?: (number | bigint)[]
+    stdinBytes?: Uint8Array
+    extraImports?: WebAssembly.Imports
+  } = {},
+): Promise<WasmIoResult> {
+  // Pre-fetch async metadata cleanly (capability errors stay lazy until the Wasm module calls them!)
+  let cachedArgs: string[] | null = null
+  let cachedEnv: [string, string][] | null = null
+  let baseNowMs = 0
+  let baseMonoNs = 0n
+  let preRand: Uint8Array = new Uint8Array(0)
+  let randOff = 0
+  try { baseNowMs = await host.nowMs() } catch {}
+  try { baseMonoNs = await host.monotonicNs() } catch {}
+  try { cachedArgs = await host.args() } catch {}
+  try {
+    const e = await host.allEnv()
+    cachedEnv = Object.entries(e)
+  } catch {}
+  try { preRand = await host.randomBytes(256) } catch {}
+
+  const stdinBuf = opts.stdinBytes ?? new Uint8Array(0)
+  let stdinPos = 0
+  const pendingWrites: { fd: 1 | 2; bytes: Uint8Array }[] = []
+
+  let memory: WebAssembly.Memory | null = null
+  const getView = () => {
+    if (!memory) throw new Error("wasm-io: module does not export `memory`")
+    return { u8: new Uint8Array(memory.buffer), dv: new DataView(memory.buffer) }
+  }
+
+  const ERRNO_SUCCESS = 0
+  const ERRNO_BADF = 8
+  const ERRNO_ACCES = 2
+
+  const wasiPreview1 = {
+    fd_write(fd: number, iovsPtr: number, iovsLen: number, nwrittenPtr: number): number {
+      if (fd !== 1 && fd !== 2) return ERRNO_BADF
+      const { u8, dv } = getView()
+      let total = 0
+      for (let i = 0; i < iovsLen; i++) {
+        const ptr = dv.getUint32(iovsPtr + i * 8, true)
+        const len = dv.getUint32(iovsPtr + i * 8 + 4, true)
+        const slice = u8.slice(ptr, ptr + len)
+        pendingWrites.push({ fd: fd as 1 | 2, bytes: slice })
+        total += len
+      }
+      dv.setUint32(nwrittenPtr, total, true)
+      return ERRNO_SUCCESS
+    },
+    fd_read(fd: number, iovsPtr: number, iovsLen: number, nreadPtr: number): number {
+      if (fd !== 0) return ERRNO_BADF
+      const { u8, dv } = getView()
+      let total = 0
+      for (let i = 0; i < iovsLen && stdinPos < stdinBuf.length; i++) {
+        const ptr = dv.getUint32(iovsPtr + i * 8, true)
+        const len = dv.getUint32(iovsPtr + i * 8 + 4, true)
+        const take = Math.min(len, stdinBuf.length - stdinPos)
+        u8.set(stdinBuf.subarray(stdinPos, stdinPos + take), ptr)
+        stdinPos += take
+        total += take
+      }
+      dv.setUint32(nreadPtr, total, true)
+      return ERRNO_SUCCESS
+    },
+    clock_time_get(clockId: number, _precision: bigint, timePtr: number): number {
+      const { dv } = getView()
+      const ns = clockId === 0 ? BigInt(baseNowMs) * 1_000_000n : baseMonoNs
+      dv.setBigUint64(timePtr, ns, true)
+      return ERRNO_SUCCESS
+    },
+    random_get(bufPtr: number, bufLen: number): number {
+      if (preRand.length === 0) return ERRNO_ACCES
+      const { u8 } = getView()
+      for (let i = 0; i < bufLen; i++) {
+        u8[bufPtr + i] = preRand[randOff % preRand.length]!
+        randOff++
+      }
+      return ERRNO_SUCCESS
+    },
+    args_sizes_get(argcPtr: number, argvBufSizePtr: number): number {
+      if (!cachedArgs) return ERRNO_ACCES
+      const { dv } = getView()
+      const totalBytes = cachedArgs.reduce((s, a) => s + ENC.encode(a).length + 1, 0)
+      dv.setUint32(argcPtr, cachedArgs.length, true)
+      dv.setUint32(argvBufSizePtr, totalBytes, true)
+      return ERRNO_SUCCESS
+    },
+    args_get(argvPtr: number, argvBufPtr: number): number {
+      if (!cachedArgs) return ERRNO_ACCES
+      const { u8, dv } = getView()
+      let bufOff = argvBufPtr
+      for (let i = 0; i < cachedArgs.length; i++) {
+        dv.setUint32(argvPtr + i * 4, bufOff, true)
+        const b = ENC.encode(cachedArgs[i]!)
+        u8.set(b, bufOff)
+        u8[bufOff + b.length] = 0
+        bufOff += b.length + 1
+      }
+      return ERRNO_SUCCESS
+    },
+    environ_sizes_get(countPtr: number, bufSizePtr: number): number {
+      if (!cachedEnv) return ERRNO_ACCES
+      const { dv } = getView()
+      const totalBytes = cachedEnv.reduce((s, [k, v]) => s + ENC.encode(`${k}=${v}`).length + 1, 0)
+      dv.setUint32(countPtr, cachedEnv.length, true)
+      dv.setUint32(bufSizePtr, totalBytes, true)
+      return ERRNO_SUCCESS
+    },
+    environ_get(envPtr: number, envBufPtr: number): number {
+      if (!cachedEnv) return ERRNO_ACCES
+      const { u8, dv } = getView()
+      let bufOff = envBufPtr
+      for (let i = 0; i < cachedEnv.length; i++) {
+        dv.setUint32(envPtr + i * 4, bufOff, true)
+        const b = ENC.encode(`${cachedEnv[i]![0]}=${cachedEnv[i]![1]}`)
+        u8.set(b, bufOff)
+        u8[bufOff + b.length] = 0
+        bufOff += b.length + 1
+      }
+      return ERRNO_SUCCESS
+    },
+    proc_exit(code: number): never {
+      throw new IoExitSignal(code)
+    },
+  }
+
+  const dispIo = {
+    print_str(ptr: number, len: number): void {
+      const { u8 } = getView()
+      pendingWrites.push({ fd: 1, bytes: ENC.encode(DEC.decode(u8.subarray(ptr, ptr + len)) + "\n") })
+    },
+    eprint_str(ptr: number, len: number): void {
+      const { u8 } = getView()
+      pendingWrites.push({ fd: 2, bytes: ENC.encode(DEC.decode(u8.subarray(ptr, ptr + len)) + "\n") })
+    },
+    now_ms(): bigint {
+      return BigInt(baseNowMs)
+    },
+    random_u64(): bigint {
+      if (preRand.length < 8) return 0n
+      const dv = new DataView(preRand.buffer, preRand.byteOffset, preRand.byteLength)
+      const v = dv.getBigUint64(randOff % (preRand.length - 7), true)
+      randOff += 8
+      return v
+    },
+  }
+
+  const imports: WebAssembly.Imports = {
+    wasi_snapshot_preview1: wasiPreview1,
+    disp_io: dispIo,
+    ...(opts.extraImports ?? {}),
+  }
+
+  const mod = new WebAssembly.Module(wasmBytes as unknown as BufferSource)
+  const inst = new WebAssembly.Instance(mod, imports)
+  if (inst.exports.memory instanceof WebAssembly.Memory) {
+    memory = inst.exports.memory
+  } else if (opts.extraImports?.env && (opts.extraImports.env as Record<string, unknown>).memory instanceof WebAssembly.Memory) {
+    memory = (opts.extraImports.env as Record<string, unknown>).memory as WebAssembly.Memory
+  }
+
+  const entryName = opts.entry ?? (typeof inst.exports._start === "function" ? "_start" : "run")
+  const entryFn = inst.exports[entryName]
+  if (typeof entryFn !== "function") {
+    throw new Error(`wasm-io: entry export '${entryName}' not found`)
+  }
+
+  let exitCode = 0
+  let returnValue: bigint | number | undefined
+  try {
+    returnValue = (entryFn as (...xs: (number | bigint)[]) => bigint | number | undefined)(...(opts.args ?? []))
+  } catch (err) {
+    if (err instanceof IoExitSignal) {
+      exitCode = err.exitCode
+    } else {
+      throw err
+    }
+  } finally {
+    // Flush all captured Wasm stdio writes through the capability-guarded `IoHost`!
+    for (const w of pendingWrites) {
+      if (w.fd === 1) await host.writeStdout(w.bytes)
+      else await host.writeStderr(w.bytes)
+    }
+  }
+
+  return { exitCode, returnValue, exports: inst.exports }
+}
