@@ -254,6 +254,29 @@ describe("Disp linter rules", () => {
     expect(rules("flag := true\n", "no-trivial-alias")).toEqual([])
     expect(rules("// lint-allow(no-trivial-alias)\nType := Type_0\n", "no-trivial-alias")).toEqual([])
   })
+
+  it("no-raw-stem-option flags raw t(x)/Stem/is_stem/stem_child in checked modules while allowing forks, lists, 3-way triage, and raw items", () => {
+    expect(rules("f : Nat -> Tree := {x} => t(x)\n", "no-raw-stem-option", "checked")).toEqual(["no-raw-stem-option"])
+    expect(rules("f : Tree -> Nat := {v} => if let Stem(x) = v { x } else { 0 }\n", "no-raw-stem-option", "checked")).toEqual(["no-raw-stem-option"])
+    expect(rules("f : Tree -> Bool := {v} => is_stem(v)\n", "no-raw-stem-option", "checked")).toEqual(["no-raw-stem-option"])
+    expect(rules("f : Tree -> Tree := {v} => stem_child(v)\n", "no-raw-stem-option", "checked")).toEqual(["no-raw-stem-option"])
+    // Allowed: 2-arg fork t(a, b), list literals, full Leaf/Stem/Fork triage, raw blocks, non-checked modules, and explicit opt-in
+    expect(rules("f : Nat -> Nat -> Tree := {a, b} => t(a, b)\n", "no-raw-stem-option", "checked")).toEqual([])
+    expect(rules("xs : List(Nat) := [1, 2, 3]\nempty : List(Nat) := []\n", "no-raw-stem-option", "checked")).toEqual([])
+    expect(rules("f : Tree -> Nat := {v} => match v { Leaf => 0, Stem(c) => c, Fork(l, _r) => l }\n", "no-raw-stem-option", "checked")).toEqual([])
+    expect(rules("raw {\n\tf := {x} => t(x)\n}\n", "no-raw-stem-option", "checked")).toEqual([])
+    expect(rules("f := {x} => t(x)\n", "no-raw-stem-option", "raw")).toEqual([])
+    expect(rules("// lint-allow(no-raw-stem-option)\nf : Nat -> Tree := {x} => t(x)\n", "no-raw-stem-option", "checked")).toEqual([])
+  })
+
+  it("no-bare-leaf warns on bare t in checked modules while ignoring [], t(x), raw items, and unit/qed", () => {
+    expect(rules("u : Unit := t\n", "no-bare-leaf", "checked")).toEqual(["no-bare-leaf"])
+    expect(rules("eq : Eq(1, 1) := t\n", "no-bare-leaf", "checked")).toEqual(["no-bare-leaf"])
+    expect(rules("u : Unit := unit\neq : Eq(1, 1) := qed\nxs : List(Nat) := []\n", "no-bare-leaf", "checked")).toEqual([])
+    expect(rules("f : Nat -> Tree := {x} => t(x)\n", "no-bare-leaf", "checked")).toEqual([])
+    expect(rules("raw {\n\tu := t\n}\n", "no-bare-leaf", "checked")).toEqual([])
+    expect(rules("u := t\n", "no-bare-leaf", "raw")).toEqual([])
+  })
 })
 
 describe("Repo-wide Disp strict lint (lib/, examples/, bench/)", () => {

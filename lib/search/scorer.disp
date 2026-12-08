@@ -93,6 +93,7 @@ impl Scorer {
 
 	/// Candidates are `{ new; proof }` rebinds of `old`: valid when guard `g` accepts, at `cost` of what it binds
 	of_guard : {g : Tree -> Tree -> Tree, old : Tree, cost : Scorer} -> Scorer :=> {c} => {
+		// lint-allow(no-raw-stem-option)
 		let r := g(t(old), base(c))
 		if (r.fst == "Ok") {
 			let (_, bound) := r.snd
