@@ -3,7 +3,7 @@
 // broken checkers), multi-evaluator differential matrix, Unison `.dag.gz` module caching, and
 // an end-to-end `optimizeTermInGraph` round.
 
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { performance } from "node:perf_hooks"
@@ -136,9 +136,63 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
   )
   const oby = new Map(optDecls.filter((d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def").map(d => [d.name, d.tree]))
   const addNode = store.putTerm(s, oby.get("_add")!, { label: "Nat.add" })
+  const mulNode = store.putTerm(s, oby.get("_mul")!, { label: "Nat.mul" })
+  const revNode = store.putTerm(s, oby.get("_rev")!, { label: "List.reverse" })
   const dblNode = store.putTerm(s, oby.get("_spec_dbl")!, { label: "dbl (spec)" })
   const buggyDblNode = store.putTerm(s, oby.get("_buggy_dbl")!, { label: "buggy_dbl" })
   const fastDblNode = store.putTerm(s, oby.get("_fast_dbl")!, { label: "fast_dbl" })
+
+  // 3b. Real source files -> Elab snapshots -> exported TermNodes + `inhabits` edges (all repo-relative labels)
+  const mkModChain = (relPath: string, terms: { name: string; node: typeof addNode; checkerId?: string }[]) => {
+    const srcText = readFileSync(join(REPO, relPath), "utf8")
+    const srcNode = store.putSource(srcText, relPath)
+    const elabNode = store.putNode({
+      kind: "elab",
+      id: computeNodeId("elab", { relPath, sourceId: srcNode.id }),
+      sourceId: srcNode.id,
+      frontendName: "disp",
+      raw: relPath.startsWith("core/"),
+      fillSig: "",
+      exportTermId: terms[0]!.node.id,
+      entryMeta: {
+        fieldNames: terms.map(t => t.name),
+        fieldTermIds: terms.map(t => t.node.id),
+      },
+    })
+    store.putEdge({
+      kind: "elaborates_to",
+      src: srcNode.id,
+      dst: elabNode.id,
+      status: { tag: "proved_by", metaCheckerId: seeded.checkers.H_FULL.id, verifiedByKernelHash: store.kernelHash, certName: `elab:${relPath}`, verifiedAt: now },
+    })
+    for (const t of terms) {
+      store.putEdge({
+        kind: "elaborates_to",
+        src: elabNode.id,
+        dst: t.node.id,
+        status: { tag: "proved_by", metaCheckerId: seeded.checkers.H_FULL.id, verifiedByKernelHash: store.kernelHash, certName: `export:${t.name}`, verifiedAt: now },
+      })
+      if (t.checkerId) {
+        store.putEdge({
+          kind: "inhabits",
+          src: t.node.id,
+          dst: t.checkerId,
+          status: { tag: "proved_by", metaCheckerId: seeded.checkers.H_FULL.id, verifiedByKernelHash: store.kernelHash, certName: `type:${t.name}`, verifiedAt: now },
+        })
+      }
+    }
+  }
+  mkModChain("lib/nat.disp", [
+    { name: "Nat.add", node: addNode, checkerId: seeded.checkers.H_FULL.id },
+    { name: "Nat.mul", node: mulNode, checkerId: seeded.checkers.H_FULL.id },
+  ])
+  mkModChain("lib/list.disp", [
+    { name: "List.reverse", node: revNode, checkerId: seeded.checkers.H_FULL.id },
+  ])
+  if (hyd.hydrated.check_module_eff) {
+    const kernTerm = store.getNode(hyd.hydrated.check_module_eff)! as typeof addNode
+    mkModChain("core/kernel.disp", [{ name: "check_module_eff", node: kernTerm }])
+  }
 
   const codecU64: CodecNode = store.putNode({
     kind: "codec",
@@ -295,6 +349,8 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
       const label =
         "name" in n ? n.name :
         "label" in n && n.label ? n.label :
+        n.kind === "source" ? (n.pathHint ?? `source:${n.id.slice(0, 8)}`) :
+        n.kind === "elab" ? `elab:${(store.getNode(n.sourceId) as { pathHint?: string } | null)?.pathHint ?? n.id.slice(0, 8)}` :
         n.kind === "codec" ? `${n.fromType} <-> ${n.toType}` :
         `${n.kind}:${n.id.slice(0, 8)}`
       const nodeAudit = n.kind === "checker" || n.kind === "machine" ? auditNode(store, n.id) : null
