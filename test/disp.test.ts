@@ -5,7 +5,8 @@ import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import { createOptInstaller, runFile } from "../src/run.js"
 import { collectSessionRoots } from "../src/compile.js"
-import { getBackend, defaultBackendName, isCI } from "../src/eval/registry.js"
+import { getBackend, defaultBackendName } from "../src/eval/registry.js"
+import { GraphStore, DEFAULT_GRAPH_DIR } from "../src/graph/store.js"
 import { loadMemoCache, memoCacheEnabled, memoCacheStamp, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
@@ -28,12 +29,16 @@ const backendName = process.env.DISP_EVALUATOR ?? defaultBackendName
 const sharedSession = SHARE_SESSIONS
   ? (getBackend(backendName).createSession({ noNativeIntercept: process.env.DISP_NO_NATIVE_INTERCEPT === "1" }) as unknown as Session<Tree>)
   : undefined
-// Locally on `wasm-eval`, install any matching cached Tier-2 views from `.disp-cache/refinements/`
-// (e.g. `advance_ev`); CI always runs pure `rust-eager-native`. Opt out via `DISP_OPT_OBJECTIVE=none`.
-const optObjective = !isCI && process.env.DISP_NO_NATIVE_INTERCEPT !== "1" && process.env.DISP_OPT_OBJECTIVE !== "none"
+// Install any matching cached Tier-2 views from `.disp-cache/refinements/` on `wasm-eval`,
+// and hydrate/persist module snapshots in `GraphStore` unless explicitly opted out for soundness auditing.
+const verifyReplay = process.env.DISP_VERIFY_REPLAY === "1"
+const optObjective = !verifyReplay && process.env.DISP_NO_NATIVE_INTERCEPT !== "1" && process.env.DISP_OPT_OBJECTIVE !== "none"
   ? (process.env.DISP_OPT_OBJECTIVE ?? "x86-latency")
   : undefined
 const optInstaller = createOptInstaller(sharedSession, { objective: optObjective, requireExisting: true })
+const graphStore = !verifyReplay && process.env.DISP_GRAPH_CACHE !== "0"
+  ? new GraphStore(process.env.DISP_GRAPH_DIR ?? DEFAULT_GRAPH_DIR)
+  : undefined
 
 // Per-file scoped reclamation (rust-eager native + the eager TS backend): open a scope
 // before each file, close it after keeping only the module cache's cross-file roots — so
@@ -59,16 +64,45 @@ function findTestFiles(dir: string, rel = ""): string[] {
   }
   return out
 }
-// DISP_TEST_SHARD=i/n (1-based): run the i-th round-robin slice of the sorted
-// file list. The suite is serial on one shared session, so CI splits it across
-// jobs; round-robin spreads the heavy alphabetical head instead of loading it
-// all onto shard 1. Each shard pays its own kernel elaboration once.
+// Relative runtime weights for LPT (longest-processing-time-first) sharding so CI shards
+// finish evenly instead of stacking heavy proof files onto one shard.
+const FILE_WEIGHTS: Record<string, number> = {
+  "wasm/proofs.test.disp": 100,
+  "tests/core_stack.test.disp": 65,
+  "theories/theories.test.disp": 60,
+  "syntax/lens_proofs.test.disp": 55,
+  "syntax/cst_proofs.test.disp": 50,
+  "syntax/ext_proofs.test.disp": 45,
+  "tests/path.test.disp": 45,
+  "tests/gadt.test.disp": 40,
+  "tests/refuter.test.disp": 35,
+  "std.test.disp": 30,
+  "tests/by_example.test.disp": 25,
+  "tests/record.test.disp": 20,
+  "syntax/vm.test.disp": 20,
+}
+
+function lptShard(files: string[], idx1: number, count: number): string[] {
+  if (count <= 1) return files
+  const buckets: string[][] = Array.from({ length: count }, () => [])
+  const loads = new Array<number>(count).fill(0)
+  const weighted = [...files].sort((a, b) => (FILE_WEIGHTS[b] ?? 5) - (FILE_WEIGHTS[a] ?? 5) || a.localeCompare(b))
+  for (const f of weighted) {
+    let best = 0
+    for (let i = 1; i < count; i++) if (loads[i]! < loads[best]!) best = i
+    buckets[best]!.push(f)
+    loads[best]! += FILE_WEIGHTS[f] ?? 5
+  }
+  return buckets[idx1 - 1]!.sort()
+}
+
+// DISP_TEST_SHARD=i/n (1-based): run the i-th balanced slice of the sorted file list.
 const shardSpec = process.env.DISP_TEST_SHARD
 const shardMatch = shardSpec?.match(/^(\d+)\/(\d+)$/)
 if (shardSpec && !shardMatch) throw new Error(`DISP_TEST_SHARD must be i/n (got '${shardSpec}')`)
 const [shardIdx, shardCount] = shardMatch ? [Number(shardMatch[1]), Number(shardMatch[2])] : [1, 1]
 if (shardIdx < 1 || shardIdx > shardCount) throw new Error(`DISP_TEST_SHARD(out, of) range: ${shardSpec}`)
-const testFiles = findTestFiles(testsDir).sort().filter((_, i) => i % shardCount === shardIdx - 1)
+const testFiles = lptShard(findTestFiles(testsDir).sort(), shardIdx, shardCount)
 
 // --- Persistent reduction cache (rust-eager-native snapshots). ---
 // Every test always RUNS; what persists across runs is the evaluator's arena +
@@ -108,8 +142,13 @@ describe("disp", () => {
         r = runFile(
           join(testsDir, file),
           sharedSession
-            ? { session: sharedSession, ...(optInstaller ? { onParseItem: optInstaller.onParseItem } : {}) }
-            : {},
+            ? {
+                session: sharedSession,
+                ...(optInstaller ? { onParseItem: optInstaller.onParseItem } : {}),
+                ...(graphStore ? { graphStore } : {}),
+                verifyReplay,
+              }
+            : { ...(graphStore ? { graphStore } : {}), verifyReplay },
         )
       } finally {
         const peak = scoped?.stats?.().nodes ?? 0

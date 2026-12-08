@@ -232,7 +232,9 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const showStatsDetail = args.includes("--stats-detail")
   const showStatsAll = args.includes("--stats-all")
   const showStatsDefs = args.includes("--stats-defs")
-  const graphCacheEnabled = args.includes("--graph-cache") || valOf("graph-dir") !== undefined
+  const verifyReplay = args.includes("--verify-replay") || process.env.DISP_VERIFY_REPLAY === "1"
+  const noGraphCache = args.includes("--no-graph-cache") || process.env.DISP_GRAPH_CACHE === "0"
+  const graphCacheEnabled = !noGraphCache && !verifyReplay
   const graphDir = valOf("graph-dir") ?? valOf("opt-store")
   const backendName = valOf("evaluator") ?? defaultBackendName
   const frontendArg = valOf("frontend") ?? "ts"
@@ -252,13 +254,12 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const strictKernel = args.includes("--strict-kernel")
   // Provenance opt-out & zero-trust receipt replay flags.
   const allowUnverified = args.includes("--allow-unverified")
-  const verifyReplay = args.includes("--verify-replay")
   // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/`.
-  // Auto-enabled locally on `wasm-eval` (`x86-latency`, matching test/disp.test.ts); opt out via
-  // `--opt-objective=none`, `DISP_OPT_OBJECTIVE=none`, `--no-native-intercept`, or `CI=true`.
+  // Enabled by default on `wasm-eval` (`x86-latency`); opt out via `--opt-objective=none`,
+  // `DISP_OPT_OBJECTIVE=none`, `--no-native-intercept`, or `--verify-replay`.
   const optObjectiveFlag = valOf("opt-objective") || undefined
   const optObjectiveEnv = process.env.DISP_OPT_OBJECTIVE || undefined
-  const optDisabled = optObjectiveFlag === "none" || (!optObjectiveFlag && optObjectiveEnv === "none")
+  const optDisabled = optObjectiveFlag === "none" || (!optObjectiveFlag && optObjectiveEnv === "none") || verifyReplay
   const explicitOptObjective = optDisabled ? undefined : (optObjectiveFlag ?? optObjectiveEnv)
   const optStoreDir = valOf("opt-store")
   const file = args.find((arg: string) => !arg.startsWith("--"))
@@ -298,7 +299,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     }
     // Install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
     const optObjective = explicitOptObjective
-      ?? (!optDisabled && !isCI && !noNativeIntercept && "registerWasmMorphism" in session ? "x86-latency" : undefined)
+      ?? (!optDisabled && !noNativeIntercept && "registerWasmMorphism" in session ? "x86-latency" : undefined)
     const optInstaller = optObjective
       ? createOptInstaller(session, {
         objective: optObjective,
