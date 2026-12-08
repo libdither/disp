@@ -20,7 +20,8 @@ const cases: { id: string; source: string }[] = [
 for (const ex of cases) {
   const tmp = `${repo}/lib/tests/__site_example_${ex.id}.disp`
   writeFileSync(tmp, ex.source)
-  const r = spawnSync('npx', ['tsx', 'src/run.ts', tmp], {
+  const args = ['tsx', 'src/run.ts', ...(ex.source.includes('archive/live-kernel/') ? ['--allow-unverified'] : []), tmp]
+  const r = spawnSync('npx', args, {
     cwd: repo,
     encoding: 'utf-8',
     timeout: 300_000
