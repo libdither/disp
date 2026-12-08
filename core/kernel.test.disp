@@ -54,12 +54,9 @@ w_succ := {n} => sup(true, {_u} => n)
 test is_eff_op(WNat(w_zero)) = true
 test TyOp.is_in_w(eff_op_val(WNat(w_zero))) = true
 
-// ---- 2. Generic SymMachine with Pluggable `AppRule` ----
+// ---- 2. SymMachine Direct Identity Rule ----
 
-let custom_f := v_sym(99)
-let custom_r := or_rule(rule_rw(custom_f, v_conc(3), v_conc(42)), base_rules(16, nil))
-test m_steps(custom_r, nil, 16, Mach.MRun(custom_f, v_conc(3), nil)) = Mach.MDone(v_conc(42))
-test m_steps(base_rules(16, nil), nil, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
+test m_steps_env(16, nil, false, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
 
 // ---- 3. Handler 1 (`H_PURE`): Predicates, Eq, Sigma, Split, StepHyp ----
 

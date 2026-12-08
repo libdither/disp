@@ -26,7 +26,6 @@ raw {
 	eff_val := {e} => e.fst.snd
 	eff_op_val := {e} => e.fst.snd
 	eff_op_k := {e} => e.snd
-	is_ns_op := {ns, op} => is_fork(op) && is_fork(op.fst) && op.fst.fst == ns
 
 	perform := {op} => eff_op(op, {r} => eff_pure(r))
 
@@ -174,9 +173,5 @@ raw {
 		idx :: {type_name : Tree, spec : Tree} -> Tree :=> build_effect(t(tag_by_idx), type_name, spec)
 		/// Declare an effect with a custom tagger `{name, idx} => tag_tree`.
 		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=> build_effect(t(tag_of), type_name, spec)
-		/// Declare a namespace-scoped effect for open effect unions (`pair(ns, idx)` tags).
-		/// Effects with distinct `ns` compose freely in one `Eff` with zero tag collisions.
-		scoped :: {ns : Tree, type_name : Tree, spec : Tree} -> Tree :=>
-			build_effect(t({_name, i} => pair(ns, i)), type_name, spec)
 	}
 }

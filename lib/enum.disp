@@ -754,11 +754,6 @@ raw {
 		with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=>
 			build_enum(t(tag_of), type_name, spec)
 
-		/// Declare a namespace-scoped enum for open tagged unions (`pair(ns, idx)` tags).
-		/// Enums with distinct `ns` compose freely in one list/union with zero tag collisions.
-		scoped :: {ns : Tree, type_name : Tree, spec : Tree} -> Tree :=>
-			build_enum(t({_name, i} => pair(ns, i)), type_name, spec)
-
 		/// Merge two enum/effect schemas (`s1 + s2` sugar). Fails on duplicate variant names.
 		merge :: {s1 : Tree, s2 : Tree} -> Tree :=> merge_schemas(s1, s2)
 
