@@ -79,6 +79,42 @@
   /// px of the page's body that lie above the bar's lower edge, under a bar shown over a scrolled page
   const underBar = () =>
     Math.max(0, navEl?.getBoundingClientRect().bottom ?? 0) - (mainEl?.getBoundingClientRect().top ?? 0);
+  let footerEl: HTMLElement | undefined = $state();
+  const VT_PANELS: readonly [string, string][] = [
+    [".learn > .sidebar", "learn-toc"],
+    [".compare aside.right", "compare-radar"],
+    [".wiki-page aside.toc-col", "wiki-toc"],
+    [".wiki-page aside.infobox-col", "wiki-info"],
+    [".sidepane", "play-side"],
+  ];
+  let vtTouched: HTMLElement[] = [];
+  let vtCutOldSet = false;
+  let vtCutNewSet = false;
+  function setVtName(el: HTMLElement | null | undefined, name: string) {
+    if (!el) return;
+    el.style.viewTransitionName = name;
+    if (!vtTouched.includes(el)) vtTouched.push(el);
+  }
+  function markVtRegions(phase: "old" | "in") {
+    setVtName(navEl, "none");
+    setVtName(mainEl, phase === "old" ? "page-old" : "page");
+    setVtName(footerEl, phase === "old" ? "foot-old" : "foot");
+    if (mainEl) {
+      for (const el of mainEl.querySelectorAll<HTMLElement>(".head-words, .defbox, .hero-sub, .hero-code")) {
+        setVtName(el, "none");
+      }
+      if (window.innerWidth >= 981) {
+        for (const [sel, name] of VT_PANELS) {
+          setVtName(mainEl.querySelector<HTMLElement>(sel), name);
+        }
+      }
+    }
+  }
+  function clearVtRegions() {
+    for (const el of vtTouched) el.style.viewTransitionName = "";
+    vtTouched = [];
+  }
+
   onNavigate((navigation) => {
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -86,23 +122,43 @@
     if (!document.startViewTransition) return startVine(vineId);
     const root = document.documentElement;
     // the bar is live under the pictures of the two pages: neither may show what lay under the bar
-    const cut = (picture: string, px: number) =>
-      px > 0 ? root.style.setProperty(picture, `${px}px`) : root.style.removeProperty(picture);
+    const cutOld = (px: number) => {
+      if (px > 0) {
+        root.style.setProperty("--vt-cut-old", `${px}px`);
+        vtCutOldSet = true;
+      } else if (vtCutOldSet) {
+        root.style.removeProperty("--vt-cut-old");
+        vtCutOldSet = false;
+      }
+    };
+    const cutNew = (px: number) => {
+      if (px > 0) {
+        root.style.setProperty("--vt-cut-new", `${px}px`);
+        vtCutNewSet = true;
+      } else if (vtCutNewSet) {
+        root.style.removeProperty("--vt-cut-new");
+        vtCutNewSet = false;
+      }
+    };
     const barWas = barPlace();
     const underWas = underBar();
     missed = null;
     return new Promise((resolve) => {
+      clearVtRegions();
       root.classList.remove("vt-in");
       root.classList.add("vt-nav");
+      markVtRegions("old");
       const transition = (swapping = document.startViewTransition(async () => {
         resolve();
         await navigation.complete;
         // the new page is in place: put the bar where it will rest before measuring it
+        const barBefore = bar;
         onScroll();
-        await tick();
-        cut("--vt-cut-old", underWas);
-        cut("--vt-cut-new", underBar());
+        if (bar !== barBefore) await tick();
         root.classList.add("vt-in");
+        markVtRegions("in");
+        cutOld(underWas);
+        cutNew(underBar());
       }));
       // the vine waits for the first frame of the transition, so none of its growth is lost to the swap
       const live = () => {
@@ -117,9 +173,10 @@
         // a click on the bar while this page was arriving started the next: the marks are its to clear
         if (swapping !== transition) return;
         swapping = null;
+        clearVtRegions();
         root.classList.remove("vt-nav", "vt-in");
-        cut("--vt-cut-old", 0);
-        cut("--vt-cut-new", 0);
+        cutOld(0);
+        cutNew(0);
       };
       transition.ready.then(live, live);
       transition.finished.then(done, done);
@@ -242,9 +299,11 @@
   let turnY = 0; // where the scroll last changed direction
   let dir = 0;
   function onScroll() {
-    // clamped to the page: a rubber-band bounce off the bottom is not a scroll up
-    const end = document.documentElement.scrollHeight - window.innerHeight;
-    const y = Math.max(0, Math.min(window.scrollY, end));
+    // clamped to the page: a rubber-band bounce off the bottom is not a scroll up.
+    // Skip reading scrollHeight when already at scroll top to avoid forcing layout
+    // during page transitions.
+    const rawY = window.scrollY;
+    const y = rawY <= 0 ? 0 : Math.min(rawY, Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
     if (y !== lastY) {
       const d = y > lastY ? 1 : -1;
       if (d !== dir) {
@@ -500,7 +559,7 @@
   </main>
 
   {#if !isApp}
-  <footer class="footer">
+  <footer class="footer" bind:this={footerEl}>
     <svg
       class="treeline"
       viewBox="0 0 1200 46"

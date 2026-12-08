@@ -26,12 +26,12 @@
 				el.classList.add('js')
 				// a full page load between two of our pages (a reload link) animates like an in-page one
 				addEventListener('pageswap', function (e) {
-					if (e.viewTransition) el.classList.add('vt-nav')
+					if (e.viewTransition) el.classList.add('vt-nav', 'vt-mpa')
 				})
 				addEventListener('pagereveal', function (e) {
-					var done = function () { el.classList.remove('vt-nav') }
+					var done = function () { el.classList.remove('vt-nav', 'vt-mpa') }
 					if (!e.viewTransition) return done()
-					el.classList.add('vt-nav')
+					el.classList.add('vt-nav', 'vt-mpa')
 					e.viewTransition.finished.then(done, done)
 				})
 				try {
@@ -41,6 +41,7 @@
 						m = matchMedia('(prefers-color-scheme: dark)').matches ? 1 : 0
 					el.dataset.theme = m < 0.5 ? 'light' : 'dark'
 					el.style.setProperty('--mix', String(m))
+					if (m > 0 && m < 1) el.dataset.themeMix = '1'
 				} catch (e) {
 					el.dataset.theme = 'light'
 					el.style.setProperty('--mix', '0')

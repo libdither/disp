@@ -31,6 +31,8 @@
     height: 100%;
     overflow: visible;
     pointer-events: none;
+    contain: layout style;
+    will-change: transform;
     --draw-in: calc(var(--grow) * 0.75);
   }
   .stem {

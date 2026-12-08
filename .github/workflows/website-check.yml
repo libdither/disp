@@ -1,0 +1,59 @@
+name: Website checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'research/awesome-langs/**'
+      - '.github/workflows/website-check.yml'
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'research/awesome-langs/**'
+      - '.github/workflows/website-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  website:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install
+        working-directory: website
+        run: npm ci
+      - name: Typecheck
+        working-directory: website
+        run: npm run check
+      - name: Build site
+        working-directory: website
+        run: npm run pages && npx vite build
+      - name: Ensure headless Chromium
+        working-directory: website
+        run: |
+          BIN=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)
+          if [ -n "$BIN" ]; then
+            echo "CHROMIUM=$BIN" >> "$GITHUB_ENV"
+            echo "Using system browser: $BIN"
+          else
+            npx playwright-core install --with-deps chromium-headless-shell
+          fi
+      - name: Page transitions & vine rules
+        working-directory: website
+        run: npm run transitions-check
+      - name: Page transitions performance (low-end 4x CPU)
+        working-directory: website
+        run: npm run transitions-perf

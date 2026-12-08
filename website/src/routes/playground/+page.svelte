@@ -15,7 +15,7 @@
   import Guide from '$lib/playground/Guide.svelte'
   import Palette, { type PaletteItem } from '$lib/playground/Palette.svelte'
   import ScreenshotModal from '$lib/playground/ScreenshotModal.svelte'
-  import SyntaxViewPane from '$lib/playground/SyntaxViewPane.svelte'
+  import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import { lessons, lessonById, type LessonWatch } from '$lib/playground/curriculum'
   import {
     builtinPresets,
@@ -72,6 +72,7 @@
 
   // svelte-ignore non_reactive_update
   let editorApi: EditorApi | undefined
+  let surfacesReady = $state(!isInViewTransition())
   let currentDoc = $state('')
   let exampleId = $state('')
   let activePresetId = $state(DEFAULT_PRESET_ID)
@@ -1603,6 +1604,7 @@
   }
 
   onMount(() => {
+    let cancelVtWait: (() => void) | undefined
     void (async () => {
       try {
         live = localStorage.getItem(LS_LIVE) !== '0'
@@ -1732,27 +1734,36 @@
       }
 
       index = bufferIndex()
-      try {
-        await disp.init()
-      } catch {
-        return
-      }
-      await restoreUserFiles()
-      void refreshFiles()
-      void refreshScope()
-      try {
-        const saved = JSON.parse(localStorage.getItem(LS_TABS) ?? '[]') as string[]
-        for (const p of saved) {
-          if (tabs.some((t) => t.path === p)) continue
-          const text = await disp.read(p)
-          if (text != null) tabs.push({ id: p, title: p.split('/').pop() ?? p, path: p, doc: text, baseline: text, kind: 'lib' })
+      const startSurfaces = async () => {
+        surfacesReady = true
+        try {
+          await disp.init()
+        } catch {
+          return
         }
-      } catch {}
-      const doc = editorApi?.getDoc() ?? currentDoc
-      await syncSyntax(doc)
-      if (live && canAutoRun(doc) && !busy && liveSynDiags === 0) void execute(doc, 'checking')
+        await restoreUserFiles()
+        void refreshFiles()
+        void refreshScope()
+        try {
+          const saved = JSON.parse(localStorage.getItem(LS_TABS) ?? '[]') as string[]
+          for (const p of saved) {
+            if (tabs.some((t) => t.path === p)) continue
+            const text = await disp.read(p)
+            if (text != null) tabs.push({ id: p, title: p.split('/').pop() ?? p, path: p, doc: text, baseline: text, kind: 'lib' })
+          }
+        } catch {}
+        const doc = editorApi?.getDoc() ?? currentDoc
+        await syncSyntax(doc)
+        if (live && canAutoRun(doc) && !busy && liveSynDiags === 0) void execute(doc, 'checking')
+      }
+      if (isInViewTransition()) {
+        cancelVtWait = afterViewTransition(() => void startSurfaces())
+      } else {
+        void startSurfaces()
+      }
     })()
     return () => {
+      cancelVtWait?.()
       clearTimeout(editTimer)
       clearTimeout(indexTimer)
       clearTimeout(cursorTimer)
@@ -2175,63 +2186,70 @@
         </div>
       {/if}
       <div class="editor-stage">
-        <div class="editor-host" class:hidden={isExternalView}>
-          <DispEditor
-            doc={currentDoc || initialDoc}
-            onDocChange={onEdit}
-            onRunFile={runFile}
-            onRunToCursor={runToCursor}
-            {expandValue}
-            onOpenPath={(rel) => void openFile(resolvePath(rel, activeTab().path))}
-            onJumpDef={(n) => void jumpDef(n)}
-            onResolveIdent={(n) => disp.def(n, activeTab().path, editorApi?.getDoc() ?? currentDoc).then((s) => s !== null)}
-            {extensions}
-            ownHover
-            {onCursor}
-            api={(a) => {
-              editorApi = a
-              editorMountSeq++
-            }}
-          />
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="editor-host" class:hidden={isExternalView} onpointerdown={() => (surfacesReady = true)}>
+          {#if surfacesReady}
+            <DispEditor
+              doc={currentDoc || initialDoc}
+              onDocChange={onEdit}
+              onRunFile={runFile}
+              onRunToCursor={runToCursor}
+              {expandValue}
+              onOpenPath={(rel) => void openFile(resolvePath(rel, activeTab().path))}
+              onJumpDef={(n) => void jumpDef(n)}
+              onResolveIdent={(n) => disp.def(n, activeTab().path, editorApi?.getDoc() ?? currentDoc).then((s) => s !== null)}
+              {extensions}
+              ownHover
+              {onCursor}
+              api={(a) => {
+                editorApi = a
+                editorMountSeq++
+              }}
+            />
+          {:else}
+            <pre class="editor-fallback"><code>{currentDoc || initialDoc}</code></pre>
+          {/if}
         </div>
         {#if isExternalView}
-          <SyntaxViewPane
-            source={currentDoc}
-            viewId={syntaxView}
-            filename={activeTab().title}
-            activeLine={cursorLine}
-            {outcome}
-            errors={inspectorErrors}
-            {activeErrorId}
-            hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
-            isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
-            onCanonicalPatch={(nextDisp) => {
-              const v = editorApi?.view()
-              if (v && v.state.doc.toString() !== nextDisp) {
-                v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
-              } else {
-                onEdit(nextDisp)
-              }
-            }}
-            onSelectLine={(canonLine) => {
-              cursorLine = canonLine
-              const v = editorApi?.view()
-              if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
-                const ln = v.state.doc.line(canonLine)
-                v.dispatch({ selection: { anchor: ln.from } })
-              }
-              setTimeout(updateSubject, 30)
-            }}
-            onEditInDisp={(canonLine) => {
-              setSyntaxView('disp')
-              setTimeout(() => {
-                editorApi?.gotoLine(canonLine)
-                editorApi?.view().focus()
-              }, 20)
-            }}
-            onOpenNativeSyntax={openNativeSyntaxTab}
-            onSelectError={(err) => selectError(err, { openPanel: true })}
-          />
+          {#await import('$lib/playground/SyntaxViewPane.svelte') then { default: SyntaxViewPane }}
+            <SyntaxViewPane
+              source={currentDoc}
+              viewId={syntaxView}
+              filename={activeTab().title}
+              activeLine={cursorLine}
+              {outcome}
+              errors={inspectorErrors}
+              {activeErrorId}
+              hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
+              isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+              onCanonicalPatch={(nextDisp) => {
+                const v = editorApi?.view()
+                if (v && v.state.doc.toString() !== nextDisp) {
+                  v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
+                } else {
+                  onEdit(nextDisp)
+                }
+              }}
+              onSelectLine={(canonLine) => {
+                cursorLine = canonLine
+                const v = editorApi?.view()
+                if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
+                  const ln = v.state.doc.line(canonLine)
+                  v.dispatch({ selection: { anchor: ln.from } })
+                }
+                setTimeout(updateSubject, 30)
+              }}
+              onEditInDisp={(canonLine) => {
+                setSyntaxView('disp')
+                setTimeout(() => {
+                  editorApi?.gotoLine(canonLine)
+                  editorApi?.view().focus()
+                }, 20)
+              }}
+              onOpenNativeSyntax={openNativeSyntaxTab}
+              onSelectError={(err) => selectError(err, { openPanel: true })}
+            />
+          {/await}
         {/if}
         {#if problems.length > 0 && editorApi && !isExternalView}
           <div class="ruler" aria-hidden="true">
@@ -2266,28 +2284,30 @@
         <div class="grip" onpointerdown={(e) => drag('insp', e)}></div>
       {/if}
       <div class="insppane" style="width:{narrow ? '100%' : inspW * 100 + '%'}">
-        <Inspector
-          {subject}
-          {runVersion}
-          {pinned}
-          {glow}
-          suggest={suggestRun}
-          paramsOf={paramsOf}
-          notRun={!outcome && !busy && disp.status === 'ready'}
-          notRunWhy={isDependent(currentDoc) ? "This file declares what it's given, so it only runs through a file that opens it, like playground.disp." : undefined}
-          fileError={outcome?.error ? { line: outcome.errorLine } : null}
-          errors={inspectorErrors}
-          {activeErrorId}
-          onSelectError={(err) => selectError(err)}
-          onHoverError={(err) => (hoveredErrorId = err?.id ?? null)}
-          panel={inspPanel}
-          onPanelChange={onInspectorPanelChange}
-          onHasParams={(v) => (inspHasParams = v)}
-          onPinToggle={togglePin}
-          onExpr={inspectExpr}
-          onGlow={onTreeGlow}
-          onGoto={goto}
-        />
+        {#if surfacesReady}
+          <Inspector
+            {subject}
+            {runVersion}
+            {pinned}
+            {glow}
+            suggest={suggestRun}
+            paramsOf={paramsOf}
+            notRun={!outcome && !busy && disp.status === 'ready'}
+            notRunWhy={isDependent(currentDoc) ? "This file declares what it's given, so it only runs through a file that opens it, like playground.disp." : undefined}
+            fileError={outcome?.error ? { line: outcome.errorLine } : null}
+            errors={inspectorErrors}
+            {activeErrorId}
+            onSelectError={(err) => selectError(err)}
+            onHoverError={(err) => (hoveredErrorId = err?.id ?? null)}
+            panel={inspPanel}
+            onPanelChange={onInspectorPanelChange}
+            onHasParams={(v) => (inspHasParams = v)}
+            onPinToggle={togglePin}
+            onExpr={inspectExpr}
+            onGlow={onTreeGlow}
+            onGoto={goto}
+          />
+        {/if}
       </div>
     {/if}
   </div>
@@ -2329,6 +2349,8 @@
     display: flex;
     flex-direction: column;
     flex: 1;
+    min-width: 0;
+    max-width: 100%;
     min-height: 0;
     background: var(--bg-code);
   }
@@ -2337,9 +2359,16 @@
     display: flex;
     align-items: stretch;
     gap: 0.35rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 0.22rem 0.45rem 0;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
+  }
+  .bar::-webkit-scrollbar {
+    display: none;
   }
   .ibtn {
     flex: none;
@@ -2710,6 +2739,18 @@
   }
   .editor-host.hidden {
     display: none;
+  }
+  .editor-fallback {
+    margin: 0;
+    padding: 0.65rem 1rem 0.65rem 3.1rem;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--fg);
+    background: var(--bg-code);
+    height: 100%;
+    overflow: hidden;
+    white-space: pre;
   }
   .insppane {
     flex: none;
