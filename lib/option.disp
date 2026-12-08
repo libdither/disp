@@ -6,18 +6,16 @@ open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "enum.disp"
+raw open use raw "prelude.disp"
+raw open use raw "enum.disp"
 
-	export Enum.poly("Option", {A} => <
-		None
-		Some : [A]
-	>)
+raw export Enum.poly("Option", {A} => <
+	None
+	Some : [A]
+>)
 
-	Some : Implicit({A} => A -> Option(A)) := Option.Some
-	None : Implicit({A} => Option(A)) := Option.None
-}
+raw Some : Implicit({A} => A -> Option(A)) := Option.Some
+raw None : Implicit({A} => Option(A)) := Option.None
 
 let opt_and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {opt, f} =>
 	if (opt.fst == "Some") { f(opt.snd) } else { None }

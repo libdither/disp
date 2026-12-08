@@ -4,10 +4,8 @@
 open use "surface.disp"
 open use "option.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "option.disp"
-}
+raw open use raw "prelude.disp"
+raw open use raw "option.disp"
 
 let VerdictP := {v} =>
 	if (v == "Proved") { true }

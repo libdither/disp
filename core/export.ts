@@ -50,7 +50,7 @@ function extractImplMethods(src: string): Map<string, { params: string[]; rec: b
   for (const rawLine of src.split("\n")) {
     const line = rawLine.replace(/\/\/.*$/, "").replace(/"(?:[^"\\]|\\.)*"/g, '""')
     if (!curImpl) {
-      const m = /^[ \t]*impl\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(line)
+      const m = /^[ \t]*(?:raw\s+)?impl\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(line)
       if (m) {
         curImpl = m[1]!
         depth = 0
@@ -84,7 +84,8 @@ for (const filePath of CORE_FILES) {
   const src = readFileSync(filePath, "utf8")
   sources.push(src)
   for (const [k, v] of extractImplMethods(src)) implMethods.set(k, v)
-  const decls = parseProgram(src, filePath, { session })
+  const isRawCore = filePath !== resolve(ROOT, "kernel.disp")
+  const decls = parseProgram(src, filePath, { session, raw: isRawCore })
   for (const d of decls as any[]) {
     if (d.kind === "Def" && d.name && d.tree && (!d.name.includes(".") || implMethods.has(d.name)) && !UNUSED_PRIMS.has(d.name)) {
       const idName = leanId(d.name)

@@ -38,7 +38,7 @@ describe("segmented algebraic-effect core soundness pin (Lean 4 + Rocq 9 + kerne
     expect(rocqSrc).toContain(`Root SHA-256: ${lock.rootSha256}`)
 
     const s = getBackend("eager").createSession() as Session<Tree>
-    const symDecls = parseProgram(readFileSync(resolve("core/sym_machine.disp"), "utf8"), resolve("core/sym_machine.disp"), { session: s })
+    const symDecls = parseProgram(readFileSync(resolve("core/sym_machine.disp"), "utf8"), resolve("core/sym_machine.disp"), { session: s, raw: true })
     const kernDecls = parseProgram(readFileSync(resolve("core/kernel.disp"), "utf8"), resolve("core/kernel.disp"), { session: s })
     const decls = [...symDecls, ...kernDecls]
     const hashOf = (name: string): string => {

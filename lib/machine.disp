@@ -6,11 +6,9 @@
 open use "surface.disp"
 open use "option.disp"
 
-raw {
-	open use raw "prelude.disp"
-	open use raw "list.disp"
-	open use raw "enum.disp"
-}
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "enum.disp"
 
 // Exact dependent machine & frame shapes (checked mode only)
 let MFrameTag := {tag} => tag == "To" || tag == "Res" || tag == "S"

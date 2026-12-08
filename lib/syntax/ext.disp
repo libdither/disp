@@ -13,510 +13,508 @@
 //     zero unguarded left recursion.
 
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../list.disp"
-	open use raw "../option.disp"
-	open use raw "syn.disp"
-	open use raw "interp.disp"
-	open use raw "presets.disp"
-	open use raw "module_syn.disp"
-	open use raw "alg.disp"
-	open use raw "cst.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "syn.disp"
+raw open use raw "interp.disp"
+raw open use raw "presets.disp"
+raw open use raw "module_syn.disp"
+raw open use raw "alg.disp"
+raw open use raw "cst.disp"
 
-	let rec nth_e := {xs, idx} =>
-		if (is_nil(xs)) { t }
-		else if (is_zero(idx)) { head(xs) }
-		else { nth_e(tail(xs), nat_pred(idx)) }
+raw let rec nth_e := {xs, idx} =>
+	if (is_nil(xs)) { t }
+	else if (is_zero(idx)) { head(xs) }
+	else { nth_e(tail(xs), nat_pred(idx)) }
 
-	// ---- 1. Grammar Slot Algebra (`Grammar -> Grammar`)
+// ---- 1. Grammar Slot Algebra (`Grammar -> Grammar`)
 
-	/// Insert or replace a named slot in a grammar (`List(Pair(Str, Syn))`).
-	rec define_slot := {g, slot, syn} =>
-		if (is_nil(g)) { [pair(slot, syn)] }
-		else if (head(g).fst == slot) { cons(pair(slot, syn), tail(g)) }
-		else { cons(head(g), define_slot(tail(g), slot, syn)) }
+/// Insert or replace a named slot in a grammar (`List(Pair(Str, Syn))`).
+raw rec define_slot := {g, slot, syn} =>
+	if (is_nil(g)) { [pair(slot, syn)] }
+	else if (head(g).fst == slot) { cons(pair(slot, syn), tail(g)) }
+	else { cons(head(g), define_slot(tail(g), slot, syn)) }
 
-	/// Prepend a new alternative `new_alt` to an existing slot (`Alt(new_alt, old)`).
-	rec extend_slot_alt := {g, slot, new_alt} =>
-		if (is_nil(g)) { [pair(slot, new_alt)] }
-		else if (head(g).fst == slot) { cons(pair(slot, Syn.Alt(new_alt, head(g).snd)), tail(g)) }
-		else { cons(head(g), extend_slot_alt(tail(g), slot, new_alt)) }
+/// Prepend a new alternative `new_alt` to an existing slot (`Alt(new_alt, old)`).
+raw rec extend_slot_alt := {g, slot, new_alt} =>
+	if (is_nil(g)) { [pair(slot, new_alt)] }
+	else if (head(g).fst == slot) { cons(pair(slot, Syn.Alt(new_alt, head(g).snd)), tail(g)) }
+	else { cons(head(g), extend_slot_alt(tail(g), slot, new_alt)) }
 
-	/// Wrap an existing slot's syntax with `wrapper : Syn -> Syn`.
-	rec wrap_slot := {g, slot, wrapper} =>
-		if (is_nil(g)) { [] }
-		else if (head(g).fst == slot) { cons(pair(slot, wrapper(head(g).snd)), tail(g)) }
-		else { cons(head(g), wrap_slot(tail(g), slot, wrapper)) }
+/// Wrap an existing slot's syntax with `wrapper : Syn -> Syn`.
+raw rec wrap_slot := {g, slot, wrapper} =>
+	if (is_nil(g)) { [] }
+	else if (head(g).fst == slot) { cons(pair(slot, wrapper(head(g).snd)), tail(g)) }
+	else { cons(head(g), wrap_slot(tail(g), slot, wrapper)) }
 
-	// ---- 2. `SynExt` — First-Class Progressive Syntax Extension Bundle
+// ---- 2. `SynExt` — First-Class Progressive Syntax Extension Bundle
 
-	mk_syn_ext := {name, tier, tokens, extend_fn, disp_handlers, iso} =>
-		pair("SynExt", [name, tier, tokens, extend_fn, disp_handlers, iso])
+raw mk_syn_ext := {name, tier, tokens, extend_fn, disp_handlers, iso} =>
+	pair("SynExt", [name, tier, tokens, extend_fn, disp_handlers, iso])
 
-	ext_name     := {e} => nth_e(e.snd, 0)
-	ext_tier     := {e} => nth_e(e.snd, 1)
-	ext_tokens   := {e} => nth_e(e.snd, 2)
-	ext_fn       := {e} => nth_e(e.snd, 3)
-	ext_handlers := {e} => nth_e(e.snd, 4)
-	ext_iso      := {e} => nth_e(e.snd, 5)
+raw ext_name     := {e} => nth_e(e.snd, 0)
+raw ext_tier     := {e} => nth_e(e.snd, 1)
+raw ext_tokens   := {e} => nth_e(e.snd, 2)
+raw ext_fn       := {e} => nth_e(e.snd, 3)
+raw ext_handlers := {e} => nth_e(e.snd, 4)
+raw ext_iso      := {e} => nth_e(e.snd, 5)
 
-	/// Apply one `SynExt` onto a grammar.
-	apply_ext := {g, e} => ext_fn(e)(g)
+/// Apply one `SynExt` onto a grammar.
+raw apply_ext := {g, e} => ext_fn(e)(g)
 
-	/// Progressively compose a list of `SynExt`s onto a base grammar (`Core0 + [e1, e2, ...]`).
-	let rec apply_exts_go := {exts, g} =>
-		if (is_nil(exts)) { g }
-		else { apply_exts_go(tail(exts), apply_ext(g, head(exts))) }
+/// Progressively compose a list of `SynExt`s onto a base grammar (`Core0 + [e1, e2, ...]`).
+raw let rec apply_exts_go := {exts, g} =>
+	if (is_nil(exts)) { g }
+	else { apply_exts_go(tail(exts), apply_ext(g, head(exts))) }
 
-	apply_exts := {g, exts} => apply_exts_go(exts, g)
+raw apply_exts := {g, exts} => apply_exts_go(exts, g)
 
-	/// Collect all extra multi-char tokens declared by a list of extensions.
-	collect_ext_tokens := {exts} => dedup(concat(map(exts, ext_tokens)))
+/// Collect all extra multi-char tokens declared by a list of extensions.
+raw collect_ext_tokens := {exts} => dedup(concat(map(exts, ext_tokens)))
 
-	/// Collect all default canonical Disp handlers for a list of extensions.
-	collect_ext_disp_handlers := {exts} => concat(map(exts, ext_handlers))
+/// Collect all default canonical Disp handlers for a list of extensions.
+raw collect_ext_disp_handlers := {exts} => concat(map(exts, ext_handlers))
 
-	// ---- 3. New Extension AST Partial Isomorphisms (all verified in `ext_proofs.test.disp`)
+// ---- 3. New Extension AST Partial Isomorphisms (all verified in `ext_proofs.test.disp`)
 
-	syn_list_lit_iso : PartialIso := PartialIso.new{
-		to   := {xs} => Some(pair("ListLit", xs))
-		from := {c} => if (is_fork(c) && c.fst == "ListLit") { Some(c.snd) } else { None }
+raw syn_list_lit_iso : PartialIso := PartialIso.new{
+	to   := {xs} => Some(pair("ListLit", xs))
+	from := {c} => if (is_fork(c) && c.fst == "ListLit") { Some(c.snd) } else { None }
+}
+
+raw empty_list_iso : PartialIso := PartialIso.new{
+	to   := {_u} => Some(pair("ListLit", []))
+	from := {c} => if (is_fork(c) && c.fst == "ListLit" && is_nil(c.snd)) { Some(t) } else { None }
+}
+
+raw pipe_expr_iso : PartialIso := PartialIso.new{
+	to   := {p} => if (is_fork(p)) { Some(pair("Pipe", p)) } else { None }
+	from := {c} => if (is_fork(c) && c.fst == "Pipe") { Some(c.snd) } else { None }
+}
+
+raw raw_block_iso : PartialIso := PartialIso.new{
+	to   := {items} => Some(pair("RawBlock", items))
+	from := {c} => if (is_fork(c) && c.fst == "RawBlock") { Some(c.snd) } else { None }
+}
+
+raw match_arm_iso : PartialIso := PartialIso.new{
+	to   := {p} => if (is_fork(p)) { Some(pair("Arm", p)) } else { None }
+	from := {c} => if (is_fork(c) && c.fst == "Arm") { Some(c.snd) } else { None }
+}
+
+raw match_expr_iso : PartialIso := PartialIso.new{
+	to   := {p} => if (is_fork(p)) { Some(pair("Match", p)) } else { None }
+	from := {c} => if (is_fork(c) && c.fst == "Match") { Some(c.snd) } else { None }
+}
+
+raw data_item_iso : PartialIso := PartialIso.new{
+	to   := {p} => if (is_fork(p)) { Some(pair("DataItem", p)) } else { None }
+	from := {c} => if (is_fork(c) && c.fst == "DataItem") { Some(c.snd) } else { None }
+}
+
+// ---- 4. Ring-0 Micro-Core Grammar (`core0_grammar`)
+// Minimal language: atoms (num, str, var, paren), calls, lambdas, defs, tests, imports.
+// Every richer feature is layered cleanly via `SynExt` below!
+
+raw let e_num  := Syn.Map(num_iso, Syn.Tok("num"))
+raw let e_str  := Syn.Map(str_iso, Syn.Tok("str"))
+raw let e_var  := Syn.Map(var_iso, Syn.Tok("ident"))
+raw let e_id   := Syn.Tok("ident")
+raw let e_sraw := Syn.Tok("str")
+
+raw core0_grammar := [
+	pair("module",   Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item")))),
+	pair("item",
+		Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
+		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
+			Syn.Op3("DefItem", e_id, Syn.Ref("type"), Syn.Ref("expr"))))),
+	pair("use_expr", Syn.Alt(Syn.Op1("UseRaw", e_sraw), Syn.Op1("UseTyped", e_sraw))),
+	pair("type",     Syn.Ref("type_atom")),
+	pair("type_atom", Syn.Alt(e_var, between("(", ")", Syn.Ref("type")))),
+	pair("expr",     Syn.Op1("Root", Syn.Ref("expr_body"))),
+	pair("expr_body",
+		Syn.Alt(Syn.Op2("Lam", Syn.Ref("lam_params"), Syn.Ref("expr")),
+			Syn.Ref("expr_base"))),
+	pair("lam_params", e_id),
+	pair("expr_base", Syn.Ref("call")),
+	pair("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("call_args"))),
+	pair("call_args", Syn.Ref("expr")),
+	pair("atom",
+		Syn.Alt(e_num,
+		Syn.Alt(e_str,
+		Syn.Alt(e_var,
+			between("(", ")", Syn.Ref("expr"))))))
+]
+
+// ---- 5. Progressive Extension Ladder (Tier 1 -> Tier 2 -> Tier 3)
+
+// Tier 1a: Infix Binary Operators (`*`, `+`, `-`, `==`)
+raw ext_infix := mk_syn_ext(
+	"Infix",
+	1,
+	["=="],
+	{g} => {
+		let g1 := define_slot(g, "bin", Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr")))
+		let g2 := define_slot(g1, "cond", Syn.Ref("bin"))
+		define_slot(g2, "expr_base", Syn.Ref("bin"))
+	},
+	[bin_infix],
+	bin_infix_iso
+)
+
+// Tier 1b: Conditionals (`if / then / else`, `if (c) { t } else { e }`, ternary, etc.)
+raw ext_if := mk_syn_ext(
+	"If",
+	1,
+	[],
+	{g} => extend_slot_alt(g, "expr_body", Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr"))),
+	[if_disp],
+	if_iso
+)
+
+// Tier 1c: List Literals (`[]`, `[a, b, c]`)
+raw syn_list_disp_h := handle1("ListLit", {el_s} =>
+	Syn.Alt(
+		Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("["), Syn.Lit("]"))),
+		Syn.Map(syn_list_lit_iso, between("[", "]", el_s))))
+
+raw syn_list_sexp_h := handle1("ListLit", {el_s} =>
+	Syn.Alt(
+		Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("("), Syn.Seq(Syn.Lit("list"), Syn.Lit(")")))),
+		Syn.Map(syn_list_lit_iso, between("(", ")", skip_l("list", el_s)))))
+
+raw ext_lists := mk_syn_ext(
+	"Lists",
+	1,
+	[],
+	{g} => {
+		let g1 := define_slot(g, "list_elems",
+			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("expr")), snoc_iso, Syn.Op1("ListSep", Syn.Ref("expr"))))
+		extend_slot_alt(g1, "atom", Syn.Op1("ListLit", Syn.Ref("list_elems")))
+	},
+	[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
+	syn_list_lit_iso
+)
+
+// Tier 1d: Pipe Operator (`x |> f`)
+raw pipe_disp_h := handle2("Pipe", {base_s, rhs_s} =>
+	Syn.Chain(base_s, pipe_expr_iso, skip_l("|>", rhs_s)))
+
+raw ext_pipes := mk_syn_ext(
+	"Pipes",
+	1,
+	["|>"],
+	{g} => {
+		let g1 := define_slot(g, "pipe", Syn.Alt(Syn.Op2("Pipe", Syn.Ref("bin"), Syn.Ref("call")), Syn.Ref("bin")))
+		define_slot(g1, "expr_base", Syn.Ref("pipe"))
+	},
+	[pipe_disp_h],
+	pipe_expr_iso
+)
+
+// Tier 1e: Record Literals (`rec { a := 1, b := 2 }`)
+raw ext_records := mk_syn_ext(
+	"Records",
+	1,
+	[":="],
+	{g} => {
+		let g1 := define_slot(g, "rec_field", Syn.Op2("RecField", e_id, Syn.Ref("expr")))
+		let g2 := define_slot(g1, "rec_fields",
+			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field"))))
+		extend_slot_alt(g2, "atom", Syn.Op1("RecLit", Syn.Ref("rec_fields")))
+	},
+	rec_brace_walrus,
+	rec_lit_iso
+)
+
+// Tier 2a: Dependent & Arrow Type Signatures (`A -> B`, `{x : A} -> B`)
+raw ext_type_sigs := mk_syn_ext(
+	"TypeSigs",
+	2,
+	["->"],
+	{g} => define_slot(g, "type",
+		Syn.Alt(Syn.Op3("Pi", e_id, Syn.Ref("type"), Syn.Ref("type")),
+		Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
+			Syn.Ref("type_atom")))),
+	[ty_pi_disp, ty_arrow_std],
+	arrow_iso
+)
+
+// Tier 2b: Local `let` Expressions & Module-local `let` Items
+raw ext_let_local := mk_syn_ext(
+	"LetLocal",
+	2,
+	[":="],
+	{g} => {
+		let g1 := extend_slot_alt(g, "expr_body", Syn.Op3("Let", e_id, Syn.Ref("expr"), Syn.Ref("expr")))
+		extend_slot_alt(g1, "item", Syn.Op3("LetItem", e_id, Syn.Ref("type"), Syn.Ref("expr")))
+	},
+	[let_brace_walrus, let_item_kw("let", ":", ":=")],
+	let_iso
+)
+
+// Tier 2c: Verbatim `raw { ... }` Module Blocks
+raw raw_block_disp_h := handle1("RawBlock", {ms} =>
+	Syn.Map(raw_block_iso, skip_l("raw", between("{", "}", ms))))
+
+raw ext_raw_blocks := mk_syn_ext(
+	"RawBlocks",
+	2,
+	[],
+	{g} => extend_slot_alt(g, "item", Syn.Op1("RawBlock", Syn.Ref("module"))),
+	[raw_block_disp_h],
+	raw_block_iso
+)
+
+// Tier 3a: Pattern Matching (`match x { pat => body }`)
+raw match_disp_h := [
+	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
+	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
+]
+raw match_hs_h := [
+	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("case", scr), skip_l("of", between("{", "}", arms))))),
+	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("->", b))))
+]
+raw match_rs_h := [
+	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
+	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
+]
+
+raw ext_match := mk_syn_ext(
+	"Match",
+	3,
+	["=>"],
+	{g} => {
+		let g1 := define_slot(g, "match_arm", Syn.Op2("MatchArm", e_id, Syn.Ref("expr")))
+		let g2 := define_slot(g1, "match_arms",
+			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("match_arm")), snoc_iso, Syn.Ref("match_arm")))
+		extend_slot_alt(g2, "expr_body", Syn.Op2("Match", Syn.Ref("call"), Syn.Ref("match_arms")))
+	},
+	match_disp_h,
+	match_expr_iso
+)
+
+// Tier 3b: Algebraic Data / Enum Declarations (`data Bool := True | False`)
+raw data_disp_h := handle2("DataItem", {nm, ctors} =>
+	Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l(":=", ctors))))
+raw data_hs_h := handle2("DataItem", {nm, ctors} =>
+	Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l("=", ctors))))
+
+raw ext_data_enum := mk_syn_ext(
+	"DataEnum",
+	3,
+	[":="],
+	{g} => {
+		let g1 := define_slot(g, "ctor_list",
+			Syn.Chain(Syn.Map(singleton_iso, e_id), snoc_iso, skip_l("|", e_id)))
+		extend_slot_alt(g1, "item", Syn.Op2("DataItem", e_id, Syn.Ref("ctor_list")))
+	},
+	[data_disp_h],
+	data_item_iso
+)
+
+// Tier 3c: Proof / Reassignment Guards (`guard(g) f := ...`)
+raw ext_guards := mk_syn_ext(
+	"Guards",
+	3,
+	[],
+	{g} => extend_slot_alt(g, "item", Syn.Op3("GuardItem", Syn.Ref("expr"), e_id, Syn.Ref("expr"))),
+	[guard_disp],
+	guard_untyped_iso
+)
+
+// Tier 1f: Multi-parameter lambdas (`{f, a, b} => ...`) and multi-arg calls (`f(a, b)`)
+raw let param_list_comma := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, skip_l(",", p)))
+raw let arg_list_comma   := handle1("ArgList", {a} => Syn.Chain(a, snoc_iso, skip_l(",", a)))
+raw let param_list_space := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, p))
+raw let arg_list_single  := handle1("ArgList", {a} => a)
+
+raw ext_multi_args := mk_syn_ext(
+	"MultiArgs",
+	1,
+	[],
+	{g} => {
+		let g1 := define_slot(g, "lam_params", Syn.Op1("ParamList", e_id))
+		define_slot(g1, "call_args", Syn.Op1("ArgList", Syn.Ref("expr")))
+	},
+	[param_list_comma, arg_list_comma],
+	PartialIso.id
+)
+
+// Progressive Tier Bundles
+raw TIER0_EXTS := []
+raw tier1_exts := [ext_infix, ext_if, ext_lists, ext_pipes, ext_records, ext_multi_args]
+raw tier2_exts := append(tier1_exts, [ext_type_sigs, ext_let_local, ext_raw_blocks])
+raw tier3_exts := append(tier2_exts, [ext_match, ext_data_enum, ext_guards])
+
+// ---- 6. Multi-Lingual Dialect Carvings + Automatic `@disp` Escape Cokernel
+
+raw let core0_disp_handlers := append(
+	[root_std, app_paren, lam_disp, test_kw_eq("test", "="), def_item_disp],
+	open_disp
+)
+
+raw disp_ext_handlers := append(core0_disp_handlers, collect_ext_disp_handlers(tier3_exts))
+
+raw let def_item_hs := handle3("DefItem", {nm, ty, v} =>
+	Syn.Alt(
+		Syn.Map(def_typed_iso, seq3(nm, skip_l("::", ty), skip_l("=", v))),
+		Syn.Map(def_untyped_iso, Syn.Seq(nm, skip_l("=", v)))))
+
+raw haskell_ext_handlers := concat([
+	[root_std, app_juxt, bin_infix, lam_haskell, let_in, if_then_else, param_list_space, arg_list_single],
+	[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
+	[ty_pi_kw, ty_arrow_std, test_kw_eq("test", "="), let_item_kw("let", "::", "="), def_item_hs],
+	rec_brace_eq,
+	open_kw("import"),
+	match_hs_h,
+	[data_hs_h]
+	// Notice: `Pipe`, `RawBlock`, `GuardItem` are intentionally NOT carved in Haskell ->
+	// `carve_progressive` automatically routes them to `{- @disp ... -}` escape islands!
+])
+
+raw rust_ext_handlers := concat([
+	[root_std, app_paren, bin_infix, lam_rust, let_brace_eq, if_rust, param_list_comma, arg_list_comma],
+	[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
+	[ty_pi_kw, ty_arrow_std, test_kw_semi("assert", "="), let_item_semi("let", ":", "="), def_item_semi("fn", ":", "=")],
+	rec_brace_colon,
+	open_kw_semi("use"),
+	match_rs_h
+	// Notice: `Pipe`, `RawBlock`, `DataItem`, `GuardItem` auto-escape as `/* @disp ... */`!
+])
+
+raw python_ext_handlers := concat([
+	[root_std, app_paren, bin_infix, lam_python, let_paren_walrus, if_python, param_list_comma, arg_list_comma],
+	[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
+	[ty_pi_kw, ty_arrow_std, test_kw_eq("assert", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
+	rec_brace_colon,
+	open_kw("import")
+	// Notice: `Pipe`, `RawBlock`, `Match`, `DataItem`, `GuardItem` auto-escape as `# @disp ...`!
+])
+
+raw scheme_ext_handlers := concat([
+	[root_std, app_sexp, mod_bin_sexp, lam_scheme, let_scheme, if_sexp, param_list_space, arg_list_single],
+	[syn_list_sexp_h, handle1("ListSep", {x} => x)],
+	[ty_pi_sexp, ty_arrow_sexp, test_sexp, let_item_sexp, def_item_sexp],
+	rec_sexp,
+	open_sexp
+])
+
+/// Progressively compose `Core0 + exts`, carve with `handlers`, record unhandled ops,
+/// and close remaining ops via `close_with_escape(cmt, ...)`.
+/// Returns `pair(closed_grammar, unhandled_op_names)`.
+raw carve_progressive := {exts, handlers, cmt} => {
+	let g_ext := apply_exts(core0_grammar, exts)
+	let g_carved := carve(g_ext, handlers)
+	let unhandled := open_ops(g_carved)
+	pair(close_with_escape(cmt, g_carved), unhandled)
+}
+
+// ---- 7. Static Grammar Validator (Left-Recursion, Missing Refs, Open Ops, Iso Soundness)
+
+raw let rec syn_all_refs := {s} =>
+	match s {
+		Syn.Lit(_t) => []
+		Syn.Tok(_k) => []
+		Syn.Seq(a, b) => append(syn_all_refs(a), syn_all_refs(b))
+		Syn.Alt(a, b) => append(syn_all_refs(a), syn_all_refs(b))
+		Syn.Map(_iso, x) => syn_all_refs(x)
+		Syn.Ref(r) => [r]
+		Syn.Chain(b, _iso, tl) => append(syn_all_refs(b), syn_all_refs(tl))
+		Syn.Rpn(_qo, _qc, _aw) => []
+		Syn.Local(_f, x) => syn_all_refs(x)
+		Syn.Delim(_l, x, _r) => syn_all_refs(x)
+		Syn.Sync(slot, x) => cons(slot, syn_all_refs(x))
+		Syn.Op1(_t, x) => syn_all_refs(x)
+		Syn.Op2(_t, a, b) => append(syn_all_refs(a), syn_all_refs(b))
+		Syn.Op3(_t, a, b, c) => append(syn_all_refs(a), append(syn_all_refs(b), syn_all_refs(c)))
 	}
 
-	empty_list_iso : PartialIso := PartialIso.new{
-		to   := {_u} => Some(pair("ListLit", []))
-		from := {c} => if (is_fork(c) && c.fst == "ListLit" && is_nil(c.snd)) { Some(t) } else { None }
+raw let grammar_slot_names := {g} => map(g, {e} => e.fst)
+
+raw let rec filter_missing := {defined, refs} =>
+	if (is_nil(refs)) { [] }
+	else if (member(defined, head(refs))) { filter_missing(defined, tail(refs)) }
+	else { cons(head(refs), filter_missing(defined, tail(refs))) }
+
+/// Return any `Syn.Ref(slot)` names not defined in `g`.
+raw missing_refs := {g} => {
+	let defined := grammar_slot_names(g)
+	let all_r := dedup(concat(map(g, {e} => syn_all_refs(e.snd))))
+	filter_missing(defined, all_r)
+}
+
+/// Collect ONLY unguarded leading `Ref` edges (note: `Syn.Delim(l, x, r)` consumes `l`, so guarded!).
+raw let rec leading_refs := {s} =>
+	match s {
+		Syn.Lit(_t) => []
+		Syn.Tok(_k) => []
+		Syn.Seq(a, _b) => leading_refs(a)
+		Syn.Alt(a, b) => dedup(append(leading_refs(a), leading_refs(b)))
+		Syn.Map(_iso, x) => leading_refs(x)
+		Syn.Ref(r) => [r]
+		Syn.Chain(b, _iso, _tl) => leading_refs(b)
+		Syn.Rpn(_qo, _qc, _aw) => []
+		Syn.Local(_f, x) => leading_refs(x)
+		Syn.Delim(_l, _x, _r) => []
+		Syn.Sync(_slot, x) => leading_refs(x)
+		Syn.Op1(_t, x) => leading_refs(x)
+		Syn.Op2(_t, a, _b) => leading_refs(a)
+		Syn.Op3(_t, a, _b, _c) => leading_refs(a)
 	}
 
-	pipe_expr_iso : PartialIso := PartialIso.new{
-		to   := {p} => if (is_fork(p)) { Some(pair("Pipe", p)) } else { None }
-		from := {c} => if (is_fork(c) && c.fst == "Pipe") { Some(c.snd) } else { None }
-	}
+raw let rec lookup_slot_e := {g, name} =>
+	if (is_nil(g)) { None }
+	else if (head(g).fst == name) { Some(head(g).snd) }
+	else { lookup_slot_e(tail(g), name) }
 
-	raw_block_iso : PartialIso := PartialIso.new{
-		to   := {items} => Some(pair("RawBlock", items))
-		from := {c} => if (is_fork(c) && c.fst == "RawBlock") { Some(c.snd) } else { None }
-	}
+raw let rec any_true := {xs} =>
+	if (is_nil(xs)) { false }
+	else if (head(xs)) { true }
+	else { any_true(tail(xs)) }
 
-	match_arm_iso : PartialIso := PartialIso.new{
-		to   := {p} => if (is_fork(p)) { Some(pair("Arm", p)) } else { None }
-		from := {c} => if (is_fork(c) && c.fst == "Arm") { Some(c.snd) } else { None }
-	}
-
-	match_expr_iso : PartialIso := PartialIso.new{
-		to   := {p} => if (is_fork(p)) { Some(pair("Match", p)) } else { None }
-		from := {c} => if (is_fork(c) && c.fst == "Match") { Some(c.snd) } else { None }
-	}
-
-	data_item_iso : PartialIso := PartialIso.new{
-		to   := {p} => if (is_fork(p)) { Some(pair("DataItem", p)) } else { None }
-		from := {c} => if (is_fork(c) && c.fst == "DataItem") { Some(c.snd) } else { None }
-	}
-
-	// ---- 4. Ring-0 Micro-Core Grammar (`core0_grammar`)
-	// Minimal language: atoms (num, str, var, paren), calls, lambdas, defs, tests, imports.
-	// Every richer feature is layered cleanly via `SynExt` below!
-
-	let e_num  := Syn.Map(num_iso, Syn.Tok("num"))
-	let e_str  := Syn.Map(str_iso, Syn.Tok("str"))
-	let e_var  := Syn.Map(var_iso, Syn.Tok("ident"))
-	let e_id   := Syn.Tok("ident")
-	let e_sraw := Syn.Tok("str")
-
-	core0_grammar := [
-		pair("module",   Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item")))),
-		pair("item",
-			Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
-			Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
-				Syn.Op3("DefItem", e_id, Syn.Ref("type"), Syn.Ref("expr"))))),
-		pair("use_expr", Syn.Alt(Syn.Op1("UseRaw", e_sraw), Syn.Op1("UseTyped", e_sraw))),
-		pair("type",     Syn.Ref("type_atom")),
-		pair("type_atom", Syn.Alt(e_var, between("(", ")", Syn.Ref("type")))),
-		pair("expr",     Syn.Op1("Root", Syn.Ref("expr_body"))),
-		pair("expr_body",
-			Syn.Alt(Syn.Op2("Lam", Syn.Ref("lam_params"), Syn.Ref("expr")),
-				Syn.Ref("expr_base"))),
-		pair("lam_params", e_id),
-		pair("expr_base", Syn.Ref("call")),
-		pair("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("call_args"))),
-		pair("call_args", Syn.Ref("expr")),
-		pair("atom",
-			Syn.Alt(e_num,
-			Syn.Alt(e_str,
-			Syn.Alt(e_var,
-				between("(", ")", Syn.Ref("expr"))))))
-	]
-
-	// ---- 5. Progressive Extension Ladder (Tier 1 -> Tier 2 -> Tier 3)
-
-	// Tier 1a: Infix Binary Operators (`*`, `+`, `-`, `==`)
-	ext_infix := mk_syn_ext(
-		"Infix",
-		1,
-		["=="],
-		{g} => {
-			let g1 := define_slot(g, "bin", Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr")))
-			let g2 := define_slot(g1, "cond", Syn.Ref("bin"))
-			define_slot(g2, "expr_base", Syn.Ref("bin"))
-		},
-		[bin_infix],
-		bin_infix_iso
-	)
-
-	// Tier 1b: Conditionals (`if / then / else`, `if (c) { t } else { e }`, ternary, etc.)
-	ext_if := mk_syn_ext(
-		"If",
-		1,
-		[],
-		{g} => extend_slot_alt(g, "expr_body", Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr"))),
-		[if_disp],
-		if_iso
-	)
-
-	// Tier 1c: List Literals (`[]`, `[a, b, c]`)
-	syn_list_disp_h := handle1("ListLit", {el_s} =>
-		Syn.Alt(
-			Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("["), Syn.Lit("]"))),
-			Syn.Map(syn_list_lit_iso, between("[", "]", el_s))))
-
-	syn_list_sexp_h := handle1("ListLit", {el_s} =>
-		Syn.Alt(
-			Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("("), Syn.Seq(Syn.Lit("list"), Syn.Lit(")")))),
-			Syn.Map(syn_list_lit_iso, between("(", ")", skip_l("list", el_s)))))
-
-	ext_lists := mk_syn_ext(
-		"Lists",
-		1,
-		[],
-		{g} => {
-			let g1 := define_slot(g, "list_elems",
-				Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("expr")), snoc_iso, Syn.Op1("ListSep", Syn.Ref("expr"))))
-			extend_slot_alt(g1, "atom", Syn.Op1("ListLit", Syn.Ref("list_elems")))
-		},
-		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
-		syn_list_lit_iso
-	)
-
-	// Tier 1d: Pipe Operator (`x |> f`)
-	pipe_disp_h := handle2("Pipe", {base_s, rhs_s} =>
-		Syn.Chain(base_s, pipe_expr_iso, skip_l("|>", rhs_s)))
-
-	ext_pipes := mk_syn_ext(
-		"Pipes",
-		1,
-		["|>"],
-		{g} => {
-			let g1 := define_slot(g, "pipe", Syn.Alt(Syn.Op2("Pipe", Syn.Ref("bin"), Syn.Ref("call")), Syn.Ref("bin")))
-			define_slot(g1, "expr_base", Syn.Ref("pipe"))
-		},
-		[pipe_disp_h],
-		pipe_expr_iso
-	)
-
-	// Tier 1e: Record Literals (`rec { a := 1, b := 2 }`)
-	ext_records := mk_syn_ext(
-		"Records",
-		1,
-		[":="],
-		{g} => {
-			let g1 := define_slot(g, "rec_field", Syn.Op2("RecField", e_id, Syn.Ref("expr")))
-			let g2 := define_slot(g1, "rec_fields",
-				Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field"))))
-			extend_slot_alt(g2, "atom", Syn.Op1("RecLit", Syn.Ref("rec_fields")))
-		},
-		rec_brace_walrus,
-		rec_lit_iso
-	)
-
-	// Tier 2a: Dependent & Arrow Type Signatures (`A -> B`, `{x : A} -> B`)
-	ext_type_sigs := mk_syn_ext(
-		"TypeSigs",
-		2,
-		["->"],
-		{g} => define_slot(g, "type",
-			Syn.Alt(Syn.Op3("Pi", e_id, Syn.Ref("type"), Syn.Ref("type")),
-			Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
-				Syn.Ref("type_atom")))),
-		[ty_pi_disp, ty_arrow_std],
-		arrow_iso
-	)
-
-	// Tier 2b: Local `let` Expressions & Module-local `let` Items
-	ext_let_local := mk_syn_ext(
-		"LetLocal",
-		2,
-		[":="],
-		{g} => {
-			let g1 := extend_slot_alt(g, "expr_body", Syn.Op3("Let", e_id, Syn.Ref("expr"), Syn.Ref("expr")))
-			extend_slot_alt(g1, "item", Syn.Op3("LetItem", e_id, Syn.Ref("type"), Syn.Ref("expr")))
-		},
-		[let_brace_walrus, let_item_kw("let", ":", ":=")],
-		let_iso
-	)
-
-	// Tier 2c: Verbatim `raw { ... }` Module Blocks
-	raw_block_disp_h := handle1("RawBlock", {ms} =>
-		Syn.Map(raw_block_iso, skip_l("raw", between("{", "}", ms))))
-
-	ext_raw_blocks := mk_syn_ext(
-		"RawBlocks",
-		2,
-		[],
-		{g} => extend_slot_alt(g, "item", Syn.Op1("RawBlock", Syn.Ref("module"))),
-		[raw_block_disp_h],
-		raw_block_iso
-	)
-
-	// Tier 3a: Pattern Matching (`match x { pat => body }`)
-	match_disp_h := [
-		handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
-		handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
-	]
-	match_hs_h := [
-		handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("case", scr), skip_l("of", between("{", "}", arms))))),
-		handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("->", b))))
-	]
-	match_rs_h := [
-		handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
-		handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
-	]
-
-	ext_match := mk_syn_ext(
-		"Match",
-		3,
-		["=>"],
-		{g} => {
-			let g1 := define_slot(g, "match_arm", Syn.Op2("MatchArm", e_id, Syn.Ref("expr")))
-			let g2 := define_slot(g1, "match_arms",
-				Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("match_arm")), snoc_iso, Syn.Ref("match_arm")))
-			extend_slot_alt(g2, "expr_body", Syn.Op2("Match", Syn.Ref("call"), Syn.Ref("match_arms")))
-		},
-		match_disp_h,
-		match_expr_iso
-	)
-
-	// Tier 3b: Algebraic Data / Enum Declarations (`data Bool := True | False`)
-	data_disp_h := handle2("DataItem", {nm, ctors} =>
-		Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l(":=", ctors))))
-	data_hs_h := handle2("DataItem", {nm, ctors} =>
-		Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l("=", ctors))))
-
-	ext_data_enum := mk_syn_ext(
-		"DataEnum",
-		3,
-		[":="],
-		{g} => {
-			let g1 := define_slot(g, "ctor_list",
-				Syn.Chain(Syn.Map(singleton_iso, e_id), snoc_iso, skip_l("|", e_id)))
-			extend_slot_alt(g1, "item", Syn.Op2("DataItem", e_id, Syn.Ref("ctor_list")))
-		},
-		[data_disp_h],
-		data_item_iso
-	)
-
-	// Tier 3c: Proof / Reassignment Guards (`guard(g) f := ...`)
-	ext_guards := mk_syn_ext(
-		"Guards",
-		3,
-		[],
-		{g} => extend_slot_alt(g, "item", Syn.Op3("GuardItem", Syn.Ref("expr"), e_id, Syn.Ref("expr"))),
-		[guard_disp],
-		guard_untyped_iso
-	)
-
-	// Tier 1f: Multi-parameter lambdas (`{f, a, b} => ...`) and multi-arg calls (`f(a, b)`)
-	let param_list_comma := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, skip_l(",", p)))
-	let arg_list_comma   := handle1("ArgList", {a} => Syn.Chain(a, snoc_iso, skip_l(",", a)))
-	let param_list_space := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, p))
-	let arg_list_single  := handle1("ArgList", {a} => a)
-
-	ext_multi_args := mk_syn_ext(
-		"MultiArgs",
-		1,
-		[],
-		{g} => {
-			let g1 := define_slot(g, "lam_params", Syn.Op1("ParamList", e_id))
-			define_slot(g1, "call_args", Syn.Op1("ArgList", Syn.Ref("expr")))
-		},
-		[param_list_comma, arg_list_comma],
-		PartialIso.id
-	)
-
-	// Progressive Tier Bundles
-	TIER0_EXTS := []
-	tier1_exts := [ext_infix, ext_if, ext_lists, ext_pipes, ext_records, ext_multi_args]
-	tier2_exts := append(tier1_exts, [ext_type_sigs, ext_let_local, ext_raw_blocks])
-	tier3_exts := append(tier2_exts, [ext_match, ext_data_enum, ext_guards])
-
-	// ---- 6. Multi-Lingual Dialect Carvings + Automatic `@disp` Escape Cokernel
-
-	let core0_disp_handlers := append(
-		[root_std, app_paren, lam_disp, test_kw_eq("test", "="), def_item_disp],
-		open_disp
-	)
-
-	disp_ext_handlers := append(core0_disp_handlers, collect_ext_disp_handlers(tier3_exts))
-
-	let def_item_hs := handle3("DefItem", {nm, ty, v} =>
-		Syn.Alt(
-			Syn.Map(def_typed_iso, seq3(nm, skip_l("::", ty), skip_l("=", v))),
-			Syn.Map(def_untyped_iso, Syn.Seq(nm, skip_l("=", v)))))
-
-	haskell_ext_handlers := concat([
-		[root_std, app_juxt, bin_infix, lam_haskell, let_in, if_then_else, param_list_space, arg_list_single],
-		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
-		[ty_pi_kw, ty_arrow_std, test_kw_eq("test", "="), let_item_kw("let", "::", "="), def_item_hs],
-		rec_brace_eq,
-		open_kw("import"),
-		match_hs_h,
-		[data_hs_h]
-		// Notice: `Pipe`, `RawBlock`, `GuardItem` are intentionally NOT carved in Haskell ->
-		// `carve_progressive` automatically routes them to `{- @disp ... -}` escape islands!
-	])
-
-	rust_ext_handlers := concat([
-		[root_std, app_paren, bin_infix, lam_rust, let_brace_eq, if_rust, param_list_comma, arg_list_comma],
-		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
-		[ty_pi_kw, ty_arrow_std, test_kw_semi("assert", "="), let_item_semi("let", ":", "="), def_item_semi("fn", ":", "=")],
-		rec_brace_colon,
-		open_kw_semi("use"),
-		match_rs_h
-		// Notice: `Pipe`, `RawBlock`, `DataItem`, `GuardItem` auto-escape as `/* @disp ... */`!
-	])
-
-	python_ext_handlers := concat([
-		[root_std, app_paren, bin_infix, lam_python, let_paren_walrus, if_python, param_list_comma, arg_list_comma],
-		[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
-		[ty_pi_kw, ty_arrow_std, test_kw_eq("assert", "="), let_item_kw("local", ":", "="), def_item_kw("def", ":", "=")],
-		rec_brace_colon,
-		open_kw("import")
-		// Notice: `Pipe`, `RawBlock`, `Match`, `DataItem`, `GuardItem` auto-escape as `# @disp ...`!
-	])
-
-	scheme_ext_handlers := concat([
-		[root_std, app_sexp, mod_bin_sexp, lam_scheme, let_scheme, if_sexp, param_list_space, arg_list_single],
-		[syn_list_sexp_h, handle1("ListSep", {x} => x)],
-		[ty_pi_sexp, ty_arrow_sexp, test_sexp, let_item_sexp, def_item_sexp],
-		rec_sexp,
-		open_sexp
-	])
-
-	/// Progressively compose `Core0 + exts`, carve with `handlers`, record unhandled ops,
-	/// and close remaining ops via `close_with_escape(cmt, ...)`.
-	/// Returns `pair(closed_grammar, unhandled_op_names)`.
-	carve_progressive := {exts, handlers, cmt} => {
-		let g_ext := apply_exts(core0_grammar, exts)
-		let g_carved := carve(g_ext, handlers)
-		let unhandled := open_ops(g_carved)
-		pair(close_with_escape(cmt, g_carved), unhandled)
-	}
-
-	// ---- 7. Static Grammar Validator (Left-Recursion, Missing Refs, Open Ops, Iso Soundness)
-
-	let rec syn_all_refs := {s} =>
-		match s {
-			Syn.Lit(_t) => []
-			Syn.Tok(_k) => []
-			Syn.Seq(a, b) => append(syn_all_refs(a), syn_all_refs(b))
-			Syn.Alt(a, b) => append(syn_all_refs(a), syn_all_refs(b))
-			Syn.Map(_iso, x) => syn_all_refs(x)
-			Syn.Ref(r) => [r]
-			Syn.Chain(b, _iso, tl) => append(syn_all_refs(b), syn_all_refs(tl))
-			Syn.Rpn(_qo, _qc, _aw) => []
-			Syn.Local(_f, x) => syn_all_refs(x)
-			Syn.Delim(_l, x, _r) => syn_all_refs(x)
-			Syn.Sync(slot, x) => cons(slot, syn_all_refs(x))
-			Syn.Op1(_t, x) => syn_all_refs(x)
-			Syn.Op2(_t, a, b) => append(syn_all_refs(a), syn_all_refs(b))
-			Syn.Op3(_t, a, b, c) => append(syn_all_refs(a), append(syn_all_refs(b), syn_all_refs(c)))
-		}
-
-	let grammar_slot_names := {g} => map(g, {e} => e.fst)
-
-	let rec filter_missing := {defined, refs} =>
-		if (is_nil(refs)) { [] }
-		else if (member(defined, head(refs))) { filter_missing(defined, tail(refs)) }
-		else { cons(head(refs), filter_missing(defined, tail(refs))) }
-
-	/// Return any `Syn.Ref(slot)` names not defined in `g`.
-	missing_refs := {g} => {
-		let defined := grammar_slot_names(g)
-		let all_r := dedup(concat(map(g, {e} => syn_all_refs(e.snd))))
-		filter_missing(defined, all_r)
-	}
-
-	/// Collect ONLY unguarded leading `Ref` edges (note: `Syn.Delim(l, x, r)` consumes `l`, so guarded!).
-	let rec leading_refs := {s} =>
-		match s {
-			Syn.Lit(_t) => []
-			Syn.Tok(_k) => []
-			Syn.Seq(a, _b) => leading_refs(a)
-			Syn.Alt(a, b) => dedup(append(leading_refs(a), leading_refs(b)))
-			Syn.Map(_iso, x) => leading_refs(x)
-			Syn.Ref(r) => [r]
-			Syn.Chain(b, _iso, _tl) => leading_refs(b)
-			Syn.Rpn(_qo, _qc, _aw) => []
-			Syn.Local(_f, x) => leading_refs(x)
-			Syn.Delim(_l, _x, _r) => []
-			Syn.Sync(_slot, x) => leading_refs(x)
-			Syn.Op1(_t, x) => leading_refs(x)
-			Syn.Op2(_t, a, _b) => leading_refs(a)
-			Syn.Op3(_t, a, _b, _c) => leading_refs(a)
-		}
-
-	let rec lookup_slot_e := {g, name} =>
-		if (is_nil(g)) { None }
-		else if (head(g).fst == name) { Some(head(g).snd) }
-		else { lookup_slot_e(tail(g), name) }
-
-	let rec any_true := {xs} =>
-		if (is_nil(xs)) { false }
-		else if (head(xs)) { true }
-		else { any_true(tail(xs)) }
-
-	let rec reaches_frontier := {g, target, visited, frontier} =>
-		if (is_nil(frontier)) { false }
+raw let rec reaches_frontier := {g, target, visited, frontier} =>
+	if (is_nil(frontier)) { false }
+	else {
+		let cur := head(frontier)
+		let rest := tail(frontier)
+		if (cur == target) { true }
+		else if (member(visited, cur)) { reaches_frontier(g, target, visited, rest) }
 		else {
-			let cur := head(frontier)
-			let rest := tail(frontier)
-			if (cur == target) { true }
-			else if (member(visited, cur)) { reaches_frontier(g, target, visited, rest) }
-			else {
-				let hit := lookup_slot_e(g, cur)
-				let nexts := if (hit.fst == "Some") { leading_refs(hit.snd) } else { [] }
-				reaches_frontier(g, target, cons(cur, visited), append(nexts, rest))
-			}
+			let hit := lookup_slot_e(g, cur)
+			let nexts := if (hit.fst == "Some") { leading_refs(hit.snd) } else { [] }
+			reaches_frontier(g, target, cons(cur, visited), append(nexts, rest))
 		}
-
-	let slot_is_left_rec := {g, entry} => {
-		let (slot, syn) := entry
-		reaches_frontier(g, slot, [], leading_refs(syn))
 	}
 
-	/// True iff any slot in `g` has an unguarded left-recursive cycle.
-	has_left_recursion := {g} => any_true(map(g, {entry} => slot_is_left_rec(g, entry)))
+raw let slot_is_left_rec := {g, entry} => {
+	let (slot, syn) := entry
+	reaches_frontier(g, slot, [], leading_refs(syn))
+}
 
-	/// Check `PartialIso` round-trip soundness (`from(to(x)) == Some(x)`) across sample payloads.
-	rec check_iso_roundtrip := {iso, samples} =>
-		if (is_nil(samples)) { true }
-		else {
-			let x := head(samples)
-			let fwd := iso.fst(x)
-			if (fwd.fst == "Some" && iso.snd(fwd.snd) == Some(x)) {
-				check_iso_roundtrip(iso, tail(samples))
-			} else { false }
-		}
+/// True iff any slot in `g` has an unguarded left-recursive cycle.
+raw has_left_recursion := {g} => any_true(map(g, {entry} => slot_is_left_rec(g, entry)))
 
-	/// Static grammar soundness check: zero open ops, zero missing refs, zero left recursion.
-	validate_grammar := {g} => {
-		let ops := open_ops(g)
-		let miss := missing_refs(g)
-		let lrec := has_left_recursion(g)
-		if (is_nil(ops) && is_nil(miss) && not(lrec)) {
-			pair("Valid", length(g))
-		} else {
-			pair("Invalid", [ops, miss, lrec])
-		}
+/// Check `PartialIso` round-trip soundness (`from(to(x)) == Some(x)`) across sample payloads.
+raw rec check_iso_roundtrip := {iso, samples} =>
+	if (is_nil(samples)) { true }
+	else {
+		let x := head(samples)
+		let fwd := iso.fst(x)
+		if (fwd.fst == "Some" && iso.snd(fwd.snd) == Some(x)) {
+			check_iso_roundtrip(iso, tail(samples))
+		} else { false }
+	}
+
+/// Static grammar soundness check: zero open ops, zero missing refs, zero left recursion.
+raw validate_grammar := {g} => {
+	let ops := open_ops(g)
+	let miss := missing_refs(g)
+	let lrec := has_left_recursion(g)
+	if (is_nil(ops) && is_nil(miss) && not(lrec)) {
+		pair("Valid", length(g))
+	} else {
+		pair("Invalid", [ops, miss, lrec])
 	}
 }

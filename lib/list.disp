@@ -13,51 +13,49 @@ open use "option.disp"
 let LT := List(Tree)
 NonEmpty : Type -> Type := {A} => Pair(A, List(A))
 
-raw {
-	open use raw "prelude.disp"
+raw open use raw "prelude.disp"
 
-	nil : Implicit({A} => List(A)) := t
-	cons : Implicit({A} => A -> List(A) -> List(A)) := {item, rest} => t(item, rest)
-	is_nil : Implicit({A} => List(A) -> Bool) := is_leaf
-	head : Implicit({A} => NonEmpty(A) -> A) := pair_fst
-	tail : Implicit({A} => NonEmpty(A) -> List(A)) := pair_snd
-	reduce : Implicit({A} => Implicit({C} => (A -> C -> C) -> C -> List(A) -> C)) := {step, base} =>
-		fix({go, xs} => if (xs.is_nil) { base } else { step(xs.head, go(xs.tail)) })
+raw nil : Implicit({A} => List(A)) := t
+raw cons : Implicit({A} => A -> List(A) -> List(A)) := {item, rest} => t(item, rest)
+raw is_nil : Implicit({A} => List(A) -> Bool) := is_leaf
+raw head : Implicit({A} => NonEmpty(A) -> A) := pair_fst
+raw tail : Implicit({A} => NonEmpty(A) -> List(A)) := pair_snd
+raw reduce : Implicit({A} => Implicit({C} => (A -> C -> C) -> C -> List(A) -> C)) := {step, base} =>
+	fix({go, xs} => if (xs.is_nil) { base } else { step(xs.head, go(xs.tail)) })
 
-	rec map : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := {xs, transform} =>
-		if (xs.is_nil) { [] } else { cons(transform(xs.head), map(xs.tail, transform)) }
-	rec append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
-		if (xs.is_nil) { ys } else { cons(xs.head, append(xs.tail, ys)) }
-	rec concat : Implicit({A} => List(List(A)) -> List(A)) := {xss} =>
-		if (xss.is_nil) { [] } else { append(xss.head, concat(xss.tail)) }
-	rec reverse : Implicit({A} => List(A) -> List(A)) := {xs} =>
-		if (xs.is_nil) { [] } else { append(reverse(xs.tail), [xs.head]) }
-	rec length : Implicit({A} => List(A) -> Nat) := {xs} =>
-		if (xs.is_nil) { zero } else { succ(length(xs.tail)) }
-	rec filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, keep} =>
-		if (xs.is_nil) { [] } else if (keep(xs.head)) { cons(xs.head, filter(xs.tail, keep)) } else { filter(xs.tail, keep) }
-	rec all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
-		if (xs.is_nil) { true } else { holds(xs.head) && all(xs.tail, holds) }
-	rec any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
-		if (xs.is_nil) { false } else { holds(xs.head) || any(xs.tail, holds) }
-	member : List(Tree) -> Tree -> Bool := {xs, target} => xs.any(tree_eq(target))
-	rec dedup : List(Tree) -> List(Tree) := {xs} =>
-		if (xs.is_nil) { [] }
-		else {
-			let rest := dedup(xs.tail)
-			if (rest.member(xs.head)) { rest } else { cons(xs.head, rest) }
-		}
-	let rec cross_row : Implicit({A} => Implicit({B} => Implicit({C} => List(B) -> A -> (A -> B -> C) -> List(C) -> List(C)))) := {ys, x, combine, rest} =>
-		if (ys.is_nil) { rest }
-		else { cons(combine(x, ys.head), cross_row(ys.tail, x, combine, rest)) }
-	rec cross : Implicit({A} => Implicit({B} => Implicit({C} => List(A) -> List(B) -> (A -> B -> C) -> List(C)))) := {xs, ys, combine} =>
-		if (xs.is_nil) { [] }
-		else { cross_row(ys, xs.head, combine, cross(xs.tail, ys, combine)) }
-	rec zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A, B)))) := {xs, ys} =>
-		if (xs.is_nil) { [] }
-		else if (ys.is_nil) { [] }
-		else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }
-}
+raw rec map : Implicit({A} => Implicit({B} => List(A) -> (A -> B) -> List(B))) := {xs, transform} =>
+	if (xs.is_nil) { [] } else { cons(transform(xs.head), map(xs.tail, transform)) }
+raw rec append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, append(xs.tail, ys)) }
+raw rec concat : Implicit({A} => List(List(A)) -> List(A)) := {xss} =>
+	if (xss.is_nil) { [] } else { append(xss.head, concat(xss.tail)) }
+raw rec reverse : Implicit({A} => List(A) -> List(A)) := {xs} =>
+	if (xs.is_nil) { [] } else { append(reverse(xs.tail), [xs.head]) }
+raw rec length : Implicit({A} => List(A) -> Nat) := {xs} =>
+	if (xs.is_nil) { zero } else { succ(length(xs.tail)) }
+raw rec filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, keep} =>
+	if (xs.is_nil) { [] } else if (keep(xs.head)) { cons(xs.head, filter(xs.tail, keep)) } else { filter(xs.tail, keep) }
+raw rec all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
+	if (xs.is_nil) { true } else { holds(xs.head) && all(xs.tail, holds) }
+raw rec any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
+	if (xs.is_nil) { false } else { holds(xs.head) || any(xs.tail, holds) }
+raw member : List(Tree) -> Tree -> Bool := {xs, target} => xs.any(tree_eq(target))
+raw rec dedup : List(Tree) -> List(Tree) := {xs} =>
+	if (xs.is_nil) { [] }
+	else {
+		let rest := dedup(xs.tail)
+		if (rest.member(xs.head)) { rest } else { cons(xs.head, rest) }
+	}
+raw let rec cross_row : Implicit({A} => Implicit({B} => Implicit({C} => List(B) -> A -> (A -> B -> C) -> List(C) -> List(C)))) := {ys, x, combine, rest} =>
+	if (ys.is_nil) { rest }
+	else { cons(combine(x, ys.head), cross_row(ys.tail, x, combine, rest)) }
+raw rec cross : Implicit({A} => Implicit({B} => Implicit({C} => List(A) -> List(B) -> (A -> B -> C) -> List(C)))) := {xs, ys, combine} =>
+	if (xs.is_nil) { [] }
+	else { cross_row(ys, xs.head, combine, cross(xs.tail, ys, combine)) }
+raw rec zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A, B)))) := {xs, ys} =>
+	if (xs.is_nil) { [] }
+	else if (ys.is_nil) { [] }
+	else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }
 
 // Core folds (receiver-first: `xs.fold(init, f)` is left fold, `xs.rfold(init, f)` is right fold)
 let list_rfold : Implicit({A} => Implicit({B} => List(A) -> B -> (A -> B -> B) -> B)) :=

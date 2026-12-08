@@ -2,325 +2,323 @@
 // Written in clean first-order Disp so Phase F0a/F0b auto-compiles its hot lookup, union,
 // and congruence helpers directly to native `WTModule` code under `strictKernel: true`.
 // lint-allow-file(no-tree-type)
-raw {
-	open use raw "../prelude.disp"
-	open use raw "../nat.disp"
-	open use raw "../list.disp"
-	open use raw "../option.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
 
-	// ---- First-order assoc-list map helpers (auto-compilable via F0a/F0b!)
-	rec uf_get : List(Tree) -> Tree -> Tree := {table, key} =>
-		if (table.is_nil) { key }
-		else if (table.head.fst == key) { table.head.snd }
-		else { uf_get(table.tail, key) }
+// ---- First-order assoc-list map helpers (auto-compilable via F0a/F0b!)
+raw rec uf_get : List(Tree) -> Tree -> Tree := {table, key} =>
+	if (table.is_nil) { key }
+	else if (table.head.fst == key) { table.head.snd }
+	else { uf_get(table.tail, key) }
 
-	rec uf_put : List(Tree) -> Tree -> Tree -> List(Tree) := {table, key, val} =>
-		if (table.is_nil) { [pair(key, val)] }
-		else if (table.head.fst == key) { cons(pair(key, val), table.tail) }
-		else { cons(table.head, uf_put(table.tail, key, val)) }
+raw rec uf_put : List(Tree) -> Tree -> Tree -> List(Tree) := {table, key, val} =>
+	if (table.is_nil) { [pair(key, val)] }
+	else if (table.head.fst == key) { cons(pair(key, val), table.tail) }
+	else { cons(table.head, uf_put(table.tail, key, val)) }
 
-	/// Fuel-bounded Union-Find root lookup (guaranteed total; auto-compilable to `WTModule`).
-	rec uf_find_go : List(Tree) -> Tree -> Nat -> Tree := {parent, id, fuel} =>
-		if (is_zero(fuel)) { id }
-		else {
-			let p := uf_get(parent, id)
-			if (p == id) { id } else { uf_find_go(parent, p, nat_pred(fuel)) }
-		}
-
-	uf_find : List(Tree) -> Tree -> Tree := {parent, id} => uf_find_go(parent, id, 64)
-
-	/// Union two e-class ids (points `find(a)` to `find(b)` when distinct).
-	uf_union : List(Tree) -> Tree -> Tree -> List(Tree) := {parent, a, b} => {
-		let ra := uf_find(parent, a)
-		let rb := uf_find(parent, b)
-		if (ra == rb) { parent } else { uf_put(parent, ra, rb) }
+/// Fuel-bounded Union-Find root lookup (guaranteed total; auto-compilable to `WTModule`).
+raw rec uf_find_go : List(Tree) -> Tree -> Nat -> Tree := {parent, id, fuel} =>
+	if (is_zero(fuel)) { id }
+	else {
+		let p := uf_get(parent, id)
+		if (p == id) { id } else { uf_find_go(parent, p, nat_pred(fuel)) }
 	}
 
-	/// Are `a` and `b` in the same e-class?
-	uf_same : List(Tree) -> Tree -> Tree -> Bool := {parent, a, b} =>
-		uf_find(parent, a) == uf_find(parent, b)
+raw uf_find : List(Tree) -> Tree -> Tree := {parent, id} => uf_find_go(parent, id, 64)
 
-	/// Canonicalize an e-node `pair(op, children)` against union-find table `parent`.
-	rec eg_canon_list : List(Tree) -> List(Tree) -> List(Tree) := {parent, xs} =>
-		if (xs.is_nil) { [] } else { cons(uf_find(parent, xs.head), eg_canon_list(parent, xs.tail)) }
+/// Union two e-class ids (points `find(a)` to `find(b)` when distinct).
+raw uf_union : List(Tree) -> Tree -> Tree -> List(Tree) := {parent, a, b} => {
+	let ra := uf_find(parent, a)
+	let rb := uf_find(parent, b)
+	if (ra == rb) { parent } else { uf_put(parent, ra, rb) }
+}
 
-	eg_canon_node : List(Tree) -> Tree -> Tree := {parent, node} =>
-		pair(node.fst, eg_canon_list(parent, node.snd))
+/// Are `a` and `b` in the same e-class?
+raw uf_same : List(Tree) -> Tree -> Tree -> Bool := {parent, a, b} =>
+	uf_find(parent, a) == uf_find(parent, b)
 
-	/// Lookup a canonical e-node in `nodes : List(Pair(node, cid))`.
-	rec eg_lookup_node : List(Tree) -> Tree -> Tree := {nodes, key} =>
-		if (nodes.is_nil) { None }
-		else if (nodes.head.fst == key) { Some(nodes.head.snd) }
-		else { eg_lookup_node(nodes.tail, key) }
+/// Canonicalize an e-node `pair(op, children)` against union-find table `parent`.
+raw rec eg_canon_list : List(Tree) -> List(Tree) -> List(Tree) := {parent, xs} =>
+	if (xs.is_nil) { [] } else { cons(uf_find(parent, xs.head), eg_canon_list(parent, xs.tail)) }
 
-	/// Single congruence rebuild pass over `nodes`: merges any two e-classes that share a
-	/// canonical e-node after prior unions.
-	rec eg_rebuild_go : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, seen, nodes} =>
-		if (nodes.is_nil) { parent }
-		else {
-			let cn := eg_canon_node(parent, nodes.head.fst)
-			let cid := uf_find(parent, nodes.head.snd)
-			let hit := eg_lookup_node(seen, cn)
-			if (hit.fst == "Some") {
-				let p2 := uf_union(parent, cid, hit.snd)
-				eg_rebuild_go(p2, seen, nodes.tail)
-			} else {
-				eg_rebuild_go(parent, cons(pair(cn, cid), seen), nodes.tail)
-			}
-		}
+raw eg_canon_node : List(Tree) -> Tree -> Tree := {parent, node} =>
+	pair(node.fst, eg_canon_list(parent, node.snd))
 
-	/// Empty e-graph state: `pair(parent_map, pair(node_table, next_id))`.
-	eg_empty : Tree := pair([], pair([], zero))
+/// Lookup a canonical e-node in `nodes : List(Pair(node, cid))`.
+raw rec eg_lookup_node : List(Tree) -> Tree -> Tree := {nodes, key} =>
+	if (nodes.is_nil) { None }
+	else if (nodes.head.fst == key) { Some(nodes.head.snd) }
+	else { eg_lookup_node(nodes.tail, key) }
 
-	/// Add an e-node `pair(op, child_ids)` to the e-graph, returning `pair(egraph', cid)`.
-	eg_add_node : Tree -> Tree -> Tree := {eg, node} => {
-		let (parent, nodes, next_id) := eg
-		let cn := eg_canon_node(parent, node)
-		let hit := eg_lookup_node(nodes, cn)
-		if (hit.fst == "Some") { pair(eg, uf_find(parent, hit.snd)) }
-		else {
-			let id := next_id
-			let eg2 := pair(parent, pair(cons(pair(cn, id), nodes), succ(id)))
-			pair(eg2, id)
+/// Single congruence rebuild pass over `nodes`: merges any two e-classes that share a
+/// canonical e-node after prior unions.
+raw rec eg_rebuild_go : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, seen, nodes} =>
+	if (nodes.is_nil) { parent }
+	else {
+		let cn := eg_canon_node(parent, nodes.head.fst)
+		let cid := uf_find(parent, nodes.head.snd)
+		let hit := eg_lookup_node(seen, cn)
+		if (hit.fst == "Some") {
+			let p2 := uf_union(parent, cid, hit.snd)
+			eg_rebuild_go(p2, seen, nodes.tail)
+		} else {
+			eg_rebuild_go(parent, cons(pair(cn, cid), seen), nodes.tail)
 		}
 	}
 
-	/// Merge two e-classes in `eg` and run congruence closure rebuild.
-	eg_merge : Tree -> Tree -> Tree -> Tree := {eg, a, b} => {
-		let (parent, nodes, next_id) := eg
-		let p1 := uf_union(parent, a, b)
-		let p2 := eg_rebuild_go(p1, [], nodes)
-		pair(p2, pair(nodes, next_id))
+/// Empty e-graph state: `pair(parent_map, pair(node_table, next_id))`.
+raw eg_empty : Tree := pair([], pair([], zero))
+
+/// Add an e-node `pair(op, child_ids)` to the e-graph, returning `pair(egraph', cid)`.
+raw eg_add_node : Tree -> Tree -> Tree := {eg, node} => {
+	let (parent, nodes, next_id) := eg
+	let cn := eg_canon_node(parent, node)
+	let hit := eg_lookup_node(nodes, cn)
+	if (hit.fst == "Some") { pair(eg, uf_find(parent, hit.snd)) }
+	else {
+		let id := next_id
+		let eg2 := pair(parent, pair(cons(pair(cn, id), nodes), succ(id)))
+		pair(eg2, id)
+	}
+}
+
+/// Merge two e-classes in `eg` and run congruence closure rebuild.
+raw eg_merge : Tree -> Tree -> Tree -> Tree := {eg, a, b} => {
+	let (parent, nodes, next_id) := eg
+	let p1 := uf_union(parent, a, b)
+	let p2 := eg_rebuild_go(p1, [], nodes)
+	pair(p2, pair(nodes, next_id))
+}
+
+/// Check equivalence of two e-class ids in `eg`.
+raw eg_equiv : Tree -> Tree -> Tree -> Bool := {eg, a, b} =>
+	uf_same(eg.fst, a, b)
+
+// ---- Self-Hosted Rewrite-Rule E-Graph Saturation & Cost Extraction
+// Terms: `pair(op, children)` where `children : List(Term)`.
+// Patterns: `pair("PVar", name)` or `pair("PNode", pair(op, arg_pats))`.
+// Rules: `pair(lhs_pat, rhs_pat)`.
+
+raw eg_pvar : Tree -> Tree := {name} => pair("PVar", name)
+raw eg_pnode : Tree -> List(Tree) -> Tree := {op, args} => pair("PNode", pair(op, args))
+raw eg_rule : Tree -> Tree -> Tree := {lhs, rhs} => pair(lhs, rhs)
+
+/// Intern a recursive term `pair(op, children)` into `eg`, returning `pair(eg', cid)`.
+raw rec eg_add_term : Tree -> Tree -> Tree := {eg, term} => {
+	let r_ch := fix({go, cur_eg, xs} =>
+		if (xs.is_nil) { pair(cur_eg, []) }
+		else {
+			let r1 := eg_add_term(cur_eg, xs.head)
+			let r2 := go(r1.fst, xs.tail)
+			pair(r2.fst, cons(r1.snd, r2.snd))
+		})(eg, term.snd)
+	eg_add_node(r_ch.fst, pair(term.fst, r_ch.snd))
+}
+
+/// Lookup binding `name` in substitution `subst : List(Pair(name, cid))`.
+raw rec eg_sub_get : List(Tree) -> Tree -> Tree := {sub, name} =>
+	if (sub.is_nil) { None }
+	else if (sub.head.fst == name) { Some(sub.head.snd) }
+	else { eg_sub_get(sub.tail, name) }
+
+/// Return all canonical e-nodes belonging to e-class `target_cid`.
+raw rec eg_class_nodes : List(Tree) -> List(Tree) -> Tree -> List(Tree) := {parent, nodes, target} =>
+	if (nodes.is_nil) { [] }
+	else {
+		let cid := uf_find(parent, nodes.head.snd)
+		let rest := eg_class_nodes(parent, nodes.tail, target)
+		if (cid == target) { cons(eg_canon_node(parent, nodes.head.fst), rest) }
+		else { rest }
 	}
 
-	/// Check equivalence of two e-class ids in `eg`.
-	eg_equiv : Tree -> Tree -> Tree -> Bool := {eg, a, b} =>
-		uf_same(eg.fst, a, b)
-
-	// ---- Self-Hosted Rewrite-Rule E-Graph Saturation & Cost Extraction
-	// Terms: `pair(op, children)` where `children : List(Term)`.
-	// Patterns: `pair("PVar", name)` or `pair("PNode", pair(op, arg_pats))`.
-	// Rules: `pair(lhs_pat, rhs_pat)`.
-
-	eg_pvar : Tree -> Tree := {name} => pair("PVar", name)
-	eg_pnode : Tree -> List(Tree) -> Tree := {op, args} => pair("PNode", pair(op, args))
-	eg_rule : Tree -> Tree -> Tree := {lhs, rhs} => pair(lhs, rhs)
-
-	/// Intern a recursive term `pair(op, children)` into `eg`, returning `pair(eg', cid)`.
-	rec eg_add_term : Tree -> Tree -> Tree := {eg, term} => {
-		let r_ch := fix({go, cur_eg, xs} =>
-			if (xs.is_nil) { pair(cur_eg, []) }
+/// Match pattern `pat` against e-class `cid` under substitution `sub`, returning a list of extended substs.
+raw rec eg_ematch_pat : List(Tree) -> List(Tree) -> Tree -> Tree -> List(Tree) -> List(Tree) := {parent, nodes, pat, cid, sub} => {
+	let root := uf_find(parent, cid)
+	if (pat.fst == "PVar") {
+		let hit := eg_sub_get(sub, pat.snd)
+		if (hit.fst == "Some") {
+			if (uf_find(parent, hit.snd) == root) { [sub] } else { [] }
+		} else {
+			[cons(pair(pat.snd, root), sub)]
+		}
+	} else {
+		let (op, arg_pats) := pat.snd
+		let cnodes := eg_class_nodes(parent, nodes, root)
+		let match_args := fix({go_args, pats, cids, subs} =>
+			if (pats.is_nil) { if (cids.is_nil) { subs } else { [] } }
+			else if (cids.is_nil) { [] }
 			else {
-				let r1 := eg_add_term(cur_eg, xs.head)
-				let r2 := go(r1.fst, xs.tail)
+				let next_subs := fix({go_subs, ss} =>
+					if (ss.is_nil) { [] }
+					else { append(eg_ematch_pat(parent, nodes, pats.head, cids.head, ss.head), go_subs(ss.tail)) })(subs)
+				go_args(pats.tail, cids.tail, next_subs)
+			})
+		fix({go_nodes, ns} =>
+			if (ns.is_nil) { [] }
+			else {
+				let n := ns.head
+				let rest := go_nodes(ns.tail)
+				if (n.fst == op) { append(match_args(arg_pats, n.snd, [sub]), rest) }
+				else { rest }
+			})(cnodes)
+	}
+}
+
+/// Instantiate RHS pattern `pat` under substitution `sub` into `eg`, returning `pair(eg', cid)`.
+raw rec eg_instantiate : Tree -> Tree -> List(Tree) -> Tree := {eg, pat, sub} =>
+	if (pat.fst == "PVar") {
+		let hit := eg_sub_get(sub, pat.snd)
+		if (hit.fst == "Some") { pair(eg, uf_find(eg.fst, hit.snd)) }
+		else { pair(eg, zero) }
+	} else {
+		let (op, arg_pats) := pat.snd
+		let r := fix({go, cur_eg, ps} =>
+			if (ps.is_nil) { pair(cur_eg, []) }
+			else {
+				let r1 := eg_instantiate(cur_eg, ps.head, sub)
+				let r2 := go(r1.fst, ps.tail)
 				pair(r2.fst, cons(r1.snd, r2.snd))
-			})(eg, term.snd)
-		eg_add_node(r_ch.fst, pair(term.fst, r_ch.snd))
+			})(eg, arg_pats)
+		eg_add_node(r.fst, pair(op, r.snd))
 	}
 
-	/// Lookup binding `name` in substitution `subst : List(Pair(name, cid))`.
-	rec eg_sub_get : List(Tree) -> Tree -> Tree := {sub, name} =>
-		if (sub.is_nil) { None }
-		else if (sub.head.fst == name) { Some(sub.head.snd) }
-		else { eg_sub_get(sub.tail, name) }
-
-	/// Return all canonical e-nodes belonging to e-class `target_cid`.
-	rec eg_class_nodes : List(Tree) -> List(Tree) -> Tree -> List(Tree) := {parent, nodes, target} =>
-		if (nodes.is_nil) { [] }
-		else {
-			let cid := uf_find(parent, nodes.head.snd)
-			let rest := eg_class_nodes(parent, nodes.tail, target)
-			if (cid == target) { cons(eg_canon_node(parent, nodes.head.fst), rest) }
-			else { rest }
-		}
-
-	/// Match pattern `pat` against e-class `cid` under substitution `sub`, returning a list of extended substs.
-	rec eg_ematch_pat : List(Tree) -> List(Tree) -> Tree -> Tree -> List(Tree) -> List(Tree) := {parent, nodes, pat, cid, sub} => {
-		let root := uf_find(parent, cid)
-		if (pat.fst == "PVar") {
-			let hit := eg_sub_get(sub, pat.snd)
-			if (hit.fst == "Some") {
-				if (uf_find(parent, hit.snd) == root) { [sub] } else { [] }
-			} else {
-				[cons(pair(pat.snd, root), sub)]
-			}
-		} else {
-			let (op, arg_pats) := pat.snd
-			let cnodes := eg_class_nodes(parent, nodes, root)
-			let match_args := fix({go_args, pats, cids, subs} =>
-				if (pats.is_nil) { if (cids.is_nil) { subs } else { [] } }
-				else if (cids.is_nil) { [] }
-				else {
-					let next_subs := fix({go_subs, ss} =>
-						if (ss.is_nil) { [] }
-						else { append(eg_ematch_pat(parent, nodes, pats.head, cids.head, ss.head), go_subs(ss.tail)) })(subs)
-					go_args(pats.tail, cids.tail, next_subs)
-				})
-			fix({go_nodes, ns} =>
-				if (ns.is_nil) { [] }
-				else {
-					let n := ns.head
-					let rest := go_nodes(ns.tail)
-					if (n.fst == op) { append(match_args(arg_pats, n.snd, [sub]), rest) }
-					else { rest }
-				})(cnodes)
-		}
+/// Apply all matches `subs` of `rhs` to e-class `cid` in `eg`.
+raw rec eg_apply_matches : Tree -> Tree -> Tree -> List(Tree) -> Tree := {eg, cid, rhs, subs} =>
+	if (subs.is_nil) { eg }
+	else {
+		let r := eg_instantiate(eg, rhs, subs.head)
+		let eg2 := eg_merge(r.fst, cid, r.snd)
+		eg_apply_matches(eg2, cid, rhs, subs.tail)
 	}
 
-	/// Instantiate RHS pattern `pat` under substitution `sub` into `eg`, returning `pair(eg', cid)`.
-	rec eg_instantiate : Tree -> Tree -> List(Tree) -> Tree := {eg, pat, sub} =>
-		if (pat.fst == "PVar") {
-			let hit := eg_sub_get(sub, pat.snd)
-			if (hit.fst == "Some") { pair(eg, uf_find(eg.fst, hit.snd)) }
-			else { pair(eg, zero) }
-		} else {
-			let (op, arg_pats) := pat.snd
-			let r := fix({go, cur_eg, ps} =>
-				if (ps.is_nil) { pair(cur_eg, []) }
-				else {
-					let r1 := eg_instantiate(cur_eg, ps.head, sub)
-					let r2 := go(r1.fst, ps.tail)
-					pair(r2.fst, cons(r1.snd, r2.snd))
-				})(eg, arg_pats)
-			eg_add_node(r.fst, pair(op, r.snd))
-		}
+raw rec eg_list_has : List(Tree) -> Tree -> Bool := {xs, x} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == x) { true }
+	else { eg_list_has(xs.tail, x) }
 
-	/// Apply all matches `subs` of `rhs` to e-class `cid` in `eg`.
-	rec eg_apply_matches : Tree -> Tree -> Tree -> List(Tree) -> Tree := {eg, cid, rhs, subs} =>
-		if (subs.is_nil) { eg }
-		else {
-			let r := eg_instantiate(eg, rhs, subs.head)
-			let eg2 := eg_merge(r.fst, cid, r.snd)
-			eg_apply_matches(eg2, cid, rhs, subs.tail)
-		}
+/// Collect unique canonical e-class ids present in `eg`.
+raw rec eg_unique_classes : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, nodes, acc} =>
+	if (nodes.is_nil) { acc }
+	else {
+		let cid := uf_find(parent, nodes.head.snd)
+		if (eg_list_has(acc, cid)) { eg_unique_classes(parent, nodes.tail, acc) }
+		else { eg_unique_classes(parent, nodes.tail, cons(cid, acc)) }
+	}
 
-	rec eg_list_has : List(Tree) -> Tree -> Bool := {xs, x} =>
-		if (xs.is_nil) { false }
-		else if (xs.head == x) { true }
-		else { eg_list_has(xs.tail, x) }
+/// Apply one rewrite rule across all e-classes in `cids` (matching against snapshot `(snap_p, snap_n)`).
+raw rec eg_apply_rule_classes : Tree -> List(Tree) -> List(Tree) -> Tree -> List(Tree) -> Tree := {eg, snap_p, snap_n, rule, cids} =>
+	if (cids.is_nil) { eg }
+	else {
+		let cid := cids.head
+		let subs := eg_ematch_pat(snap_p, snap_n, rule.fst, cid, [])
+		let eg2 := eg_apply_matches(eg, cid, rule.snd, subs)
+		eg_apply_rule_classes(eg2, snap_p, snap_n, rule, cids.tail)
+	}
 
-	/// Collect unique canonical e-class ids present in `eg`.
-	rec eg_unique_classes : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, nodes, acc} =>
-		if (nodes.is_nil) { acc }
-		else {
-			let cid := uf_find(parent, nodes.head.snd)
-			if (eg_list_has(acc, cid)) { eg_unique_classes(parent, nodes.tail, acc) }
-			else { eg_unique_classes(parent, nodes.tail, cons(cid, acc)) }
-		}
+/// One saturation iteration applying every rule in `rules` over all current e-classes.
+raw rec eg_apply_rules : Tree -> List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) -> Tree := {eg, snap_p, snap_n, rules, cids} =>
+	if (rules.is_nil) { eg }
+	else {
+		let eg2 := eg_apply_rule_classes(eg, snap_p, snap_n, rules.head, cids)
+		eg_apply_rules(eg2, snap_p, snap_n, rules.tail, cids)
+	}
 
-	/// Apply one rewrite rule across all e-classes in `cids` (matching against snapshot `(snap_p, snap_n)`).
-	rec eg_apply_rule_classes : Tree -> List(Tree) -> List(Tree) -> Tree -> List(Tree) -> Tree := {eg, snap_p, snap_n, rule, cids} =>
-		if (cids.is_nil) { eg }
-		else {
-			let cid := cids.head
-			let subs := eg_ematch_pat(snap_p, snap_n, rule.fst, cid, [])
-			let eg2 := eg_apply_matches(eg, cid, rule.snd, subs)
-			eg_apply_rule_classes(eg2, snap_p, snap_n, rule, cids.tail)
-		}
-
-	/// One saturation iteration applying every rule in `rules` over all current e-classes.
-	rec eg_apply_rules : Tree -> List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) -> Tree := {eg, snap_p, snap_n, rules, cids} =>
-		if (rules.is_nil) { eg }
-		else {
-			let eg2 := eg_apply_rule_classes(eg, snap_p, snap_n, rules.head, cids)
-			eg_apply_rules(eg2, snap_p, snap_n, rules.tail, cids)
-		}
-
-	/// Saturate `eg` with `rules` until fixed point or `fuel` iterations expire.
-	rec eg_saturate : Tree -> List(Tree) -> Nat -> Tree := {eg, rules, fuel} =>
-		if (is_zero(fuel)) { eg }
-		else {
-			let (parent, nodes, _) := eg
-			let cids := eg_unique_classes(parent, nodes, [])
-			let eg2 := eg_apply_rules(eg, parent, nodes, rules, cids)
-			if (eg2 == eg) { eg } else { eg_saturate(eg2, rules, nat_pred(fuel)) }
-		}
-
-	// ---- Cost-based extraction (`eg_extract_best`)
-	/// Default per-operator self cost (mirrors `disp-egraph.ts` `defaultDispCost`).
-	eg_op_cost : Tree -> Nat := {op} =>
-		if (op == "nil" || op == "zero") { 1 }
-		else if (op == "succ" || op == "cons" || op == "dbl") { 2 }
-		else if (op == "add" || op == "sub" || op == "len") { 6 }
-		else if (op == "append") { 8 }
-		else if (op == "mul") { 12 }
-		else if (op == "map" || op == "filter") { 15 }
-		else if (op == "rev") { 20 }
-		else { 1 }
-
-	rec eg_cost_get : List(Tree) -> Tree -> Tree := {table, cid} =>
-		if (table.is_nil) { None }
-		else if (table.head.fst == cid) { Some(table.head.snd) }
-		else { eg_cost_get(table.tail, cid) }
-
-	rec eg_cost_put : List(Tree) -> Tree -> Tree -> List(Tree) := {table, cid, entry} =>
-		if (table.is_nil) { [pair(cid, entry)] }
-		else if (table.head.fst == cid) { cons(pair(cid, entry), table.tail) }
-		else { cons(table.head, eg_cost_put(table.tail, cid, entry)) }
-
-	rec eg_sum_child_costs : List(Tree) -> List(Tree) -> List(Tree) -> Tree := {parent, costs, chs} =>
-		if (chs.is_nil) { Some(0) }
-		else {
-			let h := eg_cost_get(costs, uf_find(parent, chs.head))
-			if (h.fst == "Some") {
-				let (hc, _) := h.snd
-				let tl := eg_sum_child_costs(parent, costs, chs.tail)
-				if (tl.fst == "Some") { Some(Nat.add(hc, tl.snd)) } else { None }
-			} else { None }
-		}
-
-	rec eg_cost_pass : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, costs, nodes} =>
-		if (nodes.is_nil) { costs }
-		else {
-			let cn := eg_canon_node(parent, nodes.head.fst)
-			let cid := uf_find(parent, nodes.head.snd)
-			let ch_sum := eg_sum_child_costs(parent, costs, cn.snd)
-			let costs2 :=
-				if (ch_sum.fst == "Some") {
-					let c := Nat.add(eg_op_cost(cn.fst), ch_sum.snd)
-					let cur := eg_cost_get(costs, cid)
-					if (cur.fst == "None") {
-						eg_cost_put(costs, cid, pair(c, cn))
-					} else {
-						let (cur_c, _) := cur.snd
-						if (Nat.lt(c, cur_c)) { eg_cost_put(costs, cid, pair(c, cn)) } else { costs }
-					}
-				} else { costs }
-			eg_cost_pass(parent, costs2, nodes.tail)
-		}
-
-	rec eg_cost_fix : List(Tree) -> List(Tree) -> List(Tree) -> Nat -> List(Tree) := {parent, nodes, costs, fuel} =>
-		if (is_zero(fuel)) { costs }
-		else {
-			let next := eg_cost_pass(parent, costs, nodes)
-			if (next == costs) { costs } else { eg_cost_fix(parent, nodes, next, nat_pred(fuel)) }
-		}
-
-	rec eg_build_term : List(Tree) -> List(Tree) -> Tree -> Nat -> Tree := {parent, costs, cid, fuel} =>
-		if (is_zero(fuel)) { pair("?", []) }
-		else {
-			let hit := eg_cost_get(costs, uf_find(parent, cid))
-			if (hit.fst == "Some") {
-				let (_, cn) := hit.snd
-				let nf := nat_pred(fuel)
-				let ch_terms := fix({go, cs} =>
-					if (cs.is_nil) { [] }
-					else { cons(eg_build_term(parent, costs, cs.head, nf), go(cs.tail)) })(cn.snd)
-				pair(cn.fst, ch_terms)
-			} else { pair("?", []) }
-		}
-
-	/// Extract the lowest-cost equivalent term for e-class `root_cid` in saturated `eg`.
-	eg_extract_best : Tree -> Tree -> Tree := {eg, root_cid} => {
+/// Saturate `eg` with `rules` until fixed point or `fuel` iterations expire.
+raw rec eg_saturate : Tree -> List(Tree) -> Nat -> Tree := {eg, rules, fuel} =>
+	if (is_zero(fuel)) { eg }
+	else {
 		let (parent, nodes, _) := eg
-		let costs := eg_cost_fix(parent, nodes, [], 16)
-		eg_build_term(parent, costs, root_cid, 32)
+		let cids := eg_unique_classes(parent, nodes, [])
+		let eg2 := eg_apply_rules(eg, parent, nodes, rules, cids)
+		if (eg2 == eg) { eg } else { eg_saturate(eg2, rules, nat_pred(fuel)) }
 	}
 
-	/// End-to-end self-hosted e-graph optimizer: intern `term`, saturate with `rules`, extract cheapest term.
-	eg_optimize_term : Tree -> List(Tree) -> Nat -> Tree := {term, rules, fuel} => {
-		let r := eg_add_term(eg_empty, term)
-		let sat := eg_saturate(r.fst, rules, fuel)
-		eg_extract_best(sat, r.snd)
+// ---- Cost-based extraction (`eg_extract_best`)
+/// Default per-operator self cost (mirrors `disp-egraph.ts` `defaultDispCost`).
+raw eg_op_cost : Tree -> Nat := {op} =>
+	if (op == "nil" || op == "zero") { 1 }
+	else if (op == "succ" || op == "cons" || op == "dbl") { 2 }
+	else if (op == "add" || op == "sub" || op == "len") { 6 }
+	else if (op == "append") { 8 }
+	else if (op == "mul") { 12 }
+	else if (op == "map" || op == "filter") { 15 }
+	else if (op == "rev") { 20 }
+	else { 1 }
+
+raw rec eg_cost_get : List(Tree) -> Tree -> Tree := {table, cid} =>
+	if (table.is_nil) { None }
+	else if (table.head.fst == cid) { Some(table.head.snd) }
+	else { eg_cost_get(table.tail, cid) }
+
+raw rec eg_cost_put : List(Tree) -> Tree -> Tree -> List(Tree) := {table, cid, entry} =>
+	if (table.is_nil) { [pair(cid, entry)] }
+	else if (table.head.fst == cid) { cons(pair(cid, entry), table.tail) }
+	else { cons(table.head, eg_cost_put(table.tail, cid, entry)) }
+
+raw rec eg_sum_child_costs : List(Tree) -> List(Tree) -> List(Tree) -> Tree := {parent, costs, chs} =>
+	if (chs.is_nil) { Some(0) }
+	else {
+		let h := eg_cost_get(costs, uf_find(parent, chs.head))
+		if (h.fst == "Some") {
+			let (hc, _) := h.snd
+			let tl := eg_sum_child_costs(parent, costs, chs.tail)
+			if (tl.fst == "Some") { Some(Nat.add(hc, tl.snd)) } else { None }
+		} else { None }
 	}
+
+raw rec eg_cost_pass : List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := {parent, costs, nodes} =>
+	if (nodes.is_nil) { costs }
+	else {
+		let cn := eg_canon_node(parent, nodes.head.fst)
+		let cid := uf_find(parent, nodes.head.snd)
+		let ch_sum := eg_sum_child_costs(parent, costs, cn.snd)
+		let costs2 :=
+			if (ch_sum.fst == "Some") {
+				let c := Nat.add(eg_op_cost(cn.fst), ch_sum.snd)
+				let cur := eg_cost_get(costs, cid)
+				if (cur.fst == "None") {
+					eg_cost_put(costs, cid, pair(c, cn))
+				} else {
+					let (cur_c, _) := cur.snd
+					if (Nat.lt(c, cur_c)) { eg_cost_put(costs, cid, pair(c, cn)) } else { costs }
+				}
+			} else { costs }
+		eg_cost_pass(parent, costs2, nodes.tail)
+	}
+
+raw rec eg_cost_fix : List(Tree) -> List(Tree) -> List(Tree) -> Nat -> List(Tree) := {parent, nodes, costs, fuel} =>
+	if (is_zero(fuel)) { costs }
+	else {
+		let next := eg_cost_pass(parent, costs, nodes)
+		if (next == costs) { costs } else { eg_cost_fix(parent, nodes, next, nat_pred(fuel)) }
+	}
+
+raw rec eg_build_term : List(Tree) -> List(Tree) -> Tree -> Nat -> Tree := {parent, costs, cid, fuel} =>
+	if (is_zero(fuel)) { pair("?", []) }
+	else {
+		let hit := eg_cost_get(costs, uf_find(parent, cid))
+		if (hit.fst == "Some") {
+			let (_, cn) := hit.snd
+			let nf := nat_pred(fuel)
+			let ch_terms := fix({go, cs} =>
+				if (cs.is_nil) { [] }
+				else { cons(eg_build_term(parent, costs, cs.head, nf), go(cs.tail)) })(cn.snd)
+			pair(cn.fst, ch_terms)
+		} else { pair("?", []) }
+	}
+
+/// Extract the lowest-cost equivalent term for e-class `root_cid` in saturated `eg`.
+raw eg_extract_best : Tree -> Tree -> Tree := {eg, root_cid} => {
+	let (parent, nodes, _) := eg
+	let costs := eg_cost_fix(parent, nodes, [], 16)
+	eg_build_term(parent, costs, root_cid, 32)
+}
+
+/// End-to-end self-hosted e-graph optimizer: intern `term`, saturate with `rules`, extract cheapest term.
+raw eg_optimize_term : Tree -> List(Tree) -> Nat -> Tree := {term, rules, fuel} => {
+	let r := eg_add_term(eg_empty, term)
+	let sat := eg_saturate(r.fst, rules, fuel)
+	eg_extract_best(sat, r.snd)
 }

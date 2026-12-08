@@ -13,110 +13,108 @@
 //       * refined functions `{x : A | P(x)} -> {y : B | Q(y)}` (`ref_cert_fn`)
 //   - Every emitted cert is verified by pinned `check_eff(H_IND, ...)` in `core/kernel.disp`!
 
-raw {
-	open use raw "../../core/primitives.disp"
-	open use raw "../../core/eff.disp"
-	open use raw "../../core/sym_machine.disp"
-	open use "../../core/kernel.disp"
-	open use raw "../enum.disp"
-	open use raw "auto.disp"
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "../enum.disp"
+raw open use raw "auto.disp"
 
-	let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [pair("enum_tag", "idx")]
 
-	// ---- 1. Refinement Predicate Vocabulary ----
+// ---- 1. Refinement Predicate Vocabulary ----
 
-	/// Core refinement type combinator (plain raw predicate — 0 floor effects!)
-	Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
+/// Core refinement type combinator (plain raw predicate — 0 floor effects!)
+raw Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
 
-	/// Standard liquid-style Nat predicates
-	Pos := {n} => is_fork(n) && is_leaf(n.fst)
-	Ge  := {k} => {n} => nat_le(k, n)
-	rec Even := {n} =>
-		if (is_zero(n)) { true }
-		else if (is_zero(nat_pred(n))) { false }
-		else { Even(nat_pred(nat_pred(n))) }
+/// Standard liquid-style Nat predicates
+raw Pos := {n} => is_fork(n) && is_leaf(n.fst)
+raw Ge  := {k} => {n} => nat_le(k, n)
+raw rec Even := {n} =>
+	if (is_zero(n)) { true }
+	else if (is_zero(nat_pred(n))) { false }
+	else { Even(nat_pred(nat_pred(n))) }
 
-	PosNat := Refine(Nat, Pos)
-	GeNat  := {k} => Refine(Nat, Ge(k))
-	EvenNat := Refine(Nat, Even)
+raw PosNat := Refine(Nat, Pos)
+raw GeNat  := {k} => Refine(Nat, Ge(k))
+raw EvenNat := Refine(Nat, Even)
 
-	/// Refinement descriptor AST for decidable liquid subtyping
-	export Enum.new("NatRef", <
-		RTop,           // any Nat
-		RPos,           // n >= 1
-		RGe : [Nat],    // n >= k
-		REven,          // Even(n)
-	>)
+/// Refinement descriptor AST for decidable liquid subtyping
+raw export Enum.new("NatRef", <
+	RTop,           // any Nat
+	RPos,           // n >= 1
+	RGe : [Nat],    // n >= k
+	REven,          // Even(n)
+>)
 
-	ref_nat_ty := {r} =>
-		match r {
-			NatRef.RTop => Nat,
-			NatRef.RPos => PosNat,
-			NatRef.RGe(k) => GeNat(k),
-			NatRef.REven => EvenNat,
-		}
-
-	/// Decidable refinement subtyping check (`r1 <: r2`)
-	ref_nat_sub := {r1, r2} =>
-		match r2 {
-			NatRef.RTop => true,
-			NatRef.RPos =>
-				match r1 {
-					NatRef.RPos => true,
-					NatRef.RGe(k) => not(is_zero(k)),
-					_ => false,
-				},
-			NatRef.RGe(k2) =>
-				match r1 {
-					NatRef.RGe(k1) => nat_le(k2, k1),
-					NatRef.RPos => nat_le(k2, 1),
-					NatRef.RTop => is_zero(k2),
-					NatRef.REven => is_zero(k2),
-				},
-			NatRef.REven =>
-				match r1 {
-					NatRef.REven => true,
-					_ => false,
-				},
-		}
-
-	// ---- 2. Certificate Generators (Checked by Pinned `H_IND`) ----
-
-	/// Generate a pure `H_PURE` cert that a concrete value `v` inhabits `Refine(A, P)`
-	ref_cert_val := {A, P, v} =>
-		if (Refine(A, P)(v) == true) { t(ProofOp.Pure_Check(512)) }
-		else { t }
-
-	ref_check_val := {A, P, v} => {
-		let pf_o := ref_cert_val(A, P, v)
-		if (is_stem(pf_o)) { check_eff(H_PURE, 1024, Refine(A, P), v, stem_child(pf_o)) }
-		else { false }
+raw ref_nat_ty := {r} =>
+	match r {
+		NatRef.RTop => Nat,
+		NatRef.RPos => PosNat,
+		NatRef.RGe(k) => GeNat(k),
+		NatRef.REven => EvenNat,
 	}
 
-	/// Generate an `H_IND` coercion cert `id : ref_nat_ty(r1) -> ref_nat_ty(r2)` whenever `ref_nat_sub(r1, r2)`
-	ref_cert_sub := {r1, r2} =>
-		if (ref_nat_sub(r1, r2)) {
-			auto_cert_row(ROW_IND, 5, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x)
-		}
-		else { t }
-
-	ref_check_sub := {r1, r2} => {
-		let pf_o := ref_cert_sub(r1, r2)
-		if (is_stem(pf_o)) {
-			check_eff(H_IND, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x, stem_child(pf_o))
-		}
-		else { false }
+/// Decidable refinement subtyping check (`r1 <: r2`)
+raw ref_nat_sub := {r1, r2} =>
+	match r2 {
+		NatRef.RTop => true,
+		NatRef.RPos =>
+			match r1 {
+				NatRef.RPos => true,
+				NatRef.RGe(k) => not(is_zero(k)),
+				_ => false,
+			},
+		NatRef.RGe(k2) =>
+			match r1 {
+				NatRef.RGe(k1) => nat_le(k2, k1),
+				NatRef.RPos => nat_le(k2, 1),
+				NatRef.RTop => is_zero(k2),
+				NatRef.REven => is_zero(k2),
+			},
+		NatRef.REven =>
+			match r1 {
+				NatRef.REven => true,
+				_ => false,
+			},
 	}
 
-	/// Generate an `H_IND` cert for any refined function `f : Refine(A, P) -> Refine(B, Q)`
-	ref_cert_fn := {A, P, B, Q, f} =>
-		auto_cert_row(ROW_IND, 5, 4096, Fn(Refine(A, P), Refine(B, Q)), f)
+// ---- 2. Certificate Generators (Checked by Pinned `H_IND`) ----
 
-	ref_check_fn := {A, P, B, Q, f} => {
-		let pf_o := ref_cert_fn(A, P, B, Q, f)
-		if (is_stem(pf_o)) {
-			check_eff(H_IND, 4096, Fn(Refine(A, P), Refine(B, Q)), f, stem_child(pf_o))
-		}
-		else { false }
+/// Generate a pure `H_PURE` cert that a concrete value `v` inhabits `Refine(A, P)`
+raw ref_cert_val := {A, P, v} =>
+	if (Refine(A, P)(v) == true) { t(ProofOp.Pure_Check(512)) }
+	else { t }
+
+raw ref_check_val := {A, P, v} => {
+	let pf_o := ref_cert_val(A, P, v)
+	if (is_stem(pf_o)) { check_eff(H_PURE, 1024, Refine(A, P), v, stem_child(pf_o)) }
+	else { false }
+}
+
+/// Generate an `H_IND` coercion cert `id : ref_nat_ty(r1) -> ref_nat_ty(r2)` whenever `ref_nat_sub(r1, r2)`
+raw ref_cert_sub := {r1, r2} =>
+	if (ref_nat_sub(r1, r2)) {
+		auto_cert_row(ROW_IND, 5, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x)
 	}
+	else { t }
+
+raw ref_check_sub := {r1, r2} => {
+	let pf_o := ref_cert_sub(r1, r2)
+	if (is_stem(pf_o)) {
+		check_eff(H_IND, 4096, Fn(ref_nat_ty(r1), ref_nat_ty(r2)), {x} => x, stem_child(pf_o))
+	}
+	else { false }
+}
+
+/// Generate an `H_IND` cert for any refined function `f : Refine(A, P) -> Refine(B, Q)`
+raw ref_cert_fn := {A, P, B, Q, f} =>
+	auto_cert_row(ROW_IND, 5, 4096, Fn(Refine(A, P), Refine(B, Q)), f)
+
+raw ref_check_fn := {A, P, B, Q, f} => {
+	let pf_o := ref_cert_fn(A, P, B, Q, f)
+	if (is_stem(pf_o)) {
+		check_eff(H_IND, 4096, Fn(Refine(A, P), Refine(B, Q)), f, stem_child(pf_o))
+	}
+	else { false }
 }
