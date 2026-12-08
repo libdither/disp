@@ -32,13 +32,13 @@ Option.unwrap_or : Implicit({A} => Option(A) -> A -> A) := {opt, dflt} =>
 	if (opt.fst == "Some") { opt.snd } else { dflt }
 
 Option.unwrap_or_else : Implicit({A} => Option(A) -> (Unit -> A) -> A) := {opt, mk} =>
-	if (opt.fst == "Some") { opt.snd } else { mk(t) }
+	if (opt.fst == "Some") { opt.snd } else { mk(unit) }
 
 Option.or : Implicit({A} => Option(A) -> Option(A) -> Option(A)) := {opt, alt} =>
 	if (opt.fst == "Some") { opt } else { alt }
 
 Option.or_else : Implicit({A} => Option(A) -> (Unit -> Option(A)) -> Option(A)) := {opt, mk} =>
-	if (opt.fst == "Some") { opt } else { mk(t) }
+	if (opt.fst == "Some") { opt } else { mk(unit) }
 
 Option.zip : Implicit({A} => Implicit({B} => Option(A) -> Option(B) -> Option(Pair(A, B)))) := {a, b} =>
 	if (a.fst == "Some") {
