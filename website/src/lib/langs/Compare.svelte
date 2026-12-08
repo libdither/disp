@@ -10,6 +10,7 @@
   import ClauseDots, { parseClauses, splitClause } from './ClauseDots.svelte'
   import AxisIcon from './AxisIcon.svelte'
   import History from './History.svelte'
+  import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import { AXIS_IDS, LEVEL_WORD, type Axis, type AxisId, type Lang, type LangsData, type Score } from './types'
 
   interface Props {
@@ -27,6 +28,12 @@
   let onlyAhead = $state(false)
   let query = $state('')
   let historyIdx = $state(-1)
+  // During an in-app page transition, .matrix-wrap clips at ~6–7 visible rows; defer
+  // off-screen rows past 7 until the view transition settles (SSR/no-JS renders all).
+  let renderLimit = $state(isInViewTransition() ? 7 : Infinity)
+  function flushAllRows(): void {
+    renderLimit = Infinity
+  }
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   function shortHistDate(iso: string): string {
@@ -83,6 +90,9 @@
     }
     return out
   })
+  const visibleRows = $derived(
+    renderLimit < rows.length && !query && !onlyAhead && !sortAxis ? rows.slice(0, renderLimit) : rows
+  )
 
   // click a column: highest first, then reversed, then back to survey order
   function sortBy(id: SortKey): void {
@@ -119,6 +129,22 @@
   onMount(() => {
     const want = new URLSearchParams(location.search).get('lang')?.split(',') ?? []
     for (const slug of want) if (langOf(slug)?.scored && !pickOf(slug)) toggle(slug, false)
+    if (renderLimit >= rows.length) return
+    let cancelled = false
+    let raf = 0
+    const pump = () => {
+      if (cancelled || renderLimit >= rows.length) return
+      if (isInViewTransition()) return
+      renderLimit = Math.min(rows.length, renderLimit + 5)
+      if (renderLimit < rows.length) raf = requestAnimationFrame(pump)
+      else renderLimit = Infinity
+    }
+    const cancelWait = afterViewTransition(pump)
+    return () => {
+      cancelled = true
+      cancelWait()
+      cancelAnimationFrame(raf)
+    }
   })
 
   const series = $derived<RadarSeries[]>([
@@ -230,7 +256,7 @@
         </span>
         <span class="hint"><strong>Hover for details</strong> · <strong>Click to sort</strong> · <strong>Check two to compare below</strong></span>
       </div>
-      <div class="matrix-wrap" onscroll={hideTip}>
+      <div class="matrix-wrap" onscroll={() => { hideTip(); flushAllRows() }}>
         <table class="matrix">
           <thead>
             <tr>
@@ -270,7 +296,7 @@
                 {/each}
               </tr>
             {/each}
-            {#each rows as lang (lang.slug)}
+            {#each visibleRows as lang (lang.slug)}
               {@const pick = pickOf(lang.slug)}
               <tr class:picked={!!pick} style:--row-color={pick ? SLOT_COLORS[pick.slot] : null}>
                 <th scope="row">
@@ -486,12 +512,18 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elev);
+    contain: layout paint;
   }
   table {
     border-collapse: separate;
     border-spacing: 0;
     width: 100%;
+    min-width: 42rem;
+    table-layout: fixed;
     font-size: 0.84rem;
+  }
+  th.name {
+    width: 13rem;
   }
   th,
   td {

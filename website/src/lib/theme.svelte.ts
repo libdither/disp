@@ -114,6 +114,9 @@ class ThemeStore {
     this.set(p === 'system' ? 'light' : p === 'light' ? 'dark' : p === 'dark' ? 'system' : 'dark')
   }
 
+  private blendTimer: ReturnType<typeof setTimeout> | undefined
+  private lastAppliedMix: number | null = null
+
   /// While a scrub drags the mix, the page follows the pointer with no easing.
   setScrubbing(on: boolean) {
     if (typeof document === 'undefined') return
@@ -149,8 +152,23 @@ class ThemeStore {
   private apply() {
     if (typeof document === 'undefined') return
     const el = document.documentElement
+    const nextMix = this.mix
+    const intermediate = nextMix > 0 && nextMix < 1
+    const animateBlend =
+      this.lastAppliedMix !== null &&
+      this.lastAppliedMix !== nextMix &&
+      !el.classList.contains('scrubbing')
+    if (animateBlend) {
+      el.classList.add('theme-blending')
+      void el.offsetWidth
+      clearTimeout(this.blendTimer)
+      this.blendTimer = setTimeout(() => el.classList.remove('theme-blending'), 950)
+    }
+    this.lastAppliedMix = nextMix
     el.dataset.theme = this.resolved
-    el.style.setProperty('--mix', String(this.mix))
+    el.style.setProperty('--mix', String(nextMix))
+    if (intermediate) el.dataset.themeMix = '1'
+    else delete el.dataset.themeMix
     el.dataset.style = this.style
     el.dataset.funny = this.funny ? '1' : '0'
   }

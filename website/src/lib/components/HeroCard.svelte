@@ -18,6 +18,7 @@
   import { disp } from '$lib/disp/client.svelte'
   import { landingExamples, EXAMPLE_STORAGE_KEY } from '$lib/disp/examples'
   import { encodeShared } from '$lib/disp/share'
+  import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
 
   interface Props {
     theatre?: boolean
@@ -34,6 +35,7 @@
   const canAutoRun = (doc: string) => disp.kernelLoaded || !/\buse\s+(?!raw\b)/.test(doc)
 
   let editor: EditorApi | undefined
+  let editorReady = $state(!isInViewTransition())
   let running = $state(false)
   let summary = $state<{ pass: number; total: number; ms: number } | null>(null)
   let runError = $state<string | null>(null)
@@ -72,11 +74,18 @@
   let preFlipTop: number | null = null
   $effect.pre(() => {
     void flipped
+    if (snap) {
+      preFlipTop = null
+      return
+    }
     preFlipTop = rootEl?.getBoundingClientRect().top ?? null
   })
   $effect(() => {
     void flipped
-    if (preFlipTop == null || !rootEl) return
+    if (snap || preFlipTop == null || !rootEl) {
+      preFlipTop = null
+      return
+    }
     const d = rootEl.getBoundingClientRect().top - preFlipTop
     preFlipTop = null
     if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: 'instant' as ScrollBehavior })
@@ -98,9 +107,10 @@
 
   function pickExample(id: string): void {
     const ex = landingExamples.find((e) => e.id === id)
-    if (!ex || !editor) return
+    if (!ex) return
     exampleId = id
-    editor.setDoc(ex.source)
+    editorReady = true
+    editor?.setDoc(ex.source)
     summary = null
     runError = null
     onEdit()
@@ -190,17 +200,22 @@
         editor?.setDoc(example.source)
       }
     } catch {}
-    void (async () => {
-      try {
-        await disp.init()
-        // Auto-run only when it is cheap (the precompiled kernel restored, or
-        // the example never opens it) — never spend a visitor's minute uninvited.
-        if (editor && canAutoRun(editor.getDoc())) await run()
-      } catch {
-        /* status chip already says 'dead' */
-      }
-    })()
+    const startEngine = () => {
+      editorReady = true
+      void (async () => {
+        try {
+          await disp.init()
+          // Auto-run only when it is cheap (the precompiled kernel restored, or
+          // the example never opens it) — never spend a visitor's minute uninvited.
+          if (editor && canAutoRun(editor.getDoc())) await run()
+        } catch {
+          /* status chip already says 'dead' */
+        }
+      })()
+    }
+    const cancelWait = isInViewTransition() ? afterViewTransition(startEngine) : (startEngine(), () => {})
     return () => {
+      cancelWait()
       clearTimeout(backTimer)
       clearTimeout(editTimer)
     }
@@ -256,13 +271,18 @@
         </a>
         {@render theatreButton()}
       </div>
-      <div class="editwrap">
-        <DispEditor
-          doc={hero.source}
-          onDocChange={onEdit}
-          onRunFile={() => void run()}
-          api={(a) => (editor = a)}
-        />
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="editwrap" onpointerdown={() => (editorReady = true)}>
+        {#if editorReady}
+          <DispEditor
+            doc={example.source}
+            onDocChange={onEdit}
+            onRunFile={() => void run()}
+            api={(a) => (editor = a)}
+          />
+        {:else}
+          <pre class="edit-fallback"><code>{example.source}</code></pre>
+        {/if}
       </div>
       {#if runError}
         <div class="errstrip" title={runError}>⚠ {runError}</div>
@@ -469,6 +489,18 @@
   }
   .editwrap :global(.cm-editor) {
     font-size: 13.5px;
+  }
+  .edit-fallback {
+    margin: 0;
+    padding: 0.75rem 1rem 0.75rem 2.6rem;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--fg);
+    background: var(--bg-code);
+    overflow: hidden;
+    height: 100%;
+    white-space: pre;
   }
   .errstrip {
     /* overlays the editor bottom: appearing/vanishing on fast rechecks must
