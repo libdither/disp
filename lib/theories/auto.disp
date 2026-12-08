@@ -1,7 +1,7 @@
 // ============================================================================
 // Auto Symbolic Cert-Generator (`lib/theories/auto.disp`) — UNTRUSTED
 // ============================================================================
-// Synthesizes compact `Eff` certificates (open-union scoped ops) for arbitrary `(T, v)`
+// Synthesizes compact `Eff` certificates (`ProofOp` union ops) for arbitrary `(T, v)`
 // declarations without manual proof scripts.
 //
 // ZERO TRUST: every generated `pf` MUST still pass the pinned `T_0` core verifier

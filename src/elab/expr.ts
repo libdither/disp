@@ -166,8 +166,13 @@ function exprToCirInner(
             || (orig.tag === "binder" && orig.body.tag === "sumType")
             || (c.tag === "lit" && isSchemaTree(c.t))
             || (c.tag === "app" && isSchemaHead(c))
-          if (isSchemaSide(aCir, e.f.x) || isSchemaSide(bCir, e.x)) {
+          const aIsSchema = isSchemaSide(aCir, e.f.x)
+          const bIsSchema = isSchemaSide(bCir, e.x)
+          if (aIsSchema && bIsSchema) {
             return cap(cap({ tag: "lit", t: mergeTree }, aCir), bCir)
+          }
+          if (aIsSchema !== bIsSchema) {
+            throw new Error(atSpan(e, "cannot combine an enum/effect schema with a non-schema using '+' — use '.schema' on both sides"))
           }
           return cap(cap(exprToCir(e.f.f, lookupEntry, resolveUse, sinks), aCir), bCir)
         }

@@ -796,5 +796,20 @@ raw {
       export Enum.new("DupB", < Check : [Bool] >)
       export Enum.new("DupAB", DupA.schema + DupB.schema)
     `)).toThrow(/Enum\.merge: duplicate variant 'Check'/)
+
+    // Mixing a schema and a non-schema with '+' fails cleanly
+    expect(load(`
+      export Enum.new("OnlyA", < Foo >)
+      bad_mix := OnlyA.schema + Nat
+    `)).toThrow(/cannot combine an enum\/effect schema with a non-schema/)
+
+    // Non-bijective Enum.equiv and Enum.either_equiv return clean EquivError tags
+    expect(load(`
+      export Enum.new("SubE", < A >)
+      export Enum.new("SupE", < A, B >)
+      bad_eq := Enum.equiv(SubE.schema, SupE.schema)
+      bad_ei := Enum.either_equiv(SubE.schema, SubE.schema, SupE.schema)
+      eq_err_ok : Eq(pair(bad_eq.fst, bad_ei.fst), pair("EquivError", "EquivError")) := t
+    `)).not.toThrow()
   }, 120000)
 })

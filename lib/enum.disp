@@ -258,18 +258,19 @@ raw {
 		else { [] }
 	}
 
-	/// Merge two non-recursive normalized `EnumSchema` payloads, failing on duplicate variant names.
+	/// Merge two non-recursive normalized `EnumSchema` payloads, failing on duplicate variant names or raw/checked mismatch.
 	let merge_flat_schemas :: {s1 : Tree, s2 : Tree} -> Tree :=> {
 		let (raw1, meta1, topt1, vs1) := s1
-		let (raw2, meta2, topt2, vs2) := s2
-		if let Stem(dup) = find_dup_variant(vs1, vs2) {
+		let (raw2, _meta2, topt2, vs2) := s2
+		if (raw1 != raw2) {
+			mk_schema_error("Enum.merge: cannot merge raw and checked schemas")
+		}
+		else if let Stem(dup) = find_dup_variant(vs1, vs2) {
 			mk_schema_error("Enum.merge: duplicate variant '".append(dup).append("' (use Enum.prefix to disambiguate)"))
 		}
 		else {
-			let is_raw := raw1 || raw2
-			let meta := if (raw1) { meta2 } else { meta1 }
 			let topt := if (is_stem(topt1) && topt1 == topt2) { topt1 } else { t }
-			mk_enum_schema(is_raw, meta, topt, vs1.append(vs2))
+			mk_enum_schema(raw1, meta1, topt, vs1.append(vs2))
 		}
 	}
 
@@ -394,31 +395,49 @@ raw {
 	/// Synthesize a split-injection `Prism(inj, proj)` from subset schema `sub_s` into superset schema `sup_s`.
 	/// Fast-paths `inj = {x} => x` whenever tags already match; compiles `proj` to a flat `if`-chain.
 	let build_prism :: {sub_s : Tree, sup_s : Tree} -> Tree :=> {
+		let sub_n := stem_child(normalize_schema(sub_s))
+		let sup_n := stem_child(normalize_schema(sup_s))
+		let is_rec := sub_n.fst == "RecEnumSchema" || sup_n.fst == "RecEnumSchema"
 		let sub_es := schema_tag_entries(sub_s)
 		let sup_es := schema_tag_entries(sup_s)
 		if let Stem(pairs) = match_tag_pairs(sub_es, sup_es) {
-			pair(mk_tag_inj(pairs), mk_tag_proj(pairs))
+			if (is_rec && not(all_tags_identical(pairs))) {
+				pair("PrismError", "Enum.prism: re-tagging recursive enum schemas requires matching tags")
+			}
+			else { pair(mk_tag_inj(pairs), mk_tag_proj(pairs)) }
 		}
 		else { pair("PrismError", "Enum.prism: source schema is not a subset of target schema") }
 	}
+
+	let is_prism_error :: {p : Tree} -> Bool :=> is_fork(p) && p.fst == "PrismError"
 
 	/// Synthesize a full `Equiv(S1, S2)` bijection `(to, from, left_inv, right_inv)` between two schemas with identical variant sets.
 	let build_equiv :: {s1 : Tree, s2 : Tree} -> Tree :=> {
 		let p12 := build_prism(s1, s2)
 		let p21 := build_prism(s2, s1)
-		pair(p12.fst, pair(p21.fst, pair({_a} => t, {_b} => t)))
+		if (is_prism_error(p12) || is_prism_error(p21)) {
+			pair("EquivError", "Enum.equiv: schemas must have the same variant set")
+		}
+		else { pair(p12.fst, pair(p21.fst, pair({_a} => t, {_b} => t))) }
 	}
 
 	/// Synthesize `Equiv(Either(A, B), AB)` connecting `A + B` (`Either`) with a flat enum union `AB = A.schema + B.schema`.
 	let build_either_equiv :: {s1 : Tree, s2 : Tree, sum_s : Tree} -> Tree :=> {
 		let p1 := build_prism(s1, sum_s)
 		let p2 := build_prism(s2, sum_s)
-		let to := {e} => if (e.fst == "Left") { p1.fst(e.snd) } else { p2.fst(e.snd) }
-		let from := {x} =>
-			if let Stem(a) = p1.snd(x) { pair("Left", a) }
-			else if let Stem(b) = p2.snd(x) { pair("Right", b) }
-			else { t }
-		pair(to, pair(from, pair({_a} => t, {_b} => t)))
+		let merged := merge_schemas(s1, s2)
+		let rev := if (stem_child(merged).fst == "SchemaError") { pair("PrismError", "") } else { build_prism(sum_s, merged) }
+		if (is_prism_error(p1) || is_prism_error(p2) || is_prism_error(rev)) {
+			pair("EquivError", "Enum.either_equiv: target schema must be the disjoint union of the two source schemas")
+		}
+		else {
+			let to := {e} => if (e.fst == "Left") { p1.fst(e.snd) } else { p2.fst(e.snd) }
+			let from := {x} =>
+				if let Stem(a) = p1.snd(x) { pair("Left", a) }
+				else if let Stem(b) = p2.snd(x) { pair("Right", b) }
+				else { t }
+			pair(to, pair(from, pair({_a} => t, {_b} => t)))
+		}
 	}
 
 	impl Prism {
@@ -489,7 +508,7 @@ raw {
 			cons(ctor_e, cons(pred_e, build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs.tail, succ(idx))))
 		}
 
-	let build_adt_rec_with_schema :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree, schema_val : Tree} -> Tree :=> {
+	let build_adt_rec_opt :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree, opt_schema : Tree} -> Tree :=> {
 		let ty := ADT({self} => retag_variants(tag_of, variants_fn(self), 0))
 		let vs := variants_fn(ty)
 		let vs_tagged := retag_variants(tag_of, vs, 0)
@@ -497,22 +516,17 @@ raw {
 		let entries := build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs, 0)
 		let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs_tagged, R)))
 		let ty_entry := bundle_entry(type_name, ty, t, [])
-		let schema_entry := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
 		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), pair("Some", elim_ty), [])
-		bundle(cons(ty_entry, cons(schema_entry, entries.append([elim_entry]))))
+		let body := entries.append([elim_entry])
+		if let Stem(schema_val) = opt_schema {
+			let schema_entry := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			bundle(cons(ty_entry, cons(schema_entry, body)))
+		}
+		else { bundle(cons(ty_entry, body)) }
 	}
 
-	let build_adt_rec :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree} -> Tree :=> {
-		let ty := ADT({self} => retag_variants(tag_of, variants_fn(self), 0))
-		let vs := variants_fn(ty)
-		let vs_tagged := retag_variants(tag_of, vs, 0)
-		let dot_prefix := type_name.append(".")
-		let entries := build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs, 0)
-		let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs_tagged, R)))
-		let ty_entry := bundle_entry(type_name, ty, t, [])
-		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), pair("Some", elim_ty), [])
-		bundle(cons(ty_entry, entries.append([elim_entry])))
-	}
+	let build_adt_rec :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree} -> Tree :=>
+		build_adt_rec_opt(tag_of, ADT, Implicit, Pi, Bool, type_name, variants_fn, t)
 
 	let rec nth_elem :: {xs : List(Tree), idx : Nat, dflt : Tree} -> Tree :=>
 		if (xs.is_nil) { dflt }
@@ -605,7 +619,7 @@ raw {
 			}
 			else {
 				let (ADTT, ImpT, PiT, BoolT) := meta
-				build_adt_rec_with_schema(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs, schema_val)
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs, t(schema_val))
 			}
 		}
 		else {
@@ -623,10 +637,10 @@ raw {
 			}
 			else {
 				let (ADTT, ImpT, PiT, BoolT) := meta
-				build_adt_rec_with_schema(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => {
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => {
 					let (_, _, _, svs) := stem_child(mk_spec(self)).snd
 					svs
-				}, schema_val)
+				}, t(schema_val))
 			}
 		}
 	}

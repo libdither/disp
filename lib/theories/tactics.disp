@@ -2,10 +2,10 @@
 // Progressive Effect-Peeling Tactics (`lib/theories/tactics.disp`)
 // ============================================================================
 // Untrusted high-level proof tactics implemented as algebraic effect operations
-// peeled progressively into primitive `core/kernel.disp` scoped ops via `peel`.
+// peeled progressively into primitive `core/kernel.disp` `ProofOp` ops via `peel`.
 //
 // Example progressive stack:
-//   pf_user  (uses TacOp.ByBool, TacOp.ByNat, PureOp.*, PiOp.*, IndOp.*)
+//   pf_user  (uses TacOp.ByBool, TacOp.ByNat, ProofOp.*)
 //     |> peel(peel_bool)   -- eliminates ByBool
 //     |> peel(peel_nat)    -- eliminates ByNat
 //     |> check_eff(H_FULL) -- verified by pinned T_0 kernel!
