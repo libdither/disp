@@ -11,6 +11,7 @@ raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/eff.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
+raw open use raw "../early.disp"
 
 raw let leaf_k := {pf} => {_} => pf
 raw let branch2 := {pt, pf} => {b} => if (is_leaf(b)) { pt } else { pf }
@@ -115,25 +116,16 @@ raw let inspect_hyp_branch := {fl, env0, steps, m0} => {
 /// splits sub-triage scrutinees (`Nat` head `is_leaf(l)`, `Bool` stem child `is_leaf(c)`),
 /// and emits `StepHyp` to learn `LPred`/`LEq` facts.
 raw let rec refine_pred_hyp := {u, P, depth, fl, ctx, cont} => {
-	let split_sub := {u_p, P_p, u_s, d, f, c} => {
+	let split_sub := {u_p, P_p, u_s, d, f, c} => Early.run({
 		let n := c.next
 		let c0 := Ctx.new(cons(Layer.LSubst(u_s, v_leaf), c.env), n)
 		let c1 := Ctx.new(cons(Layer.LSubst(u_s, v_stem(v_sym(n))), c.env), succ(n))
 		let c2 := Ctx.new(cons(Layer.LSubst(u_s, v_fork(v_sym(n), v_sym(succ(n)))), c.env), succ(succ(n)))
-		let r0 := refine_pred_hyp(u_p, P_p, nat_pred(d), f, c0, cont)
-		if (is_stem(r0)) {
-			let r1 := refine_pred_hyp(u_p, P_p, nat_pred(d), f, c1, cont)
-			if (is_stem(r1)) {
-				let r2 := refine_pred_hyp(u_p, P_p, nat_pred(d), f, c2, cont)
-				if (is_stem(r2)) {
-					t(ProofOp.Pure_Split(u_s).with_k(branch3(stem_child(r0), stem_child(r1), stem_child(r2))))
-				}
-				else { t }
-			}
-			else { t }
-		}
-		else { t }
-	}
+		r0 <- Early.unwrap_stem(refine_pred_hyp(u_p, P_p, nat_pred(d), f, c0, cont), t)
+		r1 <- Early.unwrap_stem(refine_pred_hyp(u_p, P_p, nat_pred(d), f, c1, cont), t)
+		r2 <- Early.unwrap_stem(refine_pred_hyp(u_p, P_p, nat_pred(d), f, c2, cont), t)
+		Eff.pure(t(ProofOp.Pure_Split(u_s).with_k(branch3(r0, r1, r2))))
+	})
 	let finish_br := {dead, env2, tr_o} =>
 		if (dead) { t(eff_pure(t)) }
 		else if (not(is_zero(fl)) && not(is_zero(depth)) && is_stem(tr_o)) {
@@ -157,9 +149,10 @@ raw let rec refine_pred_hyp := {u, P, depth, fl, ctx, cont} => {
 			}
 			else if (is_nil(st) && (is_tree_eq_call(q) || v_is_sym(w))) {
 				let env1 := learn_stuck(ctx.env, q, w)
-				let r := cont(Ctx.new(env1, ctx.next))
-				if (is_stem(r)) { t(ProofOp.Pure_StepHyp(u, P, fl).with_k(leaf_k(stem_child(r)))) }
-				else { t }
+				Early.run({
+					r <- Early.unwrap_stem(cont(Ctx.new(env1, ctx.next)), t)
+					Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(leaf_k(r))))
+				})
 			}
 			else if (not(is_zero(fl)) && is_tree_eq_call(q) &&
 				not(v_is_opaque(ctx.env, tree_eq_lhs(q))) && not(v_is_opaque(ctx.env, w))) {
@@ -168,49 +161,37 @@ raw let rec refine_pred_hyp := {u, P, depth, fl, ctx, cont} => {
 				let next_d := if (v_is_conc(a) || v_is_conc(b)) { depth } else if (is_zero(depth)) { 0 } else { nat_pred(depth) }
 				if (not(v_is_conc(a) || v_is_conc(b)) && is_zero(depth)) { cont(ctx) }
 				else {
-					let ct := Ctx.new(assume_eq_pair(ctx.env, a, b), ctx.next)
-					let cf := Ctx.new(cons(Layer.LNeq(a, b), ctx.env), ctx.next)
-					let rt := refine_pred_hyp(u, P, next_d, nat_pred(fl), ct, cont)
-					if (is_stem(rt)) {
-						let rf := refine_pred_hyp(u, P, next_d, nat_pred(fl), cf, cont)
-						if (is_stem(rf)) {
-							t(ProofOp.Pure_SplitEq(a, b).with_k(branch2(stem_child(rt), stem_child(rf))))
-						}
-						else { t }
-					}
-					else { t }
+					Early.run({
+						let ct := Ctx.new(assume_eq_pair(ctx.env, a, b), ctx.next)
+						let cf := Ctx.new(cons(Layer.LNeq(a, b), ctx.env), ctx.next)
+						rt <- Early.unwrap_stem(refine_pred_hyp(u, P, next_d, nat_pred(fl), ct, cont), t)
+						rf <- Early.unwrap_stem(refine_pred_hyp(u, P, next_d, nat_pred(fl), cf, cont), t)
+						Eff.pure(t(ProofOp.Pure_SplitEq(a, b).with_k(branch2(rt, rf))))
+					})
 				}
 			}
 			else if (not(is_nil(st))) {
 				let (fr, rest_st) := st
 				if (MFrame.is_f_res(fr) && fr.snd == v_conc(cond)) {
-					let env_t := learn_stuck(ctx.env, q, w)
-					let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, m_deliver_inv(rest_st, v_conc(cond_t)))
-					let (pf_dead, env_f2, tr_f) := inspect_hyp_branch(fl, ctx.env, fl, m_deliver_inv(rest_st, v_conc(cond_f)))
-					let rt := finish_br(pt_dead, env_t2, tr_t)
-					if (is_stem(rt)) {
-						let rf := finish_br(pf_dead, env_f2, tr_f)
-						if (is_stem(rf)) {
-							t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(stem_child(rt), stem_child(rf))))
-						}
-						else { t }
-					}
-					else { t }
+					Early.run({
+						let env_t := learn_stuck(ctx.env, q, w)
+						let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, m_deliver_inv(rest_st, v_conc(cond_t)))
+						let (pf_dead, env_f2, tr_f) := inspect_hyp_branch(fl, ctx.env, fl, m_deliver_inv(rest_st, v_conc(cond_f)))
+						rt <- Early.unwrap_stem(finish_br(pt_dead, env_t2, tr_t), t)
+						rf <- Early.unwrap_stem(finish_br(pf_dead, env_f2, tr_f), t)
+						Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(rt, rf))))
+					})
 				}
 				else if (MFrame.is_f_res(fr) && is_sel_fn(fr.snd)) {
-					let sf := fr.snd
-					let env_t := learn_stuck(ctx.env, q, w)
-					let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, m_deliver_inv(rest_st, v_left(v_left(sf))))
-					let (pf_dead, env_f2, tr_f) := inspect_hyp_branch(fl, ctx.env, fl, m_deliver_inv(rest_st, v_right(v_right(v_left(sf)))))
-					let rt := finish_br(pt_dead, env_t2, tr_t)
-					if (is_stem(rt)) {
-						let rf := finish_br(pf_dead, env_f2, tr_f)
-						if (is_stem(rf)) {
-							t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(stem_child(rt), stem_child(rf))))
-						}
-						else { t }
-					}
-					else { t }
+					Early.run({
+						let sf := fr.snd
+						let env_t := learn_stuck(ctx.env, q, w)
+						let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, m_deliver_inv(rest_st, v_left(v_left(sf))))
+						let (pf_dead, env_f2, tr_f) := inspect_hyp_branch(fl, ctx.env, fl, m_deliver_inv(rest_st, v_right(v_right(v_left(sf)))))
+						rt <- Early.unwrap_stem(finish_br(pt_dead, env_t2, tr_t), t)
+						rf <- Early.unwrap_stem(finish_br(pf_dead, env_f2, tr_f), t)
+						Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(rt, rf))))
+					})
 				}
 				else { cont(ctx) }
 			}
