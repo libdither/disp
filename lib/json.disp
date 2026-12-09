@@ -1,0 +1,168 @@
+// Self-contained JSON AST, printer, and recursive-descent parser (`lib/json.disp`).
+// Pure Disp over ASCII codepoint lists (`List(Nat)`), zero FFI; `Json` constructors, printer,
+// and parser follow the `raw` executable-spec idiom (`lib/x86/eval.disp`, `lib/syntax/sexp.disp`)
+// and are kernel-verified via roundtrip theorems in `lib/bench/verify_pilot.disp`.
+// lint-allow-file(no-tree-type)
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "option.disp"
+raw open use raw "enum.disp"
+
+raw export Enum.new("Json", <
+	Null
+	Bool : [Bool]
+	Num  : [Nat]
+	Str  : [List(Nat)]
+	Arr  : [List(Tree)]
+	Obj  : [List(Pair(List(Nat), Tree))]
+>)
+
+raw export Enum.new("JsonRes", <
+	Ok  : [Tree]
+	Err : [List(Nat)]
+>)
+
+raw let ok_v := JsonRes.Ok
+raw let err_v := JsonRes.Err
+
+raw let rec nat_add_j := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_j(nat_pred(a), b)) }
+raw let rec nat_sub_j := {a, b} =>
+	if (is_zero(b)) { a } else if (is_zero(a)) { 0 } else { nat_sub_j(nat_pred(a), nat_pred(b)) }
+raw let rec nat_mul_j := {a, b} => if (is_zero(a)) { 0 } else { nat_add_j(b, nat_mul_j(nat_pred(a), b)) }
+
+raw let is_digit := {c} => nat_le(48, c) && nat_le(c, 57)
+
+raw let rec skip_ws := {cs} =>
+	if (cs.is_nil) { [] }
+	else {
+		let c := cs.head
+		if (c == 32 || c == 9 || c == 10 || c == 13) { skip_ws(cs.tail) }
+		else { cs }
+	}
+
+raw let rec starts_with := {pref, cs} =>
+	if (pref.is_nil) { Some(cs) }
+	else if (cs.is_nil) { None }
+	else if (pref.head == cs.head) { starts_with(pref.tail, cs.tail) }
+	else { None }
+
+raw let rec divmod10 := {n, q} =>
+	if (nat_le(10, n)) { divmod10(nat_sub_j(n, 10), succ(q)) }
+	else { pair(q, n) }
+
+raw let rec nat_to_digits := {n, acc} =>
+	if (is_zero(n)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q, r) := divmod10(n, 0)
+		nat_to_digits(q, cons(nat_add_j(48, r), acc))
+	}
+
+raw let quote_str := {s} => append([34], append(s, [34]))
+
+raw let rec print_arr := {pr, xs} =>
+	if (xs.is_nil) { [] }
+	else if (xs.tail.is_nil) { pr(xs.head) }
+	else { append(pr(xs.head), cons(44, print_arr(pr, xs.tail))) }
+
+raw let rec print_obj := {pr, xs} =>
+	if (xs.is_nil) { [] }
+	else {
+		let (k, v) := xs.head
+		let kv := append(quote_str(k), cons(58, pr(v)))
+		if (xs.tail.is_nil) { kv }
+		else { append(kv, cons(44, print_obj(pr, xs.tail))) }
+	}
+
+/// Serialize a `Json` value to compact ASCII JSON text.
+raw rec Json.print :: {j : Tree} -> List(Nat) :=>
+	match j {
+		Null => "null",
+		Bool(b) => if (b) { "true" } else { "false" },
+		Num(n) => nat_to_digits(n, []),
+		Str(s) => quote_str(s),
+		Arr(xs) => append([91], append(print_arr(Json.print, xs), [93])),
+		Obj(kvs) => append([123], append(print_obj(Json.print, kvs), [125])),
+		_ => "null",
+	}
+
+raw let rec parse_nat := {cs, acc} =>
+	if (cs.is_nil) { pair(acc, []) }
+	else if (is_digit(cs.head)) {
+		parse_nat(cs.tail, nat_add_j(nat_mul_j(acc, 10), nat_sub_j(cs.head, 48)))
+	} else { pair(acc, cs) }
+
+raw let rec parse_str := {cs, acc} =>
+	if (cs.is_nil) { err_v("unterminated string") }
+	else if (cs.head == 34) { ok_v(pair(reverse(acc), cs.tail)) }
+	else { parse_str(cs.tail, cons(cs.head, acc)) }
+
+raw let rec parse_arr := {pv, cs, acc} => {
+	let s := skip_ws(cs)
+	if (s.is_nil) { err_v("unterminated array") }
+	else if (s.head == 93) { ok_v(pair(Json.Arr(reverse(acc)), s.tail)) }
+	else if let Ok(item_rest) = pv(s) {
+		let (item, raw_rest) := item_rest
+		let rest := skip_ws(raw_rest)
+		let acc1 := cons(item, acc)
+		if (rest.is_nil) { err_v("unterminated array") }
+		else if (rest.head == 44) { parse_arr(pv, rest.tail, acc1) }
+		else if (rest.head == 93) { ok_v(pair(Json.Arr(reverse(acc1)), rest.tail)) }
+		else { err_v("expected , or ]") }
+	} else { err_v("bad array item") }
+}
+
+raw let rec parse_obj := {pv, cs, acc} => {
+	let s := skip_ws(cs)
+	if (s.is_nil) { err_v("unterminated object") }
+	else if (s.head == 125) { ok_v(pair(Json.Obj(reverse(acc)), s.tail)) }
+	else if (s.head != 34) { err_v("expected string key") }
+	else if let Ok(key_rest) = parse_str(s.tail, []) {
+		let (k, raw_after_k) := key_rest
+		let after_k := skip_ws(raw_after_k)
+		if (after_k.is_nil || after_k.head != 58) { err_v("expected :") }
+		else if let Ok(val_rest) = pv(after_k.tail) {
+			let (v, raw_rest) := val_rest
+			let rest := skip_ws(raw_rest)
+			let acc1 := cons(pair(k, v), acc)
+			if (rest.is_nil) { err_v("unterminated object") }
+			else if (rest.head == 44) { parse_obj(pv, rest.tail, acc1) }
+			else if (rest.head == 125) { ok_v(pair(Json.Obj(reverse(acc1)), rest.tail)) }
+			else { err_v("expected , or }") }
+		} else { err_v("bad object value") }
+	} else { err_v("bad object key") }
+}
+
+raw let rec parse_val := {raw_cs} => {
+	let cs := skip_ws(raw_cs)
+	if (cs.is_nil) { err_v("unexpected eof") }
+	else if (cs.head == 110) {
+		if let Some(rest) = starts_with("null", cs) { ok_v(pair(Json.Null, rest)) }
+		else { err_v("bad null") }
+	} else if (cs.head == 116) {
+		if let Some(rest) = starts_with("true", cs) { ok_v(pair(Json.Bool(true), rest)) }
+		else { err_v("bad true") }
+	} else if (cs.head == 102) {
+		if let Some(rest) = starts_with("false", cs) { ok_v(pair(Json.Bool(false), rest)) }
+		else { err_v("bad false") }
+	} else if (cs.head == 34) {
+		if let Ok(str_rest) = parse_str(cs.tail, []) {
+			let (s, rest) := str_rest
+			ok_v(pair(Json.Str(s), rest))
+		} else { err_v("unterminated string") }
+	} else if (cs.head == 91) {
+		parse_arr(parse_val, cs.tail, [])
+	} else if (cs.head == 123) {
+		parse_obj(parse_val, cs.tail, [])
+	} else if (is_digit(cs.head)) {
+		let (n, rest) := parse_nat(cs, 0)
+		ok_v(pair(Json.Num(n), rest))
+	} else { err_v("unexpected token") }
+}
+
+/// Parse a JSON document, failing on trailing non-whitespace input.
+raw Json.parse :: {cs : List(Nat)} -> Tree :=>
+	if let Ok(val_rest) = parse_val(cs) {
+		let (v, rest) := val_rest
+		if (skip_ws(rest).is_nil) { ok_v(v) }
+		else { err_v("trailing input") }
+	} else { err_v("parse error") }

@@ -1,0 +1,4421 @@
+{
+  "generatedAt": "2026-12-09T16:26:03.991Z",
+  "metric": {
+    "name": "Fixed-Box Dominated Hypervolume",
+    "symbol": "HV_d^(1/d)",
+    "properties": [
+      "Strictly Pareto-compliant (Auger, Bader, Brockhoff & Zitzler, TCS 2012)",
+      "Independence of Irrelevant Alternatives (fixed per-task reference boxes)",
+      "Dimension-invariant 0–100% equivalent hypercube side length via d-th root",
+      "Multi-point intra-language Pareto frontiers (captures idiomatic-to-optimized curves)"
+    ]
+  },
+  "domains": [
+    {
+      "id": "d1",
+      "short": "D1 Num",
+      "label": "Numeric & Systems",
+      "status": "active",
+      "dims": 3,
+      "axes": "Wall Time × Working-Set RAM (+16MB floor) × Gzipped Code Size",
+      "source": "Debian Salsa CLBG data.csv (10 tasks)"
+    },
+    {
+      "id": "d2",
+      "short": "D2 Web",
+      "label": "Concurrent Web I/O & Tail Latency",
+      "status": "active",
+      "dims": 3,
+      "axes": "Throughput (req/s) × Avg Latency × Max Tail Latency",
+      "source": "TechEmpower Round 23 ph.json (761 realistic frameworks · json, fortune, db)"
+    },
+    {
+      "id": "d3",
+      "short": "D3 Dyn",
+      "label": "Dynamic Lifetimes, Trees & Parsing",
+      "status": "active",
+      "dims": 2,
+      "axes": "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
+      "source": "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 3-task pilot"
+    },
+    {
+      "id": "d4",
+      "short": "D4 Start",
+      "label": "Cold Startup & Minimal Footprint",
+      "status": "active",
+      "dims": 2,
+      "axes": "Cold Startup (ms) × Minimal RSS Memory (MB)",
+      "source": "PLB 2025 helloworld (pure startup + RAM; incremental vs release compile time planned as sub-axis)"
+    },
+    {
+      "id": "d5",
+      "short": "D5 Ver",
+      "label": "Formal Spec Verification & Trust (Tier 4)",
+      "status": "active",
+      "dims": 3,
+      "axes": "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed",
+      "source": "Vericoding (arXiv:2509.22908 Table 3, 12,504 specs) + kernel TCB audits + Disp 8-task pilot"
+    },
+    {
+      "id": "d6",
+      "short": "D6 Chg",
+      "label": "Change & Refactoring Locality",
+      "status": "deferred",
+      "dims": null,
+      "axes": "Planned: cross-language representation-swap & API evolution diff locality",
+      "source": "Deferred — no standardized 25-language corpus yet (zero synthetic estimates in v1)"
+    }
+  ],
+  "bounds": {
+    "d1": {
+      "memFloorMb": 16,
+      "memMaxMb": 1600,
+      "gzMinB": 100,
+      "gzMaxB": 4000,
+      "timeSpanX": 100,
+      "taskBestSec": {
+        "binarytrees": 1.007,
+        "fannkuchredux": 2.137,
+        "fasta": 0.778,
+        "knucleotide": 2.02,
+        "mandelbrot": 0.893,
+        "nbody": 2.037,
+        "pidigits": 0.714,
+        "regexredux": 0.784,
+        "revcomp": 0.44,
+        "spectralnorm": 0.391
+      }
+    },
+    "d2": {
+      "rpsFloorFrac": 0.005,
+      "latAvgMs": [
+        0.2,
+        100
+      ],
+      "latMaxMs": [
+        1,
+        500
+      ],
+      "taskBestRps": {
+        "json": 3118331,
+        "fortune": 1327379,
+        "db": 1372101
+      }
+    },
+    "d3": {
+      "memFloorMb": 8,
+      "memMaxMb": 800,
+      "timeSpanX": 100,
+      "taskBestMs": {
+        "lru": 94,
+        "merkletrees": 324,
+        "coro": 540,
+        "json_serde": 216
+      },
+      "plbNodeMs": {
+        "lru": 833,
+        "merkletrees": 455,
+        "coro": 1682,
+        "json_serde": 364
+      }
+    },
+    "d4": {
+      "startupMs": [
+        0.5,
+        500
+      ],
+      "minRamMb": [
+        0.5,
+        200
+      ]
+    },
+    "d5": {
+      "passPct": [
+        0,
+        100
+      ],
+      "tcbLoc": [
+        200,
+        5000000
+      ],
+      "verifSpeed": [
+        1,
+        50
+      ]
+    }
+  },
+  "sources": [
+    {
+      "domain": "Metric",
+      "name": "Auger, Bader, Brockhoff & Zitzler (TCS 2012)",
+      "url": "https://inria.hal.science/inria-00638989/document#page=3"
+    },
+    {
+      "domain": "D1",
+      "name": "Debian Salsa Computer Language Benchmarks Game (data.csv)",
+      "url": "https://salsa.debian.org/benchmarksgame-team/benchmarksgame/-/raw/master/public/data/data.csv"
+    },
+    {
+      "domain": "D2",
+      "name": "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)",
+      "url": "https://www.techempower.com/benchmarks/results/round23/ph.json"
+    },
+    {
+      "domain": "D3/D4",
+      "name": "Programming Language Benchmarks 2025",
+      "url": "https://programming-language-benchmarks.vercel.app/problem/lru"
+    },
+    {
+      "domain": "D5",
+      "name": "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)",
+      "url": "https://arxiv.org/pdf/2509.22908#page=9"
+    },
+    {
+      "domain": "Safety",
+      "name": "Chromium Memory Safety (~70% high-severity bugs)",
+      "url": "https://www.chromium.org/Home/chromium-security/memory-safety/"
+    }
+  ],
+  "languages": [
+    {
+      "id": "c",
+      "label": "C (gcc/clang)",
+      "family": "systems",
+      "tier": 0,
+      "tierNote": "Manual memory, UB allowed",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 79.9,
+      "execSafeHv": 79.9,
+      "univHv": 63.9,
+      "univSafeHv": 63.9,
+      "d1": {
+        "hv": 66.4,
+        "hv1pt": 60.3,
+        "subs": 108,
+        "fastestSpeed": 1.15,
+        "compactGz": 688,
+        "fastestGz": 1161,
+        "leanestMemMb": 47,
+        "geoMemMb": 55.7,
+        "frontierSS": [
+          [
+            688,
+            6.19
+          ],
+          [
+            709,
+            4.3
+          ],
+          [
+            763,
+            2.77
+          ],
+          [
+            812,
+            2.14
+          ],
+          [
+            971,
+            1.37
+          ],
+          [
+            984,
+            1.34
+          ],
+          [
+            1138,
+            1.17
+          ],
+          [
+            1161,
+            1.15
+          ]
+        ],
+        "frontierSM": [
+          [
+            47,
+            2.68
+          ],
+          [
+            47.1,
+            1.73
+          ],
+          [
+            52.1,
+            1.28
+          ],
+          [
+            54,
+            1.18
+          ],
+          [
+            55.3,
+            1.16
+          ],
+          [
+            55.7,
+            1.15
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 86.2,
+        "tasksCovered": 3,
+        "fws": 6,
+        "bestFortuneFw": "h2o",
+        "fortuneRps": 1226814,
+        "fortuneBestTailMs": 11.24,
+        "frontierWeb": [
+          [
+            11.24,
+            1226814
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": {
+        "hv": 87,
+        "startupMs": 1,
+        "minRamMb": 1.3
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "cpp",
+      "label": "C++ (g++)",
+      "family": "systems",
+      "tier": 0,
+      "tierNote": "Manual/RAII memory, UB allowed",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 79.5,
+      "execSafeHv": 79.5,
+      "univHv": 63.6,
+      "univSafeHv": 63.6,
+      "d1": {
+        "hv": 62.4,
+        "hv1pt": 51.1,
+        "subs": 55,
+        "fastestSpeed": 1.23,
+        "compactGz": 705,
+        "fastestGz": 1639,
+        "leanestMemMb": 52.7,
+        "geoMemMb": 62.5,
+        "frontierSS": [
+          [
+            705,
+            7.46
+          ],
+          [
+            746,
+            5.46
+          ],
+          [
+            814,
+            3.92
+          ],
+          [
+            1159,
+            1.68
+          ],
+          [
+            1314,
+            1.35
+          ],
+          [
+            1446,
+            1.24
+          ],
+          [
+            1531,
+            1.23
+          ]
+        ],
+        "frontierSM": [
+          [
+            52.7,
+            3.1
+          ],
+          [
+            54.8,
+            2.11
+          ],
+          [
+            55.8,
+            1.83
+          ],
+          [
+            61.2,
+            1.3
+          ],
+          [
+            62.4,
+            1.23
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 89.8,
+        "tasksCovered": 3,
+        "fws": 39,
+        "bestFortuneFw": "lithium-postgres",
+        "fortuneRps": 1073846,
+        "fortuneBestTailMs": 2.79,
+        "frontierWeb": [
+          [
+            2.79,
+            1042653
+          ],
+          [
+            6900,
+            1073846
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": {
+        "hv": 86.3,
+        "startupMs": 1,
+        "minRamMb": 1.4
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "zig",
+      "label": "Zig",
+      "family": "systems",
+      "tier": 0,
+      "tierNote": "Manual memory, debug safety checks, comptime",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 70,
+      "execSafeHv": 70,
+      "univHv": 56,
+      "univSafeHv": 56,
+      "d1": null,
+      "d2": {
+        "hv": 38,
+        "tasksCovered": 3,
+        "fws": 3,
+        "bestFortuneFw": "httpz",
+        "fortuneRps": 25360,
+        "fortuneBestTailMs": 73.94,
+        "frontierWeb": [
+          [
+            73.94,
+            25360
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 82.9,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 94,
+            "mb": 2.8,
+            "hv": 96.7,
+            "code": "1.zig",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 860,
+            "mb": 41,
+            "hv": 69.1,
+            "code": "1.zig",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 82.9,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 94,
+            "mb": 2.8,
+            "hv": 96.7,
+            "code": "1.zig",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 860,
+            "mb": 41,
+            "hv": 69.1,
+            "code": "1.zig",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 89.1,
+        "startupMs": 0.9,
+        "minRamMb": 1.1
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "rust",
+      "label": "Rust",
+      "family": "systems",
+      "tier": 3,
+      "tierNote": "Ownership + data-race safe (unsafe entries audited as T0)",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 80.7,
+      "execSafeHv": 80.4,
+      "univHv": 64.6,
+      "univSafeHv": 64.3,
+      "d1": {
+        "hv": 62.6,
+        "hv1pt": 55.1,
+        "subs": 60,
+        "fastestSpeed": 1.2,
+        "compactGz": 918,
+        "fastestGz": 1504,
+        "leanestMemMb": 52.2,
+        "geoMemMb": 55.6,
+        "frontierSS": [
+          [
+            918,
+            2.32
+          ],
+          [
+            938,
+            2.05
+          ],
+          [
+            977,
+            1.71
+          ],
+          [
+            1024,
+            1.53
+          ],
+          [
+            1076,
+            1.4
+          ],
+          [
+            1213,
+            1.29
+          ],
+          [
+            1381,
+            1.22
+          ],
+          [
+            1457,
+            1.2
+          ]
+        ],
+        "frontierSM": [
+          [
+            52.2,
+            1.79
+          ],
+          [
+            52.4,
+            1.35
+          ],
+          [
+            52.8,
+            1.23
+          ],
+          [
+            55.6,
+            1.2
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 93.4,
+        "tasksCovered": 3,
+        "fws": 43,
+        "bestFortuneFw": "may-minihttp",
+        "fortuneRps": 1327379,
+        "fortuneBestTailMs": 2.87,
+        "frontierWeb": [
+          [
+            2.87,
+            1075043
+          ],
+          [
+            3.81,
+            1114266
+          ],
+          [
+            5.2,
+            1115124
+          ],
+          [
+            8.16,
+            1327379
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 83.9,
+        "tasksCovered": 4,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 133,
+            "mb": 1.8,
+            "hv": 94,
+            "code": "0-unsafe.rs",
+            "safe": false
+          },
+          "merkletrees": {
+            "ms": 709,
+            "mb": 33.8,
+            "hv": 72.9,
+            "code": "1.rs",
+            "safe": true
+          },
+          "coro": {
+            "ms": 540,
+            "mb": 8.9,
+            "hv": 94,
+            "code": "3-m.rs",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 216,
+            "mb": 53,
+            "hv": 74.8,
+            "code": "5-i.rs",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 82.7,
+        "tasksCovered": 4,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 203,
+            "mb": 1.9,
+            "hv": 89.1,
+            "code": "1.rs",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 709,
+            "mb": 33.8,
+            "hv": 72.9,
+            "code": "1.rs",
+            "safe": true
+          },
+          "coro": {
+            "ms": 540,
+            "mb": 8.9,
+            "hv": 94,
+            "code": "3-m.rs",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 216,
+            "mb": 53,
+            "hv": 74.8,
+            "code": "5-i.rs",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 82.9,
+        "startupMs": 1.2,
+        "minRamMb": 1.8
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "go",
+      "label": "Go",
+      "family": "compiled-gc",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, static types, goroutines",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 78.5,
+      "execSafeHv": 78.1,
+      "univHv": 62.8,
+      "univSafeHv": 62.5,
+      "d1": {
+        "hv": 59.1,
+        "hv1pt": 54.1,
+        "subs": 46,
+        "fastestSpeed": 3.58,
+        "compactGz": 639,
+        "fastestGz": 963,
+        "leanestMemMb": 59.1,
+        "geoMemMb": 79.3,
+        "frontierSS": [
+          [
+            639,
+            12.8
+          ],
+          [
+            644,
+            10.4
+          ],
+          [
+            645,
+            10.27
+          ],
+          [
+            657,
+            9.2
+          ],
+          [
+            720,
+            6.33
+          ],
+          [
+            889,
+            3.63
+          ],
+          [
+            961,
+            3.58
+          ]
+        ],
+        "frontierSM": [
+          [
+            59.1,
+            7.46
+          ],
+          [
+            59.4,
+            5.45
+          ],
+          [
+            59.9,
+            4.98
+          ],
+          [
+            60.1,
+            4.91
+          ],
+          [
+            68.5,
+            3.74
+          ],
+          [
+            71.3,
+            3.64
+          ],
+          [
+            74.4,
+            3.59
+          ],
+          [
+            79.3,
+            3.58
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 83.5,
+        "tasksCovered": 3,
+        "fws": 43,
+        "bestFortuneFw": "fasthttp-prefork",
+        "fortuneRps": 959399,
+        "fortuneBestTailMs": 8.97,
+        "frontierWeb": [
+          [
+            8.97,
+            456085
+          ],
+          [
+            11.27,
+            959399
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 75,
+        "tasksCovered": 4,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 385,
+            "mb": 0.4,
+            "hv": 82.9,
+            "code": "3.go",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1027,
+            "mb": 35.4,
+            "hv": 68.9,
+            "code": "1.go",
+            "safe": true
+          },
+          "coro": {
+            "ms": 660,
+            "mb": 15.5,
+            "hv": 85.6,
+            "code": "1-m.go",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 259,
+            "mb": 149.3,
+            "hv": 62.7,
+            "code": "2-ffi.go",
+            "safe": false
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 73.3,
+        "tasksCovered": 4,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 385,
+            "mb": 0.4,
+            "hv": 82.9,
+            "code": "3.go",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1027,
+            "mb": 35.4,
+            "hv": 68.9,
+            "code": "1.go",
+            "safe": true
+          },
+          "coro": {
+            "ms": 660,
+            "mb": 15.5,
+            "hv": 85.6,
+            "code": "1-m.go",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 751,
+            "mb": 103.6,
+            "hv": 55.9,
+            "code": "1.go",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 96.5,
+        "startupMs": 0.8,
+        "minRamMb": 0.3
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "chapel",
+      "label": "Chapel",
+      "family": "systems",
+      "tier": 2,
+      "tierNote": "Memory-safe parallel/HPC static types",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 41.3,
+      "execSafeHv": 41.3,
+      "univHv": 33,
+      "univSafeHv": 33,
+      "d1": {
+        "hv": 61.4,
+        "hv1pt": 56,
+        "subs": 23,
+        "fastestSpeed": 2.01,
+        "compactGz": 607,
+        "fastestGz": 705,
+        "leanestMemMb": 83.1,
+        "geoMemMb": 99.3,
+        "frontierSS": [
+          [
+            607,
+            3.31
+          ],
+          [
+            608,
+            3.12
+          ],
+          [
+            631,
+            2.41
+          ],
+          [
+            649,
+            2.13
+          ],
+          [
+            705,
+            2.01
+          ]
+        ],
+        "frontierSM": [
+          [
+            83.1,
+            3.49
+          ],
+          [
+            83.4,
+            2.36
+          ],
+          [
+            83.6,
+            2.31
+          ],
+          [
+            99.3,
+            2.01
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": {
+        "hv": 19.6,
+        "tasksCovered": 1,
+        "unsafePresent": false,
+        "details": {
+          "coro": {
+            "ms": 2227,
+            "mb": 611.9,
+            "hv": 19.6,
+            "code": "1-m.chpl",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 19.6,
+        "tasksCovered": 1,
+        "unsafePresent": false,
+        "details": {
+          "coro": {
+            "ms": 2227,
+            "mb": 611.9,
+            "hv": 19.6,
+            "code": "1-m.chpl",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 42.8,
+        "startupMs": 10,
+        "minRamMb": 28.8
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "csharp",
+      "label": "C# (.NET / AOT)",
+      "family": "compiled-gc",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, static types, JIT + NativeAOT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 63.5,
+      "execSafeHv": 63.5,
+      "univHv": 50.8,
+      "univSafeHv": 50.8,
+      "d1": {
+        "hv": 58.1,
+        "hv1pt": 50.5,
+        "subs": 104,
+        "fastestSpeed": 1.82,
+        "compactGz": 685,
+        "fastestGz": 1440,
+        "leanestMemMb": 71.3,
+        "geoMemMb": 85.5,
+        "frontierSS": [
+          [
+            685,
+            12.58
+          ],
+          [
+            689,
+            11.5
+          ],
+          [
+            906,
+            3.84
+          ],
+          [
+            1097,
+            2.25
+          ],
+          [
+            1215,
+            1.99
+          ],
+          [
+            1283,
+            1.88
+          ],
+          [
+            1421,
+            1.82
+          ]
+        ],
+        "frontierSM": [
+          [
+            71.3,
+            3.59
+          ],
+          [
+            71.7,
+            2.42
+          ],
+          [
+            72.1,
+            2.26
+          ],
+          [
+            78.8,
+            1.82
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 79.4,
+        "tasksCovered": 3,
+        "fws": 31,
+        "bestFortuneFw": "aspnetcore",
+        "fortuneRps": 741878,
+        "fortuneBestTailMs": 10.08,
+        "frontierWeb": [
+          [
+            10.08,
+            173142
+          ],
+          [
+            11.48,
+            325364
+          ],
+          [
+            14.72,
+            741878
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 60.3,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 277,
+            "mb": 9.8,
+            "hv": 79.5,
+            "code": "2.cs",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 517,
+            "mb": 121.6,
+            "hv": 59.6,
+            "code": "2.cs",
+            "safe": true
+          },
+          "coro": {
+            "ms": 2078,
+            "mb": 50.7,
+            "hv": 63.3,
+            "code": "1-m.cs",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1486,
+            "mb": 232.2,
+            "hv": 39,
+            "code": "2.cs",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 60.3,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 277,
+            "mb": 9.8,
+            "hv": 79.5,
+            "code": "2.cs",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 517,
+            "mb": 121.6,
+            "hv": 59.6,
+            "code": "2.cs",
+            "safe": true
+          },
+          "coro": {
+            "ms": 2078,
+            "mb": 50.7,
+            "hv": 63.3,
+            "code": "1-m.cs",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1486,
+            "mb": 232.2,
+            "hv": 39,
+            "code": "2.cs",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 56.2,
+        "startupMs": 6.8,
+        "minRamMb": 9.5
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "java",
+      "label": "Java (JVM/Graal)",
+      "family": "jit",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, static types, HotSpot + Graal AOT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 51.5,
+      "execSafeHv": 51.5,
+      "univHv": 41.2,
+      "univSafeHv": 41.2,
+      "d1": {
+        "hv": 51.9,
+        "hv1pt": 43.4,
+        "subs": 49,
+        "fastestSpeed": 3.82,
+        "compactGz": 677,
+        "fastestGz": 1230,
+        "leanestMemMb": 104.6,
+        "geoMemMb": 146.7,
+        "frontierSS": [
+          [
+            677,
+            13.53
+          ],
+          [
+            678,
+            13.39
+          ],
+          [
+            717,
+            10.52
+          ],
+          [
+            911,
+            5.67
+          ],
+          [
+            1137,
+            3.98
+          ],
+          [
+            1156,
+            3.94
+          ],
+          [
+            1230,
+            3.82
+          ]
+        ],
+        "frontierSM": [
+          [
+            104.6,
+            11.74
+          ],
+          [
+            105.4,
+            9.37
+          ],
+          [
+            107,
+            8.14
+          ],
+          [
+            110.2,
+            6.96
+          ],
+          [
+            117.7,
+            5.64
+          ],
+          [
+            135,
+            4.07
+          ],
+          [
+            136.9,
+            3.98
+          ],
+          [
+            145.7,
+            3.83
+          ],
+          [
+            146.7,
+            3.82
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 91.4,
+        "tasksCovered": 3,
+        "fws": 133,
+        "bestFortuneFw": "vertx-postgres",
+        "fortuneRps": 1040600,
+        "fortuneBestTailMs": 4.11,
+        "frontierWeb": [
+          [
+            4.11,
+            1040600
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 35,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "merkletrees": {
+            "ms": 397,
+            "mb": 536.3,
+            "hv": 28.3,
+            "code": "1.java",
+            "safe": true
+          },
+          "coro": {
+            "ms": 2236,
+            "mb": 258.1,
+            "hv": 41.7,
+            "code": "1-m.java",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 35,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "merkletrees": {
+            "ms": 397,
+            "mb": 536.3,
+            "hv": 28.3,
+            "code": "1.java",
+            "safe": true
+          },
+          "coro": {
+            "ms": 2236,
+            "mb": 258.1,
+            "hv": 41.7,
+            "code": "1-m.java",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 27.7,
+        "startupMs": 62,
+        "minRamMb": 42.9
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "kotlin",
+      "label": "Kotlin",
+      "family": "jit",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, null-safe static types (JVM/Native)",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 71,
+      "execSafeHv": 71,
+      "univHv": 56.8,
+      "univSafeHv": 56.8,
+      "d1": null,
+      "d2": {
+        "hv": 87.1,
+        "tasksCovered": 3,
+        "fws": 42,
+        "bestFortuneFw": "vertx-web-kotlin-coroutines-postgres",
+        "fortuneRps": 826012,
+        "fortuneBestTailMs": 5.97,
+        "frontierWeb": [
+          [
+            5.97,
+            399007
+          ],
+          [
+            6.18,
+            826012
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 51.8,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 315,
+            "mb": 212.8,
+            "hv": 73.7,
+            "code": "2-m.kt",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 386,
+            "mb": 680.7,
+            "hv": 54.1,
+            "code": "1.kt",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1822,
+            "mb": 234.2,
+            "hv": 66.7,
+            "code": "2-m.kt",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1801,
+            "mb": 690,
+            "hv": 12.6,
+            "code": "1-m.kt",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 51.8,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 315,
+            "mb": 212.8,
+            "hv": 73.7,
+            "code": "2-m.kt",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 386,
+            "mb": 680.7,
+            "hv": 54.1,
+            "code": "1.kt",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1822,
+            "mb": 234.2,
+            "hv": 66.7,
+            "code": "2-m.kt",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1801,
+            "mb": 690,
+            "hv": 12.6,
+            "code": "1-m.kt",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 74.2,
+        "startupMs": 2.2,
+        "minRamMb": 3
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "ocaml",
+      "label": "OCaml",
+      "family": "functional",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, ML static types + ADTs",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 58.9,
+      "execSafeHv": 58.9,
+      "univHv": 47.1,
+      "univSafeHv": 47.1,
+      "d1": {
+        "hv": 55.3,
+        "hv1pt": 48.7,
+        "subs": 21,
+        "fastestSpeed": 5.07,
+        "compactGz": 599,
+        "fastestGz": 870,
+        "leanestMemMb": 69.7,
+        "geoMemMb": 131.4,
+        "frontierSS": [
+          [
+            599,
+            11.74
+          ],
+          [
+            600,
+            9.76
+          ],
+          [
+            686,
+            7
+          ],
+          [
+            869,
+            5.07
+          ]
+        ],
+        "frontierSM": [
+          [
+            69.7,
+            8.8
+          ],
+          [
+            71.6,
+            7.49
+          ],
+          [
+            75.1,
+            6.5
+          ],
+          [
+            85.8,
+            5.69
+          ],
+          [
+            97.5,
+            5.26
+          ],
+          [
+            123.4,
+            5.09
+          ],
+          [
+            131.4,
+            5.07
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 42.6,
+        "tasksCovered": 2,
+        "fws": 3,
+        "bestFortuneFw": null,
+        "fortuneRps": 0,
+        "fortuneBestTailMs": null,
+        "frontierWeb": []
+      },
+      "d3": {
+        "hv": 67.2,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 537,
+            "mb": 6.6,
+            "hv": 73.5,
+            "code": "1.ml",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1113,
+            "mb": 70.2,
+            "hv": 60.8,
+            "code": "1.ml",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 67.2,
+        "tasksCovered": 2,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 537,
+            "mb": 6.6,
+            "hv": 73.5,
+            "code": "1.ml",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1113,
+            "mb": 70.2,
+            "hv": 60.8,
+            "code": "1.ml",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 70.6,
+        "startupMs": 1.8,
+        "minRamMb": 5.1
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "haskell",
+      "label": "Haskell (GHC)",
+      "family": "functional",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, pure static types + typeclasses",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 2,
+      "execHv": 50.3,
+      "execSafeHv": 50.3,
+      "univHv": 40.2,
+      "univSafeHv": 40.2,
+      "d1": {
+        "hv": 54.8,
+        "hv1pt": 50.6,
+        "subs": 38,
+        "fastestSpeed": 2.94,
+        "compactGz": 796,
+        "fastestGz": 1239,
+        "leanestMemMb": 84.1,
+        "geoMemMb": 92.9,
+        "frontierSS": [
+          [
+            796,
+            11.63
+          ],
+          [
+            813,
+            8.85
+          ],
+          [
+            868,
+            5.8
+          ],
+          [
+            871,
+            5.72
+          ],
+          [
+            1047,
+            3.54
+          ],
+          [
+            1160,
+            2.99
+          ],
+          [
+            1239,
+            2.94
+          ]
+        ],
+        "frontierSM": [
+          [
+            84.1,
+            5.56
+          ],
+          [
+            85.8,
+            3.62
+          ],
+          [
+            86.8,
+            3.06
+          ],
+          [
+            92.9,
+            2.94
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 45.7,
+        "tasksCovered": 3,
+        "fws": 3,
+        "bestFortuneFw": "ihp",
+        "fortuneRps": 90448,
+        "fortuneBestTailMs": 47.96,
+        "frontierWeb": [
+          [
+            47.96,
+            90448
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "fsharp",
+      "label": "F# (.NET)",
+      "family": "functional",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, ML static types on .NET",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 2,
+      "execHv": 63.3,
+      "execSafeHv": 63.3,
+      "univHv": 50.6,
+      "univSafeHv": 50.6,
+      "d1": {
+        "hv": 48.1,
+        "hv1pt": 46.5,
+        "subs": 31,
+        "fastestSpeed": 3.84,
+        "compactGz": 743,
+        "fastestGz": 929,
+        "leanestMemMb": 167.1,
+        "geoMemMb": 179.5,
+        "frontierSS": [
+          [
+            743,
+            8.54
+          ],
+          [
+            745,
+            7.95
+          ],
+          [
+            749,
+            7.42
+          ],
+          [
+            794,
+            5.47
+          ],
+          [
+            907,
+            3.92
+          ],
+          [
+            929,
+            3.84
+          ]
+        ],
+        "frontierSM": [
+          [
+            167.1,
+            5.17
+          ],
+          [
+            168.1,
+            4.75
+          ],
+          [
+            170.4,
+            4.25
+          ],
+          [
+            173.5,
+            4.05
+          ],
+          [
+            179.5,
+            3.84
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 78.6,
+        "tasksCovered": 3,
+        "fws": 8,
+        "bestFortuneFw": "oxpecker",
+        "fortuneRps": 662119,
+        "fortuneBestTailMs": 10.49,
+        "frontierWeb": [
+          [
+            10.49,
+            536134
+          ],
+          [
+            11.64,
+            551924
+          ],
+          [
+            73.81,
+            662119
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "swift",
+      "label": "Swift",
+      "family": "compiled-gc",
+      "tier": 2,
+      "tierNote": "ARC memory-safe, static types",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 59.1,
+      "execSafeHv": 59.1,
+      "univHv": 47.3,
+      "univSafeHv": 47.3,
+      "d1": {
+        "hv": 53.3,
+        "hv1pt": 48.8,
+        "subs": 34,
+        "fastestSpeed": 4.34,
+        "compactGz": 669,
+        "fastestGz": 1054,
+        "leanestMemMb": 95.2,
+        "geoMemMb": 120.5,
+        "frontierSS": [
+          [
+            669,
+            13.62
+          ],
+          [
+            676,
+            12.61
+          ],
+          [
+            763,
+            8.41
+          ],
+          [
+            930,
+            5.06
+          ],
+          [
+            1013,
+            4.38
+          ],
+          [
+            1032,
+            4.34
+          ]
+        ],
+        "frontierSM": [
+          [
+            95.2,
+            8.16
+          ],
+          [
+            95.4,
+            6.92
+          ],
+          [
+            95.7,
+            6.56
+          ],
+          [
+            105,
+            4.89
+          ],
+          [
+            107.7,
+            4.65
+          ],
+          [
+            109.6,
+            4.52
+          ],
+          [
+            116.5,
+            4.36
+          ],
+          [
+            120.5,
+            4.34
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 55.6,
+        "tasksCovered": 3,
+        "fws": 11,
+        "bestFortuneFw": "hummingbird-postgres",
+        "fortuneRps": 57038,
+        "fortuneBestTailMs": 91.39,
+        "frontierWeb": [
+          [
+            91.39,
+            14801
+          ],
+          [
+            223.68,
+            57038
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": {
+        "hv": 68.5,
+        "startupMs": 2.2,
+        "minRamMb": 5.6
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "dart",
+      "label": "Dart (AOT/JIT)",
+      "family": "compiled-gc",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, sound null-safe static types",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 51.3,
+      "execSafeHv": 51.3,
+      "univHv": 41,
+      "univSafeHv": 41,
+      "d1": {
+        "hv": 53.6,
+        "hv1pt": 43.6,
+        "subs": 84,
+        "fastestSpeed": 5.45,
+        "compactGz": 584,
+        "fastestGz": 1023,
+        "leanestMemMb": 83,
+        "geoMemMb": 179.6,
+        "frontierSS": [
+          [
+            584,
+            25.57
+          ],
+          [
+            596,
+            18.03
+          ],
+          [
+            614,
+            14.96
+          ],
+          [
+            684,
+            9.59
+          ],
+          [
+            733,
+            7.89
+          ],
+          [
+            901,
+            5.83
+          ],
+          [
+            931,
+            5.69
+          ],
+          [
+            1023,
+            5.45
+          ]
+        ],
+        "frontierSM": [
+          [
+            83,
+            11.52
+          ],
+          [
+            83.6,
+            10.19
+          ],
+          [
+            84.9,
+            9.22
+          ],
+          [
+            89.6,
+            7.58
+          ],
+          [
+            100.5,
+            5.94
+          ],
+          [
+            103.4,
+            5.82
+          ],
+          [
+            109.9,
+            5.69
+          ],
+          [
+            146.4,
+            5.46
+          ],
+          [
+            179.6,
+            5.45
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 23.6,
+        "tasksCovered": 3,
+        "fws": 3,
+        "bestFortuneFw": "angel3",
+        "fortuneRps": 5928,
+        "fortuneBestTailMs": 50.57,
+        "frontierWeb": [
+          [
+            50.57,
+            5578
+          ],
+          [
+            74.94,
+            5928
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 62.1,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 489,
+            "mb": 9.1,
+            "hv": 73.2,
+            "code": "2.dart",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 324,
+            "mb": 63.8,
+            "hv": 72.4,
+            "code": "1.dart",
+            "safe": true
+          },
+          "coro": {
+            "ms": 4960,
+            "mb": 19.4,
+            "hv": 61.6,
+            "code": "1.dart",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1441,
+            "mb": 204.7,
+            "hv": 41.1,
+            "code": "1.dart",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 62.1,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 489,
+            "mb": 9.1,
+            "hv": 73.2,
+            "code": "2.dart",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 324,
+            "mb": 63.8,
+            "hv": 72.4,
+            "code": "1.dart",
+            "safe": true
+          },
+          "coro": {
+            "ms": 4960,
+            "mb": 19.4,
+            "hv": 61.6,
+            "code": "1.dart",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1441,
+            "mb": 204.7,
+            "hv": 41.1,
+            "code": "1.dart",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 66,
+        "startupMs": 3.5,
+        "minRamMb": 5.3
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "nim",
+      "label": "Nim",
+      "family": "systems",
+      "tier": 2,
+      "tierNote": "ARC/ORC memory-safe compiled static types",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 86.7,
+      "execSafeHv": 86.7,
+      "univHv": 69.4,
+      "univSafeHv": 69.4,
+      "d1": null,
+      "d2": {
+        "hv": 91.7,
+        "tasksCovered": 1,
+        "fws": 3,
+        "bestFortuneFw": null,
+        "fortuneRps": 0,
+        "fortuneBestTailMs": null,
+        "frontierWeb": []
+      },
+      "d3": {
+        "hv": 85.5,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 306,
+            "mb": 2.6,
+            "hv": 84.5,
+            "code": "2.nim",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 460,
+            "mb": 36.3,
+            "hv": 76.5,
+            "code": "1.nim",
+            "safe": true
+          },
+          "coro": {
+            "ms": 571,
+            "mb": 4.5,
+            "hv": 95.6,
+            "code": "6.nim",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 85.5,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 306,
+            "mb": 2.6,
+            "hv": 84.5,
+            "code": "2.nim",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 460,
+            "mb": 36.3,
+            "hv": 76.5,
+            "code": "1.nim",
+            "safe": true
+          },
+          "coro": {
+            "ms": 571,
+            "mb": 4.5,
+            "hv": 95.6,
+            "code": "6.nim",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 83,
+        "startupMs": 1.1,
+        "minRamMb": 1.9
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "crystal",
+      "label": "Crystal",
+      "family": "compiled-gc",
+      "tier": 2,
+      "tierNote": "Memory-safe GC, Ruby-like static types (LLVM)",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 78.2,
+      "execSafeHv": 77.4,
+      "univHv": 62.6,
+      "univSafeHv": 61.9,
+      "d1": null,
+      "d2": {
+        "hv": 80.6,
+        "tasksCovered": 3,
+        "fws": 8,
+        "bestFortuneFw": "crystal-radix",
+        "fortuneRps": 429637,
+        "fortuneBestTailMs": 6.03,
+        "frontierWeb": [
+          [
+            6.03,
+            420874
+          ],
+          [
+            6.09,
+            427817
+          ],
+          [
+            8.66,
+            429637
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 78.4,
+        "tasksCovered": 3,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 105,
+            "mb": 3,
+            "hv": 95.3,
+            "code": "0-unsafe.cr",
+            "safe": false
+          },
+          "merkletrees": {
+            "ms": 838,
+            "mb": 64.2,
+            "hv": 64.4,
+            "code": "1.cr",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1489,
+            "mb": 19.9,
+            "hv": 75.4,
+            "code": "1.cr",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 76,
+        "tasksCovered": 3,
+        "unsafePresent": true,
+        "details": {
+          "lru": {
+            "ms": 201,
+            "mb": 3,
+            "hv": 88.2,
+            "code": "1.cr",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 838,
+            "mb": 64.2,
+            "hv": 64.4,
+            "code": "1.cr",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1489,
+            "mb": 19.9,
+            "hv": 75.4,
+            "code": "1.cr",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 75.5,
+        "startupMs": 1.9,
+        "minRamMb": 2.9
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "d",
+      "label": "D (LDC)",
+      "family": "systems",
+      "tier": 1,
+      "tierNote": "Optional GC + @safe subset (manual/unsafe allowed)",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 51.8,
+      "execSafeHv": 51.8,
+      "univHv": 41.4,
+      "univSafeHv": 41.4,
+      "d1": null,
+      "d2": {
+        "hv": 21.6,
+        "tasksCovered": 3,
+        "fws": 5,
+        "bestFortuneFw": "vibed-ldc-pgsql",
+        "fortuneRps": 26485,
+        "fortuneBestTailMs": 273.07,
+        "frontierWeb": [
+          [
+            273.07,
+            26485
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 57.2,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 380,
+            "mb": 5.9,
+            "hv": 78.3,
+            "code": "1.d",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1093,
+            "mb": 312.6,
+            "hv": 38.2,
+            "code": "1.d",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 464,
+            "mb": 140.4,
+            "hv": 55.2,
+            "code": "2.d",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 57.2,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 380,
+            "mb": 5.9,
+            "hv": 78.3,
+            "code": "1.d",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 1093,
+            "mb": 312.6,
+            "hv": 38.2,
+            "code": "1.d",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 464,
+            "mb": 140.4,
+            "hv": 55.2,
+            "code": "2.d",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 76.7,
+        "startupMs": 1.6,
+        "minRamMb": 2.9
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "ada",
+      "label": "Ada (GNAT)",
+      "family": "systems",
+      "tier": 2,
+      "tierNote": "Strong static bounds checks (SPARK subset reaches T4)",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 1,
+      "execHv": 44,
+      "execSafeHv": 44,
+      "univHv": 35.2,
+      "univSafeHv": 35.2,
+      "d1": {
+        "hv": 44,
+        "hv1pt": 38,
+        "subs": 22,
+        "fastestSpeed": 3.54,
+        "compactGz": 1425,
+        "fastestGz": 2384,
+        "leanestMemMb": 60.4,
+        "geoMemMb": 70,
+        "frontierSS": [
+          [
+            1425,
+            8.22
+          ],
+          [
+            1437,
+            8
+          ],
+          [
+            1637,
+            6.1
+          ],
+          [
+            2378,
+            3.54
+          ]
+        ],
+        "frontierSM": [
+          [
+            60.4,
+            6.09
+          ],
+          [
+            61,
+            5.02
+          ],
+          [
+            63.7,
+            4.3
+          ],
+          [
+            70,
+            3.54
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "julia",
+      "label": "Julia",
+      "family": "jit",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic dispatch + LLVM JIT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 2,
+      "execHv": 44,
+      "execSafeHv": 44,
+      "univHv": 35.2,
+      "univSafeHv": 35.2,
+      "d1": {
+        "hv": 47.5,
+        "hv1pt": 45.8,
+        "subs": 39,
+        "fastestSpeed": 2.79,
+        "compactGz": 525,
+        "fastestGz": 736,
+        "leanestMemMb": 421.9,
+        "geoMemMb": 428,
+        "frontierSS": [
+          [
+            525,
+            11.59
+          ],
+          [
+            530,
+            8.17
+          ],
+          [
+            572,
+            4.6
+          ],
+          [
+            588,
+            3.95
+          ],
+          [
+            658,
+            3.12
+          ],
+          [
+            694,
+            2.92
+          ],
+          [
+            723,
+            2.81
+          ],
+          [
+            736,
+            2.79
+          ]
+        ],
+        "frontierSM": [
+          [
+            421.9,
+            4.65
+          ],
+          [
+            427.8,
+            2.79
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 40.6,
+        "tasksCovered": 3,
+        "fws": 3,
+        "bestFortuneFw": "jewelia",
+        "fortuneRps": 27185,
+        "fortuneBestTailMs": 80,
+        "frontierWeb": [
+          [
+            80,
+            27185
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "lisp",
+      "label": "Common Lisp",
+      "family": "functional",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic + optional type decls",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 1,
+      "execHv": 43.7,
+      "execSafeHv": 43.7,
+      "univHv": 35,
+      "univSafeHv": 35,
+      "d1": {
+        "hv": 43.7,
+        "hv1pt": 39.1,
+        "subs": 32,
+        "fastestSpeed": 5.43,
+        "compactGz": 894,
+        "fastestGz": 1330,
+        "leanestMemMb": 178.8,
+        "geoMemMb": 204.6,
+        "frontierSS": [
+          [
+            894,
+            11.47
+          ],
+          [
+            896,
+            11.27
+          ],
+          [
+            906,
+            10.69
+          ],
+          [
+            1054,
+            7.07
+          ],
+          [
+            1185,
+            5.91
+          ],
+          [
+            1310,
+            5.43
+          ]
+        ],
+        "frontierSM": [
+          [
+            178.8,
+            7.63
+          ],
+          [
+            179,
+            6.88
+          ],
+          [
+            179.3,
+            6.77
+          ],
+          [
+            183,
+            5.75
+          ],
+          [
+            204.2,
+            5.43
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "racket",
+      "label": "Racket",
+      "family": "functional",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic + hygienic macros",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 1,
+      "execHv": 40.9,
+      "execSafeHv": 40.9,
+      "univHv": 32.7,
+      "univSafeHv": 32.7,
+      "d1": {
+        "hv": 40.9,
+        "hv1pt": 37.4,
+        "subs": 26,
+        "fastestSpeed": 10.2,
+        "compactGz": 619,
+        "fastestGz": 983,
+        "leanestMemMb": 269.3,
+        "geoMemMb": 301.3,
+        "frontierSS": [
+          [
+            619,
+            37.24
+          ],
+          [
+            648,
+            27.42
+          ],
+          [
+            690,
+            21.68
+          ],
+          [
+            900,
+            11.06
+          ],
+          [
+            927,
+            10.47
+          ],
+          [
+            983,
+            10.2
+          ]
+        ],
+        "frontierSM": [
+          [
+            269.3,
+            25.13
+          ],
+          [
+            271.7,
+            12.45
+          ],
+          [
+            286.5,
+            10.47
+          ],
+          [
+            301.3,
+            10.2
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "elixir",
+      "label": "Elixir (BEAM)",
+      "family": "functional",
+      "tier": 1,
+      "tierNote": "Memory-safe isolated actors, preemptive BEAM",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 1,
+      "execHv": 63.4,
+      "execSafeHv": 63.4,
+      "univHv": 50.7,
+      "univSafeHv": 50.7,
+      "d1": null,
+      "d2": {
+        "hv": 63.4,
+        "tasksCovered": 3,
+        "fws": 2,
+        "bestFortuneFw": "phoenix",
+        "fortuneRps": 168507,
+        "fortuneBestTailMs": 7.57,
+        "frontierWeb": [
+          [
+            7.57,
+            168507
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "erlang",
+      "label": "Erlang (BEAM)",
+      "family": "functional",
+      "tier": 1,
+      "tierNote": "Memory-safe isolated actors, fault-tolerant BEAM",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 1,
+      "execHv": 29.1,
+      "execSafeHv": 29.1,
+      "univHv": 23.3,
+      "univSafeHv": 23.3,
+      "d1": {
+        "hv": 29.1,
+        "hv1pt": 28.9,
+        "subs": 17,
+        "fastestSpeed": 57.98,
+        "compactGz": 843,
+        "fastestGz": 907,
+        "leanestMemMb": 287.9,
+        "geoMemMb": 292.3,
+        "frontierSS": [
+          [
+            843,
+            87.1
+          ],
+          [
+            852,
+            75.46
+          ],
+          [
+            863,
+            69.87
+          ],
+          [
+            897,
+            58.62
+          ],
+          [
+            899,
+            58.3
+          ],
+          [
+            907,
+            57.98
+          ]
+        ],
+        "frontierSM": [
+          [
+            287.9,
+            80.21
+          ],
+          [
+            288.2,
+            69.49
+          ],
+          [
+            290.9,
+            58.3
+          ],
+          [
+            292.3,
+            57.98
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript (V8)",
+      "family": "jit",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic JS + V8/Bun JIT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 56.1,
+      "execSafeHv": 56.1,
+      "univHv": 44.9,
+      "univSafeHv": 44.9,
+      "d1": {
+        "hv": 47,
+        "hv1pt": 42.5,
+        "subs": 28,
+        "fastestSpeed": 5.56,
+        "compactGz": 569,
+        "fastestGz": 1080,
+        "leanestMemMb": 195.7,
+        "geoMemMb": 242.5,
+        "frontierSS": [
+          [
+            569,
+            20.28
+          ],
+          [
+            579,
+            16.01
+          ],
+          [
+            585,
+            14.7
+          ],
+          [
+            605,
+            13.19
+          ],
+          [
+            739,
+            8.85
+          ],
+          [
+            926,
+            6.45
+          ],
+          [
+            1041,
+            5.69
+          ],
+          [
+            1080,
+            5.56
+          ]
+        ],
+        "frontierSM": [
+          [
+            195.7,
+            13.93
+          ],
+          [
+            196.3,
+            12.98
+          ],
+          [
+            197.6,
+            11.76
+          ],
+          [
+            208.5,
+            9.04
+          ],
+          [
+            231.3,
+            6.28
+          ],
+          [
+            242.5,
+            5.56
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 81.4,
+        "tasksCovered": 3,
+        "fws": 48,
+        "bestFortuneFw": "just",
+        "fortuneRps": 982024,
+        "fortuneBestTailMs": 5.65,
+        "frontierWeb": [
+          [
+            5.65,
+            315619
+          ],
+          [
+            11.32,
+            483035
+          ],
+          [
+            320.55,
+            982024
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 54.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 833,
+            "mb": 72.3,
+            "hv": 51.4,
+            "code": "2.js",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 455,
+            "mb": 138.2,
+            "hv": 58.5,
+            "code": "1-m.js",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1682,
+            "mb": 189.9,
+            "hv": 56,
+            "code": "1.js",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 364,
+            "mb": 200,
+            "hv": 50.9,
+            "code": "1.js",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 54.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 833,
+            "mb": 72.3,
+            "hv": 51.4,
+            "code": "2.js",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 455,
+            "mb": 138.2,
+            "hv": 58.5,
+            "code": "1-m.js",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1682,
+            "mb": 189.9,
+            "hv": 56,
+            "code": "1.js",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 364,
+            "mb": 200,
+            "hv": 50.9,
+            "code": "1.js",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 41.6,
+        "startupMs": 11,
+        "minRamMb": 30.6
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "typescript",
+      "label": "TypeScript",
+      "family": "jit",
+      "tier": 1,
+      "tierNote": "Erased static types over JS/Deno/Bun runtime",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 50.5,
+      "execSafeHv": 50.5,
+      "univHv": 40.4,
+      "univSafeHv": 40.4,
+      "d1": null,
+      "d2": {
+        "hv": 72.2,
+        "tasksCovered": 3,
+        "fws": 20,
+        "bestFortuneFw": "elysia-postgres",
+        "fortuneRps": 284991,
+        "fortuneBestTailMs": 13.07,
+        "frontierWeb": [
+          [
+            13.07,
+            72613
+          ],
+          [
+            18.11,
+            95003
+          ],
+          [
+            19.36,
+            149316
+          ],
+          [
+            28.85,
+            253447
+          ],
+          [
+            31.51,
+            284536
+          ],
+          [
+            32.66,
+            284991
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 46.8,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 756,
+            "mb": 71.9,
+            "hv": 52.5,
+            "code": "2.ts",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 559,
+            "mb": 229.3,
+            "hv": 48.2,
+            "code": "1.ts",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1208,
+            "mb": 122.4,
+            "hv": 57,
+            "code": "1.ts",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1188,
+            "mb": 416.7,
+            "hv": 29.4,
+            "code": "1.ts",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 46.8,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 756,
+            "mb": 71.9,
+            "hv": 52.5,
+            "code": "2.ts",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 559,
+            "mb": 229.3,
+            "hv": 48.2,
+            "code": "1.ts",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1208,
+            "mb": 122.4,
+            "hv": 57,
+            "code": "1.ts",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1188,
+            "mb": 416.7,
+            "hv": 29.4,
+            "code": "1.ts",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 32.5,
+        "startupMs": 26,
+        "minRamMb": 45.5
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "lua",
+      "label": "Lua / LuaJIT",
+      "family": "scripting",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, tiny embeddable interpreter/JIT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 58.3,
+      "execSafeHv": 58.3,
+      "univHv": 46.6,
+      "univSafeHv": 46.6,
+      "d1": {
+        "hv": 19.1,
+        "hv1pt": 19.1,
+        "subs": 20,
+        "fastestSpeed": 49.3,
+        "compactGz": 549,
+        "fastestGz": 608,
+        "leanestMemMb": 82.5,
+        "geoMemMb": 144.3,
+        "frontierSS": [
+          [
+            549,
+            61.53
+          ],
+          [
+            608,
+            49.3
+          ]
+        ],
+        "frontierSM": [
+          [
+            82.5,
+            63.06
+          ],
+          [
+            82.7,
+            62.61
+          ],
+          [
+            88.4,
+            56.11
+          ],
+          [
+            125.3,
+            50.16
+          ],
+          [
+            144.3,
+            49.3
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 75.3,
+        "tasksCovered": 3,
+        "fws": 3,
+        "bestFortuneFw": "openresty",
+        "fortuneRps": 304355,
+        "fortuneBestTailMs": 13.34,
+        "frontierWeb": [
+          [
+            13.34,
+            304355
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": {
+        "hv": 80.4,
+        "startupMs": 1.4,
+        "minRamMb": 2.1
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "php",
+      "label": "PHP",
+      "family": "scripting",
+      "tier": 1,
+      "tierNote": "Memory-safe, dynamic scripting + OPcache JIT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 47.7,
+      "execSafeHv": 47.7,
+      "univHv": 38.2,
+      "univSafeHv": 38.2,
+      "d1": {
+        "hv": 34.3,
+        "hv1pt": 32,
+        "subs": 35,
+        "fastestSpeed": 20.87,
+        "compactGz": 513,
+        "fastestGz": 854,
+        "leanestMemMb": 96,
+        "geoMemMb": 114.5,
+        "frontierSS": [
+          [
+            513,
+            49.06
+          ],
+          [
+            514,
+            47.57
+          ],
+          [
+            518,
+            45.27
+          ],
+          [
+            586,
+            35.39
+          ],
+          [
+            824,
+            21.36
+          ],
+          [
+            852,
+            20.89
+          ],
+          [
+            854,
+            20.87
+          ]
+        ],
+        "frontierSM": [
+          [
+            96,
+            38.91
+          ],
+          [
+            99.1,
+            28.05
+          ],
+          [
+            112.5,
+            21.34
+          ],
+          [
+            114.5,
+            20.87
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 85,
+        "tasksCovered": 3,
+        "fws": 111,
+        "bestFortuneFw": "php-ngx-pgsql",
+        "fortuneRps": 785962,
+        "fortuneBestTailMs": 5.5,
+        "frontierWeb": [
+          [
+            5.5,
+            147620
+          ],
+          [
+            5.77,
+            643975
+          ],
+          [
+            6.39,
+            742578
+          ],
+          [
+            70.03,
+            785962
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 43.9,
+        "tasksCovered": 1,
+        "unsafePresent": false,
+        "details": {
+          "merkletrees": {
+            "ms": 3710,
+            "mb": 113.8,
+            "hv": 43.9,
+            "code": "1.php",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 43.9,
+        "tasksCovered": 1,
+        "unsafePresent": false,
+        "details": {
+          "merkletrees": {
+            "ms": 3710,
+            "mb": 113.8,
+            "hv": 43.9,
+            "code": "1.php",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 27.6,
+        "startupMs": 48,
+        "minRamMb": 52.2
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "perl",
+      "label": "Perl",
+      "family": "scripting",
+      "tier": 1,
+      "tierNote": "Memory-safe, dynamic scripting",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 58.4,
+      "execSafeHv": 58.4,
+      "univHv": 46.7,
+      "univSafeHv": 46.7,
+      "d1": {
+        "hv": 24.9,
+        "hv1pt": 23.1,
+        "subs": 27,
+        "fastestSpeed": 55.38,
+        "compactGz": 499,
+        "fastestGz": 651,
+        "leanestMemMb": 101.7,
+        "geoMemMb": 141.8,
+        "frontierSS": [
+          [
+            499,
+            103.42
+          ],
+          [
+            528,
+            83.33
+          ],
+          [
+            595,
+            60.28
+          ],
+          [
+            631,
+            55.84
+          ],
+          [
+            651,
+            55.38
+          ]
+        ],
+        "frontierSM": [
+          [
+            101.7,
+            127.46
+          ],
+          [
+            101.9,
+            107.8
+          ],
+          [
+            106,
+            77.98
+          ],
+          [
+            109.4,
+            69.99
+          ],
+          [
+            114.7,
+            62.83
+          ],
+          [
+            139.7,
+            55.84
+          ],
+          [
+            141.8,
+            55.38
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 81.6,
+        "tasksCovered": 3,
+        "fws": 15,
+        "bestFortuneFw": "feersum",
+        "fortuneRps": 651182,
+        "fortuneBestTailMs": 2.66,
+        "frontierWeb": [
+          [
+            2.66,
+            89932
+          ],
+          [
+            6.73,
+            319187
+          ],
+          [
+            28.35,
+            651182
+          ]
+        ]
+      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": {
+        "hv": 68.8,
+        "startupMs": 2.4,
+        "minRamMb": 5.1
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "python",
+      "label": "Python 3",
+      "family": "scripting",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic scripting",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 52.3,
+      "execSafeHv": 52.3,
+      "univHv": 41.8,
+      "univSafeHv": 41.8,
+      "d1": {
+        "hv": 27.5,
+        "hv1pt": 19.1,
+        "subs": 41,
+        "fastestSpeed": 31.96,
+        "compactGz": 455,
+        "fastestGz": 929,
+        "leanestMemMb": 80.2,
+        "geoMemMb": 173.5,
+        "frontierSS": [
+          [
+            455,
+            117.97
+          ],
+          [
+            459,
+            101.07
+          ],
+          [
+            484,
+            70.58
+          ],
+          [
+            500,
+            63.21
+          ],
+          [
+            519,
+            55.97
+          ],
+          [
+            698,
+            36.25
+          ],
+          [
+            741,
+            34.39
+          ],
+          [
+            791,
+            33.26
+          ],
+          [
+            889,
+            32.09
+          ],
+          [
+            929,
+            31.96
+          ]
+        ],
+        "frontierSM": [
+          [
+            80.2,
+            80.89
+          ],
+          [
+            80.3,
+            66.55
+          ],
+          [
+            81,
+            59.06
+          ],
+          [
+            83,
+            50.47
+          ],
+          [
+            83.3,
+            49.97
+          ],
+          [
+            96,
+            35.14
+          ],
+          [
+            96.3,
+            34.99
+          ],
+          [
+            101.5,
+            33.75
+          ],
+          [
+            102.8,
+            33.62
+          ],
+          [
+            173.5,
+            31.96
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 71.7,
+        "tasksCovered": 3,
+        "fws": 69,
+        "bestFortuneFw": "fastwsgi-asgi",
+        "fortuneRps": 174439,
+        "fortuneBestTailMs": 11.67,
+        "frontierWeb": [
+          [
+            11.67,
+            81909
+          ],
+          [
+            19.08,
+            129032
+          ],
+          [
+            21.89,
+            151961
+          ],
+          [
+            22.66,
+            155131
+          ],
+          [
+            23.11,
+            174439
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 55.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 349,
+            "mb": 59.7,
+            "hv": 69.3,
+            "code": "2.py",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 2182,
+            "mb": 204.7,
+            "hv": 41.1,
+            "code": "1.py",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1207,
+            "mb": 105.2,
+            "hv": 72.4,
+            "code": "1.py",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1851,
+            "mb": 220.5,
+            "hv": 38.1,
+            "code": "1.py",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 55.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 349,
+            "mb": 59.7,
+            "hv": 69.3,
+            "code": "2.py",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 2182,
+            "mb": 204.7,
+            "hv": 41.1,
+            "code": "1.py",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1207,
+            "mb": 105.2,
+            "hv": 72.4,
+            "code": "1.py",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 1851,
+            "mb": 220.5,
+            "hv": 38.1,
+            "code": "1.py",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 54.7,
+        "startupMs": 11,
+        "minRamMb": 7.8
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "ruby",
+      "label": "Ruby",
+      "family": "scripting",
+      "tier": 1,
+      "tierNote": "Memory-safe GC, dynamic scripting + YJIT",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 4,
+      "execHv": 47.5,
+      "execSafeHv": 47.5,
+      "univHv": 38,
+      "univSafeHv": 38,
+      "d1": {
+        "hv": 26.7,
+        "hv1pt": 20.1,
+        "subs": 40,
+        "fastestSpeed": 43.89,
+        "compactGz": 431,
+        "fastestGz": 848,
+        "leanestMemMb": 94.2,
+        "geoMemMb": 188.7,
+        "frontierSS": [
+          [
+            431,
+            141.46
+          ],
+          [
+            434,
+            130.3
+          ],
+          [
+            459,
+            105.95
+          ],
+          [
+            528,
+            78.91
+          ],
+          [
+            706,
+            52.11
+          ],
+          [
+            848,
+            43.89
+          ]
+        ],
+        "frontierSM": [
+          [
+            94.2,
+            121.79
+          ],
+          [
+            96.3,
+            88.42
+          ],
+          [
+            96.4,
+            88.23
+          ],
+          [
+            96.5,
+            87.93
+          ],
+          [
+            103.4,
+            72.81
+          ],
+          [
+            119.2,
+            60.22
+          ],
+          [
+            188.7,
+            43.89
+          ]
+        ]
+      },
+      "d2": {
+        "hv": 76.5,
+        "tasksCovered": 3,
+        "fws": 37,
+        "bestFortuneFw": "rack-iodine",
+        "fortuneRps": 239863,
+        "fortuneBestTailMs": 4.11,
+        "frontierWeb": [
+          [
+            4.11,
+            128357
+          ],
+          [
+            8.98,
+            165712
+          ],
+          [
+            9.86,
+            239863
+          ]
+        ]
+      },
+      "d3": {
+        "hv": 47.5,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 893,
+            "mb": 13.5,
+            "hv": 63.5,
+            "code": "1.rb",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 3864,
+            "mb": 565.6,
+            "hv": 18.3,
+            "code": "1-m.rb",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1412,
+            "mb": 63.8,
+            "hv": 64.5,
+            "code": "1.rb",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 2102,
+            "mb": 132.8,
+            "hv": 43.7,
+            "code": "1.rb",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 47.5,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 893,
+            "mb": 13.5,
+            "hv": 63.5,
+            "code": "1.rb",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 3864,
+            "mb": 565.6,
+            "hv": 18.3,
+            "code": "1-m.rb",
+            "safe": true
+          },
+          "coro": {
+            "ms": 1412,
+            "mb": 63.8,
+            "hv": 64.5,
+            "code": "1.rb",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 2102,
+            "mb": 132.8,
+            "hv": 43.7,
+            "code": "1.rb",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 39.5,
+        "startupMs": 35,
+        "minRamMb": 12.8
+      },
+      "d5": {
+        "hv": 0,
+        "passPct": 0,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "No built-in formal functional spec verifier (T0–T3)"
+      }
+    },
+    {
+      "id": "dafny",
+      "label": "Dafny (Z3)",
+      "family": "verified",
+      "tier": 4,
+      "tierNote": "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 0,
+      "execHv": null,
+      "execSafeHv": null,
+      "univHv": null,
+      "univSafeHv": null,
+      "d1": null,
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 50.3,
+        "passPct": 82.2,
+        "tcbLoc": 500000,
+        "verifSpeed": 3.5,
+        "src": "Vericoding arXiv:2509.22908 Table 3 (2,161 tasks); ~500k LOC Z3+Boogie TCB"
+      }
+    },
+    {
+      "id": "verus",
+      "label": "Verus (Rust+Z3)",
+      "family": "verified",
+      "tier": 4,
+      "tierNote": "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 0,
+      "execHv": null,
+      "execSafeHv": null,
+      "univHv": null,
+      "univSafeHv": null,
+      "d1": null,
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 45.6,
+        "passPct": 44.3,
+        "tcbLoc": 500000,
+        "verifSpeed": 1.25,
+        "src": "Vericoding arXiv:2509.22908 Table 3 (2,166 tasks) + SOSP '24; ~500k+ LOC Z3+rustc TCB"
+      }
+    },
+    {
+      "id": "lean4",
+      "label": "Lean 4",
+      "family": "verified",
+      "tier": 4,
+      "tierNote": "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel",
+      "isDisp": false,
+      "isIdeal": false,
+      "execDomsCount": 0,
+      "execHv": null,
+      "execSafeHv": null,
+      "univHv": null,
+      "univSafeHv": null,
+      "d1": null,
+      "d2": null,
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
+      "d5": {
+        "hv": 47.1,
+        "passPct": 26.8,
+        "tcbLoc": 6000,
+        "verifSpeed": 5,
+        "src": "Vericoding arXiv:2509.22908 Table 3 (2,361 core tasks; 41.8% FVAPPS); ~6k LOC C++ kernel"
+      }
+    },
+    {
+      "id": "disp-today",
+      "label": "Disp (today)",
+      "family": "disp",
+      "tier": 4,
+      "tierNote": "471-LOC Lean/Rocq-proved kernel; D1/D3 native Wasm-AST views (3-way verified) + 8-task D5 proof pilot",
+      "isDisp": true,
+      "isIdeal": false,
+      "execDomsCount": 3,
+      "execHv": 66.5,
+      "execSafeHv": 66.5,
+      "univHv": null,
+      "univSafeHv": null,
+      "d1": {
+        "hv": 60.1,
+        "hv1pt": 53.6,
+        "subs": 30,
+        "fastestSpeed": 1.11,
+        "compactGz": 880,
+        "fastestGz": 1036,
+        "leanestMemMb": 69.7,
+        "geoMemMb": 87.5,
+        "frontierSS": [
+          [
+            880,
+            1.39
+          ],
+          [
+            915,
+            1.26
+          ],
+          [
+            1036,
+            1.13
+          ]
+        ],
+        "frontierSM": [
+          [
+            69.7,
+            1.35
+          ],
+          [
+            70.3,
+            1.19
+          ],
+          [
+            73.7,
+            1.16
+          ],
+          [
+            81,
+            1.14
+          ],
+          [
+            83.5,
+            1.13
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": {
+        "hv": 85.1,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 60.7,
+            "mb": 15,
+            "hv": 87.8,
+            "code": "lru (wasm-eval)",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 239.2,
+            "mb": 30,
+            "hv": 81.3,
+            "code": "merkletrees (wasm-eval)",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 27.9,
+            "mb": 18,
+            "hv": 86.3,
+            "code": "json_serde (wasm-eval)",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 85.1,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 60.7,
+            "mb": 15,
+            "hv": 87.8,
+            "code": "lru (wasm-eval)",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 239.2,
+            "mb": 30,
+            "hv": 81.3,
+            "code": "merkletrees (wasm-eval)",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 27.9,
+            "mb": 18,
+            "hv": 86.3,
+            "code": "json_serde (wasm-eval)",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 54.4,
+        "startupMs": 5,
+        "minRamMb": 14
+      },
+      "d5": {
+        "hv": null,
+        "passPct": null,
+        "tcbLoc": 471,
+        "verifSpeed": 1.83,
+        "pilotPassed": 8,
+        "pilotTotal": 8,
+        "pilotFile": "lib/bench/verify_pilot.disp",
+        "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 8/8 VerifyThis-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
+      }
+    },
+    {
+      "id": "disp-ideal",
+      "label": "Disp (ideal)",
+      "family": "disp",
+      "tier": 4,
+      "tierNote": "471-LOC Lean/Rocq-proved kernel; ideal clean spec auto-synthesizing verified native/SIMD frontier",
+      "isDisp": true,
+      "isIdeal": true,
+      "execDomsCount": 3,
+      "execHv": 70.9,
+      "execSafeHv": 70.9,
+      "univHv": 74.1,
+      "univSafeHv": 74.1,
+      "d1": {
+        "hv": 73.1,
+        "hv1pt": 73.1,
+        "subs": 10,
+        "fastestSpeed": 1.35,
+        "compactGz": 271,
+        "fastestGz": 271,
+        "leanestMemMb": 69.7,
+        "geoMemMb": 69.7,
+        "frontierSS": [
+          [
+            271,
+            1.35
+          ]
+        ],
+        "frontierSM": [
+          [
+            69.7,
+            1.35
+          ]
+        ]
+      },
+      "d2": null,
+      "d3": {
+        "hv": 85.1,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 60.7,
+            "mb": 15,
+            "hv": 87.8,
+            "code": "lib/lru.disp",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 239.2,
+            "mb": 30,
+            "hv": 81.3,
+            "code": "lib/merkle.disp",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 27.9,
+            "mb": 18,
+            "hv": 86.3,
+            "code": "lib/json.disp",
+            "safe": true
+          }
+        }
+      },
+      "d3Safe": {
+        "hv": 85.1,
+        "tasksCovered": 3,
+        "unsafePresent": false,
+        "details": {
+          "lru": {
+            "ms": 60.7,
+            "mb": 15,
+            "hv": 87.8,
+            "code": "lib/lru.disp",
+            "safe": true
+          },
+          "merkletrees": {
+            "ms": 239.2,
+            "mb": 30,
+            "hv": 81.3,
+            "code": "lib/merkle.disp",
+            "safe": true
+          },
+          "json_serde": {
+            "ms": 27.9,
+            "mb": 18,
+            "hv": 86.3,
+            "code": "lib/json.disp",
+            "safe": true
+          }
+        }
+      },
+      "d4": {
+        "hv": 54.4,
+        "startupMs": 5,
+        "minRamMb": 14
+      },
+      "d5": {
+        "hv": 87,
+        "passPct": 85,
+        "tcbLoc": 471,
+        "verifSpeed": 1.83,
+        "src": "471-LOC Lean/Rocq-proved kernel + full proof/synthesis flywheel (ideal target)"
+      }
+    }
+  ],
+  "dispClbgDetail": [
+    {
+      "key": "binarytrees",
+      "name": "binary-trees",
+      "jsRefMs": 35.34,
+      "craneliftScalarMs": 52.69,
+      "craneliftSimdMs": 52.69,
+      "v8WasmMs": 14.93,
+      "scalarWasmBytes": 1070,
+      "simdWasmBytes": 1070,
+      "dispGzBytes": 243,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 0.67
+    },
+    {
+      "key": "fannkuchredux",
+      "name": "fannkuch-redux",
+      "jsRefMs": 18.21,
+      "craneliftScalarMs": 14.86,
+      "craneliftSimdMs": 9.22,
+      "v8WasmMs": 9.63,
+      "scalarWasmBytes": 1214,
+      "simdWasmBytes": 850,
+      "dispGzBytes": 280,
+      "hasSimd": true,
+      "simdSpeedup": 1.61,
+      "speedupVsJs": 1.98
+    },
+    {
+      "key": "fasta",
+      "name": "fasta",
+      "jsRefMs": 1.89,
+      "craneliftScalarMs": 1,
+      "craneliftSimdMs": 1,
+      "v8WasmMs": 0.91,
+      "scalarWasmBytes": 470,
+      "simdWasmBytes": 470,
+      "dispGzBytes": 306,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 1.89
+    },
+    {
+      "key": "knucleotide",
+      "name": "k-nucleotide",
+      "jsRefMs": 3.27,
+      "craneliftScalarMs": 0.22,
+      "craneliftSimdMs": 0.22,
+      "v8WasmMs": 0.78,
+      "scalarWasmBytes": 1049,
+      "simdWasmBytes": 1049,
+      "dispGzBytes": 281,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 14.86
+    },
+    {
+      "key": "mandelbrot",
+      "name": "mandelbrot",
+      "jsRefMs": 9.88,
+      "craneliftScalarMs": 28.33,
+      "craneliftSimdMs": 4.66,
+      "v8WasmMs": 4.49,
+      "scalarWasmBytes": 769,
+      "simdWasmBytes": 838,
+      "dispGzBytes": 295,
+      "hasSimd": true,
+      "simdSpeedup": 6.08,
+      "speedupVsJs": 2.12
+    },
+    {
+      "key": "nbody",
+      "name": "n-body",
+      "jsRefMs": 6.81,
+      "craneliftScalarMs": 11.26,
+      "craneliftSimdMs": 4.98,
+      "v8WasmMs": 3.75,
+      "scalarWasmBytes": 2686,
+      "simdWasmBytes": 10784,
+      "dispGzBytes": 314,
+      "hasSimd": true,
+      "simdSpeedup": 2.26,
+      "speedupVsJs": 1.37
+    },
+    {
+      "key": "pidigits",
+      "name": "pidigits",
+      "jsRefMs": 6.04,
+      "craneliftScalarMs": 0.73,
+      "craneliftSimdMs": 0.73,
+      "v8WasmMs": 0.6,
+      "scalarWasmBytes": 1435,
+      "simdWasmBytes": 1435,
+      "dispGzBytes": 290,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 8.27
+    },
+    {
+      "key": "regexredux",
+      "name": "regex-redux",
+      "jsRefMs": 0.24,
+      "craneliftScalarMs": 0.1,
+      "craneliftSimdMs": 0.1,
+      "v8WasmMs": 0.15,
+      "scalarWasmBytes": 355,
+      "simdWasmBytes": 355,
+      "dispGzBytes": 274,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 2.4
+    },
+    {
+      "key": "revcomp",
+      "name": "reverse-complement",
+      "jsRefMs": 1.08,
+      "craneliftScalarMs": 0.042,
+      "craneliftSimdMs": 0.003,
+      "v8WasmMs": 0.03,
+      "scalarWasmBytes": 406,
+      "simdWasmBytes": 512,
+      "dispGzBytes": 165,
+      "hasSimd": true,
+      "simdSpeedup": 14,
+      "speedupVsJs": 360
+    },
+    {
+      "key": "spectralnorm",
+      "name": "spectral-norm",
+      "jsRefMs": 12.78,
+      "craneliftScalarMs": 14.63,
+      "craneliftSimdMs": 6.24,
+      "v8WasmMs": 5.53,
+      "scalarWasmBytes": 1930,
+      "simdWasmBytes": 3124,
+      "dispGzBytes": 300,
+      "hasSimd": true,
+      "simdSpeedup": 2.34,
+      "speedupVsJs": 2.05
+    }
+  ],
+  "dispD3Detail": [
+    {
+      "key": "lru",
+      "name": "lru",
+      "variant": "O(1) hash + DLL (linear mem)",
+      "params": "cap=1000, n=100000",
+      "verified": true,
+      "jsRefMs": 48.029,
+      "craneliftMs": 3.497,
+      "v8WasmMs": 2.751,
+      "wasmBytes": 4215,
+      "speedupVsJs": 13.73,
+      "dispSpecFile": "lib/lru.disp",
+      "dispSpecGzBytes": 978,
+      "plbNodeMs": 833,
+      "calibratedPlbMs": 60.7,
+      "estMemMb": 15
+    },
+    {
+      "key": "merkletrees",
+      "name": "merkletrees",
+      "variant": "arena tree + hash + check",
+      "params": "maxDepth=12",
+      "verified": true,
+      "jsRefMs": 11.644,
+      "craneliftMs": 6.121,
+      "v8WasmMs": 4.753,
+      "wasmBytes": 1943,
+      "speedupVsJs": 1.9,
+      "dispSpecFile": "lib/merkle.disp",
+      "dispSpecGzBytes": 760,
+      "plbNodeMs": 455,
+      "calibratedPlbMs": 239.2,
+      "estMemMb": 30
+    },
+    {
+      "key": "json_serde",
+      "name": "json-serde",
+      "variant": "byte parser -> AST -> serializer",
+      "params": "14634B × 10",
+      "verified": true,
+      "jsRefMs": 10.908,
+      "craneliftMs": 0.836,
+      "v8WasmMs": 1.041,
+      "wasmBytes": 12437,
+      "speedupVsJs": 13.05,
+      "dispSpecFile": "lib/json.disp",
+      "dispSpecGzBytes": 1880,
+      "plbNodeMs": 364,
+      "calibratedPlbMs": 27.9,
+      "estMemMb": 18
+    }
+  ],
+  "dispD5Pilot": [
+    {
+      "id": 1,
+      "name": "cert_nat_add_zero_r",
+      "category": "Arithmetic",
+      "statement": "∀ n : Nat. Nat.add(n, 0) = n",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 2,
+      "name": "cert_nat_add_assoc",
+      "category": "Arithmetic",
+      "statement": "∀ a b c : Nat. (a + b) + c = a + (b + c)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 3,
+      "name": "cert_list_app_assoc",
+      "category": "Data structures",
+      "statement": "∀ xs ys zs. (xs ++ ys) ++ zs = xs ++ (ys ++ zs)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 4,
+      "name": "cert_sorted_insert_len",
+      "category": "VerifyThis",
+      "statement": "∀ xs x. len(sorted_insert(xs, x)) = len(xs) + 1",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 5,
+      "name": "cert_lru_put_peek",
+      "category": "Stateful LRU",
+      "statement": "∀ cap k v. Lru.peek(Lru.put(empty(cap+1), k, v), k) = Some(v)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 6,
+      "name": "cert_merkle_depth1_check",
+      "category": "Merkle tree",
+      "statement": "∀ seed : Nat. Merkle.check(Merkle.build(1, seed)) = true",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 7,
+      "name": "cert_json_bool_roundtrip",
+      "category": "Codec lens",
+      "statement": "∀ b : Bool. Json.parse(Json.print(Json.Bool(b))) = Ok(Json.Bool(b))",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 8,
+      "name": "cert_arith_opt_sound",
+      "category": "Compiler pass",
+      "statement": "∀ e : ArithExpr. arith_eval(arith_opt(e)) = arith_eval(e)",
+      "file": "lib/bench/verify_pilot.disp"
+    }
+  ]
+}

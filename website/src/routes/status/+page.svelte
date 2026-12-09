@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
+  import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import graphData from '$lib/status/graph-data.json'
-  import clbgData from '$lib/status/clbg-eci.json'
+  import hvData from '$lib/status/lang-hypervolume.json'
   import categoryData from '$lib/status/category-data.json'
   import {
     layoutTrustPoset,
@@ -68,19 +70,68 @@
       materialize: { natAddMs: number; lines: number }
     }
   }
-  interface LangRow {
+  type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
+  interface D1Stats {
+    hv: number
+    hv1pt: number
+    subs: number
+    fastestSpeed: number
+    compactGz: number
+    fastestGz: number
+    leanestMemMb: number
+    geoMemMb: number
+    frontierSS: [number, number][]
+    frontierSM: [number, number][]
+  }
+  interface D2Stats {
+    hv: number
+    tasksCovered: number
+    fws: number
+    bestFortuneFw: string | null
+    fortuneRps: number
+    fortuneBestTailMs: number | null
+    frontierWeb: [number, number][]
+  }
+  interface D3Stats {
+    hv: number
+    tasksCovered: number
+    unsafePresent: boolean
+    details: Record<string, { ms: number; mb: number; hv: number; code: string; safe: boolean }>
+  }
+  interface D4Stats {
+    hv: number
+    startupMs: number
+    minRamMb: number
+  }
+  interface D5Stats {
+    hv: number | null
+    passPct: number | null
+    tcbLoc: number | null
+    verifSpeed: number | null
+    pilotPassed?: number
+    pilotTotal?: number
+    pilotFile?: string
+    src: string
+  }
+  interface HvLangRow {
     id: string
     label: string
-    family: string
+    family: FamilyId
+    tier: 0 | 1 | 2 | 3 | 4
+    tierNote: string
     isDisp: boolean
-    speedRatio: number
-    memRatio: number
-    sizeRatio: number
-    speedIndex: number
-    memIndex: number
-    sizeIndex: number
-    avgGzBytes: number
-    geoMemMb: number
+    isIdeal: boolean
+    execDomsCount: number
+    execHv: number | null
+    execSafeHv: number | null
+    univHv: number | null
+    univSafeHv: number | null
+    d1: D1Stats | null
+    d2: D2Stats | null
+    d3: D3Stats | null
+    d3Safe: D3Stats | null
+    d4: D4Stats | null
+    d5: D5Stats
   }
   interface DispBenchRow {
     key: string
@@ -96,33 +147,54 @@
     simdSpeedup: number | null
     speedupVsJs: number
   }
+  interface DispD3Row {
+    key: string
+    name: string
+    variant: string
+    params: string
+    verified: boolean
+    jsRefMs: number
+    craneliftMs: number
+    v8WasmMs: number
+    wasmBytes: number
+    speedupVsJs: number
+    dispSpecFile: string
+    dispSpecGzBytes: number
+    plbNodeMs: number
+    calibratedPlbMs: number
+    estMemMb: number
+  }
+  interface DispD5Row {
+    id: number
+    name: string
+    category: string
+    statement: string
+    file: string
+  }
 
   const gData = graphData as unknown as GraphPayload
   const nodeById = new Map(gData.nodes.map(n => [n.id, n]))
-  const allLangs = clbgData.languages as LangRow[]
-  const dispDetail = clbgData.dispDetail as DispBenchRow[]
+  const allLangs = hvData.languages as unknown as HvLangRow[]
+  const dispClbgDetail = hvData.dispClbgDetail as unknown as DispBenchRow[]
+  const dispD3Detail = hvData.dispD3Detail as unknown as DispD3Row[]
+  const dispD5Pilot = hvData.dispD5Pilot as unknown as DispD5Row[]
 
   // ── Top-level view state ───────────────────────────────────────────────────
   let activeView = $state<'capabilities' | 'checkers' | 'codebase'>('capabilities')
+  // Defer below-the-fold matrix & secondary suites during in-app View Transitions (SSR/direct loads render immediately).
+  let belowFoldReady = $state(!isInViewTransition())
+  onMount(() => {
+    if (!belowFoldReady) {
+      return afterViewTransition(() => {
+        belowFoldReady = true
+      })
+    }
+  })
 
-  // ── View 1: CLBG Capabilities Index & 2D/3D Pareto Curve ───────────────────
-  let wSpeed = $state(50)
-  let wMem = $state(25)
-  let wSize = $state(25)
-
-  function applyWeightPreset(s: number, m: number, c: number) {
-    wSpeed = s
-    wMem = m
-    wSize = c
-  }
-
-  const wSum = $derived(Math.max(1, wSpeed + wMem + wSize))
-  const normWs = $derived(wSpeed / wSum)
-  const normWm = $derived(wMem / wSum)
-  const normWc = $derived(wSize / wSum)
-
-  const FAMILIES: { id: string; label: string; color: string }[] = [
+  // ── View 1: Multi-Domain Dominated Hypervolume & 2D/3D Pareto Frontiers ────
+  const FAMILIES: { id: FamilyId; label: string; color: string }[] = [
     { id: 'disp', label: 'Disp', color: '#10b981' },
+    { id: 'verified', label: 'Tier-4 Provers', color: '#14b8a6' },
     { id: 'systems', label: 'Systems', color: '#3b82f6' },
     { id: 'functional', label: 'Functional', color: '#8b5cf6' },
     { id: 'compiled-gc', label: 'Compiled GC', color: '#06b6d4' },
@@ -131,192 +203,297 @@
   ]
   const familyColor = (fam: string) => FAMILIES.find(f => f.id === fam)?.color ?? '#64748b'
 
-  let enabledFams = $state<Record<string, boolean>>({
+  const TIERS: { level: 0 | 1 | 2 | 3 | 4; label: string; short: string }[] = [
+    { level: 0, label: 'All (T0+)', short: 'T0' },
+    { level: 1, label: 'Mem-Safe (T1+)', short: 'T1' },
+    { level: 2, label: 'Static Safe (T2+)', short: 'T2' },
+    { level: 3, label: 'Zero-GC (T3+)', short: 'T3' },
+    { level: 4, label: 'Verified (T4)', short: 'T4' },
+  ]
+
+  let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
+  let strictSafe = $state(false)
+  let showIdeal = $state(true)
+  let covMin3 = $state(false)
+
+  let enabledFams = $state<Record<FamilyId, boolean>>({
     disp: true,
+    verified: true,
     systems: true,
     functional: true,
     'compiled-gc': true,
     jit: true,
     scripting: true,
   })
-  function toggleFamily(id: string) {
+  function toggleFamily(id: FamilyId) {
     enabledFams[id] = !enabledFams[id]
   }
 
-  type ScoredLang = LangRow & { eci: number; pareto3d: boolean }
+  type SortCol = 'exec' | 'univ' | 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'label'
+  let sortCol = $state<SortCol>('exec')
+  let sortDir = $state<1 | -1>(-1)
 
-  // 3D non-dominated Pareto set minimizing (avgGzBytes, geoMemMb, speedRatio)
-  const pareto3dIds = $derived.by(() => {
-    const vis = allLangs.filter(l => enabledFams[l.family])
-    const set = new Set<string>()
-    for (const a of vis) {
-      const dominated = vis.some(
-        b =>
-          b.id !== a.id &&
-          b.avgGzBytes <= a.avgGzBytes &&
-          b.geoMemMb <= a.geoMemMb &&
-          b.speedRatio <= a.speedRatio &&
-          (b.avgGzBytes < a.avgGzBytes || b.geoMemMb < a.geoMemMb || b.speedRatio < a.speedRatio),
-      )
-      if (!dominated) set.add(a.id)
+  function setSort(col: SortCol) {
+    if (sortCol === col) sortDir = sortDir === 1 ? -1 : 1
+    else {
+      sortCol = col
+      sortDir = col === 'label' ? 1 : -1
     }
-    return set
-  })
+  }
 
-  const scoredLangs = $derived.by<ScoredLang[]>(() =>
-    allLangs
-      .filter(l => enabledFams[l.family])
-      .map(l => ({
-        ...l,
-        eci: +(normWs * l.speedIndex + normWm * l.memIndex + normWc * l.sizeIndex).toFixed(1),
-        pareto3d: pareto3dIds.has(l.id),
-      })),
+  const effD3 = (l: HvLangRow) => (strictSafe ? l.d3Safe : l.d3)
+  const effExec = (l: HvLangRow) => (strictSafe ? l.execSafeHv : l.execHv)
+  const effUniv = (l: HvLangRow) => (strictSafe ? l.univSafeHv : l.univHv)
+
+  function metricVal(l: HvLangRow, col: SortCol): number | null {
+    if (col === 'exec') return effExec(l)
+    if (col === 'univ') return effUniv(l)
+    if (col === 'd1') return l.d1?.hv ?? null
+    if (col === 'd2') return l.d2?.hv ?? null
+    if (col === 'd3') return effD3(l)?.hv ?? null
+    if (col === 'd4') return l.d4?.hv ?? null
+    if (col === 'd5') return l.d5.hv
+    return null
+  }
+
+  const visibleLangs = $derived.by(() =>
+    allLangs.filter(l => {
+      if (!showIdeal && l.isIdeal) return false
+      if (l.tier < minTier) return false
+      if (!enabledFams[l.family]) return false
+      if (covMin3 && l.execDomsCount < 3) return false
+      return true
+    }),
   )
 
-  const rankedByEci = $derived([...scoredLangs].sort((a, b) => b.eci - a.eci))
-  const topLeader = $derived(rankedByEci[0] ?? null)
-  const dispBest = $derived(rankedByEci.find(l => l.isDisp) ?? null)
-  const dispBestRank = $derived(dispBest ? rankedByEci.findIndex(l => l.id === dispBest.id) + 1 : 0)
+  const rankedLangs = $derived.by(() =>
+    [...visibleLangs].sort((a, b) => {
+      if (sortCol === 'label') return a.label.localeCompare(b.label) * sortDir
+      const av = metricVal(a, sortCol)
+      const bv = metricVal(b, sortCol)
+      if (av == null && bv == null) return (effExec(b) ?? -1) - (effExec(a) ?? -1) || a.label.localeCompare(b.label)
+      if (av == null) return 1
+      if (bv == null) return -1
+      return (av - bv) * sortDir || (effExec(b) ?? -1) - (effExec(a) ?? -1)
+    }),
+  )
 
-  // Pareto chart mode: 2D slice vs Full 3D
+  const execLeader = $derived.by(() => {
+    const pool = visibleLangs.filter(l => !l.isIdeal && effExec(l) != null && (l.execDomsCount >= 3 || visibleLangs.every(x => x.execDomsCount < 3)))
+    return pool.sort((a, b) => (effExec(b) ?? 0) - (effExec(a) ?? 0))[0] ?? null
+  })
+  const dispTodayRow = $derived(allLangs.find(l => l.id === 'disp-today') ?? null)
+  const dispIdealRow = $derived(allLangs.find(l => l.id === 'disp-ideal') ?? null)
+
+  // View dimension: 2D multi-curve frontiers (front-and-center default) vs Full 3D Pareto Cube (optional)
   let chartDim = $state<'2d' | '3d'>('2d')
-  let slice2d = $state<'speed-size' | 'speed-mem' | 'mem-size'>('speed-size')
-  let showFrontierOnly = $state(false)
-  let pinnedLangId = $state<string>('disp-cranelift-simd')
-  let hoveredLangId = $state<string | null>('gcc')
+  let frontier2d = $state<'d1-ss' | 'd1-sm' | 'd2-web' | 'd5-ver'>('d1-ss')
+  let showTopOnly = $state(false)
+  let pinnedLangId = $state<string>('disp-today')
+  let hoveredLangId = $state<string | null>('rust')
+  let dispPilotTab = $state<'d3' | 'd5' | 'd1'>('d3')
 
-  const pinnedLang = $derived(scoredLangs.find(l => l.id === pinnedLangId) ?? scoredLangs[0] ?? null)
+  const pinnedLang = $derived(visibleLangs.find(l => l.id === pinnedLangId) ?? rankedLangs[0] ?? null)
   const hoveredLang = $derived(
-    (hoveredLangId ? scoredLangs.find(l => l.id === hoveredLangId) : null) ??
-      scoredLangs.find(l => l.id !== pinnedLang?.id) ??
+    (hoveredLangId ? visibleLangs.find(l => l.id === hoveredLangId) : null) ??
+      visibleLangs.find(l => l.id !== pinnedLang?.id) ??
       pinnedLang,
   )
 
-  // 2D slice geometry (SVG 660 × 360)
+  // ── 2D Multi-Curve Frontier Geometry (SVG 660 × 360) ──────────────────────
   const W2 = 660
   const H2 = 360
-  const PAD2 = { l: 58, r: 24, t: 20, b: 42 }
+  const PAD2 = { l: 58, r: 24, t: 22, b: 42 }
 
-  const sliceMeta = $derived.by(() => {
-    if (slice2d === 'speed-size') {
+  const f2Meta = $derived.by(() => {
+    if (frontier2d === 'd1-ss') {
       return {
-        xLabel: 'RAW GZIPPED CODE SIZE (B, LOG · LOWER = COMPACT) →',
+        title: 'D1 · Numeric & Systems — Intra-Language Speed × Code Size Frontiers (CLBG 10 tasks)',
+        xLabel: 'GZIPPED CODE SIZE (B, LOG · LOWER = COMPACT) →',
         yLabel: 'SPEED SLOWDOWN VS BEST (×, LOG · LOWER = FASTER) →',
-        xVal: (l: ScoredLang) => l.avgGzBytes,
-        yVal: (l: ScoredLang) => l.speedRatio,
+        idealText: '↖ IDEAL (COMPACT + FAST)',
         xMin: 220,
-        xMax: 2400,
+        xMax: 2800,
         yMin: 0.9,
-        yMax: 80,
-        xTicks: [300, 500, 800, 1200, 1800],
-        yTicks: [1, 2, 5, 10, 25, 60],
+        yMax: 160,
+        xTicks: [300, 500, 800, 1200, 2000],
+        yTicks: [1, 2, 5, 10, 30, 100],
+        invertY: false, // lower Y = top (better!)
         fmtX: (v: number) => `${v}B`,
         fmtY: (v: number) => `${v}×`,
       }
     }
-    if (slice2d === 'speed-mem') {
+    if (frontier2d === 'd1-sm') {
       return {
-        xLabel: 'MAX MEMORY USAGE (MB, LOG · LOWER = LEANER) →',
+        title: 'D1 · Numeric & Systems — Speed × Working-Set Memory Frontiers (CLBG +16MB floor)',
+        xLabel: 'WORKING-SET MEMORY (MB, LOG · LOWER = LEANER) →',
         yLabel: 'SPEED SLOWDOWN VS BEST (×, LOG · LOWER = FASTER) →',
-        xVal: (l: ScoredLang) => l.geoMemMb,
-        yVal: (l: ScoredLang) => l.speedRatio,
-        xMin: 14,
-        xMax: 550,
+        idealText: '↖ IDEAL (LEAN RAM + FAST)',
+        xMin: 16,
+        xMax: 650,
         yMin: 0.9,
-        yMax: 80,
-        xTicks: [20, 40, 80, 160, 320],
-        yTicks: [1, 2, 5, 10, 25, 60],
+        yMax: 160,
+        xTicks: [20, 40, 80, 160, 320, 600],
+        yTicks: [1, 2, 5, 10, 30, 100],
+        invertY: false,
         fmtX: (v: number) => `${v}MB`,
         fmtY: (v: number) => `${v}×`,
       }
     }
+    if (frontier2d === 'd2-web') {
+      return {
+        title: 'D2 · Concurrent Web I/O — Throughput × Max Tail Latency (TechEmpower R23 Realistic Fortune)',
+        xLabel: 'MAX TAIL LATENCY (MS, LOG · LOWER = TIGHTER TAIL) →',
+        yLabel: 'THROUGHPUT (REQ/S, LOG · HIGHER = FASTER) →',
+        idealText: '↖ IDEAL (LOW TAIL + HIGH RPS)',
+        xMin: 2,
+        xMax: 350,
+        yMin: 4_000,
+        yMax: 1_800_000,
+        xTicks: [3, 6, 15, 40, 100, 250],
+        yTicks: [10_000, 50_000, 200_000, 600_000, 1_500_000],
+        invertY: true, // higher Y = top (better!)
+        fmtX: (v: number) => `${v}ms`,
+        fmtY: (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`),
+      }
+    }
     return {
-      xLabel: 'RAW GZIPPED CODE SIZE (B, LOG · LOWER = COMPACT) →',
-      yLabel: 'MAX MEMORY USAGE (MB, LOG · LOWER = LEANER) →',
-      xVal: (l: ScoredLang) => l.avgGzBytes,
-      yVal: (l: ScoredLang) => l.geoMemMb,
-      xMin: 220,
-      xMax: 2400,
-      yMin: 14,
-      yMax: 550,
-      xTicks: [300, 500, 800, 1200, 1800],
-      yTicks: [20, 40, 80, 160, 320],
-      fmtX: (v: number) => `${v}B`,
-      fmtY: (v: number) => `${v}MB`,
+      title: 'D5 · Formal Verification (Tier 4) — Auditable Kernel TCB vs Automated Spec Reach',
+      xLabel: 'TRUSTED COMPUTING BASE (LOC, LOG · LOWER = MORE AUDITABLE) →',
+      yLabel: 'VERICODING PASS RATE (%, 12,504 SPECS · HIGHER = BETTER) →',
+      idealText: '↖ IDEAL (TINY TCB + HIGH REACH)',
+      xMin: 250,
+      xMax: 1_200_000,
+      yMin: 0,
+      yMax: 100,
+      xTicks: [471, 6000, 50000, 500000],
+      yTicks: [0, 25, 50, 75, 100],
+      invertY: true,
+      fmtX: (v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`),
+      fmtY: (v: number) => `${v}%`,
     }
   })
 
   function sx2(v: number) {
-    const m = sliceMeta
-    const t = (Math.log10(Math.max(m.xMin, v)) - Math.log10(m.xMin)) / (Math.log10(m.xMax) - Math.log10(m.xMin))
+    const m = f2Meta
+    const lo = Math.log10(m.xMin)
+    const hi = Math.log10(m.xMax)
+    const t = (Math.log10(Math.max(m.xMin, Math.min(m.xMax, v))) - lo) / (hi - lo)
     return PAD2.l + t * (W2 - PAD2.l - PAD2.r)
   }
+
   function sy2(v: number) {
-    // Invert Y so "better" (LOWER slowdown / LOWER memory) sits toward TOP-LEFT!
-    const m = sliceMeta
-    const t = (Math.log10(Math.max(m.yMin, v)) - Math.log10(m.yMin)) / (Math.log10(m.yMax) - Math.log10(m.yMin))
-    return PAD2.t + t * (H2 - PAD2.t - PAD2.b)
+    const m = f2Meta
+    if (frontier2d === 'd5-ver') {
+      const t = Math.max(0, Math.min(1, (v - m.yMin) / (m.yMax - m.yMin)))
+      return H2 - PAD2.b - t * (H2 - PAD2.t - PAD2.b)
+    }
+    const lo = Math.log10(m.yMin)
+    const hi = Math.log10(m.yMax)
+    const t = (Math.log10(Math.max(m.yMin, Math.min(m.yMax, v))) - lo) / (hi - lo)
+    return m.invertY ? H2 - PAD2.b - t * (H2 - PAD2.t - PAD2.b) : PAD2.t + t * (H2 - PAD2.t - PAD2.b)
   }
 
-  // 2D Pareto frontier minimizing BOTH xVal and yVal (top-left envelope!)
-  const pareto2d = $derived.by(() => {
-    const m = sliceMeta
-    const sorted = [...scoredLangs].sort((a, b) => m.xVal(a) - m.xVal(b) || m.yVal(a) - m.yVal(b))
-    const out: ScoredLang[] = []
-    let bestY = Infinity
-    for (const l of sorted) {
-      const y = m.yVal(l)
-      if (y < bestY) {
-        out.push(l)
-        bestY = y
-      }
-    }
-    return out
-  })
-  const pareto2dIds = $derived(new Set(pareto2d.map(l => l.id)))
+  interface Curve2D {
+    lang: HvLangRow
+    pts: { x: number; y: number; rawX: number; rawY: number }[]
+    isKey: boolean
+    score: number | null
+  }
 
-  const LABEL_CANDIDATES = new Set(['rust', 'go', 'python3', 'node', 'ghc', 'ocaml', 'javavm', 'lua'])
+  const KEY_CURVES = new Set(['disp-today', 'disp-ideal', 'c', 'rust', 'go', 'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript'])
+
+  const curves2d = $derived.by<Curve2D[]>(() => {
+    if (frontier2d === 'd5-ver') {
+      return visibleLangs
+        .filter(l => l.tier === 4 && l.d5.tcbLoc != null && l.d5.passPct != null)
+        .map(l => ({
+          lang: l,
+          pts: [{ x: sx2(l.d5.tcbLoc!), y: sy2(l.d5.passPct!), rawX: l.d5.tcbLoc!, rawY: l.d5.passPct! }],
+          isKey: true,
+          score: l.d5.hv,
+        }))
+    }
+    const out: Curve2D[] = []
+    for (const l of visibleLangs) {
+      let rawPts: [number, number][] = []
+      let score: number | null = null
+      if (frontier2d === 'd1-ss' && l.d1) {
+        rawPts = l.d1.frontierSS
+        score = l.d1.hv
+      } else if (frontier2d === 'd1-sm' && l.d1) {
+        rawPts = l.d1.frontierSM
+        score = l.d1.hv
+      } else if (frontier2d === 'd2-web' && l.d2 && l.d2.frontierWeb.length > 0) {
+        rawPts = l.d2.frontierWeb
+        score = l.d2.hv
+      }
+      if (rawPts.length === 0) continue
+      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+      if (showTopOnly && !isKey) continue
+      out.push({
+        lang: l,
+        pts: rawPts.map(([rx, ry]) => ({ x: sx2(rx), y: sy2(ry), rawX: rx, rawY: ry })),
+        isKey,
+        score,
+      })
+    }
+    // Paint background curves first, active/Disp curves on top
+    return out.sort((a, b) => {
+      const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
+      const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
+      return pa - pb
+    })
+  })
+
+  // Anti-collision label placement for 2D frontier endpoints
   const labelOffsets2d = $derived.by(() => {
-    const out = new Map<string, { dx: number; dy: number; anchor: 'start' | 'end' }>()
+    const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
     const placed: { x: number; y: number; w: number }[] = []
-    const prio = [...scoredLangs]
-      .filter(l => pareto2dIds.has(l.id) || l.isDisp || pinnedLang?.id === l.id || hoveredLang?.id === l.id || LABEL_CANDIDATES.has(l.id))
-      .sort((a, b) => (b.isDisp ? 2 : 0) - (a.isDisp ? 2 : 0) || b.eci - a.eci)
+    const prio = [...curves2d]
+      .filter(c => c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
+      .sort((a, b) => {
+        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : 1
+        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : 1
+        return pb - pa || (b.score ?? 0) - (a.score ?? 0)
+      })
     const tries: [number, number, 'start' | 'end'][] = [
       [8, 3.5, 'start'],
-      [8, -8, 'start'],
-      [8, 14, 'start'],
-      [-8, 3.5, 'end'],
       [-8, -8, 'end'],
-      [-8, 14, 'end'],
-      [8, -19, 'start'],
-      [8, 25, 'start'],
+      [8, -10, 'start'],
+      [8, 15, 'start'],
+      [-8, 3.5, 'end'],
+      [-8, 15, 'end'],
+      [8, -22, 'start'],
+      [-8, -22, 'end'],
+      [8, 26, 'start'],
+      [-8, 26, 'end'],
     ]
-    for (const l of prio) {
-      const cx = sx2(sliceMeta.xVal(l))
-      const cy = sy2(sliceMeta.yVal(l))
-      const estW = (l.label.length + 5) * 5.6
-      const preferEnd = cx > W2 - 135
+    for (const c of prio) {
+      // Anchor label at the fastest / top-most point of each curve
+      const pt = c.pts[c.pts.length - 1]!
+      const estW = (c.lang.label.length + 6) * 6.0
+      const preferEnd = pt.x > W2 - 150 || c.lang.id === 'disp-today'
       const ordered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
-      let pick = ordered[0]
+      let pick = ordered[0]!
       for (const cand of ordered) {
-        const lx = cand[2] === 'start' ? cx + cand[0] : cx + cand[0] - estW
-        const ly = cy + cand[1]
-        if (lx < PAD2.l + 2 || lx + estW > W2 - 4 || ly < PAD2.t + 8 || ly > H2 - PAD2.b - 2) continue
-        const hits = placed.some(p => lx < p.x + p.w + 4 && lx + estW + 4 > p.x && Math.abs(ly - p.y) < 12)
+        const lx = cand[2] === 'start' ? pt.x + cand[0] : pt.x + cand[0] - estW
+        const ly = pt.y + cand[1]
+        if (lx < PAD2.l + 2 || lx + estW > W2 - 4 || ly < PAD2.t + 10 || ly > H2 - PAD2.b - 3) continue
+        const hits = placed.some(p => lx < p.x + p.w + 6 && lx + estW + 6 > p.x && Math.abs(ly - p.y) < 14)
         if (!hits) {
           pick = cand
           break
         }
       }
-      const lx = pick[2] === 'start' ? cx + pick[0] : cx + pick[0] - estW
-      placed.push({ x: lx, y: cy + pick[1], w: estW })
-      out.set(l.id, { dx: pick[0], dy: pick[1], anchor: pick[2] })
+      const lx = pick[2] === 'start' ? pt.x + pick[0] : pt.x + pick[0] - estW
+      placed.push({ x: lx, y: pt.y + pick[1], w: estW })
+      out.set(c.lang.id, { x: pt.x, y: pt.y, dx: pick[0], dy: pick[1], anchor: pick[2] })
     }
     return out
   })
 
-  // ── Full 3D Orbiting Pareto Projection (SVG 660 × 390) ────────────────────
+  // ── Optional Full 3D Orbiting Pareto Cube (D1 CLBG: Size × RAM × Speed) ───
   let yaw = $state(-0.62)
   let pitch = $state(0.46)
   let dragging3d = $state(false)
@@ -346,7 +523,6 @@
     dragging3d = false
   }
 
-  // Map normalized cube coords u,v,w in [-1, +1] -> 2D SVG (x, y, depth)
   function proj3d(u: number, v: number, w: number) {
     const cy = Math.cos(yaw)
     const sy = Math.sin(yaw)
@@ -360,21 +536,41 @@
     return { x: 330 + rx * scale, y: 202 - rz * scale, depth }
   }
 
-  function normLog(val: number, lo: number, hi: number): number {
+  function normLogCube(val: number, lo: number, hi: number): number {
     const t = (Math.log10(Math.max(lo, val)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))
     return Math.max(-1, Math.min(1, t * 2 - 1))
   }
 
-  // Cube coordinates: X = Code Size (higher = bigger), Y = Memory (higher = more RAM), Z = Speed (+1 = fastest 1x, -1 = slowest 80x)
+  const d1CubeLangs = $derived(visibleLangs.filter(l => l.d1 != null))
+  const pareto3dIds = $derived.by(() => {
+    const set = new Set<string>()
+    for (const a of d1CubeLangs) {
+      const ad = a.d1!
+      const dominated = d1CubeLangs.some(b => {
+        if (b.id === a.id || b.isIdeal) return false
+        const bd = b.d1!
+        return (
+          bd.fastestGz <= ad.fastestGz &&
+          bd.geoMemMb <= ad.geoMemMb &&
+          bd.fastestSpeed <= ad.fastestSpeed &&
+          (bd.fastestGz < ad.fastestGz || bd.geoMemMb < ad.geoMemMb || bd.fastestSpeed < ad.fastestSpeed)
+        )
+      })
+      if (!dominated) set.add(a.id)
+    }
+    return set
+  })
+
   const points3d = $derived.by(() =>
-    scoredLangs
+    d1CubeLangs
       .map(l => {
-        const u = normLog(l.avgGzBytes, 220, 2200)
-        const v = normLog(l.geoMemMb, 15, 500)
-        const w = -normLog(l.speedRatio, 1, 70) // +1 = 1x fastest (top!), -1 = slowest (bottom)
+        const d1 = l.d1!
+        const u = normLogCube(d1.fastestGz, 220, 2600)
+        const v = normLogCube(d1.geoMemMb, 16, 600)
+        const w = -normLogCube(d1.fastestSpeed, 1, 80)
         const pt = proj3d(u, v, w)
         const floor = proj3d(u, v, -1)
-        return { lang: l, u, v, w, x: pt.x, y: pt.y, depth: pt.depth, fx: floor.x, fy: floor.y }
+        return { lang: l, pareto3d: pareto3dIds.has(l.id), x: pt.x, y: pt.y, depth: pt.depth, fx: floor.x, fy: floor.y }
       })
       .sort((a, b) => b.depth - a.depth),
   )
@@ -400,20 +596,17 @@
     }
   })
 
-  // Sortable ECI table
-  let tableSort = $state<{ col: keyof ScoredLang; dir: 1 | -1 }>({ col: 'eci', dir: -1 })
-  function setSort(col: keyof ScoredLang) {
-    if (tableSort.col === col) tableSort = { col, dir: tableSort.dir === 1 ? -1 : 1 }
-    else tableSort = { col, dir: col === 'label' || col === 'speedRatio' || col === 'avgGzBytes' || col === 'geoMemMb' ? 1 : -1 }
+  function heatLevel(v: number | null): number {
+    if (v == null || v <= 0) return 0
+    if (v >= 80) return 4
+    if (v >= 65) return 3
+    if (v >= 45) return 2
+    return 1
   }
-  const sortedTable = $derived.by(() =>
-    [...scoredLangs].sort((a, b) => {
-      const av = a[tableSort.col]
-      const bv = b[tableSort.col]
-      if (typeof av === 'string' && typeof bv === 'string') return av.localeCompare(bv) * tableSort.dir
-      return (Number(av) - Number(bv)) * tableSort.dir
-    }),
-  )
+
+  function fmtHv(v: number | null): string {
+    return v == null ? '—' : v.toFixed(1)
+  }
 
   // ── View 2: Trust Poset (Kernel Power Hierarchy + Proof vs Implication) ──
   const checkerNodes = $derived(gData.nodes.filter(n => n.kind === 'checker'))
@@ -966,7 +1159,7 @@
   <title>Status &amp; Capabilities · disp</title>
   <meta
     name="description"
-    content="Disp Capabilities Index (CLBG speed, memory, gzipped code size 2D/3D Pareto frontier), Checker Soundness Hierarchy, and Codebase Optimizations."
+    content="Multi-Domain Fixed-Box Dominated Hypervolume (HV_d^(1/d)) scorecard and 2D/3D per-language Pareto frontiers across numeric, web, dynamic/parsing, startup, and formal verification domains."
   />
 </svelte:head>
 
@@ -987,100 +1180,111 @@
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- VIEW 01: CAPABILITIES INDEX & 2D/3D PARETO CURVE                        -->
+  <!-- VIEW 01: MULTI-DOMAIN DOMINATED HYPERVOLUME & 2D/3D PARETO FRONTIERS    -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   {#if activeView === 'capabilities'}
     <section class="view-body">
       <!-- Live 4-column headline scorecard -->
       <div class="kpi-strip">
         <div class="kpi">
-          <div class="kpi-k">Top ECI Leader</div>
-          <div class="kpi-v">{topLeader ? topLeader.eci.toFixed(1) : '—'}</div>
-          <div class="kpi-sub">{topLeader?.label ?? '—'}</div>
+          <div class="kpi-k">Exec HV Leader (D1–D4)</div>
+          <div class="kpi-v">{execLeader ? fmtHv(effExec(execLeader)) : '—'}</div>
+          <div class="kpi-sub">
+            {execLeader ? `${execLeader.label} · T${execLeader.tier} · ${execLeader.execDomsCount}/4 doms` : 'no match under filters'}
+          </div>
         </div>
         <div class="kpi">
-          <div class="kpi-k">Disp Best ECI (Rank #{dispBestRank})</div>
-          <div class="kpi-v ok">{dispBest ? dispBest.eci.toFixed(1) : '—'}</div>
-          <div class="kpi-sub">{dispBest?.label ?? '—'}</div>
+          <div class="kpi-k">Disp (today) · Exec HV</div>
+          <div class="kpi-v ok">{dispTodayRow ? fmtHv(effExec(dispTodayRow)) : '—'}</div>
+          <div class="kpi-sub">
+            D1 {fmtHv(dispTodayRow?.d1?.hv ?? null)} · D3 {fmtHv(dispTodayRow?.d3?.hv ?? null)} · D4 {fmtHv(dispTodayRow?.d4?.hv ?? null)} · D5 8/8 pilot
+          </div>
         </div>
         <div class="kpi">
-          <div class="kpi-k">3D Pareto Frontier</div>
-          <div class="kpi-v info">{pareto3dIds.size} / {scoredLangs.length}</div>
-          <div class="kpi-sub">non-dominated (gz · mem · speed)</div>
+          <div class="kpi-k">Disp (ideal) · Univ HV</div>
+          <div class="kpi-v info">{dispIdealRow ? fmtHv(effUniv(dispIdealRow)) : '—'}</div>
+          <div class="kpi-sub">
+            Exec {dispIdealRow ? fmtHv(effExec(dispIdealRow)) : '—'} · D5 {fmtHv(dispIdealRow?.d5.hv ?? null)} · 471 LOC TCB
+          </div>
         </div>
         <div class="kpi">
-          <div class="kpi-k">Disp Raw Gz Source</div>
-          <div class="kpi-v">{dispBest ? `${dispBest.avgGzBytes} B` : '—'}</div>
-          <div class="kpi-sub">mean across {clbgData.benchmarks.length} CLBG tasks · {dispBest ? `${dispBest.sizeIndex} idx` : '—'}</div>
+          <div class="kpi-k">Active Benchmark Domains</div>
+          <div class="kpi-v">5 / 6</div>
+          <div class="kpi-sub">D1–D5 live · D6 change locality deferred</div>
         </div>
       </div>
 
-      <!-- Explicit Weighting Controls & Formula -->
-      <div class="weight-bar">
-        <div class="weight-top">
+      <!-- Principled Metric Header & Assurance Filters -->
+      <div class="hv-bar">
+        <div class="hv-top">
           <div>
-            <span class="kicker">CAPABILITIES INDEX WEIGHTING (CLBG 10 BENCHMARKS)</span>
+            <span class="kicker">FIXED-BOX DOMINATED HYPERVOLUME (HV_d^(1/d) · STRICTLY PARETO-COMPLIANT &amp; IIA)</span>
             <div class="formula mono">
-              ECI = {(normWs * 100).toFixed(0)}%·Speed + {(normWm * 100).toFixed(0)}%·Memory + {(normWc * 100).toFixed(0)}%·CodeSize
-              <span class="muted"> · per-metric index = 100 / (1 + 0.55·ln(geom_mean_ratio))</span>
+              Score = 100 · HV<sub>d</sub>(P<sub>L</sub>)<sup>1/d</sup>
+              <span class="muted"> · equivalent hypercube side length across fixed per-task log bounds · multi-point intra-language frontiers</span>
             </div>
           </div>
-          <div class="preset-row">
-            <span class="kicker">PRESETS:</span>
-            <button type="button" class="sw-btn" class:active={wSpeed === 50 && wMem === 25 && wSize === 25} onclick={() => applyWeightPreset(50, 25, 25)}>Speed-first</button>
-            <button type="button" class="sw-btn" class:active={wSpeed === 34 && wMem === 33 && wSize === 33} onclick={() => applyWeightPreset(34, 33, 33)}>Balanced</button>
-            <button type="button" class="sw-btn" class:active={wSpeed === 20 && wMem === 60 && wSize === 20} onclick={() => applyWeightPreset(20, 60, 20)}>Low-Mem</button>
-            <button type="button" class="sw-btn" class:active={wSpeed === 20 && wMem === 20 && wSize === 60} onclick={() => applyWeightPreset(20, 20, 60)}>Compact-Code</button>
+          <div class="tier-row">
+            <span class="kicker">ASSURANCE FLOOR:</span>
+            {#each TIERS as t}
+              <button
+                type="button"
+                class="sw-btn"
+                class:active={minTier === t.level}
+                onclick={() => (minTier = t.level)}
+              >{t.label}</button>
+            {/each}
           </div>
         </div>
-        <div class="weight-sliders">
-          <label class="wslider">
-            <span>Speed <strong class="mono">{(normWs * 100).toFixed(0)}%</strong></span>
-            <input type="range" min="0" max="100" step="1" bind:value={wSpeed} />
-          </label>
-          <label class="wslider">
-            <span>Max Memory <strong class="mono">{(normWm * 100).toFixed(0)}%</strong></span>
-            <input type="range" min="0" max="100" step="1" bind:value={wMem} />
-          </label>
-          <label class="wslider">
-            <span>Gzipped Code Size <strong class="mono">{(normWc * 100).toFixed(0)}%</strong></span>
-            <input type="range" min="0" max="100" step="1" bind:value={wSize} />
-          </label>
+        <div class="hv-checks">
+          <button type="button" class="sq-toggle" class:on={showIdeal} onclick={() => (showIdeal = !showIdeal)}>
+            <span class="sq">{showIdeal ? '✓' : ''}</span>
+            Show Disp (ideal)
+          </button>
+          <button type="button" class="sq-toggle" class:on={strictSafe} onclick={() => (strictSafe = !strictSafe)}>
+            <span class="sq">{strictSafe ? '✓' : ''}</span>
+            Strict safe / no-FFI in D3 (audits Rust, Go, Crystal)
+          </button>
+          <button type="button" class="sq-toggle" class:on={covMin3} onclick={() => (covMin3 = !covMin3)}>
+            <span class="sq">{covMin3 ? '✓' : ''}</span>
+            ≥3/4 exec domains only
+          </button>
+          <span class="mono muted deferred-note">D6 Change Locality: deferred (zero synthetic numbers)</span>
         </div>
       </div>
 
-      <!-- Pareto Plot Toolbar (2D Slice vs Full 3D + Family Checkboxes) -->
+      <!-- Frontier Studio Toolbar: 2D Multi-Curve Front-and-Center + Optional Full 3D Cube -->
       <div class="plot-toolbar">
         <div class="sw-group">
           <span class="kicker">VIEW:</span>
-          <button type="button" class="sw-btn" class:active={chartDim === '2d'} onclick={() => (chartDim = '2d')}>2D Slice</button>
+          <button type="button" class="sw-btn" class:active={chartDim === '2d'} onclick={() => (chartDim = '2d')}>2D Frontier</button>
           <button type="button" class="sw-btn" class:active={chartDim === '3d'} onclick={() => (chartDim = '3d')}>Full 3D Pareto</button>
         </div>
 
         {#if chartDim === '2d'}
           <div class="sw-group">
-            <span class="kicker">SLICE:</span>
-            <button type="button" class="sw-btn" class:active={slice2d === 'speed-size'} onclick={() => (slice2d = 'speed-size')}>Speed × Code Size</button>
-            <button type="button" class="sw-btn" class:active={slice2d === 'speed-mem'} onclick={() => (slice2d = 'speed-mem')}>Speed × Memory</button>
-            <button type="button" class="sw-btn" class:active={slice2d === 'mem-size'} onclick={() => (slice2d = 'mem-size')}>Memory × Code Size</button>
+            <span class="kicker">FRONTIER:</span>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>D1 Speed × Size</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>D1 Speed × RAM</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>D2 Web RPS × Tail</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>D5 Tier-4 Trust</button>
           </div>
+          <button type="button" class="sq-toggle" class:on={showTopOnly} onclick={() => (showTopOnly = !showTopOnly)}>
+            <span class="sq">{showTopOnly ? '✓' : ''}</span>
+            Key languages only
+          </button>
         {:else}
           <div class="sw-group">
-            <span class="kicker">CAMERA:</span>
+            <span class="kicker">CAMERA (D1 CLBG 3D):</span>
             <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.62, 0.46)}>Iso</button>
             <button type="button" class="sw-btn" onclick={() => setCamera3d(0, 0.05)}>Front (Speed×Size)</button>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(-1.55, 0.05)}>Side (Speed×Mem)</button>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.78, 1.22)}>Top (Mem×Size)</button>
+            <button type="button" class="sw-btn" onclick={() => setCamera3d(-1.55, 0.05)}>Side (Speed×RAM)</button>
+            <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.78, 1.22)}>Top (RAM×Size)</button>
           </div>
         {/if}
-
-        <button type="button" class="sq-toggle" class:on={showFrontierOnly} onclick={() => (showFrontierOnly = !showFrontierOnly)}>
-          <span class="sq">{showFrontierOnly ? '✓' : ''}</span>
-          Highlight frontier only
-        </button>
       </div>
 
-      <!-- Main Plot + Slopalytics-style Ranked ECI Sidebar -->
+      <!-- Main Studio Grid: 2D/3D Frontier Plot + Live Ranked Hypervolume Sidebar -->
       <div class="studio-grid">
         <div class="plot-panel">
           <!-- Family filter strip -->
@@ -1096,132 +1300,136 @@
           </div>
 
           {#if chartDim === '2d'}
-            <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="2D CLBG Pareto slice">
+            <div class="plot-subhead mono muted">{f2Meta.title}</div>
+            <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={f2Meta.title}>
               <!-- Gridlines -->
-              {#each sliceMeta.yTicks as t}
+              {#each f2Meta.yTicks as t}
                 {@const y = sy2(t)}
                 <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-                <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{sliceMeta.fmtY(t)}</text>
+                <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{f2Meta.fmtY(t)}</text>
               {/each}
-              {#each sliceMeta.xTicks as t}
+              {#each f2Meta.xTicks as t}
                 {@const x = sx2(t)}
                 <line x1={x} y1={PAD2.t} x2={x} y2={H2 - PAD2.b} class="gridline" />
-                <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{sliceMeta.fmtX(t)}</text>
+                <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{f2Meta.fmtX(t)}</text>
               {/each}
-              <!-- Axis captions -->
-              <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{sliceMeta.xLabel}</text>
-              <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{sliceMeta.yLabel}</text>
-              <text x={PAD2.l + 6} y={PAD2.t + 12} class="ax-ideal">↖ IDEAL (PARETO FRONTIER)</text>
 
-              <!-- 2D Pareto frontier curve -->
-              {#if pareto2d.length > 1}
-                <polyline
-                  points={pareto2d.map(l => `${sx2(sliceMeta.xVal(l)).toFixed(1)},${sy2(sliceMeta.yVal(l)).toFixed(1)}`).join(' ')}
-                  fill="none"
-                  stroke="var(--ok)"
-                  stroke-width="1.6"
-                  stroke-dasharray="5 3"
-                  opacity="0.85"
-                />
+              <!-- Axis captions -->
+              <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{f2Meta.xLabel}</text>
+              <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{f2Meta.yLabel}</text>
+              <text x={PAD2.l + 6} y={PAD2.t + 12} class="ax-ideal">{f2Meta.idealText}</text>
+
+              <!-- On D5 chart, show Disp (today)'s verified 471-LOC TCB column honestly (8/8 pilot, 12k suite unmeasured) -->
+              {#if frontier2d === 'd5-ver' && dispTodayRow?.d5.tcbLoc}
+                {@const xDisp = sx2(dispTodayRow.d5.tcbLoc)}
+                <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
+                <text x={xDisp + 6} y={H2 - PAD2.b - 10} class="ax-ideal">Disp (today): 471 LOC TCB · 8/8 pilot (12k Vericoding unmeasured)</text>
               {/if}
 
-              <!-- Language ECI points -->
-              {#each scoredLangs as l (l.id)}
-                {@const cx = sx2(sliceMeta.xVal(l))}
-                {@const cy = sy2(sliceMeta.yVal(l))}
-                {@const onF = pareto2dIds.has(l.id)}
-                {@const isPin = pinnedLang?.id === l.id}
-                {@const isHov = hoveredLang?.id === l.id}
-                {@const dim = showFrontierOnly && !onF && !isPin && !isHov}
+              <!-- Per-language multi-point Pareto curves -->
+              {#each curves2d as c (c.lang.id)}
+                {@const col = familyColor(c.lang.family)}
+                {@const isPin = pinnedLang?.id === c.lang.id}
+                {@const isHov = hoveredLang?.id === c.lang.id}
+                {@const active = isPin || isHov}
+                {@const opacity = active ? 1 : c.lang.isDisp ? 0.95 : c.isKey ? 0.62 : 0.25}
                 <g
                   class="pt-g"
                   role="button"
                   tabindex="0"
-                  aria-label={`Pin ${l.label}`}
-                  opacity={dim ? 0.16 : onF || l.isDisp || isPin || isHov ? 1 : 0.72}
-                  onmouseenter={() => (hoveredLangId = l.id)}
-                  onclick={() => (pinnedLangId = l.id)}
-                  onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = l.id } }}
+                  aria-label={`Inspect ${c.lang.label}`}
+                  {opacity}
+                  onmouseenter={() => (hoveredLangId = c.lang.id)}
+                  onclick={() => (pinnedLangId = c.lang.id)}
+                  onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = c.lang.id } }}
                 >
-                  {#if l.isDisp}
-                    <rect
-                      x={cx - 5.5}
-                      y={cy - 5.5}
-                      width="11"
-                      height="11"
-                      fill={familyColor(l.family)}
-                      stroke={isPin ? 'var(--fg)' : 'var(--bg)'}
-                      stroke-width={isPin ? 2 : 1.2}
-                    />
-                  {:else}
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={onF || isPin || isHov ? 5 : 3.8}
-                      fill={familyColor(l.family)}
-                      stroke={isPin ? 'var(--fg)' : onF ? 'var(--ok)' : 'none'}
-                      stroke-width={isPin ? 2 : 1.3}
+                  {#if c.pts.length > 1}
+                    <polyline
+                      points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                      fill="none"
+                      stroke={col}
+                      stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
+                      stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
                     />
                   {/if}
-                  {#if labelOffsets2d.has(l.id)}
-                    {@const lo = labelOffsets2d.get(l.id)!}
+                  {#each c.pts as p, pi}
+                    {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                    {#if c.lang.isDisp}
+                      <rect
+                        x={p.x - (active ? 5 : 4.2)}
+                        y={p.y - (active ? 5 : 4.2)}
+                        width={active ? 10 : 8.4}
+                        height={active ? 10 : 8.4}
+                        fill={c.lang.isIdeal ? 'var(--bg)' : col}
+                        stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
+                        stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
+                      />
+                    {:else if isEnd || active}
+                      <circle
+                        cx={p.x}
+                        cy={p.y}
+                        r={active ? 4.4 : isEnd ? 3.2 : 2.3}
+                        fill={col}
+                        stroke={isPin ? 'var(--fg)' : 'none'}
+                        stroke-width={isPin ? 1.7 : 0}
+                      />
+                    {/if}
+                  {/each}
+                  {#if labelOffsets2d.has(c.lang.id)}
+                    {@const lo = labelOffsets2d.get(c.lang.id)!}
                     <text
-                      x={cx + lo.dx}
-                      y={cy + lo.dy}
+                      x={lo.x + lo.dx}
+                      y={lo.y + lo.dy}
                       text-anchor={lo.anchor}
                       class="pt-lbl"
-                      class:bold={l.isDisp || isPin || isHov}
+                      class:bold={c.lang.isDisp || active}
                     >
-                      {l.label} ({l.eci.toFixed(0)})
+                      {c.lang.label}{c.score != null ? ` (${c.score.toFixed(0)})` : ''}
                     </text>
                   {/if}
                 </g>
               {/each}
             </svg>
           {:else}
-            <!-- Interactive Full 3D Orbiting Pareto Cube -->
+            <!-- Interactive Full 3D Orbiting Pareto Cube (D1 CLBG) -->
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
             <svg
               class="plot-svg plot-3d"
               class:grabbing={dragging3d}
               viewBox="0 0 660 390"
               role="application"
-              aria-label="Interactive 3D Pareto plot of Gzipped Code Size, Max Memory, and Speed"
+              aria-label="Interactive 3D Pareto cube of D1 Gzipped Code Size, Working-Set RAM, and Speed"
               onpointerdown={on3dDown}
               onpointermove={on3dMove}
               onpointerup={on3dUp}
               onpointercancel={on3dUp}
             >
-              <!-- 3D bounding cube wireframe -->
               {#each projectedCube.edges as ce}
                 <line x1={ce.x1} y1={ce.y1} x2={ce.x2} y2={ce.y2} class="cube-edge" />
               {/each}
-              <!-- Axis labels & ideal corner marker -->
               <text x={projectedCube.axSize.x} y={projectedCube.axSize.y} text-anchor="middle" class="ax-title">GZIPPED CODE SIZE (B) →</text>
-              <text x={projectedCube.axMem.x} y={projectedCube.axMem.y} text-anchor="middle" class="ax-title">MAX MEMORY (MB) →</text>
+              <text x={projectedCube.axMem.x} y={projectedCube.axMem.y} text-anchor="middle" class="ax-title">WORKING-SET RAM (MB) →</text>
               <text x={projectedCube.axSpeed.x} y={projectedCube.axSpeed.y} text-anchor="middle" class="ax-title">↑ SPEED (FASTER)</text>
               <circle cx={projectedCube.bestCorner.x} cy={projectedCube.bestCorner.y} r="4" fill="none" stroke="var(--ok)" stroke-width="1.5" />
               <text x={projectedCube.bestCorner.x + 7} y={projectedCube.bestCorner.y + 3} class="ax-ideal">IDEAL (FAST·LEAN·TINY)</text>
 
-              <!-- 3D Pareto frontier ribs connecting non-dominated languages -->
-              {#each points3d.filter(p => p.lang.pareto3d) as fp, i}
-                {@const next = points3d.filter(p => p.lang.pareto3d)[i + 1]}
+              {#each points3d.filter(p => p.pareto3d) as fp, i}
+                {@const next = points3d.filter(p => p.pareto3d)[i + 1]}
                 {#if next}
                   <line x1={fp.x} y1={fp.y} x2={next.x} y2={next.y} stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.55" />
                 {/if}
               {/each}
 
-              <!-- Depth-sorted 3D points with floor drop-lines -->
               {#each points3d as p (p.lang.id)}
                 {@const isPin = pinnedLang?.id === p.lang.id}
                 {@const isHov = hoveredLang?.id === p.lang.id}
-                {@const dim = showFrontierOnly && !p.lang.pareto3d && !isPin && !isHov}
                 <g
                   class="pt-g"
                   role="button"
                   tabindex="0"
                   aria-label={`Pin ${p.lang.label}`}
-                  opacity={dim ? 0.14 : 1}
                   onmouseenter={() => (hoveredLangId = p.lang.id)}
                   onclick={ev => { ev.stopPropagation(); pinnedLangId = p.lang.id }}
                   onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = p.lang.id } }}
@@ -1231,10 +1439,10 @@
                     y1={p.y}
                     x2={p.fx}
                     y2={p.fy}
-                    stroke={p.lang.pareto3d ? familyColor(p.lang.family) : 'var(--border-strong)'}
+                    stroke={p.pareto3d ? familyColor(p.lang.family) : 'var(--border-strong)'}
                     stroke-width={p.lang.isDisp || isPin ? 1.4 : 0.8}
                     stroke-dasharray="2 3"
-                    opacity={p.lang.pareto3d || isPin ? 0.7 : 0.3}
+                    opacity={p.pareto3d || isPin ? 0.7 : 0.3}
                   />
                   <circle cx={p.fx} cy={p.fy} r="1.8" fill="var(--fg-faint)" opacity="0.5" />
                   {#if p.lang.isDisp}
@@ -1243,21 +1451,21 @@
                       y={p.y - 5.5}
                       width="11"
                       height="11"
-                      fill={familyColor(p.lang.family)}
-                      stroke={isPin ? 'var(--fg)' : 'var(--bg)'}
-                      stroke-width={isPin ? 2 : 1.2}
+                      fill={p.lang.isIdeal ? 'var(--bg)' : familyColor(p.lang.family)}
+                      stroke={p.lang.isIdeal ? familyColor(p.lang.family) : isPin ? 'var(--fg)' : 'var(--bg)'}
+                      stroke-width={isPin || p.lang.isIdeal ? 2 : 1.2}
                     />
                   {:else}
                     <circle
                       cx={p.x}
                       cy={p.y}
-                      r={p.lang.pareto3d || isPin || isHov ? 5 : 3.6}
+                      r={p.pareto3d || isPin || isHov ? 5 : 3.6}
                       fill={familyColor(p.lang.family)}
-                      stroke={isPin ? 'var(--fg)' : p.lang.pareto3d ? 'var(--ok)' : 'none'}
+                      stroke={isPin ? 'var(--fg)' : p.pareto3d ? 'var(--ok)' : 'none'}
                       stroke-width={isPin ? 2 : 1.2}
                     />
                   {/if}
-                  {#if p.lang.pareto3d || p.lang.isDisp || isPin || isHov}
+                  {#if p.pareto3d || p.lang.isDisp || isPin || isHov}
                     <text x={p.x + 7} y={p.y + 3} class="pt-lbl" class:bold={p.lang.isDisp || isPin || isHov}>
                       {p.lang.label}
                     </text>
@@ -1268,45 +1476,63 @@
             </svg>
           {/if}
 
-          <!-- Pinned vs Hovered Comparison Strip -->
+          <!-- Pinned vs Hovered Comparison Inspector -->
           {#if pinnedLang && hoveredLang}
-            {@const spdMul = hoveredLang.speedRatio / pinnedLang.speedRatio}
-            {@const memMul = hoveredLang.geoMemMb / pinnedLang.geoMemMb}
-            {@const szMul = hoveredLang.avgGzBytes / pinnedLang.avgGzBytes}
+            {@const pExec = effExec(pinnedLang)}
+            {@const hExec = effExec(hoveredLang)}
+            {@const dExec = pExec != null && hExec != null ? pExec - hExec : null}
             <div class="compare-strip">
               <div>
-                <span class="kicker">PINNED</span>
+                <span class="kicker">PINNED · T{pinnedLang.tier}</span>
                 <strong class="mono">{pinnedLang.label}</strong>
-                <div class="cmp-sub mono">ECI {pinnedLang.eci.toFixed(1)} · {pinnedLang.speedRatio}× · {pinnedLang.geoMemMb}MB · {pinnedLang.avgGzBytes}B</div>
+                <div class="cmp-sub mono">
+                  Exec {fmtHv(pExec)} · D1 {fmtHv(pinnedLang.d1?.hv ?? null)} · D2 {fmtHv(pinnedLang.d2?.hv ?? null)} · D3 {fmtHv(effD3(pinnedLang)?.hv ?? null)} · D4 {fmtHv(pinnedLang.d4?.hv ?? null)}
+                </div>
+                <div class="cmp-note">{pinnedLang.tierNote}</div>
               </div>
               <div>
-                <span class="kicker">HOVERED</span>
+                <span class="kicker">HOVERED · T{hoveredLang.tier}</span>
                 <strong class="mono">{hoveredLang.label}</strong>
-                <div class="cmp-sub mono">ECI {hoveredLang.eci.toFixed(1)} · {hoveredLang.speedRatio}× · {hoveredLang.geoMemMb}MB · {hoveredLang.avgGzBytes}B</div>
+                <div class="cmp-sub mono">
+                  Exec {fmtHv(hExec)} · D1 {fmtHv(hoveredLang.d1?.hv ?? null)} · D2 {fmtHv(hoveredLang.d2?.hv ?? null)} · D3 {fmtHv(effD3(hoveredLang)?.hv ?? null)} · D4 {fmtHv(hoveredLang.d4?.hv ?? null)}
+                </div>
+                <div class="cmp-note">{hoveredLang.tierNote}</div>
               </div>
               <div>
                 <span class="kicker">PINNED VS HOVERED</span>
-                <strong class="mono ok">
-                  {spdMul >= 1 ? `${spdMul.toFixed(2)}× faster` : `${(1 / spdMul).toFixed(2)}× slower`}
+                <strong class="mono" class:ok={dExec != null && dExec >= 0} class:warn={dExec != null && dExec < 0}>
+                  {dExec == null ? 'Disjoint domains' : `${dExec >= 0 ? '+' : ''}${dExec.toFixed(1)} pts Exec HV`}
                 </strong>
                 <div class="cmp-sub mono">
-                  {memMul >= 1 ? `${memMul.toFixed(2)}× less RAM` : `${(1 / memMul).toFixed(2)}× more RAM`} ·
-                  {szMul >= 1 ? `${szMul.toFixed(2)}× smaller gz` : `${(1 / szMul).toFixed(2)}× larger gz`}
+                  Tier T{pinnedLang.tier} vs T{hoveredLang.tier} ·
+                  D5 {pinnedLang.d5.hv != null ? `${pinnedLang.d5.hv.toFixed(1)}` : pinnedLang.d5.pilotPassed ? `${pinnedLang.d5.pilotPassed}/${pinnedLang.d5.pilotTotal} pilot` : '—'}
+                  vs {hoveredLang.d5.hv != null ? `${hoveredLang.d5.hv.toFixed(1)}` : hoveredLang.d5.pilotPassed ? `${hoveredLang.d5.pilotPassed}/${hoveredLang.d5.pilotTotal} pilot` : '—'}
                 </div>
               </div>
             </div>
           {/if}
         </div>
 
-        <!-- Slopalytics-style Live ECI Ranking Sidebar -->
+        <!-- Live Ranked Hypervolume Sidebar -->
         <aside class="rank-panel">
+          <div class="rank-tabs">
+            {#each [['exec', 'Exec'], ['univ', 'Univ'], ['d1', 'D1'], ['d2', 'D2'], ['d3', 'D3'], ['d4', 'D4'], ['d5', 'D5']] as [col, lbl]}
+              <button
+                type="button"
+                class="rtab mono"
+                class:active={sortCol === col}
+                onclick={() => setSort(col as SortCol)}
+              >{lbl}</button>
+            {/each}
+          </div>
           <div class="rank-head">
             <span>#</span>
             <span>Language</span>
-            <span class="r">ECI</span>
+            <span class="r">HV</span>
           </div>
           <div class="rank-list">
-            {#each rankedByEci as l, idx (l.id)}
+            {#each (belowFoldReady ? rankedLangs : rankedLangs.slice(0, 10)) as l, idx (l.id)}
+              {@const val = metricVal(l, sortCol === 'label' ? 'exec' : sortCol)}
               <button
                 type="button"
                 class="rank-row"
@@ -1318,112 +1544,249 @@
                 <span class="rank-name">
                   <i class="fam-sq" style={`background:${familyColor(l.family)}`}></i>
                   <span class:disp-bold={l.isDisp}>{l.label}</span>
-                  {#if l.pareto3d}<span class="fmark" title="On 3D Pareto frontier">P3</span>{/if}
+                  <span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span>
                 </span>
-                <span class="mono r" class:ok={l.isDisp}>{l.eci.toFixed(1)}</span>
-                <span class="rank-bar" style={`width:${l.eci}%;background:${familyColor(l.family)}`}></span>
+                <span class="mono r" class:ok={l.isDisp}>
+                  {val != null ? val.toFixed(1) : sortCol === 'd5' && l.d5.pilotPassed ? `${l.d5.pilotPassed}/${l.d5.pilotTotal}p` : '—'}
+                </span>
+                {#if val != null && val > 0}
+                  <span class="rank-bar" style={`width:${Math.min(100, val)}%;background:${familyColor(l.family)}`}></span>
+                {/if}
               </button>
             {/each}
           </div>
         </aside>
       </div>
 
-      <!-- Full Sortable 27-Language ECI Table -->
+      <!-- Full 5-Domain Dominated Hypervolume Heatmap Matrix (+ Domain 6 Deferred) -->
+      {#if belowFoldReady}
       <div class="sec-block">
         <div class="sec-head">
-          <span>ALL LANGUAGES · CAPABILITIES INDEX BREAKDOWN (CLICK HEADER TO SORT)</span>
-          <span class="mono muted">{sortedTable.length} rows · weights {(normWs * 100).toFixed(0)}/{(normWm * 100).toFixed(0)}/{(normWc * 100).toFixed(0)}</span>
+          <span>5-DOMAIN DOMINATED HYPERVOLUME MATRIX · HV<sub>d</sub><sup>1/d</sup> (CLICK HEADER TO SORT)</span>
+          <span class="mono muted">{rankedLangs.length} languages · D6 Change Locality deferred</span>
         </div>
         <div class="tbl-wrap">
           <table class="data-tbl">
             <thead>
               <tr>
                 <th onclick={() => setSort('label')}>Language</th>
-                <th class="r" onclick={() => setSort('eci')}>ECI</th>
-                <th class="r" onclick={() => setSort('speedIndex')}>Speed Idx</th>
-                <th class="r" onclick={() => setSort('memIndex')}>Mem Idx</th>
-                <th class="r" onclick={() => setSort('sizeIndex')}>Size Idx</th>
-                <th class="r" onclick={() => setSort('speedRatio')}>Speed ×</th>
-                <th class="r" onclick={() => setSort('geoMemMb')}>Max Mem</th>
-                <th class="r" onclick={() => setSort('avgGzBytes')}>Raw Gz</th>
-                <th class="r">3D Pareto</th>
+                <th>Tier</th>
+                <th class="r" title="CLBG 10 numeric tasks: Time × Working-Set RAM (+16MB) × Gzipped Size" onclick={() => setSort('d1')}>D1 Num</th>
+                <th class="r" title="TechEmpower R23 realistic: JSON + Fortune + DB (Throughput × Avg × Max Tail)" onclick={() => setSort('d2')}>D2 Web</th>
+                <th class="r" title="PLB 2025: LRU + MerkleTrees + Coroutines + JSON-Serde (safe/no-FFI audited)" onclick={() => setSort('d3')}>D3 Dyn</th>
+                <th class="r" title="PLB 2025 helloworld: pure Cold Startup × Min RSS RAM" onclick={() => setSort('d4')}>D4 Start</th>
+                <th class="r" title="Vericoding 2025 + TCB LOC + Verified Native Speed (T0–T3 = 0%)" onclick={() => setSort('d5')}>D5 Ver</th>
+                <th class="r deferred-th" title="Deferred: cross-language refactoring / representation-swap locality corpus">D6 Chg</th>
+                <th class="r" onclick={() => setSort('exec')}>Exec HV</th>
+                <th class="r" onclick={() => setSort('univ')}>Univ HV</th>
+                <th class="r">Cov</th>
               </tr>
             </thead>
             <tbody>
-              {#each sortedTable as l (l.id)}
-                <tr class:disp-row={l.isDisp} class:sel-row={pinnedLang?.id === l.id} onclick={() => (pinnedLangId = l.id)}>
+              {#each rankedLangs as l (l.id)}
+                {@const d3 = effD3(l)}
+                {@const ex = effExec(l)}
+                {@const un = effUniv(l)}
+                <tr
+                  class:disp-row={l.isDisp}
+                  class:ideal-row={l.isIdeal}
+                  class:sel-row={pinnedLang?.id === l.id}
+                  onmouseenter={() => (hoveredLangId = l.id)}
+                  onclick={() => (pinnedLangId = l.id)}
+                >
                   <td>
                     <i class="fam-sq" style={`background:${familyColor(l.family)}`}></i>
-                    <span class="mono">{l.label}</span>
+                    <span class="mono" class:disp-bold={l.isDisp}>{l.label}</span>
                   </td>
-                  <td class="r mono bold">{l.eci.toFixed(1)}</td>
-                  <td class="r mono">{l.speedIndex.toFixed(1)}</td>
-                  <td class="r mono">{l.memIndex.toFixed(1)}</td>
-                  <td class="r mono">{l.sizeIndex.toFixed(1)}</td>
-                  <td class="r mono muted">{l.speedRatio.toFixed(2)}×</td>
-                  <td class="r mono muted">{l.geoMemMb.toFixed(1)} MB</td>
-                  <td class="r mono muted">{l.avgGzBytes.toLocaleString()} B</td>
-                  <td class="r mono">{l.pareto3d ? 'FRONTIER' : '—'}</td>
+                  <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
+                  <td class="r mono" data-heat={heatLevel(l.d1?.hv ?? null)}>{fmtHv(l.d1?.hv ?? null)}</td>
+                  <td class="r mono" data-heat={heatLevel(l.d2?.hv ?? null)}>{fmtHv(l.d2?.hv ?? null)}</td>
+                  <td class="r mono" data-heat={heatLevel(d3?.hv ?? null)}>
+                    {fmtHv(d3?.hv ?? null)}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe or C-FFI entry; toggle Strict safe to audit'}>*</span>{/if}
+                  </td>
+                  <td class="r mono" data-heat={heatLevel(l.d4?.hv ?? null)}>{fmtHv(l.d4?.hv ?? null)}</td>
+                  <td class="r mono" data-heat={heatLevel(l.d5.hv)}>
+                    {#if l.d5.hv != null}
+                      {l.d5.hv.toFixed(1)}
+                    {:else if l.d5.pilotPassed != null}
+                      <span class="ok" title={l.d5.src}>{l.d5.pilotPassed}/{l.d5.pilotTotal} pilot</span>
+                    {:else}
+                      —
+                    {/if}
+                  </td>
+                  <td class="r mono muted deferred-cell">def.</td>
+                  <td class="r mono bold">{fmtHv(ex)}</td>
+                  <td class="r mono">{fmtHv(un)}</td>
+                  <td class="r mono muted">{l.execDomsCount}/4</td>
                 </tr>
               {/each}
             </tbody>
           </table>
+        </div>
+        <div class="matrix-foot">
+          <strong>Scale &amp; honesty note:</strong> Every domain reports equivalent hypercube side length <code>HV<sub>d</sub><sup>1/d</sup> ∈ [0, 100]</code>
+          (strictly monotonic in <code>HV<sub>d</sub></code>, preserving Pareto compliance and IIA across 2D and 3D domains).
+          <code>—</code> = unmeasured in that external dataset (excluded from <strong>Exec HV</strong>, shown in <strong>Cov</strong>);
+          <code>0.0</code> in D5 = structurally no machine-checked functional spec verifier.
+          <strong>Disp (today)</strong> shows its <code>8/8 pilot</code> separately from Vericoding's 12,504-spec automated benchmark rather than conflating the two.
+          <strong>Domain 6 (Change &amp; Refactoring Locality)</strong> is explicitly deferred until a cross-language representation-swap corpus exists.
         </div>
       </div>
 
-      <!-- Disp Live-Measured 10-Benchmark CLBG Detail -->
+      <!-- Disp Live-Measured Suites (D3 Pilot · D5 Proofs · D1 CLBG) -->
       <div class="sec-block">
         <div class="sec-head">
-          <span>DISP LIVE-MEASURED CLBG SUITE (ALL 10 SINGLE-THREADED BENCHMARKS)</span>
-          <span class="mono muted">3-way parity: Graded ↔ Cranelift JIT ↔ V8 Wasm SIMD</span>
+          <div class="pilot-tabs">
+            <span class="kicker" style="margin-right:0.4rem">DISP LIVE SUITES:</span>
+            <button type="button" class="sw-btn" class:active={dispPilotTab === 'd3'} onclick={() => (dispPilotTab = 'd3')}>
+              D3 Dynamic Pilot ({dispD3Detail.length}/4)
+            </button>
+            <button type="button" class="sw-btn" class:active={dispPilotTab === 'd5'} onclick={() => (dispPilotTab = 'd5')}>
+              D5 Verified Pilot ({dispD5Pilot.length}/8)
+            </button>
+            <button type="button" class="sw-btn" class:active={dispPilotTab === 'd1'} onclick={() => (dispPilotTab = 'd1')}>
+              D1 CLBG Suite ({dispClbgDetail.length}/10)
+            </button>
+          </div>
+          <span class="mono muted">
+            {#if dispPilotTab === 'd3'}
+              3-way parity: Cranelift JIT ↔ V8 Wasm ↔ JS oracle · zero C-FFI
+            {:else if dispPilotTab === 'd5'}
+              all 8 theorems checked by 471-LOC Lean/Rocq-proved core/kernel.disp
+            {:else}
+              3-way parity: Graded ↔ Cranelift JIT ↔ V8 Wasm SIMD
+            {/if}
+          </span>
         </div>
-        <div class="tbl-wrap">
-          <table class="data-tbl">
-            <thead>
-              <tr>
-                <th>Benchmark</th>
-                <th class="r">Disp Gz B</th>
-                <th class="r">JS Ref (ms)</th>
-                <th class="r">Cranelift Scalar</th>
-                <th class="r">Cranelift SIMD</th>
-                <th class="r">V8 Wasm</th>
-                <th class="r">.wasm B</th>
-                <th class="r">SIMD Gain</th>
-                <th class="r">vs JS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each dispDetail as r (r.key)}
+
+        {#if dispPilotTab === 'd3'}
+          <div class="tbl-wrap">
+            <table class="data-tbl">
+              <thead>
                 <tr>
-                  <td class="mono">{r.name}</td>
-                  <td class="r mono">{r.dispGzBytes} B</td>
-                  <td class="r mono muted">{r.jsRefMs.toFixed(2)}</td>
-                  <td class="r mono">{r.craneliftScalarMs < 0.1 ? r.craneliftScalarMs.toFixed(3) : r.craneliftScalarMs.toFixed(2)}</td>
-                  <td class="r mono" class:ok={r.hasSimd}>{r.craneliftSimdMs < 0.01 ? r.craneliftSimdMs.toFixed(3) : r.craneliftSimdMs.toFixed(2)}</td>
-                  <td class="r mono">{r.v8WasmMs < 0.1 ? r.v8WasmMs.toFixed(3) : r.v8WasmMs.toFixed(2)}</td>
-                  <td class="r mono muted">{r.simdWasmBytes.toLocaleString()} B</td>
-                  <td class="r mono ok">{r.simdSpeedup ? `${r.simdSpeedup.toFixed(2)}×` : '—'}</td>
-                  <td class="r mono" class:ok={r.speedupVsJs >= 2}>{r.speedupVsJs.toFixed(r.speedupVsJs >= 10 ? 1 : 2)}×</td>
+                  <th>Benchmark</th>
+                  <th>Core Spec</th>
+                  <th class="r">Spec Gz</th>
+                  <th class="r">JS Ref (ms)</th>
+                  <th class="r">Cranelift (ms)</th>
+                  <th class="r">V8 Wasm (ms)</th>
+                  <th class="r">.wasm B</th>
+                  <th class="r">vs JS</th>
+                  <th class="r">PLB Cal (ms)</th>
+                  <th class="r">Parity</th>
                 </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {#each dispD3Detail as r (r.key)}
+                  <tr>
+                    <td class="mono">{r.name} <span class="muted">({r.params})</span></td>
+                    <td class="mono muted">{r.dispSpecFile}</td>
+                    <td class="r mono">{r.dispSpecGzBytes} B</td>
+                    <td class="r mono muted">{r.jsRefMs.toFixed(2)}</td>
+                    <td class="r mono ok">{r.craneliftMs.toFixed(2)}</td>
+                    <td class="r mono">{r.v8WasmMs.toFixed(2)}</td>
+                    <td class="r mono muted">{r.wasmBytes.toLocaleString()} B</td>
+                    <td class="r mono ok">{r.speedupVsJs.toFixed(2)}×</td>
+                    <td class="r mono">{r.calibratedPlbMs.toFixed(1)}</td>
+                    <td class="r mono ok">{r.verified ? '3-WAY ✓' : 'FAIL'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {:else if dispPilotTab === 'd5'}
+          <div class="tbl-wrap">
+            <table class="data-tbl">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Certificate</th>
+                  <th>Category</th>
+                  <th>Universally Quantified Specification</th>
+                  <th class="r">Kernel</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each dispD5Pilot as t (t.id)}
+                  <tr>
+                    <td class="mono muted">{t.id}</td>
+                    <td class="mono">{t.name}</td>
+                    <td class="muted">{t.category}</td>
+                    <td class="mono">{t.statement}</td>
+                    <td class="r mono ok">PROVED ✓</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {:else}
+          <div class="tbl-wrap">
+            <table class="data-tbl">
+              <thead>
+                <tr>
+                  <th>Benchmark</th>
+                  <th class="r">Disp Gz B</th>
+                  <th class="r">JS Ref (ms)</th>
+                  <th class="r">Cranelift Scalar</th>
+                  <th class="r">Cranelift SIMD</th>
+                  <th class="r">V8 Wasm</th>
+                  <th class="r">.wasm B</th>
+                  <th class="r">SIMD Gain</th>
+                  <th class="r">vs JS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each dispClbgDetail as r (r.key)}
+                  <tr>
+                    <td class="mono">{r.name}</td>
+                    <td class="r mono">{r.dispGzBytes} B</td>
+                    <td class="r mono muted">{r.jsRefMs.toFixed(2)}</td>
+                    <td class="r mono">{r.craneliftScalarMs < 0.1 ? r.craneliftScalarMs.toFixed(3) : r.craneliftScalarMs.toFixed(2)}</td>
+                    <td class="r mono" class:ok={r.hasSimd}>{r.craneliftSimdMs < 0.01 ? r.craneliftSimdMs.toFixed(3) : r.craneliftSimdMs.toFixed(2)}</td>
+                    <td class="r mono">{r.v8WasmMs < 0.1 ? r.v8WasmMs.toFixed(3) : r.v8WasmMs.toFixed(2)}</td>
+                    <td class="r mono muted">{r.simdWasmBytes.toLocaleString()} B</td>
+                    <td class="r mono ok">{r.simdSpeedup ? `${r.simdSpeedup.toFixed(2)}×` : '—'}</td>
+                    <td class="r mono" class:ok={r.speedupVsJs >= 2}>{r.speedupVsJs.toFixed(r.speedupVsJs >= 10 ? 1 : 2)}×</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+
         <details class="method-note">
-          <summary>Methodology &amp; Calibration Notes</summary>
+          <summary>Methodology, Primary Sources &amp; Calibration Notes</summary>
           <p>
-            All 24 comparison languages come directly from the official Debian Salsa Computer Language Benchmarks Game
-            (<code>ndata.csv</code>, fastest passing entry at max <code>n</code> per benchmark across all 10 tasks).
-            Each per-metric index normalizes the 10-benchmark geometric mean ratio against the best performer via
-            <code>100 / (1 + 0.55 · ln(max(1, ratio)))</code>. Disp's speed is calibrated onto the CLBG scale using
-            same-machine <code>Disp / Node.js</code> ratios anchored to Node.js's official CLBG timings; raw Disp
-            code size is gzip level-9 of clean Disp source for each benchmark; Disp memory models native Cranelift/V8
-            linear-memory runtime plus C-class buffers. Disp's CLBG Wasm/SIMD kernels are currently hand-authored
-            <code>wasm-ast</code> views verified 3-way against JS oracles and V8 Wasm SIMD while the auto-vectorizing
-            flywheel is expanded.
+            <strong>Metric:</strong> Each domain computes exact fixed-box <em>Dominated Hypervolume</em>
+            <code>HV<sub>d</sub></code> over a language's multi-submission Pareto frontier and reports its
+            <code>d</code>-th root <code>100 · HV<sub>d</sub><sup>1/d</sup></code> (equivalent hypercube side length).
+            Hypervolume is the unique indicator proved strictly Pareto-compliant
+            (<a href="https://inria.hal.science/inria-00638989/document#page=3" target="_blank" rel="noreferrer">Auger et al., TCS 2012</a>),
+            and fixing per-task log reference boxes guarantees Independence of Irrelevant Alternatives (adding or removing Disp never shifts another language's score).
+          </p>
+          <p>
+            <strong>External corpora:</strong>
+            <strong>D1</strong> parses all passing multi-submission runs in Debian Salsa CLBG
+            <a href="https://salsa.debian.org/benchmarksgame-team/benchmarksgame/-/raw/master/public/data/data.csv" target="_blank" rel="noreferrer"><code>data.csv</code></a>
+            (10 tasks, +16 MB working-set floor to separate memory scaling from cold process overhead).
+            <strong>D2</strong> parses official <a href="https://www.techempower.com/benchmarks/results/round23/ph.json" target="_blank" rel="noreferrer">TechEmpower Round 23 <code>ph.json</code></a>
+            filtered strictly to <code>approach == "realistic"</code> across <code>json</code>, <code>fortune</code>, and <code>db</code>.
+            <strong>D3 &amp; D4</strong> parse live <a href="https://programming-language-benchmarks.vercel.app/problem/lru" target="_blank" rel="noreferrer">Programming Language Benchmarks 2025</a>
+            tables (<code>lru</code>, <code>merkletrees</code>, <code>coro-prime-sieve</code>, <code>json-serde</code>, and pure <code>helloworld</code> startup × min RSS; incremental vs. release compile time is planned as a future D4 sub-axis).
+            <strong>D5</strong> uses <a href="https://arxiv.org/pdf/2509.22908#page=9" target="_blank" rel="noreferrer">Vericoding (arXiv:2509.22908 Table 3, 12,504 specs)</a>
+            paired with audited TCB LOC and verified runtime speed.
+            <strong>D6 (Change Locality)</strong> is explicitly deferred until a standardized cross-language refactoring corpus exists.
+          </p>
+          <p>
+            <strong>Disp calibration &amp; honesty:</strong>
+            Disp's D1 and D3 timings are calibrated onto external hardware via warmed same-machine <code>Disp / Node.js</code> ratios
+            anchored to official Node.js timings in CLBG and PLB 2025 (note that Disp's <code>json-serde</code> pilot parses a 15 KiB integer-coordinate GeoJSON document vs. PLB's 2.2 MiB float <code>canada.json</code>).
+            <strong>Disp (today)</strong> charges full combined spec + hand-authored Wasm-AST size on D1, leaves D2 as <code>N/A</code> (no HTTP server runtime yet), leaves <code>coro-prime-sieve</code> unmeasured in D3 (3/4 tasks live), and keeps its 8-task kernel proof pilot (<code>lib/bench/verify_pilot.disp</code>) distinct from Vericoding's 12,504-spec automated suite.
+            <strong>Disp (ideal)</strong> models clean Disp specs auto-synthesizing verified native/SIMD frontiers across the measured domains.
           </p>
         </details>
       </div>
+      {/if}
     </section>
 
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
@@ -2310,39 +2673,34 @@
   }
   .kpi-sub { font-size: 0.76rem; color: var(--fg-muted); }
 
-  /* Weighting control bar */
-  .weight-bar {
+  /* Hypervolume metric & assurance filter bar */
+  .hv-bar {
     border: 1px solid var(--border);
     background: var(--bg-elev);
-    padding: 0.85rem 1rem;
-    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.9rem;
   }
-  .weight-top {
+  .hv-top {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
     gap: 0.6rem 1.2rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.6rem;
   }
   .formula { font-size: 0.78rem; margin-top: 0.2rem; }
-  .preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
-  .weight-sliders {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.1rem;
-    border-top: 1px solid var(--border);
-    padding-top: 0.7rem;
-  }
-  @media (max-width: 680px) { .weight-sliders { grid-template-columns: minmax(0, 1fr); } }
-  .wslider {
+  .tier-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+  .hv-checks {
     display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.78rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.2rem;
+    border-top: 1px solid var(--border);
+    padding-top: 0.55rem;
   }
-  .wslider span { display: flex; justify-content: space-between; }
-  .wslider input[type="range"], .be-slider input[type="range"] {
+  .deferred-note { margin-left: auto; font-size: 0.72rem; }
+  @media (max-width: 780px) { .deferred-note { margin-left: 0; } }
+  .be-slider input[type="range"] {
     width: 100%;
     accent-color: var(--accent);
   }
@@ -2352,13 +2710,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.8rem 1.5rem;
+    gap: 0.8rem 1.4rem;
     padding: 0.45rem 0 0.7rem;
     border-bottom: 1px solid var(--border);
     margin-bottom: 0.9rem;
     font-size: 0.8rem;
   }
-  .sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem; }
+  .sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
   .sw-btn {
     color: var(--fg-muted);
     border-bottom: 1.5px solid transparent;
@@ -2370,16 +2728,19 @@
 
   .sq-toggle {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.4rem;
     font-size: 0.76rem;
     color: var(--fg-muted);
+    text-align: left;
   }
   .sq-toggle:hover, .sq-toggle.on { color: var(--fg); }
   .plot-toolbar > .sq-toggle { margin-left: auto; }
   .sq {
     width: 12px;
     height: 12px;
+    margin-top: 2px;
+    flex-shrink: 0;
     border: 1px solid var(--border-strong);
     display: inline-flex;
     align-items: center;
@@ -2389,11 +2750,11 @@
   }
   .sq-toggle.on .sq { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-  /* Studio Grid: Plot + Ranked ECI Sidebar */
+  /* Studio Grid: Plot + Ranked HV Sidebar */
   .studio-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr) 288px;
+    gap: 1.2rem;
     align-items: start;
     margin-bottom: 1.5rem;
   }
@@ -2404,11 +2765,12 @@
     background: var(--bg-elev);
     padding: 0.8rem 0.95rem;
   }
+  .plot-subhead { font-size: 0.72rem; margin-bottom: 0.35rem; }
   .fam-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.65rem 1rem;
-    padding-bottom: 0.6rem;
+    gap: 0.55rem 0.9rem;
+    padding-bottom: 0.55rem;
     margin-bottom: 0.5rem;
     border-bottom: 1px solid var(--border);
   }
@@ -2421,7 +2783,7 @@
   .ax-title { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.04em; }
   .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.05em; }
   .pt-g { cursor: pointer; transition: opacity 0.12s; }
-  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; }
+  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3px; stroke-linejoin: round; }
   .pt-lbl.bold { fill: var(--fg); font-weight: 600; }
 
   .compare-strip {
@@ -2432,23 +2794,41 @@
     margin-top: 0.7rem;
     padding-top: 0.7rem;
   }
-  @media (max-width: 640px) { .compare-strip { grid-template-columns: minmax(0, 1fr); } }
-  .compare-strip strong { display: block; font-size: 0.86rem; margin-top: 0.15rem; }
+  @media (max-width: 680px) { .compare-strip { grid-template-columns: minmax(0, 1fr); } }
+  .compare-strip strong { display: block; font-size: 0.84rem; margin-top: 0.15rem; }
   .cmp-sub { font-size: 0.72rem; color: var(--fg-muted); margin-top: 0.15rem; }
+  .cmp-note { font-size: 0.71rem; color: var(--fg-faint); margin-top: 0.2rem; line-height: 1.35; }
 
-  /* Ranked ECI Sidebar (Slopalytics style) */
+  /* Ranked Hypervolume Sidebar */
   .rank-panel {
     border: 1px solid var(--border);
     background: var(--bg-elev);
-    padding: 0.7rem 0.85rem;
-    max-height: 500px;
+    padding: 0.65rem 0.8rem;
+    max-height: 525px;
     overflow-y: auto;
+    contain: layout paint;
   }
+  .rank-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding-bottom: 0.45rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .rtab {
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    border-bottom: 1.5px solid transparent;
+    padding-bottom: 0.1rem;
+  }
+  .rtab:hover { color: var(--fg); }
+  .rtab.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
   .rank-head {
     display: grid;
-    grid-template-columns: 20px 1fr 44px;
+    grid-template-columns: 20px 1fr 48px;
     gap: 0.4rem;
-    padding-bottom: 0.45rem;
+    padding-bottom: 0.4rem;
     border-bottom: 1px solid var(--border-strong);
     font-family: var(--font-mono);
     font-size: 0.68rem;
@@ -2457,14 +2837,14 @@
   }
   .rank-row {
     display: grid;
-    grid-template-columns: 20px 1fr 44px;
+    grid-template-columns: 20px 1fr 48px;
     align-items: center;
     gap: 0.4rem;
     width: 100%;
     text-align: left;
-    padding: 0.45rem 0.2rem 0.55rem;
+    padding: 0.42rem 0.2rem 0.5rem;
     border-bottom: 1px solid var(--border);
-    font-size: 0.78rem;
+    font-size: 0.77rem;
     position: relative;
   }
   .rank-row:hover, .rank-row.pinned { background: var(--bg-panel); }
@@ -2472,25 +2852,40 @@
   .rank-name {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.3rem;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .disp-bold { font-weight: 600; color: var(--ok); }
-  .fam-sq { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; vertical-align: middle; margin-right: 4px; }
-  .fmark {
+  .fam-sq { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; vertical-align: middle; margin-right: 3px; }
+  .tmark {
     font-family: var(--font-mono);
     font-size: 0.62rem;
-    color: var(--ok);
-    border-bottom: 1px solid var(--ok);
+    color: var(--fg-faint);
     margin-left: 2px;
   }
+  .tmark.t4 { color: var(--ok); font-weight: 600; }
   .rank-bar { position: absolute; left: 0; bottom: 0; height: 2px; opacity: 0.65; }
+  .audit-star { color: var(--warn); font-weight: 600; margin-left: 1px; }
+  .deferred-th { opacity: 0.6; cursor: default !important; }
+  .deferred-cell { font-size: 0.72rem; opacity: 0.55; }
+  .ideal-row td { border-top: 1px dashed var(--border-strong); }
+  .matrix-foot {
+    margin-top: 0.55rem;
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+    line-height: 1.5;
+  }
+  .pilot-tabs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.7rem; }
+  td[data-heat='1'] { background: rgba(58, 157, 99, 0.05); }
+  td[data-heat='2'] { background: rgba(58, 157, 99, 0.11); }
+  td[data-heat='3'] { background: rgba(58, 157, 99, 0.17); }
+  td[data-heat='4'] { background: rgba(58, 157, 99, 0.24); }
 
   /* Data tables */
-  .sec-block { margin-top: 1.5rem; }
+  .sec-block { margin-top: 1.5rem; content-visibility: auto; contain-intrinsic-size: 640px; }
   .sec-head {
     display: flex;
     flex-wrap: wrap;
