@@ -47,9 +47,9 @@ every dependently-typed systems language has claimed, and the field's verdict is
 
 **3. Xanadu's staging insight is directly applicable.** "ML-like checking first,
 dependent second" is a usable strategy for disp: most code should typecheck with
-cheap structural checks, and the expensive evaluator-map / proof machinery should
+cheap structural checks, and the expensive proof-search machinery should
 engage only where the programmer actually states a strong property. disp's
-`raw { ... }` blocks and `lib/kernel/` checking already draw a sharp line between
+per-item `raw` and `core/kernel.disp` checking already draw a sharp line between
 unchecked raw trees and kernel-verified annotations — Xanadu suggests
 making that line a deliberate *user-facing staging* rather than an implementation
 detail.
@@ -67,7 +67,7 @@ detail.
 ## What disp could steal
 
 - **Staged checking (cheap first, dependent second)** as an explicit user-facing
-  mode, and as an engineering lever for iteration speed when `lib/kernel/` checks
+  mode, and as an engineering lever for iteration speed when `core/kernel.disp` checks
   grow deep — the same class of problem ATS3 was rebuilt to solve.
 - **25 years of accumulated evidence about which dependent-type ergonomics
   actually deter users.** Xi has written extensively about why ATS2 was too hard;

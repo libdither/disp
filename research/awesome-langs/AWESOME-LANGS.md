@@ -1,6 +1,6 @@
 # AWESOME-LANGS
 
-Languages and systems surveyed against **disp**'s goals, November 2026.
+Languages and systems surveyed against **disp**'s goals, December 2026.
 Scored on the five axes defined in [`_AXES.md`](_AXES.md); one file per project with
 the full argument. The survey began in August 2026: activity dates verified via the GitHub API on 2026-08-03
 (Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25).
@@ -26,7 +26,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | Project | G1 | G2 | G3 | G4 | G5 | Closest to disp on |
 |---|:--:|:--:|:--:|:--:|:--:|---|
 | *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
-| *disp today* | ✅ 100% | ✅ 100% | ◐ 50% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `d9ede0c4a5e8` |
+| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `b25a2c407229` |
 | [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
 | [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 55% | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
@@ -73,7 +73,7 @@ assembly that beats compilers, and a search scored by that checker and measured 
 straight-line code only. Nobody's search writes its own score functions yet, and nobody has aimed an optimizer at its own full codebase end-to-end.
 
 disp's theoretical row is not comparable to the others: it is what the design's arguments say
-disp could reach, while the others show what ships. Compare them with the *disp today* row instead: the evaluator-map kernel (`lib/kernel/`) with cubical/observational `Path`, a Wasm-0/1 formal model + Cranelift JIT returning `(ops, misses)` as values, and a prototype optimization flywheel over Wasm-0/1 fragments.
+disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 471-line algebraic-effect core kernel (`core/kernel.disp`) mechanically proved sound in Lean 4 & Rocq 9, a verified `FO_IR -> WTModule` compiler + Cranelift/V8 SIMD backend returning `(ops, misses)` as values (running all 10 CLBG benchmarks at ~2× of C), and an optimization flywheel that self-compiles Disp's own pure-Disp e-graph and optimizer.
 
 disp's bet is about the route: a substrate with no quotation layer, so the optimizer reads the same
 thing that runs, with nothing trusted to connect the two. Lean and Rocq meet the goal's substrate
@@ -87,13 +87,17 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   at a search; Stellogen cannot run what it inspects. Only disp, Nock and Stellogen do it without
   quotation, which is not scored.
 - **G2 (specification):** Lean, Rocq, Agda and Idris have far larger mature libraries than disp, and on equality
-  Nova (extensional), Agda and Blight (cubical) and Narya (observational) share the computable-transport space
-  disp's observational and cubical `Path` now occupies. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
+  Nova (extensional), Agda and Blight (cubical) and Narya (observational) have built-in computable transport,
+  whereas disp's minimal verified core (`core/kernel.disp`) currently encodes observational `ObsPath`, Leibniz `Id`,
+  setoids, and two-point `PathI` (`Interval := Bool`) in libraries (`lib/eq.disp`, `lib/cubical.disp`, `lib/theories/cubical.disp`)
+  without a primitive cubical interval. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
   they are confluent and terminating, Andromeda admits only the shapes its checker can use soundly.
 - **G3 (trust):** MM0, Blight and CakeML lead with tiny audited cores and independent second checkers, which disp's
   design doesn't have even in theory; Nova, Lean and
   Rocq match the architecture. Dedukti has independent checkers and exists to re-check other
-  provers. disp's evaluator-map kernel (`lib/kernel/`, ~3.8k LOC) checks `.opt.disp` guards and straight-line Wasm morphisms, while loop/closed-form Wasm wins still rely on bounded checks.
+  provers. disp's 471-line algebraic-effect core (`core/kernel.disp`, 1,204 LOC across `core/*.disp`) is mechanically
+  proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero `sorry`/`Admitted`, and certifies
+  `.opt.disp` guards, Layer 1 U64 + e-graph rewrites, inductive Wasm loops, and `FO_IR -> WTModule` lowering.
 - **G4 (execution):** Verus/Rust ≈ Mojo ≈ Vx ≈ ATS ≈ Soma ≈ Bend 2 on raw speed; CakeML, MM0 and the
   Jasmin/bedrock2 line have the verified path to the machine, Low* a model of C, and Vx a declared
   model of the memory hierarchy that its type checker reads and prices transfers with: a model of
@@ -103,8 +107,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
   lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
   a commercial LLM outside the language. disp's flywheel (`evaluators/wasm-eval/flywheel/`) now pairs
-  combinatorial + `egg` + optional LLM search with kernel certification, calibrated cost, kernel self-optimization,
-  and disp-native `meta_score` over strategies, though still scoped to Wasm-0/1 fragments and TS-hosted orchestration.
+  combinatorial + proof-producing Disp e-graph + `egg` + optional LLM search with kernel certification,
+  calibrated cost, self-compiled pure-Disp optimizer modules (`self-host.ts`), auto `.opt.disp` / repr upgrades,
+  and disp-native `meta_score` over strategies, though orchestration is still TypeScript.
 
 ### The four results that most change the picture
 
@@ -159,8 +164,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 9. **Scope the first real win like CryptOpt or Pancake did:** one narrow domain
    where search terminates and the equivalence checker can be small and verified.
    → `fiat-crypto-cryptopt-jasmin.md`, `cakeml-pancake.md`
-10. **Mechanized metatheory for the two-op kernel** as the external anchor Q5 needs.
-    NanoLang shows a solo dev can produce an `Admitted`-free development.
+10. **Mechanized metatheory for the core kernel** *(done for `core/kernel.disp`)*: `core/lean/`
+    and `core/rocq/` now mechanically prove soundness of the exported core kernel trees with zero
+    `sorry`/`Admitted` (`core/verify.sh --strict`), giving the external anchor Q5 needs.
     → `nanolang.md`
 11. **Inferred iteration bounds as a static cost certificate**, with the two failure kinds
     named (budget exhausted vs. input nothing bounds) and the analysis cached in a
@@ -184,7 +190,7 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
     missing solver that answered "proved" for ten weeks, skipped facts, facts that outlived their
     variable. Its rules: a proof that did not run is a failed proof, and each part of the prover is
     broken on purpose to check a test fails (108 breaks of its borrow checker, 15 missed).
-    `lib/tests/rules.test.disp` does this for the rule lenses only. → `vx.md`
+    `core/kernel.test.disp` does adversarial exploit checking for the core kernel. → `vx.md`
 17. **A machine file the checker reads.** Vx declares each part's memory spaces, capacities,
     bandwidths and edges in a file, checks placements and prices transfers against it before code
     exists, and states vendor figures as unverified rather than fitting them. A working format for

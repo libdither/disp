@@ -487,7 +487,7 @@ test swap({x, y} => x, 1, 2) = 2
 <div class="wb">
   <header class="wb-top">
     <div class="wb-title">
-      <a class="wb-back" href="{base}/playground">← Playground</a>
+      <a class="wb-back" href="{base}/playground/">← Playground</a>
       <h1>Bidirectional Syntax Lenses</h1>
       {#if engine}
         <span

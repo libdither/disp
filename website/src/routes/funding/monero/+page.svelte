@@ -11,8 +11,7 @@
 
   // the ledger: every on-chain donation the build-time view-key scan has
   // recorded (committed to git by the dono-ledger workflow, so the ledger's
-  // own history is auditable too). The cast gives the empty committed array
-  // the schema the stats script writes.
+  // own history is auditable too).
   const XMR_TXS = stats.xmr.txs as { hash: string; xmr: number; ts: string; height: number }[];
   let running = 0;
   const LEDGER = XMR_TXS.map((t) => {

@@ -73,8 +73,8 @@ Reflection is affordable **if you can drop out of it on demand**.
 ## Where disp differs
 
 disp has actually built the parts LogosLang has only specified: a dependent type
-system (`lib/kernel/`), observational and cubical `Path` equality
-(`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`), a formal Wasm-0/1 target
+system (`core/kernel.disp`), observational and endpoint path libraries
+(`lib/eq.disp`, `lib/cubical.disp`), a formal Wasm-0/1 target
 model (`lib/wasm/eval.disp`), and a Cranelift JIT + flywheel optimizer for that
 fragment. LogosLang lets arbitrary functions opt into Cranelift via `.compile()`
 without proofs, whereas disp currently restricts its Cranelift JIT to Wasm-0/1

@@ -94,7 +94,7 @@ export const lessons: Lesson[] = [
     concept: 'Normal trees come in three shapes: leaf `t`, stem `t(x)`, and fork `t(a, b)`.',
     starter: `// Lesson 1: Leaves, stems, and forks
 // Put your cursor on any line to see its tree on the right!
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 leaf := t
 stem := t(t)
@@ -108,7 +108,7 @@ test my_fork = t(t(t), t)
 `,
     solution: `// Lesson 1: Leaves, stems, and forks
 // Put your cursor on any line to see its tree on the right!
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 leaf := t
 stem := t(t)
@@ -144,7 +144,7 @@ test my_fork = t(t(t), t)
     ],
     concept: '`K` ignores an input (`t(t, b, x) = b`); `S` copies an input to two branches (`t(t(c), b, x) = c(x, b(x))`).',
     starter: `// Lesson 2: K drops an argument; S shares an argument across two branches
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // K = t(t): applied to b then x, it builds t(t, b) then drops x
 K := t(t)
@@ -165,7 +165,7 @@ test second(1, 2) = 2
 test second(9, 4) = 4
 `,
     solution: `// Lesson 2: K drops an argument; S shares an argument across two branches
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // K = t(t): applied to b then x, it builds t(t, b) then drops x
 K := t(t)
@@ -209,7 +209,7 @@ test second(9, 4) = 4
     ],
     concept: 'Triage lets any tree inspect any other tree’s shape (leaf, stem, or fork) by reduction alone.',
     starter: `// Lesson 3: Triage — inspecting tree shapes directly
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // triage(on_leaf, on_stem, on_fork) is just t(t(on_leaf, on_stem), on_fork):
 shape_of := triage("leaf", {_u} => "stem", {_l, _r} => "fork")
@@ -228,7 +228,7 @@ test flip(true) = false
 test flip(false) = true
 `,
     solution: `// Lesson 3: Triage — inspecting tree shapes directly
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // triage(on_leaf, on_stem, on_fork) is just t(t(on_leaf, on_stem), on_fork):
 shape_of := triage("leaf", {_u} => "stem", {_l, _r} => "fork")
@@ -270,7 +270,7 @@ test flip(false) = true
     ],
     concept: 'Bracket abstraction compiles `{x} => ...` into pure `t`-trees; `{x, y} => x` compiles to the exact same tree as `t(t)`.',
     starter: `// Lesson 4: Binders compile away into pure trees
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // Look at K_raw vs K_lam — identical trees after compilation!
 K_raw := t(t)
@@ -288,7 +288,7 @@ test compose(not, not, true) = true
 test compose(succ, succ, 3) = 5
 `,
     solution: `// Lesson 4: Binders compile away into pure trees
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // Look at K_raw vs K_lam — identical trees after compilation!
 K_raw := t(t)
@@ -329,7 +329,7 @@ test compose(succ, succ, 3) = 5
     ],
     concept: 'Numbers (`t(t, n)`), pairs (`t(a, b)`), and lists (`t(head, tail)`) are all plain tree shapes.',
     starter: `// Lesson 5: Pairs, natural numbers, and lists are just forks
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // Numbers: 0 = t, 1 = t(t, t), 2 = t(t, t(t, t)), ...
 test 0 = t
@@ -353,7 +353,7 @@ test pred(1) = 0
 test pred(5) = 4
 `,
     solution: `// Lesson 5: Pairs, natural numbers, and lists are just forks
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // Numbers: 0 = t, 1 = t(t, t), 2 = t(t, t(t, t)), ...
 test 0 = t
@@ -400,7 +400,7 @@ test pred(5) = 4
     ],
     concept: '`wait(a, b)` delays `a(b)` as a passive fork until an argument arrives — giving eager recursion with zero VM loops.',
     starter: `// Lesson 6: Recursion from wait + fix
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // wait(a, b) is frozen as a fork; handing it a 3rd arg c runs a(b)(c):
 my_wait := {a, b, c} => t(t(a), t(t, c), b)
@@ -421,7 +421,7 @@ test double(3) = 6
 test double(5) = 10
 `,
     solution: `// Lesson 6: Recursion from wait + fix
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 // wait(a, b) is frozen as a fork; handing it a 3rd arg c runs a(b)(c):
 my_wait := {a, b, c} => t(t(a), t(t, c), b)
@@ -465,7 +465,7 @@ test double(5) = 10
     ],
     concept: 'Algorithms are just recursive triage loops; evaluator step counts show asymptotic cost directly.',
     starter: `// Lesson 7: Real list algorithms in pure tree calculus
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 cons := {h, tl} => t(h, tl)
 
@@ -492,7 +492,7 @@ test rev_fast([1, 2, 3, 4]) = [4, 3, 2, 1]
 test rev_fast([]) = []
 `,
     solution: `// Lesson 7: Real list algorithms in pure tree calculus
-open use raw "../prelude.disp" {}
+open use raw "../prelude.disp"
 
 cons := {h, tl} => t(h, tl)
 
@@ -531,7 +531,7 @@ test rev_fast([]) = []
   },
 
   // ===========================================================================
-  // TRACK 2: TYPE THEORY THROUGH DISP (PROMOTED EVALUATOR-MAP KERNEL + STD)
+  // TRACK 2: TYPE THEORY THROUGH DISP (VERIFIED CORE KERNEL + STD)
   // ===========================================================================
   {
     id: 'y1-types',
@@ -542,7 +542,7 @@ test rev_fast([]) = []
     verifyTypes: true,
     body: [
       'In untyped trees, `true` and `0` are both `t`, and nothing stops you from adding `false` to `3`. A **type** is a contract (`name : Type := value`) that the kernel checks before your code is trusted.',
-      'In disp, a base type like `Nat` or `Bool` is a `(check, assume)` pair written in disp itself: `check` tests whether a value fits the shape, and `assume` tells the evaluator how to reason about an unknown value of that type. Hit **Try breaking it** to watch the kernel reject a mismatch live!'
+      'In disp, a base type like `Nat` or `Bool` is an ordinary boolean predicate (`Tree -> Bool`) written in disp itself, and function/dependent types are verified by our 471-line Lean/Rocq-proved core (`core/kernel.disp`) running your code on symbolic unknowns. Hit **Try breaking it** to watch the kernel reject a mismatch live!'
     ],
     concept: 'A type annotation `x : T := v` is verified by disp’s self-hosted kernel, not just a comment.',
     starter: `// Lesson 1: Types are checked contracts
@@ -680,7 +680,7 @@ test sneaky(true) = 0
     verifyTypes: true,
     body: [
       'Type theory builds rich data from two dual operations: **products** (`Pair(A, B)` = an `A` AND a `B`) and **sums** (`Option(A)` = `Some(a)` OR `None`; `Result(T, E)` = `Ok(v)` OR `Err(e)`).',
-      'Disp’s standard library ([lib/std.disp]) gives `Option`, `Result`, `Nat`, and `List` Rust-style dot methods (`opt.map(...)`, `opt.unwrap_or(...)`). Notice `Nat.checked_sub(2, 5)` returns `None` instead of crashing or underflowing!'
+      'Disp’s standard library (`lib/std.disp`) gives `Option`, `Result`, `Nat`, and `List` Rust-style dot methods (`opt.map(...)`, `opt.unwrap_or(...)`). Notice `Nat.checked_sub(2, 5)` returns `None` instead of crashing or underflowing!'
     ],
     concept: 'Products bundle values together (`Pair`); sums model explicit alternatives (`Option`, `Result`) without nulls or exceptions.',
     starter: `// Lesson 3: Products (Pair) and Sums (Option, Result)
@@ -700,8 +700,8 @@ test no_sub = None
 bumped : Nat := ok_sub.map(succ).unwrap_or(0)
 test bumped = 4
 
-// Exercise: write \`bump_or_zero\` taking an Option(Nat), adding 2 if Some
-// using \`.map({n} => succ(succ(n)))\`, and returning 0 if None via \`.unwrap_or(0)\`.
+// Exercise: write \`bump_or_zero\` taking an Option(Nat), returning \`succ(succ(n))\`
+// for \`Some(n)\` and \`0\` for \`None\` (use \`if let Some(n) = opt { ... } else { 0 }\`).
 bump_or_zero : {opt : Option(Nat)} -> Nat :=> 0
 
 test bump_or_zero(Some(3)) = 5
@@ -725,10 +725,10 @@ test no_sub = None
 bumped : Nat := ok_sub.map(succ).unwrap_or(0)
 test bumped = 4
 
-// Exercise: write \`bump_or_zero\` taking an Option(Nat), adding 2 if Some
-// using \`.map({n} => succ(succ(n)))\`, and returning 0 if None via \`.unwrap_or(0)\`.
+// Exercise: write \`bump_or_zero\` taking an Option(Nat), returning \`succ(succ(n))\`
+// for \`Some(n)\` and \`0\` for \`None\` (use \`if let Some(n) = opt { ... } else { 0 }\`).
 bump_or_zero : {opt : Option(Nat)} -> Nat :=>
-	opt.map({n} => succ(succ(n))).unwrap_or(0)
+	if let Some(n) = opt { succ(succ(n)) } else { 0 }
 
 test bump_or_zero(Some(3)) = 5
 test bump_or_zero(None) = 0
@@ -741,7 +741,7 @@ test bump_or_zero(Nat.checked_sub(5, 2)) = 5
 
 // unwrap_or expects a Nat fallback, not a Bool!
 bad_fallback : Option(Nat) -> Nat := {opt} =>
-	if (opt.is_some) { opt.snd } else { false }
+	if let Some(n) = opt { n } else { false }
 `,
       expectKind: 'type-error',
       why: 'The kernel checks BOTH branches of `Option` (`Some` and `None`) and catches `false` failing `Nat`.'
@@ -751,8 +751,8 @@ bad_fallback : Option(Nat) -> Nat := {opt} =>
       { label: 'Step bump_or_zero(Some(3))', target: { lineMatch: 'test bump_or_zero(Some(3))' } }
     ],
     goal: {
-      prompt: 'Implement `bump_or_zero` using `.map({n} => succ(succ(n)))` and `.unwrap_or(0)`.',
-      hint: '`opt.map({n} => succ(succ(n))).unwrap_or(0)`.',
+      prompt: 'Implement `bump_or_zero` using `if let Some(n) = opt { succ(succ(n)) } else { 0 }`.',
+      hint: '`if let Some(n) = opt { succ(succ(n)) } else { 0 }`.',
       requireDefs: ['bump_or_zero'],
       minTests: 7
     }
@@ -851,8 +851,8 @@ open use "../std.disp"
 
 // Dependent function (Pi): returns Unit when n = 0, and Nat when n > 0!
 pick : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } := {n} =>
-	if (is_zero(n)) { t } else { n }
-test pick(0) = t
+	if (is_zero(n)) { unit } else { n }
+test pick(0) = unit
 test pick(3) = 3
 
 // Refinement type: a Nat that is guaranteed to be non-zero (> 0)
@@ -871,8 +871,8 @@ open use "../std.disp"
 
 // Dependent function (Pi): returns Unit when n = 0, and Nat when n > 0!
 pick : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } := {n} =>
-	if (is_zero(n)) { t } else { n }
-test pick(0) = t
+	if (is_zero(n)) { unit } else { n }
+test pick(0) = unit
 test pick(3) = 3
 
 // Refinement type: a Nat that is guaranteed to be non-zero (> 0)
@@ -918,8 +918,8 @@ bad_pos : PosNat := 0
     tagline: 'One function for every type — and why it cannot cheat',
     verifyTypes: true,
     body: [
-      'A **polymorphic** function works uniformly for ANY type `A : Type` — written `{A : Type} -> A -> A` (explicit) or `Implicit({A} => A -> A)` (erased at runtime, so callers don’t pass `A`).',
-      'Because `A` is completely opaque to the evaluator, a polymorphic function CANNOT inspect `x`’s shape — it can only move `x` around! Hit **Try breaking it** to see the kernel enforce parametricity when a function tries to peek inside an unknown `A`.'
+      'A **polymorphic** function works uniformly for ANY type `A : Type` — written `{A : Type} -> A -> A` (explicit, enforced by opacity barriers) or `Implicit({A} => A -> A)` (erased at runtime so callers don’t pass `A`).',
+      'For an explicit `{A : Type}` parameter, `A` is completely opaque to the kernel — a polymorphic function CANNOT inspect `x`’s shape, it can only move `x` around! Hit **Try breaking it** to see the kernel enforce parametricity when a function tries to peek inside an unknown `A`.'
     ],
     concept: 'Parametric polymorphism (`{A : Type} -> ...` / `Implicit`) hides representation — functions must treat unknown types abstractly.',
     starter: `// Lesson 6: Polymorphism (Forall & Implicit) and parametricity
@@ -981,7 +981,7 @@ peek : {A : Type} -> A -> Bool := {_A, x} => is_fork(x)
     ],
     goal: {
       prompt: 'Fix `swap_pair` so it swaps `(p.snd, p.fst)`, typechecks, and passes the test.',
-      hint: 'Return `pair(p.snd, p.fst)` — notice the kernel rejects `pair(p.fst, p.snd)` because `A` and `B` are distinct unknown types!',
+      hint: 'Return `pair(p.snd, p.fst)` to swap the two halves of the pair!',
       requireDefs: ['swap_pair'],
       minTests: 5
     }
@@ -994,55 +994,55 @@ peek : {A : Type} -> A -> Bool := {_A, x} => is_fork(x)
     tagline: 'A proof is just a checked program; induction is just recursion',
     verifyTypes: true,
     body: [
-      'Here is the famous Curry–Howard idea in one line: a mathematical statement is a **type**, and a proof is a **value** of that type! In disp, `Eq(a, b)` is the type of proofs that `a` and `b` reduce to the exact same tree — and its proof value is just the leaf `t`.',
-      'To prove a fact for ALL `n : Nat` (like `Nat.add(n, 0) == n`), you write a recursive function `{n} => ...`: base case `0` checks by `t`, and the recursive call on `nat_pred(n)` supplies the induction hypothesis!'
+      'Here is the famous Curry–Howard idea in one line: a mathematical statement is a **type**, and a proof is a **value** of that type! In disp, `Eq(a, b)` is the type of proofs that `a` and `b` reduce to the exact same tree — and its proof value is `qed` (an alias for the leaf `t`).',
+      'To prove a fact for ALL `n : Nat` (like `Nat.add(n, 0) == n`), you write a recursive function `{n} => ...`: base case `0` checks by `qed`, and the recursive call on `nat_pred(n)` supplies the induction hypothesis!'
     ],
-    concept: 'Statements are types (`{n : Nat} -> Eq(lhs, rhs)`), reflexivity is `t`, and proof by induction is structural recursion.',
+    concept: 'Statements are types (`{n : Nat} -> Eq(lhs, rhs)`), reflexivity is `qed`, and proof by induction is structural recursion.',
     starter: `// Lesson 7: Propositions as types — equality proofs and induction
 open use "../std.disp"
 
-// Concrete equality: both sides reduce to 4, so the leaf \`t\` proves it!
-two_plus_two : Eq(Nat.add(2, 2), 4) := t
+// Concrete equality: both sides reduce to 4, so \`qed\` proves it!
+two_plus_two : Eq(Nat.add(2, 2), 4) := qed
 
 // Finite case split: Bool has only two cases, so the kernel checks both automatically!
-not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
+not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => qed
 
 // Left identity: Nat.add(0, n) reduces to n immediately by definition!
-add_zero_left : {n : Nat} -> Eq(Nat.add(0, n), n) := {_n} => t
+add_zero_left : {n : Nat} -> Eq(Nat.add(0, n), n) := {_n} => qed
 
 // Exercise: Right identity \`Nat.add(n, 0) == n\` needs induction on n!
-// Base case (n = 0): holds by \`t\`.
-// Step case (succ(p)): replace \`else { t }\` with a recursive call on \`nat_pred(n)\`
+// Base case (n = 0): holds by \`qed\`.
+// Step case (succ(p)): replace \`else { qed }\` with a recursive call on \`nat_pred(n)\`
 // to supply the induction hypothesis!
 rec add_zero_right : {n : Nat} -> Eq(Nat.add(n, 0), n) := {n} =>
-	if (is_zero(n)) { t }
-	else { t }
+	if (is_zero(n)) { qed }
+	else { qed }
 
-test add_zero_right(5) = t
-test not_not(false) = t
+test add_zero_right(5) = qed
+test not_not(false) = qed
 `,
     solution: `// Lesson 7: Propositions as types — equality proofs and induction
 open use "../std.disp"
 
-// Concrete equality: both sides reduce to 4, so the leaf \`t\` proves it!
-two_plus_two : Eq(Nat.add(2, 2), 4) := t
+// Concrete equality: both sides reduce to 4, so \`qed\` proves it!
+two_plus_two : Eq(Nat.add(2, 2), 4) := qed
 
 // Finite case split: Bool has only two cases, so the kernel checks both automatically!
-not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
+not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => qed
 
 // Left identity: Nat.add(0, n) reduces to n immediately by definition!
-add_zero_left : {n : Nat} -> Eq(Nat.add(0, n), n) := {_n} => t
+add_zero_left : {n : Nat} -> Eq(Nat.add(0, n), n) := {_n} => qed
 
 // Exercise: Right identity \`Nat.add(n, 0) == n\` needs induction on n!
-// Base case (n = 0): holds by \`t\`.
-// Step case (succ(p)): replace \`else { t }\` with a recursive call on \`nat_pred(n)\`
+// Base case (n = 0): holds by \`qed\`.
+// Step case (succ(p)): replace \`else { qed }\` with a recursive call on \`nat_pred(n)\`
 // to supply the induction hypothesis!
 rec add_zero_right : {n : Nat} -> Eq(Nat.add(n, 0), n) := {n} =>
-	if (is_zero(n)) { t }
+	if (is_zero(n)) { qed }
 	else { add_zero_right(nat_pred(n)) }
 
-test add_zero_right(5) = t
-test not_not(false) = t
+test add_zero_right(5) = qed
+test not_not(false) = qed
 `,
     breakIt: {
       label: 'Try breaking it: claim a false theorem',
@@ -1050,10 +1050,10 @@ test not_not(false) = t
       snippet: `open use "../std.disp"
 
 // False statement: no Nat equals its own successor!
-bogus : {n : Nat} -> Eq(n, succ(n)) := {_n} => t
+bogus : {n : Nat} -> Eq(n, succ(n)) := {_n} => qed
 `,
       expectKind: 'type-error',
-      why: 'The two sides reduce to distinct shapes (`0` vs `1`), so `Eq(n, succ(n))` rejects `t`.'
+      why: 'The two sides reduce to distinct shapes (`0` vs `1`), so `Eq(n, succ(n))` rejects `qed`.'
     },
     watches: [
       { label: 'Step add_zero_right(5)', target: { lineMatch: 'test add_zero_right(5)' } },
@@ -1082,21 +1082,21 @@ bogus : {n : Nat} -> Eq(n, succ(n)) := {_n} => t
 open use "../std.disp"
 
 // 1. Readable specification, protected by a pointwise-equivalence guard:
-let rec len_spec := {xs} =>
+let rec len_spec : List(Nat) -> Nat := {xs} =>
 	if (xs.is_nil) { 0 } else { succ(len_spec(xs.tail)) }
 
-guard(fn_equiv_guard(List(Tree))) my_len : List(Tree) -> Nat := len_spec
+guard(fn_equiv_guard(List(Nat))) my_len : List(Nat) -> Nat := len_spec
 let before := my_len([1, 2, 3, 4])
 
 // 2. Faster single-triage implementation (avoids extra \`is_nil\` + \`tail\` calls):
-let len_fast : List(Tree) -> Nat :=
-	fix({go, xs} => triage(0, {_} => 0, {_h, tl} => succ(go(tl)), xs))
+let rec len_fast : List(Nat) -> Nat := {xs} =>
+	triage(0, {_} => 0, {_h, tl} => succ(len_fast(tl)), xs)
 
 // 3. Exercise: complete the inductive proof that len_fast(xs) == len_spec(xs)
 //    for EVERY list xs, so the guard allows the swap!
 let rec pf_len := {xs} =>
-	if (xs.is_nil) { t }
-	else { t }
+	if (xs.is_nil) { qed }
+	else { qed }
 
 my_len := { new := len_fast; proof := pf_len }
 
@@ -1107,20 +1107,20 @@ test my_len([1, 2, 3, 4]) = 4
 open use "../std.disp"
 
 // 1. Readable specification, protected by a pointwise-equivalence guard:
-let rec len_spec := {xs} =>
+let rec len_spec : List(Nat) -> Nat := {xs} =>
 	if (xs.is_nil) { 0 } else { succ(len_spec(xs.tail)) }
 
-guard(fn_equiv_guard(List(Tree))) my_len : List(Tree) -> Nat := len_spec
+guard(fn_equiv_guard(List(Nat))) my_len : List(Nat) -> Nat := len_spec
 let before := my_len([1, 2, 3, 4])
 
 // 2. Faster single-triage implementation (avoids extra \`is_nil\` + \`tail\` calls):
-let len_fast : List(Tree) -> Nat :=
-	fix({go, xs} => triage(0, {_} => 0, {_h, tl} => succ(go(tl)), xs))
+let rec len_fast : List(Nat) -> Nat := {xs} =>
+	triage(0, {_} => 0, {_h, tl} => succ(len_fast(tl)), xs)
 
 // 3. Exercise: complete the inductive proof that len_fast(xs) == len_spec(xs)
 //    for EVERY list xs, so the guard allows the swap!
 let rec pf_len := {xs} =>
-	if (xs.is_nil) { t }
+	if (xs.is_nil) { qed }
 	else { pf_len(xs.tail) }
 
 my_len := { new := len_fast; proof := pf_len }
@@ -1133,18 +1133,18 @@ test my_len([1, 2, 3, 4]) = 4
       prompt: 'Try swapping in an off-by-one `len_buggy` — the guard refuses the rebind!',
       snippet: `open use "../std.disp"
 
-let rec len_spec := {xs} =>
+let rec len_spec : List(Nat) -> Nat := {xs} =>
 	if (xs.is_nil) { 0 } else { succ(len_spec(xs.tail)) }
-guard(fn_equiv_guard(List(Tree))) my_len : List(Tree) -> Nat := len_spec
+guard(fn_equiv_guard(List(Nat))) my_len : List(Nat) -> Nat := len_spec
 
 // Off-by-one bug: returns 0 on every list!
-let len_buggy : List(Tree) -> Nat := {_xs} => 0
-let rec pf_len := {xs} => if (xs.is_nil) { t } else { pf_len(xs.tail) }
+let len_buggy : List(Nat) -> Nat := {_xs} => 0
+let rec pf_len := {xs} => if (xs.is_nil) { qed } else { pf_len(xs.tail) }
 
 my_len := { new := len_buggy; proof := pf_len }
 `,
       expectKind: 'error',
-      why: '`fn_equiv_guard` checked `{xs : List(Tree)} -> Eq(len_buggy(xs), len_spec(xs))` and rejected the rebind (`proof rejected`).'
+      why: '`fn_equiv_guard` checked `{xs : List(Nat)} -> Eq(len_buggy(xs), len_spec(xs))` and rejected the rebind (`proof rejected`).'
     },
     watches: [
       { label: 'Step my_len([1, 2, 3, 4])', target: { lineMatch: 'test my_len([1, 2, 3, 4]) = 4' }, note: 'Compare step counts of `before` vs `my_len` in the Outline!' }

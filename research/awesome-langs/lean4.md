@@ -66,7 +66,7 @@ scaffolding changes that dramatically (see [Velvet / Loom / WybeCoder](velvet-lo
   effectively an admission that equality must be attacked with engineering, not just
   theory. Whatever Lean lands there is directly relevant to scaling disp's proof automation.
 - **The AI-proposer plumbing.** disp's `evaluators/wasm-eval/flywheel/` now runs
-  enumerative, template, `egg`, and optional LLM search against `lib/kernel/` for
+  enumerative, template, `egg`, and optional LLM search against `core/kernel.disp` for
   Wasm-0/1 targets, but Lean still has the most mature general-purpose interactive
   interface (`sorry`-holes, tactic state as a serializable goal, REPL) for letting a
   model propose and a kernel dispose. disp needs an equivalent general hole/goal
@@ -79,12 +79,12 @@ scaffolding changes that dramatically (see [Velvet / Loom / WybeCoder](velvet-lo
 Three ways, all deliberate:
 
 1. **Types are not predicates.** Lean has an intrinsic typed term language; disp
-   has one untyped universe where a type is an evaluator-map / predicate checked
-   by `lib/kernel/` (NuPRL tradition). disp's `test accepts(Nat, 3) = true` has
+   has one untyped universe where a type is a predicate or sealed wait-closure checked
+   by `core/kernel.disp` (NuPRL tradition). disp's `test accepts(Nat, 3) = true` has
    no Lean analogue.
 2. **Conversion and equality.** disp's fast conversion is O(1) pointer identity via
    hash-consed deterministic elaboration, paired with observational and cubical
-   `Path` (`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`) for computable
+   observational/endpoint paths (`lib/eq.disp`, `lib/cubical.disp`) for computable
    transport. Lean relies on definitional unfolding and propositional equality
    with axioms — the unfolding cost that makes big mathlib proofs slow.
 3. **The optimizer.** Lean has no cost model, no superoptimization, no

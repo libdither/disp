@@ -105,9 +105,9 @@ to close.
   one at a time; the tests caught 93, and 11 of the 15 misses were rules no test checked. The z3
   post makes it the rule for the prover:
   [break each part on purpose and check its test fails](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/blog/what-compiling-against-z3-taught-us-about-trusting-provers.html#L268).
-  `lib/kernel/tests/exploits.test.disp` and `lib/kernel/tests/soundness_laws.disp`
+  `core/kernel.test.disp` and `core/lean/` + `core/rocq/`
   already pin kernel soundness; Vx's miss rate is the argument for systematic
-  mutation testing across `lib/kernel/` too.
+  mutation testing across `core/kernel.disp` too.
 - **The trust ledger as a compiler flag.** `vxc --audit` prints
   [each fact the compiler trusts without a proof](https://github.com/vx-lang/Vx/blob/1ae171cf5dccb5b67791ecbac44b9791413ee921/www/book/src/unsafe-and-ffi.md?plain=1#L246)
   and each use of trusted code, and `--no-trusted-code NAME` makes trusted code in a dependency an

@@ -16,9 +16,9 @@
   <h3 id="eq-induction">5.1 · Equality and induction</h3>
   <p>
     Under Curry–Howard (propositions as types), a statement is a type and a proof is a checked value
-    inhabiting it. In disp, <code>Eq(a, b)</code> is inhabited by the leaf <code>t</code> whenever
-    the evaluator establishes that <code>a</code> and <code>b</code> are equal (by reduction, finite
-    case splitting, or assumed equalities in scope).
+    inhabiting it. In disp, <code>Eq(a, b)</code> is inhabited by <code>qed</code> (an alias for the
+    leaf <code>t</code>) whenever the symbolic machine establishes that <code>a</code> and
+    <code>b</code> are equal (by reduction, finite case splitting, or assumed equalities in scope).
   </p>
   <p>
     For infinite types like <code>Nat</code> or <code>List</code>, <strong>induction is just
@@ -47,7 +47,7 @@
     <li>
       <strong><code>seq(proof_step, rest)</code></strong> forces <code>proof_step</code> before
       returning <code>rest</code>, preventing the eager <code>K</code> combinator from dropping a
-      lemma call whose return value is just <code>t</code>.
+      lemma call whose return value is just <code>qed</code>.
     </li>
   </ul>
 

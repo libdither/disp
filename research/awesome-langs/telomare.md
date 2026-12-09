@@ -62,7 +62,7 @@ coeffect: the *bound* a term demands and the *spend* a run incurs, linked by a s
 theorem. Telomare has the crudest possible form of this and it works: `--certificate` is the
 bound, inferred over every input and baked into the executable; `--meter` is the spend. disp
 measures spend (`--stats`, `cold_equiv`, and calibrated `(ops, misses)` from `wasm_exec`) and
-prototypes static cost/resource formers in `lib/ext/resources.disp`, while automatic
+prototypes static cost/resource formers in `lib/resources.disp`, while automatic
 whole-program iteration-bound inference like Telomare's `--certificate` remains unbuilt. Telomare's bound is an iteration count, not a
 hardware cost — but it is a machine-inferred, input-universal, static number, and nothing else
 in this survey produces one.

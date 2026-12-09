@@ -60,11 +60,10 @@ and Q5 explicitly flags open gaps).
 
 ## What disp could steal
 
-- **Mechanized metatheory as a deliverable.** disp's Q5 (self-verification without
-  a growing external anchor) is currently checked in-language (`lib/kernel/tests/soundness_laws.disp`)
-  plus differential suites. A Coq/Lean development proving disp's `lib/kernel/`
-  evaluator-map rules sound over the tree machine would be the external anchor
-  FOUNDATIONS says the metacircular story needs, and NanoLang shows a solo dev can produce one.
+- **Mechanized metatheory as a deliverable.** *(Now done for disp's core.)*
+  `core/lean/` and `core/rocq/` mechanically prove soundness of the exported trees of
+  `core/kernel.disp` with zero `sorry`/`Admitted` (`core/verify.sh --strict`), giving
+  disp the exact external anchor FOUNDATIONS Q5 asked for.
 - **Mandatory tests as a synthesis gate.** NanoLang's shadow tests make
   specification checks part of every definition. For a language whose programs
   are machine-written, making the specification artifact *non-optional* is a

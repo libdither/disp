@@ -88,7 +88,7 @@ scope.
 - **CryptOpt's structure, verbatim, as disp's first G5 milestone.** disp's
   `evaluators/wasm-eval/flywheel/` has now built this exact CryptOpt-shaped loop
   for Wasm-0/1 word and tree routines: enumerator + learned templates + `egg`
-  saturation proposing candidates, `lib/kernel/` certifying morphism proofs
+  saturation proposing candidates, `core/kernel.disp` certifying morphism proofs
   (`lib/wasm/proofs.disp`), and `(ops, misses)` calibrated against Cranelift ns
   as the cost objective. CryptOpt's straight-line ceiling is the exact barrier
   disp now faces when widening to loops and general control flow (compare [CakeML + Pancake](cakeml-pancake.md)

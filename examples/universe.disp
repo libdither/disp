@@ -1,18 +1,20 @@
-open use "../../archive/live-kernel/kernel/prelude.disp"
+open use "../std.disp"
 
-// Types are values with a recognizable shape, so the universe is a
-// predicate like any other — and it accepts itself:
-test param_apply(Type, Nat) = Ok(true)
-test param_apply(Type, zero) = Ok(false)
-test param_apply(Type, Type) = Ok(true)
+// Types are ordinary values in disp, checked by the same 471-line core
+// kernel (`core/kernel.disp`, mechanically proved sound in Lean 4 & Rocq 9).
+test why(Type_0, Nat) = true
+test why(Type_0, Bool) = true
+test why(Type_0, Nat -> Nat) = true
 
-// Build a type from scratch: a home-made Nat, zero and successor.
-let MyNat := Coproduct([pair("z", []), pair("s", [Rec])])
-test param_apply(Type, MyNat) = Ok(true)
+// Stratified cumulative universes prevent Girard's paradox:
+// Type_0 inhabits Type_1, Type_1 inhabits Type_2 — never itself!
+test why(Type_1, Type_0) = true
+test why(Type_2, Type_1) = true
+test why(Type_0, Type_0) = false
 
-// The deeper check is behavioral: verify_good aims the promise machinery
-// at a type's own respond, and catches lies in both directions:
-let resp_of := {T} => (type_meta(T)).respond((type_meta(T)).recognizer_params)
-test verify_good(MyNat, resp_of(MyNat)) = Ok(true)
-test verify_good(MyNat, inductive_respond(unit_witness)) = Ok(false)   // waves junk through
-test verify_good(MyNat, inert_respond(unit_witness)) = Ok(false)       // refuses everything
+// Refinement types carve out values passing any computable predicate:
+PosNat : Type := Refine(Nat, is_succ)
+test PosNat(3) = true
+test PosNat(0) = false
+test why(Nat -> PosNat, {n} => succ(n)) = true
+test why(Nat -> PosNat, {n} => n) = false

@@ -25,10 +25,9 @@ type Pending = {
   reject: (e: Error) => void
 }
 
-// The playground's examples still teach the archived live
-// kernel, so that is the barrel the UI warms; the promoted kernel
-// (../kernel/prelude.disp) is also in the shipped snapshot and warm.
-const KERNEL_PRELUDE = 'open use "../../archive/live-kernel/kernel/prelude.disp"\n'
+// The verified core kernel + standard library barrel warmed by "Verify from source"
+// (and precompiled into static/kernel.snap).
+const KERNEL_PRELUDE = 'open use "../std.disp"\n'
 
 class DispClient {
   #worker: Worker | null = null

@@ -104,16 +104,22 @@
 
   const BEHIND: Card[] = [
     {
-      name: 'eager and naive',
-      kicker: 'The reference',
-      blurb: 'The plainest correct reducers. eager defines the right answer, and every other evaluator gets compared against it.',
-      href: `${REPO}/src/eval`
+      name: 'wasm-eval',
+      kicker: 'Default backend & flywheel',
+      blurb: 'Default local Rust backend: hash-consed tree reducer paired with a graded Wasm-0/1 VM, Cranelift scalar + SIMD JIT, V8 .wasm emitter, and egg e-graph.',
+      href: `${REPO}/evaluators/wasm-eval`
     },
     {
-      name: 'rust-eager',
-      kicker: 'The fast checker',
-      blurb: 'The same reducer in Rust. Runs the test suite in about 2.5 minutes against 22 on eager, and powers the playground.',
+      name: 'rust-eager & native',
+      kicker: 'Playground & N-API reducer',
+      blurb: 'The hash-consed eager reducer in Rust — shipped as WebAssembly to power the browser playground, and as an in-process N-API native addon without the 4 GiB wasm32 ceiling.',
       href: `${REPO}/evaluators/rust-eager`
+    },
+    {
+      name: 'eager, naive & spacetime',
+      kicker: 'Reference & spatial oracle',
+      blurb: 'TypeScript reference reducers (eager and unmemoized naive) that define the right answer, plus spacetime — a memo-free spatial wire/heat simulator.',
+      href: `${REPO}/src/eval`
     },
     {
       name: 'lambada peers',
