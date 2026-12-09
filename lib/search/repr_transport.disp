@@ -1,0 +1,59 @@
+// ============================================================================
+// One-Shot Open Representation Transport (`lib/search/repr_transport.disp`)
+// lint-allow-file(no-tree-type, no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Transports unary/binary ops and whole algebraic structures (`BoolAlgF`,
+// `MonoidRecF`) across `Bool <-> Bit01` and `Bool <-> Bool` (De Morgan dual)
+// in one `coe_fam` / `coe_fam_inv` call using open `IsTransport` families
+// (`lib/transport.disp`), and bridges winners into `View`.
+open use "../surface.disp"
+open use "../eq.disp"
+open use "../transport.disp"
+open use "refine.disp"
+
+// ---- 1. `Bool <-> Bit01`: whole `BoolAlgF` record transported in one `coe_fam_inv` call ----
+
+/// 0/1 numeric bit carrier (`0` = false, `1` = true)
+Bit01 : Type_0 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+
+bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
+
+bool_bit_equiv : Equiv(Bool, Bit01) := pair(
+	bool_to_bit,
+	pair(bit_to_bool, pair({b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })))
+
+bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+bit_meet : Bit01 -> Bit01 -> Bit01 := {a, b} => if (is_zero(a)) { 0 } else { b }
+bit_alg : (BoolAlgF(Bit01)).fst := pair(1, pair(bit_flip, bit_meet))
+
+/// Entire `BoolAlgF(Bool)` (`{ unit, flip, meet }`) transported in one call from `Bit01` to `Bool`
+transported_bool_alg : (BoolAlgF(Bool)).fst :=
+	coe_fam_inv(BoolAlgF, BoolAlg_tr, Bool, Bit01, bool_bit_equiv, bit_alg)
+
+transported_bit_not : Bool -> Bool := transported_bool_alg.snd.fst
+transported_bit_and : Bool -> Bool -> Bool := transported_bool_alg.snd.snd
+
+/// Verified `View`s bridging `coe_fam_inv`-transported ops into the refinement graph
+view_transport_bit_not : View(Bool -> Bool) :=
+	View.of_path("transport-bit01-not", Bool -> Bool, not, transported_bit_not,
+		{b} => if (b) { qed } else { qed })
+
+view_transport_bit_and : View(Bool -> Bool -> Bool) :=
+	View.of_path("transport-bit01-and", Bool -> Bool -> Bool, {a, b} => a && b, transported_bit_and,
+		{a, b} => if (a) { if (b) { qed } else { qed } } else { if (b) { qed } else { qed } })
+
+// ---- 2. `Bool <-> Bool` (De Morgan dual): whole `MonoidRecF` transported in one `coe_fam` call ----
+
+bool_and_monoid : (MonoidRecF(Bool)).fst := pair(true, {a, b} => a && b)
+
+transported_bool_or_monoid : (MonoidRecF(Bool)).fst :=
+	coe_fam(MonoidRecF, MonoidRec_tr, Bool, Bool, bool_not_equiv, bool_and_monoid)
+
+view_transport_demorgan_or : View(Bool -> Bool -> Bool) :=
+	View.of_path("transport-demorgan-or", Bool -> Bool -> Bool, {a, b} => a || b, transported_bool_or_monoid.snd,
+		{a, b} => if (a) { if (b) { qed } else { qed } } else { if (b) { qed } else { qed } })

@@ -10,6 +10,7 @@ raw open use raw "option.disp"
 
 raw given ROW : Any := ROW_FULL
 raw given CERT : Any := None
+raw given WORLD : Any := None
 
 // ---- Core typeset surface ----
 raw Any := Any
@@ -54,7 +55,8 @@ raw make_record := make_record
 raw list_const := list_const
 raw elab_settings := {
 	let with_row := if (ROW == ROW_FULL) { elab_settings } else { cons(pair("seed_row", ROW), elab_settings) }
-	if (CERT.fst == "Some") { cons(pair("seed_cert", CERT.snd), with_row) } else { with_row }
+	let with_cert := if (CERT.fst == "Some") { cons(pair("seed_cert", CERT.snd), with_row) } else { with_row }
+	if (WORLD.fst == "Some") { cons(pair("type_world", WORLD.snd), with_cert) } else { with_cert }
 }
 raw Ok := Ok
 raw Err := Err

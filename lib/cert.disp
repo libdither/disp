@@ -81,3 +81,63 @@ guard_mod_cert : Any :=
 /// Ready-to-use `T_2` chained certified module checker (`t0 -> t1 -> t2`)
 chained_mod_cert : Any :=
 	cert_mod_wrap(ParentCert(guard_mod_cert), guard_mod_wrap, guard_mod_wrap_sound)
+
+// ---- 3. Generic `T_1+` certified contextual-world wrappers ----
+
+/// Check every `(name, (T, v))` entry in a module list against `ok_entry(T, v)`
+rec entries_ok_go : Any -> (Tree -> Tree -> Bool) -> Bool := {entries, ok_entry} =>
+	triage(
+		true,
+		{_c} => false,
+		{hd, tl} =>
+			triage(false, {_c} => false, {_name, tv} =>
+				triage(false, {_c} => false, {T, v} =>
+					if (ok_entry(T, v)) { entries_ok_go(tl, ok_entry) } else { false },
+					tv),
+				hd),
+		entries)
+
+entries_ok : (Tree -> Tree -> Bool) -> Any -> Bool :=
+	{ok_entry, entries} => as(Any -> (Tree -> Tree -> Bool) -> Bool, entries_ok_go)(entries, ok_entry)
+
+/// Check every entry's declared type `T` in a module list against `ok_ty(T)`
+entries_types_ok : (Tree -> Bool) -> Any -> Bool :=
+	{ok_ty, entries} => as(Any -> (Tree -> Tree -> Bool) -> Bool, entries_ok_go)(entries, {T, _v} => ok_ty(T))
+
+/// Generic entry-world wrapper: enforces `ok_entry(T, v)` on every entry before delegating to `P`
+entry_mod_wrap : (Tree -> Tree -> Bool) -> (Any -> Bool) -> Any -> Bool :=
+	{ok_entry, P, entries} =>
+		if (as((Tree -> Tree -> Bool) -> Any -> Bool, entries_ok)(ok_entry, entries)) { P(entries) } else { false }
+
+/// Soundness of `entry_mod_wrap(ok_entry)` relative to any parent checker `P` (proved once for all worlds!)
+entry_mod_wrap_sound : {ok_entry : Tree -> Tree -> Bool} -> IsSoundModWrapper(entry_mod_wrap(ok_entry)) :=>
+	{P, entries} =>
+		if (as((Tree -> Tree -> Bool) -> Any -> Bool, entries_ok)(ok_entry, entries)) { {_e} => qed } else { {_e} => qed }
+
+/// Positive enforcement theorem: acceptance by `entry_mod_wrap(ok_entry)` guarantees `entries_ok(ok_entry, entries) == true`
+entry_mod_wrap_enforces : {ok_entry : Tree -> Tree -> Bool, P : Any -> Bool, entries : Any} ->
+	Eq(entry_mod_wrap(ok_entry, P, entries), true) -> Eq(entries_ok(ok_entry, entries), true) :=>
+	if (as((Tree -> Tree -> Bool) -> Any -> Bool, entries_ok)(ok_entry, entries)) { {_e} => qed } else { {_e} => qed }
+
+/// Generic type-world wrapper: enforces `ok_ty(T)` on every entry's type before delegating to `P`
+world_mod_wrap : (Tree -> Bool) -> (Any -> Bool) -> Any -> Bool :=
+	{ok_ty, P, entries} =>
+		if (as((Tree -> Bool) -> Any -> Bool, entries_types_ok)(ok_ty, entries)) { P(entries) } else { false }
+
+/// Soundness of `world_mod_wrap(ok_ty)` relative to any parent checker `P` (proved once for all type worlds!)
+world_mod_wrap_sound : {ok_ty : Tree -> Bool} -> IsSoundModWrapper(world_mod_wrap(ok_ty)) :=>
+	{P, entries} =>
+		if (as((Tree -> Bool) -> Any -> Bool, entries_types_ok)(ok_ty, entries)) { {_e} => qed } else { {_e} => qed }
+
+/// Positive enforcement theorem: acceptance by `world_mod_wrap(ok_ty)` guarantees `entries_types_ok(ok_ty, entries) == true`
+world_mod_wrap_enforces : {ok_ty : Tree -> Bool, P : Any -> Bool, entries : Any} ->
+	Eq(world_mod_wrap(ok_ty, P, entries), true) -> Eq(entries_types_ok(ok_ty, entries), true) :=>
+	if (as((Tree -> Bool) -> Any -> Bool, entries_types_ok)(ok_ty, entries)) { {_e} => qed } else { {_e} => qed }
+
+/// Build a `T_1` certified module checker (`t1-certified`) enforcing type predicate `ok_ty` over pinned `T_0`
+cert_world : (Tree -> Bool) -> Any := {ok_ty} =>
+	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), world_mod_wrap(ok_ty), world_mod_wrap_sound(ok_ty))
+
+/// Build a `T_1` certified module checker (`t1-certified`) enforcing `(T, v)` predicate `ok_entry` over pinned `T_0`
+cert_entry_world : (Tree -> Tree -> Bool) -> Any := {ok_entry} =>
+	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), entry_mod_wrap(ok_entry), entry_mod_wrap_sound(ok_entry))
