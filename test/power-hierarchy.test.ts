@@ -9,16 +9,14 @@ import {
   auditGraph,
   auditNode,
   GraphStore,
+  layoutTrustPoset,
   seedPowerHierarchy,
   seedRepoGraph,
   type CheckerNode,
-} from "../src/graph/index.js"
-import {
-  layoutTrustPoset,
   type TrustEdgeIn,
   type TrustEdgeKind,
   type TrustNodeIn,
-} from "../website/src/lib/status/cat-layout.js"
+} from "../src/graph/index.js"
 
 const tmpDirs: string[] = []
 function makeTempDir(): string {
