@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it } from "vitest"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import type { CoreExpr } from "../src/core/ir.js"
@@ -103,10 +103,15 @@ function wrapLams(names: string[], body: CoreExpr): CoreExpr {
 }
 
 describe("Native Disp Frontend (Phases A–E)", () => {
-  // Share one loaded Stage-0 runtime across Phases A–D tests for fast, deterministic execution.
   const backendName = wasmEvalAvailable() ? "wasm-eval" : defaultBackendName
-  const session = getBackend(backendName).createSession() as unknown as Session<Tree>
-  const rt = loadNativeFrontend(session, { accelerateWasm: wasmEvalAvailable() })
+
+  describe("Phases A–D (shared Stage-0 runtime)", () => {
+    // Share one loaded Stage-0 runtime across Phases A–D tests, then dispose before Phase E.
+    const session = getBackend(backendName).createSession() as unknown as Session<Tree>
+    const rt = loadNativeFrontend(session, { accelerateWasm: wasmEvalAvailable() })
+    afterAll(() => {
+      ;(session as unknown as { dispose?: () => void }).dispose?.()
+    })
 
   it("Phase A: differential fuzzing (120 CoreExprs incl. 7–10 arg COLLECT_MIN collectors) matches TS coreToTree bit-for-bit", () => {
     const prevCs = elab.cs
@@ -206,6 +211,7 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       "lib/frontend/readback.disp",
       "lib/frontend/expr.disp",
       "lib/frontend/desugar_mutual.disp",
+      "lib/frontend/desugar.disp",
       "lib/frontend/parse.disp",
       "lib/frontend/state.disp",
       "lib/frontend/module.disp",
@@ -227,6 +233,56 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const bridged = session.apply(greenBridge, gNode, B())
     const [bTag] = decodePair(session, bridged)
     expect(decodeStr(session, bTag)).toBe("Ok")
+
+    // Surface syntax split: parse_disp_surface preserves sugar nodes and desugar_front_items matches parse_disp_source
+    const parseSurface = rt.exports.get("parse_disp_surface")!
+    const desugarItems = rt.exports.get("desugar_front_items")!
+    const sugarSrc = [
+      "record mk_pt :: {x : Nat, y : Nat} -> Pt",
+      "impl Pt {",
+      "\tid_pt :: {p : Pt} -> Pt :=> p",
+      "}",
+      "mutual {",
+      "\tev := {n} => match n { 0 => true, _ => od(n) }",
+      "\tod := {n} => if let Some(k) = n { ev(k) } else { false }",
+      "}",
+      "tup_fn := {p} => {",
+      "\tlet (a, b) := p",
+      "\ta++",
+      "\t(a, b)",
+      "}",
+      "",
+    ].join("\n")
+    const surfRes = session.apply(parseSurface, encodeStr(session, sugarSrc), B())
+    const [sTag, sItemsT] = decodePair(session, surfRes)
+    expect(decodeStr(session, sTag)).toBe("Ok")
+    const sItems = decodeList(session, sItemsT)
+    expect(sItems.length).toBe(4)
+    expect(decodeStr(session, decodePair(session, sItems[0])[0])).toBe("RecordDecl")
+    expect(decodeStr(session, decodePair(session, sItems[1])[0])).toBe("ImplBlock")
+    expect(decodeStr(session, decodePair(session, sItems[2])[0])).toBe("MutualBlock")
+    // Verify nested ArrowDef, Match, IfLet, LetTup, IncDec, Tuple tags
+    const implInner = decodeList(session, decodePair(session, decodePair(session, sItems[1])[1])[1])[0]
+    const implVal = decodePair(session, decodePair(session, decodePair(session, implInner)[1])[1])[1]
+    expect(decodeStr(session, decodePair(session, implVal)[0])).toBe("ArrowDef")
+    const mutItems = decodeList(session, decodePair(session, sItems[2])[1])
+    const evBody = decodePair(session, decodePair(session, decodePair(session, decodePair(session, decodePair(session, mutItems[0])[1])[1])[1])[1])[1]
+    const odBody = decodePair(session, decodePair(session, decodePair(session, decodePair(session, decodePair(session, mutItems[1])[1])[1])[1])[1])[1]
+    expect(decodeStr(session, decodePair(session, evBody)[0])).toBe("Match")
+    expect(decodeStr(session, decodePair(session, odBody)[0])).toBe("IfLet")
+    const tupLamBody = decodePair(session, decodePair(session, decodePair(session, decodePair(session, decodePair(session, sItems[3])[1])[1])[1])[1])[1]
+    expect(decodeStr(session, decodePair(session, tupLamBody)[0])).toBe("LetTup")
+    const incNode = decodePair(session, decodePair(session, decodePair(session, tupLamBody)[1])[1])[1]
+    expect(decodeStr(session, decodePair(session, incNode)[0])).toBe("IncDec")
+    const tupNode = decodePair(session, decodePair(session, decodePair(session, incNode)[1])[1])[1]
+    expect(decodeStr(session, decodePair(session, tupNode)[0])).toBe("Tuple")
+
+    // Desugaring surface items equals parse_disp_source bit-for-bit
+    const desugaredT = session.apply(desugarItems, sItemsT, B())
+    const fullRes = session.apply(rt.handles.parse_disp_source, encodeStr(session, sugarSrc), B())
+    const [fTag, fItemsT] = decodePair(session, fullRes)
+    expect(decodeStr(session, fTag)).toBe("Ok")
+    expect(treeEq(session, desugaredT, fItemsT)).toBe(true)
   })
 
   it("Phase D: pull-driven driver matches TS parseProgram bit-for-bit and enforces guards, cycles, givens & NeedVerify", () => {
@@ -255,6 +311,7 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       runNativeSource(rt, "freeze := {o, r} => t(t(t))\nguard(freeze) k := t\nk := t(t)\n", resolve("inline-guard.disp")),
     ).toThrow(/rejected by its guard/)
   })
+  })
 
   it("Phase E-1: real Stage-0 -> Stage-1 -> Stage-2 fixed-point bootstrap (Stage-0 === Stage-1 === Stage-2)", () => {
     const manifest = runBootstrap({ evaluator: backendName, accelerateWasm: wasmEvalAvailable() })
@@ -275,15 +332,19 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const target = resolve("lib/frontend/cir.disp")
 
     const sWasm = wasmEvalBackend.createSession() as unknown as Session<Tree>
-    const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true })
-
     const sPure = wasmEvalBackend.createSession({ noNativeIntercept: true }) as unknown as Session<Tree>
-    const rPure = runNativeFile(loadNativeFrontend(sPure, { accelerateWasm: false }), target, { raw: true })
+    try {
+      const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true })
+      const rPure = runNativeFile(loadNativeFrontend(sPure, { accelerateWasm: false }), target, { raw: true })
 
-    expect(rWasm.exports.size).toBe(rPure.exports.size)
-    for (const [nm, wTree] of rWasm.exports) {
-      const rTree = rPure.exports.get(nm)!
-      expect(sha256(sWasm.dumpTernary(wTree)), `cross-mode digest for '${nm}'`).toBe(sha256(sPure.dumpTernary(rTree)))
+      expect(rWasm.exports.size).toBe(rPure.exports.size)
+      for (const [nm, wTree] of rWasm.exports) {
+        const rTree = rPure.exports.get(nm)!
+        expect(sha256(sWasm.dumpTernary(wTree)), `cross-mode digest for '${nm}'`).toBe(sha256(sPure.dumpTernary(rTree)))
+      }
+    } finally {
+      ;(sWasm as unknown as { dispose?: () => void }).dispose?.()
+      ;(sPure as unknown as { dispose?: () => void }).dispose?.()
     }
   }, 120_000)
 
@@ -291,27 +352,41 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     if (!wasmEvalAvailable()) return
     const compSess = wasmEvalBackend.createSession()
     const certSess = wasmEvalBackend.createSession({ strictKernel: true })
-    const harness = loadFoKernelCertHarness(certSess)
-    const targets: Array<{ file: string; fn: string }> = [
-      { file: resolve("lib/frontend/cir.disp"), fn: "cir_to_tree" },
-      { file: resolve("lib/frontend/readback.disp"), fn: "abstract_face" },
-      { file: resolve("lib/frontend/expr.disp"), fn: "elab_expr_to_tree" },
-      { file: resolve("lib/frontend/parse.disp"), fn: "parse_disp_source" },
-      { file: resolve("lib/frontend/module.disp"), fn: "front_step" },
-    ]
-    const xferMemo = new Map<number, number>()
-    const verifiedHandleCache = new Set<number>()
-    for (const t of targets) {
-      const { compiled, coreByHandle } = autoCompileDispFiles(compSess, [t.file], {
-        raw: true,
-        filterNames: new Set([t.fn]),
-      })
-      expect(compiled.length, `compiled ${t.fn}`).toBe(1)
-      const cv = verifyLayer1AutoCompiledDef(compSess, certSess, harness, compiled[0], coreByHandle, {
-        xferMemo,
-        verifiedHandleCache,
-      })
-      expect(cv.ok, `kernel-certified ${t.fn}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
+    try {
+      const harness = loadFoKernelCertHarness(certSess)
+      const targets: Array<{ file: string; fns: string[]; certify: string[] }> = [
+        { file: resolve("lib/frontend/cir.disp"), fns: ["cir_to_tree"], certify: ["cir_to_tree"] },
+        { file: resolve("lib/frontend/readback.disp"), fns: ["abstract_face"], certify: ["abstract_face"] },
+        { file: resolve("lib/frontend/expr.disp"), fns: ["elab_expr_to_tree"], certify: ["elab_expr_to_tree"] },
+        { file: resolve("lib/frontend/desugar.disp"), fns: ["desugar_front_items"], certify: [] },
+        {
+          file: resolve("lib/frontend/parse.disp"),
+          fns: ["parse_disp_surface", "parse_disp_source"],
+          certify: ["parse_disp_source"],
+        },
+        { file: resolve("lib/frontend/module.disp"), fns: ["front_step"], certify: ["front_step"] },
+      ]
+      const xferMemo = new Map<number, number>()
+      const verifiedHandleCache = new Set<number>()
+      for (const t of targets) {
+        const { compiled, coreByHandle } = autoCompileDispFiles(compSess, [t.file], {
+          raw: true,
+          filterNames: new Set(t.fns),
+        })
+        expect(compiled.map(c => c.name).sort(), `compiled ${t.fns.join(", ")}`).toEqual([...t.fns].sort())
+        const certifySet = new Set(t.certify)
+        for (const fn of compiled) {
+          if (!certifySet.has(fn.name)) continue
+          const cv = verifyLayer1AutoCompiledDef(compSess, certSess, harness, fn, coreByHandle, {
+            xferMemo,
+            verifiedHandleCache,
+          })
+          expect(cv.ok, `kernel-certified ${fn.name}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
+        }
+      }
+    } finally {
+      compSess.dispose()
+      certSess.dispose()
     }
-  }, 120_000)
+  }, 180_000)
 })
