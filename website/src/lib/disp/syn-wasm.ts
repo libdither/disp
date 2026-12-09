@@ -12,7 +12,25 @@ import { loadTreeDag, type TreeConstPayload } from '../../../../src/eval/wasm-as
 import type { Session, Classification, EvalStats } from '../../../../src/eval/types.ts'
 import manifest from './syn-wasm-manifest.json'
 
-export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
+export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir' | 'compact' | 'dense'
+
+export type BiSynDialectId = 'disp' | 'haskell' | 'scheme' | 'compact' | 'dense'
+
+export type BiSynParseResult =
+  | { ok: true; astHandle: number; remainingTokens: number; elapsedMs: number }
+  | { ok: false; diag: SynDiag; elapsedMs: number }
+
+export type BiSynPrettyResult =
+  | { ok: true; text: string; elapsedMs: number }
+  | { ok: false; error: string; elapsedMs: number }
+
+export interface BiSynDialectInfo {
+  id: string
+  label: string
+  lineCmt: string
+  blockOpen: string
+  blockClose: string
+}
 
 export interface TriviaPiece {
   kind: 'Ws' | 'LineCmt' | 'BlockCmt'
@@ -408,6 +426,15 @@ export interface SynWasmEngine {
     src: string,
     mode?: 'slot' | 'items'
   ): { ok: boolean; flat: string; elapsedMs: number }
+  bisynDialects(): BiSynDialectInfo[]
+  parseAst(dialect: BiSynDialectId | string, slot: string, src: string): BiSynParseResult
+  prettyAst(dialect: BiSynDialectId | string, slot: string, astHandle: number): BiSynPrettyResult
+  transpile(
+    srcDialect: BiSynDialectId | string,
+    dstDialect: BiSynDialectId | string,
+    slot: string,
+    src: string
+  ): BiSynPrettyResult
 }
 
 type ManifestDialect = {
@@ -419,12 +446,22 @@ type ManifestDialect = {
   table: TreeConstPayload
 }
 
+type ManifestBiSynDialect = {
+  label: string
+  lineCmt: string
+  blockOpen: string
+  blockClose: string
+  table: TreeConstPayload
+}
+
 export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasmEngine {
   const arena = new CompactTreeArena()
   const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new SynCodec(arena)
   const dialectMap = manifest.dialects as unknown as Record<string, ManifestDialect>
+  const bisynMap = (manifest as unknown as { bisyn?: Record<string, ManifestBiSynDialect> }).bisyn ?? {}
   const tableHandles = new Map<string, number>()
+  const bisynHandles = new Map<string, number>()
 
   const getTable = (dialect: string): number => {
     let h = tableHandles.get(dialect)
@@ -435,6 +472,19 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
       }
       h = loadTreeDag(arena, entry.table, 0)
       tableHandles.set(dialect, h)
+    }
+    return h
+  }
+
+  const getBiSynTable = (dialect: string): number => {
+    let h = bisynHandles.get(dialect)
+    if (h === undefined) {
+      const entry = bisynMap[dialect]
+      if (!entry) {
+        throw new Error(`syn_engine.wasm: unknown bisyn dialect '${dialect}' (available: ${Object.keys(bisynMap).join(', ')})`)
+      }
+      h = loadTreeDag(arena, entry.table, 0)
+      bisynHandles.set(dialect, h)
     }
     return h
   }
@@ -506,6 +556,70 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
       const flatH = rt.call('vm_flatten_green', c.left)
       const flat = codec.decodeStr(flatH)
       return { ok: flat === src, flat, elapsedMs: performance.now() - t0 }
+    },
+    bisynDialects() {
+      return Object.entries(bisynMap).map(([id, d]) => ({
+        id,
+        label: d.label,
+        lineCmt: d.lineCmt,
+        blockOpen: d.blockOpen,
+        blockClose: d.blockClose
+      }))
+    },
+    parseAst(dialect, slot, src) {
+      const t0 = performance.now()
+      const gt = getBiSynTable(dialect)
+      const toksH = rt.call('vm_lex', gt, codec.str(src))
+      const resH = rt.call('vm_parse_ast', gt, codec.str(slot), toksH)
+      const c = arena.classify(resH)
+      if (c.tag !== 'fork') throw new Error('syn_engine.wasm: unexpected vm_parse_ast return shape')
+      const tag = codec.decodeStr(c.left)
+      if (tag === 'Ok') {
+        const pay = arena.classify(c.right)
+        if (pay.tag !== 'fork') throw new Error('syn_engine.wasm: unexpected vm_parse_ast Ok payload')
+        const rem = codec.decodeList(pay.right).length
+        return { ok: true, astHandle: pay.left, remainingTokens: rem, elapsedMs: performance.now() - t0 }
+      }
+      return { ok: false, diag: codec.decodeDiag(c.right), elapsedMs: performance.now() - t0 }
+    },
+    prettyAst(dialect, slot, astHandle) {
+      const t0 = performance.now()
+      const gt = getBiSynTable(dialect)
+      const resH = rt.call('vm_pretty', gt, codec.str(slot), astHandle)
+      const c = arena.classify(resH)
+      if (c.tag !== 'fork') throw new Error('syn_engine.wasm: unexpected vm_pretty return shape')
+      const tag = codec.decodeStr(c.left)
+      const txt = codec.decodeStr(c.right)
+      if (tag === 'Ok') return { ok: true, text: txt, elapsedMs: performance.now() - t0 }
+      return { ok: false, error: txt, elapsedMs: performance.now() - t0 }
+    },
+    transpile(srcDialect, dstDialect, slot, src) {
+      const t0 = performance.now()
+      const gtSrc = getBiSynTable(srcDialect)
+      const gtDst = getBiSynTable(dstDialect)
+      const toksH = rt.call('vm_lex', gtSrc, codec.str(src))
+      const parsedH = rt.call('vm_parse_ast', gtSrc, codec.str(slot), toksH)
+      const pc = arena.classify(parsedH)
+      if (pc.tag !== 'fork' || codec.decodeStr(pc.left) !== 'Ok') {
+        const diag = pc.tag === 'fork' ? codec.decodeDiag(pc.right) : null
+        return {
+          ok: false,
+          error: diag ? `${diag.message} at ${diag.offset} (found ${diag.found})` : 'parse error',
+          elapsedMs: performance.now() - t0
+        }
+      }
+      const pay = arena.classify(pc.right)
+      if (pay.tag !== 'fork') return { ok: false, error: 'bad parse payload', elapsedMs: performance.now() - t0 }
+      const rem = codec.decodeList(pay.right)
+      if (rem.length > 0) {
+        return { ok: false, error: `trailing tokens (${rem.length})`, elapsedMs: performance.now() - t0 }
+      }
+      const prettyH = rt.call('vm_pretty', gtDst, codec.str(slot), pay.left)
+      const prc = arena.classify(prettyH)
+      if (prc.tag !== 'fork' || codec.decodeStr(prc.left) !== 'Ok') {
+        return { ok: false, error: 'pretty error', elapsedMs: performance.now() - t0 }
+      }
+      return { ok: true, text: codec.decodeStr(prc.right), elapsedMs: performance.now() - t0 }
     }
   }
 }

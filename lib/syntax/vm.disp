@@ -1,7 +1,7 @@
-// Defunctionalized first-order `Syn` VM compiled via Flywheel to WebAssembly 1.0 (PR 3/4).
+// Defunctionalized first-order reversible `BiSyn` VM compiled via Flywheel to WebAssembly 1.0.
 //
 // Zero higher-order closures (`map`, `fix`, `ParseAlg` callbacks) — every function is pure
-// first-order `FO_IR` so `autoCompileDispFiles` compiles all 5 exports cleanly into one
+// first-order `FO_IR` so `autoCompileDispFiles` compiles all 7 exports cleanly into one
 // reusable `syn_engine.wasm` binary:
 //
 //   1. `vm_compile_grammar(g, extra_syms, line_cmt, block_open, block_close)` -> `GrammarTable`
@@ -9,6 +9,8 @@
 //   3. `vm_parse_slot(gtable, slot_name, toks)`                               -> `Pair(Green, List(Diag))`
 //   4. `vm_parse_items(gtable, item_slot, toks)`                              -> `Pair(Green, List(Diag))`
 //   5. `vm_flatten_green(green_node)`                                         -> `Str`
+//   6. `vm_parse_ast(gtable, slot_name, toks)`                                -> `Ok((ast, rem)) | Err(diag)`
+//   7. `vm_pretty(gtable, slot_name, ast)`                                    -> `Ok(str) | Err(msg)`
 //
 // Because `GrammarTable` is pure data passed at runtime, adding a new progressive `SynExt`
 // extension or loading a custom `#syntax` dialect runs natively in WASM with zero rebuild.
@@ -65,6 +67,17 @@ raw let rec flatten_syn_fo := {s} => {
 		pair("FDelim", pair(l, pair(flatten_syn_fo(xr.fst), xr.snd)))
 	} else if (tag == "Sync") {
 		pair("FSync", pair(pay.fst, flatten_syn_fo(pay.snd)))
+	} else if (tag == "Build") {
+		pair("FBuild", pair(pay.fst, flatten_syn_fo(pay.snd)))
+	} else if (tag == "NoNewline") {
+		pair("FNoNewline", flatten_syn_fo(pay))
+	} else if (tag == "PeekBalanced") {
+		let (open_t, r1) := pay
+		let (close_t, r2) := r1
+		let (follow_t, inner) := r2
+		pair("FPeekBalanced", [open_t, close_t, follow_t, flatten_syn_fo(inner)])
+	} else if (tag == "OptLit") {
+		pair("FOptLit", pay)
 	} else if (tag == "Rpn") {
 		let (qo, rest) := pay
 		pair("FRpn", [qo, rest.fst, rest.snd])
@@ -82,6 +95,7 @@ raw let rec flatten_grammar_fo := {g} =>
 raw let rec flat_lits_fo := {fs} => {
 	let (tag, pay) := fs
 	if (tag == "FLit") { [pay] }
+	else if (tag == "FTok") { if (pay == "op_eq" || pay == "op_any") { ["=="] } else { [] } }
 	else if (tag == "FSeq") { raw_append(flat_lits_fo(pay.fst), flat_lits_fo(pay.snd)) }
 	else if (tag == "FAlt") { raw_append(flat_lits_fo(pay.fst), flat_lits_fo(pay.snd)) }
 	else if (tag == "FChain") { raw_append(flat_lits_fo(pay.fst), flat_lits_fo(pay.snd)) }
@@ -89,6 +103,11 @@ raw let rec flat_lits_fo := {fs} => {
 		let (l, xr) := pay
 		pair(l, raw_append(flat_lits_fo(xr.fst), [xr.snd]))
 	} else if (tag == "FSync") { flat_lits_fo(pay.snd) }
+	else if (tag == "FBuild") { flat_lits_fo(pay.snd) }
+	else if (tag == "FNoNewline") { flat_lits_fo(pay) }
+	else if (tag == "FPeekBalanced") {
+		[raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), ...flat_lits_fo(raw_nth(pay, 3))]
+	} else if (tag == "FOptLit") { [pay.fst] }
 	else if (tag == "FRpn") { [raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), "if", "->"] }
 	else { [] }
 }
@@ -115,21 +134,19 @@ raw let rec filter_multi_syms_fo := {xs} =>
 		else { filter_multi_syms_fo(xs.tail) }
 	}
 
-raw let expected_kind_fo := {k} =>
-	if (k == "num") { ["<number>"] }
-	else if (k == "str") { ["<string>"] }
-	else if (k == "ident") { ["<ident>"] }
-	else if (k == "op_add") { ["+", "-"] }
-	else if (k == "op_mul") { ["*"] }
-	else if (k == "op_eq") { ["=="] }
-	else if (k == "op_any") { ["+", "-", "*", "=="] }
-	else { [k] }
-
 raw let rec flat_first_fo := {fg, seen, fs} => {
 	let (tag, pay) := fs
 	if (tag == "FLit") { [pay] }
-	else if (tag == "FTok") { expected_kind_fo(pay) }
-	else if (tag == "FSeq") { flat_first_fo(fg, seen, pay.fst) }
+	else if (tag == "FTok") {
+		if (pay == "num") { ["<number>"] }
+		else if (pay == "str") { ["<string>"] }
+		else if (pay == "ident") { ["<ident>"] }
+		else if (pay == "op_add") { ["+", "-"] }
+		else if (pay == "op_mul") { ["*"] }
+		else if (pay == "op_eq") { ["=="] }
+		else if (pay == "op_any") { ["+", "-", "*", "=="] }
+		else { [pay] }
+	} else if (tag == "FSeq") { flat_first_fo(fg, seen, pay.fst) }
 	else if (tag == "FAlt") {
 		fo_dedup(raw_append(flat_first_fo(fg, seen, pay.fst), flat_first_fo(fg, seen, pay.snd)))
 	} else if (tag == "FRef") {
@@ -141,6 +158,10 @@ raw let rec flat_first_fo := {fg, seen, fs} => {
 	} else if (tag == "FChain") { flat_first_fo(fg, seen, pay.fst) }
 	else if (tag == "FDelim") { [pay.fst] }
 	else if (tag == "FSync") { flat_first_fo(fg, seen, pay.snd) }
+	else if (tag == "FBuild") { flat_first_fo(fg, seen, pay.snd) }
+	else if (tag == "FNoNewline") { flat_first_fo(fg, seen, pay) }
+	else if (tag == "FPeekBalanced") { [raw_nth(pay, 0)] }
+	else if (tag == "FOptLit") { [pay.fst] }
 	else if (tag == "FRpn") { [raw_nth(pay, 0), "<number>", "<ident>"] }
 	else { [] }
 }
@@ -165,11 +186,7 @@ raw vm_compile_grammar := {g, extra_syms, line_cmt, block_open, block_close} => 
 
 raw let gt_slots  := {gt} => raw_nth(gt.snd, 0)
 raw let gt_kws    := {gt} => raw_nth(gt.snd, 1)
-raw let gt_syms   := {gt} => raw_nth(gt.snd, 2)
-raw let gt_firsts := {gt} => raw_nth(gt.snd, 3)
 raw let gt_lcmt   := {gt} => raw_nth(gt.snd, 4)
-raw let gt_bopen  := {gt} => raw_nth(gt.snd, 5)
-raw let gt_bclose := {gt} => raw_nth(gt.snd, 6)
 
 // ---- 4. Stage B-1: Lossless Grammar-Derived Maximal-Munch Lexer (`vm_lex`)
 
@@ -179,8 +196,6 @@ raw let mk_gtok := {lead, kind, text, trail, s_off, e_off} =>
 raw let tk_lead  := {tk} => raw_nth(tk.snd, 0)
 raw let tk_kind  := {tk} => raw_nth(tk.snd, 1)
 raw let tk_text  := {tk} => raw_nth(tk.snd, 2)
-raw let tk_trail := {tk} => raw_nth(tk.snd, 3)
-raw let tk_start := {tk} => raw_nth(tk.snd, 4)
 
 raw let rec take_ws_fo := {cs, pos, acc} =>
 	if (cs.is_nil) { pair(pair(raw_rev(acc), pos), []) }
@@ -310,7 +325,7 @@ raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos, acc_rev} => {
 
 /// Lossless grammar-derived tokenizer (compiles directly to native WASM!).
 raw vm_lex := {gt, src} =>
-	vm_lex_go(gt_syms(gt), gt_lcmt(gt), gt_bopen(gt), gt_bclose(gt), src, 0, [])
+	vm_lex_go(raw_nth(gt.snd, 2), gt_lcmt(gt), raw_nth(gt.snd, 5), raw_nth(gt.snd, 6), src, 0, [])
 
 // ---- 5. Stage B-2: Defunctionalized Lossless CST Parser (`vm_parse_slot`, `vm_parse_items`)
 
@@ -337,32 +352,54 @@ raw let tk_kind_ok := {kws, k, tk} => {
 	else { false }
 }
 
-raw let tk_in_sync_fo := {sync_lits, tk} => {
-	let kind := tk_kind(tk)
-	let txt := tk_text(tk)
-	if (kind == "escape") { true }
-	else if (raw_mem(sync_lits, txt)) { true }
-	else if (kind == "id" && raw_mem(sync_lits, "<ident>")) { true }
-	else if (kind == "num" && raw_mem(sync_lits, "<number>")) { true }
-	else { kind == "str" && raw_mem(sync_lits, "<string>") }
-}
-
 raw let rec skip_sync_fo := {sync_lits, toks, acc} =>
 	if (toks.is_nil) { pair(raw_rev(acc), []) }
-	else if (not(acc.is_nil) && tk_in_sync_fo(sync_lits, toks.head)) {
-		pair(raw_rev(acc), toks)
-	} else { skip_sync_fo(sync_lits, toks.tail, pair(toks.head, acc)) }
+	else {
+		let tk := toks.head
+		let kind := tk_kind(tk)
+		let txt := tk_text(tk)
+		let in_sync := kind == "escape" || raw_mem(sync_lits, txt)
+			|| kind == "id" && raw_mem(sync_lits, "<ident>")
+			|| kind == "num" && raw_mem(sync_lits, "<number>")
+			|| kind == "str" && raw_mem(sync_lits, "<string>")
+		if (not(acc.is_nil) && in_sync) { pair(raw_rev(acc), toks) }
+		else { skip_sync_fo(sync_lits, toks.tail, pair(tk, acc)) }
+	}
 
 raw let rec gleaf_list_fo := {toks} =>
 	if (toks.is_nil) { [] } else { pair(pair("GLeaf", toks.head), gleaf_list_fo(toks.tail)) }
 
-raw let cur_off_fo := {toks} => if (toks.is_nil) { 0 } else { tk_start(toks.head) }
+raw let cur_off_fo := {toks} => if (toks.is_nil) { 0 } else { raw_nth(toks.head.snd, 4) }
 raw let cur_fnd_fo := {toks} => if (toks.is_nil) { "<eof>" } else { tk_text(toks.head) }
 
 raw let slot_first_fo := {gt, slot} => {
-	let hit := fo_lookup(gt_firsts(gt), slot)
+	let hit := fo_lookup(raw_nth(gt.snd, 3), slot)
 	if (hit.fst == "Some") { hit.snd } else { [] }
 }
+
+raw let rec trivia_has_nl_fo := {ts} =>
+	if (ts.is_nil) { false }
+	else {
+		let (kind, txt) := ts.head
+		if (kind == "LineCmt" || raw_mem(txt, 10)) { true }
+		else { trivia_has_nl_fo(ts.tail) }
+	}
+
+raw let rec peek_bal_scan_fo := {o, c, f, depth, ts} =>
+	if (ts.is_nil) { false }
+	else {
+		let tk := ts.head
+		let rest := ts.tail
+		if (o != c && tk_lit_ok(o, tk)) { peek_bal_scan_fo(o, c, f, succ(depth), rest) }
+		else if (tk_lit_ok(c, tk)) {
+			let d1 := nat_pred(depth)
+			if (is_zero(d1)) { not(rest.is_nil) && tk_lit_ok(f, rest.head) }
+			else { peek_bal_scan_fo(o, c, f, d1, rest) }
+		} else { peek_bal_scan_fo(o, c, f, depth, rest) }
+	}
+
+raw let peek_balanced_gtok_fo := {o, c, f, toks} =>
+	not(toks.is_nil) && tk_lit_ok(o, toks.head) && peek_bal_scan_fo(o, c, f, 1, toks.tail)
 
 // Flat mutual-free recursive VM: `mode == 0` parses `FlatSyn`; `mode == 1` runs `FChain` loop!
 raw let rec vm_exec := {mode, gt, arg1, arg2, toks} =>
@@ -392,28 +429,24 @@ raw let rec vm_exec := {mode, gt, arg1, arg2, toks} =>
 					let off := cur_off_fo(rem1)
 					let exp_lbl := if (exp.is_nil) { "<expr>" } else { exp.head }
 					let dg := pair("Diag", [off, exp, cur_fnd_fo(rem1), "expected token"])
-					pair(some_v(pair(pair("GNode", pair("seq", [ga, pair("GMissing", pair(exp_lbl, off))])), rem1)), raw_append(d1, pair(dg, d2)))
+					let miss := pair("GMissing", pair(exp_lbl, off))
+					pair(some_v(pair(pair("GNode", pair("seq", [ga, miss])), rem1)), raw_append(d1, pair(dg, d2)))
 				} else { pair(NONE_V, []) }
 			} else { pair(NONE_V, []) }
 		} else if (tag == "FAlt") {
 			let (ok1, d1) := vm_exec(0, gt, pay.fst, t, toks)
-			if (ok1.fst == "Some") {
-				if (d1.is_nil) { pair(ok1, d1) }
-				else {
-					let (ok2, d2) := vm_exec(0, gt, pay.snd, t, toks)
-					if (ok2.fst == "Some") {
-						if (d2.is_nil) { pair(ok2, d2) }
-						else {
-							let (_g1, rem1) := ok1.snd
-							let (_g2, rem2) := ok2.snd
-							let l1 := raw_len(rem1)
-							let l2 := raw_len(rem2)
-							if (l1 > l2) { pair(ok2, d2) }
-							else if (l1 == l2 && raw_len(d1) > raw_len(d2)) { pair(ok2, d2) }
-							else { pair(ok1, d1) }
-						}
-					} else { pair(ok1, d1) }
-				}
+			if (ok1.fst == "Some" && d1.is_nil) { pair(ok1, d1) }
+			else if (ok1.fst == "Some") {
+				let (ok2, d2) := vm_exec(0, gt, pay.snd, t, toks)
+				if (ok2.fst == "Some" && d2.is_nil) { pair(ok2, d2) }
+				else if (ok2.fst == "Some") {
+					let (_g1, rem1) := ok1.snd
+					let (_g2, rem2) := ok2.snd
+					let l1 := raw_len(rem1)
+					let l2 := raw_len(rem2)
+					if (l1 > l2 || l1 == l2 && raw_len(d1) > raw_len(d2)) { pair(ok2, d2) }
+					else { pair(ok1, d1) }
+				} else { pair(ok1, d1) }
 			} else { vm_exec(0, gt, pay.snd, t, toks) }
 		} else if (tag == "FRef") {
 			let hit := fo_lookup(gt_slots(gt), pay)
@@ -446,17 +479,21 @@ raw let rec vm_exec := {mode, gt, arg1, arg2, toks} =>
 					} else {
 						let off := cur_off_fo(rem1)
 						let dg := pair("Diag", [off, [r], cur_fnd_fo(rem1), "missing closing delimiter"])
-						pair(some_v(pair(pair("GNode", pair("delim", [gl, gx, pair("GMissing", pair(r, off))])), rem1)), raw_append(d1, [dg]))
+						let miss := pair("GMissing", pair(r, off))
+						pair(some_v(pair(pair("GNode", pair("delim", [gl, gx, miss])), rem1)), raw_append(d1, [dg]))
 					}
 				} else {
 					let exp := flat_first_fo(gt_slots(gt), [], x)
 					let off := cur_off_fo(rem0)
 					let exp_lbl := if (exp.is_nil) { "<expr>" } else { exp.head }
 					let dg := pair("Diag", [off, exp, cur_fnd_fo(rem0), "expected delimited body"])
+					let m_body := pair("GMissing", pair(exp_lbl, off))
 					if (not(rem0.is_nil) && tk_lit_ok(r, rem0.head)) {
-						pair(some_v(pair(pair("GNode", pair("delim", [gl, pair("GMissing", pair(exp_lbl, off)), pair("GLeaf", rem0.head)])), rem0.tail)), pair(dg, d1))
+						let nd := pair("GNode", pair("delim", [gl, m_body, pair("GLeaf", rem0.head)]))
+						pair(some_v(pair(nd, rem0.tail)), pair(dg, d1))
 					} else {
-						pair(some_v(pair(pair("GNode", pair("delim", [gl, pair("GMissing", pair(exp_lbl, off)), pair("GMissing", pair(r, off))])), rem0)), pair(dg, d1))
+						let nd := pair("GNode", pair("delim", [gl, m_body, pair("GMissing", pair(r, off))]))
+						pair(some_v(pair(nd, rem0)), pair(dg, d1))
 					}
 				}
 			} else { pair(NONE_V, []) }
@@ -472,6 +509,24 @@ raw let rec vm_exec := {mode, gt, arg1, arg2, toks} =>
 				let dg := pair("Diag", [off, sync_lits, cur_fnd_fo(bad_toks), "recovered at sync boundary"])
 				pair(some_v(pair(pair("GError", [bad_toks, "sync-error", off]), rem)), raw_append(d1, [dg]))
 			}
+		} else if (tag == "FBuild") {
+			vm_exec(0, gt, pay.snd, t, toks)
+		} else if (tag == "FNoNewline") {
+			if (not(toks.is_nil) && not(trivia_has_nl_fo(tk_lead(toks.head)))) {
+				vm_exec(0, gt, pay, t, toks)
+			} else { pair(NONE_V, []) }
+		} else if (tag == "FPeekBalanced") {
+			let o := raw_nth(pay, 0)
+			let c := raw_nth(pay, 1)
+			let f := raw_nth(pay, 2)
+			let inner := raw_nth(pay, 3)
+			if (peek_balanced_gtok_fo(o, c, f, toks)) {
+				vm_exec(0, gt, inner, t, toks)
+			} else { pair(NONE_V, []) }
+		} else if (tag == "FOptLit") {
+			if (not(toks.is_nil) && tk_lit_ok(pay.fst, toks.head)) {
+				pair(some_v(pair(pair("GLeaf", toks.head), toks.tail)), [])
+			} else { pair(some_v(pair(pair("GNode", pair("opt", [])), toks)), []) }
 		} else if (tag == "FRpn") {
 			pair(some_v(pair(pair("GNode", pair("rpn", gleaf_list_fo(toks))), [])), [])
 		} else { pair(NONE_V, []) }
@@ -521,14 +576,16 @@ raw let rec vm_items_loop := {gt, item_slot, item_syn, rem, acc_rev, d_acc} =>
 			if (rem1 == rem) {
 				let off := cur_off_fo(rem)
 				let dg := pair("Diag", [off, slot_first_fo(gt, item_slot), cur_fnd_fo(rem), "unexpected token"])
-				vm_items_loop(gt, item_slot, item_syn, rem.tail, pair(pair("GError", [[rem.head], "progress", off]), acc_rev), raw_append(d_acc, [dg]))
+				let err_n := pair("GError", [[rem.head], "progress", off])
+				vm_items_loop(gt, item_slot, item_syn, rem.tail, pair(err_n, acc_rev), raw_append(d_acc, [dg]))
 			} else {
 				vm_items_loop(gt, item_slot, item_syn, rem1, pair(gi, acc_rev), raw_append(d_acc, d1))
 			}
 		} else {
 			let off := cur_off_fo(rem)
 			let dg := pair("Diag", [off, slot_first_fo(gt, item_slot), cur_fnd_fo(rem), "unexpected token"])
-			vm_items_loop(gt, item_slot, item_syn, rem.tail, pair(pair("GError", [[rem.head], "skip", off]), acc_rev), raw_append(d_acc, [dg]))
+			let err_n := pair("GError", [[rem.head], "skip", off])
+			vm_items_loop(gt, item_slot, item_syn, rem.tail, pair(err_n, acc_rev), raw_append(d_acc, [dg]))
 		}
 	}
 
@@ -547,7 +604,7 @@ raw let rec flat_triv_fo := {ts} =>
 	if (ts.is_nil) { [] } else { raw_append(ts.head.snd, flat_triv_fo(ts.tail)) }
 
 raw let flat_gtok_fo := {tk} =>
-	raw_append(flat_triv_fo(tk_lead(tk)), raw_append(tk_text(tk), flat_triv_fo(tk_trail(tk))))
+	raw_append(flat_triv_fo(tk_lead(tk)), raw_append(tk_text(tk), flat_triv_fo(raw_nth(tk.snd, 3))))
 
 raw let rec flat_gtoks_fo := {tks} =>
 	if (tks.is_nil) { [] } else { raw_append(flat_gtok_fo(tks.head), flat_gtoks_fo(tks.tail)) }
@@ -568,3 +625,308 @@ raw let rec flat_green_rec := {is_list, x} =>
 
 /// Total byte-exact Green CST flattener (compiles directly to native WASM!).
 raw vm_flatten_green := {node} => flat_green_rec(false, node)
+
+// ---- 7. Stage C: First-Order Reversible `BiSyn` AST Parser & Pretty-Printer
+// Executes the exact same `GrammarTable` forward (`vm_parse_ast`) and backward (`vm_pretty`)
+// with zero runtime `PartialIso` closures.
+
+raw let rec is_unit_fs := {fs} => {
+	let (tag, pay) := fs
+	if (tag == "FLit" || tag == "FOptLit") { true }
+	else if (tag == "FSeq") { is_unit_fs(pay.fst) && is_unit_fs(pay.snd) }
+	else if (tag == "FNoNewline") { is_unit_fs(pay) }
+	else if (tag == "FPeekBalanced") { is_unit_fs(raw_nth(pay, 3)) }
+	else if (tag == "FSync") { is_unit_fs(pay.snd) }
+	else { false }
+}
+
+raw let rec parse_nat_str_fo := {cs, acc} =>
+	if (cs.is_nil) { acc }
+	else {
+		let d := raw_nat_sub(cs.head, 48)
+		parse_nat_str_fo(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), d))
+	}
+
+raw let rec drop_last_fo := {xs} =>
+	if (xs.is_nil || xs.tail.is_nil) { [] }
+	else { pair(xs.head, drop_last_fo(xs.tail)) }
+
+raw let rec is_nat_fo := {v} =>
+	if (is_leaf(v)) { true }
+	else if (is_fork(v) && is_leaf(v.fst)) { is_nat_fo(v.snd) }
+	else { false }
+
+raw let rec is_str_fo := {v} =>
+	if (is_leaf(v)) { true }
+	else if (is_fork(v) && not(is_leaf(v.fst)) && is_nat_fo(v.fst)) { is_str_fo(v.snd) }
+	else { false }
+
+// Flat mutual-free AST VM: `mode == 0` parses `FlatSyn` -> `Option((ast, rem))`;
+// `mode == 1` runs `FChain` fold loop.
+raw let rec vm_ast_exec := {mode, gt, arg1, arg2, toks} =>
+	if (is_zero(mode)) {
+		let (tag, pay) := arg1
+		if (tag == "FLit") {
+			if (not(toks.is_nil) && tk_lit_ok(pay, toks.head)) {
+				some_v(pair(t, toks.tail))
+			} else { NONE_V }
+		} else if (tag == "FOptLit") {
+			if (not(toks.is_nil) && tk_lit_ok(pay.fst, toks.head)) {
+				some_v(pair(t, toks.tail))
+			} else { some_v(pair(t, toks)) }
+		} else if (tag == "FTok") {
+			if (not(toks.is_nil) && tk_kind_ok(gt_kws(gt), pay, toks.head)) {
+				let txt := tk_text(toks.head)
+				let v :=
+					if (pay == "num") { parse_nat_str_fo(txt, 0) }
+					else if (pay == "str") {
+						if (not(txt.is_nil) && txt.head == 34) { drop_last_fo(txt.tail) } else { txt }
+					} else { txt }
+				some_v(pair(v, toks.tail))
+			} else { NONE_V }
+		} else if (tag == "FNoNewline") {
+			if (not(toks.is_nil) && not(trivia_has_nl_fo(tk_lead(toks.head)))) {
+				vm_ast_exec(0, gt, pay, t, toks)
+			} else { NONE_V }
+		} else if (tag == "FPeekBalanced") {
+			let o := raw_nth(pay, 0)
+			let c := raw_nth(pay, 1)
+			let f := raw_nth(pay, 2)
+			let inner := raw_nth(pay, 3)
+			if (peek_balanced_gtok_fo(o, c, f, toks)) {
+				vm_ast_exec(0, gt, inner, t, toks)
+			} else { NONE_V }
+		} else if (tag == "FBuild") {
+			let (ctor_tag, inner) := pay
+			if (inner.fst == "FChain") {
+				let (base_fs, tail_fs) := inner.snd
+				let r0 := vm_ast_exec(0, gt, base_fs, t, toks)
+				if (r0.fst == "Some") {
+					let (v0, rem0) := r0.snd
+					let init_acc := if (ctor_tag == "Snoc") { [v0] } else { v0 }
+					vm_ast_exec(1, gt, tail_fs, pair(ctor_tag, init_acc), rem0)
+				} else { NONE_V }
+			} else {
+				let rx := vm_ast_exec(0, gt, inner, t, toks)
+				if (rx.fst == "Some") {
+					let (vx, rem) := rx.snd
+					some_v(pair(pair(ctor_tag, vx), rem))
+				} else { NONE_V }
+			}
+		} else if (tag == "FSeq") {
+			let (a, b) := pay
+			let ra := vm_ast_exec(0, gt, a, t, toks)
+			if (ra.fst == "Some") {
+				let (va, rem1) := ra.snd
+				let rb := vm_ast_exec(0, gt, b, t, rem1)
+				if (rb.fst == "Some") {
+					let (vb, rem2) := rb.snd
+					if (is_unit_fs(a)) { some_v(pair(vb, rem2)) }
+					else if (is_unit_fs(b)) { some_v(pair(va, rem2)) }
+					else { some_v(pair(pair(va, vb), rem2)) }
+				} else { NONE_V }
+			} else { NONE_V }
+		} else if (tag == "FAlt") {
+			let ra := vm_ast_exec(0, gt, pay.fst, t, toks)
+			if (ra.fst == "Some") { ra } else { vm_ast_exec(0, gt, pay.snd, t, toks) }
+		} else if (tag == "FRef") {
+			let hit := fo_lookup(gt_slots(gt), pay)
+			if (hit.fst == "Some") { vm_ast_exec(0, gt, hit.snd, t, toks) } else { NONE_V }
+		} else if (tag == "FDelim") {
+			let (l, xr) := pay
+			let (x, r) := xr
+			if (not(toks.is_nil) && tk_lit_ok(l, toks.head)) {
+				let rx := vm_ast_exec(0, gt, x, t, toks.tail)
+				if (rx.fst == "Some") {
+					let (vx, rem1) := rx.snd
+					if (not(rem1.is_nil) && tk_lit_ok(r, rem1.head)) {
+						some_v(pair(vx, rem1.tail))
+					} else { NONE_V }
+				} else { NONE_V }
+			} else { NONE_V }
+		} else if (tag == "FSync") {
+			vm_ast_exec(0, gt, pay.snd, t, toks)
+		} else if (tag == "FChain") {
+			let (base_fs, tail_fs) := pay
+			let r0 := vm_ast_exec(0, gt, base_fs, t, toks)
+			if (r0.fst == "Some") {
+				let (v0, rem0) := r0.snd
+				vm_ast_exec(1, gt, tail_fs, pair("", v0), rem0)
+			} else { NONE_V }
+		} else { NONE_V }
+	} else {
+		let (step_tag, acc) := arg2
+		let rt := vm_ast_exec(0, gt, arg1, t, toks)
+		if (rt.fst == "Some") {
+			let (step_v, rem1) := rt.snd
+			if (rem1 == toks) {
+				let out := if (step_tag == "Snoc") { raw_rev(acc) } else { acc }
+				some_v(pair(out, toks))
+			} else if (step_tag == "BinInfix") {
+				if (is_fork(step_v)) {
+					let next_acc := pair("Bin", pair(step_v.fst, pair(acc, step_v.snd)))
+					vm_ast_exec(1, gt, arg1, pair(step_tag, next_acc), rem1)
+				} else { some_v(pair(acc, toks)) }
+			} else if (step_tag == "PipeApp") {
+				let next_acc := pair("App", pair(step_v, acc))
+				vm_ast_exec(1, gt, arg1, pair(step_tag, next_acc), rem1)
+			} else if (step_tag == "Snoc") {
+				vm_ast_exec(1, gt, arg1, pair(step_tag, pair(step_v, acc)), rem1)
+			} else if (step_tag == "") {
+				vm_ast_exec(1, gt, arg1, pair(step_tag, pair(acc, step_v)), rem1)
+			} else {
+				let next_acc := pair(step_tag, pair(acc, step_v))
+				vm_ast_exec(1, gt, arg1, pair(step_tag, next_acc), rem1)
+			}
+		} else {
+			let out := if (step_tag == "Snoc") { raw_rev(acc) } else { acc }
+			some_v(pair(out, toks))
+		}
+	}
+
+/// First-order reversible `BiSyn` AST parser (`vm_parse_ast(gt, slot, toks) -> Ok((ast, rem)) | Err(diag)`).
+raw vm_parse_ast := {gt, slot, all_toks} => {
+	let (toks, _eof_opt) := split_eof_fo(all_toks, [])
+	let res := vm_ast_exec(0, gt, pair("FRef", slot), t, toks)
+	if (res.fst == "Some") {
+		pair("Ok", res.snd)
+	} else {
+		let off := cur_off_fo(toks)
+		let exp := slot_first_fo(gt, slot)
+		let dg := pair("Diag", [off, exp, cur_fnd_fo(toks), "parse error"])
+		pair("Err", dg)
+	}
+}
+
+// lint-allow(inline-single-use-lambda)
+raw let fo_chain_unpack := {ctor_tag, val} =>
+	if (not(is_fork(val))) { NONE_V }
+	else if (ctor_tag == "BinInfix") {
+		if (val.fst == "Bin" && is_fork(val.snd)) {
+			let (op, lr) := val.snd
+			if (is_fork(lr)) { some_v(pair(lr.fst, pair(op, lr.snd))) } else { NONE_V }
+		} else { NONE_V }
+	} else if (ctor_tag == "PipeApp") {
+		if (val.fst == "App" && is_fork(val.snd)) {
+			let (fn_v, arg_v) := val.snd
+			some_v(pair(arg_v, fn_v))
+		} else { NONE_V }
+	} else if (val.fst == ctor_tag && is_fork(val.snd)) {
+		some_v(val.snd)
+	} else { NONE_V }
+
+// Flat mutual-free reverse pretty-printer: `mode == 0` prints `FlatSyn` with `arg2` = ref-cycle budget;
+// `mode == 1` prints remaining elements of a `"Snoc"` list.
+raw let rec vm_pretty_exec := {mode, gt, arg1, arg2, val} =>
+	if (is_zero(mode)) {
+		let (tag, pay) := arg1
+		if (tag == "FLit") {
+			some_v([pay])
+		} else if (tag == "FOptLit") {
+			if (pay.snd) { some_v([pay.fst]) } else { some_v([]) }
+		} else if (tag == "FTok") {
+			if (pay == "num") {
+				if (is_nat_fo(val)) { some_v([raw_nat_to_str(val)]) } else { NONE_V }
+			} else if (pay == "str") {
+				if (is_str_fo(val)) { some_v([pair(34, raw_append(val, [34]))]) } else { NONE_V }
+			} else if (pay == "ident") {
+				let is_id := is_fork(val) && is_nat_fo(val.fst) && is_alpha_v(val.fst) && is_str_fo(val.snd)
+				if (is_id && not(raw_mem(gt_kws(gt), val))) { some_v([val]) } else { NONE_V }
+			} else if (pay == "op_add") {
+				if (val == "+" || val == "-") { some_v([val]) } else { NONE_V }
+			} else if (pay == "op_mul") {
+				if (val == "*") { some_v([val]) } else { NONE_V }
+			} else if (pay == "op_eq") {
+				if (val == "==") { some_v([val]) } else { NONE_V }
+			} else if (pay == "op_any") {
+				if (val == "+" || val == "-" || val == "*" || val == "==") { some_v([val]) } else { NONE_V }
+			} else { NONE_V }
+		} else if (tag == "FNoNewline") {
+			vm_pretty_exec(0, gt, pay, arg2, val)
+		} else if (tag == "FPeekBalanced") {
+			vm_pretty_exec(0, gt, raw_nth(pay, 3), arg2, val)
+		} else if (tag == "FSync") {
+			vm_pretty_exec(0, gt, pay.snd, arg2, val)
+		} else if (tag == "FDelim") {
+			let (l, xr) := pay
+			let (x, r) := xr
+			let rx := vm_pretty_exec(0, gt, x, arg2, val)
+			if (rx.fst == "Some") { some_v(pair(l, raw_append(rx.snd, [r]))) } else { NONE_V }
+		} else if (tag == "FSeq") {
+			let (a, b) := pay
+			if (is_unit_fs(a)) {
+				let ra := vm_pretty_exec(0, gt, a, arg2, t)
+				let rb := if (ra.fst == "Some") { vm_pretty_exec(0, gt, b, arg2, val) } else { NONE_V }
+				if (rb.fst == "Some") { some_v(raw_append(ra.snd, rb.snd)) } else { NONE_V }
+			} else if (is_unit_fs(b)) {
+				let ra := vm_pretty_exec(0, gt, a, arg2, val)
+				let rb := if (ra.fst == "Some") { vm_pretty_exec(0, gt, b, arg2, t) } else { NONE_V }
+				if (rb.fst == "Some") { some_v(raw_append(ra.snd, rb.snd)) } else { NONE_V }
+			} else if (is_fork(val)) {
+				let ra := vm_pretty_exec(0, gt, a, 12, val.fst)
+				let rb := if (ra.fst == "Some") { vm_pretty_exec(0, gt, b, 12, val.snd) } else { NONE_V }
+				if (rb.fst == "Some") { some_v(raw_append(ra.snd, rb.snd)) } else { NONE_V }
+			} else { NONE_V }
+		} else if (tag == "FAlt") {
+			let ra := vm_pretty_exec(0, gt, pay.fst, arg2, val)
+			if (ra.fst == "Some") { ra } else { vm_pretty_exec(0, gt, pay.snd, arg2, val) }
+		} else if (tag == "FRef") {
+			if (is_zero(arg2)) { NONE_V }
+			else {
+				let hit := fo_lookup(gt_slots(gt), pay)
+				if (hit.fst == "Some") { vm_pretty_exec(0, gt, hit.snd, nat_pred(arg2), val) }
+				else { NONE_V }
+			}
+		} else if (tag == "FBuild") {
+			let (ctor_tag, inner) := pay
+			if (inner.fst == "FChain") {
+				let (base_fs, tail_fs) := inner.snd
+				if (ctor_tag == "Snoc") {
+					let r0 := if (is_fork(val)) { vm_pretty_exec(0, gt, base_fs, 12, val.fst) } else { NONE_V }
+					if (r0.fst == "Some") { vm_pretty_exec(1, gt, tail_fs, r0.snd, val.snd) }
+					else { NONE_V }
+				} else {
+					let sp := fo_chain_unpack(ctor_tag, val)
+					if (sp.fst == "Some") {
+						let (l_v, r_v) := sp.snd
+						let sr := vm_pretty_exec(0, gt, tail_fs, 12, r_v)
+						let sl := if (sr.fst == "Some") { vm_pretty_exec(0, gt, arg1, 12, l_v) } else { NONE_V }
+						if (sl.fst == "Some") { some_v(raw_append(sl.snd, sr.snd)) }
+						else { vm_pretty_exec(0, gt, base_fs, arg2, val) }
+					} else { vm_pretty_exec(0, gt, base_fs, arg2, val) }
+				}
+			} else if (is_fork(val) && val.fst == ctor_tag) {
+				vm_pretty_exec(0, gt, inner, 12, val.snd)
+			} else { NONE_V }
+		} else if (tag == "FChain") {
+			vm_pretty_exec(0, gt, pay.fst, arg2, val)
+		} else { NONE_V }
+	} else {
+		if (val.is_nil) { some_v(arg2) }
+		else if (is_fork(val)) {
+			let rt := vm_pretty_exec(0, gt, arg1, 12, val.fst)
+			if (rt.fst == "Some") {
+				vm_pretty_exec(1, gt, arg1, raw_append(arg2, rt.snd), val.snd)
+			} else { NONE_V }
+		} else { NONE_V }
+	}
+
+raw let rec fmt_toks_fo := {prev, toks} =>
+	if (toks.is_nil) { [] }
+	else {
+		let cur := toks.head
+		let rest := fmt_toks_fo(cur, toks.tail)
+		if (prev == "(" || prev == "[" || cur == ")" || cur == "]" || cur == ";" || cur == ",") {
+			raw_append(cur, rest)
+		} else { pair(32, raw_append(cur, rest)) }
+	}
+
+/// First-order reversible `BiSyn` pretty-printer (`vm_pretty(gt, slot, ast) -> Ok(str) | Err(msg)`).
+raw vm_pretty := {gt, slot, ast} => {
+	let res := vm_pretty_exec(0, gt, pair("FRef", slot), 12, ast)
+	if (res.fst == "Some") {
+		let toks := res.snd
+		let out := if (toks.is_nil) { [] } else { raw_append(toks.head, fmt_toks_fo(toks.head, toks.tail)) }
+		pair("Ok", out)
+	} else { pair("Err", "pretty error") }
+}
