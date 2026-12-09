@@ -20,7 +20,7 @@ open use "../presheaf.disp"
 
 // ---- 1. De Morgan Interval Algebra (`Formula`) ----
 
-export Enum.new("Formula", {Self} => < I0, I1, Var : [Nat], Rev : [Self], Meet : [Self, Self], Join : [Self, Self] >)
+export Enum.new("Formula", Enum.fix({Self} => < I0, I1, Var : [Nat], Rev : [Self], Meet : [Self, Self], Join : [Self, Self] >))
 
 // ---- 2. Arbitrary-Dimension De Morgan Cube Category (`Cube`) ----
 
