@@ -35,7 +35,7 @@ jobs:
           fi
           files=$(git diff --name-only HEAD^1 HEAD || true)
           echo "$files"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|rust-ic-net|lambada|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "code=true: code/test/evaluator paths changed"
           else
@@ -61,16 +61,11 @@ jobs:
         with:
           workspaces: |
             evaluators/rust-eager/crate
-            evaluators/rust-ic-net/crate
       - name: Build rust-eager (native + wasm)
         run: |
           rustup target add wasm32-unknown-unknown
           ./evaluators/rust-eager/build-native.sh
           ./evaluators/rust-eager/build.sh
-      - name: Build rust-ic-net (wasm)
-        run: ./evaluators/rust-ic-net/build.sh
-      - name: Build lambada (pinned upstream bundle)
-        run: ./evaluators/lambada/build.sh
       # One artifact preserving evaluators/<name>/artifacts/ structure (paths
       # are stored relative to the least common ancestor, evaluators/).
       - uses: actions/upload-artifact@v7

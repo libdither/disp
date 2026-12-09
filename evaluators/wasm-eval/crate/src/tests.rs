@@ -1359,6 +1359,7 @@ fn measure_tree_programs() {
 // ── egg 0.11 equality saturation & peephole optimizer ──
 
 #[test]
+#[cfg(feature = "legacy-egraph")]
 fn egraph_word_algebra_and_explanations() {
     use crate::wasm::egraph::{optimize_func, EgraphOpts};
     // ((a + 0) * 2) + (b - b) => (a << 1), with explanation trace and exact parity
@@ -1387,6 +1388,7 @@ fn egraph_word_algebra_and_explanations() {
 }
 
 #[test]
+#[cfg(feature = "legacy-egraph")]
 fn egraph_preserves_divzero_traps() {
     use crate::wasm::egraph::{optimize_func, EgraphOpts};
     // (a / b) * 0 MUST NOT fold to 0 because b == 0 must still trap with DivZero!
@@ -1405,6 +1407,7 @@ fn egraph_preserves_divzero_traps() {
 }
 
 #[test]
+#[cfg(feature = "legacy-egraph")]
 fn egraph_tree_ops_and_peepholes() {
     use crate::wasm::egraph::{optimize_func, EgraphOpts};
     // TChild0(TMkFork(lget 0, TLeaf)) -> lget 0; plus LSet 1; LGet 1 -> LTee 1; plus trailing Ret
@@ -1433,6 +1436,7 @@ fn egraph_tree_ops_and_peepholes() {
 }
 
 #[test]
+#[cfg(feature = "legacy-egraph")]
 fn egraph_two_tier_rules_filter() {
     use crate::wasm::egraph::{optimize_func, EgraphOpts, ExtraRule};
     // Dynamic rule: `(add (mul ?x ?x) ?x)` -> `(mul ?x (add ?x 1))` (for testing dynamic rule gating)
@@ -1519,18 +1523,21 @@ fn tree_tapply_higher_order() {
     let want = a.encode_list(&[n1, n3, n6]);
     assert_eq!(both_tree(&mut a, &wt_map, &[xs, succ_fn]), (WStatus::Done, want));
 
-    // Verify egraph keeps TApply (never dead-code-eliminated as pure) while folding its args:
-    use crate::wasm::egraph::{optimize_func, EgraphOpts};
-    let with_redundant = WFunc {
-        arity: 2,
-        num_locals: 0,
-        mem_words: 0,
-        is_tree: true,
-        body: vec![LGet(0), LGet(1), TLeaf, TMkFork, TChild0, TApply],
-    };
-    let opt = optimize_func(&with_redundant, &EgraphOpts::default());
-    assert!(opt.changed);
-    assert_eq!(opt.func.body, vec![LGet(0), LGet(1), TApply]);
+    #[cfg(feature = "legacy-egraph")]
+    {
+        // Verify egraph keeps TApply (never dead-code-eliminated as pure) while folding its args:
+        use crate::wasm::egraph::{optimize_func, EgraphOpts};
+        let with_redundant = WFunc {
+            arity: 2,
+            num_locals: 0,
+            mem_words: 0,
+            is_tree: true,
+            body: vec![LGet(0), LGet(1), TLeaf, TMkFork, TChild0, TApply],
+        };
+        let opt = optimize_func(&with_redundant, &EgraphOpts::default());
+        assert!(opt.changed);
+        assert_eq!(opt.func.body, vec![LGet(0), LGet(1), TApply]);
+    }
 }
 
 // ── Milestone A2: WModule / WTModule + direct WCall ──
@@ -1658,16 +1665,19 @@ fn module_call_traps_and_depth_guard() {
     let jm = meas.jit.unwrap();
     assert!(jm.agree && jm.status == WStatus::DivZero);
 
-    // 3. Optimize a multi-function module via egraph
-    let messy_helper = func(1, 0, 0, vec![LGet(0), Const(0), Bin(BinOp::Add)]);
-    let messy_entry = func(1, 0, 0, vec![LGet(0), Const(1), Bin(BinOp::Mul), Call(0)]);
-    let m_messy = WModule { fns: vec![messy_helper, messy_entry], entry: 1, is_tree: false };
-    let h_messy = a.encode_module(&m_messy);
-    let (h_opt, rep) = a.wasm_egraph_optimize(h_messy, &crate::wasm::egraph::EgraphOpts::default()).unwrap();
-    assert!(rep.changed && rep.ops_after < rep.ops_before);
-    let m0 = a.wasm_measure(h_messy, &[42], &[], 1000, 1).unwrap();
-    let m1 = a.wasm_measure(h_opt, &[42], &[], 1000, 1).unwrap();
-    assert_eq!((m0.graded.status, m0.graded.value), (m1.graded.status, m1.graded.value));
+    #[cfg(feature = "legacy-egraph")]
+    {
+        // 3. Optimize a multi-function module via egraph
+        let messy_helper = func(1, 0, 0, vec![LGet(0), Const(0), Bin(BinOp::Add)]);
+        let messy_entry = func(1, 0, 0, vec![LGet(0), Const(1), Bin(BinOp::Mul), Call(0)]);
+        let m_messy = WModule { fns: vec![messy_helper, messy_entry], entry: 1, is_tree: false };
+        let h_messy = a.encode_module(&m_messy);
+        let (h_opt, rep) = a.wasm_egraph_optimize(h_messy, &crate::wasm::egraph::EgraphOpts::default()).unwrap();
+        assert!(rep.changed && rep.ops_after < rep.ops_before);
+        let m0 = a.wasm_measure(h_messy, &[42], &[], 1000, 1).unwrap();
+        let m1 = a.wasm_measure(h_opt, &[42], &[], 1000, 1).unwrap();
+        assert_eq!((m0.graded.status, m0.graded.value), (m1.graded.status, m1.graded.value));
+    }
 }
 
 #[test]
@@ -1697,13 +1707,16 @@ fn tconst_grade_jit_egraph_and_roundtrip() {
     assert_eq!(both_tree(&mut a, &f, &[some7]), (WStatus::Done, n7));
     assert_eq!(both_tree(&mut a, &f, &[none]), (WStatus::Done, none));
 
-    // E-graph lifts & lowers TConst cleanly (and simplifies `(tchild0 (tmkfork (tconst tag_some) x))` -> `(tconst tag_some)`)
-    let messy = tfunc(1, 0, 0, vec![TConst(tag_some), LGet(0), TMkFork, TChild0]);
-    let hm = a.encode_func(&messy);
-    let (hopt, rep) = a.wasm_egraph_optimize(hm, &crate::wasm::egraph::EgraphOpts::default()).unwrap();
-    assert!(rep.changed && rep.ops_after < rep.ops_before);
-    let opt_fn = a.decode_func(hopt).unwrap();
-    assert_eq!(both_tree(&mut a, &opt_fn, &[n7]), (WStatus::Done, tag_some));
+    #[cfg(feature = "legacy-egraph")]
+    {
+        // E-graph lifts & lowers TConst cleanly (and simplifies `(tchild0 (tmkfork (tconst tag_some) x))` -> `(tconst tag_some)`)
+        let messy = tfunc(1, 0, 0, vec![TConst(tag_some), LGet(0), TMkFork, TChild0]);
+        let hm = a.encode_func(&messy);
+        let (hopt, rep) = a.wasm_egraph_optimize(hm, &crate::wasm::egraph::EgraphOpts::default()).unwrap();
+        assert!(rep.changed && rep.ops_after < rep.ops_before);
+        let opt_fn = a.decode_func(hopt).unwrap();
+        assert_eq!(both_tree(&mut a, &opt_fn, &[n7]), (WStatus::Done, tag_some));
+    }
 }
 
 #[test]

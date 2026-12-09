@@ -14,7 +14,7 @@ import { join } from "node:path"
 import type { Session, EvalBackend, SessionOpts, Budget, EvalStats } from "./types.js"
 import { resolveRepoArtifact } from "./worktree.js"
 
-const ARTIFACT = resolveRepoArtifact(join("evaluators", "rust-ic-net", "artifacts", "rust_ic_net.wasm"))
+const ARTIFACT = resolveRepoArtifact(join("archive", "evaluators", "rust-ic-net", "artifacts", "rust_ic_net.wasm"))
 
 export function icNetArtifactPath(): string { return ARTIFACT }
 export function icNetAvailable(): boolean { return existsSync(ARTIFACT) }

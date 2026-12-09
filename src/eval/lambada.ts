@@ -21,9 +21,9 @@ import { dirname, join } from "node:path"
 import type { BatchRunner } from "./batch.js"
 import type { Budget } from "./types.js"
 
-// repo-root/evaluators/lambada/artifacts/cli.cjs — produced by build.sh, gitignored.
+// repo-root/archive/evaluators/lambada/artifacts/cli.cjs — produced by build.sh, gitignored.
 // (.cjs, not .js: the bundle is CommonJS and disp's package.json is "type":"module".)
-const ARTIFACT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "evaluators", "lambada", "artifacts", "cli.cjs")
+const ARTIFACT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "archive", "evaluators", "lambada", "artifacts", "cli.cjs")
 
 // The 11 evaluators cli.cjs exposes (kept in sync with evaluators/lambada/cli.mts
 // REGISTRY). Named lambada-<evaluator> as peers.

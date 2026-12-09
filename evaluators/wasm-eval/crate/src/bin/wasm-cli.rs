@@ -532,20 +532,6 @@ fn main() {
             }
         }
         "tree" => println!("{}", wasm_eval::encode_ternary_func(&f)),
-        "egraph" => {
-            let r = wasm_eval::wasm::egraph::optimize_func(&f, &wasm_eval::wasm::egraph::EgraphOpts::default());
-            println!(
-                "egraph: changed={} ops={}->{} eclasses={} enodes={} iters={} saturated={}",
-                r.changed, r.ops_before, r.ops_after, r.eclasses, r.enodes, r.iterations, r.saturated
-            );
-            if !r.rules_used.is_empty() {
-                println!("rules: {}", r.rules_used.join(", "));
-            }
-            for e in &r.explanations {
-                println!("  {e}");
-            }
-            println!("tree: {}", wasm_eval::encode_ternary_func(&r.func));
-        }
         _ => die(&format!("unknown command {cmd:?}")),
     }
 }
