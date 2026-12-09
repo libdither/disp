@@ -187,9 +187,9 @@ const QUALITIES: QualityDef[] = [
     question: "Which languages balance speed, memory, code size, web latency, and startup best overall?",
     unitHint: "0–100 composite (higher = closer to ideal corner across domains)",
     explainer:
-      "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (D1–D4). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
+      "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
     defaultPlot: "d1-ss",
-    feeds: "Mean of measured execution domains (D1–D4)",
+    feeds: "Mean of measured execution domains (Numeric, Web, Dynamic, Startup)",
   },
   {
     id: "speed",
@@ -198,9 +198,9 @@ const QUALITIES: QualityDef[] = [
     question: "Which languages run CPU-heavy and data-structure workloads fastest?",
     unitHint: "lower × = faster (1.0× = fastest language per task)",
     explainer:
-      "Geometric mean slowdown relative to the fastest language on every measured task across D1 (10 CLBG numeric tasks) and D3 (4 PLB dynamic/parsing tasks). Normalized on a 1×–100× log scale to 0–100.",
+      "Geometric mean slowdown relative to the fastest language on every measured task across Numeric & Systems (10 CLBG tasks) and Dynamic & Parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
     defaultPlot: "d1-ss",
-    feeds: "D1 CLBG (10 tasks) + D3 PLB (4 tasks)",
+    feeds: "Numeric (10 CLBG tasks) + Dynamic (4 PLB tasks)",
   },
   {
     id: "memory",
@@ -209,9 +209,9 @@ const QUALITIES: QualityDef[] = [
     question: "Which languages use the least working-set RAM under load?",
     unitHint: "lower MB = leaner working-set memory",
     explainer:
-      "Working-set RAM efficiency across D1 CLBG (+16 MB floor), D3 PLB (+8 MB floor), and D4 minimal RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
+      "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
     defaultPlot: "d1-sm",
-    feeds: "D1 CLBG + D3 PLB + D4 helloworld RSS",
+    feeds: "Numeric + Dynamic + Cold Startup RSS",
   },
   {
     id: "conciseness",
@@ -222,7 +222,7 @@ const QUALITIES: QualityDef[] = [
     explainer:
       "Geometric mean of the most compact passing submission per CLBG task (gzipped source bytes, standard CLBG size metric). Subline shows the fastest submission's size so you can see the speed-vs-brevity tax.",
     defaultPlot: "d1-ss",
-    feeds: "D1 CLBG compact gzipped source across 10 tasks",
+    feeds: "Numeric (CLBG compact gzipped source across 10 tasks)",
   },
   {
     id: "web",
@@ -233,7 +233,7 @@ const QUALITIES: QualityDef[] = [
     explainer:
       "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
     defaultPlot: "d2-web",
-    feeds: "D2 TechEmpower R23 realistic (json, fortune, db)",
+    feeds: "Web I/O (TechEmpower R23 realistic: json, fortune, db)",
   },
   {
     id: "startup",
@@ -244,18 +244,18 @@ const QUALITIES: QualityDef[] = [
     explainer:
       "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
     defaultPlot: "d1-sm",
-    feeds: "D4 PLB 2025 helloworld (cold start × RSS)",
+    feeds: "Cold Startup (PLB 2025 helloworld: time × RSS)",
   },
   {
     id: "trust",
-    label: "Formal Trust",
+    label: "Formal Proofs & Trust",
     short: "Trust",
     question: "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
     unitHint: "higher spec reach % + smaller trusted kernel LOC",
     explainer:
       "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
     defaultPlot: "d5-ver",
-    feeds: "D5 Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot",
+    feeds: "Formal Proofs (Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot)",
   },
 ]
 
@@ -308,8 +308,8 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel; D1/D3 native Wasm-AST views (3-way verified) + 12-task D5 proof pilot", isDisp: true, isIdeal: false },
-  { id: "disp-ideal", label: "Disp (ideal)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel; ideal clean spec auto-synthesizing verified native/SIMD frontier", isDisp: true, isIdeal: true },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel; measured Numeric/Dynamic Wasm-AST views (3-way verified) + 12-task proof pilot", isDisp: true, isIdeal: false },
+  { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT beating/matching C/Rust across every domain", isDisp: true, isIdeal: true },
 ]
 
 const langLabelById = new Map(LANG_META.map(m => [m.id, m.label]))
@@ -428,12 +428,15 @@ async function loadD1Clbg() {
 
   const subsByLangTask = new Map<string, Map<string, ClbgSub[]>>()
   const bestTimeByTask = new Map<string, number>()
+  const bestMemByTask = new Map<string, number>()
   const nodeTimeByTask = new Map<string, number>()
 
   for (const r of rawRows) {
     if (r.n !== maxNByTask.get(r.task)) continue
     const curBest = bestTimeByTask.get(r.task) ?? Infinity
     if (r.elapsed < curBest) bestTimeByTask.set(r.task, r.elapsed)
+    const curMem = bestMemByTask.get(r.task) ?? Infinity
+    if (r.memMb < curMem) bestMemByTask.set(r.task, r.memMb)
     if (r.clbgLang === "node") {
       const curNode = nodeTimeByTask.get(r.task) ?? Infinity
       if (r.elapsed < curNode) nodeTimeByTask.set(r.task, r.elapsed)
@@ -502,9 +505,11 @@ async function loadD1Clbg() {
       { task: d.key, lang: "disp-today", clbgLang: "disp-simd", progId: "simd", elapsedSec: calSimd, memMb: mem, gzBytes: simdGzToday, isDisp: true, cellCol: "craneliftSimdMs" },
       { task: d.key, lang: "disp-today", clbgLang: "disp-v8", progId: "v8", elapsedSec: calV8, memMb: mem + 18, gzBytes: simdGzToday, isDisp: true, cellCol: "v8WasmMs" },
     ])
-    // Disp (ideal): clean Disp spec auto-synthesizing the best measured Wasm/Cranelift frontier
+    // Disp (goal): unmeasured north-star target — clean Disp spec auto-compiling to best-in-class native speed & lean RAM
+    const goalSec = bestTimeByTask.get(d.key) ?? Math.min(calSimd, calV8)
+    const goalMem = Math.min(mem, bestMemByTask.get(d.key) ?? mem)
     dispIdealMap.set(d.key, [
-      { task: d.key, lang: "disp-ideal", clbgLang: "disp-ideal", progId: "ideal", elapsedSec: Math.min(calSimd, calV8), memMb: mem, gzBytes: d.dispGzBytes, isDisp: true, cellCol: "dispGzBytes" },
+      { task: d.key, lang: "disp-ideal", clbgLang: "disp-goal", progId: "goal", elapsedSec: goalSec, memMb: goalMem, gzBytes: d.dispGzBytes, isDisp: true, cellCol: "dispGzBytes" },
     ])
   }
   subsByLangTask.set("disp-today", dispTodayMap)
@@ -575,13 +580,13 @@ async function loadD1Clbg() {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
           primaryVal: +fastest.elapsedSec.toFixed(3),
-          primaryDisplay: `${fmtSec(fastest.elapsedSec)} cal.`,
+          primaryDisplay: isIdeal ? `${fmtSec(fastest.elapsedSec)} goal` : `${fmtSec(fastest.elapsedSec)} cal.`,
           secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
-          variant: isIdeal ? "Clean Disp spec (ideal)" : fastest.progId === "simd" ? "Cranelift SIMD" : fastest.progId === "v8" ? "V8 Wasm" : "Cranelift scalar",
-          calibrated: true,
+          variant: isIdeal ? "Goal target (native AOT from clean spec)" : fastest.progId === "simd" ? "Cranelift SIMD" : fastest.progId === "v8" ? "V8 Wasm" : "Cranelift scalar",
+          calibrated: !isIdeal,
           provenance: {
             kind: "local",
-            label: `Numbers · ${t.name}`,
+            label: isIdeal ? `Goal · ${t.name} spec` : `Numbers · ${t.name}`,
             cellId,
             sourceFile: "test/clbg-simd.test.ts",
           },
@@ -805,6 +810,47 @@ async function loadD2TechEmpower() {
   const externalSnapshot: ExternalTfbSnapshotRow[] = []
 
   function scoreLangD2(langId: string) {
+    if (langId === "disp-ideal") {
+      // Disp (goal): unmeasured north-star target — zero-alloc native HTTP matching top realistic RPS with tight tail latency
+      const taskHvs: number[] = []
+      const taskEntries: Record<string, TaskEntry> = {}
+      const goalAvgMs = 0.25
+      const goalMaxMs = 2.0
+      for (const t of TFB_TASKS) {
+        const rBest = bestRpsByTask.get(t.key) ?? 1_000_000
+        const taskHv = rootPct(
+          hv3d([[normMaxLog(rBest, rBest * 0.005, rBest), normMinLog(goalAvgMs, 0.2, 100), normMinLog(goalMaxMs, 1.0, 500)]]),
+          3,
+        )
+        taskHvs.push(taskHv)
+        taskEntries[`d2:${t.key}`] = {
+          benchmarkId: `d2:${t.key}`,
+          hv: taskHv,
+          primaryVal: Math.round(rBest),
+          primaryDisplay: `${fmtRps(rBest)} goal`,
+          secondaryDisplay: `${goalAvgMs} ms avg · ${goalMaxMs} ms max · zero-alloc native HTTP target`,
+          variant: "Goal target (unmeasured)",
+          provenance: {
+            kind: "local",
+            label: "Goal target · Reference Bounds",
+            cellId: "bounds-ref:d2",
+          },
+        }
+      }
+      const fortuneRps = Math.round(bestRpsByTask.get("fortune") ?? 1_300_000)
+      return {
+        stats: {
+          hv: +(taskHvs.reduce((a, b) => a + b, 0) / taskHvs.length).toFixed(1),
+          tasksCovered: taskHvs.length,
+          fws: 1,
+          bestFortuneFw: "disp-http (goal)",
+          fortuneRps,
+          fortuneBestTailMs: goalMaxMs,
+          frontierWeb: [[goalMaxMs, fortuneRps]] as [number, number][],
+        },
+        taskEntries,
+      }
+    }
     const byTask = entriesByLangTask.get(langId)
     if (!byTask || byTask.size === 0) return null
 
@@ -949,6 +995,7 @@ async function loadD3D4Plb() {
 
   const d3ByTask = new Map<string, PlbRow[]>()
   const d3BestMs = new Map<string, number>()
+  const d3BestMem = new Map<string, number>()
   const plbNodeMs: Record<string, number> = {}
 
   for (const spec of D3_SPECS) {
@@ -958,6 +1005,7 @@ async function loadD3D4Plb() {
     d3ByTask.set(spec.key, rows)
     const minMs = Math.min(...rows.map(r => r.timeMs))
     d3BestMs.set(spec.key, minMs)
+    d3BestMem.set(spec.key, Math.min(...rows.map(r => r.memMb)))
     const jsRows = rows.filter(r => r.lang === "javascript")
     if (jsRows.length > 0) plbNodeMs[spec.key] = Math.min(...jsRows.map(r => r.timeMs))
   }
@@ -1028,27 +1076,31 @@ async function loadD3D4Plb() {
       const memNorms: number[] = []
 
       for (const r of dispD3Detail) {
+        const isIdeal = langId === "disp-ideal"
         const tBest = d3BestMs.get(r.key) ?? 100
+        const useMs = isIdeal ? Math.min(tBest, r.calibratedPlbMs) : r.calibratedPlbMs
+        const useMb = isIdeal ? Math.min(r.estMemMb, d3BestMem.get(r.key) ?? r.estMemMb) : r.estMemMb
         const hv = rootPct(
-          hv2d([[normMinLog(r.calibratedPlbMs, tBest, tBest * 100), normMinLog(r.estMemMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX)]]),
+          hv2d([[normMinLog(useMs, tBest, tBest * 100), normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX)]]),
           2,
         )
-        const ratio = Math.max(1.0, r.calibratedPlbMs / tBest)
+        const ratio = Math.max(1.0, useMs / tBest)
         speedRatios.push(ratio)
-        memNorms.push(normMinLog(r.estMemMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
-        const code = langId === "disp-ideal" ? r.dispSpecFile : `${r.key} (wasm-eval)`
+        memNorms.push(normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
         taskEntries[`d3:${r.key}`] = {
           benchmarkId: `d3:${r.key}`,
           hv,
-          primaryVal: r.calibratedPlbMs,
-          primaryDisplay: `${fmtMs(r.calibratedPlbMs)} cal.`,
-          secondaryDisplay: `${fmtMb(r.estMemMb)} · ${r.craneliftMs.toFixed(2)} ms raw · 3-way ✓`,
-          variant: langId === "disp-ideal" ? r.dispSpecFile : `Cranelift JIT (${r.variant})`,
+          primaryVal: +useMs.toFixed(1),
+          primaryDisplay: isIdeal ? `${fmtMs(useMs)} goal` : `${fmtMs(useMs)} cal.`,
+          secondaryDisplay: isIdeal
+            ? `${fmtMb(useMb)} · native AOT from ${r.dispSpecFile}`
+            : `${fmtMb(useMb)} · ${r.craneliftMs.toFixed(2)} ms raw · 3-way ✓`,
+          variant: isIdeal ? `Goal target (${r.dispSpecFile})` : `Cranelift JIT (${r.variant})`,
           safe: true,
-          calibrated: true,
+          calibrated: !isIdeal,
           provenance: {
             kind: "local",
-            label: `Numbers · ${r.name}`,
+            label: isIdeal ? `Goal · ${r.name}` : `Numbers · ${r.name}`,
             cellId: `disp-d3:${r.key}:craneliftMs`,
             sourceFile: r.dispSpecFile,
           },
@@ -1143,7 +1195,31 @@ async function loadD3D4Plb() {
   const D4_MEM_HI = 200
 
   function scoreLangD4(langId: string) {
-    if (langId === "disp-today" || langId === "disp-ideal") {
+    if (langId === "disp-ideal") {
+      // Disp (goal): unmeasured north-star target — minimal native AOT static binary matching fastest startup & RSS
+      const goalMs = 0.5
+      const goalMb = 0.6
+      const hv = rootPct(hv2d([[normMinLog(goalMs, D4_TIME_LO, D4_TIME_HI), normMinLog(goalMb, D4_MEM_LO, D4_MEM_HI)]]), 2)
+      const entry: TaskEntry = {
+        benchmarkId: "d4:helloworld",
+        hv,
+        primaryVal: goalMs,
+        primaryDisplay: `${fmtMs(goalMs)} goal`,
+        secondaryDisplay: `${fmtMb(goalMb)} RSS · native AOT static binary target`,
+        variant: "Goal target (native AOT)",
+        provenance: {
+          kind: "local",
+          label: "Numbers · Startup modes",
+          cellId: "disp-d4:wasm-compiled:startupMs",
+        },
+      }
+      return {
+        stats: { hv, startupMs: goalMs, minRamMb: goalMb },
+        taskEntry: entry,
+        memNorm: +(normMinLog(goalMb, D4_MEM_LO, D4_MEM_HI) * 100).toFixed(1),
+      }
+    }
+    if (langId === "disp-today") {
       const pts: [number, number][] = selfRuns.dispD4.map(m => [
         normMinLog(m.startupMs, D4_TIME_LO, D4_TIME_HI),
         normMinLog(m.minRamMb, D4_MEM_LO, D4_MEM_HI),
@@ -1360,7 +1436,7 @@ function buildD5(langId: string) {
         variant: "471-LOC kernel pilot",
         provenance: {
           kind: "local",
-          label: `Numbers · D5 Pilot (${pilot.length}/${pilot.length})`,
+          label: `Numbers · Proof Pilot (${pilot.length}/${pilot.length})`,
           cellId: "disp-d5:summary:pilotPassed",
           sourceFile: d5Sum.pilotFile,
         },
@@ -1368,22 +1444,22 @@ function buildD5(langId: string) {
     }
   }
   if (langId === "disp-ideal") {
-    const hv = scoreD5Triple(85.0, d5Sum.tcbLoc, d5Sum.verifSpeed)
+    const hv = scoreD5Triple(95.0, d5Sum.tcbLoc, 1.0)
     return {
       stats: {
         hv,
-        passPct: 85.0,
+        passPct: 95.0,
         tcbLoc: d5Sum.tcbLoc,
-        verifSpeed: d5Sum.verifSpeed,
-        src: `${d5Sum.tcbLoc}-LOC Lean/Rocq-proved kernel + full proof/synthesis flywheel (ideal target)`,
+        verifSpeed: 1.0,
+        src: `${d5Sum.tcbLoc}-LOC Lean/Rocq-proved kernel + automated proof/synthesis flywheel matching native speed (unmeasured goal target)`,
       },
       taskEntry: {
         benchmarkId: "d5:vericoding",
         hv,
-        primaryVal: 85.0,
-        primaryDisplay: "85% target",
-        secondaryDisplay: `${d5Sum.tcbLoc} LOC kernel · ${d5Sum.verifSpeed}× speed`,
-        variant: "Ideal proof flywheel",
+        primaryVal: 95.0,
+        primaryDisplay: "95% goal",
+        secondaryDisplay: `${d5Sum.tcbLoc} LOC kernel · 1.0× native speed target`,
+        variant: "Goal target (proof flywheel)",
         provenance: {
           kind: "local",
           label: "Numbers · Kernel TCB",
@@ -1452,7 +1528,7 @@ function buildQualityScores(params: {
   if (memNorms.length > 0) {
     const score = +(memNorms.reduce((a, b) => a + b, 0) / memNorms.length).toFixed(1)
     const headlineMb = d1 ? d1.stats.leanestMemMb : d4 ? d4.stats.minRamMb : null
-    const subline = d1 ? `D1 lean · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${memNorms.length} doms`}` : d4 ? "helloworld RSS" : "D3 working set"
+    const subline = d1 ? `Numeric lean · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${memNorms.length} domains`}` : d4 ? "helloworld RSS" : "Dynamic working set"
     memory = {
       score,
       rawValue: headlineMb ?? null,
@@ -1662,7 +1738,7 @@ async function main() {
   const domains: DomainMeta[] = [
     {
       id: "d1",
-      short: "D1 Num",
+      short: "Numeric",
       label: "Numeric & Systems",
       status: "active",
       dims: 3,
@@ -1673,8 +1749,8 @@ async function main() {
     },
     {
       id: "d2",
-      short: "D2 Web",
-      label: "Concurrent Web I/O & Tail Latency",
+      short: "Web",
+      label: "Web I/O & Tail",
       status: "active",
       dims: 3,
       axes: "Throughput (req/s) × Avg Latency × Max Tail Latency",
@@ -1684,8 +1760,8 @@ async function main() {
     },
     {
       id: "d3",
-      short: "D3 Dyn",
-      label: "Dynamic Lifetimes, Trees & Parsing",
+      short: "Dynamic",
+      label: "Dynamic & Parsing",
       status: "active",
       dims: 2,
       axes: "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
@@ -1695,8 +1771,8 @@ async function main() {
     },
     {
       id: "d4",
-      short: "D4 Start",
-      label: "Cold Startup & Minimal Footprint",
+      short: "Startup",
+      label: "Cold Startup",
       status: "active",
       dims: 2,
       axes: "Cold Startup (ms) × Minimal RSS Memory (MB)",
@@ -1706,8 +1782,8 @@ async function main() {
     },
     {
       id: "d5",
-      short: "D5 Ver",
-      label: "Formal Spec Verification & Trust (Tier 4)",
+      short: "Proofs",
+      label: "Formal Proofs",
       status: "active",
       dims: 3,
       axes: "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed",
@@ -1717,8 +1793,8 @@ async function main() {
     },
     {
       id: "d6",
-      short: "D6 Chg",
-      label: "Change & Refactoring Locality",
+      short: "Locality",
+      label: "Change Locality",
       status: "deferred",
       dims: null,
       axes: "Planned: cross-language representation-swap & API evolution diff locality",
@@ -1770,10 +1846,10 @@ async function main() {
     bounds,
     sources: [
       { domain: "Metric", name: "Auger, Bader, Brockhoff & Zitzler (TCS 2012)", url: "https://inria.hal.science/inria-00638989/document#page=3" },
-      { domain: "D1", name: "Debian Salsa Computer Language Benchmarks Game (data.csv)", url: CLBG_URL },
-      { domain: "D2", name: "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)", url: TFB_URL },
-      { domain: "D3/D4", name: "Programming Language Benchmarks 2025", url: `${PLB_BASE}/lru` },
-      { domain: "D5", name: "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)", url: VERICODING_URL },
+      { domain: "Numeric", name: "Debian Salsa Computer Language Benchmarks Game (data.csv)", url: CLBG_URL },
+      { domain: "Web", name: "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)", url: TFB_URL },
+      { domain: "Dynamic & Startup", name: "Programming Language Benchmarks 2025", url: `${PLB_BASE}/lru` },
+      { domain: "Proofs", name: "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)", url: VERICODING_URL },
       { domain: "Safety", name: "Chromium Memory Safety (~70% high-severity bugs)", url: "https://www.chromium.org/Home/chromium-security/memory-safety/" },
     ],
     languages,
@@ -1788,7 +1864,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Disp D1 and D3 timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
+      "Disp Numeric and Dynamic timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,

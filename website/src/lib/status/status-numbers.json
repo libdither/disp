@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-09T19:31:34.646Z",
-  "calibrationNote": "Disp D1 and D3 timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
+  "generatedAt": "2026-12-09T22:29:46.756Z",
+  "calibrationNote": "Disp Numeric and Dynamic timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
   "bounds": {
     "d1": {
       "memFloorMb": 16,

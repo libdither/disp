@@ -153,7 +153,7 @@
                 ? `Clean Disp spec = ${r.dispGzBytes} B gzipped`
                 : `Cranelift SIMD ${r.craneliftSimdMs} ms · ${r.speedupVsJs}× vs JS · ${r.dispGzBytes} B spec`
       return {
-        title: `Disp D1 CLBG · ${r.name}`,
+        title: `Disp Numeric (CLBG) · ${r.name}`,
         detail: `${colVal} · 3-way parity verified (Graded ↔ Cranelift JIT ↔ V8 Wasm)`,
         sourceFile: r.sourceFile,
       }
@@ -166,7 +166,7 @@
           ? `PLB Calibrated = ${r.calibratedPlbMs} ms (anchored to PLB Node ${r.plbNodeMs} ms)`
           : `Cranelift JIT = ${r.craneliftMs} ms (${r.speedupVsJs}× vs JS ${r.jsRefMs} ms → ${r.calibratedPlbMs} ms PLB equiv)`
       return {
-        title: `Disp D3 Dynamic/Parsing · ${r.name} (${r.params})`,
+        title: `Disp Dynamic & Parsing · ${r.name} (${r.params})`,
         detail: `${colVal} · ${r.variant} · ${r.verified ? '3-way verified ✓' : 'unverified'}`,
         sourceFile: r.dispSpecFile,
       }
@@ -175,7 +175,7 @@
       const r = numbers.dispD4.find(x => x.key === target!.row)
       if (!r) return null
       return {
-        title: `Disp D4 Startup · ${r.mode}`,
+        title: `Disp Cold Startup · ${r.mode}`,
         detail: `Cold start ${r.startupMs} ms · Min RSS ${r.minRamMb} MB — ${r.note}`,
         sourceFile: r.sourceFile,
       }
@@ -184,7 +184,7 @@
       if (target.row === 'summary') {
         const s = numbers.dispD5Summary
         return {
-          title: 'Disp D5 Formal Verification & Kernel TCB',
+          title: 'Disp Formal Proofs & Kernel TCB',
           detail: `${s.tcbLoc}-LOC kernel proved in Lean 4 & Rocq 9 · ${s.pilotPassed}/${s.pilotTotal} VerifyThis/Vericoding pilot theorems checked`,
           sourceFile: target.col === 'tcbLoc' ? s.kernelFile : s.pilotFile,
         }
@@ -192,9 +192,15 @@
       const th = numbers.dispD5Pilot.find(x => x.name === target!.row)
       if (!th) return null
       return {
-        title: `Disp D5 Proof #${th.id} · ${th.name}`,
+        title: `Disp Proof #${th.id} · ${th.name}`,
         detail: `${th.category}: ${th.statement}`,
         sourceFile: th.file,
+      }
+    }
+    if (target.table === 'bounds-ref') {
+      return {
+        title: 'Disp (goal) · Unmeasured North-Star Target',
+        detail: 'Models Disp’s end-state target against the fixed reference bounds below (not yet measured in this domain).',
       }
     }
     if (target.table === 'disp-internal') {
@@ -287,23 +293,23 @@
   <!-- Quick Table Jump Strip -->
   <nav class="jump-strip mono" aria-label="Jump to benchmark table">
     <span class="kicker">SELF-RUN DISP:</span>
-    <a href="#disp-d1">D1 CLBG ({numbers.dispClbg.length})</a>
-    <a href="#disp-d3">D3 Dynamic ({numbers.dispD3.length})</a>
-    <a href="#disp-d4">D4 Startup &amp; Runtime</a>
-    <a href="#disp-d5">D5 Proofs ({numbers.dispD5Pilot.length})</a>
+    <a href="#disp-d1">Numeric CLBG ({numbers.dispClbg.length})</a>
+    <a href="#disp-d3">Dynamic ({numbers.dispD3.length})</a>
+    <a href="#disp-d4">Startup &amp; Runtime</a>
+    <a href="#disp-d5">Formal Proofs ({numbers.dispD5Pilot.length})</a>
     <span class="sep">·</span>
     <a href="#external-snapshots" onclick={() => (extOpen = true)}>External Snapshots ({numbers.external.clbg.length + numbers.external.tfb.length + numbers.external.plb.length + numbers.external.d5.length})</a>
     <a href="#bounds-ref">Reference Bounds</a>
   </nav>
 
-  <!-- ═══ TABLE 1: DISP D1 CLBG 10-TASK SUITE ═══ -->
+  <!-- ═══ TABLE 1: DISP NUMERIC (CLBG) 10-TASK SUITE ═══ -->
   <section id="disp-d1" class="sec-block">
     <div class="sec-head">
       <div>
-        <span>DISP D1 · CLBG 10-TASK SUITE (SELF-RUN)</span>
+        <span>DISP · NUMERIC &amp; SYSTEMS — CLBG 10-TASK SUITE (SELF-RUN)</span>
         <InfoTip
           align="left"
-          title="How Disp D1 timings are calibrated"
+          title="How Disp Numeric timings are calibrated"
           text={numbers.calibrationNote}
         />
       </div>
@@ -389,11 +395,11 @@
     </div>
   </section>
 
-  <!-- ═══ TABLE 2: DISP D3 DYNAMIC & PARSING ═══ -->
+  <!-- ═══ TABLE 2: DISP DYNAMIC & PARSING ═══ -->
   <section id="disp-d3" class="sec-block">
     <div class="sec-head">
       <div>
-        <span>DISP D3 · DYNAMIC LIFETIMES, TREES &amp; PARSING (SELF-RUN)</span>
+        <span>DISP · DYNAMIC &amp; PARSING — PLB 4-TASK SUITE (SELF-RUN)</span>
         <InfoTip
           align="left"
           title="Live 3-way verified pilot"
@@ -467,10 +473,10 @@
     </p>
   </section>
 
-  <!-- ═══ TABLE 3: DISP D4 STARTUP & INTERNAL RUNTIME ═══ -->
+  <!-- ═══ TABLE 3: DISP COLD STARTUP & INTERNAL RUNTIME ═══ -->
   <section id="disp-d4" class="sec-block">
     <div class="sec-head">
-      <span>DISP D4 · COLD STARTUP, SNAPSHOT HYDRATION &amp; EVALUATORS</span>
+      <span>DISP · COLD STARTUP, SNAPSHOT HYDRATION &amp; EVALUATORS</span>
       <span class="mono muted">startup modes + internal GraphStore &amp; reducer timings</span>
     </div>
     <div class="two-col">
@@ -478,7 +484,7 @@
         <table class="data-tbl">
           <thead>
             <tr>
-              <th>Startup Mode (D4)</th>
+              <th>Startup Mode</th>
               <th class="r">Startup</th>
               <th class="r">Min RSS</th>
             </tr>
@@ -605,10 +611,10 @@
     {/if}
   </section>
 
-  <!-- ═══ TABLE 4: DISP D5 FORMAL VERIFICATION PILOT ═══ -->
+  <!-- ═══ TABLE 4: DISP FORMAL PROOFS PILOT ═══ -->
   <section id="disp-d5" class="sec-block">
     <div class="sec-head">
-      <span>DISP D5 · FORMAL VERIFICATION KERNEL &amp; {numbers.dispD5Pilot.length}-THEOREM PILOT</span>
+      <span>DISP · FORMAL PROOFS — KERNEL TCB &amp; {numbers.dispD5Pilot.length}-THEOREM PILOT</span>
       <a class="ext-link mono" href={`${REPO}/${numbers.dispD5Summary.pilotFile}`} target="_blank" rel="noreferrer">
         {numbers.dispD5Summary.pilotFile} ↗
       </a>
@@ -696,16 +702,16 @@
       <div class="ext-toolbar">
         <div class="sw-group">
           <button type="button" class="sw-btn" class:active={extTab === 'clbg'} onclick={() => (extTab = 'clbg')}>
-            D1 CLBG ({numbers.external.clbg.length})
+            Numeric · CLBG ({numbers.external.clbg.length})
           </button>
           <button type="button" class="sw-btn" class:active={extTab === 'tfb'} onclick={() => (extTab = 'tfb')}>
-            D2 TechEmpower ({numbers.external.tfb.length})
+            Web · TechEmpower ({numbers.external.tfb.length})
           </button>
           <button type="button" class="sw-btn" class:active={extTab === 'plb'} onclick={() => (extTab = 'plb')}>
-            D3/D4 PLB 2025 ({numbers.external.plb.length})
+            Dynamic &amp; Startup · PLB ({numbers.external.plb.length})
           </button>
           <button type="button" class="sw-btn" class:active={extTab === 'd5'} onclick={() => (extTab = 'd5')}>
-            D5 Vericoding ({numbers.external.d5.length})
+            Proofs · Vericoding ({numbers.external.d5.length})
           </button>
         </div>
         {#if extTab !== 'd5'}
@@ -803,7 +809,7 @@
             <tbody>
               {#each filteredPlb as r (`${r.domain}:${r.task}:${r.langId}`)}
                 <tr>
-                  <td class="mono muted">{r.domain.toUpperCase()}</td>
+                  <td class="mono muted">{r.domain === 'd3' ? 'Dynamic' : 'Startup'}</td>
                   <td class="mono">{r.task}</td>
                   <td class="mono">{r.langLabel}</td>
                   <td class="r mono">{r.timeMs.toFixed(1)}</td>
@@ -826,7 +832,7 @@
                 <th class="r">Vericoding Pass</th>
                 <th class="r">TCB LOC</th>
                 <th class="r">Verified Speed</th>
-                <th class="r">D5 HV</th>
+                <th class="r">Proofs HV</th>
                 <th>Reference</th>
               </tr>
             </thead>
@@ -858,25 +864,25 @@
     </div>
     <div class="bounds-grid">
       <div class="bound-card">
-        <div class="kicker">D1 · CLBG (3D LOG BOX)</div>
+        <div class="kicker">NUMERIC &amp; SYSTEMS · CLBG (3D LOG BOX)</div>
         <div class="mono">Time: [best, 100× best]</div>
         <div class="mono">RAM (+{numbers.bounds.d1.memFloorMb} MB floor): [{numbers.bounds.d1.memFloorMb}, {numbers.bounds.d1.memMaxMb}] MB</div>
         <div class="mono">Gzipped Size: [{numbers.bounds.d1.gzMinB}, {numbers.bounds.d1.gzMaxB}] B</div>
       </div>
       <div class="bound-card">
-        <div class="kicker">D2 · TECHEMPOWER (3D LOG BOX)</div>
+        <div class="kicker">WEB I/O &amp; TAIL · TECHEMPOWER (3D LOG BOX)</div>
         <div class="mono">RPS: [{numbers.bounds.d2.rpsFloorFrac * 100}% best, 100% best]</div>
         <div class="mono">Avg Latency: [{numbers.bounds.d2.latAvgMs[0]}, {numbers.bounds.d2.latAvgMs[1]}] ms</div>
         <div class="mono">Max Tail: [{numbers.bounds.d2.latMaxMs[0]}, {numbers.bounds.d2.latMaxMs[1]}] ms</div>
       </div>
       <div class="bound-card">
-        <div class="kicker">D3 &amp; D4 · PLB 2025 (2D LOG BOXES)</div>
-        <div class="mono">D3 Time: [best, 100× best] · RAM (+{numbers.bounds.d3.memFloorMb} MB): [{numbers.bounds.d3.memFloorMb}, {numbers.bounds.d3.memMaxMb}] MB</div>
-        <div class="mono">D4 Startup: [{numbers.bounds.d4.startupMs[0]}, {numbers.bounds.d4.startupMs[1]}] ms</div>
-        <div class="mono">D4 RSS: [{numbers.bounds.d4.minRamMb[0]}, {numbers.bounds.d4.minRamMb[1]}] MB</div>
+        <div class="kicker">DYNAMIC &amp; COLD STARTUP · PLB 2025 (2D LOG BOXES)</div>
+        <div class="mono">Dynamic Time: [best, 100× best] · RAM (+{numbers.bounds.d3.memFloorMb} MB): [{numbers.bounds.d3.memFloorMb}, {numbers.bounds.d3.memMaxMb}] MB</div>
+        <div class="mono">Startup Time: [{numbers.bounds.d4.startupMs[0]}, {numbers.bounds.d4.startupMs[1]}] ms</div>
+        <div class="mono">Startup RSS: [{numbers.bounds.d4.minRamMb[0]}, {numbers.bounds.d4.minRamMb[1]}] MB</div>
       </div>
       <div class="bound-card">
-        <div class="kicker">D5 · FORMAL TRUST (3D BOX)</div>
+        <div class="kicker">FORMAL PROOFS · VERICODING &amp; TCB (3D BOX)</div>
         <div class="mono">Pass Rate (linear): [0%, 100%]</div>
         <div class="mono">TCB LOC (log): [{numbers.bounds.d5.tcbLoc[0]}, {numbers.bounds.d5.tcbLoc[1].toLocaleString()}]</div>
         <div class="mono">Verified Speed (log): [{numbers.bounds.d5.verifSpeed[0]}×, {numbers.bounds.d5.verifSpeed[1]}×]</div>

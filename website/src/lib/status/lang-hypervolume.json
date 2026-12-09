@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T19:31:34.646Z",
+  "generatedAt": "2026-12-09T22:29:46.756Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -17,9 +17,9 @@
       "short": "Overall",
       "question": "Which languages balance speed, memory, code size, web latency, and startup best overall?",
       "unitHint": "0–100 composite (higher = closer to ideal corner across domains)",
-      "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (D1–D4). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
+      "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
       "defaultPlot": "d1-ss",
-      "feeds": "Mean of measured execution domains (D1–D4)"
+      "feeds": "Mean of measured execution domains (Numeric, Web, Dynamic, Startup)"
     },
     {
       "id": "speed",
@@ -27,9 +27,9 @@
       "short": "Speed",
       "question": "Which languages run CPU-heavy and data-structure workloads fastest?",
       "unitHint": "lower × = faster (1.0× = fastest language per task)",
-      "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across D1 (10 CLBG numeric tasks) and D3 (4 PLB dynamic/parsing tasks). Normalized on a 1×–100× log scale to 0–100.",
+      "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across Numeric & Systems (10 CLBG tasks) and Dynamic & Parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
       "defaultPlot": "d1-ss",
-      "feeds": "D1 CLBG (10 tasks) + D3 PLB (4 tasks)"
+      "feeds": "Numeric (10 CLBG tasks) + Dynamic (4 PLB tasks)"
     },
     {
       "id": "memory",
@@ -37,9 +37,9 @@
       "short": "Memory",
       "question": "Which languages use the least working-set RAM under load?",
       "unitHint": "lower MB = leaner working-set memory",
-      "explainer": "Working-set RAM efficiency across D1 CLBG (+16 MB floor), D3 PLB (+8 MB floor), and D4 minimal RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
+      "explainer": "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
       "defaultPlot": "d1-sm",
-      "feeds": "D1 CLBG + D3 PLB + D4 helloworld RSS"
+      "feeds": "Numeric + Dynamic + Cold Startup RSS"
     },
     {
       "id": "conciseness",
@@ -49,7 +49,7 @@
       "unitHint": "lower B = shorter gzipped source (100 B – 4,000 B log box)",
       "explainer": "Geometric mean of the most compact passing submission per CLBG task (gzipped source bytes, standard CLBG size metric). Subline shows the fastest submission's size so you can see the speed-vs-brevity tax.",
       "defaultPlot": "d1-ss",
-      "feeds": "D1 CLBG compact gzipped source across 10 tasks"
+      "feeds": "Numeric (CLBG compact gzipped source across 10 tasks)"
     },
     {
       "id": "web",
@@ -59,7 +59,7 @@
       "unitHint": "higher req/s + lower max tail ms",
       "explainer": "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
       "defaultPlot": "d2-web",
-      "feeds": "D2 TechEmpower R23 realistic (json, fortune, db)"
+      "feeds": "Web I/O (TechEmpower R23 realistic: json, fortune, db)"
     },
     {
       "id": "startup",
@@ -69,23 +69,23 @@
       "unitHint": "lower ms + lower idle MB",
       "explainer": "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
       "defaultPlot": "d1-sm",
-      "feeds": "D4 PLB 2025 helloworld (cold start × RSS)"
+      "feeds": "Cold Startup (PLB 2025 helloworld: time × RSS)"
     },
     {
       "id": "trust",
-      "label": "Formal Trust",
+      "label": "Formal Proofs & Trust",
       "short": "Trust",
       "question": "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
       "unitHint": "higher spec reach % + smaller trusted kernel LOC",
       "explainer": "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
       "defaultPlot": "d5-ver",
-      "feeds": "D5 Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot"
+      "feeds": "Formal Proofs (Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot)"
     }
   ],
   "domains": [
     {
       "id": "d1",
-      "short": "D1 Num",
+      "short": "Numeric",
       "label": "Numeric & Systems",
       "status": "active",
       "dims": 3,
@@ -96,8 +96,8 @@
     },
     {
       "id": "d2",
-      "short": "D2 Web",
-      "label": "Concurrent Web I/O & Tail Latency",
+      "short": "Web",
+      "label": "Web I/O & Tail",
       "status": "active",
       "dims": 3,
       "axes": "Throughput (req/s) × Avg Latency × Max Tail Latency",
@@ -107,8 +107,8 @@
     },
     {
       "id": "d3",
-      "short": "D3 Dyn",
-      "label": "Dynamic Lifetimes, Trees & Parsing",
+      "short": "Dynamic",
+      "label": "Dynamic & Parsing",
       "status": "active",
       "dims": 2,
       "axes": "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
@@ -118,8 +118,8 @@
     },
     {
       "id": "d4",
-      "short": "D4 Start",
-      "label": "Cold Startup & Minimal Footprint",
+      "short": "Startup",
+      "label": "Cold Startup",
       "status": "active",
       "dims": 2,
       "axes": "Cold Startup (ms) × Minimal RSS Memory (MB)",
@@ -129,8 +129,8 @@
     },
     {
       "id": "d5",
-      "short": "D5 Ver",
-      "label": "Formal Spec Verification & Trust (Tier 4)",
+      "short": "Proofs",
+      "label": "Formal Proofs",
       "status": "active",
       "dims": 3,
       "axes": "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed",
@@ -140,8 +140,8 @@
     },
     {
       "id": "d6",
-      "short": "D6 Chg",
-      "label": "Change & Refactoring Locality",
+      "short": "Locality",
+      "label": "Change Locality",
       "status": "deferred",
       "dims": null,
       "axes": "Planned: cross-language representation-swap & API evolution diff locality",
@@ -621,22 +621,22 @@
       "url": "https://inria.hal.science/inria-00638989/document#page=3"
     },
     {
-      "domain": "D1",
+      "domain": "Numeric",
       "name": "Debian Salsa Computer Language Benchmarks Game (data.csv)",
       "url": "https://salsa.debian.org/benchmarksgame-team/benchmarksgame/-/raw/master/public/data/data.csv"
     },
     {
-      "domain": "D2",
+      "domain": "Web",
       "name": "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)",
       "url": "https://www.techempower.com/benchmarks/results/round23/ph.json"
     },
     {
-      "domain": "D3/D4",
+      "domain": "Dynamic & Startup",
       "name": "Programming Language Benchmarks 2025",
       "url": "https://programming-language-benchmarks.vercel.app/problem/lru"
     },
     {
-      "domain": "D5",
+      "domain": "Proofs",
       "name": "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)",
       "url": "https://arxiv.org/pdf/2509.22908#page=9"
     },
@@ -681,7 +681,7 @@
           "score": 80.3,
           "rawValue": 47,
           "headline": "47 MB",
-          "subline": "D1 lean · 1.3 MB idle",
+          "subline": "Numeric lean · 1.3 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -1101,7 +1101,7 @@
           "score": 78.4,
           "rawValue": 52.7,
           "headline": "53 MB",
-          "subline": "D1 lean · 1.4 MB idle",
+          "subline": "Numeric lean · 1.4 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -1715,7 +1715,7 @@
           "score": 76.3,
           "rawValue": 52.2,
           "headline": "52 MB",
-          "subline": "D1 lean · 1.8 MB idle",
+          "subline": "Numeric lean · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -1773,7 +1773,7 @@
           "score": 76.3,
           "rawValue": 52.2,
           "headline": "52 MB",
-          "subline": "D1 lean · 1.8 MB idle",
+          "subline": "Numeric lean · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         }
@@ -2250,7 +2250,7 @@
           "score": 80.7,
           "rawValue": 59.1,
           "headline": "59 MB",
-          "subline": "D1 lean · 0.3 MB idle",
+          "subline": "Numeric lean · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -2308,7 +2308,7 @@
           "score": 80.7,
           "rawValue": 59.1,
           "headline": "59 MB",
-          "subline": "D1 lean · 0.3 MB idle",
+          "subline": "Numeric lean · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         }
@@ -2789,7 +2789,7 @@
           "score": 34,
           "rawValue": 83.1,
           "headline": "83 MB",
-          "subline": "D1 lean · 29 MB idle",
+          "subline": "Numeric lean · 29 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -3156,7 +3156,7 @@
           "score": 56.6,
           "rawValue": 71.3,
           "headline": "71 MB",
-          "subline": "D1 lean · 9.5 MB idle",
+          "subline": "Numeric lean · 9.5 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -3640,7 +3640,7 @@
           "score": 33.9,
           "rawValue": 104.6,
           "headline": "105 MB",
-          "subline": "D1 lean · 43 MB idle",
+          "subline": "Numeric lean · 43 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -4338,7 +4338,7 @@
           "score": 66,
           "rawValue": 69.7,
           "headline": "70 MB",
-          "subline": "D1 lean · 5.1 MB idle",
+          "subline": "Numeric lean · 5.1 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -4765,7 +4765,7 @@
           "score": 64,
           "rawValue": 84.1,
           "headline": "84 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -5152,7 +5152,7 @@
           "score": 50.4,
           "rawValue": 167.1,
           "headline": "167 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -5547,7 +5547,7 @@
           "score": 60.5,
           "rawValue": 95.2,
           "headline": "95 MB",
-          "subline": "D1 lean · 5.6 MB idle",
+          "subline": "Numeric lean · 5.6 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -5971,7 +5971,7 @@
           "score": 61.5,
           "rawValue": 83,
           "headline": "83 MB",
-          "subline": "D1 lean · 5.3 MB idle",
+          "subline": "Numeric lean · 5.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -7132,7 +7132,7 @@
           "score": 71.2,
           "rawValue": 60.4,
           "headline": "60 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -7451,7 +7451,7 @@
           "score": 28.9,
           "rawValue": 421.9,
           "headline": "422 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -7834,7 +7834,7 @@
           "score": 47.6,
           "rawValue": 178.8,
           "headline": "179 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -8165,7 +8165,7 @@
           "score": 38.7,
           "rawValue": 269.3,
           "headline": "269 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -8629,7 +8629,7 @@
           "score": 41.4,
           "rawValue": 287.9,
           "headline": "288 MB",
-          "subline": "D1 lean · 1 doms",
+          "subline": "Numeric lean · 1 domains",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -8956,7 +8956,7 @@
           "score": 38.9,
           "rawValue": 195.7,
           "headline": "196 MB",
-          "subline": "D1 lean · 31 MB idle",
+          "subline": "Numeric lean · 31 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -9700,7 +9700,7 @@
           "score": 70.2,
           "rawValue": 82.5,
           "headline": "83 MB",
-          "subline": "D1 lean · 2.1 MB idle",
+          "subline": "Numeric lean · 2.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -10092,7 +10092,7 @@
           "score": 41.5,
           "rawValue": 96,
           "headline": "96 MB",
-          "subline": "D1 lean · 52 MB idle",
+          "subline": "Numeric lean · 52 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -10535,7 +10535,7 @@
           "score": 60.5,
           "rawValue": 101.7,
           "headline": "102 MB",
-          "subline": "D1 lean · 5.1 MB idle",
+          "subline": "Numeric lean · 5.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -10955,7 +10955,7 @@
           "score": 57.1,
           "rawValue": 80.2,
           "headline": "80 MB",
-          "subline": "D1 lean · 7.8 MB idle",
+          "subline": "Numeric lean · 7.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -11483,7 +11483,7 @@
           "score": 50.5,
           "rawValue": 94.2,
           "headline": "94 MB",
-          "subline": "D1 lean · 13 MB idle",
+          "subline": "Numeric lean · 13 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12228,7 +12228,7 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel; D1/D3 native Wasm-AST views (3-way verified) + 12-task D5 proof pilot",
+      "tierNote": "471-LOC Lean/Rocq-proved kernel; measured Numeric/Dynamic Wasm-AST views (3-way verified) + 12-task proof pilot",
       "isDisp": true,
       "isIdeal": false,
       "execDomsCount": 3,
@@ -12257,7 +12257,7 @@
           "score": 62,
           "rawValue": 69.7,
           "headline": "70 MB",
-          "subline": "D1 lean · 14 MB idle",
+          "subline": "Numeric lean · 14 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12673,7 +12673,7 @@
           "variant": "471-LOC kernel pilot",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · D5 Pilot (12/12)",
+            "label": "Numbers · Proof Pilot (12/12)",
             "cellId": "disp-d5:summary:pilotPassed",
             "sourceFile": "lib/bench/verify_pilot.disp"
           }
@@ -12682,39 +12682,39 @@
     },
     {
       "id": "disp-ideal",
-      "label": "Disp (ideal)",
+      "label": "Disp (goal)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel; ideal clean spec auto-synthesizing verified native/SIMD frontier",
+      "tierNote": "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT beating/matching C/Rust across every domain",
       "isDisp": true,
       "isIdeal": true,
-      "execDomsCount": 3,
-      "execHv": 71.5,
-      "execSafeHv": 71.5,
-      "univHv": 74.6,
-      "univSafeHv": 74.6,
+      "execDomsCount": 4,
+      "execHv": 91.4,
+      "execSafeHv": 91.4,
+      "univHv": 92.2,
+      "univSafeHv": 92.2,
       "qualities": {
         "balance": {
-          "score": 71.5,
-          "rawValue": 71.5,
-          "headline": "71.5",
-          "subline": "3/4 exec doms",
-          "tasksCount": 3,
+          "score": 91.4,
+          "rawValue": 91.4,
+          "headline": "91.4",
+          "subline": "4/4 exec doms",
+          "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 91.2,
-          "rawValue": 1.5,
-          "headline": "1.50×",
+          "score": 100,
+          "rawValue": 1,
+          "headline": "1.00×",
           "subline": "14 tasks",
           "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 62,
-          "rawValue": 69.7,
-          "headline": "70 MB",
-          "subline": "D1 lean · 14 MB idle",
+          "score": 86,
+          "rawValue": 43.9,
+          "headline": "44 MB",
+          "subline": "Numeric lean · 0.6 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12727,86 +12727,100 @@
           "lowerBetter": true
         },
         "web": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "tasksCount": 0,
+          "score": 95,
+          "rawValue": 1327379,
+          "headline": "1.33M/s",
+          "subline": "2 ms tail · 1 fws",
+          "tasksCount": 3,
           "lowerBetter": false
         },
         "startup": {
-          "score": 54.4,
-          "rawValue": 5,
-          "headline": "5.0 ms",
-          "subline": "14 MB RSS",
+          "score": 98.5,
+          "rawValue": 0.5,
+          "headline": "0.5 ms",
+          "subline": "0.6 MB RSS",
           "tasksCount": 1,
           "lowerBetter": true
         },
         "trust": {
-          "score": 87,
-          "rawValue": 85,
-          "headline": "85.0%",
+          "score": 95.5,
+          "rawValue": 95,
+          "headline": "95.0%",
           "subline": "471 LOC TCB",
           "tasksCount": 1,
           "lowerBetter": false
         }
       },
       "d1": {
-        "hv": 74.4,
-        "hv1pt": 74.4,
+        "hv": 81.2,
+        "hv1pt": 81.2,
         "subs": 10,
-        "fastestSpeed": 1.76,
+        "fastestSpeed": 1,
         "compactGz": 271,
         "fastestGz": 271,
-        "leanestMemMb": 69.7,
-        "geoMemMb": 69.7,
+        "leanestMemMb": 43.9,
+        "geoMemMb": 43.9,
         "frontierSS": [
           [
             271,
-            1.11
+            1
           ]
         ],
         "frontierSM": [
           [
-            69.7,
-            1.11
+            43.9,
+            1
           ]
         ]
       },
-      "d2": null,
+      "d2": {
+        "hv": 95,
+        "tasksCovered": 3,
+        "fws": 1,
+        "bestFortuneFw": "disp-http (goal)",
+        "fortuneRps": 1327379,
+        "fortuneBestTailMs": 2,
+        "frontierWeb": [
+          [
+            2,
+            1327379
+          ]
+        ]
+      },
       "d3": {
-        "hv": 85.7,
+        "hv": 90.8,
         "tasksCovered": 4,
         "unsafePresent": false
       },
       "d3Safe": {
-        "hv": 85.7,
+        "hv": 90.8,
         "tasksCovered": 4,
         "unsafePresent": false
       },
       "d4": {
-        "hv": 54.4,
-        "startupMs": 5,
-        "minRamMb": 14
+        "hv": 98.5,
+        "startupMs": 0.5,
+        "minRamMb": 0.6
       },
       "d5": {
-        "hv": 87,
-        "passPct": 85,
+        "hv": 95.5,
+        "passPct": 95,
         "tcbLoc": 471,
-        "verifSpeed": 1.83,
-        "src": "471-LOC Lean/Rocq-proved kernel + full proof/synthesis flywheel (ideal target)"
+        "verifSpeed": 1,
+        "src": "471-LOC Lean/Rocq-proved kernel + automated proof/synthesis flywheel matching native speed (unmeasured goal target)"
       },
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 63.8,
-          "primaryVal": 3.637,
-          "primaryDisplay": "3.64 s cal.",
-          "secondaryDisplay": "165 MB · 243 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 73.3,
+          "primaryVal": 1.007,
+          "primaryDisplay": "1.01 s goal",
+          "secondaryDisplay": "131 MB · 243 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · binary-trees",
+            "label": "Goal · binary-trees spec",
             "cellId": "disp-d1:binarytrees:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12820,15 +12834,15 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 79,
-          "primaryVal": 5.603,
-          "primaryDisplay": "5.60 s cal.",
-          "secondaryDisplay": "14 MB · 280 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 88.9,
+          "primaryVal": 2.137,
+          "primaryDisplay": "2.14 s goal",
+          "secondaryDisplay": "2.1 MB · 280 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · fannkuch-redux",
+            "label": "Goal · fannkuch-redux spec",
             "cellId": "disp-d1:fannkuchredux:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12842,15 +12856,15 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 81.5,
-          "primaryVal": 1.231,
-          "primaryDisplay": "1.23 s cal.",
-          "secondaryDisplay": "14 MB · 306 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 88.5,
+          "primaryVal": 0.778,
+          "primaryDisplay": "0.78 s goal",
+          "secondaryDisplay": "0.3 MB · 306 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · fasta",
+            "label": "Goal · fasta spec",
             "cellId": "disp-d1:fasta:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12864,15 +12878,15 @@
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
-          "hv": 72.1,
-          "primaryVal": 1.076,
-          "primaryDisplay": "1.08 s cal.",
-          "secondaryDisplay": "130 MB · 281 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 72.2,
+          "primaryVal": 2.02,
+          "primaryDisplay": "2.02 s goal",
+          "secondaryDisplay": "128 MB · 281 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · k-nucleotide",
+            "label": "Goal · k-nucleotide spec",
             "cellId": "disp-d1:knucleotide:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12886,15 +12900,15 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 76.5,
-          "primaryVal": 1.839,
-          "primaryDisplay": "1.84 s cal.",
-          "secondaryDisplay": "34 MB · 295 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 89,
+          "primaryVal": 0.893,
+          "primaryDisplay": "0.89 s goal",
+          "secondaryDisplay": "0.3 MB · 295 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · mandelbrot",
+            "label": "Goal · mandelbrot spec",
             "cellId": "disp-d1:mandelbrot:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12908,15 +12922,15 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 78.7,
-          "primaryVal": 4.707,
-          "primaryDisplay": "4.71 s cal.",
-          "secondaryDisplay": "14 MB · 314 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 88.1,
+          "primaryVal": 2.037,
+          "primaryDisplay": "2.04 s goal",
+          "secondaryDisplay": "0.6 MB · 314 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · n-body",
+            "label": "Goal · n-body spec",
             "cellId": "disp-d1:nbody:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12930,15 +12944,15 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 85,
-          "primaryVal": 0.114,
-          "primaryDisplay": "0.11 s cal.",
-          "secondaryDisplay": "14 MB · 290 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 89.2,
+          "primaryVal": 0.714,
+          "primaryDisplay": "0.71 s goal",
+          "secondaryDisplay": "0.3 MB · 290 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · pidigits",
+            "label": "Goal · pidigits spec",
             "cellId": "disp-d1:pidigits:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12952,15 +12966,15 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 66.4,
-          "primaryVal": 1.812,
-          "primaryDisplay": "1.81 s cal.",
-          "secondaryDisplay": "150 MB · 274 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 74.4,
+          "primaryVal": 0.784,
+          "primaryDisplay": "0.78 s goal",
+          "secondaryDisplay": "102 MB · 274 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · regex-redux",
+            "label": "Goal · regex-redux spec",
             "cellId": "disp-d1:regexredux:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12975,14 +12989,14 @@
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
           "hv": 60,
-          "primaryVal": 0.05,
-          "primaryDisplay": "50 ms cal.",
-          "secondaryDisplay": "490 MB · 165 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "primaryVal": 0.44,
+          "primaryDisplay": "0.44 s goal",
+          "secondaryDisplay": "489 MB · 165 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · reverse-complement",
+            "label": "Goal · reverse-complement spec",
             "cellId": "disp-d1:revcomp:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -12996,15 +13010,15 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 81,
-          "primaryVal": 0.693,
-          "primaryDisplay": "0.69 s cal.",
-          "secondaryDisplay": "14 MB · 300 B",
-          "variant": "Clean Disp spec (ideal)",
-          "calibrated": true,
+          "hv": 88.7,
+          "primaryVal": 0.391,
+          "primaryDisplay": "0.39 s goal",
+          "secondaryDisplay": "0.5 MB · 300 B",
+          "variant": "Goal target (native AOT from clean spec)",
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · spectral-norm",
+            "label": "Goal · spectral-norm spec",
             "cellId": "disp-d1:spectralnorm:dispGzBytes",
             "sourceFile": "test/clbg-simd.test.ts"
           },
@@ -13016,18 +13030,57 @@
           },
           "compactGzBytes": 300
         },
-        "d3:lru": {
-          "benchmarkId": "d3:lru",
-          "hv": 87.8,
-          "primaryVal": 56.2,
-          "primaryDisplay": "56 ms cal.",
-          "secondaryDisplay": "15 MB · 2.94 ms raw · 3-way ✓",
-          "variant": "lib/lru.disp",
-          "safe": true,
-          "calibrated": true,
+        "d2:json": {
+          "benchmarkId": "d2:json",
+          "hv": 95,
+          "primaryVal": 3118331,
+          "primaryDisplay": "3.12M/s goal",
+          "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · lru",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d2"
+          }
+        },
+        "d2:fortune": {
+          "benchmarkId": "d2:fortune",
+          "hv": 95,
+          "primaryVal": 1327379,
+          "primaryDisplay": "1.33M/s goal",
+          "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "variant": "Goal target (unmeasured)",
+          "provenance": {
+            "kind": "local",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d2"
+          }
+        },
+        "d2:db": {
+          "benchmarkId": "d2:db",
+          "hv": 95,
+          "primaryVal": 1372101,
+          "primaryDisplay": "1.37M/s goal",
+          "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "variant": "Goal target (unmeasured)",
+          "provenance": {
+            "kind": "local",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d2"
+          }
+        },
+        "d3:lru": {
+          "benchmarkId": "d3:lru",
+          "hv": 99.5,
+          "primaryVal": 56.2,
+          "primaryDisplay": "56 ms goal",
+          "secondaryDisplay": "0.4 MB · native AOT from lib/lru.disp",
+          "variant": "Goal target (lib/lru.disp)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Goal · lru",
             "cellId": "disp-d3:lru:craneliftMs",
             "sourceFile": "lib/lru.disp"
           }
@@ -13036,30 +13089,30 @@
           "benchmarkId": "d3:merkletrees",
           "hv": 81.3,
           "primaryVal": 148.2,
-          "primaryDisplay": "148 ms cal.",
-          "secondaryDisplay": "30 MB · 4.42 ms raw · 3-way ✓",
-          "variant": "lib/merkle.disp",
+          "primaryDisplay": "148 ms goal",
+          "secondaryDisplay": "30 MB · native AOT from lib/merkle.disp",
+          "variant": "Goal target (lib/merkle.disp)",
           "safe": true,
-          "calibrated": true,
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · merkletrees",
+            "label": "Goal · merkletrees",
             "cellId": "disp-d3:merkletrees:craneliftMs",
             "sourceFile": "lib/merkle.disp"
           }
         },
         "d3:coro": {
           "benchmarkId": "d3:coro",
-          "hv": 87.3,
+          "hv": 96.2,
           "primaryVal": 371.9,
-          "primaryDisplay": "372 ms cal.",
-          "secondaryDisplay": "16 MB · 0.63 ms raw · 3-way ✓",
-          "variant": "lib/sieve.disp",
+          "primaryDisplay": "372 ms goal",
+          "secondaryDisplay": "3.3 MB · native AOT from lib/sieve.disp",
+          "variant": "Goal target (lib/sieve.disp)",
           "safe": true,
-          "calibrated": true,
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · coro-prime-sieve",
+            "label": "Goal · coro-prime-sieve",
             "cellId": "disp-d3:coro:craneliftMs",
             "sourceFile": "lib/sieve.disp"
           }
@@ -13068,39 +13121,38 @@
           "benchmarkId": "d3:json_serde",
           "hv": 86.3,
           "primaryVal": 26.4,
-          "primaryDisplay": "26 ms cal.",
-          "secondaryDisplay": "18 MB · 0.87 ms raw · 3-way ✓",
-          "variant": "lib/json.disp",
+          "primaryDisplay": "26 ms goal",
+          "secondaryDisplay": "18 MB · native AOT from lib/json.disp",
+          "variant": "Goal target (lib/json.disp)",
           "safe": true,
-          "calibrated": true,
+          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Numbers · json-serde",
+            "label": "Goal · json-serde",
             "cellId": "disp-d3:json_serde:craneliftMs",
             "sourceFile": "lib/json.disp"
           }
         },
         "d4:helloworld": {
           "benchmarkId": "d4:helloworld",
-          "hv": 54.4,
-          "primaryVal": 5,
-          "primaryDisplay": "5.0 ms",
-          "secondaryDisplay": "14 MB RSS · Compiled Wasm / Cranelift cold start",
-          "variant": "Compiled Wasm / Cranelift cold start",
+          "hv": 98.5,
+          "primaryVal": 0.5,
+          "primaryDisplay": "0.5 ms goal",
+          "secondaryDisplay": "0.6 MB RSS · native AOT static binary target",
+          "variant": "Goal target (native AOT)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Cold start",
-            "cellId": "disp-d4:wasm-compiled:startupMs",
-            "sourceFile": "evaluators/wasm-eval/README.md"
+            "label": "Numbers · Startup modes",
+            "cellId": "disp-d4:wasm-compiled:startupMs"
           }
         },
         "d5:vericoding": {
           "benchmarkId": "d5:vericoding",
-          "hv": 87,
-          "primaryVal": 85,
-          "primaryDisplay": "85% target",
-          "secondaryDisplay": "471 LOC kernel · 1.83× speed",
-          "variant": "Ideal proof flywheel",
+          "hv": 95.5,
+          "primaryVal": 95,
+          "primaryDisplay": "95% goal",
+          "secondaryDisplay": "471 LOC kernel · 1.0× native speed target",
+          "variant": "Goal target (proof flywheel)",
           "provenance": {
             "kind": "local",
             "label": "Numbers · Kernel TCB",

@@ -53,7 +53,7 @@
   // ── Filter & View State ────────────────────────────────────────────────────
   let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
   let strictSafe = $state(false)
-  let showIdeal = $state(true)
+  let showIdeal = $state(false)
   let covMin3 = $state(false)
   let showTopOnly = $state(false)
   let chartDim = $state<'2d' | '3d'>('2d')
@@ -112,7 +112,7 @@
 
   const activeFiltersCount = $derived.by(() => {
     let n = 0
-    if (!showIdeal) n++
+    if (showIdeal) n++
     if (strictSafe) n++
     if (covMin3) n++
     if (showTopOnly) n++
@@ -247,7 +247,7 @@
   const f2Meta = $derived.by(() => {
     if (frontier2d === 'd1-ss') {
       return {
-        title: 'D1 · Speed vs Code Size (CLBG 10 tasks)',
+        title: 'Numeric & Systems · Speed vs Code Size (CLBG 10 tasks)',
         hint: 'Each line runs from a language’s shortest solution (left) to its fastest (right). Closer to the top-left = shorter and faster.',
         xLabel: 'GZIPPED CODE SIZE (B, LOG · SHORTER LEFT) →',
         yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
@@ -265,7 +265,7 @@
     }
     if (frontier2d === 'd1-sm') {
       return {
-        title: 'D1 · Speed vs Working-Set Memory (CLBG +16 MB floor)',
+        title: 'Numeric & Systems · Speed vs Working-Set Memory (CLBG +16 MB floor)',
         hint: 'Shows the trade-off between working-set RAM (left) and compute speed (up). Top-left = leaner and faster.',
         xLabel: 'WORKING-SET RAM (MB, LOG · LEANER LEFT) →',
         yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
@@ -283,7 +283,7 @@
     }
     if (frontier2d === 'd2-web') {
       return {
-        title: 'D2 · Web Throughput vs Max Tail Latency (TechEmpower R23 Fortune)',
+        title: 'Web I/O & Tail · Throughput vs Max Tail Latency (TechEmpower R23 Fortune)',
         hint: 'Each curve traces realistic web frameworks from tightest tail latency (left) to highest throughput (up). Top-left is best.',
         xLabel: 'MAX TAIL LATENCY (MS, LOG · TIGHTER LEFT) →',
         yLabel: 'THROUGHPUT (REQ/S, LOG · HIGHER UP) →',
@@ -300,7 +300,7 @@
       }
     }
     return {
-      title: 'D5 · Auditable Kernel Size vs Automated Proof Reach (Tier 4)',
+      title: 'Formal Proofs · Auditable Kernel Size vs Automated Spec Reach (Tier 4)',
       hint: 'Left = smaller trusted kernel to audit. Up = higher % of 12,504 Vericoding specs automatically proved.',
       xLabel: 'TRUSTED KERNEL SIZE (LOC, LOG · SMALLER LEFT) →',
       yLabel: 'VERICODING PASS RATE (%, HIGHER UP) →',
@@ -641,7 +641,7 @@
           <span class="tmark" class:t4={lensLeader.tier === 4}>T{lensLeader.tier}</span>
           {#if h.sub}<span>· {h.sub}</span>{/if}
           {#if !activeBenchmark && activeQuality === 'balance' && lensLeader.execDomsCount < 4}
-            <span class="muted">· missing {!lensLeader.d1 ? 'D1' : !lensLeader.d2 ? 'D2' : !lensLeader.d3 ? 'D3' : 'D4'}; pick a quality for 1-to-1 rank</span>
+            <span class="muted">· missing {!lensLeader.d1 ? 'Numeric' : !lensLeader.d2 ? 'Web' : !lensLeader.d3 ? 'Dynamic' : 'Startup'}; pick a quality for 1-to-1 rank</span>
           {/if}
         </div>
       {:else}
@@ -655,7 +655,7 @@
         Disp (today) · Measured
         <InfoTip
           title="Disp (today)"
-          text="Live self-run Disp benchmarks across D1 CLBG (10 tasks), D3 dynamic/parsing (4 tasks, 3-way verified), D4 startup, and a 12-theorem kernel proof pilot. D2 web HTTP server is not yet built (N/A)."
+          text="Live self-run Disp benchmarks across Numeric & Systems (10 CLBG tasks), Dynamic & Parsing (4 PLB tasks, 3-way verified), Cold Startup, and a 12-theorem kernel proof pilot. Web HTTP server is not yet built."
         />
       </div>
       {#if dispTodayRow}
@@ -676,21 +676,21 @@
               <span>Not yet implemented in this domain</span>
             {/if}
           {:else}
-            <span>D1 {fmtHv(dispTodayRow.d1?.hv ?? null)} · D3 {fmtHv(dispTodayRow.d3?.hv ?? null)} · D4 {fmtHv(dispTodayRow.d4?.hv ?? null)} · D5 {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot} pilot</span>
+            <span>Numeric {fmtHv(dispTodayRow.d1?.hv ?? null)} · Dynamic {fmtHv(dispTodayRow.d3?.hv ?? null)} · Startup {fmtHv(dispTodayRow.d4?.hv ?? null)} · Proofs {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot} pilot</span>
           {/if}
         </div>
       {/if}
     </div>
 
     <div class="sum-card">
-      {#if showIdeal && dispIdealRow}
+      {#if dispIdealRow}
         {@const h = formatLensHeadline(dispIdealRow)}
         <div class="sum-k">
-          Disp (ideal target) · 471-LOC Kernel
+          Disp (goal) · Unmeasured Target
           <InfoTip
             align="right"
-            title="Disp (ideal)"
-            text="Target model once clean Disp specifications automatically synthesize the measured Cranelift/Wasm SIMD frontier and full automated proof search on the 471-LOC Lean/Rocq-proved kernel."
+            title="Disp (goal) — North-Star Target"
+            text="Unmeasured end-state goal: clean Disp specs auto-compiling to native AOT matching/beating C and Rust across Numeric, Web, Dynamic, and Cold Startup, with automated proofs on the 471-LOC kernel. Hidden from the leaderboard by default so rankings show only real measurements."
           />
         </div>
         <div class="sum-v info">
@@ -700,13 +700,10 @@
           {/if}
         </div>
         <div class="sum-sub">
-          Exec {fmtHv(effExec(dispIdealRow))} · Univ {fmtHv(effUniv(dispIdealRow))} · D5 {fmtHv(dispIdealRow.d5.hv)}
-        </div>
-      {:else}
-        <div class="sum-k">Active Benchmark Scope</div>
-        <div class="sum-v">{visibleLangs.length} <span class="sum-unit">languages</span></div>
-        <div class="sum-sub">
-          {benchmarks.length} tasks across 5 active domains · D6 Change Locality deferred
+          <span>Exec {fmtHv(effExec(dispIdealRow))} · Univ {fmtHv(effUniv(dispIdealRow))} · Proofs {fmtHv(dispIdealRow.d5.hv)}</span>
+          <button type="button" class="inline-ev-btn" onclick={() => (showIdeal = !showIdeal)}>
+            {showIdeal ? 'Hide from table & plot' : 'Show on table & plot'}
+          </button>
         </div>
       {/if}
     </div>
@@ -737,7 +734,7 @@
         >
           <option value="">All benchmarks (quality view)</option>
           {#each BENCHMARKS_BY_DOMAIN as grp (grp.domain.id)}
-            <optgroup label={`${grp.domain.short} · ${grp.domain.label}`}>
+            <optgroup label={grp.domain.label}>
               {#each grp.tasks as t (t.id)}
                 <option value={t.id}>{t.name} ({t.baselineLabel})</option>
               {/each}
@@ -795,11 +792,11 @@
           <span class="kicker">OPTIONS:</span>
           <button type="button" class="sq-toggle" class:on={showIdeal} onclick={() => (showIdeal = !showIdeal)}>
             <span class="sq">{showIdeal ? '✓' : ''}</span>
-            Show Disp (ideal)
+            Show Disp (goal) target
           </button>
           <button type="button" class="sq-toggle" class:on={strictSafe} onclick={() => (strictSafe = !strictSafe)}>
             <span class="sq">{strictSafe ? '✓' : ''}</span>
-            Strict safe / no-FFI in D3
+            Strict safe / no-FFI in Dynamic
           </button>
           <button type="button" class="sq-toggle" class:on={covMin3} onclick={() => (covMin3 = !covMin3)}>
             <span class="sq">{covMin3 ? '✓' : ''}</span>
@@ -816,10 +813,10 @@
           <button type="button" class="sw-btn" class:active={chartDim === '3d'} onclick={() => (chartDim = '3d')}>3D Pareto Cube</button>
           {#if chartDim === '2d'}
             <span class="muted">·</span>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>D1 Speed×Size</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>D1 Speed×RAM</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>D2 Web RPS×Tail</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>D5 Tier-4 Trust</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>Numeric Speed×Size</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>Numeric Speed×RAM</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>Web RPS×Tail</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>Formal Proofs</button>
           {:else}
             <span class="muted">·</span>
             <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.62, 0.46)}>Iso</button>
@@ -836,7 +833,7 @@
   {#if activeBenchmark}
     <div class="bm-banner">
       <div>
-        <span class="kicker">{activeBenchmark.domain.toUpperCase()} BENCHMARK · {activeBenchmark.baselineLabel}</span>
+        <span class="kicker">{(domainById.get(activeBenchmark.domain)?.label ?? activeBenchmark.domain).toUpperCase()} · {activeBenchmark.baselineLabel}</span>
         <div class="bm-title">{activeBenchmark.name}</div>
         <div class="muted">{activeBenchmark.summary}</div>
       </div>
@@ -857,7 +854,7 @@
       <div class="plot-head">
         <div>
           <div class="plot-title mono">
-            {chartDim === '2d' ? f2Meta.title : 'D1 · 3D Pareto Cube (Code Size × Working-Set RAM × Speed)'}
+            {chartDim === '2d' ? f2Meta.title : 'Numeric & Systems · 3D Pareto Cube (Code Size × Working-Set RAM × Speed)'}
           </div>
           <div class="plot-hint">
             {chartDim === '2d'
@@ -1182,7 +1179,7 @@
           <span class="muted">({pinnedBreakdownRows.length} measured tasks)</span>
         </div>
         <div class="bd-dom-tabs">
-          {#each [['all', 'All'], ['d1', 'D1 Num'], ['d2', 'D2 Web'], ['d3', 'D3 Dyn'], ['d4', 'D4 Start'], ['d5', 'D5 Ver']] as [did, lbl]}
+          {#each [['all', 'All'], ['d1', 'Numeric'], ['d2', 'Web'], ['d3', 'Dynamic'], ['d4', 'Startup'], ['d5', 'Proofs']] as [did, lbl]}
             <button
               type="button"
               class="sw-btn"
@@ -1234,7 +1231,7 @@
             <tbody>
               {#each pinnedBreakdownRows as row (row.meta.id)}
                 <tr class:sel-row={activeBenchmarkId === row.meta.id}>
-                  <td class="mono muted">{row.meta.domain.toUpperCase()}</td>
+                  <td class="mono muted">{domainById.get(row.meta.domain)?.short ?? row.meta.domain}</td>
                   <td>
                     <button
                       type="button"
@@ -1304,7 +1301,7 @@
     <div class="sec-block">
       <div class="sec-head">
         <span>5-DOMAIN SCORE MATRIX · 0–100 HYPERVOLUME (CLICK ANY ROW TO INSPECT BENCHMARKS)</span>
-        <span class="mono muted">{matrixLangs.length} languages · D6 Change Locality deferred</span>
+        <span class="mono muted">{matrixLangs.length} languages · Change Locality deferred</span>
       </div>
       <div class="tbl-wrap">
         <table class="data-tbl">
@@ -1316,36 +1313,36 @@
                 <InfoTip align="left" title="Safety Tier (T0–T4)" text="T0 manual/UB · T1 memory-safe dynamic · T2 static memory-safe · T3 zero-GC ownership · T4 formally verified." />
               </th>
               <th class="r" onclick={() => setMatrixSort('d1')}>
-                D1 Num
-                <InfoTip title="D1 · Numeric & Systems" text={domainById.get('d1')?.plain ?? ''} />
+                Numeric
+                <InfoTip title="Numeric & Systems" text={domainById.get('d1')?.plain ?? ''} />
               </th>
               <th class="r" onclick={() => setMatrixSort('d2')}>
-                D2 Web
-                <InfoTip title="D2 · Concurrent Web I/O" text={domainById.get('d2')?.plain ?? ''} />
+                Web
+                <InfoTip title="Web I/O & Tail" text={domainById.get('d2')?.plain ?? ''} />
               </th>
               <th class="r" onclick={() => setMatrixSort('d3')}>
-                D3 Dyn
-                <InfoTip title="D3 · Dynamic Lifetimes & Parsing" text={domainById.get('d3')?.plain ?? ''} />
+                Dynamic
+                <InfoTip title="Dynamic & Parsing" text={domainById.get('d3')?.plain ?? ''} />
               </th>
               <th class="r" onclick={() => setMatrixSort('d4')}>
-                D4 Start
-                <InfoTip title="D4 · Cold Startup & Footprint" text={domainById.get('d4')?.plain ?? ''} />
+                Startup
+                <InfoTip title="Cold Startup" text={domainById.get('d4')?.plain ?? ''} />
               </th>
               <th class="r" onclick={() => setMatrixSort('d5')}>
-                D5 Ver
-                <InfoTip title="D5 · Formal Verification (Tier 4)" text={domainById.get('d5')?.plain ?? ''} />
+                Proofs
+                <InfoTip title="Formal Proofs (Tier 4)" text={domainById.get('d5')?.plain ?? ''} />
               </th>
               <th class="r deferred-th">
-                D6 Chg
-                <InfoTip align="right" title="D6 · Change Locality (Deferred)" text={domainById.get('d6')?.plain ?? ''} />
+                Locality
+                <InfoTip align="right" title="Change Locality (Deferred)" text={domainById.get('d6')?.plain ?? ''} />
               </th>
               <th class="r" onclick={() => setMatrixSort('exec')}>
                 Exec
-                <InfoTip align="right" title="Execution Average (D1–D4)" text="Mean of measured execution domains (D1–D4). Missing external datasets are excluded, shown in Cov." />
+                <InfoTip align="right" title="Execution Average" text="Mean of measured execution domains (Numeric, Web, Dynamic, Startup). Missing external datasets are excluded, shown in Cov." />
               </th>
               <th class="r" onclick={() => setMatrixSort('univ')}>
                 Univ
-                <InfoTip align="right" title="Universal 5-Domain Score" text="Weighted average across all 4 execution domains plus D5 formal verification (80% exec + 20% D5)." />
+                <InfoTip align="right" title="Universal 5-Domain Score" text="Weighted average across all 4 execution domains plus Formal Proofs (80% exec + 20% proofs)." />
               </th>
               <th class="r">Cov</th>
             </tr>
@@ -1423,8 +1420,8 @@
       </div>
       <div class="matrix-foot">
         <code>—</code> = unmeasured in that external corpus (excluded from <strong>Exec</strong>, tracked in <strong>Cov</strong>);
-        <code>0.0</code> in D5 = no built-in functional spec verifier;
-        <code>*</code> in D3 = includes an <code>unsafe</code>/FFI submission (toggle <strong>Strict safe</strong> in Filters to audit).
+        <code>0.0</code> in Proofs = no built-in functional spec verifier;
+        <code>*</code> in Dynamic = includes an <code>unsafe</code>/FFI submission (toggle <strong>Strict safe</strong> in Filters to audit).
       </div>
     </div>
 
@@ -1432,13 +1429,13 @@
     <div class="ledger-card">
       <div>
         <div class="kicker">SELF-RUN DISP DATA &amp; AUDITABLE RAW SNAPSHOTS</div>
-        <div class="ledger-title">Every raw timing, `.wasm` size, 3-way parity check, and kernel theorem lives on the Numbers ledger.</div>
+        <div class="ledger-title">Every raw timing, <code>.wasm</code> size, 3-way parity check, and kernel theorem lives on the Numbers ledger.</div>
       </div>
       <div class="ledger-links mono">
-        <a href={`${base}/status/numbers/#disp-d1`}>D1 CLBG ({summary.selfRunCounts.dispClbg}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d3`}>D3 Dynamic ({summary.selfRunCounts.dispD3}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d4`}>D4 Startup &amp; Runtime ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d5`}>D5 Proofs ({summary.selfRunCounts.dispD5Pilot}) ⊞</a>
+        <a href={`${base}/status/numbers/#disp-d1`}>Numeric CLBG ({summary.selfRunCounts.dispClbg}) ⊞</a>
+        <a href={`${base}/status/numbers/#disp-d3`}>Dynamic ({summary.selfRunCounts.dispD3}) ⊞</a>
+        <a href={`${base}/status/numbers/#disp-d4`}>Startup &amp; Runtime ⊞</a>
+        <a href={`${base}/status/numbers/#disp-d5`}>Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) ⊞</a>
         <a href={`${base}/status/numbers/#bounds-ref`}>Reference Bounds ⊞</a>
       </div>
     </div>
@@ -1575,13 +1572,16 @@
     gap: 0.35rem;
     align-items: baseline;
   }
-  .inline-ev {
+  .inline-ev,
+  .inline-ev-btn {
     font-family: var(--font-mono);
     font-size: 0.72rem;
     color: var(--accent);
     text-decoration: none;
+    border-bottom: 1px dotted var(--accent);
   }
-  .inline-ev:hover { text-decoration: underline; }
+  .inline-ev:hover,
+  .inline-ev-btn:hover { border-bottom-style: solid; }
 
   /* Streamlined 2-row control bar */
   .control-bar {
