@@ -14,14 +14,14 @@ raw open use raw "isa.disp"
 /// Build REX byte `0100 W R X B` (0x40 + 8*W + 4*R + 2*X + B).
 raw x86_rex :: {w : Bool, r_ext : Bool, x_ext : Bool, b_ext : Bool} -> Nat :=> {
 	let b0 := if (b_ext) { 65 } else { 64 }
-	let b1 := if (x_ext) { raw_nat_add(b0, 2) } else { b0 }
-	let b2 := if (r_ext) { raw_nat_add(b1, 4) } else { b1 }
-	if (w) { raw_nat_add(b2, 8) } else { b2 }
+	let b1 := if (x_ext) { b0 + 2 } else { b0 }
+	let b2 := if (r_ext) { b1 + 4 } else { b1 }
+	if (w) { b2 + 8 } else { b2 }
 }
 
 /// Build ModRM byte `(mod << 6) | (reg << 3) | rm`.
 raw x86_modrm :: {mod_bits : Nat, reg_lo : Nat, rm_lo : Nat} -> Nat :=>
-	raw_nat_add(raw_nat_mul(mod_bits, 64), raw_nat_add(raw_nat_mul(reg_lo, 8), rm_lo))
+	mod_bits * 64 + reg_lo * 8 + rm_lo
 
 /// Convert an 8-bit `U8` subtree (depth-3 bit tree) into a `Nat` (0..255).
 raw let u8_to_nat := {u8} => {
@@ -29,13 +29,13 @@ raw let u8_to_nat := {u8} => {
 	let (b01, b23) := lo4
 	let (b45, b67) := hi4
 	let n0 := if (b01.fst) { 1 } else { 0 }
-	let n1 := if (b01.snd) { raw_nat_add(n0, 2) } else { n0 }
-	let n2 := if (b23.fst) { raw_nat_add(n1, 4) } else { n1 }
-	let n3 := if (b23.snd) { raw_nat_add(n2, 8) } else { n2 }
-	let n4 := if (b45.fst) { raw_nat_add(n3, 16) } else { n3 }
-	let n5 := if (b45.snd) { raw_nat_add(n4, 32) } else { n4 }
-	let n6 := if (b67.fst) { raw_nat_add(n5, 64) } else { n5 }
-	if (b67.snd) { raw_nat_add(n6, 128) } else { n6 }
+	let n1 := if (b01.snd) { n0 + 2 } else { n0 }
+	let n2 := if (b23.fst) { n1 + 4 } else { n1 }
+	let n3 := if (b23.snd) { n2 + 8 } else { n2 }
+	let n4 := if (b45.fst) { n3 + 16 } else { n3 }
+	let n5 := if (b45.snd) { n4 + 32 } else { n4 }
+	let n6 := if (b67.fst) { n5 + 64 } else { n5 }
+	if (b67.snd) { n6 + 128 } else { n6 }
 }
 
 /// Encode the low 32 bits of a `U64` as 4 little-endian bytes (`List(Nat)`).
@@ -96,8 +96,10 @@ raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 	}
 
 raw let rec x86_offsets_go := {xs, cur, acc_rev} =>
-	if (xs.is_nil) { raw_rev(cons(cur, acc_rev)) }
-	else { x86_offsets_go(xs.tail, raw_nat_add(cur, x86_instr_len(xs.head)), cons(cur, acc_rev)) }
+	match xs {
+		[] => raw_rev([cur, ...acc_rev]),
+		[h, ...tl] => x86_offsets_go(tl, cur + x86_instr_len(h), [cur, ...acc_rev]),
+	}
 
 /// Compute byte offset of every instruction index `0..len(prog)` (last entry = total byte length).
 raw x86_offsets :: {prog : List(XInstr)} -> List(Nat) :=> x86_offsets_go(prog, 0, [])
@@ -107,24 +109,23 @@ raw x86_offsets :: {prog : List(XInstr)} -> List(Nat) :=> x86_offsets_go(prog, 0
 raw let emit_alu_rr := {op, dst, src} =>
 	[x86_rex(true, Reg.is_ext(src), false, Reg.is_ext(dst)), op, x86_modrm(3, Reg.lo(src), Reg.lo(dst))]
 
-raw let emit_alu_imm32 := {ext_digit, dst, imm} =>
-	cons(x86_rex(true, false, false, Reg.is_ext(dst)),
-		cons(129, cons(x86_modrm(3, ext_digit, Reg.lo(dst)), x86_u64_le32(U64.of_nat(imm)))))
+raw let emit_alu_imm32 := {ext_digit, dst, imm} => [
+	x86_rex(true, false, false, Reg.is_ext(dst)), 129,
+	x86_modrm(3, ext_digit, Reg.lo(dst)), ...x86_u64_le32(U64.of_nat(imm))
+]
 
 raw let emit_mem_op := {op, reg, base, disp} => {
 	let r_b := x86_rex(true, Reg.is_ext(reg), false, Reg.is_ext(base))
 	let mrm := x86_modrm(2, Reg.lo(reg), Reg.lo(base))
 	let d4 := x86_u64_le32(U64.of_nat(disp))
-	if (Reg.lo(base) == 4) { cons(r_b, cons(op, cons(mrm, cons(36, d4)))) }
-	else { cons(r_b, cons(op, cons(mrm, d4))) }
+	if (Reg.lo(base) == 4) { [r_b, op, mrm, 36, ...d4] } else { [r_b, op, mrm, ...d4] }
 }
 
 /// Emit exact x86-64 machine-code bytes for one instruction at `cur_off` using offset table `offs`.
 raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(Nat) :=>
 	match instr {
 		MovImm(dst, imm) =>
-			cons(x86_rex(true, false, false, Reg.is_ext(dst)),
-				cons(raw_nat_add(184, Reg.lo(dst)), x86_u64_le64(imm))),
+			[x86_rex(true, false, false, Reg.is_ext(dst)), 184 + Reg.lo(dst), ...x86_u64_le64(imm)],
 		MovReg(dst, src)      => emit_alu_rr(137, dst, src), // 0x89
 		Add(dst, src)         => emit_alu_rr(1,   dst, src), // 0x01
 		Sub(dst, src)         => emit_alu_rr(41,  dst, src), // 0x29
@@ -151,24 +152,15 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 		Test(lhs, rhs)        => emit_alu_rr(133, lhs, rhs), // 0x85
 		Load(dst, base, disp) => emit_mem_op(139, dst, base, disp), // 0x8B
 		Store(base, disp, src) => emit_mem_op(137, src, base, disp), // 0x89
-		Jmp(target) => {
-			let rel := x86_rel32(raw_nth(offs, target), raw_nat_add(cur_off, 5))
-			cons(233, rel) // 0xE9 rel32
-		},
-		Jcc(cc, target) => {
-			let rel := x86_rel32(raw_nth(offs, target), raw_nat_add(cur_off, 6))
-			cons(15, cons(Cond.jcc_opcode(cc), rel)) // 0x0F 8x rel32
-		},
-		Call(target) => {
-			let rel := x86_rel32(raw_nth(offs, target), raw_nat_add(cur_off, 5))
-			cons(232, rel) // 0xE8 rel32
-		},
+		Jmp(target) => [233, ...x86_rel32(raw_nth(offs, target), cur_off + 5)], // 0xE9 rel32
+		Jcc(cc, target) => [15, Cond.jcc_opcode(cc), ...x86_rel32(raw_nth(offs, target), cur_off + 6)], // 0x0F 8x rel32
+		Call(target) => [232, ...x86_rel32(raw_nth(offs, target), cur_off + 5)], // 0xE8 rel32
 		Push(r) => {
-			let op := raw_nat_add(80, Reg.lo(r)) // 0x50 + lo
+			let op := 80 + Reg.lo(r) // 0x50 + lo
 			if (Reg.is_ext(r)) { [65, op] } else { [op] }
 		},
 		Pop(r) => {
-			let op := raw_nat_add(88, Reg.lo(r)) // 0x58 + lo
+			let op := 88 + Reg.lo(r) // 0x58 + lo
 			if (Reg.is_ext(r)) { [65, op] } else { [op] }
 		},
 		Ret => [195], // 0xC3
@@ -177,11 +169,9 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 	}
 
 raw let rec x86_emit_go := {offs, xs, cur_off, chunks_rev} =>
-	if (xs.is_nil) { raw_str_concat(raw_rev(chunks_rev)) }
-	else {
-		let bs := x86_emit_instr(offs, cur_off, xs.head)
-		let next_off := raw_nat_add(cur_off, x86_instr_len(xs.head))
-		x86_emit_go(offs, xs.tail, next_off, cons(bs, chunks_rev))
+	match xs {
+		[] => raw_str_concat(raw_rev(chunks_rev)),
+		[h, ...tl] => x86_emit_go(offs, tl, cur_off + x86_instr_len(h), [x86_emit_instr(offs, cur_off, h), ...chunks_rev]),
 	}
 
 /// Assemble an entire `List(XInstr)` into executable x86-64 machine-code bytes (`List(Nat)`).

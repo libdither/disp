@@ -391,8 +391,20 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
           const tb = typeOf(e.x, lookupEntry)
           if (ta && tb) return { tag: "app", f: { tag: "app", f: { tag: "var", name: "Pair" }, x: ta }, x: tb }
         }
-        if (hd === "tree_eq") return { tag: "var", name: "Bool" }
+        if (hd === "tree_eq" || hd === "op_lt" || hd === "op_le") return { tag: "var", name: "Bool" }
+        if (hd === "Either" || hd === "Pair" || hd === "op_sub") {
+          const ta = typeOf(e.f.x, lookupEntry)
+          const tb = typeOf(e.x, lookupEntry)
+          const tna = typeName(ta), tnb = typeName(tb)
+          if (tna && tna !== "Type") return ta
+          if (tnb && tnb !== "Type") return tb
+          if (hd === "op_sub") return { tag: "var", name: "Nat" }
+        }
+        if (hd === "op_append") {
+          return typeOf(e.f.x, lookupEntry) ?? typeOf(e.x, lookupEntry)
+        }
       }
+      if (e.f.tag === "var" && bareName(e.f.name) === "not") return { tag: "var", name: "Bool" }
       const fTy = typeOf(e.f, lookupEntry)
       const retTy = peelOneArg(fTy)
       if (retTy) {

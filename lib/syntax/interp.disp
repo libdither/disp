@@ -8,137 +8,84 @@
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../option.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../char.disp"
 raw open use raw "syn.disp"
 
 raw let opt_bind := {o, f} => if (o.fst == "Some") { f(o.snd) } else { None }
 raw let opt_map  := {o, f} => if (o.fst == "Some") { Some(f(o.snd)) } else { None }
-raw syn_ok       := {v} => pair("Ok", v)
-raw syn_err      := {e} => pair("Err", e)
+raw syn_ok       := {v} => ("Ok", v)
+raw syn_err      := {e} => ("Err", e)
 raw res_bind     := {r, f} => if (r.fst == "Ok") { f(r.snd) } else { r }
 
-// ---- 1. Fast O(1) `tree_eq` character & Nat/String helpers
-raw let is_ws := {c} => c == 32 || c == 10 || c == 9 || c == 13
-
-raw let digit_of := {c} =>
-	if (c == 48) { Some(0) } else if (c == 49) { Some(1) }
-	else if (c == 50) { Some(2) } else if (c == 51) { Some(3) }
-	else if (c == 52) { Some(4) } else if (c == 53) { Some(5) }
-	else if (c == 54) { Some(6) } else if (c == 55) { Some(7) }
-	else if (c == 56) { Some(8) } else if (c == 57) { Some(9) }
-	else { None }
-
-raw let digit_char := {d} =>
-	if (d == 0) { 48 } else if (d == 1) { 49 }
-	else if (d == 2) { 50 } else if (d == 3) { 51 }
-	else if (d == 4) { 52 } else if (d == 5) { 53 }
-	else if (d == 6) { 54 } else if (d == 7) { 55 }
-	else if (d == 8) { 56 } else { 57 }
-
-raw let is_alpha := {c} =>
-	(c == 95)
-	|| c == 97 || c == 98 || c == 99 || c == 100 || c == 101
-	|| c == 102 || c == 103 || c == 104 || c == 105 || c == 106
-	|| c == 107 || c == 108 || c == 109 || c == 110 || c == 111
-	|| c == 112 || c == 113 || c == 114 || c == 115 || c == 116
-	|| c == 117 || c == 118 || c == 119 || c == 120 || c == 121 || c == 122
-	|| c == 65 || c == 66 || c == 67 || c == 68 || c == 69
-	|| c == 70 || c == 71 || c == 72 || c == 73 || c == 74
-	|| c == 75 || c == 76 || c == 77 || c == 78 || c == 79
-	|| c == 80 || c == 81 || c == 82 || c == 83 || c == 84
-	|| c == 85 || c == 86 || c == 87 || c == 88 || c == 89 || c == 90
-
-raw let is_id_cont := {c} => is_alpha(c) || digit_of(c).fst == "Some" || c == 46
-
-raw let rec nat_add_i := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_i(nat_pred(a), b)) }
-raw let rec nat_mul10 := {n} =>
-	if (is_zero(n)) { 0 } else { nat_add_i(10, nat_mul10(nat_pred(n))) }
-
-raw let rec divmod10 := {n, q} =>
-	if (is_zero(n)) { pair(q, 0) }
-	else if (is_zero(nat_pred(n))) { pair(q, 1) }
-	else if (is_zero(nat_pred(nat_pred(n)))) { pair(q, 2) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(n))))) { pair(q, 3) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(n)))))) { pair(q, 4) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))) { pair(q, 5) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n)))))))) { pair(q, 6) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))) { pair(q, 7) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n)))))))))) { pair(q, 8) }
-	else if (is_zero(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))))) { pair(q, 9) }
-	else {
-		let n10 := nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n))))))))))
-		divmod10(n10, succ(q))
-	}
-
-raw let rec nat_to_str_acc := {n, acc} => {
-	let qr := divmod10(n, 0)
-	let acc2 := cons(digit_char(qr.snd), acc)
-	if (is_zero(qr.fst)) { acc2 } else { nat_to_str_acc(qr.fst, acc2) }
-}
-raw fmt_nat := {n} => nat_to_str_acc(n, [])
+// ---- 1. Character & Nat/String helpers (via `lib/char.disp` & `lib/raw_util.disp`)
+raw let is_id_cont := {c} => Char.is_alnum(c) || c == '.'
+raw fmt_nat := {n} => raw_nat_to_str(n)
 
 // ---- 2. Tokenizer: `Str -> List(Pair(kind, payload))`
 raw let is_two_sym := {a, b} =>
-	(a == 58 && b == 61)    // :=
-	|| a == 58 && b == 58 // ::
-	|| a == 61 && b == 62 // =>
-	|| a == 45 && b == 62 // ->
-	|| a == 61 && b == 61 // ==
-	|| a == 124 && b == 62 // |>
+	(a == ':' && b == '=')
+	|| a == ':' && b == ':'
+	|| a == '=' && b == '>'
+	|| a == '-' && b == '>'
+	|| a == '=' && b == '='
+	|| a == '|' && b == '>'
 
-raw let is_three_sym := {a, b, c} => a == 58 && b == 61 && c == 62 // :=>
+raw let is_three_sym := {a, b, c} => a == ':' && b == '=' && c == '>'
 
 raw let rec skip_line_comment := {cs} =>
-	if (is_nil(cs)) { [] }
-	else if (head(cs) == 10) { tail(cs) }
-	else { skip_line_comment(tail(cs)) }
+	match cs {
+		[] => [],
+		[h, ...tl] => if (h == '\n') { tl } else { skip_line_comment(tl) },
+	}
 
 raw let rec lex_str := {cs, acc} =>
-	if (is_nil(cs)) { pair(reverse(acc), []) }
-	else if (head(cs) == 34) { pair(reverse(acc), tail(cs)) }
-	else { lex_str(tail(cs), cons(head(cs), acc)) }
+	match cs {
+		[] => (reverse(acc), []),
+		[h, ...tl] => if (h == '"') { (reverse(acc), tl) } else { lex_str(tl, [h, ...acc]) },
+	}
 
 raw let rec lex_num := {cs, acc} =>
-	if (is_nil(cs)) { pair(acc, []) }
-	else {
-		let d := digit_of(head(cs))
-		if (d.fst == "Some") { lex_num(tail(cs), nat_add_i(nat_mul10(acc), d.snd)) }
-		else { pair(acc, cs) }
+	match cs {
+		[] => (acc, []),
+		[h, ...tl] =>
+			if let Some(d) = Char.to_digit(h) { lex_num(tl, acc * 10 + d) }
+			else { (acc, cs) },
 	}
 
 raw let rec lex_id := {cs} =>
-	if (is_nil(cs)) { pair([], []) }
-	else if (is_id_cont(head(cs))) {
-		let rest := lex_id(tail(cs))
-		pair(cons(head(cs), rest.fst), rest.snd)
-	} else { pair([], cs) }
+	match cs {
+		[] => ([], []),
+		[h, ...tl] =>
+			if (is_id_cont(h)) {
+				let (rest_id, rem) := lex_id(tl)
+				([h, ...rest_id], rem)
+			} else { ([], cs) },
+	}
 
 raw rec lex := {cs} =>
-	if (is_nil(cs)) { [] }
-	else {
-		let c := head(cs)
-		let r := tail(cs)
-		if (is_ws(c)) { lex(r) }
-		else if (c == 47 && not(is_nil(r)) && head(r) == 47) {
-			lex(skip_line_comment(tail(r)))
-		} else if (c == 34) {
-			let sr := lex_str(r, [])
-			cons(pair("str", sr.fst), lex(sr.snd))
-		} else {
-			let d := digit_of(c)
-			if (d.fst == "Some") {
-				let nr := lex_num(r, d.snd)
-				cons(pair("num", nr.fst), lex(nr.snd))
-			} else if (is_alpha(c)) {
-				let ir := lex_id(r)
-				cons(pair("id", cons(c, ir.fst)), lex(ir.snd))
-			} else if (not(is_nil(r)) && not(is_nil(tail(r))) && is_three_sym(c, head(r), head(tail(r)))) {
-				cons(pair("sym", [c, head(r), head(tail(r))]), lex(tail(tail(r))))
-			} else if (not(is_nil(r)) && is_two_sym(c, head(r))) {
-				cons(pair("sym", [c, head(r)]), lex(tail(r)))
+	match cs {
+		[] => [],
+		[c, ...r] =>
+			if (Char.is_ws(c)) { lex(r) }
+			else if (c == '/' && r != [] && head(r) == '/') {
+				lex(skip_line_comment(tail(r)))
+			} else if (c == '"') {
+				let (s, rem) := lex_str(r, [])
+				[("str", s), ...lex(rem)]
+			} else if let Some(d) = Char.to_digit(c) {
+				let (n, rem) := lex_num(r, d)
+				[("num", n), ...lex(rem)]
+			} else if (Char.is_alpha(c)) {
+				let (id_rest, rem) := lex_id(r)
+				[("id", [c, ...id_rest]), ...lex(rem)]
+			} else if (r != [] && tail(r) != [] && is_three_sym(c, head(r), head(tail(r)))) {
+				[("sym", [c, head(r), head(tail(r))]), ...lex(tail(tail(r)))]
+			} else if (r != [] && is_two_sym(c, head(r))) {
+				[("sym", [c, head(r)]), ...lex(tail(r))]
 			} else {
-				cons(pair("sym", [c]), lex(r))
-			}
-		}
+				[("sym", [c]), ...lex(r)]
+			},
 	}
 
 // ---- 3. Clean token formatter: `List(Str) -> Str`

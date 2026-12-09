@@ -146,35 +146,156 @@ function exprToCirInner(
       // tryRewriteSelectLazy for details.
       const rewritten = tryRewriteSelectLazy(e, lookupEntry)
       if (rewritten !== null) return exprToCir(rewritten, lookupEntry, resolveUse, sinks)
-      // Sum `+`: on enum/effect schemas (`A.schema + B.schema`, `Color.schema + < Cyan >`,
-      // `Enum.prefix(...) + ...`), route to `Enum.merge`; on types (`Nat + Bool`, `L + R`),
-      // keep `Either(L, R)` untouched.
-      if (e.f.tag === "app" && e.f.f.tag === "var" && e.f.f.name === sugarVarName("Either")) {
-        const mergeTree = sugarTree(lookupEntry, "enum_merge") ?? lookupEntry("Enum.merge")?.tree
-        if (mergeTree) {
-          const aCir = exprToCir(e.f.x, lookupEntry, resolveUse, sinks)
-          const bCir = exprToCir(e.x, lookupEntry, resolveUse, sinks)
-          const schemaHeads = [mergeTree, lookupEntry("Enum.merge")?.tree, lookupEntry("Enum.prefix")?.tree]
-            .filter((t): t is Tree => t != null)
-          const isSchemaHead = (c: Cir): boolean => {
-            let cur: Cir = c
-            while (cur.tag === "app") cur = cur.f
-            return cur.tag === "lit" && schemaHeads.some(h => elab.cs.equal?.(cur.t, h))
+      // Fast-path `x == 0` / `0 == x` / `x == []` / `[] == x` → `is_leaf(x)` when `is_leaf`
+      // is in scope: `0 === zero === nil === [] === Leaf`, so `tree_eq(x, Leaf)` is bit-identical
+      // to `is_leaf(x)` while costing a single triage step in both runtime and kernel proofs.
+      if (e.f.tag === "app" && e.f.f.tag === "var" && e.f.f.name === sugarVarName("tree_eq")) {
+        const isLeafTree = sugarTree(lookupEntry, "is_leaf")
+        if (isLeafTree) {
+          const isZeroOrLeaf = (x: Expr): boolean => (x.tag === "num" && x.value === 0) || x.tag === "leaf"
+          if (isZeroOrLeaf(e.x)) {
+            return cap({ tag: "lit", t: isLeafTree }, exprToCir(e.f.x, lookupEntry, resolveUse, sinks))
           }
-          const isSchemaSide = (c: Cir, orig: Expr): boolean =>
-            orig.tag === "sumType"
-            || (orig.tag === "binder" && orig.body.tag === "sumType")
-            || (c.tag === "lit" && isSchemaTree(c.t))
-            || (c.tag === "app" && isSchemaHead(c))
-          const aIsSchema = isSchemaSide(aCir, e.f.x)
-          const bIsSchema = isSchemaSide(bCir, e.x)
-          if (aIsSchema && bIsSchema) {
-            return cap(cap({ tag: "lit", t: mergeTree }, aCir), bCir)
+          if (isZeroOrLeaf(e.f.x)) {
+            return cap({ tag: "lit", t: isLeafTree }, exprToCir(e.x, lookupEntry, resolveUse, sinks))
           }
-          if (aIsSchema !== bIsSchema) {
-            throw new Error(atSpan(e, "cannot combine an enum/effect schema with a non-schema using '+' — use '.schema' on both sides"))
+        }
+      }
+      // Rust-style binary operator dispatch on `+`, `*`, `-`, `<`, `<=`, `++`:
+      // Checks receiver/operand type's `.add`/`.mul`/`.sub`/`.lt`/`.le`/`.append` method first;
+      // `+` keeps `Enum.merge` on schemas and `Either` on types, `*` keeps `Pair` on types.
+      if (e.f.tag === "app" && e.f.f.tag === "var" && e.f.f.name.startsWith(SUGAR_PREFIX)) {
+        const opName = e.f.f.name.slice(SUGAR_PREFIX.length)
+        const lhsE = e.f.x
+        const rhsE = e.x
+        const valueTypeOfPair = (): string | null => {
+          const ta = typeName(typeOf(lhsE, lookupEntry))
+          if (ta && ta !== "Type") return ta
+          const tb = typeName(typeOf(rhsE, lookupEntry))
+          if (tb && tb !== "Type") return tb
+          return null
+        }
+        const isNumLit = (x: Expr, n?: number): boolean => x.tag === "num" && (n === undefined || x.value === n)
+        const isTypeLike = (x: Expr): boolean => {
+          if (typeName(typeOf(x, lookupEntry)) === "Type") return true
+          if (x.tag === "recType" || x.tag === "sumType" || (x.tag === "binder" && !x.fat)) return true
+          let head: Expr = x
+          while (head.tag === "app") head = head.f
+          if (head.tag === "var") {
+            const n = head.name.startsWith(SUGAR_PREFIX) ? head.name.slice(SUGAR_PREFIX.length) : head.name
+            if (/^[A-Z]/.test(n) && typeName(typeOf(x, lookupEntry)) == null) return true
           }
-          return cap(cap(exprToCir(e.f.f, lookupEntry, resolveUse, sinks), aCir), bCir)
+          return false
+        }
+        const hasTypeSide = (): boolean => isTypeLike(lhsE) || isTypeLike(rhsE)
+
+        if (opName === "Either") {
+          // 1. Enum/effect schema merge (`A.schema + B.schema`, `Color.schema + < Cyan >`)
+          const mergeTree = sugarTree(lookupEntry, "enum_merge") ?? lookupEntry("Enum.merge")?.tree
+          if (mergeTree) {
+            const aCir = exprToCir(lhsE, lookupEntry, resolveUse, sinks)
+            const bCir = exprToCir(rhsE, lookupEntry, resolveUse, sinks)
+            const schemaHeads = [mergeTree, lookupEntry("Enum.merge")?.tree, lookupEntry("Enum.prefix")?.tree]
+              .filter((t): t is Tree => t != null)
+            const isSchemaHead = (c: Cir): boolean => {
+              let cur: Cir = c
+              while (cur.tag === "app") cur = cur.f
+              return cur.tag === "lit" && schemaHeads.some(h => elab.cs.equal?.(cur.t, h))
+            }
+            const isSchemaSide = (c: Cir, orig: Expr): boolean =>
+              orig.tag === "sumType"
+              || (orig.tag === "binder" && orig.body.tag === "sumType")
+              || (c.tag === "lit" && isSchemaTree(c.t))
+              || (c.tag === "app" && isSchemaHead(c))
+            const aIsSchema = isSchemaSide(aCir, lhsE)
+            const bIsSchema = isSchemaSide(bCir, rhsE)
+            if (aIsSchema && bIsSchema) return cap(cap({ tag: "lit", t: mergeTree }, aCir), bCir)
+            if (aIsSchema !== bIsSchema) {
+              throw new Error(atSpan(e, "cannot combine an enum/effect schema with a non-schema using '+' — use '.schema' on both sides"))
+            }
+          }
+          // 2. Rust-style value `.add` dispatch (`x + 1` on Nat fast-paths to `succ(x)`)
+          if (!hasTypeSide()) {
+            const vty = valueTypeOfPair()
+            if ((vty === "Nat" || vty === null) && (isNumLit(lhsE, 1) || isNumLit(rhsE, 1))) {
+              const succTree = sugarTree(lookupEntry, "succ")
+              if (succTree) {
+                const other = isNumLit(rhsE, 1) ? lhsE : rhsE
+                return cap({ tag: "lit", t: succTree }, exprToCir(other, lookupEntry, resolveUse, sinks))
+              }
+            }
+            const addTree = (vty != null ? lookupEntry(qualified(vty, "add"))?.tree : undefined)
+              ?? (vty === "Nat" || vty === null ? (lookupEntry("Nat.add")?.tree ?? lookupEntry("raw_nat_add")?.tree) : undefined)
+            if (addTree) {
+              return cap(
+                cap({ tag: "lit", t: addTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
+                exprToCir(rhsE, lookupEntry, resolveUse, sinks),
+              )
+            }
+          }
+          // 3. Fall through to type-level `Either(lhs, rhs)`.
+        } else if (opName === "Pair") {
+          if (!hasTypeSide()) {
+            const vty = valueTypeOfPair()
+            const mulTree = (vty != null ? lookupEntry(qualified(vty, "mul"))?.tree : undefined)
+              ?? (vty === "Nat" || vty === null ? (lookupEntry("Nat.mul")?.tree ?? lookupEntry("raw_nat_mul")?.tree) : undefined)
+            if (mulTree) {
+              return cap(
+                cap({ tag: "lit", t: mulTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
+                exprToCir(rhsE, lookupEntry, resolveUse, sinks),
+              )
+            }
+          }
+          // Fall through to type-level `Pair(lhs, rhs)`.
+        } else if (opName === "op_sub") {
+          const vty = valueTypeOfPair()
+          if ((vty === "Nat" || vty === null) && isNumLit(rhsE, 1)) {
+            const predTree = lookupEntry("nat_pred")?.tree ?? lookupEntry("Nat.pred")?.tree
+            if (predTree) {
+              return cap({ tag: "lit", t: predTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks))
+            }
+          }
+          const subTree = (vty ? lookupEntry(qualified(vty, "sub"))?.tree : undefined)
+            ?? lookupEntry("Nat.sub")?.tree
+            ?? lookupEntry("Nat.saturating_sub")?.tree
+            ?? lookupEntry("raw_nat_sub")?.tree
+          if (!subTree) {
+            throw new Error(atSpan(e, `'-' operator: no '.sub' method or 'Nat.sub' / 'raw_nat_sub' in scope`))
+          }
+          return cap(
+            cap({ tag: "lit", t: subTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
+            exprToCir(rhsE, lookupEntry, resolveUse, sinks),
+          )
+        } else if (opName === "op_lt" || opName === "op_le") {
+          const isLt = opName === "op_lt"
+          const vty = valueTypeOfPair()
+          const cmpTree = (vty
+            ? (lookupEntry(qualified(vty, isLt ? "lt" : "le"))?.tree
+              ?? lookupEntry(qualified(vty, isLt ? "lt_u" : "le_u"))?.tree)
+            : undefined)
+            ?? lookupEntry(isLt ? "nat_lt" : "nat_le")?.tree
+            ?? lookupEntry(isLt ? "Nat.lt" : "Nat.le")?.tree
+          if (!cmpTree) {
+            throw new Error(atSpan(e, `'${isLt ? "<" : "<="}' operator: no '.${isLt ? "lt" : "le"}' or '${isLt ? "nat_lt" : "nat_le"}' in scope`))
+          }
+          return cap(
+            cap({ tag: "lit", t: cmpTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
+            exprToCir(rhsE, lookupEntry, resolveUse, sinks),
+          )
+        } else if (opName === "op_append") {
+          const vty = valueTypeOfPair()
+          const appTree = (vty && vty !== "List" ? lookupEntry(qualified(vty, "append"))?.tree : undefined)
+            ?? lookupEntry("raw_append")?.tree
+            ?? (vty ? lookupEntry(qualified(vty, "append"))?.tree : undefined)
+            ?? lookupEntry("append")?.tree
+            ?? lookupEntry("List.append")?.tree
+          if (!appTree) {
+            throw new Error(atSpan(e, `'++' operator: no '.append', 'append', or 'raw_append' in scope`))
+          }
+          return cap(
+            cap({ tag: "lit", t: appTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
+            exprToCir(rhsE, lookupEntry, resolveUse, sinks),
+          )
         }
       }
       // Named / default / reorderable arguments: if the head has a tracked
@@ -740,7 +861,9 @@ function exprToCirInner(
       const pairSndTree = sugarTree(lookupEntry, "pair_snd")
 
       const namedRaw = e.arms.filter(a => a.pat !== "_")
+      const hasRichPat = namedRaw.some(a => a.kind != null)
       const isTreeMatch = !e.matcher
+        && !hasRichPat
         && namedRaw.length > 0
         && namedRaw.every(a => !a.enumType && TREE_PATS.has(a.pat) && !isRegisteredVariant(a.pat, lookupEntry))
         && isLeafTree != null && isStemTree != null && isForkTree != null
@@ -750,9 +873,15 @@ function exprToCirInner(
       const arms = e.arms.map(a => {
         const bound = new Set(a.binders.filter(b => b !== "_"))
         const look = (n: string) => bound.has(n) ? undefined : lookupEntry(n)
-        const ftypes = isTreeMatch
-          ? a.binders.map((): Expr => ({ tag: "var", name: "Tree" }))
-          : lookupVariantFieldTypes(a.enumType ?? scrutType, a.pat)
+        const condTy = typeOf(e.cond, lookupEntry)
+        const listElemTy = condTy && condTy.tag === "app" && typeName(condTy.f) === "List" ? condTy.x : null
+        const ftypes = a.kind === "natSucc"
+          ? [{ tag: "var", name: "Nat" } as Expr]
+          : a.kind === "listCons"
+            ? a.binders.map((_b, idx): Expr | null => (idx === a.binders.length - 1 ? condTy : listElemTy))
+            : isTreeMatch
+              ? a.binders.map((): Expr => ({ tag: "var", name: "Tree" }))
+              : lookupVariantFieldTypes(a.enumType ?? scrutType, a.pat)
         const locals = new Map<string, Expr | null>()
         for (let k = 0; k < a.binders.length; k++) {
           const b = a.binders[k]
@@ -761,6 +890,8 @@ function exprToCirInner(
         return {
           pat: a.pat,
           enumType: a.enumType ?? null,
+          kind: a.kind,
+          litVal: a.litVal,
           binders: a.binders,
           bound,
           bodyCir: withLocals(locals, () => exprToCir(a.body, look, resolveUse, sinks)),
@@ -772,7 +903,7 @@ function exprToCirInner(
       // "_" field) handed to the matcher former M (`case_of T B`).
       // Legacy `prod` cut (used by `archive/live-kernel`): kept when `prod` is
       // explicitly in scope on a non-`if let`, non-tree-shape match.
-      const prodTree = !e.ifLet && !isTreeMatch ? sugarTree(lookupEntry, "prod") : undefined
+      const prodTree = !e.ifLet && !isTreeMatch && !hasRichPat ? sugarTree(lookupEntry, "prod") : undefined
       if (e.matcher || prodTree) {
         const fvs: string[] = []
         const seen = new Set<string>()
@@ -905,6 +1036,81 @@ function exprToCirInner(
         const startIdx = wildcard ? named.length - 1 : named.length - 2
         for (let k = startIdx; k >= 0; k--) {
           chain = mkLazyIf(treeTest(named[k].pat), treeArmBody(named[k]), chain)
+        }
+        return wrapScrut ? cap({ tag: "lam", x: sVar, body: chain }, condCir) : chain
+      }
+
+      // Rich pattern match (`0`, `'a'`, `"Add"`, `[]`, `[h, ...t]`, `succ(k)`)
+      if (hasRichPat) {
+        const treeEqTree = sugarTree(lookupEntry, "tree_eq")
+        if (!treeEqTree || !isLeafTree || !isForkTree || !pairFstTree || !pairSndTree) {
+          throw new Error(atSpan(e, "match (literal/list/nat patterns): prelude primitives must be in scope"))
+        }
+        const treeEqLit: Cir = { tag: "lit", t: treeEqTree }
+        const isLeafLit: Cir = { tag: "lit", t: isLeafTree }
+        const isForkLit: Cir = { tag: "lit", t: isForkTree }
+        const pairFstLit: Cir = { tag: "lit", t: pairFstTree }
+        const pairSndLit: Cir = { tag: "lit", t: pairSndTree }
+        const falseLit: Cir = { tag: "lit", t: lookupEntry("false")?.tree ?? elab.cs.stem(elab.cs.leaf()) }
+
+        const richArmBody = (a: typeof arms[number]): Cir => {
+          if (a.kind === "lit" || a.kind === "listNil" || a.pat === "_") return a.bodyCir
+          if (a.kind === "natSucc") {
+            const b = a.binders[0]
+            if (!b || b === "_") return a.bodyCir
+            return cap({ tag: "lam", x: b, body: a.bodyCir }, cap(pairSndLit, sExpr))
+          }
+          if (a.kind === "listCons") {
+            // binders = [h0, h1, ..., h_{m-1}, tail]
+            const m = a.binders.length - 1
+            let res: Cir = a.bodyCir
+            const active: { b: string; expr: Cir }[] = []
+            for (let k = 0; k < m; k++) {
+              const b = a.binders[k]
+              if (b !== "_") {
+                let cur: Cir = sExpr
+                for (let s = 0; s < k; s++) cur = cap(pairSndLit, cur)
+                active.push({ b, expr: cap(pairFstLit, cur) })
+              }
+            }
+            const tb = a.binders[m]
+            if (tb !== "_") {
+              let cur: Cir = sExpr
+              for (let s = 0; s < m; s++) cur = cap(pairSndLit, cur)
+              active.push({ b: tb, expr: cur })
+            }
+            for (let idx = active.length - 1; idx >= 0; idx--) res = { tag: "lam", x: active[idx].b, body: res }
+            for (const item of active) res = cap(res, item.expr)
+            return res
+          }
+          return a.bodyCir
+        }
+
+        const richTest = (a: typeof arms[number]): Cir => {
+          if (a.kind === "listNil") return cap(isLeafLit, sExpr)
+          if (a.kind === "lit") {
+            if (a.litVal?.tag === "num" && a.litVal.value === 0) return cap(isLeafLit, sExpr)
+            return cap(cap(treeEqLit, sExpr), exprToCir(a.litVal!, lookupEntry, resolveUse, sinks))
+          }
+          if (a.kind === "natSucc") return cap(isForkLit, sExpr)
+          if (a.kind === "listCons") {
+            const m = a.binders.length - 1
+            let cond: Cir = cap(isForkLit, sExpr)
+            for (let k = 1; k < m; k++) {
+              let cur: Cir = sExpr
+              for (let s = 0; s < k; s++) cur = cap(pairSndLit, cur)
+              cond = mkLazyIf(cond, cap(isForkLit, cur), falseLit)
+            }
+            return cond
+          }
+          const tagTree = lookupVariantTagTree(a.enumType ?? scrutType, a.pat, lookupEntry) ?? stringToTree(a.pat)
+          return mkLazyIf(cap(isForkLit, sExpr), cap(cap(treeEqLit, cap(pairFstLit, sExpr)), { tag: "lit", t: tagTree }), falseLit)
+        }
+
+        let chain: Cir = wildcard ? richArmBody(wildcard) : richArmBody(named[named.length - 1])
+        const startIdx = wildcard ? named.length - 1 : named.length - 2
+        for (let k = startIdx; k >= 0; k--) {
+          chain = mkLazyIf(richTest(named[k]), richArmBody(named[k]), chain)
         }
         return wrapScrut ? cap({ tag: "lam", x: sVar, body: chain }, condCir) : chain
       }

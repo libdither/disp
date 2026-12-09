@@ -199,10 +199,13 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const filesToParse = [
       "lib/prelude.disp",
       "lib/list.disp",
+      "lib/raw_util.disp",
+      "lib/parser.disp",
       "lib/frontend/cir.disp",
       "lib/frontend/bracket.disp",
       "lib/frontend/readback.disp",
       "lib/frontend/expr.disp",
+      "lib/frontend/desugar_mutual.disp",
       "lib/frontend/parse.disp",
       "lib/frontend/state.disp",
       "lib/frontend/module.disp",

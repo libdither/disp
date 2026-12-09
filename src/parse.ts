@@ -36,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "==", "!=", "&&", "||", "|", "=>", "->", "<-", "→", "*", "+", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "...", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "|", "=>", "->", "<-", "→", "*", "+", "-", "!", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -81,6 +81,26 @@ export function tokenize(src: string, sourcePath?: string): Tok[] {
       for (let k = i + 1; k < j; k++) if (src[k] === "\n") { line++; lineStart = k + 1 }
       push({ t: "str", v: src.slice(i + 1, j) }, startLine, col, line, (j + 1) - lineStart + 1)
       i = j + 1; continue
+    }
+    // Character literal: 'a', '\n', '\t', '\r', '\\', '\'', '"', '\0' → Nat codepoint.
+    // Safe alongside primed identifiers (`x'`) because IDENT_HEAD does not include `'`.
+    if (c === "'") {
+      let cp: number
+      let endIdx: number
+      if (i + 2 < src.length && src[i + 1] === "\\" && i + 3 < src.length && src[i + 3] === "'") {
+        const esc = src[i + 2]
+        cp = esc === "n" ? 10 : esc === "t" ? 9 : esc === "r" ? 13
+          : esc === "\\" ? 92 : esc === "'" ? 39 : esc === '"' ? 34
+          : esc === "0" ? 0 : esc.codePointAt(0)!
+        endIdx = i + 4
+      } else if (i + 2 < src.length && src[i + 1] !== "'" && src[i + 1] !== "\n" && src[i + 2] === "'") {
+        cp = src.codePointAt(i + 1)!
+        endIdx = i + 3
+      } else {
+        throw new Error(`tokenize: invalid character literal at line ${line}, col ${col}`)
+      }
+      push({ t: "num", v: cp }, line, col, line, endIdx - lineStart + 1)
+      i = endIdx; continue
     }
     if (c === "△") { push({ t: "leaf" }, line, col, line, col + 1); i++; continue }
     // Bare `t` (not followed by an ident char) is the leaf; otherwise an ident.
@@ -618,29 +638,51 @@ function isEquationStart(ts: Tok[], i: number): boolean {
   return false
 }
 
-// Check if position starts a match arm pattern: a constructor (optionally qualified
-// `Enum.Ctor`) followed by either `(b1, b2, ...)` or zero or more space-separated
-// binder idents and then `=>` (e.g. `Ctor =>`, `Ctor x =>`, `Ctor(a, b) =>`,
-// `Enum.Ctor(a, b) =>`). Used to stop multi-line arm bodies before the next arm.
+// Check if position starts a match arm pattern:
+//   - constructor (`Ctor`, `Enum.Ctor`, `Ctor(a, b)`, `Ctor a b`)
+//   - literal (`0`, `'a'`, `"Add"`)
+//   - list (`[]`, `[h, ...t]`)
+// followed by `=>`. Used to stop multi-line arm bodies before the next arm.
 function isArmStart(ts: Tok[], i: number): boolean {
-  if (ts[i].t !== "id") return false
+  const t0 = ts[i]
+  if (!t0) return false
+  if (t0.t === "num" || t0.t === "str") {
+    let j = i + 1
+    while (ts[j]?.t === "nl") j++
+    return ts[j]?.t === "punct" && (ts[j] as any).v === "=>"
+  }
+  if (t0.t === "punct" && (t0 as any).v === "[") {
+    let j = i + 1
+    let depth = 1
+    while (j < ts.length && depth > 0) {
+      if (ts[j].t === "eof") return false
+      if (ts[j].t === "punct") {
+        const v = (ts[j] as any).v
+        if (v === "[" || v === "idx[") depth++
+        else if (v === "]") depth--
+      }
+      j++
+    }
+    while (ts[j]?.t === "nl") j++
+    return ts[j]?.t === "punct" && (ts[j] as any).v === "=>"
+  }
+  if (t0.t !== "id") return false
   let j = i + 1
   if (ts[j]?.t === "punct" && (ts[j] as any).v === "." && ts[j + 1]?.t === "id") j += 2
   if (ts[j]?.t === "punct" && (ts[j] as any).v === "call(") {
+    let depth = 1
     j++
-    while (ts[j]?.t === "nl") j++
-    if (!(ts[j]?.t === "punct" && (ts[j] as any).v === ")")) {
-      while (ts[j]?.t === "id") {
-        j++
-        while (ts[j]?.t === "nl") j++
-        if (ts[j]?.t === "punct" && (ts[j] as any).v === ",") {
-          j++
-          while (ts[j]?.t === "nl") j++
-        } else break
+    while (j < ts.length && depth > 0) {
+      if (ts[j].t === "eof") return false
+      if (ts[j].t === "punct") {
+        const v = (ts[j] as any).v
+        if (v === "(" || v === "call(") depth++
+        else if (v === ")") depth--
       }
+      j++
     }
-    if (!(ts[j]?.t === "punct" && (ts[j] as any).v === ")")) return false
-    j++
+    while (ts[j]?.t === "nl") j++
+    return ts[j]?.t === "punct" && (ts[j] as any).v === "=>"
   } else {
     while (ts[j]?.t === "id") j++
   }
@@ -664,7 +706,7 @@ const atom: P<Expr> = withProj((ts, i) => {
 // named arguments, `f { a := 1 }`. A second atom after the first is a mistake.
 const startsAtom = (t: Tok): boolean =>
   t.t === "id" || t.t === "num" || t.t === "str" || t.t === "leaf" ||
-  (t.t === "punct" && (t.v === "(" || t.v === "["))
+  (t.t === "punct" && (t.v === "(" || t.v === "[" || t.v === "!"))
 
 // app = atom (bracedCall postfix)*   bracedCall = a record literal on the same line.
 // A brace call is one more link in the postfix chain, as tight as `.` and `(…)`:
@@ -677,12 +719,20 @@ const makeApp = (atomP: P<Expr>, allowBrace = true): P<Expr> => (ts, i) => {
   while (allowBrace && ts[pos].t === "punct" && ((ts[pos] as { v?: string }).v === "{" || (ts[pos] as { v?: string }).v === "<")) {
     const ch = (ts[pos] as { v?: string }).v
     const arg = ch === "<" ? sumTypeP(ts, pos) : lazy(() => braced)(ts, pos)
-    const isBraceArg = arg.ok && (
+    let isBraceArg = arg.ok && (
       arg.v.tag === "recValue"
       || arg.v.tag === "sumType"
       || (arg.v.tag === "recType" && arg.v.fields.some(f => f.type != null || f.value != null))
     )
-    if (!isBraceArg) break
+    // Disambiguate `f < Red, Blue >` from comparison `f(a < b, c > d)`: a braced
+    // sum-type argument cannot be immediately followed by another atom (like `d`),
+    // and non-empty single-line bare-lowercase `< b, c >` without `:` is a comparison.
+    if (isBraceArg && arg.ok && arg.v.tag === "sumType") {
+      const nextTok = ts[arg.pos]
+      const hasUpperOrType = arg.v.variants.length === 0 || arg.v.variants.some(v => /^[A-Z]/.test(v.name) || v.type != null || v.types != null)
+      if (!hasUpperOrType || (nextTok && startsAtom(nextTok))) isBraceArg = false
+    }
+    if (!arg.ok || !isBraceArg) break
     const appNode = attachSpan({ tag: "app" as const, f: result, x: arg.v }, extendSpan(result, ts, arg.pos))
     const more = postfix(ts, appNode, arg.pos)
     if (!more.ok) return more
@@ -711,16 +761,20 @@ const lineApp: P<Expr> = (ts, i) => {
   return makeApp(withProj(lineSimple))(ts, i)
 }
 
-// ── Infix tier: closed set with standard precedence:
-//   product (`*`):           right-associative, `A * B` → `Pair(A, B)`
-//   sum (`+`):               right-associative, `A + B` → `Either(A, B)`
-//   comparison (`==`, `!=`): non-associative, binds tighter than `&&`/`||`
+// ── Infix & prefix tier: closed set with standard precedence:
+//   unary (`!`):             prefix logical negation (`!e` → `not(e)`)
+//   product (`*`):           right-associative (`A * B` → `Pair(A, B)` or value `.mul`)
+//   additive (`+`, `-`, `++`): pure `+` right-assoc (`Either`/`.add`); with `-`/`++` left-assoc
+//   comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`): non-associative, binds tighter than `&&`/`||`
 //   conjunction (`&&`):      right-associative, short-circuiting (`if a { b } else { false }`)
 //   disjunction (`||`):      right-associative, short-circuiting (`if a { true } else { b }`)
+//   pipe (`|>`):             left-associative (`a |> f` → `f(a)`)
 //   path (`<->`, `<->[T]`):  non-associative, `a <-> b` → `Path(T, a, b)` (T inferred unless explicit)
 const INFIX_DESUGAR: Record<string, (a: Expr, b: Expr) => Expr> = {
   "*": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Pair") }, x: a }, x: b }),
   "+": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Either") }, x: a }, x: b }),
+  "-": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_sub") }, x: a }, x: b }),
+  "++": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_append") }, x: a }, x: b }),
   "==": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: "@sugar:tree_eq" }, x: a }, x: b }),
   "!=": (a, b) => ({
     tag: "if",
@@ -728,10 +782,28 @@ const INFIX_DESUGAR: Record<string, (a: Expr, b: Expr) => Expr> = {
     thenBody: { tag: "var", name: "false" },
     elseBody: { tag: "var", name: "true" },
   }),
+  "<": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_lt") }, x: a }, x: b }),
+  "<=": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_le") }, x: a }, x: b }),
+  ">": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_lt") }, x: b }, x: a }),
+  ">=": (a, b) => ({ tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("op_le") }, x: b }, x: a }),
   "&&": (a, b) => ({ tag: "if", cond: a, thenBody: b, elseBody: { tag: "var", name: "false" } }),
   "||": (a, b) => ({ tag: "if", cond: a, thenBody: { tag: "var", name: "true" }, elseBody: b }),
+  "|>": (a, b) => ({ tag: "app", f: b, x: a }),
 }
-const cmpOpP: P<string> = alt<string>(
+const addOpP: P<string> = alt<string>(
+  map(nl(punctP("++")), () => "++"),
+  map(nl(punctP("+")), () => "+"),
+  map(nl(punctP("-")), () => "-"),
+)
+const cmpOpFullP: P<string> = alt<string>(
+  map(nl(punctP("==")), () => "=="),
+  map(nl(punctP("!=")), () => "!="),
+  map(nl(punctP("<=")), () => "<="),
+  map(nl(punctP(">=")), () => ">="),
+  map(nl(punctP("<")), () => "<"),
+  map(nl(punctP(">")), () => ">"),
+)
+const cmpOpNoGtP: P<string> = alt<string>(
   map(nl(punctP("==")), () => "=="),
   map(nl(punctP("!=")), () => "!="),
 )
@@ -740,10 +812,24 @@ const pathOpP: P<Expr | null> = alt<Expr | null>(
   map(nl(punctP("<->")), () => null),
 )
 
-// makeExpr: infix tiers (`*` > `+` > `==`/`!=` > `&&` > `||` > `<->`) + arrow-suffix handler.
-const makeExpr = (appP: P<Expr>): P<Expr> => {
+// makeExpr: unary `!` > `*` > `+`/`-`/`++` > comparisons > `&&` > `||` > `|>` > `<->` > `->`.
+const makeExpr = (appP: P<Expr>, allowAngleCmp = true): P<Expr> => {
+  const cmpOpP = allowAngleCmp ? cmpOpFullP : cmpOpNoGtP
+  const unaryExpr: P<Expr> = (ts, i) => {
+    let p = i
+    while (ts[p]?.t === "nl") p++
+    if (ts[p]?.t === "punct" && (ts[p] as any).v === "!") {
+      const inner = unaryExpr(ts, p + 1)
+      if (!inner.ok) return inner
+      return ok(
+        attachSpan({ tag: "app", f: { tag: "var", name: sugarVarName("not") }, x: inner.v }, spanBetween(ts, p, inner.pos)),
+        inner.pos,
+      )
+    }
+    return appP(ts, i)
+  }
   const prodExpr: P<Expr> = (ts, i) => {
-    const lhs = appP(ts, i)
+    const lhs = unaryExpr(ts, i)
     if (!lhs.ok) return lhs
     const op = nl(punctP("*"))(ts, lhs.pos)
     if (!op.ok) return lhs
@@ -752,13 +838,35 @@ const makeExpr = (appP: P<Expr>): P<Expr> => {
     return ok(attachSpan(INFIX_DESUGAR["*"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
   }
   const sumExpr: P<Expr> = (ts, i) => {
-    const lhs = prodExpr(ts, i)
-    if (!lhs.ok) return lhs
-    const op = nl(punctP("+"))(ts, lhs.pos)
-    if (!op.ok) return lhs
-    const rhs = seq(skipNl, sumExpr)(ts, op.pos)
-    if (!rhs.ok) return rhs
-    return ok(attachSpan(INFIX_DESUGAR["+"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
+    const first = prodExpr(ts, i)
+    if (!first.ok) return first
+    const terms: Expr[] = [first.v]
+    const ops: string[] = []
+    let pos = first.pos
+    for (;;) {
+      const op = addOpP(ts, pos)
+      if (!op.ok) break
+      const rhs = seq(skipNl, prodExpr)(ts, op.pos)
+      if (!rhs.ok) return rhs
+      ops.push(op.v)
+      terms.push(rhs.v[1])
+      pos = rhs.pos
+    }
+    if (ops.length === 0) return first
+    // Pure `+` chains stay right-associative (`A + B + C` = `Either(A, Either(B, C))`);
+    // chains containing `-` or `++` associate left-to-right (`10 - 3 - 2` = `5`).
+    if (ops.every(o => o === "+")) {
+      let acc = terms[terms.length - 1]
+      for (let k = ops.length - 1; k >= 0; k--) {
+        acc = attachSpan(INFIX_DESUGAR["+"](terms[k], acc), spanBetween(ts, i, pos))
+      }
+      return ok(acc, pos)
+    }
+    let acc = terms[0]
+    for (let k = 0; k < ops.length; k++) {
+      acc = attachSpan(INFIX_DESUGAR[ops[k]](acc, terms[k + 1]), spanBetween(ts, i, pos))
+    }
+    return ok(acc, pos)
   }
   const cmpExpr: P<Expr> = (ts, i) => {
     const lhs = sumExpr(ts, i)
@@ -766,9 +874,9 @@ const makeExpr = (appP: P<Expr>): P<Expr> => {
     const op = cmpOpP(ts, lhs.pos)
     if (!op.ok) return lhs
     const rhs = seq(skipNl, sumExpr)(ts, op.pos)
-    if (!rhs.ok) return rhs
+    if (!rhs.ok) return op.v === ">" ? lhs : rhs
     const more = cmpOpP(ts, rhs.pos)
-    if (more.ok) throw new Error(`parse: comparison operators (==, !=) are non-associative — parenthesize`)
+    if (more.ok) throw new Error(`parse: comparison operators (==, !=, <, <=, >, >=) are non-associative — parenthesize`)
     return ok(attachSpan(INFIX_DESUGAR[op.v](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
   }
   const andExpr: P<Expr> = (ts, i) => {
@@ -789,12 +897,27 @@ const makeExpr = (appP: P<Expr>): P<Expr> => {
     if (!rhs.ok) return rhs
     return ok(attachSpan(INFIX_DESUGAR["||"](lhs.v, rhs.v[1]), spanBetween(ts, i, rhs.pos)), rhs.pos)
   }
+  const pipeExpr: P<Expr> = (ts, i) => {
+    const first = orExpr(ts, i)
+    if (!first.ok) return first
+    let acc = first.v
+    let pos = first.pos
+    for (;;) {
+      const op = nl(punctP("|>"))(ts, pos)
+      if (!op.ok) break
+      const rhs = seq(skipNl, orExpr)(ts, op.pos)
+      if (!rhs.ok) return rhs
+      acc = attachSpan(INFIX_DESUGAR["|>"](acc, rhs.v[1]), spanBetween(ts, i, rhs.pos))
+      pos = rhs.pos
+    }
+    return ok(acc, pos)
+  }
   const pathExpr: P<Expr> = (ts, i) => {
-    const lhs = orExpr(ts, i)
+    const lhs = pipeExpr(ts, i)
     if (!lhs.ok) return lhs
     const op = pathOpP(ts, lhs.pos)
     if (!op.ok) return lhs
-    const rhs = seq(skipNl, orExpr)(ts, op.pos)
+    const rhs = seq(skipNl, pipeExpr)(ts, op.pos)
     if (!rhs.ok) return rhs
     const more = pathOpP(ts, rhs.pos)
     if (more.ok) throw new Error(`parse: path operator (<->) is non-associative — parenthesize`)
@@ -959,10 +1082,84 @@ const wrapPatDestructs = (destructs: { tmp: string; pat: TuplePat[] }[], body: E
 }
 
 // Pattern shared by `match` arms and `if let`:
-//   `[Enum.]Ctor` | `[Enum.]Ctor b0 b1` | `[Enum.]Ctor(b0, (a, b))` | `_`
+//   - `[Enum.]Ctor` | `[Enum.]Ctor b0 b1` | `[Enum.]Ctor(b0, (a, b))` | `_`
+//   - literal: `0`, `'a'`, `"Add"` (`kind: "lit"`)
+//   - list: `[]` (`kind: "listNil"`), `[h, ...t]` / `[a, b, ...t]` (`kind: "listCons"`)
+//   - Nat successor: `succ(k)` (`kind: "natSucc"`)
 // Each binder may be `_` or a nested tuple `(a, (b, c))`. `pat` is the constructor tag string (`_` = wildcard).
-export type Arm = { pat: string; enumType?: string; binders: string[]; body: Expr }
-const patP: P<{ pat: string; enumType?: string; binders: string[]; destructs: { tmp: string; pat: TuplePat[] }[] }> = (ts, i) => {
+export type Arm = {
+  pat: string
+  enumType?: string
+  kind?: "lit" | "natSucc" | "listNil" | "listCons"
+  litVal?: Expr
+  binders: string[]
+  body: Expr
+}
+type ParsedPat = {
+  pat: string
+  enumType?: string
+  kind?: "lit" | "natSucc" | "listNil" | "listCons"
+  litVal?: Expr
+  binders: string[]
+  destructs: { tmp: string; pat: TuplePat[] }[]
+}
+const patP: P<ParsedPat> = (ts, i) => {
+  // Literal patterns: numeric / char (`0`, `'a'`) or string (`"Add"`)
+  if (ts[i]?.t === "num") {
+    const v = (ts[i] as { v: number }).v
+    return ok({ pat: String(v), kind: "lit", litVal: { tag: "num", value: v }, binders: [], destructs: [] }, i + 1)
+  }
+  if (ts[i]?.t === "str") {
+    const v = (ts[i] as { v: string }).v
+    return ok({ pat: JSON.stringify(v), kind: "lit", litVal: { tag: "str", value: v }, binders: [], destructs: [] }, i + 1)
+  }
+  // List patterns: `[]` or `[h, ...t]` (or `[a, b, ...t]`)
+  if (ts[i]?.t === "punct" && (ts[i] as any).v === "[") {
+    let pos = i + 1
+    while (ts[pos]?.t === "nl") pos++
+    if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "]") {
+      return ok({ pat: "[]", kind: "listNil", binders: [], destructs: [] }, pos + 1)
+    }
+    const heads: TuplePat[] = []
+    let tailSlot: TuplePat | null = null
+    for (;;) {
+      while (ts[pos]?.t === "nl") pos++
+      if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "...") {
+        pos++
+        while (ts[pos]?.t === "nl") pos++
+        const tr = tuplePatElemP(ts, pos)
+        if (!tr.ok) return tr
+        tailSlot = tr.v
+        pos = tr.pos
+        while (ts[pos]?.t === "nl") pos++
+        const close = punctP("]")(ts, pos)
+        if (!close.ok) return close
+        pos = close.pos
+        break
+      }
+      const el = tuplePatElemP(ts, pos)
+      if (!el.ok) return el
+      heads.push(el.v)
+      pos = el.pos
+      while (ts[pos]?.t === "nl") pos++
+      if (ts[pos]?.t === "punct" && (ts[pos] as any).v === ",") { pos++; continue }
+      return err("list pattern expects ', ...rest]' (e.g. '[h, ...t]') or '[]'", pos)
+    }
+    if (heads.length === 0 || tailSlot === null) return err("list cons pattern needs at least one head element and '...tail'", i)
+    const slots: TuplePat[] = [...heads, tailSlot]
+    const binders: string[] = []
+    const destructs: { tmp: string; pat: TuplePat[] }[] = []
+    for (let k = 0; k < slots.length; k++) {
+      const s = slots[k]
+      if (typeof s === "string") binders.push(s)
+      else {
+        const tmp = `__pb_${i}_${k}`
+        binders.push(tmp)
+        destructs.push({ tmp, pat: s })
+      }
+    }
+    return ok({ pat: "[...]", kind: "listCons", binders, destructs }, pos)
+  }
   const first = idP(ts, i)
   if (!first.ok) return first
   let pos = first.pos
@@ -1011,6 +1208,9 @@ const patP: P<{ pat: string; enumType?: string; binders: string[]; destructs: { 
       destructs.push({ tmp, pat: s })
     }
   }
+  if (!enumType && pat === "succ" && binders.length === 1) {
+    return ok({ pat, kind: "natSucc", binders, destructs }, pos)
+  }
   return ok(enumType ? { pat, enumType, binders, destructs } : { pat, binders, destructs }, pos)
 }
 
@@ -1020,12 +1220,11 @@ const matchArmP: P<Arm> = nl((ts, i) => {
   const r = seq(nl(punctP("=>")), skipNl, lazy(() => matchExpr))(ts, p.pos)
   if (!r.ok) return r
   const body = wrapPatDestructs(p.v.destructs, r.v[2])
-  return ok(
-    p.v.enumType
-      ? { pat: p.v.pat, enumType: p.v.enumType, binders: p.v.binders, body }
-      : { pat: p.v.pat, binders: p.v.binders, body },
-    r.pos,
-  )
+  const arm: Arm = { pat: p.v.pat, binders: p.v.binders, body }
+  if (p.v.enumType) arm.enumType = p.v.enumType
+  if (p.v.kind) arm.kind = p.v.kind
+  if (p.v.litVal) arm.litVal = p.v.litVal
+  return ok(arm, r.pos)
 })
 
 // Coproduct match: `match c { V1 x => b1; V2 y => b2 }` parses to a `match`
@@ -1188,18 +1387,19 @@ const makeIfLet = (condP: () => P<Expr>, condStopP: () => P<Expr>, bodyP: () => 
     thenBody = r.v[2]; elseBody = r.v[5]; endPos = r.pos
   }
   const wrappedThen = wrapPatDestructs(pat.destructs, thenBody)
-  const arm: Arm = pat.enumType
-    ? { pat: pat.pat, enumType: pat.enumType, binders: pat.binders, body: wrappedThen }
-    : { pat: pat.pat, binders: pat.binders, body: wrappedThen }
+  const arm: Arm = { pat: pat.pat, binders: pat.binders, body: wrappedThen }
+  if (pat.enumType) arm.enumType = pat.enumType
+  if (pat.kind) arm.kind = pat.kind
+  if (pat.litVal) arm.litVal = pat.litVal
   return ok(attachSpan({ tag: "match" as const, cond: scrut, arms: [arm, { pat: "_", binders: [], body: elseBody }], ifLet: true }, spanBetween(ts, i, endPos)), endPos)
 }
 const ifP: P<Expr> = alt(makeIfLet(() => app, () => condApp, () => matchExpr, () => ifP), makeIf(() => app, () => condApp, () => matchExpr, () => ifP))
 const lineIfP: P<Expr> = alt(makeIfLet(() => lineApp, () => lineCondApp, () => lineExpr, () => lineIfP), makeIf(() => lineApp, () => lineCondApp, () => lineExpr, () => lineIfP))
 
-// Build the leaf-based cons-chain `t e1 (t e2 (... t))` — cons = `t a b` (fork),
+// Build the leaf-based cons-chain `t e1 (t e2 (... tail))` — cons = `t a b` (fork),
 // nil = leaf — matching the library's cons/nil (§2.6 arrays).
-function mkConsChain(elems: Expr[]): Expr {
-  let acc: Expr = { tag: "leaf" }
+function mkConsChain(elems: Expr[], tail: Expr = { tag: "leaf" }): Expr {
+  let acc: Expr = tail
   for (let k = elems.length - 1; k >= 0; k--)
     acc = { tag: "app", f: { tag: "app", f: { tag: "leaf" }, x: elems[k] }, x: acc }
   return acc
@@ -1210,7 +1410,7 @@ const listLiterals = new WeakSet<Expr>()
 export const isListLiteral = (e: Expr): boolean => listLiterals.has(e)
 const markListLiteral = (e: Expr): Expr => { listLiterals.add(e); return e }
 
-// Array literal: [ e1, e2, ... ] (comma- or newline-separated). Empty `[]` is nil.
+// Array literal: `[ e1, e2, ... ]` or cons spread `[ h, ...t ]`. Empty `[]` is nil.
 const arrayP: P<Expr> = (ts, i) => {
   const open = punctP("[")(ts, i)
   if (!open.ok) return open
@@ -1218,17 +1418,42 @@ const arrayP: P<Expr> = (ts, i) => {
   while (ts[pos].t === "nl") pos++
   if (ts[pos].t === "punct" && (ts[pos] as any).v === "]")
     return ok(markListLiteral({ tag: "leaf" }), pos + 1)
-  const elemsR = sepBy1(nl(lazy(() => expr)), commaP)(ts, pos)
-  if (!elemsR.ok) return elemsR
-  pos = elemsR.pos
+  const elems: Expr[] = []
+  let spreadTail: Expr = { tag: "leaf" }
+  for (;;) {
+    while (ts[pos].t === "nl") pos++
+    if (ts[pos].t === "punct" && (ts[pos] as any).v === "...") {
+      const tailR = lazy(() => expr)(ts, pos + 1)
+      if (!tailR.ok) return tailR
+      spreadTail = tailR.v
+      pos = tailR.pos
+      while (ts[pos].t === "nl") pos++
+      break
+    }
+    const elR = lazy(() => expr)(ts, pos)
+    if (!elR.ok) return elR
+    elems.push(elR.v)
+    pos = elR.pos
+    const sep = commaP(ts, pos)
+    if (sep.ok) {
+      pos = sep.pos
+      while (ts[pos].t === "nl") pos++
+      if (ts[pos].t === "punct" && (ts[pos] as any).v === "]") break
+      continue
+    }
+    break
+  }
   while (ts[pos].t === "nl") pos++
   const close = punctP("]")(ts, pos)
   if (!close.ok) return close
-  return ok(markListLiteral(mkConsChain(elemsR.v)), close.pos)
+  return ok(markListLiteral(mkConsChain(elems, spreadTail)), close.pos)
 }
 
-// sumVariant = IDENT (":" expr)? — `Tag : T` is a single-arg variant, `Tag` is
-// nullary. The payload type is a full `expr` (newlines are insignificant inside
+// Expression parser inside `< Tag : T, ... >` where bare `>` closes the sum type rather than infix `>`.
+const sumTypeExpr: P<Expr> = makeExpr(app, false)
+
+// sumVariant = IDENT (":" sumTypeExpr)? — `Tag : T` is a single-arg variant, `Tag` is
+// nullary. The payload type is a full `sumTypeExpr` (newlines are insignificant inside
 // `<…>`, like array elements), compiled in TYPE position by the desugar.
 const sumVariantP: P<SumVariant> = nl((ts, i) => {
   if (ts[i].t === "id" && (ts[i] as any).v === "_") return err(`sum variant cannot be '_'`, i)
@@ -1244,7 +1469,7 @@ const sumVariantP: P<SumVariant> = nl((ts, i) => {
     // `[A, B]` after the colon is a positional slot LIST, not one payload of list type.
     const slots = slotListP(ts, p2)
     if (slots.ok) return ok({ name, type: null, types: slots.v }, slots.pos)
-    const one = seq(skipNl, lazy(() => expr))(ts, colon.pos)
+    const one = seq(skipNl, lazy(() => sumTypeExpr))(ts, colon.pos)
     if (one.ok) { type = one.v[1] as Expr; pos = one.pos }
   }
   return ok({ name, type }, pos)
@@ -1512,7 +1737,39 @@ const bracedPunP: P<RecMember> = (ts, i) => {
   return err("bare identifier is not a member (pun needs ';', ',', newline, or '}')", i)
 }
 
-const bracedMemberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(bracedLetP, bracedOpenP, bracedBindP, bracedFieldMemberP, bracedEquationP, bracedPunP))
+// Standalone `i++` / `i--` block statements: lexical rebinding sugar for
+// `let i := i + 1` / `let i := i - 1` (pure shadow rebind, zero mutation).
+const bracedIncDecP: P<RecMember> = (ts, i) => {
+  const idR = idP(ts, i)
+  if (!idR.ok || idR.v === "_") return err("expected identifier before ++/--", i)
+  const tok = ts[idR.pos]
+  if (!(tok?.t === "punct" && ((tok as any).v === "++" || (tok as any).v === "--")))
+    return err("expected ++ or --", idR.pos)
+  const op = (tok as any).v as "++" | "--"
+  const sepR = semiP(ts, idR.pos + 1)
+  if (!sepR.ok) return sepR
+  const body = op === "++"
+    ? INFIX_DESUGAR["+"]({ tag: "var", name: idR.v }, { tag: "num", value: 1 })
+    : INFIX_DESUGAR["-"]({ tag: "var", name: idR.v }, { tag: "num", value: 1 })
+  return ok({ tag: "let" as const, name: idR.v, type: null, body: attachSpan(body, spanBetween(ts, i, idR.pos + 1)) }, sepR.pos)
+}
+
+// Bare discard statement inside a monadic `<-` block: `expr;` (when not the final
+// expression before `}`) desugars to `_ <- expr;`.
+const bracedDiscardBindP: P<RecMember> = (ts, i) => {
+  const eR = lazy(() => lineExpr)(ts, i)
+  if (!eR.ok) return eR
+  const sepR = semiP(ts, eR.pos)
+  if (!sepR.ok) return sepR
+  let next = sepR.pos
+  while (ts[next]?.t === "nl") next++
+  if (!ts[next] || (ts[next].t === "punct" && (ts[next] as any).v === "}"))
+    return err("final expression of block is not a discard bind", i)
+  return ok({ tag: "bind" as const, name: "_", expr: eR.v }, sepR.pos)
+}
+
+const bracedMemberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(bracedLetP, bracedOpenP, bracedBindP, bracedIncDecP, bracedFieldMemberP, bracedEquationP, bracedPunP))
+const bracedBindBlockMemberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(bracedLetP, bracedOpenP, bracedBindP, bracedIncDecP, bracedDiscardBindP))
 
 // A lexical `let V := < Tag : T, … >` (possibly parameterized) also binds each
 // variant's constructor, as extra lets right after it: nullary `Tag := inj "Tag" t`,
@@ -1550,13 +1807,43 @@ const expandSumLetCtors = (members: RecMember[]): RecMember[] => {
   return out
 }
 
+// Tracks nesting inside monadic `<-` blocks so nested `if`/`match` branches
+// (e.g. `if (k == "num") { eat; pure(...) }`) also allow bare discard statements.
+let bindBlockDepth = 0
+
+// True if a brace body contains a top-level record field (`name := ...` not preceded by `let`).
+function scanForRecordFieldInBlock(ts: Tok[], q: number): boolean {
+  let depth = 0
+  let prevId = ""
+  while (q < ts.length && ts[q].t !== "eof") {
+    const tk = ts[q]
+    if (tk.t === "punct") {
+      const v = (tk as any).v
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
+      else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
+      else if (depth === 0 && v === ":=" && prevId !== "let") return true
+      if (depth === 0 && (v === ";" || v === ",")) prevId = ""
+    } else if (depth === 0 && tk.t === "id") {
+      if (prevId === "") prevId = (tk as any).v
+    } else if (depth === 0 && tk.t === "nl") {
+      prevId = ""
+    }
+    q++
+  }
+  return false
+}
+
 // Unified braced body parser: handles blocks, recValues, and mixed members.
 // Parses members (let/test/open/field). Then:
 //   - If any `:=` field found → recValue (fields are exports, lets are private stmts)
 //   - If no `:=` field and trailing expr → block (desugar as App(Binder, ...))
 //   - If no `:=` field and no trailing expr → empty recValue
 const unifiedBracedInner: P<Expr> = (ts, startPos) => {
-  const membersR = many(bracedMemberP)(ts, startPos)
+  const isBindBlock = scanForBindInBlock(ts, startPos)
+    || (bindBlockDepth > 0 && !scanForRecordFieldInBlock(ts, startPos))
+  if (isBindBlock) bindBlockDepth++
+  try {
+  const membersR = many(isBindBlock ? bracedBindBlockMemberP : bracedMemberP)(ts, startPos)
   if (!membersR.ok) return membersR
   const flatMembers: RecMember[] = []
   for (const m of membersR.v) {
@@ -1686,6 +1973,9 @@ const unifiedBracedInner: P<Expr> = (ts, startPos) => {
     }
   }
   return ok(result, pos)
+  } finally {
+    if (isBindBlock) bindBlockDepth--
+  }
 }
 
 
@@ -1842,17 +2132,35 @@ function scanForBind(ts: Tok[], q: number): boolean {
   return false
 }
 
+// Scan an entire brace body at depth 0 for a `<-` bind (allows bare discard
+// statements like `sym("{"); x <- p_expr; sym("}"); pure(x)` before the first `<-`).
+function scanForBindInBlock(ts: Tok[], q: number): boolean {
+  let depth = 0
+  while (q < ts.length && ts[q].t !== "eof") {
+    if (ts[q].t === "punct") {
+      const v = (ts[q] as any).v
+      if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
+      else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
+      else if (depth === 0 && v === "<-") return true
+    }
+    q++
+  }
+  return false
+}
+
 // Peek at tokens after "{" to classify the braced content. Decision order:
 //   bare `lhs = rhs` member anywhere       → recValue (block carrying an equation/test)
+//   depth-0 `<-` anywhere in block         → recValue (monadic block)
 //   `_ :`                                  → recTypeOrBinder; any other `_ …` → binder
 //   `x }` / `x ,`                          → binder (parameter list)
-//   `let x` / `x :=` / `x <-`              → recValue (member vocabulary opens a body)
+//   `let x` / `x :=` / `x <-` / `x++` / `x--` → recValue (member vocabulary opens a body)
 //   `x : T` with a `:=` later in the member → recValue (typed field), else recTypeOrBinder
 //   `x ;` / `x NL id` with a later `:=`    → recValue (leading field pun)
 //   anything else                          → binder
 // "recTypeOrBinder" is settled by the caller: a following `->` reparses as binder.
 function classifyBracedContent(ts: Tok[], pos: number): "recValue" | "binder" | "recTypeOrBinder" {
   if (scanForBareEq(ts, pos)) return "recValue" // an equation member → block/recValue body
+  if (scanForBindInBlock(ts, pos)) return "recValue" // monadic `<-` block (even if preceded by discard stmt)
   let p = pos
   while (ts[p].t === "nl") p++
   // `#name := v` — a face-marked field can only head a record value.
@@ -1873,7 +2181,7 @@ function classifyBracedContent(ts: Tok[], pos: number): "recValue" | "binder" | 
     // `let x …` or `let (a, b) := …` — a braced `let` member ({ let, x } binder commas and a lone
     // `{let}` param are caught by the puncts above).
     if (name === "let" && (ts[p].t === "id" || (ts[p].t === "punct" && (ts[p] as any).v === "("))) return "recValue"
-    if (ts[p].t === "punct" && (ts[p] as any).v === ":=") return "recValue"
+    if (ts[p].t === "punct" && ((ts[p] as any).v === ":=" || (ts[p] as any).v === "++" || (ts[p] as any).v === "--")) return "recValue"
     // `name <- e` — the arrow (bind) member opens a block body.
     if (ts[p].t === "punct" && (ts[p] as any).v === "<-") return "recValue"
     if (ts[p].t === "punct" && (ts[p] as any).v === ":") {

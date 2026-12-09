@@ -69,19 +69,25 @@ raw xir_eval_bin :: {op : XBinOp, a : U64, b : U64} -> U64 :=>
 	}
 
 raw let rec xir_pad_env := {xs, n} =>
-	if (is_zero(n)) { [] }
-	else if (xs.is_nil) { cons(U64.zero, xir_pad_env([], nat_pred(n))) }
-	else { cons(xs.head, xir_pad_env(xs.tail, nat_pred(n))) }
+	match n {
+		0 => [],
+		succ(k) =>
+			match xs {
+				[] => [U64.zero, ...xir_pad_env([], k)],
+				[h, ...tl] => [h, ...xir_pad_env(tl, k)],
+			},
+	}
 
 raw mutual {
 	let xir_eval_args := {xs, env, cur_mem, acc_rev} =>
-		if (xs.is_nil) { XIrStep.Tail(raw_rev(acc_rev), cur_mem) }
-		else {
-			match xir_eval_expr(xs.head, env, cur_mem) {
-				Val(v, mem1) => xir_eval_args(xs.tail, env, mem1, cons(v, acc_rev)),
-				Err(st) => XIrStep.Err(st),
-				_ => XIrStep.Err(XStatus.BadPc),
-			}
+		match xs {
+			[] => XIrStep.Tail(raw_rev(acc_rev), cur_mem),
+			[h, ...tl] =>
+				match xir_eval_expr(h, env, cur_mem) {
+					Val(v, mem1) => xir_eval_args(tl, env, mem1, [v, ...acc_rev]),
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
 		}
 
 	let xir_eval_expr := {expr, env, mem} =>
@@ -151,14 +157,15 @@ raw let xir_mk_env := {a, m} =>
 
 /// Run an `XIr` body from an explicit environment and memory for up to `fuel` iterations.
 raw rec xir_run :: {body : XIr, env : List(U64), mem : List(U64), fuel : Nat} -> XStatus :=>
-	if (is_zero(fuel)) { XStatus.Fuel }
-	else {
-		match xir_eval_expr(body, env, mem) {
-			Val(v, mem1) => XStatus.Done(v, mem1),
-			Tail(new_args, mem1) => xir_run(body, xir_mk_env(new_args, mem1), mem1, nat_pred(fuel)),
-			Err(st) => st,
-			_ => XStatus.BadPc,
-		}
+	match fuel {
+		0 => XStatus.Fuel,
+		succ(rem) =>
+			match xir_eval_expr(body, env, mem) {
+				Val(v, mem1) => XStatus.Done(v, mem1),
+				Tail(new_args, mem1) => xir_run(body, xir_mk_env(new_args, mem1), mem1, rem),
+				Err(st) => st,
+				_ => XStatus.BadPc,
+			},
 	}
 
 /// Evaluate an `XIr` function body with up to 4 initial arguments, linear `mem`, and loop `fuel`.
@@ -168,35 +175,37 @@ raw xir_eval :: {body : XIr, args : List(U64), mem : List(U64), fuel : Nat} -> X
 // ---- 3. Pure-Disp `XIr -> List(XInstr)` lowering
 
 raw let x86_slot_reg := {slot} =>
-	if (is_zero(slot)) { Reg.RDI }
-	else if (slot == 1) { Reg.RSI }
-	else if (slot == 2) { Reg.RDX }
-	else if (slot == 3) { Reg.RCX }
-	else if (slot == 4) { Reg.R11 }
-	else { Reg.R9 }
+	match slot {
+		0 => Reg.RDI,
+		1 => Reg.RSI,
+		2 => Reg.RDX,
+		3 => Reg.RCX,
+		4 => Reg.R11,
+		_ => Reg.R9,
+	}
 
 raw let x86_emit_cmp_bool := {neg_cc, pc} =>
-	pair(raw_nat_add(pc, 4), [
+	(pc + 4, [
 		XInstr.Cmp(Reg.RAX, Reg.R10),
 		XInstr.MovImm(Reg.RAX, U64.zero),
-		XInstr.Jcc(neg_cc, raw_nat_add(pc, 4)),
+		XInstr.Jcc(neg_cc, pc + 4),
 		XInstr.MovImm(Reg.RAX, U64.one)
 	])
 
 /// Emit x86-64 instructions for `RAX := RAX op R10`, returning `(next_pc, instrs)`.
 raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
 	match op {
-		Add => pair(succ(pc), [XInstr.Add(Reg.RAX, Reg.R10)]),
-		Sub => pair(succ(pc), [XInstr.Sub(Reg.RAX, Reg.R10)]),
-		Mul => pair(succ(pc), [XInstr.IMul(Reg.RAX, Reg.R10)]),
-		And => pair(succ(pc), [XInstr.And(Reg.RAX, Reg.R10)]),
-		Or  => pair(succ(pc), [XInstr.Or(Reg.RAX, Reg.R10)]),
-		Xor => pair(succ(pc), [XInstr.Xor(Reg.RAX, Reg.R10)]),
-		Shl => pair(raw_nat_add(pc, 4), [
+		Add => (pc + 1, [XInstr.Add(Reg.RAX, Reg.R10)]),
+		Sub => (pc + 1, [XInstr.Sub(Reg.RAX, Reg.R10)]),
+		Mul => (pc + 1, [XInstr.IMul(Reg.RAX, Reg.R10)]),
+		And => (pc + 1, [XInstr.And(Reg.RAX, Reg.R10)]),
+		Or  => (pc + 1, [XInstr.Or(Reg.RAX, Reg.R10)]),
+		Xor => (pc + 1, [XInstr.Xor(Reg.RAX, Reg.R10)]),
+		Shl => (pc + 4, [
 			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
 			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
 		]),
-		Shr => pair(raw_nat_add(pc, 4), [
+		Shr => (pc + 4, [
 			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
 			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
 		]),
@@ -205,66 +214,64 @@ raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
 		LeU => x86_emit_cmp_bool(Cond.A, pc),
 		LtS => x86_emit_cmp_bool(Cond.GE, pc),
 		LeS => x86_emit_cmp_bool(Cond.G, pc),
-		_   => pair(succ(pc), [XInstr.Nop]),
+		_   => (pc + 1, [XInstr.Nop]),
 	}
 
 raw let rec x86_pop_args_rev := {idx, acc} =>
-	if (is_zero(idx)) { acc }
-	else {
-		let slot := nat_pred(idx)
-		x86_pop_args_rev(slot, cons(XInstr.Pop(x86_slot_reg(slot)), acc))
+	match idx {
+		0 => acc,
+		succ(slot) => x86_pop_args_rev(slot, [XInstr.Pop(x86_slot_reg(slot)), ...acc]),
 	}
 
 raw mutual {
 	let x86_push_args := {xs, cur_pc, chunks_rev} =>
-		if (xs.is_nil) { pair(cur_pc, raw_str_concat(raw_rev(chunks_rev))) }
-		else {
-			let (p1, ce) := x86_lower_expr(xs.head, cur_pc)
-			x86_push_args(xs.tail, succ(p1), cons(append(ce, [XInstr.Push(Reg.RAX)]), chunks_rev))
+		match xs {
+			[] => (cur_pc, raw_str_concat(raw_rev(chunks_rev))),
+			[h, ...tl] => {
+				let (p1, ce) := x86_lower_expr(h, cur_pc)
+				x86_push_args(tl, p1 + 1, [ce ++ [XInstr.Push(Reg.RAX)], ...chunks_rev])
+			},
 		}
 
 	let x86_lower_expr := {expr, pc} =>
 		match expr {
-			Var(slot) => pair(succ(pc), [XInstr.MovReg(Reg.RAX, x86_slot_reg(slot))]),
-			Const(w) => pair(succ(pc), [XInstr.MovImm(Reg.RAX, w)]),
+			Var(slot) => (pc + 1, [XInstr.MovReg(Reg.RAX, x86_slot_reg(slot))]),
+			Const(w) => (pc + 1, [XInstr.MovImm(Reg.RAX, w)]),
 			Bin(op, lhs, rhs) => {
 				let (pc1, c_lhs) := x86_lower_expr(lhs, pc)
-				let (pc2, c_rhs) := x86_lower_expr(rhs, succ(pc1))
-				let (pc3, c_op) := x86_emit_binop(op, raw_nat_add(pc2, 2))
-				let code := append(c_lhs, cons(XInstr.Push(Reg.RAX),
-					append(c_rhs, cons(XInstr.MovReg(Reg.R10, Reg.RAX),
-						cons(XInstr.Pop(Reg.RAX), c_op)))))
-				pair(pc3, code)
+				let (pc2, c_rhs) := x86_lower_expr(rhs, pc1 + 1)
+				let (pc3, c_op) := x86_emit_binop(op, pc2 + 2)
+				let code := c_lhs ++ [XInstr.Push(Reg.RAX), ...c_rhs]
+					++ [XInstr.MovReg(Reg.R10, Reg.RAX), XInstr.Pop(Reg.RAX), ...c_op]
+				(pc3, code)
 			},
 			If(c, th, el) => {
 				let (pc1, c_cond) := x86_lower_expr(c, pc)
-				let (pc2, c_th) := x86_lower_expr(th, raw_nat_add(pc1, 2))
-				let else_pc := succ(pc2)
+				let (pc2, c_th) := x86_lower_expr(th, pc1 + 2)
+				let else_pc := pc2 + 1
 				let (end_pc, c_el) := x86_lower_expr(el, else_pc)
-				let code := append(c_cond, cons(XInstr.Test(Reg.RAX, Reg.RAX),
-					cons(XInstr.Jcc(Cond.E, else_pc),
-						append(c_th, cons(XInstr.Jmp(end_pc), c_el)))))
-				pair(end_pc, code)
+				let code := c_cond ++ [XInstr.Test(Reg.RAX, Reg.RAX), XInstr.Jcc(Cond.E, else_pc), ...c_th]
+					++ [XInstr.Jmp(end_pc), ...c_el]
+				(end_pc, code)
 			},
 			Let(slot, rhs, body) => {
 				let (pc1, c_rhs) := x86_lower_expr(rhs, pc)
-				let (pc2, c_body) := x86_lower_expr(body, succ(pc1))
-				let code := append(c_rhs, cons(XInstr.MovReg(x86_slot_reg(slot), Reg.RAX), c_body))
-				pair(pc2, code)
+				let (pc2, c_body) := x86_lower_expr(body, pc1 + 1)
+				(pc2, c_rhs ++ [XInstr.MovReg(x86_slot_reg(slot), Reg.RAX), ...c_body])
 			},
 			MemLoad(idx_e) => {
 				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
-				let code := append(c_idx, [
+				let code := c_idx ++ [
 					XInstr.ShlImm(Reg.RAX, 3),
 					XInstr.Add(Reg.RAX, Reg.R8),
 					XInstr.Load(Reg.RAX, Reg.RAX, 0)
-				])
-				pair(raw_nat_add(pc1, 3), code)
+				]
+				(pc1 + 3, code)
 			},
 			MemStore(idx_e, val_e, body) => {
 				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
-				let (pc2, c_val) := x86_lower_expr(val_e, succ(pc1))
-				let (pc3, c_body) := x86_lower_expr(body, raw_nat_add(pc2, 5))
+				let (pc2, c_val) := x86_lower_expr(val_e, pc1 + 1)
+				let (pc3, c_body) := x86_lower_expr(body, pc2 + 5)
 				let store_seq := [
 					XInstr.MovReg(Reg.R10, Reg.RAX),
 					XInstr.Pop(Reg.RAX),
@@ -272,42 +279,41 @@ raw mutual {
 					XInstr.Add(Reg.RAX, Reg.R8),
 					XInstr.Store(Reg.RAX, 0, Reg.R10)
 				]
-				let code := append(c_idx, cons(XInstr.Push(Reg.RAX),
-					append(c_val, append(store_seq, c_body))))
-				pair(pc3, code)
+				(pc3, c_idx ++ [XInstr.Push(Reg.RAX), ...c_val] ++ store_seq ++ c_body)
 			},
 			TailCall(arg_exprs) => {
 				let (pc1, c_push) := x86_push_args(arg_exprs, pc, [])
 				let arity := raw_len(arg_exprs)
 				let c_pops := raw_rev(x86_pop_args_rev(arity, []))
-				let pc2 := succ(raw_nat_add(pc1, arity))
-				pair(pc2, append(c_push, append(c_pops, [XInstr.Jmp(0)])))
+				(pc1 + arity + 1, c_push ++ c_pops ++ [XInstr.Jmp(0)])
 			},
-			_ => pair(succ(pc), [XInstr.Nop]),
+			_ => (pc + 1, [XInstr.Nop]),
 		}
 }
 
 /// Lower an `XIr` function body into a standalone x86-64 `List(XInstr)` ending in `Ret`.
 raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
 	let (_, code) := x86_lower_expr(body, 0)
-	append(code, [XInstr.Ret])
+	code ++ [XInstr.Ret]
 }
 
 // ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/wasm/fo_compiler.disp`) -> `XIr`
 
 raw let fo_op_to_xbin := {op} =>
-	if (op == "add") { Some(XBinOp.Add) }
-	else if (op == "sub") { Some(XBinOp.Sub) }
-	else if (op == "mul") { Some(XBinOp.Mul) }
-	else if (op == "bit_and") { Some(XBinOp.And) }
-	else if (op == "bit_or") { Some(XBinOp.Or) }
-	else if (op == "bit_xor") { Some(XBinOp.Xor) }
-	else if (op == "shl") { Some(XBinOp.Shl) }
-	else if (op == "shr_u") { Some(XBinOp.Shr) }
-	else if (op == "eq") { Some(XBinOp.Eq) }
-	else if (op == "lt_u") { Some(XBinOp.LtU) }
-	else if (op == "le_u") { Some(XBinOp.LeU) }
-	else { None }
+	match op {
+		"add"     => Some(XBinOp.Add),
+		"sub"     => Some(XBinOp.Sub),
+		"mul"     => Some(XBinOp.Mul),
+		"bit_and" => Some(XBinOp.And),
+		"bit_or"  => Some(XBinOp.Or),
+		"bit_xor" => Some(XBinOp.Xor),
+		"shl"     => Some(XBinOp.Shl),
+		"shr_u"   => Some(XBinOp.Shr),
+		"eq"      => Some(XBinOp.Eq),
+		"lt_u"    => Some(XBinOp.LtU),
+		"le_u"    => Some(XBinOp.LeU),
+		_         => None,
+	}
 
 raw mutual {
 	let fo_args_to_xir := {xs, acc_rev} =>
