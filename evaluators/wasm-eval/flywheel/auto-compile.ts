@@ -294,12 +294,73 @@ function freeVarsCir(e: CoreExpr, bound: Set<string>, out: Set<string>): void {
   freeVarsCir(e.body, next, out)
 }
 
-function substVar(e: CoreExpr, from: string, to: CoreExpr): CoreExpr {
+let alphaFreshId = 0
+
+function substVar(e: CoreExpr, from: string, to: CoreExpr, toFree?: Set<string>): CoreExpr {
   if (e.tag === "lit") return e
   if (e.tag === "var") return e.name === from ? to : e
-  if (e.tag === "app") return { tag: "app", f: substVar(e.f, from, to), x: substVar(e.x, from, to) }
+  if (e.tag === "app") return { tag: "app", f: substVar(e.f, from, to, toFree), x: substVar(e.x, from, to, toFree) }
   if (e.x === from) return e
-  return { tag: "lam", x: e.x, body: substVar(e.body, from, to) }
+  let fv = toFree
+  if (!fv) {
+    fv = new Set<string>()
+    freeVarsCir(to, new Set(), fv)
+  }
+  if (fv.has(e.x)) {
+    const freshName = `__a${alphaFreshId++}_${e.x}`
+    const renamed = substVar(e.body, e.x, { tag: "var", name: freshName }, new Set([freshName]))
+    return { tag: "lam", x: freshName, body: substVar(renamed, from, to, fv) }
+  }
+  return { tag: "lam", x: e.x, body: substVar(e.body, from, to, fv) }
+}
+
+function coreExprSize(e: CoreExpr, limit: number): number {
+  if (limit <= 0) return 1
+  if (e.tag === "lit" || e.tag === "var") return 1
+  if (e.tag === "lam") return 1 + coreExprSize(e.body, limit - 1)
+  const l = coreExprSize(e.f, limit - 1)
+  return 1 + l + coreExprSize(e.x, limit - 1 - l)
+}
+
+function coreContainsLit(e: CoreExpr, handle: number | undefined): boolean {
+  if (handle === undefined) return false
+  if (e.tag === "lit") return (e.t as unknown as number) === handle
+  if (e.tag === "var") return false
+  if (e.tag === "lam") return coreContainsLit(e.body, handle)
+  return coreContainsLit(e.f, handle) || coreContainsLit(e.x, handle)
+}
+
+function isNonRecHOCombinator(e: CoreExpr, fixHandle: number | undefined): { arity: number } | null {
+  if (e.tag !== "lam") return null
+  if (coreContainsLit(e, fixHandle)) return null
+  if (coreExprSize(e, 256) > 256) return null
+  const params = new Set<string>()
+  let cur: CoreExpr = e
+  while (cur.tag === "lam") {
+    params.add(cur.x)
+    cur = cur.body
+  }
+  if (params.size === 0) return null
+  let callsParam = false
+  const scan = (n: CoreExpr, shadowed: Set<string>): void => {
+    if (callsParam) return
+    if (n.tag === "app") {
+      let hd: CoreExpr = n.f
+      while (hd.tag === "app") hd = hd.f
+      if (hd.tag === "var" && params.has(hd.name) && !shadowed.has(hd.name)) {
+        callsParam = true
+        return
+      }
+      scan(n.f, shadowed)
+      scan(n.x, shadowed)
+    } else if (n.tag === "lam") {
+      const next = new Set(shadowed)
+      next.add(n.x)
+      scan(n.body, next)
+    }
+  }
+  scan(cur, new Set())
+  return callsParam ? { arity: params.size } : null
 }
 
 function betaReduceLams(lamExpr: CoreExpr, args: CoreExpr[]): CoreExpr {
@@ -690,7 +751,7 @@ export function extractFoModule(
       }
       const val = lowerExpr(args[0], scope, recs, inlineDepth)
       if (!val) return null
-      const name = head.x === "_" ? fresh("ign") : head.x
+      const name = head.x === "_" || scope.has(head.x) ? fresh(head.x === "_" ? "ign" : head.x) : head.x
       const nextScope = new Set(scope)
       nextScope.add(name)
       let restBody: CoreExpr = head.x === name ? head.body : substVar(head.body, head.x, { tag: "var", name })
@@ -716,6 +777,15 @@ export function extractFoModule(
         const fvsSet = new Set<string>()
         const bound = new Set<string>([selfName, ...innerParams])
         freeVarsCir(innerBody, bound, fvsSet)
+        // Free references to enclosing `recs` (e.g. `mutual` dispatchers) resolve via `childRecs`,
+        // so only their captured variables need to be threaded into this lifted function.
+        for (const v of [...fvsSet]) {
+          const rt = recs.get(v)
+          if (rt) {
+            fvsSet.delete(v)
+            for (const cv of rt.captured) fvsSet.add(cv)
+          }
+        }
         const captured = [...fvsSet].filter(v => scope.has(v))
         if (captured.length !== fvsSet.size) return null
 
@@ -902,15 +972,18 @@ export function extractFoModule(
       if (known) {
         const hasLamArg = args.some(a => a.tag === "lam")
         const unwrapped = unwrapRoot(known.cir)
-        if (hasLamArg && unwrapped.tag === "lam" && inlineDepth < 6) {
+        const nonRecSmall = unwrapped.tag === "lam" && !coreContainsLit(unwrapped, prelude.fix) && coreExprSize(unwrapped, 256) <= 256
+        const maxInline = nonRecSmall ? 64 : 16
+        if (hasLamArg && unwrapped.tag === "lam" && inlineDepth < maxInline) {
           usedHandles.add(h)
           const specialized = betaReduceLams(unwrapped, args)
           const res = lowerExpr(specialized, scope, recs, inlineDepth + 1)
           if (res) return res
         }
         // Specialize peers receiving a bare or partially-applied recursive callback (e.g.
-        // `seed_step(seed_engine(nat_pred(fuel)), ...)` or `run_dispatch(Eval.run, ...)`)
-        // into zero-closure direct-`Call` peer functions!
+        // `seed_step(seed_engine(nat_pred(fuel)), ...)`, `run_dispatch(Eval.run, ...)`, or
+        // hoisted `mutual` branch helpers `__mut_<i>_b<j>(__mut_<i>, __marg)`) into
+        // zero-closure direct-`Call` peer functions before considering beta-inlining!
         if (!hasLamArg && recs.size > 0) {
           for (let k = 0; k < args.length; k++) {
             const pr = matchPartialRecArg(args[k], recs)
@@ -941,6 +1014,17 @@ export function extractFoModule(
               }
             }
             break
+          }
+        }
+        // Also beta-inline small non-recursive higher-order combinators (e.g. `p_alt`, `p_bind`,
+        // `p_map`) even when passed named parser functions instead of inline lambdas.
+        if (!hasLamArg && inlineDepth < 48) {
+          const ho = isNonRecHOCombinator(unwrapped, prelude.fix)
+          if (ho && args.length >= ho.arity) {
+            usedHandles.add(h)
+            const specialized = betaReduceLams(unwrapped, args)
+            const res = lowerExpr(specialized, scope, recs, inlineDepth + 1)
+            if (res) return res
           }
         }
         if (!hasLamArg) {
@@ -1200,6 +1284,7 @@ export function inlineSmallNonRecPeers(
       // into direct self-tail-calls compiled to a zero-stack `W.loop`!
       const isDispatchSpec =
         fns[i].name.includes("__spec_") &&
+        !fns[i].name.startsWith("__mut_") &&
         !edges[i].has(i) &&
         callCounts[i] >= 1 &&
         (callCounts[i] === 1 || (callCounts[i] <= 3 && foExprSize(fns[i].body) <= 600))

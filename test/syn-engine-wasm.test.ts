@@ -5,7 +5,7 @@ import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-comp
 import { emitMultiExportWasm, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { loadTreeDag, type TreeConstPayload } from "../src/eval/wasm-ast.js"
 import { eagerBackend } from "../src/eval/eager.js"
-import { rustEagerNativeAvailable, rustEagerNativeBackend } from "../src/eval/rust-eager-native.js"
+import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import type { Session } from "../src/eval/types.js"
 import type { WasmEvalSession } from "../src/eval/wasm-eval.js"
 
@@ -34,8 +34,8 @@ interface SynManifest {
 describe("Progressive Multi-Lingual Syn VM — Flywheel WASM Compilation", () => {
   it("compiles all 5 pure-Disp VM exports from lib/syntax/vm.disp to valid WebAssembly 1.0 matching Disp eval", () => {
     const session = (
-      rustEagerNativeAvailable()
-        ? rustEagerNativeBackend.createSession({ defaultBudget: 300_000_000 })
+      wasmEvalAvailable()
+        ? wasmEvalBackend.createSession({ defaultBudget: 300_000_000 })
         : eagerBackend.createSession({ defaultBudget: 300_000_000 })
     ) as unknown as Session<number>
 

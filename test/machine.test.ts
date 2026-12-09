@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { resolve } from "node:path"
 import { apply, treeEqual, TREE_TRUE, LEAF, stem, fork, getNativeId, getTreeEqId, getApplyStats, encodeTernary, type Tree } from "../src/core/tree.js"
 import { EagerSession, eagerBackend } from "../src/eval/eager.js"
-import { rustEagerNativeBackend, rustEagerNativeAvailable } from "../src/eval/rust-eager-native.js"
+import { wasmEvalBackend, wasmEvalAvailable } from "../src/eval/wasm-eval.js"
 import type { Session } from "../src/eval/types.js"
 import { parseProgram } from "../src/compile.js"
 
@@ -135,14 +135,14 @@ describe("m_advance intercept", () => {
   })
 })
 
-// The Rust stepper (evaluators/rust-eager/crate/src/machine.rs) against the TypeScript one,
+// The Rust stepper (evaluators/wasm-eval/crate/src/machine.rs) against the TypeScript one,
 // through the dump bridge the backend differentials use: the same program elaborated on a
 // native session, the same random terms loaded from one ternary string, dumps compared.
 // A second native session with the intercept off is the in-language reference on that
 // backend and shows the intercept fired (fewer interactions for the same answer).
-describe.skipIf(!rustEagerNativeAvailable())("m_advance intercept, rust-eager-native", () => {
-  const fast = rustEagerNativeBackend.createSession() as unknown as Session<number>
-  const slow = rustEagerNativeBackend.createSession({ noNativeIntercept: true }) as unknown as Session<number>
+describe.skipIf(!wasmEvalAvailable())("m_advance intercept, wasm-eval", () => {
+  const fast = wasmEvalBackend.createSession() as unknown as Session<number>
+  const slow = wasmEvalBackend.createSession({ noNativeIntercept: true }) as unknown as Session<number>
   const handles = (s: Session<number>) => {
     const d = parseProgram(src, resolve("lib/tests/_machine_host.disp"), { session: s as any }) as any[]
     const h = (name: string): number => d.find(x => x.kind === "Def" && x.name === name).tree

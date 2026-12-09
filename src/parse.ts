@@ -207,7 +207,7 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; isMutual?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
   | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
   | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
@@ -2447,7 +2447,377 @@ const rawItemP: P<RecMember[]> = (ts, i) => {
   return ok(marked, inner.pos)
 }
 
-const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(rawItemP, openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))
+// `mutual { decl1; decl2; ... }` — pure syntax sugar for mutually recursive functions.
+// Desugars all members into one balanced binary-tagged 1-arg `fix` dispatcher (`__mut_<pos>`)
+// plus one wrapper declaration per member (preserving `let`/export visibility and type annotations).
+// Because `__mut_<pos>` takes a single `pair(tag, args)` value, unsaturated references to
+// mutual functions (`{__a0} => __mut(pair(tag, __a0))`) never eta-contract or loop eagerly,
+// and point-free 1-arg functions (such as monadic parsers) work without explicit `{toks} =>`.
+type MutualTarget = { name: string; arity: number; tagExpr: Expr }
+
+const mutualPackArgs = (args: Expr[]): Expr => {
+  const pairV: Expr = { tag: "var", name: sugarVarName("pair") }
+  return args.slice(0, -1).reduceRight(
+    (rest, a) => ({ tag: "app", f: { tag: "app", f: pairV, x: a }, x: rest }),
+    args[args.length - 1],
+  )
+}
+
+const mutualUnpackParams = (params: Param[], argVar: string, body: Expr): Expr => {
+  if (params.length === 1) {
+    const pName = params[0].name ?? "_"
+    if (pName === argVar) return body
+    return {
+      tag: "app",
+      f: { tag: "binder", fat: true, params: [{ name: pName === "_" ? null : pName, type: null }], body },
+      x: { tag: "var", name: argVar },
+    }
+  }
+  const fstV: Expr = { tag: "var", name: sugarVarName("pair_fst") }
+  const sndV: Expr = { tag: "var", name: sugarVarName("pair_snd") }
+  let cur: Expr = { tag: "var", name: argVar }
+  const binds: { name: string | null; expr: Expr }[] = []
+  for (let k = 0; k < params.length; k++) {
+    const pName = params[k].name
+    const read = k < params.length - 1 ? { tag: "app" as const, f: fstV, x: cur } : cur
+    binds.push({ name: pName && pName !== "_" ? pName : null, expr: read })
+    if (k < params.length - 1) cur = { tag: "app", f: sndV, x: cur }
+  }
+  let out = body
+  for (let k = binds.length - 1; k >= 0; k--) {
+    out = {
+      tag: "app",
+      f: { tag: "binder", fat: true, params: [{ name: binds[k].name, type: null }], body: out },
+      x: binds[k].expr,
+    }
+  }
+  return out
+}
+
+const mutualMakeCall = (mutName: string, tagExpr: Expr, args: Expr[]): Expr => {
+  const pairV: Expr = { tag: "var", name: sugarVarName("pair") }
+  const packed = mutualPackArgs(args)
+  return {
+    tag: "app",
+    f: { tag: "var", name: mutName },
+    x: { tag: "app", f: { tag: "app", f: pairV, x: tagExpr }, x: packed },
+  }
+}
+
+const mutualMakeWrapper = (mutName: string, tagExpr: Expr, arity: number): Expr => {
+  const paramNames = Array.from({ length: arity }, (_, k) => `__ma${k}`)
+  return {
+    tag: "binder",
+    fat: true,
+    params: paramNames.map(name => ({ name, type: null })),
+    body: mutualMakeCall(mutName, tagExpr, paramNames.map(name => ({ tag: "var", name }))),
+  }
+}
+
+const assignMutualTags = (lo: number, hi: number): Expr[] => {
+  const leafE: Expr = { tag: "leaf" }
+  const falseE: Expr = { tag: "app", f: leafE, x: leafE }
+  const pairV: Expr = { tag: "var", name: sugarVarName("pair") }
+  const mkPair = (a: Expr, b: Expr): Expr => ({ tag: "app", f: { tag: "app", f: pairV, x: a }, x: b })
+  const n = hi - lo
+  if (n === 1) return [leafE]
+  if (n === 2) return [leafE, falseE]
+  const mid = lo + Math.floor(n / 2)
+  const left = assignMutualTags(lo, mid).map(sub => mkPair(leafE, sub))
+  const right = assignMutualTags(mid, hi).map(sub => mkPair(falseE, sub))
+  return [...left, ...right]
+}
+
+const buildMutualDispatch = (lo: number, hi: number, tagExpr: Expr, branches: Expr[]): Expr => {
+  const n = hi - lo
+  if (n === 1) return branches[lo]
+  if (n === 2) return { tag: "if", cond: tagExpr, thenBody: branches[lo], elseBody: branches[lo + 1] }
+  const mid = lo + Math.floor(n / 2)
+  const fstV: Expr = { tag: "var", name: sugarVarName("pair_fst") }
+  const sndV: Expr = { tag: "var", name: sugarVarName("pair_snd") }
+  const cond: Expr = { tag: "app", f: fstV, x: tagExpr }
+  const restTag: Expr = { tag: "app", f: sndV, x: tagExpr }
+  return {
+    tag: "if",
+    cond,
+    thenBody: buildMutualDispatch(lo, mid, restTag, branches),
+    elseBody: buildMutualDispatch(mid, hi, restTag, branches),
+  }
+}
+
+const substMutualExpr = (
+  e: Expr,
+  mutName: string,
+  targets: ReadonlyMap<string, MutualTarget>,
+  shadowed: ReadonlySet<string>,
+): Expr => {
+  const go = (x: Expr, sh: ReadonlySet<string> = shadowed): Expr => substMutualExpr(x, mutName, targets, sh)
+  const copySpan = (out: Expr): Expr => {
+    const sp = spanOf(e)
+    return sp ? attachSpan(out, sp) : out
+  }
+  switch (e.tag) {
+    case "leaf":
+    case "num":
+    case "str":
+    case "hole":
+    case "use":
+      return e
+    case "var": {
+      if (!shadowed.has(e.name)) {
+        const tgt = targets.get(e.name)
+        if (tgt) return copySpan(mutualMakeWrapper(mutName, tgt.tagExpr, tgt.arity))
+      }
+      return e
+    }
+    case "app": {
+      // Flatten curried applications to detect saturated mutual calls `f(a0, ..., a_{n-1})`
+      const args: Expr[] = []
+      let head: Expr = e
+      while (head.tag === "app") {
+        args.push(head.x)
+        head = head.f
+      }
+      args.reverse()
+      if (head.tag === "var" && !shadowed.has(head.name)) {
+        const tgt = targets.get(head.name)
+        if (tgt) {
+          const rwArgs = args.map(a => go(a))
+          if (rwArgs.length >= tgt.arity) {
+            let out: Expr = mutualMakeCall(mutName, tgt.tagExpr, rwArgs.slice(0, tgt.arity))
+            for (let k = tgt.arity; k < rwArgs.length; k++) out = { tag: "app", f: out, x: rwArgs[k] }
+            return copySpan(out)
+          }
+          const rem = tgt.arity - rwArgs.length
+          const extraNames = Array.from({ length: rem }, (_, k) => `__mp${k}`)
+          const allArgs = [...rwArgs, ...extraNames.map(name => ({ tag: "var" as const, name }))]
+          return copySpan({
+            tag: "binder",
+            fat: true,
+            params: extraNames.map(name => ({ name, type: null })),
+            body: mutualMakeCall(mutName, tgt.tagExpr, allArgs),
+          })
+        }
+      }
+      return copySpan({ tag: "app", f: go(e.f), x: go(e.x) })
+    }
+    case "binder": {
+      const next = new Set(shadowed)
+      const params = e.params.map(p => {
+        const np: Param = {
+          ...p,
+          type: p.type ? go(p.type, shadowed) : null,
+          default: p.default ? go(p.default, shadowed) : p.default,
+        }
+        if (p.name && p.name !== "_") next.add(p.name)
+        return np
+      })
+      return copySpan({ ...e, params, body: go(e.body, next) })
+    }
+    case "if":
+      return copySpan({ tag: "if", cond: go(e.cond), thenBody: go(e.thenBody), elseBody: go(e.elseBody) })
+    case "match":
+      return copySpan({
+        ...e,
+        cond: go(e.cond),
+        matcher: e.matcher ? go(e.matcher) : undefined,
+        arms: e.arms.map(arm => {
+          const next = new Set(shadowed)
+          for (const b of arm.binders) if (b && b !== "_") next.add(b)
+          return { ...arm, body: go(arm.body, next) }
+        }),
+      })
+    case "proj":
+      return copySpan({ ...e, target: go(e.target) })
+    case "index":
+      return copySpan({ ...e, target: go(e.target), index: go(e.index) })
+    case "ann":
+      return copySpan({ ...e, expr: go(e.expr), type: go(e.type) })
+    case "path":
+      return copySpan({ ...e, lhs: go(e.lhs), rhs: go(e.rhs), type: e.type ? go(e.type) : undefined })
+    case "recValue":
+      return copySpan({
+        ...e,
+        fields: e.fields.map(f => ({
+          ...f,
+          type: f.type ? go(f.type) : null,
+          value: go(f.value),
+          keyExpr: f.keyExpr ? go(f.keyExpr) : undefined,
+        })),
+        trailing: e.trailing ? go(e.trailing) : undefined,
+      })
+    case "recType":
+      return copySpan({
+        ...e,
+        fields: e.fields.map(f => ({
+          ...f,
+          type: f.type ? go(f.type) : null,
+          value: f.value ? go(f.value) : f.value,
+        })),
+      })
+    case "sumType":
+      return copySpan({
+        ...e,
+        variants: e.variants.map(v => ({
+          ...v,
+          type: v.type ? go(v.type) : null,
+          types: v.types ? v.types.map(t => go(t)) : undefined,
+        })),
+      })
+  }
+}
+
+const mutualItemP: P<RecMember[]> = (ts, i) => {
+  if (!(ts[i].t === "id" && (ts[i] as { v: string }).v === "mutual")) return err("expected 'mutual'", i)
+  const open = nl(punctP("{"))(ts, i + 1)
+  if (!open.ok) return err("expected '{' after 'mutual'", i)
+  const memberP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(topFieldP, headFieldP))
+  const fields: Extract<RecMember, { tag: "field" }>[] = []
+  let pos = open.pos
+  for (;;) {
+    while (ts[pos].t === "nl" || (ts[pos].t === "punct" && (ts[pos] as any).v === ";")) pos++
+    if (ts[pos].t === "punct" && (ts[pos] as any).v === "}") { pos++; break }
+    if (ts[pos].t === "eof") throw new Error(`parse: line ${tokLine(ts, i)}: unterminated 'mutual {' block`)
+    const mStart = pos
+    const mr = memberP(ts, pos)
+    if (!mr.ok) throw new Error(`parse: line ${tokLine(ts, pos)}: in mutual block: ${mr.msg}`)
+    const arr = Array.isArray(mr.v) ? mr.v : [mr.v]
+    const mSp = spanBetween(ts, mStart, mr.pos)
+    for (const it of arr) {
+      if (it.tag !== "field" || !it.value) {
+        throw new Error(`parse: line ${tokLine(ts, mStart)}: mutual block entries must be value declarations`)
+      }
+      if (!spanOf(it)) attachSpan(it, mSp)
+      fields.push(it)
+    }
+    pos = mr.pos
+  }
+  if (fields.length === 0) throw new Error(`parse: line ${tokLine(ts, i)}: empty 'mutual {' block`)
+
+  // Single-member `mutual { f := ... }` reduces directly to ordinary `rec f`.
+  if (fields.length === 1) {
+    const f = fields[0]
+    if (!f.isRec) {
+      f.value = {
+        tag: "app",
+        f: { tag: "var", name: "fix" },
+        x: { tag: "binder", fat: true, params: [{ name: f.name, type: null }], body: f.value! },
+      }
+      f.isRec = true
+    }
+    return ok([f], pos)
+  }
+
+  const seenNames = new Set<string>()
+  for (const f of fields) {
+    if (seenNames.has(f.name)) throw new Error(`parse: line ${f.line ?? tokLine(ts, i)}: duplicate declaration '${f.name}' in mutual block`)
+    seenNames.add(f.name)
+  }
+
+  const mutName = `__mut_${i}`
+  const tags = assignMutualTags(0, fields.length)
+  const targets = new Map<string, MutualTarget>()
+
+  const parsedEntries = fields.map((f, idx) => {
+    let val = f.value!
+    // Unwrap redundant `rec` inside `mutual` (`fix({name} => inner)` -> `inner`).
+    if (
+      f.isRec
+      && val.tag === "app"
+      && val.f.tag === "var" && val.f.name === "fix"
+      && val.x.tag === "binder" && val.x.fat
+      && val.x.params.length === 1 && val.x.params[0].name === f.name
+    ) {
+      val = val.x.body
+    }
+    if (val.tag === "binder" && val.fat && val.params.length >= 1) {
+      targets.set(f.name, { name: f.name, arity: val.params.length, tagExpr: tags[idx] })
+      return { field: f, arity: val.params.length, params: val.params, body: val.body, pointFree: false }
+    }
+    // Point-free 1-arg value (e.g. monadic parser block `Toks -> Res`): delayed as `(val)(__arg)`.
+    targets.set(f.name, { name: f.name, arity: 1, tagExpr: tags[idx] })
+    return { field: f, arity: 1, params: null as Param[] | null, body: val, pointFree: true }
+  })
+
+  const argVar = "__marg"
+  const branches: Expr[] = parsedEntries.map(entry => {
+    if (!entry.pointFree && entry.params) {
+      const initShadow = new Set<string>()
+      for (const p of entry.params) if (p.name && p.name !== "_") initShadow.add(p.name)
+      const rwBody = substMutualExpr(entry.body, mutName, targets, initShadow)
+      return mutualUnpackParams(entry.params, argVar, rwBody)
+    }
+    const rwVal = substMutualExpr(entry.body, mutName, targets, new Set())
+    return { tag: "app", f: rwVal, x: { tag: "var", name: argVar } }
+  })
+
+  const callVar = "__mcall"
+  const fstV: Expr = { tag: "var", name: sugarVarName("pair_fst") }
+  const sndV: Expr = { tag: "var", name: sugarVarName("pair_snd") }
+  const line = tokLine(ts, i)
+  const endLine = endTokLine(ts, pos)
+
+  // Hoist each mutual branch into its own closed top-level helper `__mut_<i>_b<j> := {__mut, __marg} => ...`
+  // so bracket abstraction processes each branch independently in O(branch) instead of O(sum(branches)^2),
+  // and `auto-compile` specializes each branch into its own Wasm `FoFunc` via `tryLiftRecSpecializedPeer`.
+  const branchDecls: RecMember[] = branches.map((br, idx) => ({
+    tag: "field",
+    name: `${mutName}_b${idx}`,
+    type: null,
+    value: {
+      tag: "binder",
+      fat: true,
+      params: [{ name: mutName, type: null }, { name: argVar, type: null }],
+      body: br,
+    },
+    head: { tag: "var", name: "let" },
+    isMutual: true,
+    line: parsedEntries[idx].field.line ?? line,
+    endLine: parsedEntries[idx].field.endLine ?? endLine,
+  }))
+  const branchCalls: Expr[] = branches.map((_, idx) => ({
+    tag: "app",
+    f: { tag: "app", f: { tag: "var", name: `${mutName}_b${idx}` }, x: { tag: "var", name: mutName } },
+    x: { tag: "var", name: argVar },
+  }))
+
+  const dispatch = buildMutualDispatch(0, fields.length, { tag: "app", f: fstV, x: { tag: "var", name: callVar } }, branchCalls)
+  const mutBody: Expr = {
+    tag: "app",
+    f: { tag: "binder", fat: true, params: [{ name: argVar, type: null }], body: dispatch },
+    x: { tag: "app", f: sndV, x: { tag: "var", name: callVar } },
+  }
+  const mutFix: Expr = {
+    tag: "app",
+    f: { tag: "var", name: "fix" },
+    x: {
+      tag: "binder",
+      fat: true,
+      params: [{ name: mutName, type: null }],
+      body: { tag: "binder", fat: true, params: [{ name: callVar, type: null }], body: mutBody },
+    },
+  }
+  const mutDecl: RecMember = {
+    tag: "field",
+    name: mutName,
+    type: null,
+    value: mutFix,
+    head: { tag: "var", name: "let" },
+    isRec: true,
+    isMutual: true,
+    line,
+    endLine,
+  }
+  const wrappers: RecMember[] = parsedEntries.map((entry, idx) => ({
+    ...entry.field,
+    value: mutualMakeWrapper(mutName, tags[idx], entry.arity),
+    isRec: undefined,
+    isMutual: true,
+  }))
+  return ok([...branchDecls, mutDecl, ...wrappers], pos)
+}
+
+const itemP: P<RecMember | RecMember[]> = nl(alt<RecMember | RecMember[]>(rawItemP, mutualItemP, openGivenItem, openItem, exportItemP, dataItemP, implItemP, topFieldP, headFieldP, equationItem))
 
 // Parse source into items.
 export function parseItems(src: string, sourcePath?: string): RecMember[] {

@@ -23,7 +23,7 @@ import { repoRoot, resolveRepoArtifact } from "./worktree.js"
 /// RUST_EAGER_NATIVE_ARTIFACT points at another build (A/B runs without a second checkout);
 /// in a git worktree without a local build, falls back to the main checkout's artifact.
 const ARTIFACT = resolveRepoArtifact(
-  join("evaluators", "rust-eager", "artifacts", "rust_eager.node"),
+  join("archive", "evaluators", "rust-eager", "artifacts", "rust_eager.node"),
   process.env.RUST_EAGER_NATIVE_ARTIFACT,
 )
 

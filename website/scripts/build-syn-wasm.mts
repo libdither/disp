@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-compile.ts'
 import { emitMultiExportWasm, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
 import { dumpTreeDag, type TreeConstPayload } from '../../src/eval/wasm-ast.ts'
-import { rustEagerNativeAvailable, rustEagerNativeBackend } from '../../src/eval/rust-eager-native.ts'
+import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
 import { eagerBackend } from '../../src/eval/eager.ts'
 import { parseProgram } from '../../src/compile.ts'
 import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
@@ -47,8 +47,8 @@ const ARITIES = new Map<string, number>([
 ])
 
 const session = (
-  rustEagerNativeAvailable()
-    ? rustEagerNativeBackend.createSession({ defaultBudget: 500_000_000 })
+  wasmEvalAvailable()
+    ? wasmEvalBackend.createSession({ defaultBudget: 500_000_000 })
     : eagerBackend.createSession({ defaultBudget: 500_000_000 })
 ) as unknown as Session<number>
 

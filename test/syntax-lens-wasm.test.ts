@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { emitMultiExportWasm, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { eagerBackend } from "../src/eval/eager.js"
-import { rustEagerNativeAvailable, rustEagerNativeBackend } from "../src/eval/rust-eager-native.js"
+import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import type { Session } from "../src/eval/types.js"
 import type { WasmEvalSession } from "../src/eval/wasm-eval.js"
 
@@ -16,8 +16,8 @@ const LENS_MANIFEST = resolve(REPO_ROOT, "website/src/lib/disp/lens-wasm-manifes
 describe("Bidirectional Syntax Lenses — Flywheel WASM Compilation", () => {
   it("compiles all 6 pure-Disp lens functions from lib/syntax/lens.disp to valid WebAssembly 1.0 matching Disp eval", () => {
     const session = (
-      rustEagerNativeAvailable()
-        ? rustEagerNativeBackend.createSession({ defaultBudget: 200_000_000 })
+      wasmEvalAvailable()
+        ? wasmEvalBackend.createSession({ defaultBudget: 200_000_000 })
         : eagerBackend.createSession({ defaultBudget: 200_000_000 })
     ) as unknown as Session<number>
 

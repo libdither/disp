@@ -213,7 +213,7 @@ export const styleRules: LintRule[] = [
     description: `Keep control-flow nesting depth at or under ${MAX_NESTING_DEPTH} (break deep helpers out).`,
     check(ctx) {
       for (const it of ctx.items) {
-        if (it.tag !== "field" || !it.value) continue
+        if (it.tag !== "field" || !it.value || it.name.startsWith("__mut_")) continue
         const d = controlDepth(it.value)
         if (d > MAX_NESTING_DEPTH) {
           const sp = spanOf(it)

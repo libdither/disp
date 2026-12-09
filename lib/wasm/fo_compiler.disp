@@ -1599,22 +1599,36 @@ let core_peel_lams := {e, lim_opt} =>
 	if (lim_opt.fst == "Some") { core_peel_lams_lim(e, lim_opt.snd) }
 	else { core_peel_lams_all(e) }
 
-let rec core_subst := {e, from, to} => {
+let rec core_has_free := {e, v} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { false }
+	else if (tag == "CVar") { arg == v }
+	else if (tag == "CApp") { core_has_free(arg.fst, v) || core_has_free(arg.snd, v) }
+	else if (tag == "CLam") { arg.fst != v && core_has_free(arg.snd, v) }
+	else { false }
+}
+
+let rec core_subst := {e, from, to, depth} => {
 	let (tag, arg) := e
 	if (tag == "CLit") { e }
 	else if (tag == "CVar") { if (arg == from) { to } else { e } }
-	else if (tag == "CApp") { Core.app(core_subst(arg.fst, from, to), core_subst(arg.snd, from, to)) }
+	else if (tag == "CApp") { Core.app(core_subst(arg.fst, from, to, depth), core_subst(arg.snd, from, to, depth)) }
 	else if (tag == "CLam") {
-		if (arg.fst == from) { e } else { Core.lam(arg.fst, core_subst(arg.snd, from, to)) }
+		if (arg.fst == from) { e }
+		else if (core_has_free(to, arg.fst)) {
+			let fresh := pair("__vsub", pair(depth, arg.fst))
+			let renamed := core_subst(arg.snd, arg.fst, Core.var(fresh), succ(depth))
+			Core.lam(fresh, core_subst(renamed, from, to, succ(depth)))
+		} else { Core.lam(arg.fst, core_subst(arg.snd, from, to, depth)) }
 	}
 	else { e }
 }
 
-let rec core_beta := {args, e} =>
+let rec core_beta := {args, e, depth} =>
 	if (args.is_nil) { e }
 	else {
 		let (tag, arg) := e
-		if (tag == "CLam") { core_beta(args.tail, core_subst(arg.snd, arg.fst, args.head)) }
+		if (tag == "CLam") { core_beta(args.tail, core_subst(arg.snd, arg.fst, args.head, depth), succ(depth)) }
 		else { core_apply_all(args, e) }
 	}
 
@@ -1843,7 +1857,7 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 			if (head_c.fst == "CLam") {
 				let (vx, vbody) := head_c.snd
 				if (args.head.fst == "CLam") {
-					let subbed := core_apply_all(args.tail, core_subst(vbody, vx, args.head))
+					let subbed := core_apply_all(args.tail, core_subst(vbody, vx, args.head, depth))
 					fo_verify_core_expr(subbed, fo_e, env, recs, succ(depth), nf, ctx)
 				}
 				else if (ftag == "Let") {
@@ -1911,22 +1925,22 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 				let (c_fo, th_fo, el_fo) := farg
 				let trailing := fo_list_drop(3, args)
 				check(args.head, c_fo)
-					&& check(core_beta(trailing, args.tail.head), th_fo)
-					&& check(core_beta(trailing, args.tail.tail.head), el_fo)
+					&& check(core_beta(trailing, args.tail.head, depth), th_fo)
+					&& check(core_beta(trailing, args.tail.tail.head, depth), el_fo)
 			}
 			else if (head_c.fst == "CLit" && head_c.snd == select && Nat.le(3, alen) && ftag == "If") {
 				let (c_fo, th_fo, el_fo) := farg
 				let trailing := fo_list_drop(3, args)
 				check(args.tail.tail.head, c_fo)
-					&& check(core_beta(trailing, args.head), th_fo)
-					&& check(core_beta(trailing, args.tail.head), el_fo)
+					&& check(core_beta(trailing, args.head, depth), th_fo)
+					&& check(core_beta(trailing, args.tail.head, depth), el_fo)
 			}
 			else if (head_c.fst == "CLit" && head_c.snd == select_lazy && alen == 3 && ftag == "If") {
 				let (c_fo, th_fo, el_fo) := farg
 				let unit_l := [Core.lit(t)]
 				check(args.tail.tail.head, c_fo)
-					&& check(core_beta(unit_l, args.head), th_fo)
-					&& check(core_beta(unit_l, args.tail.head), el_fo)
+					&& check(core_beta(unit_l, args.head, depth), th_fo)
+					&& check(core_beta(unit_l, args.tail.head, depth), el_fo)
 			}
 			// 6. `triage(on_l, on_s, on_f, scrut, ...trailing)`
 			else if (head_c.fst == "CLit" && head_c.snd == triage && Nat.le(4, alen) && ftag == "Triage") {
@@ -1943,9 +1957,9 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 				let fl_n := pair("__vfl", depth)
 				let fr_n := pair("__vfr", depth)
 				check(a3, sc_fo)
-					&& check(core_beta(trailing, a0), ol_fo)
-					&& fo_verify_core_expr(core_beta(cons(Core.var(st_n), trailing), a1), os_fo, cons(pair(st_n, slot), env), recs, succ(depth), nf, ctx)
-					&& fo_verify_core_expr(core_beta(cons(Core.var(fl_n), cons(Core.var(fr_n), trailing)), a2), of_fo,
+					&& check(core_beta(trailing, a0, depth), ol_fo)
+					&& fo_verify_core_expr(core_beta(cons(Core.var(st_n), trailing), a1, depth), os_fo, cons(pair(st_n, slot), env), recs, succ(depth), nf, ctx)
+					&& fo_verify_core_expr(core_beta(cons(Core.var(fl_n), cons(Core.var(fr_n), trailing)), a2, depth), of_fo,
 						cons(pair(fl_n, slot), cons(pair(fr_n, succ(slot)), env)), recs, succ(depth), nf, ctx)
 			}
 			// 7. Tree constructors & basic prelude primitives
@@ -2001,11 +2015,17 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 					let pa := fo_peel_applies(fo_e)
 					let base_fo := pa.fst
 					let extra_fo := pa.snd
-					if (known.fst == "Some" && core_has_lam(args)) {
-						let unwrapped := core_unwrap_root(known.snd, known_map, as_opt)
-						if (unwrapped.fst == "CLam" && fo_verify_core_expr(core_beta(args, unwrapped), fo_e, env, recs, succ(depth), nf, ctx)) {
-							true
+					let try_beta := {_u} => {
+						if (known.fst == "Some") {
+							let unwrapped := core_unwrap_root(known.snd, known_map, as_opt)
+							if (unwrapped.fst == "CLam"
+								&& fo_verify_core_expr(core_beta(args, unwrapped, depth), fo_e, env, recs, succ(depth), nf, ctx)) {
+								true
+							} else { try_apply(t) }
 						} else { try_apply(t) }
+					}
+					if (known.fst == "Some" && core_has_lam(args)) {
+						try_beta(t)
 					}
 					else if (base_fo.fst == "Call") {
 						let (c_idx, c_args) := base_fo.snd
@@ -2029,9 +2049,9 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 											&& fo_verify_core_list(p_cap_exprs, expr_fo, check)
 											&& fo_verify_core_list(other_args, rest_fo, check)
 											&& fo_verify_core_list(fo_list_drop(orig_arity, args), extra_fo, check)
-									} else { try_apply(t) }
-								} else { try_apply(t) }
-							} else { try_apply(t) }
+									} else { try_beta(t) }
+								} else { try_beta(t) }
+							} else { try_beta(t) }
 						} else {
 							let pt := fo_assoc_get(peer_table, h)
 							if (pt.fst == "Some") {
@@ -2039,11 +2059,11 @@ let rec fo_verify_core_expr := {core_e, fo_e, env, recs, depth, fuel, ctx} =>
 								if (p_idx == c_idx && Nat.le(p_arity, alen)) {
 									fo_verify_core_list(fo_list_take(p_arity, args), c_args, check)
 										&& fo_verify_core_list(fo_list_drop(p_arity, args), extra_fo, check)
-								} else { try_apply(t) }
-							} else { try_apply(t) }
+								} else { try_beta(t) }
+							} else { try_beta(t) }
 						}
 					}
-					else { try_apply(t) }
+					else { try_beta(t) }
 				} else { try_apply(t) }
 			}
 		}
@@ -2178,6 +2198,11 @@ let rec fo_build_var_sub := {xs, k, acc, cbody, sub, nf, raw_fns, to_var} =>
 		else { None }
 	}
 
+let rec fo_remove_key := {xs, k} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head.fst == k) { fo_remove_key(xs.tail, k) }
+	else { cons(xs.head, fo_remove_key(xs.tail, k)) }
+
 let rec fo_opt_to_var := {e, sub, fuel, raw_fns} =>
 	if (is_zero(fuel)) { None }
 	else {
@@ -2244,6 +2269,13 @@ let rec fo_bind_inline_args := {args, k, cbody, cur_opt, sub, csub, fuel, raw_fn
 		}
 	}
 
+let fo_verify_opt_drop := {s, rhs, body, opt_e, sub, nf, raw_fns, go} => {
+	let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
+	if (rv.fst == "Some") { go(body, opt_e, cons(pair(s, rv.snd), sub)) }
+	else if (fo_is_pure(rhs)) { go(body, opt_e, fo_remove_key(sub, s)) }
+	else { false }
+}
+
 let rec fo_verify_opt_expr := {raw_e, opt_e, sub, fuel, raw_fns, remap} =>
 	if (is_zero(fuel)) { false }
 	else {
@@ -2253,22 +2285,13 @@ let rec fo_verify_opt_expr := {raw_e, opt_e, sub, fuel, raw_fns, remap} =>
 		let chk := {re, oe} => fo_verify_opt_expr(re, oe, sub, nf, raw_fns, remap)
 		if (rtag == "Let") {
 			let (s, rhs, body) := rarg
-			let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
-			if (rv.fst == "Some" && fo_verify_opt_expr(body, opt_e, cons(pair(s, rv.snd), sub), nf, raw_fns, remap)) {
-				true
-			}
-			else if (otag == "Let") {
+			let go := {b, o, s2} => fo_verify_opt_expr(b, o, s2, nf, raw_fns, remap)
+			if (otag == "Let") {
 				let (o_s, o_rhs, o_body) := oarg
-				if (chk(rhs, o_rhs) && fo_verify_opt_expr(body, o_body, cons(pair(s, o_s), sub), nf, raw_fns, remap)) {
-					true
-				} else if (fo_is_pure(rhs) && not(fo_uses_slot(body, s))) {
-					fo_verify_opt_expr(body, opt_e, sub, nf, raw_fns, remap)
-				} else { false }
+				if (chk(rhs, o_rhs)) { go(body, o_body, cons(pair(s, o_s), sub)) }
+				else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, nf, raw_fns, go) }
 			}
-			else if (fo_is_pure(rhs) && not(fo_uses_slot(body, s))) {
-				fo_verify_opt_expr(body, opt_e, sub, nf, raw_fns, remap)
-			}
-			else { false }
+			else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, nf, raw_fns, go) }
 		}
 		else if (rtag == "Call") {
 			let (fn_idx, args) := rarg

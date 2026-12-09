@@ -83,6 +83,17 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
   }
 }
 
+const FLYWHEEL_HOT_FNS = new Set([
+  "fo_opt_mod",
+  "eg_optimize_term",
+  "disp_lex",
+  "parse_disp_source",
+  "extract_fo_mod",
+  "fw_search_best_mod",
+  "fw_inline_and_opt_mod",
+  "fw_egraph_opt_mod",
+])
+
 /**
  * Compile `lib/flywheel/driver.disp` (`flywheel_main`) + accelerated `fo_opt` & `egraph`
  * `WTModule` morphisms into a standalone `DISP_DAG_V1` image executable directly by `wasm-cli disp-io`.
@@ -100,7 +111,7 @@ export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage 
         resolve("lib/flywheel/extract.disp"),
         resolve("lib/flywheel/tactics.disp"),
       ],
-      { raw: true },
+      { raw: true, filterNames: FLYWHEEL_HOT_FNS },
     )
     const morphisms = compiled.compiled.map(fn => ({
       spec: fn.handle,
