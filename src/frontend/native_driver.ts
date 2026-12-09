@@ -429,7 +429,11 @@ export function runNativeFile(
 ): NativeModuleResult {
   const abs = pathResolve(filePath)
   const src = readFileSync(abs, "utf-8")
-  return runNativeSource(rt, src, abs, opts)
+  const res = runNativeSource(rt, src, abs, opts)
+  const fillsTree = opts.fillsTree ?? encodeFillsMap(rt.session, opts.fills)
+  const cacheKey = `${abs}\0${opts.raw ? "1" : "0"}\0${rt.session.dumpTernary(fillsTree)}`
+  rt.moduleCache.set(cacheKey, res.art)
+  return res
 }
 
 /**

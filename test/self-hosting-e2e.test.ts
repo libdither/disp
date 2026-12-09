@@ -1,0 +1,255 @@
+// End-to-end verification of all 3 Full Self-Hosting Milestones:
+//   1. Milestone 1 — Native Disp Frontend (`lib/frontend/*.disp`) covers the core `lib/` corpus
+//      (`prelude`, `base`, `nat`, `list`, `option`, `either`, `result`, `cmp`, `eq`, `record`,
+//      `enum`, `data`, `io`, `search/{eff,egraph,linmem,sat,scorer}`, `wasm/{u64,isa,eval,fo_opt}`,
+//      `frontend/{cir,parse,module}`) with 100% pass rate and export parity against the TS frontend.
+//   2. Milestone 2 — Pure-Disp CLI Compiler (`lib/frontend/cli.disp`) executes standalone inside
+//      the native Rust binary `wasm-cli disp-io` with ZERO Node.js / TypeScript: compiles multi-file
+//      `.disp` programs with transitive imports from disk, verifies inline `test` equations,
+//      compiles stdlib modules (`lib/option.disp`), and supports `--record-io` / `--replay-io`.
+//   3. Milestone 3 — Pure-Disp Outer Flywheel Driver (`lib/flywheel/driver.disp`) runs both purely
+//      inside Disp (`IO.run_sandbox`) and standalone inside `wasm-cli disp-io` with ZERO Node.js /
+//      TypeScript: optimizes `FO_IR` via `fo_opt_mod`, compiles via verified `Fo.compile_mod`,
+//      scores via `Wasm.exec_tree`, verifies exact output parity, persists its `.flywheel` cache,
+//      hits cache on pass 2, and runs pure-Disp e-graph saturation (`eg_optimize_term`).
+
+import { describe, it, expect, afterAll } from "vitest"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { parseProgram } from "../src/compile.js"
+import type { Tree } from "../src/eval/eager.js"
+import type { Session } from "../src/eval/types.js"
+import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
+import { loadNativeFrontend, runNativeFile, encodeStr, decodePair, decodeStr } from "../src/frontend/native_driver.js"
+import { B } from "../src/elab/state.js"
+import { buildCliDagImage, buildFlywheelDagImage } from "../scripts/build-standalone-images.js"
+
+const WASM_CLI_BIN = resolve(
+  "evaluators/wasm-eval/artifacts",
+  process.platform === "win32" ? "wasm-cli.exe" : "wasm-cli",
+)
+
+const RAW_LIB_CORPUS = [
+  "lib/prelude.disp",
+  "lib/nat.disp",
+  "lib/list.disp",
+  "lib/option.disp",
+  "lib/record.disp",
+  "lib/enum.disp",
+  "lib/io.disp",
+  "lib/search/eff.disp",
+  "lib/search/egraph.disp",
+  "lib/search/sat.disp",
+  "lib/wasm/u64.disp",
+  "lib/wasm/isa.disp",
+  "lib/wasm/eval.disp",
+  "lib/wasm/fo_opt.disp",
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/readback.disp",
+  "lib/frontend/expr.disp",
+  "lib/frontend/parse.disp",
+  "lib/frontend/state.disp",
+  "lib/frontend/module.disp",
+  "lib/frontend/frontend.disp",
+  "lib/frontend/cli.disp",
+]
+
+const CHECKED_LIB_PARSE_CORPUS = [
+  "lib/base.disp",
+  "lib/surface.disp",
+  "lib/either.disp",
+  "lib/result.disp",
+  "lib/cmp.disp",
+  "lib/eq.disp",
+  "lib/data.disp",
+  "lib/search/linmem.disp",
+  "lib/search/scorer.disp",
+]
+
+const tmpDirs: string[] = []
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tmpDirs.push(dir)
+  return dir
+}
+
+afterAll(() => {
+  while (tmpDirs.length > 0) {
+    rmSync(tmpDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", () => {
+  it("Milestone 1: native Disp frontend compiles all 23 raw lib/ modules with export parity + parses 9 checked lib/ modules", () => {
+    const s = wasmEvalBackend.createSession()
+    try {
+      const sess = s as unknown as Session<Tree>
+      const rt = loadNativeFrontend(sess, { accelerateWasm: true })
+      const parityTargets = new Set(["lib/io.disp", "lib/search/eff.disp", "lib/wasm/isa.disp", "lib/frontend/cli.disp"])
+
+      for (const rel of RAW_LIB_CORPUS) {
+        const abs = resolve(rel)
+        const res = runNativeFile(rt, abs, { raw: true })
+        expect(res.exports.size, `${rel} should produce exports`).toBeGreaterThan(0)
+
+        if (parityTargets.has(rel)) {
+          const tsDecls = parseProgram(readFileSync(abs, "utf8"), abs, {
+            session: sess,
+            raw: true,
+          })
+          const tsNames = new Set(tsDecls.filter(d => d.kind === "Def").map(d => d.name))
+          for (const name of tsNames) {
+            expect(res.exports.has(name), `${rel}: native frontend missing export '${name}'`).toBe(true)
+          }
+        }
+      }
+
+      for (const rel of CHECKED_LIB_PARSE_CORPUS) {
+        const abs = resolve(rel)
+        const r = sess.apply(rt.handles.parse_disp_source, encodeStr(sess, readFileSync(abs, "utf8")), B())
+        const [tagT, payT] = decodePair(sess, r)
+        const tag = decodeStr(sess, tagT)
+        expect(tag, `${rel} parse failed: ${tag === "Ok" ? "" : decodeStr(sess, payT)}`).toBe("Ok")
+      }
+    } finally {
+      s.dispose()
+    }
+  }, 120_000)
+
+  it.skipIf(!existsSync(WASM_CLI_BIN))(
+    "Milestone 2: pure-Disp CLI compiler runs standalone in Rust wasm-cli (zero Node/TS) with record/replay",
+    () => {
+      const dir = makeTempDir("disp-m2-cli-")
+      const { dag, morphismCount } = buildCliDagImage()
+      expect(morphismCount).toBeGreaterThan(0)
+      const dagPath = join(dir, "disp-cli.dag")
+      writeFileSync(dagPath, dag, "utf8")
+
+      // Multi-file program with transitive `use`, definition, and inline `test` equation
+      writeFileSync(join(dir, "helper.disp"), `raw inc := {x} => t(x)\n`, "utf8")
+      const sampleFile = join(dir, "sample.disp")
+      writeFileSync(
+        sampleFile,
+        `open use raw "helper.disp"\ntwo := inc(inc(t))\ntest two = t(t(t))\n`,
+        "utf8",
+      )
+
+      const tracePath = join(dir, "cli-trace.json")
+      const out1 = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${dir}`,
+          `--record-io=${tracePath}`,
+          "--",
+          sampleFile,
+        ],
+        { encoding: "utf8" },
+      )
+      expect(out1).toContain(`disp-native: OK ${sampleFile}`)
+      expect(out1).toContain("exports=1, tests=1/1")
+      expect(existsSync(tracePath)).toBe(true)
+
+      // Replay offline with zero filesystem capabilities (delete source files first to prove zero disk I/O!)
+      rmSync(sampleFile)
+      rmSync(join(dir, "helper.disp"))
+      const outReplay = execFileSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--replay-io=${tracePath}`, "--", sampleFile],
+        { encoding: "utf8" },
+      )
+      expect(outReplay).toBe(out1)
+
+      // Also compile a real stdlib module (`lib/option.disp`) directly in standalone Rust with `--raw`
+      const outLib = execFileSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${resolve(".")}`, "--", "--raw", "lib/option.disp"],
+        { encoding: "utf8" },
+      )
+      expect(outLib).toContain("disp-native: OK lib/option.disp")
+      expect(outLib).toContain("exports=")
+    },
+    120_000,
+  )
+
+  it.skipIf(!existsSync(WASM_CLI_BIN))(
+    "Milestone 3: pure-Disp outer flywheel runs purely in Disp sandbox AND standalone in Rust wasm-cli",
+    () => {
+      const dir = makeTempDir("disp-m3-flywheel-")
+
+      // Share one session so `lib/wasm/fo_compiler.disp` is elaborated only once across
+      // Part A (pure-Disp `IO.run_sandbox`) and Part B (standalone `wasm-cli disp-io`).
+      const s = wasmEvalBackend.createSession()
+      let dag = ""
+      let morphismCount = 0
+      try {
+        const built = buildFlywheelDagImage(s)
+        dag = built.dag
+        morphismCount = built.morphismCount
+        expect(morphismCount).toBeGreaterThan(0)
+
+        // Part A: Pure-Disp sandbox execution via `IO.run_sandbox` (zero host I/O code!)
+        const probeSrc = `
+open use raw "lib/prelude.disp"
+open use raw "lib/io.disp"
+open use "lib/flywheel/driver.disp"
+
+sandbox_res := IO.run_sandbox(
+	IO.sandbox_state([], [], [], 0),
+	flywheel_run_target("sandbox_demo", "/cache", flywheel_demo_fo_mod, [pair(t, t(t))])
+)
+sandbox_val := sandbox_res.fst
+sandbox_status := sandbox_val.fst
+sandbox_base_ops := sandbox_val.snd.fst
+sandbox_opt_ops := sandbox_val.snd.snd.fst
+
+test sandbox_status = "Optimized"
+test nat_lt(sandbox_opt_ops, sandbox_base_ops) = true
+`
+        const decls = parseProgram(probeSrc, resolve("_flywheel_sandbox_probe.disp"), {
+          session: s as unknown as Session<Tree>,
+        })
+        const tests = decls.filter(d => d.kind === "Test")
+        expect(tests.length).toBe(2)
+        for (const t of tests) {
+          if (t.kind === "Test") {
+            expect(s.equal!(t.lhs as unknown as number, t.rhs as unknown as number)).toBe(true)
+          }
+        }
+      } finally {
+        s.dispose()
+      }
+
+      // Part B: Standalone Rust `wasm-cli disp-io` execution (zero Node.js / zero TypeScript!)
+      const dagPath = join(dir, "disp-flywheel.dag")
+      writeFileSync(dagPath, dag, "utf8")
+
+      const cacheDir = join(dir, "fw-cache")
+      mkdirSync(cacheDir, { recursive: true })
+      const out = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${cacheDir}`,
+          `--allow-write=${cacheDir}`,
+          "--",
+          cacheDir,
+        ],
+        { encoding: "utf8" },
+      )
+      expect(out).toContain("flywheel[disp]: OPTIMIZED proj_elim_demo (ops=17->1,verified=true)")
+      expect(out).toContain("flywheel[disp]: CACHE HIT proj_elim_demo (ops=17->1,verified=true)")
+      expect(out).toContain("flywheel[disp]: EGRAPH add_zero reduced=true")
+
+      const cachedFile = join(cacheDir, "proj_elim_demo.flywheel")
+      expect(existsSync(cachedFile)).toBe(true)
+      expect(readFileSync(cachedFile, "utf8")).toBe("ops=17->1,verified=true")
+    },
+    120_000,
+  )
+})

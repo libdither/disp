@@ -625,6 +625,24 @@ impl WasmSession {
             })
         }
     }
+    /// Export a live Disp program tree + optional `(spec, prog, arity)` morphisms as a standalone
+    /// `DISP_DAG_V1` image executable directly by `wasm-cli disp-io` with zero Node.js/TypeScript.
+    #[napi]
+    pub fn wasm_dump_dag_image(
+        &mut self,
+        root_tree: u32,
+        morphism_specs: Option<Vec<u32>>,
+        morphism_progs: Option<Vec<u32>>,
+        morphism_arities: Option<Vec<u32>>,
+    ) -> String {
+        let mut morphs = Vec::new();
+        if let (Some(ss), Some(ps), Some(as_)) = (morphism_specs, morphism_progs, morphism_arities) {
+            for ((s, p), a) in ss.into_iter().zip(ps).zip(as_) {
+                morphs.push((s, p, a as u8));
+            }
+        }
+        crate::dump_disp_dag_image(&mut self.arena, root_tree, &morphs)
+    }
     /// Run the `WFunc` at `prog` `reps` times graded and natively, checking they agree.
     /// `null` when `prog` is not a WFunc.
     #[napi]

@@ -608,6 +608,15 @@ pub struct OsIoHost {
 
 impl OsIoHost {
     pub fn new(cwd: Option<PathBuf>, capture_stdio: bool, stdin_lines: Option<Vec<String>>) -> Self {
+        Self::new_with_args(cwd, std::env::args().collect(), capture_stdio, stdin_lines)
+    }
+
+    pub fn new_with_args(
+        cwd: Option<PathBuf>,
+        args: Vec<String>,
+        capture_stdio: bool,
+        stdin_lines: Option<Vec<String>>,
+    ) -> Self {
         let cwd = cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -616,7 +625,7 @@ impl OsIoHost {
             ^ (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         Self {
             cwd,
-            args: std::env::args().collect(),
+            args,
             start: Instant::now(),
             rng_state: if seed == 0 { 1 } else { seed },
             stdin_lines,
@@ -894,11 +903,13 @@ pub struct ReplayIoHost {
     platform: &'static str,
     trace: Vec<IoTraceRecord>,
     cursor: usize,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
 impl ReplayIoHost {
     pub fn new(trace: Vec<IoTraceRecord>, platform: &'static str) -> Self {
-        Self { platform, trace, cursor: 0 }
+        Self { platform, trace, cursor: 0, stdout: Vec::new(), stderr: Vec::new() }
     }
     pub fn remaining(&self) -> usize {
         self.trace.len().saturating_sub(self.cursor)
@@ -921,10 +932,21 @@ impl ReplayIoHost {
 
 impl IoHost for ReplayIoHost {
     fn platform_name(&self) -> &'static str { self.platform }
-    fn print(&mut self, text: &str) -> Result<(), IoError> { self.expect("IO/print", text)?; Ok(()) }
-    fn eprint(&mut self, text: &str) -> Result<(), IoError> { self.expect("IO/eprint", text)?; Ok(()) }
+    fn print(&mut self, text: &str) -> Result<(), IoError> {
+        self.expect("IO/print", text)?;
+        self.stdout.extend_from_slice(text.as_bytes());
+        self.stdout.push(b'\n');
+        Ok(())
+    }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> {
+        self.expect("IO/eprint", text)?;
+        self.stderr.extend_from_slice(text.as_bytes());
+        self.stderr.push(b'\n');
+        Ok(())
+    }
     fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
         let r = self.expect("IO/write_stdout", &String::from_utf8_lossy(bytes))?;
+        self.stdout.extend_from_slice(bytes);
         Ok(r.parse().unwrap_or(bytes.len()))
     }
     fn read_line(&mut self) -> Result<String, IoError> { self.expect("IO/read_line", "") }

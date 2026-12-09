@@ -1,16 +1,23 @@
-// wasm-cli: run, emit and benchmark Wasm-0/1 programs outside the disp host.
+// wasm-cli: standalone Rust runner for Wasm-0/1 programs AND pure-Disp IO (`Eff`) images
+// with ZERO Node.js or TypeScript required.
 //
 //   wasm-cli list                                    named example programs
-//   wasm-cli run   PROG [ARG…] [--fuel N] [--mem W,W,…]   graded run + native run
-//   wasm-cli emit  PROG [-o FILE]                    the .wasm module (stdout by default)
-//   wasm-cli bench PROG [ARG…] [--reps N] [--fuel N] [--mem W,W,…]
-//   wasm-cli tree  PROG                              the program's tree, in ternary
+//   wasm-cli run     PROG [ARG…] [--fuel N] [--mem W,W,…]   graded run + native run
+//   wasm-cli emit    PROG [-o FILE]                  the .wasm module (stdout by default)
+//   wasm-cli bench   PROG [ARG…] [--reps N] [--fuel N] [--mem W,W,…]
+//   wasm-cli tree    PROG                            the program's tree, in ternary
+//   wasm-cli disp-io IMAGE.dag [--allow-read=PATH] [--allow-write=PATH] [--allow-env=KEY]
+//                              [--allow-all-io] [--record-io=FILE] [--replay-io=FILE]
+//                              [-- <program args...>]
 //
-// PROG is a name from `list`, or @FILE holding a WFunc tree in ternary. Programs with tree ops
-// need a session's arena, so here they only `emit` and `tree`.
+// PROG is a name from `list`, or @FILE holding a WFunc tree in ternary.
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::exit;
+use wasm_eval::io::{
+    CapabilityGuardedHost, IoCapabilities, IoTraceRecord, OsIoHost, RecordingIoHost, ReplayIoHost,
+};
 use wasm_eval::wasm::{emit, grade, jit::WasmJit, measure, programs, WFunc};
 
 fn die(msg: &str) -> ! {
@@ -56,9 +63,134 @@ fn opts(rest: &[String]) -> Opts {
     o
 }
 
+fn serialize_trace(trace: &[IoTraceRecord]) -> String {
+    let mut out = String::new();
+    for r in trace {
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\0', "\\0");
+        out.push_str(&format!("{}\t{}\t{}\n", esc(&r.op), esc(&r.arg), esc(&r.response)));
+    }
+    out
+}
+
+fn parse_trace(text: &str) -> Vec<IoTraceRecord> {
+    let unesc = |s: &str| -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('n') => out.push('\n'),
+                    Some('t') => out.push('\t'),
+                    Some('0') => out.push('\0'),
+                    Some('\\') => out.push('\\'),
+                    Some(other) => { out.push('\\'); out.push(other); }
+                    None => out.push('\\'),
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.is_empty() { continue; }
+        let parts: Vec<&str> = line.splitn(3, '\t').collect();
+        if parts.len() == 3 {
+            out.push(IoTraceRecord { op: unesc(parts[0]), arg: unesc(parts[1]), response: unesc(parts[2]) });
+        }
+    }
+    out
+}
+
+fn run_disp_io_cmd(argv: &[String]) {
+    let Some(img_path) = argv.first() else {
+        die("usage: wasm-cli disp-io IMAGE.dag [--allow-read=...] [--allow-write=...] [--allow-all-io] [-- <args...>]");
+    };
+    let mut caps = IoCapabilities::default_stdio();
+    caps.allow_args = true;
+    caps.allow_cwd = true;
+    let mut record_path: Option<String> = None;
+    let mut replay_path: Option<String> = None;
+    let mut prog_args: Vec<String> = Vec::new();
+    let mut after_sep = false;
+
+    for a in &argv[1..] {
+        if after_sep {
+            prog_args.push(a.clone());
+            continue;
+        }
+        if a == "--" {
+            after_sep = true;
+        } else if a == "--allow-all-io" {
+            caps = IoCapabilities::allow_all();
+        } else if let Some(v) = a.strip_prefix("--allow-read=") {
+            if v == "*" { caps.allow_all_read = true; } else { caps.fs_read_roots.push(v.into()); }
+        } else if let Some(v) = a.strip_prefix("--allow-write=") {
+            if v == "*" { caps.allow_all_write = true; } else { caps.fs_write_roots.push(v.into()); }
+        } else if let Some(v) = a.strip_prefix("--allow-env=") {
+            if v == "*" { caps.allow_all_env = true; } else { caps.allow_env_vars.push(v.into()); }
+        } else if a == "--allow-rand" {
+            caps.allow_random = true;
+        } else if let Some(v) = a.strip_prefix("--record-io=") {
+            record_path = Some(v.into());
+        } else if let Some(v) = a.strip_prefix("--replay-io=") {
+            replay_path = Some(v.into());
+        } else {
+            prog_args.push(a.clone());
+        }
+    }
+
+    let img_text = std::fs::read_to_string(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
+    let max_ops = 10_000_000u64;
+    let step_budget = 10_000_000_000i64;
+
+    let res = if let Some(rp) = replay_path {
+        let trace_txt = std::fs::read_to_string(&rp).unwrap_or_else(|e| die(&format!("{rp}: {e}")));
+        let mut host = ReplayIoHost::new(parse_trace(&trace_txt), "replay");
+        let r = wasm_eval::run_disp_io_image(&img_text, &mut host, max_ops, step_budget);
+        if !host.stdout.is_empty() {
+            let _ = std::io::stdout().write_all(&host.stdout);
+        }
+        if !host.stderr.is_empty() {
+            let _ = std::io::stderr().write_all(&host.stderr);
+        }
+        r
+    } else {
+        let cwd_pb = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let cwd_str = cwd_pb.to_string_lossy().into_owned();
+        let os_host = OsIoHost::new_with_args(Some(cwd_pb), prog_args, false, None);
+        let guarded = CapabilityGuardedHost::new(os_host, caps, cwd_str);
+        if let Some(rec_p) = record_path {
+            let mut rec = RecordingIoHost::new(guarded);
+            let r = wasm_eval::run_disp_io_image(&img_text, &mut rec, max_ops, step_budget);
+            if let Err(e) = std::fs::write(&rec_p, serialize_trace(&rec.trace)) {
+                die(&format!("failed writing IO trace {rec_p}: {e}"));
+            }
+            r
+        } else {
+            let mut guarded = guarded;
+            wasm_eval::run_disp_io_image(&img_text, &mut guarded, max_ops, step_budget)
+        }
+    };
+
+    match res {
+        Ok(out) => {
+            if out.exit_code != 0 {
+                exit(out.exit_code);
+            }
+        }
+        Err(e) => die(&e),
+    }
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let cmd = argv.first().map(String::as_str).unwrap_or("help");
+    if cmd == "disp-io" {
+        run_disp_io_cmd(&argv[1..]);
+        return;
+    }
     if cmd == "list" {
         for (name, f) in programs::ALL.iter().chain(programs::TREE.iter()) {
             let f = f();
