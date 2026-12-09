@@ -767,6 +767,89 @@ raw let rec fx_tramp_reg_args := {rev, lim, k} =>
 		fx_tramp_reg_args(rev1, lim, succ(k))
 	}
 
+raw let fx_build_tramp_rev := {fns, entry_idx} => {
+	let entry_fn := raw_nth(fns, entry_idx)
+	let (_, epayload) := entry_fn
+	let (ehdr, _) := epayload
+	let (entry_arity, _) := ehdr
+	let extra := if (nat_le(7, entry_arity)) { raw_nat_sub(entry_arity, 6) } else { 0 }
+	let tramp_words := if (fx_is_odd(extra)) { extra } else { succ(extra) }
+	let tramp_bytes := tramp_words * 8
+	let reg_lim := if (nat_le(6, entry_arity)) { 6 } else { entry_arity }
+	let rev0 := fx_emit_all_go([], [
+		XInstr.Push(Reg.RBX),
+		XInstr.Push(Reg.RBP),
+		XInstr.Push(Reg.R12),
+		XInstr.Push(Reg.R13),
+		XInstr.Push(Reg.R14),
+		XInstr.Push(Reg.R15),
+		XInstr.SubImm32(Reg.RSP, tramp_bytes),
+		XInstr.MovReg(Reg.R15, Reg.RDI),
+		XInstr.MovReg(Reg.R11, Reg.RSI),
+		XInstr.MovImm(Reg.RAX, U64.zero),
+		XInstr.Store(Reg.R15, CTX_STATUS_OUT, Reg.RAX)
+	])
+	let rev1 := fx_tramp_stack_args(rev0, entry_arity, 6)
+	let rev2 := fx_tramp_reg_args(rev1, reg_lim, 0)
+	let rev3 := [XPseudo.PatchCall(entry_idx), ...rev2]
+	fx_emit_all_go(rev3, [
+		XInstr.AddImm32(Reg.RSP, tramp_bytes),
+		XInstr.Pop(Reg.R15),
+		XInstr.Pop(Reg.R14),
+		XInstr.Pop(Reg.R13),
+		XInstr.Pop(Reg.R12),
+		XInstr.Pop(Reg.RBP),
+		XInstr.Pop(Reg.RBX),
+		XInstr.Ret
+	])
+}
+
+raw let fx_build_fn_pseudos := {idx, fo_fn, tc_st} => {
+	let (_, payload) := fo_fn
+	let (hdr, body) := payload
+	let (arity, num_locals) := hdr
+	let stats := fx_analyze_expr(body)
+	let total_slots := raw_nat_max(arity + num_locals, XFnStats.max_slot(stats))
+	let out_slots := XFnStats.max_out(stats)
+	let spill_locals := if (nat_le(5, total_slots)) { raw_nat_sub(total_slots, 5) } else { 0 }
+	let raw_words := out_slots + spill_locals + XFnStats.max_temp(stats)
+	let frame_words := if (fx_is_odd(raw_words)) { succ(raw_words) } else { raw_words }
+	let frame_bytes := frame_words * 8
+	let temp_base := (out_slots + spill_locals) * 8
+	let fr := XFnFrame.new(idx, arity, LBL_BODY, LBL_TRAP, out_slots, temp_base)
+	let (tc_rev, tc_len) := tc_st
+	let st0 := XEmitSt.new([], LBL_FIRST_LOCAL, tc_rev, tc_len)
+	let st1 := fx_emit_all(st0, [
+		XInstr.Push(Reg.RBX),
+		XInstr.Push(Reg.RBP),
+		XInstr.Push(Reg.R12),
+		XInstr.Push(Reg.R13),
+		XInstr.Push(Reg.R14)
+	])
+	let st2 := if (is_zero(frame_bytes)) { st1 } else { fx_emit1(st1, XInstr.SubImm32(Reg.RSP, frame_bytes)) }
+	let st3 := fx_move_in_args(fr, frame_bytes, st2, 0, arity)
+	let st4 := fx_push(st3, XPseudo.Lbl(LBL_BODY))
+	let st5 := fx_emit_expr(fr, 0, true, st4, body)
+	let st6 := fx_push(st5, XPseudo.Lbl(LBL_EPILOGUE))
+	let st7 := if (is_zero(frame_bytes)) { st6 } else { fx_emit1(st6, XInstr.AddImm32(Reg.RSP, frame_bytes)) }
+	let st8 := fx_emit_all(st7, [
+		XInstr.Pop(Reg.R14),
+		XInstr.Pop(Reg.R13),
+		XInstr.Pop(Reg.R12),
+		XInstr.Pop(Reg.RBP),
+		XInstr.Pop(Reg.RBX),
+		XInstr.Ret
+	])
+	let st9 := fx_push(st8, XPseudo.Lbl(LBL_TRAP))
+	let st10 := fx_emit_all(st9, [
+		XInstr.MovImm(Reg.R10, U64.one),
+		XInstr.Store(Reg.R15, CTX_STATUS_OUT, Reg.R10),
+		XInstr.MovImm(Reg.RAX, U64.one)
+	])
+	let st11 := fx_push(st10, XPseudo.PatchJmp(LBL_EPILOGUE))
+	(raw_rev(XEmitSt.code_rev(st11)), (XEmitSt.tconsts_rev(st11), XEmitSt.tconsts_len(st11)))
+}
+
 raw let rec fx_compile_fns := {idx, pc_pcs, mod_rev, tc_st, fns} =>
 	match fns {
 		[] => {
@@ -776,52 +859,9 @@ raw let rec fx_compile_fns := {idx, pc_pcs, mod_rev, tc_st, fns} =>
 		[fo_fn, ...tl] => {
 			let (cur_pc, fn_pcs) := pc_pcs
 			let fn_pcs1 := [(idx, cur_pc), ...fn_pcs]
-			let (_, payload) := fo_fn
-			let (hdr, body) := payload
-			let (arity, num_locals) := hdr
-			let stats := fx_analyze_expr(body)
-			let total_slots := raw_nat_max(arity + num_locals, XFnStats.max_slot(stats))
-			let out_slots := XFnStats.max_out(stats)
-			let spill_locals := if (nat_le(5, total_slots)) { raw_nat_sub(total_slots, 5) } else { 0 }
-			let raw_words := out_slots + spill_locals + XFnStats.max_temp(stats)
-			let frame_words := if (fx_is_odd(raw_words)) { succ(raw_words) } else { raw_words }
-			let frame_bytes := frame_words * 8
-			let temp_base := (out_slots + spill_locals) * 8
-			let fr := XFnFrame.new(idx, arity, LBL_BODY, LBL_TRAP, out_slots, temp_base)
-			let (tc_rev, tc_len) := tc_st
-			let st0 := XEmitSt.new([], LBL_FIRST_LOCAL, tc_rev, tc_len)
-			let st1 := fx_emit_all(st0, [
-				XInstr.Push(Reg.RBX),
-				XInstr.Push(Reg.RBP),
-				XInstr.Push(Reg.R12),
-				XInstr.Push(Reg.R13),
-				XInstr.Push(Reg.R14)
-			])
-			let st2 := if (is_zero(frame_bytes)) { st1 } else { fx_emit1(st1, XInstr.SubImm32(Reg.RSP, frame_bytes)) }
-			let st3 := fx_move_in_args(fr, frame_bytes, st2, 0, arity)
-			let st4 := fx_push(st3, XPseudo.Lbl(LBL_BODY))
-			let st5 := fx_emit_expr(fr, 0, true, st4, body)
-			let st6 := fx_push(st5, XPseudo.Lbl(LBL_EPILOGUE))
-			let st7 := if (is_zero(frame_bytes)) { st6 } else { fx_emit1(st6, XInstr.AddImm32(Reg.RSP, frame_bytes)) }
-			let st8 := fx_emit_all(st7, [
-				XInstr.Pop(Reg.R14),
-				XInstr.Pop(Reg.R13),
-				XInstr.Pop(Reg.R12),
-				XInstr.Pop(Reg.RBP),
-				XInstr.Pop(Reg.RBX),
-				XInstr.Ret
-			])
-			let st9 := fx_push(st8, XPseudo.Lbl(LBL_TRAP))
-			let st10 := fx_emit_all(st9, [
-				XInstr.MovImm(Reg.R10, U64.one),
-				XInstr.Store(Reg.R15, CTX_STATUS_OUT, Reg.R10),
-				XInstr.MovImm(Reg.RAX, U64.one)
-			])
-			let st11 := fx_push(st10, XPseudo.PatchJmp(LBL_EPILOGUE))
-			let fn_pseudos := raw_rev(XEmitSt.code_rev(st11))
+			let (fn_pseudos, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
 			let (end_pc, lbls) := fx_collect_lbls(cur_pc, [], fn_pseudos)
 			let mod_rev1 := fx_patch_local(lbls, mod_rev, fn_pseudos)
-			let tc_st1 := (XEmitSt.tconsts_rev(st11), XEmitSt.tconsts_len(st11))
 			fx_compile_fns(succ(idx), (end_pc, fn_pcs1), mod_rev1, tc_st1, tl)
 		},
 	}
@@ -840,7 +880,137 @@ raw let rec fx_resolve_calls_rev := {fn_pcs, acc, mod_rev} =>
 		},
 	}
 
-// ---- 7. Public exports (`x86_compile_fo_mod`, `x86_emit_fo_mod`)
+// ---- 7. Direct O(N) per-function byte assembly (zero large unary-Nat PCs)
+
+raw let FX_U64_1 := U64.of_nat(1)
+raw let FX_U64_2 := U64.of_nat(2)
+raw let FX_U64_3 := U64.of_nat(3)
+raw let FX_U64_4 := U64.of_nat(4)
+raw let FX_U64_5 := U64.of_nat(5)
+raw let FX_U64_6 := U64.of_nat(6)
+raw let FX_U64_7 := U64.of_nat(7)
+raw let FX_U64_8 := U64.of_nat(8)
+raw let FX_U64_10 := U64.of_nat(10)
+
+raw let fx_len_u64 := {n} =>
+	match n {
+		1 => FX_U64_1,
+		2 => FX_U64_2,
+		3 => FX_U64_3,
+		4 => FX_U64_4,
+		5 => FX_U64_5,
+		6 => FX_U64_6,
+		7 => FX_U64_7,
+		8 => FX_U64_8,
+		10 => FX_U64_10,
+		_ => U64.of_nat(n),
+	}
+
+raw let rec fx_lookup_u64 := {key, tbl} =>
+	match tbl {
+		[] => U64.zero,
+		[h, ...tl] =>
+			if (h.fst == key) { h.snd } else { fx_lookup_u64(key, tl) },
+	}
+
+raw let rec fx_nth_u64 := {xs, n} =>
+	match xs {
+		[] => U64.zero,
+		[h, ...tl] =>
+			if (is_zero(n)) { h } else { fx_nth_u64(tl, nat_pred(n)) },
+	}
+
+raw let rec fx_collect_lbls_u64 := {off, lbls, xs} =>
+	match xs {
+		[] => (off, lbls),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Ins" => fx_collect_lbls_u64(U64.add(off, fx_len_u64(x86_instr_len(arg))), lbls, tl),
+				"Lbl" => fx_collect_lbls_u64(off, [(arg, off), ...lbls], tl),
+				"PatchJmp" => fx_collect_lbls_u64(U64.add(off, FX_U64_5), lbls, tl),
+				"PatchJcc" => fx_collect_lbls_u64(U64.add(off, FX_U64_6), lbls, tl),
+				"PatchCall" => fx_collect_lbls_u64(U64.add(off, FX_U64_5), lbls, tl),
+				_ => fx_collect_lbls_u64(U64.add(off, FX_U64_1), lbls, tl),
+			}
+		},
+	}
+
+raw let rec fx_emit_pseudos_bytes := {lbls, cur_off, chunks_rev, xs} =>
+	match xs {
+		[] => (cur_off, chunks_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Ins" => {
+					let next_off := U64.add(cur_off, fx_len_u64(x86_instr_len(arg)))
+					fx_emit_pseudos_bytes(lbls, next_off, [(false, x86_emit_instr([], 0, arg)), ...chunks_rev], tl)
+				},
+				"Lbl" => fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, tl),
+				"PatchJmp" => {
+					let next_off := U64.add(cur_off, FX_U64_5)
+					let bytes := [233, ...x86_u64_le32(U64.sub(fx_lookup_u64(arg, lbls), next_off))]
+					fx_emit_pseudos_bytes(lbls, next_off, [(false, bytes), ...chunks_rev], tl)
+				},
+				"PatchJcc" => {
+					let (cc, id) := arg
+					let next_off := U64.add(cur_off, FX_U64_6)
+					let bytes := [15, Cond.jcc_opcode(cc), ...x86_u64_le32(U64.sub(fx_lookup_u64(id, lbls), next_off))]
+					fx_emit_pseudos_bytes(lbls, next_off, [(false, bytes), ...chunks_rev], tl)
+				},
+				"PatchCall" => {
+					let next_off := U64.add(cur_off, FX_U64_5)
+					fx_emit_pseudos_bytes(lbls, next_off, [(true, (arg, next_off)), ...chunks_rev], tl)
+				},
+				_ => {
+					let next_off := U64.add(cur_off, FX_U64_1)
+					fx_emit_pseudos_bytes(lbls, next_off, [(false, [144]), ...chunks_rev], tl)
+				},
+			}
+		},
+	}
+
+raw let rec fx_emit_fns_bytes := {idx, off_st, chunks_rev, tc_st, fns} =>
+	match fns {
+		[] => {
+			let (_, fn_offs_rev) := off_st
+			((raw_rev(fn_offs_rev), chunks_rev), tc_st)
+		},
+		[fo_fn, ...tl] => {
+			let (cur_off, fn_offs_rev) := off_st
+			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
+			let (fn_pseudos, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
+			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
+			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
+			fx_emit_fns_bytes(succ(idx), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
+		},
+	}
+
+raw let rec fx_prepend_rev := {xs, acc} =>
+	match xs {
+		[] => acc,
+		[h, ...tl] => fx_prepend_rev(tl, [h, ...acc]),
+	}
+
+raw let rec fx_resolve_byte_chunks := {fn_offs, acc, chunks_rev} =>
+	match chunks_rev {
+		[] => acc,
+		[item, ...tl] => {
+			let (is_reloc, payload) := item
+			let acc1 :=
+				if (is_reloc) {
+					let (fn_idx, next_off) := payload
+					let callee_off := fx_nth_u64(fn_offs, fn_idx)
+					let bytes := [232, ...x86_u64_le32(U64.sub(callee_off, next_off))]
+					fx_prepend_rev(raw_rev(bytes), acc)
+				} else {
+					fx_prepend_rev(raw_rev(payload), acc)
+				}
+			fx_resolve_byte_chunks(fn_offs, acc1, tl)
+		},
+	}
+
+// ---- 8. Public exports (`x86_compile_fo_mod`, `x86_emit_fo_mod`)
 
 /// Compile a multi-function `FO_IR` module (`FoMod`) into `(List(XInstr), tconsts)`.
 raw x86_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> {
@@ -848,40 +1018,7 @@ raw x86_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> 
 	let (fns, entry_idx) := payload
 	if (fns == []) { ([XInstr.Ret], []) }
 	else {
-		let entry_fn := raw_nth(fns, entry_idx)
-		let (_, epayload) := entry_fn
-		let (ehdr, _) := epayload
-		let (entry_arity, _) := ehdr
-		let extra := if (nat_le(7, entry_arity)) { raw_nat_sub(entry_arity, 6) } else { 0 }
-		let tramp_words := if (fx_is_odd(extra)) { extra } else { succ(extra) }
-		let tramp_bytes := tramp_words * 8
-		let reg_lim := if (nat_le(6, entry_arity)) { 6 } else { entry_arity }
-		let rev0 := fx_emit_all_go([], [
-			XInstr.Push(Reg.RBX),
-			XInstr.Push(Reg.RBP),
-			XInstr.Push(Reg.R12),
-			XInstr.Push(Reg.R13),
-			XInstr.Push(Reg.R14),
-			XInstr.Push(Reg.R15),
-			XInstr.SubImm32(Reg.RSP, tramp_bytes),
-			XInstr.MovReg(Reg.R15, Reg.RDI),
-			XInstr.MovReg(Reg.R11, Reg.RSI),
-			XInstr.MovImm(Reg.RAX, U64.zero),
-			XInstr.Store(Reg.R15, CTX_STATUS_OUT, Reg.RAX)
-		])
-		let rev1 := fx_tramp_stack_args(rev0, entry_arity, 6)
-		let rev2 := fx_tramp_reg_args(rev1, reg_lim, 0)
-		let rev3 := [XPseudo.PatchCall(entry_idx), ...rev2]
-		let tramp_rev := fx_emit_all_go(rev3, [
-			XInstr.AddImm32(Reg.RSP, tramp_bytes),
-			XInstr.Pop(Reg.R15),
-			XInstr.Pop(Reg.R14),
-			XInstr.Pop(Reg.R13),
-			XInstr.Pop(Reg.R12),
-			XInstr.Pop(Reg.RBP),
-			XInstr.Pop(Reg.RBX),
-			XInstr.Ret
-		])
+		let tramp_rev := fx_build_tramp_rev(fns, entry_idx)
 		let tramp_len := raw_len(tramp_rev)
 		let (pcs_mod, tc_st) := fx_compile_fns(0, (tramp_len, []), tramp_rev, ([], 0), fns)
 		let (fn_pcs, mod_rev) := pcs_mod
@@ -890,8 +1027,17 @@ raw x86_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> 
 	}
 }
 
-/// Compile and machine-code-encode a multi-function `FO_IR` module (`FoMod`) into `(bytes, tconsts)`.
+/// Compile and machine-code-encode a multi-function `FO_IR` module (`FoMod`) directly in O(N) into `(bytes, tconsts)`.
 raw x86_emit_fo_mod :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
-	let (instrs, tconsts) := x86_compile_fo_mod(fo_mod)
-	(x86_emit(instrs), tconsts)
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { ([195], []) }
+	else {
+		let tramp_pseudos := raw_rev(fx_build_tramp_rev(fns, entry_idx))
+		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
+		let (offs_chunks, tc_st) := fx_emit_fns_bytes(0, (tramp_end_off, []), chunks_rev0, ([], 0), fns)
+		let (fn_offs, chunks_rev) := offs_chunks
+		let (tc_rev, _) := tc_st
+		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
+	}
 }

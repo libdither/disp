@@ -14,6 +14,7 @@ use super::grade::run_module_in_arena;
 use super::jit::{self, CallMemo, FnInfo, TreeCtx};
 use super::{initial_memory_with, WFunc, WModule, WStatus, WVal};
 use crate::arena::{Arena, Node, LEAF_ID};
+use crate::x86::{x86_supported, MappedX86};
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
@@ -22,12 +23,22 @@ pub const MAX_ARITY: u32 = 8;
 /// Fuel for a morphism whose program the JIT declined (it then runs graded).
 const GRADED_FUEL: u64 = 1 << 26;
 
+/// Persistent mapped x86-64 machine code + captured `tconsts` handles for a native x86 morphism.
+#[derive(Clone)]
+pub(crate) struct X86Morphism {
+    pub(crate) mapped: Rc<MappedX86>,
+    pub(crate) tconsts: Rc<Vec<u64>>,
+    pub(crate) use_memo: bool,
+}
+
 /// How a morphism's program runs.
 #[derive(Clone)]
 pub(crate) enum Run {
     Jit(FnInfo),
     /// The JIT declined it (non-static heights or slot types): the graded interpreter.
     Graded(Rc<WModule>),
+    /// Native x86-64 machine code emitted by `lib/x86/{emit,fo_x86}.disp` (zero Cranelift/Wasm).
+    X86(X86Morphism),
 }
 
 #[derive(Clone)]
@@ -65,14 +76,27 @@ impl Morphisms {
     }
 
     pub(crate) fn entries(&self) -> Vec<(u32, u32, u8)> {
-        let mut out: Vec<(u32, u32, u8)> = self.map.iter().map(|(&spec, e)| (spec, e.prog, e.arity)).collect();
+        let mut out: Vec<(u32, u32, u8)> = self
+            .map
+            .iter()
+            .filter(|(_, e)| e.prog != 0)
+            .map(|(&spec, e)| (spec, e.prog, e.arity))
+            .collect();
         out.sort_unstable_by_key(|&(spec, _, _)| spec);
         out
     }
 
-    /// Drop entries whose definition or program was freed.
+    /// Drop entries whose definition, program, or x86 `tconsts` handle was freed.
     pub(crate) fn retain(&mut self, live: impl Fn(u32) -> bool) {
-        self.map.retain(|&spec, e| live(spec) && live(e.prog));
+        self.map.retain(|&spec, e| {
+            if !live(spec) {
+                return false;
+            }
+            match &e.run {
+                Run::X86(xm) => xm.tconsts.iter().all(|&h| live(h as u32)),
+                _ => live(e.prog),
+            }
+        });
     }
 }
 
@@ -97,6 +121,65 @@ impl Arena {
         let e = MorphismEntry { prog, arity: arity as u8, is_tree: m.is_tree, mem_words: f.mem_words, memoize_calls, run };
         self.morphisms.map.insert(spec, e);
         true
+    }
+
+    /// Register native x86-64 machine code (`code` + `tconsts`, `arity` 1..=8) as `spec`'s morphism.
+    /// Maps `code` W^X ONCE into an `Rc<MappedX86>` reused across all saturated calls (zero Cranelift/Wasm).
+    pub(crate) fn register_x86_morphism_bytes(
+        &mut self,
+        spec: u32,
+        code: &[u8],
+        tconsts: &[u64],
+        arity: u32,
+        is_tree: bool,
+        mem_words: u32,
+        use_memo: bool,
+    ) -> bool {
+        if !x86_supported() || spec == 0 || spec >= self.node_count() || !(1..=MAX_ARITY).contains(&arity) {
+            return false;
+        }
+        if !is_tree && arity > 4 {
+            return false;
+        }
+        let n = self.node_count() as u64;
+        if tconsts.iter().any(|&h| h == 0 || h >= n) {
+            return false;
+        }
+        let Ok(mapped) = MappedX86::new(code) else {
+            return false;
+        };
+        let e = MorphismEntry {
+            prog: 0,
+            arity: arity as u8,
+            is_tree,
+            mem_words,
+            memoize_calls: use_memo,
+            run: Run::X86(X86Morphism {
+                mapped: Rc::new(mapped),
+                tconsts: Rc::new(tconsts.to_vec()),
+                use_memo,
+            }),
+        };
+        self.morphisms.map.insert(spec, e);
+        true
+    }
+
+    /// Decode pure-Disp `(bytes_handle, tconsts_handle)` from `lib/x86/fo_x86.disp` and register as `spec`'s x86 morphism.
+    pub(crate) fn register_x86_morphism_disp(
+        &mut self,
+        spec: u32,
+        bytes_handle: u32,
+        tconsts_handle: u32,
+        arity: u32,
+        use_memo: bool,
+    ) -> bool {
+        let Some(code) = self.decode_x86_byte_list(bytes_handle) else {
+            return false;
+        };
+        let Some(tconsts) = self.decode_x86_handle_list(tconsts_handle) else {
+            return false;
+        };
+        self.register_x86_morphism_bytes(spec, &code, &tconsts, arity, true, 0, use_memo)
     }
 
     pub(crate) fn clear_wasm_morphisms(&mut self) {
@@ -206,6 +289,28 @@ impl Arena {
                     return None;
                 }
                 Some(self.val_tree(r.value))
+            }
+            Run::X86(xm) => {
+                let mut words = [0u64; MAX_ARITY as usize];
+                for (w, &h) in words.iter_mut().zip(args) {
+                    *w = if e.is_tree { h as u64 } else { self.decode_u64(h)? };
+                }
+                let default_w = if e.is_tree { LEAF_ID as u64 } else { 0 };
+                let mut mem = vec![default_w; e.mem_words as usize];
+                if e.is_tree {
+                    let xm = xm.clone();
+                    let (status, h) = xm
+                        .mapped
+                        .call_tree(self, &xm.tconsts, &words[..args.len()], &mut mem, xm.use_memo)
+                        .ok()?;
+                    if status != 0 {
+                        return None;
+                    }
+                    Some(h)
+                } else {
+                    let v = xm.mapped.call_word(&words[..args.len()], &mut mem).ok()?;
+                    Some(self.encode_u64(v))
+                }
             }
         }
     }

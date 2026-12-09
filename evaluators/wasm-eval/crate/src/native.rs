@@ -753,10 +753,53 @@ impl WasmSession {
         Ok(self.arena.wasm_measure_tree_memo(prog, &args, &mem, fuel, reps).map(Into::into))
     }
     /// Answer `spec`'s saturated applications with the program at `prog` (a `WFunc`/`WTFunc`
-    /// of `arity` 1..=4), leaving `spec`'s tree untouched. `false`: not such a program.
+    /// of `arity` 1..=8), leaving `spec`'s tree untouched. `false`: not such a program.
     #[napi]
     pub fn register_wasm_morphism(&mut self, spec: u32, prog: u32, arity: u32) -> bool {
         self.arena.register_wasm_morphism(spec, prog, arity)
+    }
+    /// Answer `spec`'s saturated applications with native x86-64 machine code (zero Cranelift/Wasm),
+    /// leaving `spec`'s tree untouched for reflection.
+    #[napi]
+    pub fn register_x86_morphism(
+        &mut self,
+        spec: u32,
+        code: Buffer,
+        tconsts: Vec<u32>,
+        arity: u32,
+        is_tree: Option<bool>,
+        mem_words: Option<u32>,
+        use_memo: Option<bool>,
+    ) -> bool {
+        let tc64: Vec<u64> = tconsts.into_iter().map(u64::from).collect();
+        self.arena.register_x86_morphism_bytes(
+            spec,
+            &code,
+            &tc64,
+            arity,
+            is_tree.unwrap_or(true),
+            mem_words.unwrap_or(0),
+            use_memo.unwrap_or(false),
+        )
+    }
+    /// Decode pure-Disp `(bytes_handle, tconsts_handle)` from `lib/x86/fo_x86.disp` and register
+    /// directly as `spec`'s native x86-64 morphism.
+    #[napi]
+    pub fn register_x86_morphism_disp(
+        &mut self,
+        spec: u32,
+        bytes_handle: u32,
+        tconsts_handle: u32,
+        arity: u32,
+        use_memo: Option<bool>,
+    ) -> bool {
+        self.arena.register_x86_morphism_disp(
+            spec,
+            bytes_handle,
+            tconsts_handle,
+            arity,
+            use_memo.unwrap_or(false),
+        )
     }
     #[napi]
     pub fn clear_wasm_morphisms(&mut self) {

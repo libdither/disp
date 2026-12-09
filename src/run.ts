@@ -16,10 +16,11 @@ import { driveMain, findMain } from "./driver.js"
 import { ALL_IO_CAPS, DEFAULT_STDIO_CAPS, RecordingIoHost, ReplayIoHost, type IoCapabilities, type IoHost, type IoTraceEntry } from "./io/index.js"
 import { createNodeIoHost } from "./io/node.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
-import { RefinementStore, computeKernelHash, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
+import { RefinementStore, computeKernelHash, hashTreeHandle, objectiveScorer, resolveReadStoreDir, type ObjectiveId, type StoredView } from "./opt/store.js"
 import {
   GraphStore,
   auditGraph,
+  isX86ViewCode,
   materializeToDisp,
   satisfiesPolicy,
   seedRepoGraph,
@@ -38,14 +39,15 @@ export interface OptInstaller {
   keepHandles: () => Tree[]
 }
 
-/// Build an `onParseItem` hook that installs verified Tier-2 Wasm-0/1 views from `RefinementStore`
-/// by Merkle SHA-256 (`hashTreeHandle`) as bindings elaborate. Returns `null` when the session is
-/// not a `WasmEvalSession`, `objective` is empty, or the store has no recorded specs (unless
-/// `warnMissingHot` is set so watched hot engines can still report cache misses).
+/// Build an `onParseItem` hook that installs verified Tier-2 `wasm-0` and native `x86-64` views
+/// from `RefinementStore` by Merkle SHA-256 (`hashTreeHandle`) as bindings elaborate. Returns `null`
+/// when the session is not a `WasmEvalSession`, `objective` is empty, or the store has no recorded
+/// specs (unless `warnMissingHot` is set so watched hot engines can still report cache misses).
 export function createOptInstaller(
   session: Session<Tree> | undefined,
   opts: {
     objective?: string
+    target?: "wasm-0" | "x86-64" | "any"
     storeDir?: string
     requireExisting?: boolean
     warnMissingHot?: boolean
@@ -61,6 +63,12 @@ export function createOptInstaller(
   if (opts.requireExisting && storeEmpty && !opts.warnMissingHot) return null
   const expectedKernelHash = opts.requireKernelHash ?? (wasmSess.strictKernel ? computeKernelHash() : undefined)
   const policy: TrustPolicy | null = opts.trustPolicy ?? null
+  const x86Available = Boolean(wasmSess.x86Supported?.() && wasmSess.registerX86Morphism)
+  const requestedTarget = opts.target ?? (opts.objective === "x86-cycles" ? "x86-64" : "any")
+  const allowedTargets = new Set<string>()
+  if (requestedTarget === "wasm-0" || requestedTarget === "any") allowedTargets.add("wasm-0")
+  if ((requestedTarget === "x86-64" || requestedTarget === "any") && x86Available) allowedTargets.add("x86-64")
+  const scoreFn = objectiveScorer(opts.objective as ObjectiveId)
   const hashMemo = new Map<number, string>()
   const seen = new Set<number>()
   const installed: string[] = []
@@ -79,19 +87,24 @@ export function createOptInstaller(
     if (seen.has(handle)) return
     seen.add(handle)
     const specHash = hashTreeHandle(wasmSess, handle, hashMemo)
-    const allWasm = store.viewsFor(specHash, { target: "wasm-0", tier: 2 })
-    if (allWasm.length === 0) {
+    const allTier2 = store.viewsFor(specHash, { tier: 2 }).filter(v => allowedTargets.has(v.target))
+    if (allTier2.length === 0) {
       if (HOT_WATCHED_ENGINE_NAMES.has(item.name) && !missedWatched.includes(item.name)) {
         missedWatched.push(item.name)
       }
       return
     }
-    const best = store.bestFor(specHash, opts.objective as ObjectiveId, {
-      target: "wasm-0",
+    const qualified = store.viewsFor(specHash, {
       tier: 2,
       strictKernel: wasmSess.strictKernel || policy?.strictKernel,
       requireKernelHash: expectedKernelHash ?? policy?.requireKernelHash,
-    })
+    }).filter(v => allowedTargets.has(v.target))
+    let best: { view: StoredView; score: number } | null = null
+    for (const v of qualified) {
+      const s = scoreFn(v)
+      if (s === null || !Number.isFinite(s)) continue
+      if (!best || s < best.score) best = { view: v, score: s }
+    }
     if (!best) {
       if (wasmSess.strictKernel || policy?.strictKernel) skippedStrict.push(item.name)
       return
@@ -103,6 +116,22 @@ export function createOptInstaller(
         skippedStrict.push(item.name)
         return
       }
+    }
+    if (view.target === "x86-64") {
+      if (!isX86ViewCode(view.code) || !wasmSess.registerX86Morphism) return
+      const bytes = new Uint8Array(Buffer.from(view.code.bytesB64, "base64"))
+      const tconsts = (view.code.tconstsTernary ?? []).map(t => wasmSess.loadTernary(t))
+      if (wasmSess.registerX86Morphism(handle, bytes, tconsts, view.arity, {
+        isTree: view.code.kind === "x86-64-tree",
+        memWords: view.code.memWords ?? 0,
+        certKind: view.proof.kind,
+      })) {
+        progHandles.push(...tconsts)
+        installed.push(`${item.name}(${view.viewHash.slice(0, 8)}@x86)`)
+      } else {
+        skippedStrict.push(item.name)
+      }
+      return
     }
     if (!isWModule(view.code) && !isWFunc(view.code)) return
     const progHandle = encodeWasmProgram(wasmSess, view.code)
@@ -263,9 +292,15 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const optObjectiveEnv = process.env.DISP_OPT_OBJECTIVE || undefined
   const optDisabled = optObjectiveFlag === "none" || (!optObjectiveFlag && optObjectiveEnv === "none") || verifyReplay
   const explicitOptObjective = optDisabled ? undefined : (optObjectiveFlag ?? optObjectiveEnv)
+  const optTargetRaw = valOf("opt-target") ?? (process.env.DISP_OPT_TARGET || undefined)
+  if (optTargetRaw !== undefined && optTargetRaw !== "wasm-0" && optTargetRaw !== "x86-64" && optTargetRaw !== "any") {
+    console.error(`unknown --opt-target=${optTargetRaw} (expected 'wasm-0', 'x86-64', or 'any')`)
+    process.exit(1)
+  }
+  const optTarget: "wasm-0" | "x86-64" | "any" | undefined = optTargetRaw
   const optStoreDir = valOf("opt-store")
   const file = args.find((arg: string) => !arg.startsWith("--"))
-  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--allow-unverified] [--verify-replay] [--opt-objective=<x86-latency|wasm-compact|wasm-ops|none>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
+  if (!file) { console.error("usage: tsx src/run.ts [--evaluator=<name>] [--emit=<binding>] [--print=<name,glob*,Def__local>] [--locals] [--no-native-intercept] [--strict-kernel] [--allow-unverified] [--verify-replay] [--opt-objective=<x86-latency|x86-cycles|wasm-compact|wasm-ops|none>] [--opt-target=<wasm-0|x86-64|any>] [--opt-store=<dir>] [--save-cache[=<path>]] [--stats] [--stats-detail] [--stats-all] [--stats-defs] <file.disp>"); process.exit(1) }
   // Files targeting the archived live kernel use its dedicated snapshot (`memo-archive.bin`).
   let isArchiveKernel = false
   try { isArchiveKernel = readFileSync(resolve(file), "utf-8").includes("archive/live-kernel/") } catch {}
@@ -299,18 +334,21 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       console.log(emitBlob(session, def.tree))
       process.exit(0)
     }
-    // Install verified Tier-2 Wasm-0/1 views from RefinementStore as bindings elaborate.
+    // Install verified Tier-2 Wasm-0/1 and native x86-64 views from RefinementStore as bindings elaborate.
     const optObjective = explicitOptObjective
-      ?? (!optDisabled && !noNativeIntercept && "registerWasmMorphism" in session ? "x86-latency" : undefined)
+      ?? (!optDisabled && !noNativeIntercept && "registerWasmMorphism" in session
+        ? (optTarget === "x86-64" ? "x86-cycles" : "x86-latency")
+        : undefined)
     const optInstaller = optObjective
       ? createOptInstaller(session, {
         objective: optObjective,
+        target: optTarget,
         storeDir: optStoreDir,
         requireExisting: !explicitOptObjective,
         warnMissingHot: !isCI && !noNativeIntercept,
       })
       : null
-    if (explicitOptObjective && !optInstaller) console.error(`--opt-objective: the ${backendName} backend does not support Wasm morphisms`)
+    if (explicitOptObjective && !optInstaller) console.error(`--opt-objective: the ${backendName} backend does not support native/Wasm morphisms`)
     // --print=<specs>: decoded human output for bindings — comma-separated names,
     // `*` globs, and `Def__local` block-internal probes (any `__` in the spec
     // turns on exposeLocals; see ParseProgramOptions).
@@ -456,6 +494,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     if (saveCachePath) {
       if (scoped.endScope) {
         const keep = collectSessionRoots(session)
+        if (optInstaller) keep.push(...optInstaller.keepHandles())
         for (const d of decls) if (d.kind === "Def") { keep.push(d.tree); if (d.type != null) keep.push(d.type) }
         scoped.endScope(keep)
       }

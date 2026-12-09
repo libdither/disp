@@ -70,6 +70,7 @@ const FILE_WEIGHTS: Record<string, number> = {
   "wasm/proofs.test.disp": 395,
   "wasm/proofs_loops.test.disp": 395,
   "search/repr_binnat.test.disp": 290,
+  "x86/proofs.test.disp": 160,
   "domain.test.disp": 85,
   "tests/core_stack.test.disp": 65,
   "theories/theories.test.disp": 60,

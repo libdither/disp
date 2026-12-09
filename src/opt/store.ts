@@ -157,9 +157,9 @@ export function objectiveScorer(obj: ObjectiveId | ObjectiveFn): ObjectiveFn {
   if (typeof obj === "function") return obj
   switch (obj) {
     case "x86-latency":
-      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.calibratedNs ?? v.metrics.wasmOps ?? null)
+      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.calibratedNs ?? v.metrics.wasmOps ?? v.metrics.x86Bytes ?? null)
     case "x86-cycles":
-      return v => (v.metrics.x86Cycles !== undefined ? v.metrics.x86Cycles : v.metrics.x86SimCycles ?? v.metrics.jitNs ?? null)
+      return v => (v.metrics.x86Cycles !== undefined ? v.metrics.x86Cycles : v.metrics.x86SimCycles ?? v.metrics.jitNs ?? v.metrics.x86Bytes ?? null)
     case "wasm-compact":
       return v => (v.metrics.wasmBytes !== undefined ? v.metrics.wasmBytes : v.metrics.instrCount ?? null)
     case "wasm-ops":
