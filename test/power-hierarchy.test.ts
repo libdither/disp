@@ -18,7 +18,7 @@ import {
   type TrustEdgeIn,
   type TrustEdgeKind,
   type TrustNodeIn,
-} from "../website/src/lib/status/cat-layout.ts"
+} from "../website/src/lib/status/cat-layout.js"
 
 const tmpDirs: string[] = []
 function makeTempDir(): string {
@@ -100,25 +100,26 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
     const checkerSet = new Set(checkers.map(c => c.id))
     const nodesIn: TrustNodeIn[] = checkers.map(n => {
       const cut = auditNode(store, n.id)
+      const meta = n.meta
       return {
         id: n.id,
         label: n.name.startsWith("disp-kernel:") ? "disp-kernel" : n.name === "check_module_eff" ? "check_mod" : n.name,
         kind:
-          n.powerTier === "axiom-anchor"
+          meta?.powerTier === "axiom-anchor"
             ? "axiom-anchor"
-            : n.powerTier === "anchor"
+            : meta?.powerTier === "anchor"
               ? "anchor"
-              : n.powerTier === "relative"
+              : meta?.powerTier === "relative"
                 ? "sound-relative"
                 : cut.sound
                   ? "sound"
                   : "refuted",
         shortId: n.id.slice(0, 12),
         anchors: [...cut.logicalAnchors],
-        strength: n.strength,
-        rankLabel: n.rankLabel,
-        proverBase: n.proverBase,
-        axiom: n.axiom,
+        strength: meta?.strength,
+        rankLabel: meta?.rankLabel,
+        proverBase: meta?.proverBase,
+        axiom: meta?.axiom,
       }
     })
 
@@ -132,7 +133,7 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
           : rel === "encoded-relative"
             ? "encoded-relative"
             : "encoded"
-      edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind, label: e.meta?.note ?? e.kind })
+      edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind, label: String(e.meta?.note ?? e.kind) })
     }
 
     const layout = layoutTrustPoset(nodesIn, edgesIn)
