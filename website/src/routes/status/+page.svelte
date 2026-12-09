@@ -11,6 +11,7 @@
     type TrustEdgeIn,
     type TrustEdgeKind,
   } from '$lib/status/cat-layout'
+  import CanopyHorizon from '$lib/status/CanopyHorizon.svelte'
   import PowerTower from '$lib/status/PowerTower.svelte'
   import TrustPosetMorph from '$lib/status/TrustPosetMorph.svelte'
 
@@ -619,7 +620,7 @@
   const rejectedCheckers = $derived(checkerNodes.filter(n => !n.sound))
   const machineNodes = $derived(gData.nodes.filter(n => n.kind === 'machine'))
 
-  let trustSubView = $state<'morph' | 'tower'>('morph')
+  let trustSubView = $state<'canopy' | 'morph' | 'tower'>('canopy')
 
   let selectedCheckerId = $state<string | null>(
     gData.nodes.find(n => n.label === 'H_FULL')?.id ??
@@ -987,7 +988,7 @@
       <span class="vnum">01</span>Capabilities &amp; Pareto
     </button>
     <button type="button" class="vtab" class:active={activeView === 'checkers'} onclick={() => (activeView = 'checkers')}>
-      <span class="vnum">02</span>Trust Poset
+      <span class="vnum">02</span>Trust &amp; Horizon
       <span class="vcnt">{checkerNodes.length}</span>
     </button>
     <button type="button" class="vtab" class:active={activeView === 'codebase'} onclick={() => (activeView = 'codebase')}>
@@ -1617,11 +1618,20 @@
           <button
             type="button"
             class="sw-btn"
+            class:active={trustSubView === 'canopy'}
+            data-testid="trust-view-canopy"
+            onclick={() => (trustSubView = 'canopy')}
+          >
+            Canopy &amp; Horizon
+          </button>
+          <button
+            type="button"
+            class="sw-btn"
             class:active={trustSubView === 'morph'}
             data-testid="trust-view-morph"
             onclick={() => (trustSubView = 'morph')}
           >
-            Animated Poset ⇄ Horizon
+            Poset Graph
           </button>
           <button
             type="button"
@@ -1638,7 +1648,13 @@
         </span>
       </div>
 
-      {#if trustSubView === 'morph'}
+      {#if trustSubView === 'canopy'}
+        <CanopyHorizon
+          {checkerNodes}
+          bind:selectedCheckerId
+          kernelHash={gData.kernelHash}
+        />
+      {:else if trustSubView === 'morph'}
         <TrustPosetMorph
           poset={trustPoset}
           edgesIn={trustGraph.edgesIn}
