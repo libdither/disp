@@ -67,6 +67,59 @@ cert_empty_get_put : Tree :=
 			Eq(retentive_put_items(infer_style(ind, []), [], []), []),
 		{_ind} => t)
 
+// 6. Sub-item retentive GetPut: for ALL styles `st : Tree`, putting an identical node
+//    returns `KeepNode` with zero churn (`retentive_put_node(st, n, n) == pair("KeepNode", n)`).
+cert_node_get_put_if : Tree :=
+	why_at(6, PROOF_FUEL,
+		{st : Tree} ->
+			Eq(
+				retentive_put_node(
+					st,
+					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]),
+					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)])
+				),
+				pair("KeepNode", pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]))
+			),
+		{_st} => t)
+
+// 7. Sub-item idiom equivalence GetPut: for ALL styles `st : Tree`, `Pipe(Num(0), Num(1))`
+//    and `App(Num(1), Num(0))` normalize identically so `retentive_put_node` keeps `Pipe` verbatim!
+cert_node_pipe_equiv_keep : Tree :=
+	why_at(6, PROOF_FUEL,
+		{st : Tree} ->
+			Eq(
+				retentive_put_node(
+					st,
+					pair("Pipe", [pair("Num", 0), pair("Num", 1)]),
+					pair("App", [pair("Num", 1), pair("Num", 0)])
+				),
+				pair("KeepNode", pair("Pipe", [pair("Num", 0), pair("Num", 1)]))
+			),
+		{_st} => t)
+
+// 8. Sub-item sibling branch preservation: for ALL styles `st : Tree`, editing only the `else`
+//    branch of an `If` preserves both `cond` and `then` verbatim (`KeepNode`) and replaces only `else`!
+cert_node_preserves_untouched_branch : Tree :=
+	why_at(6, PROOF_FUEL,
+		{st : Tree} ->
+			Eq(
+				retentive_put_node(
+					st,
+					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]),
+					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 2)])
+				),
+				pair("PatchChildren", [
+					"If",
+					[],
+					[
+						pair("KeepNode", pair("Leaf", t)),
+						pair("KeepNode", pair("Num", 0)),
+						pair("ReplaceNode", [pair("Num", 1), pair("Num", 2)])
+					]
+				])
+			),
+		{_st} => t)
+
 test cert_lens_id_get_put = YES
 test cert_lens_id_put_get = YES
 test cert_lens_id_put_put = YES
@@ -75,3 +128,6 @@ test cert_lens_comp_id_right = YES
 test cert_retentive_preserves_leaf = YES
 test cert_pipe_var_norm = YES
 test cert_empty_get_put = YES
+test cert_node_get_put_if = YES
+test cert_node_pipe_equiv_keep = YES
+test cert_node_preserves_untouched_branch = YES

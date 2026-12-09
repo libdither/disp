@@ -16,6 +16,16 @@ export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | '
 
 export type BiSynDialectId = 'disp' | 'haskell' | 'scheme' | 'compact' | 'dense'
 
+export type BiSynExprAst =
+  | { tag: 'Num'; n: number }
+  | { tag: 'Str'; s: string }
+  | { tag: 'Var'; name: string }
+  | { tag: 'Bin'; op: string; l: BiSynExprAst; r: BiSynExprAst }
+  | { tag: 'App'; f: BiSynExprAst; x: BiSynExprAst }
+  | { tag: 'Lam'; param: string; body: BiSynExprAst }
+  | { tag: 'Let'; name: string; val: BiSynExprAst; body: BiSynExprAst }
+  | { tag: 'If'; cond: BiSynExprAst; then: BiSynExprAst; els: BiSynExprAst }
+
 export type BiSynParseResult =
   | { ok: true; astHandle: number; remainingTokens: number; elapsedMs: number }
   | { ok: false; diag: SynDiag; elapsedMs: number }
@@ -352,6 +362,97 @@ class SynCodec {
       message: this.decodeStr(fs[3])
     }
   }
+
+  decodeBiSynExpr(h: number): BiSynExprAst | null {
+    const c = this.arena.classify(h)
+    if (c.tag !== 'fork') return null
+    const tag = this.decodeStr(c.left)
+    const pay = c.right
+    switch (tag) {
+      case 'Num':
+        return { tag: 'Num', n: this.decodeNat(pay) }
+      case 'Str':
+        return { tag: 'Str', s: this.decodeStr(pay) }
+      case 'Var':
+        return { tag: 'Var', name: this.decodeStr(pay) }
+      case 'App': {
+        const p = this.arena.classify(pay)
+        if (p.tag !== 'fork') return null
+        const f = this.decodeBiSynExpr(p.left)
+        const x = this.decodeBiSynExpr(p.right)
+        return f && x ? { tag: 'App', f, x } : null
+      }
+      case 'Lam': {
+        const p = this.arena.classify(pay)
+        if (p.tag !== 'fork') return null
+        const body = this.decodeBiSynExpr(p.right)
+        return body ? { tag: 'Lam', param: this.decodeStr(p.left), body } : null
+      }
+      case 'Bin': {
+        const p1 = this.arena.classify(pay)
+        if (p1.tag !== 'fork') return null
+        const p2 = this.arena.classify(p1.right)
+        if (p2.tag !== 'fork') return null
+        const l = this.decodeBiSynExpr(p2.left)
+        const r = this.decodeBiSynExpr(p2.right)
+        return l && r ? { tag: 'Bin', op: this.decodeStr(p1.left), l, r } : null
+      }
+      case 'Let': {
+        const p1 = this.arena.classify(pay)
+        if (p1.tag !== 'fork') return null
+        const p2 = this.arena.classify(p1.right)
+        if (p2.tag !== 'fork') return null
+        const val = this.decodeBiSynExpr(p2.left)
+        const body = this.decodeBiSynExpr(p2.right)
+        return val && body ? { tag: 'Let', name: this.decodeStr(p1.left), val, body } : null
+      }
+      case 'If': {
+        const p1 = this.arena.classify(pay)
+        if (p1.tag !== 'fork') return null
+        const p2 = this.arena.classify(p1.right)
+        if (p2.tag !== 'fork') return null
+        const cond = this.decodeBiSynExpr(p1.left)
+        const thenE = this.decodeBiSynExpr(p2.left)
+        const els = this.decodeBiSynExpr(p2.right)
+        return cond && thenE && els ? { tag: 'If', cond, then: thenE, els } : null
+      }
+      default:
+        return null
+    }
+  }
+
+  encodeBiSynExpr(e: BiSynExprAst): number {
+    switch (e.tag) {
+      case 'Num':
+        return this.arena.fork(this.str('Num'), this.nat(e.n))
+      case 'Str':
+        return this.arena.fork(this.str('Str'), this.str(e.s))
+      case 'Var':
+        return this.arena.fork(this.str('Var'), this.str(e.name))
+      case 'App':
+        return this.arena.fork(this.str('App'), this.arena.fork(this.encodeBiSynExpr(e.f), this.encodeBiSynExpr(e.x)))
+      case 'Lam':
+        return this.arena.fork(this.str('Lam'), this.arena.fork(this.str(e.param), this.encodeBiSynExpr(e.body)))
+      case 'Bin':
+        return this.arena.fork(
+          this.str('Bin'),
+          this.arena.fork(this.str(e.op), this.arena.fork(this.encodeBiSynExpr(e.l), this.encodeBiSynExpr(e.r)))
+        )
+      case 'Let':
+        return this.arena.fork(
+          this.str('Let'),
+          this.arena.fork(this.str(e.name), this.arena.fork(this.encodeBiSynExpr(e.val), this.encodeBiSynExpr(e.body)))
+        )
+      case 'If':
+        return this.arena.fork(
+          this.str('If'),
+          this.arena.fork(
+            this.encodeBiSynExpr(e.cond),
+            this.arena.fork(this.encodeBiSynExpr(e.then), this.encodeBiSynExpr(e.els))
+          )
+        )
+    }
+  }
 }
 
 // ---- Pure CST inspection helpers (mirror `lib/syntax/cst.disp`) -------------
@@ -427,8 +528,12 @@ export interface SynWasmEngine {
     mode?: 'slot' | 'items'
   ): { ok: boolean; flat: string; elapsedMs: number }
   bisynDialects(): BiSynDialectInfo[]
+  hasBiSynDialect(id: string): boolean
   parseAst(dialect: BiSynDialectId | string, slot: string, src: string): BiSynParseResult
   prettyAst(dialect: BiSynDialectId | string, slot: string, astHandle: number): BiSynPrettyResult
+  decodeExprAst(astHandle: number): BiSynExprAst | null
+  encodeExprAst(ast: BiSynExprAst): number
+  prettyExprAst(dialect: BiSynDialectId | string, ast: BiSynExprAst): BiSynPrettyResult
   transpile(
     srcDialect: BiSynDialectId | string,
     dstDialect: BiSynDialectId | string,
@@ -565,6 +670,27 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
         blockOpen: d.blockOpen,
         blockClose: d.blockClose
       }))
+    },
+    hasBiSynDialect(id) {
+      return Object.prototype.hasOwnProperty.call(bisynMap, id)
+    },
+    decodeExprAst(astHandle) {
+      return codec.decodeBiSynExpr(astHandle)
+    },
+    encodeExprAst(ast) {
+      return codec.encodeBiSynExpr(ast)
+    },
+    prettyExprAst(dialect, ast) {
+      const t0 = performance.now()
+      const gt = getBiSynTable(dialect)
+      const h = codec.encodeBiSynExpr(ast)
+      const resH = rt.call('vm_pretty', gt, codec.str('expr'), h)
+      const c = arena.classify(resH)
+      if (c.tag !== 'fork') throw new Error('syn_engine.wasm: unexpected vm_pretty return shape')
+      const tag = codec.decodeStr(c.left)
+      const txt = codec.decodeStr(c.right)
+      if (tag === 'Ok') return { ok: true, text: txt, elapsedMs: performance.now() - t0 }
+      return { ok: false, error: txt, elapsedMs: performance.now() - t0 }
     },
     parseAst(dialect, slot, src) {
       const t0 = performance.now()
