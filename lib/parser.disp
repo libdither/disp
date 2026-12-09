@@ -1,0 +1,279 @@
+// Chumsky / Willow / Parsec-style monadic parser combinators in Disp (`lib/parser.disp`).
+//
+// `Parser(A) = Toks -> ("Ok", (A, Toks)) | ("Err", Str)` over `lib/syntax/vm.disp` token streams.
+// Combinators are receiver-first so fluent UFCS chains work cleanly:
+//   `p_expr.delimited_by(sym("("), sym(")"))`
+//   `p_add.chainl(p_add_op, mk_binop)`
+//   `kw("open").ignore_then(p_expr).map_with({e} => ("Open", e))`
+// Zero dependency on `enum.disp`; every combinator beta-inlines cleanly to zero-closure Wasm under
+// `auto-compile.ts` and compiles bit-for-bit identically across Stage-0 and Stage-1.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, inline-single-use-lambda)
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "raw_util.disp"
+
+// ---- 1. Result constructors & token stream accessors
+
+/// Construct a successful parse result `("Ok", (v, toks))`.
+raw p_ok :: {v : Tree, toks : List(Tree)} -> Tree :=> ("Ok", (v, toks))
+/// Construct a failed parse result `("Err", msg)`.
+raw p_err :: {msg : Tree} -> Tree :=> ("Err", msg)
+
+/// Token kind (`"id"`, `"num"`, `"str"`, `"sym"`, `"eof"`).
+raw tk_k :: {tk : Tree} -> Tree :=> raw_nth(tk.snd, 1)
+/// Token lexeme text (`List(Nat)`).
+raw tk_t :: {tk : Tree} -> Tree :=> raw_nth(tk.snd, 2)
+
+/// True when the token stream is empty or positioned at `"eof"`.
+raw at_eof :: {toks : List(Tree)} -> Bool :=> toks == [] || tk_k(toks.head) == "eof"
+/// Peek the next token's kind (or `"eof"`).
+raw peek_k :: {toks : List(Tree)} -> Tree :=> if (at_eof(toks)) { "eof" } else { tk_k(toks.head) }
+/// Peek the next token's text (or `""`).
+raw peek_t :: {toks : List(Tree)} -> Tree :=> if (at_eof(toks)) { "" } else { tk_t(toks.head) }
+/// True when the next token is symbol `txt`.
+raw is_sym :: {toks : List(Tree), txt : Tree} -> Bool :=>
+	!at_eof(toks) && tk_k(toks.head) == "sym" && tk_t(toks.head) == txt
+/// True when the next token is keyword/identifier `txt`.
+raw is_kw :: {toks : List(Tree), txt : Tree} -> Bool :=>
+	!at_eof(toks) && tk_k(toks.head) == "id" && tk_t(toks.head) == txt
+
+// ---- 2. Monad core (`<-` binds through `eff_bind`)
+
+/// Succeed without consuming tokens.
+raw pure :: {v : Tree, toks : List(Tree)} -> Tree :=> p_ok(v, toks)
+/// Fail with diagnostic message `msg`.
+raw fail :: {msg : Tree, _toks : List(Tree)} -> Tree :=> p_err(msg)
+
+/// Monadic bind hooked into Disp's `x <- p` block notation.
+raw eff_bind :: {p : Tree, k : Tree, toks : List(Tree)} -> Tree :=> {
+	let r := p(toks)
+	let (tag, pay) := r
+	if (tag != "Ok") { r }
+	else {
+		let (v, rem) := pay
+		k(v, rem)
+	}
+}
+
+/// Inspect remaining token stream without consuming.
+raw get_toks :: {toks : List(Tree)} -> Tree :=> p_ok(toks, toks)
+/// Replace remaining token stream.
+raw set_toks :: {new_toks : List(Tree), _toks : List(Tree)} -> Tree :=> p_ok(t, new_toks)
+
+// ---- 3. Token primitive parsers
+
+/// Consume any non-EOF token, returning its text.
+raw eat :: {toks : List(Tree)} -> Tree :=>
+	if (at_eof(toks)) { p_err("unexpected EOF") }
+	else { p_ok(peek_t(toks), toks.tail) }
+
+/// Expect exact symbol token `txt`.
+raw sym :: {txt : Tree, toks : List(Tree)} -> Tree :=>
+	if (is_sym(toks, txt)) { p_ok(txt, toks.tail) }
+	else { p_err("expected " ++ txt) }
+
+/// Optionally consume symbol `txt`, returning `Bool`.
+raw maybe_sym :: {txt : Tree, toks : List(Tree)} -> Tree :=>
+	if (is_sym(toks, txt)) { p_ok(true, toks.tail) }
+	else { p_ok(false, toks) }
+
+/// Expect exact keyword/identifier `txt`.
+raw kw :: {txt : Tree, toks : List(Tree)} -> Tree :=>
+	if (is_kw(toks, txt)) { p_ok(txt, toks.tail) }
+	else { p_err("expected " ++ txt) }
+
+/// Optionally consume keyword `txt`, returning `Bool`.
+raw maybe_kw :: {txt : Tree, toks : List(Tree)} -> Tree :=>
+	if (is_kw(toks, txt)) { p_ok(true, toks.tail) }
+	else { p_ok(false, toks) }
+
+/// Lookahead: true if next token is keyword `txt` (does not consume).
+raw is_kw_p :: {txt : Tree, toks : List(Tree)} -> Tree :=> p_ok(is_kw(toks, txt), toks)
+
+/// Expect any identifier token (`kind == "id"`).
+raw ident :: {toks : List(Tree)} -> Tree :=>
+	if (peek_k(toks) == "id") { p_ok(peek_t(toks), toks.tail) }
+	else { p_err("expected identifier") }
+
+/// Skip an optional `;` token.
+raw skip_semi :: {toks : List(Tree)} -> Tree :=>
+	p_ok(t, if (is_sym(toks, ";")) { toks.tail } else { toks })
+
+/// Skip an optional `,` or `;` separator.
+raw skip_sep :: {toks : List(Tree)} -> Tree :=>
+	p_ok(t, if (is_sym(toks, ",") || is_sym(toks, ";")) { toks.tail } else { toks })
+
+/// Skip an optional `,` separator.
+raw skip_comma :: {toks : List(Tree)} -> Tree :=>
+	p_ok(t, if (is_sym(toks, ",")) { toks.tail } else { toks })
+
+// ---- 4. Fluent Chumsky / Willow / Parsec combinators (UFCS receiver-first)
+
+/// Transform the parsed value of `p` with `f` (`p.map_with(f)`).
+raw map_with :: {p : Tree, f : Tree, toks : List(Tree)} -> Tree :=> {
+	let r := p(toks)
+	let (tag, pay) := r
+	if (tag != "Ok") { r }
+	else {
+		let (v, rem) := pay
+		p_ok(f(v), rem)
+	}
+}
+
+/// Replace the parsed value of `p` with constant `v` (`p.to_val(v)`).
+raw to_val :: {p : Tree, v : Tree, toks : List(Tree)} -> Tree :=> {
+	let r := p(toks)
+	let (tag, pay) := r
+	if (tag != "Ok") { r }
+	else {
+		let (_, rem) := pay
+		p_ok(v, rem)
+	}
+}
+
+/// Sequence `p` then `q`, returning `(a, b)` (`p.seq(q)`).
+raw seq :: {p : Tree, q : Tree, toks : List(Tree)} -> Tree :=> {
+	let r1 := p(toks)
+	let (t1, p1) := r1
+	if (t1 != "Ok") { r1 }
+	else {
+		let (a, rem1) := p1
+		let r2 := q(rem1)
+		let (t2, p2) := r2
+		if (t2 != "Ok") { r2 }
+		else {
+			let (b, rem2) := p2
+			p_ok((a, b), rem2)
+		}
+	}
+}
+
+/// Run `p`, discard its value, then run `q` (Parsec `*>`, Chumsky `p.ignore_then(q)`).
+raw ignore_then :: {p : Tree, q : Tree, toks : List(Tree)} -> Tree :=> {
+	let r1 := p(toks)
+	let (t1, p1) := r1
+	if (t1 != "Ok") { r1 }
+	else {
+		let (_, rem1) := p1
+		q(rem1)
+	}
+}
+
+/// Run `p`, then run `q` and discard `q`'s value (Parsec `<*`, Chumsky `p.then_ignore(q)`).
+raw then_ignore :: {p : Tree, q : Tree, toks : List(Tree)} -> Tree :=> {
+	let r1 := p(toks)
+	let (t1, p1) := r1
+	if (t1 != "Ok") { r1 }
+	else {
+		let (a, rem1) := p1
+		let r2 := q(rem1)
+		let (t2, p2) := r2
+		if (t2 != "Ok") { r2 }
+		else {
+			let (_, rem2) := p2
+			p_ok(a, rem2)
+		}
+	}
+}
+
+/// Parse `p` surrounded by `open_p` and `close_p` (Parsec `between`, Chumsky `p.delimited_by(open_p, close_p)`).
+raw delimited_by :: {p : Tree, open_p : Tree, close_p : Tree, toks : List(Tree)} -> Tree :=>
+	open_p.ignore_then(p).then_ignore(close_p)(toks)
+
+/// Try `p`; if it fails, backtrack and try `q` (Parsec `<|>`, Chumsky `p.or_else(q)`).
+raw or_else :: {p : Tree, q : Tree, toks : List(Tree)} -> Tree :=> {
+	let r := p(toks)
+	let (tag, _) := r
+	if (tag == "Ok") { r } else { q(toks) }
+}
+
+/// Try `p`; return `t(v)` on success or `t` (`None`) on failure (`p.or_not`).
+raw or_not :: {p : Tree, toks : List(Tree)} -> Tree :=> {
+	let r := p(toks)
+	let (tag, pay) := r
+	if (tag == "Ok") {
+		let (v, rem) := pay
+		p_ok(t(v), rem)
+	} else { p_ok(t, toks) }
+}
+
+// ---- 5. Recursive repetition & operator-chain combinators (FO_IR-specializable)
+
+raw let rec chainl_go :: {p_op : Tree, p_rhs : Tree, mk : Tree} -> {st : Tree} -> Tree :=> {
+	let (lhs, toks) := st
+	let ro := p_op(toks)
+	let (to, po) := ro
+	if (to != "Ok") { p_ok(lhs, toks) }
+	else {
+		let (op, t1) := po
+		let rr := p_rhs(t1)
+		let (tr, pr) := rr
+		if (tr != "Ok") { rr }
+		else {
+			let (rhs, rem) := pr
+			chainl_go((mk(op, lhs, rhs), rem))
+		}
+	}
+}
+
+/// Left-associative operator chain: `p_term (p_op p_term)*` folded by `mk(op, lhs, rhs)`.
+raw chainl :: {p_term : Tree, p_op : Tree, mk : Tree, toks : List(Tree)} -> Tree :=> {
+	let r0 := p_term(toks)
+	let (t0, p0) := r0
+	if (t0 != "Ok") { r0 }
+	else { chainl_go(p_op, p_term, mk, p0) }
+}
+
+raw let rec chainr_go :: {p_term : Tree, p_op : Tree, mk : Tree} -> {toks : List(Tree)} -> Tree :=> {
+	let r0 := p_term(toks)
+	let (t0, p0) := r0
+	if (t0 != "Ok") { r0 }
+	else {
+		let (lhs, t1) := p0
+		let ro := p_op(t1)
+		let (to, po) := ro
+		if (to != "Ok") { p_ok(lhs, t1) }
+		else {
+			let (op, t2) := po
+			let rr := chainr_go(t2)
+			let (tr, pr) := rr
+			if (tr != "Ok") { rr }
+			else {
+				let (rhs, rem) := pr
+				p_ok(mk(op, lhs, rhs), rem)
+			}
+		}
+	}
+}
+
+/// Right-associative operator chain: `p_term (p_op self)?` folded by `mk(op, lhs, rhs)`.
+raw chainr :: {p_term : Tree, p_op : Tree, mk : Tree, toks : List(Tree)} -> Tree :=>
+	chainr_go(p_term, p_op, mk, toks)
+
+raw let rec many_until_go :: {stop_fn : Tree, p_elem : Tree, p_sep : Tree} -> {st : Tree} -> Tree :=> {
+	let (acc_rev, toks) := st
+	if (stop_fn(toks)) { p_ok(raw_rev(acc_rev), toks) }
+	else {
+		let r := p_elem(toks)
+		let (tr, pr) := r
+		if (tr != "Ok") { r }
+		else {
+			let (v, rem1) := pr
+			let rs := p_sep(rem1)
+			let (ts, ps) := rs
+			if (ts != "Ok") { rs }
+			else {
+				let (_, rem2) := ps
+				many_until_go(([v, ...acc_rev], rem2))
+			}
+		}
+	}
+}
+
+/// Zero-or-more `p_elem` separated by `p_sep` until `stop_fn(toks)` holds (`p.many_until(stop_fn, sep)`).
+raw many_until :: {p_elem : Tree, stop_fn : Tree, p_sep : Tree, toks : List(Tree)} -> Tree :=>
+	many_until_go(stop_fn, p_elem, p_sep, ([], toks))
+
+/// Zero-or-more `p_elem` separated by `p_sep` and closed by symbol `close_sym`.
+raw sep_until_sym :: {p_elem : Tree, p_sep : Tree, close_sym : Tree, toks : List(Tree)} -> Tree :=>
+	p_elem.many_until({tk} => is_sym(tk, close_sym), p_sep).then_ignore(sym(close_sym))(toks)

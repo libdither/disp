@@ -1,32 +1,27 @@
-// Phase C: Native Monadic Parser-Combinator Disp Frontend built on `lib/syntax/vm.disp`.
+// Phase C: Native Chumsky/Parsec Monadic Parser-Combinator Disp Frontend (`lib/frontend/parse.disp`).
 //
-// Reuses `vm_compile_grammar` and `vm_lex` from `lib/syntax/vm.disp` (`syn_engine.wasm`)
-// for lossless tokenization and parses the full self-hosting Disp surface grammar using
-// monadic parser combinators (`eff_bind` / `<-`) + `mutual { ... }` into canonical
-// `FrontItem` / `FrontExpr` trees consumed by Phase B (`expr.disp`) and Phase D (`module.disp`).
+// Built on `lib/syntax/vm.disp` (`vm_lex` lossless tokenizer), `lib/parser.disp` (fluent UFCS
+// combinators: `chainl`, `chainr`, `ignore_then`, `then_ignore`, `delimited_by`, `sep_until_sym`,
+// `map_with`, `<-` monadic blocks with bare discards), and `lib/frontend/desugar_mutual.disp`.
 //
-// Every combinator beta-inlines cleanly under `auto-compile.ts` into zero-closure Wasm.
+// Parses the full self-hosting Disp surface grammar (including Wave 1 sugars: `!`, `++`, `-`,
+// `<`/`<=`/`>`/`>=`, `(a, b)` tuples, `[h, ...tl]` spreads, `i++`/`i--`, bare `<-` discards,
+// and rich `match` patterns) into `FrontItem` / `FrontExpr` trees consumed by `expr.disp` and
+// `module.disp`. Every combinator beta-inlines cleanly to zero-closure Wasm under `auto-compile.ts`.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../syntax/vm.disp"
+raw open use raw "../parser.disp"
+raw open use raw "desugar_mutual.disp"
 
-// ---- 1. Token accessors & lexer (`lib/syntax/vm.disp`)
-
-raw let tk_k := {tk} => raw_nth(tk.snd, 1)
-raw let tk_t := {tk} => raw_nth(tk.snd, 2)
-
-raw let at_eof := {toks} => toks.is_nil || tk_k(toks.head) == "eof"
-raw let peek_k := {toks} => if (at_eof(toks)) { "eof" } else { tk_k(toks.head) }
-raw let peek_t := {toks} => if (at_eof(toks)) { [] } else { tk_t(toks.head) }
-raw let is_sym := {toks, txt} => not(at_eof(toks)) && tk_k(toks.head) == "sym" && tk_t(toks.head) == txt
-raw let is_kw := {toks, txt} => not(at_eof(toks)) && tk_k(toks.head) == "id" && tk_t(toks.head) == txt
+// ---- 1. Lexer (`lib/syntax/vm.disp`) & operator token parsers
 
 /// Canonical Disp lexer table compiled via `lib/syntax/vm.disp:vm_compile_grammar`.
 raw disp_lex_table :: Tree := vm_compile_grammar(
 	[],
-	[":=>", "::", ":=", "=>", "->", "<-", "<->", "==", "!=", "<=", ">=", "&&", "||", "|>"],
+	[":=>", "::", ":=", "=>", "->", "<-", "<->", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "..."],
 	"//",
 	"/*",
 	"*/"
@@ -35,653 +30,363 @@ raw disp_lex_table :: Tree := vm_compile_grammar(
 /// Lex Disp source codepoints using `lib/syntax/vm.disp:vm_lex`.
 raw disp_lex :: {src : Tree} -> List(Tree) :=> vm_lex(disp_lex_table, src)
 
-// ---- 2. Parser monad (`Parser(A) = Toks -> Ok(pair(A, Toks)) | Err(msg)`)
-
-raw let p_pure := {v, toks} => pair("Ok", pair(v, toks))
-raw let p_fail := {msg, _toks} => pair("Err", msg)
-raw let eff_bind := {p, k, toks} => {
-	let r := p(toks)
-	if (r.fst != "Ok") { r }
-	else {
-		let (v, rem) := r.snd
-		k(v, rem)
-	}
-}
-
-raw let p_get_toks := {toks} => pair("Ok", pair(toks, toks))
-raw let p_set_toks := {new_toks, _toks} => pair("Ok", pair(t, new_toks))
-raw let p_eat := {toks} =>
-	if (at_eof(toks)) { pair("Err", "unexpected EOF") }
-	else { pair("Ok", pair(peek_t(toks), toks.tail)) }
-
-raw let p_sym := {txt, toks} =>
-	if (is_sym(toks, txt)) { pair("Ok", pair(txt, toks.tail)) }
-	else { pair("Err", raw_append("expected ", txt)) }
-
-raw let p_opt_sym := {txt, toks} =>
-	if (is_sym(toks, txt)) { pair("Ok", pair(true, toks.tail)) }
-	else { pair("Ok", pair(false, toks)) }
-
-raw let p_kw := {txt, toks} =>
-	if (is_kw(toks, txt)) { pair("Ok", pair(txt, toks.tail)) }
-	else { pair("Err", raw_append("expected ", txt)) }
-
-raw let p_opt_kw := {txt, toks} =>
-	if (is_kw(toks, txt)) { pair("Ok", pair(true, toks.tail)) }
-	else { pair("Ok", pair(false, toks)) }
-
-raw let p_is_kw := {txt, toks} => pair("Ok", pair(is_kw(toks, txt), toks))
-raw let p_ident := {toks} =>
-	if (peek_k(toks) == "id") { pair("Ok", pair(peek_t(toks), toks.tail)) }
-	else { pair("Err", "expected identifier") }
-
-raw let p_skip_semi := {toks} =>
-	pair("Ok", pair(t, if (is_sym(toks, ";")) { toks.tail } else { toks }))
-
-raw let p_skip_sep := {toks} =>
-	pair("Ok", pair(t, if (is_sym(toks, ",") || is_sym(toks, ";")) { toks.tail } else { toks }))
-
-raw let rec p_chainl_go :: {p_op : Tree, p_rhs : Tree, mk : Tree} -> {st : Tree} -> Tree :=> {
-	let (lhs, toks) := st
-	let ro := p_op(toks)
-	if (ro.fst != "Ok") { pair("Ok", pair(lhs, toks)) }
-	else {
-		let (op, t1) := ro.snd
-		let rr := p_rhs(t1)
-		if (rr.fst != "Ok") { rr }
-		else {
-			let (rhs, rem) := rr.snd
-			p_chainl_go(pair(mk(op, lhs, rhs), rem))
-		}
-	}
-}
-
-raw let p_chainl := {p_term, p_op, mk, toks} => ({
-	lhs <- p_term
-	{rem} => p_chainl_go(p_op, p_term, mk, pair(lhs, rem))
-})(toks)
-
-raw let rec p_many_until_go :: {stop_fn : Tree, p_elem : Tree, p_sep : Tree} -> {st : Tree} -> Tree :=> {
-	let (acc_rev, toks) := st
-	if (stop_fn(toks)) { pair("Ok", pair(raw_rev(acc_rev), toks)) }
-	else {
-		let r := p_elem(toks)
-		if (r.fst != "Ok") { r }
-		else {
-			let (v, rem1) := r.snd
-			let rs := p_sep(rem1)
-			if (rs.fst != "Ok") { rs }
-			else {
-				let (_, rem2) := rs.snd
-				p_many_until_go(pair(cons(v, acc_rev), rem2))
-			}
-		}
-	}
-}
-
-raw let p_many_until := {stop_fn, p_elem, p_sep, toks} =>
-	p_many_until_go(stop_fn, p_elem, p_sep, pair([], toks))
-
 raw let p_cmp_op := {toks} => {
 	let op := peek_t(toks)
 	let hit :=
 		is_sym(toks, "==") || is_sym(toks, "!=") ||
 		is_sym(toks, "<") || is_sym(toks, ">") ||
 		is_sym(toks, "<=") || is_sym(toks, ">=")
-	if (hit) { pair("Ok", pair(op, toks.tail)) }
-	else { pair("Err", "not cmp op") }
+	if (hit) { p_ok(op, toks.tail) } else { p_err("not cmp op") }
 }
 
 raw let p_add_op := {toks} =>
-	if (is_sym(toks, "+") || is_sym(toks, "-")) { pair("Ok", pair(peek_t(toks), toks.tail)) }
-	else { pair("Err", "not add op") }
+	if (is_sym(toks, "+") || is_sym(toks, "-") || is_sym(toks, "++")) { p_ok(peek_t(toks), toks.tail) }
+	else { p_err("not add op") }
 
-raw let mk_binop := {op, a, b} => pair("BinOp", pair(op, pair(a, b)))
+raw let mk_binop := {op, a, b} => ("BinOp", (op, (a, b)))
 
-// ---- 3. Literal decoders & pure AST helpers
+// ---- 2. Literal decoders & pure AST helpers
 
 raw let rec decode_nat_go := {cs, acc} =>
-	if (cs.is_nil) { acc }
-	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(cs.head, 48))) }
+	if (cs == []) { acc }
+	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), cs.head - 48)) }
 
 raw let rec unescape_str_go := {cs, acc_rev} =>
-	if (cs.is_nil) { raw_rev(acc_rev) }
-	else if (cs.head == 34 && cs.tail.is_nil) { raw_rev(acc_rev) }
-	else if (cs.head == 92 && not(cs.tail.is_nil)) {
+	if (cs == []) { raw_rev(acc_rev) }
+	else if (cs.head == 34 && cs.tail == []) { raw_rev(acc_rev) }
+	else if (cs.head == 92 && !(cs.tail == [])) {
 		let c2 := cs.tail.head
 		let ch :=
 			if (c2 == 110) { 10 }
 			else if (c2 == 116) { 9 }
 			else if (c2 == 114) { 13 }
+			else if (c2 == 48) { 0 }
 			else { c2 }
-		unescape_str_go(cs.tail.tail, cons(ch, acc_rev))
+		unescape_str_go(cs.tail.tail, [ch, ...acc_rev])
 	} else {
-		unescape_str_go(cs.tail, cons(cs.head, acc_rev))
+		unescape_str_go(cs.tail, [cs.head, ...acc_rev])
 	}
 
 raw let decode_str := {raw_s} =>
-	if (not(raw_s.is_nil) && raw_s.head == 34) { unescape_str_go(raw_s.tail, []) }
+	if (raw_s != [] && raw_s.head == 34) { unescape_str_go(raw_s.tail, []) }
 	else { raw_s }
 
 raw let rec split_dot_go := {cs, cur_rev, acc_rev} =>
-	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
-	else if (cs.head == 46) { split_dot_go(cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
-	else { split_dot_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+	if (cs == []) { raw_rev([raw_rev(cur_rev), ...acc_rev]) }
+	else if (cs.head == 46) { split_dot_go(cs.tail, [], [raw_rev(cur_rev), ...acc_rev]) }
+	else { split_dot_go(cs.tail, [cs.head, ...cur_rev], acc_rev) }
 
 raw let rec fold_fields := {base, fs} =>
-	if (fs.is_nil) { base } else { fold_fields(pair("Field", pair(base, fs.head)), fs.tail) }
+	if (fs == []) { base } else { fold_fields(("Field", (base, fs.head)), fs.tail) }
 
 raw let ident_to_expr := {txt} => {
 	let parts := split_dot_go(txt, [], [])
-	let base := if (parts.head == "t") { pair("Leaf", t) } else { pair("Var", parts.head) }
+	let base := if (parts.head == "t") { ("Leaf", t) } else { ("Var", parts.head) }
 	fold_fields(base, parts.tail)
 }
 
-raw let rec wrap_lams_p := {params, body} =>
-	if (params.is_nil) { body } else { pair("Lam", pair(params.head, wrap_lams_p(params.tail, body))) }
-
-raw let rec wrap_apps_p := {f, args} =>
-	if (args.is_nil) { f } else { wrap_apps_p(pair("App", pair(f, args.head)), args.tail) }
+raw let rec fold_tuple_expr := {es} =>
+	if (es == []) { ("Leaf", t) }
+	else if (es.tail == []) { es.head }
+	else { ("App", (("App", (("Sugar", "pair"), es.head)), fold_tuple_expr(es.tail))) }
 
 raw let rec p_param_names := {ps} =>
-	if (ps.is_nil) { [] } else { cons(ps.head.fst, p_param_names(ps.tail)) }
+	if (ps == []) { [] } else { [ps.head.fst, ...p_param_names(ps.tail)] }
 
 raw let rec p_wrap_pis := {ps, cod} =>
-	if (ps.is_nil) { cod }
+	if (ps == []) { cod }
 	else {
 		let (nm, opt_ty) := ps.head
-		let dom := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
-		let tag := if (ps.tail.is_nil) { "PiEnd" } else { "Pi" }
-		pair(tag, pair(nm, pair(dom, p_wrap_pis(ps.tail, cod))))
+		let dom := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Tree") }
+		let tag := if (ps.tail == []) { "PiEnd" } else { "Pi" }
+		(tag, (nm, (dom, p_wrap_pis(ps.tail, cod))))
 	}
 
 raw let rec peel_pi_groups := {ty, cur_rev, groups_rev} => {
 	let (tag, pay) := ty
 	if (tag == "Pi") {
 		let (nm, dc) := pay
-		peel_pi_groups(dc.snd, cons(nm, cur_rev), groups_rev)
+		peel_pi_groups(dc.snd, [nm, ...cur_rev], groups_rev)
 	} else if (tag == "PiEnd") {
 		let (nm, dc) := pay
-		peel_pi_groups(dc.snd, [], cons(raw_rev(cons(nm, cur_rev)), groups_rev))
+		peel_pi_groups(dc.snd, [], [raw_rev([nm, ...cur_rev]), ...groups_rev])
 	} else if (tag == "App") {
 		let (fn_e, arg_e) := pay
 		if (fn_e.fst == "Var" && fn_e.snd == "Implicit" && arg_e.fst == "Lam") {
 			let (_, lam_body) := arg_e.snd
 			peel_pi_groups(lam_body, cur_rev, groups_rev)
 		} else {
-			let gs := if (cur_rev.is_nil) { groups_rev } else { cons(raw_rev(cur_rev), groups_rev) }
+			let gs := if (cur_rev == []) { groups_rev } else { [raw_rev(cur_rev), ...groups_rev] }
 			raw_rev(gs)
 		}
 	} else {
-		let gs := if (cur_rev.is_nil) { groups_rev } else { cons(raw_rev(cur_rev), groups_rev) }
+		let gs := if (cur_rev == []) { groups_rev } else { [raw_rev(cur_rev), ...groups_rev] }
 		raw_rev(gs)
 	}
 }
 
 raw let rec flatten_groups := {gs} =>
-	if (gs.is_nil) { [] } else { raw_append(gs.head, flatten_groups(gs.tail)) }
+	if (gs == []) { [] } else { gs.head ++ flatten_groups(gs.tail) }
 
 raw let rec split_last_group := {gs} =>
-	if (gs.is_nil) { pair([], []) }
-	else if (gs.tail.is_nil) { pair([], gs.head) }
+	if (gs == []) { ([], []) }
+	else if (gs.tail == []) { ([], gs.head) }
 	else {
 		let (outer_rest, last_g) := split_last_group(gs.tail)
-		pair(raw_append(gs.head, outer_rest), last_g)
+		(gs.head ++ outer_rest, last_g)
 	}
 
 raw let rec read_dotted_tail := {acc, toks} =>
 	if (is_sym(toks, ".") && peek_k(toks.tail) == "id") {
-		read_dotted_tail(raw_append(acc, cons(46, peek_t(toks.tail))), toks.tail.tail)
-	} else { pair(acc, toks) }
+		read_dotted_tail(acc ++ [46, ...peek_t(toks.tail)], toks.tail.tail)
+	} else { (acc, toks) }
 
 raw let read_decl_name := {toks} =>
-	if (peek_k(toks) != "id") { pair("Err", "expected declaration name") }
-	else { pair("Ok", read_dotted_tail(peek_t(toks), toks.tail)) }
+	if (peek_k(toks) != "id") { p_err("expected declaration name") }
+	else { ("Ok", read_dotted_tail(peek_t(toks), toks.tail)) }
 
 raw let rec read_pair_names := {toks, acc_rev} => {
 	let r_elem :=
 		if (is_sym(toks, "(")) {
 			let r_sub := read_pair_names(toks.tail, [])
-			if (r_sub.fst != "Ok") { r_sub }
+			let (ts, ps) := r_sub
+			if (ts != "Ok") { r_sub }
 			else {
-				let (sub_nms, rem_sub) := r_sub.snd
-				pair("Ok", pair(pair("Tup", sub_nms), rem_sub))
+				let (sub_nms, rem_sub) := ps
+				p_ok(("Tup", sub_nms), rem_sub)
 			}
 		} else if (peek_k(toks) == "id") {
-			pair("Ok", pair(peek_t(toks), toks.tail))
+			p_ok(peek_t(toks), toks.tail)
 		} else {
-			pair("Err", "expected identifier in pair destructuring")
+			p_err("expected identifier in pair destructuring")
 		}
-	if (r_elem.fst != "Ok") { r_elem }
+	let (te, pe) := r_elem
+	if (te != "Ok") { r_elem }
 	else {
-		let (slot, t1) := r_elem.snd
-		let acc1 := cons(slot, acc_rev)
+		let (slot, t1) := pe
+		let acc1 := [slot, ...acc_rev]
 		if (is_sym(t1, ",")) { read_pair_names(t1.tail, acc1) }
-		else if (is_sym(t1, ")")) { pair("Ok", pair(raw_rev(acc1), t1.tail)) }
-		else { pair("Err", "expected ',' or ')' in pair destructuring") }
+		else if (is_sym(t1, ")")) { p_ok(raw_rev(acc1), t1.tail) }
+		else { p_err("expected ',' or ')' in pair destructuring") }
 	}
 }
 
-raw let is_tup_slot := {slot} => is_fork(slot) && slot.fst == "Tup"
-
-raw let rec wrap_let_pair_slots := {nms, cur_e, body_e} =>
-	if (nms.is_nil) { body_e }
-	else if (nms.tail.is_nil) {
-		let s := nms.head
-		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, cur_e, body_e) }
-		else if (s == "_") { body_e }
-		else { pair("Let", pair(s, pair(cur_e, body_e))) }
-	} else {
-		let rest_body := wrap_let_pair_slots(nms.tail, pair("Field", pair(cur_e, "snd")), body_e)
-		let s := nms.head
-		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, pair("Field", pair(cur_e, "fst")), rest_body) }
-		else if (s == "_") { rest_body }
-		else { pair("Let", pair(s, pair(pair("Field", pair(cur_e, "fst")), rest_body))) }
-	}
-
 raw let wrap_let_pairs := {nms, v_e, body_e} =>
-	if (nms.is_nil) { body_e }
-	else if (nms.tail.is_nil) {
+	if (nms == []) { body_e }
+	else if (nms.tail == []) {
 		let s := nms.head
 		if (is_tup_slot(s)) {
-			pair("Let", pair("__pair_tmp", pair(v_e, wrap_let_pair_slots(s.snd, pair("Var", "__pair_tmp"), body_e))))
+			("Let", ("__pair_tmp", (v_e, wrap_let_pair_slots(s.snd, ("Var", "__pair_tmp"), body_e))))
 		} else if (s == "_") { body_e }
-		else { pair("Let", pair(s, pair(v_e, body_e))) }
-	} else if (nms.tail.tail.is_nil && not(is_tup_slot(nms.head)) && not(is_tup_slot(nms.tail.head))) {
-		pair("LetPair", pair(pair(nms.head, nms.tail.head), pair(v_e, body_e)))
+		else { ("Let", (s, (v_e, body_e))) }
+	} else if (nms.tail.tail == [] && !is_tup_slot(nms.head) && !is_tup_slot(nms.tail.head)) {
+		("LetPair", ((nms.head, nms.tail.head), (v_e, body_e)))
 	} else {
-		pair("Let", pair("__pair_tmp", pair(v_e, wrap_let_pair_slots(nms, pair("Var", "__pair_tmp"), body_e))))
+		("Let", ("__pair_tmp", (v_e, wrap_let_pair_slots(nms, ("Var", "__pair_tmp"), body_e))))
 	}
 
 raw let rec split_named_fields := {ps} =>
-	if (ps.is_nil) { pair([], []) }
+	if (ps == []) { ([], []) }
 	else {
 		let (nm, opt_ty) := ps.head
-		let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
+		let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Tree") }
 		let rest := split_named_fields(ps.tail)
-		pair(cons(nm, rest.fst), cons(ty_e, rest.snd))
+		([nm, ...rest.fst], [ty_e, ...rest.snd])
 	}
 
 raw let rec last_dot_seg := {xs} =>
-	if (xs.tail.is_nil) { xs.head } else { last_dot_seg(xs.tail) }
+	if (xs.tail == []) { xs.head } else { last_dot_seg(xs.tail) }
+
+// ---- 3. Pattern parsing & desugaring (constructors, Leaf/Stem/Fork, 0/succ, []/[h, ...tl], literals)
+
+raw let rec read_list_pat_elems := {toks, acc_rev} =>
+	if (is_sym(toks, "...")) {
+		if (peek_k(toks.tail) != "id") { p_err("expected tail binder after '...'") }
+		else {
+			let tl_nm := peek_t(toks.tail)
+			let t1 := toks.tail.tail
+			if (is_sym(t1, "]")) { p_ok((raw_rev([tl_nm, ...acc_rev]), true), t1.tail) }
+			else { p_err("expected ']' after list spread pattern") }
+		}
+	} else if (peek_k(toks) == "id") {
+		let acc1 := [peek_t(toks), ...acc_rev]
+		let t1 := toks.tail
+		if (is_sym(t1, ",")) { read_list_pat_elems(t1.tail, acc1) }
+		else if (is_sym(t1, "]")) { p_ok((raw_rev(acc1), false), t1.tail) }
+		else { p_err("expected ',' or ']' in list pattern") }
+	} else { p_err("expected binder in list pattern") }
 
 raw let parse_pat := {toks} => ({
-	raw_nm <- read_decl_name
-	let short_nm := last_dot_seg(split_dot_go(raw_nm, [], []))
-	let nm_pair := pair(raw_nm, short_nm)
-	has_lp <- p_opt_sym("(")
-	if (has_lp) {
-		is_empty <- p_opt_sym(")")
-		if (is_empty) { p_pure(pair(nm_pair, t([]))) }
+	t0 <- get_toks
+	let k := peek_k(t0)
+	let txt := peek_t(t0)
+	if (k == "num") {
+		eat
+		pure((("LitNum", decode_nat_go(txt, 0)), t))
+	} else if (k == "str") {
+		eat
+		pure((("LitStr", decode_str(txt)), t))
+	} else if (is_sym(t0, "[")) {
+		eat
+		is_nil_p <- maybe_sym("]")
+		if (is_nil_p) { pure((("ListNil", []), t)) }
 		else {
-			nms <- {tk} => read_pair_names(tk, [])
-			p_pure(pair(nm_pair, t(nms)))
+			(elems, has_spread) <- {tk} => read_list_pat_elems(tk, [])
+			pure((("ListCons", has_spread), t(elems)))
 		}
-	} else { p_pure(pair(nm_pair, t)) }
+	} else {
+		raw_nm <- read_decl_name
+		let short_nm := last_dot_seg(split_dot_go(raw_nm, [], []))
+		let nm_pair := (raw_nm, short_nm)
+		has_lp <- maybe_sym("(")
+		if (has_lp) {
+			is_empty <- maybe_sym(")")
+			if (is_empty) { pure((nm_pair, t([]))) }
+			else {
+				nms <- {tk} => read_pair_names(tk, [])
+				pure((nm_pair, t(nms)))
+			}
+		} else { pure((nm_pair, t)) }
+	}
 })(toks)
+
+raw let rec build_list_cons_arm := {cur_e, elems, has_spread, th_e, el_e} =>
+	if (elems == []) {
+		if (has_spread) { th_e }
+		else { ("If", (("App", (("Var", "is_leaf"), cur_e)), (th_e, el_e))) }
+	} else if (elems.tail == [] && has_spread) {
+		let s := elems.head
+		if (s == "_") { th_e } else { ("Let", (s, (cur_e, th_e))) }
+	} else {
+		let h_nm := elems.head
+		let next_e := ("Field", (cur_e, "snd"))
+		let inner := build_list_cons_arm(next_e, elems.tail, has_spread, th_e, el_e)
+		let bound_inner := if (h_nm == "_") { inner } else { ("Let", (h_nm, (("Field", (cur_e, "fst")), inner))) }
+		("If", (("App", (("Var", "is_fork"), cur_e)), (bound_inner, el_e)))
+	}
 
 raw let desugar_pat_branch := {sv, pat, th_e, el_e} => {
 	let (nm_pair, opt_bs) := pat
-	let pnm := nm_pair.snd
-	let sv_e := pair("Var", sv)
-	if (pnm == "_") { th_e }
-	else if (pnm == "Leaf") {
-		pair("If", pair(pair("App", pair(pair("Var", "is_leaf"), sv_e)), pair(th_e, el_e)))
+	let (pkind, pnm) := nm_pair
+	let sv_e := ("Var", sv)
+	if (pkind == "LitNum") {
+		let cond_e :=
+			if (pnm == 0) { ("App", (("Var", "is_leaf"), sv_e)) }
+			else { ("BinOp", ("==", (sv_e, ("Num", pnm)))) }
+		("If", (cond_e, (th_e, el_e)))
+	} else if (pkind == "LitStr") {
+		("If", (("BinOp", ("==", (sv_e, ("Str", pnm)))), (th_e, el_e)))
+	} else if (pkind == "ListNil") {
+		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
+	} else if (pkind == "ListCons") {
+		build_list_cons_arm(sv_e, opt_bs.fst, pnm, th_e, el_e)
+	} else if (pnm == "_") {
+		th_e
+	} else if (pnm == "succ" && is_stem(opt_bs) && !(opt_bs.fst == [])) {
+		let k_nm := opt_bs.fst.head
+		let bind_body :=
+			if (k_nm == "_") { th_e }
+			else { ("Let", (k_nm, (("App", (("Var", "stem_child"), sv_e)), th_e))) }
+		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
+	} else if (pnm == "Leaf") {
+		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
 	} else if (pnm == "Stem") {
 		let bind_body :=
-			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil)) {
-				wrap_let_pairs(opt_bs.fst, pair("App", pair(pair("Var", "stem_child"), sv_e)), th_e)
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
+				wrap_let_pairs(opt_bs.fst, ("App", (("Var", "stem_child"), sv_e)), th_e)
 			} else { th_e }
-		pair("If", pair(pair("App", pair(pair("Var", "is_stem"), sv_e)), pair(bind_body, el_e)))
+		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
 	} else if (pnm == "Fork") {
 		let bind_body :=
-			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil)) {
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
 				wrap_let_pairs(opt_bs.fst, sv_e, th_e)
 			} else { th_e }
-		pair("If", pair(pair("App", pair(pair("Var", "is_fork"), sv_e)), pair(bind_body, el_e)))
+		("If", (("App", (("Var", "is_fork"), sv_e)), (bind_body, el_e)))
 	} else {
-		let eq_tag := pair("BinOp", pair("==", pair(pair("Field", pair(sv_e, "fst")), pair("TagLit", nm_pair))))
-		let cond_e := pair("BinOp", pair("&&", pair(pair("App", pair(pair("Var", "is_fork"), sv_e)), eq_tag)))
+		let eq_tag := ("BinOp", ("==", (("Field", (sv_e, "fst")), ("TagLit", nm_pair))))
+		let cond_e := ("BinOp", ("&&", (("App", (("Var", "is_fork"), sv_e)), eq_tag)))
 		let bind_body :=
-			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil)) {
-				wrap_let_pairs(opt_bs.fst, pair("Field", pair(sv_e, "snd")), th_e)
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
+				wrap_let_pairs(opt_bs.fst, ("Field", (sv_e, "snd")), th_e)
 			} else { th_e }
-		pair("If", pair(cond_e, pair(bind_body, el_e)))
+		("If", (cond_e, (bind_body, el_e)))
 	}
 }
 
 raw let rec mk_pos_pair_expr := {nms} =>
-	if (nms.is_nil) { pair("Leaf", t) }
-	else if (nms.tail.is_nil) { pair("Var", nms.head) }
-	else { pair("App", pair(pair("App", pair(pair("Var", "pair"), pair("Var", nms.head))), mk_pos_pair_expr(nms.tail))) }
+	if (nms == []) { ("Leaf", t) }
+	else if (nms.tail == []) { ("Var", nms.head) }
+	else { ("App", (("App", (("Var", "pair"), ("Var", nms.head))), mk_pos_pair_expr(nms.tail))) }
 
 raw let rec mk_pos_get_expr := {idx, total, cur_e} =>
-	if (is_zero(nat_pred(total))) { cur_e }
-	else if (is_zero(idx)) { pair("Field", pair(cur_e, "fst")) }
-	else { mk_pos_get_expr(nat_pred(idx), nat_pred(total), pair("Field", pair(cur_e, "snd"))) }
+	if ((total - 1) == 0) { cur_e }
+	else if (idx == 0) { ("Field", (cur_e, "fst")) }
+	else { mk_pos_get_expr(idx - 1, total - 1, ("Field", (cur_e, "snd"))) }
 
 raw let rec mk_record_getters := {ty_nm, fnames, idx, total} =>
-	if (fnames.is_nil) { [] }
+	if (fnames == []) { [] }
 	else {
 		let fnm := fnames.head
-		let get_fn := pair("Lam", pair("__r", mk_pos_get_expr(idx, total, pair("Var", "__r"))))
-		let full_nm := raw_append(ty_nm, cons(46, fnm))
-		let rest := mk_record_getters(ty_nm, fnames.tail, succ(idx), total)
-		cons(pair("Def", pair(full_nm, pair(t, get_fn))), cons(pair("Def", pair(fnm, pair(t, get_fn))), rest))
+		let get_fn := ("Lam", ("__r", mk_pos_get_expr(idx, total, ("Var", "__r"))))
+		let full_nm := ty_nm ++ [46, ...fnm]
+		let rest := mk_record_getters(ty_nm, fnames.tail, idx + 1, total)
+		[("Def", (full_nm, (t, get_fn))), ("Def", (fnm, (t, get_fn))), ...rest]
 	}
 
 raw let rec fold_match_arms := {sv, arms} =>
-	if (arms.is_nil) { pair("Leaf", t) }
+	if (arms == []) { ("Leaf", t) }
 	else {
 		let (pat, body_e) := arms.head
 		let (nm_pair, _) := pat
-		if (nm_pair.snd == "_") { body_e }
-		else if (arms.tail.is_nil) { desugar_pat_branch(sv, pat, body_e, pair("Leaf", t)) }
-		else { desugar_pat_branch(sv, pat, body_e, fold_match_arms(sv, arms.tail)) }
+		if (nm_pair.fst != "LitNum" && nm_pair.fst != "LitStr" && nm_pair.fst != "ListNil" && nm_pair.fst != "ListCons" && nm_pair.snd == "_") {
+			body_e
+		} else if (arms.tail == []) {
+			desugar_pat_branch(sv, pat, body_e, ("Leaf", t))
+		} else {
+			desugar_pat_branch(sv, pat, body_e, fold_match_arms(sv, arms.tail))
+		}
 	}
 
 raw let rec prefix_impl_items := {ns, items} =>
-	if (items.is_nil) { [] }
+	if (items == []) { [] }
 	else {
 		let (tag, pay) := items.head
 		let rest := prefix_impl_items(ns, items.tail)
-		if (tag == "RawBlock") { cons(pair("RawBlock", prefix_impl_items(ns, pay)), rest) }
-		else if (tag == "ItemGroup") { cons(pair("ItemGroup", prefix_impl_items(ns, pay)), rest) }
+		if (tag == "RawBlock") { [("RawBlock", prefix_impl_items(ns, pay)), ...rest] }
+		else if (tag == "ItemGroup") { [("ItemGroup", prefix_impl_items(ns, pay)), ...rest] }
 		else if (tag == "Def") {
 			let (nm, tv) := pay
-			let full_nm := raw_append(ns, cons(46, nm))
+			let full_nm := ns ++ [46, ...nm]
 			let (opt_ty, val_e) := tv
 			let val1 :=
 				if (val_e.fst == "Rec") {
 					let (rnm, rb) := val_e.snd
-					pair("Rec", pair(full_nm, pair("Let", pair(rnm, pair(pair("Var", full_nm), rb)))))
+					("Rec", (full_nm, ("Let", (rnm, (("Var", full_nm), rb)))))
 				} else { val_e }
-			cons(pair("Def", pair(full_nm, pair(opt_ty, val1))), rest)
+			[("Def", (full_nm, (opt_ty, val1))), ...rest]
 		} else if (tag == "GuardDef") {
 			let (g_e, ntv) := pay
 			let (nm, tv) := ntv
-			let full_nm := raw_append(ns, cons(46, nm))
+			let full_nm := ns ++ [46, ...nm]
 			let (opt_ty, val_e) := tv
 			let val1 :=
 				if (val_e.fst == "Rec") {
 					let (rnm, rb) := val_e.snd
-					pair("Rec", pair(full_nm, pair("Let", pair(rnm, pair(pair("Var", full_nm), rb)))))
+					("Rec", (full_nm, ("Let", (rnm, (("Var", full_nm), rb)))))
 				} else { val_e }
-			cons(pair("GuardDef", pair(g_e, pair(full_nm, pair(opt_ty, val1)))), rest)
-		} else { cons(items.head, rest) }
+			[("GuardDef", (g_e, (full_nm, (opt_ty, val1)))), ...rest]
+		} else { [items.head, ...rest] }
 	}
 
-// ---- 4. Self-hosted `mutual { ... }` desugaring (matching `src/parse.ts:mutualItemP`)
-
-raw let mut_pair_e := {a, b} => pair("App", pair(pair("App", pair(pair("Var", "pair"), a)), b))
-raw let MUT_FALSE_E := pair("App", pair(pair("Leaf", t), pair("Leaf", t)))
-
-raw let rec mut_halve := {n} =>
-	if (is_zero(n) || is_zero(nat_pred(n))) { 0 } else { succ(mut_halve(nat_pred(nat_pred(n)))) }
-
-raw let rec mut_take := {n, xs} =>
-	if (is_zero(n) || xs.is_nil) { [] } else { cons(xs.head, mut_take(nat_pred(n), xs.tail)) }
-
-raw let rec mut_drop := {n, xs} =>
-	if (is_zero(n) || xs.is_nil) { xs } else { mut_drop(nat_pred(n), xs.tail) }
-
-raw let rec mut_map_prefix := {bit_e, xs} =>
-	if (xs.is_nil) { [] } else { cons(mut_pair_e(bit_e, xs.head), mut_map_prefix(bit_e, xs.tail)) }
-
-raw let rec mut_assign_tags := {n} =>
-	if (is_zero(nat_pred(n))) { [pair("Leaf", t)] }
-	else if (is_zero(nat_pred(nat_pred(n)))) { [pair("Leaf", t), MUT_FALSE_E] }
-	else {
-		let half := mut_halve(n)
-		let left := mut_map_prefix(pair("Leaf", t), mut_assign_tags(half))
-		let right := mut_map_prefix(MUT_FALSE_E, mut_assign_tags(raw_nat_sub(n, half)))
-		raw_append(left, right)
-	}
-
-raw let rec mut_build_dispatch := {branches, tag_e} =>
-	if (branches.tail.is_nil) { branches.head }
-	else if (branches.tail.tail.is_nil) { pair("If", pair(tag_e, pair(branches.head, branches.tail.head))) }
-	else {
-		let half := mut_halve(raw_len(branches))
-		let cond_e := pair("Field", pair(tag_e, "fst"))
-		let rest_e := pair("Field", pair(tag_e, "snd"))
-		let th_e := mut_build_dispatch(mut_take(half, branches), rest_e)
-		let el_e := mut_build_dispatch(mut_drop(half, branches), rest_e)
-		pair("If", pair(cond_e, pair(th_e, el_e)))
-	}
-
-raw let rec mut_pack_args := {args} =>
-	if (args.tail.is_nil) { args.head } else { mut_pair_e(args.head, mut_pack_args(args.tail)) }
-
-raw let rec mut_param_names_n := {idx, rem} =>
-	if (is_zero(rem)) { [] }
-	else { cons(raw_append("__ma", raw_nat_to_str(idx)), mut_param_names_n(succ(idx), nat_pred(rem))) }
-
-raw let rec mut_vars_of := {nms} =>
-	if (nms.is_nil) { [] } else { cons(pair("Var", nms.head), mut_vars_of(nms.tail)) }
-
-raw let mut_make_call := {mut_nm, tag_e, args} =>
-	pair("App", pair(pair("Var", mut_nm), mut_pair_e(tag_e, mut_pack_args(args))))
-
-raw let mut_make_wrapper := {mut_nm, tag_e, arity} => {
-	let nms := mut_param_names_n(0, arity)
-	wrap_lams_p(nms, mut_make_call(mut_nm, tag_e, mut_vars_of(nms)))
-}
-
-raw let rec mut_peel_lams := {e, ps_rev} =>
-	if (e.fst == "Lam") {
-		let (nm, body) := e.snd
-		mut_peel_lams(body, cons(nm, ps_rev))
-	} else { pair(raw_rev(ps_rev), e) }
-
-raw let rec mut_flatten_app := {e, acc} =>
-	if (e.fst == "App") {
-		let (f, x) := e.snd
-		mut_flatten_app(f, cons(x, acc))
-	} else { pair(e, acc) }
-
-raw let rec mut_flatten_items := {items} =>
-	if (items.is_nil) { [] }
-	else {
-		let (tag, pay) := items.head
-		let rest := mut_flatten_items(items.tail)
-		if (tag == "ItemGroup" || tag == "RawBlock") { raw_append(mut_flatten_items(pay), rest) }
-		else { cons(items.head, rest) }
-	}
-
-raw mutual {
-	let mut_subst_list := {targets, sh, xs} =>
-		if (xs.is_nil) { [] } else { cons(mut_subst_e(targets, sh, xs.head), mut_subst_list(targets, sh, xs.tail)) }
-
-	let mut_subst_rec_fields := {targets, sh, fs} =>
-		if (fs.is_nil) { [] }
-		else {
-			let (k, v) := fs.head
-			cons(pair(k, mut_subst_e(targets, sh, v)), mut_subst_rec_fields(targets, sh, fs.tail))
-		}
-
-	mut_subst_e := {targets, sh, e} => {
-		let (tag, pay) := e
-		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Sugar" || tag == "TagLit" || tag == "Use" || tag == "SumType" || tag == "RecType") {
-			e
-		} else if (tag == "Var") {
-			if (raw_mem(sh, pay)) { e }
-			else {
-				let hit := raw_assoc_lookup(targets, pay)
-				if (is_stem(hit)) {
-					let (arity, tag_e) := hit.fst
-					mut_make_wrapper("__mut", tag_e, arity)
-				} else { e }
-			}
-		} else if (tag == "App") {
-			let (hd, args) := mut_flatten_app(e, [])
-			if (hd.fst == "Var" && not(raw_mem(sh, hd.snd))) {
-				let hit := raw_assoc_lookup(targets, hd.snd)
-				if (is_stem(hit)) {
-					let (arity, tag_e) := hit.fst
-					let rw_args := mut_subst_list(targets, sh, args)
-					let n_args := raw_len(rw_args)
-					if (nat_le(arity, n_args)) {
-						wrap_apps_p(mut_make_call("__mut", tag_e, mut_take(arity, rw_args)), mut_drop(arity, rw_args))
-					} else {
-						let rem := raw_nat_sub(arity, n_args)
-						let extra_nms := mut_param_names_n(n_args, rem)
-						wrap_lams_p(extra_nms, mut_make_call("__mut", tag_e, raw_append(rw_args, mut_vars_of(extra_nms))))
-					}
-				} else {
-					let (f, x) := pay
-					pair("App", pair(mut_subst_e(targets, sh, f), mut_subst_e(targets, sh, x)))
-				}
-			} else {
-				let (f, x) := pay
-				pair("App", pair(mut_subst_e(targets, sh, f), mut_subst_e(targets, sh, x)))
-			}
-		} else if (tag == "Lam") {
-			let (nm, b) := pay
-			pair("Lam", pair(nm, mut_subst_e(targets, cons(nm, sh), b)))
-		} else if (tag == "Rec") {
-			let (nm, b) := pay
-			pair("Rec", pair(nm, mut_subst_e(targets, cons(nm, sh), b)))
-		} else if (tag == "Let") {
-			let (nm, vb) := pay
-			let (v, b) := vb
-			pair("Let", pair(nm, pair(mut_subst_e(targets, sh, v), mut_subst_e(targets, cons(nm, sh), b))))
-		} else if (tag == "LetPair") {
-			let (ab, vb) := pay
-			let (a, b_nm) := ab
-			let (v, body) := vb
-			pair("LetPair", pair(ab, pair(mut_subst_e(targets, sh, v), mut_subst_e(targets, cons(a, cons(b_nm, sh)), body))))
-		} else if (tag == "If") {
-			let (c, te) := pay
-			let (th, el) := te
-			pair("If", pair(mut_subst_e(targets, sh, c), pair(mut_subst_e(targets, sh, th), mut_subst_e(targets, sh, el))))
-		} else if (tag == "BinOp") {
-			let (op, lr) := pay
-			let (l, r) := lr
-			pair("BinOp", pair(op, pair(mut_subst_e(targets, sh, l), mut_subst_e(targets, sh, r))))
-		} else if (tag == "Pipe") {
-			let (x, f) := pay
-			pair("Pipe", pair(mut_subst_e(targets, sh, x), mut_subst_e(targets, sh, f)))
-		} else if (tag == "Field") {
-			let (recv, fld) := pay
-			pair("Field", pair(mut_subst_e(targets, sh, recv), fld))
-		} else if (tag == "List") {
-			pair("List", mut_subst_list(targets, sh, pay))
-		} else if (tag == "Record") {
-			pair("Record", mut_subst_rec_fields(targets, sh, pay))
-		} else if (tag == "Ann") {
-			let (x, ty) := pay
-			pair("Ann", pair(mut_subst_e(targets, sh, x), mut_subst_e(targets, sh, ty)))
-		} else if (tag == "Arrow") {
-			let (a, b) := pay
-			pair("Arrow", pair(mut_subst_e(targets, sh, a), mut_subst_e(targets, sh, b)))
-		} else if (tag == "Pi" || tag == "PiEnd") {
-			let (nm, dc) := pay
-			let (dom, cod) := dc
-			pair(tag, pair(nm, pair(mut_subst_e(targets, sh, dom), mut_subst_e(targets, cons(nm, sh), cod))))
-		} else { e }
-	}
-}
-
-raw let rec mut_build_entries := {items, tags} =>
-	if (items.is_nil) { pair([], []) }
-	else {
-		let (kind, pay) := items.head
-		let (nm, tv) := pay
-		let (opt_ty, val0) := tv
-		let val1 :=
-			if (val0.fst == "Rec") {
-				let (rnm, rbody) := val0.snd
-				if (rnm == nm) { rbody } else { val0 }
-			} else { val0 }
-		let (ps, body) := mut_peel_lams(val1, [])
-		let is_pf := ps.is_nil
-		let arity := if (is_pf) { 1 } else { raw_len(ps) }
-		let tag_e := tags.head
-		let rest := mut_build_entries(items.tail, tags.tail)
-		let entry := pair(kind, pair(nm, pair(opt_ty, pair(is_pf, pair(ps, pair(body, pair(arity, tag_e)))))))
-		pair(cons(pair(nm, pair(arity, tag_e)), rest.fst), cons(entry, rest.snd))
-	}
-
-raw let rec mut_build_branches := {targets, entries} =>
-	if (entries.is_nil) { [] }
-	else {
-		let (_, e1) := entries.head
-		let (_, e2) := e1
-		let (_, e3) := e2
-		let (is_pf, e4) := e3
-		let (ps, e5) := e4
-		let (body, _) := e5
-		let br :=
-			if (is_pf) {
-				pair("App", pair(mut_subst_e(targets, [], body), pair("Var", "__marg")))
-			} else {
-				let rw := mut_subst_e(targets, ps, body)
-				wrap_let_pair_slots(ps, pair("Var", "__marg"), rw)
-			}
-		cons(br, mut_build_branches(targets, entries.tail))
-	}
-
-raw let rec mut_build_wrappers := {mut_nm, entries} =>
-	if (entries.is_nil) { [] }
-	else {
-		let (kind, e1) := entries.head
-		let (nm, e2) := e1
-		let (opt_ty, e3) := e2
-		let (_, e4) := e3
-		let (_, e5) := e4
-		let (_, ar_tag) := e5
-		let (arity, tag_e) := ar_tag
-		let wrap_item := pair(kind, pair(nm, pair(opt_ty, mut_make_wrapper(mut_nm, tag_e, arity))))
-		cons(wrap_item, mut_build_wrappers(mut_nm, entries.tail))
-	}
-
-raw let rec mut_hoist_branches := {mut_nm, branches, idx} =>
-	if (branches.is_nil) { pair([], []) }
-	else {
-		let bnm := raw_append(mut_nm, raw_append("_b", raw_nat_to_str(idx)))
-		let bfn := pair("Lam", pair("__mut", pair("Lam", pair("__marg", branches.head))))
-		let bdecl := pair("Let", pair(bnm, pair(t, bfn)))
-		let bcall := pair("App", pair(pair("App", pair(pair("Var", bnm), pair("Var", mut_nm))), pair("Var", "__marg")))
-		let (rest_decls, rest_calls) := mut_hoist_branches(mut_nm, branches.tail, succ(idx))
-		pair(cons(bdecl, rest_decls), cons(bcall, rest_calls))
-	}
-
-raw let desugar_mutual_items := {raw_items} => {
-	let items := mut_flatten_items(raw_items)
-	if (items.is_nil) { pair("ItemGroup", []) }
-	else if (items.tail.is_nil) {
-		let (kind, pay) := items.head
-		let (nm, tv) := pay
-		let (opt_ty, val_e) := tv
-		let val1 := if (val_e.fst == "Rec") { val_e } else { pair("Rec", pair(nm, val_e)) }
-		pair("ItemGroup", [pair(kind, pair(nm, pair(opt_ty, val1)))])
-	} else {
-		let (_, first_pay) := items.head
-		let (first_nm, _) := first_pay
-		let mut_nm := raw_append("__mut_", first_nm)
-		let tags := mut_assign_tags(raw_len(items))
-		let (targets, entries) := mut_build_entries(items, tags)
-		let branches := mut_build_branches(targets, entries)
-		let (b_decls, b_calls) := mut_hoist_branches(mut_nm, branches, 0)
-		let disp := mut_build_dispatch(b_calls, pair("Field", pair(pair("Var", "__mcall"), "fst")))
-		let body := pair("Let", pair("__marg", pair(pair("Field", pair(pair("Var", "__mcall"), "snd")), disp)))
-		let mut_val := pair("Rec", pair(mut_nm, pair("Lam", pair("__mcall", body))))
-		let mut_decl := pair("Let", pair(mut_nm, pair(t, mut_val)))
-		pair("ItemGroup", raw_append(b_decls, cons(mut_decl, mut_build_wrappers(mut_nm, entries))))
-	}
-}
-
-// ---- 5. Brace lookahead classifier (distinguishes `{a} =>`, `{a : T} ->`, `{ k := v }`, `{ ... }`)
+// ---- 4. Brace lookahead classifier (distinguishes `{a} =>`, `{a : T} ->`, `{ k := v }`, `{ ... }`)
 
 raw let rec skip_balanced := {toks, depth} =>
 	if (at_eof(toks)) { toks }
 	else {
 		let txt := peek_t(toks)
-		if (txt == "{" || txt == "(" || txt == "[") { skip_balanced(toks.tail, succ(depth)) }
+		if (txt == "{" || txt == "(" || txt == "[") { skip_balanced(toks.tail, depth + 1) }
 		else if (txt == "}" || txt == ")" || txt == "]") {
-			if (is_zero(depth)) { toks.tail }
-			else { skip_balanced(toks.tail, nat_pred(depth)) }
+			if (depth == 0) { toks.tail } else { skip_balanced(toks.tail, depth - 1) }
 		} else { skip_balanced(toks.tail, depth) }
 	}
 
@@ -691,18 +396,18 @@ raw let classify_brace := {after_open} => {
 	else if (is_sym(after_close, "->")) { "pi" }
 	else if (is_sym(after_open, "}")) { "rec" }
 	else if (
-		not(at_eof(after_open)) &&
+		!at_eof(after_open) &&
 		peek_k(after_open) == "id" &&
 		peek_t(after_open) != "let" &&
 		peek_t(after_open) != "if" &&
 		peek_t(after_open) != "open" &&
 		is_sym(after_open.tail, ":=")
 	) { "rec" }
-	else if (not(at_eof(after_open)) && peek_k(after_open) == "id" && is_sym(after_open.tail, ":")) { "rectype" }
+	else if (!at_eof(after_open) && peek_k(after_open) == "id" && is_sym(after_open.tail, ":")) { "rectype" }
 	else { "block" }
 }
 
-// ---- 6. Reusable monadic sub-parsers parameterized by `p_expr` / `p_args`
+// ---- 5. Reusable monadic sub-parsers parameterized by `p_expr` / `p_args`
 
 raw let is_tup_bind_start := {toks} =>
 	if (is_sym(toks, "(")) {
@@ -713,512 +418,507 @@ raw let is_tup_bind_start := {toks} =>
 		} else { false }
 	} else { false }
 
+raw let rec has_nl_chars := {cs} =>
+	if (cs == []) { false } else if (cs.head == 10) { true } else { has_nl_chars(cs.tail) }
+
+raw let rec trivia_has_nl := {tr} =>
+	if (tr == []) { false }
+	else {
+		let (kind, txt) := tr.head
+		if (kind == "LineCmt" || has_nl_chars(txt)) { true }
+		else { trivia_has_nl(tr.tail) }
+	}
+
+raw let has_nl_before := {tk} => trivia_has_nl(raw_nth(tk.snd, 0))
+
+raw let is_incdec_stmt := {toks} =>
+	peek_k(toks) == "id" && (is_sym(toks.tail, "++") || is_sym(toks.tail, "--")) && {
+		let after := toks.tail.tail
+		is_sym(after, ";") || is_sym(after, "}") || !at_eof(after) && has_nl_before(after.head)
+	}
+
 raw let rec p_postfix_loop :: {p_args : Tree} -> {st : Tree} -> Tree :=> {
 	let (e, toks) := st
-	if (is_sym(toks, "(") && not(is_tup_bind_start(toks))) {
-		if (is_sym(toks.tail, ")")) { p_postfix_loop(pair(pair("App", pair(e, pair("Leaf", t))), toks.tail.tail)) }
+	if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
+		if (is_sym(toks.tail, ")")) { p_postfix_loop((("App", (e, ("Leaf", t))), toks.tail.tail)) }
 		else {
 			let ra := p_args(toks.tail)
 			if (ra.fst != "Ok") { ra }
 			else {
 				let (args, rem) := ra.snd
-				if (is_sym(rem, ")")) { p_postfix_loop(pair(wrap_apps_p(e, args), rem.tail)) }
-				else { pair("Err", "expected ')' after call arguments") }
+				if (is_sym(rem, ")")) { p_postfix_loop((wrap_apps_p(e, args), rem.tail)) }
+				else { p_err("expected ')' after call arguments") }
 			}
 		}
 	} else if (is_sym(toks, ".") && peek_k(toks.tail) == "id") {
 		let parts := split_dot_go(peek_t(toks.tail), [], [])
-		p_postfix_loop(pair(fold_fields(e, parts), toks.tail.tail))
-	} else { pair("Ok", pair(e, toks)) }
+		p_postfix_loop((fold_fields(e, parts), toks.tail.tail))
+	} else { p_ok(e, toks) }
 }
 
 raw let rec p_comma_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	let (acc_rev, toks) := st
 	if (is_sym(toks, ",")) {
-		if (is_sym(toks.tail, ")") || is_sym(toks.tail, "]")) { pair("Ok", pair(raw_rev(acc_rev), toks.tail)) }
+		if (is_sym(toks.tail, ")") || is_sym(toks.tail, "]")) { p_ok(raw_rev(acc_rev), toks.tail) }
 		else {
 			let r := p_e(toks.tail)
 			if (r.fst != "Ok") { r }
 			else {
 				let (v, rem) := r.snd
-				p_comma_loop(pair(cons(v, acc_rev), rem))
+				p_comma_loop(([v, ...acc_rev], rem))
 			}
 		}
-	} else { pair("Ok", pair(raw_rev(acc_rev), toks)) }
+	} else { p_ok(raw_rev(acc_rev), toks) }
+}
+
+raw let rec p_list_elems_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
+	let (acc_rev, toks) := st
+	if (is_sym(toks, "]")) { p_ok(("List", raw_rev(acc_rev)), toks.tail) }
+	else if (is_sym(toks, "...")) {
+		let rt := p_e(toks.tail)
+		if (rt.fst != "Ok") { rt }
+		else {
+			let (tl_e, rem) := rt.snd
+			let rem2 := if (is_sym(rem, ",")) { rem.tail } else { rem }
+			if (is_sym(rem2, "]")) { p_ok(("ListSpread", (raw_rev(acc_rev), tl_e)), rem2.tail) }
+			else { p_err("expected ']' after '...' spread in list literal") }
+		}
+	} else {
+		let r := p_e(toks)
+		if (r.fst != "Ok") { r }
+		else {
+			let (v, rem) := r.snd
+			if (is_sym(rem, ",")) { p_list_elems_loop(([v, ...acc_rev], rem.tail)) }
+			else if (is_sym(rem, "]")) { p_ok(("List", raw_rev([v, ...acc_rev])), rem.tail) }
+			else { p_err("expected ',' or ']' in list literal") }
+		}
+	}
 }
 
 raw let p_binding_rhs := {p_e, nm, is_rec, toks} => ({
-	is_doc <- p_opt_sym("::")
-	is_chk <- if (is_doc) { p_pure(false) } else { p_opt_sym(":") }
+	is_doc <- maybe_sym("::")
+	is_chk <- if (is_doc) { pure(false) } else { maybe_sym(":") }
 	opt_ty <- if (is_doc || is_chk) {
 		ty_e <- p_e
-		p_pure(t(ty_e))
-	} else { p_pure(t) }
-	is_arrow <- p_opt_sym(":=>")
-	_ <- if (is_arrow) { p_pure(":=>") } else { p_sym(":=") }
+		pure(t(ty_e))
+	} else { pure(t) }
+	is_arrow <- maybe_sym(":=>")
+	if (is_arrow) { pure(":=>") } else { sym(":=") }
 	raw_val <- p_e
 	let val2 :=
 		if (is_arrow && is_stem(opt_ty)) {
 			let gs := peel_pi_groups(opt_ty.fst, [], [])
 			if (is_rec) {
 				let (outer_ps, last_g) := split_last_group(gs)
-				wrap_lams_p(outer_ps, pair("Rec", pair(nm, wrap_lams_p(last_g, raw_val))))
+				wrap_lams_p(outer_ps, ("Rec", (nm, wrap_lams_p(last_g, raw_val))))
 			} else {
 				wrap_lams_p(flatten_groups(gs), raw_val)
 			}
 		} else if (is_rec) {
-			pair("Rec", pair(nm, raw_val))
+			("Rec", (nm, raw_val))
 		} else { raw_val }
-	p_pure(pair(if (is_chk) { opt_ty } else { t }, val2))
+	pure((if (is_chk) { opt_ty } else { t }, val2))
 })(toks)
 
 raw let p_param_one := {p_e, toks} => ({
-	nm <- p_ident
-	has_ty <- p_opt_sym(":")
+	nm <- ident
+	has_ty <- maybe_sym(":")
 	if (has_ty) {
 		ty_e <- p_e
-		p_pure(pair(nm, t(ty_e)))
-	} else { p_pure(pair(nm, t)) }
+		pure((nm, t(ty_e)))
+	} else { pure((nm, t)) }
 })(toks)
 
 raw let p_rec_field_one := {p_e, toks} => ({
-	nm <- p_ident
-	_ <- p_sym(":=")
+	nm <- ident
+	sym(":=")
 	v_e <- p_e
-	p_pure(pair(nm, v_e))
+	pure((nm, v_e))
 })(toks)
 
 raw let p_match_arm_one := {p_e, toks} => ({
 	pat <- parse_pat
-	_ <- p_sym("=>")
+	sym("=>")
 	body_e <- p_e
-	p_pure(pair(pat, body_e))
+	pure((pat, body_e))
 })(toks)
 
 raw let p_sum_variant_one := {p_args, p_ps, p_sty, toks} => ({
-	vnm <- p_ident
-	has_col <- p_opt_sym(":")
-	if (not(has_col)) { p_pure(pair(vnm, [])) }
+	vnm <- ident
+	has_col <- maybe_sym(":")
+	if (!has_col) { pure((vnm, [])) }
 	else {
-		is_lb <- p_opt_sym("[")
+		is_lb <- maybe_sym("[")
 		if (is_lb) {
-			is_rb <- p_opt_sym("]")
-			if (is_rb) { p_pure(pair(vnm, [])) }
+			is_rb <- maybe_sym("]")
+			if (is_rb) { pure((vnm, [])) }
 			else {
 				es <- p_args
-				_ <- p_sym("]")
-				p_pure(pair(vnm, es))
+				sym("]")
+				pure((vnm, es))
 			}
 		} else {
-			is_lc <- p_opt_sym("{")
+			is_lc <- maybe_sym("{")
 			if (is_lc) {
 				ps <- p_ps
 				let (fnms, ftys) := split_named_fields(ps)
-				has_arr <- p_opt_sym("->")
+				has_arr <- maybe_sym("->")
 				if (has_arr) {
 					ret_ty <- p_sty
-					p_pure(pair(pair("EffOp", pair(vnm, pair(fnms, ret_ty))), ftys))
+					pure((("EffOp", (vnm, (fnms, ret_ty))), ftys))
 				} else {
-					p_pure(pair(pair("Named", pair(vnm, fnms)), ftys))
+					pure((("Named", (vnm, fnms)), ftys))
 				}
 			} else {
 				ty <- p_sty
-				p_pure(pair(vnm, [ty]))
+				pure((vnm, [ty]))
 			}
 		}
 	}
 })(toks)
 
 raw let is_raw_decl_next := {toks} =>
-	not(at_eof(toks)) &&
-	not(is_sym(toks, ":") || is_sym(toks, "::") || is_sym(toks, ":=") || is_sym(toks, ":=>") ||
+	!at_eof(toks) &&
+	!(is_sym(toks, ":") || is_sym(toks, "::") || is_sym(toks, ":=") || is_sym(toks, ":=>") ||
 		is_sym(toks, "=") || is_sym(toks, "(") || is_sym(toks, ".") ||
 		is_sym(toks, ",") || is_sym(toks, ";") || is_sym(toks, "}"))
 
 raw let is_test_decl_next := {toks} =>
-	not(is_sym(toks, ":") || is_sym(toks, "::") || is_sym(toks, ":=") || is_sym(toks, ":=>"))
+	!(is_sym(toks, ":") || is_sym(toks, "::") || is_sym(toks, ":=") || is_sym(toks, ":=>"))
 
-// ---- 7. Mutually Recursive Monadic Grammar (`raw mutual { ... }`)
+// ---- 6. Mutually Recursive Fluent Grammar (`raw mutual { ... }`)
 
 raw mutual {
-	let p_expr := {
-		lhs <- p_or
-		has_arr <- p_opt_sym("->")
-		if (has_arr) {
-			rhs <- p_expr
-			p_pure(pair("Arrow", pair(lhs, rhs)))
-		} else { p_pure(lhs) }
-	}
+	let p_expr := p_or.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
+	let p_or   := p_and.chainr(sym("||"), mk_binop)
+	let p_and  := p_cmp.chainr(sym("&&"), mk_binop)
+	let p_cmp  := p_add.chainl(p_cmp_op, mk_binop)
+	let p_add  := p_mul.chainl(p_add_op, mk_binop)
+	let p_mul  := p_pipe.chainl(sym("*"), mk_binop)
+	let p_pipe := p_unary.chainl(sym("|>"), {_op, a, b} => ("Pipe", (a, b)))
 
-	let p_or := {
-		lhs <- p_and
-		has_op <- p_opt_sym("||")
-		if (has_op) {
-			rhs <- p_or
-			p_pure(pair("BinOp", pair("||", pair(lhs, rhs))))
-		} else { p_pure(lhs) }
+	let p_unary := {
+		is_not <- maybe_sym("!")
+		if (is_not) {
+			e <- p_unary
+			pure(("App", (("Sugar", "not"), e)))
+		} else { p_postfix }
 	}
-
-	let p_and := {
-		lhs <- p_cmp
-		has_op <- p_opt_sym("&&")
-		if (has_op) {
-			rhs <- p_and
-			p_pure(pair("BinOp", pair("&&", pair(lhs, rhs))))
-		} else { p_pure(lhs) }
-	}
-
-	let p_cmp := p_chainl(p_add, p_cmp_op, mk_binop)
-	let p_add := p_chainl(p_mul, p_add_op, mk_binop)
-	let p_mul := p_chainl(p_pipe, p_sym("*"), mk_binop)
-	let p_pipe := p_chainl(p_postfix, p_sym("|>"), {_op, a, b} => pair("Pipe", pair(a, b)))
 
 	let p_postfix := {
 		e <- p_atom
-		{toks} => p_postfix_loop(p_comma_exprs, pair(e, toks))
+		{toks} => p_postfix_loop(p_comma_exprs, (e, toks))
 	}
 
 	let p_comma_exprs := {
 		e1 <- p_expr
-		{toks} => p_comma_loop(p_expr, pair([e1], toks))
+		{toks} => p_comma_loop(p_expr, ([e1], toks))
 	}
 
-	let p_params := {
-		ps <- {toks} => p_many_until({tk} => is_sym(tk, "}"), {tk} => p_param_one(p_expr, tk), {tk} => pair("Ok", pair(t, if (is_sym(tk, ",")) { tk.tail } else { tk })), toks)
-		_ <- p_sym("}")
-		p_pure(ps)
-	}
-
-	let p_rec_fields := {
-		fs <- {toks} => p_many_until({tk} => is_sym(tk, "}"), {tk} => p_rec_field_one(p_expr, tk), p_skip_sep, toks)
-		_ <- p_sym("}")
-		p_pure(fs)
-	}
-
-	let p_sum_type_expr := {
-		lhs <- p_add
-		has_arr <- p_opt_sym("->")
-		if (has_arr) {
-			rhs <- p_sum_type_expr
-			p_pure(pair("Arrow", pair(lhs, rhs)))
-		} else { p_pure(lhs) }
-	}
-
-	let p_sum_variants := {
-		vs <- {toks} => p_many_until({tk} => is_sym(tk, ">"), {tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk), p_skip_sep, toks)
-		_ <- p_sym(">")
-		p_pure(vs)
-	}
-
-	let p_match_arms := {
-		arms <- {toks} => p_many_until({tk} => is_sym(tk, "}"), {tk} => p_match_arm_one(p_expr, tk), p_skip_sep, toks)
-		_ <- p_sym("}")
-		p_pure(arms)
-	}
+	let p_params        := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
+	let p_rec_fields    := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_sum_type_expr := p_add.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
+	let p_sum_variants  := ({tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk)).sep_until_sym(skip_sep, ">")
+	let p_match_arms    := ({tk} => p_match_arm_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 
 	let p_if_let := {
 		pat <- parse_pat
-		_ <- p_sym("=")
+		sym("=")
 		scrut_e <- p_expr
-		_ <- p_sym("{")
+		sym("{")
 		th_e <- p_block
-		_ <- p_kw("else")
-		is_elif <- p_is_kw("if")
-		el_e <- if (is_elif) { p_atom } else {
-			_ <- p_sym("{")
-			p_block
-		}
+		kw("else")
+		is_elif <- is_kw_p("if")
+		el_e <- if (is_elif) { p_atom } else { sym("{").ignore_then(p_block) }
 		let sv := "__iflet_scrut"
-		p_pure(pair("Let", pair(sv, pair(scrut_e, desugar_pat_branch(sv, pat, th_e, el_e)))))
+		pure(("Let", (sv, (scrut_e, desugar_pat_branch(sv, pat, th_e, el_e)))))
 	}
 
 	let p_if := {
-		has_lp <- p_opt_sym("(")
+		has_lp <- maybe_sym("(")
 		c_e <- p_expr
-		_ <- if (has_lp) { p_sym(")") } else { p_pure("") }
-		_ <- p_sym("{")
+		if (has_lp) { sym(")") } else { pure("") }
+		sym("{")
 		th_e <- p_block
-		_ <- p_kw("else")
-		is_elif <- p_is_kw("if")
-		el_e <- if (is_elif) { p_atom } else {
-			_ <- p_sym("{")
-			p_block
-		}
-		p_pure(pair("If", pair(c_e, pair(th_e, el_e))))
+		kw("else")
+		is_elif <- is_kw_p("if")
+		el_e <- if (is_elif) { p_atom } else { sym("{").ignore_then(p_block) }
+		pure(("If", (c_e, (th_e, el_e))))
 	}
 
 	let p_use := {
-		is_r <- p_opt_kw("raw")
-		toks <- p_get_toks
-		if (peek_k(toks) != "str") { p_fail("expected string path after 'use'") }
+		is_r <- maybe_kw("raw")
+		toks <- get_toks
+		if (peek_k(toks) != "str") { fail("expected string path after 'use'") }
 		else {
-			raw_p <- p_eat
+			raw_p <- eat
 			let path := decode_str(raw_p)
-			has_fills <- p_opt_sym("{")
+			has_fills <- maybe_sym("{")
 			if (has_fills) {
 				fs <- p_rec_fields
-				p_pure(pair("Use", pair(path, pair(is_r, t(fs)))))
+				pure(("Use", (path, (is_r, t(fs)))))
 			} else {
-				p_pure(pair("Use", pair(path, pair(is_r, t))))
+				pure(("Use", (path, (is_r, t))))
 			}
 		}
 	}
 
 	let p_brace_expr := {
-		toks <- p_get_toks
+		toks <- get_toks
 		let kind := classify_brace(toks)
 		if (kind == "lam") {
 			ps <- p_params
-			_ <- p_sym("=>")
+			sym("=>")
 			body <- p_expr
-			p_pure(wrap_lams_p(p_param_names(ps), body))
+			pure(wrap_lams_p(p_param_names(ps), body))
 		} else if (kind == "pi") {
 			ps <- p_params
-			_ <- p_sym("->")
+			sym("->")
 			body <- p_expr
-			p_pure(p_wrap_pis(ps, body))
+			pure(p_wrap_pis(ps, body))
 		} else if (kind == "rec") {
 			fs <- p_rec_fields
-			p_pure(pair("Record", fs))
+			pure(("Record", fs))
 		} else if (kind == "rectype") {
 			ps <- p_params
-			p_pure(pair("RecType", ps))
+			pure(("RecType", ps))
 		} else { p_block }
 	}
 
 	let p_atom := {
-		toks <- p_get_toks
-		if (at_eof(toks)) { p_fail("unexpected EOF in expression") }
+		toks <- get_toks
+		if (at_eof(toks)) { fail("unexpected EOF in expression") }
 		else {
 			let k := peek_k(toks)
 			let txt := peek_t(toks)
 			if (k == "num") {
-				_ <- p_eat
-				p_pure(pair("Num", decode_nat_go(txt, 0)))
+				eat
+				pure(("Num", decode_nat_go(txt, 0)))
 			} else if (k == "str") {
-				_ <- p_eat
-				p_pure(pair("Str", decode_str(txt)))
+				eat
+				pure(("Str", decode_str(txt)))
 			} else if (k == "id" && txt == "if" && is_kw(toks.tail, "let")) {
-				_ <- p_eat
-				_ <- p_eat
-				p_if_let
+				eat; eat; p_if_let
 			} else if (k == "id" && txt == "match") {
-				_ <- p_eat
+				eat
 				scrut_e <- p_expr
-				_ <- p_sym("{")
+				sym("{")
 				arms <- p_match_arms
 				let sv := "__match_scrut"
-				p_pure(pair("Let", pair(sv, pair(scrut_e, fold_match_arms(sv, arms)))))
+				pure(("Let", (sv, (scrut_e, fold_match_arms(sv, arms)))))
 			} else if (k == "id" && txt == "if") {
-				_ <- p_eat
-				p_if
+				eat; p_if
 			} else if (k == "id" && txt == "use") {
-				_ <- p_eat
-				p_use
+				eat; p_use
 			} else if (k == "id") {
-				_ <- p_eat
-				p_pure(ident_to_expr(txt))
+				eat
+				pure(ident_to_expr(txt))
 			} else if (k == "sym" && txt == "(") {
-				_ <- p_eat
+				eat
 				e1 <- p_expr
-				has_ann <- p_opt_sym(":")
+				has_ann <- maybe_sym(":")
 				if (has_ann) {
 					ty_e <- p_expr
-					_ <- p_sym(")")
-					p_pure(pair("Ann", pair(e1, ty_e)))
+					sym(")")
+					pure(("Ann", (e1, ty_e)))
 				} else {
-					_ <- p_sym(")")
-					p_pure(e1)
+					has_comma <- maybe_sym(",")
+					if (has_comma) {
+						rest_es <- p_comma_exprs
+						sym(")")
+						pure(fold_tuple_expr([e1, ...rest_es]))
+					} else {
+						sym(")")
+						pure(e1)
+					}
 				}
 			} else if (k == "sym" && txt == "[") {
-				_ <- p_eat
-				is_empty <- p_opt_sym("]")
-				if (is_empty) { p_pure(pair("List", [])) }
-				else {
-					es <- p_comma_exprs
-					_ <- p_sym("]")
-					p_pure(pair("List", es))
-				}
+				eat
+				{tk} => p_list_elems_loop(p_expr, ([], tk))
 			} else if (k == "sym" && txt == "{") {
-				_ <- p_eat
-				p_brace_expr
+				eat; p_brace_expr
 			} else if (k == "sym" && txt == "<") {
-				_ <- p_eat
+				eat
 				vs <- p_sum_variants
-				p_pure(pair("SumType", vs))
-			} else { p_fail("unexpected token in expression") }
+				pure(("SumType", vs))
+			} else { fail("unexpected token in expression") }
 		}
 	}
 
 	let p_block := {
-		toks <- p_get_toks
+		toks <- get_toks
 		if (is_kw(toks, "let")) {
-			_ <- p_eat
-			is_rec <- p_opt_kw("rec")
-			is_pair <- p_opt_sym("(")
+			eat
+			is_rec <- maybe_kw("rec")
+			is_pair <- maybe_sym("(")
 			if (is_pair) {
 				nms <- {tk} => read_pair_names(tk, [])
-				_ <- p_sym(":=")
+				sym(":=")
 				v_e <- p_expr
-				_ <- p_skip_semi
+				skip_semi
 				b_e <- p_block
-				p_pure(wrap_let_pairs(nms, v_e, b_e))
+				pure(wrap_let_pairs(nms, v_e, b_e))
 			} else {
-				nm <- p_ident
+				nm <- ident
 				(_, v_e) <- p_binding_rhs(p_expr, nm, is_rec)
-				_ <- p_skip_semi
+				skip_semi
 				b_e <- p_block
-				p_pure(pair("Let", pair(nm, pair(v_e, b_e))))
+				pure(("Let", (nm, (v_e, b_e))))
 			}
-		} else if (peek_k(toks) == "id" && is_sym(toks.tail, "<-")) {
-			nm <- p_eat
-			_ <- p_sym("<-")
-			rhs_e <- p_expr
-			_ <- p_skip_semi
+		} else if (is_incdec_stmt(toks)) {
+			nm <- eat
+			op <- eat
+			skip_semi
 			b_e <- p_block
-			p_pure(pair("App", pair(pair("App", pair(pair("Sugar", "eff_bind"), rhs_e)), pair("Lam", pair(nm, b_e)))))
+			let bin_op := if (op == "++") { "+" } else { "-" }
+			pure(("Let", (nm, (("BinOp", (bin_op, (("Var", nm), ("Num", 1)))), b_e))))
+		} else if (peek_k(toks) == "id" && is_sym(toks.tail, "<-")) {
+			nm <- eat
+			sym("<-")
+			rhs_e <- p_expr
+			skip_semi
+			b_e <- p_block
+			pure(("App", (("App", (("Sugar", "eff_bind"), rhs_e)), ("Lam", (nm, b_e)))))
 		} else {
 			let tup_bind :=
 				if (is_sym(toks, "(")) {
 					let rn := read_pair_names(toks.tail, [])
 					if (rn.fst == "Ok") {
 						let (pnms, prem) := rn.snd
-						if (is_sym(prem, "<-")) { pair("Some", pair(pnms, prem.tail)) }
-						else { pair("None", t) }
-					} else { pair("None", t) }
-				} else { pair("None", t) }
+						if (is_sym(prem, "<-")) { ("Some", (pnms, prem.tail)) }
+						else { ("None", t) }
+					} else { ("None", t) }
+				} else { ("None", t) }
 			if (tup_bind.fst == "Some") {
 				let (nms, after_arr) := tup_bind.snd
-				_ <- p_set_toks(after_arr)
+				set_toks(after_arr)
 				rhs_e <- p_expr
-				_ <- p_skip_semi
+				skip_semi
 				b_e <- p_block
-				let body := wrap_let_pair_slots(nms, pair("Var", "__bind_tmp"), b_e)
-				p_pure(pair("App", pair(pair("App", pair(pair("Sugar", "eff_bind"), rhs_e)), pair("Lam", pair("__bind_tmp", body)))))
+				let body := wrap_let_pair_slots(nms, ("Var", "__bind_tmp"), b_e)
+				pure(("App", (("App", (("Sugar", "eff_bind"), rhs_e)), ("Lam", ("__bind_tmp", body)))))
 			} else {
 				e1 <- p_expr
-				_ <- p_skip_semi
-				_ <- p_sym("}")
-				p_pure(e1)
+				skip_semi
+				is_end <- maybe_sym("}")
+				if (is_end) { pure(e1) }
+				else {
+					b_e <- p_block
+					pure(("App", (("App", (("Sugar", "eff_bind"), e1)), ("Lam", ("_", b_e)))))
+				}
 			}
 		}
 	}
 
 	let p_item := {
-		toks <- p_get_toks
+		toks <- get_toks
 		if (is_kw(toks, "raw") && is_sym(toks.tail, "{")) {
-			_ <- p_eat
-			_ <- p_eat
+			eat; eat
 			its <- p_items
-			_ <- p_sym("}")
-			p_pure(pair("RawBlock", its))
+			sym("}")
+			pure(("RawBlock", its))
 		} else if (is_kw(toks, "raw") && is_raw_decl_next(toks.tail)) {
-			_ <- p_eat
+			eat
 			it <- p_item
-			p_pure(pair("RawBlock", [it]))
+			pure(("RawBlock", [it]))
 		} else if (is_kw(toks, "mutual") && is_sym(toks.tail, "{")) {
-			_ <- p_eat
-			_ <- p_eat
+			eat; eat
 			ms <- p_items
-			_ <- p_sym("}")
-			p_pure(desugar_mutual_items(ms))
+			sym("}")
+			pure(desugar_mutual_items(ms))
 		} else if (is_kw(toks, "open") && is_kw(toks.tail, "given") && peek_k(toks.tail.tail) == "id") {
-			_ <- p_eat
+			eat
 			let gnm := peek_t(toks.tail.tail)
 			g_it <- p_item
-			p_pure(pair("ItemGroup", [g_it, pair("Open", pair("Var", gnm))]))
+			pure(("ItemGroup", [g_it, ("Open", ("Var", gnm))]))
 		} else if (is_kw(toks, "open")) {
-			_ <- p_eat
-			e <- p_expr
-			p_pure(pair("Open", e))
+			eat.ignore_then(p_expr).map_with({e} => ("Open", e))
 		} else if (is_kw(toks, "export")) {
-			_ <- p_eat
-			e <- p_expr
-			p_pure(pair("Export", e))
+			eat.ignore_then(p_expr).map_with({e} => ("Export", e))
 		} else if (is_kw(toks, "test") && is_test_decl_next(toks.tail)) {
-			_ <- p_eat
+			eat
 			lhs <- p_expr
-			_ <- p_sym("=")
+			sym("=")
 			rhs <- p_expr
-			p_pure(pair("Test", pair(lhs, rhs)))
+			pure(("Test", (lhs, rhs)))
 		} else if (is_kw(toks, "given") && peek_k(toks.tail) == "id") {
-			_ <- p_eat
-			nm <- p_ident
-			has_ty <- p_opt_sym(":")
-			opt_ty <- if (has_ty) { ty_e <- p_expr; p_pure(t(ty_e)) } else { p_pure(t) }
-			has_df <- p_opt_sym(":=")
-			opt_df <- if (has_df) { df_e <- p_expr; p_pure(t(df_e)) } else { p_pure(t) }
-			p_pure(pair("Given", pair(nm, pair(opt_ty, opt_df))))
+			eat
+			nm <- ident
+			has_ty <- maybe_sym(":")
+			opt_ty <- if (has_ty) { ty_e <- p_expr; pure(t(ty_e)) } else { pure(t) }
+			has_df <- maybe_sym(":=")
+			opt_df <- if (has_df) { df_e <- p_expr; pure(t(df_e)) } else { pure(t) }
+			pure(("Given", (nm, (opt_ty, opt_df))))
 		} else if (is_kw(toks, "record") && peek_k(toks.tail) == "id") {
-			_ <- p_eat
+			eat
 			ctor_nm <- read_decl_name
-			_ <- p_opt_sym("::")
-			_ <- p_opt_sym(":")
-			_ <- p_sym("{")
+			maybe_sym("::")
+			maybe_sym(":")
+			sym("{")
 			ps <- p_params
-			_ <- p_sym("->")
+			sym("->")
 			ty_e <- p_expr
 			let ty_nm := if (ty_e.fst == "Var") { ty_e.snd } else { ctor_nm }
 			let fnames := p_param_names(ps)
 			let ctor_fn := wrap_lams_p(fnames, mk_pos_pair_expr(fnames))
 			let getters := mk_record_getters(ty_nm, fnames, 0, raw_len(fnames))
-			p_pure(pair("ItemGroup", cons(pair("Def", pair(ctor_nm, pair(t, ctor_fn))), getters)))
+			pure(("ItemGroup", [("Def", (ctor_nm, (t, ctor_fn))), ...getters]))
 		} else if (is_kw(toks, "impl") && peek_k(toks.tail) == "id") {
-			_ <- p_eat
+			eat
 			ns_nm <- read_decl_name
-			_ <- p_sym("{")
+			sym("{")
 			its <- p_items
-			_ <- p_sym("}")
-			p_pure(pair("ItemGroup", prefix_impl_items(ns_nm, its)))
+			sym("}")
+			pure(("ItemGroup", prefix_impl_items(ns_nm, its)))
 		} else if (is_kw(toks, "guard") && is_sym(toks.tail, "(")) {
-			_ <- p_eat
-			_ <- p_eat
+			eat; eat
 			g_e <- p_expr
-			_ <- p_sym(")")
-			is_rec <- p_opt_kw("rec")
+			sym(")")
+			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
 			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
-			p_pure(pair("GuardDef", pair(g_e, pair(nm, pair(opt_ty, val_e)))))
+			pure(("GuardDef", (g_e, (nm, (opt_ty, val_e)))))
 		} else if (is_kw(toks, "let") && (is_kw(toks.tail, "rec") || peek_k(toks.tail) == "id")) {
-			_ <- p_eat
-			is_rec <- p_opt_kw("rec")
+			eat
+			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
 			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
-			p_pure(pair("Let", pair(nm, pair(opt_ty, val_e))))
+			pure(("Let", (nm, (opt_ty, val_e))))
 		} else {
-			is_rec <- p_opt_kw("rec")
+			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
 			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
-			p_pure(pair("Def", pair(nm, pair(opt_ty, val_e))))
+			pure(("Def", (nm, (opt_ty, val_e))))
 		}
 	}
 
-	let p_items := {toks} => p_many_until({tk} => at_eof(tk) || is_sym(tk, "}"), p_item, p_skip_semi, toks)
+	let p_items := p_item.many_until({tk} => at_eof(tk) || is_sym(tk, "}"), skip_semi)
 }
 
-// ---- 8. Public Entrypoints: `parse_disp_tokens`, `parse_disp_source`, `scan_givens`, `green_to_disp_items`
+// ---- 7. Public Entrypoints: `parse_disp_tokens`, `parse_disp_source`, `scan_givens`, `green_to_disp_items`
 
 /// Parse a `vm_lex` token stream into `Ok(List(FrontItem)) | Err(msg)`.
 raw parse_disp_tokens :: {toks : List(Tree)} -> Tree :=> {
 	let r := p_items(toks)
-	if (r.fst != "Ok") { r }
+	let (tag, pay) := r
+	if (tag != "Ok") { r }
 	else {
-		let (its, rem) := r.snd
-		if (at_eof(rem)) { pair("Ok", its) }
-		else { pair("Err", "unexpected trailing tokens at module top level") }
+		let (its, rem) := pay
+		if (at_eof(rem)) { ("Ok", its) }
+		else { p_err("unexpected trailing tokens at module top level") }
 	}
 }
 
 /// Parse Disp source codepoints (`List(Nat)`) via `vm_lex` + `parse_disp_tokens`.
 raw parse_disp_source :: {src : Tree} -> Tree :=> parse_disp_tokens(disp_lex(src))
 
-/// Shallow given-header extractor: collects `pair(name, pair(opt_ty, opt_dflt))` across top-level & `raw` blocks.
+/// Shallow given-header extractor: collects `(name, (opt_ty, opt_dflt))` across top-level & `raw` blocks.
 raw rec scan_givens :: {items : List(Tree)} -> List(Tree) :=>
-	if (items.is_nil) { [] }
+	if (items == []) { [] }
 	else {
 		let (tag, pay) := items.head
-		if (tag == "Given") { cons(pay, scan_givens(items.tail)) }
-		else if (tag == "RawBlock" || tag == "ItemGroup") { raw_append(scan_givens(pay), scan_givens(items.tail)) }
+		if (tag == "Given") { [pay, ...scan_givens(items.tail)] }
+		else if (tag == "RawBlock" || tag == "ItemGroup") { scan_givens(pay) ++ scan_givens(items.tail) }
 		else { scan_givens(items.tail) }
 	}
 
