@@ -401,7 +401,7 @@ export function calibrateHostCpu(session: WasmEvalSession, opts: CalibrateOpts =
     if (it.kind === "Def") defs.set(it.name, it.tree)
   }
 
-  const measureCyclesPerOp = (name: string, opsPerIter: number, iters = loopIters, mem: bigint[] = [0n, 0n, 0n, 0n]): number => {
+  const measureRawTicksPerOp = (name: string, opsPerIter: number, iters = loopIters, mem: bigint[] = [0n, 0n, 0n, 0n]): number => {
     const h = defs.get(`b_${name}`)
     if (h === undefined) throw new Error(`calibrateHostCpu: missing emitted probe b_${name}`)
     const bytes = session.x86DecodeDispBytes!(h)
@@ -410,9 +410,22 @@ export function calibrateHostCpu(session: WasmEvalSession, opts: CalibrateOpts =
     return r.netCycles / (iters * opsPerIter)
   }
 
-  // 2. Measure latencies & reciprocal throughputs on host silicon.
+  // On `rdtscp`, invariant TSC ticks run at nominal base frequency rather than boosted core clock,
+  // scaling all raw tick measurements by `TSC_freq / Core_freq`. A serial `add rax, rax` chain
+  // (`lat_alu`) is strictly 1.0 core cycle/op on every x86-64 CPU, so normalizing by `1 / rawLatAlu`
+  // converts invariant TSC ticks into true core cycles (while `rdpru-aperf` already counts core cycles).
+  const rawLatAlu = measureRawTicksPerOp("lat_alu", 32)
+  const tscToCoreScale =
+    cpu.counterKind === "rdpru-aperf" || rawLatAlu <= 0
+      ? 1.0
+      : Math.max(0.5, Math.min(3.5, 1.0 / rawLatAlu))
+
+  const measureCyclesPerOp = (name: string, opsPerIter: number, iters = loopIters, mem: bigint[] = [0n, 0n, 0n, 0n]): number =>
+    measureRawTicksPerOp(name, opsPerIter, iters, mem) * tscToCoreScale
+
+  // 2. Measure latencies & reciprocal throughputs on host silicon (in core cycles).
   const rawProbes: Record<string, number> = {
-    lat_alu: measureCyclesPerOp("lat_alu", 32),
+    lat_alu: rawLatAlu * tscToCoreScale,
     lat_imul: measureCyclesPerOp("lat_imul", 32),
     lat_shift: measureCyclesPerOp("lat_shift", 32),
     lat_lea: measureCyclesPerOp("lat_lea", 32),
