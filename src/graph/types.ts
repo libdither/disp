@@ -157,6 +157,17 @@ export interface SourceNode {
   imports: string[]
 }
 
+export interface CstNode {
+  kind: "cst"
+  id: NodeId
+  exactHash: NodeId
+  semanticHash: NodeId
+  blobRef: NodeId
+  byteLen: number
+  gzipped: boolean
+  sourcePath?: string
+}
+
 export interface ElabSnapshotNode {
   kind: "elab"
   id: NodeId
@@ -207,6 +218,7 @@ export type GraphNode =
   | MachineNode
   | CodecNode
   | SourceNode
+  | CstNode
   | ElabSnapshotNode
   | RuleNode
   | LibraryEntryNode
