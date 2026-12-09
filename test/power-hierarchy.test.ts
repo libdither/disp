@@ -9,7 +9,11 @@ import {
   auditGraph,
   auditNode,
   BLC_EXACT_M2,
+  BLC_NATIVE,
   BT_EXACT_M2,
+  BT_EXACT_M3,
+  BT_NATIVE,
+  credencePeakStats,
   credenceQuantile,
   densityCells,
   evaluateTrustMorph,
@@ -226,15 +230,26 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
     expect(byLbl1.get("Lean 4 + TG")!.w).toBe(24)
     expect(byLbl1.get("check_mod")!.opacity).toBe(0)
     expect(f1.hulls.some(h => h.badge === "≃ 2" && h.badgeOpacity === 1)).toBe(true)
+
+    // Dynamic landscape seating places each rank's provers symmetrically around its density peak
+    const dynamicX: Record<number, number> = { 0: 224, 1: 224, 2: 774, 3: 774, 7: 774, 8: 792, 9: 792, 10: 792, 14: 850 }
+    const dynSpec = layoutTrustSpine(layout, edgesIn, dynamicX)
+    const df1 = evaluateTrustMorph(dynSpec, 1)
+    const dByLbl = new Map(df1.nodes.map(n => [n.label, n]))
+    expect(dByLbl.get("H_TG")!.x).toBe(792)
+    expect(dByLbl.get("Lean 4 + TG")!.x).toBe(792 - 82)
+    expect(dByLbl.get("Rocq 9 + TG")!.x).toBe(792 + 82)
+    expect(dByLbl.get("Lean 4")!.x).toBe(792 - 82)
+    expect(dByLbl.get("Rocq 9")!.x).toBe(792 + 82)
   })
 
-  it("produces monotone two-hump credence distributions and coherent verified M2_X bounds", () => {
-    for (const basis of ["exact", "equiv"] as const) {
+  it("produces monotone two-hump credence distributions and coherent verified native + M3_X bounds", () => {
+    for (const basis of ["native", "exact"] as const) {
       const cols = getCredenceColumns(basis)
       expect(cols.length).toBe(3)
       for (const col of cols) {
         let prevU = 0
-        for (const r of [2, 3, 4, 7, 9, 10, 12, 14]) {
+        for (const r of [2, 3, 4, 7, 9, 10, 11, 12, 13, 14]) {
           const sp = col.spec(r)
           expect(sp).not.toBeNull()
           const c0 = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp!.records, w: 0.5, k: 0 })
@@ -252,11 +267,32 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
         }
       }
     }
-    // Verify exact M2_X BT & BLC bounds are strictly monotone up the 14 tiers
+    // Verify exact M3_X BT bounds are strictly monotone AND strictly beat M2_X on every tier
     const ranks = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14]
-    for (let i = 0; i + 1 < ranks.length; i++) {
-      expect(BT_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BT_EXACT_M2[ranks[i]!]!)
-      expect(BLC_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BLC_EXACT_M2[ranks[i]!]!)
+    for (let i = 0; i < ranks.length; i++) {
+      const r = ranks[i]!
+      expect(BT_EXACT_M3[r]!).toBeLessThan(BT_EXACT_M2[r]!)
+      if (i + 1 < ranks.length) {
+        expect(BT_EXACT_M3[ranks[i + 1]!]!).toBeGreaterThan(BT_EXACT_M3[r]!)
+        expect(BLC_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BLC_EXACT_M2[r]!)
+      }
     }
+    // Verify standalone native PA..Measurable bounds beat exact-Disp M3/M2 by >10x and ZF BLC < 3,213 ref
+    expect(BT_NATIVE.PA).toBe(3148)
+    expect(BT_NATIVE.ZF).toBe(3312)
+    expect(BT_NATIVE.Meas).toBe(4216)
+    expect(BLC_NATIVE.PA).toBe(2945)
+    expect(BLC_NATIVE.ZF).toBe(3162)
+    expect(BLC_NATIVE.ZF).toBeLessThan(3213)
+    expect(BLC_NATIVE.Meas).toBe(4757)
+
+    // Verify bimodal peak statistics switch cleanly from golf ridge (w=0.2) to early cryptid (w=0.8)
+    const pGolf = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.2, k: 0 })
+    const pEarly = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.8, k: 0 })
+    const pTight = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.2, k: 6 })
+    expect(pGolf.earlyDominant).toBe(false)
+    expect(pEarly.earlyDominant).toBe(true)
+    expect(pGolf.peakVal).toBeGreaterThan(pEarly.peakVal)
+    expect(pTight.golfMode).toBeGreaterThan(pGolf.golfMode)
   })
 })

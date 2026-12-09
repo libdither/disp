@@ -1,11 +1,15 @@
 // Proof-power equiconsistency strata, verified Busy Horizon bounds (BB / BT / BB_λ),
 // and concrete terminating-program halting probes for Disp's 14-tier kernel ladder.
 //
-// Bounds verified as of 2026-12-09:
+// Machine-verified bounds (2026-12-09):
 // - TM (`BB`): bbchallenge Logical_independence (NF ≤ 159, ZF ≤ 171, NF+CS ≤ 181, ZFC+I3 ≤ 276;
 //   direct PA ≤ 184, Z2 ≤ 245, Mahlo ≤ 352, Woodin ≤ 450; solved L = 6).
-// - BT / BB_λ: verified exact-disp golfed bug-hunters M2_X (470-node decoder reconstructing
-//   bit-identical hash-consed C_X; 186/186 tree-eval + 400/400 BLC checks).
+// - Native equiconsistent `BT` (strict pure tree-calculus △-nodes, verified on tc.py):
+//   PA (FinSet) 3,148; Z2 (FinSet+IProp) 3,368; ZF 3,312; ZF+TG 3,804; ZF+Mahlo 4,151; ZF+Meas 4,216.
+// - Native equiconsistent `BB_λ` (closed Tromp BLC bits, 689-716/716 checks each):
+//   PA (ZF-Inf) 2,945; ZF 3,162 (51 bits under 3,213 ref); ZF+Univ 4,085; ZF+Mahlo 4,640; ZF+Meas 4,757.
+// - Exact-Disp `M3_X` (bit-identical hash-consed C_X reconstruction, verified on tc.py):
+//   46,349..88,814 △-nodes (~2× smaller than M2_X; M3_PURE BLC 127,191 bits).
 
 export type BoundMetric = 'bb' | 'bt' | 'bblam'
 
@@ -74,14 +78,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Bounded above by the 276-state ZFC+I3 machine (Dec 2026); proves Woodin (450 TM) loops.',
     },
     bblam: {
-      short: 'BLC: 897.9k b (M2)',
+      short: 'BLC: 897.9k b (Disp M2)',
       val: '897,940 bits (exact M2_VOPENKA)',
-      note: 'Verified closed BLC hunter (+5.5k bits over H_WOODIN, 0.6% delta); ~280× above equiconsistent 3.2k floor.',
+      note: 'Verified closed exact-Disp BLC hunter (no standalone native VP lambda hunter built yet).',
     },
     bt: {
-      short: 'BT: 174.9k (516× golf)',
-      val: '174,937 plain nodes (17,413 DAG)',
-      note: 'Golfed 516× from 90.3M unshared nodes; decoder rebuilds exact C_VOPENKA.',
+      short: 'BT: 88.8k (Disp M3)',
+      val: '88,814 △-nodes (M3_VOPENKA · 17,413 DAG)',
+      note: 'Verified bit-identical C_VOPENKA hunter — 1.97× smaller than M2 (174.9k), 1,017× smaller than unshared.',
     },
     model: 'VopenkaModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + VP, Rocq 9 + VP]',
@@ -100,7 +104,7 @@ export const POWER_STRATA: PowerStratum[] = [
     equiv: ['ZFC + Woodin', 'Projective Determinacy (PD)'],
     unlockShort: 'Projective Determinacy · M_Meas loops',
     unlockDesc:
-      'Every projective infinite two-player game has a winning strategy; proves measurable-cardinal bug-hunters never halt.',
+      'Every projective infinite two-player game has a winning strategy; proves measurable-cardinal bug-hunters (4,216 BT / 4,757 BLC) never halt.',
     blindShort: "Vopěnka's Principle · Woodin (450 TM)",
     blindDesc: 'Cannot prove its own consistency (450-state direct TM; 276 via ZFC+I3) or Vopěnka reflection.',
     geometry:
@@ -111,14 +115,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Direct ZFC+Woodin TM is 450 states; borrowed ZFC+I3 envelope gives ≤ 276 (Dec 2026).',
     },
     bblam: {
-      short: 'BLC: 892.4k b (M2)',
+      short: 'BLC: 892.4k b (Disp M2)',
       val: '892,396 bits (exact M2_WOODIN)',
-      note: 'Verified exact disp BLC hunter (+5.5k bits over H_MEAS).',
+      note: 'Verified closed exact-Disp BLC hunter (proves 4,757-bit native ZF+Meas BLC hunter loops).',
     },
     bt: {
-      short: 'BT: 173.9k (519× golf)',
-      val: '173,854 plain nodes (17,293 DAG)',
-      note: 'Golfed 519× from 90.2M unshared nodes; +1,069 nodes over H_MEAS.',
+      short: 'BT: 88.1k (Disp M3)',
+      val: '88,107 △-nodes (M3_WOODIN · 17,293 DAG)',
+      note: 'Verified bit-identical C_WOODIN hunter (1.97× smaller than M2); proves 4,216-node native ZF+Meas tree hunter loops.',
     },
     model: 'WoodinModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + Woodin, Rocq 9 + Woodin]',
@@ -135,11 +139,11 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Universe-wide ultrafilters',
     handler: '+ h_meas',
     equiv: ['ZFC + Measurable', 'Analytic Determinacy', '0# exists'],
-    unlockShort: 'Analytic Determinacy · Mahlo (352 TM)',
+    unlockShort: 'Analytic Determinacy · Mahlo (352 TM / 4,151 BT)',
     unlockDesc:
-      "Proves Analytic Determinacy, Friedman's Stationary Ramsey Property (7,910 TM, YA16), and classical Mahlo (352 TM) non-halting.",
-    blindShort: 'Projective Determinacy · ZFC+I3 (276)',
-    blindDesc: 'Cannot prove full Projective Determinacy or its own bug-hunter M_Meas.',
+      "Proves Analytic Determinacy, Friedman's Stationary Ramsey Property (7,910 TM, YA16), and classical Mahlo (352 TM / 4,151 BT / 4,640 BLC) non-halting.",
+    blindShort: 'Projective Determinacy · Meas (4,216 BT / 4,757 BLC)',
+    blindDesc: 'Cannot prove full Projective Determinacy or its own measurable bug-hunter (4,216 BT / 4,757 BLC / 276 I3 TM).',
     geometry:
       'A nontrivial elementary embedding j : V → M of the entire set universe into a transitive inner model — a global symmetry far cleaner than raw BB growth.',
     bb: {
@@ -148,14 +152,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Proves the 352-state ZFC+Mahlo & 7,910-state YA16 SRP machines loop; bounded by ZFC+I3 (276).',
     },
     bblam: {
-      short: 'BLC: 886.9k b (M2)',
-      val: '886,906 bits (exact M2_MEAS)',
-      note: 'Verified exact disp BLC hunter (+5.4k bits over H_LC_MAHLO).',
+      short: 'BLC ≤ 4,757 b (native)',
+      val: '4,757 bits (native ZF+Meas · M2: 886.9k)',
+      note: 'Verified closed BLC hunter (+1,595 bits over ZF, 716/716 checks — 186× smaller than exact-Disp M2).',
     },
     bt: {
-      short: 'BT: 172.8k (522× golf)',
-      val: '172,785 plain nodes (17,173 DAG)',
-      note: 'Golfed 522× from 90.1M unshared nodes; +1,047 nodes over H_LC_MAHLO.',
+      short: 'BT ≤ 4,216 (native)',
+      val: '4,216 △-nodes (native ZF+Meas · M3: 87.4k)',
+      note: 'Verified strict pure tree-calculus hunter (+904 nodes over ZF; exact-Disp M3_MEAS is 87,419 nodes).',
     },
     model: 'MeasurableModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + Meas, Rocq 9 + Meas]',
@@ -172,10 +176,10 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Stationary inaccessible universes',
     handler: '+ h_lc_mahlo',
     equiv: ['ZFC + Mahlo', 'Friedman Mahlo BRT'],
-    unlockShort: 'Friedman Mahlo BRT · M_TG loops',
+    unlockShort: 'Friedman Mahlo BRT · TG (3,804 BT / 4,085 BLC) loops',
     unlockDesc:
-      "Proves Friedman's Mahlo-strength finite Boolean Relation Theory theorems and proves Tarski–Grothendieck consistent.",
-    blindShort: 'Mahlo (352 TM) · NF+CS (181 TM)',
+      "Proves Friedman's Mahlo-strength finite Boolean Relation Theory theorems and proves Tarski–Grothendieck (3,804 BT / 4,085 BLC) consistent.",
+    blindShort: 'Mahlo (352 TM / 4,151 BT / 4,640 BLC)',
     blindDesc: "Cannot prove Friedman's SRP, Analytic Determinacy, or its own Mahlo consistency.",
     geometry:
       'One universe BigMahlo closed under GrothUniv(X) for every member X — stationary reflection of inaccessible cardinals.',
@@ -185,14 +189,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Direct ZFC+Mahlo TM is 352 states; borrowed NF+CS (n-Mahlo) envelope gives ≤ 181 (Dec 2026).',
     },
     bblam: {
-      short: 'BLC: 881.5k b (M2)',
-      val: '881,545 bits (exact M2_LC_MAHLO)',
-      note: 'Verified exact disp BLC hunter (+5.0k bits over H_TG).',
+      short: 'BLC ≤ 4,640 b (native)',
+      val: '4,640 bits (native ZF+Mahlo · M2: 881.5k)',
+      note: 'Verified closed BLC hunter (+1,478 bits over ZF, 703/703 checks — 190× smaller than exact-Disp M2).',
     },
     bt: {
-      short: 'BT: 171.7k (524× golf)',
-      val: '171,738 plain nodes (17,057 DAG)',
-      note: 'Golfed 524× from 90.0M unshared nodes; +983 nodes over H_TG.',
+      short: 'BT ≤ 4,151 (native)',
+      val: '4,151 △-nodes (native ZF+Mahlo · M3: 86.8k)',
+      note: 'Verified strict pure tree-calculus hunter (+839 nodes over ZF; exact-Disp M3_LC_MAHLO is 86,815 nodes).',
     },
     model: 'ClassicalMahloModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + Mahlo, Rocq 9 + Mahlo]',
@@ -209,11 +213,11 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Unbounded Grothendieck universes',
     handler: '+ h_tg',
     equiv: ['ZFC + TG', 'Mizar', 'Metamath (TG)', 'Lean + Grothendieck'],
-    unlockShort: 'Solves BB(171) (M_ZF) · Finite BRT',
+    unlockShort: 'Solves ZF (171 TM / 3,312 BT / 3,162 BLC)',
     unlockDesc:
-      "Proves the 171-state ZF bug-hunter loops forever, plus finite Boolean Relation Theory theorems ZFC can't prove.",
-    blindShort: 'NF+CS (181 TM) · Classical Mahlo',
-    blindDesc: 'Cannot build one universe closed under GrothUniv(X) or prove its own bug-hunter M_TG.',
+      "Proves the 171-state ZF TM, 3,312-node ZF tree hunter, and 3,162-bit ZF BLC hunter all loop forever, plus finite BRT.",
+    blindShort: 'TG (3,804 BT / 4,085 BLC) · NF+CS (181 TM)',
+    blindDesc: 'Cannot build one universe closed under GrothUniv(X) or prove its own TG bug-hunter.',
     geometry:
       'Every set/universe X sits inside a bigger Grothendieck universe GrothUniv(X) — clean closure for category theory & ∞-toposes.',
     bb: {
@@ -222,14 +226,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Decides the 171-state ZF machine (Dec 2026); bounded above by 181-state NF+CS (n-Mahlo).',
     },
     bblam: {
-      short: 'BLC: 876.5k b (M2)',
-      val: '876,502 bits (exact M2_TG)',
-      note: 'Verified exact disp BLC hunter (+10.4k bits over H_CLASSICAL).',
+      short: 'BLC ≤ 4,085 b (native)',
+      val: '4,085 bits (native ZF+Univ · M2: 876.5k)',
+      note: 'Verified closed BLC hunter (+923 bits over ZF, 703/703 checks); proves 3,162-bit ZF BLC hunter loops.',
     },
     bt: {
-      short: 'BT: 170.8k (527× golf)',
-      val: '170,755 plain nodes (16,948 DAG)',
-      note: 'Golfed 527× from 90.0M unshared nodes; first rung above disp Lean/ZFC ceiling.',
+      short: 'BT ≤ 3,804 (native)',
+      val: '3,804 △-nodes (native ZF+TG · M3: 86.2k)',
+      note: 'Verified strict pure tree-calculus hunter (+492 nodes over ZF; exact-Disp M3_TG is 86,180 nodes).',
     },
     model: 'TGModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + TG, Rocq 9 + TG]',
@@ -246,11 +250,11 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Classical math (ZFC + ω univs)',
     handler: '+ h_classical',
     equiv: ['ZFC + {Iₙ}', 'Lean 4 + Classical', 'Rocq 9 + Classical'],
-    unlockShort: 'Erased LEM · Proves M_IMPRED loops',
+    unlockShort: 'Erased LEM · Proves Z₂ (3,368 BT) loops',
     unlockDesc:
       'Adds non-computational Excluded Middle on IProp + ω set universes, matching full classical Lean 4 / Rocq 9.',
-    blindShort: 'NF+CS (181 TM) · Own consistency',
-    blindDesc: 'Matches Lean/Rocq strength (ZF ≤ 171 TM, NF+CS ≤ 181 TM); needs κ_ω above it for soundness.',
+    blindShort: 'ZF (171 TM / 3,312 BT / 3,162 BLC)',
+    blindDesc: 'Matches Lean/Rocq strength (ZF ≤ 171 TM, 3,312 BT, 3,162 BLC); needs κ_ω above it for soundness.',
     geometry:
       'Erased double-negation elimination + ω-indexed set universes. Proving it sound takes a model strictly one inaccessible above ω inaccessibles (κ_ω).',
     bb: {
@@ -259,14 +263,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: "ZF golf history: 7,910 (YA16) → 748 (O'Rear) → 745 (Riebel) → 643 → 187 (Dec 2) → 171 (Dec 7).",
     },
     bblam: {
-      short: 'BLC: 866.1k b (M2)',
-      val: '866,146 bits (exact M2_CLASSICAL)',
-      note: 'Verified exact disp BLC hunter; 3,213-bit 1-Con(ZFC) BLC record-holder shows ~270× rewrite headroom.',
+      short: 'BLC ≤ 3,162 b (native)',
+      val: '3,162 bits (native ZF · M2: 866.1k)',
+      note: 'Verified closed ZF BLC hunter (689/689 checks) — 51 bits under ~3,213-bit 1-Con(ZFC) reference, 274× smaller than M2.',
     },
     bt: {
-      short: 'BT: 168.7k (532× golf)',
-      val: '168,743 plain nodes (16,757 DAG)',
-      note: 'Golfed 532× from 89.8M unshared nodes; first rung past bare Lean/Rocq ceiling.',
+      short: 'BT ≤ 3,312 (native)',
+      val: '3,312 △-nodes (native ZF · M3: 85.0k)',
+      note: 'Verified strict pure tree-calculus ZF hunter (641 DAG, 0/20,000 mismatches — 51× smaller than M2, 26× smaller than M3).',
     },
     model: 'OmegaInaccModel (core/lean/ExtSpec.lean & ExtSpec.v)',
     cut: '[Lean 4 + κ_ω, Rocq 9 + κ_ω]',
@@ -293,14 +297,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Both provers sit at ZFC + ω inaccessibles (bounded by 181-state NF+CS machine).',
     },
     bblam: {
-      short: 'Certifies M2_IMPRED (854k)',
-      val: 'Verifies Tiers 1–8 (0 axioms)',
-      note: 'Certifies all computational BLC/tree hunters below without extra axioms.',
+      short: 'BLC ≤ 3,162 b (ZF)',
+      val: 'Certifies Tiers 1–8 (0 axioms)',
+      note: 'Native ZF BLC hunter is 3,162 bits; provers verify all computational kernels below with 0 extra axioms.',
     },
     bt: {
-      short: 'Certifies 166.4k M2_IMPRED',
-      val: 'Certifies H_FULL..H_IMPRED',
-      note: "Both provers independently check Disp's compiled tree-calculus kernels.",
+      short: 'BT ≤ 3,312 (ZF)',
+      val: 'Certifies M3_IMPRED (83.5k)',
+      note: 'Both provers independently check Disp tree-calculus kernels below without extra axioms.',
     },
     model: 'Root Trust Anchors (0 extra axioms)',
     cut: '[Lean 4, Rocq 9]',
@@ -318,8 +322,8 @@ export const POWER_STRATA: PowerStratum[] = [
     unlockShort: 'System F/Fω halting · Friedman SCG(13)',
     unlockDesc:
       "Proves every polymorphic System F / Fω program terminates, and settles Friedman's Subcubic Graph game SCG(13).",
-    blindShort: 'Classical LEM · NF (159) / Z₂ (245)',
-    blindDesc: 'Still constructive (no Excluded Middle); direct Z₂ TM is 245 states (159 via NF envelope).',
+    blindShort: 'Classical LEM · Z₂ (245 TM / 3,368 BT)',
+    blindDesc: 'Still constructive (no Excluded Middle); direct Z₂ hunters sit at 245 TM states / 3,368 BT nodes (3,312 via ZF).',
     geometry:
       'Impredicative IProp: a claim can quantify over ALL claims including itself, kept safe by proof erasure. Reduces directly into bare Lean 4 & Rocq 9 Prop.',
     bb: {
@@ -328,14 +332,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Direct Z₂ TM is 245 states; NF (159 states) gives tighter envelope if NF is consistent.',
     },
     bblam: {
-      short: 'BLC: 853.6k b (M2)',
-      val: '853,579 bits (exact M2_IMPRED)',
-      note: 'Verified exact disp BLC hunter; proves strong normalization for all System Fω terms.',
+      short: 'BLC ≤ 3,162 b (via ZF)',
+      val: 'Envelope ≤ 3,162 bits (M2: 853.6k)',
+      note: 'Bounded by verified 3,162-bit native ZF BLC hunter; proves strong normalization for all System Fω terms.',
     },
     bt: {
-      short: 'BT: 166.4k (540× golf)',
-      val: '166,356 plain nodes (16,525 DAG)',
-      note: 'Golfed 540× from 89.7M unshared nodes; apex tier verified in bare Lean 4 & Rocq 9.',
+      short: 'BT ≤ 3,312 (direct Z₂ 3,368)',
+      val: '3,312 ZF · direct Z₂ 3,368 (M3: 83.5k)',
+      note: 'Verified strict native Z₂ FinSet+IProp hunter is 3,368 △-nodes (49× smaller than M2; M3_IMPRED is 83,476).',
     },
     model: 'Unconditional → Lean 4 & Rocq 9 (0 extra axioms)',
     cut: '[Lean 4, Rocq 9]',
@@ -350,7 +354,7 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Game-reflecting clock factories',
     handler: '+ h_pi3',
     equiv: ['KP + Π₃-Ref', 'Rathjen weakly-compact'],
-    unlockShort: 'Rathjen Π₃ games · M_MAHLO loops',
+    unlockShort: 'Rathjen Π₃ games · M3_MAHLO loops',
     unlockDesc:
       "Proves Rathjen's Π₃-collapsing ordinal games terminate and proves predicative Mahlo (H_MAHLO) consistent.",
     blindShort: 'System Fω halting · NF (159 TM)',
@@ -363,14 +367,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Top predicative halting ceiling; bounded by 159-state NF / 171-state ZF machines.',
     },
     bblam: {
-      short: 'BLC: 840.0k b (M2)',
-      val: '839,959 bits (exact M2_PI3)',
-      note: 'Verified exact disp BLC hunter (+9.1k bits over H_MAHLO).',
+      short: 'BLC ≤ 3,162 b (via ZF)',
+      val: 'Envelope ≤ 3,162 bits (M2: 840.0k)',
+      note: 'Bounded by verified 3,162-bit native ZF BLC hunter; exact-Disp M2_PI3 is 839,959 bits.',
     },
     bt: {
-      short: 'BT: 163.7k (548× golf)',
-      val: '163,702 plain nodes (16,227 DAG)',
-      note: 'Golfed 548× from 89.7M unshared nodes; unconditionally verified in bare Lean 4 & Rocq 9.',
+      short: 'BT ≤ 3,312 (M3: 81.7k)',
+      val: 'Envelope ≤ 3,312 (M3_PI3: 81,690)',
+      note: 'Bounded by native ZF (3,312); exact bit-identical C_PI3 hunter M3_PI3 is 81,690 △-nodes (2× smaller than M2).',
     },
     model: 'Unconditional → Lean 4 & Rocq 9 (0 extra axioms)',
     cut: '[Lean 4, Rocq 9]',
@@ -385,7 +389,7 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Fixed-point clock factories',
     handler: '+ h_mahlo',
     equiv: ['KPM', 'Setzer Predicative Mahlo'],
-    unlockShort: 'Operator-closed Hydras · M_SUPER loops',
+    unlockShort: 'Operator-closed Hydras · M3_SUPER loops',
     unlockDesc:
       'For any universe-building function F : Mahlo → Mahlo, reflects a smaller sub-universe SubMahlo(F) closed under F.',
     blindShort: 'Π₃-reflection · NF (159 TM)',
@@ -398,14 +402,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Constructive Mahlo ceiling; far above TREE(3) and Buchholz Hydra.',
     },
     bblam: {
-      short: 'BLC: 830.8k b (M2)',
-      val: '830,836 bits (exact M2_MAHLO)',
-      note: 'Verified exact disp BLC hunter (+19.2k bits over H_SUPER).',
+      short: 'BLC ≤ 3,162 b (via ZF)',
+      val: 'Envelope ≤ 3,162 bits (M2: 830.8k)',
+      note: 'Bounded by verified 3,162-bit native ZF BLC hunter; exact-Disp M2_MAHLO is 830,836 bits.',
     },
     bt: {
-      short: 'BT: 161.9k (553× golf)',
-      val: '161,917 plain nodes (16,031 DAG)',
-      note: 'Golfed 553× from 89.6M unshared nodes; unconditionally verified in bare Lean 4 & Rocq 9.',
+      short: 'BT ≤ 3,312 (M3: 80.8k)',
+      val: 'Envelope ≤ 3,312 (M3_MAHLO: 80,781)',
+      note: 'Bounded by native ZF (3,312); exact bit-identical C_MAHLO hunter M3_MAHLO is 80,781 △-nodes (2× smaller than M2).',
     },
     model: 'Unconditional → Lean 4 & Rocq 9 (0 extra axioms)',
     cut: '[Lean 4, Rocq 9]',
@@ -420,7 +424,7 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'On-the-fly clock factories',
     handler: '+ h_super',
     equiv: ['MLS (> Γ₀)', 'Palmgren Super-Universe'],
-    unlockShort: 'Rule-rewriting Hydras · M2_FULL loops',
+    unlockShort: 'Rule-rewriting Hydras · M3_FULL (73.2k) loops',
     unlockDesc:
       "Adds SubUniv(A, B) to spin up fresh universes dynamically — first rung that proves disp's entire H_FULL core sound.",
     blindShort: 'Mahlo fixed-point reflection · NF (159)',
@@ -433,14 +437,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Proves MLTT_W bug-hunter TMs loop; bounded above by 159-state NF / 171-state ZF.',
     },
     bblam: {
-      short: 'BLC: 811.7k b (M2)',
-      val: '811,681 bits (exact M2_SUPER)',
-      note: 'Verified exact disp BLC hunter (+66.3k bits over H_FULL, mostly extension engine).',
+      short: 'BLC ≤ 3,162 b (via ZF)',
+      val: 'Envelope ≤ 3,162 bits (M2: 811.7k)',
+      note: 'Bounded by verified 3,162-bit native ZF BLC hunter; exact-Disp M2_SUPER is 811,681 bits.',
     },
     bt: {
-      short: 'BT: 158.1k (566× golf)',
-      val: '158,135 plain nodes (15,666 DAG)',
-      note: 'Highest shrink ratio (566× from 89.4M); certifies M2_FULL (145.9k nodes) loops!',
+      short: 'BT ≤ 3,312 (M3: 78.7k)',
+      val: 'Envelope ≤ 3,312 (M3_SUPER: 78,695)',
+      note: 'Certifies M3_FULL (73,158 △-nodes) loops! Exact M3_SUPER is 78,695 △-nodes (2.01× smaller than M2).',
     },
     model: 'Unconditional → Lean 4 & Rocq 9 (0 extra axioms)',
     cut: '[Lean 4, Rocq 9]',
@@ -456,12 +460,12 @@ export const POWER_STRATA: PowerStratum[] = [
     nick: 'Hydra clocks (W-types)',
     handler: '+ h_w',
     equiv: ['MLTT_W', 'check_module_eff', 'disp-kernel:<sha>', '≃ ID_<ω'],
-    unlockShort: 'Goodstein · Hydra · TREE(3) · Buchholz',
+    unlockShort: 'Goodstein · Hydra · TREE(3) · PA (3,148 BT / 2,945 BLC)',
     unlockDesc:
-      "Proves Goodstein's sequence, Kirby–Paris Hydra, Kruskal's TREE(3), and Buchholz's labeled Hydra all halt — plus PA (184 TM) & H_IND sound.",
-    blindShort: 'M2_FULL (145.9k BT) · NF (159 TM)',
+      "Proves Goodstein's sequence, Kirby–Paris Hydra, Kruskal's TREE(3), and PA bug-hunters (184 TM / 3,148 BT / 2,945 BLC) all halt/loop.",
+    blindShort: 'M3_FULL (73.2k BT) · ZF (3,312 BT) · NF (159 TM)',
     blindDesc:
-      'By Gödel 2, blind to its own 145,907-node hunter M2_FULL (14,584 shared DAG) and rule-rewriting super-Hydras.',
+      'By Gödel 2, blind to its own 73,158-node hunter M3_FULL (14,584 shared DAG) and rule-rewriting super-Hydras.',
     geometry:
       'Infinitely-branching well-founded W-trees with structural unpacking (WOp.Unpack / WOp.App): lets countdown clocks survive wild intermediate explosions.',
     bb: {
@@ -470,14 +474,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Proves halting of TREE(3), Buchholz Hydra, and PA (184 TM); bounded by NF (159).',
     },
     bblam: {
-      short: 'BLC: 745.4k b (M2)',
-      val: '745,405 bits (exact M2_FULL)',
-      note: 'Verified exact disp BLC hunter (+141.7k bits over H_IND; 252-bit TC eval + Y).',
+      short: 'BLC ≤ 3,162 b (solves 2,945)',
+      val: 'Envelope ≤ 3,162 bits (M2: 745.4k)',
+      note: 'Proves 2,945-bit native PA BLC hunter loops; exact-Disp M2_FULL is 745,405 bits.',
     },
     bt: {
-      short: 'BT: 145.9k (306× golf)',
-      val: '145,907 plain nodes (14,584 DAG)',
-      note: 'Golfed 306× from 44.7M unshared nodes (core/kernel.lock.json total: 15,394 unique DAG).',
+      short: 'BT ≤ 3,312 (M3: 73.2k)',
+      val: 'Envelope ≤ 3,312 · M3_FULL: 73,158 △-nodes',
+      note: 'Proves 3,148-node native PA tree hunter loops; exact M3_FULL is 73,158 △-nodes (2× smaller than M2, 1,098× smaller than unshared).',
     },
     model: 'Unconditional → Lean 4 & Rocq 9 (core/lean/Spec.lean:check_eff_sound)',
     cut: '[Lean 4, Rocq 9]',
@@ -495,9 +499,9 @@ export const POWER_STRATA: PowerStratum[] = [
     unlockShort: 'add, sort, compilers, Ackermann(m, n)',
     unlockDesc:
       "All everyday recursion plus Ackermann's function via higher-order fix — equivalent in halting power to Peano Arithmetic (ordinal ε₀).",
-    blindShort: 'Goodstein · Hydra · PA (184 TM)',
+    blindShort: 'Goodstein · Hydra · PA (184 TM / 3,148 BT / 2,945 BLC)',
     blindDesc:
-      'Finite-tree countdowns stall at ε₀: Goodstein/Hydra and the 184-state PA machine (159 via NF) outrun it.',
+      'Finite-tree countdowns stall at ε₀: Goodstein/Hydra and verified PA hunters (184 TM / 3,148 BT / 2,945 BLC) outrun it.',
     geometry:
       'Strict syntactic tree-subterm descent: every recursive call peels off at least one constructor, guaranteeing termination on finite trees.',
     bb: {
@@ -506,14 +510,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Proves Ackermann halts; direct PA-independent TM is 184 states (159 via NF envelope).',
     },
     bblam: {
-      short: 'BLC: 603.7k b (M2)',
-      val: '603,703 bits (exact M2_IND)',
-      note: 'Verified exact disp BLC hunter (+78.8k bits over H_BASE).',
+      short: 'BLC ≤ 2,945 b (native PA)',
+      val: '2,945 bits (native ZF−Inf · M2: 603.7k)',
+      note: 'Verified closed BLC hunter (690/690 checks — 205× smaller than exact-Disp M2_IND).',
     },
     bt: {
-      short: 'BT: 118.2k (283× golf)',
-      val: '118,179 plain nodes (11,654 DAG)',
-      note: 'Golfed 283× from 33.5M unshared nodes; tiny tree-calculus Hydras still outrun H_IND.',
+      short: 'BT ≤ 3,148 (native PA)',
+      val: '3,148 △-nodes (native FinSet · M3: 60.3k)',
+      note: 'Verified strict pure tree-calculus PA hunter (Kirby 2009 ≡ PA, 37.5× smaller than M2; M3_IND is 60,265).',
     },
     model: 'Unconditional → H_FULL → Lean 4 & Rocq 9',
     cut: '[Lean 4, Rocq 9]',
@@ -541,14 +545,14 @@ export const POWER_STRATA: PowerStratum[] = [
       note: 'Without induction/recursion, universal non-halting is not even expressible.',
     },
     bblam: {
-      short: 'BLC: 524.9k b (M2)',
+      short: 'BLC: 524.9k b (Disp M2)',
       val: '524,878 bits (exact M2_BASE)',
-      note: 'Verified exact checker hunter (+89.9k bits over H_PURE); consistency is provable in weak arithmetic.',
+      note: 'Verified exact checker hunter; consistency is provable in weak arithmetic.',
     },
     bt: {
-      short: 'BT: 102.8k (284× golf)',
-      val: '102,806 plain nodes (10,610 DAG)',
-      note: 'Golfed 284× from 29.2M unshared nodes.',
+      short: 'BT: 55.1k (Disp M3)',
+      val: '55,099 △-nodes (M3_BASE · 10,610 DAG)',
+      note: 'Verified bit-identical C_BASE hunter — 1.87× smaller than M2 (102.8k).',
     },
     model: 'Unconditional → H_FULL → Lean 4 & Rocq 9',
     cut: '[Lean 4, Rocq 9]',
@@ -569,21 +573,21 @@ export const POWER_STRATA: PowerStratum[] = [
     blindShort: 'Any ∀x claim · no halting horizon',
     blindDesc: 'Cannot quantify over arbitrary inputs or check a function body symbolically.',
     geometry:
-      'Direct concrete replay of a finite evaluation trace — the minimal zero-search base handler (~50% of the top hunter!).',
+      'Direct concrete replay of a finite evaluation trace — the minimal zero-search base handler (~52% of the top M3 hunter!).',
     bb: {
       short: 'No horizon (ground only)',
       val: 'Ground halting traces only',
       note: 'Replays a single concrete halting run; cannot state universal non-halting.',
     },
     bblam: {
-      short: 'BLC: 435.0k b (M2)',
-      val: '434,962 bits (exact M2_PURE)',
-      note: 'Base symbolic machine accounts for ~48% of the top Vopěnka hunter (897.9k bits)!',
+      short: 'BLC: 127.2k b (Disp M3)',
+      val: '127,191 bits (exact M3_PURE)',
+      note: 'Verified bit-identical M3_PURE BLC hunter — 3.42× smaller than M2_PURE (435.0k bits)!',
     },
     bt: {
-      short: 'BT: 85.2k (223× golf)',
-      val: '85,229 plain nodes (8,740 DAG)',
-      note: 'Golfed 223× from 19.0M unshared nodes using a 470-node compressed-DAG decoder.',
+      short: 'BT: 46.3k (Disp M3)',
+      val: '46,349 △-nodes (M3_PURE · 8,740 DAG)',
+      note: 'Verified bit-identical C_PURE hunter — 1.84× smaller than M2 (85.2k), 410× smaller than unshared.',
     },
     model: 'Unconditional → H_FULL → Lean 4 & Rocq 9',
     cut: '[Lean 4, Rocq 9]',
@@ -608,10 +612,10 @@ export const HALTING_PROBES: HaltingProbe[] = [
   },
   {
     id: 'goodstein',
-    label: 'Goodstein / Hydra / PA (184)',
+    label: 'PA (184 TM / 3,148 BT / 2,945 BLC)',
     unlocksAt: 4,
     spineRank: 3,
-    why: "Numbers explode past every PA / H_IND function before hitting 0 (184-state PA TM). H_FULL's W-types provide the Hydra countdown clock.",
+    why: "Goodstein/Hydra and our verified PA bug-hunters (184 TM / 3,148 △-nodes / 2,945 BLC bits) outrun H_IND. H_FULL's W-types settle them.",
   },
   {
     id: 'tree3',
@@ -622,10 +626,10 @@ export const HALTING_PROBES: HaltingProbe[] = [
   },
   {
     id: 'm_full',
-    label: 'M2_FULL (145.9k BT)',
+    label: 'M3_FULL (73.2k BT Disp core)',
     unlocksAt: 5,
     spineRank: 4,
-    why: "Verified golfed bug-hunter for disp's H_FULL core (145,907 plain tree nodes). By Gödel 2, H_FULL is blind to it; H_SUPER is the first tier above it.",
+    why: "Verified bit-identical golfed bug-hunter for disp's H_FULL core (73,158 △-nodes). By Gödel 2, H_FULL is blind to it; H_SUPER is the first tier above it.",
   },
   {
     id: 'sysf',
@@ -636,23 +640,23 @@ export const HALTING_PROBES: HaltingProbe[] = [
   },
   {
     id: 'bb171',
-    label: 'BB(171) / M_ZF',
+    label: 'ZF (171 TM / 3,312 BT / 3,162 BLC)',
     unlocksAt: 10,
     spineRank: 10,
-    why: "The live Dec 2026 171-state ZF bug-hunter is independent of ZFC/H_CLASSICAL. H_TG (Grothendieck universes) proves it loops forever.",
+    why: 'Our verified 3,312-node ZF tree hunter, 3,162-bit ZF BLC hunter, and 171-state ZF TM are independent of ZFC/H_CLASSICAL; H_TG settles all three.',
   },
   {
     id: 'mahlo352',
-    label: 'ZFC+Mahlo (352 TM) / SRP',
+    label: 'Mahlo (352 TM / 4,151 BT / 4,640 BLC)',
     unlocksAt: 12,
     spineRank: 12,
-    why: "Both the 352-state ZFC+Mahlo machine and Yedidia–Aaronson's 7,910-state SRP machine are settled at H_MEAS (measurable cardinal).",
+    why: "Our verified ZF+Mahlo tree/BLC hunters (4,151 BT / 4,640 BLC), 352-state TM, and YA16's 7,910-state SRP machine are settled at H_MEAS.",
   },
   {
     id: 'pd',
-    label: 'Proj. Determinacy',
+    label: 'Proj. Determinacy / Meas (4,216 BT)',
     unlocksAt: 13,
     spineRank: 13,
-    why: 'Winning strategies for all projective infinite two-player games — provably requires Woodin cardinals (H_WOODIN).',
+    why: 'Projective Determinacy and our verified 4,216-node / 4,757-bit ZF+Meas hunters require Woodin cardinals (H_WOODIN).',
   },
 ]

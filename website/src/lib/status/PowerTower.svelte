@@ -314,7 +314,7 @@
   // Compact two-hump credence density preview for the selected tier & active metric
   const inspCredence = $derived.by(() => {
     const modelKey = activeMetric === 'bb' ? 'tm' : activeMetric === 'bt' ? 'bt' : 'blc'
-    const col = getCredenceColumns('exact').find(c => c.key === modelKey)
+    const col = getCredenceColumns('native').find(c => c.key === modelKey)
     if (!col) return null
     const sp = col.spec(inspStratum.spineRank)
     if (!sp) return null
@@ -343,12 +343,12 @@
   <div class="pt-kpi">
     <div class="pt-kicker">Pinned Core (H_FULL)</div>
     <div class="pt-kpi-v ok">14,584 DAG</div>
-    <div class="pt-kpi-sub">M2_FULL: 145.9k BT · 0 extra axioms</div>
+    <div class="pt-kpi-sub">M3_FULL: 73.2k BT · native ZF: 3,312 BT</div>
   </div>
   <div class="pt-kpi">
     <div class="pt-kicker">Gödel Ceiling</div>
     <div class="pt-kpi-v warn">H_IMPRED | κ_ω</div>
-    <div class="pt-kpi-sub">Bare provers stop at System Fω / Z₂</div>
+    <div class="pt-kpi-sub">Native Z₂: 3,368 BT · ZF: 3,162 BLC</div>
   </div>
   <div class="pt-kpi">
     <div class="pt-kicker">TM Horizon ({BOUNDS_AS_OF})</div>
