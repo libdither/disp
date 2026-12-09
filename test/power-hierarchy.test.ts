@@ -8,8 +8,10 @@ import { join } from "node:path"
 import {
   auditGraph,
   auditNode,
+  evaluateTrustMorph,
   GraphStore,
   layoutTrustPoset,
+  layoutTrustSpine,
   seedPowerHierarchy,
   seedRepoGraph,
   type CheckerNode,
@@ -17,6 +19,14 @@ import {
   type TrustEdgeKind,
   type TrustNodeIn,
 } from "../src/graph/index.js"
+import {
+  BLC_EXACT_M2,
+  BT_EXACT_M2,
+  credenceQuantile,
+  densityCells,
+  getCredenceColumns,
+  tierCdf,
+} from "../website/src/lib/status/credence.js"
 
 const tmpDirs: string[] = []
 function makeTempDir(): string {
@@ -114,6 +124,10 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
                   : "refuted",
         shortId: n.id.slice(0, 12),
         anchors: [...cut.logicalAnchors],
+        equivGroup:
+          n.name === "H_FULL" || n.name === "check_module_eff" || n.name.startsWith("disp-kernel:")
+            ? "core-kernel"
+            : undefined,
         strength: meta?.strength,
         rankLabel: meta?.rankLabel,
         proverBase: meta?.proverBase,
@@ -121,9 +135,29 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
       }
     })
 
+    const rawEdges = [...store.allEdges({ kind: "reduces" }), ...store.allEdges({ kind: "implies" })].filter(
+      e => checkerSet.has(e.src) && checkerSet.has(e.dst),
+    )
+    const soundDir = new Set(rawEdges.filter(e => e.kind === "reduces").map(e => `${e.src}->${e.dst}`))
+    const byId = new Map(checkers.map(c => [c.id, c]))
+    const seenMutual = new Set<string>()
     const edgesIn: TrustEdgeIn[] = []
-    for (const e of [...store.allEdges({ kind: "reduces" }), ...store.allEdges({ kind: "implies" })]) {
-      if (!checkerSet.has(e.src) || !checkerSet.has(e.dst)) continue
+    for (const e of rawEdges) {
+      const sN = byId.get(e.src)
+      const dN = byId.get(e.dst)
+      const sameCore =
+        e.kind === "reduces" &&
+        sN &&
+        dN &&
+        (sN.name === "H_FULL" || sN.name === "check_module_eff" || sN.name.startsWith("disp-kernel:")) &&
+        (dN.name === "H_FULL" || dN.name === "check_module_eff" || dN.name.startsWith("disp-kernel:"))
+      if (e.kind === "reduces" && (soundDir.has(`${e.dst}->${e.src}`) || sameCore)) {
+        const pk = e.src < e.dst ? `${e.src}|${e.dst}` : `${e.dst}|${e.src}`
+        if (seenMutual.has(pk)) continue
+        seenMutual.add(pk)
+        edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind: "mutual", label: "mutual sim ⇔" })
+        continue
+      }
       const rel = e.meta?.relationKind
       const kind: TrustEdgeKind =
         e.kind === "implies" || rel === "implication"
@@ -172,6 +206,59 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
     for (const te of layout.transitiveEdges) {
       expect(te.kind).toBe("transitive")
       expect(directPairs.has(`${te.source}->${te.target}`)).toBe(false)
+    }
+
+    // Dual-view morph keeps symmetric lane spacing, folds capsules cleanly, and emits valid 3-cubic paths
+    const morphSpec = layoutTrustSpine(layout, edgesIn)
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const f = evaluateTrustMorph(morphSpec, t)
+      const byLbl = new Map(f.nodes.map(n => [n.label, n]))
+      const lTG = byLbl.get("Lean 4 + TG")!
+      const hTG = byLbl.get("H_TG")!
+      const rTG = byLbl.get("Rocq 9 + TG")!
+      expect(Math.abs((hTG.x - lTG.x) - (rTG.x - hTG.x))).toBeLessThan(0.5)
+      for (const e of f.edges) {
+        expect(e.d.startsWith("M ")).toBe(true)
+        expect((e.d.match(/ C /g) ?? []).length).toBe(3)
+        expect(e.d.includes("NaN")).toBe(false)
+      }
+    }
+    const f1 = evaluateTrustMorph(morphSpec, 1)
+    const byLbl1 = new Map(f1.nodes.map(n => [n.label, n]))
+    expect(byLbl1.get("Lean 4 + TG")!.w).toBe(24)
+    expect(byLbl1.get("check_mod")!.opacity).toBe(0)
+    expect(f1.hulls.some(h => h.badge === "≃ 2" && h.badgeOpacity === 1)).toBe(true)
+  })
+
+  it("produces monotone two-hump credence distributions and coherent verified M2_X bounds", () => {
+    for (const basis of ["exact", "equiv"] as const) {
+      const cols = getCredenceColumns(basis)
+      expect(cols.length).toBe(3)
+      for (const col of cols) {
+        let prevU = 0
+        for (const r of [2, 3, 4, 7, 9, 10, 12, 14]) {
+          const sp = col.spec(r)
+          expect(sp).not.toBeNull()
+          const c0 = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp!.records, w: 0.5, k: 0 })
+          const c4 = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp!.records, w: 0.5, k: 4 })
+          expect(c0.Ustar).toBeGreaterThanOrEqual(prevU)
+          prevU = c0.Ustar
+          const q50 = credenceQuantile(c0, 0.5)
+          expect(q50).toBeGreaterThanOrEqual(col.L)
+          expect(q50).toBeLessThanOrEqual(c0.Ustar)
+          // More failed golf attempts tighten the golf hump upward toward U*
+          expect(credenceQuantile(c4, 0.75)).toBeGreaterThanOrEqual(credenceQuantile(c0, 0.75))
+          const cells = densityCells(c0, col.L, col.max, 28)
+          expect(cells.length).toBe(28)
+          expect(cells.every(v => Number.isFinite(v) && v >= 0)).toBe(true)
+        }
+      }
+    }
+    // Verify exact M2_X BT & BLC bounds are strictly monotone up the 14 tiers
+    const ranks = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14]
+    for (let i = 0; i + 1 < ranks.length; i++) {
+      expect(BT_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BT_EXACT_M2[ranks[i]!]!)
+      expect(BLC_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BLC_EXACT_M2[ranks[i]!]!)
     }
   })
 })
