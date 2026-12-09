@@ -426,6 +426,10 @@ raw let rec syn_all_refs := {s} =>
 		Syn.Local(_f, x) => syn_all_refs(x)
 		Syn.Delim(_l, x, _r) => syn_all_refs(x)
 		Syn.Sync(slot, x) => cons(slot, syn_all_refs(x))
+		Syn.Build(_ctor, x) => syn_all_refs(x)
+		Syn.NoNewline(x) => syn_all_refs(x)
+		Syn.PeekBalanced(_o, _c, _f, x) => syn_all_refs(x)
+		Syn.OptLit(_txt, _pd) => []
 		Syn.Op1(_t, x) => syn_all_refs(x)
 		Syn.Op2(_t, a, b) => append(syn_all_refs(a), syn_all_refs(b))
 		Syn.Op3(_t, a, b, c) => append(syn_all_refs(a), append(syn_all_refs(b), syn_all_refs(c)))
@@ -459,6 +463,10 @@ raw let rec leading_refs := {s} =>
 		Syn.Local(_f, x) => leading_refs(x)
 		Syn.Delim(_l, _x, _r) => []
 		Syn.Sync(_slot, x) => leading_refs(x)
+		Syn.Build(_ctor, x) => leading_refs(x)
+		Syn.NoNewline(x) => leading_refs(x)
+		Syn.PeekBalanced(_o, _c, _f, x) => leading_refs(x)
+		Syn.OptLit(_txt, _pd) => []
 		Syn.Op1(_t, x) => leading_refs(x)
 		Syn.Op2(_t, a, _b) => leading_refs(a)
 		Syn.Op3(_t, a, _b, _c) => leading_refs(a)

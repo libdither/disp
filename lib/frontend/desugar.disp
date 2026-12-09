@@ -1,0 +1,422 @@
+// Phase C-2: Surface Syntax Desugaring Pass (`lib/frontend/desugar.disp`).
+//
+// Lowers lossless `FrontSyntax` items/expressions produced by `lib/frontend/parse.disp`
+// (`parse_disp_surface` / `parse_disp_surface_tokens`) into canonical `FrontItem` / `FrontExpr`
+// trees consumed by `expr.disp` and `module.disp`:
+//   - Surface expressions: `Match`, `IfLet`, `Tuple`, `LetTup`, `IncDec`, `ArrowDef`
+//   - Surface items: `MutualBlock`, `ImplBlock`, `RecordDecl`, plus `:=>` `ArrowDef` bindings
+//
+// Written in pure first-order `FO_IR` (zero closures) so `desugar_front_items` and
+// `parse_disp_source` compile cleanly to zero-closure Wasm under `auto-compile.ts`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "desugar_mutual.disp"
+
+// ---- 1. Tuple, `:=>` arrow-def parameter peeling, and pair-destructuring helpers
+
+raw let rec fold_tuple_expr := {es} =>
+	if (es == []) { ("Leaf", t) }
+	else if (es.tail == []) { es.head }
+	else { ("App", (("App", (("Sugar", "pair"), es.head)), fold_tuple_expr(es.tail))) }
+
+raw let rec peel_pi_groups := {ty, cur_rev, groups_rev} => {
+	let (tag, pay) := ty
+	if (tag == "Pi") {
+		let (nm, dc) := pay
+		peel_pi_groups(dc.snd, [nm, ...cur_rev], groups_rev)
+	} else if (tag == "PiEnd") {
+		let (nm, dc) := pay
+		peel_pi_groups(dc.snd, [], [raw_rev([nm, ...cur_rev]), ...groups_rev])
+	} else if (tag == "App") {
+		let (fn_e, arg_e) := pay
+		if (fn_e.fst == "Var" && fn_e.snd == "Implicit" && arg_e.fst == "Lam") {
+			let (_, lam_body) := arg_e.snd
+			peel_pi_groups(lam_body, cur_rev, groups_rev)
+		} else {
+			let gs := if (cur_rev == []) { groups_rev } else { [raw_rev(cur_rev), ...groups_rev] }
+			raw_rev(gs)
+		}
+	} else {
+		let gs := if (cur_rev == []) { groups_rev } else { [raw_rev(cur_rev), ...groups_rev] }
+		raw_rev(gs)
+	}
+}
+
+raw let rec flatten_groups := {gs} =>
+	if (gs == []) { [] } else { gs.head ++ flatten_groups(gs.tail) }
+
+raw let rec split_last_group := {gs} =>
+	if (gs == []) { ([], []) }
+	else if (gs.tail == []) { ([], gs.head) }
+	else {
+		let (outer_rest, last_g) := split_last_group(gs.tail)
+		(gs.head ++ outer_rest, last_g)
+	}
+
+raw let lower_arrow_def := {nm, is_rec, opt_ty, val_d} =>
+	if (is_stem(opt_ty)) {
+		let gs := peel_pi_groups(opt_ty.fst, [], [])
+		if (is_rec) {
+			let (outer_ps, last_g) := split_last_group(gs)
+			wrap_lams_p(outer_ps, ("Rec", (nm, wrap_lams_p(last_g, val_d))))
+		} else {
+			wrap_lams_p(flatten_groups(gs), val_d)
+		}
+	} else if (is_rec) {
+		("Rec", (nm, val_d))
+	} else {
+		val_d
+	}
+
+raw let wrap_let_pairs := {nms, v_e, body_e} =>
+	if (nms == []) { body_e }
+	else if (nms.tail == []) {
+		let s := nms.head
+		if (is_tup_slot(s)) {
+			("Let", ("__pair_tmp", (v_e, wrap_let_pair_slots(s.snd, ("Var", "__pair_tmp"), body_e))))
+		} else if (s == "_") { body_e }
+		else { ("Let", (s, (v_e, body_e))) }
+	} else if (nms.tail.tail == [] && !is_tup_slot(nms.head) && !is_tup_slot(nms.tail.head)) {
+		("LetPair", ((nms.head, nms.tail.head), (v_e, body_e)))
+	} else {
+		("Let", ("__pair_tmp", (v_e, wrap_let_pair_slots(nms, ("Var", "__pair_tmp"), body_e))))
+	}
+
+// ---- 2. Pattern matching (`match` / `if let`) desugaring
+
+raw let rec build_list_cons_arm := {cur_e, elems, has_spread, th_e, el_e} =>
+	if (elems == []) {
+		if (has_spread) { th_e }
+		else { ("If", (("App", (("Var", "is_leaf"), cur_e)), (th_e, el_e))) }
+	} else if (elems.tail == [] && has_spread) {
+		let s := elems.head
+		if (s == "_") { th_e } else { ("Let", (s, (cur_e, th_e))) }
+	} else {
+		let h_nm := elems.head
+		let next_e := ("Field", (cur_e, "snd"))
+		let inner := build_list_cons_arm(next_e, elems.tail, has_spread, th_e, el_e)
+		let bound_inner := if (h_nm == "_") { inner } else { ("Let", (h_nm, (("Field", (cur_e, "fst")), inner))) }
+		("If", (("App", (("Var", "is_fork"), cur_e)), (bound_inner, el_e)))
+	}
+
+raw let desugar_pat_branch := {sv, pat, th_e, el_e} => {
+	let (nm_pair, opt_bs) := pat
+	let (pkind, pnm) := nm_pair
+	let sv_e := ("Var", sv)
+	if (pkind == "LitNum") {
+		let cond_e :=
+			if (pnm == 0) { ("App", (("Var", "is_leaf"), sv_e)) }
+			else { ("BinOp", ("==", (sv_e, ("Num", pnm)))) }
+		("If", (cond_e, (th_e, el_e)))
+	} else if (pkind == "LitStr") {
+		("If", (("BinOp", ("==", (sv_e, ("Str", pnm)))), (th_e, el_e)))
+	} else if (pkind == "ListNil") {
+		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
+	} else if (pkind == "ListCons") {
+		build_list_cons_arm(sv_e, opt_bs.fst, pnm, th_e, el_e)
+	} else if (pnm == "_") {
+		th_e
+	} else if (pnm == "succ" && is_stem(opt_bs) && !(opt_bs.fst == [])) {
+		let k_nm := opt_bs.fst.head
+		let bind_body :=
+			if (k_nm == "_") { th_e }
+			else { ("Let", (k_nm, (("App", (("Var", "stem_child"), sv_e)), th_e))) }
+		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
+	} else if (pnm == "Leaf") {
+		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
+	} else if (pnm == "Stem") {
+		let bind_body :=
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
+				wrap_let_pairs(opt_bs.fst, ("App", (("Var", "stem_child"), sv_e)), th_e)
+			} else { th_e }
+		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
+	} else if (pnm == "Fork") {
+		let bind_body :=
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
+				wrap_let_pairs(opt_bs.fst, sv_e, th_e)
+			} else { th_e }
+		("If", (("App", (("Var", "is_fork"), sv_e)), (bind_body, el_e)))
+	} else {
+		let eq_tag := ("BinOp", ("==", (("Field", (sv_e, "fst")), ("TagLit", nm_pair))))
+		let cond_e := ("BinOp", ("&&", (("App", (("Var", "is_fork"), sv_e)), eq_tag)))
+		let bind_body :=
+			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
+				wrap_let_pairs(opt_bs.fst, ("Field", (sv_e, "snd")), th_e)
+			} else { th_e }
+		("If", (cond_e, (bind_body, el_e)))
+	}
+}
+
+raw let rec fold_match_arms := {sv, arms} =>
+	if (arms == []) { ("Leaf", t) }
+	else {
+		let (pat, body_e) := arms.head
+		let (nm_pair, _) := pat
+		if (nm_pair.fst != "LitNum" && nm_pair.fst != "LitStr" && nm_pair.fst != "ListNil" && nm_pair.fst != "ListCons" && nm_pair.snd == "_") {
+			body_e
+		} else if (arms.tail == []) {
+			desugar_pat_branch(sv, pat, body_e, ("Leaf", t))
+		} else {
+			desugar_pat_branch(sv, pat, body_e, fold_match_arms(sv, arms.tail))
+		}
+	}
+
+// ---- 3. `record` and `impl` item lowering helpers
+
+raw let rec mk_pos_pair_expr := {nms} =>
+	if (nms == []) { ("Leaf", t) }
+	else if (nms.tail == []) { ("Var", nms.head) }
+	else { ("App", (("App", (("Var", "pair"), ("Var", nms.head))), mk_pos_pair_expr(nms.tail))) }
+
+raw let rec mk_pos_get_expr := {idx, total, cur_e} =>
+	if ((total - 1) == 0) { cur_e }
+	else if (idx == 0) { ("Field", (cur_e, "fst")) }
+	else { mk_pos_get_expr(idx - 1, total - 1, ("Field", (cur_e, "snd"))) }
+
+raw let rec mk_record_getters := {ty_nm, fnames, idx, total} =>
+	if (fnames == []) { [] }
+	else {
+		let fnm := fnames.head
+		let get_fn := ("Lam", ("__r", mk_pos_get_expr(idx, total, ("Var", "__r"))))
+		let full_nm := ty_nm ++ [46, ...fnm]
+		let rest := mk_record_getters(ty_nm, fnames.tail, idx + 1, total)
+		[("Def", (full_nm, (t, get_fn))), ("Def", (fnm, (t, get_fn))), ...rest]
+	}
+
+raw let rec prefix_impl_items := {ns, items} =>
+	if (items == []) { [] }
+	else {
+		let (tag, pay) := items.head
+		let rest := prefix_impl_items(ns, items.tail)
+		if (tag == "RawBlock") { [("RawBlock", prefix_impl_items(ns, pay)), ...rest] }
+		else if (tag == "ItemGroup") { [("ItemGroup", prefix_impl_items(ns, pay)), ...rest] }
+		else if (tag == "Def") {
+			let (nm, tv) := pay
+			let full_nm := ns ++ [46, ...nm]
+			let (opt_ty, val_e) := tv
+			let val1 :=
+				if (val_e.fst == "Rec") {
+					let (rnm, rb) := val_e.snd
+					("Rec", (full_nm, ("Let", (rnm, (("Var", full_nm), rb)))))
+				} else { val_e }
+			[("Def", (full_nm, (opt_ty, val1))), ...rest]
+		} else if (tag == "GuardDef") {
+			let (g_e, ntv) := pay
+			let (nm, tv) := ntv
+			let full_nm := ns ++ [46, ...nm]
+			let (opt_ty, val_e) := tv
+			let val1 :=
+				if (val_e.fst == "Rec") {
+					let (rnm, rb) := val_e.snd
+					("Rec", (full_nm, ("Let", (rnm, (("Var", full_nm), rb)))))
+				} else { val_e }
+			[("GuardDef", (g_e, (full_nm, (opt_ty, val1)))), ...rest]
+		} else { [items.head, ...rest] }
+	}
+
+// ---- 4. `desugar_front_expr` (`FrontSyntax` expression -> core `FrontExpr`)
+
+raw mutual {
+	let desugar_expr_list := {es} =>
+		if (es == []) { [] } else { [desugar_front_expr(es.head), ...desugar_expr_list(es.tail)] }
+
+	let desugar_rec_fields := {fs} =>
+		if (fs == []) { [] }
+		else {
+			let (k, v) := fs.head
+			[(k, desugar_front_expr(v)), ...desugar_rec_fields(fs.tail)]
+		}
+
+	let desugar_params := {ps} =>
+		if (ps == []) { [] }
+		else {
+			let (nm, opt_ty) := ps.head
+			let opt_d := if (is_stem(opt_ty)) { t(desugar_front_expr(opt_ty.fst)) } else { t }
+			[(nm, opt_d), ...desugar_params(ps.tail)]
+		}
+
+	let desugar_match_arms := {arms} =>
+		if (arms == []) { [] }
+		else {
+			let (pat, body_e) := arms.head
+			[(pat, desugar_front_expr(body_e)), ...desugar_match_arms(arms.tail)]
+		}
+
+	let desugar_sum_variants := {vs} =>
+		if (vs == []) { [] }
+		else {
+			let (vhead, ftys) := vs.head
+			let vhead_d :=
+				if (is_fork(vhead) && vhead.fst == "EffOp") {
+					let (vnm, f_ret) := vhead.snd
+					let (fnms, ret_ty) := f_ret
+					("EffOp", (vnm, (fnms, desugar_front_expr(ret_ty))))
+				} else { vhead }
+			[(vhead_d, desugar_expr_list(ftys)), ...desugar_sum_variants(vs.tail)]
+		}
+
+	/// Lower a `FrontSyntax` surface expression into a canonical `FrontExpr`.
+	desugar_front_expr :: {e : Tree} -> Tree :=> {
+		let (tag, pay) := e
+		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Var" || tag == "Sugar" || tag == "TagLit") {
+			e
+		} else if (tag == "Match") {
+			let (scrut_e, arms) := pay
+			let sv := "__match_scrut"
+			("Let", (sv, (desugar_front_expr(scrut_e), fold_match_arms(sv, desugar_match_arms(arms)))))
+		} else if (tag == "IfLet") {
+			let (pat, rest1) := pay
+			let (scrut_e, branches) := rest1
+			let (th_e, el_e) := branches
+			let sv := "__iflet_scrut"
+			("Let", (sv, (desugar_front_expr(scrut_e), desugar_pat_branch(sv, pat, desugar_front_expr(th_e), desugar_front_expr(el_e)))))
+		} else if (tag == "Tuple") {
+			fold_tuple_expr(desugar_expr_list(pay))
+		} else if (tag == "LetTup") {
+			let (nms, vb) := pay
+			let (v_e, b_e) := vb
+			wrap_let_pairs(nms, desugar_front_expr(v_e), desugar_front_expr(b_e))
+		} else if (tag == "IncDec") {
+			let (nm, op_b) := pay
+			let (op, b_e) := op_b
+			let bin_op := if (op == "++") { "+" } else { "-" }
+			("Let", (nm, (("BinOp", (bin_op, (("Var", nm), ("Num", 1)))), desugar_front_expr(b_e))))
+		} else if (tag == "ArrowDef") {
+			let (is_rec, r1) := pay
+			let (_, r2) := r1
+			let (opt_ty, raw_val) := r2
+			lower_arrow_def("__anon", is_rec, opt_ty, desugar_front_expr(raw_val))
+		} else if (tag == "App") {
+			let (f, x) := pay
+			("App", (desugar_front_expr(f), desugar_front_expr(x)))
+		} else if (tag == "Lam") {
+			let (nm, b) := pay
+			("Lam", (nm, desugar_front_expr(b)))
+		} else if (tag == "Rec") {
+			let (nm, b) := pay
+			("Rec", (nm, desugar_front_expr(b)))
+		} else if (tag == "Let") {
+			let (nm, vb) := pay
+			let (v_e, b_e) := vb
+			let v_d :=
+				if (is_fork(v_e) && v_e.fst == "ArrowDef") {
+					let (is_rec, r1) := v_e.snd
+					let (_, r2) := r1
+					let (opt_ty, raw_val) := r2
+					lower_arrow_def(nm, is_rec, opt_ty, desugar_front_expr(raw_val))
+				} else {
+					desugar_front_expr(v_e)
+				}
+			("Let", (nm, (v_d, desugar_front_expr(b_e))))
+		} else if (tag == "LetPair") {
+			let (ab, vb) := pay
+			let (v_e, b_e) := vb
+			("LetPair", (ab, (desugar_front_expr(v_e), desugar_front_expr(b_e))))
+		} else if (tag == "If") {
+			let (c, te) := pay
+			let (th, el) := te
+			("If", (desugar_front_expr(c), (desugar_front_expr(th), desugar_front_expr(el))))
+		} else if (tag == "BinOp") {
+			let (op, lr) := pay
+			let (l, r) := lr
+			("BinOp", (op, (desugar_front_expr(l), desugar_front_expr(r))))
+		} else if (tag == "Pipe") {
+			let (a, b) := pay
+			("Pipe", (desugar_front_expr(a), desugar_front_expr(b)))
+		} else if (tag == "Field") {
+			let (recv, fld) := pay
+			("Field", (desugar_front_expr(recv), fld))
+		} else if (tag == "List") {
+			("List", desugar_expr_list(pay))
+		} else if (tag == "ListSpread") {
+			let (es, tl_e) := pay
+			("ListSpread", (desugar_expr_list(es), desugar_front_expr(tl_e)))
+		} else if (tag == "Record") {
+			("Record", desugar_rec_fields(pay))
+		} else if (tag == "RecType") {
+			("RecType", desugar_params(pay))
+		} else if (tag == "SumType") {
+			("SumType", desugar_sum_variants(pay))
+		} else if (tag == "Use") {
+			let (path, rf) := pay
+			let (is_r, opt_fills) := rf
+			let fills_d := if (is_stem(opt_fills)) { t(desugar_rec_fields(opt_fills.fst)) } else { t }
+			("Use", (path, (is_r, fills_d)))
+		} else if (tag == "Ann") {
+			let (x, ty) := pay
+			("Ann", (desugar_front_expr(x), desugar_front_expr(ty)))
+		} else if (tag == "Arrow") {
+			let (a, b) := pay
+			("Arrow", (desugar_front_expr(a), desugar_front_expr(b)))
+		} else if (tag == "Pi" || tag == "PiEnd") {
+			let (nm, dc) := pay
+			let (dom, cod) := dc
+			(tag, (nm, (desugar_front_expr(dom), desugar_front_expr(cod))))
+		} else { e }
+	}
+}
+
+// ---- 5. `desugar_front_items` (`List(FrontSyntaxItem)` -> `List(FrontItem)`)
+
+raw let desugar_opt_expr := {opt_e} =>
+	if (is_stem(opt_e)) { t(desugar_front_expr(opt_e.fst)) } else { t }
+
+raw let desugar_binding_val := {nm, v_e} =>
+	if (is_fork(v_e) && v_e.fst == "ArrowDef") {
+		let (is_rec, r1) := v_e.snd
+		let (_, r2) := r1
+		let (opt_ty, raw_val) := r2
+		lower_arrow_def(nm, is_rec, opt_ty, desugar_front_expr(raw_val))
+	} else {
+		desugar_front_expr(v_e)
+	}
+
+/// Lower a list of `FrontSyntax` surface items into canonical `FrontItem`s.
+raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
+	if (items == []) { [] }
+	else {
+		let (tag, pay) := items.head
+		let rest := desugar_front_items(items.tail)
+		let item_d :=
+			if (tag == "RawBlock") {
+				("RawBlock", desugar_front_items(pay))
+			} else if (tag == "ItemGroup") {
+				("ItemGroup", desugar_front_items(pay))
+			} else if (tag == "MutualBlock") {
+				desugar_mutual_items(desugar_front_items(pay))
+			} else if (tag == "ImplBlock") {
+				let (ns_nm, its) := pay
+				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items(its)))
+			} else if (tag == "RecordDecl") {
+				let (ctor_nm, tf) := pay
+				let (ty_nm, fnames) := tf
+				let ctor_fn := wrap_lams_p(fnames, mk_pos_pair_expr(fnames))
+				let getters := mk_record_getters(ty_nm, fnames, 0, raw_len(fnames))
+				("ItemGroup", [("Def", (ctor_nm, (t, ctor_fn))), ...getters])
+			} else if (tag == "Open") {
+				("Open", desugar_front_expr(pay))
+			} else if (tag == "Export") {
+				("Export", desugar_front_expr(pay))
+			} else if (tag == "Test") {
+				let (lhs, rhs) := pay
+				("Test", (desugar_front_expr(lhs), desugar_front_expr(rhs)))
+			} else if (tag == "Given") {
+				let (nm, td) := pay
+				let (opt_ty, opt_df) := td
+				("Given", (nm, (desugar_opt_expr(opt_ty), desugar_opt_expr(opt_df))))
+			} else if (tag == "GuardDef") {
+				let (g_e, ntv) := pay
+				let (nm, tv) := ntv
+				let (opt_ty, val_e) := tv
+				("GuardDef", (desugar_front_expr(g_e), (nm, (desugar_opt_expr(opt_ty), desugar_binding_val(nm, val_e)))))
+			} else if (tag == "Let" || tag == "Def") {
+				let (nm, tv) := pay
+				let (opt_ty, val_e) := tv
+				(tag, (nm, (desugar_opt_expr(opt_ty), desugar_binding_val(nm, val_e))))
+			} else {
+				items.head
+			}
+		[item_d, ...rest]
+	}
