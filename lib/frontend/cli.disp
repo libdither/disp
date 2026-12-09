@@ -121,27 +121,57 @@ raw let rec cli_verify_pred_batch := {batch, acc} =>
 		else { pair("Err", str_concat_all(["verification failed: ", nm])) }
 	}
 
+/// Find the first failing entry name in a `NeedVerify` batch using a single-entry verifier `check_one`.
+raw let rec cli_find_failing_entry := {check_one, entries} =>
+	if (entries.is_nil) { "unknown" }
+	else {
+		let entry := entries.head
+		if (check_one([entry]) == true) { cli_find_failing_entry(check_one, entries.tail) }
+		else { entry.fst }
+	}
+
 raw cli_verify_batch := {batch, next_st} => {
-	let es_hit := st_lookup(fs_bindings(next_st), "elab_settings")
+	let bs := fs_bindings(next_st)
+	let es_hit := st_lookup(bs, "elab_settings")
 	if (is_stem(es_hit)) {
 		let es := es_hit.fst
-		let sr := st_lookup(es, "seed_root")
+		let seff := st_lookup(es, "seed_eff_root")
+		let shs := st_lookup(es, "seed_handler_stack")
+		let ssor := st_lookup(es, "seed_stack_of_row")
+		let srow := st_lookup(es, "seed_row")
 		let scg := st_lookup(es, "seed_cert_gen")
+		let sr := st_lookup(es, "seed_root")
 		let sd := st_lookup(es, "seed_depth")
 		let sf := st_lookup(es, "seed_fuel")
-		if (is_stem(sr) && is_stem(scg)) {
-			let depth := if (is_stem(sd)) { sd.fst } else { 5 }
-			let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
-			let entries := fix({go, xs} =>
-				if (xs.is_nil) { [] }
-				else {
-					let (nm, vt) := xs.head
-					cons(pair(nm, pair(vt.snd, vt.fst)), go(xs.tail))
-				})(batch)
-			let certs := scg.fst(depth, fuel, entries)
-			let ok := sr.fst(fuel, certs)
-			if (ok == true) { pair("Ok", count_list_go(batch, 0)) }
-			else { pair("Err", "kernel check_module rejected batch") }
+		let depth := if (is_stem(sd)) { sd.fst } else { 5 }
+		let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
+		let entries := fix({go, xs} =>
+			if (xs.is_nil) { [] }
+			else {
+				let (nm, vt) := xs.head
+				cons(pair(nm, pair(vt.snd, vt.fst)), go(xs.tail))
+			})(batch)
+		let has_eff_stack := is_stem(shs) || is_stem(srow) && is_stem(ssor)
+		if (is_stem(seff) && is_stem(scg) && has_eff_stack) {
+			let row_full := st_lookup(bs, "ROW_FULL")
+			let row := if (is_stem(srow)) { srow.fst } else if (is_stem(row_full)) { row_full.fst } else { [] }
+			let stack := if (is_stem(srow) && is_stem(ssor)) { ssor.fst(row) } else { shs.fst }
+			let check_one := {es_in} => {
+				let co := scg.fst(row, depth, fuel, es_in)
+				is_stem(co) && seff.fst(stack, fuel, stem_child(co)) == true
+			}
+			if (check_one(entries) == true) { pair("Ok", count_list_go(batch, 0)) }
+			else {
+				let bad := cli_find_failing_entry(check_one, entries)
+				pair("Err", str_concat_all(["kernel verification failed: ", bad]))
+			}
+		} else if (is_stem(sr)) {
+			let check_one := {es_in} => sr.fst(depth, fuel, es_in) == true
+			if (check_one(entries) == true) { pair("Ok", count_list_go(batch, 0)) }
+			else {
+				let bad := cli_find_failing_entry(check_one, entries)
+				pair("Err", str_concat_all(["kernel verification failed: ", bad]))
+			}
 		} else { cli_verify_pred_batch(batch, 0) }
 	} else { cli_verify_pred_batch(batch, 0) }
 }
@@ -171,7 +201,8 @@ raw let rec cli_step_loop := {pack} => {
 		let is_r := req.snd.tail.head
 		let fills := req.snd.tail.tail.head
 		let dep_path := cli_join_path(cli_dirname(cur_path), rel)
-		if (cli_in_list(dep_path, stack)) {
+		let dep_stack_key := pair(dep_path, is_r)
+		if (cli_in_list(dep_stack_key, stack)) {
 			IO.pure(pair("Err", str_concat_all(["import cycle: ", dep_path])))
 		} else {
 			let cache_key := pair(dep_path, pair(is_r, fills))
@@ -180,7 +211,7 @@ raw let rec cli_step_loop := {pack} => {
 				else if (xs.head.fst == cache_key) { t(xs.head.snd) }
 				else { go(xs.tail) })(mod_cache)
 			if (is_stem(hit)) {
-				let sup := front_supply_module(next_st, dep_path, hit.fst)
+				let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
 				if (sup.fst != "Ok") { IO.pure(sup) }
 				else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(do_verify, pair(sup.snd, mod_cache)))))) }
 			} else {
@@ -189,7 +220,7 @@ raw let rec cli_step_loop := {pack} => {
 					else {
 						let (dep_art, cache1) := dep_r.snd
 						let cache2 := cons(pair(cache_key, dep_art), cache1)
-						let sup := front_supply_module(next_st, dep_path, dep_art)
+						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
 						else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(do_verify, pair(sup.snd, cache2)))))) }
 					})
@@ -204,7 +235,7 @@ raw let rec cli_step_loop := {pack} => {
 
 raw rec cli_compile_file := {args} => {
 	let (file_path, is_raw, fills, import_stack, do_verify, mod_cache) := args
-	let stack1 := cons(file_path, import_stack)
+	let stack1 := cons(pair(file_path, is_raw), import_stack)
 	IO.bind(IO.read_file(file_path), {rf} =>
 		if (rf.fst != "Ok") {
 			IO.pure(pair("Err", str_concat_all(["cannot read ", file_path, ": ", rf.snd])))

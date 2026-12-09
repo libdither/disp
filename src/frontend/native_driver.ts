@@ -380,23 +380,25 @@ export function runNativeSource(
       const depFillsTree = reqFields[2]
       const depAbs = pathResolve(dirname(absPath), relPath)
       const cacheKey = `${depAbs}\0${depRaw ? "1" : "0"}\0${S.dumpTernary(depFillsTree)}`
+      const selfStackKey = `${absPath}\0${opts.raw ? "1" : "0"}`
+      const depStackKey = `${depAbs}\0${depRaw ? "1" : "0"}`
 
       let depArt = rt.moduleCache.get(cacheKey)
       if (depArt === undefined) {
-        if (importStack.includes(depAbs) || depAbs === absPath) {
+        if (importStack.includes(depStackKey) || depStackKey === selfStackKey) {
           throw new Error(`native frontend import cycle: ${[...importStack, absPath, depAbs].join(" -> ")}`)
         }
         const depRes = runNativeFile(rt, depAbs, {
           raw: depRaw,
           fillsTree: depFillsTree,
-          importStack: [...importStack, absPath],
+          importStack: [...importStack, selfStackKey],
           onVerify: opts.onVerify,
         })
         depArt = depRes.art
         rt.moduleCache.set(cacheKey, depArt)
       }
 
-      const supRes = app3(S, rt.handles.front_supply_module, nextSt, encodeStr(S, depAbs), depArt)
+      const supRes = app3(S, rt.handles.front_supply_module, nextSt, encodeStr(S, depStackKey), depArt)
       const [supTagT, supPay] = decodePair(S, supRes)
       if (decodeStr(S, supTagT) !== "Ok") {
         throw new Error(`native frontend supply error (${absPath} -> ${relPath}): ${decodeStr(S, supPay)}`)

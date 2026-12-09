@@ -58,18 +58,24 @@ const RAW_LIB_CORPUS = [
   "lib/frontend/cli.disp",
 ]
 
-const CHECKED_LIB_PARSE_CORPUS = [
+const CHECKED_LIB_ELAB_CORPUS = [
   "core/primitives.disp",
   "core/eff.disp",
   "core/sym_machine.disp",
   "core/kernel.disp",
+  "lib/early.disp",
+  "lib/theories/auto.disp",
   "lib/surface_core.disp",
   "lib/surface.disp",
   "lib/base.disp",
+  "lib/option.disp",
   "lib/either.disp",
   "lib/result.disp",
   "lib/cmp.disp",
   "lib/eq.disp",
+]
+
+const CHECKED_LIB_PARSE_CORPUS = [
   "lib/data.disp",
   "lib/search/linmem.disp",
   "lib/search/scorer.disp",
@@ -89,7 +95,7 @@ afterAll(() => {
 })
 
 describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", () => {
-  it("Milestone 1: native Disp frontend compiles all 23 raw lib/ modules with export parity + parses 14 checked core/ & lib/ modules", () => {
+  it("Milestone 1: native Disp frontend compiles 23 raw lib/ modules + elaborates 14 checked core/ & lib/ modules", () => {
     const s = wasmEvalBackend.createSession()
     try {
       const sess = s as unknown as Session<Tree>
@@ -113,6 +119,12 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
         }
       }
 
+      for (const rel of CHECKED_LIB_ELAB_CORPUS) {
+        const abs = resolve(rel)
+        const res = runNativeFile(rt, abs, { raw: false })
+        expect(res.exports.size, `${rel} checked elaboration should produce exports`).toBeGreaterThan(0)
+      }
+
       for (const rel of CHECKED_LIB_PARSE_CORPUS) {
         const abs = resolve(rel)
         const r = sess.apply(rt.handles.parse_disp_source, encodeStr(sess, readFileSync(abs, "utf8")), B())
@@ -123,7 +135,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
     } finally {
       s.dispose()
     }
-  }, 120_000)
+  }, 180_000)
 
   it.skipIf(!existsSync(WASM_CLI_BIN))(
     "Milestone 2: pure-Disp CLI compiler runs standalone in Rust wasm-cli (zero Node/TS) with JSON record/replay and cycle detection",
@@ -219,6 +231,37 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       expect(verBad.status).toBe(1)
       expect(verBad.stderr).toContain("verification failed: bad_n")
 
+      // Full kernel-backed `--verify` in standalone Rust (zero Node/TS): loads `lib/surface.disp` +
+      // `core/kernel.disp` + `lib/theories/auto.disp` and runs two-stage `auto_cert_module_row` + `check_module_eff`!
+      const surfAbs = resolve("lib/surface.disp")
+      const goodKern = join(dir, "good_kernel_checked.disp")
+      const badKern = join(dir, "bad_kernel_checked.disp")
+      writeFileSync(
+        goodKern,
+        `open use "${surfAbs}"\nid_nat : Nat -> Nat := {x} => x\nzero_ok : Eq(zero, 0) := qed\n`,
+        "utf8",
+      )
+      writeFileSync(
+        badKern,
+        `open use "${surfAbs}"\nbad_nat : Nat := false\n`,
+        "utf8",
+      )
+      const kernOk = execFileSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", goodKern],
+        { encoding: "utf8" },
+      )
+      expect(kernOk).toContain(`disp-native: OK ${goodKern}`)
+      expect(kernOk).toContain("verified=true")
+
+      const kernBad = spawnSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", badKern],
+        { encoding: "utf8" },
+      )
+      expect(kernBad.status).toBe(1)
+      expect(kernBad.stderr).toContain("kernel verification failed: bad_nat")
+
       // Also compile a real stdlib module (`lib/option.disp`) directly in standalone Rust with `--raw`
       const outLib = execFileSync(
         WASM_CLI_BIN,
@@ -228,7 +271,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       expect(outLib).toContain("disp-native: OK lib/option.disp")
       expect(outLib).toContain("exports=")
     },
-    120_000,
+    240_000,
   )
 
   it.skipIf(!existsSync(WASM_CLI_BIN))(
