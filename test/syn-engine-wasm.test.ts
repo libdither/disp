@@ -5,6 +5,8 @@ import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm
 import { emitMultiExportWasm, FallbackTreeArena, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { loadTreeDag, type TreeConstPayload } from "../src/eval/wasm-ast.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
+import { parseProgram } from "../src/compile.js"
+import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 
 const REPO_ROOT = resolve(".")
@@ -296,6 +298,57 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
     const modBackC = session.classify!(modBackH) as { tag: "fork"; left: number; right: number }
     expect(decodeStr(modBackC.left)).toBe("Ok")
     expect(decodeStr(modBackC.right)).toBe(modDisp)
+
+    // 7. All 14 carved presets in `lib/syntax/presets.disp` + `hybrid_syn` run directly in WASM!
+    const presetsFile = resolve(REPO_ROOT, "lib/syntax/presets.disp")
+    const presetDecls = parseProgram(readFileSync(presetsFile, "utf8"), presetsFile, {
+      session: session as unknown as Session<Tree>,
+    })
+    const presetDefs = new Map<string, number>()
+    for (const d of presetDecls) {
+      if (d.kind === "Def") presetDefs.set(d.name, d.tree as unknown as number)
+    }
+    const presetRing: [string, string][] = [
+      ["haskell_syn", "--"],
+      ["python_syn", "#"],
+      ["rust_syn", "//"],
+      ["scheme_syn", ";"],
+      ["postfix_syn", "//"],
+      ["polish_syn", "//"],
+      ["clojure_syn", ";"],
+      ["js_syn", "//"],
+      ["elixir_syn", "#"],
+      ["ruby_syn", "#"],
+      ["lua_syn", "--"],
+      ["swift_syn", "//"],
+      ["ml_syn", "--"],
+      ["disp_syn", "//"],
+      ["hybrid_syn", "//"],
+    ]
+    const presetGts = new Map<string, number>()
+    for (const [name, cmt] of presetRing) {
+      const gH = presetDefs.get(name)!
+      expect(gH).toBeDefined()
+      presetGts.set(name, rt.call("vm_compile_grammar", gH, leaf, str(cmt), str(""), str("")))
+    }
+    const ringStart = "\\ x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)"
+    let curCode = ringStart
+    for (let i = 0; i < presetRing.length; i++) {
+      const srcName = presetRing[i][0]
+      const dstName = presetRing[(i + 1) % presetRing.length][0]
+      const srcGt = presetGts.get(srcName)!
+      const dstGt = presetGts.get(dstName)!
+      const toksH = rt.call("vm_lex", srcGt, str(curCode))
+      const parsedH = rt.call("vm_parse_ast", srcGt, str("expr"), toksH)
+      const parsedC = session.classify!(parsedH) as { tag: "fork"; left: number; right: number }
+      expect(decodeStr(parsedC.left), `parse failed for ${srcName} on: ${curCode}`).toBe("Ok")
+      const astH = (session.classify!(parsedC.right) as { tag: "fork"; left: number; right: number }).left
+      const prettyH = rt.call("vm_pretty", dstGt, str("expr"), astH)
+      const prettyC = session.classify!(prettyH) as { tag: "fork"; left: number; right: number }
+      expect(decodeStr(prettyC.left), `pretty failed for ${dstName}`).toBe("Ok")
+      curCode = decodeStr(prettyC.right)
+    }
+    expect(curCode).toBe(ringStart)
 
     session.dispose()
   })
