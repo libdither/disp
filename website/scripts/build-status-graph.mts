@@ -30,6 +30,7 @@ import {
   materializeToDisp,
   optimizeTermInGraph,
   runGraphFlywheelRound,
+  seedPowerHierarchy,
   seedRepoGraph,
   type CodecNode,
   type ViewCodeNode,
@@ -45,6 +46,7 @@ const newDefSess = () => getBackend(defaultBackendName).createSession() as unkno
 try {
   const store = new GraphStore(join(tmpDir, "graph"))
   const seeded = seedRepoGraph(store, REPO)
+  seedPowerHierarchy(store, seeded, REPO)
 
   // 1. Live kernel hydration (`core/kernel.disp` verified against `core/kernel.lock.json`)
   const s = newDefSess()
@@ -354,6 +356,7 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
         n.kind === "codec" ? `${n.fromType} <-> ${n.toType}` :
         `${n.kind}:${n.id.slice(0, 8)}`
       const nodeAudit = n.kind === "checker" || n.kind === "machine" ? auditNode(store, n.id) : null
+      const checkerMeta = n.kind === "checker" ? n.meta : undefined
       return {
         id: n.id,
         kind: n.kind,
@@ -368,11 +371,23 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
         sound: nodeAudit ? nodeAudit.sound : true,
         logicalAnchors: nodeAudit ? nodeAudit.logicalAnchors : [],
         executionAnchors: nodeAudit ? nodeAudit.executionAnchors : [],
+        ...(checkerMeta ? {
+          strength: checkerMeta.strength,
+          rankLabel: checkerMeta.rankLabel,
+          powerTier: checkerMeta.powerTier,
+          proverBase: checkerMeta.proverBase,
+          axiom: checkerMeta.axiom,
+          axiomLabel: checkerMeta.axiomLabel,
+          modelInterface: checkerMeta.modelInterface,
+          citation: checkerMeta.citation,
+          summary: checkerMeta.summary,
+        } : {}),
       }
     })
 
   const edges = allEdges.map(e => {
     const cut = auditEdge(store, e.id)
+    const meta = e.meta as Record<string, unknown> | undefined
     return {
       id: e.id,
       kind: e.kind,
@@ -380,6 +395,14 @@ _fast_dbl  := fix({go, x} => triage(zero, {_} => zero, {_l, k} => succ(succ(go(k
       dst: e.dst,
       codecId: e.codecId ?? null,
       statusTag: e.status.tag,
+      relationKind: typeof meta?.relationKind === "string" ? meta.relationKind : undefined,
+      axiom: typeof meta?.axiom === "string" ? meta.axiom : undefined,
+      citation: typeof meta?.citation === "string" ? meta.citation : undefined,
+      note: typeof meta?.note === "string"
+        ? meta.note
+        : e.status.tag === "anchor" || e.status.tag === "refuted" || e.status.tag === "open"
+          ? e.status.note
+          : e.status.certName,
       statusDetail:
         e.status.tag === "proved_by"
           ? { metaCheckerId: e.status.metaCheckerId, certName: e.status.certName ?? null, rulesUsed: e.status.rulesUsed ?? [] }

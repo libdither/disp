@@ -211,6 +211,7 @@ function emptyIndex(kernelHash: string): GraphIndex {
       inhabits: [],
       refines: [],
       reduces: [],
+      implies: [],
       simulates: [],
     },
     refinesBySpec: {},
@@ -699,7 +700,7 @@ export class GraphStore {
   }
 
   /// Convenience: create/fetch an external checker anchor node (e.g. Lean 4, Rocq 9).
-  ensureExternalChecker(name: string, system: string, version: string, lockHash?: string): CheckerNode {
+  ensureExternalChecker(name: string, system: string, version: string, lockHash?: string, meta?: CheckerNode["meta"]): CheckerNode {
     const id = computeNodeId("checker:ext", { system, version, lockHash: lockHash ?? null })
     const existing = this.getNode<CheckerNode>(id)
     if (existing) return existing
@@ -708,6 +709,7 @@ export class GraphStore {
       id,
       name,
       impl: { tag: "external", system, version, ...(lockHash ? { lockHash } : {}) },
+      ...(meta ? { meta } : {}),
     })
   }
 
@@ -725,7 +727,7 @@ export class GraphStore {
   }
 
   /// Convenience: create/fetch a disp term-backed checker node (`H_PURE`, `H_FULL`, `stlc`, etc.).
-  ensureTermChecker(name: string, termId: NodeId): CheckerNode {
+  ensureTermChecker(name: string, termId: NodeId, meta?: CheckerNode["meta"]): CheckerNode {
     const id = computeNodeId("checker:term", { termId })
     const existing = this.getNode<CheckerNode>(id)
     if (existing) return existing
@@ -734,6 +736,7 @@ export class GraphStore {
       id,
       name,
       impl: { tag: "term", termId },
+      ...(meta ? { meta } : {}),
     })
   }
 
