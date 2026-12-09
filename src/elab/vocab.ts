@@ -15,7 +15,12 @@ export type SugarName =
   | "Pi"            // binder->Pi type desugar target + gate
   | "zero" | "succ" // numeric literals
   | "cond"          // if
+  | "not"           // `!e` prefix logical negation
   | "tree_eq"       // `==` infix equality and `if let` tag comparison
+  | "op_sub"        // `a - b` Rust-style `.sub` / `nat_pred` / `Nat.sub` dispatch
+  | "op_lt"         // `a < b` / `a > b` Rust-style `.lt` / `nat_lt` dispatch
+  | "op_le"         // `a <= b` / `a >= b` Rust-style `.le` / `nat_le` dispatch
+  | "op_append"     // `a ++ b` list/string append dispatch
   | "prod"          // match
   | "eff_bind"      // `x <- e` block bind
   | "dot"           // projection vocabulary hook
