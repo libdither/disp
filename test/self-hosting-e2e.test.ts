@@ -449,16 +449,17 @@ test nat_lt(sandbox_opt_ops, sandbox_base_ops) = true
         ],
         { encoding: "utf8" },
       )
-      expect(out).toContain("flywheel[disp]: OPTIMIZED proj_elim_demo (ops=17->1,verified=true)")
-      expect(out).toContain("flywheel[disp]: CACHE HIT proj_elim_demo (ops=17->1,verified=true)")
+      expect(out).toContain("flywheel[disp]: OPTIMIZED proj_elim_demo (ops=17->1,tactic=opt,verified=true)")
+      expect(out).toContain("flywheel[disp]: CACHE HIT proj_elim_demo (ops=17->1,tactic=opt,verified=true)")
       expect(out).toContain("flywheel[disp]: EGRAPH add_zero reduced=true")
 
       const cachedFile = join(cacheDir, "proj_elim_demo.flywheel")
       expect(existsSync(cachedFile)).toBe(true)
-      expect(readFileSync(cachedFile, "utf8")).toBe("ops=17->1,verified=true")
+      expect(readFileSync(cachedFile, "utf8")).toBe("ops=17->1,tactic=opt,verified=true")
 
-      // Part C: Optimize a REAL `.disp` source file from disk via `parse_disp_source` + `extract_fo_mod`
-      //         + `fo_opt_mod` + verified `Fo.compile_mod` + `Wasm.exec_tree` — 100% pure Disp in Rust!
+      // Part C: Optimize REAL `.disp` source files from disk via `parse_disp_source` + `extract_fo_mod`
+      //         + `fw_search_best_mod` (`opt`, `inline+opt`, `egraph+opt`) + `Fo.compile_mod` + `Wasm.exec_tree`!
+      //   1. Single-fn redundant allocation (`opt`)
       const realDispSrc = join(dir, "redundant_target.disp")
       writeFileSync(
         realDispSrc,
@@ -479,10 +480,79 @@ test nat_lt(sandbox_opt_ops, sandbox_base_ops) = true
         ],
         { encoding: "utf8" },
       )
-      expect(fileOut).toContain("flywheel[disp]: OPTIMIZED my_redundant_fn (ops=17->1,verified=true)")
-      expect(fileOut).toContain("flywheel[disp]: CACHE HIT my_redundant_fn (ops=17->1,verified=true)")
-      expect(readFileSync(join(cacheDir, "my_redundant_fn.flywheel"), "utf8")).toBe("ops=17->1,verified=true")
+      expect(fileOut).toContain("flywheel[disp]: OPTIMIZED my_redundant_fn (ops=17->1,tactic=opt,verified=true)")
+      expect(fileOut).toContain("flywheel[disp]: CACHE HIT my_redundant_fn (ops=17->1,tactic=opt,verified=true)")
+      expect(readFileSync(join(cacheDir, "my_redundant_fn.flywheel"), "utf8")).toBe("ops=17->1,tactic=opt,verified=true")
+
+      //   2. Multi-function cross-call optimization (`inline+opt` inlines `mk_box` and collapses ops 15->1!)
+      const multiFnSrc = join(dir, "multi_fn.disp")
+      writeFileSync(
+        multiFnSrc,
+        `raw mk_box := {a, b} => pair(a, b)\nraw unwrap_second := {x} => pair_snd(mk_box(pair(t, t), x))\n`,
+        "utf8",
+      )
+      const multiOut = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${dir}`,
+          `--allow-write=${cacheDir}`,
+          "--",
+          cacheDir,
+          multiFnSrc,
+          "unwrap_second",
+        ],
+        { encoding: "utf8" },
+      )
+      expect(multiOut).toContain("flywheel[disp]: OPTIMIZED unwrap_second (ops=15->1,tactic=inline+opt,verified=true)")
+
+      //   3. Higher-order recursive combinator (`my_map({y} => ..., xs)` specialized to 100% first-order Wasm!)
+      const hoSrc = join(dir, "ho_map.disp")
+      writeFileSync(
+        hoSrc,
+        `raw rec my_map := {f, xs} => if (xs.is_nil) { [] } else { cons(f(xs.head), my_map(f, xs.tail)) }\nraw inc_all := {xs} => my_map({y} => pair_fst(pair(succ(y), t)), xs)\n`,
+        "utf8",
+      )
+      const hoOut = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${dir}`,
+          `--allow-write=${cacheDir}`,
+          "--",
+          cacheDir,
+          hoSrc,
+          "inc_all",
+        ],
+        { encoding: "utf8" },
+      )
+      expect(hoOut).toContain("flywheel[disp]: OPTIMIZED inc_all (ops=56->50,tactic=opt,verified=true)")
+
+      //   4. Certified e-graph rewrite (`If(Not(c), a, b) -> If(c, b, a)` beats `opt` and wins with `egraph+opt`!)
+      const egSrc = join(dir, "branch_flip.disp")
+      writeFileSync(
+        egSrc,
+        `raw branch_flip := {x} => if (not(is_zero(x))) { pair_fst(x) } else { pair_snd(x) }\n`,
+        "utf8",
+      )
+      const egOut = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${dir}`,
+          `--allow-write=${cacheDir}`,
+          "--",
+          cacheDir,
+          egSrc,
+          "branch_flip",
+        ],
+        { encoding: "utf8" },
+      )
+      expect(egOut).toContain("tactic=egraph+opt,verified=true")
     },
-    120_000,
+    180_000,
   )
 })

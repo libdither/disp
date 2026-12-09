@@ -20,6 +20,7 @@ open use raw "../wasm/fo_opt.disp"
 open use raw "../search/egraph.disp"
 open use raw "../frontend/parse.disp"
 open use raw "extract.disp"
+open use raw "tactics.disp"
 
 // ---- 1. Pure-Disp Nat formatting & string concat
 
@@ -42,7 +43,8 @@ raw let rec fw_concat := {xs} =>
 
 // ---- 2. Core Pure-Disp Flywheel Pipeline for one `FO_IR` Target
 
-/// Optimize, compile, verify, score, and cache one `FO_IR` target purely inside Disp over `lib/io.disp`.
+/// Optimize, compile, verify, score across all pure-Disp tactics (`opt`, `inline+opt`, `egraph+opt`),
+/// and cache one `FO_IR` target purely inside Disp over `lib/io.disp`.
 /// Returns `IO(pair(status_tag, pair(ops_before, pair(ops_after, opt_wasm))))`.
 raw flywheel_run_target := {name, cache_dir, fo_mod, sample_args} => {
 	let cache_path := fw_concat([cache_dir, "/", name, ".flywheel"])
@@ -54,24 +56,15 @@ raw flywheel_run_target := {name, cache_dir, fo_mod, sample_args} => {
 				IO.pure(pair("CacheHit", pair(0, pair(0, summary)))))
 			})
 		} else {
-			// 1. Compile baseline & measure graded cost
-			let base_wasm := Fo.compile_mod(fo_mod)
-			let base_run := Wasm.exec_tree(base_wasm, sample_args, [], 50000)
-			let base_val := Wasm.result(base_run)
-			let base_ops := Wasm.ops(base_run)
-
-			// 2. Optimize FO_IR via pure-Disp `fo_opt_mod`
-			let opt_mod := fo_opt_mod(fo_mod)
-			let opt_wasm := Fo.compile_mod(opt_mod)
-			let opt_run := Wasm.exec_tree(opt_wasm, sample_args, [], 50000)
-			let opt_val := Wasm.result(opt_run)
-			let opt_ops := Wasm.ops(opt_run)
-
-			// 3. Verify exact output parity + persist cache entry
-			let agreed := base_val == opt_val
+			let best := fw_search_best_mod(fo_mod, [sample_args])
+			let (win_tac, b1) := best
+			let (base_ops, b2) := b1
+			let (opt_ops, b3) := b2
+			let (agreed, opt_wasm) := b3
 			let improved := agreed && nat_le(opt_ops, base_ops)
 			let record := fw_concat([
 				"ops=", fw_nat_str(base_ops), "->", fw_nat_str(opt_ops),
+				",tactic=", win_tac,
 				",verified=", if (agreed) { "true" } else { "false" }
 			])
 			IO.bind(IO.write_file(cache_path, record), {_w} =>
