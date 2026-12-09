@@ -1,0 +1,80 @@
+// ============================================================================
+// Model 3: Sierpiński Topos `PSh(2, <=)` — Non-Interference, Erasure & 2LTT
+// (`lib/presheaf/sierpinski.disp`)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `lib/presheaf.disp` over the 2-point poset `false <= true`:
+//   - `false` = Public / Runtime stage
+//   - `true`  = Secret / Static stage
+//   - `Sierp.public(A)` = constant presheaf (survives to runtime / observable)
+//   - `Sierp.secret(B)` = closed modality (`Unit` at Public/Runtime, `B` at Secret/Static)
+//   - **Theorem `Sierp.non_interference`**: EVERY `PSh.Hom(Secret(B), Public(A))`
+//     is provably constant — zero secret or erased data can leak to runtime!
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+impl Sierp {
+	/// 2-point poset ordering: `false <= true` (`Public <= Secret`, `Runtime <= Static`)
+	le : Bool -> Bool -> Bool := {x, y} => if (x) { y } else { true }
+
+	le_refl : {x : Bool} -> Eq(Sierp.le(x, x), true) :=> if (x) { qed } else { qed }
+
+	le_trans : {x : Bool, y : Bool, z : Bool} ->
+		Eq(Sierp.le(x, y), true) -> Eq(Sierp.le(y, z), true) -> Eq(Sierp.le(x, z), true) :=>
+		if (x) { if (y) { {_e1, _e2} => qed } else { {_e1, _e2} => qed } }
+		else { {_e1, _e2} => qed }
+
+	Hom : Bool -> Bool -> Type_0 := {x, y} => Eq(Sierp.le(x, y), true)
+	cat : Cat := Cat.poset(Bool, Sierp.le, Sierp.le_refl, Sierp.le_trans)
+	lawful : Cat.IsLawful(Sierp.cat) := Cat.poset_lawful(Bool, Sierp.le, Sierp.le_refl, Sierp.le_trans)
+
+	/// Presheaves on the Sierpiński topos
+	PSh : Type_1 := PSh(Bool, Sierp.Hom)
+
+	/// Public / Runtime / Dynamic type: observable at both stages
+	public : Type_0 -> Sierp.PSh := {A} => PSh.const(Bool, Sierp.Hom, A)
+
+	/// Secret / Static / Erased type (closed modality): erased to `Unit` at `false` (Public/Runtime)
+	secret : Type_0 -> Sierp.PSh := {A} =>
+		pair(
+			{st} => if (st) { A } else { Unit },
+			{x, y, _le, v} =>
+				if (x) { if (y) { v } else { v } }
+				else { unit }
+		)
+
+	/// **Non-Interference & Erasure Theorem**:
+	/// Every natural transformation `Secret(B) -> Public(A)` returns the exact same `A` for all `b1, b2 : B`!
+	non_interference : {A : Type_0, B : Type_0} ->
+		{f : PSh.Hom(Bool, Sierp.Hom, Sierp.secret(B), Sierp.public(A)), b1 : B, b2 : B} ->
+		Eq(f.fst(true, b1), f.fst(true, b2)) :=>
+		use_eq(f.snd(false, true, qed, b1), use_eq(f.snd(false, true, qed, b2), qed))
+
+	/// Safe flow: Public/Runtime data can always be promoted into Secret/Static stage
+	promote : {A : Type_0} -> PSh.Hom(Bool, Sierp.Hom, Sierp.public(A), Sierp.secret(A)) :=>
+		pair(
+			{st, a} => if (st) { a } else { unit },
+			{x, y, _le, _v} => if (x) { if (y) { qed } else { qed } } else { qed }
+		)
+
+	/// Functorial map inside the Secret/Static stage (secrets can compute freely on secrets!)
+	secret_map : {A : Type_0, B : Type_0} -> (A -> B) ->
+		PSh.Hom(Bool, Sierp.Hom, Sierp.secret(A), Sierp.secret(B)) :=>
+		{g} =>
+			pair(
+				{st, v} => if (st) { g(v) } else { unit },
+				{x, y, _le, _v} => if (x) { if (y) { qed } else { qed } } else { qed }
+			)
+
+	/// Example: Runtime value paired with a statically-erased proof (`Public(Nat) x Secret(Proof)`)
+	/// At runtime (`false`), the proof literally erases to `unit`, leaving only the `Nat`!
+	with_erased : Type_0 -> Type_0 -> Sierp.PSh := {A, P} =>
+		PSh.prod(Bool, Sierp.Hom, Sierp.public(A), Sierp.secret(P))
+
+	erase_to_runtime : {A : Type_0, P : Type_0} ->
+		PSh.Hom(Bool, Sierp.Hom, Sierp.with_erased(A, P), Sierp.public(A)) :=>
+		PSh.fst_hom(Bool, Sierp.Hom, Sierp.public(A), Sierp.secret(P))
+}

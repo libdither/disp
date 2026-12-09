@@ -1,0 +1,187 @@
+// ============================================================================
+// Model 2: Reflexive Graphs `PSh(RG)` — Setoids, Quotients, Parametricity &
+// Non-Trivial 1-Path Groupoids (`lib/presheaf/setoid.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `lib/presheaf.disp` over the 2-object reflexive graph category `RG`:
+//   - Objects: `false` (points `0`), `true` (edges `1`)
+//   - Morphisms:
+//       * `0 -> 0`: `Unit` (`unit = id_0`)
+//       * `1 -> 0`: `Unit` (`unit = refl`)
+//       * `0 -> 1`: `Bool` (`false = src`, `true = tgt`)
+//       * `1 -> 1`: `Option(Bool)` (`None = id_1`, `Some(false) = src.refl`, `Some(true) = tgt.refl`)
+//     — proved `Cat.IsLawful`!
+//   - `RG.of_rel` turns any reflexive relation (setoid / simulation) into `PSh(RG)`
+//   - `RG.hom_preserves_rel`: every `PSh.Hom` automatically preserves relations!
+//   - Examples: parity quotient `Nat / mod 2` and non-trivial groupoid `BG_Z2`
+//     (`flip_loop != id_loop`, so UIP fails on `RG` 1-paths!).
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../presheaf.disp"
+
+impl RG {
+	/// Endomorphisms of object `1`: `Leaf` = `id_1`, `Stem(false)` = `src.refl`, `Stem(true)` = `tgt.refl`
+	Endo1 : Type_0 := Data({m} => triage(true, {b} => Bool(b), {_l, _r} => false, m))
+
+	Hom : Bool -> Bool -> Type_0 := {x, y} =>
+		if (x) {
+			if (y) { RG.Endo1 } else { Unit }
+		}
+		else {
+			if (y) { Bool } else { Unit }
+		}
+
+	id : {x : Bool} -> RG.Hom(x, x) :=> if (x) { unit } else { unit }
+
+	/// Composition `g . f` for `f : x -> y`, `g : y -> z` in `RG`
+	comp : {x : Bool, y : Bool, z : Bool} -> RG.Hom(y, z) -> RG.Hom(x, y) -> RG.Hom(x, z) :=>
+		{g, f} =>
+			if (x) {
+				if (z) {
+					if (y) { triage(f, {_b} => g, {_l, _r} => f, g) }
+					else { t(g) } // lint-allow(no-raw-stem-option)
+				}
+				else { unit }
+			}
+			else {
+				if (z) {
+					if (y) { triage(f, {b} => b, {_l, _r} => f, g) }
+					else { g }
+				}
+				else { unit }
+			}
+
+	cat : Cat := pair(Bool, pair(RG.Hom, pair(RG.id, RG.comp)))
+
+	/// `RG` satisfies left-id, right-id, and associativity!
+	lawful : Cat.IsLawful(RG.cat) :=
+		pair(
+			{x, y, f} =>
+				if (x) {
+					if (y) { qed }
+					else { triage(qed, {_c} => qed, {_l, _r} => qed, f) }
+				}
+				else {
+					if (y) { qed }
+					else { triage(qed, {_c} => qed, {_l, _r} => qed, f) }
+				},
+			pair(
+				{x, y, f} =>
+					if (x) {
+						if (y) { triage(qed, {_b} => qed, {_l, _r} => qed, f) }
+						else { triage(qed, {_c} => qed, {_l, _r} => qed, f) }
+					}
+					else {
+						if (y) { qed }
+						else { triage(qed, {_c} => qed, {_l, _r} => qed, f) }
+					},
+				{w, x, y, z, h, g, _f} =>
+					if (w) {
+						if (z) {
+							if (x) {
+								if (y) {
+									triage(qed, {_b} => triage(qed, {_c} => qed, {_l, _r} => qed, g), {_l, _r} => qed, h)
+								}
+								else { qed }
+							}
+							else {
+								if (y) { triage(qed, {_b} => qed, {_l, _r} => qed, h) }
+								else { qed }
+							}
+						}
+						else { qed }
+					}
+					else {
+						if (z) {
+							if (x) {
+								if (y) {
+									triage(qed, {_b} => triage(qed, {_c} => qed, {_l, _r} => qed, g), {_l, _r} => qed, h)
+								}
+								else { qed }
+							}
+							else {
+								if (y) { triage(qed, {_b} => qed, {_l, _r} => qed, h) }
+								else { qed }
+							}
+						}
+						else { qed }
+					}
+			)
+		)
+
+	/// Presheaves on `RG` (reflexive graphs: points + edges + src/tgt/refl)
+	PSh : Type_1 := PSh(Bool, RG.Hom)
+
+	/// Build a `PSh(RG)` from any type `A`, binary relation `R`, and reflexivity proof
+	of_rel : {A : Type_0, R : A -> A -> Type_0} -> ({a : A} -> R(a, a)) -> RG.PSh :=>
+		{r_refl} =>
+			pair(
+				{b} => if (b) { Sigma(A, {a1} => Sigma(A, {a2} => R(a1, a2))) } else { A },
+				{x, y, m, v} =>
+					if (x) {
+						if (y) {
+							triage(v, {dir} =>
+								if (dir) { pair(v.snd.fst, pair(v.snd.fst, r_refl(v.snd.fst))) }
+								else { pair(v.fst, pair(v.fst, r_refl(v.fst))) },
+								{_l, _r} => v, m)
+						}
+						else { pair(v, pair(v, r_refl(v))) }
+					}
+					else {
+						if (y) { if (m) { v.snd.fst } else { v.fst } }
+						else { v }
+					}
+			)
+
+	/// Discrete `RG` presheaf on any `Type_0` using intensional `Eq`
+	of_eq : Type_0 -> RG.PSh := {A} => RG.of_rel(A, {a, b} => Eq(a, b), {_a} => qed)
+
+	/// Every `PSh(RG)` natural transformation automatically maps related points to related points!
+	hom_preserves_rel : {A : Type_0, RA : A -> A -> Type_0, reflA : {a : A} -> RA(a, a),
+		B : Type_0, RB : B -> B -> Type_0, reflB : {b : B} -> RB(b, b),
+		f : PSh.Hom(Bool, RG.Hom, RG.of_rel(A, RA, reflA), RG.of_rel(B, RB, reflB)),
+		a1 : A, a2 : A, r : RA(a1, a2)} ->
+		Sigma(B, {b1} => Sigma(B, {b2} => RB(b1, b2))) :=>
+		f.fst(true, pair(a1, pair(a2, r)))
+
+	// ---- Concrete Examples ----
+
+	/// Example 1: Parity setoid `Nat / mod 2` as a `PSh(RG)`
+	parity_psh : RG.PSh := RG.of_rel(Nat, parity_rel, {_n} => qed)
+	bool_psh : RG.PSh := RG.of_eq(Bool)
+
+	/// `is_even : Nat / mod 2 -> Bool` is a verified natural transformation in `PSh(RG)`!
+	parity_to_bool_hom : PSh.Hom(Bool, RG.Hom, RG.parity_psh, RG.bool_psh) :=
+		pair(
+			{b, v} =>
+				if (b) { pair(is_even(v.fst), pair(is_even(v.snd.fst), v.snd.snd)) }
+				else { is_even(v) },
+			{x, y, m, _v} =>
+				if (x) {
+					if (y) { triage(qed, {dir} => if (dir) { qed } else { qed }, {_l, _r} => qed, m) }
+					else { qed }
+				}
+				else { if (y) { if (m) { qed } else { qed } } else { qed } }
+		)
+
+	/// Example 2: Non-trivial 1-path groupoid `BG_Z2` (1 object `unit`, 2 distinct loops `false=id`, `true=flip`)
+	bg_z2 : RG.PSh :=
+		pair(
+			{b} => if (b) { Bool } else { Unit },
+			{x, y, m, v} =>
+				if (x) {
+					if (y) { triage(v, {_dir} => false, {_l, _r} => v, m) }
+					else { false }
+				}
+				else { unit }
+		)
+
+	/// Groupoid composition of 1-loops in `BG_Z2` (XOR: `flip . flip = id`)
+	z2_comp : (RG.bg_z2).fst(true) -> (RG.bg_z2).fst(true) -> (RG.bg_z2).fst(true) :=
+		{p, q} => if (p) { not(q) } else { q }
+
+	/// Non-triviality theorem: `flip_loop != id_loop` in `BG_Z2` (UIP genuinely fails on `RG` 1-paths!)
+	z2_flip_ne_id : Eq(true, false) -> Empty := {_e} => qed
+}

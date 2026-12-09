@@ -69,7 +69,9 @@ function findTestFiles(dir: string, rel = ""): string[] {
 const FILE_WEIGHTS: Record<string, number> = {
   "wasm/proofs.test.disp": 395,
   "wasm/proofs_loops.test.disp": 395,
+  "tests/cubical.test.disp": 340,
   "search/repr_binnat.test.disp": 290,
+  "tests/presheaf.test.disp": 240,
   "x86/proofs.test.disp": 160,
   "domain.test.disp": 85,
   "tests/core_stack.test.disp": 65,
