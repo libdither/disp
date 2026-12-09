@@ -19,6 +19,7 @@ import { B } from "../elab/state.js"
 import type { WasmEvalSession } from "../eval/wasm-eval.js"
 import { compileDispFilesToX86Store } from "../x86/backend.js"
 import { autoCompileDispFiles } from "../../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { decodeDispCst, type CstGreenNode, type CstGreenTok } from "../graph/cst_codec.js"
 
 const FRONTEND_BARREL = pathResolve("lib/frontend/frontend.disp")
 const HOT_WASM_FNS = [
@@ -26,7 +27,10 @@ const HOT_WASM_FNS = [
   "abstract_face",
   "elab_expr_to_tree",
   "disp_lex",
+  "parse_disp_tokens",
   "parse_disp_source",
+  "pretty_front_items",
+  "front_start_items",
   "front_start_source",
   "front_step",
   "front_supply_module",
@@ -135,6 +139,7 @@ function app5(S: Session<Tree>, f: Tree, a: Tree, b: Tree, c: Tree, d: Tree, e: 
 
 export interface NativeFrontendHandles {
   mk_front_config: Tree
+  front_start_items: Tree
   front_start_source: Tree
   front_step: Tree
   front_supply_module: Tree
@@ -143,7 +148,12 @@ export interface NativeFrontendHandles {
   art_tests: Tree
   art_deltas: Tree
   art_core_map?: Tree
+  parse_disp_tokens: Tree
+  parse_disp_surface_tokens: Tree
+  parse_disp_surface: Tree
   parse_disp_source: Tree
+  desugar_front_items: Tree
+  pretty_front_items: Tree
   elab_expr_to_tree: Tree
   cir_core_to_tree: Tree
   abstract_face: Tree
@@ -163,6 +173,7 @@ export interface NativeFrontendRuntime {
 
 const REQUIRED_EXPORTS: Exclude<keyof NativeFrontendHandles, "art_core_map">[] = [
   "mk_front_config",
+  "front_start_items",
   "front_start_source",
   "front_step",
   "front_supply_module",
@@ -170,7 +181,12 @@ const REQUIRED_EXPORTS: Exclude<keyof NativeFrontendHandles, "art_core_map">[] =
   "art_exports",
   "art_tests",
   "art_deltas",
+  "parse_disp_tokens",
+  "parse_disp_surface_tokens",
+  "parse_disp_surface",
   "parse_disp_source",
+  "desugar_front_items",
+  "pretty_front_items",
   "elab_expr_to_tree",
   "cir_core_to_tree",
   "abstract_face",
@@ -221,6 +237,7 @@ export function loadNativeFrontend(
     "lib/frontend/bracket.disp",
     "lib/frontend/readback.disp",
     "lib/frontend/expr.disp",
+    "lib/frontend/pretty.disp",
     "lib/frontend/parse.disp",
     "lib/frontend/module.disp",
   ].map(f => pathResolve(f))
@@ -291,6 +308,10 @@ export interface NativeRunOptions {
   onStep?: (tag: string, detail: Tree) => void
   /** Bypass the runtime's shared module cache for the root file (default: false). */
   bypassCache?: boolean
+  /** Optional `DISPCST1` binary loader hook; when returning bytes for `absPath`, skips reading/re-lexing `.disp` text. */
+  readDispCst?: (absPath: string) => Uint8Array | undefined
+  /** Skip Stream 4 trivia decoding when loading via `readDispCst` (default: false to preserve newline guards). */
+  skipCstTrivia?: boolean
 }
 
 export interface NativeModuleResult {
@@ -339,17 +360,83 @@ function decodeModArt(
   return { exports, tests, decls }
 }
 
+function collectCstTokens(node: CstGreenNode, out: CstGreenTok[]): void {
+  if (node.tag === "GLeaf") {
+    if (node.tok.kind !== "eof" && node.tok.kind !== "escape") out.push(node.tok)
+    return
+  }
+  if (node.tag === "GNode") {
+    for (let i = 0; i < node.children.length; i++) collectCstTokens(node.children[i]!, out)
+  } else if (node.tag === "GError") {
+    for (let i = 0; i < node.toks.length; i++) {
+      const tk = node.toks[i]!
+      if (tk.kind !== "eof" && tk.kind !== "escape") out.push(tk)
+    }
+  }
+}
+
+function tokLeadingHasNewline(tok: CstGreenTok): boolean {
+  for (let i = 0; i < tok.leading.length; i++) {
+    const piece = tok.leading[i]!
+    if (piece.kind === "LineCmt" || piece.text.includes("\n")) return true
+  }
+  return false
+}
+
 /**
- * Run the native Disp frontend (`front_start_source` -> `front_step` pull loop) on `src`.
- * Dependencies requested via `NeedFile` are resolved relative to `absPath` and recursively
- * compiled through the SAME `NativeFrontendRuntime`!
+ * Encode a decoded `DISPCST1` `CstGreenNode` directly into a Disp `List(GTok)` token stream
+ * consumable by `parse_disp_tokens` / `parse_disp_surface_tokens`, bypassing `disp_lex`.
  */
-export function runNativeSource(
+export function encodeCstGreenTokens(S: Session<Tree>, root: CstGreenNode): Tree {
+  const toks: CstGreenTok[] = []
+  collectCstTokens(root, toks)
+  const leaf = S.leaf()
+  const gtokTag = encodeStr(S, "GTok")
+  const nlLead = encodeList(S, [encodePair(S, encodeStr(S, "Ws"), encodeStr(S, "\n"))])
+  const kindCache = new Map<string, Tree>()
+  const encodeKind = (k: string): Tree => {
+    let h = kindCache.get(k)
+    if (h === undefined) {
+      h = encodeStr(S, k)
+      kindCache.set(k, h)
+    }
+    return h
+  }
+  const encoded: Tree[] = new Array(toks.length)
+  for (let i = 0; i < toks.length; i++) {
+    const tk = toks[i]!
+    const lead = tokLeadingHasNewline(tk) ? nlLead : leaf
+    const fields = encodeList(S, [lead, encodeKind(tk.kind), encodeStr(S, tk.text), leaf, leaf, leaf])
+    encoded[i] = encodePair(S, gtokTag, fields)
+  }
+  return encodeList(S, encoded)
+}
+
+/**
+ * Decode a `DISPCST1` binary payload and parse it directly via the native Disp frontend
+ * (`parse_disp_tokens` or `parse_disp_surface_tokens`), skipping text re-lexing (`disp_lex`).
+ */
+export function parseNativeDispCst(
   rt: NativeFrontendRuntime,
-  src: string,
-  absPath: string,
-  opts: NativeRunOptions = {},
-): NativeModuleResult {
+  cstBytes: Uint8Array,
+  opts: { skipTrivia?: boolean; surface?: boolean } = {},
+): Tree {
+  const S = rt.session
+  const root = decodeDispCst(cstBytes, { skipTrivia: opts.skipTrivia ?? false })
+  const toksTree = encodeCstGreenTokens(S, root)
+  const parserFn = opts.surface ? rt.handles.parse_disp_surface_tokens : rt.handles.parse_disp_tokens
+  const res = app1(S, parserFn, toksTree)
+  const [tagT, pay] = decodePair(S, res)
+  if (decodeStr(S, tagT) !== "Ok") {
+    throw new Error(`native frontend DISPCST parse error: ${decodeStr(S, pay)}`)
+  }
+  return pay
+}
+
+function makeFrontConfig(
+  rt: NativeFrontendRuntime,
+  opts: NativeRunOptions,
+): Tree {
   const S = rt.session
   const rawMode = opts.raw ?? false
   const isAbstract = opts.isAbstract ?? false
@@ -357,8 +444,7 @@ export function runNativeSource(
   const importStack = opts.importStack ?? []
   const stackTree = encodeList(S, importStack.map(p => encodeStr(S, p)))
   const emptyCache = S.leaf()
-
-  const cfg = app5(
+  return app5(
     S,
     rt.handles.mk_front_config,
     encodeBool(S, rawMode),
@@ -367,15 +453,17 @@ export function runNativeSource(
     stackTree,
     emptyCache,
   )
+}
 
-  const startRes = app2(S, rt.handles.front_start_source, cfg, encodeStr(S, src))
-  const [startTagT, startPay] = decodePair(S, startRes)
-  const startTag = decodeStr(S, startTagT)
-  if (startTag !== "Ok") {
-    throw new Error(`native frontend parse error (${absPath}): ${decodeStr(S, startPay)}`)
-  }
-
-  let state = startPay
+function driveNativeFrontLoop(
+  rt: NativeFrontendRuntime,
+  initialState: Tree,
+  absPath: string,
+  opts: NativeRunOptions,
+): NativeModuleResult {
+  const S = rt.session
+  const importStack = opts.importStack ?? []
+  let state = initialState
   let steps = 0
   let verifyBatches = 0
 
@@ -414,6 +502,8 @@ export function runNativeSource(
           fillsTree: depFillsTree,
           importStack: [...importStack, selfStackKey],
           onVerify: opts.onVerify,
+          readDispCst: opts.readDispCst,
+          skipCstTrivia: opts.skipCstTrivia,
         })
         depArt = depRes.art
         rt.moduleCache.set(cacheKey, depArt)
@@ -456,14 +546,58 @@ export function runNativeSource(
   }
 }
 
+/**
+ * Run the native Disp frontend (`front_start_source` -> `front_step` pull loop) on `src`.
+ * Dependencies requested via `NeedFile` are resolved relative to `absPath` and recursively
+ * compiled through the SAME `NativeFrontendRuntime`!
+ */
+export function runNativeSource(
+  rt: NativeFrontendRuntime,
+  src: string,
+  absPath: string,
+  opts: NativeRunOptions = {},
+): NativeModuleResult {
+  const S = rt.session
+  const cfg = makeFrontConfig(rt, opts)
+  const startRes = app2(S, rt.handles.front_start_source, cfg, encodeStr(S, src))
+  const [startTagT, startPay] = decodePair(S, startRes)
+  const startTag = decodeStr(S, startTagT)
+  if (startTag !== "Ok") {
+    throw new Error(`native frontend parse error (${absPath}): ${decodeStr(S, startPay)}`)
+  }
+  return driveNativeFrontLoop(rt, startPay, absPath, opts)
+}
+
+/**
+ * Run the native Disp frontend directly from a `DISPCST1` binary payload (`parse_disp_tokens`
+ * -> `front_start_items` -> `front_step`), skipping text re-lexing (`disp_lex`).
+ */
+export function runNativeDispCst(
+  rt: NativeFrontendRuntime,
+  cstBytes: Uint8Array,
+  absPath: string,
+  opts: NativeRunOptions & { skipTrivia?: boolean } = {},
+): NativeModuleResult {
+  const S = rt.session
+  const items = parseNativeDispCst(rt, cstBytes, {
+    skipTrivia: opts.skipTrivia ?? opts.skipCstTrivia ?? false,
+  })
+  const cfg = makeFrontConfig(rt, opts)
+  const state = app2(S, rt.handles.front_start_items, cfg, items)
+  return driveNativeFrontLoop(rt, state, absPath, opts)
+}
+
 export function runNativeFile(
   rt: NativeFrontendRuntime,
   filePath: string,
   opts: NativeRunOptions = {},
 ): NativeModuleResult {
   const abs = pathResolve(filePath)
-  const src = readFileSync(abs, "utf-8")
-  const res = runNativeSource(rt, src, abs, opts)
+  const cstBytes = opts.readDispCst?.(abs)
+  const res =
+    cstBytes !== undefined
+      ? runNativeDispCst(rt, cstBytes, abs, opts)
+      : runNativeSource(rt, readFileSync(abs, "utf-8"), abs, opts)
   const fillsTree = opts.fillsTree ?? encodeFillsMap(rt.session, opts.fills)
   const cacheKey = `${abs}\0${opts.raw ? "1" : "0"}\0${rt.session.dumpTernary(fillsTree)}`
   rt.moduleCache.set(cacheKey, res.art)
