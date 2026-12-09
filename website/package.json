@@ -12,6 +12,7 @@
     "snapshot": "tsx scripts/build-kernel-snapshot.mts",
     "status-graph": "tsx scripts/build-status-graph.mts",
     "category-data": "tsx scripts/build-category-data.mts",
+    "lang-benchmarks": "tsx scripts/build-lang-benchmarks.mts",
     "validate:examples": "tsx scripts/validate-examples.mts",
     "validate:curriculum": "tsx scripts/validate-curriculum.mts",
     "validate:learn": "tsx scripts/validate-learn.mts",

@@ -73,6 +73,7 @@ const FILE_WEIGHTS: Record<string, number> = {
   "domain.test.disp": 85,
   "tests/core_stack.test.disp": 65,
   "theories/theories.test.disp": 60,
+  "bench/verify_pilot.test.disp": 55,
   "syntax/lens_proofs.test.disp": 55,
   "syntax/cst_proofs.test.disp": 50,
   "syntax/ext_proofs.test.disp": 45,

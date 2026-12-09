@@ -1,0 +1,51 @@
+// Pure binary Merkle hash tree (`Merkle`): deterministic build, hash, and structural verification.
+// Guarded so compiled linear-memory implementations can refine the same specification.
+// lint-allow-file(no-tree-type)
+open use "surface.disp"
+open use raw "guards.disp"
+open use "nat.disp"
+
+export Enum.new("Merkle", <
+	Leaf : [Nat]
+	Node : [Nat, Tree, Tree]
+>)
+
+/// Deterministic hash combiner over `Nat` (matches PLB merkle-tree node check invariant).
+Merkle.mix : Nat -> Nat -> Nat := {a, b} => succ(Nat.add(a, b))
+
+/// Cached hash value stored at the root of a Merkle tree.
+guard(fn_equiv_guard(Merkle)) Merkle.hash : Merkle -> Nat := {m} =>
+	match m {
+		Leaf(v) => v,
+		Node(h, _l, _r) => h,
+		_ => 0,
+	}
+
+/// Build a full binary Merkle tree of depth `d` with leaf tag `seed`.
+guard(fn2_equiv_guard(Nat, Nat)) rec Merkle.build : Nat -> Nat -> Merkle := {d, seed} =>
+	if (is_zero(d)) { Merkle.Leaf(seed) }
+	else {
+		let l := Merkle.build(nat_pred(d), seed)
+		let r := Merkle.build(nat_pred(d), succ(seed))
+		Merkle.Node(Merkle.mix(Merkle.hash(l), Merkle.hash(r)), l, r)
+	}
+
+let raw_hash := as(Tree -> Tree, {m} =>
+	match m {
+		Leaf(v) => v,
+		Node(h, _l, _r) => h,
+		_ => 0,
+	})
+
+let rec raw_add : Tree -> Tree -> Tree := {a, b} =>
+	if (is_fork(a)) { succ(raw_add(a.snd, b)) } else { b }
+
+/// Verify that every internal node's stored hash equals `mix(hash(left), hash(right))`.
+guard(fn_equiv_guard(Tree)) rec Merkle.check : Tree -> Bool := {m} =>
+	match m {
+		Leaf(_v) => true,
+		Node(h, l, r) =>
+			h == succ(raw_add(raw_hash(l), raw_hash(r))) &&
+			Merkle.check(l) && Merkle.check(r),
+		_ => false,
+	}
