@@ -4,6 +4,7 @@ open use raw "../list.disp"
 open use raw "cir.disp"
 open use raw "bracket.disp"
 open use raw "expr.disp"
+open use raw "desugar.disp"
 open use raw "parse.disp"
 
 let q := [34]
@@ -71,3 +72,72 @@ test g_parsed.fst = "Ok"
 let gs := scan_givens(g_parsed.snd)
 test gs.head.fst = "A"
 test gs.tail.head.fst = "n"
+
+// Surface syntax preservation (`parse_disp_surface`) + lowering parity (`desugar_front_items`)
+let surface_src := "record mk_pt :: {x : Nat, y : Nat} -> Pt
+impl Pt {
+	id_pt :: {p : Pt} -> Pt :=> p
+}
+mutual {
+	ev := {n} => match n { 0 => true, _ => od(n) }
+	od := {n} => if let Some(k) = n { ev(k) } else { false }
+}
+tup_fn := {p} => {
+	let (a, b) := p
+	a++
+	(a, b)
+}
+"
+let surf := parse_disp_surface(surface_src)
+test surf.fst = "Ok"
+let s_items := surf.snd
+// Item 0: RecordDecl
+test s_items.head.fst = "RecordDecl"
+// Item 1: ImplBlock containing ArrowDef
+let s_item1 := s_items.tail.head
+test s_item1.fst = "ImplBlock"
+let impl_pay := s_item1.snd
+let impl_inner := impl_pay.snd.head
+test impl_inner.fst = "Def"
+let impl_def_pay := impl_inner.snd
+let impl_tv := impl_def_pay.snd
+let impl_val := impl_tv.snd
+test impl_val.fst = "ArrowDef"
+// Item 2: MutualBlock containing Match and IfLet
+let s_item2 := s_items.tail.tail.head
+test s_item2.fst = "MutualBlock"
+let mut_ev := s_item2.snd.head
+let mut_od := s_item2.snd.tail.head
+let ev_pay := mut_ev.snd
+let ev_tv := ev_pay.snd
+let ev_lam := ev_tv.snd
+let ev_lam_pay := ev_lam.snd
+let ev_body := ev_lam_pay.snd
+test ev_body.fst = "Match"
+let od_pay := mut_od.snd
+let od_tv := od_pay.snd
+let od_lam := od_tv.snd
+let od_lam_pay := od_lam.snd
+let od_body := od_lam_pay.snd
+test od_body.fst = "IfLet"
+// Item 3: Def containing LetTup -> IncDec -> Tuple
+let s_item3 := s_items.tail.tail.tail.head
+let t3_pay := s_item3.snd
+let t3_tv := t3_pay.snd
+let t3_lam := t3_tv.snd
+let t3_lam_pay := t3_lam.snd
+let tup_body := t3_lam_pay.snd
+test tup_body.fst = "LetTup"
+let tup_vb := tup_body.snd
+let tup_rest := tup_vb.snd
+let inc_node := tup_rest.snd
+test inc_node.fst = "IncDec"
+let inc_pay := inc_node.snd
+let inc_op_b := inc_pay.snd
+let tup_node := inc_op_b.snd
+test tup_node.fst = "Tuple"
+
+// Desugaring surface items matches `parse_disp_source` identically
+let full_parsed := parse_disp_source(surface_src)
+test full_parsed.fst = "Ok"
+test desugar_front_items(s_items) = full_parsed.snd
