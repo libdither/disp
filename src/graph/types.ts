@@ -102,6 +102,18 @@ export interface TermNode {
   label?: string
 }
 
+/// Canonical portable payload stored inside a `ViewCodeNode` with `target: "x86-64"`.
+export interface X86ViewCode {
+  kind: "x86-64-tree" | "x86-64-word"
+  /** Base64-encoded x86-64 machine code emitted by `lib/x86/{emit,fo_x86}.disp`. */
+  bytesB64: string
+  /** Serialized Disp ternary strings for `tconsts` (hydrated into arena handles on load). */
+  tconstsTernary?: string[]
+  memWords?: number
+  tactic?: string
+  cpuId?: string
+}
+
 export interface ViewCodeNode {
   kind: "view_code"
   id: NodeId

@@ -294,6 +294,8 @@ interface WasmSessionNative {
   wasmMeasureTree(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
   wasmMeasureTreeMemo?(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
   registerWasmMorphism(spec: number, prog: number, arity: number): boolean
+  registerX86Morphism?(spec: number, code: Buffer, tconsts: number[], arity: number, isTree?: boolean | null, memWords?: number | null, useMemo?: boolean | null): boolean
+  registerX86MorphismDisp?(spec: number, bytesHandle: number, tconstsHandle: number, arity: number, useMemo?: boolean | null): boolean
   clearWasmMorphisms(): void
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts | null): WasmEgraphResult | null
   wasmCounters(): number[]
@@ -364,6 +366,23 @@ export interface WasmEvalSession extends Session<number> {
   /// `spec`'s tree as it is for reflection; a run that does not finish reduces `spec` instead.
   /// Under `strictKernel`, returns `false` unless `certKind === "kernel-certified"`.
   registerWasmMorphism(spec: number, prog: number, arity: number, certKind?: MorphismCertKind): boolean
+  /// Answer `spec`'s saturated applications (`arity` 1..=8) with native x86-64 machine code
+  /// (zero Cranelift/Wasm), leaving `spec`'s tree untouched for reflection. Enforces `strictKernel`.
+  registerX86Morphism?(
+    spec: number,
+    code: Uint8Array,
+    tconsts: number[],
+    arity: number,
+    opts?: { isTree?: boolean; memWords?: number; useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean
+  /// Decode Disp `(bytesHandle, tconstsHandle)` from `lib/x86/fo_x86.disp` and register directly as `spec`'s x86 morphism.
+  registerX86MorphismDisp?(
+    spec: number,
+    bytesHandle: number,
+    tconstsHandle: number,
+    arity: number,
+    opts?: { useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean
   clearWasmMorphisms(): void
   /// Optimize `prog` via `egg 0.11` equality saturation + stack peepholes; returns optimized handle & proof explanations.
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null
@@ -574,6 +593,38 @@ class WasmEvalSessionImpl implements WasmEvalSession {
   registerWasmMorphism(spec: number, prog: number, arity: number, certKind: MorphismCertKind = "bounded-exhaustive"): boolean {
     if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
     return this.#s.registerWasmMorphism(spec, prog, arity)
+  }
+  registerX86Morphism(
+    spec: number,
+    code: Uint8Array,
+    tconsts: number[],
+    arity: number,
+    opts?: { isTree?: boolean; memWords?: number; useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean {
+    if (!this.#s.registerX86Morphism) return false
+    const certKind = opts?.certKind ?? "bounded-exhaustive"
+    if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
+    return this.#s.registerX86Morphism(
+      spec,
+      Buffer.from(code),
+      tconsts,
+      arity,
+      opts?.isTree ?? true,
+      opts?.memWords ?? 0,
+      opts?.useMemo ?? false,
+    )
+  }
+  registerX86MorphismDisp(
+    spec: number,
+    bytesHandle: number,
+    tconstsHandle: number,
+    arity: number,
+    opts?: { useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean {
+    if (!this.#s.registerX86MorphismDisp) return false
+    const certKind = opts?.certKind ?? "bounded-exhaustive"
+    if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
+    return this.#s.registerX86MorphismDisp(spec, bytesHandle, tconstsHandle, arity, opts?.useMemo ?? false)
   }
   clearWasmMorphisms(): void { this.#s.clearWasmMorphisms() }
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null {

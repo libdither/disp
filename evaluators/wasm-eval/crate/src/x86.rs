@@ -589,70 +589,100 @@ pub fn exec_x86_64(
     }
 }
 
-/// Execute emitted x86-64 machine code against a live Disp `Arena` (`lib/x86/fo_x86.disp` ABI).
-///
-/// Entry convention: `extern "C" fn(ctx: *mut X86TreeCtx, args_ptr: *const u64) -> u64`.
-/// Returns `(status, value_handle, exec_ns)` after verifying the returned handle is live in `arena`.
-pub(crate) fn exec_x86_tree_fn(
-    arena: &mut Arena,
-    code: &[u8],
-    tconsts: &[u64],
-    args: &[u64],
-    mem: &mut [u64],
-    reps: u32,
-    use_memo: bool,
-) -> Result<X86TreeExecResult, String> {
-    if code.is_empty() {
-        return Err("x86_64 tree runner: empty machine-code buffer".into());
-    }
-    if code.len() > MAX_CODE_BYTES {
-        return Err(format!(
-            "x86_64 tree runner: code size {} exceeds {} byte limit",
-            code.len(),
-            MAX_CODE_BYTES
-        ));
-    }
-    let live_count = arena.node_count() as u64;
-    for &h in args.iter().chain(tconsts.iter()) {
-        if h == 0 || h >= live_count {
+/// Persistent W^X-mapped x86-64 machine-code handle reused across native morphism invocations
+/// (zero `mmap`/`mprotect`/`munmap` overhead per call).
+pub(crate) struct MappedX86 {
+    #[cfg(all(target_arch = "x86_64", unix))]
+    inner: posix::MappedExec,
+}
+
+impl MappedX86 {
+    pub(crate) fn new(code: &[u8]) -> Result<Self, String> {
+        if code.is_empty() {
+            return Err("x86_64 runner: empty machine-code buffer".into());
+        }
+        if code.len() > MAX_CODE_BYTES {
             return Err(format!(
-                "x86_64 tree runner: invalid arena handle {h} (node_count={live_count})"
+                "x86_64 runner: code size {} exceeds {} byte limit",
+                code.len(),
+                MAX_CODE_BYTES
             ));
+        }
+        #[cfg(all(target_arch = "x86_64", unix))]
+        {
+            Ok(MappedX86 {
+                inner: posix::MappedExec::new(code)?,
+            })
+        }
+        #[cfg(not(all(target_arch = "x86_64", unix)))]
+        {
+            Err("x86_64 runner: native execution requires an x86_64 Unix host".into())
         }
     }
 
-    #[cfg(all(target_arch = "x86_64", unix))]
-    {
-        let mapped = posix::MappedExec::new(code)?;
-        let f = mapped.as_tree_fn();
-        let false_id = arena.stem(LEAF_ID) as u64;
-        let mut memo_map = CallMemo::default();
-        let dummy_arg = LEAF_ID as u64;
-        let args_ptr = if args.is_empty() {
-            &dummy_arg as *const u64
-        } else {
-            args.as_ptr()
-        };
-        let tconsts_ptr = if tconsts.is_empty() {
-            &dummy_arg as *const u64
-        } else {
-            tconsts.as_ptr()
-        };
-        let (mem_ptr, mem_len) = if mem.is_empty() {
-            (std::ptr::null_mut(), 0u64)
-        } else {
-            (mem.as_mut_ptr(), mem.len() as u64)
-        };
+    /// Invoke mapped word-ABI function (`RDI..RCX = args[0..4]`, `R8 = mem`, `R9 = len`) -> `RAX`.
+    #[inline]
+    pub(crate) fn call_word(&self, args: &[u64], mem: &mut [u64]) -> Result<u64, String> {
+        #[cfg(all(target_arch = "x86_64", unix))]
+        {
+            let f = self.inner.as_fn();
+            let a0 = args.first().copied().unwrap_or(0);
+            let a1 = args.get(1).copied().unwrap_or(0);
+            let a2 = args.get(2).copied().unwrap_or(0);
+            let a3 = args.get(3).copied().unwrap_or(0);
+            let ptr = if mem.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                mem.as_mut_ptr()
+            };
+            Ok(f(a0, a1, a2, a3, ptr, mem.len() as u64))
+        }
+        #[cfg(not(all(target_arch = "x86_64", unix)))]
+        {
+            let _ = (args, mem);
+            Err("x86_64 runner: native execution requires an x86_64 Unix host".into())
+        }
+    }
 
-        let runs = reps.max(1);
-        let mut last_ret = LEAF_ID as u64;
-        let mut last_status = 0u64;
-
-        let t0 = Instant::now();
-        for _ in 0..runs {
-            if use_memo {
-                memo_map.clear();
+    /// Invoke mapped tree-arena function (`RDI = *mut X86TreeCtx`, `RSI = *const u64 args`) -> `(status, handle)`.
+    #[inline]
+    pub(crate) fn call_tree(
+        &self,
+        arena: &mut Arena,
+        tconsts: &[u64],
+        args: &[u64],
+        mem: &mut [u64],
+        use_memo: bool,
+    ) -> Result<(u64, u32), String> {
+        let live_count = arena.node_count() as u64;
+        for &h in args.iter().chain(tconsts.iter()) {
+            if h == 0 || h >= live_count {
+                return Err(format!(
+                    "x86_64 tree runner: invalid arena handle {h} (node_count={live_count})"
+                ));
             }
+        }
+        #[cfg(all(target_arch = "x86_64", unix))]
+        {
+            let f = self.inner.as_tree_fn();
+            let false_id = arena.stem(LEAF_ID) as u64;
+            let mut memo_map = CallMemo::default();
+            let dummy_arg = LEAF_ID as u64;
+            let args_ptr = if args.is_empty() {
+                &dummy_arg as *const u64
+            } else {
+                args.as_ptr()
+            };
+            let tconsts_ptr = if tconsts.is_empty() {
+                &dummy_arg as *const u64
+            } else {
+                tconsts.as_ptr()
+            };
+            let (mem_ptr, mem_len) = if mem.is_empty() {
+                (std::ptr::null_mut(), 0u64)
+            } else {
+                (mem.as_mut_ptr(), mem.len() as u64)
+            };
             let tree = unsafe {
                 if use_memo {
                     TreeCtx::new_with_memo(arena as *mut Arena, &mut memo_map as *mut CallMemo)
@@ -675,37 +705,57 @@ pub(crate) fn exec_x86_tree_fn(
                 mem_len,
                 false_id,
             };
-            last_ret = f(&mut ctx as *mut X86TreeCtx, args_ptr);
-            last_status = ctx.status_out;
-        }
-        let elapsed_ns = t0.elapsed().as_secs_f64() * 1e9 / (runs as f64);
-
-        let after_count = arena.node_count() as u64;
-        if last_status == 0 {
-            if last_ret == 0 || last_ret >= after_count {
-                return Err(format!(
-                    "x86_64 tree runner: returned invalid arena handle {last_ret} (node_count={after_count})"
-                ));
+            let ret = f(&mut ctx as *mut X86TreeCtx, args_ptr);
+            let status = ctx.status_out;
+            if status == 0 {
+                let after_count = arena.node_count() as u64;
+                if ret == 0 || ret >= after_count {
+                    return Err(format!(
+                        "x86_64 tree runner: returned invalid arena handle {ret} (node_count={after_count})"
+                    ));
+                }
+                Ok((0, ret as u32))
+            } else {
+                Ok((status, LEAF_ID))
             }
-            Ok(X86TreeExecResult {
-                status: 0,
-                value_handle: last_ret as u32,
-                exec_ns: elapsed_ns,
-            })
-        } else {
-            Ok(X86TreeExecResult {
-                status: last_status,
-                value_handle: LEAF_ID,
-                exec_ns: elapsed_ns,
-            })
+        }
+        #[cfg(not(all(target_arch = "x86_64", unix)))]
+        {
+            let _ = (mem, use_memo);
+            Err("x86_64 tree runner: native execution requires an x86_64 Unix host".into())
         }
     }
+}
 
-    #[cfg(not(all(target_arch = "x86_64", unix)))]
-    {
-        let _ = (mem, reps, use_memo);
-        Err("x86_64 tree runner: native execution requires an x86_64 Unix host".into())
+/// Execute emitted x86-64 machine code against a live Disp `Arena` (`lib/x86/fo_x86.disp` ABI).
+///
+/// Entry convention: `extern "C" fn(ctx: *mut X86TreeCtx, args_ptr: *const u64) -> u64`.
+/// Returns `(status, value_handle, exec_ns)` after verifying the returned handle is live in `arena`.
+pub(crate) fn exec_x86_tree_fn(
+    arena: &mut Arena,
+    code: &[u8],
+    tconsts: &[u64],
+    args: &[u64],
+    mem: &mut [u64],
+    reps: u32,
+    use_memo: bool,
+) -> Result<X86TreeExecResult, String> {
+    let mapped = MappedX86::new(code)?;
+    let runs = reps.max(1);
+    let mut last_status = 0u64;
+    let mut last_handle = LEAF_ID;
+    let t0 = Instant::now();
+    for _ in 0..runs {
+        let (st, h) = mapped.call_tree(arena, tconsts, args, mem, use_memo)?;
+        last_status = st;
+        last_handle = h;
     }
+    let elapsed_ns = t0.elapsed().as_secs_f64() * 1e9 / (runs as f64);
+    Ok(X86TreeExecResult {
+        status: last_status,
+        value_handle: last_handle,
+        exec_ns: elapsed_ns,
+    })
 }
 
 fn median_sorted(xs: &[f64]) -> f64 {
@@ -1345,5 +1395,52 @@ mod tests {
         };
         let err = bench_x86_cycles(&loop_code, &[], &[], &opts).unwrap_err();
         assert!(err.contains("timeout"), "expected timeout error, got: {err}");
+    }
+
+    #[test]
+    #[cfg(all(target_arch = "x86_64", unix))]
+    fn x86_morphism_dispatches_natively_and_falls_back_on_trap() {
+        // 2-arg tree morphism: calls `ctx.fn_mk_fork(ctx, a0, a1)` (reversing args vs K)
+        let mk_fork_code = [
+            0x48, 0x83, 0xec, 0x08,             // sub rsp, 8
+            0x48, 0x8b, 0x56, 0x08,             // mov rdx, [rsi + 8]
+            0x48, 0x8b, 0x36,                   // mov rsi, [rsi + 0]
+            0xff, 0x97, 0x38, 0x00, 0x00, 0x00, // call [rdi + 56] (rt_mk_fork)
+            0x48, 0x83, 0xc4, 0x08,             // add rsp, 8
+            0xc3,                               // ret
+        ];
+        // Trapping 1-arg morphism: sets `ctx.status_out = 1` at `[rdi + 104]` and returns 1
+        let trap_code = [
+            0x48, 0xc7, 0x47, 0x68, 0x01, 0x00, 0x00, 0x00, // mov qword ptr [rdi + 104], 1
+            0x48, 0xc7, 0xc0, 0x01, 0x00, 0x00, 0x00,       // mov rax, 1
+            0xc3,                                           // ret
+        ];
+
+        let mut arena = Arena::new();
+        let s = arena.stem(LEAF_ID);
+        let spec = arena.fork(LEAF_ID, s); // K s (normally ignores 2nd arg, returns s)
+        let orig_node_is_fork = matches!(arena.node(spec), Node::Fork(l, r) if l == LEAF_ID && r == s);
+        assert!(orig_node_is_fork);
+
+        assert!(arena.register_x86_morphism_bytes(spec, &mk_fork_code, &[], 2, true, 0, false));
+        // Reflection untouched!
+        assert!(matches!(arena.node(spec), Node::Fork(l, r) if l == LEAF_ID && r == s));
+
+        let mut budget = 1000i64;
+        let partial = arena.reduce(spec, LEAF_ID, &mut budget).ok().unwrap();
+        assert!(matches!(arena.node(partial), Node::Susp(_, _)));
+        let hits0 = arena.morphisms.hits;
+        let res = arena.reduce(partial, s, &mut budget).ok().unwrap();
+        assert!(matches!(arena.node(res), Node::Fork(l, r) if l == LEAF_ID && r == s));
+        assert_eq!(arena.morphisms.hits, hits0 + 1);
+
+        // Trap fallback: `spec2 = Fork(Leaf, s2)` (K s2) — x86 morphism traps, reducer falls back to `K s2 arg = s2`
+        let s2 = arena.stem(s);
+        let spec2 = arena.fork(LEAF_ID, s2);
+        assert!(arena.register_x86_morphism_bytes(spec2, &trap_code, &[], 1, true, 0, false));
+        let fb0 = arena.morphisms.fallbacks;
+        let fb_res = arena.reduce(spec2, LEAF_ID, &mut budget).ok().unwrap();
+        assert_eq!(fb_res, s2);
+        assert_eq!(arena.morphisms.fallbacks, fb0 + 1);
     }
 }

@@ -17,6 +17,7 @@ import type { Decl } from "../elab/driver.js"
 import { parseProgram } from "../compile.js"
 import { B } from "../elab/state.js"
 import type { WasmEvalSession } from "../eval/wasm-eval.js"
+import { compileDispFilesToX86Store } from "../x86/backend.js"
 import { autoCompileDispFiles } from "../../evaluators/wasm-eval/flywheel/auto-compile.js"
 
 const FRONTEND_BARREL = pathResolve("lib/frontend/frontend.disp")
@@ -190,17 +191,19 @@ export function createNativeFrontendFromExports(
 }
 
 export interface LoadNativeFrontendOptions {
-  /** Compile hot `lib/frontend/` exports to Wasm-0/1 morphisms when running on `wasm-eval` (default: true). */
+  /** Compile hot `lib/frontend/` exports to Wasm-0/1 morphisms when running on `wasm-eval` (default: `!accelerateX86`). */
   accelerateWasm?: boolean
+  /** Compile hot `lib/frontend/` exports directly to native x86-64 morphisms via `lib/x86/fo_x86.disp` (zero Cranelift). */
+  accelerateX86?: boolean
   /** Path to `lib/frontend/frontend.disp` (defaults to repo barrel). */
   barrelPath?: string
 }
 
 /**
  * Load Stage-0 of the native Disp frontend (`lib/frontend/frontend.disp`) into `session`.
- * When `session` is a `wasm-eval` session and `accelerateWasm` is true, compiles the hot
- * first-order frontend entrypoints via the Flywheel and registers them on the session so
- * Stage-1 / Stage-2 self-compilation executes at native Wasm/JIT speed.
+ * When `session` is a `wasm-eval` session and `accelerateX86` or `accelerateWasm` is enabled,
+ * compiles the hot first-order frontend entrypoints and registers them as persistent native
+ * x86-64 or Wasm morphisms so Stage-1 / Stage-2 self-compilation runs at native speed.
  */
 export function loadNativeFrontend(
   session: Session<Tree>,
@@ -208,23 +211,38 @@ export function loadNativeFrontend(
 ): NativeFrontendRuntime {
   const barrel = opts.barrelPath ?? FRONTEND_BARREL
   const accelerated: string[] = []
-  const wantWasm = opts.accelerateWasm ?? true
+  const wantX86 = opts.accelerateX86 ?? false
+  const wantWasm = opts.accelerateWasm ?? !wantX86
+  const hotFiles = [
+    "lib/frontend/cir.disp",
+    "lib/frontend/bracket.disp",
+    "lib/frontend/readback.disp",
+    "lib/frontend/expr.disp",
+    "lib/frontend/parse.disp",
+    "lib/frontend/module.disp",
+  ].map(f => pathResolve(f))
 
   // Compile hot first-order entrypoints FIRST (before `parseProgram(barrel)` populates
   // the session module cache, which would otherwise skip `onItem` callbacks).
-  if (wantWasm && "registerWasmMorphism" in session) {
+  if (wantX86 && "registerX86Morphism" in session) {
+    const wasmSess = session as unknown as WasmEvalSession
+    if (!wasmSess.strictKernel && wasmSess.x86Supported?.()) {
+      const compiled = compileDispFilesToX86Store(wasmSess, hotFiles, {
+        raw: true,
+        filterNames: new Set(HOT_WASM_FNS),
+        register: true,
+        certKind: "bounded-exhaustive",
+      })
+      for (const fn of compiled.compiled) {
+        if (fn.registered) accelerated.push(`${fn.name}@x86`)
+      }
+    }
+  } else if (wantWasm && "registerWasmMorphism" in session) {
     const wasmSess = session as unknown as WasmEvalSession
     if (!wasmSess.strictKernel) {
       const compiled = autoCompileDispFiles(
         wasmSess,
-        [
-          "lib/frontend/cir.disp",
-          "lib/frontend/bracket.disp",
-          "lib/frontend/readback.disp",
-          "lib/frontend/expr.disp",
-          "lib/frontend/parse.disp",
-          "lib/frontend/module.disp",
-        ].map(f => pathResolve(f)),
+        hotFiles,
         {
           raw: true,
           filterNames: new Set(HOT_WASM_FNS),

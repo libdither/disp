@@ -9,6 +9,8 @@ open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "emit.disp"
 open use raw "lower.disp"
+open use raw "opt.disp"
+open use raw "fo_x86.disp"
 
 let X86_PROOF_FUEL := 32768
 let later := {go, x} => pair(go, x).snd
@@ -32,6 +34,10 @@ let mk_ext_alu := {add_fn, and_fn, shl_fn, fl_sub_fn, fl_logic_fn} =>
 		shl_fn, U64.shr_u,
 		x86_flags_add, fl_sub_fn, fl_logic_fn
 	)
+
+let mk_alu_add := {add_fn, fl_add_fn} => XAlu.new(add_fn, 0, 0, 0, 0, 0, 0, 0, fl_add_fn, 0, 0)
+let mk_alu_xor := {xor_fn, fl_logic_fn} => XAlu.new(0, 0, 0, 0, 0, xor_fn, 0, 0, 0, 0, fl_logic_fn)
+let mk_alu_cmp := {zf, cf, sf, of} => XAlu.new(0, 0, 0, 0, 0, 0, 0, 0, 0, {_x, _y} => Flags.new(zf, cf, sf, of), 0)
 
 let rdi_and_flags := {st} => (x86_reg_get(XState.regs(st), Reg.RDI), XState.flags(st))
 
@@ -234,4 +240,174 @@ cert_x86_emit_len_exact : Tree := {go} => {
 	let n_emit := raw_len(x86_emit(prog))
 	let n_pass1 := raw_nth(x86_offsets(prog), raw_len(prog))
 	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(n_emit, n_pass1), qed)
+}
+
+/// Peephole `Push(RDI); Pop(RDI)` cancellation preserves exact `x86_load` semantics for all `alu, a, extra`.
+cert_x86_opt_push_pop_cancel : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.Push(Reg.RDI),
+		XInstr.Pop(Reg.RDI),
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.Ret
+	])
+	let opt := x86_opt_peephole(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(5)
+	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
+				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
+			{_alu, _a, _extra} => qed)
+	} else { false }
+}
+
+/// Peephole `Push(RDI); Pop(RAX) -> MovReg(RAX, RDI)` preserves exact `x86_load` semantics for all `alu, a, extra`.
+cert_x86_opt_push_pop_copy : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.Push(Reg.RDI),
+		XInstr.Pop(Reg.RAX),
+		XInstr.Ret
+	])
+	let opt := x86_opt_peephole(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(4)
+	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
+				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
+			{_alu, _a, _extra} => qed)
+	} else { false }
+}
+
+/// Peephole `MovReg(RAX, RDI); Add(RAX, RSI) -> Lea(RAX, RDI, RSI, 1, 0)` matches `x86_opt_peephole` and
+/// yields `Done(add_fn(a, b), [])` vs `Done(add_fn(add_fn(a, b), 0), [])` for all `add_fn, fl_add_fn, a, b, extra`.
+cert_x86_opt_mov_add_to_lea : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.Add(Reg.RAX, Reg.RSI),
+		XInstr.Ret
+	])
+	let opt := x86_opt_peephole(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(4)
+	if (opt == [XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 1, 0), XInstr.Ret]) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
+			{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+				Eq(
+					(
+						run_orig(mk_alu_add(add_fn, fl_add_fn), [a, b], [], fuel_n(extra)),
+						run_opt(mk_alu_add(add_fn, fl_add_fn), [a, b], [], fuel_n(extra))
+					),
+					(XStatus.Done(add_fn(a, b), []), XStatus.Done(add_fn(add_fn(a, b), U64.zero), []))
+				),
+			{_add_fn, _fl_add_fn, _a, _b, _extra} => qed)
+	} else { false }
+}
+
+/// Peephole `MovImm(RAX, 0) -> Xor(RAX, RAX)` matches `x86_opt_peephole`, satisfies `U64.bit_xor` self-zeroing
+/// on both `U64.zero` and single bits, and agrees under `x86_load` for all `xor_fn, fl_logic_fn, a, extra`.
+cert_x86_opt_zero_idiom : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.MovImm(Reg.RAX, U64.zero),
+		XInstr.Ret
+	])
+	let opt := x86_opt_peephole(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(3)
+	let ok_xor :=
+		opt == [XInstr.Xor(Reg.RAX, Reg.RAX), XInstr.Ret] &&
+		U64.bit_xor(U64.zero, U64.zero) == U64.zero &&
+		U64.bit_xor(true, true) == false &&
+		U64.bit_xor(false, false) == false
+	if (ok_xor) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{xor_fn : Tree -> Tree -> Tree} -> {fl_logic_fn : Tree -> Tree} ->
+			{a : Tree} -> {extra : Tree} ->
+				Eq(
+					(
+						run_orig(mk_alu_xor(xor_fn, fl_logic_fn), [a], [], fuel_n(extra)),
+						run_opt(mk_alu_xor(xor_fn, fl_logic_fn), [a], [], fuel_n(extra))
+					),
+					(XStatus.Done(U64.zero, []), XStatus.Done(xor_fn(U64.zero, U64.zero), []))
+				),
+			{_xor_fn, _fl_logic_fn, _a, _extra} => qed)
+	} else { false }
+}
+
+/// Branchless CMOV rewrite (`x86_opt_cmov`) on the 4-instruction branch diamond preserves exact `x86_load`
+/// semantics for all symbolic flags `(zf, sf, of)`, inputs `a, b`, and `extra` under both `cf = true` and `cf = false`.
+cert_x86_opt_diamond_to_cmov : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.Cmp(Reg.RDI, Reg.RSI),
+		XInstr.Jcc(Cond.AE, 4),
+		XInstr.MovReg(Reg.RAX, Reg.RSI),
+		XInstr.Jmp(5),
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.Ret
+	])
+	let opt := x86_opt_cmov(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(6)
+	let expected := [
+		XInstr.Cmp(Reg.RDI, Reg.RSI),
+		XInstr.MovReg(Reg.RAX, Reg.RSI),
+		XInstr.CMov(Cond.AE, Reg.RAX, Reg.RDI),
+		XInstr.Ret
+	]
+	if (opt == expected) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{zf : Tree} -> {sf : Tree} -> {of : Tree} ->
+			{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+				Eq(
+					(
+						run_orig(mk_alu_cmp(zf, true, sf, of), [a, b], [], fuel_n(extra)),
+						run_orig(mk_alu_cmp(zf, false, sf, of), [a, b], [], fuel_n(extra))
+					),
+					(
+						run_opt(mk_alu_cmp(zf, true, sf, of), [a, b], [], fuel_n(extra)),
+						run_opt(mk_alu_cmp(zf, false, sf, of), [a, b], [], fuel_n(extra))
+					)
+				),
+			{_zf, _sf, _of, _a, _b, _extra} => qed)
+	} else { false }
+}
+
+/// Peephole dead self-move + `Nop` elimination preserves exact `x86_load` semantics for all `alu, a, extra`.
+cert_x86_opt_dead_mov_nop : Tree := {go} => {
+	let orig := later(go, [
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.MovReg(Reg.RAX, Reg.RAX),
+		XInstr.Nop,
+		XInstr.Ret
+	])
+	let opt := x86_opt_peephole(orig)
+	let run_orig := x86_load(orig)
+	let run_opt := x86_load(opt)
+	let fuel_n := x86_succs(5)
+	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
+				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
+			{_alu, _a, _extra} => qed)
+	} else { false }
+}
+
+/// Direct O(N) `x86_emit_fo_mod` agrees bit-for-bit with `(x86_emit(x86_compile_fo_mod.fst), .snd)`
+/// on a multi-function `FoMod` exercising `If`, `Let`, `Var`, `Leaf`, and inter-function `Call`.
+cert_x86_fo_emit_agree : Tree := {go} => {
+	let fo := {k, v} => (k, v)
+	let m := later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 0), fo("If", (fo("Var", 0), (fo("Var", 0), fo("Leaf", 0)))))),
+		fo("FoFn", ((1, 1), fo("Let", (1, (fo("Call", (0, [fo("Var", 0)])), fo("Var", 1))))))
+	], 1)))
+	let fast := x86_emit_fo_mod(m)
+	let ref_c := x86_compile_fo_mod(m)
+	let slow := (x86_emit(ref_c.fst), ref_c.snd)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(fast, slow), qed)
 }

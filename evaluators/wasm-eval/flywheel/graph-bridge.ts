@@ -7,7 +7,7 @@
 
 import type { Session } from "../../../src/eval/types.js"
 import type { Tree } from "../../../src/eval/eager.js"
-import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
+import type { WasmEvalSession, X86BenchOpts } from "../../../src/eval/wasm-eval.js"
 import type { WFunc, WModule } from "./ast.js"
 import {
   optimizeDispTerm,
@@ -20,6 +20,8 @@ import {
   computeNodeId,
   createSessionRunner,
   createWasmJitRunner,
+  createX86NativeRunner,
+  decodeNatHandle,
   optimizeTermInGraph,
   type CodecNode,
   type GraphStore,
@@ -27,6 +29,8 @@ import {
   type NodeId,
   type OptimizeTermReport,
   type ViewCodeNode,
+  type ViewMetrics,
+  type X86ViewCode,
 } from "../../../src/graph/index.js"
 
 export interface EgraphBridgeOpts<H> {
@@ -156,4 +160,171 @@ export function runWasmCandidatesIntoGraph(
       }
     },
   })
+}
+
+export interface X86BridgeCandidate {
+  label: string
+  code: X86ViewCode
+  codec?: CodecNode | null
+  certName?: string
+  metrics?: Partial<ViewMetrics>
+  benchArgs?: readonly bigint[]
+  benchMemInit?: readonly bigint[]
+  benchOpts?: X86BenchOpts
+}
+
+export interface X86BridgeOpts {
+  specName: string
+  specNodeId: NodeId
+  specMachineId: NodeId
+  /** Model machine ID recorded on emitted `refines` edges (e.g. `seeded.machines.dispX86Exec.id`). */
+  x86MachineId: NodeId
+  /** Optional external execution anchor machine ID to bind in `registry` (e.g. `seeded.machines.extX86Native.id`). */
+  execMachineId?: NodeId
+  metaCheckerId: NodeId
+  arity: number
+  candidates: readonly X86BridgeCandidate[]
+  testTuples: readonly (readonly Tree[])[]
+  /** Measure real hardware cycles via `x86BenchCycles` on surviving `"x86-64-word"` candidates (default: true). */
+  measureCycles?: boolean
+}
+
+/// Feed native x86-64 candidate programs (`X86ViewCode`, either `"x86-64-tree"` or `"x86-64-word"`)
+/// directly into `optimizeTermInGraph` using `createX86NativeRunner`:
+///   - Red-team falsifies buggy candidates on `testTuples` and persists counterexamples.
+///   - Blue-team certifies surviving candidates with acyclic `ProvedBy` edges.
+///   - Surviving `"x86-64-word"` candidates are optionally benchmarked on real silicon (`x86BenchCycles`)
+///     and ranked by `x86Cycles ?? x86SimCycles ?? jitNs ?? x86Bytes`.
+export function runX86CandidatesIntoGraph(
+  store: GraphStore,
+  registry: HostRegistry,
+  wasmSession: WasmEvalSession,
+  opts: X86BridgeOpts,
+): OptimizeTermReport {
+  const session = wasmSession as unknown as Session<Tree>
+  const x86Runner = createX86NativeRunner(wasmSession)
+  registry.bindKey(x86Runner)
+  if (opts.execMachineId && !registry.hasMachine(store, opts.execMachineId)) {
+    registry.bind(opts.execMachineId, x86Runner)
+  }
+  if (!registry.hasMachine(store, opts.specMachineId)) {
+    registry.bind(opts.specMachineId, createSessionRunner("x86-ref-session", session))
+  }
+
+  const cpuId = wasmSession.x86CpuInfo?.()?.cpuId
+  const candByViewId = new Map<NodeId, { cand: X86BridgeCandidate; bytes: Uint8Array }>()
+
+  const proposals = opts.candidates.map(c => {
+    const bytes = new Uint8Array(Buffer.from(c.code.bytesB64, "base64"))
+    const viewNode: ViewCodeNode = store.putNode({
+      kind: "view_code",
+      id: computeNodeId("view:x86-64", { specName: opts.specName, label: c.label, code: c.code }),
+      target: "x86-64",
+      tier: 2,
+      arity: opts.arity,
+      code: c.code,
+      label: `${opts.specName}@x86-64(${c.label})`,
+    })
+    candByViewId.set(viewNode.id, { cand: c, bytes })
+    const metrics: ViewMetrics = {
+      x86Bytes: bytes.length,
+      ...(cpuId ? { x86CpuId: cpuId } : {}),
+      ...(c.metrics ?? {}),
+    }
+    return {
+      label: c.label,
+      node: viewNode,
+      machineId: opts.x86MachineId,
+      codec: c.codec ?? null,
+      metrics,
+      evalArgs: (args: readonly Tree[]) => x86Runner.exec(viewNode, args, session, store, c.codec ?? null),
+    }
+  })
+
+  const scoreFn = (m: ViewMetrics) => m.x86Cycles ?? m.x86SimCycles ?? m.jitNs ?? m.x86Bytes ?? null
+
+  const report = optimizeTermInGraph(store, registry, session, {
+    specName: opts.specName,
+    specNodeId: opts.specNodeId,
+    specMachineId: opts.specMachineId,
+    testTuples: opts.testTuples,
+    candidates: proposals,
+    score: scoreFn,
+    certify: cand => {
+      const orig = opts.candidates.find(c => c.label === cand.label)
+      if (!orig?.certName) return null
+      return {
+        metaCheckerId: opts.metaCheckerId,
+        verifiedByKernelHash: store.kernelHash,
+        certName: orig.certName,
+      }
+    },
+  })
+
+  // Measure real hardware cycles only on Red-team-verified surviving word candidates
+  if (opts.measureCycles !== false && wasmSession.x86BenchCycles && wasmSession.x86Supported?.()) {
+    let anyMeasured = false
+    for (const edgeId of report.survivingEdges) {
+      const edge = store.getEdge(edgeId)
+      if (!edge) continue
+      const entry = candByViewId.get(edge.src)
+      if (!entry || entry.cand.code.kind !== "x86-64-word") continue
+
+      let benchWords: bigint[] | null = entry.cand.benchArgs ? [...entry.cand.benchArgs] : null
+      if (!benchWords && opts.testTuples.length > 0) {
+        const lastTuple = opts.testTuples[opts.testTuples.length - 1]!
+        const decoded: bigint[] = []
+        let allNat = true
+        for (const a of lastTuple) {
+          const n = decodeNatHandle(session, a)
+          if (n === null) { allNat = false; break }
+          decoded.push(n)
+        }
+        if (allNat) benchWords = decoded
+      }
+      if (!benchWords) continue
+
+      const memInit = entry.cand.benchMemInit
+        ? [...entry.cand.benchMemInit]
+        : (entry.cand.code.memWords && entry.cand.code.memWords > 0
+            ? Array<bigint>(entry.cand.code.memWords).fill(0n)
+            : [])
+      const bench = wasmSession.x86BenchCycles(
+        entry.bytes,
+        benchWords,
+        memInit,
+        entry.cand.benchOpts ?? { warmup: 8, samples: 11, alignOffsets: [0, 16] },
+      )
+      edge.metrics = {
+        ...(edge.metrics ?? {}),
+        x86Cycles: Math.round(bench.medianCycles * 100) / 100,
+        x86CpuId: bench.cpuId,
+      }
+      store.putEdge(edge)
+      anyMeasured = true
+    }
+
+    if (anyMeasured) {
+      const certSet = new Set(report.certifiedEdges)
+      const preferCert = certSet.size > 0
+      let bestEdgeId: NodeId | null = null
+      let bestScore: number | null = null
+      for (const edgeId of report.survivingEdges) {
+        if (preferCert && !certSet.has(edgeId)) continue
+        const edge = store.getEdge(edgeId)
+        if (!edge?.metrics) continue
+        const sc = scoreFn(edge.metrics)
+        if (sc !== null && Number.isFinite(sc) && (bestScore === null || sc < bestScore)) {
+          bestScore = sc
+          bestEdgeId = edgeId
+        }
+      }
+      if (bestEdgeId !== null) {
+        report.bestEdgeId = bestEdgeId
+        report.bestScore = bestScore
+      }
+    }
+  }
+
+  return report
 }

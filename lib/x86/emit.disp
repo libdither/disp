@@ -232,23 +232,70 @@ raw let x86_len_u64 := {n} =>
 		_ => U64.of_nat(n),
 	}
 
-raw let rec x86_off_nth := {xs, n} =>
-	if (is_zero(n)) { xs.head }
+raw let x86_take4 := {xs} =>
+	match xs {
+		[] => (((U64.zero, U64.zero), (U64.zero, U64.zero)), []),
+		[e0, ...r0] =>
+			match r0 {
+				[] => (((e0, U64.zero), (U64.zero, U64.zero)), []),
+				[e1, ...r1] =>
+					match r1 {
+						[] => (((e0, e1), (U64.zero, U64.zero)), []),
+						[e2, ...r2] =>
+							match r2 {
+								[] => (((e0, e1), (e2, U64.zero)), []),
+								[e3, ...r3] => (((e0, e1), (e2, e3)), r3),
+							},
+					},
+			},
+	}
+
+raw let rec x86_chunk16 := {xs, acc_rev} =>
+	if (xs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (q0, r0) := x86_take4(xs)
+		let (q1, r1) := x86_take4(r0)
+		let (q2, r2) := x86_take4(r1)
+		let (q3, r3) := x86_take4(r2)
+		x86_chunk16(r3, [((q0, q1), (q2, q3)), ...acc_rev])
+	}
+
+raw let x86_chunk4_at := {q, n} => {
+	let (p01, p23) := q
+	if (is_zero(n)) { p01.fst }
 	else {
 		let n1 := nat_pred(n)
-		let x1 := xs.tail
-		if (is_zero(n1)) { x1.head }
-		else {
-			let n2 := nat_pred(n1)
-			let x2 := x1.tail
-			if (is_zero(n2)) { x2.head }
-			else {
-				let n3 := nat_pred(n2)
-				let x3 := x2.tail
-				if (is_zero(n3)) { x3.head }
-				else { x86_off_nth(x3.tail, nat_pred(n3)) }
-			}
-		}
+		if (is_zero(n1)) { p01.snd }
+		else if (is_zero(nat_pred(n1))) { p23.fst }
+		else { p23.snd }
+	}
+}
+
+raw let rec x86_off_nth := {chunks, n} =>
+	match chunks {
+		[] => U64.zero,
+		[c, ...ctl] => {
+			let n15 := nat_pred(nat_pred(nat_pred(
+				nat_pred(nat_pred(nat_pred(nat_pred(
+				nat_pred(nat_pred(nat_pred(nat_pred(
+				nat_pred(nat_pred(nat_pred(nat_pred(n)))))))))))))))
+			if (is_zero(n15)) {
+				let (lo8, hi8) := c
+				let n7 := nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(nat_pred(n)))))))
+				if (is_zero(n7)) {
+					let (q0, q1) := lo8
+					let n3 := nat_pred(nat_pred(nat_pred(n)))
+					if (is_zero(n3)) { x86_chunk4_at(q0, n) }
+					else { x86_chunk4_at(q1, nat_pred(n3)) }
+				} else {
+					let (q2, q3) := hi8
+					let n8 := nat_pred(n7)
+					let n11 := nat_pred(nat_pred(nat_pred(n8)))
+					if (is_zero(n11)) { x86_chunk4_at(q2, n8) }
+					else { x86_chunk4_at(q3, nat_pred(n11)) }
+				}
+			} else { x86_off_nth(ctl, nat_pred(n15)) }
+		},
 	}
 
 raw let rec x86_offsets_u64_go := {xs, cur, acc_rev} =>
@@ -269,7 +316,7 @@ raw let rec x86_flatten_chunks_rev := {chunks_rev, acc} =>
 		[chunk, ...tl] => x86_flatten_chunks_rev(tl, x86_prepend_rev(raw_rev(chunk), acc)),
 	}
 
-raw let rec x86_emit_u64_go := {offs_u64, xs, cur_u64, chunks_rev} =>
+raw let rec x86_emit_u64_go := {offs_chunks, xs, cur_u64, chunks_rev} =>
 	match xs {
 		[] => x86_flatten_chunks_rev(chunks_rev, []),
 		[h, ...tl] => {
@@ -277,20 +324,20 @@ raw let rec x86_emit_u64_go := {offs_u64, xs, cur_u64, chunks_rev} =>
 				match h {
 					Jmp(target) => [
 						233,
-						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_5)))
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_chunks, target), U64.add(cur_u64, U64_5)))
 					],
 					Jcc(cc, target) => [
 						15, Cond.jcc_opcode(cc),
-						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_6)))
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_chunks, target), U64.add(cur_u64, U64_6)))
 					],
 					Call(target) => [
 						232,
-						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_5)))
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_chunks, target), U64.add(cur_u64, U64_5)))
 					],
 					_ => x86_emit_instr([], 0, h),
 				}
 			x86_emit_u64_go(
-				offs_u64,
+				offs_chunks,
 				tl,
 				U64.add(cur_u64, x86_len_u64(x86_instr_len(h))),
 				[chunk, ...chunks_rev]
@@ -300,4 +347,4 @@ raw let rec x86_emit_u64_go := {offs_u64, xs, cur_u64, chunks_rev} =>
 
 /// Assemble an entire `List(XInstr)` into executable x86-64 machine-code bytes (`List(Nat)`).
 raw x86_emit :: {prog : List(XInstr)} -> List(Nat) :=>
-	x86_emit_u64_go(x86_offsets_u64_go(prog, U64.zero, []), prog, U64.zero, [])
+	x86_emit_u64_go(x86_chunk16(x86_offsets_u64_go(prog, U64.zero, []), []), prog, U64.zero, [])
