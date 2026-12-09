@@ -231,11 +231,36 @@ raw rec normalize_schema :: {spec0 : Tree} -> Tree :=>
 		}
 	}
 	else {
-		let probe_norm := stem_child(normalize_schema(spec0(t)))
+		let s_probe := spec0(t)
+		let probe_norm := stem_child(normalize_schema(s_probe))
 		if (probe_norm.fst == "SchemaError" || probe_norm.fst == "RecEnumSchema") { t(probe_norm) }
 		else {
-			let (is_raw, _, tag_opt, _) := probe_norm.snd
-			mk_rec_enum_schema(is_raw, tag_opt, {self} => normalize_schema(spec0(self)))
+			let (is_raw, meta, tag_opt, _) := probe_norm.snd
+			let fast_mk :=
+				if (not(is_raw) && is_stem(s_probe)) {
+					let inner := stem_child(s_probe)
+					if (is_fork(inner) && inner.fst == "CheckedSumSchema") {
+						{self} => {
+							let (_, _, _, _, svs) := stem_child(spec0(self)).snd
+							mk_enum_schema(false, meta, tag_opt, svs)
+						}
+					}
+					else if (is_fork(inner) && inner.fst == "TaggedSumSchema") {
+						let (_, wrapped0) := inner.snd
+						let inner2 := if (is_stem(wrapped0)) { stem_child(wrapped0) } else { t }
+						if (is_fork(inner2) && inner2.fst == "CheckedSumSchema") {
+							{self} => {
+								let (_, wrapped) := stem_child(spec0(self)).snd
+								let (_, _, _, _, svs) := stem_child(wrapped).snd
+								mk_enum_schema(false, meta, tag_opt, svs)
+							}
+						}
+						else { {self} => normalize_schema(spec0(self)) }
+					}
+					else { {self} => normalize_schema(spec0(self)) }
+				}
+				else { {self} => normalize_schema(spec0(self)) }
+			mk_rec_enum_schema(is_raw, tag_opt, fast_mk)
 		}
 	}
 
@@ -498,8 +523,18 @@ raw let rec build_for_entries :: {tag_of : Tree, Pi : Tree, Bool : Tree, dot_pre
 		cons(ctor_e, cons(pred_e, build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs.tail, succ(idx))))
 	}
 
+raw let rec variants_plain_tags :: {tag_of : Tree, vs : List(Tree), idx : Nat} -> Bool :=>
+	if (vs.is_nil) { true }
+	else {
+		let hd := vs.head.fst
+		let is_plain := not(is_fork(hd) && (hd.fst == "Origin" || hd.fst == "Named" || hd.fst == "EffOp"))
+		is_plain && tag_of(hd, idx) == hd && variants_plain_tags(tag_of, vs.tail, succ(idx))
+	}
+
 raw let build_adt_rec_opt :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : Tree, Bool : Tree, type_name : Tree, variants_fn : Tree, opt_schema : Tree} -> Tree :=> {
-	let ty := ADT({self} => retag_variants(tag_of, variants_fn(self), 0))
+	let ty := ADT(
+		if (variants_plain_tags(tag_of, variants_fn(t), 0)) { variants_fn }
+		else { {self} => retag_variants(tag_of, variants_fn(self), 0) })
 	let vs := variants_fn(ty)
 	let vs_tagged := retag_variants(tag_of, vs, 0)
 	let dot_prefix := type_name.append(".")
@@ -626,14 +661,24 @@ raw let build_poly_schema :: {override_opt : Tree, k : Nat, probe0 : Tree, type_
 		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT) := meta
-			let rec_vs_of := {args, self} => {
+			let mk_s_of := {args} => {
 				let r := stem_child(normalize_schema(apply_enum_list(spec, args)))
 				let (_, _, mk_s) := r.snd
-				let (_, _, _, svs) := stem_child(mk_s(self)).snd
+				mk_s
+			}
+			let ty_fn := pack_enum_n(k, [], {args} => {
+				let mk_s := mk_s_of(args)
+				let vfn := {self} => { let (_, _, _, svs) := stem_child(mk_s(self)).snd; svs }
+				let mk_vs :=
+					if (variants_plain_tags(tag_of, probe_vs, 0)) { vfn }
+					else { {self} => retag_variants(tag_of, vfn(self), 0) }
+				ADTT(mk_vs)
+			})
+			let vs_of := {args} => {
+				let mk_s := mk_s_of(args)
+				let (_, _, _, svs) := stem_child(mk_s(apply_enum_list(ty_fn, args))).snd
 				svs
 			}
-			let ty_fn := pack_enum_n(k, [], {args} => ADTT({self} => retag_variants(tag_of, rec_vs_of(args, self), 0)))
-			let vs_of := {args} => rec_vs_of(args, apply_enum_list(ty_fn, args))
 			let entries := build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs, 0)
 			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, retag_variants(tag_of, vs_of(args), 0), R))))
