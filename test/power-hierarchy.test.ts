@@ -8,25 +8,23 @@ import { join } from "node:path"
 import {
   auditGraph,
   auditNode,
+  BLC_EXACT_M2,
+  BT_EXACT_M2,
+  credenceQuantile,
+  densityCells,
   evaluateTrustMorph,
+  getCredenceColumns,
   GraphStore,
   layoutTrustPoset,
   layoutTrustSpine,
   seedPowerHierarchy,
   seedRepoGraph,
+  tierCdf,
   type CheckerNode,
   type TrustEdgeIn,
   type TrustEdgeKind,
   type TrustNodeIn,
 } from "../src/graph/index.js"
-import {
-  BLC_EXACT_M2,
-  BT_EXACT_M2,
-  credenceQuantile,
-  densityCells,
-  getCredenceColumns,
-  tierCdf,
-} from "../website/src/lib/status/credence.js"
 
 const tmpDirs: string[] = []
 function makeTempDir(): string {
