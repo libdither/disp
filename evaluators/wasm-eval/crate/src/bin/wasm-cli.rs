@@ -65,8 +65,6 @@ fn opts(rest: &[String]) -> Opts {
     o
 }
 
-const EMBED_MAGIC: &[u8; 8] = b"DISPB001";
-
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -250,11 +248,12 @@ fn parse_trace(text: &str) -> Vec<IoTraceRecord> {
 }
 
 fn exec_disp_io_with_caps(
-    img_text: &str,
+    img_bytes: &[u8],
     caps: IoCapabilities,
     prog_args: Vec<String>,
     record_path: Option<String>,
     replay_path: Option<String>,
+    strict_kernel: bool,
 ) {
     let max_ops = 10_000_000u64;
     let step_budget = 10_000_000_000i64;
@@ -262,7 +261,7 @@ fn exec_disp_io_with_caps(
     let res = if let Some(rp) = replay_path {
         let trace_txt = std::fs::read_to_string(&rp).unwrap_or_else(|e| die(&format!("{rp}: {e}")));
         let mut host = ReplayIoHost::new(parse_trace(&trace_txt), "replay");
-        let r = wasm_eval::run_disp_io_image(img_text, &mut host, max_ops, step_budget);
+        let r = wasm_eval::run_disp_io_image_bytes(img_bytes, &mut host, max_ops, step_budget, strict_kernel);
         if !host.stdout.is_empty() {
             let _ = std::io::stdout().write_all(&host.stdout);
         }
@@ -277,14 +276,14 @@ fn exec_disp_io_with_caps(
         let guarded = CapabilityGuardedHost::new(os_host, caps, cwd_str);
         if let Some(rec_p) = record_path {
             let mut rec = RecordingIoHost::new(guarded);
-            let r = wasm_eval::run_disp_io_image(img_text, &mut rec, max_ops, step_budget);
+            let r = wasm_eval::run_disp_io_image_bytes(img_bytes, &mut rec, max_ops, step_budget, strict_kernel);
             if let Err(e) = std::fs::write(&rec_p, serialize_trace(&rec.trace)) {
                 die(&format!("failed writing IO trace {rec_p}: {e}"));
             }
             r
         } else {
             let mut guarded = guarded;
-            wasm_eval::run_disp_io_image(img_text, &mut guarded, max_ops, step_budget)
+            wasm_eval::run_disp_io_image_bytes(img_bytes, &mut guarded, max_ops, step_budget, strict_kernel)
         }
     };
 
@@ -298,7 +297,7 @@ fn exec_disp_io_with_caps(
     }
 }
 
-fn read_embedded_payload_from_exe(exe_path: &std::path::Path) -> Option<(usize, String)> {
+fn read_embedded_payload_from_exe(exe_path: &std::path::Path) -> Option<(usize, Vec<u8>)> {
     let mut f = std::fs::File::open(exe_path).ok()?;
     let file_len = f.metadata().ok()?.len();
     if file_len < 16 {
@@ -307,7 +306,7 @@ fn read_embedded_payload_from_exe(exe_path: &std::path::Path) -> Option<(usize, 
     f.seek(SeekFrom::End(-16)).ok()?;
     let mut trailer = [0u8; 16];
     f.read_exact(&mut trailer).ok()?;
-    if &trailer[8..16] != EMBED_MAGIC {
+    if &trailer[8..16] != wasm_eval::EMBED_MAGIC {
         return None;
     }
     let payload_len = u64::from_le_bytes(trailer[0..8].try_into().ok()?);
@@ -318,33 +317,25 @@ fn read_embedded_payload_from_exe(exe_path: &std::path::Path) -> Option<(usize, 
     f.seek(SeekFrom::Start(stub_len as u64)).ok()?;
     let mut buf = vec![0u8; payload_len as usize];
     f.read_exact(&mut buf).ok()?;
-    let payload = String::from_utf8(buf).ok()?;
-    Some((stub_len, payload))
+    Some((stub_len, buf))
 }
 
 fn try_run_embedded_binary() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let Some((_, payload)) = read_embedded_payload_from_exe(&exe) else { return false };
+    let (directives, img_bytes) = wasm_eval::parse_embedded_payload(&payload).unwrap_or_else(|e| die(&e));
     let mut caps = IoCapabilities::default_stdio();
     caps.allow_args = true;
     caps.allow_cwd = true;
+    let mut strict_kernel = std::env::var("DISP_STRICT_KERNEL").ok().as_deref() == Some("1");
 
-    let mut lines = payload.split('\n');
-    if lines.next() != Some("DISP_EMBED_V1") {
-        die("corrupt embedded Disp binary header");
-    }
-    let mut header_end_byte = "DISP_EMBED_V1\n".len();
-    let mut found_sep = false;
-    for line in lines {
-        header_end_byte += line.len() + 1;
-        if line == "---" {
-            found_sep = true;
-            break;
-        }
+    for line in &directives {
         if line == "ALLOW_ALL_IO" {
             caps = IoCapabilities::allow_all();
         } else if line == "ALLOW_RAND" {
             caps.allow_random = true;
+        } else if line == "STRICT_KERNEL" {
+            strict_kernel = true;
         } else if let Some(v) = line.strip_prefix("ALLOW_READ ") {
             if v == "*" { caps.allow_all_read = true; } else { caps.fs_read_roots.push(v.into()); }
         } else if let Some(v) = line.strip_prefix("ALLOW_WRITE ") {
@@ -353,23 +344,20 @@ fn try_run_embedded_binary() -> bool {
             if v == "*" { caps.allow_all_env = true; } else { caps.allow_env_vars.push(v.into()); }
         }
     }
-    if !found_sep || header_end_byte > payload.len() {
-        die("corrupt embedded Disp binary payload separator");
-    }
-    let img_text = &payload[header_end_byte..];
     let prog_args: Vec<String> = std::env::args().skip(1).collect();
     let record_path = std::env::var("DISP_RECORD_IO").ok().filter(|s| !s.is_empty());
     let replay_path = std::env::var("DISP_REPLAY_IO").ok().filter(|s| !s.is_empty());
-    exec_disp_io_with_caps(img_text, caps, prog_args, record_path, replay_path);
+    exec_disp_io_with_caps(img_bytes, caps, prog_args, record_path, replay_path, strict_kernel);
     true
 }
 
 fn run_pack_cmd(argv: &[String]) {
     let Some(img_path) = argv.first() else {
-        die("usage: wasm-cli pack IMAGE.dag -o OUT_BIN [--allow-read=...] [--allow-write=...] [--allow-env=...] [--allow-rand] [--allow-all-io]");
+        die("usage: wasm-cli pack IMAGE.dag -o OUT_BIN [--strict-kernel] [--allow-read=...] [--allow-write=...] [--allow-env=...] [--allow-rand] [--allow-all-io]");
     };
     let mut out_path: Option<String> = None;
     let mut directives: Vec<String> = Vec::new();
+    let mut strict_kernel = false;
     let mut i = 1usize;
     while i < argv.len() {
         let a = &argv[i];
@@ -380,6 +368,9 @@ fn run_pack_cmd(argv: &[String]) {
             out_path = Some(v.into());
         } else if let Some(v) = a.strip_prefix("--out=") {
             out_path = Some(v.into());
+        } else if a == "--strict-kernel" {
+            strict_kernel = true;
+            directives.push("STRICT_KERNEL".into());
         } else if a == "--allow-all-io" {
             directives.push("ALLOW_ALL_IO".into());
         } else if a == "--allow-rand" {
@@ -396,27 +387,12 @@ fn run_pack_cmd(argv: &[String]) {
         i += 1;
     }
     let out_path = out_path.unwrap_or_else(|| die("pack requires -o OUT_BIN"));
-    let img_text = std::fs::read_to_string(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
+    let raw_bytes = std::fs::read(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
+    let dag_bytes = wasm_eval::compress_disp_dag_bytes(&raw_bytes, strict_kernel)
+        .unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
     let exe = std::env::current_exe().unwrap_or_else(|e| die(&format!("current_exe: {e}")));
-    let mut stub_bytes = std::fs::read(&exe).unwrap_or_else(|e| die(&format!("read stub {}: {e}", exe.display())));
-    if let Some((stub_len, _)) = read_embedded_payload_from_exe(&exe) {
-        stub_bytes.truncate(stub_len);
-    }
-
-    let mut payload = String::from("DISP_EMBED_V1\n");
-    for d in &directives {
-        payload.push_str(d);
-        payload.push('\n');
-    }
-    payload.push_str("---\n");
-    payload.push_str(&img_text);
-
-    let payload_bytes = payload.as_bytes();
-    let mut out_bytes = Vec::with_capacity(stub_bytes.len() + payload_bytes.len() + 16);
-    out_bytes.extend_from_slice(&stub_bytes);
-    out_bytes.extend_from_slice(payload_bytes);
-    out_bytes.extend_from_slice(&(payload_bytes.len() as u64).to_le_bytes());
-    out_bytes.extend_from_slice(EMBED_MAGIC);
+    let stub_bytes = std::fs::read(&exe).unwrap_or_else(|e| die(&format!("read stub {}: {e}", exe.display())));
+    let out_bytes = wasm_eval::pack_embedded_binary(&stub_bytes, &directives, &dag_bytes);
 
     std::fs::write(&out_path, &out_bytes).unwrap_or_else(|e| die(&format!("write {out_path}: {e}")));
     #[cfg(unix)]
@@ -425,20 +401,21 @@ fn run_pack_cmd(argv: &[String]) {
         let _ = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755));
     }
     println!(
-        "packed {} ({:.1} KiB payload, {:.1} MiB total)",
+        "packed {} ({:.1} KiB binary DAG, {:.1} MiB total)",
         out_path,
-        payload_bytes.len() as f64 / 1024.0,
+        dag_bytes.len() as f64 / 1024.0,
         out_bytes.len() as f64 / (1024.0 * 1024.0)
     );
 }
 
 fn run_disp_io_cmd(argv: &[String]) {
     let Some(img_path) = argv.first() else {
-        die("usage: wasm-cli disp-io IMAGE.dag [--allow-read=...] [--allow-write=...] [--allow-all-io] [-- <args...>]");
+        die("usage: wasm-cli disp-io IMAGE.dag [--strict-kernel] [--allow-read=...] [--allow-write=...] [--allow-all-io] [-- <args...>]");
     };
     let mut caps = IoCapabilities::default_stdio();
     caps.allow_args = true;
     caps.allow_cwd = true;
+    let mut strict_kernel = std::env::var("DISP_STRICT_KERNEL").ok().as_deref() == Some("1");
     let mut record_path: Option<String> = None;
     let mut replay_path: Option<String> = None;
     let mut prog_args: Vec<String> = Vec::new();
@@ -451,6 +428,8 @@ fn run_disp_io_cmd(argv: &[String]) {
         }
         if a == "--" {
             after_sep = true;
+        } else if a == "--strict-kernel" {
+            strict_kernel = true;
         } else if a == "--allow-all-io" {
             caps = IoCapabilities::allow_all();
         } else if let Some(v) = a.strip_prefix("--allow-read=") {
@@ -470,8 +449,8 @@ fn run_disp_io_cmd(argv: &[String]) {
         }
     }
 
-    let img_text = std::fs::read_to_string(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
-    exec_disp_io_with_caps(&img_text, caps, prog_args, record_path, replay_path);
+    let img_bytes = std::fs::read(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
+    exec_disp_io_with_caps(&img_bytes, caps, prog_args, record_path, replay_path, strict_kernel);
 }
 
 fn main() {
