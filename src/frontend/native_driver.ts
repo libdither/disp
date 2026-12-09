@@ -383,6 +383,19 @@ function tokLeadingHasNewline(tok: CstGreenTok): boolean {
   return false
 }
 
+function decodeCharLitCodepoint(raw: string): number | null {
+  if (raw.length === 3 && raw[0] === "'" && raw[2] === "'") return raw.codePointAt(1)!
+  if (raw.length === 4 && raw[0] === "'" && raw[1] === "\\" && raw[3] === "'") {
+    const esc = raw[2]
+    if (esc === "n") return 10
+    if (esc === "t") return 9
+    if (esc === "r") return 13
+    if (esc === "0") return 0
+    return esc.codePointAt(0)!
+  }
+  return null
+}
+
 /**
  * Encode a decoded `DISPCST1` `CstGreenNode` directly into a Disp `List(GTok)` token stream
  * consumable by `parse_disp_tokens` / `parse_disp_surface_tokens`, bypassing `disp_lex`.
@@ -406,7 +419,10 @@ export function encodeCstGreenTokens(S: Session<Tree>, root: CstGreenNode): Tree
   for (let i = 0; i < toks.length; i++) {
     const tk = toks[i]!
     const lead = tokLeadingHasNewline(tk) ? nlLead : leaf
-    const fields = encodeList(S, [lead, encodeKind(tk.kind), encodeStr(S, tk.text), leaf, leaf, leaf])
+    const cp = tk.kind === "str" && tk.text.startsWith("'") ? decodeCharLitCodepoint(tk.text) : null
+    const kind = cp !== null ? "num" : tk.kind
+    const text = cp !== null ? String(cp) : tk.text
+    const fields = encodeList(S, [lead, encodeKind(kind), encodeStr(S, text), leaf, leaf, leaf])
     encoded[i] = encodePair(S, gtokTag, fields)
   }
   return encodeList(S, encoded)

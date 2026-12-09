@@ -136,10 +136,12 @@ test swap({x, y} => x, 1, 2) = 2
       source: `// Reversible BiSyn compression views (Compact & LLM-Dense)
 open use raw "../prelude.disp"
 
+inc := {x} => x + 1
 apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))
 not := {b} => if (b) { false } else { true }
 swap := {f, a, b} => f(b, a)
 
+test inc(2) = 3
 test not(true) = false
 test apply_twice(succ, 3) = 5
 `
@@ -448,6 +450,7 @@ test apply_twice(succ, 3) = 5
         doc: '',
         extensions: [
           lineNumbers(),
+          EditorView.lineWrapping,
           highlightActiveLine(),
           highlightActiveLineGutter(),
           history(),
@@ -510,7 +513,7 @@ test apply_twice(succ, 3) = 5
           class="wb-pill ok"
           title="Compiled from {engine.manifest.source} ({engine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({engine.manifest.bytes} bytes)"
         >
-          lens_kernel.wasm · {(engine.manifest.bytes / 1024).toFixed(1)} KB · 6 FO_IR exports
+          lens_kernel.wasm · {(engine.manifest.bytes / 1024).toFixed(1)} KB · {Object.keys(engine.manifest.exports).length} FO_IR exports
         </span>
       {:else if wasmErr}
         <span class="wb-pill err">{wasmErr}</span>

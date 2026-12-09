@@ -679,17 +679,41 @@ raw let fo_perm := {k, v} =>
 		} else { NONE_V }
 	} else { NONE_V }
 
+raw let rpn_stack_op := {kind, txt, app_w, vstack} => {
+	let is_bin_t := txt == "+" || txt == "-" || txt == "*" || txt == "=="
+	if (kind == "id" && txt == "if") {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil) && not(vstack.tail.tail.is_nil)) {
+			let e_br := vstack.head
+			let t_br := vstack.tail.head
+			let c_br := vstack.tail.tail.head
+			some_v(pair(pair("If", pair(c_br, pair(t_br, e_br))), vstack.tail.tail.tail))
+		} else { NONE_V }
+	} else if ((kind == "sym" || kind == "id") && txt == app_w) {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
+			let fn_v := vstack.head
+			let arg_v := vstack.tail.head
+			some_v(pair(pair("App", pair(fn_v, arg_v)), vstack.tail.tail))
+		} else { NONE_V }
+	} else if (kind == "sym" && is_bin_t) {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
+			let rhs := vstack.head
+			let lhs := vstack.tail.head
+			some_v(pair(pair("Bin", pair(txt, pair(lhs, rhs))), vstack.tail.tail))
+		} else { NONE_V }
+	} else if (kind == "id") {
+		some_v(pair(pair("Var", txt), vstack))
+	} else { NONE_V }
+}
+
 raw let rec vm_rpn_parse := {qo, qc, app_w, stop_qc, vstack, toks} =>
 	if (toks.is_nil) {
-		if (stop_qc) { NONE_V }
-		else if (not(vstack.is_nil) && vstack.tail.is_nil) { some_v(pair(vstack.head, [])) }
+		if (not(stop_qc) && not(vstack.is_nil) && vstack.tail.is_nil) { some_v(pair(vstack.head, [])) }
 		else { NONE_V }
 	} else {
 		let tk := toks.head
 		let rest := toks.tail
 		let kind := tk_kind(tk)
 		let txt := tk_text(tk)
-		let is_bin_t := txt == "+" || txt == "-" || txt == "*" || txt == "=="
 		if (stop_qc && kind == "sym" && txt == qc) {
 			if (not(vstack.is_nil) && vstack.tail.is_nil) { some_v(pair(vstack.head, rest)) }
 			else { NONE_V }
@@ -718,31 +742,11 @@ raw let rec vm_rpn_parse := {qo, qc, app_w, stop_qc, vstack, toks} =>
 				let let_n := pair("Let", pair(tk_text(rest.head), pair(vstack.head, sp.fst)))
 				some_v(pair(let_n, sp.snd))
 			} else { NONE_V }
-		} else if (kind == "id" && txt == "if") {
-			if (not(vstack.is_nil) && not(vstack.tail.is_nil) && not(vstack.tail.tail.is_nil)) {
-				let e_br := vstack.head
-				let t_br := vstack.tail.head
-				let c_br := vstack.tail.tail.head
-				let st3 := vstack.tail.tail.tail
-				vm_rpn_parse(qo, qc, app_w, stop_qc, pair(pair("If", pair(c_br, pair(t_br, e_br))), st3), rest)
-			} else { NONE_V }
-		} else if ((kind == "sym" || kind == "id") && txt == app_w) {
-			if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
-				let fn_v := vstack.head
-				let arg_v := vstack.tail.head
-				let st2 := vstack.tail.tail
-				vm_rpn_parse(qo, qc, app_w, stop_qc, pair(pair("App", pair(fn_v, arg_v)), st2), rest)
-			} else { NONE_V }
-		} else if (kind == "sym" && is_bin_t) {
-			if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
-				let rhs := vstack.head
-				let lhs := vstack.tail.head
-				let st2 := vstack.tail.tail
-				vm_rpn_parse(qo, qc, app_w, stop_qc, pair(pair("Bin", pair(txt, pair(lhs, rhs))), st2), rest)
-			} else { NONE_V }
-		} else if (kind == "id") {
-			vm_rpn_parse(qo, qc, app_w, stop_qc, pair(pair("Var", txt), vstack), rest)
-		} else { NONE_V }
+		} else {
+			let stepped := rpn_stack_op(kind, txt, app_w, vstack)
+			if (stepped.fst == "Some") { vm_rpn_parse(qo, qc, app_w, stop_qc, stepped.snd, rest) }
+			else { NONE_V }
+		}
 	}
 
 raw let rec vm_rpn_pretty := {qo, qc, app_w, c} =>

@@ -298,4 +298,20 @@ assert(
   'Dense view edit patches swap while preserving untouched lines, types, and @disp island'
 )
 
+// Binary operator projection & round-trip across ALL 7 external views (no `@sugar:*` leaks!)
+const BINOP_DISP = `// Arithmetic & equality ops
+inc := {x} => x + 1
+zero_or_inc := {x} => if (x == 0) { 1 } else { x |> inc }
+`
+for (const v of SYNTAX_VIEWS) {
+  if (v.id === 'disp') continue
+  const bp = projectDispWithLens(BINOP_DISP, v.id, engine, synEngine)
+  assert(!bp.text.includes('@sugar:'), `${v.label}: no raw @sugar: leakage in binary ops`)
+  const bput = putViewToCanonical(BINOP_DISP, bp.text, v.id, engine, bp.spans, synEngine)
+  assert(
+    bput.nextDispSource === BINOP_DISP && bput.pendingHoleCount === 0,
+    `${v.label}: binary-op GetPut exact with 0 pending holes`
+  )
+}
+
 console.log('\nAll bidirectional lens + sub-item retentive + syn_engine.wasm checks passed!')

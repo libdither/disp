@@ -101,6 +101,29 @@ function detectFileIndent(source: string): number {
   return 2
 }
 
+const DISP_SUGAR_BINOP: Record<string, string> = {
+  '@sugar:Either': '+',
+  '@sugar:Pair': '*',
+  '@sugar:op_sub': '-',
+  '@sugar:op_append': '++',
+  '@sugar:tree_eq': '==',
+  '@sugar:op_lt': '<',
+  '@sugar:op_le': '<=',
+  tree_eq: '==',
+  '==': '==',
+  '!=': '!=',
+  '<': '<',
+  '<=': '<=',
+  '>': '>',
+  '>=': '>=',
+  '&&': '&&',
+  '||': '||',
+  '+': '+',
+  '-': '-',
+  '*': '*',
+  '++': '++',
+}
+
 /// Convert Disp's `Expr` AST into the shared `SharedAst` tree understood by `lib/syntax/lens.disp` in WASM.
 export function dispExprToSharedAst(e: Expr): SharedAst {
   const ls = listElemsOf(e)
@@ -120,11 +143,13 @@ export function dispExprToSharedAst(e: Expr): SharedAst {
       return { tag: 'App', f: { tag: 'Var', name: `.${e.field}` }, x: base }
     }
     case 'app': {
+      if (e.f.tag === 'var' && e.f.name === '@sugar:not') {
+        return { tag: 'App', f: { tag: 'Var', name: 'not' }, x: dispExprToSharedAst(e.x) }
+      }
       // Detect binary operator form `((op a) b)` or `op(a, b)` for common infix ops
       if (e.f.tag === 'app' && e.f.f.tag === 'var') {
-        const op = e.f.f.name
-        if (['==', '!=', '&&', '||', '+', '-', '*', 'tree_eq'].includes(op)) {
-          const normOp = op === 'tree_eq' ? '==' : op
+        const normOp = DISP_SUGAR_BINOP[e.f.f.name]
+        if (normOp) {
           return { tag: 'Bin', op: normOp, l: dispExprToSharedAst(e.f.x), r: dispExprToSharedAst(e.x) }
         }
       }
@@ -187,8 +212,11 @@ function fmtDispExprCompact(e: Expr): string {
         cur = cur.f
       }
       args.reverse()
-      if (cur.tag === 'var' && ['==', '!=', '&&', '||', '+', '-', '*'].includes(cur.name) && args.length === 2) {
-        return `(${fmtDispExprCompact(args[0])} ${cur.name} ${fmtDispExprCompact(args[1])})`
+      if (cur.tag === 'var' && cur.name === '@sugar:not' && args.length === 1) {
+        return `!${fmtDispExprCompact(args[0])}`
+      }
+      if (cur.tag === 'var' && DISP_SUGAR_BINOP[cur.name] && args.length === 2) {
+        return `(${fmtDispExprCompact(args[0])} ${DISP_SUGAR_BINOP[cur.name]} ${fmtDispExprCompact(args[1])})`
       }
       return `${fmtDispExprCompact(cur)}(${args.map(fmtDispExprCompact).join(', ')})`
     }
@@ -817,7 +845,7 @@ function tokenizeViewExpr(src: string, lang: SyntaxViewId): Tok[] {
       continue
     }
     const two = src.slice(i, i + 2)
-    if (['->', '=>', '::', '==', '!=', '&&', '||', '|>', ':=', '<-'].includes(two)) {
+    if (['->', '=>', '::', '==', '!=', '<=', '>=', '++', '&&', '||', '|>', ':=', '<-'].includes(two)) {
       out.push({ kind: 'sym', val: two })
       i += 2
       continue
@@ -947,7 +975,7 @@ class ExprParser {
       const body = this.parseDenseExpr()
       return { tag: 'Block', stmts: [{ tag: 'Stmt', key: nm.val, val }, body] }
     }
-    if (t.kind === 'sym' && ['+', '-', '*', '==', '!=', '&&', '||'].includes(t.val)) {
+    if (t.kind === 'sym' && ['+', '-', '*', '++', '==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(t.val)) {
       const op = this.next().val
       const l = this.parseDenseExpr()
       const r = this.parseDenseExpr()
@@ -1013,7 +1041,7 @@ class ExprParser {
         while (!this.eatSym(')')) elems.push(this.parseSchemeExpr())
         return { tag: 'List', elems }
       }
-      if (head.kind === 'sym' && ['==', '!=', '+', '-', '*', '&&', '||'].includes(head.val)) {
+      if (head.kind === 'sym' && ['==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '++', '&&', '||'].includes(head.val)) {
         const op = this.next().val
         const l = this.parseSchemeExpr()
         const r = this.parseSchemeExpr()
@@ -1204,7 +1232,7 @@ class ExprParser {
 
   private parseEq(): SharedAst {
     let left = this.parseAdd()
-    while (this.peek().kind === 'sym' && (this.peek().val === '==' || this.peek().val === '!=')) {
+    while (this.peek().kind === 'sym' && ['==', '!=', '<', '<=', '>', '>='].includes(this.peek().val)) {
       const op = this.next().val
       left = { tag: 'Bin', op, l: left, r: this.parseAdd() }
     }
@@ -1213,7 +1241,7 @@ class ExprParser {
 
   private parseAdd(): SharedAst {
     let left = this.parseMul()
-    while (this.peek().kind === 'sym' && (this.peek().val === '+' || this.peek().val === '-')) {
+    while (this.peek().kind === 'sym' && (this.peek().val === '+' || this.peek().val === '-' || this.peek().val === '++')) {
       const op = this.next().val
       left = { tag: 'Bin', op, l: left, r: this.parseMul() }
     }
@@ -1276,6 +1304,9 @@ class ExprParser {
       if (t.val === 'True' && this.lang === 'python') return { tag: 'Var', name: 'true' }
       if (t.val === 'False' && this.lang === 'python') return { tag: 'Var', name: 'false' }
       return { tag: 'Var', name: t.val }
+    }
+    if (this.eatSym('!')) {
+      return { tag: 'App', f: { tag: 'Var', name: 'not' }, x: this.parseAtom() }
     }
     if (this.eatSym('(')) {
       const inner = this.parseTop()

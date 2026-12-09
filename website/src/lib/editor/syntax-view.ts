@@ -198,6 +198,41 @@ function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId): string {
   }
 }
 
+const SUGAR_BINOP_MAP: Record<string, string> = {
+  '@sugar:Either': '+',
+  '@sugar:Pair': '*',
+  '@sugar:op_sub': '-',
+  '@sugar:op_append': '++',
+  '@sugar:tree_eq': '==',
+  '@sugar:op_lt': '<',
+  '@sugar:op_le': '<=',
+  add: '+',
+  sub: '-',
+  mul: '*',
+  eq: '==',
+  '+': '+',
+  '-': '-',
+  '*': '*',
+  '++': '++',
+  '==': '==',
+  '!=': '!=',
+  '<': '<',
+  '<=': '<=',
+  '>': '>',
+  '>=': '>=',
+  '&&': '&&',
+  '||': '||',
+}
+
+function fmtBinOp(op: string, l: Expr, r: Expr, lang: SyntaxViewId, prec: number): string {
+  if (lang === 'scheme') return `(${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)})`
+  if (lang === 'dense') return `${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)}`
+  const a = fmtExpr(l, lang, 1)
+  const b = fmtExpr(r, lang, 1)
+  const s = `${a} ${op} ${b}`
+  return prec > 0 ? `(${s})` : s
+}
+
 function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
   const list = listElements(e)
   if (list) {
@@ -243,17 +278,20 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
     }
     case 'app': {
       const { head, args } = flattenApp(e)
-      // Preserve clean binary operators if present as prefix names
-      if (head.tag === 'var' && args.length === 2 && ['add', 'sub', 'mul', 'eq'].includes(head.name)) {
-        const opMap: Record<string, string> = { add: '+', sub: '-', mul: '*', eq: '==' }
-        if (lang === 'scheme') return `(${opMap[head.name]} ${fmtExpr(args[0], lang, 0)} ${fmtExpr(args[1], lang, 0)})`
-        if (lang === 'dense') return `${opMap[head.name]} ${fmtExpr(args[0], lang, 0)} ${fmtExpr(args[1], lang, 0)}`
+      if (head.tag === 'var' && args.length === 1 && head.name === '@sugar:not') {
+        const inner = fmtExpr(args[0], lang, 2)
+        if (lang === 'scheme') return `(not ${fmtExpr(args[0], lang, 0)})`
+        if (lang === 'dense') return `@ not ${fmtExpr(args[0], lang, 0)}`
+        if (lang === 'rust' || lang === 'compact' || lang === 'disp') return `!${inner}`
+        return `not ${inner}`
       }
-      if (head.tag === 'var' && args.length === 2 && ['+', '-', '*', '==', '!=', '&&', '||'].includes(head.name)) {
-        if (lang === 'dense') return `${head.name} ${fmtExpr(args[0], lang, 0)} ${fmtExpr(args[1], lang, 0)}`
-        if (lang === 'compact') {
-          const s = `${fmtExpr(args[0], lang, 1)} ${head.name} ${fmtExpr(args[1], lang, 1)}`
-          return prec > 0 ? `(${s})` : s
+      if (head.tag === 'var' && args.length === 2) {
+        const mappedOp = SUGAR_BINOP_MAP[head.name]
+        if (mappedOp && !(head.name === 'add' || head.name === 'sub' || head.name === 'mul' || head.name === 'eq')) {
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
+        }
+        if (mappedOp && (lang === 'scheme' || lang === 'dense')) {
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
         }
       }
       if (lang === 'dense') {
@@ -584,12 +622,25 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       let j = i + 1
       while (j < n && /[A-Za-z0-9_'!?-]/.test(line[j]) && !(lang !== 'scheme' && line[j] === '-')) j++
       const word = line.slice(i, j)
-      // Check if followed by `:` as a keyword-arg or `do:` in Elixir
+      // Check if this identifier is a definition head
+      const prevNonWs = [...out].reverse().find((t) => t.text.trim().length > 0)
+      const isDenseDef =
+        lang === 'dense' &&
+        prevNonWs?.role === 'op' &&
+        ['=', ':', ':='].includes(prevNonWs.text) &&
+        out.filter((t) => t.text.trim().length > 0).length === 1
+      const restTrimmed = line.slice(j).trimStart()
+      const isCompactDef =
+        (lang === 'compact' || lang === 'disp') &&
+        (!prevNonWs || (prevNonWs.role === 'kw' && prevNonWs.text === 'let')) &&
+        (restTrimmed.startsWith(':=') || restTrimmed.startsWith(':'))
       const role: ViewTokenRole = kws.has(word)
         ? 'kw'
         : /^[A-Z]/.test(word)
           ? 'type'
-          : out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text)
+          : isDenseDef ||
+              isCompactDef ||
+              (out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text))
             ? 'def'
             : 'var'
       out.push({ role, text: word })
@@ -598,7 +649,7 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
     }
     // Multi-char operators
     const two = line.slice(i, i + 2)
-    if (['->', '=>', '::', ':=', '==', '!=', '<-', '!!'].includes(two)) {
+    if (['->', '=>', '::', ':=', '==', '!=', '<=', '>=', '++', '|>', '<-', '!!'].includes(two)) {
       out.push({ role: 'op', text: two })
       i += 2
       continue
