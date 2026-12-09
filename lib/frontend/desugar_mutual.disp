@@ -1,0 +1,288 @@
+// Self-hosted `mutual { ... }` desugaring (matching `src/parse.ts:mutualItemP`).
+//
+// Lowers a block of mutually recursive top-level items into:
+//   - hoisted branch helpers `__mut_<first>_b0`, `__mut_<first>_b1`, ...
+//   - one balanced binary-tree dispatcher `let rec __mut_<first> := {__mcall} => ...`
+//   - thin wrappers for each member function, rewriting internal calls to direct `__mut` dispatches.
+// Kept pure first-order so `parse_disp_source` compiles to zero-closure Wasm under `auto-compile.ts`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+
+// ---- 1. Shared AST lambda / application / tuple-binding helpers
+
+raw rec wrap_lams_p :: {params : List(Tree), body : Tree} -> Tree :=>
+	if (params == []) { body } else { ("Lam", (params.head, wrap_lams_p(params.tail, body))) }
+
+raw rec wrap_apps_p :: {f : Tree, args : List(Tree)} -> Tree :=>
+	if (args == []) { f } else { wrap_apps_p(("App", (f, args.head)), args.tail) }
+
+raw is_tup_slot :: {slot : Tree} -> Bool :=> is_fork(slot) && slot.fst == "Tup"
+
+raw rec wrap_let_pair_slots :: {nms : List(Tree), cur_e : Tree, body_e : Tree} -> Tree :=>
+	if (nms == []) { body_e }
+	else if (nms.tail == []) {
+		let s := nms.head
+		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, cur_e, body_e) }
+		else if (s == "_") { body_e }
+		else { ("Let", (s, (cur_e, body_e))) }
+	} else {
+		let rest_body := wrap_let_pair_slots(nms.tail, ("Field", (cur_e, "snd")), body_e)
+		let s := nms.head
+		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, ("Field", (cur_e, "fst")), rest_body) }
+		else if (s == "_") { rest_body }
+		else { ("Let", (s, (("Field", (cur_e, "fst")), rest_body))) }
+	}
+
+// ---- 2. Tag tree & argument packing helpers
+
+raw let mut_pair_e := {a, b} => ("App", (("App", (("Var", "pair"), a)), b))
+raw let MUT_FALSE_E := ("App", (("Leaf", t), ("Leaf", t)))
+
+raw let rec mut_halve := {n} =>
+	if (n == 0 || n - 1 == 0) { 0 } else { mut_halve((n - 1) - 1) + 1 }
+
+raw let rec mut_take := {n, xs} =>
+	if (n == 0 || xs == []) { [] } else { [xs.head, ...mut_take(n - 1, xs.tail)] }
+
+raw let rec mut_drop := {n, xs} =>
+	if (n == 0 || xs == []) { xs } else { mut_drop(n - 1, xs.tail) }
+
+raw let rec mut_map_prefix := {bit_e, xs} =>
+	if (xs == []) { [] } else { [mut_pair_e(bit_e, xs.head), ...mut_map_prefix(bit_e, xs.tail)] }
+
+raw let rec mut_assign_tags := {n} =>
+	if ((n - 1) == 0) { [("Leaf", t)] }
+	else if (((n - 1) - 1) == 0) { [("Leaf", t), MUT_FALSE_E] }
+	else {
+		let half := mut_halve(n)
+		let left := mut_map_prefix(("Leaf", t), mut_assign_tags(half))
+		let right := mut_map_prefix(MUT_FALSE_E, mut_assign_tags(n - half))
+		left ++ right
+	}
+
+raw let rec mut_build_dispatch := {branches, tag_e} =>
+	if (branches.tail == []) { branches.head }
+	else if (branches.tail.tail == []) { ("If", (tag_e, (branches.head, branches.tail.head))) }
+	else {
+		let half := mut_halve(raw_len(branches))
+		let cond_e := ("Field", (tag_e, "fst"))
+		let rest_e := ("Field", (tag_e, "snd"))
+		let th_e := mut_build_dispatch(mut_take(half, branches), rest_e)
+		let el_e := mut_build_dispatch(mut_drop(half, branches), rest_e)
+		("If", (cond_e, (th_e, el_e)))
+	}
+
+raw let rec mut_pack_args := {args} =>
+	if (args.tail == []) { args.head } else { mut_pair_e(args.head, mut_pack_args(args.tail)) }
+
+raw let rec mut_param_names_n := {idx, rem} =>
+	if (rem == 0) { [] }
+	else { ["__ma" ++ raw_nat_to_str(idx), ...mut_param_names_n(idx + 1, rem - 1)] }
+
+raw let rec mut_vars_of := {nms} =>
+	if (nms == []) { [] } else { [("Var", nms.head), ...mut_vars_of(nms.tail)] }
+
+raw let mut_make_call := {mut_nm, tag_e, args} =>
+	("App", (("Var", mut_nm), mut_pair_e(tag_e, mut_pack_args(args))))
+
+raw let mut_make_wrapper := {mut_nm, tag_e, arity} => {
+	let nms := mut_param_names_n(0, arity)
+	wrap_lams_p(nms, mut_make_call(mut_nm, tag_e, mut_vars_of(nms)))
+}
+
+raw let rec mut_peel_lams := {e, ps_rev} =>
+	if (e.fst == "Lam") {
+		let (nm, body) := e.snd
+		mut_peel_lams(body, [nm, ...ps_rev])
+	} else { (raw_rev(ps_rev), e) }
+
+raw let rec mut_flatten_app := {e, acc} =>
+	if (e.fst == "App") {
+		let (f, x) := e.snd
+		mut_flatten_app(f, [x, ...acc])
+	} else { (e, acc) }
+
+raw let rec mut_flatten_items := {items} =>
+	if (items == []) { [] }
+	else {
+		let (tag, pay) := items.head
+		let rest := mut_flatten_items(items.tail)
+		if (tag == "ItemGroup" || tag == "RawBlock") { mut_flatten_items(pay) ++ rest }
+		else { [items.head, ...rest] }
+	}
+
+// ---- 3. Capture-avoiding mutual call substitution
+
+raw mutual {
+	let mut_subst_list := {targets, sh, xs} =>
+		if (xs == []) { [] } else { [mut_subst_e(targets, sh, xs.head), ...mut_subst_list(targets, sh, xs.tail)] }
+
+	let mut_subst_rec_fields := {targets, sh, fs} =>
+		if (fs == []) { [] }
+		else {
+			let (k, v) := fs.head
+			[(k, mut_subst_e(targets, sh, v)), ...mut_subst_rec_fields(targets, sh, fs.tail)]
+		}
+
+	mut_subst_e := {targets, sh, e} => {
+		let (tag, pay) := e
+		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Sugar" || tag == "TagLit" || tag == "Use" || tag == "SumType" || tag == "RecType") {
+			e
+		} else if (tag == "Var") {
+			if (raw_mem(sh, pay)) { e }
+			else {
+				let hit := raw_assoc_lookup(targets, pay)
+				if (is_stem(hit)) {
+					let (arity, tag_e) := hit.fst
+					mut_make_wrapper("__mut", tag_e, arity)
+				} else { e }
+			}
+		} else if (tag == "App") {
+			let (hd, args) := mut_flatten_app(e, [])
+			if (hd.fst == "Var" && !raw_mem(sh, hd.snd)) {
+				let hit := raw_assoc_lookup(targets, hd.snd)
+				if (is_stem(hit)) {
+					let (arity, tag_e) := hit.fst
+					let rw_args := mut_subst_list(targets, sh, args)
+					let n_args := raw_len(rw_args)
+					if (arity <= n_args) {
+						wrap_apps_p(mut_make_call("__mut", tag_e, mut_take(arity, rw_args)), mut_drop(arity, rw_args))
+					} else {
+						let extra_nms := mut_param_names_n(n_args, arity - n_args)
+						wrap_lams_p(extra_nms, mut_make_call("__mut", tag_e, rw_args ++ mut_vars_of(extra_nms)))
+					}
+				} else {
+					let (f, x) := pay
+					("App", (mut_subst_e(targets, sh, f), mut_subst_e(targets, sh, x)))
+				}
+			} else {
+				let (f, x) := pay
+				("App", (mut_subst_e(targets, sh, f), mut_subst_e(targets, sh, x)))
+			}
+		} else if (tag == "Lam") {
+			let (nm, b) := pay
+			("Lam", (nm, mut_subst_e(targets, [nm, ...sh], b)))
+		} else if (tag == "Rec") {
+			let (nm, b) := pay
+			("Rec", (nm, mut_subst_e(targets, [nm, ...sh], b)))
+		} else if (tag == "Let") {
+			let (nm, vb) := pay
+			let (v, b) := vb
+			("Let", (nm, (mut_subst_e(targets, sh, v), mut_subst_e(targets, [nm, ...sh], b))))
+		} else if (tag == "LetPair") {
+			let (ab, vb) := pay
+			let (a, b_nm) := ab
+			let (v, body) := vb
+			("LetPair", (ab, (mut_subst_e(targets, sh, v), mut_subst_e(targets, [a, b_nm, ...sh], body))))
+		} else if (tag == "If") {
+			let (c, te) := pay
+			let (th, el) := te
+			("If", (mut_subst_e(targets, sh, c), (mut_subst_e(targets, sh, th), mut_subst_e(targets, sh, el))))
+		} else if (tag == "BinOp") {
+			let (op, lr) := pay
+			let (l, r) := lr
+			("BinOp", (op, (mut_subst_e(targets, sh, l), mut_subst_e(targets, sh, r))))
+		} else if (tag == "Pipe") {
+			let (x, f) := pay
+			("Pipe", (mut_subst_e(targets, sh, x), mut_subst_e(targets, sh, f)))
+		} else if (tag == "Field") {
+			let (recv, fld) := pay
+			("Field", (mut_subst_e(targets, sh, recv), fld))
+		} else if (tag == "List") {
+			("List", mut_subst_list(targets, sh, pay))
+		} else if (tag == "ListSpread") {
+			let (es, tl_e) := pay
+			("ListSpread", (mut_subst_list(targets, sh, es), mut_subst_e(targets, sh, tl_e)))
+		} else if (tag == "Record") {
+			("Record", mut_subst_rec_fields(targets, sh, pay))
+		} else if (tag == "Ann") {
+			let (x, ty) := pay
+			("Ann", (mut_subst_e(targets, sh, x), mut_subst_e(targets, sh, ty)))
+		} else if (tag == "Arrow") {
+			let (a, b) := pay
+			("Arrow", (mut_subst_e(targets, sh, a), mut_subst_e(targets, sh, b)))
+		} else if (tag == "Pi" || tag == "PiEnd") {
+			let (nm, dc) := pay
+			let (dom, cod) := dc
+			(tag, (nm, (mut_subst_e(targets, sh, dom), mut_subst_e(targets, [nm, ...sh], cod))))
+		} else { e }
+	}
+}
+
+// ---- 4. Top-level `desugar_mutual_items`
+
+raw let rec mut_build_entries := {items, tags} =>
+	if (items == []) { ([], []) }
+	else {
+		let (kind, pay) := items.head
+		let (nm, tv) := pay
+		let (opt_ty, val0) := tv
+		let val1 :=
+			if (val0.fst == "Rec") {
+				let (rnm, rbody) := val0.snd
+				if (rnm == nm) { rbody } else { val0 }
+			} else { val0 }
+		let (ps, body) := mut_peel_lams(val1, [])
+		let is_pf := ps == []
+		let arity := if (is_pf) { 1 } else { raw_len(ps) }
+		let tag_e := tags.head
+		let rest := mut_build_entries(items.tail, tags.tail)
+		let entry := (kind, (nm, (opt_ty, (is_pf, (ps, (body, (arity, tag_e)))))))
+		([(nm, (arity, tag_e)), ...rest.fst], [entry, ...rest.snd])
+	}
+
+raw let rec mut_build_branches := {targets, entries} =>
+	if (entries == []) { [] }
+	else {
+		let (_, _, _, is_pf, ps, body, _) := entries.head
+		let br :=
+			if (is_pf) { ("App", (mut_subst_e(targets, [], body), ("Var", "__marg"))) }
+			else { wrap_let_pair_slots(ps, ("Var", "__marg"), mut_subst_e(targets, ps, body)) }
+		[br, ...mut_build_branches(targets, entries.tail)]
+	}
+
+raw let rec mut_build_wrappers := {mut_nm, entries} =>
+	if (entries == []) { [] }
+	else {
+		let (kind, nm, opt_ty, _, _, _, arity, tag_e) := entries.head
+		[(kind, (nm, (opt_ty, mut_make_wrapper(mut_nm, tag_e, arity)))), ...mut_build_wrappers(mut_nm, entries.tail)]
+	}
+
+raw let rec mut_hoist_branches := {mut_nm, branches, idx} =>
+	if (branches == []) { ([], []) }
+	else {
+		let bnm := mut_nm ++ "_b" ++ raw_nat_to_str(idx)
+		let bfn := ("Lam", ("__mut", ("Lam", ("__marg", branches.head))))
+		let bdecl := ("Let", (bnm, (t, bfn)))
+		let bcall := ("App", (("App", (("Var", bnm), ("Var", mut_nm))), ("Var", "__marg")))
+		let (rest_decls, rest_calls) := mut_hoist_branches(mut_nm, branches.tail, idx + 1)
+		([bdecl, ...rest_decls], [bcall, ...rest_calls])
+	}
+
+/// Desugar a parsed `mutual { ... }` item list into an `ItemGroup` of hoisted branches, dispatcher, and wrappers.
+raw desugar_mutual_items :: {raw_items : List(Tree)} -> Tree :=> {
+	let items := mut_flatten_items(raw_items)
+	if (items == []) { ("ItemGroup", []) }
+	else if (items.tail == []) {
+		let (kind, pay) := items.head
+		let (nm, tv) := pay
+		let (opt_ty, val_e) := tv
+		let val1 := if (val_e.fst == "Rec") { val_e } else { ("Rec", (nm, val_e)) }
+		("ItemGroup", [(kind, (nm, (opt_ty, val1)))])
+	} else {
+		let (_, first_pay) := items.head
+		let (first_nm, _) := first_pay
+		let mut_nm := "__mut_" ++ first_nm
+		let tags := mut_assign_tags(raw_len(items))
+		let (targets, entries) := mut_build_entries(items, tags)
+		let branches := mut_build_branches(targets, entries)
+		let (b_decls, b_calls) := mut_hoist_branches(mut_nm, branches, 0)
+		let disp := mut_build_dispatch(b_calls, ("Field", (("Var", "__mcall"), "fst")))
+		let body := ("Let", ("__marg", (("Field", (("Var", "__mcall"), "snd")), disp)))
+		let mut_val := ("Rec", (mut_nm, ("Lam", ("__mcall", body))))
+		let mut_decl := ("Let", (mut_nm, (t, mut_val)))
+		("ItemGroup", b_decls ++ [mut_decl, ...mut_build_wrappers(mut_nm, entries)])
+	}
+}

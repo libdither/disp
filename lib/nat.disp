@@ -10,14 +10,20 @@ raw open use raw "option.disp"
 
 raw Nat.is_zero : Nat -> Bool := is_zero
 raw Nat.is_succ : Nat -> Bool := is_succ
+raw Nat.succ : Nat -> Nat := succ
+raw Nat.pred : Nat -> Nat := nat_pred
 raw Nat.le : Nat -> Nat -> Bool := nat_le
 raw Nat.lt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(succ(a), b)
+raw Nat.ge : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(b, a)
+raw Nat.gt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(succ(b), a)
 
 raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.add : {a : Nat, b : Nat} -> Nat :=>
 	if (is_zero(a)) { b } else { succ(Nat.add(nat_pred(a), b)) }
 
 raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.saturating_sub : {a : Nat, b : Nat} -> Nat :=>
 	if (is_zero(b)) { a } else if (is_zero(a)) { zero } else { Nat.saturating_sub(nat_pred(a), nat_pred(b)) }
+
+raw Nat.sub : Nat -> Nat -> Nat := Nat.saturating_sub
 
 raw guard(fn2_equiv_guard(Nat, Nat)) rec Nat.checked_sub : {a : Nat, b : Nat} -> Option(Nat) :=>
 	if (is_zero(b)) { Some(a) }

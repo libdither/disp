@@ -10,28 +10,21 @@
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
 
 // ---- 1. Constructors (shared between `PreCir` and `FlatCir`; `CLam` is only in `PreCir`)
-raw cir_lit :: {v : Tree} -> Tree :=> pair("CLit", v)
-raw cir_var :: {name : Tree} -> Tree :=> pair("CVar", name)
-raw cir_app :: {f : Tree, x : Tree} -> Tree :=> pair("CApp", pair(f, x))
-raw cir_lam :: {name : Tree, body : Tree} -> Tree :=> pair("CLam", pair(name, body))
-raw CIR_S :: Tree := pair("CS", t)
-raw CIR_K :: Tree := pair("CK", t)
-raw CIR_I :: Tree := pair("CI", t)
+raw cir_lit :: {v : Tree} -> Tree :=> ("CLit", v)
+raw cir_var :: {name : Tree} -> Tree :=> ("CVar", name)
+raw cir_app :: {f : Tree, x : Tree} -> Tree :=> ("CApp", (f, x))
+raw cir_lam :: {name : Tree, body : Tree} -> Tree :=> ("CLam", (name, body))
+raw CIR_S :: Tree := ("CS", t)
+raw CIR_K :: Tree := ("CK", t)
+raw CIR_I :: Tree := ("CI", t)
 
-// ---- 2. First-order list helpers (`FO_IR` clean, zero `map`/`any` closures)
-raw let rec str_in_list := {xs, target} =>
-	if (xs.is_nil) { false }
-	else if (xs.head == target) { true }
-	else { str_in_list(xs.tail, target) }
-
-raw let rec fo_rev_acc := {xs, acc} =>
-	if (xs.is_nil) { acc } else { fo_rev_acc(xs.tail, cons(xs.head, acc)) }
-
+// ---- 2. Association helper
 raw let rec assoc_get := {env, key} =>
-	if (env.is_nil) { pair("None", t) }
-	else if (env.head.fst == key) { pair("Some", env.head.snd) }
+	if (env == []) { ("None", t) }
+	else if (env.head.fst == key) { ("Some", env.head.snd) }
 	else { assoc_get(env.tail, key) }
 
 // ---- 3. Free-variable queries (`cir_contains_free`, `cir_collect_free_vars`)
@@ -54,22 +47,22 @@ raw rec cir_contains_free :: {e : Tree, name : Tree} -> Bool :=> {
 raw let rec collect_fvs_go := {e, bound, seen_rev} => {
 	let (tag, pay) := e
 	if (tag == "CVar") {
-		if (str_in_list(bound, pay) || str_in_list(seen_rev, pay)) { seen_rev }
-		else { cons(pay, seen_rev) }
+		if (raw_mem(bound, pay) || raw_mem(seen_rev, pay)) { seen_rev }
+		else { [pay, ...seen_rev] }
 	}
 	else if (tag == "CApp") {
 		let s1 := collect_fvs_go(pay.fst, bound, seen_rev)
 		collect_fvs_go(pay.snd, bound, s1)
 	}
 	else if (tag == "CLam") {
-		collect_fvs_go(pay.snd, cons(pay.fst, bound), seen_rev)
+		collect_fvs_go(pay.snd, [pay.fst, ...bound], seen_rev)
 	}
 	else { seen_rev }
 }
 
 /// Collect free variable names of `e` in stable first-occurrence order (matches `cir.ts:collectFreeVars`).
 raw cir_collect_free_vars :: {e : Tree, bound : List(Tree)} -> List(Tree) :=>
-	fo_rev_acc(collect_fvs_go(e, bound, []), [])
+	raw_rev(collect_fvs_go(e, bound, []))
 
 // ---- 4. Simultaneous variable substitution on `FlatCir` (lambda-free)
 
