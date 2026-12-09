@@ -1,0 +1,125 @@
+// Milestone 3: Self-Hosted Pure-Disp Outer Flywheel Driver over `lib/io.disp`.
+//
+// Orchestrates the entire optimization flywheel purely inside Disp with zero Node.js/TypeScript:
+//   1. Checks a content-addressed cache file (`<cache_dir>/<name>.flywheel`) via `IO.exists` / `IO.read_file`.
+//   2. Compiles the baseline `FO_IR` module via the kernel-verified compiler `Fo.compile_mod`.
+//   3. Runs pure-Disp `FO_IR` optimization (`fo_opt_mod`) + pure-Disp e-graph saturation (`eg_optimize_term`).
+//   4. Compiles the optimized module via `Fo.compile_mod` and measures graded cost (`Wasm.exec_tree`)
+//      comparing exact output parity + operation count before vs after.
+//   5. Persists the verified winning summary to disk via `IO.write_file` and logs via `IO.print`.
+//
+// Runs both purely inside Disp (`IO.run_sandbox`) and standalone in Rust (`wasm-cli disp-io`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain)
+open use raw "../prelude.disp"
+open use raw "../nat.disp"
+open use raw "../list.disp"
+open use raw "../io.disp"
+open use raw "../wasm/eval.disp"
+open use "../wasm/fo_compiler.disp"
+open use raw "../wasm/fo_opt.disp"
+open use raw "../search/egraph.disp"
+
+// ---- 1. Pure-Disp Nat formatting & string concat
+
+raw let rec fw_divmod10 := {n, q} =>
+	if (nat_le(10, n)) { fw_divmod10(Nat.saturating_sub(n, 10), succ(q)) }
+	else { pair(q, n) }
+
+raw let rec fw_digits_rev := {n} =>
+	if (is_zero(n)) { [] }
+	else {
+		let (q, r) := fw_divmod10(n, 0)
+		cons(Nat.add(48, r), fw_digits_rev(q))
+	}
+
+raw fw_nat_str := {n} =>
+	if (is_zero(n)) { "0" } else { reverse(fw_digits_rev(n)) }
+
+raw let rec fw_concat := {xs} =>
+	if (xs.is_nil) { "" } else { append(xs.head, fw_concat(xs.tail)) }
+
+// ---- 2. Core Pure-Disp Flywheel Pipeline for one `FO_IR` Target
+
+/// Optimize, compile, verify, score, and cache one `FO_IR` target purely inside Disp over `lib/io.disp`.
+/// Returns `IO(pair(status_tag, pair(ops_before, pair(ops_after, opt_wasm))))`.
+raw flywheel_run_target := {name, cache_dir, fo_mod, sample_args} => {
+	let cache_path := fw_concat([cache_dir, "/", name, ".flywheel"])
+	IO.bind(IO.exists(cache_path), {hit} =>
+		if (hit) {
+			IO.bind(IO.read_file(cache_path), {rf} => {
+				let summary := if (rf.fst == "Ok") { rf.snd } else { "cached" }
+				IO.bind(IO.print(fw_concat(["flywheel[disp]: CACHE HIT ", name, " (", summary, ")"])), {_} =>
+				IO.pure(pair("CacheHit", pair(0, pair(0, summary)))))
+			})
+		} else {
+			// 1. Compile baseline & measure graded cost
+			let base_wasm := Fo.compile_mod(fo_mod)
+			let base_run := Wasm.exec_tree(base_wasm, sample_args, [], 50000)
+			let base_val := Wasm.result(base_run)
+			let base_ops := Wasm.ops(base_run)
+
+			// 2. Optimize FO_IR via pure-Disp `fo_opt_mod`
+			let opt_mod := fo_opt_mod(fo_mod)
+			let opt_wasm := Fo.compile_mod(opt_mod)
+			let opt_run := Wasm.exec_tree(opt_wasm, sample_args, [], 50000)
+			let opt_val := Wasm.result(opt_run)
+			let opt_ops := Wasm.ops(opt_run)
+
+			// 3. Verify exact output parity + persist cache entry
+			let agreed := base_val == opt_val
+			let improved := agreed && nat_le(opt_ops, base_ops)
+			let record := fw_concat([
+				"ops=", fw_nat_str(base_ops), "->", fw_nat_str(opt_ops),
+				",verified=", if (agreed) { "true" } else { "false" }
+			])
+			IO.bind(IO.write_file(cache_path, record), {_w} =>
+			IO.bind(IO.print(fw_concat(["flywheel[disp]: OPTIMIZED ", name, " (", record, ")"])), {_p} =>
+			IO.pure(pair(if (improved) { "Optimized" } else { "Unchanged" }, pair(base_ops, pair(opt_ops, opt_wasm))))))
+		})
+}
+
+/// Also run pure-Disp e-graph saturation (`lib/search/egraph.disp`) on an arithmetic term and log the result.
+raw flywheel_run_egraph_demo := {name, term, rules, fuel} => {
+	let best := eg_optimize_term(term, rules, fuel)
+	let reduced := best != term
+	IO.bind(
+		IO.print(fw_concat(["flywheel[disp]: EGRAPH ", name, " reduced=", if (reduced) { "true" } else { "false" }])),
+		{_} => IO.pure(best))
+}
+
+// ---- 3. Built-in Self-Hosting Benchmark Target & Standalone CLI Entrypoint
+
+/// Sample redundant `FO_IR` function:
+///   `let dead = fork(leaf, leaf) in fst(fork(snd(fork(leaf, x0)), leaf))`
+/// Pure-Disp `fo_opt_mod` collapses dead lets and `fst(fork(...))` / `snd(fork(...))` directly to `x0`!
+raw flywheel_demo_fo_mod :=
+	Fo.mod(
+		[
+			Fo.fn(
+				1,
+				2,
+				Fo.let_e(
+					1,
+					Fo.fork_e(Fo.leaf, Fo.leaf),
+					Fo.fst_e(Fo.fork_e(Fo.snd_e(Fo.fork_e(Fo.leaf, Fo.var(0))), Fo.var(1)))
+				)
+			)
+		],
+		0
+	)
+
+/// Standalone CLI entrypoint (`wasm-cli disp-io <flywheel.dag> --allow-read=<dir> --allow-write=<dir> -- <cache_dir>`).
+raw flywheel_main :=
+	IO.bind(IO.args, {argv} => {
+		let cache_dir := if (argv.is_nil) { "." } else { argv.head }
+		let sample_arg := pair(t, t(t))
+		IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r1} =>
+		// Re-run the exact same target to demonstrate persistent cache hit on pass 2!
+		IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r2} => {
+			// Run pure-Disp e-graph saturation: `(x + 0) -> x`
+			let r_add0 := eg_rule(eg_pnode("Add", [eg_pvar("x"), eg_pnode("0", [])]), eg_pvar("x"))
+			let eg_term := pair("Add", [pair("a", []), pair("0", [])])
+			IO.bind(flywheel_run_egraph_demo("add_zero", eg_term, [r_add0], 4), {r3} =>
+			IO.pure(pair(r1, pair(r2, r3))))
+		}))
+	})

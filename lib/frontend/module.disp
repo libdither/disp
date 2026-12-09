@@ -34,6 +34,13 @@ raw let rec eval_field_list := {fs, pairs, acc_rev} =>
 
 /// Build a Disp record tree from an evaluated `List(Pair(String, Tree))` via Phase B + Phase A
 /// (keeps `module.disp` 100% first-order `FO_IR` with zero embedded closures).
+raw let rec bundle_entries_to_kvs := {es} =>
+	if (es.is_nil) { [] }
+	else {
+		let (nm, rest) := es.head
+		cons(pair(nm, rest.fst), bundle_entries_to_kvs(es.tail))
+	}
+
 raw let rec vals_to_lit_fields := {kvs} =>
 	if (kvs.is_nil) { [] }
 	else {
@@ -286,6 +293,10 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let items1 := st_append(pay, cons(pair("RestoreRaw", prev_raw), rest))
 				let fs1 := fs_set(fs_set(fs, 4, true), 5, items1)
 				step_emit_item(pair("RawBlock", t), fs1)
+			} else if (tag == "ItemGroup") {
+				let items1 := st_append(pay, rest)
+				let fs1 := fs_set(fs, 5, items1)
+				step_emit_item(pair("ItemGroup", t), fs1)
 			} else if (tag == "RestoreRaw") {
 				let fs1 := fs_set(fs_set(fs, 4, pay), 5, rest)
 				step_emit_item(pair("RestoreRaw", pay), fs1)
@@ -338,7 +349,25 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						let fs1 := fs_set(fs_set(fs, 1, exports1), 5, rest)
 						step_emit_item(pair("Export", "record"), fs1)
 					}
-				} else { step_failed("export: unsupported target expression") }
+				} else {
+					// General `export <expr>`: unpack `Bundle(entries)` (`lib/enum.disp`, `lib/record.disp`, `lib/monad.disp`)
+					let rv := eval_expr_in(fs, pay)
+					if (rv.fst != "Ok") { step_failed(rv.snd) }
+					else {
+						let bval := rv.snd.fst
+						if (is_fork(bval) && bval.fst == "Bundle") {
+							let kvs := bundle_entries_to_kvs(bval.snd)
+							let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
+							let exports1 := st_splice_bindings(kvs, fs_exports_rev(fs))
+							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest)
+							step_emit_item(pair("Export", "bundle"), fs1)
+						} else if (is_fork(bval) && bval.fst == "BundleError") {
+							step_failed(bval.snd)
+						} else {
+							step_failed("export: unsupported target expression")
+						}
+					}
+				}
 			} else if (tag == "Given") {
 				let (nm, td) := pay
 				let (_opt_ty_e, opt_dflt_e) := td
