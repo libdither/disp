@@ -112,7 +112,7 @@ raw format_tokens := {toks} =>
 raw let rec syn_lits := {s} =>
 	match s {
 		Syn.Lit(txt) => [txt]
-		Syn.Tok(_k) => []
+		Syn.Tok(k) => if (k == "op_eq" || k == "op_any") { ["=="] } else { [] }
 		Syn.Seq(a, b) => append(syn_lits(a), syn_lits(b))
 		Syn.Alt(a, b) => append(syn_lits(a), syn_lits(b))
 		Syn.Map(_iso, x) => syn_lits(x)
@@ -122,6 +122,10 @@ raw let rec syn_lits := {s} =>
 		Syn.Local(_f, x) => syn_lits(x)
 		Syn.Delim(l, x, r) => cons(l, append(syn_lits(x), [r]))
 		Syn.Sync(_slot, x) => syn_lits(x)
+		Syn.Build(_ctor, x) => syn_lits(x)
+		Syn.NoNewline(x) => syn_lits(x)
+		Syn.PeekBalanced(o, c, f, x) => cons(o, cons(c, cons(f, syn_lits(x))))
+		Syn.OptLit(txt, _pd) => [txt]
 		Syn.Op1(_t, x) => syn_lits(x)
 		Syn.Op2(_t, a, b) => append(syn_lits(a), syn_lits(b))
 		Syn.Op3(_t, a, b, c) => append(syn_lits(a), append(syn_lits(b), syn_lits(c)))
@@ -142,6 +146,10 @@ raw let rec syn_open_ops := {s} =>
 		Syn.Local(_f, x) => syn_open_ops(x)
 		Syn.Delim(_l, x, _r) => syn_open_ops(x)
 		Syn.Sync(_slot, x) => syn_open_ops(x)
+		Syn.Build(_ctor, x) => syn_open_ops(x)
+		Syn.NoNewline(x) => syn_open_ops(x)
+		Syn.PeekBalanced(_o, _c, _f, x) => syn_open_ops(x)
+		Syn.OptLit(_txt, _pd) => []
 		Syn.Op1(t_name, x) => cons(t_name, syn_open_ops(x))
 		Syn.Op2(t_name, a, b) => cons(t_name, append(syn_open_ops(a), syn_open_ops(b)))
 		Syn.Op3(t_name, a, b, c) => cons(t_name, append(syn_open_ops(a), append(syn_open_ops(b), syn_open_ops(c))))
@@ -256,6 +264,24 @@ raw let rec rpn_pretty := {qo, qc, app_w, c} =>
 	}
 
 // ---- 6. Bidirectional `Syn` Interpreter (`parse_syn` + `pretty_syn`)
+raw let tok_is_lit := {txt, tk} => (tk.fst == "id" || tk.fst == "sym") && tk.snd == txt
+
+raw let rec peek_bal_scan := {o, c, f, depth, ts} =>
+	if (is_nil(ts)) { false }
+	else {
+		let tk := head(ts)
+		let rest := tail(ts)
+		if (o != c && tok_is_lit(o, tk)) { peek_bal_scan(o, c, f, succ(depth), rest) }
+		else if (tok_is_lit(c, tk)) {
+			let d1 := nat_pred(depth)
+			if (is_zero(d1)) { not(is_nil(rest)) && tok_is_lit(f, head(rest)) }
+			else { peek_bal_scan(o, c, f, d1, rest) }
+		} else { peek_bal_scan(o, c, f, depth, rest) }
+	}
+
+raw let peek_balanced_tok := {o, c, f, toks} =>
+	not(is_nil(toks)) && tok_is_lit(o, head(toks)) && peek_bal_scan(o, c, f, 1, tail(toks))
+
 raw let rec parse_syn := {g, kws, ctx, s, toks} =>
 	match s {
 		Syn.Lit(txt) =>
@@ -330,6 +356,15 @@ raw let rec parse_syn := {g, kws, ctx, s, toks} =>
 				})
 			} else { None }
 		Syn.Sync(_slot, x) => parse_syn(g, kws, ctx, x, toks)
+		Syn.Build(ctor, x) =>
+			if (x.fst == "Chain") { parse_syn(g, kws, ctx, x, toks) }
+			else { opt_map(parse_syn(g, kws, ctx, x, toks), {rx} => pair(pair(ctor, rx.fst), rx.snd)) }
+		Syn.NoNewline(x) => parse_syn(g, kws, ctx, x, toks)
+		Syn.PeekBalanced(o, c, f, x) =>
+			if (peek_balanced_tok(o, c, f, toks)) { parse_syn(g, kws, ctx, x, toks) } else { None }
+		Syn.OptLit(txt, _pd) =>
+			if (not(is_nil(toks)) && tok_is_lit(txt, head(toks))) { Some(pair(t, tail(toks))) }
+			else { Some(pair(t, toks)) }
 		Syn.Op1(_t, _x) => None
 		Syn.Op2(_t, _a, _b) => None
 		Syn.Op3(_t, _a, _b, _c) => None
@@ -376,6 +411,13 @@ raw let rec pretty_syn := {g, ctx, s, val} =>
 		Syn.Local(f, x) => pretty_syn(g, f(ctx), x, val)
 		Syn.Delim(l, x, r) => opt_map(pretty_syn(g, ctx, x, val), {sx} => cons(l, append(sx, [r])))
 		Syn.Sync(_slot, x) => pretty_syn(g, ctx, x, val)
+		Syn.Build(ctor, x) =>
+			if (x.fst == "Chain") { pretty_syn(g, ctx, x, val) }
+			else if (is_fork(val) && val.fst == ctor) { pretty_syn(g, ctx, x, val.snd) }
+			else { None }
+		Syn.NoNewline(x) => pretty_syn(g, ctx, x, val)
+		Syn.PeekBalanced(_o, _c, _f, x) => pretty_syn(g, ctx, x, val)
+		Syn.OptLit(txt, pd) => if (pd) { Some([txt]) } else { Some([]) }
 		Syn.Op1(_t, _x) => None
 		Syn.Op2(_t, _a, _b) => None
 		Syn.Op3(_t, _a, _b, _c) => None

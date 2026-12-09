@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T16:26:03.991Z",
+  "generatedAt": "2026-12-09T17:54:57.959Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -36,7 +36,7 @@
       "status": "active",
       "dims": 2,
       "axes": "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
-      "source": "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 3-task pilot"
+      "source": "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 4-task pilot"
     },
     {
       "id": "d4",
@@ -54,7 +54,7 @@
       "status": "active",
       "dims": 3,
       "axes": "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed",
-      "source": "Vericoding (arXiv:2509.22908 Table 3, 12,504 specs) + kernel TCB audits + Disp 8-task pilot"
+      "source": "Vericoding (arXiv:2509.22908 Table 3, 12,504 specs) + kernel TCB audits + Disp 12-task pilot"
     },
     {
       "id": "d6",
@@ -3936,8 +3936,8 @@
       "isDisp": true,
       "isIdeal": false,
       "execDomsCount": 3,
-      "execHv": 66.5,
-      "execSafeHv": 66.5,
+      "execHv": 66.7,
+      "execSafeHv": 66.7,
       "univHv": null,
       "univSafeHv": null,
       "d1": {
@@ -3988,26 +3988,33 @@
       },
       "d2": null,
       "d3": {
-        "hv": 85.1,
-        "tasksCovered": 3,
+        "hv": 85.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "details": {
           "lru": {
-            "ms": 60.7,
+            "ms": 56.2,
             "mb": 15,
             "hv": 87.8,
             "code": "lru (wasm-eval)",
             "safe": true
           },
           "merkletrees": {
-            "ms": 239.2,
+            "ms": 148.2,
             "mb": 30,
             "hv": 81.3,
             "code": "merkletrees (wasm-eval)",
             "safe": true
           },
+          "coro": {
+            "ms": 371.9,
+            "mb": 16,
+            "hv": 87.3,
+            "code": "coro (wasm-eval)",
+            "safe": true
+          },
           "json_serde": {
-            "ms": 27.9,
+            "ms": 26.4,
             "mb": 18,
             "hv": 86.3,
             "code": "json_serde (wasm-eval)",
@@ -4016,26 +4023,33 @@
         }
       },
       "d3Safe": {
-        "hv": 85.1,
-        "tasksCovered": 3,
+        "hv": 85.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "details": {
           "lru": {
-            "ms": 60.7,
+            "ms": 56.2,
             "mb": 15,
             "hv": 87.8,
             "code": "lru (wasm-eval)",
             "safe": true
           },
           "merkletrees": {
-            "ms": 239.2,
+            "ms": 148.2,
             "mb": 30,
             "hv": 81.3,
             "code": "merkletrees (wasm-eval)",
             "safe": true
           },
+          "coro": {
+            "ms": 371.9,
+            "mb": 16,
+            "hv": 87.3,
+            "code": "coro (wasm-eval)",
+            "safe": true
+          },
           "json_serde": {
-            "ms": 27.9,
+            "ms": 26.4,
             "mb": 18,
             "hv": 86.3,
             "code": "json_serde (wasm-eval)",
@@ -4053,10 +4067,10 @@
         "passPct": null,
         "tcbLoc": 471,
         "verifSpeed": 1.83,
-        "pilotPassed": 8,
-        "pilotTotal": 8,
+        "pilotPassed": 12,
+        "pilotTotal": 12,
         "pilotFile": "lib/bench/verify_pilot.disp",
-        "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 8/8 VerifyThis-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
+        "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       }
     },
     {
@@ -4068,10 +4082,10 @@
       "isDisp": true,
       "isIdeal": true,
       "execDomsCount": 3,
-      "execHv": 70.9,
-      "execSafeHv": 70.9,
-      "univHv": 74.1,
-      "univSafeHv": 74.1,
+      "execHv": 71.1,
+      "execSafeHv": 71.1,
+      "univHv": 74.3,
+      "univSafeHv": 74.3,
       "d1": {
         "hv": 73.1,
         "hv1pt": 73.1,
@@ -4096,26 +4110,33 @@
       },
       "d2": null,
       "d3": {
-        "hv": 85.1,
-        "tasksCovered": 3,
+        "hv": 85.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "details": {
           "lru": {
-            "ms": 60.7,
+            "ms": 56.2,
             "mb": 15,
             "hv": 87.8,
             "code": "lib/lru.disp",
             "safe": true
           },
           "merkletrees": {
-            "ms": 239.2,
+            "ms": 148.2,
             "mb": 30,
             "hv": 81.3,
             "code": "lib/merkle.disp",
             "safe": true
           },
+          "coro": {
+            "ms": 371.9,
+            "mb": 16,
+            "hv": 87.3,
+            "code": "lib/sieve.disp",
+            "safe": true
+          },
           "json_serde": {
-            "ms": 27.9,
+            "ms": 26.4,
             "mb": 18,
             "hv": 86.3,
             "code": "lib/json.disp",
@@ -4124,26 +4145,33 @@
         }
       },
       "d3Safe": {
-        "hv": 85.1,
-        "tasksCovered": 3,
+        "hv": 85.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "details": {
           "lru": {
-            "ms": 60.7,
+            "ms": 56.2,
             "mb": 15,
             "hv": 87.8,
             "code": "lib/lru.disp",
             "safe": true
           },
           "merkletrees": {
-            "ms": 239.2,
+            "ms": 148.2,
             "mb": 30,
             "hv": 81.3,
             "code": "lib/merkle.disp",
             "safe": true
           },
+          "coro": {
+            "ms": 371.9,
+            "mb": 16,
+            "hv": 87.3,
+            "code": "lib/sieve.disp",
+            "safe": true
+          },
           "json_serde": {
-            "ms": 27.9,
+            "ms": 26.4,
             "mb": 18,
             "hv": 86.3,
             "code": "lib/json.disp",
@@ -4314,15 +4342,15 @@
       "variant": "O(1) hash + DLL (linear mem)",
       "params": "cap=1000, n=100000",
       "verified": true,
-      "jsRefMs": 48.029,
-      "craneliftMs": 3.497,
-      "v8WasmMs": 2.751,
+      "jsRefMs": 43.622,
+      "craneliftMs": 2.942,
+      "v8WasmMs": 2.602,
       "wasmBytes": 4215,
-      "speedupVsJs": 13.73,
+      "speedupVsJs": 14.83,
       "dispSpecFile": "lib/lru.disp",
-      "dispSpecGzBytes": 978,
+      "dispSpecGzBytes": 994,
       "plbNodeMs": 833,
-      "calibratedPlbMs": 60.7,
+      "calibratedPlbMs": 56.2,
       "estMemMb": 15
     },
     {
@@ -4331,16 +4359,33 @@
       "variant": "arena tree + hash + check",
       "params": "maxDepth=12",
       "verified": true,
-      "jsRefMs": 11.644,
-      "craneliftMs": 6.121,
-      "v8WasmMs": 4.753,
+      "jsRefMs": 13.573,
+      "craneliftMs": 4.421,
+      "v8WasmMs": 4.802,
       "wasmBytes": 1943,
-      "speedupVsJs": 1.9,
+      "speedupVsJs": 3.07,
       "dispSpecFile": "lib/merkle.disp",
       "dispSpecGzBytes": 760,
       "plbNodeMs": 455,
-      "calibratedPlbMs": 239.2,
+      "calibratedPlbMs": 148.2,
       "estMemMb": 30
+    },
+    {
+      "key": "coro",
+      "name": "coro-prime-sieve",
+      "variant": "stackless coroutine chain (linear mem)",
+      "params": "n=500 primes",
+      "verified": true,
+      "jsRefMs": 2.849,
+      "craneliftMs": 0.63,
+      "v8WasmMs": 0.697,
+      "wasmBytes": 926,
+      "speedupVsJs": 4.52,
+      "dispSpecFile": "lib/sieve.disp",
+      "dispSpecGzBytes": 868,
+      "plbNodeMs": 1682,
+      "calibratedPlbMs": 371.9,
+      "estMemMb": 16
     },
     {
       "key": "json_serde",
@@ -4348,15 +4393,15 @@
       "variant": "byte parser -> AST -> serializer",
       "params": "14634B × 10",
       "verified": true,
-      "jsRefMs": 10.908,
-      "craneliftMs": 0.836,
-      "v8WasmMs": 1.041,
+      "jsRefMs": 12.022,
+      "craneliftMs": 0.873,
+      "v8WasmMs": 1.003,
       "wasmBytes": 12437,
-      "speedupVsJs": 13.05,
+      "speedupVsJs": 13.76,
       "dispSpecFile": "lib/json.disp",
-      "dispSpecGzBytes": 1880,
+      "dispSpecGzBytes": 1752,
       "plbNodeMs": 364,
-      "calibratedPlbMs": 27.9,
+      "calibratedPlbMs": 26.4,
       "estMemMb": 18
     }
   ],
@@ -4415,6 +4460,34 @@
       "name": "cert_arith_opt_sound",
       "category": "Compiler pass",
       "statement": "∀ e : ArithExpr. arith_eval(arith_opt(e)) = arith_eval(e)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 9,
+      "name": "cert_json_arr_roundtrip",
+      "category": "Codec lens",
+      "statement": "∀ b : Bool. Json.parse(Json.print(Json.Arr([Json.Bool(b)]))) = Ok(...)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 10,
+      "name": "cert_list_app_len",
+      "category": "Vericoding",
+      "statement": "∀ xs ys. len(xs ++ ys) = len(xs) + len(ys)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 11,
+      "name": "cert_lru_evict_cap1",
+      "category": "Stateful LRU",
+      "statement": "∀ k1 k2 v1 v2. Lru.peek(put(put(empty(1),k1,v1),k2,v2), k2) = Some(v2)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 12,
+      "name": "cert_sieve_mod_zero",
+      "category": "Prime sieve",
+      "statement": "∀ b : Nat. Sieve.mod(0, b) = 0",
       "file": "lib/bench/verify_pilot.disp"
     }
   ]

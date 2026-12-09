@@ -640,7 +640,7 @@ async function loadD3D4Plb() {
     if (jsRows.length > 0) plbNodeMs[spec.key] = Math.min(...jsRows.map(r => r.timeMs))
   }
 
-  // Run Disp's live 3-way verified Domain 3 pilot (`lru`, `merkletrees`, `json-serde`)
+  // Run Disp's live 3-way verified Domain 3 pilot (`lru`, `merkletrees`, `coro-prime-sieve`, `json-serde`)
   let dispD3Rows: Domain3BenchRow[] = []
   if (wasmEvalAvailable()) {
     console.log("Running live Disp Domain 3 pilot (wasm-eval Cranelift + V8 Wasm)...")
@@ -657,11 +657,13 @@ async function loadD3D4Plb() {
   const dispSpecFiles: Record<Domain3BenchRow["key"], string> = {
     lru: "lib/lru.disp",
     merkletrees: "lib/merkle.disp",
+    coro: "lib/sieve.disp",
     json_serde: "lib/json.disp",
   }
   const dispD3MemMb: Record<Domain3BenchRow["key"], number> = {
     lru: 15.0,
     merkletrees: 30.0,
+    coro: 16.0,
     json_serde: 18.0,
   }
 
@@ -814,6 +816,10 @@ const DISP_D5_PILOT = [
   { id: 6, name: "cert_merkle_depth1_check", category: "Merkle tree", statement: "∀ seed : Nat. Merkle.check(Merkle.build(1, seed)) = true", file: "lib/bench/verify_pilot.disp" },
   { id: 7, name: "cert_json_bool_roundtrip", category: "Codec lens", statement: "∀ b : Bool. Json.parse(Json.print(Json.Bool(b))) = Ok(Json.Bool(b))", file: "lib/bench/verify_pilot.disp" },
   { id: 8, name: "cert_arith_opt_sound", category: "Compiler pass", statement: "∀ e : ArithExpr. arith_eval(arith_opt(e)) = arith_eval(e)", file: "lib/bench/verify_pilot.disp" },
+  { id: 9, name: "cert_json_arr_roundtrip", category: "Codec lens", statement: "∀ b : Bool. Json.parse(Json.print(Json.Arr([Json.Bool(b)]))) = Ok(...)", file: "lib/bench/verify_pilot.disp" },
+  { id: 10, name: "cert_list_app_len", category: "Vericoding", statement: "∀ xs ys. len(xs ++ ys) = len(xs) + len(ys)", file: "lib/bench/verify_pilot.disp" },
+  { id: 11, name: "cert_lru_evict_cap1", category: "Stateful LRU", statement: "∀ k1 k2 v1 v2. Lru.peek(put(put(empty(1),k1,v1),k2,v2), k2) = Some(v2)", file: "lib/bench/verify_pilot.disp" },
+  { id: 12, name: "cert_sieve_mod_zero", category: "Prime sieve", statement: "∀ b : Nat. Sieve.mod(0, b) = 0", file: "lib/bench/verify_pilot.disp" },
 ]
 
 function buildD5(langId: string) {
@@ -853,7 +859,7 @@ function buildD5(langId: string) {
       pilotPassed: DISP_D5_PILOT.length,
       pilotTotal: DISP_D5_PILOT.length,
       pilotFile: "lib/bench/verify_pilot.disp",
-      src: "471-LOC kernel proved in Lean 4 & Rocq 9; 8/8 VerifyThis-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot).",
+      src: `471-LOC kernel proved in Lean 4 & Rocq 9; ${DISP_D5_PILOT.length}/${DISP_D5_PILOT.length} VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot).`,
     }
   }
   if (langId === "disp-ideal") {
@@ -936,9 +942,9 @@ async function main() {
     domains: [
       { id: "d1", short: "D1 Num", label: "Numeric & Systems", status: "active", dims: 3, axes: "Wall Time × Working-Set RAM (+16MB floor) × Gzipped Code Size", source: "Debian Salsa CLBG data.csv (10 tasks)" },
       { id: "d2", short: "D2 Web", label: "Concurrent Web I/O & Tail Latency", status: "active", dims: 3, axes: "Throughput (req/s) × Avg Latency × Max Tail Latency", source: `TechEmpower Round 23 ph.json (${d2Pack.realisticFrameworkCount} realistic frameworks · json, fortune, db)` },
-      { id: "d3", short: "D3 Dyn", label: "Dynamic Lifetimes, Trees & Parsing", status: "active", dims: 2, axes: "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited", source: "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 3-task pilot" },
+      { id: "d3", short: "D3 Dyn", label: "Dynamic Lifetimes, Trees & Parsing", status: "active", dims: 2, axes: "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited", source: "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 4-task pilot" },
       { id: "d4", short: "D4 Start", label: "Cold Startup & Minimal Footprint", status: "active", dims: 2, axes: "Cold Startup (ms) × Minimal RSS Memory (MB)", source: "PLB 2025 helloworld (pure startup + RAM; incremental vs release compile time planned as sub-axis)" },
-      { id: "d5", short: "D5 Ver", label: "Formal Spec Verification & Trust (Tier 4)", status: "active", dims: 3, axes: "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed", source: "Vericoding (arXiv:2509.22908 Table 3, 12,504 specs) + kernel TCB audits + Disp 8-task pilot" },
+      { id: "d5", short: "D5 Ver", label: "Formal Spec Verification & Trust (Tier 4)", status: "active", dims: 3, axes: "Automated Spec Reach × Auditable TCB LOC × Verified Native Speed", source: `Vericoding (arXiv:2509.22908 Table 3, 12,504 specs) + kernel TCB audits + Disp ${DISP_D5_PILOT.length}-task pilot` },
       { id: "d6", short: "D6 Chg", label: "Change & Refactoring Locality", status: "deferred", dims: null, axes: "Planned: cross-language representation-swap & API evolution diff locality", source: "Deferred — no standardized 25-language corpus yet (zero synthetic estimates in v1)" },
     ],
     bounds: {

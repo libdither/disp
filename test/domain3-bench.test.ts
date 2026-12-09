@@ -1,5 +1,5 @@
 /// End-to-end 3-way verification and timing tests for Disp's Domain 3 benchmark pilot
-/// (`lru`, `merkletrees`, `json-serde`) across Cranelift JIT, V8 Wasm, and JS reference oracles.
+/// (`lru`, `merkletrees`, `coro-prime-sieve`, `json-serde`) across Cranelift JIT, V8 Wasm, and JS reference oracles.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
@@ -7,7 +7,7 @@ import { runDomain3Benchmarks } from "../evaluators/wasm-eval/flywheel/domain3-b
 
 const HAS_WASM = wasmEvalAvailable()
 
-describe.skipIf(!HAS_WASM)("Domain 3 pilot benchmarks (lru, merkletrees, json-serde)", () => {
+describe.skipIf(!HAS_WASM)("Domain 3 pilot benchmarks (lru, merkletrees, coro-prime-sieve, json-serde)", () => {
   let session: WasmEvalSession
 
   beforeAll(() => {
@@ -18,9 +18,9 @@ describe.skipIf(!HAS_WASM)("Domain 3 pilot benchmarks (lru, merkletrees, json-se
     session?.dispose()
   })
 
-  it("verifies lru, merkletrees, and json-serde bit-for-bit across Cranelift, V8 Wasm, and JS oracles", () => {
+  it("verifies lru, merkletrees, coro-prime-sieve, and json-serde bit-for-bit across Cranelift, V8 Wasm, and JS oracles", () => {
     const rows = runDomain3Benchmarks(session)
-    expect(rows.length).toBe(3)
+    expect(rows.length).toBe(4)
     for (const r of rows) {
       expect(r.verified, `${r.name} (${r.variant})`).toBe(true)
       expect(r.wasmBytes).toBeGreaterThan(0)

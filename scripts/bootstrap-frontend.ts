@@ -40,6 +40,7 @@ const FRONTEND_FILES = [
   "lib/frontend/readback.disp",
   "lib/frontend/expr.disp",
   "lib/frontend/desugar_mutual.disp",
+  "lib/frontend/desugar.disp",
   "lib/frontend/parse.disp",
   "lib/frontend/state.disp",
   "lib/frontend/module.disp",
@@ -84,65 +85,69 @@ export function runBootstrap(opts: { evaluator?: string; accelerateWasm?: boolea
   const session = getBackend(evaluator).createSession() as unknown as Session<Tree>
   const barrel = resolve("lib/frontend/frontend.disp")
 
-  const sourceDigests: Record<string, string> = {}
-  for (const rel of FRONTEND_FILES) {
-    sourceDigests[rel] = sha256(readFileSync(resolve(rel), "utf-8"))
-  }
+  try {
+    const sourceDigests: Record<string, string> = {}
+    for (const rel of FRONTEND_FILES) {
+      sourceDigests[rel] = sha256(readFileSync(resolve(rel), "utf-8"))
+    }
 
-  // Stage 0: Seed via TS host
-  const t0 = performance.now()
-  const stage0 = loadNativeFrontend(session, { accelerateWasm, barrelPath: barrel })
-  const stage0Ms = performance.now() - t0
-  const d0 = digestExportMap(session, stage0.exports)
+    // Stage 0: Seed via TS host
+    const t0 = performance.now()
+    const stage0 = loadNativeFrontend(session, { accelerateWasm, barrelPath: barrel })
+    const stage0Ms = performance.now() - t0
+    const d0 = digestExportMap(session, stage0.exports)
 
-  // Stage 1: Stage-0 native frontend compiles `lib/frontend/frontend.disp` (+ all deps)
-  const t1 = performance.now()
-  const stage1Res = runNativeFile(stage0, barrel, { raw: true })
-  const stage1Ms = performance.now() - t1
-  const d1 = digestExportMap(session, stage1Res.exports)
+    // Stage 1: Stage-0 native frontend compiles `lib/frontend/frontend.disp` (+ all deps)
+    const t1 = performance.now()
+    const stage1Res = runNativeFile(stage0, barrel, { raw: true })
+    const stage1Ms = performance.now() - t1
+    const d1 = digestExportMap(session, stage1Res.exports)
 
-  // Stage 2: Stage-1's OWN compiled frontend compiles `lib/frontend/frontend.disp` from scratch!
-  const stage1Rt = createNativeFrontendFromExports(session, stage1Res.exports, stage0.accelerated)
-  const t2 = performance.now()
-  const stage2Res = runNativeFile(stage1Rt, barrel, { raw: true })
-  const stage2Ms = performance.now() - t2
-  const d2 = digestExportMap(session, stage2Res.exports)
+    // Stage 2: Stage-1's OWN compiled frontend compiles `lib/frontend/frontend.disp` from scratch!
+    const stage1Rt = createNativeFrontendFromExports(session, stage1Res.exports, stage0.accelerated)
+    const t2 = performance.now()
+    const stage2Res = runNativeFile(stage1Rt, barrel, { raw: true })
+    const stage2Ms = performance.now() - t2
+    const d2 = digestExportMap(session, stage2Res.exports)
 
-  // Verify exact hash-cons identity on every export!
-  const mismatches01: string[] = []
-  const mismatches12: string[] = []
-  for (const [nm, s0Tree] of stage0.exports) {
-    const s1Tree = stage1Res.exports.get(nm)
-    const s2Tree = stage2Res.exports.get(nm)
-    if (s1Tree === undefined || !treeEq(session, s0Tree, s1Tree)) mismatches01.push(nm)
-    if (s1Tree === undefined || s2Tree === undefined || !treeEq(session, s1Tree, s2Tree)) mismatches12.push(nm)
-  }
+    // Verify exact hash-cons identity on every export!
+    const mismatches01: string[] = []
+    const mismatches12: string[] = []
+    for (const [nm, s0Tree] of stage0.exports) {
+      const s1Tree = stage1Res.exports.get(nm)
+      const s2Tree = stage2Res.exports.get(nm)
+      if (s1Tree === undefined || !treeEq(session, s0Tree, s1Tree)) mismatches01.push(nm)
+      if (s1Tree === undefined || s2Tree === undefined || !treeEq(session, s1Tree, s2Tree)) mismatches12.push(nm)
+    }
 
-  if (mismatches01.length > 0) {
-    throw new Error(`Stage-0 vs Stage-1 mismatch on exports: ${mismatches01.join(", ")}`)
-  }
-  if (mismatches12.length > 0) {
-    throw new Error(`Stage-1 vs Stage-2 fixed-point mismatch on exports: ${mismatches12.join(", ")}`)
-  }
+    if (mismatches01.length > 0) {
+      throw new Error(`Stage-0 vs Stage-1 mismatch on exports: ${mismatches01.join(", ")}`)
+    }
+    if (mismatches12.length > 0) {
+      throw new Error(`Stage-1 vs Stage-2 fixed-point mismatch on exports: ${mismatches12.join(", ")}`)
+    }
 
-  return {
-    evaluator,
-    accelerateWasm,
-    acceleratedFns: stage0.accelerated,
-    sourceDigests,
-    exportCount: stage0.exports.size,
-    stage0Digest: d0.overall,
-    stage1Digest: d1.overall,
-    stage2Digest: d2.overall,
-    matchesStage0: d0.overall === d1.overall,
-    fixedPointReached: d1.overall === d2.overall,
-    stage1Steps: stage1Res.steps,
-    stage2Steps: stage2Res.steps,
-    timingsMs: {
-      stage0: Math.round(stage0Ms),
-      stage1: Math.round(stage1Ms),
-      stage2: Math.round(stage2Ms),
-    },
+    return {
+      evaluator,
+      accelerateWasm,
+      acceleratedFns: stage0.accelerated,
+      sourceDigests,
+      exportCount: stage0.exports.size,
+      stage0Digest: d0.overall,
+      stage1Digest: d1.overall,
+      stage2Digest: d2.overall,
+      matchesStage0: d0.overall === d1.overall,
+      fixedPointReached: d1.overall === d2.overall,
+      stage1Steps: stage1Res.steps,
+      stage2Steps: stage2Res.steps,
+      timingsMs: {
+        stage0: Math.round(stage0Ms),
+        stage1: Math.round(stage1Ms),
+        stage2: Math.round(stage2Ms),
+      },
+    }
+  } finally {
+    ;(session as unknown as { dispose?: () => void }).dispose?.()
   }
 }
 

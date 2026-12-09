@@ -216,7 +216,7 @@ raw mk_rec_enum_schema :: {is_raw : Bool, tag_opt : Tree, mk_spec : Tree} -> Tre
 raw let mk_schema_error :: {msg : Tree} -> Tree :=> t(pair("SchemaError", msg))
 
 /// Normalize any raw/checked/tagged/reflected/recursive schema into `EnumSchema`, `RecEnumSchema`, or `SchemaError`.
-raw normalize_schema :: {spec0 : Tree} -> Tree :=>
+raw rec normalize_schema :: {spec0 : Tree} -> Tree :=>
 	if (is_stem(spec0)) {
 		let (tag_opt, s) := split_tagged_schema(spec0)
 		if (is_fork(s) && (s.fst == "EnumSchema" || s.fst == "RecEnumSchema" || s.fst == "SchemaError")) {
@@ -231,20 +231,11 @@ raw normalize_schema :: {spec0 : Tree} -> Tree :=>
 		}
 	}
 	else {
-		let (tag_opt, probe) := split_tagged_schema(spec0(t))
-		if (is_fork(probe) && probe.fst == "SchemaError") { t(probe) }
-		else if (is_fork(probe) && probe.fst == "RawSumSchema") {
-			mk_rec_enum_schema(true, tag_opt, {self} => {
-				let (_, s) := split_tagged_schema(spec0(self))
-				mk_enum_schema(true, t, tag_opt, s.snd)
-			})
-		}
+		let probe_norm := stem_child(normalize_schema(spec0(t)))
+		if (probe_norm.fst == "SchemaError" || probe_norm.fst == "RecEnumSchema") { t(probe_norm) }
 		else {
-			mk_rec_enum_schema(false, tag_opt, {self} => {
-				let (_, s) := split_tagged_schema(spec0(self))
-				let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
-				mk_enum_schema(false, pair(ADTT, pair(ImpT, pair(PiT, BoolT))), tag_opt, vs)
-			})
+			let (is_raw, _, tag_opt, _) := probe_norm.snd
+			mk_rec_enum_schema(is_raw, tag_opt, {self} => normalize_schema(spec0(self)))
 		}
 	}
 
@@ -603,46 +594,101 @@ raw let build_poly_enum :: {override_opt : Tree, is_rec : Bool, type_name : Tree
 	}
 }
 
-raw let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=> {
-	let norm := stem_child(normalize_schema(spec))
+raw let build_poly_schema :: {override_opt : Tree, k : Nat, probe0 : Tree, type_name : Tree, spec : Tree} -> Tree :=> {
 	let dot_prefix := type_name.append(".")
-	if (norm.fst == "SchemaError") { bundle_error(norm.snd) }
-	else if (norm.fst == "EnumSchema") {
-		let (is_raw, meta, schema_opt, vs) := norm.snd
+	let probe_s := stem_child(normalize_schema(t(probe0)))
+	if (probe_s.fst == "SchemaError") { bundle_error(probe_s.snd) }
+	else if (probe_s.fst == "EnumSchema") {
+		let (is_raw, meta, schema_opt, probe_vs) := probe_s.snd
 		let tag_of := pick_tagger(override_opt, schema_opt)
-		let stamped := stamp_variants(type_name, vs)
-		let schema_val := mk_enum_schema(is_raw, meta, t(tag_of), stamped)
-		let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
 		if (is_raw) {
-			bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, vs, 0)))
+			bundle(build_raw_variants(tag_of, dot_prefix, type_name, probe_vs, 0))
 		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT) := meta
-			build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs, t(schema_val))
+			let vs_of := {args} => sum_variants(apply_enum_list(spec, args))
+			let ty_fn := pack_enum_n(k, [], {args} => ADTT({_} => retag_variants(tag_of, vs_of(args), 0)))
+			let entries := build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs, 0)
+			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
+				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, retag_variants(tag_of, vs_of(args), 0), R))))
+			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
+			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
+			bundle(cons(ty_entry, entries.append([elim_entry])))
 		}
 	}
 	else {
-		let (is_raw, schema_opt, mk_spec) := norm.snd
+		let (is_raw, schema_opt, probe_mk) := probe_s.snd
 		let tag_of := pick_tagger(override_opt, schema_opt)
-		let probe := stem_child(mk_spec(t))
-		let (_, meta, _, probe_vs) := probe.snd
-		let schema_val := mk_rec_enum_schema(is_raw, t(tag_of), {self} => {
-			let (r, m, _, svs) := stem_child(mk_spec(self)).snd
-			mk_enum_schema(r, m, t(tag_of), stamp_variants(type_name, svs))
-		})
-		let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+		let probe_flat := stem_child(probe_mk(t))
+		let (_, meta, _, probe_vs) := probe_flat.snd
 		if (is_raw) {
-			bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, probe_vs, 0)))
+			bundle(build_raw_variants(tag_of, dot_prefix, type_name, probe_vs, 0))
 		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT) := meta
-			build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => {
-				let (_, _, _, svs) := stem_child(mk_spec(self)).snd
+			let rec_vs_of := {args, self} => {
+				let r := stem_child(normalize_schema(apply_enum_list(spec, args)))
+				let (_, _, mk_s) := r.snd
+				let (_, _, _, svs) := stem_child(mk_s(self)).snd
 				svs
-			}, t(schema_val))
+			}
+			let ty_fn := pack_enum_n(k, [], {args} => ADTT({self} => retag_variants(tag_of, rec_vs_of(args, self), 0)))
+			let vs_of := {args} => rec_vs_of(args, apply_enum_list(ty_fn, args))
+			let entries := build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs, 0)
+			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
+				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, retag_variants(tag_of, vs_of(args), 0), R))))
+			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
+			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
+			bundle(cons(ty_entry, entries.append([elim_entry])))
 		}
 	}
 }
+
+raw let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tree :=>
+	if (not(is_stem(spec))) {
+		let (k, probe0) := count_enum_params(spec, 0)
+		build_poly_schema(override_opt, k, probe0, type_name, spec)
+	}
+	else {
+		let norm := stem_child(normalize_schema(spec))
+		let dot_prefix := type_name.append(".")
+		if (norm.fst == "SchemaError") { bundle_error(norm.snd) }
+		else if (norm.fst == "EnumSchema") {
+			let (is_raw, meta, schema_opt, vs) := norm.snd
+			let tag_of := pick_tagger(override_opt, schema_opt)
+			let stamped := stamp_variants(type_name, vs)
+			let schema_val := mk_enum_schema(is_raw, meta, t(tag_of), stamped)
+			let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			if (is_raw) {
+				bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, vs, 0)))
+			}
+			else {
+				let (ADTT, ImpT, PiT, BoolT) := meta
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {_} => vs, t(schema_val))
+			}
+		}
+		else {
+			let (is_raw, schema_opt, mk_spec) := norm.snd
+			let tag_of := pick_tagger(override_opt, schema_opt)
+			let probe := stem_child(mk_spec(t))
+			let (_, meta, _, probe_vs) := probe.snd
+			let schema_val := mk_rec_enum_schema(is_raw, t(tag_of), {self} => {
+				let (r, m, _, svs) := stem_child(mk_spec(self)).snd
+				mk_enum_schema(r, m, t(tag_of), stamp_variants(type_name, svs))
+			})
+			let schema_e := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
+			if (is_raw) {
+				bundle(cons(schema_e, build_raw_variants(tag_of, dot_prefix, type_name, probe_vs, 0)))
+			}
+			else {
+				let (ADTT, ImpT, PiT, BoolT) := meta
+				build_adt_rec_opt(tag_of, ADTT, ImpT, PiT, BoolT, type_name, {self} => {
+					let (_, _, _, svs) := stem_child(mk_spec(self)).snd
+					svs
+				}, t(schema_val))
+			}
+		}
+	}
 
 raw let rec pack_with_witness :: {n : Nat, witness : Tree, k : Tree -> Tree} -> Tree :=>
 	if (is_zero(n)) { k(witness) }
@@ -740,16 +786,20 @@ raw impl Enum {
 		{type_name : Tree, variants : List(Tree)} -> Tree :=>
 		build_adt_rec(tag_by_name, ADT, Implicit, Pi, Bool, type_name, {_} => variants)
 
-	/// Declare a named enum from `< Tag : [T1, ...], ... >` (or recursive `{Self} => < ... >`).
+	/// Mark an open-recursive enum schema (`Enum.fix({Self} => < ... >)`) for `Enum.new` / `Enum.idx` / `Enum.with_tags`.
+	fix :: {mk_spec : Tree} -> Tree :=> normalize_schema(mk_spec)
+
+	/// Declare a named enum from `< Tag : [T1, ...], ... >`, polymorphic `{A, ...} => < ... >`,
+	/// recursive `Enum.fix({Self} => < ... >)`, or polymorphic-recursive `{A, ...} => Enum.fix({Self} => < ... >)`.
 	/// Honors `elab_settings` `pair("enum_tag", "idx" | "name" | tag_fn)` when set; defaults to string tags.
 	new :: {type_name : Tree, spec : Tree} -> Tree :=>
 		build_enum(t, type_name, spec)
 
-	/// Declare a compact 0-based numeral-tagged enum (`0, 1, 2, ...`), raw or checked.
+	/// Declare a compact 0-based numeral-tagged enum (`0, 1, 2, ...`), monomorphic or polymorphic, raw or checked.
 	idx :: {type_name : Tree, spec : Tree} -> Tree :=>
 		build_enum(t(tag_by_idx), type_name, spec)
 
-	/// Declare an enum with a custom tagger `{name, idx} => tag_tree`, raw or checked.
+	/// Declare an enum with a custom tagger `{name, idx} => tag_tree`, monomorphic or polymorphic, raw or checked.
 	with_tags :: {tag_of : Tree, type_name : Tree, spec : Tree} -> Tree :=>
 		build_enum(t(tag_of), type_name, spec)
 
@@ -781,11 +831,11 @@ raw impl Enum {
 		}
 	}
 
-	/// Declare a non-recursive polymorphic enum: `export Enum.poly("Option", {A} => < None, Some : [A] >)`
+	/// Alias for `Enum.new` on non-recursive polymorphic enums: `export Enum.new("Option", {A} => < None, Some : [A] >)`
 	poly :: {type_name : Tree, spec : Tree} -> Tree :=>
-		build_poly_enum(t, false, type_name, spec)
+		build_enum(t, type_name, spec)
 
-	/// Declare a recursive polymorphic enum (last binder is `Self`): `export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)`
+	/// Legacy alias for recursive polymorphic enums (last binder is `Self`); prefer `Enum.new("BinTree", {A} => Enum.fix({Self} => < ... >))`.
 	poly_rec :: {type_name : Tree, spec : Tree} -> Tree :=>
 		build_poly_enum(t, true, type_name, spec)
 

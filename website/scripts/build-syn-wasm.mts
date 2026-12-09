@@ -14,11 +14,93 @@ import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-c
 import { emitMultiExportWasm, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
 import { dumpTreeDag, type TreeConstPayload } from '../../src/eval/wasm-ast.ts'
 import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
-import { eagerBackend } from '../../src/eval/eager.ts'
 import { parseProgram } from '../../src/compile.ts'
 import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
-import type { Session } from '../../src/eval/types.ts'
+import type { Classification, EvalStats, Session } from '../../src/eval/types.ts'
 import type { Tree } from '../../src/eval/eager.ts'
+
+class FallbackTreeArena implements Session<number> {
+  readonly canonicalHandles = true
+  // Reserve handle 0 so every valid handle (including leaf = 1) is truthy for elab!
+  private tags: number[] = [-1, 0]
+  private a: number[] = [0, 0]
+  private b: number[] = [0, 0]
+  private stemMap = new Map<number, number>()
+  private forkMap = new Map<number, number>()
+  private appMemo = new Map<number, number>()
+  leaf(): number { return 1 }
+  stem(child: number): number {
+    let h = this.stemMap.get(child)
+    if (h === undefined) {
+      h = this.tags.length
+      this.tags.push(1); this.a.push(child); this.b.push(0)
+      this.stemMap.set(child, h)
+    }
+    return h
+  }
+  fork(left: number, right: number): number {
+    const key = left * 0x4000000 + right
+    let h = this.forkMap.get(key)
+    if (h === undefined) {
+      h = this.tags.length
+      this.tags.push(2); this.a.push(left); this.b.push(right)
+      this.forkMap.set(key, h)
+    }
+    return h
+  }
+  classify(h: number): Classification<number> {
+    const t = this.tags[h]
+    if (t === 0) return { tag: 'leaf' }
+    if (t === 1) return { tag: 'stem', child: this.a[h] }
+    return { tag: 'fork', left: this.a[h], right: this.b[h] }
+  }
+  equal(x: number, y: number): boolean { return x === y }
+  apply(f: number, x: number): number {
+    const tf = this.tags[f]
+    if (tf === 0) return this.stem(x)
+    if (tf === 1) return this.fork(this.a[f], x)
+    const p = this.a[f], q = this.b[f]
+    const tp = this.tags[p]
+    if (tp === 0) return q
+    const key = f * 0x4000000 + x
+    const cached = this.appMemo.get(key)
+    if (cached !== undefined) return cached
+    let res: number
+    if (tp === 1) {
+      res = this.apply(this.apply(this.a[p], x), this.apply(q, x))
+    } else {
+      const w = this.a[p], y = this.b[p], tx = this.tags[x]
+      if (tx === 0) res = w
+      else if (tx === 1) res = this.apply(y, this.a[x])
+      else res = this.apply(this.apply(q, this.a[x]), this.b[x])
+    }
+    this.appMemo.set(key, res)
+    return res
+  }
+  loadTernary(s: string): number {
+    const stack: number[] = []
+    for (let i = s.length - 1; i >= 0; i--) {
+      const ch = s[i]
+      if (ch === '0') stack.push(1)
+      else if (ch === '1') stack.push(this.stem(stack.pop()!))
+      else if (ch === '2') { const l = stack.pop()!; const r = stack.pop()!; stack.push(this.fork(l, r)) }
+    }
+    return stack[0]
+  }
+  dumpTernary(h: number): string {
+    const out: string[] = []
+    const go = (x: number) => {
+      const t = this.tags[x]
+      if (t === 0) out.push('0')
+      else if (t === 1) { out.push('1'); go(this.a[x]) }
+      else { out.push('2'); go(this.a[x]); go(this.b[x]) }
+    }
+    go(h)
+    return out.join('')
+  }
+  stats(): EvalStats { return { steps: 0, uniqueNodes: this.tags.length } }
+  dispose(): void { this.tags = [-1, 0]; this.a = [0, 0]; this.b = [0, 0]; this.stemMap.clear(); this.forkMap.clear(); this.appMemo.clear() }
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
@@ -27,6 +109,7 @@ process.chdir(REPO_ROOT)
 const VM_FILE = resolve(REPO_ROOT, 'lib/syntax/vm.disp')
 const EXT_FILE = resolve(REPO_ROOT, 'lib/syntax/ext.disp')
 const MOD_FILE = resolve(REPO_ROOT, 'lib/syntax/module_syn.disp')
+const COMPACT_FILE = resolve(REPO_ROOT, 'lib/syntax/compact.disp')
 const OUT_WASM = resolve(REPO_ROOT, 'website/static/syn_engine.wasm')
 const OUT_MANIFEST = resolve(REPO_ROOT, 'website/src/lib/disp/syn-wasm-manifest.json')
 
@@ -35,7 +118,9 @@ const TARGET_FNS = new Set([
   'vm_lex',
   'vm_parse_slot',
   'vm_parse_items',
-  'vm_flatten_green'
+  'vm_flatten_green',
+  'vm_parse_ast',
+  'vm_pretty'
 ])
 
 const ARITIES = new Map<string, number>([
@@ -43,13 +128,15 @@ const ARITIES = new Map<string, number>([
   ['vm_lex', 2],
   ['vm_parse_slot', 3],
   ['vm_parse_items', 3],
-  ['vm_flatten_green', 1]
+  ['vm_flatten_green', 1],
+  ['vm_parse_ast', 3],
+  ['vm_pretty', 3]
 ])
 
 const session = (
   wasmEvalAvailable()
     ? wasmEvalBackend.createSession({ defaultBudget: 500_000_000 })
-    : eagerBackend.createSession({ defaultBudget: 500_000_000 })
+    : new FallbackTreeArena()
 ) as unknown as Session<number>
 
 const { compiled, skipped } = autoCompileDispFiles(
@@ -129,15 +216,18 @@ const checkEq = (label: string, fnName: string, args: number[]): number => {
   return wasmRes
 }
 
-// Load progressive Tier-3 `ext.disp` + `module_syn.disp` in the same session to pre-compile dialects
+// Load progressive Tier-3 `ext.disp` + `module_syn.disp` + `compact.disp` in the same session to pre-compile dialects
 const extDecls = parseProgram(readFileSync(EXT_FILE, 'utf8'), EXT_FILE, {
   session: session as unknown as Session<Tree>
 })
 const modDecls = parseProgram(readFileSync(MOD_FILE, 'utf8'), MOD_FILE, {
   session: session as unknown as Session<Tree>
 })
+const compactDecls = parseProgram(readFileSync(COMPACT_FILE, 'utf8'), COMPACT_FILE, {
+  session: session as unknown as Session<Tree>
+})
 const defs = new Map<string, number>()
-for (const d of [...extDecls, ...modDecls]) {
+for (const d of [...extDecls, ...modDecls, ...compactDecls]) {
   if (d.kind === 'Def') defs.set(d.name, d.tree as unknown as number)
 }
 
@@ -175,7 +265,17 @@ const DIALECT_SPECS: DialectSpec[] = [
   { id: 'rust', label: 'Rust (Tier 3)', handlerDef: 'rust_ext_handlers', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
   { id: 'python', label: 'Python (Tier 3)', handlerDef: 'python_ext_handlers', lineCmt: '#', blockOpen: '', blockClose: '' },
   { id: 'scheme', label: 'Scheme (Tier 3)', handlerDef: 'scheme_ext_handlers', lineCmt: ';', blockOpen: '', blockClose: '' },
-  { id: 'elixir', label: 'Elixir', rawGrammarDef: 'elixir_mod_syn', lineCmt: '#', blockOpen: '', blockClose: '' }
+  { id: 'elixir', label: 'Elixir', rawGrammarDef: 'elixir_mod_syn', lineCmt: '#', blockOpen: '', blockClose: '' },
+  { id: 'compact', label: 'Compact Disp', rawGrammarDef: 'compact_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
+  { id: 'dense', label: 'LLM-Dense Disp', rawGrammarDef: 'dense_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' }
+]
+
+const BISYN_SPECS: { id: string; label: string; defName: string; lineCmt: string; blockOpen: string; blockClose: string }[] = [
+  { id: 'disp', label: 'Disp BiSyn', defName: 'bisyn_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
+  { id: 'haskell', label: 'Haskell BiSyn', defName: 'bisyn_haskell_syn', lineCmt: '--', blockOpen: '{-', blockClose: '-}' },
+  { id: 'scheme', label: 'Scheme BiSyn', defName: 'bisyn_scheme_syn', lineCmt: ';', blockOpen: '', blockClose: '' },
+  { id: 'compact', label: 'Compact Disp', defName: 'compact_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
+  { id: 'dense', label: 'LLM-Dense Disp', defName: 'dense_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' }
 ]
 
 const dialectsOut: Record<
@@ -219,6 +319,36 @@ for (const spec of DIALECT_SPECS) {
     blockOpen: spec.blockOpen,
     blockClose: spec.blockClose,
     escapedOps,
+    table: dumpTreeDag(session, gtable)
+  }
+}
+
+const bisynOut: Record<
+  string,
+  {
+    label: string
+    lineCmt: string
+    blockOpen: string
+    blockClose: string
+    table: TreeConstPayload
+  }
+> = {}
+const bisynTables = new Map<string, number>()
+
+for (const spec of BISYN_SPECS) {
+  const gtable = checkEq(`vm_compile_grammar(bisyn:${spec.id})`, 'vm_compile_grammar', [
+    getDef(spec.defName),
+    list([]),
+    str(spec.lineCmt),
+    str(spec.blockOpen),
+    str(spec.blockClose)
+  ])
+  bisynTables.set(spec.id, gtable)
+  bisynOut[spec.id] = {
+    label: spec.label,
+    lineCmt: spec.lineCmt,
+    blockOpen: spec.blockOpen,
+    blockClose: spec.blockClose,
     table: dumpTreeDag(session, gtable)
   }
 }
@@ -287,6 +417,41 @@ if (decodeStr(flatPy) !== sPy) {
   throw new Error('[syn-wasm] lossless flatten mismatch on python tier3 escape!')
 }
 
+// First-order reversible `BiSyn` AST parsing, pretty-printing, and cross-dialect transpilation!
+const gtBiDisp = bisynTables.get('disp')!
+const gtBiHs = bisynTables.get('haskell')!
+const gtBiScm = bisynTables.get('scheme')!
+const gtBiCmp = bisynTables.get('compact')!
+const gtBiDns = bisynTables.get('dense')!
+
+const biExpr = '{ x } => { let y := x + 1; if (y == 0) { 1 } else { inc (y * 2) } }'
+const tBiExpr = checkEq('vm_lex(bisyn:disp expr)', 'vm_lex', [gtBiDisp, str(biExpr)])
+const pBiExpr = checkEq('vm_parse_ast(bisyn:disp expr)', 'vm_parse_ast', [gtBiDisp, str('expr'), tBiExpr])
+const pBiPair = session.classify!(pBiExpr) as { tag: 'fork'; left: number; right: number }
+if (decodeStr(pBiPair.left) !== 'Ok') throw new Error('[syn-wasm] vm_parse_ast failed on bisyn:disp expr!')
+const astBiExpr = (session.classify!(pBiPair.right) as { tag: 'fork'; left: number; right: number }).left
+
+for (const [name, gt] of [
+  ['haskell', gtBiHs],
+  ['scheme', gtBiScm],
+  ['compact', gtBiCmp],
+  ['dense', gtBiDns],
+  ['disp', gtBiDisp]
+] as const) {
+  const prH = checkEq(`vm_pretty(bisyn:${name})`, 'vm_pretty', [gt, str('expr'), astBiExpr])
+  const prC = session.classify!(prH) as { tag: 'fork'; left: number; right: number }
+  if (decodeStr(prC.left) !== 'Ok') throw new Error(`[syn-wasm] vm_pretty failed on ${name}!`)
+  const rendered = decodeStr(prC.right)
+  const reLex = checkEq(`vm_lex(bisyn:${name} roundtrip)`, 'vm_lex', [gt, str(rendered)])
+  const reParse = checkEq(`vm_parse_ast(bisyn:${name} roundtrip)`, 'vm_parse_ast', [gt, str('expr'), reLex])
+  const reC = session.classify!(reParse) as { tag: 'fork'; left: number; right: number }
+  if (decodeStr(reC.left) !== 'Ok') throw new Error(`[syn-wasm] roundtrip vm_parse_ast failed on ${name}: ${rendered}`)
+  const reAst = (session.classify!(reC.right) as { tag: 'fork'; left: number; right: number }).left
+  if (!session.equal!(reAst, astBiExpr)) {
+    throw new Error(`[syn-wasm] AST roundtrip mismatch on ${name}: ${rendered}`)
+  }
+}
+
 const vmSha = createHash('sha256').update(readFileSync(VM_FILE)).digest('hex').slice(0, 16)
 const wasmSha = createHash('sha256').update(emitted.bytes).digest('hex').slice(0, 16)
 
@@ -298,7 +463,8 @@ const manifestObj = {
   exports: Object.fromEntries(compiled.map((c) => [c.name, { arity: c.arity, ops: c.ops }])),
   extensions: extManifest,
   tconsts: emitted.tconsts,
-  dialects: dialectsOut
+  dialects: dialectsOut,
+  bisyn: bisynOut
 }
 // Keep top-level fields readable while keeping dense DAG arrays single-line (~139 KB vs 807 KB)
 const manifestJson =
