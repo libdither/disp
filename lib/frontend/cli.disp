@@ -102,6 +102,12 @@ raw let rec cli_lookup_export := {name, exps} =>
 	else if (exps.head.fst == name) { t(exps.head.snd) }
 	else { cli_lookup_export(name, exps.tail) }
 
+raw let rec cli_strip_prefix := {pref, s} =>
+	if (pref.is_nil) { t(s) }
+	else if (s.is_nil) { t }
+	else if (pref.head == s.head) { cli_strip_prefix(pref.tail, s.tail) }
+	else { t }
+
 // ---- 3. Pure-Disp pull-driven module compiler over `lib/io.disp`
 
 raw let rec cli_step_loop := {pack} => {
@@ -204,11 +210,103 @@ raw cli_exec_main := {file_path, is_raw} =>
 			}
 		})
 
-/// Standalone CLI entrypoint (`wasm-cli disp-io <cli.dag> --allow-read=. -- [run] [--raw] <file.disp>`).
+/// Parse `disp-native build` flags into `pair(file, pair(out, pair(entry, pair(is_raw, pair(emit_dag, dirs_rev)))))`.
+raw let rec cli_parse_build_args := {pack} => {
+	let (argv, file_p, out_p, entry_nm, is_raw, emit_dag, dirs_rev) := pack
+	if (argv.is_nil) {
+		pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, reverse(dirs_rev))))))
+	} else {
+		let a := argv.head
+		let rest := argv.tail
+		if (a == "--raw") {
+			cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(true, pair(emit_dag, dirs_rev)))))))
+		} else if (a == "--emit-dag") {
+			cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(true, dirs_rev)))))))
+		} else if (a == "--strict-kernel") {
+			cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons("STRICT_KERNEL", dirs_rev))))))))
+		} else if (a == "--allow-all-io") {
+			cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons("ALLOW_ALL_IO", dirs_rev))))))))
+		} else if (a == "--allow-rand") {
+			cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons("ALLOW_RAND", dirs_rev))))))))
+		} else if ((a == "-o" || a == "--out") && not(rest.is_nil)) {
+			cli_parse_build_args(pair(rest.tail, pair(file_p, pair(rest.head, pair(entry_nm, pair(is_raw, pair(emit_dag, dirs_rev)))))))
+		} else {
+			let p_out := cli_strip_prefix("-o=", a)
+			if (is_stem(p_out)) {
+				cli_parse_build_args(pair(rest, pair(file_p, pair(p_out.fst, pair(entry_nm, pair(is_raw, pair(emit_dag, dirs_rev)))))))
+			} else {
+				let p_ent := cli_strip_prefix("--entry=", a)
+				if (is_stem(p_ent)) {
+					cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(p_ent.fst, pair(is_raw, pair(emit_dag, dirs_rev)))))))
+				} else {
+					let p_rd := cli_strip_prefix("--allow-read=", a)
+					if (is_stem(p_rd)) {
+						let d := append("ALLOW_READ ", p_rd.fst)
+						cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons(d, dirs_rev))))))))
+					} else {
+						let p_wr := cli_strip_prefix("--allow-write=", a)
+						if (is_stem(p_wr)) {
+							let d := append("ALLOW_WRITE ", p_wr.fst)
+							cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons(d, dirs_rev))))))))
+						} else {
+							let p_ev := cli_strip_prefix("--allow-env=", a)
+							if (is_stem(p_ev)) {
+								let d := append("ALLOW_ENV ", p_ev.fst)
+								cli_parse_build_args(pair(rest, pair(file_p, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, cons(d, dirs_rev))))))))
+							} else {
+								cli_parse_build_args(pair(rest, pair(a, pair(out_p, pair(entry_nm, pair(is_raw, pair(emit_dag, dirs_rev)))))))
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Compile a `.disp` file completely in Disp (zero Node.js / zero TS) and emit either a
+/// standalone executable binary (`IO.pack_bin`) or a portable `.dag` image (`IO.dump_dag`).
+raw cli_build_cmd := {argv} => {
+	let parsed := cli_parse_build_args(pair(argv, pair("", pair("", pair("main", pair(false, pair(false, [])))))))
+	let (file_p, out_p, entry_nm, is_raw, emit_dag, dirs) := parsed
+	if (file_p.is_nil || out_p.is_nil) {
+		IO.bind(IO.eprint("usage: disp-native build [--raw] [--entry=main] [--emit-dag] [--allow-*] -o <out> <file.disp>"), {_} => IO.exit("2"))
+	} else {
+		IO.bind(cli_compile_file(pair(file_p, pair(is_raw, pair([], pair([], []))))), {res} =>
+			if (res.fst != "Ok") {
+				IO.bind(IO.eprint(str_concat_all(["disp-native: FAIL ", file_p, ": ", res.snd])), {_} => IO.exit("1"))
+			} else {
+				let (art, _cache) := res.snd
+				let hit := cli_lookup_export(entry_nm, art_exports(art))
+				if (not(is_stem(hit))) {
+					IO.bind(IO.eprint(str_concat_all(["disp-native: ", file_p, " has no exported '", entry_nm, "'"])), {_} => IO.exit("1"))
+				} else if (emit_dag) {
+					IO.bind(IO.dump_dag(hit.fst), {dag_txt} =>
+					IO.bind(IO.write_file(out_p, dag_txt), {wr} =>
+						if (wr.fst != "Ok") {
+							IO.bind(IO.eprint(str_concat_all(["disp-native: write failed: ", wr.snd])), {_} => IO.exit("1"))
+						} else {
+							IO.bind(IO.print(str_concat_all(["disp-native: BUILT ", out_p, " (entry=", entry_nm, ", mode=dag)"])), {_} => IO.pure(t))
+						}))
+				} else {
+					IO.bind(IO.pack_bin(out_p, hit.fst, dirs), {pr} =>
+						if (pr.fst != "Ok") {
+							IO.bind(IO.eprint(str_concat_all(["disp-native: pack failed: ", pr.snd])), {_} => IO.exit("1"))
+						} else {
+							IO.bind(IO.print(str_concat_all(["disp-native: BUILT ", out_p, " (entry=", entry_nm, ", mode=binary)"])), {_} => IO.pure(t))
+						})
+				}
+			})
+	}
+}
+
+/// Standalone CLI entrypoint (`wasm-cli disp-io <cli.dag> --allow-read=. -- [build|run] [--raw] <file.disp>`).
 raw cli_main :=
 	IO.bind(IO.args, {argv} =>
 		if (argv.is_nil) {
-			IO.bind(IO.eprint("usage: disp-native [run] [--raw] <file.disp>"), {_} => IO.exit("2"))
+			IO.bind(IO.eprint("usage: disp-native [build|run] [--raw] <file.disp>"), {_} => IO.exit("2"))
+		} else if (argv.head == "build") {
+			cli_build_cmd(argv.tail)
 		} else if (argv.head == "run") {
 			let rest := argv.tail
 			if (rest.is_nil) {

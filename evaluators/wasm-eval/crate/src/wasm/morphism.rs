@@ -64,6 +64,12 @@ impl Morphisms {
         self.map.clear();
     }
 
+    pub(crate) fn entries(&self) -> Vec<(u32, u32, u8)> {
+        let mut out: Vec<(u32, u32, u8)> = self.map.iter().map(|(&spec, e)| (spec, e.prog, e.arity)).collect();
+        out.sort_unstable_by_key(|&(spec, _, _)| spec);
+        out
+    }
+
     /// Drop entries whose definition or program was freed.
     pub(crate) fn retain(&mut self, live: impl Fn(u32) -> bool) {
         self.map.retain(|&spec, e| live(spec) && live(e.prog));
