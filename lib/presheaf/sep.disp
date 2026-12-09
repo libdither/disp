@@ -1,0 +1,64 @@
+// ============================================================================
+// Model 6b: Monoidal Presheaves + Day Convolution — Separation Logic
+// (`lib/presheaf/sep.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `Day.tensor` (`*`) and `Day.wand` (`-*`) from `lib/presheaf.disp`
+// on a base-3 heap-permission separation algebra `(Nat, eq_nat, 0, +)` (reusing
+// `Linear.Hom`, `Linear.tensor`, `Linear.lolli` from `lib/presheaf/linear.disp`):
+//   - `EMPTY = 0`, `CELL_A = 1` (`3^0`), `CELL_B = 3` (`3^1`), `BOTH_AB = 4` (`1 + 3`)
+//   - Base-3 weights prevent carry-aliasing: `1 + 1 = 2` is neither `CELL_B` (`3`) nor `BOTH_AB` (`4`)!
+//   - `Sep.star_exact`:  Universal theorem — ANY `(token(m) * token(n))(k)` forces `eq_nat(k, m + n) = true`!
+//     * Specializes immediately to:
+//         - `Sep.star_exact(1, 1, 4) : (cell_a * cell_a)(4) -> Eq(false, true)` (no aliasing of A in `{A, B}`)
+//         - `Sep.star_exact(3, 3, 4) : (cell_b * cell_b)(4) -> Eq(false, true)` (no aliasing of B in `{A, B}`)
+//         - `Sep.star_exact(1, 1, 3) : (cell_a * cell_a)(3) -> Eq(false, true)` (no carry-forging B from A * A)
+//   - `Sep.disjoint_ab`: `cell_a * cell_b` IS inhabited in `{A, B}` (`4`) via `Day.intro`!
+//   - `Sep.frame_wand` + `Sep.frame_apply`: Frame-rule magic wand `cell_a -* (cell_a * cell_b)`!
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "./linear.disp"
+
+impl Sep {
+	/// Base-3 heap-permission weights (`0 = empty`, `1 = {A}`, `3 = {B}`, `4 = {A, B}`)
+	EMPTY   : Nat := 0
+	CELL_A  : Nat := 1
+	CELL_B  : Nat := 3
+	BOTH_AB : Nat := 4
+
+	/// Exclusive ownership of heap cell A (`y(1)`) or cell B (`y(3)`)
+	cell_a : Linear.PSh := Linear.token(1)
+	cell_b : Linear.PSh := Linear.token(3)
+
+	/// **Universal Exact-Heap Theorem**: any witness of `(token(m) * token(n))(k)` proves `k == m + n`!
+	star_exact : {m : Nat, n : Nat, k : Nat} ->
+		(Linear.tensor(Linear.token(m), Linear.token(n))).fst(k) ->
+		Eq(eq_nat(k, nat_add(m, n)), true) :=>
+		{w} => {
+			let (h1, w1) := w
+			let (h2, w2) := w1
+			let (eq_h, p) := w2
+			eq_nat_trans(k, nat_add(h1, h2), nat_add(m, n), eq_h,
+				eq_nat_add_cong(h1, m, h2, n, p.fst, p.snd))
+		}
+
+	/// Disjoint ownership `cell_a * cell_b` IS inhabited in `{A, B}` (`4`) via `Day.intro`!
+	disjoint_ab : (Linear.tensor(Linear.token(1), Linear.token(3))).fst(4) :=
+		Day.intro(Nat, Linear.Hom, eq_nat_refl, Linear.comp, nat_add,
+			Linear.token(1), Linear.token(3), 1, 3, qed, qed)
+
+	/// Frame-rule magic wand: owning `cell_b` (`3`) gives `cell_a -* (cell_a * cell_b)`!
+	frame_wand : (Linear.lolli(Linear.token(1), Linear.tensor(Linear.token(1), Linear.token(3)))).fst(3) :=
+		{a, d, h, tok_a} =>
+			pair(1, pair(3, pair(eq_nat_trans(d, succ(succ(succ(a))), 4, h, tok_a), pair(qed, qed))))
+
+	/// Applying `frame_wand` to `cell_a` via generic `Day.eval` restores `cell_a * cell_b` at `{A, B}` (`4`)!
+	frame_apply : (Linear.tensor(Linear.token(1), Linear.token(3))).fst(4) :=
+		Day.eval(Nat, Linear.Hom, eq_nat_refl, Linear.comp, nat_add, eq_nat_add_cong,
+			Linear.token(1), Linear.tensor(Linear.token(1), Linear.token(3)), 4,
+			Day.intro(Nat, Linear.Hom, eq_nat_refl, Linear.comp, nat_add,
+				Linear.lolli(Linear.token(1), Linear.tensor(Linear.token(1), Linear.token(3))),
+				Linear.token(1), 3, 1, Sep.frame_wand, qed))
+}
