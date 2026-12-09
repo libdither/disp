@@ -1200,7 +1200,7 @@
           <div class="kpi-k">Disp (today) · Exec HV</div>
           <div class="kpi-v ok">{dispTodayRow ? fmtHv(effExec(dispTodayRow)) : '—'}</div>
           <div class="kpi-sub">
-            D1 {fmtHv(dispTodayRow?.d1?.hv ?? null)} · D3 {fmtHv(dispTodayRow?.d3?.hv ?? null)} · D4 {fmtHv(dispTodayRow?.d4?.hv ?? null)} · D5 8/8 pilot
+            D1 {fmtHv(dispTodayRow?.d1?.hv ?? null)} · D3 {fmtHv(dispTodayRow?.d3?.hv ?? null)} · D4 {fmtHv(dispTodayRow?.d4?.hv ?? null)} · D5 {dispD5Pilot.length}/{dispD5Pilot.length} pilot
           </div>
         </div>
         <div class="kpi">
@@ -1322,11 +1322,11 @@
               <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{f2Meta.yLabel}</text>
               <text x={PAD2.l + 6} y={PAD2.t + 12} class="ax-ideal">{f2Meta.idealText}</text>
 
-              <!-- On D5 chart, show Disp (today)'s verified 471-LOC TCB column honestly (8/8 pilot, 12k suite unmeasured) -->
+              <!-- On D5 chart, show Disp (today)'s verified 471-LOC TCB column honestly (pilot, 12k suite unmeasured) -->
               {#if frontier2d === 'd5-ver' && dispTodayRow?.d5.tcbLoc}
                 {@const xDisp = sx2(dispTodayRow.d5.tcbLoc)}
                 <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
-                <text x={xDisp + 6} y={H2 - PAD2.b - 10} class="ax-ideal">Disp (today): 471 LOC TCB · 8/8 pilot (12k Vericoding unmeasured)</text>
+                <text x={xDisp + 6} y={H2 - PAD2.b - 10} class="ax-ideal">Disp (today): 471 LOC TCB · {dispD5Pilot.length}/{dispD5Pilot.length} pilot (12k Vericoding unmeasured)</text>
               {/if}
 
               <!-- Per-language multi-point Pareto curves -->
@@ -1631,7 +1631,7 @@
           (strictly monotonic in <code>HV<sub>d</sub></code>, preserving Pareto compliance and IIA across 2D and 3D domains).
           <code>—</code> = unmeasured in that external dataset (excluded from <strong>Exec HV</strong>, shown in <strong>Cov</strong>);
           <code>0.0</code> in D5 = structurally no machine-checked functional spec verifier.
-          <strong>Disp (today)</strong> shows its <code>8/8 pilot</code> separately from Vericoding's 12,504-spec automated benchmark rather than conflating the two.
+          <strong>Disp (today)</strong> shows its <code>{dispD5Pilot.length}/{dispD5Pilot.length} pilot</code> separately from Vericoding's 12,504-spec automated benchmark rather than conflating the two.
           <strong>Domain 6 (Change &amp; Refactoring Locality)</strong> is explicitly deferred until a cross-language representation-swap corpus exists.
         </div>
       </div>
@@ -1645,7 +1645,7 @@
               D3 Dynamic Pilot ({dispD3Detail.length}/4)
             </button>
             <button type="button" class="sw-btn" class:active={dispPilotTab === 'd5'} onclick={() => (dispPilotTab = 'd5')}>
-              D5 Verified Pilot ({dispD5Pilot.length}/8)
+              D5 Verified Pilot ({dispD5Pilot.length}/{dispD5Pilot.length})
             </button>
             <button type="button" class="sw-btn" class:active={dispPilotTab === 'd1'} onclick={() => (dispPilotTab = 'd1')}>
               D1 CLBG Suite ({dispClbgDetail.length}/10)
@@ -1655,7 +1655,7 @@
             {#if dispPilotTab === 'd3'}
               3-way parity: Cranelift JIT ↔ V8 Wasm ↔ JS oracle · zero C-FFI
             {:else if dispPilotTab === 'd5'}
-              all 8 theorems checked by 471-LOC Lean/Rocq-proved core/kernel.disp
+              all {dispD5Pilot.length} theorems checked by 471-LOC Lean/Rocq-proved core/kernel.disp
             {:else}
               3-way parity: Graded ↔ Cranelift JIT ↔ V8 Wasm SIMD
             {/if}
@@ -1784,7 +1784,7 @@
             <strong>Disp calibration &amp; honesty:</strong>
             Disp's D1 and D3 timings are calibrated onto external hardware via warmed same-machine <code>Disp / Node.js</code> ratios
             anchored to official Node.js timings in CLBG and PLB 2025 (note that Disp's <code>json-serde</code> pilot parses a 15 KiB integer-coordinate GeoJSON document vs. PLB's 2.2 MiB float <code>canada.json</code>).
-            <strong>Disp (today)</strong> charges full combined spec + hand-authored Wasm-AST size on D1, leaves D2 as <code>N/A</code> (no HTTP server runtime yet), leaves <code>coro-prime-sieve</code> unmeasured in D3 (3/4 tasks live), and keeps its 8-task kernel proof pilot (<code>lib/bench/verify_pilot.disp</code>) distinct from Vericoding's 12,504-spec automated suite.
+            <strong>Disp (today)</strong> charges full combined spec + hand-authored Wasm-AST size on D1, leaves D2 as <code>N/A</code> (no HTTP server runtime yet), measures all {dispD3Detail.length}/4 D3 tasks live (<code>lru</code>, <code>merkletrees</code>, <code>coro-prime-sieve</code>, <code>json-serde</code>), and keeps its {dispD5Pilot.length}-task kernel proof pilot (<code>lib/bench/verify_pilot.disp</code>) distinct from Vericoding's 12,504-spec automated suite.
             <strong>Disp (ideal)</strong> models clean Disp specs auto-synthesizing verified native/SIMD frontiers across the measured domains.
           </p>
         </details>

@@ -1,9 +1,10 @@
 /// Domain 3 (Dynamic Lifetimes, Trees & Structured Data Parsing) native Disp benchmark pilot
 /// on `evaluators/wasm-eval` (Cranelift JIT + V8 Wasm), matching the exact Programming Language
 /// Benchmarks (PLB 2025) algorithms for:
-///   1. `lru`          — LCG workload over general-purpose O(1) hash-table + doubly-linked list LRU
-///   2. `merkletrees`  — stretch tree, long-lived tree, and multi-depth build + calHash + check
-///   3. `json-serde`   — self-contained byte-level JSON parser -> AST tape -> canonical serializer + FNV-1a
+///   1. `lru`              — LCG workload over general-purpose O(1) hash-table + doubly-linked list LRU
+///   2. `merkletrees`      — stretch tree, long-lived tree, and multi-depth build + calHash + check
+///   3. `coro-prime-sieve` — McIlroy daisy-chained coroutine filter pipeline (`n` primes + FNV-1a)
+///   4. `json-serde`       — self-contained byte-level JSON parser -> AST tape -> canonical serializer + FNV-1a
 ///
 /// Every kernel is verified bit-for-bit against an independent JS reference oracle and 3-way
 /// across Cranelift JIT and V8 WebAssembly.
@@ -18,7 +19,7 @@ const ltee = W.ltee
 const i64 = (n: number | bigint) => W.const(n)
 
 export interface Domain3BenchRow {
-  key: "lru" | "merkletrees" | "json_serde"
+  key: "lru" | "merkletrees" | "coro" | "json_serde"
   name: string
   variant: string
   params: string
@@ -839,9 +840,140 @@ export function wasmJsonSerde(memWords = 65536): WModule {
   return W.module([fnRun, fnParse, fnEmit], 0)
 }
 
+// ─── 4. Coro-Prime-Sieve (PLB 2025 McIlroy daisy-chained coroutine pipeline) ──
+
+function* genNats(): Generator<number> {
+  for (let i = 2; ; i++) yield i
+}
+
+function* filterPrime(ch: Generator<number>, prime: number): Generator<number> {
+  while (true) {
+    const v = ch.next().value as number
+    if (v % prime !== 0) yield v
+  }
+}
+
+/// JS reference oracle using native daisy-chained generators (`function*`) matching PLB 2025.
+export function refCoroPrimeSieve(n: number): bigint {
+  let ch = genNats()
+  let h = 0xcbf29ce484222325n
+  const FNV_PRIME = 0x100000001b3n
+  for (let i = 0; i < n; i++) {
+    const p = ch.next().value as number
+    h = BigInt.asUintN(64, (h ^ BigInt(p)) * FNV_PRIME)
+    ch = filterPrime(ch, p)
+  }
+  return h
+}
+
+/// Linear-memory stackless coroutine pipeline for `coro-prime-sieve`:
+/// Each discovered prime spawns a new coroutine frame `{prime[cid], upstream[cid]}`.
+/// An explicit resumption stack suspends and resumes coroutine frames on every candidate,
+/// yielding primes in identical order to McIlroy's daisy-chained filter pipeline.
+export function wasmCoroPrimeSieve(maxCoros = 1024): WFunc {
+  const PRIME_BASE = 0
+  const UP_BASE = maxCoros
+  const STACK_BASE = maxCoros * 2
+  const memWords = maxCoros * 3 + 16
+  const FNV_OFFSET = 0xcbf29ce484222325n
+  const FNV_PRIME = 0x100000001b3n
+
+  // Locals:
+  // 0: n (param)
+  // 1: found
+  // 2: tail (current tail coroutine id; 0 = generator)
+  // 3: genNext (generator state, starts at 2)
+  // 4: sp (coroutine resumption stack pointer)
+  // 5: hasVal (0 = requesting from upstream, 1 = returning yielded value)
+  // 6: val (yielded value)
+  // 7: cid (current coroutine frame id)
+  // 8: hash (FNV-1a hash of all n primes)
+  // 9: p (filter divisor)
+  return W.func(1, 10, memWords, [
+    i64(0), lset(1),
+    i64(0), lset(2),
+    i64(2), lset(3),
+    i64(FNV_OFFSET), lset(8),
+
+    W.block([
+      W.loop([
+        // if (found >= n) break
+        lget(1), lget(0), W.bin("LtU"), i64(0), W.bin("Eq"), W.brIf(1),
+
+        // Push tail coroutine onto resumption stack: stack[0] = tail; sp = 1; hasVal = 0
+        i64(STACK_BASE), lget(2), W.store(0),
+        i64(1), lset(4),
+        i64(0), lset(5),
+
+        // Coroutine scheduler loop: while (sp > 0)
+        W.block([
+          W.loop([
+            lget(4), i64(0), W.bin("Eq"), W.brIf(1),
+            // cid = stack[sp - 1]
+            i64(STACK_BASE), lget(4), i64(1), W.bin("Sub"), W.bin("Add"), W.load(0), lset(7),
+            lget(5), i64(0), W.bin("Eq"),
+            W.if(
+              [
+                // Requesting from upstream
+                lget(7), i64(0), W.bin("Eq"),
+                W.if(
+                  [
+                    // Generator coroutine 0: yield genNext++
+                    lget(3), lset(6),
+                    lget(3), i64(1), W.bin("Add"), lset(3),
+                    i64(1), lset(5),
+                    lget(4), i64(1), W.bin("Sub"), lset(4),
+                  ],
+                  [
+                    // Suspend filter coroutine `cid` and push `upstream[cid]`
+                    i64(STACK_BASE), lget(4), W.bin("Add"),
+                    i64(UP_BASE), lget(7), W.bin("Add"), W.load(0),
+                    W.store(0),
+                    lget(4), i64(1), W.bin("Add"), lset(4),
+                  ],
+                ),
+              ],
+              [
+                // Resuming filter coroutine `cid` with yielded `val`
+                i64(PRIME_BASE), lget(7), W.bin("Add"), W.load(0), lset(9),
+                lget(6), lget(9), W.bin("RemU"), i64(0), W.bin("Eq"),
+                W.if(
+                  [
+                    // Divisible: reject and re-suspend awaiting `upstream[cid]`
+                    i64(0), lset(5),
+                    i64(STACK_BASE), lget(4), W.bin("Add"),
+                    i64(UP_BASE), lget(7), W.bin("Add"), W.load(0),
+                    W.store(0),
+                    lget(4), i64(1), W.bin("Add"), lset(4),
+                  ],
+                  [
+                    // Coprime: yield `val` up to caller
+                    lget(4), i64(1), W.bin("Sub"), lset(4),
+                  ],
+                ),
+              ],
+            ),
+            W.br(0),
+          ]),
+        ]),
+
+        // Prime `val` emerged from the pipeline: hash it and spawn a new filter coroutine
+        lget(8), lget(6), W.bin("Xor"), i64(FNV_PRIME), W.bin("Mul"), lset(8),
+        lget(2), i64(1), W.bin("Add"), lset(7), // new_cid = tail + 1
+        i64(PRIME_BASE), lget(7), W.bin("Add"), lget(6), W.store(0),
+        i64(UP_BASE), lget(7), W.bin("Add"), lget(2), W.store(0),
+        lget(7), lset(2),
+        lget(1), i64(1), W.bin("Add"), lset(1),
+        W.br(0),
+      ]),
+    ]),
+    lget(8),
+  ])
+}
+
 const fmtMs = (ms: number) => +ms.toFixed(3)
 
-/// Run all 3 Domain 3 native benchmarks (`lru`, `merkletrees`, `json-serde`) with 3-way verification.
+/// Run all 4 Domain 3 native benchmarks (`lru`, `merkletrees`, `coro-prime-sieve`, `json-serde`) with 3-way verification.
 export function runDomain3Benchmarks(s: WasmEvalSession): Domain3BenchRow[] {
   const out: Domain3BenchRow[] = []
 
@@ -893,7 +1025,26 @@ export function runDomain3Benchmarks(s: WasmEvalSession): Domain3BenchRow[] {
     })
   }
 
-  // 3. json-serde (180 GeoJSON features ~15 KiB × 10 parse+serialize+hash passes)
+  // 3. coro-prime-sieve (n=500 primes — McIlroy daisy-chained coroutine filter pipeline)
+  {
+    const N = 500
+    const { value: want, ms: jsMs } = timeJs(() => refCoroPrimeSieve(N), 3)
+    const r = benchOne(s, wasmCoroPrimeSieve(1024), [BigInt(N)], [], 3)
+    out.push({
+      key: "coro",
+      name: "coro-prime-sieve",
+      variant: "stackless coroutine chain (linear mem)",
+      params: `n=${N} primes`,
+      verified: r.value === want,
+      jsRefMs: fmtMs(jsMs),
+      craneliftMs: fmtMs(r.craneliftMs),
+      v8WasmMs: fmtMs(r.v8Ms),
+      wasmBytes: r.wasmBytes,
+      speedupVsJs: +(jsMs / Math.max(r.craneliftMs, 0.0001)).toFixed(2),
+    })
+  }
+
+  // 4. json-serde (180 GeoJSON features ~15 KiB × 10 parse+serialize+hash passes)
   {
     const buf = buildSampleGeoJson(180)
     const REPS = 10
