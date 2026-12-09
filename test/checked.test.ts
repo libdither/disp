@@ -910,4 +910,60 @@ raw {
       })
     `)).toThrow(/failing entry: bad_early \(/)
   }, 120000)
+
+  it("per-field {Self} staging checks container-recursive Enum.fix schemas (List, Pair, poly, idx) and rejects bad elements", () => {
+    const good = `
+      export Enum.new("MiniJson", Enum.fix({Self} => <
+        Null
+        Bool : [Bool]
+        Num  : [Nat]
+        Arr  : [List(Self)]
+        Obj  : [List(Pair(List(Nat), Self))]
+      >))
+      j_null : MiniJson := MiniJson.Null
+      j_arr  : MiniJson := MiniJson.Arr([MiniJson.Null, MiniJson.Num(2), MiniJson.Arr([MiniJson.Bool(true)])])
+      j_obj  : MiniJson := MiniJson.Obj([pair("k", MiniJson.Num(1)), pair("v", MiniJson.Arr([MiniJson.Null]))])
+
+      export Enum.new("Rose", {A} => Enum.fix({Self} => <
+        RLeaf : [A]
+        RNode : [A, List(Self)]
+      >))
+      r_ok : Rose(Nat) := Rose.RNode(1, [Rose.RLeaf(2), Rose.RNode(3, [])])
+
+      export Enum.idx("IdxArr", Enum.fix({Self} => <
+        Leaf
+        Arr : [List(Self)]
+      >))
+      ia_ok : IdxArr := IdxArr.Arr([IdxArr.Leaf, IdxArr.Arr([])])
+      ia_tag : Eq(IdxArr.Arr([IdxArr.Leaf]), pair(1, [pair(0, t)])) := t
+    `
+    expect(load(good)).not.toThrow()
+
+    expect(load(`
+      export Enum.new("MiniJson", Enum.fix({Self} => <
+        Null
+        Num : [Nat]
+        Arr : [List(Self)]
+        Obj : [List(Pair(List(Nat), Self))]
+      >))
+      bad_arr : MiniJson := MiniJson.Arr([MiniJson.Num(1), 99])
+    `)).toThrow(/failing entry: bad_arr \(/)
+
+    expect(load(`
+      export Enum.new("MiniJson", Enum.fix({Self} => <
+        Null
+        Num : [Nat]
+        Obj : [List(Pair(List(Nat), Self))]
+      >))
+      bad_obj : MiniJson := MiniJson.Obj([pair("k", 99)])
+    `)).toThrow(/failing entry: bad_obj \(/)
+
+    expect(load(`
+      export Enum.new("InfTree", Enum.fix({Self} => <
+        Leaf
+        Branch : [Nat -> Self]
+      >))
+      bad_branch : InfTree := InfTree.Branch({_n} => InfTree.Leaf)
+    `)).toThrow(/InfTree\.Branch \(/)
+  }, 120000)
 })
