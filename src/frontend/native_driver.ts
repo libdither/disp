@@ -215,10 +215,21 @@ export function loadNativeFrontend(
   if (wantWasm && "registerWasmMorphism" in session) {
     const wasmSess = session as unknown as WasmEvalSession
     if (!wasmSess.strictKernel) {
-      const compiled = autoCompileDispFiles(wasmSess, [pathResolve("lib/frontend/module.disp")], {
-        raw: true,
-        filterNames: new Set(HOT_WASM_FNS),
-      })
+      const compiled = autoCompileDispFiles(
+        wasmSess,
+        [
+          "lib/frontend/cir.disp",
+          "lib/frontend/bracket.disp",
+          "lib/frontend/readback.disp",
+          "lib/frontend/expr.disp",
+          "lib/frontend/parse.disp",
+          "lib/frontend/module.disp",
+        ].map(f => pathResolve(f)),
+        {
+          raw: true,
+          filterNames: new Set(HOT_WASM_FNS),
+        },
+      )
       for (const fn of compiled.compiled) {
         const ok = wasmSess.registerWasmMorphism(
           fn.handle,

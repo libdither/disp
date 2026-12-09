@@ -14,7 +14,7 @@
 //      hits cache on pass 2, and runs pure-Disp e-graph saturation (`eg_optimize_term`).
 
 import { describe, it, expect, afterAll } from "vitest"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -25,6 +25,7 @@ import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { loadNativeFrontend, runNativeFile, encodeStr, decodePair, decodeStr } from "../src/frontend/native_driver.js"
 import { B } from "../src/elab/state.js"
 import { buildCliDagImage, buildFlywheelDagImage } from "../scripts/build-standalone-images.js"
+import { buildDispBinary, runDispProgram } from "../scripts/disp.js"
 
 const WASM_CLI_BIN = resolve(
   "evaluators/wasm-eval/artifacts",
@@ -120,11 +121,13 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
   }, 120_000)
 
   it.skipIf(!existsSync(WASM_CLI_BIN))(
-    "Milestone 2: pure-Disp CLI compiler runs standalone in Rust wasm-cli (zero Node/TS) with record/replay",
+    "Milestone 2: pure-Disp CLI compiler runs standalone in Rust wasm-cli (zero Node/TS) with JSON record/replay and cycle detection",
     () => {
       const dir = makeTempDir("disp-m2-cli-")
       const { dag, morphismCount } = buildCliDagImage()
-      expect(morphismCount).toBeGreaterThan(0)
+      // All hot frontend passes (`cir_core_to_tree`, `elab_expr_to_tree`, `disp_lex`, `parse_disp_source`,
+      // `front_start_source`, `front_step`, `front_supply_module`) compile into WTModule morphisms!
+      expect(morphismCount).toBeGreaterThanOrEqual(7)
       const dagPath = join(dir, "disp-cli.dag")
       writeFileSync(dagPath, dag, "utf8")
 
@@ -153,6 +156,10 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       expect(out1).toContain(`disp-native: OK ${sampleFile}`)
       expect(out1).toContain("exports=1, tests=1/1")
       expect(existsSync(tracePath)).toBe(true)
+      // Verify trace is valid JSON compatible with `src/io/`
+      const parsedTrace = JSON.parse(readFileSync(tracePath, "utf8")) as Array<{ op: string }>
+      expect(Array.isArray(parsedTrace)).toBe(true)
+      expect(parsedTrace.some(r => r.op === "FS/read_file")).toBe(true)
 
       // Replay offline with zero filesystem capabilities (delete source files first to prove zero disk I/O!)
       rmSync(sampleFile)
@@ -164,6 +171,19 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       )
       expect(outReplay).toBe(out1)
 
+      // Import cycle detection reports a clean error and exits non-zero instead of looping
+      const cycA = join(dir, "cyc_a.disp")
+      const cycB = join(dir, "cyc_b.disp")
+      writeFileSync(cycA, `raw open use raw "cyc_b.disp"\nraw a := t\n`, "utf8")
+      writeFileSync(cycB, `raw open use raw "cyc_a.disp"\nraw b := t\n`, "utf8")
+      const cycRes = spawnSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${dir}`, "--", cycA],
+        { encoding: "utf8" },
+      )
+      expect(cycRes.status).toBe(1)
+      expect(cycRes.stderr).toContain("import cycle:")
+
       // Also compile a real stdlib module (`lib/option.disp`) directly in standalone Rust with `--raw`
       const outLib = execFileSync(
         WASM_CLI_BIN,
@@ -172,6 +192,118 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       )
       expect(outLib).toContain("disp-native: OK lib/option.disp")
       expect(outLib).toContain("exports=")
+    },
+    120_000,
+  )
+
+  it.skipIf(!existsSync(WASM_CLI_BIN))(
+    "disp build & disp run compile a .disp file with main straight to a standalone executable binary",
+    () => {
+      const dir = makeTempDir("disp-build-bin-")
+      const preludePath = resolve("lib/prelude.disp")
+      const listPath = resolve("lib/list.disp")
+      const ioPath = resolve("lib/io.disp")
+      const appFile = join(dir, "greeter.disp")
+      const outFile = join(dir, "greeting.txt")
+      writeFileSync(
+        appFile,
+        `
+raw open use raw "${preludePath}"
+raw open use raw "${listPath}"
+raw open use raw "${ioPath}"
+
+raw main :=
+\tIO.bind(IO.args, {argv} => {
+\t\tlet who := if (argv.is_nil) { "stranger" } else { argv.head }
+\t\tlet msg := append("hello, ", append(who, "!"))
+\t\tIO.bind(IO.write_file("${outFile}", msg), {_w} =>
+\t\tIO.bind(IO.read_file("${outFile}"), {rf} =>
+\t\tIO.bind(IO.print(if (rf.fst == "Ok") { rf.snd } else { "read-err" }), {_p} =>
+\t\tIO.pure(t))))
+\t})
+`,
+        "utf8",
+      )
+
+      // 1. `disp run` compiles and runs `main` natively via Rust
+      const runRes = runDispProgram(appFile, {
+        raw: true,
+        allowRead: [dir],
+        allowWrite: [dir],
+        args: ["disp-run"],
+        captureOutput: true,
+      })
+      expect(runRes.exitCode, runRes.stderr).toBe(0)
+      expect(runRes.stdout.trim()).toBe("hello, disp-run!")
+      expect(readFileSync(outFile, "utf8")).toBe("hello, disp-run!")
+
+      // 2. `disp build` packs a standalone native executable binary (zero Node/TS/wasm-cli at runtime!)
+      const binPath = join(dir, process.platform === "win32" ? "greeter.exe" : "greeter")
+      const built = buildDispBinary(appFile, {
+        outPath: binPath,
+        raw: true,
+        allowRead: [dir],
+        allowWrite: [dir],
+      })
+      expect(built.packedBinary).toBe(true)
+      expect(existsSync(binPath)).toBe(true)
+
+      // Execute the standalone binary directly with CLI arguments + record/replay via env var
+      const tracePath = join(dir, "bin-trace.json")
+      const binOut = execFileSync(binPath, ["standalone-binary"], {
+        encoding: "utf8",
+        env: { ...process.env, DISP_RECORD_IO: tracePath },
+      })
+      expect(binOut.trim()).toBe("hello, standalone-binary!")
+      expect(readFileSync(outFile, "utf8")).toBe("hello, standalone-binary!")
+      expect(existsSync(tracePath)).toBe(true)
+
+      // Replay the standalone binary offline without touching disk
+      rmSync(outFile)
+      const replayOut = execFileSync(binPath, ["standalone-binary"], {
+        encoding: "utf8",
+        env: { ...process.env, DISP_REPLAY_IO: tracePath },
+      })
+      expect(replayOut).toBe(binOut)
+      expect(existsSync(outFile)).toBe(false)
+
+      // 3. Build `lib/frontend/cli.disp` into a standalone `disp-native` binary and use it to run a .disp `main`!
+      const cliBinPath = join(dir, process.platform === "win32" ? "disp-native.exe" : "disp-native")
+      buildDispBinary(resolve("lib/frontend/cli.disp"), {
+        entry: "cli_main",
+        outPath: cliBinPath,
+        raw: true,
+        optFiles: [
+          "lib/frontend/cir.disp",
+          "lib/frontend/bracket.disp",
+          "lib/frontend/readback.disp",
+          "lib/frontend/expr.disp",
+          "lib/frontend/parse.disp",
+          "lib/frontend/module.disp",
+        ],
+        optFilterNames: new Set([
+          "cir_core_to_tree",
+          "abstract_face",
+          "elab_expr_to_tree",
+          "disp_lex",
+          "parse_disp_source",
+          "front_start_source",
+          "front_step",
+          "front_supply_module",
+        ]),
+        allowRead: [dir, resolve(".")],
+        allowWrite: [dir],
+      })
+      const targetProg = join(dir, "hello_main.disp")
+      writeFileSync(
+        targetProg,
+        `raw open use raw "${ioPath}"\nraw main := IO.print("ran-from-disp-native")\n`,
+        "utf8",
+      )
+      const nativeRunOut = execFileSync(cliBinPath, ["run", "--raw", targetProg], {
+        encoding: "utf8",
+      })
+      expect(nativeRunOut.trim()).toBe("ran-from-disp-native")
     },
     120_000,
   )

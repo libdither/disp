@@ -92,41 +92,55 @@ raw let rec count_list_go := {xs, acc} =>
 raw let rec str_concat_all := {xs} =>
 	if (xs.is_nil) { "" } else { append(xs.head, str_concat_all(xs.tail)) }
 
+raw let rec cli_in_list := {x, xs} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == x) { true }
+	else { cli_in_list(x, xs.tail) }
+
+raw let rec cli_lookup_export := {name, exps} =>
+	if (exps.is_nil) { t }
+	else if (exps.head.fst == name) { t(exps.head.snd) }
+	else { cli_lookup_export(name, exps.tail) }
+
 // ---- 3. Pure-Disp pull-driven module compiler over `lib/io.disp`
 
 raw let rec cli_step_loop := {pack} => {
-	let (compile_fn, cur_path, st, mod_cache) := pack
+	let (compile_fn, cur_path, stack, st, mod_cache) := pack
 	let res := front_step(st)
 	let (tag, pay) := res
 	if (tag == "EmitItem") {
-		cli_step_loop(pair(compile_fn, pair(cur_path, pair(pay.snd, mod_cache))))
+		cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(pay.snd, mod_cache)))))
 	} else if (tag == "NeedVerify") {
-		cli_step_loop(pair(compile_fn, pair(cur_path, pair(front_verify_ok(pay.snd), mod_cache))))
+		cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(front_verify_ok(pay.snd), mod_cache)))))
 	} else if (tag == "NeedFile") {
 		let (req, next_st) := pay
 		let rel := req.snd.head
 		let is_r := req.snd.tail.head
 		let fills := req.snd.tail.tail.head
 		let dep_path := cli_join_path(cli_dirname(cur_path), rel)
-		let cache_key := pair(dep_path, pair(is_r, fills))
-		let hit := fix({go, xs} =>
-			if (xs.is_nil) { t }
-			else if (xs.head.fst == cache_key) { t(xs.head.snd) }
-			else { go(xs.tail) })(mod_cache)
-		if (is_stem(hit)) {
-			let sup := front_supply_module(next_st, dep_path, hit.fst)
-			if (sup.fst != "Ok") { IO.pure(sup) }
-			else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(sup.snd, mod_cache)))) }
+		if (cli_in_list(dep_path, stack)) {
+			IO.pure(pair("Err", str_concat_all(["import cycle: ", dep_path])))
 		} else {
-			IO.bind(compile_fn(dep_path, is_r, fills, mod_cache), {dep_r} =>
-				if (dep_r.fst != "Ok") { IO.pure(dep_r) }
-				else {
-					let (dep_art, cache1) := dep_r.snd
-					let cache2 := cons(pair(cache_key, dep_art), cache1)
-					let sup := front_supply_module(next_st, dep_path, dep_art)
-					if (sup.fst != "Ok") { IO.pure(sup) }
-					else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(sup.snd, cache2)))) }
-				})
+			let cache_key := pair(dep_path, pair(is_r, fills))
+			let hit := fix({go, xs} =>
+				if (xs.is_nil) { t }
+				else if (xs.head.fst == cache_key) { t(xs.head.snd) }
+				else { go(xs.tail) })(mod_cache)
+			if (is_stem(hit)) {
+				let sup := front_supply_module(next_st, dep_path, hit.fst)
+				if (sup.fst != "Ok") { IO.pure(sup) }
+				else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(sup.snd, mod_cache))))) }
+			} else {
+				IO.bind(compile_fn(pair(dep_path, pair(is_r, pair(fills, pair(stack, mod_cache))))), {dep_r} =>
+					if (dep_r.fst != "Ok") { IO.pure(dep_r) }
+					else {
+						let (dep_art, cache1) := dep_r.snd
+						let cache2 := cons(pair(cache_key, dep_art), cache1)
+						let sup := front_supply_module(next_st, dep_path, dep_art)
+						if (sup.fst != "Ok") { IO.pure(sup) }
+						else { cli_step_loop(pair(compile_fn, pair(cur_path, pair(stack, pair(sup.snd, cache2))))) }
+					})
+			}
 		}
 	} else if (tag == "Done") {
 		IO.pure(pair("Ok", pair(pay, mod_cache)))
@@ -135,21 +149,24 @@ raw let rec cli_step_loop := {pack} => {
 	}
 }
 
-raw rec cli_compile_file := {file_path, is_raw, fills, mod_cache} =>
+raw rec cli_compile_file := {args} => {
+	let (file_path, is_raw, fills, import_stack, mod_cache) := args
+	let stack1 := cons(file_path, import_stack)
 	IO.bind(IO.read_file(file_path), {rf} =>
 		if (rf.fst != "Ok") {
 			IO.pure(pair("Err", str_concat_all(["cannot read ", file_path, ": ", rf.snd])))
 		} else {
-			let cfg := mk_front_config(is_raw, fills, false, [file_path], [])
+			let cfg := mk_front_config(is_raw, fills, false, stack1, [])
 			let r0 := front_start_source(cfg, rf.snd)
 			if (r0.fst != "Ok") { IO.pure(r0) }
-			else { cli_step_loop(pair(cli_compile_file, pair(file_path, pair(r0.snd, mod_cache)))) }
+			else { cli_step_loop(pair(cli_compile_file, pair(file_path, pair(stack1, pair(r0.snd, mod_cache))))) }
 		})
+}
 
 /// Compile a `.disp` file completely in Disp over `lib/io.disp`, check inline `test` equations,
 /// and print a concise summary (or diagnostic + non-zero exit code).
 raw cli_run_file := {file_path, is_raw} =>
-	IO.bind(cli_compile_file(file_path, is_raw, [], []), {res} =>
+	IO.bind(cli_compile_file(pair(file_path, pair(is_raw, pair([], pair([], []))))), {res} =>
 		if (res.fst != "Ok") {
 			IO.bind(IO.eprint(str_concat_all(["disp-native: FAIL ", file_path, ": ", res.snd])), {_} =>
 			IO.exit("1"))
@@ -171,11 +188,36 @@ raw cli_run_file := {file_path, is_raw} =>
 				})
 		})
 
-/// Standalone CLI entrypoint (`wasm-cli disp-io <cli.dag> --allow-read=. -- [--raw] <file.disp>`).
+/// Compile a `.disp` file in pure Disp and execute its exported `main` IO effect tree directly.
+raw cli_exec_main := {file_path, is_raw} =>
+	IO.bind(cli_compile_file(pair(file_path, pair(is_raw, pair([], pair([], []))))), {res} =>
+		if (res.fst != "Ok") {
+			IO.bind(IO.eprint(str_concat_all(["disp-native: FAIL ", file_path, ": ", res.snd])), {_} =>
+			IO.exit("1"))
+		} else {
+			let (art, _cache) := res.snd
+			let hit := cli_lookup_export("main", art_exports(art))
+			if (is_stem(hit)) { hit.fst }
+			else {
+				IO.bind(IO.eprint(str_concat_all(["disp-native: ", file_path, " has no exported 'main'"])), {_} =>
+				IO.exit("1"))
+			}
+		})
+
+/// Standalone CLI entrypoint (`wasm-cli disp-io <cli.dag> --allow-read=. -- [run] [--raw] <file.disp>`).
 raw cli_main :=
 	IO.bind(IO.args, {argv} =>
 		if (argv.is_nil) {
-			IO.bind(IO.eprint("usage: disp-native [--raw] <file.disp>"), {_} => IO.exit("2"))
+			IO.bind(IO.eprint("usage: disp-native [run] [--raw] <file.disp>"), {_} => IO.exit("2"))
+		} else if (argv.head == "run") {
+			let rest := argv.tail
+			if (rest.is_nil) {
+				IO.bind(IO.eprint("usage: disp-native run [--raw] <file.disp>"), {_} => IO.exit("2"))
+			} else if (rest.head == "--raw") {
+				if (rest.tail.is_nil) {
+					IO.bind(IO.eprint("usage: disp-native run [--raw] <file.disp>"), {_} => IO.exit("2"))
+				} else { cli_exec_main(rest.tail.head, true) }
+			} else { cli_exec_main(rest.head, false) }
 		} else if (argv.head == "--raw") {
 			if (argv.tail.is_nil) {
 				IO.bind(IO.eprint("usage: disp-native [--raw] <file.disp>"), {_} => IO.exit("2"))

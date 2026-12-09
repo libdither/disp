@@ -26,6 +26,15 @@ const CLI_HOT_FNS = new Set([
   "front_supply_module",
 ])
 
+const CLI_FRONTEND_FILES = [
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/readback.disp",
+  "lib/frontend/expr.disp",
+  "lib/frontend/parse.disp",
+  "lib/frontend/module.disp",
+]
+
 export interface BuiltDagImage {
   dag: string
   morphismCount: number
@@ -40,10 +49,14 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
   const owns = !session
   const s = session ?? (wasmEvalBackend.createSession() as unknown as WasmEvalSession)
   try {
-    const compiled = autoCompileDispFiles(s, [resolve("lib/frontend/module.disp")], {
-      raw: true,
-      filterNames: CLI_HOT_FNS,
-    })
+    const compiled = autoCompileDispFiles(
+      s,
+      CLI_FRONTEND_FILES.map(f => resolve(f)),
+      {
+        raw: true,
+        filterNames: CLI_HOT_FNS,
+      },
+    )
     const morphisms = compiled.compiled.map(fn => ({
       spec: fn.handle,
       prog: fn.progHandle,

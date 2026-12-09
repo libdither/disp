@@ -9,10 +9,12 @@
 //   wasm-cli disp-io IMAGE.dag [--allow-read=PATH] [--allow-write=PATH] [--allow-env=KEY]
 //                              [--allow-all-io] [--record-io=FILE] [--replay-io=FILE]
 //                              [-- <program args...>]
+//   wasm-cli pack    IMAGE.dag -o OUT_BIN [--allow-read=PATH] [--allow-write=PATH]
+//                              [--allow-env=KEY] [--allow-rand] [--allow-all-io]
 //
 // PROG is a name from `list`, or @FILE holding a WFunc tree in ternary.
 
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::process::exit;
 use wasm_eval::io::{
@@ -63,16 +65,160 @@ fn opts(rest: &[String]) -> Opts {
     o
 }
 
-fn serialize_trace(trace: &[IoTraceRecord]) -> String {
-    let mut out = String::new();
-    for r in trace {
-        let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\0', "\\0");
-        out.push_str(&format!("{}\t{}\t{}\n", esc(&r.op), esc(&r.arg), esc(&r.response)));
+const EMBED_MAGIC: &[u8; 8] = b"DISPB001";
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
     }
+    out.push('"');
     out
 }
 
+fn serialize_trace(trace: &[IoTraceRecord]) -> String {
+    let mut out = String::from("[\n");
+    for (i, r) in trace.iter().enumerate() {
+        if i > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("  {\"op\":");
+        out.push_str(&json_escape(&r.op));
+        out.push_str(",\"arg\":");
+        out.push_str(&json_escape(&r.arg));
+        out.push_str(",\"response\":");
+        out.push_str(&json_escape(&r.response));
+        out.push('}');
+    }
+    out.push_str("\n]\n");
+    out
+}
+
+fn parse_json_string(bytes: &[u8], pos: &mut usize) -> Option<String> {
+    while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
+        *pos += 1;
+    }
+    if *pos >= bytes.len() || bytes[*pos] != b'"' {
+        return None;
+    }
+    *pos += 1;
+    let mut out = String::new();
+    while *pos < bytes.len() {
+        let b = bytes[*pos];
+        *pos += 1;
+        if b == b'"' {
+            return Some(out);
+        }
+        if b == b'\\' {
+            if *pos >= bytes.len() {
+                return None;
+            }
+            let esc = bytes[*pos];
+            *pos += 1;
+            match esc {
+                b'"' => out.push('"'),
+                b'\\' => out.push('\\'),
+                b'/' => out.push('/'),
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                b'b' => out.push('\u{0008}'),
+                b'f' => out.push('\u{000c}'),
+                b'u' => {
+                    if *pos + 4 > bytes.len() {
+                        return None;
+                    }
+                    let hex = std::str::from_utf8(&bytes[*pos..*pos + 4]).ok()?;
+                    let code = u32::from_str_radix(hex, 16).ok()?;
+                    *pos += 4;
+                    if let Some(ch) = char::from_u32(code) {
+                        out.push(ch);
+                    }
+                }
+                other => out.push(other as char),
+            }
+        } else {
+            let start = *pos - 1;
+            let s = std::str::from_utf8(&bytes[start..]).ok()?;
+            let ch = s.chars().next()?;
+            out.push(ch);
+            *pos = start + ch.len_utf8();
+        }
+    }
+    None
+}
+
+fn parse_trace_json(text: &str) -> Option<Vec<IoTraceRecord>> {
+    let bytes = text.as_bytes();
+    let mut pos = 0usize;
+    let skip_ws = |p: &mut usize| {
+        while *p < bytes.len() && bytes[*p].is_ascii_whitespace() {
+            *p += 1;
+        }
+    };
+    skip_ws(&mut pos);
+    if bytes.get(pos) != Some(&b'[') {
+        return None;
+    }
+    pos += 1;
+    let mut out = Vec::new();
+    loop {
+        skip_ws(&mut pos);
+        if bytes.get(pos) == Some(&b']') {
+            return Some(out);
+        }
+        if bytes.get(pos) != Some(&b'{') {
+            return None;
+        }
+        pos += 1;
+        let mut op = String::new();
+        let mut arg = String::new();
+        let mut response = String::new();
+        loop {
+            skip_ws(&mut pos);
+            if bytes.get(pos) == Some(&b'}') {
+                pos += 1;
+                break;
+            }
+            let key = parse_json_string(bytes, &mut pos)?;
+            skip_ws(&mut pos);
+            if bytes.get(pos) != Some(&b':') {
+                return None;
+            }
+            pos += 1;
+            let val = parse_json_string(bytes, &mut pos)?;
+            match key.as_str() {
+                "op" => op = val,
+                "arg" => arg = val,
+                "response" => response = val,
+                _ => {}
+            }
+            skip_ws(&mut pos);
+            if bytes.get(pos) == Some(&b',') {
+                pos += 1;
+            }
+        }
+        out.push(IoTraceRecord { op, arg, response });
+        skip_ws(&mut pos);
+        if bytes.get(pos) == Some(&b',') {
+            pos += 1;
+        }
+    }
+}
+
 fn parse_trace(text: &str) -> Vec<IoTraceRecord> {
+    if let Some(records) = parse_trace_json(text) {
+        return records;
+    }
     let unesc = |s: &str| -> String {
         let mut out = String::with_capacity(s.len());
         let mut chars = s.chars();
@@ -101,6 +247,189 @@ fn parse_trace(text: &str) -> Vec<IoTraceRecord> {
         }
     }
     out
+}
+
+fn exec_disp_io_with_caps(
+    img_text: &str,
+    caps: IoCapabilities,
+    prog_args: Vec<String>,
+    record_path: Option<String>,
+    replay_path: Option<String>,
+) {
+    let max_ops = 10_000_000u64;
+    let step_budget = 10_000_000_000i64;
+
+    let res = if let Some(rp) = replay_path {
+        let trace_txt = std::fs::read_to_string(&rp).unwrap_or_else(|e| die(&format!("{rp}: {e}")));
+        let mut host = ReplayIoHost::new(parse_trace(&trace_txt), "replay");
+        let r = wasm_eval::run_disp_io_image(img_text, &mut host, max_ops, step_budget);
+        if !host.stdout.is_empty() {
+            let _ = std::io::stdout().write_all(&host.stdout);
+        }
+        if !host.stderr.is_empty() {
+            let _ = std::io::stderr().write_all(&host.stderr);
+        }
+        r
+    } else {
+        let cwd_pb = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let cwd_str = cwd_pb.to_string_lossy().into_owned();
+        let os_host = OsIoHost::new_with_args(Some(cwd_pb), prog_args, false, None);
+        let guarded = CapabilityGuardedHost::new(os_host, caps, cwd_str);
+        if let Some(rec_p) = record_path {
+            let mut rec = RecordingIoHost::new(guarded);
+            let r = wasm_eval::run_disp_io_image(img_text, &mut rec, max_ops, step_budget);
+            if let Err(e) = std::fs::write(&rec_p, serialize_trace(&rec.trace)) {
+                die(&format!("failed writing IO trace {rec_p}: {e}"));
+            }
+            r
+        } else {
+            let mut guarded = guarded;
+            wasm_eval::run_disp_io_image(img_text, &mut guarded, max_ops, step_budget)
+        }
+    };
+
+    match res {
+        Ok(out) => {
+            if out.exit_code != 0 {
+                exit(out.exit_code);
+            }
+        }
+        Err(e) => die(&e),
+    }
+}
+
+fn read_embedded_payload_from_exe(exe_path: &std::path::Path) -> Option<(usize, String)> {
+    let mut f = std::fs::File::open(exe_path).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    if file_len < 16 {
+        return None;
+    }
+    f.seek(SeekFrom::End(-16)).ok()?;
+    let mut trailer = [0u8; 16];
+    f.read_exact(&mut trailer).ok()?;
+    if &trailer[8..16] != EMBED_MAGIC {
+        return None;
+    }
+    let payload_len = u64::from_le_bytes(trailer[0..8].try_into().ok()?);
+    if payload_len + 16 > file_len {
+        return None;
+    }
+    let stub_len = (file_len - 16 - payload_len) as usize;
+    f.seek(SeekFrom::Start(stub_len as u64)).ok()?;
+    let mut buf = vec![0u8; payload_len as usize];
+    f.read_exact(&mut buf).ok()?;
+    let payload = String::from_utf8(buf).ok()?;
+    Some((stub_len, payload))
+}
+
+fn try_run_embedded_binary() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Some((_, payload)) = read_embedded_payload_from_exe(&exe) else { return false };
+    let mut caps = IoCapabilities::default_stdio();
+    caps.allow_args = true;
+    caps.allow_cwd = true;
+
+    let mut lines = payload.split('\n');
+    if lines.next() != Some("DISP_EMBED_V1") {
+        die("corrupt embedded Disp binary header");
+    }
+    let mut header_end_byte = "DISP_EMBED_V1\n".len();
+    let mut found_sep = false;
+    for line in lines {
+        header_end_byte += line.len() + 1;
+        if line == "---" {
+            found_sep = true;
+            break;
+        }
+        if line == "ALLOW_ALL_IO" {
+            caps = IoCapabilities::allow_all();
+        } else if line == "ALLOW_RAND" {
+            caps.allow_random = true;
+        } else if let Some(v) = line.strip_prefix("ALLOW_READ ") {
+            if v == "*" { caps.allow_all_read = true; } else { caps.fs_read_roots.push(v.into()); }
+        } else if let Some(v) = line.strip_prefix("ALLOW_WRITE ") {
+            if v == "*" { caps.allow_all_write = true; } else { caps.fs_write_roots.push(v.into()); }
+        } else if let Some(v) = line.strip_prefix("ALLOW_ENV ") {
+            if v == "*" { caps.allow_all_env = true; } else { caps.allow_env_vars.push(v.into()); }
+        }
+    }
+    if !found_sep || header_end_byte > payload.len() {
+        die("corrupt embedded Disp binary payload separator");
+    }
+    let img_text = &payload[header_end_byte..];
+    let prog_args: Vec<String> = std::env::args().skip(1).collect();
+    let record_path = std::env::var("DISP_RECORD_IO").ok().filter(|s| !s.is_empty());
+    let replay_path = std::env::var("DISP_REPLAY_IO").ok().filter(|s| !s.is_empty());
+    exec_disp_io_with_caps(img_text, caps, prog_args, record_path, replay_path);
+    true
+}
+
+fn run_pack_cmd(argv: &[String]) {
+    let Some(img_path) = argv.first() else {
+        die("usage: wasm-cli pack IMAGE.dag -o OUT_BIN [--allow-read=...] [--allow-write=...] [--allow-env=...] [--allow-rand] [--allow-all-io]");
+    };
+    let mut out_path: Option<String> = None;
+    let mut directives: Vec<String> = Vec::new();
+    let mut i = 1usize;
+    while i < argv.len() {
+        let a = &argv[i];
+        if a == "-o" || a == "--out" {
+            i += 1;
+            out_path = Some(argv.get(i).unwrap_or_else(|| die("-o requires an output path")).clone());
+        } else if let Some(v) = a.strip_prefix("-o=") {
+            out_path = Some(v.into());
+        } else if let Some(v) = a.strip_prefix("--out=") {
+            out_path = Some(v.into());
+        } else if a == "--allow-all-io" {
+            directives.push("ALLOW_ALL_IO".into());
+        } else if a == "--allow-rand" {
+            directives.push("ALLOW_RAND".into());
+        } else if let Some(v) = a.strip_prefix("--allow-read=") {
+            directives.push(format!("ALLOW_READ {v}"));
+        } else if let Some(v) = a.strip_prefix("--allow-write=") {
+            directives.push(format!("ALLOW_WRITE {v}"));
+        } else if let Some(v) = a.strip_prefix("--allow-env=") {
+            directives.push(format!("ALLOW_ENV {v}"));
+        } else {
+            die(&format!("unknown pack option: {a}"));
+        }
+        i += 1;
+    }
+    let out_path = out_path.unwrap_or_else(|| die("pack requires -o OUT_BIN"));
+    let img_text = std::fs::read_to_string(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
+    let exe = std::env::current_exe().unwrap_or_else(|e| die(&format!("current_exe: {e}")));
+    let mut stub_bytes = std::fs::read(&exe).unwrap_or_else(|e| die(&format!("read stub {}: {e}", exe.display())));
+    if let Some((stub_len, _)) = read_embedded_payload_from_exe(&exe) {
+        stub_bytes.truncate(stub_len);
+    }
+
+    let mut payload = String::from("DISP_EMBED_V1\n");
+    for d in &directives {
+        payload.push_str(d);
+        payload.push('\n');
+    }
+    payload.push_str("---\n");
+    payload.push_str(&img_text);
+
+    let payload_bytes = payload.as_bytes();
+    let mut out_bytes = Vec::with_capacity(stub_bytes.len() + payload_bytes.len() + 16);
+    out_bytes.extend_from_slice(&stub_bytes);
+    out_bytes.extend_from_slice(payload_bytes);
+    out_bytes.extend_from_slice(&(payload_bytes.len() as u64).to_le_bytes());
+    out_bytes.extend_from_slice(EMBED_MAGIC);
+
+    std::fs::write(&out_path, &out_bytes).unwrap_or_else(|e| die(&format!("write {out_path}: {e}")));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(0o755));
+    }
+    println!(
+        "packed {} ({:.1} KiB payload, {:.1} MiB total)",
+        out_path,
+        payload_bytes.len() as f64 / 1024.0,
+        out_bytes.len() as f64 / (1024.0 * 1024.0)
+    );
 }
 
 fn run_disp_io_cmd(argv: &[String]) {
@@ -142,53 +471,21 @@ fn run_disp_io_cmd(argv: &[String]) {
     }
 
     let img_text = std::fs::read_to_string(img_path).unwrap_or_else(|e| die(&format!("{img_path}: {e}")));
-    let max_ops = 10_000_000u64;
-    let step_budget = 10_000_000_000i64;
-
-    let res = if let Some(rp) = replay_path {
-        let trace_txt = std::fs::read_to_string(&rp).unwrap_or_else(|e| die(&format!("{rp}: {e}")));
-        let mut host = ReplayIoHost::new(parse_trace(&trace_txt), "replay");
-        let r = wasm_eval::run_disp_io_image(&img_text, &mut host, max_ops, step_budget);
-        if !host.stdout.is_empty() {
-            let _ = std::io::stdout().write_all(&host.stdout);
-        }
-        if !host.stderr.is_empty() {
-            let _ = std::io::stderr().write_all(&host.stderr);
-        }
-        r
-    } else {
-        let cwd_pb = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let cwd_str = cwd_pb.to_string_lossy().into_owned();
-        let os_host = OsIoHost::new_with_args(Some(cwd_pb), prog_args, false, None);
-        let guarded = CapabilityGuardedHost::new(os_host, caps, cwd_str);
-        if let Some(rec_p) = record_path {
-            let mut rec = RecordingIoHost::new(guarded);
-            let r = wasm_eval::run_disp_io_image(&img_text, &mut rec, max_ops, step_budget);
-            if let Err(e) = std::fs::write(&rec_p, serialize_trace(&rec.trace)) {
-                die(&format!("failed writing IO trace {rec_p}: {e}"));
-            }
-            r
-        } else {
-            let mut guarded = guarded;
-            wasm_eval::run_disp_io_image(&img_text, &mut guarded, max_ops, step_budget)
-        }
-    };
-
-    match res {
-        Ok(out) => {
-            if out.exit_code != 0 {
-                exit(out.exit_code);
-            }
-        }
-        Err(e) => die(&e),
-    }
+    exec_disp_io_with_caps(&img_text, caps, prog_args, record_path, replay_path);
 }
 
 fn main() {
+    if try_run_embedded_binary() {
+        return;
+    }
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let cmd = argv.first().map(String::as_str).unwrap_or("help");
     if cmd == "disp-io" {
         run_disp_io_cmd(&argv[1..]);
+        return;
+    }
+    if cmd == "pack" {
+        run_pack_cmd(&argv[1..]);
         return;
     }
     if cmd == "list" {
