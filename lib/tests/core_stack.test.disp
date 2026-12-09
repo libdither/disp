@@ -44,10 +44,10 @@ test conjugate(Bool, Bool, bool_not_equiv, not, true) = false
 test id_subst(Nat, {_n} => Nat, 3, 3, id_refl(Nat, 3), 9) = 9
 
 // ---- 4. worlds.disp ----
-test fin_all(fin_bool, {b} => not(not(b)) == b) = true
-test fin_all(fin_bool, {b} => b) = false
-test fin_exists(fin_bool, {b} => b) = true
-test fin_all(fin_unit, {u} => u == t) = true
+test FinType.all(FinType.bool, {b} => not(not(b)) == b) = true
+test FinType.all(FinType.bool, {b} => b) = false
+test FinType.exists(FinType.bool, {b} => b) = true
+test FinType.all(FinType.unit, {u} => u == t) = true
 
 // ---- 5. resources.disp ----
 test bounded_run(Nat, Nat, 2, bounded_step(Nat, Nat, 1, succ), 4) = 5

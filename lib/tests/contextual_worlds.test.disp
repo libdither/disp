@@ -7,52 +7,52 @@ open use "../resources.disp"
 open use "../transport.disp"
 
 // ---- 1. Predicate-defined contextual worlds on real `Type_0` trees ----
-test DataWorld(Unit) = true
-test DataWorld(Bool) = true
-test DataWorld(Nat) = true
-test DataWorld(Pair(Nat, Bool)) = true
-test DataWorld(Eq(0, 0)) = true
-test DataWorld(List(Nat)) = true
-test DataWorld(Nat -> Nat) = false
-test DataWorld(Type_0) = false
-test DataWorld(W(Unit, {_u} => Empty)) = false
+test World.data(Unit) = true
+test World.data(Bool) = true
+test World.data(Nat) = true
+test World.data(Pair(Nat, Bool)) = true
+test World.data(Eq(0, 0)) = true
+test World.data(List(Nat)) = true
+test World.data(Nat -> Nat) = false
+test World.data(Type_0) = false
+test World.data(W(Unit, {_u} => Empty)) = false
 
-test Level0World(Nat -> Bool) = true
-test Level0World(Pair(Nat -> Nat, Bool)) = true
-test Level0World(Type_0) = false
-test Level0World(Type_0 -> Nat) = false
-test Level0World(Pair(Type_0, Nat)) = false
+test World.level0(Nat -> Bool) = true
+test World.level0(Pair(Nat -> Nat, Bool)) = true
+test World.level0(Type_0) = false
+test World.level0(Type_0 -> Nat) = false
+test World.level0(Pair(Type_0, Nat)) = false
 
-test PureWorld(Nat -> Bool) = true
-test PureWorld(Pair(Nat -> Nat, Bool)) = true
-test PureWorld(PartialFn(Nat, Nat)) = false
-test PureWorld(Type_0) = false
-test PureWorld(W(Unit, {_u} => Empty)) = false
+test World.pure(Nat -> Bool) = true
+test World.pure(Pair(Nat -> Nat, Bool)) = true
+test World.pure(PartialFn(Nat, Nat)) = false
+test World.pure(Type_0) = false
+test World.pure(W(Unit, {_u} => Empty)) = false
 
-test MeteredWorld(Nat) = true
-test MeteredWorld(Pair(Nat, Bool)) = true
-test MeteredWorld(BoundedFn(Nat, Nat, 2)) = true
-test MeteredWorld(Nat -> Nat) = false
-test MeteredWorld(Type_0) = false
+test World.metered(Nat) = true
+test World.metered(Pair(Nat, Bool)) = true
+test World.metered(BoundedFn(Nat, Nat, 2)) = true
+test World.metered(Nat -> Nat) = false
+test World.metered(Type_0) = false
 
-// Composable world intersection via `world_and`
-test world_and(PureWorld, DataWorld)(Pair(Nat, Bool)) = true
-test world_and(PureWorld, DataWorld)(Nat -> Bool) = false
-test world_and(PureWorld, MeteredWorld)(BoundedFn(Nat, Nat, 1)) = true
-test world_and(PureWorld, MeteredWorld)(Nat -> Nat) = false
+// Composable world intersection via `World.intersect`
+test World.intersect(World.pure, World.data)(Pair(Nat, Bool)) = true
+test World.intersect(World.pure, World.data)(Nat -> Bool) = false
+test World.intersect(World.pure, World.metered)(BoundedFn(Nat, Nat, 1)) = true
+test World.intersect(World.pure, World.metered)(Nat -> Nat) = false
 
-// ---- 2. Dependent propositional worlds (`InDataWorld`, `InLevel0World`, `InPureWorld`) ----
-test accepts(InDataWorld(Sigma(Bool, {b} => if (b) { Nat } else { Bool })),
+// ---- 2. Dependent propositional worlds (`World.in_data`, `World.in_level0`, `World.in_pure`) ----
+test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Bool })),
 	pair(unit, {b} => if (b) { unit } else { unit })) = true
-test accepts(InDataWorld(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })),
+test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })),
 	pair(unit, {b} => if (b) { unit } else { unit })) = false
-test accepts(InPureWorld(Pi(Bool, {b} => if (b) { Nat } else { Bool })),
+test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { Bool })),
 	pair(unit, {b} => if (b) { unit } else { unit })) = true
-test accepts(InPureWorld(Pi(Bool, {b} => if (b) { Nat } else { PartialFn(Nat, Nat) })),
+test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { PartialFn(Nat, Nat) })),
 	pair(unit, {b} => if (b) { unit } else { unit })) = false
 
 // ---- 3. One-shot open representation transport (`lib/transport.disp`) ----
-// Bool <-> Bit01 whole `BoolAlgF` record transported in one `coe_fam_inv` call
+// Bool <-> Bit01 whole `BoolAlgF` record transported in one `Transport.coe_inv` call
 Bit01 := Data({n} =>
 	if (is_leaf(n)) { true }
 	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
@@ -63,7 +63,7 @@ bool_bit_equiv := pair(
 	bool_to_bit,
 	pair(bit_to_bool, pair({b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })))
 bit_alg := pair(1, pair({n} => if (is_zero(n)) { 1 } else { 0 }, {a, b} => if (is_zero(a)) { 0 } else { b }))
-bool_alg := coe_fam_inv(BoolAlgF, BoolAlg_tr, Bool, Bit01, bool_bit_equiv, bit_alg)
+bool_alg := Transport.coe_inv(BoolAlgF, BoolAlgF.tr, Bool, Bit01, bool_bit_equiv, bit_alg)
 bool_alg_ops := bool_alg.snd
 
 test bool_alg.fst = true
@@ -73,9 +73,9 @@ test bool_alg_ops.snd(true, true) = true
 test bool_alg_ops.snd(true, false) = false
 test bool_alg_ops.snd(false, true) = false
 
-// Bool <-> Bool (not-involution) whole `MonoidRecF` transported in one `coe_fam` call (De Morgan dual!)
+// Bool <-> Bool (not-involution) whole `MonoidRecF` transported in one `Transport.coe` call (De Morgan dual!)
 and_monoid := pair(true, {a, b} => a && b)
-or_monoid := coe_fam(MonoidRecF, MonoidRec_tr, Bool, Bool, bool_not_equiv, and_monoid)
+or_monoid := Transport.coe(MonoidRecF, MonoidRecF.tr, Bool, Bool, bool_not_equiv, and_monoid)
 
 test or_monoid.fst = false
 test or_monoid.snd(false, false) = false

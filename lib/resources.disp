@@ -5,7 +5,7 @@
 // ============================================================================
 open use "surface.disp"
 open use "base.disp"
-open use "worlds.disp"
+open use "eq.disp"
 
 // ---- 1. Declared-Cost Functions (`BoundedFn`: explicit cost witness `<= budget`) ----
 
@@ -62,8 +62,8 @@ nat_le_c : Nat -> Nat -> Bool := as(Nat -> Nat -> Bool, nat_le)
 SensitiveFn : {A : Type_0, B : Type_0, dA : A -> A -> Nat, dB : B -> B -> Nat, k : Nat} -> Type_0 :=>
 	Sigma(A -> B, {f} => {x : A, y : A} -> Eq(nat_le_c(dB(f(x), f(y)), nat_mul(k, dA(x, y))), true))
 
-bool_dist : Bool -> Bool -> Nat := {x, y} => if (bool_eq(x, y)) { 0 } else { 1 }
-nat_dist : Nat -> Nat -> Nat := {x, y} => if (nat_eq(x, y)) { 0 } else { 1 }
+bool_dist : Bool -> Bool -> Nat := {x, y} => if (Bool.eq(x, y)) { 0 } else { 1 }
+nat_dist : Nat -> Nat -> Nat := {x, y} => if (Nat.eq(x, y)) { 0 } else { 1 }
 
 sensitive_const_bool : {A : Type_0, dA : A -> A -> Nat} -> Bool ->
 	SensitiveFn(A, Bool, dA, bool_dist, 0) :=

@@ -1,8 +1,8 @@
-// Contextual world overlay: Pure Total World (`PureWorld`).
-// Exporting `type_world` activates `PureWorld` enforcement on every annotation
+// Contextual world overlay: Pure Total World (`World.pure`).
+// Exporting `type_world` activates `World.pure` enforcement on every annotation
 // and `as(T, v)` in any module that opens this overlay alongside `surface.disp`.
 // lint-allow-file(no-trivial-alias, require-export-annotation)
 open use "../surface.disp"
 open use "../worlds.disp"
 
-raw type_world := PureWorld
+raw type_world := World.pure

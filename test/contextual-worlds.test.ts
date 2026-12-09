@@ -150,31 +150,31 @@ describe("predicate-defined contextual type universes", () => {
   it("validates T_1 certified world checkers (cert_world) under pinned T_0 with t1-certified provenance", () => {
     const dir = mkTmp("disp-t1-world-")
 
-    // Valid module checked by `data_world_cert` (`t1-certified`)
+    // Valid module checked by `World.data_cert` (`t1-certified`)
     const okT1 = join(dir, "t1_data_ok.disp")
     writeFileSync(okT1, [
       `open use ${JSON.stringify(SURFACE)}`,
       `open use ${JSON.stringify(WORLDS)}`,
-      `let elab_settings := cons(pair("seed_cert", data_world_cert), elab_settings)`,
+      `let elab_settings := cons(pair("seed_cert", World.data_cert), elab_settings)`,
       `seven : Nat := 7`,
     ].join("\n"))
 
-    // Forbidden entry rejected by `data_world_cert`
+    // Forbidden entry rejected by `World.data_cert`
     const badT1 = join(dir, "t1_data_bad.disp")
     writeFileSync(badT1, [
       `open use ${JSON.stringify(SURFACE)}`,
       `open use ${JSON.stringify(WORLDS)}`,
-      `let elab_settings := cons(pair("seed_cert", data_world_cert), elab_settings)`,
+      `let elab_settings := cons(pair("seed_cert", World.data_cert), elab_settings)`,
       `bad_fn : Nat -> Nat := {n} => n`,
     ].join("\n"))
 
-    // Custom composed world `cert_world(world_and(Level0World, DataWorld))`
+    // Custom composed world `World.cert(World.intersect(World.level0, World.data))`
     const okComposed = join(dir, "t1_composed_ok.disp")
     writeFileSync(okComposed, [
       `open use ${JSON.stringify(SURFACE)}`,
       `open use ${JSON.stringify(CERT)}`,
       `open use ${JSON.stringify(WORLDS)}`,
-      `let elab_settings := cons(pair("seed_cert", cert_world(world_and(Level0World, DataWorld))), elab_settings)`,
+      `let elab_settings := cons(pair("seed_cert", World.cert(World.intersect(World.level0, World.data))), elab_settings)`,
       `pair_val : Pair(Nat, Bool) := pair(3, true)`,
     ].join("\n"))
 
@@ -204,7 +204,7 @@ describe("predicate-defined contextual type universes", () => {
         `open use ${JSON.stringify(WORLDS)}`,
         `open use ${JSON.stringify(okT1)}`,
         `open use ${JSON.stringify(okComposed)}`,
-        `let dw_k := use raw ${JSON.stringify(TYPESET)} { WORLD := Some(DataWorld) }`,
+        `let dw_k := use raw ${JSON.stringify(TYPESET)} { WORLD := Some(World.data) }`,
         `open use ${JSON.stringify(paramMod)} { K := dw_k }`,
         `test seven = 7`,
         `test pair_val.fst = 3`,
@@ -228,14 +228,14 @@ describe("predicate-defined contextual type universes", () => {
     }
   }, 120_000)
 
-  it("symbolically rejects forbidden branches in dependent propositional worlds (InDataWorld)", () => {
+  it("symbolically rejects forbidden branches in dependent propositional worlds (World.in_data)", () => {
     const dir = mkTmp("disp-dep-world-")
 
     const badDep = join(dir, "bad_dep_world.disp")
     writeFileSync(badDep, [
       `open use ${JSON.stringify(SURFACE)}`,
       `open use ${JSON.stringify(WORLDS)}`,
-      `bad : InDataWorld(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })) := pair(unit, {b} => if (b) { unit } else { unit })`,
+      `bad : World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })) := pair(unit, {b} => if (b) { unit } else { unit })`,
     ].join("\n"))
 
     const s = makeSession()

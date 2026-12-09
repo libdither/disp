@@ -1,8 +1,8 @@
-// Contextual world overlay: First-Order Data World (`DataWorld`).
-// Exporting `type_world` activates `DataWorld` enforcement on every annotation
+// Contextual world overlay: First-Order Data World (`World.data`).
+// Exporting `type_world` activates `World.data` enforcement on every annotation
 // and `as(T, v)` in any module that opens this overlay alongside `surface.disp`.
 // lint-allow-file(no-trivial-alias, require-export-annotation)
 open use "../surface.disp"
 open use "../worlds.disp"
 
-raw type_world := DataWorld
+raw type_world := World.data
