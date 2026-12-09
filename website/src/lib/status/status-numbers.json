@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T22:29:46.756Z",
+  "generatedAt": "2026-12-09T23:29:40.804Z",
   "calibrationNote": "Disp Numeric and Dynamic timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
   "bounds": {
     "d1": {
