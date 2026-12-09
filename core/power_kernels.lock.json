@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "source": "core/power_kernels.disp",
+  "rootDef": "check_power",
+  "rootSha256": "77c7765b45dbf0fb31c94cc1945e93183272900e19d87c887c78d86a74705527",
+  "handlers": {
+    "h_super": "68de5e2718790d6ef314773e325e998e2f7c19c93f1819fa69f849f47636e22a",
+    "h_mahlo": "2b00d9026fca3432deca9de2e14a416868c6d86c4d9e6bad8de0e7747f03de87",
+    "h_pi3": "c158786c5fa49d669e397501b3f48eb8b06ec4fb0d0a88909810253287bc31be",
+    "h_impred": "fd777b3e35806c5a97638d0b41856bad20825d8be6d84c03b95dccc21f190f5a",
+    "h_classical": "7c311084b7dd0f26d3b485aa031f773bbbf2bc792b2323b8affe3975de58e419",
+    "h_tg": "ccb5e898e020b24477349ae6d74f75468cd8593ce3574c0b6551b3ca10ea3340",
+    "h_lc_mahlo": "e501d90aafc8b8d136ad1bef262463b151f477820be1874ecfbf87dc81f94ef0",
+    "h_meas": "5b9331eaa34fc466351eebf0b297a401803de4319917f3bbdb458ab1b806be55",
+    "h_woodin": "538725e91154c8587f59df35d587bf51663b3f89d820f80c8664ab463f663f7b",
+    "h_vopenka": "550b4218888bc791074508eb7ae715dd74f1c4f269cb37bb609aa31cf6d11324"
+  },
+  "stacks": {
+    "H_SUPER": {
+      "sha256": "0bd6a41f0b9ae4c38fc2be4c6a5d7f3e715754523cb958dbf29028cc67672448",
+      "handler": "h_super",
+      "rankLabel": "SUPER-UNIVERSE",
+      "strength": "MLS (> Γ₀)",
+      "tier": "unconditional",
+      "citation": "Palmgren 1998, On Universes in Type Theory",
+      "summary": "Predicative super-universe closed under universe operator SubUniv(A, B) above all Type_k."
+    },
+    "H_MAHLO": {
+      "sha256": "d15bc1e3431769f539adb1fca804e6080739824cd107aebc5891054c92ecd1ec",
+      "handler": "h_mahlo",
+      "rankLabel": "PREDICATIVE MAHLO",
+      "strength": "KPM",
+      "tier": "unconditional",
+      "citation": "Setzer 2000, Extending Martin-Löf Type Theory by One Mahlo-Universe",
+      "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo (still below Z₂)."
+    },
+    "H_PI3": {
+      "sha256": "a8f059f6699d29f7b0d73d5cac1bb04be03f53d500afb6ce8ff011396ed0c270",
+      "handler": "h_pi3",
+      "rankLabel": "Π₃-REFLECTING",
+      "strength": "KP + Π₃-Ref",
+      "tier": "unconditional",
+      "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
+      "summary": "Constructive weakly-compact / Π₃-reflecting predicative universe strictly above KPM."
+    },
+    "H_IMPRED": {
+      "sha256": "790d5cf25b63824183bd21d50d361ddaa0c3f1efed2d8616e122d61f619de4cb",
+      "handler": "h_impred",
+      "rankLabel": "IMPREDICATIVE PROP",
+      "strength": "Z₂ / System Fω",
+      "tier": "unconditional",
+      "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
+      "summary": "Impredicative IProp (quantifying over IProp / Pi3Univ lands in IProp); still verified unconditionally in Lean/Rocq Prop."
+    },
+    "H_CLASSICAL": {
+      "sha256": "fcf2aa831b3a84d69075faf9ddbdf2188fd770ce77ad9fcbe2855f2774582cd2",
+      "handler": "h_classical",
+      "rankLabel": "CLASSICAL ω-UNIV",
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "tier": "relative",
+      "axiom": "κ_ω",
+      "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
+      "modelInterface": "OmegaInaccModel",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "summary": "Erased classical LEM/Choice + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+    },
+    "H_TG": {
+      "sha256": "4b545760aac35c49d4e60f729d3833d6f39b8604a1c0ea761413b0ad8d58804c",
+      "handler": "h_tg",
+      "rankLabel": "TARSKI-GROTHENDIECK",
+      "strength": "ZFC + Unbounded Inaccessibles (TG)",
+      "tier": "relative",
+      "axiom": "TG",
+      "axiomLabel": "TG (unbounded inaccessible cardinals)",
+      "modelInterface": "TGModel",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers for elementary ∞-toposes."
+    },
+    "H_LC_MAHLO": {
+      "sha256": "4d858ed04f31f877b4c34b63ac2849e5f6ef5529a58d0777f6577f8159c1227a",
+      "handler": "h_lc_mahlo",
+      "rankLabel": "CLASSICAL MAHLO",
+      "strength": "ZFC + Mahlo",
+      "tier": "relative",
+      "axiom": "Mahlo",
+      "axiomLabel": "Mahlo (classical Mahlo cardinal)",
+      "modelInterface": "ClassicalMahloModel",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "summary": "Classical Mahlo universe closed under taking GrothUniv(X) for every member X (stationary reflection)."
+    },
+    "H_MEAS": {
+      "sha256": "351c604ddfef59ac0913a679a7186eeda5bece134e62d1d8b47c480f9d2b1c56",
+      "handler": "h_meas",
+      "rankLabel": "MEASURABLE",
+      "strength": "ZFC + Measurable",
+      "tier": "relative",
+      "axiom": "Meas",
+      "axiomLabel": "Meas (measurable cardinal)",
+      "modelInterface": "MeasurableModel",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "summary": "Universe with κ-complete non-principal ultrafilter / elementary embedding above BigMahlo."
+    },
+    "H_WOODIN": {
+      "sha256": "1a0a31fcdadc12200f102cfc7e955ca094dafbf5ccf80b85c2ad0ee95b1513f3",
+      "handler": "h_woodin",
+      "rankLabel": "WOODIN",
+      "strength": "ZFC + Woodin",
+      "tier": "relative",
+      "axiom": "Woodin",
+      "axiomLabel": "Woodin (Woodin cardinal)",
+      "modelInterface": "WoodinModel",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "summary": "Woodin universe reflecting δ-strong embeddings above MeasUniv."
+    },
+    "H_VOPENKA": {
+      "sha256": "37dd650addf52755cc7779f9a025b7c04f9a168bcbdba2a6f6d8cb942e7eaeff",
+      "handler": "h_vopenka",
+      "rankLabel": "VOPĚNKA'S PRINCIPLE",
+      "strength": "ZFC + VP",
+      "tier": "relative",
+      "axiom": "VP",
+      "axiomLabel": "VP (Vopěnka's Principle)",
+      "modelInterface": "VopenkaModel",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "summary": "Every proper class of structures admits a non-identity elementary embedding (categorical reflection apex)."
+    }
+  }
+}

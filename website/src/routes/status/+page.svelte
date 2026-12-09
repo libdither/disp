@@ -2,7 +2,13 @@
   import graphData from '$lib/status/graph-data.json'
   import clbgData from '$lib/status/clbg-eci.json'
   import categoryData from '$lib/status/category-data.json'
-  import { layoutTrustPoset, layoutTwoCategory, type TrustNodeIn, type TrustEdgeIn } from '$lib/status/cat-layout'
+  import {
+    layoutTrustPoset,
+    layoutTwoCategory,
+    type TrustNodeIn,
+    type TrustEdgeIn,
+    type TrustEdgeKind,
+  } from '$lib/status/cat-layout'
 
   // ── Types ──────────────────────────────────────────────────────────────────
   interface NodeData {
@@ -19,6 +25,15 @@
     byteLen?: number
     target?: string
     tier?: number
+    strength?: string
+    rankLabel?: string
+    powerTier?: 'core' | 'unconditional' | 'relative' | 'anchor' | 'axiom-anchor'
+    proverBase?: 'lean4' | 'rocq9'
+    axiom?: string
+    axiomLabel?: string
+    modelInterface?: string
+    citation?: string
+    summary?: string
   }
   interface EdgeData {
     id: string
@@ -30,6 +45,9 @@
     note?: string
     codecId?: string
     metrics?: Record<string, number | string>
+    relationKind?: 'encoded' | 'encoded-relative' | 'implication'
+    axiom?: string
+    citation?: string
   }
   interface GraphPayload {
     generatedAt: string
@@ -397,17 +415,34 @@
     }),
   )
 
-  // ── View 2: Round-Node Pannable Trust Poset (Partial Order + Mutual Sim) ──
+  // ── View 2: Trust Poset (Kernel Power Hierarchy + Proof vs Implication) ──
   const checkerNodes = $derived(gData.nodes.filter(n => n.kind === 'checker'))
   const anchorCheckers = $derived(checkerNodes.filter(n => n.implTag === 'external' && !n.label.startsWith('disp-kernel:')))
+  const bareAnchorCheckers = $derived(anchorCheckers.filter(n => n.powerTier !== 'axiom-anchor'))
+  const axiomAnchorCheckers = $derived(anchorCheckers.filter(n => n.powerTier === 'axiom-anchor'))
   const soundCheckers = $derived(checkerNodes.filter(n => n.sound && !anchorCheckers.includes(n)))
   const rejectedCheckers = $derived(checkerNodes.filter(n => !n.sound))
   const machineNodes = $derived(gData.nodes.filter(n => n.kind === 'machine'))
 
   let selectedCheckerId = $state<string | null>(
-    gData.nodes.find(n => n.label === 'H_FULL')?.id ?? gData.nodes.find(n => n.kind === 'checker')?.id ?? null,
+    gData.nodes.find(n => n.label === 'H_TG')?.id ??
+      gData.nodes.find(n => n.label === 'H_FULL')?.id ??
+      gData.nodes.find(n => n.kind === 'checker')?.id ??
+      null,
   )
   const selectedChecker = $derived(selectedCheckerId ? nodeById.get(selectedCheckerId) ?? null : null)
+
+  // Relation-kind filters (transitive hidden by default so the Hasse spine stays legible)
+  let showTransitive = $state(false)
+  let showEdgeKinds = $state<Record<'encoded' | 'encoded-relative' | 'implication' | 'refuted', boolean>>({
+    encoded: true,
+    'encoded-relative': true,
+    implication: true,
+    refuted: true,
+  })
+  function toggleEdgeKind(k: 'encoded' | 'encoded-relative' | 'implication' | 'refuted') {
+    showEdgeKinds[k] = !showEdgeKinds[k]
+  }
 
   // Pan & zoom state for Trust Poset canvas
   let trustTx = $state(0)
@@ -456,7 +491,7 @@
     trustSc = 1
   }
 
-  // Detect mutual-simulation pairs & compute round-node Hasse partial-order layout
+  // Detect mutual-simulation pairs & compute 3-lane power-hierarchy Hasse layout
   const trustGraph = $derived.by(() => {
     const anchorSet = new Set(anchorCheckers.map(a => a.id))
     const checkerSet = new Set(checkerNodes.map(c => c.id))
@@ -464,27 +499,48 @@
     const nodesIn: TrustNodeIn[] = checkerNodes.map(n => ({
       id: n.id,
       label: shortLbl(n.label),
-      kind: anchorSet.has(n.id) ? 'anchor' : n.sound ? 'sound' : 'refuted',
+      kind:
+        n.powerTier === 'axiom-anchor'
+          ? 'axiom-anchor'
+          : anchorSet.has(n.id)
+            ? 'anchor'
+            : n.powerTier === 'relative'
+              ? 'sound-relative'
+              : n.sound
+                ? 'sound'
+                : 'refuted',
       shortId: n.shortId,
       anchors: n.logicalAnchors,
       equivGroup:
         n.label === 'H_FULL' || n.label === 'check_module_eff' || n.label.startsWith('disp-kernel:')
           ? 'core-kernel'
           : undefined,
+      strength: n.strength,
+      rankLabel: n.rankLabel,
+      proverBase: n.proverBase,
+      axiom: n.axiom,
     }))
 
-    const rawEdges = gData.edges.filter(e => checkerSet.has(e.src) && checkerSet.has(e.dst))
+    const rawEdges = gData.edges.filter(
+      e => checkerSet.has(e.src) && checkerSet.has(e.dst) && (e.kind === 'reduces' || e.kind === 'implies'),
+    )
     const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)
-    const dirSet = new Set(rawEdges.map(e => `${e.src}->${e.dst}`))
+    // Only non-refuted `reduces` edges can form a mutual-simulation equivalence!
+    const soundDirSet = new Set(
+      rawEdges.filter(e => e.kind === 'reduces' && e.statusTag !== 'refuted').map(e => `${e.src}->${e.dst}`),
+    )
     const seenMutual = new Set<string>()
     const edgesIn: TrustEdgeIn[] = []
 
     for (const e of rawEdges) {
-      const rev = dirSet.has(`${e.dst}->${e.src}`)
+      const isSoundReduces = e.kind === 'reduces' && e.statusTag !== 'refuted'
+      const rev = isSoundReduces && soundDirSet.has(`${e.dst}->${e.src}`)
       const srcN = nodeById.get(e.src)
       const dstN = nodeById.get(e.dst)
       const sameCoreEquiv =
-        srcN && dstN &&
+        isSoundReduces &&
+        srcN &&
+        dstN &&
         (srcN.label === 'H_FULL' || srcN.label === 'check_module_eff' || srcN.label.startsWith('disp-kernel:')) &&
         (dstN.label === 'H_FULL' || dstN.label === 'check_module_eff' || dstN.label.startsWith('disp-kernel:'))
       if (rev || sameCoreEquiv) {
@@ -493,13 +549,23 @@
         seenMutual.add(pk)
         edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind: 'mutual', label: 'mutual sim ⇔' })
       } else {
-        const k: TrustEdgeIn['kind'] =
+        const k: TrustEdgeKind =
           e.statusTag === 'refuted'
             ? 'refuted'
-            : anchorSet.has(e.dst)
-              ? 'anchor'
-              : 'reduces'
-        edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind: k, label: e.note || e.kind })
+            : e.kind === 'implies' || e.relationKind === 'implication'
+              ? 'implication'
+              : e.relationKind === 'encoded-relative'
+                ? 'encoded-relative'
+                : 'encoded'
+        edgesIn.push({
+          id: e.id,
+          source: e.src,
+          target: e.dst,
+          kind: k,
+          label: e.note || e.kind,
+          citation: e.citation,
+          axiom: e.axiom,
+        })
       }
     }
     return { nodesIn, edgesIn }
@@ -507,6 +573,45 @@
 
   const trustPoset = $derived(layoutTrustPoset(trustGraph.nodesIn, trustGraph.edgesIn))
   const trustPosById = $derived(new Map(trustPoset.nodes.map(n => [n.id, n])))
+
+  const directEdgeCounts = $derived.by(() => {
+    const counts = { encoded: 0, 'encoded-relative': 0, implication: 0, refuted: 0 }
+    for (const e of trustGraph.edgesIn) {
+      if (e.kind === 'encoded' || e.kind === 'mutual') counts.encoded++
+      else if (e.kind === 'encoded-relative') counts['encoded-relative']++
+      else if (e.kind === 'implication') counts.implication++
+      else if (e.kind === 'refuted') counts.refuted++
+    }
+    return counts
+  })
+
+  const visibleDirectEdges = $derived(
+    trustGraph.edgesIn.filter(e => {
+      if (e.kind === 'mutual') return showEdgeKinds.encoded
+      if (e.kind === 'encoded') return showEdgeKinds.encoded
+      if (e.kind === 'encoded-relative') return showEdgeKinds['encoded-relative']
+      if (e.kind === 'implication') return showEdgeKinds.implication
+      if (e.kind === 'refuted') return showEdgeKinds.refuted
+      return true
+    }),
+  )
+
+  const visibleTransitiveEdges = $derived(showTransitive ? trustPoset.transitiveEdges : [])
+
+  const selectedTransitiveEdges = $derived.by(() => {
+    if (!selectedCheckerId) return []
+    return trustPoset.transitiveEdges.filter(e => e.source === selectedCheckerId || e.target === selectedCheckerId)
+  })
+
+  // Clip ray from capsule center to rounded-pill boundary so arrowheads land cleanly at edges
+  function pillAnchor(cx: number, cy: number, w: number, h: number, ux: number, uy: number, pad: number) {
+    const hw = w / 2 + pad
+    const hh = h / 2 + pad
+    const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : 1e9
+    const ty = Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : 1e9
+    const t = Math.min(tx, ty)
+    return { x: cx + ux * t, y: cy + uy * t }
+  }
 
   function trustEdgePath(e: TrustEdgeIn): string {
     const a = trustPosById.get(e.source)
@@ -517,21 +622,82 @@
     const dist = Math.hypot(dx, dy) || 1
     const ux = dx / dist
     const uy = dy / dist
-    const x1 = a.x + ux * (a.r + 3)
-    const y1 = a.y + uy * (a.r + 3)
-    const x2 = b.x - ux * (b.r + 5)
-    const y2 = b.y - uy * (b.r + 5)
-    const bend = e.kind === 'mutual' ? -18 : e.kind === 'anchor' ? 22 : e.kind === 'refuted' ? -14 : 14
-    const mx = (x1 + x2) / 2 - uy * bend
-    const my = (y1 + y2) / 2 + ux * bend
-    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
+    const p1 = pillAnchor(a.x, a.y, a.w, a.h, ux, uy, 2)
+    const p2 = pillAnchor(b.x, b.y, b.w, b.h, -ux, -uy, 4)
+
+    const sameCol = Math.abs(dx) < 8
+    const rankGap = Math.abs(b.rank - a.rank)
+
+    if (e.kind === 'transitive') {
+      // Fan transitive arcs outward away from the spine based on lane & span
+      const span = Math.min(130, 26 + rankGap * 11)
+      const side =
+        sameCol
+          ? (a.x < 400 ? -1 : a.x > 720 ? 1 : a.rank % 2 === 0 ? -1 : 1)
+          : (dx > 0 ? -1 : 1)
+      const mx = (p1.x + p2.x) / 2 - uy * span * side
+      const my = (p1.y + p2.y) / 2 + ux * span * side
+      return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+    }
+
+    // Adjacent-rank vertical edges in the same column stay crisp straight lines
+    if (sameCol && rankGap === 1) {
+      return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+    }
+
+    // Same-rank horizontal encoded-relative edges (H_CLASSICAL -> Lean 4 + κ_ω, etc.) stay straight
+    if (Math.abs(dy) < 4 && e.kind === 'encoded-relative') {
+      return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+    }
+
+    let bend = 16
+    if (e.kind === 'mutual') bend = -14
+    else if (e.kind === 'refuted') bend = -18
+    else if (e.kind === 'implication') {
+      // Lean 4 (left) -> H_TG (center) bows gently left/up; Rocq 9 (right) -> H_TG bows gently right/up
+      bend = dx > 0 ? -36 : 36
+    } else if (e.kind === 'encoded' && rankGap >= 3 && Math.abs(dx) > 40) {
+      // H_FULL -> Lean 4 / Rocq 9 arcs gracefully around intermediate spine tiers
+      bend = dx < 0 ? 58 : -58
+    } else if (e.kind === 'encoded' && Math.abs(dx) > 40) {
+      // H_IMPRED -> Lean 4 / Rocq 9
+      bend = dx < 0 ? 22 : -22
+    }
+
+    const mx = (p1.x + p2.x) / 2 - uy * bend
+    const my = (p1.y + p2.y) / 2 + ux * bend
+    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`
+  }
+
+  function trustNodeColor(kind: TrustNodeIn['kind']): string {
+    if (kind === 'anchor') return 'var(--accent-2)'
+    if (kind === 'axiom-anchor') return '#8b5cf6'
+    if (kind === 'sound-relative') return '#0ea5e9'
+    if (kind === 'refuted') return 'var(--err)'
+    return 'var(--ok)'
+  }
+
+  function trustEdgeColor(kind: TrustEdgeKind | string): string {
+    if (kind === 'encoded' || kind === 'mutual' || kind === 'proved_by' || kind === 'proved' || kind === 'reduces')
+      return 'var(--ok)'
+    if (kind === 'encoded-relative') return '#0ea5e9'
+    if (kind === 'implication' || kind === 'implies' || kind === 'open') return '#f59e0b'
+    if (kind === 'transitive') return '#94a3b8'
+    if (kind === 'refuted') return 'var(--err)'
+    return 'var(--accent-2)'
+  }
+
+  function edgeKindBadge(e: EdgeData): { text: string; color: string } {
+    if (e.statusTag === 'refuted') return { text: 'REFUTED', color: 'var(--err)' }
+    if (e.kind === 'implies' || e.relationKind === 'implication')
+      return { text: 'IMPLICATION (UNENCODED)', color: '#f59e0b' }
+    if (e.relationKind === 'encoded-relative')
+      return { text: `ENCODED RELATIVE${e.axiom ? ` · mod ${e.axiom}` : ''}`, color: '#0ea5e9' }
+    return { text: 'ENCODED PROOF', color: 'var(--ok)' }
   }
 
   function edgeStatusColor(tag: string) {
-    if (tag === 'proved_by' || tag === 'proved' || tag === 'reduces' || tag === 'mutual') return 'var(--ok)'
-    if (tag === 'refuted') return 'var(--err)'
-    if (tag === 'open') return 'var(--warn)'
-    return 'var(--accent-2)'
+    return trustEdgeColor(tag)
   }
 
   // ── View 3: Category of Disp (2-Category Graph + Commutative Squares + Matrix) ─
@@ -1261,24 +1427,68 @@
     </section>
 
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- VIEW 02: ROUND-NODE PANNABLE TRUST POSET (NO TOP KPI BAR)               -->
+  <!-- VIEW 02: TRUST POSET (POWER HIERARCHY · ENCODED vs IMPLICATION)         -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   {:else if activeView === 'checkers'}
     <section class="view-body">
       <div class="poset-stage">
-        <div class="hud-tl mono">
-          <span>↑ STRONGER PROOF POWER</span>
-          <span>·</span>
-          <span class={gData.audit.acyclic ? 'ok' : 'err'}>
-            {gData.audit.acyclic ? 'ACYCLIC' : 'CYCLE'}
-          </span>
-          <span>·</span>
-          <span>{anchorCheckers.length} ANCHORS · {soundCheckers.length} SOUND · {rejectedCheckers.length} REFUTED</span>
-        </div>
-        <div class="hud-tr">
-          <button type="button" class="hud-btn" onclick={() => zoomTrust(1.2)} aria-label="Zoom in">+</button>
-          <button type="button" class="hud-btn" onclick={() => zoomTrust(0.83)} aria-label="Zoom out">−</button>
-          <button type="button" class="hud-btn" onclick={resetTrustView}>Reset</button>
+        <div class="poset-topbar">
+          <div class="poset-stats mono">
+            <span>↑ STRONGER PROOF POWER</span>
+            <span>·</span>
+            <span class={gData.audit.acyclic ? 'ok' : 'err'}>
+              {gData.audit.acyclic ? 'ACYCLIC' : 'CYCLE'}
+            </span>
+            <span>·</span>
+            <span>{soundCheckers.length} KERNELS · {bareAnchorCheckers.length}+{axiomAnchorCheckers.length} ANCHORS · {rejectedCheckers.length} REFUTED</span>
+          </div>
+          <div class="poset-controls">
+            <button
+              type="button"
+              class="hud-btn hud-pill"
+              class:on={showEdgeKinds.encoded}
+              onclick={() => toggleEdgeKind('encoded')}
+              title="Toggle machine-checked unconditional soundness and monotonicity proofs"
+            >
+              <i class="swatch-line solid-ok"></i>
+              Encoded ({directEdgeCounts.encoded})
+            </button>
+            <button
+              type="button"
+              class="hud-btn hud-pill"
+              class:on={showEdgeKinds['encoded-relative']}
+              onclick={() => toggleEdgeKind('encoded-relative')}
+              title="Toggle machine-checked relative soundness proofs parameterized by explicit model interfaces"
+            >
+              <i class="swatch-line dash-rel"></i>
+              Relative ({directEdgeCounts['encoded-relative']})
+            </button>
+            <button
+              type="button"
+              class="hud-btn hud-pill"
+              class:on={showEdgeKinds.implication}
+              onclick={() => toggleEdgeKind('implication')}
+              title="Toggle literature implications not yet formally encoded as proofs in disp"
+            >
+              <i class="swatch-line dot-imp"></i>
+              Implication ({directEdgeCounts.implication})
+            </button>
+            <button
+              type="button"
+              class="hud-btn hud-pill"
+              class:on={showTransitive}
+              data-testid="toggle-transitive"
+              onclick={() => (showTransitive = !showTransitive)}
+              title="Show or hide derived ≥2-hop transitive implications"
+            >
+              <i class="swatch-line dot-trans"></i>
+              {showTransitive ? 'Hide' : 'Show'} transitive ({trustPoset.transitiveEdges.length})
+            </button>
+            <span class="hud-sep"></span>
+            <button type="button" class="hud-btn" onclick={() => zoomTrust(1.2)} aria-label="Zoom in">+</button>
+            <button type="button" class="hud-btn" onclick={() => zoomTrust(0.83)} aria-label="Zoom out">−</button>
+            <button type="button" class="hud-btn" onclick={resetTrustView}>Reset</button>
+          </div>
         </div>
 
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -1287,7 +1497,7 @@
           class:grabbing={trustDragging}
           viewBox={`0 0 ${trustPoset.width} ${trustPoset.height}`}
           role="application"
-          aria-label="Pannable round-node checker trust partial order"
+          aria-label="Pannable kernel proof-power partial order"
           onpointerdown={onTrustDown}
           onpointermove={onTrustMove}
           onpointerup={onTrustUp}
@@ -1295,19 +1505,38 @@
           onwheel={onTrustWheel}
         >
           <defs>
-            {#each [['anchor', 'var(--accent-2)'], ['reduces', 'var(--ok)'], ['mutual', 'var(--ok)'], ['refuted', 'var(--err)']] as [tag, col]}
+            <!-- Filled arrowheads for formally encoded proofs (solid & relative) and refutations -->
+            {#each [['encoded', 'var(--ok)'], ['encoded-relative', '#0ea5e9'], ['mutual', 'var(--ok)'], ['refuted', 'var(--err)']] as [tag, col]}
               <marker id={`tp-arr-${tag}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 1 1 L 7 4 L 1 7 z" fill={col} />
               </marker>
             {/each}
+            <!-- Hollow/open chevron arrowheads for unencoded literature & transitive implications -->
+            <marker id="tp-arr-implication" viewBox="0 0 9 9" refX="7.5" refY="4.5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 1.5 1.5 L 7.5 4.5 L 1.5 7.5" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </marker>
+            <marker id="tp-arr-transitive" viewBox="0 0 9 9" refX="7.5" refY="4.5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1.5 1.8 L 7.2 4.5 L 1.5 7.2" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            </marker>
           </defs>
 
           <g transform={`translate(${trustTx.toFixed(1)}, ${trustTy.toFixed(1)}) scale(${trustSc.toFixed(3)})`}>
             <!-- Subtle partial-order rank guides -->
             {#each trustPoset.rankLines as rl}
-              <line x1="34" y1={rl.y} x2={trustPoset.width - 28} y2={rl.y} class="rank-line" />
-              <text x="38" y={rl.y - 6} class="rank-lbl">{rl.label}</text>
+              <line x1="20" y1={rl.y} x2={trustPoset.width - 18} y2={rl.y} class="rank-line" class:ceiling-rank={rl.isCeiling} />
+              <text x="24" y={rl.y - 5} class="rank-lbl">{rl.label}</text>
             {/each}
+
+            <!-- Gödel Ceiling line separating unconditional vs axiom-relative soundness -->
+            {#if trustPoset.ceilingY !== null}
+              <line
+                x1="20"
+                y1={trustPoset.ceilingY}
+                x2={trustPoset.width - 18}
+                y2={trustPoset.ceilingY}
+                class="godel-ceiling-line"
+              />
+            {/if}
 
             <!-- Dashed mutual-simulation equivalence-class capsules -->
             {#each trustPoset.hulls as hull (hull.id)}
@@ -1317,43 +1546,121 @@
               </text>
             {/each}
 
-            <!-- Directed reduction, mutual-simulation (⇔), and refutation arcs -->
-            {#each trustGraph.edgesIn as e (e.id)}
+            <!-- Derived transitive implication arcs (hidden by default; rendered behind direct edges) -->
+            {#each visibleTransitiveEdges as te (te.id)}
+              {@const isHi = !selectedCheckerId || te.source === selectedCheckerId || te.target === selectedCheckerId}
+              <path
+                d={trustEdgePath(te)}
+                fill="none"
+                class="trust-edge-transitive"
+                data-edge-kind="transitive"
+                stroke="#94a3b8"
+                stroke-width={selectedCheckerId && isHi ? 1.55 : 0.95}
+                stroke-dasharray="1.5 4.2"
+                opacity={selectedCheckerId ? (isHi ? 0.85 : 0.07) : 0.34}
+                marker-end="url(#tp-arr-transitive)"
+              >
+                <title>{te.label}</title>
+              </path>
+            {/each}
+
+            <!-- Direct encoded proofs, relative proofs, unencoded literature implications, mutual sims, refutations -->
+            {#each visibleDirectEdges as e (e.id)}
               {@const isHi = !selectedCheckerId || e.source === selectedCheckerId || e.target === selectedCheckerId}
               <path
                 d={trustEdgePath(e)}
                 fill="none"
-                stroke={edgeStatusColor(e.kind)}
-                stroke-width={isHi ? 2 : 1.15}
-                stroke-dasharray={e.kind === 'refuted' ? '5 3' : undefined}
-                opacity={isHi ? 0.94 : 0.24}
+                data-edge-kind={e.kind}
+                stroke={trustEdgeColor(e.kind)}
+                stroke-width={isHi ? (e.kind === 'encoded' ? 2.2 : 2.0) : 1.3}
+                stroke-dasharray={
+                  e.kind === 'encoded-relative'
+                    ? '6 3.2'
+                    : e.kind === 'implication'
+                      ? '2.2 3.5'
+                      : e.kind === 'refuted'
+                        ? '5 3'
+                        : undefined
+                }
+                stroke-linecap={e.kind === 'implication' ? 'round' : undefined}
+                opacity={isHi ? 0.98 : 0.44}
                 marker-end={`url(#tp-arr-${e.kind})`}
-                marker-start={e.kind === 'mutual' ? `url(#tp-arr-${e.kind})` : undefined}
-              />
+                marker-start={e.kind === 'mutual' ? 'url(#tp-arr-mutual)' : undefined}
+              >
+                <title>{`${e.kind.toUpperCase()}: ${e.label}${e.citation ? ` [${e.citation}]` : ''}`}</title>
+              </path>
             {/each}
 
-            <!-- Round checker nodes -->
+            <!-- Gödel Ceiling label pill above edges so curves never obscure its text -->
+            {#if trustPoset.ceilingY !== null}
+              <rect
+                x={trustPoset.width / 2 - 275}
+                y={trustPoset.ceilingY - 10}
+                width="550"
+                height="20"
+                rx="10"
+                class="godel-ceiling-pill"
+              />
+              <text
+                x={trustPoset.width / 2}
+                y={trustPoset.ceilingY + 3.3}
+                text-anchor="middle"
+                class="godel-ceiling-lbl"
+              >
+                GÖDEL CEILING · BELOW: UNCONDITIONAL (0 AXIOMS) · ABOVE: RELATIVE MODULO MODEL
+              </text>
+            {/if}
+
+            <!-- Capsule checker & prover-anchor nodes -->
             {#each trustPoset.nodes as n (n.id)}
               {@const isSel = selectedCheckerId === n.id}
-              {@const isRel =
+              {@const isRelDirect =
                 !selectedCheckerId ||
                 isSel ||
-                trustGraph.edgesIn.some(e => (e.source === selectedCheckerId && e.target === n.id) || (e.target === selectedCheckerId && e.source === n.id))}
-              {@const col = n.kind === 'anchor' ? 'var(--accent-2)' : n.kind === 'refuted' ? 'var(--err)' : 'var(--ok)'}
+                visibleDirectEdges.some(e => (e.source === selectedCheckerId && e.target === n.id) || (e.target === selectedCheckerId && e.source === n.id))}
+              {@const isRelTrans =
+                showTransitive &&
+                selectedCheckerId !== null &&
+                visibleTransitiveEdges.some(e => (e.source === selectedCheckerId && e.target === n.id) || (e.target === selectedCheckerId && e.source === n.id))}
+              {@const col = trustNodeColor(n.kind)}
               <g
                 class="round-node"
                 data-hit="1"
+                data-node-label={n.label}
                 role="button"
                 tabindex="0"
                 aria-label={`Inspect checker ${n.label}`}
-                opacity={isRel ? 1 : 0.32}
+                opacity={isRelDirect ? 1 : isRelTrans ? 0.85 : 0.58}
                 onclick={() => (selectedCheckerId = isSel ? null : n.id)}
                 onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectedCheckerId = isSel ? null : n.id } }}
               >
                 {#if isSel}
-                  <circle cx={n.x} cy={n.y} r={n.r + 6} fill="none" stroke={col} stroke-width="1.5" stroke-dasharray="3 2" />
+                  <rect
+                    x={n.x - n.w / 2 - 4}
+                    y={n.y - n.h / 2 - 4}
+                    width={n.w + 8}
+                    height={n.h + 8}
+                    rx={(n.h + 8) / 2}
+                    fill="none"
+                    stroke={col}
+                    stroke-width="1.5"
+                    stroke-dasharray="3 2"
+                  />
                 {/if}
-                <circle cx={n.x} cy={n.y} r={n.r} class="node-disc" stroke={col} stroke-width={isSel ? 2.4 : 1.7} />
+                <rect
+                  x={n.x - n.w / 2}
+                  y={n.y - n.h / 2}
+                  width={n.w}
+                  height={n.h}
+                  rx={n.h / 2}
+                  class="node-disc"
+                  class:node-anchor={n.kind === 'anchor'}
+                  class:node-axiom={n.kind === 'axiom-anchor'}
+                  class:node-relative={n.kind === 'sound-relative'}
+                  stroke={col}
+                  stroke-width={isSel ? 2.4 : 1.75}
+                  stroke-dasharray={n.kind === 'axiom-anchor' ? '4 2.2' : n.kind === 'refuted' ? '3 2.5' : undefined}
+                />
                 <text x={n.x} y={n.y + 3.5} text-anchor="middle" class="node-lbl" class:bold={isSel}>
                   {n.label}
                 </text>
@@ -1364,10 +1671,15 @@
 
         <div class="hud-bl">
           <div class="legend-inline">
-            <span><i class="dot-k" style="background:var(--accent-2)"></i>External Anchor</span>
-            <span><i class="dot-k" style="background:var(--ok)"></i>Sound Checker</span>
-            <span><i class="dot-k" style="background:var(--err)"></i>Rejected / Refuted</span>
-            <span class="mono">⋯ ⇔ mutual simulation equivalence class</span>
+            <span><i class="swatch-line solid-ok"></i>Encoded soundness proof</span>
+            <span><i class="swatch-line dash-rel"></i>Encoded relative (mod axiom)</span>
+            <span><i class="swatch-line dot-imp"></i>Literature implication (unencoded)</span>
+            <span><i class="swatch-line dot-trans"></i>Transitive implication ({showTransitive ? 'shown' : 'hidden'})</span>
+            <span><i class="dot-k" style="background:var(--accent-2)"></i>Bare Prover</span>
+            <span><i class="dot-k" style="background:#8b5cf6"></i>Prover + Axiom</span>
+            <span><i class="dot-k" style="background:var(--ok)"></i>Unconditional Kernel</span>
+            <span><i class="dot-k" style="background:#0ea5e9"></i>Relative Kernel</span>
+            <span><i class="dot-k" style="background:var(--err)"></i>Refuted</span>
           </div>
           <span class="mono muted">drag to pan · scroll to zoom · {Math.round(trustSc * 100)}%</span>
         </div>
@@ -1375,17 +1687,49 @@
 
       <!-- Compact Selected Checker Inspector Strip -->
       {#if selectedChecker}
+        {@const selKind =
+          selectedChecker.powerTier === 'axiom-anchor'
+            ? 'AXIOM ANCHOR'
+            : selectedChecker.powerTier === 'anchor'
+              ? 'EXTERNAL PROVER ANCHOR'
+              : selectedChecker.powerTier === 'relative'
+                ? 'SOUND (RELATIVE)'
+                : selectedChecker.sound
+                  ? 'SOUND (UNCONDITIONAL)'
+                  : 'REJECTED / REFUTED'}
+        {@const selCol =
+          selectedChecker.powerTier === 'axiom-anchor'
+            ? '#8b5cf6'
+            : selectedChecker.powerTier === 'anchor'
+              ? 'var(--accent-2)'
+              : selectedChecker.powerTier === 'relative'
+                ? '#0ea5e9'
+                : selectedChecker.sound
+                  ? 'var(--ok)'
+                  : 'var(--err)'}
         <div class="insp-strip">
           <div class="insp-left">
             <div class="insp-head">
               <span class="mono bold">{selectedChecker.label}</span>
-              <span class="mono" style={`color:${edgeStatusColor(selectedChecker.sound ? 'proved' : 'refuted')}`}>
-                {selectedChecker.sound ? 'SOUND' : 'REJECTED / REFUTED'}
-              </span>
+              <span class="mono" style={`color:${selCol}`}>{selKind}</span>
               <span class="mono muted">· {selectedChecker.implTag ?? 'term'} · {selectedChecker.shortId}…</span>
             </div>
-            <div class="muted" style="font-size:0.78rem;margin-top:0.25rem">
-              Logical anchor cut:
+            {#if selectedChecker.strength}
+              <div class="insp-meta mono">
+                Strength: <strong>{selectedChecker.strength}</strong>
+                {#if selectedChecker.modelInterface}
+                  <span> · model hypothesis: <strong>{selectedChecker.modelInterface}</strong></span>
+                {/if}
+              </div>
+            {/if}
+            {#if selectedChecker.summary}
+              <div class="insp-summary muted">{selectedChecker.summary}</div>
+            {/if}
+            {#if selectedChecker.citation}
+              <div class="insp-cite muted">Ref: {selectedChecker.citation}</div>
+            {/if}
+            <div class="muted" style="font-size:0.78rem;margin-top:0.35rem">
+              Minimal logical anchor cut:
               <span class="mono">
                 {selectedChecker.logicalAnchors.length > 0
                   ? selectedChecker.logicalAnchors.map(id => nodeById.get(id)?.label ?? id.slice(0, 8)).join(', ')
@@ -1393,21 +1737,52 @@
               </span>
             </div>
           </div>
-          <div class="insp-edges-grid">
-            {#each gData.edges.filter(e => e.src === selectedChecker.id || e.dst === selectedChecker.id) as e (e.id)}
-              {@const isOut = e.src === selectedChecker.id}
-              {@const other = nodeById.get(isOut ? e.dst : e.src)}
-              <button
-                type="button"
-                class="edge-chip"
-                onclick={() => { if (other?.kind === 'checker') selectedCheckerId = other.id }}
-              >
-                <i class="fam-sq" style={`background:${edgeStatusColor(e.statusTag)}`}></i>
-                <span class="mono">{isOut ? '→' : '←'} {e.kind}</span>
-                <span>{other?.label ?? e.dst.slice(0, 8)}</span>
-                <span class="mono muted">{e.statusTag}</span>
-              </button>
-            {/each}
+          <div class="insp-right">
+            <div class="insp-edges-grid">
+              {#each gData.edges.filter(e => e.src === selectedChecker.id || e.dst === selectedChecker.id) as e (e.id)}
+                {@const isOut = e.src === selectedChecker.id}
+                {@const other = nodeById.get(isOut ? e.dst : e.src)}
+                {@const badge = edgeKindBadge(e)}
+                <button
+                  type="button"
+                  class="edge-chip"
+                  title={e.note ?? e.citation ?? e.kind}
+                  onclick={() => { if (other?.kind === 'checker') selectedCheckerId = other.id }}
+                >
+                  <i class="fam-sq" style={`background:${badge.color}`}></i>
+                  <span class="mono">{isOut ? '→' : '←'}</span>
+                  <span>{other?.label ?? e.dst.slice(0, 8)}</span>
+                  <span class="mono" style={`color:${badge.color};font-size:0.66rem`}>{badge.text}</span>
+                </button>
+              {/each}
+            </div>
+            {#if showTransitive && selectedTransitiveEdges.length > 0}
+              <div class="insp-trans-box">
+                <div class="mono muted" style="font-size:0.68rem;margin-bottom:0.25rem">
+                  TRANSITIVE IMPLICATIONS ({selectedTransitiveEdges.length})
+                </div>
+                <div class="insp-edges-grid">
+                  {#each selectedTransitiveEdges.slice(0, 12) as te (te.id)}
+                    {@const isOut = te.source === selectedChecker.id}
+                    {@const other = nodeById.get(isOut ? te.target : te.source)}
+                    <button
+                      type="button"
+                      class="edge-chip edge-chip-trans"
+                      onclick={() => { if (other?.kind === 'checker') selectedCheckerId = other.id }}
+                    >
+                      <span class="mono muted">{isOut ? '⤏' : '⤎'}</span>
+                      <span>{other?.label ?? ''}</span>
+                      <span class="mono muted" style="font-size:0.65rem">via {te.via}</span>
+                    </button>
+                  {/each}
+                  {#if selectedTransitiveEdges.length > 12}
+                    <span class="mono muted" style="font-size:0.7rem;align-self:center">
+                      +{selectedTransitiveEdges.length - 12} more
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            {/if}
           </div>
         </div>
       {/if}
@@ -2215,6 +2590,60 @@
     color: var(--fg);
   }
   .hud-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .poset-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+    padding: 0.5rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+  .poset-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.68rem;
+    color: var(--fg-faint);
+    letter-spacing: 0.04em;
+  }
+  .poset-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    opacity: 0.58;
+  }
+  .hud-pill.on {
+    opacity: 1;
+    border-color: var(--border-strong);
+    background: var(--bg-elev);
+  }
+  .hud-sep {
+    display: inline-block;
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 0.15rem;
+  }
+  .swatch-line {
+    display: inline-block;
+    width: 16px;
+    height: 0;
+    vertical-align: middle;
+    margin-right: 0.25rem;
+  }
+  .swatch-line.solid-ok { border-top: 2px solid var(--ok); }
+  .swatch-line.dash-rel { border-top: 2px dashed #0ea5e9; }
+  .swatch-line.dot-imp { border-top: 2px dotted #f59e0b; }
+  .swatch-line.dot-trans { border-top: 1.5px dotted #94a3b8; }
+
   .hud-bl {
     display: flex;
     flex-wrap: wrap;
@@ -2226,11 +2655,30 @@
     font-size: 0.72rem;
     color: var(--fg-muted);
   }
-  .legend-inline { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: center; }
+  .legend-inline { display: flex; flex-wrap: wrap; gap: 0.65rem 0.9rem; align-items: center; }
   .dot-k { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.35rem; vertical-align: middle; }
 
-  .rank-line { stroke: var(--border); stroke-dasharray: 2 5; opacity: 0.7; }
-  .rank-lbl { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.06em; }
+  .rank-line { stroke: var(--border); stroke-dasharray: 2 5; opacity: 0.65; }
+  .rank-line.ceiling-rank { opacity: 0.85; }
+  .rank-lbl { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 8.2px; letter-spacing: 0.06em; }
+  .godel-ceiling-line {
+    stroke: #f59e0b;
+    stroke-width: 1.3;
+    stroke-dasharray: 6 4;
+    opacity: 0.75;
+  }
+  .godel-ceiling-pill {
+    fill: var(--bg);
+    stroke: #f59e0b;
+    stroke-width: 1;
+  }
+  .godel-ceiling-lbl {
+    fill: #f59e0b;
+    font-family: var(--font-mono);
+    font-size: 8.4px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
   .eq-hull {
     fill: color-mix(in oklab, var(--ok) 6%, transparent);
     stroke: var(--ok);
@@ -2247,6 +2695,9 @@
   .orbit-lbl { fill: var(--accent-2); font-family: var(--font-mono); font-size: 8.5px; font-weight: 600; letter-spacing: 0.04em; }
   .round-node { cursor: pointer; transition: opacity 0.14s; }
   .node-disc { fill: var(--bg); }
+  .node-disc.node-anchor { fill: color-mix(in oklab, var(--accent-2) 9%, var(--bg)); }
+  .node-disc.node-axiom { fill: color-mix(in oklab, #8b5cf6 8%, var(--bg)); }
+  .node-disc.node-relative { fill: color-mix(in oklab, #0ea5e9 7%, var(--bg)); }
   .node-lbl { fill: var(--fg); font-family: var(--font-mono); font-size: 9.8px; pointer-events: none; }
   .cat-edge { cursor: pointer; transition: opacity 0.14s; }
   .edge-lbl { font-family: var(--font-mono); font-size: 8.8px; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3px; stroke-linejoin: round; }
@@ -2258,12 +2709,17 @@
     background: var(--bg-elev);
     padding: 0.75rem 0.95rem;
     display: grid;
-    grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.3fr);
+    grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.35fr);
     gap: 0.85rem 1.25rem;
     align-items: start;
   }
   @media (max-width: 780px) { .insp-strip { grid-template-columns: minmax(0, 1fr); } }
   .insp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.45rem; font-size: 0.84rem; }
+  .insp-meta { font-size: 0.74rem; color: var(--fg); margin-top: 0.3rem; }
+  .insp-summary { font-size: 0.77rem; margin-top: 0.25rem; line-height: 1.45; }
+  .insp-cite { font-size: 0.72rem; margin-top: 0.2rem; font-style: italic; }
+  .insp-right { display: flex; flex-direction: column; gap: 0.55rem; }
+  .insp-trans-box { border-top: 1px dashed var(--border); padding-top: 0.45rem; }
   .insp-edges-grid { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .edge-chip {
     display: inline-flex;
@@ -2274,6 +2730,7 @@
     background: var(--bg);
     font-size: 0.74rem;
   }
+  .edge-chip-trans { border-style: dotted; opacity: 0.88; }
   .edge-chip:hover { border-color: var(--accent); }
 
   /* View 03C: Hom-Set Matrix Atlas */

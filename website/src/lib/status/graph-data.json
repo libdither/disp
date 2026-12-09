@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-08T06:20:09.588Z",
-  "kernelHash": "e1f668812e078efd92eb992e",
+  "generatedAt": "2026-12-09T09:50:00.590Z",
+  "kernelHash": "8290f79c9cc7e0b7b46ca293",
   "kernelLockVerified": true,
   "audit": {
-    "nodes": 55,
-    "edges": 37,
+    "nodes": 87,
+    "edges": 75,
     "acyclic": true,
     "cycles": [],
     "refutedEdges": [
@@ -21,11 +21,11 @@
       "7033bc5df50579e284334fb5be26bc297e6f707153a841bf604b081b25935db8"
     ],
     "provedEdges": [
-      "36a0516912f778981af5b6975a5c98ce6b91adacea56b7df2ab8626cb6fe60cd",
-      "529ddbca60695402833ea923e563c3251a1f04d9d87b73aa7b91c702fe2a3a32",
-      "0996a7cdcf15d88746d05cc2b4f801ba3699ea9de9b62bc529f62369fd96a54d",
-      "3f99fdebc1e2d6694627f0bf5e5ff5f4076945f4b3fd715470dc5fd518828546",
-      "af4575b64a0b277425b9b35fd5483b86427645be8269354baed8ce7c3ae5085a",
+      "3ab251761f19d54a1640223dd0cb1e0787caba38d51706b02a3332ef831cb678",
+      "fdd746e9fbb5f3f06d52c3cb07f547e605880e713be01370335d8467b8438f50",
+      "7625169a1f2f70957ce8545220fd7b60e970d182fb5a73e34f364b5200e22489",
+      "6e60e3ca3d0634866bbdb46f11700b605ac0468b53a3cef93ec721f17f2bb43f",
+      "d895d54f64e7557f44c8fbb484fce7891e62e5b4abede0deb44e761abe13bdb7",
       "ae4517333f40facd282b123b88793b23495e0d66ff338e1c90c2f80095a574e1",
       "5547ee34da95035705d63704043345afb8014714071cbefd16d98e4436fccf5c",
       "2ac5fd95f336c111bc2eda42f0df5e7a0153d5ede2f7d87ba052d3aae276dfb7",
@@ -39,13 +39,51 @@
       "1db9b807b618179dad112e506b6c83f4a6257a96acf3d408203b65183aeca110",
       "019a94989ffc082cd5dc6bac5bb9928ce863c1a2b596670b96ba3198b4c65025",
       "25cfba26ae61ee9af32ea67860d0c6fa20ee18cd52ca0a68a34e7dbc053616ea",
-      "cc275c9a0ef94e0d1bfb5fdbeef908cd7db6cbf1b849d7c8985d596516ac8edb",
+      "6a6656630f538e67448ccc270ce4eb400f8df6f09e69dd3cb2862a0cb70cae89",
+      "e414c0a7787db78d231f4939dea6f4d14e534eca13a3a9c9ec96b82bd6acd9c7",
+      "96116e0c0417d4e7d3cc8668a33cdd310871c6907fc20f9683fb243d9277dc73",
+      "cc4999bb40722b0ea59d879d59af82abefd999fce7b1a7107db013f698da0f17",
+      "a85f1fd6bae2c5ea59ef0bb5c7372dc521711507de6e383fb5cda8ddc68a1d80",
+      "c2cedddead1d13dd85768dd6563d0b4c0e5bdaae535f0bd7474bde050244dd09",
+      "79fa26ab2366e715841f3031acca8f997f5ba653d7ece529758129ddf96705a0",
+      "bfbc7692a0c8e74e16859a7ad2b7390435fb621cee06e9072ad804862cff6119",
+      "af542c001a83360e14a5e73caa8e1c22678b7ad38d2d23a35b3f3ed6d8b97e5e",
+      "3b79fbed90531979e74012873364c9bfb8d3462e8c6d60952a6deab11d9518d3",
+      "7504bff31d3a34db04c1c42e567541061c743a80d9f91d49678cd937ed4d42cb",
+      "7e2401d60ab00013d7fc14e981c8e8273358f22ff73f8327b79233ee5d3bf260",
+      "1d15b739f842da72cf4c9d3300aff1a6030e43f47a13a21ba988eef32429662a",
+      "5823446b3097775e3dd7f40cd61e28dbef0055be7322a14a51b1c9add0ecac36",
+      "4c0a5fac7da73479714eed37a5afee345fcb8b8dac1016250c6b408457dbd26a",
+      "d8413b074a2dad1d1dc8adb7484c759ca45dcab3eff856549841ae614c57f8b1",
+      "3bd626c5ae501218e8725c0ad74c7c1b727774a6ea1759ec53042f028bd028ef",
+      "4f9e78b6b7d8dbf4ede2f0592f414d64888812555511a3ea7c85cb041ab2cfee",
+      "0fa2d844ca8697ab02bc3cb798c87118726a03f95fea6a77248faf649ff59585",
+      "41101725181b1529b7f983fda50a8c898b52955979d7d2b18ddbefb22ece7c93",
+      "da2782d98eddc99ff778d76aaae30d019218f91f163edf928440695008908be0",
+      "94d0373e52940aff81d7e652f09ebff2d5872e90e2922317c740c52ef4d92f70",
+      "8de737f6119e9f569b39b451b977814c6734f23ccbb1575d7ba39caffe7f812f",
+      "bfb198c8a6378f8a23ac632e9dfe0a6539f4107c584a33e41284fbc9c536e45e",
+      "2bf7e16c8b0b71160b31d78c8caaea463f6b42f7aaf1bc0c09dfc7bb6ab1a365",
       "70d3dc348b7d75b18ee73e1bc9f28f3eee0526907faee03b1cab683dc6dc2653",
       "8ecafe7b0dd81ddcebc6cc14cd3f05e491d0bcbd20c82731c2649f976209c0fa",
       "729f408407e64e2f91b7fe892cd7ffb8e1b358a7504bbbf02fff4c2de85d6a01",
       "15d1b7eee71155a4223af7e542e82650914ae9ef403a559a2c40a3dc7b08d5cb"
     ],
     "anchorEdges": [
+      "9fe40c596e358d78a320c5c0e1a08a17b4c4766cbf8ff33e44649bd87a46aa77",
+      "1ef16f54e5c92ed1d26344e6872d3ebf632205a8e72140a2b0e7464502a3ef4f",
+      "ca6a220961891dcf8a63e72107d1db42622e916ca17a885957dc52f36966f105",
+      "a3e6773025e8ed6dda01e7b5203330ed25b72175159cb7974c94b330437b1732",
+      "2a4c75b2df966dceff0098f51e8cdf80a2767cd97776ef369cfbcdcee86160d3",
+      "bf8beb559d7982d1b1b0e9e4bd63e86ec09d5c1e46de2abaa88b43c8ba32d833",
+      "cde8aab5ee689e4f282bf572f0f6d23a9ab452d37ed297875924786a726f4dcb",
+      "a3f1b4dfaca375a4c02109e657c613e7f7c228ec969c3eed6739ddac0363f4f7",
+      "7680d2a1421c83d3e1a56ce7d2f7fecea2d5f838d1c171ef77eb7509d0ceb264",
+      "a7bba695e422c3dbc3a0c89868dc35739f619f06a66d18865004a8ca1b11f395",
+      "c36e9ec13d411869d5d7d8cd86e71fb6477e2f61988cc159a43c10bb0299fe17",
+      "2689e3afe552fe29446f8b29a77fd28c795dab8183e29d66a5195d5fd12c1ff9",
+      "925cb47137320bc5fad5a9067c1c624fe406af8fc6ff57de9fd536a9c5002270",
+      "6a549434c544ef78099333783aefa0b11b15df8fb04d1c4c5f12f70182f47c7b",
       "c21a5b4446f198c0390c42db9ec44ec1511a23085398835155333ae97fe7c190",
       "fee29019df62b7cf0a0124029e167f266243d9c63e4c1e382e1c7468782cb302",
       "e9b42963846619c37fff2122d089d0b57a9f1f036e6228a31e149ac6958a1424",
@@ -54,7 +92,19 @@
     ],
     "logicalAnchors": [
       "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
-      "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
+      "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+      "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+      "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+      "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+      "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+      "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+      "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+      "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+      "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+      "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+      "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+      "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
     ],
     "executionAnchors": [
       "6d158fa75be9ac348584f0cd0b6b9b782e30848a1996f70973efcae327441d0e",
@@ -67,60 +117,62 @@
       "7a1fa706c2d59aa8c0dbd54a74743fec4110cf8bf73f136823c7262873ba83df",
       "fb61a5807bc7ffc53be24aac1467b561c2d1a0ada5637498e0cbeb1b1a4a774c"
     ],
-    "auditMs": 0.49
+    "certifiedRules": [],
+    "uncertifiedRules": [],
+    "auditMs": 2
   },
   "benchmarks": {
     "unisonRawStdlib": {
-      "coldMs": 393.9,
-      "hydrateMs": 8.83,
-      "speedup": 44.6
+      "coldMs": 428.16,
+      "hydrateMs": 8.09,
+      "speedup": 52.9
     },
     "unisonCheckedNat": {
-      "coldMs": 7610.52,
-      "hydrateMs": 34.38,
-      "speedup": 221.4,
-      "dagBlobs": 145
+      "coldMs": 7981.82,
+      "hydrateMs": 43.85,
+      "speedup": 182,
+      "dagBlobs": 138
     },
     "kernelHydration": {
-      "compileMs": 2169.23,
-      "hydrateBlobMs": 0.67,
-      "speedup": 3238
+      "compileMs": 2053.3,
+      "hydrateBlobMs": 1.24,
+      "speedup": 1656
     },
     "materialize": {
-      "natAddMs": 0.97,
+      "natAddMs": 0.8,
       "lines": 16
     },
     "evaluators": [
       {
-        "backend": "wasm-eval",
+        "backend": "rust-eager-native",
         "note": "Default native Rust hash-consed reducer",
-        "add200Ms": 1.079,
-        "mul25Ms": 0.251,
-        "rev40Ms": 0.69,
-        "totalSteps": 13381
+        "add200Ms": 0.571,
+        "mul25Ms": 0.219,
+        "rev40Ms": 0.964,
+        "totalSteps": 22517
       },
       {
         "backend": "eager-ts",
         "note": "TypeScript reference hash-consed reducer",
-        "add200Ms": 2.774,
-        "mul25Ms": 2.518,
-        "rev40Ms": 2.998,
+        "add200Ms": 2.773,
+        "mul25Ms": 1.365,
+        "rev40Ms": 2.895,
         "totalSteps": 13355
       },
       {
         "backend": "naive-ts",
         "note": "Unmemoized conformance oracle",
-        "add200Ms": 4.999,
-        "mul25Ms": 3.09,
-        "rev40Ms": 8.613,
+        "add200Ms": 5.211,
+        "mul25Ms": 3.741,
+        "rev40Ms": 9.096,
         "totalSteps": 11861
       },
       {
         "backend": "spacetime",
         "note": "Memo-free spatial wire/heat simulator",
-        "add200Ms": 78.377,
-        "mul25Ms": 239.589,
-        "rev40Ms": 147.994,
+        "add200Ms": 75.673,
+        "mul25Ms": 210.962,
+        "rev40Ms": 128.012,
         "totalSteps": 206909
       }
     ]
@@ -223,7 +275,13 @@
       "logicalAnchors": [
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "rankLabel": "GÖDEL CEILING",
+      "powerTier": "anchor",
+      "proverBase": "lean4",
+      "citation": "Carneiro 2019, The Type Theory of Lean",
+      "summary": "Independent external theorem prover (Lean 4.35); unconditionally verifies H_PURE .. H_IMPRED and relatively verifies H_CLASSICAL .. H_VOPENKA."
     },
     {
       "id": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
@@ -235,7 +293,13 @@
       "logicalAnchors": [
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "rankLabel": "GÖDEL CEILING",
+      "powerTier": "anchor",
+      "proverBase": "rocq9",
+      "citation": "Werner 1997, Sets in Types, Types in Sets",
+      "summary": "Independent external theorem prover (Rocq 9.1); unconditionally verifies H_PURE .. H_IMPRED and relatively verifies H_CLASSICAL .. H_VOPENKA."
     },
     {
       "id": "a2216396c8f933ee6ca63e1e9e9082141295daadc30af2f431b8b7acd1f15d1a",
@@ -248,7 +312,11 @@
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "Bounded / QF Trees",
+      "rankLabel": "PURE CORE",
+      "powerTier": "core",
+      "summary": "Pure tree-calculus equality, Sigma, and decidable predicate checking (no Pi, universes, or induction)."
     },
     {
       "id": "47406e117628093f7dc40f0a0376184ddd219854f25695ea71be8272bbbdc0db",
@@ -261,7 +329,11 @@
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "Π + Σ + ω-Univ",
+      "rankLabel": "BASE CORE",
+      "powerTier": "core",
+      "summary": "Adds dependent functions (Pi) and cumulative finite universes Type_0 : Type_1 : ... without induction."
     },
     {
       "id": "89e6dc18bab3464972bec98e35b29684b3e92052cd3a565545fb8317aaf2aeac",
@@ -274,7 +346,11 @@
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "HAω + Structural Ind",
+      "rankLabel": "INDUCTIVE CORE",
+      "powerTier": "core",
+      "summary": "Adds guarded structural fixpoint induction over strict tree subterms."
     },
     {
       "id": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
@@ -287,7 +363,11 @@
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "MLTT_W (< Z₂)",
+      "rankLabel": "FULL CORE",
+      "powerTier": "core",
+      "summary": "Full pinned disp core kernel adding well-founded W-types and W-induction; verified unconditionally in Lean 4 & Rocq 9."
     },
     {
       "id": "ea0f33bea1951b7f095ba2f1cca44f574eb8944c20f7e639baf2d9e92bae02af",
@@ -300,13 +380,17 @@
         "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
-      "executionAnchors": []
+      "executionAnchors": [],
+      "strength": "MLTT_W (< Z₂)",
+      "rankLabel": "FULL CORE",
+      "powerTier": "core",
+      "summary": "Pinned module entrypoint wrapping H_FULL over exported module entries."
     },
     {
-      "id": "ca6a1e99a2ea2f16dc96b0811c93d51a8b3296ca8a90a8a3b63bb21cdfa51970",
+      "id": "06e58718a4bcdb1da2906cfc881df0ebc946eafe26e1c1918e2b07c23a189879",
       "kind": "checker",
-      "label": "disp-kernel:e1f668812e07",
-      "shortId": "ca6a1e99a2ea",
+      "label": "disp-kernel:8290f79c9cc7",
+      "shortId": "06e58718a4bc",
       "implTag": "external",
       "sound": true,
       "logicalAnchors": [
@@ -314,6 +398,456 @@
         "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
       ],
       "executionAnchors": []
+    },
+    {
+      "id": "94151dee6513deeb6d23529538eaf9946e0267679d41591608072522c57d5b35",
+      "kind": "checker",
+      "label": "H_SUPER",
+      "shortId": "94151dee6513",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": [],
+      "strength": "MLS (> Γ₀)",
+      "rankLabel": "SUPER-UNIVERSE",
+      "powerTier": "unconditional",
+      "citation": "Palmgren 1998, On Universes in Type Theory",
+      "summary": "Predicative super-universe closed under universe operator SubUniv(A, B) above all Type_k."
+    },
+    {
+      "id": "f426de3f5e22494ad00af414b0657da4dadad996865e75ea23990abf263afc74",
+      "kind": "checker",
+      "label": "H_MAHLO",
+      "shortId": "f426de3f5e22",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": [],
+      "strength": "KPM",
+      "rankLabel": "PREDICATIVE MAHLO",
+      "powerTier": "unconditional",
+      "citation": "Setzer 2000, Extending Martin-Löf Type Theory by One Mahlo-Universe",
+      "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo (still below Z₂)."
+    },
+    {
+      "id": "4789d901ce12aea4c9195eaac211b3c8fd49012aafde602e4be9d9a6de7ec5b9",
+      "kind": "checker",
+      "label": "H_PI3",
+      "shortId": "4789d901ce12",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": [],
+      "strength": "KP + Π₃-Ref",
+      "rankLabel": "Π₃-REFLECTING",
+      "powerTier": "unconditional",
+      "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
+      "summary": "Constructive weakly-compact / Π₃-reflecting predicative universe strictly above KPM."
+    },
+    {
+      "id": "54f4e68dc90001592a1cfc469dea6e16c5f30ce28528ab33ccce204c8f1f7622",
+      "kind": "checker",
+      "label": "H_IMPRED",
+      "shortId": "54f4e68dc900",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": [],
+      "strength": "Z₂ / System Fω",
+      "rankLabel": "IMPREDICATIVE PROP",
+      "powerTier": "unconditional",
+      "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
+      "summary": "Impredicative IProp (quantifying over IProp / Pi3Univ lands in IProp); still verified unconditionally in Lean/Rocq Prop."
+    },
+    {
+      "id": "c8f5ac5547fca346bc5aebea17434056d432701e42fd7ab00d9421dc9efbb18c",
+      "kind": "checker",
+      "label": "H_CLASSICAL",
+      "shortId": "c8f5ac5547fc",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+        "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "rankLabel": "CLASSICAL ω-UNIV",
+      "powerTier": "relative",
+      "axiom": "κ_ω",
+      "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
+      "modelInterface": "OmegaInaccModel",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "summary": "Erased classical LEM/Choice + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+    },
+    {
+      "id": "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+      "kind": "checker",
+      "label": "Lean 4 + κ_ω",
+      "shortId": "9ce6d027f753",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "rankLabel": "CLASSICAL ω-UNIV",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "κ_ω",
+      "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
+      "modelInterface": "OmegaInaccModel",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "summary": "Lean 4 + explicit model hypothesis OmegaInaccModel (κ_ω (inaccessible above ω inaccessibles))."
+    },
+    {
+      "id": "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+      "kind": "checker",
+      "label": "Rocq 9 + κ_ω",
+      "shortId": "0f934ed4c895",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + {Iₙ}ₙ<ω",
+      "rankLabel": "CLASSICAL ω-UNIV",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "κ_ω",
+      "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
+      "modelInterface": "OmegaInaccModel",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "summary": "Rocq 9 + explicit model hypothesis OmegaInaccModel (κ_ω (inaccessible above ω inaccessibles))."
+    },
+    {
+      "id": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "kind": "checker",
+      "label": "H_TG",
+      "shortId": "12ba08f0352e",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Unbounded Inaccessibles (TG)",
+      "rankLabel": "TARSKI-GROTHENDIECK",
+      "powerTier": "relative",
+      "axiom": "TG",
+      "axiomLabel": "TG (unbounded inaccessible cardinals)",
+      "modelInterface": "TGModel",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers for elementary ∞-toposes."
+    },
+    {
+      "id": "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+      "kind": "checker",
+      "label": "Lean 4 + TG",
+      "shortId": "39c949ed0cc3",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Unbounded Inaccessibles (TG)",
+      "rankLabel": "TARSKI-GROTHENDIECK",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "TG",
+      "axiomLabel": "TG (unbounded inaccessible cardinals)",
+      "modelInterface": "TGModel",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "summary": "Lean 4 + explicit model hypothesis TGModel (TG (unbounded inaccessible cardinals))."
+    },
+    {
+      "id": "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+      "kind": "checker",
+      "label": "Rocq 9 + TG",
+      "shortId": "5527bd946d54",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Unbounded Inaccessibles (TG)",
+      "rankLabel": "TARSKI-GROTHENDIECK",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "TG",
+      "axiomLabel": "TG (unbounded inaccessible cardinals)",
+      "modelInterface": "TGModel",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "summary": "Rocq 9 + explicit model hypothesis TGModel (TG (unbounded inaccessible cardinals))."
+    },
+    {
+      "id": "485a507743cdf64a6e8599dc7311666fff6d851f5b23e624c69aada40ab68bad",
+      "kind": "checker",
+      "label": "H_LC_MAHLO",
+      "shortId": "485a507743cd",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+        "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Mahlo",
+      "rankLabel": "CLASSICAL MAHLO",
+      "powerTier": "relative",
+      "axiom": "Mahlo",
+      "axiomLabel": "Mahlo (classical Mahlo cardinal)",
+      "modelInterface": "ClassicalMahloModel",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "summary": "Classical Mahlo universe closed under taking GrothUniv(X) for every member X (stationary reflection)."
+    },
+    {
+      "id": "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+      "kind": "checker",
+      "label": "Lean 4 + Mahlo",
+      "shortId": "261f721138ed",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Mahlo",
+      "rankLabel": "CLASSICAL MAHLO",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "Mahlo",
+      "axiomLabel": "Mahlo (classical Mahlo cardinal)",
+      "modelInterface": "ClassicalMahloModel",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "summary": "Lean 4 + explicit model hypothesis ClassicalMahloModel (Mahlo (classical Mahlo cardinal))."
+    },
+    {
+      "id": "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+      "kind": "checker",
+      "label": "Rocq 9 + Mahlo",
+      "shortId": "103692ea64d2",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Mahlo",
+      "rankLabel": "CLASSICAL MAHLO",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "Mahlo",
+      "axiomLabel": "Mahlo (classical Mahlo cardinal)",
+      "modelInterface": "ClassicalMahloModel",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "summary": "Rocq 9 + explicit model hypothesis ClassicalMahloModel (Mahlo (classical Mahlo cardinal))."
+    },
+    {
+      "id": "fa53c09b3898a72511fe093d68fe4029a65a5ed9375e46a0a182978cdc4804fa",
+      "kind": "checker",
+      "label": "H_MEAS",
+      "shortId": "fa53c09b3898",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+        "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Measurable",
+      "rankLabel": "MEASURABLE",
+      "powerTier": "relative",
+      "axiom": "Meas",
+      "axiomLabel": "Meas (measurable cardinal)",
+      "modelInterface": "MeasurableModel",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "summary": "Universe with κ-complete non-principal ultrafilter / elementary embedding above BigMahlo."
+    },
+    {
+      "id": "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+      "kind": "checker",
+      "label": "Lean 4 + Meas",
+      "shortId": "990a3cced04c",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Measurable",
+      "rankLabel": "MEASURABLE",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "Meas",
+      "axiomLabel": "Meas (measurable cardinal)",
+      "modelInterface": "MeasurableModel",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "summary": "Lean 4 + explicit model hypothesis MeasurableModel (Meas (measurable cardinal))."
+    },
+    {
+      "id": "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+      "kind": "checker",
+      "label": "Rocq 9 + Meas",
+      "shortId": "74c534df0c78",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Measurable",
+      "rankLabel": "MEASURABLE",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "Meas",
+      "axiomLabel": "Meas (measurable cardinal)",
+      "modelInterface": "MeasurableModel",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "summary": "Rocq 9 + explicit model hypothesis MeasurableModel (Meas (measurable cardinal))."
+    },
+    {
+      "id": "7ca9e6adeae8a86429addcb97820d1c4a35520921b0d248b869d522e7c3dcb46",
+      "kind": "checker",
+      "label": "H_WOODIN",
+      "shortId": "7ca9e6adeae8",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+        "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Woodin",
+      "rankLabel": "WOODIN",
+      "powerTier": "relative",
+      "axiom": "Woodin",
+      "axiomLabel": "Woodin (Woodin cardinal)",
+      "modelInterface": "WoodinModel",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "summary": "Woodin universe reflecting δ-strong embeddings above MeasUniv."
+    },
+    {
+      "id": "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+      "kind": "checker",
+      "label": "Lean 4 + Woodin",
+      "shortId": "0df92ca05a73",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Woodin",
+      "rankLabel": "WOODIN",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "Woodin",
+      "axiomLabel": "Woodin (Woodin cardinal)",
+      "modelInterface": "WoodinModel",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "summary": "Lean 4 + explicit model hypothesis WoodinModel (Woodin (Woodin cardinal))."
+    },
+    {
+      "id": "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+      "kind": "checker",
+      "label": "Rocq 9 + Woodin",
+      "shortId": "5f760925b5f5",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + Woodin",
+      "rankLabel": "WOODIN",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "Woodin",
+      "axiomLabel": "Woodin (Woodin cardinal)",
+      "modelInterface": "WoodinModel",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "summary": "Rocq 9 + explicit model hypothesis WoodinModel (Woodin (Woodin cardinal))."
+    },
+    {
+      "id": "edccb40153fc1312ab4b6ef26e0dd77f9e0c7f5073b6c0fe6d699d080d01f04a",
+      "kind": "checker",
+      "label": "H_VOPENKA",
+      "shortId": "edccb40153fc",
+      "implTag": "term",
+      "sound": true,
+      "logicalAnchors": [
+        "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+        "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + VP",
+      "rankLabel": "VOPĚNKA'S PRINCIPLE",
+      "powerTier": "relative",
+      "axiom": "VP",
+      "axiomLabel": "VP (Vopěnka's Principle)",
+      "modelInterface": "VopenkaModel",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "summary": "Every proper class of structures admits a non-identity elementary embedding (categorical reflection apex)."
+    },
+    {
+      "id": "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+      "kind": "checker",
+      "label": "Lean 4 + VP",
+      "shortId": "b5e2c61da8c6",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + VP",
+      "rankLabel": "VOPĚNKA'S PRINCIPLE",
+      "powerTier": "axiom-anchor",
+      "proverBase": "lean4",
+      "axiom": "VP",
+      "axiomLabel": "VP (Vopěnka's Principle)",
+      "modelInterface": "VopenkaModel",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "summary": "Lean 4 + explicit model hypothesis VopenkaModel (VP (Vopěnka's Principle))."
+    },
+    {
+      "id": "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062",
+      "kind": "checker",
+      "label": "Rocq 9 + VP",
+      "shortId": "59f27964b037",
+      "implTag": "external",
+      "sound": true,
+      "logicalAnchors": [
+        "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
+      ],
+      "executionAnchors": [],
+      "strength": "ZFC + VP",
+      "rankLabel": "VOPĚNKA'S PRINCIPLE",
+      "powerTier": "axiom-anchor",
+      "proverBase": "rocq9",
+      "axiom": "VP",
+      "axiomLabel": "VP (Vopěnka's Principle)",
+      "modelInterface": "VopenkaModel",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "summary": "Rocq 9 + explicit model hypothesis VopenkaModel (VP (Vopěnka's Principle))."
     },
     {
       "id": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
@@ -511,21 +1045,21 @@
       "executionAnchors": []
     },
     {
-      "id": "23a6e0959605493461f7bd0986fe62a635c1c64f6ddf5edc24ac13bb07ac3943",
+      "id": "0984871596bd324f774474290eb27cf8a9ada452dd8e6ca6a432f4aca7eb849c",
       "kind": "source",
       "label": "lib/nat.disp",
-      "shortId": "23a6e0959605",
-      "byteLen": 2383,
+      "shortId": "0984871596bd",
+      "byteLen": 2416,
       "sound": true,
       "logicalAnchors": [],
       "executionAnchors": []
     },
     {
-      "id": "4cbb0025412733d0a46e8ad22f5e160e537e7bb740de6fcdb8a44fab48cc5caf",
+      "id": "44ed4fc99355a5cfad77a281b0fe4163ffb4f5e7ebdf22e90046c514ce08aefc",
       "kind": "source",
       "label": "lib/list.disp",
-      "shortId": "4cbb00254127",
-      "byteLen": 8694,
+      "shortId": "44ed4fc99355",
+      "byteLen": 8725,
       "sound": true,
       "logicalAnchors": [],
       "executionAnchors": []
@@ -541,19 +1075,19 @@
       "executionAnchors": []
     },
     {
-      "id": "79c4471db5cf07ad5aa91ba00755ae954dd70d4adfb8ea3350b82dc1ff14f983",
+      "id": "f557aebe973ef27123b78f1e20ed982f1e7eb33120b312caeea1b78e580bef5a",
       "kind": "elab",
       "label": "elab:lib/nat.disp",
-      "shortId": "79c4471db5cf",
+      "shortId": "f557aebe973e",
       "sound": true,
       "logicalAnchors": [],
       "executionAnchors": []
     },
     {
-      "id": "4e14ecc844f2f7d023b6686b9334adb3107b2f15dc6e84b69e3a98bacd276f8a",
+      "id": "975dc16998525fb2b63c39fb3026e9934c4c45806f9e30198b25d305b2d801ef",
       "kind": "elab",
       "label": "elab:lib/list.disp",
-      "shortId": "4e14ecc844f2",
+      "shortId": "975dc1699852",
       "sound": true,
       "logicalAnchors": [],
       "executionAnchors": []
@@ -570,12 +1104,13 @@
   ],
   "edges": [
     {
-      "id": "36a0516912f778981af5b6975a5c98ce6b91adacea56b7df2ab8626cb6fe60cd",
+      "id": "3ab251761f19d54a1640223dd0cb1e0787caba38d51706b02a3332ef831cb678",
       "kind": "elaborates_to",
-      "src": "23a6e0959605493461f7bd0986fe62a635c1c64f6ddf5edc24ac13bb07ac3943",
-      "dst": "79c4471db5cf07ad5aa91ba00755ae954dd70d4adfb8ea3350b82dc1ff14f983",
+      "src": "0984871596bd324f774474290eb27cf8a9ada452dd8e6ca6a432f4aca7eb849c",
+      "dst": "f557aebe973ef27123b78f1e20ed982f1e7eb33120b312caeea1b78e580bef5a",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "elab:lib/nat.disp",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "elab:lib/nat.disp",
@@ -590,12 +1125,13 @@
       "executionAnchors": []
     },
     {
-      "id": "529ddbca60695402833ea923e563c3251a1f04d9d87b73aa7b91c702fe2a3a32",
+      "id": "fdd746e9fbb5f3f06d52c3cb07f547e605880e713be01370335d8467b8438f50",
       "kind": "elaborates_to",
-      "src": "79c4471db5cf07ad5aa91ba00755ae954dd70d4adfb8ea3350b82dc1ff14f983",
+      "src": "f557aebe973ef27123b78f1e20ed982f1e7eb33120b312caeea1b78e580bef5a",
       "dst": "02813a97cab460cb4f3e418369107a3256cef67fdbedce3355ca40caddab1bb3",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "export:Nat.add",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "export:Nat.add",
@@ -610,12 +1146,13 @@
       "executionAnchors": []
     },
     {
-      "id": "0996a7cdcf15d88746d05cc2b4f801ba3699ea9de9b62bc529f62369fd96a54d",
+      "id": "7625169a1f2f70957ce8545220fd7b60e970d182fb5a73e34f364b5200e22489",
       "kind": "elaborates_to",
-      "src": "79c4471db5cf07ad5aa91ba00755ae954dd70d4adfb8ea3350b82dc1ff14f983",
+      "src": "f557aebe973ef27123b78f1e20ed982f1e7eb33120b312caeea1b78e580bef5a",
       "dst": "cba7c524255eb5c277965b554dd07e6e91f6ceda76d8873b856d62c2c417e5bf",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "export:Nat.mul",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "export:Nat.mul",
@@ -630,12 +1167,13 @@
       "executionAnchors": []
     },
     {
-      "id": "3f99fdebc1e2d6694627f0bf5e5ff5f4076945f4b3fd715470dc5fd518828546",
+      "id": "6e60e3ca3d0634866bbdb46f11700b605ac0468b53a3cef93ec721f17f2bb43f",
       "kind": "elaborates_to",
-      "src": "4cbb0025412733d0a46e8ad22f5e160e537e7bb740de6fcdb8a44fab48cc5caf",
-      "dst": "4e14ecc844f2f7d023b6686b9334adb3107b2f15dc6e84b69e3a98bacd276f8a",
+      "src": "44ed4fc99355a5cfad77a281b0fe4163ffb4f5e7ebdf22e90046c514ce08aefc",
+      "dst": "975dc16998525fb2b63c39fb3026e9934c4c45806f9e30198b25d305b2d801ef",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "elab:lib/list.disp",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "elab:lib/list.disp",
@@ -650,12 +1188,13 @@
       "executionAnchors": []
     },
     {
-      "id": "af4575b64a0b277425b9b35fd5483b86427645be8269354baed8ce7c3ae5085a",
+      "id": "d895d54f64e7557f44c8fbb484fce7891e62e5b4abede0deb44e761abe13bdb7",
       "kind": "elaborates_to",
-      "src": "4e14ecc844f2f7d023b6686b9334adb3107b2f15dc6e84b69e3a98bacd276f8a",
+      "src": "975dc16998525fb2b63c39fb3026e9934c4c45806f9e30198b25d305b2d801ef",
       "dst": "c6ecd285aea43e3edea46df57466055a99c986ea44ebf7c5e61f7ceac54d446f",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "export:List.reverse",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "export:List.reverse",
@@ -676,6 +1215,7 @@
       "dst": "224f3618d218da2f0c094f948d63292a6f0a6b0717797950a6736d95c4785788",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "elab:core/kernel.disp",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "elab:core/kernel.disp",
@@ -696,6 +1236,7 @@
       "dst": "0293b20c9b412099a96e967942e35f4909fca8ed82a8769d6943934a296b3159",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "export:check_module_eff",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "export:check_module_eff",
@@ -716,6 +1257,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "type:Nat.add",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "type:Nat.add",
@@ -736,6 +1278,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "type:Nat.mul",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "type:Nat.mul",
@@ -756,6 +1299,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "type:List.reverse",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "type:List.reverse",
@@ -776,6 +1320,7 @@
       "dst": "02813a97cab460cb4f3e418369107a3256cef67fdbedce3355ca40caddab1bb3",
       "codecId": "2ab08443e6e0f0e26691d406242a1fba312e977aa7769d8bd82c18a30990c6cc",
       "statusTag": "proved_by",
+      "note": "lib/wasm/proofs.disp:add_checked",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "lib/wasm/proofs.disp:add_checked",
@@ -800,6 +1345,7 @@
       "dst": "dff20a295e80fccb4d6253424c46c6e5f7a761527f981d2be7a7555ba31e5570",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "output mismatch on test tuple #0",
       "statusDetail": {
         "counterexampleId": "c9c3661322a3fb1b932a1463165d192c01efe65c9104d5988efeb9819392b52f",
         "note": "output mismatch on test tuple #0"
@@ -816,6 +1362,7 @@
       "dst": "dff20a295e80fccb4d6253424c46c6e5f7a761527f981d2be7a7555ba31e5570",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "pf_fast_dbl",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "pf_fast_dbl",
@@ -823,7 +1370,7 @@
       },
       "metrics": {
         "dispSteps": 25,
-        "jitNs": 7479
+        "jitNs": 8982
       },
       "sound": true,
       "logicalAnchors": [
@@ -839,6 +1386,7 @@
       "dst": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "core/lean/Spec.lean:check_eff_sound",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "core/lean/Spec.lean:check_eff_sound",
@@ -858,6 +1406,7 @@
       "dst": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "core/rocq/Spec.v:check_eff_sound",
       "statusDetail": {
         "metaCheckerId": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
         "certName": "core/rocq/Spec.v:check_eff_sound",
@@ -877,6 +1426,7 @@
       "dst": "47406e117628093f7dc40f0a0376184ddd219854f25695ea71be8272bbbdc0db",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "stack_monotone",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "stack_monotone",
@@ -897,6 +1447,7 @@
       "dst": "89e6dc18bab3464972bec98e35b29684b3e92052cd3a565545fb8317aaf2aeac",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "stack_monotone",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "stack_monotone",
@@ -917,6 +1468,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "stack_monotone",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "stack_monotone",
@@ -937,6 +1489,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "stack_monotone",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "stack_monotone",
@@ -951,12 +1504,13 @@
       "executionAnchors": []
     },
     {
-      "id": "cc275c9a0ef94e0d1bfb5fdbeef908cd7db6cbf1b849d7c8985d596516ac8edb",
+      "id": "6a6656630f538e67448ccc270ce4eb400f8df6f09e69dd3cb2862a0cb70cae89",
       "kind": "reduces",
-      "src": "ca6a1e99a2ea2f16dc96b0811c93d51a8b3296ca8a90a8a3b63bb21cdfa51970",
+      "src": "06e58718a4bcdb1da2906cfc881df0ebc946eafe26e1c1918e2b07c23a189879",
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "kernel_digest_lock",
       "statusDetail": {
         "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
         "certName": "kernel_digest_lock",
@@ -971,12 +1525,545 @@
       "executionAnchors": []
     },
     {
+      "id": "e414c0a7787db78d231f4939dea6f4d14e534eca13a3a9c9ec96b82bd6acd9c7",
+      "kind": "reduces",
+      "src": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
+      "dst": "94151dee6513deeb6d23529538eaf9946e0267679d41591608072522c57d5b35",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_FULL ⊂ H_SUPER) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_FULL ⊆ H_SUPER)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "96116e0c0417d4e7d3cc8668a33cdd310871c6907fc20f9683fb243d9277dc73",
+      "kind": "reduces",
+      "src": "94151dee6513deeb6d23529538eaf9946e0267679d41591608072522c57d5b35",
+      "dst": "f426de3f5e22494ad00af414b0657da4dadad996865e75ea23990abf263afc74",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_SUPER ⊂ H_MAHLO) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_SUPER ⊆ H_MAHLO)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "cc4999bb40722b0ea59d879d59af82abefd999fce7b1a7107db013f698da0f17",
+      "kind": "reduces",
+      "src": "f426de3f5e22494ad00af414b0657da4dadad996865e75ea23990abf263afc74",
+      "dst": "4789d901ce12aea4c9195eaac211b3c8fd49012aafde602e4be9d9a6de7ec5b9",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_MAHLO ⊂ H_PI3) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_MAHLO ⊆ H_PI3)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "a85f1fd6bae2c5ea59ef0bb5c7372dc521711507de6e383fb5cda8ddc68a1d80",
+      "kind": "reduces",
+      "src": "4789d901ce12aea4c9195eaac211b3c8fd49012aafde602e4be9d9a6de7ec5b9",
+      "dst": "54f4e68dc90001592a1cfc469dea6e16c5f30ce28528ab33ccce204c8f1f7622",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_PI3 ⊂ H_IMPRED) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_PI3 ⊆ H_IMPRED)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "c2cedddead1d13dd85768dd6563d0b4c0e5bdaae535f0bd7474bde050244dd09",
+      "kind": "reduces",
+      "src": "54f4e68dc90001592a1cfc469dea6e16c5f30ce28528ab33ccce204c8f1f7622",
+      "dst": "c8f5ac5547fca346bc5aebea17434056d432701e42fd7ab00d9421dc9efbb18c",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_IMPRED ⊂ H_CLASSICAL) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_IMPRED ⊆ H_CLASSICAL)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+        "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "79fa26ab2366e715841f3031acca8f997f5ba653d7ece529758129ddf96705a0",
+      "kind": "reduces",
+      "src": "c8f5ac5547fca346bc5aebea17434056d432701e42fd7ab00d9421dc9efbb18c",
+      "dst": "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "κ_ω",
+      "note": "Encoded relative soundness in Lean 4 modulo OmegaInaccModel",
+      "statusDetail": {
+        "metaCheckerId": "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+        "certName": "core/lean/ExtProofs.lean:sound_classical",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "bfbc7692a0c8e74e16859a7ad2b7390435fb621cee06e9072ad804862cff6119",
+      "kind": "reduces",
+      "src": "c8f5ac5547fca346bc5aebea17434056d432701e42fd7ab00d9421dc9efbb18c",
+      "dst": "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "κ_ω",
+      "note": "Encoded relative soundness in Rocq 9 modulo OmegaInaccModel",
+      "statusDetail": {
+        "metaCheckerId": "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+        "certName": "core/rocq/ExtProofs.v:sound_classical",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "af542c001a83360e14a5e73caa8e1c22678b7ad38d2d23a35b3f3ed6d8b97e5e",
+      "kind": "reduces",
+      "src": "c8f5ac5547fca346bc5aebea17434056d432701e42fd7ab00d9421dc9efbb18c",
+      "dst": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_CLASSICAL ⊂ H_TG) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_CLASSICAL ⊆ H_TG)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "3b79fbed90531979e74012873364c9bfb8d3462e8c6d60952a6deab11d9518d3",
+      "kind": "reduces",
+      "src": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "dst": "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "TG",
+      "note": "Encoded relative soundness in Lean 4 modulo TGModel",
+      "statusDetail": {
+        "metaCheckerId": "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+        "certName": "core/lean/ExtProofs.lean:sound_tg",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "7504bff31d3a34db04c1c42e567541061c743a80d9f91d49678cd937ed4d42cb",
+      "kind": "reduces",
+      "src": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "dst": "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "TG",
+      "note": "Encoded relative soundness in Rocq 9 modulo TGModel",
+      "statusDetail": {
+        "metaCheckerId": "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+        "certName": "core/rocq/ExtProofs.v:sound_tg",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "7e2401d60ab00013d7fc14e981c8e8273358f22ff73f8327b79233ee5d3bf260",
+      "kind": "reduces",
+      "src": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "dst": "485a507743cdf64a6e8599dc7311666fff6d851f5b23e624c69aada40ab68bad",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_TG ⊂ H_LC_MAHLO) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_TG ⊆ H_LC_MAHLO)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+        "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "1d15b739f842da72cf4c9d3300aff1a6030e43f47a13a21ba988eef32429662a",
+      "kind": "reduces",
+      "src": "485a507743cdf64a6e8599dc7311666fff6d851f5b23e624c69aada40ab68bad",
+      "dst": "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Mahlo",
+      "note": "Encoded relative soundness in Lean 4 modulo ClassicalMahloModel",
+      "statusDetail": {
+        "metaCheckerId": "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+        "certName": "core/lean/ExtProofs.lean:sound_lc_mahlo",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "5823446b3097775e3dd7f40cd61e28dbef0055be7322a14a51b1c9add0ecac36",
+      "kind": "reduces",
+      "src": "485a507743cdf64a6e8599dc7311666fff6d851f5b23e624c69aada40ab68bad",
+      "dst": "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Mahlo",
+      "note": "Encoded relative soundness in Rocq 9 modulo ClassicalMahloModel",
+      "statusDetail": {
+        "metaCheckerId": "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+        "certName": "core/rocq/ExtProofs.v:sound_lc_mahlo",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "4c0a5fac7da73479714eed37a5afee345fcb8b8dac1016250c6b408457dbd26a",
+      "kind": "reduces",
+      "src": "485a507743cdf64a6e8599dc7311666fff6d851f5b23e624c69aada40ab68bad",
+      "dst": "fa53c09b3898a72511fe093d68fe4029a65a5ed9375e46a0a182978cdc4804fa",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_LC_MAHLO ⊂ H_MEAS) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_LC_MAHLO ⊆ H_MEAS)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+        "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "d8413b074a2dad1d1dc8adb7484c759ca45dcab3eff856549841ae614c57f8b1",
+      "kind": "reduces",
+      "src": "fa53c09b3898a72511fe093d68fe4029a65a5ed9375e46a0a182978cdc4804fa",
+      "dst": "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Meas",
+      "note": "Encoded relative soundness in Lean 4 modulo MeasurableModel",
+      "statusDetail": {
+        "metaCheckerId": "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+        "certName": "core/lean/ExtProofs.lean:sound_meas",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "3bd626c5ae501218e8725c0ad74c7c1b727774a6ea1759ec53042f028bd028ef",
+      "kind": "reduces",
+      "src": "fa53c09b3898a72511fe093d68fe4029a65a5ed9375e46a0a182978cdc4804fa",
+      "dst": "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Meas",
+      "note": "Encoded relative soundness in Rocq 9 modulo MeasurableModel",
+      "statusDetail": {
+        "metaCheckerId": "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+        "certName": "core/rocq/ExtProofs.v:sound_meas",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "4f9e78b6b7d8dbf4ede2f0592f414d64888812555511a3ea7c85cb041ab2cfee",
+      "kind": "reduces",
+      "src": "fa53c09b3898a72511fe093d68fe4029a65a5ed9375e46a0a182978cdc4804fa",
+      "dst": "7ca9e6adeae8a86429addcb97820d1c4a35520921b0d248b869d522e7c3dcb46",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_MEAS ⊂ H_WOODIN) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_MEAS ⊆ H_WOODIN)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+        "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "0fa2d844ca8697ab02bc3cb798c87118726a03f95fea6a77248faf649ff59585",
+      "kind": "reduces",
+      "src": "7ca9e6adeae8a86429addcb97820d1c4a35520921b0d248b869d522e7c3dcb46",
+      "dst": "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Woodin",
+      "note": "Encoded relative soundness in Lean 4 modulo WoodinModel",
+      "statusDetail": {
+        "metaCheckerId": "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+        "certName": "core/lean/ExtProofs.lean:sound_woodin",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "41101725181b1529b7f983fda50a8c898b52955979d7d2b18ddbefb22ece7c93",
+      "kind": "reduces",
+      "src": "7ca9e6adeae8a86429addcb97820d1c4a35520921b0d248b869d522e7c3dcb46",
+      "dst": "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "Woodin",
+      "note": "Encoded relative soundness in Rocq 9 modulo WoodinModel",
+      "statusDetail": {
+        "metaCheckerId": "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+        "certName": "core/rocq/ExtProofs.v:sound_woodin",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "da2782d98eddc99ff778d76aaae30d019218f91f163edf928440695008908be0",
+      "kind": "reduces",
+      "src": "7ca9e6adeae8a86429addcb97820d1c4a35520921b0d248b869d522e7c3dcb46",
+      "dst": "edccb40153fc1312ab4b6ef26e0dd77f9e0c7f5073b6c0fe6d699d080d01f04a",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Mechanized monotonicity + strict separation (H_WOODIN ⊂ H_VOPENKA) in Lean 4 & Rocq 9",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:power_monotone (H_WOODIN ⊆ H_VOPENKA)",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+        "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "94d0373e52940aff81d7e652f09ebff2d5872e90e2922317c740c52ef4d92f70",
+      "kind": "reduces",
+      "src": "edccb40153fc1312ab4b6ef26e0dd77f9e0c7f5073b6c0fe6d699d080d01f04a",
+      "dst": "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "VP",
+      "note": "Encoded relative soundness in Lean 4 modulo VopenkaModel",
+      "statusDetail": {
+        "metaCheckerId": "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+        "certName": "core/lean/ExtProofs.lean:sound_vopenka",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "8de737f6119e9f569b39b451b977814c6734f23ccbb1575d7ba39caffe7f812f",
+      "kind": "reduces",
+      "src": "edccb40153fc1312ab4b6ef26e0dd77f9e0c7f5073b6c0fe6d699d080d01f04a",
+      "dst": "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded-relative",
+      "axiom": "VP",
+      "note": "Encoded relative soundness in Rocq 9 modulo VopenkaModel",
+      "statusDetail": {
+        "metaCheckerId": "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062",
+        "certName": "core/rocq/ExtProofs.v:sound_vopenka",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "bfb198c8a6378f8a23ac632e9dfe0a6539f4107c584a33e41284fbc9c536e45e",
+      "kind": "reduces",
+      "src": "54f4e68dc90001592a1cfc469dea6e16c5f30ce28528ab33ccce204c8f1f7622",
+      "dst": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Encoded unconditional soundness of H_SUPER..H_IMPRED in Lean 4 (0 extra axioms)",
+      "statusDetail": {
+        "metaCheckerId": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+        "certName": "core/lean/ExtProofs.lean:extUncondProofs",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "2bf7e16c8b0b71160b31d78c8caaea463f6b42f7aaf1bc0c09dfc7bb6ab1a365",
+      "kind": "reduces",
+      "src": "54f4e68dc90001592a1cfc469dea6e16c5f30ce28528ab33ccce204c8f1f7622",
+      "dst": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
+      "codecId": null,
+      "statusTag": "proved_by",
+      "relationKind": "encoded",
+      "note": "Encoded unconditional soundness of H_SUPER..H_IMPRED in Rocq 9 (0 extra axioms)",
+      "statusDetail": {
+        "metaCheckerId": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
+        "certName": "core/rocq/ExtProofs.v:ExtProofs.sound_uncond",
+        "rulesUsed": []
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602"
+      ],
+      "executionAnchors": []
+    },
+    {
       "id": "70d3dc348b7d75b18ee73e1bc9f28f3eee0526907faee03b1cab683dc6dc2653",
       "kind": "reduces",
       "src": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "C_leaf_sound",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "C_leaf_sound",
@@ -999,6 +2086,7 @@
       "dst": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "C_stem_sound",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "C_stem_sound",
@@ -1021,6 +2109,7 @@
       "dst": "ccccc9fd476489fa64198bb3716e10508f911bb89e17f924d4f6d4dfcfcc9d38",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "equiv_fwd",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "equiv_fwd",
@@ -1043,6 +2132,7 @@
       "dst": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
       "codecId": null,
       "statusTag": "proved_by",
+      "note": "equiv_bwd",
       "statusDetail": {
         "metaCheckerId": "eaebe426f8361bdaabbc29b8ea0871463704492bf29a26c6bc54e64b94ca3773",
         "certName": "equiv_bwd",
@@ -1065,6 +2155,7 @@
       "dst": "f7dca2829754217dded4acbe78847ca8ae55727a6623a24ab3a64bd3c9fda546",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "Red-team refuted C_leaf => C_stem",
       "statusDetail": {
         "counterexampleId": "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa",
         "note": "Red-team refuted C_leaf => C_stem"
@@ -1081,6 +2172,7 @@
       "dst": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "Red-team refuted C_stem => C_leaf",
       "statusDetail": {
         "counterexampleId": "6f7d78be1d7e6e8a26070785618b2e1d6c4b7b6ac28d372e70411c7b106c539e",
         "note": "Red-team refuted C_stem => C_leaf"
@@ -1097,6 +2189,7 @@
       "dst": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "Red-team refuted C_any => C_leaf",
       "statusDetail": {
         "counterexampleId": "6f7d78be1d7e6e8a26070785618b2e1d6c4b7b6ac28d372e70411c7b106c539e",
         "note": "Red-team refuted C_any => C_leaf"
@@ -1113,6 +2206,7 @@
       "dst": "f7c432aef1b20630d4efa41fbb48ae0dc73022f3c5001359ea570bd3c732e676",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "Red-team refuted C_bad_ind => C_leaf",
       "statusDetail": {
         "counterexampleId": "c9c3661322a3fb1b932a1463165d192c01efe65c9104d5988efeb9819392b52f",
         "note": "Red-team refuted C_bad_ind => C_leaf"
@@ -1123,12 +2217,323 @@
       "executionAnchors": []
     },
     {
+      "id": "9fe40c596e358d78a320c5c0e1a08a17b4c4766cbf8ff33e44649bd87a46aa77",
+      "kind": "implies",
+      "src": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+      "dst": "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "κ_ω",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "note": "Axiom strengthening (κ_ω (inaccessible above ω inaccessibles)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 → Lean 4 + κ_ω (Werner 1997; Carneiro 2019, The Type Theory of Lean)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "1ef16f54e5c92ed1d26344e6872d3ebf632205a8e72140a2b0e7464502a3ef4f",
+      "kind": "implies",
+      "src": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
+      "dst": "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "κ_ω",
+      "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+      "note": "Axiom strengthening (κ_ω (inaccessible above ω inaccessibles)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 → Rocq 9 + κ_ω (Werner 1997; Carneiro 2019, The Type Theory of Lean)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "ca6a220961891dcf8a63e72107d1db42622e916ca17a885957dc52f36966f105",
+      "kind": "implies",
+      "src": "9ce6d027f7530625ad9ed55c74fb8fc19d55bcbe9fe2a14cd1109b7d440b1ba8",
+      "dst": "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "TG",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "note": "Axiom strengthening (TG (unbounded inaccessible cardinals)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 + κ_ω → Lean 4 + TG (Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708))"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "a3e6773025e8ed6dda01e7b5203330ed25b72175159cb7974c94b330437b1732",
+      "kind": "implies",
+      "src": "0f934ed4c89565d12378ebfdadf9c2903647a7214fbce2a413ea31ab99fa5db3",
+      "dst": "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "TG",
+      "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+      "note": "Axiom strengthening (TG (unbounded inaccessible cardinals)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 + κ_ω → Rocq 9 + TG (Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708))"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "2a4c75b2df966dceff0098f51e8cdf80a2767cd97776ef369cfbcdcee86160d3",
+      "kind": "implies",
+      "src": "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+      "dst": "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Mahlo",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "note": "Axiom strengthening (Mahlo (classical Mahlo cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 + TG → Lean 4 + Mahlo (Mahlo 1911; Kanamori 2003, The Higher Infinite)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "bf8beb559d7982d1b1b0e9e4bd63e86ec09d5c1e46de2abaa88b43c8ba32d833",
+      "kind": "implies",
+      "src": "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06",
+      "dst": "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Mahlo",
+      "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+      "note": "Axiom strengthening (Mahlo (classical Mahlo cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 + TG → Rocq 9 + Mahlo (Mahlo 1911; Kanamori 2003, The Higher Infinite)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "cde8aab5ee689e4f282bf572f0f6d23a9ab452d37ed297875924786a726f4dcb",
+      "kind": "implies",
+      "src": "261f721138ed21e895e78831c551c4dc659f16fe50c519b2afaf7cfd5a204e16",
+      "dst": "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Meas",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "note": "Axiom strengthening (Meas (measurable cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 + Mahlo → Lean 4 + Meas (Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "a3f1b4dfaca375a4c02109e657c613e7f7c228ec969c3eed6739ddac0363f4f7",
+      "kind": "implies",
+      "src": "103692ea64d23ae29f03957051a84ec135698a095ea3ee5bfc112959dc5a2dbd",
+      "dst": "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Meas",
+      "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+      "note": "Axiom strengthening (Meas (measurable cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 + Mahlo → Rocq 9 + Meas (Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "7680d2a1421c83d3e1a56ce7d2f7fecea2d5f838d1c171ef77eb7509d0ceb264",
+      "kind": "implies",
+      "src": "990a3cced04c365f8b3abf7a0435816714c59051d9f6ce87bbd295ac561cb568",
+      "dst": "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Woodin",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "note": "Axiom strengthening (Woodin (Woodin cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 + Meas → Lean 4 + Woodin (Woodin 1988; Martin-Steel 1989, Projective Determinacy)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "a7bba695e422c3dbc3a0c89868dc35739f619f06a66d18865004a8ca1b11f395",
+      "kind": "implies",
+      "src": "74c534df0c78d0a364b0b44613b7282f93ad5fcd4d5977a31586ec236a97bcd4",
+      "dst": "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "Woodin",
+      "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+      "note": "Axiom strengthening (Woodin (Woodin cardinal)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 + Meas → Rocq 9 + Woodin (Woodin 1988; Martin-Steel 1989, Projective Determinacy)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "c36e9ec13d411869d5d7d8cd86e71fb6477e2f61988cc159a43c10bb0299fe17",
+      "kind": "implies",
+      "src": "0df92ca05a73feaa37494ebc3caf61f29f2c31f31626e80eab6bcef7caaa1dae",
+      "dst": "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "VP",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "note": "Axiom strengthening (VP (Vopěnka's Principle)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Lean 4 + Woodin → Lean 4 + VP (Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "b5e2c61da8c667e9c86b2838f60d818493e6beaabc26ffa3f48e736e0445e311"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "2689e3afe552fe29446f8b29a77fd28c795dab8183e29d66a5195d5fd12c1ff9",
+      "kind": "implies",
+      "src": "5f760925b5f5af14069554615fc929fa3ceb70ab2aac0b5dafb46e08f84d96b4",
+      "dst": "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "axiom": "VP",
+      "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+      "note": "Axiom strengthening (VP (Vopěnka's Principle)); unencoded metatheoretic ordering",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "Axiom strengthening: Rocq 9 + Woodin → Rocq 9 + VP (Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories)"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "59f27964b03732c0bb8270179c0a56abe4a34718d2ea1475321b1810c7ae7062"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "925cb47137320bc5fad5a9067c1c624fe406af8fc6ff57de9fd536a9c5002270",
+      "kind": "implies",
+      "src": "9dd9792e3875041efc250ac345928a20a08908385526a2866356a79a640095ae",
+      "dst": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "citation": "Carneiro 2019; Tarski 1938; Petrowitsch 2026 (arXiv:2612.10708)",
+      "note": "Literature implication: TG strictly dominates Lean 4 (soundness of Lean 4 not yet encoded in disp)",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "TG proves Con(Lean 4) (Carneiro 2019; Tarski 1938) — literature implication, NOT yet encoded in disp"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": []
+    },
+    {
+      "id": "6a549434c544ef78099333783aefa0b11b15df8fb04d1c4c5f12f70182f47c7b",
+      "kind": "implies",
+      "src": "1e1d2155d0149a3aac3508c68e092f3a82e623162d4ad9d1322e76e87ee14602",
+      "dst": "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+      "codecId": null,
+      "statusTag": "anchor",
+      "relationKind": "implication",
+      "citation": "Werner 1997; Tarski 1938; Petrowitsch 2026 (arXiv:2612.10708)",
+      "note": "Literature implication: TG strictly dominates Rocq 9 (soundness of Rocq 9 not yet encoded in disp)",
+      "statusDetail": {
+        "trustAxis": "logical",
+        "note": "TG proves Con(Rocq 9) (Werner 1997; Tarski 1938) — literature implication, NOT yet encoded in disp"
+      },
+      "metrics": null,
+      "sound": true,
+      "logicalAnchors": [
+        "12ba08f0352e798d2ce8e49c0e213f9d058977be094fcf0b4d7a98622e5a74e0",
+        "39c949ed0cc3c2e1cd96b0a7c50bad17ae19c4bd3726d09813a9abb4b94e5929",
+        "5527bd946d549ebc8e9fa90c2c92e2aaabce623e2d7317a7b7250cddc130aa06"
+      ],
+      "executionAnchors": []
+    },
+    {
       "id": "c21a5b4446f198c0390c42db9ec44ec1511a23085398835155333ae97fe7c190",
       "kind": "simulates",
       "src": "6d158fa75be9ac348584f0cd0b6b9b782e30848a1996f70973efcae327441d0e",
       "dst": "471b8bfee5e3acaaf5bd4c3edbc63621ccb71e8611c20ac02d43ba3f8d738011",
       "codecId": null,
       "statusTag": "anchor",
+      "note": "Cranelift native Wasm-0/1 JIT simulates lib/wasm/eval.disp (differential-checked via wasmMeasure)",
       "statusDetail": {
         "trustAxis": "execution",
         "note": "Cranelift native Wasm-0/1 JIT simulates lib/wasm/eval.disp (differential-checked via wasmMeasure)"
@@ -1148,6 +2553,7 @@
       "dst": "69d035df10abc43f89a2de95ccb26118cb944c06018964a2b19c73cdf12814d5",
       "codecId": null,
       "statusTag": "anchor",
+      "note": "rust-eager native tree reducer simulates lib/machine.disp",
       "statusDetail": {
         "trustAxis": "execution",
         "note": "rust-eager native tree reducer simulates lib/machine.disp"
@@ -1167,6 +2573,7 @@
       "dst": "bb67c397c03fc25ba95969f52a9f798cc424d5f0f81409354a45ab0637f0a08e",
       "codecId": null,
       "statusTag": "anchor",
+      "note": "Cranelift Wasm-0/1 JIT executes target:wasm-0 view nodes",
       "statusDetail": {
         "trustAxis": "execution",
         "note": "Cranelift Wasm-0/1 JIT executes target:wasm-0 view nodes"
@@ -1187,6 +2594,7 @@
       "dst": "471b8bfee5e3acaaf5bd4c3edbc63621ccb71e8611c20ac02d43ba3f8d738011",
       "codecId": null,
       "statusTag": "anchor",
+      "note": "target:wasm-0 refines disp:Wasm.exec semantics",
       "statusDetail": {
         "trustAxis": "execution",
         "note": "target:wasm-0 refines disp:Wasm.exec semantics"
@@ -1206,6 +2614,7 @@
       "dst": "69d035df10abc43f89a2de95ccb26118cb944c06018964a2b19c73cdf12814d5",
       "codecId": null,
       "statusTag": "anchor",
+      "note": "target:disp refines disp:Machine semantics",
       "statusDetail": {
         "trustAxis": "execution",
         "note": "target:disp refines disp:Machine semantics"
@@ -1282,6 +2691,7 @@
       "dst": "69d035df10abc43f89a2de95ccb26118cb944c06018964a2b19c73cdf12814d5",
       "codecId": null,
       "statusTag": "refuted",
+      "note": "output mismatch on tuple #2",
       "statusDetail": {
         "counterexampleId": "5c2010a30c6b54dbdd8b14dec78cd5d9f2786e6b528877559300de34ecb94d2b",
         "note": "output mismatch on tuple #2"
