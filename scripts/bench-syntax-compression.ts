@@ -392,15 +392,22 @@ function compactSimpleIfs(toks: Tok[]): Tok[] {
             const cSlice = toks.slice(i + 2, cEnd)
             const tSlice = toks.slice(cEnd + 2, tEnd)
             const eSlice = toks.slice(tEnd + 3, eEnd)
-            const isClean = (xs: Tok[], forbidColon: boolean) =>
-              !xs.some(
-                x =>
-                  x.t === "nl" ||
-                  (x.t === "kw" && (x.v === "if" || x.v === "else" || x.v === "match")) ||
-                  (x.t === "punct" && (x.v === "{" || x.v === "}" || x.v === ";" || x.v === "?" || (forbidColon && x.v === ":"))) ||
-                  (x.t === "id" && x.v === "let"),
-              )
-            if (isClean(cSlice, false) && isClean(tSlice, true) && isClean(eSlice, true)) {
+            const isClean = (xs: Tok[], forbidColon: boolean, forbidTopSafeEnd = false) => {
+              let depth = 0
+              for (const x of xs) {
+                if (x.t === "nl") return false
+                if (x.t === "kw" && (x.v === "if" || x.v === "else" || x.v === "match")) return false
+                if (x.t === "id" && x.v === "let") return false
+                if (x.t === "punct") {
+                  if (x.v === "{" || x.v === "}" || x.v === ";" || x.v === "?" || (forbidColon && x.v === ":")) return false
+                  if (forbidTopSafeEnd && depth === 0 && SAFE_IF_END.has(x.v)) return false
+                  if (x.v === "(" || x.v === "call(" || x.v === "[" || x.v === "idx[") depth++
+                  else if (x.v === ")" || x.v === "]") depth--
+                }
+              }
+              return true
+            }
+            if (isClean(cSlice, false) && isClean(tSlice, true) && isClean(eSlice, true, true)) {
               out.push({ t: "kw", v: "if" })
               for (const x of cSlice) out.push(x)
               out.push({ t: "punct", v: "?" })

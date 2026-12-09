@@ -1,0 +1,80 @@
+// ============================================================================
+// Model 5: Kripke World Presheaves `PSh(Nat, >=)` — Scope-Safe De Bruijn
+// Variables & Monotone Heap References (`lib/presheaf/kripke.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Uses the opposite poset `(Nat, >=)` so contravariant presheaf restriction
+// gives COVARIANT weakening `X(m) -> X(n)` whenever `m <= n`:
+//   - `Scope.var`: scope-safe de Bruijn variable (`VarAt(0) = Empty`,
+//     `VarAt(succ(k)) = Sigma(Nat, {i} => i <= k)`)
+//   - `Scope.Expr`: scope-safe AST `Var + Lit`
+//   - `Scope.HeapRead`: Kripke heap-polymorphic lookup (`PSh.exp(Ref, Nat)`)
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "trees.disp"
+
+impl Scope {
+	/// Opposite poset ordering `ge(n, m) = le_nat(m, n)` (so `Hom(n, m)` witnesses `m <= n`)
+	ge : Nat -> Nat -> Bool := {n, m} => le_nat(m, n)
+	Hom : Nat -> Nat -> Type_0 := {n, m} => Eq(le_nat(m, n), true)
+	id : {n : Nat} -> Scope.Hom(n, n) :=> nat_le_refl(n)
+	comp : {a : Nat, b : Nat, c : Nat} -> Scope.Hom(b, c) -> Scope.Hom(a, b) -> Scope.Hom(a, c) :=>
+		{g, f} => nat_le_trans(c, b, a, g, f)
+
+	cat : Cat := Cat.poset(Nat, Scope.ge, nat_le_refl, {x, y, z, f, g} => nat_le_trans(z, y, x, g, f))
+	lawful : Cat.IsLawful(Scope.cat) :=
+		Cat.poset_lawful(Nat, Scope.ge, nat_le_refl, {x, y, z, f, g} => nat_le_trans(z, y, x, g, f))
+
+	/// Covariant world presheaves (`m <= n` restricts/weakens `X(m) -> X(n)`)
+	PSh : Type_1 := PSh(Nat, Scope.Hom)
+
+	/// Scope-safe de Bruijn variable / monotone heap pointer: `0 |-> Empty`, `succ(k) |-> { i | i <= k }`
+	VarAt : Nat -> Type_0 := {n} =>
+		if (is_zero(n)) { Empty }
+		else { Sigma(Nat, {i} => Eq(le_nat(i, nat_pred(n)), true)) }
+
+	/// Weaken a valid variable/pointer from scope `m` into any larger scope `n >= m`
+	weaken : {m : Nat, n : Nat} -> Eq(le_nat(m, n), true) ->
+		Scope.VarAt(m) -> Scope.VarAt(n) :=>
+		{le, v} =>
+			if (is_zero(m)) { v }
+			else if (is_zero(n)) { if (is_leaf(le)) { v } else { v } }
+			else {
+				let (i, pf) := v
+				pair(i, nat_le_trans(i, nat_pred(m), nat_pred(n), pf, le))
+			}
+
+	/// Scope-safe variable presheaf `Var : PSh(Nat, >=)`
+	var : Scope.PSh :=
+		pair(Scope.VarAt, {n, m, le, v} => Scope.weaken(m, n, le, v))
+
+	/// Freshly allocated variable/pointer `n` in extended scope `succ(n)`
+	fresh : {n : Nat} -> Scope.VarAt(succ(n)) :=> pair(n, nat_le_refl(n))
+
+	/// Scope-safe offset expression `OffsetExpr(n) = Var(n) x Nat` (`x_i + k`) via generic `PSh.prod`!
+	OffsetExpr : Scope.PSh :=
+		PSh.prod(Nat, Scope.Hom, Scope.var, PSh.const(Nat, Scope.Hom, Nat))
+
+	/// Project variable or constant offset from `Scope.OffsetExpr` as verified natural transformations
+	expr_var : PSh.Hom(Nat, Scope.Hom, Scope.OffsetExpr, Scope.var) :=
+		pair(
+			{n, p} => { let (v, _k) := p; if (is_zero(n)) { v } else { v } },
+			{n, m, _le, p} => { let (_v, _k) := p; if (is_zero(m)) { qed } else if (is_zero(n)) { qed } else { qed } }
+		)
+
+	expr_offset : PSh.Hom(Nat, Scope.Hom, Scope.OffsetExpr, PSh.const(Nat, Scope.Hom, Nat)) :=
+		pair(
+			{n, p} => { let (_v, k) := p; if (is_zero(n)) { k } else { k } },
+			{n, m, _le, p} => { let (_v, _k) := p; if (is_zero(m)) { qed } else if (is_zero(n)) { qed } else { qed } }
+		)
+
+	/// Kripke heap-polymorphic reader `Ref => Nat` at world `n` (works in EVERY extended heap `m >= n`!)
+	HeapRead : Scope.PSh :=
+		PSh.exp(Nat, Scope.Hom, Scope.comp, Scope.var, PSh.const(Nat, Scope.Hom, Nat))
+
+	/// Example: a Kripke reader that returns `2 * ptr` in any extended heap `m >= n`
+	double_addr_reader : {n : Nat} -> (Scope.HeapRead).fst(n) :=>
+		{m, _le, ptr} => if (is_zero(m)) { ptr } else { nat_add(ptr.fst, ptr.fst) }
+}

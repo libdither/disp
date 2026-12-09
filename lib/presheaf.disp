@@ -1,0 +1,351 @@
+// ============================================================================
+// Generic Presheaf Library (`lib/presheaf.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Provides small categories (`Cat`), contravariant presheaves (`PSh`),
+// natural transformations (`PSh.Hom`), Yoneda embedding & lemma, Cartesian
+// closed structure (`prod`, `sum`, `exp`, dependent `sigma`/`pi`),
+// Hofmann–Streicher slice universes (`PSh.UnivAt`), and monoidal Day
+// convolution (`MonCat`, `Day.tensor`, `Day.wand`, and their adjunction).
+open use "surface.disp"
+open use "base.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+// ---- 1. Small Categories (`Cat`) ----
+
+/// Small category data `(Obj, (Hom, (id, comp)))`
+Cat : Type_1 :=
+	Sigma(Type_0, {Obj} =>
+		Sigma(Obj -> Obj -> Type_0, {Hom} =>
+			Pair(
+				{x : Obj} -> Hom(x, x),
+				{x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)
+			)))
+
+impl Cat {
+	/// Category laws (left identity, right identity, associativity)
+	IsLawful : Cat -> Type_0 := {C} => {
+		let (Obj, rest) := C
+		let (Hom, ops) := rest
+		let (id_m, comp_m) := ops
+		Pair(
+			{x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, y, y, id_m(y), f), f),
+			Pair(
+				{x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, x, y, f, id_m(x)), f),
+				{w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
+					Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))
+			)
+		)
+	}
+
+	/// Build a thin preorder category from any decidable `le : A -> A -> Bool`
+	poset : {A : Type_0, le : A -> A -> Bool} ->
+		({x : A} -> Eq(le(x, x), true)) ->
+		({x : A, y : A, z : A} -> Eq(le(x, y), true) -> Eq(le(y, z), true) -> Eq(le(x, z), true)) ->
+		Cat :=>
+		{refl_le, trans_le} =>
+			pair(A, pair({x, y} => Eq(le(x, y), true), pair(refl_le, {x, y, z, g, f} => trans_le(x, y, z, f, g))))
+
+	/// Every thin preorder category is automatically lawful (all `Eq` proofs are `qed`)
+	poset_lawful : {A : Type_0, le : A -> A -> Bool,
+		r : {x : A} -> Eq(le(x, x), true),
+		tr : {x : A, y : A, z : A} -> Eq(le(x, y), true) -> Eq(le(y, z), true) -> Eq(le(x, z), true)} ->
+		Cat.IsLawful(Cat.poset(A, le, r, tr)) :=>
+		pair({_x, _y, _f} => qed, pair({_x, _y, _f} => qed, {_w, _x, _y, _z, _h, _g, _f} => qed))
+
+	/// Discrete category on any `Type_0` (`Hom(x, y) := Eq(x, y)`)
+	discrete : Type_0 -> Cat := {A} =>
+		pair(A, pair({x, y} => Eq(x, y), pair({_x} => qed, {_x, _y, _z, _g, _f} => qed)))
+
+	/// Every discrete category is automatically lawful
+	discrete_lawful : {A : Type_0} -> Cat.IsLawful(Cat.discrete(A)) :=>
+		pair({_x, _y, _f} => qed, pair({_x, _y, _f} => qed, {_w, _x, _y, _z, _h, _g, _f} => qed))
+}
+
+// ---- 2. Presheaves (`PSh`) & Natural Transformations (`PSh.Hom`) ----
+
+/// Contravariant presheaf `X : C^op -> Type_0`: fiber family + restriction along `Hom(x, y)`
+PSh : {Obj : Type_0} -> (Obj -> Obj -> Type_0) -> Type_1 :=> {Hom} =>
+	Sigma(Obj -> Type_0, {F} => {x : Obj, y : Obj} -> Hom(x, y) -> F(y) -> F(x))
+
+impl PSh {
+	/// Presheaf type over a bundled `Cat`
+	Of : Cat -> Type_1 := {C} => PSh(C.fst, C.snd.fst)
+
+	/// Presheaf functoriality laws (restriction preserves `id` and reverses `comp`)
+	IsLawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj} -> Hom(x, x)) ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		PSh(Obj, Hom) -> Type_0 :=>
+		{id_m, comp_m, X} => {
+			let (F, restr) := X
+			Pair(
+				{x : Obj, v : F(x)} -> Eq(restr(x, x, id_m(x), v), v),
+				{x : Obj, y : Obj, z : Obj, f : Hom(x, y), g : Hom(y, z), v : F(z)} ->
+					Eq(restr(x, y, f, restr(y, z, g, v)), restr(x, z, comp_m(x, y, z, g, f), v))
+			)
+		}
+
+	/// Natural transformation `alpha : X -> Y` in `PSh(Obj, Hom)`
+	Hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> Type_0 :=>
+		{X, Y} =>
+			Sigma({c : Obj} -> X.fst(c) -> Y.fst(c), {alpha} =>
+				{x : Obj, y : Obj, f : Hom(x, y), v : X.fst(y)} ->
+					Eq(alpha(x, X.snd(x, y, f, v)), Y.snd(x, y, f, alpha(y, v))))
+
+	/// Identity natural transformation
+	id_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, X, X) :=>
+		pair({_c, v} => v, {_x, _y, _f, _v} => qed)
+
+	/// Composition of natural transformations (naturality proved generically for all `Obj`, `Hom`)
+	comp_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), Z : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, Y, Z) -> PSh.Hom(Obj, Hom, X, Y) -> PSh.Hom(Obj, Hom, X, Z) :=>
+		{beta, alpha} =>
+			pair(
+				{c, v} => beta.fst(c, alpha.fst(c, v)),
+				{x, y, f, v} => use_eq(alpha.snd(x, y, f, v), use_eq(beta.snd(x, y, f, alpha.fst(y, v)), qed))
+			)
+
+	/// Constant presheaf `Delta(A)` (`c |-> A`, restriction is identity)
+	const : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} -> Type_0 -> PSh(Obj, Hom) :=>
+		{A} => pair({_c} => A, {_x, _y, _f, v} => v)
+
+	/// Constant presheaf is always lawful
+	const_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		A : Type_0} ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.const(Obj, Hom, A)) :=>
+		pair({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
+
+	/// Terminal and initial presheaves
+	unit  : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} -> PSh(Obj, Hom) :=> PSh.const(Obj, Hom, Unit)
+	empty : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} -> PSh(Obj, Hom) :=> PSh.const(Obj, Hom, Empty)
+
+	/// Yoneda representable presheaf `y(c)(x) = Hom(x, c)` with precomposition restriction
+	yoneda : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		Obj -> PSh(Obj, Hom) :=>
+		{comp_m, c} => pair({x} => Hom(x, c), {x, y, f, g} => comp_m(x, y, c, g, f))
+
+	/// Yoneda Lemma (forward): `Hom(y(c), X) -> X(c)` via evaluating at `id(c)`
+	yoneda_to : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		c : Obj, X : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, PSh.yoneda(Obj, Hom, comp_m, c), X) -> X.fst(c) :=>
+		{alpha} => alpha.fst(c, id_m(c))
+
+	/// Yoneda Lemma (backward): `X(c) -> Hom(y(c), X)` for any lawful presheaf `X`
+	yoneda_from : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		c : Obj, X : PSh(Obj, Hom)} ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, X) -> X.fst(c) ->
+		PSh.Hom(Obj, Hom, PSh.yoneda(Obj, Hom, comp_m, c), X) :=>
+		{law, xc} =>
+			pair(
+				{d, f} => X.snd(d, c, f, xc),
+				{x, y, f, g} => use_eq(law.snd(x, y, c, f, g, xc), qed)
+			)
+
+	/// Pointwise product presheaf `(X x Y)(c) = Pair(X(c), Y(c))`
+	prod : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
+		{X, Y} =>
+			pair(
+				{c} => Pair(X.fst(c), Y.fst(c)),
+				{x, y, f, p} => pair(X.snd(x, y, f, p.fst), Y.snd(x, y, f, p.snd))
+			)
+
+	fst_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, PSh.prod(Obj, Hom, X, Y), X) :=>
+		pair({_c, p} => p.fst, {_x, _y, _f, _p} => qed)
+
+	snd_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, PSh.prod(Obj, Hom, X, Y), Y) :=>
+		pair({_c, p} => p.snd, {_x, _y, _f, _p} => qed)
+
+	pair_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		Z : PSh(Obj, Hom), X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, Z, X) -> PSh.Hom(Obj, Hom, Z, Y) ->
+		PSh.Hom(Obj, Hom, Z, PSh.prod(Obj, Hom, X, Y)) :=>
+		{f, g} =>
+			pair(
+				{c, z} => pair(f.fst(c, z), g.fst(c, z)),
+				{x, y, h, z} => use_eq(f.snd(x, y, h, z), use_eq(g.snd(x, y, h, z), qed))
+			)
+
+	/// Pointwise coproduct presheaf `(X + Y)(c) = Sigma(Bool, ...)`
+	sum : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
+		{X, Y} =>
+			pair(
+				{c} => Sigma(Bool, {tag} => if (tag) { X.fst(c) } else { Y.fst(c) }),
+				{x, y, f, s} =>
+					if (s.fst) { pair(true, X.snd(x, y, f, s.snd)) }
+					else { pair(false, Y.snd(x, y, f, s.snd)) }
+			)
+
+	inl_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, X, PSh.sum(Obj, Hom, X, Y)) :=>
+		pair({_c, x} => pair(true, x), {_x, _y, _f, _v} => qed)
+
+	inr_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.Hom(Obj, Hom, Y, PSh.sum(Obj, Hom, X, Y)) :=>
+		pair({_c, y} => pair(false, y), {_x, _y, _f, _v} => qed)
+
+	/// Kripke presheaf exponential `(X => Y)(c) = {d : Obj} -> Hom(d, c) -> X(d) -> Y(d)`
+	exp : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
+		{comp_m, X, Y} =>
+			pair(
+				{c} => {d : Obj} -> Hom(d, c) -> X.fst(d) -> Y.fst(d),
+				{x, y, f, k, d, g, xd} => k(d, comp_m(d, x, y, f, g), xd)
+			)
+
+	/// Evaluation of a Kripke exponential at its current stage `c`
+	eval_at : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), c : Obj} ->
+		(PSh.exp(Obj, Hom, comp_m, X, Y)).fst(c) -> X.fst(c) -> Y.fst(c) :=>
+		{k, xc} => k(c, id_m(c), xc)
+
+	/// Dependent presheaf family `B` over `X : PSh(Obj, Hom)`
+	Fam : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} -> PSh(Obj, Hom) -> Type_1 :=>
+		{X} =>
+			Sigma(
+				{c : Obj} -> X.fst(c) -> Type_0,
+				{B} => {x : Obj, y : Obj, f : Hom(x, y), v : X.fst(y)} -> B(y, v) -> B(x, X.snd(x, y, f, v))
+			)
+
+	/// Dependent sum `Sigma_PSh(X, B)` in `PSh(Obj, Hom)`
+	sigma : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom)} ->
+		PSh.Fam(Obj, Hom, X) -> PSh(Obj, Hom) :=>
+		{B} =>
+			pair(
+				{c} => Sigma(X.fst(c), {v} => B.fst(c, v)),
+				{x, y, f, p} => pair(X.snd(x, y, f, p.fst), B.snd(x, y, f, p.fst, p.snd))
+			)
+
+	/// Dependent product `Pi_PSh(X, B)` in `PSh(Obj, Hom)` (Kripke style)
+	pi : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		{X : PSh(Obj, Hom)} -> PSh.Fam(Obj, Hom, X) -> PSh(Obj, Hom) :=>
+		{comp_m, _X, B} =>
+			pair(
+				{c} => {d : Obj, f : Hom(d, c), a : _X.fst(d)} -> B.fst(d, a),
+				{x, y, f, k, d, g, a} => k(d, comp_m(d, x, y, f, g), a)
+			)
+
+	/// Hofmann–Streicher presheaf universe at stage `c`: presheaves on the slice `C / c`
+	UnivAt : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		Obj -> Type_1 :=>
+		{comp_m, c} =>
+			Sigma(
+				{d : Obj} -> Hom(d, c) -> Type_0,
+				{T} => {e : Obj, d : Obj, g : Hom(e, d), f : Hom(d, c)} -> T(d, f) -> T(e, comp_m(e, d, c, f, g))
+			)
+
+	/// Lift any global presheaf `X : PSh(Obj, Hom)` into the Hofmann–Streicher universe at stage `c`
+	univ_lift : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		c : Obj} ->
+		PSh(Obj, Hom) -> PSh.UnivAt(Obj, Hom, comp_m, c) :=>
+		{X} => pair({d, _f} => X.fst(d), {e, d, g, _f, v} => X.snd(e, d, g, v))
+}
+
+// ---- 3. Monoidal Categories (`MonCat`) & Day Convolution (`Day`) ----
+
+/// Monoidal category data `(C, (I, (ten, ten_hom)))`
+MonCat : Type_1 :=
+	Sigma(Cat, {C} => {
+		let (Obj, rest) := C
+		let (Hom, _ops) := rest
+		Sigma(Obj, {_I} =>
+			Sigma(Obj -> Obj -> Obj, {ten} =>
+				{a1 : Obj, a2 : Obj, b1 : Obj, b2 : Obj} ->
+					Hom(a1, a2) -> Hom(b1, b2) -> Hom(ten(a1, b1), ten(a2, b2))))
+	})
+
+impl Day {
+	/// Day monoidal unit `I_Day = y(I)`
+	unit : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		Obj -> PSh(Obj, Hom) :=>
+		{comp_m, I} => PSh.yoneda(Obj, Hom, comp_m, I)
+
+	/// Day convolution tensor `(X (*) Y)(c) = exists a b. Hom(c, a (x) b) x X(a) x Y(b)`
+	tensor : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		(Obj -> Obj -> Obj) ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
+		{comp_m, ten, X, Y} =>
+			pair(
+				{c} => Sigma(Obj, {a} => Sigma(Obj, {b} => Pair(Hom(c, ten(a, b)), Pair(X.fst(a), Y.fst(b))))),
+				{x, y, f, w} => {
+					let (a, w1) := w
+					let (b, w2) := w1
+					pair(a, pair(b, pair(comp_m(x, y, ten(a, b), w2.fst, f), w2.snd)))
+				}
+			)
+
+	/// Day magic wand / linear implication `(X -* Y)(c) = forall a d. Hom(d, c (x) a) -> X(a) -> Y(d)`
+	wand : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj} -> Hom(x, x)) ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		{ten : Obj -> Obj -> Obj} ->
+		({a1 : Obj, a2 : Obj, b1 : Obj, b2 : Obj} -> Hom(a1, a2) -> Hom(b1, b2) -> Hom(ten(a1, b1), ten(a2, b2))) ->
+		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
+		{id_m, comp_m, ten, ten_hom, X, Y} =>
+			pair(
+				{c} => {a : Obj, d : Obj} -> Hom(d, ten(c, a)) -> X.fst(a) -> Y.fst(d),
+				{x, y, f, k, a, d, h, xa} =>
+					k(a, d, comp_m(d, ten(x, a), ten(y, a), ten_hom(x, y, a, a, f, id_m(a)), h), xa)
+			)
+
+	/// Introduce a Day tensor element at `ten(a, b)` from `X(a)` and `Y(b)`
+	intro : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), a : Obj, b : Obj} ->
+		X.fst(a) -> Y.fst(b) -> (Day.tensor(Obj, Hom, comp_m, ten, X, Y)).fst(ten(a, b)) :=>
+		{xa, yb} => pair(a, pair(b, pair(id_m(ten(a, b)), pair(xa, yb))))
+
+	/// Day tensor-wand elimination (modus ponens / Frame application): `(X -* Y) (*) X -> Y`
+	eval : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		ten_hom : {a1 : Obj, a2 : Obj, b1 : Obj, b2 : Obj} -> Hom(a1, a2) -> Hom(b1, b2) -> Hom(ten(a1, b1), ten(a2, b2)),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), c : Obj} ->
+		(Day.tensor(Obj, Hom, comp_m, ten, Day.wand(Obj, Hom, id_m, comp_m, ten, ten_hom, X, Y), X)).fst(c) ->
+		Y.fst(c) :=>
+		{w} => {
+			let (_a, w1) := w
+			let (b, w2) := w1
+			let (h, fg) := w2
+			fg.fst(b, c, h, fg.snd)
+		}
+
+	/// Day tensor-wand currying: `(forall c. (Z (*) X)(c) -> Y(c)) -> (forall c. Z(c) -> (X -* Y)(c))`
+	curry : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		ten_hom : {a1 : Obj, a2 : Obj, b1 : Obj, b2 : Obj} -> Hom(a1, a2) -> Hom(b1, b2) -> Hom(ten(a1, b1), ten(a2, b2)),
+		Z : PSh(Obj, Hom), X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		({c : Obj} -> (Day.tensor(Obj, Hom, comp_m, ten, Z, X)).fst(c) -> Y.fst(c)) ->
+		{c : Obj} -> Z.fst(c) -> (Day.wand(Obj, Hom, id_m, comp_m, ten, ten_hom, X, Y)).fst(c) :=>
+		{run, c, zc, a, d, h, xa} =>
+			run(d, pair(c, pair(a, pair(h, pair(zc, xa)))))
+}
