@@ -274,7 +274,8 @@
   ];
 
   // by route id, not by path: while prerendering `base` is a relative path, so a path never matches
-  const isActive = (route?: string) => !!route && page.route.id === route;
+  const isActive = (route?: string) =>
+    !!route && (page.route.id === route || (route !== "/" && !!page.route.id?.startsWith(route + "/")));
 
   // the playground is an APP surface: it owns the whole viewport below the
   // nav — no footer, no page scroll; fullscreen hides the site nav too
