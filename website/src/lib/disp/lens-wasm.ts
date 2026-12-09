@@ -51,7 +51,49 @@ export type SharedAst =
   | { tag: 'If'; cond: SharedAst; then: SharedAst; els: SharedAst }
   | { tag: 'Bin'; op: string; l: SharedAst; r: SharedAst }
   | { tag: 'List'; elems: SharedAst[] }
+  | { tag: 'Arm'; pat: string; body: SharedAst }
+  | { tag: 'Match'; scrut: SharedAst; arms: SharedAst[] }
+  | { tag: 'Stmt'; key: string; val: SharedAst }
+  | { tag: 'Block'; stmts: SharedAst[] }
   | { tag: 'Raw'; key: string }
+
+export type NodePatch =
+  | { kind: 'KeepNode'; oldNode: SharedAst }
+  | { kind: 'PatchChildren'; tag: string; meta: string[]; children: NodePatch[] }
+  | { kind: 'ReplaceNode'; oldNode: SharedAst; newNode: SharedAst }
+  | { kind: 'InsertNode'; newNode: SharedAst }
+
+export interface NodePatchSummary {
+  keptNodes: number
+  replacedNodes: number
+  insertedNodes: number
+  patchedContainers: number
+}
+
+export function summarizeNodePatch(patch: NodePatch): NodePatchSummary {
+  switch (patch.kind) {
+    case 'KeepNode':
+      return { keptNodes: 1, replacedNodes: 0, insertedNodes: 0, patchedContainers: 0 }
+    case 'ReplaceNode':
+      return { keptNodes: 0, replacedNodes: 1, insertedNodes: 0, patchedContainers: 0 }
+    case 'InsertNode':
+      return { keptNodes: 0, replacedNodes: 0, insertedNodes: 1, patchedContainers: 0 }
+    case 'PatchChildren': {
+      let keptNodes = 0
+      let replacedNodes = 0
+      let insertedNodes = 0
+      let patchedContainers = 1
+      for (const ch of patch.children) {
+        const sub = summarizeNodePatch(ch)
+        keptNodes += sub.keptNodes
+        replacedNodes += sub.replacedNodes
+        insertedNodes += sub.insertedNodes
+        patchedContainers += sub.patchedContainers
+      }
+      return { keptNodes, replacedNodes, insertedNodes, patchedContainers }
+    }
+  }
+}
 
 export type PatchAction =
   | { kind: 'Keep'; oldId: number; noteCode: number }
@@ -332,6 +374,17 @@ class LensCodec {
         return this.pair(this.str('Bin'), this.list([this.str(e.op), this.encodeAst(e.l), this.encodeAst(e.r)]))
       case 'List':
         return this.pair(this.str('List'), this.list(e.elems.map((el) => this.encodeAst(el))))
+      case 'Arm':
+        return this.pair(this.str('Arm'), this.list([this.str(e.pat), this.encodeAst(e.body)]))
+      case 'Match':
+        return this.pair(
+          this.str('Match'),
+          this.list([this.encodeAst(e.scrut), this.list(e.arms.map((a) => this.encodeAst(a)))])
+        )
+      case 'Stmt':
+        return this.pair(this.str('Stmt'), this.list([this.str(e.key), this.encodeAst(e.val)]))
+      case 'Block':
+        return this.pair(this.str('Block'), this.list(e.stmts.map((s) => this.encodeAst(s))))
       case 'Raw':
         return this.pair(this.str('Raw'), this.str(e.key))
     }
@@ -377,8 +430,54 @@ class LensCodec {
       }
       case 'List':
         return { tag: 'List', elems: this.decodeList(pay).map((el) => this.decodeAst(el)) }
+      case 'Arm': {
+        const fs = this.decodeList(pay)
+        return { tag: 'Arm', pat: this.decodeStr(fs[0]), body: this.decodeAst(fs[1]) }
+      }
+      case 'Match': {
+        const fs = this.decodeList(pay)
+        return { tag: 'Match', scrut: this.decodeAst(fs[0]), arms: this.decodeList(fs[1]).map((a) => this.decodeAst(a)) }
+      }
+      case 'Stmt': {
+        const fs = this.decodeList(pay)
+        return { tag: 'Stmt', key: this.decodeStr(fs[0]), val: this.decodeAst(fs[1]) }
+      }
+      case 'Block':
+        return { tag: 'Block', stmts: this.decodeList(pay).map((s) => this.decodeAst(s)) }
       default:
         return { tag: 'Raw', key: this.decodeStr(pay) }
+    }
+  }
+
+  decodeNodePatch(h: number): NodePatch {
+    const c = this.arena.classify(h)
+    if (c.tag !== 'fork') return { kind: 'KeepNode', oldNode: { tag: 'Leaf' } }
+    const kind = this.decodeStr(c.left)
+    const pay = c.right
+    switch (kind) {
+      case 'KeepNode':
+        return { kind: 'KeepNode', oldNode: this.decodeAst(pay) }
+      case 'PatchChildren': {
+        const fs = this.decodeList(pay)
+        const tag = this.decodeStr(fs[0])
+        const rawMeta = this.decodeList(fs[1])
+        const meta =
+          tag === 'Lam'
+            ? rawMeta[0] !== undefined
+              ? this.decodeList(rawMeta[0]).map((p) => this.decodeStr(p))
+              : []
+            : rawMeta.map((m) => this.decodeStr(m))
+        const children = this.decodeList(fs[2]).map((ch) => this.decodeNodePatch(ch))
+        return { kind: 'PatchChildren', tag, meta, children }
+      }
+      case 'ReplaceNode': {
+        const fs = this.decodeList(pay)
+        return { kind: 'ReplaceNode', oldNode: this.decodeAst(fs[0]), newNode: this.decodeAst(fs[1]) }
+      }
+      case 'InsertNode':
+        return { kind: 'InsertNode', newNode: this.decodeAst(pay) }
+      default:
+        return { kind: 'KeepNode', oldNode: this.decodeAst(pay) }
     }
   }
 
@@ -465,6 +564,12 @@ export interface LensWasmEngine {
     viewItems: readonly ViewItemMeta[]
   ): { plan: PatchAction[]; elapsedMs: number }
   verifyGetPut(canonItems: readonly CanonItemMeta[]): { ok: boolean; elapsedMs: number }
+  retentivePutNode(
+    style: StyleProfile,
+    oldNode: SharedAst,
+    newNode: SharedAst
+  ): { patch: NodePatch; elapsedMs: number }
+  verifyNodeGetPut(node: SharedAst): { ok: boolean; elapsedMs: number }
   normalizeAst(expr: SharedAst): SharedAst
   applyStyleAst(style: StyleProfile, expr: SharedAst): SharedAst
 }
@@ -496,6 +601,19 @@ export function createLensWasmFromBytes(bytes: Uint8Array | ArrayBuffer): LensWa
       const t0 = performance.now()
       const enc = codec.list(canonItems.map((c) => codec.encodeCanonItem(c, norm)))
       const okH = rt.call('verify_get_put', enc)
+      return { ok: codec.decodeBool(okH), elapsedMs: performance.now() - t0 }
+    },
+    retentivePutNode(style, oldNode, newNode) {
+      const t0 = performance.now()
+      const stH = codec.encodeStyle(style)
+      const oldH = codec.encodeAst(oldNode)
+      const newH = codec.encodeAst(newNode)
+      const patchH = rt.call('retentive_put_node', stH, oldH, newH)
+      return { patch: codec.decodeNodePatch(patchH), elapsedMs: performance.now() - t0 }
+    },
+    verifyNodeGetPut(node) {
+      const t0 = performance.now()
+      const okH = rt.call('verify_node_get_put', codec.encodeAst(node))
       return { ok: codec.decodeBool(okH), elapsedMs: performance.now() - t0 }
     },
     normalizeAst(expr) {
