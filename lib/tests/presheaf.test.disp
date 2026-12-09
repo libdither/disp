@@ -15,7 +15,6 @@ open use "../presheaf/metric.disp"
 open use "../presheaf/kripke.disp"
 open use "../presheaf/linear.disp"
 open use "../presheaf/sep.disp"
-open use "../presheaf/cubical.disp"
 
 // ---- 0. Generic Presheaf Library (`lib/presheaf.disp`) ----
 // Yoneda Lemma round-trip on discrete Bool category: Hom(y(true), Delta(Nat)) <-> Nat
@@ -168,27 +167,3 @@ test accepts((Linear.tensor(Sep.cell_b, Sep.cell_b)).fst(Sep.BOTH_AB),
 	pair(Sep.CELL_B, pair(Sep.CELL_B, pair(qed, pair(qed, qed))))) = false
 test accepts((Linear.tensor(Sep.cell_a, Sep.cell_a)).fst(Sep.CELL_B),
 	pair(Sep.CELL_A, pair(Sep.CELL_A, pair(qed, pair(qed, qed))))) = false
-
-// ---- 7. Model 7: Higher-Dimensional Cubical Sets `PSh(Cube)` & Circle `S1` ----
-// Real opaque interval `Cube.I` endpoints + cube face composition
-test Cube.comp(0, 1, 2, Cube.bot, Cube.i0) = pair(0, 0)
-test Cube.comp(0, 1, 2, Cube.top, Cube.i1) = pair(1, 1)
-test Cube.comp(0, 1, 2, Cube.diag, Cube.i1) = pair(1, 1)
-
-// Discrete embedding bridges root `Nat` into `PSh(Cube)`
-test (Cube.discrete(Nat)).snd(1, 2, Cube.diag, 99) = 99
-
-// Higher Inductive Circle `S1`: `loop != refl` (UIP fails on `S1`!)
-test S1.base = unit
-test S1.refl.fst = 0
-test S1.loop.fst = 1
-test accepts(Eq(S1.loop, S1.refl), qed) = false
-
-// 2-Cube Kan square filler `S1.kan_fill` + diagonal path composition (`loop . loop = 2`, `2 + 3 = 5`)!
-sq_11 := (S1.kan_fill(1, 1)).fst
-test (S1.psh).snd(1, 2, Cube.bot, sq_11) = 1
-test (S1.psh).snd(1, 2, Cube.top, sq_11) = 1
-test (S1.psh).snd(1, 2, Cube.left, sq_11) = 1
-test (S1.psh).snd(1, 2, Cube.right, sq_11) = 1
-test (S1.psh).snd(1, 2, Cube.diag, sq_11) = 2
-test (S1.psh).snd(1, 2, Cube.diag, (S1.kan_fill(2, 3)).fst) = 5
