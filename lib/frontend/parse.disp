@@ -130,34 +130,56 @@ raw let read_decl_name := {toks} =>
 	if (peek_k(toks) != "id") { pair("Err", "expected declaration name") }
 	else { pair("Ok", read_dotted_tail(peek_t(toks), toks.tail)) }
 
-/// Parse 2+ comma-separated names inside `let (a, b, ...) := ...`.
-raw let rec read_pair_names := {toks, acc_rev} =>
-	if (peek_k(toks) != "id") { pair("Err", "expected identifier in pair destructuring") }
+/// Parse 1+ comma-separated binders (identifiers or nested tuple patterns `(a, b)`) up to `)`.
+raw let rec read_pair_names := {toks, acc_rev} => {
+	let r_elem :=
+		if (is_sym(toks, "(")) {
+			let r_sub := read_pair_names(toks.tail, [])
+			if (r_sub.fst != "Ok") { r_sub }
+			else { pair("Ok", pair(pair("Tup", r_sub.snd.fst), r_sub.snd.snd)) }
+		} else if (peek_k(toks) == "id") {
+			pair("Ok", pair(peek_t(toks), toks.tail))
+		} else {
+			pair("Err", "expected identifier in pair destructuring")
+		}
+	if (r_elem.fst != "Ok") { r_elem }
 	else {
-		let acc1 := cons(peek_t(toks), acc_rev)
-		let t1 := toks.tail
+		let (slot, t1) := r_elem.snd
+		let acc1 := cons(slot, acc_rev)
 		if (is_sym(t1, ",")) { read_pair_names(t1.tail, acc1) }
 		else if (is_sym(t1, ")")) { pair("Ok", pair(p_rev(acc1), t1.tail)) }
 		else { pair("Err", "expected ',' or ')' in pair destructuring") }
 	}
+}
 
-/// Expand N-ary right-nested pair destructuring `let (a, b, ...) := v_e; body_e`
-/// matching `src/parse.ts:emitPairBindings` bit-for-bit (`__pair_tmp`, `.snd` chain, `.fst` on non-last).
+/// Expand N-ary (and nested tuple) pair destructuring `let (a, (b, c)) := v_e; body_e`
+/// matching `src/parse.ts:emitPairBindings` bit-for-bit on flat patterns (`__pair_tmp`, `.snd` chain, `.fst` on non-last).
+raw let is_tup_slot := {slot} => is_fork(slot) && slot.fst == "Tup"
+
 raw let rec wrap_let_pair_slots := {nms, cur_e, body_e} =>
 	if (nms.is_nil) { body_e }
 	else if (nms.tail.is_nil) {
-		if (nms.head == "_") { body_e } else { pair("Let", pair(nms.head, pair(cur_e, body_e))) }
+		let s := nms.head
+		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, cur_e, body_e) }
+		else if (s == "_") { body_e }
+		else { pair("Let", pair(s, pair(cur_e, body_e))) }
 	} else {
 		let rest_body := wrap_let_pair_slots(nms.tail, pair("Field", pair(cur_e, "snd")), body_e)
-		if (nms.head == "_") { rest_body }
-		else { pair("Let", pair(nms.head, pair(pair("Field", pair(cur_e, "fst")), rest_body))) }
+		let s := nms.head
+		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, pair("Field", pair(cur_e, "fst")), rest_body) }
+		else if (s == "_") { rest_body }
+		else { pair("Let", pair(s, pair(pair("Field", pair(cur_e, "fst")), rest_body))) }
 	}
 
 raw let wrap_let_pairs := {nms, v_e, body_e} =>
 	if (nms.is_nil) { body_e }
 	else if (nms.tail.is_nil) {
-		if (nms.head == "_") { body_e } else { pair("Let", pair(nms.head, pair(v_e, body_e))) }
-	} else if (nms.tail.tail.is_nil) {
+		let s := nms.head
+		if (is_tup_slot(s)) {
+			pair("Let", pair("__pair_tmp", pair(v_e, wrap_let_pair_slots(s.snd, pair("Var", "__pair_tmp"), body_e))))
+		} else if (s == "_") { body_e }
+		else { pair("Let", pair(s, pair(v_e, body_e))) }
+	} else if (nms.tail.tail.is_nil && not(is_tup_slot(nms.head)) && not(is_tup_slot(nms.tail.head))) {
 		pair("LetPair", pair(pair(nms.head, nms.tail.head), pair(v_e, body_e)))
 	} else {
 		pair("Let", pair("__pair_tmp", pair(v_e, wrap_let_pair_slots(nms, pair("Var", "__pair_tmp"), body_e))))
@@ -974,10 +996,20 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 						if (rp.fst != "Ok") { rp }
 						else {
 							let (fnms, ftys) := split_named_fields(rp.snd.fst)
-							pair("Ok", pair(pair(pair("Named", pair(vnm, fnms)), ftys), rp.snd.snd))
+							let rem_f := rp.snd.snd
+							if (is_sym(rem_f, "->")) {
+								let r_ret := p_go(5, t, t, rem_f.tail)
+								if (r_ret.fst != "Ok") { r_ret }
+								else {
+									let eff_hdr := pair("EffOp", pair(vnm, pair(fnms, r_ret.snd.fst)))
+									pair("Ok", pair(pair(eff_hdr, ftys), r_ret.snd.snd))
+								}
+							} else {
+								pair("Ok", pair(pair(pair("Named", pair(vnm, fnms)), ftys), rem_f))
+							}
 						}
 					} else {
-						let rt := p_go(0, t, t, t2)
+						let rt := p_go(5, t, t, t2)
 						if (rt.fst != "Ok") { rt }
 						else { pair("Ok", pair(pair(vnm, [rt.snd.fst]), rt.snd.snd)) }
 					}

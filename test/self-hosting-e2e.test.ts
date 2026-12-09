@@ -59,8 +59,13 @@ const RAW_LIB_CORPUS = [
 ]
 
 const CHECKED_LIB_PARSE_CORPUS = [
-  "lib/base.disp",
+  "core/primitives.disp",
+  "core/eff.disp",
+  "core/sym_machine.disp",
+  "core/kernel.disp",
+  "lib/surface_core.disp",
   "lib/surface.disp",
+  "lib/base.disp",
   "lib/either.disp",
   "lib/result.disp",
   "lib/cmp.disp",
@@ -84,7 +89,7 @@ afterAll(() => {
 })
 
 describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", () => {
-  it("Milestone 1: native Disp frontend compiles all 23 raw lib/ modules with export parity + parses 9 checked lib/ modules", () => {
+  it("Milestone 1: native Disp frontend compiles all 23 raw lib/ modules with export parity + parses 14 checked core/ & lib/ modules", () => {
     const s = wasmEvalBackend.createSession()
     try {
       const sess = s as unknown as Session<Tree>
@@ -183,6 +188,36 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
       )
       expect(cycRes.status).toBe(1)
       expect(cycRes.stderr).toContain("import cycle:")
+
+      // Real `--verify` typechecking in standalone Rust: accepts valid annotations, rejects ill-typed ones
+      const goodAnn = join(dir, "good_ann.disp")
+      const badAnn = join(dir, "bad_ann.disp")
+      const preludeAbs = resolve("lib/prelude.disp")
+      writeFileSync(
+        goodAnn,
+        `open use raw "${preludeAbs}"\nNatP := {n} => is_zero(n) || is_fork(n)\nBoolP := {b} => b == true || b == false\nval_n : NatP := 3\nval_b : BoolP := true\n`,
+        "utf8",
+      )
+      writeFileSync(
+        badAnn,
+        `open use raw "${preludeAbs}"\nNatP := {n} => is_zero(n) || is_fork(n)\nbad_n : NatP := false\n`,
+        "utf8",
+      )
+      const verOk = execFileSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", goodAnn],
+        { encoding: "utf8" },
+      )
+      expect(verOk).toContain(`disp-native: OK ${goodAnn}`)
+      expect(verOk).toContain("verified=true")
+
+      const verBad = spawnSync(
+        WASM_CLI_BIN,
+        ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", badAnn],
+        { encoding: "utf8" },
+      )
+      expect(verBad.status).toBe(1)
+      expect(verBad.stderr).toContain("verification failed: bad_n")
 
       // Also compile a real stdlib module (`lib/option.disp`) directly in standalone Rust with `--raw`
       const outLib = execFileSync(
@@ -421,6 +456,32 @@ test nat_lt(sandbox_opt_ops, sandbox_base_ops) = true
       const cachedFile = join(cacheDir, "proj_elim_demo.flywheel")
       expect(existsSync(cachedFile)).toBe(true)
       expect(readFileSync(cachedFile, "utf8")).toBe("ops=17->1,verified=true")
+
+      // Part C: Optimize a REAL `.disp` source file from disk via `parse_disp_source` + `extract_fo_mod`
+      //         + `fo_opt_mod` + verified `Fo.compile_mod` + `Wasm.exec_tree` — 100% pure Disp in Rust!
+      const realDispSrc = join(dir, "redundant_target.disp")
+      writeFileSync(
+        realDispSrc,
+        `raw my_redundant_fn := {x} => {\n\tlet dead := pair(t, t)\n\tpair_fst(pair(pair_snd(pair(t, x)), dead))\n}\n`,
+        "utf8",
+      )
+      const fileOut = execFileSync(
+        WASM_CLI_BIN,
+        [
+          "disp-io",
+          dagPath,
+          `--allow-read=${dir}`,
+          `--allow-write=${cacheDir}`,
+          "--",
+          cacheDir,
+          realDispSrc,
+          "my_redundant_fn",
+        ],
+        { encoding: "utf8" },
+      )
+      expect(fileOut).toContain("flywheel[disp]: OPTIMIZED my_redundant_fn (ops=17->1,verified=true)")
+      expect(fileOut).toContain("flywheel[disp]: CACHE HIT my_redundant_fn (ops=17->1,verified=true)")
+      expect(readFileSync(join(cacheDir, "my_redundant_fn.flywheel"), "utf8")).toBe("ops=17->1,verified=true")
     },
     120_000,
   )
