@@ -236,7 +236,8 @@ function compactSimpleLambdas(toks: Tok[]): Tok[] {
     const tk = toks[i]
     if (tk.t === "punct" && tk.v === "{") {
       const close = findMatchingClose(toks, i, "{", "}")
-      if (close > i + 1 && close + 1 < toks.length && toks[close + 1].t === "punct" && toks[close + 1].v === "=>") {
+      const afterClose = close > i + 1 ? toks[close + 1] : undefined
+      if (afterClose && afterClose.t === "punct" && afterClose.v === "=>") {
         // Check that inside `{ ... }` is ONLY `id (, id)*` (no `:`, no `nl`, no nested `{}`)
         let simple = true
         const params: Tok[] = []
@@ -276,7 +277,11 @@ function expandSimpleLambdas(toks: Tok[]): Tok[] {
     const tk = toks[i]
     if (tk.t === "punct" && tk.v === "\\") {
       let j = i + 1
-      while (j < toks.length && !(toks[j].t === "punct" && toks[j].v === "->")) j++
+      while (j < toks.length) {
+        const cur = toks[j]
+        if (cur.t === "punct" && cur.v === "->") break
+        j++
+      }
       if (j < toks.length) {
         out.push({ t: "punct", v: "{" })
         for (let k = i + 1; k < j; k++) out.push(toks[k])
@@ -364,17 +369,21 @@ function compactSimpleIfs(toks: Tok[]): Tok[] {
   let i = 0
   while (i < toks.length) {
     const tk = toks[i]
-    if (tk.t === "kw" && tk.v === "if" && i + 1 < toks.length && toks[i + 1].t === "punct" && toks[i + 1].v === "(") {
+    const nextTk = toks[i + 1]
+    if (tk.t === "kw" && tk.v === "if" && nextTk && nextTk.t === "punct" && nextTk.v === "(") {
       const cEnd = findMatchingClose(toks, i + 1, "(", ")")
-      if (cEnd > i + 2 && cEnd + 1 < toks.length && toks[cEnd + 1].t === "punct" && toks[cEnd + 1].v === "{") {
+      const tOpen = cEnd > i + 2 ? toks[cEnd + 1] : undefined
+      if (tOpen && tOpen.t === "punct" && tOpen.v === "{") {
         const tEnd = findMatchingClose(toks, cEnd + 1, "{", "}")
+        const elseTk = tEnd > cEnd + 2 ? toks[tEnd + 1] : undefined
+        const eOpen = tEnd > cEnd + 2 ? toks[tEnd + 2] : undefined
         if (
-          tEnd > cEnd + 2 &&
-          tEnd + 2 < toks.length &&
-          toks[tEnd + 1].t === "kw" &&
-          toks[tEnd + 1].v === "else" &&
-          toks[tEnd + 2].t === "punct" &&
-          toks[tEnd + 2].v === "{"
+          elseTk &&
+          elseTk.t === "kw" &&
+          elseTk.v === "else" &&
+          eOpen &&
+          eOpen.t === "punct" &&
+          eOpen.v === "{"
         ) {
           const eEnd = findMatchingClose(toks, tEnd + 2, "{", "}")
           const after = eEnd > 0 ? toks[eEnd + 1] : undefined
@@ -705,14 +714,16 @@ function applyDenseSigils(toks: Tok[]): Tok[] {
   for (let i = 0; i < toks.length; i++) {
     const tk = toks[i]
     // Multi-word sequences first
+    const tk1 = toks[i + 1]
+    const tk2 = toks[i + 2]
     if (
       tk.t === "kw" && tk.v === "open" &&
-      toks[i + 1]?.t === "kw" && toks[i + 1].v === "use" &&
-      toks[i + 2]?.t === "id" && toks[i + 2].v === "raw"
+      tk1 && tk1.t === "kw" && tk1.v === "use" &&
+      tk2 && tk2.t === "id" && tk2.v === "raw"
     ) {
       out.push({ t: "punct", v: "&r" }); i += 2; continue
     }
-    if (tk.t === "kw" && tk.v === "open" && toks[i + 1]?.t === "kw" && toks[i + 1].v === "use") {
+    if (tk.t === "kw" && tk.v === "open" && tk1 && tk1.t === "kw" && tk1.v === "use") {
       out.push({ t: "punct", v: "&u" }); i += 1; continue
     }
     if (tk.t === "id") {
