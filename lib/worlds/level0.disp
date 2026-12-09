@@ -1,0 +1,8 @@
+// Contextual world overlay: Predicative Level-0 World (`World.level0`).
+// Exporting `type_world` activates `World.level0` enforcement on every annotation
+// and `as(T, v)` in any module that opens this overlay alongside `surface.disp`.
+// lint-allow-file(no-trivial-alias, require-export-annotation)
+open use "../surface.disp"
+open use "../worlds.disp"
+
+raw type_world := World.level0

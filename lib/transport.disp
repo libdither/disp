@@ -1,0 +1,159 @@
+// ============================================================================
+// Open Univalent Representation Transport (`lib/transport.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Defines open observational families (`RelType`, `RelEquiv`, `IsTransport`)
+// directly over real `Type_0` types — zero Tarski codes, zero axioms, zero
+// kernel changes. Any type family `F : Type_0 -> RelType` satisfying the
+// predicate `IsTransport(F)` transports values, curried functions, and whole
+// records across any `Equiv(A, B)` in one `Transport.coe` / `Transport.coe_inv` call.
+open use "surface.disp"
+open use "base.disp"
+open use "eq.disp"
+
+/// Real `Type_0` carrier paired with its observational equality relation
+RelType : Type_1 := Sigma(Type_0, {A} => A -> A -> Type_0)
+
+impl RelType {
+	/// Discrete `RelType` from any `Type_0` (uses intensional `Eq`)
+	eq : Type_0 -> RelType := {A} => pair(A, {x, y} => Eq(x, y))
+
+	/// Componentwise observational pair / record `RelType`
+	pair : RelType -> RelType -> RelType := {A, B} =>
+		pair(Pair(A.fst, B.fst), {p, q} => Pair(A.snd(p.fst, q.fst), B.snd(p.snd, q.snd)))
+
+	/// Pointwise observational function `RelType` (FunExt by construction!)
+	fn : Type_0 -> RelType -> RelType := {A, B} =>
+		pair(A -> B.fst, {f, g} => {a : A} -> B.snd(f(a), g(a)))
+}
+
+/// Equivalence between two `RelType`s up to their observational equalities
+RelEquiv : RelType -> RelType -> Type_0 := {A, B} =>
+	Sigma(A.fst -> B.fst, {f} =>
+		Sigma(B.fst -> A.fst, {g} =>
+			Pair({a : A.fst} -> A.snd(g(f(a)), a), {b : B.fst} -> B.snd(f(g(b)), b))))
+
+/// Predicate on open type families `F : Type_0 -> RelType`: `F` respects `Equiv`!
+IsTransport : (Type_0 -> RelType) -> Type_1 :=
+	{F} => {A : Type_0, B : Type_0} -> Equiv(A, B) -> RelEquiv(F(A), F(B))
+
+impl Transport {
+	/// Force an `Eq` witness into `ctx.env` before entering a `Pi` or `Pair` codomain
+	raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+	/// Identity transport: `F(X) = RelType.eq(X)`
+	id : IsTransport(RelType.eq) := {_A, _B, e} => e
+
+	/// Constant transport for any discrete `Type_0`
+	const_eq : {C : Type_0} -> IsTransport({_X} => RelType.eq(C)) :=
+		{_C, _A, _B, _e} => pair({x} => x, pair({x} => x, pair({_a} => qed, {_b} => qed)))
+
+	/// Functorial pair combinator on `IsTransport` proofs
+	// lint-allow(require-export-annotation)
+	raw pair := {pfF, pfG, A, B, e} => {
+		let (to1, from1, li1, ri1) := pfF(A, B, e)
+		let (to2, from2, li2, ri2) := pfG(A, B, e)
+		pair(
+			{p} => pair(to1(p.fst), to2(p.snd)),
+			pair(
+				{q} => pair(from1(q.fst), from2(q.snd)),
+				pair(
+					{p} => pair(li1(p.fst), li2(p.snd)),
+					{q} => pair(ri1(q.fst), ri2(q.snd))
+				)
+			)
+		)
+	}
+
+	/// Functorial curried function combinator `X -> F(X)` on `IsTransport` proofs (works to arbitrary arity!)
+	// lint-allow(require-export-annotation)
+	raw fn_raw := {pfF, A, B, e} => {
+		let (to1, from1, li1, ri1) := e
+		let (to2, from2, li2, ri2) := pfF(A, B, e)
+		pair(
+			{f, b} => to2(f(from1(b))),
+			pair(
+				{g, a} => from2(g(to1(a))),
+				pair(
+					{f, a} => use_eq(li1(a), li2(f(a))),
+					{g, b} => use_eq(ri1(b), ri2(g(b)))
+				)
+			)
+		)
+	}
+
+	/// Typed `IsTransport` combinator for `X -> F(X)`
+	fn : {F : Type_0 -> RelType} ->
+		IsTransport(F) -> IsTransport({X} => RelType.fn(X, F(X))) :=
+		{_F, pfF} => Transport.fn_raw(pfF)
+
+	/// Typed `IsTransport` combinator for `C -> F(X)`
+	fn_const : {C : Type_0, F : Type_0 -> RelType} ->
+		IsTransport(F) -> IsTransport({X} => RelType.fn(C, F(X))) :=
+		{_C, _F, pfF, A, B, e} => {
+			let (to2, from2, li2, ri2) := pfF(A, B, e)
+			pair(
+				{f, c} => to2(f(c)),
+				pair(
+					{g, c} => from2(g(c)),
+					pair(
+						{f, c} => li2(f(c)),
+						{g, c} => ri2(g(c))
+					)
+				)
+			)
+		}
+
+	/// Generic computational transport forward along any `IsTransport(F)` and `Equiv(A, B)`
+	coe : {F : Type_0 -> RelType} -> IsTransport(F) ->
+		{A : Type_0, B : Type_0} -> Equiv(A, B) -> (F(A)).fst -> (F(B)).fst :=
+		{_F, pfF, A, B, e, x} => (pfF(A, B, e)).fst(x)
+
+	/// Generic computational transport backward along any `IsTransport(F)` and `Equiv(A, B)`
+	coe_inv : {F : Type_0 -> RelType} -> IsTransport(F) ->
+		{A : Type_0, B : Type_0} -> Equiv(A, B) -> (F(B)).fst -> (F(A)).fst :=
+		{_F, pfF, A, B, e, y} => (pfF(A, B, e)).snd.fst(y)
+
+	/// Generic observational left-inverse law: `coe_inv(coe(x)) ~ x` in `F(A)`
+	linv : {F : Type_0 -> RelType} -> {pfF : IsTransport(F)} ->
+		{A : Type_0, B : Type_0, e : Equiv(A, B), x : (F(A)).fst} ->
+		(F(A)).snd(Transport.coe_inv(F, pfF, A, B, e, Transport.coe(F, pfF, A, B, e, x)), x) :=
+		{_F, pfF, A, B, e, x} => (pfF(A, B, e)).snd.snd.fst(x)
+
+	/// Generic observational right-inverse law: `coe(coe_inv(y)) ~ y` in `F(B)`
+	rinv : {F : Type_0 -> RelType} -> {pfF : IsTransport(F)} ->
+		{A : Type_0, B : Type_0, e : Equiv(A, B), y : (F(B)).fst} ->
+		(F(B)).snd(Transport.coe(F, pfF, A, B, e, Transport.coe_inv(F, pfF, A, B, e, y)), y) :=
+		{_F, pfF, A, B, e, y} => (pfF(A, B, e)).snd.snd.snd(y)
+}
+
+// ---- Reusable Open Structure Families (`UnaryF`, `BinaryF`, `MonoidRecF`, `BoolAlgF`) ----
+
+/// Unary endomorphism family `X -> X`
+UnaryF : Type_0 -> RelType := {X} => RelType.fn(X, RelType.eq(X))
+
+/// Binary operation family `X -> X -> X`
+BinaryF : Type_0 -> RelType := {X} => RelType.fn(X, UnaryF(X))
+
+/// Monoid operations record family `{ zero : X, op : X -> X -> X }`
+MonoidRecF : Type_0 -> RelType := {X} => RelType.pair(RelType.eq(X), BinaryF(X))
+
+/// Boolean/bit algebra record family `{ unit : X, flip : X -> X, meet : X -> X -> X }`
+BoolAlgF : Type_0 -> RelType := {X} => RelType.pair(RelType.eq(X), RelType.pair(UnaryF(X), BinaryF(X)))
+
+impl UnaryF {
+	tr : IsTransport(UnaryF) := Transport.fn_raw(Transport.id)
+}
+
+impl BinaryF {
+	tr : IsTransport(BinaryF) := Transport.fn_raw(UnaryF.tr)
+}
+
+impl MonoidRecF {
+	tr : IsTransport(MonoidRecF) := Transport.pair(Transport.id, BinaryF.tr)
+}
+
+impl BoolAlgF {
+	tr : IsTransport(BoolAlgF) := Transport.pair(Transport.id, Transport.pair(UnaryF.tr, BinaryF.tr))
+}

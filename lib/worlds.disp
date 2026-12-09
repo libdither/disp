@@ -1,31 +1,13 @@
 // ============================================================================
-// Sub-Universes & Worlds: SetType_0 (h-sets), TotalType_0, FinType (finite)
-// lint-allow-file(no-tree-type, prefer-impl-namespace)
+// Sub-Universes & Contextual Type Worlds (`lib/worlds.disp`)
+// lint-allow-file(no-tree-type)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 open use "surface.disp"
 open use "base.disp"
 open use "data.disp"
-
-// ---- Decidable structural equality on `Unit`, `Bool`, `Nat` ----
-
-unit_eq : Unit -> Unit -> Bool := {_x, _y} => true
-bool_eq : Bool -> Bool -> Bool := {x, y} => if (x) { y } else { not(y) }
-
-rec nat_eq : Nat -> Nat -> Bool := {a, b} =>
-	if (is_zero(a)) { is_zero(b) }
-	else if (is_zero(b)) { false }
-	else { nat_eq(nat_pred(a), nat_pred(b)) }
-
-rec nat_eq_refl : {x : Nat} -> Eq(nat_eq(x, x), true) :=>
-	if (is_zero(x)) { t } else { nat_eq_refl(nat_pred(x)) }
-
-rec nat_eq_sound : {x : Nat, y : Nat} -> Eq(nat_eq(x, y), true) -> Eq(x, y) :=>
-	if (is_zero(x)) {
-		if (is_zero(y)) { {_e} => t } else { {_e} => t }
-	}
-	else if (is_zero(y)) { {_e} => t }
-	else { {e} => seq(nat_eq_sound(nat_pred(x), nat_pred(y), e), t) }
+open use "eq.disp"
+open use "cert.disp"
 
 // ---- HSet: h-sets with decidable, sound equality ----
 
@@ -34,29 +16,33 @@ HSet : Type_1 :=
 		Sigma(A -> A -> Bool, {eq} =>
 			Pair({x : A} -> Eq(eq(x, x), true), {x : A, y : A} -> Eq(eq(x, y), true) -> Eq(x, y))))
 
-set_unit : HSet :=
-	pair(Unit, pair(unit_eq, pair({_x} => t, {x, y} =>
-		triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))))
+impl HSet {
+	unit : HSet :=
+		pair(Unit, pair(Unit.eq, pair({_x} => t, {x, y} =>
+			triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))))
 
-set_bool : HSet :=
-	pair(Bool, pair(bool_eq, pair({x} => if (x) { t } else { t }, {x, y} =>
-		if (x) { if (y) { {_e} => t } else { {_e} => t } }
-		else { if (y) { {_e} => t } else { {_e} => t } })))
+	bool : HSet :=
+		pair(Bool, pair(Bool.eq, pair({x} => if (x) { t } else { t }, {x, y} =>
+			if (x) { if (y) { {_e} => t } else { {_e} => t } }
+			else { if (y) { {_e} => t } else { {_e} => t } })))
 
-set_nat : HSet :=
-	pair(Nat, pair(nat_eq, pair(nat_eq_refl, nat_eq_sound)))
+	nat : HSet :=
+		pair(Nat, pair(Nat.eq, pair(Nat.eq_refl, Nat.eq_sound)))
+}
 
 // ---- TotalPred: decidable tree-predicate types ----
 
 TotalPred : Type_0 := Tree -> Bool
 
-total_as_type : TotalPred -> Type_0 := {P} => Data(P)
-total_bool : TotalPred := Bool
-total_nat : TotalPred := Nat
+impl TotalPred {
+	as_type : TotalPred -> Type_0 := {P} => Data(P)
+	bool : TotalPred := Bool
+	nat : TotalPred := Nat
+}
 
 // ---- FinType: finite enumerable types with exhaustiveness proof ----
 
-rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
+let rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
 	triage(false, {_c} => false, {hd, tl} => if (hd == x) { true } else { list_mem(tl, x) }, xs)
 
 /// A finite type carries a decidable carrier predicate `P`, an explicit list `xs : ListP(P)`,
@@ -65,30 +51,322 @@ FinType : Type_0 :=
 	Sigma(Tree -> Bool, {P} =>
 		Sigma(ListP(P), {xs} => {x : Data(P)} -> Eq(list_mem(xs, x), true)))
 
-fin_unit : FinType := pair(Unit, pair([t], {x} => triage(t, {_c} => t, {_l, _r} => t, x)))
-fin_bool : FinType := pair(Bool, pair([false, true], {x} => if (x) { t } else { t }))
+impl FinType {
+	let list_all : (Tree -> Bool) -> Tree -> Bool :=
+		{prop} => fix({self, xs} =>
+			triage(true, {_c} => true, {hd, tl} => if (prop(hd)) { self(tl) } else { false }, xs))
 
-list_all : (Tree -> Bool) -> Tree -> Bool :=
-	{prop} => fix({self, xs} =>
-		triage(true, {_c} => true, {hd, tl} => if (prop(hd)) { self(tl) } else { false }, xs))
+	let list_any : (Tree -> Bool) -> Tree -> Bool :=
+		{prop} => fix({self, xs} =>
+			triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
 
-list_any : (Tree -> Bool) -> Tree -> Bool :=
-	{prop} => fix({self, xs} =>
-		triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
+	unit : FinType := pair(Unit, pair([t], {x} => triage(t, {_c} => t, {_l, _r} => t, x)))
+	bool : FinType := pair(Bool, pair([false, true], {x} => if (x) { t } else { t }))
 
-list_all_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_all)
-list_any_c : (Tree -> Bool) -> Tree -> Bool := as((Tree -> Bool) -> Tree -> Bool, list_any)
+	all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+		let (xs, _exh) := F.snd
+		as((Tree -> Bool) -> Tree -> Bool, list_all)(prop, xs)
+	}
 
-fin_all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
-	let (xs, _exh) := F.snd
-	list_all_c(prop, xs)
-}
-fin_exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
-	let (xs, _exh) := F.snd
-	list_any_c(prop, xs)
+	exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+		let (xs, _exh) := F.snd
+		as((Tree -> Bool) -> Tree -> Bool, list_any)(prop, xs)
+	}
 }
 
 /// Pure, total, and finite function worlds
 PureFn : Type_0 -> Type_0 -> Type_0 := {A, B} => A -> B
 TotalFn : TotalPred -> TotalPred -> Type_0 := {P, Q} => Data(P) -> Data(Q)
 FinFn : FinType -> FinType -> Type_0 := {F, G} => Data(F.fst) -> Data(G.fst)
+
+// ---- Predicate-Defined Contextual Type Universes (direct on real `Type_0` trees, zero codes!) ----
+
+/// A contextual type world is a decidable predicate directly over real disp type trees
+World : Type_0 := Tree -> Bool
+
+impl World {
+	raw let PI_TAG    := (Unit -> Unit).fst
+	raw let SIGMA_TAG := Pair(Unit, Unit).fst
+	raw let EQ_TAG    := Eq(unit, unit).fst
+	raw let UNIV_TAG  := Type_0.fst
+	raw let W_TAG     := W(Unit, {_x} => Empty).fst
+
+	raw let is_sealed := {tag, T} =>
+		if (is_fork(T)) {
+			let (hd, body) := T
+			is_fork(body) && is_leaf(body.fst) && hd == tag
+		}
+		else { false }
+
+	raw let sealed_dat := {T} => { let (_, body) := T; body.snd }
+
+	/// Depth-saving internal helpers (keep all world predicates within default `CHECK_DEPTH = 5`)
+	let w_and : Bool -> Bool -> Bool := {a, b} => if (a) { b } else { false }
+	let k_or_true : Tree -> Bool -> Bool := {fk, b} => triage(b, {_c} => true, {_l, _r} => true, fk)
+
+	let data_allow_non_sigma : Tree -> Tree -> Bool := {tag, b_tag} =>
+		triage(
+			if (tag == PI_TAG) { false }
+			else if (tag == UNIV_TAG) { false }
+			else if (tag == W_TAG) { false }
+			else { tag != SIGMA_TAG },
+			{_c} => true, {_l, _r} => true, b_tag)
+
+	let data_is_k_sigma : Tree -> Tree -> Tree -> Bool := {tag, b_tag, fk} =>
+		triage(
+			triage(tag == SIGMA_TAG, {_c} => false, {_l, _r} => false, fk),
+			{_c} => false, {_l, _r} => false, b_tag)
+
+	let level0_is_rec_hdr : Tree -> Tree -> Bool := {tag, b_tag} =>
+		triage(
+			if (tag == PI_TAG) { true } else if (tag == SIGMA_TAG) { true } else { tag == W_TAG },
+			{_c} => false, {_l, _r} => false, b_tag)
+
+	let level0_allow_other : Tree -> Tree -> Bool := {tag, b_tag} =>
+		triage(
+			if (tag == UNIV_TAG) { false }
+			else if (tag == PI_TAG) { false }
+			else if (tag == SIGMA_TAG) { false }
+			else { tag != W_TAG },
+			{_c} => true, {_l, _r} => true, b_tag)
+
+	let pure_is_rec_hdr : Tree -> Tree -> Bool := {tag, b_tag} =>
+		triage(
+			if (tag == PI_TAG) { true } else { tag == SIGMA_TAG },
+			{_c} => false, {_l, _r} => false, b_tag)
+
+	let pure_allow_other : Tree -> Tree -> Bool := {tag, b_tag} =>
+		triage(
+			if (tag == UNIV_TAG) { false }
+			else if (tag == W_TAG) { false }
+			else if (tag == PI_TAG) { false }
+			else { tag != SIGMA_TAG },
+			{_c} => true, {_l, _r} => true, b_tag)
+
+	let is_k_pi_hdr : Tree -> Tree -> Tree -> Bool := {tag, b_tag, fk} =>
+		triage(
+			triage(tag == PI_TAG, {_c} => false, {_l, _r} => false, fk),
+			{_c} => false, {_l, _r} => false, b_tag)
+
+	let is_raw_pred_shape : Tree -> Bool := {T} =>
+		triage(true, {_c} => true, {tag, body} =>
+			triage(true, {_c} => true, {b_tag, _dat} =>
+				triage(
+					if (tag == PI_TAG) { false }
+					else if (tag == UNIV_TAG) { false }
+					else if (tag == W_TAG) { false }
+					else { tag != SIGMA_TAG },
+					{_c} => true, {_l, _r} => true, b_tag),
+				body),
+			T)
+
+	let is_partial_ret_hdr : Tree -> Tree -> Tree -> Tree -> Bool := {tag3, bt3, dom3, fam3} =>
+		triage(
+			if (tag3 == SIGMA_TAG && dom3 == Bool) { not(is_fork(fam3) && is_leaf(fam3.fst)) }
+			else { false },
+			{_c} => false, {_l, _r} => false, bt3)
+
+	let is_partial_ret : Tree -> Bool := {ret} =>
+		triage(false, {_c} => false, {tag3, body3} =>
+			triage(false, {_c} => false, {bt3, d3} =>
+				triage(false, {_c} => false, {dom3, fam3} =>
+					as(Tree -> Tree -> Tree -> Tree -> Bool, is_partial_ret_hdr)(tag3, bt3, dom3, fam3),
+					d3),
+				body3),
+			ret)
+
+	let is_partial_inner : Tree -> Bool := {inner} =>
+		triage(false, {_c} => false, {tag2, body2} =>
+			triage(false, {_c} => false, {bt2, d2} =>
+				triage(false, {_c} => false, {_dom2, fam2} =>
+					triage(false, {_c} => false, {fk2, ret} =>
+						as(Bool -> Bool -> Bool, w_and)(
+							as(Tree -> Tree -> Tree -> Bool, is_k_pi_hdr)(tag2, bt2, fk2),
+							as(Tree -> Bool, is_partial_ret)(ret)),
+						fam2),
+					d2),
+				body2),
+			inner)
+
+	/// Structural core-former recognizers over real disp type trees
+	is_pi    : Tree -> Bool := {T} => is_sealed(PI_TAG, T)
+	is_sigma : Tree -> Bool := {T} => is_sealed(SIGMA_TAG, T)
+	is_eq    : Tree -> Bool := {T} => is_sealed(EQ_TAG, T)
+	is_univ  : Tree -> Bool := {T} => is_sealed(UNIV_TAG, T)
+	is_w     : Tree -> Bool := {T} => is_sealed(W_TAG, T)
+
+	/// Recognizes fuel-indexed `PartialFn(A, B) = Nat -> A -> Sigma(Bool, {ok} => ...)` structurally
+	is_partial_fn : Tree -> Bool := {T} =>
+		triage(false, {_c} => false, {tag1, body1} =>
+			triage(false, {_c} => false, {bt1, d1} =>
+				triage(false, {_c} => false, {dom1, fam1} =>
+					triage(false, {_c} => false, {fk1, inner} =>
+						as(Bool -> Bool -> Bool, w_and)(
+							as(Bool -> Bool -> Bool, w_and)(
+								as(Tree -> Tree -> Tree -> Bool, is_k_pi_hdr)(tag1, bt1, fk1),
+								dom1 == Nat),
+							as(Tree -> Bool, is_partial_inner)(inner)),
+						fam1),
+					d1),
+				body1),
+			T)
+
+	/// Conjunction (intersection) of two contextual type worlds
+	intersect : World -> World -> World := {W1, W2, T} => if (W1(T)) { W2(T) } else { false }
+
+	/// 1. First-order data only (allows `Unit`/`Bool`/`Nat`/`Eq`/non-dependent `Pair`/data preds; forbids `Pi`, `Universe`, `W`)
+	rec data : Tree -> Bool := {T} =>
+		triage(true, {_c} => true, {tag, body} =>
+			triage(true, {_c} => true, {b_tag, dat} =>
+				triage(
+					as(Tree -> Tree -> Bool, data_allow_non_sigma)(tag, b_tag),
+					{_c} => as(Tree -> Tree -> Bool, data_allow_non_sigma)(tag, b_tag),
+					{A, fam} =>
+						triage(
+							as(Tree -> Tree -> Bool, data_allow_non_sigma)(tag, b_tag),
+							{_c} => as(Tree -> Tree -> Bool, data_allow_non_sigma)(tag, b_tag),
+							{fk, B} =>
+								if (as(Tree -> Tree -> Tree -> Bool, data_is_k_sigma)(tag, b_tag, fk)) {
+									as(Bool -> Bool -> Bool, w_and)(World.data(A), World.data(B))
+								}
+								else { as(Tree -> Tree -> Bool, data_allow_non_sigma)(tag, b_tag) },
+							fam),
+					dat),
+				body),
+			T)
+
+	/// 2. Predicative level-0 types (forbids `Universe` anywhere inside `Pi`/`Sigma`/`W`)
+	rec level0 : Tree -> Bool := {T} =>
+		triage(true, {_c} => true, {tag, body} =>
+			triage(true, {_c} => true, {b_tag, dat} =>
+				triage(
+					as(Tree -> Tree -> Bool, level0_allow_other)(tag, b_tag),
+					{_c} => as(Tree -> Tree -> Bool, level0_allow_other)(tag, b_tag),
+					{A, fam} =>
+						triage(
+							if (as(Tree -> Tree -> Bool, level0_is_rec_hdr)(tag, b_tag)) { World.level0(A) }
+							else { as(Tree -> Tree -> Bool, level0_allow_other)(tag, b_tag) },
+							{_c} =>
+								if (as(Tree -> Tree -> Bool, level0_is_rec_hdr)(tag, b_tag)) { World.level0(A) }
+								else { as(Tree -> Tree -> Bool, level0_allow_other)(tag, b_tag) },
+							{fk, B} =>
+								if (as(Tree -> Tree -> Bool, level0_is_rec_hdr)(tag, b_tag)) {
+									as(Bool -> Bool -> Bool, w_and)(
+										World.level0(A),
+										as(Tree -> Bool -> Bool, k_or_true)(fk, World.level0(B)))
+								}
+								else { as(Tree -> Tree -> Bool, level0_allow_other)(tag, b_tag) },
+							fam),
+					dat),
+				body),
+			T)
+
+	let rec pure_go : Tree -> Bool := {T} =>
+		triage(true, {_c} => true, {tag, body} =>
+			triage(true, {_c} => true, {b_tag, dat} =>
+				triage(
+					as(Tree -> Tree -> Bool, pure_allow_other)(tag, b_tag),
+					{_c} => as(Tree -> Tree -> Bool, pure_allow_other)(tag, b_tag),
+					{A, fam} =>
+						triage(
+							if (as(Tree -> Tree -> Bool, pure_is_rec_hdr)(tag, b_tag)) { pure_go(A) }
+							else { as(Tree -> Tree -> Bool, pure_allow_other)(tag, b_tag) },
+							{_c} =>
+								if (as(Tree -> Tree -> Bool, pure_is_rec_hdr)(tag, b_tag)) { pure_go(A) }
+								else { as(Tree -> Tree -> Bool, pure_allow_other)(tag, b_tag) },
+							{fk, B} =>
+								if (as(Tree -> Tree -> Bool, pure_is_rec_hdr)(tag, b_tag)) {
+									as(Bool -> Bool -> Bool, w_and)(
+										pure_go(A),
+										as(Tree -> Bool -> Bool, k_or_true)(fk, pure_go(B)))
+								}
+								else { as(Tree -> Tree -> Bool, pure_allow_other)(tag, b_tag) },
+							fam),
+					dat),
+				body),
+			T)
+
+	/// 3. Pure total level-0 types (forbids `Universe`, `PartialFn`, and `W` / `Free` effect trees)
+	pure : World := {T} =>
+		if (as(Tree -> Bool, World.is_partial_fn)(T)) { false } else { as(Tree -> Bool, pure_go)(T) }
+
+	let is_metered_cod : Tree -> Bool := {cod} =>
+		triage(false, {_c} => false, {ctag, cbody} =>
+			triage(false, {_c} => false, {cbt, cdat} =>
+				triage(false, {_c} => false, {B, cfam} =>
+					triage(false, {_c} => false, {cfk, cost_p} =>
+						as(Bool -> Bool -> Bool, w_and)(
+							as(Tree -> Tree -> Tree -> Bool, data_is_k_sigma)(ctag, cbt, cfk),
+							as(Bool -> Bool -> Bool, w_and)(
+								as(Tree -> Bool, World.data)(B),
+								as(Tree -> Bool, is_raw_pred_shape)(cost_p))),
+						cfam),
+					cdat),
+				cbody),
+			cod)
+
+	/// 4. First-order data + cost/usage-metered functions (`BoundedFn` / `GradedFn`: `A -> Sigma(B, K(cost_pred))`)
+	metered : World := {T} =>
+		if (as(Tree -> Bool, World.data)(T)) { true }
+		else {
+			triage(false, {_c} => false, {tag, body} =>
+				triage(false, {_c} => false, {b_tag, dat} =>
+					triage(false, {_c} => false, {A, fam} =>
+						triage(false, {_c} => false, {fk, cod} =>
+							as(Bool -> Bool -> Bool, w_and)(
+								as(Tree -> Tree -> Tree -> Bool, is_k_pi_hdr)(tag, b_tag, fk),
+								as(Bool -> Bool -> Bool, w_and)(
+									as(Tree -> Bool, World.data)(A),
+									as(Tree -> Bool, is_metered_cod)(cod))),
+							fam),
+						dat),
+					body),
+				T)
+		}
+
+	// ---- Dependent Propositional Contextual Worlds (`Tree -> Type_0` via core `Pi`) ----
+
+	/// Dependent data-world proposition: verifies every branch of dependent `Sigma(A, fam)` symbolically via `Pi`
+	// lint-allow(require-export-annotation)
+	raw rec in_data := {T} =>
+		if (is_sealed(PI_TAG, T)) { Empty }
+		else if (is_sealed(UNIV_TAG, T)) { Empty }
+		else if (is_sealed(W_TAG, T)) { Empty }
+		else if (is_sealed(SIGMA_TAG, T)) {
+			let dat := sealed_dat(T)
+			if (is_fork(dat)) { Pair(World.in_data(dat.fst), Pi(dat.fst, {x} => World.in_data(dat.snd(x)))) }
+			else { Empty }
+		}
+		else { Unit }
+
+	/// Dependent level-0 world proposition: forbids `Universe` on every reachable branch of dependent `Pi`/`Sigma`/`W`
+	// lint-allow(require-export-annotation)
+	raw rec in_level0 := {T} =>
+		if (is_sealed(UNIV_TAG, T)) { Empty }
+		else if (is_sealed(PI_TAG, T) || is_sealed(SIGMA_TAG, T) || is_sealed(W_TAG, T)) {
+			let dat := sealed_dat(T)
+			if (is_fork(dat)) { Pair(World.in_level0(dat.fst), Pi(dat.fst, {x} => World.in_level0(dat.snd(x)))) }
+			else { Empty }
+		}
+		else { Unit }
+
+	/// Dependent pure-world proposition: forbids `Universe`, `PartialFn`, and `W`/`Free` on every reachable branch
+	// lint-allow(require-export-annotation)
+	raw rec in_pure := {T} =>
+		if (is_sealed(UNIV_TAG, T)) { Empty }
+		else if (is_sealed(W_TAG, T)) { Empty }
+		else if (World.is_partial_fn(T)) { Empty }
+		else if (is_sealed(PI_TAG, T) || is_sealed(SIGMA_TAG, T)) {
+			let dat := sealed_dat(T)
+			if (is_fork(dat)) { Pair(World.in_pure(dat.fst), Pi(dat.fst, {x} => World.in_pure(dat.snd(x)))) }
+			else { Empty }
+		}
+		else { Unit }
+
+	// ---- Ready-to-use `T_1` certified world module checkers (`t1-certified` over pinned `T_0`) ----
+	cert         : World -> Any := {W} => cert_world(W)
+	data_cert    : Any := cert_world(World.data)
+	level0_cert  : Any := cert_world(World.level0)
+	pure_cert    : Any := cert_world(World.pure)
+	metered_cert : Any := cert_world(World.metered)
+}

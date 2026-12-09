@@ -1,0 +1,84 @@
+// Contextual Type Universes & Open Representation Transport tests
+// Verified directly by `core/kernel.disp` (`t0-root`).
+open use "../surface.disp"
+open use "../eq.disp"
+open use "../worlds.disp"
+open use "../resources.disp"
+open use "../transport.disp"
+
+// ---- 1. Predicate-defined contextual worlds on real `Type_0` trees ----
+test World.data(Unit) = true
+test World.data(Bool) = true
+test World.data(Nat) = true
+test World.data(Pair(Nat, Bool)) = true
+test World.data(Eq(0, 0)) = true
+test World.data(List(Nat)) = true
+test World.data(Nat -> Nat) = false
+test World.data(Type_0) = false
+test World.data(W(Unit, {_u} => Empty)) = false
+
+test World.level0(Nat -> Bool) = true
+test World.level0(Pair(Nat -> Nat, Bool)) = true
+test World.level0(Type_0) = false
+test World.level0(Type_0 -> Nat) = false
+test World.level0(Pair(Type_0, Nat)) = false
+
+test World.pure(Nat -> Bool) = true
+test World.pure(Pair(Nat -> Nat, Bool)) = true
+test World.pure(PartialFn(Nat, Nat)) = false
+test World.pure(Type_0) = false
+test World.pure(W(Unit, {_u} => Empty)) = false
+
+test World.metered(Nat) = true
+test World.metered(Pair(Nat, Bool)) = true
+test World.metered(BoundedFn(Nat, Nat, 2)) = true
+test World.metered(Nat -> Nat) = false
+test World.metered(Type_0) = false
+
+// Composable world intersection via `World.intersect`
+test World.intersect(World.pure, World.data)(Pair(Nat, Bool)) = true
+test World.intersect(World.pure, World.data)(Nat -> Bool) = false
+test World.intersect(World.pure, World.metered)(BoundedFn(Nat, Nat, 1)) = true
+test World.intersect(World.pure, World.metered)(Nat -> Nat) = false
+
+// ---- 2. Dependent propositional worlds (`World.in_data`, `World.in_level0`, `World.in_pure`) ----
+test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Bool })),
+	pair(unit, {b} => if (b) { unit } else { unit })) = true
+test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })),
+	pair(unit, {b} => if (b) { unit } else { unit })) = false
+test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { Bool })),
+	pair(unit, {b} => if (b) { unit } else { unit })) = true
+test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { PartialFn(Nat, Nat) })),
+	pair(unit, {b} => if (b) { unit } else { unit })) = false
+
+// ---- 3. One-shot open representation transport (`lib/transport.disp`) ----
+// Bool <-> Bit01 whole `BoolAlgF` record transported in one `Transport.coe_inv` call
+Bit01 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(
+	bool_to_bit,
+	pair(bit_to_bool, pair({b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })))
+bit_alg := pair(1, pair({n} => if (is_zero(n)) { 1 } else { 0 }, {a, b} => if (is_zero(a)) { 0 } else { b }))
+bool_alg := Transport.coe_inv(BoolAlgF, BoolAlgF.tr, Bool, Bit01, bool_bit_equiv, bit_alg)
+bool_alg_ops := bool_alg.snd
+
+test bool_alg.fst = true
+test bool_alg_ops.fst(true) = false
+test bool_alg_ops.fst(false) = true
+test bool_alg_ops.snd(true, true) = true
+test bool_alg_ops.snd(true, false) = false
+test bool_alg_ops.snd(false, true) = false
+
+// Bool <-> Bool (not-involution) whole `MonoidRecF` transported in one `Transport.coe` call (De Morgan dual!)
+and_monoid := pair(true, {a, b} => a && b)
+or_monoid := Transport.coe(MonoidRecF, MonoidRecF.tr, Bool, Bool, bool_not_equiv, and_monoid)
+
+test or_monoid.fst = false
+test or_monoid.snd(false, false) = false
+test or_monoid.snd(false, true) = true
+test or_monoid.snd(true, false) = true
+test or_monoid.snd(true, true) = true
