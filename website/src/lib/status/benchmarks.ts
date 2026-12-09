@@ -19,15 +19,26 @@ export type EvidenceRef =
       sourceFile?: string
     }
 
+export interface MeasurementScope {
+  id: string
+  label: string
+  domains: DomainId[]
+  note: string
+}
+
 export interface QualityDef {
   id: QualityId
   label: string
   short: string
   question: string
+  why: string
+  measures: string
+  coMeasured: string
   unitHint: string
   explainer: string
   defaultPlot: FrontierPlotId
   feeds: string
+  scopes?: MeasurementScope[]
 }
 
 export interface QualityScore {
@@ -58,6 +69,7 @@ export interface BenchmarkTaskMeta {
   name: string
   summary: string
   qualities: QualityId[]
+  measuredDims: string[]
   externalUrl: string
   baselineLabel: string
   primaryMetric: {
@@ -74,6 +86,12 @@ export interface TaskEntry {
   primaryVal: number | null
   primaryDisplay: string
   secondaryDisplay?: string
+  speedRatio?: number
+  memMb?: number
+  gzBytes?: number
+  latAvgMs?: number
+  latMaxMs?: number
+  tcbLoc?: number
   variant?: string
   safe?: boolean
   calibrated?: boolean
@@ -109,6 +127,7 @@ export interface D3Stats {
   hv: number
   tasksCovered: number
   unsafePresent: boolean
+  geoMemMb?: number
 }
 
 export interface D4Stats {

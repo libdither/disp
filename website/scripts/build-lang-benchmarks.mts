@@ -184,78 +184,145 @@ const QUALITIES: QualityDef[] = [
     id: "balance",
     label: "Overall Balance",
     short: "Overall",
-    question: "Which languages balance speed, memory, code size, web latency, and startup best overall?",
-    unitHint: "0–100 composite (higher = closer to ideal corner across domains)",
+    question: "Which languages balance speed, memory, code size, web latency, and startup without collapsing on any one axis?",
+    why: "Most languages win one benchmark by sacrificing another — fast C takes verbose unsafe code, short Python runs 30–100× slower, and provers rarely ship fast binaries. Overall Balance summarizes how close a language gets to the ideal corner across all measured execution trade-offs.",
+    measures: "Mean 0–100 Fixed-Box Dominated Hypervolume across measured execution suites (higher = better across coupled dimensions).",
+    coMeasured: "Each underlying benchmark co-measures 2–3 physical dimensions at once (e.g. Speed × Memory × Code Size) so you can't game one metric by blowing up another.",
+    unitHint: "0–100 composite (higher = closer to ideal corner across trade-offs)",
     explainer:
-      "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
+      "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
     defaultPlot: "d1-ss",
-    feeds: "Mean of measured execution domains (Numeric, Web, Dynamic, Startup)",
+    feeds: "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)",
   },
   {
     id: "speed",
-    label: "Compute Speed",
+    label: "Runtime Speed",
     short: "Speed",
-    question: "Which languages run CPU-heavy and data-structure workloads fastest?",
-    unitHint: "lower × = faster (1.0× = fastest language per task)",
+    question: "Which languages run CPU-heavy loops, data structures, and parsers fastest?",
+    why: "Disp's core bet is that you shouldn't have to rewrite clean specifications in C or Rust just to get native execution speed. We measure wall-clock slowdown against the fastest language on both tight numeric loops and pointer-heavy dynamic workloads.",
+    measures: "Geometric mean slowdown vs. the fastest language per task (1.00× = fastest; lower is better).",
+    coMeasured: "Those same benchmarks also co-measure Memory (14/14 tasks) and Code Size (10/14 Numeric tasks).",
+    unitHint: "lower × = faster (1.00× = fastest language per task)",
     explainer:
-      "Geometric mean slowdown relative to the fastest language on every measured task across Numeric & Systems (10 CLBG tasks) and Dynamic & Parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
+      "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
     defaultPlot: "d1-ss",
-    feeds: "Numeric (10 CLBG tasks) + Dynamic (4 PLB tasks)",
+    feeds: "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
+    scopes: [
+      {
+        id: "all",
+        label: "All workloads (14)",
+        domains: ["d1", "d3"],
+        note: "Geometric mean across all measured Numeric + Dynamic tasks; some languages only appear in one corpus.",
+      },
+      {
+        id: "d1",
+        label: "Numeric loops (10)",
+        domains: ["d1"],
+        note: "CLBG 10 CPU/SIMD tasks — apples-to-apples across C, C++, Rust, Go, Java, Python, and Disp.",
+      },
+      {
+        id: "d3",
+        label: "Dynamic & parsing (4)",
+        domains: ["d3"],
+        note: "PLB 4 pointer/allocator/parser tasks (LRU, Merkle trees, Coroutine sieve, JSON) — includes Nim, Zig, Rust, Go, and Disp.",
+      },
+    ],
   },
   {
     id: "memory",
-    label: "Memory Efficiency",
+    label: "Memory Footprint",
     short: "Memory",
-    question: "Which languages use the least working-set RAM under load?",
-    unitHint: "lower MB = leaner working-set memory",
+    question: "Which languages use the least working-set RAM under load and at idle?",
+    why: "Garbage-collected and JIT runtimes often buy speed with 3–10× memory bloat, hurting cloud density and edge/embedded deployment. Disp aims for zero-GC, value-oriented memory layouts that stay lean without manual free().",
+    measures: "Working-set RAM in MB (with +16 MB Numeric / +8 MB Dynamic floors to filter empty-process noise) plus cold idle RSS; lower is better.",
+    coMeasured: "Co-measured alongside Runtime Speed (14 tasks), Code Size (10 Numeric tasks), and Cold Startup (1 task).",
+    unitHint: "lower MB = leaner working-set RAM",
     explainer:
-      "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
+      "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. Pick a workload scope chip for an apples-to-apples MB comparison on a single suite.",
     defaultPlot: "d1-sm",
-    feeds: "Numeric + Dynamic + Cold Startup RSS",
+    feeds: "Numeric (10) + Dynamic (4) + Cold Startup RSS (1)",
+    scopes: [
+      {
+        id: "all",
+        label: "All workloads (15)",
+        domains: ["d1", "d3", "d4"],
+        note: "Normalized memory efficiency across Numeric, Dynamic, and Startup RSS (ranked by 0–100 efficiency score).",
+      },
+      {
+        id: "d1",
+        label: "Numeric RAM (10)",
+        domains: ["d1"],
+        note: "CLBG leanest working-set RAM (+16 MB floor) across 10 numeric tasks — exact apples-to-apples MB.",
+      },
+      {
+        id: "d3",
+        label: "Dynamic RAM (4)",
+        domains: ["d3"],
+        note: "PLB working-set RAM (+8 MB floor) across LRU, Merkle trees, Coroutine sieve, and JSON.",
+      },
+      {
+        id: "d4",
+        label: "Idle RSS (1)",
+        domains: ["d4"],
+        note: "Minimum resident memory to start a fresh process and print hello world.",
+      },
+    ],
   },
   {
     id: "conciseness",
-    label: "Code Conciseness",
+    label: "Code Size",
     short: "Code Size",
     question: "Which languages express the same algorithms in the smallest gzipped source?",
-    unitHint: "lower B = shorter gzipped source (100 B – 4,000 B log box)",
+    why: "Disp exists to make complex systems small enough to hold in your head. Measuring gzipped source size on the exact same algorithms shows the real tax between short, readable specs and hand-tuned low-level code.",
+    measures: "Geometric mean of the shortest passing gzipped source per task in bytes (100 B – 4,000 B log box; lower is better), alongside the fastest version's size.",
+    coMeasured: "Measured on the same 10 Numeric CLBG benchmarks as Speed and Memory — see the Speed × Code Size trade-off plot.",
+    unitHint: "lower B = shorter gzipped source (subline shows fastest version)",
     explainer:
       "Geometric mean of the most compact passing submission per CLBG task (gzipped source bytes, standard CLBG size metric). Subline shows the fastest submission's size so you can see the speed-vs-brevity tax.",
     defaultPlot: "d1-ss",
-    feeds: "Numeric (CLBG compact gzipped source across 10 tasks)",
-  },
-  {
-    id: "web",
-    label: "Web Throughput & Tail",
-    short: "Web Tail",
-    question: "Which languages sustain high web RPS without latency spikes?",
-    unitHint: "higher req/s + lower max tail ms",
-    explainer:
-      "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
-    defaultPlot: "d2-web",
-    feeds: "Web I/O (TechEmpower R23 realistic: json, fortune, db)",
+    feeds: "Numeric loops (10 CLBG tasks: shortest & fastest gzipped source)",
   },
   {
     id: "startup",
     label: "Cold Startup",
     short: "Startup",
     question: "Which languages start a fresh process fastest with the smallest idle footprint?",
+    why: "CLI tools, serverless functions, and compiler passes feel sluggish if the runtime takes 50–300 ms just to boot. We track pure cold startup latency alongside minimal boot RAM.",
+    measures: "Cold process startup time in milliseconds (0.5–500 ms log box) paired with minimal RSS memory (0.5–200 MB log box); lower is better.",
+    coMeasured: "Measured on PLB 2025 helloworld, co-measuring Cold Startup time and Idle RSS Memory.",
     unitHint: "lower ms + lower idle MB",
     explainer:
       "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
     defaultPlot: "d1-sm",
-    feeds: "Cold Startup (PLB 2025 helloworld: time × RSS)",
+    feeds: "PLB 2025 helloworld (cold startup ms × idle RSS MB)",
+  },
+  {
+    id: "web",
+    label: "Web Throughput & Tail",
+    short: "Web Tail",
+    question: "Which languages sustain high concurrent HTTP throughput without tail-latency spikes?",
+    why: "Real services care as much about worst-case tail latency (GC pauses, scheduler stalls) as peak throughput. Tracking throughput, average latency, and max tail together catches runtimes that look fast on average but spike under load.",
+    measures: "Peak realistic HTTP throughput (req/s, higher is better) coupled with average and worst-case max tail latency (ms, lower is better) across JSON, Fortunes, and DB query tasks.",
+    coMeasured: "Each TechEmpower Round 23 task co-measures Throughput, Avg Latency, and Max Tail Latency on realistic frameworks only.",
+    unitHint: "higher req/s + lower max tail ms",
+    explainer:
+      "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
+    defaultPlot: "d2-web",
+    feeds: "TechEmpower R23 realistic frameworks (json, fortune, db)",
   },
   {
     id: "trust",
     label: "Formal Proofs & Trust",
-    short: "Trust",
+    short: "Proofs",
     question: "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
+    why: "Tests only catch bugs you think to test; Disp's 471-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
+    measures: "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
+    coMeasured: "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
     unitHint: "higher spec reach % + smaller trusted kernel LOC",
     explainer:
       "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
     defaultPlot: "d5-ver",
-    feeds: "Formal Proofs (Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot)",
+    feeds: "Vericoding Table 3 (12,504 specs) + audited kernel LOC + Disp 12-theorem pilot",
   },
 ]
 
@@ -582,6 +649,9 @@ async function loadD1Clbg() {
           primaryVal: +fastest.elapsedSec.toFixed(3),
           primaryDisplay: isIdeal ? `${fmtSec(fastest.elapsedSec)} goal` : `${fmtSec(fastest.elapsedSec)} cal.`,
           secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
+          speedRatio: +ratio.toFixed(2),
+          memMb: +fastest.memMb.toFixed(1),
+          gzBytes: fastest.gzBytes,
           variant: isIdeal ? "Goal target (native AOT from clean spec)" : fastest.progId === "simd" ? "Cranelift SIMD" : fastest.progId === "v8" ? "V8 Wasm" : "Cranelift scalar",
           calibrated: !isIdeal,
           provenance: {
@@ -607,6 +677,9 @@ async function loadD1Clbg() {
           primaryVal: +fastest.elapsedSec.toFixed(3),
           primaryDisplay: fmtSec(fastest.elapsedSec),
           secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
+          speedRatio: +ratio.toFixed(2),
+          memMb: +fastest.memMb.toFixed(1),
+          gzBytes: fastest.gzBytes,
           variant: `${fastest.clbgLang} #${fastest.progId}`,
           provenance: {
             kind: "external",
@@ -708,6 +781,7 @@ async function loadD1Clbg() {
     name: t.name,
     summary: t.summary,
     qualities: ["balance", "speed", "memory", "conciseness"],
+    measuredDims: ["Speed", "Memory", "Code Size"],
     externalUrl: `${CLBG_SITE}/performance/${t.key}.html`,
     baselineLabel: `Best: ${fmtSec(bestTimeByTask.get(t.key) ?? 0)}`,
     primaryMetric: { key: "elapsedSec", label: "Wall Time", unit: "s", lowerBetter: true },
@@ -829,6 +903,8 @@ async function loadD2TechEmpower() {
           primaryVal: Math.round(rBest),
           primaryDisplay: `${fmtRps(rBest)} goal`,
           secondaryDisplay: `${goalAvgMs} ms avg · ${goalMaxMs} ms max · zero-alloc native HTTP target`,
+          latAvgMs: goalAvgMs,
+          latMaxMs: goalMaxMs,
           variant: "Goal target (unmeasured)",
           provenance: {
             kind: "local",
@@ -879,6 +955,8 @@ async function loadD2TechEmpower() {
         primaryVal: Math.round(best.rps),
         primaryDisplay: fmtRps(best.rps),
         secondaryDisplay: `${best.latAvgMs.toFixed(1)} ms avg · ${best.latMaxMs.toFixed(1)} ms max · ${best.framework}`,
+        latAvgMs: +best.latAvgMs.toFixed(1),
+        latMaxMs: +best.latMaxMs.toFixed(1),
         variant: best.framework,
         provenance: {
           kind: "external",
@@ -925,6 +1003,7 @@ async function loadD2TechEmpower() {
     name: t.name,
     summary: t.summary,
     qualities: ["balance", "web"],
+    measuredDims: ["Web Throughput", "Avg Latency", "Max Tail"],
     externalUrl: `${TFB_WEB}#section=data-r23&test=${t.key}`,
     baselineLabel: `Best: ${fmtRps(bestRpsByTask.get(t.key) ?? 0)}`,
     primaryMetric: { key: "rps", label: "Throughput", unit: "req/s", lowerBetter: false },
@@ -1074,6 +1153,7 @@ async function loadD3D4Plb() {
       const hvs: number[] = []
       const speedRatios: number[] = []
       const memNorms: number[] = []
+      const memMbs: number[] = []
 
       for (const r of dispD3Detail) {
         const isIdeal = langId === "disp-ideal"
@@ -1086,6 +1166,7 @@ async function loadD3D4Plb() {
         )
         const ratio = Math.max(1.0, useMs / tBest)
         speedRatios.push(ratio)
+        memMbs.push(useMb + D3_MEM_FLOOR)
         memNorms.push(normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
         taskEntries[`d3:${r.key}`] = {
           benchmarkId: `d3:${r.key}`,
@@ -1095,6 +1176,8 @@ async function loadD3D4Plb() {
           secondaryDisplay: isIdeal
             ? `${fmtMb(useMb)} · native AOT from ${r.dispSpecFile}`
             : `${fmtMb(useMb)} · ${r.craneliftMs.toFixed(2)} ms raw · 3-way ✓`,
+          speedRatio: +ratio.toFixed(2),
+          memMb: +useMb.toFixed(1),
           variant: isIdeal ? `Goal target (${r.dispSpecFile})` : `Cranelift JIT (${r.variant})`,
           safe: true,
           calibrated: !isIdeal,
@@ -1112,6 +1195,7 @@ async function loadD3D4Plb() {
           hv: +(hvs.reduce((a, b) => a + b, 0) / hvs.length).toFixed(1),
           tasksCovered: hvs.length,
           unsafePresent: false,
+          geoMemMb: +geoMean(memMbs).toFixed(1),
         },
         taskEntries,
         speedRatios,
@@ -1122,6 +1206,7 @@ async function loadD3D4Plb() {
     const hvs: number[] = []
     const speedRatios: number[] = []
     const memNorms: number[] = []
+    const memMbs: number[] = []
     let unsafePresent = false
 
     for (const spec of D3_SPECS) {
@@ -1140,6 +1225,7 @@ async function loadD3D4Plb() {
       const leanMem = Math.min(...rows.map(r => r.memMb + D3_MEM_FLOOR))
       const ratio = Math.max(1.0, bestRow.timeMs / tBest)
       speedRatios.push(ratio)
+      memMbs.push(leanMem)
       memNorms.push(normMinLog(leanMem, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
       taskEntries[`d3:${spec.key}`] = {
         benchmarkId: `d3:${spec.key}`,
@@ -1147,6 +1233,8 @@ async function loadD3D4Plb() {
         primaryVal: +bestRow.timeMs.toFixed(1),
         primaryDisplay: fmtMs(bestRow.timeMs),
         secondaryDisplay: `${fmtMb(bestRow.memMb)} · ${bestRow.code}${bestRow.safe ? "" : " (unsafe/FFI)"}`,
+        speedRatio: +ratio.toFixed(2),
+        memMb: +bestRow.memMb.toFixed(1),
         variant: bestRow.code,
         safe: bestRow.safe,
         provenance: {
@@ -1177,6 +1265,7 @@ async function loadD3D4Plb() {
         hv: +(hvs.reduce((a, b) => a + b, 0) / hvs.length).toFixed(1),
         tasksCovered: hvs.length,
         unsafePresent,
+        geoMemMb: +geoMean(memMbs).toFixed(1),
       },
       taskEntries,
       speedRatios,
@@ -1206,6 +1295,7 @@ async function loadD3D4Plb() {
         primaryVal: goalMs,
         primaryDisplay: `${fmtMs(goalMs)} goal`,
         secondaryDisplay: `${fmtMb(goalMb)} RSS · native AOT static binary target`,
+        memMb: goalMb,
         variant: "Goal target (native AOT)",
         provenance: {
           kind: "local",
@@ -1232,6 +1322,7 @@ async function loadD3D4Plb() {
         primaryVal: best.startupMs,
         primaryDisplay: fmtMs(best.startupMs),
         secondaryDisplay: `${fmtMb(best.minRamMb)} RSS · ${best.mode}`,
+        memMb: +best.minRamMb.toFixed(1),
         variant: best.mode,
         provenance: {
           kind: "local",
@@ -1261,6 +1352,7 @@ async function loadD3D4Plb() {
       primaryVal: +fastest.timeMs.toFixed(1),
       primaryDisplay: fmtMs(fastest.timeMs),
       secondaryDisplay: `${fmtMb(leanest.memMb)} RSS · ${fastest.code}`,
+      memMb: +leanest.memMb.toFixed(1),
       variant: fastest.code,
       provenance: {
         kind: "external",
@@ -1301,6 +1393,7 @@ async function loadD3D4Plb() {
       name: s.name,
       summary: s.summary,
       qualities: ["balance", "speed", "memory"] as QualityId[],
+      measuredDims: ["Speed", "Memory"],
       externalUrl: `${PLB_BASE}/${s.slug}`,
       baselineLabel: `Best: ${fmtMs(d3BestMs.get(s.key) ?? 0)}`,
       primaryMetric: { key: "ms", label: "Wall Time", unit: "ms", lowerBetter: true },
@@ -1312,6 +1405,7 @@ async function loadD3D4Plb() {
       name: "Hello World Startup",
       summary: "Pure cold process startup latency and minimum resident set size (RSS).",
       qualities: ["balance", "startup", "memory"] as QualityId[],
+      measuredDims: ["Cold Startup", "Idle RAM"],
       externalUrl: hwUrl,
       baselineLabel: `Best: ${fmtMs(hwBestMs)}`,
       primaryMetric: { key: "startupMs", label: "Cold Startup", unit: "ms", lowerBetter: true },
@@ -1368,6 +1462,8 @@ function buildD5(langId: string) {
         primaryVal: 82.2,
         primaryDisplay: "82.2% pass",
         secondaryDisplay: "~500k LOC TCB · ~3.5× speed",
+        speedRatio: 3.5,
+        tcbLoc: 500_000,
         variant: "Z3 + Boogie",
         provenance: { kind: "external", label: "Vericoding Table 3", url: VERICODING_URL },
       } satisfies TaskEntry,
@@ -1389,6 +1485,8 @@ function buildD5(langId: string) {
         primaryVal: 44.3,
         primaryDisplay: "44.3% pass",
         secondaryDisplay: "~500k LOC TCB · ~1.25× speed",
+        speedRatio: 1.25,
+        tcbLoc: 500_000,
         variant: "Rust + Z3",
         provenance: { kind: "external", label: "Vericoding Table 3", url: VERICODING_URL },
       } satisfies TaskEntry,
@@ -1410,6 +1508,8 @@ function buildD5(langId: string) {
         primaryVal: 26.8,
         primaryDisplay: "26.8% pass",
         secondaryDisplay: "~6k LOC C++ kernel · ~5× speed",
+        speedRatio: 5.0,
+        tcbLoc: 6_000,
         variant: "Lean 4 kernel",
         provenance: { kind: "external", label: "Vericoding Table 3", url: VERICODING_URL },
       } satisfies TaskEntry,
@@ -1433,6 +1533,7 @@ function buildD5(langId: string) {
         primaryVal: null,
         primaryDisplay: `${pilot.length}/${pilot.length} pilot`,
         secondaryDisplay: `${d5Sum.tcbLoc} LOC kernel · 12k suite unmeasured`,
+        tcbLoc: d5Sum.tcbLoc,
         variant: "471-LOC kernel pilot",
         provenance: {
           kind: "local",
@@ -1459,6 +1560,8 @@ function buildD5(langId: string) {
         primaryVal: 95.0,
         primaryDisplay: "95% goal",
         secondaryDisplay: `${d5Sum.tcbLoc} LOC kernel · 1.0× native speed target`,
+        speedRatio: 1.0,
+        tcbLoc: d5Sum.tcbLoc,
         variant: "Goal target (proof flywheel)",
         provenance: {
           kind: "local",
@@ -1527,8 +1630,12 @@ function buildQualityScores(params: {
   let memory: QualityScore
   if (memNorms.length > 0) {
     const score = +(memNorms.reduce((a, b) => a + b, 0) / memNorms.length).toFixed(1)
-    const headlineMb = d1 ? d1.stats.leanestMemMb : d4 ? d4.stats.minRamMb : null
-    const subline = d1 ? `Numeric lean · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${memNorms.length} domains`}` : d4 ? "helloworld RSS" : "Dynamic working set"
+    const headlineMb = d1 ? d1.stats.leanestMemMb : d3?.stats.geoMemMb ?? (d4 ? d4.stats.minRamMb : null)
+    const subline = d1
+      ? `Numeric · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${memNorms.length} suites`}`
+      : d3?.stats.geoMemMb != null
+        ? `Dynamic · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${d3.stats.tasksCovered} tasks`}`
+        : "helloworld RSS"
     memory = {
       score,
       rawValue: headlineMb ?? null,
@@ -1560,11 +1667,22 @@ function buildQualityScores(params: {
   // 5. Web Throughput & Tail Latency (D2)
   let web: QualityScore
   if (d2) {
+    const fallbackTask = d2.taskEntries["d2:db"] ?? d2.taskEntries["d2:json"] ?? null
+    const fallbackKey = d2.taskEntries["d2:db"] ? "db" : d2.taskEntries["d2:json"] ? "json" : null
+    const rps = d2.stats.fortuneRps > 0 ? d2.stats.fortuneRps : fallbackTask?.primaryVal ?? null
+    const subline =
+      d2.stats.fortuneRps > 0
+        ? d2.stats.fortuneBestTailMs != null
+          ? `${d2.stats.fortuneBestTailMs} ms tail · ${d2.stats.fws} fws`
+          : `${d2.stats.fws} fws`
+        : fallbackTask && fallbackKey
+          ? `${fallbackKey} only${fallbackTask.latMaxMs != null ? ` · ${fallbackTask.latMaxMs} ms tail` : ""} · ${d2.stats.fws} fws`
+          : `${d2.stats.fws} fws`
     web = {
       score: d2.stats.hv,
-      rawValue: d2.stats.fortuneRps || null,
-      headline: d2.stats.fortuneRps > 0 ? fmtRps(d2.stats.fortuneRps) : `${d2.stats.hv.toFixed(1)}`,
-      subline: d2.stats.fortuneBestTailMs != null ? `${d2.stats.fortuneBestTailMs} ms tail · ${d2.stats.fws} fws` : `${d2.stats.fws} fws`,
+      rawValue: rps,
+      headline: rps != null ? fmtRps(rps) : `${d2.stats.hv.toFixed(1)}`,
+      subline,
       tasksCount: d2.stats.tasksCovered,
       lowerBetter: false,
     }
@@ -1814,6 +1932,7 @@ async function main() {
       name: "Vericoding & Kernel TCB",
       summary: "Automated specification verification pass rate (12,504 tasks) paired with trusted verifier kernel size (LOC).",
       qualities: ["trust"],
+      measuredDims: ["Spec Reach", "Kernel TCB", "Verified Speed"],
       externalUrl: VERICODING_URL,
       baselineLabel: "Best pass: 82.2% (Dafny) · Smallest TCB: 471 LOC (Disp)",
       primaryMetric: { key: "passPct", label: "Pass Rate", unit: "%", lowerBetter: false },

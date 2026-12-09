@@ -11,6 +11,7 @@
     type FamilyId,
     type FrontierPlotId,
     type HvLangRow,
+    type MeasurementScope,
     type QualityId,
     type QualityScore,
     type StatusSummaryPayload,
@@ -30,6 +31,7 @@
   const domainById = new Map(domains.map(d => [d.id, d]))
   const benchmarkById = new Map(benchmarks.map(b => [b.id, b]))
   const qualityById = new Map(qualities.map(q => [q.id, q]))
+  const d3BenchmarkIds = benchmarks.filter(b => b.domain === 'd3').map(b => b.id)
 
   const FAMILIES: { id: FamilyId; label: string; color: string }[] = [
     { id: 'disp', label: 'Disp', color: '#10b981' },
@@ -44,9 +46,10 @@
 
   const TIER_LEVELS: (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
 
-  // ── Primary Lens State: Quality OR Specific Benchmark ──────────────────────
+  // ── Primary Lens State: Measurement (+ optional workload scope) OR Single Benchmark ──
   let activeQuality = $state<QualityId>('balance')
-  let activeBenchmarkId = $state<string>('') // empty = Quality mode; e.g. "d1:mandelbrot" = Benchmark mode
+  let activeScopeId = $state<string>('all')
+  let activeBenchmarkId = $state<string>('') // empty = Measurement mode; e.g. "d1:mandelbrot" = Single-Benchmark mode
   let showGuide = $state(false)
   let showFilters = $state(false)
 
@@ -72,15 +75,16 @@
     enabledFams[id] = !enabledFams[id]
   }
 
-  // Matrix sort state (independent of top lens when user clicks matrix headers)
-  type MatrixSortCol = 'exec' | 'univ' | 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'label'
-  let matrixSortCol = $state<MatrixSortCol>('exec')
-  let matrixSortDir = $state<1 | -1>(-1)
-  function setMatrixSort(col: MatrixSortCol) {
-    if (matrixSortCol === col) matrixSortDir = matrixSortDir === 1 ? -1 : 1
+  // Measurement-first scorecard sort & display mode
+  type ScorecardSortCol = 'balance' | 'speed' | 'memory' | 'conciseness' | 'startup' | 'web' | 'trust' | 'label'
+  let scorecardSortCol = $state<ScorecardSortCol>('balance')
+  let scorecardSortDir = $state<1 | -1>(-1)
+  let scorecardMode = $state<'units' | 'scores'>('units')
+  function setScorecardSort(col: ScorecardSortCol) {
+    if (scorecardSortCol === col) scorecardSortDir = scorecardSortDir === 1 ? -1 : 1
     else {
-      matrixSortCol = col
-      matrixSortDir = col === 'label' ? 1 : -1
+      scorecardSortCol = col
+      scorecardSortDir = col === 'label' ? 1 : -1
     }
   }
 
@@ -89,15 +93,25 @@
   let breakdownDomain = $state<'all' | DomainId>('all')
 
   const activeQualityDef = $derived(qualityById.get(activeQuality) ?? qualities[0]!)
+  const activeScopes = $derived<MeasurementScope[]>(activeQualityDef.scopes ?? [])
+  const activeScope = $derived<MeasurementScope | null>(
+    activeScopes.find(s => s.id === activeScopeId) ?? activeScopes[0] ?? null,
+  )
   const activeBenchmark = $derived<BenchmarkTaskMeta | null>(
     activeBenchmarkId ? benchmarkById.get(activeBenchmarkId) ?? null : null,
   )
 
   function pickQuality(q: QualityId) {
     activeQuality = q
+    activeScopeId = 'all'
     activeBenchmarkId = ''
     const def = qualityById.get(q)
     if (def) frontier2d = def.defaultPlot
+  }
+
+  function pickScope(scopeId: string) {
+    activeScopeId = scopeId
+    activeBenchmarkId = ''
   }
 
   function pickBenchmark(id: string) {
@@ -121,14 +135,121 @@
     return n
   })
 
-  // ── Effective Metrics (respecting strictSafe) ──────────────────────────────
+  // ── Numeric Normalization & Formatting Helpers ─────────────────────────────
+  function normMinLog(v: number, lo: number, hi: number): number {
+    if (!Number.isFinite(v) || v <= 0) return 0
+    const l = Math.log10(lo)
+    const h = Math.log10(hi)
+    const x = Math.log10(Math.max(lo, v))
+    return Math.max(0, Math.min(1, (h - x) / (h - l)))
+  }
+
+  function geoMean(xs: number[]): number {
+    return Math.exp(xs.reduce((s, x) => s + Math.log(Math.max(1e-9, x)), 0) / xs.length)
+  }
+
+  function fmtSlowdown(x: number): string {
+    return `${x < 10 ? x.toFixed(2) : x.toFixed(1)}×`
+  }
+
+  function fmtMb(mb: number): string {
+    return mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`
+  }
+
+  function fmtMs(ms: number): string {
+    if (ms < 10) return `${ms.toFixed(1)} ms`
+    if (ms < 1000) return `${Math.round(ms)} ms`
+    return `${(ms / 1000).toFixed(2)} s`
+  }
+
+  function fmtLoc(loc: number): string {
+    if (loc >= 1_000_000) return `${(loc / 1_000_000).toFixed(1)}M LOC`
+    if (loc >= 1_000) return `${Math.round(loc / 1000)}k LOC`
+    return `${loc} LOC`
+  }
+
+  // ── Effective Metrics (respecting strictSafe & workload scope) ─────────────
   const effD3 = (l: HvLangRow) => (strictSafe ? l.d3Safe : l.d3)
   const effExec = (l: HvLangRow) => (strictSafe ? l.execSafeHv : l.execHv)
-  const effUniv = (l: HvLangRow) => (strictSafe ? l.univSafeHv : l.univHv)
   const effQuality = (l: HvLangRow, q: QualityId): QualityScore =>
     (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
   const effTask = (l: HvLangRow, bmId: string): TaskEntry | null =>
     (strictSafe && l.tasksSafe?.[bmId]) || l.tasks[bmId] || null
+
+  function scopedQuality(l: HvLangRow, q: QualityId, scopeId: string): QualityScore {
+    if (scopeId === 'all') return effQuality(l, q)
+    if (q === 'speed') {
+      if (scopeId === 'd1') {
+        if (!l.d1) return { score: null, rawValue: null, headline: '—', tasksCount: 0, lowerBetter: true }
+        const gm = l.d1.fastestSpeed
+        return {
+          score: +(normMinLog(gm, 1, 100) * 100).toFixed(1),
+          rawValue: gm,
+          headline: fmtSlowdown(gm),
+          subline: '10/10 Numeric loops',
+          tasksCount: 10,
+          lowerBetter: true,
+        }
+      }
+      if (scopeId === 'd3') {
+        const ratios: number[] = []
+        for (const id of d3BenchmarkIds) {
+          const t = effTask(l, id)
+          if (t?.speedRatio != null) ratios.push(t.speedRatio)
+        }
+        if (ratios.length === 0) return { score: null, rawValue: null, headline: '—', tasksCount: 0, lowerBetter: true }
+        const gm = geoMean(ratios)
+        return {
+          score: +(normMinLog(gm, 1, 100) * 100).toFixed(1),
+          rawValue: +gm.toFixed(2),
+          headline: fmtSlowdown(gm),
+          subline: `${ratios.length}/4 Dynamic tasks`,
+          tasksCount: ratios.length,
+          lowerBetter: true,
+        }
+      }
+    }
+    if (q === 'memory') {
+      if (scopeId === 'd1') {
+        if (!l.d1) return { score: null, rawValue: null, headline: '—', tasksCount: 0, lowerBetter: true }
+        const mb = l.d1.leanestMemMb
+        return {
+          score: +(normMinLog(mb, 16, 1600) * 100).toFixed(1),
+          rawValue: mb,
+          headline: fmtMb(mb),
+          subline: '10/10 Numeric (+16 MB floor)',
+          tasksCount: 10,
+          lowerBetter: true,
+        }
+      }
+      if (scopeId === 'd3') {
+        const d3 = effD3(l)
+        if (!d3 || d3.geoMemMb == null) return { score: null, rawValue: null, headline: '—', tasksCount: 0, lowerBetter: true }
+        const mb = d3.geoMemMb
+        return {
+          score: +(normMinLog(mb, 8, 800) * 100).toFixed(1),
+          rawValue: mb,
+          headline: fmtMb(mb),
+          subline: `${d3.tasksCovered}/4 Dynamic (+8 MB floor)`,
+          tasksCount: d3.tasksCovered,
+          lowerBetter: true,
+        }
+      }
+      if (scopeId === 'd4') {
+        if (!l.d4) return { score: null, rawValue: null, headline: '—', tasksCount: 0, lowerBetter: true }
+        const mb = l.d4.minRamMb
+        return {
+          score: +(normMinLog(mb, 0.5, 200) * 100).toFixed(1),
+          rawValue: mb,
+          headline: fmtMb(mb),
+          subline: `${fmtMs(l.d4.startupMs)} cold start`,
+          tasksCount: 1,
+          lowerBetter: true,
+        }
+      }
+    }
+    return effQuality(l, q)
+  }
 
   const visibleLangs = $derived.by(() =>
     allLangs.filter(l => {
@@ -140,7 +261,7 @@
     }),
   )
 
-  // Ranking order for the sidebar & headline leader (driven by active Quality OR active Benchmark)
+  // Ranking order for sidebar & headline leader (driven by active Measurement + Scope OR Single Benchmark)
   const lensRankedLangs = $derived.by(() => {
     const bm = activeBenchmark
     if (bm) {
@@ -155,16 +276,16 @@
         return bm.primaryMetric.lowerBetter ? va - vb : vb - va
       })
     }
+    const scope = activeScope?.id ?? 'all'
     return [...visibleLangs].sort((a, b) => {
-      const qa = effQuality(a, activeQuality)
-      const qb = effQuality(b, activeQuality)
+      const qa = scopedQuality(a, activeQuality, scope)
+      const qb = scopedQuality(b, activeQuality, scope)
       const sa = qa.score
       const sb = qb.score
       if (sa == null && sb == null) return (effExec(b) ?? -1) - (effExec(a) ?? -1) || a.label.localeCompare(b.label)
       if (sa == null) return 1
       if (sb == null) return -1
       if (sb !== sa) return sb - sa
-      // Tie-break on raw value when scores tie (e.g. clamped at 100)
       if (qa.rawValue != null && qb.rawValue != null && qa.rawValue !== qb.rawValue) {
         return qa.lowerBetter ? qa.rawValue - qb.rawValue : qb.rawValue - qa.rawValue
       }
@@ -172,26 +293,22 @@
     })
   })
 
-  function matrixMetricVal(l: HvLangRow, col: MatrixSortCol): number | null {
-    if (col === 'exec') return effExec(l)
-    if (col === 'univ') return effUniv(l)
-    if (col === 'd1') return l.d1?.hv ?? null
-    if (col === 'd2') return l.d2?.hv ?? null
-    if (col === 'd3') return effD3(l)?.hv ?? null
-    if (col === 'd4') return l.d4?.hv ?? null
-    if (col === 'd5') return l.d5.hv
-    return null
-  }
-
-  const matrixLangs = $derived.by(() =>
+  const scorecardLangs = $derived.by(() =>
     [...visibleLangs].sort((a, b) => {
-      if (matrixSortCol === 'label') return a.label.localeCompare(b.label) * matrixSortDir
-      const av = matrixMetricVal(a, matrixSortCol)
-      const bv = matrixMetricVal(b, matrixSortCol)
+      if (scorecardSortCol === 'label') return a.label.localeCompare(b.label) * scorecardSortDir
+      const qa = effQuality(a, scorecardSortCol)
+      const qb = effQuality(b, scorecardSortCol)
+      const av = qa.score
+      const bv = qb.score
       if (av == null && bv == null) return (effExec(b) ?? -1) - (effExec(a) ?? -1) || a.label.localeCompare(b.label)
       if (av == null) return 1
       if (bv == null) return -1
-      return (av - bv) * matrixSortDir || (effExec(b) ?? -1) - (effExec(a) ?? -1)
+      if (av !== bv) return (av - bv) * scorecardSortDir
+      if (qa.rawValue != null && qb.rawValue != null && qa.rawValue !== qb.rawValue) {
+        const cmp = qa.lowerBetter ? qb.rawValue - qa.rawValue : qa.rawValue - qb.rawValue
+        return cmp * scorecardSortDir
+      }
+      return (effExec(b) ?? -1) - (effExec(a) ?? -1)
     }),
   )
 
@@ -200,10 +317,13 @@
     if (activeBenchmark) {
       return pool.find(l => effTask(l, activeBenchmark.id)?.primaryVal != null) ?? null
     }
-    return pool.find(l => {
-      const q = effQuality(l, activeQuality)
-      return q.score != null && (activeQuality !== 'trust' || q.score > 0)
-    }) ?? null
+    const scope = activeScope?.id ?? 'all'
+    return (
+      pool.find(l => {
+        const q = scopedQuality(l, activeQuality, scope)
+        return q.score != null && (activeQuality !== 'trust' || q.score > 0)
+      }) ?? null
+    )
   })
 
   const dispTodayRow = $derived(allLangs.find(l => l.id === 'disp-today') ?? null)
@@ -216,7 +336,7 @@
       pinnedLang,
   )
 
-  // Benchmarks grouped by domain for `<optgroup>` dropdown and breakdown drawer
+  // Benchmarks grouped by suite for `<optgroup>` dropdown
   const BENCHMARKS_BY_DOMAIN = $derived.by(() => {
     const order: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5']
     return order.map(did => ({
@@ -225,7 +345,7 @@
     }))
   })
 
-  // Breakdown tasks for the currently pinned language
+  // Breakdown rows for the currently pinned language
   const pinnedBreakdownRows = $derived.by(() => {
     if (!pinnedLang) return []
     const out: { meta: BenchmarkTaskMeta; entry: TaskEntry; dispEntry: TaskEntry | null }[] = []
@@ -239,6 +359,21 @@
     return out
   })
 
+  // Direct jump anchor on `/status/numbers` for Disp (today) in the active measurement
+  const dispNumbersJump = $derived.by(() => {
+    if (activeBenchmark) {
+      const dt = dispTodayRow ? effTask(dispTodayRow, activeBenchmark.id) : null
+      if (dt) return { href: evidenceHref(dt.provenance), label: 'Inspect cell ⊞' }
+      return null
+    }
+    if (activeQuality === 'startup') return { href: `${base}/status/numbers/#disp-d4`, label: 'Startup timings ⊞' }
+    if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '12-theorem pilot ⊞' }
+    if (activeQuality === 'web') return null
+    if (activeScope?.id === 'd3') return { href: `${base}/status/numbers/#disp-d3`, label: 'Dynamic runs ⊞' }
+    if (activeScope?.id === 'd4') return { href: `${base}/status/numbers/#disp-d4`, label: 'Startup RSS ⊞' }
+    return { href: `${base}/status/numbers/#disp-d1`, label: 'Raw Disp runs ⊞' }
+  })
+
   // ── 2D Multi-Curve Frontier Geometry (SVG 660 × 340) ──────────────────────
   const W2 = 660
   const H2 = 340
@@ -247,8 +382,8 @@
   const f2Meta = $derived.by(() => {
     if (frontier2d === 'd1-ss') {
       return {
-        title: 'Numeric & Systems · Speed vs Code Size (CLBG 10 tasks)',
-        hint: 'Each line runs from a language’s shortest solution (left) to its fastest (right). Closer to the top-left = shorter and faster.',
+        title: 'Co-Measured Trade-Off · Speed vs. Code Size (10 Numeric benchmarks)',
+        hint: 'Plotted over the 10 CLBG benchmarks that measure both Speed and Code Size. Each line runs from shortest code (left) to fastest code (right).',
         xLabel: 'GZIPPED CODE SIZE (B, LOG · SHORTER LEFT) →',
         yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
         idealText: '↖ IDEAL (SHORT + FAST)',
@@ -265,8 +400,8 @@
     }
     if (frontier2d === 'd1-sm') {
       return {
-        title: 'Numeric & Systems · Speed vs Working-Set Memory (CLBG +16 MB floor)',
-        hint: 'Shows the trade-off between working-set RAM (left) and compute speed (up). Top-left = leaner and faster.',
+        title: 'Co-Measured Trade-Off · Speed vs. Working-Set Memory (10 Numeric benchmarks)',
+        hint: 'Plotted over the 10 CLBG benchmarks that measure both Speed and RAM (+16 MB floor). Closer to top-left = fast without memory bloat.',
         xLabel: 'WORKING-SET RAM (MB, LOG · LEANER LEFT) →',
         yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
         idealText: '↖ IDEAL (LEAN RAM + FAST)',
@@ -283,8 +418,8 @@
     }
     if (frontier2d === 'd2-web') {
       return {
-        title: 'Web I/O & Tail · Throughput vs Max Tail Latency (TechEmpower R23 Fortune)',
-        hint: 'Each curve traces realistic web frameworks from tightest tail latency (left) to highest throughput (up). Top-left is best.',
+        title: 'Co-Measured Trade-Off · Web Throughput vs. Max Tail Latency (TechEmpower Fortune)',
+        hint: 'Plotted over realistic web frameworks that co-measure Throughput and worst-case Tail Latency. Top-left = high RPS without latency spikes.',
         xLabel: 'MAX TAIL LATENCY (MS, LOG · TIGHTER LEFT) →',
         yLabel: 'THROUGHPUT (REQ/S, LOG · HIGHER UP) →',
         idealText: '↖ IDEAL (LOW TAIL + HIGH RPS)',
@@ -300,8 +435,8 @@
       }
     }
     return {
-      title: 'Formal Proofs · Auditable Kernel Size vs Automated Spec Reach (Tier 4)',
-      hint: 'Left = smaller trusted kernel to audit. Up = higher % of 12,504 Vericoding specs automatically proved.',
+      title: 'Co-Measured Trade-Off · Trusted Kernel Size vs. Proof Reach (Tier 4)',
+      hint: 'Smaller trusted kernel to audit (left) paired with higher % of 12,504 Vericoding specs proved automatically (up).',
       xLabel: 'TRUSTED KERNEL SIZE (LOC, LOG · SMALLER LEFT) →',
       yLabel: 'VERICODING PASS RATE (%, HIGHER UP) →',
       idealText: '↖ IDEAL (TINY KERNEL + HIGH REACH)',
@@ -390,7 +525,7 @@
 
   const labelOffsets2d = $derived.by(() => {
     const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
-    // Reserve the top-left IDEAL caption box so Disp (ideal) never overlaps it.
+    // Reserve the top-left IDEAL caption box so Disp (goal) never overlaps it.
     const placed: { x: number; y: number; w: number }[] = [{ x: PAD2.l + 2, y: PAD2.t + 12, w: 165 }]
     const prio = [...curves2d]
       .filter(c => c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
@@ -434,7 +569,7 @@
     return out
   })
 
-  // ── Optional Full 3D Orbiting Pareto Cube (D1 CLBG: Size × RAM × Speed) ───
+  // ── Optional Full 3D Orbiting Pareto Cube (CLBG: Size × RAM × Speed) ───────
   let yaw = $state(-0.62)
   let pitch = $state(0.46)
   let dragging3d = $state(false)
@@ -563,12 +698,71 @@
         barPct: t.hv ?? 0,
       }
     }
-    const q = effQuality(l, activeQuality)
+    const q = scopedQuality(l, activeQuality, activeScope?.id ?? 'all')
     return {
       primary: q.headline,
       sub: q.subline ?? (q.score != null ? `${q.score.toFixed(0)}/100` : ''),
       barPct: q.score ?? 0,
     }
+  }
+
+  function formatCoMeasured(meta: BenchmarkTaskMeta, entry: TaskEntry): string {
+    if (meta.domain === 'd1') {
+      const parts: string[] = []
+      if (entry.speedRatio != null) parts.push(`${fmtSlowdown(entry.speedRatio)} vs fastest`)
+      if (entry.memMb != null) parts.push(fmtMb(entry.memMb))
+      if (entry.gzBytes != null) {
+        const minTxt = entry.compactGzBytes != null && entry.compactGzBytes < entry.gzBytes ? ` (min ${entry.compactGzBytes} B)` : ''
+        parts.push(`${entry.gzBytes} B${minTxt}`)
+      }
+      return parts.join(' · ') || entry.secondaryDisplay || '—'
+    }
+    if (meta.domain === 'd2') {
+      const parts: string[] = []
+      if (entry.latAvgMs != null) parts.push(`${entry.latAvgMs} ms avg`)
+      if (entry.latMaxMs != null) parts.push(`${entry.latMaxMs} ms max tail`)
+      if (entry.variant) parts.push(entry.variant)
+      return parts.join(' · ') || entry.secondaryDisplay || '—'
+    }
+    if (meta.domain === 'd3') {
+      const parts: string[] = []
+      if (entry.speedRatio != null) parts.push(`${fmtSlowdown(entry.speedRatio)} vs fastest`)
+      if (entry.memMb != null) parts.push(fmtMb(entry.memMb))
+      if (entry.variant) parts.push(`${entry.variant}${entry.safe === false ? ' (unsafe/FFI)' : ''}`)
+      return parts.join(' · ') || entry.secondaryDisplay || '—'
+    }
+    if (meta.domain === 'd4') {
+      const parts: string[] = []
+      if (entry.memMb != null) parts.push(`${fmtMb(entry.memMb)} idle RSS`)
+      if (entry.variant) parts.push(entry.variant)
+      return parts.join(' · ') || entry.secondaryDisplay || '—'
+    }
+    if (meta.domain === 'd5') {
+      const parts: string[] = []
+      if (entry.tcbLoc != null) parts.push(`${fmtLoc(entry.tcbLoc)} kernel`)
+      if (entry.speedRatio != null) parts.push(`~${entry.speedRatio}× verified speed`)
+      else if (entry.variant) parts.push(entry.variant)
+      return parts.join(' · ') || entry.secondaryDisplay || '—'
+    }
+    return entry.secondaryDisplay ?? entry.variant ?? '—'
+  }
+
+  function scorecardCellDisplay(l: HvLangRow, qid: QualityId): string {
+    const q = effQuality(l, qid)
+    if (scorecardMode === 'scores') {
+      if (qid === 'trust' && l.d5.pilotPassed != null && q.score == null) return `${l.d5.pilotPassed}/${l.d5.pilotTotal} pilot`
+      return fmtHv(q.score)
+    }
+    return q.headline
+  }
+
+  function scorecardCellTitle(l: HvLangRow, qid: QualityId): string {
+    const q = effQuality(l, qid)
+    const parts: string[] = []
+    if (q.headline !== '—') parts.push(q.headline)
+    if (q.subline) parts.push(q.subline)
+    if (q.score != null) parts.push(`${q.score.toFixed(1)}/100 score`)
+    return parts.join(' · ') || 'Not measured in this corpus'
   }
 
   function inspectLanguage(id: string, dom?: 'all' | DomainId) {
@@ -578,15 +772,19 @@
 </script>
 
 <section class="view-body">
-  <!-- Plain-English Orientation Line + Collapsible Guide -->
-  <div class="intro-row">
-    <p class="intro-text">
-      How Disp compares to 33 languages across speed, memory, code size, web latency, startup, and formal proofs —
-      scored <strong>0–100</strong> against fixed targets (100 = ideal corner). Click any language or benchmark to verify the exact source.
-    </p>
+  <!-- 1. Thesis Strip: Why We Measure These 6 Things (before any numbers) -->
+  <div class="thesis-row">
+    <div>
+      <div class="kicker">WHY WE MEASURE THESE 6 QUANTITIES</div>
+      <p class="thesis-text">
+        Disp's bet is that one language can deliver <strong>short, readable specs</strong>, <strong>native speed &amp; lean memory</strong>,
+        and <strong>machine-checked proofs</strong> at the same time — instead of trading one away for another.
+        We organize 19 real benchmarks around the <strong>6 physical things they measure</strong>, so you can see where Disp stands today and verify every cell.
+      </p>
+    </div>
     <div class="intro-actions">
       <button type="button" class="guide-btn" onclick={() => (showGuide = !showGuide)}>
-        {showGuide ? 'Hide guide ▴' : 'How scoring & tiers work ▾'}
+        {showGuide ? 'Hide benchmark map ▴' : 'How benchmarks map to measurements ▾'}
       </button>
     </div>
   </div>
@@ -594,126 +792,44 @@
   {#if showGuide}
     <div class="guide-box">
       <div>
-        <div class="kicker">WHAT THE 0–100 SCORE MEANS</div>
+        <div class="kicker">BENCHMARKS → MEASUREMENTS (1 BENCHMARK MEASURES N THINGS)</div>
+        <ul class="map-list">
+          <li><strong>Numeric loops</strong> (CLBG · 10 tasks) → <code>Speed · Memory · Code Size</code></li>
+          <li><strong>Dynamic &amp; parsing</strong> (PLB · 4 tasks) → <code>Speed · Memory</code></li>
+          <li><strong>Cold Startup</strong> (PLB · helloworld) → <code>Startup · Idle RAM</code></li>
+          <li><strong>Web I/O</strong> (TechEmpower R23 · 3 tasks) → <code>Throughput · Avg · Max Tail</code></li>
+          <li><strong>Formal Proofs</strong> (Vericoding + TCB) → <code>Spec Reach · Kernel LOC · Speed</code></li>
+          <li class="muted"><strong>Change Locality</strong> → Deferred (planned once a real cross-language corpus exists)</li>
+        </ul>
+      </div>
+      <div>
+        <div class="kicker">REAL UNITS VS. 0–100 BALANCE SCORE</div>
         <p>
-          Each domain computes exact <strong>Fixed-Box Dominated Hypervolume</strong> (<code>100 · HV<sub>d</sub><sup>1/d</sup></code>),
-          the side length of the trade-off box a language covers inside fixed log bounds. <strong>Higher is always better</strong>,
-          and adding or removing a language never shifts another language's score.
+          Every ranking leads with <strong>physical units</strong> (<code>×</code> slowdown, <code>MB</code> RAM, <code>B</code> source, <code>ms</code> latency, <code>req/s</code>, <code>%</code> proved).
+          The <strong>0–100</strong> score (<code>100 · HV<sub>d</sub><sup>1/d</sup></code>) measures the coupled trade-off box inside fixed bounds,
+          so a language can't cheat Speed by blowing up Memory or Code Size, and adding a language never shifts another's score.
         </p>
       </div>
       <div>
-        <div class="kicker">SAFETY TIERS (T0–T4)</div>
+        <div class="kicker">SAFETY TIERS (T0–T4) &amp; EVIDENCE LINKS</div>
         <ul class="tier-legend">
           {#each TIER_LEVELS as lvl}
             <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
           {/each}
         </ul>
-      </div>
-      <div>
-        <div class="kicker">VERIFIABLE EVIDENCE &amp; HONESTY</div>
-        <p>
-          External scores carry a <code>↗</code> link straight to the exact CLBG program page, TechEmpower R23 task, or PLB GitHub file.
-          Self-run Disp numbers carry a <code>⊞</code> link that opens <a href={`${base}/status/numbers/`}>/status/numbers</a> and highlights that exact cell.
-          <code>cal.</code> marks Disp runs scaled to external hardware via same-machine <code>Disp / Node.js</code> ratios.
+        <p style="margin-top:0.35rem">
+          <code>↗</code> opens the exact external program/result page; <code>⊞</code> highlights the exact self-run cell on
+          <a href={`${base}/status/numbers/`}>/status/numbers</a>; <code>cal.</code> marks Disp timings scaled via same-machine <code>Disp / Node.js</code>.
         </p>
       </div>
     </div>
   {/if}
 
-  <!-- Clean 3-Card Reactive Summary Strip -->
-  <div class="summary-strip">
-    <div class="sum-card">
-      <div class="sum-k">
-        Top · {activeBenchmark ? activeBenchmark.name : activeQualityDef.short} · {TIER_EXPLAINERS[minTier].label}
-        <InfoTip
-          align="left"
-          title={activeBenchmark ? activeBenchmark.name : activeQualityDef.label}
-          text={activeBenchmark ? activeBenchmark.summary : activeQualityDef.explainer}
-        />
-      </div>
-      {#if lensLeader}
-        {@const h = formatLensHeadline(lensLeader)}
-        <div class="sum-v">
-          {h.primary}
-          <span class="sum-who">{lensLeader.label}</span>
-        </div>
-        <div class="sum-sub">
-          <span class="tmark" class:t4={lensLeader.tier === 4}>T{lensLeader.tier}</span>
-          {#if h.sub}<span>· {h.sub}</span>{/if}
-          {#if !activeBenchmark && activeQuality === 'balance' && lensLeader.execDomsCount < 4}
-            <span class="muted">· missing {!lensLeader.d1 ? 'Numeric' : !lensLeader.d2 ? 'Web' : !lensLeader.d3 ? 'Dynamic' : 'Startup'}; pick a quality for 1-to-1 rank</span>
-          {/if}
-        </div>
-      {:else}
-        <div class="sum-v muted">—</div>
-        <div class="sum-sub">No language matches the current filters</div>
-      {/if}
-    </div>
-
-    <div class="sum-card">
-      <div class="sum-k">
-        Disp (today) · Measured
-        <InfoTip
-          title="Disp (today)"
-          text="Live self-run Disp benchmarks across Numeric & Systems (10 CLBG tasks), Dynamic & Parsing (4 PLB tasks, 3-way verified), Cold Startup, and a 12-theorem kernel proof pilot. Web HTTP server is not yet built."
-        />
-      </div>
-      {#if dispTodayRow}
-        {@const h = formatLensHeadline(dispTodayRow)}
-        <div class="sum-v ok">
-          {h.primary}
-          {#if !activeBenchmark && activeQuality === 'balance'}
-            <span class="sum-unit">/ 100</span>
-          {/if}
-        </div>
-        <div class="sum-sub">
-          {#if activeBenchmark}
-            {@const dt = effTask(dispTodayRow, activeBenchmark.id)}
-            {#if dt}
-              <span>{dt.secondaryDisplay ?? dt.variant ?? ''}</span>
-              <a class="inline-ev" href={evidenceHref(dt.provenance)}>Inspect cell ⊞</a>
-            {:else}
-              <span>Not yet implemented in this domain</span>
-            {/if}
-          {:else}
-            <span>Numeric {fmtHv(dispTodayRow.d1?.hv ?? null)} · Dynamic {fmtHv(dispTodayRow.d3?.hv ?? null)} · Startup {fmtHv(dispTodayRow.d4?.hv ?? null)} · Proofs {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot} pilot</span>
-          {/if}
-        </div>
-      {/if}
-    </div>
-
-    <div class="sum-card">
-      {#if dispIdealRow}
-        {@const h = formatLensHeadline(dispIdealRow)}
-        <div class="sum-k">
-          Disp (goal) · Unmeasured Target
-          <InfoTip
-            align="right"
-            title="Disp (goal) — North-Star Target"
-            text="Unmeasured end-state goal: clean Disp specs auto-compiling to native AOT matching/beating C and Rust across Numeric, Web, Dynamic, and Cold Startup, with automated proofs on the 471-LOC kernel. Hidden from the leaderboard by default so rankings show only real measurements."
-          />
-        </div>
-        <div class="sum-v info">
-          {h.primary}
-          {#if !activeBenchmark && activeQuality === 'balance'}
-            <span class="sum-unit">/ 100</span>
-          {/if}
-        </div>
-        <div class="sum-sub">
-          <span>Exec {fmtHv(effExec(dispIdealRow))} · Univ {fmtHv(effUniv(dispIdealRow))} · Proofs {fmtHv(dispIdealRow.d5.hv)}</span>
-          <button type="button" class="inline-ev-btn" onclick={() => (showIdeal = !showIdeal)}>
-            {showIdeal ? 'Hide from table & plot' : 'Show on table & plot'}
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
-
-  <!-- Streamlined 2-Row Control Bar (Rank Lens + Safety Floor + Filters Disclosure) -->
+  <!-- 2. Measurement Selector + Benchmark Picker + Safety Floor -->
   <div class="control-bar">
     <div class="ctrl-row">
-      <div class="sw-group" role="tablist" aria-label="Rank by quality">
-        <span class="kicker">RANK BY:</span>
+      <div class="sw-group" role="tablist" aria-label="Choose a physical measurement">
+        <span class="kicker">MEASURE:</span>
         {#each qualities as q (q.id)}
           <button
             type="button"
@@ -726,17 +842,17 @@
       </div>
 
       <label class="bm-picker">
-        <span class="kicker">BENCHMARK:</span>
+        <span class="kicker">OR BENCHMARK:</span>
         <select
           class="bm-select mono"
           value={activeBenchmarkId}
           onchange={ev => pickBenchmark((ev.currentTarget as HTMLSelectElement).value)}
         >
-          <option value="">All benchmarks (quality view)</option>
+          <option value="">All benchmarks (by measurement)</option>
           {#each BENCHMARKS_BY_DOMAIN as grp (grp.domain.id)}
             <optgroup label={grp.domain.label}>
               {#each grp.tasks as t (t.id)}
-                <option value={t.id}>{t.name} ({t.baselineLabel})</option>
+                <option value={t.id}>{t.name} ({t.measuredDims.join(' · ')})</option>
               {/each}
             </optgroup>
           {/each}
@@ -800,7 +916,7 @@
           </button>
           <button type="button" class="sq-toggle" class:on={covMin3} onclick={() => (covMin3 = !covMin3)}>
             <span class="sq">{covMin3 ? '✓' : ''}</span>
-            ≥3/4 exec domains only
+            ≥3/4 exec suites only
           </button>
           <button type="button" class="sq-toggle" class:on={showTopOnly} onclick={() => (showTopOnly = !showTopOnly)}>
             <span class="sq">{showTopOnly ? '✓' : ''}</span>
@@ -809,14 +925,14 @@
         </div>
         <div class="filter-group">
           <span class="kicker">PLOT:</span>
-          <button type="button" class="sw-btn" class:active={chartDim === '2d'} onclick={() => (chartDim = '2d')}>2D Frontier</button>
+          <button type="button" class="sw-btn" class:active={chartDim === '2d'} onclick={() => (chartDim = '2d')}>2D Trade-Off</button>
           <button type="button" class="sw-btn" class:active={chartDim === '3d'} onclick={() => (chartDim = '3d')}>3D Pareto Cube</button>
           {#if chartDim === '2d'}
             <span class="muted">·</span>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>Numeric Speed×Size</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>Numeric Speed×RAM</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>Web RPS×Tail</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>Formal Proofs</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>Speed×Size</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>Speed×RAM</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>Web Tail</button>
+            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>Proofs×Kernel</button>
           {:else}
             <span class="muted">·</span>
             <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.62, 0.46)}>Iso</button>
@@ -829,37 +945,178 @@
     {/if}
   </div>
 
-  <!-- Active Single-Benchmark Banner (when a specific benchmark is selected) -->
+  <!-- 3. Measurement / Benchmark Context Card: "Why we care" BEFORE the numbers -->
   {#if activeBenchmark}
-    <div class="bm-banner">
-      <div>
-        <span class="kicker">{(domainById.get(activeBenchmark.domain)?.label ?? activeBenchmark.domain).toUpperCase()} · {activeBenchmark.baselineLabel}</span>
-        <div class="bm-title">{activeBenchmark.name}</div>
-        <div class="muted">{activeBenchmark.summary}</div>
+    <div class="context-card bm-mode">
+      <div class="ctx-top">
+        <div>
+          <div class="ctx-head-line">
+            <span class="kicker">SINGLE BENCHMARK · {(domainById.get(activeBenchmark.domain)?.label ?? activeBenchmark.domain).toUpperCase()}</span>
+            <span class="dim-pills">
+              {#each activeBenchmark.measuredDims as dim}
+                <span class="dim-pill mono">{dim}</span>
+              {/each}
+            </span>
+          </div>
+          <div class="ctx-title">{activeBenchmark.name} <span class="mono muted ctx-base">· {activeBenchmark.baselineLabel}</span></div>
+          <p class="ctx-why">{activeBenchmark.summary}</p>
+        </div>
+        <div class="bm-banner-actions">
+          <a class="ext-chip" href={activeBenchmark.externalUrl} target="_blank" rel="noreferrer">
+            Official {activeBenchmark.domain === 'd1' ? 'CLBG' : activeBenchmark.domain === 'd2' ? 'TechEmpower' : activeBenchmark.domain === 'd5' ? 'Vericoding' : 'PLB'} table ↗
+          </a>
+          <button type="button" class="ext-chip quiet" onclick={() => (activeBenchmarkId = '')}>
+            Back to {activeQualityDef.label}
+          </button>
+        </div>
       </div>
-      <div class="bm-banner-actions">
-        <a class="ext-chip" href={activeBenchmark.externalUrl} target="_blank" rel="noreferrer">
-          Official {activeBenchmark.domain === 'd1' ? 'CLBG' : activeBenchmark.domain === 'd2' ? 'TechEmpower' : activeBenchmark.domain === 'd5' ? 'Vericoding' : 'PLB'} table ↗
-        </a>
-        <button type="button" class="ext-chip quiet" onclick={() => (activeBenchmarkId = '')}>
-          Back to quality view
-        </button>
+    </div>
+  {:else}
+    <div class="context-card">
+      <div class="ctx-head-line">
+        <span class="kicker">WHY WE MEASURE · {activeQualityDef.label.toUpperCase()}</span>
+        <span class="mono muted ctx-feeds">{activeQualityDef.feeds}</span>
       </div>
+      <p class="ctx-why">{activeQualityDef.why}</p>
+      <div class="ctx-meta">
+        <div><strong>Measured as:</strong> {activeQualityDef.measures}</div>
+        <div><strong>Co-measured:</strong> {activeQualityDef.coMeasured}</div>
+      </div>
+      {#if activeScopes.length > 0}
+        <div class="scope-row">
+          <span class="kicker">WORKLOAD SCOPE:</span>
+          <div class="scope-chips" role="tablist" aria-label="Workload scope">
+            {#each activeScopes as sc (sc.id)}
+              <button
+                type="button"
+                class="scope-chip mono"
+                class:active={activeScope?.id === sc.id}
+                onclick={() => pickScope(sc.id)}
+              >{sc.label}</button>
+            {/each}
+          </div>
+          {#if activeScope}
+            <span class="scope-note muted">{activeScope.note}</span>
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 
-  <!-- Main Studio Grid: Plot + Reactive Ranking Sidebar -->
+  <!-- 4. Reactive 3-Card Headline Strip (anchored to active Measurement + Scope) -->
+  <div class="summary-strip">
+    <div class="sum-card">
+      <div class="sum-k">
+        Top · {activeBenchmark ? activeBenchmark.name : activeScope && activeScope.id !== 'all' ? `${activeQualityDef.short} (${activeScope.label})` : activeQualityDef.short} · {TIER_EXPLAINERS[minTier].label}
+        <InfoTip
+          align="left"
+          title={activeBenchmark ? activeBenchmark.name : activeQualityDef.label}
+          text={activeBenchmark ? activeBenchmark.summary : activeQualityDef.explainer}
+        />
+      </div>
+      {#if lensLeader}
+        {@const h = formatLensHeadline(lensLeader)}
+        <div class="sum-v">
+          {h.primary}
+          <span class="sum-who">{lensLeader.label}</span>
+        </div>
+        <div class="sum-sub">
+          <span class="tmark" class:t4={lensLeader.tier === 4}>T{lensLeader.tier}</span>
+          {#if h.sub}<span>· {h.sub}</span>{/if}
+          {#if !activeBenchmark && activeQuality === 'balance' && lensLeader.execDomsCount < 4}
+            <span class="muted">· missing {!lensLeader.d1 ? 'Numeric' : !lensLeader.d2 ? 'Web' : !lensLeader.d3 ? 'Dynamic' : 'Startup'}; pick a single measurement for 1-to-1 rank</span>
+          {/if}
+        </div>
+      {:else}
+        <div class="sum-v muted">—</div>
+        <div class="sum-sub">No language matches the current filters</div>
+      {/if}
+    </div>
+
+    <div class="sum-card">
+      <div class="sum-k">
+        Disp (today) · Measured
+        <InfoTip
+          title="Disp (today)"
+          text="Live self-run Disp benchmarks across Numeric loops (10 CLBG tasks), Dynamic & parsing (4 PLB tasks, 3-way verified), Cold Startup, and a 12-theorem kernel proof pilot. Web HTTP server is not yet built."
+        />
+      </div>
+      {#if dispTodayRow}
+        {@const h = formatLensHeadline(dispTodayRow)}
+        <div class="sum-v ok">
+          {h.primary}
+          {#if !activeBenchmark && activeQuality === 'balance'}
+            <span class="sum-unit">/ 100</span>
+          {/if}
+        </div>
+        <div class="sum-sub">
+          {#if activeBenchmark}
+            {@const dt = effTask(dispTodayRow, activeBenchmark.id)}
+            {#if dt}
+              <span>{formatCoMeasured(activeBenchmark, dt)}</span>
+              <a class="inline-ev" href={evidenceHref(dt.provenance)}>Inspect cell ⊞</a>
+            {:else}
+              <span>Not yet implemented in this suite</span>
+            {/if}
+          {:else}
+            {#if activeQuality === 'balance'}
+              <span>Speed {effQuality(dispTodayRow, 'speed').headline} · Mem {effQuality(dispTodayRow, 'memory').headline} · Size {effQuality(dispTodayRow, 'conciseness').headline} · {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot} proofs</span>
+            {:else if h.sub}
+              <span>{h.sub}</span>
+            {:else if activeQuality === 'web'}
+              <span>Web HTTP server not yet built</span>
+            {/if}
+            {#if dispNumbersJump}
+              <a class="inline-ev" href={dispNumbersJump.href}>{dispNumbersJump.label}</a>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <div class="sum-card">
+      {#if dispIdealRow}
+        {@const h = formatLensHeadline(dispIdealRow)}
+        <div class="sum-k">
+          Disp (goal) · Unmeasured Target
+          <InfoTip
+            align="right"
+            title="Disp (goal) — North-Star Target"
+            text="Unmeasured end-state goal: clean Disp specs auto-compiling to native AOT matching/beating C and Rust across Numeric, Web, Dynamic, and Cold Startup, with automated proofs on the 471-LOC kernel. Hidden from the leaderboard by default so rankings show only real measurements."
+          />
+        </div>
+        <div class="sum-v info">
+          {h.primary}
+          {#if !activeBenchmark && activeQuality === 'balance'}
+            <span class="sum-unit">/ 100</span>
+          {/if}
+        </div>
+        <div class="sum-sub">
+          {#if !activeBenchmark && activeQuality === 'balance'}
+            <span>Speed {effQuality(dispIdealRow, 'speed').headline} · Size {effQuality(dispIdealRow, 'conciseness').headline} · Startup {effQuality(dispIdealRow, 'startup').headline} · Proofs 95%</span>
+          {:else if h.sub}
+            <span>{h.sub}</span>
+          {/if}
+          <button type="button" class="inline-ev-btn" onclick={() => (showIdeal = !showIdeal)}>
+            {showIdeal ? 'Hide from table & plot' : 'Show on table & plot'}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <!-- 5. Main Studio Grid: Co-Measured Pareto Trade-Off Plot + Reactive Ranking Sidebar -->
   <div class="studio-grid">
     <div class="plot-panel">
       <div class="plot-head">
         <div>
           <div class="plot-title mono">
-            {chartDim === '2d' ? f2Meta.title : 'Numeric & Systems · 3D Pareto Cube (Code Size × Working-Set RAM × Speed)'}
+            {chartDim === '2d' ? f2Meta.title : 'Co-Measured Trade-Off · 3D Pareto Cube (Code Size × RAM × Speed · 10 Numeric tasks)'}
           </div>
           <div class="plot-hint">
             {chartDim === '2d'
               ? f2Meta.hint
-              : 'Drag to orbit the 3D trade-off cube. Top-front-left corner = fast, lean RAM, and compact code.'}
+              : 'Drag to orbit the 3D trade-off across the 10 benchmarks measuring Speed, RAM, and Code Size simultaneously.'}
           </div>
         </div>
         <div class="plot-quick">
@@ -868,25 +1125,25 @@
             class="mini-btn"
             class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
             onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
-          >Size</button>
+          >Speed×Size</button>
           <button
             type="button"
             class="mini-btn"
             class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
             onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
-          >RAM</button>
+          >Speed×RAM</button>
           <button
             type="button"
             class="mini-btn"
             class:active={chartDim === '2d' && frontier2d === 'd2-web'}
             onclick={() => { chartDim = '2d'; frontier2d = 'd2-web' }}
-          >Web</button>
+          >Web Tail</button>
           <button
             type="button"
             class="mini-btn"
             class:active={chartDim === '2d' && frontier2d === 'd5-ver'}
             onclick={() => { chartDim = '2d'; frontier2d = 'd5-ver' }}
-          >Trust</button>
+          >Proofs</button>
           <button
             type="button"
             class="mini-btn"
@@ -993,7 +1250,7 @@
           class:grabbing={dragging3d}
           viewBox="0 0 660 365"
           role="application"
-          aria-label="Interactive 3D Pareto cube of D1 Gzipped Code Size, Working-Set RAM, and Speed"
+          aria-label="Interactive 3D Pareto cube of Numeric Gzipped Code Size, Working-Set RAM, and Speed"
           onpointerdown={on3dDown}
           onpointermove={on3dMove}
           onpointerup={on3dUp}
@@ -1071,8 +1328,8 @@
 
       <!-- Compact Pinned vs Hovered Real-Units Strip -->
       {#if pinnedLang && hoveredLang}
-        {@const pSpd = effQuality(pinnedLang, 'speed')}
-        {@const hSpd = effQuality(hoveredLang, 'speed')}
+        {@const pSpd = scopedQuality(pinnedLang, 'speed', activeQuality === 'speed' ? (activeScope?.id ?? 'all') : 'all')}
+        {@const hSpd = scopedQuality(hoveredLang, 'speed', activeQuality === 'speed' ? (activeScope?.id ?? 'all') : 'all')}
         {@const pExec = effExec(pinnedLang)}
         {@const hExec = effExec(hoveredLang)}
         {@const dExec = pExec != null && hExec != null ? pExec - hExec : null}
@@ -1096,7 +1353,7 @@
           <div>
             <span class="kicker">DELTA (PINNED VS HOVERED)</span>
             <strong class="mono" class:ok={dExec != null && dExec >= 0} class:warn={dExec != null && dExec < 0}>
-              {dExec == null ? 'Disjoint domains' : `${dExec >= 0 ? '+' : ''}${dExec.toFixed(1)} pts Overall`}
+              {dExec == null ? 'Disjoint suites' : `${dExec >= 0 ? '+' : ''}${dExec.toFixed(1)} pts Balance`}
             </strong>
             <div class="cmp-sub mono">
               {#if pSpd.rawValue != null && hSpd.rawValue != null}
@@ -1105,16 +1362,18 @@
                 Tier T{pinnedLang.tier} vs T{hoveredLang.tier}
               {/if}
             </div>
-            <div class="cmp-note">Click any language to see its per-benchmark breakdown below ↓</div>
+            <div class="cmp-note">Click any language to inspect its per-benchmark breakdown below ↓</div>
           </div>
         </div>
       {/if}
     </div>
 
-    <!-- Reactive Quality / Benchmark Ranking Sidebar -->
+    <!-- Reactive Measurement / Benchmark Ranking Sidebar -->
     <aside class="rank-panel">
       <div class="rank-top">
-        <span class="mono bold">{activeBenchmark ? activeBenchmark.name : activeQualityDef.label}</span>
+        <span class="mono bold">
+          {activeBenchmark ? activeBenchmark.name : activeScope && activeScope.id !== 'all' ? `${activeQualityDef.short} · ${activeScope.label}` : activeQualityDef.label}
+        </span>
         <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : activeQualityDef.short}</span>
       </div>
       <div class="rank-sub muted">
@@ -1168,15 +1427,15 @@
     </aside>
   </div>
 
-  <!-- Per-Benchmark Breakdown Panel for the Pinned Language -->
+  <!-- 6. Per-Benchmark Breakdown for the Pinned Language (showing all co-measured dimensions) -->
   {#if belowFoldReady && pinnedLang}
     <div class="sec-block breakdown-block">
       <div class="sec-head">
         <div class="bd-head-left">
           <i class="fam-sq" style={`background:${familyColor(pinnedLang.family)}`}></i>
-          <span class="bold" style="color:var(--fg)">{pinnedLang.label.toUpperCase()} · PER-BENCHMARK BREAKDOWN</span>
+          <span class="bold" style="color:var(--fg)">{pinnedLang.label.toUpperCase()} · EVIDENCE BY BENCHMARK</span>
           <span class="tmark" class:t4={pinnedLang.tier === 4}>T{pinnedLang.tier}</span>
-          <span class="muted">({pinnedBreakdownRows.length} measured tasks)</span>
+          <span class="muted">({pinnedBreakdownRows.length} benchmarks · each row shows every dimension that benchmark co-measures)</span>
         </div>
         <div class="bd-dom-tabs">
           {#each [['all', 'All'], ['d1', 'Numeric'], ['d2', 'Web'], ['d3', 'Dynamic'], ['d4', 'Startup'], ['d5', 'Proofs']] as [did, lbl]}
@@ -1190,7 +1449,7 @@
         </div>
       </div>
 
-      <!-- Quality badges for pinned language -->
+      <!-- Measurement summary chips for pinned language -->
       <div class="qual-strip">
         {#each qualities as q (q.id)}
           {@const qs = effQuality(pinnedLang, q.id)}
@@ -1214,13 +1473,13 @@
           <table class="data-tbl">
             <thead>
               <tr>
-                <th>Domain</th>
                 <th>Benchmark</th>
-                <th class="r">Result</th>
-                <th>Details</th>
+                <th>Measures</th>
+                <th class="r">Primary</th>
+                <th>Co-Measured Dimensions</th>
                 <th class="r">
                   Score
-                  <InfoTip align="right" title="Per-task Hypervolume" text="0–100 score for this single benchmark against the fixed log reference box." />
+                  <InfoTip align="right" title="Per-Benchmark Trade-Off Score" text="0–100 Fixed-Box Dominated Hypervolume across all dimensions co-measured by this single benchmark." />
                 </th>
                 {#if pinnedLang.id !== 'disp-today' && dispTodayRow}
                   <th class="r">Disp (today)</th>
@@ -1231,7 +1490,6 @@
             <tbody>
               {#each pinnedBreakdownRows as row (row.meta.id)}
                 <tr class:sel-row={activeBenchmarkId === row.meta.id}>
-                  <td class="mono muted">{domainById.get(row.meta.domain)?.short ?? row.meta.domain}</td>
                   <td>
                     <button
                       type="button"
@@ -1241,7 +1499,9 @@
                     >
                       {row.meta.name}
                     </button>
+                    <span class="suite-tag mono muted">{domainById.get(row.meta.domain)?.short ?? row.meta.domain}</span>
                   </td>
+                  <td class="mono muted dims-cell">{row.meta.measuredDims.join(' · ')}</td>
                   <td class="r mono bold">
                     {row.entry.primaryDisplay}
                     {#if row.entry.calibrated}
@@ -1251,7 +1511,7 @@
                       />
                     {/if}
                   </td>
-                  <td class="muted">{row.entry.secondaryDisplay ?? row.entry.variant ?? '—'}</td>
+                  <td class="mono muted">{formatCoMeasured(row.meta, row.entry)}</td>
                   <td class="r mono" data-heat={heatLevel(row.entry.hv)}>{fmtHv(row.entry.hv)}</td>
                   {#if pinnedLang.id !== 'disp-today' && dispTodayRow}
                     <td class="r mono muted">
@@ -1293,65 +1553,85 @@
           </table>
         </div>
       {:else}
-        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this domain for {pinnedLang.label}.</p>
+        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this suite for {pinnedLang.label}.</p>
       {/if}
     </div>
 
-    <!-- Full 5-Domain Matrix (with InfoTips on every column header) -->
-    <div class="sec-block">
+    <!-- 7. Measurement-First Master Scorecard (Real Units by Default, 1-Click Toggle to 0-100 Scores) -->
+    <div class="sec-block scorecard-block">
       <div class="sec-head">
-        <span>5-DOMAIN SCORE MATRIX · 0–100 HYPERVOLUME (CLICK ANY ROW TO INSPECT BENCHMARKS)</span>
-        <span class="mono muted">{matrixLangs.length} languages · Change Locality deferred</span>
+        <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO INSPECT BENCHMARKS)</span>
+        <div class="sc-head-right">
+          <span class="mono muted">{scorecardLangs.length} languages</span>
+          <div class="mode-switch" role="group" aria-label="Scorecard cell display">
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={scorecardMode === 'units'}
+              onclick={() => (scorecardMode = 'units')}
+            >Real units</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={scorecardMode === 'scores'}
+              onclick={() => (scorecardMode = 'scores')}
+            >0–100 scores</button>
+          </div>
+        </div>
       </div>
       <div class="tbl-wrap">
         <table class="data-tbl">
           <thead>
             <tr>
-              <th onclick={() => setMatrixSort('label')}>Language</th>
+              <th onclick={() => setScorecardSort('label')}>Language</th>
               <th>
                 Tier
                 <InfoTip align="left" title="Safety Tier (T0–T4)" text="T0 manual/UB · T1 memory-safe dynamic · T2 static memory-safe · T3 zero-GC ownership · T4 formally verified." />
               </th>
-              <th class="r" onclick={() => setMatrixSort('d1')}>
-                Numeric
-                <InfoTip title="Numeric & Systems" text={domainById.get('d1')?.plain ?? ''} />
+              <th class="r" onclick={() => setScorecardSort('speed')}>
+                Speed
+                <InfoTip title="Runtime Speed (× slowdown)" text={qualityById.get('speed')?.why ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('d2')}>
-                Web
-                <InfoTip title="Web I/O & Tail" text={domainById.get('d2')?.plain ?? ''} />
+              <th class="r" onclick={() => setScorecardSort('memory')}>
+                Memory
+                <InfoTip title="Memory Footprint (MB)" text={qualityById.get('memory')?.why ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('d3')}>
-                Dynamic
-                <InfoTip title="Dynamic & Parsing" text={domainById.get('d3')?.plain ?? ''} />
+              <th class="r" onclick={() => setScorecardSort('conciseness')}>
+                Code Size
+                <InfoTip title="Code Size (gzipped B)" text={qualityById.get('conciseness')?.why ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('d4')}>
+              <th class="r" onclick={() => setScorecardSort('startup')}>
                 Startup
-                <InfoTip title="Cold Startup" text={domainById.get('d4')?.plain ?? ''} />
+                <InfoTip title="Cold Startup (ms)" text={qualityById.get('startup')?.why ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('d5')}>
+              <th class="r" onclick={() => setScorecardSort('web')}>
+                Web
+                <InfoTip title="Web Throughput & Tail (req/s)" text={qualityById.get('web')?.why ?? ''} />
+              </th>
+              <th class="r" onclick={() => setScorecardSort('trust')}>
                 Proofs
-                <InfoTip title="Formal Proofs (Tier 4)" text={domainById.get('d5')?.plain ?? ''} />
+                <InfoTip title="Formal Proofs & Trust (%)" text={qualityById.get('trust')?.why ?? ''} />
               </th>
               <th class="r deferred-th">
                 Locality
                 <InfoTip align="right" title="Change Locality (Deferred)" text={domainById.get('d6')?.plain ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('exec')}>
-                Exec
-                <InfoTip align="right" title="Execution Average" text="Mean of measured execution domains (Numeric, Web, Dynamic, Startup). Missing external datasets are excluded, shown in Cov." />
+              <th class="r" onclick={() => setScorecardSort('balance')}>
+                Balance
+                <InfoTip align="right" title="Overall Balance (0–100)" text={qualityById.get('balance')?.explainer ?? ''} />
               </th>
-              <th class="r" onclick={() => setMatrixSort('univ')}>
-                Univ
-                <InfoTip align="right" title="Universal 5-Domain Score" text="Weighted average across all 4 execution domains plus Formal Proofs (80% exec + 20% proofs)." />
-              </th>
-              <th class="r">Cov</th>
             </tr>
           </thead>
           <tbody>
-            {#each matrixLangs as l (l.id)}
+            {#each scorecardLangs as l (l.id)}
+              {@const qSpd = effQuality(l, 'speed')}
+              {@const qMem = effQuality(l, 'memory')}
+              {@const qSz = effQuality(l, 'conciseness')}
+              {@const qSt = effQuality(l, 'startup')}
+              {@const qWeb = effQuality(l, 'web')}
+              {@const qTr = effQuality(l, 'trust')}
+              {@const qBal = effQuality(l, 'balance')}
               {@const d3 = effD3(l)}
-              {@const ex = effExec(l)}
-              {@const un = effUniv(l)}
               <tr
                 class:disp-row={l.isDisp}
                 class:ideal-row={l.isIdeal}
@@ -1364,68 +1644,98 @@
                   <span class="mono" class:disp-bold={l.isDisp}>{l.label}</span>
                 </td>
                 <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
-                <td class="r mono" data-heat={heatLevel(l.d1?.hv ?? null)}>
-                  {#if l.isDisp && l.d1}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()} title="Open Disp D1 CLBG numbers">
-                      {fmtHv(l.d1.hv)}
+
+                <!-- Speed -->
+                <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
+                  {#if l.isDisp && qSpd.score != null}
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                      {scorecardCellDisplay(l, 'speed')}
                     </a>
                   {:else}
-                    {fmtHv(l.d1?.hv ?? null)}
+                    {scorecardCellDisplay(l, 'speed')}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe/FFI entry in Dynamic; toggle Strict safe in Filters to audit'}>*</span>{/if}
                   {/if}
                 </td>
-                <td class="r mono" data-heat={heatLevel(l.d2?.hv ?? null)}>{fmtHv(l.d2?.hv ?? null)}</td>
-                <td class="r mono" data-heat={heatLevel(d3?.hv ?? null)}>
-                  {#if l.isDisp && d3}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d3`} onclick={ev => ev.stopPropagation()} title="Open Disp D3 dynamic numbers">
-                      {fmtHv(d3.hv)}
+
+                <!-- Memory -->
+                <td class="r mono" data-heat={heatLevel(qMem.score)} title={scorecardCellTitle(l, 'memory')}>
+                  {#if l.isDisp && qMem.score != null}
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                      {scorecardCellDisplay(l, 'memory')}
                     </a>
                   {:else}
-                    {fmtHv(d3?.hv ?? null)}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe or C-FFI entry; enable Strict safe in Filters to audit'}>*</span>{/if}
+                    {scorecardCellDisplay(l, 'memory')}
                   {/if}
                 </td>
-                <td class="r mono" data-heat={heatLevel(l.d4?.hv ?? null)}>
-                  {#if l.isDisp && l.d4}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d4`} onclick={ev => ev.stopPropagation()} title="Open Disp D4 startup numbers">
-                      {fmtHv(l.d4.hv)}
+
+                <!-- Code Size -->
+                <td class="r mono" data-heat={heatLevel(qSz.score)} title={scorecardCellTitle(l, 'conciseness')}>
+                  {#if l.isDisp && qSz.score != null}
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                      {scorecardCellDisplay(l, 'conciseness')}
                     </a>
                   {:else}
-                    {fmtHv(l.d4?.hv ?? null)}
+                    {scorecardCellDisplay(l, 'conciseness')}
                   {/if}
                 </td>
-                <td class="r mono" data-heat={heatLevel(l.d5.hv)}>
-                  {#if l.d5.hv != null}
+
+                <!-- Startup -->
+                <td class="r mono" data-heat={heatLevel(qSt.score)} title={scorecardCellTitle(l, 'startup')}>
+                  {#if l.isDisp && qSt.score != null}
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d4`} onclick={ev => ev.stopPropagation()}>
+                      {scorecardCellDisplay(l, 'startup')}
+                    </a>
+                  {:else}
+                    {scorecardCellDisplay(l, 'startup')}
+                  {/if}
+                </td>
+
+                <!-- Web -->
+                <td class="r mono" data-heat={heatLevel(qWeb.score)} title={scorecardCellTitle(l, 'web')}>
+                  {scorecardCellDisplay(l, 'web')}
+                </td>
+
+                <!-- Formal Proofs -->
+                <td class="r mono" data-heat={heatLevel(qTr.score)} title={scorecardCellTitle(l, 'trust')}>
+                  {#if l.d5.hv != null && l.d5.hv > 0}
                     {#if l.isDisp}
                       <a class="cell-jump" href={numbersCellHref(base, 'disp-d5:summary:tcbLoc')} onclick={ev => ev.stopPropagation()}>
-                        {l.d5.hv.toFixed(1)}
+                        {scorecardCellDisplay(l, 'trust')}
                       </a>
                     {:else}
-                      {l.d5.hv.toFixed(1)}
+                      {scorecardCellDisplay(l, 'trust')}
                     {/if}
                   {:else if l.d5.pilotPassed != null}
                     <a class="cell-jump ok" href={numbersCellHref(base, 'disp-d5:summary:pilotPassed')} onclick={ev => ev.stopPropagation()} title={l.d5.src}>
                       {l.d5.pilotPassed}/{l.d5.pilotTotal} pilot ⊞
                     </a>
                   {:else}
-                    —
+                    <span class="muted">{scorecardCellDisplay(l, 'trust')}</span>
                   {/if}
                 </td>
+
+                <!-- Change Locality (deferred) -->
                 <td class="r mono muted deferred-cell">def.</td>
-                <td class="r mono bold">{fmtHv(ex)}</td>
-                <td class="r mono">{fmtHv(un)}</td>
-                <td class="r mono muted">{l.execDomsCount}/4</td>
+
+                <!-- Overall Balance -->
+                <td class="r mono bold" title={`${l.execDomsCount}/4 execution suites measured`}>
+                  {fmtHv(qBal.score)}
+                  {#if l.execDomsCount > 0 && l.execDomsCount < 4}
+                    <span class="cov-sup muted">{l.execDomsCount}/4</span>
+                  {/if}
+                </td>
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
       <div class="matrix-foot">
-        <code>—</code> = unmeasured in that external corpus (excluded from <strong>Exec</strong>, tracked in <strong>Cov</strong>);
-        <code>0.0</code> in Proofs = no built-in functional spec verifier;
-        <code>*</code> in Dynamic = includes an <code>unsafe</code>/FFI submission (toggle <strong>Strict safe</strong> in Filters to audit).
+        Cell tint shows each measurement's <strong>0–100</strong> normalized score (darker green = closer to ideal); hover any cell for exact sub-details or flip to <strong>0–100 scores</strong>.
+        <code>—</code> = unmeasured in that external corpus (fractional badge like <code>3/4</code> on <strong>Balance</strong> flags partial coverage);
+        <code>*</code> = includes an <code>unsafe</code>/FFI Dynamic entry (toggle <strong>Strict safe</strong> in Filters).
       </div>
     </div>
 
-    <!-- Clean Footer Link Card to /status/numbers -->
+    <!-- 8. Clean Footer Link Card to /status/numbers -->
     <div class="ledger-card">
       <div>
         <div class="kicker">SELF-RUN DISP DATA &amp; AUDITABLE RAW SNAPSHOTS</div>
@@ -1467,23 +1777,23 @@
     cursor: pointer;
   }
 
-  /* Orientation line & guide */
-  .intro-row {
+  /* 1. Thesis Strip & Collapsible Guide */
+  .thesis-row {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 0.5rem 1rem;
+    align-items: flex-end;
+    gap: 0.5rem 1.2rem;
     margin-bottom: 0.75rem;
   }
-  .intro-text {
-    margin: 0;
+  .thesis-text {
+    margin: 0.2rem 0 0;
     color: var(--fg-muted);
-    font-size: 0.84rem;
-    line-height: 1.45;
-    max-width: 72ch;
+    font-size: 0.85rem;
+    line-height: 1.48;
+    max-width: 78ch;
   }
-  .intro-text strong { color: var(--fg); }
+  .thesis-text strong { color: var(--fg); }
   .intro-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1502,93 +1812,35 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.9rem 1.2rem;
-    padding: 0.8rem 1rem;
+    padding: 0.85rem 1rem;
     margin-bottom: 0.9rem;
     border: 1px solid var(--border);
     border-left: 3px solid var(--accent-2);
     background: color-mix(in oklab, var(--g3) 5%, var(--bg-elev));
-    font-size: 0.78rem;
+    font-size: 0.77rem;
     line-height: 1.5;
   }
   @media (max-width: 820px) { .guide-box { grid-template-columns: minmax(0, 1fr); } }
   .guide-box p { margin: 0.25rem 0 0; color: var(--fg-muted); }
   .guide-box a { color: var(--accent); }
+  .map-list,
   .tier-legend {
     list-style: none;
     padding: 0;
-    margin: 0.25rem 0 0;
+    margin: 0.28rem 0 0;
     color: var(--fg-muted);
     display: flex;
     flex-direction: column;
-    gap: 0.18rem;
+    gap: 0.22rem;
   }
+  .map-list strong { color: var(--fg); }
 
-  /* 3-card reactive summary strip */
-  .summary-strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-top: 1px solid var(--border-strong);
-    border-bottom: 1px solid var(--border-strong);
-    margin-bottom: 0.85rem;
-  }
-  @media (max-width: 760px) {
-    .summary-strip { grid-template-columns: minmax(0, 1fr); }
-    .sum-card { border-right: none; border-bottom: 1px solid var(--border); }
-    .sum-card:last-child { border-bottom: none; }
-  }
-  .sum-card {
-    padding: 0.75rem 0.95rem;
-    border-right: 1px solid var(--border);
-    min-width: 0;
-  }
-  .sum-card:last-child { border-right: none; }
-  .sum-k {
-    font-family: var(--font-mono);
-    font-size: 0.67rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--fg-faint);
-    display: flex;
-    align-items: center;
-  }
-  .sum-v {
-    font-family: var(--font-mono);
-    font-size: 1.45rem;
-    font-weight: 600;
-    letter-spacing: -0.03em;
-    margin: 0.18rem 0 0.15rem;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.45rem;
-  }
-  .sum-who { font-family: var(--font-body); font-size: 0.9rem; font-weight: 600; color: var(--fg); letter-spacing: normal; }
-  .sum-unit { font-size: 0.82rem; font-weight: 400; color: var(--fg-muted); }
-  .sum-sub {
-    font-size: 0.74rem;
-    color: var(--fg-muted);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    align-items: baseline;
-  }
-  .inline-ev,
-  .inline-ev-btn {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--accent);
-    text-decoration: none;
-    border-bottom: 1px dotted var(--accent);
-  }
-  .inline-ev:hover,
-  .inline-ev-btn:hover { border-bottom-style: solid; }
-
-  /* Streamlined 2-row control bar */
+  /* 2. Control Bar */
   .control-bar {
     border: 1px solid var(--border);
     background: var(--bg-elev);
     padding: 0.6rem 0.9rem;
-    margin-bottom: 0.9rem;
+    margin-bottom: 0.8rem;
   }
   .ctrl-row {
     display: flex;
@@ -1614,17 +1866,22 @@
 
   .bm-picker {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.35rem 0.45rem;
     max-width: 100%;
+    min-width: 0;
   }
   .bm-select {
-    font-size: 0.76rem;
+    font-size: 0.75rem;
     padding: 0.25rem 0.45rem;
     border: 1px solid var(--border-strong);
     background: var(--bg);
     color: var(--fg);
     max-width: 260px;
+  }
+  @media (max-width: 520px) {
+    .bm-select { width: 100%; max-width: 100%; }
   }
 
   .filter-toggle {
@@ -1672,21 +1929,88 @@
   }
   .sq-toggle.on .sq { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-  /* Single-benchmark banner */
-  .bm-banner {
+  /* 3. Measurement / Benchmark Context Card */
+  .context-card {
+    padding: 0.72rem 0.95rem;
+    margin-bottom: 0.85rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    background: color-mix(in oklab, var(--accent) 3.5%, var(--bg-elev));
+    font-size: 0.8rem;
+  }
+  .context-card.bm-mode {
+    border-color: var(--border-strong);
+    border-left-color: var(--accent-2);
+  }
+  .ctx-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.65rem 1rem;
+  }
+  .ctx-head-line {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.65rem 1rem;
-    padding: 0.7rem 0.95rem;
-    margin-bottom: 0.9rem;
-    border: 1px solid var(--border-strong);
-    border-left: 3px solid var(--accent);
-    background: var(--bg-elev);
-    font-size: 0.8rem;
+    gap: 0.35rem 0.8rem;
   }
-  .bm-title { font-weight: 650; font-size: 0.92rem; margin: 0.1rem 0; }
+  .ctx-feeds { font-size: 0.71rem; }
+  .ctx-title { font-weight: 650; font-size: 0.93rem; margin: 0.14rem 0 0; }
+  .ctx-base { font-weight: 400; font-size: 0.76rem; }
+  .ctx-why {
+    margin: 0.25rem 0 0;
+    color: var(--fg);
+    line-height: 1.46;
+    max-width: 92ch;
+  }
+  .ctx-meta {
+    margin-top: 0.38rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    font-size: 0.74rem;
+    color: var(--fg-muted);
+    line-height: 1.42;
+  }
+  .ctx-meta strong { color: var(--fg); font-weight: 600; }
+
+  .dim-pills { display: inline-flex; flex-wrap: wrap; gap: 0.28rem; }
+  .dim-pill {
+    font-size: 0.66rem;
+    padding: 0.08rem 0.4rem;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--fg-muted);
+  }
+
+  .scope-row {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.7rem;
+  }
+  .scope-chips { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+  .scope-chip {
+    font-size: 0.71rem;
+    padding: 0.16rem 0.5rem;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--fg-muted);
+  }
+  .scope-chip:hover { color: var(--fg); border-color: var(--accent); }
+  .scope-chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .scope-note { font-size: 0.73rem; line-height: 1.35; }
+
   .bm-banner-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
   .ext-chip {
     display: inline-flex;
@@ -1702,7 +2026,67 @@
   .ext-chip:hover { border-color: var(--accent); color: var(--accent); }
   .ext-chip.quiet { color: var(--fg-muted); }
 
-  /* Studio Grid */
+  /* 4. 3-card reactive summary strip */
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+    margin-bottom: 0.9rem;
+  }
+  @media (max-width: 760px) {
+    .summary-strip { grid-template-columns: minmax(0, 1fr); }
+    .sum-card { border-right: none; border-bottom: 1px solid var(--border); }
+    .sum-card:last-child { border-bottom: none; }
+  }
+  .sum-card {
+    padding: 0.7rem 0.95rem;
+    border-right: 1px solid var(--border);
+    min-width: 0;
+  }
+  .sum-card:last-child { border-right: none; }
+  .sum-k {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-faint);
+    display: flex;
+    align-items: center;
+  }
+  .sum-v {
+    font-family: var(--font-mono);
+    font-size: 1.42rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    margin: 0.16rem 0 0.14rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem;
+  }
+  .sum-who { font-family: var(--font-body); font-size: 0.9rem; font-weight: 600; color: var(--fg); letter-spacing: normal; }
+  .sum-unit { font-size: 0.82rem; font-weight: 400; color: var(--fg-muted); }
+  .sum-sub {
+    font-size: 0.74rem;
+    color: var(--fg-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: baseline;
+  }
+  .inline-ev,
+  .inline-ev-btn {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted var(--accent);
+  }
+  .inline-ev:hover,
+  .inline-ev-btn:hover { border-bottom-style: solid; }
+
+  /* 5. Studio Grid */
   .studio-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 304px;
@@ -1725,9 +2109,9 @@
     gap: 0.5rem 0.85rem;
     margin-bottom: 0.45rem;
   }
-  .plot-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); }
-  .plot-hint { font-size: 0.74rem; color: var(--fg-muted); margin-top: 0.12rem; line-height: 1.38; }
-  .plot-quick { display: inline-flex; gap: 0.25rem; flex-shrink: 0; }
+  .plot-title { font-size: 0.76rem; font-weight: 600; color: var(--fg); }
+  .plot-hint { font-size: 0.73rem; color: var(--fg-muted); margin-top: 0.12rem; line-height: 1.38; }
+  .plot-quick { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; flex-shrink: 0; }
   .mini-btn {
     padding: 0.16rem 0.45rem;
     font-family: var(--font-mono);
@@ -1822,7 +2206,7 @@
   .tmark.t4 { color: var(--ok); font-weight: 600; }
   .rank-bar { position: absolute; left: 0; bottom: 0; height: 2px; opacity: 0.65; }
 
-  /* Per-benchmark breakdown */
+  /* 6 & 7. Breakdown & Measurement Scorecard */
   .sec-block { margin-top: 1.45rem; content-visibility: auto; contain-intrinsic-size: 560px; }
   .sec-head {
     display: flex;
@@ -1840,6 +2224,8 @@
   }
   .bd-head-left { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
   .bd-dom-tabs { display: inline-flex; flex-wrap: wrap; gap: 0.65rem; }
+  .sc-head-right { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+  .mode-switch { display: inline-flex; gap: 0.22rem; }
 
   .qual-strip {
     display: grid;
@@ -1867,8 +2253,13 @@
     color: var(--fg);
     border-bottom: 1px dotted var(--border-strong);
     text-align: left;
+    white-space: nowrap;
   }
   .bm-row-btn:hover { color: var(--accent); border-bottom-color: var(--accent); }
+  .suite-tag { font-size: 0.65rem; margin-left: 0.4rem; opacity: 0.8; white-space: nowrap; }
+  .dims-cell { font-size: 0.71rem; }
+  .breakdown-block table.data-tbl td,
+  .breakdown-block table.data-tbl th { padding: 0.42rem 0.48rem; }
 
   .ev-cell { white-space: nowrap; }
   .ev-link {
@@ -1881,7 +2272,7 @@
   .ev-link.local { color: var(--ok); }
   .sub-ev { margin-left: 0.5rem; color: var(--fg-muted); }
 
-  /* Matrix table */
+  /* Tables */
   .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); }
   table.data-tbl { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
   table.data-tbl th {
@@ -1909,6 +2300,7 @@
   .cell-jump { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--ok); }
   .cell-jump:hover { color: var(--accent); border-bottom-color: var(--accent); }
   .audit-star { color: var(--warn); font-weight: 600; margin-left: 1px; }
+  .cov-sup { font-size: 0.64rem; font-weight: 400; margin-left: 0.25rem; }
   .deferred-th { opacity: 0.6; cursor: default !important; }
   .deferred-cell { font-size: 0.72rem; opacity: 0.55; }
   .ideal-row td { border-top: 1px dashed var(--border-strong); }
@@ -1918,7 +2310,7 @@
   td[data-heat='3'] { background: rgba(58, 157, 99, 0.17); }
   td[data-heat='4'] { background: rgba(58, 157, 99, 0.24); }
 
-  /* Bottom ledger footer card */
+  /* 8. Bottom ledger footer card */
   .ledger-card {
     margin-top: 1.35rem;
     padding: 0.85rem 1rem;
