@@ -1,0 +1,8 @@
+// Contextual world overlay: Cost/Usage-Metered World (`World.metered`).
+// Exporting `type_world` activates `World.metered` enforcement on every annotation
+// and `as(T, v)` in any module that opens this overlay alongside `surface.disp`.
+// lint-allow-file(no-trivial-alias, require-export-annotation)
+open use "../surface.disp"
+open use "../worlds.disp"
+
+raw type_world := World.metered
