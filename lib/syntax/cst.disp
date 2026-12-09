@@ -373,6 +373,30 @@ raw let rec skip_until_sync := {sync_lits, toks, acc} =>
 raw let cur_off := {toks} => if (is_nil(toks)) { 0 } else { gtok_start(head(toks)) }
 raw let cur_fnd := {toks} => if (is_nil(toks)) { "<eof>" } else { gtok_text(head(toks)) }
 
+raw let rec trivia_has_nl_c := {ts} =>
+	if (is_nil(ts)) { false }
+	else {
+		let (kind, txt) := head(ts)
+		if (kind == "LineCmt" || member(txt, 10)) { true }
+		else { trivia_has_nl_c(tail(ts)) }
+	}
+
+raw let rec peek_bal_scan_c := {o, c, f, depth, ts} =>
+	if (is_nil(ts)) { false }
+	else {
+		let tk := head(ts)
+		let rest := tail(ts)
+		if (o != c && gtok_matches_lit(o, tk)) { peek_bal_scan_c(o, c, f, succ(depth), rest) }
+		else if (gtok_matches_lit(c, tk)) {
+			let d1 := nat_pred(depth)
+			if (is_zero(d1)) { not(is_nil(rest)) && gtok_matches_lit(f, head(rest)) }
+			else { peek_bal_scan_c(o, c, f, d1, rest) }
+		} else { peek_bal_scan_c(o, c, f, depth, rest) }
+	}
+
+raw let peek_balanced_c := {o, c, f, toks} =>
+	not(is_nil(toks)) && gtok_matches_lit(o, head(toks)) && peek_bal_scan_c(o, c, f, 1, tail(toks))
+
 /// Return `pair(Option(pair(Green, rem_toks)), List(Diag))`.
 raw let rec parse_green := {g, kws, cmt, s, toks} =>
 	match s {
@@ -495,6 +519,18 @@ raw let rec parse_green := {g, kws, cmt, s, toks} =>
 		}
 		Syn.Rpn(_qo, _qc, _aw) => pair(Some(pair(g_node("rpn", map(toks, g_leaf)), [])), [])
 		Syn.Local(_f, x) => parse_green(g, kws, cmt, x, toks)
+		Syn.Build(_ctor, x) => parse_green(g, kws, cmt, x, toks)
+		Syn.NoNewline(x) =>
+			if (not(is_nil(toks)) && not(trivia_has_nl_c(gtok_lead(head(toks))))) {
+				parse_green(g, kws, cmt, x, toks)
+			} else { pair(None, []) }
+		Syn.PeekBalanced(o, c, f, x) =>
+			if (peek_balanced_c(o, c, f, toks)) { parse_green(g, kws, cmt, x, toks) }
+			else { pair(None, []) }
+		Syn.OptLit(txt, _pd) =>
+			if (not(is_nil(toks)) && gtok_matches_lit(txt, head(toks))) {
+				pair(Some(pair(g_leaf(head(toks)), tail(toks))), [])
+			} else { pair(Some(pair(g_node("opt", []), toks)), []) }
 		Syn.Op1(_t, _x) => pair(None, [])
 		Syn.Op2(_t, _a, _b) => pair(None, [])
 		Syn.Op3(_t, _a, _b, _c) => pair(None, [])

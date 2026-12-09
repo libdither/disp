@@ -1,0 +1,54 @@
+// Pure coalgebraic coroutine prime sieve (`Sieve`): McIlroy's daisy-chained filter pipeline
+// over `lib/stream.disp` (`Stream.new`, `Emit.new`, `Coalg.out`). Each discovered prime spawns
+// a new filter coroutine stage; `Sieve.primes` is guarded for compiled linear-memory overrides.
+// lint-allow-file(no-tree-type)
+open use "surface.disp"
+open use raw "guards.disp"
+open use "nat.disp"
+open use "list.disp"
+open use raw "stream.disp"
+
+let le_c := as(Nat -> Nat -> Bool, nat_le)
+
+let rec nat_mod_go : Nat -> Nat -> Nat -> Nat := {fuel, a, b} =>
+	if (is_zero(fuel)) { 0 }
+	else if (is_zero(b)) { 0 }
+	else if (le_c(b, a)) { nat_mod_go(nat_pred(fuel), Nat.sub(a, b), b) }
+	else { a }
+
+/// Exact natural-number remainder (`a mod b`, returning `0` when `b = 0`).
+Sieve.mod : Nat -> Nat -> Nat := {a, b} => nat_mod_go(a, a, b)
+
+/// True when `p` does not evenly divide `n`.
+Sieve.not_divisible : Nat -> Nat -> Bool := {n, p} => not(is_zero(Sieve.mod(n, p)))
+
+/// Unbounded coalgebraic stream yielding `start, start + 1, ...`.
+Sieve.nats_from : Nat -> Tree := {start} => Stream.new({n} => Emit.new(n, succ(n)), start)
+
+raw let rec pull_coprime := {ch, p} => {
+	let e := Coalg.out(ch)
+	let x := Emit.item(e)
+	let rest := Emit.next(e)
+	if (Sieve.not_divisible(x, p)) { pair(x, rest) }
+	else { pull_coprime(rest, p) }
+}
+
+/// Spawn a filter coroutine stage dropping all multiples of `p` from upstream `ch`.
+Sieve.filter : Tree -> Tree -> Tree := {ch, p} =>
+	Stream.new({up} => {
+		let r := pull_coprime(up, p)
+		Emit.new(r.fst, r.snd)
+	}, ch)
+
+raw let rec take_primes := {n, ch} =>
+	if (is_zero(n)) { [] }
+	else {
+		let e := Coalg.out(ch)
+		let p := Emit.item(e)
+		cons(p, take_primes(nat_pred(n), Sieve.filter(Emit.next(e), p)))
+	}
+
+/// Compute the first `n` prime numbers via a daisy-chained coroutine filter pipeline.
+// lint-allow(require-export-annotation)
+raw Sieve.primes := {n} =>
+	take_primes(n, Sieve.nats_from(2))
