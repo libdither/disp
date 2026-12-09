@@ -22,7 +22,7 @@
       blurb: 'Runs the net on a chip-like grid where wires take up room. Finishes all 160 test terms, and beats the address-based mesh by up to 4.2×.',
       image: shot('strands-3d'),
       alt: 'The fib 2 net drawn in 3D across the lattice layers',
-      href: repoPage('evaluators/rust-ic-strands/player/index.html'),
+      href: repoPage('archive/evaluators/rust-ic-strands/player/index.html'),
       reload: true
     },
     {
@@ -31,7 +31,7 @@
       blurb: 'The same net rules, with every rewrite an event you can take back, until each agent is where it started.',
       image: shot('strands-backward'),
       alt: 'The net as a tree of agents, with a history bar under it',
-      href: repoPage('evaluators/rust-ic-strands/player/rev.html'),
+      href: repoPage('archive/evaluators/rust-ic-strands/player/rev.html'),
       reload: true
     },
     {
