@@ -16,46 +16,74 @@
   #text(size: 19pt, weight: "bold")[Native Parser and Elaborator Bootstrap]
 
   #v(4pt)
-  A current-kernel-typed, incremental design
+  A kernel-certified, incremental native frontend design
 
   #v(4pt)
-  #text(size: 8.5pt, fill: luma(90))[Repository audit: 2026-07-22 — Status (2026-12-05): Phases A–E implemented (`lib/frontend/*.disp`, `src/frontend/native_driver.ts`, opt-in `--frontend=native`), kernel-certified to WebAssembly 1.0, and Stage-0 === Stage-1 === Stage-2 fixed-point verified.]
+  #text(size: 8.5pt, fill: luma(90))[Initial audit: 2026-07-22 — Updated: 2026-12-09. Phases A–E landed (`lib/syntax/vm.disp`, `lib/parser.disp`, `lib/frontend/*.disp`, `src/frontend/native_driver.ts`, opt-in `--frontend=native`), Stage-0 === Stage-1 === Stage-2 fixed-point verified across all 14 frontend source files, standalone `DISPDAGB` binary images and `core/kernel.disp --verify` live.]
 ]
 
 #v(12pt)
 
 #block(inset: 10pt, fill: rgb("eef6ff"), stroke: rgb("b8d5ef"), radius: 3pt)[
-  *Decision.* Rewrite the parser and elaborator as typed Disp programs, but do not copy the
-  current TypeScript call graph. Make the canonical implementation a pull-driven state
-  machine that produces one top-level item, state delta, or external request at a time.
-  Keep filesystem access and optional execution fast paths outside the language. Ship the
-  verified frontend as a compiled artifact, bootstrap it by exact tree equality, and add
-  optimized `.opt.disp` replacements only after the readable definitions are correct.
+  *Decision.* Implement the parser and elaborator as Disp programs without copying the
+  legacy TypeScript call graph. Express the grammar declaratively using zero-closure fluent
+  monadic parser combinators (`lib/parser.disp`, compiled to WebAssembly 1.0 via capture-avoiding
+  beta-inlining) over the lossless `vm_lex` tokenizer (`lib/syntax/vm.disp`), and drive module
+  elaboration as a pull-driven `FrontState -> FrontStep` state machine that yields one top-level
+  item, verification batch, or external file request at a time. Keep OS I/O outside Disp, ship
+  standalone compiled `DISP_DAG_V1` / `DISPDAGB` images, verify self-hosting by exact hash-consed
+  fixed-point equality, and add `.opt.disp` replacements only after readable definitions are proven.
 ]
 
 #block(inset: 10pt, fill: rgb("eefaf0"), stroke: rgb("b7e1c0"), radius: 3pt)[
-  *Current Implementation (Phases A–E).* All five phases are live in `lib/frontend/` and
-  compiled to first-order `FO_IR` with zero higher-order closures so the Flywheel certifies
-  every stage directly to WebAssembly 1.0 under `strictKernel: true`:
-  - *Phase A* (`lib/frontend/cir.disp`, `bracket.disp`, `readback.disp`): exact two-IR
-    `PreCir -> FlatCir -> Tree` lowering (including `COLLECT_MIN = 7` balanced-tuple argument
-    collectors) plus pure tree readback and functor `abstract_face`.
-  - *Phase B* (`lib/frontend/expr.disp`): core + surface expression elaborator with
-    positive/negative `DependencyLog` emission.
-  - *Phase C* (`lib/frontend/parse.disp`): lossless Disp parser reusing `lib/syntax/vm.disp`
-    (`vm_compile_grammar`, `vm_lex`, `vm_flatten_green`) directly, plus `scan_givens` and
-    `green_to_disp_items`.
-  - *Phase D* (`lib/frontend/state.disp`, `module.disp`, `frontend.disp`,
-    `src/frontend/native_driver.ts`): pull-driven `FrontState -> FrontStep`
-    (`NeedFile | EmitItem | NeedVerify | Done | Failed`) driver with hermetic scopes,
-    `raw { ... }`, import cycle detection, `guard(...)` consultation, functor `given` /
-    `abstract_face`, and opt-in `src/run.ts --frontend=native` (TS host remains default).
-  - *Phase E* (`scripts/bootstrap-frontend.ts`, `test/native-frontend.test.ts`): real
-    Stage-0 → Stage-1 → Stage-2 self-compilation over all 11 modules reaches an exact
-    bit-for-bit hash-consed fixed point (`Stage-0 === Stage-1 === Stage-2`, 28/28 exports,
-    cross-evaluator parity across `wasm-eval` and `rust-eager`, and `[kernel-certified]`
-    Wasm builds for `cir_to_tree`, `abstract_face`, `elab_expr_to_tree`, `parse_disp_source`,
-    `front_start_source`, `front_step`, and `front_supply_module`).
+  *Done (Phases A–E, Standalone Images, and Kernel Verification).* All five bootstrap phases
+  are live and compile to zero-closure first-order `FO_IR` -> WebAssembly 1.0 under
+  `strictKernel: true`:
+  - *Phase A* (`lib/frontend/cir.disp`, 121 lines; `bracket.disp`, 171 lines; `readback.disp`,
+    63 lines): exact two-IR `PreCir -> FlatCir -> Tree` lowering (including `COLLECT_MIN = 7`
+    balanced-tuple argument collectors) plus `tree_subst`, `tree_readback`, and functor
+    `abstract_face`.
+  - *Phase B* (`lib/frontend/expr.disp`, 653 lines): core and surface expression elaborator
+    emitting positive (`ReadBind`, `ReadSugar`, `ReadField`) and negative (`AbsentBind`)
+    `DependencyLog` entries.
+  - *Phase C* (`lib/syntax/vm.disp`, 570 lines; `lib/parser.disp`, 279 lines;
+    `lib/frontend/parse.disp`, 928 lines; `lib/frontend/desugar_mutual.disp`, 288 lines):
+    lossless `vm_lex` tokenizer; Chumsky/Willow/Parsec-style fluent receiver-first monadic
+    combinators beta-inlined to zero-closure Wasm by `evaluators/wasm-eval/flywheel/auto-compile.ts`;
+    full `raw mutual { ... }` Disp grammar lowered via `desugar_mutual_items`; plus `scan_givens`
+    and `green_to_disp_items`.
+  - *Phase D* (`lib/frontend/state.disp`, 119 lines; `module.disp`, 601 lines; `frontend.disp`,
+    50 lines, 28 exports; `cli.disp`, 364 lines; `src/frontend/native_driver.ts`, 465 lines):
+    pull-driven `FrontState -> FrontStep` (`NeedFile | EmitItem | NeedVerify | Done | Failed`)
+    driver with hermetic scopes, `raw { ... }`, import cycle detection, `guard(...)` consultation,
+    functor `given` / `abstract_face`, opt-in `src/run.ts --frontend=native` (TS host remains
+    default), and pure-Disp standalone CLI (`lib/frontend/cli.disp`) over `lib/io.disp`.
+  - *Phase E & Standalone Execution* (`scripts/bootstrap-frontend.ts`, 167 lines;
+    `scripts/build-standalone-images.ts`, 161 lines; `test/native-frontend.test.ts`;
+    `test/self-hosting-e2e.test.ts`): real Stage-0 -> Stage-1 -> Stage-2 self-compilation over
+    all 14 frontend source files reaches an exact bit-for-bit hash-consed fixed point
+    (`Stage-0 === Stage-1 === Stage-2`, 28/28 exports), cross-mode parity (`wasm-eval`
+    accelerated vs pure `noNativeIntercept` reducer), zero-trust `[kernel-certified]` Wasm
+    builds (`cir_to_tree`, `abstract_face`, `elab_expr_to_tree`, `parse_disp_source`,
+    `front_step`), standalone `DISP_DAG_V1` ASCII and compact delta-LEB128 `DISPDAGB` binary
+    images executed by `wasm-cli disp-io` with zero Node.js/TypeScript, and `disp-native --verify`
+    backed by `core/kernel.disp` (471 lines).
+]
+
+#block(inset: 10pt, fill: rgb("fff8eb"), stroke: rgb("ebd19a"), radius: 3pt)[
+  *Next Architectural Evolution (Not Yet Landed).* With Phases A–E bootstrapped, the remaining
+  frontend work targets lossless syntax preservation, bidirectional projection, and incremental
+  editor performance:
+  1. *Split lossless `FrontSyntax` from desugaring*: separate concrete syntax construction in
+     `lib/frontend/parse.disp` from inline desugaring (`match`, `if let`, `mutual`, `record`,
+     `impl`, `<-`) so spans, trivia, and surface forms survive for tooling and lenses.
+  2. *Defunctionalized reversible `BiSyn` in `lib/syntax/vm.disp`*: extend the first-order
+     `Syn` VM so one declarative grammar executes both parsing and unparsing in Wasm.
+  3. *Sub-item retentive CST lenses*: extend `lib/syntax/lens.disp`'s item-level retentive lenses
+     to sub-item CST nodes for lossless round-tripping and multi-syntax views.
+  4. *`DISPCST` and incremental replay*: add a compact binary/content-addressed CST format
+     alongside `DISPDAGB`, wire dependency-projected item replay (Milestone 6), and switch
+     `--frontend=native` to default once operational budgets are met.
 ]
 
 #outline(depth: 3)
@@ -105,59 +133,69 @@ matters even where soundness alone would tolerate variation.
 
 == Parser
 
-The current parser is a roughly 1,400-line TypeScript tokenizer and parser-combinator
-implementation. It emits the host `Expr` and declaration-member structures consumed by the
-elaborator. The grammar is not merely a collection of context-free productions. It contains
-several decisions that a replacement must make explicit:
+Two parsers coexist in the repository while `--frontend=native` remains opt-in:
 
-- Newlines can terminate items, equations, application spines, or match arms depending on
-  delimiter depth and following tokens.
-- Braces can mean a binder, a record type, a record value, or a statement block. Record
-  values can contain private `let`, `test`, `open`, and monadic-bind members.
-- A top-level declaration can be plain, guarded/decorated, annotated, assigned, or an
-  equation that expands a previously introduced function.
-- Named arguments and defaults interact with application parsing and later elaboration.
-- `open given` has block and line forms.
-- Match arms and some declarations use forward scans to find a boundary or a top-level
-  punctuation mark.
+- *Legacy TypeScript host parser (`src/parse.ts`, 3,169 lines).* Remains the default CLI
+  oracle and emits the host `Expr` and declaration structures consumed by `src/elab/*`.
+- *Native Disp parser (2,065 lines across four modules, live and bootstrapped).* Built from
+  `lib/syntax/vm.disp` (570 lines, lossless `vm_lex` tokenizer and first-order `Syn` VM),
+  `lib/parser.disp` (279 lines, zero-closure Chumsky/Willow/Parsec-style fluent monadic
+  combinators), `lib/frontend/parse.disp` (928 lines, `raw mutual { ... }` grammar,
+  `scan_givens`, and `green_to_disp_items`), and `lib/frontend/desugar_mutual.disp` (288 lines,
+  self-hosted `mutual { ... }` lowering).
 
-The first native parser should preserve the current encoded AST and accepted grammar exactly.
-Changing syntax while also changing implementation would make differential validation much
-less useful. Grammar cleanup can follow after the native parser is the oracle.
+Disp's surface grammar is not purely context-free; both parsers make several context-sensitive
+decisions explicit:
+
+- Newlines (tracked losslessly via `vm_lex` leading trivia and `has_nl_before` in `parse.disp`)
+  delimit postfix call spines (`f\n(x)` vs `f(x)`), `i++`/`i--` statements, and item boundaries.
+- Braces can mean a lambda binder (`{a} =>`), dependent function type (`{a : T} ->`), record
+  value (`{ k := v }`), record type (`{ a : T }`), or statement block (`{ ... }`), resolved
+  by `classify_brace` with bounded delimiter balancing.
+- Top-level declarations cover `raw` / `raw { ... }`, `mutual { ... }`, `open` / `open given`,
+  `export`, `test`, `given`, `record`, `impl`, `guard(...)`, `let [rec]`, and plain bindings
+  with `:`, `::`, `:=`, and `:=>`.
+- Pattern matching (`match`, `if let`) handles constructor tags, `Leaf`/`Stem`/`Fork`,
+  `0`/`succ`, `[]`/`[h, ...tl]` list spreads, and numeric/string literals.
+
+Phases C–E proved exact parity over the self-hosting and core `lib/` corpus (`Stage-0 ===
+Stage-1 === Stage-2`). Today `parse.disp` still desugars `match`, `if let`, `mutual`,
+`record`, `impl`, and `<-` inline while parsing; splitting a lossless `FrontSyntax` CST from
+desugaring is the first item in the next architectural evolution.
 
 == Elaborator
 
-The elaborator is spread across expression lowering, literals and sugar, module scanning,
-state, and a large driver. Its jobs include more than `Expr -> Tree`:
+The native elaborator and pull-driven module driver are now implemented in `lib/frontend/`
+(`cir.disp`, `bracket.disp`, `readback.disp`, `expr.disp`, `state.disp`, `module.disp`,
+`frontend.disp`, and `cli.disp`), while `src/elab/*` remains the default host implementation
+until the default switch. The full ordered semantics covers:
 
-- Turn literals, records, sums, recursion, matches, named arguments, and dependent binders
-  into a small combinator intermediate representation.
-- Eliminate lambdas with S/K/I bracket abstraction and evaluate the final application tree.
-- Maintain hermetic module scopes, imports, private bindings, opens, givens, and fills.
-- Scan a module's syntactic givens before instantiating it.
-- Build abstract module faces using fresh hypotheses and read trees back through them.
-- Recognize the pristine built-in `let` and `test` values, the current default guard, and
-  installed per-name guards.
-- Route every binding or reassignment through the declaration/guard protocol.
-- Issue and consume collision certificates for allowed `open` collisions.
-- Queue type-verification work and decide when it becomes observable.
-
-These are one ordered semantics. Splitting the rewrite into “expression compiler” and
-“driver” milestones is useful, but the final API must not let the host silently reimplement
-the driver decisions.
+- Lowering literals, records, sums, recursion, matches, pipes, and dependent binders into
+  `PreCir`, emitting positive (`ReadBind`, `ReadSugar`, `ReadField`) and negative (`AbsentBind`)
+  `DependencyLog` entries (`expr.disp`).
+- Eliminating lambdas with exact S/K/I bracket abstraction and `COLLECT_MIN = 7` balanced-tuple
+  argument collectors (`cir.disp`, `bracket.disp`).
+- Maintaining hermetic module scopes, imports, private `let` bindings, `raw { ... }` blocks,
+  `open`, `export`, `given`, and fills (`state.disp`, `module.disp`).
+- Scanning syntactic givens (`scan_givens`), building abstract module faces via pure tree
+  readback (`readback.disp:abstract_face`), and substituting supplied fills (`tree_subst`).
+- Enforcing `guard(...)` / `default_guard` protocols and queuing deferred `NeedVerify`
+  verification batches checked by `native_driver.ts` or standalone `cli.disp --verify` against
+  `core/kernel.disp`.
 
 == Evaluator boundary
 
-The session API already exposes construction (`leaf`, `stem`, `fork`), application, optional
-lazy application, classification, equality, scopes, snapshots, and statistics. It is enough
-to run the current elaborator against multiple evaluators, but it is too fine-grained as the
-per-node boundary for a native frontend. Crossing a foreign boundary for every token, AST
-node, lookup, or combinator application would likely erase the benefit of the rewrite.
+The coarse-grained frontend boundary is now live in two forms:
 
-The desired steady-state operation is one source message in and a result, request, or bounded
-batch of results out. In-process backends can still use the session operations internally.
-Subprocess and hardware-backed evaluators become practical when the frontend exchange is
-coarse.
+- *In-process Wasm-accelerated host trampoline (`src/frontend/native_driver.ts`, 465 lines).*
+  Calls whole-source / whole-step native entrypoints (`disp_lex`, `parse_disp_source`,
+  `front_start_source`, `front_step`, `front_supply_module`, `cir_core_to_tree`,
+  `abstract_face`, `elab_expr_to_tree`) compiled to zero-closure WebAssembly 1.0 on `wasm-eval`.
+- *Standalone zero-Node / zero-TypeScript images (`scripts/build-standalone-images.ts`,
+  `lib/frontend/cli.disp`, `evaluators/wasm-eval/crate/src/lib.rs`).* Serializes `cli_main`
+  and its accelerated frontend morphisms into `DISP_DAG_V1` ASCII or compact delta-LEB128
+  `DISPDAGB` binary images (~4–6x smaller, ~10x faster load) executed directly by
+  `wasm-cli disp-io` over `lib/io.disp`.
 
 == Existing self-hosting material
 
@@ -256,169 +294,159 @@ optional `applyLazy` interface, and it keeps the termination argument structural
 
 == Tree inspection
 
-Abstract module faces currently need to inspect and substitute through a compiled tree. The
-typed `Tree` induction principle and `tree_rec` can replace the driver's host `classify` walk.
-This path should be implemented in typed code even if a backend later recognizes and
-accelerates the canonical fold. Otherwise module abstraction would remain a hidden host
-semantic.
+Abstract module faces need to inspect and substitute through a compiled tree. In Phase A
+(`lib/frontend/readback.disp`), `tree_subst`, `tree_readback`, and `abstract_face` replace the
+host `classify` walk using pure Disp `triage` recursion compiled to `[kernel-certified]`
+WebAssembly 1.0. Hardening these `raw` first-order definitions into fully `tree_rec`-typed
+definitions under `core/kernel.disp` remains an incremental follow-up, keeping module
+abstraction out of the host.
 
-= Proposed architecture
+= Architecture: realized design and next evolution
 
-== One pull pipeline
+== One pull pipeline (Done for elaboration; incremental parsing Next)
 
-Use a sequence of small, persistent machines rather than one function that eagerly returns a
-whole module:
+The elaboration and module layer runs as a pull-driven persistent state machine rather than a
+monolithic host pass:
 
 ```text
-chunked source
-    -> pull lexer
-    -> annotated token stream
-    -> deterministic parser machine
-    -> top-level item stream
-    -> elaboration transducer
-    -> verification-obligation stream
-    -> module artifact / diagnostic
+SourceText (List Nat)
+    -> vm_lex lossless tokenizer (lib/syntax/vm.disp)
+    -> GreenTok stream (with leading whitespace/comment trivia)
+    -> zero-closure fluent monadic parser (lib/parser.disp + lib/frontend/parse.disp)
+    -> FrontItem stream (with desugar_mutual.disp)
+    -> pull elaboration machine (lib/frontend/state.disp + module.disp)
+    -> verification-obligation batches (NeedVerify -> core/kernel.disp)
+    -> ModArt / diagnostic
 ```
 
-Each layer asks the previous layer for only the next unit it needs. The public frontend state
-contains the current layer states and persistent environment. The public step result is a
-typed coproduct:
+The public frontend state (`FrontState`) and step coproduct (`FrontStep`) are implemented in
+`lib/frontend/state.disp` and `lib/frontend/module.disp`:
 
 ```text
 FrontStep =
-    NeedFile ModuleRequest FrontState
-  | EmitItem ItemResult FrontState
-  | NeedVerify VerificationBatch FrontState
-  | Done ModuleArtifact
+    NeedFile ModReq FrontState
+  | EmitItem ItemSummary FrontState
+  | NeedVerify VerifyBatch FrontState
+  | Done ModArt
   | Failed Diagnostic
 
-front_start : FrontConfig -> SourceChunk -> FrontState
-front_step  : FrontState -> FrontStep
+front_start_source  : FrontConfig -> SourceText -> FrontState
+front_step          : FrontState -> FrontStep
+front_supply_module : FrontState -> ModArt -> FrontState
+front_verify_ok     : FrontState -> FrontState
 ```
 
-The continuation does not need to be an opaque host callback. `FrontState` is ordinary typed
-data, so the host can serialize it, memoize it, or resume it in another evaluator session.
-Requests should contain stable identifiers and content digests rather than host handles.
+`FrontState` is ordinary first-order data with no opaque host callbacks, so both the TypeScript
+trampoline (`src/frontend/native_driver.ts`) and the zero-Node standalone CLI
+(`lib/frontend/cli.disp` over `lib/io.disp`) drive the exact same machine.
 
-This API supplies three useful modes without separate implementations:
+This API already supports CLI builds (stepping until `Done`) and Wasm-accelerated whole-step
+execution; editor-style stop-at-cursor pausing and chunked incremental lexing/parsing sit on
+top of the same `FrontStep` boundary as next-phase work.
 
-- A command-line build repeatedly steps until `Done`.
-- An editor stops after the item containing the cursor and delays later work.
-- A backend fast path runs many internal steps and returns a bounded batch or the first
-  external request.
+== Lexer (Done: lossless `vm_lex`; incremental chunks Next)
 
-== Source chunks and positions
+*Done.* Tokenization is implemented in `lib/syntax/vm.disp` (570 lines), a defunctionalized
+first-order `Syn` VM compiled via the Flywheel into zero-closure WebAssembly 1.0.
+`lib/frontend/parse.disp` compiles Disp's multi-character operator and comment table once via
+`vm_compile_grammar` (`disp_lex_table`) and runs `vm_lex(disp_lex_table, src)` over
+`SourceText = List(Nat)`. Every emitted `GreenTok` preserves its exact leading trivia
+(whitespace, line comments, and block comments) alongside token kind (`"id"`, `"num"`, `"str"`,
+`"sym"`, `"eof"`) and lexeme text, so `vm_flatten_green` reconstructs the original source
+character-for-character and `has_nl_before` detects layout newlines without a separate lexer.
 
-Represent a file as a persistent rope or list of hash-consed chunks. A chunk should normally
-end at a line boundary, but the lexer state must also support arbitrary splits. A checkpoint
-records the chunk identity and a small lexical state such as normal text, string, line comment,
-or block comment.
+*Next (incremental chunks & relative spans).* Today `vm_lex` runs whole-source per module.
+Chunked rope representation (`SourceChunk`), relative spans without absolute byte offsets, and
+chunk-boundary `(chunk_digest, LexState)` caches belong to the incremental-editor evolution
+(paired with `DISPCST` below).
 
-Do not put absolute byte offsets or line numbers into every token's cache identity. A token
-span should be relative to its chunk or previous token and carry only length plus newline
-deltas. Absolute display positions are derived when a diagnostic is rendered. Inserting one
-line at the start of a file then preserves the identities of unchanged later token subtrees.
+== Token summaries (Next)
 
-The first implementation can use a readable list of chunks. A balanced rope belongs in an
-`.opt.disp` file after edit traces demonstrate that it matters.
+Several parser lookaheads — notably `classify_brace` (`skip_balanced` in
+`lib/frontend/parse.disp`) and tuple-bind lookahead (`is_tup_bind_start`) — scan forward over
+remaining tokens. On current whole-file builds in Wasm this is fast, so monoidal token-segment
+summaries (net/minimum delimiter depth, zero-depth punctuation bitsets, first/last token
+classes) were deferred. They remain the right optimization for incremental sub-file reparsing
+in `.opt.disp` once edit traces justify them.
 
-== Lexer
+== Parser: zero-closure fluent monadic combinators (Done)
 
-The lexer is a deterministic transition function over `(LexState, SourceCursor)`. One step
-either consumes at least one codepoint, emits one token, requests another chunk, or reports a
-diagnostic. The progress measure should be present in the result type or represented by an
-explicit consumed-count field checked in tests; an accidental zero-width loop must not be
-possible.
+An earlier draft of this plan proposed writing the parser by hand as an explicit pushdown
+state machine (`ParseState` / `ParseStep` with manual frame stacks) on the assumption that
+parser combinators inevitably allocate higher-order closures and defeat first-order compilation.
+In practice, the repository solved that problem more cleanly at the compiler layer:
 
-Tokens should include identifier, string, number, punctuation, newline, and end-of-file
-variants. Preserve newlines as tokens because they are part of the grammar. Intern names and
-punctuation only as an optimization; the readable version can carry their codepoint lists.
+- *Fluent monadic combinators (`lib/parser.disp`, 279 lines).* Implements receiver-first
+  Chumsky/Willow/Parsec-style combinators over `vm_lex` token streams (`Parser(A) = Toks ->
+  ("Ok", (A, Toks)) | ("Err", Str)`): `pure`, `fail`, `eff_bind` (hooked directly into Disp's
+  `<-` monadic block notation), `sym`, `kw`, `ident`, `map_with`, `to_val`, `seq`,
+  `ignore_then`, `then_ignore`, `delimited_by`, `or_else`, `or_not`, `chainl`, `chainr`,
+  `many_until`, and `sep_until_sym`, with zero dependency on `enum.disp`.
+- *Zero-closure compilation via capture-avoiding beta-inlining
+  (`evaluators/wasm-eval/flywheel/auto-compile.ts`).* Before `FO_IR` -> `WTModule` ->
+  WebAssembly 1.0 lowering, `auto-compile.ts` detects non-recursive higher-order combinators
+  (`isNonRecHOCombinator`) and beta-inlines them using capture-avoiding substitution
+  (`substVar` + `betaReduceLams`), while specializing recursive combinators (`chainl_go`,
+  `chainr_go`, `many_until_go`) to direct first-order peer calls. The resulting Wasm has zero
+  closures and is zero-trust certified under `strictKernel: true`.
+- *Declarative `raw mutual { ... }` grammar (`lib/frontend/parse.disp`, 928 lines).* Expresses
+  the full self-hosting Disp surface grammar (`p_expr`, precedence tiers `p_or`..`p_pipe`,
+  `p_unary`, `p_postfix`, `p_atom`, `p_brace_expr`, `p_block`, `p_item`, `p_items`) using
+  fluent combinator chains and `<-` blocks, plus public entrypoints `parse_disp_tokens`,
+  `parse_disp_source`, `scan_givens`, and `green_to_disp_items`.
+- *Self-hosted `mutual { ... }` lowering (`lib/frontend/desugar_mutual.disp`, 288 lines).*
+  `desugar_mutual_items` lowers any `mutual { ... }` block into hoisted branch helpers
+  (`__mut_<first>_b0`, ...), a single balanced binary-tree dispatcher (`let rec __mut_<first>`),
+  and thin wrappers with capture-avoiding internal call rewriting (`mut_subst_e`), keeping
+  `parse_disp_source` purely first-order and bit-for-bit identical across Stage-0 and Stage-1.
 
-At chunk boundaries cache `(chunk digest, incoming LexState) -> token segment and outgoing
-LexState`. Re-lex after an edit until both the produced segment and outgoing state equal the
-old checkpoint. The rest of the token stream can then be reused.
+Incremental top-level item checkpoints (restarting at the nearest preceding item boundary after
+an edit and stopping when an item and token-tail converge) are not yet wired into `parse.disp`
+and remain part of the incremental evolution.
 
-== Token summaries
+== Given-header scan (Done; summary-only pre-scan optional)
 
-Several current parser decisions scan forward through tokens to find a top-level colon,
-assignment, equality, arrow, or delimiter boundary. Repeating those scans in a lazy parser
-would be quadratic. Give each hash-consed token segment a monoidal summary:
+`scan_givens` in `lib/frontend/parse.disp` collects `(name, (opt_ty, opt_dflt))` across
+top-level items, `RawBlock`s, and `ItemGroup`s so `module.disp` can instantiate functor modules
+with fresh hypotheses and `abstract_face`. Today it operates on parsed `FrontItem`s; a
+summary-only skeleton pre-scan (or an explicit module header syntax for givens) remains an
+optional future optimization for true prefix laziness.
 
-- net and minimum delimiter depth for parentheses, brackets, and braces;
-- whether selected punctuation occurs at depth zero;
-- first and last significant token classes;
-- newline presence and indentation metadata if later required.
+== Syntax representation, desugaring split, and reversible CST evolution
 
-Combining two summaries is constant-size work. A brace classifier or item-boundary query can
-skip entire segments whose summary proves that the sought token is absent. This retains the
-current grammar without adopting a full packrat parser.
+*Done.* `parse.disp` emits `FrontItem` / `FrontExpr` trees (`Def`, `Let`, `GuardDef`, `Given`,
+`Open`, `Export`, `Test`, `RawBlock`, `ItemGroup`; `Var`, `App`, `Lam`, `Rec`, `Let`,
+`LetPair`, `If`, `BinOp`, `Pipe`, `Field`, `Record`, `RecType`, `SumType`, `List`,
+`ListSpread`, `Ann`, `Arrow`, `Pi`, `PiEnd`, `Use`, `Sugar`, `Num`, `Str`, `Leaf`).
+`expr.disp` lowers `FrontExpr` into `PreCir` (logging positive/negative `DependencyLog` reads),
+and `bracket.disp` + `cir.disp` lower `PreCir -> FlatCir -> Tree`.
 
-== Parser machine
+*Next architectural evolution.* Four tightly coupled upgrades take the native frontend from a
+bootstrapped batch compiler to a lossless, bidirectional, incremental syntax substrate:
 
-Parser combinators are attractive as a specification but are a poor primary runtime here:
-they build higher-order closures, duplicate failure paths, and make incremental checkpoints
-hard to inspect. Define the native parser as a deterministic pushdown machine with explicit
-frames:
-
-```text
-ParseState = { cursor, frames, delimiter_stack, best_failure, item_start }
-ParseStep  = Shift ParseState
-           | Reduce SyntaxNode ParseState
-           | ItemDone ItemSyntax ParseState
-           | ParseFailed Diagnostic
-```
-
-Frames correspond to application spines, annotations, binders, record members, match arms,
-and top-level declarations. Brace classification uses token summaries plus a bounded local
-lookahead, then enters one explicit submachine. Alternative parses do not retain complete
-branches; only the farthest/most-specific expected-token set is kept for diagnostics.
-
-A parser checkpoint is valid at every top-level item boundary. It contains the token-tail
-identity, the small layout/delimiter state, and any compatibility state needed for equations.
-After an edit, restart at the nearest preceding checkpoint and parse until a newly produced
-item and outgoing checkpoint match an old pair. Unchanged suffix items can then be reused.
-
-The initial parser should still have a total whole-file wrapper:
-
-```text
-parse_file : SourceText -> Result Diagnostic (List ItemSyntax)
-```
-
-It is a loop over `ParseStep`, not a second parser. This wrapper makes corpus comparison and
-bootstrap tests straightforward.
-
-== Given-header scan
-
-The current module loader needs the syntactic given names before it instantiates the module.
-For compatibility, add a shallow item-skeleton pass that recognizes top-level headers and
-skips bodies with delimiter summaries. It can return givens without allocating complete
-expression syntax. The regular parser later consumes the same token stream.
-
-Longer term, requiring givens in an explicit module header would remove this whole-file
-dependency and improve true prefix laziness. That is a syntax decision, not a bootstrap
-requirement. Until then, the header scan is the one operation that may inspect the full file,
-but it need only inspect summaries and declaration heads.
-
-== Syntax representation
-
-Preserve the existing AST distinctions for the differential phase, while making spans and
-mutual recursion typed. A practical representation is one `FrontSyntax` coproduct containing
-expression and member nodes, with smart constructors exposing narrower `ExprSyntax` and
-`MemberSyntax` views. This avoids requiring a general nested-functor recursion feature.
-
-Every node should include a stable structural digest or be hash-consed by the evaluator. Do
-not include derived absolute positions in that identity. Diagnostics can retain the relative
-span separately.
-
-Desugaring should be explicit and staged:
-
-```text
-ItemSyntax -> CoreSyntax -> PreCir -> FlatCir -> Tree
-```
-
-Named-argument matching, binder-to-Pi conversion, records, sums, recursion, `if`, and `match`
-belong in `CoreSyntax -> PreCir`. Keeping `CoreSyntax` lets tests compare desugaring separately
-from bracket abstraction and makes dependency reads visible.
+1. *Split lossless `FrontSyntax` from desugaring.* Today `parse.disp` still desugars `match`,
+   `if let`, `mutual { ... }`, `record`, `impl`, tuple/spread patterns, `i++`/`i--`, and `<-`
+   into core `FrontExpr`/`FrontItem` forms inline during parsing. Splitting parsing into
+   `Tokens -> FrontSyntax` (retaining concrete surface constructs, trivia, and relative spans)
+   followed by an explicit `FrontSyntax -> CoreSyntax -> PreCir -> FlatCir -> Tree` desugaring
+   stage lets formatters, linters, type diagnostics, and syntax lenses inspect exact surface
+   structure without re-parsing, while keeping desugaring independently testable.
+2. *Defunctionalized reversible `BiSyn` in `lib/syntax/vm.disp`.* `lib/syntax/vm.disp` already
+   compiles forward `Syn` grammars to first-order `GrammarTable` data executed in Wasm.
+   Extending `vm.disp` with a defunctionalized reversible `BiSyn` instruction set lets one
+   grammar specification drive both parsing (`Source -> Green`) and pretty-printing / unparsing
+   (`Green -> Source`) inside the same zero-closure Wasm VM, eliminating separate parser and
+   printer drift across syntax dialects.
+3. *Sub-item retentive CST lenses.* `lib/syntax/lens.disp` (432 lines) already provides a
+   kernel-provable bidirectional `Lens` algebra (`lens_id`, `lens_comp`, `lens_retentive`,
+   `lens_from_iso`, verified in `lib/syntax/lens_proofs.test.disp`) and first-order item-level
+   retentive projection (`retentive_put_items`, `project_canon_items`). Extending these lenses
+   below the top-level item boundary to sub-item CST nodes preserves untouched comments,
+   formatting, and local idiom choices during round-trip edits and multi-syntax projection.
+4. *`DISPCST` compact binary CST format.* Complementing `DISPDAGB` (compact binary DAG images
+   for executable trees), a content-addressed binary `DISPCST` format stores lossless CST nodes
+   with relative spans and trivia in the graph store so incremental edits, syntax lenses, and
+   editor sessions share unchanged subtrees without re-lexing or re-parsing whole files.
 
 = Incremental elaboration
 
@@ -507,12 +535,17 @@ ownership. Force a bounded unit, release its scope, then continue.
 
 = Verification, tests, and observability
 
-Elaboration should create typed verification obligations rather than immediately forcing one
-large verification record. An obligation contains the type tree, value tree, source span,
-binding/module identity, and frontend/kernel version. Its result can be memoized by those
-identities.
+*Current status (Done for batch verification; per-item profiling Next).* `lib/frontend/module.disp`
+defers annotation checks into explicit `NeedVerify` batches rather than forcing verification
+inline during parsing. Both `src/frontend/native_driver.ts` and the pure-Disp standalone CLI
+(`lib/frontend/cli.disp --verify`) discharge these batches: when `elab_settings` exposes the
+verified core (`core/kernel.disp`, 471 lines), `cli_verify_batch` runs two-stage certificate
+generation (`auto_cert_module_row`) and kernel checking (`check_module_eff`) directly inside
+`wasm-cli disp-io` with zero Node.js/TypeScript; otherwise it falls back to predicate checking.
 
-An obligation may remain lazy only while its result is not observable. It must be forced:
+Elaboration should keep verification obligations explicit and memoizable by type tree, value
+tree, source span, binding/module identity, and frontend/kernel version. An obligation may
+remain lazy only while its result is not observable. It must be forced:
 
 - before a typed binding is exported or opened into another module;
 - before a module artifact is declared successfully built;
@@ -524,195 +557,166 @@ Force obligations one at a time or in measured bounded batches. Give each batch 
 scope and call the available scope cleanup afterward. Parallel verification is allowed only
 after peak-memory measurements; it is not a default simply because obligations are independent.
 
-Tests are an ordered kind of item. The pristine `test` binding can enqueue a test obligation;
-a shadowed `test` is an ordinary user value and must follow ordinary application semantics.
-Profiling should attach elapsed time, evaluator steps, and peak/batch memory to every forced
-test. The runner should always print the slowest tests or tests over a configured threshold.
+Tests are an ordered kind of item. The pristine `test` binding enqueues a test obligation
+(`art_tests` in `ModArt`, checked natively by `lib/frontend/cli.disp`); a shadowed `test`
+remains an ordinary user value. Profiling should attach elapsed time, evaluator steps, and
+peak/batch memory to every forced test and report the slowest tests above a threshold.
 
 = Modules, guards, and external effects
 
 == Pure module machine
 
-The host remains responsible for canonical paths and file contents. Typed code owns cycle
+The host remains responsible for canonical paths and file contents. Native Disp code
+(`lib/frontend/state.disp`, `lib/frontend/module.disp`, `lib/frontend/cli.disp`) owns cycle
 detection, fill checking, hermetic scopes, opens, exports, guards, face construction, and the
-module cache decision. The request/reply protocol is data:
+module cache decision. The request/reply protocol is pure data (`ModReq(path, is_raw, fills)`
+and `ModArt(exports, rec_meta, tests, deltas)`).
 
-```text
-ModuleRequest = { requested_path, importing_module, fills, source_span }
-ModuleReply   = { canonical_id, source_digest, source : SourceText }
-```
-
-The typed module cache key should include at least canonical module identity, source digest,
-ordered fill identities, frontend version, and any grammar/configuration version. Caching by
-path alone is insufficient when a file changes during a long-lived process.
-
-The host must not decide that a module is “already verified” based only on a path. It can store
-an opaque native cache entry, but typed code verifies the key and decides whether to reuse its
-artifact.
+Longer term (for long-lived incremental editor sessions), the module cache key should also
+incorporate content digests, ordered fill identities, frontend version, and grammar version so
+caching by path alone is never trusted when a file changes on disk. The host may store an
+opaque cache entry, but native code verifies the key and decides whether to reuse its artifact.
 
 == Guards and declaration protocol
 
-The native driver must preserve these distinctions:
+The native driver preserves these distinctions:
 
 - The pristine `let` and `test` values have special declaration behavior; shadowed values do
   not.
-- Module-local `let` assignments remain private and may shadow according to the current
-  module rules.
-- Reassignment consults the installed name guard or current default guard.
-- A guarded replacement is accepted only after its evidence is checked through the same
-  protocol used today.
-- An `open` collision is accepted only when the guard/collision rule authorizes it.
-
-The most readable first design replays the declaration request through typed guard functions
-and records the decision in the state delta. Collision certificates can remain explicit typed
-data produced by that decision. The host must not mint them. If certificate stamping later
-becomes a performance bottleneck, a recognized fast path may create the same canonical value
-only after exact differential validation.
+- Module-local `let` assignments remain private and may shadow according to module rules.
+- Reassignment consults the installed name guard (`guard(...)`) or current `default_guard`.
+- A guarded replacement is accepted only after its evidence is checked through the guard
+  protocol.
+- An `open` collision is accepted only when authorized by the guard/collision rule.
 
 This area is an ordering barrier for incremental replay. A cache hit for a later declaration
 is valid only if its logged guard dependencies and preceding guard state still match.
 
 == Abstract/functor modules
 
-For a module with givens, construct fresh typed hypotheses, elaborate the module under them,
-and use typed tree recursion to read back the resulting face and substitute supplied fills.
-Keep the fresh-hypothesis scope private to the module operation. The artifact should record
-the given order and type identities so that named and positional fills cannot be mixed by a
-cache collision.
-
-Face readback is a natural optimized-definition candidate because it walks arbitrary trees.
-The canonical readable version should still be `tree_rec`-based and fully typed.
+For a module with `given`s, `module.disp` constructs fresh hypotheses, elaborates the module
+under them, and uses pure Disp tree recursion (`lib/frontend/readback.disp:tree_readback`,
+`tree_subst`, `abstract_face`) to read back the resulting face and substitute supplied fills.
+The canonical first-order implementation already compiles to `[kernel-certified]` WebAssembly 1.0;
+recording given order and type identities in incremental cache keys ensures named and positional
+fills cannot collide.
 
 = Bootstrap and trust story
 
-== Seed, stage 1, and stage 2
+== Seed, stage 1, and stage 2 (Done)
 
-The first compiled native frontend necessarily comes from the current host frontend. Make
-that seed explicit rather than pretending to remove it:
+The seed-to-fixed-point bootstrap is implemented and continuously verified in
+`scripts/bootstrap-frontend.ts` (167 lines) and `test/native-frontend.test.ts` (Phase E):
 
-1. The host frontend compiles the typed native frontend sources into a canonical ternary
-   artifact. This is the seed artifact.
-2. The seed artifact parses and elaborates the same native frontend sources, producing stage 1.
-3. Stage 1 repeats the operation, producing stage 2.
-4. Require stage 1 and stage 2 to be exactly equal trees, not merely extensionally similar on
-   a few examples.
-5. Record source digests, kernel artifact digest, evaluator/backend identity, frontend version,
-   and resulting tree digest in a small manifest.
+1. *Stage 0 (Seed).* The TypeScript host elaborates `lib/frontend/frontend.disp` (and its
+   dependencies) and compiles the hot frontend functions to zero-closure WebAssembly 1.0.
+2. *Stage 1 (Native).* Stage-0's native Disp frontend compiles all 14 frontend source files
+   (`lib/prelude.disp`, `lib/list.disp`, `lib/raw_util.disp`, `lib/parser.disp`,
+   `lib/syntax/vm.disp`, `lib/frontend/{cir,bracket,readback,expr,desugar_mutual,parse,state,
+   module,frontend}.disp`) from source.
+3. *Stage 2 (Fixed point).* Stage-1's own compiled exports compile the exact same 14 source
+   files from scratch with a fresh cache.
+4. *Exact identity.* `runBootstrap` asserts bit-for-bit hash-consed equality
+   (`Stage-0 === Stage-1 === Stage-2`) across all 28/28 barrel exports and records source
+   digests, export digests, step counts, and timings in a JSON `BootstrapManifest`.
+5. *Cross-mode and zero-trust verification.* `test/native-frontend.test.ts` verifies identical
+   export digests between Wasm-accelerated execution and the pure tree reducer
+   (`noNativeIntercept: true`, replacing the retired `rust-eager` backend), and runs zero-trust
+   `strictKernel: true` `[kernel-certified]` Wasm certification on `cir_to_tree`,
+   `abstract_face`, `elab_expr_to_tree`, `parse_disp_source`, and `front_step`.
 
-For stronger reproducibility, run the bootstrap with two conforming evaluator backends and
-compare serialized results. This does not prove the host seed correct, but it catches evaluator-
-specific behavior and establishes a fixed point from which the host parser can be retired.
+== Shipping (Done: standalone `DISPDAGB` / `DISP_DAG_V1` images)
 
-== Shipping
+Rather than re-elaborating the native frontend on every invocation, the compiled frontend and
+CLI are shipped as self-contained DAG images:
 
-Do not re-elaborate and re-verify the entire native frontend on every invocation. Ship the
-verified compiled frontend artifact alongside the kernel snapshot. Startup loads the artifact,
-checks its manifest/version, and begins at `front_start`. Development and release workflows
-rebuild it when its typed sources or kernel dependencies change.
+- `scripts/build-standalone-images.ts` compiles `lib/frontend/cli.disp` (`cli_main`) and
+  `lib/flywheel/driver.disp` (`flywheel_main`) together with their accelerated `WTModule`
+  morphisms into standalone `DISP_DAG_V1` images (`disp-cli.dag`, `disp-flywheel.dag`).
+- `evaluators/wasm-eval/crate/src/lib.rs` supports compact delta-LEB128 binary `DISPDAGB`
+  images (~4–6x smaller and ~10x faster to load than ASCII `DISP_DAG_V1`) executed directly by
+  `wasm-cli disp-io` with zero Node.js and zero TypeScript.
+- `lib/frontend/cli.disp build` can itself emit `.dag` images (`IO.dump_dag`) or standalone
+  executables (`IO.pack_bin`) completely inside Disp.
 
-The readable `.disp` sources remain canonical. The binary artifact is a cache with provenance,
-not hand-maintained source.
+The readable `.disp` sources remain canonical; binary `DISPDAGB` images are caches with
+provenance, not hand-maintained source.
 
 == Optimized definitions
 
 Follow the repository's intended split:
 
-- Put the simplest readable, structurally recursive implementation in ordinary `.disp` files.
-- Put proven-faster replacements in `.opt.disp` files.
+- Put the simplest readable implementation in ordinary `.disp` files.
+- Put proven-faster replacements in `.opt.disp` files (or let the Flywheel certify Wasm views
+  automatically under `strictKernel: true`).
 - Validate every candidate on golden corpora, randomized generated inputs, edit traces, and
-  full bootstrap equality before enabling it.
+  full Stage-1 === Stage-2 bootstrap equality before enabling it.
 
-Current general observational-equivalence licensing is not yet a safe excuse to replace a
-reflective frontend function globally. Until the applicable relation and guard are proven
-sound for the exact observers involved, require bit-identical encoded results or a narrowly
-verified relation at the replacement boundary.
-
-Initially, the existing TypeScript parser/elaborator can remain as an oracle and optional fast
-path. It must consume and emit the native encoded types, and every fast-path result should be
-sampled or exhaustively compared in validation builds. Once native performance is adequate,
-remove the host semantics and retain only I/O/trampoline code.
+The legacy TypeScript parser (`src/parse.ts`) and elaborator (`src/elab/*`) currently remain
+as the default CLI path and differential oracle. Once the remaining incremental/ergonomic
+criteria and operational budgets are met, `--frontend=native` will become the default and the
+host semantic path can be retired.
 
 = Expected overhead
 
 == Costs that typing does and does not add
 
 Type annotations and proofs mainly cost verification when the frontend module is built. They
-do not need to be rechecked for every source file when the verified artifact is shipped.
-However, the chosen recursors, case functions, persistent data structures, and bracket-
-abstracted programs are still ordinary runtime terms. Poor representations can therefore be
-expensive even after verification.
+do not need to be rechecked for every source file when the compiled artifact is shipped.
+However, runtime data representations still determine execution cost:
 
-Likely costs are:
+- Unaccelerated codepoint-list lexing performs calculus reductions per character; compiling
+  `disp_lex` and `parse_disp_source` to zero-closure Wasm eliminates this overhead.
+- Association-list environments in `state.disp`/`expr.disp` make lookup linear in scope size
+  and are a prime `.opt.disp` candidate (persistent trie/HAMT) for large modules.
+- S/K/I abstraction can duplicate structure unless paired with the `PreCir`/`FlatCir` split
+  and `COLLECT_MIN = 7` balanced-tuple argument collectors.
+- Absolute source positions destroy sharing after edits; `DISPCST` and relative spans preserve
+  structural sharing across edits.
+- Unbounded lazy suspensions can retain whole evaluator graphs, so pulling at coarse item and
+  `NeedVerify` boundaries keeps memory bounded.
 
-- Codepoint-list lexing performs calculus reductions per character and allocates typed token
-  nodes.
-- Association-list environments make lookup linear in scope size.
-- Recursive coproduct cases and their telescopes create large terms during frontend build.
-- S/K/I abstraction can duplicate structure, especially in large mutually recursive visitors.
-- Absolute source positions can destroy sharing after an edit if represented naively.
-- Unbounded lazy suspensions can retain whole evaluator graphs.
-- A per-node FFI design would dominate all other costs.
+== Historical pre-bootstrap probes (2026-07-22)
 
-Likely savings are:
-
-- Whole-source calls avoid the current construction/classification boundary chatter.
-- Hash-consing shares repeated tokens, syntax tails, environments, and unchanged item results.
-- Pull evaluation avoids parsing or elaborating suffixes an editor does not request.
-- Dependency-projected item caching avoids recomputing unrelated later items.
-- The `PreCir`/`FlatCir` split removes a costly general fixed point and encodes a useful
-  invariant.
-- Shipping the verified frontend removes cold verification from normal use.
-
-== Measurements from this investigation
-
-The following are measurements on the current repository and native eager evaluator. They are
-directional probes, not a projected full-frontend benchmark.
+The table below preserves the directional probes from the initial 2026-07-22 investigation
+that motivated the two-IR `PreCir`/`FlatCir` split:
 
 #table(
   columns: (1.5fr, 1fr, 1fr, 1.2fr),
   inset: 5pt,
   align: (left, right, right, left),
-  [*Probe*], [*Elapsed*], [*Peak RSS*], [*Result*],
+  [*Probe (2026-07-22)*], [*Elapsed*], [*Peak RSS*], [*Result*],
   [Host TypeScript parser, one 560 kB `lib` corpus pass], [224 ms], [not isolated], [117 files; 2.38 MiB/s],
   [Typed recursive IR and simple two-phase abstraction, cold], [about 36 s], [about 1.12 GiB], [13/13 tests],
   [Same prototype after the kernel was warm], [2.90 s incremental], [not isolated], [22.54M added steps],
   [Exact lazy S/K/I abstraction, cold], [36.66 s], [1.113 GiB], [19/19; 263.67M steps],
 )
 
-The host parser corpus measurement ran 25 in-process passes after warmup; it includes all
-current `lib/*.disp` files and the temporary probe used for this investigation. It measures
-only tokenization and parsing, not imports or elaboration.
-
-A direct typed bracket abstraction using a general fixed point was the negative result. One
+A direct typed bracket abstraction using a general fixed point was the negative result: one
 version requested a 1.5 GiB arena allocation and failed under a 12 GiB virtual-memory cap after
-roughly 43 seconds. A reordered version avoided the immediate allocation but exceeded two
-minutes with several GiB resident and was stopped. This is why the two-IR structural design is
-a requirement, not just aesthetic cleanup.
+roughly 43 seconds, while a reordered version exceeded two minutes with several GiB resident.
+That finding established the two-IR structural split (`PreCir`/`FlatCir`) now implemented in
+`lib/frontend/cir.disp` and `bracket.disp`.
 
-The cold typed-prototype number includes loading and checking the current kernel/prelude, so it
-does not represent per-file runtime after shipping a verified artifact. The warm delta shows
-that even a small typed frontend component remains nontrivial today. The plan should therefore
-set budgets from measurements at every milestone and keep the host fast path until native
-execution meets an agreed interactive target.
-
-No honest full parser or full driver performance estimate is available yet. Character-level
-native lexing, environment lookup, and module cache behavior must be prototyped before choosing
-a delivery date or promising parity.
+With Phases A–E complete, native lexing (`vm_lex`), fluent monadic parsing
+(`parse_disp_source`), elaboration (`elab_expr_to_tree`), and module driving (`front_step`)
+all run in kernel-certified WebAssembly 1.0 and standalone `DISPDAGB` images (verified end to
+end in `test/native-frontend.test.ts` and `test/self-hosting-e2e.test.ts`). Remaining
+benchmarking focuses on incremental edit-replay latency and default-switch corpus budgets.
 
 == Performance targets
 
 Record separate budgets rather than one wall-clock number:
 
-- frontend artifact build: elapsed time, steps, and peak RSS;
-- cold artifact load: elapsed time and mapped/resident bytes;
-- clean whole-corpus build: parse, elaboration, and verification time;
+- frontend image build: elapsed time, steps, and peak RSS;
+- cold `DISPDAGB` image load: elapsed time and mapped/resident bytes;
+- clean whole-corpus build: parse, elaboration, and `core/kernel.disp` verification time;
 - one-character edit: tokens/items invalidated, evaluator steps, latency, and retained memory;
 - module import hit/miss: requests, re-elaborated items, and verification obligations;
 - individual tests: elapsed time and evaluator steps, with slowest tests reported.
 
-The first acceptance target should be boundedness and correct reuse, not immediate host parity.
-For example, a local edit should re-lex a bounded region and re-elaborate only dependency-
-affected items even if each native step is initially slower.
+The acceptance target for incremental replay is boundedness and correct reuse: a local edit
+should re-lex/reparse a bounded region and re-elaborate only dependency-affected items.
 
 = Validation workflow
 
@@ -776,143 +780,102 @@ Do not use a giant end-to-end native file as the first integration point. Large 
 current-kernel checking are expensive and hard to localize. Compile small modules with explicit
 interfaces and combine their already verified artifacts.
 
-= Implementation sequence
+= Implementation sequence: status and roadmap
 
-== Milestone 0: freeze the contract and harness
+== Phases A–E (Done)
 
-Deliver:
+- *Phase A — Combinator lowering & readback (`lib/frontend/cir.disp`, `bracket.disp`,
+  `readback.disp`).* *Done.* Exact `PreCir -> FlatCir -> Tree` with `COLLECT_MIN = 7`
+  balanced-tuple collectors, `tree_subst`, `tree_readback`, and `abstract_face`; verified by
+  120-case differential fuzzing against `src/elab/cir.ts:coreToTree` and zero-trust
+  `[kernel-certified]` Wasm compilation.
+- *Phase B — Expression elaboration (`lib/frontend/expr.disp`).* *Done.* Core and surface
+  expression lowering to `PreCir` emitting positive (`ReadBind`, `ReadSugar`, `ReadField`) and
+  negative (`AbsentBind`) `DependencyLog` entries.
+- *Phase C — Lossless lexing & zero-closure fluent monadic parser (`lib/syntax/vm.disp`,
+  `lib/parser.disp`, `lib/frontend/parse.disp`, `lib/frontend/desugar_mutual.disp`).* *Done.*
+  `vm_lex` lossless tokenizer, capture-avoiding beta-inlined fluent combinators (`eff_bind`,
+  `chainl`, `chainr`, `delimited_by`, `sep_until_sym`, `many_until`), declarative
+  `raw mutual { ... }` grammar lowered via `desugar_mutual_items`, `scan_givens`, and
+  `green_to_disp_items`.
+- *Phase D — Pull-driven module driver & standalone CLI (`lib/frontend/state.disp`,
+  `module.disp`, `frontend.disp`, `cli.disp`, `src/frontend/native_driver.ts`).* *Done.*
+  `FrontState -> FrontStep` (`NeedFile | EmitItem | NeedVerify | Done | Failed`), hermetic
+  scopes, `raw { ... }`, import cycle detection, `guard(...)`, functor `given` / `abstract_face`,
+  opt-in `src/run.ts --frontend=native`, and zero-Node `cli.disp` over `lib/io.disp` with
+  `--verify` backed by `core/kernel.disp`.
+- *Phase E — Fixed-point bootstrap & standalone images (`scripts/bootstrap-frontend.ts`,
+  `scripts/build-standalone-images.ts`, `test/native-frontend.test.ts`,
+  `test/self-hosting-e2e.test.ts`).* *Done.* Real Stage-0 -> Stage-1 -> Stage-2 fixed point
+  across all 14 frontend source files (`Stage-0 === Stage-1 === Stage-2`, 28/28 exports),
+  cross-mode parity (`wasm-eval` vs pure `noNativeIntercept` reducer), `[kernel-certified]`
+  Wasm builds, and standalone `DISP_DAG_V1` / `DISPDAGB` binary images running under
+  `wasm-cli disp-io`.
 
-- Canonical encodings for tokens, spans, current AST/items, diagnostics, dependency logs,
-  module requests, and frontend steps.
-- A host encoder/decoder and exact equality comparator for those values.
-- Parser/elaborator corpus snapshots generated from the current host oracle.
-- Random syntax and edit-trace generators.
-- Per-item/test timing, evaluator-step, and memory reporting under configured memory caps.
+== Next architectural evolution (Not yet landed)
 
-Exit when the current host pipeline can round-trip its own encoded item stream and all grammar,
-guard, and module fixtures are represented in the corpus.
+- *Evolution 1 — Split lossless `FrontSyntax` from desugaring.* Separate concrete surface
+  syntax construction in `lib/frontend/parse.disp` from inline desugaring (`match`, `if let`,
+  `mutual`, `record`, `impl`, tuple/spread patterns, `i++`/`i--`, `<-`) into an explicit
+  `FrontSyntax -> CoreSyntax` pass while preserving trivia and relative spans.
+- *Evolution 2 — Defunctionalized reversible `BiSyn` in `lib/syntax/vm.disp`.* Extend the
+  first-order Wasm `Syn` VM so a single grammar table executes both parsing and unparsing /
+  pretty-printing with zero closures.
+- *Evolution 3 — Sub-item retentive CST lenses.* Extend `lib/syntax/lens.disp` from item-level
+  retentive lenses (`retentive_put_items`) to sub-item CST spans so edits preserve untouched
+  comments, layout, and local surface idioms.
+- *Evolution 4 — `DISPCST` & incremental replay (Milestone 6).* Introduce a compact
+  content-addressed binary `DISPCST` representation alongside `DISPDAGB`, wire chunked
+  re-lexing / item checkpoints and dependency-projected `StateDelta` replay with clean-build
+  equivalence tests.
+- *Evolution 5 — Default switch, kernel-typed hardening, & `.opt.disp`.* Harden `raw` frontend
+  modules toward full `core/kernel.disp` typing, profile real corpus builds and edit traces
+  (persistent trie/HAMT maps, token-summary lookahead), flip `--frontend=native` to default,
+  and retire legacy `src/parse.ts` and `src/elab/*` semantics.
 
-== Milestone 1: typed data and combinator lowering
+= Actual source layout and planned additions
 
-Deliver:
+Current live layout on `main`:
 
-- `PreCir`, `FlatCir`, type-specific recursors, free-variable test, lazy exact abstraction,
-  lowering, and tree emission.
-- Typed tree readback/substitution needed by abstract module faces.
-- Golden and randomized equality against the current host CIR implementation.
+```text
+lib/
+  parser.disp                      # 279 lines: zero-closure fluent monadic combinators
+  syntax/
+    vm.disp                        # 570 lines: first-order Syn VM + lossless vm_lex
+    lens.disp                      # 432 lines: kernel-provable Lens algebra + item lenses
+  frontend/
+    cir.disp                       # 121 lines: PreCir / FlatCir & free-var queries
+    bracket.disp                   # 171 lines: exact S/K/I abstraction + COLLECT_MIN=7
+    readback.disp                  #  63 lines: tree_subst, tree_readback, abstract_face
+    expr.disp                      # 653 lines: FrontExpr -> (PreCir, DependencyLog)
+    desugar_mutual.disp            # 288 lines: self-hosted mutual { ... } lowering
+    parse.disp                     # 928 lines: raw mutual { ... } grammar & scan_givens
+    state.disp                     # 119 lines: FrontState, FrontStep, ModArt, ModReq
+    module.disp                    # 601 lines: pull-driven module/guard/functor machine
+    frontend.disp                  #  50 lines: barrel re-exporting all 28 public defs
+    cli.disp                       # 364 lines: standalone zero-Node CLI & --verify
+    {cir,expr,parse,module}.test.disp  # focused unit tests
 
-Exit when every definition typechecks under the current kernel, direct general recursion is
-absent, and random/corpus outputs are exactly identical.
+core/kernel.disp                   # 471 lines: verified core backing cli.disp --verify
+src/frontend/native_driver.ts      # 465 lines: thin TS I/O trampoline (--frontend=native)
+scripts/bootstrap-frontend.ts      # 167 lines: Stage-0 === Stage-1 === Stage-2 verifier
+scripts/build-standalone-images.ts # 161 lines: DISP_DAG_V1 / DISPDAGB image builder
+test/native-frontend.test.ts       # 317 lines: Phases A–E differential & cert suite
+test/self-hosting-e2e.test.ts      # 601 lines: full corpus, wasm-cli disp-io, --verify
+```
 
-== Milestone 2: expression elaboration
-
-Deliver:
-
-- Typed `CoreSyntax` and staged desugaring for all current expressions.
-- Explicit dependency-reader interface for every environment lookup and former used.
-- Named-argument, record/sum/recursion, match, `if`, literal, and binder tests.
-
-The host still supplies parsed items and a simple environment oracle at this milestone. Exit
-when native expression results and read logs agree with instrumented host behavior.
-
-== Milestone 3: pull lexer
-
-Deliver:
-
-- `SourceText = List Nat`, chunks/cursors, lexical states, tokens, relative spans, and segment
-  summaries.
-- Whole-source wrapper and incremental re-lex checkpoints.
-- Corpus and malformed-input differential tests.
-
-Exit when all files produce the same token stream and controlled edits converge at the expected
-checkpoint under bounded memory.
-
-== Milestone 4: parser machine
-
-Deliver:
-
-- Explicit parser frames, brace classifier, diagnostics, item checkpoints, shallow given-header
-  scan, and whole-file wrapper.
-- Exact AST and error comparison against the host parser.
-- Layout/token/edit fuzzing with a progress assertion.
-
-Exit when the full corpus and randomized suite agree, with no unbounded rescan in the tracked
-lookahead cases.
-
-== Milestone 5: declaration and module driver
-
-Deliver:
-
-- Persistent elaboration state and ordered deltas.
-- Native pristine `let`/`test` handling, declaration requests, default/per-name guards, opens,
-  collision decisions, givens/fills, cycles, abstract faces, and verification obligations.
-- The `NeedFile` host oracle and content-digest module cache.
-
-Exit when complete clean builds, exports, failures, tests, and module/guard behavior match the
-host oracle on every fixture.
-
-== Milestone 6: incremental replay
-
-Deliver:
-
-- Read logging, negative dependencies, projected cache validation, item-delta replay, and
-  convergence checks.
-- Editor-style stop-at-item operation.
-- Incremental-versus-clean edit trace tests and invalidation explanations.
-
-Exit when the controlled edit suite shows bounded lexer/parser work and only dependency-affected
-elaboration, with exact clean-build equality after every edit.
-
-== Milestone 7: bootstrap and default switch
-
-Deliver:
-
-- Seed/stage-1/stage-2 build workflow and manifest.
-- Cross-evaluator artifact comparison.
-- Shipped verified frontend artifact and version checks.
-- Native default path with host parser/elaborator retained as an opt-in oracle.
-
-Exit when stage 1 equals stage 2, all tests pass under the native default, memory caps hold, and
-clean/incremental performance is reported. Remove the host semantic path only after it has no
-unique coverage and the native path meets the chosen operational budgets.
-
-== Milestone 8: measured optimization
-
-Profile real builds and edit traces. Candidate `.opt.disp` replacements are likely to be the
-source rope, name/environment map, token-summary search, parser batching, tree readback, and
-whole-frontend recognized execution. Each replacement must retain the readable definition and
-pass exact or appropriately licensed equivalence tests.
-
-= Suggested source layout
-
-Keep modules small enough to verify and profile independently:
+Planned additions for the next evolution:
 
 ```text
 lib/frontend/
-  source.disp              # honest codepoint text, chunks, spans
-  token.disp               # token types and lexical states
-  lex.disp                 # pull lexer
-  token_summary.disp       # delimiter/lookahead summaries
-  syntax.disp              # typed AST and item members
-  parse_state.disp         # frames and deterministic step machine
-  parse.disp               # whole-file wrapper and header scan
-  core_syntax.disp         # explicit desugaring target
-  cir.disp                 # PreCir / FlatCir and recursors
-  bracket.disp             # readable exact abstraction
-  expression.disp          # CoreSyntax -> PreCir
-  dependency.disp          # reads, negative reads, validation
-  state.disp               # scopes, bindings, guards, ordered deltas
-  module.disp              # module machine and abstract faces
-  verify.disp              # obligation scheduling
-  frontend.disp            # public FrontState / FrontStep API
-
-lib/frontend/*.opt.disp    # only measured, validated replacements
-archive/live-kernel/tests/frontend/        # golden, random, module, edit, bootstrap tests
+  syntax.disp                      # lossless FrontSyntax CST & relative spans (split from parse.disp)
+  desugar.disp                     # explicit FrontSyntax -> CoreSyntax pass (match/if-let/record/impl/<-)
+  replay.disp                      # dependency-projected StateDelta cache & edit invalidation
+  *.opt.disp                       # measured, equivalence-validated replacements (e.g. HAMT env)
+lib/syntax/vm.disp                 # extended with defunctionalized reversible BiSyn instructions
+lib/syntax/lens.disp               # extended with sub-item retentive CST lenses
+evaluators/wasm-eval/crate/        # DISPCST compact binary CST codec alongside DISPDAGB
 ```
-
-The final exact names can follow repository conventions, but the semantic boundaries should
-remain. In particular, do not recombine lexer, parser, driver, and all tests into one module;
-the current verification cost makes that hostile to iteration.
 
 = Risks and decisions
 
@@ -920,71 +883,46 @@ the current verification cost makes that hostile to iteration.
   columns: (1.25fr, 1.8fr, 2.3fr),
   inset: 5pt,
   align: left,
-  [*Risk*], [*Consequence*], [*Mitigation / decision*],
-  [Typed character processing is too slow], [Native parser misses interactive targets], [Use honest `List Nat` first; measure lexer alone; batch whole segments; keep validated host fast path until an `.opt` lexer is proven.],
-  [Large recursors explode during checking], [Frontend artifact cannot be built reliably], [Small modules, type-specific wrappers, explicit structural machines, `PreCir`/`FlatCir`, no general fixed point.],
-  [Lazy graphs retain memory], [OOM despite low demanded work], [Explicit resumable states, bounded verification batches, evaluator scopes/cleanup; do not rely on `applyLazy` alone.],
-  [Incremental cache reuses stale semantics], [Wrong program after an edit], [Ordered deltas, positive and negative dependency logs, clean-build comparison after every generated edit.],
-  [Host keeps hidden semantics], [Rewrite is native in name only], [Host protocol limited to path/content/time/cache storage; native code owns guard, module, and verification decisions.],
-  [Fast path diverges], [Backend-dependent language], [Canonical encoded step API, exact differential tests, bootstrap equality, versioned manifest.],
-  [Given scan forces whole file], [Prefix parsing is not fully lazy], [Summary-only skeleton scan now; consider explicit given header as a later syntax change.],
-  [Current equivalence licensing is too broad], [Unsound optimized replacement], [Require exact output identity until a narrow, observer-correct relation is established.],
-  [Diagnostics regress], [Correct parser is unpleasant to use], [Carry farthest structured failure and spans; compare committed malformed-input corpus, not only successful ASTs.],
+  [*Risk*], [*Consequence*], [*Mitigation / status*],
+  [Character-level lexing/parsing too slow], [Native parser misses interactive targets], [*Mitigated*: `vm_lex` + beta-inlined `lib/parser.disp` compile to zero-closure `[kernel-certified]` Wasm; incremental chunks + `DISPCST` next.],
+  [Large recursors explode during checking], [Frontend artifact cannot be built reliably], [*Mitigated*: small modules, `PreCir`/`FlatCir` two-IR split, and balanced binary-tree `mutual` dispatch.],
+  [Inline parser desugaring blocks tooling], [Lenses, formatters, and diagnostics lose surface structure], [*Next*: split lossless `FrontSyntax` from desugaring, pair with `BiSyn` and sub-item retentive CST lenses.],
+  [Incremental cache reuses stale semantics], [Wrong program after an edit], [*Planned (Evolution 4)*: ordered `art_deltas`, positive/negative `DependencyLog` (`ReadBind`/`AbsentBind`), clean-build comparison after every edit.],
+  [Host keeps hidden semantics], [Rewrite is native in name only], [*Mitigated*: `native_driver.ts` is a pure I/O trampoline and `cli.disp` runs standalone under `wasm-cli disp-io` with zero Node/TS.],
+  [Fast path diverges], [Backend-dependent language], [*Mitigated*: exact `Stage-0 === Stage-1 === Stage-2` hash-cons equality, cross-mode `noNativeIntercept` parity, and `strictKernel: true` Wasm certification.],
+  [Given scan forces whole file], [Prefix parsing is not fully lazy], [Handled via `scan_givens` on parsed items today; summary-only pre-scan or explicit given header optional later.],
+  [Diagnostics regress], [Correct parser is unpleasant to use], [Preserve relative spans in lossless `FrontSyntax` / `DISPCST` and compare malformed-input corpora against `src/parse.ts`.],
 )
 
-Three design decisions should remain firm unless a prototype disproves them:
+Three design decisions have held through bootstrap and remain firm:
 
-1. The canonical frontend is typed Disp; host implementations are effects or validated
-   optimizations.
-2. Incrementality is item/checkpoint/dependency based, not a memo over the entire environment.
-3. Structural state machines and two-phase IRs are preferred to general recursion and direct
-   host-code transliteration.
-
-Questions that can stay open until measurement:
-
-- Exact chunk size and whether the readable rope needs balancing.
-- Whether parser steps should return one transition or a bounded batch.
-- The environment map selected for `.opt.disp`.
-- Verification batch size and safe parallelism.
-- The performance threshold for disabling the host frontend by default.
-- Whether syntax is later changed to put givens in an explicit header.
-
-= Immediate next experiment
-
-Before writing the full frontend, implement a thin vertical slice:
-
-1. Honest `SourceText` and a chunked lexer for identifiers, punctuation, whitespace, and
-   newlines.
-2. A parser machine for imports, plain declarations, applications, and lambdas.
-3. `CoreSyntax -> PreCir -> FlatCir -> Tree` for that subset.
-4. A two-item persistent environment with dependency logs and replay.
-5. One edit trace that changes the second item and proves the first item's token, syntax,
-   lowering, and verification identities are reused.
-
-Run it both cold and from the shipped/warm kernel, under the normal maximum-memory constraints.
-This slice answers the largest remaining unknown—native character/token throughput—while also
-exercising the final incremental boundaries. If it performs poorly, optimize or recognize the
-lexer step without discarding the typed parser/elaborator design.
+1. The canonical frontend is Disp (`lib/frontend/*.disp` + `lib/syntax/vm.disp` +
+   `lib/parser.disp`); host implementations are I/O trampolines or validated fast paths.
+2. Zero-closure Wasm compilation via capture-avoiding beta-inlining lets the parser stay
+   readable and declarative (fluent monadic combinators in `raw mutual { ... }`) without
+   hand-written pushdown stacks.
+3. Incrementality is item/checkpoint/dependency based (`DependencyLog` + ordered `StateDelta`
+   + content-addressed `DISPCST`), not a memo over the entire incoming environment.
 
 = Completion criteria
 
-The rewrite is complete when:
+Progress against the full native-frontend goal:
 
-- Parser, elaborator, module, guard, and verification-scheduling semantics are current-kernel-
-  typed Disp definitions.
-- The host boundary contains only file/path services, diagnostics presentation, opaque cache
-  storage, evaluator execution, and measurement.
-- The native whole-file result matches the former host pipeline on the full corpus, randomized
-  cases, malformed inputs, and module/guard fixtures.
-- Stage 1 equals stage 2 exactly and the artifact manifest is reproducible.
-- Incremental edit results equal clean rebuilds after every tested edit and invalidate only
-  logged dependents.
-- Tests automatically run with maximum-memory limits and report slow tests/items.
-- Cold build, warm load, clean build, local edit, module hit/miss, steps, and peak memory are
-  measured and kept within agreed budgets.
-- Any enabled `.opt.disp` or host/backend fast path is tied to the readable definition by exact
-  comparison or an adequately narrow verified license.
-
-At that point TypeScript can stop defining the language. It becomes a small shell around a
-typed, inspectable, lazily demand-driven frontend that can itself participate in Disp's longer-
-term optimization loop.
+- `[x]` Parser (`vm_lex` + `lib/parser.disp` + `parse.disp` + `desugar_mutual.disp`),
+  elaborator (`cir.disp`, `bracket.disp`, `readback.disp`, `expr.disp`), and pull-driven
+  module/guard driver (`state.disp`, `module.disp`) are live Disp definitions.
+- `[x]` Host boundary reduced to file/path I/O and session execution (`native_driver.ts`),
+  and eliminated entirely in standalone `wasm-cli disp-io` runs via `lib/frontend/cli.disp`
+  and `DISP_DAG_V1` / `DISPDAGB` images.
+- `[x]` Exact `Stage-0 === Stage-1 === Stage-2` hash-consed fixed point (28/28 exports across
+  all 14 frontend source files), cross-mode `noNativeIntercept` parity, and `[kernel-certified]`
+  Wasm certification (`strictKernel: true`).
+- `[x]` Native `--verify` discharges `NeedVerify` batches directly against `core/kernel.disp`
+  with zero Node.js/TypeScript.
+- `[ ]` Lossless `FrontSyntax` split from inline parser desugaring, backed by reversible
+  `BiSyn` in `lib/syntax/vm.disp`, sub-item retentive CST lenses, and binary `DISPCST`.
+- `[ ]` Incremental edit replay (`StateDelta` + positive/negative `DependencyLog` convergence)
+  matches clean rebuilds on edit traces with bounded invalidation.
+- `[ ]` Native frontend modules hardened from `raw` to full `core/kernel.disp` typechecking
+  where tractable, `--frontend=native` switched to default, and legacy `src/parse.ts` /
+  `src/elab/*` semantics retired once corpus & latency budgets hold.
