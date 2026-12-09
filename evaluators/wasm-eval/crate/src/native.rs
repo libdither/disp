@@ -87,6 +87,61 @@ pub struct X86RunResult {
     pub exec_ns: f64,
 }
 
+/// Native x86-64 tree-arena runner result (`x86ExecTreeBytes` / `x86ExecDispTree`).
+#[napi(object)]
+pub struct X86TreeRunResult {
+    pub status: u32,
+    pub value_handle: u32,
+    pub exec_ns: f64,
+}
+
+/// Host CPUID identity & cycle-counter capabilities (`x86CpuInfo`).
+#[napi(object)]
+pub struct X86CpuInfoResult {
+    pub supported: bool,
+    pub vendor: String,
+    pub brand: String,
+    pub family: u32,
+    pub model: u32,
+    pub stepping: u32,
+    pub cpu_id: String,
+    pub has_rdpru: bool,
+    pub has_rdtscp: bool,
+    pub has_avx2: bool,
+    pub has_bmi1: bool,
+    pub has_bmi2: bool,
+    pub is_hypervisor: bool,
+    pub counter_kind: String,
+}
+
+/// Options for hardware cycle-accurate microbenchmarking (`x86BenchCycles` / `x86BenchDispCycles`).
+#[napi(object)]
+pub struct X86BenchOptsInput {
+    pub warmup: Option<u32>,
+    pub samples: Option<u32>,
+    pub inner_reps: Option<u32>,
+    pub align_offsets: Option<Vec<u32>>,
+    pub pin_core: Option<i32>,
+    pub sandbox_timeout_ms: Option<u32>,
+}
+
+/// Hardware cycle-accurate microbenchmark report (`x86BenchCycles` / `x86BenchDispCycles`).
+#[napi(object)]
+pub struct X86BenchRunResult {
+    pub value: String,
+    pub mem_out: Vec<String>,
+    pub median_cycles: f64,
+    pub overhead_cycles: f64,
+    pub net_cycles: f64,
+    pub iqr_cycles: f64,
+    pub min_cycles: f64,
+    pub align_medians: Vec<f64>,
+    pub align_spread_cycles: f64,
+    pub counter_kind: String,
+    pub cpu_id: String,
+    pub samples_collected: u32,
+}
+
 /// `wasmRunParallel`'s result: per-thread return values + final shared memory.
 #[napi(object)]
 pub struct WasmParallelResult {
@@ -797,6 +852,154 @@ impl WasmSession {
             mem_out: strings(&res.mem_out),
             exec_ns: res.exec_ns,
         })
+    }
+    /// Query host x86-64 CPUID identity and available hardware cycle counters.
+    #[napi]
+    pub fn x86_cpu_info(&self) -> X86CpuInfoResult {
+        let i = crate::x86::cpu_info();
+        X86CpuInfoResult {
+            supported: i.supported,
+            vendor: i.vendor,
+            brand: i.brand,
+            family: i.family,
+            model: i.model,
+            stepping: i.stepping,
+            cpu_id: i.cpu_id,
+            has_rdpru: i.has_rdpru,
+            has_rdtscp: i.has_rdtscp,
+            has_avx2: i.has_avx2,
+            has_bmi1: i.has_bmi1,
+            has_bmi2: i.has_bmi2,
+            is_hypervisor: i.is_hypervisor,
+            counter_kind: i.counter_kind,
+        }
+    }
+    /// Decode a Disp `List(Nat)` of bytes (`0..=255`) directly into a `Buffer` inside Rust.
+    #[napi]
+    pub fn x86_decode_disp_bytes(&mut self, bytes_handle: u32) -> napi::Result<Buffer> {
+        let code = self
+            .arena
+            .decode_x86_byte_list(bytes_handle)
+            .ok_or_else(|| napi::Error::from_reason("x86DecodeDispBytes: expected Disp List(Nat) of bytes 0..=255"))?;
+        Ok(Buffer::from(code))
+    }
+    /// Execute raw x86-64 machine code against this session's live Disp `Arena` (`X86TreeCtx` ABI).
+    #[napi]
+    pub fn x86_exec_tree_bytes(
+        &mut self,
+        code: Buffer,
+        tconsts: Vec<u32>,
+        args: Vec<u32>,
+        reps: Option<u32>,
+        use_memo: Option<bool>,
+    ) -> napi::Result<X86TreeRunResult> {
+        let tc64: Vec<u64> = tconsts.into_iter().map(u64::from).collect();
+        let a64: Vec<u64> = args.into_iter().map(u64::from).collect();
+        let res = crate::x86::exec_x86_tree_fn(
+            &mut self.arena,
+            &code,
+            &tc64,
+            &a64,
+            &mut [],
+            reps.unwrap_or(1),
+            use_memo.unwrap_or(false),
+        )
+        .map_err(napi::Error::from_reason)?;
+        Ok(X86TreeRunResult {
+            status: res.status as u32,
+            value_handle: res.value_handle,
+            exec_ns: res.exec_ns,
+        })
+    }
+    /// Decode a Disp `List(Nat)` code buffer + `List(Tree)` `tconsts` (from `lib/x86/fo_x86.disp`)
+    /// and execute directly on hardware against this session's live `Arena` (zero Cranelift/Wasm).
+    #[napi]
+    pub fn x86_exec_disp_tree(
+        &mut self,
+        bytes_handle: u32,
+        tconsts_handle: u32,
+        args: Vec<u32>,
+        reps: Option<u32>,
+        use_memo: Option<bool>,
+    ) -> napi::Result<X86TreeRunResult> {
+        let code = self
+            .arena
+            .decode_x86_byte_list(bytes_handle)
+            .ok_or_else(|| napi::Error::from_reason("x86ExecDispTree: expected Disp List(Nat) of bytes 0..=255"))?;
+        let tc64 = self
+            .arena
+            .decode_x86_handle_list(tconsts_handle)
+            .ok_or_else(|| napi::Error::from_reason("x86ExecDispTree: expected Disp List(Tree) for tconsts"))?;
+        let a64: Vec<u64> = args.into_iter().map(u64::from).collect();
+        let res = crate::x86::exec_x86_tree_fn(
+            &mut self.arena,
+            &code,
+            &tc64,
+            &a64,
+            &mut [],
+            reps.unwrap_or(1),
+            use_memo.unwrap_or(false),
+        )
+        .map_err(napi::Error::from_reason)?;
+        Ok(X86TreeRunResult {
+            status: res.status as u32,
+            value_handle: res.value_handle,
+            exec_ns: res.exec_ns,
+        })
+    }
+    /// Measure raw x86-64 machine code using hardware cycle counters (`RDPRU`/`RDTSCP`),
+    /// core pinning, alignment sweep, and optional forked timeout sandbox.
+    #[napi]
+    pub fn x86_bench_cycles(
+        &self,
+        code: Buffer,
+        args: Vec<String>,
+        mem_init: Vec<String>,
+        opts: Option<X86BenchOptsInput>,
+    ) -> napi::Result<X86BenchRunResult> {
+        let (args, mem) = (words(&args)?, words(&mem_init)?);
+        let mut o = crate::x86::X86BenchOpts::default();
+        if let Some(in_o) = opts {
+            if let Some(v) = in_o.warmup { o.warmup = v; }
+            if let Some(v) = in_o.samples { o.samples = v; }
+            if let Some(v) = in_o.inner_reps { o.inner_reps = v; }
+            if let Some(v) = in_o.align_offsets {
+                o.align_offsets = v.into_iter().map(|x| (x & 31) as u8).collect();
+            }
+            if let Some(v) = in_o.pin_core { o.pin_core = Some(v); }
+            if let Some(v) = in_o.sandbox_timeout_ms { o.sandbox_timeout_ms = Some(v); }
+        }
+        let r = crate::x86::bench_x86_cycles(&code, &args, &mem, &o)
+            .map_err(napi::Error::from_reason)?;
+        Ok(X86BenchRunResult {
+            value: r.value.to_string(),
+            mem_out: strings(&r.mem_out),
+            median_cycles: r.median_cycles,
+            overhead_cycles: r.overhead_cycles,
+            net_cycles: r.net_cycles,
+            iqr_cycles: r.iqr_cycles,
+            min_cycles: r.min_cycles,
+            align_medians: r.align_medians,
+            align_spread_cycles: r.align_spread_cycles,
+            counter_kind: r.counter_kind,
+            cpu_id: r.cpu_id,
+            samples_collected: r.samples_collected,
+        })
+    }
+    /// Decode a Disp `List(Nat)` of x86-64 bytes and measure with hardware cycle counters.
+    #[napi]
+    pub fn x86_bench_disp_cycles(
+        &mut self,
+        bytes_handle: u32,
+        args: Vec<String>,
+        mem_init: Vec<String>,
+        opts: Option<X86BenchOptsInput>,
+    ) -> napi::Result<X86BenchRunResult> {
+        let code = self
+            .arena
+            .decode_x86_byte_list(bytes_handle)
+            .ok_or_else(|| napi::Error::from_reason("x86BenchDispCycles: expected Disp List(Nat) of bytes 0..=255"))?;
+        self.x86_bench_cycles(Buffer::from(code), args, mem_init, opts)
     }
 
     // ── cost centres (run.ts --stats-defs; see profile.rs) ──

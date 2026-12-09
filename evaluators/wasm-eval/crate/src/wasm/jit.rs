@@ -84,7 +84,7 @@ impl TreeCtx {
 /// A packed node word with tag 3: the force did not reach a constructor.
 const STUCK: u64 = u64::MAX;
 
-extern "C" fn rt_whnf_word(ctx: *mut TreeCtx, h: u64) -> u64 {
+pub(crate) extern "C" fn rt_whnf_word(ctx: *mut TreeCtx, h: u64) -> u64 {
     // SAFETY: the JIT passes the context its caller built (TreeCtx::new).
     unsafe {
         let a = &mut *(*ctx).arena;
@@ -98,7 +98,7 @@ extern "C" fn rt_whnf_word(ctx: *mut TreeCtx, h: u64) -> u64 {
     }
 }
 
-extern "C" fn rt_mk_stem(ctx: *mut TreeCtx, c: u64) -> u64 {
+pub(crate) extern "C" fn rt_mk_stem(ctx: *mut TreeCtx, c: u64) -> u64 {
     // SAFETY: as rt_whnf_word.
     unsafe {
         let h = (*(*ctx).arena).stem(c as u32);
@@ -107,7 +107,7 @@ extern "C" fn rt_mk_stem(ctx: *mut TreeCtx, c: u64) -> u64 {
     }
 }
 
-extern "C" fn rt_mk_fork(ctx: *mut TreeCtx, l: u64, r: u64) -> u64 {
+pub(crate) extern "C" fn rt_mk_fork(ctx: *mut TreeCtx, l: u64, r: u64) -> u64 {
     // SAFETY: as rt_whnf_word.
     unsafe {
         let h = (*(*ctx).arena).fork(l as u32, r as u32);
@@ -117,7 +117,7 @@ extern "C" fn rt_mk_fork(ctx: *mut TreeCtx, l: u64, r: u64) -> u64 {
 }
 
 /// 0 / 1, or 2 when a force got stuck.
-extern "C" fn rt_equal(ctx: *mut TreeCtx, a: u64, b: u64) -> u64 {
+pub(crate) extern "C" fn rt_equal(ctx: *mut TreeCtx, a: u64, b: u64) -> u64 {
     // SAFETY: as rt_whnf_word.
     unsafe {
         let mut budget = 1i64 << 32;
@@ -131,7 +131,7 @@ extern "C" fn rt_equal(ctx: *mut TreeCtx, a: u64, b: u64) -> u64 {
 }
 
 /// Tree-calculus `apply(f, x)`, or `STUCK` on budget/loop error.
-extern "C" fn rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
+pub(crate) extern "C" fn rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
     // SAFETY: as rt_whnf_word.
     unsafe {
         let mut budget = 1i64 << 32;
@@ -145,7 +145,7 @@ extern "C" fn rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
 }
 
 /// Look up `(func_idx, a0, a1, a2)` in `ctx.call_memo`; returns `STUCK` on miss.
-extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+pub(crate) extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     // SAFETY: `call_memo` is either null or points to a live stack-allocated `CallMemo`.
     unsafe {
         let m = (*ctx).call_memo;
@@ -158,7 +158,7 @@ extern "C" fn rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2
 
 /// Insert `(func_idx, a0, a1, a2) -> val` into `ctx.call_memo` and return `val`.
 /// Values equal to `STUCK` (`u64::MAX`) are skipped so `rt_memo_get` never confuses a stored word with a miss.
-extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64, val: u64) -> u64 {
+pub(crate) extern "C" fn rt_memo_put(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64, val: u64) -> u64 {
     // SAFETY: as `rt_memo_get`.
     unsafe {
         let m = (*ctx).call_memo;

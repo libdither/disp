@@ -1,0 +1,500 @@
+// Semantics-preserving x86-64 peephole & branchless selection optimizer (`lib/x86/opt.disp`).
+//
+// Preserves exact `lib/x86/eval.disp` semantics on all programs:
+//   - Collects all jump/call target PCs first (`x86_collect_targets`) and refuses to fuse across
+//     any external branch/call target boundary.
+//   - Tracks straight-line flag liveness (`opt_flags_dead`) before any flag-modifying rewrite.
+//   - Remaps every `Jmp`, `Jcc`, and `Call` instruction index cleanly via `x86_build_pc_map`
+//     and `x86_remap_targets`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. Condition-code negation & target/PC-map infrastructure
+
+/// Exact logical negation of an x86-64 branch/CMOV condition (`Cond`).
+raw x86_cond_negate :: {cc : Cond} -> Cond :=>
+	match cc {
+		E  => Cond.NE,
+		NE => Cond.E,
+		B  => Cond.AE,
+		AE => Cond.B,
+		BE => Cond.A,
+		A  => Cond.BE,
+		L  => Cond.GE,
+		GE => Cond.L,
+		LE => Cond.G,
+		G  => Cond.LE,
+		_  => Cond.NE,
+	}
+
+raw let rec opt_collect_go := {xs, acc} =>
+	match xs {
+		[] => acc,
+		[h, ...tl] =>
+			match h {
+				Jmp(tgt)    => opt_collect_go(tl, [tgt, ...acc]),
+				Jcc(_, tgt) => opt_collect_go(tl, [tgt, ...acc]),
+				Call(tgt)   => opt_collect_go(tl, [tgt, ...acc]),
+				_           => opt_collect_go(tl, acc),
+			},
+	}
+
+/// Collect every jump/call target PC referenced in `prog` (preserving multiplicity).
+raw x86_collect_targets :: {prog : List(XInstr)} -> List(Nat) :=> opt_collect_go(prog, [])
+
+raw let opt_is_target := {targets, pc} => raw_mem(targets, pc)
+
+raw let rec opt_target_count := {targets, pc, acc} =>
+	match targets {
+		[] => acc,
+		[h, ...tl] =>
+			if (h == pc) { opt_target_count(tl, pc, succ(acc)) }
+			else { opt_target_count(tl, pc, acc) },
+	}
+
+raw let rec opt_push_copies := {n, v, acc} =>
+	if (is_zero(n)) { acc } else { opt_push_copies(nat_pred(n), v, [v, ...acc]) }
+
+raw let rec opt_pc_map_go := {new_pc, acc_rev, spans} =>
+	match spans {
+		[] => raw_rev([new_pc, ...acc_rev]),
+		[sp, ...tl] => {
+			let (consumed, out) := sp
+			let acc1 := opt_push_copies(consumed, new_pc, acc_rev)
+			opt_pc_map_go(new_pc + raw_len(out), acc1, tl)
+		},
+	}
+
+/// Build an old-PC -> new-PC table (`0..len`) from rewrite spans `(old_consumed, emitted_instrs)`.
+raw x86_build_pc_map :: {spans : List(Pair(Nat, List(XInstr)))} -> List(Nat) :=>
+	opt_pc_map_go(0, [], spans)
+
+raw let opt_remap_pc := {pc_map, map_len, tgt} =>
+	if (nat_le(map_len, tgt)) { tgt } else { raw_nth(pc_map, tgt) }
+
+raw let rec opt_remap_go := {pc_map, map_len, acc_rev, xs} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let h1 :=
+				match h {
+					Jmp(tgt)     => XInstr.Jmp(opt_remap_pc(pc_map, map_len, tgt)),
+					Jcc(cc, tgt) => XInstr.Jcc(cc, opt_remap_pc(pc_map, map_len, tgt)),
+					Call(tgt)    => XInstr.Call(opt_remap_pc(pc_map, map_len, tgt)),
+					_            => h,
+				}
+			opt_remap_go(pc_map, map_len, [h1, ...acc_rev], tl)
+		},
+	}
+
+/// Remap every `Jmp`, `Jcc`, and `Call` target in `prog` through `pc_map`.
+raw x86_remap_targets :: {pc_map : List(Nat), prog : List(XInstr)} -> List(XInstr) :=>
+	opt_remap_go(pc_map, raw_len(pc_map), [], prog)
+
+raw let rec opt_flatten_spans := {chunks_rev, spans} =>
+	match spans {
+		[] => raw_str_concat(raw_rev(chunks_rev)),
+		[sp, ...tl] => opt_flatten_spans([sp.snd, ...chunks_rev], tl),
+	}
+
+// ---- 2. Window, rule-engine, instruction-shape, and liveness helpers
+
+raw let rec opt_all := {bs} =>
+	match bs {
+		[] => true,
+		[h, ...tl] => if (h) { opt_all(tl) } else { false },
+	}
+
+raw let rec opt_split_at := {n, acc_rev, xs} =>
+	if (is_zero(n)) { (true, (raw_rev(acc_rev), xs)) }
+	else {
+		match xs {
+			[] => (false, ([], [])),
+			[h, ...tl] => opt_split_at(nat_pred(n), [h, ...acc_rev], tl),
+		}
+	}
+
+raw let opt_not_rsp := {r} => Reg.code(r) != 4
+
+raw let opt_as_mov_reg := {instr} =>
+	match instr {
+		MovReg(d, s) => (true, (d, s)),
+		_            => (false, (Reg.RAX, Reg.RAX)),
+	}
+
+raw let opt_as_mov_imm := {instr} =>
+	match instr {
+		MovImm(d, v) => (true, (d, v)),
+		_            => (false, (Reg.RAX, U64.zero)),
+	}
+
+raw let opt_as_jcc_to := {instr, target} =>
+	match instr {
+		Jcc(cc, tgt) => if (tgt == target) { (true, cc) } else { (false, Cond.E) },
+		_            => (false, Cond.E),
+	}
+
+raw let opt_as_jmp_to := {instr, target} =>
+	match instr {
+		Jmp(tgt) => tgt == target,
+		_        => false,
+	}
+
+raw let rec opt_has_calls := {xs} =>
+	match xs {
+		[] => false,
+		[h, ...tl] =>
+			match h {
+				Call(_)       => true,
+				CallReg(_)    => true,
+				CallMem(_, _) => true,
+				_             => opt_has_calls(tl),
+			},
+	}
+
+/// Return `true` iff flags are provably overwritten (or program halts cleanly) before any flag read.
+raw let rec opt_flags_dead := {has_calls, xs} =>
+	match xs {
+		[] => not(has_calls),
+		[h, ...tl] =>
+			match h {
+				Jcc(_, _)       => false,
+				CMov(_, _, _)   => false,
+				Add(_, _)       => true,
+				Sub(_, _)       => true,
+				AddImm32(_, _)  => true,
+				SubImm32(_, _)  => true,
+				And(_, _)       => true,
+				Or(_, _)        => true,
+				Xor(_, _)       => true,
+				AndImm32(_, _)  => true,
+				Cmp(_, _)       => true,
+				Test(_, _)      => true,
+				CmpImm32(_, _)  => true,
+				TestImm32(_, _) => true,
+				Ret             => not(has_calls),
+				Jmp(_)          => false,
+				Call(_)         => false,
+				CallReg(_)      => false,
+				CallMem(_, _)   => false,
+				_               => opt_flags_dead(has_calls, tl),
+			},
+	}
+
+raw let rec opt_prog_uses_reg := {code, xs} =>
+	match xs {
+		[] => false,
+		[h, ...tl] => {
+			let hit :=
+				match h {
+					MovImm(d, _)             => Reg.code(d) == code,
+					MovReg(d, s)             => Reg.code(d) == code || Reg.code(s) == code,
+					Add(d, s)                => Reg.code(d) == code || Reg.code(s) == code,
+					Sub(d, s)                => Reg.code(d) == code || Reg.code(s) == code,
+					AddImm32(d, _)           => Reg.code(d) == code,
+					SubImm32(d, _)           => Reg.code(d) == code,
+					IMul(d, s)               => Reg.code(d) == code || Reg.code(s) == code,
+					And(d, s)                => Reg.code(d) == code || Reg.code(s) == code,
+					Or(d, s)                 => Reg.code(d) == code || Reg.code(s) == code,
+					Xor(d, s)                => Reg.code(d) == code || Reg.code(s) == code,
+					ShlImm(d, _)             => Reg.code(d) == code,
+					ShrImm(d, _)             => Reg.code(d) == code,
+					ShlCl(d)                 => Reg.code(d) == code || code == 1,
+					ShrCl(d)                 => Reg.code(d) == code || code == 1,
+					Cmp(a, b)                => Reg.code(a) == code || Reg.code(b) == code,
+					Test(a, b)               => Reg.code(a) == code || Reg.code(b) == code,
+					Load(d, b, _)            => Reg.code(d) == code || Reg.code(b) == code,
+					Store(b, _, s)           => Reg.code(b) == code || Reg.code(s) == code,
+					Push(r)                  => Reg.code(r) == code,
+					Pop(r)                   => Reg.code(r) == code,
+					Lea(d, b, ix, _, _)      => Reg.code(d) == code || Reg.code(b) == code || Reg.code(ix) == code,
+					CMov(_, d, s)            => Reg.code(d) == code || Reg.code(s) == code,
+					LoadIdx(d, b, ix, _, _)  => Reg.code(d) == code || Reg.code(b) == code || Reg.code(ix) == code,
+					StoreIdx(b, ix, _, _, s) => Reg.code(b) == code || Reg.code(ix) == code || Reg.code(s) == code,
+					CmpImm32(r, _)           => Reg.code(r) == code,
+					AndImm32(r, _)           => Reg.code(r) == code,
+					TestImm32(r, _)          => Reg.code(r) == code,
+					CallReg(r)               => Reg.code(r) == code,
+					CallMem(b, _)            => Reg.code(b) == code,
+					_                        => false,
+				}
+			hit || opt_prog_uses_reg(code, tl)
+		},
+	}
+
+raw let OPT_NO_MATCH := (false, ((0, []), []))
+
+raw let rec opt_first_rule := {pc, cur, rules} =>
+	match rules {
+		[] => OPT_NO_MATCH,
+		[rule, ...rtl] => {
+			let res := rule(pc, cur)
+			if (res.fst) { res } else { opt_first_rule(pc, cur, rtl) }
+		},
+	}
+
+raw let rec opt_run_rules_go := {rules, pc, spans_rev, xs} =>
+	match xs {
+		[] => raw_rev(spans_rev),
+		[h, ...tl] => {
+			let (ok, (sp, rest)) := opt_first_rule(pc, xs, rules)
+			if (ok) { opt_run_rules_go(rules, pc + sp.fst, [sp, ...spans_rev], rest) }
+			else { opt_run_rules_go(rules, succ(pc), [(1, [h]), ...spans_rev], tl) }
+		},
+	}
+
+raw let opt_run_pass := {rules, prog} => {
+	let spans := opt_run_rules_go(rules, 0, [], prog)
+	let pc_map := x86_build_pc_map(spans)
+	x86_remap_targets(pc_map, opt_flatten_spans([], spans))
+}
+
+// ---- 3. Peephole pass (`x86_opt_peephole`)
+
+/// Semantics-preserving peephole optimization pass with exact target PC remapping.
+raw x86_opt_peephole :: {prog : List(XInstr)} -> List(XInstr) :=> {
+	let targets := x86_collect_targets(prog)
+	let has_calls := opt_has_calls(prog)
+	let rules := [
+		// 4-instruction spill elimination: Push(r); Mov{Reg,Imm}(r, x); MovReg(t, r); Pop(r)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(4, [], cur)
+			let no_inner := opt_all([
+				ok_w,
+				not(opt_is_target(targets, pc + 1)),
+				not(opt_is_target(targets, pc + 2)),
+				not(opt_is_target(targets, pc + 3))
+			])
+			if (not(no_inner)) { OPT_NO_MATCH }
+			else {
+				let i1 := raw_nth(win, 1)
+				let (is_push, rp) := match raw_nth(win, 0) { Push(r) => (true, r), _ => (false, Reg.RAX) }
+				let (is_pop, rq) := match raw_nth(win, 3) { Pop(r) => (true, r), _ => (false, Reg.RAX) }
+				let (is_m2, (dst_r, r2)) := opt_as_mov_reg(raw_nth(win, 2))
+				let ok_frame := opt_all([
+					is_push, is_pop, is_m2, opt_not_rsp(rp), opt_not_rsp(dst_r),
+					Reg.code(rp) == Reg.code(rq), Reg.code(r2) == Reg.code(rp)
+				])
+				if (not(ok_frame)) { OPT_NO_MATCH }
+				else {
+					let (is_mr, (r1, s)) := opt_as_mov_reg(i1)
+					let (is_mi, (r1i, imm)) := opt_as_mov_imm(i1)
+					if (opt_all([is_mr, Reg.code(r1) == Reg.code(rp), opt_not_rsp(s)])) {
+						let out := if (Reg.code(dst_r) == Reg.code(rp)) { [] } else { [XInstr.MovReg(dst_r, s)] }
+						(true, ((4, out), rest))
+					} else if (is_mi && Reg.code(r1i) == Reg.code(rp)) {
+						let out := if (Reg.code(dst_r) == Reg.code(rp)) { [] } else { [XInstr.MovImm(dst_r, imm)] }
+						(true, ((4, out), rest))
+					} else { OPT_NO_MATCH }
+				}
+			}
+		},
+		// 2-instruction Push(s); Pop(d) -> drop or MovReg(d, s)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(2, [], cur)
+			if (not(ok_w) || opt_is_target(targets, pc + 1)) { OPT_NO_MATCH }
+			else {
+				let (is_p, s) := match raw_nth(win, 0) { Push(r) => (true, r), _ => (false, Reg.RAX) }
+				let (is_q, d) := match raw_nth(win, 1) { Pop(r) => (true, r), _ => (false, Reg.RAX) }
+				if (opt_all([is_p, is_q, opt_not_rsp(s), opt_not_rsp(d)])) {
+					let out := if (Reg.code(s) == Reg.code(d)) { [] } else { [XInstr.MovReg(d, s)] }
+					(true, ((2, out), rest))
+				} else { OPT_NO_MATCH }
+			}
+		},
+		// 2-instruction MovReg(d, a) + Add/AddImm32 -> Lea (when flags dead)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(2, [], cur)
+			if (not(ok_w) || opt_is_target(targets, pc + 1)) { OPT_NO_MATCH }
+			else {
+				let (is_m, (d, a)) := opt_as_mov_reg(raw_nth(win, 0))
+				let ready := opt_all([is_m, Reg.code(d) != Reg.code(a), opt_flags_dead(has_calls, rest)])
+				if (not(ready)) { OPT_NO_MATCH }
+				else {
+					match raw_nth(win, 1) {
+						Add(d2, b) =>
+							if (Reg.code(d2) != Reg.code(d)) { OPT_NO_MATCH }
+							else if (Reg.code(b) == Reg.code(d) && opt_not_rsp(a)) {
+								(true, ((2, [XInstr.Lea(d, a, a, 1, 0)]), rest))
+							} else if (Reg.code(b) != Reg.code(d) && opt_not_rsp(b)) {
+								(true, ((2, [XInstr.Lea(d, a, b, 1, 0)]), rest))
+							} else if (Reg.code(b) != Reg.code(d) && opt_not_rsp(a)) {
+								(true, ((2, [XInstr.Lea(d, b, a, 1, 0)]), rest))
+							} else { OPT_NO_MATCH },
+						AddImm32(d2, k) =>
+							if (Reg.code(d2) == Reg.code(d) && not(is_zero(k))) {
+								(true, ((2, [XInstr.Lea(d, a, Reg.RSP, 1, k)]), rest))
+							} else { OPT_NO_MATCH },
+						_ => OPT_NO_MATCH,
+					}
+				}
+			}
+		},
+		// 2-instruction dead overwrite: Mov{Reg,Imm}(r, _); Mov{Reg,Imm}(r, b)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(2, [], cur)
+			if (not(ok_w) || opt_is_target(targets, pc + 1)) { OPT_NO_MATCH }
+			else {
+				let (w0, r0) :=
+					match raw_nth(win, 0) {
+						MovReg(d, _) => (true, d),
+						MovImm(d, _) => (true, d),
+						_            => (false, Reg.RAX),
+					}
+				let (is_m1, (d1, b1)) := opt_as_mov_reg(raw_nth(win, 1))
+				let (is_i1, (di1, v1)) := opt_as_mov_imm(raw_nth(win, 1))
+				if (opt_all([w0, is_m1, Reg.code(d1) == Reg.code(r0), Reg.code(b1) != Reg.code(r0)])) {
+					(true, ((2, [XInstr.MovReg(d1, b1)]), rest))
+				} else if (opt_all([w0, is_i1, Reg.code(di1) == Reg.code(r0)])) {
+					(true, ((2, [XInstr.MovImm(di1, v1)]), rest))
+				} else { OPT_NO_MATCH }
+			}
+		},
+		// 1-instruction no-op drops and MovImm(r, 0) -> Xor(r, r)
+		{pc, cur} =>
+			match cur {
+				[] => OPT_NO_MATCH,
+				[h, ...tl] => {
+					let can_drop := not(tl.is_nil) || not(opt_is_target(targets, pc))
+					let fdead := opt_flags_dead(has_calls, tl)
+					let drop1 := (true, ((1, []), tl))
+					match h {
+						Nop => if (can_drop) { drop1 } else { OPT_NO_MATCH },
+						MovReg(d, s) => if (Reg.code(d) == Reg.code(s) && can_drop) { drop1 } else { OPT_NO_MATCH },
+						ShlImm(_, k) => if (is_zero(k) && can_drop) { drop1 } else { OPT_NO_MATCH },
+						ShrImm(_, k) => if (is_zero(k) && can_drop) { drop1 } else { OPT_NO_MATCH },
+						AddImm32(_, k) => if (opt_all([is_zero(k), fdead, can_drop])) { drop1 } else { OPT_NO_MATCH },
+						SubImm32(_, k) => if (opt_all([is_zero(k), fdead, can_drop])) { drop1 } else { OPT_NO_MATCH },
+						MovImm(r, imm) =>
+							if (U64.is_zero(imm) && fdead) { (true, ((1, [XInstr.Xor(r, r)]), tl)) }
+							else { OPT_NO_MATCH },
+						_ => OPT_NO_MATCH,
+					}
+				},
+			}
+	]
+	opt_run_pass(rules, prog)
+}
+
+// ---- 4. Branchless CMOV conversion pass (`x86_opt_cmov`)
+
+/// Branchless `CMov` selection pass over diamond and compare-to-bool patterns.
+raw x86_opt_cmov :: {prog : List(XInstr)} -> List(XInstr) :=> {
+	let targets := x86_collect_targets(prog)
+	let has_calls := opt_has_calls(prog)
+	let r11_free := not(opt_prog_uses_reg(11, prog))
+	let rules := [
+		// 8-instruction compare-to-bool + diamond select -> MovReg; CMov
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(8, [], cur)
+			let clean := opt_all([
+				ok_w,
+				not(opt_is_target(targets, pc + 1)),
+				not(opt_is_target(targets, pc + 2)),
+				opt_target_count(targets, pc + 3, 0) == 1,
+				not(opt_is_target(targets, pc + 4)),
+				not(opt_is_target(targets, pc + 5)),
+				not(opt_is_target(targets, pc + 6)),
+				opt_target_count(targets, pc + 7, 0) == 1,
+				opt_flags_dead(has_calls, rest)
+			])
+			if (not(clean)) { OPT_NO_MATCH }
+			else {
+				let (m0, (d0, v0)) := opt_as_mov_imm(raw_nth(win, 0))
+				let (j1, cc1) := opt_as_jcc_to(raw_nth(win, 1), pc + 3)
+				let (m2, (d2, v1)) := opt_as_mov_imm(raw_nth(win, 2))
+				let dc := Reg.code(d0)
+				let ok_t3 :=
+					match raw_nth(win, 3) {
+						Test(ta, tb) => Reg.code(ta) == dc && Reg.code(tb) == dc,
+						_            => false,
+					}
+				let (j4, cc4) := opt_as_jcc_to(raw_nth(win, 4), pc + 7)
+				let (m5, (d5, s1)) := opt_as_mov_reg(raw_nth(win, 5))
+				let ok_j6 := opt_as_jmp_to(raw_nth(win, 6), pc + 8)
+				let (m7, (d7, s2)) := opt_as_mov_reg(raw_nth(win, 7))
+				let ok_all := opt_all([
+					m0, j1, m2, ok_t3, j4, m5, ok_j6, m7,
+					U64.is_zero(v0), not(U64.is_zero(v1)), cc4 == Cond.E,
+					Reg.code(d2) == dc, Reg.code(d5) == dc, Reg.code(d7) == dc,
+					Reg.code(s1) != dc, Reg.code(s2) != dc
+				])
+				if (ok_all) { (true, ((8, [XInstr.MovReg(d0, s1), XInstr.CMov(cc1, d0, s2)]), rest)) }
+				else { OPT_NO_MATCH }
+			}
+		},
+		// 4-instruction diamond: Jcc(cc, pc+3); MovReg(d, s1); Jmp(pc+4); MovReg(d, s2)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(4, [], cur)
+			let clean := opt_all([
+				ok_w,
+				not(opt_is_target(targets, pc + 1)),
+				not(opt_is_target(targets, pc + 2)),
+				opt_target_count(targets, pc + 3, 0) == 1
+			])
+			if (not(clean)) { OPT_NO_MATCH }
+			else {
+				let (j0, cc) := opt_as_jcc_to(raw_nth(win, 0), pc + 3)
+				let (m1, (d1, s1)) := opt_as_mov_reg(raw_nth(win, 1))
+				let ok_j2 := opt_as_jmp_to(raw_nth(win, 2), pc + 4)
+				let (m3, (d3, s2)) := opt_as_mov_reg(raw_nth(win, 3))
+				if (opt_all([j0, m1, ok_j2, m3, Reg.code(d1) == Reg.code(d3)])) {
+					let out :=
+						if (Reg.code(s2) == Reg.code(d1)) { [XInstr.CMov(x86_cond_negate(cc), d1, s1)] }
+						else { [XInstr.MovReg(d1, s1), XInstr.CMov(cc, d1, s2)] }
+					(true, ((4, out), rest))
+				} else { OPT_NO_MATCH }
+			}
+		},
+		// 3-instruction immediate select: MovImm(d, v0); Jcc(cc, pc+3); MovImm(d, v1) via dead R11
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(3, [], cur)
+			let clean := opt_all([
+				ok_w, r11_free,
+				not(opt_is_target(targets, pc + 1)),
+				not(opt_is_target(targets, pc + 2))
+			])
+			if (not(clean)) { OPT_NO_MATCH }
+			else {
+				let (m0, (d0, v0)) := opt_as_mov_imm(raw_nth(win, 0))
+				let (j1, cc) := opt_as_jcc_to(raw_nth(win, 1), pc + 3)
+				let (m2, (d2, v1)) := opt_as_mov_imm(raw_nth(win, 2))
+				if (opt_all([m0, j1, m2, Reg.code(d0) == Reg.code(d2), Reg.code(d0) != 11])) {
+					let out := [
+						XInstr.MovImm(d0, v0),
+						XInstr.MovImm(Reg.R11, v1),
+						XInstr.CMov(x86_cond_negate(cc), d0, Reg.R11)
+					]
+					(true, ((3, out), rest))
+				} else { OPT_NO_MATCH }
+			}
+		},
+		// 2-instruction conditional move: Jcc(cc, pc+2); MovReg(d, s) -> CMov(neg(cc), d, s)
+		{pc, cur} => {
+			let (ok_w, (win, rest)) := opt_split_at(2, [], cur)
+			if (not(ok_w) || opt_is_target(targets, pc + 1)) { OPT_NO_MATCH }
+			else {
+				let (j0, cc) := opt_as_jcc_to(raw_nth(win, 0), pc + 2)
+				let (m1, (d, s)) := opt_as_mov_reg(raw_nth(win, 1))
+				if (j0 && m1) { (true, ((2, [XInstr.CMov(x86_cond_negate(cc), d, s)]), rest)) }
+				else { OPT_NO_MATCH }
+			}
+		}
+	]
+	opt_run_pass(rules, prog)
+}
+
+// ---- 5. Full fixed-point optimization pipeline (`x86_opt_full`)
+
+raw let rec opt_full_rounds := {rem, prog} =>
+	if (is_zero(rem)) { prog }
+	else {
+		let p1 := x86_opt_peephole(x86_opt_cmov(x86_opt_peephole(prog)))
+		if (p1 == prog) { prog } else { opt_full_rounds(nat_pred(rem), p1) }
+	}
+
+/// Run up to 3 fixed-point rounds of `x86_opt_peephole` + `x86_opt_cmov`.
+raw x86_opt_full :: {prog : List(XInstr)} -> List(XInstr) :=> opt_full_rounds(3, prog)

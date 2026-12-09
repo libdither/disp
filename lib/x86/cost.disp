@@ -1,0 +1,280 @@
+// Weak v0 static cost model for the deterministic x86-64 ISA (`lib/x86/isa.disp`).
+//
+// Models per-instruction latency (cycles), reciprocal throughput in quarter-cycles (`rtp_x4`,
+// where 4 = 1.0 cyc/op, 2 = 0.5, 1 = 0.25), and exact encoded byte size (`x86_instr_len`).
+// Estimates basic-block execution time as `max(critical_path_x4, sum_rtp_x4, ops * 4 / issue_width)`
+// using a 16-register + flags ready-cycle tracker.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../record.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+
+// ---- 1. Cost entry & parameterized table (`X86CostEntry`, `X86CostTable`)
+
+raw export Record.new("X86CostEntry", {
+	lat    : Nat,
+	rtp_x4 : Nat,
+	bytes  : Nat
+})
+
+raw export Record.new("X86CostTable", {
+	alu_lat     : Nat,
+	alu_rtp4    : Nat,
+	imul_lat    : Nat,
+	imul_rtp4   : Nat,
+	shift_lat   : Nat,
+	shift_rtp4  : Nat,
+	lea_lat     : Nat,
+	lea_rtp4    : Nat,
+	cmov_lat    : Nat,
+	cmov_rtp4   : Nat,
+	load_lat    : Nat,
+	load_rtp4   : Nat,
+	store_lat   : Nat,
+	store_rtp4  : Nat,
+	branch_lat  : Nat,
+	branch_rtp4 : Nat,
+	stack_lat   : Nat,
+	stack_rtp4  : Nat,
+	issue_width : Nat
+})
+
+raw impl X86CostTable {
+	/// Generic x86-64 baseline (4-wide issue, 1-cyc ALU, 3-cyc IMul, 4-cyc L1 load).
+	default_v0 :: X86CostTable := X86CostTable.new(
+		1, 1, // ALU
+		3, 4, // IMul
+		1, 2, // Shift
+		1, 2, // Lea
+		1, 2, // CMov
+		4, 2, // Load
+		1, 4, // Store
+		1, 4, // Branch
+		2, 4, // Push/Pop
+		4     // issue_width
+	)
+}
+
+// ---- 2. Per-instruction static cost lookup (`x86_instr_cost`)
+
+/// Look up `(lat, rtp_x4, bytes)` for a single `XInstr` under `tbl`.
+raw x86_instr_cost :: {tbl : X86CostTable, instr : XInstr} -> X86CostEntry :=> {
+	let b := x86_instr_len(instr)
+	match instr {
+		MovImm(_, _)            => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		MovReg(_, _)            => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Add(_, _)               => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Sub(_, _)               => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		AddImm32(_, _)          => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		SubImm32(_, _)          => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		And(_, _)               => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Or(_, _)                => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Xor(_, _)               => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Cmp(_, _)               => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		Test(_, _)              => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		CmpImm32(_, _)          => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		AndImm32(_, _)          => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		TestImm32(_, _)         => X86CostEntry.new(X86CostTable.alu_lat(tbl), X86CostTable.alu_rtp4(tbl), b),
+		IMul(_, _)              => X86CostEntry.new(X86CostTable.imul_lat(tbl), X86CostTable.imul_rtp4(tbl), b),
+		ShlImm(_, _)            => X86CostEntry.new(X86CostTable.shift_lat(tbl), X86CostTable.shift_rtp4(tbl), b),
+		ShrImm(_, _)            => X86CostEntry.new(X86CostTable.shift_lat(tbl), X86CostTable.shift_rtp4(tbl), b),
+		ShlCl(_)                => X86CostEntry.new(X86CostTable.shift_lat(tbl), X86CostTable.shift_rtp4(tbl), b),
+		ShrCl(_)                => X86CostEntry.new(X86CostTable.shift_lat(tbl), X86CostTable.shift_rtp4(tbl), b),
+		Lea(_, _, _, _, _)      => X86CostEntry.new(X86CostTable.lea_lat(tbl), X86CostTable.lea_rtp4(tbl), b),
+		CMov(_, _, _)           => X86CostEntry.new(X86CostTable.cmov_lat(tbl), X86CostTable.cmov_rtp4(tbl), b),
+		Load(_, _, _)           => X86CostEntry.new(X86CostTable.load_lat(tbl), X86CostTable.load_rtp4(tbl), b),
+		LoadIdx(_, _, _, _, _)  => X86CostEntry.new(X86CostTable.load_lat(tbl), X86CostTable.load_rtp4(tbl), b),
+		Store(_, _, _)          => X86CostEntry.new(X86CostTable.store_lat(tbl), X86CostTable.store_rtp4(tbl), b),
+		StoreIdx(_, _, _, _, _) => X86CostEntry.new(X86CostTable.store_lat(tbl), X86CostTable.store_rtp4(tbl), b),
+		Jmp(_)                  => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		Jcc(_, _)               => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		Call(_)                 => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		Ret                     => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		CallReg(_)              => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		CallMem(_, _)           => X86CostEntry.new(X86CostTable.branch_lat(tbl), X86CostTable.branch_rtp4(tbl), b),
+		Push(_)                 => X86CostEntry.new(X86CostTable.stack_lat(tbl), X86CostTable.stack_rtp4(tbl), b),
+		Pop(_)                  => X86CostEntry.new(X86CostTable.stack_lat(tbl), X86CostTable.stack_rtp4(tbl), b),
+		Nop                     => X86CostEntry.new(0, 1, b),
+		_                       => X86CostEntry.new(1, 1, b),
+	}
+}
+
+// ---- 3. Basic-block / program ready-cycle & throughput estimator (`x86_block_cost_x4`, `x86_prog_score`)
+
+raw let rec cost_zero_list := {n, acc} =>
+	if (is_zero(n)) { acc } else { cost_zero_list(nat_pred(n), [0, ...acc]) }
+
+raw let COST_ZERO_REGS := cost_zero_list(16, [])
+
+raw let cost_rget := {rs, r} => raw_nth(rs, Reg.code(r))
+raw let cost_rset := {rs, r, v} => raw_list_set_at(rs, Reg.code(r), v)
+
+raw let cost_sib_ready := {rs, base, idx} => {
+	let rb := cost_rget(rs, base)
+	if (Reg.code(idx) == 4) { rb } else { raw_nat_max(rb, cost_rget(rs, idx)) }
+}
+
+raw let rec cost_div_go := {a, b, q} =>
+	if (nat_le(b, a)) { cost_div_go(a - b, b, succ(q)) } else { q }
+
+raw let rec cost_block_go := {tbl, state, totals, xs} =>
+	match xs {
+		[] => {
+			let (_, (_, md)) := state
+			let (sum_rtp, (tot_bytes, tot_ops)) := totals
+			let crit_x4 := md * 4
+			let iw := X86CostTable.issue_width(tbl)
+			let ops4 := tot_ops * 4
+			let issue_x4 :=
+				if (is_zero(ops4)) { 0 }
+				else if (is_zero(iw) || iw == 1) { ops4 }
+				else { cost_div_go(ops4 + nat_pred(iw), iw, 0) }
+			let est_x4 := raw_nat_max(crit_x4, raw_nat_max(sum_rtp, issue_x4))
+			(est_x4, tot_bytes)
+		},
+		[h, ...tl] => {
+			let entry := x86_instr_cost(tbl, h)
+			let lat := X86CostEntry.lat(entry)
+			let rtp := X86CostEntry.rtp_x4(entry)
+			let b := X86CostEntry.bytes(entry)
+			let (sum_rtp, (tot_bytes, tot_ops)) := totals
+			let (rs, (fl, md)) := state
+			let state1 :=
+				match h {
+					MovImm(d, _) => (cost_rset(rs, d, lat), (fl, raw_nat_max(md, lat))),
+					MovReg(d, s) => {
+						let dn := cost_rget(rs, s) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					Add(d, s) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					And(d, s) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					Or(d, s) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					Sub(d, s) => {
+						let ir := if (Reg.code(d) == Reg.code(s)) { 0 } else { raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) }
+						let dn := ir + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					Xor(d, s) => {
+						let ir := if (Reg.code(d) == Reg.code(s)) { 0 } else { raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) }
+						let dn := ir + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					AddImm32(d, _) => {
+						let dn := cost_rget(rs, d) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					SubImm32(d, _) => {
+						let dn := cost_rget(rs, d) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					AndImm32(d, _) => {
+						let dn := cost_rget(rs, d) + lat
+						(cost_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+					},
+					IMul(d, s) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					ShlImm(d, _) => {
+						let dn := cost_rget(rs, d) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					ShrImm(d, _) => {
+						let dn := cost_rget(rs, d) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					ShlCl(d) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, Reg.RCX)) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					ShrCl(d) => {
+						let dn := raw_nat_max(cost_rget(rs, d), cost_rget(rs, Reg.RCX)) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					Cmp(a, b2) => {
+						let dn := raw_nat_max(cost_rget(rs, a), cost_rget(rs, b2)) + lat
+						(rs, (dn, raw_nat_max(md, dn)))
+					},
+					Test(a, b2) => {
+						let dn := raw_nat_max(cost_rget(rs, a), cost_rget(rs, b2)) + lat
+						(rs, (dn, raw_nat_max(md, dn)))
+					},
+					CmpImm32(a, _) => {
+						let dn := cost_rget(rs, a) + lat
+						(rs, (dn, raw_nat_max(md, dn)))
+					},
+					TestImm32(a, _) => {
+						let dn := cost_rget(rs, a) + lat
+						(rs, (dn, raw_nat_max(md, dn)))
+					},
+					Load(d, base, _) => {
+						let dn := cost_rget(rs, base) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					Store(base, _, src) => {
+						let dn := raw_nat_max(cost_rget(rs, base), cost_rget(rs, src)) + lat
+						(rs, (fl, raw_nat_max(md, dn)))
+					},
+					Lea(d, base, idx, _, _) => {
+						let dn := cost_sib_ready(rs, base, idx) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					LoadIdx(d, base, idx, _, _) => {
+						let dn := cost_sib_ready(rs, base, idx) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					StoreIdx(base, idx, _, _, src) => {
+						let dn := raw_nat_max(cost_sib_ready(rs, base, idx), cost_rget(rs, src)) + lat
+						(rs, (fl, raw_nat_max(md, dn)))
+					},
+					CMov(_, d, s) => {
+						let dn := raw_nat_max(raw_nat_max(cost_rget(rs, d), cost_rget(rs, s)), fl) + lat
+						(cost_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					Jcc(_, _) => {
+						let dn := fl + lat
+						(rs, (fl, raw_nat_max(md, dn)))
+					},
+					Push(r) => {
+						let dn := raw_nat_max(cost_rget(rs, r), cost_rget(rs, Reg.RSP)) + lat
+						(cost_rset(rs, Reg.RSP, dn), (fl, raw_nat_max(md, dn)))
+					},
+					Pop(d) => {
+						let dn := cost_rget(rs, Reg.RSP) + lat
+						let rs1 := cost_rset(rs, Reg.RSP, dn)
+						(cost_rset(rs1, d, dn), (fl, raw_nat_max(md, dn)))
+					},
+					CallReg(r) => {
+						let dn := cost_rget(rs, r) + lat
+						(rs, (fl, raw_nat_max(md, dn)))
+					},
+					CallMem(base, _) => {
+						let dn := cost_rget(rs, base) + lat
+						(rs, (fl, raw_nat_max(md, dn)))
+					},
+					_ => (rs, (fl, raw_nat_max(md, lat))),
+				}
+			cost_block_go(tbl, state1, (sum_rtp + rtp, (tot_bytes + b, succ(tot_ops))), tl)
+		},
+	}
+
+/// Estimate `(est_cycles_x4, total_bytes)` for `prog` under cost table `tbl`.
+raw x86_block_cost_x4 :: {tbl : X86CostTable, prog : List(XInstr)} -> Pair(Nat, Nat) :=>
+	cost_block_go(tbl, (COST_ZERO_REGS, (0, 0)), (0, (0, 0)), prog)
+
+/// Single comparable program cost score (`est_cycles_x4 * 16 + total_bytes` tie-breaker).
+raw x86_prog_score :: {tbl : X86CostTable, prog : List(XInstr)} -> Nat :=> {
+	let (est_x4, total_bytes) := x86_block_cost_x4(tbl, prog)
+	est_x4 * 16 + total_bytes
+}
