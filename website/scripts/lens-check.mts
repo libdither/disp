@@ -4,9 +4,15 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createLensWasmFromBytes } from '../src/lib/disp/lens-wasm.ts'
+import { createLensWasmFromBytes, summarizeNodePatch, type SharedAst } from '../src/lib/disp/lens-wasm.ts'
 import { createSynWasmFromBytes } from '../src/lib/disp/syn-wasm.ts'
-import { projectDispWithLens, putViewToCanonical } from '../src/lib/editor/bidirectional-lens.ts'
+import {
+  parseViewExpr,
+  prettySharedAstWithSyn,
+  projectDispWithLens,
+  putViewToCanonical,
+  transpileExprWithSyn
+} from '../src/lib/editor/bidirectional-lens.ts'
 import { SYNTAX_VIEWS } from '../src/lib/editor/syntax-view.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -134,4 +140,131 @@ const pyLossless = synEngine.verifyLossless(
 )
 assert(pyLossless.ok, `syn_engine.wasm Python Tier-3 lossless round-trip (${pyLossless.elapsedMs.toFixed(2)}ms WASM)`)
 
-console.log('\nAll bidirectional lens + syn_engine.wasm checks passed!')
+// ---- Sub-item retentive AST/CST node alignment (`lens_kernel.wasm` 8-export API) ----
+const plainStyle = { indent: 2, curried: false, typedSigs: false, pipeStyle: false, useLet: false }
+const ifOldAst: SharedAst = {
+  tag: 'If',
+  cond: { tag: 'Bin', op: '==', l: { tag: 'Var', name: 'x' }, r: { tag: 'Num', n: 0 } },
+  then: { tag: 'Pipe', x: { tag: 'Var', name: 'x' }, f: { tag: 'Var', name: 'inc' } },
+  els: { tag: 'Bin', op: '+', l: { tag: 'Var', name: 'y' }, r: { tag: 'Num', n: 1 } }
+}
+const ifNewAst: SharedAst = {
+  tag: 'If',
+  cond: { tag: 'Bin', op: '==', l: { tag: 'Var', name: 'x' }, r: { tag: 'Num', n: 0 } },
+  then: { tag: 'App', f: { tag: 'Var', name: 'inc' }, x: { tag: 'Var', name: 'x' } },
+  els: { tag: 'Bin', op: '+', l: { tag: 'Var', name: 'y' }, r: { tag: 'Num', n: 2 } }
+}
+
+const nodeGp = engine.verifyNodeGetPut(ifOldAst)
+assert(nodeGp.ok, `lens_kernel.wasm verify_node_get_put(If) = true (${nodeGp.elapsedMs.toFixed(2)}ms WASM)`)
+
+const keepSelf = engine.retentivePutNode(plainStyle, ifOldAst, ifOldAst)
+assert(keepSelf.patch.kind === 'KeepNode', 'lens_kernel.wasm retentivePutNode(n, n) returns KeepNode')
+
+const branchEdit = engine.retentivePutNode(plainStyle, ifOldAst, ifNewAst)
+assert(branchEdit.patch.kind === 'PatchChildren' && branchEdit.patch.tag === 'If', 'retentivePutNode emits PatchChildren("If") on single-branch edit')
+if (branchEdit.patch.kind === 'PatchChildren') {
+  assert(branchEdit.patch.children[0].kind === 'KeepNode', 'If cond stays KeepNode')
+  assert(
+    branchEdit.patch.children[1].kind === 'KeepNode' && branchEdit.patch.children[1].oldNode.tag === 'Pipe',
+    'If then branch stays KeepNode preserving original Pipe idiom'
+  )
+  assert(
+    branchEdit.patch.children[2].kind === 'PatchChildren' && branchEdit.patch.children[2].tag === 'Bin',
+    'If else branch recurses into PatchChildren("Bin")'
+  )
+}
+const branchSummary = summarizeNodePatch(branchEdit.patch)
+assert(
+  branchSummary.keptNodes === 3 && branchSummary.replacedNodes === 1,
+  `If single-branch edit keeps 3 sub-nodes and replaces 1 (got kept=${branchSummary.keptNodes}, replaced=${branchSummary.replacedNodes})`
+)
+
+// Match arm alignment: untouched arm stays KeepNode, edited arm patches body, new arm inserts cleanly
+const matchOldAst: SharedAst = {
+  tag: 'Match',
+  scrut: { tag: 'Var', name: 'flag' },
+  arms: [
+    { tag: 'Arm', pat: 'On', body: { tag: 'Num', n: 1 } },
+    { tag: 'Arm', pat: 'Off', body: { tag: 'Num', n: 0 } }
+  ]
+}
+const matchNewAst: SharedAst = {
+  tag: 'Match',
+  scrut: { tag: 'Var', name: 'flag' },
+  arms: [
+    { tag: 'Arm', pat: 'Mid', body: { tag: 'Num', n: 5 } },
+    { tag: 'Arm', pat: 'On', body: { tag: 'Num', n: 1 } },
+    { tag: 'Arm', pat: 'Off', body: { tag: 'Num', n: 9 } }
+  ]
+}
+assert(engine.verifyNodeGetPut(matchOldAst).ok, 'lens_kernel.wasm verify_node_get_put(Match) = true')
+const matchPatch = engine.retentivePutNode(plainStyle, matchOldAst, matchNewAst)
+assert(
+  matchPatch.patch.kind === 'PatchChildren' &&
+    matchPatch.patch.tag === 'Match' &&
+    matchPatch.patch.children[0].kind === 'KeepNode' &&
+    matchPatch.patch.children[1].kind === 'InsertNode' &&
+    matchPatch.patch.children[2].kind === 'KeepNode' &&
+    matchPatch.patch.children[3].kind === 'PatchChildren',
+  'retentivePutNode aligns Match arms by key (KeepNode on On, InsertNode on Mid, PatchChildren on Off)'
+)
+
+// End-to-end sub-item retentive edit through `putViewToCanonical`:
+// Editing ONLY the `else` branch in Haskell preserves the untouched `then` branch (`x |> inc`) verbatim in Disp!
+const PIPE_BRANCH_DISP = `choose := {b, x, y} => if (b) { x |> inc } else { f(y) }\n`
+const pipeProj = projectDispWithLens(PIPE_BRANCH_DISP, 'haskell', engine, synEngine)
+const pipeEdited = pipeProj.text.replace('f y', 'g y')
+const pipePut = putViewToCanonical(PIPE_BRANCH_DISP, pipeEdited, 'haskell', engine, pipeProj.spans, synEngine)
+assert(
+  pipePut.nextDispSource.includes('if (b) { x |> inc } else { g(y) }'),
+  `putViewToCanonical preserves untouched \`x |> inc\` branch byte-for-byte when only \`else\` branch changes (got '${pipePut.nextDispSource.trim()}')`
+)
+assert(
+  pipePut.subItemKeptNodes >= 3 && pipePut.subItemReplacedNodes === 1,
+  `putViewToCanonical reports sub-item KeepNode metadata (kept=${pipePut.subItemKeptNodes}, replaced=${pipePut.subItemReplacedNodes})`
+)
+assert(
+  pipePut.reports[0]?.nodePatch?.kind === 'PatchChildren',
+  'PatchItemReport surfaces sub-item nodePatch from lens_kernel.wasm'
+)
+assert(
+  pipePut.synBiSynParseCount >= 1,
+  `putViewToCanonical parsed Haskell expression via syn_engine.wasm BiSyn (hits=${pipePut.synBiSynParseCount})`
+)
+
+// ---- `syn_engine.wasm` BiSyn `parseAst` + `pretty` / `transpile` round-trip via `bidirectional-lens.ts` ----
+const hsExprSrc = 'if x == 0 then inc x else y + 2'
+const parsedFromHs = parseViewExpr(hsExprSrc, 'haskell', synEngine)
+const dispFromSyn = prettySharedAstWithSyn(parsedFromHs, 'disp', synEngine)
+assert(
+  dispFromSyn === 'if (x == 0) { inc(x) } else { y + 2 }',
+  `prettySharedAstWithSyn -> disp matches canonical Disp (got '${dispFromSyn}')`
+)
+const scmFromSyn = prettySharedAstWithSyn(parsedFromHs, 'scheme', synEngine)
+assert(
+  scmFromSyn === '(if (== x 0) (inc x) (+ y 2))',
+  `prettySharedAstWithSyn -> scheme matches S-expr (got '${scmFromSyn}')`
+)
+const compactFromSyn = prettySharedAstWithSyn(parsedFromHs, 'compact', synEngine)
+const denseFromSyn = prettySharedAstWithSyn(parsedFromHs, 'dense', synEngine)
+assert(
+  compactFromSyn === 'if x == 0 ? inc x : y + 2' && denseFromSyn === '? == x 0 @ inc x + y 2',
+  `prettySharedAstWithSyn -> compact/dense (${compactFromSyn} | ${denseFromSyn})`
+)
+
+const roundTripRing = transpileExprWithSyn(hsExprSrc, 'haskell', 'dense', synEngine)
+assert(roundTripRing.ok, 'transpileExprWithSyn haskell -> dense succeeds')
+const backToHs = roundTripRing.ok
+  ? transpileExprWithSyn(roundTripRing.text, 'dense', 'haskell', synEngine)
+  : roundTripRing
+assert(backToHs.ok && backToHs.text === hsExprSrc, 'transpileExprWithSyn haskell -> dense -> haskell round-trips identically')
+const backToDisp = roundTripRing.ok
+  ? transpileExprWithSyn(roundTripRing.text, 'dense', 'disp', synEngine)
+  : roundTripRing
+assert(
+  backToDisp.ok && backToDisp.text === 'if (x == 0) { inc(x) } else { y + 2 }',
+  `transpileExprWithSyn dense -> disp produces valid Disp (got '${backToDisp.ok ? backToDisp.text : backToDisp.error}')`
+)
+
+console.log('\nAll bidirectional lens + sub-item retentive + syn_engine.wasm checks passed!')
