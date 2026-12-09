@@ -23,6 +23,10 @@ export type SynNode =
   | { tag: "Local"; x: SynNode }
   | { tag: "Delim"; l: string; x: SynNode; r: string }
   | { tag: "Sync"; slot: string; x: SynNode }
+  | { tag: "Build"; ctor: string; x: SynNode }
+  | { tag: "NoNewline"; x: SynNode }
+  | { tag: "PeekBalanced"; open: string; close: string; follow: string; x: SynNode }
+  | { tag: "OptLit"; text: string; printDefault: boolean }
   | { tag: "Fail" }
 
 export type SynGrammar = Record<string, SynNode>
@@ -136,6 +140,28 @@ function decodeSynNode(s: Session<Tree>, t: Tree): SynNode {
     case "Sync": {
       const [slot, x] = decodePair(s, pay)
       return { tag: "Sync", slot: decodeStr(s, slot), x: decodeSynNode(s, x) }
+    }
+    case "Build": {
+      const [ctor, x] = decodePair(s, pay)
+      return { tag: "Build", ctor: decodeStr(s, ctor), x: decodeSynNode(s, x) }
+    }
+    case "NoNewline":
+      return { tag: "NoNewline", x: decodeSynNode(s, pay) }
+    case "PeekBalanced": {
+      const [open, r1] = decodePair(s, pay)
+      const [close, r2] = decodePair(s, r1)
+      const [follow, x] = decodePair(s, r2)
+      return {
+        tag: "PeekBalanced",
+        open: decodeStr(s, open),
+        close: decodeStr(s, close),
+        follow: decodeStr(s, follow),
+        x: decodeSynNode(s, x)
+      }
+    }
+    case "OptLit": {
+      const [txt, pd] = decodePair(s, pay)
+      return { tag: "OptLit", text: decodeStr(s, txt), printDefault: s.classify!(pd).tag === "leaf" }
     }
     default:
       return { tag: "Fail" }
@@ -262,7 +288,18 @@ export function collectLits(g: SynGrammar): Set<string> {
       case "Map":
       case "Local":
       case "Sync":
+      case "Build":
+      case "NoNewline":
         visit(s.x)
+        break
+      case "PeekBalanced":
+        lits.add(s.open)
+        lits.add(s.close)
+        lits.add(s.follow)
+        visit(s.x)
+        break
+      case "OptLit":
+        lits.add(s.text)
         break
       case "Delim":
         lits.add(s.l)
@@ -307,7 +344,11 @@ export function firstSet(g: SynGrammar, s: SynNode, seen = new Set<string>()): s
     case "Alt": return dedup([...firstSet(g, s.a, seen), ...firstSet(g, s.b, seen)])
     case "Map":
     case "Local":
-    case "Sync": return firstSet(g, s.x, seen)
+    case "Sync":
+    case "Build":
+    case "NoNewline": return firstSet(g, s.x, seen)
+    case "PeekBalanced": return [s.open]
+    case "OptLit": return [s.text]
     case "Delim": return [s.l]
     case "Ref": {
       if (seen.has(s.slot)) return []
@@ -333,6 +374,20 @@ function tokLabel(tk: SpanTok | undefined): string {
 
 function matchLit(txt: string, tk: SpanTok | undefined): boolean {
   return tk != null && (tk.kind === "id" || tk.kind === "sym") && tk.val === txt
+}
+
+function peekBalancedSpan(open: string, close: string, follow: string, toks: SpanTok[], pos: number): boolean {
+  if (!matchLit(open, toks[pos])) return false
+  let depth = 1
+  for (let i = pos + 1; i < toks.length; i++) {
+    if (open !== close && matchLit(open, toks[i])) {
+      depth++
+    } else if (matchLit(close, toks[i])) {
+      depth--
+      if (depth === 0) return matchLit(follow, toks[i + 1])
+    }
+  }
+  return false
 }
 
 function matchKind(kws: Set<string>, k: string, tk: SpanTok | undefined): boolean {
@@ -421,7 +476,11 @@ export function validateSyn(g: SynGrammar, slot: string, code: string): boolean 
       }
       case "Map":
       case "Local":
-      case "Sync": return go(s.x, pos)
+      case "Sync":
+      case "Build":
+      case "NoNewline": return go(s.x, pos)
+      case "PeekBalanced": return peekBalancedSpan(s.open, s.close, s.follow, toks, pos) ? go(s.x, pos) : null
+      case "OptLit": return matchLit(s.text, toks[pos]) ? pos + 1 : pos
       case "Delim": {
         if (!matchLit(s.l, toks[pos])) return null
         const p1 = go(s.x, pos + 1)
@@ -506,7 +565,15 @@ export function parseDiagSyn(
       case "Map":
       case "Local":
       case "Sync":
+      case "Build":
+      case "NoNewline":
         return go(s.x, pos)
+      case "PeekBalanced":
+        return peekBalancedSpan(s.open, s.close, s.follow, toks, pos)
+          ? go(s.x, pos)
+          : [null, mkErr(pos, [s.open])]
+      case "OptLit":
+        return matchLit(s.text, toks[pos]) ? [pos + 1, null] : [pos, null]
       case "Delim": {
         if (!matchLit(s.l, toks[pos])) return [null, mkErr(pos, [s.l])]
         const [p1, e1] = go(s.x, pos + 1)
@@ -621,7 +688,17 @@ export function parseRecoverSyn(g: SynGrammar, slot: string, code: string): Reco
       case "Map":
       case "Local":
       case "Sync":
+      case "Build":
+      case "NoNewline":
         return go(s.x, pos)
+      case "PeekBalanced":
+        return peekBalancedSpan(s.open, s.close, s.follow, toks, pos)
+          ? go(s.x, pos)
+          : { pos: null, holes: [], diags: [] }
+      case "OptLit":
+        return matchLit(s.text, toks[pos])
+          ? { pos: pos + 1, holes: [], diags: [] }
+          : { pos, holes: [], diags: [] }
       case "Delim": {
         if (!matchLit(s.l, toks[pos])) return { pos: null, holes: [], diags: [] }
         const r1 = go(s.x, pos + 1)
@@ -760,7 +837,15 @@ export function highlightSyn(g: SynGrammar, slot: string, code: string): Highlig
       case "Map":
       case "Local":
       case "Sync":
+      case "Build":
+      case "NoNewline":
         return go(s.x, pos)
+      case "PeekBalanced":
+        return peekBalancedSpan(s.open, s.close, s.follow, toks, pos) ? go(s.x, pos) : null
+      case "OptLit": {
+        const tk = toks[pos]
+        return matchLit(s.text, tk) ? [[{ role: litRole(s.text), start: tk.start, end: tk.end }], pos + 1] : [[], pos]
+      }
       case "Delim": {
         const tkL = toks[pos]
         if (!matchLit(s.l, tkL)) return null

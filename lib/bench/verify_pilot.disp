@@ -1,4 +1,4 @@
-// Domain 5 (Formal Verification) pilot: 8 VerifyThis / Vericoding-style specifications
+// Domain 5 (Formal Verification) pilot: 12 VerifyThis / Vericoding-style specifications
 // checked by Disp's 471-LOC Lean/Rocq-proved kernel (`core/kernel.disp`).
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
@@ -8,6 +8,7 @@ open use "../result.disp"
 open use "../list.disp"
 open use "../lru.disp"
 open use "../merkle.disp"
+open use "../sieve.disp"
 open use raw "../json.disp"
 
 // ---- 1. Arithmetic: n + 0 = n
@@ -108,3 +109,32 @@ cert_arith_opt_sound : T_arith_opt_sound := as(T_arith_opt_sound, {e} =>
 			else { qed },
 		_ => qed,
 	})
+
+// ---- 9. Nested JSON array codec lens: print followed by parse recovers Arr([Bool(b)])
+let mk_json_arr := {b} => Json.Arr([Json.Bool(b)])
+let T_json_arr_roundtrip := {b : Bool} ->
+	Eq(Json.parse(Json.print(mk_json_arr(b))), Ok(mk_json_arr(b)))
+/// Task 9: nested JSON array print-parse roundtrip (`∀ b : Bool. parse(print([b])) = Ok([b])`).
+cert_json_arr_roundtrip : T_json_arr_roundtrip := as(T_json_arr_roundtrip, {b} =>
+	if (b) { qed } else { qed })
+
+// ---- 10. Vericoding list homomorphism: len(xs ++ ys) = len(xs) + len(ys)
+let rec tree_len : List(Tree) -> Nat := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(tree_len(xs.tail)) }
+let T_list_app_len := {xs : List(Tree), ys : List(Tree)} ->
+	Eq(tree_len(app_t(xs, ys)), Nat.add(tree_len(xs), tree_len(ys)))
+let rec pf_list_app_len := {xs, ys} =>
+	if (xs.is_nil) { qed } else { pf_list_app_len(xs.tail, ys) }
+/// Task 10: list append length homomorphism (`∀ xs ys. len(xs ++ ys) = len(xs) + len(ys)`).
+cert_list_app_len : T_list_app_len := as(T_list_app_len, pf_list_app_len)
+
+// ---- 11. Stateful LRU capacity-1 eviction & overwrite invariant
+let T_lru_evict_cap1 := {k1 : Tree, k2 : Tree, v1 : Tree, v2 : Tree} ->
+	Eq(Lru.peek(Lru.put(Lru.put(Lru.empty(1), k1, v1), k2, v2), k2), Some(v2))
+/// Task 11: inserting `(k2, v2)` into a full capacity-1 LRU cache always yields `Some(v2)` on lookup.
+cert_lru_evict_cap1 : T_lru_evict_cap1 := as(T_lru_evict_cap1, {_k1, _k2, _v1, _v2} => qed)
+
+// ---- 12. Coroutine prime sieve arithmetic invariant: 0 mod b = 0 for all b
+let T_sieve_mod_zero := {b : Nat} -> Eq(Sieve.mod(0, b), 0)
+/// Task 12: `Sieve.mod(0, b) = 0` for every divisor `b : Nat` (including `b = 0`).
+cert_sieve_mod_zero : T_sieve_mod_zero := as(T_sieve_mod_zero, {_b} => qed)

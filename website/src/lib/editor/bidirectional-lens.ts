@@ -1,15 +1,16 @@
 // Bidirectional Retentive Syntax Projection Orchestrator.
 //
-// Connects Disp's Flywheel-compiled WebAssembly lens engine (`lens_kernel.wasm`,
-// compiled from `lib/syntax/lens.disp`) with:
+// Connects Disp's Flywheel-compiled WebAssembly engines (`lens_kernel.wasm` from
+// `lib/syntax/lens.disp` + `syn_engine.wasm` from `lib/syntax/vm.disp`) with:
 //   1. Item-level Canonical Disp CST (stable IDs, exact byte preservation, comment trivia)
 //   2. Verbatim `@disp` escape islands for constructs outside a target syntax
-//   3. Per-view recursive-descent reverse parsers (Rust, Haskell, Python, Scheme, Elixir)
-//      with per-item mid-keystroke error tolerance (`PendingHole`)
-//   4. Style-preserving `put` driven by Disp's WASM `infer_style`, `ast_normalize`,
-//      `ast_apply_style`, and `retentive_put_items`.
+//   3. `syn_engine.wasm` reversible `BiSyn` AST parsing/printing (`disp`, `haskell`,
+//      `scheme`, `compact`, `dense`) with TS fallback for Rust/Python/Elixir & non-BiSyn forms
+//   4. Style-preserving item + sub-item retentive `put` driven by Disp's WASM `infer_style`,
+//      `ast_normalize`, `ast_apply_style`, `retentive_put_items`, and `retentive_put_node`.
 
-import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from '../../../../src/parse.ts'
+import { parseItems, isListLiteral, type Expr, type RecMember } from '../../../../src/parse.ts'
+import { spanOf } from '../../../../src/core/ir.ts'
 import {
   SYNTAX_VIEWS,
   projectDispToView,
@@ -17,14 +18,23 @@ import {
 } from './syntax-view.ts'
 import {
   NOTE_LABELS,
+  summarizeNodePatch,
   type CanonItemMeta,
   type LensWasmEngine,
+  type NodePatch,
+  type NodePatchSummary,
   type PatchAction,
   type SharedAst,
   type StyleProfile,
   type ViewItemMeta
 } from '../disp/lens-wasm.ts'
-import type { SynDiag, SynWasmEngine } from '../disp/syn-wasm.ts'
+import type {
+  BiSynDialectId,
+  BiSynExprAst,
+  BiSynPrettyResult,
+  SynDiag,
+  SynWasmEngine
+} from '../disp/syn-wasm.ts'
 
 // ---- 1. Canonical Disp Item CST (exact source preservation + trivia) --------
 
@@ -44,6 +54,12 @@ export interface CanonCstItem {
   synDiags?: SynDiag[]
   typeText: string | null
   needsEscape: boolean
+  /** Original parsed Disp body `Expr` (carrying source spans) for sub-item `KeepNode` splicing. */
+  bodyExpr?: Expr
+  /** Source text against which `bodyExpr` spans were computed (when parsed from an isolated chunk). */
+  bodyExprSource?: string
+  /** Untyped body `SharedAst` aligned against edited view bodies via `retentive_put_node`. */
+  rawBodyAst?: SharedAst
   meta: CanonItemMeta
 }
 
@@ -129,6 +145,16 @@ export function dispExprToSharedAst(e: Expr): SharedAst {
         cond: dispExprToSharedAst(e.cond),
         then: dispExprToSharedAst(e.thenBody),
         els: dispExprToSharedAst(e.elseBody)
+      }
+    case 'match':
+      return {
+        tag: 'Match',
+        scrut: dispExprToSharedAst(e.cond),
+        arms: e.arms.map((a) => ({
+          tag: 'Arm' as const,
+          pat: a.binders.length > 0 ? `${a.pat}(${a.binders.join(', ')})` : a.pat,
+          body: dispExprToSharedAst(a.body)
+        }))
       }
     default:
       return { tag: 'Raw', key: fmtDispExprCompact(e) }
@@ -325,7 +351,9 @@ function memberToCanonItem(
           : 'raw'
   const name = m.tag === 'field' || m.tag === 'let' ? m.name : ''
   const typeText = extractDispTypeText(rawText, m)
-  const curried = m.tag === 'field' ? exprIsCurried(m.value) : m.tag === 'let' ? exprIsCurried(m.body) : false
+  const bodyExpr = m.tag === 'field' ? (m.value ?? undefined) : m.tag === 'let' ? m.body : undefined
+  const curried = exprIsCurried(bodyExpr)
+  const rawBodyAst = !needsEscape && bodyExpr ? dispExprToSharedAst(bodyExpr) : undefined
   return {
     id,
     kind,
@@ -336,6 +364,8 @@ function memberToCanonItem(
     rawText,
     typeText,
     needsEscape,
+    bodyExpr,
+    rawBodyAst,
     meta: {
       id,
       name,
@@ -345,6 +375,38 @@ function memberToCanonItem(
       hasType: typeText != null,
       isLet,
       hasPipe: exprHasPipe(rawText)
+    }
+  }
+}
+
+function mkRawCanonItem(
+  id: number,
+  startLine: number,
+  endLine: number,
+  triviaBefore: string[],
+  rawText: string,
+  synDiags?: SynDiag[]
+): CanonCstItem {
+  return {
+    id,
+    kind: 'raw',
+    name: '',
+    startLine,
+    endLine,
+    triviaBefore,
+    rawText,
+    synDiags,
+    typeText: null,
+    needsEscape: true,
+    meta: {
+      id,
+      name: '',
+      kind: 'raw',
+      ast: { tag: 'Raw', key: rawText.trim() },
+      curried: false,
+      hasType: false,
+      isLet: false,
+      hasPipe: false
     }
   }
 }
@@ -404,28 +466,7 @@ export function parseCanonicalCst(dispSource: string, synEngine?: SynWasmEngine 
         if (depth <= 0) break
       }
       const rawText = lines.slice(ln - 1, end).join('\n')
-      const id = items.length
-      items.push({
-        id,
-        kind: 'raw',
-        name: '',
-        startLine: ln,
-        endLine: end,
-        triviaBefore: pendingTrivia,
-        rawText,
-        typeText: null,
-        needsEscape: true,
-        meta: {
-          id,
-          name: '',
-          kind: 'raw',
-          ast: { tag: 'Raw', key: rawText.trim() },
-          curried: false,
-          hasType: false,
-          isLet: false,
-          hasPipe: false
-        }
-      })
+      items.push(mkRawCanonItem(items.length, ln, end, pendingTrivia, rawText))
       pendingTrivia = []
       ln = end + 1
       continue
@@ -475,7 +516,9 @@ export function parseCanonicalCst(dispSource: string, synEngine?: SynWasmEngine 
         recovered = null
       }
       if (recovered) {
-        items.push(memberToCanonItem(items.length, recovered[0], ln, end, pendingTrivia, chunkText))
+        const recItem = memberToCanonItem(items.length, recovered[0], ln, end, pendingTrivia, chunkText)
+        recItem.bodyExprSource = chunkText
+        items.push(recItem)
         pendingTrivia = []
         ln = end + 1
         continue
@@ -504,6 +547,7 @@ export function parseCanonicalCst(dispSource: string, synEngine?: SynWasmEngine 
                 chunkText
               )
               recoveredItem.repairedText = repaired
+              recoveredItem.bodyExprSource = repaired
               recoveredItem.recoveredMissing = closers
               recoveredItem.synDiags = synRes.diags
               items.push(recoveredItem)
@@ -519,57 +563,14 @@ export function parseCanonicalCst(dispSource: string, synEngine?: SynWasmEngine 
       }
 
       // Only this individual broken chunk falls back to a local `@disp` escape island
-      const id = items.length
-      items.push({
-        id,
-        kind: 'raw',
-        name: '',
-        startLine: ln,
-        endLine: end,
-        triviaBefore: pendingTrivia,
-        rawText: chunkText,
-        synDiags,
-        typeText: null,
-        needsEscape: true,
-        meta: {
-          id,
-          name: '',
-          kind: 'raw',
-          ast: { tag: 'Raw', key: chunkText.trim() },
-          curried: false,
-          hasType: false,
-          isLet: false,
-          hasPipe: false
-        }
-      })
+      items.push(mkRawCanonItem(items.length, ln, end, pendingTrivia, chunkText, synDiags))
       pendingTrivia = []
       ln = end + 1
       continue
     }
 
     // Fallback raw item
-    const id = items.length
-    items.push({
-      id,
-      kind: 'raw',
-      name: '',
-      startLine: ln,
-      endLine: ln,
-      triviaBefore: pendingTrivia,
-      rawText: raw,
-      typeText: null,
-      needsEscape: true,
-      meta: {
-        id,
-        name: '',
-        kind: 'raw',
-        ast: { tag: 'Raw', key: raw.trim() },
-        curried: false,
-        hasType: false,
-        isLet: false,
-        hasPipe: false
-      }
-    })
+    items.push(mkRawCanonItem(items.length, ln, ln, pendingTrivia, raw))
     pendingTrivia = []
     ln++
   }
@@ -1179,9 +1180,161 @@ class ExprParser {
   }
 }
 
-export function parseViewExpr(src: string, lang: SyntaxViewId): SharedAst {
-  const toks = tokenizeViewExpr(src, lang)
-  const p = new ExprParser(toks, lang)
+// ---- 4b. Reversible `syn_engine.wasm` BiSyn AST Bridge ----------------------
+
+const BISYN_OPS = new Set(['+', '-', '*', '=='])
+const BISYN_KEYWORDS = new Set(['if', 'then', 'else', 'let', 'in', 'raw', 'test', 'def', 'lambda', 'pi', 'arrow'])
+
+export function biSynExprToSharedAst(e: BiSynExprAst): SharedAst {
+  switch (e.tag) {
+    case 'Num':
+      return { tag: 'Num', n: e.n }
+    case 'Str':
+      return { tag: 'Str', s: e.s }
+    case 'Var':
+      return e.name === 't' ? { tag: 'Leaf' } : { tag: 'Var', name: e.name }
+    case 'Bin':
+      return { tag: 'Bin', op: e.op, l: biSynExprToSharedAst(e.l), r: biSynExprToSharedAst(e.r) }
+    case 'App':
+      return { tag: 'App', f: biSynExprToSharedAst(e.f), x: biSynExprToSharedAst(e.x) }
+    case 'Lam':
+      return { tag: 'Lam', params: [e.param], body: biSynExprToSharedAst(e.body) }
+    case 'If':
+      return {
+        tag: 'If',
+        cond: biSynExprToSharedAst(e.cond),
+        then: biSynExprToSharedAst(e.then),
+        els: biSynExprToSharedAst(e.els)
+      }
+    case 'Let':
+      return {
+        tag: 'Block',
+        stmts: [
+          { tag: 'Stmt', key: e.name, val: biSynExprToSharedAst(e.val) },
+          biSynExprToSharedAst(e.body)
+        ]
+      }
+  }
+}
+
+export function sharedAstToBiSynExpr(
+  e: SharedAst,
+  opts?: { allowCurriedApp?: boolean }
+): BiSynExprAst | null {
+  const allowCurriedApp = opts?.allowCurriedApp ?? true
+  switch (e.tag) {
+    case 'Leaf':
+      return { tag: 'Var', name: 't' }
+    case 'Num':
+      return { tag: 'Num', n: e.n }
+    case 'Str':
+      return { tag: 'Str', s: e.s }
+    case 'Var':
+      if (!/^[A-Za-z_][A-Za-z0-9_']*$/.test(e.name) || BISYN_KEYWORDS.has(e.name)) return null
+      return { tag: 'Var', name: e.name }
+    case 'Bin': {
+      if (!BISYN_OPS.has(e.op)) return null
+      const l = sharedAstToBiSynExpr(e.l, opts)
+      const r = sharedAstToBiSynExpr(e.r, opts)
+      return l && r ? { tag: 'Bin', op: e.op, l, r } : null
+    }
+    case 'App': {
+      // Disp canonical syntax prints multi-arg calls `f(a, b)`, whereas `bisyn_disp` uses `f(a)(b)`.
+      if (!allowCurriedApp && e.f.tag === 'App') return null
+      const f = sharedAstToBiSynExpr(e.f, opts)
+      const x = sharedAstToBiSynExpr(e.x, opts)
+      return f && x ? { tag: 'App', f, x } : null
+    }
+    case 'Lam': {
+      if (e.params.length !== 1) return null
+      const param = e.params[0]
+      if (!/^[A-Za-z_][A-Za-z0-9_']*$/.test(param) || BISYN_KEYWORDS.has(param)) return null
+      const body = sharedAstToBiSynExpr(e.body, opts)
+      return body ? { tag: 'Lam', param, body } : null
+    }
+    case 'If': {
+      const cond = sharedAstToBiSynExpr(e.cond, opts)
+      const th = sharedAstToBiSynExpr(e.then, opts)
+      const el = sharedAstToBiSynExpr(e.els, opts)
+      return cond && th && el ? { tag: 'If', cond, then: th, els: el } : null
+    }
+    case 'Block': {
+      if (e.stmts.length === 2 && e.stmts[0].tag === 'Stmt') {
+        const st = e.stmts[0]
+        if (!/^[A-Za-z_][A-Za-z0-9_']*$/.test(st.key) || BISYN_KEYWORDS.has(st.key)) return null
+        const val = sharedAstToBiSynExpr(st.val, opts)
+        const body = sharedAstToBiSynExpr(e.stmts[1], opts)
+        return val && body ? { tag: 'Let', name: st.key, val, body } : null
+      }
+      return null
+    }
+    default:
+      return null
+  }
+}
+
+/// Normalize `syn_engine.wasm` `vm_pretty('disp', ...)` token spacing to match Disp's surface parser
+/// (Disp requires call parens glued to callee `f(x)`, while keeping `if (c)` spaced).
+function normalizeBiSynDispSpacing(txt: string): string {
+  return txt
+    .replace(/\{\s+([A-Za-z_][A-Za-z0-9_']*)\s+\}\s*=>/g, '{$1} =>')
+    .replace(/\b(?!if\b)([A-Za-z_][A-Za-z0-9_']*)\s+\(/g, '$1(')
+    .replace(/\)\s+\(/g, ')(')
+}
+
+/// Pretty-print a `SharedAst` expression in any `BiSyn` dialect (`disp`, `haskell`, `scheme`,
+/// `compact`, `dense`) via `syn_engine.wasm`'s `vm_pretty`. Returns `null` when the AST uses
+/// constructs outside `BiSyn` so callers fall back cleanly.
+export function prettySharedAstWithSyn(
+  expr: SharedAst,
+  dialect: BiSynDialectId,
+  synEngine?: SynWasmEngine | null
+): string | null {
+  if (!synEngine || !synEngine.hasBiSynDialect(dialect)) return null
+  const biAst = sharedAstToBiSynExpr(expr, { allowCurriedApp: dialect !== 'disp' })
+  if (!biAst) return null
+  const res = synEngine.prettyExprAst(dialect, biAst)
+  if (!res.ok) return null
+  return dialect === 'disp' ? normalizeBiSynDispSpacing(res.text) : res.text
+}
+
+/// Transpile an expression directly between any two `BiSyn` dialects (`disp`, `haskell`, `scheme`,
+/// `compact`, `dense`) using `syn_engine.wasm`'s reversible `vm_parse_ast` + `vm_pretty`.
+export function transpileExprWithSyn(
+  src: string,
+  srcDialect: BiSynDialectId,
+  dstDialect: BiSynDialectId,
+  synEngine: SynWasmEngine
+): BiSynPrettyResult {
+  const res = synEngine.transpile(srcDialect, dstDialect, 'expr', src)
+  if (res.ok && dstDialect === 'disp') {
+    return { ...res, text: normalizeBiSynDispSpacing(res.text) }
+  }
+  return res
+}
+
+export function parseViewExpr(
+  src: string,
+  lang: SyntaxViewId | BiSynDialectId,
+  synEngine?: SynWasmEngine | null,
+  stats?: { biSynHits: number; biSynMs: number }
+): SharedAst {
+  if (synEngine && synEngine.hasBiSynDialect(lang)) {
+    const bi = synEngine.parseAst(lang, 'expr', src)
+    if (stats) stats.biSynMs += bi.elapsedMs
+    if (bi.ok && bi.remainingTokens === 0) {
+      const decoded = synEngine.decodeExprAst(bi.astHandle)
+      if (decoded) {
+        if (stats) stats.biSynHits++
+        return biSynExprToSharedAst(decoded)
+      }
+    }
+    if (lang === 'compact' || lang === 'dense') {
+      throw new Error(bi.ok ? `trailing tokens (${bi.remainingTokens})` : bi.diag.message)
+    }
+  }
+  const toks = tokenizeViewExpr(src, lang as SyntaxViewId)
+  const p = new ExprParser(toks, lang as SyntaxViewId)
   const ast = p.parseExpr()
   p.expectEof()
   return ast
@@ -1308,20 +1461,41 @@ export interface ParsedViewItem {
   parseError?: string
 }
 
+function parseTypedParams(
+  inside: string,
+  lang: 'rust' | 'python'
+): { paramNames: string[]; paramTypes: string[]; allTyped: boolean } {
+  const rawParams = splitTopLevelCommas(inside)
+  const paramNames: string[] = []
+  const paramTypes: string[] = []
+  let allTyped = rawParams.length > 0
+  for (const rp of rawParams) {
+    const ci = rp.indexOf(':')
+    if (ci >= 0) {
+      paramNames.push(rp.slice(0, ci).trim())
+      paramTypes.push(normalizeViewTypeToDisp(rp.slice(ci + 1), lang))
+    } else {
+      paramNames.push(rp.trim())
+      allTyped = false
+    }
+  }
+  return { paramNames, paramTypes, allTyped }
+}
+
 function parseSingleViewItem(
   rawText: string,
   lang: SyntaxViewId,
   viewStartLine: number,
   viewEndLine: number,
   triviaBefore: string[],
-  hintId: number | null
+  hintId: number | null,
+  synEngine?: SynWasmEngine | null,
+  biSynStats?: { biSynHits: number; biSynMs: number }
 ): ParsedViewItem {
   const trimmed = rawText.trim()
+  const base = { viewStartLine, viewEndLine, triviaBefore, rawViewText: rawText }
   const fail = (err: string): ParsedViewItem => ({
-    viewStartLine,
-    viewEndLine,
-    triviaBefore,
-    rawViewText: rawText,
+    ...base,
     parseError: err,
     meta: {
       hintId,
@@ -1334,45 +1508,81 @@ function parseSingleViewItem(
       curried: false
     }
   })
+  const mkEscape = (rawDisp: string): ParsedViewItem => ({
+    ...base,
+    payload: { kind: 'escape', rawDisp },
+    meta: {
+      hintId,
+      name: '',
+      kind: 'raw',
+      parsedOk: true,
+      ast: { tag: 'Raw', key: rawDisp },
+      isEscape: true,
+      hasType: false,
+      curried: false
+    }
+  })
+  const mkOpen = (path: string, raw: boolean): ParsedViewItem => ({
+    ...base,
+    payload: { kind: 'open', path, raw },
+    meta: {
+      hintId,
+      name: '',
+      kind: 'open',
+      parsedOk: true,
+      ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
+      isEscape: false,
+      hasType: false,
+      curried: false
+    }
+  })
+  const mkTest = (lhs: SharedAst, rhs: SharedAst): ParsedViewItem => ({
+    ...base,
+    payload: { kind: 'test', lhs, rhs },
+    meta: {
+      hintId,
+      name: '',
+      kind: 'test',
+      parsedOk: true,
+      ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
+      isEscape: false,
+      hasType: false,
+      curried: false
+    }
+  })
+  const mkDef = (
+    name: string,
+    body: SharedAst,
+    opts?: { isLet?: boolean; typeText?: string | null; curried?: boolean }
+  ): ParsedViewItem => {
+    const isLet = opts?.isLet ?? false
+    const typeText = opts?.typeText ?? null
+    const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: body } : body
+    return {
+      ...base,
+      payload: { kind: 'def', name, isLet, typeText, body },
+      meta: {
+        hintId,
+        name,
+        kind: isLet ? 'let' : 'def',
+        parsedOk: true,
+        ast: fullAst,
+        isEscape: false,
+        hasType: typeText != null,
+        curried: opts?.curried ?? false
+      }
+    }
+  }
+  const parseExpr = (s: string) => parseViewExpr(s, lang, synEngine, biSynStats)
 
   try {
     // 1. Escape islands (`/* @disp ... */`, `{- @disp ... -}`, `# @disp ...`, `; @disp ...`)
     const escRust = trimmed.match(/^\/\*\s*@disp\s+([\s\S]*?)\s*\*\/$/)
-    if (escRust) {
-      const rawDisp = escRust[1].trim()
-      return {
-        viewStartLine,
-        viewEndLine,
-        triviaBefore,
-        rawViewText: rawText,
-        payload: { kind: 'escape', rawDisp },
-        meta: { hintId, name: '', kind: 'raw', parsedOk: true, ast: { tag: 'Raw', key: rawDisp }, isEscape: true, hasType: false, curried: false }
-      }
-    }
+    if (escRust) return mkEscape(escRust[1].trim())
     const escHs = trimmed.match(/^\{-\s*@disp\s+([\s\S]*?)\s*-\}$/)
-    if (escHs) {
-      const rawDisp = escHs[1].trim()
-      return {
-        viewStartLine,
-        viewEndLine,
-        triviaBefore,
-        rawViewText: rawText,
-        payload: { kind: 'escape', rawDisp },
-        meta: { hintId, name: '', kind: 'raw', parsedOk: true, ast: { tag: 'Raw', key: rawDisp }, isEscape: true, hasType: false, curried: false }
-      }
-    }
+    if (escHs) return mkEscape(escHs[1].trim())
     const escLine = trimmed.match(/^(?:#|;)\s*@disp\s+(.+)$/)
-    if (escLine) {
-      const rawDisp = escLine[1].trim()
-      return {
-        viewStartLine,
-        viewEndLine,
-        triviaBefore,
-        rawViewText: rawText,
-        payload: { kind: 'escape', rawDisp },
-        meta: { hintId, name: '', kind: 'raw', parsedOk: true, ast: { tag: 'Raw', key: rawDisp }, isEscape: true, hasType: false, curried: false }
-      }
-    }
+    if (escLine) return mkEscape(escLine[1].trim())
     const escBlock = trimmed.match(/^(?:#|;)\s*@disp-begin\n([\s\S]*?)\n(?:#|;)\s*@disp-end$/)
     if (escBlock) {
       const cmt = commentPrefix(lang)
@@ -1382,63 +1592,18 @@ function parseSingleViewItem(
         .map((l) => l.replace(re, ''))
         .join('\n')
         .trim()
-      return {
-        viewStartLine,
-        viewEndLine,
-        triviaBefore,
-        rawViewText: rawText,
-        payload: { kind: 'escape', rawDisp },
-        meta: { hintId, name: '', kind: 'raw', parsedOk: true, ast: { tag: 'Raw', key: rawDisp }, isEscape: true, hasType: false, curried: false }
-      }
+      return mkEscape(rawDisp)
     }
 
     // 2. Per-language top-level items
     if (lang === 'rust') {
       const useM = trimmed.match(/^use\s+(raw\s+)?"([^"]+)";?$/)
-      if (useM) {
-        const raw = Boolean(useM[1])
-        const path = useM[2]
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'open', path, raw },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'open',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (useM) return mkOpen(useM[2], Boolean(useM[1]))
       const assertM = trimmed.match(/^assert_eq!\s*\(([\s\S]+)\);?$/)
       if (assertM) {
         const parts = splitTopLevelCommas(assertM[1])
         if (parts.length !== 2) return fail('assert_eq! requires 2 arguments')
-        const lhs = parseViewExpr(parts[0], 'rust')
-        const rhs = parseViewExpr(parts[1], 'rust')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'test', lhs, rhs },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'test',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkTest(parseExpr(parts[0]), parseExpr(parts[1]))
       }
       const fnHead = trimmed.match(/^(?:(pub)\s+)?fn\s+([A-Za-z_][\w']*)\s*\(/)
       if (fnHead) {
@@ -1447,121 +1612,31 @@ function parseSingleViewItem(
           const rest = trimmed.slice(paren.afterIdx).trim()
           const tailM = rest.match(/^(?:->\s*([^{]+?)\s*)?\{\s*([\s\S]*?)\s*\}$/)
           if (tailM) {
-            const isLet = !fnHead[1]
-            const name = fnHead[2]
-            const rawParams = splitTopLevelCommas(paren.inside)
-            const paramNames: string[] = []
-            const paramTypes: string[] = []
-            let allTyped = rawParams.length > 0
-            for (const rp of rawParams) {
-              const ci = rp.indexOf(':')
-              if (ci >= 0) {
-                paramNames.push(rp.slice(0, ci).trim())
-                paramTypes.push(normalizeViewTypeToDisp(rp.slice(ci + 1), 'rust'))
-              } else {
-                paramNames.push(rp.trim())
-                allTyped = false
-              }
-            }
+            const { paramNames, paramTypes, allTyped } = parseTypedParams(paren.inside, 'rust')
             const retType = tailM[1] ? normalizeViewTypeToDisp(tailM[1], 'rust') : null
             const typeText = allTyped && retType ? joinDispFnType(paramTypes, retType) : retType
-            const bodyExpr = parseViewExpr(tailM[2].replace(/;\s*$/, ''), 'rust')
+            const bodyExpr = parseExpr(tailM[2].replace(/;\s*$/, ''))
             const fnAst: SharedAst = paramNames.length > 0 ? { tag: 'Lam', params: paramNames, body: bodyExpr } : bodyExpr
-            const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: fnAst } : fnAst
-            return {
-              viewStartLine,
-              viewEndLine,
-              triviaBefore,
-              rawViewText: rawText,
-              payload: { kind: 'def', name, isLet, typeText, body: fnAst },
-              meta: {
-                hintId,
-                name,
-                kind: isLet ? 'let' : 'def',
-                parsedOk: true,
-                ast: fullAst,
-                isEscape: false,
-                hasType: typeText != null,
-                curried: false
-              }
-            }
+            return mkDef(fnHead[2], fnAst, { isLet: !fnHead[1], typeText })
           }
         }
       }
       const valM = trimmed.match(/^(const|let)\s+([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+?);?$/)
       if (valM) {
-        const isLet = valM[1] === 'let'
-        const name = valM[2]
         const typeText = valM[3] ? normalizeViewTypeToDisp(valM[3], 'rust') : null
-        const body = parseViewExpr(valM[4], 'rust')
-        const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: body } : body
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet, typeText, body },
-          meta: {
-            hintId,
-            name,
-            kind: isLet ? 'let' : 'def',
-            parsedOk: true,
-            ast: fullAst,
-            isEscape: false,
-            hasType: typeText != null,
-            curried: false
-          }
-        }
+        return mkDef(valM[2], parseExpr(valM[4]), { isLet: valM[1] === 'let', typeText })
       }
       return fail('incomplete Rust item')
     }
 
     if (lang === 'haskell') {
       const impM = trimmed.match(/^import\s+(raw\s+)?"([^"]+)"$/)
-      if (impM) {
-        const raw = Boolean(impM[1])
-        const path = impM[2]
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'open', path, raw },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'open',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (impM) return mkOpen(impM[2], Boolean(impM[1]))
       const testM = trimmed.match(/^test\s+([\s\S]+)$/)
       if (testM) {
         const pair = splitTopLevelOp(testM[1], '==') ?? splitTopLevelOp(testM[1], '=')
         if (!pair) return fail('expected == in Haskell test')
-        const lhs = parseViewExpr(pair[0], 'haskell')
-        const rhs = parseViewExpr(pair[1], 'haskell')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'test', lhs, rhs },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'test',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
       // Optional paired type signature line: `name :: Type\nname a b = body`
       const itemLines = trimmed.split('\n')
@@ -1576,7 +1651,7 @@ function parseSingleViewItem(
       }
       const eqSplit = splitTopLevelOp(defLine, '=')
       if (eqSplit) {
-        let lhsHead = eqSplit[0]
+        const lhsHead = eqSplit[0]
         const rhsStr = eqSplit[1]
         if (!rhsStr) return fail('expected body after =')
         const inlineSig = lhsHead.match(/^([A-Za-z_][\w']*)\s*::\s*(.+)$/)
@@ -1591,76 +1666,21 @@ function parseSingleViewItem(
           name = words[0]
           params = words.slice(1)
         }
-        const rhsAst = parseViewExpr(rhsStr, 'haskell')
+        const rhsAst = parseExpr(rhsStr)
         const fnAst: SharedAst = params.length > 0 ? { tag: 'Lam', params, body: rhsAst } : rhsAst
-        const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: fnAst } : fnAst
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet: false, typeText, body: fnAst },
-          meta: {
-            hintId,
-            name,
-            kind: 'def',
-            parsedOk: true,
-            ast: fullAst,
-            isEscape: false,
-            hasType: typeText != null,
-            curried: params.length > 1
-          }
-        }
+        return mkDef(name, fnAst, { typeText, curried: params.length > 1 })
       }
       return fail('incomplete Haskell item')
     }
 
     if (lang === 'python') {
       const fromM = trimmed.match(/^from\s+"([^"]+)"\s+import\s+\*(?:\s*#\s*(raw))?$/)
-      if (fromM) {
-        const path = fromM[1]
-        const raw = Boolean(fromM[2])
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'open', path, raw },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'open',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (fromM) return mkOpen(fromM[1], Boolean(fromM[2]))
       const assertM = trimmed.match(/^assert\s+([\s\S]+)$/)
       if (assertM) {
         const pair = splitTopLevelOp(assertM[1], '==')
         if (!pair) return fail('expected == in Python assert')
-        const lhs = parseViewExpr(pair[0], 'python')
-        const rhs = parseViewExpr(pair[1], 'python')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'test', lhs, rhs },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'test',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
       const defHead = trimmed.match(/^def\s+([A-Za-z_][\w']*)\s*\(/)
       if (defHead) {
@@ -1669,264 +1689,66 @@ function parseSingleViewItem(
           const rest = trimmed.slice(paren.afterIdx).trim()
           const tailM = rest.match(/^(?:->\s*([^:]+?)\s*)?:\s*(?:return\s+)?([\s\S]+)$/)
           if (tailM) {
-            const name = defHead[1]
-            const rawParams = splitTopLevelCommas(paren.inside)
-            const paramNames: string[] = []
-            const paramTypes: string[] = []
-            let allTyped = rawParams.length > 0
-            for (const rp of rawParams) {
-              const ci = rp.indexOf(':')
-              if (ci >= 0) {
-                paramNames.push(rp.slice(0, ci).trim())
-                paramTypes.push(normalizeViewTypeToDisp(rp.slice(ci + 1), 'python'))
-              } else {
-                paramNames.push(rp.trim())
-                allTyped = false
-              }
-            }
+            const { paramNames, paramTypes, allTyped } = parseTypedParams(paren.inside, 'python')
             const retType = tailM[1] ? normalizeViewTypeToDisp(tailM[1], 'python') : null
             const typeText = allTyped && retType ? joinDispFnType(paramTypes, retType) : retType
-            const bodyExpr = parseViewExpr(tailM[2], 'python')
+            const bodyExpr = parseExpr(tailM[2])
             const fnAst: SharedAst = paramNames.length > 0 ? { tag: 'Lam', params: paramNames, body: bodyExpr } : bodyExpr
-            const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: fnAst } : fnAst
-            return {
-              viewStartLine,
-              viewEndLine,
-              triviaBefore,
-              rawViewText: rawText,
-              payload: { kind: 'def', name, isLet: false, typeText, body: fnAst },
-              meta: {
-                hintId,
-                name,
-                kind: 'def',
-                parsedOk: true,
-                ast: fullAst,
-                isEscape: false,
-                hasType: typeText != null,
-                curried: false
-              }
-            }
+            return mkDef(defHead[1], fnAst, { typeText })
           }
         }
       }
       const assignM = trimmed.match(/^([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+)$/)
       if (assignM) {
-        const name = assignM[1]
         const typeText = assignM[2] ? normalizeViewTypeToDisp(assignM[2], 'python') : null
-        const body = parseViewExpr(assignM[3], 'python')
-        const fullAst: SharedAst = typeText ? { tag: 'Bin', op: 'typed', l: { tag: 'Str', s: typeText }, r: body } : body
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet: false, typeText, body },
-          meta: {
-            hintId,
-            name,
-            kind: 'def',
-            parsedOk: true,
-            ast: fullAst,
-            isEscape: false,
-            hasType: typeText != null,
-            curried: false
-          }
-        }
+        return mkDef(assignM[1], parseExpr(assignM[3]), { typeText })
       }
       return fail('incomplete Python item')
     }
 
     if (lang === 'elixir') {
       const impM = trimmed.match(/^import\s+"([^"]+)"(?:\s*#\s*(raw))?$/)
-      if (impM) {
-        const path = impM[1]
-        const raw = Boolean(impM[2])
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'open', path, raw },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'open',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (impM) return mkOpen(impM[1], Boolean(impM[2]))
       const assertM = trimmed.match(/^assert\s+([\s\S]+)$/)
       if (assertM) {
         const pair = splitTopLevelOp(assertM[1], '==')
         if (!pair) return fail('expected == in Elixir assert')
-        const lhs = parseViewExpr(pair[0], 'elixir')
-        const rhs = parseViewExpr(pair[1], 'elixir')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'test', lhs, rhs },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'test',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
       const defM = trimmed.match(/^(def|defp)\s+([A-Za-z_][\w']*)\s*\(([^)]*)\)\s*,\s*do:\s*([\s\S]+)$/)
       if (defM) {
-        const isLet = defM[1] === 'defp'
-        const name = defM[2]
         const params = splitTopLevelCommas(defM[3]).filter(Boolean)
-        const bodyExpr = parseViewExpr(defM[4], 'elixir')
+        const bodyExpr = parseExpr(defM[4])
         const fnAst: SharedAst = params.length > 0 ? { tag: 'Lam', params, body: bodyExpr } : bodyExpr
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet, typeText: null, body: fnAst },
-          meta: {
-            hintId,
-            name,
-            kind: isLet ? 'let' : 'def',
-            parsedOk: true,
-            ast: fnAst,
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkDef(defM[2], fnAst, { isLet: defM[1] === 'defp' })
       }
       const assignM = trimmed.match(/^([A-Za-z_][\w']*)\s*=\s*([\s\S]+)$/)
-      if (assignM) {
-        const name = assignM[1]
-        const body = parseViewExpr(assignM[2], 'elixir')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet: false, typeText: null, body },
-          meta: {
-            hintId,
-            name,
-            kind: 'def',
-            parsedOk: true,
-            ast: body,
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (assignM) return mkDef(assignM[1], parseExpr(assignM[2]))
       return fail('incomplete Elixir item')
     }
 
     if (lang === 'scheme') {
       const openM = trimmed.match(/^\(\s*open\s+\(\s*(use_raw|use)\s+"([^"]+)"\s*\)\s*\)$/)
-      if (openM) {
-        const raw = openM[1] === 'use_raw'
-        const path = openM[2]
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'open', path, raw },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'open',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: raw ? 'open_raw' : 'open', l: { tag: 'Str', s: path }, r: { tag: 'Leaf' } },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (openM) return mkOpen(openM[2], openM[1] === 'use_raw')
       const testM = trimmed.match(/^\(\s*test\s+([\s\S]+)\)$/)
       if (testM) {
+        // Try `syn_engine.wasm` BiSyn `item` slot (`(test lhs rhs)`) first, else split two S-exprs
         const toks = tokenizeViewExpr(testM[1], 'scheme')
         const p = new ExprParser(toks, 'scheme')
         const lhs = p.parseExpr()
         const rhs = p.parseExpr()
         p.expectEof()
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'test', lhs, rhs },
-          meta: {
-            hintId,
-            name: '',
-            kind: 'test',
-            parsedOk: true,
-            ast: { tag: 'Bin', op: 'test_eq', l: lhs, r: rhs },
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkTest(lhs, rhs)
       }
       const defFnM = trimmed.match(/^\(\s*define\s+\(\s*([A-Za-z_][\w']*)([^)]*)\)\s+([\s\S]+)\)$/)
       if (defFnM) {
-        const name = defFnM[1]
         const params = defFnM[2].trim().split(/\s+/).filter(Boolean)
-        const bodyExpr = parseViewExpr(defFnM[3], 'scheme')
+        const bodyExpr = parseExpr(defFnM[3])
         const fnAst: SharedAst = params.length > 0 ? { tag: 'Lam', params, body: bodyExpr } : bodyExpr
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet: false, typeText: null, body: fnAst },
-          meta: {
-            hintId,
-            name,
-            kind: 'def',
-            parsedOk: true,
-            ast: fnAst,
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
+        return mkDef(defFnM[1], fnAst)
       }
       const defValM = trimmed.match(/^\(\s*define\s+([A-Za-z_][\w']*)\s+([\s\S]+)\)$/)
-      if (defValM) {
-        const name = defValM[1]
-        const body = parseViewExpr(defValM[2], 'scheme')
-        return {
-          viewStartLine,
-          viewEndLine,
-          triviaBefore,
-          rawViewText: rawText,
-          payload: { kind: 'def', name, isLet: false, typeText: null, body },
-          meta: {
-            hintId,
-            name,
-            kind: 'def',
-            parsedOk: true,
-            ast: body,
-            isEscape: false,
-            hasType: false,
-            curried: false
-          }
-        }
-      }
+      if (defValM) return mkDef(defValM[1], parseExpr(defValM[2]))
       return fail('incomplete Scheme item')
     }
 
@@ -1942,14 +1764,16 @@ export function parseViewBuffer(
   viewText: string,
   lang: SyntaxViewId,
   prevSpans?: readonly ProjectedItemSpan[],
-  oldItems?: readonly CanonCstItem[]
-): { items: ParsedViewItem[]; trailingTrivia: string[] } {
+  oldItems?: readonly CanonCstItem[],
+  synEngine?: SynWasmEngine | null
+): { items: ParsedViewItem[]; trailingTrivia: string[]; biSynHits: number; biSynMs: number } {
   const lines = viewText.split('\n')
   const cmt = commentPrefix(lang)
   const items: ParsedViewItem[] = []
   let pendingTrivia: string[] = []
   let i = 0
   let lineDelta = 0
+  const biSynStats = { biSynHits: 0, biSynMs: 0 }
 
   const spanByCanonId = new Map((prevSpans ?? []).map((s) => [s.canonId, s]))
   const oldIdByName = new Map((oldItems ?? []).filter((o) => o.name).map((o) => [o.name, o.id]))
@@ -1974,6 +1798,9 @@ export function parseViewBuffer(
     }
   }
 
+  const parseOne = (text: string, start: number, end: number) =>
+    parseSingleViewItem(text, lang, start, end, pendingTrivia, hintForLine(start), synEngine, biSynStats)
+
   while (i < lines.length) {
     const raw = lines[i]
     const trimmed = raw.trim()
@@ -1991,7 +1818,7 @@ export function parseViewBuffer(
       let end = i
       while (end < lines.length && !lines[end].includes('*/')) end++
       const text = lines.slice(i, Math.min(end + 1, lines.length)).join('\n')
-      pushItem(parseSingleViewItem(text, lang, start, end + 1, pendingTrivia, hintForLine(start)))
+      pushItem(parseOne(text, start, end + 1))
       pendingTrivia = []
       i = end + 1
       continue
@@ -2001,7 +1828,7 @@ export function parseViewBuffer(
       let end = i
       while (end < lines.length && !lines[end].includes('-}')) end++
       const text = lines.slice(i, Math.min(end + 1, lines.length)).join('\n')
-      pushItem(parseSingleViewItem(text, lang, start, end + 1, pendingTrivia, hintForLine(start)))
+      pushItem(parseOne(text, start, end + 1))
       pendingTrivia = []
       i = end + 1
       continue
@@ -2011,14 +1838,14 @@ export function parseViewBuffer(
       let end = i + 1
       while (end < lines.length && !/^(?:#|;)\s*@disp-end\s*$/.test(lines[end].trim())) end++
       const text = lines.slice(i, Math.min(end + 1, lines.length)).join('\n')
-      pushItem(parseSingleViewItem(text, lang, start, end + 1, pendingTrivia, hintForLine(start)))
+      pushItem(parseOne(text, start, end + 1))
       pendingTrivia = []
       i = end + 1
       continue
     }
     if ((lang === 'python' || lang === 'elixir' || lang === 'scheme') && /^(?:#|;)\s*@disp\s+/.test(trimmed)) {
       const start = i + 1
-      pushItem(parseSingleViewItem(raw, lang, start, start, pendingTrivia, hintForLine(start)))
+      pushItem(parseOne(raw, start, start))
       pendingTrivia = []
       i++
       continue
@@ -2039,7 +1866,7 @@ export function parseViewBuffer(
         if (nextLine.startsWith(sigM[1]) && nextLine.includes('=')) {
           const start = i + 1
           const text = `${raw}\n${lines[i + 1]}`
-          pushItem(parseSingleViewItem(text, lang, start, start + 1, pendingTrivia, hintForLine(start)))
+          pushItem(parseOne(text, start, start + 1))
           pendingTrivia = []
           i += 2
           continue
@@ -2073,17 +1900,25 @@ export function parseViewBuffer(
       countDelim(lines[end])
     }
     const text = lines.slice(i, end + 1).join('\n')
-    pushItem(parseSingleViewItem(text, lang, start, end + 1, pendingTrivia, hintForLine(start)))
+    pushItem(parseOne(text, start, end + 1))
     pendingTrivia = []
     i = end + 1
   }
 
-  return { items, trailingTrivia: pendingTrivia }
+  return { items, trailingTrivia: pendingTrivia, biSynHits: biSynStats.biSynHits, biSynMs: biSynStats.biSynMs }
 }
 
-// ---- 6. Canonical Disp Printer for Patched / Inserted Items -----------------
+// ---- 6. Canonical Disp Printer & Sub-Item Retentive Patch Renderer ----------
 
-export function printSharedAstToDisp(e: SharedAst, parens = false): string {
+export function printSharedAstToDisp(
+  e: SharedAst,
+  parens = false,
+  synEngine?: SynWasmEngine | null
+): string {
+  if (synEngine && !parens) {
+    const biPrinted = prettySharedAstWithSyn(e, 'disp', synEngine)
+    if (biPrinted != null) return biPrinted
+  }
   switch (e.tag) {
     case 'Leaf':
       return 't'
@@ -2094,21 +1929,21 @@ export function printSharedAstToDisp(e: SharedAst, parens = false): string {
     case 'Var':
       return e.name
     case 'List':
-      return `[${e.elems.map((el) => printSharedAstToDisp(el, false)).join(', ')}]`
+      return `[${e.elems.map((el) => printSharedAstToDisp(el, false, synEngine)).join(', ')}]`
     case 'Pipe': {
-      const s = `${printSharedAstToDisp(e.x, false)} |> ${printSharedAstToDisp(e.f, false)}`
+      const s = `${printSharedAstToDisp(e.x, false, synEngine)} |> ${printSharedAstToDisp(e.f, false, synEngine)}`
       return parens ? `(${s})` : s
     }
     case 'Bin': {
-      const s = `${printSharedAstToDisp(e.l, true)} ${e.op} ${printSharedAstToDisp(e.r, true)}`
+      const s = `${printSharedAstToDisp(e.l, true, synEngine)} ${e.op} ${printSharedAstToDisp(e.r, true, synEngine)}`
       return parens ? `(${s})` : s
     }
     case 'If': {
-      const s = `if (${printSharedAstToDisp(e.cond, false)}) { ${printSharedAstToDisp(e.then, false)} } else { ${printSharedAstToDisp(e.els, false)} }`
+      const s = `if (${printSharedAstToDisp(e.cond, false, synEngine)}) { ${printSharedAstToDisp(e.then, false, synEngine)} } else { ${printSharedAstToDisp(e.els, false, synEngine)} }`
       return parens ? `(${s})` : s
     }
     case 'Lam': {
-      const s = `{${e.params.join(', ')}} => ${printSharedAstToDisp(e.body, false)}`
+      const s = `{${e.params.join(', ')}} => ${printSharedAstToDisp(e.body, false, synEngine)}`
       return parens ? `(${s})` : s
     }
     case 'App': {
@@ -2120,18 +1955,194 @@ export function printSharedAstToDisp(e: SharedAst, parens = false): string {
         cur = cur.f
       }
       args.reverse()
-      const head = printSharedAstToDisp(cur, cur.tag === 'Lam' || cur.tag === 'If' || cur.tag === 'Bin')
-      return `${head}(${args.map((a) => printSharedAstToDisp(a, false)).join(', ')})`
+      const head = printSharedAstToDisp(cur, cur.tag === 'Lam' || cur.tag === 'If' || cur.tag === 'Bin', synEngine)
+      return `${head}(${args.map((a) => printSharedAstToDisp(a, false, synEngine)).join(', ')})`
     }
+    case 'Arm':
+      return `${e.pat} => ${printSharedAstToDisp(e.body, false, synEngine)}`
+    case 'Match':
+      return `match ${printSharedAstToDisp(e.scrut, false, synEngine)} { ${e.arms.map((a) => printSharedAstToDisp(a, false, synEngine)).join(' ')} }`
+    case 'Stmt':
+      return `let ${e.key} := ${printSharedAstToDisp(e.val, false, synEngine)}`
+    case 'Block':
+      return `{ ${e.stmts.map((s) => printSharedAstToDisp(s, false, synEngine)).join('; ')} }`
     case 'Raw':
       return e.key
   }
 }
 
+function hasBalancedDelims(s: string): boolean {
+  let d = 0
+  let inStr = false
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (ch === '"' && s[i - 1] !== '\\') inStr = !inStr
+    if (inStr) continue
+    if (ch === '(' || ch === '{' || ch === '[') d++
+    else if (ch === ')' || ch === '}' || ch === ']') {
+      d--
+      if (d < 0) return false
+    }
+  }
+  return !inStr && d === 0
+}
+
+function sliceExprSpan(expr: Expr | undefined, sourceLines: readonly string[]): string | null {
+  if (!expr) return null
+  const sp = spanOf(expr)
+  if (!sp || sp.line < 1 || sp.endLine < sp.line || sp.endLine > sourceLines.length) return null
+  let raw: string
+  if (sp.line === sp.endLine) {
+    raw = sourceLines[sp.line - 1].slice(sp.col - 1, sp.endCol - 1).trim()
+  } else {
+    const parts: string[] = [sourceLines[sp.line - 1].slice(sp.col - 1)]
+    for (let ln = sp.line + 1; ln < sp.endLine; ln++) parts.push(sourceLines[ln - 1])
+    parts.push(sourceLines[sp.endLine - 1].slice(0, sp.endCol - 1))
+    raw = parts.join('\n').trim()
+  }
+  if (!raw || !hasBalancedDelims(raw)) return null
+  return raw
+}
+
+function needsOuterParens(node: SharedAst): boolean {
+  return node.tag === 'Bin' || node.tag === 'Lam' || node.tag === 'If' || node.tag === 'Pipe'
+}
+
+/// Render a `NodePatch` from `lens_kernel.wasm`'s `retentive_put_node` back into canonical Disp,
+/// splicing exact original Disp slices for `KeepNode` sub-expressions (preserving pipes, formatting,
+/// and untouched branches verbatim) while printing only modified `ReplaceNode`/`InsertNode` branches.
+export function renderNodePatchToDisp(
+  patch: NodePatch,
+  oldExpr: Expr | undefined,
+  sourceLines: readonly string[],
+  synEngine?: SynWasmEngine | null,
+  parens = false
+): string {
+  switch (patch.kind) {
+    case 'KeepNode': {
+      const sliced = sliceExprSpan(oldExpr, sourceLines)
+      if (sliced) {
+        const wrap = parens && (needsOuterParens(patch.oldNode) || /\|>|=>|\s[+\-*=!]/.test(sliced)) && !(sliced.startsWith('(') && sliced.endsWith(')'))
+        return wrap ? `(${sliced})` : sliced
+      }
+      return printSharedAstToDisp(patch.oldNode, parens, synEngine)
+    }
+    case 'ReplaceNode':
+    case 'InsertNode':
+      return printSharedAstToDisp(patch.newNode, parens, synEngine)
+    case 'PatchChildren': {
+      switch (patch.tag) {
+        case 'If': {
+          const oldC = oldExpr?.tag === 'if' ? oldExpr.cond : undefined
+          const oldT = oldExpr?.tag === 'if' ? oldExpr.thenBody : undefined
+          const oldE = oldExpr?.tag === 'if' ? oldExpr.elseBody : undefined
+          const c = renderNodePatchToDisp(patch.children[0], oldC, sourceLines, synEngine, false)
+          const th = renderNodePatchToDisp(patch.children[1], oldT, sourceLines, synEngine, false)
+          const el = renderNodePatchToDisp(patch.children[2], oldE, sourceLines, synEngine, false)
+          const s = `if (${c}) { ${th} } else { ${el} }`
+          return parens ? `(${s})` : s
+        }
+        case 'Lam': {
+          const oldBody = oldExpr?.tag === 'binder' && oldExpr.fat ? oldExpr.body : undefined
+          const body = renderNodePatchToDisp(patch.children[0], oldBody, sourceLines, synEngine, false)
+          const s = `{${patch.meta.join(', ')}} => ${body}`
+          return parens ? `(${s})` : s
+        }
+        case 'Bin': {
+          const op = patch.meta[0] ?? '+'
+          const oldL = oldExpr?.tag === 'app' && oldExpr.f.tag === 'app' ? oldExpr.f.x : undefined
+          const oldR = oldExpr?.tag === 'app' && oldExpr.f.tag === 'app' ? oldExpr.x : undefined
+          const l = renderNodePatchToDisp(patch.children[0], oldL, sourceLines, synEngine, true)
+          const r = renderNodePatchToDisp(patch.children[1], oldR, sourceLines, synEngine, true)
+          const s = `${l} ${op} ${r}`
+          return parens ? `(${s})` : s
+        }
+        case 'Pipe': {
+          const x = renderNodePatchToDisp(patch.children[0], undefined, sourceLines, synEngine, false)
+          const f = renderNodePatchToDisp(patch.children[1], undefined, sourceLines, synEngine, false)
+          const s = `${x} |> ${f}`
+          return parens ? `(${s})` : s
+        }
+        case 'App': {
+          // Unwrap nested `App` spine (both `PatchChildren("App")` and `KeepNode(App)`)
+          // so Disp call syntax `f(a, b)` is preserved cleanly while untouched args stay verbatim.
+          const args: { patch: NodePatch; expr?: Expr }[] = []
+          let curPatch: NodePatch = patch
+          let curOld: Expr | undefined = oldExpr
+          while (true) {
+            if (curPatch.kind === 'PatchChildren' && curPatch.tag === 'App') {
+              args.push({ patch: curPatch.children[1], expr: curOld?.tag === 'app' ? curOld.x : undefined })
+              curPatch = curPatch.children[0]
+              curOld = curOld?.tag === 'app' ? curOld.f : undefined
+            } else if (curPatch.kind === 'KeepNode' && curPatch.oldNode.tag === 'App') {
+              args.push({
+                patch: { kind: 'KeepNode', oldNode: curPatch.oldNode.x },
+                expr: curOld?.tag === 'app' ? curOld.x : undefined
+              })
+              curPatch = { kind: 'KeepNode', oldNode: curPatch.oldNode.f }
+              curOld = curOld?.tag === 'app' ? curOld.f : undefined
+            } else {
+              break
+            }
+          }
+          args.reverse()
+          const headNeedsParens =
+            curPatch.kind === 'KeepNode'
+              ? needsOuterParens(curPatch.oldNode)
+              : curPatch.kind === 'ReplaceNode' || curPatch.kind === 'InsertNode'
+                ? needsOuterParens(curPatch.newNode)
+                : curPatch.tag === 'Lam' || curPatch.tag === 'If' || curPatch.tag === 'Bin'
+          const head = renderNodePatchToDisp(curPatch, curOld, sourceLines, synEngine, headNeedsParens)
+          return `${head}(${args.map((a) => renderNodePatchToDisp(a.patch, a.expr, sourceLines, synEngine, false)).join(', ')})`
+        }
+        case 'List': {
+          const oldElems = oldExpr ? listElemsOf(oldExpr) : null
+          const rendered = patch.children.map((ch, idx) => {
+            const matchOld = oldElems && idx < oldElems.length && ch.kind === 'KeepNode' ? oldElems[idx] : undefined
+            return renderNodePatchToDisp(ch, matchOld, sourceLines, synEngine, false)
+          })
+          return `[${rendered.join(', ')}]`
+        }
+        case 'Arm': {
+          const pat = patch.meta[0] ?? '_'
+          const body = renderNodePatchToDisp(patch.children[0], undefined, sourceLines, synEngine, false)
+          return `${pat} => ${body}`
+        }
+        case 'Match': {
+          const oldScrut = oldExpr?.tag === 'match' ? oldExpr.cond : undefined
+          const scrut = renderNodePatchToDisp(patch.children[0], oldScrut, sourceLines, synEngine, false)
+          const arms = patch.children.slice(1).map((a) => renderNodePatchToDisp(a, undefined, sourceLines, synEngine, false))
+          return `match ${scrut} { ${arms.join(' ')} }`
+        }
+        case 'Stmt': {
+          const key = patch.meta[0] ?? '_'
+          const val = renderNodePatchToDisp(patch.children[0], undefined, sourceLines, synEngine, false)
+          return `let ${key} := ${val}`
+        }
+        case 'Block': {
+          const stmts = patch.children.map((s) => renderNodePatchToDisp(s, undefined, sourceLines, synEngine, false))
+          return `{ ${stmts.join('; ')} }`
+        }
+        default:
+          return patch.children.map((c) => renderNodePatchToDisp(c, undefined, sourceLines, synEngine, false)).join(' ')
+      }
+    }
+  }
+}
+
 function emitCanonicalItem(
   vi: ParsedViewItem,
-  opts: { isLet: boolean; curried: boolean; typeText: string | null; style: StyleProfile },
-  engine: LensWasmEngine
+  opts: {
+    isLet: boolean
+    curried: boolean
+    typeText: string | null
+    style: StyleProfile
+    nodePatch?: NodePatch
+    oldBodyExpr?: Expr
+    oldSourceLines?: readonly string[]
+  },
+  engine: LensWasmEngine,
+  synEngine?: SynWasmEngine | null
 ): string {
   const p = vi.payload
   if (!p) return vi.rawViewText
@@ -2143,13 +2154,17 @@ function emitCanonicalItem(
     const itemStyle: StyleProfile = { ...opts.style, curried: opts.curried }
     const l = engine.applyStyleAst(itemStyle, engine.normalizeAst(p.lhs))
     const r = engine.applyStyleAst(itemStyle, engine.normalizeAst(p.rhs))
-    return `test ${printSharedAstToDisp(l)} = ${printSharedAstToDisp(r)}`
+    return `test ${printSharedAstToDisp(l, false, synEngine)} = ${printSharedAstToDisp(r, false, synEngine)}`
+  }
+  const prefix = opts.isLet ? 'let ' : ''
+  const ty = opts.typeText ? ` : ${opts.typeText}` : ''
+  if (opts.nodePatch && opts.oldSourceLines) {
+    const rendered = renderNodePatchToDisp(opts.nodePatch, opts.oldBodyExpr, opts.oldSourceLines, synEngine, false)
+    return `${prefix}${p.name}${ty} := ${rendered}`
   }
   const itemStyle: StyleProfile = { ...opts.style, curried: opts.curried }
   const styledBody = engine.applyStyleAst(itemStyle, engine.normalizeAst(p.body))
-  const prefix = opts.isLet ? 'let ' : ''
-  const ty = opts.typeText ? ` : ${opts.typeText}` : ''
-  return `${prefix}${p.name}${ty} := ${printSharedAstToDisp(styledBody)}`
+  return `${prefix}${p.name}${ty} := ${printSharedAstToDisp(styledBody, false, synEngine)}`
 }
 
 // ---- 7. Retentive `put` (`View Edit -> Canonical Disp`) via WASM Lens -------
@@ -2161,6 +2176,10 @@ export interface PatchItemReport {
   action: PatchAction
   label: string
   parseError?: string
+  /** Sub-item AST/CST patch produced by `lens_kernel.wasm`'s `retentive_put_node` on `Update`. */
+  nodePatch?: NodePatch
+  /** Sub-item retentiveness counters (untouched `KeepNode` vs `ReplaceNode`/`InsertNode`). */
+  nodeSummary?: NodePatchSummary
 }
 
 export interface ProjectionPutResult {
@@ -2172,11 +2191,14 @@ export interface ProjectionPutResult {
   insertedCount: number
   pendingHoleCount: number
   escapeCount: number
+  subItemKeptNodes: number
+  subItemReplacedNodes: number
+  synBiSynParseCount: number
   wasmMs: number
 }
 
 /// Apply an edit made in an external syntax view back into the canonical Disp buffer
-/// using Disp's Flywheel-compiled WASM retentive lens (`lens_kernel.wasm`).
+/// using Disp's Flywheel-compiled WASM retentive lens (`lens_kernel.wasm` + `syn_engine.wasm`).
 export function putViewToCanonical(
   oldDispSource: string,
   editedViewText: string,
@@ -2185,13 +2207,14 @@ export function putViewToCanonical(
   prevSpans?: readonly ProjectedItemSpan[],
   synEngine?: SynWasmEngine | null
 ): ProjectionPutResult {
+  const oldSourceLines = oldDispSource.split('\n')
   const oldCst = parseCanonicalCst(oldDispSource, synEngine)
   const canonMetas = oldCst.items.map((it) => it.meta)
   const { style, elapsedMs: tStyle } = engine.inferStyle(oldCst.indent, canonMetas)
 
-  const parsed = parseViewBuffer(editedViewText, viewId, prevSpans, oldCst.items)
+  const parsed = parseViewBuffer(editedViewText, viewId, prevSpans, oldCst.items, synEngine)
   // Enrich mid-keystroke view holes with exact `syn_engine.wasm` missing-delimiter hints
-  let synDiagMs = 0
+  let synDiagMs = parsed.biSynMs
   if (synEngine && synEngine.hasDialect(viewId)) {
     for (const vi of parsed.items) {
       if (!vi.meta.parsedOk && vi.rawViewText.trim()) {
@@ -2216,18 +2239,22 @@ export function putViewToCanonical(
   let insertedCount = 0
   let pendingHoleCount = 0
   let escapeCount = 0
+  let subItemKeptNodes = 0
+  let subItemReplacedNodes = 0
+  let nodePatchMs = 0
 
   for (let i = 0; i < parsed.items.length; i++) {
     const vi = parsed.items[i]
     const act = plan[i] ?? { kind: 'PendingHole', oldId: null, noteCode: 6 }
-    reports.push({
+    const report: PatchItemReport = {
       viewStartLine: vi.viewStartLine,
       viewEndLine: vi.viewEndLine,
       name: vi.meta.name || vi.meta.kind,
       action: act,
       label: NOTE_LABELS[act.noteCode] ?? act.kind,
       parseError: vi.parseError
-    })
+    }
+    reports.push(report)
 
     switch (act.kind) {
       case 'Keep': {
@@ -2264,11 +2291,43 @@ export function putViewToCanonical(
         if (triv.length) outChunks.push(...triv)
         const payloadType = vi.payload?.kind === 'def' ? vi.payload.typeText : null
         const finalType = act.keepOldType && old?.typeText ? old.typeText : payloadType
+        const itemStyle: StyleProfile = { ...style, curried: act.keepCurried }
+
+        // Sub-item retentive AST alignment via `lens_kernel.wasm`'s `retentive_put_node`
+        let nodePatch: NodePatch | undefined
+        if (old?.rawBodyAst && vi.payload?.kind === 'def') {
+          const np = engine.retentivePutNode(itemStyle, old.rawBodyAst, vi.payload.body)
+          nodePatch = np.patch
+          nodePatchMs += np.elapsedMs
+          const summary = summarizeNodePatch(nodePatch)
+          report.nodePatch = nodePatch
+          report.nodeSummary = summary
+          subItemKeptNodes += summary.keptNodes
+          subItemReplacedNodes += summary.replacedNodes + summary.insertedNodes
+        } else if (old && vi.payload?.kind === 'test') {
+          const np = engine.retentivePutNode(itemStyle, old.meta.ast, vi.meta.ast)
+          nodePatchMs += np.elapsedMs
+          const summary = summarizeNodePatch(np.patch)
+          report.nodePatch = np.patch
+          report.nodeSummary = summary
+          subItemKeptNodes += summary.keptNodes
+          subItemReplacedNodes += summary.replacedNodes + summary.insertedNodes
+        }
+
         outChunks.push(
           emitCanonicalItem(
             vi,
-            { isLet: act.keepLet, curried: act.keepCurried, typeText: finalType, style },
-            engine
+            {
+              isLet: act.keepLet,
+              curried: act.keepCurried,
+              typeText: finalType,
+              style,
+              nodePatch,
+              oldBodyExpr: old?.bodyExpr,
+              oldSourceLines: old?.bodyExprSource ? old.bodyExprSource.split('\n') : oldSourceLines
+            },
+            engine,
+            synEngine
           )
         )
         break
@@ -2282,7 +2341,8 @@ export function putViewToCanonical(
           emitCanonicalItem(
             vi,
             { isLet: act.useLet, curried: act.useCurried, typeText: payloadType, style },
-            engine
+            engine,
+            synEngine
           )
         )
         break
@@ -2316,6 +2376,9 @@ export function putViewToCanonical(
     insertedCount,
     pendingHoleCount,
     escapeCount,
-    wasmMs: tStyle + tPut + oldCst.synWasmMs + synDiagMs
+    subItemKeptNodes,
+    subItemReplacedNodes,
+    synBiSynParseCount: parsed.biSynHits,
+    wasmMs: tStyle + tPut + nodePatchMs + oldCst.synWasmMs + synDiagMs
   }
 }

@@ -85,3 +85,107 @@ test plan = [
 	pair("PendingHole", [Some(3), 6]),
 	pair("EscapeKeep", [4, 5])
 ]
+
+// ---- 6. Sub-item retentive AST/CST node alignment & patching
+let st_plain := mk_style(2, false, false, false, false)
+
+let if_old := pair("If", [
+	pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)]),
+	pair("Pipe", [pair("Var", "x"), pair("Var", "f")]),
+	pair("Bin", ["+", pair("Var", "y"), pair("Num", 1)])
+])
+let if_new := pair("If", [
+	pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)]),
+	pair("App", [pair("Var", "f"), pair("Var", "x")]),
+	pair("Bin", ["+", pair("Var", "y"), pair("Num", 2)])
+])
+
+// Identical node satisfies GetPut (`KeepNode` with zero churn)
+test verify_node_get_put(if_old) = true
+test retentive_put_node(st_plain, if_old, if_old) = pair("KeepNode", if_old)
+
+// Editing only `else` branch keeps `cond` and pipe-normalized `then` verbatim (`KeepNode`),
+// and recurses into `else` keeping `y` while replacing only `1 -> 2`!
+test retentive_put_node(st_plain, if_old, if_new) = pair("PatchChildren", [
+	"If",
+	[],
+	[
+		pair("KeepNode", pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)])),
+		pair("KeepNode", pair("Pipe", [pair("Var", "x"), pair("Var", "f")])),
+		pair("PatchChildren", [
+			"Bin",
+			["+"],
+			[
+				pair("KeepNode", pair("Var", "y")),
+				pair("ReplaceNode", [pair("Num", 1), pair("Num", 2)])
+			]
+		])
+	]
+])
+
+// Curried old Lam aligned with multi-arg new Lam preserves curried spine & untouched branch
+let curried_if_old := pair("Lam", [["x"], pair("Lam", [["y"], if_old])])
+let multi_if_new := pair("Lam", [["x", "y"], if_new])
+let lam_patch := retentive_put_node(st_curried, curried_if_old, multi_if_new)
+test lam_patch.fst = "PatchChildren"
+
+// Match arms aligned by pattern key: untouched arm stays `KeepNode`, edited arm patches body,
+// newly inserted arm becomes `InsertNode` without stealing untouched arms!
+let arm_on := pair("Arm", ["On", pair("Num", 1)])
+let arm_off_old := pair("Arm", ["Off", pair("Num", 0)])
+let arm_off_new := pair("Arm", ["Off", pair("Num", 9)])
+let arm_mid := pair("Arm", ["Mid", pair("Num", 5)])
+
+test retentive_align_children([arm_on, arm_off_old], [arm_mid, arm_on, arm_off_new]) = [
+	pair("Inserted", arm_mid),
+	pair("Aligned", [0, arm_on, arm_on]),
+	pair("Aligned", [1, arm_off_old, arm_off_new])
+]
+
+let match_old := pair("Match", [pair("Var", "flag"), [arm_on, arm_off_old]])
+let match_new := pair("Match", [pair("Var", "flag"), [arm_mid, arm_on, arm_off_new]])
+test verify_node_get_put(match_old) = true
+test retentive_put_node(st_plain, match_old, match_new) = pair("PatchChildren", [
+	"Match",
+	[],
+	[
+		pair("KeepNode", pair("Var", "flag")),
+		pair("InsertNode", arm_mid),
+		pair("KeepNode", arm_on),
+		pair("PatchChildren", [
+			"Arm",
+			["Off"],
+			[pair("ReplaceNode", [pair("Num", 0), pair("Num", 9)])]
+		])
+	]
+])
+
+// List elements: inserting at front preserves all existing elements as `KeepNode`
+let list_old := pair("List", [pair("Num", 1), pair("Num", 2)])
+let list_new := pair("List", [pair("Num", 0), pair("Num", 1), pair("Num", 2)])
+test retentive_put_node(st_plain, list_old, list_new) = pair("PatchChildren", [
+	"List",
+	[],
+	[
+		pair("InsertNode", pair("Num", 0)),
+		pair("KeepNode", pair("Num", 1)),
+		pair("KeepNode", pair("Num", 2))
+	]
+])
+
+// Block statements aligned by binding key
+let block_old := pair("Block", [pair("Stmt", ["a", pair("Num", 1)]), pair("Stmt", ["b", pair("Num", 2)])])
+let block_new := pair("Block", [pair("Stmt", ["a", pair("Num", 1)]), pair("Stmt", ["b", pair("Num", 3)])])
+test verify_node_get_put(block_old) = true
+test retentive_put_node(st_plain, block_old, block_new) = pair("PatchChildren", [
+	"Block",
+	[],
+	[
+		pair("KeepNode", pair("Stmt", ["a", pair("Num", 1)])),
+		pair("PatchChildren", [
+			"Stmt",
+			["b"],
+			[pair("ReplaceNode", [pair("Num", 2), pair("Num", 3)])]
+		])
+	]
+])

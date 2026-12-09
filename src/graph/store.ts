@@ -35,6 +35,7 @@ import {
 import type {
   CheckerNode,
   CodecNode,
+  CstNode,
   EdgeId,
   EdgeKind,
   EdgeStatus,
@@ -52,6 +53,15 @@ import type {
   ViewMetrics,
   ViewTier,
 } from "./types.js"
+import {
+  computeCstExactHash,
+  computeCstSemanticHash,
+  decodeDispCst,
+  encodeDispCst,
+  lexDispToGreenCst,
+  type CstGreenNode,
+  type DispCstDecodeOptions,
+} from "./cst_codec.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, "..", "..")
@@ -200,6 +210,7 @@ function emptyIndex(kernelHash: string): GraphIndex {
       machine: [],
       codec: [],
       source: [],
+      cst: [],
       elab: [],
       rewrite_rule: [],
       library_entry: [],
@@ -331,6 +342,7 @@ export class GraphStore {
     if (existsSync(this.indexPath)) {
       const raw = parseCanonicalJson<GraphIndex | LegacyV1Index>(readFileSync(this.indexPath, "utf-8"))
       if (raw && raw.schemaVersion === 2) {
+        raw.nodesByKind.cst ??= []
         return raw
       }
       if (raw && raw.schemaVersion === 1) {
@@ -561,10 +573,48 @@ export class GraphStore {
     return null
   }
 
-  getBlob(blobRef: NodeId, ext: ".tern" | ".wasm" | ".disp" | ".bin" = ".bin"): Buffer | null {
+  /// Store a `DISPCST1` binary blob (`.cst` / `.cst.gz`), transparently gzipping blobs above threshold when smaller.
+  putCstBlob(
+    bytes: Uint8Array,
+    explicitId?: NodeId,
+    opts?: { gzipThresholdBytes?: number },
+  ): { blobRef: NodeId; byteLen: number; gzipped: boolean } {
+    const raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const id = explicitId ?? sha256(raw)
+    const plainPath = this.#shard(this.blobsDir, id, ".cst")
+    const gzPath = this.#shard(this.blobsDir, id, ".cst.gz")
+    if (existsSync(plainPath)) return { blobRef: id, byteLen: raw.length, gzipped: false }
+    if (existsSync(gzPath)) return { blobRef: id, byteLen: raw.length, gzipped: true }
+
+    const threshold = opts?.gzipThresholdBytes ?? GZIP_THRESHOLD_BYTES
+    if (raw.length >= threshold) {
+      const gz = gzipSync(raw, { level: 6 })
+      if (gz.length < raw.length) {
+        atomicWrite(gzPath, gz)
+        return { blobRef: id, byteLen: raw.length, gzipped: true }
+      }
+    }
+    atomicWrite(plainPath, raw)
+    return { blobRef: id, byteLen: raw.length, gzipped: false }
+  }
+
+  /// Read a stored `DISPCST1` binary blob (`.cst` or transparently decompressed `.cst.gz`).
+  getCstBlob(blobRef: NodeId): Uint8Array | null {
+    const plainPath = this.#shard(this.blobsDir, blobRef, ".cst")
+    if (existsSync(plainPath)) return readFileSync(plainPath)
+    const gzPath = this.#shard(this.blobsDir, blobRef, ".cst.gz")
+    if (existsSync(gzPath)) return gunzipSync(readFileSync(gzPath))
+    return null
+  }
+
+  getBlob(blobRef: NodeId, ext: ".tern" | ".wasm" | ".disp" | ".cst" | ".bin" = ".bin"): Buffer | null {
     if (ext === ".tern") {
       const s = this.getTernaryBlob(blobRef)
       return s !== null ? Buffer.from(s, "utf-8") : null
+    }
+    if (ext === ".cst") {
+      const b = this.getCstBlob(blobRef)
+      return b !== null ? Buffer.from(b.buffer, b.byteOffset, b.byteLength) : null
     }
     const p = this.#shard(this.blobsDir, blobRef, ext)
     if (!existsSync(p)) return null
@@ -784,6 +834,43 @@ export class GraphStore {
       this.#saveNames()
     }
     return node
+  }
+
+  /// Persist a lossless `CstGreenNode` (or raw `.disp` source string) as a content-addressed `CstNode`
+  /// backed by a deduplicated `.cst`/`.cst.gz` `DISPCST1` binary blob.
+  putCstNode(
+    nodeOrSource: CstGreenNode | string,
+    opts?: { sourcePath?: string; gzipThresholdBytes?: number },
+  ): CstNode {
+    const cst = typeof nodeOrSource === "string" ? lexDispToGreenCst(nodeOrSource) : nodeOrSource
+    const exactHash = computeCstExactHash(cst)
+    const existing = this.getNode<CstNode>(exactHash)
+    if (existing && existing.kind === "cst" && this.getCstBlob(existing.blobRef) !== null) {
+      return existing
+    }
+    const semanticHash = computeCstSemanticHash(cst)
+    const encoded = encodeDispCst(cst)
+    const saved = this.putCstBlob(encoded, undefined, opts)
+    const cstNode: CstNode = {
+      kind: "cst",
+      id: exactHash,
+      exactHash,
+      semanticHash,
+      blobRef: saved.blobRef,
+      byteLen: saved.byteLen,
+      gzipped: saved.gzipped,
+      ...(opts?.sourcePath ? { sourcePath: opts.sourcePath } : {}),
+    }
+    return this.putNode(cstNode)
+  }
+
+  /// Load and decode a stored `CstNode` from disk (pass `{ skipTrivia: true }` for O(1) trivia skipping).
+  getCstNode(id: NodeId, opts?: DispCstDecodeOptions): { node: CstNode; cst: CstGreenNode } | null {
+    const node = this.getNode<CstNode>(id)
+    if (!node || node.kind !== "cst") return null
+    const bytes = this.getCstBlob(node.blobRef)
+    if (bytes === null) return null
+    return { node, cst: decodeDispCst(bytes, opts) }
   }
 
   // ---- Edges ----
