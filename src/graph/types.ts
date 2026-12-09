@@ -104,6 +104,18 @@ export interface ViewCodeNode {
   label?: string
 }
 
+export interface CheckerPowerMeta {
+  strength?: string
+  rankLabel?: string
+  powerTier?: "core" | "unconditional" | "relative" | "anchor" | "axiom-anchor"
+  axiom?: string
+  axiomLabel?: string
+  modelInterface?: string
+  citation?: string
+  summary?: string
+  proverBase?: "lean4" | "rocq9"
+}
+
 export interface CheckerNode {
   kind: "checker"
   id: NodeId
@@ -111,6 +123,7 @@ export interface CheckerNode {
   impl:
     | { tag: "term"; termId: NodeId }
     | { tag: "external"; system: string; version: string; lockHash?: string }
+  meta?: CheckerPowerMeta
 }
 
 export interface MachineNode {
@@ -206,7 +219,8 @@ export type EdgeKind =
   | "elaborates_to" // SourceNode -> ElabSnapshotNode (and ElabSnapshotNode -> TermNode)
   | "inhabits"      // TermNode v -> CheckerNode T
   | "refines"       // ViewCodeNode / TermNode (fast) -> TermNode (spec)
-  | "reduces"       // CheckerNode A -> CheckerNode B (relative soundness)
+  | "reduces"       // CheckerNode A -> CheckerNode B (encoded soundness / trust reduction)
+  | "implies"       // CheckerNode A -> CheckerNode B (literature consistency-strength implication, unencoded)
   | "simulates"     // MachineNode M_fast -> MachineNode M_ref (interpreter/compiler simulation)
 
 export type TrustAxis = "logical" | "execution"
