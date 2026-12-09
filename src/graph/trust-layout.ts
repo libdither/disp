@@ -392,3 +392,439 @@ export function layoutTrustPoset(nodes: TrustNodeIn[], edges: TrustEdgeIn[]): Tr
 
   return { width, height, nodes: positioned, hulls, rankLines, ceilingY, transitiveEdges }
 }
+
+// ── 2. Dual-View Animated Poset <-> Main-Line Morph Engine (pure geometry) ──
+
+export type TrustMorphRole = 'spine' | 'prover' | 'lane' | 'fold' | 'refuted'
+
+export interface RectBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface TrustMorphNodeTarget {
+  node: PositionedTrustNode
+  role: TrustMorphRole
+  lane: 'lean' | 'mid' | 'rocq'
+  x0: number
+  y0: number
+  w0: number
+  h0: number
+  x1: number
+  y1: number
+  w1: number
+  h1: number
+  shortChip?: 'L' | 'R'
+}
+
+export interface TrustMorphHullTarget {
+  id: string
+  label: string
+  badge: string
+  r0: RectBox
+  r1: RectBox
+}
+
+export interface TrustMorphEdgeTarget {
+  edge: TrustEdgeIn
+  bend: number
+  elbow: boolean
+  fade: number
+}
+
+export interface TrustMorphSpec {
+  width: number
+  height: number
+  ceilingY: number | null
+  rankLines: { y: number; label: string; isCeiling?: boolean }[]
+  nodes: TrustMorphNodeTarget[]
+  hulls: TrustMorphHullTarget[]
+  edges: TrustMorphEdgeTarget[]
+  barsStartX: number
+}
+
+export interface MorphNodeFrame {
+  id: string
+  label: string
+  kind: TrustNodeIn['kind']
+  role: TrustMorphRole
+  x: number
+  y: number
+  w: number
+  h: number
+  scale: number
+  opacity: number
+  labelOpacity: number
+  chipOpacity: number
+  shortChip?: 'L' | 'R'
+}
+
+export interface MorphHullFrame {
+  id: string
+  label: string
+  badge: string
+  x: number
+  y: number
+  w: number
+  h: number
+  dasharray: string
+  labelOpacity: number
+  badgeOpacity: number
+}
+
+export interface MorphEdgeFrame {
+  id: string
+  source: string
+  target: string
+  kind: TrustEdgeKind
+  label: string
+  citation?: string
+  d: string
+  opacity: number
+}
+
+export interface TrustMorphFrame {
+  t: number
+  declutter: number
+  move: number
+  route: number
+  unfold: number
+  nodes: MorphNodeFrame[]
+  hulls: MorphHullFrame[]
+  edges: MorphEdgeFrame[]
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+const smoothstep = (v: number) => v * v * (3 - 2 * v)
+
+/** Staged smoothstep channel over [a, b]. */
+export function morphChannel(t: number, a: number, b: number): number {
+  return smoothstep(clamp01((t - a) / (b - a)))
+}
+
+const FOLD_HOST: Record<string, string> = {
+  check_mod: 'H_FULL',
+  'disp-kernel': 'H_FULL',
+  C_equiv_b: 'H_PURE',
+  C_leaf: 'H_PURE',
+  C_stem: 'H_PURE',
+}
+
+/**
+ * Computes deterministic `t = 0` (full 35-node Hasse poset) and `t = 1` (compact symmetric
+ * 3-lane main-line spine leaving x >= 514 for Busy Horizon credence bars) morph targets.
+ */
+export function layoutTrustSpine(poset: TrustLayoutResult, edges: TrustEdgeIn[]): TrustMorphSpec {
+  const width = Math.max(1160, poset.width)
+  const height = poset.height
+  const X1 = { lean: 238, mid: 330, rocq: 422 } as const
+
+  const byLabel = new Map(poset.nodes.map(n => [n.label, n]))
+  const badgeAt = (host: PositionedTrustNode) => ({
+    x: X1.mid + host.w / 2 + 1,
+    y: host.y - host.h / 2 - 1,
+  })
+
+  const nodeTargets: TrustMorphNodeTarget[] = poset.nodes.map(n => {
+    const lane: 'lean' | 'mid' | 'rocq' =
+      n.proverBase === 'lean4' || n.label.startsWith('Lean 4')
+        ? 'lean'
+        : n.proverBase === 'rocq9' || n.label.startsWith('Rocq 9')
+          ? 'rocq'
+          : 'mid'
+
+    if (n.kind === 'refuted') {
+      return {
+        node: n,
+        role: 'refuted',
+        lane,
+        x0: n.x,
+        y0: n.y,
+        w0: n.w,
+        h0: n.h,
+        x1: n.x + 30,
+        y1: n.y,
+        w1: n.w,
+        h1: n.h,
+      }
+    }
+
+    const hostLabel = FOLD_HOST[n.label]
+    if (hostLabel && byLabel.has(hostLabel)) {
+      const b = badgeAt(byLabel.get(hostLabel)!)
+      return {
+        node: n,
+        role: 'fold',
+        lane,
+        x0: n.x,
+        y0: n.y,
+        w0: n.w,
+        h0: n.h,
+        x1: b.x,
+        y1: b.y,
+        w1: n.w,
+        h1: n.h,
+      }
+    }
+
+    const role: TrustMorphRole = lane === 'mid' ? 'spine' : n.kind === 'anchor' ? 'prover' : 'lane'
+    const isLane = role === 'lane'
+    return {
+      node: n,
+      role,
+      lane,
+      x0: n.x,
+      y0: n.y,
+      w0: n.w,
+      h0: n.h,
+      x1: X1[lane],
+      y1: n.y,
+      w1: isLane ? 24 : n.w,
+      h1: isLane ? 24 : n.h,
+      shortChip: isLane ? (lane === 'lean' ? 'L' : 'R') : undefined,
+    }
+  })
+
+  const targetById = new Map(nodeTargets.map(nt => [nt.node.id, nt]))
+
+  const hullTargets: TrustMorphHullTarget[] = poset.hulls.map(hl => {
+    const isCore = hl.label.includes('H_FULL') || hl.label.includes('check_mod')
+    const host = byLabel.get(isCore ? 'H_FULL' : 'H_PURE')
+    const badge = isCore ? '≃ 2' : '+ 3'
+    const b = host ? badgeAt(host) : { x: hl.x + hl.w / 2, y: hl.y + hl.h / 2 }
+    return {
+      id: hl.id,
+      label: hl.label,
+      badge,
+      r0: { x: hl.x, y: hl.y, w: hl.w, h: hl.h },
+      r1: { x: b.x - 15, y: b.y - 7, w: 30, h: 14 },
+    }
+  })
+
+  const edgeTargets: TrustMorphEdgeTarget[] = []
+  for (const edge of edges) {
+    const a = targetById.get(edge.source)
+    const b = targetById.get(edge.target)
+    if (!a || !b) continue
+    const dx = b.x0 - a.x0
+    const dy = b.y0 - a.y0
+    const gap = Math.abs(b.node.rank - a.node.rank)
+    const sameCol = Math.abs(dx) < 8
+
+    let bend = 16
+    if ((sameCol && gap === 1) || (Math.abs(dy) < 4 && edge.kind === 'encoded-relative')) bend = 0
+    else if (edge.kind === 'mutual') bend = -14
+    else if (edge.kind === 'refuted') bend = -18
+    else if (edge.kind === 'implication') bend = dx > 0 ? -36 : 36
+    else if (edge.kind === 'encoded' && gap >= 3 && Math.abs(dx) > 40) bend = dx < 0 ? 58 : -58
+    else if (edge.kind === 'encoded' && Math.abs(dx) > 40) bend = dx < 0 ? 22 : -22
+
+    const elbow = edge.kind === 'encoded' && a.role === 'spine' && b.role === 'prover'
+    const fade =
+      edge.kind === 'refuted' ||
+      edge.kind === 'mutual' ||
+      a.role === 'fold' ||
+      b.role === 'fold' ||
+      a.role === 'refuted' ||
+      b.role === 'refuted'
+        ? 0
+        : edge.kind === 'implication' && a.role === 'prover' && b.role === 'spine'
+          ? 0.16
+          : 1
+
+    edgeTargets.push({ edge, bend, elbow, fade })
+  }
+
+  return {
+    width,
+    height,
+    ceilingY: poset.ceilingY,
+    rankLines: poset.rankLines,
+    nodes: nodeTargets,
+    hulls: hullTargets,
+    edges: edgeTargets,
+    barsStartX: 514,
+  }
+}
+
+type Pt = [number, number]
+
+function pillAnchorByAngle(cx: number, cy: number, w: number, h: number, ang: number, pad: number): Pt {
+  const ux = Math.cos(ang)
+  const uy = Math.sin(ang)
+  const hw = w / 2 + pad
+  const hh = h / 2 + pad
+  const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : 1e9
+  const ty = Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : 1e9
+  const s = Math.min(tx, ty)
+  return [cx + ux * s, cy + uy * s]
+}
+
+const angLerp = (a: number, b: number, t: number) =>
+  a + ((((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * t)
+
+/** Subdivides a single cubic Bezier into 3 cubics (10 control points) via polar blossoming. */
+function splitCubic3(p0: Pt, c1: Pt, c2: Pt, p3: Pt): Pt[] {
+  const blossom = (r: number, s: number, t: number): Pt => {
+    const f = (a: number, b: number, c: number, d: number) => {
+      const ab = lerp(a, b, r)
+      const bc = lerp(b, c, r)
+      const cd = lerp(c, d, r)
+      return lerp(lerp(ab, bc, s), lerp(bc, cd, s), t)
+    }
+    return [f(p0[0], c1[0], c2[0], p3[0]), f(p0[1], c1[1], c2[1], p3[1])]
+  }
+  const sub = (u: number, v: number): [Pt, Pt, Pt, Pt] => [
+    blossom(u, u, u),
+    blossom(u, u, v),
+    blossom(u, v, v),
+    blossom(v, v, v),
+  ]
+  const s1 = sub(0, 1 / 3)
+  const s2 = sub(1 / 3, 2 / 3)
+  const s3 = sub(2 / 3, 1)
+  return [s1[0], s1[1], s1[2], s1[3], s2[1], s2[2], s2[3], s3[1], s3[2], s3[3]]
+}
+
+function lineAsCubic3(p: Pt, q: Pt): Pt[] {
+  return splitCubic3(
+    p,
+    [lerp(p[0], q[0], 1 / 3), lerp(p[1], q[1], 1 / 3)],
+    [lerp(p[0], q[0], 2 / 3), lerp(p[1], q[1], 2 / 3)],
+    q,
+  )
+}
+
+function fmtPt(p: Pt): string {
+  return `${p[0].toFixed(1)} ${p[1].toFixed(1)}`
+}
+
+/** Evaluates node boxes, folded capsules, and kink-free 3-cubic SVG edge paths at morph progress `t ∈ [0, 1]`. */
+export function evaluateTrustMorph(spec: TrustMorphSpec, rawT: number): TrustMorphFrame {
+  const t = clamp01(rawT)
+  const declutter = morphChannel(t, 0, 0.3)
+  const move = morphChannel(t, 0.15, 0.75)
+  const route = morphChannel(t, 0.3, 0.8)
+  const unfold = morphChannel(t, 0.6, 1)
+
+  const boxMap = new Map<string, { x: number; y: number; w: number; h: number }>()
+  const nodes: MorphNodeFrame[] = spec.nodes.map(nt => {
+    const x = lerp(nt.x0, nt.x1, move)
+    const y = lerp(nt.y0, nt.y1, move)
+    const w = lerp(nt.w0, nt.w1, move)
+    const h = lerp(nt.h0, nt.h1, move)
+    boxMap.set(nt.node.id, { x, y, w, h })
+    const gone = nt.role === 'fold' ? morphChannel(t, 0.3, 0.7) : nt.role === 'refuted' ? declutter : 0
+    const scale = nt.role === 'fold' ? lerp(1, 0.25, move) : 1
+    const labelOpacity = nt.shortChip ? 1 - morphChannel(t, 0.12, 0.36) : 1
+    const chipOpacity = nt.shortChip ? morphChannel(t, 0.5, 0.75) : 0
+    return {
+      id: nt.node.id,
+      label: nt.node.label,
+      kind: nt.node.kind,
+      role: nt.role,
+      x,
+      y,
+      w,
+      h,
+      scale,
+      opacity: 1 - gone,
+      labelOpacity,
+      chipOpacity,
+      shortChip: nt.shortChip,
+    }
+  })
+
+  const hulls: MorphHullFrame[] = spec.hulls.map(hl => {
+    const x = lerp(hl.r0.x, hl.r1.x, move)
+    const y = lerp(hl.r0.y, hl.r1.y, move)
+    const w = lerp(hl.r0.w, hl.r1.w, move)
+    const h = lerp(hl.r0.h, hl.r1.h, move)
+    return {
+      id: hl.id,
+      label: hl.label,
+      badge: hl.badge,
+      x,
+      y,
+      w,
+      h,
+      dasharray: `${lerp(4, 40, move).toFixed(1)} ${lerp(3, 0, move).toFixed(1)}`,
+      labelOpacity: 1 - declutter,
+      badgeOpacity: morphChannel(t, 0.65, 0.9),
+    }
+  })
+
+  const edges: MorphEdgeFrame[] = []
+  for (const et of spec.edges) {
+    const A = boxMap.get(et.edge.source)
+    const B = boxMap.get(et.edge.target)
+    if (!A || !B) continue
+
+    const dx = B.x - A.x
+    const dy = B.y - A.y
+    const dist = Math.hypot(dx, dy) || 1
+    const ux = dx / dist
+    const uy = dy / dist
+    let a0 = Math.atan2(uy, ux)
+    let a1 = Math.atan2(-uy, -ux)
+    if (et.elbow) {
+      a0 = angLerp(a0, dx < 0 ? Math.PI : 0, route)
+      a1 = angLerp(a1, Math.PI / 2, route)
+    }
+
+    const p0 = pillAnchorByAngle(A.x, A.y, A.w, A.h, a0, 2)
+    const p3 = pillAnchorByAngle(B.x, B.y, B.w, B.h, a1, 4)
+    const bend = et.bend * (et.elbow ? 1 : 1 - route)
+    const q: Pt = [(p0[0] + p3[0]) / 2 - uy * bend, (p0[1] + p3[1]) / 2 + ux * bend]
+    let pts = splitCubic3(
+      p0,
+      [lerp(p0[0], q[0], 2 / 3), lerp(p0[1], q[1], 2 / 3)],
+      [lerp(p3[0], q[0], 2 / 3), lerp(p3[1], q[1], 2 / 3)],
+      p3,
+    )
+
+    if (et.elbow && route > 0) {
+      const sx = Math.sign(p3[0] - p0[0]) || 1
+      const sy = Math.sign(p3[1] - p0[1]) || -1
+      const k = 0.5523
+      const rad = Math.min(18, Math.abs(p3[0] - p0[0]) / 2, Math.abs(p3[1] - p0[1]) / 2)
+      const corner: Pt = [p3[0], p0[1]]
+      const elbowA: Pt = [corner[0] - sx * rad, corner[1]]
+      const elbowB: Pt = [corner[0], corner[1] + sy * rad]
+      const l1 = lineAsCubic3(p0, elbowA)
+      const l3 = lineAsCubic3(elbowB, p3)
+      // Symmetric handles at both joints avoid mid-morph curvature kinks
+      const lanePts: Pt[] = [
+        p0,
+        l1[1]!,
+        [elbowA[0] - sx * k * rad, elbowA[1]],
+        elbowA,
+        [elbowA[0] + sx * k * rad, elbowA[1]],
+        [elbowB[0], elbowB[1] - sy * k * rad],
+        elbowB,
+        [elbowB[0], elbowB[1] + sy * k * rad],
+        l3[8]!,
+        p3,
+      ]
+      pts = pts.map((pt, i) => [lerp(pt[0], lanePts[i]![0], route), lerp(pt[1], lanePts[i]![1], route)])
+    }
+
+    const d = `M ${fmtPt(pts[0]!)} C ${fmtPt(pts[1]!)} ${fmtPt(pts[2]!)} ${fmtPt(pts[3]!)} C ${fmtPt(pts[4]!)} ${fmtPt(pts[5]!)} ${fmtPt(pts[6]!)} C ${fmtPt(pts[7]!)} ${fmtPt(pts[8]!)} ${fmtPt(pts[9]!)}`
+    const opacity = lerp(0.95, 0.95 * et.fade, et.fade === 0 ? morphChannel(t, 0.1, 0.5) : declutter)
+    edges.push({
+      id: et.edge.id,
+      source: et.edge.source,
+      target: et.edge.target,
+      kind: et.edge.kind,
+      label: et.edge.label,
+      citation: et.edge.citation,
+      d,
+      opacity,
+    })
+  }
+
+  return { t, declutter, move, route, unfold, nodes, hulls, edges }
+}
