@@ -28,8 +28,10 @@ raw let rec fo_nth := {xs, idx} =>
 	else if (is_zero(idx)) { xs.head }
 	else { fo_nth(xs.tail, nat_pred(idx)) }
 
-raw let rec fo_len := {xs} =>
-	if (xs.is_nil) { 0 } else { succ(fo_len(xs.tail)) }
+raw let rec fo_len_go := {xs, acc} =>
+	if (xs.is_nil) { acc } else { fo_len_go(xs.tail, succ(acc)) }
+
+raw let fo_len := {xs} => fo_len_go(xs, 0)
 
 raw let rec fo_rev_acc := {xs, acc} =>
 	if (xs.is_nil) { acc } else { fo_rev_acc(xs.tail, pair(xs.head, acc)) }
@@ -50,7 +52,7 @@ raw let rec fo_dedup := {xs} =>
 	else { pair(xs.head, fo_dedup(xs.tail)) }
 
 raw let rec fo_nat_add := {a, b} =>
-	if (is_zero(a)) { b } else { succ(fo_nat_add(nat_pred(a), b)) }
+	if (is_zero(a)) { b } else { fo_nat_add(nat_pred(a), succ(b)) }
 
 raw let rec fo_nat_gt := {a, b} =>
 	if (is_zero(a)) { false }
@@ -239,7 +241,7 @@ raw let rec take_bclose_fo := {bclose, cs, pos, acc} =>
 	else {
 		let hit := fo_strip_prefix(bclose, cs)
 		if (hit.fst == "Some") {
-			pair(pair(fo_append(fo_rev(acc), bclose), fo_nat_add(pos, fo_len(bclose))), hit.snd)
+			pair(pair(fo_append(fo_rev(acc), bclose), fo_nat_add(fo_len(bclose), pos)), hit.snd)
 		} else { take_bclose_fo(bclose, cs.tail, succ(pos), pair(cs.head, acc)) }
 	}
 
@@ -257,13 +259,13 @@ raw let rec lex_trivia_fo := {lcmt, bopen, bclose, cs, pos, acc} =>
 	} else {
 		let hit_l := if (not(lcmt.is_nil)) { fo_strip_prefix(lcmt, cs) } else { NONE_V }
 		if (hit_l.fst == "Some" && not(is_disp_marker_fo(hit_l.snd))) {
-			let cr := take_nl_fo(hit_l.snd, fo_nat_add(pos, fo_len(lcmt)), fo_rev(lcmt))
+			let cr := take_nl_fo(hit_l.snd, fo_nat_add(fo_len(lcmt), pos), fo_rev(lcmt))
 			let (txt, p1) := cr.fst
 			lex_trivia_fo(lcmt, bopen, bclose, cr.snd, p1, pair(pair("LineCmt", txt), acc))
 		} else {
 			let hit_b := if (not(bopen.is_nil)) { fo_strip_prefix(bopen, cs) } else { NONE_V }
 			if (hit_b.fst == "Some" && not(is_disp_marker_fo(hit_b.snd))) {
-				let br := take_bclose_fo(bclose, hit_b.snd, fo_nat_add(pos, fo_len(bopen)), fo_rev(bopen))
+				let br := take_bclose_fo(bclose, hit_b.snd, fo_nat_add(fo_len(bopen), pos), fo_rev(bopen))
 				let (txt, p1) := br.fst
 				lex_trivia_fo(lcmt, bopen, bclose, br.snd, p1, pair(pair("BlockCmt", txt), acc))
 			} else { pair(pair(fo_rev(acc), pos), cs) }
@@ -300,49 +302,49 @@ raw let rec take_str_fo := {cs, pos, acc} =>
 		pair(pair(fo_rev(pair(34, acc)), succ(pos)), cs.tail)
 	} else { take_str_fo(cs.tail, succ(pos), pair(cs.head, acc)) }
 
-raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos} => {
+raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos, acc_rev} => {
 	let tr := lex_trivia_fo(lcmt, bopen, bclose, cs, pos, [])
 	let (lead, p0) := tr.fst
 	let rem := tr.snd
 	if (rem.is_nil) {
-		if (lead.is_nil) { [] }
-		else { [mk_gtok(lead, "eof", [], [], p0, p0)] }
+		if (lead.is_nil) { fo_rev(acc_rev) }
+		else { fo_rev(pair(mk_gtok(lead, "eof", [], [], p0, p0), acc_rev)) }
 	} else {
 		let hit_l := if (not(lcmt.is_nil)) { fo_strip_prefix(lcmt, rem) } else { NONE_V }
 		if (hit_l.fst == "Some" && is_disp_marker_fo(hit_l.snd)) {
-			let cr := take_nl_fo(hit_l.snd, fo_nat_add(p0, fo_len(lcmt)), fo_rev(lcmt))
+			let cr := take_nl_fo(hit_l.snd, fo_nat_add(fo_len(lcmt), p0), fo_rev(lcmt))
 			let (txt, p1) := cr.fst
-			pair(mk_gtok(lead, "escape", txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, cr.snd, p1))
+			vm_lex_go(syms, lcmt, bopen, bclose, cr.snd, p1, pair(mk_gtok(lead, "escape", txt, [], p0, p1), acc_rev))
 		} else {
 			let hit_b := if (not(bopen.is_nil)) { fo_strip_prefix(bopen, rem) } else { NONE_V }
 			if (hit_b.fst == "Some" && is_disp_marker_fo(hit_b.snd)) {
-				let br := take_bclose_fo(bclose, hit_b.snd, fo_nat_add(p0, fo_len(bopen)), fo_rev(bopen))
+				let br := take_bclose_fo(bclose, hit_b.snd, fo_nat_add(fo_len(bopen), p0), fo_rev(bopen))
 				let (txt, p1) := br.fst
-				pair(mk_gtok(lead, "escape", txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, br.snd, p1))
+				vm_lex_go(syms, lcmt, bopen, bclose, br.snd, p1, pair(mk_gtok(lead, "escape", txt, [], p0, p1), acc_rev))
 			} else {
 				let c := rem.head
 				let r := rem.tail
 				if (c == 34) {
 					let sr := take_str_fo(r, succ(p0), [34])
 					let (txt, p1) := sr.fst
-					pair(mk_gtok(lead, "str", txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, sr.snd, p1))
+					vm_lex_go(syms, lcmt, bopen, bclose, sr.snd, p1, pair(mk_gtok(lead, "str", txt, [], p0, p1), acc_rev))
 				} else if (is_digit_v(c)) {
 					let nr := take_digits_fo(r, succ(p0), [c])
 					let (txt, p1) := nr.fst
-					pair(mk_gtok(lead, "num", txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, nr.snd, p1))
+					vm_lex_go(syms, lcmt, bopen, bclose, nr.snd, p1, pair(mk_gtok(lead, "num", txt, [], p0, p1), acc_rev))
 				} else if (is_alpha_v(c)) {
 					let ir := take_ident_fo(r, succ(p0), [c])
 					let (txt, p1) := ir.fst
-					pair(mk_gtok(lead, "id", txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, ir.snd, p1))
+					vm_lex_go(syms, lcmt, bopen, bclose, ir.snd, p1, pair(mk_gtok(lead, "id", txt, [], p0, p1), acc_rev))
 				} else {
 					let ms := match_sym_fo(syms, rem)
 					if (ms.fst == "Some") {
 						let (sym_txt, rem2) := ms.snd
-						let p1 := fo_nat_add(p0, fo_len(sym_txt))
-						pair(mk_gtok(lead, "sym", sym_txt, [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, rem2, p1))
+						let p1 := fo_nat_add(fo_len(sym_txt), p0)
+						vm_lex_go(syms, lcmt, bopen, bclose, rem2, p1, pair(mk_gtok(lead, "sym", sym_txt, [], p0, p1), acc_rev))
 					} else {
 						let p1 := succ(p0)
-						pair(mk_gtok(lead, "sym", [c], [], p0, p1), vm_lex_go(syms, lcmt, bopen, bclose, r, p1))
+						vm_lex_go(syms, lcmt, bopen, bclose, r, p1, pair(mk_gtok(lead, "sym", [c], [], p0, p1), acc_rev))
 					}
 				}
 			}
@@ -352,7 +354,7 @@ raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos} => {
 
 /// Lossless grammar-derived tokenizer (compiles directly to native WASM!).
 raw vm_lex := {gt, src} =>
-	vm_lex_go(gt_syms(gt), gt_lcmt(gt), gt_bopen(gt), gt_bclose(gt), src, 0)
+	vm_lex_go(gt_syms(gt), gt_lcmt(gt), gt_bopen(gt), gt_bclose(gt), src, 0, [])
 
 // ---- 5. Stage B-2: Defunctionalized Lossless CST Parser (`vm_parse_slot`, `vm_parse_items`)
 

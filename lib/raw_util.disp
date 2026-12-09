@@ -1,0 +1,71 @@
+// Shared raw-bootstrap utilities (`lib/raw_util.disp`): list, association, string, and Nat helpers
+// used across `lib/io.disp`, `lib/frontend/`, and `lib/flywheel/` to avoid per-module duplication.
+// lint-allow-file(no-tree-type)
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+
+raw rec raw_nth :: {xs : List(Tree), idx : Nat} -> Tree :=>
+	if (xs.is_nil) { t }
+	else if (is_zero(idx)) { xs.head }
+	else { raw_nth(xs.tail, nat_pred(idx)) }
+
+raw rec raw_rev_acc :: {xs : List(Tree), acc : List(Tree)} -> List(Tree) :=>
+	if (xs.is_nil) { acc } else { raw_rev_acc(xs.tail, cons(xs.head, acc)) }
+
+raw raw_rev :: {xs : List(Tree)} -> List(Tree) :=> raw_rev_acc(xs, [])
+
+raw rec raw_append :: {xs : List(Tree), ys : List(Tree)} -> List(Tree) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, raw_append(xs.tail, ys)) }
+
+raw let rec raw_len_go :: {xs : List(Tree), acc : Nat} -> Nat :=>
+	if (xs.is_nil) { acc } else { raw_len_go(xs.tail, succ(acc)) }
+
+raw raw_len :: {xs : List(Tree)} -> Nat :=> raw_len_go(xs, 0)
+
+raw rec raw_assoc_lookup :: {env : List(Tree), key : Tree} -> Tree :=>
+	if (env.is_nil) { t }
+	else if (env.head.fst == key) { t(env.head.snd) }
+	else { raw_assoc_lookup(env.tail, key) }
+
+raw rec raw_assoc_set :: {env : List(Tree), key : Tree, val : Tree} -> List(Tree) :=>
+	if (env.is_nil) { [pair(key, val)] }
+	else if (env.head.fst == key) { cons(pair(key, val), env.tail) }
+	else { cons(env.head, raw_assoc_set(env.tail, key, val)) }
+
+raw rec raw_mem :: {xs : List(Tree), key : Tree} -> Bool :=>
+	if (xs.is_nil) { false }
+	else if (xs.head == key) { true }
+	else { raw_mem(xs.tail, key) }
+
+raw rec raw_list_set_at :: {xs : List(Tree), idx : Nat, val : Tree} -> List(Tree) :=>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { cons(val, xs.tail) }
+	else { cons(xs.head, raw_list_set_at(xs.tail, nat_pred(idx), val)) }
+
+raw rec raw_str_concat :: {xs : List(Tree)} -> Tree :=>
+	if (xs.is_nil) { "" } else { raw_append(xs.head, raw_str_concat(xs.tail)) }
+
+raw rec raw_nat_add :: {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { raw_nat_add(nat_pred(a), succ(b)) }
+
+raw rec raw_nat_mul :: {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { 0 } else { raw_nat_add(b, raw_nat_mul(nat_pred(a), b)) }
+
+raw rec raw_nat_sub :: {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(b)) { a } else if (is_zero(a)) { 0 } else { raw_nat_sub(nat_pred(a), nat_pred(b)) }
+
+raw raw_nat_max :: {a : Nat, b : Nat} -> Nat :=>
+	if (nat_le(a, b)) { b } else { a }
+
+raw rec raw_divmod10 :: {n : Nat, q : Nat} -> Tree :=>
+	if (nat_le(10, n)) { raw_divmod10(raw_nat_sub(n, 10), succ(q)) }
+	else { pair(q, n) }
+
+raw let rec raw_nat_digits_go :: {n : Nat, acc : List(Nat)} -> List(Nat) :=>
+	if (is_zero(n)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q, r) := raw_divmod10(n, 0)
+		raw_nat_digits_go(q, cons(raw_nat_add(48, r), acc))
+	}
+
+raw raw_nat_to_str :: {n : Nat} -> Tree :=> raw_nat_digits_go(n, [])

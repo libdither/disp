@@ -164,8 +164,8 @@ describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev auto-compiled Wasm-0 st
     }
   }, 60_000)
 
-  it("defaults to wasm-eval locally when built, and falls back to rust-eager-native under CI=true", () => {
-    if (!isCI) expect(defaultBackendName).toBe("wasm-eval")
+  it("defaults to wasm-eval when built, and falls back to pure reducer under DISP_NO_NATIVE_INTERCEPT=1", () => {
+    expect(defaultBackendName).toBe("wasm-eval")
     const dir = makeTempStoreDir()
     const probe = join(dir, "tiny.disp")
     writeFileSync(probe, `test t = t\n`)
@@ -177,12 +177,12 @@ describe.skipIf(!wasmEvalAvailable())("Kernel advance_ev auto-compiled Wasm-0 st
     expect(localRun.status, localRun.stderr).toBe(0)
     expect(localRun.stdout).toContain("passed: 1, failed: 0 [wasm-eval]")
 
-    const ciRun = spawnSync(
+    const pureRun = spawnSync(
       process.execPath,
       [resolve("node_modules/tsx/dist/cli.mjs"), resolve("src/run.ts"), probe],
-      { encoding: "utf-8", env: { ...process.env, CI: "true", DISP_MEMO_CACHE: "0" } },
+      { encoding: "utf-8", env: { ...process.env, CI: "", DISP_NO_NATIVE_INTERCEPT: "1", DISP_MEMO_CACHE: "0" } },
     )
-    expect(ciRun.status, ciRun.stderr).toBe(0)
-    expect(ciRun.stdout).not.toContain("[wasm-eval]")
+    expect(pureRun.status, pureRun.stderr).toBe(0)
+    expect(pureRun.stdout).not.toContain("[wasm-eval]")
   }, 30_000)
 })

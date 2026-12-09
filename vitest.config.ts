@@ -6,9 +6,14 @@ import { defineConfig, configDefaults } from "vitest/config";
 const envWorkers = Number(process.env.VITEST_MAX_WORKERS);
 const maxWorkers = Number.isFinite(envWorkers) && envWorkers > 0 ? envWorkers : 4;
 
+const extraExclude = (process.env.VITEST_EXCLUDE ?? "")
+  .split(",")
+  .map(s => s.trim())
+  .filter(Boolean);
+
 export default defineConfig({
   test: {
-    exclude: [...configDefaults.exclude, "**/.claude/**", "**/archive/**"],
+    exclude: [...configDefaults.exclude, "**/.claude/**", "**/archive/**", ...extraExclude],
     poolOptions: {
       threads: { minThreads: 1, maxThreads: maxWorkers },
       forks: { minForks: 1, maxForks: maxWorkers },
