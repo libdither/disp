@@ -98,6 +98,7 @@ export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage 
         resolve("lib/search/egraph.disp"),
         resolve("lib/frontend/parse.disp"),
         resolve("lib/flywheel/extract.disp"),
+        resolve("lib/flywheel/tactics.disp"),
       ],
       { raw: true },
     )
