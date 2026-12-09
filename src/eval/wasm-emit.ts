@@ -256,8 +256,16 @@ export function emitMultiExportWasm(entries: readonly NamedWModule[]): EmittedWa
       case "FEq":
       case "FLt":
       case "FLe":
+      case "AtomicAdd":
+      case "AtomicSub":
+      case "AtomicAnd":
+      case "AtomicOr":
+      case "AtomicXor":
+      case "AtomicXchg":
         return -1
       case "Store8":
+      case "AtomicStore":
+      case "AtomicCmpxchg":
         return -2
       default:
         return 0

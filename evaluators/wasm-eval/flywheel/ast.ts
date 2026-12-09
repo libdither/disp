@@ -35,6 +35,16 @@ export const W = {
   store: (off: number): WInstr => ({ op: "Store", off }),
   load8u: (off: number): WInstr => ({ op: "Load8U", off }),
   store8: (off: number): WInstr => ({ op: "Store8", off }),
+  atomicLoad: (off = 0): WInstr => ({ op: "AtomicLoad", off }),
+  atomicStore: (off = 0): WInstr => ({ op: "AtomicStore", off }),
+  atomicAdd: (off = 0): WInstr => ({ op: "AtomicAdd", off }),
+  atomicSub: (off = 0): WInstr => ({ op: "AtomicSub", off }),
+  atomicAnd: (off = 0): WInstr => ({ op: "AtomicAnd", off }),
+  atomicOr: (off = 0): WInstr => ({ op: "AtomicOr", off }),
+  atomicXor: (off = 0): WInstr => ({ op: "AtomicXor", off }),
+  atomicXchg: (off = 0): WInstr => ({ op: "AtomicXchg", off }),
+  atomicCmpxchg: (off = 0): WInstr => ({ op: "AtomicCmpxchg", off }),
+  atomicFence: { op: "AtomicFence" } as WInstr,
   vload: (reg: number, off = 0): WInstr => ({ op: "VLoad", reg, off }),
   vstore: (reg: number, off = 0): WInstr => ({ op: "VStore", reg, off }),
   vsplatF64: (reg: number): WInstr => ({ op: "VSplatF64", reg }),
@@ -291,7 +301,10 @@ export class TreeBuilder {
       case "Const": return this.pair(tag, this.u64(i.v))
       case "TConst": return this.pair(tag, loadTreeDag(this.s, i, this.#leaf))
       case "LGet": case "LSet": case "LTee": return this.pair(tag, this.nat(i.i))
-      case "Load": case "Store": case "Load8U": case "Store8": return this.pair(tag, this.nat(i.off))
+      case "Load": case "Store": case "Load8U": case "Store8":
+      case "AtomicLoad": case "AtomicStore": case "AtomicCmpxchg":
+      case "AtomicAdd": case "AtomicSub": case "AtomicAnd": case "AtomicOr": case "AtomicXor": case "AtomicXchg":
+        return this.pair(tag, this.nat(i.off))
       case "VLoad": case "VStore": return this.pair(tag, this.pair(this.nat(i.reg), this.nat(i.off)))
       case "VSplatF64": case "VSplatI64": case "VBitmaskI64": case "VBitmaskI8": return this.pair(tag, this.nat(i.reg))
       case "VExtractF64": case "VReplaceF64": case "VExtractI64": case "VReplaceI64": return this.pair(tag, this.pair(this.nat(i.reg), this.nat(i.lane)))

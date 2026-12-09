@@ -11,6 +11,7 @@
 
 mod arena;
 mod codec;
+pub mod io;
 mod machine;
 mod memo;
 mod profile;

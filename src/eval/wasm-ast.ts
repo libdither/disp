@@ -52,15 +52,17 @@ export interface TreeConstPayload {
   dag?: TreeDagNode[]
 }
 
+export type AtomicRmwOp = "AtomicAdd" | "AtomicSub" | "AtomicAnd" | "AtomicOr" | "AtomicXor" | "AtomicXchg"
+
 export type WInstr =
   | { op: "Const"; v: bigint }
   | { op: "TConst"; ternary?: string; dag?: TreeDagNode[] }
   | { op: "LGet" | "LSet" | "LTee"; i: number }
-  | { op: "Drop" | "Ret" | "Trap" }
+  | { op: "Drop" | "Ret" | "Trap" | "AtomicFence" }
   | { op: AnyBinOp }
   | { op: UnaryOp }
   | { op: TreeOp }
-  | { op: "Load" | "Store" | "Load8U" | "Store8"; off: number }
+  | { op: "Load" | "Store" | "Load8U" | "Store8" | "AtomicLoad" | "AtomicStore" | "AtomicCmpxchg" | AtomicRmwOp; off: number }
   | { op: "VLoad" | "VStore"; reg: number; off: number }
   | { op: "VSplatF64" | "VSplatI64" | "VBitmaskI64" | "VBitmaskI8"; reg: number }
   | { op: "VExtractF64" | "VReplaceF64" | "VExtractI64" | "VReplaceI64"; reg: number; lane: 0 | 1 }
@@ -247,7 +249,10 @@ export function encodeWasmProgram<H>(s: Session<H>, prog: WFunc | WModule): H {
       case "Const": return s.fork(tag, u64(i.v))
       case "TConst": return s.fork(tag, loadTreeDag(s, i, leaf))
       case "LGet": case "LSet": case "LTee": return s.fork(tag, nat(i.i))
-      case "Load": case "Store": case "Load8U": case "Store8": return s.fork(tag, nat(i.off))
+      case "Load": case "Store": case "Load8U": case "Store8":
+      case "AtomicLoad": case "AtomicStore": case "AtomicCmpxchg":
+      case "AtomicAdd": case "AtomicSub": case "AtomicAnd": case "AtomicOr": case "AtomicXor": case "AtomicXchg":
+        return s.fork(tag, nat(i.off))
       case "VLoad": case "VStore": return s.fork(tag, s.fork(nat(i.reg), nat(i.off)))
       case "VSplatF64": case "VSplatI64": case "VBitmaskI64": case "VBitmaskI8": return s.fork(tag, nat(i.reg))
       case "VExtractF64": case "VReplaceF64": case "VExtractI64": case "VReplaceI64": return s.fork(tag, s.fork(nat(i.reg), nat(i.lane)))

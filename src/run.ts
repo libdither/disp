@@ -13,6 +13,8 @@ import { loadMemoCache, primaryMemoCacheDir, saveMemoCache } from "./eval/memo-c
 import { emitBlob } from "./format/export.js"
 import { printValue, nameKey } from "./format/print.js"
 import { driveMain, findMain } from "./driver.js"
+import { ALL_IO_CAPS, DEFAULT_STDIO_CAPS, RecordingIoHost, ReplayIoHost, type IoCapabilities, type IoHost, type IoTraceEntry } from "./io/index.js"
+import { createNodeIoHost } from "./io/node.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, resolveReadStoreDir, type ObjectiveId } from "./opt/store.js"
 import {
@@ -461,12 +463,59 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       const word = saved.outcome === 1 ? `saved (${saved.ms}ms)` : saved.outcome === 0 ? "unchanged" : "save failed"
       console.error(`[memo] ${word}: ${saved.path}`)
     }
+    // Cross-platform IO capability & record/replay flags for `main : Eff io_row X`.
+    const allowAllIo = args.includes("--allow-all-io")
+    const allowReadVal = valOf("allow-read")
+    const allowWriteVal = valOf("allow-write")
+    const allowEnvVal = valOf("allow-env")
+    const allowNetVal = valOf("allow-net")
+    const allowRand = args.includes("--allow-rand")
+    const recordIoPath = valOf("record-io")
+    const replayIoPath = valOf("replay-io")
+    const ioCaps: IoCapabilities = allowAllIo
+      ? ALL_IO_CAPS
+      : {
+          ...DEFAULT_STDIO_CAPS,
+          fs:
+            allowReadVal != null || allowWriteVal != null
+              ? {
+                  readRoots: allowReadVal ? allowReadVal.split(",").filter(Boolean) : undefined,
+                  writeRoots: allowWriteVal ? allowWriteVal.split(",").filter(Boolean) : undefined,
+                  allowAllRead: args.includes("--allow-read"),
+                  allowAllWrite: args.includes("--allow-write"),
+                }
+              : undefined,
+          env:
+            allowEnvVal != null || args.includes("--allow-env")
+              ? {
+                  allowVars: allowEnvVal ? allowEnvVal.split(",").filter(Boolean) : "*",
+                  allowArgs: true,
+                  allowCwd: true,
+                }
+              : undefined,
+          rand: allowRand ? { allowRandom: true } : undefined,
+          net:
+            allowNetVal != null || args.includes("--allow-net")
+              ? { allowHosts: allowNetVal ? allowNetVal.split(",").filter(Boolean) : "*" }
+              : undefined,
+        }
+
     // The impure driver: a file exporting `main : Eff io_row X` runs after
     // its tests pass (the annotation itself was already kernel-verified at
     // load; the driver enforces the operational half — see src/driver.ts).
     if (r.failed.length === 0 && findMain(decls)) {
-      driveMain(session, decls).then(
-        () => process.exit(0),
+      let host: IoHost = replayIoPath
+        ? new ReplayIoHost(JSON.parse(readFileSync(resolve(replayIoPath), "utf8")) as IoTraceEntry[])
+        : createNodeIoHost(ioCaps)
+      const recorder = recordIoPath ? new RecordingIoHost(host) : null
+      if (recorder) host = recorder
+      driveMain(session, decls, { host }).then(
+        res => {
+          if (recorder && recordIoPath) {
+            writeFileSync(resolve(recordIoPath), JSON.stringify(recorder.trace, null, 2) + "\n")
+          }
+          process.exit(res.exitCode)
+        },
         e => { console.error(`driver error: ${(e as Error).message}`); process.exit(1) },
       )
     } else {

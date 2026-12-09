@@ -12,11 +12,11 @@
 
 use super::grade::MAX_CALL_DEPTH;
 use super::lower::{lower_module, LFunc, LInstr};
-use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
+use super::{AtomicRmwOp, BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
 use crate::arena::{Arena, LEAF_ID};
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F64, F64X2, I32, I32X4, I64, I64X2, I8X16};
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, ConstantData, Endianness, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature, Value};
+use cranelift_codegen::ir::{AbiParam, AtomicRmwOp as ClAtomicRmwOp, Block, BlockArg, ConstantData, Endianness, FuncRef, InstBuilder, MemFlagsData, SigRef, Signature, Value};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
@@ -215,6 +215,29 @@ pub unsafe fn call(f: FnInfo, args: &[u64], mem: &mut [u64], ctx: *mut TreeCtx) 
     // ranges the code reads or writes (every memory access is bounds-checked against
     // `mem_words`); `status` is a valid u32; `ctx` per this function's contract.
     let v = (f.code)(args.as_ptr(), mem.as_mut_ptr(), &mut status, ctx);
+    (WStatus::from_code(status), v)
+}
+
+/// Concurrent word-only invocation sharing a raw `*mut u64` linear memory across OS threads.
+///
+/// SAFETY: `!f.tree_ops`, `mem_ptr` points to `f.mem_words` live `u64` words for the duration of
+/// the call, and concurrent accesses from sibling threads either target disjoint indices or use
+/// atomic instructions (`AtomicLoad`/`AtomicStore`/`AtomicRmw`/`AtomicCmpxchg`).
+pub unsafe fn call_shared_raw(f: FnInfo, args: &[u64], mem_ptr: *mut u64) -> (WStatus, u64) {
+    assert!(!f.tree_ops, "parallel shared execution supports word/SIMD/atomic modules only");
+    let padded;
+    let args = if args.len() >= f.arity as usize {
+        args
+    } else {
+        padded = {
+            let mut v = args.to_vec();
+            v.resize(f.arity as usize, f.default_word());
+            v
+        };
+        &padded
+    };
+    let mut status = 0u32;
+    let v = (f.code)(args.as_ptr(), mem_ptr, &mut status, std::ptr::null_mut());
     (WStatus::from_code(status), v)
 }
 
@@ -950,6 +973,40 @@ impl<'a> Gen<'a> {
                     let (a, v) = (self.slot(*addr), self.slot(*val));
                     let p = self.byte_ptr(a, *off);
                     self.b.ins().istore8(MemFlagsData::trusted(), v, p, 0);
+                }
+                LInstr::AtomicLoad { dst, addr, off } => {
+                    let a = self.slot(*addr);
+                    let p = self.word_ptr(a, *off);
+                    let v = self.b.ins().atomic_load(I64, MemFlagsData::trusted(), p);
+                    self.set_slot(*dst, v);
+                }
+                LInstr::AtomicStore { addr, val, off } => {
+                    let (a, v) = (self.slot(*addr), self.slot(*val));
+                    let p = self.word_ptr(a, *off);
+                    self.b.ins().atomic_store(MemFlagsData::trusted(), v, p);
+                }
+                LInstr::AtomicRmw { op, dst, addr, val, off } => {
+                    let (a, v) = (self.slot(*addr), self.slot(*val));
+                    let p = self.word_ptr(a, *off);
+                    let cl_op = match op {
+                        AtomicRmwOp::Add => ClAtomicRmwOp::Add,
+                        AtomicRmwOp::Sub => ClAtomicRmwOp::Sub,
+                        AtomicRmwOp::And => ClAtomicRmwOp::And,
+                        AtomicRmwOp::Or => ClAtomicRmwOp::Or,
+                        AtomicRmwOp::Xor => ClAtomicRmwOp::Xor,
+                        AtomicRmwOp::Xchg => ClAtomicRmwOp::Xchg,
+                    };
+                    let old = self.b.ins().atomic_rmw(I64, MemFlagsData::trusted(), cl_op, p, v);
+                    self.set_slot(*dst, old);
+                }
+                LInstr::AtomicCmpxchg { dst, addr, expected, replacement, off } => {
+                    let (a, exp, rep) = (self.slot(*addr), self.slot(*expected), self.slot(*replacement));
+                    let p = self.word_ptr(a, *off);
+                    let old = self.b.ins().atomic_cas(MemFlagsData::trusted(), p, exp, rep);
+                    self.set_slot(*dst, old);
+                }
+                LInstr::AtomicFence => {
+                    self.b.ins().fence();
                 }
                 LInstr::VLoad { reg, addr, off } => {
                     let a = self.slot(*addr);
