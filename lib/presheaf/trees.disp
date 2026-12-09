@@ -1,0 +1,163 @@
+// ============================================================================
+// Model 1: Topos of Trees `PSh(Nat, <=)` — Guarded Recursion & Löb Induction
+// (`lib/presheaf/trees.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `lib/presheaf.disp` over the poset `(Nat, <=)`:
+//   - Real shift modality `Trees.later` (`|> X`: `0 |-> Unit`, `n+1 |-> X(n)`)
+//   - Genuine Löb induction `Trees.loeb : (forall n. (|> X)(n) -> X(n)) -> forall n. X(n)`
+//     proved total inside `core/kernel.disp` by `Nat` induction + unfolding law!
+//   - Examples: guarded streams (`nats`, `fibs`) and guarded factorial via `loeb`.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+// ---- 1. Typed `<=` on `Nat` and poset laws ----
+
+rec le_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { true }
+	else if (is_zero(b)) { false }
+	else { le_nat(nat_pred(a), nat_pred(b)) }
+
+rec nat_le_refl : {n : Nat} -> Eq(le_nat(n, n), true) :=>
+	if (is_zero(n)) { qed } else { nat_le_refl(nat_pred(n)) }
+
+rec nat_le_trans : {a : Nat, b : Nat, c : Nat} ->
+	Eq(le_nat(a, b), true) -> Eq(le_nat(b, c), true) -> Eq(le_nat(a, c), true) :=>
+	if (is_zero(a)) { {_e1, _e2} => qed }
+	else if (is_zero(b)) { {_e1, _e2} => qed }
+	else if (is_zero(c)) { {_e1, _e2} => qed }
+	else { {e1, e2} => nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c), e1, e2) }
+
+rec nat_le_step : {n : Nat} -> Eq(le_nat(n, succ(n)), true) :=>
+	if (is_zero(n)) { qed } else { nat_le_step(nat_pred(n)) }
+
+impl Trees {
+	/// Poset category `(Nat, <=)`
+	Hom : Nat -> Nat -> Type_0 := {a, b} => Eq(le_nat(a, b), true)
+	id : {n : Nat} -> Trees.Hom(n, n) :=> nat_le_refl(n)
+	comp : {a : Nat, b : Nat, c : Nat} -> Trees.Hom(b, c) -> Trees.Hom(a, b) -> Trees.Hom(a, c) :=>
+		{g, f} => nat_le_trans(a, b, c, f, g)
+
+	cat : Cat := Cat.poset(Nat, le_nat, nat_le_refl, nat_le_trans)
+	lawful : Cat.IsLawful(Trees.cat) := Cat.poset_lawful(Nat, le_nat, nat_le_refl, nat_le_trans)
+
+	/// Presheaves on the Topos of Trees (`Nat^op -> Type_0`)
+	PSh : Type_1 := PSh(Nat, Trees.Hom)
+
+	/// Guarded shift modality `|> X`: `( |> X )(0) = Unit`, `( |> X )(succ(n)) = X(n)`
+	later : Trees.PSh -> Trees.PSh := {X} =>
+		pair(
+			{n} => if (is_zero(n)) { Unit } else { X.fst(nat_pred(n)) },
+			{a, b, le, v} =>
+				if (is_zero(a)) { unit }
+				else if (is_zero(b)) { use_eq(le, unit) }
+				else { X.snd(nat_pred(a), nat_pred(b), le, v) }
+		)
+
+	/// `next_at`: step-indexed `X(n) -> (|> X)(n)` (restricts `X(succ(k))` down to `X(k)`)
+	next_at : {X : Trees.PSh, n : Nat} -> X.fst(n) -> (Trees.later(X)).fst(n) :=>
+		{v} => if (is_zero(n)) { unit } else { X.snd(nat_pred(n), n, nat_le_step(nat_pred(n)), v) }
+
+	/// `next : Delta(A) -> |> Delta(A)` as a verified natural transformation
+	next_const : {A : Type_0} ->
+		PSh.Hom(Nat, Trees.Hom, PSh.const(Nat, Trees.Hom, A), Trees.later(PSh.const(Nat, Trees.Hom, A))) :=>
+		pair(
+			{n, v} => if (is_zero(n)) { unit } else { v },
+			{a, b, le, _v} =>
+				if (is_zero(a)) { qed }
+				else if (is_zero(b)) { use_eq(le, qed) }
+				else { qed }
+		)
+
+	/// Internal recursive Löb induction (inducts on first argument `n : Nat`)
+	rec loeb_at : {n : Nat, X : Trees.PSh} ->
+		({k : Nat} -> (Trees.later(X)).fst(k) -> X.fst(k)) ->
+		X.fst(n) :=>
+		{step} =>
+			if (is_zero(n)) { step(0, unit) }
+			else { step(n, Trees.loeb_at(nat_pred(n), X, step)) }
+
+	/// Real Löb induction: any guarded step `forall k. (|> X)(k) -> X(k)` yields a total global section!
+	loeb : {X : Trees.PSh} ->
+		({k : Nat} -> (Trees.later(X)).fst(k) -> X.fst(k)) ->
+		{n : Nat} -> X.fst(n) :=>
+		{step, n} => Trees.loeb_at(n, X, step)
+
+	/// Löb fixpoint unfolding law at `succ(n)`
+	loeb_unfold : {X : Trees.PSh,
+		step : {k : Nat} -> (Trees.later(X)).fst(k) -> X.fst(k),
+		n : Nat} ->
+		Eq(Trees.loeb(X, step, succ(n)), step(succ(n), Trees.loeb(X, step, n))) :=>
+		qed
+
+	// ---- Concrete Examples: Guarded Streams & Step-Indexed Factorial ----
+
+	/// Clock-indexed guarded stream fiber: at step `n`, carries a prefix of `n+1` elements
+	rec prefix_ty : Nat -> Type_0 -> Type_0 := {n, A} =>
+		if (is_zero(n)) { A } else { Pair(A, Trees.prefix_ty(nat_pred(n), A)) }
+
+	rec prefix_trunc : {a : Nat, b : Nat, A : Type_0} ->
+		Eq(le_nat(a, b), true) -> Trees.prefix_ty(b, A) -> Trees.prefix_ty(a, A) :=>
+		{le, xs} =>
+			if (is_zero(a)) {
+				if (is_zero(b)) { xs } else { xs.fst }
+			}
+			else if (is_zero(b)) { use_eq(le, xs) }
+			else { pair(xs.fst, Trees.prefix_trunc(nat_pred(a), nat_pred(b), A, le, xs.snd)) }
+
+	/// Guarded stream presheaf `GStream(A)` in the Topos of Trees
+	GStream : Type_0 -> Trees.PSh := {A} =>
+		pair({n} => Trees.prefix_ty(n, A), {a, b, le, xs} => Trees.prefix_trunc(a, b, A, le, xs))
+
+	/// Stream head at any clock step `n`
+	stream_head : {A : Type_0, n : Nat} -> (Trees.GStream(A)).fst(n) -> A :=>
+		{xs} => if (is_zero(n)) { xs } else { xs.fst }
+
+	/// Guarded stream cons: prepends `hd` onto a `|> GStream(A)` tail!
+	stream_cons : {A : Type_0, n : Nat} ->
+		A -> (Trees.later(Trees.GStream(A))).fst(n) -> (Trees.GStream(A)).fst(n) :=>
+		{hd, tl} => if (is_zero(n)) { hd } else { pair(hd, tl) }
+
+	/// Example 1: Infinite stream `0, 1, 2, 3, ...` built via `Trees.loeb`!
+	let stream_gen_psh : Trees.PSh :=
+		pair({n} => Nat -> (Trees.GStream(Nat)).fst(n),
+			{a, b, le, f, k} => Trees.prefix_trunc(a, b, Nat, le, f(k)))
+
+	nats_gen : {n : Nat} -> Nat -> (Trees.GStream(Nat)).fst(n) :=
+		Trees.loeb(
+			stream_gen_psh,
+			{n, prev, k} =>
+				if (is_zero(n)) { k }
+				else { pair(k, prev(succ(k))) }
+		)
+
+	nats : {n : Nat} -> (Trees.GStream(Nat)).fst(n) :=> Trees.nats_gen(n, 0)
+
+	/// Example 2: Infinite Fibonacci stream `0, 1, 1, 2, 3, 5, 8, ...` via `Trees.loeb`!
+	let fib_gen_psh : Trees.PSh :=
+		pair({n} => Nat -> Nat -> (Trees.GStream(Nat)).fst(n),
+			{a, b, le, f, x, y} => Trees.prefix_trunc(a, b, Nat, le, f(x, y)))
+
+	fibs_gen : {n : Nat} -> Nat -> Nat -> (Trees.GStream(Nat)).fst(n) :=
+		Trees.loeb(
+			fib_gen_psh,
+			{n, prev, x, y} =>
+				if (is_zero(n)) { x }
+				else { pair(x, prev(y, nat_add(x, y))) }
+		)
+
+	fibs : {n : Nat} -> (Trees.GStream(Nat)).fst(n) :=> Trees.fibs_gen(n, 0, 1)
+
+	/// Example 3: Guarded factorial `fact(n) = n!` via `Trees.loeb` (no separate fuel!)
+	let nat_fn_psh : Trees.PSh := PSh.const(Nat, Trees.Hom, Nat)
+
+	fact : {n : Nat} -> Nat :=
+		Trees.loeb(
+			nat_fn_psh,
+			{n, prev} => if (is_zero(n)) { 1 } else { nat_mul(n, prev) }
+		)
+}

@@ -1,0 +1,151 @@
+// ============================================================================
+// Model 7c: Arbitrary-Dimension Higher Inductive Circle `S1 : Kan.Type`
+// (`lib/presheaf/cubical_s1.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Constructs the cubical classifying space `B Z` (`S1`) over arbitrary-dimension
+// De Morgan cubes (`lib/presheaf/cubical.disp` + `lib/presheaf/cubical_kan.disp`):
+//   - Signed winding numbers `S1.IntZ := Pair(Nat, Nat)` (`(pos, neg)` representing `pos - neg`),
+//     with canonical normalizer `S1.z_norm` (`(1, 1) -> (0, 0)`)
+//   - 0-cubes: `Unit` (`S1.base`)
+//   - 1-cubes: `S1.IntZ` (`(0, 0)=refl`, `(1, 0)=loop`, `(0, 1)=loop_inv`, `(2, 0)=loop.loop`)
+//   - n-cubes (`n >= 2`): Cech 1-cocycles `(Nat -> Bool) -> (Nat -> Bool) -> S1.IntZ`
+//     assigning each pair of cube corners `(c0, c1)` their relative winding number!
+//     Handles 2-cubes, 3-cubes, ..., n-cubes uniformly with definitional `bot`/`left`/`right` faces.
+//   - Verified `S1.kan_ops : Kan.Ops(S1.psh)` so generic `Kan.sym` and `Kan.trans`
+//     compute `pi_1(S1) = Z`: `sym(loop) = -1`, `trans(loop, loop) = +2`,
+//     and `z_norm(trans(loop, loop_inv)) = 0 = refl`!
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "./cubical.disp"
+open use "./cubical_kan.disp"
+
+impl S1 {
+	/// Grothendieck integers `(pos, neg)` representing `pos - neg`
+	IntZ : Type_0 := Pair(Nat, Nat)
+
+	z_zero : S1.IntZ := pair(0, 0)
+	z_one  : S1.IntZ := pair(1, 0)
+	z_neg1 : S1.IntZ := pair(0, 1)
+
+	z_neg : S1.IntZ -> S1.IntZ := {z} => pair(z.snd, z.fst)
+
+	z_add : S1.IntZ -> S1.IntZ -> S1.IntZ := {x, y} =>
+		pair(nat_add(x.fst, y.fst), nat_add(x.snd, y.snd))
+
+	/// Relative winding `x - y`
+	z_sub_r : S1.IntZ -> S1.IntZ -> S1.IntZ := {y, x} =>
+		pair(nat_add(y.snd, x.fst), nat_add(y.fst, x.snd))
+
+	rec z_norm_go : Nat -> Nat -> S1.IntZ := {p, n} =>
+		if (is_zero(p)) { pair(0, n) }
+		else if (is_zero(n)) { pair(p, 0) }
+		else { S1.z_norm_go(nat_pred(p), nat_pred(n)) }
+
+	/// Canonical integer normalizer (cancels matching `(pos, neg)` pairs, e.g. `(1, 1) -> (0, 0)`)
+	z_norm : S1.IntZ -> S1.IntZ := {z} => S1.z_norm_go(z.fst, z.snd)
+
+	/// Higher cube (`n >= 2`): Cech 1-cocycle `(c0, c1) -> winding(c0 -> c1)` on `[0, 1]^n`
+	Higher : Type_0 := (Nat -> Bool) -> (Nat -> Bool) -> S1.IntZ
+
+	/// `n`-cube representation in `S1`: `0 -> Eq(0, 0)` (contractible basepoint), `1 -> IntZ`, `n >= 2 -> S1.Higher`
+	Cell : Nat -> Type_0 := {n} =>
+		if (is_zero(n)) { Eq(0, 0) }
+		else if (is_zero(nat_pred(n))) { S1.IntZ }
+		else { S1.Higher }
+
+	/// Build a 2-cube cocycle from open-box edges `(bot, left, right)` (`bot`/`left`/`right` reduce directly!)
+	mk_sq : S1.IntZ -> S1.IntZ -> S1.IntZ -> S1.Higher := {b, l, r, c0, c1} =>
+		if (c0(0)) {
+			if (c0(1)) {
+				if (c1(0)) { if (c1(1)) { S1.z_zero } else { S1.z_neg(r) } }
+				else if (c1(1)) { S1.z_sub_r(S1.z_add(b, r), l) }
+				else { S1.z_neg(S1.z_add(b, r)) }
+			} else {
+				if (c1(0)) { if (c1(1)) { r } else { S1.z_zero } }
+				else if (c1(1)) { S1.z_sub_r(b, l) }
+				else { S1.z_neg(b) }
+			}
+		} else if (c0(1)) {
+			if (c1(0)) { if (c1(1)) { S1.z_sub_r(l, S1.z_add(b, r)) } else { S1.z_sub_r(l, b) } }
+			else if (c1(1)) { S1.z_zero }
+			else { S1.z_neg(l) }
+		} else {
+			if (c1(0)) { if (c1(1)) { S1.z_add(b, r) } else { b } }
+			else if (c1(1)) { l }
+			else { S1.z_zero }
+		}
+
+	/// Build an arbitrary-dimension higher cube (`n >= 3`) from a corner potential `h : (Nat -> Bool) -> IntZ`
+	mk_higher : ((Nat -> Bool) -> S1.IntZ) -> S1.Higher := {h, c0, c1} => S1.z_sub_r(h(c0), h(c1))
+
+	c_zero : Nat -> Bool := {_k} => false
+	c_one  : Nat -> Bool := {k} => is_zero(k)
+
+	/// Evaluate a cube morphism `f : Nat -> Formula` at a corner `c : Nat -> Bool`
+	eval_hom : (Nat -> Formula) -> (Nat -> Bool) -> (Nat -> Bool) := {f, c, j} => Cube.eval_f(f(j), c)
+
+	/// Relative winding on a 1-cube between two evaluated endpoints
+	edge1 : Bool -> Bool -> S1.IntZ -> S1.IntZ := {a0, a1, v} =>
+		if (a0) {
+			if (a1) { S1.z_zero } else { S1.z_neg(v) }
+		} else if (a1) { v } else { S1.z_zero }
+
+	/// Read the 1-cocycle `(c0, c1) -> IntZ` of any `n`-cube `v : S1.Cell(n)`
+	cocycle : {n : Nat} -> S1.Cell(n) -> (Nat -> Bool) -> (Nat -> Bool) -> S1.IntZ :=> {v, c0, c1} =>
+		if (is_zero(n)) { S1.z_zero }
+		else if (is_zero(nat_pred(n))) { S1.edge1(c0(0), c1(0), v) }
+		else { v(c0, c1) }
+
+	/// Pull back any `n`-cube in `S1` along any De Morgan morphism `f : Cube.Hom(m, n)`!
+	pullback : {m : Nat, n : Nat} -> Cube.Hom(m, n) -> S1.Cell(n) -> S1.Cell(m) :=> {f, v} =>
+		if (is_zero(m)) { qed }
+		else if (is_zero(nat_pred(m))) {
+			S1.cocycle(n, v, S1.eval_hom(f, S1.c_zero), S1.eval_hom(f, S1.c_one))
+		}
+		else {
+			{c0, c1} => S1.cocycle(n, v, S1.eval_hom(f, c0), S1.eval_hom(f, c1))
+		}
+
+	/// The arbitrary-dimension cubical circle presheaf `S1 : Cube.PSh` (`B Z`)
+	psh : Cube.PSh := pair(S1.Cell, S1.pullback)
+
+	kan_refl : {a : (S1.psh).fst(0)} -> Cube.Path(S1.psh, a, a) :=>
+		pair(S1.z_zero, pair(qed, qed))
+
+	kan_sym : {a : (S1.psh).fst(0), b : (S1.psh).fst(0)} ->
+		Cube.Path(S1.psh, a, b) -> Cube.Path(S1.psh, b, a) :=> {p} =>
+		pair(S1.z_neg(p.fst), pair(qed, qed))
+
+	kan_hfill : {box : Kan.OpenBox(S1.psh)} ->
+		Kan.FilledBox(S1.psh, box.fst, box.snd.fst, box.snd.snd.fst) :=> {
+		let (b, rest1) := box
+		let (l, rest2) := rest1
+		let (r, _eqs) := rest2
+		pair(S1.mk_sq(b, l, r), pair(pair(qed, pair(qed, qed)), pair(qed, qed)))
+	}
+
+	/// **`S1` as a verified `Kan.Type` (`S1.kan_ops` / `S1.kan`)** — fills EVERY open box with `top = bot + right - left`!
+	kan_ops : Kan.Ops(S1.psh) := pair(S1.kan_refl, pair(S1.kan_sym, S1.kan_hfill))
+
+	kan : Kan.Type := pair(S1.psh, S1.kan_ops)
+
+	/// Base point `base : S1(0)`
+	base : (S1.psh).fst(0) := qed
+
+	/// Fundamental paths: `refl` (`0`), `loop` (`+1`), `loop_inv` (`-1`)
+	refl     : Cube.Path(S1.psh, S1.base, S1.base) := pair(S1.z_zero, pair(qed, qed))
+	loop     : Cube.Path(S1.psh, S1.base, S1.base) := pair(S1.z_one, pair(qed, qed))
+	loop_inv : Cube.Path(S1.psh, S1.base, S1.base) := Kan.sym(S1.psh, S1.kan_ops, S1.base, S1.base, S1.loop)
+
+	/// **Non-Trivial Higher-Dimensional Theorem (`loop != refl`)**: UIP fails on `S1`!
+	loop_ne_refl : Eq(S1.loop, S1.refl) -> Empty := {_e} => qed
+
+	/// Generic `Kan.trans` on `S1.kan_ops` computes `loop . loop = +2` and `z_norm(loop . loop_inv) = 0 = refl`!
+	loop2 : Cube.Path(S1.psh, S1.base, S1.base) :=
+		Kan.trans(S1.psh, S1.kan_ops, S1.base, S1.base, S1.base, S1.loop, S1.loop)
+	loop_cancel : Cube.Path(S1.psh, S1.base, S1.base) :=
+		Kan.trans(S1.psh, S1.kan_ops, S1.base, S1.base, S1.base, S1.loop, S1.loop_inv)
+}
