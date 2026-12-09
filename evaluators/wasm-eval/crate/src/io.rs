@@ -1,0 +1,1292 @@
+//! Native Rust Cross-Platform IO-Supporting Executor (`evaluators/wasm-eval/crate/src/io.rs`).
+//!
+//! Drives Disp algebraic-effect (`Eff`: `Pure(v)` | `Op(pair(eff, op), pair(arg, k))`) programs
+//! directly inside the hash-consed [`Arena`] with zero JS↔Rust tree round-trips per step.
+//!
+//! Works across Linux, macOS, and Windows via a capability-guarded [`IoHost`] trait:
+//! - [`MemoryIoHost`]: deterministic virtual FS, stdin/stdout/stderr, virtual clock, seeded PRNG.
+//! - [`OsIoHost`]: real cross-platform OS filesystem, env, stdio, clock, and randomness.
+//! - [`CapabilityGuardedHost`]: root-jailed path sandboxing (POSIX + Windows) & allowlists.
+//! - [`RecordingIoHost`] / [`ReplayIoHost`]: deterministic trace recording & offline replay.
+
+use crate::arena::{Arena, Node, LEAF_ID};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// File metadata returned by [`IoHost::stat`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IoFileStat {
+    pub size: u64,
+    pub is_file: bool,
+    pub is_dir: bool,
+}
+
+/// Errors raised at the IO host boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IoError {
+    CapabilityDenied { capability: String, target: Option<String> },
+    Exit(i32),
+    Divergence(String),
+    NotFound(String),
+    Other(String),
+}
+
+impl std::fmt::Display for IoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IoError::CapabilityDenied { capability, target: Some(t) } => {
+                write!(f, "io: capability denied ({capability} for {t})")
+            }
+            IoError::CapabilityDenied { capability, target: None } => {
+                write!(f, "io: capability denied ({capability})")
+            }
+            IoError::Exit(code) => write!(f, "io: process exited with code {code}"),
+            IoError::Divergence(msg) => write!(f, "io-replay: trace divergence ({msg})"),
+            IoError::NotFound(p) => write!(f, "io: not found: {p}"),
+            IoError::Other(msg) => write!(f, "io: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for IoError {}
+
+/// Fine-grained capabilities enforced by [`CapabilityGuardedHost`].
+#[derive(Clone, Debug)]
+pub struct IoCapabilities {
+    pub allow_stdout: bool,
+    pub allow_stderr: bool,
+    pub allow_stdin: bool,
+    pub fs_read_roots: Vec<String>,
+    pub fs_write_roots: Vec<String>,
+    pub allow_all_read: bool,
+    pub allow_all_write: bool,
+    pub allow_wall_clock: bool,
+    pub allow_monotonic: bool,
+    pub allow_sleep: bool,
+    pub allow_env_vars: Vec<String>,
+    pub allow_all_env: bool,
+    pub allow_args: bool,
+    pub allow_cwd: bool,
+    pub allow_random: bool,
+    pub allow_exit: bool,
+}
+
+impl IoCapabilities {
+    /// Default safe policy: stdio + clocks + exit only (no FS, env, or randomness).
+    pub fn default_stdio() -> Self {
+        Self {
+            allow_stdout: true,
+            allow_stderr: true,
+            allow_stdin: true,
+            fs_read_roots: Vec::new(),
+            fs_write_roots: Vec::new(),
+            allow_all_read: false,
+            allow_all_write: false,
+            allow_wall_clock: true,
+            allow_monotonic: true,
+            allow_sleep: false,
+            allow_env_vars: Vec::new(),
+            allow_all_env: false,
+            allow_args: false,
+            allow_cwd: false,
+            allow_random: false,
+            allow_exit: true,
+        }
+    }
+
+    /// Permissive policy for trusted local runs.
+    pub fn allow_all() -> Self {
+        Self {
+            allow_stdout: true,
+            allow_stderr: true,
+            allow_stdin: true,
+            fs_read_roots: Vec::new(),
+            fs_write_roots: Vec::new(),
+            allow_all_read: true,
+            allow_all_write: true,
+            allow_wall_clock: true,
+            allow_monotonic: true,
+            allow_sleep: true,
+            allow_env_vars: Vec::new(),
+            allow_all_env: true,
+            allow_args: true,
+            allow_cwd: true,
+            allow_random: true,
+            allow_exit: true,
+        }
+    }
+}
+
+/// Normalize POSIX or Windows paths (`\` -> `/`, `.` and `..` collapsed, Windows drive
+/// letters canonicalized as `/C:/...`) so sandbox root checks work identically everywhere.
+pub fn normalize_virtual_path(raw: &str) -> String {
+    let replaced = raw.replace('\\', "/");
+    let bytes = replaced.as_bytes();
+    let has_win_drive = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/');
+    let is_abs = replaced.starts_with('/') || has_win_drive;
+    let body = if has_win_drive {
+        let drive = (bytes[0] as char).to_ascii_uppercase();
+        format!("{drive}:{}", &replaced[2..])
+    } else {
+        replaced
+    };
+    let mut out: Vec<&str> = Vec::new();
+    for part in body.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            if let Some(&last) = out.last() {
+                if last != ".." {
+                    if !(has_win_drive && out.len() == 1) {
+                        out.pop();
+                    }
+                    continue;
+                }
+            }
+            if !is_abs {
+                out.push("..");
+            }
+        } else {
+            out.push(part);
+        }
+    }
+    if is_abs {
+        format!("/{}", out.join("/"))
+    } else {
+        out.join("/")
+    }
+}
+
+/// Check whether `target` stays strictly inside at least one root in `roots`.
+pub fn is_path_within_roots(target: &str, roots: &[String]) -> bool {
+    let norm_target = normalize_virtual_path(target);
+    for r in roots {
+        let norm_root = normalize_virtual_path(r);
+        let trimmed = norm_root.trim_end_matches('/');
+        if trimmed.is_empty() {
+            if norm_target.starts_with('/') {
+                return true;
+            }
+            continue;
+        }
+        if norm_target == trimmed || norm_target.starts_with(&format!("{trimmed}/")) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Cross-platform IO host trait backing Disp `Eff` execution in Rust.
+pub trait IoHost {
+    fn platform_name(&self) -> &'static str;
+
+    // Stdio
+    fn print(&mut self, text: &str) -> Result<(), IoError>;
+    fn eprint(&mut self, text: &str) -> Result<(), IoError>;
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError>;
+    fn read_line(&mut self) -> Result<String, IoError>;
+    fn read_stdin_all(&mut self) -> Result<String, IoError>;
+
+    // Filesystem
+    fn read_file(&mut self, path: &str) -> Result<String, IoError>;
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError>;
+    fn exists(&mut self, path: &str) -> Result<bool, IoError>;
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError>;
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError>;
+    fn remove(&mut self, path: &str) -> Result<(), IoError>;
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError>;
+
+    // Clock
+    fn now_ms(&mut self) -> Result<u64, IoError>;
+    fn monotonic_ns(&mut self) -> Result<u64, IoError>;
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError>;
+
+    // Environment & Process
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError>;
+    fn args(&mut self) -> Result<Vec<String>, IoError>;
+    fn cwd(&mut self) -> Result<String, IoError>;
+    fn exit(&mut self, code: i32) -> Result<(), IoError> {
+        Err(IoError::Exit(code))
+    }
+
+    // Randomness
+    fn random_u64(&mut self) -> Result<u64, IoError>;
+}
+
+// ─── Capability-Guarded Wrapper ──────────────────────────────────────────────
+
+pub struct CapabilityGuardedHost<H: IoHost> {
+    pub inner: H,
+    pub caps: IoCapabilities,
+    cwd_hint: String,
+}
+
+impl<H: IoHost> CapabilityGuardedHost<H> {
+    pub fn new(inner: H, caps: IoCapabilities, cwd_hint: impl Into<String>) -> Self {
+        Self { inner, caps, cwd_hint: normalize_virtual_path(&cwd_hint.into()) }
+    }
+
+    fn resolve_for_check(&self, path: &str) -> String {
+        let norm = normalize_virtual_path(path);
+        if norm.starts_with('/') {
+            norm
+        } else if self.cwd_hint == "/" {
+            normalize_virtual_path(&format!("/{norm}"))
+        } else {
+            normalize_virtual_path(&format!("{}/{norm}", self.cwd_hint))
+        }
+    }
+
+    fn check_read(&self, path: &str) -> Result<(), IoError> {
+        if self.caps.allow_all_read {
+            return Ok(());
+        }
+        let abs = self.resolve_for_check(path);
+        if is_path_within_roots(&abs, &self.caps.fs_read_roots) {
+            Ok(())
+        } else {
+            Err(IoError::CapabilityDenied {
+                capability: "fs.read".into(),
+                target: Some(path.into()),
+            })
+        }
+    }
+
+    fn check_write(&self, path: &str) -> Result<(), IoError> {
+        if self.caps.allow_all_write {
+            return Ok(());
+        }
+        let abs = self.resolve_for_check(path);
+        if is_path_within_roots(&abs, &self.caps.fs_write_roots) {
+            Ok(())
+        } else {
+            Err(IoError::CapabilityDenied {
+                capability: "fs.write".into(),
+                target: Some(path.into()),
+            })
+        }
+    }
+}
+
+impl<H: IoHost> IoHost for CapabilityGuardedHost<H> {
+    fn platform_name(&self) -> &'static str {
+        self.inner.platform_name()
+    }
+    fn print(&mut self, text: &str) -> Result<(), IoError> {
+        if !self.caps.allow_stdout {
+            return Err(IoError::CapabilityDenied { capability: "stdio.stdout".into(), target: None });
+        }
+        self.inner.print(text)
+    }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> {
+        if !self.caps.allow_stderr {
+            return Err(IoError::CapabilityDenied { capability: "stdio.stderr".into(), target: None });
+        }
+        self.inner.eprint(text)
+    }
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
+        if !self.caps.allow_stdout {
+            return Err(IoError::CapabilityDenied { capability: "stdio.stdout".into(), target: None });
+        }
+        self.inner.write_stdout(bytes)
+    }
+    fn read_line(&mut self) -> Result<String, IoError> {
+        if !self.caps.allow_stdin {
+            return Err(IoError::CapabilityDenied { capability: "stdio.stdin".into(), target: None });
+        }
+        self.inner.read_line()
+    }
+    fn read_stdin_all(&mut self) -> Result<String, IoError> {
+        if !self.caps.allow_stdin {
+            return Err(IoError::CapabilityDenied { capability: "stdio.stdin".into(), target: None });
+        }
+        self.inner.read_stdin_all()
+    }
+    fn read_file(&mut self, path: &str) -> Result<String, IoError> {
+        self.check_read(path)?;
+        self.inner.read_file(path)
+    }
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
+        self.check_write(path)?;
+        self.inner.write_file(path, content)
+    }
+    fn exists(&mut self, path: &str) -> Result<bool, IoError> {
+        self.check_read(path)?;
+        self.inner.exists(path)
+    }
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError> {
+        self.check_read(path)?;
+        self.inner.list_dir(path)
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError> {
+        self.check_write(path)?;
+        self.inner.mkdir(path)
+    }
+    fn remove(&mut self, path: &str) -> Result<(), IoError> {
+        self.check_write(path)?;
+        self.inner.remove(path)
+    }
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError> {
+        self.check_read(path)?;
+        self.inner.stat(path)
+    }
+    fn now_ms(&mut self) -> Result<u64, IoError> {
+        if !self.caps.allow_wall_clock {
+            return Err(IoError::CapabilityDenied { capability: "clock.wall".into(), target: None });
+        }
+        self.inner.now_ms()
+    }
+    fn monotonic_ns(&mut self) -> Result<u64, IoError> {
+        if !self.caps.allow_monotonic {
+            return Err(IoError::CapabilityDenied { capability: "clock.monotonic".into(), target: None });
+        }
+        self.inner.monotonic_ns()
+    }
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError> {
+        if !self.caps.allow_sleep {
+            return Err(IoError::CapabilityDenied { capability: "clock.sleep".into(), target: None });
+        }
+        self.inner.sleep_ms(ms)
+    }
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError> {
+        if !self.caps.allow_all_env && !self.caps.allow_env_vars.iter().any(|k| k == key) {
+            return Err(IoError::CapabilityDenied {
+                capability: "env.get".into(),
+                target: Some(key.into()),
+            });
+        }
+        self.inner.get_env(key)
+    }
+    fn args(&mut self) -> Result<Vec<String>, IoError> {
+        if !self.caps.allow_args {
+            return Err(IoError::CapabilityDenied { capability: "env.args".into(), target: None });
+        }
+        self.inner.args()
+    }
+    fn cwd(&mut self) -> Result<String, IoError> {
+        if !self.caps.allow_cwd {
+            return Err(IoError::CapabilityDenied { capability: "env.cwd".into(), target: None });
+        }
+        self.inner.cwd()
+    }
+    fn exit(&mut self, code: i32) -> Result<(), IoError> {
+        if !self.caps.allow_exit {
+            return Err(IoError::CapabilityDenied { capability: "proc.exit".into(), target: None });
+        }
+        self.inner.exit(code)
+    }
+    fn random_u64(&mut self) -> Result<u64, IoError> {
+        if !self.caps.allow_random {
+            return Err(IoError::CapabilityDenied { capability: "rand".into(), target: None });
+        }
+        self.inner.random_u64()
+    }
+}
+
+// ─── Deterministic In-Memory IO Host ─────────────────────────────────────────
+
+pub struct MemoryIoHost {
+    pub platform: &'static str,
+    pub cwd: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub stdin_lines: Vec<String>,
+    stdin_cursor: usize,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub files: BTreeMap<String, String>,
+    pub dirs: BTreeSet<String>,
+    pub now_ms: u64,
+    pub mono_ns: u64,
+    rng_state: u64,
+}
+
+impl Default for MemoryIoHost {
+    fn default() -> Self {
+        let mut dirs = BTreeSet::new();
+        dirs.insert("/".into());
+        Self {
+            platform: "memory",
+            cwd: "/".into(),
+            args: vec!["disp".into()],
+            env: BTreeMap::new(),
+            stdin_lines: Vec::new(),
+            stdin_cursor: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            files: BTreeMap::new(),
+            dirs,
+            now_ms: 1_700_000_000_000,
+            mono_ns: 0,
+            rng_state: 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+}
+
+impl MemoryIoHost {
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.rng_state = if seed == 0 { 1 } else { seed };
+        self
+    }
+
+    pub fn stdout_text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    fn resolve(&self, p: &str) -> String {
+        let norm = normalize_virtual_path(p);
+        if norm.starts_with('/') {
+            norm
+        } else if self.cwd == "/" {
+            normalize_virtual_path(&format!("/{norm}"))
+        } else {
+            normalize_virtual_path(&format!("{}/{norm}", self.cwd))
+        }
+    }
+
+    fn ensure_ancestors(&mut self, dir: &str) {
+        self.dirs.insert("/".into());
+        let mut cur = String::new();
+        for part in dir.split('/').filter(|s| !s.is_empty()) {
+            cur.push('/');
+            cur.push_str(part);
+            self.dirs.insert(cur.clone());
+        }
+    }
+
+    fn ensure_parents(&mut self, file_path: &str) {
+        if let Some(idx) = file_path.rfind('/') {
+            if idx > 0 {
+                self.ensure_ancestors(&file_path[..idx]);
+            }
+        }
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.rng_state;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.rng_state = if x == 0 { 1 } else { x };
+        x.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+}
+
+impl IoHost for MemoryIoHost {
+    fn platform_name(&self) -> &'static str {
+        self.platform
+    }
+    fn print(&mut self, text: &str) -> Result<(), IoError> {
+        self.stdout.extend_from_slice(text.as_bytes());
+        self.stdout.push(b'\n');
+        Ok(())
+    }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> {
+        self.stderr.extend_from_slice(text.as_bytes());
+        self.stderr.push(b'\n');
+        Ok(())
+    }
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
+        self.stdout.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn read_line(&mut self) -> Result<String, IoError> {
+        if self.stdin_cursor < self.stdin_lines.len() {
+            let s = self.stdin_lines[self.stdin_cursor].clone();
+            self.stdin_cursor += 1;
+            Ok(s)
+        } else {
+            Ok(String::new())
+        }
+    }
+    fn read_stdin_all(&mut self) -> Result<String, IoError> {
+        let rest = self.stdin_lines[self.stdin_cursor..].join("\n");
+        self.stdin_cursor = self.stdin_lines.len();
+        Ok(rest)
+    }
+    fn read_file(&mut self, path: &str) -> Result<String, IoError> {
+        let p = self.resolve(path);
+        self.files.get(&p).cloned().ok_or_else(|| IoError::NotFound(p))
+    }
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
+        let p = self.resolve(path);
+        self.ensure_parents(&p);
+        self.files.insert(p, content.into());
+        Ok(())
+    }
+    fn exists(&mut self, path: &str) -> Result<bool, IoError> {
+        let p = self.resolve(path);
+        Ok(self.files.contains_key(&p) || self.dirs.contains(&p))
+    }
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError> {
+        let p = self.resolve(path);
+        if !self.dirs.contains(&p) {
+            return Err(IoError::NotFound(p));
+        }
+        let prefix = if p == "/" { "/".to_string() } else { format!("{p}/") };
+        let mut names = BTreeSet::new();
+        for k in self.files.keys().chain(self.dirs.iter()) {
+            if let Some(rest) = k.strip_prefix(&prefix) {
+                if !rest.is_empty() && !rest.contains('/') {
+                    names.insert(rest.to_string());
+                }
+            }
+        }
+        Ok(names.into_iter().collect())
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError> {
+        let p = self.resolve(path);
+        self.ensure_ancestors(&p);
+        Ok(())
+    }
+    fn remove(&mut self, path: &str) -> Result<(), IoError> {
+        let p = self.resolve(path);
+        self.files.remove(&p);
+        self.dirs.remove(&p);
+        Ok(())
+    }
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError> {
+        let p = self.resolve(path);
+        if let Some(f) = self.files.get(&p) {
+            Ok(IoFileStat { size: f.len() as u64, is_file: true, is_dir: false })
+        } else if self.dirs.contains(&p) {
+            Ok(IoFileStat { size: 0, is_file: false, is_dir: true })
+        } else {
+            Err(IoError::NotFound(p))
+        }
+    }
+    fn now_ms(&mut self) -> Result<u64, IoError> {
+        Ok(self.now_ms)
+    }
+    fn monotonic_ns(&mut self) -> Result<u64, IoError> {
+        self.mono_ns = self.mono_ns.wrapping_add(1_000);
+        Ok(self.mono_ns)
+    }
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError> {
+        self.now_ms = self.now_ms.saturating_add(ms);
+        self.mono_ns = self.mono_ns.saturating_add(ms.saturating_mul(1_000_000));
+        Ok(())
+    }
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError> {
+        Ok(self.env.get(key).cloned())
+    }
+    fn args(&mut self) -> Result<Vec<String>, IoError> {
+        Ok(self.args.clone())
+    }
+    fn cwd(&mut self) -> Result<String, IoError> {
+        Ok(self.cwd.clone())
+    }
+    fn random_u64(&mut self) -> Result<u64, IoError> {
+        Ok(self.next_u64())
+    }
+}
+
+// ─── Cross-Platform Native OS Host (Linux / macOS / Windows) ─────────────────
+
+pub struct OsIoHost {
+    cwd: PathBuf,
+    args: Vec<String>,
+    start: Instant,
+    rng_state: u64,
+    /// Optional buffered stdin/stdout capture when embedded in tests/N-API.
+    stdin_lines: Option<Vec<String>>,
+    stdin_cursor: usize,
+    pub captured_stdout: Option<Vec<u8>>,
+    pub captured_stderr: Option<Vec<u8>>,
+}
+
+impl OsIoHost {
+    pub fn new(cwd: Option<PathBuf>, capture_stdio: bool, stdin_lines: Option<Vec<String>>) -> Self {
+        let cwd = cwd.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x517c_c1b7_2722_0a95)
+            ^ (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Self {
+            cwd,
+            args: std::env::args().collect(),
+            start: Instant::now(),
+            rng_state: if seed == 0 { 1 } else { seed },
+            stdin_lines,
+            stdin_cursor: 0,
+            captured_stdout: if capture_stdio { Some(Vec::new()) } else { None },
+            captured_stderr: if capture_stdio { Some(Vec::new()) } else { None },
+        }
+    }
+
+    fn abs_path(&self, p: &str) -> PathBuf {
+        let path = Path::new(p);
+        if path.is_absolute() { path.to_path_buf() } else { self.cwd.join(path) }
+    }
+}
+
+impl IoHost for OsIoHost {
+    fn platform_name(&self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            "darwin"
+        } else if cfg!(target_os = "windows") {
+            "win32"
+        } else {
+            "linux"
+        }
+    }
+    fn print(&mut self, text: &str) -> Result<(), IoError> {
+        if let Some(buf) = self.captured_stdout.as_mut() {
+            buf.extend_from_slice(text.as_bytes());
+            buf.push(b'\n');
+            Ok(())
+        } else {
+            let mut out = io::stdout().lock();
+            writeln!(out, "{text}").map_err(|e| IoError::Other(e.to_string()))
+        }
+    }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> {
+        if let Some(buf) = self.captured_stderr.as_mut() {
+            buf.extend_from_slice(text.as_bytes());
+            buf.push(b'\n');
+            Ok(())
+        } else {
+            let mut err = io::stderr().lock();
+            writeln!(err, "{text}").map_err(|e| IoError::Other(e.to_string()))
+        }
+    }
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
+        if let Some(buf) = self.captured_stdout.as_mut() {
+            buf.extend_from_slice(bytes);
+            Ok(bytes.len())
+        } else {
+            let mut out = io::stdout().lock();
+            out.write_all(bytes).map_err(|e| IoError::Other(e.to_string()))?;
+            Ok(bytes.len())
+        }
+    }
+    fn read_line(&mut self) -> Result<String, IoError> {
+        if let Some(lines) = self.stdin_lines.as_ref() {
+            if self.stdin_cursor < lines.len() {
+                let s = lines[self.stdin_cursor].clone();
+                self.stdin_cursor += 1;
+                return Ok(s);
+            }
+            return Ok(String::new());
+        }
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line).map_err(|e| IoError::Other(e.to_string()))?;
+        while line.ends_with('\n') || line.ends_with('\r') {
+            line.pop();
+        }
+        Ok(line)
+    }
+    fn read_stdin_all(&mut self) -> Result<String, IoError> {
+        if let Some(lines) = self.stdin_lines.as_ref() {
+            let rest = lines[self.stdin_cursor..].join("\n");
+            self.stdin_cursor = lines.len();
+            return Ok(rest);
+        }
+        let mut s = String::new();
+        io::stdin().lock().read_to_string(&mut s).map_err(|e| IoError::Other(e.to_string()))?;
+        Ok(s)
+    }
+    fn read_file(&mut self, path: &str) -> Result<String, IoError> {
+        fs::read_to_string(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))
+    }
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
+        let p = self.abs_path(path);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).map_err(|e| IoError::Other(e.to_string()))?;
+        }
+        fs::write(p, content).map_err(|e| IoError::Other(e.to_string()))
+    }
+    fn exists(&mut self, path: &str) -> Result<bool, IoError> {
+        Ok(self.abs_path(path).exists())
+    }
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))? {
+            let e = entry.map_err(|e| IoError::Other(e.to_string()))?;
+            out.push(e.file_name().to_string_lossy().into_owned());
+        }
+        out.sort();
+        Ok(out)
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError> {
+        fs::create_dir_all(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))
+    }
+    fn remove(&mut self, path: &str) -> Result<(), IoError> {
+        let p = self.abs_path(path);
+        if p.is_dir() {
+            fs::remove_dir_all(p).map_err(|e| IoError::Other(e.to_string()))
+        } else {
+            fs::remove_file(p).map_err(|e| IoError::Other(e.to_string()))
+        }
+    }
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError> {
+        let md = fs::metadata(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))?;
+        Ok(IoFileStat { size: md.len(), is_file: md.is_file(), is_dir: md.is_dir() })
+    }
+    fn now_ms(&mut self) -> Result<u64, IoError> {
+        Ok(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
+    }
+    fn monotonic_ns(&mut self) -> Result<u64, IoError> {
+        Ok(self.start.elapsed().as_nanos() as u64)
+    }
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError> {
+        std::thread::sleep(Duration::from_millis(ms));
+        Ok(())
+    }
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError> {
+        Ok(std::env::var(key).ok())
+    }
+    fn args(&mut self) -> Result<Vec<String>, IoError> {
+        Ok(self.args.clone())
+    }
+    fn cwd(&mut self) -> Result<String, IoError> {
+        Ok(self.cwd.to_string_lossy().into_owned())
+    }
+    fn random_u64(&mut self) -> Result<u64, IoError> {
+        // SplitMix64 stepped with monotonic jitter (no external rand crate required).
+        let mut z = self.rng_state.wrapping_add(0x9e37_79b9_7f4a_7c15) ^ self.start.elapsed().as_nanos() as u64;
+        self.rng_state = z;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        Ok(z ^ (z >> 31))
+    }
+}
+
+// ─── Deterministic Record & Replay Trace Wrappers ────────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IoTraceRecord {
+    pub op: String,
+    pub arg: String,
+    pub response: String,
+}
+
+pub struct RecordingIoHost<H: IoHost> {
+    pub inner: H,
+    pub trace: Vec<IoTraceRecord>,
+}
+
+impl<H: IoHost> RecordingIoHost<H> {
+    pub fn new(inner: H) -> Self {
+        Self { inner, trace: Vec::new() }
+    }
+    fn push(&mut self, op: &str, arg: impl Into<String>, response: impl Into<String>) {
+        self.trace.push(IoTraceRecord { op: op.into(), arg: arg.into(), response: response.into() });
+    }
+}
+
+impl<H: IoHost> IoHost for RecordingIoHost<H> {
+    fn platform_name(&self) -> &'static str { self.inner.platform_name() }
+    fn print(&mut self, text: &str) -> Result<(), IoError> {
+        self.inner.print(text)?;
+        self.push("IO/print", text, "");
+        Ok(())
+    }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> {
+        self.inner.eprint(text)?;
+        self.push("IO/eprint", text, "");
+        Ok(())
+    }
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
+        let n = self.inner.write_stdout(bytes)?;
+        self.push("IO/write_stdout", String::from_utf8_lossy(bytes), n.to_string());
+        Ok(n)
+    }
+    fn read_line(&mut self) -> Result<String, IoError> {
+        let s = self.inner.read_line()?;
+        self.push("IO/read_line", "", &s);
+        Ok(s)
+    }
+    fn read_stdin_all(&mut self) -> Result<String, IoError> {
+        let s = self.inner.read_stdin_all()?;
+        self.push("IO/read_all", "", &s);
+        Ok(s)
+    }
+    fn read_file(&mut self, path: &str) -> Result<String, IoError> {
+        let s = self.inner.read_file(path)?;
+        self.push("FS/read_file", path, &s);
+        Ok(s)
+    }
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
+        self.inner.write_file(path, content)?;
+        self.push("FS/write_file", format!("{path}\0{content}"), "");
+        Ok(())
+    }
+    fn exists(&mut self, path: &str) -> Result<bool, IoError> {
+        let b = self.inner.exists(path)?;
+        self.push("FS/exists", path, if b { "1" } else { "0" });
+        Ok(b)
+    }
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError> {
+        let xs = self.inner.list_dir(path)?;
+        self.push("FS/list_dir", path, xs.join("\0"));
+        Ok(xs)
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError> {
+        self.inner.mkdir(path)?;
+        self.push("FS/mkdir", path, "");
+        Ok(())
+    }
+    fn remove(&mut self, path: &str) -> Result<(), IoError> {
+        self.inner.remove(path)?;
+        self.push("FS/remove", path, "");
+        Ok(())
+    }
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError> {
+        let st = self.inner.stat(path)?;
+        self.push("FS/stat", path, format!("{}:{}:{}", st.size, st.is_file as u8, st.is_dir as u8));
+        Ok(st)
+    }
+    fn now_ms(&mut self) -> Result<u64, IoError> {
+        let v = self.inner.now_ms()?;
+        self.push("Clock/now_ms", "", v.to_string());
+        Ok(v)
+    }
+    fn monotonic_ns(&mut self) -> Result<u64, IoError> {
+        let v = self.inner.monotonic_ns()?;
+        self.push("Clock/monotonic_ns", "", v.to_string());
+        Ok(v)
+    }
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError> {
+        self.inner.sleep_ms(ms)?;
+        self.push("Clock/sleep_ms", ms.to_string(), "");
+        Ok(())
+    }
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError> {
+        let v = self.inner.get_env(key)?;
+        self.push("Env/get", key, match &v { Some(s) => format!("S:{s}"), None => "N".into() });
+        Ok(v)
+    }
+    fn args(&mut self) -> Result<Vec<String>, IoError> {
+        let xs = self.inner.args()?;
+        self.push("Env/args", "", xs.join("\0"));
+        Ok(xs)
+    }
+    fn cwd(&mut self) -> Result<String, IoError> {
+        let s = self.inner.cwd()?;
+        self.push("Env/cwd", "", &s);
+        Ok(s)
+    }
+    fn exit(&mut self, code: i32) -> Result<(), IoError> {
+        self.push("Proc/exit", code.to_string(), "");
+        Err(IoError::Exit(code))
+    }
+    fn random_u64(&mut self) -> Result<u64, IoError> {
+        let v = self.inner.random_u64()?;
+        self.push("Rand/u64", "", v.to_string());
+        Ok(v)
+    }
+}
+
+pub struct ReplayIoHost {
+    platform: &'static str,
+    trace: Vec<IoTraceRecord>,
+    cursor: usize,
+}
+
+impl ReplayIoHost {
+    pub fn new(trace: Vec<IoTraceRecord>, platform: &'static str) -> Self {
+        Self { platform, trace, cursor: 0 }
+    }
+    pub fn remaining(&self) -> usize {
+        self.trace.len().saturating_sub(self.cursor)
+    }
+    fn expect(&mut self, op: &str, arg: &str) -> Result<String, IoError> {
+        let rec = self.trace.get(self.cursor).ok_or_else(|| {
+            IoError::Divergence(format!("unexpected op {op} after end of trace"))
+        })?;
+        if rec.op != op || rec.arg != arg {
+            return Err(IoError::Divergence(format!(
+                "step {}: expected ({}, {:?}), got ({}, {:?})",
+                self.cursor, rec.op, rec.arg, op, arg
+            )));
+        }
+        let resp = rec.response.clone();
+        self.cursor += 1;
+        Ok(resp)
+    }
+}
+
+impl IoHost for ReplayIoHost {
+    fn platform_name(&self) -> &'static str { self.platform }
+    fn print(&mut self, text: &str) -> Result<(), IoError> { self.expect("IO/print", text)?; Ok(()) }
+    fn eprint(&mut self, text: &str) -> Result<(), IoError> { self.expect("IO/eprint", text)?; Ok(()) }
+    fn write_stdout(&mut self, bytes: &[u8]) -> Result<usize, IoError> {
+        let r = self.expect("IO/write_stdout", &String::from_utf8_lossy(bytes))?;
+        Ok(r.parse().unwrap_or(bytes.len()))
+    }
+    fn read_line(&mut self) -> Result<String, IoError> { self.expect("IO/read_line", "") }
+    fn read_stdin_all(&mut self) -> Result<String, IoError> { self.expect("IO/read_all", "") }
+    fn read_file(&mut self, path: &str) -> Result<String, IoError> { self.expect("FS/read_file", path) }
+    fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
+        self.expect("FS/write_file", &format!("{path}\0{content}"))?;
+        Ok(())
+    }
+    fn exists(&mut self, path: &str) -> Result<bool, IoError> {
+        Ok(self.expect("FS/exists", path)? == "1")
+    }
+    fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError> {
+        let r = self.expect("FS/list_dir", path)?;
+        Ok(if r.is_empty() { Vec::new() } else { r.split('\0').map(String::from).collect() })
+    }
+    fn mkdir(&mut self, path: &str) -> Result<(), IoError> { self.expect("FS/mkdir", path)?; Ok(()) }
+    fn remove(&mut self, path: &str) -> Result<(), IoError> { self.expect("FS/remove", path)?; Ok(()) }
+    fn stat(&mut self, path: &str) -> Result<IoFileStat, IoError> {
+        let r = self.expect("FS/stat", path)?;
+        let parts: Vec<&str> = r.split(':').collect();
+        Ok(IoFileStat {
+            size: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            is_file: parts.get(1) == Some(&"1"),
+            is_dir: parts.get(2) == Some(&"1"),
+        })
+    }
+    fn now_ms(&mut self) -> Result<u64, IoError> {
+        Ok(self.expect("Clock/now_ms", "")?.parse().unwrap_or(0))
+    }
+    fn monotonic_ns(&mut self) -> Result<u64, IoError> {
+        Ok(self.expect("Clock/monotonic_ns", "")?.parse().unwrap_or(0))
+    }
+    fn sleep_ms(&mut self, ms: u64) -> Result<(), IoError> {
+        self.expect("Clock/sleep_ms", &ms.to_string())?;
+        Ok(())
+    }
+    fn get_env(&mut self, key: &str) -> Result<Option<String>, IoError> {
+        let r = self.expect("Env/get", key)?;
+        Ok(r.strip_prefix("S:").map(String::from))
+    }
+    fn args(&mut self) -> Result<Vec<String>, IoError> {
+        let r = self.expect("Env/args", "")?;
+        Ok(if r.is_empty() { Vec::new() } else { r.split('\0').map(String::from).collect() })
+    }
+    fn cwd(&mut self) -> Result<String, IoError> { self.expect("Env/cwd", "") }
+    fn exit(&mut self, code: i32) -> Result<(), IoError> {
+        self.expect("Proc/exit", &code.to_string())?;
+        Err(IoError::Exit(code))
+    }
+    fn random_u64(&mut self) -> Result<u64, IoError> {
+        Ok(self.expect("Rand/u64", "")?.parse().unwrap_or(0))
+    }
+}
+
+// ─── Native Arena Disp-Tree Codec & Eff Executor ─────────────────────────────
+
+/// Outcome of executing a Disp `Eff` tree directly inside Rust's [`Arena`].
+#[derive(Clone, Debug)]
+pub struct DispIoExecResult {
+    pub performed: u64,
+    pub exit_tree: u32,
+    pub exit_code: i32,
+}
+
+impl Arena {
+    /// Encode a canonical Disp unary `Nat` (`0 = leaf`, `succ(n) = fork(leaf, n)`).
+    pub(crate) fn encode_disp_nat(&mut self, n: u64) -> u32 {
+        if n > 1_000_000 {
+            return self.encode_disp_string(&n.to_string());
+        }
+        let mut cur = LEAF_ID;
+        for _ in 0..n {
+            cur = self.fork(LEAF_ID, cur);
+        }
+        cur
+    }
+
+    /// Decode a Disp `Nat` (or decimal string fallback for large ints).
+    pub(crate) fn decode_disp_nat(&self, t: u32) -> u64 {
+        let mut cur = t;
+        let mut n = 0u64;
+        for _ in 0..1_000_000 {
+            match self.node(cur) {
+                Node::Leaf => return n,
+                Node::Fork(l, r) if l == LEAF_ID => {
+                    n += 1;
+                    cur = r;
+                }
+                _ => {
+                    if let Some(s) = self.decode_disp_string(t) {
+                        if let Ok(parsed) = s.parse::<u64>() {
+                            return parsed;
+                        }
+                    }
+                    return n;
+                }
+            }
+        }
+        n
+    }
+
+    /// Encode a UTF-8 string as a Disp cons-list of codepoint Nats (matches `src/elab/literals.ts`).
+    pub(crate) fn encode_disp_string(&mut self, s: &str) -> u32 {
+        let codes: Vec<u32> = s.chars().map(|c| c as u32).collect();
+        let mut cur = LEAF_ID;
+        for &cp in codes.iter().rev() {
+            let nat = self.encode_disp_nat(cp as u64);
+            cur = self.fork(nat, cur);
+        }
+        cur
+    }
+
+    /// Decode a Disp string tree (cons-list of codepoint Nats) back into a Rust `String`.
+    pub(crate) fn decode_disp_string(&self, t: u32) -> Option<String> {
+        let mut cur = t;
+        let mut out = String::new();
+        for _ in 0..4_000_000 {
+            match self.node(cur) {
+                Node::Leaf => return Some(out),
+                Node::Fork(head, tail) => {
+                    // Decode codepoint nat strictly
+                    let mut cp = 0u32;
+                    let mut nc = head;
+                    loop {
+                        match self.node(nc) {
+                            Node::Leaf => break,
+                            Node::Fork(l, r) if l == LEAF_ID => {
+                                cp = cp.checked_add(1)?;
+                                if cp > 0x10_FFFF {
+                                    return None;
+                                }
+                                nc = r;
+                            }
+                            _ => return None,
+                        }
+                    }
+                    out.push(char::from_u32(cp)?);
+                    cur = tail;
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn encode_disp_list(&mut self, items: &[u32]) -> u32 {
+        let mut cur = LEAF_ID;
+        for &it in items.iter().rev() {
+            cur = self.fork(it, cur);
+        }
+        cur
+    }
+
+    fn encode_disp_bool(&mut self, b: bool) -> u32 {
+        if b { LEAF_ID } else { self.stem(LEAF_ID) }
+    }
+
+    fn encode_disp_ok(&mut self, v: u32) -> u32 {
+        let tag = self.encode_disp_string("Ok");
+        self.fork(tag, v)
+    }
+
+    fn encode_disp_err(&mut self, msg: &str) -> u32 {
+        let tag = self.encode_disp_string("Err");
+        let m = self.encode_disp_string(msg);
+        self.fork(tag, m)
+    }
+
+    /// Execute a Disp `Eff` computation tree (`Pure(v)` | `Op(pair(eff, op), pair(arg, k))`)
+    /// directly inside Rust's `Arena` against any [`IoHost`].
+    pub fn exec_disp_io<H: IoHost>(
+        &mut self,
+        root: u32,
+        host: &mut H,
+        max_ops: u64,
+        step_budget: i64,
+    ) -> Result<DispIoExecResult, IoError> {
+        let str_pure = self.encode_disp_string("Pure");
+        let str_op = self.encode_disp_string("Op");
+        let unit = self.fork(LEAF_ID, LEAF_ID);
+        let acc_label = {
+            let lbl = self.encode_disp_string("label");
+            self.fork(lbl, LEAF_ID)
+        };
+
+        let mut cur = root;
+        let mut performed = 0u64;
+        let mut budget = step_budget;
+
+        loop {
+            let Node::Fork(tag, payload) = self.node(cur) else {
+                return Err(IoError::Other("io-executor: program node is not Pure/Op".into()));
+            };
+            if tag == str_pure {
+                return Ok(DispIoExecResult { performed, exit_tree: payload, exit_code: 0 });
+            }
+            if tag != str_op {
+                return Err(IoError::Other("io-executor: unknown Eff tag".into()));
+            }
+            if performed >= max_ops {
+                return Err(IoError::Other(format!("io-executor: exceeded max_ops ({max_ops})")));
+            }
+
+            let Node::Fork(op_node, rest) = self.node(payload) else {
+                return Err(IoError::Other("io-executor: malformed Op node".into()));
+            };
+            let Node::Fork(arg, k) = self.node(rest) else {
+                return Err(IoError::Other("io-executor: malformed Op arg/continuation".into()));
+            };
+
+            // Decode `(eff, op)` directly or via record accessor `op_node.label`
+            let (eff, op) = match self.node(op_node) {
+                Node::Fork(el, ol) => match (self.decode_disp_string(el), self.decode_disp_string(ol)) {
+                    (Some(e), Some(o)) if !e.is_empty() && !o.is_empty() => (e, o),
+                    _ => {
+                        let lbl = self
+                            .reduce(op_node, acc_label, &mut budget)
+                            .map_err(|_| IoError::Other("io-executor: budget/loop reading op.label".into()))?;
+                        let Node::Fork(l, r) = self.node(lbl) else {
+                            return Err(IoError::Other("io-executor: unreadable op.label".into()));
+                        };
+                        (
+                            self.decode_disp_string(l).ok_or_else(|| IoError::Other("bad eff label".into()))?,
+                            self.decode_disp_string(r).ok_or_else(|| IoError::Other("bad op label".into()))?,
+                        )
+                    }
+                },
+                _ => return Err(IoError::Other("io-executor: unreadable op node".into())),
+            };
+
+            let resp_res: Result<u32, IoError> = match (eff.as_str(), op.as_str()) {
+                // Stdio
+                ("IO", "print") => {
+                    let s = self.decode_disp_string(arg).unwrap_or_default();
+                    host.print(&s).map(|()| unit)
+                }
+                ("IO", "eprint") => {
+                    let s = self.decode_disp_string(arg).unwrap_or_default();
+                    host.eprint(&s).map(|()| unit)
+                }
+                ("IO", "write_stdout") => {
+                    let s = self.decode_disp_string(arg).unwrap_or_default();
+                    host.write_stdout(s.as_bytes()).map(|n| self.encode_disp_nat(n as u64))
+                }
+                ("IO", "read_line") => host.read_line().map(|s| self.encode_disp_string(&s)),
+                ("IO", "read_all") => host.read_stdin_all().map(|s| self.encode_disp_string(&s)),
+
+                // Filesystem
+                ("FS", "read_file") => {
+                    let p = self.decode_disp_string(arg).unwrap_or_default();
+                    match host.read_file(&p) {
+                        Ok(s) => {
+                            let st = self.encode_disp_string(&s);
+                            Ok(self.encode_disp_ok(st))
+                        }
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
+                ("FS", "write_file") => {
+                    let Node::Fork(p_h, c_h) = self.node(arg) else {
+                        return Err(IoError::Other("FS/write_file expects pair(path, content)".into()));
+                    };
+                    let p = self.decode_disp_string(p_h).unwrap_or_default();
+                    let c = self.decode_disp_string(c_h).unwrap_or_default();
+                    match host.write_file(&p, &c) {
+                        Ok(()) => Ok(self.encode_disp_ok(unit)),
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
+                ("FS", "exists") => {
+                    let p = self.decode_disp_string(arg).unwrap_or_default();
+                    host.exists(&p).map(|b| self.encode_disp_bool(b))
+                }
+                ("FS", "list_dir") => {
+                    let p = self.decode_disp_string(arg).unwrap_or_default();
+                    match host.list_dir(&p) {
+                        Ok(xs) => {
+                            let handles: Vec<u32> = xs.iter().map(|s| self.encode_disp_string(s)).collect();
+                            let list = self.encode_disp_list(&handles);
+                            Ok(self.encode_disp_ok(list))
+                        }
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
+                ("FS", "mkdir") => {
+                    let p = self.decode_disp_string(arg).unwrap_or_default();
+                    match host.mkdir(&p) {
+                        Ok(()) => Ok(self.encode_disp_ok(unit)),
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
+                ("FS", "remove") => {
+                    let p = self.decode_disp_string(arg).unwrap_or_default();
+                    match host.remove(&p) {
+                        Ok(()) => Ok(self.encode_disp_ok(unit)),
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
+
+                // Clock
+                ("Clock", "now_ms") => host.now_ms().map(|ms| self.encode_disp_string(&ms.to_string())),
+                ("Clock", "monotonic_ns") => host.monotonic_ns().map(|ns| self.encode_disp_string(&ns.to_string())),
+                ("Clock", "sleep_ms") => {
+                    let ms = self.decode_disp_nat(arg);
+                    host.sleep_ms(ms).map(|()| unit)
+                }
+
+                // Environment & Process
+                ("Env", "get") => {
+                    let key = self.decode_disp_string(arg).unwrap_or_default();
+                    host.get_env(&key).map(|opt| match opt {
+                        Some(v) => {
+                            let st = self.encode_disp_string("Some");
+                            let sv = self.encode_disp_string(&v);
+                            self.fork(st, sv)
+                        }
+                        None => {
+                            let nt = self.encode_disp_string("None");
+                            self.fork(nt, LEAF_ID)
+                        }
+                    })
+                }
+                ("Env", "args") => host.args().map(|xs| {
+                    let hs: Vec<u32> = xs.iter().map(|s| self.encode_disp_string(s)).collect();
+                    self.encode_disp_list(&hs)
+                }),
+                ("Env", "cwd") => host.cwd().map(|s| self.encode_disp_string(&s)),
+                ("Env", "platform") => Ok(self.encode_disp_string(host.platform_name())),
+                ("Proc", "exit") => {
+                    let code = self.decode_disp_nat(arg) as i32;
+                    host.exit(code).map(|()| unit)
+                }
+
+                // Randomness
+                ("Rand", "u64") => host.random_u64().map(|v| self.encode_disp_string(&v.to_string())),
+
+                _ => Err(IoError::Other(format!("io-executor: no handler for {eff}/{op}"))),
+            };
+
+            let resp = match resp_res {
+                Ok(r) => r,
+                Err(IoError::Exit(code)) => {
+                    let exit_tree = self.encode_disp_nat(code.max(0) as u64);
+                    return Ok(DispIoExecResult {
+                        performed: performed + 1,
+                        exit_tree,
+                        exit_code: code,
+                    });
+                }
+                Err(e) => return Err(e),
+            };
+
+            performed += 1;
+            cur = self
+                .reduce(k, resp, &mut budget)
+                .map_err(|_| IoError::Other("io-executor: budget exhausted or loop in continuation".into()))?;
+        }
+    }
+}

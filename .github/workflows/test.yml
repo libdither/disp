@@ -184,6 +184,8 @@ jobs:
           npm test -- --no-file-parallelism
           test/eval-wasm-eval.test.ts
           test/clbg-simd.test.ts
+          test/clbg-mt.test.ts
+          test/flywheel-upgrades.test.ts
           test/flywheel-f0.test.ts
           test/run-defaults.test.ts
           test/native-frontend.test.ts

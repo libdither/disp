@@ -259,6 +259,38 @@ impl<V: Val> Machine<'_, V> {
                 let va = self.vreg_get(*src);
                 self.vregs_mut()[*dst as usize] = op.eval(va);
             }
+            WInstr::AtomicLoad(off) => {
+                let addr = self.pop_word()?;
+                let i = self.access(addr, *off)?;
+                let w = self.mem[i].as_word(&mut self.arena)?;
+                self.stack.push(V::word(w));
+            }
+            WInstr::AtomicStore(off) => {
+                let val = self.pop_word()?;
+                let addr = self.pop_word()?;
+                let i = self.access(addr, *off)?;
+                self.mem[i] = V::word(val);
+            }
+            WInstr::AtomicRmw { op, off } => {
+                let val = self.pop_word()?;
+                let addr = self.pop_word()?;
+                let i = self.access(addr, *off)?;
+                let old = self.mem[i].as_word(&mut self.arena)?;
+                self.mem[i] = V::word(op.eval(old, val));
+                self.stack.push(V::word(old));
+            }
+            WInstr::AtomicCmpxchg(off) => {
+                let replacement = self.pop_word()?;
+                let expected = self.pop_word()?;
+                let addr = self.pop_word()?;
+                let i = self.access(addr, *off)?;
+                let old = self.mem[i].as_word(&mut self.arena)?;
+                if old == expected {
+                    self.mem[i] = V::word(replacement);
+                }
+                self.stack.push(V::word(old));
+            }
+            WInstr::AtomicFence => {}
             WInstr::VBitmask { wide, reg } => {
                 let v = self.vreg_get(*reg);
                 let mask = if *wide {
@@ -334,6 +366,11 @@ impl<V: Val> Machine<'_, V> {
                 WInstr::Un(_)
                 | WInstr::Load8U(_)
                 | WInstr::Store8(_)
+                | WInstr::AtomicLoad(_)
+                | WInstr::AtomicStore(_)
+                | WInstr::AtomicRmw { .. }
+                | WInstr::AtomicCmpxchg(_)
+                | WInstr::AtomicFence
                 | WInstr::VLoad { .. }
                 | WInstr::VStore { .. }
                 | WInstr::VSplatF64(_)

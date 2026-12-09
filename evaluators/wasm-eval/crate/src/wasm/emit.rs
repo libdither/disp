@@ -16,7 +16,7 @@
 
 use super::grade::MAX_CALL_DEPTH;
 use super::lower::{lower, lower_module, LInstr};
-use super::{BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
+use super::{AtomicRmwOp, BinOp, UnaryOp, VBinOp, VUnOp, WFunc, WModule, WStatus, NUM_VREGS};
 use crate::arena::LEAF_ID;
 
 const I32: u8 = 0x7f;
@@ -93,6 +93,7 @@ mod op {
     pub const F64_REINTERPRET_I64: u8 = 0xbf;
     pub const FC_PREFIX: u8 = 0xfc;
     pub const SIMD_PREFIX: u8 = 0xfd;
+    pub const ATOMIC_PREFIX: u8 = 0xfe;
 }
 
 fn uleb(out: &mut Vec<u8>, mut v: u64) {
@@ -420,6 +421,48 @@ impl Code {
                         uleb(&mut self.out, *off);
                     }
                 }
+                LInstr::AtomicLoad { dst, addr, off } => {
+                    if self.address(*addr, *off) {
+                        self.out.extend([op::ATOMIC_PREFIX, 0x11]); // i64.atomic.load
+                        self.memarg(*off);
+                        self.set(self.slot(*dst));
+                    }
+                }
+                LInstr::AtomicStore { addr, val, off } => {
+                    if self.address(*addr, *off) {
+                        self.get(self.slot(*val));
+                        self.out.extend([op::ATOMIC_PREFIX, 0x18]); // i64.atomic.store
+                        self.memarg(*off);
+                    }
+                }
+                LInstr::AtomicRmw { op, dst, addr, val, off } => {
+                    if self.address(*addr, *off) {
+                        self.get(self.slot(*val));
+                        let subop = match op {
+                            AtomicRmwOp::Add => 0x1f,  // i64.atomic.rmw.add
+                            AtomicRmwOp::Sub => 0x26,  // i64.atomic.rmw.sub
+                            AtomicRmwOp::And => 0x2d,  // i64.atomic.rmw.and
+                            AtomicRmwOp::Or => 0x34,   // i64.atomic.rmw.or
+                            AtomicRmwOp::Xor => 0x3b,  // i64.atomic.rmw.xor
+                            AtomicRmwOp::Xchg => 0x42, // i64.atomic.rmw.xchg
+                        };
+                        self.out.extend([op::ATOMIC_PREFIX, subop]);
+                        self.memarg(*off);
+                        self.set(self.slot(*dst));
+                    }
+                }
+                LInstr::AtomicCmpxchg { dst, addr, expected, replacement, off } => {
+                    if self.address(*addr, *off) {
+                        self.get(self.slot(*expected));
+                        self.get(self.slot(*replacement));
+                        self.out.extend([op::ATOMIC_PREFIX, 0x49]); // i64.atomic.rmw.cmpxchg
+                        self.memarg(*off);
+                        self.set(self.slot(*dst));
+                    }
+                }
+                LInstr::AtomicFence => {
+                    self.out.extend([op::ATOMIC_PREFIX, 0x03, 0x00]); // atomic.fence
+                }
                 LInstr::VLoad { reg, addr, off } => {
                     if self.address_v128(*addr, *off) {
                         self.simd(0x00); // v128.load
@@ -711,6 +754,128 @@ pub fn emit_wasm_bytes(f: &WFunc) -> Result<Vec<u8>, String> {
     if fill {
         section(&mut out, 8, &[fill_idx]);
     }
+    section(&mut out, 10, &codes);
+    Ok(out)
+}
+
+/// Emit a WebAssembly Threads (`0xfe` + shared memory) module importing `("env", "memory")`
+/// with shared limits (`flags = 0x03`, `min`, `max` pages) so Node `worker_threads` and
+/// browsers can share one `WebAssembly.Memory({ initial, maximum, shared: true })` across threads.
+pub fn emit_module_shared_bytes(m: &WModule, max_pages: Option<u32>) -> Result<Vec<u8>, String> {
+    let lm = lower_module(m)?;
+    if lm.tree_ops || lm.is_tree {
+        return Err("shared-memory Wasm threads modules do not support arena tree ops".into());
+    }
+    let ef = lm.entry_fn();
+    let mem_words = ef.mem_words.max(1);
+    let mem_bytes = mem_words as u64 * 8;
+    if mem_bytes > u32::MAX as u64 {
+        return Err("memory too large for wasm32".into());
+    }
+    let min_pages = mem_bytes.div_ceil(PAGE_BYTES).max(1);
+    let max_p = max_pages.map(|p| (p as u64).max(min_pages)).unwrap_or(min_pages.max(16));
+
+    let n_fns = lm.fns.len() as u32;
+    let t_status = n_fns;
+
+    let mut types = Vec::new();
+    uleb(&mut types, n_fns as u64 + 1);
+    for lf in &lm.fns {
+        types.push(0x60);
+        uleb(&mut types, lf.arity as u64);
+        types.extend(std::iter::repeat_n(I64, lf.arity as usize));
+        types.extend([1, I64]);
+    }
+    types.extend([0x60, 0, 1, I32]); // status: () -> i32
+
+    // Import shared memory: ("env", "memory", kind=0x02, limits=0x03 [shared + max], min, max)
+    let mut imports = Vec::new();
+    uleb(&mut imports, 1);
+    name(&mut imports, "env");
+    name(&mut imports, "memory");
+    imports.extend([0x02, 0x03]);
+    uleb(&mut imports, min_pages);
+    uleb(&mut imports, max_p);
+
+    let n_defined = n_fns + 2;
+    let mut funcs = Vec::new();
+    uleb(&mut funcs, n_defined as u64);
+    for i in 0..n_fns {
+        uleb(&mut funcs, i as u64);
+    }
+    uleb(&mut funcs, lm.entry as u64); // run wrapper
+    uleb(&mut funcs, t_status as u64); // status
+    let run_idx = n_fns;
+    let status_idx = run_idx + 1;
+
+    // Thread-local per-instance globals: status (0) and call depth (1).
+    let globals = [2u8, I32, 0x01, op::I32_CONST, 0, op::END, I32, 0x01, op::I32_CONST, 0, op::END];
+
+    let mut exports = Vec::new();
+    uleb(&mut exports, 2);
+    name(&mut exports, "run");
+    exports.push(0x00);
+    uleb(&mut exports, run_idx as u64);
+    name(&mut exports, "status");
+    exports.push(0x00);
+    uleb(&mut exports, status_idx as u64);
+
+    let mut codes = Vec::new();
+    uleb(&mut codes, n_defined as u64);
+    for lf in &lm.fns {
+        let mut code = Code {
+            out: Vec::new(),
+            slot0: lf.locals,
+            vreg0: lf.locals + lf.slots,
+            mem_words: ef.mem_words as u64,
+            call_base: 0,
+            track_depth: lm.has_calls,
+        };
+        let extra = (lf.locals - lf.arity) as u64 + lf.slots as u64;
+        let groups = (extra > 0) as u64 + (lf.simd_ops as u64);
+        uleb(&mut code.out, groups);
+        if extra > 0 {
+            uleb(&mut code.out, extra);
+            code.out.push(I64);
+        }
+        if lf.simd_ops {
+            uleb(&mut code.out, NUM_VREGS as u64);
+            code.out.push(V128);
+        }
+        if lm.has_calls {
+            code.out.extend([op::GLOBAL_GET, 1, op::I32_CONST]);
+            sleb(&mut code.out, MAX_CALL_DEPTH as i64);
+            code.out.push(op::I32_GE_U);
+            code.exit_if(WStatus::Trap);
+            code.out.extend([op::GLOBAL_GET, 1, op::I32_CONST, 1, op::I32_ADD, op::GLOBAL_SET, 1]);
+        }
+        code.list(&lf.body);
+        code.out.extend([op::UNREACHABLE, op::END]);
+        uleb(&mut codes, code.out.len() as u64);
+        codes.extend_from_slice(&code.out);
+    }
+
+    let mut run_body = vec![0u8, op::I32_CONST, 0, op::GLOBAL_SET, 0, op::I32_CONST, 0, op::GLOBAL_SET, 1];
+    for i in 0..ef.arity {
+        run_body.push(op::LOCAL_GET);
+        uleb(&mut run_body, i as u64);
+    }
+    run_body.push(op::CALL);
+    uleb(&mut run_body, lm.entry as u64);
+    run_body.push(op::END);
+    uleb(&mut codes, run_body.len() as u64);
+    codes.extend_from_slice(&run_body);
+
+    let status_body = [0u8, op::GLOBAL_GET, 0, op::END];
+    uleb(&mut codes, status_body.len() as u64);
+    codes.extend_from_slice(&status_body);
+
+    let mut out = b"\0asm\x01\0\0\0".to_vec();
+    section(&mut out, 1, &types);
+    section(&mut out, 2, &imports);
+    section(&mut out, 3, &funcs);
+    section(&mut out, 6, &globals);
+    section(&mut out, 7, &exports);
     section(&mut out, 10, &codes);
     Ok(out)
 }
