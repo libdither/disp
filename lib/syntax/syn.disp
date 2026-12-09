@@ -187,6 +187,10 @@ raw export Enum.new("Syn", {Self} => <
 	Local : [Tree -> Tree, Self]
 	Delim : [Str, Self, Str]
 	Sync  : [Str, Self]
+	Build : [Str, Self]
+	NoNewline : [Self]
+	PeekBalanced : [Str, Str, Str, Self]
+	OptLit : [Str, Bool]
 	Op1   : [Str, Self]
 	Op2   : [Str, Self, Self]
 	Op3   : [Str, Self, Self, Self]
@@ -223,6 +227,10 @@ raw handle1 : {tag : Str, rw : Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Local(f, x) => Syn.Local(f, go(x))
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
+			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.NoNewline(x) => Syn.NoNewline(go(x))
+			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
+			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
 			Syn.Op1(t_name, x) => {
 				let x2 := go(x)
 				if (t_name == tag) { rw(x2) } else { Syn.Op1(t_name, x2) }
@@ -245,6 +253,10 @@ raw handle2 : {tag : Str, rw : Syn -> Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Local(f, x) => Syn.Local(f, go(x))
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
+			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.NoNewline(x) => Syn.NoNewline(go(x))
+			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
+			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
 			Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
 			Syn.Op2(t_name, a, b) => {
 				let a2 := go(a)
@@ -268,6 +280,10 @@ raw handle3 : {tag : Str, rw : Syn -> Syn -> Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Local(f, x) => Syn.Local(f, go(x))
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
+			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.NoNewline(x) => Syn.NoNewline(go(x))
+			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
+			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
 			Syn.Op1(t_name, x) => Syn.Op1(t_name, go(x))
 			Syn.Op2(t_name, a, b) => Syn.Op2(t_name, go(a), go(b))
 			Syn.Op3(t_name, a, b, c) => {
@@ -293,6 +309,10 @@ raw escape_unhandled : {cmt : Str} -> Syn -> Syn :=>
 			Syn.Local(f, x) => Syn.Local(f, go(x))
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
+			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.NoNewline(x) => Syn.NoNewline(go(x))
+			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
+			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
 			Syn.Op1(_t, _x) => Syn.Tok("escape")
 			Syn.Op2(_t, _a, _b) => Syn.Tok("escape")
 			Syn.Op3(_t, _a, _b, _c) => Syn.Tok("escape")
@@ -321,6 +341,7 @@ raw export Record.new("ParseAlg") {
 	local    : (Tree -> Tree) -> Tree -> Tree
 	delim    : Str -> Syn -> Str -> Tree -> Tree
 	sync     : Str -> Syn -> Tree -> Tree
+	opt_lit  : Str -> Tree
 	fail     : Tree
 }
 
@@ -339,6 +360,10 @@ raw eval_syn : {alg : ParseAlg} -> Syn -> Tree :=>
 			Syn.Local(f, x) => alg.local(f, go(x))
 			Syn.Delim(l, x, r) => alg.delim(l, x, r, go(x))
 			Syn.Sync(slot, x) => alg.sync(slot, x, go(x))
+			Syn.Build(_ctor, x) => go(x)
+			Syn.NoNewline(x) => go(x)
+			Syn.PeekBalanced(_o, _c, _f, x) => go(x)
+			Syn.OptLit(txt, _pd) => alg.opt_lit(txt)
 			Syn.Op1(_t, _x) => alg.fail
 			Syn.Op2(_t, _a, _b) => alg.fail
 			Syn.Op3(_t, _a, _b, _c) => alg.fail
