@@ -48,7 +48,7 @@ raw let is_kw  := {toks, txt} => not(at_eof(toks)) && tk_k(toks.head) == "id" &&
 /// Canonical Disp lexer table compiled via `lib/syntax/vm.disp:vm_compile_grammar`.
 raw disp_lex_table :: Tree := vm_compile_grammar(
 	[],
-	[":=>", "::", ":=", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "|>"],
+	[":=>", "::", ":=", "=>", "->", "<-", "<->", "==", "!=", "<=", ">=", "&&", "||", "|>"],
 	"//",
 	"/*",
 	"*/"
@@ -200,7 +200,7 @@ raw let rec last_dot_seg := {xs} =>
 	if (xs.tail.is_nil) { xs.head } else { last_dot_seg(xs.tail) }
 
 /// Parse a pattern (`_`, `Leaf`, `Stem(v)`, `Fork(l, r)`, `Tag`, `Mod.Tag(a, b, ...)`).
-/// Returns `Ok(pair(pair(pat_name, opt_binders), rem_toks))`.
+/// Returns `Ok(pair(pair(pair(full_name, short_name), opt_binders), rem_toks))`.
 raw let parse_pat := {toks} =>
 	if (peek_k(toks) != "id") { pair("Err", "expected pattern name") }
 	else {
@@ -209,31 +209,33 @@ raw let parse_pat := {toks} =>
 		else {
 			let (raw_nm, t1) := rn.snd
 			let short_nm := last_dot_seg(split_dot_go(raw_nm, [], []))
+			let nm_pair := pair(raw_nm, short_nm)
 			if (is_sym(t1, "(")) {
 				if (is_sym(t1.tail, ")")) {
-					pair("Ok", pair(pair(short_nm, t([])), t1.tail.tail))
+					pair("Ok", pair(pair(nm_pair, t([])), t1.tail.tail))
 				} else {
 					let r_nms := read_pair_names(t1.tail, [])
 					if (r_nms.fst != "Ok") { r_nms }
-					else { pair("Ok", pair(pair(short_nm, t(r_nms.snd.fst)), r_nms.snd.snd)) }
+					else { pair("Ok", pair(pair(nm_pair, t(r_nms.snd.fst)), r_nms.snd.snd)) }
 				}
 			} else {
-				pair("Ok", pair(pair(short_nm, t), t1))
+				pair("Ok", pair(pair(nm_pair, t), t1))
 			}
 		}
 	}
 
 /// Desugar one pattern branch against bound scrutinee variable `sv` (`"__pat_scrut"`).
 raw let desugar_pat_branch := {sv, pat, th_e, el_e} => {
-	let (pnm, opt_bs) := pat
+	let (nm_pair, opt_bs) := pat
+	let pnm := nm_pair.snd
 	let sv_e := pair("Var", sv)
 	if (pnm == "_") { th_e }
 	else if (pnm == "Leaf") {
 		pair("If", pair(pair("App", pair(pair("Var", "is_leaf"), sv_e)), pair(th_e, el_e)))
 	} else if (pnm == "Stem") {
 		let bind_body :=
-			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil) && opt_bs.fst.head != "_") {
-				pair("Let", pair(opt_bs.fst.head, pair(pair("App", pair(pair("Var", "stem_child"), sv_e)), th_e)))
+			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil)) {
+				wrap_let_pairs(opt_bs.fst, pair("App", pair(pair("Var", "stem_child"), sv_e)), th_e)
 			} else { th_e }
 		pair("If", pair(pair("App", pair(pair("Var", "is_stem"), sv_e)), pair(bind_body, el_e)))
 	} else if (pnm == "Fork") {
@@ -243,7 +245,8 @@ raw let desugar_pat_branch := {sv, pat, th_e, el_e} => {
 			} else { th_e }
 		pair("If", pair(pair("App", pair(pair("Var", "is_fork"), sv_e)), pair(bind_body, el_e)))
 	} else {
-		let cond_e := pair("BinOp", pair("==", pair(pair("Field", pair(sv_e, "fst")), pair("Str", pnm))))
+		let eq_tag := pair("BinOp", pair("==", pair(pair("Field", pair(sv_e, "fst")), pair("TagLit", nm_pair))))
+		let cond_e := pair("BinOp", pair("&&", pair(pair("App", pair(pair("Var", "is_fork"), sv_e)), eq_tag)))
 		let bind_body :=
 			if (is_stem(opt_bs) && not(opt_bs.fst.is_nil)) {
 				wrap_let_pairs(opt_bs.fst, pair("Field", pair(sv_e, "snd")), th_e)
@@ -282,7 +285,7 @@ raw let rec fold_match_arms := {sv, arms} =>
 	if (arms.is_nil) { pair("Leaf", t) }
 	else {
 		let (pat, body_e) := arms.head
-		if (pat.fst == "_") { body_e }
+		if (pat.fst.snd == "_") { body_e }
 		else if (arms.tail.is_nil) { desugar_pat_branch(sv, pat, body_e, pair("Leaf", t)) }
 		else { desugar_pat_branch(sv, pat, body_e, fold_match_arms(sv, arms.tail)) }
 	}
@@ -657,14 +660,52 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 					else { pair("Ok", pair(pair("Let", pair(nm, pair(v_e, rb.snd.fst))), rb.snd.snd)) }
 				}
 			}
-		} else {
-			let re := p_go(0, t, t, toks)
+		} else if (peek_k(toks) == "id" && is_sym(toks.tail, "<-")) {
+			// Monadic bind `x <- e; rest` -> `eff_bind(e, {x} => rest)` (matches `src/parse.ts:1683`)
+			let nm := peek_t(toks)
+			let re := p_go(0, t, t, toks.tail.tail)
 			if (re.fst != "Ok") { re }
 			else {
-				let (e1, rem1) := re.snd
+				let (rhs_e, rem1) := re.snd
 				let rem2 := if (is_sym(rem1, ";")) { rem1.tail } else { rem1 }
-				if (is_sym(rem2, "}")) { pair("Ok", pair(e1, rem2.tail)) }
-				else { pair("Err", "expected '}' at end of block") }
+				let rb := p_go(9, t, t, rem2)
+				if (rb.fst != "Ok") { rb }
+				else {
+					let bind_app := pair("App", pair(pair("App", pair(pair("Sugar", "eff_bind"), rhs_e)), pair("Lam", pair(nm, rb.snd.fst))))
+					pair("Ok", pair(bind_app, rb.snd.snd))
+				}
+			}
+		} else {
+			let tup_bind :=
+				if (is_sym(toks, "(")) {
+					let rn := read_pair_names(toks.tail, [])
+					if (rn.fst == "Ok" && is_sym(rn.snd.snd, "<-")) { pair("Some", pair(rn.snd.fst, rn.snd.snd.tail)) }
+					else { pair("None", t) }
+				} else { pair("None", t) }
+			if (tup_bind.fst == "Some") {
+				let (nms, after_arr) := tup_bind.snd
+				let re := p_go(0, t, t, after_arr)
+				if (re.fst != "Ok") { re }
+				else {
+					let (rhs_e, rem1) := re.snd
+					let rem2 := if (is_sym(rem1, ";")) { rem1.tail } else { rem1 }
+					let rb := p_go(9, t, t, rem2)
+					if (rb.fst != "Ok") { rb }
+					else {
+						let body := wrap_let_pair_slots(nms, pair("Var", "__bind_tmp"), rb.snd.fst)
+						let bind_app := pair("App", pair(pair("App", pair(pair("Sugar", "eff_bind"), rhs_e)), pair("Lam", pair("__bind_tmp", body))))
+						pair("Ok", pair(bind_app, rb.snd.snd))
+					}
+				}
+			} else {
+				let re := p_go(0, t, t, toks)
+				if (re.fst != "Ok") { re }
+				else {
+					let (e1, rem1) := re.snd
+					let rem2 := if (is_sym(rem1, ";")) { rem1.tail } else { rem1 }
+					if (is_sym(rem2, "}")) { pair("Ok", pair(e1, rem2.tail)) }
+					else { pair("Err", "expected '}' at end of block") }
+				}
 			}
 		}
 	} else if (mode == 10) {
@@ -694,6 +735,11 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 			let ri := p_go(13, t, t, toks.tail)
 			if (ri.fst != "Ok") { ri }
 			else { pair("Ok", pair(pair("RawBlock", [ri.snd.fst]), ri.snd.snd)) }
+		} else if (is_kw(toks, "open") && is_kw(toks.tail, "given") && peek_k(toks.tail.tail) == "id") {
+			let gnm := peek_t(toks.tail.tail)
+			let rg := p_go(13, t, t, toks.tail)
+			if (rg.fst != "Ok") { rg }
+			else { pair("Ok", pair(pair("ItemGroup", [rg.snd.fst, pair("Open", pair("Var", gnm))]), rg.snd.snd)) }
 		} else if (is_kw(toks, "open")) {
 			let re := p_go(0, t, t, toks.tail)
 			if (re.fst != "Ok") { re }
@@ -998,7 +1044,7 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 							let (fnms, ftys) := split_named_fields(rp.snd.fst)
 							let rem_f := rp.snd.snd
 							if (is_sym(rem_f, "->")) {
-								let r_ret := p_go(5, t, t, rem_f.tail)
+								let r_ret := p_go(24, t, t, rem_f.tail)
 								if (r_ret.fst != "Ok") { r_ret }
 								else {
 									let eff_hdr := pair("EffOp", pair(vnm, pair(fnms, r_ret.snd.fst)))
@@ -1009,7 +1055,7 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 							}
 						}
 					} else {
-						let rt := p_go(5, t, t, t2)
+						let rt := p_go(24, t, t, t2)
 						if (rt.fst != "Ok") { rt }
 						else { pair("Ok", pair(pair(vnm, [rt.snd.fst]), rt.snd.snd)) }
 					}
@@ -1021,7 +1067,7 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 				p_go(22, cons(ventry, a1), t, rem1)
 			}
 		}
-	} else {
+	} else if (mode == 23) {
 		// mode 23: match_arms (a1 = acc_rev, up to `}`)
 		if (is_sym(toks, "}")) { pair("Ok", pair(p_rev(a1), toks.tail)) }
 		else {
@@ -1041,6 +1087,15 @@ raw let rec p_go := {mode, a1, a2, toks} =>
 				}
 			}
 		}
+	} else {
+		// mode 24: sum_type_expr (`+`/`*`/`->` without consuming closing `>` of `< ... >`)
+		let r1 := p_go(4, t, t, toks)
+		if (r1.fst != "Ok") { r1 }
+		else if (is_sym(r1.snd.snd, "->")) {
+			let r2 := p_go(24, t, t, r1.snd.snd.tail)
+			if (r2.fst != "Ok") { r2 }
+			else { pair("Ok", pair(pair("Arrow", pair(r1.snd.fst, r2.snd.fst)), r2.snd.snd)) }
+		} else { r1 }
 	}
 
 // ---- 5. Public Entrypoints: `parse_disp_tokens`, `parse_disp_source`, `scan_givens`, `green_to_disp_items`

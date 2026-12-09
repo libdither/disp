@@ -126,6 +126,7 @@ raw fs_mod_cache      :: {s : Tree} -> List(Tree) :=> st_nth(s.snd, 10)
 raw fs_givens_ctx     :: {s : Tree} -> Tree :=> st_nth(s.snd, 11)
 raw fs_suspended      :: {s : Tree} -> Tree :=> st_nth(s.snd, 12)
 raw fs_vocab          :: {s : Tree} -> Tree :=> st_nth(s.snd, 13)
+raw fs_is_barrel      :: {s : Tree} -> Tree :=> st_nth(s.snd, 14)
 
 /// Functional field updater for `FrontState` (`st_set(fs, idx, new_val)`).
 raw let rec list_set_at := {xs, idx, v} =>

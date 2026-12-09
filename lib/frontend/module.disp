@@ -41,6 +41,47 @@ raw let rec bundle_entries_to_kvs := {es} =>
 		cons(pair(nm, rest.fst), bundle_entries_to_kvs(es.tail))
 	}
 
+raw let rec meta_find_tagval := {ms} =>
+	if (ms.is_nil) { t }
+	else if (is_fork(ms.head) && ms.head.fst == "TagVal") { t(ms.head.snd) }
+	else { meta_find_tagval(ms.tail) }
+
+raw let rec meta_find_variant_tag := {ms} =>
+	if (ms.is_nil) { t }
+	else if (is_fork(ms.head) && ms.head.fst == "Variant") { t(ms.head.snd.snd.fst) }
+	else { meta_find_variant_tag(ms.tail) }
+
+raw let rec meta_find_method_field := {ms} =>
+	if (ms.is_nil) { t }
+	else if (is_fork(ms.head) && ms.head.fst == "Method") { t(ms.head.snd.snd.fst) }
+	else { meta_find_method_field(ms.tail) }
+
+raw let rec str_after_last_dot := {cs, last_opt} =>
+	if (cs.is_nil) { last_opt }
+	else if (cs.head == 46) { str_after_last_dot(cs.tail, t(cs.tail)) }
+	else { str_after_last_dot(cs.tail, last_opt) }
+
+raw let rec bundle_entries_to_tagvals := {es} =>
+	if (es.is_nil) { [] }
+	else {
+		let (nm, rest) := es.head
+		let val := rest.fst
+		let meta := rest.snd.snd
+		let tv_opt := meta_find_tagval(meta)
+		let mf_opt := meta_find_method_field(meta)
+		let tail_meta := bundle_entries_to_tagvals(es.tail)
+		let with_m :=
+			if (is_stem(mf_opt)) { cons(pair(pair("__method__", mf_opt.fst), val), tail_meta) }
+			else { tail_meta }
+		if (is_stem(tv_opt)) {
+			let tv := tv_opt.fst
+			let vt_opt := meta_find_variant_tag(meta)
+			let with_full := cons(pair(pair("__tagval__", nm), tv), with_m)
+			if (is_stem(vt_opt)) { cons(pair(pair("__tagval__", vt_opt.fst), tv), with_full) }
+			else { with_full }
+		} else { with_m }
+	}
+
 raw let rec vals_to_lit_fields := {kvs} =>
 	if (kvs.is_nil) { [] }
 	else {
@@ -156,9 +197,13 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt
 			let exports1 :=
 				if (did_bind && not(is_priv)) { cons(pair(nm, bound_v), fs_exports_rev(fs)) }
 				else { fs_exports_rev(fs) }
-			let rec_meta1 :=
+			let rec_meta0 :=
 				if (did_bind && is_stem(opt_rec_fields)) { cons(pair(nm, opt_rec_fields.fst), fs_rec_meta(fs)) }
 				else { fs_rec_meta(fs) }
+			let dot_meth := if (did_bind) { str_after_last_dot(nm, t) } else { t }
+			let rec_meta1 :=
+				if (is_stem(dot_meth)) { cons(pair(pair("__method__", dot_meth.fst), bound_v), rec_meta0) }
+				else { rec_meta0 }
 			let guards1 :=
 				if (is_stem(new_g_opt)) { set_guard(guards, nm, new_g_opt.fst) }
 				else { guards }
@@ -190,7 +235,8 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt
 				fs_mod_cache(fs),
 				fs_givens_ctx(fs),
 				t,
-				vocab
+				vocab,
+				fs_is_barrel(fs)
 			])
 			step_emit_item(pair(if (is_priv) { "Let" } else { "Def" }, nm), next_fs)
 		}
@@ -198,14 +244,17 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt
 }
 
 /// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
+/// Barrel files (zero own `Def`/`GuardDef`/`Export`) re-export opened bindings, matching `src/elab/driver.ts`.
 raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
-	let bindings1 := st_splice_bindings(art_exports(mod_art), fs_bindings(fs))
+	let exps := art_exports(mod_art)
+	let bindings1 := st_splice_bindings(exps, fs_bindings(fs))
+	let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 	let rec_meta1 := st_splice_bindings(art_rec_meta(mod_art), fs_rec_meta(fs))
 	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
 	let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
 	mk_front_state([
 		bindings1,
-		fs_exports_rev(fs),
+		exports1,
 		rec_meta1,
 		fs_guards(fs),
 		fs_raw_mode(fs),
@@ -217,7 +266,8 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 		cache1,
 		fs_givens_ctx(fs),
 		t,
-		fs_vocab(fs)
+		fs_vocab(fs),
+		fs_is_barrel(fs)
 	])
 }
 
@@ -227,11 +277,22 @@ raw let rec filter_raw_items := {items} =>
 	else if (items.head.fst == "RawBlock") { cons(items.head, filter_raw_items(items.tail)) }
 	else { filter_raw_items(items.tail) }
 
+/// Return `true` iff `items` contains any own exported declaration (`Def`, `GuardDef`, or `Export`).
+raw let rec items_has_exports := {items} =>
+	if (items.is_nil) { false }
+	else {
+		let (tag, pay) := items.head
+		if (tag == "Def" || tag == "GuardDef" || tag == "Export") { true }
+		else if (tag == "RawBlock" || tag == "ItemGroup") { items_has_exports(pay) || items_has_exports(items.tail) }
+		else { items_has_exports(items.tail) }
+	}
+
 // ---- 3. Public State-Machine Entrypoints
 
 /// Initialize a fresh hermetic `FrontState` from a `FrontConfig` and parsed `List(FrontItem)`.
 raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 	let active := if (cfg_raw_mode(cfg)) { filter_raw_items(items) } else { items }
+	let is_barrel := not(items_has_exports(active))
 	mk_front_state([
 		[],
 		[],
@@ -246,7 +307,8 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		cfg_mod_cache(cfg),
 		pair(cfg_fills(cfg), pair(cfg_is_abstract(cfg), [])),
 		t,
-		cfg_vocab(cfg)
+		cfg_vocab(cfg),
+		is_barrel
 	])
 }
 
@@ -310,7 +372,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
 					else {
 						let fills := r_fills.snd
-						let eff_raw := is_r || fs_raw_mode(fs)
+						let eff_raw := is_r
 						let cache_key := pair(path, pair(eff_raw, fills))
 						let hit := st_lookup(fs_mod_cache(fs), cache_key)
 						if (is_stem(hit)) {
@@ -327,8 +389,9 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (not(is_stem(hit))) { step_failed("open: unknown record binding") }
 					else {
 						let bindings1 := st_splice_bindings(hit.fst, fs_bindings(fs))
+						let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(hit.fst, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 						let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
-						let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
+						let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest), 8, deltas1)
 						step_emit_item(pair("Open", pay.snd), fs1)
 					}
 				} else { step_failed("open: unsupported target expression") }
@@ -357,9 +420,11 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						let bval := rv.snd.fst
 						if (is_fork(bval) && bval.fst == "Bundle") {
 							let kvs := bundle_entries_to_kvs(bval.snd)
+							let tvs := bundle_entries_to_tagvals(bval.snd)
 							let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
 							let exports1 := st_splice_bindings(kvs, fs_exports_rev(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest)
+							let rec_meta1 := st_splice_bindings(tvs, fs_rec_meta(fs))
+							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 2, rec_meta1), 5, rest)
 							step_emit_item(pair("Export", "bundle"), fs1)
 						} else if (is_fork(bval) && bval.fst == "BundleError") {
 							step_failed(bval.snd)
@@ -388,13 +453,38 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1), 11, gctx1)
 					step_emit_item(pair("GivenAbs", nm), fs1)
 				} else if (is_stem(opt_dflt_e)) {
-					let rd := eval_expr_in(fs, opt_dflt_e.fst)
-					if (rd.fst != "Ok") { step_failed(rd.snd) }
-					else {
-						let bindings1 := cons(pair(nm, rd.snd.fst), fs_bindings(fs))
-						let deltas1 := cons(delta_bind(nm, rd.snd.fst), fs_deltas_rev(fs))
-						let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
-						step_emit_item(pair("GivenDefault", nm), fs1)
+					let dflt_e := opt_dflt_e.fst
+					if (dflt_e.fst == "Use") {
+						let (path, rf) := dflt_e.snd
+						let (is_r, opt_fills_e) := rf
+						let r_fills :=
+							if (is_stem(opt_fills_e)) { eval_field_list(fs, opt_fills_e.fst, []) }
+							else { pair("Ok", []) }
+						if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
+						else {
+							let fills := r_fills.snd
+							let eff_raw := is_r
+							let cache_key := pair(path, pair(eff_raw, fills))
+							let hit := st_lookup(fs_mod_cache(fs), cache_key)
+							if (is_stem(hit)) {
+								let exps := art_exports(hit.fst)
+								let rec_v := build_record_val(fs, exps)
+								commit_decl(fs, nm, t, rec_v, t(exps), true, t, rest)
+							} else {
+								let susp := pair("SuspDef", pair(nm, pair(t, pair(true, pair(t, cache_key)))))
+								let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
+								step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
+							}
+						}
+					} else {
+						let rd := eval_expr_in(fs, dflt_e)
+						if (rd.fst != "Ok") { step_failed(rd.snd) }
+						else {
+							let bindings1 := cons(pair(nm, rd.snd.fst), fs_bindings(fs))
+							let deltas1 := cons(delta_bind(nm, rd.snd.fst), fs_deltas_rev(fs))
+							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
+							step_emit_item(pair("GivenDefault", nm), fs1)
+						}
 					}
 				} else {
 					step_failed("missing required given fill")
@@ -412,7 +502,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (r_fills.fst != "Ok") { step_failed(r_fills.snd) }
 					else {
 						let fills := r_fills.snd
-						let eff_raw := is_r || fs_raw_mode(fs)
+						let eff_raw := is_r
 						let cache_key := pair(path, pair(eff_raw, fills))
 						let hit := st_lookup(fs_mod_cache(fs), cache_key)
 						if (is_stem(hit)) {
