@@ -35,7 +35,7 @@ jobs:
           fi
           files=$(git diff --name-only HEAD^1 HEAD || true)
           echo "$files"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/(rust-eager|rust-ic-net|lambada|wasm-eval)/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/wasm-eval/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "code=true: code/test/evaluator paths changed"
           else
@@ -43,10 +43,9 @@ jobs:
             echo "code=false: no code/test/evaluator paths changed"
           fi
 
-  # Evaluator artifacts are gitignored; build them once and hand them to the
-  # test jobs. Without rust_eager.node the suite falls back to the eager TS
-  # oracle (far too slow for CI); the wasm/ic-net/lambada artifacts unlock
-  # their differential-conformance test files (which skip when absent).
+  # Evaluator artifacts are gitignored; build the single active Rust crate (`wasm-eval` =
+  # hash-consed eager reducer + native Cranelift JIT + standalone `wasm-cli`) once and hand
+  # it to all test jobs (unit, disp-suite, wasm-eval).
   build-evaluators:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -60,27 +59,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            evaluators/rust-eager/crate
-            evaluators/rust-ic-net/crate
-      - name: Build rust-eager (native + wasm)
-        run: |
-          rustup target add wasm32-unknown-unknown
-          ./evaluators/rust-eager/build-native.sh
-          ./evaluators/rust-eager/build.sh
-      - name: Build rust-ic-net (wasm)
-        run: ./evaluators/rust-ic-net/build.sh
-      - name: Build lambada (pinned upstream bundle)
-        run: ./evaluators/lambada/build.sh
-      # One artifact preserving evaluators/<name>/artifacts/ structure (paths
-      # are stored relative to the least common ancestor, evaluators/).
+            evaluators/wasm-eval/crate
+      - name: Build wasm-eval (native Cranelift JIT addon + standalone wasm-cli)
+        run: ./evaluators/wasm-eval/build-native.sh
+      # Preserves evaluators/wasm-eval/artifacts/ relative to evaluators/.
       - uses: actions/upload-artifact@v7
         with:
           name: evaluator-artifacts
-          path: evaluators/*/artifacts/
+          path: evaluators/wasm-eval/artifacts/
           retention-days: 1
 
-  # Everything except the disp language suite: parser/tree/eval-backend
-  # conformance, driver, guards, modules — plus the typecheck.
+  # Everything except the disp language suite and the heavy wasm-eval/flywheel/E2E job:
+  # parser/tree/eval-backend conformance, driver, guards, modules, lint, mutual-rec — plus typecheck.
   unit:
     needs: build-evaluators
     runs-on: ubuntu-26.04
@@ -95,7 +85,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: evaluator-artifacts
-          path: evaluators/
+          path: evaluators/wasm-eval/artifacts/
       - name: Restore GraphStore & verify-cache
         uses: actions/cache@v4
         with:
@@ -111,7 +101,10 @@ jobs:
       - name: Doc annotations in checked modules
         run: npx tsx scripts/lint-doc-annotations.ts --strict --only checked
       - name: Test
-        run: npm test -- --exclude 'test/disp.test.ts'
+        env:
+          VITEST_EXCLUDE: >-
+            test/disp.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts
+        run: npm test
 
   # The disp language suite: the kernel corpus under lib/ (lib/kernel/ plus
   # lib/tests/) runs serially on one shared session inside a single vitest
@@ -136,7 +129,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: evaluator-artifacts
-          path: evaluators/
+          path: evaluators/wasm-eval/artifacts/
       - name: Restore GraphStore & verify-cache
         uses: actions/cache@v4
         with:
@@ -158,11 +151,10 @@ jobs:
         run: npm test -- test/disp.test.ts
 
   # Native Cranelift JIT evaluator (`wasm-eval`), Flywheel F0a/F0b auto-compiler,
-  # CLI default checks, and self-hosting native frontend. Runs in parallel with
-  # `build-evaluators` / `disp-suite` while keeping `disp-suite` on pure `rust-eager-native`.
+  # CLI default checks, and self-hosting native frontend. Reuses the single artifact
+  # built by `build-evaluators` (no duplicate Rust build).
   wasm-eval:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: build-evaluators
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -171,12 +163,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: evaluators/wasm-eval/crate
-      - name: Build wasm-eval (native Cranelift JIT addon + standalone wasm-cli)
-        run: ./evaluators/wasm-eval/build-native.sh
       - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Ensure wasm-cli is executable
+        run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
       - name: Test (wasm-eval, flywheel F0, defaults, native frontend, self-hosting E2E)
         env:
           DISP_MEMO_CACHE: '0'

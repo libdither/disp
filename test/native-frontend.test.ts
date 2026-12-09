@@ -199,10 +199,13 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const filesToParse = [
       "lib/prelude.disp",
       "lib/list.disp",
+      "lib/raw_util.disp",
+      "lib/parser.disp",
       "lib/frontend/cir.disp",
       "lib/frontend/bracket.disp",
       "lib/frontend/readback.disp",
       "lib/frontend/expr.disp",
+      "lib/frontend/desugar_mutual.disp",
       "lib/frontend/parse.disp",
       "lib/frontend/state.disp",
       "lib/frontend/module.disp",
@@ -267,21 +270,20 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     }
   }, 240_000)
 
-  it("Phase E-2: cross-evaluator parity (wasm-eval vs rust-eager) on native frontend compilation", () => {
-    const avail = backendNames()
-    if (!avail.includes("wasm-eval") || !avail.includes("rust-eager")) return
+  it("Phase E-2: cross-mode parity (accelerated wasm-eval vs pure reducer noNativeIntercept) on native frontend compilation", () => {
+    if (!wasmEvalAvailable()) return
     const target = resolve("lib/frontend/cir.disp")
 
-    const sWasm = getBackend("wasm-eval").createSession() as unknown as Session<Tree>
+    const sWasm = wasmEvalBackend.createSession() as unknown as Session<Tree>
     const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true })
 
-    const sRust = getBackend("rust-eager").createSession() as unknown as Session<Tree>
-    const rRust = runNativeFile(loadNativeFrontend(sRust, { accelerateWasm: false }), target, { raw: true })
+    const sPure = wasmEvalBackend.createSession({ noNativeIntercept: true }) as unknown as Session<Tree>
+    const rPure = runNativeFile(loadNativeFrontend(sPure, { accelerateWasm: false }), target, { raw: true })
 
-    expect(rWasm.exports.size).toBe(rRust.exports.size)
+    expect(rWasm.exports.size).toBe(rPure.exports.size)
     for (const [nm, wTree] of rWasm.exports) {
-      const rTree = rRust.exports.get(nm)!
-      expect(sha256(sWasm.dumpTernary(wTree)), `cross-eval digest for '${nm}'`).toBe(sha256(sRust.dumpTernary(rTree)))
+      const rTree = rPure.exports.get(nm)!
+      expect(sha256(sWasm.dumpTernary(wTree)), `cross-mode digest for '${nm}'`).toBe(sha256(sPure.dumpTernary(rTree)))
     }
   }, 120_000)
 

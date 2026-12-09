@@ -29,9 +29,9 @@ if (rustEagerAvailable()) backends.set(rustEagerBackend.name, rustEagerBackend a
 // evaluators/rust-eager/build-native.sh has produced the .node.
 if (rustEagerNativeAvailable()) backends.set(rustEagerNativeBackend.name, rustEagerNativeBackend as unknown as EvalBackend)
 
-// wasm-eval: rust-eager-native plus native `wasm_exec`, a graded Wasm-0/1 interpreter,
-// Cranelift JIT, `.wasm` emitter, and egg e-graph optimizer. Default locally when built;
-// skipped in CI so CI always exercises the full pure-Disp reducer.
+// wasm-eval: the single active Rust hash-consed eager reducer + native `wasm_exec`,
+// graded Wasm-0/1 interpreter, Cranelift JIT, `.wasm` emitter, and egg e-graph optimizer.
+// Legacy `rust-eager` lives in `archive/evaluators/rust-eager`.
 if (wasmEvalAvailable()) backends.set(wasmEvalBackend.name, wasmEvalBackend as unknown as EvalBackend)
 
 // rust-ic-net: the materialized interaction-net backend (M0). Registers when built,
@@ -39,16 +39,15 @@ if (wasmEvalAvailable()) backends.set(wasmEvalBackend.name, wasmEvalBackend as u
 // checker (no hash-consing ⇒ no O(1) conversion). See RUST_IC_NET_DESIGN.md.
 if (icNetAvailable()) backends.set(icNetBackend.name, icNetBackend as unknown as EvalBackend)
 
-/// True under CI runners (keeps CI on pure `rust-eager-native` without Wasm-eval shortcuts).
+/// True under CI runners.
 export const isCI = Boolean(process.env.CI && process.env.CI !== "0" && process.env.CI !== "false")
 
 // Default to the fastest / most-capable backend whose artifact is built. Preference order:
-//   wasm-eval (in-process N-API)             — same hash-consed Rust arena plus native
+//   wasm-eval (in-process N-API)             — single Rust hash-consed reducer plus native
 //                                              `wasm_exec` and certified `RefinementStore` views.
-//   rust-eager-native (in-process N-API)     — host RAM, no wasm32 4 GiB ceiling.
-//   rust-eager (Rust→WASM)                   — linear memory off the V8 heap, ~2× the TS eager.
-//   eager (TS reference)                     — always present; needs the multi-GB V8 heap.
-// Opt out for soundness auditing via `DISP_EVALUATOR=rust-eager-native` or `DISP_VERIFY_REPLAY=1`.
+//   rust-eager-native / rust-eager (archive) — only if built manually from `archive/evaluators/rust-eager`.
+//   eager (TS reference)                     — always present; pure JS oracle.
+// Opt out of native intercepts via `DISP_VERIFY_REPLAY=1` or `DISP_NO_NATIVE_INTERCEPT=1`.
 const forcePureReducer = process.env.DISP_VERIFY_REPLAY === "1" || process.env.DISP_NO_NATIVE_INTERCEPT === "1"
 export const defaultBackendName = !forcePureReducer && wasmEvalAvailable()
   ? "wasm-eval"

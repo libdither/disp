@@ -33,19 +33,20 @@ export function memoMinCost(): number {
   return Number.isFinite(n) && n >= 0 ? n : DEFAULT_MIN_COST
 }
 
-/// Snapshot stamp pinning the active native addon binary (`wasm_eval.node` or `rust_eager.node`).
+/// Snapshot stamp pinning the active native addon binary (`wasm_eval.node`, or legacy `rust_eager.node`).
 export function memoCacheStamp(backendName?: string): string | null {
   if (!memoCacheEnabled()) return null
-  const artifact = backendName === "wasm-eval"
-    ? wasmEvalArtifactPath()
-    : rustEagerNativeArtifactPath()
+  const isLegacyRustEager = backendName === "rust-eager-native"
+  const artifact = isLegacyRustEager
+    ? rustEagerNativeArtifactPath()
+    : wasmEvalArtifactPath()
   if (cachedStamps.has(artifact)) return cachedStamps.get(artifact)!
   if (!existsSync(artifact)) {
     cachedStamps.set(artifact, null)
     return null
   }
   try {
-    const tag = backendName === "wasm-eval" ? "wasm-eval-v3" : "v3"
+    const tag = isLegacyRustEager ? "v3" : "wasm-eval-v3"
     const stamp = `${tag}:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`
     cachedStamps.set(artifact, stamp)
     return stamp

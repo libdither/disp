@@ -68,6 +68,27 @@ function dedupCycles(cycles: NodeId[][]): NodeId[][] {
   return out
 }
 
+const AXIOM_RANK: Record<string, number> = {
+  "κ_ω": 1,
+  TG: 2,
+  Mahlo: 3,
+  Meas: 4,
+  Woodin: 5,
+  VP: 6,
+}
+
+function branchAnchorRank(store: GraphStore, r: EvalResult): number {
+  let maxRank = 0
+  for (const id of r.logicalAnchors) {
+    const n = store.getNode(id)
+    if (n && n.kind === "checker" && n.meta?.powerTier === "axiom-anchor") {
+      const rank = n.meta.axiom ? (AXIOM_RANK[n.meta.axiom] ?? 7) : 7
+      if (rank > maxRank) maxRank = rank
+    }
+  }
+  return maxRank
+}
+
 /// Evaluate whether `nodeId` has at least one acyclic justification path (OR over outgoing
 /// `reduces`/`simulates` edges; AND over dependencies inside each edge).
 function evalNode(
@@ -141,13 +162,16 @@ function evalNode(
   onNodeStack.pop()
   nodeStackSet.delete(nodeId)
 
-  // Prefer acyclic proved/anchor branches over open branches; merge all valid strong branches
-  // so multi-anchor corroboration (e.g. Lean 4 + Rocq 9 both proving H_FULL) is visible.
+  // Prefer acyclic proved/anchor branches over open branches; among strong branches keep
+  // only the minimal axiom-strength tier so multi-prover corroboration (Lean 4 + Rocq 9)
+  // is preserved without leaking higher relative-axiom anchors down into lower tiers.
   const winners = strongBranches.length > 0 ? strongBranches : openBranches
   if (winners.length > 0) {
+    const minRank = Math.min(...winners.map(w => branchAnchorRank(store, w)))
+    const minimalWinners = winners.filter(w => branchAnchorRank(store, w) === minRank)
     const combined = emptyResult(true)
     combined.isOpenOnly = strongBranches.length === 0
-    for (const w of winners) mergeInto(combined, w)
+    for (const w of minimalWinners) mergeInto(combined, w)
     return combined
   }
 

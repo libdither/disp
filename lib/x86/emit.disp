@@ -1,0 +1,179 @@
+// Pure-Disp x86-64 machine-code byte encoder (`List(XInstr) -> List(Nat)`).
+//
+// Emits real Intel SDM Vol. 2 x86-64 machine code (REX.W prefixes, opcodes, ModRM, SIB for
+// RSP/R12 memory bases, little-endian imm32/imm64, and two-pass signed rel32 jump/call patching).
+// Output bytes execute directly on x86-64 hardware via `evaluators/wasm-eval/crate/src/x86.rs`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. REX / ModRM / little-endian byte helpers
+
+/// Build REX byte `0100 W R X B` (0x40 + 8*W + 4*R + 2*X + B).
+raw x86_rex :: {w : Bool, r_ext : Bool, x_ext : Bool, b_ext : Bool} -> Nat :=> {
+	let b0 := if (b_ext) { 65 } else { 64 }
+	let b1 := if (x_ext) { b0 + 2 } else { b0 }
+	let b2 := if (r_ext) { b1 + 4 } else { b1 }
+	if (w) { b2 + 8 } else { b2 }
+}
+
+/// Build ModRM byte `(mod << 6) | (reg << 3) | rm`.
+raw x86_modrm :: {mod_bits : Nat, reg_lo : Nat, rm_lo : Nat} -> Nat :=>
+	mod_bits * 64 + reg_lo * 8 + rm_lo
+
+/// Convert an 8-bit `U8` subtree (depth-3 bit tree) into a `Nat` (0..255).
+raw let u8_to_nat := {u8} => {
+	let (lo4, hi4) := u8
+	let (b01, b23) := lo4
+	let (b45, b67) := hi4
+	let n0 := if (b01.fst) { 1 } else { 0 }
+	let n1 := if (b01.snd) { n0 + 2 } else { n0 }
+	let n2 := if (b23.fst) { n1 + 4 } else { n1 }
+	let n3 := if (b23.snd) { n2 + 8 } else { n2 }
+	let n4 := if (b45.fst) { n3 + 16 } else { n3 }
+	let n5 := if (b45.snd) { n4 + 32 } else { n4 }
+	let n6 := if (b67.fst) { n5 + 64 } else { n5 }
+	if (b67.snd) { n6 + 128 } else { n6 }
+}
+
+/// Encode the low 32 bits of a `U64` as 4 little-endian bytes (`List(Nat)`).
+raw x86_u64_le32 :: {w : U64} -> List(Nat) :=> {
+	let (lo32, _) := w
+	let (lo16, hi16) := lo32
+	[u8_to_nat(lo16.fst), u8_to_nat(lo16.snd), u8_to_nat(hi16.fst), u8_to_nat(hi16.snd)]
+}
+
+/// Encode a full 64-bit `U64` as 8 little-endian bytes (`List(Nat)`).
+raw x86_u64_le64 :: {w : U64} -> List(Nat) :=> {
+	let (lo32, hi32) := w
+	let (l0, l1) := lo32
+	let (h0, h1) := hi32
+	[
+		u8_to_nat(l0.fst), u8_to_nat(l0.snd), u8_to_nat(l1.fst), u8_to_nat(l1.snd),
+		u8_to_nat(h0.fst), u8_to_nat(h0.snd), u8_to_nat(h1.fst), u8_to_nat(h1.snd)
+	]
+}
+
+/// Signed 32-bit little-endian displacement `target_off - next_off` (computed in modular `U64`).
+raw x86_rel32 :: {target_off : Nat, next_off : Nat} -> List(Nat) :=>
+	x86_u64_le32(U64.sub(U64.of_nat(target_off), U64.of_nat(next_off)))
+
+raw let x86_mod64 := {n} => U64.low_nat(U64.of_nat(n), 6)
+
+// ---- 2. Pass 1: exact instruction byte length & PC-to-offset table
+
+/// Exact encoded byte length of one `XInstr` (matches `x86_emit_instr` byte-for-byte).
+raw x86_instr_len :: {instr : XInstr} -> Nat :=>
+	match instr {
+		MovImm(_, _)      => 10,
+		MovReg(_, _)      => 3,
+		Add(_, _)         => 3,
+		Sub(_, _)         => 3,
+		AddImm32(_, _)    => 7,
+		SubImm32(_, _)    => 7,
+		IMul(_, _)        => 4,
+		And(_, _)         => 3,
+		Or(_, _)          => 3,
+		Xor(_, _)         => 3,
+		ShlImm(_, _)      => 4,
+		ShrImm(_, _)      => 4,
+		ShlCl(_)          => 3,
+		ShrCl(_)          => 3,
+		Cmp(_, _)         => 3,
+		Test(_, _)        => 3,
+		Load(_, base, _)  => if (Reg.lo(base) == 4) { 8 } else { 7 },
+		Store(base, _, _) => if (Reg.lo(base) == 4) { 8 } else { 7 },
+		Jmp(_)            => 5,
+		Jcc(_, _)         => 6,
+		Call(_)           => 5,
+		Push(r)           => if (Reg.is_ext(r)) { 2 } else { 1 },
+		Pop(r)            => if (Reg.is_ext(r)) { 2 } else { 1 },
+		Ret               => 1,
+		Nop               => 1,
+		_                 => 1,
+	}
+
+raw let rec x86_offsets_go := {xs, cur, acc_rev} =>
+	match xs {
+		[] => raw_rev([cur, ...acc_rev]),
+		[h, ...tl] => x86_offsets_go(tl, cur + x86_instr_len(h), [cur, ...acc_rev]),
+	}
+
+/// Compute byte offset of every instruction index `0..len(prog)` (last entry = total byte length).
+raw x86_offsets :: {prog : List(XInstr)} -> List(Nat) :=> x86_offsets_go(prog, 0, [])
+
+// ---- 3. Pass 2: per-instruction & whole-program machine-code emission
+
+raw let emit_alu_rr := {op, dst, src} =>
+	[x86_rex(true, Reg.is_ext(src), false, Reg.is_ext(dst)), op, x86_modrm(3, Reg.lo(src), Reg.lo(dst))]
+
+raw let emit_alu_imm32 := {ext_digit, dst, imm} => [
+	x86_rex(true, false, false, Reg.is_ext(dst)), 129,
+	x86_modrm(3, ext_digit, Reg.lo(dst)), ...x86_u64_le32(U64.of_nat(imm))
+]
+
+raw let emit_mem_op := {op, reg, base, disp} => {
+	let r_b := x86_rex(true, Reg.is_ext(reg), false, Reg.is_ext(base))
+	let mrm := x86_modrm(2, Reg.lo(reg), Reg.lo(base))
+	let d4 := x86_u64_le32(U64.of_nat(disp))
+	if (Reg.lo(base) == 4) { [r_b, op, mrm, 36, ...d4] } else { [r_b, op, mrm, ...d4] }
+}
+
+/// Emit exact x86-64 machine-code bytes for one instruction at `cur_off` using offset table `offs`.
+raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(Nat) :=>
+	match instr {
+		MovImm(dst, imm) =>
+			[x86_rex(true, false, false, Reg.is_ext(dst)), 184 + Reg.lo(dst), ...x86_u64_le64(imm)],
+		MovReg(dst, src)      => emit_alu_rr(137, dst, src), // 0x89
+		Add(dst, src)         => emit_alu_rr(1,   dst, src), // 0x01
+		Sub(dst, src)         => emit_alu_rr(41,  dst, src), // 0x29
+		AddImm32(dst, imm)    => emit_alu_imm32(0, dst, imm),
+		SubImm32(dst, imm)    => emit_alu_imm32(5, dst, imm),
+		IMul(dst, src)        => [
+			x86_rex(true, Reg.is_ext(dst), false, Reg.is_ext(src)),
+			15, 175, x86_modrm(3, Reg.lo(dst), Reg.lo(src))
+		],
+		And(dst, src)         => emit_alu_rr(33,  dst, src), // 0x21
+		Or(dst, src)          => emit_alu_rr(9,   dst, src), // 0x09
+		Xor(dst, src)         => emit_alu_rr(49,  dst, src), // 0x31
+		ShlImm(dst, k) => [
+			x86_rex(true, false, false, Reg.is_ext(dst)), 193,
+			x86_modrm(3, 4, Reg.lo(dst)), x86_mod64(k)
+		],
+		ShrImm(dst, k) => [
+			x86_rex(true, false, false, Reg.is_ext(dst)), 193,
+			x86_modrm(3, 5, Reg.lo(dst)), x86_mod64(k)
+		],
+		ShlCl(dst)            => [x86_rex(true, false, false, Reg.is_ext(dst)), 211, x86_modrm(3, 4, Reg.lo(dst))],
+		ShrCl(dst)            => [x86_rex(true, false, false, Reg.is_ext(dst)), 211, x86_modrm(3, 5, Reg.lo(dst))],
+		Cmp(lhs, rhs)         => emit_alu_rr(57,  lhs, rhs), // 0x39
+		Test(lhs, rhs)        => emit_alu_rr(133, lhs, rhs), // 0x85
+		Load(dst, base, disp) => emit_mem_op(139, dst, base, disp), // 0x8B
+		Store(base, disp, src) => emit_mem_op(137, src, base, disp), // 0x89
+		Jmp(target) => [233, ...x86_rel32(raw_nth(offs, target), cur_off + 5)], // 0xE9 rel32
+		Jcc(cc, target) => [15, Cond.jcc_opcode(cc), ...x86_rel32(raw_nth(offs, target), cur_off + 6)], // 0x0F 8x rel32
+		Call(target) => [232, ...x86_rel32(raw_nth(offs, target), cur_off + 5)], // 0xE8 rel32
+		Push(r) => {
+			let op := 80 + Reg.lo(r) // 0x50 + lo
+			if (Reg.is_ext(r)) { [65, op] } else { [op] }
+		},
+		Pop(r) => {
+			let op := 88 + Reg.lo(r) // 0x58 + lo
+			if (Reg.is_ext(r)) { [65, op] } else { [op] }
+		},
+		Ret => [195], // 0xC3
+		Nop => [144], // 0x90
+		_   => [144],
+	}
+
+raw let rec x86_emit_go := {offs, xs, cur_off, chunks_rev} =>
+	match xs {
+		[] => raw_str_concat(raw_rev(chunks_rev)),
+		[h, ...tl] => x86_emit_go(offs, tl, cur_off + x86_instr_len(h), [x86_emit_instr(offs, cur_off, h), ...chunks_rev]),
+	}
+
+/// Assemble an entire `List(XInstr)` into executable x86-64 machine-code bytes (`List(Nat)`).
+raw x86_emit :: {prog : List(XInstr)} -> List(Nat) :=>
+	x86_emit_go(x86_offsets(prog), prog, 0, [])

@@ -1,0 +1,142 @@
+// Deterministic x86-64 register + linear-memory ISA subset as idiomatic Disp data types.
+//
+// Follows System V AMD64 ABI register numbering (Intel SDM Vol. 2):
+//   0=RAX, 1=RCX, 2=RDX, 3=RBX, 4=RSP, 5=RBP, 6=RSI, 7=RDI, 8..15=R8..R15.
+// Calling convention for standalone functions executed via `lib/x86/eval.disp` or native `mmap`:
+//   RDI=arg0, RSI=arg1, RDX=arg2, RCX=arg3, R8=mem_ptr (0 in abstract model), R9=mem_len;
+//   return value in RAX; callee-saved registers (RBX, RBP, R12..R15) preserved.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+
+// ---- 1. General-purpose 64-bit registers (`Reg`)
+
+raw export Enum.new("Reg", <
+	RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI,
+	R8, R9, R10, R11, R12, R13, R14, R15
+>)
+
+raw impl Reg {
+	/// Intel SDM 4-bit register encoding (0..15).
+	code :: {r : Reg} -> Nat :=>
+		match r {
+			RAX => 0,  RCX => 1,  RDX => 2,  RBX => 3,
+			RSP => 4,  RBP => 5,  RSI => 6,  RDI => 7,
+			R8  => 8,  R9  => 9,  R10 => 10, R11 => 11,
+			R12 => 12, R13 => 13, R14 => 14, R15 => 15,
+			_   => 0,
+		}
+
+	/// Low 3 bits of register encoding (0..7), placed into opcode / ModRM fields.
+	lo :: {r : Reg} -> Nat :=> {
+		let c := Reg.code(r)
+		if (nat_le(8, c)) { raw_nat_sub(c, 8) } else { c }
+	}
+
+	/// High bit of register encoding (true for R8..R15, sets REX.R or REX.B).
+	is_ext :: {r : Reg} -> Bool :=> nat_le(8, Reg.code(r))
+}
+
+// ---- 2. Branch condition codes (`Cond`)
+
+raw export Enum.new("Cond", < E, NE, B, BE, A, AE, L, LE, G, GE >)
+
+raw impl Cond {
+	/// Second opcode byte of `0F 8x rel32` conditional near jump (Intel SDM).
+	jcc_opcode :: {cc : Cond} -> Nat :=>
+		match cc {
+			E  => 132, // 0x84 JE / JZ
+			NE => 133, // 0x85 JNE / JNZ
+			B  => 130, // 0x82 JB / JC (unsigned <)
+			BE => 134, // 0x86 JBE (unsigned <=)
+			A  => 135, // 0x87 JA (unsigned >)
+			AE => 131, // 0x83 JAE / JNC (unsigned >=)
+			L  => 140, // 0x8C JL (signed <)
+			LE => 142, // 0x8E JLE (signed <=)
+			G  => 143, // 0x8F JG (signed >)
+			GE => 141, // 0x8D JGE (signed >=)
+			_  => 132,
+		}
+}
+
+// ---- 3. Instructions (`XInstr`)
+// Jump and call targets are 0-based instruction indices into `prog : List(XInstr)`.
+// `Load(dst, base, disp)` / `Store(base, disp, src)` use byte displacements (multiples of 8).
+
+raw export Enum.new("XInstr", <
+	MovImm   : [Reg, U64],
+	MovReg   : [Reg, Reg],
+	Add      : [Reg, Reg],
+	Sub      : [Reg, Reg],
+	AddImm32 : [Reg, Nat],
+	SubImm32 : [Reg, Nat],
+	IMul     : [Reg, Reg],
+	And      : [Reg, Reg],
+	Or       : [Reg, Reg],
+	Xor      : [Reg, Reg],
+	ShlImm   : [Reg, Nat],
+	ShrImm   : [Reg, Nat],
+	ShlCl    : [Reg],
+	ShrCl    : [Reg],
+	Cmp      : [Reg, Reg],
+	Test     : [Reg, Reg],
+	Load     : [Reg, Reg, Nat],
+	Store    : [Reg, Nat, Reg],
+	Jmp      : [Nat],
+	Jcc      : [Cond, Nat],
+	Call     : [Nat],
+	Push     : [Reg],
+	Pop      : [Reg],
+	Ret,
+	Nop
+>)
+
+// ---- 4. Architectural state (`Flags`, `XState`, `XStatus`)
+
+raw export Record.new("Flags", { zf : Bool, cf : Bool, sf : Bool, of : Bool })
+
+raw impl Flags {
+	zero :: Flags := Flags.new(false, false, false, false)
+}
+
+raw export Record.new("XState", {
+	regs       : List(U64),
+	flags      : Flags,
+	mem        : List(U64),
+	pc         : Nat,
+	call_stack : List(Nat),
+	val_stack  : List(U64),
+	halted     : Bool
+})
+
+raw export Enum.new("XStatus", <
+	Done : [U64, List(U64)],
+	Fuel,
+	OOB,
+	BadPc,
+	StackOverflow,
+	StackUnderflow
+>)
+
+raw export Enum.new("XStep", <
+	Ok  : [XState],
+	Err : [XStatus]
+>)
+
+// ---- 5. Register-file helpers
+
+raw let rec x86_zero_regs_go := {n, acc} =>
+	if (is_zero(n)) { acc } else { x86_zero_regs_go(nat_pred(n), cons(U64.zero, acc)) }
+
+/// 16 zeroed 64-bit architectural registers (RAX..R15).
+raw x86_zero_regs :: List(U64) := x86_zero_regs_go(16, [])
+
+/// Read register `r` from the 16-word register file.
+raw x86_reg_get :: {regs : List(U64), r : Reg} -> U64 :=> raw_nth(regs, Reg.code(r))
+
+/// Write `v` into register `r` of the 16-word register file.
+raw x86_reg_set :: {regs : List(U64), r : Reg, v : U64} -> List(U64) :=>
+	raw_list_set_at(regs, Reg.code(r), v)

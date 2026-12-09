@@ -518,6 +518,7 @@ export const clarityRules: LintRule[] = [
       for (let i = 0; i < items.length; i++) {
         const it = items[i]
         if (!isTopLet(it) || it.tag !== "field" || !isFatLambda(it.value)) continue
+        if (it.isMutual) continue
         if (!it.name || it.name.startsWith("_") || SPECIAL_SINGLE_USE_NAMES.has(it.name)) continue
         if (isTheoremBinding(it)) continue
         let uses = 0

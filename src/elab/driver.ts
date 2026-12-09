@@ -2262,6 +2262,27 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           } else {
             target.push(decl)
           }
+          if (options.onCoreExpr && fieldVariant && fieldVariant.fieldTypes.length >= 1) {
+            const arity = fieldVariant.fieldTypes.length
+            const tagLit: CoreExpr = { tag: "lit", t: fieldVariant.tagTree ?? stringToTree(fieldVariant.tag) }
+            const leafLit: CoreExpr = { tag: "lit", t: elab.cs.leaf() }
+            const mkPair = (l: CoreExpr, r: CoreExpr): CoreExpr => ({
+              tag: "app",
+              f: { tag: "app", f: leafLit, x: l },
+              x: r,
+            })
+            let payload: CoreExpr = { tag: "var", name: `__v${arity - 1}` }
+            for (let k = arity - 2; k >= 0; k--) {
+              payload = mkPair({ tag: "var", name: `__v${k}` }, payload)
+            }
+            let cir: CoreExpr = mkPair(tagLit, payload)
+            for (let k = arity - 1; k >= 0; k--) {
+              cir = { tag: "lam", x: `__v${k}`, body: cir }
+            }
+            if (elab.cs.equal!(coreToTree(cir), fieldTree)) {
+              options.onCoreExpr({ name, sourcePath: sourceStack[sourceStack.length - 1], tree: fieldTree, cir })
+            }
+          }
           if (NATIVE_ALIASES[name]) elab.cs.recognizeNative?.(NATIVE_ALIASES[name], fieldTree)
           if (!ctx.isRoot && VOCAB_NAMES.has(name)) registerVocab(elab.cs, name, fieldTree)
           recordItem("field", name, undefined, { line: it.line, endLine: it.endLine, tree: fieldTree })

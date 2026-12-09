@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-compile.ts'
 import { emitMultiExportWasm, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
-import { rustEagerNativeAvailable, rustEagerNativeBackend } from '../../src/eval/rust-eager-native.ts'
+import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
 import { eagerBackend } from '../../src/eval/eager.ts'
 import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
 import type { Session } from '../../src/eval/types.ts'
@@ -39,10 +39,10 @@ const ARITIES = new Map<string, number>([
   ['verify_get_put', 1]
 ])
 
-// Use native rust-eager when built, else pure JS eager session
+// Use native wasm-eval when built, else pure JS eager session
 const session = (
-  rustEagerNativeAvailable()
-    ? rustEagerNativeBackend.createSession({ defaultBudget: 500_000_000 })
+  wasmEvalAvailable()
+    ? wasmEvalBackend.createSession({ defaultBudget: 500_000_000 })
     : eagerBackend.createSession({ defaultBudget: 500_000_000 })
 ) as unknown as Session<number>
 
