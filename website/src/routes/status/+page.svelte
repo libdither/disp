@@ -11,6 +11,7 @@
     type TrustEdgeIn,
     type TrustEdgeKind,
   } from '$lib/status/cat-layout'
+  import PowerTower from '$lib/status/PowerTower.svelte'
 
   // ── Types ──────────────────────────────────────────────────────────────────
   interface NodeData {
@@ -617,9 +618,11 @@
   const rejectedCheckers = $derived(checkerNodes.filter(n => !n.sound))
   const machineNodes = $derived(gData.nodes.filter(n => n.kind === 'machine'))
 
+  let trustSubView = $state<'tower' | 'graph'>('tower')
+
   let selectedCheckerId = $state<string | null>(
-    gData.nodes.find(n => n.label === 'H_TG')?.id ??
-      gData.nodes.find(n => n.label === 'H_FULL')?.id ??
+    gData.nodes.find(n => n.label === 'H_FULL')?.id ??
+      gData.nodes.find(n => n.label === 'H_TG')?.id ??
       gData.nodes.find(n => n.kind === 'checker')?.id ??
       null,
   )
@@ -1794,6 +1797,42 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   {:else if activeView === 'checkers'}
     <section class="view-body">
+      <div class="plot-toolbar" style="margin-bottom:0.75rem">
+        <div class="sw-group">
+          <span class="kicker">VIEW:</span>
+          <button
+            type="button"
+            class="sw-btn"
+            class:active={trustSubView === 'tower'}
+            data-testid="trust-view-tower"
+            onclick={() => (trustSubView = 'tower')}
+          >
+            Power Tower &amp; Bounds
+          </button>
+          <button
+            type="button"
+            class="sw-btn"
+            class:active={trustSubView === 'graph'}
+            data-testid="trust-view-graph"
+            onclick={() => (trustSubView = 'graph')}
+          >
+            Full Poset Graph ({checkerNodes.length})
+          </button>
+        </div>
+        <span class="mono muted" style="font-size:0.72rem">
+          {soundCheckers.length} kernels · {bareAnchorCheckers.length}+{axiomAnchorCheckers.length} anchors · {rejectedCheckers.length} refuted
+        </span>
+      </div>
+
+      {#if trustSubView === 'tower'}
+        <PowerTower
+          {checkerNodes}
+          {nodeById}
+          bind:selectedCheckerId
+          kernelHash={gData.kernelHash}
+          acyclic={gData.audit.acyclic}
+        />
+      {:else}
       <div class="poset-stage">
         <div class="poset-topbar">
           <div class="poset-stats mono">
@@ -2148,6 +2187,7 @@
             {/if}
           </div>
         </div>
+      {/if}
       {/if}
 
       <!-- Compact Evaluators / Machines Ledger -->
