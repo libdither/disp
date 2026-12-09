@@ -17,6 +17,7 @@
 //! on demand; both native backends decline any program whose slot types are not static.
 
 pub mod decode;
+#[cfg(feature = "legacy-egraph")]
 pub mod egraph;
 pub mod emit;
 pub mod grade;
@@ -1152,6 +1153,7 @@ impl Arena {
 
     /// Optimize the `WFunc`/`WTFunc`/`WModule`/`WTModule` at `prog` via `egg` equality saturation +
     /// stack peepholes, returning `(optimized_prog_handle, report)`.
+    #[cfg(feature = "legacy-egraph")]
     pub(crate) fn wasm_egraph_optimize(&mut self, prog: u32, opts: &egraph::EgraphOpts) -> Option<(u32, egraph::EgraphReport)> {
         let m = self.wasm_module(prog)?;
         let is_mod = self.is_module_tag(prog);

@@ -19,8 +19,9 @@ cranelift-frontend = "0.138"
 cranelift-jit = "0.138"
 cranelift-module = "0.138"
 cranelift-native = "0.138"
-# Equality saturation engine for Wasm-0/1 expression rewriting & proof explanations (src/wasm/egraph.rs).
-egg = "0.11"
+# Legacy Rust equality saturation engine (only built for the N-API bridge / legacy TS tests;
+# standalone `wasm-cli` uses pure-Disp `lib/search/egraph.disp` + `lib/wasm/fo_opt.disp`).
+egg = { version = "0.11", optional = true }
 # The in-process Session addon (src/native.rs), off by default like rust-eager's.
 napi = { version = "2", optional = true, features = ["napi8"] }
 napi-derive = { version = "2", optional = true }
@@ -29,7 +30,8 @@ napi-derive = { version = "2", optional = true }
 napi-build = "2"
 
 [features]
-napi = ["dep:napi", "dep:napi-derive"]
+legacy-egraph = ["dep:egg"]
+napi = ["dep:napi", "dep:napi-derive", "legacy-egraph"]
 
 [[bin]]
 name = "wasm-cli"
