@@ -110,6 +110,34 @@ raw let rec wrap_list_const := {lc_cir, vals} =>
 	if (vals.is_nil) { [] }
 	else { cons(cir_app(lc_cir, vals.head), wrap_list_const(lc_cir, vals.tail)) }
 
+/// Stringify a surface type expression into a `RawSumSchema` type descriptor (matches `src/elab/expr.ts:descOf`).
+raw let rec expr_to_type_desc := {e} => {
+	let (tag, pay) := e
+	if (tag == "Var") { pay }
+	else if (tag == "App") { let (f, x) := pay; pair("TApp", pair(expr_to_type_desc(f), expr_to_type_desc(x))) }
+	else if (tag == "Arrow") { let (a, b) := pay; pair("TFn", pair(expr_to_type_desc(a), expr_to_type_desc(b))) }
+	else if (tag == "Pi") { let (_, a, b) := pay; pair("TFn", pair(expr_to_type_desc(a), expr_to_type_desc(b))) }
+	else { "Tree" }
+}
+
+raw let rec expr_list_to_descs := {es} =>
+	if (es.is_nil) { [] } else { cons(expr_to_type_desc(es.head), expr_list_to_descs(es.tail)) }
+
+raw let rec raw_sum_variants := {vs} =>
+	if (vs.is_nil) { [] }
+	else {
+		let (vnm, arg_es) := vs.head
+		cons(pair(vnm, expr_list_to_descs(arg_es)), raw_sum_variants(vs.tail))
+	}
+
+raw let rec raw_rec_fields := {fs} =>
+	if (fs.is_nil) { [] }
+	else {
+		let (fnm, opt_ty) := fs.head
+		let desc := if (is_stem(opt_ty)) { expr_to_type_desc(opt_ty.fst) } else { "Tree" }
+		cons(pair(fnm, desc), raw_rec_fields(fs.tail))
+	}
+
 // ---- 4. Core first-order expression elaborator (`elab_expr_go`)
 // `mode = 0`: elaborate one `FrontExpr` -> `Ok(pair(pre_cir, deps)) | Err(msg)`
 // `mode = 1`: elaborate `List(FrontExpr)` -> `Ok(pair(List(PreCir), deps)) | Err(msg)`
@@ -276,29 +304,39 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 					}
 				}
 			} else {
-				// Check dotted top-level binding (e.g. `Nat.add`) then static module/record field lookup
-				let dot_hit :=
-					if (recv_e.fst == "Var" && not(fo_in_list(bound, recv_e.snd))) {
+				// First check bound qualified `rec` binder (e.g. `Eff.bind` inside `impl Eff { rec bind := ... }`)
+				let bound_dot :=
+					if (recv_e.fst == "Var") {
 						let full_nm := fo_append_e(recv_e.snd, cons(46, fld))
-						let bh := assoc_find(env_bindings(env), full_nm)
-						if (bh.fst == "Some") {
-							pair("Some", pair(bh.snd, dep_read_bind(full_nm, bh.snd)))
-						} else {
-							let rm := assoc_find(env_rec_meta(env), recv_e.snd)
-							if (rm.fst == "Some") {
-								let fh := assoc_find(rm.snd, fld)
-								if (fh.fst == "Some") {
-									pair("Some", pair(fh.snd, dep_read_field(recv_e.snd, fld, fh.snd)))
-								} else { pair("None", t) }
-							} else { pair("None", t) }
-						}
+						if (fo_in_list(bound, full_nm)) { pair("Some", full_nm) } else { pair("None", t) }
 					} else { pair("None", t) }
-				if (dot_hit.fst == "Some") {
-					let (v_tree, dep_ev) := dot_hit.snd
-					pair("Ok", pair(cir_lit(v_tree), cons(dep_ev, deps)))
+				if (bound_dot.fst == "Some") {
+					pair("Ok", pair(cir_var(bound_dot.snd), deps))
 				} else {
-					// Dot-method call `recv.fld` -> `fld(recv)` (e.g. `xs.is_nil`, `xs.head`, `xs.tail`)
-					elab_expr_go(0, env, bound, pair("App", pair(pair("Var", fld), recv_e)), deps)
+					// Check dotted top-level binding (e.g. `Nat.add`) then static module/record field lookup
+					let dot_hit :=
+						if (recv_e.fst == "Var" && not(fo_in_list(bound, recv_e.snd))) {
+							let full_nm := fo_append_e(recv_e.snd, cons(46, fld))
+							let bh := assoc_find(env_bindings(env), full_nm)
+							if (bh.fst == "Some") {
+								pair("Some", pair(bh.snd, dep_read_bind(full_nm, bh.snd)))
+							} else {
+								let rm := assoc_find(env_rec_meta(env), recv_e.snd)
+								if (rm.fst == "Some") {
+									let fh := assoc_find(rm.snd, fld)
+									if (fh.fst == "Some") {
+										pair("Some", pair(fh.snd, dep_read_field(recv_e.snd, fld, fh.snd)))
+									} else { pair("None", t) }
+								} else { pair("None", t) }
+							}
+						} else { pair("None", t) }
+					if (dot_hit.fst == "Some") {
+						let (v_tree, dep_ev) := dot_hit.snd
+						pair("Ok", pair(cir_lit(v_tree), cons(dep_ev, deps)))
+					} else {
+						// Dot-method call `recv.fld` -> `fld(recv)` (e.g. `xs.is_nil`, `xs.head`, `xs.tail`)
+						elab_expr_go(0, env, bound, pair("App", pair(pair("Var", fld), recv_e)), deps)
+					}
 				}
 			}
 		}
@@ -334,6 +372,18 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 		else if (tag == "Rec") {
 			let (nm, b_e) := pay
 			elab_expr_go(0, env, bound, pair("App", pair(pair("Var", "fix"), pair("Lam", pair(nm, b_e)))), deps)
+		}
+		else if (tag == "SumType") {
+			let schema := t(pair("RawSumSchema", raw_sum_variants(pay)))
+			let tag_hit := elab_sugar_lookup(env, "enum_tag")
+			if (tag_hit.fst == "Some") {
+				pair("Ok", pair(cir_lit(t(pair("TaggedSumSchema", pair(tag_hit.snd, schema)))), deps))
+			} else {
+				pair("Ok", pair(cir_lit(schema), deps))
+			}
+		}
+		else if (tag == "RecType") {
+			pair("Ok", pair(cir_lit(t(pair("RawRecSchema", raw_rec_fields(pay)))), deps))
 		}
 		else if (tag == "Ann") {
 			let (inner_e, ty_e) := pay

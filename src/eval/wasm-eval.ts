@@ -229,6 +229,7 @@ interface WasmSessionNative {
   wasmEvalBatchParallel?(prog: number, argBatches: string[][], memInit: string[], numThreads: number): WasmBatchEvalResult | null
   wasmExecDispIoMemory?(rootTree: number, opts?: WasmDispIoOpts | null): WasmDispIoResult
   wasmExecDispIoOs?(rootTree: number, opts?: WasmDispIoOpts | null): WasmDispIoResult
+  wasmDumpDagImage?(rootTree: number, morphismSpecs?: number[] | null, morphismProgs?: number[] | null, morphismArities?: number[] | null): string
   wasmMeasure(prog: number, args: string[], memInit: string[], fuel: string, reps: number): WasmMeasureResult | null
   wasmRunJit(prog: number, args: string[], memInit: string[]): WasmRunResult | null
   wasmJitRunTrees(prog: number, argsList: number, memList: number): number | null
@@ -273,6 +274,9 @@ export interface WasmEvalSession extends Session<number> {
   wasmExecDispIoMemory?(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null
   /// Execute a Disp `Eff` tree directly inside Rust's `Arena` against a capability-guarded native OS host.
   wasmExecDispIoOs?(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null
+  /// Export a live Disp `Eff` program tree + morphisms as a standalone `DISP_DAG_V1` image
+  /// executable directly by `wasm-cli disp-io` with zero Node.js/TypeScript.
+  wasmDumpDagImage?(rootTree: number, morphisms?: { spec: number; prog: number; arity: number }[]): string | null
   /// Run word program `prog` `reps` times graded and natively, and check they agree (`null`
   /// for a `WTFunc` or a program with tree ops: use `wasmMeasureTree`).
   wasmMeasure(prog: number, args: Word[], mem: Word[], fuel: Word, reps?: number): WasmMeasureResult | null
@@ -448,6 +452,21 @@ class WasmEvalSessionImpl implements WasmEvalSession {
   wasmExecDispIoOs(rootTree: number, opts?: WasmDispIoOpts): WasmDispIoResult | null {
     if (!this.#s.wasmExecDispIoOs) return null
     return this.#s.wasmExecDispIoOs(rootTree, opts ?? null)
+  }
+  wasmDumpDagImage(
+    rootTree: number,
+    morphisms?: { spec: number; prog: number; arity: number }[],
+  ): string | null {
+    if (!this.#s.wasmDumpDagImage) return null
+    if (!morphisms || morphisms.length === 0) {
+      return this.#s.wasmDumpDagImage(rootTree, null, null, null)
+    }
+    return this.#s.wasmDumpDagImage(
+      rootTree,
+      morphisms.map(m => m.spec),
+      morphisms.map(m => m.prog),
+      morphisms.map(m => m.arity),
+    )
   }
   wasmMeasure(prog: number, args: Word[], mem: Word[], fuel: Word, reps = 1): WasmMeasureResult | null {
     return this.#s.wasmMeasure(prog, words(args), words(mem), fuel.toString(), reps)

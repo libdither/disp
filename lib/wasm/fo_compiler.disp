@@ -1,5 +1,5 @@
 // Phase F0b: CompCert-style verified `FO_IR -> WTModule` lowering in pure Disp.
-// lint-allow-file(no-tree-type)
+// lint-allow-file(no-tree-type, no-raw-stem-option)
 //
 // Defines:
 //   1. `Fo.*` — clean first-order recursive IR matching `auto-compile.ts` (`Var`, `Leaf`, `Const`,

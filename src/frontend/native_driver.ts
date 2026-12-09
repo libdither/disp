@@ -215,10 +215,21 @@ export function loadNativeFrontend(
   if (wantWasm && "registerWasmMorphism" in session) {
     const wasmSess = session as unknown as WasmEvalSession
     if (!wasmSess.strictKernel) {
-      const compiled = autoCompileDispFiles(wasmSess, [pathResolve("lib/frontend/module.disp")], {
-        raw: true,
-        filterNames: new Set(HOT_WASM_FNS),
-      })
+      const compiled = autoCompileDispFiles(
+        wasmSess,
+        [
+          "lib/frontend/cir.disp",
+          "lib/frontend/bracket.disp",
+          "lib/frontend/readback.disp",
+          "lib/frontend/expr.disp",
+          "lib/frontend/parse.disp",
+          "lib/frontend/module.disp",
+        ].map(f => pathResolve(f)),
+        {
+          raw: true,
+          filterNames: new Set(HOT_WASM_FNS),
+        },
+      )
       for (const fn of compiled.compiled) {
         const ok = wasmSess.registerWasmMorphism(
           fn.handle,
@@ -429,7 +440,11 @@ export function runNativeFile(
 ): NativeModuleResult {
   const abs = pathResolve(filePath)
   const src = readFileSync(abs, "utf-8")
-  return runNativeSource(rt, src, abs, opts)
+  const res = runNativeSource(rt, src, abs, opts)
+  const fillsTree = opts.fillsTree ?? encodeFillsMap(rt.session, opts.fills)
+  const cacheKey = `${abs}\0${opts.raw ? "1" : "0"}\0${rt.session.dumpTernary(fillsTree)}`
+  rt.moduleCache.set(cacheKey, res.art)
+  return res
 }
 
 /**

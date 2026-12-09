@@ -174,10 +174,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: evaluators/wasm-eval/crate
-      - name: Build wasm-eval (native Cranelift JIT addon)
-        run: ./evaluators/wasm-eval/build-native.sh --no-cli
+      - name: Build wasm-eval (native Cranelift JIT addon + standalone wasm-cli)
+        run: ./evaluators/wasm-eval/build-native.sh
       - run: npm ci
-      - name: Test (wasm-eval, flywheel F0, defaults, native frontend)
+      - name: Test (wasm-eval, flywheel F0, defaults, native frontend, self-hosting E2E)
         env:
           DISP_MEMO_CACHE: '0'
         run: >-
@@ -189,6 +189,7 @@ jobs:
           test/flywheel-f0.test.ts
           test/run-defaults.test.ts
           test/native-frontend.test.ts
+          test/self-hosting-e2e.test.ts
 
   # Branch protection requires this job by name. It passes only when every job passed,
   # or was skipped solely because `changes` said the PR does not touch code/tests/evaluators.
