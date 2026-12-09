@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findMainCheckoutRoot } from "../src/eval/worktree.js"
 import { findMemoSnapshots, loadMemoCache, saveMemoCache } from "../src/eval/memo-cache.js"
-import { rustEagerNativeAvailable, rustEagerNativeBackend } from "../src/eval/rust-eager-native.js"
+import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 
 const tmpDirs: string[] = []
 function mkTmp(prefix: string): string {
@@ -55,12 +55,12 @@ describe("worktree and memo-cache helpers", () => {
     expect(findMemoSnapshots({ root: wt, exactName: "memo-archive.bin" })).toEqual([mainArchive])
   })
 
-  it.skipIf(!rustEagerNativeAvailable())("atomically saves and reloads a native reduction snapshot without leaving staging files", () => {
+  it.skipIf(!wasmEvalAvailable())("atomically saves and reloads a native reduction snapshot without leaving staging files", () => {
     const cacheDir = mkTmp("disp-snap-")
     process.env.DISP_MEMO_CACHE_DIR = cacheDir
     const target = join(cacheDir, "memo-unit.bin")
 
-    const s1 = rustEagerNativeBackend.createSession()
+    const s1 = wasmEvalBackend.createSession()
     try {
       s1.recordCosts?.()
       const id = s1.loadTernary("21100")
@@ -73,7 +73,7 @@ describe("worktree and memo-cache helpers", () => {
       s1.dispose()
     }
 
-    const s2 = rustEagerNativeBackend.createSession()
+    const s2 = wasmEvalBackend.createSession()
     try {
       const loaded = loadMemoCache(s2, { exactName: "memo-unit.bin" })
       expect(loaded.loaded).toBe(true)

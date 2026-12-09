@@ -287,7 +287,7 @@ export function discoverAndProfileCorpus(
     }
   }
 
-  const opens = [`open use "${resolve(REPO, "lib/kernel/prelude.disp")}"`, ...absFiles.map(f => `open use "${f}"`)].join("\n")
+  const opens = [`open use "${resolve(REPO, "lib/prelude.disp")}"`, ...absFiles.map(f => `open use "${f}"`)].join("\n")
   const defaultWork = `
 _p1 := Nat.add(80, 60)
 _p2 := Nat.mul(18, 15)

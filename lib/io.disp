@@ -7,16 +7,16 @@
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
 raw open use raw "option.disp"
+raw open use raw "raw_util.disp"
 raw open use raw "search/eff.disp"
 
 raw let IO_UNIT := pair(t, t)
 raw let io_op := {eff, op, arg} => Eff.op(pair(eff, op), arg, Eff.pure)
 raw let io_tag := {tag, v} => pair(tag, v)
-raw let io_lookup := {k, tbl} =>
-	fix({go, xs} =>
-		if (is_nil(xs)) { None }
-		else if (head(xs).fst == k) { Some(head(xs).snd) }
-		else { go(tail(xs)) })(tbl)
+raw let io_lookup := {k, tbl} => {
+	let hit := raw_assoc_lookup(tbl, k)
+	if (is_stem(hit)) { Some(hit.fst) } else { None }
+}
 
 raw impl IO {
 	pure : Tree -> Tree := Eff.pure

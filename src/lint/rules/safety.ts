@@ -59,6 +59,7 @@ export const safetyRules: LintRule[] = [
       for (let i = 0; i < items.length; i++) {
         const it = items[i]
         if (!isTopLet(it) || it.tag !== "field") continue
+        if (it.isMutual) continue
         if (!it.name || it.name.startsWith("_") || SPECIAL_TOP_LETS.has(it.name)) continue
         const usedLater = new Set<string>()
         for (let j = i + 1; j < items.length; j++) collectVars(items[j], usedLater)
