@@ -1,0 +1,127 @@
+// Kernel-checked proofs for the x86-64 ISA model, encoder, and `XIr -> XInstr` lowering.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "emit.disp"
+open use raw "lower.disp"
+
+let X86_PROOF_FUEL := 32768
+let later := {go, x} => pair(go, x).snd
+
+rec x86_succs : {n : Nat} -> Tree :=>
+	if (is_zero(n)) { {e} => e }
+	else { let more := x86_succs(nat_pred(n)); {e} => succ(more(e)) }
+
+let mk_sym_alu := {add_fn, mul_fn, fl_add_fn} =>
+	XAlu.new(
+		add_fn, U64.sub, mul_fn,
+		U64.bit_and, U64.bit_or, U64.bit_xor,
+		U64.shl, U64.shr_u,
+		fl_add_fn, x86_flags_sub, x86_flags_logic
+	)
+
+/// For ALL `add_fn, fl_add_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
+/// lowered `a + b` evaluates to `Done(add_fn(a, b), [])` (instantiating `XAlu.u64` gives real `x86_exec`).
+cert_x86_lower_add : Tree := {go} => {
+	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Add, XIr.Var(0), XIr.Var(1)))))
+	let fuel_n := x86_succs(10)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_sym_alu(add_fn, U64.mul, fl_add_fn), [a, b], [], fuel_n(extra)),
+				XStatus.Done(add_fn(a, b), [])
+			),
+		{_add_fn, _fl_add_fn, _a, _b, _extra} => qed)
+}
+
+/// For ALL `mul_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
+/// lowered `a * b` evaluates to `Done(mul_fn(a, b), [])`.
+cert_x86_lower_mul : Tree := {go} => {
+	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Mul, XIr.Var(0), XIr.Var(1)))))
+	let fuel_n := x86_succs(10)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{mul_fn : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_sym_alu(U64.add, mul_fn, x86_flags_add), [a, b], [], fuel_n(extra)),
+				XStatus.Done(mul_fn(a, b), [])
+			),
+		{_mul_fn, _a, _b, _extra} => qed)
+}
+
+/// For ALL `v, w0, w1` and ANY extra fuel, `Store([R8+0], RDI); Load(RAX, [R8+0]); Ret` returns `Done(v, [v, w1])`.
+cert_x86_lower_mem_rw : Tree := {go} => {
+	let run := x86_load(later(go, [
+		XInstr.Store(Reg.R8, 0, Reg.RDI),
+		XInstr.Load(Reg.RAX, Reg.R8, 0),
+		XInstr.Ret
+	]))
+	let fuel_n := x86_succs(4)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{v : Tree} -> {w0 : Tree} -> {w1 : Tree} -> {extra : Tree} ->
+			Eq(run(XAlu.u64, [v], [w0, w1], fuel_n(extra)), XStatus.Done(v, [v, w1])),
+		{_v, _w0, _w1, _extra} => qed)
+}
+
+/// For ALL `add_fn, fl_add_fn`, ALL `a`, and ANY extra fuel, `Call(helper)` doubling `RDI` returns `Done(add_fn(a, a), [])`.
+cert_x86_call_ret_double : Tree := {go} => {
+	let run := x86_load(later(go, [
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.Call(3),
+		XInstr.Ret,
+		XInstr.Add(Reg.RAX, Reg.RAX),
+		XInstr.Ret
+	]))
+	let fuel_n := x86_succs(6)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
+		{a : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_sym_alu(add_fn, U64.mul, fl_add_fn), [a], [], fuel_n(extra)),
+				XStatus.Done(add_fn(a, a), [])
+			),
+		{_add_fn, _fl_add_fn, _a, _extra} => qed)
+}
+
+/// Pass 1 (`x86_offsets`) total byte length equals Pass 2 (`x86_emit`) byte count across all instruction forms.
+cert_x86_emit_len_exact : Tree := {go} => {
+	let prog := later(go, [
+		XInstr.MovImm(Reg.RAX, U64.of_nat(42)),
+		XInstr.MovReg(Reg.R10, Reg.RDI),
+		XInstr.Add(Reg.RAX, Reg.R10),
+		XInstr.Sub(Reg.RAX, Reg.RSI),
+		XInstr.AddImm32(Reg.R11, 7),
+		XInstr.SubImm32(Reg.RCX, 1),
+		XInstr.IMul(Reg.RAX, Reg.R11),
+		XInstr.And(Reg.RAX, Reg.RDX),
+		XInstr.Or(Reg.RAX, Reg.R8),
+		XInstr.Xor(Reg.RAX, Reg.R9),
+		XInstr.ShlImm(Reg.RAX, 3),
+		XInstr.ShrImm(Reg.RAX, 1),
+		XInstr.ShlCl(Reg.R10),
+		XInstr.ShrCl(Reg.R11),
+		XInstr.Cmp(Reg.RAX, Reg.R10),
+		XInstr.Test(Reg.RAX, Reg.RAX),
+		XInstr.Load(Reg.RAX, Reg.R8, 0),
+		XInstr.Load(Reg.R11, Reg.R12, 8),
+		XInstr.Store(Reg.R8, 16, Reg.RAX),
+		XInstr.Store(Reg.RSP, 0, Reg.R10),
+		XInstr.Push(Reg.RAX),
+		XInstr.Push(Reg.R10),
+		XInstr.Pop(Reg.R10),
+		XInstr.Pop(Reg.RAX),
+		XInstr.Jcc(Cond.NE, 0),
+		XInstr.Call(27),
+		XInstr.Jmp(27),
+		XInstr.Nop,
+		XInstr.Ret
+	])
+	let n_emit := raw_len(x86_emit(prog))
+	let n_pass1 := raw_nth(x86_offsets(prog), raw_len(prog))
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(n_emit, n_pass1), qed)
+}
