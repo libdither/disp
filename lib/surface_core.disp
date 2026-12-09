@@ -194,45 +194,57 @@ raw rec build_vs_pred := {vs} =>
 		{tag} => if (tag == t0) { build_tuple_pred(tys0) } else { build_vs_pred(rest_vs)(tag) }
 	}
 raw let SELF_SENTINEL := pair("ADT_SELF", pair(t(t), t))
-raw let rec adt_fields_simple := {tys_s, tys_0} =>
+raw let rec adt_mk_nth := {idx} =>
+	if (is_zero(idx)) { pair_fst }
+	else { let rest := adt_mk_nth(nat_pred(idx)); {xs} => rest(xs.snd) }
+raw let rec adt_fields_same_len := {tys_s, tys_0} =>
 	if (is_nil(tys_s)) { is_nil(tys_0) }
 	else if (is_nil(tys_0)) { false }
-	else {
-		(tys_s.fst == SELF_SENTINEL || tys_s.fst == tys_0.fst) &&
-		adt_fields_simple(tys_s.snd, tys_0.snd)
-	}
-raw let rec adt_vs_simple := {vs_s, vs_0} =>
+	else { adt_fields_same_len(tys_s.snd, tys_0.snd) }
+raw let rec adt_vs_same_shape := {vs_s, vs_0} =>
 	if (is_nil(vs_s)) { is_nil(vs_0) }
 	else if (is_nil(vs_0)) { false }
 	else {
 		let (t_s, tys_s) := vs_s.fst
 		let (t_0, tys_0) := vs_0.fst
-		t_s == t_0 && adt_fields_simple(tys_s, tys_0) && adt_vs_simple(vs_s.snd, vs_0.snd)
+		t_s == t_0 && adt_fields_same_len(tys_s, tys_0) && adt_vs_same_shape(vs_s.snd, vs_0.snd)
 	}
-raw let rec build_tuple_pred_rec := {tys} =>
-	if (is_nil(tys)) { {_self} => is_leaf }
-	else if (is_nil(tys.snd)) {
-		let f0 := tys.fst
-		if (f0 == SELF_SENTINEL) { {self} => self }
-		else { let p0 := field_pred(f0); {_self} => p0 }
+raw let rec build_tuple_pred_rec := {mk_fields, fi, tys_s, tys_0} =>
+	if (is_nil(tys_s)) { {_self} => is_leaf }
+	else if (is_nil(tys_s.snd)) {
+		let f_s := tys_s.fst
+		let f_0 := tys_0.fst
+		if (f_s == SELF_SENTINEL) { {self} => self }
+		else if (f_s == f_0) { let p0 := field_pred(f_s); {_self} => p0 }
+		else if (is_eff_former(f_s) || is_eff_former(f_0)) { {_self, _v} => false }
+		else { let get_f := adt_mk_nth(fi); {self} => get_f(mk_fields(self)) }
 	}
 	else {
-		let f0 := tys.fst
-		let rest := build_tuple_pred_rec(tys.snd)
-		if (f0 == SELF_SENTINEL) {
+		let f_s := tys_s.fst
+		let f_0 := tys_0.fst
+		let rest := build_tuple_pred_rec(mk_fields, succ(fi), tys_s.snd, tys_0.snd)
+		if (f_s == SELF_SENTINEL) {
 			{self, v} => triage(false, {_} => false, {a, b} => if (self(a)) { rest(self)(b) } else { false }, v)
 		}
-		else {
-			let p0 := field_pred(f0)
+		else if (f_s == f_0) {
+			let p0 := field_pred(f_s)
 			{self, v} => triage(false, {_} => false, {a, b} => if (p0(a)) { rest(self)(b) } else { false }, v)
 		}
+		else if (is_eff_former(f_s) || is_eff_former(f_0)) { {_self, _v} => false }
+		else {
+			let get_f := adt_mk_nth(fi)
+			{self, v} =>
+				triage(false, {_} => false, {a, b} => if (get_f(mk_fields(self))(a)) { rest(self)(b) } else { false }, v)
+		}
 	}
-raw let rec build_vs_pred_rec := {vs} =>
-	if (is_nil(vs)) { {_self, _tag, _pay} => false }
+raw let rec build_vs_pred_rec := {mk_vs, vi, vs_s, vs_0} =>
+	if (is_nil(vs_s)) { {_self, _tag, _pay} => false }
 	else {
-		let (t0, tys0) := vs.fst
-		let p0 := build_tuple_pred_rec(tys0)
-		let rest := build_vs_pred_rec(vs.snd)
+		let (t0, tys_s) := vs_s.fst
+		let (_, tys_0) := vs_0.fst
+		let get_v := adt_mk_nth(vi)
+		let p0 := build_tuple_pred_rec({self} => get_v(mk_vs(self)).snd, 0, tys_s, tys_0)
+		let rest := build_vs_pred_rec(mk_vs, succ(vi), vs_s.snd, vs_0.snd)
 		{self, tag} => if (tag == t0) { p0(self) } else { rest(self, tag) }
 	}
 raw ADT := {mk_vs} => {
@@ -242,8 +254,8 @@ raw ADT := {mk_vs} => {
 	}
 	else if (not(is_nil(p0))) {
 		let ps := mk_vs(SELF_SENTINEL)
-		if (adt_vs_simple(ps, p0)) {
-			let compiled := build_vs_pred_rec(ps)
+		if (adt_vs_same_shape(ps, p0)) {
+			let compiled := build_vs_pred_rec(mk_vs, 0, ps, p0)
 			fix({self, v} => triage(false, {_} => false, compiled(self), v))
 		}
 		else {
