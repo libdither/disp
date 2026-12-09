@@ -80,6 +80,13 @@ export interface WasmRunResult {
   memOut: string[]
 }
 
+/// Native x86-64 W^X `mmap` runner result (`x86ExecBytes` / `x86ExecDispBytes`).
+export interface X86RunResult {
+  value: string
+  memOut: string[]
+  execNs: number
+}
+
 /// `wasmRunParallel`'s result: per-thread return values + final shared memory.
 export interface WasmParallelResult {
   status: WasmStatus
@@ -239,6 +246,9 @@ interface WasmSessionNative {
   clearWasmMorphisms(): void
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts | null): WasmEgraphResult | null
   wasmCounters(): number[]
+  x86Supported?(): boolean
+  x86ExecBytes?(code: Buffer, args: string[], memInit: string[], reps?: number | null): X86RunResult
+  x86ExecDispBytes?(bytesHandle: number, args: string[], memInit: string[], reps?: number | null): X86RunResult
   setMemoLimit(n: number): void
   recordCosts(): void
   clearCaches(): void
@@ -301,6 +311,12 @@ export interface WasmEvalSession extends Session<number> {
   /// Optimize `prog` via `egg 0.11` equality saturation + stack peepholes; returns optimized handle & proof explanations.
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null
   wasmCounters(): WasmCounters
+  /// True when this host can natively execute emitted x86-64 machine code (`x86_64` Unix).
+  x86Supported?(): boolean
+  /// Execute raw x86-64 bytes via W^X `mmap`/`mprotect` under the System V AMD64 ABI.
+  x86ExecBytes?(code: Uint8Array, args: Word[], mem: Word[], reps?: number): X86RunResult
+  /// Decode a Disp `List(Nat)` byte list (from `lib/x86/emit.disp`) and execute natively on x86-64.
+  x86ExecDispBytes?(bytesHandle: number, args: Word[], mem: Word[], reps?: number): X86RunResult
   clearCaches?(): void
 }
 
@@ -497,6 +513,21 @@ class WasmEvalSessionImpl implements WasmEvalSession {
   wasmCounters(): WasmCounters {
     const [execs, fallbacks, cachedPrograms, morphismHits, morphismFallbacks, morphisms] = this.#s.wasmCounters()
     return { execs, fallbacks, cachedPrograms, morphismHits, morphismFallbacks, morphisms }
+  }
+  x86Supported(): boolean {
+    return this.#s.x86Supported ? this.#s.x86Supported() : false
+  }
+  x86ExecBytes(code: Uint8Array, args: Word[], mem: Word[], reps = 1): X86RunResult {
+    if (!this.#s.x86ExecBytes) {
+      throw new Error("wasm-eval artifact missing x86ExecBytes (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86ExecBytes(Buffer.from(code), words(args), words(mem), reps)
+  }
+  x86ExecDispBytes(bytesHandle: number, args: Word[], mem: Word[], reps = 1): X86RunResult {
+    if (!this.#s.x86ExecDispBytes) {
+      throw new Error("wasm-eval artifact missing x86ExecDispBytes (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86ExecDispBytes(bytesHandle, words(args), words(mem), reps)
   }
 
   // Drop the only reference to the napi object; its finalizer then frees the owned arena.

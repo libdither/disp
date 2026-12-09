@@ -79,6 +79,14 @@ pub struct WasmRunResult {
     pub mem_out: Vec<String>,
 }
 
+/// Native x86-64 `mmap` + `mprotect` runner result (`x86ExecBytes` / `x86ExecDispBytes`).
+#[napi(object)]
+pub struct X86RunResult {
+    pub value: String,
+    pub mem_out: Vec<String>,
+    pub exec_ns: f64,
+}
+
 /// `wasmRunParallel`'s result: per-thread return values + final shared memory.
 #[napi(object)]
 pub struct WasmParallelResult {
@@ -742,6 +750,53 @@ impl WasmSession {
         let w = &self.arena.wasm;
         let m = &self.arena.morphisms;
         vec![w.execs as f64, w.fallbacks as f64, w.cached_programs() as f64, m.hits as f64, m.fallbacks as f64, m.len() as f64]
+    }
+
+    // ── minimal W^X x86-64 machine-code runner (`lib/x86/emit.disp` -> `src/x86.rs`) ──
+    /// True when this host can execute emitted x86-64 bytes natively (`x86_64` Unix).
+    #[napi]
+    pub fn x86_supported(&self) -> bool {
+        crate::x86::x86_supported()
+    }
+    /// Execute raw x86-64 machine-code bytes via W^X `mmap`/`mprotect` under the System V AMD64 ABI.
+    #[napi]
+    pub fn x86_exec_bytes(
+        &self,
+        code: Buffer,
+        args: Vec<String>,
+        mem_init: Vec<String>,
+        reps: Option<u32>,
+    ) -> napi::Result<X86RunResult> {
+        let (args, mem) = (words(&args)?, words(&mem_init)?);
+        let res = crate::x86::exec_x86_64(&code, &args, &mem, reps.unwrap_or(1))
+            .map_err(napi::Error::from_reason)?;
+        Ok(X86RunResult {
+            value: res.value.to_string(),
+            mem_out: strings(&res.mem_out),
+            exec_ns: res.exec_ns,
+        })
+    }
+    /// Decode a Disp `List(Nat)` of bytes (as emitted by `lib/x86/emit.disp`) and execute natively.
+    #[napi]
+    pub fn x86_exec_disp_bytes(
+        &mut self,
+        bytes_handle: u32,
+        args: Vec<String>,
+        mem_init: Vec<String>,
+        reps: Option<u32>,
+    ) -> napi::Result<X86RunResult> {
+        let code = self
+            .arena
+            .decode_x86_byte_list(bytes_handle)
+            .ok_or_else(|| napi::Error::from_reason("x86ExecDispBytes: expected Disp List(Nat) of bytes 0..=255"))?;
+        let (args, mem) = (words(&args)?, words(&mem_init)?);
+        let res = crate::x86::exec_x86_64(&code, &args, &mem, reps.unwrap_or(1))
+            .map_err(napi::Error::from_reason)?;
+        Ok(X86RunResult {
+            value: res.value.to_string(),
+            mem_out: strings(&res.mem_out),
+            exec_ns: res.exec_ns,
+        })
     }
 
     // ── cost centres (run.ts --stats-defs; see profile.rs) ──

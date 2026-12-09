@@ -1,0 +1,430 @@
+// Pure-Disp lowering from word-level first-order IR (`XIr` and the word subset of `FO_IR`)
+// to `List(XInstr)` for execution by `lib/x86/eval.disp` or native x86-64 hardware (`lib/x86/emit.disp`).
+//
+// Register allocation (100% System V AMD64 caller-saved — zero prologue/epilogue needed):
+//   Slots 0..3 -> RDI, RSI, RDX, RCX (ABI arguments 0..3)
+//   Slot 4     -> R11 (extra local)
+//   Slot 5     -> R9  (extra local; initialized to `len(mem)` on entry)
+//   R8         -> linear memory base pointer (`0` in `eval.disp`, `mem.as_mut_ptr()` on hardware)
+//   RAX / R10  -> expression accumulator and binary-op scratch (nested ops spill via `Push`/`Pop`)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. Typed word-level first-order IR (`XBinOp`, `XIr`)
+
+raw export Enum.new("XBinOp", <
+	Add, Sub, Mul, And, Or, Xor, Shl, Shr,
+	Eq, LtU, LeU, LtS, LeS
+>)
+
+raw export Enum.new("XIr", <
+	Var      : [Nat],
+	Const    : [U64],
+	Bin      : [XBinOp, XIr, XIr],
+	If       : [XIr, XIr, XIr],
+	Let      : [Nat, XIr, XIr],
+	MemLoad  : [XIr],
+	MemStore : [XIr, XIr, XIr],
+	TailCall : [List(XIr)]
+>)
+
+raw export Enum.new("XIrStep", <
+	Val  : [U64, List(U64)],
+	Tail : [List(U64), List(U64)],
+	Err  : [XStatus]
+>)
+
+// ---- 2. Direct operational semantics for `XIr` (`xir_eval`)
+
+raw let xir_lt_s := {a, b} => {
+	let sa := U64.bit_at(a, 63)
+	let sb := U64.bit_at(b, 63)
+	if (sa != sb) { sa } else { U64.lt_u(a, b) }
+}
+
+raw let xir_bool_u64 := {b} => if (b) { U64.one } else { U64.zero }
+
+/// Evaluate a 64-bit `XBinOp` on two `U64` operands.
+raw xir_eval_bin :: {op : XBinOp, a : U64, b : U64} -> U64 :=>
+	match op {
+		Add => U64.add(a, b),
+		Sub => U64.sub(a, b),
+		Mul => U64.mul(a, b),
+		And => U64.bit_and(a, b),
+		Or  => U64.bit_or(a, b),
+		Xor => U64.bit_xor(a, b),
+		Shl => U64.shl(a, b),
+		Shr => U64.shr_u(a, b),
+		Eq  => xir_bool_u64(U64.eq(a, b)),
+		LtU => xir_bool_u64(U64.lt_u(a, b)),
+		LeU => xir_bool_u64(U64.le_u(a, b)),
+		LtS => xir_bool_u64(xir_lt_s(a, b)),
+		LeS => xir_bool_u64(xir_lt_s(a, b) || U64.eq(a, b)),
+		_   => U64.zero,
+	}
+
+raw let rec xir_pad_env := {xs, n} =>
+	if (is_zero(n)) { [] }
+	else if (xs.is_nil) { cons(U64.zero, xir_pad_env([], nat_pred(n))) }
+	else { cons(xs.head, xir_pad_env(xs.tail, nat_pred(n))) }
+
+raw mutual {
+	let xir_eval_args := {xs, env, cur_mem, acc_rev} =>
+		if (xs.is_nil) { XIrStep.Tail(raw_rev(acc_rev), cur_mem) }
+		else {
+			match xir_eval_expr(xs.head, env, cur_mem) {
+				Val(v, mem1) => xir_eval_args(xs.tail, env, mem1, cons(v, acc_rev)),
+				Err(st) => XIrStep.Err(st),
+				_ => XIrStep.Err(XStatus.BadPc),
+			}
+		}
+
+	let xir_eval_expr := {expr, env, mem} =>
+		match expr {
+			Var(slot) => XIrStep.Val(raw_nth(env, slot), mem),
+			Const(w) => XIrStep.Val(w, mem),
+			Bin(op, lhs, rhs) =>
+				match xir_eval_expr(lhs, env, mem) {
+					Val(lv, mem1) =>
+						match xir_eval_expr(rhs, env, mem1) {
+							Val(rv, mem2) => XIrStep.Val(xir_eval_bin(op, lv, rv), mem2),
+							Err(st) => XIrStep.Err(st),
+							_ => XIrStep.Err(XStatus.BadPc),
+						},
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
+			If(c, th, el) =>
+				match xir_eval_expr(c, env, mem) {
+					Val(cv, mem1) =>
+						if (U64.is_zero(cv)) { xir_eval_expr(el, env, mem1) }
+						else { xir_eval_expr(th, env, mem1) },
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
+			Let(slot, rhs, body) =>
+				match xir_eval_expr(rhs, env, mem) {
+					Val(rv, mem1) => xir_eval_expr(body, raw_list_set_at(env, slot, rv), mem1),
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
+			MemLoad(idx_e) =>
+				match xir_eval_expr(idx_e, env, mem) {
+					Val(iv, mem1) => {
+						let mlen := raw_len(mem1)
+						if (U64.lt_u(iv, U64.of_nat(mlen))) {
+							XIrStep.Val(raw_nth(mem1, U64.to_nat(iv)), mem1)
+						} else { XIrStep.Err(XStatus.OOB) }
+					},
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
+			MemStore(idx_e, val_e, body) =>
+				match xir_eval_expr(idx_e, env, mem) {
+					Val(iv, mem1) =>
+						match xir_eval_expr(val_e, env, mem1) {
+							Val(vv, mem2) => {
+								let mlen := raw_len(mem2)
+								if (U64.lt_u(iv, U64.of_nat(mlen))) {
+									let mem3 := raw_list_set_at(mem2, U64.to_nat(iv), vv)
+									xir_eval_expr(body, env, mem3)
+								} else { XIrStep.Err(XStatus.OOB) }
+							},
+							Err(st) => XIrStep.Err(st),
+							_ => XIrStep.Err(XStatus.BadPc),
+						},
+					Err(st) => XIrStep.Err(st),
+					_ => XIrStep.Err(XStatus.BadPc),
+				},
+			TailCall(arg_exprs) => xir_eval_args(arg_exprs, env, mem, []),
+			_ => XIrStep.Err(XStatus.BadPc),
+		}
+}
+
+raw let xir_mk_env := {a, m} =>
+	raw_list_set_at(xir_pad_env(a, 6), 5, U64.of_nat(raw_len(m)))
+
+/// Run an `XIr` body from an explicit environment and memory for up to `fuel` iterations.
+raw rec xir_run :: {body : XIr, env : List(U64), mem : List(U64), fuel : Nat} -> XStatus :=>
+	if (is_zero(fuel)) { XStatus.Fuel }
+	else {
+		match xir_eval_expr(body, env, mem) {
+			Val(v, mem1) => XStatus.Done(v, mem1),
+			Tail(new_args, mem1) => xir_run(body, xir_mk_env(new_args, mem1), mem1, nat_pred(fuel)),
+			Err(st) => st,
+			_ => XStatus.BadPc,
+		}
+	}
+
+/// Evaluate an `XIr` function body with up to 4 initial arguments, linear `mem`, and loop `fuel`.
+raw xir_eval :: {body : XIr, args : List(U64), mem : List(U64), fuel : Nat} -> XStatus :=>
+	xir_run(body, xir_mk_env(args, mem), mem, fuel)
+
+// ---- 3. Pure-Disp `XIr -> List(XInstr)` lowering
+
+raw let x86_slot_reg := {slot} =>
+	if (is_zero(slot)) { Reg.RDI }
+	else if (slot == 1) { Reg.RSI }
+	else if (slot == 2) { Reg.RDX }
+	else if (slot == 3) { Reg.RCX }
+	else if (slot == 4) { Reg.R11 }
+	else { Reg.R9 }
+
+raw let x86_emit_cmp_bool := {neg_cc, pc} =>
+	pair(raw_nat_add(pc, 4), [
+		XInstr.Cmp(Reg.RAX, Reg.R10),
+		XInstr.MovImm(Reg.RAX, U64.zero),
+		XInstr.Jcc(neg_cc, raw_nat_add(pc, 4)),
+		XInstr.MovImm(Reg.RAX, U64.one)
+	])
+
+/// Emit x86-64 instructions for `RAX := RAX op R10`, returning `(next_pc, instrs)`.
+raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
+	match op {
+		Add => pair(succ(pc), [XInstr.Add(Reg.RAX, Reg.R10)]),
+		Sub => pair(succ(pc), [XInstr.Sub(Reg.RAX, Reg.R10)]),
+		Mul => pair(succ(pc), [XInstr.IMul(Reg.RAX, Reg.R10)]),
+		And => pair(succ(pc), [XInstr.And(Reg.RAX, Reg.R10)]),
+		Or  => pair(succ(pc), [XInstr.Or(Reg.RAX, Reg.R10)]),
+		Xor => pair(succ(pc), [XInstr.Xor(Reg.RAX, Reg.R10)]),
+		Shl => pair(raw_nat_add(pc, 4), [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
+			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		Shr => pair(raw_nat_add(pc, 4), [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
+			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		Eq  => x86_emit_cmp_bool(Cond.NE, pc),
+		LtU => x86_emit_cmp_bool(Cond.AE, pc),
+		LeU => x86_emit_cmp_bool(Cond.A, pc),
+		LtS => x86_emit_cmp_bool(Cond.GE, pc),
+		LeS => x86_emit_cmp_bool(Cond.G, pc),
+		_   => pair(succ(pc), [XInstr.Nop]),
+	}
+
+raw let rec x86_pop_args_rev := {idx, acc} =>
+	if (is_zero(idx)) { acc }
+	else {
+		let slot := nat_pred(idx)
+		x86_pop_args_rev(slot, cons(XInstr.Pop(x86_slot_reg(slot)), acc))
+	}
+
+raw mutual {
+	let x86_push_args := {xs, cur_pc, chunks_rev} =>
+		if (xs.is_nil) { pair(cur_pc, raw_str_concat(raw_rev(chunks_rev))) }
+		else {
+			let (p1, ce) := x86_lower_expr(xs.head, cur_pc)
+			x86_push_args(xs.tail, succ(p1), cons(append(ce, [XInstr.Push(Reg.RAX)]), chunks_rev))
+		}
+
+	let x86_lower_expr := {expr, pc} =>
+		match expr {
+			Var(slot) => pair(succ(pc), [XInstr.MovReg(Reg.RAX, x86_slot_reg(slot))]),
+			Const(w) => pair(succ(pc), [XInstr.MovImm(Reg.RAX, w)]),
+			Bin(op, lhs, rhs) => {
+				let (pc1, c_lhs) := x86_lower_expr(lhs, pc)
+				let (pc2, c_rhs) := x86_lower_expr(rhs, succ(pc1))
+				let (pc3, c_op) := x86_emit_binop(op, raw_nat_add(pc2, 2))
+				let code := append(c_lhs, cons(XInstr.Push(Reg.RAX),
+					append(c_rhs, cons(XInstr.MovReg(Reg.R10, Reg.RAX),
+						cons(XInstr.Pop(Reg.RAX), c_op)))))
+				pair(pc3, code)
+			},
+			If(c, th, el) => {
+				let (pc1, c_cond) := x86_lower_expr(c, pc)
+				let (pc2, c_th) := x86_lower_expr(th, raw_nat_add(pc1, 2))
+				let else_pc := succ(pc2)
+				let (end_pc, c_el) := x86_lower_expr(el, else_pc)
+				let code := append(c_cond, cons(XInstr.Test(Reg.RAX, Reg.RAX),
+					cons(XInstr.Jcc(Cond.E, else_pc),
+						append(c_th, cons(XInstr.Jmp(end_pc), c_el)))))
+				pair(end_pc, code)
+			},
+			Let(slot, rhs, body) => {
+				let (pc1, c_rhs) := x86_lower_expr(rhs, pc)
+				let (pc2, c_body) := x86_lower_expr(body, succ(pc1))
+				let code := append(c_rhs, cons(XInstr.MovReg(x86_slot_reg(slot), Reg.RAX), c_body))
+				pair(pc2, code)
+			},
+			MemLoad(idx_e) => {
+				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
+				let code := append(c_idx, [
+					XInstr.ShlImm(Reg.RAX, 3),
+					XInstr.Add(Reg.RAX, Reg.R8),
+					XInstr.Load(Reg.RAX, Reg.RAX, 0)
+				])
+				pair(raw_nat_add(pc1, 3), code)
+			},
+			MemStore(idx_e, val_e, body) => {
+				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
+				let (pc2, c_val) := x86_lower_expr(val_e, succ(pc1))
+				let (pc3, c_body) := x86_lower_expr(body, raw_nat_add(pc2, 5))
+				let store_seq := [
+					XInstr.MovReg(Reg.R10, Reg.RAX),
+					XInstr.Pop(Reg.RAX),
+					XInstr.ShlImm(Reg.RAX, 3),
+					XInstr.Add(Reg.RAX, Reg.R8),
+					XInstr.Store(Reg.RAX, 0, Reg.R10)
+				]
+				let code := append(c_idx, cons(XInstr.Push(Reg.RAX),
+					append(c_val, append(store_seq, c_body))))
+				pair(pc3, code)
+			},
+			TailCall(arg_exprs) => {
+				let (pc1, c_push) := x86_push_args(arg_exprs, pc, [])
+				let arity := raw_len(arg_exprs)
+				let c_pops := raw_rev(x86_pop_args_rev(arity, []))
+				let pc2 := succ(raw_nat_add(pc1, arity))
+				pair(pc2, append(c_push, append(c_pops, [XInstr.Jmp(0)])))
+			},
+			_ => pair(succ(pc), [XInstr.Nop]),
+		}
+}
+
+/// Lower an `XIr` function body into a standalone x86-64 `List(XInstr)` ending in `Ret`.
+raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
+	let (_, code) := x86_lower_expr(body, 0)
+	append(code, [XInstr.Ret])
+}
+
+// ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/wasm/fo_compiler.disp`) -> `XIr`
+
+raw let fo_op_to_xbin := {op} =>
+	if (op == "add") { Some(XBinOp.Add) }
+	else if (op == "sub") { Some(XBinOp.Sub) }
+	else if (op == "mul") { Some(XBinOp.Mul) }
+	else if (op == "bit_and") { Some(XBinOp.And) }
+	else if (op == "bit_or") { Some(XBinOp.Or) }
+	else if (op == "bit_xor") { Some(XBinOp.Xor) }
+	else if (op == "shl") { Some(XBinOp.Shl) }
+	else if (op == "shr_u") { Some(XBinOp.Shr) }
+	else if (op == "eq") { Some(XBinOp.Eq) }
+	else if (op == "lt_u") { Some(XBinOp.LtU) }
+	else if (op == "le_u") { Some(XBinOp.LeU) }
+	else { None }
+
+raw mutual {
+	let fo_args_to_xir := {xs, acc_rev} =>
+		if (xs.is_nil) { Some(XIr.TailCall(raw_rev(acc_rev))) }
+		else {
+			match x86_from_fo_expr(xs.head) {
+				Some(ax) => fo_args_to_xir(xs.tail, cons(ax, acc_rev)),
+				_ => None,
+			}
+		}
+
+	let fo_u64_to_xir := {u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { Some(XIr.Const(arg)) }
+		else if (tag == "U64Decode") { x86_from_fo_expr(arg) }
+		else {
+			match fo_op_to_xbin(tag) {
+				Some(op) =>
+					match fo_u64_to_xir(arg.fst) {
+						Some(a) =>
+							match fo_u64_to_xir(arg.snd) {
+								Some(b) => Some(XIr.Bin(op, a, b)),
+								_ => None,
+							},
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+	}
+
+	/// Translate a word-arithmetic `FO_IR` expression (`lib/wasm/fo_compiler.disp`) to `Option(XIr)`.
+	// lint-allow(no-tree-type)
+	x86_from_fo_expr :: {e : Tree} -> Option(XIr) :=> {
+		let (tag, arg) := e
+		if (tag == "Var") { Some(XIr.Var(arg)) }
+		else if (tag == "Leaf") { Some(XIr.Const(U64.zero)) }
+		else if (tag == "Const") { Some(XIr.Const(U64.of_nat(arg))) }
+		else if (tag == "U64Nat") { fo_u64_to_xir(arg) }
+		else if (tag == "U64Bool") {
+			let (op, pair_ab) := arg
+			match fo_op_to_xbin(op) {
+				Some(bop) =>
+					match fo_u64_to_xir(pair_ab.fst) {
+						Some(a) =>
+							match fo_u64_to_xir(pair_ab.snd) {
+								Some(b) => Some(XIr.Bin(bop, a, b)),
+								_ => None,
+							},
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+		else if (tag == "Eq") {
+			match x86_from_fo_expr(arg.fst) {
+				Some(a) =>
+					match x86_from_fo_expr(arg.snd) {
+						Some(b) => Some(XIr.Bin(XBinOp.Eq, a, b)),
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+		else if (tag == "If") {
+			let (c, br) := arg
+			match x86_from_fo_expr(c) {
+				Some(cx) =>
+					match x86_from_fo_expr(br.fst) {
+						Some(tx) =>
+							match x86_from_fo_expr(br.snd) {
+								Some(ex) => Some(XIr.If(cx, tx, ex)),
+								_ => None,
+							},
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+		else if (tag == "Let") {
+			let (slot, rest) := arg
+			match x86_from_fo_expr(rest.fst) {
+				Some(rx) =>
+					match x86_from_fo_expr(rest.snd) {
+						Some(bx) => Some(XIr.Let(slot, rx, bx)),
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+		else if (tag == "MemLoad") { Some(XIr.MemLoad(XIr.Const(U64.of_nat(arg)))) }
+		else if (tag == "MemStore") {
+			let (k, rest) := arg
+			match x86_from_fo_expr(rest.fst) {
+				Some(vx) =>
+					match x86_from_fo_expr(rest.snd) {
+						Some(bx) => Some(XIr.MemStore(XIr.Const(U64.of_nat(k)), vx, bx)),
+						_ => None,
+					},
+				_ => None,
+			}
+		}
+		else if (tag == "Call") {
+			let (fn_idx, args) := arg
+			if (not(is_zero(fn_idx))) { None }
+			else { fo_args_to_xir(args, []) }
+		}
+		else { None }
+	}
+}
+
+/// Lower a single-function word-arithmetic `FO_IR` function (`Fo.fn`) to `Option(List(XInstr))`.
+// lint-allow(no-tree-type)
+raw x86_lower_fo_fn :: {fo_fn : Tree} -> Option(List(XInstr)) :=> {
+	let (_, payload) := fo_fn
+	match x86_from_fo_expr(payload.snd) {
+		Some(ir) => Some(x86_lower_ir(ir)),
+		_ => None,
+	}
+}

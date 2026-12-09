@@ -1,0 +1,128 @@
+// Tests for `lib/x86/` (ISA encoding, operational semantics, machine-code emission,
+// and `XIr` / `FO_IR` lowering). Kernel proofs live in `lib/x86/proofs.test.disp`.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "emit.disp"
+open use raw "lower.disp"
+
+let u := {n} => U64.of_nat(n)
+let u_neg1 := U64.max
+let u_neg5 := U64.sub(U64.zero, u(5))
+
+// ---- 1. Register encoding & flags semantics
+test Reg.code(Reg.RAX) = 0
+test Reg.code(Reg.RDI) = 7
+test Reg.code(Reg.R8) = 8
+test Reg.lo(Reg.R12) = 4
+test Reg.is_ext(Reg.RDI) = false
+test Reg.is_ext(Reg.R8) = true
+
+// Unsigned wrap & signed comparison flags (`-1` vs `1`)
+let fl_neg1_vs_1 := x86_flags_sub(u_neg1, u(1))
+test x86_cond_holds(Cond.L, fl_neg1_vs_1) = true   // signed: -1 < 1
+test x86_cond_holds(Cond.A, fl_neg1_vs_1) = true   // unsigned: 2^64-1 > 1
+test x86_cond_holds(Cond.B, fl_neg1_vs_1) = false
+test x86_cond_holds(Cond.GE, fl_neg1_vs_1) = false
+
+let fl_wrap := x86_flags_add(u_neg1, u(1))
+test Flags.zf(fl_wrap) = true
+test Flags.cf(fl_wrap) = true
+test Flags.of(fl_wrap) = false
+
+// ---- 3. Exact Intel SDM machine-code byte sequences (`emit.disp`)
+// `mov rax, rdi; add rax, rsi; ret` -> 48 89 f8 | 48 01 f0 | c3
+let prog_add := [
+	XInstr.MovReg(Reg.RAX, Reg.RDI),
+	XInstr.Add(Reg.RAX, Reg.RSI),
+	XInstr.Ret
+]
+test x86_emit(prog_add) = [72, 137, 248, 72, 1, 240, 195]
+
+// `imul r10, r11; ret` -> 4d 0f af d3 | c3
+test x86_emit([XInstr.IMul(Reg.R10, Reg.R11), XInstr.Ret]) = [77, 15, 175, 211, 195]
+
+// `push rax; push r10; pop r10; pop rax; ret` -> 50 | 41 52 | 41 5a | 58 | c3
+test x86_emit([
+	XInstr.Push(Reg.RAX), XInstr.Push(Reg.R10),
+	XInstr.Pop(Reg.R10), XInstr.Pop(Reg.RAX), XInstr.Ret
+]) = [80, 65, 82, 65, 90, 88, 195]
+
+// `load rax, [r8 + 8]; store [r8 + 0], rax; ret` -> 49 8b 80 08 00 00 00 | 49 89 80 00 00 00 00 | c3
+test x86_emit([
+	XInstr.Load(Reg.RAX, Reg.R8, 8),
+	XInstr.Store(Reg.R8, 0, Reg.RAX),
+	XInstr.Ret
+]) = [73, 139, 128, 8, 0, 0, 0, 73, 137, 128, 0, 0, 0, 0, 195]
+
+// Backward jump rel32: `0: nop; 1: jmp 0` -> 90 | e9 fa ff ff ff (-6)
+test x86_emit([XInstr.Nop, XInstr.Jmp(0)]) = [144, 233, 250, 255, 255, 255]
+
+// ---- 4. Operational semantics (`eval.disp`): bounds, fuel, stack safety
+test x86_exec([XInstr.Load(Reg.RAX, Reg.R8, 8), XInstr.Ret], [], [u(10)], 10) = XStatus.OOB
+test x86_exec([XInstr.Load(Reg.RAX, Reg.R8, 4), XInstr.Ret], [], [u(10), u(20)], 10) = XStatus.OOB
+test x86_exec([XInstr.Jmp(0)], [], [], 5) = XStatus.Fuel
+test x86_exec([XInstr.Pop(Reg.RAX), XInstr.Ret], [], [], 10) = XStatus.StackUnderflow
+test x86_exec([XInstr.Push(Reg.RAX), XInstr.Ret], [], [], 10) = XStatus.StackUnderflow
+
+// ---- 5. `XIr` lowering & `xir_eval` <-> `x86_exec` agreement
+// Tail-recursive sum_to_n(n, acc): if n == 0 then acc else sum_to_n(n - 1, acc + n)
+let ir_sum := XIr.If(
+	XIr.Bin(XBinOp.Eq, XIr.Var(0), XIr.Const(U64.zero)),
+	XIr.Var(1),
+	XIr.TailCall([
+		XIr.Bin(XBinOp.Sub, XIr.Var(0), XIr.Const(U64.one)),
+		XIr.Bin(XBinOp.Add, XIr.Var(1), XIr.Var(0))
+	])
+)
+let prog_sum := x86_lower_ir(ir_sum)
+test xir_eval(ir_sum, [u(10), u(0)], [], 50) = XStatus.Done(u(55), [])
+test x86_exec(prog_sum, [u(10), u(0)], [], 500) = XStatus.Done(u(55), [])
+
+// Tail-recursive fib(n, a, b): if n == 0 then a else fib(n - 1, b, a + b)
+let ir_fib := XIr.If(
+	XIr.Bin(XBinOp.Eq, XIr.Var(0), XIr.Const(U64.zero)),
+	XIr.Var(1),
+	XIr.TailCall([
+		XIr.Bin(XBinOp.Sub, XIr.Var(0), XIr.Const(U64.one)),
+		XIr.Var(2),
+		XIr.Bin(XBinOp.Add, XIr.Var(1), XIr.Var(2))
+	])
+)
+let prog_fib := x86_lower_ir(ir_fib)
+test xir_eval(ir_fib, [u(10), u(0), u(1)], [], 50) = XStatus.Done(u(55), [])
+test x86_exec(prog_fib, [u(10), u(0), u(1)], [], 500) = XStatus.Done(u(55), [])
+
+// Signed min(a, b) on negative 64-bit word `-5` vs `3`
+let ir_smin := XIr.If(
+	XIr.Bin(XBinOp.LtS, XIr.Var(0), XIr.Var(1)),
+	XIr.Var(0),
+	XIr.Var(1)
+)
+let prog_smin := x86_lower_ir(ir_smin)
+test xir_eval(ir_smin, [u_neg5, u(3)], [], 20) = XStatus.Done(u_neg5, [])
+test x86_exec(prog_smin, [u_neg5, u(3)], [], 100) = XStatus.Done(u_neg5, [])
+
+// 4-arg shift preserves RCX (arg3): ((a << b) >> c) + d
+let ir_shift4 := XIr.Bin(
+	XBinOp.Add,
+	XIr.Bin(XBinOp.Shr, XIr.Bin(XBinOp.Shl, XIr.Var(0), XIr.Var(1)), XIr.Var(2)),
+	XIr.Var(3)
+)
+let prog_shift4 := x86_lower_ir(ir_shift4)
+test xir_eval(ir_shift4, [u(3), u(4), u(1), u(7)], [], 20) = XStatus.Done(u(31), [])
+test x86_exec(prog_shift4, [u(3), u(4), u(1), u(7)], [], 100) = XStatus.Done(u(31), [])
+
+// Bridge from Disp `FO_IR` (`Fo.fn` wire format) -> `x86_lower_fo_fn` -> `x86_exec`
+let fo_max_fn := pair("FoFn", pair(pair(2, 2),
+	pair("If", pair(
+		pair("U64Bool", pair("lt_u", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1))))),
+		pair(pair("Var", 1), pair("Var", 0))
+	))
+))
+let prog_fo_max := match x86_lower_fo_fn(fo_max_fn) { Some(p) => p, _ => [] }
+test x86_exec(prog_fo_max, [u(17), u(42)], [], 100) = XStatus.Done(u(42), [])
+test x86_exec(prog_fo_max, [u(99), u(42)], [], 100) = XStatus.Done(u(99), [])

@@ -1,0 +1,445 @@
+// Small-step fuel-bounded operational semantics for the deterministic x86-64 subset (`lib/x86/isa.disp`).
+//
+// Models exact 64-bit modular arithmetic (`U64`), hardware condition flags (ZF, CF, SF, OF),
+// 8-byte-aligned linear memory loads/stores, direct branches/jumps, value stack Push/Pop,
+// and a bounded call stack.
+// System V AMD64 ABI entry setup: `RDI=arg0, RSI=arg1, RDX=arg2, RCX=arg3, R8=0 (mem base), R9=len(mem)`.
+//
+// `x86_load(prog)` stages instruction decoding, register slot projections, and PC dispatch once
+// per concrete program; `x86_exec_with` and `x86_exec` are defined directly via `x86_load`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../record.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. Architectural flag semantics (Intel SDM Vol. 1 §3.4.3)
+
+raw let u64_sign := {w} => U64.bit_at(w, 63)
+
+/// Compute `(ZF, CF, SF, OF)` for `a + b` (64-bit).
+raw x86_flags_add :: {a : U64, b : U64} -> Flags :=> {
+	let (res, cf) := U64.add_carry(a, b)
+	let sa := u64_sign(a)
+	let sb := u64_sign(b)
+	let sr := u64_sign(res)
+	Flags.new(U64.is_zero(res), cf, sr, sa == sb && sr != sa)
+}
+
+/// Compute `(ZF, CF, SF, OF)` for `a - b` (used by `SUB` and `CMP`).
+raw x86_flags_sub :: {a : U64, b : U64} -> Flags :=> {
+	let res := U64.sub(a, b)
+	let sa := u64_sign(a)
+	let sb := u64_sign(b)
+	let sr := u64_sign(res)
+	Flags.new(U64.is_zero(res), U64.lt_u(a, b), sr, sa != sb && sr != sa)
+}
+
+/// Compute `(ZF, CF=0, SF, OF=0)` for bitwise logical ops (`AND`, `OR`, `XOR`, `TEST`).
+raw x86_flags_logic :: {res : U64} -> Flags :=>
+	Flags.new(U64.is_zero(res), false, u64_sign(res), false)
+
+/// Evaluate a branch condition `Cond` against architectural `Flags`.
+raw x86_cond_holds :: {cc : Cond, fl : Flags} -> Bool :=> {
+	let zf := Flags.zf(fl)
+	let cf := Flags.cf(fl)
+	let sf := Flags.sf(fl)
+	let of := Flags.of(fl)
+	match cc {
+		E  => zf,
+		NE => not(zf),
+		B  => cf,
+		BE => cf || zf,
+		A  => not(cf) && not(zf),
+		AE => not(cf),
+		L  => sf != of,
+		LE => zf || sf != of,
+		G  => not(zf) && sf == of,
+		GE => sf == of,
+		_  => false,
+	}
+}
+
+/// Pluggable 64-bit ALU & flag operations (abstracted for symbolic kernel proofs; `XAlu.u64` is concrete).
+raw export Record.new("XAlu", {
+	add      : {a : U64, b : U64} -> U64,
+	sub      : {a : U64, b : U64} -> U64,
+	mul      : {a : U64, b : U64} -> U64,
+	bit_and  : {a : U64, b : U64} -> U64,
+	bit_or   : {a : U64, b : U64} -> U64,
+	bit_xor  : {a : U64, b : U64} -> U64,
+	shl      : {a : U64, b : U64} -> U64,
+	shr      : {a : U64, b : U64} -> U64,
+	fl_add   : {a : U64, b : U64} -> Flags,
+	fl_sub   : {a : U64, b : U64} -> Flags,
+	fl_logic : {res : U64} -> Flags
+})
+
+raw impl XAlu {
+	/// Concrete Intel SDM 64-bit ALU + flag semantics backed by `lib/wasm/u64.disp`.
+	u64 :: XAlu := XAlu.new(
+		U64.add, U64.sub, U64.mul,
+		U64.bit_and, U64.bit_or, U64.bit_xor,
+		U64.shl, U64.shr_u,
+		x86_flags_add, x86_flags_sub, x86_flags_logic
+	)
+}
+
+// ---- 2. Staged register projections & bounded linear-memory helpers
+
+raw let rec x86_get_at := {i} =>
+	if (is_zero(i)) { {rs} => rs.head }
+	else { let next := x86_get_at(nat_pred(i)); {rs} => next(rs.tail) }
+
+raw let rec x86_set_at := {i} =>
+	if (is_zero(i)) { {rs, v} => cons(v, rs.tail) }
+	else { let next := x86_set_at(nat_pred(i)); {rs, v} => cons(rs.head, next(rs.tail, v)) }
+
+raw let rec x86_div8_exact := {n, q} =>
+	if (is_zero(n)) { pair(true, q) }
+	else if (nat_le(8, n)) { x86_div8_exact(raw_nat_sub(n, 8), succ(q)) }
+	else { pair(false, 0) }
+
+raw let x86_mem_word_idx := {base_u64, disp_bytes, mem_len} =>
+	if (is_zero(mem_len)) { pair(false, 0) }
+	else if (is_zero(disp_bytes) && base_u64 == U64.zero) { pair(true, 0) }
+	else {
+		let limit_bytes := raw_nat_mul(mem_len, 8)
+		if (not(U64.lt_u(base_u64, U64.of_nat(limit_bytes)))) { pair(false, 0) }
+		else {
+			let total := raw_nat_add(U64.to_nat(base_u64), disp_bytes)
+			let (aligned, idx) := x86_div8_exact(total, 0)
+			if (aligned && not(nat_le(mem_len, idx))) { pair(true, idx) }
+			else { pair(false, 0) }
+		}
+	}
+
+// ---- 3. Staged instruction decoding & single-step transition (`x86_load`, `x86_step`)
+
+raw let X86_MAX_CALL_DEPTH := 64
+raw let X86_MAX_STACK_DEPTH := 256
+
+raw let rec x86_len_ge := {n, xs} =>
+	if (is_zero(n)) { true }
+	else if (xs.is_nil) { false }
+	else { x86_len_ge(nat_pred(n), xs.tail) }
+
+raw let x86_ok := {st} => pair(true, st)
+raw let x86_err := {status} => pair(false, status)
+
+raw let x86_set_and_next_at := {set_dst, next_pc, st, val, fl} =>
+	x86_ok(XState.new(
+		set_dst(XState.regs(st), val), fl, XState.mem(st), next_pc,
+		XState.call_stack(st), XState.val_stack(st), false
+	))
+
+/// Pre-decode a single `XInstr` at `pc` into a staged step closure `(alu, st) -> pair(ok, next_or_err)`.
+raw x86_decode_instr :: {pc : Nat, instr : XInstr} -> XAlu -> XState -> Pair(Bool, XState) :=> {
+	let next_pc := succ(pc)
+	match instr {
+		MovImm(dst, imm) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			{_alu, st} => x86_set_and_next_at(sdst, next_pc, st, imm, XState.flags(st))
+		},
+		MovReg(dst, src) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{_alu, st} => x86_set_and_next_at(sdst, next_pc, st, gsrc(XState.regs(st)), XState.flags(st))
+		},
+		Add(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} => {
+				let a := gdst(XState.regs(st))
+				let b := gsrc(XState.regs(st))
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.add(alu)(a, b), XAlu.fl_add(alu)(a, b))
+			}
+		},
+		Sub(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} => {
+				let a := gdst(XState.regs(st))
+				let b := gsrc(XState.regs(st))
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.sub(alu)(a, b), XAlu.fl_sub(alu)(a, b))
+			}
+		},
+		AddImm32(dst, imm) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let b := U64.of_nat(imm)
+			{alu, st} => {
+				let a := gdst(XState.regs(st))
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.add(alu)(a, b), XAlu.fl_add(alu)(a, b))
+			}
+		},
+		SubImm32(dst, imm) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let b := U64.of_nat(imm)
+			{alu, st} => {
+				let a := gdst(XState.regs(st))
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.sub(alu)(a, b), XAlu.fl_sub(alu)(a, b))
+			}
+		},
+		IMul(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} =>
+				x86_set_and_next_at(
+					sdst, next_pc, st,
+					XAlu.mul(alu)(gdst(XState.regs(st)), gsrc(XState.regs(st))),
+					XState.flags(st)
+				)
+		},
+		And(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} => {
+				let res := XAlu.bit_and(alu)(gdst(XState.regs(st)), gsrc(XState.regs(st)))
+				x86_set_and_next_at(sdst, next_pc, st, res, XAlu.fl_logic(alu)(res))
+			}
+		},
+		Or(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} => {
+				let res := XAlu.bit_or(alu)(gdst(XState.regs(st)), gsrc(XState.regs(st)))
+				x86_set_and_next_at(sdst, next_pc, st, res, XAlu.fl_logic(alu)(res))
+			}
+		},
+		Xor(dst, src) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{alu, st} => {
+				let res := XAlu.bit_xor(alu)(gdst(XState.regs(st)), gsrc(XState.regs(st)))
+				x86_set_and_next_at(sdst, next_pc, st, res, XAlu.fl_logic(alu)(res))
+			}
+		},
+		ShlImm(dst, k) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let ku := U64.of_nat(k)
+			{alu, st} =>
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.shl(alu)(gdst(XState.regs(st)), ku), XState.flags(st))
+		},
+		ShrImm(dst, k) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let ku := U64.of_nat(k)
+			{alu, st} =>
+				x86_set_and_next_at(sdst, next_pc, st, XAlu.shr(alu)(gdst(XState.regs(st)), ku), XState.flags(st))
+		},
+		ShlCl(dst) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let grcx := x86_get_at(1)
+			{alu, st} =>
+				x86_set_and_next_at(
+					sdst, next_pc, st,
+					XAlu.shl(alu)(gdst(XState.regs(st)), grcx(XState.regs(st))),
+					XState.flags(st)
+				)
+		},
+		ShrCl(dst) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let grcx := x86_get_at(1)
+			{alu, st} =>
+				x86_set_and_next_at(
+					sdst, next_pc, st,
+					XAlu.shr(alu)(gdst(XState.regs(st)), grcx(XState.regs(st))),
+					XState.flags(st)
+				)
+		},
+		Cmp(lhs, rhs) => {
+			let glhs := x86_get_at(Reg.code(lhs))
+			let grhs := x86_get_at(Reg.code(rhs))
+			{alu, st} => {
+				let fl1 := XAlu.fl_sub(alu)(glhs(XState.regs(st)), grhs(XState.regs(st)))
+				x86_ok(XState.new(
+					XState.regs(st), fl1, XState.mem(st), next_pc,
+					XState.call_stack(st), XState.val_stack(st), false
+				))
+			}
+		},
+		Test(lhs, rhs) => {
+			let glhs := x86_get_at(Reg.code(lhs))
+			let grhs := x86_get_at(Reg.code(rhs))
+			{alu, st} => {
+				let fl1 := XAlu.fl_logic(alu)(XAlu.bit_and(alu)(glhs(XState.regs(st)), grhs(XState.regs(st))))
+				x86_ok(XState.new(
+					XState.regs(st), fl1, XState.mem(st), next_pc,
+					XState.call_stack(st), XState.val_stack(st), false
+				))
+			}
+		},
+		Load(dst, base, disp) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			let gbase := x86_get_at(Reg.code(base))
+			{_alu, st} => {
+				let mem := XState.mem(st)
+				let (ok, widx) := x86_mem_word_idx(gbase(XState.regs(st)), disp, raw_len(mem))
+				if (ok) { x86_set_and_next_at(sdst, next_pc, st, raw_nth(mem, widx), XState.flags(st)) }
+				else { x86_err(XStatus.OOB) }
+			}
+		},
+		Store(base, disp, src) => {
+			let gbase := x86_get_at(Reg.code(base))
+			let gsrc := x86_get_at(Reg.code(src))
+			{_alu, st} => {
+				let mem := XState.mem(st)
+				let (ok, widx) := x86_mem_word_idx(gbase(XState.regs(st)), disp, raw_len(mem))
+				if (ok) {
+					let mem1 := raw_list_set_at(mem, widx, gsrc(XState.regs(st)))
+					x86_ok(XState.new(
+						XState.regs(st), XState.flags(st), mem1, next_pc,
+						XState.call_stack(st), XState.val_stack(st), false
+					))
+				} else { x86_err(XStatus.OOB) }
+			}
+		},
+		Jmp(target) =>
+			{_alu, st} => x86_ok(XState.new(
+				XState.regs(st), XState.flags(st), XState.mem(st), target,
+				XState.call_stack(st), XState.val_stack(st), false
+			)),
+		Jcc(cc, target) =>
+			{_alu, st} => {
+				let dest := if (x86_cond_holds(cc, XState.flags(st))) { target } else { next_pc }
+				x86_ok(XState.new(
+					XState.regs(st), XState.flags(st), XState.mem(st), dest,
+					XState.call_stack(st), XState.val_stack(st), false
+				))
+			},
+		Call(target) =>
+			{_alu, st} => {
+				let cs := XState.call_stack(st)
+				if (x86_len_ge(X86_MAX_CALL_DEPTH, cs)) { x86_err(XStatus.StackOverflow) }
+				else {
+					x86_ok(XState.new(
+						XState.regs(st), XState.flags(st), XState.mem(st), target,
+						cons(next_pc, cs), XState.val_stack(st), false
+					))
+				}
+			},
+		Push(src) => {
+			let gsrc := x86_get_at(Reg.code(src))
+			{_alu, st} => {
+				let vs := XState.val_stack(st)
+				if (x86_len_ge(X86_MAX_STACK_DEPTH, vs)) { x86_err(XStatus.StackOverflow) }
+				else {
+					x86_ok(XState.new(
+						XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
+						XState.call_stack(st), cons(gsrc(XState.regs(st)), vs), false
+					))
+				}
+			}
+		},
+		Pop(dst) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			{_alu, st} => {
+				let vs := XState.val_stack(st)
+				if (vs.is_nil) { x86_err(XStatus.StackUnderflow) }
+				else {
+					x86_ok(XState.new(
+						sdst(XState.regs(st), vs.head), XState.flags(st), XState.mem(st), next_pc,
+						XState.call_stack(st), vs.tail, false
+					))
+				}
+			}
+		},
+		Ret =>
+			{_alu, st} => {
+				let cs := XState.call_stack(st)
+				let vs := XState.val_stack(st)
+				if (cs.is_nil) {
+					if (vs.is_nil) {
+						x86_ok(XState.new(XState.regs(st), XState.flags(st), XState.mem(st), pc, cs, vs, true))
+					} else { x86_err(XStatus.StackUnderflow) }
+				} else {
+					x86_ok(XState.new(XState.regs(st), XState.flags(st), XState.mem(st), cs.head, cs.tail, vs, false))
+				}
+			},
+		Nop =>
+			{_alu, st} => x86_ok(XState.new(
+				XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
+				XState.call_stack(st), XState.val_stack(st), false
+			)),
+		_ => {_alu, _st} => x86_err(XStatus.BadPc),
+	}
+}
+
+raw let rec x86_decode_prog := {xs, pc} =>
+	if (xs.is_nil) { [] }
+	else { cons(x86_decode_instr(pc, xs.head), x86_decode_prog(xs.tail, succ(pc))) }
+
+raw let rec x86_dispatch := {steps} =>
+	if (steps.is_nil) { {_pc, _alu, _st} => x86_err(XStatus.BadPc) }
+	else {
+		let cur := steps.head
+		let rest := x86_dispatch(steps.tail)
+		{pc, alu, st} => if (is_zero(pc)) { cur(alu, st) } else { rest(nat_pred(pc), alu, st) }
+	}
+
+/// Execute one instruction at `st.pc` inside `prog` using ALU operations `alu`.
+raw x86_step_with :: {alu : XAlu, prog : List(XInstr), st : XState} -> XStep :=> {
+	let r := x86_dispatch(x86_decode_prog(prog, 0))(XState.pc(st), alu, st)
+	if (r.fst) { XStep.Ok(r.snd) } else { XStep.Err(r.snd) }
+}
+
+/// Execute one instruction at `st.pc` inside `prog` using concrete 64-bit `U64` ALU semantics.
+raw x86_step :: {prog : List(XInstr), st : XState} -> XStep :=>
+	x86_step_with(XAlu.u64, prog, st)
+
+// ---- 4. Fuel-bounded execution with System V AMD64 ABI entry (`x86_load`, `x86_exec`)
+
+raw let x86_arg_or0 := {xs} => if (xs.is_nil) { pair(U64.zero, []) } else { pair(xs.head, xs.tail) }
+
+/// Build initial `XState`: `RDI..RCX = args[0..3]`, `R8 = 0` (mem base), `R9 = len(mem)`.
+raw x86_init_state :: {args : List(U64), mem : List(U64)} -> XState :=> {
+	let (a0, t0) := x86_arg_or0(args)
+	let (a1, t1) := x86_arg_or0(t0)
+	let (a2, t2) := x86_arg_or0(t1)
+	let (a3, _) := x86_arg_or0(t2)
+	let z := U64.zero
+	let mlen := raw_len(mem)
+	let r9v := if (is_zero(mlen)) { z } else { U64.of_nat(mlen) }
+	let regs := [z, a3, a2, z, z, z, a1, a0, z, r9v, z, z, z, z, z, z]
+	XState.new(regs, Flags.zero, mem, 0, [], [], false)
+}
+
+/// Stage decoding + PC dispatch once for concrete `prog`, returning a fast runner `(alu, args, mem, fuel) -> XStatus`.
+raw x86_load :: {prog : List(XInstr)} -> XAlu -> List(U64) -> List(U64) -> Nat -> XStatus :=> {
+	let step_fn := x86_dispatch(x86_decode_prog(prog, 0))
+	{alu} => {
+		let run_loop := fix({loop, p} => {
+			let (fuel, st) := p
+			if (XState.halted(st)) {
+				XStatus.Done(XState.regs(st).head, XState.mem(st))
+			} else if (is_zero(fuel)) {
+				XStatus.Fuel
+			} else {
+				let r := step_fn(XState.pc(st), alu, st)
+				if (r.fst) { loop(pair(nat_pred(fuel), r.snd)) }
+				else { r.snd }
+			}
+		})
+		{args, mem, fuel} => run_loop(pair(fuel, x86_init_state(args, mem)))
+	}
+}
+
+/// Execute `prog` with pluggable `alu`, System V ABI `args`, linear `mem`, and step `fuel`.
+raw x86_exec_with :: {alu : XAlu, prog : List(XInstr), args : List(U64), mem : List(U64), fuel : Nat} -> XStatus :=>
+	x86_load(prog)(alu, args, mem, fuel)
+
+/// Execute an x86-64 program `prog` with System V ABI `args`, linear `mem`, and step `fuel`.
+raw x86_exec :: {prog : List(XInstr), args : List(U64), mem : List(U64), fuel : Nat} -> XStatus :=>
+	x86_exec_with(XAlu.u64, prog, args, mem, fuel)
