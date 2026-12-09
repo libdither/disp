@@ -267,4 +267,35 @@ assert(
   `transpileExprWithSyn dense -> disp produces valid Disp (got '${backToDisp.ok ? backToDisp.text : backToDisp.error}')`
 )
 
+// Compact & Dense BiSyn view edits preserve comments, typed sigs, and `@disp` islands verbatim
+const cmpProj = projectDispWithLens(SAMPLE, 'compact', engine, synEngine)
+assert(
+  cmpProj.text.includes('not := \\b -> if b ? false : true'),
+  `Compact view projects \`not\` cleanly (got '${cmpProj.text.split('\n').find((l) => l.includes('not :='))}')`
+)
+const cmpEdited = cmpProj.text.replace('swap := \\f a b -> f b a', 'swap := \\f a b -> f a b')
+const cmpPut = putViewToCanonical(SAMPLE, cmpEdited, 'compact', engine, cmpProj.spans, synEngine)
+assert(
+  cmpPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    cmpPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    cmpPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    cmpPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Compact view edit patches swap while preserving untouched lines and @disp island'
+)
+
+const dnsProj = projectDispWithLens(SAMPLE, 'dense', engine, synEngine)
+assert(
+  dnsProj.text.includes('= not \\ b ? b false true'),
+  `Dense view projects \`not\` cleanly (got '${dnsProj.text.split('\n').find((l) => l.includes('= not'))}')`
+)
+const dnsEdited = dnsProj.text.replace('= swap \\ f \\ a \\ b @ @ f b a', '= swap \\ f \\ a \\ b @ @ f a b')
+const dnsPut = putViewToCanonical(SAMPLE, dnsEdited, 'dense', engine, dnsProj.spans, synEngine)
+assert(
+  dnsPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    dnsPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    dnsPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    dnsPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Dense view edit patches swap while preserving untouched lines, types, and @disp island'
+)
+
 console.log('\nAll bidirectional lens + sub-item retentive + syn_engine.wasm checks passed!')

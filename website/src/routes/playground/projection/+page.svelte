@@ -127,6 +127,22 @@ test not(true) = false
 test not(false) = true
 test swap({x, y} => x, 1, 2) = 2
 `
+    },
+    {
+      id: 'compact-dense',
+      label: 'Compact & Dense BiSyn',
+      blurb: 'Switch between Compact (\\x -> ..., if c ? a : b) and LLM-Dense prefix (? c a b, @ f x, ! lhs rhs) — both powered by syn_engine.wasm BiSyn!',
+      defaultView: 'compact',
+      source: `// Reversible BiSyn compression views (Compact & LLM-Dense)
+open use raw "../prelude.disp"
+
+apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))
+not := {b} => if (b) { false } else { true }
+swap := {f, a, b} => f(b, a)
+
+test not(true) = false
+test apply_twice(succ, 3) = 5
+`
     }
   ]
 
