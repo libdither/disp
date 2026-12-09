@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T22:29:46.756Z",
+  "generatedAt": "2026-12-09T23:29:40.804Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -15,71 +15,155 @@
       "id": "balance",
       "label": "Overall Balance",
       "short": "Overall",
-      "question": "Which languages balance speed, memory, code size, web latency, and startup best overall?",
-      "unitHint": "0–100 composite (higher = closer to ideal corner across domains)",
-      "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution domains (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
+      "question": "Which languages balance speed, memory, code size, web latency, and startup without collapsing on any one axis?",
+      "why": "Most languages win one benchmark by sacrificing another — fast C takes verbose unsafe code, short Python runs 30–100× slower, and provers rarely ship fast binaries. Overall Balance summarizes how close a language gets to the ideal corner across all measured execution trade-offs.",
+      "measures": "Mean 0–100 Fixed-Box Dominated Hypervolume across measured execution suites (higher = better across coupled dimensions).",
+      "coMeasured": "Each underlying benchmark co-measures 2–3 physical dimensions at once (e.g. Speed × Memory × Code Size) so you can't game one metric by blowing up another.",
+      "unitHint": "0–100 composite (higher = closer to ideal corner across trade-offs)",
+      "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
       "defaultPlot": "d1-ss",
-      "feeds": "Mean of measured execution domains (Numeric, Web, Dynamic, Startup)"
+      "feeds": "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)"
     },
     {
       "id": "speed",
-      "label": "Compute Speed",
+      "label": "Runtime Speed",
       "short": "Speed",
-      "question": "Which languages run CPU-heavy and data-structure workloads fastest?",
-      "unitHint": "lower × = faster (1.0× = fastest language per task)",
-      "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across Numeric & Systems (10 CLBG tasks) and Dynamic & Parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
+      "question": "Which languages run CPU-heavy loops, data structures, and parsers fastest?",
+      "why": "Disp's core bet is that you shouldn't have to rewrite clean specifications in C or Rust just to get native execution speed. We measure wall-clock slowdown against the fastest language on both tight numeric loops and pointer-heavy dynamic workloads.",
+      "measures": "Geometric mean slowdown vs. the fastest language per task (1.00× = fastest; lower is better).",
+      "coMeasured": "Those same benchmarks also co-measure Memory (14/14 tasks) and Code Size (10/14 Numeric tasks).",
+      "unitHint": "lower × = faster (1.00× = fastest language per task)",
+      "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
       "defaultPlot": "d1-ss",
-      "feeds": "Numeric (10 CLBG tasks) + Dynamic (4 PLB tasks)"
+      "feeds": "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
+      "scopes": [
+        {
+          "id": "all",
+          "label": "All (14)",
+          "domains": [
+            "d1",
+            "d3"
+          ],
+          "note": "Geometric mean across all measured Numeric + Dynamic tasks; some languages only appear in one corpus."
+        },
+        {
+          "id": "d1",
+          "label": "Numeric (10)",
+          "domains": [
+            "d1"
+          ],
+          "note": "CLBG 10 CPU/SIMD tasks — apples-to-apples across C, C++, Rust, Go, Java, Python, and Disp."
+        },
+        {
+          "id": "d3",
+          "label": "Dynamic (4)",
+          "domains": [
+            "d3"
+          ],
+          "note": "PLB 4 pointer/allocator/parser tasks (LRU, Merkle trees, Coroutine sieve, JSON) — includes Nim, Zig, Rust, Go, and Disp."
+        }
+      ]
     },
     {
       "id": "memory",
-      "label": "Memory Efficiency",
+      "label": "Memory Footprint",
       "short": "Memory",
-      "question": "Which languages use the least working-set RAM under load?",
-      "unitHint": "lower MB = leaner working-set memory",
-      "explainer": "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. The +16/+8 MB floors keep tiny benchmarks from being dominated by empty-process noise.",
+      "question": "Which languages use the least working-set RAM under load and at idle?",
+      "why": "Garbage-collected and JIT runtimes often buy speed with 3–10× memory bloat, hurting cloud density and edge/embedded deployment. Disp aims for zero-GC, value-oriented memory layouts that stay lean without manual free().",
+      "measures": "Working-set RAM in MB (with +16 MB Numeric / +8 MB Dynamic floors to filter empty-process noise) plus cold idle RSS; lower is better.",
+      "coMeasured": "Co-measured alongside Runtime Speed (14 tasks), Code Size (10 Numeric tasks), and Cold Startup (1 task).",
+      "unitHint": "lower MB = leaner working-set RAM",
+      "explainer": "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. Pick a workload scope chip for an apples-to-apples MB comparison on a single suite.",
       "defaultPlot": "d1-sm",
-      "feeds": "Numeric + Dynamic + Cold Startup RSS"
+      "feeds": "Numeric (10) + Dynamic (4) + Cold Startup RSS (1)",
+      "scopes": [
+        {
+          "id": "all",
+          "label": "All (15)",
+          "domains": [
+            "d1",
+            "d3",
+            "d4"
+          ],
+          "note": "Normalized memory efficiency across Numeric, Dynamic, and Startup RSS (ranked by 0–100 efficiency score)."
+        },
+        {
+          "id": "d1",
+          "label": "Numeric (10)",
+          "domains": [
+            "d1"
+          ],
+          "note": "CLBG leanest working-set RAM (+16 MB floor) across 10 numeric tasks — exact apples-to-apples MB."
+        },
+        {
+          "id": "d3",
+          "label": "Dynamic (4)",
+          "domains": [
+            "d3"
+          ],
+          "note": "PLB working-set RAM (+8 MB floor) across LRU, Merkle trees, Coroutine sieve, and JSON."
+        },
+        {
+          "id": "d4",
+          "label": "Idle RSS (1)",
+          "domains": [
+            "d4"
+          ],
+          "note": "Minimum resident memory to start a fresh process and print hello world."
+        }
+      ]
     },
     {
       "id": "conciseness",
-      "label": "Code Conciseness",
+      "label": "Code Size",
       "short": "Code Size",
       "question": "Which languages express the same algorithms in the smallest gzipped source?",
-      "unitHint": "lower B = shorter gzipped source (100 B – 4,000 B log box)",
+      "why": "Disp exists to make complex systems small enough to hold in your head. Measuring gzipped source size on the exact same algorithms shows the real tax between short, readable specs and hand-tuned low-level code.",
+      "measures": "Geometric mean of the shortest passing gzipped source per task in bytes (100 B – 4,000 B log box; lower is better), alongside the fastest version's size.",
+      "coMeasured": "Measured on the same 10 Numeric CLBG benchmarks as Speed and Memory — see the Speed × Code Size trade-off plot.",
+      "unitHint": "lower B = shorter gzipped source (subline shows fastest version)",
       "explainer": "Geometric mean of the most compact passing submission per CLBG task (gzipped source bytes, standard CLBG size metric). Subline shows the fastest submission's size so you can see the speed-vs-brevity tax.",
       "defaultPlot": "d1-ss",
-      "feeds": "Numeric (CLBG compact gzipped source across 10 tasks)"
-    },
-    {
-      "id": "web",
-      "label": "Web Throughput & Tail",
-      "short": "Web Tail",
-      "question": "Which languages sustain high web RPS without latency spikes?",
-      "unitHint": "higher req/s + lower max tail ms",
-      "explainer": "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
-      "defaultPlot": "d2-web",
-      "feeds": "Web I/O (TechEmpower R23 realistic: json, fortune, db)"
+      "feeds": "Numeric loops (10 CLBG tasks: shortest & fastest gzipped source)"
     },
     {
       "id": "startup",
       "label": "Cold Startup",
       "short": "Startup",
       "question": "Which languages start a fresh process fastest with the smallest idle footprint?",
+      "why": "CLI tools, serverless functions, and compiler passes feel sluggish if the runtime takes 50–300 ms just to boot. We track pure cold startup latency alongside minimal boot RAM.",
+      "measures": "Cold process startup time in milliseconds (0.5–500 ms log box) paired with minimal RSS memory (0.5–200 MB log box); lower is better.",
+      "coMeasured": "Measured on PLB 2025 helloworld, co-measuring Cold Startup time and Idle RSS Memory.",
       "unitHint": "lower ms + lower idle MB",
       "explainer": "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
       "defaultPlot": "d1-sm",
-      "feeds": "Cold Startup (PLB 2025 helloworld: time × RSS)"
+      "feeds": "PLB 2025 helloworld (cold startup ms × idle RSS MB)"
+    },
+    {
+      "id": "web",
+      "label": "Web Throughput & Tail",
+      "short": "Web Tail",
+      "question": "Which languages sustain high concurrent HTTP throughput without tail-latency spikes?",
+      "why": "Real services care as much about worst-case tail latency (GC pauses, scheduler stalls) as peak throughput. Tracking throughput, average latency, and max tail together catches runtimes that look fast on average but spike under load.",
+      "measures": "Peak realistic HTTP throughput (req/s, higher is better) coupled with average and worst-case max tail latency (ms, lower is better) across JSON, Fortunes, and DB query tasks.",
+      "coMeasured": "Each TechEmpower Round 23 task co-measures Throughput, Avg Latency, and Max Tail Latency on realistic frameworks only.",
+      "unitHint": "higher req/s + lower max tail ms",
+      "explainer": "3D Dominated Hypervolume over realistic TechEmpower Round 23 web frameworks (json, fortune, db) balancing peak throughput (req/s), average latency, and worst-case max tail latency.",
+      "defaultPlot": "d2-web",
+      "feeds": "TechEmpower R23 realistic frameworks (json, fortune, db)"
     },
     {
       "id": "trust",
       "label": "Formal Proofs & Trust",
-      "short": "Trust",
+      "short": "Proofs",
       "question": "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
+      "why": "Tests only catch bugs you think to test; Disp's 471-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
+      "measures": "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
+      "coMeasured": "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
       "unitHint": "higher spec reach % + smaller trusted kernel LOC",
       "explainer": "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
       "defaultPlot": "d5-ver",
-      "feeds": "Formal Proofs (Vericoding Table 3 + audited TCB LOC + Disp 12-theorem pilot)"
+      "feeds": "Vericoding Table 3 (12,504 specs) + audited kernel LOC + Disp 12-theorem pilot"
     }
   ],
   "domains": [
@@ -162,6 +246,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/binarytrees.html",
       "baselineLabel": "Best: 1.01 s",
       "primaryMetric": {
@@ -182,6 +271,11 @@
         "speed",
         "memory",
         "conciseness"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
       ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/fannkuchredux.html",
       "baselineLabel": "Best: 2.14 s",
@@ -204,6 +298,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/fasta.html",
       "baselineLabel": "Best: 0.78 s",
       "primaryMetric": {
@@ -224,6 +323,11 @@
         "speed",
         "memory",
         "conciseness"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
       ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/knucleotide.html",
       "baselineLabel": "Best: 2.02 s",
@@ -246,6 +350,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/mandelbrot.html",
       "baselineLabel": "Best: 0.89 s",
       "primaryMetric": {
@@ -266,6 +375,11 @@
         "speed",
         "memory",
         "conciseness"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
       ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/nbody.html",
       "baselineLabel": "Best: 2.04 s",
@@ -288,6 +402,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/pidigits.html",
       "baselineLabel": "Best: 0.71 s",
       "primaryMetric": {
@@ -308,6 +427,11 @@
         "speed",
         "memory",
         "conciseness"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
       ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/regexredux.html",
       "baselineLabel": "Best: 0.78 s",
@@ -330,6 +454,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/revcomp.html",
       "baselineLabel": "Best: 0.44 s",
       "primaryMetric": {
@@ -351,6 +480,11 @@
         "memory",
         "conciseness"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Code Size"
+      ],
       "externalUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/performance/spectralnorm.html",
       "baselineLabel": "Best: 0.39 s",
       "primaryMetric": {
@@ -369,6 +503,11 @@
       "qualities": [
         "balance",
         "web"
+      ],
+      "measuredDims": [
+        "Web Throughput",
+        "Avg Latency",
+        "Max Tail"
       ],
       "externalUrl": "https://www.techempower.com/benchmarks/#section=data-r23&test=json",
       "baselineLabel": "Best: 3.12M/s",
@@ -389,6 +528,11 @@
         "balance",
         "web"
       ],
+      "measuredDims": [
+        "Web Throughput",
+        "Avg Latency",
+        "Max Tail"
+      ],
       "externalUrl": "https://www.techempower.com/benchmarks/#section=data-r23&test=fortune",
       "baselineLabel": "Best: 1.33M/s",
       "primaryMetric": {
@@ -407,6 +551,11 @@
       "qualities": [
         "balance",
         "web"
+      ],
+      "measuredDims": [
+        "Web Throughput",
+        "Avg Latency",
+        "Max Tail"
       ],
       "externalUrl": "https://www.techempower.com/benchmarks/#section=data-r23&test=db",
       "baselineLabel": "Best: 1.37M/s",
@@ -428,6 +577,10 @@
         "speed",
         "memory"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory"
+      ],
       "externalUrl": "https://programming-language-benchmarks.vercel.app/problem/lru",
       "baselineLabel": "Best: 94 ms",
       "primaryMetric": {
@@ -447,6 +600,10 @@
         "balance",
         "speed",
         "memory"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory"
       ],
       "externalUrl": "https://programming-language-benchmarks.vercel.app/problem/merkletrees",
       "baselineLabel": "Best: 324 ms",
@@ -468,6 +625,10 @@
         "speed",
         "memory"
       ],
+      "measuredDims": [
+        "Speed",
+        "Memory"
+      ],
       "externalUrl": "https://programming-language-benchmarks.vercel.app/problem/coro-prime-sieve",
       "baselineLabel": "Best: 540 ms",
       "primaryMetric": {
@@ -487,6 +648,10 @@
         "balance",
         "speed",
         "memory"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory"
       ],
       "externalUrl": "https://programming-language-benchmarks.vercel.app/problem/json-serde",
       "baselineLabel": "Best: 216 ms",
@@ -508,6 +673,10 @@
         "startup",
         "memory"
       ],
+      "measuredDims": [
+        "Cold Startup",
+        "Idle RAM"
+      ],
       "externalUrl": "https://programming-language-benchmarks.vercel.app/problem/helloworld",
       "baselineLabel": "Best: 0.8 ms",
       "primaryMetric": {
@@ -525,6 +694,11 @@
       "summary": "Automated specification verification pass rate (12,504 tasks) paired with trusted verifier kernel size (LOC).",
       "qualities": [
         "trust"
+      ],
+      "measuredDims": [
+        "Spec Reach",
+        "Kernel TCB",
+        "Verified Speed"
       ],
       "externalUrl": "https://arxiv.org/pdf/2509.22908#page=9",
       "baselineLabel": "Best pass: 82.2% (Dafny) · Smallest TCB: 471 LOC (Disp)",
@@ -681,7 +855,7 @@
           "score": 80.3,
           "rawValue": 47,
           "headline": "47 MB",
-          "subline": "Numeric lean · 1.3 MB idle",
+          "subline": "Numeric · 1.3 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -825,6 +999,9 @@
           "primaryVal": 1.559,
           "primaryDisplay": "1.56 s",
           "secondaryDisplay": "167 MB · 816 B",
+          "speedRatio": 1.55,
+          "memMb": 166.7,
+          "gzBytes": 816,
           "variant": "gcc #2",
           "provenance": {
             "kind": "external",
@@ -844,6 +1021,9 @@
           "primaryVal": 2.137,
           "primaryDisplay": "2.14 s",
           "secondaryDisplay": "2.6 MB · 1582 B",
+          "speedRatio": 1,
+          "memMb": 2.6,
+          "gzBytes": 1582,
           "variant": "gcc #6",
           "provenance": {
             "kind": "external",
@@ -863,6 +1043,9 @@
           "primaryVal": 0.784,
           "primaryDisplay": "0.78 s",
           "secondaryDisplay": "2.2 MB · 1469 B",
+          "speedRatio": 1.01,
+          "memMb": 2.2,
+          "gzBytes": 1469,
           "variant": "clang #3",
           "provenance": {
             "kind": "external",
@@ -882,6 +1065,9 @@
           "primaryVal": 3.582,
           "primaryDisplay": "3.58 s",
           "secondaryDisplay": "129 MB · 1512 B",
+          "speedRatio": 1.77,
+          "memMb": 129,
+          "gzBytes": 1512,
           "variant": "gcc #1",
           "provenance": {
             "kind": "external",
@@ -901,6 +1087,9 @@
           "primaryVal": 1.232,
           "primaryDisplay": "1.23 s",
           "secondaryDisplay": "35 MB · 700 B",
+          "speedRatio": 1.38,
+          "memMb": 34.9,
+          "gzBytes": 700,
           "variant": "clang #9",
           "provenance": {
             "kind": "external",
@@ -920,6 +1109,9 @@
           "primaryVal": 2.101,
           "primaryDisplay": "2.10 s",
           "secondaryDisplay": "2.4 MB · 1639 B",
+          "speedRatio": 1.03,
+          "memMb": 2.4,
+          "gzBytes": 1639,
           "variant": "gcc #9",
           "provenance": {
             "kind": "external",
@@ -939,6 +1131,9 @@
           "primaryVal": 0.737,
           "primaryDisplay": "0.74 s",
           "secondaryDisplay": "3.8 MB · 422 B",
+          "speedRatio": 1.03,
+          "memMb": 3.8,
+          "gzBytes": 422,
           "variant": "gcc #2",
           "provenance": {
             "kind": "external",
@@ -958,6 +1153,9 @@
           "primaryVal": 0.813,
           "primaryDisplay": "0.81 s",
           "secondaryDisplay": "150 MB · 1403 B",
+          "speedRatio": 1.04,
+          "memMb": 150.2,
+          "gzBytes": 1403,
           "variant": "gcc #5",
           "provenance": {
             "kind": "external",
@@ -977,6 +1175,9 @@
           "primaryVal": 0.44,
           "primaryDisplay": "0.44 s",
           "secondaryDisplay": "490 MB · 1899 B",
+          "speedRatio": 1,
+          "memMb": 490.4,
+          "gzBytes": 1899,
           "variant": "gcc #7",
           "provenance": {
             "kind": "external",
@@ -996,6 +1197,9 @@
           "primaryVal": 0.391,
           "primaryDisplay": "0.39 s",
           "secondaryDisplay": "4.5 MB · 1203 B",
+          "speedRatio": 1,
+          "memMb": 4.5,
+          "gzBytes": 1203,
           "variant": "clang #6",
           "provenance": {
             "kind": "external",
@@ -1015,6 +1219,8 @@
           "primaryVal": 3118331,
           "primaryDisplay": "3.12M/s",
           "secondaryDisplay": "0.2 ms avg · 4.4 ms max · libreactor-server",
+          "latAvgMs": 0.2,
+          "latMaxMs": 4.4,
           "variant": "libreactor-server",
           "provenance": {
             "kind": "external",
@@ -1029,6 +1235,8 @@
           "primaryVal": 1226814,
           "primaryDisplay": "1.23M/s",
           "secondaryDisplay": "0.4 ms avg · 11.2 ms max · h2o",
+          "latAvgMs": 0.4,
+          "latMaxMs": 11.2,
           "variant": "h2o",
           "provenance": {
             "kind": "external",
@@ -1043,6 +1251,8 @@
           "primaryVal": 1348681,
           "primaryDisplay": "1.35M/s",
           "secondaryDisplay": "0.4 ms avg · 10.3 ms max · h2o",
+          "latAvgMs": 0.4,
+          "latMaxMs": 10.3,
           "variant": "h2o",
           "provenance": {
             "kind": "external",
@@ -1057,6 +1267,7 @@
           "primaryVal": 1,
           "primaryDisplay": "1.0 ms",
           "secondaryDisplay": "1.3 MB RSS · 1.c",
+          "memMb": 1.3,
           "variant": "1.c",
           "provenance": {
             "kind": "external",
@@ -1101,7 +1312,7 @@
           "score": 78.4,
           "rawValue": 52.7,
           "headline": "53 MB",
-          "subline": "Numeric lean · 1.4 MB idle",
+          "subline": "Numeric · 1.4 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -1241,6 +1452,9 @@
           "primaryVal": 1.007,
           "primaryDisplay": "1.01 s",
           "secondaryDisplay": "167 MB · 896 B",
+          "speedRatio": 1,
+          "memMb": 167,
+          "gzBytes": 896,
           "variant": "gpp #7",
           "provenance": {
             "kind": "external",
@@ -1260,6 +1474,9 @@
           "primaryVal": 3.327,
           "primaryDisplay": "3.33 s",
           "secondaryDisplay": "5.5 MB · 1535 B",
+          "speedRatio": 1.56,
+          "memMb": 5.5,
+          "gzBytes": 1535,
           "variant": "gpp #6",
           "provenance": {
             "kind": "external",
@@ -1279,6 +1496,9 @@
           "primaryVal": 0.784,
           "primaryDisplay": "0.78 s",
           "secondaryDisplay": "5.9 MB · 2758 B",
+          "speedRatio": 1.01,
+          "memMb": 5.9,
+          "gzBytes": 2758,
           "variant": "gpp #9",
           "provenance": {
             "kind": "external",
@@ -1298,6 +1518,9 @@
           "primaryVal": 2.02,
           "primaryDisplay": "2.02 s",
           "secondaryDisplay": "155 MB · 1634 B",
+          "speedRatio": 1,
+          "memMb": 154.8,
+          "gzBytes": 1634,
           "variant": "gpp #2",
           "provenance": {
             "kind": "external",
@@ -1317,6 +1540,9 @@
           "primaryVal": 0.893,
           "primaryDisplay": "0.89 s",
           "secondaryDisplay": "36 MB · 3554 B",
+          "speedRatio": 1,
+          "memMb": 36.2,
+          "gzBytes": 3554,
           "variant": "gpp #4",
           "provenance": {
             "kind": "external",
@@ -1336,6 +1562,9 @@
           "primaryVal": 2.151,
           "primaryDisplay": "2.15 s",
           "secondaryDisplay": "2.3 MB · 1933 B",
+          "speedRatio": 1.06,
+          "memMb": 2.3,
+          "gzBytes": 1933,
           "variant": "gpp #0",
           "provenance": {
             "kind": "external",
@@ -1355,6 +1584,9 @@
           "primaryVal": 0.718,
           "primaryDisplay": "0.72 s",
           "secondaryDisplay": "6.2 MB · 521 B",
+          "speedRatio": 1.01,
+          "memMb": 6.2,
+          "gzBytes": 521,
           "variant": "gpp #4",
           "provenance": {
             "kind": "external",
@@ -1374,6 +1606,9 @@
           "primaryVal": 1.135,
           "primaryDisplay": "1.14 s",
           "secondaryDisplay": "272 MB · 2856 B",
+          "speedRatio": 1.45,
+          "memMb": 272.4,
+          "gzBytes": 2856,
           "variant": "gpp #6",
           "provenance": {
             "kind": "external",
@@ -1393,6 +1628,9 @@
           "primaryVal": 0.757,
           "primaryDisplay": "0.76 s",
           "secondaryDisplay": "490 MB · 2099 B",
+          "speedRatio": 1.72,
+          "memMb": 490.3,
+          "gzBytes": 2099,
           "variant": "gpp #2",
           "provenance": {
             "kind": "external",
@@ -1412,6 +1650,9 @@
           "primaryVal": 0.724,
           "primaryDisplay": "0.72 s",
           "secondaryDisplay": "3.8 MB · 1050 B",
+          "speedRatio": 1.85,
+          "memMb": 3.8,
+          "gzBytes": 1050,
           "variant": "gpp #6",
           "provenance": {
             "kind": "external",
@@ -1431,6 +1672,8 @@
           "primaryVal": 2857765,
           "primaryDisplay": "2.86M/s",
           "secondaryDisplay": "0.2 ms avg · 13.6 ms max · ffead-cpp-v-picov",
+          "latAvgMs": 0.2,
+          "latMaxMs": 13.6,
           "variant": "ffead-cpp-v-picov",
           "provenance": {
             "kind": "external",
@@ -1445,6 +1688,8 @@
           "primaryVal": 1073846,
           "primaryDisplay": "1.07M/s",
           "secondaryDisplay": "7.4 ms avg · 6900.0 ms max · lithium-postgres",
+          "latAvgMs": 7.4,
+          "latMaxMs": 6900,
           "variant": "lithium-postgres",
           "provenance": {
             "kind": "external",
@@ -1459,6 +1704,8 @@
           "primaryVal": 1040676,
           "primaryDisplay": "1.04M/s",
           "secondaryDisplay": "21.9 ms avg · 7930.0 ms max · lithium-postgres",
+          "latAvgMs": 21.9,
+          "latMaxMs": 7930,
           "variant": "lithium-postgres",
           "provenance": {
             "kind": "external",
@@ -1473,6 +1720,7 @@
           "primaryVal": 1,
           "primaryDisplay": "1.0 ms",
           "secondaryDisplay": "1.4 MB RSS · 1.cpp",
+          "memMb": 1.4,
           "variant": "1.cpp",
           "provenance": {
             "kind": "external",
@@ -1515,9 +1763,9 @@
         },
         "memory": {
           "score": 81.9,
-          "rawValue": 1.1,
-          "headline": "1.1 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 23,
+          "headline": "23 MB",
+          "subline": "Dynamic · 1.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -1571,12 +1819,14 @@
       "d3": {
         "hv": 82.9,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 23
       },
       "d3Safe": {
         "hv": 82.9,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 23
       },
       "d4": {
         "hv": 89.1,
@@ -1599,6 +1849,8 @@
           "primaryVal": 749470,
           "primaryDisplay": "749k/s",
           "secondaryDisplay": "1.0 ms avg · 234.8 ms max · httpz",
+          "latAvgMs": 1,
+          "latMaxMs": 234.8,
           "variant": "httpz",
           "provenance": {
             "kind": "external",
@@ -1613,6 +1865,8 @@
           "primaryVal": 25360,
           "primaryDisplay": "25k/s",
           "secondaryDisplay": "9.1 ms avg · 73.9 ms max · httpz",
+          "latAvgMs": 9.1,
+          "latMaxMs": 73.9,
           "variant": "httpz",
           "provenance": {
             "kind": "external",
@@ -1627,6 +1881,8 @@
           "primaryVal": 15503,
           "primaryDisplay": "16k/s",
           "secondaryDisplay": "32.8 ms avg · 207.3 ms max · httpz",
+          "latAvgMs": 32.8,
+          "latMaxMs": 207.3,
           "variant": "httpz",
           "provenance": {
             "kind": "external",
@@ -1641,6 +1897,8 @@
           "primaryVal": 94,
           "primaryDisplay": "94 ms",
           "secondaryDisplay": "2.8 MB · 1.zig",
+          "speedRatio": 1,
+          "memMb": 2.8,
           "variant": "1.zig",
           "safe": true,
           "provenance": {
@@ -1656,6 +1914,8 @@
           "primaryVal": 860,
           "primaryDisplay": "860 ms",
           "secondaryDisplay": "41 MB · 1.zig",
+          "speedRatio": 2.65,
+          "memMb": 41,
           "variant": "1.zig",
           "safe": true,
           "provenance": {
@@ -1671,6 +1931,7 @@
           "primaryVal": 0.9,
           "primaryDisplay": "0.9 ms",
           "secondaryDisplay": "1.1 MB RSS · 1.zig",
+          "memMb": 1.1,
           "variant": "1.zig",
           "provenance": {
             "kind": "external",
@@ -1715,7 +1976,7 @@
           "score": 76.3,
           "rawValue": 52.2,
           "headline": "52 MB",
-          "subline": "Numeric lean · 1.8 MB idle",
+          "subline": "Numeric · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -1773,7 +2034,7 @@
           "score": 76.3,
           "rawValue": 52.2,
           "headline": "52 MB",
-          "subline": "Numeric lean · 1.8 MB idle",
+          "subline": "Numeric · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         }
@@ -1869,12 +2130,14 @@
       "d3": {
         "hv": 83.9,
         "tasksCovered": 4,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 24.1
       },
       "d3Safe": {
         "hv": 82.7,
         "tasksCovered": 4,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 24.2
       },
       "d4": {
         "hv": 82.9,
@@ -1897,6 +2160,9 @@
           "primaryVal": 1.065,
           "primaryDisplay": "1.06 s",
           "secondaryDisplay": "133 MB · 771 B",
+          "speedRatio": 1.06,
+          "memMb": 132.7,
+          "gzBytes": 771,
           "variant": "rust #5",
           "provenance": {
             "kind": "external",
@@ -1916,6 +2182,9 @@
           "primaryVal": 3.807,
           "primaryDisplay": "3.81 s",
           "secondaryDisplay": "3.8 MB · 1260 B",
+          "speedRatio": 1.78,
+          "memMb": 3.8,
+          "gzBytes": 1260,
           "variant": "rust #6",
           "provenance": {
             "kind": "external",
@@ -1935,6 +2204,9 @@
           "primaryVal": 0.778,
           "primaryDisplay": "0.78 s",
           "secondaryDisplay": "4.6 MB · 2533 B",
+          "speedRatio": 1,
+          "memMb": 4.6,
+          "gzBytes": 2533,
           "variant": "rust #7",
           "provenance": {
             "kind": "external",
@@ -1954,6 +2226,9 @@
           "primaryVal": 2.568,
           "primaryDisplay": "2.57 s",
           "secondaryDisplay": "133 MB · 1585 B",
+          "speedRatio": 1.27,
+          "memMb": 132.6,
+          "gzBytes": 1585,
           "variant": "rust #7",
           "provenance": {
             "kind": "external",
@@ -1973,6 +2248,9 @@
           "primaryVal": 0.954,
           "primaryDisplay": "0.95 s",
           "secondaryDisplay": "34 MB · 1301 B",
+          "speedRatio": 1.07,
+          "memMb": 33.9,
+          "gzBytes": 1301,
           "variant": "rust #4",
           "provenance": {
             "kind": "external",
@@ -1992,6 +2270,9 @@
           "primaryVal": 2.192,
           "primaryDisplay": "2.19 s",
           "secondaryDisplay": "2.9 MB · 1881 B",
+          "speedRatio": 1.08,
+          "memMb": 2.9,
+          "gzBytes": 1881,
           "variant": "rust #9",
           "provenance": {
             "kind": "external",
@@ -2011,6 +2292,9 @@
           "primaryVal": 0.714,
           "primaryDisplay": "0.71 s",
           "secondaryDisplay": "3.9 MB · 804 B",
+          "speedRatio": 1,
+          "memMb": 3.9,
+          "gzBytes": 804,
           "variant": "rust #4",
           "provenance": {
             "kind": "external",
@@ -2030,6 +2314,9 @@
           "primaryVal": 0.784,
           "primaryDisplay": "0.78 s",
           "secondaryDisplay": "150 MB · 2464 B",
+          "speedRatio": 1,
+          "memMb": 150.1,
+          "gzBytes": 2464,
           "variant": "rust #7",
           "provenance": {
             "kind": "external",
@@ -2049,6 +2336,9 @@
           "primaryVal": 0.549,
           "primaryDisplay": "0.55 s",
           "secondaryDisplay": "489 MB · 2762 B",
+          "speedRatio": 1.25,
+          "memMb": 489.2,
+          "gzBytes": 2762,
           "variant": "rust #1",
           "provenance": {
             "kind": "external",
@@ -2068,6 +2358,9 @@
           "primaryVal": 0.718,
           "primaryDisplay": "0.72 s",
           "secondaryDisplay": "3.8 MB · 1132 B",
+          "speedRatio": 1.84,
+          "memMb": 3.8,
+          "gzBytes": 1132,
           "variant": "rust #6",
           "provenance": {
             "kind": "external",
@@ -2087,6 +2380,8 @@
           "primaryVal": 3102063,
           "primaryDisplay": "3.10M/s",
           "secondaryDisplay": "0.2 ms avg · 4.4 ms max · may-minihttp",
+          "latAvgMs": 0.2,
+          "latMaxMs": 4.4,
           "variant": "may-minihttp",
           "provenance": {
             "kind": "external",
@@ -2101,6 +2396,8 @@
           "primaryVal": 1327379,
           "primaryDisplay": "1.33M/s",
           "secondaryDisplay": "0.4 ms avg · 8.2 ms max · may-minihttp",
+          "latAvgMs": 0.4,
+          "latMaxMs": 8.2,
           "variant": "may-minihttp",
           "provenance": {
             "kind": "external",
@@ -2115,6 +2412,8 @@
           "primaryVal": 1357757,
           "primaryDisplay": "1.36M/s",
           "secondaryDisplay": "0.3 ms avg · 8.2 ms max · may-minihttp",
+          "latAvgMs": 0.3,
+          "latMaxMs": 8.2,
           "variant": "may-minihttp",
           "provenance": {
             "kind": "external",
@@ -2129,6 +2428,8 @@
           "primaryVal": 133,
           "primaryDisplay": "133 ms",
           "secondaryDisplay": "1.8 MB · 0-unsafe.rs (unsafe/FFI)",
+          "speedRatio": 1.41,
+          "memMb": 1.8,
           "variant": "0-unsafe.rs",
           "safe": false,
           "provenance": {
@@ -2144,6 +2445,8 @@
           "primaryVal": 709,
           "primaryDisplay": "709 ms",
           "secondaryDisplay": "34 MB · 1.rs",
+          "speedRatio": 2.19,
+          "memMb": 33.8,
           "variant": "1.rs",
           "safe": true,
           "provenance": {
@@ -2159,6 +2462,8 @@
           "primaryVal": 540,
           "primaryDisplay": "540 ms",
           "secondaryDisplay": "8.9 MB · 3-m.rs",
+          "speedRatio": 1,
+          "memMb": 8.9,
           "variant": "3-m.rs",
           "safe": true,
           "provenance": {
@@ -2174,6 +2479,8 @@
           "primaryVal": 216,
           "primaryDisplay": "216 ms",
           "secondaryDisplay": "53 MB · 5-i.rs",
+          "speedRatio": 1,
+          "memMb": 53,
           "variant": "5-i.rs",
           "safe": true,
           "provenance": {
@@ -2189,6 +2496,7 @@
           "primaryVal": 1.2,
           "primaryDisplay": "1.2 ms",
           "secondaryDisplay": "1.8 MB RSS · 1.rs",
+          "memMb": 1.8,
           "variant": "1.rs",
           "provenance": {
             "kind": "external",
@@ -2205,6 +2513,8 @@
           "primaryVal": 203,
           "primaryDisplay": "203 ms",
           "secondaryDisplay": "1.9 MB · 1.rs",
+          "speedRatio": 2.16,
+          "memMb": 1.9,
           "variant": "1.rs",
           "safe": true,
           "provenance": {
@@ -2250,7 +2560,7 @@
           "score": 80.7,
           "rawValue": 59.1,
           "headline": "59 MB",
-          "subline": "Numeric lean · 0.3 MB idle",
+          "subline": "Numeric · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -2308,7 +2618,7 @@
           "score": 80.7,
           "rawValue": 59.1,
           "headline": "59 MB",
-          "subline": "Numeric lean · 0.3 MB idle",
+          "subline": "Numeric · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         }
@@ -2408,12 +2718,14 @@
       "d3": {
         "hv": 75,
         "tasksCovered": 4,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 31.2
       },
       "d3Safe": {
         "hv": 73.3,
         "tasksCovered": 4,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 31.2
       },
       "d4": {
         "hv": 96.5,
@@ -2436,6 +2748,9 @@
           "primaryVal": 14.212,
           "primaryDisplay": "14.2 s",
           "secondaryDisplay": "606 MB · 672 B",
+          "speedRatio": 14.11,
+          "memMb": 606.2,
+          "gzBytes": 672,
           "variant": "go #2",
           "provenance": {
             "kind": "external",
@@ -2455,6 +2770,9 @@
           "primaryVal": 8.355,
           "primaryDisplay": "8.36 s",
           "secondaryDisplay": "3.7 MB · 975 B",
+          "speedRatio": 3.91,
+          "memMb": 3.7,
+          "gzBytes": 975,
           "variant": "go #3",
           "provenance": {
             "kind": "external",
@@ -2474,6 +2792,9 @@
           "primaryVal": 1.273,
           "primaryDisplay": "1.27 s",
           "secondaryDisplay": "12 MB · 1405 B",
+          "speedRatio": 1.64,
+          "memMb": 12.1,
+          "gzBytes": 1405,
           "variant": "go #2",
           "provenance": {
             "kind": "external",
@@ -2493,6 +2814,9 @@
           "primaryVal": 7.577,
           "primaryDisplay": "7.58 s",
           "secondaryDisplay": "160 MB · 1613 B",
+          "speedRatio": 3.75,
+          "memMb": 160.4,
+          "gzBytes": 1613,
           "variant": "go #7",
           "provenance": {
             "kind": "external",
@@ -2512,6 +2836,9 @@
           "primaryVal": 3.774,
           "primaryDisplay": "3.77 s",
           "secondaryDisplay": "36 MB · 912 B",
+          "speedRatio": 4.23,
+          "memMb": 36.2,
+          "gzBytes": 912,
           "variant": "go #4",
           "provenance": {
             "kind": "external",
@@ -2531,6 +2858,9 @@
           "primaryVal": 6.385,
           "primaryDisplay": "6.38 s",
           "secondaryDisplay": "3.0 MB · 1207 B",
+          "speedRatio": 3.13,
+          "memMb": 3,
+          "gzBytes": 1207,
           "variant": "go #3",
           "provenance": {
             "kind": "external",
@@ -2550,6 +2880,9 @@
           "primaryVal": 0.823,
           "primaryDisplay": "0.82 s",
           "secondaryDisplay": "6.1 MB · 689 B",
+          "speedRatio": 1.15,
+          "memMb": 6.1,
+          "gzBytes": 689,
           "variant": "go #4",
           "provenance": {
             "kind": "external",
@@ -2569,6 +2902,9 @@
           "primaryVal": 3.229,
           "primaryDisplay": "3.23 s",
           "secondaryDisplay": "284 MB · 817 B",
+          "speedRatio": 4.12,
+          "memMb": 284,
+          "gzBytes": 817,
           "variant": "go #5",
           "provenance": {
             "kind": "external",
@@ -2588,6 +2924,9 @@
           "primaryVal": 1.926,
           "primaryDisplay": "1.93 s",
           "secondaryDisplay": "1218 MB · 1340 B",
+          "speedRatio": 4.38,
+          "memMb": 1218.4,
+          "gzBytes": 1340,
           "variant": "go #6",
           "provenance": {
             "kind": "external",
@@ -2607,6 +2946,9 @@
           "primaryVal": 1.434,
           "primaryDisplay": "1.43 s",
           "secondaryDisplay": "4.0 MB · 555 B",
+          "speedRatio": 3.67,
+          "memMb": 4,
+          "gzBytes": 555,
           "variant": "go #4",
           "provenance": {
             "kind": "external",
@@ -2626,6 +2968,8 @@
           "primaryVal": 2521176,
           "primaryDisplay": "2.52M/s",
           "secondaryDisplay": "0.2 ms avg · 7.5 ms max · atreugo-prefork",
+          "latAvgMs": 0.2,
+          "latMaxMs": 7.5,
           "variant": "atreugo-prefork",
           "provenance": {
             "kind": "external",
@@ -2640,6 +2984,8 @@
           "primaryVal": 959399,
           "primaryDisplay": "959k/s",
           "secondaryDisplay": "0.6 ms avg · 11.3 ms max · fasthttp-prefork",
+          "latAvgMs": 0.6,
+          "latMaxMs": 11.3,
           "variant": "fasthttp-prefork",
           "provenance": {
             "kind": "external",
@@ -2654,6 +3000,8 @@
           "primaryVal": 1073715,
           "primaryDisplay": "1.07M/s",
           "secondaryDisplay": "0.6 ms avg · 159.8 ms max · gearbox-prefork",
+          "latAvgMs": 0.6,
+          "latMaxMs": 159.8,
           "variant": "gearbox-prefork",
           "provenance": {
             "kind": "external",
@@ -2668,6 +3016,8 @@
           "primaryVal": 385,
           "primaryDisplay": "385 ms",
           "secondaryDisplay": "0.4 MB · 3.go",
+          "speedRatio": 4.1,
+          "memMb": 0.4,
           "variant": "3.go",
           "safe": true,
           "provenance": {
@@ -2683,6 +3033,8 @@
           "primaryVal": 1027,
           "primaryDisplay": "1.03 s",
           "secondaryDisplay": "35 MB · 1.go",
+          "speedRatio": 3.17,
+          "memMb": 35.4,
           "variant": "1.go",
           "safe": true,
           "provenance": {
@@ -2698,6 +3050,8 @@
           "primaryVal": 660,
           "primaryDisplay": "660 ms",
           "secondaryDisplay": "16 MB · 1-m.go",
+          "speedRatio": 1.22,
+          "memMb": 15.5,
           "variant": "1-m.go",
           "safe": true,
           "provenance": {
@@ -2713,6 +3067,8 @@
           "primaryVal": 259,
           "primaryDisplay": "259 ms",
           "secondaryDisplay": "149 MB · 2-ffi.go (unsafe/FFI)",
+          "speedRatio": 1.2,
+          "memMb": 149.3,
           "variant": "2-ffi.go",
           "safe": false,
           "provenance": {
@@ -2728,6 +3084,7 @@
           "primaryVal": 0.8,
           "primaryDisplay": "0.8 ms",
           "secondaryDisplay": "0.3 MB RSS · 1.go",
+          "memMb": 0.3,
           "variant": "1.go",
           "provenance": {
             "kind": "external",
@@ -2744,6 +3101,8 @@
           "primaryVal": 751,
           "primaryDisplay": "751 ms",
           "secondaryDisplay": "104 MB · 1.go",
+          "speedRatio": 3.48,
+          "memMb": 103.6,
           "variant": "1.go",
           "safe": true,
           "provenance": {
@@ -2789,7 +3148,7 @@
           "score": 34,
           "rawValue": 83.1,
           "headline": "83 MB",
-          "subline": "Numeric lean · 29 MB idle",
+          "subline": "Numeric · 29 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -2879,12 +3238,14 @@
       "d3": {
         "hv": 19.6,
         "tasksCovered": 1,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 619.9
       },
       "d3Safe": {
         "hv": 19.6,
         "tasksCovered": 1,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 619.9
       },
       "d4": {
         "hv": 42.8,
@@ -2907,6 +3268,9 @@
           "primaryVal": 2.094,
           "primaryDisplay": "2.09 s",
           "secondaryDisplay": "1741 MB · 646 B",
+          "speedRatio": 2.08,
+          "memMb": 1740.9,
+          "gzBytes": 646,
           "variant": "chapel #5",
           "provenance": {
             "kind": "external",
@@ -2926,6 +3290,9 @@
           "primaryVal": 8.464,
           "primaryDisplay": "8.46 s",
           "secondaryDisplay": "9.2 MB · 737 B",
+          "speedRatio": 3.96,
+          "memMb": 9.2,
+          "gzBytes": 737,
           "variant": "chapel #2",
           "provenance": {
             "kind": "external",
@@ -2945,6 +3312,9 @@
           "primaryVal": 0.83,
           "primaryDisplay": "0.83 s",
           "secondaryDisplay": "9.7 MB · 1108 B",
+          "speedRatio": 1.07,
+          "memMb": 9.7,
+          "gzBytes": 1108,
           "variant": "chapel #6",
           "provenance": {
             "kind": "external",
@@ -2964,6 +3334,9 @@
           "primaryVal": 4.992,
           "primaryDisplay": "4.99 s",
           "secondaryDisplay": "185 MB · 1074 B",
+          "speedRatio": 2.47,
+          "memMb": 185,
+          "gzBytes": 1074,
           "variant": "chapel #4",
           "provenance": {
             "kind": "external",
@@ -2983,6 +3356,9 @@
           "primaryVal": 1.176,
           "primaryDisplay": "1.18 s",
           "secondaryDisplay": "40 MB · 582 B",
+          "speedRatio": 1.32,
+          "memMb": 40.2,
+          "gzBytes": 582,
           "variant": "chapel #3",
           "provenance": {
             "kind": "external",
@@ -3002,6 +3378,9 @@
           "primaryVal": 3.61,
           "primaryDisplay": "3.61 s",
           "secondaryDisplay": "9.5 MB · 983 B",
+          "speedRatio": 1.77,
+          "memMb": 9.5,
+          "gzBytes": 983,
           "variant": "chapel #3",
           "provenance": {
             "kind": "external",
@@ -3021,6 +3400,9 @@
           "primaryVal": 0.794,
           "primaryDisplay": "0.79 s",
           "secondaryDisplay": "11 MB · 423 B",
+          "speedRatio": 1.11,
+          "memMb": 11.1,
+          "gzBytes": 423,
           "variant": "chapel #2",
           "provenance": {
             "kind": "external",
@@ -3040,6 +3422,9 @@
           "primaryVal": 3.168,
           "primaryDisplay": "3.17 s",
           "secondaryDisplay": "373 MB · 503 B",
+          "speedRatio": 4.04,
+          "memMb": 373.2,
+          "gzBytes": 503,
           "variant": "chapel #3",
           "provenance": {
             "kind": "external",
@@ -3059,6 +3444,9 @@
           "primaryVal": 1.031,
           "primaryDisplay": "1.03 s",
           "secondaryDisplay": "1037 MB · 1260 B",
+          "speedRatio": 2.34,
+          "memMb": 1037.3,
+          "gzBytes": 1260,
           "variant": "chapel #9",
           "provenance": {
             "kind": "external",
@@ -3078,6 +3466,9 @@
           "primaryVal": 0.778,
           "primaryDisplay": "0.78 s",
           "secondaryDisplay": "9.6 MB · 348 B",
+          "speedRatio": 1.99,
+          "memMb": 9.6,
+          "gzBytes": 348,
           "variant": "chapel #2",
           "provenance": {
             "kind": "external",
@@ -3097,6 +3488,8 @@
           "primaryVal": 2227,
           "primaryDisplay": "2.23 s",
           "secondaryDisplay": "612 MB · 1-m.chpl",
+          "speedRatio": 4.12,
+          "memMb": 611.9,
           "variant": "1-m.chpl",
           "safe": true,
           "provenance": {
@@ -3112,6 +3505,7 @@
           "primaryVal": 10,
           "primaryDisplay": "10 ms",
           "secondaryDisplay": "29 MB RSS · 1.chpl",
+          "memMb": 28.8,
           "variant": "1.chpl",
           "provenance": {
             "kind": "external",
@@ -3156,7 +3550,7 @@
           "score": 56.6,
           "rawValue": 71.3,
           "headline": "71 MB",
-          "subline": "Numeric lean · 9.5 MB idle",
+          "subline": "Numeric · 9.5 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -3276,12 +3670,14 @@
       "d3": {
         "hv": 60.3,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 75.5
       },
       "d3Safe": {
         "hv": 60.3,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 75.5
       },
       "d4": {
         "hv": 56.2,
@@ -3304,6 +3700,9 @@
           "primaryVal": 6.217,
           "primaryDisplay": "6.22 s",
           "secondaryDisplay": "972 MB · 717 B",
+          "speedRatio": 6.17,
+          "memMb": 971.7,
+          "gzBytes": 717,
           "variant": "csharpaot #2",
           "provenance": {
             "kind": "external",
@@ -3323,6 +3722,9 @@
           "primaryVal": 2.164,
           "primaryDisplay": "2.16 s",
           "secondaryDisplay": "6.4 MB · 1485 B",
+          "speedRatio": 1.01,
+          "memMb": 6.4,
+          "gzBytes": 1485,
           "variant": "csharpaot #5",
           "provenance": {
             "kind": "external",
@@ -3342,6 +3744,9 @@
           "primaryVal": 1.144,
           "primaryDisplay": "1.14 s",
           "secondaryDisplay": "33 MB · 1702 B",
+          "speedRatio": 1.47,
+          "memMb": 33.2,
+          "gzBytes": 1702,
           "variant": "csharpaot #5",
           "provenance": {
             "kind": "external",
@@ -3361,6 +3766,9 @@
           "primaryVal": 3.117,
           "primaryDisplay": "3.12 s",
           "secondaryDisplay": "153 MB · 2046 B",
+          "speedRatio": 1.54,
+          "memMb": 153,
+          "gzBytes": 2046,
           "variant": "csharpaot #1",
           "provenance": {
             "kind": "external",
@@ -3380,6 +3788,9 @@
           "primaryVal": 2.96,
           "primaryDisplay": "2.96 s",
           "secondaryDisplay": "37 MB · 915 B",
+          "speedRatio": 3.31,
+          "memMb": 37.3,
+          "gzBytes": 915,
           "variant": "csharpaot #7",
           "provenance": {
             "kind": "external",
@@ -3399,6 +3810,9 @@
           "primaryVal": 3.125,
           "primaryDisplay": "3.13 s",
           "secondaryDisplay": "5.8 MB · 2480 B",
+          "speedRatio": 1.53,
+          "memMb": 5.8,
+          "gzBytes": 2480,
           "variant": "csharpaot #9",
           "provenance": {
             "kind": "external",
@@ -3418,6 +3832,9 @@
           "primaryVal": 0.753,
           "primaryDisplay": "0.75 s",
           "secondaryDisplay": "7.5 MB · 1182 B",
+          "speedRatio": 1.05,
+          "memMb": 7.5,
+          "gzBytes": 1182,
           "variant": "csharpaot #6",
           "provenance": {
             "kind": "external",
@@ -3437,6 +3854,9 @@
           "primaryVal": 1.364,
           "primaryDisplay": "1.36 s",
           "secondaryDisplay": "306 MB · 1881 B",
+          "speedRatio": 1.74,
+          "memMb": 305.7,
+          "gzBytes": 1881,
           "variant": "csharpaot #2",
           "provenance": {
             "kind": "external",
@@ -3456,6 +3876,9 @@
           "primaryVal": 0.684,
           "primaryDisplay": "0.68 s",
           "secondaryDisplay": "525 MB · 2641 B",
+          "speedRatio": 1.55,
+          "memMb": 525.3,
+          "gzBytes": 2641,
           "variant": "csharpcore #9",
           "provenance": {
             "kind": "external",
@@ -3475,6 +3898,9 @@
           "primaryVal": 0.738,
           "primaryDisplay": "0.74 s",
           "secondaryDisplay": "7.7 MB · 776 B",
+          "speedRatio": 1.89,
+          "memMb": 7.7,
+          "gzBytes": 776,
           "variant": "csharpaot #5",
           "provenance": {
             "kind": "external",
@@ -3494,6 +3920,8 @@
           "primaryVal": 2546481,
           "primaryDisplay": "2.55M/s",
           "secondaryDisplay": "0.2 ms avg · 19.8 ms max · aspnetcore",
+          "latAvgMs": 0.2,
+          "latMaxMs": 19.8,
           "variant": "aspnetcore",
           "provenance": {
             "kind": "external",
@@ -3508,6 +3936,8 @@
           "primaryVal": 741878,
           "primaryDisplay": "742k/s",
           "secondaryDisplay": "0.7 ms avg · 14.7 ms max · aspnetcore",
+          "latAvgMs": 0.7,
+          "latMaxMs": 14.7,
           "variant": "aspnetcore",
           "provenance": {
             "kind": "external",
@@ -3522,6 +3952,8 @@
           "primaryVal": 844156,
           "primaryDisplay": "844k/s",
           "secondaryDisplay": "0.6 ms avg · 19.6 ms max · aspnetcore",
+          "latAvgMs": 0.6,
+          "latMaxMs": 19.6,
           "variant": "aspnetcore",
           "provenance": {
             "kind": "external",
@@ -3536,6 +3968,8 @@
           "primaryVal": 277,
           "primaryDisplay": "277 ms",
           "secondaryDisplay": "9.8 MB · 2.cs",
+          "speedRatio": 2.95,
+          "memMb": 9.8,
           "variant": "2.cs",
           "safe": true,
           "provenance": {
@@ -3551,6 +3985,8 @@
           "primaryVal": 517,
           "primaryDisplay": "517 ms",
           "secondaryDisplay": "122 MB · 2.cs",
+          "speedRatio": 1.6,
+          "memMb": 121.6,
           "variant": "2.cs",
           "safe": true,
           "provenance": {
@@ -3566,6 +4002,8 @@
           "primaryVal": 2078,
           "primaryDisplay": "2.08 s",
           "secondaryDisplay": "51 MB · 1-m.cs",
+          "speedRatio": 3.85,
+          "memMb": 50.7,
           "variant": "1-m.cs",
           "safe": true,
           "provenance": {
@@ -3581,6 +4019,8 @@
           "primaryVal": 1486,
           "primaryDisplay": "1.49 s",
           "secondaryDisplay": "232 MB · 2.cs",
+          "speedRatio": 6.88,
+          "memMb": 232.2,
           "variant": "2.cs",
           "safe": true,
           "provenance": {
@@ -3596,6 +4036,7 @@
           "primaryVal": 6.8,
           "primaryDisplay": "6.8 ms",
           "secondaryDisplay": "9.5 MB RSS · 1.cs",
+          "memMb": 9.5,
           "variant": "1.cs",
           "provenance": {
             "kind": "external",
@@ -3640,7 +4081,7 @@
           "score": 33.9,
           "rawValue": 104.6,
           "headline": "105 MB",
-          "subline": "Numeric lean · 43 MB idle",
+          "subline": "Numeric · 43 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -3772,12 +4213,14 @@
       "d3": {
         "hv": 35,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 369.8
       },
       "d3Safe": {
         "hv": 35,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 369.8
       },
       "d4": {
         "hv": 27.7,
@@ -3800,6 +4243,9 @@
           "primaryVal": 3.9,
           "primaryDisplay": "3.90 s",
           "secondaryDisplay": "323 MB · 841 B",
+          "speedRatio": 3.87,
+          "memMb": 323.2,
+          "gzBytes": 841,
           "variant": "graalvmaot #7",
           "provenance": {
             "kind": "external",
@@ -3819,6 +4265,9 @@
           "primaryVal": 9.256,
           "primaryDisplay": "9.26 s",
           "secondaryDisplay": "18 MB · 1289 B",
+          "speedRatio": 4.33,
+          "memMb": 17.7,
+          "gzBytes": 1289,
           "variant": "graalvmaot #1",
           "provenance": {
             "kind": "external",
@@ -3838,6 +4287,9 @@
           "primaryVal": 1.109,
           "primaryDisplay": "1.11 s",
           "secondaryDisplay": "23 MB · 2549 B",
+          "speedRatio": 1.43,
+          "memMb": 22.7,
+          "gzBytes": 2549,
           "variant": "graalvmaot #6",
           "provenance": {
             "kind": "external",
@@ -3857,6 +4309,9 @@
           "primaryVal": 6.249,
           "primaryDisplay": "6.25 s",
           "secondaryDisplay": "350 MB · 1821 B",
+          "speedRatio": 3.09,
+          "memMb": 349.6,
+          "gzBytes": 1821,
           "variant": "graalvmaot #1",
           "provenance": {
             "kind": "external",
@@ -3876,6 +4331,9 @@
           "primaryVal": 3.959,
           "primaryDisplay": "3.96 s",
           "secondaryDisplay": "56 MB · 808 B",
+          "speedRatio": 4.43,
+          "memMb": 55.6,
+          "gzBytes": 808,
           "variant": "graalvmaot #6",
           "provenance": {
             "kind": "external",
@@ -3895,6 +4353,9 @@
           "primaryVal": 6.022,
           "primaryDisplay": "6.02 s",
           "secondaryDisplay": "19 MB · 1495 B",
+          "speedRatio": 2.96,
+          "memMb": 19.4,
+          "gzBytes": 1495,
           "variant": "graalvmaot #4",
           "provenance": {
             "kind": "external",
@@ -3914,6 +4375,9 @@
           "primaryVal": 8.09,
           "primaryDisplay": "8.09 s",
           "secondaryDisplay": "220 MB · 925 B",
+          "speedRatio": 11.33,
+          "memMb": 220.1,
+          "gzBytes": 925,
           "variant": "graalvmaot #5",
           "provenance": {
             "kind": "external",
@@ -3933,6 +4397,9 @@
           "primaryVal": 1.382,
           "primaryDisplay": "1.38 s",
           "secondaryDisplay": "529 MB · 2441 B",
+          "speedRatio": 1.76,
+          "memMb": 528.9,
+          "gzBytes": 2441,
           "variant": "graalvmaot #4",
           "provenance": {
             "kind": "external",
@@ -3952,6 +4419,9 @@
           "primaryVal": 4.049,
           "primaryDisplay": "4.05 s",
           "secondaryDisplay": "1968 MB · 760 B",
+          "speedRatio": 9.2,
+          "memMb": 1967.8,
+          "gzBytes": 760,
           "variant": "graalvmaot #6",
           "provenance": {
             "kind": "external",
@@ -3971,6 +4441,9 @@
           "primaryVal": 1.466,
           "primaryDisplay": "1.47 s",
           "secondaryDisplay": "28 MB · 762 B",
+          "speedRatio": 3.75,
+          "memMb": 28.1,
+          "gzBytes": 762,
           "variant": "graalvmaot #3",
           "provenance": {
             "kind": "external",
@@ -3990,6 +4463,8 @@
           "primaryVal": 3019149,
           "primaryDisplay": "3.02M/s",
           "secondaryDisplay": "0.2 ms avg · 47.1 ms max · edap-http-fast",
+          "latAvgMs": 0.2,
+          "latMaxMs": 47.1,
           "variant": "edap-http-fast",
           "provenance": {
             "kind": "external",
@@ -4004,6 +4479,8 @@
           "primaryVal": 1040600,
           "primaryDisplay": "1.04M/s",
           "secondaryDisplay": "0.5 ms avg · 4.1 ms max · vertx-postgres",
+          "latAvgMs": 0.5,
+          "latMaxMs": 4.1,
           "variant": "vertx-postgres",
           "provenance": {
             "kind": "external",
@@ -4018,6 +4495,8 @@
           "primaryVal": 1372101,
           "primaryDisplay": "1.37M/s",
           "secondaryDisplay": "0.4 ms avg · 7.3 ms max · wizzardo-http",
+          "latAvgMs": 0.4,
+          "latMaxMs": 7.3,
           "variant": "wizzardo-http",
           "provenance": {
             "kind": "external",
@@ -4032,6 +4511,8 @@
           "primaryVal": 397,
           "primaryDisplay": "397 ms",
           "secondaryDisplay": "536 MB · 1.java",
+          "speedRatio": 1.23,
+          "memMb": 536.3,
           "variant": "1.java",
           "safe": true,
           "provenance": {
@@ -4047,6 +4528,8 @@
           "primaryVal": 2236,
           "primaryDisplay": "2.24 s",
           "secondaryDisplay": "258 MB · 1-m.java",
+          "speedRatio": 4.14,
+          "memMb": 258.1,
           "variant": "1-m.java",
           "safe": true,
           "provenance": {
@@ -4062,6 +4545,7 @@
           "primaryVal": 62,
           "primaryDisplay": "62 ms",
           "secondaryDisplay": "43 MB RSS · 1.java",
+          "memMb": 42.9,
           "variant": "1.java",
           "provenance": {
             "kind": "external",
@@ -4104,9 +4588,9 @@
         },
         "memory": {
           "score": 60,
-          "rawValue": 3,
-          "headline": "3.0 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 80.1,
+          "headline": "80 MB",
+          "subline": "Dynamic · 3.0 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -4164,12 +4648,14 @@
       "d3": {
         "hv": 51.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 80.1
       },
       "d3Safe": {
         "hv": 51.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 80.1
       },
       "d4": {
         "hv": 74.2,
@@ -4192,6 +4678,8 @@
           "primaryVal": 2836665,
           "primaryDisplay": "2.84M/s",
           "secondaryDisplay": "0.2 ms avg · 4.7 ms max · vertx-web-kotlin-dsljson",
+          "latAvgMs": 0.2,
+          "latMaxMs": 4.7,
           "variant": "vertx-web-kotlin-dsljson",
           "provenance": {
             "kind": "external",
@@ -4206,6 +4694,8 @@
           "primaryVal": 826012,
           "primaryDisplay": "826k/s",
           "secondaryDisplay": "0.6 ms avg · 6.2 ms max · vertx-web-kotlin-coroutines-postgres",
+          "latAvgMs": 0.6,
+          "latMaxMs": 6.2,
           "variant": "vertx-web-kotlin-coroutines-postgres",
           "provenance": {
             "kind": "external",
@@ -4220,6 +4710,8 @@
           "primaryVal": 1313163,
           "primaryDisplay": "1.31M/s",
           "secondaryDisplay": "0.4 ms avg · 3.7 ms max · vertx-web-kotlin-dsljson-postgresql",
+          "latAvgMs": 0.4,
+          "latMaxMs": 3.7,
           "variant": "vertx-web-kotlin-dsljson-postgresql",
           "provenance": {
             "kind": "external",
@@ -4234,6 +4726,8 @@
           "primaryVal": 315,
           "primaryDisplay": "315 ms",
           "secondaryDisplay": "213 MB · 2-m.kt",
+          "speedRatio": 3.35,
+          "memMb": 212.8,
           "variant": "2-m.kt",
           "safe": true,
           "provenance": {
@@ -4249,6 +4743,8 @@
           "primaryVal": 386,
           "primaryDisplay": "386 ms",
           "secondaryDisplay": "681 MB · 1.kt",
+          "speedRatio": 1.19,
+          "memMb": 680.7,
           "variant": "1.kt",
           "safe": true,
           "provenance": {
@@ -4264,6 +4760,8 @@
           "primaryVal": 1822,
           "primaryDisplay": "1.82 s",
           "secondaryDisplay": "234 MB · 2-m.kt",
+          "speedRatio": 3.37,
+          "memMb": 234.2,
           "variant": "2-m.kt",
           "safe": true,
           "provenance": {
@@ -4279,6 +4777,8 @@
           "primaryVal": 1801,
           "primaryDisplay": "1.80 s",
           "secondaryDisplay": "690 MB · 1-m.kt",
+          "speedRatio": 8.34,
+          "memMb": 690,
           "variant": "1-m.kt",
           "safe": true,
           "provenance": {
@@ -4294,6 +4794,7 @@
           "primaryVal": 2.2,
           "primaryDisplay": "2.2 ms",
           "secondaryDisplay": "3.0 MB RSS · 1.kt",
+          "memMb": 3,
           "variant": "1.kt",
           "provenance": {
             "kind": "external",
@@ -4338,7 +4839,7 @@
           "score": 66,
           "rawValue": 69.7,
           "headline": "70 MB",
-          "subline": "Numeric lean · 5.1 MB idle",
+          "subline": "Numeric · 5.1 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -4352,9 +4853,9 @@
         },
         "web": {
           "score": 42.6,
-          "rawValue": null,
-          "headline": "42.6",
-          "subline": "3 fws",
+          "rawValue": 168645,
+          "headline": "169k/s",
+          "subline": "db only · 7520 ms tail · 3 fws",
           "tasksCount": 2,
           "lowerBetter": false
         },
@@ -4445,12 +4946,14 @@
       "d3": {
         "hv": 67.2,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 33.8
       },
       "d3Safe": {
         "hv": 67.2,
         "tasksCovered": 2,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 33.8
       },
       "d4": {
         "hv": 70.6,
@@ -4473,6 +4976,9 @@
           "primaryVal": 3.546,
           "primaryDisplay": "3.55 s",
           "secondaryDisplay": "828 MB · 759 B",
+          "speedRatio": 3.52,
+          "memMb": 828,
+          "gzBytes": 759,
           "variant": "ocaml #2",
           "provenance": {
             "kind": "external",
@@ -4492,6 +4998,9 @@
           "primaryVal": 8.839,
           "primaryDisplay": "8.84 s",
           "secondaryDisplay": "34 MB · 1024 B",
+          "speedRatio": 4.14,
+          "memMb": 34.4,
+          "gzBytes": 1024,
           "variant": "ocaml #3",
           "provenance": {
             "kind": "external",
@@ -4511,6 +5020,9 @@
           "primaryVal": 3.369,
           "primaryDisplay": "3.37 s",
           "secondaryDisplay": "199 MB · 1194 B",
+          "speedRatio": 4.33,
+          "memMb": 199.2,
+          "gzBytes": 1194,
           "variant": "ocaml #6",
           "provenance": {
             "kind": "external",
@@ -4530,6 +5042,9 @@
           "primaryVal": 16.168,
           "primaryDisplay": "16.2 s",
           "secondaryDisplay": "273 MB · 1839 B",
+          "speedRatio": 8,
+          "memMb": 273.3,
+          "gzBytes": 1839,
           "variant": "ocaml #3",
           "provenance": {
             "kind": "external",
@@ -4549,6 +5064,9 @@
           "primaryVal": 7.603,
           "primaryDisplay": "7.60 s",
           "secondaryDisplay": "62 MB · 723 B",
+          "speedRatio": 8.51,
+          "memMb": 61.6,
+          "gzBytes": 723,
           "variant": "ocaml #1",
           "provenance": {
             "kind": "external",
@@ -4568,6 +5086,9 @@
           "primaryVal": 6.95,
           "primaryDisplay": "6.95 s",
           "secondaryDisplay": "3.9 MB · 1255 B",
+          "speedRatio": 3.41,
+          "memMb": 3.9,
+          "gzBytes": 1255,
           "variant": "ocaml #1",
           "provenance": {
             "kind": "external",
@@ -4587,6 +5108,9 @@
           "primaryVal": 2.766,
           "primaryDisplay": "2.77 s",
           "secondaryDisplay": "9.4 MB · 465 B",
+          "speedRatio": 3.87,
+          "memMb": 9.4,
+          "gzBytes": 465,
           "variant": "ocaml #5",
           "provenance": {
             "kind": "external",
@@ -4606,6 +5130,9 @@
           "primaryVal": 2.198,
           "primaryDisplay": "2.20 s",
           "secondaryDisplay": "448 MB · 653 B",
+          "speedRatio": 2.8,
+          "memMb": 448.1,
+          "gzBytes": 653,
           "variant": "ocaml #3",
           "provenance": {
             "kind": "external",
@@ -4625,6 +5152,9 @@
           "primaryVal": 2.271,
           "primaryDisplay": "2.27 s",
           "secondaryDisplay": "1449 MB · 1372 B",
+          "speedRatio": 5.16,
+          "memMb": 1448.7,
+          "gzBytes": 1372,
           "variant": "ocaml #1",
           "provenance": {
             "kind": "external",
@@ -4644,6 +5174,9 @@
           "primaryVal": 5.337,
           "primaryDisplay": "5.34 s",
           "secondaryDisplay": "5.8 MB · 383 B",
+          "speedRatio": 13.65,
+          "memMb": 5.8,
+          "gzBytes": 383,
           "variant": "ocaml #2",
           "provenance": {
             "kind": "external",
@@ -4663,6 +5196,8 @@
           "primaryVal": 2055443,
           "primaryDisplay": "2.06M/s",
           "secondaryDisplay": "0.2 ms avg · 7.3 ms max · httpaf",
+          "latAvgMs": 0.2,
+          "latMaxMs": 7.3,
           "variant": "httpaf",
           "provenance": {
             "kind": "external",
@@ -4677,6 +5212,8 @@
           "primaryVal": 168645,
           "primaryDisplay": "169k/s",
           "secondaryDisplay": "48.7 ms avg · 7520.0 ms max · webmachine",
+          "latAvgMs": 48.7,
+          "latMaxMs": 7520,
           "variant": "webmachine",
           "provenance": {
             "kind": "external",
@@ -4691,6 +5228,8 @@
           "primaryVal": 537,
           "primaryDisplay": "537 ms",
           "secondaryDisplay": "6.6 MB · 1.ml",
+          "speedRatio": 5.71,
+          "memMb": 6.6,
           "variant": "1.ml",
           "safe": true,
           "provenance": {
@@ -4706,6 +5245,8 @@
           "primaryVal": 1113,
           "primaryDisplay": "1.11 s",
           "secondaryDisplay": "70 MB · 1.ml",
+          "speedRatio": 3.44,
+          "memMb": 70.2,
           "variant": "1.ml",
           "safe": true,
           "provenance": {
@@ -4721,6 +5262,7 @@
           "primaryVal": 1.8,
           "primaryDisplay": "1.8 ms",
           "secondaryDisplay": "5.1 MB RSS · 1.ml",
+          "memMb": 5.1,
           "variant": "1.ml",
           "provenance": {
             "kind": "external",
@@ -4765,7 +5307,7 @@
           "score": 64,
           "rawValue": 84.1,
           "headline": "84 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -4890,6 +5432,9 @@
           "primaryVal": 2.162,
           "primaryDisplay": "2.16 s",
           "secondaryDisplay": "217 MB · 807 B",
+          "speedRatio": 2.15,
+          "memMb": 217.3,
+          "gzBytes": 807,
           "variant": "ghc #4",
           "provenance": {
             "kind": "external",
@@ -4909,6 +5454,9 @@
           "primaryVal": 9.691,
           "primaryDisplay": "9.69 s",
           "secondaryDisplay": "9.0 MB · 1184 B",
+          "speedRatio": 4.53,
+          "memMb": 9,
+          "gzBytes": 1184,
           "variant": "ghc #3",
           "provenance": {
             "kind": "external",
@@ -4928,6 +5476,9 @@
           "primaryVal": 0.868,
           "primaryDisplay": "0.87 s",
           "secondaryDisplay": "14 MB · 1885 B",
+          "speedRatio": 1.12,
+          "memMb": 13.7,
+          "gzBytes": 1885,
           "variant": "ghc #6",
           "provenance": {
             "kind": "external",
@@ -4947,6 +5498,9 @@
           "primaryVal": 23.297,
           "primaryDisplay": "23.3 s",
           "secondaryDisplay": "825 MB · 1492 B",
+          "speedRatio": 11.53,
+          "memMb": 824.6,
+          "gzBytes": 1492,
           "variant": "ghc #2",
           "provenance": {
             "kind": "external",
@@ -4966,6 +5520,9 @@
           "primaryVal": 1.39,
           "primaryDisplay": "1.39 s",
           "secondaryDisplay": "56 MB · 1985 B",
+          "speedRatio": 1.56,
+          "memMb": 56,
+          "gzBytes": 1985,
           "variant": "ghc #3",
           "provenance": {
             "kind": "external",
@@ -4985,6 +5542,9 @@
           "primaryVal": 6.413,
           "primaryDisplay": "6.41 s",
           "secondaryDisplay": "9.6 MB · 1888 B",
+          "speedRatio": 3.15,
+          "memMb": 9.6,
+          "gzBytes": 1888,
           "variant": "ghc #2",
           "provenance": {
             "kind": "external",
@@ -5004,6 +5564,9 @@
           "primaryVal": 1.485,
           "primaryDisplay": "1.49 s",
           "secondaryDisplay": "22 MB · 368 B",
+          "speedRatio": 2.08,
+          "memMb": 21.9,
+          "gzBytes": 368,
           "variant": "ghc #6",
           "provenance": {
             "kind": "external",
@@ -5023,6 +5586,9 @@
           "primaryVal": 1.099,
           "primaryDisplay": "1.10 s",
           "secondaryDisplay": "341 MB · 2219 B",
+          "speedRatio": 1.4,
+          "memMb": 340.8,
+          "gzBytes": 2219,
           "variant": "ghc #3",
           "provenance": {
             "kind": "external",
@@ -5042,6 +5608,9 @@
           "primaryVal": 3.114,
           "primaryDisplay": "3.11 s",
           "secondaryDisplay": "499 MB · 1047 B",
+          "speedRatio": 7.08,
+          "memMb": 498.8,
+          "gzBytes": 1047,
           "variant": "ghc #4",
           "provenance": {
             "kind": "external",
@@ -5061,6 +5630,9 @@
           "primaryVal": 1.485,
           "primaryDisplay": "1.49 s",
           "secondaryDisplay": "9.6 MB · 994 B",
+          "speedRatio": 3.8,
+          "memMb": 9.6,
+          "gzBytes": 994,
           "variant": "ghc #4",
           "provenance": {
             "kind": "external",
@@ -5080,6 +5652,8 @@
           "primaryVal": 720807,
           "primaryDisplay": "721k/s",
           "secondaryDisplay": "6.6 ms avg · 133.9 ms max · wizzardo-inline",
+          "latAvgMs": 6.6,
+          "latMaxMs": 133.9,
           "variant": "wizzardo-inline",
           "provenance": {
             "kind": "external",
@@ -5094,6 +5668,8 @@
           "primaryVal": 90448,
           "primaryDisplay": "90k/s",
           "secondaryDisplay": "1.3 ms avg · 48.0 ms max · ihp",
+          "latAvgMs": 1.3,
+          "latMaxMs": 48,
           "variant": "ihp",
           "provenance": {
             "kind": "external",
@@ -5108,6 +5684,8 @@
           "primaryVal": 199819,
           "primaryDisplay": "200k/s",
           "secondaryDisplay": "2.9 ms avg · 100.7 ms max · wizzardo-inline",
+          "latAvgMs": 2.9,
+          "latMaxMs": 100.7,
           "variant": "wizzardo-inline",
           "provenance": {
             "kind": "external",
@@ -5152,7 +5730,7 @@
           "score": 50.4,
           "rawValue": 167.1,
           "headline": "167 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -5285,6 +5863,9 @@
           "primaryVal": 8.981,
           "primaryDisplay": "8.98 s",
           "secondaryDisplay": "1076 MB · 527 B",
+          "speedRatio": 8.92,
+          "memMb": 1075.7,
+          "gzBytes": 527,
           "variant": "fsharpcore #7",
           "provenance": {
             "kind": "external",
@@ -5304,6 +5885,9 @@
           "primaryVal": 8.371,
           "primaryDisplay": "8.37 s",
           "secondaryDisplay": "39 MB · 1103 B",
+          "speedRatio": 3.92,
+          "memMb": 39.3,
+          "gzBytes": 1103,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5323,6 +5907,9 @@
           "primaryVal": 1.158,
           "primaryDisplay": "1.16 s",
           "secondaryDisplay": "56 MB · 1361 B",
+          "speedRatio": 1.49,
+          "memMb": 55.6,
+          "gzBytes": 1361,
           "variant": "fsharpcore #3",
           "provenance": {
             "kind": "external",
@@ -5342,6 +5929,9 @@
           "primaryVal": 3.766,
           "primaryDisplay": "3.77 s",
           "secondaryDisplay": "192 MB · 1913 B",
+          "speedRatio": 1.86,
+          "memMb": 191.5,
+          "gzBytes": 1913,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5361,6 +5951,9 @@
           "primaryVal": 4.175,
           "primaryDisplay": "4.17 s",
           "secondaryDisplay": "74 MB · 943 B",
+          "speedRatio": 4.68,
+          "memMb": 73.6,
+          "gzBytes": 943,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5380,6 +5973,9 @@
           "primaryVal": 5.01,
           "primaryDisplay": "5.01 s",
           "secondaryDisplay": "41 MB · 1395 B",
+          "speedRatio": 2.46,
+          "memMb": 41.2,
+          "gzBytes": 1395,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5399,6 +5995,9 @@
           "primaryVal": 0.842,
           "primaryDisplay": "0.84 s",
           "secondaryDisplay": "39 MB · 917 B",
+          "speedRatio": 1.18,
+          "memMb": 38.7,
+          "gzBytes": 917,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5418,6 +6017,9 @@
           "primaryVal": 1.808,
           "primaryDisplay": "1.81 s",
           "secondaryDisplay": "751 MB · 622 B",
+          "speedRatio": 2.31,
+          "memMb": 750.6,
+          "gzBytes": 622,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5437,6 +6039,9 @@
           "primaryVal": 41.592,
           "primaryDisplay": "41.6 s",
           "secondaryDisplay": "2945 MB · 603 B",
+          "speedRatio": 94.53,
+          "memMb": 2945.1,
+          "gzBytes": 603,
           "variant": "fsharpcore #1",
           "provenance": {
             "kind": "external",
@@ -5456,6 +6061,9 @@
           "primaryVal": 0.945,
           "primaryDisplay": "0.94 s",
           "secondaryDisplay": "45 MB · 697 B",
+          "speedRatio": 2.42,
+          "memMb": 44.8,
+          "gzBytes": 697,
           "variant": "fsharpcore #6",
           "provenance": {
             "kind": "external",
@@ -5475,6 +6083,8 @@
           "primaryVal": 2120259,
           "primaryDisplay": "2.12M/s",
           "secondaryDisplay": "0.2 ms avg · 9.1 ms max · oxpecker",
+          "latAvgMs": 0.2,
+          "latMaxMs": 9.1,
           "variant": "oxpecker",
           "provenance": {
             "kind": "external",
@@ -5489,6 +6099,8 @@
           "primaryVal": 662119,
           "primaryDisplay": "662k/s",
           "secondaryDisplay": "0.8 ms avg · 73.8 ms max · oxpecker",
+          "latAvgMs": 0.8,
+          "latMaxMs": 73.8,
           "variant": "oxpecker",
           "provenance": {
             "kind": "external",
@@ -5503,6 +6115,8 @@
           "primaryVal": 720640,
           "primaryDisplay": "721k/s",
           "secondaryDisplay": "0.7 ms avg · 10.8 ms max · oxpecker",
+          "latAvgMs": 0.7,
+          "latMaxMs": 10.8,
           "variant": "oxpecker",
           "provenance": {
             "kind": "external",
@@ -5547,7 +6161,7 @@
           "score": 60.5,
           "rawValue": 95.2,
           "headline": "95 MB",
-          "subline": "Numeric lean · 5.6 MB idle",
+          "subline": "Numeric · 5.6 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -5695,6 +6309,9 @@
           "primaryVal": 17.624,
           "primaryDisplay": "17.6 s",
           "secondaryDisplay": "699 MB · 772 B",
+          "speedRatio": 17.5,
+          "memMb": 699.1,
+          "gzBytes": 772,
           "variant": "swift #4",
           "provenance": {
             "kind": "external",
@@ -5714,6 +6331,9 @@
           "primaryVal": 8.202,
           "primaryDisplay": "8.20 s",
           "secondaryDisplay": "13 MB · 1103 B",
+          "speedRatio": 3.84,
+          "memMb": 13.1,
+          "gzBytes": 1103,
           "variant": "swift #3",
           "provenance": {
             "kind": "external",
@@ -5733,6 +6353,9 @@
           "primaryVal": 2.199,
           "primaryDisplay": "2.20 s",
           "secondaryDisplay": "37 MB · 2097 B",
+          "speedRatio": 2.83,
+          "memMb": 37.2,
+          "gzBytes": 2097,
           "variant": "swift #3",
           "provenance": {
             "kind": "external",
@@ -5752,6 +6375,9 @@
           "primaryVal": 14.445,
           "primaryDisplay": "14.4 s",
           "secondaryDisplay": "261 MB · 1373 B",
+          "speedRatio": 7.15,
+          "memMb": 261.3,
+          "gzBytes": 1373,
           "variant": "swift #2",
           "provenance": {
             "kind": "external",
@@ -5771,6 +6397,9 @@
           "primaryVal": 1.352,
           "primaryDisplay": "1.35 s",
           "secondaryDisplay": "55 MB · 1147 B",
+          "speedRatio": 1.51,
+          "memMb": 55.2,
+          "gzBytes": 1147,
           "variant": "swift #7",
           "provenance": {
             "kind": "external",
@@ -5790,6 +6419,9 @@
           "primaryVal": 5.453,
           "primaryDisplay": "5.45 s",
           "secondaryDisplay": "24 MB · 1688 B",
+          "speedRatio": 2.68,
+          "memMb": 23.8,
+          "gzBytes": 1688,
           "variant": "swift #3",
           "provenance": {
             "kind": "external",
@@ -5809,6 +6441,9 @@
           "primaryVal": 0.76,
           "primaryDisplay": "0.76 s",
           "secondaryDisplay": "14 MB · 606 B",
+          "speedRatio": 1.06,
+          "memMb": 13.8,
+          "gzBytes": 606,
           "variant": "swift #2",
           "provenance": {
             "kind": "external",
@@ -5828,6 +6463,9 @@
           "primaryVal": 18.206,
           "primaryDisplay": "18.2 s",
           "secondaryDisplay": "1051 MB · 751 B",
+          "speedRatio": 23.22,
+          "memMb": 1051.2,
+          "gzBytes": 751,
           "variant": "swift #4",
           "provenance": {
             "kind": "external",
@@ -5847,6 +6485,9 @@
           "primaryVal": 2.052,
           "primaryDisplay": "2.05 s",
           "secondaryDisplay": "787 MB · 1293 B",
+          "speedRatio": 4.66,
+          "memMb": 787.4,
+          "gzBytes": 1293,
           "variant": "swift #1",
           "provenance": {
             "kind": "external",
@@ -5866,6 +6507,9 @@
           "primaryVal": 1.448,
           "primaryDisplay": "1.45 s",
           "secondaryDisplay": "13 MB · 607 B",
+          "speedRatio": 3.7,
+          "memMb": 13.1,
+          "gzBytes": 607,
           "variant": "swift #3",
           "provenance": {
             "kind": "external",
@@ -5885,6 +6529,8 @@
           "primaryVal": 1072043,
           "primaryDisplay": "1.07M/s",
           "secondaryDisplay": "0.2 ms avg · 13.9 ms max · swift-nio",
+          "latAvgMs": 0.2,
+          "latMaxMs": 13.9,
           "variant": "swift-nio",
           "provenance": {
             "kind": "external",
@@ -5899,6 +6545,8 @@
           "primaryVal": 57038,
           "primaryDisplay": "57k/s",
           "secondaryDisplay": "9.1 ms avg · 223.7 ms max · hummingbird-postgres",
+          "latAvgMs": 9.1,
+          "latMaxMs": 223.7,
           "variant": "hummingbird-postgres",
           "provenance": {
             "kind": "external",
@@ -5913,6 +6561,8 @@
           "primaryVal": 197801,
           "primaryDisplay": "198k/s",
           "secondaryDisplay": "2.6 ms avg · 48.6 ms max · hummingbird-postgres",
+          "latAvgMs": 2.6,
+          "latMaxMs": 48.6,
           "variant": "hummingbird-postgres",
           "provenance": {
             "kind": "external",
@@ -5927,6 +6577,7 @@
           "primaryVal": 2.2,
           "primaryDisplay": "2.2 ms",
           "secondaryDisplay": "5.6 MB RSS · 1.swift",
+          "memMb": 5.6,
           "variant": "1.swift",
           "provenance": {
             "kind": "external",
@@ -5971,7 +6622,7 @@
           "score": 61.5,
           "rawValue": 83,
           "headline": "83 MB",
-          "subline": "Numeric lean · 5.3 MB idle",
+          "subline": "Numeric · 5.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -6111,12 +6762,14 @@
       "d3": {
         "hv": 62.1,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 51.7
       },
       "d3Safe": {
         "hv": 62.1,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 51.7
       },
       "d4": {
         "hv": 66,
@@ -6139,6 +6792,9 @@
           "primaryVal": 9.567,
           "primaryDisplay": "9.57 s",
           "secondaryDisplay": "606 MB · 869 B",
+          "speedRatio": 9.5,
+          "memMb": 606.2,
+          "gzBytes": 869,
           "variant": "dartexe #7",
           "provenance": {
             "kind": "external",
@@ -6158,6 +6814,9 @@
           "primaryVal": 11.702,
           "primaryDisplay": "11.7 s",
           "secondaryDisplay": "185 MB · 1227 B",
+          "speedRatio": 5.48,
+          "memMb": 185,
+          "gzBytes": 1227,
           "variant": "dartjit #5",
           "provenance": {
             "kind": "external",
@@ -6177,6 +6836,9 @@
           "primaryVal": 2.886,
           "primaryDisplay": "2.89 s",
           "secondaryDisplay": "462 MB · 1489 B",
+          "speedRatio": 3.71,
+          "memMb": 462.1,
+          "gzBytes": 1489,
           "variant": "dartexe #5",
           "provenance": {
             "kind": "external",
@@ -6196,6 +6858,9 @@
           "primaryVal": 14.756,
           "primaryDisplay": "14.8 s",
           "secondaryDisplay": "211 MB · 1526 B",
+          "speedRatio": 7.3,
+          "memMb": 211,
+          "gzBytes": 1526,
           "variant": "dartexe #3",
           "provenance": {
             "kind": "external",
@@ -6215,6 +6880,9 @@
           "primaryVal": 4.294,
           "primaryDisplay": "4.29 s",
           "secondaryDisplay": "43 MB · 988 B",
+          "speedRatio": 4.81,
+          "memMb": 43.1,
+          "gzBytes": 988,
           "variant": "dartexe #4",
           "provenance": {
             "kind": "external",
@@ -6234,6 +6902,9 @@
           "primaryVal": 6.786,
           "primaryDisplay": "6.79 s",
           "secondaryDisplay": "8.5 MB · 1318 B",
+          "speedRatio": 3.33,
+          "memMb": 8.5,
+          "gzBytes": 1318,
           "variant": "dartexe #6",
           "provenance": {
             "kind": "external",
@@ -6253,6 +6924,9 @@
           "primaryVal": 2.86,
           "primaryDisplay": "2.86 s",
           "secondaryDisplay": "18 MB · 496 B",
+          "speedRatio": 4.01,
+          "memMb": 17.6,
+          "gzBytes": 496,
           "variant": "dartexe #2",
           "provenance": {
             "kind": "external",
@@ -6272,6 +6946,9 @@
           "primaryVal": 4.628,
           "primaryDisplay": "4.63 s",
           "secondaryDisplay": "694 MB · 710 B",
+          "speedRatio": 5.9,
+          "memMb": 694.4,
+          "gzBytes": 710,
           "variant": "dartjit #5",
           "provenance": {
             "kind": "external",
@@ -6291,6 +6968,9 @@
           "primaryVal": 5.097,
           "primaryDisplay": "5.10 s",
           "secondaryDisplay": "2125 MB · 942 B",
+          "speedRatio": 11.58,
+          "memMb": 2125,
+          "gzBytes": 942,
           "variant": "dartjit #5",
           "provenance": {
             "kind": "external",
@@ -6310,6 +6990,9 @@
           "primaryVal": 1.461,
           "primaryDisplay": "1.46 s",
           "secondaryDisplay": "19 MB · 1202 B",
+          "speedRatio": 3.74,
+          "memMb": 18.7,
+          "gzBytes": 1202,
           "variant": "dartexe #6",
           "provenance": {
             "kind": "external",
@@ -6329,6 +7012,8 @@
           "primaryVal": 113045,
           "primaryDisplay": "113k/s",
           "secondaryDisplay": "4.3 ms avg · 215.9 ms max · angel3",
+          "latAvgMs": 4.3,
+          "latMaxMs": 215.9,
           "variant": "angel3",
           "provenance": {
             "kind": "external",
@@ -6343,6 +7028,8 @@
           "primaryVal": 5928,
           "primaryDisplay": "5.9k/s",
           "secondaryDisplay": "6.6 ms avg · 74.9 ms max · angel3",
+          "latAvgMs": 6.6,
+          "latMaxMs": 74.9,
           "variant": "angel3",
           "provenance": {
             "kind": "external",
@@ -6357,6 +7044,8 @@
           "primaryVal": 30885,
           "primaryDisplay": "31k/s",
           "secondaryDisplay": "2.0 ms avg · 44.3 ms max · angel3",
+          "latAvgMs": 2,
+          "latMaxMs": 44.3,
           "variant": "angel3",
           "provenance": {
             "kind": "external",
@@ -6371,6 +7060,8 @@
           "primaryVal": 489,
           "primaryDisplay": "489 ms",
           "secondaryDisplay": "9.1 MB · 2.dart",
+          "speedRatio": 5.2,
+          "memMb": 9.1,
           "variant": "2.dart",
           "safe": true,
           "provenance": {
@@ -6386,6 +7077,8 @@
           "primaryVal": 324,
           "primaryDisplay": "324 ms",
           "secondaryDisplay": "64 MB · 1.dart",
+          "speedRatio": 1,
+          "memMb": 63.8,
           "variant": "1.dart",
           "safe": true,
           "provenance": {
@@ -6401,6 +7094,8 @@
           "primaryVal": 4960,
           "primaryDisplay": "4.96 s",
           "secondaryDisplay": "19 MB · 1.dart",
+          "speedRatio": 9.19,
+          "memMb": 19.4,
           "variant": "1.dart",
           "safe": true,
           "provenance": {
@@ -6416,6 +7111,8 @@
           "primaryVal": 1441,
           "primaryDisplay": "1.44 s",
           "secondaryDisplay": "205 MB · 1.dart",
+          "speedRatio": 6.67,
+          "memMb": 204.7,
           "variant": "1.dart",
           "safe": true,
           "provenance": {
@@ -6431,6 +7128,7 @@
           "primaryVal": 3.5,
           "primaryDisplay": "3.5 ms",
           "secondaryDisplay": "5.3 MB RSS · 1.dart",
+          "memMb": 5.3,
           "variant": "1.dart",
           "provenance": {
             "kind": "external",
@@ -6473,9 +7171,9 @@
         },
         "memory": {
           "score": 80.8,
-          "rawValue": 1.9,
-          "headline": "1.9 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 16.7,
+          "headline": "17 MB",
+          "subline": "Dynamic · 1.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -6488,9 +7186,9 @@
         },
         "web": {
           "score": 91.7,
-          "rawValue": null,
-          "headline": "91.7",
-          "subline": "3 fws",
+          "rawValue": 2808170,
+          "headline": "2.81M/s",
+          "subline": "json only · 3.8 ms tail · 3 fws",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -6524,12 +7222,14 @@
       "d3": {
         "hv": 85.5,
         "tasksCovered": 3,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 16.7
       },
       "d3Safe": {
         "hv": 85.5,
         "tasksCovered": 3,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 16.7
       },
       "d4": {
         "hv": 83,
@@ -6552,6 +7252,8 @@
           "primaryVal": 2808170,
           "primaryDisplay": "2.81M/s",
           "secondaryDisplay": "0.2 ms avg · 3.8 ms max · httpbeast",
+          "latAvgMs": 0.2,
+          "latMaxMs": 3.8,
           "variant": "httpbeast",
           "provenance": {
             "kind": "external",
@@ -6566,6 +7268,8 @@
           "primaryVal": 306,
           "primaryDisplay": "306 ms",
           "secondaryDisplay": "2.6 MB · 2.nim",
+          "speedRatio": 3.26,
+          "memMb": 2.6,
           "variant": "2.nim",
           "safe": true,
           "provenance": {
@@ -6581,6 +7285,8 @@
           "primaryVal": 460,
           "primaryDisplay": "460 ms",
           "secondaryDisplay": "36 MB · 1.nim",
+          "speedRatio": 1.42,
+          "memMb": 36.3,
           "variant": "1.nim",
           "safe": true,
           "provenance": {
@@ -6596,6 +7302,8 @@
           "primaryVal": 571,
           "primaryDisplay": "571 ms",
           "secondaryDisplay": "4.5 MB · 6.nim",
+          "speedRatio": 1.06,
+          "memMb": 4.5,
           "variant": "6.nim",
           "safe": true,
           "provenance": {
@@ -6611,6 +7319,7 @@
           "primaryVal": 1.1,
           "primaryDisplay": "1.1 ms",
           "secondaryDisplay": "1.9 MB RSS · 1.nim",
+          "memMb": 1.9,
           "variant": "1.nim",
           "provenance": {
             "kind": "external",
@@ -6653,9 +7362,9 @@
         },
         "memory": {
           "score": 71.7,
-          "rawValue": 2.9,
-          "headline": "2.9 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 28.1,
+          "headline": "28 MB",
+          "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -6710,9 +7419,9 @@
         },
         "memory": {
           "score": 71.7,
-          "rawValue": 2.9,
-          "headline": "2.9 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 28.1,
+          "headline": "28 MB",
+          "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         }
@@ -6743,12 +7452,14 @@
       "d3": {
         "hv": 78.4,
         "tasksCovered": 3,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 28.1
       },
       "d3Safe": {
         "hv": 76,
         "tasksCovered": 3,
-        "unsafePresent": true
+        "unsafePresent": true,
+        "geoMemMb": 28.1
       },
       "d4": {
         "hv": 75.5,
@@ -6771,6 +7482,8 @@
           "primaryVal": 1851759,
           "primaryDisplay": "1.85M/s",
           "secondaryDisplay": "0.3 ms avg · 2.8 ms max · crystal",
+          "latAvgMs": 0.3,
+          "latMaxMs": 2.8,
           "variant": "crystal",
           "provenance": {
             "kind": "external",
@@ -6785,6 +7498,8 @@
           "primaryVal": 429637,
           "primaryDisplay": "430k/s",
           "secondaryDisplay": "1.2 ms avg · 8.7 ms max · crystal-radix",
+          "latAvgMs": 1.2,
+          "latMaxMs": 8.7,
           "variant": "crystal-radix",
           "provenance": {
             "kind": "external",
@@ -6799,6 +7514,8 @@
           "primaryVal": 388760,
           "primaryDisplay": "389k/s",
           "secondaryDisplay": "0.6 ms avg · 4.3 ms max · lucky",
+          "latAvgMs": 0.6,
+          "latMaxMs": 4.3,
           "variant": "lucky",
           "provenance": {
             "kind": "external",
@@ -6813,6 +7530,8 @@
           "primaryVal": 105,
           "primaryDisplay": "105 ms",
           "secondaryDisplay": "3.0 MB · 0-unsafe.cr (unsafe/FFI)",
+          "speedRatio": 1.12,
+          "memMb": 3,
           "variant": "0-unsafe.cr",
           "safe": false,
           "provenance": {
@@ -6828,6 +7547,8 @@
           "primaryVal": 838,
           "primaryDisplay": "838 ms",
           "secondaryDisplay": "64 MB · 1.cr",
+          "speedRatio": 2.59,
+          "memMb": 64.2,
           "variant": "1.cr",
           "safe": true,
           "provenance": {
@@ -6843,6 +7564,8 @@
           "primaryVal": 1489,
           "primaryDisplay": "1.49 s",
           "secondaryDisplay": "20 MB · 1.cr",
+          "speedRatio": 2.76,
+          "memMb": 19.9,
           "variant": "1.cr",
           "safe": true,
           "provenance": {
@@ -6858,6 +7581,7 @@
           "primaryVal": 1.9,
           "primaryDisplay": "1.9 ms",
           "secondaryDisplay": "2.9 MB RSS · 1.cr",
+          "memMb": 2.9,
           "variant": "1.cr",
           "provenance": {
             "kind": "external",
@@ -6874,6 +7598,8 @@
           "primaryVal": 201,
           "primaryDisplay": "201 ms",
           "secondaryDisplay": "3.0 MB · 1.cr",
+          "speedRatio": 2.14,
+          "memMb": 3,
           "variant": "1.cr",
           "safe": true,
           "provenance": {
@@ -6917,9 +7643,9 @@
         },
         "memory": {
           "score": 59.4,
-          "rawValue": 2.9,
-          "headline": "2.9 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 87.1,
+          "headline": "87 MB",
+          "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -6973,12 +7699,14 @@
       "d3": {
         "hv": 57.2,
         "tasksCovered": 3,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 87.1
       },
       "d3Safe": {
         "hv": 57.2,
         "tasksCovered": 3,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 87.1
       },
       "d4": {
         "hv": 76.7,
@@ -7001,6 +7729,8 @@
           "primaryVal": 22239,
           "primaryDisplay": "22k/s",
           "secondaryDisplay": "41.8 ms avg · 229.7 ms max · archttp",
+          "latAvgMs": 41.8,
+          "latMaxMs": 229.7,
           "variant": "archttp",
           "provenance": {
             "kind": "external",
@@ -7015,6 +7745,8 @@
           "primaryVal": 26485,
           "primaryDisplay": "26k/s",
           "secondaryDisplay": "19.6 ms avg · 273.1 ms max · vibed-ldc-pgsql",
+          "latAvgMs": 19.6,
+          "latMaxMs": 273.1,
           "variant": "vibed-ldc-pgsql",
           "provenance": {
             "kind": "external",
@@ -7029,6 +7761,8 @@
           "primaryVal": 65849,
           "primaryDisplay": "66k/s",
           "secondaryDisplay": "8.9 ms avg · 94.5 ms max · vibed-ldc-pgsql",
+          "latAvgMs": 8.9,
+          "latMaxMs": 94.5,
           "variant": "vibed-ldc-pgsql",
           "provenance": {
             "kind": "external",
@@ -7043,6 +7777,8 @@
           "primaryVal": 380,
           "primaryDisplay": "380 ms",
           "secondaryDisplay": "5.9 MB · 1.d",
+          "speedRatio": 4.04,
+          "memMb": 5.9,
           "variant": "1.d",
           "safe": true,
           "provenance": {
@@ -7058,6 +7794,8 @@
           "primaryVal": 1093,
           "primaryDisplay": "1.09 s",
           "secondaryDisplay": "313 MB · 1.d",
+          "speedRatio": 3.37,
+          "memMb": 312.6,
           "variant": "1.d",
           "safe": true,
           "provenance": {
@@ -7073,6 +7811,8 @@
           "primaryVal": 464,
           "primaryDisplay": "464 ms",
           "secondaryDisplay": "140 MB · 2.d",
+          "speedRatio": 2.15,
+          "memMb": 140.4,
           "variant": "2.d",
           "safe": true,
           "provenance": {
@@ -7088,6 +7828,7 @@
           "primaryVal": 1.6,
           "primaryDisplay": "1.6 ms",
           "secondaryDisplay": "2.9 MB RSS · 1.d",
+          "memMb": 2.9,
           "variant": "1.d",
           "provenance": {
             "kind": "external",
@@ -7132,7 +7873,7 @@
           "score": 71.2,
           "rawValue": 60.4,
           "headline": "60 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -7231,6 +7972,9 @@
           "primaryVal": 4.163,
           "primaryDisplay": "4.16 s",
           "secondaryDisplay": "201 MB · 2117 B",
+          "speedRatio": 4.13,
+          "memMb": 201.2,
+          "gzBytes": 2117,
           "variant": "gnat #4",
           "provenance": {
             "kind": "external",
@@ -7250,6 +7994,9 @@
           "primaryVal": 9.149,
           "primaryDisplay": "9.15 s",
           "secondaryDisplay": "7.3 MB · 2120 B",
+          "speedRatio": 4.28,
+          "memMb": 7.3,
+          "gzBytes": 2120,
           "variant": "gnat #3",
           "provenance": {
             "kind": "external",
@@ -7269,6 +8016,9 @@
           "primaryVal": 2.605,
           "primaryDisplay": "2.60 s",
           "secondaryDisplay": "5.9 MB · 2220 B",
+          "speedRatio": 3.35,
+          "memMb": 5.9,
+          "gzBytes": 2220,
           "variant": "gnat #5",
           "provenance": {
             "kind": "external",
@@ -7288,6 +8038,9 @@
           "primaryVal": 7.824,
           "primaryDisplay": "7.82 s",
           "secondaryDisplay": "257 MB · 4911 B",
+          "speedRatio": 3.87,
+          "memMb": 256.9,
+          "gzBytes": 4911,
           "variant": "gnat #2",
           "provenance": {
             "kind": "external",
@@ -7307,6 +8060,9 @@
           "primaryVal": 4.008,
           "primaryDisplay": "4.01 s",
           "secondaryDisplay": "39 MB · 1825 B",
+          "speedRatio": 4.49,
+          "memMb": 39.2,
+          "gzBytes": 1825,
           "variant": "gnat #3",
           "provenance": {
             "kind": "external",
@@ -7326,6 +8082,9 @@
           "primaryVal": 5.88,
           "primaryDisplay": "5.88 s",
           "secondaryDisplay": "5.7 MB · 1758 B",
+          "speedRatio": 2.89,
+          "memMb": 5.7,
+          "gzBytes": 1758,
           "variant": "gnat #3",
           "provenance": {
             "kind": "external",
@@ -7345,6 +8104,9 @@
           "primaryVal": 0.745,
           "primaryDisplay": "0.74 s",
           "secondaryDisplay": "7.0 MB · 1137 B",
+          "speedRatio": 1.04,
+          "memMb": 7,
+          "gzBytes": 1137,
           "variant": "gnat #2",
           "provenance": {
             "kind": "external",
@@ -7364,6 +8126,9 @@
           "primaryVal": 5.729,
           "primaryDisplay": "5.73 s",
           "secondaryDisplay": "155 MB · 3647 B",
+          "speedRatio": 7.31,
+          "memMb": 154.8,
+          "gzBytes": 3647,
           "variant": "gnat #5",
           "provenance": {
             "kind": "external",
@@ -7383,6 +8148,9 @@
           "primaryVal": 3.019,
           "primaryDisplay": "3.02 s",
           "secondaryDisplay": "806 MB · 3285 B",
+          "speedRatio": 6.86,
+          "memMb": 806.5,
+          "gzBytes": 3285,
           "variant": "gnat #2",
           "provenance": {
             "kind": "external",
@@ -7402,6 +8170,9 @@
           "primaryVal": 0.773,
           "primaryDisplay": "0.77 s",
           "secondaryDisplay": "8.2 MB · 2777 B",
+          "speedRatio": 1.98,
+          "memMb": 8.2,
+          "gzBytes": 2777,
           "variant": "gnat #4",
           "provenance": {
             "kind": "external",
@@ -7451,7 +8222,7 @@
           "score": 28.9,
           "rawValue": 421.9,
           "headline": "422 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -7572,6 +8343,9 @@
           "primaryVal": 7.403,
           "primaryDisplay": "7.40 s",
           "secondaryDisplay": "538 MB · 640 B",
+          "speedRatio": 7.35,
+          "memMb": 538.1,
+          "gzBytes": 640,
           "variant": "julia #3",
           "provenance": {
             "kind": "external",
@@ -7591,6 +8365,9 @@
           "primaryVal": 8.598,
           "primaryDisplay": "8.60 s",
           "secondaryDisplay": "318 MB · 1077 B",
+          "speedRatio": 4.02,
+          "memMb": 317.7,
+          "gzBytes": 1077,
           "variant": "julia #2",
           "provenance": {
             "kind": "external",
@@ -7610,6 +8387,9 @@
           "primaryVal": 1.28,
           "primaryDisplay": "1.28 s",
           "secondaryDisplay": "303 MB · 1094 B",
+          "speedRatio": 1.65,
+          "memMb": 303.3,
+          "gzBytes": 1094,
           "variant": "julia #2",
           "provenance": {
             "kind": "external",
@@ -7629,6 +8409,9 @@
           "primaryVal": 6.978,
           "primaryDisplay": "6.98 s",
           "secondaryDisplay": "500 MB · 965 B",
+          "speedRatio": 3.45,
+          "memMb": 500.3,
+          "gzBytes": 965,
           "variant": "julia #6",
           "provenance": {
             "kind": "external",
@@ -7648,6 +8431,9 @@
           "primaryVal": 1.535,
           "primaryDisplay": "1.53 s",
           "secondaryDisplay": "341 MB · 629 B",
+          "speedRatio": 1.72,
+          "memMb": 340.6,
+          "gzBytes": 629,
           "variant": "julia #7",
           "provenance": {
             "kind": "external",
@@ -7667,6 +8453,9 @@
           "primaryVal": 3.798,
           "primaryDisplay": "3.80 s",
           "secondaryDisplay": "330 MB · 1129 B",
+          "speedRatio": 1.86,
+          "memMb": 329.9,
+          "gzBytes": 1129,
           "variant": "julia #5",
           "provenance": {
             "kind": "external",
@@ -7686,6 +8475,9 @@
           "primaryVal": 1.135,
           "primaryDisplay": "1.14 s",
           "secondaryDisplay": "293 MB · 512 B",
+          "speedRatio": 1.59,
+          "memMb": 293.5,
+          "gzBytes": 512,
           "variant": "julia #3",
           "provenance": {
             "kind": "external",
@@ -7705,6 +8497,9 @@
           "primaryVal": 1.913,
           "primaryDisplay": "1.91 s",
           "secondaryDisplay": "496 MB · 766 B",
+          "speedRatio": 2.44,
+          "memMb": 495.8,
+          "gzBytes": 766,
           "variant": "julia #5",
           "provenance": {
             "kind": "external",
@@ -7724,6 +8519,9 @@
           "primaryVal": 1.793,
           "primaryDisplay": "1.79 s",
           "secondaryDisplay": "1076 MB · 531 B",
+          "speedRatio": 4.08,
+          "memMb": 1075.8,
+          "gzBytes": 531,
           "variant": "julia #7",
           "provenance": {
             "kind": "external",
@@ -7743,6 +8541,9 @@
           "primaryVal": 1.306,
           "primaryDisplay": "1.31 s",
           "secondaryDisplay": "301 MB · 435 B",
+          "speedRatio": 3.34,
+          "memMb": 301.3,
+          "gzBytes": 435,
           "variant": "julia #4",
           "provenance": {
             "kind": "external",
@@ -7762,6 +8563,8 @@
           "primaryVal": 505157,
           "primaryDisplay": "505k/s",
           "secondaryDisplay": "1.0 ms avg · 10.7 ms max · http-jl",
+          "latAvgMs": 1,
+          "latMaxMs": 10.7,
           "variant": "http-jl",
           "provenance": {
             "kind": "external",
@@ -7776,6 +8579,8 @@
           "primaryVal": 27185,
           "primaryDisplay": "27k/s",
           "secondaryDisplay": "19.2 ms avg · 80.0 ms max · jewelia",
+          "latAvgMs": 19.2,
+          "latMaxMs": 80,
           "variant": "jewelia",
           "provenance": {
             "kind": "external",
@@ -7790,6 +8595,8 @@
           "primaryVal": 27559,
           "primaryDisplay": "28k/s",
           "secondaryDisplay": "19.0 ms avg · 83.0 ms max · jewelia",
+          "latAvgMs": 19,
+          "latMaxMs": 83,
           "variant": "jewelia",
           "provenance": {
             "kind": "external",
@@ -7834,7 +8641,7 @@
           "score": 47.6,
           "rawValue": 178.8,
           "headline": "179 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -7945,6 +8752,9 @@
           "primaryVal": 2.825,
           "primaryDisplay": "2.83 s",
           "secondaryDisplay": "611 MB · 938 B",
+          "speedRatio": 2.81,
+          "memMb": 611.4,
+          "gzBytes": 938,
           "variant": "sbcl #3",
           "provenance": {
             "kind": "external",
@@ -7964,6 +8774,9 @@
           "primaryVal": 9.414,
           "primaryDisplay": "9.41 s",
           "secondaryDisplay": "36 MB · 1531 B",
+          "speedRatio": 4.41,
+          "memMb": 36.3,
+          "gzBytes": 1531,
           "variant": "sbcl #4",
           "provenance": {
             "kind": "external",
@@ -7983,6 +8796,9 @@
           "primaryVal": 4.507,
           "primaryDisplay": "4.51 s",
           "secondaryDisplay": "27 MB · 1763 B",
+          "speedRatio": 5.79,
+          "memMb": 26.8,
+          "gzBytes": 1763,
           "variant": "sbcl #6",
           "provenance": {
             "kind": "external",
@@ -8002,6 +8818,9 @@
           "primaryVal": 8.793,
           "primaryDisplay": "8.79 s",
           "secondaryDisplay": "512 MB · 2485 B",
+          "speedRatio": 4.35,
+          "memMb": 511.7,
+          "gzBytes": 2485,
           "variant": "sbcl #6",
           "provenance": {
             "kind": "external",
@@ -8021,6 +8840,9 @@
           "primaryVal": 4.203,
           "primaryDisplay": "4.20 s",
           "secondaryDisplay": "58 MB · 2453 B",
+          "speedRatio": 4.71,
+          "memMb": 57.8,
+          "gzBytes": 2453,
           "variant": "sbcl #4",
           "provenance": {
             "kind": "external",
@@ -8040,6 +8862,9 @@
           "primaryVal": 7.829,
           "primaryDisplay": "7.83 s",
           "secondaryDisplay": "27 MB · 1408 B",
+          "speedRatio": 3.84,
+          "memMb": 26.5,
+          "gzBytes": 1408,
           "variant": "sbcl #2",
           "provenance": {
             "kind": "external",
@@ -8059,6 +8884,9 @@
           "primaryVal": 3.365,
           "primaryDisplay": "3.37 s",
           "secondaryDisplay": "780 MB · 495 B",
+          "speedRatio": 4.71,
+          "memMb": 780,
+          "gzBytes": 495,
           "variant": "sbcl #4",
           "provenance": {
             "kind": "external",
@@ -8078,6 +8906,9 @@
           "primaryVal": 13.837,
           "primaryDisplay": "13.8 s",
           "secondaryDisplay": "1039 MB · 1977 B",
+          "speedRatio": 17.65,
+          "memMb": 1039.2,
+          "gzBytes": 1977,
           "variant": "sbcl #4",
           "provenance": {
             "kind": "external",
@@ -8097,6 +8928,9 @@
           "primaryVal": 5.505,
           "primaryDisplay": "5.50 s",
           "secondaryDisplay": "1467 MB · 911 B",
+          "speedRatio": 12.51,
+          "memMb": 1467.5,
+          "gzBytes": 911,
           "variant": "sbcl #1",
           "provenance": {
             "kind": "external",
@@ -8116,6 +8950,9 @@
           "primaryVal": 1.473,
           "primaryDisplay": "1.47 s",
           "secondaryDisplay": "28 MB · 893 B",
+          "speedRatio": 3.77,
+          "memMb": 28.2,
+          "gzBytes": 893,
           "variant": "sbcl #3",
           "provenance": {
             "kind": "external",
@@ -8165,7 +9002,7 @@
           "score": 38.7,
           "rawValue": 269.3,
           "headline": "269 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -8272,6 +9109,9 @@
           "primaryVal": 4.81,
           "primaryDisplay": "4.81 s",
           "secondaryDisplay": "450 MB · 861 B",
+          "speedRatio": 4.78,
+          "memMb": 449.7,
+          "gzBytes": 861,
           "variant": "racket #4",
           "provenance": {
             "kind": "external",
@@ -8291,6 +9131,9 @@
           "primaryVal": 30.372,
           "primaryDisplay": "30.4 s",
           "secondaryDisplay": "123 MB · 1109 B",
+          "speedRatio": 14.21,
+          "memMb": 123.4,
+          "gzBytes": 1109,
           "variant": "racket #3",
           "provenance": {
             "kind": "external",
@@ -8310,6 +9153,9 @@
           "primaryVal": 8.221,
           "primaryDisplay": "8.22 s",
           "secondaryDisplay": "122 MB · 1291 B",
+          "speedRatio": 10.57,
+          "memMb": 122.5,
+          "gzBytes": 1291,
           "variant": "racket #3",
           "provenance": {
             "kind": "external",
@@ -8329,6 +9175,9 @@
           "primaryVal": 61.863,
           "primaryDisplay": "61.9 s",
           "secondaryDisplay": "945 MB · 893 B",
+          "speedRatio": 30.63,
+          "memMb": 945.1,
+          "gzBytes": 893,
           "variant": "racket #4",
           "provenance": {
             "kind": "external",
@@ -8348,6 +9197,9 @@
           "primaryVal": 10.682,
           "primaryDisplay": "10.7 s",
           "secondaryDisplay": "182 MB · 810 B",
+          "speedRatio": 11.96,
+          "memMb": 181.6,
+          "gzBytes": 810,
           "variant": "racket #4",
           "provenance": {
             "kind": "external",
@@ -8367,6 +9219,9 @@
           "primaryVal": 14.337,
           "primaryDisplay": "14.3 s",
           "secondaryDisplay": "123 MB · 1695 B",
+          "speedRatio": 7.04,
+          "memMb": 123.4,
+          "gzBytes": 1695,
           "variant": "racket #2",
           "provenance": {
             "kind": "external",
@@ -8386,6 +9241,9 @@
           "primaryVal": 1.262,
           "primaryDisplay": "1.26 s",
           "secondaryDisplay": "125 MB · 1142 B",
+          "speedRatio": 1.77,
+          "memMb": 125.5,
+          "gzBytes": 1142,
           "variant": "racket #2",
           "provenance": {
             "kind": "external",
@@ -8405,6 +9263,9 @@
           "primaryVal": 13.945,
           "primaryDisplay": "13.9 s",
           "secondaryDisplay": "1570 MB · 736 B",
+          "speedRatio": 17.79,
+          "memMb": 1569.9,
+          "gzBytes": 736,
           "variant": "racket #2",
           "provenance": {
             "kind": "external",
@@ -8424,6 +9285,9 @@
           "primaryVal": 9.118,
           "primaryDisplay": "9.12 s",
           "secondaryDisplay": "815 MB · 1038 B",
+          "speedRatio": 20.72,
+          "memMb": 815.1,
+          "gzBytes": 1038,
           "variant": "racket #2",
           "provenance": {
             "kind": "external",
@@ -8443,6 +9307,9 @@
           "primaryVal": 3.968,
           "primaryDisplay": "3.97 s",
           "secondaryDisplay": "123 MB · 639 B",
+          "speedRatio": 10.15,
+          "memMb": 122.9,
+          "gzBytes": 639,
           "variant": "racket #3",
           "provenance": {
             "kind": "external",
@@ -8557,6 +9424,8 @@
           "primaryVal": 503038,
           "primaryDisplay": "503k/s",
           "secondaryDisplay": "0.9 ms avg · 24.0 ms max · phoenix",
+          "latAvgMs": 0.9,
+          "latMaxMs": 24,
           "variant": "phoenix",
           "provenance": {
             "kind": "external",
@@ -8571,6 +9440,8 @@
           "primaryVal": 168507,
           "primaryDisplay": "169k/s",
           "secondaryDisplay": "1.3 ms avg · 7.6 ms max · phoenix",
+          "latAvgMs": 1.3,
+          "latMaxMs": 7.6,
           "variant": "phoenix",
           "provenance": {
             "kind": "external",
@@ -8585,6 +9456,8 @@
           "primaryVal": 200772,
           "primaryDisplay": "201k/s",
           "secondaryDisplay": "2.5 ms avg · 14.5 ms max · phoenix",
+          "latAvgMs": 2.5,
+          "latMaxMs": 14.5,
           "variant": "phoenix",
           "provenance": {
             "kind": "external",
@@ -8629,7 +9502,7 @@
           "score": 41.4,
           "rawValue": 287.9,
           "headline": "288 MB",
-          "subline": "Numeric lean · 1 domains",
+          "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -8736,6 +9609,9 @@
           "primaryVal": 5.08,
           "primaryDisplay": "5.08 s",
           "secondaryDisplay": "478 MB · 485 B",
+          "speedRatio": 5.04,
+          "memMb": 477.6,
+          "gzBytes": 485,
           "variant": "erlang #2",
           "provenance": {
             "kind": "external",
@@ -8755,6 +9631,9 @@
           "primaryVal": 65.23,
           "primaryDisplay": "65.2 s",
           "secondaryDisplay": "61 MB · 1044 B",
+          "speedRatio": 30.52,
+          "memMb": 61.4,
+          "gzBytes": 1044,
           "variant": "erlang #1",
           "provenance": {
             "kind": "external",
@@ -8774,6 +9653,9 @@
           "primaryVal": 19.396,
           "primaryDisplay": "19.4 s",
           "secondaryDisplay": "62 MB · 1170 B",
+          "speedRatio": 24.93,
+          "memMb": 61.8,
+          "gzBytes": 1170,
           "variant": "erlang #2",
           "provenance": {
             "kind": "external",
@@ -8793,6 +9675,9 @@
           "primaryVal": 5352.877,
           "primaryDisplay": "5352.9 s",
           "secondaryDisplay": "1246 MB · 945 B",
+          "speedRatio": 2649.94,
+          "memMb": 1246.1,
+          "gzBytes": 945,
           "variant": "erlang #3",
           "provenance": {
             "kind": "external",
@@ -8812,6 +9697,9 @@
           "primaryVal": 53.858,
           "primaryDisplay": "53.9 s",
           "secondaryDisplay": "94 MB · 813 B",
+          "speedRatio": 60.31,
+          "memMb": 93.6,
+          "gzBytes": 813,
           "variant": "erlang #4",
           "provenance": {
             "kind": "external",
@@ -8831,6 +9719,9 @@
           "primaryVal": 103.814,
           "primaryDisplay": "103.8 s",
           "secondaryDisplay": "61 MB · 1405 B",
+          "speedRatio": 50.96,
+          "memMb": 61.2,
+          "gzBytes": 1405,
           "variant": "erlang #3",
           "provenance": {
             "kind": "external",
@@ -8850,6 +9741,9 @@
           "primaryVal": 3.161,
           "primaryDisplay": "3.16 s",
           "secondaryDisplay": "75 MB · 568 B",
+          "speedRatio": 4.43,
+          "memMb": 75,
+          "gzBytes": 568,
           "variant": "erlang #3",
           "provenance": {
             "kind": "external",
@@ -8869,6 +9763,9 @@
           "primaryVal": 21.262,
           "primaryDisplay": "21.3 s",
           "secondaryDisplay": "4427 MB · 1055 B",
+          "speedRatio": 27.12,
+          "memMb": 4426.8,
+          "gzBytes": 1055,
           "variant": "erlang #6",
           "provenance": {
             "kind": "external",
@@ -8888,6 +9785,9 @@
           "primaryVal": 1781.95,
           "primaryDisplay": "1782.0 s",
           "secondaryDisplay": "3962 MB · 1309 B",
+          "speedRatio": 4049.89,
+          "memMb": 3961.9,
+          "gzBytes": 1309,
           "variant": "erlang #1",
           "provenance": {
             "kind": "external",
@@ -8907,6 +9807,9 @@
           "primaryVal": 11.046,
           "primaryDisplay": "11.0 s",
           "secondaryDisplay": "73 MB · 753 B",
+          "speedRatio": 28.25,
+          "memMb": 73.2,
+          "gzBytes": 753,
           "variant": "erlang #2",
           "provenance": {
             "kind": "external",
@@ -8956,7 +9859,7 @@
           "score": 38.9,
           "rawValue": 195.7,
           "headline": "196 MB",
-          "subline": "Numeric lean · 31 MB idle",
+          "subline": "Numeric · 31 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -9088,12 +9991,14 @@
       "d3": {
         "hv": 54.2,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 127.4
       },
       "d3Safe": {
         "hv": 54.2,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 127.4
       },
       "d4": {
         "hv": 41.6,
@@ -9116,6 +10021,9 @@
           "primaryVal": 8.609,
           "primaryDisplay": "8.61 s",
           "secondaryDisplay": "1217 MB · 752 B",
+          "speedRatio": 8.55,
+          "memMb": 1216.6,
+          "gzBytes": 752,
           "variant": "node #6",
           "provenance": {
             "kind": "external",
@@ -9135,6 +10043,9 @@
           "primaryVal": 11.066,
           "primaryDisplay": "11.1 s",
           "secondaryDisplay": "106 MB · 1320 B",
+          "speedRatio": 5.18,
+          "memMb": 105.9,
+          "gzBytes": 1320,
           "variant": "node #5",
           "provenance": {
             "kind": "external",
@@ -9154,6 +10065,9 @@
           "primaryVal": 2.556,
           "primaryDisplay": "2.56 s",
           "secondaryDisplay": "115 MB · 2050 B",
+          "speedRatio": 3.29,
+          "memMb": 115.3,
+          "gzBytes": 2050,
           "variant": "node #5",
           "provenance": {
             "kind": "external",
@@ -9173,6 +10087,9 @@
           "primaryVal": 15.99,
           "primaryDisplay": "16.0 s",
           "secondaryDisplay": "428 MB · 1817 B",
+          "speedRatio": 7.92,
+          "memMb": 427.7,
+          "gzBytes": 1817,
           "variant": "node #3",
           "provenance": {
             "kind": "external",
@@ -9192,6 +10109,9 @@
           "primaryVal": 4.047,
           "primaryDisplay": "4.05 s",
           "secondaryDisplay": "138 MB · 1128 B",
+          "speedRatio": 4.53,
+          "memMb": 138.1,
+          "gzBytes": 1128,
           "variant": "node #3",
           "provenance": {
             "kind": "external",
@@ -9211,6 +10131,9 @@
           "primaryVal": 8.548,
           "primaryDisplay": "8.55 s",
           "secondaryDisplay": "64 MB · 1274 B",
+          "speedRatio": 4.2,
+          "memMb": 64.1,
+          "gzBytes": 1274,
           "variant": "node #6",
           "provenance": {
             "kind": "external",
@@ -9230,6 +10153,9 @@
           "primaryVal": 1.145,
           "primaryDisplay": "1.15 s",
           "secondaryDisplay": "68 MB · 487 B",
+          "speedRatio": 1.6,
+          "memMb": 68.4,
+          "gzBytes": 487,
           "variant": "node #4",
           "provenance": {
             "kind": "external",
@@ -9249,6 +10175,9 @@
           "primaryVal": 4.349,
           "primaryDisplay": "4.35 s",
           "secondaryDisplay": "802 MB · 675 B",
+          "speedRatio": 5.55,
+          "memMb": 801.6,
+          "gzBytes": 675,
           "variant": "node #3",
           "provenance": {
             "kind": "external",
@@ -9268,6 +10197,9 @@
           "primaryVal": 15.529,
           "primaryDisplay": "15.5 s",
           "secondaryDisplay": "728 MB · 1228 B",
+          "speedRatio": 35.29,
+          "memMb": 727.7,
+          "gzBytes": 1228,
           "variant": "node #2",
           "provenance": {
             "kind": "external",
@@ -9287,6 +10219,9 @@
           "primaryVal": 1.602,
           "primaryDisplay": "1.60 s",
           "secondaryDisplay": "111 MB · 1002 B",
+          "speedRatio": 4.1,
+          "memMb": 110.8,
+          "gzBytes": 1002,
           "variant": "node #6",
           "provenance": {
             "kind": "external",
@@ -9306,6 +10241,8 @@
           "primaryVal": 2868205,
           "primaryDisplay": "2.87M/s",
           "secondaryDisplay": "1.3 ms avg · 320.3 ms max · just",
+          "latAvgMs": 1.3,
+          "latMaxMs": 320.3,
           "variant": "just",
           "provenance": {
             "kind": "external",
@@ -9320,6 +10257,8 @@
           "primaryVal": 982024,
           "primaryDisplay": "982k/s",
           "secondaryDisplay": "1.7 ms avg · 320.6 ms max · just",
+          "latAvgMs": 1.7,
+          "latMaxMs": 320.6,
           "variant": "just",
           "provenance": {
             "kind": "external",
@@ -9334,6 +10273,8 @@
           "primaryVal": 1289247,
           "primaryDisplay": "1.29M/s",
           "secondaryDisplay": "1.6 ms avg · 320.8 ms max · just",
+          "latAvgMs": 1.6,
+          "latMaxMs": 320.8,
           "variant": "just",
           "provenance": {
             "kind": "external",
@@ -9348,6 +10289,8 @@
           "primaryVal": 833,
           "primaryDisplay": "833 ms",
           "secondaryDisplay": "72 MB · 2.js",
+          "speedRatio": 8.86,
+          "memMb": 72.3,
           "variant": "2.js",
           "safe": true,
           "provenance": {
@@ -9363,6 +10306,8 @@
           "primaryVal": 455,
           "primaryDisplay": "455 ms",
           "secondaryDisplay": "138 MB · 1-m.js",
+          "speedRatio": 1.4,
+          "memMb": 138.2,
           "variant": "1-m.js",
           "safe": true,
           "provenance": {
@@ -9378,6 +10323,8 @@
           "primaryVal": 1682,
           "primaryDisplay": "1.68 s",
           "secondaryDisplay": "190 MB · 1.js",
+          "speedRatio": 3.11,
+          "memMb": 189.9,
           "variant": "1.js",
           "safe": true,
           "provenance": {
@@ -9393,6 +10340,8 @@
           "primaryVal": 364,
           "primaryDisplay": "364 ms",
           "secondaryDisplay": "200 MB · 1.js",
+          "speedRatio": 1.69,
+          "memMb": 200,
           "variant": "1.js",
           "safe": true,
           "provenance": {
@@ -9408,6 +10357,7 @@
           "primaryVal": 11,
           "primaryDisplay": "11 ms",
           "secondaryDisplay": "31 MB RSS · 1.js",
+          "memMb": 30.6,
           "variant": "1.js",
           "provenance": {
             "kind": "external",
@@ -9450,9 +10400,9 @@
         },
         "memory": {
           "score": 28.6,
-          "rawValue": 45.5,
-          "headline": "46 MB",
-          "subline": "helloworld RSS",
+          "rawValue": 178.9,
+          "headline": "179 MB",
+          "subline": "Dynamic · 46 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -9526,12 +10476,14 @@
       "d3": {
         "hv": 46.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 178.9
       },
       "d3Safe": {
         "hv": 46.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 178.9
       },
       "d4": {
         "hv": 32.5,
@@ -9554,6 +10506,8 @@
           "primaryVal": 2097129,
           "primaryDisplay": "2.10M/s",
           "secondaryDisplay": "0.3 ms avg · 10.8 ms max · bun",
+          "latAvgMs": 0.3,
+          "latMaxMs": 10.8,
           "variant": "bun",
           "provenance": {
             "kind": "external",
@@ -9568,6 +10522,8 @@
           "primaryVal": 284991,
           "primaryDisplay": "285k/s",
           "secondaryDisplay": "2.3 ms avg · 32.7 ms max · elysia-postgres",
+          "latAvgMs": 2.3,
+          "latMaxMs": 32.7,
           "variant": "elysia-postgres",
           "provenance": {
             "kind": "external",
@@ -9582,6 +10538,8 @@
           "primaryVal": 609417,
           "primaryDisplay": "609k/s",
           "secondaryDisplay": "1.0 ms avg · 16.4 ms max · elysia-compiled",
+          "latAvgMs": 1,
+          "latMaxMs": 16.4,
           "variant": "elysia-compiled",
           "provenance": {
             "kind": "external",
@@ -9596,6 +10554,8 @@
           "primaryVal": 756,
           "primaryDisplay": "756 ms",
           "secondaryDisplay": "72 MB · 2.ts",
+          "speedRatio": 8.04,
+          "memMb": 71.9,
           "variant": "2.ts",
           "safe": true,
           "provenance": {
@@ -9611,6 +10571,8 @@
           "primaryVal": 559,
           "primaryDisplay": "559 ms",
           "secondaryDisplay": "229 MB · 1.ts",
+          "speedRatio": 1.73,
+          "memMb": 229.3,
           "variant": "1.ts",
           "safe": true,
           "provenance": {
@@ -9626,6 +10588,8 @@
           "primaryVal": 1208,
           "primaryDisplay": "1.21 s",
           "secondaryDisplay": "122 MB · 1.ts",
+          "speedRatio": 2.24,
+          "memMb": 122.4,
           "variant": "1.ts",
           "safe": true,
           "provenance": {
@@ -9641,6 +10605,8 @@
           "primaryVal": 1188,
           "primaryDisplay": "1.19 s",
           "secondaryDisplay": "417 MB · 1.ts",
+          "speedRatio": 5.5,
+          "memMb": 416.7,
           "variant": "1.ts",
           "safe": true,
           "provenance": {
@@ -9656,6 +10622,7 @@
           "primaryVal": 26,
           "primaryDisplay": "26 ms",
           "secondaryDisplay": "46 MB RSS · 1.ts",
+          "memMb": 45.5,
           "variant": "1.ts",
           "provenance": {
             "kind": "external",
@@ -9700,7 +10667,7 @@
           "score": 70.2,
           "rawValue": 82.5,
           "headline": "83 MB",
-          "subline": "Numeric lean · 2.1 MB idle",
+          "subline": "Numeric · 2.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -9816,6 +10783,9 @@
           "primaryVal": 47.559,
           "primaryDisplay": "47.6 s",
           "secondaryDisplay": "1961 MB · 670 B",
+          "speedRatio": 47.23,
+          "memMb": 1960.5,
+          "gzBytes": 670,
           "variant": "lua #4",
           "provenance": {
             "kind": "external",
@@ -9835,6 +10805,9 @@
           "primaryVal": 604.543,
           "primaryDisplay": "604.5 s",
           "secondaryDisplay": "3.2 MB · 469 B",
+          "speedRatio": 282.89,
+          "memMb": 3.2,
+          "gzBytes": 469,
           "variant": "lua #1",
           "provenance": {
             "kind": "external",
@@ -9854,6 +10827,9 @@
           "primaryVal": 24.144,
           "primaryDisplay": "24.1 s",
           "secondaryDisplay": "3.5 MB · 1065 B",
+          "speedRatio": 31.03,
+          "memMb": 3.5,
+          "gzBytes": 1065,
           "variant": "lua #2",
           "provenance": {
             "kind": "external",
@@ -9873,6 +10849,9 @@
           "primaryVal": 90.515,
           "primaryDisplay": "90.5 s",
           "secondaryDisplay": "585 MB · 620 B",
+          "speedRatio": 44.81,
+          "memMb": 584.6,
+          "gzBytes": 620,
           "variant": "lua #2",
           "provenance": {
             "kind": "external",
@@ -9892,6 +10871,9 @@
           "primaryVal": 159.009,
           "primaryDisplay": "159.0 s",
           "secondaryDisplay": "623 MB · 630 B",
+          "speedRatio": 178.06,
+          "memMb": 622.6,
+          "gzBytes": 630,
           "variant": "lua #6",
           "provenance": {
             "kind": "external",
@@ -9911,6 +10893,9 @@
           "primaryVal": 216.21,
           "primaryDisplay": "216.2 s",
           "secondaryDisplay": "3.1 MB · 1200 B",
+          "speedRatio": 106.14,
+          "memMb": 3.1,
+          "gzBytes": 1200,
           "variant": "lua #2",
           "provenance": {
             "kind": "external",
@@ -9930,6 +10915,9 @@
           "primaryVal": 2.993,
           "primaryDisplay": "2.99 s",
           "secondaryDisplay": "24 MB · 482 B",
+          "speedRatio": 4.19,
+          "memMb": 23.5,
+          "gzBytes": 482,
           "variant": "lua #1",
           "provenance": {
             "kind": "external",
@@ -9949,6 +10937,9 @@
           "primaryVal": 2.585,
           "primaryDisplay": "2.58 s",
           "secondaryDisplay": "344 MB · 488 B",
+          "speedRatio": 3.3,
+          "memMb": 343.6,
+          "gzBytes": 488,
           "variant": "lua #1",
           "provenance": {
             "kind": "external",
@@ -9968,6 +10959,9 @@
           "primaryVal": 38.728,
           "primaryDisplay": "38.7 s",
           "secondaryDisplay": "2599 MB · 560 B",
+          "speedRatio": 88.02,
+          "memMb": 2598.5,
+          "gzBytes": 560,
           "variant": "lua #2",
           "provenance": {
             "kind": "external",
@@ -9987,6 +10981,9 @@
           "primaryVal": 77.628,
           "primaryDisplay": "77.6 s",
           "secondaryDisplay": "3.4 MB · 335 B",
+          "speedRatio": 198.54,
+          "memMb": 3.4,
+          "gzBytes": 335,
           "variant": "lua #1",
           "provenance": {
             "kind": "external",
@@ -10006,6 +11003,8 @@
           "primaryVal": 2436570,
           "primaryDisplay": "2.44M/s",
           "secondaryDisplay": "0.2 ms avg · 8.6 ms max · openresty",
+          "latAvgMs": 0.2,
+          "latMaxMs": 8.6,
           "variant": "openresty",
           "provenance": {
             "kind": "external",
@@ -10020,6 +11019,8 @@
           "primaryVal": 304355,
           "primaryDisplay": "304k/s",
           "secondaryDisplay": "0.7 ms avg · 13.3 ms max · openresty",
+          "latAvgMs": 0.7,
+          "latMaxMs": 13.3,
           "variant": "openresty",
           "provenance": {
             "kind": "external",
@@ -10034,6 +11035,8 @@
           "primaryVal": 725972,
           "primaryDisplay": "726k/s",
           "secondaryDisplay": "0.7 ms avg · 20.8 ms max · openresty",
+          "latAvgMs": 0.7,
+          "latMaxMs": 20.8,
           "variant": "openresty",
           "provenance": {
             "kind": "external",
@@ -10048,6 +11051,7 @@
           "primaryVal": 1.4,
           "primaryDisplay": "1.4 ms",
           "secondaryDisplay": "2.1 MB RSS · 1.lua",
+          "memMb": 2.1,
           "variant": "1.lua",
           "provenance": {
             "kind": "external",
@@ -10092,7 +11096,7 @@
           "score": 41.5,
           "rawValue": 96,
           "headline": "96 MB",
-          "subline": "Numeric lean · 52 MB idle",
+          "subline": "Numeric · 52 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -10216,12 +11220,14 @@
       "d3": {
         "hv": 43.9,
         "tasksCovered": 1,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 121.8
       },
       "d3Safe": {
         "hv": 43.9,
         "tasksCovered": 1,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 121.8
       },
       "d4": {
         "hv": 27.6,
@@ -10244,6 +11250,9 @@
           "primaryVal": 22.242,
           "primaryDisplay": "22.2 s",
           "secondaryDisplay": "1256 MB · 767 B",
+          "speedRatio": 22.09,
+          "memMb": 1255.5,
+          "gzBytes": 767,
           "variant": "php #7",
           "provenance": {
             "kind": "external",
@@ -10263,6 +11272,9 @@
           "primaryVal": 130.83,
           "primaryDisplay": "130.8 s",
           "secondaryDisplay": "19 MB · 1168 B",
+          "speedRatio": 61.22,
+          "memMb": 18.9,
+          "gzBytes": 1168,
           "variant": "php #4",
           "provenance": {
             "kind": "external",
@@ -10282,6 +11294,9 @@
           "primaryVal": 31.104,
           "primaryDisplay": "31.1 s",
           "secondaryDisplay": "16 MB · 1065 B",
+          "speedRatio": 39.98,
+          "memMb": 15.7,
+          "gzBytes": 1065,
           "variant": "php #3",
           "provenance": {
             "kind": "external",
@@ -10301,6 +11316,9 @@
           "primaryVal": 25.769,
           "primaryDisplay": "25.8 s",
           "secondaryDisplay": "258 MB · 1290 B",
+          "speedRatio": 12.76,
+          "memMb": 257.8,
+          "gzBytes": 1290,
           "variant": "php #4",
           "provenance": {
             "kind": "external",
@@ -10320,6 +11338,9 @@
           "primaryVal": 68.292,
           "primaryDisplay": "68.3 s",
           "secondaryDisplay": "51 MB · 881 B",
+          "speedRatio": 76.47,
+          "memMb": 51.1,
+          "gzBytes": 881,
           "variant": "php #3",
           "provenance": {
             "kind": "external",
@@ -10339,6 +11360,9 @@
           "primaryVal": 204.095,
           "primaryDisplay": "204.1 s",
           "secondaryDisplay": "16 MB · 1088 B",
+          "speedRatio": 100.19,
+          "memMb": 15.7,
+          "gzBytes": 1088,
           "variant": "php #3",
           "provenance": {
             "kind": "external",
@@ -10358,6 +11382,9 @@
           "primaryVal": 1.005,
           "primaryDisplay": "1.00 s",
           "secondaryDisplay": "17 MB · 405 B",
+          "speedRatio": 1.41,
+          "memMb": 16.5,
+          "gzBytes": 405,
           "variant": "php #5",
           "provenance": {
             "kind": "external",
@@ -10377,6 +11404,9 @@
           "primaryVal": 1.877,
           "primaryDisplay": "1.88 s",
           "secondaryDisplay": "194 MB · 822 B",
+          "speedRatio": 2.39,
+          "memMb": 194.3,
+          "gzBytes": 822,
           "variant": "php #1",
           "provenance": {
             "kind": "external",
@@ -10396,6 +11426,9 @@
           "primaryVal": 8.287,
           "primaryDisplay": "8.29 s",
           "secondaryDisplay": "1737 MB · 452 B",
+          "speedRatio": 18.83,
+          "memMb": 1737.3,
+          "gzBytes": 452,
           "variant": "php #3",
           "provenance": {
             "kind": "external",
@@ -10415,6 +11448,9 @@
           "primaryVal": 18.286,
           "primaryDisplay": "18.3 s",
           "secondaryDisplay": "24 MB · 1157 B",
+          "speedRatio": 46.77,
+          "memMb": 23.5,
+          "gzBytes": 1157,
           "variant": "php #1",
           "provenance": {
             "kind": "external",
@@ -10434,6 +11470,8 @@
           "primaryVal": 2718420,
           "primaryDisplay": "2.72M/s",
           "secondaryDisplay": "0.2 ms avg · 10.0 ms max · php-ngx",
+          "latAvgMs": 0.2,
+          "latMaxMs": 10,
           "variant": "php-ngx",
           "provenance": {
             "kind": "external",
@@ -10448,6 +11486,8 @@
           "primaryVal": 785962,
           "primaryDisplay": "786k/s",
           "secondaryDisplay": "0.7 ms avg · 70.0 ms max · php-ngx-pgsql",
+          "latAvgMs": 0.7,
+          "latMaxMs": 70,
           "variant": "php-ngx-pgsql",
           "provenance": {
             "kind": "external",
@@ -10462,6 +11502,8 @@
           "primaryVal": 977237,
           "primaryDisplay": "977k/s",
           "secondaryDisplay": "0.5 ms avg · 12.4 ms max · php-ngx-pgsql",
+          "latAvgMs": 0.5,
+          "latMaxMs": 12.4,
           "variant": "php-ngx-pgsql",
           "provenance": {
             "kind": "external",
@@ -10476,6 +11518,8 @@
           "primaryVal": 3710,
           "primaryDisplay": "3.71 s",
           "secondaryDisplay": "114 MB · 1.php",
+          "speedRatio": 11.45,
+          "memMb": 113.8,
           "variant": "1.php",
           "safe": true,
           "provenance": {
@@ -10491,6 +11535,7 @@
           "primaryVal": 48,
           "primaryDisplay": "48 ms",
           "secondaryDisplay": "52 MB RSS · 1.php",
+          "memMb": 52.2,
           "variant": "1.php",
           "provenance": {
             "kind": "external",
@@ -10535,7 +11580,7 @@
           "score": 60.5,
           "rawValue": 101.7,
           "headline": "102 MB",
-          "subline": "Numeric lean · 5.1 MB idle",
+          "subline": "Numeric · 5.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -10679,6 +11724,9 @@
           "primaryVal": 39.224,
           "primaryDisplay": "39.2 s",
           "secondaryDisplay": "746 MB · 800 B",
+          "speedRatio": 38.95,
+          "memMb": 746.5,
+          "gzBytes": 800,
           "variant": "perl #6",
           "provenance": {
             "kind": "external",
@@ -10698,6 +11746,9 @@
           "primaryVal": 432.699,
           "primaryDisplay": "432.7 s",
           "secondaryDisplay": "16 MB · 577 B",
+          "speedRatio": 202.48,
+          "memMb": 15.9,
+          "gzBytes": 577,
           "variant": "perl #2",
           "provenance": {
             "kind": "external",
@@ -10717,6 +11768,9 @@
           "primaryVal": 59.631,
           "primaryDisplay": "59.6 s",
           "secondaryDisplay": "56 MB · 875 B",
+          "speedRatio": 76.65,
+          "memMb": 56,
+          "gzBytes": 875,
           "variant": "perl #1",
           "provenance": {
             "kind": "external",
@@ -10736,6 +11790,9 @@
           "primaryVal": 35.148,
           "primaryDisplay": "35.1 s",
           "secondaryDisplay": "1227 MB · 659 B",
+          "speedRatio": 17.4,
+          "memMb": 1226.8,
+          "gzBytes": 659,
           "variant": "perl #1",
           "provenance": {
             "kind": "external",
@@ -10755,6 +11812,9 @@
           "primaryVal": 494.538,
           "primaryDisplay": "494.5 s",
           "secondaryDisplay": "109 MB · 592 B",
+          "speedRatio": 553.79,
+          "memMb": 109.3,
+          "gzBytes": 592,
           "variant": "perl #1",
           "provenance": {
             "kind": "external",
@@ -10774,6 +11834,9 @@
           "primaryVal": 452.417,
           "primaryDisplay": "452.4 s",
           "secondaryDisplay": "8.3 MB · 1431 B",
+          "speedRatio": 222.1,
+          "memMb": 8.3,
+          "gzBytes": 1431,
           "variant": "perl #2",
           "provenance": {
             "kind": "external",
@@ -10793,6 +11856,9 @@
           "primaryVal": 13.472,
           "primaryDisplay": "13.5 s",
           "secondaryDisplay": "16 MB · 471 B",
+          "speedRatio": 18.87,
+          "memMb": 15.7,
+          "gzBytes": 471,
           "variant": "perl #1",
           "provenance": {
             "kind": "external",
@@ -10812,6 +11878,9 @@
           "primaryVal": 10.402,
           "primaryDisplay": "10.4 s",
           "secondaryDisplay": "505 MB · 857 B",
+          "speedRatio": 13.27,
+          "memMb": 505.3,
+          "gzBytes": 857,
           "variant": "perl #3",
           "provenance": {
             "kind": "external",
@@ -10831,6 +11900,9 @@
           "primaryVal": 5.801,
           "primaryDisplay": "5.80 s",
           "secondaryDisplay": "979 MB · 268 B",
+          "speedRatio": 13.18,
+          "memMb": 979,
+          "gzBytes": 268,
           "variant": "perl #4",
           "provenance": {
             "kind": "external",
@@ -10850,6 +11922,9 @@
           "primaryVal": 24.85,
           "primaryDisplay": "24.9 s",
           "secondaryDisplay": "14 MB · 562 B",
+          "speedRatio": 63.55,
+          "memMb": 14.2,
+          "gzBytes": 562,
           "variant": "perl #4",
           "provenance": {
             "kind": "external",
@@ -10869,6 +11944,8 @@
           "primaryVal": 2232453,
           "primaryDisplay": "2.23M/s",
           "secondaryDisplay": "0.2 ms avg · 4.1 ms max · feersum-mysql",
+          "latAvgMs": 0.2,
+          "latMaxMs": 4.1,
           "variant": "feersum-mysql",
           "provenance": {
             "kind": "external",
@@ -10883,6 +11960,8 @@
           "primaryVal": 651182,
           "primaryDisplay": "651k/s",
           "secondaryDisplay": "0.8 ms avg · 28.4 ms max · feersum",
+          "latAvgMs": 0.8,
+          "latMaxMs": 28.4,
           "variant": "feersum",
           "provenance": {
             "kind": "external",
@@ -10897,6 +11976,8 @@
           "primaryVal": 695890,
           "primaryDisplay": "696k/s",
           "secondaryDisplay": "0.7 ms avg · 45.0 ms max · feersum",
+          "latAvgMs": 0.7,
+          "latMaxMs": 45,
           "variant": "feersum",
           "provenance": {
             "kind": "external",
@@ -10911,6 +11992,7 @@
           "primaryVal": 2.4,
           "primaryDisplay": "2.4 ms",
           "secondaryDisplay": "5.1 MB RSS · 1.pl",
+          "memMb": 5.1,
           "variant": "1.pl",
           "provenance": {
             "kind": "external",
@@ -10955,7 +12037,7 @@
           "score": 57.1,
           "rawValue": 80.2,
           "headline": "80 MB",
-          "subline": "Numeric lean · 7.8 MB idle",
+          "subline": "Numeric · 7.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -11119,12 +12201,14 @@
       "d3": {
         "hv": 55.2,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 71.9
       },
       "d3Safe": {
         "hv": 55.2,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 71.9
       },
       "d4": {
         "hv": 54.7,
@@ -11147,6 +12231,9 @@
           "primaryVal": 33.368,
           "primaryDisplay": "33.4 s",
           "secondaryDisplay": "439 MB · 481 B",
+          "speedRatio": 33.14,
+          "memMb": 439.4,
+          "gzBytes": 481,
           "variant": "python3 #4",
           "provenance": {
             "kind": "external",
@@ -11166,6 +12253,9 @@
           "primaryVal": 311.175,
           "primaryDisplay": "311.2 s",
           "secondaryDisplay": "27 MB · 960 B",
+          "speedRatio": 145.61,
+          "memMb": 27.4,
+          "gzBytes": 960,
           "variant": "python3 #4",
           "provenance": {
             "kind": "external",
@@ -11185,6 +12275,9 @@
           "primaryVal": 27.953,
           "primaryDisplay": "28.0 s",
           "secondaryDisplay": "1135 MB · 1951 B",
+          "speedRatio": 35.93,
+          "memMb": 1135.2,
+          "gzBytes": 1951,
           "variant": "python3 #5",
           "provenance": {
             "kind": "external",
@@ -11204,6 +12297,9 @@
           "primaryVal": 46.547,
           "primaryDisplay": "46.5 s",
           "secondaryDisplay": "643 MB · 1970 B",
+          "speedRatio": 23.04,
+          "memMb": 643,
+          "gzBytes": 1970,
           "variant": "python3 #3",
           "provenance": {
             "kind": "external",
@@ -11223,6 +12319,9 @@
           "primaryVal": 182.938,
           "primaryDisplay": "182.9 s",
           "secondaryDisplay": "59 MB · 698 B",
+          "speedRatio": 204.86,
+          "memMb": 59.3,
+          "gzBytes": 698,
           "variant": "python3 #7",
           "provenance": {
             "kind": "external",
@@ -11242,6 +12341,9 @@
           "primaryVal": 372.412,
           "primaryDisplay": "372.4 s",
           "secondaryDisplay": "12 MB · 1201 B",
+          "speedRatio": 182.82,
+          "memMb": 11.6,
+          "gzBytes": 1201,
           "variant": "python3 #1",
           "provenance": {
             "kind": "external",
@@ -11261,6 +12363,9 @@
           "primaryVal": 1.346,
           "primaryDisplay": "1.35 s",
           "secondaryDisplay": "19 MB · 573 B",
+          "speedRatio": 1.89,
+          "memMb": 19.1,
+          "gzBytes": 573,
           "variant": "python3 #3",
           "provenance": {
             "kind": "external",
@@ -11280,6 +12385,9 @@
           "primaryVal": 1.409,
           "primaryDisplay": "1.41 s",
           "secondaryDisplay": "182 MB · 1411 B",
+          "speedRatio": 1.8,
+          "memMb": 182.4,
+          "gzBytes": 1411,
           "variant": "python3 #2",
           "provenance": {
             "kind": "external",
@@ -11299,6 +12407,9 @@
           "primaryVal": 4.175,
           "primaryDisplay": "4.17 s",
           "secondaryDisplay": "2306 MB · 960 B",
+          "speedRatio": 9.49,
+          "memMb": 2306.1,
+          "gzBytes": 960,
           "variant": "python3 #5",
           "provenance": {
             "kind": "external",
@@ -11318,6 +12429,9 @@
           "primaryVal": 90.371,
           "primaryDisplay": "90.4 s",
           "secondaryDisplay": "33 MB · 415 B",
+          "speedRatio": 231.13,
+          "memMb": 33.1,
+          "gzBytes": 415,
           "variant": "python3 #4",
           "provenance": {
             "kind": "external",
@@ -11337,6 +12451,8 @@
           "primaryVal": 2802616,
           "primaryDisplay": "2.80M/s",
           "secondaryDisplay": "0.2 ms avg · 14.0 ms max · mrhttp",
+          "latAvgMs": 0.2,
+          "latMaxMs": 14,
           "variant": "mrhttp",
           "provenance": {
             "kind": "external",
@@ -11351,6 +12467,8 @@
           "primaryVal": 174439,
           "primaryDisplay": "174k/s",
           "secondaryDisplay": "2.9 ms avg · 23.1 ms max · fastwsgi-asgi",
+          "latAvgMs": 2.9,
+          "latMaxMs": 23.1,
           "variant": "fastwsgi-asgi",
           "provenance": {
             "kind": "external",
@@ -11365,6 +12483,8 @@
           "primaryVal": 256513,
           "primaryDisplay": "257k/s",
           "secondaryDisplay": "2.0 ms avg · 13.4 ms max · uvicorn",
+          "latAvgMs": 2,
+          "latMaxMs": 13.4,
           "variant": "uvicorn",
           "provenance": {
             "kind": "external",
@@ -11379,6 +12499,8 @@
           "primaryVal": 349,
           "primaryDisplay": "349 ms",
           "secondaryDisplay": "60 MB · 2.py",
+          "speedRatio": 3.71,
+          "memMb": 59.7,
           "variant": "2.py",
           "safe": true,
           "provenance": {
@@ -11394,6 +12516,8 @@
           "primaryVal": 2182,
           "primaryDisplay": "2.18 s",
           "secondaryDisplay": "205 MB · 1.py",
+          "speedRatio": 6.73,
+          "memMb": 204.7,
           "variant": "1.py",
           "safe": true,
           "provenance": {
@@ -11409,6 +12533,8 @@
           "primaryVal": 1207,
           "primaryDisplay": "1.21 s",
           "secondaryDisplay": "105 MB · 1.py",
+          "speedRatio": 2.24,
+          "memMb": 105.2,
           "variant": "1.py",
           "safe": true,
           "provenance": {
@@ -11424,6 +12550,8 @@
           "primaryVal": 1851,
           "primaryDisplay": "1.85 s",
           "secondaryDisplay": "221 MB · 1.py",
+          "speedRatio": 8.57,
+          "memMb": 220.5,
           "variant": "1.py",
           "safe": true,
           "provenance": {
@@ -11439,6 +12567,7 @@
           "primaryVal": 11,
           "primaryDisplay": "11 ms",
           "secondaryDisplay": "7.8 MB RSS · 1.py",
+          "memMb": 7.8,
           "variant": "1.py",
           "provenance": {
             "kind": "external",
@@ -11483,7 +12612,7 @@
           "score": 50.5,
           "rawValue": 94.2,
           "headline": "94 MB",
-          "subline": "Numeric lean · 13 MB idle",
+          "subline": "Numeric · 13 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -11611,12 +12740,14 @@
       "d3": {
         "hv": 47.5,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 104.7
       },
       "d3Safe": {
         "hv": 47.5,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 104.7
       },
       "d4": {
         "hv": 39.5,
@@ -11639,6 +12770,9 @@
           "primaryVal": 18.861,
           "primaryDisplay": "18.9 s",
           "secondaryDisplay": "2174 MB · 1016 B",
+          "speedRatio": 18.73,
+          "memMb": 2174.4,
+          "gzBytes": 1016,
           "variant": "ruby #5",
           "provenance": {
             "kind": "external",
@@ -11658,6 +12792,9 @@
           "primaryVal": 154.324,
           "primaryDisplay": "154.3 s",
           "secondaryDisplay": "23 MB · 1462 B",
+          "speedRatio": 72.22,
+          "memMb": 22.6,
+          "gzBytes": 1462,
           "variant": "ruby #2",
           "provenance": {
             "kind": "external",
@@ -11677,6 +12814,9 @@
           "primaryVal": 34.165,
           "primaryDisplay": "34.2 s",
           "secondaryDisplay": "114 MB · 1097 B",
+          "speedRatio": 43.91,
+          "memMb": 113.7,
+          "gzBytes": 1097,
           "variant": "ruby #6",
           "provenance": {
             "kind": "external",
@@ -11696,6 +12836,9 @@
           "primaryVal": 87.547,
           "primaryDisplay": "87.5 s",
           "secondaryDisplay": "456 MB · 583 B",
+          "speedRatio": 43.34,
+          "memMb": 455.9,
+          "gzBytes": 583,
           "variant": "ruby #1",
           "provenance": {
             "kind": "external",
@@ -11715,6 +12858,9 @@
           "primaryVal": 143.127,
           "primaryDisplay": "143.1 s",
           "secondaryDisplay": "113 MB · 978 B",
+          "speedRatio": 160.28,
+          "memMb": 112.9,
+          "gzBytes": 978,
           "variant": "ruby #5",
           "provenance": {
             "kind": "external",
@@ -11734,6 +12880,9 @@
           "primaryVal": 166.665,
           "primaryDisplay": "166.7 s",
           "secondaryDisplay": "17 MB · 1169 B",
+          "speedRatio": 81.82,
+          "memMb": 17.5,
+          "gzBytes": 1169,
           "variant": "ruby #3",
           "provenance": {
             "kind": "external",
@@ -11753,6 +12902,9 @@
           "primaryVal": 17.939,
           "primaryDisplay": "17.9 s",
           "secondaryDisplay": "51 MB · 524 B",
+          "speedRatio": 25.12,
+          "memMb": 51.3,
+          "gzBytes": 524,
           "variant": "ruby #1",
           "provenance": {
             "kind": "external",
@@ -11772,6 +12924,9 @@
           "primaryVal": 12.419,
           "primaryDisplay": "12.4 s",
           "secondaryDisplay": "207 MB · 730 B",
+          "speedRatio": 15.84,
+          "memMb": 207.2,
+          "gzBytes": 730,
           "variant": "ruby #3",
           "provenance": {
             "kind": "external",
@@ -11791,6 +12946,9 @@
           "primaryVal": 6.009,
           "primaryDisplay": "6.01 s",
           "secondaryDisplay": "2936 MB · 608 B",
+          "speedRatio": 13.66,
+          "memMb": 2936.4,
+          "gzBytes": 608,
           "variant": "ruby #4",
           "provenance": {
             "kind": "external",
@@ -11810,6 +12968,9 @@
           "primaryVal": 56.523,
           "primaryDisplay": "56.5 s",
           "secondaryDisplay": "42 MB · 764 B",
+          "speedRatio": 144.56,
+          "memMb": 41.7,
+          "gzBytes": 764,
           "variant": "ruby #5",
           "provenance": {
             "kind": "external",
@@ -11829,6 +12990,8 @@
           "primaryVal": 1806702,
           "primaryDisplay": "1.81M/s",
           "secondaryDisplay": "0.3 ms avg · 7.6 ms max · h2o_mruby",
+          "latAvgMs": 0.3,
+          "latMaxMs": 7.6,
           "variant": "h2o_mruby",
           "provenance": {
             "kind": "external",
@@ -11843,6 +13006,8 @@
           "primaryVal": 239863,
           "primaryDisplay": "240k/s",
           "secondaryDisplay": "2.1 ms avg · 9.9 ms max · rack-iodine",
+          "latAvgMs": 2.1,
+          "latMaxMs": 9.9,
           "variant": "rack-iodine",
           "provenance": {
             "kind": "external",
@@ -11857,6 +13022,8 @@
           "primaryVal": 447994,
           "primaryDisplay": "448k/s",
           "secondaryDisplay": "1.1 ms avg · 40.2 ms max · rage-sequel",
+          "latAvgMs": 1.1,
+          "latMaxMs": 40.2,
           "variant": "rage-sequel",
           "provenance": {
             "kind": "external",
@@ -11871,6 +13038,8 @@
           "primaryVal": 893,
           "primaryDisplay": "893 ms",
           "secondaryDisplay": "14 MB · 1.rb",
+          "speedRatio": 9.5,
+          "memMb": 13.5,
           "variant": "1.rb",
           "safe": true,
           "provenance": {
@@ -11886,6 +13055,8 @@
           "primaryVal": 3864,
           "primaryDisplay": "3.86 s",
           "secondaryDisplay": "566 MB · 1-m.rb",
+          "speedRatio": 11.93,
+          "memMb": 565.6,
           "variant": "1-m.rb",
           "safe": true,
           "provenance": {
@@ -11901,6 +13072,8 @@
           "primaryVal": 1412,
           "primaryDisplay": "1.41 s",
           "secondaryDisplay": "64 MB · 1.rb",
+          "speedRatio": 2.61,
+          "memMb": 63.8,
           "variant": "1.rb",
           "safe": true,
           "provenance": {
@@ -11916,6 +13089,8 @@
           "primaryVal": 2102,
           "primaryDisplay": "2.10 s",
           "secondaryDisplay": "133 MB · 1.rb",
+          "speedRatio": 9.73,
+          "memMb": 132.8,
           "variant": "1.rb",
           "safe": true,
           "provenance": {
@@ -11931,6 +13106,7 @@
           "primaryVal": 35,
           "primaryDisplay": "35 ms",
           "secondaryDisplay": "13 MB RSS · 1.rb",
+          "memMb": 12.8,
           "variant": "1.rb",
           "provenance": {
             "kind": "external",
@@ -12026,6 +13202,8 @@
           "primaryVal": 82.2,
           "primaryDisplay": "82.2% pass",
           "secondaryDisplay": "~500k LOC TCB · ~3.5× speed",
+          "speedRatio": 3.5,
+          "tcbLoc": 500000,
           "variant": "Z3 + Boogie",
           "provenance": {
             "kind": "external",
@@ -12120,6 +13298,8 @@
           "primaryVal": 44.3,
           "primaryDisplay": "44.3% pass",
           "secondaryDisplay": "~500k LOC TCB · ~1.25× speed",
+          "speedRatio": 1.25,
+          "tcbLoc": 500000,
           "variant": "Rust + Z3",
           "provenance": {
             "kind": "external",
@@ -12214,6 +13394,8 @@
           "primaryVal": 26.8,
           "primaryDisplay": "26.8% pass",
           "secondaryDisplay": "~6k LOC C++ kernel · ~5× speed",
+          "speedRatio": 5,
+          "tcbLoc": 6000,
           "variant": "Lean 4 kernel",
           "provenance": {
             "kind": "external",
@@ -12257,7 +13439,7 @@
           "score": 62,
           "rawValue": 69.7,
           "headline": "70 MB",
-          "subline": "Numeric lean · 14 MB idle",
+          "subline": "Numeric · 14 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12343,12 +13525,14 @@
       "d3": {
         "hv": 85.7,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 27.2
       },
       "d3Safe": {
         "hv": 85.7,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 27.2
       },
       "d4": {
         "hv": 54.4,
@@ -12372,6 +13556,9 @@
           "primaryVal": 3.637,
           "primaryDisplay": "3.64 s cal.",
           "secondaryDisplay": "183 MB · 799 B",
+          "speedRatio": 3.61,
+          "memMb": 183,
+          "gzBytes": 799,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12394,6 +13581,9 @@
           "primaryVal": 5.603,
           "primaryDisplay": "5.60 s cal.",
           "secondaryDisplay": "14 MB · 730 B",
+          "speedRatio": 2.62,
+          "memMb": 14,
+          "gzBytes": 730,
           "variant": "Cranelift SIMD",
           "calibrated": true,
           "provenance": {
@@ -12416,6 +13606,9 @@
           "primaryVal": 1.231,
           "primaryDisplay": "1.23 s cal.",
           "secondaryDisplay": "32 MB · 756 B",
+          "speedRatio": 1.58,
+          "memMb": 32,
+          "gzBytes": 756,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12438,6 +13631,9 @@
           "primaryVal": 1.076,
           "primaryDisplay": "1.08 s cal.",
           "secondaryDisplay": "130 MB · 826 B",
+          "speedRatio": 1,
+          "memMb": 130,
+          "gzBytes": 826,
           "variant": "Cranelift scalar",
           "calibrated": true,
           "provenance": {
@@ -12460,6 +13656,9 @@
           "primaryVal": 1.839,
           "primaryDisplay": "1.84 s cal.",
           "secondaryDisplay": "52 MB · 745 B",
+          "speedRatio": 2.06,
+          "memMb": 52,
+          "gzBytes": 745,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12482,6 +13681,9 @@
           "primaryVal": 4.707,
           "primaryDisplay": "4.71 s cal.",
           "secondaryDisplay": "32 MB · 5922 B",
+          "speedRatio": 2.31,
+          "memMb": 32,
+          "gzBytes": 5922,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12504,6 +13706,9 @@
           "primaryVal": 0.114,
           "primaryDisplay": "0.11 s cal.",
           "secondaryDisplay": "32 MB · 1036 B",
+          "speedRatio": 1,
+          "memMb": 32,
+          "gzBytes": 1036,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12526,6 +13731,9 @@
           "primaryVal": 1.812,
           "primaryDisplay": "1.81 s cal.",
           "secondaryDisplay": "150 MB · 724 B",
+          "speedRatio": 2.31,
+          "memMb": 150,
+          "gzBytes": 724,
           "variant": "Cranelift scalar",
           "calibrated": true,
           "provenance": {
@@ -12548,6 +13756,9 @@
           "primaryVal": 0.05,
           "primaryDisplay": "50 ms cal.",
           "secondaryDisplay": "490 MB · 615 B",
+          "speedRatio": 1,
+          "memMb": 490,
+          "gzBytes": 615,
           "variant": "Cranelift SIMD",
           "calibrated": true,
           "provenance": {
@@ -12570,6 +13781,9 @@
           "primaryVal": 0.693,
           "primaryDisplay": "0.69 s cal.",
           "secondaryDisplay": "32 MB · 1924 B",
+          "speedRatio": 1.77,
+          "memMb": 32,
+          "gzBytes": 1924,
           "variant": "V8 Wasm",
           "calibrated": true,
           "provenance": {
@@ -12592,6 +13806,8 @@
           "primaryVal": 56.2,
           "primaryDisplay": "56 ms cal.",
           "secondaryDisplay": "15 MB · 2.94 ms raw · 3-way ✓",
+          "speedRatio": 1,
+          "memMb": 15,
           "variant": "Cranelift JIT (O(1) hash + DLL (linear mem))",
           "safe": true,
           "calibrated": true,
@@ -12608,6 +13824,8 @@
           "primaryVal": 148.2,
           "primaryDisplay": "148 ms cal.",
           "secondaryDisplay": "30 MB · 4.42 ms raw · 3-way ✓",
+          "speedRatio": 1,
+          "memMb": 30,
           "variant": "Cranelift JIT (arena tree + hash + check)",
           "safe": true,
           "calibrated": true,
@@ -12624,6 +13842,8 @@
           "primaryVal": 371.9,
           "primaryDisplay": "372 ms cal.",
           "secondaryDisplay": "16 MB · 0.63 ms raw · 3-way ✓",
+          "speedRatio": 1,
+          "memMb": 16,
           "variant": "Cranelift JIT (stackless coroutine chain (linear mem))",
           "safe": true,
           "calibrated": true,
@@ -12640,6 +13860,8 @@
           "primaryVal": 26.4,
           "primaryDisplay": "26 ms cal.",
           "secondaryDisplay": "18 MB · 0.87 ms raw · 3-way ✓",
+          "speedRatio": 1,
+          "memMb": 18,
           "variant": "Cranelift JIT (byte parser -> AST -> serializer)",
           "safe": true,
           "calibrated": true,
@@ -12656,6 +13878,7 @@
           "primaryVal": 5,
           "primaryDisplay": "5.0 ms",
           "secondaryDisplay": "14 MB RSS · Compiled Wasm / Cranelift cold start",
+          "memMb": 14,
           "variant": "Compiled Wasm / Cranelift cold start",
           "provenance": {
             "kind": "local",
@@ -12670,6 +13893,7 @@
           "primaryVal": null,
           "primaryDisplay": "12/12 pilot",
           "secondaryDisplay": "471 LOC kernel · 12k suite unmeasured",
+          "tcbLoc": 471,
           "variant": "471-LOC kernel pilot",
           "provenance": {
             "kind": "local",
@@ -12714,7 +13938,7 @@
           "score": 86,
           "rawValue": 43.9,
           "headline": "44 MB",
-          "subline": "Numeric lean · 0.6 MB idle",
+          "subline": "Numeric · 0.6 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12790,12 +14014,14 @@
       "d3": {
         "hv": 90.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 17.5
       },
       "d3Safe": {
         "hv": 90.8,
         "tasksCovered": 4,
-        "unsafePresent": false
+        "unsafePresent": false,
+        "geoMemMb": 17.5
       },
       "d4": {
         "hv": 98.5,
@@ -12816,6 +14042,9 @@
           "primaryVal": 1.007,
           "primaryDisplay": "1.01 s goal",
           "secondaryDisplay": "131 MB · 243 B",
+          "speedRatio": 1,
+          "memMb": 130.6,
+          "gzBytes": 243,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12838,6 +14067,9 @@
           "primaryVal": 2.137,
           "primaryDisplay": "2.14 s goal",
           "secondaryDisplay": "2.1 MB · 280 B",
+          "speedRatio": 1,
+          "memMb": 2.1,
+          "gzBytes": 280,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12860,6 +14092,9 @@
           "primaryVal": 0.778,
           "primaryDisplay": "0.78 s goal",
           "secondaryDisplay": "0.3 MB · 306 B",
+          "speedRatio": 1,
+          "memMb": 0.3,
+          "gzBytes": 306,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12882,6 +14117,9 @@
           "primaryVal": 2.02,
           "primaryDisplay": "2.02 s goal",
           "secondaryDisplay": "128 MB · 281 B",
+          "speedRatio": 1,
+          "memMb": 128,
+          "gzBytes": 281,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12904,6 +14142,9 @@
           "primaryVal": 0.893,
           "primaryDisplay": "0.89 s goal",
           "secondaryDisplay": "0.3 MB · 295 B",
+          "speedRatio": 1,
+          "memMb": 0.3,
+          "gzBytes": 295,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12926,6 +14167,9 @@
           "primaryVal": 2.037,
           "primaryDisplay": "2.04 s goal",
           "secondaryDisplay": "0.6 MB · 314 B",
+          "speedRatio": 1,
+          "memMb": 0.6,
+          "gzBytes": 314,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12948,6 +14192,9 @@
           "primaryVal": 0.714,
           "primaryDisplay": "0.71 s goal",
           "secondaryDisplay": "0.3 MB · 290 B",
+          "speedRatio": 1,
+          "memMb": 0.3,
+          "gzBytes": 290,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12970,6 +14217,9 @@
           "primaryVal": 0.784,
           "primaryDisplay": "0.78 s goal",
           "secondaryDisplay": "102 MB · 274 B",
+          "speedRatio": 1,
+          "memMb": 101.6,
+          "gzBytes": 274,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -12992,6 +14242,9 @@
           "primaryVal": 0.44,
           "primaryDisplay": "0.44 s goal",
           "secondaryDisplay": "489 MB · 165 B",
+          "speedRatio": 1,
+          "memMb": 489.2,
+          "gzBytes": 165,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -13014,6 +14267,9 @@
           "primaryVal": 0.391,
           "primaryDisplay": "0.39 s goal",
           "secondaryDisplay": "0.5 MB · 300 B",
+          "speedRatio": 1,
+          "memMb": 0.5,
+          "gzBytes": 300,
           "variant": "Goal target (native AOT from clean spec)",
           "calibrated": false,
           "provenance": {
@@ -13036,6 +14292,8 @@
           "primaryVal": 3118331,
           "primaryDisplay": "3.12M/s goal",
           "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "latAvgMs": 0.25,
+          "latMaxMs": 2,
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
@@ -13049,6 +14307,8 @@
           "primaryVal": 1327379,
           "primaryDisplay": "1.33M/s goal",
           "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "latAvgMs": 0.25,
+          "latMaxMs": 2,
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
@@ -13062,6 +14322,8 @@
           "primaryVal": 1372101,
           "primaryDisplay": "1.37M/s goal",
           "secondaryDisplay": "0.25 ms avg · 2 ms max · zero-alloc native HTTP target",
+          "latAvgMs": 0.25,
+          "latMaxMs": 2,
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
@@ -13075,6 +14337,8 @@
           "primaryVal": 56.2,
           "primaryDisplay": "56 ms goal",
           "secondaryDisplay": "0.4 MB · native AOT from lib/lru.disp",
+          "speedRatio": 1,
+          "memMb": 0.4,
           "variant": "Goal target (lib/lru.disp)",
           "safe": true,
           "calibrated": false,
@@ -13091,6 +14355,8 @@
           "primaryVal": 148.2,
           "primaryDisplay": "148 ms goal",
           "secondaryDisplay": "30 MB · native AOT from lib/merkle.disp",
+          "speedRatio": 1,
+          "memMb": 30,
           "variant": "Goal target (lib/merkle.disp)",
           "safe": true,
           "calibrated": false,
@@ -13107,6 +14373,8 @@
           "primaryVal": 371.9,
           "primaryDisplay": "372 ms goal",
           "secondaryDisplay": "3.3 MB · native AOT from lib/sieve.disp",
+          "speedRatio": 1,
+          "memMb": 3.3,
           "variant": "Goal target (lib/sieve.disp)",
           "safe": true,
           "calibrated": false,
@@ -13123,6 +14391,8 @@
           "primaryVal": 26.4,
           "primaryDisplay": "26 ms goal",
           "secondaryDisplay": "18 MB · native AOT from lib/json.disp",
+          "speedRatio": 1,
+          "memMb": 18,
           "variant": "Goal target (lib/json.disp)",
           "safe": true,
           "calibrated": false,
@@ -13139,6 +14409,7 @@
           "primaryVal": 0.5,
           "primaryDisplay": "0.5 ms goal",
           "secondaryDisplay": "0.6 MB RSS · native AOT static binary target",
+          "memMb": 0.6,
           "variant": "Goal target (native AOT)",
           "provenance": {
             "kind": "local",
@@ -13152,6 +14423,8 @@
           "primaryVal": 95,
           "primaryDisplay": "95% goal",
           "secondaryDisplay": "471 LOC kernel · 1.0× native speed target",
+          "speedRatio": 1,
+          "tcbLoc": 471,
           "variant": "Goal target (proof flywheel)",
           "provenance": {
             "kind": "local",
