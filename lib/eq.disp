@@ -145,6 +145,34 @@ impl Equiv {
 		{_A, _B, e} => pair(e.snd.fst, pair(e.fst, pair({b} => seq(e.snd.snd.snd(b), t), {a} => seq(e.snd.snd.fst(a), t))))
 	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, e} => e
 	of_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, p} => p
+	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
+	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.snd.fst(b)
 	conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (B -> B) -> (A -> A) :=
 		{_A, _B, e, g, a} => e.snd.fst(g(e.fst(a)))
+}
+
+// ---- Decidable structural equality methods on `Unit`, `Bool`, `Nat` ----
+impl Unit {
+	eq : Unit -> Unit -> Bool := {_x, _y} => true
+}
+
+impl Bool {
+	eq : Bool -> Bool -> Bool := {x, y} => if (x) { y } else { not(y) }
+}
+
+impl Nat {
+	rec eq : Nat -> Nat -> Bool := {a, b} =>
+		if (is_zero(a)) { is_zero(b) }
+		else if (is_zero(b)) { false }
+		else { Nat.eq(nat_pred(a), nat_pred(b)) }
+
+	rec eq_refl : {x : Nat} -> Eq(Nat.eq(x, x), true) :=>
+		if (is_zero(x)) { t } else { Nat.eq_refl(nat_pred(x)) }
+
+	rec eq_sound : {x : Nat, y : Nat} -> Eq(Nat.eq(x, y), true) -> Eq(x, y) :=>
+		if (is_zero(x)) {
+			if (is_zero(y)) { {_e} => t } else { {_e} => t }
+		}
+		else if (is_zero(y)) { {_e} => t }
+		else { {e} => seq(Nat.eq_sound(nat_pred(x), nat_pred(y), e), t) }
 }
