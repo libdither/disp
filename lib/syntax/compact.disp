@@ -1,0 +1,220 @@
+// Reversible Compact & LLM-Dense `.disp` Dialects over ONE shared `Build`-tagged `BiSyn` grammar.
+//
+// Zero runtime `PartialIso` closures required for `vm_parse_ast` / `vm_pretty`: every AST node
+// is tagged with first-order `Syn.Build`, disambiguated with `Syn.PeekBalanced` & `Syn.NoNewline`,
+// and handles optional punctuation with `Syn.OptLit`.
+//
+// Five mutually-transpilable dialects share the exact same AST:
+//   - `bisyn_disp_syn`    : canonical Disp (`{x} => ...`, `f(x)`, `if (c) { t } else { e }`, `raw { ... }`)
+//   - `bisyn_haskell_syn` : Haskell (`\x -> ...`, `f x`, `let x = v in b`, `if c then t else e`)
+//   - `bisyn_scheme_syn`  : Scheme S-expressions (`(lambda (x) ...)`, `(f x)`, `(if c t e)`)
+//   - `compact_disp_syn`  : human-readable compact Disp (`#raw`, `\x -> b`, `f x`, `if c ? t : e`, elided `: Tree`)
+//   - `dense_disp_syn`    : LLM-dense prefix/Polish-hybrid (`#`, `\ x b`, `@ f x`, `? c t e`, `= nm v`, `:= x v b`, `@id`)
+
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "syn.disp"
+raw open use raw "presets.disp"
+raw open use raw "module_syn.disp"
+
+raw let b_num := Syn.Build("Num", Syn.Tok("num"))
+raw let b_str := Syn.Build("Str", Syn.Tok("str"))
+raw let b_var := Syn.Build("Var", Syn.Tok("ident"))
+raw let b_id  := Syn.Tok("ident")
+raw let b_par := between("(", ")", Syn.Ref("expr"))
+
+// ---- 1. Shared Open-Effect `BiSyn` Grammar (expressions + types + modules)
+
+raw bisyn_core_grammar := [
+	pair("module", Syn.Alt(Syn.Op1("RawMod", Syn.Ref("items")), Syn.Build("Mod", Syn.Ref("items")))),
+	pair("items",  Syn.Build("Snoc", Syn.Chain(Syn.Ref("item"), snoc_iso, Syn.Op1("ItemSep", Syn.Ref("item"))))),
+	pair("item", Syn.Alt(
+		Syn.Build("IdItem", Syn.Seq(skip_l("@", Syn.Tok("num")), Syn.Ref("item_body"))),
+		Syn.Ref("item_body"))),
+	pair("item_body",
+		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
+		Syn.Alt(Syn.Op3("DefTyped", b_id, Syn.Ref("type"), Syn.Ref("expr")),
+			Syn.Op2("DefUntyped", b_id, Syn.Ref("expr"))))),
+	pair("type",
+		Syn.Alt(Syn.Op3("Pi", b_id, Syn.Ref("type"), Syn.Ref("type")),
+		Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
+			Syn.Ref("type_atom")))),
+	pair("type_atom", Syn.Alt(b_var, between("(", ")", Syn.Ref("type")))),
+	pair("expr",
+		Syn.Alt(Syn.Op2("Lam", b_id, Syn.Ref("expr")),
+		Syn.Alt(Syn.Op3("Let", b_id, Syn.Ref("expr"), Syn.Ref("expr")),
+		Syn.Alt(Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr")),
+			Syn.Ref("bin"))))),
+	pair("cond", Syn.Ref("bin")),
+	pair("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
+	pair("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+	pair("atom", Syn.Alt(b_num, Syn.Alt(b_str, Syn.Alt(b_var, b_par))))
+]
+
+// ---- 2. First-Order `Build`-Tagged Axis Handlers
+
+raw bi_bin_infix := handle2("Bin", {call_s, _expr_s} => {
+	let mul_s := Syn.Build("BinInfix", Syn.Chain(call_s, bin_infix_iso, Syn.Seq(Syn.Tok("op_mul"), call_s)))
+	let add_s := Syn.Build("BinInfix", Syn.Chain(mul_s,  bin_infix_iso, Syn.Seq(Syn.Tok("op_add"), mul_s)))
+	Syn.Build("BinInfix", Syn.Chain(add_s, bin_infix_iso, Syn.Seq(Syn.Tok("op_eq"), add_s)))
+})
+
+raw bi_bin_sexp := handle2("Bin", {_call_s, expr_s} =>
+	Syn.Alt(
+		Syn.Build("Bin", between("(", ")", Syn.Seq(Syn.Tok("op_any"), Syn.Seq(expr_s, expr_s)))),
+		Syn.Alt(Syn.Ref("call"), Syn.Alt(b_num, Syn.Alt(b_str, b_var)))))
+
+raw bi_bin_polish := handle2("Bin", {_call_s, expr_s} =>
+	Syn.Alt(
+		Syn.Build("Bin", Syn.Seq(Syn.Tok("op_any"), Syn.Seq(expr_s, expr_s))),
+		Syn.Alt(Syn.Ref("call"), Syn.Alt(b_num, Syn.Alt(b_str, b_var)))))
+
+raw bi_app_disp := handle2("App", {atom_s, expr_s} =>
+	Syn.Build("App", Syn.Chain(atom_s, app_iso, Syn.NoNewline(between("(", ")", expr_s)))))
+
+raw bi_app_juxt := handle2("App", {atom_s, _expr_s} =>
+	Syn.Build("App", Syn.Chain(atom_s, app_iso, Syn.NoNewline(atom_s))))
+
+raw bi_app_sexp := handle2("App", {_atom_s, expr_s} =>
+	Syn.Build("App", between("(", ")", Syn.Seq(expr_s, expr_s))))
+
+raw bi_app_polish := handle2("App", {_atom_s, expr_s} =>
+	Syn.Build("App", skip_l("@", Syn.Seq(expr_s, expr_s))))
+
+raw bi_lam_disp := handle2("Lam", {p, b} =>
+	Syn.PeekBalanced("{", "}", "=>",
+		Syn.Build("Lam", Syn.Seq(between("{", "}", p), skip_l("=>", b)))))
+
+raw bi_lam_arrow := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", Syn.Seq(skip_l([92], p), skip_l("->", b))))
+
+raw bi_lam_scheme := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", between("(", ")", Syn.Seq(skip_l("lambda", between("(", ")", p)), b))))
+
+raw bi_lam_dense := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", Syn.Seq(skip_l([92], p), b)))
+
+raw bi_let_disp := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", between("{", "}", seq3(skip_l("let", x), skip_l(":=", v), Syn.Seq(Syn.OptLit(";", true), b)))))
+
+raw bi_let_in := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", seq3(skip_l("let", x), skip_l("=", v), skip_l("in", b))))
+
+raw bi_let_compact := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", seq3(skip_l("let", x), skip_l(":=", v), Syn.Seq(Syn.OptLit(";", true), b))))
+
+raw bi_let_scheme := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", between("(", ")",
+		skip_l("let", Syn.Seq(skip_l("(", skip_l("(", x)), Syn.Seq(skip_r(skip_r(v, ")"), ")"), b))))))
+
+raw bi_let_dense := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", seq3(skip_l(":=", x), v, b)))
+
+raw bi_if_disp := handle3("If", {c, t_b, e_b} =>
+	Syn.Build("If", seq3(
+		skip_l("if", between("(", ")", c)),
+		between("{", "}", t_b),
+		skip_l("else", between("{", "}", e_b)))))
+
+raw bi_if_then := handle3("If", {c, t_b, e_b} =>
+	Syn.Build("If", seq3(skip_l("if", c), skip_l("then", t_b), skip_l("else", e_b))))
+
+raw bi_if_compact := handle3("If", {c, t_b, e_b} =>
+	Syn.Build("If", seq3(skip_l("if", c), skip_l("?", t_b), skip_l(":", e_b))))
+
+raw bi_if_scheme := handle3("If", {_c, t_b, e_b} =>
+	Syn.Build("If", between("(", ")", seq3(skip_l("if", Syn.Ref("expr")), t_b, e_b))))
+
+raw bi_if_dense := handle3("If", {_c, t_b, e_b} =>
+	Syn.Build("If", seq3(skip_l("?", Syn.Ref("expr")), t_b, e_b)))
+
+// Type & Module handlers
+raw bi_pi_disp := handle3("Pi", {x, dom, cod} =>
+	Syn.PeekBalanced("{", "}", "->",
+		Syn.Build("Pi", seq3(skip_l("{", x), skip_l(":", dom), skip_l("}", skip_l("->", cod))))))
+
+raw bi_pi_scheme := handle3("Pi", {x, dom, cod} =>
+	Syn.Build("Pi", between("(", ")", seq3(skip_l("pi", x), dom, cod))))
+
+raw bi_pi_dense := handle3("Pi", {x, dom, cod} =>
+	Syn.Build("Pi", seq3(skip_l("^", x), dom, cod)))
+
+raw bi_arrow_std := handle2("Arrow", {dom, cod} =>
+	Syn.Build("Arrow", Syn.Seq(dom, skip_l("->", cod))))
+
+raw bi_arrow_scheme := handle2("Arrow", {_dom, cod} =>
+	Syn.Build("Arrow", between("(", ")", skip_l("arrow", Syn.Seq(Syn.Ref("type"), cod)))))
+
+raw bi_arrow_dense := handle2("Arrow", {_dom, cod} =>
+	Syn.Build("Arrow", skip_l("->", Syn.Seq(Syn.Ref("type"), cod))))
+
+raw bi_item_sep_opt := handle1("ItemSep", {it} => Syn.Seq(Syn.OptLit(";", true), it))
+raw bi_item_sep_none := handle1("ItemSep", {it} => it)
+
+raw bi_raw_brace := handle1("RawMod", {ms} => Syn.Build("RawMod", skip_l("raw", between("{", "}", ms))))
+raw bi_raw_compact := handle1("RawMod", {ms} => Syn.Build("RawMod", skip_l("#raw", ms)))
+raw bi_raw_scheme := handle1("RawMod", {ms} => Syn.Build("RawMod", between("(", ")", skip_l("raw", ms))))
+raw bi_raw_dense := handle1("RawMod", {ms} => Syn.Build("RawMod", skip_l("#", ms)))
+
+raw bi_test_eq := handle2("TestItem", {lhs, rhs} =>
+	Syn.Build("Test", Syn.Seq(skip_l("test", lhs), skip_l("=", rhs))))
+
+raw bi_test_scheme := handle2("TestItem", {lhs, rhs} =>
+	Syn.Build("Test", between("(", ")", skip_l("test", Syn.Seq(lhs, rhs)))))
+
+raw bi_test_dense := handle2("TestItem", {lhs, rhs} =>
+	Syn.Build("Test", skip_l("!", Syn.Seq(lhs, rhs))))
+
+raw bi_def_disp := [
+	handle3("DefTyped", {nm, ty, v} => Syn.Build("DefTyped", seq3(nm, skip_l(":", ty), skip_l(":=", v)))),
+	handle2("DefUntyped", {nm, v} => Syn.Build("Def", Syn.Seq(nm, skip_l(":=", v))))
+]
+
+raw bi_def_hs := [
+	handle3("DefTyped", {nm, ty, v} => Syn.Build("DefTyped", seq3(nm, skip_l("::", ty), skip_l("=", v)))),
+	handle2("DefUntyped", {nm, v} => Syn.Build("Def", Syn.Seq(nm, skip_l("=", v))))
+]
+
+raw bi_def_scheme := [
+	handle3("DefTyped", {nm, ty, v} =>
+		Syn.Build("DefTyped", between("(", ")", seq3(skip_l("def", nm), skip_l(":", ty), v)))),
+	handle2("DefUntyped", {nm, v} => Syn.Build("Def", between("(", ")", Syn.Seq(skip_l("def", nm), v))))
+]
+
+raw bi_def_dense := [
+	handle3("DefTyped", {nm, ty, v} => Syn.Build("DefTyped", seq3(skip_l(":", nm), ty, v))),
+	handle2("DefUntyped", {nm, v} => Syn.Build("Def", Syn.Seq(skip_l("=", nm), v)))
+]
+
+// ---- 3. Five Reversible First-Order `BiSyn` Dialects
+
+/// Canonical Disp `BiSyn` grammar (with `PeekBalanced` `{x} =>` vs `{x : T} ->` vs `{ let ... }` and `NoNewline` calls).
+raw bisyn_disp_syn := carve(bisyn_core_grammar, append([
+	bi_raw_brace, bi_item_sep_opt, bi_test_eq, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_disp, bi_lam_disp, bi_let_disp, bi_if_disp
+], bi_def_disp))
+
+/// Haskell `BiSyn` grammar sharing the exact same `Build`-tagged AST.
+raw bisyn_haskell_syn := carve(bisyn_core_grammar, append([
+	bi_raw_brace, bi_item_sep_opt, bi_test_eq, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_juxt, bi_lam_arrow, bi_let_in, bi_if_then
+], bi_def_hs))
+
+/// Scheme S-expression `BiSyn` grammar sharing the exact same `Build`-tagged AST.
+raw bisyn_scheme_syn := carve(bisyn_core_grammar, append([
+	bi_raw_scheme, bi_item_sep_none, bi_test_scheme, bi_pi_scheme, bi_arrow_scheme,
+	bi_bin_sexp, bi_app_sexp, bi_lam_scheme, bi_let_scheme, bi_if_scheme
+], bi_def_scheme))
+
+/// Human-readable compact Disp dialect (`#raw`, juxtaposition calls, `\x -> b`, `if c ? t : e`, elided `: Tree`).
+raw compact_disp_syn := carve(bisyn_core_grammar, append([
+	bi_raw_compact, bi_item_sep_opt, bi_test_eq, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_juxt, bi_lam_arrow, bi_let_compact, bi_if_compact
+], bi_def_disp))
+
+/// LLM-dense minimal-paren prefix/Polish-hybrid dialect (`#`, `\ x b`, `@ f x`, `? c t e`, `= nm v`, `:= x v b`, `@id`).
+raw dense_disp_syn := carve(bisyn_core_grammar, append([
+	bi_raw_dense, bi_item_sep_none, bi_test_dense, bi_pi_dense, bi_arrow_dense,
+	bi_bin_polish, bi_app_polish, bi_lam_dense, bi_let_dense, bi_if_dense
+], bi_def_dense))

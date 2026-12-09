@@ -12,6 +12,7 @@ raw open use raw "module_syn.disp"
 raw open use raw "cst.disp"
 raw open use raw "ext.disp"
 raw open use raw "vm.disp"
+raw open use raw "compact.disp"
 
 raw let nl := [10]
 raw let rec join_ls := {ls} =>
@@ -83,3 +84,116 @@ raw let s_py3 := join_ls([
 raw let r_vm_py3 := vm_parse_items(gt_py3, "item", vm_lex(gt_py3, s_py3))
 raw test vm_flatten_green(r_vm_py3.fst) = s_py3
 raw test is_nil(r_vm_py3.snd) = true
+
+// ---- 6. First-Order Reversible `BiSyn` Primitives (`NoNewline`, `PeekBalanced`, `OptLit`, `Build`)
+raw let gt_bi_disp := vm_compile_grammar(bisyn_disp_syn, [], "//", "/*", "*/")
+raw let gt_bi_hs   := vm_compile_grammar(bisyn_haskell_syn, [], "--", "{-", "-}")
+raw let gt_bi_scm  := vm_compile_grammar(bisyn_scheme_syn, [], ";", "", "")
+raw let gt_compact := vm_compile_grammar(compact_disp_syn, [], "//", "/*", "*/")
+raw let gt_dense   := vm_compile_grammar(dense_disp_syn, [], "//", "/*", "*/")
+
+raw let ast_of := {res} => {
+	let (_ok, pay) := res
+	let (ast, _rem) := pay
+	ast
+}
+raw let rem_of := {res} => {
+	let (_ok, pay) := res
+	let (_ast, rem) := pay
+	rem
+}
+raw let tag_of := {res} => {
+	let (tag, _body) := ast_of(res)
+	tag
+}
+
+// 6a. `FNoNewline`: allows `f(x)` on same line, blocks `f\n(x)` across newline
+raw let r_same_line := vm_parse_ast(gt_bi_disp, "expr", vm_lex(gt_bi_disp, "f(x)"))
+raw test r_same_line.fst = "Ok"
+raw test ast_of(r_same_line) = pair("App", pair(pair("Var", "f"), pair("Var", "x")))
+raw test is_nil(rem_of(r_same_line)) = true
+
+raw let r_cross_nl := vm_parse_ast(gt_bi_disp, "expr", vm_lex(gt_bi_disp, join_ls(["f", "(x)"])))
+raw test r_cross_nl.fst = "Ok"
+raw test ast_of(r_cross_nl) = pair("Var", "f")
+raw test is_nil(rem_of(r_cross_nl)) = false
+
+// 6b. `FPeekBalanced`: `{x} => x` vs `{x : Nat} -> Nat` vs `{ let x := 1; x }`
+raw let peek_demo_syn := [
+	pair("entry",
+		Syn.Alt(
+			Syn.PeekBalanced("{", "}", "=>",
+				Syn.Build("Lam", Syn.Seq(between("{", "}", Syn.Tok("ident")), skip_l("=>", Syn.Ref("atom"))))),
+		Syn.Alt(
+			Syn.PeekBalanced("{", "}", "->",
+				Syn.Build("Pi", seq3(skip_l("{", Syn.Tok("ident")), skip_l(":", Syn.Ref("atom")),
+					skip_l("}", skip_l("->", Syn.Ref("atom")))))),
+			Syn.Build("Let", between("{", "}",
+				seq3(skip_l("let", Syn.Tok("ident")), skip_l(":=", Syn.Ref("atom")),
+					Syn.Seq(Syn.OptLit(";", false), Syn.Ref("atom")))))))),
+	pair("atom", Syn.Alt(Syn.Build("Num", Syn.Tok("num")), Syn.Build("Var", Syn.Tok("ident"))))
+]
+raw let gt_peek := vm_compile_grammar(peek_demo_syn, [], "//", "/*", "*/")
+raw let r_pk_lam := vm_parse_ast(gt_peek, "entry", vm_lex(gt_peek, "{x} => x"))
+raw let r_pk_pi  := vm_parse_ast(gt_peek, "entry", vm_lex(gt_peek, "{x : Nat} -> Nat"))
+raw let r_pk_let := vm_parse_ast(gt_peek, "entry", vm_lex(gt_peek, "{ let x := 1; x }"))
+raw test tag_of(r_pk_lam) = "Lam"
+raw test tag_of(r_pk_pi) = "Pi"
+raw test tag_of(r_pk_let) = "Let"
+raw test is_nil(rem_of(r_pk_lam)) = true
+raw test is_nil(rem_of(r_pk_pi)) = true
+raw test is_nil(rem_of(r_pk_let)) = true
+
+// 6c. `FOptLit(";", false)`: parses both `x := 1;` and `x := 1`, prints canonically without `;`
+raw let opt_semi_syn := [
+	pair("stmt", Syn.Build("Assign", Syn.Seq(Syn.Tok("ident"),
+		skip_l(":=", Syn.Seq(Syn.Build("Num", Syn.Tok("num")), Syn.OptLit(";", false))))))
+]
+raw let gt_opt := vm_compile_grammar(opt_semi_syn, [], "//", "/*", "*/")
+raw let r_with_s := vm_parse_ast(gt_opt, "stmt", vm_lex(gt_opt, "x := 1;"))
+raw let r_no_s   := vm_parse_ast(gt_opt, "stmt", vm_lex(gt_opt, "x := 1"))
+raw test ast_of(r_with_s) = ast_of(r_no_s)
+raw test vm_pretty(gt_opt, "stmt", ast_of(r_with_s)) = pair("Ok", "x := 1")
+
+// 6d. Native `vm_parse_ast` + `vm_pretty` cross-dialect transpilation ring:
+//     Disp -> Haskell -> Scheme -> Compact -> Dense -> Disp (exact AST & canonical text round-trip!)
+raw let bi_src_disp := "{ x } => { let y := x + 1; if (y == 0) { 1 } else { inc (y * 2) } }"
+raw let ast_disp := ast_of(vm_parse_ast(gt_bi_disp, "expr", vm_lex(gt_bi_disp, bi_src_disp)))
+raw let pr_hs    := vm_pretty(gt_bi_hs, "expr", ast_disp)
+raw test pr_hs = pair("Ok", cons(92, " x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)"))
+raw let ast_hs   := ast_of(vm_parse_ast(gt_bi_hs, "expr", vm_lex(gt_bi_hs, pr_hs.snd)))
+raw test ast_hs = ast_disp
+
+raw let pr_scm   := vm_pretty(gt_bi_scm, "expr", ast_hs)
+raw test pr_scm = pair("Ok", "(lambda (x) (let ((y (+ x 1))) (if (== y 0) 1 (inc (* y 2)))))")
+raw let ast_scm  := ast_of(vm_parse_ast(gt_bi_scm, "expr", vm_lex(gt_bi_scm, pr_scm.snd)))
+raw test ast_scm = ast_disp
+
+raw let pr_cmp   := vm_pretty(gt_compact, "expr", ast_scm)
+raw test pr_cmp = pair("Ok", cons(92, " x -> let y := x + 1; if y == 0 ? 1 : inc (y * 2)"))
+raw let ast_cmp  := ast_of(vm_parse_ast(gt_compact, "expr", vm_lex(gt_compact, pr_cmp.snd)))
+raw test ast_cmp = ast_disp
+
+raw let pr_dns   := vm_pretty(gt_dense, "expr", ast_cmp)
+raw test pr_dns = pair("Ok", cons(92, " x := y + x 1 ? == y 0 1 @ inc * y 2"))
+raw let ast_dns  := ast_of(vm_parse_ast(gt_dense, "expr", vm_lex(gt_dense, pr_dns.snd)))
+raw test ast_dns = ast_disp
+
+raw let pr_back  := vm_pretty(gt_bi_disp, "expr", ast_dns)
+raw test pr_back = pair("Ok", bi_src_disp)
+
+// 6e. Full module round-trip with `#raw` header and `@id` item markers (Disp <-> Compact <-> Dense)
+raw let mod_disp := "raw { @ 0 id := { x } => x; @ 1 inc : Nat -> Nat := { n } => n + 1; test inc (2) = 3 }"
+raw let ast_mod  := ast_of(vm_parse_ast(gt_bi_disp, "module", vm_lex(gt_bi_disp, mod_disp)))
+raw let mod_cmp  := vm_pretty(gt_compact, "module", ast_mod)
+raw test mod_cmp = pair("Ok",
+	cons(35, "raw @ 0 id := ") ++ cons(92, " x -> x; @ 1 inc : Nat -> Nat := ") ++ cons(92, " n -> n + 1; test inc 2 = 3"))
+raw let ast_mod_cmp := ast_of(vm_parse_ast(gt_compact, "module", vm_lex(gt_compact, mod_cmp.snd)))
+raw test ast_mod_cmp = ast_mod
+
+raw let mod_dns  := vm_pretty(gt_dense, "module", ast_mod_cmp)
+raw test mod_dns = pair("Ok",
+	cons(35, " @ 0 = id ") ++ cons(92, " x x @ 1 : inc -> Nat Nat ") ++ cons(92, " n + n 1 ! @ inc 2 3"))
+raw let ast_mod_dns := ast_of(vm_parse_ast(gt_dense, "module", vm_lex(gt_dense, mod_dns.snd)))
+raw test ast_mod_dns = ast_mod
+raw test vm_pretty(gt_bi_disp, "module", ast_mod_dns) = pair("Ok", mod_disp)
