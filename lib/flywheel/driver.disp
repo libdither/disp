@@ -18,6 +18,8 @@ open use raw "../wasm/eval.disp"
 open use "../wasm/fo_compiler.disp"
 open use raw "../wasm/fo_opt.disp"
 open use raw "../search/egraph.disp"
+open use raw "../frontend/parse.disp"
+open use raw "extract.disp"
 
 // ---- 1. Pure-Disp Nat formatting & string concat
 
@@ -108,18 +110,49 @@ raw flywheel_demo_fo_mod :=
 		0
 	)
 
-/// Standalone CLI entrypoint (`wasm-cli disp-io <flywheel.dag> --allow-read=<dir> --allow-write=<dir> -- <cache_dir>`).
+/// Read a REAL `.disp` source file from disk, parse it (`parse_disp_source`), extract `FO_IR`
+/// (`extract_fo_mod`), optimize (`fo_opt_mod`), compile (`Fo.compile_mod`), verify output parity,
+/// score graded ops (`Wasm.exec_tree`), and persist the cache — 100% in pure Disp!
+raw flywheel_optimize_file := {src_path, fn_name, cache_dir, sample_args} =>
+	IO.bind(IO.read_file(src_path), {rf} =>
+		if (rf.fst != "Ok") {
+			IO.bind(IO.eprint(fw_concat(["flywheel[disp]: FAIL reading ", src_path, ": ", rf.snd])), {_} => IO.exit("1"))
+		} else {
+			let parsed := parse_disp_source(rf.snd)
+			if (parsed.fst != "Ok") {
+				IO.bind(IO.eprint(fw_concat(["flywheel[disp]: FAIL parsing ", src_path, ": ", parsed.snd])), {_} => IO.exit("1"))
+			} else {
+				let ext := extract_fo_mod(parsed.snd, fn_name)
+				if (ext.fst != "Ok") {
+					IO.bind(IO.eprint(fw_concat(["flywheel[disp]: FAIL extracting ", fn_name, ": ", ext.snd])), {_} => IO.exit("1"))
+				} else {
+					flywheel_run_target(fn_name, cache_dir, ext.snd, sample_args)
+				}
+			}
+		})
+
+/// Standalone CLI entrypoint:
+///   - `wasm-cli disp-io <flywheel.dag> -- <cache_dir>` (built-in `proj_elim_demo` + cache hit + e-graph demo)
+///   - `wasm-cli disp-io <flywheel.dag> -- <cache_dir> <file.disp> <fn_name>` (optimize a real `.disp` file from disk!)
 raw flywheel_main :=
 	IO.bind(IO.args, {argv} => {
 		let cache_dir := if (argv.is_nil) { "." } else { argv.head }
 		let sample_arg := pair(t, t(t))
-		IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r1} =>
-		// Re-run the exact same target to demonstrate persistent cache hit on pass 2!
-		IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r2} => {
-			// Run pure-Disp e-graph saturation: `(x + 0) -> x`
-			let r_add0 := eg_rule(eg_pnode("Add", [eg_pvar("x"), eg_pnode("0", [])]), eg_pvar("x"))
-			let eg_term := pair("Add", [pair("a", []), pair("0", [])])
-			IO.bind(flywheel_run_egraph_demo("add_zero", eg_term, [r_add0], 4), {r3} =>
-			IO.pure(pair(r1, pair(r2, r3))))
-		}))
+		if (not(argv.is_nil) && not(argv.tail.is_nil) && not(argv.tail.tail.is_nil)) {
+			let src_path := argv.tail.head
+			let fn_name := argv.tail.tail.head
+			IO.bind(flywheel_optimize_file(src_path, fn_name, cache_dir, [sample_arg]), {r1} =>
+			IO.bind(flywheel_optimize_file(src_path, fn_name, cache_dir, [sample_arg]), {r2} =>
+			IO.pure(pair(r1, r2))))
+		} else {
+			IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r1} =>
+			// Re-run the exact same target to demonstrate persistent cache hit on pass 2!
+			IO.bind(flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg]), {r2} => {
+				// Run pure-Disp e-graph saturation: `(x + 0) -> x`
+				let r_add0 := eg_rule(eg_pnode("Add", [eg_pvar("x"), eg_pnode("0", [])]), eg_pvar("x"))
+				let eg_term := pair("Add", [pair("a", []), pair("0", [])])
+				IO.bind(flywheel_run_egraph_demo("add_zero", eg_term, [r_add0], 4), {r3} =>
+				IO.pure(pair(r1, pair(r2, r3))))
+			}))
+		}
 	})

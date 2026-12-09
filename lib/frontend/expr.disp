@@ -127,7 +127,13 @@ raw let rec raw_sum_variants := {vs} =>
 	if (vs.is_nil) { [] }
 	else {
 		let (vnm, arg_es) := vs.head
-		cons(pair(vnm, expr_list_to_descs(arg_es)), raw_sum_variants(vs.tail))
+		let hdr :=
+			if (is_fork(vnm) && vnm.fst == "EffOp") {
+				let (op_nm, fnms_ret) := vnm.snd
+				let (fnms, ret_e) := fnms_ret
+				pair("EffOp", pair(op_nm, pair(fnms, expr_to_type_desc(ret_e))))
+			} else { vnm }
+		cons(pair(hdr, expr_list_to_descs(arg_es)), raw_sum_variants(vs.tail))
 	}
 
 raw let rec raw_rec_fields := {fs} =>

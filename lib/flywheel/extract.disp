@@ -1,0 +1,259 @@
+// Self-Hosted Pure-Disp `FrontExpr -> FO_IR` Extractor (`lib/flywheel/extract.disp`).
+//
+// Lowers parsed Disp function declarations (from `lib/frontend/parse.disp:parse_disp_source`)
+// directly into `Fo.*` first-order IR (`lib/wasm/fo_compiler.disp`) with zero TypeScript:
+//   - Strips outer lambda parameters into positional local slots `0..arity-1`.
+//   - Lowers `Leaf`, `Var`, `Num`, `Str`, `Let`, `LetPair`, `If`, `BinOp`, `Field` (`.fst`, `.snd`,
+//     `.head`, `.tail`, `.is_nil`), and core primitive calls (`t`, `pair`, `cons`, `pair_fst`,
+//     `pair_snd`, `head`, `tail`, `is_leaf`, `is_zero`, `is_nil`, `is_stem`, `is_fork`, `not`,
+//     `succ`, `nat_pred`, `stem_child`, `tree_eq`, and self-recursion `fn_name(...)`).
+//   - Feeds straight into `fo_opt_mod` (`lib/wasm/fo_opt.disp`) -> `Fo.compile_mod`
+//     (`lib/wasm/fo_compiler.disp`) -> `Wasm.exec_tree` (`lib/wasm/eval.disp`)!
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain, max-nesting-depth, prefer-match)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+
+// ---- 1. Small env, spine, and item-search helpers
+
+raw let rec ext_env_lookup := {env, nm} =>
+	if (env.is_nil) { t }
+	else if (env.head.fst == nm) { t(env.head.snd) }
+	else { ext_env_lookup(env.tail, nm) }
+
+raw let rec ext_find_def_in := {items, target} =>
+	if (items.is_nil) { t }
+	else {
+		let (tag, pay) := items.head
+		if (tag == "Def" || tag == "Let") {
+			let (nm, tv) := pay
+			if (nm == target) { t(tv.snd) } else { ext_find_def_in(items.tail, target) }
+		} else if (tag == "RawBlock" || tag == "ItemGroup") {
+			let hit := ext_find_def_in(pay, target)
+			if (is_stem(hit)) { hit } else { ext_find_def_in(items.tail, target) }
+		} else {
+			ext_find_def_in(items.tail, target)
+		}
+	}
+
+/// Unwrap leading `Lam` / `Rec` binders into `pair(params_rev, body_e)`.
+raw let rec ext_strip_lams := {e, ps_rev} =>
+	if (e.fst == "Lam") {
+		let (nm, b) := e.snd
+		ext_strip_lams(b, cons(nm, ps_rev))
+	} else if (e.fst == "Rec") {
+		let (_rec_nm, b) := e.snd
+		ext_strip_lams(b, ps_rev)
+	} else {
+		pair(reverse(ps_rev), e)
+	}
+
+raw let rec ext_build_param_env := {ps, idx} =>
+	if (ps.is_nil) { pair([], idx) }
+	else {
+		let rest := ext_build_param_env(ps.tail, succ(idx))
+		pair(cons(pair(ps.head, idx), rest.fst), rest.snd)
+	}
+
+/// Flatten left-nested `App(App(f, a0), a1)` into `pair(head_expr, [a0, a1, ...])`.
+raw let rec ext_flatten_app := {e, args_acc} =>
+	if (e.fst == "App") {
+		let (f, x) := e.snd
+		ext_flatten_app(f, cons(x, args_acc))
+	} else {
+		pair(e, args_acc)
+	}
+
+raw let ext_nat_max := {a, b} => if (nat_le(a, b)) { b } else { a }
+
+// ---- 2. Core `FrontExpr -> FoExpr` lowering (`ext_lower_go`)
+// Returns `Ok(pair(fo_expr, max_slot)) | Err(msg)`.
+
+raw let rec ext_lower_list := {lower_fn, fn_nm, env, next_slot, xs} =>
+	if (xs.is_nil) { pair("Ok", pair([], next_slot)) }
+	else {
+		let rh := lower_fn(pair(fn_nm, pair(env, pair(next_slot, xs.head))))
+		if (rh.fst != "Ok") { rh }
+		else {
+			let (he, s1) := rh.snd
+			let rt := ext_lower_list(lower_fn, fn_nm, env, next_slot, xs.tail)
+			if (rt.fst != "Ok") { rt }
+			else {
+				let (te, s2) := rt.snd
+				pair("Ok", pair(cons(he, te), ext_nat_max(s1, s2)))
+			}
+		}
+	}
+
+raw rec ext_lower_expr := {pack} => {
+	let (fn_nm, env, next_slot, e) := pack
+	let (tag, pay) := e
+	if (tag == "Leaf") {
+		pair("Ok", pair(pair("Leaf", t), next_slot))
+	} else if (tag == "Num") {
+		pair("Ok", pair(pair("Const", pay), next_slot))
+	} else if (tag == "Str") {
+		pair("Ok", pair(pair("Const", pay), next_slot))
+	} else if (tag == "Var") {
+		let hit := ext_env_lookup(env, pay)
+		if (is_stem(hit)) {
+			pair("Ok", pair(pair("Var", hit.fst), next_slot))
+		} else if (pay == "true" || pay == "nil" || pay == "zero") {
+			pair("Ok", pair(pair("Leaf", t), next_slot))
+		} else if (pay == "false") {
+			pair("Ok", pair(pair("Stem", pair("Leaf", t)), next_slot))
+		} else {
+			pair("Err", append("extract: unbound or non-FO var ", pay))
+		}
+	} else if (tag == "Field") {
+		let (recv, fld) := pay
+		let rr := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, recv))))
+		if (rr.fst != "Ok") { rr }
+		else {
+			let (re, s1) := rr.snd
+			if (fld == "fst" || fld == "head") { pair("Ok", pair(pair("Fst", re), s1)) }
+			else if (fld == "snd" || fld == "tail") { pair("Ok", pair(pair("Snd", re), s1)) }
+			else if (fld == "is_nil") { pair("Ok", pair(pair("IsTag", pair(0, re)), s1)) }
+			else { pair("Err", append("extract: unsupported field .", fld)) }
+		}
+	} else if (tag == "Let") {
+		let (nm, vb) := pay
+		let (rhs_e, body_e) := vb
+		let rr := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, rhs_e))))
+		if (rr.fst != "Ok") { rr }
+		else {
+			let (re, s1) := rr.snd
+			let slot := next_slot
+			let env1 := cons(pair(nm, slot), env)
+			let rb := ext_lower_expr(pair(fn_nm, pair(env1, pair(succ(slot), body_e))))
+			if (rb.fst != "Ok") { rb }
+			else {
+				let (be, s2) := rb.snd
+				pair("Ok", pair(pair("Let", pair(slot, pair(re, be))), ext_nat_max(s1, s2)))
+			}
+		}
+	} else if (tag == "LetPair") {
+		let (ab, vb) := pay
+		let (a_nm, b_nm) := ab
+		let (rhs_e, body_e) := vb
+		let rr := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, rhs_e))))
+		if (rr.fst != "Ok") { rr }
+		else {
+			let (re, s1) := rr.snd
+			let s_tmp := next_slot
+			let s_a := succ(s_tmp)
+			let s_b := succ(s_a)
+			let env1 := cons(pair(b_nm, s_b), cons(pair(a_nm, s_a), env))
+			let rb := ext_lower_expr(pair(fn_nm, pair(env1, pair(succ(s_b), body_e))))
+			if (rb.fst != "Ok") { rb }
+			else {
+				let (be, s2) := rb.snd
+				let tmp_v := pair("Var", s_tmp)
+				let inner := pair("Let", pair(s_a, pair(pair("Fst", tmp_v), pair("Let", pair(s_b, pair(pair("Snd", tmp_v), be))))))
+				pair("Ok", pair(pair("Let", pair(s_tmp, pair(re, inner))), ext_nat_max(s1, s2)))
+			}
+		}
+	} else if (tag == "If") {
+		let (c_e, te) := pay
+		let (th_e, el_e) := te
+		let rc := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, c_e))))
+		if (rc.fst != "Ok") { rc }
+		else {
+			let (ce, s1) := rc.snd
+			let rt := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, th_e))))
+			if (rt.fst != "Ok") { rt }
+			else {
+				let (the, s2) := rt.snd
+				let rel := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, el_e))))
+				if (rel.fst != "Ok") { rel }
+				else {
+					let (ele, s3) := rel.snd
+					pair("Ok", pair(pair("If", pair(ce, pair(the, ele))), ext_nat_max(s1, ext_nat_max(s2, s3))))
+				}
+			}
+		}
+	} else if (tag == "BinOp") {
+		let (op, lr) := pay
+		let (l_e, r_e) := lr
+		let rl := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, l_e))))
+		if (rl.fst != "Ok") { rl }
+		else {
+			let (le, s1) := rl.snd
+			let rr := ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, r_e))))
+			if (rr.fst != "Ok") { rr }
+			else {
+				let (re, s2) := rr.snd
+				let ms := ext_nat_max(s1, s2)
+				if (op == "==") { pair("Ok", pair(pair("Eq", pair(le, re)), ms)) }
+				else if (op == "!=") { pair("Ok", pair(pair("Not", pair("Eq", pair(le, re))), ms)) }
+				else if (op == "&&") { pair("Ok", pair(pair("If", pair(le, pair(re, pair("Stem", pair("Leaf", t))))), ms)) }
+				else if (op == "||") { pair("Ok", pair(pair("If", pair(le, pair(pair("Leaf", t), re))), ms)) }
+				else { pair("Err", append("extract: unsupported binop ", op)) }
+			}
+		}
+	} else if (tag == "App") {
+		let (hd, args) := ext_flatten_app(e, [])
+		let ra := ext_lower_list(ext_lower_expr, fn_nm, env, next_slot, args)
+		if (ra.fst != "Ok") { ra }
+		else {
+			let (a_es, ms) := ra.snd
+			if (hd.fst == "Leaf") {
+				if (a_es.is_nil) { pair("Ok", pair(pair("Leaf", t), ms)) }
+				else if (a_es.tail.is_nil) { pair("Ok", pair(pair("Stem", a_es.head), ms)) }
+				else if (a_es.tail.tail.is_nil) { pair("Ok", pair(pair("Fork", pair(a_es.head, a_es.tail.head)), ms)) }
+				else { pair("Err", "extract: leaf application with >2 args") }
+			} else if (hd.fst == "Var") {
+				let v := hd.snd
+				if ((v == "pair" || v == "cons") && not(a_es.is_nil) && not(a_es.tail.is_nil) && a_es.tail.tail.is_nil) {
+					pair("Ok", pair(pair("Fork", pair(a_es.head, a_es.tail.head)), ms))
+				} else if ((v == "pair_fst" || v == "head" || v == "stem_child") && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("Fst", a_es.head), ms))
+				} else if ((v == "pair_snd" || v == "tail" || v == "nat_pred") && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("Snd", a_es.head), ms))
+				} else if (v == "succ" && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("Fork", pair(pair("Leaf", t), a_es.head)), ms))
+				} else if ((v == "is_leaf" || v == "is_zero" || v == "is_nil") && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("IsTag", pair(0, a_es.head)), ms))
+				} else if (v == "is_stem" && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("IsTag", pair(1, a_es.head)), ms))
+				} else if (v == "is_fork" && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("IsTag", pair(2, a_es.head)), ms))
+				} else if (v == "not" && not(a_es.is_nil) && a_es.tail.is_nil) {
+					pair("Ok", pair(pair("Not", a_es.head), ms))
+				} else if (v == "tree_eq" && not(a_es.is_nil) && not(a_es.tail.is_nil) && a_es.tail.tail.is_nil) {
+					pair("Ok", pair(pair("Eq", pair(a_es.head, a_es.tail.head)), ms))
+				} else if (v == fn_nm) {
+					pair("Ok", pair(pair("Call", pair(0, a_es)), ms))
+				} else {
+					pair("Err", append("extract: unsupported callee ", v))
+				}
+			} else {
+				pair("Err", "extract: higher-order application head")
+			}
+		}
+	} else if (tag == "Ann") {
+		ext_lower_expr(pair(fn_nm, pair(env, pair(next_slot, pay.fst))))
+	} else {
+		pair("Err", append("extract: unsupported expr tag ", tag))
+	}
+}
+
+/// Extract a named first-order Disp function from parsed `FrontItem`s into a `FoMod(fns, 0)`.
+/// Returns `Ok(FoMod) | Err(msg)`.
+raw extract_fo_mod := {items, fn_name} => {
+	let hit := ext_find_def_in(items, fn_name)
+	if (not(is_stem(hit))) {
+		pair("Err", append("extract: function not found: ", fn_name))
+	} else {
+		let (ps, body_e) := ext_strip_lams(hit.fst, [])
+		let (env0, arity) := ext_build_param_env(ps, 0)
+		let r := ext_lower_expr(pair(fn_name, pair(env0, pair(arity, body_e))))
+		if (r.fst != "Ok") { r }
+		else {
+			let (fo_body, max_slots) := r.snd
+			let extra_locals := Nat.saturating_sub(max_slots, arity)
+			let fo_fn := pair("FoFn", pair(pair(arity, extra_locals), fo_body))
+			pair("Ok", pair("FoMod", pair([fo_fn], 0)))
+		}
+	}
+}

@@ -93,7 +93,12 @@ export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage 
   try {
     const compiled = autoCompileDispFiles(
       s,
-      [resolve("lib/wasm/fo_opt.disp"), resolve("lib/search/egraph.disp")],
+      [
+        resolve("lib/wasm/fo_opt.disp"),
+        resolve("lib/search/egraph.disp"),
+        resolve("lib/frontend/parse.disp"),
+        resolve("lib/flywheel/extract.disp"),
+      ],
       { raw: true },
     )
     const morphisms = compiled.compiled.map(fn => ({
