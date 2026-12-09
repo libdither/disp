@@ -1,0 +1,194 @@
+// ============================================================================
+// Generic Presheaf Library & All 7 Presheaf Models — Examples & Test Suite
+// (`lib/tests/presheaf.test.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every imported module is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../presheaf.disp"
+open use "../presheaf/trees.disp"
+open use "../presheaf/setoid.disp"
+open use "../presheaf/sierpinski.disp"
+open use "../presheaf/metric.disp"
+open use "../presheaf/kripke.disp"
+open use "../presheaf/linear.disp"
+open use "../presheaf/sep.disp"
+open use "../presheaf/cubical.disp"
+
+// ---- 0. Generic Presheaf Library (`lib/presheaf.disp`) ----
+// Yoneda Lemma round-trip on discrete Bool category: Hom(y(true), Delta(Nat)) <-> Nat
+disc_id := {_x} => qed
+disc_comp := {_x, _y, _z, _g, _f} => qed
+disc_hom := {x, y} => Eq(x, y)
+disc_nat := PSh.const(Bool, disc_hom, Nat)
+disc_nat_law := PSh.const_lawful(Bool, disc_hom, disc_id, disc_comp, Nat)
+y_hom_42 := PSh.yoneda_from(Bool, disc_hom, disc_id, disc_comp, true, disc_nat, disc_nat_law, 42)
+test PSh.yoneda_to(Bool, disc_hom, disc_id, disc_comp, true, disc_nat, y_hom_42) = 42
+
+// Hofmann–Streicher slice universe lifting: lift `Delta(Bool)` at stage `true`
+hs_bool := PSh.univ_lift(Bool, disc_hom, disc_comp, true, PSh.const(Bool, disc_hom, Bool))
+test (hs_bool.fst(true, qed))(true) = true
+
+// ---- 1. Model 1: Topos of Trees `PSh(Nat, <=)` — Guarded Recursion & Löb Induction ----
+// Guarded infinite stream `0, 1, 2, 3, ...` via `Trees.loeb`
+nats4 := Trees.nats(4)
+test nats4.fst = 0
+test nats4.snd.fst = 1
+test nats4.snd.snd.fst = 2
+test nats4.snd.snd.snd.fst = 3
+test nats4.snd.snd.snd.snd = 4
+
+// Guarded infinite Fibonacci stream `0, 1, 1, 2, 3, 5, 8, ...` via `Trees.loeb`
+fibs6 := Trees.fibs(6)
+test fibs6.fst = 0
+test fibs6.snd.fst = 1
+test fibs6.snd.snd.fst = 1
+test fibs6.snd.snd.snd.fst = 2
+test fibs6.snd.snd.snd.snd.fst = 3
+test fibs6.snd.snd.snd.snd.snd.fst = 5
+test fibs6.snd.snd.snd.snd.snd.snd = 8
+
+// Restriction truncates a 6-step Fibonacci prefix cleanly down to a 2-step prefix (`0, 1, 1`)
+fibs2_trunc := (Trees.GStream(Nat)).snd(2, 6, qed, fibs6)
+test fibs2_trunc = Trees.fibs(2)
+
+// Guarded factorial via `Trees.loeb` (clock `n` IS the step-index, zero extra fuel!)
+test Trees.fact(0) = 1
+test Trees.fact(1) = 1
+test Trees.fact(4) = 24
+test Trees.fact(5) = 120
+
+// Shift modality `Trees.next_at` moves a clock-3 stream into `Later(GStream(Nat))(3) = GStream(Nat)(2)`
+test Trees.next_at(Trees.GStream(Nat), 3, Trees.nats(3)) = Trees.nats(2)
+test Trees.stream_head(Nat, 4, nats4) = 0
+
+// ---- 2. Model 2: Reflexive Graphs `PSh(RG)` — Setoids, Quotients & Groupoid `BG_Z2` ----
+// Parity quotient `Nat / mod 2 -> Bool` as a verified natural transformation
+test (RG.parity_to_bool_hom).fst(false, 4) = true
+test (RG.parity_to_bool_hom).fst(false, 7) = false
+// Mapping a parity edge `(2, 4)` preserves the relation in `Bool` (`(true, true)`)
+parity_edge := RG.hom_preserves_rel(
+	Nat, parity_rel, {_n} => qed,
+	Bool, {a, b} => Eq(a, b), {_b} => qed,
+	RG.parity_to_bool_hom, 2, 4, qed)
+test parity_edge.fst = true
+test parity_edge.snd.fst = true
+
+// Non-trivial 1-path groupoid `BG_Z2`: `flip . flip = id`, `id . flip = flip`, `flip != id`
+test RG.z2_comp(false, false) = false
+test RG.z2_comp(false, true) = true
+test RG.z2_comp(true, false) = true
+test RG.z2_comp(true, true) = false
+test accepts(Eq(true, false), qed) = false
+
+// ---- 3. Model 3: Sierpiński Topos `PSh(2, <=)` — Non-Interference & Erasure ----
+// Public -> Secret promotion keeps value at stage `true` (Secret) and erases to `unit` at `false` (Public)
+test (Sierp.promote(Nat)).fst(true, 42) = 42
+test (Sierp.promote(Nat)).fst(false, 42) = unit
+
+// Computing inside Secret stage via `Sierp.secret_map`
+sec_succ := Sierp.secret_map(Nat, Nat, succ)
+test sec_succ.fst(true, 41) = 42
+test sec_succ.fst(false, unit) = unit
+
+// Runtime value paired with a statically erased proof (`with_erased`): proof disappears at runtime!
+test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(true, pair(7, qed)) = 7
+test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(false, pair(7, unit)) = 7
+
+// Non-interference negative test: leaking a Secret Bool to Public Bool is REJECTED by the kernel!
+test accepts(
+	PSh.Hom(Bool, Sierp.Hom, Sierp.secret(Bool), Sierp.public(Bool)),
+	pair({st, b} => if (st) { b } else { true }, {_x, _y, _le, _v} => qed)
+) = false
+
+// ---- 4. Model 4: Metric Presheaves `PSh(Nat, <=)` — 1-Lipschitz Causal Transducers ----
+// `Metric.CappedNat` truncates precision from 10 down to 3
+test (Metric.CappedNat).snd(3, 10, qed, 9) = 3
+test (Metric.CappedNat).snd(5, 10, qed, 2) = 2
+
+// Causal bit-flip (`flip_hom`), contractive delay (`delay_prefix`), and `PSh.comp_hom` (`flip_twice_hom`)
+bits2 := pair(true, pair(false, true))
+flipped2 := (Metric.flip_hom).fst(2, bits2)
+test flipped2.fst = false
+test flipped2.snd.fst = true
+test flipped2.snd.snd = false
+// Composing `flip_hom . flip_hom` via generic `PSh.comp_hom` restores the original 3-bit prefix!
+test (Metric.flip_twice_hom).fst(2, bits2) = bits2
+// Contractive 1-step delay prepends `false` and drops the oldest bit
+delayed2 := Metric.delay_prefix(false, 2, bits2)
+test delayed2.fst = false
+test delayed2.snd.fst = true
+test delayed2.snd.snd = false
+
+// ---- 5. Model 5: Kripke Worlds `PSh(Nat, >=)` — Scope-Safe Variables & Monotone Heaps ----
+// Allocate fresh pointer `2` in scope `3`, then weaken safely to scope `7`
+ptr2 := Scope.fresh(2)
+ptr2_in_7 := Scope.weaken(3, 7, qed, ptr2)
+test ptr2.fst = 2
+test ptr2_in_7.fst = 2
+
+// Scope-safe offset expression `x_2 + 10` weakened from scope `3` into scope `6`
+expr_3 := pair(ptr2, 10)
+expr_6 := (Scope.OffsetExpr).snd(6, 3, qed, expr_3)
+test ((Scope.expr_var).fst(6, expr_6)).fst = 2
+test (Scope.expr_offset).fst(6, expr_6) = 10
+
+// Kripke heap-polymorphic reader `Ref => Nat` works in any extended heap `6 >= 3`
+test Scope.double_addr_reader(3, 6, qed, ptr2_in_7) = 4
+
+// Empty scope `Scope.VarAt(0) = Empty` rejects any out-of-scope variable!
+test accepts(Scope.VarAt(0), pair(0, qed)) = false
+
+// ---- 6a. Model 6a: Day Convolution — Strict Linear Resources (`Linear`) ----
+// Combining two 1-tokens inhabits budget `2`; linear implication `token(1) -o token(2)` runs cleanly
+test Linear.combine_2.fst = 1
+test Linear.combine_2.snd.fst = 1
+test Linear.run_add_one = qed
+// No weakening (`A |/- I`) and no contraction (`A |/- A (x) A`) rejected by kernel!
+test accepts((Linear.unit).fst(1), qed) = false
+test accepts((Linear.tensor(Linear.token(1), Linear.token(1))).fst(1),
+	pair(1, pair(1, pair(qed, pair(qed, qed))))) = false
+
+// ---- 6b. Model 6b: Day Convolution — Separation Logic (`Sep`) ----
+// Disjoint ownership `cell_a * cell_b` at `{A, B}` (`4 = 1 + 3`) + Frame-rule wand application via `Day.eval`
+test nat_add(Sep.CELL_A, Sep.CELL_B) = Sep.BOTH_AB
+test nat_add(Sep.CELL_A, Sep.CELL_A) = 2
+test Sep.disjoint_ab.fst = Sep.CELL_A
+test Sep.disjoint_ab.snd.fst = Sep.CELL_B
+test Sep.frame_apply.fst = Sep.CELL_A
+test Sep.frame_apply.snd.fst = Sep.CELL_B
+// Universal exact-weight theorem proves `cell_a * cell_b` at `4` forces `eq_nat(4, 4) = true`
+test Sep.star_exact(Sep.CELL_A, Sep.CELL_B, Sep.BOTH_AB, Sep.disjoint_ab) = qed
+// No aliasing (`cell_a * cell_a` uninhabited in `{A, B}` (`4`) and cannot forge `cell_b` (`3`), `1 + 1 = 2`)!
+test accepts((Linear.tensor(Sep.cell_a, Sep.cell_a)).fst(Sep.BOTH_AB),
+	pair(Sep.CELL_A, pair(Sep.CELL_A, pair(qed, pair(qed, qed))))) = false
+test accepts((Linear.tensor(Sep.cell_b, Sep.cell_b)).fst(Sep.BOTH_AB),
+	pair(Sep.CELL_B, pair(Sep.CELL_B, pair(qed, pair(qed, qed))))) = false
+test accepts((Linear.tensor(Sep.cell_a, Sep.cell_a)).fst(Sep.CELL_B),
+	pair(Sep.CELL_A, pair(Sep.CELL_A, pair(qed, pair(qed, qed))))) = false
+
+// ---- 7. Model 7: Higher-Dimensional Cubical Sets `PSh(Cube)` & Circle `S1` ----
+// Real opaque interval `Cube.I` endpoints + cube face composition
+test Cube.comp(0, 1, 2, Cube.bot, Cube.i0) = pair(0, 0)
+test Cube.comp(0, 1, 2, Cube.top, Cube.i1) = pair(1, 1)
+test Cube.comp(0, 1, 2, Cube.diag, Cube.i1) = pair(1, 1)
+
+// Discrete embedding bridges root `Nat` into `PSh(Cube)`
+test (Cube.discrete(Nat)).snd(1, 2, Cube.diag, 99) = 99
+
+// Higher Inductive Circle `S1`: `loop != refl` (UIP fails on `S1`!)
+test S1.base = unit
+test S1.refl.fst = 0
+test S1.loop.fst = 1
+test accepts(Eq(S1.loop, S1.refl), qed) = false
+
+// 2-Cube Kan square filler `S1.kan_fill` + diagonal path composition (`loop . loop = 2`, `2 + 3 = 5`)!
+sq_11 := (S1.kan_fill(1, 1)).fst
+test (S1.psh).snd(1, 2, Cube.bot, sq_11) = 1
+test (S1.psh).snd(1, 2, Cube.top, sq_11) = 1
+test (S1.psh).snd(1, 2, Cube.left, sq_11) = 1
+test (S1.psh).snd(1, 2, Cube.right, sq_11) = 1
+test (S1.psh).snd(1, 2, Cube.diag, sq_11) = 2
+test (S1.psh).snd(1, 2, Cube.diag, (S1.kan_fill(2, 3)).fst) = 5

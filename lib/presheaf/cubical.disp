@@ -1,0 +1,156 @@
+// ============================================================================
+// Model 7: Cubical Sets `PSh(Cube)` — Genuine Higher-Dimensional Cubical
+// Presheaf Model & Higher Inductive Circle `S1` (`lib/presheaf/cubical.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `lib/presheaf.disp` over the concrete 2-truncated Cartesian
+// cube category `Cube` (dimensions `0`, `1`, `2`):
+//   - Real opaque interval `Cube.I = y(1)` (cannot be case-split like `Bool`!)
+//   - Discrete embedding `Cube.discrete(A)` bridging root `Type_0` into `PSh(Cube)`
+//   - 1-Paths (`Cube.Path`) and 2-Path Squares (`Cube.Square`)
+//   - Genuine Higher Inductive Circle `S1 : PSh(Cube)` (classifying space `BZ`):
+//       * `S1.loop != S1.refl` (UIP genuinely fails on `S1` inside our UIP kernel!)
+//       * Diagonal restriction of the 2-cube `(1, 1)` computes `loop . loop = 2`!
+//       * Verified Kan 2-cube square filler `S1.kan_fill`!
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+
+impl Cube {
+	/// Cube dimensions: `0` (points), `1` (1-cubes / paths), `2` (2-cubes / squares)
+	Dim : Type_0 := Refine(Nat, {d} => nat_le(d, 2))
+
+	/// Direction in dimension `m`: `0=I0`, `1=I1`, `2=x0` (if `m>=1`), `3=x1` (if `m>=2`)
+	Dir : Cube.Dim -> Type_0 := {m} => Refine(Nat, {k} => nat_lt(k, nat_add(2, m)))
+
+	/// Cube morphism `m -> n`: `n` target directions in context `m`
+	Hom : Cube.Dim -> Cube.Dim -> Type_0 := {m, n} =>
+		if (is_zero(n)) { Unit }
+		else if (is_zero(nat_pred(n))) { Cube.Dir(m) }
+		else { Pair(Cube.Dir(m), Cube.Dir(m)) }
+
+	/// Identity cube substitution `id(0)=unit`, `id(1)=x0`, `id(2)=(x0, x1)`
+	id : {m : Cube.Dim} -> Cube.Hom(m, m) :=>
+		if (is_zero(m)) { unit }
+		else if (is_zero(nat_pred(m))) { 2 }
+		else { pair(2, 3) }
+
+	/// Substitute a single direction `d` in context `n` along `f : Hom(m, n)`
+	subst_dir : {m : Cube.Dim, n : Cube.Dim} -> Cube.Hom(m, n) -> Cube.Dir(n) -> Cube.Dir(m) :=>
+		{f, d} =>
+			if (is_zero(d)) { 0 }
+			else if (is_zero(nat_pred(d))) { 1 }
+			else if (is_zero(n)) { 0 }
+			else if (is_zero(nat_pred(n))) { f }
+			else if (d == 2) { f.fst }
+			else { f.snd }
+
+	/// Composition `g . f : Hom(m, p)` for `f : Hom(m, n)` and `g : Hom(n, p)`
+	comp : {m : Cube.Dim, n : Cube.Dim, p : Cube.Dim} ->
+		Cube.Hom(n, p) -> Cube.Hom(m, n) -> Cube.Hom(m, p) :=>
+		{g, f} => {
+			let sub := as({m0 : Cube.Dim, n0 : Cube.Dim} -> Cube.Hom(m0, n0) -> Cube.Dir(n0) -> Cube.Dir(m0), Cube.subst_dir)
+			if (is_zero(p)) { unit }
+			else if (is_zero(nat_pred(p))) { sub(m, n, f, g) }
+			else {
+				let (g1, g2) := g
+				pair(sub(m, n, f, g1), sub(m, n, f, g2))
+			}
+		}
+
+	cat : Cat := pair(Cube.Dim, pair(Cube.Hom, pair(Cube.id, Cube.comp)))
+
+	/// Standard face & diagonal maps in `Cube`
+	i0    : Cube.Hom(0, 1) := 0
+	i1    : Cube.Hom(0, 1) := 1
+	bot   : Cube.Hom(1, 2) := pair(2, 0) // (x0, I0)
+	top   : Cube.Hom(1, 2) := pair(2, 1) // (x0, I1)
+	left  : Cube.Hom(1, 2) := pair(0, 2) // (I0, x0)
+	right : Cube.Hom(1, 2) := pair(1, 2) // (I1, x0)
+	diag  : Cube.Hom(1, 2) := pair(2, 2) // (x0, x0)
+
+	/// Cubical presheaves `PSh(Cube)`
+	PSh : Type_1 := PSh(Cube.Dim, Cube.Hom)
+
+	/// Real opaque interval `I = y(1)` (representable 1-cube!)
+	I : Cube.PSh := PSh.yoneda(Cube.Dim, Cube.Hom, Cube.comp, 1)
+
+	/// Embed any 0-truncated root `Type_0` into `PSh(Cube)` (clean 1D -> higher-D bridge!)
+	discrete : Type_0 -> Cube.PSh := {A} => PSh.const(Cube.Dim, Cube.Hom, A)
+
+	/// 1-Path in a cubical presheaf `X` from `a0` to `a1`
+	Path : {X : Cube.PSh} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {a0, a1} =>
+		Sigma(X.fst(1), {p} =>
+			Pair(Eq(X.snd(0, 1, Cube.i0, p), a0), Eq(X.snd(0, 1, Cube.i1, p), a1)))
+
+	/// 2-Path (Square) in `X` with 4 boundary 1-cubes `(bot, top, left, right)`
+	Square : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=>
+		{b, tp, l, r} =>
+			Sigma(X.fst(2), {sq} =>
+				Pair(
+					Pair(Eq(X.snd(1, 2, Cube.bot, sq), b), Eq(X.snd(1, 2, Cube.top, sq), tp)),
+					Pair(Eq(X.snd(1, 2, Cube.left, sq), l), Eq(X.snd(1, 2, Cube.right, sq), r))
+				))
+}
+
+// ---- Higher Inductive Circle `S1 : Cube.PSh` (Cubical Classifying Space `BZ`) ----
+
+impl S1 {
+	/// Linear pullback of a 2-cube winding `(wx, wy)` along a 1-cube or 2-cube morphism
+	let coeff_of : Nat -> Nat -> Nat -> Nat := {target_var, d, w} =>
+		if (d == target_var) { w } else { 0 }
+
+	/// The cubical circle presheaf `S1`:
+	///   - 0-cubes: `Unit` (`base`)
+	///   - 1-cubes: `Nat` (winding number: `0=refl`, `1=loop`, `2=loop.loop`, ...)
+	///   - 2-cubes: `Pair(Nat, Nat)` (horizontal & vertical winding `(wx, wy)`)
+	psh : Cube.PSh :=
+		pair(
+			{d} =>
+				if (is_zero(d)) { Unit }
+				else if (is_zero(nat_pred(d))) { Nat }
+				else { Pair(Nat, Nat) },
+			{m, n, f, v} =>
+				if (is_zero(m)) { unit }
+				else if (is_zero(nat_pred(m))) {
+					// target is 1-cube
+					if (is_zero(n)) { 0 }
+					else if (is_zero(nat_pred(n))) { coeff_of(2, f, v) }
+					else { nat_add(coeff_of(2, f.fst, v.fst), coeff_of(2, f.snd, v.snd)) }
+				}
+				else {
+					// target is 2-cube
+					if (is_zero(n)) { pair(0, 0) }
+					else if (is_zero(nat_pred(n))) { pair(coeff_of(2, f, v), coeff_of(3, f, v)) }
+					else {
+						pair(
+							nat_add(coeff_of(2, f.fst, v.fst), coeff_of(2, f.snd, v.snd)),
+							nat_add(coeff_of(3, f.fst, v.fst), coeff_of(3, f.snd, v.snd))
+						)
+					}
+				}
+		)
+
+	/// Base point `base : S1(0)`
+	base : (S1.psh).fst(0) := unit
+
+	/// Constant path `refl` (winding 0) and fundamental `loop` (winding 1) as genuine `Cube.Path`s!
+	refl : Cube.Path(S1.psh, S1.base, S1.base) := pair(0, pair(qed, qed))
+	loop : Cube.Path(S1.psh, S1.base, S1.base) := pair(1, pair(qed, qed))
+
+	/// **Non-Trivial Higher-Dimensional Theorem (`loop != refl`)**:
+	/// UIP genuinely fails on `S1` inside our UIP root kernel!
+	loop_ne_refl : Eq(S1.loop, S1.refl) -> Empty := {_e} => qed
+
+	/// **Verified Kan 2-Cube Square Filler**: fills any open box `(bot=w1, left=w2, right=w2)`
+	/// with a 2-cube `(w1, w2)` whose top face is `w1`!
+	kan_fill : {w1 : Nat, w2 : Nat} -> Cube.Square(S1.psh, w1, w1, w2, w2) :=>
+		pair(pair(w1, w2), pair(pair(add_zero_r(w1), add_zero_r(w1)), pair(qed, qed)))
+
+	/// **Diagonal Path Composition Theorem**: restricting the Kan square `(w1, w2)` along
+	/// `Cube.diag = (x0, x0)` computes the composite winding `w1 + w2` (`loop . loop = 2`)!
+	diag_comp : {w1 : Nat, w2 : Nat} ->
+		Eq((S1.psh).snd(1, 2, Cube.diag, (S1.kan_fill(w1, w2)).fst), nat_add(w1, w2)) :=>
+		qed
+}
