@@ -6,7 +6,8 @@
 //      `lens_retentive`, `lens_from_iso`) whose `GetPut` / `PutGet` / `PutPut` laws are
 //      checked directly in Disp's kernel (`lib/syntax/lens_proofs.test.disp`).
 //   2. First-order (`FO_IR`-compatible) live projection engine (`infer_style`, `ast_normalize`,
-//      `ast_apply_style`, `retentive_put_items`, `project_canon_items`, `verify_get_put`)
+//      `ast_apply_style`, `retentive_put_items`, `project_canon_to_view`, `verify_get_put`,
+//      `retentive_put_node`, `verify_node_get_put`)
 //      compiled via the Flywheel (`CoreExpr -> FO_IR -> WTModule -> WebAssembly 1.0`) and
 //      executed natively inside the browser playground over `RustEagerBrowserSession`.
 
@@ -183,10 +184,16 @@ raw infer_style := {indent, items} => {
 //   If(c, th, el)          := pair("If", [c, th, el])
 //   ListLit(elems)         := pair("List", elems)
 //   Bin(op, l, r)          := pair("Bin", [op, l, r])
+//   Arm(pat, body)         := pair("Arm", [pat, body])
+//   Match(scrut, arms)     := pair("Match", [scrut, arms])
+//   Stmt(key, val)         := pair("Stmt", [key, val])
+//   Block(stmts)           := pair("Block", stmts)
 
 raw let rec ast_norm_rec := {is_list, x} =>
 	if (is_list) {
 		if (x.is_nil) { [] } else { cons(ast_norm_rec(false, x.head), ast_norm_rec(true, x.tail)) }
+	} else if (not(is_fork(x))) {
+		x
 	} else {
 		let (tag, payload) := x
 		if (tag == "Pipe") {
@@ -200,11 +207,15 @@ raw let rec ast_norm_rec := {is_list, x} =>
 		} else if (tag == "Lam") {
 			let ps := list_nth(payload, 0)
 			let body := ast_norm_rec(false, list_nth(payload, 1))
-			let (btag, bpay) := body
-			if (btag == "Lam") {
-				let bps := list_nth(bpay, 0)
-				let bbody := list_nth(bpay, 1)
-				pair("Lam", [list_append_fo(ps, bps), bbody])
+			if (is_fork(body)) {
+				let (btag, bpay) := body
+				if (btag == "Lam") {
+					let bps := list_nth(bpay, 0)
+					let bbody := list_nth(bpay, 1)
+					pair("Lam", [list_append_fo(ps, bps), bbody])
+				} else {
+					pair("Lam", [ps, body])
+				}
 			} else {
 				pair("Lam", [ps, body])
 			}
@@ -220,13 +231,27 @@ raw let rec ast_norm_rec := {is_list, x} =>
 			pair("Bin", [op, l, r])
 		} else if (tag == "List") {
 			pair("List", ast_norm_rec(true, payload))
+		} else if (tag == "Arm") {
+			let pat := list_nth(payload, 0)
+			let body := ast_norm_rec(false, list_nth(payload, 1))
+			pair("Arm", [pat, body])
+		} else if (tag == "Match") {
+			let scrut := ast_norm_rec(false, list_nth(payload, 0))
+			let arms := ast_norm_rec(true, list_nth(payload, 1))
+			pair("Match", [scrut, arms])
+		} else if (tag == "Stmt") {
+			let k := list_nth(payload, 0)
+			let v := ast_norm_rec(false, list_nth(payload, 1))
+			pair("Stmt", [k, v])
+		} else if (tag == "Block") {
+			pair("Block", ast_norm_rec(true, payload))
 		} else {
 			x
 		}
 	}
 
 /// Flatten nested single-argument lambdas `Lam([a], Lam([b], body))` -> `Lam([a, b], body)`,
-/// desugar `Pipe(x, f)` -> `App(f, x)`, and canonicalize `ListLit` forms
+/// desugar `Pipe(x, f)` -> `App(f, x)`, and canonicalize `ListLit`/`Match`/`Block` forms
 /// so semantically identical expressions share one exact hash-consed fingerprint!
 raw ast_normalize := {e} => ast_norm_rec(false, e)
 
@@ -238,19 +263,19 @@ raw let rec curry_params := {ps, body} =>
 raw let rec ast_style_rec := {st, is_list, x} =>
 	if (is_list) {
 		if (x.is_nil) { [] } else { cons(ast_style_rec(st, false, x.head), ast_style_rec(st, true, x.tail)) }
+	} else if (not(is_fork(x))) {
+		x
 	} else {
 		let (tag, payload) := x
-		let want_curried := style_curried(st)
-		let want_pipe := style_pipe(st)
 		if (tag == "Lam") {
 			let ps := list_nth(payload, 0)
 			let body := ast_style_rec(st, false, list_nth(payload, 1))
-			if (want_curried) { curry_params(ps, body) }
+			if (style_curried(st)) { curry_params(ps, body) }
 			else { pair("Lam", [ps, body]) }
 		} else if (tag == "App") {
 			let f := ast_style_rec(st, false, list_nth(payload, 0))
 			let a := ast_style_rec(st, false, list_nth(payload, 1))
-			if (want_pipe) {
+			if (style_pipe(st)) {
 				pair("Pipe", [a, f])
 			} else {
 				pair("App", [f, a])
@@ -267,6 +292,20 @@ raw let rec ast_style_rec := {st, is_list, x} =>
 			pair("Bin", [op, l, r])
 		} else if (tag == "List") {
 			pair("List", ast_style_rec(st, true, payload))
+		} else if (tag == "Arm") {
+			let pat := list_nth(payload, 0)
+			let body := ast_style_rec(st, false, list_nth(payload, 1))
+			pair("Arm", [pat, body])
+		} else if (tag == "Match") {
+			let scrut := ast_style_rec(st, false, list_nth(payload, 0))
+			let arms := ast_style_rec(st, true, list_nth(payload, 1))
+			pair("Match", [scrut, arms])
+		} else if (tag == "Stmt") {
+			let k := list_nth(payload, 0)
+			let v := ast_style_rec(st, false, list_nth(payload, 1))
+			pair("Stmt", [k, v])
+		} else if (tag == "Block") {
+			pair("Block", ast_style_rec(st, true, payload))
 		} else {
 			x
 		}
@@ -429,4 +468,232 @@ raw verify_get_put := {items} => {
 	let vs := project_canon_to_view(items)
 	let plan := retentive_put_items(st, items, vs)
 	all_kept_or_esc(plan) && list_len_fo(plan) == list_len_fo(items)
+}
+
+// =========================================================================
+// 6. Sub-Item Retentive AST/CST Node Alignment & Patching (`FO_IR`-compilable)
+// =========================================================================
+//
+// NodePatch constructors:
+//   KeepNode(old_node)                       := pair("KeepNode", old_node)
+//   PatchChildren(tag, meta, child_patches)  := pair("PatchChildren", [tag, meta, child_patches])
+//   ReplaceNode(old_node, styled_new_node)   := pair("ReplaceNode", [old_node, styled_new_node])
+//   InsertNode(styled_new_node)              := pair("InsertNode", styled_new_node)
+//
+// Child alignment entries returned by `retentive_align_children`:
+//   Aligned(old_idx, old_child, new_child)   := pair("Aligned", [old_idx, old_child, new_child])
+//   Inserted(new_child)                      := pair("Inserted", new_child)
+
+raw let rec list_nth_opt := {xs, i} =>
+	if (xs.is_nil) { None }
+	else if (is_zero(i)) { Some(xs.head) }
+	else { list_nth_opt(xs.tail, nat_pred(i)) }
+
+raw let rec list_strip_prefix := {pre, xs} =>
+	if (pre.is_nil) { Some(xs) }
+	else if (xs.is_nil) { None }
+	else if (pre.head == xs.head) { list_strip_prefix(pre.tail, xs.tail) }
+	else { None }
+
+raw let node_child_key := {n} =>
+	if (not(is_fork(n))) { None }
+	else {
+		let (tag, pay) := n
+		if (tag == "Arm") { Some(pair("Arm", list_nth(pay, 0))) }
+		else if (tag == "Stmt") { Some(pair("Stmt", list_nth(pay, 0))) }
+		else { None }
+	}
+
+raw let rec find_child_by_norm := {old_cs, target_norm, idx, used} =>
+	if (old_cs.is_nil) { None }
+	else {
+		let c := old_cs.head
+		if (not(nat_has_mem(used, idx)) && ast_normalize(c) == target_norm) {
+			Some(pair(idx, c))
+		} else {
+			find_child_by_norm(old_cs.tail, target_norm, succ(idx), used)
+		}
+	}
+
+raw let rec find_child_by_key := {old_cs, target_key, idx, used} =>
+	if (old_cs.is_nil) { None }
+	else {
+		let c := old_cs.head
+		if (not(nat_has_mem(used, idx)) && node_child_key(c) == target_key) {
+			Some(pair(idx, c))
+		} else {
+			find_child_by_key(old_cs.tail, target_key, succ(idx), used)
+		}
+	}
+
+raw let rec any_norm_match := {nodes, target_norm} =>
+	if (nodes.is_nil) { false }
+	else if (ast_normalize(nodes.head) == target_norm) { true }
+	else { any_norm_match(nodes.tail, target_norm) }
+
+raw let match_one_child := {old_cs, new_c, rem_new, pos, used} => {
+	let new_norm := ast_normalize(new_c)
+	let m_norm := find_child_by_norm(old_cs, new_norm, 0, used)
+	if (m_norm.fst == "Some") { m_norm }
+	else {
+		let k := node_child_key(new_c)
+		if (k.fst == "Some") {
+			find_child_by_key(old_cs, k, 0, used)
+		} else {
+			let at_pos := list_nth_opt(old_cs, pos)
+			if (at_pos.fst == "Some" && not(nat_has_mem(used, pos))) {
+				let old_c := at_pos.snd
+				let old_k := node_child_key(old_c)
+				if (old_k.fst == "None" && not(any_norm_match(rem_new, ast_normalize(old_c)))) {
+					Some(pair(pos, old_c))
+				} else { None }
+			} else { None }
+		}
+	}
+}
+
+raw let rec align_children_loop := {old_cs, new_cs, pos, used} =>
+	if (new_cs.is_nil) { [] }
+	else {
+		let nc := new_cs.head
+		let m := match_one_child(old_cs, nc, new_cs.tail, pos, used)
+		if (m.fst == "Some") {
+			let (oidx, old_c) := m.snd
+			cons(
+				pair("Aligned", [oidx, old_c, nc]),
+				align_children_loop(old_cs, new_cs.tail, succ(pos), cons(oidx, used))
+			)
+		} else {
+			cons(
+				pair("Inserted", nc),
+				align_children_loop(old_cs, new_cs.tail, succ(pos), used)
+			)
+		}
+	}
+
+/// Align lists of child AST/CST nodes (`Match` arms, `List` elements, `Block` statements)
+/// by normalized hash, structural key (`Arm` pattern / `Stmt` name), or uncontested position
+/// so untouched arms/elements retain their exact original nodes.
+raw retentive_align_children := {old_children, new_children} =>
+	align_children_loop(old_children, new_children, 0, [])
+
+raw let mk_replace_node := {st, old_n, new_n} =>
+	pair("ReplaceNode", [old_n, ast_apply_style(st, ast_normalize(new_n))])
+
+raw let rec put_node_rec := {mode, st, a, b} =>
+	if (is_zero(mode)) {
+		if (a == b) {
+			pair("KeepNode", a)
+		} else if (ast_normalize(a) == ast_normalize(b)) {
+			pair("KeepNode", a)
+		} else if (is_fork(a) && is_fork(b)) {
+			let (tag_a, pay_a) := a
+			let (tag_b, pay_b) := b
+			if (tag_a == tag_b) {
+				if (tag_a == "If") {
+					let pc := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
+					let pt := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+					let pe := put_node_rec(0, st, list_nth(pay_a, 2), list_nth(pay_b, 2))
+					pair("PatchChildren", ["If", [], [pc, pt, pe]])
+				} else if (tag_a == "App") {
+					let pf := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
+					let px := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+					pair("PatchChildren", ["App", [], [pf, px]])
+				} else if (tag_a == "Pipe") {
+					let px := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
+					let pf := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+					pair("PatchChildren", ["Pipe", [], [px, pf]])
+				} else if (tag_a == "Bin") {
+					let op_a := list_nth(pay_a, 0)
+					let op_b := list_nth(pay_b, 0)
+					if (op_a == op_b) {
+						let pl := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+						let pr := put_node_rec(0, st, list_nth(pay_a, 2), list_nth(pay_b, 2))
+						pair("PatchChildren", ["Bin", [op_a], [pl, pr]])
+					} else {
+						mk_replace_node(st, a, b)
+					}
+				} else if (tag_a == "Lam") {
+					let ps_a := list_nth(pay_a, 0)
+					let ps_b := list_nth(pay_b, 0)
+					if (ps_a == ps_b) {
+						let pb := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+						pair("PatchChildren", ["Lam", [ps_a], [pb]])
+					} else if (not(ps_a.is_nil)) {
+						let strip := list_strip_prefix(ps_a, ps_b)
+						if (strip.fst == "Some" && not(strip.snd.is_nil)) {
+							let pb := put_node_rec(0, st, list_nth(pay_a, 1), pair("Lam", [strip.snd, list_nth(pay_b, 1)]))
+							pair("PatchChildren", ["Lam", [ps_a], [pb]])
+						} else {
+							mk_replace_node(st, a, b)
+						}
+					} else {
+						mk_replace_node(st, a, b)
+					}
+				} else if (tag_a == "Arm") {
+					let pat_a := list_nth(pay_a, 0)
+					let pat_b := list_nth(pay_b, 0)
+					if (pat_a == pat_b) {
+						let pb := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+						pair("PatchChildren", ["Arm", [pat_a], [pb]])
+					} else {
+						mk_replace_node(st, a, b)
+					}
+				} else if (tag_a == "Stmt") {
+					let k_a := list_nth(pay_a, 0)
+					let k_b := list_nth(pay_b, 0)
+					if (k_a == k_b) {
+						let pv := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
+						pair("PatchChildren", ["Stmt", [k_a], [pv]])
+					} else {
+						mk_replace_node(st, a, b)
+					}
+				} else if (tag_a == "List") {
+					let aligned := retentive_align_children(pay_a, pay_b)
+					pair("PatchChildren", ["List", [], put_node_rec(1, st, aligned, t)])
+				} else if (tag_a == "Block") {
+					let aligned := retentive_align_children(pay_a, pay_b)
+					pair("PatchChildren", ["Block", [], put_node_rec(1, st, aligned, t)])
+				} else if (tag_a == "Match") {
+					let ps := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
+					let aligned := retentive_align_children(list_nth(pay_a, 1), list_nth(pay_b, 1))
+					pair("PatchChildren", ["Match", [], cons(ps, put_node_rec(1, st, aligned, t))])
+				} else {
+					mk_replace_node(st, a, b)
+				}
+			} else {
+				mk_replace_node(st, a, b)
+			}
+		} else {
+			mk_replace_node(st, a, b)
+		}
+	} else {
+		if (a.is_nil) { [] }
+		else {
+			let entry := a.head
+			let (etag, epay) := entry
+			let patch :=
+				if (etag == "Aligned") {
+					put_node_rec(0, st, list_nth(epay, 1), list_nth(epay, 2))
+				} else {
+					pair("InsertNode", ast_apply_style(st, ast_normalize(epay)))
+				}
+			cons(patch, put_node_rec(1, st, a.tail, t))
+		}
+	}
+
+/// Sub-item retentive `put` on structured AST/CST nodes (`If`, `Lam`, `App`, `Bin`, `Pipe`,
+/// `List`, `Match`/`Arm`, `Block`/`Stmt`, leaves): keeps identical or normalization-equivalent
+/// nodes verbatim (`KeepNode`), recursively aligns children (`PatchChildren`), and only replaces
+/// modified sub-branches (`ReplaceNode` / `InsertNode`).
+raw retentive_put_node := {st, old_node, new_node} =>
+	if (old_node == new_node) { pair("KeepNode", old_node) }
+	else { put_node_rec(0, st, old_node, new_node) }
+
+/// Executable sub-item `GetPut` check: `retentive_put_node` on identical
+/// `old_node` / `new_node` must return `KeepNode(node)` with zero churn.
+raw verify_node_get_put := {node} => {
+	let st := mk_style(2, false, false, false, false)
+	let patch := retentive_put_node(st, node, node)
+	patch == pair("KeepNode", node)
 }
