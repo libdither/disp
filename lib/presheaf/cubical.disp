@@ -1,0 +1,171 @@
+// ============================================================================
+// Model 7a: Arbitrary-Dimension De Morgan Cube Category `PSh(Cube)`
+// (`lib/presheaf/cubical.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `lib/presheaf.disp` over the arbitrary-dimension De Morgan
+// cube category `Cube` (`Dim = Nat`, formulas `I0, I1, Var, Rev, Meet, Join`):
+//   - Arbitrary-dimension De Morgan cubes (`Cube.Hom`, `Cube.face0/1`, `Cube.degen`,
+//     `Cube.rev_hom`, `Cube.conn_and`, `Cube.conn_or`, `Cube.diag`, `Cube.diag3`)
+//   - True opaque interval `Cube.I = y(1)`, discrete embedding `Cube.discrete`
+//   - Paths (`Cube.Path`), squares (`Cube.Square`), and axiom-free `Cube.funext`
+// See `lib/presheaf/cubical_kan.disp` for uniform Kan fibrancy (`KanType`, `hcomp`,
+// `trans`), `Glue` types, and computational univalence (`ua`, `ua_beta`), and
+// `lib/presheaf/cubical_s1.disp` for the arbitrary-dimension HIT circle `S1`.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../enum.disp"
+open use "../presheaf.disp"
+
+// ---- 1. De Morgan Interval Algebra (`Formula`) ----
+
+export Enum.new("Formula", Enum.fix({Self} => < I0, I1, Var : [Nat], Rev : [Self], Meet : [Self, Self], Join : [Self, Self] >))
+
+// ---- 2. Arbitrary-Dimension De Morgan Cube Category (`Cube`) ----
+
+impl Cube {
+	/// Arbitrary finite cube dimension `n : Nat` (0-points, 1-paths, 2-squares, 3-cubes, ...)
+	Dim : Type_0 := Nat
+
+	/// De Morgan reversal `1 - r` with endpoint & involution simplifications
+	rev_f : Formula -> Formula := {r} =>
+		match r {
+			I0 => Formula.I1,
+			I1 => Formula.I0,
+			Var(k) => Formula.Rev(Formula.Var(k)),
+			Rev(inner) => inner,
+			Meet(a, b) => Formula.Rev(Formula.Meet(a, b)),
+			Join(a, b) => Formula.Rev(Formula.Join(a, b))
+		}
+
+	/// De Morgan meet `r /\ s` with `I0`/`I1` simplifications
+	meet_f : Formula -> Formula -> Formula := {r, s} =>
+		match r {
+			I0 => Formula.I0,
+			I1 => s,
+			Var(k) => Formula.Meet(Formula.Var(k), s),
+			Rev(a) => Formula.Meet(Formula.Rev(a), s),
+			Meet(a, b) => Formula.Meet(Formula.Meet(a, b), s),
+			Join(a, b) => Formula.Meet(Formula.Join(a, b), s)
+		}
+
+	/// De Morgan join `r \/ s` with `I0`/`I1` simplifications
+	join_f : Formula -> Formula -> Formula := {r, s} =>
+		match r {
+			I0 => s,
+			I1 => Formula.I1,
+			Var(k) => Formula.Join(Formula.Var(k), s),
+			Rev(a) => Formula.Join(Formula.Rev(a), s),
+			Meet(a, b) => Formula.Join(Formula.Meet(a, b), s),
+			Join(a, b) => Formula.Join(Formula.Join(a, b), s)
+		}
+
+	/// Substitute interval variables in a De Morgan formula along `env : Nat -> Formula`
+	rec subst_f : Formula -> (Nat -> Formula) -> Formula := {r, env} =>
+		match r {
+			I0 => Formula.I0,
+			I1 => Formula.I1,
+			Var(k) => env(k),
+			Rev(a) => Cube.rev_f(Cube.subst_f(a, env)),
+			Meet(a, b) => Formula.Meet(Cube.subst_f(a, env), Cube.subst_f(b, env)),
+			Join(a, b) => Formula.Join(Cube.subst_f(a, env), Cube.subst_f(b, env))
+		}
+
+	/// Evaluate any De Morgan formula at a cube corner `b_env : Nat -> Bool`
+	rec eval_f : Formula -> (Nat -> Bool) -> Bool := {r, b_env} =>
+		match r {
+			I0 => false,
+			I1 => true,
+			Var(k) => b_env(k),
+			Rev(a) => not(Cube.eval_f(a, b_env)),
+			Meet(a, b) => Cube.eval_f(a, b_env) && Cube.eval_f(b, b_env),
+			Join(a, b) => Cube.eval_f(a, b_env) || Cube.eval_f(b, b_env)
+		}
+
+	/// Arbitrary-dimension cube morphism `m -> n`: assigns a De Morgan formula to each target axis
+	Hom : Nat -> Nat -> Type_0 := {_m, _n} => Nat -> Formula
+
+	/// Identity substitution `id(m) = (x0, x1, ..., x_{m-1})`
+	id : {m : Nat} -> Cube.Hom(m, m) :=> {k} => Formula.Var(k)
+
+	/// Composition `g . f` by De Morgan substitution
+	comp : {m : Nat, n : Nat, p : Nat} -> Cube.Hom(n, p) -> Cube.Hom(m, n) -> Cube.Hom(m, p) :=>
+		{g, f, k} => Cube.subst_f(g(k), f)
+
+	cat : Cat := pair(Nat, pair(Cube.Hom, pair(Cube.id, Cube.comp)))
+
+	/// Typed strict order `a < b` on `Nat`
+	rec lt_nat : Nat -> Nat -> Bool := {a, b} =>
+		if (is_zero(b)) { false }
+		else if (is_zero(a)) { true }
+		else { Cube.lt_nat(nat_pred(a), nat_pred(b)) }
+
+	/// Insert constant `c` (`I0` or `I1`) at axis `j`, shifting higher axes down
+	face_const : Formula -> Nat -> Nat -> Formula := {c, j, k} =>
+		if (is_zero(k)) {
+			if (is_zero(j)) { c } else { Formula.Var(0) }
+		}
+		else if (Cube.lt_nat(k, j)) { Formula.Var(k) }
+		else if (Cube.lt_nat(j, k)) { Formula.Var(nat_pred(k)) }
+		else { c }
+
+	/// Arbitrary-dimension face maps `face0(j)` (`x_j = 0`) and `face1(j)` (`x_j = 1`)
+	face0 : {m : Nat} -> Nat -> Cube.Hom(m, succ(m)) :=> {j} => Cube.face_const(Formula.I0, j)
+	face1 : {m : Nat} -> Nat -> Cube.Hom(m, succ(m)) :=> {j} => Cube.face_const(Formula.I1, j)
+
+	/// Arbitrary-dimension degeneracy dropping axis `j`
+	degen : {m : Nat} -> Nat -> Cube.Hom(succ(m), m) :=> {j, k} =>
+		if (Cube.lt_nat(k, j)) { Formula.Var(k) } else { Formula.Var(succ(k)) }
+
+	/// Standard 1D, 2D, 3D, and De Morgan cube morphisms
+	i0       : Cube.Hom(0, 1) := {_k} => Formula.I0
+	i1       : Cube.Hom(0, 1) := {_k} => Formula.I1
+	bot      : Cube.Hom(1, 2) := {k} => if (is_zero(k)) { Formula.Var(0) } else { Formula.I0 }
+	top      : Cube.Hom(1, 2) := {k} => if (is_zero(k)) { Formula.Var(0) } else { Formula.I1 }
+	left     : Cube.Hom(1, 2) := {k} => if (is_zero(k)) { Formula.I0 } else { Formula.Var(0) }
+	right    : Cube.Hom(1, 2) := {k} => if (is_zero(k)) { Formula.I1 } else { Formula.Var(0) }
+	diag     : Cube.Hom(1, 2) := {_k} => Formula.Var(0)
+	diag3    : Cube.Hom(1, 3) := {_k} => Formula.Var(0)
+	rev_hom  : Cube.Hom(1, 1) := {_k} => Formula.Rev(Formula.Var(0))
+	conn_and : Cube.Hom(2, 1) := {_k} => Formula.Meet(Formula.Var(0), Formula.Var(1))
+	conn_or  : Cube.Hom(2, 1) := {_k} => Formula.Join(Formula.Var(0), Formula.Var(1))
+
+	/// Cubical presheaves `PSh(Cube)`
+	PSh : Type_1 := PSh(Nat, Cube.Hom)
+
+	/// Real opaque De Morgan interval `I = y(1)` (cannot be case-split like `Bool`)
+	I : Cube.PSh := PSh.yoneda(Nat, Cube.Hom, Cube.comp, 1)
+
+	/// Embed any 0-truncated root `Type_0` into `PSh(Cube)`
+	discrete : Type_0 -> Cube.PSh := {A} => PSh.const(Nat, Cube.Hom, A)
+
+	/// Pointwise function presheaf `A -> B` in `PSh(Cube)` for any `A : Type_0`
+	Fun : Type_0 -> Cube.PSh -> Cube.PSh := {A, B} =>
+		pair({m} => A -> B.fst(m), {x, y, f, g, a} => B.snd(x, y, f, g(a)))
+
+	/// 1-Path in a cubical presheaf `X` from `a0` to `a1`
+	Path : {X : Cube.PSh} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {a0, a1} =>
+		Sigma(X.fst(1), {p} =>
+			Pair(Eq(X.snd(0, 1, Cube.i0, p), a0), Eq(X.snd(0, 1, Cube.i1, p), a1)))
+
+	/// Pointwise function path in `Cube.Fun(A, B)` (endpoints match on every `a : A`)
+	PathFun : {A : Type_0, B : Cube.PSh} -> (A -> B.fst(0)) -> (A -> B.fst(0)) -> Type_0 :=> {f, g} =>
+		Sigma(A -> B.fst(1), {p} =>
+			Pair({a : A} -> Eq(B.snd(0, 1, Cube.i0, p(a)), f(a)),
+				{a : A} -> Eq(B.snd(0, 1, Cube.i1, p(a)), g(a))))
+
+	/// **Axiom-Free Function Extensionality (`funext`)**: pointwise cubical paths yield a path of functions!
+	funext : {A : Type_0, B : Cube.PSh, f : A -> B.fst(0), g : A -> B.fst(0)} ->
+		({a : A} -> Cube.Path(B, f(a), g(a))) -> Cube.PathFun(A, B, f, g) :=>
+		{pw} => pair({a} => (pw(a)).fst, pair({a} => (pw(a)).snd.fst, {a} => (pw(a)).snd.snd))
+
+	/// 2-Path (Square) in `X` with 4 boundary 1-cubes `(bot, top, left, right)`
+	Square : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=>
+		{b, tp, l, r} =>
+			Sigma(X.fst(2), {sq} =>
+				Pair(
+					Pair(Eq(X.snd(1, 2, Cube.bot, sq), b), Eq(X.snd(1, 2, Cube.top, sq), tp)),
+					Pair(Eq(X.snd(1, 2, Cube.left, sq), l), Eq(X.snd(1, 2, Cube.right, sq), r))
+				))
+}

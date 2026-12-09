@@ -1,0 +1,106 @@
+// ============================================================================
+// Model 7: Full Cubical Type Theory inside `PSh(Cube)` — Test Suite
+// (`lib/tests/cubical.test.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every imported module is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../presheaf.disp"
+open use "../presheaf/cubical.disp"
+open use "../presheaf/cubical_kan.disp"
+open use "../presheaf/cubical_s1.disp"
+
+// ---- 7a. Arbitrary-Dimension De Morgan Cubes `PSh(Cube)` (`cubical.disp`) ----
+// De Morgan formula operations, face/degeneracy maps, reversal, and connections
+test Cube.comp(0, 1, 2, Cube.bot, Cube.i0)(0) = Formula.I0
+test Cube.comp(0, 1, 2, Cube.bot, Cube.i0)(1) = Formula.I0
+test Cube.comp(0, 1, 2, Cube.top, Cube.i1)(0) = Formula.I1
+test Cube.comp(0, 1, 2, Cube.top, Cube.i1)(1) = Formula.I1
+test Cube.comp(0, 1, 3, Cube.diag3, Cube.i1)(2) = Formula.I1
+test Cube.face0(1, 0)(0) = Formula.I0
+test Cube.face0(1, 0)(1) = Formula.Var(0)
+test Cube.face1(1, 1)(0) = Formula.Var(0)
+test Cube.face1(1, 1)(1) = Formula.I1
+test Cube.degen(1, 0)(0) = Formula.Var(1)
+test Cube.comp(1, 1, 1, Cube.rev_hom, Cube.rev_hom)(0) = Formula.Var(0)
+test Cube.eval_f(Cube.conn_and(0), {k} => is_zero(k)) = false
+test Cube.eval_f(Cube.conn_and(0), {_k} => true) = true
+test Cube.eval_f(Cube.conn_or(0), {k} => is_zero(k)) = true
+test Cube.eval_f(Cube.conn_or(0), {_k} => false) = false
+
+// Discrete embedding bridges root `Nat` into `PSh(Cube)`
+test (Cube.discrete(Nat)).snd(1, 2, Cube.diag, 99) = 99
+
+// Axiom-free Function Extensionality (`Cube.funext`): pointwise paths -> path of functions
+pw_bool_s1 := {b} => if (b) { S1.loop } else { S1.refl }
+fun_path := Cube.funext(Bool, S1.psh, {_b} => S1.base, {_b} => S1.base, pw_bool_s1)
+test (fun_path.fst)(true) = S1.z_one
+test (fun_path.fst)(false) = S1.z_zero
+
+// ---- 7b. Kan Fibrancy, `Glue` Types & Computational Univalence (`cubical_kan.disp`) ----
+// Uniform Kan composition on discrete types
+p7 := Kan.refl(Cube.discrete(Nat), Kan.discrete_ops(Nat), 7)
+test (Kan.trans(Cube.discrete(Nat), Kan.discrete_ops(Nat), 7, 7, 7, p7, p7)).fst = 7
+
+// Computational univalence (`Kan.ua` + `Kan.ua_beta`): transporting along `ua(not)` computes `not`!
+test Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, true) = false
+test Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, false) = true
+test Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.refl_bool, true) = true
+test Kan.transport_inv(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, false) = true
+test Kan.ua_beta(Kan.bool_psh, Kan.bool_psh, Kan.not_equiv, true) = qed
+// Univalence refutes UIP on the universe: `ua(not) != refl(Bool)`!
+test accepts(Eq(
+	Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, true),
+	Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.refl_bool, true)
+), qed) = false
+
+// Representation transport across `Pair(Nat, Bool) ~= Pair(Bool, Nat)` via `Kan.ua_swap` + `Kan.transport_fn`
+inc_fst := {p} => pair(succ(p.fst), p.snd)
+inc_swapped := Kan.transport_fn(
+	Cube.discrete(Pair(Nat, Bool)),
+	Cube.discrete(Pair(Bool, Nat)),
+	Kan.ua_swap(Nat, Bool),
+	inc_fst
+)
+test inc_swapped(pair(true, 41)) = pair(true, 42)
+
+// ---- 7c. Arbitrary-Dimension Higher Inductive Circle `S1 : Kan.Type` (`cubical_s1.disp`) ----
+// `S1` basepoint, fundamental paths, and `loop != refl` (UIP fails on `S1`!)
+test S1.base = qed
+test S1.refl.fst = pair(0, 0)
+test S1.loop.fst = pair(1, 0)
+test S1.loop_inv.fst = pair(0, 1)
+test accepts(Eq(S1.loop, S1.refl), qed) = false
+
+// Generic `Kan.trans` on `S1.kan_ops` computes `pi_1(S1) = Z`: `loop . loop = +2`, `loop . loop_inv = 0`!
+test S1.loop2.fst = pair(2, 0)
+test S1.z_norm(S1.loop_cancel.fst) = pair(0, 0)
+
+// 2-Cube faces + diagonal composition
+sq_11 := S1.mk_sq(S1.z_one, S1.z_one, S1.z_one)
+test (S1.psh).snd(1, 2, Cube.bot, sq_11) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.left, sq_11) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.right, sq_11) = pair(1, 0)
+test S1.z_norm((S1.psh).snd(1, 2, Cube.top, sq_11)) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.diag, sq_11) = pair(2, 0)
+
+// De Morgan reversal and connection `Cube.conn_and` pulled back on `S1.loop`
+test (S1.psh).snd(1, 1, Cube.rev_hom, S1.loop.fst) = pair(0, 1)
+conn_sq := (S1.psh).snd(2, 1, Cube.conn_and, S1.loop.fst)
+test (S1.psh).snd(1, 2, Cube.bot, conn_sq) = pair(0, 0)
+test (S1.psh).snd(1, 2, Cube.left, conn_sq) = pair(0, 0)
+test (S1.psh).snd(1, 2, Cube.right, conn_sq) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.top, conn_sq) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.diag, conn_sq) = pair(1, 0)
+
+// Genuine 3-Cube in `S1`: unit winding on all 3 axes (`diag3` computes `1 + 1 + 1 = 3`!)
+cube3 := S1.mk_higher({c} =>
+	pair(
+		nat_add(if (c(0)) { 1 } else { 0 },
+			nat_add(if (c(1)) { 1 } else { 0 }, if (c(2)) { 1 } else { 0 })),
+		0
+	)
+)
+test (S1.psh).snd(1, 3, Cube.diag3, cube3) = pair(3, 0)

@@ -1,0 +1,68 @@
+// ============================================================================
+// Model 4: Metric Presheaves `PSh(Nat, <=)` — Ultrametric Precision &
+// 1-Lipschitz Causal Stream Transducers (`lib/presheaf/metric.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Interprets `PSh(Nat, <=)` as ultrametric precision spaces:
+//   - Stage `k : Nat` = observation precision `k` (distinguishable up to `2^{-k}`)
+//   - Restriction `a <= b` forgets finer details beyond precision `a`
+//   - Natural transformations `PSh.Hom` are automatically 1-Lipschitz / causal
+//     (output at precision `k` depends ONLY on input up to precision `k`!)
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "trees.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+impl Metric {
+	/// Precision-indexed bit-stream: at stage `k`, carries `k+1` observable bits
+	BitStream : Trees.PSh := Trees.GStream(Bool)
+
+	/// Precision-indexed saturating `Nat`: at stage `k`, capped to `<= k`
+	let rec nat_min : Nat -> Nat -> Nat := {a, b} =>
+		if (is_zero(a)) { 0 }
+		else if (is_zero(b)) { 0 }
+		else { succ(nat_min(nat_pred(a), nat_pred(b))) }
+
+	let rec nat_min_le_r : {a : Nat, b : Nat} -> Eq(le_nat(nat_min(a, b), b), true) :=>
+		if (is_zero(a)) { qed }
+		else if (is_zero(b)) { qed }
+		else { nat_min_le_r(nat_pred(a), nat_pred(b)) }
+
+	CappedNat : Trees.PSh :=
+		pair(
+			{k} => Refine(Nat, {n} => le_nat(n, k)),
+			{a, _b, _le, n} => use_eq(nat_min_le_r(n, a), nat_min(n, a))
+		)
+
+	/// Example 1: Causal bitwise NOT transducer (`BitStream -> BitStream`)
+	rec flip_prefix : {k : Nat} -> Trees.prefix_ty(k, Bool) -> Trees.prefix_ty(k, Bool) :=>
+		if (is_zero(k)) { {b} => not(b) }
+		else { {p} => pair(not(p.fst), Metric.flip_prefix(nat_pred(k), p.snd)) }
+
+	rec flip_natural : {a : Nat, b : Nat, le : Eq(le_nat(a, b), true), xs : Trees.prefix_ty(b, Bool)} ->
+		Eq(Metric.flip_prefix(a, Trees.prefix_trunc(a, b, Bool, le, xs)),
+			Trees.prefix_trunc(a, b, Bool, le, Metric.flip_prefix(b, xs))) :=>
+		if (is_zero(a)) {
+			if (is_zero(b)) { qed } else { qed }
+		}
+		else if (is_zero(b)) { use_eq(le, qed) }
+		else { use_eq(Metric.flip_natural(nat_pred(a), nat_pred(b), le, xs.snd), qed) }
+
+	/// Verified 1-Lipschitz causal bit-flip natural transformation in `PSh(Metric)`!
+	flip_hom : PSh.Hom(Nat, Trees.Hom, Metric.BitStream, Metric.BitStream) :=
+		pair(Metric.flip_prefix, Metric.flip_natural)
+
+	/// Example 2: Strictly contractive 1-step causal delay transducer (`b0 :: xs`)
+	delay_prefix : Bool -> {k : Nat} -> Trees.prefix_ty(k, Bool) -> Trees.prefix_ty(k, Bool) :=
+		{b0, k, xs} =>
+			if (is_zero(k)) { b0 }
+			else { pair(b0, Trees.prefix_trunc(nat_pred(k), k, Bool, nat_le_step(nat_pred(k)), xs)) }
+
+	/// Example 3: Composing two causal 1-Lipschitz transducers via generic `PSh.comp_hom`!
+	flip_twice_hom : PSh.Hom(Nat, Trees.Hom, Metric.BitStream, Metric.BitStream) :=
+		PSh.comp_hom(Nat, Trees.Hom, Metric.BitStream, Metric.BitStream, Metric.BitStream,
+			Metric.flip_hom, Metric.flip_hom)
+}

@@ -1,0 +1,99 @@
+// ============================================================================
+// Model 6a: Monoidal Presheaves + Day Convolution — Strict Linear Resources
+// (`lib/presheaf/linear.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Instantiates `Day.tensor` (`(x)`) and `Day.wand` (`-o`) from `lib/presheaf.disp`
+// on the exact resource-count monoidal category `(Nat, eq_nat, 0, +)`:
+//   - `Linear.no_dup`:  `token(1) (x) token(1)` uninhabited at budget `1` (no contraction: `A |/- A (x) A`)
+//   - `Linear.no_drop`: `Day.unit` (`token(0)`) uninhabited at budget `1` (no weakening: `A |/- I`)
+//   - `Linear.combine_2`: `token(1) (x) token(1)` IS inhabited at exact budget `2`
+//   - `Linear.add_one_lolli` + `run_add_one`: linear implication `token(1) -o token(2)` via `Day`!
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+
+// ---- Decidable Nat equality + reflexivity, symmetry, transitivity, add congruence ----
+
+rec eq_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { is_zero(b) }
+	else if (is_zero(b)) { false }
+	else { eq_nat(nat_pred(a), nat_pred(b)) }
+
+rec eq_nat_refl : {n : Nat} -> Eq(eq_nat(n, n), true) :=>
+	if (is_zero(n)) { qed } else { eq_nat_refl(nat_pred(n)) }
+
+rec eq_nat_sym : {a : Nat, b : Nat} -> Eq(eq_nat(a, b), true) -> Eq(eq_nat(b, a), true) :=>
+	if (is_zero(a)) {
+		if (is_zero(b)) { {_e} => qed } else { {_e} => qed }
+	}
+	else if (is_zero(b)) { {_e} => qed }
+	else { {e} => eq_nat_sym(nat_pred(a), nat_pred(b), e) }
+
+rec eq_nat_trans : {a : Nat, b : Nat, c : Nat} ->
+	Eq(eq_nat(a, b), true) -> Eq(eq_nat(b, c), true) -> Eq(eq_nat(a, c), true) :=>
+	if (is_zero(a)) {
+		if (is_zero(b)) { {_e1, e2} => e2 } else { {_e1, _e2} => qed }
+	}
+	else if (is_zero(b)) { {_e1, _e2} => qed }
+	else if (is_zero(c)) { {_e1, _e2} => qed }
+	else { {e1, e2} => eq_nat_trans(nat_pred(a), nat_pred(b), nat_pred(c), e1, e2) }
+
+rec eq_nat_add_cong : {a1 : Nat, a2 : Nat, b1 : Nat, b2 : Nat} ->
+	Eq(eq_nat(a1, a2), true) -> Eq(eq_nat(b1, b2), true) ->
+	Eq(eq_nat(nat_add(a1, b1), nat_add(a2, b2)), true) :=>
+	if (is_zero(a1)) {
+		if (is_zero(a2)) { {_f, g} => g } else { {_f, _g} => qed }
+	}
+	else if (is_zero(a2)) { {_f, _g} => qed }
+	else { {f, g} => eq_nat_add_cong(nat_pred(a1), nat_pred(a2), b1, b2, f, g) }
+
+impl Linear {
+	Hom : Nat -> Nat -> Type_0 := {a, b} => Eq(eq_nat(a, b), true)
+	id : {n : Nat} -> Linear.Hom(n, n) :=> eq_nat_refl(n)
+	comp : {a : Nat, b : Nat, c : Nat} -> Linear.Hom(b, c) -> Linear.Hom(a, b) -> Linear.Hom(a, c) :=>
+		{g, f} => eq_nat_trans(a, b, c, f, g)
+
+	cat : Cat := Cat.poset(Nat, eq_nat, eq_nat_refl, eq_nat_trans)
+
+	PSh : Type_1 := PSh(Nat, Linear.Hom)
+
+	/// Exact linear resource owning precisely `k` tokens (`y(k)`)
+	token : Nat -> Linear.PSh := {k} => PSh.yoneda(Nat, Linear.Hom, Linear.comp, k)
+
+	/// Zero-token unit `I_Day = token(0)`
+	unit : Linear.PSh := Day.unit(Nat, Linear.Hom, Linear.comp, 0)
+
+	/// Linear tensor `X (x) Y` via generic `Day.tensor`
+	tensor : Linear.PSh -> Linear.PSh -> Linear.PSh :=
+		Day.tensor(Nat, Linear.Hom, Linear.comp, nat_add)
+
+	/// Linear implication `X -o Y` via generic `Day.wand`
+	lolli : Linear.PSh -> Linear.PSh -> Linear.PSh :=
+		Day.wand(Nat, Linear.Hom, eq_nat_refl, Linear.comp, nat_add, eq_nat_add_cong)
+
+	/// **No Weakening (Dropping) Theorem** (`A |/- I`): `Day.unit` is uninhabited at budget `1`!
+	no_drop : (Linear.unit).fst(1) -> Empty := {_e} => qed
+
+	/// **No Contraction (Duplication) Theorem** (`A |/- A (x) A`): `token(1) (x) token(1)` is uninhabited at budget `1`!
+	no_dup : (Linear.tensor(Linear.token(1), Linear.token(1))).fst(1) -> Empty := {w} => {
+		let (a, w1) := w
+		let (b, w2) := w1
+		let (eq_sum, tok_pair) := w2
+		let bad := eq_nat_trans(1, nat_add(a, b), 2, eq_sum, eq_nat_add_cong(a, 1, b, 1, tok_pair.fst, tok_pair.snd))
+		if (is_leaf(bad)) { qed } else { qed }
+	}
+
+	/// Combining two 1-tokens is inhabited at exact budget `2`!
+	combine_2 : (Linear.tensor(Linear.token(1), Linear.token(1))).fst(2) :=
+		pair(1, pair(1, pair(qed, pair(qed, qed))))
+
+	/// Example linear function at stage `1`: holds 1 token, consumes 1 more (`token(1) -o token(2)`)!
+	add_one_lolli : (Linear.lolli(Linear.token(1), Linear.token(2))).fst(1) :=
+		{a, d, h, tok1} => eq_nat_trans(d, succ(a), 2, h, tok1)
+
+	/// Applying `add_one_lolli` to a 1-token argument yields `token(2)` at stage `2`!
+	run_add_one : (Linear.token(2)).fst(2) :=
+		Linear.add_one_lolli(1, 2, qed, qed)
+}

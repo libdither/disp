@@ -1,6 +1,7 @@
 /// Unified Content-Addressed Graph Barrel (`src/graph/index.ts`).
 
 export * from "./types.js"
+export * from "./cst_codec.js"
 export * from "./store.js"
 export * from "./audit.js"
 export * from "./runtime.js"
