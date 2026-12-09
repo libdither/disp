@@ -144,6 +144,36 @@ raw let rec raw_rec_fields := {fs} =>
 		cons(pair(fnm, desc), raw_rec_fields(fs.tail))
 	}
 
+/// Unwrap nested `CApp` spine in `PreCir` to its head `CLit`, if any.
+raw let rec cir_head_lit := {c} => {
+	let (ctag, cpay) := c
+	if (ctag == "CApp") { let (cf, _) := cpay; cir_head_lit(cf) }
+	else if (ctag == "CLit") { pair("Some", cpay) }
+	else { pair("None", t) }
+}
+
+raw let is_schema_side := {env, merge_v, c, orig} => {
+	let (otag, opay) := orig
+	if (otag == "SumType") { true }
+	else if (otag == "Lam") { let (_, obody) := opay; obody.fst == "SumType" }
+	else if (c.fst == "CLit" && is_stem(c.snd)) {
+		let inner := stem_child(c.snd)
+		is_fork(inner) && (inner.fst == "RawSumSchema" || inner.fst == "TaggedSumSchema" || inner.fst == "EnumSchema")
+	} else if (c.fst == "CApp") {
+		let hl := cir_head_lit(c)
+		if (hl.fst != "Some") { false }
+		else if (hl.snd == merge_v) { true }
+		else {
+			let pfx := assoc_find(env_bindings(env), "Enum.prefix")
+			if (pfx.fst == "Some" && hl.snd == pfx.snd) { true }
+			else {
+				let em := assoc_find(env_bindings(env), "Enum.merge")
+				em.fst == "Some" && hl.snd == em.snd
+			}
+		}
+	} else { false }
+}
+
 // ---- 4. Core first-order expression elaborator (`elab_expr_go`)
 // `mode = 0`: elaborate one `FrontExpr` -> `Ok(pair(pre_cir, deps)) | Err(msg)`
 // `mode = 1`: elaborate `List(FrontExpr)` -> `Ok(pair(List(PreCir), deps)) | Err(msg)`
@@ -164,6 +194,18 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 		}
 		else if (tag == "Str") {
 			pair("Ok", pair(cir_lit(pay), deps))
+		}
+		else if (tag == "TagLit") {
+			let (full_nm, short_nm) := pay
+			let rm := env_rec_meta(env)
+			let h1 := assoc_find(rm, pair("__tagval__", full_nm))
+			if (h1.fst == "Some") {
+				pair("Ok", pair(cir_lit(h1.snd), deps))
+			} else {
+				let h2 := assoc_find(rm, pair("__tagval__", short_nm))
+				if (h2.fst == "Some") { pair("Ok", pair(cir_lit(h2.snd), deps)) }
+				else { pair("Ok", pair(cir_lit(short_nm), deps)) }
+			}
 		}
 		else if (tag == "Num") {
 			let z := elab_sugar_lookup(env, "zero")
@@ -193,7 +235,7 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 			if (hit.fst == "Some") {
 				pair("Ok", pair(cir_lit(hit.snd), cons(dep_read_sugar(pay, hit.snd), deps)))
 			} else {
-				pair("Err", "sugar target not in scope")
+				pair("Err", fo_append_e("sugar target not in scope: ", pay))
 			}
 		}
 		else if (tag == "App") {
@@ -287,12 +329,41 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 				elab_expr_go(0, env, bound, pair("If", pair(a_e, pair(b_e, pair("Var", "false")))), deps)
 			} else if (op == "||") {
 				elab_expr_go(0, env, bound, pair("If", pair(a_e, pair(pair("Var", "true"), b_e))), deps)
+			} else if (op == "+") {
+				let mh0 := elab_sugar_lookup(env, "enum_merge")
+				let mh := if (mh0.fst == "Some") { mh0 } else { assoc_find(env_bindings(env), "Enum.merge") }
+				if (mh.fst == "Some") {
+					let ra := elab_expr_go(0, env, bound, a_e, deps)
+					if (ra.fst != "Ok") { ra }
+					else {
+						let (ac, d1) := ra.snd
+						let rb := elab_expr_go(0, env, bound, b_e, d1)
+						if (rb.fst != "Ok") { rb }
+						else {
+							let (bc, d2) := rb.snd
+							let a_sc := is_schema_side(env, mh.snd, ac, a_e)
+							let b_sc := is_schema_side(env, mh.snd, bc, b_e)
+							if (a_sc && b_sc) {
+								pair("Ok", pair(cir_app(cir_app(cir_lit(mh.snd), ac), bc), d2))
+							} else if (a_sc || b_sc) {
+								pair("Err", "cannot combine an enum/effect schema with a non-schema using '+'")
+							} else {
+								let eh := elab_sugar_lookup(env, "Either")
+								if (eh.fst != "Some") { pair("Err", "sugar target not in scope: Either") }
+								else {
+									let d3 := cons(dep_read_sugar("Either", eh.snd), d2)
+									pair("Ok", pair(cir_app(cir_app(cir_lit(eh.snd), ac), bc), d3))
+								}
+							}
+						}
+					}
+				} else {
+					elab_expr_go(0, env, bound, pair("App", pair(pair("App", pair(pair("Sugar", "Either"), a_e)), b_e)), deps)
+				}
+			} else if (op == "*") {
+				elab_expr_go(0, env, bound, pair("App", pair(pair("App", pair(pair("Sugar", "Pair"), a_e)), b_e)), deps)
 			} else {
-				let op_fn :=
-					if (op == "+") { "add" }
-					else if (op == "-") { "sub" }
-					else if (op == "*") { "mul" }
-					else { op }
+				let op_fn := if (op == "-") { "sub" } else { op }
 				elab_expr_go(0, env, bound, pair("App", pair(pair("App", pair(pair("Var", op_fn), a_e)), b_e)), deps)
 			}
 		}
@@ -340,8 +411,22 @@ raw let rec elab_expr_go := {mode, env, bound, node, deps} =>
 						let (v_tree, dep_ev) := dot_hit.snd
 						pair("Ok", pair(cir_lit(v_tree), cons(dep_ev, deps)))
 					} else {
-						// Dot-method call `recv.fld` -> `fld(recv)` (e.g. `xs.is_nil`, `xs.head`, `xs.tail`)
-						elab_expr_go(0, env, bound, pair("App", pair(pair("Var", fld), recv_e)), deps)
+						// Dot-method call `recv.fld`: top-level fn first, then `__method__` metadata (`Record.new`/`impl`), else `Var(fld)`.
+						let top_fn := assoc_find(env_bindings(env), fld)
+						if (top_fn.fst == "Some") {
+							let rr := elab_expr_go(0, env, bound, recv_e, cons(dep_read_bind(fld, top_fn.snd), deps))
+							if (rr.fst != "Ok") { rr }
+							else { let (rc, d1) := rr.snd; pair("Ok", pair(cir_app(cir_lit(top_fn.snd), rc), d1)) }
+						} else {
+							let meth_hit := assoc_find(env_rec_meta(env), pair("__method__", fld))
+							if (meth_hit.fst == "Some") {
+								let rr := elab_expr_go(0, env, bound, recv_e, deps)
+								if (rr.fst != "Ok") { rr }
+								else { let (rc, d1) := rr.snd; pair("Ok", pair(cir_app(cir_lit(meth_hit.snd), rc), d1)) }
+							} else {
+								elab_expr_go(0, env, bound, pair("App", pair(pair("Var", fld), recv_e)), deps)
+							}
+						}
 					}
 				}
 			}
