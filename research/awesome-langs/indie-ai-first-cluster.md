@@ -60,7 +60,7 @@ tiny. **That scoping is the lesson**: it is why Verity can actually finish proof
 
 - **`TRUST_ASSUMPTIONS.md` + `AXIOMS.md` as maintained, CI-enforced artifacts**
   (Verity). disp's trust boundary lives across FOUNDATIONS, `TYPE_SYSTEM.typ`, and
-  `lib/kernel/` soundness suites; making it a checked file is cheap and forces honesty. Pairs with
+  `core/kernel.test.disp` and `core/verify.sh` soundness suites; making it a checked file is cheap and forces honesty. Pairs with
   [MM0](metamath-zero.md)'s axiom-ledger idea and [Thermite](thermite.md)'s audit manifest.
 - **Verification-status dashboards regenerated from the codebase** (Verity's
   `docs/VERIFICATION_STATUS.md`) — disp's test and soundness suites could produce the analogous

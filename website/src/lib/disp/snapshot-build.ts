@@ -29,11 +29,10 @@ import {
 
 // One parseProgram call per module (separate root programs sidestep any
 // open-collision semantics between them; the session's module cache is what
-// accumulates). The two kernel barrels are the self-verification cost; the
-// rest cache-hit their way through in seconds. The main kernel is
-// core/kernel.disp via lib/surface.disp (warm so playground users get it instantly); the archived live
-// kernel plus its std/nat stay warm because the playground's examples still
-// teach that surface; the claim layer the Learn page runs is warmed last.
+// accumulates). The verified core (`core/kernel.disp` via `lib/surface.disp`)
+// and standard library (`lib/std.disp`) are warmed first under strict
+// `core/kernel.lock.json` provenance; the claim/stream layer used by Learn
+// and Lenses is warmed last.
 const WARMUP = [
   'open use "../surface.disp"\n',
   'open use "../cmp.disp"\n',
@@ -42,11 +41,9 @@ const WARMUP = [
   'open use "../nat.disp"\n',
   'open use "../list.disp"\n',
   'open use "../std.disp"\n',
-  'open use "../../archive/live-kernel/kernel/prelude.disp"\n',
-  'open use "../../archive/live-kernel/std/nat.disp"\n',
-  'open use raw "../prelude.disp" {}\n',
+  'open use raw "../prelude.disp"\n',
   'open use raw "../verdict.disp"\nopen use raw "../stream.disp"\nopen use raw "../trees.disp"\nopen use raw "../claim.disp"\n',
-  'open use raw "../claim.disp" {}\nopen use raw "fixtures.disp" {}\nopen use raw "../../IDEAS.disp" {}\n'
+  'open use raw "fixtures.disp"\nopen use raw "../../IDEAS.disp"\n'
 ]
 
 const asTree = (s: RustEagerBrowserSession): Session<Tree> => s as unknown as Session<Tree>

@@ -1,7 +1,7 @@
 // Playground presets — real files in examples/ at the repo root, one per
 // manifest entry below (the dropdown, in order; the FIRST entry is the
 // buffer's initial doc). Their `use` paths are written for the playground's
-// scratch residence (/lib/tests/playground.disp): "../kernel/…", never
+// scratch residence (/lib/tests/playground.disp): "../std.disp", never
 // "../lib/…" — the driver-run examples in the same folder (hello.disp,
 // echo.disp) use the repo-relative convention and are deliberately NOT
 // listed here.
@@ -36,18 +36,12 @@ export const manifest = [
     label: 'Walkthrough — a type system from scratch (no kernel)',
     kernel: false
   },
-  {
-    id: 'walkthrough-presentation',
-    file: 'walkthrough (presentation).disp',
-    label: 'Walkthrough — presentation script (comments only)',
-    kernel: false
-  },
   { id: 'lenses', file: 'lenses.disp', label: 'Lenses — claims, checkers, and Löb (no kernel)', kernel: false },
   { id: 'welcome', file: 'welcome.disp', label: 'Welcome tour', kernel: true },
   { id: 'trees', file: 'trees.disp', label: 'Raw tree calculus (no kernel — instant)', kernel: false, landing: true },
   { id: 'typesystem', file: 'typesystem.disp', label: 'Build a type system from scratch', kernel: false },
-  { id: 'records', file: 'records.disp', label: 'Records & derived fields', kernel: true, landing: true },
-  { id: 'proofs', file: 'proofs.disp', label: 'Proofs & hypotheses', kernel: true, landing: true },
+  { id: 'records', file: 'records.disp', label: 'Records, sums & effects', kernel: true, landing: true },
+  { id: 'proofs', file: 'proofs.disp', label: 'Proofs, induction & opacity', kernel: true, landing: true },
   { id: 'universe', file: 'universe.disp', label: 'Who checks the types?', kernel: true, landing: true },
   { id: 'hello', file: 'hello-card.disp', label: 'Hello (landing card)', kernel: true, landing: true }
 ]

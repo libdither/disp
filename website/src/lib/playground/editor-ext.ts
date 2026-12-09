@@ -59,8 +59,8 @@ export interface BufferIndex {
   tests: BufferTest[]
 }
 
-const DEF_RE = /^(?:(let|guard\(.*?\)|sig|base)\s+)?([A-Za-z_][\w']*)\s*(?::(?!=)\s*(.*?)\s*)?:=>?\s*(.*)$/
-const IGNORE_DEF = new Set(['open', 'use', 'test', 'if', 'then', 'else', 'match', 'given'])
+const DEF_RE = /^(?:((?:(?:raw|let|rec|data|record|guard\(.*?\))\s+)+))?([A-Za-z_][\w']*(?:\.[A-Za-z_][\w']*)?)\s*(?::(?::|(?!=))\s*(.*?)\s*)?:=>?\s*(.*)$/
+const IGNORE_DEF = new Set(['open', 'use', 'test', 'if', 'then', 'else', 'match', 'given', 'impl', 'export'])
 
 function paramsFrom(rest: string): string[] | undefined {
   const fixed = rest.match(/^fix\s*\(\s*\{([^}]*)\}/)
@@ -207,12 +207,12 @@ export function indexBuffer(doc: Text): BufferIndex {
 
 const SNIPPETS = [
   snippetCompletion('test ${lhs} = ${rhs}', { label: 'test', detail: 'an equation', type: 'keyword', boost: 6 }),
-  snippetCompletion('if ${cond} then ${a} else ${b}', { label: 'if', detail: 'if … then … else', type: 'keyword', boost: 3 }),
+  snippetCompletion('if (${cond}) { ${a} } else { ${b} }', { label: 'if', detail: 'if (cond) { a } else { b }', type: 'keyword', boost: 3 }),
   snippetCompletion('{${x}} => ${body}', { label: 'lambda', detail: '{x} => body', type: 'keyword' }),
-  snippetCompletion('fix({self, ${x}} => ${body})', { label: 'fix', detail: 'recursion', type: 'keyword', boost: 2 }),
-  snippetCompletion('open use "${../prelude.disp}" {}', { label: 'open use', detail: 'bring a file into scope', type: 'keyword' }),
+  snippetCompletion('rec ${name} : ${Type} := {${x}} => ${body}', { label: 'rec', detail: 'recursive definition', type: 'keyword', boost: 2 }),
+  snippetCompletion('open use "${../std.disp}"', { label: 'open use', detail: 'bring a module into scope', type: 'keyword' }),
   snippetCompletion('let ${name} := ${value}', { label: 'let', detail: 'private definition', type: 'keyword' }),
-  snippetCompletion('match ${value} {\n\t${Case} ${x} => ${body}\n}', { label: 'match', detail: 'on a sum type', type: 'keyword' })
+  snippetCompletion('match ${value} {\n\t${Case}(${x}) => ${body}\n}', { label: 'match', detail: 'on a sum type', type: 'keyword' })
 ]
 const LEAF_OPTION: Completion = { label: 't', type: 'constant', detail: 'the leaf', boost: -5 }
 

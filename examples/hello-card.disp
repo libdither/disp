@@ -1,14 +1,15 @@
 // Disp web editor recompiles as you type
-open use "../../archive/live-kernel/kernel/prelude.disp"
-open use "../../archive/live-kernel/std/nat.disp"
+open use "../std.disp"
 
-quadruple : Nat -> Nat := {n} => double(double(n))
+quadruple : Nat -> Nat := {n} => Nat.dbl(Nat.dbl(n))
 
 test quadruple(3) = 12
-test double(quadruple(2)) = 16
+test Nat.dbl(quadruple(2)) = 16
 
-// Types are predicates — apply one to check data:
-test Nat(5) = Ok(true)
+// Types are predicates — apply one to check data, or ask `why` for functions:
+test Nat(5) = true
+test why(Nat -> Nat, quadruple) = true
 
-// Proofs run too: an equation's only inhabitant is the leaf.
-test Eq(Nat, double(2), 4)(refl) = Ok(true)
+// Proofs run too: an equation's inhabitant is `qed` (an alias for the leaf `t`).
+dbl_two : Eq(Nat.dbl(2), 4) := qed
+test dbl_two = qed

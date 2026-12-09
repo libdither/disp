@@ -48,8 +48,8 @@ test Point.new{ y := 4, x := 3 } = Point.new(3, 4)
 data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
 shape_size : Shape -> Nat := {s} =>
 	match s {
-		Circle r => r
-		Rect w h => Nat.add(w, h)
+		Circle(r) => r
+		Rect(w, h) => Nat.add(w, h)
 	}
 test shape_size(Circle(5)) = 5
 test shape_size(Rect(3, 4)) = 7
@@ -58,7 +58,7 @@ test shape_size(Rect(3, 4)) = 7
 safe_head : {xs : List(Nat)} -> Option(Nat) :=>
 	if (xs.is_nil) { None } else { Some(xs.head) }
 head_or_zero : List(Nat) -> Nat := {xs} =>
-	if let Some x = safe_head(xs) { x } else { 0 }
+	if let Some(x) = safe_head(xs) { x } else { 0 }
 test head_or_zero([10, 20]) = 10
 test head_or_zero([]) = 0
 
@@ -85,8 +85,8 @@ test inc_pos(0) = 1
 
 // A dependent function's return type can depend on its runtime argument:
 zero_or_nat : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } :=>
-	if (is_zero(n)) { t } else { n }
-test zero_or_nat(0) = t
+	if (is_zero(n)) { unit } else { n }
+test zero_or_nat(0) = unit
 test zero_or_nat(4) = 4
 
 //@ types-totality
@@ -96,41 +96,44 @@ rec is_even : Nat -> Bool := {n} =>
 test is_even(4) = true
 test is_even(3) = false
 
-// Non-structural recursion (like halving) opts into `PartialFn`:
-rec log2_floor : PartialFn(Nat, Nat) := {n} =>
-	if (is_zero(n)) { 0 }
-	else if (is_zero(nat_pred(n))) { 0 }
-	else { succ(log2_floor((Nat.halve : Nat -> Nat)(n))) }
-test log2_floor(8) = 3
+// Non-structural recursion (like halving) takes an explicit `fuel : Nat` via `PartialFn`:
+rec log2_go : PartialFn(Nat, Nat) := {fuel, n} =>
+	if (is_zero(fuel)) { pair(false, unit) }
+	else if (is_zero(n) || is_zero(nat_pred(n))) { pair(true, 0) }
+	else {
+		let r := log2_go(nat_pred(fuel), (Nat.halve : Nat -> Nat)(n))
+		if (r.fst) { pair(true, succ(r.snd)) } else { r }
+	}
+test log2_go(8, 8) = pair(true, 3)
 
 //@ types-poly
-// Explicit type parameter: caller passes the type.
+// Explicit type parameter: caller passes the type, and the kernel seals `x`
+// behind an opacity barrier so polymorphic code cannot inspect its tree shape.
 id_val : {A : Type} -> A -> A := {_A, x} => x
 test id_val(Nat, 7) = 7
 
 // Erased implicit parameters (`[A, B] -> ...`): caller passes only values.
-// Because A and B are opaque, the kernel rejects peeking at their tree shapes.
 swap_pair : [A, B] -> Pair(A, B) -> Pair(B, A) := {p} => pair(p.snd, p.fst)
 test swap_pair(pair(1, true)) = pair(true, 1)
 
 //@ proofs
-// `Eq(a, b)` is inhabited by `t` when both sides reduce to the same tree.
-two_plus_two : Eq(Nat.add(2, 2), 4) := t
-not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => t
+// `Eq(a, b)` is inhabited by `qed` (an alias for the leaf `t`) when both sides reduce equal.
+two_plus_two : Eq(Nat.add(2, 2), 4) := qed
+not_not : {b : Bool} -> Eq(not(not(b)), b) := {_b} => qed
 
 // Induction is just structural recursion: recursing on `nat_pred(n)` supplies
 // the induction hypothesis for `n - 1`.
 rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
-	if (is_zero(n)) { t } else { add_zero_r(nat_pred(n)) }
-test add_zero_r(5) = t
+	if (is_zero(n)) { qed } else { add_zero_r(nat_pred(n)) }
+test add_zero_r(5) = qed
 
 // Reuse a proved lemma with `as(T, pf)` (memoized cut) and `seq(step, rest)`
-// (forces a lemma returning `t` so eager `K` cannot drop it):
+// (forces a lemma returning `qed` so eager `K` cannot drop it):
 // First call strips the outer `+ 0`; second strips the inner `+ 0`.
 let T_add0 := {n : Nat} -> Eq(Nat.add(n, 0), n)
 add_zero_twice : {n : Nat} -> Eq(Nat.add(Nat.add(n, 0), 0), n) :=>
 	seq(as(T_add0, add_zero_r)(Nat.add(n, 0)), as(T_add0, add_zero_r)(n))
-test add_zero_twice(5) = t
+test add_zero_twice(5) = qed
 
 //@ verified-opt
 // 1. Write the obvious spec and lock it behind a pointwise-equivalence guard:
@@ -144,7 +147,7 @@ let rec len_fast : List(Nat) -> Nat := {xs} =>
 
 // 3. Prove `len_fast(xs) == len_spec(xs)` for every list and swap it in place:
 let rec pf_len := {xs} =>
-	if (xs.is_nil) { t } else { pf_len(xs.tail) }
+	if (xs.is_nil) { qed } else { pf_len(xs.tail) }
 my_len := { new := len_fast; proof := pf_len }
 
 test my_len([1, 2, 3, 4]) = 4

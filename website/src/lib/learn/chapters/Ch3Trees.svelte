@@ -133,9 +133,9 @@
   <p>
     This matters constantly in practice: every <code>test</code>, every <code>==</code> comparison,
     and every definitional equality check inside the type checker reduces to an instant ID check
-    once both sides finish evaluating. And because all five evaluator backends share one ABI and are
-    cross-checked byte for byte, the TypeScript and Rust runtimes are pure accelerators for the
-    in-language rules — never a separate semantics.
+    once both sides finish evaluating. And because all seven registered evaluator backends share one
+    ABI and are cross-checked byte for byte, the TypeScript and Rust runtimes are pure accelerators
+    for the in-language rules — never a separate semantics.
   </p>
   <Aside title="Want to build algorithms from scratch in raw trees?">
     <p>

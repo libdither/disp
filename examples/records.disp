@@ -1,18 +1,31 @@
-open use "../../archive/live-kernel/kernel/prelude.disp"
-open use "../../archive/live-kernel/std/nat.disp"
+open use "../std.disp"
 
-// A record type with a DERIVED field: b's recipe runs during the check.
-let TDs := { a : Nat, b := double(a) }
+// Records compile to nested pairs; field names exist only at compile time.
+export Record.new("Point") {
+	x : Nat
+	y : Nat
+}
 
-test TDs { a := 2; b := 4 } = Ok(true)
-test TDs { a := 2; b := 5 } = Ok(false)   // ran double 2, compared, rejected
+let p := Point.new(3, 4)
+test p.x = 3
+test p.with_y(10) = Point.new{ y := 10, x := 3 }
 
-// Records project by name; projection is just application of an accessor:
-let p := { a := 3; b := 6 }
-test p.a = 3
-test (({r} => r.x) == ({r} => r(acc("x")))) = true
+// Algebraic sum types (`data`) and pattern matching (`match`):
+data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
+area_proxy : Shape -> Nat := {s} =>
+	match s {
+		Circle(r) => Nat.dbl(r)
+		Rect(w, h) => Nat.mul(w, h)
+	}
+test area_proxy(Circle(5)) = 10
+test area_proxy(Rect(3, 4)) = 12
 
-// Surface record-type literals ARE the library telescope former:
-let Point := { x : Nat, y : Nat }
-let PointCells := Telescope(t(proj_cell("x", Nat), {_x} => t(proj_cell("y", Nat), {_y} => t)))
-test (Point == PointCells) = true
+// Algebraic effects (`Early`) unify `let?`, `unless`, and scoped `return`:
+sub_twice : Nat -> Nat -> Nat -> Option(Nat) := {a, b, c} =>
+	Early.run({
+		x <- Early.unwrap(Nat.checked_sub(a, b), None)
+		y <- Early.unwrap(Nat.checked_sub(x, c), None)
+		Eff.pure(Some(y))
+	})
+test sub_twice(10, 3, 2) = Some(5)
+test sub_twice(4, 7, 1) = None

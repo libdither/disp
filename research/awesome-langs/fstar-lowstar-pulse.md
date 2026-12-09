@@ -41,8 +41,7 @@ disp's GOALS is this pipeline with the middle step automated.
 
 **SMT as the automation layer.** F* proved that "dependent types + an SMT solver
 doing the boring parts" is the ergonomically viable point in the design space —
-the reason F* is usable where Coq/[Agda](agda-cubical.md) are not. disp's kernel (`lib/kernel/`) checks by *running*
-(types are predicates/evaluator-maps, checking is application); F* checks by *encoding to SMT*.
+the reason F* is usable where Coq/[Agda](agda-cubical.md) are not. disp's core (`core/kernel.disp`) checks by *running* predicates and verifying effect-tree proofs; F* checks by *encoding to SMT*.
 These are different bets about where automation comes from, and F*'s has a
 15-year track record.
 
@@ -77,7 +76,7 @@ evidence that G5 is being attacked from the F* side too.
   cleanly, and how you know the extraction is faithful).
 - **SMT as a *component*, not a philosophy.** disp's kernel checks by running, but
   nothing stops an untrusted SMT-backed tactic from *proposing* a rewrite that the
-  small trusted kernel (`lib/kernel/`) then re-validates. F* shows how much mileage SMT
+  tiny verified core (`core/kernel.disp`) then re-validates. F* shows how much mileage SMT
   gives; disp's architecture lets it stay untrusted.
 
 ## Where disp differs
@@ -91,8 +90,8 @@ F* is the *ergonomic* answer and disp is the *automated* one. Concretely:
   `evaluators/wasm-eval/flywheel/` searches Wasm-0/1 implementations against kernel
   proofs and calibrated cost).
 - F*'s equality is SMT-fragment equality. disp pairs hash-consed structural
-  conversion with observational and cubical `Path` (`lib/kernel/formers/path.disp`,
-  `lib/ext/cubical.disp`) and kernel-certified morphism theorems (`lib/wasm/proofs.disp`),
+  conversion with observational/endpoint paths (`lib/eq.disp`,
+  `lib/cubical.disp`) and kernel-certified morphism theorems (`lib/wasm/proofs.disp`),
   precisely so an optimizer (not a human) can compose and certify rewrites.
 
 ## Verdict

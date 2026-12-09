@@ -10,7 +10,9 @@ on:
       - 'website/**'
       # the landing page's comparison section is built from the survey files
       - 'research/awesome-langs/**'
+      - 'core/**'
       - 'lib/**'
+      - 'examples/**'
       - 'archive/live-kernel/**'
       - 'src/**'
       # the repo's own HTML pages and the files they load, served under /repo/
@@ -19,6 +21,7 @@ on:
       - 'evaluators/*/player/**'
       - 'research/linear-ic-net/player/**'
       - 'research/linear-ic-net/table-player/**'
+      - 'research/spacetime-wiring/**'
       - 'research/interaction-combinator/*.js'
       - 'research/STREAM_TYPES_ONTOLOGY.md'
       # compiled Typst specifications served under /docs/ (website/scripts/build-pdfs.mts)

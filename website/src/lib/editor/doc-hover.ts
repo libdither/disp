@@ -5,19 +5,22 @@ import { StateEffect, StateField, type Text } from '@codemirror/state'
 
 interface DefDoc {
   sig: string | null
+  colon: ':' | '::'
   comment: string[]
 }
 
 const IDENT = /[A-Za-z_][A-Za-z0-9_']*/g
 
-/// The definition of `name` at the top level of `doc`: its signature (if annotated) and leading comments.
+/// The definition of `name` at the top level (or inside `impl`) of `doc`: its signature and leading comments.
 export function findDef(doc: Text, name: string): DefDoc | null {
-  const head = new RegExp(`^(?:rec\\s+)?${name.replace(/'/g, "\\'")}\\s*(::|:=|:)`)
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const head = new RegExp(`^\\s*(?:(?:raw|let|rec|data|record|guard\\([^)]*\\))\\s+)*(?:[A-Za-z_][\\w']*\\.)?${esc}\\s*(::|:=|:)`)
   for (let n = 1; n <= doc.lines; n++) {
     const text = doc.line(n).text
     const m = head.exec(text)
     if (!m) continue
     let sig: string | null = null
+    const colon: ':' | '::' = m[1] === '::' ? '::' : ':'
     if (m[1] !== ':=') {
       const rest = text.slice(m.index + m[0].length)
       const end = rest.search(/:=>?/)
@@ -29,7 +32,7 @@ export function findDef(doc: Text, name: string): DefDoc | null {
       if (!c.startsWith('//') || c.startsWith('// ----')) break
       comment.unshift(c.replace(/^\/\/\/?\s?/, ''))
     }
-    return { sig, comment }
+    return { sig, colon, comment }
   }
   return null
 }
@@ -56,7 +59,7 @@ function docTipAt(doc: Text, pos: number): Tooltip | null {
         dom.className = 'disp-doc-hover'
         const sig = document.createElement('div')
         sig.className = 'disp-doc-sig'
-        sig.textContent = def.sig ? `${name} : ${def.sig}` : name
+        sig.textContent = def.sig ? `${name} ${def.colon} ${def.sig}` : name
         dom.appendChild(sig)
         if (def.comment.length) {
           const body = document.createElement('div')

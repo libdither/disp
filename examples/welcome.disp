@@ -1,35 +1,35 @@
 // Welcome to the disp playground.
-// This is the real compiler — the same elaborator and kernel that run in CI —
-// compiled to WebAssembly, running entirely in your tab.
+// This is the real compiler — the same elaborator and Lean/Rocq-verified core
+// kernel (`core/kernel.disp`) that run in CI — compiled to WebAssembly.
 //
 // ▶ Run file (Ctrl/⌘-Enter) runs everything; with "live" on, edits re-check
-//   as you type. The kernel arrives precompiled (restored in seconds);
-//   "Verify from source" re-elaborates and SELF-VERIFIES it (~a minute) —
-//   you are watching the type system check itself.
+//   as you type. The verified kernel arrives precompiled (restored in seconds);
+//   "Verify from source" re-elaborates and checks it from scratch in your tab.
 // ▶ Run to cursor (Shift-Enter) elaborates the file up to the line you're on.
 
-open use "../../archive/live-kernel/kernel/prelude.disp"   // the type system (checked + cached)
-open use "../../archive/live-kernel/std/nat.disp"      // double, pred
+open use "../std.disp"   // verified core kernel + standard library
 
 // Results render inline, notebook-style: a definition shows its reduced
 // value under its line, a test shows its verdict.
-answer := double(21)
+answer := Nat.dbl(21)
 
-// A test passes when both sides reduce to the identical tree:
-test double(2) = 4
+// A test passes when both sides reduce to the identical hash-consed tree:
+test Nat.dbl(2) = 4
 
-// Types are predicates — to check data, apply the type:
-test Nat(3) = Ok(true)
-test Nat(t(t(t))) = Ok(false)   // not a numeral-shaped tree
+// Data types are ordinary predicates — apply one directly:
+test Nat(3) = true
+test Nat(t(t(t))) = false   // not a numeral-shaped tree
 
-// Functions are checked by minting a hypothesis (a promise of a Nat),
-// running the body on it, and watching what comes out:
-quadruple : Nat -> Nat := {n} => double(double(n))
+// Functions are verified symbolically by the 471-line core kernel:
+quadruple : Nat -> Nat := {n} => Nat.dbl(Nat.dbl(n))
 test quadruple(3) = 12
+test why(Nat -> Nat, quadruple) = true
 
-// Proving is running. An equation's only proof value is the leaf itself:
-test refl = t
-test Eq(Nat, double(2), 4)(refl) = Ok(true)
+// Proving is running. An equation is witnessed by `qed` (the leaf `t`):
+test qed = t
+dbl_two : Eq(Nat.dbl(2), 4) := qed
+test why(Eq(Nat.dbl(2), 4), qed) = true
 
-// The universe passes its own checker:
-test param_apply(Type, Type) = Ok(true)
+// Stratified cumulative universes: Type_0 lives inside Type_1 (never itself):
+test why(Type_1, Type_0) = true
+test why(Type_0, Type_0) = false
