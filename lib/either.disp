@@ -6,7 +6,7 @@ open use "monad.disp"
 open use "option.disp"
 open use "result.disp"
 
-export Enum.poly("Either", {L, R} => <
+export Enum.new("Either", {L, R} => <
 	Left : [L]
 	Right : [R]
 >)

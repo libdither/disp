@@ -969,17 +969,25 @@ function collectTopLevel(items: RecMember[], ctx: AnalyzerCtx) {
         ctx.aliases.set(it.name, { params, body })
       }
     } else if (it.tag === 'export' && it.expr.tag === 'app') {
-      // Collect `export Enum.poly("Name", {A, B} => < Tag : [A], ... >)`
+      // Collect `export Enum.new/idx/with_tags/poly/poly_rec("Name", {A, B} => [Enum.fix({Self} =>)] < Tag : [A], ... >)`
       const { head, args } = peelApp(it.expr)
       if (head.tag === 'proj' && head.target.tag === 'var' && head.target.name === 'Enum') {
-        const nameArg = args[0]
-        const specArg = args[1]
+        const isWithTags = head.field === 'with_tags'
+        const nameArg = isWithTags ? args[1] : args[0]
+        const specArg = isWithTags ? args[2] : args[1]
         if (nameArg?.tag === 'str' && specArg) {
           const typeParams: string[] = []
           let sum = specArg
           if (sum.tag === 'binder' && sum.fat) {
             for (const p of sum.params) if (p.name) typeParams.push(p.name)
             sum = sum.body
+          }
+          if (sum.tag === 'app') {
+            const inner = peelApp(sum)
+            if (inner.head.tag === 'proj' && inner.head.target.tag === 'var' && inner.head.target.name === 'Enum' && inner.head.field === 'fix' && inner.args[0]) {
+              sum = inner.args[0]
+              if (sum.tag === 'binder' && sum.fat) sum = sum.body
+            }
           }
           if (sum.tag === 'sumType') {
             for (const vr of sum.variants) {

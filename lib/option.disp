@@ -9,7 +9,7 @@ open use "monad.disp"
 raw open use raw "prelude.disp"
 raw open use raw "enum.disp"
 
-raw export Enum.poly("Option", {A} => <
+raw export Enum.new("Option", {A} => <
 	None
 	Some : [A]
 >)
