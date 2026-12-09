@@ -1,0 +1,347 @@
+/// Shared types and declarative metadata for `/status` and `/status/numbers`.
+
+export type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
+export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5'
+export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'web' | 'startup' | 'trust'
+export type FrontierPlotId = 'd1-ss' | 'd1-sm' | 'd2-web' | 'd5-ver'
+
+export type EvidenceRef =
+  | {
+      kind: 'external'
+      label: string
+      url: string
+      taskUrl?: string
+    }
+  | {
+      kind: 'local'
+      label: string
+      cellId: string
+      sourceFile?: string
+    }
+
+export interface QualityDef {
+  id: QualityId
+  label: string
+  short: string
+  question: string
+  unitHint: string
+  explainer: string
+  defaultPlot: FrontierPlotId
+  feeds: string
+}
+
+export interface QualityScore {
+  score: number | null
+  rawValue: number | null
+  headline: string
+  subline?: string
+  tasksCount: number
+  lowerBetter?: boolean
+}
+
+export interface DomainMeta {
+  id: string
+  short: string
+  label: string
+  status: 'active' | 'deferred'
+  dims: number | null
+  axes: string
+  plain: string
+  source: string
+  sourceUrl?: string
+}
+
+export interface BenchmarkTaskMeta {
+  id: string
+  domain: DomainId
+  key: string
+  name: string
+  summary: string
+  qualities: QualityId[]
+  externalUrl: string
+  baselineLabel: string
+  primaryMetric: {
+    key: string
+    label: string
+    unit: string
+    lowerBetter: boolean
+  }
+}
+
+export interface TaskEntry {
+  benchmarkId: string
+  hv: number | null
+  primaryVal: number | null
+  primaryDisplay: string
+  secondaryDisplay?: string
+  variant?: string
+  safe?: boolean
+  calibrated?: boolean
+  provenance: EvidenceRef
+  compactProvenance?: EvidenceRef
+  compactGzBytes?: number
+}
+
+export interface D1Stats {
+  hv: number
+  hv1pt: number
+  subs: number
+  fastestSpeed: number
+  compactGz: number
+  fastestGz: number
+  leanestMemMb: number
+  geoMemMb: number
+  frontierSS: [number, number][]
+  frontierSM: [number, number][]
+}
+
+export interface D2Stats {
+  hv: number
+  tasksCovered: number
+  fws: number
+  bestFortuneFw: string | null
+  fortuneRps: number
+  fortuneBestTailMs: number | null
+  frontierWeb: [number, number][]
+}
+
+export interface D3Stats {
+  hv: number
+  tasksCovered: number
+  unsafePresent: boolean
+}
+
+export interface D4Stats {
+  hv: number
+  startupMs: number
+  minRamMb: number
+  code?: string
+  url?: string
+}
+
+export interface D5Stats {
+  hv: number | null
+  passPct: number | null
+  tcbLoc: number | null
+  verifSpeed: number | null
+  pilotPassed?: number
+  pilotTotal?: number
+  pilotFile?: string
+  src: string
+}
+
+export interface HvLangRow {
+  id: string
+  label: string
+  family: FamilyId
+  tier: 0 | 1 | 2 | 3 | 4
+  tierNote: string
+  isDisp: boolean
+  isIdeal: boolean
+  execDomsCount: number
+  execHv: number | null
+  execSafeHv: number | null
+  univHv: number | null
+  univSafeHv: number | null
+  qualities: Record<QualityId, QualityScore>
+  qualitiesSafe?: Partial<Record<QualityId, QualityScore>>
+  d1: D1Stats | null
+  d2: D2Stats | null
+  d3: D3Stats | null
+  d3Safe: D3Stats | null
+  d4: D4Stats | null
+  d5: D5Stats
+  tasks: Record<string, TaskEntry>
+  tasksSafe?: Record<string, TaskEntry>
+}
+
+export interface DispClbgRun {
+  key: string
+  name: string
+  jsRefMs: number
+  craneliftScalarMs: number
+  craneliftSimdMs: number
+  v8WasmMs: number
+  scalarWasmBytes: number
+  simdWasmBytes: number
+  dispGzBytes: number
+  hasSimd: boolean
+  simdSpeedup: number | null
+  speedupVsJs: number
+  clbgNodeSec?: number
+  calibratedScalarSec?: number
+  calibratedSimdSec?: number
+  calibratedV8Sec?: number
+  estMemMb?: number
+  sourceFile?: string
+}
+
+export interface DispD3Run {
+  key: 'lru' | 'merkletrees' | 'coro' | 'json_serde'
+  name: string
+  variant: string
+  params: string
+  verified: boolean
+  jsRefMs: number
+  craneliftMs: number
+  v8WasmMs: number
+  wasmBytes: number
+  speedupVsJs: number
+  dispSpecFile: string
+  dispSpecGzBytes: number
+  plbNodeMs: number
+  calibratedPlbMs: number
+  estMemMb: number
+}
+
+export interface DispD4Run {
+  key: string
+  mode: string
+  startupMs: number
+  minRamMb: number
+  note: string
+  sourceFile: string
+}
+
+export interface DispD5Theorem {
+  id: number
+  name: string
+  category: string
+  statement: string
+  file: string
+}
+
+export interface StatusSummaryPayload {
+  generatedAt: string
+  metric: {
+    name: string
+    symbol: string
+    properties: string[]
+  }
+  qualities: QualityDef[]
+  domains: DomainMeta[]
+  benchmarks: BenchmarkTaskMeta[]
+  bounds: {
+    d1: { memFloorMb: number; memMaxMb: number; gzMinB: number; gzMaxB: number; timeSpanX: number; taskBestSec: Record<string, number> }
+    d2: { rpsFloorFrac: number; latAvgMs: [number, number]; latMaxMs: [number, number]; taskBestRps: Record<string, number> }
+    d3: { memFloorMb: number; memMaxMb: number; timeSpanX: number; taskBestMs: Record<string, number>; plbNodeMs: Record<string, number> }
+    d4: { startupMs: [number, number]; minRamMb: [number, number] }
+    d5: { passPct: [number, number]; tcbLoc: [number, number]; verifSpeed: [number, number] }
+  }
+  sources: { domain: string; name: string; url: string }[]
+  languages: HvLangRow[]
+  selfRunCounts: {
+    dispClbg: number
+    dispD3: number
+    dispD4: number
+    dispD5Pilot: number
+  }
+}
+
+export interface ExternalClbgSnapshotRow {
+  task: string
+  langId: string
+  langLabel: string
+  clbgLang: string
+  fastestId: string
+  fastestSec: number
+  fastestMemMb: number
+  fastestGzBytes: number
+  fastestUrl: string
+  compactId: string
+  compactSec: number
+  compactGzBytes: number
+  compactUrl: string
+  subsCount: number
+}
+
+export interface ExternalTfbSnapshotRow {
+  task: string
+  langId: string
+  langLabel: string
+  framework: string
+  rps: number
+  latAvgMs: number
+  latMaxMs: number
+  taskUrl: string
+}
+
+export interface ExternalPlbSnapshotRow {
+  domain: 'd3' | 'd4'
+  task: string
+  langId: string
+  langLabel: string
+  code: string
+  timeMs: number
+  memMb: number
+  safe: boolean
+  url: string
+}
+
+export interface ExternalD5SnapshotRow {
+  langId: string
+  langLabel: string
+  passPct: number | null
+  tcbLoc: number | null
+  verifSpeed: number | null
+  hv: number | null
+  src: string
+  url: string
+}
+
+export interface StatusNumbersPayload {
+  generatedAt: string
+  calibrationNote: string
+  bounds: StatusSummaryPayload['bounds']
+  dispClbg: DispClbgRun[]
+  dispD3: DispD3Run[]
+  dispD4: DispD4Run[]
+  dispD5Pilot: DispD5Theorem[]
+  dispD5Summary: {
+    tcbLoc: number
+    verifSpeed: number
+    pilotPassed: number
+    pilotTotal: number
+    pilotFile: string
+    kernelFile: string
+  }
+  external: {
+    clbg: ExternalClbgSnapshotRow[]
+    tfb: ExternalTfbSnapshotRow[]
+    plb: ExternalPlbSnapshotRow[]
+    d5: ExternalD5SnapshotRow[]
+  }
+}
+
+export const TIER_EXPLAINERS: Record<0 | 1 | 2 | 3 | 4, { short: string; label: string; desc: string }> = {
+  0: {
+    short: 'T0',
+    label: 'All (T0+)',
+    desc: 'Includes manual memory management with undefined behavior (C, C++, Zig).',
+  },
+  1: {
+    short: 'T1',
+    label: 'Mem-Safe (T1+)',
+    desc: 'Memory-safe languages, including dynamically typed runtimes (Python, JS, Elixir, Julia).',
+  },
+  2: {
+    short: 'T2',
+    label: 'Static Safe (T2+)',
+    desc: 'Memory-safe with static type checking (Go, OCaml, Haskell, Java, C#, Swift, Rust, Disp).',
+  },
+  3: {
+    short: 'T3',
+    label: 'Zero-GC (T3+)',
+    desc: 'Memory-safe without a tracing garbage collector (Rust ownership + Tier-4 verified languages).',
+  },
+  4: {
+    short: 'T4',
+    label: 'Verified (T4)',
+    desc: 'Machine-checked functional correctness proofs checked by a formal kernel or verifier (Dafny, Verus, Lean 4, Disp).',
+  },
+}
+
+/// Canonical URL hash helper for linking directly to a highlighted cell on `/status/numbers`.
+export function numbersCellHref(base: string, cellId: string): string {
+  return `${base}/status/numbers/#cell=${encodeURIComponent(cellId)}`
+}

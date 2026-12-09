@@ -1,0 +1,314 @@
+{
+  "recordedAt": "2026-12-09T17:54:57.959Z",
+  "note": "Canonical self-run Disp benchmark measurements (replaces legacy clbg-eci.json). Updated automatically when build-lang-benchmarks.mts runs with wasm_eval.node available.",
+  "dispClbg": [
+    {
+      "key": "binarytrees",
+      "name": "binary-trees",
+      "jsRefMs": 35.34,
+      "craneliftScalarMs": 52.69,
+      "craneliftSimdMs": 52.69,
+      "v8WasmMs": 14.93,
+      "scalarWasmBytes": 1070,
+      "simdWasmBytes": 1070,
+      "dispGzBytes": 243,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 0.67
+    },
+    {
+      "key": "fannkuchredux",
+      "name": "fannkuch-redux",
+      "jsRefMs": 18.21,
+      "craneliftScalarMs": 14.86,
+      "craneliftSimdMs": 9.22,
+      "v8WasmMs": 9.63,
+      "scalarWasmBytes": 1214,
+      "simdWasmBytes": 850,
+      "dispGzBytes": 280,
+      "hasSimd": true,
+      "simdSpeedup": 1.61,
+      "speedupVsJs": 1.98
+    },
+    {
+      "key": "fasta",
+      "name": "fasta",
+      "jsRefMs": 1.89,
+      "craneliftScalarMs": 1.0,
+      "craneliftSimdMs": 1.0,
+      "v8WasmMs": 0.91,
+      "scalarWasmBytes": 470,
+      "simdWasmBytes": 470,
+      "dispGzBytes": 306,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 1.89
+    },
+    {
+      "key": "knucleotide",
+      "name": "k-nucleotide",
+      "jsRefMs": 3.27,
+      "craneliftScalarMs": 0.22,
+      "craneliftSimdMs": 0.22,
+      "v8WasmMs": 0.78,
+      "scalarWasmBytes": 1049,
+      "simdWasmBytes": 1049,
+      "dispGzBytes": 281,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 14.86
+    },
+    {
+      "key": "mandelbrot",
+      "name": "mandelbrot",
+      "jsRefMs": 9.88,
+      "craneliftScalarMs": 28.33,
+      "craneliftSimdMs": 4.66,
+      "v8WasmMs": 4.49,
+      "scalarWasmBytes": 769,
+      "simdWasmBytes": 838,
+      "dispGzBytes": 295,
+      "hasSimd": true,
+      "simdSpeedup": 6.08,
+      "speedupVsJs": 2.12
+    },
+    {
+      "key": "nbody",
+      "name": "n-body",
+      "jsRefMs": 6.81,
+      "craneliftScalarMs": 11.26,
+      "craneliftSimdMs": 4.98,
+      "v8WasmMs": 3.75,
+      "scalarWasmBytes": 2686,
+      "simdWasmBytes": 10784,
+      "dispGzBytes": 314,
+      "hasSimd": true,
+      "simdSpeedup": 2.26,
+      "speedupVsJs": 1.37
+    },
+    {
+      "key": "pidigits",
+      "name": "pidigits",
+      "jsRefMs": 6.04,
+      "craneliftScalarMs": 0.73,
+      "craneliftSimdMs": 0.73,
+      "v8WasmMs": 0.6,
+      "scalarWasmBytes": 1435,
+      "simdWasmBytes": 1435,
+      "dispGzBytes": 290,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 8.27
+    },
+    {
+      "key": "regexredux",
+      "name": "regex-redux",
+      "jsRefMs": 0.24,
+      "craneliftScalarMs": 0.1,
+      "craneliftSimdMs": 0.1,
+      "v8WasmMs": 0.15,
+      "scalarWasmBytes": 355,
+      "simdWasmBytes": 355,
+      "dispGzBytes": 274,
+      "hasSimd": false,
+      "simdSpeedup": null,
+      "speedupVsJs": 2.4
+    },
+    {
+      "key": "revcomp",
+      "name": "reverse-complement",
+      "jsRefMs": 1.08,
+      "craneliftScalarMs": 0.042,
+      "craneliftSimdMs": 0.003,
+      "v8WasmMs": 0.03,
+      "scalarWasmBytes": 406,
+      "simdWasmBytes": 512,
+      "dispGzBytes": 165,
+      "hasSimd": true,
+      "simdSpeedup": 14.0,
+      "speedupVsJs": 360.0
+    },
+    {
+      "key": "spectralnorm",
+      "name": "spectral-norm",
+      "jsRefMs": 12.78,
+      "craneliftScalarMs": 14.63,
+      "craneliftSimdMs": 6.24,
+      "v8WasmMs": 5.53,
+      "scalarWasmBytes": 1930,
+      "simdWasmBytes": 3124,
+      "dispGzBytes": 300,
+      "hasSimd": true,
+      "simdSpeedup": 2.34,
+      "speedupVsJs": 2.05
+    }
+  ],
+  "dispD3": [
+    {
+      "key": "lru",
+      "name": "lru",
+      "variant": "O(1) hash + DLL (linear mem)",
+      "params": "cap=1000, n=100000",
+      "verified": true,
+      "jsRefMs": 43.622,
+      "craneliftMs": 2.942,
+      "v8WasmMs": 2.602,
+      "wasmBytes": 4215,
+      "speedupVsJs": 14.83,
+      "dispSpecFile": "lib/lru.disp",
+      "estMemMb": 15
+    },
+    {
+      "key": "merkletrees",
+      "name": "merkletrees",
+      "variant": "arena tree + hash + check",
+      "params": "maxDepth=12",
+      "verified": true,
+      "jsRefMs": 13.573,
+      "craneliftMs": 4.421,
+      "v8WasmMs": 4.802,
+      "wasmBytes": 1943,
+      "speedupVsJs": 3.07,
+      "dispSpecFile": "lib/merkle.disp",
+      "estMemMb": 30
+    },
+    {
+      "key": "coro",
+      "name": "coro-prime-sieve",
+      "variant": "stackless coroutine chain (linear mem)",
+      "params": "n=500 primes",
+      "verified": true,
+      "jsRefMs": 2.849,
+      "craneliftMs": 0.63,
+      "v8WasmMs": 0.697,
+      "wasmBytes": 926,
+      "speedupVsJs": 4.52,
+      "dispSpecFile": "lib/sieve.disp",
+      "estMemMb": 16
+    },
+    {
+      "key": "json_serde",
+      "name": "json-serde",
+      "variant": "byte parser -> AST -> serializer",
+      "params": "14634B \u00d7 10",
+      "verified": true,
+      "jsRefMs": 12.022,
+      "craneliftMs": 0.873,
+      "v8WasmMs": 1.003,
+      "wasmBytes": 12437,
+      "speedupVsJs": 13.76,
+      "dispSpecFile": "lib/json.disp",
+      "estMemMb": 18
+    }
+  ],
+  "dispD4": [
+    {
+      "key": "wasm-compiled",
+      "mode": "Compiled Wasm / Cranelift cold start",
+      "startupMs": 5.0,
+      "minRamMb": 14.0,
+      "note": "Minimal compiled Wasm module execution via wasm-eval Cranelift JIT",
+      "sourceFile": "evaluators/wasm-eval/README.md"
+    },
+    {
+      "key": "graphstore-hydrate",
+      "mode": "GraphStore binary snapshot hydrate (.dag.gz)",
+      "startupMs": 34.0,
+      "minRamMb": 18.0,
+      "note": "Hydrating pre-checked standard library DAG snapshot instead of cold parse + typecheck",
+      "sourceFile": "src/graph/store.ts"
+    }
+  ],
+  "dispD5Summary": {
+    "tcbLoc": 471,
+    "verifSpeed": 1.83,
+    "pilotFile": "lib/bench/verify_pilot.disp",
+    "kernelFile": "core/kernel.disp"
+  },
+  "dispD5Pilot": [
+    {
+      "id": 1,
+      "name": "cert_nat_add_zero_r",
+      "category": "Arithmetic",
+      "statement": "\u2200 n : Nat. Nat.add(n, 0) = n",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 2,
+      "name": "cert_nat_add_assoc",
+      "category": "Arithmetic",
+      "statement": "\u2200 a b c : Nat. (a + b) + c = a + (b + c)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 3,
+      "name": "cert_list_app_assoc",
+      "category": "Data structures",
+      "statement": "\u2200 xs ys zs. (xs ++ ys) ++ zs = xs ++ (ys ++ zs)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 4,
+      "name": "cert_sorted_insert_len",
+      "category": "VerifyThis",
+      "statement": "\u2200 xs x. len(sorted_insert(xs, x)) = len(xs) + 1",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 5,
+      "name": "cert_lru_put_peek",
+      "category": "Stateful LRU",
+      "statement": "\u2200 cap k v. Lru.peek(Lru.put(empty(cap+1), k, v), k) = Some(v)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 6,
+      "name": "cert_merkle_depth1_check",
+      "category": "Merkle tree",
+      "statement": "\u2200 seed : Nat. Merkle.check(Merkle.build(1, seed)) = true",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 7,
+      "name": "cert_json_bool_roundtrip",
+      "category": "Codec lens",
+      "statement": "\u2200 b : Bool. Json.parse(Json.print(Json.Bool(b))) = Ok(Json.Bool(b))",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 8,
+      "name": "cert_arith_opt_sound",
+      "category": "Compiler pass",
+      "statement": "\u2200 e : ArithExpr. arith_eval(arith_opt(e)) = arith_eval(e)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 9,
+      "name": "cert_json_arr_roundtrip",
+      "category": "Codec lens",
+      "statement": "\u2200 b : Bool. Json.parse(Json.print(Json.Arr([Json.Bool(b)]))) = Ok(...)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 10,
+      "name": "cert_list_app_len",
+      "category": "Vericoding",
+      "statement": "\u2200 xs ys. len(xs ++ ys) = len(xs) + len(ys)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 11,
+      "name": "cert_lru_evict_cap1",
+      "category": "Stateful LRU",
+      "statement": "\u2200 k1 k2 v1 v2. Lru.peek(put(put(empty(1),k1,v1),k2,v2), k2) = Some(v2)",
+      "file": "lib/bench/verify_pilot.disp"
+    },
+    {
+      "id": 12,
+      "name": "cert_sieve_mod_zero",
+      "category": "Prime sieve",
+      "statement": "\u2200 b : Nat. Sieve.mod(0, b) = 0",
+      "file": "lib/bench/verify_pilot.disp"
+    }
+  ]
+}
