@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T23:16:33.651Z",
+  "generatedAt": "2026-12-09T23:29:40.804Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -39,7 +39,7 @@
       "scopes": [
         {
           "id": "all",
-          "label": "All workloads (14)",
+          "label": "All (14)",
           "domains": [
             "d1",
             "d3"
@@ -48,7 +48,7 @@
         },
         {
           "id": "d1",
-          "label": "Numeric loops (10)",
+          "label": "Numeric (10)",
           "domains": [
             "d1"
           ],
@@ -56,7 +56,7 @@
         },
         {
           "id": "d3",
-          "label": "Dynamic & parsing (4)",
+          "label": "Dynamic (4)",
           "domains": [
             "d3"
           ],
@@ -79,7 +79,7 @@
       "scopes": [
         {
           "id": "all",
-          "label": "All workloads (15)",
+          "label": "All (15)",
           "domains": [
             "d1",
             "d3",
@@ -89,7 +89,7 @@
         },
         {
           "id": "d1",
-          "label": "Numeric RAM (10)",
+          "label": "Numeric (10)",
           "domains": [
             "d1"
           ],
@@ -97,7 +97,7 @@
         },
         {
           "id": "d3",
-          "label": "Dynamic RAM (4)",
+          "label": "Dynamic (4)",
           "domains": [
             "d3"
           ],

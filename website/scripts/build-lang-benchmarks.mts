@@ -210,19 +210,19 @@ const QUALITIES: QualityDef[] = [
     scopes: [
       {
         id: "all",
-        label: "All workloads (14)",
+        label: "All (14)",
         domains: ["d1", "d3"],
         note: "Geometric mean across all measured Numeric + Dynamic tasks; some languages only appear in one corpus.",
       },
       {
         id: "d1",
-        label: "Numeric loops (10)",
+        label: "Numeric (10)",
         domains: ["d1"],
         note: "CLBG 10 CPU/SIMD tasks — apples-to-apples across C, C++, Rust, Go, Java, Python, and Disp.",
       },
       {
         id: "d3",
-        label: "Dynamic & parsing (4)",
+        label: "Dynamic (4)",
         domains: ["d3"],
         note: "PLB 4 pointer/allocator/parser tasks (LRU, Merkle trees, Coroutine sieve, JSON) — includes Nim, Zig, Rust, Go, and Disp.",
       },
@@ -244,19 +244,19 @@ const QUALITIES: QualityDef[] = [
     scopes: [
       {
         id: "all",
-        label: "All workloads (15)",
+        label: "All (15)",
         domains: ["d1", "d3", "d4"],
         note: "Normalized memory efficiency across Numeric, Dynamic, and Startup RSS (ranked by 0–100 efficiency score).",
       },
       {
         id: "d1",
-        label: "Numeric RAM (10)",
+        label: "Numeric (10)",
         domains: ["d1"],
         note: "CLBG leanest working-set RAM (+16 MB floor) across 10 numeric tasks — exact apples-to-apples MB.",
       },
       {
         id: "d3",
-        label: "Dynamic RAM (4)",
+        label: "Dynamic (4)",
         domains: ["d3"],
         note: "PLB working-set RAM (+8 MB floor) across LRU, Merkle trees, Coroutine sieve, and JSON.",
       },
