@@ -24,7 +24,7 @@ raw let opt_bind : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B))
 	if (o.fst == "Some") { f(o.snd) } else { None }
 
 // ---- 1. Semantic Core AST (shared across all languages; `Hole` supports error recovery)
-raw export Enum.new("Core", {Self} => <
+raw export Enum.new("Core", Enum.fix({Self} => <
 	Num  : [Nat]
 	Var  : [Str]
 	App  : [Self, Self]
@@ -33,7 +33,7 @@ raw export Enum.new("Core", {Self} => <
 	Let  : [Str, Self, Self]
 	If   : [Self, Self, Self]
 	Hole : [Nat, List(Str)]
->)
+>))
 
 // ---- 2. Partial Isomorphisms (partial relaxation of Disp `Equiv`)
 raw export Record.new("PartialIso") {
@@ -175,7 +175,7 @@ raw if_iso : PartialIso := PartialIso.new{
 }
 
 // ---- 3. Free Bidirectional Syntax Algebra with Open Algebraic Effects
-raw export Enum.new("Syn", {Self} => <
+raw export Enum.new("Syn", Enum.fix({Self} => <
 	Lit   : [Str]
 	Tok   : [Str]
 	Seq   : [Self, Self]
@@ -190,7 +190,7 @@ raw export Enum.new("Syn", {Self} => <
 	Op1   : [Str, Self]
 	Op2   : [Str, Self, Self]
 	Op3   : [Str, Self, Self, Self]
->)
+>))
 
 // Ergonomic bidirectional combinators built from `Lit`, `Seq`, `Map`, `Delim`, `Sync`
 raw skip_l : {kw : Str, s : Syn} -> Syn :=>

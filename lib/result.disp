@@ -7,7 +7,7 @@ open use raw "guards.disp"
 open use "monad.disp"
 open use "option.disp"
 
-export Enum.poly("Result", {T, E} => <
+export Enum.new("Result", {T, E} => <
 	Ok : [T]
 	Err : [E]
 >)

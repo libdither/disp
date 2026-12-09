@@ -171,10 +171,10 @@ bad_o : Option(Nat) := Some(false)`
         Red
         Rgb : [Nat, Nat, Nat]
       >
-      export Enum.new("NatList", {Self} => <
+      export Enum.new("NatList", Enum.fix({Self} => <
         Nil
         Cons : [Nat, Self]
-      >)
+      >))
       c1 : Color := Color.Red
       c2 : Color := Color.Rgb(1, 2, 3)
       is_red_c1 : Bool := c1.is_red
@@ -301,6 +301,17 @@ raw {
       export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)
       tr0 : BinTree(Nat) := BinTree.Node(1, BinTree.Leaf, BinTree.Leaf)
       tr_check : {tr : BinTree(Nat)} -> Bool :=> tr.is_leaf
+
+      export Enum.new("UnifiedOpt", {A} => < UNone, USome : [A] >)
+      uo1 : UnifiedOpt(Nat) := UnifiedOpt.USome(9)
+      uo_check : {o : UnifiedOpt(Nat)} -> Bool :=> o.is_u_some
+
+      export Enum.new("UnifiedTree", {A} => Enum.fix({Self} => < ULeaf, UNode : [A, Self, Self] >))
+      ut0 : UnifiedTree(Nat) := UnifiedTree.UNode(1, UnifiedTree.ULeaf, UnifiedTree.ULeaf)
+      ut_check : {tr : UnifiedTree(Nat)} -> Bool :=> tr.is_u_leaf
+
+      export Enum.with_tags({_n, i} => succ(i), "TaggedOpt", {A} => < TNone, TSome : [A] >)
+      to_tag : Eq(TaggedOpt.TSome(3), pair(2, 3)) := t
     `
     expect(load(good)).not.toThrow()
 
@@ -319,6 +330,11 @@ raw {
       export Enum.poly("MyOpt", {A} => < None, Some : [A] >)
       bad_opt : MyOpt(Nat) := MyOpt.Some(false)
     `)).toThrow(/failing entry: bad_opt \(/)
+
+    expect(load(`
+      export Enum.new("UnifiedTree", {A} => Enum.fix({Self} => < ULeaf, UNode : [A, Self, Self] >))
+      bad_ut : UnifiedTree(Nat) := UnifiedTree.UNode(false, UnifiedTree.ULeaf, UnifiedTree.ULeaf)
+    `)).toThrow(/failing entry: bad_ut \(/)
   }, 120000)
 
   it("observational Path, intensional Eq transport/J, and computational Equiv check cleanly and reject unsound promotions", () => {
@@ -433,10 +449,10 @@ raw {
 
     // Recursive Enum with a Pair field must check both components recursively
     const pairEnum = `
-      export Enum.new("PairList", {Self} => <
+      export Enum.new("PairList", Enum.fix({Self} => <
         Nil
         Cons : [Pair(Nat, Bool), Self]
-      >)
+      >))
     `
     expect(load(`${pairEnum}\nok_pl : PairList := PairList.Cons(pair(1, true), PairList.Nil)`)).not.toThrow()
     expect(load(`${pairEnum}\nbad_pl : PairList := PairList.Cons(pair(false, 1), PairList.Nil)`))
@@ -444,10 +460,10 @@ raw {
 
     // Recursive Enum with an unsupported Pi field must fail closed instead of accepting garbage
     expect(load(`
-      export Enum.new("FnList", {Self} => <
+      export Enum.new("FnList", Enum.fix({Self} => <
         Nil
         Cons : [Nat -> Nat, Self]
-      >)
+      >))
       bad_fl : FnList := FnList.Cons(0, FnList.Nil)
     `)).toThrow(/bad_fl \(/)
 
@@ -582,20 +598,28 @@ raw {
 
       // File-wide elab_settings: Enum.new and Enum.poly inherit "idx"
       let elab_settings := cons(pair("enum_tag", "idx"), elab_settings)
-      export Enum.new("TinyExpr", {Self} => < Lit : [Nat], Inc : [Self] >)
+      export Enum.new("TinyExpr", Enum.fix({Self} => < Lit : [Nat], Inc : [Self] >))
       expr_tag : Eq(TinyExpr.Inc(TinyExpr.Lit(1)), pair(1, pair(0, 1))) := t
       rec eval_tiny : {e : TinyExpr} -> Nat :=>
         match e {
           TinyExpr.Lit(n) => n,
           TinyExpr.Inc(x) => succ(eval_tiny(x)),
         }
-      export Enum.poly("IdxOpt", {A} => < None, Some : [A] >)
+      export Enum.new("IdxOpt", {A} => < None, Some : [A] >)
       opt_tag : Eq(IdxOpt.Some(4), pair(1, 4)) := t
       opt_or0 : {o : IdxOpt(Nat)} -> Nat :=>
         match o {
           IdxOpt.None => 0,
           IdxOpt.Some(n) => n,
         }
+      export Enum.idx("IdxTree", {A} => Enum.fix({Self} => < Leaf, Node : [A, Self, Self] >))
+      idx_tree_tag : Eq(IdxTree.Node(5, IdxTree.Leaf, IdxTree.Leaf), pair(1, pair(5, pair(pair(0, t), pair(0, t))))) := t
+      rec idx_tree_rdepth : {tr : IdxTree(Nat)} -> Nat :=>
+        match tr {
+          IdxTree.Leaf => 0,
+          IdxTree.Node(_v, _l, r) => succ(idx_tree_rdepth(r)),
+        }
+      idx_tree_ok : Eq(idx_tree_rdepth(IdxTree.Node(2, IdxTree.Leaf, IdxTree.Node(3, IdxTree.Leaf, IdxTree.Leaf))), 2) := t
     `
     expect(load(good)).not.toThrow()
 
@@ -742,8 +766,8 @@ raw {
       ) := t
 
       // 5. Open-recursive enum union (Expression Problem): ties Self across both schemas
-      export Enum.new("ExprA", {Self} => < Lit : [Nat], Add : [Self, Self] >)
-      export Enum.new("ExprB", {Self} => < Inc : [Self] >)
+      export Enum.new("ExprA", Enum.fix({Self} => < Lit : [Nat], Add : [Self, Self] >))
+      export Enum.new("ExprB", Enum.fix({Self} => < Inc : [Self] >))
       export Enum.new("ExprAB", ExprA.schema + ExprB.schema)
       rec eval_expr : ExprAB -> Nat := {e} => match e {
         ExprAB.Lit(n) => n,
