@@ -74,7 +74,7 @@ assignment (§13): blame flows from a failed whole back to the choices that made
 - **Subgoal decomposition + conflict-driven revision** as the concrete algorithm to
   prototype before any neural work. It needs no model — it is a search strategy.
 - **Loom's WP-generation-via-monad-transformer-algebras** as the mechanism for
-  turning disp's effect/cost formers (`lib/ext/resources.disp`) into verification
+  turning disp's effect/cost formers (`lib/resources.disp`) into verification
   conditions automatically, which disp does not yet generate automatically.
 - **Benchmark discipline.** Verina/Clever-Loom exist; disp's `evaluators/wasm-eval/flywheel/`
   now benchmarks Wasm-0/1 synthesis targets, but disp still lacks a general-program

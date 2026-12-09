@@ -66,7 +66,7 @@
   }
 
   // the field guide: one fixed card, entries swap on hover. Each entry has a
-  // serious definition and a joke; the appearance menu's "funny style" picks
+  // serious definition and a joke; the corner smiley toggle picks
   // (both render, :root[data-funny] shows one, so there is no flash on load).
   // Both are trusted author-written markup: links, <em>, <code> all work,
   // and plain \n newlines render as line breaks (white-space: pre-line).
@@ -105,7 +105,7 @@
       term: "universal",
       pos: "adj.",
       serious:
-        "A language is universal (in the sense of a <a href='https://www.youtube.com/watch?v=V9tMzmlpuYo'>universal property</a>) if all other languages can be transpiled into it. Disp aims to be fully backwards compatible by subsuming all other languages",
+        "A language is universal (in the sense of a <a href='https://www.youtube.com/watch?v=V9tMzmlpuYo'>universal property</a>) if all other languages can be transpiled into it. Disp aims to be fully backwards compatible by subsuming all other languages.",
       funny:
         "The goal is for disp to be a singular substrate that other languages can be rebuilt in and transpiled to. Disp shall become the <em>grey goo of programming languages</em> mwahahahaHAHAHAHA",
     },
@@ -121,7 +121,7 @@
       term: "type systems",
       pos: "n. pl.",
       serious:
-        "In disp a type annotation desugars to a predicate run on a program. A type system a set of predicates, thus you can create your own type systems just by defining new predicates.",
+        "In disp a type annotation desugars to a predicate run on a program. A type system is a set of predicates, thus you can create your own type systems just by defining new predicates.",
       funny:
         "A type system is just a system of types. Types are just predicates on programs. A type system is just a collection of predicates on programs. Why does no one teach it this way?!?",
     },
@@ -129,7 +129,7 @@
       term: "self-optimizing optimizer",
       pos: "n.",
       serious:
-        "The endgame of disp is to make a general-purpose optimizer that produces code as small and fast as possible, and then make it generate versions of itself; an (ideally) interpretable RSI loop",
+        "The endgame of disp is to make a general-purpose optimizer that produces code as small and fast as possible, and then make it generate versions of itself; an (ideally) interpretable RSI loop.",
       funny:
         "Eliezer Yudkowsky called me and said this was probably a bad idea but idk man, I'd rather my recursive self-improvement loop be interpretable than whatever Anthropic and OpenAI be up to.",
     },
@@ -182,7 +182,7 @@
   };
 
   // the git-clone chip's copy button
-  const CLONE_CMD = `git clone ${REPO.replace("https://", "")} && npm i && npm test`;
+  const CLONE_CMD = `git clone ${REPO} && cd disp && npm i && npm test`;
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   async function copyClone() {
@@ -886,12 +886,12 @@
   .term {
     display: inline-flex;
     align-items: center;
-    gap: 0.6em;
+    gap: 0.5em;
     background: var(--bg-code);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 0.55em 1em;
-    font-size: 0.8rem;
+    padding: 0.55em 0.85em;
+    font-size: 0.72rem;
     color: var(--fg-muted);
     max-width: 100%;
   }

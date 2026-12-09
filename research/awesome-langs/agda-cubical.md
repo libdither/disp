@@ -2,10 +2,10 @@
 
 **Repo:** https://github.com/agda/agda (2,905★, pushed 2026-08-03) · [agda/cubical](https://github.com/agda/cubical) (cubical library)
 **Verified:** 2026-08-03 (citations verified 2026-12-03 at commits `b2174cf23a05` agda, `70f296ea47db` cubical)
-**Relevance:** the mature reference implementation of cubical path types (which
-disp now ships as a Ring-2 plugin in `lib/ext/cubical.disp` alongside observational
-`Path` in `lib/kernel/formers/path.disp`) and of *reflection done via quotation in a
-dependently-typed language*.
+**Relevance:** the mature reference implementation of cubical path types (a
+contrast with disp's library-encoded observational/setoid/endpoint paths in
+`lib/eq.disp`, `lib/cubical.disp`, and `lib/theories/cubical.disp`) and of
+*reflection done via quotation in a dependently-typed language*.
 
 ## Why disp should care: two mechanisms
 
@@ -24,12 +24,12 @@ observational pole, and [Blight](blight.md) for cubical + QTT in one kernel.)
 disp's own note is the correct one: cubical is **heavyweight** — interval
 variables and Kan operations carry real performance cost. For a system whose
 central selling point is O(1) conversion via hash-consed structural identity,
-adopting cubical wholesale would eat the main advantage. disp answered this by
-keeping observational `Path` in `lib/kernel/formers/path.disp` and building
-Cartesian cubical `Path` (`Glue`, `Kan.{coe,hcom}`, and the `S1` HIT) as an
-opt-in Ring-2 plugin in `lib/ext/cubical.disp` over `lib/kernel/plugin_api.disp`,
-both passing the shared `lib/hott/spec.disp` law suite with computable transport
-while non-cubical code never touches interval machinery.
+adopting cubical wholesale would eat the main advantage. disp's minimal verified
+core (`core/kernel.disp`) keeps intensional `Eq` in the core and encodes
+observational `ObsPath`, Leibniz `Id`, `Setoid`, `Equiv`/`coe`, and two-point
+endpoint paths `PathI` (`Interval := Bool`) in libraries (`lib/eq.disp`,
+`lib/cubical.disp`, `lib/theories/cubical.disp`) so non-path code never touches
+interval machinery.
 
 ### 2. Agda's reflection = what G1 looks like without an intensional substrate
 
@@ -57,11 +57,9 @@ Agda's reflection is genuinely good, and it *still* requires the quotation dance
 
 The cost disp pays for this, which Agda does not: intensionality **breaks
 parametricity and extensionality** (FOUNDATIONS §1: "simultaneously its selling
-point and a soundness hazard"). Agda keeps both. disp's evaluator-map kernel
-(`lib/kernel/`) must actively *police* reflection — rejecting shape inspection on
-opaque abstract or cubical values
-(`test accepts(Pi(Universe(0), {A} => Fn(A, A)), {A, x} => if (is_fork(A)) { x } else { t }) = false`)
-— to recover what Agda gets for free.
+point and a soundness hazard"). Agda keeps both. disp's verified core kernel
+(`core/kernel.disp`) must actively *police* reflection — rejecting shape inspection on
+opaque abstract values (`LAbs`/`LUniv`) — to recover what Agda gets for free.
 
 For execution, Agda ships [GHC and JS compiler backends](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/tools/compilers.lagda.rst)
 with a [Foreign Function Interface](https://github.com/agda/agda/blob/b2174cf23a0525d2bf17f45e51c5b7d6f03063d3/doc/user-manual/language/foreign-function-interface.lagda.rst)
@@ -80,14 +78,14 @@ outputs only and lets `COMPILE` pragmas swap definitions for unchecked Haskell.
 
 ## What disp could steal
 
-- **Cubical Agda's performance war stories.** Now that disp ships opt-in Cartesian
-  cubical paths as a Ring-2 plugin (`lib/ext/cubical.disp` over
-  `lib/kernel/plugin_api.disp`), Agda's years of documented experience about *where*
-  cubical costs bite (transport in large records, `hcomp` blowup) are direct
-  reconnaissance for scaling disp's cubical library without losing checker speed.
+- **Cubical Agda's performance war stories.** If disp extends its verified core
+  beyond two-point `PathI` (`lib/cubical.disp`) toward a full primitive cubical
+  interval, Agda's years of documented experience about *where* cubical costs
+  bite (transport in large records, `hcomp` blowup) are direct reconnaissance for
+  preserving checker speed.
 - **Library-scale cubical conventions.** `agda/cubical` has settled idioms for
   higher inductive types, equivalences, and structure identity principles that disp's
-  `lib/hott/spec.disp` can draw on as its proof library grows beyond `S1`.
+  `lib/eq.disp` and `lib/cubical.disp` can draw on as its proof library grows beyond `S1`.
 - **The `TC` monad's design** as a cautionary contrast — a reminder of what disp
   is buying by not needing it.
 
@@ -96,12 +94,12 @@ outputs only and lets `COMPILE` pragmas swap definitions for unchecked Haskell.
 Agda is the "do the type theory properly, ignore performance" pole. disp is
 attempting a type theory *good enough* on a substrate chosen for speed and
 self-application. Agda has a far larger cubical library; disp's bet is that
-O(1) conversion plus native reflection plus a small kernel (`lib/kernel/`) and
+O(1) conversion plus native reflection plus a tiny Lean/Rocq-verified core (`core/kernel.disp`) and
 a certified Wasm/Cranelift flywheel buys automation that Agda's expressiveness cannot.
 
 ## Verdict
 
-**The mature-library benchmark for disp's cubical plugin (`lib/ext/cubical.disp`)
+**The mature-library benchmark for cubical equality (`lib/cubical.disp`)
 and the fairest benchmark for what native intensionality actually saves over
 quotation-based reflection.**
 

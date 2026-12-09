@@ -312,7 +312,7 @@ function main() {
         top: 'Nat.add (Peano spec)', bot: 'Wasm.add_checked (ovf trap)',
         left: 'nat_to_u64 ≃', right: 'u64_to_nat ≃',
       },
-      specCode: 'rec add : Nat -> Nat -> Nat := {a, b} => match a { Z => b, S(n) => S(add(n, b)) }',
+      specCode: 'rec add : Nat -> Nat -> Nat := {a, b} => if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }',
       optCode: 'WInstr.AddU64 (Cranelift native JIT) with overflow trap → exact Peano fallback',
     },
     {
@@ -366,7 +366,7 @@ function main() {
         top: 'List.rev (append spec)', bot: 'rev_acc / DiffList (O(n))',
         left: 'dl_from ≃', right: 'dl_to ≃',
       },
-      specCode: 'List.rev(cons(x, xs)) = List.append(List.rev(xs), [x])   // O(n²)',
+      specCode: 'rec rev : List(Nat) -> List(Nat) := {xs} => if (xs.is_nil) { [] } else { List.append(rev(xs.tail), [xs.head]) }  // O(n²)',
       optCode: 'rev_fast(xs) = rev_acc(xs, [])  [proved via pf_rev + T_rev_inv + e-graph DiffList]',
     },
     {

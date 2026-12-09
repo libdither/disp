@@ -127,7 +127,7 @@ extra effort."
 
 ## Where disp differs
 
-- **Types are programs in disp and syntax in Bend.** disp's checker (`lib/kernel/`) is an ordinary
+- **Types are programs in disp and syntax in Bend.** disp's core checker (`core/kernel.disp`) is an ordinary
   tree you apply (`accepts`, `why`, `refute_at`); Bend's is one TypeScript file, and no Bend program can see or run
   it. Bend's whole product loop lives outside the language.
 - **disp kept the cost counter; Bend threw it away.** disp tracks deterministic `--stats` steps and
@@ -135,8 +135,8 @@ extra effort."
   readable cost model was *gained* by dropping nets, then ships without one.
 - **Equality.** Bend is strictly intensional with hand-written J motives and no
   extensionality as the price of a one-pass checker; disp now ships both
-  observational `Path` (`lib/kernel/formers/path.disp`) and Cartesian cubical
-  `Path` (`lib/ext/cubical.disp`) with computable transport over its intensional
+  observational `ObsPath` / `PathFn` (`lib/eq.disp`, `lib/theories/cubical.disp`) and two-point
+  `PathI` (`lib/cubical.disp`) over its intensional
   substrate.
 - **Search.** Bend's is a commercial LLM with the checker as the filter, and its
   enumerative synthesizer never shipped. disp's `evaluators/wasm-eval/flywheel/`

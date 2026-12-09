@@ -45,6 +45,7 @@ export function resolveSurveyHref(href: string): { url: string; external: boolea
     if (stem.startsWith('_')) return { url: GH + href, external: true }
     return { url: `${BASE_PATH}/compare/${stem}${hash}`, external: false }
   }
+  if (href.startsWith('/')) return { url: `${BASE_PATH}${href}`, external: false }
   return { url: href, external: false }
 }
 

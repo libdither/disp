@@ -253,6 +253,8 @@
           <a href="{base}/compare/wiki">Browse wiki</a>
           <span aria-hidden="true">·</span>
           <a href="{base}/compare/rubric">Rubric</a>
+          <span aria-hidden="true">·</span>
+          <a href="{base}/status/">Live status</a>
         </span>
         <span class="hint"><strong>Hover for details</strong> · <strong>Click to sort</strong> · <strong>Check two to compare below</strong></span>
       </div>

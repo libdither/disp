@@ -62,7 +62,7 @@ it looks like when applied to the whole type theory.
 ## What disp could steal
 
 - **The four-document discipline** (Foundation / Pipeline / Elaboration / Kernel as
-  separate specs). disp's current evaluator-map kernel lives in `lib/kernel/`
+  separate specs). disp's verified algebraic-effect core kernel lives in `core/kernel.disp`
   (documented in `TYPE_SYSTEM.typ` and `TYPE_SYSTEM_GOALS.md`); Nova's four-way
   split is a clean model for keeping kernel specs modular and readable.
 - **The certificate-carrying-artifact shape as a general answer to equality.** Worth
@@ -76,7 +76,7 @@ it looks like when applied to the whole type theory.
 
 disp gets extensional *power* on an intensional *substrate* by pairing O(1)
 hash-consed structural conversion with observational and cubical `Path`
-(`lib/kernel/formers/path.disp`, `lib/ext/cubical.disp`, compare
+(`lib/eq.disp`, `lib/cubical.disp`, compare
 [Narya](narya.md) and [Agda / Cubical](agda-cubical.md)) and kernel-certified
 morphism proofs (`lib/wasm/proofs.disp`). Nova starts extensional with equality
 reflection directly in the core and pays with certificates. disp's route buys O(1)
