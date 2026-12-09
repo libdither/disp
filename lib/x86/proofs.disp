@@ -25,6 +25,16 @@ let mk_sym_alu := {add_fn, mul_fn, fl_add_fn} =>
 		fl_add_fn, x86_flags_sub, x86_flags_logic
 	)
 
+let mk_ext_alu := {add_fn, and_fn, shl_fn, fl_sub_fn, fl_logic_fn} =>
+	XAlu.new(
+		add_fn, U64.sub, U64.mul,
+		and_fn, U64.bit_or, U64.bit_xor,
+		shl_fn, U64.shr_u,
+		x86_flags_add, fl_sub_fn, fl_logic_fn
+	)
+
+let rdi_and_flags := {st} => (x86_reg_get(XState.regs(st), Reg.RDI), XState.flags(st))
+
 /// For ALL `add_fn, fl_add_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
 /// lowered `a + b` evaluates to `Done(add_fn(a, b), [])` (instantiating `XAlu.u64` gives real `x86_exec`).
 cert_x86_lower_add : Tree := {go} => {
@@ -88,7 +98,95 @@ cert_x86_call_ret_double : Tree := {go} => {
 		{_add_fn, _fl_add_fn, _a, _extra} => qed)
 }
 
-/// Pass 1 (`x86_offsets`) total byte length equals Pass 2 (`x86_emit`) byte count across all instruction forms.
+/// For ALL `add_fn, shl_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
+/// `Lea(RAX, RDI, RSI, 8, 16); Ret` evaluates to `Done(add_fn(add_fn(a, shl_fn(b, 3)), 16), [])`.
+cert_x86_lea_affine : Tree := {go} => {
+	let run := x86_load(later(go, [
+		XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 8, 16),
+		XInstr.Ret
+	]))
+	let fuel_n := x86_succs(3)
+	let k3 := U64.of_nat(3)
+	let k16 := U64.of_nat(16)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{add_fn : Tree -> Tree -> Tree} -> {shl_fn : Tree -> Tree -> Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_ext_alu(add_fn, U64.bit_and, shl_fn, x86_flags_sub, x86_flags_logic), [a, b], [], fuel_n(extra)),
+				XStatus.Done(add_fn(add_fn(a, shl_fn(b, k3)), k16), [])
+			),
+		{_add_fn, _shl_fn, _a, _b, _extra} => qed)
+}
+
+/// For ALL symbolic flags `(zf, sf, of)`, ALL `a, b`, and ANY extra fuel:
+/// `Cmp(RDI, RSI); MovReg(RAX, RDI); CMov(B, RAX, RSI); Ret` returns `Done(b, [])` when `cf = true`
+/// and `Done(a, [])` when `cf = false` (branchless unsigned `max(a, b)` under `XAlu.u64`).
+cert_x86_cmov_branchless : Tree := {go} => {
+	let run := x86_load(later(go, [
+		XInstr.Cmp(Reg.RDI, Reg.RSI),
+		XInstr.MovReg(Reg.RAX, Reg.RDI),
+		XInstr.CMov(Cond.B, Reg.RAX, Reg.RSI),
+		XInstr.Ret
+	]))
+	let fuel_n := x86_succs(5)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{zf : Tree} -> {sf : Tree} -> {of : Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				(
+					run(
+						mk_ext_alu(U64.add, U64.bit_and, U64.shl, {_x, _y} => Flags.new(zf, true, sf, of), x86_flags_logic),
+						[a, b], [], fuel_n(extra)
+					),
+					run(
+						mk_ext_alu(U64.add, U64.bit_and, U64.shl, {_x, _y} => Flags.new(zf, false, sf, of), x86_flags_logic),
+						[a, b], [], fuel_n(extra)
+					)
+				),
+				(XStatus.Done(b, []), XStatus.Done(a, []))
+			),
+		{_zf, _sf, _of, _a, _b, _extra} => qed)
+}
+
+/// For ALL `and_fn, fl_sub_fn, fl_logic_fn` and ALL `a`:
+/// `AndImm32(RDI, 3)` writes `and_fn(a, 3)` and sets `fl_logic_fn(and_fn(a, 3))`;
+/// `TestImm32(RDI, 3)` preserves `RDI = a` and sets `fl_logic_fn(and_fn(a, 3))`;
+/// `CmpImm32(RDI, 2)` preserves `RDI = a` and sets `fl_sub_fn(a, 2)`.
+cert_x86_imm32_sound : Tree := {go} => {
+	let step_and := x86_decode_instr(0, later(go, XInstr.AndImm32(Reg.RDI, 3)))
+	let step_test := x86_decode_instr(0, later(go, XInstr.TestImm32(Reg.RDI, 3)))
+	let step_cmp := x86_decode_instr(0, later(go, XInstr.CmpImm32(Reg.RDI, 2)))
+	let k3 := U64.of_nat(3)
+	let k2 := U64.of_nat(2)
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{and_fn : Tree -> Tree -> Tree} -> {fl_sub_fn : Tree -> Tree -> Tree} ->
+		{fl_logic_fn : Tree -> Tree} -> {a : Tree} ->
+			Eq(
+				(
+					rdi_and_flags(step_and(
+						mk_ext_alu(U64.add, and_fn, U64.shl, fl_sub_fn, fl_logic_fn),
+						x86_init_state([a], [])
+					).snd),
+					(
+						rdi_and_flags(step_test(
+							mk_ext_alu(U64.add, and_fn, U64.shl, fl_sub_fn, fl_logic_fn),
+							x86_init_state([a], [])
+						).snd),
+						rdi_and_flags(step_cmp(
+							mk_ext_alu(U64.add, and_fn, U64.shl, fl_sub_fn, fl_logic_fn),
+							x86_init_state([a], [])
+						).snd)
+					)
+				),
+				(
+					(and_fn(a, k3), fl_logic_fn(and_fn(a, k3))),
+					((a, fl_logic_fn(and_fn(a, k3))), (a, fl_sub_fn(a, k2)))
+				)
+			),
+		{_and_fn, _fl_sub_fn, _fl_logic_fn, _a} => qed)
+}
+
+/// Pass 1 (`x86_offsets`) total byte length equals Pass 2 (`x86_emit`) byte count across all 34 instruction forms.
 cert_x86_emit_len_exact : Tree := {go} => {
 	let prog := later(go, [
 		XInstr.MovImm(Reg.RAX, U64.of_nat(42)),
@@ -116,8 +214,20 @@ cert_x86_emit_len_exact : Tree := {go} => {
 		XInstr.Pop(Reg.R10),
 		XInstr.Pop(Reg.RAX),
 		XInstr.Jcc(Cond.NE, 0),
-		XInstr.Call(27),
-		XInstr.Jmp(27),
+		XInstr.Lea(Reg.RAX, Reg.R10, Reg.R11, 8, 16),
+		XInstr.Lea(Reg.R12, Reg.RSP, Reg.RSP, 1, 0),
+		XInstr.CMov(Cond.B, Reg.RAX, Reg.R10),
+		XInstr.CMov(Cond.AE, Reg.R10, Reg.R11),
+		XInstr.LoadIdx(Reg.R11, Reg.R10, Reg.RAX, 8, 0),
+		XInstr.StoreIdx(Reg.R10, Reg.RCX, 8, 0, Reg.RAX),
+		XInstr.CmpImm32(Reg.R10, 3),
+		XInstr.AndImm32(Reg.R10, 3),
+		XInstr.TestImm32(Reg.R11, 3),
+		XInstr.CallReg(Reg.R10),
+		XInstr.CallMem(Reg.R15, 40),
+		XInstr.CallMem(Reg.RSP, 8),
+		XInstr.Call(39),
+		XInstr.Jmp(39),
 		XInstr.Nop,
 		XInstr.Ret
 	])

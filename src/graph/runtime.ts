@@ -835,6 +835,8 @@ function scoreEdgeMetric(edge: GraphEdge, objective?: ObjectiveId | ((e: GraphEd
   switch (objective ?? "x86-latency") {
     case "x86-latency":
       return m.jitNs ?? m.calibratedNs ?? m.wasmOps ?? null
+    case "x86-cycles":
+      return m.x86Cycles ?? m.x86SimCycles ?? m.jitNs ?? null
     case "wasm-compact":
       return m.wasmBytes ?? m.instrCount ?? null
     case "wasm-ops":

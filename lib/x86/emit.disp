@@ -92,7 +92,16 @@ raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 		Pop(r)            => if (Reg.is_ext(r)) { 2 } else { 1 },
 		Ret               => 1,
 		Nop               => 1,
-		_                 => 1,
+		Lea(_, _, _, _, _)     => 8,
+		CMov(_, _, _)          => 4,
+		LoadIdx(_, _, _, _, _) => 8,
+		StoreIdx(_, _, _, _, _) => 8,
+		CmpImm32(_, _)         => 7,
+		AndImm32(_, _)         => 7,
+		TestImm32(_, _)        => 7,
+		CallReg(_)             => 3,
+		CallMem(base, _)       => if (Reg.lo(base) == 4) { 8 } else { 7 },
+		_                      => 1,
 	}
 
 raw let rec x86_offsets_go := {xs, cur, acc_rev} =>
@@ -113,6 +122,15 @@ raw let emit_alu_imm32 := {ext_digit, dst, imm} => [
 	x86_rex(true, false, false, Reg.is_ext(dst)), 129,
 	x86_modrm(3, ext_digit, Reg.lo(dst)), ...x86_u64_le32(U64.of_nat(imm))
 ]
+
+raw let emit_sib_op := {op, reg, base, idx, sc_disp} => {
+	let (scale, disp) := sc_disp
+	let ss := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+	let r_b := x86_rex(true, Reg.is_ext(reg), Reg.is_ext(idx), Reg.is_ext(base))
+	let mrm := x86_modrm(2, Reg.lo(reg), 4)
+	let sib := ss * 64 + Reg.lo(idx) * 8 + Reg.lo(base)
+	[r_b, op, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
+}
 
 raw let emit_mem_op := {op, reg, base, disp} => {
 	let r_b := x86_rex(true, Reg.is_ext(reg), false, Reg.is_ext(base))
@@ -165,15 +183,121 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 		},
 		Ret => [195], // 0xC3
 		Nop => [144], // 0x90
+		Lea(dst, base, idx, scale, disp) => emit_sib_op(141, dst, base, idx, (scale, disp)), // 0x8D
+		CMov(cc, dst, src) => [
+			x86_rex(true, Reg.is_ext(dst), false, Reg.is_ext(src)),
+			15, Cond.cmov_opcode(cc), x86_modrm(3, Reg.lo(dst), Reg.lo(src))
+		],
+		LoadIdx(dst, base, idx, scale, disp) => emit_sib_op(139, dst, base, idx, (scale, disp)), // 0x8B
+		StoreIdx(base, idx, scale, disp, src) => emit_sib_op(137, src, base, idx, (scale, disp)), // 0x89
+		CmpImm32(reg, imm) => emit_alu_imm32(7, reg, imm), // 0x81 /7
+		AndImm32(reg, imm) => emit_alu_imm32(4, reg, imm), // 0x81 /4
+		TestImm32(reg, imm) => [
+			x86_rex(true, false, false, Reg.is_ext(reg)), 247,
+			x86_modrm(3, 0, Reg.lo(reg)), ...x86_u64_le32(U64.of_nat(imm))
+		],
+		CallReg(reg) => [
+			x86_rex(false, false, false, Reg.is_ext(reg)), 255, x86_modrm(3, 2, Reg.lo(reg))
+		],
+		CallMem(base, disp) => {
+			let r_b := x86_rex(false, false, false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, 2, Reg.lo(base))
+			let d4 := x86_u64_le32(U64.of_nat(disp))
+			if (Reg.lo(base) == 4) { [r_b, 255, mrm, 36, ...d4] } else { [r_b, 255, mrm, ...d4] }
+		},
 		_   => [144],
 	}
 
-raw let rec x86_emit_go := {offs, xs, cur_off, chunks_rev} =>
+raw let U64_1 := U64.of_nat(1)
+raw let U64_2 := U64.of_nat(2)
+raw let U64_3 := U64.of_nat(3)
+raw let U64_4 := U64.of_nat(4)
+raw let U64_5 := U64.of_nat(5)
+raw let U64_6 := U64.of_nat(6)
+raw let U64_7 := U64.of_nat(7)
+raw let U64_8 := U64.of_nat(8)
+raw let U64_10 := U64.of_nat(10)
+
+raw let x86_len_u64 := {n} =>
+	match n {
+		1 => U64_1,
+		2 => U64_2,
+		3 => U64_3,
+		4 => U64_4,
+		5 => U64_5,
+		6 => U64_6,
+		7 => U64_7,
+		8 => U64_8,
+		10 => U64_10,
+		_ => U64.of_nat(n),
+	}
+
+raw let rec x86_off_nth := {xs, n} =>
+	if (is_zero(n)) { xs.head }
+	else {
+		let n1 := nat_pred(n)
+		let x1 := xs.tail
+		if (is_zero(n1)) { x1.head }
+		else {
+			let n2 := nat_pred(n1)
+			let x2 := x1.tail
+			if (is_zero(n2)) { x2.head }
+			else {
+				let n3 := nat_pred(n2)
+				let x3 := x2.tail
+				if (is_zero(n3)) { x3.head }
+				else { x86_off_nth(x3.tail, nat_pred(n3)) }
+			}
+		}
+	}
+
+raw let rec x86_offsets_u64_go := {xs, cur, acc_rev} =>
 	match xs {
-		[] => raw_str_concat(raw_rev(chunks_rev)),
-		[h, ...tl] => x86_emit_go(offs, tl, cur_off + x86_instr_len(h), [x86_emit_instr(offs, cur_off, h), ...chunks_rev]),
+		[] => raw_rev([cur, ...acc_rev]),
+		[h, ...tl] => x86_offsets_u64_go(tl, U64.add(cur, x86_len_u64(x86_instr_len(h))), [cur, ...acc_rev]),
+	}
+
+raw let rec x86_prepend_rev := {xs, acc} =>
+	match xs {
+		[] => acc,
+		[h, ...tl] => x86_prepend_rev(tl, [h, ...acc]),
+	}
+
+raw let rec x86_flatten_chunks_rev := {chunks_rev, acc} =>
+	match chunks_rev {
+		[] => acc,
+		[chunk, ...tl] => x86_flatten_chunks_rev(tl, x86_prepend_rev(raw_rev(chunk), acc)),
+	}
+
+raw let rec x86_emit_u64_go := {offs_u64, xs, cur_u64, chunks_rev} =>
+	match xs {
+		[] => x86_flatten_chunks_rev(chunks_rev, []),
+		[h, ...tl] => {
+			let chunk :=
+				match h {
+					Jmp(target) => [
+						233,
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_5)))
+					],
+					Jcc(cc, target) => [
+						15, Cond.jcc_opcode(cc),
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_6)))
+					],
+					Call(target) => [
+						232,
+						...x86_u64_le32(U64.sub(x86_off_nth(offs_u64, target), U64.add(cur_u64, U64_5)))
+					],
+					_ => x86_emit_instr([], 0, h),
+				}
+			x86_emit_u64_go(
+				offs_u64,
+				tl,
+				U64.add(cur_u64, x86_len_u64(x86_instr_len(h))),
+				[chunk, ...chunks_rev]
+			)
+		},
 	}
 
 /// Assemble an entire `List(XInstr)` into executable x86-64 machine-code bytes (`List(Nat)`).
 raw x86_emit :: {prog : List(XInstr)} -> List(Nat) :=>
-	x86_emit_go(x86_offsets(prog), prog, 0, [])
+	x86_emit_u64_go(x86_offsets_u64_go(prog, U64.zero, []), prog, U64.zero, [])

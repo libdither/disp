@@ -60,11 +60,16 @@ raw impl Cond {
 			GE => 141, // 0x8D JGE (signed >=)
 			_  => 132,
 		}
+
+	/// Second opcode byte of `0F 4x ModRM` conditional move (`CMOVcc`, Intel SDM).
+	cmov_opcode :: {cc : Cond} -> Nat :=> Cond.jcc_opcode(cc) - 64
 }
 
 // ---- 3. Instructions (`XInstr`)
 // Jump and call targets are 0-based instruction indices into `prog : List(XInstr)`.
 // `Load(dst, base, disp)` / `Store(base, disp, src)` use byte displacements (multiples of 8).
+// `Lea`, `LoadIdx`, `StoreIdx` use SIB addressing `[base + idx*scale + disp]` (`scale` in {1, 2, 4, 8};
+// `idx == Reg.RSP` encodes SIB index=none, i.e., `[base + disp]`, matching Intel SDM Vol. 2).
 
 raw export Enum.new("XInstr", <
 	MovImm   : [Reg, U64],
@@ -91,7 +96,16 @@ raw export Enum.new("XInstr", <
 	Push     : [Reg],
 	Pop      : [Reg],
 	Ret,
-	Nop
+	Nop,
+	Lea      : [Reg, Reg, Reg, Nat, Nat],
+	CMov     : [Cond, Reg, Reg],
+	LoadIdx  : [Reg, Reg, Reg, Nat, Nat],
+	StoreIdx : [Reg, Reg, Nat, Nat, Reg],
+	CmpImm32 : [Reg, Nat],
+	AndImm32 : [Reg, Nat],
+	TestImm32: [Reg, Nat],
+	CallReg  : [Reg],
+	CallMem  : [Reg, Nat]
 >)
 
 // ---- 4. Architectural state (`Flags`, `XState`, `XStatus`)

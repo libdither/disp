@@ -1,0 +1,75 @@
+// Minimal pure-Disp Linux x86-64 static ELF64 executable emitter (`lib/x86/elf64.disp`).
+//
+// Wraps any System V AMD64 machine-code buffer `fn_bytes` (e.g. from `lib/x86/emit.disp`) in a
+// standalone, zero-libc, zero-Wasm Linux x86-64 ELF64 binary:
+//   - 64-byte `Elf64_Ehdr` (`ET_EXEC`, `EM_X86_64`, entry `0x400078`)
+//   - 56-byte `Elf64_Phdr` (`PT_LOAD`, `PF_R | PF_X`, vaddr `0x400000`)
+//   - 20-byte `_start` stub: calls `fn_bytes`, then invokes Linux `exit_group(rax)` (`syscall 231`).
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "emit.disp"
+
+raw let le16 := {n} => {
+	let (b0, b1, _) := x86_u64_le32(U64.of_nat(n))
+	[b0, b1]
+}
+
+raw let le32 := {n} => x86_u64_le32(U64.of_nat(n))
+raw let le64 := {n} => x86_u64_le64(U64.of_nat(n))
+
+/// Linux x86-64 `_start` stub (29 bytes) placed at vaddr `0x400078`:
+///   `xor rdi, rdi; xor rsi, rsi; xor rdx, rdx; xor rcx, rcx; call +12; mov rdi, rax; mov eax, 231; syscall`
+/// Calls `fn_bytes` placed immediately after the stub at offset 29 (`0x400095`).
+raw ELF64_START_STUB :: List(Nat) := [
+	72, 49, 255,               // xor rdi, rdi (3B)
+	72, 49, 246,               // xor rsi, rsi (3B)
+	72, 49, 210,               // xor rdx, rdx (3B)
+	72, 49, 201,               // xor rcx, rcx (3B)
+	232, 12, 0, 0, 0,          // call +12 -> jumps over 12B tail to offset 29 (5B)
+	72, 137, 199,              // mov rdi, rax (3B)
+	184, 231, 0, 0, 0,         // mov eax, 231 (SYS_exit_group) (5B)
+	15, 5,                     // syscall (2B)
+	144, 144                   // nop; nop (2B pad -> total stub = 29 bytes)
+]
+
+/// Emit a standalone executable Linux x86-64 ELF64 binary running `fn_bytes` and exiting with `RAX`.
+raw x86_emit_elf64 :: {fn_bytes : List(Nat)} -> List(Nat) :=> {
+	let payload := ELF64_START_STUB ++ fn_bytes
+	let total_size := 120 + raw_len(payload) // 64 (Ehdr) + 56 (Phdr) + payload
+	let base_vaddr := [0, 0, 64, 0, 0, 0, 0, 0]    // 0x00400000
+	let entry_vaddr := [120, 0, 64, 0, 0, 0, 0, 0] // 0x00400078 = 0x400000 + 120
+	let page_align := [0, 16, 0, 0, 0, 0, 0, 0]    // 0x1000 (4096)
+	// Elf64_Ehdr (64 bytes)
+	let ehdr :=
+		[127, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] // e_ident (16B)
+		++ le16(2)           // e_type = ET_EXEC
+		++ le16(62)          // e_machine = EM_X86_64
+		++ le32(1)           // e_version = EV_CURRENT
+		++ entry_vaddr       // e_entry
+		++ le64(64)          // e_phoff
+		++ le64(0)           // e_shoff
+		++ le32(0)           // e_flags
+		++ le16(64)          // e_ehsize
+		++ le16(56)          // e_phentsize
+		++ le16(1)           // e_phnum
+		++ le16(0)           // e_shentsize
+		++ le16(0)           // e_shnum
+		++ le16(0)           // e_shstrndx
+	// Elf64_Phdr (56 bytes)
+	let phdr :=
+		le32(1)              // p_type = PT_LOAD
+		++ le32(5)           // p_flags = PF_R | PF_X (4 | 1)
+		++ le64(0)           // p_offset
+		++ base_vaddr        // p_vaddr
+		++ base_vaddr        // p_paddr
+		++ le64(total_size)  // p_filesz
+		++ le64(total_size)  // p_memsz
+		++ page_align        // p_align
+	ehdr ++ phdr ++ payload
+}
+
+/// Assemble `prog` and wrap it in a standalone executable Linux x86-64 ELF64 binary exiting with `RAX`.
+raw x86_emit_elf64_prog :: {prog : List(XInstr)} -> List(Nat) :=>
+	x86_emit_elf64(x86_emit(prog))

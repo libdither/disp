@@ -203,6 +203,7 @@ function emptyIndex(kernelHash: string): GraphIndex {
       elab: [],
       rewrite_rule: [],
       library_entry: [],
+      cpu_cost_model: [],
     },
     edgesBySrc: {},
     edgesByDst: {},
@@ -331,6 +332,7 @@ export class GraphStore {
     if (existsSync(this.indexPath)) {
       const raw = parseCanonicalJson<GraphIndex | LegacyV1Index>(readFileSync(this.indexPath, "utf-8"))
       if (raw && raw.schemaVersion === 2) {
+        raw.nodesByKind.cpu_cost_model ??= []
         return raw
       }
       if (raw && raw.schemaVersion === 1) {
@@ -577,7 +579,7 @@ export class GraphStore {
     const p = this.#nodePath(node.id)
     const existed = this.#nodeMem.has(node.id) || existsSync(p)
     this.#nodeMem.set(node.id, node)
-    if (!existed || node.kind === "view_code" || node.kind === "term" || node.kind === "rewrite_rule" || node.kind === "library_entry") {
+    if (!existed || node.kind === "view_code" || node.kind === "term" || node.kind === "rewrite_rule" || node.kind === "library_entry" || node.kind === "cpu_cost_model") {
       atomicWrite(p, JSON.stringify(node, jsonReplacer, 2) + "\n")
     }
     const bucket = (this.#index.nodesByKind[node.kind] ??= [])
