@@ -8,15 +8,18 @@
 //
 // P(N_T <= x) = w * E(x)/E(U*) + (1 - w) * max_{T' >= T} G_tilde_{T'}(x)
 //
-// Sources (as of 2026-12-09):
-//   - TM bounds: bbchallenge Logical_independence wiki (NF 159, ZF 171, NF+CS 181, ZFC+I3 276;
+// Verified bounds (2026-12-09):
+//   - TM (`BB`): bbchallenge Logical_independence wiki (NF 159, ZF 171, NF+CS 181, ZFC+I3 276;
 //     direct PA 184, Z2 245, Mahlo 352, Woodin 450; solved frontier L=6, Goldbach floor F=25)
-//   - BT / BLC verified exact disp hunters (M2_X): 470-node compressed DAG decoder
-//     reconstructing bit-identical hash-consed C_X (186/186 tree-eval + 400/400 BLC checks)
-//   - BLC floor: Tromp self-interpreter 206 bits; 1-Con(ZFC) BLC record-holder 3,213 bits; L=37
+//   - Native equiconsistent `BT` (strict pure tree-calculus △-nodes, verified on tc.py):
+//     PA (FinSet) 3,148; Z2 (FinSet+IProp) 3,368; ZF 3,312; ZF+TG 3,804; ZF+Mahlo 4,151; ZF+Meas 4,216
+//   - Native equiconsistent `BB_λ` (closed Tromp BLC bits, 689-716/716 checks each):
+//     PA (ZF-Inf) 2,945; ZF 3,162 (51 bits under 3,213 ref); ZF+Univ 4,085; ZF+Mahlo 4,640; ZF+Meas 4,757
+//   - Exact-Disp `M3_X` (bit-identical hash-consed C_X reconstruction, verified on tc.py):
+//     46,349..88,814 △-nodes (~2x smaller than M2_X; M3_PURE BLC 127,191 bits)
 
 export type CredenceModelKey = 'tm' | 'blc' | 'bt'
-export type BoundBasis = 'exact' | 'equiv'
+export type BoundBasis = 'native' | 'exact'
 
 export interface BoundRecord {
   U: number
@@ -27,6 +30,8 @@ export interface TierBoundSpec {
   records: BoundRecord[]
   direct?: number
   refTick?: number
+  /** True when this specific row falls back from native equiconsistent to exact-Disp M3/M2. */
+  fallbackExact?: boolean
 }
 
 export interface CredenceCdf {
@@ -137,7 +142,44 @@ export const TM_DIRECT: Partial<Record<number, number>> = {
   13: 450, // ZFC + Woodin (rank 13 = H_WOODIN)
 }
 
-/** Verified exact-disp golfed bug-hunters M2_X (unshared plain tree-calculus nodes). */
+/** Verified standalone native pure tree-calculus (△-nodes) equiconsistent bug-hunters. */
+export const BT_NATIVE = {
+  PA: 3148, // FinSet (Ext + Adj + ∈-Ind, Kirby 2009 ≡ PA)
+  Z2: 3368, // FinSet + impredicative classes (≡ Z2)
+  ZF: 3312, // Zermelo-Fraenkel (641 shared DAG nodes)
+  TG: 3804, // ZF + Grothendieck universes (+492)
+  Mahlo: 4151, // ZF + Mahlo universes (+839)
+  Meas: 4216, // ZF + Measurable universe (+904)
+} as const
+
+/** Verified standalone closed Tromp BLC (bits) equiconsistent bug-hunters. */
+export const BLC_NATIVE = {
+  PA: 2945, // ZF - Inf (≡ PA)
+  ZF: 3162, // ZF (51 bits under ~3,213 1-Con(ZFC) reference)
+  TG: 4085, // ZF + Universe (+923)
+  Mahlo: 4640, // ZF + Mahlo (+1,478)
+  Meas: 4757, // ZF + Measurable + Foundation (+1,595)
+} as const
+
+/** Verified exact-disp golfed bug-hunters M3_X (unshared △-nodes, ~2x smaller than M2_X). */
+export const BT_EXACT_M3: Record<number, number> = {
+  0: 46349,
+  1: 55099,
+  2: 60265,
+  3: 73158,
+  4: 78695,
+  5: 80781,
+  6: 81690,
+  7: 83476,
+  9: 84956,
+  10: 86180,
+  11: 86815,
+  12: 87419,
+  13: 88107,
+  14: 88814,
+}
+
+/** Earlier verified exact-disp golfed bug-hunters M2_X (unshared △-nodes, retained for comparison). */
 export const BT_EXACT_M2: Record<number, number> = {
   0: 85229,
   1: 102806,
@@ -173,9 +215,9 @@ export const BT_SHARED_DAG: Record<number, number> = {
   14: 17413,
 }
 
-/** Verified exact-disp golfed bug-hunters M2_X in Tromp Binary Lambda Calculus bits. */
+/** Verified exact-disp golfed bug-hunters in Tromp Binary Lambda Calculus bits (M3_PURE + M2_X). */
 export const BLC_EXACT_M2: Record<number, number> = {
-  0: 434962,
+  0: 127191, // M3_PURE verified (down 3.42x from 434,962)
   1: 524878,
   2: 603703,
   3: 745405,
@@ -208,10 +250,76 @@ function tmEnvelopeForRank(r: number): number[] {
   return [TM_BOUNDS.I3]
 }
 
-const blcEquivProj = (r: number) => (r <= 7 ? 2370 : r <= 11 ? 2750 : 4470)
-const btEquivProj = (r: number) => (r <= 7 ? 11654 : r <= 11 ? 16948 : 17413)
+function btNativeSpec(r: number): TierBoundSpec | null {
+  if (r < 2) return null
+  if (r === 2) {
+    return {
+      records: [
+        { U: BT_NATIVE.PA },
+        { U: BT_NATIVE.ZF },
+        { U: BT_NATIVE.TG },
+        { U: BT_NATIVE.Mahlo },
+        { U: BT_NATIVE.Meas },
+      ],
+    }
+  }
+  if (r <= 9) {
+    return {
+      records: [
+        { U: BT_NATIVE.ZF },
+        { U: BT_NATIVE.TG },
+        { U: BT_NATIVE.Mahlo },
+        { U: BT_NATIVE.Meas },
+      ],
+      direct: r === 7 ? BT_NATIVE.Z2 : undefined,
+    }
+  }
+  if (r === 10) return { records: [{ U: BT_NATIVE.TG }, { U: BT_NATIVE.Mahlo }, { U: BT_NATIVE.Meas }] }
+  if (r === 11) return { records: [{ U: BT_NATIVE.Mahlo }, { U: BT_NATIVE.Meas }] }
+  if (r === 12) return { records: [{ U: BT_NATIVE.Meas }] }
+  // Woodin / Vopěnka: no native standalone tree hunter yet -> honest fallback to verified exact-Disp M3_X
+  const m3 = BT_EXACT_M3[r]
+  return m3 ? { records: [{ U: m3 }], fallbackExact: true } : null
+}
 
-/** Returns the 3 horizon column models (TM, BLC, BT) for either exact M2_X or projected equiconsistent basis. */
+function blcNativeSpec(r: number): TierBoundSpec | null {
+  if (r < 2) return null
+  if (r === 2) {
+    return {
+      records: [
+        { U: BLC_NATIVE.PA },
+        { U: BLC_NATIVE.ZF },
+        { U: BLC_NATIVE.TG },
+        { U: BLC_NATIVE.Mahlo },
+        { U: BLC_NATIVE.Meas },
+      ],
+      refTick: 3213,
+    }
+  }
+  if (r <= 9) {
+    return {
+      records: [
+        { U: BLC_NATIVE.ZF },
+        { U: BLC_NATIVE.TG },
+        { U: BLC_NATIVE.Mahlo },
+        { U: BLC_NATIVE.Meas },
+      ],
+      refTick: 3213,
+    }
+  }
+  if (r === 10) return { records: [{ U: BLC_NATIVE.TG }, { U: BLC_NATIVE.Mahlo }, { U: BLC_NATIVE.Meas }], refTick: 3213 }
+  if (r === 11) return { records: [{ U: BLC_NATIVE.Mahlo }, { U: BLC_NATIVE.Meas }], refTick: 3213 }
+  if (r === 12) return { records: [{ U: BLC_NATIVE.Meas }], refTick: 3213 }
+  const m2 = BLC_EXACT_M2[r]
+  return m2 ? { records: [{ U: m2 }], refTick: 3213, fallbackExact: true } : null
+}
+
+/**
+ * Returns the 3 horizon column models (TM, BLC, BT):
+ * - `'native'` (default): verified equiconsistent standalone hunters (TM Dec 2026, BT PA..Meas, BLC PA..Meas)
+ *   with verified exact-Disp M3/M2 fallback for Woodin & Vopěnka.
+ * - `'exact'`: verified bit-identical Disp checker C_X bug-hunters (M3_X in BT, M2_X in BLC).
+ */
 export function getCredenceColumns(basis: BoundBasis): CredenceColumnSpec[] {
   const tmCol: CredenceColumnSpec = {
     key: 'tm',
@@ -227,45 +335,28 @@ export function getCredenceColumns(basis: BoundBasis): CredenceColumnSpec[] {
         : null,
   }
 
-  if (basis === 'exact') {
+  if (basis === 'native') {
     return [
       tmCol,
       {
         key: 'blc',
-        title: 'BB_λ · BLC bits (M2_X)',
-        sub: 'verified disp hunters (gold = 3.2k ref)',
+        title: 'BB_λ · BLC bits (native verified)',
+        sub: 'PA 2,945 · ZF 3,162 · Meas 4,757 (Woodin/VP: M2)',
         L: 37,
-        F: 3213,
+        F: 206,
         max: 950000,
         projected: false,
-        spec: r =>
-          r >= 2 && BLC_EXACT_M2[r]
-            ? {
-                records: Object.keys(BLC_EXACT_M2)
-                  .map(Number)
-                  .filter(k => k >= r)
-                  .map(k => ({ U: BLC_EXACT_M2[k]! })),
-                refTick: 3213,
-              }
-            : null,
+        spec: blcNativeSpec,
       },
       {
         key: 'bt',
-        title: 'BT · Busy Tree (M2_X)',
-        sub: 'verified unshared trees (223–566× golf)',
+        title: 'BT · Busy Tree (native verified)',
+        sub: 'PA 3,148 · ZF 3,312 · Meas 4,216 (Woodin/VP: M3)',
         L: 10,
-        F: 420,
-        max: 190000,
+        F: 42,
+        max: 110000,
         projected: false,
-        spec: r =>
-          r >= 2 && BT_EXACT_M2[r]
-            ? {
-                records: Object.keys(BT_EXACT_M2)
-                  .map(Number)
-                  .filter(k => k >= r)
-                  .map(k => ({ U: BT_EXACT_M2[k]! })),
-              }
-            : null,
+        spec: btNativeSpec,
       },
     ]
   }
@@ -274,29 +365,115 @@ export function getCredenceColumns(basis: BoundBasis): CredenceColumnSpec[] {
     tmCol,
     {
       key: 'blc',
-      title: 'BB_λ · equiconsist. (proj)',
-      sub: 'λ-native rewrite (hatched = unverified)',
+      title: 'BB_λ · Exact Disp C_X (M2/M3)',
+      sub: 'bit-identical disp checkers (gold = 3.2k ref)',
       L: 37,
-      F: 206,
-      max: 4500,
-      projected: true,
-      spec: r => (r >= 2 ? { records: [{ U: blcEquivProj(r) }] } : null),
+      F: 3213,
+      max: 950000,
+      projected: false,
+      spec: r =>
+        r >= 2 && BLC_EXACT_M2[r]
+          ? {
+              records: Object.keys(BLC_EXACT_M2)
+                .map(Number)
+                .filter(k => k >= r)
+                .map(k => ({ U: BLC_EXACT_M2[k]! })),
+              refTick: 3213,
+            }
+          : null,
     },
     {
       key: 'bt',
-      title: 'BT · DAG floor (proj)',
-      sub: 'shared DAG size (hatched = unverified)',
+      title: 'BT · Exact Disp C_X (M3_X)',
+      sub: 'bit-identical disp checkers (2× smaller than M2)',
       L: 10,
-      F: 42,
-      max: 18000,
-      projected: true,
-      spec: r => (r >= 2 ? { records: [{ U: btEquivProj(r) }] } : null),
+      F: 420,
+      max: 110000,
+      projected: false,
+      spec: r =>
+        r >= 2 && BT_EXACT_M3[r]
+          ? {
+              records: Object.keys(BT_EXACT_M3)
+                .map(Number)
+                .filter(k => k >= r)
+                .map(k => ({ U: BT_EXACT_M3[k]! })),
+            }
+          : null,
     },
   ]
 }
 
 export function fmtCompact(n: number): string {
   if (n >= 100000) return `${Math.round(n / 1000)}k`
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
+  if (n >= 10000) return `${(n / 1000).toFixed(1)}k`
+  if (n >= 1000) return `${(n / 1000).toFixed(2)}k`
   return String(n)
+}
+
+export interface CredencePeakStats {
+  earlyMed: number
+  golfMed: number
+  golfMode: number
+  /** Active highest-density region center where the tier's provers sit on the log axis. */
+  peakVal: number
+  /** Secondary hump peak (for drawing a subtle ghost marker showing the bimodal split). */
+  secondaryVal: number
+  /** 50% credible interval of the active hump. */
+  hdrLo: number
+  hdrHi: number
+  /** Whether the early-cryptid hump currently dominates over the explicit golf ridge. */
+  earlyDominant: boolean
+}
+
+/**
+ * Computes the two hump peaks (early cryptid median vs Gamma(2) explicit-witness golf mode)
+ * and active highest-density interval for placing provers directly onto the density landscape.
+ */
+export function credencePeakStats(opts: {
+  model: CredenceModelKey
+  L: number
+  F: number
+  records: BoundRecord[]
+  w: number
+  k?: number
+}): CredencePeakStats {
+  const { model, L, F, records, w, k = 0 } = opts
+  const eOnly = tierCdf({ model, L, F, records, w: 1, k })
+  const gOnly = tierCdf({ model, L, F, records, w: 0, k })
+  const earlyMed = credenceQuantile(eOnly, 0.5)
+  const golfMed = credenceQuantile(gOnly, 0.5)
+
+  // Locate exact interior mode of the golf-limit density on the log-axis
+  const N = 160
+  const lo = Math.log(L)
+  const hi = Math.log(Math.max(gOnly.Ustar, L + 1))
+  let bestD = -1
+  let golfMode = golfMed
+  for (let i = 0; i < N; i++) {
+    const a = Math.exp(lo + (i / N) * (hi - lo))
+    const b = Math.exp(lo + ((i + 1) / N) * (hi - lo))
+    const d = Math.max(0, gOnly.cdf(b) - gOnly.cdf(a))
+    if (d > bestD) {
+      bestD = d
+      golfMode = Math.round(Math.sqrt(a * b))
+    }
+  }
+
+  const earlyDominant = w > 0.55
+  const peakVal = earlyDominant ? earlyMed : golfMode
+  const secondaryVal = earlyDominant ? golfMode : earlyMed
+  const activeCdf = earlyDominant ? eOnly : gOnly
+  const hdrLo = credenceQuantile(activeCdf, 0.25)
+  const hdrHi = credenceQuantile(activeCdf, 0.75)
+
+  return { earlyMed, golfMed, golfMode, peakVal, secondaryVal, hdrLo, hdrHi, earlyDominant }
+}
+
+/** Returns crisp, readable log-axis tick values for the landscape horizon background. */
+export function getLogAxisTicks(col: CredenceColumnSpec): number[] {
+  if (col.key === 'tm') return [6, 10, 20, 40, 80, 159, 276, 450]
+  if (col.key === 'blc') {
+    return [37, 206, 1000, 3162, 20000, 100000, 900000]
+  }
+  return [10, 42, 200, 1000, 3312, 15000, 88814]
 }

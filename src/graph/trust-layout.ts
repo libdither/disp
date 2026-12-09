@@ -515,16 +515,32 @@ const FOLD_HOST: Record<string, string> = {
 
 /**
  * Computes deterministic `t = 0` (full 35-node Hasse poset) and `t = 1` (compact symmetric
- * 3-lane main-line spine leaving x >= 514 for Busy Horizon credence bars) morph targets.
+ * 3-lane main-line spine — or density-seated coordinates along the horizontal Busy Horizon
+ * landscape when `spineXByRank` is provided) morph targets.
  */
-export function layoutTrustSpine(poset: TrustLayoutResult, edges: TrustEdgeIn[]): TrustMorphSpec {
+export function layoutTrustSpine(
+  poset: TrustLayoutResult,
+  edges: TrustEdgeIn[],
+  spineXByRank?: Record<number, number>,
+): TrustMorphSpec {
   const width = Math.max(1160, poset.width)
   const height = poset.height
   const X1 = { lean: 238, mid: 330, rocq: 422 } as const
 
   const byLabel = new Map(poset.nodes.map(n => [n.label, n]))
+  const midXForRank = (rank: number): number =>
+    spineXByRank && spineXByRank[rank] != null ? spineXByRank[rank]! : X1.mid
+
+  const laneXForNode = (n: PositionedTrustNode, lane: 'lean' | 'mid' | 'rocq', _role: TrustMorphRole): number => {
+    if (!spineXByRank) return X1[lane]
+    const cx = midXForRank(n.rank)
+    if (lane === 'mid') return cx
+    // Uniform ±82px flank keeps Lean 4 -> L and Rocq 9 -> R aligned in crisp parallel tracks
+    return cx + (lane === 'lean' ? -82 : 82)
+  }
+
   const badgeAt = (host: PositionedTrustNode) => ({
-    x: X1.mid + host.w / 2 + 1,
+    x: midXForRank(host.rank) + host.w / 2 + 1,
     y: host.y - host.h / 2 - 1,
   })
 
@@ -580,7 +596,7 @@ export function layoutTrustSpine(poset: TrustLayoutResult, edges: TrustEdgeIn[])
       y0: n.y,
       w0: n.w,
       h0: n.h,
-      x1: X1[lane],
+      x1: laneXForNode(n, lane, role),
       y1: n.y,
       w1: isLane ? 24 : n.w,
       h1: isLane ? 24 : n.h,
