@@ -32,7 +32,7 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
     const tb = treeBuilder(s)
 
     const natRes = autoCompileDispFiles(s, ["lib/nat.disp"], { raw: true })
-    expect(natRes.compiled.length).toBe(15)
+    expect(natRes.compiled.length).toBe(20)
     expect(natRes.skipped.length).toBe(0)
 
     const s2 = wasmEvalBackend.createSession()
@@ -55,6 +55,10 @@ describe.skipIf(!wasmEvalAvailable())("Phase F0a & F0b: Compile-first substrate,
       ["Nat.mul", [[n(0), n(5)], [n(4), n(6)]]],
       ["Nat.le", [[n(3), n(5)], [n(5), n(3)], [n(4), n(4)]]],
       ["Nat.lt", [[n(3), n(5)], [n(5), n(5)]]],
+      ["Nat.pred", [[n(0)], [n(5)]]],
+      ["Nat.sub", [[n(8), n(3)], [n(3), n(8)]]],
+      ["Nat.gt", [[n(5), n(3)], [n(3), n(5)]]],
+      ["Nat.ge", [[n(4), n(4)], [n(3), n(5)]]],
       ["Nat.saturating_sub", [[n(8), n(3)], [n(3), n(8)]]],
       ["Nat.dist", [[n(8), n(3)], [n(3), n(8)]]],
       ["Nat.dbl", [[n(7)]]],
