@@ -18,6 +18,7 @@ mod profile;
 mod reduce;
 mod snapshot;
 pub mod wasm;
+pub mod x86;
 #[cfg(feature = "napi")]
 mod native;
 #[cfg(test)]
