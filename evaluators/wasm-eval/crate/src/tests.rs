@@ -2124,3 +2124,50 @@ fn rust_io_executor_memory_capabilities_os_and_replay() {
     assert!(matches!(os_guarded.read_file("/etc/passwd"), Err(IoError::CapabilityDenied { .. })));
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn binary_dag_compression_and_strict_kernel_gate() {
+    let mut a = Arena::new();
+    // Build a shared DAG tree + a valid WTFunc morphism (`prog` = identity on tree arg)
+    let mut t = LEAF_ID;
+    for i in 0..40 {
+        let s = a.encode_disp_string(&format!("node-{i}-payload"));
+        t = a.fork(s, t);
+    }
+    let fk = a.fork(LEAF_ID, LEAF_ID);
+    let spec = a.stem(fk);
+    let prog = a.encode_func(&programs::wt_nat_dbl());
+    let root = a.fork(spec, t);
+
+    let ascii = crate::dump_disp_dag_image(&mut a, root, &[(spec, prog, 1)]);
+    let bin = crate::dump_disp_dag_bytes(&mut a, root, &[(spec, prog, 1, false)], false);
+    // Binary delta-LEB128 DAG must be substantially smaller than ASCII DISP_DAG_V1
+    assert!(
+        bin.len() * 2 < ascii.len(),
+        "expected binary DAG ({} B) to be >2x smaller than ASCII ({} B)",
+        bin.len(),
+        ascii.len()
+    );
+
+    // Non-strict load registers the uncertified morphism; strict load refuses it
+    let mut b_norm = Arena::new();
+    let r_norm = crate::load_disp_dag_bytes(&mut b_norm, &bin, false).unwrap();
+    assert_eq!(b_norm.morphisms.len(), 1);
+    let mut b_strict = Arena::new();
+    let r_strict = crate::load_disp_dag_bytes(&mut b_strict, &bin, true).unwrap();
+    assert_eq!(b_strict.morphisms.len(), 0);
+    assert_eq!(crate::dump_disp_dag_image(&mut b_norm, r_norm, &[]), crate::dump_disp_dag_image(&mut b_strict, r_strict, &[]));
+
+    // Certified morphism IS registered even under strict_kernel = true
+    let bin_cert = crate::dump_disp_dag_bytes(&mut a, root, &[(spec, prog, 1, true)], false);
+    let mut b_cert = Arena::new();
+    let _ = crate::load_disp_dag_bytes(&mut b_cert, &bin_cert, true).unwrap();
+    assert_eq!(b_cert.morphisms.len(), 1);
+
+    // Packed trailer round-trip strips cleanly on re-pack
+    let stub = b"FAKE_STUB_BYTES_0123456789";
+    let packed1 = crate::pack_embedded_binary(stub, &["ALLOW_READ .".into(), "STRICT_KERNEL".into()], &bin_cert);
+    assert_eq!(crate::strip_embedded_stub_bytes(&packed1), stub);
+    let packed2 = crate::pack_embedded_binary(&packed1, &["ALLOW_ALL_IO".into()], &bin);
+    assert_eq!(crate::strip_embedded_stub_bytes(&packed2), stub);
+}

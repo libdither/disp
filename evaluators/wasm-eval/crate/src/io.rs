@@ -197,6 +197,10 @@ pub trait IoHost {
     // Filesystem
     fn read_file(&mut self, path: &str) -> Result<String, IoError>;
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError>;
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        let _ = (path, bytes);
+        Err(IoError::Other("io: write_executable not supported on this host".into()))
+    }
     fn exists(&mut self, path: &str) -> Result<bool, IoError>;
     fn list_dir(&mut self, path: &str) -> Result<Vec<String>, IoError>;
     fn mkdir(&mut self, path: &str) -> Result<(), IoError>;
@@ -316,6 +320,10 @@ impl<H: IoHost> IoHost for CapabilityGuardedHost<H> {
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
         self.check_write(path)?;
         self.inner.write_file(path, content)
+    }
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        self.check_write(path)?;
+        self.inner.write_executable(path, bytes)
     }
     fn exists(&mut self, path: &str) -> Result<bool, IoError> {
         self.check_read(path)?;
@@ -525,6 +533,12 @@ impl IoHost for MemoryIoHost {
         self.files.insert(p, content.into());
         Ok(())
     }
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        let p = self.resolve(path);
+        self.ensure_parents(&p);
+        self.files.insert(p, format!("<binary:{} bytes>", bytes.len()));
+        Ok(())
+    }
     fn exists(&mut self, path: &str) -> Result<bool, IoError> {
         let p = self.resolve(path);
         Ok(self.files.contains_key(&p) || self.dirs.contains(&p))
@@ -717,6 +731,19 @@ impl IoHost for OsIoHost {
         }
         fs::write(p, content).map_err(|e| IoError::Other(e.to_string()))
     }
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        let p = self.abs_path(path);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).map_err(|e| IoError::Other(e.to_string()))?;
+        }
+        fs::write(&p, bytes).map_err(|e| IoError::Other(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o755));
+        }
+        Ok(())
+    }
     fn exists(&mut self, path: &str) -> Result<bool, IoError> {
         Ok(self.abs_path(path).exists())
     }
@@ -831,6 +858,11 @@ impl<H: IoHost> IoHost for RecordingIoHost<H> {
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
         self.inner.write_file(path, content)?;
         self.push("FS/write_file", format!("{path}\0{content}"), "");
+        Ok(())
+    }
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        self.inner.write_executable(path, bytes)?;
+        self.push("Runtime/pack_bin", format!("{path}\0{}", bytes.len()), "");
         Ok(())
     }
     fn exists(&mut self, path: &str) -> Result<bool, IoError> {
@@ -954,6 +986,10 @@ impl IoHost for ReplayIoHost {
     fn read_file(&mut self, path: &str) -> Result<String, IoError> { self.expect("FS/read_file", path) }
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
         self.expect("FS/write_file", &format!("{path}\0{content}"))?;
+        Ok(())
+    }
+    fn write_executable(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+        self.expect("Runtime/pack_bin", &format!("{path}\0{}", bytes.len()))?;
         Ok(())
     }
     fn exists(&mut self, path: &str) -> Result<bool, IoError> {
@@ -1288,6 +1324,45 @@ impl Arena {
 
                 // Randomness
                 ("Rand", "u64") => host.random_u64().map(|v| self.encode_disp_string(&v.to_string())),
+
+                // Self-hosting runtime ops: emit portable DAG image or pack a standalone executable binary
+                ("Runtime", "dump_dag") => {
+                    let active = self.morphisms.entries();
+                    let dag = crate::dump_disp_dag_image(self, arg, &active);
+                    Ok(self.encode_disp_string(&dag))
+                }
+                ("Runtime", "pack_bin") => {
+                    let Node::Fork(out_h, rest_h) = self.node(arg) else {
+                        return Err(IoError::Other("Runtime/pack_bin expects pair(out_path, pair(prog_tree, cap_directives))".into()));
+                    };
+                    let Node::Fork(prog_h, dirs_h) = self.node(rest_h) else {
+                        return Err(IoError::Other("Runtime/pack_bin expects pair(prog_tree, cap_directives)".into()));
+                    };
+                    let out_path = self.decode_disp_string(out_h).unwrap_or_default();
+                    let mut directives = Vec::new();
+                    let mut cur_d = dirs_h;
+                    for _ in 0..4096 {
+                        match self.node(cur_d) {
+                            Node::Leaf => break,
+                            Node::Fork(hd, tl) => {
+                                if let Some(s) = self.decode_disp_string(hd) {
+                                    directives.push(s);
+                                }
+                                cur_d = tl;
+                            }
+                            _ => break,
+                        }
+                    }
+                    let dag_bytes = crate::dump_disp_dag_bytes(self, prog_h, &[], true);
+                    let exe_path = std::env::current_exe().map_err(|e| IoError::Other(format!("current_exe: {e}")))?;
+                    let stub_bytes = fs::read(&exe_path).map_err(|e| IoError::Other(format!("read stub: {e}")))?;
+                    let packed = crate::pack_embedded_binary(&stub_bytes, &directives, &dag_bytes);
+                    match host.write_executable(&out_path, &packed) {
+                        Ok(()) => Ok(self.encode_disp_ok(unit)),
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                }
 
                 _ => Err(IoError::Other(format!("io-executor: no handler for {eff}/{op}"))),
             };

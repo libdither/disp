@@ -40,6 +40,7 @@ export interface DispIoFlags {
   allowWrite?: string[]
   allowEnv?: string[]
   allowRand?: boolean
+  strictKernel?: boolean
 }
 
 export interface BuildDispBinaryOptions extends DispIoFlags {
@@ -88,6 +89,7 @@ export interface RunDispProgramResult {
 
 function capFlagsToCliArgs(flags: DispIoFlags): string[] {
   const out: string[] = []
+  if (flags.strictKernel) out.push("--strict-kernel")
   if (flags.allowAllIo) out.push("--allow-all-io")
   if (flags.allowRand) out.push("--allow-rand")
   for (const r of flags.allowRead ?? []) out.push(`--allow-read=${r}`)
@@ -266,6 +268,7 @@ function parseSharedFlags(argv: string[]) {
   const allowEnv: string[] = []
   let allowAllIo = false
   let allowRand = false
+  let strictKernel = false
   let raw = false
   let noWasmOpt = false
   let emitDag = false
@@ -302,6 +305,8 @@ function parseSharedFlags(argv: string[]) {
       emitDag = true
     } else if (a.startsWith("--opt-file=")) {
       optFiles.push(a.slice("--opt-file=".length))
+    } else if (a === "--strict-kernel") {
+      strictKernel = true
     } else if (a === "--allow-all-io") {
       allowAllIo = true
     } else if (a === "--allow-rand") {
@@ -332,6 +337,7 @@ function parseSharedFlags(argv: string[]) {
     optFiles,
     allowAllIo,
     allowRand,
+    strictKernel,
     allowRead,
     allowWrite,
     allowEnv,
@@ -366,6 +372,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       emitDag: p.emitDag,
       allowAllIo: p.allowAllIo,
       allowRand: p.allowRand,
+      strictKernel: p.strictKernel,
       allowRead: p.allowRead,
       allowWrite: p.allowWrite,
       allowEnv: p.allowEnv,
@@ -383,6 +390,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       optFiles: p.optFiles,
       allowAllIo: p.allowAllIo,
       allowRand: p.allowRand,
+      strictKernel: p.strictKernel,
       allowRead: p.allowRead,
       allowWrite: p.allowWrite,
       allowEnv: p.allowEnv,

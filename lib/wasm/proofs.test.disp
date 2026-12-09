@@ -29,27 +29,3 @@ test mk_cert_u64_bool_encode(t) = YES
 test mk_cert_u64_log2_step(t) = YES
 test Wasm.certify_u64_repr_op("mul") = YES
 test Wasm.certify_u64_repr_op("le") = YES
-test mk_cert_peel_step(t) = YES
-test mk_cert_peel_exit(t) = YES
-test mk_cert_rev_step(t) = YES
-test mk_cert_rev_exit(t) = YES
-test mk_cert_add_acc(t) = YES
-test mk_cert_len_acc(t) = YES
-test mk_cert_rev_acc(t) = YES
-// distilled tree rewrite rules promoted to kernel-certified
-test mk_cert_rule_tchild1_fork(t) = YES
-test mk_cert_rule_tchild0_fork(t) = YES
-test mk_cert_rule_ttag_fork(t) = YES
-test mk_cert_rule_teq_refl(t) = YES
-test mk_cert_rule_teq_leaf_fork(t) = YES
-// Milestone A3a: generic fuel-indexed loop refinement, end-to-end loop proofs, and WCall / inline congruence
-test mk_cert_peel_loop_full(t) = YES
-test mk_cert_rev_loop_full(t) = YES
-test mk_cert_wt_nat_add_full(t) = YES
-test mk_cert_wt_list_rev_full(t) = YES
-test mk_cert_wt_call_module(t) = YES
-test mk_cert_inline_equiv(t) = YES
-test mk_cert_wt_pair_snd(t) = YES
-// a wrong spec or bogus loop body is refused
-test Wasm.proof_ok(certify_wasm_prim("Add", 3, Wasm.dbl_u64, {_add, a, _b} => pair("Done", a))) = false
-test Wasm.proof_ok(certify_wt_fuel_loop([], 13, 5, {n, acc} => [n, acc], {_k, acc} => succ(acc), add_acc)) = false

@@ -304,8 +304,48 @@ raw main :=
         encoding: "utf8",
       })
       expect(nativeRunOut.trim()).toBe("ran-from-disp-native")
+
+      // 4. TRUE ZERO-TS SELF-BUILD LOOP:
+      //    Stage-1 `disp-native` compiles `lib/frontend/cli.disp` into Stage-2 `disp-native-s2`
+      //    (ZERO Node.js, ZERO TypeScript, ZERO Cargo!), and Stage-2 then builds `hello_main.disp`
+      //    into a runnable standalone native binary `hello-bin`!
+      const cliStage2Path = join(dir, process.platform === "win32" ? "disp-native-s2.exe" : "disp-native-s2")
+      const selfBuildOut = execFileSync(
+        cliBinPath,
+        [
+          "build",
+          "--raw",
+          "--entry=cli_main",
+          `--allow-read=${dir}`,
+          `--allow-read=${resolve(".")}`,
+          `--allow-write=${dir}`,
+          "-o",
+          cliStage2Path,
+          resolve("lib/frontend/cli.disp"),
+        ],
+        { encoding: "utf8" },
+      )
+      expect(selfBuildOut).toContain(`disp-native: BUILT ${cliStage2Path}`)
+      expect(existsSync(cliStage2Path)).toBe(true)
+
+      const appStage2Bin = join(dir, process.platform === "win32" ? "hello-s2.exe" : "hello-s2")
+      const appBuildOut = execFileSync(
+        cliStage2Path,
+        ["build", "--raw", "-o", appStage2Bin, targetProg],
+        { encoding: "utf8" },
+      )
+      expect(appBuildOut).toContain(`disp-native: BUILT ${appStage2Bin}`)
+      const appStage2Out = execFileSync(appStage2Bin, [], { encoding: "utf8" })
+      expect(appStage2Out.trim()).toBe("ran-from-disp-native")
+
+      // 5. Verify `--strict-kernel` runs the packed binary cleanly using pure tree-calculus (refusing uncertified morphisms)
+      const strictOut = execFileSync(appStage2Bin, [], {
+        encoding: "utf8",
+        env: { ...process.env, DISP_STRICT_KERNEL: "1" },
+      })
+      expect(strictOut.trim()).toBe("ran-from-disp-native")
     },
-    120_000,
+    180_000,
   )
 
   it.skipIf(!existsSync(WASM_CLI_BIN))(

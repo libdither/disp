@@ -54,6 +54,11 @@ raw impl IO {
 	random_u64 : Tree := io_op("Rand", "u64", IO_UNIT)
 	http_get : Tree -> Tree := {url} => io_op("Net", "http_get", url)
 
+	// Self-hosting runtime ops (serialize live Disp trees to DAG images or standalone binaries)
+	dump_dag : Tree -> Tree := {prog_tree} => io_op("Runtime", "dump_dag", prog_tree)
+	pack_bin : Tree -> Tree -> List(Tree) -> Tree := {out_path, prog_tree, cap_directives} =>
+		io_op("Runtime", "pack_bin", pair(out_path, pair(prog_tree, cap_directives)))
+
 	// Pure Disp-side custom effect evaluators
 
 	/// Custom deep IO effect evaluator: `on_op(eff, op, arg, resume)` handles every performed op.
@@ -119,6 +124,16 @@ raw impl IO {
 			} else if (eff == "Proc") {
 				if (op == "exit") {
 					pair(arg, pair(reverse(out_rev), files))
+				} else {
+					IO.run_sandbox(st, k(IO_UNIT))
+				}
+			} else if (eff == "Runtime") {
+				if (op == "dump_dag") {
+					IO.run_sandbox(st, k("DISP_DAG_V1 1 0\n0\n"))
+				} else if (op == "pack_bin") {
+					let out_p := arg.fst
+					let st1 := pair(stdin_l, pair(cons(pair(out_p, "<binary>"), files), pair(env, pair(out_rev, clk))))
+					IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
