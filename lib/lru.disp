@@ -1,0 +1,68 @@
+// Pure bounded LRU cache (`Lru`): capacity paired with recency-ordered `(key, value)` entries.
+// Core operations are guarded so compiled linear-memory implementations can replace them later.
+// lint-allow-file(no-tree-type)
+open use "surface.disp"
+open use raw "guards.disp"
+open use "nat.disp"
+open use "option.disp"
+open use "list.disp"
+
+let Entry := Pair(Tree, Tree)
+Lru : Type := Pair(Nat, List(Entry))
+
+let rec lru_remove : List(Entry) -> Tree -> List(Entry) := {xs, k} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head.fst == k) { lru_remove(xs.tail, k) }
+	else { cons(xs.head, lru_remove(xs.tail, k)) }
+
+let rec lru_take : Nat -> List(Entry) -> List(Entry) := {n, xs} =>
+	if (is_zero(n)) { [] }
+	else if (xs.is_nil) { [] }
+	else { cons(xs.head, lru_take(nat_pred(n), xs.tail)) }
+
+let rec lru_lookup : List(Entry) -> Tree -> Option(Tree) := {xs, k} =>
+	if (xs.is_nil) { None }
+	else if (xs.head.fst == k) { Some(xs.head.snd) }
+	else { lru_lookup(xs.tail, k) }
+
+let rec lru_len : List(Entry) -> Nat := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(lru_len(xs.tail)) }
+
+let rec lru_keys_go : List(Entry) -> List(Tree) := {xs} =>
+	if (xs.is_nil) { [] } else { cons(xs.head.fst, lru_keys_go(xs.tail)) }
+
+/// Create an empty LRU cache with maximum capacity `cap`.
+Lru.empty : Nat -> Lru := {cap} => pair(cap, [])
+
+/// Maximum capacity of the cache.
+Lru.capacity : Lru -> Nat := {c} => c.fst
+
+/// Current number of cached entries.
+guard(fn_equiv_guard(Lru)) Lru.size : Lru -> Nat := {c} => lru_len(c.snd)
+
+/// Look up `k` without changing recency order.
+guard(fn2_equiv_guard(Lru, Tree)) Lru.peek : Lru -> Tree -> Option(Tree) := {c, k} =>
+	lru_lookup(c.snd, k)
+
+/// Whether key `k` is currently resident in the cache.
+Lru.contains : Lru -> Tree -> Bool := {c, k} => Lru.peek(c, k).is_some
+
+/// Return cached keys in most-recent-first order.
+Lru.keys : Lru -> List(Tree) := {c} => lru_keys_go(c.snd)
+
+/// Insert or update `(k, v)` as most-recently-used, evicting oldest entries beyond capacity.
+guard(fn2_equiv_guard(Lru, Pair(Tree, Tree))) Lru.put_entry : Lru -> Entry -> Lru := {c, kv} =>
+	pair(c.fst, lru_take(c.fst, cons(kv, lru_remove(c.snd, kv.fst))))
+
+/// Insert or update key `k` with value `v`.
+Lru.put : Lru -> Tree -> Tree -> Lru := {c, k, v} => Lru.put_entry(c, pair(k, v))
+
+/// Look up key `k`, promoting it to most-recently-used on hit.
+guard(fn2_equiv_guard(Lru, Tree)) Lru.get : Lru -> Tree -> Pair(Option(Tree), Lru) := {c, k} => {
+	let hit := lru_lookup(c.snd, k)
+	if let Some(v) = hit {
+		pair(Some(v), pair(c.fst, cons(pair(k, v), lru_remove(c.snd, k))))
+	} else {
+		pair(None, c)
+	}
+}

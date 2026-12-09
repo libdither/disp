@@ -1,0 +1,62 @@
+// End-to-end tests for new core modules (`lib/lru.disp`, `lib/merkle.disp`, `lib/json.disp`)
+// and the 8-task kernel-verified Domain 5 pilot (`lib/bench/verify_pilot.disp`).
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "../result.disp"
+open use "../list.disp"
+open use "../lru.disp"
+open use "../merkle.disp"
+open use raw "../json.disp"
+open use "verify_pilot.disp"
+
+// ---- 1. Core `lib/lru.disp` functional tests (eviction + recency promotion)
+let c0 := Lru.empty(2)
+let c1 := Lru.put(c0, "a", 1)
+let c2 := Lru.put(c1, "b", 2)
+let g1 := Lru.get(c2, "a")
+let c3 := Lru.put(g1.snd, "c", 3)
+
+test Lru.size(c0) = 0
+test Lru.size(c2) = 2
+test g1.fst = Some(1)
+test Lru.size(c3) = 2
+test Lru.contains(c3, "a") = true
+test Lru.contains(c3, "c") = true
+test Lru.contains(c3, "b") = false
+test Lru.peek(c3, "a") = Some(1)
+
+// ---- 2. Core `lib/merkle.disp` functional tests
+let m0 := Merkle.build(0, 7)
+let m2 := Merkle.build(2, 1)
+let m3 := Merkle.build(3, 0)
+
+test Merkle.hash(m0) = 7
+test Merkle.check(m0) = true
+test Merkle.check(m2) = true
+test Merkle.check(m3) = true
+
+// ---- 3. Core `lib/json.disp` self-contained parse/print roundtrip tests
+let j_sample := Json.Obj([
+	pair("ok", Json.Bool(true)),
+	pair("n", Json.Num(42)),
+	pair("xs", Json.Arr([Json.Null, Json.Str("hi"), Json.Bool(false)]))
+])
+let j_txt := Json.print(j_sample)
+
+test Json.parse("null") = Ok(Json.Null)
+test Json.parse("true") = Ok(Json.Bool(true))
+test Json.parse("false") = Ok(Json.Bool(false))
+test Json.parse("123") = Ok(Json.Num(123))
+test Json.parse(j_txt) = Ok(j_sample)
+let j_ws := append("  { ", append([34], append("a", append([34], " : [ 1 , 2 ] } "))))
+let j_bad := append("{", append([34], append("bad", append([34], ":}"))))
+test Json.parse(j_ws).fst = "Ok"
+test Json.parse(j_bad).fst = "Err"
+
+// ---- 4. Domain 5 (Formal Verification) 8-task kernel-checked pilot
+// All 8 universally quantified theorems in `verify_pilot.disp` are checked by `core/kernel.disp`
+// during `open use "verify_pilot.disp"`; below we also spot-check executable helpers.
+test sorted_insert([1, 2, 5], 3) = [1, 2, 3, 5]
+test arith_eval(arith_opt(ArithExpr.Add(7, 0))) = 7
+test arith_eval(arith_opt(ArithExpr.Add(0, 9))) = 9

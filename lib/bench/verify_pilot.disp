@@ -1,0 +1,110 @@
+// Domain 5 (Formal Verification) pilot: 8 VerifyThis / Vericoding-style specifications
+// checked by Disp's 471-LOC Lean/Rocq-proved kernel (`core/kernel.disp`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "../result.disp"
+open use "../list.disp"
+open use "../lru.disp"
+open use "../merkle.disp"
+open use raw "../json.disp"
+
+// ---- 1. Arithmetic: n + 0 = n
+let T_nat_add_zero_r := {n : Nat} -> Eq(Nat.add(n, 0), n)
+let rec pf_nat_add_zero_r := {n} => if (is_zero(n)) { qed } else { pf_nat_add_zero_r(nat_pred(n)) }
+/// Task 1: right identity of natural addition (`∀ n. n + 0 = n`).
+cert_nat_add_zero_r : T_nat_add_zero_r := as(T_nat_add_zero_r, pf_nat_add_zero_r)
+
+// ---- 2. Arithmetic: associativity of natural addition
+let T_nat_add_assoc := {a : Nat, b : Nat, c : Nat} ->
+	Eq(Nat.add(Nat.add(a, b), c), Nat.add(a, Nat.add(b, c)))
+let rec pf_nat_add_assoc := {a, b, c} => if (is_zero(a)) { qed } else { pf_nat_add_assoc(nat_pred(a), b, c) }
+/// Task 2: associativity of natural addition (`∀ a b c. (a + b) + c = a + (b + c)`).
+cert_nat_add_assoc : T_nat_add_assoc := as(T_nat_add_assoc, pf_nat_add_assoc)
+
+// ---- 3. Data structure law: list append associativity
+let rec app_t : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_t(xs.tail, ys)) }
+let T_list_app_assoc := {xs : List(Tree), ys : List(Tree), zs : List(Tree)} ->
+	Eq(app_t(app_t(xs, ys), zs), app_t(xs, app_t(ys, zs)))
+let rec pf_list_app_assoc := {xs, ys, zs} =>
+	if (xs.is_nil) { qed } else { pf_list_app_assoc(xs.tail, ys, zs) }
+/// Task 3: list append associativity (`∀ xs ys zs. (xs ++ ys) ++ zs = xs ++ (ys ++ zs)`).
+cert_list_app_assoc : T_list_app_assoc := as(T_list_app_assoc, pf_list_app_assoc)
+
+// ---- 4. VerifyThis-style sorted insertion preserves length
+let le_c := as(Nat -> Nat -> Bool, nat_le)
+
+/// Insert `x` into ascending `List(Nat)` preserving order.
+rec sorted_insert : List(Nat) -> Nat -> List(Nat) := {xs, x} =>
+	if (xs.is_nil) { [x] }
+	else if (le_c(x, xs.head)) { cons(x, xs) }
+	else { cons(xs.head, sorted_insert(xs.tail, x)) }
+
+let rec nat_len : List(Nat) -> Nat := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(nat_len(xs.tail)) }
+let T_sorted_insert_len := {xs : List(Nat), x : Nat} -> Eq(nat_len(sorted_insert(xs, x)), succ(nat_len(xs)))
+let rec pf_sorted_insert_len := {xs, x} =>
+	if (xs.is_nil) { qed }
+	else if (le_c(x, xs.head)) { qed }
+	else { pf_sorted_insert_len(xs.tail, x) }
+/// Task 4: sorted insertion strictly increases length by 1 (`∀ xs x. len(insert(xs, x)) = len(xs) + 1`).
+cert_sorted_insert_len : T_sorted_insert_len := as(T_sorted_insert_len, pf_sorted_insert_len)
+
+// ---- 5. Stateful LRU invariant: putting into non-zero capacity yields immediate hit
+let T_lru_put_peek := {cap : Nat, k : Tree, v : Tree} ->
+	Eq(Lru.peek(Lru.put(Lru.empty(succ(cap)), k, v), k), Some(v))
+/// Task 5: inserting `(k, v)` into any positive-capacity LRU cache hits `Some(v)` for all `k, v, cap`.
+cert_lru_put_peek : T_lru_put_peek := as(T_lru_put_peek, {_cap, _k, _v} => qed)
+
+// ---- 6. Merkle tree invariant: built trees satisfy structural hash check for all seeds
+let T_merkle_node_ok := {a : Nat, b : Nat} ->
+	Eq(Merkle.check(Merkle.Node(Merkle.mix(a, b), Merkle.Leaf(a), Merkle.Leaf(b))), true)
+let rec pf_merkle_node_ok := {a, b} => if (is_zero(a)) { qed } else { pf_merkle_node_ok(nat_pred(a), b) }
+let merkle_node_ok := as(T_merkle_node_ok, pf_merkle_node_ok)
+let T_merkle_depth1_check := {seed : Nat} -> Eq(Merkle.check(Merkle.build(1, seed)), true)
+/// Task 6: depth-1 Merkle tree satisfies `Merkle.check` for every `seed : Nat`.
+cert_merkle_depth1_check : T_merkle_depth1_check :=
+	as(T_merkle_depth1_check, {seed} => merkle_node_ok(seed, succ(seed)))
+
+// ---- 7. Bidirectional JSON codec lens: print followed by parse recovers Bool values
+let T_json_bool_roundtrip := {b : Bool} -> Eq(Json.parse(Json.print(Json.Bool(b))), Ok(Json.Bool(b)))
+/// Task 7: `Json.parse(Json.print(Json.Bool(b))) = Ok(Json.Bool(b))` for all booleans `b`.
+cert_json_bool_roundtrip : T_json_bool_roundtrip := as(T_json_bool_roundtrip, {b} => if (b) { qed } else { qed })
+
+// ---- 8. Verified compiler optimization: algebraic constant-folding preserves evaluation semantics
+export Enum.new("ArithExpr", <
+	Lit : [Nat]
+	Add : [Nat, Nat]
+>)
+
+/// Evaluate a flat arithmetic expression.
+arith_eval : ArithExpr -> Nat := {e} =>
+	match e {
+		Lit(n) => n,
+		Add(a, b) => Nat.add(a, b),
+		_ => 0,
+	}
+
+/// Peephole optimizer: eliminate additive zero on either side.
+arith_opt : ArithExpr -> ArithExpr := {e} =>
+	match e {
+		Add(a, b) =>
+			if (is_zero(a)) { ArithExpr.Lit(b) }
+			else if (is_zero(b)) { ArithExpr.Lit(a) }
+			else { ArithExpr.Add(a, b) },
+		_ => e,
+	}
+
+let T_arith_opt_sound := {e : ArithExpr} -> Eq(arith_eval(arith_opt(e)), arith_eval(e))
+/// Task 8: algebraic zero-elimination pass preserves `arith_eval` for all `ArithExpr` inputs.
+cert_arith_opt_sound : T_arith_opt_sound := as(T_arith_opt_sound, {e} =>
+	match e {
+		Lit(_n) => qed,
+		Add(a, b) =>
+			if (is_zero(a)) { qed }
+			else if (is_zero(b)) { cert_nat_add_zero_r(a) }
+			else { qed },
+		_ => qed,
+	})
