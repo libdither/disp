@@ -1027,6 +1027,9 @@ export function encodeDispCst(root: CstGreenNode): Uint8Array {
 
 // ---- 4-Stream Decoder (with O(1) Stream-4 trivia skip) ----
 
+const EMPTY_TRIVIA: CstTriviaPiece[] = Object.freeze([]) as unknown as CstTriviaPiece[]
+const EMPTY_TRIVIA_RUN = Object.freeze({ pieces: EMPTY_TRIVIA, charLen: 0 })
+
 /// Decode a `DISPCST1` binary buffer back into a `CstGreenNode`.
 /// When `opts.skipTrivia` is true, Stream 4 is completely skipped in O(1) with zero trivia decoding or allocation.
 export function decodeDispCst(bytes: Uint8Array, opts?: DispCstDecodeOptions): CstGreenNode {
@@ -1068,12 +1071,12 @@ export function decodeDispCst(bytes: Uint8Array, opts?: DispCstDecodeOptions): C
   const readTriviaRun = (): { pieces: CstTriviaPiece[]; charLen: number } => {
     if (pendingEmptyTrivia > 0) {
       pendingEmptyTrivia--
-      return { pieces: [], charLen: 0 }
+      return EMPTY_TRIVIA_RUN
     }
     const b = r4!.readU8()
     if (b < 0x40) {
       pendingEmptyTrivia = b
-      return { pieces: [], charLen: 0 }
+      return EMPTY_TRIVIA_RUN
     }
     if (b < 0x80) {
       const p = triviaTable![b - 0x40]
@@ -1108,10 +1111,10 @@ export function decodeDispCst(bytes: Uint8Array, opts?: DispCstDecodeOptions): C
       prevEnd = end
       if (readTrivia) {
         leading = readTriviaRun().pieces
-        trailing = hasTrailingTrivia ? readTriviaRun().pieces : []
+        trailing = hasTrailingTrivia ? readTriviaRun().pieces : EMPTY_TRIVIA
       } else {
-        leading = []
-        trailing = []
+        leading = EMPTY_TRIVIA
+        trailing = EMPTY_TRIVIA
       }
     } else if (readTrivia) {
       const lead = readTriviaRun()
@@ -1123,12 +1126,12 @@ export function decodeDispCst(bytes: Uint8Array, opts?: DispCstDecodeOptions): C
         trailing = trail.pieces
         cursor = end + trail.charLen
       } else {
-        trailing = []
+        trailing = EMPTY_TRIVIA
         cursor = end
       }
     } else {
-      leading = []
-      trailing = []
+      leading = EMPTY_TRIVIA
+      trailing = EMPTY_TRIVIA
       start = cursor
       end = cursor + text.length
       cursor = end

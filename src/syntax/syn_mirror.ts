@@ -24,6 +24,7 @@ export type SynNode =
   | { tag: "Delim"; l: string; x: SynNode; r: string }
   | { tag: "Sync"; slot: string; x: SynNode }
   | { tag: "Build"; ctor: string; x: SynNode }
+  | { tag: "Perm"; kind: string; x: SynNode }
   | { tag: "NoNewline"; x: SynNode }
   | { tag: "PeekBalanced"; open: string; close: string; follow: string; x: SynNode }
   | { tag: "OptLit"; text: string; printDefault: boolean }
@@ -144,6 +145,10 @@ function decodeSynNode(s: Session<Tree>, t: Tree): SynNode {
     case "Build": {
       const [ctor, x] = decodePair(s, pay)
       return { tag: "Build", ctor: decodeStr(s, ctor), x: decodeSynNode(s, x) }
+    }
+    case "Perm": {
+      const [kind, x] = decodePair(s, pay)
+      return { tag: "Perm", kind: decodeStr(s, kind), x: decodeSynNode(s, x) }
     }
     case "NoNewline":
       return { tag: "NoNewline", x: decodeSynNode(s, pay) }
@@ -289,6 +294,7 @@ export function collectLits(g: SynGrammar): Set<string> {
       case "Local":
       case "Sync":
       case "Build":
+      case "Perm":
       case "NoNewline":
         visit(s.x)
         break
@@ -346,6 +352,7 @@ export function firstSet(g: SynGrammar, s: SynNode, seen = new Set<string>()): s
     case "Local":
     case "Sync":
     case "Build":
+    case "Perm":
     case "NoNewline": return firstSet(g, s.x, seen)
     case "PeekBalanced": return [s.open]
     case "OptLit": return [s.text]
@@ -478,6 +485,7 @@ export function validateSyn(g: SynGrammar, slot: string, code: string): boolean 
       case "Local":
       case "Sync":
       case "Build":
+      case "Perm":
       case "NoNewline": return go(s.x, pos)
       case "PeekBalanced": return peekBalancedSpan(s.open, s.close, s.follow, toks, pos) ? go(s.x, pos) : null
       case "OptLit": return matchLit(s.text, toks[pos]) ? pos + 1 : pos
@@ -566,6 +574,7 @@ export function parseDiagSyn(
       case "Local":
       case "Sync":
       case "Build":
+      case "Perm":
       case "NoNewline":
         return go(s.x, pos)
       case "PeekBalanced":
@@ -689,6 +698,7 @@ export function parseRecoverSyn(g: SynGrammar, slot: string, code: string): Reco
       case "Local":
       case "Sync":
       case "Build":
+      case "Perm":
       case "NoNewline":
         return go(s.x, pos)
       case "PeekBalanced":
@@ -838,6 +848,7 @@ export function highlightSyn(g: SynGrammar, slot: string, code: string): Highlig
       case "Local":
       case "Sync":
       case "Build":
+      case "Perm":
       case "NoNewline":
         return go(s.x, pos)
       case "PeekBalanced":

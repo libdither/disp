@@ -5,8 +5,7 @@
 // live keystrokes execute Disp's proven `infer_style`, `ast_normalize`, `ast_apply_style`,
 // `retentive_put_items`, and `verify_get_put` in <1ms synchronously on the main thread.
 
-import { instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
-import type { Session, Classification, EvalStats } from '../../../../src/eval/types.ts'
+import { CompactTreeArena, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
 import manifest from './lens-wasm-manifest.json'
 
 export interface StyleProfile {
@@ -111,134 +110,6 @@ export const NOTE_LABELS: Record<number, string> = {
   4: 'Inserted · matched file StyleProfile',
   5: 'Verbatim @disp escape island',
   6: 'Mid-keystroke edit buffered (syncs when valid)'
-}
-
-// ---- Minimal hash-consed arena `Session<number>` for `lens_kernel.wasm` -----
-// Only needs structural tree ops (`leaf`, `stem`, `fork`, `classify`, `equal`,
-// `loadTernary`) since all 6 compiled lens functions are pure first-order FO_IR!
-
-class CompactTreeArena implements Session<number> {
-  readonly canonicalHandles = true
-  // Node 0 = leaf. Stems: tag=1, a=child. Forks: tag=2, a=left, b=right.
-  private tags: number[] = [0]
-  private a: number[] = [0]
-  private b: number[] = [0]
-  private stemMap = new Map<number, number>()
-  private forkMap = new Map<number, number>()
-  private appMemo = new Map<number, number>()
-
-  leaf(): number {
-    return 0
-  }
-
-  stem(child: number): number {
-    let h = this.stemMap.get(child)
-    if (h === undefined) {
-      h = this.tags.length
-      this.tags.push(1)
-      this.a.push(child)
-      this.b.push(0)
-      this.stemMap.set(child, h)
-    }
-    return h
-  }
-
-  fork(left: number, right: number): number {
-    const key = left * 0x1000000 + right
-    let h = this.forkMap.get(key)
-    if (h === undefined) {
-      h = this.tags.length
-      this.tags.push(2)
-      this.a.push(left)
-      this.b.push(right)
-      this.forkMap.set(key, h)
-    }
-    return h
-  }
-
-  classify(h: number): Classification<number> {
-    const t = this.tags[h]
-    if (t === 0) return { tag: 'leaf' }
-    if (t === 1) return { tag: 'stem', child: this.a[h] }
-    return { tag: 'fork', left: this.a[h], right: this.b[h] }
-  }
-
-  equal(x: number, y: number): boolean {
-    return x === y
-  }
-
-  apply(f: number, x: number): number {
-    const tf = this.tags[f]
-    if (tf === 0) return this.stem(x)
-    if (tf === 1) return this.fork(this.a[f], x)
-    const p = this.a[f]
-    const q = this.b[f]
-    const tp = this.tags[p]
-    if (tp === 0) return q // K rule
-    const key = f * 0x1000000 + x
-    const cached = this.appMemo.get(key)
-    if (cached !== undefined) return cached
-    let res: number
-    if (tp === 1) {
-      res = this.apply(this.apply(this.a[p], x), this.apply(q, x)) // S rule
-    } else {
-      // Triage rule: fork(fork(w, y), q) x
-      const w = this.a[p]
-      const y = this.b[p]
-      const tx = this.tags[x]
-      if (tx === 0) res = w
-      else if (tx === 1) res = this.apply(y, this.a[x])
-      else res = this.apply(this.apply(q, this.a[x]), this.b[x])
-    }
-    this.appMemo.set(key, res)
-    return res
-  }
-
-  loadTernary(s: string): number {
-    const stack: number[] = []
-    for (let i = s.length - 1; i >= 0; i--) {
-      const ch = s[i]
-      if (ch === '0') stack.push(0)
-      else if (ch === '1') stack.push(this.stem(stack.pop()!))
-      else if (ch === '2') {
-        const l = stack.pop()!
-        const r = stack.pop()!
-        stack.push(this.fork(l, r))
-      }
-    }
-    if (stack.length !== 1) throw new Error(`CompactTreeArena: malformed ternary (${s.length})`)
-    return stack[0]
-  }
-
-  dumpTernary(h: number): string {
-    const out: string[] = []
-    const go = (x: number) => {
-      const t = this.tags[x]
-      if (t === 0) out.push('0')
-      else if (t === 1) {
-        out.push('1')
-        go(this.a[x])
-      } else {
-        out.push('2')
-        go(this.a[x])
-        go(this.b[x])
-      }
-    }
-    go(h)
-    return out.join('')
-  }
-
-  stats(): EvalStats {
-    return { steps: 0, uniqueNodes: this.tags.length }
-  }
-
-  dispose(): void {
-    this.tags = [0]
-    this.a = [0]
-    this.b = [0]
-    this.stemMap.clear()
-    this.forkMap.clear()
-  }
 }
 
 // ---- Tree codecs matching `lib/syntax/lens.disp` ----------------------------

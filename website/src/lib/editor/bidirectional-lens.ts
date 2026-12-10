@@ -101,6 +101,29 @@ function detectFileIndent(source: string): number {
   return 2
 }
 
+const DISP_SUGAR_BINOP: Record<string, string> = {
+  '@sugar:Either': '+',
+  '@sugar:Pair': '*',
+  '@sugar:op_sub': '-',
+  '@sugar:op_append': '++',
+  '@sugar:tree_eq': '==',
+  '@sugar:op_lt': '<',
+  '@sugar:op_le': '<=',
+  tree_eq: '==',
+  '==': '==',
+  '!=': '!=',
+  '<': '<',
+  '<=': '<=',
+  '>': '>',
+  '>=': '>=',
+  '&&': '&&',
+  '||': '||',
+  '+': '+',
+  '-': '-',
+  '*': '*',
+  '++': '++',
+}
+
 /// Convert Disp's `Expr` AST into the shared `SharedAst` tree understood by `lib/syntax/lens.disp` in WASM.
 export function dispExprToSharedAst(e: Expr): SharedAst {
   const ls = listElemsOf(e)
@@ -120,11 +143,13 @@ export function dispExprToSharedAst(e: Expr): SharedAst {
       return { tag: 'App', f: { tag: 'Var', name: `.${e.field}` }, x: base }
     }
     case 'app': {
+      if (e.f.tag === 'var' && e.f.name === '@sugar:not') {
+        return { tag: 'App', f: { tag: 'Var', name: 'not' }, x: dispExprToSharedAst(e.x) }
+      }
       // Detect binary operator form `((op a) b)` or `op(a, b)` for common infix ops
       if (e.f.tag === 'app' && e.f.f.tag === 'var') {
-        const op = e.f.f.name
-        if (['==', '!=', '&&', '||', '+', '-', '*', 'tree_eq'].includes(op)) {
-          const normOp = op === 'tree_eq' ? '==' : op
+        const normOp = DISP_SUGAR_BINOP[e.f.f.name]
+        if (normOp) {
           return { tag: 'Bin', op: normOp, l: dispExprToSharedAst(e.f.x), r: dispExprToSharedAst(e.x) }
         }
       }
@@ -187,8 +212,11 @@ function fmtDispExprCompact(e: Expr): string {
         cur = cur.f
       }
       args.reverse()
-      if (cur.tag === 'var' && ['==', '!=', '&&', '||', '+', '-', '*'].includes(cur.name) && args.length === 2) {
-        return `(${fmtDispExprCompact(args[0])} ${cur.name} ${fmtDispExprCompact(args[1])})`
+      if (cur.tag === 'var' && cur.name === '@sugar:not' && args.length === 1) {
+        return `!${fmtDispExprCompact(args[0])}`
+      }
+      if (cur.tag === 'var' && DISP_SUGAR_BINOP[cur.name] && args.length === 2) {
+        return `(${fmtDispExprCompact(args[0])} ${DISP_SUGAR_BINOP[cur.name]} ${fmtDispExprCompact(args[1])})`
       }
       return `${fmtDispExprCompact(cur)}(${args.map(fmtDispExprCompact).join(', ')})`
     }
@@ -604,7 +632,7 @@ function translateTriviaToDisp(lines: string[], lang: SyntaxViewId): string[] {
 
 function formatEscapeIsland(rawDisp: string, lang: SyntaxViewId): string {
   const multi = rawDisp.includes('\n')
-  if (lang === 'rust') {
+  if (lang === 'rust' || lang === 'compact' || lang === 'dense') {
     return multi ? `/* @disp\n${rawDisp}\n*/` : `/* @disp ${rawDisp.trim()} */`
   }
   if (lang === 'haskell') {
@@ -817,7 +845,7 @@ function tokenizeViewExpr(src: string, lang: SyntaxViewId): Tok[] {
       continue
     }
     const two = src.slice(i, i + 2)
-    if (['->', '=>', '::', '==', '!=', '&&', '||', '|>', ':=', '<-'].includes(two)) {
+    if (['->', '=>', '::', '==', '!=', '<=', '>=', '++', '&&', '||', '|>', ':=', '<-'].includes(two)) {
       out.push({ kind: 'sym', val: two })
       i += 2
       continue
@@ -870,7 +898,104 @@ class ExprParser {
 
   parseExpr(): SharedAst {
     if (this.lang === 'scheme') return this.parseSchemeExpr()
+    if (this.lang === 'dense') return this.parseDenseExpr()
     return this.parseTop()
+  }
+
+  parseDenseType(): { text: string; isArrow: boolean } {
+    if (this.eatSym('->')) {
+      const dom = this.parseDenseType()
+      const cod = this.parseDenseType()
+      const lhs = dom.isArrow ? `(${dom.text})` : dom.text
+      return { text: `${lhs} -> ${cod.text}`, isArrow: true }
+    }
+    if (this.eatSym('^')) {
+      const nm = this.next()
+      if (nm.kind !== 'id') throw new Error('expected binder name after ^')
+      const dom = this.parseDenseType()
+      const cod = this.parseDenseType()
+      return { text: `{${nm.val} : ${dom.text}} -> ${cod.text}`, isArrow: true }
+    }
+    if (this.eatSym('@')) {
+      const f = this.parseDenseType()
+      const x = this.parseDenseType()
+      return { text: `${f.text}(${x.text})`, isArrow: false }
+    }
+    if (this.eatSym('(')) {
+      const inner = this.parseDenseType()
+      this.expectSym(')')
+      return { text: inner.text, isArrow: false }
+    }
+    const t = this.next()
+    if (t.kind === 'id' || t.kind === 'num') return { text: t.val, isArrow: false }
+    throw new Error(`expected dense type, got '${t.val || 'end of input'}'`)
+  }
+
+  private parseDenseExpr(): SharedAst {
+    const t = this.peek()
+    if (t.kind === 'num') {
+      this.next()
+      return { tag: 'Num', n: Number(t.val) }
+    }
+    if (t.kind === 'str') {
+      this.next()
+      return { tag: 'Str', s: t.val }
+    }
+    if (t.kind === 'id') {
+      this.next()
+      return t.val === 't' ? { tag: 'Leaf' } : { tag: 'Var', name: t.val }
+    }
+    if (this.eatSym('\\')) {
+      const params: string[] = []
+      const first = this.next()
+      if (first.kind !== 'id') throw new Error('expected lambda param in dense view')
+      params.push(first.val)
+      while (this.eatSym('\\')) {
+        const p = this.next()
+        if (p.kind !== 'id') throw new Error('expected lambda param in dense view')
+        params.push(p.val)
+      }
+      return { tag: 'Lam', params, body: this.parseDenseExpr() }
+    }
+    if (this.eatSym('@')) {
+      const f = this.parseDenseExpr()
+      const x = this.parseDenseExpr()
+      return { tag: 'App', f, x }
+    }
+    if (this.eatSym('?')) {
+      const cond = this.parseDenseExpr()
+      const th = this.parseDenseExpr()
+      const el = this.parseDenseExpr()
+      return { tag: 'If', cond, then: th, els: el }
+    }
+    if (this.eatSym(':=')) {
+      const nm = this.next()
+      if (nm.kind !== 'id') throw new Error('expected let name after := in dense view')
+      const val = this.parseDenseExpr()
+      const body = this.parseDenseExpr()
+      return { tag: 'Block', stmts: [{ tag: 'Stmt', key: nm.val, val }, body] }
+    }
+    if (t.kind === 'sym' && ['+', '-', '*', '++', '==', '!=', '<', '<=', '>', '>=', '&&', '||'].includes(t.val)) {
+      const op = this.next().val
+      const l = this.parseDenseExpr()
+      const r = this.parseDenseExpr()
+      return { tag: 'Bin', op, l, r }
+    }
+    if (this.eatSym('[')) {
+      const elems: SharedAst[] = []
+      while (!this.eatSym(']')) {
+        if (this.peek().kind === 'eof') throw new Error('unclosed [ in dense view')
+        elems.push(this.parseDenseExpr())
+        this.eatSym(',')
+      }
+      return { tag: 'List', elems }
+    }
+    if (this.eatSym('(')) {
+      const inner = this.parseDenseExpr()
+      this.expectSym(')')
+      return inner
+    }
+    throw new Error(`unexpected token '${t.val || 'end of input'}' in dense view`)
   }
 
   private parseSchemeExpr(): SharedAst {
@@ -916,7 +1041,7 @@ class ExprParser {
         while (!this.eatSym(')')) elems.push(this.parseSchemeExpr())
         return { tag: 'List', elems }
       }
-      if (head.kind === 'sym' && ['==', '!=', '+', '-', '*', '&&', '||'].includes(head.val)) {
+      if (head.kind === 'sym' && ['==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '++', '&&', '||'].includes(head.val)) {
         const op = this.next().val
         const l = this.parseSchemeExpr()
         const r = this.parseSchemeExpr()
@@ -950,13 +1075,24 @@ class ExprParser {
       return { tag: 'Lam', params, body }
     }
 
-    // Haskell lambda: \x y -> body
-    if (this.lang === 'haskell' && this.eatSym('\\')) {
+    // Haskell / Compact Disp lambda: \x y -> body
+    if ((this.lang === 'haskell' || this.lang === 'compact') && this.eatSym('\\')) {
       const params: string[] = []
       while (this.peek().kind === 'id') params.push(this.next().val)
       if (params.length === 0) throw new Error('expected lambda param')
       this.expectSym('->')
       return { tag: 'Lam', params, body: this.parseTop() }
+    }
+
+    // Compact Disp local let: `let x := v; b`
+    if (this.lang === 'compact' && this.eatId('let')) {
+      const nm = this.next()
+      if (nm.kind !== 'id') throw new Error('expected let name')
+      this.expectSym(':=')
+      const val = this.parseTop()
+      this.eatSym(';')
+      const body = this.parseTop()
+      return { tag: 'Block', stmts: [{ tag: 'Stmt', key: nm.val, val }, body] }
     }
 
     // Python lambda: lambda x, y: body
@@ -999,6 +1135,14 @@ class ExprParser {
         this.expectId('else')
         this.expectSym('{')
         const el = this.parseBracedBody()
+        return { tag: 'If', cond, then: th, els: el }
+      }
+      if (this.lang === 'compact') {
+        const cond = this.parsePipe()
+        this.expectSym('?')
+        const th = this.parseTop()
+        this.expectSym(':')
+        const el = this.parseTop()
         return { tag: 'If', cond, then: th, els: el }
       }
       if (this.lang === 'haskell') {
@@ -1088,7 +1232,7 @@ class ExprParser {
 
   private parseEq(): SharedAst {
     let left = this.parseAdd()
-    while (this.peek().kind === 'sym' && (this.peek().val === '==' || this.peek().val === '!=')) {
+    while (this.peek().kind === 'sym' && ['==', '!=', '<', '<=', '>', '>='].includes(this.peek().val)) {
       const op = this.next().val
       left = { tag: 'Bin', op, l: left, r: this.parseAdd() }
     }
@@ -1097,7 +1241,7 @@ class ExprParser {
 
   private parseAdd(): SharedAst {
     let left = this.parseMul()
-    while (this.peek().kind === 'sym' && (this.peek().val === '+' || this.peek().val === '-')) {
+    while (this.peek().kind === 'sym' && (this.peek().val === '+' || this.peek().val === '-' || this.peek().val === '++')) {
       const op = this.next().val
       left = { tag: 'Bin', op, l: left, r: this.parseMul() }
     }
@@ -1115,8 +1259,8 @@ class ExprParser {
 
   private parseApp(): SharedAst {
     let cur = this.parseAtom()
-    if (this.lang === 'haskell') {
-      // Juxtaposition application in Haskell
+    if (this.lang === 'haskell' || this.lang === 'compact') {
+      // Juxtaposition application in Haskell / Compact Disp
       while (this.canStartAtom()) {
         cur = { tag: 'App', f: cur, x: this.parseAtom() }
       }
@@ -1140,7 +1284,7 @@ class ExprParser {
     const t = this.peek()
     if (t.kind === 'num' || t.kind === 'str') return true
     if (t.kind === 'sym' && (t.val === '(' || t.val === '[')) return true
-    if (t.kind === 'id' && !['then', 'else', 'in', 'end', 'do', 'if', 'and', 'or'].includes(t.val)) return true
+    if (t.kind === 'id' && !['then', 'else', 'in', 'end', 'do', 'if', 'let', 'and', 'or'].includes(t.val)) return true
     return false
   }
 
@@ -1160,6 +1304,9 @@ class ExprParser {
       if (t.val === 'True' && this.lang === 'python') return { tag: 'Var', name: 'true' }
       if (t.val === 'False' && this.lang === 'python') return { tag: 'Var', name: 'false' }
       return { tag: 'Var', name: t.val }
+    }
+    if (this.eatSym('!')) {
+      return { tag: 'App', f: { tag: 'Var', name: 'not' }, x: this.parseAtom() }
     }
     if (this.eatSym('(')) {
       const inner = this.parseTop()
@@ -1328,9 +1475,6 @@ export function parseViewExpr(
         if (stats) stats.biSynHits++
         return biSynExprToSharedAst(decoded)
       }
-    }
-    if (lang === 'compact' || lang === 'dense') {
-      throw new Error(bi.ok ? `trailing tokens (${bi.remainingTokens})` : bi.diag.message)
     }
   }
   const toks = tokenizeViewExpr(src, lang as SyntaxViewId)
@@ -1727,6 +1871,62 @@ function parseSingleViewItem(
       return fail('incomplete Elixir item')
     }
 
+    if (lang === 'compact') {
+      const openM = trimmed.match(/^open\s+use\s+(raw\s+)?"([^"]+)"$/)
+      if (openM) return mkOpen(openM[2], Boolean(openM[1]))
+      const testM = trimmed.match(/^test\s+([\s\S]+)$/)
+      if (testM) {
+        const pair = splitTopLevelOp(testM[1], '=')
+        if (!pair) return fail('expected = in Compact test')
+        return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
+      }
+      const defSplit = splitTopLevelOp(trimmed, ':=')
+      if (defSplit) {
+        let lhs = defSplit[0].trim()
+        const rhsStr = defSplit[1].trim()
+        if (!rhsStr) return fail('expected body after :=')
+        let isLet = false
+        if (lhs.startsWith('let ')) {
+          isLet = true
+          lhs = lhs.slice(4).trim()
+        }
+        const sigM = lhs.match(/^([A-Za-z_][\w']*)\s*:\s*([\s\S]+)$/)
+        const name = sigM ? sigM[1] : lhs
+        if (!/^[A-Za-z_][\w']*$/.test(name)) return fail('invalid Compact definition name')
+        const typeText = sigM ? sigM[2].trim() : null
+        return mkDef(name, parseExpr(rhsStr), { isLet, typeText })
+      }
+      return fail('incomplete Compact Disp item')
+    }
+
+    if (lang === 'dense') {
+      const openM = trimmed.match(/^>(raw)?\s+"([^"]+)"$/)
+      if (openM) return mkOpen(openM[2], Boolean(openM[1]))
+      const testM = trimmed.match(/^!\s+([\s\S]+)$/)
+      if (testM) {
+        const toks = tokenizeViewExpr(testM[1], 'dense')
+        const p = new ExprParser(toks, 'dense')
+        const lhs = p.parseExpr()
+        const rhs = p.parseExpr()
+        p.expectEof()
+        return mkTest(lhs, rhs)
+      }
+      const typedM = trimmed.match(/^:\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      if (typedM) {
+        const toks = tokenizeViewExpr(typedM[2], 'dense')
+        const p = new ExprParser(toks, 'dense')
+        const ty = p.parseDenseType()
+        const body = p.parseExpr()
+        p.expectEof()
+        return mkDef(typedM[1], body, { typeText: ty.text })
+      }
+      const letM = trimmed.match(/^:=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      if (letM) return mkDef(letM[1], parseExpr(letM[2]), { isLet: true })
+      const defM = trimmed.match(/^=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      if (defM) return mkDef(defM[1], parseExpr(defM[2]))
+      return fail('incomplete Dense Disp item')
+    }
+
     if (lang === 'scheme') {
       const openM = trimmed.match(/^\(\s*open\s+\(\s*(use_raw|use)\s+"([^"]+)"\s*\)\s*\)$/)
       if (openM) return mkOpen(openM[2], openM[1] === 'use_raw')
@@ -1813,7 +2013,7 @@ export function parseViewBuffer(
     }
 
     // Multi-line escape islands
-    if (lang === 'rust' && trimmed.startsWith('/* @disp')) {
+    if ((lang === 'rust' || lang === 'compact' || lang === 'dense') && trimmed.startsWith('/* @disp')) {
       const start = i + 1
       let end = i
       while (end < lines.length && !lines[end].includes('*/')) end++

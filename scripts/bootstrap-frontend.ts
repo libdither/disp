@@ -41,6 +41,7 @@ const FRONTEND_FILES = [
   "lib/frontend/expr.disp",
   "lib/frontend/desugar_mutual.disp",
   "lib/frontend/desugar.disp",
+  "lib/frontend/pretty.disp",
   "lib/frontend/parse.disp",
   "lib/frontend/state.disp",
   "lib/frontend/module.disp",

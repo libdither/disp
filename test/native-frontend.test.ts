@@ -29,6 +29,8 @@ import {
   loadNativeFrontend,
   runNativeFile,
   runNativeSource,
+  parseNativeDispCst,
+  runNativeDispCst,
   encodeStr,
   decodeStr,
   encodePair,
@@ -37,6 +39,7 @@ import {
   decodeList,
   treeEq,
 } from "../src/frontend/native_driver.js"
+import { lexDispToGreenCst, encodeDispCst } from "../src/graph/cst_codec.js"
 import { runBootstrap } from "../scripts/bootstrap-frontend.js"
 import {
   loadPureWasmCertHarness,
@@ -215,6 +218,7 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       "lib/frontend/expr.disp",
       "lib/frontend/desugar_mutual.disp",
       "lib/frontend/desugar.disp",
+      "lib/frontend/pretty.disp",
       "lib/frontend/parse.disp",
       "lib/frontend/state.disp",
       "lib/frontend/module.disp",
@@ -286,18 +290,52 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const [fTag, fItemsT] = decodePair(session, fullRes)
     expect(decodeStr(session, fTag)).toBe("Ok")
     expect(treeEq(session, desugaredT, fItemsT)).toBe(true)
+
+    // FrontSyntax pretty-printer round-trips surface constructs losslessly back to identical FrontItems
+    const prettyStrT = session.apply(rt.handles.pretty_front_items, sItemsT, B())
+    const prettyText = decodeStr(session, prettyStrT)
+    expect(prettyText).toContain("record mk_pt")
+    expect(prettyText).toContain("impl Pt")
+    expect(prettyText).toContain("mutual {")
+    expect(prettyText).toContain("match n")
+    expect(prettyText).toContain("if let Some(k) = n")
+    expect(prettyText).toContain("a++")
+    const reparsedRes = session.apply(rt.handles.parse_disp_source, encodeStr(session, prettyText), B())
+    const [rpTag, rpItemsT] = decodePair(session, reparsedRes)
+    expect(decodeStr(session, rpTag)).toBe("Ok")
+    expect(treeEq(session, rpItemsT, fItemsT)).toBe(true)
+
+    // DISPCST1 loader hook: parseNativeDispCst skips disp_lex and matches parse_disp_source bit-for-bit
+    const cstBytes = encodeDispCst(lexDispToGreenCst(sugarSrc))
+    const cstItemsT = parseNativeDispCst(rt, cstBytes, { skipTrivia: false })
+    expect(treeEq(session, cstItemsT, fItemsT)).toBe(true)
+    const cstSurfT = parseNativeDispCst(rt, cstBytes, { skipTrivia: false, surface: true })
+    expect(treeEq(session, cstSurfT, sItemsT)).toBe(true)
+
+    // skipTrivia fast-path matches parse_disp_source bit-for-bit on semicolon-separated / trivia-free modules
+    const semiSrc = "raw { id := {x} => x; add1 := {n} => n + 1; test add1(2) = 3 }\n"
+    const semiCst = encodeDispCst(lexDispToGreenCst(semiSrc))
+    const semiFromCst = parseNativeDispCst(rt, semiCst, { skipTrivia: true })
+    const semiFromSrc = decodePair(session, session.apply(rt.handles.parse_disp_source, encodeStr(session, semiSrc), B()))[1]
+    expect(treeEq(session, semiFromCst, semiFromSrc)).toBe(true)
   })
 
   it("Phase D: pull-driven driver matches TS parseProgram bit-for-bit and enforces guards, cycles, givens & NeedVerify", () => {
-    // 1. Bit-for-bit export parity with TS `parseProgram` on `lib/frontend/readback.disp`
+    // 1. Bit-for-bit export parity with TS `parseProgram` on `lib/frontend/readback.disp` (both text & DISPCST1!)
     const targetPath = resolve("lib/frontend/readback.disp")
-    const tsDecls = parseProgram(readFileSync(targetPath, "utf-8"), targetPath, { session })
+    const targetSrc = readFileSync(targetPath, "utf-8")
+    const tsDecls = parseProgram(targetSrc, targetPath, { session })
     const nativeRes = runNativeFile(rt, targetPath, { raw: true })
+    const targetCst = encodeDispCst(lexDispToGreenCst(targetSrc))
+    const cstRes = runNativeDispCst(rt, targetCst, targetPath, { raw: true })
     for (const d of tsDecls) {
       if (d.kind !== "Def") continue
       const natTree = nativeRes.exports.get(d.name)
+      const cstTree = cstRes.exports.get(d.name)
       expect(natTree, `native export '${d.name}'`).toBeDefined()
+      expect(cstTree, `DISPCST export '${d.name}'`).toBeDefined()
       expect(treeEq(session, natTree!, d.tree), `bit-for-bit match on '${d.name}'`).toBe(true)
+      expect(treeEq(session, cstTree!, d.tree), `DISPCST bit-for-bit match on '${d.name}'`).toBe(true)
     }
 
     // 2. Checked annotation triggers `NeedVerify` callback
@@ -362,6 +400,7 @@ describe("Native Disp Frontend (Phases A–E)", () => {
         { file: resolve("lib/frontend/readback.disp"), fns: ["abstract_face"], certify: ["abstract_face"] },
         { file: resolve("lib/frontend/expr.disp"), fns: ["elab_expr_to_tree"], certify: ["elab_expr_to_tree"] },
         { file: resolve("lib/frontend/desugar.disp"), fns: ["desugar_front_items"], certify: [] },
+        { file: resolve("lib/frontend/pretty.disp"), fns: ["pretty_front_items"], certify: [] },
         {
           file: resolve("lib/frontend/parse.disp"),
           fns: ["parse_disp_surface", "parse_disp_source"],
